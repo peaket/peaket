@@ -22,7 +22,7 @@ test('CMS-02 통보 탭은 목록·상세·등록·차단·철회를 실제 생�
   const connected = read('./ui/ConnectedPage.tsx');
   // 접두어가 아니라 호출 식으로 본다(등록 호출이 없어도 Takedown 이름에 걸리지 않게)
   for (const call of ['listOpsComplianceNotices', 'getOpsComplianceNotice', 'createOpsComplianceNotice', 'createOpsComplianceNoticeTakedown', 'createOpsComplianceNoticeWithdrawal']) {
-    assert.match(connected, new RegExp(`${call}\\s*\\(`), `${call}를 부른다`);
+    assert.match(connected + read('./model/compliance-queries.ts'), new RegExp(`${call}\\s*\\(`), `${call}를 부른다`);
   }
   assert.match(connected, /noticeActionsFor/);
   assert.match(connected, /noticeActionPlan/);

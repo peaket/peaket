@@ -143,13 +143,13 @@ test('C-T60 ⑫ 읽는 중·오류를 보이고 HTML을 글자로만 남긴다',
 
 test('C-T60 ⑬ 연결 화면은 요약을 생성 함수로 읽고 완료·종결 뒤 다시 읽는다', () => {
   const page = READ('./ConnectedPage.tsx');
-  assert.ok(page.includes('getOpsComplianceAccessReviewSummary'), '연결 화면이 생성 함수 getOpsComplianceAccessReviewSummary를 부르지 않는다');
+  const queries = READ('../model/compliance-queries.ts');
+  assert.match(queries, /ops\.getOpsComplianceAccessReviewSummary\(reviewId/, '질의가 생성 함수 getOpsComplianceAccessReviewSummary를 부르지 않는다');
+  assert.match(page, /useQuery\(\{ \.\.\.accessReviewSummaryQuery\(selectedId/, '연결 화면이 요약을 읽지 않는다');
   assert.match(page, /import\s*\{[^}]*\bAccessReviewSummary\b[^}]*\}\s*from\s*['"]\.\/connected\/AccessReviewSummary['"]/, 'AccessReviewSummary 부품을 가져오지 않는다');
   assert.match(page, /<AccessReviewSummary\b/, 'AccessReviewSummary를 그리지 않는다');
-  // 완료·종결 뒤 다시 읽기: 완료·종결 처리 뒤 상세를 다시 읽는 loadDetail 안에서 요약을 읽는다(근거 보기와 같은 꼴, 계획 §4.3)
-  const loadDetail = /const loadDetail = useCallback\(([\s\S]*?)\n  \);/.exec(page);
-  assert.ok(loadDetail, 'ConnectedPage.tsx에서 loadDetail을 찾지 못했다');
-  // 생성 함수를 바로 부르든 요약 읽기 도우미(이름에 Summary)를 부르든 된다
-  assert.match(loadDetail[1], /Summary/, '점검을 고르거나 완료·종결 뒤 다시 읽는 loadDetail이 요약을 읽지 않는다');
-  assert.match(page, /await loadDetail\(selectedId/, '완료·종결 뒤 상세(요약)를 다시 읽지 않는다');
+  // 완료·종결 뒤 다시 읽기: 쓰기(run)가 끝나면 상세와 함께 요약의 질의를 낡은 것으로 두어 다시 읽는다(요청 수는 compliance-reads.test.mjs)
+  assert.match(page, /await fn\(\);[\s\S]{0,120}await reload\(\);/, '완료·종결 뒤 다시 읽지 않는다');
+  assert.match(page, /await Promise\.all\(\[loadList\(\), loadDetail\(\)\]\)/, '다시 읽기가 상세(요약)를 빠뜨린다');
+  assert.match(page, /const loadDetail = \(\) => complianceDetailChanged\(client\);/);
 });

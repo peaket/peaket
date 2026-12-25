@@ -83,7 +83,8 @@ test('F-06-3 S3 ④ 성공하면 /cs/approvals/{approvalId}로 이동하고 접�
 test('F-06-3 S3 ⑤ 상세는 SETTLEMENT_ADJUSTMENT일 때만 targetRef로 브리프를 읽고 카드에 넘긴다', () => {
   // 정확한 식이 아니라 뜻을 본다: isSettlementAdjustment(view) 도우미와 직접 비교를 모두 받는다
   assert.match(connected, /(?:isSettlement[A-Za-z]*(?:\([^)]*\))?|view\??\.kind === 'SETTLEMENT_ADJUSTMENT')/);
-  assert.match(connected, /getOpsSettlementApprovalBrief\(/);
+  assert.match(connected, /useQuery\(\{ \.\.\.settlementBriefQuery\(/);
+  assert.match(read('../model/settlement-brief-query.ts'), /getOpsSettlementApprovalBrief\(statementId/);
   assert.match(connected, /targetRef/);
   assert.match(connected, /brief=\{brief\}/);
   assert.match(connected, /briefState=\{briefState\}/);
@@ -350,9 +351,9 @@ const isMismatch = (t) => {
 const returns = (s) => !!s && (ts.isReturnStatement(s) || (ts.isBlock(s) && s.statements.some((x) => ts.isReturnStatement(x))));
 
 // ── ⑬ 브리프 읽기 처리기 ──
-/** getOpsSettlementApprovalBrief를 직접 또는 다른 처리기를 거쳐 부르는 함수 이름 */
+/** 브리프 질의(settlementBriefQuery → getOpsSettlementApprovalBrief)를 직접 또는 다른 처리기를 거쳐 다시 읽는 함수 이름 */
 const briefReaders = (() => {
-  const readers = new Set([...functions].filter(([, f]) => callsTo(f, new Set(['getOpsSettlementApprovalBrief'])).length > 0).map(([n]) => n));
+  const readers = new Set([...functions].filter(([, f]) => /\bbriefRead\.refetch\(/.test(f.getText(tree))).map(([n]) => n));
   for (let changed = true; changed; ) {
     changed = false;
     for (const [name, f] of functions) {

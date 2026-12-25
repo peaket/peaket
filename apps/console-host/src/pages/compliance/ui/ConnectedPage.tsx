@@ -5,13 +5,15 @@
 // - 추출 요청·승인만 act AUTHORITY_DATA 재인증을 거치고, 토큰은 그 요청 하나의 머리에만 쓴다(ASVS 3.3.4).
 // - 주소에는 tab만 싣는다(ASVS 14.2.1). 사유·대상자·해시는 본문으로만 보낸다.
 import { countText } from '@/shared/lib/count';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams, useNavigate } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
-import { ensureConsoleApi } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { useOpsSession } from '@/shared/api/session-query';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { isDemoBuild } from '@/shared/lib/demo-build';
 import { useLayout } from '@/shared/lib/layout';
 import {
@@ -32,6 +34,20 @@ import {
   validateSubmissionDraft,
   type ComplianceTab,
 } from '../model/compliance';
+import {
+  accessReviewsQuery,
+  accessReviewSummaryQuery,
+  complianceDetailChanged,
+  complianceListsChanged,
+  dataRequestQuery,
+  dataRequestsQuery,
+  findingEvidenceQuery,
+  incidentQuery,
+  incidentsQuery,
+  noticeQuery,
+  noticesQuery,
+  type ListSort,
+} from '../model/compliance-queries';
 import { AccessReviewPanel } from './connected/AccessReviewPanel';
 import { AccessReviewSummary } from './connected/AccessReviewSummary';
 import { DataRequestPanel } from './connected/DataRequestPanel';
@@ -54,30 +70,79 @@ const iso = (v: string | undefined): string => {
   return Number.isFinite(t) ? new Date(t).toISOString() : '';
 };
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'config' } | { kind: 'error'; message: string };
+const ROLES = ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'];
+const NO_IDS: readonly string[] = [];
 type PendingReauth = { kind: 'extract'; request: Record<string, unknown>; scope: { dataItems: string[]; periodFrom?: string; periodTo?: string; reason: string } } | { kind: 'approve'; request: Record<string, unknown> } | null;
+
+/** 근거 질의의 결과를 펼침 칸의 상태로. 계약 칸만 옮긴다 */
+function evidenceLoadOf(read: { data: unknown; error: unknown } | undefined): EvidenceLoad {
+  if (read?.error) return { kind: 'error', text: evidenceProblemMessage(obj(read.error)) };
+  if (read?.data === undefined) return { kind: 'loading' };
+  const view = findingEvidenceOf(read.data);
+  return view ? { kind: 'ready', view } : { kind: 'error', text: '근거 모양이 올바르지 않습니다. 잠시 뒤 다시 시도해 주세요' };
+}
 
 export function ConnectedPage() {
   const layout = useLayout();
   const [sp] = useSearchParams();
   const navigate = useNavigate();
   const tab = tabFromParam(sp.get('tab'));
-  const [role, setRole] = useState<string | null>(null);
-  const [myAccountId, setMyAccountId] = useState<string | undefined>(undefined);
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [items, setItems] = useState<Record<string, unknown>[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [findings, setFindings] = useState<Record<string, unknown>[]>([]);
-  /** 펼친 이상 건의 근거(OPS-275). 화면 상태에만 두고 브라우저 저장소에 두지 않는다(응답은 no-store) */
-  const [evidence, setEvidence] = useState<Record<string, EvidenceLoad>>({});
-  /** 고른 점검의 점검 보고 요약(F-03-9, C-T60). 서버가 센 값이고 응답은 no-store라 화면 상태에만 둔다 */
-  const [summary, setSummary] = useState<SummaryLoad>({ kind: 'loading' });
-  /** 마지막으로 요약을 읽기 시작한 점검. 늦게 온 다른 점검의 응답이 덮지 않게 한다 */
-  const summaryFor = useRef<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [sort, setSort] = useState<'DUE_ASC' | 'LATEST'>('DUE_ASC');
+  const client = useQueryClient();
+  const { result: session } = useOpsSession();
+  const signed = session?.kind === 'session' ? session.session : null;
+  const role = session === null ? null : signed && ROLES.includes(signed.role) ? signed.role : 'viewer';
+  const myAccountId = signed?.adminAccountId || undefined;
+
+  // 탭마다 상태 값과 건이 다르다. 고른 것을 그 탭과 함께 들어, 탭을 바꾸면 거르기와 고른 건이 풀리게 한다
+  const [filter, setFilter] = useState<{ tab: ComplianceTab; status: string }>({ tab, status: '' });
+  const statusFilter = filter.tab === tab ? filter.status : '';
+  const [sort, setSort] = useState<ListSort>('DUE_ASC');
+  const [selection, setSelection] = useState<{ tab: ComplianceTab; id: string } | null>(null);
+  const selectedId = selection?.tab === tab ? selection.id : null;
+  /** 펼친 이상 건(OPS-275). 접으면 그 근거를 버리고, 다시 펼치면 다시 읽는다 */
+  const [openFindings, setOpenFindings] = useState<readonly string[]>(NO_IDS);
+
+  // 역할을 읽기 전에는 부르지 않는다. viewer가 통보·자료 요청, operator가 접속기록 점검을 부르면 403이다(ASVS 8.1.2). '보전 표시' 탭은 자기 패널이 읽는다
+  const isBarred = tab === 'holds' || (tab === 'requests' && role === 'viewer') || (tab === 'access-reviews' && role !== 'commander');
+  const canRead = opsApiAvailable() && role !== null && !isBarred;
+  // 통보와 자료 요청은 상태 값이 서로 다르다. 고른 상태를 가진 쪽만 부른다(모르는 값을 보내면 400이다)
+  const plan = requestListPlan(statusFilter);
+  const reads = {
+    notices: useQuery({ ...noticesQuery(plan.notices ?? [], sort), enabled: canRead && tab === 'requests' && plan.notices !== null }),
+    dataRequests: useQuery({ ...dataRequestsQuery(plan.dataRequests ?? [], sort), enabled: canRead && tab === 'requests' && plan.dataRequests !== null }),
+    incidents: useQuery({ ...incidentsQuery(statusFilter, sort), enabled: canRead && tab === 'incidents' }),
+    accessReviews: useQuery({ ...accessReviewsQuery, enabled: canRead && tab === 'access-reviews' }),
+  };
+  const lists = !canRead
+    ? []
+    : tab === 'requests'
+      ? [...(plan.notices ? [reads.notices] : []), ...(plan.dataRequests ? [reads.dataRequests] : [])]
+      : tab === 'incidents'
+        ? [reads.incidents]
+        : [reads.accessReviews];
+  const items = lists.flatMap((r) => arr(obj(r.data).items));
+  const nextCursor = lists.map((r) => text(obj(r.data).nextCursor)).find((cursor) => cursor !== '') ?? null;
+  const listError = lists.find((r) => r.error)?.error ?? null;
+  const isListReady = role !== null && listError === null && lists.every((r) => r.data !== undefined);
+
+  const noticeRead = useQuery({ ...noticeQuery(selectedId?.slice(2) ?? ''), enabled: canRead && tab === 'requests' && selectedId?.startsWith('N:') === true });
+  const dataRequestRead = useQuery({ ...dataRequestQuery(selectedId?.slice(2) ?? ''), enabled: canRead && tab === 'requests' && selectedId?.startsWith('D:') === true });
+  const incidentRead = useQuery({ ...incidentQuery(selectedId ?? ''), enabled: canRead && tab === 'incidents' && selectedId !== null });
+  // 접속기록 점검은 상세 경로가 없다. 목록에서 고른 행을 쓴다
+  const review = tab === 'access-reviews' && selectedId !== null ? (items.find((x) => text(x.reviewId) === selectedId) ?? null) : null;
+  const detailRead = selectedId === null || tab === 'access-reviews' ? null : tab === 'incidents' ? incidentRead : selectedId.startsWith('N:') ? noticeRead : dataRequestRead;
+  const detailData = detailRead?.data;
+  const detail = useMemo(() => (detailData === undefined ? review : obj(detailData)), [detailData, review]);
+  const findings = review ? (arr(review.items).length > 0 ? arr(review.items) : arr(review.findings)) : [];
+
+  /** 고른 점검의 점검 보고 요약(F-03-9, C-T60). 다시 읽지 못하면 앞서 센 값을 지금 값처럼 보이지 않는다 */
+  const summaryRead = useQuery({ ...accessReviewSummaryQuery(selectedId ?? ''), enabled: canRead && review !== null });
+  const summaryView = summaryRead.isSuccess ? accessReviewSummaryOf(summaryRead.data) : null;
+  const summary: SummaryLoad = summaryView ? { kind: 'ready', summary: summaryView } : summaryRead.isPending ? { kind: 'loading' } : { kind: 'error' };
+
+  const evidenceReads = useQueries({ queries: openFindings.map((findingId) => ({ ...findingEvidenceQuery(findingId), enabled: role === 'commander' && opsApiAvailable() })) });
+  const evidence: Record<string, EvidenceLoad> = Object.fromEntries(openFindings.map((findingId, i) => [findingId, evidenceLoadOf(evidenceReads[i])]));
+
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [reauth, setReauth] = useState<PendingReauth>(null);
@@ -95,128 +160,22 @@ export function ConnectedPage() {
     [role, tab, layout, detail, demo],
   );
 
+  const detailError = detailRead?.error ?? null;
   useEffect(() => {
-    if (!ensureConsoleApi()) return;
-    let alive = true;
-    void (async () => {
-      try {
-        const { role: got, adminAccountId } = await readOpsSession();
-        if (alive) {
-          setRole(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'].includes(got) ? got : 'viewer');
-          setMyAccountId(adminAccountId || undefined);
-        }
-      } catch {
-        if (alive) setRole('viewer');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
+    if (detailError) setNotice({ tone: 'bad', text: complianceProblemMessage(obj(detailError)) });
+  }, [detailError]);
 
-  const loadList = useCallback(async (): Promise<Record<string, unknown>[] | null> => {
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return null;
-    }
-    // 역할을 읽기 전에는 부르지 않는다. viewer가 통보·자료 요청, operator가 접속기록 점검을 부르면 403이다(ASVS 8.1.2).
-    if (role === null) {
-      setLoad({ kind: 'loading' });
-      return null;
-    }
-    // '보전 표시' 탭은 자기 패널이 읽는다
-    if (tab === 'holds' || (tab === 'requests' && role === 'viewer') || (tab === 'access-reviews' && role !== 'commander')) {
-      setLoad({ kind: 'ready' });
-      setItems([]);
-      setNextCursor(null);
-      return [];
-    }
-    setLoad((p) => (p.kind === 'ready' ? p : { kind: 'loading' }));
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      let next: Record<string, unknown>[] = [];
-      if (tab === 'requests') {
-        // 통보와 자료 요청은 상태 값이 서로 다르다. 고른 상태를 가진 쪽만 부른다(모르는 값을 보내면 400이다)
-        const plan = requestListPlan(statusFilter);
-        const [n, d] = await Promise.all([
-          plan.notices ? ops.listOpsComplianceNotices({ ...(plan.notices.length > 0 ? { status: plan.notices as never } : {}), sort, limit: 100 }) : null,
-          plan.dataRequests ? ops.listOpsComplianceDataRequests({ ...(plan.dataRequests.length > 0 ? { status: plan.dataRequests as never } : {}), sort, limit: 100 }) : null,
-        ]);
-        next = [...arr(obj(n?.data).items), ...arr(obj(d?.data).items)];
-        setNextCursor(text(obj(n?.data).nextCursor) || text(obj(d?.data).nextCursor) || null);
-      } else if (tab === 'incidents') {
-        const r = await ops.listOpsComplianceIncidents({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 });
-        next = arr(obj(r.data).items);
-        setNextCursor(text(obj(r.data).nextCursor) || null);
-      } else {
-        const r = await ops.listOpsComplianceAccessReviews({ limit: 100 });
-        next = arr(obj(r.data).items);
-        setNextCursor(text(obj(r.data).nextCursor) || null);
-        setFindings([]);
-        setEvidence({});
-      }
-      setItems(next);
-      setLoad({ kind: 'ready' });
-      return next;
-    } catch (e) {
-      setLoad({ kind: 'error', message: complianceProblemMessage(obj(e)) });
-      return null;
-    }
-  }, [tab, role, statusFilter, sort]);
-
-  useEffect(() => {
-    void loadList();
-  }, [loadList]);
-
-  // 탭마다 상태 값이 다르므로 탭을 바꾸면 거르기를 푼다
-  useEffect(() => {
-    setStatusFilter('');
-  }, [tab]);
-
-  const loadDetail = useCallback(
-    async (id: string, source: readonly Record<string, unknown>[] = items) => {
-      setSelectedId(id);
-      setDetail(null);
-      if (!id || !ensureConsoleApi()) return;
-      try {
-        const ops = await import('@peaket/api-client/endpoints/ops');
-        if (tab === 'requests') {
-          if (id.startsWith('N:')) {
-            const r = await ops.getOpsComplianceNotice(id.slice(2));
-            setDetail(obj(r.data));
-          } else {
-            const r = await ops.getOpsComplianceDataRequest(id.slice(2));
-            setDetail(obj(r.data));
-          }
-        } else if (tab === 'incidents') {
-          const r = await ops.getOpsComplianceIncident(id);
-          setDetail(obj(r.data));
-        } else {
-          // 접속기록 점검은 상세 경로가 없다. 방금 다시 읽은 목록(source)에서 고른 행을 쓴다.
-          const review = source.find((x) => text(x.reviewId) === id);
-          setDetail(review ?? null);
-          setEvidence({});
-          const rs = arr((review ?? {}).items);
-          setFindings(rs.length > 0 ? rs : arr((review ?? {}).findings));
-          // 점검 보고 요약은 서버가 센다(openapi getOpsComplianceAccessReviewSummary). 완료·종결 뒤에도 run이 이 함수를 다시 불러 새로 읽는다
-          if (summaryFor.current !== id) setSummary({ kind: 'loading' });
-          summaryFor.current = id;
-          let nextSummary: SummaryLoad;
-          try {
-            const s = await ops.getOpsComplianceAccessReviewSummary(id);
-            const view = accessReviewSummaryOf(s.data);
-            nextSummary = view ? { kind: 'ready', summary: view } : { kind: 'error' };
-          } catch {
-            nextSummary = { kind: 'error' };
-          }
-          if (summaryFor.current === id) setSummary(nextSummary);
-        }
-      } catch (e) {
-        setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
-      }
-    },
-    [tab, items],
-  );
+  const select = (id: string) => {
+    setSelection({ tab, id });
+    setOpenFindings(NO_IDS);
+  };
+  const loadList = () => complianceListsChanged(client);
+  const loadDetail = () => complianceDetailChanged(client);
+  /** 처리한 뒤 목록·상세·점검 보고 요약을 다시 읽는다. 펼친 근거는 접는다 */
+  const reload = async () => {
+    setOpenFindings(NO_IDS);
+    await Promise.all([loadList(), loadDetail()]);
+  };
 
   const run = async (fn: () => Promise<unknown>, okText: string) => {
     if (busy || !writeRole || phone) return;
@@ -225,20 +184,17 @@ export function ConnectedPage() {
     try {
       await fn();
       setNotice({ tone: 'ok', text: okText });
-      const fresh = await loadList();
-      if (selectedId) await loadDetail(selectedId, fresh ?? items);
+      await reload();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
-      if (status === 409) setNotice({ tone: 'bad', text: '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.' });
+      if (status === 0) setNotice({ tone: 'bad', text: OUTCOME_UNKNOWN_TEXT });
+      else if (status === 409) setNotice({ tone: 'bad', text: '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.' });
       // 결과서 다시 만들기의 파일 저장소 503(openapi createOpsComplianceNoticeActionReport)은 core-svc 503과 까닭이 다르다
       else if (status === 503 && e instanceof ApiError && e.type === 'compliance-document-storage-unavailable') setNotice({ tone: 'bad', text: '파일 저장소에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.' });
       else if (status === 503) setNotice({ tone: 'bad', text: 'core-svc 통보 경로에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.' });
       else setNotice({ tone: 'bad', text: complianceProblemMessage(obj(e)) });
-      // 409·503은 다른 곳의 변경이나 일시 장애다: 지금 보고 있는 목록·상세를 다시 읽는다
-      if (status === 409 || status === 503) {
-        const fresh = await loadList();
-        if (selectedId) await loadDetail(selectedId, fresh ?? items);
-      }
+      // 답을 듣지 못했거나, 409·503처럼 다른 곳의 변경이나 일시 장애면 지금 보고 있는 목록·상세를 다시 읽는다
+      if (status === 0 || status === 409 || status === 503) await reload();
     } finally {
       setBusy(false);
     }
@@ -260,24 +216,9 @@ export function ConnectedPage() {
    * 이상 건 근거 펼치기·접기(OPS-275, ADR-0405 결정 3). 펼칠 때만 생성 함수로 읽고 계약 칸만 옮긴다.
    * 읽기라 run(쓰기 길)을 타지 않는다. commander가 아니면 부르지 않는다(서버도 403이다)
    */
-  const toggleEvidence = async (findingId: string) => {
-    if (Object.hasOwn(evidence, findingId)) {
-      setEvidence((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== findingId)));
-      return;
-    }
-    if (role !== 'commander' || !ensureConsoleApi()) return;
-    setEvidence((prev) => ({ ...prev, [findingId]: { kind: 'loading' } }));
-    let next: EvidenceLoad;
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      const r = await ops.getOpsComplianceAccessFindingEvidence(findingId);
-      const view = findingEvidenceOf(r.data);
-      next = view ? { kind: 'ready', view } : { kind: 'error', text: '근거 모양이 올바르지 않습니다. 잠시 뒤 다시 시도해 주세요' };
-    } catch (e) {
-      next = { kind: 'error', text: evidenceProblemMessage(obj(e)) };
-    }
-    // 읽는 사이에 접었으면 다시 펼치지 않는다
-    setEvidence((prev) => (Object.hasOwn(prev, findingId) ? { ...prev, [findingId]: next } : prev));
+  const toggleEvidence = (findingId: string) => {
+    if (openFindings.includes(findingId)) setOpenFindings(openFindings.filter((id) => id !== findingId));
+    else if (role === 'commander') setOpenFindings([...openFindings, findingId]);
   };
 
   const submitExtract = (scope: { dataItems: string[]; periodFrom?: string; periodTo?: string; reason: string }) => {
@@ -372,11 +313,10 @@ export function ConnectedPage() {
     }
   };
 
-  const currentDetailId = selectedId;
-  const noticeDetail = tab === 'requests' && currentDetailId?.startsWith('N:') ? detail : null;
-  const dataDetail = tab === 'requests' && currentDetailId?.startsWith('D:') ? detail : null;
+  const noticeDetail = tab === 'requests' && selectedId?.startsWith('N:') ? detail : null;
+  const dataDetail = tab === 'requests' && selectedId?.startsWith('D:') ? detail : null;
 
-  if (load.kind === 'config') {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <div className="widget-body t-sm">관제 API 주소가 설정되지 않아 법정 조치를 부를 수 없습니다.</div>
@@ -409,7 +349,7 @@ export function ConnectedPage() {
           <div className="banner-body">{notice.text}</div>
         </div>
       ) : null}
-      {load.kind === 'error' ? <div className="banner banner-danger" role="alert"><div className="banner-body">{load.message}</div></div> : null}
+      {listError ? <div className="banner banner-danger" role="alert"><div className="banner-body">{complianceProblemMessage(obj(listError))}</div></div> : null}
       {tab === 'requests' && role === 'viewer' ? <div className="banner banner-warning" role="note"><div className="banner-body">viewer는 통보·자료 요청을 볼 수 없습니다(보안 사고만 요약으로 봅니다).</div></div> : null}
       {tab === 'access-reviews' && role !== null && role !== 'commander' ? <div className="banner banner-warning" role="note"><div className="banner-body">접속기록 점검은 commander만 볼 수 있습니다.</div></div> : null}
 
@@ -422,13 +362,13 @@ export function ConnectedPage() {
         <section className="widget span-4" aria-labelledby="comp-list-h">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="comp-list-h">목록</h2>
-            <span className="badge">{countText(load.kind === 'ready', items.length)}</span>
+            <span className="badge">{countText(isListReady, items.length)}</span>
           </div>
           <div className="widget-body col" style={{ padding: 12, gap: 8 }}>
             <div className="row wrap" style={{ gap: 6 }}>
               <label className="field" style={{ flex: 1 }}>
                 <span className="label">상태</span>
-                <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <select className="input" value={statusFilter} onChange={(e) => setFilter({ tab, status: e.target.value })}>
                   <option value="">전체</option>
                   {tab === 'incidents' ? <><option value="OPEN">진행 중</option><option value="CLOSED">종결</option></> : null}
                   {tab === 'requests'
@@ -442,7 +382,7 @@ export function ConnectedPage() {
               </label>
               <label className="field" style={{ minWidth: 130 }}>
                 <span className="label">정렬</span>
-                <select className="input" value={sort} onChange={(e) => setSort(e.target.value as 'DUE_ASC' | 'LATEST')}>
+                <select className="input" value={sort} onChange={(e) => setSort(e.target.value as ListSort)}>
                   <option value="DUE_ASC">기한 순</option>
                   <option value="LATEST">최근 등록 순</option>
                 </select>
@@ -453,8 +393,8 @@ export function ConnectedPage() {
                 {tab === 'requests' ? '통보·자료 요청 등록' : '보안 사고 등록'}
               </button>
             ) : null}
-            {load.kind === 'loading' ? <p className="t-sm muted" role="status">목록을 불러오는 중…</p> : null}
-            {items.length === 0 && load.kind === 'ready' ? <p className="t-sm muted" role="status">조건에 맞는 건이 없습니다.</p> : null}
+            {!isListReady && !listError ? <p className="t-sm muted" role="status">목록을 불러오는 중…</p> : null}
+            {items.length === 0 && isListReady ? <p className="t-sm muted" role="status">조건에 맞는 건이 없습니다.</p> : null}
             <ul className="col" style={{ gap: 6 }}>
               {items.map((it) => {
                 const id = tab === 'requests' ? `${it.noticeId ? 'N:' : 'D:'}${idOf(it)}` : idOf(it);
@@ -464,7 +404,7 @@ export function ConnectedPage() {
                 const done = rawStatus === 'REFUSED' || rawStatus === 'CLOSED' || reviewDone;
                 return (
                   <li key={id}>
-                    <button type="button" className="card-flat pad col" style={{ gap: 2, textAlign: 'left', width: '100%', borderColor: selectedId === id ? 'var(--color-primary, #2563eb)' : undefined }} aria-current={selectedId === id ? 'true' : undefined} onClick={() => void loadDetail(id)}>
+                    <button type="button" className="card-flat pad col" style={{ gap: 2, textAlign: 'left', width: '100%', borderColor: selectedId === id ? 'var(--color-primary, #2563eb)' : undefined }} aria-current={selectedId === id ? 'true' : undefined} onClick={() => select(id)}>
                       <span className="row between wrap" style={{ gap: 6 }}>
                         <strong className="t-sm">{titleOf(it)}</strong>
                         <span className={`badge${done ? '' : ' badge-warning'}`}>{rowStatus}</span>
@@ -488,7 +428,7 @@ export function ConnectedPage() {
               {detail && detail.view === 'SUMMARY' ? <span className="badge">요약</span> : null}
             </div>
             <div className="widget-body col" style={{ padding: 16, gap: 12 }}>
-              {!detail ? <p className="t-sm muted">왼쪽 목록에서 건을 고르세요.</p> : null}
+              {!detail ? <p className="t-sm muted">{detailRead?.isPending ? '상세를 불러오는 중…' : detailRead?.isError ? '상세를 불러오지 못했습니다.' : '왼쪽 목록에서 건을 고르세요.'}</p> : null}
               {noticeDetail ? (
                 <NoticePanel
                   role={role ?? 'viewer'}
@@ -650,7 +590,7 @@ export function ConnectedPage() {
                   myAccountId={myAccountId}
                   busy={busy}
                   evidence={evidence}
-                  onEvidence={(findingId) => void toggleEvidence(findingId)}
+                  onEvidence={toggleEvidence}
                   onComplete={() => {
                     const reviewId = text(detail.reviewId);
                     void run(async () => {

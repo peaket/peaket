@@ -1,56 +1,31 @@
 // 보전 표시 패널(ADR-0586). target을 주면 그 기록의 표시만(주문 줄·소명 상세), 없으면 끝나지 않은 표시 모두(법정 조치의 '보전 표시' 탭)를 다룬다.
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useOpsSession } from '@/shared/api/session-query';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { useLayout } from '@/shared/lib/layout';
-import { confirmRelease, listHolds, readMe, requestRelease, setHold } from './api';
+import { confirmRelease, holdsChanged, holdsQuery, requestRelease, setHold } from './api';
 import { HoldCard } from './HoldCard';
 import { HoldForm } from './HoldForm';
-import { canSetRetentionHold, holdProblemText, type HoldDraft, type HoldTargetKind, type RetentionHoldView } from './model';
+import { canSetRetentionHold, holdProblemText, type HoldDraft, type HoldTargetKind } from './model';
 
-type Load = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; items: RetentionHoldView[]; nextCursor: string | null };
+/** 답이 오지 않은 처리(연결 끊김·시간 초과). 5xx는 서버가 까닭을 준다 */
+const isUnanswered = (e: unknown): boolean => typeof (e as { status?: unknown } | null)?.status !== 'number';
 
+/** 다른 기록을 보일 때는 key를 바꿔 새로 연다 */
 export function RetentionHoldPanel({ target, title = '보전 표시' }: { target?: { kind: HoldTargetKind; id: string }; title?: string }) {
   const phone = useLayout() === 'phone';
   const headingId = useId();
-  const [me, setMe] = useState({ accountId: '', role: '' });
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const client = useQueryClient();
+  const { result: session } = useOpsSession();
+  const holds = useInfiniteQuery(holdsQuery(target));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ bad: boolean; text: string } | null>(null);
   /** 답을 받지 못한 걸기의 내용과 멱등 키 */
   const pending = useRef<{ body: string; key: string } | null>(null);
-  /** 늦게 온 옛 응답이 새 목록을 덮지 않게 한다 */
-  const turn = useRef(0);
-  const kind = target?.kind;
-  const id = target?.id;
-
-  const reload = useCallback(
-    async (cursor?: string) => {
-      const mine = ++turn.current;
-      try {
-        const page = await listHolds({ ...(kind && id ? { targetKind: kind, targetId: id } : {}), ...(cursor ? { cursor } : {}) });
-        if (mine !== turn.current) return;
-        setLoad((prev) => ({ kind: 'ready', nextCursor: page.nextCursor, items: cursor && prev.kind === 'ready' ? [...prev.items, ...page.items] : page.items }));
-      } catch (e) {
-        if (mine === turn.current) setLoad({ kind: 'error', text: holdProblemText(e) });
-      }
-    },
-    [kind, id],
-  );
-  useEffect(() => {
-    setLoad({ kind: 'loading' });
-    setMessage(null);
-    void reload();
-    return () => {
-      turn.current += 1;
-    };
-  }, [reload]);
-  useEffect(() => {
-    let alive = true;
-    // 세션을 못 읽으면 역할이 빈 채라 단추가 보이지 않는다
-    void readMe().then((v) => alive && setMe(v), () => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // 처리한 뒤 다시 읽지 못하면 앞 목록을 지금 것처럼 보이지 않는다. 이어 받기만 실패했으면 받은 줄은 맞다
+  const isUnknown = holds.error !== null && !holds.isFetchNextPageError;
+  const items = isUnknown ? undefined : holds.data;
 
   const run = async (work: () => Promise<void>, done: string) => {
     if (busy) return;
@@ -60,10 +35,10 @@ export function RetentionHoldPanel({ target, title = '보전 표시' }: { target
       await work();
       setMessage({ bad: false, text: done });
     } catch (e) {
-      setMessage({ bad: true, text: holdProblemText(e) });
+      setMessage({ bad: true, text: isUnanswered(e) ? OUTCOME_UNKNOWN_TEXT : holdProblemText(e) });
     }
     // 503이어도 적어 두고 다시 보내는 중일 수 있어 늘 다시 읽는다
-    await reload();
+    await holdsChanged(client);
     setBusy(false);
   };
   const submit = (d: HoldDraft) =>
@@ -74,27 +49,28 @@ export function RetentionHoldPanel({ target, title = '보전 표시' }: { target
       pending.current = null;
     }, '보전 표시를 걸었습니다. 풀 때까지 지우지 않습니다');
 
-  const viewer = { ...me, phone };
-  const items = load.kind === 'ready' ? load.items : [];
+  // 세션을 못 읽으면 역할이 빈 채라 단추가 보이지 않는다
+  const me = session?.kind === 'session' ? session.session : null;
+  const viewer = { accountId: me?.adminAccountId ?? '', role: me?.role ?? '', phone };
   return (
-    <section aria-labelledby={headingId} aria-busy={busy || load.kind === 'loading'} className="col" style={{ gap: 12 }}>
+    <section aria-labelledby={headingId} aria-busy={busy || holds.isFetching} className="col" style={{ gap: 12 }}>
       <h3 className="t-sm fw-b" id={headingId}>
         {title}
       </h3>
       <p className="t-sm muted">분쟁이나 수사가 끝날 때까지 보관 기한이 지나도 지우지 않습니다. 푸는 것은 두 사람이 합니다.</p>
-      {load.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-      {load.kind === 'error' ? (
+      {holds.isPending ? <p className="t-sm muted">불러오는 중…</p> : null}
+      {holds.error ? (
         <div className="row wrap" style={{ gap: 8 }}>
           <p className="t-sm" role="alert">
-            보전 표시가 있는지 확인하지 못했습니다. {load.text}
+            {isUnknown ? '보전 표시가 있는지 확인하지 못했습니다.' : '다음 표시를 불러오지 못했습니다.'} {holdProblemText(holds.error)}
           </p>
-          <button className="btn btn-outline btn-sm" type="button" onClick={() => void reload()}>
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => void (isUnknown ? holds.refetch() : holds.fetchNextPage())}>
             다시 불러오기
           </button>
         </div>
       ) : null}
-      {load.kind === 'ready' && items.length === 0 ? <p className="t-sm">걸린 표시가 없습니다. 보관 기한이 지나면 지웁니다.</p> : null}
-      {items.map((h) => (
+      {items?.length === 0 ? <p className="t-sm">걸린 표시가 없습니다. 보관 기한이 지나면 지웁니다.</p> : null}
+      {items?.map((h) => (
         <HoldCard
           key={`${h.holdId}|${h.status}`}
           hold={h}
@@ -104,8 +80,8 @@ export function RetentionHoldPanel({ target, title = '보전 표시' }: { target
           onConfirm={() => void run(() => confirmRelease(h.holdId), '보전 표시를 풀었습니다')}
         />
       ))}
-      {load.kind === 'ready' && load.nextCursor ? (
-        <button className="btn btn-outline" type="button" disabled={busy} onClick={() => void reload(load.nextCursor ?? undefined)}>
+      {items && holds.hasNextPage && !holds.isFetchNextPageError ? (
+        <button className="btn btn-outline" type="button" disabled={busy || holds.isFetchingNextPage} onClick={() => void holds.fetchNextPage()}>
           더 보기
         </button>
       ) : null}
@@ -114,7 +90,7 @@ export function RetentionHoldPanel({ target, title = '보전 표시' }: { target
           {message.text}
         </p>
       ) : null}
-      {load.kind === 'ready' && canSetRetentionHold(viewer) && (!target || items.length === 0) ? <HoldForm {...(target ? { target } : {})} busy={busy} onSubmit={submit} /> : null}
+      {items && canSetRetentionHold(viewer) && (!target || items.length === 0) ? <HoldForm {...(target ? { target } : {})} busy={busy} onSubmit={submit} /> : null}
     </section>
   );
 }

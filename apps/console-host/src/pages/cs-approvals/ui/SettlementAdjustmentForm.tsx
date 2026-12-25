@@ -2,9 +2,11 @@
 // 이의 없는 조정 세 코드만 다루고, 정산서 ID로 브리프(상태·금액 항목)를 먼저 읽은 뒤 조정 요청을 만든다.
 // 생성 클라이언트 두 호출만 쓰고, 같은 초안 재시도에는 같은 Idempotency-Key를 쓴다. 응답 글은 글자 노드로만 그린다.
 import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { BigScreenNote } from '@/features/screen-access';
 import { useLayout } from '@/shared/lib/layout';
+import { approvalsChanged } from '@/shared/api/approvals-query';
 import { settlementBriefOf, statementStatusLabel, type SettlementBrief } from '../model/live';
 import {
   adjustmentDraftKey,
@@ -35,6 +37,7 @@ export function SettlementAdjustmentForm() {
 
 function AdjustmentForm() {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const [statementId, setStatementId] = useState('');
   const [brief, setBrief] = useState<SettlementBrief | null>(null);
   const [briefState, setBriefState] = useState<BriefState>('idle');
@@ -157,6 +160,8 @@ function AdjustmentForm() {
       }
       // 안내를 바로 unmount시키지 않는다. 확인한 뒤 [상세 열기]로 이동한다(IR-05)
       setCreatedId(outcome.approvalId);
+      // 같은 화면의 승인 목록과 셸의 승인 수에 새 업무가 보이게 한다
+      void approvalsChanged(client);
       setNotice({ tone: 'ok', text: '조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.' });
     } catch (e) {
       const problem = adjustmentProblemOf(problemOf(e), statusOf(e));

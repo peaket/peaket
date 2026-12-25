@@ -8,13 +8,20 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('UI-01 SCR-070 운영 경로는 실제 조사 API를 부르고 목업을 가져오지 않는다', () => {
   const page = read('./ConnectedPage.tsx');
+  const queries = read('../model/investigation-queries.ts');
   for (const name of ['getOpsEventFraudOverview', 'listOpsFraudClusters', 'listOpsFraudCases', 'createOpsFraudCase', 'createOpsEventFraudClusterRun', 'listOpsExternalPosts', 'createOpsExternalPost']) {
-    assert.match(page, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
+    assert.match(page + queries, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
+  }
+  for (const read of ['useQuery({ ...fraudOverviewQuery(eventId)', 'useInfiniteQuery({ ...fraudClustersQuery(eventId)', 'useInfiniteQuery({ ...fraudCasesQuery(eventId, filter)', 'useInfiniteQuery({ ...externalPostsQuery(eventId)']) {
+    assert.ok(page.includes(read), `${read} 배선이 없다`);
   }
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/investigations'\)/);
-  assert.match(page, /ensureConsoleApi\(/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /import\('@peaket\/api-client\/endpoints\/investigations'\)/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
   assert.match(page, /await load\(/);
-  assert.match(page, /mapOverview\(|mapCluster\(|mapCase\(/);
+  assert.match(queries, /mapOverview\(/);
+  assert.match(queries, /rowsOf\(mapCluster,/);
+  assert.match(queries, /rowsOf\(mapCase,/);
   assert.doesNotMatch(page, /from ['"][^'"]*entities\/fraud-case/);
   // IR-14: 회차 머리의 늦은 적재·실행 상태·요약 4칸·취소 마감·원천 보존 끝·게시물 보기
   assert.match(page, /snapshot\?\.late|snapshot\.late/);

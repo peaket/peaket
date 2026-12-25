@@ -1,12 +1,14 @@
 // F-04-15 SCR-070 부정 거래 조사 사건 목록 운영 연결(동결 로컬, LCH-310).
 // 실제 조사 API만 부르고, 디자인 보드는 Page.tsx의 ?state= 미리보기에만 남긴다.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { ApiError } from '@peaket/api-client';
-import { ensureConsoleApi } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { failureOf } from '@/shared/api/ops-read';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { Overlay } from '@/shared/ui/Overlay';
+import { externalPostsQuery, fraudCasesQuery, fraudClustersQuery, fraudOverviewQuery, investigationsChanged, investigationsRestarted } from '../model/investigation-queries';
 import {
-  appendRows,
   canRerun,
   candidateRetryText,
   capturedAtIso,
@@ -19,46 +21,29 @@ import {
   filterCases,
   investigationsProblem,
   isInvestigator,
-  mapCase,
-  mapCluster,
-  mapOverview,
   maskRegionOfDrag,
-  nextCursorOf,
   POST_CHECK_LABELS,
   postUrlDisplay,
   REASON_OPTIONS,
   scoreBandText,
   type CaseFilter,
-  type CaseRow,
   type ClusterRow,
   type ExternalPostFormInput,
-  type InvestigationsOverview,
   type MaskRegion,
 } from '../model/investigations';
 
 const TITLE = '부정 거래 조사';
-const PAGE = 100;
 
 type ListName = 'clusters' | 'cases' | 'posts';
-type Cursors = Record<ListName, string | null>;
-const NO_MORE: Cursors = { clusters: null, cases: null, posts: null };
-const postIdOf = (p: Record<string, unknown>) => String(p.postId);
-/** 상태 거르기는 서버가 한다. 받은 쪽 안에서만 거르면 뒤쪽 사건이 없는 것처럼 보인다 */
-const caseQuery = (eventId: string, filter: CaseFilter) => ({ eventId, limit: PAGE, ...(filter === 'ALL' ? {} : { status: [filter] }) });
 
 export function ConnectedPage() {
   const [sp, setSp] = useSearchParams();
   const eventId = eventIdOf(sp);
   const [eventDraft, setEventDraft] = useState(eventId);
-  const [overview, setOverview] = useState<InvestigationsOverview | null>(null);
-  const [clusters, setClusters] = useState<ClusterRow[]>([]);
-  const [cases, setCases] = useState<CaseRow[]>([]);
-  /** null이면 외부 게시물 저장소가 이 환경에 없다(증거 버킷 미설정이면 그 경로가 404다) */
-  const [posts, setPosts] = useState<Record<string, unknown>[] | null>([]);
+  const client = useQueryClient();
   /** 사건을 만들 후보 묶음(대화상자) */
   const [creating, setCreating] = useState<ClusterRow | null>(null);
   const [filter, setFilter] = useState<CaseFilter>('ALL');
-  const [screen, setScreen] = useState<'loading' | 'ready' | 'forbidden' | 'config' | 'error'>('loading');
   const [message, setMessage] = useState('');
   const [reason, setReason] = useState('');
   const [url, setUrl] = useState('');
@@ -78,92 +63,53 @@ export function ConnectedPage() {
   const [maskInput, setMaskInput] = useState({ x: '', y: '', w: '', h: '' });
   const [captureUrl, setCaptureUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [cursors, setCursors] = useState<Cursors>(NO_MORE);
-  const [loadingMore, setLoadingMore] = useState<ListName | null>(null);
-  /** 회차나 거르기가 바뀐 뒤 늦게 온 답을 버린다 */
-  const loadSeq = useRef(0);
 
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    if (!ensureConsoleApi()) {
-      setScreen('config');
-      return;
-    }
-    if (!eventId) {
-      setScreen('ready');
-      return;
-    }
-    setScreen((s) => (s === 'ready' ? s : 'loading'));
-    try {
-      const [{ getOpsEventFraudOverview, listOpsFraudClusters, listOpsFraudCases, listOpsExternalPosts }] = await Promise.all([import('@peaket/api-client/endpoints/investigations')]);
-      const [o, cl, cs, ps] = await Promise.all([
-        getOpsEventFraudOverview(eventId),
-        listOpsFraudClusters({ eventId, limit: PAGE }),
-        listOpsFraudCases(caseQuery(eventId, filter)),
-        listOpsExternalPosts({ eventId, limit: PAGE }).catch((e: unknown) => {
-          if (e instanceof ApiError && e.status === 404) return null;
-          throw e;
-        }),
-      ]);
-      if (seq !== loadSeq.current) return;
-      setOverview(mapOverview(o.data as unknown as Record<string, unknown>, eventId));
-      setClusters((cl.data.items as unknown as Record<string, unknown>[]).map(mapCluster));
-      setCases((cs.data.items as unknown as Record<string, unknown>[]).map(mapCase));
-      setPosts(ps ? (ps.data.items as unknown as Record<string, unknown>[]) : null);
-      setCursors({ clusters: nextCursorOf(cl.data), cases: nextCursorOf(cs.data), posts: ps ? nextCursorOf(ps.data) : null });
-      setScreen('ready');
-    } catch (e) {
-      if (seq !== loadSeq.current) return;
-      if (e instanceof ApiError && e.status === 403) setScreen('forbidden');
-      else {
-        const p = investigationsProblem(e);
-        setMessage(p.message);
-        setScreen('error');
-      }
-    }
-  }, [eventId, filter]);
+  const canRead = eventId !== '' && opsApiAvailable();
+  const overviewRead = useQuery({ ...fraudOverviewQuery(eventId), enabled: canRead });
+  const lists = {
+    clusters: useInfiniteQuery({ ...fraudClustersQuery(eventId), enabled: canRead }),
+    cases: useInfiniteQuery({ ...fraudCasesQuery(eventId, filter), enabled: canRead }),
+    posts: useInfiniteQuery({ ...externalPostsQuery(eventId), enabled: canRead }),
+  };
+  const overview = overviewRead.data ?? null;
+  const clusters = lists.clusters.data ?? [];
+  const cases = lists.cases.data ?? [];
+  /** null이면 외부 게시물 저장소가 이 환경에 없다 */
+  const posts = lists.posts.data === undefined ? [] : lists.posts.data;
+  const reads = [overviewRead, lists.clusters, lists.cases, lists.posts];
+  const loadError = reads.find((r) => r.isLoadingError)?.error ?? null;
+  // 상태 거르기를 바꾸는 동안에는 사건 목록만 비고 나머지는 그대로 보인다
+  const isLoading = [overviewRead, lists.clusters, lists.posts].some((r) => r.isLoading);
+  const refetchError = reads.find((r) => r.isRefetchError)?.error ?? null;
 
-  const loadMore = async (list: ListName) => {
-    const cursor = cursors[list];
-    if (!cursor || loadingMore) return;
-    const seq = loadSeq.current;
-    setLoadingMore(list);
-    try {
-      const [{ listOpsFraudClusters, listOpsFraudCases, listOpsExternalPosts }] = await Promise.all([import('@peaket/api-client/endpoints/investigations')]);
-      const page = await (list === 'clusters'
-        ? listOpsFraudClusters({ eventId, limit: PAGE, cursor })
-        : list === 'cases'
-          ? listOpsFraudCases({ ...caseQuery(eventId, filter), cursor })
-          : listOpsExternalPosts({ eventId, limit: PAGE, cursor }));
-      if (seq !== loadSeq.current) return;
-      const items = page.data.items as unknown as Record<string, unknown>[];
-      if (list === 'clusters') setClusters((xs) => appendRows(xs, items.map(mapCluster), (c) => c.clusterId));
-      else if (list === 'cases') setCases((xs) => appendRows(xs, items.map(mapCase), (c) => c.caseId));
-      else setPosts((xs) => appendRows(xs ?? [], items, postIdOf));
-      setCursors((c) => ({ ...c, [list]: nextCursorOf(page.data) }));
-      setMessage('');
-    } catch (e) {
-      if (seq !== loadSeq.current) return;
-      // 넘기는 사이 새 판의 후보가 나오면 앞 판의 커서는 쓸 수 없다. 섞어 보이지 않게 첫 쪽부터 다시 읽는다
-      if (e instanceof ApiError && e.type === 'invalid-cursor') {
-        await load();
-        setMessage('목록이 새로 바뀌어 처음부터 다시 불러왔습니다');
-      } else setMessage(investigationsProblem(e).message);
-    } finally {
-      setLoadingMore(null);
-    }
+  const load = () => investigationsChanged(client);
+  /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
+  const tellWriteProblem = async (e: unknown) => {
+    const isUnheard = failureOf(e).status === 0;
+    setMessage(isUnheard ? OUTCOME_UNKNOWN_TEXT : investigationsProblem(e).message);
+    if (isUnheard) await load();
   };
 
+  const loadMore = async (list: ListName) => {
+    const { error, isFetchNextPageError } = await lists[list].fetchNextPage({ cancelRefetch: false });
+    if (!isFetchNextPageError) {
+      setMessage('');
+      return;
+    }
+    // 넘기는 사이 새 판의 후보가 나오면 앞 판의 커서는 쓸 수 없다. 섞어 보이지 않게 첫 쪽부터 다시 읽는다
+    if (failureOf(error).type === 'invalid-cursor') {
+      await investigationsRestarted(client);
+      setMessage('목록이 새로 바뀌어 처음부터 다시 불러왔습니다');
+    } else setMessage(investigationsProblem(error).message);
+  };
+  const loadingMore = (['clusters', 'cases', 'posts'] as const).find((list) => lists[list].isFetchingNextPage) ?? null;
+
   const moreButton = (list: ListName, label: string) =>
-    cursors[list] ? (
+    lists[list].hasNextPage ? (
       <button className="btn btn-outline btn-sm" type="button" disabled={loadingMore !== null} onClick={() => void loadMore(list)}>
         {loadingMore === list ? '더 불러오는 중…' : `${label} 더 보기`}
       </button>
     ) : null;
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   // canvas 크기는 비트맵 크기(width·height 속성)라, 표시 크기로 만든 가림 상자 비율이 원본 비율과 같다
   useEffect(() => {
@@ -179,7 +125,7 @@ export function ConnectedPage() {
       setMessage('');
       await load();
     } catch (e) {
-      setMessage(investigationsProblem(e).message);
+      await tellWriteProblem(e);
     } finally {
       setCreating(null);
       setBusy(false);
@@ -192,7 +138,7 @@ export function ConnectedPage() {
       await createOpsEventFraudClusterRun(eventId, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
       await load();
     } catch (e) {
-      setMessage(investigationsProblem(e).message);
+      await tellWriteProblem(e);
     }
   };
 
@@ -283,14 +229,14 @@ export function ConnectedPage() {
       setPreview(null);
       await load();
     } catch (e) {
-      setMessage(investigationsProblem(e).message);
+      await tellWriteProblem(e);
     } finally {
       setBusy(false);
     }
   };
 
-  if (screen === 'config') return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
-  if (screen === 'forbidden') {
+  if (!opsApiAvailable()) return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
+  if (loadError && failureOf(loadError).status === 403) {
     return (
       <section className="state" role="alert">
         <h1 className="t-lg">이 화면을 볼 권한이 없습니다</h1>
@@ -299,7 +245,7 @@ export function ConnectedPage() {
       </section>
     );
   }
-  if (screen === 'loading') return <p className="state">불러오는 중입니다</p>;
+  if (isLoading) return <p className="state">불러오는 중입니다</p>;
 
   return (
     <div className="col" style={{ gap: 16 }}>
@@ -324,7 +270,7 @@ export function ConnectedPage() {
         </form>
       </div>
       <p className="t-sm muted">후보 묶음은 조치가 아닙니다. 사건을 만들어 조사하세요.</p>
-      {message ? <p className="banner banner-warning" role="alert">{message}</p> : null}
+      {message || loadError || refetchError ? <p className="banner banner-warning" role="alert">{message || investigationsProblem(loadError ?? refetchError).message}</p> : null}
       {eventId === '' ? <p className="banner banner-info" role="note">회차를 열면 그 회차의 후보 묶음과 사건이 보입니다.</p> : null}
       {creating ? (
         <Overlay onClose={() => (busy ? undefined : setCreating(null))}>

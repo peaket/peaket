@@ -82,7 +82,8 @@ test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 �
   assert.ok(connected.length > 0, 'ConnectedPage.tsx가 없다');
   assert.match(connected, /import \{[^}]*\bAbuseFlagPanel\b[^}]*\} from '\.\/AbuseFlagPanel'/);
   assert.match(connected, /import \{[^}]*\b(?:abuseFlagPanelOf|abuseAppealPanelOf|relatedApprovalOf|needsApprovalLink)\b[^}]*\} from '\.\.\/model\/abuse-flag'/);
-  assert.match(connected, /listOpsApprovalRequests\(/);
+  assert.match(connected, /useQuery\(\{ \.\.\.restrictionApprovalsQuery, enabled: [^}]*needsApprovalLink\(/);
+  assert.match(readIf('../../../shared/api/approvals-query.ts'), /listOpsApprovalRequests\(/);
   assert.match(connected, /needsApprovalLink\(/);
   assert.match(connected, /relatedApprovalOf\(/);
   assert.match(connected, /abuseFlagPanelOf\(/);
@@ -105,8 +106,8 @@ test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 �
   // IR-02: 남용 표시 패널은 시스템이 닫는다는 안내를 계획 §2.2의 문장 그대로 보인다.
   const relatedCall = callOf(connected, 'relatedApprovalOf');
   const missing = [];
-  if (!/approvalTargetOf\(c\)/.test(relatedCall)) missing.push('IR-01 relatedApprovalOf에 approvalTargetOf(c)를 넘기지 않는다');
-  if (/\bc\.targetRef\b/.test(relatedCall)) missing.push('IR-01 relatedApprovalOf에 c.targetRef를 직접 넘긴다');
+  if (!/approvalTargetOf\(loaded\.c\)/.test(relatedCall)) missing.push('IR-01 relatedApprovalOf에 건의 approvalTargetOf를 넘기지 않는다');
+  if (/\.targetRef\b/.test(relatedCall)) missing.push('IR-01 relatedApprovalOf에 c.targetRef를 직접 넘긴다');
   if (!flagText.includes('이 건은 확인 결과에 따라 시스템이 닫습니다.')) missing.push("IR-02 남용 표시 패널에 '이 건은 확인 결과에 따라 시스템이 닫습니다.'가 없다");
   assert.deepEqual(missing, [], missing.join('\n'));
   for (const v of ['남용 표시 확인', '고객 취소 수', CASE.targetRef, 'CS 책임자가 확인해야 예매 제한이 걸립니다', '확인 승인 업무 열기']) assert.ok(flagText.includes(v), v);

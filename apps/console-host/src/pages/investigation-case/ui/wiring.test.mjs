@@ -8,16 +8,19 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('UI-01 SCR-071 운영 경로는 실제 사건·그래프·소명·조치·증거 API를 부르고 목업을 가져오지 않는다', () => {
   const page = read('./ConnectedPage.tsx');
+  const queries = read('../model/case-queries.ts');
   for (const name of ['getOpsFraudCase', 'getOpsFraudCaseGraph', 'createOpsFraudCaseIpReveal', 'createOpsFraudCaseAppealRequest', 'createOpsFraudCaseActionRequest', 'createOpsFraudCaseClearance', 'createOpsFraudCaseEvidenceBundle', 'listOpsEvidenceBundles', 'getOpsEvidenceBundle', 'createOpsEvidenceBundleExport', 'createOpsEvidenceBundleHoldChange', 'createOpsEvidenceBundleHoldEndRequest']) {
-    assert.match(page, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
+    assert.match(page + queries, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
   }
+  for (const query of ['fraudCaseQuery(caseId)', 'fraudCaseGraphQuery(caseId)', 'evidenceBundlesQuery(']) assert.ok(page.includes(`useQuery({ ...${query}`), `${query} 배선이 없다`);
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/investigations'\)/);
-  assert.match(page, /ensureConsoleApi\(/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
   assert.match(page, /await load\(/);
-  assert.match(page, /mapCaseDetail\(|mapGraph\(/);
+  assert.match(queries, /mapCaseDetail\(/);
+  assert.match(queries, /mapGraph\(/);
   assert.doesNotMatch(page, /from ['"][^'"]*entities\/fraud-case/);
   // IR-01: 그래프·IP 원문은 실제 경로로 받고, 연 원문은 고른 점 모두를 화면 상태에 둔다.
-  assert.match(page, /getOpsFraudCaseGraph\(/);
+  assert.match(queries, /getOpsFraudCaseGraph\(/);
   assert.match(page, /createOpsFraudCaseIpReveal\(/);
   assert.match(page, /items\.map\(/);
   assert.doesNotMatch(page, /items\?\.find\(\(x\) => x\.ip\)/);

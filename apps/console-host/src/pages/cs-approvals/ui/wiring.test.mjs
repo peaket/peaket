@@ -57,15 +57,18 @@ test('화면은 생성 호출 여섯과 세션 읽기만 쓰고 fetch를 만들�
     'createOpsApprovalRequestApproval',
     'createOpsApprovalRequestRejection',
     'createOpsApprovalRequestWithdrawal',
-    'getOpsApprovalRequest',
-    'getOpsSettlementApprovalBrief',
-    'listOpsApprovalRequests',
   ]);
-  assert.match(connected, /await readOpsSession\(\)/);
+  // 읽기 셋은 서버 값 캐시의 질의로 부른다(docs/frontend.md §3.1.1)
+  assert.match(connected, /useQuery\(\{ \.\.\.approvalQuery\(approvalId\)/);
+  assert.match(connected, /useQuery\(\{ \.\.\.approvalsQuery\(\{ limit: 100 \}\)/);
+  assert.match(connected, /useQuery\(\{ \.\.\.settlementBriefQuery\(/);
+  const queries = read('../../../shared/api/approvals-query.ts') + read('../model/settlement-brief-query.ts');
+  assert.deepEqual([...queries.matchAll(/\bops\.(\w+)\(/g)].map((m) => m[1]).sort(), ['getOpsApprovalRequest', 'getOpsSettlementApprovalBrief', 'listOpsApprovalRequests']);
+  assert.match(connected, /useOpsSession\(\)/);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
-  assert.match(connected, /ensureConsoleApi\(\)/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
   for (const name of ['createOpsApprovalRequestApproval', 'createOpsApprovalRequestRejection', 'createOpsApprovalRequestWithdrawal']) {
     assert.match(ops, new RegExp(`export const ${name} = async`));
   }
@@ -233,7 +236,8 @@ test('F04C ⑥ 부정 예매 목록은 승인 대기·실행 실패를 함께 �
   // IR-05: 목록 질의는 모델의 두 상태를 그대로 쓰고, 실행 실패 줄은 안내 글과 /cs/approvals/{approvalId} 링크를 단다.
   const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(fraudPage, /FRAUD_APPROVAL_LIST_STATUSES/);
-  assert.match(fraudPage, /listOpsApprovalRequests\(\{[^}]*status:\s*(?:\.\.\.)?FRAUD_APPROVAL_LIST_STATUSES/s);
+  assert.match(fraudPage, /approvalsQuery\(\{[^}]*status:\s*(?:\.\.\.)?FRAUD_APPROVAL_LIST_STATUSES/s);
+  assert.match(fraudPage, /useQuery\(\{ \.\.\.FRAUD_APPROVALS/);
   // 승인 대기만 하드코딩하던 질의가 다시 생기지 않는다(FAILED 줄이 목록에서 사라진다)
   assert.doesNotMatch(fraudPage, /status:\s*\[\s*['"]PENDING_APPROVAL['"]\s*\]/);
   assert.match(fraudPage, /fraudApprovalListNote\(/);

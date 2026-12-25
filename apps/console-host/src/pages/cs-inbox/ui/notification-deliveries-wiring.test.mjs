@@ -19,7 +19,9 @@ const methodOf = (name) => {
 test('N-T30 ⑩ 패널은 목록·다시 보내기 생성 호출만 쓰고 fetch·브라우저 저장소를 쓰지 않는다', () => {
   assert.equal(methodOf('listOpsNotificationDeliveries'), 'GET');
   assert.equal(methodOf('createOpsNotificationResend'), 'POST');
-  assert.match(panel, /const \{ listOpsNotificationDeliveries \} = await ops\(\)/);
+  assert.match(panel, /useInfiniteQuery\(\{ \.\.\.deliveriesQuery\(filter\)/);
+  assert.match(read('../model/case-queries.ts'), /ops\.listOpsNotificationDeliveries\(/);
+  assert.match(panel, /const load = \(\) => deliveriesChanged\(client\);/);
   assert.match(panel, /const \{ createOpsNotificationResend \} = await ops\(\)/);
   assert.doesNotMatch(panel, /\bfetch\s*\(/);
   assert.doesNotMatch(panel, /localStorage|sessionStorage/);
@@ -33,7 +35,7 @@ test('N-T30 ⑩ 다시 보내기는 사유 대화상자 → 재인증(OPS_COMMAN
   assert.match(panel, /'X-Reauth-Token': reauthToken/);
   assert.match(panel, /rows=\{3\}/);
   assert.match(panel, /사유는 1~200자로 적어 주세요/);
-  assert.match(panel, /await load\(filter\);/);
+  assert.match(panel, /await load\(\);/);
 });
 
 test('N-T30 ⑩ 화면은 cs_lead가 아니거나 조건이 맞지 않으면 [다시 보내기]를 aria-disabled로 두고 이유를 보인다', () => {
@@ -74,7 +76,7 @@ test('N-T30 ⑬-d 다시 열기는 생성 클라이언트의 createOpsNotificati
   assert.doesNotMatch(call, /Idempotency-Key|X-Reauth-Token|reason/);
   assert.doesNotMatch(panel, /\bfetch\s*\(/);
   // 202 뒤 목록을 다시 읽는다
-  assert.match(around(panel, 'createOpsNotificationCsCaseRetry(', 1_500), /await load\(filter\);/);
+  assert.match(around(panel, 'createOpsNotificationCsCaseRetry(', 1_500), /await load\(\);/);
 
   // 응답별 글(d5 §7.6): 202 요청함·목록 다시 읽기, 409 already-open, 404 대기열 기록 없음
   const m = await import('../model/deliveries.ts');

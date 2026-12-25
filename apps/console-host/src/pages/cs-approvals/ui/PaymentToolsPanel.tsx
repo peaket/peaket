@@ -2,7 +2,9 @@
 // 도구 1 결제사 단건 조회(가린 원문은 <pre> 글자 노드로만), 도구 2·3 환불 재전송·원장 정리 요청 양식.
 // 생성 클라이언트 세 호출만 쓰고, 원문을 HTML로 주입하거나 브라우저 저장소·새 네트워크 호출을 만들지 않는다.
 import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
+import { approvalsChanged } from '@/shared/api/approvals-query';
 import { paymentLookupOf, paymentToolDraftKey, paymentToolDraftOf, paymentToolProblemOf, type PaymentLookup } from '../model/payment-tools';
 import { submissionKeyOf, type SubmissionKey } from '../model/settlement-adjustment';
 
@@ -25,6 +27,7 @@ const acceptedOf = (raw: unknown, kind: string): { ok: true; approvalId: string 
 
 export function PaymentToolsPanel() {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const [lookupOrderId, setLookupOrderId] = useState('');
   const [lookupPaymentId, setLookupPaymentId] = useState('');
   const [lookup, setLookup] = useState<PaymentLookup | null>(null);
@@ -137,6 +140,8 @@ export function PaymentToolsPanel() {
         return;
       }
       setCreatedId(accepted.approvalId);
+      // 같은 화면의 승인 목록과 셸의 승인 수에 새 업무가 보이게 한다
+      void approvalsChanged(client);
       setNotice({ tone: 'ok', text: tool === 'refund' ? '환불 재전송 요청을 만들었습니다. commander가 승인하면 기존 재시도가 같은 취소 ID로 다시 보냅니다.' : '원장 정리 요청을 만들었습니다. commander가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' });
     } catch (e) {
       if (generation !== submitGeneration.current) return;

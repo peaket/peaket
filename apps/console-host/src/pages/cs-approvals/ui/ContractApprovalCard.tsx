@@ -1,20 +1,26 @@
 // SCR-046 계약 조건 변경 승인 카드(F-07-2, d5 §7.7·§7.13, settlement §9·§10).
 // 실제 API가 있으면 CONTRACT_TERMS_CHANGE 대기 요청을 읽어 현재 값↔바꿀 값을 보이고, 요청자가 아닌 commander가 재인증 뒤 승인·반려한다.
 // 목업 보드(SCR-046-d·t·m)는 그대로 두고, 이 카드는 그 위에 실제 대기 요청만 덧붙인다. 대기 요청이 없으면 아무것도 그리지 않고, 목록을 못 읽으면 그 사실을 알린다.
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApprovalRequest } from '@peaket/api-client/model';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
-import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, contractTermsOf, decisionFailureOf, isContractApproval, rejectionBodyOf, sessionOf, type AdminSessionLike } from '../model/contract-approval';
+import { opsApiAvailable } from '@/shared/api';
+import { approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
+import { promotersChanged } from '@/shared/api/promoters-query';
+import { useOpsSession } from '@/shared/api/session-query';
+import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, contractTermsOf, decisionFailureOf, isContractApproval, rejectionBodyOf, sessionOf } from '../model/contract-approval';
 import { ContractApprovalActions } from './ContractApprovalActions';
 
-type Load = { kind: 'loading' } | { kind: 'ready'; items: ApprovalRequest[] } | { kind: 'config' } | { kind: 'error'; message: string };
+const PENDING_CONTRACTS = approvalsQuery({ kind: ['CONTRACT_TERMS_CHANGE'], status: ['PENDING_APPROVAL'], limit: 100 });
+const contractsOf = (page: { items?: ApprovalRequest[] }): ApprovalRequest[] => (page.items ?? []).filter(isContractApproval);
 
 export function ContractApprovalCard() {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  /** 지금 로그인한 관리 계정(GET /v1/ops/auth/sessions/me). 요청자 본인 검사에 쓴다(IR-01) */
-  const [session, setSession] = useState<AdminSessionLike | null>(null);
+  const client = useQueryClient();
+  const list = useQuery({ ...PENDING_CONTRACTS, enabled: opsApiAvailable(), select: contractsOf });
+  /** 지금 로그인한 관리 계정(GET /v1/ops/auth/sessions/me). 요청자 본인 검사에 쓴다(IR-01). 못 읽어도 목록은 보인다(승인 자격만 서버 canApprove로 판정한다) */
+  const { result: signed } = useOpsSession({ enabled: opsApiAvailable() });
+  const session = signed?.kind === 'session' ? sessionOf(signed.session) : null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -23,49 +29,27 @@ export function ContractApprovalCard() {
   const [rejectReason, setRejectReason] = useState('');
   const [reason, setReason] = useState('');
 
-  const refresh = useCallback(async () => {
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    setLoad({ kind: 'loading' });
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      // 세션을 못 읽어도 목록은 보인다(승인 자격만 서버 canApprove로 판정한다)
-      const [res, me] = await Promise.all([
-        ops.listOpsApprovalRequests({ kind: ['CONTRACT_TERMS_CHANGE'], status: ['PENDING_APPROVAL'], limit: 100 }),
-        readOpsSession().catch(() => null),
-      ]);
-      setSession(sessionOf(me));
-      const items = (res.data.items as ApprovalRequest[] | undefined)?.filter(isContractApproval) ?? [];
-      setLoad({ kind: 'ready', items });
-      setSelectedId((prev) => (prev && items.some((a) => a.approvalId === prev) ? prev : (items[0]?.approvalId ?? null)));
-    } catch (e) {
-      setLoad({ kind: 'error', message: contractApprovalProblemMessage(e) });
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  /** 대기 요청과, 파트너사 목록의 '승인 대기' 표시를 다시 읽는다 */
+  const refresh = () => Promise.all([approvalsChanged(client), promotersChanged(client)]);
 
   // 프리뷰·설정 없음·빈 목록은 이 카드가 할 일이 없다(보드 화면을 방해하지 않는다)
-  if (load.kind === 'config' || load.kind === 'loading') return null;
+  if (list.isPending || signed === null) return null;
   // 못 읽은 것은 '기다리는 승인이 없음'이 아니다. 숨기지 않고 알린다
-  if (load.kind === 'error')
+  if (list.isError)
     return (
       <div className="banner banner-warning" role="alert" style={{ marginBottom: 16 }}>
         <div className="banner-body">
-          계약 조건 변경 승인 목록을 불러오지 못했습니다. 기다리는 요청이 있을 수 있습니다. {load.message}{' '}
+          계약 조건 변경 승인 목록을 불러오지 못했습니다. 기다리는 요청이 있을 수 있습니다. {contractApprovalProblemMessage(list.error)}{' '}
           <button className="btn btn-outline btn-sm" type="button" onClick={() => void refresh()}>
             다시 불러오기
           </button>
         </div>
       </div>
     );
-  if (load.items.length === 0) return null;
+  const items = list.data;
+  if (items.length === 0) return null;
 
-  const selected = load.items.find((a) => a.approvalId === selectedId) ?? load.items[0]!;
+  const selected = items.find((a) => a.approvalId === selectedId) ?? items[0]!;
   const terms = contractTermsOf(selected.contractTerms);
   if (!terms) return null;
   const rows = contractRowsOf(terms);
@@ -121,12 +105,12 @@ export function ContractApprovalCard() {
         <h2 className="t-sm fw-b" id="h-contract-approval">
           계약 조건 변경 승인
         </h2>
-        <span className="badge badge-warning">대기 {load.items.length}건</span>
+        <span className="badge badge-warning">대기 {items.length}건</span>
       </div>
       <div className="widget-body col" style={{ gap: 14 }}>
-        {load.items.length > 1 ? (
+        {items.length > 1 ? (
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }} role="tablist" aria-label="계약 변경 요청">
-            {load.items.map((a) => (
+            {items.map((a) => (
               <button
                 key={a.approvalId}
                 type="button"

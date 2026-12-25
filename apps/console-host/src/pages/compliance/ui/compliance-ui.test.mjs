@@ -216,8 +216,8 @@ test('F-03-7 T19-3 실제 경로는 연결 화면을, 미리보기 ?state=는 �
 });
 
 test('F-03-7 T19-4 법정 조치 연결 화면은 계약의 목록·상세·쓰기 함수와 재인증을 실제로 가져온다', () => {
-  const page = READ('../ui/ConnectedPage.tsx');
-  for (const name of ['listOpsComplianceNotices', 'getOpsComplianceNotice', 'listOpsComplianceDataRequests', 'createOpsComplianceDataRequestExtractionRequest', 'createOpsComplianceDataRequestApproval', 'listOpsComplianceIncidents', 'createOpsComplianceIncidentDetermination', 'listOpsComplianceAccessReviews', 'createOpsComplianceAccessFindingResolution', 'readOpsSession()']) {
+  const page = READ('../ui/ConnectedPage.tsx') + READ('../model/compliance-queries.ts');
+  for (const name of ['useQuery({ ...noticesQuery(', 'useQuery({ ...noticeQuery(', 'useQuery({ ...dataRequestsQuery(', 'useQuery({ ...incidentsQuery(', 'useQuery({ ...accessReviewsQuery', 'listOpsComplianceNotices', 'getOpsComplianceNotice', 'listOpsComplianceDataRequests', 'createOpsComplianceDataRequestExtractionRequest', 'createOpsComplianceDataRequestApproval', 'listOpsComplianceIncidents', 'createOpsComplianceIncidentDetermination', 'listOpsComplianceAccessReviews', 'createOpsComplianceAccessFindingResolution', 'useOpsSession()']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
 });
@@ -319,8 +319,9 @@ test('OPS-275 ㉓ 근거를 펼치기 전·읽는 중·오류를 보이고, comm
 
 test('OPS-275 ㉓ 연결 화면은 근거를 생성 함수로 읽고 모델로 옮기며, 오류는 근거 전용 글로 보인다', () => {
   const page = READ('../ui/ConnectedPage.tsx');
-  assert.match(page, /getOpsComplianceAccessFindingEvidence\(findingId\)/);
-  assert.match(page, /findingEvidenceOf\(r\.data\)/);
+  assert.match(READ('../model/compliance-queries.ts'), /getOpsComplianceAccessFindingEvidence\(findingId, \{ signal \}\)/);
+  assert.match(page, /openFindings\.map\(\(findingId\) => \(\{ \.\.\.findingEvidenceQuery\(findingId\)/);
+  assert.match(page, /findingEvidenceOf\(read\.data\)/);
   assert.match(page, /evidenceProblemMessage\(/);
   assert.match(page, /onEvidence=\{/);
   assert.doesNotMatch(page, /\bfetch\s*\(/);

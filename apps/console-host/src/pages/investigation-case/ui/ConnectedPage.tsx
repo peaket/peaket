@@ -1,10 +1,13 @@
 // F-04-15 SCR-071 사건 작업대 운영 연결(동결 로컬, LCH-310).
 // 실제 사건·그래프·소명·조치·증거 API만 부르고, IP 원문은 화면 상태에만 둔다.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ApiError } from '@peaket/api-client';
-import { ensureConsoleApi } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { failureOf } from '@/shared/api/ops-read';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { Overlay } from '@/shared/ui/Overlay';
+import { evidenceBundlesQuery, fraudCaseChanged, fraudCaseGraphQuery, fraudCaseQuery } from '../model/case-queries';
 import {
   actionDefaults,
   actionRequestBody,
@@ -25,8 +28,6 @@ import {
   holdEndIssue,
   investigationsProblem,
   lockText,
-  mapCaseDetail,
-  mapGraph,
   nodeText,
   REASON_OPTIONS,
   reasonText,
@@ -40,8 +41,6 @@ import {
   workbenchProblem,
   type ActionRequestInput,
   type AppealRequestInput,
-  type CaseDetail,
-  type GraphView,
 } from '../model/investigation-case';
 
 type RevealedIp = { nodeId: string; ip: string };
@@ -50,13 +49,21 @@ type Decision = 'ACCEPTED' | 'REJECTED';
 
 export function ConnectedPage() {
   const { caseId = '' } = useParams();
-  const [detail, setDetail] = useState<CaseDetail | null>(null);
-  const [graph, setGraph] = useState<GraphView | null>(null);
-  const [bundles, setBundles] = useState<Record<string, unknown>[]>([]);
+  const client = useQueryClient();
+  const canRead = caseId !== '' && opsApiAvailable();
+  const caseRead = useQuery({ ...fraudCaseQuery(caseId), enabled: canRead });
+  const graphRead = useQuery({ ...fraudCaseGraphQuery(caseId), enabled: canRead });
+  const detail = caseRead.data ?? null;
+  const eventId = detail?.eventId || undefined;
+  const bundlesRead = useQuery({ ...evidenceBundlesQuery(eventId ?? ''), enabled: canRead && eventId !== undefined });
+  const bundles = (bundlesRead.data ?? []).filter((x) => x.caseId === caseId);
+  // 그래프는 읽지 못해도 그 자리에 안내만 남기고 나머지를 그린다
+  const graph = graphRead.isError ? null : (graphRead.data ?? null);
+  const graphNotice = graphRead.isError ? workbenchProblem(graphRead.error) : '';
+  const loadError = caseRead.isLoadingError ? caseRead.error : bundlesRead.isLoadingError ? bundlesRead.error : null;
+  const isLoading = caseRead.isLoading || graphRead.isLoading || bundlesRead.isLoading;
   const [bundleDetail, setBundleDetail] = useState<BundleDetail | null>(null);
-  const [screen, setScreen] = useState<'loading' | 'ready' | 'forbidden' | 'config' | 'error'>('loading');
   const [message, setMessage] = useState('');
-  const [graphNotice, setGraphNotice] = useState('');
   const [revealed, setRevealed] = useState<RevealedIp[] | null>(null);
   const [revealReason, setRevealReason] = useState('');
   const [selectedIp, setSelectedIp] = useState<string[]>([]);
@@ -77,49 +84,25 @@ export function ConnectedPage() {
   const [appealDecision, setAppealDecision] = useState<Record<string, Decision>>({});
   const [objectionDecision, setObjectionDecision] = useState<Record<string, Decision>>({});
 
-  /**
-   * 사건·그래프·증거 묶음을 읽는다. 사건 본문이 없으면 화면을 그리지 않고,
-   * 그래프는 실패해도 그 자리에 안내만 남기고 나머지를 그린다.
-   */
-  const load = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setScreen('config');
-      return;
-    }
-    setScreen((s) => (s === 'ready' ? s : 'loading'));
-    try {
-      const [{ getOpsFraudCase, getOpsFraudCaseGraph, listOpsEvidenceBundles }] = await Promise.all([import('@peaket/api-client/endpoints/investigations')]);
-      const [caseResult, graphResult] = await Promise.allSettled([getOpsFraudCase(caseId), getOpsFraudCaseGraph(caseId)]);
-      if (caseResult.status === 'rejected') throw caseResult.reason;
-      const mapped = mapCaseDetail(caseResult.value.data as unknown as Record<string, unknown>);
-      setDetail(mapped);
-      setOpinion(mapped.investigatorOpinion ?? '');
-      if (graphResult.status === 'fulfilled') {
-        setGraph(mapGraph(graphResult.value.data as unknown as Record<string, unknown>));
-        setGraphNotice('');
-      } else {
-        setGraph(null);
-        setGraphNotice(workbenchProblem(graphResult.reason));
-      }
-      if (mapped.eventId) {
-        const b = await listOpsEvidenceBundles({ eventId: mapped.eventId, limit: 100 });
-        setBundles((b.data.items as unknown as Record<string, unknown>[]).filter((x) => x.caseId === caseId));
-      }
-      setScreen('ready');
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setScreen('forbidden');
-      else {
-        setMessage(workbenchProblem(e));
-        setScreen('error');
-      }
-    }
-  }, [caseId]);
+  /** 사건·그래프·증거 묶음을 다시 읽는다 */
+  const load = () => fraudCaseChanged(client, caseId, eventId);
+  /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
+  const tellWriteProblem = async (e: unknown) => {
+    const isUnheard = failureOf(e).status === 0;
+    setMessage(isUnheard ? OUTCOME_UNKNOWN_TEXT : workbenchProblem(e));
+    if (isUnheard) await load();
+  };
 
+  // 사건을 새로 읽을 때마다 의견 칸을 그 판의 글로 되돌린다(저절로 다시 읽지 않으므로 쓰던 글을 덮지 않는다)
+  const { dataUpdatedAt } = caseRead;
   useEffect(() => {
-    void load();
+    if (detail) setOpinion(detail.investigatorOpinion ?? '');
+  }, [caseId, dataUpdatedAt]);
+  // 연 IP 원문은 사건을 옮기거나 화면을 떠나면 지운다
+  useEffect(() => {
     setRevealed(null);
     return () => setRevealed(null);
-  }, [load]);
+  }, [caseId]);
 
   const openReveal = async () => {
     const issue = validateIpReveal({ nodeIds: selectedIp, reason: revealReason });
@@ -164,7 +147,7 @@ export function ConnectedPage() {
       setNote('');
       await load();
     } catch (e) {
-      setMessage(workbenchProblem(e));
+      await tellWriteProblem(e);
     }
   };
 
@@ -178,7 +161,7 @@ export function ConnectedPage() {
       setMessage(done);
       return true;
     } catch (e) {
-      setMessage(workbenchProblem(e));
+      await tellWriteProblem(e);
       return false;
     } finally {
       setBusy(false);
@@ -245,7 +228,7 @@ export function ConnectedPage() {
       await createOpsFraudCaseClearance(caseId, clearanceBody({ reason, outcomeLabel: 'HUMAN' }) as never, { headers: { 'if-match': `"${detail?.version ?? 1}"`, 'idempotency-key': crypto.randomUUID() } } as never);
       await load();
     } catch (e) {
-      setMessage(workbenchProblem(e));
+      await tellWriteProblem(e);
     }
   };
 
@@ -255,7 +238,7 @@ export function ConnectedPage() {
       await createOpsFraudCaseEvidenceBundle(caseId, { reason: reason || '사건 조치 근거' } as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
       await load();
     } catch (e) {
-      setMessage(workbenchProblem(e));
+      await tellWriteProblem(e);
     }
   };
 
@@ -334,8 +317,8 @@ export function ConnectedPage() {
 
   const editBundle = (bundleId: string, patch: { basis?: string; dataRequestId?: string; holdReason?: 'DISPUTE' | 'INVESTIGATION' }) => setBundleInput((prev) => ({ ...prev, [bundleId]: { ...prev[bundleId], ...patch } }));
 
-  if (screen === 'config') return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
-  if (screen === 'forbidden') {
+  if (!opsApiAvailable()) return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
+  if (loadError && failureOf(loadError).status === 403) {
     return (
       <section className="state" role="alert">
         <h1 className="t-lg">이 화면을 볼 권한이 없습니다</h1>
@@ -343,8 +326,10 @@ export function ConnectedPage() {
       </section>
     );
   }
-  if (screen === 'loading') return <p className="state">불러오는 중입니다</p>;
-  if (!detail) return <p className="state">{message || '사건을 찾을 수 없습니다'}</p>;
+  if (isLoading) return <p className="state">불러오는 중입니다</p>;
+  if (!detail) return <p className="state">{loadError ? workbenchProblem(loadError) : '사건을 찾을 수 없습니다'}</p>;
+  // 다시 읽지 못했거나 증거 묶음을 받지 못했으면 앞서 받은 값을 두고 그 사실을 알린다
+  const staleError = caseRead.error ?? bundlesRead.error;
 
   const ipNodes = (graph?.nodes ?? []).filter((n) => n.kind === 'IP');
   return (
@@ -354,7 +339,7 @@ export function ConnectedPage() {
         <p className="t-sm">{detail.caseId} · {statusText(detail.status)} · {reasonText(detail.reasonCategory)}</p>
         {detail.transferLocked ? <p className="banner banner-warning">양도 잠금 · {lockText(detail.members[0]?.lockExpiresAt ?? null, true)}</p> : null}
       </div>
-      {message ? <p className="banner banner-warning" role="alert">{message}</p> : null}
+      {message || staleError ? <p className="banner banner-warning" role="alert">{message || workbenchProblem(staleError)}</p> : null}
       <section className="widget">
         <h2 className="t-sm fw-b">묶음 요약</h2>
         <p>{detail.accountCount}계정 · {detail.ticketCount}장 · 소명 {detail.appealOutcome}</p>

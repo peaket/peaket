@@ -1,12 +1,15 @@
 // F-04-15 SCR-046 부정 예매 조치 승인 운영 연결(동결 로컬, LCH-310).
 // 승인 상세의 fraudCaseSummary만 읽고, 서버 canApprove를 덮지 않는다.
 // 정본: docs/design/d5-screen-blueprint.md §7.7 '부정 예매 조치', docs/features/forensic-replay.md §6.7.5.
-import { useCallback, useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { ensureConsoleApi } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { approvalQuery, approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
+import { failureOf } from '@/shared/api/ops-read';
+import { useOpsSession } from '@/shared/api/session-query';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import {
   appealOutcomeLabel,
   approvalReasonError,
@@ -34,60 +37,48 @@ import {
   type FraudSummary,
 } from '../model/fraud-summary';
 
+const FRAUD_APPROVALS = approvalsQuery({ status: FRAUD_APPROVAL_LIST_STATUSES, limit: 100 });
 const SUMMARY_NOT_VIEWED = 'fraud-summary-not-viewed';
 const REASON_HINT = '요청자의 사유를 옮기지 말고, 요약을 보고 내가 판단한 이유를 적어 주세요';
 const SUMMARY_VIEWED_NOTE = '이 열람 시각이 승인 기록에 함께 남습니다';
 
 export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
-  const [items, setItems] = useState<Record<string, unknown>[]>([]);
-  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [summary, setSummary] = useState<FraudSummary | null>(null);
-  const [screen, setScreen] = useState<'loading' | 'ready' | 'forbidden' | 'config' | 'error'>('loading');
+  const client = useQueryClient();
+  const { result: session } = useOpsSession();
+  const me = session?.kind === 'session' ? { accountId: session.session.adminAccountId, role: session.session.role, designations: session.session.designations } : null;
+  const listRead = useQuery({ ...FRAUD_APPROVALS, enabled: opsApiAvailable() });
+  // 상세를 읽을 때마다 요약 열람이 접속기록에 남는다. 승인 화면(ConnectedPage)이 막 읽은 것이 있으면 나눠 쓰고 다시 묻지 않는다(열람 1번 = 기록 1번)
+  const detailRead = useQuery({ ...approvalQuery(approvalId), enabled: approvalId !== '' && opsApiAvailable(), refetchOnMount: false });
+  const items = (listRead.data?.items ?? []) as unknown as Record<string, unknown>[];
+  const detail = (detailRead.data ?? null) as unknown as Record<string, unknown> | null;
+  const summary = useMemo<FraudSummary | null>(() => (detail ? mapFraudSummary((detail.fraudCaseSummary ?? {}) as Record<string, unknown>) : null), [detail]);
   const [message, setMessage] = useState('');
   const [summaryReload, setSummaryReload] = useState(false);
   const [reason, setReason] = useState('');
   const [excluded, setExcluded] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
-  const [me, setMe] = useState<{ accountId: string; role: string; designations: string[] } | null>(null);
 
-  const load = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setScreen('config');
+  /** 지금 상태를 다시 읽는다(목록과 상세) */
+  const load = () => approvalsChanged(client);
+  /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
+  const tellWriteProblem = async (e: unknown) => {
+    if (failureOf(e).status === 0) {
+      setMessage(OUTCOME_UNKNOWN_TEXT);
+      await load();
       return;
     }
-    setScreen((s) => (s === 'ready' ? s : 'loading'));
-    try {
-      const { listOpsApprovalRequests, getOpsApprovalRequest } = await import('@peaket/api-client/endpoints/ops');
-      const session = await readOpsSession();
-      setMe({ accountId: session.adminAccountId, role: session.role, designations: session.designations });
-      const list = await listOpsApprovalRequests({ status: FRAUD_APPROVAL_LIST_STATUSES, limit: 100 });
-      setItems(list.data.items as unknown as Record<string, unknown>[]);
-      if (approvalId) {
-        const d = await getOpsApprovalRequest(approvalId);
-        const raw = d.data as unknown as Record<string, unknown>;
-        setDetail(raw);
-        setSummary(mapFraudSummary((raw.fraudCaseSummary ?? {}) as Record<string, unknown>));
-      }
-      setScreen('ready');
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setScreen('forbidden');
-      else {
-        setMessage(fraudApprovalProblem(e).message);
-        setScreen('error');
-      }
-    }
-  }, [approvalId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+    const problem = fraudApprovalProblem(e);
+    setMessage(problem.message);
+    setSummaryReload(problem.code === SUMMARY_NOT_VIEWED);
+  };
 
   const header = detail ? mapFraudApprovalHeader(detail, summary) : null;
   const summaryViewedAt = header?.summaryViewedAt ?? null;
   // 요청자 본인은 서버 canApprove=false보다 먼저 '요청한 분은 승인할 수 없습니다'를 본다(d5 §7.7).
   // 범위를 모두 빼도 승인할 수 없으므로 같은 자리에 그 이유를 보이고 단추를 끈다(대상 칸은 다시 켤 수 있게 남긴다).
   const block =
+    (detailRead.isRefetchError ? '지금 상태를 다시 읽지 못했습니다. 요약을 다시 불러온 뒤 판단해 주세요' : undefined) ??
     approveBlockReason({
       summary,
       status: header?.status ?? '',
@@ -146,9 +137,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
       } as never);
       await load();
     } catch (e) {
-      const problem = fraudApprovalProblem(e);
-      setMessage(problem.message);
-      setSummaryReload(problem.code === SUMMARY_NOT_VIEWED);
+      await tellWriteProblem(e);
     } finally {
       setBusy(false);
     }
@@ -171,9 +160,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
       } as never);
       await load();
     } catch (e) {
-      const problem = fraudApprovalProblem(e);
-      setMessage(problem.message);
-      setSummaryReload(problem.code === SUMMARY_NOT_VIEWED);
+      await tellWriteProblem(e);
     } finally {
       setBusy(false);
     }
@@ -185,10 +172,11 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
     await load();
   };
 
-  if (screen === 'config') return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
-  if (screen === 'forbidden') return <p className="state">권한 없음</p>;
-  if (screen === 'loading') return <p className="state">불러오는 중입니다</p>;
-  if (screen === 'error') return <p className="state">{message || '승인 업무를 불러오지 못했습니다.'}</p>;
+  const loadError = listRead.isLoadingError ? listRead.error : detailRead.isLoadingError ? detailRead.error : null;
+  if (!opsApiAvailable()) return <p className="state">관제 API 주소가 설정되지 않았습니다.</p>;
+  if (loadError && failureOf(loadError).status === 403) return <p className="state">권한 없음</p>;
+  if (loadError) return <p className="state">{fraudApprovalProblem(loadError).message || '승인 업무를 불러오지 못했습니다.'}</p>;
+  if (session === null || listRead.isLoading || detailRead.isLoading) return <p className="state">불러오는 중입니다</p>;
 
   const idleApproveLabel = summary ? fraudApproveButtonText(summary, excluded) : '승인';
   const approveLabel = busy ? '처리 중입니다' : idleApproveLabel;
@@ -292,7 +280,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
                     <dd>{summaryViewedAt ? kstText(summaryViewedAt) : '아직 없음'}</dd>
                   </dl>
                   {summaryViewedAt ? <p className="t-xs muted">{SUMMARY_VIEWED_NOTE}</p> : null}
-                  {header.canApprove && summaryViewedAt === null && !summaryReload ? (
+                  {(header.canApprove && summaryViewedAt === null && !summaryReload) || detailRead.isRefetchError ? (
                     <button className="btn btn-outline btn-sm" type="button" onClick={() => void retrySummary()}>
                       요약 다시 불러오기
                     </button>

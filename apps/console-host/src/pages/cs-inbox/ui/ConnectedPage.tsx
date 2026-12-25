@@ -5,21 +5,23 @@
 // 추가 검증 이의(F-06-7 GAT-280, B-T28 ⑦, d5 §7.6): 이의 건은 '이의 심사' 패널(appealPanelOf 값)과 [이의 인정]·[이의 기각] → 확인 대화상자 →
 // 이의 결정 생성 호출(If-Match·Idempotency-Key를 싣는다)이고 [일반 해결] 단추가 없다. 요청 키는 대화상자를 열 때 하나 만들고,
 // 네트워크 실패·503·처리 중 뒤 다시 누르면 같은 키, 성공·그 밖 4xx 뒤에는 버린다(decisionKeyAfter). 202 뒤 상세를 다시 읽는다.
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { RetentionHoldPanel } from '@/features/retention-hold';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { approvalsChanged } from '@/shared/api/approvals-query';
+import { useOpsSession } from '@/shared/api/session-query';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
 import { useLayout } from '@/shared/lib/layout';
 import { abuseAppealPanelOf, abuseFlagPanelOf, approvalTargetOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
+import { caseAnswered, caseChanged, caseListChanged, caseQuery, casesQuery, reportedReviewQuery, restrictionApprovalsQuery, retentionAnswered } from '../model/case-queries';
 import {
   FILTER_KINDS,
   RESULT_NOTE_MAX,
   appealPanelOf,
   canActOn,
   canActOnCategory,
-  caseViewOf,
-  casePageOf,
   decisionKeyAfter,
   dueBadge,
   dueText,
@@ -30,14 +32,11 @@ import {
   kindFilterOf,
   kstText,
   noteLength,
-  reviewDetailOf,
   reviewIdOf,
   reviewModerationPlan,
   reviewPanelFor,
   statusLabel,
   systemRefundPanelOf,
-  verificationAppealOf,
-  versionOfEtag,
   type AppealPanel,
   type CaseView,
   type ProblemLike,
@@ -45,10 +44,9 @@ import {
   type ReviewDetail,
   type VerificationAppealView,
 } from '../model/live';
-import { entryReviewCategoryLabel, entryReviewOf, handedOverFromOf, handoverErrorOf, type EntryReviewView } from '../model/entry-review';
-import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
+import { entryReviewCategoryLabel, handoverErrorOf } from '../model/entry-review';
 import { replyAvailability, replyIssue, replyProblem, type InquiryReplyKind } from '../model/inquiry-reply';
-import { canSetHold, holdProblem, inquiryRetentionOf, isInquiryLinked, retentionTargetOf, type InquiryHold, type InquiryRetention } from '../model/inquiry-retention';
+import { canSetHold, holdProblem, isInquiryLinked, retentionTargetOf, type InquiryHold } from '../model/inquiry-retention';
 import { AbuseFlagPanel } from './AbuseFlagPanel';
 import { EntryReviewPanel, HandedOverFrom } from './EntryReviewPanel';
 import { ViewerNotice } from './ViewerNotice';
@@ -60,17 +58,6 @@ import { InquiryRetentionPanel } from './InquiryRetentionPanel';
 const TITLE = 'CS 처리함';
 const ops = () => import('@peaket/api-client/endpoints/ops');
 
-interface Me {
-  accountId: string;
-  role: string;
-}
-type ListLoad = { kind: 'loading' } | { kind: 'ready'; items: CaseView[]; nextCursor: string | null } | { kind: 'error'; text: string };
-type DetailLoad =
-  | { kind: 'none' }
-  | { kind: 'loading' }
-  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; retention: InquiryRetention | null; approvalId: string | null; approvalLookupFailed: boolean; entryReview: EntryReviewView | null; handedOverFrom: ReturnType<typeof handedOverFromOf> }
-  | { kind: 'missing' }
-  | { kind: 'error'; text: string };
 type AppealOutcome = 'ACCEPTED' | 'REJECTED';
 /** 이의 결정 확인 대화상자(처리 중 안내가 있으면 그 글) */
 type DecisionDialog = { outcome: AppealOutcome; pending: string | null };
@@ -80,10 +67,10 @@ interface Filter {
   due: string;
 }
 
-const meOf = (raw: unknown): Me | null => {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const v = raw as Record<string, unknown>;
-  return typeof v.adminAccountId === 'string' && typeof v.role === 'string' ? { accountId: v.adminAccountId, role: v.role } : null;
+/** 쓰기의 실패 글. 까닭 없이 답만 듣지 못했으면 하지 못했다고 적지 않는다 */
+const writeFailure = (e: unknown, mapped: { kind: string; text: string }): { text: string; isUnheard: boolean } => {
+  const isUnheard = mapped.kind === 'other' && isOutcomeUnknown(e);
+  return { text: isUnheard ? OUTCOME_UNKNOWN_TEXT : mapped.text, isUnheard };
 };
 
 export function ConnectedPage() {
@@ -92,12 +79,32 @@ export function ConnectedPage() {
   // /cs/inbox?kind=APPEAL 같은 링크는 첫 kind 값을 FILTER_KINDS 안에서만 받아 초기 종류 거르기로 쓴다(계획 §2.3).
   const [searchParams] = useSearchParams();
   const layout = useLayout();
-  const [config, setConfig] = useState(true);
-  const [me, setMe] = useState<Me | null>(null);
-  const [viewer, setViewer] = useState(false);
+  const client = useQueryClient();
+  const { result: session } = useOpsSession();
+  const me = session?.kind === 'session' ? { accountId: session.session.adminAccountId, role: session.session.role } : null;
   const [filter, setFilter] = useState<Filter>(() => ({ kind: kindFilterOf(searchParams.getAll('kind')), status: '', due: '' }));
-  const [list, setList] = useState<ListLoad>({ kind: 'loading' });
-  const [detail, setDetail] = useState<DetailLoad>({ kind: 'none' });
+  // 역할을 알 때까지 기다린다. viewer면 안내만 보이고 묻지 않는다
+  const canRead = opsApiAvailable() && session !== null && me?.role !== 'viewer';
+  const list = useInfiniteQuery({
+    ...casesQuery({
+      ...(filter.kind ? { kind: filter.kind } : {}),
+      ...(filter.status === 'OPEN' || filter.status === 'IN_PROGRESS' || filter.status === 'RESOLVED' ? { status: filter.status } : {}),
+      ...(filter.due !== '' ? { dueWithinDays: Number(filter.due) } : {}),
+    }),
+    enabled: canRead,
+  });
+  const listError = list.error ? errorOf(list.error as never) : null;
+  const detailRead = useQuery({ ...caseQuery(caseId), enabled: canRead && caseId !== '' });
+  const loaded = detailRead.data ?? null;
+  const detailError = detailRead.isLoadingError ? errorOf(detailRead.error as never) : null;
+  // 남용 표시·남용 소명 건의 이어진 BOOKING_RESTRICTION 승인을 목록에서 찾는다(계획 §3.2). 못 찾은 것(null)과 못 읽은 것(approvalLookupFailed)을 가른다
+  const relatedRead = useQuery({ ...restrictionApprovalsQuery, enabled: loaded !== null && needsApprovalLink(loaded.c) });
+  const approvalLookupFailed = relatedRead.isLoadingError;
+  const approvalId = loaded && relatedRead.data ? (relatedApprovalOf(relatedRead.data, approvalTargetOf(loaded.c))?.approvalId ?? null) : null;
+  const reviewId = loaded ? reviewIdOf(loaded.c) : null;
+  const reviewRead = useQuery({ ...reportedReviewQuery(reviewId ?? ''), enabled: reviewId !== null });
+  const review = reviewRead.data ?? null;
+  const reviewError = reviewRead.isLoadingError ? '신고된 후기를 불러오지 못했습니다' : null;
   const [note, setNote] = useState('');
   const [assignTo, setAssignTo] = useState('');
   const [reply, setReply] = useState('');
@@ -119,8 +126,6 @@ export function ConnectedPage() {
   const [refundReason, setRefundReason] = useState('');
   const [refundBusy, setRefundBusy] = useState(false);
   const [reissueBusy, setReissueBusy] = useState(false);
-  const [review, setReview] = useState<ReviewDetail | null>(null);
-  const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewAction, setReviewAction] = useState<ReviewAction | null>(null);
   const [reviewReason, setReviewReason] = useState('');
   const [reviewViolation, setReviewViolation] = useState('ABUSE');
@@ -132,115 +137,17 @@ export function ConnectedPage() {
   /** 이의 결정 요청 키(대화상자를 열 때 만든다. 다시 보낼 실패 뒤에는 그대로 둔다) */
   const decisionKey = useRef<string | null>(null);
 
-  const loadList = useCallback(async (f: Filter, cursor?: string) => {
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setConfig(false);
-      return;
-    }
-    if (!cursor) setList({ kind: 'loading' });
-    try {
-      const { listOpsCases } = await ops();
-      const r = await listOpsCases({
-        ...(f.kind ? { kind: f.kind } : {}),
-        ...(f.status === 'OPEN' || f.status === 'IN_PROGRESS' || f.status === 'RESOLVED' ? { status: f.status } : {}),
-        ...(f.due !== '' ? { dueWithinDays: Number(f.due) } : {}),
-        ...(cursor ? { cursor } : {}),
-        limit: 50,
-      });
-      const page = casePageOf(r.data);
-      setList((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...page.items], nextCursor: page.nextCursor } : { kind: 'ready', ...page }));
-    } catch (e) {
-      const mapped = errorOf(e as never);
-      if (mapped.kind === 'forbidden') setViewer(true);
-      else setList({ kind: 'error', text: mapped.text });
-    }
-  }, []);
-
-  const loadReview = useCallback(async (c: CaseView) => {
-    const reviewId = reviewIdOf(c);
-    if (!reviewId) {
-      setReview(null);
-      setReviewError(null);
-      return;
-    }
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setConfig(false);
-      return;
-    }
-    try {
-      const { getOpsReview } = await ops();
-      const r = await getOpsReview(reviewId);
-      setReview(reviewDetailOf(r.data));
-      setReviewError(null);
-    } catch {
-      setReview(null);
-      setReviewError('신고된 후기를 불러오지 못했습니다');
-    }
-  }, []);
-
-  /** 남용 표시·남용 소명 건의 이어진 BOOKING_RESTRICTION 승인을 목록에서 한 번 찾는다(계획 §3.2). 없으면 approvalId가 null이고, 목록을 못 읽으면 failed가 참이다 */
-  const loadRelatedApproval = useCallback(async (c: CaseView): Promise<{ approvalId: string | null; failed: boolean }> => {
-    if (!needsApprovalLink(c)) return { approvalId: null, failed: false };
-    try {
-      const { listOpsApprovalRequests } = await ops();
-      const r = await listOpsApprovalRequests({ kind: ['BOOKING_RESTRICTION'], status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
-      return { approvalId: relatedApprovalOf(r.data, approvalTargetOf(c))?.approvalId ?? null, failed: false };
-    } catch {
-      return { approvalId: null, failed: true };
-    }
-  }, []);
-
-  const loadDetail = useCallback(async (id: string) => {
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setConfig(false);
-      return;
-    }
-    setDetail({ kind: 'loading' });
+  const loadList = () => caseListChanged(client);
+  /** 상세를 다시 읽는다. '먼저 고친 건' 안내와 메모 오류는 앞 판의 것이라 지운다 */
+  const loadDetail = async (id: string) => {
     setStale(false);
     setNoteError(null);
-    try {
-      const { getOpsCase } = await ops();
-      const r = await getOpsCase(id);
-      const c = caseViewOf(r.data);
-      const version = versionOfEtag(r.headers.get('etag')) ?? c?.version ?? null;
-      if (!c || version === null) setDetail({ kind: 'error', text: '건을 읽지 못했습니다. 다시 불러와 주세요' });
-      else {
-        const related = await loadRelatedApproval(c);
-        // 문의가 이어진 건은 같은 응답의 messages 칸이 문의 기록이다(F-06-5 K4, 칸이 없으면 못 읽음)
-        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), retention: inquiryRetentionOf((r.data as { inquiryRetention?: unknown }).inquiryRetention), approvalId: related.approvalId, approvalLookupFailed: related.failed, entryReview: entryReviewOf(r.data, c), handedOverFrom: handedOverFromOf(r.data) });
-        void loadReview(c);
-      }
-    } catch (e) {
-      const mapped = errorOf(e as never);
-      if (mapped.kind === 'not-found') setDetail({ kind: 'missing' });
-      else if (mapped.kind === 'forbidden') setViewer(true);
-      else setDetail({ kind: 'error', text: mapped.text });
-    }
-  }, []);
+    await caseChanged(client, id);
+  };
 
   useEffect(() => {
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setConfig(false);
-      return;
-    }
-    void (async () => {
-      try {
-        const s = meOf(await readOpsSession());
-        setMe(s);
-        if (s?.role === 'viewer') setViewer(true);
-      } catch {
-        setMe(null);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    void loadList(filter);
-  }, [filter, loadList]);
-
-  useEffect(() => {
-    if (caseId) void loadDetail(caseId);
-    else setDetail({ kind: 'none' });
+    setStale(false);
+    setNoteError(null);
     setNote('');
     setAssignTo('');
     setReply('');
@@ -253,7 +160,13 @@ export function ConnectedPage() {
     setRefundOpen(false);
     setRefundReason('');
     decisionKey.current = null;
-  }, [caseId, loadDetail]);
+  }, [caseId]);
+
+  /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 지금 상태도 다시 읽는다 */
+  const tellWriteFailure = async (id: string, { text, isUnheard }: ReturnType<typeof writeFailure>) => {
+    setNotice({ tone: 'bad', text });
+    if (isUnheard) await loadDetail(id);
+  };
 
   /** 갱신 하나. 성공하면 상세·목록을 서버 값으로 다시 그린다 */
   const patch = async (c: CaseView, version: number, body: { assignee?: string | null; status?: 'IN_PROGRESS' | 'RESOLVED'; resultNote?: string; inquiryGeneral?: boolean }, done: string) => {
@@ -262,33 +175,18 @@ export function ConnectedPage() {
     try {
       const { updateOpsCase } = await ops();
       const r = await updateOpsCase(c.caseId, body, { headers: { 'If-Match': ifMatchOf(version) } });
-      const next = caseViewOf(r.data);
-      const nextVersion = versionOfEtag(r.headers.get('etag')) ?? next?.version ?? null;
-      if (next && nextVersion !== null)
-        setDetail((prev) => ({
-          kind: 'ready',
-          c: next,
-          version: nextVersion,
-          appeal: prev.kind === 'ready' ? prev.appeal : null,
-          record: prev.kind === 'ready' ? prev.record : { state: 'none' },
-          retention: prev.kind === 'ready' ? prev.retention : null,
-          approvalId: prev.kind === 'ready' ? prev.approvalId : null,
-          approvalLookupFailed: prev.kind === 'ready' ? prev.approvalLookupFailed : false,
-          entryReview: prev.kind === 'ready' ? prev.entryReview : null,
-          handedOverFrom: prev.kind === 'ready' ? prev.handedOverFrom : [],
-        }));
-      else await loadDetail(c.caseId);
+      await caseAnswered(client, c.caseId, r.data, r.headers.get('etag'));
       if (body.status === 'RESOLVED') setNote('');
       // 문의를 닫아 지우는 날이 정해졌으니 상세를 다시 읽는다
       if (body.status === 'RESOLVED' && isInquiryLinked(c.kind)) await loadDetail(c.caseId);
       setNotice({ tone: 'ok', text: done });
-      await loadList(filter);
+      await loadList();
     } catch (e) {
       const mapped = errorOf(e as never);
       // 먼저 고친 건: 쓰던 메모는 화면에만 남기고 다시 불러오기를 권한다(d5 §7.6 '먼저 고친 건')
       if (mapped.kind === 'stale' || mapped.kind === 'precondition-required') setStale(true);
       else if (mapped.kind === 'note-required') showNoteError(mapped.text);
-      else setNotice({ tone: 'bad', text: mapped.text });
+      else await tellWriteFailure(c.caseId, writeFailure(e, mapped));
     } finally {
       setBusy(false);
     }
@@ -302,7 +200,7 @@ export function ConnectedPage() {
       const { createOpsCaseAbuseFlagHandover } = await ops();
       await createOpsCaseAbuseFlagHandover(c.caseId, { reason }, { headers: { 'If-Match': ifMatchOf(version) } });
       await loadDetail(c.caseId);
-      await loadList(filter);
+      await loadList();
     } catch (e) {
       const p = handoverErrorOf(e);
       setNotice({ tone: 'bad', text: p.text });
@@ -330,7 +228,7 @@ export function ConnectedPage() {
       setReply('');
       await loadDetail(c.caseId);
       setNotice({ tone: 'ok', text: kind === 'ANSWER' ? '답변을 보냈습니다. 팬에게 알림이 갑니다' : '진행 경과를 남겼습니다. 팬에게 알림이 갑니다' });
-      await loadList(filter);
+      await loadList();
     } catch (e) {
       const p = replyProblem(e);
       setReplyError(p.text);
@@ -367,8 +265,7 @@ export function ConnectedPage() {
     try {
       const { putOpsCaseInquiryHold } = await ops();
       const r = await putOpsCaseInquiryHold(c.caseId, { hold }, { headers: { 'If-Match': ifMatchOf(version) } });
-      const retention = inquiryRetentionOf(r.data);
-      setDetail((prev) => (prev.kind === 'ready' && prev.c.caseId === c.caseId ? { ...prev, retention, version: versionOfEtag(r.headers.get('etag')) ?? prev.version } : prev));
+      retentionAnswered(client, c.caseId, r.data, r.headers.get('etag'));
       setNotice({ tone: 'ok', text: hold ? '보전 표시를 했습니다. 풀 때까지 이 문의를 지우지 않습니다' : '보전 표시를 풀었습니다' });
     } catch (e) {
       if (errorOf(e as never).kind === 'stale') setStale(true);
@@ -393,12 +290,12 @@ export function ConnectedPage() {
       setRefundOpen(false);
       setRefundReason('');
       setNotice({ tone: 'ok', text: `시스템 잘못 환불 승인 업무를 만들었습니다. 승인 ID ${r.data.approvalId} · CS 책임자 1명이 승인합니다.` });
+      void approvalsChanged(client);
       await loadDetail(c.caseId);
-      await loadList(filter);
+      await loadList();
     } catch (e) {
       // 거절 글은 시스템 잘못 환불 맥락의 글이다(ADR-0423 결정 5: 해결된 건·남은 금액 없음·종류 아님·대상 주문 없음·cs_lead 전용)
-      const mapped = errorOf(e as never, 'system-refund');
-      setNotice({ tone: 'bad', text: mapped.text });
+      await tellWriteFailure(c.caseId, writeFailure(e, errorOf(e as never, 'system-refund')));
     } finally {
       setRefundBusy(false);
     }
@@ -413,10 +310,9 @@ export function ConnectedPage() {
       const r = await createOpsCaseTicketReissue(c.caseId);
       setNotice({ tone: 'ok', text: `다시 발권을 요청했습니다. 주문 ${r.data.orderId} · 발권이 끝나면 이 건을 해결로 닫아 주세요.` });
       await loadDetail(c.caseId);
-      await loadList(filter);
+      await loadList();
     } catch (e) {
-      const mapped = errorOf(e as never);
-      setNotice({ tone: 'bad', text: mapped.text });
+      await tellWriteFailure(c.caseId, writeFailure(e, errorOf(e as never)));
     } finally {
       setReissueBusy(false);
     }
@@ -455,7 +351,7 @@ export function ConnectedPage() {
       setDialog(null);
       setNotice({ tone: 'ok', text: outcome === 'ACCEPTED' ? '이의를 인정했습니다. 반영 상태는 아래에서 봅니다' : '이의를 기각했습니다. 반영 상태는 아래에서 봅니다' });
       await loadDetail(c.caseId);
-      await loadList(filter);
+      await loadList();
     } catch (e) {
       const problemOf = e as ProblemLike | null | undefined;
       const status = typeof problemOf?.status === 'number' ? problemOf.status : 0;
@@ -467,7 +363,7 @@ export function ConnectedPage() {
         setDialog(null);
         if (mapped.kind === 'stale' || mapped.kind === 'precondition-required') setStale(true);
         else if (mapped.kind === 'note-required') showNoteError(mapped.text);
-        else setNotice({ tone: 'bad', text: mapped.text });
+        else await tellWriteFailure(c.caseId, writeFailure(e, mapped));
       }
     } finally {
       setBusy(false);
@@ -491,7 +387,7 @@ export function ConnectedPage() {
       setReviewReason('');
       setReviewNotice('후기를 조치했습니다');
       await loadDetail(caseId);
-      await loadList(filter);
+      await loadList();
     } catch (e) {
       const status = typeof (e as ProblemLike)?.status === 'number' ? (e as ProblemLike).status : 0;
       if (status === 409) setReviewNotice('지금 상태에서는 이 조치를 할 수 없습니다');
@@ -503,7 +399,7 @@ export function ConnectedPage() {
     }
   };
 
-  if (!config) {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">{TITLE}</h1>
@@ -511,10 +407,13 @@ export function ConnectedPage() {
       </section>
     );
   }
+  const viewer = me?.role === 'viewer' || listError?.kind === 'forbidden' || detailError?.kind === 'forbidden';
   if (viewer) return <ViewerNotice />;
 
-  const items = list.kind === 'ready' ? list.items : [];
-  const selected = detail.kind === 'ready' ? detail : null;
+  const items = list.data ?? [];
+  // 이어진 승인까지 찾은 뒤에 그린다: 찾는 동안 '없음'으로 보이지 않게 한다
+  const selected = relatedRead.isLoading ? null : loaded;
+  const isDetailLoading = detailRead.isLoading || relatedRead.isLoading;
   const role = me?.role ?? '';
   const myId = me?.accountId.toLowerCase() ?? '';
 
@@ -525,7 +424,7 @@ export function ConnectedPage() {
           <h1>{TITLE}</h1>
           <p className="t-sm muted">사람이 판단할 건을 기한과 함께 처리합니다. 기한은 영업일(공휴일 달력)로 세고 1영업일 전에 알립니다.</p>
         </div>
-        <button className="btn btn-outline" type="button" onClick={() => void loadList(filter)} disabled={busy}>
+        <button className="btn btn-outline" type="button" onClick={() => void loadList()} disabled={busy}>
           <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
         </button>
       </div>
@@ -587,13 +486,13 @@ export function ConnectedPage() {
             </h2>
           </div>
           <div className="widget-body" style={{ gap: 10 }}>
-            {list.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-            {list.kind === 'error' ? (
+            {list.isPending ? <p className="t-sm muted">불러오는 중…</p> : null}
+            {listError ? (
               <p className="t-sm" role="alert">
-                {list.text}
+                {listError.text}
               </p>
             ) : null}
-            {list.kind === 'ready' && items.length === 0 ? (
+            {list.data && items.length === 0 ? (
               <div className="state" role="status">
                 <h3 className="t-lg">처리할 건이 없습니다</h3>
               </div>
@@ -656,8 +555,8 @@ export function ConnectedPage() {
                 </div>
               </>
             ) : null}
-            {list.kind === 'ready' && list.nextCursor ? (
-              <button className="btn btn-outline" type="button" onClick={() => void loadList(filter, list.nextCursor ?? undefined)} disabled={busy}>
+            {list.hasNextPage ? (
+              <button className="btn btn-outline" type="button" onClick={() => void list.fetchNextPage({ cancelRefetch: false })} disabled={busy || list.isFetchingNextPage}>
                 더 보기
               </button>
             ) : null}
@@ -671,14 +570,14 @@ export function ConnectedPage() {
             </h2>
           </div>
           <div className="widget-body col" style={{ gap: 10 }}>
-            {detail.kind === 'none' ? <p className="t-sm muted">목록에서 건을 골라 주세요.</p> : null}
-            {detail.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-            {detail.kind === 'error' ? (
+            {caseId === '' ? <p className="t-sm muted">목록에서 건을 골라 주세요.</p> : null}
+            {isDetailLoading ? <p className="t-sm muted">불러오는 중…</p> : null}
+            {(detailError && detailError.kind !== 'not-found') || (detailRead.isSuccess && !loaded) ? (
               <p className="t-sm" role="alert">
-                {detail.text}
+                {detailError?.text ?? '건을 읽지 못했습니다. 다시 불러와 주세요'}
               </p>
             ) : null}
-            {detail.kind === 'missing' ? (
+            {detailError?.kind === 'not-found' ? (
               <div className="state" role="status">
                 <h3 className="t-lg">없는 건입니다</h3>
                 <p className="t-sm muted">접수 번호를 확인해 주세요.</p>
@@ -691,12 +590,13 @@ export function ConnectedPage() {
               <CaseDetail
                 c={selected.c}
                 appeal={selected.appeal}
-                approvalId={selected.approvalId}
-                approvalLookupFailed={selected.approvalLookupFailed}
+                approvalId={approvalId}
+                approvalLookupFailed={approvalLookupFailed}
                 role={role}
                 myId={myId}
                 busy={busy}
                 stale={stale}
+                readFailed={detailRead.isRefetchError}
                 note={note}
                 assignTo={assignTo}
                 noteError={noteError}
@@ -806,6 +706,8 @@ interface CaseDetailProps {
   myId: string;
   busy: boolean;
   stale: boolean;
+  /** 지금 상태를 다시 읽지 못해 앞서 받은 건을 보이는 중 */
+  readFailed: boolean;
   note: string;
   assignTo: string;
   noteError: string | null;
@@ -851,6 +753,16 @@ function CaseDetail(p: CaseDetailProps) {
         <div className="banner banner-warning" role="alert">
           <div className="banner-body">
             다른 곳에서 이 건을 먼저 고쳤습니다. 다시 불러온 뒤 고쳐 주세요.{' '}
+            <button className="btn btn-outline btn-sm" type="button" onClick={p.onReload}>
+              다시 불러오기
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {p.readFailed ? (
+        <div className="banner banner-warning" role="alert">
+          <div className="banner-body">
+            지금 상태를 다시 읽지 못해 앞서 받은 내용을 보이고 있습니다.{' '}
             <button className="btn btn-outline btn-sm" type="button" onClick={p.onReload}>
               다시 불러오기
             </button>

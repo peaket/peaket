@@ -9,6 +9,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const connected = read('./ConnectedPage.tsx');
+/** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
+const queries = read('../model/case-queries.ts');
 const page = read('./Page.tsx');
 const viewer = read('./ViewerNotice.tsx');
 const model = read('../model/live.ts');
@@ -33,12 +35,16 @@ test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열하나(목록·상�
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getOpsCase', 'getOpsReview', 'listOpsApprovalRequests', 'listOpsCases', 'putOpsCaseInquiryHold', 'updateOpsCase']);
-  assert.match(connected, /await readOpsSession\(\)/);
+  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'putOpsCaseInquiryHold', 'updateOpsCase']);
+  // 읽기는 질의 파일의 생성 호출 셋(목록·상세·후기)과 알림 미도달, 다른 화면과 나눠 쓰는 승인 목록이다
+  assert.deepEqual([...queries.matchAll(/\bops\.(\w+)\(/g)].map((m) => m[1]).sort(), ['getOpsCase', 'getOpsReview', 'listOpsCases', 'listOpsNotificationDeliveries']);
+  assert.match(queries, /approvalsQuery\(\{ kind: \['BOOKING_RESTRICTION'\]/);
+  assert.match(connected, /useOpsSession\(\)/);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
-  assert.match(connected, /ensureConsoleApi\(\)/);
+  assert.doesNotMatch(queries, /\bfetch\s*\(/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
 });
 
 test('F-06-3 SCR-045 결제 뒤 미발권은 cs_agent·cs_lead가 다시 발권하고 cs_lead만 시스템 잘못 환불을 요청한다', () => {
@@ -79,8 +85,10 @@ test('R-T51 ② 갱신은 한 곳에서만 보내고 늘 읽은 판을 If-Match�
   assert.equal(count(connected, /updateOpsCase\(/g), 1);
   assert.match(connected, /updateOpsCase\(c\.caseId, body, \{ headers: \{ 'If-Match': ifMatchOf\(version\) \} \}\)/);
   // 판은 상세의 ETag에서 읽고(없으면 본문 version), 갱신 응답의 ETag로 다시 바꾼다
-  assert.match(connected, /versionOfEtag\(r\.headers\.get\('etag'\)\) \?\? c\?\.version \?\? null/);
-  assert.match(connected, /versionOfEtag\(r\.headers\.get\('etag'\)\) \?\? next\?\.version \?\? null/);
+  assert.match(queries, /etag: r\.headers\.get\('etag'\)/);
+  assert.match(queries, /versionOfEtag\(etag\) \?\? c\?\.version \?\? null/);
+  assert.match(connected, /await caseAnswered\(client, c\.caseId, r\.data, r\.headers\.get\('etag'\)\)/);
+  assert.match(queries, /versionOfEtag\(etag\) \?\? next\?\.version \?\? null/);
   assert.match(connected, /onPatch=\{\(body, done\) => void patch\(selected\.c, selected\.version, body, done\)\}/);
 });
 
@@ -111,9 +119,11 @@ test('R-T51 ①④⑤ 빈 화면·없는 건·viewer 안내는 d5 §7.6 글이�
   assert.ok(connected.includes('처리할 건이 없습니다'));
   assert.ok(connected.includes('없는 건입니다'));
   assert.ok(connected.includes('접수 번호를 확인해 주세요.'));
-  assert.match(connected, /if \(mapped\.kind === 'not-found'\) setDetail\(\{ kind: 'missing' \}\)/);
+  assert.match(connected, /\{detailError\?\.kind === 'not-found' \? \([\s\S]{0,200}없는 건입니다/);
   assert.match(connected, /if \(viewer\) return <ViewerNotice \/>/);
-  assert.match(connected, /if \(s\?\.role === 'viewer'\) setViewer\(true\)/);
+  assert.match(connected, /const viewer = me\?\.role === 'viewer' \|\| listError\?\.kind === 'forbidden' \|\| detailError\?\.kind === 'forbidden';/);
+  // viewer면 묻지도 않는다
+  assert.match(connected, /const canRead = [^;]*me\?\.role !== 'viewer';/);
   assert.ok(viewer.includes('CS 처리함은 CS 담당자와 operator·commander가 씁니다'));
   assert.ok(viewer.includes('정산 건의 건수는 정산 지급에서 봅니다'));
   assert.match(viewer, /<Link to="\/settlements"/);
@@ -130,7 +140,7 @@ test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·inne
   // F-06-4-console: 남용 표시·남용 소명 패널도 같은 검사를 받는다.
   // GAT-310: 현장 확인 건의 대조 자료 패널도 같은 검사를 받는다.
   assert.deepEqual(files.sort(), ['AbuseFlagPanel.tsx', 'ConnectedPage.tsx', 'EntryReviewPanel.tsx', 'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'InquiryRetentionPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
-  for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['live.ts', model], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')]]) {
+  for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['live.ts', model], ['case-queries.ts', queries], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')]]) {
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);
   }
@@ -196,7 +206,7 @@ test('B-T28 ⑦ 결정 처리기: 빈 메모면 보내기 전에 오류 요약�
 
 test('B-T28 ⑦ 패널은 appealPanelOf 값으로 그리고(칸·글·호출 줄·배너), 결정 확인은 d5 §7.6 대화상자다', () => {
   assert.match(connected, /appealPanelOf\(/);
-  assert.match(connected, /verificationAppealOf\(/);
+  assert.match(queries, /verificationAppealOf\(body\)/);
   for (const prop of ['fields', 'contentNotice', 'evidenceNotice', 'rows', 'banner', 'canDecide']) assert.match(connected, new RegExp(`\\.${prop}\\b`), prop);
   // 패널 글은 model이 만든다(화면 파일에 안내 글을 따로 두지 않는다)
   for (const text of ['판정 근거가 남아 있지 않아 사유 범주로만 판단합니다', '다시 보내도 같은 답이라 멈췄습니다. 관제에 알려 주세요']) {

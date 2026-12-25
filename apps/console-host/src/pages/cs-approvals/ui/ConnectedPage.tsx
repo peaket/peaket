@@ -2,11 +2,16 @@
 // 생성 클라이언트의 목록·상세·승인·반려·철회·세션 읽기만 쓴다. 승인 값은 브라우저 저장소에 남기지 않는다.
 // 계약 조건 변경(CONTRACT_TERMS_CHANGE)은 현재 값↔바꿀 값을 보이고, 요청자가 아닌 commander만 재인증(CMP-064) 뒤 승인·반려한다.
 // 정산서 수기 조정(SETTLEMENT_ADJUSTMENT)은 targetRef로 승인 브리프(금액 항목)를 읽고, 브리프 없이는 승인하지 않는다.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { ensureConsoleApi } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { approvalAnswered, approvalQuery, approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
+import { failureOf } from '@/shared/api/ops-read';
+import { promotersChanged } from '@/shared/api/promoters-query';
+import { useOpsSession } from '@/shared/api/session-query';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { restrictionApproveBody, restrictionDecisionOf, restrictionErrorOf, restrictionRejectIssue, restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
 import { paymentOpsActionsOf, paymentToolProblemOf } from '../model/payment-tools';
@@ -23,9 +28,9 @@ import {
   settlementBriefOf,
   type Actor,
   type ApprovalView,
-  type SettlementBrief,
   type SettlementBriefState,
 } from '../model/live';
+import { settlementBriefQuery } from '../model/settlement-brief-query';
 import { BookingRestrictionActions } from './BookingRestrictionActions';
 import { BookingRestrictionCard } from './BookingRestrictionCard';
 import { ApprovalCard, SettlementAdjustmentCard } from './cards';
@@ -41,6 +46,8 @@ const isContract = (view: ApprovalView | null): boolean => view?.kind === 'CONTR
 const isSettlementAdjustment = (view: ApprovalView | null): boolean => view?.kind === 'SETTLEMENT_ADJUSTMENT';
 const isPaymentOps = (view: ApprovalView | null): boolean =>
   view?.kind === 'PAYMENT_REFUND_RESEND' || view?.kind === 'PAYMENT_LEDGER_CORRECTION';
+/** 서버가 답하지 않았다(연결 끊김·시간 초과). 이미 처리했을 수 있다 */
+const isUnheard = (e: unknown): boolean => failureOf(e).status === 0;
 const slugOfProblem = (problem: unknown): string => {
   if (typeof problem !== 'object' || problem === null) return '';
   const type = (problem as { type?: unknown }).type;
@@ -52,81 +59,40 @@ export function ConnectedPage() {
   const [sp] = useSearchParams();
   // 새 경로(/cs/approvals/:approvalId)와 옛 링크(?approvalId=)를 모두 받는다.
   const approvalId = params.approvalId ?? sp.get('approvalId') ?? '';
-  const [items, setItems] = useState<ApprovalView[]>([]);
-  const [view, setView] = useState<ApprovalView | null>(null);
-  const [actor, setActor] = useState<Actor | null>(null);
+  const client = useQueryClient();
+  const { result: session } = useOpsSession();
+  const me = session?.kind === 'session' ? session.session : null;
+  const actor = useMemo<Actor | null>(() => (me?.adminAccountId ? { accountId: me.adminAccountId, role: me.role } : null), [me]);
+  const detailRead = useQuery({ ...approvalQuery(approvalId), enabled: approvalId !== '' && opsApiAvailable() });
+  const listRead = useQuery({ ...approvalsQuery({ limit: 100 }), enabled: approvalId === '' && opsApiAvailable() });
+  const view = useMemo<ApprovalView | null>(() => (detailRead.data ? approvalViewOf(detailRead.data) : null), [detailRead.data]);
+  const items = useMemo<ApprovalView[]>(() => approvalPageOf(listRead.data).items, [listRead.data]);
+  const loadError = detailRead.error ?? listRead.error;
+  const loadNotice = !opsApiAvailable() ? '운영 API 주소가 없습니다' : loadError ? errorOf(problemOf(loadError), failureOf(loadError).status).text : null;
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [reauthOpen, setReauthOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
-  const [brief, setBrief] = useState<SettlementBrief | null>(null);
-  const [briefState, setBriefState] = useState<SettlementBriefState>('idle');
   const version = view?.version ?? null;
-  /** 늦게 도착한 브리프 응답이 다른 승인 화면을 덮지 않게 한다 */
-  const briefRequest = useRef(0);
 
-  /** 정산 조정 승인 브리프(F-06-3 S3). SETTLEMENT_ADJUSTMENT 상세에서만 targetRef로 읽고, 읽는 동안 이전 브리프를 지운다 */
-  const loadBrief = useCallback(async (statementId: string) => {
-    const request = ++briefRequest.current;
-    setBrief(null);
-    if (!statementId) {
-      setBriefState('error');
-      return;
-    }
-    setBriefState('loading');
-    try {
-      const { getOpsSettlementApprovalBrief } = await ops();
-      const out = await getOpsSettlementApprovalBrief(statementId);
-      if (request !== briefRequest.current) return;
-      const parsed = settlementBriefOf(out.data);
-      if (parsed === null || parsed.statementId !== statementId) {
-        setBrief(null);
-        setBriefState('error');
-        return;
-      }
-      setBrief(parsed);
-      setBriefState('ready');
-    } catch {
-      if (request !== briefRequest.current) return;
-      // 카드가 실패 문구와 [다시 불러오기]를 보인다(서버 detail 원문은 싣지 않는다)
-      setBrief(null);
-      setBriefState('error');
-    }
-  }, []);
+  // 정산 조정 승인 브리프(F-06-3 S3). SETTLEMENT_ADJUSTMENT 상세에서만 targetRef로 읽는다. 정산서마다 따로 든 값이라 다른 승인의 금액이 남지 않고,
+  // 다시 읽는 동안과 읽지 못한 뒤에는 앞서 받은 금액도 보이지 않는다. 실패는 카드가 문구와 [다시 불러오기]로 보인다(서버 detail 원문은 싣지 않는다)
+  const briefTarget = isSettlementAdjustment(view) ? (view?.targetRef ?? '') : null;
+  const briefRead = useQuery({ ...settlementBriefQuery(briefTarget ?? ''), enabled: Boolean(briefTarget) });
+  const parsedBrief = briefRead.isSuccess && !briefRead.isFetching ? settlementBriefOf(briefRead.data) : null;
+  const brief = parsedBrief?.statementId === briefTarget ? parsedBrief : null;
+  const briefState: SettlementBriefState = briefTarget === null ? 'idle' : briefRead.isFetching ? 'loading' : brief ? 'ready' : 'error';
 
-  const load = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setNotice({ tone: 'bad', text: '운영 API 주소가 없습니다' });
-      return;
-    }
-    // 다른 승인으로 이동했을 때 이전 정산서 금액이 잠깐이라도 남지 않게 한다
-    briefRequest.current += 1;
-    setBrief(null);
-    setBriefState('idle');
-    try {
-      const me = await readOpsSession();
-      setActor(me.adminAccountId ? { accountId: me.adminAccountId, role: me.role } : null);
-      if (approvalId) {
-        const { getOpsApprovalRequest } = await ops();
-        const one = await getOpsApprovalRequest(approvalId);
-        const parsed = approvalViewOf(one.data);
-        setView(parsed);
-        if (isSettlementAdjustment(parsed)) await loadBrief(parsed?.targetRef ?? '');
-      } else {
-        const { listOpsApprovalRequests } = await ops();
-        const page = await listOpsApprovalRequests({ limit: 100 });
-        setItems(approvalPageOf(page.data).items);
-      }
-    } catch (e) {
-      setNotice({ tone: 'bad', text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text });
-    }
-  }, [approvalId, loadBrief]);
+  const loadBrief = () => briefRead.refetch();
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  /** 지금 상태를 다시 읽는다(상세와 목록, 셸의 승인 수) */
+  const load = () => approvalsChanged(client);
+  const tellUnheard = async () => {
+    setNotice({ tone: 'bad', text: OUTCOME_UNKNOWN_TEXT });
+    await load();
+  };
 
   const permissions = useMemo(() => (view && actor ? canAct(view, actor) : { approve: false, reject: false, withdraw: false }), [view, actor]);
   const paymentActions = useMemo(
@@ -190,10 +156,11 @@ export function ConnectedPage() {
       const body = restriction ? restrictionApproveBody(reason) : contract ? approvalBodyOf(reason) : { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) };
       const out = await createOpsApprovalRequestApproval(view.approvalId, body, { headers: headers as HeadersInit });
       const updated = approvalViewOf(out.data);
-      setView(updated);
+      approvalAnswered(client, view.approvalId, out.data);
+      if (contract) void promotersChanged(client);
       setReauthOpen(false);
       // 승인 뒤 정산서 상태·금액을 다시 읽는다
-      if (settlement && view.targetRef) await loadBrief(view.targetRef);
+      if (settlement && view.targetRef) await loadBrief();
       const done = restriction
         ? restriction.branch === 'APPEAL'
           ? '소명을 받아들였습니다. 두 곳에 반영되면 완료됩니다.'
@@ -206,7 +173,9 @@ export function ConnectedPage() {
       setNotice({ tone: 'ok', text: done });
     } catch (e) {
       setReauthOpen(false);
-      if (restriction) {
+      if (isUnheard(e)) {
+        await tellUnheard();
+      } else if (restriction) {
         const mapped = restrictionErrorOf(problemOf(e), (e as { status?: number }).status ?? 0);
         setNotice({ tone: 'bad', text: mapped.text });
         // 409(이미 처리·만료)·412(먼저 고침)는 서버 상태가 바뀌었으므로 다시 읽는다.
@@ -278,10 +247,12 @@ export function ConnectedPage() {
     setNotice(null);
     try {
       const { createOpsApprovalRequestRejection } = await ops();
-      const out = await createOpsApprovalRequestRejection(view.approvalId, body, { headers: headers as HeadersInit });
-      setView(approvalViewOf(out.data));
+      await createOpsApprovalRequestRejection(view.approvalId, body, { headers: headers as HeadersInit });
+      // 반려의 답에는 본문이 없다(openapi). 바뀐 상태를 다시 읽는다
+      await load();
+      if (contract) void promotersChanged(client);
       // 반려 뒤 정산서 상태·금액을 다시 읽는다
-      if (settlement && view.targetRef) await loadBrief(view.targetRef);
+      if (settlement && view.targetRef) await loadBrief();
       if (restriction) {
         setNotice({ tone: 'ok', text: '반려했습니다. 예매 제한은 바뀌지 않았습니다.' });
       } else if (contract) {
@@ -292,7 +263,9 @@ export function ConnectedPage() {
         setNotice({ tone: 'ok', text: '반려했습니다' });
       }
     } catch (e) {
-      if (restriction) {
+      if (isUnheard(e)) {
+        await tellUnheard();
+      } else if (restriction) {
         const mapped = restrictionErrorOf(problemOf(e), (e as { status?: number }).status ?? 0);
         setNotice({ tone: 'bad', text: mapped.text });
         if (mapped.kind === 'stale' || mapped.kind === 'not-pending' || mapped.kind === 'expired') await load();
@@ -326,10 +299,11 @@ export function ConnectedPage() {
     try {
       const { createOpsApprovalRequestWithdrawal } = await ops();
       const out = await createOpsApprovalRequestWithdrawal(view.approvalId, { reason: reason.slice(0, 2000) }, { headers: { 'If-Match': ifMatchOf(version) } as HeadersInit });
-      setView(approvalViewOf(out.data));
+      approvalAnswered(client, view.approvalId, out.data);
       setNotice({ tone: 'ok', text: '철회했습니다' });
     } catch (e) {
-      setNotice({ tone: 'bad', text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text });
+      if (isUnheard(e)) await tellUnheard();
+      else setNotice({ tone: 'bad', text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text });
     } finally {
       setBusy(false);
     }
@@ -350,7 +324,7 @@ export function ConnectedPage() {
           운영 명령 승인 열기
         </Link>
       </p>
-      {notice ? <p role="status">{notice.text}</p> : null}
+      {(notice ?? loadNotice) ? <p role="status">{notice?.text ?? loadNotice}</p> : null}
       {view ? (
         <>
           {!restriction ? (
@@ -364,7 +338,7 @@ export function ConnectedPage() {
                   view={view}
                   brief={brief}
                   briefState={briefState}
-                  onReloadBrief={view.targetRef ? () => void loadBrief(view.targetRef) : undefined}
+                  onReloadBrief={view.targetRef ? () => void loadBrief() : undefined}
                 />
               ) : (
                 <ApprovalCard view={view} />
@@ -478,6 +452,8 @@ export function ConnectedPage() {
             />
           )}
         </>
+      ) : approvalId ? (
+        detailRead.isPending ? <p role="status">승인 업무를 불러오는 중…</p> : null
       ) : (
         <>
           {/* 정산서 수기 조정 요청은 목록 화면에서 cs_lead에게만 보인다(settlement §9) */}

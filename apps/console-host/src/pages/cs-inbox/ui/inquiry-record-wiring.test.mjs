@@ -64,12 +64,15 @@ test('F-06-5 ⑭ 세부 8 기록을 못 읽었으면 불러오지 못했다는 �
 test('F-06-5 ⑭ 세부 8 연결 화면은 getOpsCase 응답에서 inquiryRecordOf로 기록을 읽어 패널에 넘기고, [다시 불러오기]는 loadDetail을 부르며, 새 생성 호출·브라우저 저장소·innerHTML을 쓰지 않는다', () => {
   const connected = read('./ConnectedPage.tsx');
   const panel = read('./InquiryRecordPanel.tsx');
-  assert.match(connected, /import \{[^}]*\binquiryRecordOf\b[^}]*\} from '\.\.\/model\/inquiry-record'/);
+  const queries = read('../model/case-queries.ts');
+  assert.match(queries, /import \{[^}]*\binquiryRecordOf\b[^}]*\} from '\.\/inquiry-record'/);
   assert.match(connected, /import \{[^}]*\bInquiryRecordPanel\b[^}]*\} from '\.\/InquiryRecordPanel'/);
-  // 상세를 읽는 자리(loadDetail)에서 같은 응답 본문으로 기록을 읽는다(따로 부르지 않는다)
-  const load = connected.slice(connected.indexOf('const loadDetail'), connected.indexOf('useEffect(', connected.indexOf('const loadDetail')));
-  assert.match(load, /getOpsCase\(/);
-  assert.match(load, /inquiryRecordOf\(r\.data/);
+  // 상세를 읽는 질의(caseQuery)가 같은 응답 본문으로 기록을 읽는다(따로 부르지 않는다). [다시 불러오기](loadDetail)는 그 질의를 다시 읽는다
+  assert.match(queries, /ops\.getOpsCase\(/);
+  assert.match(queries, /record: inquiryRecordOf\(body, c\.kind\)/);
+  assert.match(queries, /select: caseDetailOf/);
+  assert.match(connected, /const loadDetail = async \(id: string\) => \{[\s\S]{0,200}caseChanged\(client, id\)/);
+  assert.match(queries, /caseChanged[\s\S]{0,200}invalidateQueries\(\{ queryKey: caseKey\(caseId\) \}\)/);
   // 패널: record와 onReload(→ loadDetail)
   const at = connected.indexOf('<InquiryRecordPanel');
   assert.ok(at >= 0, '패널을 그리지 않는다');

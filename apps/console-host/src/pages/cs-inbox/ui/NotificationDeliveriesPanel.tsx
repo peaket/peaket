@@ -4,9 +4,11 @@
 // 토큰은 메모리에만 두고 그 요청 하나에 쓰며, 사유 초안은 화면 상태에만 둔다(브라우저 저장소 0).
 // F-06-9-queue: 줄마다 CS 건 열기 상태 글을 보이고, 대기열이 DEAD면 [CS 건 다시 열기](cs_agent·cs_lead)를
 // createOpsNotificationCsCaseRetry로 부른다(본문 없음, X-Requested-With만, 재인증·멱등 키 없음) → 알림 → 목록 다시 읽기.
-import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { deliveriesChanged, deliveriesQuery } from '../model/case-queries';
 import {
   RESEND_REASON_MAX,
   channelText,
@@ -16,7 +18,6 @@ import {
   deliveryActionFor,
   deliveryKindLabel,
   deliveryListErrorOf,
-  deliveryPageOf,
   deliveryStatusLabel,
   providerStatusLabel,
   resendErrorOf,
@@ -33,7 +34,6 @@ const ALLOWED_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead', 'oper
 const FILTER_STATUSES = ['', 'DEAD', 'EXPIRED', 'FAILED'] as const;
 const FILTER_TEXT: Readonly<Record<string, string>> = { '': '미도달(실패·끝남·기한 지남)', DEAD: '끝남(DEAD)', EXPIRED: '기한 지남', FAILED: '실패' };
 
-type ListLoad = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ready'; items: DeliveryView[]; nextCursor: string | null } | { kind: 'error'; text: string };
 interface Dialog {
   delivery: DeliveryView;
   reason: string;
@@ -45,7 +45,9 @@ const statusText = (v: string): string => FILTER_TEXT[v] ?? v;
 
 export function NotificationDeliveriesPanel({ role }: { role: string }) {
   const [filter, setFilter] = useState<string>('');
-  const [list, setList] = useState<ListLoad>({ kind: 'idle' });
+  const client = useQueryClient();
+  const list = useInfiniteQuery({ ...deliveriesQuery(filter), enabled: ALLOWED_ROLES.has(role) && opsApiAvailable() });
+  const load = () => deliveriesChanged(client);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -54,34 +56,6 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
   const token = useRef<string | null>(null);
   const key = useRef<string | null>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
-
-  const load = useCallback(
-    async (status: string, cursor?: string) => {
-      if (!ensureConsoleApi() || !opsApiAvailable()) {
-        setList({ kind: 'idle' });
-        return;
-      }
-      if (!cursor) setList({ kind: 'loading' });
-      try {
-        const { listOpsNotificationDeliveries } = await ops();
-        const r = await listOpsNotificationDeliveries({ ...(status ? { status: status as never } : {}), limit: 50, ...(cursor ? { cursor } : {}) });
-        const page = deliveryPageOf(r.data);
-        setList((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...page.items], nextCursor: page.nextCursor } : { kind: 'ready', ...page }));
-      } catch (e) {
-        const mapped = deliveryListErrorOf(e as ProblemLike);
-        setList({ kind: 'error', text: mapped.text });
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!ALLOWED_ROLES.has(role)) {
-      setList({ kind: 'idle' });
-      return;
-    }
-    void load(filter);
-  }, [filter, role, load]);
 
   if (!ALLOWED_ROLES.has(role)) return null;
 
@@ -126,7 +100,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
       token.current = null;
       setDialog(null);
       setNotice({ tone: 'ok', text: '다시 보내기를 요청했습니다. 결과는 목록의 상태로 확인해 주세요' });
-      await load(filter);
+      await load();
     } catch (e) {
       const mapped = resendErrorOf(e as ProblemLike);
       const problemOf = (e ?? {}) as ProblemLike;
@@ -153,10 +127,10 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
       setRetryingId(null);
     }
     setNotice({ tone: outcome.reload ? 'ok' : 'bad', text: outcome.text });
-    if (outcome.reload) await load(filter);
+    if (outcome.reload) await load();
   };
 
-  const items = list.kind === 'ready' ? list.items : [];
+  const items = list.data ?? [];
 
   return (
     <section className="widget" aria-labelledby="h-deliveries">
@@ -178,7 +152,7 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
               ))}
             </select>
           </label>
-          <button className="btn btn-outline btn-sm" type="button" onClick={() => void load(filter)}>
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => void load()}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>
@@ -188,13 +162,13 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
             <div className="banner-body">{notice.text}</div>
           </div>
         ) : null}
-        {list.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-        {list.kind === 'error' ? (
+        {list.isLoading ? <p className="t-sm muted">불러오는 중…</p> : null}
+        {list.error ? (
           <p className="t-sm" role="alert">
-            {list.text}
+            {deliveryListErrorOf(list.error as ProblemLike).text}
           </p>
         ) : null}
-        {list.kind === 'ready' && items.length === 0 ? (
+        {list.data && items.length === 0 ? (
           <div className="state" role="status">
             <h3 className="t-lg">미도달 알림이 없습니다</h3>
           </div>
@@ -275,8 +249,8 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
             </table>
           </div>
         ) : null}
-        {list.kind === 'ready' && list.nextCursor ? (
-          <button className="btn btn-outline" type="button" onClick={() => void load(filter, list.nextCursor ?? undefined)}>
+        {list.hasNextPage ? (
+          <button className="btn btn-outline" type="button" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage({ cancelRefetch: false })}>
             더 보기
           </button>
         ) : null}
