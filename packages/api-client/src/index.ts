@@ -19,5 +19,6 @@ export {
 export { matchOperation, orvalFetch, setOrvalClient } from './orval-fetch';
 export { pickRequestFields } from './pick';
 export { OPERATIONS, type OperationId } from './gen/operations';
+export { PARTNER_OPERATIONS } from './gen/operations-partner';
 export { PROBLEM_TYPE_BASE, PROBLEM_TYPES, type ProblemType } from './gen/problem-types';
 export { copyKeyOf, PROBLEM_COPY_KEYS } from './problem-copy';

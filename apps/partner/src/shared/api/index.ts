@@ -10,7 +10,8 @@ import { lastHumanInputAt, markSessionTouched, onHumanInput, startActivityTracki
 import { watchPasswordGate } from './password-gate';
 import { guardSession, loginHrefFor, type RefreshResult } from './session-guard';
 
-export { OPERATIONS, parseRetryAfter } from '@peaket/api-client';
+// 파트너 호스트의 작업만 든 표다. 다른 호스트의 작업을 쓰면 타입 검사가 막는다
+export { PARTNER_OPERATIONS as OPERATIONS, parseRetryAfter } from '@peaket/api-client';
 
 let client: ApiClient | null = null;
 

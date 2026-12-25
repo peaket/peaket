@@ -94,12 +94,18 @@ export function operationsOf(spec) {
 function writeTables(dir, spec) {
   const ops = operationsOf(spec);
   const ids = Object.keys(ops).sort();
+  const row = (id) => `  ${id}: ${JSON.stringify(ops[id]).replace(/"([a-zA-Z0-9]+)":/g, '$1: ')},`;
   const lines = [HEADER, "import type { Operation } from '../client';", '',
     '/** 작업 이름(operationId, docs/api/guidelines.md §10) */',
     `export type OperationId =\n${ids.map((id) => `  | '${id}'`).join('\n')};`, '',
     '/** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 훅을 쓴다 */',
-    `export const OPERATIONS = {\n${ids.map((id) => `  ${id}: ${JSON.stringify(ops[id]).replace(/"([a-zA-Z0-9]+)":/g, '$1: ')},`).join('\n')}\n} as const satisfies Record<OperationId, Operation & { operationId: OperationId }>;`, ''];
+    `export const OPERATIONS = {\n${ids.map(row).join('\n')}\n} as const satisfies Record<OperationId, Operation & { operationId: OperationId }>;`, ''];
   writeFileSync(join(dir, 'operations.ts'), lines.join('\n'));
+  // 파트너 콘솔은 자기 호스트의 작업만 부른다. 전체 표를 첫 화면에 싣지 않게 그 몫만 따로 낸다(docs/frontend.md §5.8)
+  const partner = ids.filter((id) => ops[id].host === 'partner-api');
+  writeFileSync(join(dir, 'operations-partner.ts'), [HEADER, "import type { Operation } from '../client';", "import type { OperationId } from './operations';", '',
+    '/** 파트너 콘솔(호스트 partner-api)의 작업 서술 표. OPERATIONS의 일부다 */',
+    `export const PARTNER_OPERATIONS = {\n${partner.map(row).join('\n')}\n} as const satisfies Partial<Record<OperationId, Operation & { operationId: OperationId }>>;`, ''].join('\n'));
   const types = spec['x-peaket-problem-types']?.types ?? {};
   const names = Object.keys(types).sort();
   const pl = [HEADER,

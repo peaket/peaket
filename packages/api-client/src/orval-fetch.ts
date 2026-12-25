@@ -31,7 +31,8 @@ function compile(operations: Record<string, Described>) {
   }).sort((a, b) => a.names.length - b.names.length);
 }
 
-const TABLE = compile(OPERATIONS as Record<string, Described>);
+// 생성 함수를 쓰지 않는 앱의 묶음에서 전체 표가 빠지게 부수 효과 없는 호출로 표시한다
+const TABLE = /* @__PURE__ */ compile(OPERATIONS as Record<string, Described>);
 
 /** 메서드와 경로(쿼리 없음)로 작업과 경로 변수를 찾는다. 경로 변수는 퍼센트 부호를 풀어 넘긴다(api-client가 다시 부호화한다) */
 export function matchOperation(method: string, pathname: string, operations?: Record<string, Described>): { op: Described; params: Record<string, string> } | undefined {
