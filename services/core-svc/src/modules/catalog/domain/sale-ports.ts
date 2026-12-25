@@ -1,6 +1,7 @@
 // 도메인 층: 판매 정책 규칙·회차 고치기·판매 자격 명단의 저장소 포트(ADR-0261 결정 1·2·4·6~9, docs/data.md §5 경합 줄). 어댑터가 구현한다.
 // 파트너 경로는 행 보안 대상 사용자(core_partner)로 접속하고 트랜잭션에 테넌트를 건다. 조회에도 테넌트 조건을 넣는다(범위 인자, 행 보안은 2차 방어).
 // 쓰기는 공연 행을 FOR NO KEY UPDATE로 잡은 트랜잭션(등록·이미지·좌석맵과 같은 잠금) 안에서 한다.
+import type { ScaleChangeRow } from './scale-change-audit.js';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { PartnerInboxEntry } from '../../notify/index.js';
@@ -150,6 +151,8 @@ export interface SaleTx {
   approve(input: SaleApprovalInput): Promise<SaleState>;
   /** 판매 승인 뒤 회차 규모 올리기(ADR-0078). 판을 올리고 규모를 쓴다 */
   setEventScale(eventId: string, scale: ShowScale, version: number): Promise<void>;
+  /** 규모 올리기의 사유와 한 사람을 같은 트랜잭션에서 남긴다(event_scale_change). 커밋 뒤 관제 감사 기록으로 보낸다 */
+  recordScaleChange(row: ScaleChangeRow): Promise<void>;
   /** from~to에 오픈하는 다른 공연의 대형(LARGE) 회차 오픈 시각. 규모 올리기 간격 검사에 쓴다(ADR-0078) */
   largeOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /** 판매 승인 반려: 사유를 남기고 상태만 바꾼다. pending_revision은 다음 수정·재요청에 남긴다 */

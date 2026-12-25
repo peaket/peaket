@@ -1,11 +1,12 @@
 // 유스케이스: 판매 승인 뒤 회차 규모 올리기(openapi POST /v1/ops/events/{eventId}/scale-changes, ADR-0078 결정 1).
 // 간격 예외는 commander의 재인증을 잠금 전에 먼저 본다. 그다음 공연 행 잠금 안에서 판매 승인·T-30분·올리기 방향·대형 간격을 다시 보고, 규모와 판을 쓴다.
-import { Inject, Injectable } from '@nestjs/common';
-import { CLOCK, type Clock, ProblemError } from '@peaket/platform';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { CLOCK, type Clock, ProblemError, uuidv7 } from '@peaket/platform';
 import { checkScaleChange, LARGE_INTERVAL_MS } from '../domain/scale-change.js';
 import { OPS_SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import { SCALE_CHANGE_REAUTH, type ScaleChangeReauth } from '../domain/scale-change-reauth.js';
 import { notFound } from './problems.js';
+import { ScaleChangeAudits } from './scale-change-audits.js';
 
 export interface ScaleChangeInput {
   eventId: string;
@@ -25,6 +26,7 @@ export class ChangeEventScale {
     @Inject(OPS_SALE_STORE) private readonly sales: SaleStore,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(SCALE_CHANGE_REAUTH) private readonly reauth: ScaleChangeReauth,
+    @Optional() private readonly audits?: ScaleChangeAudits,
   ) {}
 
   async run(input: ScaleChangeInput): Promise<{ applied: true }> {
@@ -52,10 +54,24 @@ export class ChangeEventScale {
         });
         if (!check.ok) throw new ProblemError(check.problem);
         await tx.setEventScale(event.eventId, input.scale, event.version + 1);
+        await tx.recordScaleChange({
+          id: uuidv7(this.clock),
+          eventId: event.eventId,
+          promoterId: owner.tenantId,
+          fromScale: event.scale ?? null,
+          toScale: input.scale,
+          reason: input.reason,
+          intervalException: input.intervalException,
+          changedBy: input.accountId,
+          changedByRole: input.role === 'commander' ? 'commander' : 'operator',
+          changedAt: now,
+        });
         return { applied: true as const };
       }),
     );
     if (out === 'not-found') throw notFound();
+    // 커밋된 뒤 관제 감사 기록으로 보낸다. 보내지 못해도 규모는 그대로이고 relay의 고리가 다시 보낸다
+    await this.audits?.tick(1);
     return out;
   }
 

@@ -4,6 +4,7 @@
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
 import { z } from 'zod';
 import { SellerChangeAuditRefused, type SellerChangeAuditRefusal, type SellerChangeAuditSink } from '../domain/promoter-ports.js';
+import type { ScaleChangeAuditRecord } from '../domain/scale-change-audit.js';
 import type { SellerChangeAuditRecord } from '../domain/seller-change-audit.js';
 
 /** 시간 상한. 값은 정본 guidelines §8.1 같은 행·settlement §12의 2초 [가정](결정 직후 보내기가 운영자 응답을 오래 붙잡지 않게) */
@@ -24,7 +25,7 @@ export class HttpSellerChangeAuditSink implements SellerChangeAuditSink {
     this.#client = createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsBaseUrl, timeoutCapMs: SELLER_CHANGE_AUDIT_TIMEOUT_MS, ...(o.fetch ? { fetch: o.fetch } : {}) });
   }
 
-  async send(record: SellerChangeAuditRecord): Promise<void> {
+  async send(record: SellerChangeAuditRecord | ScaleChangeAuditRecord): Promise<void> {
     const res = await this.#client.request({
       method: 'POST',
       path: PATH,
@@ -48,7 +49,7 @@ export class HttpSellerChangeAuditSink implements SellerChangeAuditSink {
 
 /** PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없을 때: 늘 일시 실패다(행은 미전송으로 남고 설정을 고치면 재전송 고리가 보낸다) */
 export class UnconfiguredSellerChangeAuditSink implements SellerChangeAuditSink {
-  async send(_record: SellerChangeAuditRecord): Promise<never> {
+  async send(_record: SellerChangeAuditRecord | ScaleChangeAuditRecord): Promise<never> {
     throw new Error('PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록을 보낼 수 없다');
   }
 }

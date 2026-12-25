@@ -26,6 +26,8 @@ import {
   SaleConfigMetrics,
   SELLER_CHANGE_AUDIT_RETRY_EVERY_MS,
   SellerChangeAudits,
+  ScaleChangeAudits,
+  DrizzleScaleChangeAuditStore,
   sellerChangeAuditSinkFromEnv,
   UnwiredSaleOpen,
 } from './modules/catalog/index.js';
@@ -105,6 +107,8 @@ const kopisPause = kopis ? new SettingsKopisPause({ log: shopLogger }) : undefin
 // 판매자 정보 결정의 ops 감사 재전송(F-07-9-audit, guidelines §8.1 'ops-svc 감사 기록 받기(core-svc …)' 행): core_ops 연결로 미전송 결정을 읽어
 // 30분 [가정]마다 다시 보낸다. core_ops 주소가 없으면 고리를 걸지 않고, ops 주소·내부 토큰이 없으면 늘 일시 실패라 행이 미전송으로 남는다(경보로 보인다)
 const sellerChangeAudits = opsDatabase ? new SellerChangeAudits(new DrizzlePromoterStore(opsDatabase, systemClock), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
+// 회차 규모 올리기의 사유도 같은 길과 같은 간격으로 다시 보낸다(POL-030)
+const scaleChangeAudits = opsDatabase ? new ScaleChangeAudits(new DrizzleScaleChangeAuditStore(opsDatabase), sellerChangeAuditSinkFromEnv(process.env), systemClock, shopLogger) : undefined;
 if (!sellerChangeAudits) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_DATABASE_URL이 없어 판매자 정보 결정 감사 재전송 고리를 돌리지 않는다');
 else if (!process.env.PEAKET_OPS_HTTP_URL || !process.env.PEAKET_INTERNAL_TOKEN) shopLogger.warn({ kind: 'seller-change-audit-relay' }, 'PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없어 판매자 정보 결정 감사 기록이 미전송으로 남는다');
 // 공용 정비 일과 core-svc의 일(판매 자격 명단 파기·사본 다시 넘기기·회차 판매 설정 다시 쓰기, ADR-0261 결정 7·9, LCH-080).
@@ -132,7 +136,9 @@ const relay = await startOutboxRelayProcess({
   },
   leaderLoops: ({ leader, logger }) => {
     const auditLoops = sellerChangeAudits
-      ? [intervalLoop({ name: 'seller-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await sellerChangeAudits.tick()) })]
+      ? [intervalLoop({ name: 'seller-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await sellerChangeAudits.tick()) }),
+          ...(scaleChangeAudits ? [intervalLoop({ name: 'scale-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await scaleChangeAudits.tick()) })] : []),
+        ]
       : [];
     if (!shopDatabase) return auditLoops;
     const store = new DrizzleShopOrderStore(shopDatabase, systemClock);
@@ -160,6 +166,7 @@ shopSignals.register(relay.registry);
 const control = kopisPause ? await startRelayControlSync(process.env, { service: SERVICE, registry: relay.registry, logger: shopLogger, clock: systemClock }) : undefined;
 kopisPause?.attach(control ?? null);
 sellerChangeAudits?.register(relay.registry);
+scaleChangeAudits?.register(relay.registry);
 
 // 종료: 보내던 묶음을 마치고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).
 // 처리기는 시작 바로 뒤에 붙인다(관리 포트를 여는 중에 SIGTERM이 와도 Lease를 놓고 끝나게, 코드 리뷰 2026-11-01)

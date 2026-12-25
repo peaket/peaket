@@ -243,6 +243,7 @@ export class MemorySaleStore implements SaleStore {
             this.repo.eventVersions.set(eventId, version);
           });
         },
+        recordScaleChange: async (row) => void writes.push(() => void this.repo.scaleChanges.push({ ...row, auditSentAt: null, auditRefusedCount: 0, auditFailedAt: null })),
         currentCommissionRateBp: async (promoterId) => {
           // 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01)
           const periods = [...(this.repo.promoterContracts.get(promoterId) ?? [])].filter((x) => x.validUntil === null);

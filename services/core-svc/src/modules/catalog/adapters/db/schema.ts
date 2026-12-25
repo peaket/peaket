@@ -724,3 +724,24 @@ export const homeThemeItem = pgTable(
     index('home_theme_item_order_idx').on(t.themeId, t.sortOrder),
   ],
 );
+
+/** 판매 승인 뒤 회차 규모 올리기의 사유와 한 사람, 관제 감사로 보낸 표시(0127, POL-030, docs/data.md event_scale_change) */
+export const eventScaleChange = pgTable(
+  'event_scale_change',
+  {
+    id: uuid('id').primaryKey(),
+    eventId: uuid('event_id').notNull().references(() => event.id),
+    promoterId: uuid('promoter_id').notNull(),
+    fromScale: text('from_scale'),
+    toScale: text('to_scale').notNull(),
+    reason: text('reason').notNull(),
+    intervalException: boolean('interval_exception').notNull(),
+    changedBy: uuid('changed_by').notNull(),
+    changedByRole: text('changed_by_role').notNull(),
+    changedAt: at('changed_at').notNull(),
+    auditSentAt: at('audit_sent_at'),
+    auditRefusedCount: integer('audit_refused_count').notNull().default(0),
+    auditFailedAt: at('audit_failed_at'),
+  },
+  (t) => [index('event_scale_change_event_idx').on(t.eventId)],
+);

@@ -104,6 +104,19 @@ export const AUDIT_INTAKE_PAYLOADS = {
       reasonSha256: z.string().regex(/^[0-9a-f]{64}$/),
     })
     .strict(),
+  // 판매 승인 뒤 회차 규모 올리기(core-svc event_scale_change, POL-030, ADR-0078). 사유는 운영자가 적은 업무 글이라 운영 명령의 사유처럼 그대로 받는다
+  EVENT_SCALE_CHANGED: z
+    .object({
+      eventId: z.uuid(),
+      promoterId: z.uuid(),
+      actorAccountId: z.uuid(),
+      role: z.enum(['operator', 'commander']),
+      fromScale: z.enum(['LARGE', 'MEDIUM', 'SMALL']).nullable(),
+      toScale: z.enum(['LARGE', 'MEDIUM']),
+      reason: z.string().min(1).max(500),
+      intervalException: z.boolean(),
+    })
+    .strict(),
 } as const;
 export type AuditIntakeRecordType = keyof typeof AUDIT_INTAKE_PAYLOADS;
 export const AUDIT_INTAKE_RECORD_TYPES = Object.keys(AUDIT_INTAKE_PAYLOADS) as AuditIntakeRecordType[];
