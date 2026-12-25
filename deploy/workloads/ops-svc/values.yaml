@@ -84,6 +84,7 @@ service:
     #   PEAKET_COMPLIANCE_BUCKET·PEAKET_COMPLIANCE_KMS_KEY_ID: 제출 파일·법정 원본 버킷과 KMS 키(정본 docs/infra.md에 아직 없다, 값은 비움)
     #   PEAKET_COMPLIANCE_S3_ENDPOINT: 흉내 S3 주소(local·ci만)
     #   PEAKET_COMPLIANCE_SCANNER: 기관이 보낸 원본의 악성 코드 검사(ADR-0579). off(기본)나 s3-tag. 관리형 검사는 비용이 들어 소유자가 켠다고 할 때 s3-tag로 바꾼다
+    #   PEAKET_EVIDENCE_SCANNER: 조사 화면의 외부 게시물 캡처 검사(ADR-0579). 위와 같은 값이고 기본은 off다. 격리 버킷(PEAKET_EVIDENCE_QUARANTINE_BUCKET)의 태그를 읽는다
     # 내부 HTTP 공유 토큰 PEAKET_INTERNAL_TOKEN은 Secret에서 넣는다(비우면 로컬·CI처럼 검사를 끈다)
     # Alertmanager 경보 받는 길(F-01-11-s5, ADR-0447): 전용 웹훅 포트 8081과 경보 목록 동기화(30초)·링크 허용 목록.
     # PEAKET_ALERT_WEBHOOK_TOKEN은 Secret(ops-svc-secrets)에서 온다(env에 값을 두지 않는다).

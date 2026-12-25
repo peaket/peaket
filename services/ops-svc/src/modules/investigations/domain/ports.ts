@@ -700,7 +700,8 @@ export interface ExternalPostCaptures {
 }
 
 export interface MalwareScanner {
-  scan(i: { key: string; bytes: Uint8Array }): Promise<'CLEAN' | 'THREAT' | 'PENDING'>;
+  /** 격리 버킷에 있는 파일의 검사 결과를 묻는다(바이트를 넘기지 않는다). 모르면 PENDING이다 */
+  scan(i: { key: string }): Promise<'CLEAN' | 'THREAT' | 'PENDING'>;
 }
 
 export interface FraudSeatDirectory {

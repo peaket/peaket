@@ -36,7 +36,7 @@ import { NotificationTemplates, PromNotificationTemplateSignals } from './module
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
-import { complianceExtractionFromEnv, ComplianceDocuments, complianceScannerFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
+import { complianceExtractionFromEnv, ComplianceDocuments, complianceScannerFromEnv, evidenceCaptureScannerFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
 import { ComplianceDocumentScanJob } from './jobs/compliance-document-scan.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
@@ -347,7 +347,8 @@ const evidence =
         submission: new UnavailableEvidenceSubmissionBuilder(),
         eventInfo: new UnavailableFraudEventInfo(),
         captures: evidenceCaptures,
-        scanner: new PendingMalwareScanner(),
+        // 외부 게시물 캡처의 악성 코드 검사(ADR-0579). 기본은 끔이고, 끄면 캡처는 검사 대기에 머문다
+        scanner: evidenceCaptureScannerFromEnv(process.env) ?? new PendingMalwareScanner(),
         seats: new UnavailableFraudSeats(),
         inquiries: new UnavailableFraudInquiries(),
         alerts: fraudAlerts,

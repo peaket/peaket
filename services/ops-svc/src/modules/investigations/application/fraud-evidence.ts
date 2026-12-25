@@ -806,30 +806,38 @@ export class ExternalPosts {
     return { bytes, contentType: 'image/png' };
   }
 
+  /** 검사 대기인 캡처를 한 바퀴 본다. 하나가 실패해도 나머지는 보고, 실패한 것은 검사 대기에 남아 다음 바퀴에 다시 본다 */
   async scanDue(_nowMs: number): Promise<number> {
-    const pending = await this.d.store.listPendingScans(1000);
     let n = 0;
-    for (const post of pending) {
-      const bytes = await this.d.captures.get(post.captureKey);
-      if (!bytes) continue;
-      const result = await this.d.scanner.scan({ key: post.captureKey, bytes });
-      if (result === 'PENDING') continue;
-      if (result === 'THREAT') {
-        await this.d.store.updatePost({ ...post, scanStatus: 'THREAT' });
-        await this.d.alerts.raise({ eventId: post.eventId, version: 1, severity: 'SEV2', kind: 'EXTERNAL_POST_THREAT' });
-        n += 1;
-        continue;
+    for (const post of await this.d.store.listPendingScans(1000)) {
+      try {
+        if (await this.#scan(post)) n += 1;
+      } catch {
+        // 읽을 수 없는 그림이나 저장소의 일시 오류 하나가 뒤의 캡처를 막지 않게 한다
       }
-      await this.d.captures.promote(post.captureKey, bytes, contentTypeOf(post.captureKey));
-      const mediaType = post.captureKey.endsWith('.pdf') ? 'application/pdf' : post.captureKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
-      if (mediaType !== 'application/pdf') {
-        const masked = await maskCapture({ bytes, mediaType, regions: post.maskRegions });
-        if (masked) await this.d.captures.putView(viewKeyOf(post.postId), masked);
-      }
-      await this.d.store.updatePost({ ...post, scanStatus: 'CLEAN' });
-      n += 1;
     }
     return n;
+  }
+
+  /** 결과를 적었으면 true. '위협 있음'은 경보를 먼저 열고 적는다: 거꾸로면 경보가 실패했을 때 다시 열 기회가 없다 */
+  async #scan(post: ExternalPostRecord): Promise<boolean> {
+    const result = await this.d.scanner.scan({ key: post.captureKey });
+    if (result === 'PENDING') return false;
+    if (result === 'THREAT') {
+      await this.d.alerts.raise({ eventId: post.eventId, version: 1, severity: 'SEV2', kind: 'EXTERNAL_POST_THREAT' });
+      await this.d.store.updatePost({ ...post, scanStatus: 'THREAT' });
+      return true;
+    }
+    const bytes = await this.d.captures.get(post.captureKey);
+    if (!bytes) return false;
+    await this.d.captures.promote(post.captureKey, bytes, contentTypeOf(post.captureKey));
+    const mediaType = post.captureKey.endsWith('.pdf') ? 'application/pdf' : post.captureKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+    if (mediaType !== 'application/pdf') {
+      const masked = await maskCapture({ bytes, mediaType, regions: post.maskRegions });
+      if (masked) await this.d.captures.putView(viewKeyOf(post.postId), masked);
+    }
+    await this.d.store.updatePost({ ...post, scanStatus: 'CLEAN' });
+    return true;
   }
 
   async disposeDue(nowMs: number): Promise<number> {

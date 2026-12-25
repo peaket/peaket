@@ -42,15 +42,31 @@ export class S3TagDocumentScanner implements ComplianceDocumentScanner {
   }
 }
 
-/**
- * 환경 값으로 고른 검사기. PEAKET_COMPLIANCE_SCANNER가 's3-tag'일 때만 켠다. 비우면 undefined이고 문서는 검사 대기에 머문다.
- * 운영의 태그는 돈이 드는 관리형 검사가 붙이므로 기본으로 켜지 않는다(소유자 답 다15).
- */
-export function complianceScannerFromEnv(env: Record<string, string | undefined>): S3TagDocumentScanner | undefined {
-  const mode = env.PEAKET_COMPLIANCE_SCANNER?.trim() || 'off';
-  if (mode === 'off') return undefined;
-  if (mode !== 's3-tag') throw new Error('PEAKET_COMPLIANCE_SCANNER는 off나 s3-tag다');
-  const bucket = env.PEAKET_COMPLIANCE_BUCKET;
-  if (!bucket) throw new Error('PEAKET_COMPLIANCE_SCANNER=s3-tag에는 PEAKET_COMPLIANCE_BUCKET이 있어야 한다');
-  return new S3TagDocumentScanner({ bucket, ...(env.PEAKET_COMPLIANCE_S3_ENDPOINT ? { endpoint: env.PEAKET_COMPLIANCE_S3_ENDPOINT } : {}) });
+/** 검사기를 켜는 환경 값과, 검사할 버킷·흉내 S3 주소의 이름 */
+interface ScannerEnvNames {
+  readonly mode: string;
+  readonly bucket: string;
+  readonly endpoint: string;
 }
+
+/**
+ * 켜는 값이 's3-tag'일 때만 켠다. 비우면 undefined이고 파일은 검사 대기에 머문다.
+ * 운영의 태그는 돈이 드는 관리형 검사가 붙이므로 기본으로 켜지 않는다(소유자 답 다15·D25-15).
+ */
+function scannerFromEnv(env: Record<string, string | undefined>, names: ScannerEnvNames): S3TagDocumentScanner | undefined {
+  const mode = env[names.mode]?.trim() || 'off';
+  if (mode === 'off') return undefined;
+  if (mode !== 's3-tag') throw new Error(`${names.mode}는 off나 s3-tag다`);
+  const bucket = env[names.bucket];
+  const endpoint = env[names.endpoint];
+  if (!bucket) throw new Error(`${names.mode}=s3-tag에는 ${names.bucket}이 있어야 한다`);
+  return new S3TagDocumentScanner({ bucket, ...(endpoint ? { endpoint } : {}) });
+}
+
+/** 법정 원본의 검사기 */
+export const complianceScannerFromEnv = (env: Record<string, string | undefined>): S3TagDocumentScanner | undefined =>
+  scannerFromEnv(env, { mode: 'PEAKET_COMPLIANCE_SCANNER', bucket: 'PEAKET_COMPLIANCE_BUCKET', endpoint: 'PEAKET_COMPLIANCE_S3_ENDPOINT' });
+
+/** 조사 화면의 외부 게시물 캡처 검사기. 검사 전 캡처는 격리 버킷에만 있으므로 그 버킷의 태그를 읽는다 */
+export const evidenceCaptureScannerFromEnv = (env: Record<string, string | undefined>): S3TagDocumentScanner | undefined =>
+  scannerFromEnv(env, { mode: 'PEAKET_EVIDENCE_SCANNER', bucket: 'PEAKET_EVIDENCE_QUARANTINE_BUCKET', endpoint: 'PEAKET_EVIDENCE_S3_ENDPOINT' });

@@ -2,7 +2,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { fakeClock } from '@peaket/platform';
-import { ComplianceDocuments, complianceScannerFromEnv, MemoryComplianceDocumentBlobs, MemoryComplianceNoticeStore, MemoryComplianceRecords, S3TagDocumentScanner, scanStatusOfTag } from '../src/modules/compliance/index.js';
+import { ComplianceDocuments, complianceScannerFromEnv, evidenceCaptureScannerFromEnv, MemoryComplianceDocumentBlobs, MemoryComplianceNoticeStore, MemoryComplianceRecords, S3TagDocumentScanner, scanStatusOfTag } from '../src/modules/compliance/index.js';
 
 const NOW = Date.parse('2026-12-25T03:00:00.000Z');
 
@@ -39,6 +39,13 @@ describe('법정 원본 악성 코드 검사', () => {
     expect(complianceScannerFromEnv({ PEAKET_COMPLIANCE_SCANNER: 's3-tag', PEAKET_COMPLIANCE_BUCKET: 'b' })).toBeInstanceOf(S3TagDocumentScanner);
     expect(() => complianceScannerFromEnv({ PEAKET_COMPLIANCE_SCANNER: 's3-tag' })).toThrow(/PEAKET_COMPLIANCE_BUCKET/);
     expect(() => complianceScannerFromEnv({ PEAKET_COMPLIANCE_SCANNER: 'on' })).toThrow(/off나 s3-tag/);
+  });
+
+  test('FX-T19 조사 화면의 캡처 검사기는 따로 켜고, 격리 버킷이 있어야 한다. 법정 원본을 켠 것으로 켜지지 않는다', () => {
+    expect(evidenceCaptureScannerFromEnv({ PEAKET_COMPLIANCE_SCANNER: 's3-tag', PEAKET_EVIDENCE_QUARANTINE_BUCKET: 'q' })).toBeUndefined();
+    expect(evidenceCaptureScannerFromEnv({ PEAKET_EVIDENCE_SCANNER: 's3-tag', PEAKET_EVIDENCE_QUARANTINE_BUCKET: 'q' })).toBeInstanceOf(S3TagDocumentScanner);
+    expect(() => evidenceCaptureScannerFromEnv({ PEAKET_EVIDENCE_SCANNER: 's3-tag', PEAKET_COMPLIANCE_BUCKET: 'b' })).toThrow(/PEAKET_EVIDENCE_QUARANTINE_BUCKET/);
+    expect(() => evidenceCaptureScannerFromEnv({ PEAKET_EVIDENCE_SCANNER: 'on' })).toThrow(/off나 s3-tag/);
   });
 
   test('C-T56 ⑥ 한 바퀴는 검사 대기만 올린 순서로 보고, 하나를 읽지 못해도 나머지를 끝내며, 못 읽은 것은 검사 대기에 남는다', async () => {

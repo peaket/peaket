@@ -1024,6 +1024,40 @@ describe('F-04-14 HTTP', () => {
     expect(alerts.some((a) => a.severity === 'SEV2')).toBe(true);
   });
 
+  test('FX-T19 ⑤-검사 [ASVS v5.0.0-5.4.3] 캡처 하나를 읽지 못해도 뒤의 캡처는 검사를 마치고, 위협 경보가 실패하면 결과를 적지 않아 다음 바퀴에 다시 알린다', async () => {
+    const who = investigator();
+    const png = makePng({ width: 4, height: 4 });
+    const add = async (n: number) => {
+      const r = await send('POST', '/v1/ops/external-posts', who, { idem: randomUUID(), multipart: multipart({ fields: { eventId: EVENT, url: `https://example.com/post/scan-${n}`, capturedAt: iso(NOW), source: 'MANUAL' }, files: [{ field: 'capture', name: 'capture.png', type: 'image/png', bytes: png }] }) });
+      expect(r.statusCode, r.payload).toBe(201);
+      return String(json(r).postId);
+    };
+    scanner.results = [];
+    await external().scanDue(clock.now());
+    const [broken, good] = [await add(1), await add(2)];
+    const scan = vi.spyOn(scanner, 'scan').mockImplementation(async ({ key }: { key: string }) => {
+      if (key.includes(broken)) throw new Error('태그를 읽지 못함');
+      return key.includes(good) ? 'CLEAN' : 'PENDING';
+    });
+    try {
+      expect(await external().scanDue(clock.now())).toBe(1);
+      const statusOf = async (postId: string) => (await send('GET', `/v1/ops/external-posts/${postId}/capture`, who)).statusCode;
+      expect([await statusOf(broken), await statusOf(good)]).toEqual([409, 200]);
+      scan.mockImplementation(async ({ key }: { key: string }) => (key.includes(broken) ? 'THREAT' : 'PENDING'));
+      alerts.length = 0;
+      const push = vi.spyOn(alerts, 'push').mockImplementationOnce(() => {
+        throw new Error('경보 저장소 멈춤');
+      });
+      expect(await external().scanDue(clock.now())).toBe(0);
+      push.mockRestore();
+      expect(await external().scanDue(clock.now())).toBe(1);
+      expect(alerts).toHaveLength(1);
+      expect(await external().scanDue(clock.now())).toBe(0);
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
   test('FX-T19 ⑥ [ASVS v5.0.0-14.2.6] 신고 출처는 RESALE_POST_REPORT 건만 받고 신고자 정보·비공개 메시지를 저장하지 않는다', async () => {
     const who = investigator();
     const reportCaseId = id(0x910);
