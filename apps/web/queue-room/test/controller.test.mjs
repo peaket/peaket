@@ -369,6 +369,7 @@ test('SCR-008 입장 확정: SOON(다시 시도 시각) 뒤 ADMITTED, NOT_YET이
     [reply(403, {}, { problem: 'queue-ticket-invalid' }), (x) => assert.equal(x.last().state, 'duplicate')],
     // 앞단이 막은 까닭 없는 403: 차례를 잃지 않고 대기표도 남는다(W7-WIR-08)
     [reply(403, null), (x) => assert.deepEqual([['duplicate', 'restricted'].includes(x.last().state), x.store.read().ticket?.queueTicket, x.navs], [false, 'qt', []])],
+    [reply(403, null), (x) => assert.deepEqual([x.last().state, x.last().admitFailed], ['grace', true], '다시 시도를 보인다')],
     [reply(403, {}, { problem: 'identity-verification-required' }), (x) => assert.deepEqual(x.navs, ['/events/e1'])],
     [reply(409, {}, { problem: 'duplicate-admission' }), (x) => assert.equal(x.last().state, 'duplicate')],
     [reply(409, {}, { problem: 'admission-purchase-limit' }), (x) => assert.equal(x.last().state, 'purchase-limit')],

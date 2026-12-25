@@ -50,6 +50,8 @@ export interface QueueView {
   offline?: boolean;
   /** grace: 입장해야 하는 마감(이 기기 시계) */
   graceUntil?: number;
+  /** grace: 입장 확정을 보냈지만 답을 받지 못했거나 까닭 없이 막혔다. 순번은 그대로다 */
+  admitFailed?: boolean;
   /** other-device·cancelled-elsewhere: 로비 참가인지 대기인지(문구가 다르다) */
   via?: 'lobby' | 'queue';
   /** 매진된 등급(대기 상태 파일 soldOutTiers, 자동 배정 희망 조건 줄의 경고에만, ADR-0212 결정 2) */
@@ -744,7 +746,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
             else retryAt = env.deviceNow() + r.delayMs;
           }
           // 차례가 왔는데 이 탭이 지금 보내지 않으면 차례 도래 유예(숨김·리더 아님·실패 뒤 기다림). NOT_YET 하한 동안은 대기 화면(§3.4)
-          if (turn && env.deviceNow() >= floorUntil) show({ state: 'grace', graceUntil: toDevice(turnAt! + GRACE_MS) });
+          if (turn && env.deviceNow() >= floorUntil) show({ state: 'grace', graceUntil: toDevice(turnAt! + GRACE_MS), ...(admitFailures > 0 ? { admitFailed: true } : {}) });
           else show(view);
         } else if (stale) {
           show({ state: 'stale' });

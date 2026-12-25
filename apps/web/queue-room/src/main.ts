@@ -263,7 +263,7 @@ function startLive(eventId: string): void {
   const render = (): void => {
     // 화면 모양이 같으면 숫자만 고친다(열린 대화상자·초점·낭독을 지킨다)
     const nextShape = JSON.stringify([
-      view.state, view.phase ?? null, view.via ?? null, view.openAt ?? null, view.joinAt ?? null, view.seedHash ?? null, view.offline ?? false, view.graceUntil ?? null,
+      view.state, view.phase ?? null, view.via ?? null, view.openAt ?? null, view.joinAt ?? null, view.seedHash ?? null, view.offline ?? false, view.graceUntil ?? null, view.admitFailed ?? false,
       meta.title, meta.when, meta.openLabel, meta.autoAssign, (view.soldOutTiers ?? []).join(','), view.banner ?? '', !!view.purchaseUnlikely, view.rejoinAllowed ?? null, view.busyUntil ?? null, view.retryAt ?? null, view.ahead === undefined,
       view.state === 'offline' || view.offline ? (view.lastSyncAt ?? null) : null,
     ]);

@@ -79,7 +79,7 @@ export function queueScreen(c: LiveCtx): HTMLElement[] {
     }
     if (st === 'batching') region.append(spinnerBlock('tx-link', h('p', { class: 't-lg', role: 'status' }, '순서를 정하는 중입니다. 이 동안에는 순번이 보이지 않습니다')));
     if (st === 'soon') region.append(soonBlock(c, v.retryAt ?? steadyNow()));
-    if (st === 'grace') region.append(graceBlock(c, v.graceUntil ?? steadyNow()));
+    if (st === 'grace') region.append(graceBlock(c, v.graceUntil ?? steadyNow(), v.admitFailed === true));
     if (st === 'verify-redirect') {
       region.append(h('div', { class: 'col q-center-block q-g16' },
         h('span', { class: 'state-icon is-primary' }, ic('shield')),
@@ -302,16 +302,18 @@ function soonBlock(c: LiveCtx, retryAt: number): HTMLElement {
 /**
  * 차례 도래 유예(d5 §5.8 '차례 도래 유예', ADR-0208 결정 6): "차례가 되었습니다. m:ss 안에 입장하세요" + [[ 지금 입장 ]].
  * 남은 시간은 매초 숫자만 바꾸고 낭독하지 않는다(처음 한 번 알린다). 0이 되어도 버튼은 두고 만료는 서버가 정한다
+ * 입장 확정이 실패했으면(failed) 순번이 그대로라고 알리고 버튼을 [다시 시도]로 바꾼다. 누르지 않아도 스스로 다시 보낸다
  */
-function graceBlock(c: LiveCtx, until: number): HTMLElement {
+function graceBlock(c: LiveCtx, until: number, failed = false): HTMLElement {
   const remain = h('span', { class: 'num fw-b' }, clock(Math.ceil((until - steadyNow()) / 1000)));
   c.onCleanup(countdown(until, (sec) => (remain.textContent = clock(sec))));
-  const go = h('button', { class: 'btn btn-primary btn-lg btn-block q-cta', type: 'button', onclick: () => c.actions.admitNow() }, '지금 입장');
+  const go = h('button', { class: 'btn btn-primary btn-lg btn-block q-cta', type: 'button', onclick: () => c.actions.admitNow() }, failed ? '다시 시도' : '지금 입장');
   return h('div', { class: 'col q-center-block q-g12' },
     h('span', { class: 'state-icon is-primary' }, ic('bell')),
     h('h2', { class: 't-2xl', tabindex: '-1' }, '차례가 되었습니다'),
     h('p', { class: 'sr-only', role: 'alert' }, `차례가 되었습니다. ${Math.max(1, Math.ceil((until - steadyNow()) / 60_000))}분 안에 입장하세요`),
     h('p', { class: 't-md', 'aria-hidden': 'true' }, remain, ' 안에 입장하세요'),
+    failed ? h('p', { class: 't-sm muted', role: 'status' }, '입장을 확인하지 못했습니다. 순번은 그대로이고 곧 다시 시도합니다') : null,
     go,
   );
 }
