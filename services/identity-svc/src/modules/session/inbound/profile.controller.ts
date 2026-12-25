@@ -70,7 +70,7 @@ export class ProfileController {
       return await this.update.run({ accountId: me.accountId, sessionId: me.sessionId, reauthToken: reauthToken ?? '', update: body });
     } catch (e) {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
-      if (e instanceof AccountError && e.code === 'REAUTH_REQUIRED') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 로그인해 확인해 주세요' });
+      if (e instanceof AccountError && e.code === 'REAUTH_REQUIRED') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
       if (e instanceof ProfileUpdateError) throw new ProblemError(UPDATE_PROBLEM[e.code]);
       throw e;
     }

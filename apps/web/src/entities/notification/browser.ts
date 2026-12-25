@@ -76,7 +76,7 @@ export function refreshHeader(): void {
 
 type Inbox = InfiniteData<ListNotifications200>;
 const pagesOf = (data: ListNotifications200 | Inbox): ListNotifications200[] => ('pages' in data ? data.pages : [data]);
-const ALL = Symbol('모든 알림');
+const ALL = Symbol('all');
 
 /** 받아 둔 모든 목록과 배지에서 읽음으로 바꾼다. 안 읽음 목록에서는 뺀다(서버 unreadOnly와 같은 모양). 되돌리는 함수를 준다 */
 async function markRead(client: QueryClient, target: string | typeof ALL): Promise<() => void> {

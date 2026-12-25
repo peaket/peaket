@@ -78,7 +78,7 @@ export function DetailPersonalProvider({ eventId, productionId, loginHref, child
   }, []);
   const setAlert = useCallback((on: boolean, channels?: AlertChannelChoice) => save((m) => m.saveAlert(eventId, 'OPEN', on, channels), (e) => alertFailureText(e, on)), [save, eventId]);
   const setCancel = useCallback((on: boolean, channels?: AlertChannelChoice) => save((m) => m.saveAlert(eventId, 'CANCELLATION', on, channels), (e) => alertFailureText(e, on, 'cancel')), [save, eventId]);
-  const setWish = useCallback((on: boolean) => save((m) => m.saveWish(productionId, on), () => `${on ? '찜하지' : '찜을 해제하지'} 못했습니다. 잠시 뒤 다시 해 주세요`), [save, productionId]);
+  const setWish = useCallback((on: boolean) => save((m) => m.saveWish(productionId, on), () => (on ? '찜하지 못했습니다. 잠시 뒤 다시 해 주세요' : '찜을 해제하지 못했습니다. 잠시 뒤 다시 해 주세요')), [save, productionId]);
 
   return (
     <PersonalContext.Provider value={{ status, alertKnown, alertOn, setAlert, cancelOn, setCancel, wishKnown, wished, setWish }}>
