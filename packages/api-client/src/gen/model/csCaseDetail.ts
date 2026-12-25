@@ -25,7 +25,7 @@ import type { InquiryRetention } from './inquiryRetention';
  */
 export type CsCaseDetail = CsCase & ({
   /**
-     * 건을 연 서비스가 적은 처리 안내(평문, 줄바꿈 있음). 상세에만 싣고 목록에는 싣지 않는다. 싣는 종류는 정해 둔 다섯(REFUND_ACCOUNT_PENDING, NOTIFICATION_UNDELIVERED, PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH)이고 개인정보·계좌·결제사 원문 오류는 없다. 그 밖 종류이거나 안내가 없으면 칸이 없다(소유자 결정 D25-8)
+     * 건을 연 서비스가 적은 처리 안내(평문, 줄바꿈 있음). 상세에만 싣고 목록에는 싣지 않는다. 싣는 종류는 정해 둔 여섯(REFUND_ACCOUNT_PENDING, NOTIFICATION_UNDELIVERED, PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, SETTLEMENT_ADJUSTMENT_SUGGESTED)이고 개인정보·계좌·결제사 원문 오류는 없다. SETTLEMENT_ADJUSTMENT_SUGGESTED의 글에는 근거 금액이 있어 cs_lead·operator·commander에게만 싣고 cs_agent에게는 칸이 없다(소유자 결정 D25-31). 그 밖 종류이거나 안내가 없으면 칸이 없다(소유자 결정 D25-8)
      * @minLength 1
      * @maxLength 2000
      */

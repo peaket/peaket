@@ -28,6 +28,7 @@ import {
   dueText,
   errorOf,
   hasUrgent,
+  isAmountHidden,
   ifMatchOf,
   kindLabel,
   kindFilterOf,
@@ -783,6 +784,7 @@ function CaseDetail(p: CaseDetailProps) {
           </div>
         </div>
       ) : null}
+      {isAmountHidden(c, p.role) ? <p className="t-sm muted">근거 금액은 CS 책임자가 볼 수 있습니다.</p> : null}
       <dl className="kv">
         <dt>종류</dt>
         <dd>{kindLabel(c.kind)}</dd>

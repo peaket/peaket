@@ -42,17 +42,35 @@ describe('R-T49 ⑩ 처리 안내(detail)는 그 건을 보는 사람의 상세�
     expect(items.filter((c) => 'detail' in c)).toEqual([]);
   });
 
-  test('R-T49 ⑩ 지급 건의 안내는 operator·commander만 보고, 금액이 든 정산 조정 제안의 글은 누구에게도 싣지 않는다', async () => {
+  test('R-T49 ⑩ 지급 건의 안내는 operator·commander만 본다', async () => {
     for (const kind of ['PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH'] as const) {
       const id = await open(kind, '실행 멈춤');
       for (const role of ['cs_agent', 'cs_lead'] as const) expect((await h.get(h.as(role), id)).status, `${kind} ${role}`).toBe(404);
       for (const role of ['operator', 'commander'] as const) expect((await h.get(h.as(role), id)).body.detail, `${kind} ${role}`).toBe('실행 멈춤');
     }
-    const suggested = await open('SETTLEMENT_ADJUSTMENT_SUGGESTED', '순액 10000원');
-    for (const role of ['cs_agent', 'cs_lead', 'operator', 'commander'] as const) {
-      const r = await h.get(h.as(role), suggested);
-      expect([r.status, 'detail' in r.body], role).toEqual([200, false]);
+  });
+
+  test('R-T49 ⑩ 정산 조정 제안의 근거 금액은 cs_lead·operator·commander에게만 실리고, cs_agent의 어떤 답에도 칸이 없다(D25-31)', async () => {
+    const AMOUNT = '순액 81000원(판매 대금 100000원)';
+    const id = await open('SETTLEMENT_ADJUSTMENT_SUGGESTED', AMOUNT);
+    for (const role of ['cs_lead', 'operator', 'commander'] as const) expect((await h.get(h.as(role), id)).body.detail, role).toBe(AMOUNT);
+    const agent = h.as('cs_agent');
+    const answers = [await h.get(agent, id), await h.list(agent, 'limit=100'), await h.patch(agent, id, { status: 'IN_PROGRESS' }, '"1"')];
+    for (const a of answers) {
+      expect(a.status).toBe(200);
+      expect(JSON.stringify(a.body)).not.toMatch(/detail|81000|100000/);
     }
+    expect((await h.get(h.as('viewer'), id)).status).toBe(403);
+  });
+
+  test('R-T49 ⑩ 역할은 토큰이 아니라 지금 역할로 본다: 같은 세션이 cs_lead에서 cs_agent가 되면 5초 안에 칸이 사라진다', async () => {
+    const id = await open('SETTLEMENT_ADJUSTMENT_SUGGESTED', '순액 81000원');
+    const me = h.as('cs_lead');
+    expect((await h.get(me, id)).body.detail).toBe('순액 81000원');
+    h.identity.answers.set(`${me['x-user-id']}/${me['x-session-id']}`, { valid: true, role: 'cs_agent' });
+    h.clock.advance(5_001);
+    const after = await h.get(me, id);
+    expect([after.status, 'detail' in after.body]).toEqual([200, false]);
   });
 });
 

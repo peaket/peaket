@@ -67,6 +67,9 @@ export function caseViewOf(raw: unknown): CaseView | null {
   };
 }
 
+/** 서버가 근거 금액을 싣지 않는 건인가(소유자 결정 D25-31). 화면은 까닭만 알린다. 금액을 가리는 것은 서버다 */
+export const isAmountHidden = (c: Pick<CaseView, 'kind'>, role: string): boolean => c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' && role === 'cs_agent';
+
 /** 목록 응답. 모양 틀린 행은 버린다 */
 export function casePageOf(raw: unknown): CasePage {
   if (!isRecord(raw)) return { items: [], nextCursor: null };

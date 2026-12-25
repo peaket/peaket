@@ -14,13 +14,13 @@ import type { AuditRecord } from '../../audit/index.js';
 import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { dueStateOf, type CsDueState } from '../domain/case-deadlines.js';
 import {
-  DETAIL_SHOWN_KINDS,
   INQUIRY_LINKED_KINDS,
   CS_CASE_KINDS,
   CS_CASE_STATUSES,
   RESULT_NOTE_MAX,
   OPS_APPROVAL_FAILURE_CATEGORIES,
   SETTLEMENT_OPS_KINDS,
+  detailFor,
   isCommanderOnlyCase,
   isOpsSideCase,
   nextDueOf,
@@ -193,9 +193,8 @@ export class CsCases {
     const c = await this.visible(actor, caseId);
     const reader = this.d.detailReaders?.get(c.kind);
     const extra = reader ? await reader.read(c, actor) : {};
-    // 처리 안내는 상세에만 싣는다. 볼 수 있는 사람은 이 건을 보는 사람과 같다(visible이 먼저 막는다)
-    const guide = c.detail !== null && DETAIL_SHOWN_KINDS.has(c.kind) ? { detail: c.detail } : {};
-    return { view: { ...extra, ...this.view(c, this.d.clock.now()), ...guide }, version: c.version };
+    // 처리 안내는 상세에만 싣는다. 건을 볼 수 있는지는 visible이, 글을 볼 수 있는지는 detailFor가 요청마다 지금 역할로 정한다
+    return { view: { ...extra, ...this.view(c, this.d.clock.now()), ...detailFor(c, actor.role) }, version: c.version };
   }
 
   async update(actor: CsActor, caseId: string, ifMatch: string | undefined, body: CsCaseUpdateBody): Promise<{ view: CsCaseView; version: number }> {

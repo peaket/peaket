@@ -123,11 +123,16 @@ export const OPS_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['PA
 /** 그 가운데 commander만 고치는 category */
 export const COMMANDER_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'FRAUD_ACTION']);
 
-/**
- * 건 본문 글(detail)을 상세에 싣는 종류(openapi CsCaseDetail.detail, 소유자 결정 D25-8 라6). 글을 적는 곳을 하나씩 보고 개인정보·계좌가 없는 것만 넣는다.
- * 모르는 종류는 싣지 않는다. 정산 조정 제안(SETTLEMENT_ADJUSTMENT_SUGGESTED)의 글에는 판매자의 판매 대금·순액이 있고 CS 담당자도 이 건을 보므로 넣지 않았다
- */
-export const DETAIL_SHOWN_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['REFUND_ACCOUNT_PENDING', 'NOTIFICATION_UNDELIVERED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH']);
+/** 건을 볼 수 있는 역할이면 누구에게나 본문 글(detail)을 싣는 종류. 글을 적는 곳을 하나씩 보고 개인정보·계좌·금액이 없는 것만 넣었다(소유자 결정 D25-8 라6) */
+const DETAIL_SHOWN_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['REFUND_ACCOUNT_PENDING', 'NOTIFICATION_UNDELIVERED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH']);
+/** 정산 조정 제안의 근거 금액(판매 대금·환급액·순액)을 보는 역할(소유자 결정 D25-31). cs_agent도 이 건을 열지만 금액은 받지 않는다 */
+const ADJUSTMENT_AMOUNT_ROLES: ReadonlySet<string> = new Set(['cs_lead', 'operator', 'commander']);
+
+/** 그 역할의 상세에 싣는 본문 글(openapi CsCaseDetail.detail). 모르는 종류와 모르는 역할에는 싣지 않는다 */
+export function detailFor(c: Pick<CsCase, 'kind' | 'detail'>, role: string): { readonly detail?: string } {
+  const shown = c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' ? ADJUSTMENT_AMOUNT_ROLES.has(role) : DETAIL_SHOWN_KINDS.has(c.kind);
+  return shown && c.detail !== null ? { detail: c.detail } : {};
+}
 
 /** operator·commander의 건인가(지급·대사·KYC 건과 운영 쪽 승인 업무 실행 실패 건). CS 담당자에게는 없는 건이다 */
 export function isOpsSideCase(c: Pick<CsCase, 'kind' | 'category'>): boolean {

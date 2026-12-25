@@ -102,5 +102,22 @@ test('R-T51 ⑦ 안내는 글로만 그리고 줄바꿈과 2,000자를 지킨다
 
 test('R-T51 ⑦ 안내가 없는 건에는 처리 안내 자리도 없다', async (t) => {
   const s = await openInbox(t, inboxServer());
-  assert.ok(s.text().includes('건 상세') && !s.text().includes('처리 안내'));
+  assert.ok(s.text().includes('건 상세') && !s.text().includes('처리 안내') && !s.text().includes('근거 금액은'));
+});
+
+const SUGGESTION = '순액 81000원(판매 대금 100000원 − 환급 10000원 − 수수료·부가세)을 수기 조정으로 제안합니다.';
+const adjustment = (over = {}) => csCase({ kind: 'SETTLEMENT_ADJUSTMENT_SUGGESTED', targetRef: 'statement-1', ...over });
+for (const role of ['cs_lead', 'operator', 'commander']) {
+  test(`R-T51 ⑦ 정산 조정 제안의 근거 금액이 ${role}에게 보인다`, async (t) => {
+    const s = await openInbox(t, inboxServer(role, { [`GET ${ONE}`]: ok(adjustment({ detail: SUGGESTION })) }));
+    assert.ok(s.text().includes(SUGGESTION));
+    assert.ok(!s.text().includes('근거 금액은 CS 책임자가'));
+  });
+}
+
+test('R-T51 ⑦ cs_agent에게는 근거 금액 대신 볼 수 있는 사람만 알리고, 다른 건에는 그 글이 없다', async (t) => {
+  // 서버는 cs_agent에게 detail 칸을 싣지 않는다(R-T49 ⑩)
+  const s = await openInbox(t, inboxServer('cs_agent', { [`GET ${ONE}`]: ok(adjustment()) }));
+  assert.ok(s.text().includes('근거 금액은 CS 책임자가 볼 수 있습니다.'));
+  assert.ok(!s.text().includes('처리 안내'));
 });
