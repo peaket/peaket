@@ -80,7 +80,7 @@ export function ReviewBody({ summary, path }: { summary: ReviewSummary; path: st
                       <Stars n={rating} />
                       <span className="t-xs fw-b">5점 만점에 {rating}점</span>
                     </div>
-                    <p className="t-sm grow line-clamp-3">{r.body}</p>
+                    <p className="t-sm mb-auto shrink-0 line-clamp-3">{r.body}</p>
                     {photos.length > 0 ? (
                       <ul className="row relative z-[1] self-start" style={{ gap: 8 }} aria-label={`${r.authorDisplay ?? '익명'}의 후기 사진 ${photos.length}장`}>
                         {photos.map((ph, k) => (
