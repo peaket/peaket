@@ -235,14 +235,14 @@ ST-T9(`data/tests_int/test_realtime_gold.py`), ST-T11(`services/ops-rt/test-int/
 - core-svc 단위 2,041개(첫 실행에서 새 단언 하나와 구역이 빠진 옛 시험 자료 하나가 실패해 고친 뒤 그 파일들을 다시 돌려 통과), realtime-gw 112, seatmap 219, validation 32, purchase-svc 닿는 파일 331, 파트너 화면 264, 관제 판매 승인 화면 31개 통과
 - 통합: core-svc `sale-review-db` 12개, ops-rt 6개(ST-T11 포함) 통과
 
-통합 가지(93b6b9fcd) 위로 옮긴 뒤 다시 돌린 것:
+통합 가지(43e507e99) 위로 옮긴 뒤 다시 돌린 것:
 
 - 타입 검사 34개 작업 통과(열다섯 작업 공간과 그 의존). core-svc 2,128, purchase-svc 5,254, queue-svc 926, realtime-gw 112, seatmap 219, validation 32, api-client 160, 게이트웨이와 로그 목적지 144, 웹 좌석·기능 532개 통과
 - admission-ctrl 532개 가운데 하나(`tls-client.test.ts`의 원본 훑기)가 PC가 바쁠 때 5초 시간 초과로 실패했다. 같은 가지의 앞 실행에서는 통과했다. 앞 실행에서 실패한 `member-bytes.test.ts`는 공용 판정 고침을 되돌린 뒤 통과했다
 - 문서 점검에 남은 오류 7은 통합 가지의 `docs/lanes/owner-decisions-2026-12-24.md`가 아직 없는 ADR(0548~0552·0555·0558)을 가리키는 것이다. 이 갈래가 만든 오류는 없다. ESLint는 git에 안 보이는 옛 빌드 결과물 폴더(`apps/web/queue-room/dist-check`)에서만 걸려 그 폴더를 지웠다. 지운 뒤 바꾼 서비스·화면·패키지에서 오류 0이다
 - 통합: `data/tests_int/test_realtime_gold.py` 4개(ST-T9, 16분), purchase-svc `seat-model`·`pin` 통과. `pin-failed-mark`는 하나가 Redis 호출 마감 100ms를 넘겨 실패해, 같은 까닭으로 쓰는 `patient-redis` 연결로 바꿨고 다시 돌리지 못했다
 
-통합 가지(30a9b1c8e) 위로 한 번 더 옮긴 뒤:
+통합 가지(0e1b75247) 위로 한 번 더 옮긴 뒤:
 
 - 타입 검사(core-svc·파트너·관제·api-client와 의존) 통과, 계약 생성물 일치
 - core-svc `sale-review-db.int`·`rls.int` 42개 통과(마이그레이션 0098, 새 AZ-T5 ⑧ 포함)

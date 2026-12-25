@@ -31,4 +31,4 @@
 | platform `erasure` 단위 시험, 배포 정의와 `tools/ci` 시험 | 통과 |
 | 타입 검사(ops-svc, platform, close-runner), 고친 폴더의 ESLint | 오류 없음 |
 | 권한 선언 견주기(`kafka-acl`), 파기 대상 견주기(`erasure-coverage`) | 어긋남 없음 |
-| 통합 가지(`ebef9d037`) 위로 옮긴 뒤 다시 돌린 것: `erasure-reapply` 7개, `provision-ledger-purge` 5개, 권한·데이터·배포 시험, ops-svc·platform 타입 검사 | 통과 |
+| 통합 가지(`3b1444b5c`) 위로 옮긴 뒤 다시 돌린 것: `erasure-reapply` 7개, `provision-ledger-purge` 5개, 권한·데이터·배포 시험, ops-svc·platform 타입 검사 | 통과 |
