@@ -178,7 +178,8 @@ test('FE-T6 리더가 멈춰 방송이 끊기면 보이는 탭이 자기 간격�
 test('FE-T6 차례가 오면 입장 확정은 보이는 리더만 한 번 보낸다(보이는 다른 탭·숨긴 탭은 보내지 않는다)', async ({ browser }) => {
   await state('queueRate=5');
   const ctx = await browser.newContext();
-  await withTicket(ctx, 15); // 약 3초 뒤 차례
+  // 약 8초 뒤 차례: 탭 셋을 다 연 뒤에 차례가 와야 한다. 3초면 PC가 붐빌 때 숨긴 탭이 열리기 전에 입장이 끝나 그 탭이 바로 좌석 화면으로 갔다(10번 중 1번)
+  await withTicket(ctx, 40);
   const leader = await openTab(ctx);
   await leader.goto(`/queue/${EVENT}`);
   await leader.waitForTimeout(1500);
