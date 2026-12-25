@@ -4,6 +4,7 @@
 // 받지 못하면 그 상태로 남는다: 이동은 되고, 새로 연 문서가 다시 받는다.
 import { useEffect } from 'react';
 import type { NavigationRule } from '@/shared/lib/document-navigation';
+import { nextTask } from '@/shared/lib/next-task';
 
 /** 문서마다 한 번만 시작한다(루트 레이아웃은 문서가 끝날 때까지 남는다) */
 let started = false;
@@ -16,13 +17,15 @@ export function LazyDocumentNavigation({ rules }: { rules: readonly NavigationRu
     if (started) return;
     started = true;
     window.addEventListener('click', leaveToBrowser, true);
-    import('./DocumentNavigation').then(
-      (m) => {
-        m.watchDocumentNavigation(rules);
-        window.removeEventListener('click', leaveToBrowser, true);
-      },
-      () => undefined,
-    );
+    nextTask()
+      .then(() => import('./DocumentNavigation'))
+      .then(
+        (m) => {
+          m.watchDocumentNavigation(rules);
+          window.removeEventListener('click', leaveToBrowser, true);
+        },
+        () => undefined,
+      );
   }, [rules]);
   return null;
 }

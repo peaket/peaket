@@ -10,6 +10,7 @@ import { ORIGINS } from '@/shared/config/origins';
 import { browserClock } from '@/shared/lib/clock';
 import { holdClock, purchaseClock } from '@/shared/lib/hold-clock';
 import { createExpiryCheck, type PresenceHandle } from '@/features/purchase-session/controller';
+import { nextTask } from '@/shared/lib/next-task';
 import { CHECKOUT_GRACE_MS, clearQueueResume, clearSelectionDeadline, selectionDeadlineMs, writeSelectionDeadline } from '@/shared/lib/queue-session';
 import { isTossWidgetKey } from '@/shared/lib/toss-key';
 import { AppShell } from '@/widgets/app-shell';
@@ -176,6 +177,8 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     sessionEndRef.current = selectionDeadlineMs(eventId, refs.admission.admissionToken, sessionStorage, browserClock().now());
     let stopPresence: PresenceHandle | undefined;
     void (async () => {
+      await nextTask();
+      if (!live) return;
       const [{ ApiError, OPERATIONS }, api, { getEvent }, { startPurchasePresence }] = await Promise.all([import('@peaket/api-client'), import('@/shared/api'), import('@peaket/api-client/endpoints/catalog'), import('@/features/purchase-session/presence')]);
       const client = api.browserApiClient();
       if (!client) return live && setPhase('failed');

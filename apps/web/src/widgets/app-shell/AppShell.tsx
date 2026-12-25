@@ -28,6 +28,7 @@ import { LOCALE_HOMES } from '@/shared/i18n/locale-cookie';
 import { useLocale } from '@/shared/i18n/jsx/host';
 import { useThemeMode } from '@/shared/lib/theme';
 import { lazyPart } from '@/shared/lib/lazy-part';
+import { nextTask } from '@/shared/lib/next-task';
 import { ToastProvider } from '@/shared/ui/toast';
 import { useShopCartCount } from './model/cart-count';
 import { useRecentSearches, useSuggestionSource } from './search-source';
@@ -110,7 +111,7 @@ export function AppShell({
   const { theme: themeMode, toggleTheme } = useThemeMode();
   // 언어를 바꾸면 지금 보던 화면의 그 언어 주소로 간다. 캐시 화면은 서버가 주소를 읽지 않으므로 화면이 뜬 뒤 채운다
   const [localeHrefs, setLocaleHrefs] = useState(LOCALE_HOMES);
-  useEffect(() => void import('@/shared/i18n/locale-choice').then((m) => setLocaleHrefs(m.localeHrefsOf(window.location)), () => undefined), []);
+  useEffect(() => void nextTask().then(() => import('@/shared/i18n/locale-choice')).then((m) => setLocaleHrefs(m.localeHrefsOf(window.location)), () => undefined), []);
   const backOrHome = useCallback(() => (window.history.length > 1 ? router.back() : router.push('/')), [router]);
   const suggestSource = useSuggestionSource();
   const { recent, save } = useRecentSearches();
@@ -131,7 +132,7 @@ export function AppShell({
   const [headerNotifications, setHeaderNotifications] = useState<WebShellNotifications | null>(null);
   useEffect(() => {
     // 붙기 전에 떠나도 받은 뒤 바로 멈춘다
-    const started = sessionWiring().then(
+    const started = nextTask().then(sessionWiring).then(
       (m) => m.start(signedIn),
       () => undefined,
     );

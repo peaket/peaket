@@ -56,18 +56,25 @@ test('BAT-177 T5 ① load 전에는 부르지 않고 load 한 번에 한 번 부
   }
 });
 
-test('BAT-177 T5 ② 이미 load가 지났으면(complete) 그 자리에서 한 번 부른다', () => {
+test('BAT-177 T5 ② 이미 load가 지났으면(complete) 지금 작업이 아니라 다음 작업에서 한 번 부르고, 그 전에 정리하면 부르지 않는다', async () => {
   const dom = installDom('complete');
   try {
     let calls = 0;
     const cleanup = afterLoad(() => {
       calls += 1;
     });
-    assert.equal(calls, 1, 'complete면 기다리지 않고 바로 부른다');
+    assert.equal(calls, 0, '화면을 붙이는 작업을 늘리지 않는다');
+    await new Promise((next) => setTimeout(next));
+    assert.equal(calls, 1);
     assert.equal(dom.listenerCount(), 0);
     assert.equal(typeof cleanup, 'function');
     cleanup();
     assert.equal(calls, 1, '정리 함수는 이미 부른 run을 다시 부르지 않는다');
+    afterLoad(() => {
+      calls += 1;
+    })();
+    await new Promise((next) => setTimeout(next));
+    assert.equal(calls, 1, '부르기 전에 정리하면 부르지 않는다');
   } finally {
     dom.restore();
   }
