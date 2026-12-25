@@ -4,6 +4,7 @@
 //   (docs/frontend.md §2.5, ADR-0202). 401(갱신 뒤에도)이면 로그인 화면으로, 5xx는 문의 번호와 [다시 시도], 오프라인은 끊김 안내다.
 // - 선택 동의는 켜기 `PUT /v1/identity/consents/{kind}`, 끄기 `DELETE /v1/identity/consents/{kind}`다. 누르면 먼저 화면에 반영하고,
 //   실패하면 이전 값으로 되돌린 뒤 오류 문구를 보인다. 저장 중에는 스위치를 꺼 연타를 막는다. 같은 판의 동의를 다시 보낸 200도 성공이다.
+// - 닉네임과 저장된 예매자 정보는 `PATCH /v1/identity/profile`로 고치고 응답의 새 프로필을 그린다. 연락처는 본인확인으로만 바꾼다(ADR-0591).
 // - api-client(실행부·작업 서술 표·호출 함수)는 늦게 가져온다(첫 화면 JS 예산, docs/frontend.md §5.8).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isUnauthorizedError } from '@/shared/api/refresh';
@@ -16,12 +17,14 @@ import {
   isConsentSaved,
   loadFailure,
   MISSING,
+  profileSaveFailure,
   profileView,
   withConsentFailure,
   withConsentStart,
   withConsentSuccess,
   type ConsentBoard,
   type OptionalConsentKind,
+  type ProfileUpdate,
   type ProfileView,
 } from '../model/profile';
 import { AccountView } from './AccountView';
@@ -140,6 +143,23 @@ export function SettingsLive({ restricted }: { restricted: boolean }) {
     }
   }, [offline, load.kind]);
 
+  /** 성공하면 null, 실패하면 보일 글 */
+  const saveProfile = useCallback(async (update: ProfileUpdate): Promise<string | null> => {
+    try {
+      const { withFanRefresh, updateIdentityProfile } = await loadApi();
+      const r = await withFanRefresh(() => updateIdentityProfile(update));
+      setLoad({ kind: 'ready', profile: profileView(r.data) });
+      return null;
+    } catch (e) {
+      const f = profileSaveFailure(e);
+      if (f.kind === 'login' || isUnauthorizedError(e)) {
+        window.location.assign(loginHrefAfterRefresh(SETTINGS_PATH));
+        return null;
+      }
+      return f.text;
+    }
+  }, []);
+
   return (
     <AccountView
       profile={load.kind === 'ready' ? load.profile : EMPTY_PROFILE}
@@ -152,6 +172,7 @@ export function SettingsLive({ restricted }: { restricted: boolean }) {
         disabled: offline || load.kind !== 'ready',
         onToggle: (kind, next) => void toggle(kind, next),
       }}
+      editing={{ disabled: offline || load.kind !== 'ready', save: saveProfile, onContactVerified: () => void fetchProfile() }}
       loading={load.kind === 'loading'}
       error={load.kind === 'error' ? { text: load.text, ...(load.traceId ? { traceId: load.traceId } : {}) } : null}
       offline={offline}

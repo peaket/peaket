@@ -197,6 +197,17 @@ export class MemoryReviewStore implements ReviewStore {
     return { items: page.map((r) => ({ ...r })), ...(all.length > input.limit && last ? { nextCursor: encodeCursor(last) } : {}) };
   }
 
+  async hiddenReviewsByAccount(input: { accountId: string; cursor?: string; limit: number }) {
+    const c = decodeCursor(input.cursor);
+    const all = [...this.reviews.values()].filter((r) => r.accountId === input.accountId && r.status === 'HIDDEN' && afterCursor(r, c, 'LATEST')).sort((a, b) => compare(a, b, 'LATEST'));
+    const items = all.slice(0, input.limit).map((r) => {
+      const active = [...this.takedowns.values()].filter((t) => t.reviewId === r.reviewId && t.restoredAtMs === undefined).sort((a, b) => b.hiddenAtMs - a.hiddenAtMs || b.takedownId.localeCompare(a.takedownId));
+      return { review: { ...r }, reason: active[0]?.reason ?? r.notice ?? ('POLICY' as const) };
+    });
+    const last = items[items.length - 1];
+    return { items, ...(all.length > input.limit && last ? { nextCursor: encodeCursor(last.review) } : {}) };
+  }
+
   async listVisibleByProduction(productionId: string): Promise<readonly ReviewRecord[]> {
     return [...this.reviews.values()].filter((r) => r.productionId === productionId && r.status === 'VISIBLE').map((r) => ({ ...r }));
   }

@@ -21,6 +21,15 @@ export class MemoryReviewEventDirectory implements ReviewEventDirectory {
     };
   }
 
+  async showsOf(eventIds: readonly string[]): Promise<ReadonlyMap<string, { title: string; startsAtMs: number }>> {
+    const out = new Map<string, { title: string; startsAtMs: number }>();
+    for (const id of new Set(eventIds)) {
+      const row = await this.catalog.findEventSummary(id);
+      if (row) out.set(id, { title: row.production.title, startsAtMs: row.event.startsAt.getTime() });
+    }
+    return out;
+  }
+
   async showFacts(eventIds: readonly string[]): Promise<ReadonlyMap<string, ShowFacts>> {
     const out = new Map<string, ShowFacts>();
     for (const id of new Set(eventIds)) {

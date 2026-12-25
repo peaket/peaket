@@ -1,5 +1,5 @@
 // review 모듈의 포트(도메인이 바깥을 모르게 한다). 어댑터는 메모리(시험)와 Drizzle(운영)이다.
-import type { ReportRecord, ReviewRecord, ReviewSort, ShowFacts, TakedownRecord } from './review.js';
+import type { HiddenReview, ReportRecord, ReviewRecord, ReviewSort, ShowFacts, TakedownRecord } from './review.js';
 import type { ReviewImageAttach, ReviewImageRecord } from './review-image.js';
 
 export interface ReviewListInput {
@@ -73,6 +73,8 @@ export interface ReviewStore {
   /** 작성자 지우기. 그 후기 한 행을 파기 칸대로 비우고 사진을 DELETED로 바꾼다. 지운 사진의 공개 키를 돌려준다 */
   softDeleteReview(reviewId: string, nowMs: number): Promise<readonly string[]>;
   listReviews(input: ReviewListInput): Promise<ReviewListResult>;
+  /** 그 계정이 쓴 가려진 글과 까닭(늦게 쓴 것부터) */
+  hiddenReviewsByAccount(input: { accountId: string; cursor?: string; limit: number }): Promise<{ readonly items: readonly HiddenReview[]; readonly nextCursor?: string }>;
   /** 같은 공연의 보이는 후기 전부(요약용). 후기 수가 많지 않은 첫 구현에서 쓴다 */
   listVisibleByProduction(productionId: string): Promise<readonly ReviewRecord[]>;
   /** 이 계정이 신고한 후기 ID(목록의 reportedByMe) */
@@ -198,6 +200,8 @@ export interface ReviewEventDirectory {
   find(eventId: string): Promise<ReviewEvent | undefined>;
   /** 회차마다 공연명·날짜·출연자. 없는 회차는 빠진다 */
   showFacts(eventIds: readonly string[]): Promise<ReadonlyMap<string, ShowFacts>>;
+  /** 회차마다 공연 이름과 시작 시각(내 가려진 글 목록). 없는 회차는 빠진다 */
+  showsOf(eventIds: readonly string[]): Promise<ReadonlyMap<string, { readonly title: string; readonly startsAtMs: number }>>;
 }
 
 export const REVIEW_EVENT_DIRECTORY = Symbol('REVIEW_EVENT_DIRECTORY');

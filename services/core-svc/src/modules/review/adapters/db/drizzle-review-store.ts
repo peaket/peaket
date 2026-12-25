@@ -4,7 +4,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, eraseAndRecord, IdempotencyStore, recordErasure, systemClock } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, sql } from 'drizzle-orm';
-import type { ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
+import type { HiddenReview, ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
 import { REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
 import type {
   HeldWithdrawalRow,
@@ -299,6 +299,25 @@ export class DrizzleReviewStore implements ReviewStore {
     const items = page.map((r) => ({ ...recordOf(r.review), productionId: input.productionId }));
     const last = items[items.length - 1];
     return { items, ...(rows.length > input.limit && last ? { nextCursor: encodeCursor(last) } : {}) };
+  }
+
+  async hiddenReviewsByAccount(input: { accountId: string; cursor?: string; limit: number }): Promise<{ items: readonly HiddenReview[]; nextCursor?: string }> {
+    // review_account_idx로 그 계정의 글만 읽고, 까닭은 살아 있는 조치 가운데 마지막 것이다(takedown_action_review_idx)
+    const rows = await this.database.db
+      .select({
+        review,
+        reason: sql<string | null>`(select t.reason from takedown_action t where t.review_id = "review"."id" and t.restored_at is null order by t.hidden_at desc, t.id desc limit 1)`,
+      })
+      .from(review)
+      .where(and(eq(review.accountId, input.accountId), eq(review.status, 'HIDDEN'), cursorWhere(decodeCursor(input.cursor), 'LATEST')))
+      .orderBy(desc(review.createdAt), desc(review.id))
+      .limit(input.limit + 1);
+    const items = rows.slice(0, input.limit).map((r) => {
+      const record = recordOf(r.review);
+      return { review: record, reason: (r.reason ?? record.notice ?? 'POLICY') as HiddenReview['reason'] };
+    });
+    const last = items[items.length - 1];
+    return { items, ...(rows.length > input.limit && last ? { nextCursor: encodeCursor(last.review) } : {}) };
   }
 
   async listVisibleByProduction(productionId: string): Promise<readonly ReviewRecord[]> {

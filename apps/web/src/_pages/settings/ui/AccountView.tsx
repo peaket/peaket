@@ -10,6 +10,8 @@ import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalC
 import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
 import { CiConsentRow } from './CiConsentRow';
 import { ConsentErrorLine } from './ConsentErrorLine';
+import { HiddenReviews } from './HiddenReviews';
+import { ContactEditor, NicknameEditor, SavedBookerEditor, type ProfileEditing } from './ProfileEditors';
 import { CopyCodeButton, SettingsDevices, WithdrawStartButton } from './SettingsFlows';
 
 /** 휴대폰은 맨 섹션, 태블릿부터 카드(키트 .card와 같은 테두리·모서리) */
@@ -46,6 +48,8 @@ export interface AccountViewProps extends AccountLoad {
   live: boolean;
   /** 실제 흐름의 선택 동의. 미리보기면 null(기존 보드의 정적 토글을 그린다) */
   consents?: ConsentBinding | null;
+  /** 실제 흐름의 프로필 고치기. 미리보기면 null(누를 수 없는 보드 모양) */
+  editing?: ProfileEditing | null;
 }
 
 export function AccountView({
@@ -55,6 +59,7 @@ export function AccountView({
   restricted,
   live,
   consents = null,
+  editing = null,
   loading = false,
   error = null,
   offline = false,
@@ -104,7 +109,7 @@ export function AccountView({
         ) : null}
 
         <div className="col md:grid md:grid-cols-2 md:gap-4 lg:gap-5">
-          <ProfileSection profile={profile} providerLabel={providerLabel} live={live} consents={consents} loading={loading} />
+          <ProfileSection profile={profile} providerLabel={providerLabel} live={live} consents={consents} editing={editing} loading={loading} />
           <Gap />
           <VerifySection verified={verified} verifiedAt={profile.verifiedAt} loading={loading} unknown={Boolean(error)} consents={consents} />
           <Gap />
@@ -117,6 +122,8 @@ export function AccountView({
           <RestrictionSection restricted={restricted} />
           <Gap />
           <NotificationSection consents={consents} />
+          <Gap />
+          {live && !loading && !error ? <HiddenReviewSection /> : null}
           <Gap />
           <PrivacySection />
           <Gap />
@@ -174,12 +181,14 @@ function ProfileSection({
   providerLabel,
   live,
   consents,
+  editing,
   loading,
 }: {
   profile: ProfileView;
   providerLabel: string | null;
   live: boolean;
   consents: ConsentBinding | null;
+  editing: ProfileEditing | null;
   loading: boolean;
 }) {
   return (
@@ -188,6 +197,9 @@ function ProfileSection({
         <h2 id="h-profile">프로필</h2>
       </div>
       <ul className="col md:grid md:grid-cols-2 md:gap-x-8">
+        {editing ? (
+          <NicknameEditor key={profile.nickname} nickname={profile.nickname} editing={editing} />
+        ) : (
         <li className="li">
           <span className="col grow" style={{ gap: 2 }}>
             <span className="li-sub">닉네임</span>
@@ -197,6 +209,7 @@ function ProfileSection({
             바꾸기
           </button>
         </li>
+        )}
         <li className="li">
           <span className="col grow" style={{ gap: 2 }}>
             <span className="li-sub">내 회원 코드</span>
@@ -205,6 +218,9 @@ function ProfileSection({
           </span>
           {profile.memberCode === MISSING ? null : <CopyCodeButton code={profile.memberCode} />}
         </li>
+        {editing ? (
+          <ContactEditor phoneMasked={profile.phoneMasked} editing={editing} />
+        ) : (
         <li className="li md:border-b-0">
           <span className="col grow" style={{ gap: 2 }}>
             <span className="li-sub">연락처</span>
@@ -215,6 +231,7 @@ function ProfileSection({
             바꾸기
           </button>
         </li>
+        )}
         {consents ? (
           // 휴대폰 번호 수집 동의(PRIVACY_PHONE). 철회하면 계정의 번호도 비운다(openapi DELETE /v1/identity/consents/{kind})
           <li className="li md:border-b-0">
@@ -229,6 +246,9 @@ function ProfileSection({
             <ConsentSwitch id="sw-phone-consent" kind="PRIVACY_PHONE" binding={consents} />
           </li>
         ) : null}
+        {editing ? (
+          <SavedBookerEditor key={savedBookerText(profile)} profile={profile} editing={editing} />
+        ) : (
         <li className="li md:border-b-0">
           <span className="col grow" style={{ gap: 2 }}>
             <span className="li-title">저장된 예매자 정보</span>
@@ -239,6 +259,7 @@ function ProfileSection({
             관리
           </button>
         </li>
+        )}
       </ul>
     </section>
   );
@@ -331,6 +352,17 @@ function ProvidersSection() {
         로그인 수단·계정 합치기
         <i className="ic ic-chevron-right" aria-hidden="true" />
       </Link>
+    </section>
+  );
+}
+
+function HiddenReviewSection() {
+  return (
+    <section className={cx('col gap-3 md:col-span-2', PAD, CARD)} aria-labelledby="h-hidden-reviews">
+      <div className="section-title">
+        <h2 id="h-hidden-reviews">가려진 내 후기</h2>
+      </div>
+      <HiddenReviews />
     </section>
   );
 }

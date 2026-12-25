@@ -15,6 +15,8 @@ import {
   GetReviewResponse,
   ListEventReviewsQueryParams,
   ListEventReviewsResponse,
+  ListReviewsQueryParams,
+  ListReviewsResponse,
   UpdateReviewResponse,
 } from '@peaket/contracts/openapi/reviews';
 import {
@@ -85,6 +87,15 @@ export class ReviewController {
     const made = await this.reviews.create(params.eventId.toLowerCase(), me.accountId, body, idem);
     reply.header('Location', `/v1/reviews/${made.reviewId}`);
     return made;
+  }
+
+  /** 내 가려진 글(내 차단 글 조회). 본인 글만 주므로 어디에도 저장하지 않게 한다 */
+  @Get('reviews')
+  @ContractRouteSchema({ responses: { 200: ListReviewsResponse } })
+  @Roles(['fan'])
+  async listHidden(@ContractQuery(ListReviewsQueryParams) q: z.output<typeof ListReviewsQueryParams>, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<ReviewPage> {
+    void reply.header('cache-control', 'private, no-store');
+    return this.reviews.listHidden(me.accountId, q.cursor, q.limit ?? 10);
   }
 
   @Get('reviews/:reviewId')

@@ -31,6 +31,16 @@ export class DrizzleReviewEventDirectory implements ReviewEventDirectory {
       rounds: rounds.map((x) => ({ eventId: x.event_id, startsAtMs: new Date(x.starts_at).getTime() })),
     };
   }
+
+  async showsOf(eventIds: readonly string[]): Promise<ReadonlyMap<string, { title: string; startsAtMs: number }>> {
+    if (eventIds.length === 0) return new Map();
+    const result = await this.database.db.execute(sql`
+      select e.id::text as id, p.title, e.starts_at
+        from event e join production p on p.id = e.production_id
+       where e.id = any(${sql.param([...new Set(eventIds)])}::uuid[])`);
+    return new Map((result.rows as { id: string; title: string; starts_at: Date | string }[]).map((r) => [r.id, { title: r.title, startsAtMs: new Date(r.starts_at).getTime() }]));
+  }
+
   async showFacts(eventIds: readonly string[]): Promise<ReadonlyMap<string, ShowFacts>> {
     if (eventIds.length === 0) return new Map();
     const result = await this.database.db.execute(sql`

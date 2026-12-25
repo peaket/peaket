@@ -141,7 +141,8 @@ export interface ReviewView {
   readonly reviewId: string;
   readonly eventId: string;
   readonly authorDisplay: string;
-  readonly attendedStartsAt: string;
+  /** 내 가려진 글 목록에서 회차를 찾지 못했으면 없다 */
+  readonly attendedStartsAt?: string;
   readonly rating?: number;
   readonly body?: string;
   readonly createdAt: string;
@@ -153,6 +154,16 @@ export interface ReviewView {
   readonly notice?: ReviewNotice;
   readonly noticeUntil?: string;
   readonly permalink: string;
+  /** 내 가려진 글 목록에만 싣는다 */
+  readonly hiddenReason?: TakedownReason;
+  /** 내 가려진 글 목록에만 싣는다 */
+  readonly productionTitle?: string;
+}
+
+/** 내 가려진 글 하나: 글과 가린 까닭(지금 살아 있는 조치 가운데 마지막 것) */
+export interface HiddenReview {
+  readonly review: ReviewRecord;
+  readonly reason: TakedownReason;
 }
 
 export interface ReviewPage {
@@ -323,6 +334,28 @@ export function reviewView(r: ReviewRecord, viewerAccountId: string | undefined,
     reportedByMe,
     images: visible ? images : [],
     status: r.status,
+    permalink: `/reviews/${r.reviewId}`,
+  };
+}
+
+/** 글쓴이 본인에게 보이는 가려진 글. 본인 글이라 본문과 별점을 싣고, 사진은 가린 동안 싣지 않는다 */
+export function hiddenReviewView({ review: r, reason }: HiddenReview, show: { title: string; startsAtMs: number } | undefined): ReviewView {
+  return {
+    reviewId: r.reviewId,
+    eventId: r.eventId,
+    authorDisplay: r.authorDisplay,
+    ...(show ? { productionTitle: show.title, attendedStartsAt: new Date(show.startsAtMs).toISOString() } : {}),
+    ...(r.rating !== null ? { rating: r.rating } : {}),
+    body: r.body,
+    createdAt: new Date(r.createdAtMs).toISOString(),
+    edited: r.edited,
+    mine: true,
+    reportedByMe: false,
+    images: [],
+    status: 'HIDDEN',
+    hiddenReason: reason,
+    ...(r.notice ? { notice: r.notice } : {}),
+    ...(r.noticeUntilMs ? { noticeUntil: new Date(r.noticeUntilMs).toISOString() } : {}),
     permalink: `/reviews/${r.reviewId}`,
   };
 }

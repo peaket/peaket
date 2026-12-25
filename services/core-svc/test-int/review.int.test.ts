@@ -177,6 +177,13 @@ describe('review PostgreSQL [BAT-585]', () => {
     expect(await Promise.all([target, same, released, other].map(statusOf))).toEqual(['HIDDEN', 'HIDDEN', 'HIDDEN', 'VISIBLE']);
     const rows = await admin.pool.query('select reason, notice_id::text as notice_id from takedown_action where review_id = $1', [same]);
     expect(rows.rows).toEqual([{ reason: 'SAME_AUTHOR', notice_id: noticeId }]);
+    // U-15 ⑩: 글쓴이는 core_app 로그인의 실제 조회로 가려진 글 셋과 까닭을 나눠 받는다(ADR-0591)
+    const hidden = async (query: string) => JSON.parse((await svc.http.inject({ method: 'GET', url: `/v1/reviews?status=HIDDEN${query}`, headers: fan(author) })).payload);
+    const one = await hidden('&limit=2');
+    const two = await hidden(`&limit=2&cursor=${encodeURIComponent(one.nextCursor)}`);
+    expect([one.items.length, two.items.length, two.nextCursor]).toEqual([2, 1, null]);
+    expect(Object.fromEntries([...one.items, ...two.items].map((x: { reviewId: string; hiddenReason: string }) => [x.reviewId, x.hiddenReason]))).toEqual({ [target]: 'NOTICE', [same]: 'SAME_AUTHOR', [released]: 'SAME_AUTHOR' });
+    expect(one.items[0].productionTitle).toMatch(/^공연 /);
 
     await reviews.moderate(released, { action: 'RELEASE', reason: '암표와 관계없음' });
     await apply();

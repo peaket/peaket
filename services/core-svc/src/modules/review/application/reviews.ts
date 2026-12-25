@@ -8,6 +8,7 @@ import {
   MANUAL_PURGE_HELD_LIMIT,
   maskAuthor,
   moderationEffect,
+  hiddenReviewView,
   normalizeText,
   type ModerationInput,
   noticeDeadlineMs,
@@ -114,6 +115,16 @@ export class Reviews {
         const view = reviewView(r, viewerAccountId, reported.has(r.reviewId), new Date(e.rounds.get(r.eventId) ?? e.startsAtMs).toISOString(), images.get(r.reviewId) ?? []);
         return view ? [view] : [];
       });
+      return { items, nextCursor: page.nextCursor ?? null };
+    });
+  }
+
+  /** 내 가려진 글(openapi listReviews, POL-024·044). 계정은 부른 세션의 것만 받는다. 신고한 사람과 신고 내용은 싣지 않는다 */
+  async listHidden(accountId: string, cursor: string | undefined, limit: number): Promise<ReviewPage> {
+    return guard(async () => {
+      const page = await this.d.store.hiddenReviewsByAccount({ accountId, ...(cursor ? { cursor } : {}), limit });
+      const shows = await this.d.events.showsOf(page.items.map((h) => h.review.eventId));
+      const items = page.items.map((h) => hiddenReviewView(h, shows.get(h.review.eventId)));
       return { items, nextCursor: page.nextCursor ?? null };
     });
   }

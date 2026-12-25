@@ -220,5 +220,31 @@ export function consentFailure(e: unknown): SettingsFailure {
   return failureOf(e, status === 429 ? '요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요' : '설정을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요');
 }
 
+/** 프로필 고치기에서 보내는 칸(openapi IdentityProfileUpdateInput). null은 지우기다. 연락처는 본인확인으로만 바꾼다(ADR-0591) */
+export interface ProfileUpdate {
+  nickname?: string;
+  savedBookerName?: string | null;
+  savedBookerPhone?: string | null;
+}
+
+const PROFILE_SAVE_TEXT: Readonly<Record<string, string>> = {
+  'nickname-invalid': '닉네임은 한글·영문·숫자·밑줄·점·붙임표로 2~12자까지 쓸 수 있습니다',
+  'nickname-taken': '이미 사용 중인 닉네임입니다',
+  'account-closing': '탈퇴를 처리하는 중이라 바꿀 수 없습니다',
+};
+
+/** 프로필 고치기 실패. 서버가 준 문제 종류로 까닭을 고른다 */
+export function profileSaveFailure(e: unknown): SettingsFailure {
+  const type = (e as { type?: unknown } | null)?.type;
+  return failureOf(e, (typeof type === 'string' && Object.hasOwn(PROFILE_SAVE_TEXT, type) ? PROFILE_SAVE_TEXT[type] : undefined) ?? (statusOf(e) === 400 ? '적은 값을 다시 확인해 주세요' : '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요'));
+}
+
+/** 저장된 예매자 정보의 보낼 값. 빈칸은 지우기이고, 번호는 숫자만 보낸다. 번호 꼴이 틀리면 null을 돌려준다(보내지 않는다) */
+export function savedBookerUpdate(name: string, phone: string): ProfileUpdate | null {
+  const digits = phone.replace(/\D/g, '');
+  if (phone.trim() !== '' && !/^(010[0-9]{8}|01[16789][0-9]{7,8})$/.test(digits)) return null;
+  return { savedBookerName: name.trim() || null, savedBookerPhone: digits || null };
+}
+
 /** 연결이 끊겼을 때의 안내(화면 위 띠와 누를 수 없는 이유) */
 export const OFFLINE_TEXT = '인터넷 연결이 끊겼습니다. 연결되면 다시 시도해 주세요';

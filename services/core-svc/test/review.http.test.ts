@@ -70,6 +70,64 @@ const withdrawNotice = (noticeId: string) =>
     payload: JSON.stringify({ reason: '통보 철회' }),
   });
 
+describe('내 가려진 후기(listReviews, U-15, ADR-0591)', () => {
+  const listHidden = (account: string, query = 'status=HIDDEN') => svc.http.inject({ method: 'GET', url: `/v1/reviews?${query}`, headers: fan(account) });
+  async function written(me: string, body: string): Promise<string> {
+    const { eventId } = seed();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const r = await postReview(eventId, me, { rating: 4, body });
+    expect(r.statusCode).toBe(201);
+    return JSON.parse(r.payload).reviewId as string;
+  }
+  const hide = (reviewId: string, reason: 'NOTICE' | 'FILMING_HOLD' | 'POLICY', hiddenAtMs: number, notice?: 'POLICY') =>
+    store.moderate(reviewId, { status: 'HIDDEN', ...(notice ? { notice } : {}), takedown: { takedownId: randomUUID(), reviewId, reason, contentFingerprint: 'f', hiddenAtMs }, restoreTakedowns: false, outcome: 'BLOCKED', nowMs: hiddenAtMs });
+
+  test('U-15 ⑩ 내 가려진 글만 본문과 까닭을 싣고 private, no-store로 준다. 남의 글과 보이는 글은 없다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-14.3.2]', async () => {
+    const me = randomUUID();
+    const other = randomUUID();
+    const byNotice = await written(me, '기관 통보로 가려질 내 후기 본문입니다.');
+    const byPolicy = await written(me, '운영정책으로 가려질 내 후기 본문입니다.');
+    await written(me, '아무 일도 없는 내 후기 본문입니다.');
+    const others = await written(other, '남이 쓰고 가려질 후기 본문입니다.');
+    await hide(byNotice, 'NOTICE', NOW_MS);
+    await hide(byPolicy, 'POLICY', NOW_MS, 'POLICY');
+    await hide(others, 'NOTICE', NOW_MS);
+
+    const r = await listHidden(me);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toBe('private, no-store');
+    const page = JSON.parse(r.payload);
+    expect(page.nextCursor).toBeNull();
+    expect(new Map(page.items.map((x: { reviewId: string; hiddenReason: string }) => [x.reviewId, x.hiddenReason]))).toEqual(new Map([[byNotice, 'NOTICE'], [byPolicy, 'POLICY']]));
+    expect(page.items.find((x: { reviewId: string }) => x.reviewId === byPolicy)).toMatchObject({ body: '운영정책으로 가려질 내 후기 본문입니다.', rating: 4, mine: true, status: 'HIDDEN', notice: 'POLICY', productionTitle: '겨울 콘서트' });
+  });
+
+  test('U-15 ⑪ 까닭은 살아 있는 조치 가운데 마지막 것이다', async () => {
+    const me = randomUUID();
+    const id = await written(me, '두 번 가려질 내 후기 본문입니다.');
+    await hide(id, 'FILMING_HOLD', NOW_MS - 1_000);
+    await hide(id, 'NOTICE', NOW_MS);
+    expect(JSON.parse((await listHidden(me)).payload).items).toMatchObject([{ reviewId: id, hiddenReason: 'NOTICE' }]);
+  });
+
+  test('U-15 ⑫ 커서로 나눠 받아도 겹치거나 빠지지 않고, status가 없거나 다르면 400, 로그인하지 않으면 401이다', async () => {
+    const me = randomUUID();
+    const ids = new Set<string>();
+    for (let i = 0; i < 3; i += 1) {
+      const id = await written(me, `나눠 받을 내 후기 본문 ${i}번입니다.`);
+      await hide(id, 'NOTICE', NOW_MS);
+      ids.add(id);
+    }
+    const first = JSON.parse((await listHidden(me, 'status=HIDDEN&limit=2')).payload);
+    expect(first.items).toHaveLength(2);
+    const rest = JSON.parse((await listHidden(me, `status=HIDDEN&limit=2&cursor=${encodeURIComponent(first.nextCursor)}`)).payload);
+    expect(rest.nextCursor).toBeNull();
+    expect([...first.items, ...rest.items].map((x: { reviewId: string }) => x.reviewId).sort()).toEqual([...ids].sort());
+    for (const q of ['', 'status=VISIBLE', 'status=HIDDEN&limit=101']) expect((await listHidden(me, q)).statusCode).toBe(400);
+    expect((await svc.http.inject({ method: 'GET', url: '/v1/reviews?status=HIDDEN' })).statusCode).toBe(401);
+  });
+});
+
 describe('관람 후기', () => {
   test('V-T37 ③ 자격 있는 팬이 쓰면 목록·요약에 보이고, 같은 회차에 두 번 쓰면 409다', async () => {
     const { eventId } = seed();
