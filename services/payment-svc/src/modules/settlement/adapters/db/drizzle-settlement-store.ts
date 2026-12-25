@@ -366,6 +366,8 @@ const payoutValues = (r: PayoutRecord) => ({
   failureClass: r.failureClass ?? null,
   retryOfPayoutId: r.retryOfPayoutId ?? null,
   autoRetryCount: r.autoRetryCount ?? 0,
+  sendKey: r.sendKey ?? null,
+  sentAt: r.sentAt ?? null,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
 });
@@ -560,6 +562,8 @@ const payoutRecord = (r: typeof payout.$inferSelect): PayoutRecord => ({
   failureClass: r.failureClass as PayoutRecord['failureClass'],
   retryOfPayoutId: r.retryOfPayoutId,
   autoRetryCount: r.autoRetryCount,
+  sendKey: r.sendKey,
+  sentAt: r.sentAt,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
 });
@@ -1931,6 +1935,8 @@ export class DrizzleSettlementStore implements SettlementStore {
     await this.#lockUnbatched(tx, w.transitions ?? []);
     for (const u of w.payoutUpdates ?? []) {
       const set: Partial<typeof payout.$inferInsert> = { updatedAt: u.set.updatedAt };
+      if (u.set.sendKey !== undefined) set.sendKey = u.set.sendKey;
+      if (u.set.sentAt !== undefined) set.sentAt = u.set.sentAt;
       if (u.set.pgPayoutId !== undefined) set.pgPayoutId = u.set.pgPayoutId;
       if (u.set.status !== undefined) set.status = u.set.status;
       if (u.set.errorCode !== undefined) set.errorCode = u.set.errorCode;
@@ -1942,6 +1948,7 @@ export class DrizzleSettlementStore implements SettlementStore {
       const conditions = [eq(payout.id, u.payoutId)];
       if (u.from) conditions.push(inArray(payout.status, [...u.from]));
       if (u.expect?.unsent) conditions.push(eq(payout.status, 'REQUESTED'), isNull(payout.pgPayoutId));
+      if (u.expect?.sendKey !== undefined) conditions.push(u.expect.sendKey === null ? isNull(payout.sendKey) : eq(payout.sendKey, u.expect.sendKey));
       if (u.expect?.updatedAt) conditions.push(eq(payout.updatedAt, u.expect.updatedAt));
       const rows = await tx.update(payout).set(set).where(and(...conditions)).returning({ id: payout.id });
       if (rows.length === 0) throw new WriteRejected();
@@ -1979,6 +1986,8 @@ export class DrizzleSettlementStore implements SettlementStore {
         failureClass: null,
         retryOfPayoutId: old.payoutId,
         autoRetryCount: r.autoRetryCount,
+        sendKey: null,
+        sentAt: null,
         createdAt: r.at,
         updatedAt: r.at,
       };

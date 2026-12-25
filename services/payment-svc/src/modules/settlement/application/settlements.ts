@@ -49,7 +49,7 @@ import { checkPayoutOverlaps, payoutOverlapNotice } from './payout-overlap-check
 import { PORTONE_ALERT, portoneLedgerBalance, PortonePayouts } from './portone-payouts.js';
 import { closePortoneTransfer, mayStillArrive } from './portone-transfer-closing.js';
 import type { PortonePayoutConfig } from '../domain/payout-adapters.js';
-import { classifyTossFailure, DEFAULT_TOSS_PAYOUT_TERMS, ledgerBalance, splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, type TossPayoutTerms } from '../domain/payout-adapters.js';
+import { classifyTossFailure, DEFAULT_TOSS_PAYOUT_TERMS, ledgerBalance, splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, tossPayoutRequests, type TossPayoutTerms } from '../domain/payout-adapters.js';
 import { nextBankBusinessDay, payoutFailureAction, payoutRetryable, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
 import { isLivePayout, isUnansweredPayout } from '../domain/payout-liveness.js';
 import { kstMonthOf, payoutUsageFee, pgBalanceSeverity } from '../domain/pg-balance-reconciliation.js';
@@ -2289,7 +2289,8 @@ export class Settlements {
       }
     }
     const sellerIds = await this.#tossSellerIds(pending, boundStatements, b.pgStore);
-    const first = await gateway.submit({ batch: b, payouts: pending, tossSellerIds: sellerIds });
+    pending = await this.#freezeRequests(pending, b.payoutDate, now);
+    const first = await gateway.submit({ batch: b, payouts: pending, tossSellerIds: sellerIds, now });
     // 묶음별 결과가 없는 실행 기록 어댑터는 묶음 전체의 결과만 반영한다(포트원과 같다)
     if (!first.groups) return this.#submitManual(b, first, boundStatements, now);
     let groups = first.groups;
@@ -2300,17 +2301,27 @@ export class Settlements {
     const dateRejected = groups.filter((g) => g.result.kind === 'REJECTED' && TOSS_PAYOUT_DATE_ERRORS.has(g.result.code));
     if (dateRejected.length > 0 && !dateRetryUsed) {
       const refs = new Set(dateRejected.flatMap((g) => g.refPayoutIds));
-      const moved = pending.filter((p) => refs.has(p.refPayoutId)).map((p) => ({ ...p, payoutDate: nextBankBusinessDay(p.payoutDate) }));
-      batchDate = nextBankBusinessDay(b.payoutDate);
+      // 날짜 오류는 결제사가 이 멱등키로 만든 지급이 없다는 답이다. 그래서 이때만 새 지급일·새 멱등키로 바꾼다(ADR-0568).
+      // 오래 답을 모르던 요청은 지급일이 이미 지났을 수 있어 지금 예약할 수 있는 첫 날보다 이르지 않게 한다
+      const rejected = pending.filter((p) => refs.has(p.refPayoutId));
+      const dateAfter = (p: PayoutRecord): string => [nextBankBusinessDay(p.payoutDate), retryPayoutDate(now)].sort().at(-1)!;
+      const requests = tossPayoutRequests(rejected.map((p) => ({ ...p, payoutDate: dateAfter(p), sendKey: null, sentAt: null })), b.payoutDate, now)!;
+      const moved = requests.flatMap((r) => r.payouts.map((p) => ({ ...p, sendKey: r.idempotencyKey, sentAt: now })));
+      batchDate = [b.payoutDate, ...moved.map((p) => p.payoutDate)].sort().at(-1)!;
       dateRetryUsed = true;
       const saved = await this.d.store.writePayoutChanges({
-        payoutUpdates: moved.map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], set: { payoutDate: p.payoutDate, updatedAt: now } })),
+        payoutUpdates: moved.map((p) => ({
+          payoutId: p.payoutId,
+          from: ['REQUESTED'],
+          expect: { unsent: true, sendKey: pending.find((o) => o.payoutId === p.payoutId)!.sendKey ?? null },
+          set: { payoutDate: p.payoutDate, sendKey: p.sendKey, sentAt: now, updatedAt: now },
+        })),
         batch: { batchId: b.batchId, set: { payoutDate: batchDate, dateRetryUsed: true, updatedAt: now } },
       });
       if (!saved.ok) throw stateConflict();
       for (const p of moved) payoutDates.set(p.payoutId, p.payoutDate);
-      pending = pending.map((p) => moved.find((m) => m.payoutId === p.payoutId) ?? p);
-      const again = await gateway.submit({ batch: { ...b, payoutDate: batchDate }, payouts: moved, tossSellerIds: sellerIds });
+      pending = pending.map((p) => moved.find((o) => o.payoutId === p.payoutId) ?? p);
+      const again = await gateway.submit({ batch: { ...b, payoutDate: batchDate }, payouts: moved, tossSellerIds: sellerIds, now });
       groups = [...groups.filter((g) => !dateRejected.includes(g)), ...(again.groups ?? [])];
     }
     const accepted = new Map<string, { pgPayoutId: string; status: PayoutRecord['status'] }>();
@@ -2342,6 +2353,8 @@ export class Settlements {
     }
     const remaining = after.filter((p) => p.pgPayoutId === null && p.status === 'REQUESTED');
     const cases: SettlementCaseRequestRecord[] = [];
+    // 접수 답이 바로 실패인 지급 건은 뒤에 올 결과가 없으므로 여기서 사람에게 알린다
+    for (const p of pending) if (accepted.get(p.refPayoutId)?.status === 'FAILED') cases.push(caseOf('PAYOUT_FAILED', p.payoutId, `payout-failed:${p.payoutId}`, now));
     // 오류 응답은 키를 바꾸지 않고 사람에게(CS PAYOUT_ERROR, 대상 = 묶음). 결제사 오류 원문은 넣지 않는다
     if (rejectedCode) cases.push(caseOf('PAYOUT_ERROR', b.batchId, `payout-error:${b.batchId}:${attempts}`, now));
     const set =
@@ -2367,8 +2380,25 @@ export class Settlements {
   }
 
   /**
+   * 결제사를 부르기 전에 보낼 요청의 멱등키와 시각을 지급 건에 적는다(ADR-0568). 이미 적힌 지급 건은 그대로 두므로, 답을 모르는 요청은 늘 처음 보낸 그대로 다시 나간다.
+   * 그 사이 다른 실행이 먼저 적었거나 처음 보낸 요청을 다시 만들 수 없으면 보내지 않고 409다
+   */
+  async #freezeRequests(pending: readonly PayoutRecord[], fallbackDate: string, now: Date): Promise<PayoutRecord[]> {
+    const requests = tossPayoutRequests(pending, fallbackDate, now);
+    if (requests === undefined) throw new SettlementProblem('payout-not-retryable', 409, '답을 모르는 지급 요청을 처음 보낸 그대로 다시 보낼 수 없습니다. 결제사 관리자 화면에서 참조 번호를 확인해 주세요');
+    const fresh = requests.filter((r) => r.sentAt === undefined).flatMap((r) => r.payouts.map((p) => ({ ...p, sendKey: r.idempotencyKey, sentAt: now, updatedAt: now })));
+    if (fresh.length === 0) return [...pending];
+    const out = await this.d.store.writePayoutChanges({
+      payoutUpdates: fresh.map((p) => ({ payoutId: p.payoutId, expect: { unsent: true, sendKey: null }, set: { sendKey: p.sendKey, sentAt: now, updatedAt: now } })),
+    });
+    if (!out.ok) throw stateConflict();
+    return pending.map((p) => fresh.find((o) => o.payoutId === p.payoutId) ?? p);
+  }
+
+  /**
    * 자동 전송 마감을 넘긴 묶음(ADR-0369 결정 7·14 ①): 보내지 않고 지급일을 다음 은행 영업일로 미룬다. 묶인 CONFIRMED 정산서마다 지급일·같은 상태 감사(payout-postponed)·
-   * PAYOUT_HELD를, 묶음에 CS PAYOUT_DELAYED(대상 = 묶음)를 한 트랜잭션에 쓴다. 그 뒤 자동 전송은 없고 operator가 다시 실행하면 새 지급일·새 키다.
+   * PAYOUT_HELD를, 묶음에 CS PAYOUT_DELAYED(대상 = 묶음)를 한 트랜잭션에 쓴다. 그 뒤 자동 전송은 없고 operator가 다시 실행한다.
+   * 한 번이라도 보낸 지급 건은 지급일을 그대로 둔다. 다시 실행하면 처음과 같은 요청이 나가, 먼저 접수됐으면 그 답을 받고 아니면 날짜 오류 뒤 새 지급일로 간다(ADR-0568).
    */
   async #postpone(b: PayoutBatchRecord, now: Date): Promise<void> {
     const newDate = nextBankBusinessDay(b.payoutDate);
@@ -2381,9 +2411,9 @@ export class Settlements {
       transitions.push({ statementId: s.statementId, from: ['CONFIRMED'], to: 'CONFIRMED', set: { payoutDate: newDate }, expect: { payoutBatchId: b.batchId }, optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(next, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] });
     }
     const out = await this.d.store.writePayoutChanges({
-      payoutUpdates: payouts.map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], set: { payoutDate: nextBankBusinessDay(p.payoutDate), updatedAt: now } })),
+      payoutUpdates: payouts.filter((p) => !p.sendKey).map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], expect: { sendKey: null }, set: { payoutDate: nextBankBusinessDay(p.payoutDate), updatedAt: now } })),
       transitions,
-      batch: { batchId: b.batchId, expectStatus: ['APPROVED'], set: { payoutDate: newDate, nextSubmitAt: null, submitDeadlineAt: submitDeadlineFor(newDate), updatedAt: now } },
+      batch: { batchId: b.batchId, expectStatus: ['APPROVED'], set: { payoutDate: newDate, nextSubmitAt: null, submitDeadlineAt: submitDeadlineFor(newDate), dateRetryUsed: false, updatedAt: now } },
       caseRequests: [caseOf('PAYOUT_DELAYED', b.batchId, `payout-deadline:${b.batchId}:${b.payoutDate}`, now)],
     });
     if (!out.ok) throw stateConflict();

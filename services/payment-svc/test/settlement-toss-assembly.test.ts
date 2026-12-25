@@ -164,6 +164,14 @@ describe('J-T37 ⑥ start.ts 조립', () => {
     return { store, settlements, log };
   };
 
+  test('J-T37 ⑥ 운영에서는 키가 있어도 PEAKET_PG_TOSS_PAYOUT_ENABLED가 on이 아니면 켜지 않고, 모르는 값이면 던진다', () => {
+    const { logger } = collectingLogger(() => NOW);
+    const make = (over: Record<string, string>) => assembleTossPayout({ ...stdEnv().env, PEAKET_ENV: 'production', ...over }, { clock: fakeClock({ now: NOW }), log: logger });
+    expect([make({}).transport, make({ PEAKET_PG_TOSS_PAYOUT_ENABLED: 'off' }).transport]).toEqual([undefined, undefined]);
+    expect(make({ PEAKET_PG_TOSS_PAYOUT_ENABLED: 'on' }).transport).toBeDefined();
+    expect(() => make({ PEAKET_PG_TOSS_PAYOUT_ENABLED: 'yes' })).toThrow(/on이나 off/);
+  });
+
   test('J-T37 ⑥ 설정이 있으면 실제 전송·지급 어댑터·잔액 원천을 내고, 잔액 원천이 그 상점 키로 대역 서버를 부른다', async () => {
     const { current, env } = stdEnv();
     fake = await startTossPayoutFake({

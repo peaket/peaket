@@ -283,6 +283,9 @@ export const payout = pgTable(
     failureClass: text('failure_class'),
     retryOfPayoutId: uuid('retry_of_payout_id').references((): AnyPgColumn => payout.id),
     autoRetryCount: integer('auto_retry_count').notNull().default(0),
+    /** 처음 보낸 요청의 멱등키와 시각(0067, ADR-0568) */
+    sendKey: text('send_key'),
+    sentAt: at('sent_at'),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
   },

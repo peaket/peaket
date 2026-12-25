@@ -394,6 +394,9 @@ export interface PayoutRecord {
   failureClass: PayoutFailureClass | null;
   retryOfPayoutId: string | null;
   autoRetryCount: number;
+  /** 처음 보낸 요청의 멱등키와 시각(payment 0067, ADR-0568). 보낸 적이 없으면 비어 있다. 값이 있으면 지급일도 그 요청의 것이라 바꾸지 않는다 */
+  sendKey?: string | null;
+  sentAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

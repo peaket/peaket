@@ -47,7 +47,7 @@ export { PromSettlementSignals } from './adapters/prom-settlement-signals.js';
 export { DrizzlePgLedgerSource } from './adapters/db/drizzle-pg-ledger-source.js';
 export { ReceiveSettlementWebhook, UnconfiguredSettlementWebhook, type ReceiveSettlementWebhookDeps, type SettlementWebhookAnswer, type SettlementWebhookReceiver } from './application/receive-settlement-webhook.js';
 export { PayoutSubmitWorker, PAYOUT_SUBMIT_INTERVAL_MS, type PayoutSubmitWorkerDeps } from './application/payout-submit-worker.js';
-export { DEFAULT_TOSS_PAYOUT_TERMS, tossPayoutConfigured, tossPayoutTerms, verifyTossPayoutSignature, type TossPayoutConfig, type TossPayoutTerms } from './domain/payout-adapters.js';
+export { DEFAULT_TOSS_PAYOUT_TERMS, tossPayoutConfigured, tossPayoutEnabled, tossPayoutTerms, verifyTossPayoutSignature, type TossPayoutConfig, type TossPayoutTerms } from './domain/payout-adapters.js';
 export { settlementApprovalLog } from './adapters/settlement-approval-log.js';
 export { SettlementDueWorker, type SettlementDueLeadership, type SettlementDueLog, type SettlementDueTimer, type SettlementDueWorkerDeps } from './application/settlement-due-worker.js';
 export { DenyAllAdminAuthz, GrpcAdminAuthz } from './adapters/identity-admin-authz.js';

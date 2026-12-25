@@ -265,13 +265,16 @@ export interface PayoutWrite {
     payoutId: string;
     from?: readonly PayoutStatus[];
     /** unsent: 보내는 중(REQUESTED이고 결제사 지급 ID가 빔)일 때만. updatedAt: 읽은 시각 그대로일 때만(ADR-0466 결정 2) */
-    expect?: { unsent?: true; updatedAt?: Date };
+    /** sendKey: 처음 보낸 요청의 멱등키가 이 값 그대로일 때만(보낸 적 없음은 null, ADR-0568) */
+    expect?: { unsent?: true; updatedAt?: Date; sendKey?: string | null };
     set: {
       pgPayoutId?: string | null;
       status?: PayoutStatus;
       errorCode?: string | null;
       failureClass?: PayoutRecord['failureClass'];
       payoutDate?: string;
+      sendKey?: string | null;
+      sentAt?: Date | null;
       /** 포트원 출금 대사 결과(F-07-7 I-13) */
       pgTransferId?: string | null;
       transferCheck?: PayoutRecord['transferCheck'];
@@ -826,6 +829,8 @@ export interface SettlementPaymentSource {
 }
 
 export interface PayoutSubmitInput {
+  /** 보내는 시각(다시 보내기 기한을 잰다, ADR-0568) */
+  now?: Date;
   batch: PayoutBatchRecord;
   payouts: readonly PayoutRecord[];
   /** 지급 건 ID → 받을 토스 셀러 ID(요청 칸 destination). 토스만 쓴다 */

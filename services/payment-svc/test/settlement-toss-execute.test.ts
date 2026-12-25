@@ -732,7 +732,7 @@ describe('J-T5 응답 없음·처리 중·마감·두 파드', () => {
     expect(x.store.batches.get(batchId)).toMatchObject({ status: 'SUBMITTED', payoutDate: MON });
   });
 
-  test('J-T5 마감: 22:00:00.000이 된 묶음은 보내지 않고 지급일을 다음 은행 영업일로 미루며 PAYOUT_DELAYED·정산서마다 PAYOUT_HELD이고, 사람이 다시 실행하면 새 키로 나간다', async () => {
+  test('J-T5 마감: 22:00:00.000이 된 묶음은 보내지 않고 지급일을 다음 은행 영업일로 미루며 PAYOUT_DELAYED·정산서마다 PAYOUT_HELD이고, 사람이 다시 실행하면 처음 요청 그대로 나간다', async () => {
     const start = kst('2026-12-04T21:29:00.000');
     const { x, batchId, ss } = await batchAt(start, 2);
     x.fake.inject({ method: 'POST', path: /^\/v2\/payouts$/, times: 5 }, 'NO_RESPONSE');
@@ -759,12 +759,12 @@ describe('J-T5 응답 없음·처리 중·마감·두 파드', () => {
     x.at(DEADLINE + 2 * 60 * MIN);
     await x.settlements.submitDueBatches();
     expect(posts(x)).toHaveLength(5);
-    // operator가 처음 요청이 들어가지 않았음을 확인하고 다시 실행하면 바뀐 지급일·새 키다
+    // 보낸 요청이 들어갔는지 모르므로 지급일도 키도 처음 그대로다(ADR-0568)
     const view = await x.settlements.executeBatch(batchId);
     expect(view.status).toBe('SUBMITTED');
     const last = posts(x)[5]!;
-    expect((last.body as { payoutDate: string }[]).map((i) => i.payoutDate)).toEqual([TUE, TUE]);
-    expect(last.headers['idempotency-key']).not.toBe(oldKey);
+    expect((last.body as { payoutDate: string }[]).map((i) => i.payoutDate)).toEqual([MON, MON]);
+    expect(last.headers['idempotency-key']).toBe(oldKey);
     expect(x.cases('PAYOUT_DELAYED')).toHaveLength(1);
   });
 
@@ -877,4 +877,83 @@ test('J-T37 ④ 시험 자료: toss_seller 행은 파트너·상점 키 하나�
   await seedTossSeller(x.store, promoterId, { pgStore: 'ESCROW', status: 'APPROVED' });
   expect([...x.store.tossSellers.keys()]).toEqual([`${promoterId}:ESCROW`]);
   expect(await x.store.findTossSeller(promoterId, 'ESCROW')).toMatchObject({ promoterId, pgStore: 'ESCROW', status: 'APPROVED' });
+});
+
+describe('J-T51 답을 모르는 지급 요청은 처음 보낸 그대로만 다시 나간다(ADR-0568)', () => {
+  const POST = { method: 'POST', path: /^\/v2\/payouts$/ };
+  async function sent(statements = 1, now = FRI_10) {
+    const x = await open({ now });
+    const promoterId = randomUUID();
+    await x.partner(promoterId);
+    for (let i = 1; i <= statements; i += 1) await x.confirmed({ promoterId, amount: 1_000_000, payoutDate: MON, statementId: sid(i) });
+    return { x, batchId: await x.approvedBatch({ payoutDate: MON }) };
+  }
+  const key = (x: TossHarness, i: number) => posts(x)[i]!.headers['idempotency-key'];
+
+  test('J-T51 ① 접수됐는데 답만 잃은 채 마감을 넘겨 지급일이 미뤄져도, 사람이 다시 실행하면 결제사의 지급은 하나다', async () => {
+    const { x, batchId } = await sent(1, kst('2026-12-04T21:59:30.000'));
+    x.fake.inject(POST, 'BAD_JWE');
+    await x.settlements.executeBatch(batchId);
+    x.at(DEADLINE + MIN);
+    await x.settlements.submitDueBatches();
+    expect(x.store.batches.get(batchId)).toMatchObject({ payoutDate: TUE, nextSubmitAt: null });
+    await x.settlements.executeBatch(batchId);
+    expect(key(x, 1)).toBe(key(x, 0));
+    expect(x.fake.payouts.size).toBe(1);
+    expect(x.payoutsOf(sid(1))[0]!.pgPayoutId).toBe([...x.fake.payouts.values()][0]!.id);
+  });
+
+  test('J-T51 ② 처음 요청이 들어가지 않았고 날짜가 지났다는 답이 오면 그때만 새 지급일·새 키로 보낸다', async () => {
+    const { x, batchId } = await sent(1, kst('2026-12-04T21:59:30.000'));
+    x.fake.inject(POST, 'NO_RESPONSE');
+    await x.settlements.executeBatch(batchId);
+    x.at(DEADLINE + MIN);
+    await x.settlements.submitDueBatches();
+    x.at(kst('2026-12-08T10:00:00.000'));
+    x.fake.inject(POST, { code: 'INVALID_PAYOUT_DATE', status: 400 });
+    expect((await x.settlements.executeBatch(batchId)).status).toBe('SUBMITTED');
+    expect([key(x, 1) === key(x, 0), key(x, 2) === key(x, 0)]).toEqual([true, false]);
+    // 이미 지난 월요일·화요일이 아니라 지금 예약할 수 있는 첫 날이다
+    expect((posts(x)[2]!.body as { payoutDate: string }[])[0]!.payoutDate).toBe('2026-12-09');
+  });
+
+  test('J-T51 ③ 답을 모르는 요청이 있는 묶음에 다시 보낼 조각이 더해져도, 그 요청은 같은 구성과 키로 따로 나간다', async () => {
+    const { x, batchId } = await sent(21);
+    x.fake.inject({ ...POST, when: (r) => refsOf(r).includes(`${sid(21)}-1`) }, 'BAD_JWE');
+    await x.settlements.executeBatch(batchId);
+    const lost = posts(x).find((r) => refsOf(r).includes(`${sid(21)}-1`))!.headers['idempotency-key'];
+    const p = x.payoutsOf(sid(1))[0]!;
+    await x.settlements.applyPayoutFact({ pgPayoutId: p.pgPayoutId!, status: 'FAILED', errorCode: 'ACCOUNT_CLOSED', observedAt: new Date(x.clock.now()) });
+    await x.settlements.retryPayout(p.payoutId, { actorId: randomUUID() });
+    x.at(FRI_10 + MIN);
+    await x.settlements.submitDueBatches();
+    const again = posts(x).slice(2).map((r) => [refsOf(r), r.headers['idempotency-key'] === lost]);
+    expect(again).toHaveLength(2);
+    expect(again).toContainEqual([[`${sid(21)}-1`], true]);
+    expect(again).toContainEqual([[`${sid(1)}-2`], false]);
+    expect([...x.fake.payouts.values()].filter((q) => q.refPayoutId === `${sid(21)}-1`)).toHaveLength(1);
+  });
+
+  test('J-T51 ④ 처음 보낸 지 10일이 지났거나 처음 구성을 다시 만들 수 없으면 보내지 않고 409다', async () => {
+    const { x, batchId } = await sent(2);
+    x.fake.inject(POST, 'NO_RESPONSE');
+    await x.settlements.executeBatch(batchId);
+    const second = x.payoutsOf(sid(2))[0]!;
+    x.store.payouts.set(second.payoutId, { ...second, sendKey: 'other' });
+    await expect(x.settlements.executeBatch(batchId)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payout-not-retryable') });
+    x.store.payouts.set(second.payoutId, second);
+    x.at(FRI_10 + 10 * 24 * 60 * MIN);
+    await expect(x.settlements.executeBatch(batchId)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payout-not-retryable') });
+    expect(posts(x)).toHaveLength(1);
+  });
+
+  test('J-T51 ⑤ 접수 답이 바로 FAILED면 상담 건을 열고 정산서도 FAILED로 옮긴다', async () => {
+    const { x, batchId } = await sent();
+    x.fake.failOnAccept = true;
+    await x.settlements.executeBatch(batchId);
+    const p = x.payoutsOf(sid(1))[0]!;
+    expect(p.status).toBe('FAILED');
+    expect(x.store.statements.get(sid(1))?.status).toBe('FAILED');
+    expect(x.cases('PAYOUT_FAILED')).toEqual([expect.objectContaining({ sourceId: p.payoutId, eventKey: `payout-failed:${p.payoutId}` })]);
+  });
 });

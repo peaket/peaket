@@ -151,6 +151,8 @@ export interface TossPayoutFake {
   readonly url: string;
   readonly requests: RecordedRequest[];
   readonly payouts: Map<string, FakePayout>;
+  /** 켜면 접수 답의 지급 상태가 바로 FAILED다(J-T51 ⑤) */
+  failOnAccept: boolean;
   readonly sellers: Map<string, FakeSeller>;
   readonly balances: Record<FakeStore, { available: number; pending: number }>;
   readonly settlementRows: Record<FakeStore, { paymentKey: string; amount: number; fee: number; date?: string }[]>;
@@ -183,6 +185,7 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
   };
   /** 답하기 전에 세울 응답 */
   const heldAnswers = new Map<ServerResponse, Gate>();
+  const state = { failOnAccept: false };
   let seq = 0;
   const nextId = (prefix: string) => `${prefix}${String((seq += 1)).padStart(6, '0')}`;
 
@@ -358,7 +361,7 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
         );
       if (!valid) return { status: 400, payload: errorBody('INVALID_REQUEST') };
       const created = (items as { refPayoutId: string; destination: string; payoutDate: string; transactionDescription: string; amount: { value: number } }[]).map((i) => {
-        const p: FakePayout = { id: nextId('FPAY'), store, refPayoutId: i.refPayoutId, destination: i.destination, payoutDate: i.payoutDate, amount: i.amount.value, status: 'REQUESTED', errorCode: null, transactionDescription: i.transactionDescription };
+        const p: FakePayout = { id: nextId('FPAY'), store, refPayoutId: i.refPayoutId, destination: i.destination, payoutDate: i.payoutDate, amount: i.amount.value, status: state.failOnAccept ? 'FAILED' : 'REQUESTED', errorCode: state.failOnAccept ? 'ACCOUNT_CLOSED' : null, transactionDescription: i.transactionDescription };
         payouts.set(p.id, p);
         return p;
       });
@@ -415,6 +418,12 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
     url: `http://127.0.0.1:${port}`,
     requests,
     payouts,
+    get failOnAccept() {
+      return state.failOnAccept;
+    },
+    set failOnAccept(v: boolean) {
+      state.failOnAccept = v;
+    },
     sellers,
     balances,
     settlementRows,

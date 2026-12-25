@@ -1,5 +1,6 @@
 // 지급대행 어댑터의 순수 부분(토스 지급 웹훅 서명·상점별 설정·이용료 설정, 포트원 지급대행 설정, 잔액 원장).
 // 서명 원문·설정 모양은 settlement §8과 ADR-0369 결정 2·5, 대사 규칙은 settlement §5.3·§5.5다(J-T6·J-T20·J-T25·J-T37 ⑤).
+import { createHash } from 'node:crypto';
 import type { PayoutFailureClass, PayoutRecord, PgStore } from './settlement.js';
 import { TOSS_SECURITY_KEY, tossWebhookSignatureMatches } from '../../payment/index.js';
 import { parseProviderJson } from './provider-json.js';
@@ -28,6 +29,52 @@ export function groupTossPayoutRequests(payouts: readonly PayoutRecord[]): Payou
   const out: PayoutRecord[][] = [];
   for (let i = 0; i < payouts.length; i += TOSS_PAYOUT_MAX_ITEMS) out.push(payouts.slice(i, i + TOSS_PAYOUT_MAX_ITEMS));
   return out;
+}
+
+/** 같은 지급 건 묶음·같은 지급일은 같은 멱등키다(차례 무관). 새 순번이나 바뀐 지급일은 새 키다(J-T34 ②, ADR-0369 결정 7) */
+export function tossIdempotencyKey(payouts: readonly PayoutRecord[], payoutDate: string): string {
+  const material = `${payouts
+    .map((p) => p.refPayoutId)
+    .sort()
+    .join('|')}|${payoutDate}`;
+  return `peaket-payout-${createHash('sha256').update(material).digest('hex')}`;
+}
+
+/** 결제사에 한 번에 보내는 지급 건 묶음. 한 번 보낸 묶음은 구성·지급일·키가 바뀌지 않는다 */
+export interface TossPayoutRequestGroup {
+  readonly idempotencyKey: string;
+  readonly payoutDate: string;
+  readonly payouts: readonly PayoutRecord[];
+  /** 이미 보낸 적이 있는 요청이면 처음 보낸 시각 */
+  readonly sentAt?: Date;
+}
+
+/** 토스가 같은 멱등키에 같은 답을 주는 기간은 15일로 안내돼 있다 [확인 필요]. 그보다 짧은 10일 [가정]이 지나면 다시 보내지 않는다 */
+export const TOSS_RESEND_LIMIT_MS = 10 * 24 * 60 * 60 * 1_000;
+
+/**
+ * 보낼 지급 건을 요청으로 나눈다(ADR-0568). 답을 모르는 지급 건은 처음 보낸 요청 그대로(같은 구성·지급일·멱등키), 보낸 적 없는 것만 새 요청으로 묶는다.
+ * 새 조각이 더해지거나 지급일이 미뤄져도 이미 보낸 것이 새 키로 다시 나가지 않는다.
+ * 처음 보낸 구성이 지금 남은 것과 다르거나 보낸 지 오래됐으면 undefined다: 같은 요청을 다시 만들 수 없으므로 사람이 결제사에서 확인한다
+ */
+export function tossPayoutRequests(payouts: readonly PayoutRecord[], fallbackDate: string, now: Date): TossPayoutRequestGroup[] | undefined {
+  const sorted = [...payouts].sort((a, b) => a.statementId.localeCompare(b.statementId) || a.seq - b.seq);
+  const dateOf = (p: PayoutRecord): string => p.payoutDate ?? fallbackDate;
+  const groups: TossPayoutRequestGroup[] = [];
+  const sent = new Map<string, PayoutRecord[]>();
+  const fresh = new Map<string, PayoutRecord[]>();
+  for (const p of sorted) {
+    const [into, key] = p.sendKey ? [sent, p.sendKey] : [fresh, dateOf(p)];
+    into.set(key, [...(into.get(key) ?? []), p]);
+  }
+  for (const [idempotencyKey, rows] of sent) {
+    const payoutDate = dateOf(rows[0]!);
+    const sentAt = rows[0]!.sentAt ?? rows[0]!.createdAt;
+    if (tossIdempotencyKey(rows, payoutDate) !== idempotencyKey || now.getTime() - sentAt.getTime() >= TOSS_RESEND_LIMIT_MS) return undefined;
+    groups.push({ idempotencyKey, payoutDate, payouts: rows, sentAt });
+  }
+  for (const [payoutDate, rows] of fresh) for (const group of groupTossPayoutRequests(rows)) groups.push({ idempotencyKey: tossIdempotencyKey(group, payoutDate), payoutDate, payouts: group });
+  return groups.sort((a, b) => a.payoutDate.localeCompare(b.payoutDate));
 }
 
 export type TossFailureClass = PayoutFailureClass;
@@ -140,6 +187,13 @@ export function tossPayoutConfigured(env: Record<string, string | undefined>): T
     stores[store] = { secretKey, securityKeys: parts.map((k) => Buffer.from(k, 'hex')), webhookSecrets: parts };
   }
   return Object.keys(stores).length === 0 ? undefined : { stores };
+}
+
+/** 토스 지급대행을 켰는가(PEAKET_PG_TOSS_PAYOUT_ENABLED). local·ci 밖에서는 on일 때만이고 기본은 끔이다. 모르는 값이면 던진다(시작 실패) */
+export function tossPayoutEnabled(env: Record<string, string | undefined>): boolean {
+  const text = env.PEAKET_PG_TOSS_PAYOUT_ENABLED?.trim() ?? '';
+  if (text !== '' && text !== 'on' && text !== 'off') throw new Error('PEAKET_PG_TOSS_PAYOUT_ENABLED는 on이나 off여야 한다');
+  return text === 'on' || (text === '' && (env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci'));
 }
 
 /** 토스 지급대행 이용료 계약 조건(ADR-0369 결정 2). 기본값은 공개 안내 값(월 30만 원·무료 1,000건·건당 100원 [가정]) */

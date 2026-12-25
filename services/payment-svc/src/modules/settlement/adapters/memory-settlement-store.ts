@@ -263,8 +263,11 @@ export class MemorySettlementStore implements SettlementStore {
         const p = get(u.payoutId);
         if (!p || (u.from && !u.from.includes(p.status))) throw new WriteRejected();
         if (u.expect?.unsent && !isUnansweredPayout(p)) throw new WriteRejected();
+        if (u.expect?.sendKey !== undefined && (p.sendKey ?? null) !== u.expect.sendKey) throw new WriteRejected();
         if (u.expect?.updatedAt && u.expect.updatedAt.getTime() !== p.updatedAt.getTime()) throw new WriteRejected();
         const next: PayoutRecord = { ...p, updatedAt: u.set.updatedAt };
+        if (u.set.sendKey !== undefined) next.sendKey = u.set.sendKey;
+        if (u.set.sentAt !== undefined) next.sentAt = u.set.sentAt;
         if (u.set.pgPayoutId !== undefined) next.pgPayoutId = u.set.pgPayoutId;
         if (u.set.status !== undefined) next.status = u.set.status;
         if (u.set.errorCode !== undefined) next.errorCode = u.set.errorCode;
@@ -313,6 +316,8 @@ export class MemorySettlementStore implements SettlementStore {
           failureClass: null,
           retryOfPayoutId: old.payoutId,
           autoRetryCount: r.autoRetryCount,
+          sendKey: null,
+          sentAt: null,
           createdAt: r.at,
           updatedAt: r.at,
         };
