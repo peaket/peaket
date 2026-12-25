@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { onLive, setLiveEvent } from '@/shared/api/live';
 import { useLayout } from '@/shared/lib/layout';
 import { useLiveHost } from '@/shared/model/live-host';
@@ -154,12 +155,10 @@ export function ConnectedPage() {
     let alive = true;
     void (async () => {
       try {
-        const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
-        const r = await getMyOpsAuthSession();
-        const data = r.data as { role?: string; adminAccountId?: string };
+        const data = await readOpsSession();
         if (alive) {
           setRole(data.role === 'commander' || data.role === 'operator' ? data.role : 'viewer');
-          setMyAccountId(typeof data.adminAccountId === 'string' ? data.adminAccountId : null);
+          setMyAccountId(data.adminAccountId || null);
         }
       } catch {
         if (alive) {

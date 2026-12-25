@@ -2,6 +2,7 @@
 // 파트너 앱의 파일을 읽는 곳은 여기 하나다. 그 파일이 바뀌면 관제 시험도 다시 돌게 turbo.json의 시험 입력에 들어 있다.
 import { register } from 'node:module';
 import { createElement } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { API, open } from '../../../../partner/src/shared/lib/render.test.harness.mjs';
 
@@ -20,7 +21,14 @@ globalThis.__PREVIEW__ = false;
 globalThis.__OPS_API_ORIGIN__ = API;
 globalThis.__CONSOLE_BUILD__ = 'mf';
 globalThis.__CONSOLE_TURNSTILE_SITEKEY__ = '0x4AAAAAAA-test';
-globalThis.__CONSOLE_ENV__ ??= '';
+globalThis.__CONSOLE_ENV__ ??= 'local';
+
+/** 앱이 쓰는 캐시(문서에 하나)를 새 문서처럼 비워 준다 */
+export async function freshQueryClient() {
+  const { queryClient } = await import(`${CONSOLE}shared/api/query-client.ts`);
+  queryClient.clear();
+  return queryClient;
+}
 
 /** 관제 화면 하나를 연다. module은 apps/console-host/src 기준 경로, wide는 데스크톱이고 거짓이면 휴대폰이다 */
 export async function openConsolePage(t, { server, module, name, url, wide = true }) {
@@ -32,7 +40,7 @@ export async function openConsolePage(t, { server, module, name, url, wide = tru
     wide,
     screen: async () => {
       const { [name]: Page } = await import(`${CONSOLE}${module}`);
-      return createElement(MemoryRouter, { initialEntries: [url] }, createElement(Page));
+      return createElement(QueryClientProvider, { client: await freshQueryClient() }, createElement(MemoryRouter, { initialEntries: [url] }, createElement(Page)));
     },
   });
 }

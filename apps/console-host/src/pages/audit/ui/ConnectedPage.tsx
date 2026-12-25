@@ -7,6 +7,7 @@ import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ensureConsoleApi } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import {
   auditRowsOf,
@@ -155,9 +156,7 @@ export function ConnectedPage() {
     if (!ensureConsoleApi()) return;
     void (async () => {
       try {
-        const ops = await import('@peaket/api-client/endpoints/ops');
-        const r = await ops.getMyOpsAuthSession();
-        const got = text(rawOf(r.data).role);
+        const got = (await readOpsSession()).role;
         if (alive) setRole(got === 'commander' || got === 'operator' ? got : 'viewer');
       } catch {
         if (alive) setRole('viewer');

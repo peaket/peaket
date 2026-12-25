@@ -1,6 +1,7 @@
 // 관제 셸 경로(CMP-065 console). 위 상태 바·역할별 내비·탭 막대는 호스트 상태(useHost)에서 그리고, 화면은 <Outlet />에 늦게 싣는다.
 // 화면 덩어리를 받지 못해도 셸은 그대로 두고 그 자리만 오류 카드로 바꾼다(router.tsx의 ScreenError, d5 §3.3).
 import { useEffect, useRef, useState } from 'react';
+import { confirmIdentity, endSessionInEveryTab } from '@peaket/api-client/query/session';
 import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from 'react-router';
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
 import { MY_APPROVALS_HREF } from '@/entities/command';
@@ -14,7 +15,8 @@ import { KstClock } from '@/shared/ui/KstClock';
 import { useShellUi } from '@/shared/model/shell';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
 import { opsApiAvailable } from '@/shared/api';
-import { endOpsSession, fetchOpsSession } from '@/shared/api/session';
+import { endOpsSession } from '@/shared/api/session';
+import { useOpsSession } from '@/shared/api/session-query';
 import { startLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -44,7 +46,9 @@ export function ConsoleLayout() {
   const [sessionChecked, setSessionChecked] = useState(() => previewState || !opsApiAvailable());
   // 세션을 읽지 못했다(네트워크·서버 오류). 셸은 열되 누구인지 지어내지 않고 [다시 확인]을 보인다
   const [sessionFailed, setSessionFailed] = useState(false);
-  const [sessionTry, setSessionTry] = useState(0);
+  // 로그아웃하는 중에는 세션을 다시 묻지 않는다(끝낸 세션의 401이 이동과 겹치지 않게)
+  const [leaving, setLeaving] = useState(false);
+  const { result: sessionResult, retry: retrySession } = useOpsSession({ enabled: !previewState && opsApiAvailable() && !leaving });
 
   // ?role=·?designation=으로 역할·지정을 바꿔 보는 것은 미리보기 보드에서만이다. 실제 경로의 역할은 서버 세션이 정한다.
   const setRole = useHostStore((s) => s.setRole);
@@ -69,47 +73,47 @@ export function ConsoleLayout() {
   useEffect(() => {
     if (previewState || !opsApiAvailable()) {
       setSessionChecked(true);
-      return undefined;
+      return;
     }
-    setSessionChecked(false);
-    let alive = true;
-    void (async () => {
-      const r = await fetchOpsSession();
-      if (!alive) return;
-      setSessionFailed(r.kind === 'error');
-      if (r.kind === 'session') {
-        const known = useHostStore.getState().session?.email ?? '';
-        const op = operatorOfSession(r.session, known);
-        if (!op) {
-          // 파트너 역할처럼 관제 콘솔 역할이 아닌 세션은 셸을 그리지 않고 역할 없음 카드로 보낸다
-          setSession(null);
-          setSessionChecked(false);
-          navigate('/login?notice=no-role', { replace: true });
-          return;
-        }
-        setSession(op);
-        if (isRole(r.session.role)) setRole(r.session.role);
-        setSessionChecked(true);
-        return;
-      }
-      if (r.kind === 'unauthorized') {
+    if (leaving) return;
+    if (!sessionResult) {
+      setSessionChecked(false);
+      return;
+    }
+    setSessionFailed(sessionResult.kind === 'error');
+    if (sessionResult.kind === 'session') {
+      const { session } = sessionResult;
+      const known = useHostStore.getState().session?.email ?? '';
+      const op = operatorOfSession(session, known);
+      if (!op) {
+        // 파트너 역할처럼 관제 콘솔 역할이 아닌 세션은 셸을 그리지 않고 역할 없음 카드로 보낸다
         setSession(null);
         setSessionChecked(false);
-        navigate('/login', { replace: true });
+        navigate('/login?notice=no-role', { replace: true });
         return;
       }
+      confirmIdentity(JSON.stringify([session.adminAccountId, session.role, session.designations]));
+      setSession(op);
+      if (isRole(session.role)) setRole(session.role);
       setSessionChecked(true);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [previewState, navigate, setRole, setSession, sessionTry]);
+      return;
+    }
+    if (sessionResult.kind === 'unauthorized') {
+      setSession(null);
+      setSessionChecked(false);
+      navigate('/login', { replace: true });
+      return;
+    }
+    setSessionChecked(true);
+  }, [previewState, navigate, setRole, setSession, sessionResult, leaving]);
 
   // 로그아웃: 서버 세션을 끝내고(쿠키 만료) 화면을 로그인으로 보낸다. 서버가 답하지 않아도 이동한다
   const logout = () => {
+    setLeaving(true);
     void (async () => {
       clearUiPrefs();
       await endOpsSession();
+      endSessionInEveryTab();
       setSession(null);
       navigate('/login');
     })();
@@ -241,7 +245,7 @@ export function ConsoleLayout() {
                   <span className="banner-title">로그인한 계정을 확인하지 못했습니다</span>
                   역할을 몰라 메뉴를 가장 좁게 보입니다. 다시 확인하면 원래 메뉴로 돌아옵니다.
                 </div>
-                <button className="btn btn-outline btn-sm" type="button" onClick={() => setSessionTry((n) => n + 1)}>
+                <button className="btn btn-outline btn-sm" type="button" onClick={retrySession}>
                   다시 확인
                 </button>
               </div>

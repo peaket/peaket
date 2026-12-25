@@ -5,8 +5,9 @@
 // 쓰기 머리: 역할 변경 PUT은 If-Match(상세 응답 ETag)와 X-Reauth-Token(act PERMISSION_CHANGE), 초대 POST는 X-Reauth-Token과
 // Idempotency-Key를 쓰고, 세션 강제 종료 DELETE는 둘 다 쓰지 않는다(계약 그대로, guidelines §7·§12).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ensureConsoleApi } from '@/shared/api';
-import { fetchOpsSession } from '@/shared/api/session';
+import { opsApiAvailable } from '@/shared/api';
+import type { OpsSessionResult } from '@/shared/api/session';
+import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
 import { createAccountActions, type ActionResult } from '../model/account-actions';
@@ -48,6 +49,15 @@ import { RoleDialog } from './RoleDialog';
 type Access = 'checking' | 'ok' | 'config' | 'login' | 'denied' | 'error';
 type List = { kind: 'loading' } | { kind: 'ready'; rows: AccountRow[]; nextCursor: string | null } | { kind: 'error'; message: string };
 
+/** 이 화면을 쓸 수 있는가. 권한 밖이면 관리 계정 API를 부르지 않는다 */
+function accessOf(session: OpsSessionResult | null): Access {
+  if (!opsApiAvailable()) return 'config';
+  if (!session) return 'checking';
+  if (session.kind === 'unauthorized') return 'login';
+  if (session.kind === 'error') return 'error';
+  return canUseAccounts(session.session.role) ? 'ok' : 'denied';
+}
+
 const resultMessage = (out: ActionResult<unknown>): string => {
   switch (out.kind) {
     case 'problem':
@@ -67,9 +77,10 @@ const resultMessage = (out: ActionResult<unknown>): string => {
 
 export function ConnectedPage() {
   const layout = useLayout();
-  const [access, setAccess] = useState<Access>('checking');
-  const [accessError, setAccessError] = useState<string | null>(null);
-  const [actor, setActor] = useState<{ accountId: string; role: string } | null>(null);
+  const { result: session } = useOpsSession();
+  const access = accessOf(session);
+  const accessError = session?.kind === 'error' ? accountProblem({ status: session.status, type: session.type }) : null;
+  const actor = useMemo(() => (session?.kind === 'session' ? { accountId: session.session.adminAccountId, role: session.session.role } : null), [session]);
   const [tab, setTab] = useState<AccountGroup>('OPS');
   const [status, setStatus] = useState<'ALL' | AccountStatus>('ALL');
   const [list, setList] = useState<List>({ kind: 'loading' });
@@ -133,40 +144,16 @@ export function ConnectedPage() {
     [actor, askReauth],
   );
 
-  // 1) 내 세션·역할. 로그인·권한 밖이면 API를 더 부르지 않는다
-  useEffect(() => {
-    if (!ensureConsoleApi()) {
-      setAccess('config');
-      return;
-    }
-    let alive = true;
-    void (async () => {
-      const s = await fetchOpsSession();
-      if (!alive) return;
-      if (s.kind === 'unauthorized') {
-        setAccess('login');
-        return;
-      }
-      if (s.kind !== 'session') {
-        setAccess('error');
-        setAccessError(accountProblem({ status: s.status, type: s.type }));
-        return;
-      }
-      setActor({ accountId: s.session.adminAccountId, role: s.session.role });
-      if (!canUseAccounts(s.session.role)) {
-        setAccess('denied');
-        return;
-      }
-      setAccess('ok');
-    })();
-    return () => {
-      alive = false;
+  // 화면을 떠나면 기다리던 재인증을 취소로 끝낸다
+  useEffect(
+    () => () => {
       reauthResolve.current?.(null);
       clearTimeout(toastTimer.current);
-    };
-  }, []);
+    },
+    [],
+  );
 
-  // 2) 초대·파트너 탭에 쓸 파트너사 이름. 실패해도 화면은 ID로 계속 쓴다
+  // 1) 초대·파트너 탭에 쓸 파트너사 이름. 실패해도 화면은 ID로 계속 쓴다
   useEffect(() => {
     if (access !== 'ok' || promotersLoaded) return;
     let alive = true;
@@ -182,7 +169,7 @@ export function ConnectedPage() {
     };
   }, [access, promotersLoaded, notify]);
 
-  // 3) 목록. group은 계약의 필수 쿼리이고, 검색(q)은 계약에 없어 보내지 않는다
+  // 2) 목록. group은 계약의 필수 쿼리이고, 검색(q)은 계약에 없어 보내지 않는다
   useEffect(() => {
     if (access !== 'ok') return;
     let alive = true;
@@ -190,10 +177,7 @@ export function ConnectedPage() {
     void (async () => {
       const r = await loadAccounts({ group: tab, ...(status === 'ALL' ? {} : { status }), limit: 50 });
       if (!alive) return;
-      if (r.kind === 'config') {
-        setAccess('config');
-        return;
-      }
+      if (r.kind === 'config') return;
       if (r.kind === 'problem') {
         setList({ kind: 'error', message: r.message });
         return;
@@ -206,7 +190,7 @@ export function ConnectedPage() {
     };
   }, [access, tab, status, reloadKey]);
 
-  // 4) 고른 계정의 상세·세션·권한 이력
+  // 3) 고른 계정의 상세·세션·권한 이력
   useEffect(() => {
     if (access !== 'ok' || !selectedId) {
       setDetail(null);
@@ -225,10 +209,7 @@ export function ConnectedPage() {
     void (async () => {
       const [d, h] = await Promise.all([loadAccountDetail(selectedId), loadPermissionChanges(selectedId)]);
       if (!alive) return;
-      if (d.kind === 'config' || h.kind === 'config') {
-        setAccess('config');
-        return;
-      }
+      if (d.kind === 'config' || h.kind === 'config') return;
       if (d.kind === 'problem') {
         setDetail(null);
         setDetailState('error');

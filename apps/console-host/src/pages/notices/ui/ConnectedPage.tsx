@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { useGridColumns, useLayout } from '@/shared/lib/layout';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import { homeLayoutView, type HomeLayoutView } from '../model/home-layout';
@@ -72,9 +73,7 @@ export function ConnectedPage() {
     let alive = true;
     void (async () => {
       try {
-        const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
-        const r = await getMyOpsAuthSession();
-        const got = (r.data as { role?: string }).role;
+        const got = (await readOpsSession()).role;
         if (alive) setRole(got === 'commander' || got === 'operator' ? got : 'viewer');
       } catch {
         if (alive) setRole('viewer');

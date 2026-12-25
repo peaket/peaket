@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { restrictionApproveBody, restrictionDecisionOf, restrictionErrorOf, restrictionRejectIssue, restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
 import { paymentOpsActionsOf, paymentToolProblemOf } from '../model/payment-tools';
@@ -105,10 +106,8 @@ export function ConnectedPage() {
     setBrief(null);
     setBriefState('idle');
     try {
-      const { getMyOpsAuthSession } = await ops();
-      const session = await getMyOpsAuthSession();
-      const me = session.data as { adminAccountId?: string; role?: string };
-      setActor(me.adminAccountId && me.role ? { accountId: me.adminAccountId, role: me.role } : null);
+      const me = await readOpsSession();
+      setActor(me.adminAccountId ? { accountId: me.adminAccountId, role: me.role } : null);
       if (approvalId) {
         const { getOpsApprovalRequest } = await ops();
         const one = await getOpsApprovalRequest(approvalId);

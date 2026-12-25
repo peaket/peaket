@@ -186,7 +186,7 @@ test('CON-APR ② 계약 카드의 승인 부품은 CS·viewer·operator에게 �
 
 test('CON-APR ⑥ 카드는 실제 승인 경로로만 나가고 SCR-046 화면에 붙는다', () => {
   const card = readFileSync(new URL('../ui/ContractApprovalCard.tsx', import.meta.url), 'utf8');
-  for (const name of ['listOpsApprovalRequests', 'createOpsApprovalRequestApproval', 'createOpsApprovalRequestRejection', 'getMyOpsAuthSession', 'cardActionsOf', 'x-reauth-token', 'ReauthDialog']) {
+  for (const name of ['listOpsApprovalRequests', 'createOpsApprovalRequestApproval', 'createOpsApprovalRequestRejection', 'readOpsSession()', 'cardActionsOf', 'x-reauth-token', 'ReauthDialog']) {
     assert.ok(card.includes(name), `${name} 배선이 없다`);
   }
   // 요청자의 계정을 '나'로 넘기지 않는다(IR-01)
@@ -202,7 +202,7 @@ test('CON-APR ⑥ 카드는 실제 승인 경로로만 나가고 SCR-046 화면�
   assert.match(page, /<ContractApprovalCard \/>/);
   // 실제 연결 화면(운영 경로)도 계약 값을 읽어 재인증 승인·반려를 같은 길로 보낸다(AC-07·AC-08)
   const connected = readFileSync(new URL('../ui/ConnectedPage.tsx', import.meta.url), 'utf8');
-  for (const name of ['getMyOpsAuthSession', 'cardActionsOf', 'contractActions', 'ContractApprovalActions', 'ReauthDialog', 'X-Reauth-Token', 'decisionFailureOf']) {
+  for (const name of ['readOpsSession()', 'cardActionsOf', 'contractActions', 'ContractApprovalActions', 'ReauthDialog', 'X-Reauth-Token', 'decisionFailureOf']) {
     assert.ok(connected.includes(name), `${name} 배선이 없다`);
   }
   assert.match(connected, /CONTRACT_TERMS_CHANGE/);

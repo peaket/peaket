@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ApprovalRequest } from '@peaket/api-client/model';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, contractTermsOf, decisionFailureOf, isContractApproval, rejectionBodyOf, sessionOf, type AdminSessionLike } from '../model/contract-approval';
 import { ContractApprovalActions } from './ContractApprovalActions';
 
@@ -33,9 +34,9 @@ export function ContractApprovalCard() {
       // 세션을 못 읽어도 목록은 보인다(승인 자격만 서버 canApprove로 판정한다)
       const [res, me] = await Promise.all([
         ops.listOpsApprovalRequests({ kind: ['CONTRACT_TERMS_CHANGE'], status: ['PENDING_APPROVAL'], limit: 100 }),
-        ops.getMyOpsAuthSession().catch(() => null),
+        readOpsSession().catch(() => null),
       ]);
-      setSession(me ? sessionOf(me.data) : null);
+      setSession(sessionOf(me));
       const items = (res.data.items as ApprovalRequest[] | undefined)?.filter(isContractApproval) ?? [];
       setLoad({ kind: 'ready', items });
       setSelectedId((prev) => (prev && items.some((a) => a.approvalId === prev) ? prev : (items[0]?.approvalId ?? null)));

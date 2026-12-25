@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { OpsNotificationTemplate, OpsNotificationTemplateDetail } from '@peaket/api-client/model';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { createNotificationTemplateActions, type ActionResult } from '../model/actions';
 import { notificationProblem, type NotificationLayout, type NotificationRole } from '../model/notification-templates';
@@ -56,12 +57,10 @@ export function ConnectedPage() {
     let alive = true;
     void (async () => {
       try {
-        const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
-        const r = await getMyOpsAuthSession();
-        const data = r.data as { role?: string; adminAccountId?: string };
+        const data = await readOpsSession();
         if (alive) {
           setRole(roleOf(data.role));
-          setAccountId(data.adminAccountId ?? null);
+          setAccountId(data.adminAccountId || null);
         }
       } catch {
         if (alive) setRole('viewer');

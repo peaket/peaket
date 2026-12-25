@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import {
   appealOutcomeLabel,
   approvalReasonError,
@@ -57,13 +58,9 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
     }
     setScreen((s) => (s === 'ready' ? s : 'loading'));
     try {
-      const [{ listOpsApprovalRequests, getOpsApprovalRequest, getMyOpsAuthSession }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const session = (await getMyOpsAuthSession()).data as unknown as { adminAccountId?: string; role?: string; designations?: string[] };
-      setMe({
-        accountId: typeof session.adminAccountId === 'string' ? session.adminAccountId : '',
-        role: typeof session.role === 'string' ? session.role : '',
-        designations: Array.isArray(session.designations) ? session.designations.map(String) : [],
-      });
+      const { listOpsApprovalRequests, getOpsApprovalRequest } = await import('@peaket/api-client/endpoints/ops');
+      const session = await readOpsSession();
+      setMe({ accountId: session.adminAccountId, role: session.role, designations: session.designations });
       const list = await listOpsApprovalRequests({ status: FRAUD_APPROVAL_LIST_STATUSES, limit: 100 });
       setItems(list.data.items as unknown as Record<string, unknown>[]);
       if (approvalId) {

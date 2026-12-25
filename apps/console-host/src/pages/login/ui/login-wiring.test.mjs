@@ -26,19 +26,19 @@ test('SCR-028 로그인 연결 화면은 계약의 두 단계와 세션 읽기�
 
 test('SCR-028 내 계정 연결 화면은 서버 세션을 읽어 호스트 저장소에 넣고, 401이면 로그인으로 보낸다', () => {
   const screen = READ('./ConnectedMe.tsx');
-  assert.ok(screen.includes('fetchOpsSession'));
+  assert.ok(screen.includes('useOpsSession()'));
   assert.ok(screen.includes('setSession'));
   assert.ok(screen.includes('operatorOfSession'));
   assert.ok(screen.includes('notice=expired'), '401은 세션이 끝난 안내로 로그인에 보낸다');
   const model = READ('../model/login.ts');
   assert.ok(model.includes("from '@/shared/api'"), '생성 클라이언트를 공용 클라이언트로 꽂는다');
   assert.ok(model.includes('createOpsAuthSession'));
-  assert.ok(model.includes('fetchOpsSession'));
+  assert.ok(model.includes('await readNewOpsSession()'), '로그인 직후에는 늘 새로 읽는다');
 });
 
 test('SCR-028 셸은 서버 세션을 읽어 이름·역할을 채우고, ?role=은 미리보기에서만 적용한다', () => {
   const layout = READ('../../../app/layout/ConsoleLayout.tsx');
-  assert.ok(layout.includes('fetchOpsSession'));
+  assert.ok(layout.includes('useOpsSession('));
   assert.ok(layout.includes('operatorOfSession'));
   assert.ok(layout.includes('endOpsSession'), '로그아웃은 서버 세션을 끝낸다');
   assert.match(layout, /if \(!previewState\) return;[\s\S]{0,200}setSession\(null\);[\s\S]{0,80}if \(isRole\(roleParam\)\)/, '역할 주소 덮어쓰기는 미리보기에서만');

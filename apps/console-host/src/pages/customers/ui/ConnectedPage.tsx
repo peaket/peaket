@@ -5,6 +5,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { ensureConsoleApi } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
   caseKindLabel,
@@ -100,9 +101,7 @@ export function ConnectedPage() {
     }
     void (async () => {
       try {
-        const { getMyOpsAuthSession } = await ops();
-        const raw = (await getMyOpsAuthSession()).data as Record<string, unknown>;
-        if (typeof raw.role === 'string') setRole(raw.role);
+        setRole((await readOpsSession()).role);
       } catch {
         setRole('');
       }

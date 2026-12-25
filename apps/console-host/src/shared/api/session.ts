@@ -1,5 +1,5 @@
 // 관제 세션 읽기·끝내기(GET·DELETE /v1/ops/auth/sessions/me, openapi AdminSessionSelf, FR-028, ADR-0171 결정 7).
-// 화면(셸·로그인·내 계정)은 이 함수로만 세션을 얻는다. 토큰은 __Host-peaket_ops_at 쿠키로만 오고 본문에 없으며,
+// 화면은 session-query.ts로만 세션을 얻는다. 토큰은 __Host-peaket_ops_at 쿠키로만 오고 본문에 없으며,
 // 이 파일은 값을 저장소(localStorage·sessionStorage)에 쓰지 않는다(docs/frontend.md §4.1, ASVS 3.3.4).
 // 서버 모양을 여기서 확인하고 화면 상태(보드 이름)로 옮기는 일은 pages/login/model/login.ts가 한다.
 import { ensureConsoleApi } from './index';
@@ -28,31 +28,30 @@ const failureOf = (e: unknown): { status: number; type: string } => {
   return { status, type: typeof p.type === 'string' ? p.type : status === 0 ? 'network' : `http-${status}` };
 };
 
-/** 내 관리 세션(역할·표시 이름·살아 있는 지정). 401이면 unauthorized(쿠키 없음·만료·끝난 세션) */
-export async function fetchOpsSession(): Promise<OpsSessionResult> {
-  if (!ensureConsoleApi()) return { kind: 'error', status: 0, type: 'config' };
-  try {
-    const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
-    const r = await getMyOpsAuthSession();
-    const raw: unknown = r.data;
-    if (typeof raw !== 'object' || raw === null) return { kind: 'error', status: r.status, type: 'invalid-session' };
-    const v = raw as Record<string, unknown>;
-    const role = text(v.role);
-    if (role === '') return { kind: 'error', status: r.status, type: 'invalid-session' };
-    return {
-      kind: 'session',
-      session: {
-        adminAccountId: text(v.adminAccountId),
-        role,
-        displayName: typeof v.displayName === 'string' ? v.displayName : null,
-        designations: names(v.designations),
-      },
-    };
-  } catch (e) {
-    const f = failureOf(e);
-    if (f.status === 401) return { kind: 'unauthorized' };
-    return { kind: 'error', ...f };
-  }
+/**
+ * 내 관리 세션(역할·표시 이름·살아 있는 지정)을 서버에 묻는다. 실패는 던지고, 화면은 opsSessionFailureOf로 읽는다.
+ * 화면은 이 함수를 바로 부르지 않고 session-query.ts의 캐시를 거친다(같은 때 여러 화면이 읽어도 요청은 한 번)
+ */
+export async function requestOpsSession(): Promise<OpsSessionSelf> {
+  if (!ensureConsoleApi()) throw Object.assign(new Error('관제 API 주소가 없다'), { status: 0, type: 'config' });
+  const { getMyOpsAuthSession } = await import('@peaket/api-client/endpoints/ops');
+  const r = await getMyOpsAuthSession();
+  const raw: unknown = r.data;
+  const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const role = text(v.role);
+  if (role === '') throw Object.assign(new Error('세션 답의 모양이 다르다'), { status: r.status, type: 'invalid-session' });
+  return {
+    adminAccountId: text(v.adminAccountId),
+    role,
+    displayName: typeof v.displayName === 'string' ? v.displayName : null,
+    designations: names(v.designations),
+  };
+}
+
+/** 세션을 읽지 못한 까닭. 401이면 unauthorized(쿠키 없음·만료·끝난 세션) */
+export function opsSessionFailureOf(e: unknown): Exclude<OpsSessionResult, { kind: 'session' }> {
+  const failure = failureOf(e);
+  return failure.status === 401 ? { kind: 'unauthorized' } : { kind: 'error', ...failure };
 }
 
 /**

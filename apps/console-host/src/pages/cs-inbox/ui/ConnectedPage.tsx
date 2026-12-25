@@ -9,6 +9,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEff
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { abuseAppealPanelOf, abuseFlagPanelOf, approvalTargetOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
 import {
@@ -224,8 +225,7 @@ export function ConnectedPage() {
     }
     void (async () => {
       try {
-        const { getMyOpsAuthSession } = await ops();
-        const s = meOf((await getMyOpsAuthSession()).data);
+        const s = meOf(await readOpsSession());
         setMe(s);
         if (s?.role === 'viewer') setViewer(true);
       } catch {

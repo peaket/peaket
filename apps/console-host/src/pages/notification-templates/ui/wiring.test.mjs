@@ -43,7 +43,7 @@ test('N-T37 ⑥ 연결 화면은 계약의 8경로만 부르고, 재인증이 �
   ]) {
     assert.match(connected + read('../model/actions.ts'), new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
-  assert.match(connected, /getMyOpsAuthSession/);
+  assert.match(connected, /await readOpsSession\(\)/);
   assert.match(connected, /useParams/);
   assert.match(connected, /navigate\(`\/notifications\/templates\/\$\{id\}`\)/);
   assert.match(connected, /useLayout/);

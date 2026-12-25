@@ -57,11 +57,11 @@ test('화면은 생성 호출 여섯과 세션 읽기만 쓰고 fetch를 만들�
     'createOpsApprovalRequestApproval',
     'createOpsApprovalRequestRejection',
     'createOpsApprovalRequestWithdrawal',
-    'getMyOpsAuthSession',
     'getOpsApprovalRequest',
     'getOpsSettlementApprovalBrief',
     'listOpsApprovalRequests',
   ]);
+  assert.match(connected, /await readOpsSession\(\)/);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);

@@ -11,6 +11,7 @@ import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { ensureConsoleApi } from '@/shared/api';
+import { readOpsSession } from '@/shared/api/session-query';
 import { isDemoBuild } from '@/shared/lib/demo-build';
 import { useLayout } from '@/shared/lib/layout';
 import {
@@ -99,12 +100,10 @@ export function ConnectedPage() {
     let alive = true;
     void (async () => {
       try {
-        const ops = await import('@peaket/api-client/endpoints/ops');
-        const r = await ops.getMyOpsAuthSession();
-        const got = text(obj(r.data).role);
+        const { role: got, adminAccountId } = await readOpsSession();
         if (alive) {
           setRole(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'].includes(got) ? got : 'viewer');
-          setMyAccountId(text(obj(r.data).adminAccountId) || undefined);
+          setMyAccountId(adminAccountId || undefined);
         }
       } catch {
         if (alive) setRole('viewer');

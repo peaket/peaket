@@ -217,7 +217,7 @@ test('F-03-7 T19-3 실제 경로는 연결 화면을, 미리보기 ?state=는 �
 
 test('F-03-7 T19-4 법정 조치 연결 화면은 계약의 목록·상세·쓰기 함수와 재인증을 실제로 가져온다', () => {
   const page = READ('../ui/ConnectedPage.tsx');
-  for (const name of ['listOpsComplianceNotices', 'getOpsComplianceNotice', 'listOpsComplianceDataRequests', 'createOpsComplianceDataRequestExtractionRequest', 'createOpsComplianceDataRequestApproval', 'listOpsComplianceIncidents', 'createOpsComplianceIncidentDetermination', 'listOpsComplianceAccessReviews', 'createOpsComplianceAccessFindingResolution', 'getMyOpsAuthSession']) {
+  for (const name of ['listOpsComplianceNotices', 'getOpsComplianceNotice', 'listOpsComplianceDataRequests', 'createOpsComplianceDataRequestExtractionRequest', 'createOpsComplianceDataRequestApproval', 'listOpsComplianceIncidents', 'createOpsComplianceIncidentDetermination', 'listOpsComplianceAccessReviews', 'createOpsComplianceAccessFindingResolution', 'readOpsSession()']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
 });

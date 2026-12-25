@@ -7,7 +7,8 @@
 import type { Operator } from '@/entities/operator';
 import { operatorOfSession } from '@/entities/operator';
 import { ensureConsoleApi } from '@/shared/api';
-import { fetchOpsSession } from '@/shared/api/session';
+import { endSessionInEveryTab } from '@peaket/api-client/query/session';
+import { readNewOpsSession } from '@/shared/api/session-query';
 import type { LoginState } from '../states';
 
 /** 실패를 그릴 화면 상태(보드 SCR-028의 상태 이름)와 우리 문구 */
@@ -164,7 +165,9 @@ export async function submitTotp(input: { loginStep: string; code: string }): Pr
 export async function completeLogin(input: { loginStep: string; code: string; email: string }, io: LoginIo): Promise<{ kind: 'done' } | LoginFailure> {
   const second = await submitTotp({ loginStep: input.loginStep, code: input.code });
   if (second.kind === 'fail') return second;
-  const me = await fetchOpsSession();
+  // 앞 세션에서 받아 둔 값을 버린다(다른 탭도). 다른 사람의 값이 새 화면에 보이지 않게
+  endSessionInEveryTab();
+  const me = await readNewOpsSession();
   if (me.kind === 'unauthorized') {
     io.setSession(null);
     return fail('유휴 만료', MESSAGE.ended, 401, 'session-ended');

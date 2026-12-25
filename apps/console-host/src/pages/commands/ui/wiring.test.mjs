@@ -18,7 +18,7 @@ test('F-03-7 T27-1 실제 경로는 연결 화면을, ?state= 미리보기는 �
 
 test('F-03-7 T27-2 연결 화면은 서버 세션·명령 원장·사후 검토·그 밖의 명령을 실제 함수로 잇는다', () => {
   const page = READ('./ConnectedPage.tsx');
-  for (const name of ['getMyOpsAuthSession', 'createPostReviewActions', 'PostReviewDialog', 'MoreCommands', 'onDryRun', 'submissionFor']) {
+  for (const name of ['readOpsSession()', 'createPostReviewActions', 'PostReviewDialog', 'MoreCommands', 'onDryRun', 'submissionFor']) {
     assert.ok(page.includes(name), `${name}이 없다`);
   }
   const formActions = READ('../model/command-actions.ts');

@@ -144,5 +144,5 @@ test('F-03-7 T19-2 감사 연결 화면은 명령 원장·체크포인트·검�
   for (const name of ['listOpsCommands', 'listOpsAuditCheckpoints', 'getOpsAuditCheckpointVerification', 'createOpsAuditVerificationBundle', 'getOpsCommand']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
-  assert.ok(page.includes('getMyOpsAuthSession'), '역할을 서버 세션에서 읽는다');
+  assert.ok(page.includes('readOpsSession()'), '역할을 서버 세션에서 읽는다');
 });

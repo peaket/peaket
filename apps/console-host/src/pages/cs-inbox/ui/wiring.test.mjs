@@ -33,7 +33,8 @@ test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열하나(목록·상�
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsApprovalRequests', 'listOpsCases', 'putOpsCaseInquiryHold', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getOpsCase', 'getOpsReview', 'listOpsApprovalRequests', 'listOpsCases', 'putOpsCaseInquiryHold', 'updateOpsCase']);
+  assert.match(connected, /await readOpsSession\(\)/);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
