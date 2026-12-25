@@ -11,7 +11,7 @@ import { readServerStateBaseline, serverStateConfigs } from './server-state.mjs'
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 /** 기준선에 남은 개수의 합. 화면을 옮길 때마다 줄인다. 늘리지 않는다 */
-const BASELINE_MAX = 109;
+const BASELINE_MAX = 27;
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'server-state-')));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
