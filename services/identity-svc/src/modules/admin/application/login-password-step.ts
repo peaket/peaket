@@ -6,7 +6,7 @@ import { isIP } from 'node:net';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { type AccountLoginState, accountNeedsHumanCheck, activeLock, type NoticeKind, onPasswordFailure, pairLockMsOf, pairLockUntilOf, secondsUntil } from '../domain/login-rules.js';
+import { type AccountLoginState, accountNeedsHumanCheck, activeLock, type NoticeKind, onPasswordFailure, ownerJustVerified, pairLockMsOf, pairLockUntilOf, secondsUntil } from '../domain/login-rules.js';
 import {
   ADMIN_LOGIN_SIGNALS,
   ADMIN_LOGIN_STORE,
@@ -214,7 +214,8 @@ export class LoginPasswordStep {
     const peek = await this.counters.peek({ subject: c.subject, pair: c.pair, ipHash: c.ipHash, now });
     const state: AccountLoginState = account ? account.state : await this.counters.ghostState(c.ghostKey, now);
     // ① 사람 확인(§2.3, 이번 시도 전의 값)
-    if (accountNeedsHumanCheck(state, now, this.cfg) || peek.accountAlert || peek.sourceAlert || peek.globalAlert) {
+    // 방금 메일 링크와 인증 앱 코드로 본인을 확인한 계정에는 묻지 않는다. 도구에 동의하지 않은 사람이 로그인할 길이다(ADR-0590 결정 3)
+    if (!ownerJustVerified(state, now) && (accountNeedsHumanCheck(state, now, this.cfg) || peek.accountAlert || peek.sourceAlert || peek.globalAlert)) {
       if (!c.i.humanCheckToken) return this.#humanRequired(c.i.aud);
       if (verifyToken) {
         const v = await this.human.verify(c.i.humanCheckToken, { aud: c.i.aud });
@@ -302,7 +303,7 @@ export class LoginPasswordStep {
     const lockedUntil = Math.max(accountLock?.kind === 'TIMED' ? accountLock.until : 0, rec.pairLockedUntil ?? 0);
     if (lockedUntil > now) return { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(lockedUntil, now) };
     const remainingAttempts = Math.max(0, Math.min(this.cfg.lockAfterFailures - next.failedAttempts, this.cfg.pairLockAfterFailures - rec.pairFailures));
-    const humanCheckRequired = accountNeedsHumanCheck(next, now, this.cfg) || rec.newAccountAlert || rec.newSourceAlert || rec.newGlobalAlert || (await this.#alertsActive(target, pair, ipHash, now));
+    const humanCheckRequired = !ownerJustVerified(next, now) && (accountNeedsHumanCheck(next, now, this.cfg) || rec.newAccountAlert || rec.newSourceAlert || rec.newGlobalAlert || (await this.#alertsActive(target, pair, ipHash, now)));
     return { kind: 'FAILED', remainingAttempts, humanCheckRequired };
   }
 

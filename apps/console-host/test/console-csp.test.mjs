@@ -18,6 +18,13 @@ async function headOf(env, path) {
   }
 }
 
+test('ADR-0590 [ASVS v5.0.0-3.4.3] 사람 확인 출처는 로그인 문서에만 열린다(로그인한 뒤의 화면과 잠금 풀기 화면에는 없다)', async () => {
+  const login = directives((await headOf({}, '/login'))['content-security-policy']);
+  assert.deepEqual([login['script-src'], login['frame-src']], [["'self'", 'https://challenges.cloudflare.com'], ['https://challenges.cloudflare.com']]);
+  assert.deepEqual(login['connect-src'], ["'self'", 'https://ops-api.peaket.example']);
+  for (const path of ['/dashboard', '/unlock', '/login/x']) assert.doesNotMatch((await headOf({}, path))['content-security-policy'], /cloudflare/, path);
+});
+
 test('F-03-1 T14 [ASVS v5.0.0-3.4.3] 관제 CSP connect-src는 \'self\'와 ops-api뿐이고 wss·ws·Grafana 프레임 출처가 없다(운영 기본값과 로컬 출처)', async () => {
   for (const [env, opsApi] of [
     [{}, 'https://ops-api.peaket.example'],

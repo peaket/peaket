@@ -32,8 +32,9 @@ export function checkoutScriptOriginCsp(o?: { variants?: readonly CspVariant[] |
 export function staticAssetCsp(connect: readonly string[]): string;
 export function staticAppHeaders(
   app: 'queue-room' | 'console' | 'scanner' | 'forensics',
-  o?: { hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; remotes?: string[] },
+  o?: { hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; remotes?: string[]; variants?: CspVariant[] },
 ): Record<string, string>;
+export function consoleLoginHeaders(o?: { hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; remotes?: string[] }): Record<string, string>;
 export function consoleForensicsHeaders(o?: {
   hashes?: string[];
   origins?: Partial<ProdOrigins> & { identity?: string };

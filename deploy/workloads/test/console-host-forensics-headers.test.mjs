@@ -53,6 +53,16 @@ test('[ASVS v5.0.0-3.4.8] [ASVS v5.0.0-3.5.4] /forensics 응답은 콘솔 묶음
   assert.equal(addHeaders(locationBlock('/'))['content-security-policy'], expected['Content-Security-Policy']);
 });
 
+test('ADR-0590 [ASVS v5.0.0-3.4.3] 로그인 문서만 사람 확인 도구의 출처를 열고, 값은 생성기(consoleLoginHeaders)와 같다', () => {
+  const expected = headers.consoleLoginHeaders({ origins: { opsApi: 'https://ops-api.peaket.example:18444', img: 'https://www.peaket.example:18441' } });
+  const login = addHeaders(locationBlock('= /login'));
+  assert.equal(login['content-security-policy'], expected['Content-Security-Policy']);
+  assert.match(login['content-security-policy'], /challenges\.cloudflare\.com/);
+  assert.equal(login['referrer-policy'], expected['Referrer-Policy']);
+  assert.equal(login['cross-origin-opener-policy'], expected['Cross-Origin-Opener-Policy']);
+  for (const other of ['/', '/forensics']) assert.doesNotMatch(addHeaders(locationBlock(other))['content-security-policy'], /cloudflare/);
+});
+
 test('COEP는 /forensics에만 있고 콘솔·자산 경로에는 없다', () => {
   assert.equal(addHeaders(locationBlock('/'))['cross-origin-embedder-policy'], undefined);
   assert.equal(addHeaders(locationBlock('/assets/'))['cross-origin-embedder-policy'], undefined);

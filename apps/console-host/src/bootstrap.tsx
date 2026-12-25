@@ -5,7 +5,10 @@ import './shared/lib/telemetry/sentry';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
+import { rememberOpenedPath } from './shared/lib/login-document';
 import { router } from './app/router';
+
+rememberOpenedPath();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { activeLock } from '../domain/login-rules.js';
+import { activeLock, canUseUnlockLink } from '../domain/login-rules.js';
 import { ADMIN_MAILER, ADMIN_UNLOCK_STORE, type AdminMailer, type AdminManagementStore, type AdminSecondStepStore, type AdminUnlockStore, ROLES_OF_AUD } from '../domain/ports.js';
 import { ADMIN_AUTH_CONFIG } from './set-admin-password.js';
 
@@ -39,7 +39,8 @@ export class DispatchAdminNotices {
       let link: string | undefined;
       if (n.kind === 'TIMED_LOCK' || n.kind === 'UNLOCK_LINK') {
         // 보낼 때의 잠금을 본다: 이미 풀렸거나 보호 잠금이면 링크를 만들지 않고 닫는다(§3.2 보호 잠금은 해제 링크를 보내지 않는다)
-        if (activeLock(account.state, now)?.kind !== 'TIMED') return 'CLOSE';
+        // 다시 받기(UNLOCK_LINK)는 잠기지 않았어도 사람 확인 대신 본인을 확인하려는 계정에 보낸다(ADR-0590 결정 3)
+        if (n.kind === 'TIMED_LOCK' ? activeLock(account.state, now)?.kind !== 'TIMED' : !canUseUnlockLink(account.state, now)) return 'CLOSE';
         const token = randomBytes(32).toString('base64url');
         await this.store.createUnlockLink({ id: randomUUID(), accountId: account.id, tokenHash: createHash('sha256').update(token).digest(), createdAt: now, expiresAt: now + this.cfg.unlockLinkTtlMs });
         const origin = ROLES_OF_AUD.partner.includes(account.role) ? this.origins.partner : this.origins.ops;

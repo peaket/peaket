@@ -25,6 +25,8 @@ for (const [n, name] of [['⑤', 'local'], ['⑥', 'ci']]) {
     assert.match(url, /^http:\/\/(127\.0\.0\.1|localhost):\d+\/.*siteverify$/);
     const token = `sim.login.${randomUUID()}`;
     assert.partialDeepStrictEqual(await post(url, { secret: 's', response: token }), { success: true, action: 'login', hostname: 'partner.peaket.example' });
+    // 관제 콘솔의 흉내 창(토큰 끝 .console, ADR-0590)은 관제의 hostname으로 답한다
+    assert.partialDeepStrictEqual(await post(url, { secret: 's', response: `sim.login.${randomUUID()}.console` }), { success: true, action: 'login', hostname: 'console.peaket.example' });
     const again = await post(url, { secret: 's', response: token });
     assert.deepEqual([again.success, again['error-codes']], [false, ['timeout-or-duplicate']]);
   });

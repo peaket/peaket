@@ -3,6 +3,8 @@ declare const __PREVIEW__: boolean;
 // 관제 API(gw-ops)와 스캐너 PWA 주소(빌드 때 PEAKET_OPS_API_ORIGIN·PEAKET_SCANNER_ORIGIN으로 바꾼다)
 declare const __OPS_API_ORIGIN__: string;
 declare const __SCANNER_ORIGIN__: string;
+// 로그인 사람 확인(Cloudflare Turnstile)의 공개 사이트 키(빌드 때 PEAKET_CONSOLE_TURNSTILE_SITEKEY). 비면 운영 빌드는 창을 띄우지 못한다
+declare const __CONSOLE_TURNSTILE_SITEKEY__: string;
 // 콘솔 밖 도구 링크(F-03-3, ADR-0067·0371): Grafana·Sentry 주소 틀과 링크로 열어 줄 호스트(쉼표). 빌드 때 PEAKET_CONSOLE_GRAFANA_URL·PEAKET_CONSOLE_SENTRY_URL·PEAKET_CONSOLE_LINK_HOSTS로 바꾼다
 declare const __CONSOLE_GRAFANA_URL__: string;
 declare const __CONSOLE_SENTRY_URL__: string;

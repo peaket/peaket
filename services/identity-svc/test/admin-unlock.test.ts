@@ -50,7 +50,8 @@ async function harness() {
   const mailer = new MemoryAdminMailer();
   const dispatch = new DispatchAdminNotices(store, mailer, ORIGINS, cfg, clock);
   const unlock = new UnlockWithLink(store, counters, cipher, recovery, signals, cfg, clock);
-  const resend = new RequestUnlockLink(store, counters, cfg, clock);
+  const requestLink = new RequestUnlockLink(store, counters, cfg, clock);
+  const resend = { run: (i: { aud: 'partner' | 'ops'; email: string; ip?: string }) => requestLink.run({ ip: '203.0.113.10', ...i }) };
   const { otpauthUri } = await new BeginTotpEnrollment(store, cipher).run({ accountId: PARTNER });
   const seed = base32Decode(new URL(otpauthUri).searchParams.get('secret')!);
   await new ConfirmTotpEnrollment(store, cipher, recovery, clock).run({ accountId: PARTNER, code: totpAt(seed, Math.floor(clock.now() / 30_000)) });
@@ -181,6 +182,56 @@ describe('2단계 보호 잠금(I-T11 ⑤)', () => {
     expect(t.mailer.sent[0]!.link).toBeUndefined();
     t.clock.advance(7 * 24 * H);
     expect(await t.step1.run({ aud: 'partner', email: EMAIL, password: PW, ip: '198.51.100.31', deviceId: 'dev-d', humanCheckToken: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'PROTECT' });
+  });
+});
+
+describe('사람 확인 도구에 동의하지 않은 관리자(ADR-0590 결정 3)', () => {
+  const stepOne = (t: Awaited<ReturnType<typeof harness>>, password: string, ip = '203.0.113.10') => t.step1.run({ aud: 'partner', email: EMAIL, password, ip, deviceId: 'dev-h' });
+
+  test('B-T30 ⑥ 잠기기 전에도 해제 링크를 받고, 링크에서 인증 앱 코드를 넣으면 30분 동안 사람 확인 없이 로그인한다', async () => {
+    const t = await harness();
+    for (let i = 0; i < 3; i++) await stepOne(t, `x${i}`);
+    expect(await stepOne(t, PW)).toEqual({ kind: 'HUMAN_CHECK_REQUIRED' });
+    await t.resend.run({ aud: 'partner', email: EMAIL });
+    await t.dispatch.run();
+    expect(await t.unlock.run({ aud: 'partner', unlockToken: t.lastLinkToken()!, code: t.code() })).toEqual({ kind: 'UNLOCKED' });
+    // 그 사이 틀려도 다섯 번까지는 사람 확인을 다시 묻지 않는다
+    expect(await stepOne(t, 'x')).toMatchObject({ kind: 'FAILED', humanCheckRequired: false });
+    t.clock.advance(29 * M);
+    expect(await stepOne(t, PW)).toMatchObject({ kind: 'PASSED' });
+  });
+
+  test('B-T30 ⑦ 30분이 지나면 다시 묻고, 그 30분에도 다섯 번 틀리면 잠긴다. 링크 없이는 넘어가지 못한다', async () => {
+    const t = await harness();
+    await t.lockOut();
+    await t.dispatch.run();
+    expect(await t.unlock.run({ aud: 'partner', unlockToken: t.lastLinkToken()!, code: t.code() })).toEqual({ kind: 'UNLOCKED' });
+    for (let i = 0; i < 4; i++) expect(await stepOne(t, `y${i}`, '198.51.100.9')).toMatchObject({ kind: 'FAILED', humanCheckRequired: false });
+    expect(await stepOne(t, 'y4', '198.51.100.9')).toMatchObject({ kind: 'LOCKED' });
+    const u = await harness();
+    await u.lockOut();
+    await u.dispatch.run();
+    await u.unlock.run({ aud: 'partner', unlockToken: u.lastLinkToken()!, code: u.code() });
+    u.clock.advance(30 * M);
+    expect(await stepOne(u, PW, '198.51.100.9')).toEqual({ kind: 'HUMAN_CHECK_REQUIRED' });
+  });
+
+  test('B-T30 ⑧ 막히지 않은 계정과 방금 확인한 계정에는 메일을 보내지 않고, 그 답은 늘 같다. 출발지 경보로 막힌 곳에서 부르면 보낸다', async () => {
+    const t = await harness();
+    expect(await t.resend.run({ aud: 'partner', email: EMAIL })).toEqual({ kind: 'ACCEPTED' });
+    await t.dispatch.run();
+    expect(t.mailer.sent).toHaveLength(0);
+    // 한 주소에서 서로 다른 이메일 여럿이 실패하면 그 주소의 모든 로그인에 사람 확인을 건다(auth-controls §2.1 C3)
+    for (let i = 0; i < cfg.sourceAccountsPerHour; i++) await t.step1.run({ aud: 'partner', email: `ghost${i}@haeoreum.example`, password: 'x', ip: '192.0.2.44', deviceId: 'dev-g' });
+    expect(await stepOne(t, PW, '192.0.2.44')).toEqual({ kind: 'HUMAN_CHECK_REQUIRED' });
+    await t.resend.run({ aud: 'partner', email: EMAIL, ip: '192.0.2.44' });
+    await t.dispatch.run();
+    expect(t.mailer.sent).toHaveLength(1);
+    expect(await t.unlock.run({ aud: 'partner', unlockToken: t.lastLinkToken()!, code: t.code() })).toEqual({ kind: 'UNLOCKED' });
+    expect(await stepOne(t, PW, '192.0.2.44')).toMatchObject({ kind: 'PASSED' });
+    await t.resend.run({ aud: 'partner', email: EMAIL, ip: '192.0.2.44' });
+    await t.dispatch.run();
+    expect(t.mailer.sent.filter((m) => m.link)).toHaveLength(1);
   });
 });
 

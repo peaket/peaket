@@ -7,9 +7,10 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 const PATH = '/turnstile/v0/siteverify';
-/** identity-svc가 파트너 로그인에 요구하는 hostname(PEAKET_TURNSTILE_HOSTNAME_PARTNER의 기본값) */
-const HOSTNAME = 'partner.peaket.example';
-const TOKEN = /^sim\.([a-z_-]{1,32})\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** identity-svc가 로그인마다 요구하는 hostname(PEAKET_TURNSTILE_HOSTNAME_*의 기본값). 관제 흉내 창의 토큰은 끝에 .console이 붙는다 */
+const PARTNER_HOSTNAME = 'partner.peaket.example';
+const CONSOLE_HOSTNAME = 'console.peaket.example';
+const TOKEN = /^sim\.([a-z_-]{1,32})\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.console)?$/;
 const MAX_BODY_BYTES = 16 * 1024;
 
 const refuse = (code) => ({ success: false, 'error-codes': [code] });
@@ -19,12 +20,12 @@ function verdictOf(form, usedBy) {
   if (!form.get('secret')) return refuse('missing-input-secret');
   const token = form.get('response');
   if (!token) return refuse('missing-input-response');
-  const action = TOKEN.exec(token)?.[1];
+  const [, action, isConsole] = TOKEN.exec(token) ?? [];
   if (!action) return refuse('invalid-input-response');
   const key = form.get('idempotency_key');
   if (usedBy.has(token) && (key === null || usedBy.get(token) !== key)) return refuse('timeout-or-duplicate');
   usedBy.set(token, key);
-  return { success: true, 'error-codes': [], challenge_ts: new Date().toISOString(), hostname: HOSTNAME, action };
+  return { success: true, 'error-codes': [], challenge_ts: new Date().toISOString(), hostname: isConsole ? CONSOLE_HOSTNAME : PARTNER_HOSTNAME, action };
 }
 
 async function readForm(req) {

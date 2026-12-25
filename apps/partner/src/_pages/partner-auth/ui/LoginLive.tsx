@@ -13,6 +13,7 @@ import { browserDeviceId } from '@/shared/lib/device-id';
 import { markSessionTouched } from '@/shared/lib/session-clock';
 import { PasswordInput } from '@/shared/ui/PasswordInput';
 import { resendUnlockLink } from '../api/unlock';
+import { OWNER_CHECK_SENT_TEXT } from '../model/owner-check';
 import {
   loginDestination,
   loginFailureText,
@@ -271,6 +272,7 @@ export function LoginLive({ next }: { next?: string | null }) {
                 key={humanCheck.round}
                 agreed={hasAgreedHumanCheck}
                 onAgree={() => setHasAgreedHumanCheck(true)}
+                onDecline={() => requestOwnerCheckLink(email)}
                 trouble={humanCheck.trouble}
                 onToken={onHumanCheckToken}
                 onTrouble={(trouble) => setHumanCheck((now) => now && { ...now, token: null, trouble })}
@@ -408,6 +410,16 @@ export function LoginLive({ next }: { next?: string | null }) {
       )}
     </>
   );
+}
+
+/** 사람 확인에 동의하지 않은 사람에게 본인 확인 링크를 보낸다(ADR-0590 결정 3). 계정이 있는지는 알리지 않는다 */
+async function requestOwnerCheckLink(email: string): Promise<string> {
+  try {
+    await resendUnlockLink(email.trim());
+    return OWNER_CHECK_SENT_TEXT;
+  } catch (e) {
+    return resendFailureText(e, Date.now());
+  }
 }
 
 type Resend = { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent' } | { kind: 'failed'; text: string };

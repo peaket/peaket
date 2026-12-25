@@ -125,10 +125,15 @@ async function ops() {
 const isLoginStep = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
 
 /** 1단계: 이메일·비밀번호. 맞으면 loginStep을 받아 TOTP 단계로 간다 */
-export async function submitPassword(input: { email: string; password: string; deviceId?: string }): Promise<PasswordResult> {
+export async function submitPassword(input: { email: string; password: string; deviceId?: string; humanCheckToken?: string }): Promise<PasswordResult> {
   try {
     const { createOpsAuthSession } = await ops();
-    const r = await createOpsAuthSession({ email: input.email.trim(), password: input.password, ...(input.deviceId === undefined ? {} : { deviceId: input.deviceId }) });
+    const r = await createOpsAuthSession({
+      email: input.email.trim(),
+      password: input.password,
+      ...(input.deviceId === undefined ? {} : { deviceId: input.deviceId }),
+      ...(input.humanCheckToken === undefined ? {} : { humanCheckToken: input.humanCheckToken }),
+    });
     const d = (typeof r.data === 'object' && r.data !== null ? r.data : {}) as { next?: unknown; loginStep?: unknown; expiresInSeconds?: unknown };
     if (d.next === 'TOTP' && isLoginStep(d.loginStep)) {
       return { kind: 'totp', loginStep: d.loginStep, expiresInSeconds: typeof d.expiresInSeconds === 'number' ? d.expiresInSeconds : 0 };

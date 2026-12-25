@@ -299,7 +299,7 @@ test('AS-08 ⑨ ADR-0590 동의하기 전에는 창도 외부 스크립트도 �
   await says(s, AGREE);
   assert.deepEqual(s.scripts, []);
   assert.match(s.shownText(), /Cloudflare/);
-  assert.match(s.shownText(), /재초대를 요청하면/);
+  assert.match(s.shownText(), /업무 이메일로 받은 링크에서 인증 앱 코드를 넣으면/);
   await blockedUntilChecked(s);
   await press(s, AGREE);
   const widget = await widgetAppears(s);
@@ -308,6 +308,19 @@ test('AS-08 ⑨ ADR-0590 동의하기 전에는 창도 외부 스크립트도 �
   assert.equal((await firstStep(s)).humanCheckToken, 'token-agreed');
   await s.until(() => widget.made.length === 2, '실패 뒤 새 창(동의를 다시 묻지 않는다)');
   assert.equal(buttons(s, AGREE).length, 0);
+});
+
+test('AS-08 ⑩ ADR-0590 동의하지 않으면 업무 이메일로 확인 링크를 받는다. 도구는 뜨지 않고, 한도를 넘으면 그 까닭을 보인다', async (t) => {
+  const s = await openLogin(t, { answer: HUMAN_REQUIRED, routes: { [RESEND]: accepted } });
+  await login(s, { agree: false });
+  await press(s, '동의하지 않고 이메일로 확인하기');
+  await says(s, '계정이 있으면 업무 이메일로 링크를 보냈습니다');
+  assert.match(s.shownText(), /30분 안에 이 화면에서 다시 로그인하면 사람 확인을 묻지 않습니다/);
+  assert.deepEqual(s.scripts, []);
+  assert.deepEqual(await bodyOf(s.server.calls.at(-1), 'AdminUnlockLinkCreate'), { email: EMAIL });
+  s.server.routes[RESEND] = limited(600);
+  await press(s, '동의하지 않고 이메일로 확인하기');
+  await says(s, '해제 링크는 1시간에 3번까지 다시 받을 수 있습니다');
 });
 
 test('AS-09 ① 스크립트를 싣지 못하면 까닭과 다시 하기를 보이고, 다시 하면 새로 실어 이어진다', async (t) => {

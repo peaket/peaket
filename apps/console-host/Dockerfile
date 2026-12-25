@@ -21,8 +21,11 @@ COPY apps/console-host apps/console-host
 # 포트를 옮긴 kind 무대(예: 19441)는 빌드 인자로 출처를 바꾼다(값은 webpack이 빌드 때 굽는다)
 ARG PEAKET_OPS_API_ORIGIN=https://ops-api.peaket.example:18444
 ARG PEAKET_SCANNER_ORIGIN=https://scanner.peaket.example:18445
+# 로그인 사람 확인(Cloudflare Turnstile)의 공개 사이트 키. 빈 값이면 사람 확인이 필요한 로그인은 이메일 확인으로만 이어진다(ADR-0590)
+ARG PEAKET_CONSOLE_TURNSTILE_SITEKEY
 ARG PEAKET_ENV=local
 ENV PEAKET_ENV=$PEAKET_ENV \
+    PEAKET_CONSOLE_TURNSTILE_SITEKEY=$PEAKET_CONSOLE_TURNSTILE_SITEKEY \
     PEAKET_OPS_API_ORIGIN=$PEAKET_OPS_API_ORIGIN \
     PEAKET_SCANNER_ORIGIN=$PEAKET_SCANNER_ORIGIN
 # 운영 빌드에 자리 표시 도메인이 들어가면 멈춘다(U-20, ADR-0563). 이 값은 화면 묶음에 굳어 실행할 때 바꿀 수 없다

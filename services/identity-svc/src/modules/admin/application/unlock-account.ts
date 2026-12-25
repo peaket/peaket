@@ -1,17 +1,18 @@
 // 관리 계정 시간 잠금 본인 해제와 해제 링크 다시 받기(identity §6 '관리 계정 본인 해제 링크와 2단계 보호 잠금의 첫 구현', docs/security/auth-controls.md §3.3, BUILD_ORDER BOT-121, AC-T5).
 // 풀기: 링크(30분·한 번·코드 3번 틀리면 무효) + 인증 앱 코드·복구 코드. 맞으면 시간 잠금만 푼다(묶음 잠금·2단계 실패 수·누계는 그대로). 틀리면 링크와 계정의 2단계 실패 수에 센다.
-// 다시 받기: 이메일마다 1시간에 3번(없는 이메일도 같은 수로). 시간 잠금 중인 그 콘솔의 활성 계정이면 UNLOCK_LINK 알림을 적는다(발송 고리가 새 링크를 만든다).
+// 다시 받기: 이메일마다 1시간에 3번(없는 이메일도 같은 수로). 잠겼거나 사람 확인을 요구받는 그 콘솔의 활성 계정이면(ADR-0590 결정 3) UNLOCK_LINK 알림을 적는다(발송 고리가 새 링크를 만든다).
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { activeLock, onSelfUnlock, onUnlockCodeFailure } from '../domain/login-rules.js';
+import { accountNeedsHumanCheck, activeLock, canUseUnlockLink, onSelfUnlock, onUnlockCodeFailure } from '../domain/login-rules.js';
 import {
   ADMIN_LOGIN_SIGNALS,
   ADMIN_LOGIN_STORE,
   ADMIN_SECOND_STEP_STORE,
   ADMIN_UNLOCK_STORE,
   type AdminAud,
+  type AdminLoginAccount,
   type AdminLoginSignals,
   type AdminLoginStore,
   type AdminPasswords,
@@ -26,7 +27,7 @@ import {
   TotpSeedUnreadable,
 } from '../domain/ports.js';
 import { matchTotp, normalizeRecoveryCode } from '../domain/totp.js';
-import { emailKeyOf, shortHash } from './login-password-step.js';
+import { emailKeyOf, pairRefOf, shortHash, sourceAddressOf } from './login-password-step.js';
 import { ADMIN_AUTH_CONFIG } from './set-admin-password.js';
 
 /** 같은 계정의 해제 시도를 한 번에 하나만 하게 잡는 임대 시간(끊긴 경우만 기다린다) */
@@ -73,7 +74,7 @@ export class UnlockWithLink {
     const lock = activeLock(account.state, now);
     if (lock?.kind === 'PROTECT') return { kind: 'PROTECTED' };
     // 이미 풀렸으면 할 것이 없다(새 맥락 리뷰 2026-11-05)
-    if (lock?.kind !== 'TIMED') return { kind: 'LINK_INVALID' };
+    if (!canUseUnlockLink(account.state, now)) return { kind: 'LINK_INVALID' };
     const check = await this.#checkCode(link.accountId, i.code, now);
     if (check === 'UNREADABLE') return { kind: 'CODE_INVALID', remainingAttempts: Math.max(0, Math.min(this.cfg.unlockLinkCodeAttempts - link.codeFailures, this.cfg.protectAfterSecondFactorFailures - account.state.secondFactorFailures)) };
     if (check === 'BAD' || !(await check.commit())) return this.#failed(i.aud, link.id, link.accountId, now);
@@ -148,15 +149,23 @@ export class RequestUnlockLink {
   ) {}
 
   /** 계정이 있는지·잠겼는지와 상관없이 같은 답(§2.2). 한도를 넘으면 메일을 보내지 않고 RATE_LIMITED */
-  async run(i: { aud: AdminAud; email: string }): Promise<ResendOutcome> {
+  async run(i: { aud: AdminAud; email: string; ip: string }): Promise<ResendOutcome> {
     const now = this.clock.now();
     const email = emailKeyOf(i.email);
     const r = await this.counters.countResend(shortHash(`${i.aud}:${email}`), now, RESEND_WINDOW_MS, this.cfg.unlockLinkResendPerHour);
     if (!r.allowed) return { kind: 'RATE_LIMITED', retryAfterSeconds: Math.max(1, Math.ceil(r.retryAfterMs / 1000)) };
     const account = await this.store.findForLogin(email);
-    if (account && account.status === 'ACTIVE' && ROLES_OF_AUD[i.aud].includes(account.role) && activeLock(account.state, now)?.kind === 'TIMED') {
+    if (account && account.status === 'ACTIVE' && ROLES_OF_AUD[i.aud].includes(account.role) && canUseUnlockLink(account.state, now) && (await this.#isBlocked(account, i.ip, now))) {
       await this.store.addNotice(account.id, 'UNLOCK_LINK', now);
     }
     return { kind: 'ACCEPTED' };
+  }
+
+  /** 지금 로그인이 막혀 있는가: 잠겼거나 사람 확인을 요구받는다. 막히지 않은 계정에는 메일을 보내지 않는다 */
+  async #isBlocked(account: AdminLoginAccount, ip: string, now: number): Promise<boolean> {
+    if (activeLock(account.state, now) !== null || accountNeedsHumanCheck(account.state, now, this.cfg)) return true;
+    const source = sourceAddressOf(ip);
+    const p = await this.counters.peek({ subject: account.id, pair: pairRefOf(source, ''), ipHash: shortHash(source), now });
+    return p.accountAlert || p.sourceAlert || p.globalAlert;
   }
 }

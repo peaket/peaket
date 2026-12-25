@@ -19,6 +19,8 @@ register(`data:text/javascript,${encodeURIComponent(`
 globalThis.__PREVIEW__ = false;
 globalThis.__OPS_API_ORIGIN__ = API;
 globalThis.__CONSOLE_BUILD__ = 'mf';
+globalThis.__CONSOLE_TURNSTILE_SITEKEY__ = '0x4AAAAAAA-test';
+globalThis.__CONSOLE_ENV__ ??= '';
 
 /** 관제 화면 하나를 연다. module은 apps/console-host/src 기준 경로, wide는 데스크톱이고 거짓이면 휴대폰이다 */
 export async function openConsolePage(t, { server, module, name, url, wide = true }) {

@@ -896,7 +896,7 @@ export const getCreateOpsAuthUnlockLinkUrl = () => {
 }
 
 /**
- * FR-028, POL-020. 파트너 다시 받기(POST /v1/partner/auth/unlock-links)와 같은 규칙이다: 계정 유무와 상관없이 같은 202, 시간 잠금 중인 계정에만 새 링크, 이메일마다 1시간에 3번 [가정]. 관제 배포의 허용 IP에서만 받는다(추천 적용 2026-10-30, docs/security/auth-controls.md §2.2·§3.3)
+ * FR-028, POL-020. 파트너 다시 받기(POST /v1/partner/auth/unlock-links)와 같은 규칙이다: 계정 유무와 상관없이 같은 202, 잠겼거나 사람 확인을 요구받는 계정에만 새 링크, 이메일마다 1시간에 3번 [가정]. 관제 배포의 허용 IP에서만 받는다(추천 적용 2026-10-30, docs/security/auth-controls.md §2.2·§3.3)
  * @summary 운영자·CS 계정 해제 링크 다시 받기
  */
 export const createOpsAuthUnlockLink = async (adminUnlockLinkCreate: AdminUnlockLinkCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthUnlockLinkResponseSuccess> => {

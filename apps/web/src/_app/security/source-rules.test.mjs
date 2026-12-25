@@ -23,6 +23,7 @@ test('화면 원본을 실제로 훑었다(0개를 훑고 통과하지 않게)',
 
 test('[ASVS v5.0.0-3.5.6] JSONP를 쓰지 않는다: 스크립트를 만드는 파일은 정해진 외부 SDK와 원격 적재뿐이고, 콜백 이름을 주소에 싣는 곳이 없다', () => {
   assert.deepEqual([...new Set(linesWith(/createElement\(\s*['"]script['"]/).map((x) => x.path))].sort(), [
+    'apps/console-host/src/features/human-check/turnstile.ts',
     'apps/console-host/src/shared/lib/remotes/load-remote.ts',
     'apps/partner/src/features/human-check/turnstile.ts',
     'apps/partner/src/shared/lib/kakao-postcode.ts',

@@ -130,7 +130,7 @@ V6.2와 V6.4 세부 항목은 비밀번호를 쓰는 파트너와 운영자의 �
 | v5.0.0-7.6.1 | L2 | 신뢰 당사자와 IdP 사이의 세션 수명·종료가 문서대로 동작하고, IdP 인증 간격이 최대 시간에 이를 때처럼 필요하면 재인증을 요구한다. | 적용 | `web BFF` 세션 핸들러. 소셜 제공자 세션과 PEAKET 세션은 따로 두고(identity §2), PEAKET 세션의 절대 만료(팬 30일, POL-019)가 지나면 소셜 제공자 로그인을 다시 거친다. 민감 작업 전에는 소셜 제공자 재인증을 요구한다(identity §7) (코드: `services/identity-svc`) | 미실행 | — |
 | v5.0.0-7.6.2 | L2 | 사용자 동의나 명시적 동작 없이 세션을 만들지 않는다. | 적용 | `web BFF` (로그인 버튼을 눌렀을 때만 OAuth를 시작하고, 무음 자동 로그인은 하지 않는다) | 미실행 | — |
 
-- **2026-12-25 내 프로필 고치기와 사람 확인 동의(ADR-0590·0591) 구현 위치**: `services/identity-svc/src/modules/session/application/update-identity-profile.ts`·`record-human-check-consent.ts`, `inbound/profile.controller.ts`. 시험 `services/identity-svc/test/identity-profile-http.test.ts`(U-15 ⑤~⑨, B-T30 ④·⑤).
+- **2026-12-25 내 프로필 고치기와 사람 확인 동의(ADR-0590·0591) 구현 위치**: `services/identity-svc/src/modules/session/application/update-identity-profile.ts`·`record-human-check-consent.ts`, `inbound/profile.controller.ts`. 시험 `services/identity-svc/test/identity-profile-http.test.ts`(U-15 ⑤~⑨, B-T30 ④·⑤). 동의하지 않은 관리자의 본인 확인 길은 `modules/admin/application/unlock-account.ts`·`login-password-step.ts`(시험 `admin-unlock.test.ts` B-T30 ⑥~⑧)와 두 로그인 화면(파트너 AS-08 ⑩, 관제 `apps/console-host/src/pages/login/ui/human-check.test.mjs`)이다. 관제 로그인 문서에만 외부 출처를 연다(`consoleLoginHeaders`).
   - 2.2.1·15.3.3: 계약이 정한 칸만 받고 모르는 칸은 400이다. 회원 코드와 이메일은 이 경로로 바꾸지 못한다.
   - 7.4.1: 끝난 세션으로는 고치거나 동의를 남기지 못한다(401).
   - 7.5.1: 연락처를 지우려면 이 작업의 재인증 토큰(`CONTACT_CHANGE`)이 있어야 하고 한 번만 쓴다. 새 연락처는 계정 본인의 휴대폰 본인확인으로만 들어온다.

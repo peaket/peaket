@@ -106,6 +106,19 @@ export function onSelfUnlock(s: AccountLoginState, now: number): AccountLoginSta
   return { ...s, failedAttempts: 0, lockKind: 'NONE', lockedUntil: now, lockReason: null };
 }
 
+/** 해제 링크로 본인을 확인한 뒤 사람 확인 없이 로그인할 수 있는 시간 [가정]. 해제 링크의 수명과 같다 */
+export const OWNER_VERIFIED_MS = 30 * 60_000;
+
+/** 방금 해제 링크와 인증 앱 코드로 본인을 확인했는가(잠기지 않은 계정의 locked_until은 본인이 마지막으로 푼 시각이다). ADR-0590 결정 3 */
+export function ownerJustVerified(s: Pick<AccountLoginState, 'lockKind' | 'lockedUntil'>, now: number): boolean {
+  return s.lockKind === 'NONE' && s.lockedUntil !== null && s.lockedUntil <= now && now - s.lockedUntil < OWNER_VERIFIED_MS;
+}
+
+/** 해제 링크를 받거나 쓸 수 있는가: 로그인 실패로 잠겼거나, 잠기지 않았지만 사람 확인 대신 본인을 확인하려는 계정이다 */
+export function canUseUnlockLink(s: AccountLoginState, now: number): boolean {
+  return activeLock(s, now)?.kind === 'TIMED' || (s.lockKind === 'NONE' && !ownerJustVerified(s, now));
+}
+
 /** 해제 링크에서 코드가 틀렸을 때: 2단계 실패 수에만 센다(계정 실패 수·시간 잠금 칸은 그대로, §3.1·§3.3). 5 [가정]면 보호 잠금 */
 export function onUnlockCodeFailure(s: AccountLoginState, now: number, cfg: Pick<AdminAuthConfig, 'protectAfterSecondFactorFailures'>): { next: AccountLoginState; protect: boolean } {
   const secondFactorFailures = s.secondFactorFailures + 1;

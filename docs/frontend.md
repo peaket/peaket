@@ -1514,6 +1514,7 @@ default-src 'none'; script-src 'self' {h}; style-src 'self'; img-src 'self' data
 connect-src 'self' https://ops-api.peaket.example;   (관제 실시간은 SSE라 wss 출처가 없다, ADR-0100)
 worker-src 'self'; manifest-src 'self'; form-action 'self';
 object-src 'none'; base-uri 'none'; frame-ancestors 'none'; report-to csp
+  + 관제 로그인 화면(`/login`만): script-src와 frame-src에 https://challenges.cloudflare.com (사람 확인, 동의한 뒤에만 싣는다, ADR-0590. 로그인에 들어올 때와 나갈 때 문서를 새로 연다)
   + Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types peaket peaket-webpack-host peaket-webpack-{원격 이름…} peaket-remote default; report-to csp   (정책 이름 목록은 아래 'Trusted Types')
 
 [D 스캐너]  붙이는 곳: scanner 배포 응답 헤더 정책

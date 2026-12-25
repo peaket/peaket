@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CLOUDFRONT_CSP_MAX, CSP, CSP_ADDITIONS, CSP_VARIANTS, PAGE_HEADERS, renderCsp, staticAppHeaders, trustedTypesReportOnly } from './security-headers.mjs';
+import { CLOUDFRONT_CSP_MAX, CSP, CSP_ADDITIONS, CSP_VARIANTS, consoleForensicsHeaders, consoleLoginHeaders, PAGE_HEADERS, renderCsp, staticAppHeaders, trustedTypesReportOnly } from './security-headers.mjs';
 import * as headersModule from './security-headers.mjs';
 
 const md = readFileSync(new URL('../../../docs/frontend.md', import.meta.url), 'utf8');
@@ -99,6 +99,11 @@ test("[ASVS v5.0.0-3.4.3] 정본 글 상자의 '+' 줄(사람 확인·본인확�
   assert.match(plus, /사람 확인을 싣는 화면\(추가 검증 SCR-009\): script-src와 frame-src에 https:\/\/challenges\.cloudflare\.com/);
   assert.match(asWritten('B', ['humanCheck']), /script-src 'nonce-\{n\}' 'strict-dynamic' https:\/\/challenges\.cloudflare\.com;.*frame-src https:\/\/challenges\.cloudflare\.com;/);
   assert.doesNotMatch(asWritten('B', ['humanCheck']), /frame-src 'none'/);
+  // 관제 콘솔은 로그인 문서에만 연다. 로그인한 뒤의 화면과 포렌식은 그대로다
+  assert.match(plus, /관제 로그인 화면\(`\/login`만\): script-src와 frame-src에 https:\/\/challenges\.cloudflare\.com/);
+  assert.match(consoleLoginHeaders()['Content-Security-Policy'], /script-src 'self' https:\/\/challenges\.cloudflare\.com;.*frame-src https:\/\/challenges\.cloudflare\.com;/);
+  assert.ok(consoleLoginHeaders()['Content-Security-Policy'].length <= CLOUDFRONT_CSP_MAX);
+  for (const h of [staticAppHeaders('console'), consoleForensicsHeaders()]) assert.doesNotMatch(h['Content-Security-Policy'], /cloudflare/);
   // 대기실과 공연 상세는 도구를 싣지 않는다(ADR-0590)
   assert.doesNotMatch(staticAppHeaders('queue-room', { origins: IDENTITY })['Content-Security-Policy'], /cloudflare/);
   assert.match(plus, /본인확인을 여는 화면.*form-action에 본인확인기관 출처/);

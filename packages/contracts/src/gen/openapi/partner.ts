@@ -195,7 +195,7 @@ export const CreatePartnerAuthUnlockBody = zod.object({
 export const CreatePartnerAuthUnlockResponse = zod.void()
 
 /**
- * FR-021, POL-020, docs/security/auth-controls.md §3.3. 계정이 있는지, 잠겨 있는지와 상관없이 같은 202를 준다(계정 유무를 알리지 않는다, auth-controls §2.2). 시간 잠금 중인 계정에만 업무 이메일로 새 링크를 보내고, 새 링크를 보내면 옛 링크는 무효다. 보호 잠금 중이면 보내지 않는다. 다시 받기는 이메일마다 1시간에 3번 [가정]까지이고 없는 이메일도 같은 수로 센다(추천 적용 2026-10-30, ADR-0157 결정 5·6)
+ * FR-021, POL-020, docs/security/auth-controls.md §3.3. 계정이 있는지, 잠겨 있는지와 상관없이 같은 202를 준다(계정 유무를 알리지 않는다, auth-controls §2.2). 잠겼거나 사람 확인을 요구받는 계정에만 업무 이메일로 새 링크를 보내고(동의하지 않은 사람의 본인 확인 길, ADR-0590 결정 3), 새 링크를 보내면 옛 링크는 무효다. 보호 잠금 중이면 보내지 않는다. 다시 받기는 이메일마다 1시간에 3번 [가정]까지이고 없는 이메일도 같은 수로 센다(추천 적용 2026-10-30, ADR-0157 결정 5·6)
  * @summary 파트너 계정 해제 링크 다시 받기
  */
 export const createPartnerAuthUnlockLinkBodyEmailMax = 254;

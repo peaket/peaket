@@ -31,7 +31,7 @@ export const PROD_ORIGINS = {
 
 /** 정본 글 상자의 '+' 줄(화면에 따라 더하거나 바꾸는 것). 로그인 화면의 소셜 제공자 form-action 출처는 [가정]이고 연동 때 제공자 문서로 확정한다 */
 export const CSP_VARIANTS = {
-  /** 사람 확인을 싣는 화면(공연 상세, 묶음 A) */
+  /** 사람 확인을 싣는 화면(추가 검증·파트너 로그인 묶음 B, 관제 로그인 묶음 C) */
   humanCheck: { add: { 'script-src': ['https://challenges.cloudflare.com'], 'frame-src': ['https://challenges.cloudflare.com'] } },
   /**
    * 공연장 지도를 싣는 화면(공연 상세, 묶음 A): 카카오 지도 JavaScript SDK와 타일·표식 자원(ADR-0501).
@@ -241,6 +241,15 @@ export function staticAppHeaders(app, o = {}) {
     ...(bundle === 'G' ? {} : { 'Reporting-Endpoints': REPORTING_ENDPOINTS }),
     ...page,
   };
+}
+
+/**
+ * 관제 콘솔 로그인 문서(`/login`)의 응답 헤더. 사람 확인 도구의 외부 출처를 이 문서에만 연다(ADR-0590).
+ * 화면은 로그인에 들어올 때와 나갈 때 문서를 새로 열어, 로그인한 뒤의 화면은 이 권한을 갖지 않는다
+ * @param {{ hashes?: string[], origins?: Partial<typeof PROD_ORIGINS> & { identity?: string }, remotes?: string[] }} [o]
+ */
+export function consoleLoginHeaders(o = {}) {
+  return staticAppHeaders('console', { ...o, variants: ['humanCheck'] });
 }
 
 /**

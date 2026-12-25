@@ -3,16 +3,18 @@
 // 실패·잠금·역할 없음·세션 종료는 보드의 상태 이름과 같은 카드로 옮긴다(계약에 있는 코드만, model/login.ts).
 // 비밀번호·loginStep·인증 앱 코드는 이 화면의 상태로만 두고 저장소·주소에 남기지 않는다(ASVS 3.3.4, frontend §4.1).
 import { envLabelOf } from '@/shared/lib/console-env';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useHostStore } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
 import { endOpsSession } from '@/shared/api/session';
 import { browserDeviceId } from '@/shared/lib/device-id';
 import { useLayout } from '@/shared/lib/layout';
+import { isForeignDocument, openDocument } from '@/shared/lib/login-document';
 import { useDocumentTitle } from '@/shared/lib/title';
 import { completeLogin, LOGIN_MESSAGES, submitPassword, type LoginFailure } from '../model/login';
 import { unlockLinkProblem } from '../model/unlock';
+import { useHumanCheck } from './HumanCheck';
 
 type Stage = 'password' | 'totp' | 'locked' | 'protected' | 'no-role';
 type Ended = 'idle' | 'expired' | 'role-changed' | 'password-changed' | 'removed';
@@ -79,6 +81,10 @@ function Brand() {
   );
 }
 
+const RESENT_TEXT = '잠긴 계정이면 업무 이메일로 새 해제 링크를 보냈습니다. 30분 동안 한 번 쓸 수 있고 앞서 받은 링크는 쓸 수 없습니다.';
+/** 사람 확인에 동의하지 않은 사람(ADR-0590 결정 3). 계정이 있는지는 알리지 않는다 */
+const OWNER_CHECK_SENT_TEXT = '계정이 있으면 업무 이메일로 링크를 보냈습니다. 링크에서 인증 앱 코드를 넣은 뒤 30분 안에 이 화면에서 다시 로그인하면 사람 확인을 묻지 않습니다.';
+
 export function ConnectedLogin() {
   const layout = useLayout();
   const navigate = useNavigate();
@@ -95,7 +101,13 @@ export function ConnectedLogin() {
   const [retryAfter, setRetryAfter] = useState<number | null>(null);
   const [unlockNote, setUnlockNote] = useState<string | null>(null);
   const setSession = useHostStore((s) => s.setSession);
+  const human = useHumanCheck();
   useDocumentTitle('운영자 로그인');
+
+  // 다른 화면에서 앱 안 이동으로 왔으면 문서를 새로 연다. 로그인 문서만 사람 확인 도구를 띄울 수 있는 CSP를 받는다(ADR-0590)
+  useEffect(() => {
+    if (isForeignDocument()) openDocument(`${window.location.pathname}${window.location.search}`);
+  }, []);
 
   const clearInputs = () => {
     setPassword('');
@@ -103,6 +115,7 @@ export function ConnectedLogin() {
     setLoginStep('');
     setError(null);
     setRetryAfter(null);
+    human.clear();
   };
 
   const back = () => {
@@ -123,6 +136,7 @@ export function ConnectedLogin() {
     setError(f.message);
     setRetryAfter(f.retryAfterSeconds ?? null);
     if (f.state === '반복 실패·시간 잠금') {
+      setUnlockNote(null);
       setStage('locked');
       return;
     }
@@ -152,7 +166,7 @@ export function ConnectedLogin() {
   const finish = async (step: string, withCode: string) => {
     const r = await completeLogin(
       { loginStep: step, code: withCode, email },
-      { setSession, navigate: (path) => navigate(path, { replace: true }) },
+      { setSession, navigate: openDocument },
     );
     if (r.kind === 'fail') handleFailure(r);
   };
@@ -178,14 +192,20 @@ export function ConnectedLogin() {
       setError('업무용 이메일과 비밀번호를 입력해 주세요');
       return;
     }
+    if (human.isPending) {
+      setError(LOGIN_MESSAGES.humanCheck);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const r = await submitPassword({ email, password, deviceId: browserDeviceId() });
+      const r = await submitPassword({ email, password, deviceId: browserDeviceId(), ...(human.token === null ? {} : { humanCheckToken: human.token }) });
       if (r.kind === 'fail') {
         handleFailure(r);
+        human.afterFailure(r);
         return;
       }
+      human.clear();
       // 만료 카드에서 코드까지 넣었으면 두 단계를 한 번에 마친다. 아니면 보드처럼 TOTP 카드로 넘어간다
       if (ended === 'expired' && code.trim() !== '') {
         await finish(r.loginStep, code);
@@ -199,8 +219,8 @@ export function ConnectedLogin() {
     }
   };
 
-  /** 시간 잠금 해제 링크를 업무 이메일로 다시 보낸다. 보냈는지는 서버가 알리지 않는다(auth-controls §3.3) */
-  const resendUnlock = async () => {
+  /** 해제 링크를 업무 이메일로 다시 보낸다. 보냈는지는 서버가 알리지 않는다(auth-controls §3.3). sentText는 받은 사람이 이어서 할 일이다 */
+  const resendUnlock = async (sentText = RESENT_TEXT) => {
     if (busy || email.trim() === '') return;
     setBusy(true);
     setUnlockNote(null);
@@ -208,7 +228,7 @@ export function ConnectedLogin() {
       if (!ensureConsoleApi()) throw new Error('config');
       const { createOpsAuthUnlockLink } = await import('@peaket/api-client/endpoints/ops');
       await createOpsAuthUnlockLink({ email: email.trim() });
-      setUnlockNote('잠긴 계정이면 업무 이메일로 새 해제 링크를 보냈습니다. 30분 동안 한 번 쓸 수 있고 앞서 받은 링크는 쓸 수 없습니다.');
+      setUnlockNote(sentText);
     } catch (e) {
       setUnlockNote(unlockLinkProblem(e, Date.now()));
     } finally {
@@ -329,6 +349,7 @@ export function ConnectedLogin() {
               </div>
             </>
           ) : null}
+          {isTotp ? null : human.render({ onDecline: () => void resendUnlock(OWNER_CHECK_SENT_TEXT), declineNote: unlockNote })}
           {isTotp || ended === 'expired' ? (
             <div className="field">
               <label className="label" htmlFor="tp-otp">인증 앱의 6자리 코드</label>

@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { consoleForensicsHeaders, staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
+import { consoleForensicsHeaders, consoleLoginHeaders, staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
 import { opsProxyMiddleware } from './ops-proxy.mjs';
 import { consoleAccessGate, isProtectedConsolePath } from './access-gate.mjs';
 
@@ -40,6 +40,7 @@ export function createPreviewServer(o = {}) {
   const dist = o.dist ?? root;
   const opsApi = env.PEAKET_OPS_API_ORIGIN;
   const headers = staticAppHeaders('console', opsApi ? { origins: { opsApi } } : {});
+  const loginHeaders = consoleLoginHeaders(opsApi ? { origins: { opsApi } } : {});
   const forensicsDist = env.PEAKET_PREVIEW_FORENSICS_DIST?.trim() ? path.resolve(env.PEAKET_PREVIEW_FORENSICS_DIST.trim()) : undefined;
   const forensicsHeaders = consoleForensicsHeaders(opsApi ? { origins: { opsApi } } : {});
   const proxy = opsProxyMiddleware(env);
@@ -78,7 +79,7 @@ export function createPreviewServer(o = {}) {
     const forensics = forensicsDist && /^\/forensics(?:\/|$)/.test(url.pathname);
     const site = forensics
       ? { root: forensicsDist, shell: 'operating.html', headers: forensicsHeaders, path: url.pathname.slice('/forensics'.length) }
-      : { root: dist, shell: 'index.html', headers, path: url.pathname };
+      : { root: dist, shell: 'index.html', headers: url.pathname === '/login' ? loginHeaders : headers, path: url.pathname };
     const rel = decodeURIComponent(site.path).replace(/^\/+/, '');
     let file = path.resolve(site.root, rel);
     const inside = path.relative(path.resolve(site.root), file);
