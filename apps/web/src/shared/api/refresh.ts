@@ -23,6 +23,12 @@ export function isRefreshUnavailableError(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 503 && problemName(e) === 'refresh-unavailable';
 }
 
+/**
+ * 개인 값의 첫 읽기가 이 오류로 끝나면 비로그인 모양으로 둔다. 갱신이 일시 장애로 끝난 것도 그렇다:
+ * 홈·공연 상세에는 '다시 불러오기' 상태가 없어, 그러지 않으면 버튼이 '불러오는 중'에 묶인다
+ */
+export const looksSignedOut = (e: unknown): boolean => isUnauthorizedError(e) || isRefreshUnavailableError(e);
+
 export async function retryOnceAfterRefresh<T>(call: () => Promise<T>, isUnauthorized: (e: unknown) => boolean, refresh: () => Promise<RefreshResult>): Promise<T> {
   try {
     return await call();

@@ -11,7 +11,7 @@ import { readServerStateBaseline, serverStateConfigs } from './server-state.mjs'
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 /** 기준선에 남은 개수의 합. 화면을 옮길 때마다 줄인다. 늘리지 않는다 */
-const BASELINE_MAX = 141;
+const BASELINE_MAX = 96;
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'server-state-')));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -45,6 +45,7 @@ for (const [n, what, code] of [
 for (const [n, what, code] of [
   ['⑥', 'REST가 아닌 효과', "import { formatRow } from '../model/api';\nimport { loadText } from '../model/text';\nuseEffect(() => { document.title = loadText() + formatRow(1); }, []);"],
   ['⑦', '누를 때 부르는 REST', "import { loadRows } from '../model/api';\nconst onClick = () => loadRows();\nuseEffect(() => { focus(); }, []);"],
+  ['⑦-2', 'props만 읽는 효과(같은 부품의 다른 곳에서 REST를 불러도)', "function Screen({ id, open }) { const save = () => fetch('/x'); useEffect(() => { if (open) focus(id); }, [id, open]); return save; }"],
   ['⑧', 'useQuery', "import { loadRows } from '../model/api';\nconst q = useQuery({ queryKey: ['a'], queryFn: loadRows });"],
 ]) {
   test(`FE-T50 린트 ${n} ${what}는 받는다`, async () => assert.deepEqual(await lint(code), []));

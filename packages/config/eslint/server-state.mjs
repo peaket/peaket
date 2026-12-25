@@ -58,6 +58,8 @@ function definitionOf(sourceCode, identifier) {
 
 /** 같은 파일에서 정한 함수의 몸(useCallback으로 감싼 것 포함). 아니면 undefined */
 function localFunction(definition) {
+  // 매개변수의 정의 노드는 그것을 받는 함수 전체다. 따라가면 props만 읽는 효과도 부품 안의 모든 호출을 부르는 것이 된다
+  if (definition?.type === 'Parameter') return undefined;
   if (isFunction(definition?.node)) return definition.node;
   const init = definition?.node?.type === 'VariableDeclarator' ? definition.node.init : undefined;
   if (isFunction(init)) return init;

@@ -3,13 +3,18 @@
 import { useEffect, useState } from 'react';
 import type { LateSource } from './late-source';
 
-export type LateRead<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error' };
+export type LateRead<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; error: unknown; retry: () => void };
 
-/** key가 바뀌면 새 질의를 듣는다. 그 순간부터 loading이라 앞 key의 값을 새 key의 것처럼 보이지 않는다 */
-export function useLateQuery<T>(key: string, load: (key: string) => Promise<LateSource<T>>): LateRead<T> {
+/**
+ * key가 바뀌면 새 질의를 듣는다. 그 순간부터 loading이라 앞 key의 값을 새 key의 것처럼 보이지 않는다.
+ * load가 null이면 묻지 않고 loading에 머문다(물을 것이 아직 없을 때)
+ */
+export function useLateQuery<T>(key: string, load: ((key: string) => Promise<LateSource<T>>) | null): LateRead<T> {
   const [seen, setSeen] = useState<{ key: string; read: LateRead<T> }>();
+  const [attempt, setAttempt] = useState(0);
   // load는 모듈에 둔 함수를 넘긴다. 그리는 자리에서 만든 함수면 그릴 때마다 다시 듣는다
   useEffect(() => {
+    if (!load) return;
     let isWatching = true;
     let stop: (() => void) | undefined;
     const show = (read: LateRead<T>) => setSeen({ key, read });
@@ -17,12 +22,13 @@ export function useLateQuery<T>(key: string, load: (key: string) => Promise<Late
       (watch) => {
         if (isWatching) stop = watch(show);
       },
-      () => isWatching && show({ status: 'error' }),
+      // 늦게 싣는 덩어리를 받지 못했다. 다시 시도하면 처음부터 받는다
+      (error: unknown) => isWatching && show({ status: 'error', error, retry: () => setAttempt(attempt + 1) }),
     );
     return () => {
       isWatching = false;
       stop?.();
     };
-  }, [key, load]);
+  }, [key, load, attempt]);
   return seen?.key === key ? seen.read : { status: 'loading' };
 }

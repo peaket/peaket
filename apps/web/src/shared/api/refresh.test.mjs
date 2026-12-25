@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isRefreshUnavailableError, isUnauthorizedError, problemName, refreshUnavailableError, retryOnceAfterRefresh } from './refresh.ts';
+import { isRefreshUnavailableError, looksSignedOut, isUnauthorizedError, problemName, refreshUnavailableError, retryOnceAfterRefresh } from './refresh.ts';
 
 const unauthorized = Object.assign(new Error('401'), { status: 401 });
 const is401 = (e) => e?.status === 401;
@@ -97,6 +97,7 @@ test('갱신 일시 장애 오류를 가려내고, 홈·공연 상세의 개인 
   const detail = readFileSync(new URL('../../_pages/event-detail/ui/DetailPersonal.tsx', import.meta.url), 'utf8');
   assert.match(detail, /const guest = \(e: unknown\) => \{\s*\n\s*if \(live && \(isUnauthorized\(e\) \|\| isRefreshUnavailableError\(e\)\)\) setStatus\('guest'\);/);
   const home = readFileSync(new URL('../../_pages/home/ui/HomePersonal.tsx', import.meta.url), 'utf8');
-  assert.match(home, /if \(live\) setStatus\(isUnauthorized\(e\) \|\| isRefreshUnavailableError\(e\) \? 'guest' : 'ready'\);/);
-  assert.match(home, /if \(live && \(isUnauthorized\(e\) \|\| isRefreshUnavailableError\(e\)\)\) setStatus\('guest'\);/);
+  assert.deepEqual([refreshUnavailableError(), unauthorized, new Error('500')].map(looksSignedOut), [true, true, false]);
+  assert.match(home, /read\.status === 'error' && looksSignedOut\(read\.error\)/);
+  assert.match(home, /isGuestRead\(wishes\) \|\| isGuestRead\(alerts\)/);
 });

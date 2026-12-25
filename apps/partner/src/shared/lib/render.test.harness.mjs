@@ -566,7 +566,7 @@ export function held(answer) {
 }
 
 /** 서버 대역: '메서드 경로' → 답 만드는 함수. 표에 없는 경로는 404다. calls에 받은 요청이 쌓인다 */
-export function serverOf(routes) {
+export function serverOf(routes, origin = API) {
   const calls = [];
   return {
     routes: { ...routes },
@@ -576,7 +576,7 @@ export function serverOf(routes) {
     writes: () => calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`),
     async fetch(input, init = {}) {
       const url = new URL(String(input));
-      assert.equal(url.origin, API, '파트너 API가 아닌 곳을 불렀다');
+      assert.equal(url.origin, origin, '이 앱의 API가 아닌 곳을 불렀다');
       const req = { method: init.method ?? 'GET', path: url.pathname, query: url.search, body: init.body, credentials: init.credentials, headers: Object.fromEntries(new Headers(init.headers)) };
       calls.push(req);
       const answer = this.routes[`${req.method} ${req.path}`] ?? status(404, 'not-found');
@@ -682,9 +682,9 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
       consoleBefore[k](...a);
     };
   }
-  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => Object.assign(new LooseElement(tag), { onDownload }), head: place, cookie: '' };
+  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: Object.assign(new Node('html', {}, null), { dataset: {} }), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => Object.assign(new LooseElement(tag), { onDownload }), head: place, cookie: '' };
   Object.assign(document.body, place);
-  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: (query) => ({ matches: width === null ? wide : mediaMatches(query, width), media: query, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const window = { ...win, dispatchEvent: (event) => (win.fire(event.type, event), true), location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: (query) => ({ matches: width === null ? wide : mediaMatches(query, width), media: query, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { BroadcastChannel: ScreenBroadcastChannel, window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -812,7 +812,8 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     /** 탭을 숨기거나 다시 보인다 */
     async show(visible) {
       Object.assign(document, { visibilityState: visible ? 'visible' : 'hidden', hidden: !visible });
-      doc.fire('visibilitychange', { type: 'visibilitychange', target: document });
+      // 이 사건은 문서에서 창으로 올라간다(TanStack Query는 창에서 듣는다)
+      for (const on of [doc, win]) on.fire('visibilitychange', { type: 'visibilitychange', target: document });
       await s.settle();
     },
     /** 사람이 누른 것처럼 부모까지 올려 보낸다. disabled면 브라우저처럼 아무 일도 없다. 링크를 눌러 막히지 않았으면 그 주소를 돌려준다 */

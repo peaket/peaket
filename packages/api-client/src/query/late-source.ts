@@ -17,9 +17,9 @@ export function lateSource<TQueryFnData, TError, TData, TQueryKey extends QueryK
     if (cached !== watched) observer.setOptions(options);
   };
   const read = (): LateRead<TData> => {
-    const { data, isError } = observer.getCurrentResult();
+    const { data, isError, error } = observer.getCurrentResult();
     if (data !== undefined) return { status: 'ready', data };
-    return { status: isError ? 'error' : 'loading' };
+    return isError ? { status: 'error', error, retry: () => void observer.refetch() } : { status: 'loading' };
   };
   return (show) => {
     // useQuery처럼 바뀜을 한 박자 모아 알린다. 바로 알리면 캐시를 비우는 도중에 followCache가 아직 남은 질의를 본다

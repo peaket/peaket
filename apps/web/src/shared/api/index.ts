@@ -92,4 +92,10 @@ export function withFanRefresh<T>(call: () => Promise<T>): Promise<T> {
   return retryOnceAfterRefresh(call, isUnauthorized, refreshFanToken);
 }
 
+/** 질의(useQuery)가 부르는 팬 읽기: 클라이언트를 꽂고, 401이면 한 번 갱신하고, 본문만 준다 */
+export async function readFan<T>(call: () => Promise<{ data: T }>): Promise<T> {
+  ensureBrowserApi();
+  return (await withFanRefresh(call)).data;
+}
+
 export { isUnauthorized };
