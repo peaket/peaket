@@ -1,9 +1,7 @@
 -- 같은 취소의 '환급 실패'와 '공제 차액'을 한 건으로 합치지 않는다(소유자 결정 D25-8 라6, docs/features/transfer-refund.md §7.1).
--- 공제 차액(REFUND_FAILED의 DEDUCTION_GAP)을 열린 건 유일 인덱스에서 뺀다. 중복은 cs_case_request.event_key(취소마다 하나)가 막는다(0033의 조정 제안과 같은 방법).
--- 인덱스 조건이 바뀌면 ON CONFLICT를 쓰는 함수도 같은 조건으로 다시 만들어야 한다(0034).
-DROP INDEX IF EXISTS cs_case_open_key;
-CREATE UNIQUE INDEX IF NOT EXISTS cs_case_open_key ON cs_case (kind, target_ref)
-  WHERE status <> 'RESOLVED' AND kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED' AND category <> 'DEDUCTION_GAP';
+-- 공제 차액(DEDUCTION_GAP)을 열린 건 유일 인덱스에서 빼는 일은 두 출시로 나눈다(docs/devops.md §7.1). 이 파일은 함수의 ON CONFLICT 조건만 새 조건으로 바꾼다.
+-- 인덱스는 지금 건드리지 않는다. 롤아웃과 되돌리기 동안 함께 도는 앞 출시의 앱은 ON CONFLICT에 옛 조건을 쓰고, 그 조건에 맞는 인덱스는 지금의 cs_case_open_key뿐이다.
+-- 새 조건은 옛 조건보다 좁아 지금의 인덱스로도 맞는다. 그래서 새 인덱스를 만들고 옛 인덱스를 지우는 일은 옛 조건을 쓰는 앱이 없어진 다음 출시가 한다(docs/lanes/unbuilt-2026-12-25.md U-28).
 CREATE OR REPLACE FUNCTION ops_open_cs_case(p_case_id uuid, p_request_id uuid, p_created_at timestamptz, p_result_due_at timestamptz DEFAULT NULL)
 RETURNS void
 LANGUAGE plpgsql

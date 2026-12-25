@@ -3264,7 +3264,7 @@ erDiagram
         text target_ref "문의 건은 inquiry ID, 신고 건은 신고된 후기 ID, 소명 건은 appeal ID(core 논리 DB), 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID"
         timestamptz progress_due_at "분쟁 진행 경과 3영업일, 미보고 스캐너 파트너 확인 요청 1영업일"
         timestamptz result_due_at "분쟁 결과 10영업일, 환급 3영업일, 추가 검증 이의 결과 10영업일, 현장 건 3영업일, 배상 대기 10영업일(docs/design/d5 §7.6, 수치 [가정], ADR-0062). 문의 답변 3영업일, 게시물 신고 결과 3영업일, 권리 침해 삭제 요청과 불법 촬영물 사유 신고의 판단 1영업일(수치 [가정], ADR-0066)"
-        text status "OPEN|IN_PROGRESS|RESOLVED. 열린 건에서 (kind, target_ref)는 종류와 관계없이 하나다(ADR-0086, ADR-0108. 2026-11-23 모든 종류로 넓혔다, ADR-0364 결정 4). 해결은 끝이다(다시 고치면 409)"
+        text status "OPEN|IN_PROGRESS|RESOLVED. 열린 건에서 (kind, target_ref)는 하나다. 조정 제안은 빼고, 공제 차액은 다음 출시가 뺀다(U-28)(ADR-0086, ADR-0108. 2026-11-23 모든 종류로 넓혔다, ADR-0364 결정 4). 해결은 끝이다(다시 고치면 409)"
         timestamptz next_due_at "진행 경과 기한과 결과 기한 중 이른 것, STORED 생성 열. NOT NULL DEFAULT 'infinity'라 두 기한이 모두 없는 건도 목록에 든다(소유자 결정 2026-11-11, open-items 93번). 정렬은 처리함 목록 순서(ADR-0086)이고, 'infinity'인 건은 목록 끝에 온다(§5.1·§5.2 커서 정렬 칸 NOT NULL)"
         uuid assignee
         bigint version "건 상태의 판 번호. 상태·결과·배정이 바뀔 때마다 1 오른다(PATCH의 If-Match·ETag 값, ADR-0364 결정 5). identity.proto SetAccountHold의 source_version, queue.proto ResolveVerificationAppeal의 case_version, trust.proto ApplyLabel의 source_version(CS 처리함 건일 때)이 이 값이다(추천 적용 2026-10-30)"

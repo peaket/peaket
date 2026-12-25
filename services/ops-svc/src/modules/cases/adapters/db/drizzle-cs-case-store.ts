@@ -7,7 +7,7 @@
 // 소명(APPEAL, ops 0058, ADR-0415): 건을 처음 여는 트랜잭션에 ACCOUNT_HOLD_OPEN(연 때의 판), 해결하는 갱신 트랜잭션에 ACCOUNT_HOLD_CLOSE(해결한 판)를 넣는다.
 // 계정은 appeal_account(소명 ID → 계정)에서 읽고, 링크를 적을 때 그 소명 건에서 링크를 기다리던 호출을 지금으로 당긴다.
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
+import { DATABASE, IdempotencyStore, ProblemError, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, type AuditRecord } from '../../../audit/index.js';
 import { HANDOVER_KEY_PATTERN, flaggedCaseIdOfKey, handoverEventKey, type AbuseHandoverStore, type HandoverWrite } from '../../domain/abuse-handover.js';
@@ -142,6 +142,9 @@ const toDispatch = (r: DispatchRow): CsCaseDispatchRow => ({
   updatedAtMs: new Date(r.updated_at).getTime(),
 });
 
+/** 같은 대상의 할 일이 다른 건이 열려 있어 지금은 열 수 없다. 보낸 쪽은 2xx가 아니면 다음 틱에 다시 보내므로, 앞 건을 해결하면 열린다 */
+const waiting = (): ProblemError => new ProblemError({ type: 'cs-case-waiting', status: 503, title: '같은 대상의 다른 건을 해결한 뒤 엽니다', retryAfterSeconds: 60 });
+
 /** 결정 트랜잭션의 판 겨룸(되돌린 뒤 412로 바꾼다) */
 class StaleDecision extends Error {}
 
@@ -159,15 +162,18 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
   async #insertOpen(ex: Executor, input: CsCaseOpenInput): Promise<{ case: CsCase; created: boolean }> {
     // SETTLEMENT_ADJUSTMENT_SUGGESTED는 같은 정산서라도 결제(사건 키)마다 다른 건이다(F-07-8 J-T23 ③).
     // eventKey 중복은 receive가 먼저 거르므로, 이 종류는 (종류, 대상) 열린 건 유일 인덱스를 쓰지 않고 새로 넣는다.
+    // 공제 차액은 다음 출시가 인덱스 조건을 바꾸기 전까지 같은 취소의 환급 실패 건과 함께 열리지 못한다. 합치지 않고 waiting으로 미룬다(ops 0117, U-28)
     if (opensOwnCase(input)) {
       const inserted = (
         await ex.execute(sql`
           insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
           values (${input.caseId}::uuid, ${input.kind}, ${input.targetRef}, 'OPEN', ${input.category ?? ''}, ${ts(input.progressDueAtMs)}, ${ts(input.resultDueAtMs)},
                   ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid)
+          on conflict do nothing
           returning ${COLUMNS}`)
       ).rows as unknown as Row[];
-      return { case: toCase(inserted[0]!), created: true };
+      if (!inserted[0]) throw waiting();
+      return { case: toCase(inserted[0]), created: true };
     }
     const inserted = (
       await ex.execute(sql`
@@ -179,7 +185,8 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     ).rows as unknown as Row[];
     if (inserted[0]) return { case: toCase(inserted[0]), created: true };
     const rows = (await ex.execute(sql`select ${COLUMNS} from cs_case where kind = ${input.kind} and target_ref = ${input.targetRef} and status <> 'RESOLVED' and category <> 'DEDUCTION_GAP' order by created_at limit 1`)).rows as unknown as Row[];
-    return { case: toCase(rows[0]!), created: false };
+    if (!rows[0]) throw waiting();
+    return { case: toCase(rows[0]), created: false };
   }
 
   async open(input: CsCaseOpenInput): Promise<CsCase> {

@@ -155,13 +155,66 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
     expect((await q<{ n: string }>('select count(*)::text as n from cs_case_request where case_id = $1', [a.caseId]))[0]!.n).toBe('2');
   });
 
-  test('R-T38 ④ 같은 취소의 환급 실패와 공제 차액은 어느 차례로 와도 열린 건이 둘이고, 같은 eventKey는 늘지 않는다(0117)', async () => {
+  /** 다음 출시가 넣을 인덱스 바꾸기(docs/lanes/unbuilt-2026-12-25.md U-28). 문장마다 트랜잭션 밖에서 돈다 */
+  const OPEN_SPLIT = `status <> 'RESOLVED' and kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED' and category <> 'DEDUCTION_GAP'`;
+  const OPEN_BEFORE = `status <> 'RESOLVED' and kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED'`;
+  const CREATE_NEXT = ['drop index concurrently if exists cs_case_open_split_key', `create unique index concurrently if not exists cs_case_open_split_key on cs_case (kind, target_ref) where ${OPEN_SPLIT}`];
+  const sameCancellation = (order: readonly string[]) => {
+    const first = caseRequest('REFUND_FAILED', { category: order[0]! });
+    return [first, { ...caseRequest('REFUND_FAILED', { category: order[1]! }), sourceId: first.sourceId }] as const;
+  };
+  const openCategories = async (ref: string) => (await q<{ category: string }>("select category from cs_case where kind = 'REFUND_FAILED' and target_ref = $1 and status <> 'RESOLVED' order by category", [ref])).map((r) => r.category);
+  const send = async (body: unknown) => (await svc.http.inject({ method: 'POST', url: '/internal/v1/cs-cases', headers: { 'content-type': 'application/json' }, payload: JSON.stringify(body) })).statusCode;
+  /** 앞 출시와 이번 출시의 앱이 쓰는 ON CONFLICT가 이 스키마에서 도는가(맞는 인덱스가 없으면 42P10) */
+  const upsertWorks = async (predicate: string): Promise<boolean> => {
+    await admin.query('begin');
+    try {
+      const ref = randomUUID();
+      const open = () => admin.query(`insert into cs_case (id, kind, target_ref, status, category, created_at, updated_at) values ($1, 'REFUND_FAILED', $2, 'OPEN', 'REFUND', now(), now()) on conflict (kind, target_ref) where ${predicate} do nothing`, [randomUUID(), ref]);
+      return (await open()).rowCount === 1 && (await open()).rowCount === 0;
+    } catch (e) {
+      expect(e).toMatchObject({ code: '42P10' });
+      return false;
+    } finally {
+      await admin.query('rollback');
+    }
+  };
+
+  test('R-T38 ④ 인덱스를 바꾸기 전에는 같은 취소의 환급 실패와 공제 차액을 합치지 않고, 앞 건을 해결할 때까지 503으로 미뤘다가 다시 보내면 연다', async () => {
     for (const order of [['REFUND', 'DEDUCTION_GAP'], ['DEDUCTION_GAP', 'REFUND']]) {
-      const first = caseRequest('REFUND_FAILED', { category: order[0]! });
-      const second = { ...caseRequest('REFUND_FAILED', { category: order[1]! }), sourceId: first.sourceId };
-      for (const body of [first, second, first, second]) expect(await intake(body)).toMatchObject({ accepted: true });
-      const rows = await q<{ category: string }>("select category from cs_case where kind = 'REFUND_FAILED' and target_ref = $1 and status <> 'RESOLVED' order by category", [first.sourceId]);
-      expect(rows.map((r) => r.category)).toEqual(['DEDUCTION_GAP', 'REFUND']);
+      const [first, second] = sameCancellation(order);
+      const { caseId } = await intake(first);
+      expect(await send(second)).toBe(503);
+      expect(await openCategories(first.sourceId)).toEqual([order[0]]);
+      expect(await q('select 1 from cs_case_request where event_key = $1', [second.eventKey]), '미룬 요청을 받은 것으로 적으면 다시 보내도 열리지 않는다').toEqual([]);
+      expect((await patch(identity.ops('cs_agent'), caseId!, { status: 'RESOLVED', resultNote: '처리했습니다' }, '"1"')).statusCode).toBe(200);
+      expect(await send(second)).toBe(202);
+      expect(await openCategories(first.sourceId)).toEqual([order[1]]);
+    }
+  });
+
+  test('R-T38 ④ 앞 출시와 이번 출시의 ON CONFLICT는 이행 뒤에 모두 맞는 인덱스를 찾고, 다음 출시가 인덱스를 바꾸면 두 건이 함께 열린다(0117, U-28)', async () => {
+    expect([await upsertWorks(OPEN_BEFORE), await upsertWorks(OPEN_SPLIT)]).toEqual([true, true]);
+    try {
+      for (const sql of CREATE_NEXT) await admin.query(sql);
+      // 만들다 끊겨 쓸 수 없는 인덱스가 남은 뒤 다시 돌아도 쓸 수 있는 인덱스가 된다
+      await admin.query("update pg_index set indisvalid = false where indexrelid = 'cs_case_open_split_key'::regclass");
+      for (const sql of CREATE_NEXT) await admin.query(sql);
+      expect(await q("select indisvalid as valid from pg_index where indexrelid = 'cs_case_open_split_key'::regclass")).toEqual([{ valid: true }]);
+      expect([await upsertWorks(OPEN_BEFORE), await upsertWorks(OPEN_SPLIT)]).toEqual([true, true]);
+      await admin.query('drop index concurrently if exists cs_case_open_key');
+      // 옛 조건을 쓰는 앱은 여기서부터 실패한다. 그래서 옛 인덱스 지우기를 이번 출시에 넣지 않는다
+      expect([await upsertWorks(OPEN_BEFORE), await upsertWorks(OPEN_SPLIT)]).toEqual([false, true]);
+      for (const order of [['REFUND', 'DEDUCTION_GAP'], ['DEDUCTION_GAP', 'REFUND']]) {
+        const [first, second] = sameCancellation(order);
+        for (const body of [first, second, first, second]) expect(await intake(body)).toMatchObject({ accepted: true });
+        expect(await openCategories(first.sourceId)).toEqual(['DEDUCTION_GAP', 'REFUND']);
+        await admin.query('delete from cs_case_request where event_key = any($1)', [[first.eventKey, second.eventKey]]);
+        await admin.query('delete from cs_case where target_ref = $1', [first.sourceId]);
+      }
+    } finally {
+      await admin.query(`create unique index if not exists cs_case_open_key on cs_case (kind, target_ref) where ${OPEN_BEFORE}`);
+      await admin.query('drop index if exists cs_case_open_split_key');
     }
   });
 
