@@ -5,6 +5,7 @@
 # 메시 허용(identity-svc BatchGetRecipients)도 이 신원만 받는다(deploy/platform/mesh/port-allow.yaml의 core-notify-sender).
 #
 # 환경 값이 더할 것(계정·도메인이 드는 값, Terraform 출력 notify_env에서 옮긴다):
+#   PEAKET_PUBLIC_ORIGIN·PEAKET_PUBLIC_API_ORIGIN(메일·알림톡 링크, core-svc와 같은 값. 없거나 자리 표시 도메인이면 staging·prod는 시작하지 않는다),
 #   PEAKET_SES_SNS_TOPIC_ARN, 그리고 환경별 발신 주소 PEAKET_NOTIFY_MAIL_FROM·PEAKET_NOTIFY_MAIL_FROM_DOMAIN(아래 기본값을 덮는다).
 #   발송 IAM 정책의 ses:FromAddress 조건이 Terraform의 mail_from_address 하나만 허락하므로 두 값이 같아야 한다.
 # 문자를 켤 때 더할 것(지금은 끔):

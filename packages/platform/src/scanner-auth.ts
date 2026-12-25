@@ -3,6 +3,7 @@
 // - 가드는 요청마다 DPoP 증명의 서명·typ·htm·htu·iat·ath·jti를 보고, 키 지문이 등록 기기와 같은지·기기가 ACTIVE인지,
 //   스태프 세션이 지금 유효한지(5초 [가정] 캐시)를 본다. 판정에 닿지 못하면 통과시키지 않고 503으로 닫는다.
 // - 기기 원장(ticket-svc)과 스태프 세션(identity-svc)은 포트 뒤에 있다. 이 파일은 저장소를 모른다.
+import { publicAddressFromEnv } from './public-address.js';
 import { SetMetadata } from '@nestjs/common';
 import { calculateJwkThumbprint, decodeProtectedHeader, errors, importJWK, jwtVerify } from 'jose';
 import { createHash } from 'node:crypto';
@@ -141,10 +142,9 @@ export const SCANNER_AUTH_REJECTIONS: readonly ScannerAuthRejection[] = Object.f
 export const SCANNER_PWA_ORIGIN_ENV = 'PEAKET_SCANNER_PWA_ORIGIN';
 const DEFAULT_SCANNER_PWA_ORIGIN = 'https://scanner.peaket.example';
 
-/** 허용 출처. 없거나 빈 값이면 운영 기본 출처다 */
+/** 허용 출처. local·ci·demo는 없으면 기본 출처이고, staging·prod는 없거나 자리 표시 도메인이면 던진다 */
 export function scannerPwaOriginFromEnv(env: Record<string, string | undefined> = process.env): string {
-  const v = env[SCANNER_PWA_ORIGIN_ENV];
-  return v === undefined || v === '' ? DEFAULT_SCANNER_PWA_ORIGIN : v;
+  return publicAddressFromEnv(env, SCANNER_PWA_ORIGIN_ENV, DEFAULT_SCANNER_PWA_ORIGIN);
 }
 
 /**

@@ -5,7 +5,7 @@
 // 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고(ADR-0333 결정 2), 듣기 시작한 뒤 Kafka 소비자(구매 세션·탈퇴·회차 판매 상태, ADR-0214)를 켠다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
+import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock, publicAddressFromEnv } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
@@ -20,7 +20,7 @@ import { startQueueControlServer } from './control/control-server.js';
 import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, GrpcPurchaseQuotas, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
 import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
-import { MIRROR_KEY, PromStateMirrorSignals, RedisStateSnapshots } from './modules/state/index.js';
+import { MIRROR_KEY, PromStateMirrorSignals, RedisStateSnapshots, DEFAULT_WEB_ORIGIN } from './modules/state/index.js';
 import { IsolateWaiting, isolateWaitingHandlers, PromReassessSignals } from './modules/reassess/index.js';
 import { type CaseRequestPublisher, GetVerificationAppeal, GrpcReverification, KafkaCaseRequests, LocalCaseRequests, PromVerificationSignals, queuePackage, ResolveVerificationAppeal, verificationAppealHandlers } from './modules/verification/index.js';
 import { GrpcTurnAlertSender, PromTurnAlertSignals, RedisTurnAlertStore, TurnAlertWorker } from './modules/turn-alert/index.js';
@@ -100,7 +100,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const verificationSignals = new PromVerificationSignals();
   const reassessSignals = new PromReassessSignals();
   // 대기열 파일의 교차 출처 허용: 소비자 웹 하나(환경마다 주소가 다르다, 없으면 운영 주소)
-  const webOrigin = env.PEAKET_WEB_ORIGIN;
+  const webOrigin = publicAddressFromEnv(env, 'PEAKET_WEB_ORIGIN', DEFAULT_WEB_ORIGIN);
   // Kafka 소비자 설정은 듣기 전에 읽는다(브로커 주소가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다)
   const kafka = kafkaConsumersFromEnv(env);
   // 이의 건 요청(support.cases-requested, 거래·제어 클러스터 = 소비자와 같은 PEAKET_KAFKA_BROKERS, ADR-0259 결정 6). queue-svc의 첫 Kafka 생산자다.
@@ -186,7 +186,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       lobbySignals,
       leaveSignals,
       eligibilitySignals,
-      state: { ...(webOrigin ? { webOrigin } : {}), ...(env.PEAKET_BATCH_RESULT_DIR ? { resultDir: env.PEAKET_BATCH_RESULT_DIR } : {}), ...(mirrorStore ? { mirrorStore } : {}), mirrorSignals },
+      state: { webOrigin, ...(env.PEAKET_BATCH_RESULT_DIR ? { resultDir: env.PEAKET_BATCH_RESULT_DIR } : {}), ...(mirrorStore ? { mirrorStore } : {}), mirrorSignals },
       admission: { signer, signals, funnel, ...(purchaseQuotas ? { purchaseQuotas } : {}) },
       ...(arrivals ? { arrivals } : {}),
       arrivalSignals,

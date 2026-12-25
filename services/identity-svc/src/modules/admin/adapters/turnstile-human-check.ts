@@ -6,7 +6,7 @@
 // 부르는 것은 플랫폼 바깥 호출 클라이언트다(docs/api/guidelines.md §8, 2026-11-05 새 맥락 검토): 추적 머리(traceparent 등)를 싣지 않고 span은 경로 틀 하나이며,
 // 리디렉트를 따르지 않고(307·308이 비밀이 든 본문을 다른 호스트로 다시 보내지 않게), 기한은 min(2초, 요청의 남은 시간)이고, 응답 본문은 64KiB [가정]까지만 읽는다.
 import { randomUUID } from 'node:crypto';
-import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, ProblemError } from '@peaket/platform';
+import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, ProblemError, publicHostFromEnv } from '@peaket/platform';
 import type { AdminAud, HumanCheck } from '../domain/ports.js';
 import { boundedText } from './bounded-text.js';
 
@@ -94,7 +94,7 @@ export function turnstileFromEnv(env: Record<string, string | undefined>, breake
   return new TurnstileHumanCheck({
     url,
     secret: env.PEAKET_TURNSTILE_SECRET || undefined,
-    hostnames: { partner: env.PEAKET_TURNSTILE_HOSTNAME_PARTNER || 'partner.peaket.example', ops: env.PEAKET_TURNSTILE_HOSTNAME_OPS || 'console.peaket.example' },
+    hostnames: { partner: publicHostFromEnv(env, 'PEAKET_TURNSTILE_HOSTNAME_PARTNER', 'partner.peaket.example'), ops: publicHostFromEnv(env, 'PEAKET_TURNSTILE_HOSTNAME_OPS', 'console.peaket.example') },
     ...(breaker ? { breaker } : {}),
   });
 }

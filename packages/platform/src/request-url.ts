@@ -1,5 +1,6 @@
 // DPoP 증명의 htu와 견줄 요청 주소(offline-gate §6.1, RFC 9449 §4.3).
 // 게이트웨이 공개 출처(PEAKET_PUBLIC_ORIGIN)가 있으면 forwarded 머리를 보지 않는다(C2-09).
+import { needsRealAddress, publicAddressFromEnv } from './public-address.js';
 import type { FastifyRequest } from 'fastify';
 
 export const PUBLIC_ORIGIN_ENV = 'PEAKET_PUBLIC_ORIGIN';
@@ -12,6 +13,8 @@ const single = (v: string | string[] | undefined): string | undefined => (typeof
  */
 export function publicOriginFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {
   const raw = env[PUBLIC_ORIGIN_ENV];
+  // staging·prod에서 없으면 요청 머리(Forwarded·Host)를 믿게 되므로 던진다. 증명을 이 출처로만 견준다(offline-gate §6.1)
+  if (needsRealAddress(env)) return publicAddressFromEnv(env, PUBLIC_ORIGIN_ENV, '');
   if (raw === undefined || raw.trim() === '') return undefined;
   let url: URL;
   try {

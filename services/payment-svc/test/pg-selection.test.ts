@@ -851,14 +851,14 @@ describe('PrepareCheckout 쓰임새', () => {
 });
 
 describe('loadCheckoutConfig', () => {
-  const prod = { PEAKET_ENV: 'prod', PEAKET_WEB_ORIGIN: 'https://www.peaket.example' };
+  const prod = { PEAKET_ENV: 'prod', PEAKET_WEB_ORIGIN: 'https://www.peaket.site' };
 
   test('P-T26_local·ci는 기본값이 있다', () => {
     expect(loadCheckoutConfig({ PEAKET_ENV: 'ci' })).toEqual({ defaults: { primary: 'TOSS', fallback: 'PORTONE' }, webOrigin: 'http://localhost:3000' });
   });
 
   test('P-T26_값을 읽는다', () => {
-    expect(loadCheckoutConfig({ ...prod, PEAKET_PG_DEFAULT: 'PORTONE', PEAKET_PG_FALLBACK: 'TOSS' })).toEqual({ defaults: { primary: 'PORTONE', fallback: 'TOSS' }, webOrigin: 'https://www.peaket.example' });
+    expect(loadCheckoutConfig({ ...prod, PEAKET_PG_DEFAULT: 'PORTONE', PEAKET_PG_FALLBACK: 'TOSS' })).toEqual({ defaults: { primary: 'PORTONE', fallback: 'TOSS' }, webOrigin: 'https://www.peaket.site' });
   });
 
   test('P-T26_대체를 none으로 끌 수 있다', () => {
@@ -868,7 +868,7 @@ describe('loadCheckoutConfig', () => {
   test.each<[string, Record<string, string>]>([
     ['local·ci 밖에서 출처 없음', { PEAKET_ENV: 'prod' }],
     ['http 출처', { PEAKET_ENV: 'prod', PEAKET_WEB_ORIGIN: 'http://www.peaket.example' }],
-    ['경로가 있는 출처', { ...prod, PEAKET_WEB_ORIGIN: 'https://www.peaket.example/app' }],
+    ['경로가 있는 출처', { ...prod, PEAKET_WEB_ORIGIN: 'https://www.peaket.site/app' }],
     ['모르는 결제사', { ...prod, PEAKET_PG_DEFAULT: 'KAKAO' }],
     ['운영에 시뮬레이터', { ...prod, PEAKET_PG_DEFAULT: 'SIMULATOR' }],
     ['기본과 대체가 같음', { ...prod, PEAKET_PG_DEFAULT: 'PORTONE', PEAKET_PG_FALLBACK: 'PORTONE' }],

@@ -16,6 +16,8 @@ env:
   PEAKET_IDENTITY_FAN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
   PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
   PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+  # 고객이 여는 주소 둘은 환경 값(deploy/envs/<환경>/core-svc.yaml)이 넣는다. staging·prod는 없거나 자리 표시 도메인이면 시작하지 않는다:
+  # PEAKET_PUBLIC_ORIGIN(팬 웹 출처, 메일·알림톡의 화면 링크), PEAKET_PUBLIC_API_ORIGIN(팬 API 출처, 한 번 누름 수신 거부)
 
 service:
   enabled: true

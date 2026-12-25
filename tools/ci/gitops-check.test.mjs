@@ -100,6 +100,16 @@ test('D-T32 ⑤ 승격 값에 자리 표시자(<…>)가 남으면 실패하고,
   assert.deepEqual(problemsOf(promoted('trust-svc', KAFKA('b-1.msk.example:9098', '111122223333'))), []);
 });
 
+test('D-T32 ⑤ staging·prod 승격 값에 문서용 도메인(peaket.example)이 남으면 실패하고, 데모는 보지 않는다', () => {
+  const base = 'name: trust-svc\nservice:\n  env:\n    PEAKET_TOKEN_ISSUER: https://identity.peaket.example\n    PEAKET_COOKIE_DOMAIN: peaket.site\n';
+  const problems = (env, value) => checkPlaceholders(renderOverlay(fixtureRoot({ workloads: { 'trust-svc': base }, envs: { 'trust-svc': value } }), 'prod', { run: noHelm }), env);
+  for (const env of ['staging', 'prod']) {
+    assert.deepEqual(problems(env, promoted('trust-svc')), ['deploy/envs/prod/trust-svc.yaml: service.env.PEAKET_TOKEN_ISSUER에 자리 표시 도메인 identity.peaket.example이 남았다']);
+    assert.deepEqual(problems(env, promoted('trust-svc', 'service:\n  env:\n    PEAKET_TOKEN_ISSUER: https://identity.peaket.site\n')), []);
+  }
+  assert.deepEqual(problems('demo', promoted('trust-svc')), []);
+});
+
 test('D-T32 ⑤ 명령줄: 승격 값이 없으면 건너뛰고, 자리 표시자가 남은 값이 있으면 1이다', () => {
   const base = `name: trust-svc\n${KAFKA('<trade-control-msk-bootstrap-brokers>', '<ACCOUNT_ID>')}`;
   assert.match(cli(['--check', '--root', fixtureRoot({ workloads: { 'trust-svc': base } })]).out, /^skip placeholder: 아직 승격 없음/m);

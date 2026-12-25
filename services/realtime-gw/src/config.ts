@@ -4,7 +4,7 @@
 // 플랫폼 공통 값(PORT·PEAKET_MANAGEMENT_PORT·PEAKET_ENV·로그 값).
 // PEAKET_ENV가 local·ci가 아니면(없으면 운영으로 본다) 좌석 Redis 주소가 모두 rediss://이고 사용자 이름이 있으며 default가 아니어야 한다
 // (ASVS v5.0.0-12.3.1·13.2.1·13.2.3). Redis 서버 인증서 확인을 끄는 설정은 두지 않는다(12.3.2). 오류 글에는 주소·비밀번호·키 값을 싣지 않는다.
-import { type AdmissionKeys, loadPlatformConfig, parseAdmissionJwks } from '@peaket/platform';
+import { type AdmissionKeys, loadPlatformConfig, parseAdmissionJwks, publicAddressFromEnv } from '@peaket/platform';
 
 /** 허용 출처의 기본값(docs/frontend.md §4.4.1) */
 export const DEFAULT_WEB_ORIGIN = 'https://www.peaket.example';
@@ -74,7 +74,7 @@ export function loadRealtimeGwConfig(env: Record<string, string | undefined>): R
   const admissionKeys = parseAdmissionJwks(need('PEAKET_ADMISSION_JWKS', '입장 토큰 공개키 묶음 JWKS JSON'));
   const admissionIssuer = need('PEAKET_ADMISSION_ISSUER', '입장 토큰 발급자 iss');
   const seatMapDir = need('PEAKET_SEATMAP_DIR', '회차별 좌석맵 판 파일 {eventId}.json이 있는 폴더');
-  const webOrigin = env.PEAKET_WEB_ORIGIN || DEFAULT_WEB_ORIGIN;
+  const webOrigin = publicAddressFromEnv(env, 'PEAKET_WEB_ORIGIN', DEFAULT_WEB_ORIGIN);
   const rawMax = env.PEAKET_REALTIME_MAX_CONNECTIONS;
   let maxConnections = DEFAULT_MAX_CONNECTIONS;
   if (rawMax !== undefined && rawMax !== '') {

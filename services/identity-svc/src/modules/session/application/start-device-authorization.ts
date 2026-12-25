@@ -2,7 +2,7 @@
 // 기기 키 증명(DPoP 공개키 지문 jkt)을 통과한 스캐너가 1회용 기기 코드와 사용자 확인 코드를 받는다.
 // 기기 원장(ticket-svc)이 ACTIVE일 때만 연다. 출력은 스캐너가 폴링에 쓸 deviceCode와, 사람이 승인 화면에 넣을 userCode의 묶음이다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock } from '@peaket/platform';
+import { CLOCK, type Clock, publicAddressFromEnv } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import {
   DEVICE_CODE_INTERVAL_SEC,
@@ -14,6 +14,9 @@ import {
 import { DEVICE_APPROVAL_LIMITS, DEVICE_AUTHORIZATIONS, type DeviceApprovalLimits, type DeviceAuthorizationStore, SCANNER_DEVICE_REGISTRY, type ScannerDeviceRegistry } from '../domain/ports.js';
 
 export const SCANNER_APPROVAL_URL_ENV = 'PEAKET_SCANNER_APPROVAL_URL';
+/** 승인 화면 주소. 설정에 조각이 있으면 떼고, staging·prod는 없거나 자리 표시 도메인이면 던진다(main.ts가 시작할 때도 부른다) */
+export const scannerApprovalUrlFromEnv = (env: Record<string, string | undefined>): string =>
+  publicAddressFromEnv({ ...env, [SCANNER_APPROVAL_URL_ENV]: env[SCANNER_APPROVAL_URL_ENV]?.replace(/#.*$/, '') }, SCANNER_APPROVAL_URL_ENV, DEFAULT_APPROVAL_URL, { path: true });
 const DEFAULT_APPROVAL_URL = 'https://scanner.peaket.example/staff/approve';
 /** 사용자 코드 색인이 겹칠 때 새 코드로 다시 잡는 횟수. 다 실패하면 409로 스캐너가 새 승인을 시작한다 */
 export const USER_CODE_SAVE_ATTEMPTS = 5;
@@ -80,7 +83,7 @@ export class StartDeviceAuthorization {
     if (!saved) throw new DeviceAuthorizationError('USER_CODE_UNAVAILABLE');
     // 승인 화면 주소에 사용자 코드를 조각(#)으로 붙인다. 조각은 서버로 가지 않아 접근 로그에 코드가 남지 않는다.
     // 설정에 이미 조각이 있으면 떼어 내고 우리 코드만 붙인다.
-    const base = (process.env[SCANNER_APPROVAL_URL_ENV] ?? DEFAULT_APPROVAL_URL).replace(/#.*$/, '');
+    const base = scannerApprovalUrlFromEnv(process.env);
     return {
       deviceCode,
       userCode,

@@ -22,6 +22,8 @@ const base = (over: Record<string, string | undefined> = {}): Record<string, str
   PEAKET_ADMISSION_JWKS: JWKS,
   PEAKET_ADMISSION_ISSUER: 'https://queue.peaket.example',
   PEAKET_SEATMAP_DIR: '/srv/seatmaps',
+  // 운영 꼴에서는 자리 표시가 아닌 팬 웹 출처가 있어야 한다
+  ...(over.PEAKET_ENV && over.PEAKET_ENV !== 'local' ? { PEAKET_WEB_ORIGIN: 'https://www.peaket.site' } : {}),
   ...over,
 });
 
@@ -47,6 +49,12 @@ describe('S-T42 ⑬ 환경 값', () => {
     expect([...c.admissionKeys.keys()]).toEqual(['k1']);
     expect(c.webOrigin).toBe('https://www.peaket.example');
     expect(loadRealtimeGwConfig(base({ PEAKET_WEB_ORIGIN: 'https://m.peaket.example' })).webOrigin).toBe('https://m.peaket.example');
+  });
+
+  test('S-T42 ⑭ prod·staging에서 허용 출처가 없거나 자리 표시 도메인이면 시작하지 않는다', () => {
+    for (const env of ['prod', 'staging']) {
+      for (const bad of [undefined, 'https://www.peaket.example', 'http://www.peaket.site']) expect(errorOf(base({ PEAKET_ENV: env, PEAKET_SEAT_REDIS_URL: GOOD_TLS, PEAKET_LOG_PSEUDONYM_KEY: 'A'.repeat(43), PEAKET_WEB_ORIGIN: bad })), `${env} ${bad}`).toContain('PEAKET_WEB_ORIGIN');
+    }
   });
 
   test('S-T42 ⑬ 필수 값(좌석 Redis 주소·JWKS·발급자·판 폴더)을 하나씩 빼면 던진다. 클러스터 주소는 단일 주소를 갈음한다', () => {

@@ -1,6 +1,7 @@
 // 코드에 고정된 알림 문안 판(SCR-073, notify §4.12.1). 이 파일이 등록할 수 있는 판의 정본이다.
 // 문안 원문은 여기에만 있고, 장부(notification_template)는 등록 때 해시·스냅숏을 뜬다. 보낼 때 이 파일을 다시 읽지 않는다.
 // 새 판은 파일·코드 변경과 배포로만 더한다(화면에서 문안을 고치지 않는다).
+import { publicAddressFromEnv } from '@peaket/platform';
 import type { NotificationTemplateCatalog } from '../domain/notification-template-ports.js';
 import type { NotificationLocale, NotificationTemplateDefinition } from '../domain/notification-template.js';
 
@@ -8,14 +9,13 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /**
  * 버튼 주소의 팬 웹 출처(PEAKET_PUBLIC_ORIGIN, core-svc 알림과 같은 값). 승인받은 템플릿의 버튼 주소는 나중에 고칠 수 없으므로
- * 제출 전에 실제 주소여야 한다. 없으면 예약 도메인을 쓰고, 실제 제공자 어댑터(core-svc)가 그 주소의 등록을 막는다(notify §4.12.3)
+ * 제출 전에 실제 주소여야 한다. staging·prod는 없거나 자리 표시 도메인이면 시작하지 않는다. 그 밖에는 예약 도메인을 쓰고, 실제 제공자 어댑터(core-svc)가 그 주소의 등록을 막는다(notify §4.12.3)
  */
 function webOriginOf(env: Env): string {
-  const raw = env.PEAKET_PUBLIC_ORIGIN?.trim();
-  if (!raw) return 'https://peaket.example';
-  const url = URL.canParse(raw) ? new URL(raw) : null;
-  if (!url || url.protocol !== 'https:' || raw.replace(/\/$/, '') !== url.origin) throw new Error('PEAKET_PUBLIC_ORIGIN은 https 출처여야 한다(경로 없이)');
-  return url.origin;
+  const origin = publicAddressFromEnv(env, 'PEAKET_PUBLIC_ORIGIN', 'https://peaket.example');
+  // 승인받으면 고칠 수 없는 주소라 어느 환경에서도 http를 받지 않는다
+  if (!origin.startsWith('https://')) throw new Error('PEAKET_PUBLIC_ORIGIN은 https 출처여야 한다(경로 없이)');
+  return origin;
 }
 
 const linkButton = (name: string, url: string) => [{ type: 'WL', name, linkMo: url, linkPc: url }] as const;

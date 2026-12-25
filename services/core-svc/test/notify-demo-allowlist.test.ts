@@ -1,7 +1,7 @@
 // GAT-250 F-06-6 ①~⑥: 운영 밖에서 실제 제공자(메일 ses·문자 solapi)를 쓰면 PEAKET_NOTIFY_TEST_ALLOWLIST가 그 채널을 덮어야 시작한다.
 // 정본: ADR-0420 결정 1·2, ADR-0410 결정 4, docs/features/notify.md §4.4, 계획 docs/review/plans/F-06-6.md §12.4.1·§12.6 RC-1~RC-4·§12.8 ①~⑥.
 // - 설정 검사·전송기 조립·fanNotifyProviders는 진짜를 쓴다. 가짜는 경계 둘뿐이다: SES SDK의 send(부르면 안 되는 것을 확인하는 감시)와 전역 fetch(Solapi).
-// - 주소·번호는 예약 도메인(peaket.example)과 010-0000-00xx 꼴만 쓴다. 자격 증명 값은 가짜 글자다.
+// - 주소·번호는 예약 도메인(peaket.example)과 010-0000-00xx 꼴만 쓴다(운영 꼴 시험의 발신 도메인만 자리 표시 검사를 지나는 peaket.site다). 자격 증명 값은 가짜 글자다.
 import { createHash } from 'node:crypto';
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -61,8 +61,8 @@ const OTHER_MAIL = 'other.fan@peaket.example';
 const SES: Env = {
   PEAKET_NOTIFY_MAIL_PROVIDER: 'ses',
   PEAKET_SES_REGION: 'ap-northeast-2',
-  PEAKET_NOTIFY_MAIL_FROM: 'no-reply@notify.peaket.example',
-  PEAKET_NOTIFY_MAIL_FROM_DOMAIN: 'notify.peaket.example',
+  PEAKET_NOTIFY_MAIL_FROM: 'no-reply@notify.peaket.site',
+  PEAKET_NOTIFY_MAIL_FROM_DOMAIN: 'notify.peaket.site',
   PEAKET_SES_CONFIGURATION_SET: 'peaket-notify',
   PEAKET_SES_SNS_TOPIC_ARN: 'arn:aws:sns:ap-northeast-2:000000000000:peaket-demo-notify-ses-events',
   PEAKET_NOTIFY_MAIL_RATE_PER_SEC: '1',
@@ -108,7 +108,7 @@ const OPERATIONAL: readonly (readonly [string, Env])[] = [
 const OPTOUT = Buffer.alloc(32, 5).toString('base64url');
 const VAPID: Env = (() => {
   const keys = vapidKeys();
-  return { PEAKET_VAPID_PRIVATE_KEY: keys.privateKey, PEAKET_VAPID_PUBLIC_KEY: keys.publicKey, PEAKET_VAPID_SUBJECT: 'mailto:notify@peaket.example' };
+  return { PEAKET_VAPID_PRIVATE_KEY: keys.privateKey, PEAKET_VAPID_PUBLIC_KEY: keys.publicKey, PEAKET_VAPID_SUBJECT: 'mailto:notify@peaket.site' };
 })();
 
 const providerValue = (providers: unknown[], token: symbol): unknown => {
@@ -211,7 +211,7 @@ describe('GAT-250 F-06-6 데모 허용 목록 필수화(ADR-0420 결정 1)', () 
     const mail = mailTransportFromEnv(env);
     expect(mail).toBeInstanceOf(SesMailTransport);
     if (!(mail instanceof SesMailTransport)) return;
-    expect(mail.describe()).toMatchObject({ provider: 'ses', configurationSet: 'peaket-notify', fromDomain: 'notify.peaket.example' });
+    expect(mail.describe()).toMatchObject({ provider: 'ses', configurationSet: 'peaket-notify', fromDomain: 'notify.peaket.site' });
     await expect(mail.send({ to: OTHER_MAIL, subject: 's', body: 'b', headers: {}, messageKey: 'k-1' })).rejects.toMatchObject({
       kind: 'PERMANENT',
       message: 'test-recipient-not-allowed',

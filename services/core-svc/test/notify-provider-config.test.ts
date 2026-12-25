@@ -24,7 +24,7 @@ const VAPID = (() => {
   return {
     PEAKET_VAPID_PRIVATE_KEY: keys.privateKey,
     PEAKET_VAPID_PUBLIC_KEY: keys.publicKey,
-    PEAKET_VAPID_SUBJECT: 'mailto:notify@peaket.example',
+    PEAKET_VAPID_SUBJECT: 'mailto:notify@peaket.site',
     publicKey: keys.publicKey,
   };
 })();
@@ -32,8 +32,8 @@ const SES: Env = {
   PEAKET_ENV: 'prod',
   PEAKET_NOTIFY_MAIL_PROVIDER: 'ses',
   PEAKET_SES_REGION: 'ap-northeast-2',
-  PEAKET_NOTIFY_MAIL_FROM: 'no-reply@notify.peaket.example',
-  PEAKET_NOTIFY_MAIL_FROM_DOMAIN: 'notify.peaket.example',
+  PEAKET_NOTIFY_MAIL_FROM: 'no-reply@notify.peaket.site',
+  PEAKET_NOTIFY_MAIL_FROM_DOMAIN: 'notify.peaket.site',
   PEAKET_SES_CONFIGURATION_SET: 'peaket-notify-events',
   PEAKET_SES_SNS_TOPIC_ARN: 'arn:aws:sns:ap-northeast-2:123456789012:peaket-notify-events',
   PEAKET_NOTIFY_MAIL_RATE_PER_SEC: '10',
@@ -87,11 +87,11 @@ describe('GAT-250 A 운영 대행 설정 계약', () => {
 
   test('GAT-250 A3 서울 밖 리전과 발신 도메인이 다른 주소를 거부한다', () => {
     expect(() => mailProviderConfigFromEnv({ ...SES, PEAKET_SES_REGION: 'us-east-1' })).toThrow(/ap-northeast-2/);
-    expect(() => mailProviderConfigFromEnv({ ...SES, PEAKET_NOTIFY_MAIL_FROM: 'no-reply@peaket.example' })).toThrow(/발신 도메인/);
+    expect(() => mailProviderConfigFromEnv({ ...SES, PEAKET_NOTIFY_MAIL_FROM: 'no-reply@peaket.site' })).toThrow(/발신 도메인/);
     expect(mailProviderConfigFromEnv(SES)).toMatchObject({
       kind: 'ses',
       region: 'ap-northeast-2',
-      fromDomain: 'notify.peaket.example',
+      fromDomain: 'notify.peaket.site',
       ratePerSec: 10,
     });
   });
@@ -134,11 +134,11 @@ describe('GAT-250 A 운영 대행 설정 계약', () => {
     expect(() => vapidFromEnv({ NODE_ENV: 'production', PEAKET_ENV: 'local' })).toThrow(/PEAKET_VAPID_PRIVATE_KEY/);
     const keys = vapidKeys();
     expect(() => vapidFromEnv(without(VAPID, 'PEAKET_VAPID_SUBJECT'))).toThrow(/PEAKET_VAPID_SUBJECT/);
-    expect(() => vapidFromEnv({ ...VAPID, PEAKET_VAPID_SUBJECT: 'http://peaket.example' })).toThrow(/PEAKET_VAPID_SUBJECT/);
+    expect(() => vapidFromEnv({ ...VAPID, PEAKET_VAPID_SUBJECT: 'http://peaket.site' })).toThrow(/PEAKET_VAPID_SUBJECT/);
     expect(() => vapidFromEnv({ ...VAPID, PEAKET_VAPID_SUBJECT: 'mailto:a@b@c' })).toThrow(/PEAKET_VAPID_SUBJECT/);
-    expect(vapidFromEnv({ ...VAPID, PEAKET_VAPID_SUBJECT: 'https://peaket.example/notify' })).toMatchObject({ subject: 'https://peaket.example/notify' });
+    expect(vapidFromEnv({ ...VAPID, PEAKET_VAPID_SUBJECT: 'https://peaket.site/notify' })).toMatchObject({ subject: 'https://peaket.site/notify' });
     expect(() => vapidFromEnv({ ...VAPID, PEAKET_VAPID_PUBLIC_KEY: keys.publicKey })).toThrow(/PEAKET_VAPID_PUBLIC_KEY/);
-    expect(vapidFromEnv(VAPID)).toMatchObject({ publicKey: VAPID.publicKey, subject: 'mailto:notify@peaket.example' });
+    expect(vapidFromEnv(VAPID)).toMatchObject({ publicKey: VAPID.publicKey, subject: 'mailto:notify@peaket.site' });
   });
 
   test('GAT-250 A6 설정 요약과 로그·오류 문구에 비밀이 없다', () => {
@@ -175,14 +175,14 @@ describe('GAT-250 A 운영 대행 설정 계약', () => {
     expect(mail?.describe?.()).toMatchObject({
       provider: 'ses',
       region: 'ap-northeast-2',
-      from: 'no-reply@notify.peaket.example',
-      fromDomain: 'notify.peaket.example',
+      from: 'no-reply@notify.peaket.site',
+      fromDomain: 'notify.peaket.site',
       configurationSet: 'peaket-notify-events',
       snsTopicArn: 'arn:aws:sns:ap-northeast-2:123456789012:peaket-notify-events',
       ratePerSec: 10,
     });
     expect(sms?.describe?.()).toMatchObject({ provider: 'solapi', senderNumber: '01012345678', ratePerSec: 5, alimtalk: null });
-    expect(vapid).toMatchObject({ publicKey: VAPID.publicKey, subject: 'mailto:notify@peaket.example' });
+    expect(vapid).toMatchObject({ publicKey: VAPID.publicKey, subject: 'mailto:notify@peaket.site' });
   });
 
   test('GAT-250 A8 운영에서 파일·가짜 대역을 거부한다 [ASVS v5.0.0-15.2.3]', () => {

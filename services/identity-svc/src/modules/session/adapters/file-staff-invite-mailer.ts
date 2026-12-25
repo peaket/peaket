@@ -3,6 +3,7 @@
 // 운영 이메일 대행사 어댑터는 GAT-250/BAT-455로 넘긴다.
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { publicAddressFromEnv } from '@peaket/platform';
 import { DEFAULT_STAFF_INVITATION_URL, type StaffInviteMail, type StaffInviteMailer } from '../domain/staff.js';
 
 export const STAFF_MAIL_DIR_ENV = 'PEAKET_STAFF_MAIL_DIR';
@@ -25,18 +26,5 @@ export function staffInviteMailerFromEnv(env: Record<string, string | undefined>
   return new FileStaffInviteMailer(dir);
 }
 
-/** 초대 링크 앞부분. 조각(#token=)은 부르는 쪽이 붙인다. 경로·질의·조각이 있으면 시작을 막는다 */
-export function staffInvitationUrlFromEnv(env: Record<string, string | undefined>): string {
-  const raw = env.PEAKET_STAFF_INVITATION_URL?.trim();
-  if (!raw) return DEFAULT_STAFF_INVITATION_URL;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`PEAKET_STAFF_INVITATION_URL이 URL이 아니다: ${raw}`);
-  }
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash || url.username || url.password) {
-    throw new Error(`PEAKET_STAFF_INVITATION_URL은 쿼리·조각·사용자 정보가 없는 http(s) 주소여야 한다: ${raw}`);
-  }
-  return raw.replace(/\/+$/, '');
-}
+/** 초대 링크 앞부분. 조각(#token=)은 부르는 쪽이 붙인다. 질의·조각이 있거나 staging·prod에서 없거나 자리 표시 도메인이면 시작을 막는다 */
+export const staffInvitationUrlFromEnv = (env: Record<string, string | undefined>): string => publicAddressFromEnv(env, 'PEAKET_STAFF_INVITATION_URL', DEFAULT_STAFF_INVITATION_URL, { path: true });

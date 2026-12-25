@@ -304,16 +304,21 @@ export function verifyPromotions(files, o = {}) {
   return { problems, skip };
 }
 
+/** 문서용 도메인을 남기면 안 되는 환경 */
+const REAL_DOMAIN_ENVS = ['staging', 'prod'];
+
 /**
  * D-T32 ⑤: 승격 값(배포 단위 값 위에 환경 값을 덮은 것)에 자리 표시자 `<…>`가 남았는지 본다.
  * 저장소는 실제 주소·계정 대신 자리 표시자를 두고 환경 값이 덮는다(§9.4). 덮지 않으면 배포 뒤 시작에서야 멈추므로 승격 PR에서 막는다.
  * @param {{ workloads: { values: Map<string, any> }, envs: Array<{ file: string, name: string, values: any }> }} overlay
  */
-export function checkPlaceholders(overlay) {
+export function checkPlaceholders(overlay, env = '') {
   const problems = [];
   const walk = (file, value, at) => {
     if (typeof value === 'string') for (const m of value.matchAll(/<[^<>\s]+>/g)) problems.push(`${file}: ${at.join('.')}에 자리 표시자 ${m[0]}가 남았다`);
-    else if (value !== null && typeof value === 'object') for (const [k, v] of Object.entries(value)) walk(file, v, [...at, k]);
+    // 저장소의 기본 값은 문서용 도메인(peaket.example)이다. 진짜 고객을 받는 환경에서는 모두 덮어야 한다(발급자·쿠키 도메인·메일 발신 도메인 포함)
+    if (typeof value === 'string' && REAL_DOMAIN_ENVS.includes(env)) for (const m of value.matchAll(/[a-z0-9.-]+\.example\b/gi)) problems.push(`${file}: ${at.join('.')}에 자리 표시 도메인 ${m[0]}이 남았다`);
+    if (value !== null && typeof value === 'object') for (const [k, v] of Object.entries(value)) walk(file, v, [...at, k]);
   };
   for (const e of overlay.envs) walk(e.file, mergeValues(overlay.workloads.values.get(e.name) ?? {}, e.values), []);
   return problems;
@@ -500,7 +505,7 @@ export function main(argv) {
   else if (digestProblems.length) fail('digest', digestProblems);
   else ok('digest', '배포 값의 이미지가 다이제스트로 고정됐다(태그 없음)');
 
-  const left = checkPlaceholders(overlay);
+  const left = checkPlaceholders(overlay, env);
   if (overlay.envs.length === 0) skip('placeholder', `아직 승격 없음(${ENV_VALUES_DIR}/${env} 값 파일이 없다)`);
   else if (left.length) fail('placeholder', left);
   else ok('placeholder', '배포 값에 자리 표시자가 남지 않았다');

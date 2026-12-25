@@ -1,6 +1,7 @@
 // payment-svc 설정 읽기(BUILD_ORDER PRF-180). 값은 docs/verification.md §4.1 'payment-svc 승인 명령 접수 쓰기와 결과 당기기 서버의 DB 연결'과 맞춘다.
 // 환경 값(문자열 표)을 받아 설정 객체와 결제사 어댑터의 선택 값으로 바꾼다. 값이 틀리면 시작할 때 바로 던진다(듣기 시작한 뒤에 드러나지 않게).
 // 시험 환경(local·ci·demo·staging)과 운영은 받는 키 접두사·주소·기본값이 다르다. 비밀 값과 주소 값은 오류 글에 싣지 않는다.
+import { isPlaceholderHost, needsRealAddress } from '@peaket/platform';
 import type { PortoneGatewayOptions } from './modules/payment/adapters/pg/portone-gateway.js';
 import type { SimulatorGatewayOptions } from './modules/payment/adapters/pg/simulator-gateway.js';
 import type { TossGatewayOptions } from './modules/payment/adapters/pg/toss-gateway.js';
@@ -303,6 +304,7 @@ function webOriginOf(env: Record<string, string | undefined>): string {
     throw new Error('PEAKET_WEB_ORIGIN이 URL이 아니다');
   }
   if (url.origin !== raw || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) throw new Error('PEAKET_WEB_ORIGIN은 경로·쿼리가 없는 https 출처여야 한다');
+  if (needsRealAddress(env) && isPlaceholderHost(url.hostname)) throw new Error(`PEAKET_WEB_ORIGIN에 자리 표시 도메인이 남았다: ${raw}`);
   return raw;
 }
 

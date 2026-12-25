@@ -5,18 +5,31 @@ import { loadTicketServiceConfig } from '../src/config.js';
 const DB = 'postgres://peaket:peaket@127.0.0.1:5432/peaket';
 const JWKS = 'http://identity-svc:3000/.well-known/jwks.json';
 const ISSUER = 'https://identity.peaket.example';
+/** staging·prod가 요구하는 스캐너 출처 둘(자리 표시 도메인은 받지 않는다) */
+const ORIGINS = { PEAKET_PUBLIC_ORIGIN: 'https://scanner-api.peaket.site', PEAKET_SCANNER_PWA_ORIGIN: 'https://scanner.peaket.site' };
 
 describe('ticket-svc 설정 [GAT-170]', () => {
   test('local·ci는 메모리 저장소를 허용하고, staging·prod는 Redis와 identity 주소가 없으면 시작하지 않는다', () => {
     expect(loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'ci' }).redisUrl).toBeUndefined();
-    expect(() => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'prod' })).toThrow(/PEAKET_IDENTITY_GRPC_URL/);
-    expect(() => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'prod', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051' })).toThrow(/PEAKET_TICKET_REDIS_URL/);
-    expect(() => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'prod', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051', PEAKET_TICKET_REDIS_URL: 'redis://127.0.0.1:6379' })).toThrow(/PEAKET_TRANSFER_REF_SECRET/);
-    expect(loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, PEAKET_ENV: 'prod', PEAKET_TICKET_REDIS_URL: 'redis://127.0.0.1:6379', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051', PEAKET_TRANSFER_REF_SECRET: 'secret', PEAKET_IDENTITY_FAN_JWKS_URL: JWKS, PEAKET_IDENTITY_ISSUER: ISSUER })).toMatchObject({
+    expect(() => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, ...ORIGINS, PEAKET_ENV: 'prod' })).toThrow(/PEAKET_IDENTITY_GRPC_URL/);
+    expect(() => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, ...ORIGINS, PEAKET_ENV: 'prod', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051' })).toThrow(/PEAKET_TICKET_REDIS_URL/);
+    expect(() => loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, ...ORIGINS, PEAKET_ENV: 'prod', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051', PEAKET_TICKET_REDIS_URL: 'redis://127.0.0.1:6379' })).toThrow(/PEAKET_TRANSFER_REF_SECRET/);
+    expect(loadTicketServiceConfig({ PEAKET_DATABASE_URL: DB, ...ORIGINS, PEAKET_ENV: 'prod', PEAKET_TICKET_REDIS_URL: 'redis://127.0.0.1:6379', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051', PEAKET_TRANSFER_REF_SECRET: 'secret', PEAKET_IDENTITY_FAN_JWKS_URL: JWKS, PEAKET_IDENTITY_ISSUER: ISSUER })).toMatchObject({
       identityGrpcUrl: 'identity-svc:50051',
       redisUrl: 'redis://127.0.0.1:6379',
       transferRefSecret: 'secret',
     });
+  });
+
+  test('O-T35 ⑥ staging·prod는 기기 증명과 스캐너 웹의 출처가 없거나 자리 표시면 그 이름을 밝히고 시작하지 않는다 [ASVS v5.0.0-3.5.1]', () => {
+    const full = { PEAKET_DATABASE_URL: DB, ...ORIGINS, PEAKET_TICKET_REDIS_URL: 'redis://127.0.0.1:6379', PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051', PEAKET_TRANSFER_REF_SECRET: 'secret', PEAKET_IDENTITY_FAN_JWKS_URL: JWKS, PEAKET_IDENTITY_ISSUER: ISSUER };
+    for (const PEAKET_ENV of ['staging', 'prod']) {
+      for (const [name, placeholder] of [['PEAKET_PUBLIC_ORIGIN', 'https://scanner-api.peaket.example'], ['PEAKET_SCANNER_PWA_ORIGIN', 'https://scanner.peaket.example']] as const) {
+        expect(() => loadTicketServiceConfig({ ...full, PEAKET_ENV, [name]: undefined })).toThrow(name);
+        expect(() => loadTicketServiceConfig({ ...full, PEAKET_ENV, [name]: placeholder })).toThrow(name);
+      }
+      expect(loadTicketServiceConfig({ ...full, PEAKET_ENV }).scannerPwaOrigin).toBe('https://scanner.peaket.site');
+    }
   });
 
   test('스캐너 오프라인 허용 시간은 기본 24시간이고 양의 밀리초만 받는다 [GAT-160]', () => {
@@ -29,6 +42,7 @@ describe('ticket-svc 설정 [GAT-170]', () => {
 
 describe('ticket-svc 설정 — 운영에서 팬 JWKS 주소 필수 [GAT-055]', () => {
   const PROD_BASE = {
+    ...ORIGINS,
     PEAKET_DATABASE_URL: DB,
     PEAKET_IDENTITY_GRPC_URL: 'identity-svc:50051',
     PEAKET_TICKET_REDIS_URL: 'redis://127.0.0.1:6379',

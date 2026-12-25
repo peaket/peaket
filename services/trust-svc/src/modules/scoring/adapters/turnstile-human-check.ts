@@ -4,7 +4,7 @@
 // 부르는 것은 플랫폼 바깥 호출 클라이언트다(추적 머리 없음, 리디렉트 안 따름, 응답 본문 상한). 토큰·비밀은 로그·오류에 싣지 않는다.
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, ProblemError } from '@peaket/platform';
+import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, ProblemError, publicHostFromEnv } from '@peaket/platform';
 import type { HumanCheckPort, HumanCheckRequest } from '../domain/ports.js';
 import type { HumanCheckResult } from '../domain/types.js';
 
@@ -132,5 +132,5 @@ export function turnstileFromEnv(env: Record<string, string | undefined>, breake
   if (!local && parsed.protocol !== 'https:') throw new Error('PEAKET_TURNSTILE_URL은 local·ci 밖에서 https 주소여야 한다');
   const secret = env.PEAKET_TURNSTILE_SECRET || undefined;
   if (!secret && !local) throw new Error('PEAKET_TURNSTILE_SECRET이 없다(비밀 관리에서 넣는다)');
-  return new TurnstileHumanCheck({ url, secret, hostname: env.PEAKET_TURNSTILE_HOSTNAME_WEB || 'www.peaket.example', ...(breaker ? { breaker } : {}) });
+  return new TurnstileHumanCheck({ url, secret, hostname: publicHostFromEnv(env, 'PEAKET_TURNSTILE_HOSTNAME_WEB', 'www.peaket.example'), ...(breaker ? { breaker } : {}) });
 }

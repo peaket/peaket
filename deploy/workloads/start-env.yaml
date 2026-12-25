@@ -17,6 +17,7 @@ services:
       PEAKET_RUNBOOK_COMMANDER_KEYS: 비상 절차 승인자 공개키 둘 이상(JSON). 없으면 시작하지 않는다
   core-svc:
     secret:
+      PEAKET_VAPID_SUBJECT: 웹 푸시 서비스가 연락할 메일 주소. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_DATABASE_URL: core DB 앱 역할 주소
       PEAKET_NOTIFY_DATABASE_URL: core_notify 역할 주소
       PEAKET_OPS_DATABASE_URL: core_ops 역할 주소
@@ -24,6 +25,8 @@ services:
       PEAKET_SEARCH_DATABASE_URL: core_search 역할 주소
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰
     environment:
+      PEAKET_PUBLIC_ORIGIN: 팬 웹 출처. 메일·알림톡의 화면 링크를 만든다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_PUBLIC_API_ORIGIN: 팬 API 출처. 메일의 한 번 누름 수신 거부 주소를 만든다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_IMAGE_BASE_URL: 이미지 출처(운영 https://img.<도메인>)
       PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소(없으면 시작하지 않는다). PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다
     gap:
@@ -50,6 +53,15 @@ services:
       PEAKET_IDENTITY_REDIS_URL: 세션·캐시 Redis 주소
       PEAKET_ADMIN_PEPPER_KMS_KEYS: 관리 비밀번호 후추 KMS 키
       PEAKET_ADMIN_TOTP_KMS_KEY: 관리 OTP 시드 KMS 키
+    environment:
+      PEAKET_PARTNER_CONSOLE_ORIGIN: 파트너 콘솔 출처. 초대·잠금 해제 메일의 링크와 패스키 출처다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_OPS_CONSOLE_ORIGIN: 관제 콘솔 출처. 쓰임은 위와 같다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_STAFF_INVITATION_URL: 현장 스태프 초대 메일의 링크. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_SCANNER_APPROVAL_URL: 스캐너 기기 승인 화면 주소(QR로 보인다). staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_SCANNER_PWA_ORIGIN: 스캐너 웹 출처. 다르면 기기 승인이 모두 403이다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_TURNSTILE_HOSTNAME_PARTNER: 파트너 로그인 사람 확인의 호스트. 다르면 로그인이 모두 거절된다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_TURNSTILE_HOSTNAME_OPS: 관제 로그인 사람 확인의 호스트. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_PUBLIC_ORIGIN: 스캐너가 부르는 게이트웨이 출처(팬 웹이 아니다). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
       PEAKET_KMS_FAILOVER_REGION: 후추 KMS 키의 복제 리전. 없으면 시작하지 않는다. 키도 여러 리전에서 쓰는 키(mrk-)여야 한다
   ops-svc:
@@ -61,6 +73,7 @@ services:
       PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
       PEAKET_ERASURE_TARGET_DATABASE_URL: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 되살린 서비스의 DB 주소
     environment:
+      PEAKET_PUBLIC_ORIGIN: 팬 웹 출처(core-svc와 같은 값). 알림톡 템플릿 버튼 주소가 되고 승인 뒤에는 고칠 수 없다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다)
       PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소(없으면 시작하지 않는다). PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다
     optional:
@@ -102,6 +115,8 @@ services:
       PEAKET_ADMISSION_TOKEN_KEY: 입장 토큰 서명 개인키 JWK(없으면 시작하지 않는다)
       PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
+    environment:
+      PEAKET_WEB_ORIGIN: 팬 웹 출처. 대기 상태 파일의 교차 출처 허용이다. 다르면 브라우저가 대기 순번을 읽지 못한다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
   realtime-gw:
     secret:
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
@@ -118,6 +133,9 @@ services:
       PEAKET_DATABASE_URL: ticket DB 앱 역할 주소
       PEAKET_TICKET_REDIS_URL: 등록 코드·DPoP jti Redis 주소(없으면 시작하지 않는다)
       PEAKET_TRANSFER_REF_SECRET: 양도 받는 사람 참조 서명 비밀(없으면 시작하지 않는다)
+    environment:
+      PEAKET_PUBLIC_ORIGIN: 스캐너가 부르는 게이트웨이 출처(팬 웹이 아니다). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+      PEAKET_SCANNER_PWA_ORIGIN: 스캐너 웹 출처. 다르면 기기 등록과 스캔이 모두 403이다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
       PEAKET_SCHEMA_IDS_FILE: 스키마 번호 파일. 없으면 시작하지 않는다. 차트의 schemaIds.enabled를 켜면 넣는데 어느 값 파일도 켜지 않았다
   trust-svc:
@@ -127,6 +145,7 @@ services:
       PEAKET_TRUST_RULES_FILE: 비공개 규칙 파일 자리(Secret 마운트)
       PEAKET_TURNSTILE_SECRET: 사람 확인 비밀(없으면 시작하지 않는다)
     environment:
+      PEAKET_TURNSTILE_HOSTNAME_WEB: 팬 웹 사람 확인의 호스트. 다르면 사람 확인이 모두 실패한다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_SCHEMA_REGISTRY_URL: 재평가 후보 소비의 스키마 등록소 주소(없으면 시작하지 않는다)
 
 # 서비스 모두가 Secret으로 받아야 하는 값(packages/platform이 읽는다). 하나라도 없으면 운영에서 시작하지 않는다.

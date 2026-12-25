@@ -180,5 +180,7 @@ describe('SCR-073 코드 판의 버튼 주소', () => {
     for (const bad of ['http://www.peaket.site', 'https://www.peaket.site/path', 'www.peaket.site']) {
       expect(() => CodeNotificationTemplateCatalog.fromEnv({ PEAKET_PUBLIC_ORIGIN: bad }), bad).toThrow(/PEAKET_PUBLIC_ORIGIN/);
     }
+    // staging·prod는 없거나 자리 표시 도메인이면 템플릿을 만들지 않는다
+    for (const env of [{}, { PEAKET_PUBLIC_ORIGIN: 'https://www.peaket.example' }]) expect(() => CodeNotificationTemplateCatalog.fromEnv({ PEAKET_ENV: 'prod', ...env })).toThrow(/PEAKET_PUBLIC_ORIGIN/);
   });
 });

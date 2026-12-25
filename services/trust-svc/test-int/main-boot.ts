@@ -55,6 +55,8 @@ export async function bootMain(extraEnv: Record<string, string>, o: { realContro
     PORT: String(await freePort()),
     PEAKET_MANAGEMENT_PORT: String(managementPort),
     PEAKET_TURNSTILE_SECRET: 'test-secret-value',
+    // prod 꼴로 띄우므로 자리 표시가 아닌 호스트가 있어야 한다(FIX-public-origin-2026-12-25)
+    PEAKET_TURNSTILE_HOSTNAME_WEB: 'www.peaket.site',
     PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),
     PEAKET_LOG_LEVEL: 'fatal',
     PEAKET_SCHEMA_IDS_FILE: schemaIdsFile,

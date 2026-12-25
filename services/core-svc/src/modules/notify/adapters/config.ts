@@ -2,7 +2,7 @@
 // staging·prod는 필수 값이 없거나 틀리면 시작 전에 던진다(fail-closed). 파일·가짜 대역은 local·ci·demo만.
 // 실운영 밖에서 실제 제공자(ses·solapi)를 쓰면 PEAKET_NOTIFY_TEST_ALLOWLIST가 그 채널을 덮어야 한다(ADR-0420 결정 1).
 import { createECDH, createHash, createPrivateKey, createPublicKey } from 'node:crypto';
-import { PRODUCTION_PEAKET_ENVS, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
+import { PRODUCTION_PEAKET_ENVS, createExternalHttpClient, isPlaceholderHost, isProductionLikeEnv, needsRealAddress, publicAddressFromEnv } from '@peaket/platform';
 import { domesticPhoneOf } from '../domain/fan-notify.js';
 import type { MailTransport, SmsTransport, TestRecipientAllowlist, VapidConfig } from '../domain/fan-notify-ports.js';
 import type { NotifyProviderAccount } from '../domain/notify-usage.js';
@@ -265,6 +265,7 @@ export function mailProviderConfigFromEnv(env: Record<string, string | undefined
   if (at <= 0 || from.slice(at + 1).toLowerCase() !== fromDomain.toLowerCase()) {
     throw new Error(`${MAIL_FROM_ENV}가 발신 도메인(${MAIL_FROM_DOMAIN_ENV})과 다릅니다: ${from}`);
   }
+  if (needsRealAddress(env) && isPlaceholderHost(fromDomain)) throw new Error(`${MAIL_FROM_DOMAIN_ENV}에 자리 표시 도메인이 남았다: ${fromDomain}`);
   const configurationSet = required(env, SES_CONFIGURATION_SET_ENV, 'SES 구성 묶음');
   const snsTopicArn = required(env, SES_SNS_TOPIC_ENV, 'SES 결과 SNS 토픽');
   const ratePerSec = rateOf(env, MAIL_RATE_ENV);
@@ -548,6 +549,9 @@ export function vapidFromEnv(env: Record<string, string | undefined>): VapidConf
   if (!subjectRaw) throw new Error(`${VAPID_SUBJECT_ENV}가 없다(키를 넣으면 VAPID sub도 필요하다)`);
   const subject = subjectRaw;
   if (!vapidSubjectOk(subject)) throw new Error(`${VAPID_SUBJECT_ENV}는 mailto: 또는 https: 주소여야 합니다`);
+  // 푸시 서비스가 문제를 알릴 연락처다. 자리 표시면 아무도 받지 못한다
+  const contactHost = subject.startsWith('mailto:') ? subject.slice(subject.lastIndexOf('@') + 1) : new URL(subject).hostname;
+  if (needsRealAddress(env) && isPlaceholderHost(contactHost)) throw new Error(`${VAPID_SUBJECT_ENV}에 자리 표시 도메인이 남았다: ${subject}`);
   // 시작할 때 키가 맞는지 본다(개인키에서 공개키를 꺼내 견준다)
   const key = priv.startsWith('{') ? createPrivateKey({ key: JSON.parse(priv) as { kty: string; crv: string; x: string; y: string; d: string }, format: 'jwk' }) : createPrivateKey(priv);
   const derived = createPublicKey(key).export({ format: 'jwk' });
@@ -561,5 +565,6 @@ export function vapidFromEnv(env: Record<string, string | undefined>): VapidConf
 export const subscriptionSmsFromEnv = (env: Record<string, string | undefined>): boolean => env.PEAKET_NOTIFY_SUBSCRIPTION_SMS === 'on';
 /** 팬 API의 공개 출처. 메일·알림의 한 번 누름 수신 거부 주소에 쓴다(화면 출처에는 /v1 경로가 없다) */
 export const PUBLIC_API_ORIGIN_ENV = 'PEAKET_PUBLIC_API_ORIGIN';
-export const publicApiOriginFromEnv = (env: Record<string, string | undefined>): string => env[PUBLIC_API_ORIGIN_ENV]?.trim() || 'https://api.peaket.example';
-export const publicOriginFromEnv = (env: Record<string, string | undefined>): string => env[PUBLIC_ORIGIN_ENV]?.trim() || 'https://peaket.example';
+export const publicApiOriginFromEnv = (env: Record<string, string | undefined>): string => publicAddressFromEnv(env, PUBLIC_API_ORIGIN_ENV, 'https://api.peaket.example');
+/** 팬 웹의 공개 출처. 메일·알림톡의 화면 링크에 쓴다. staging·prod는 없거나 자리 표시 도메인이면 시작하지 않는다 */
+export const publicOriginFromEnv = (env: Record<string, string | undefined>): string => publicAddressFromEnv(env, PUBLIC_ORIGIN_ENV, 'https://peaket.example');

@@ -4,7 +4,7 @@
 // 서비스 뼈대가, 업무 gRPC 포트는 이 파일이 연다.
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다. identity 자신의 경로는 DB로도 끝난 세션을 막는다(identity §8)
 import 'reflect-metadata';
-import { type AdminAuthzPort, CircuitBreaker, type CircuitBreakerOptions, Counter, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, loadPlatformConfig, publicOriginFromEnv, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, CircuitBreaker, type CircuitBreakerOptions, Counter, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, loadPlatformConfig, publicOriginFromEnv, systemClock, publicAddressFromEnv, scannerPwaOriginFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { adminAccountHandlers, adminAuthConfigFromEnv, adminDesignationHandlers, adminAuthzHandlers, adminMailerFromEnv, adminPepperFromEnv, adminSessionHandlers, CheckPasswordOnlyLogins, DispatchAdminNotices, GetAdminAuthz, hibpBreachListFromEnv, JoseAdminReauthVerifier, ManageAdminAccounts, JoseAdminTokenSigner, kmsPepperClient, loadPolicyLists, PromAdminLoginSignals, RedisLoginCounters, RedisPasskeyChallenges, relyingPartiesOf, TerminateAdminSessions, totpSeedCipherFromEnv, TURNSTILE_BREAKER, turnstileFromEnv } from './modules/admin/index.js';
@@ -57,6 +57,7 @@ import {
   RetryPendingWithdrawals,
   WITHDRAWAL_RETRY_INTERVAL_MS,
   staffInvitationUrlFromEnv,
+  scannerApprovalUrlFromEnv,
   staffInviteMailerFromEnv,
   withdrawalParticipantsFromEnv,
   DrizzleMemberCodeResolver,
@@ -126,7 +127,7 @@ const adminHumanCheck = turnstileFromEnv(process.env, lateBreaker('turnstile', T
 // 관리 토큰 갱신은 팬과 같은 갱신 지표(aud partner·ops)로 낸다: 재사용 탐지 SEV3 경보가 함께 본다(identity §10.1, BOT-130). adminSignals는 위(KMS 넘기기 앞)에서 만든다
 // 계정 주인 메일(해제 링크 등): 운영 발송 대행은 정본에 없다 [가정]. local·ci는 PEAKET_ADMIN_MAIL_DIR 파일 대역(BOT-121)
 const adminMailer = adminMailerFromEnv(process.env);
-const consoleOrigins = { partner: process.env.PEAKET_PARTNER_CONSOLE_ORIGIN || 'https://partner.peaket.example', ops: process.env.PEAKET_OPS_CONSOLE_ORIGIN || 'https://console.peaket.example' };
+const consoleOrigins = { partner: publicAddressFromEnv(process.env, 'PEAKET_PARTNER_CONSOLE_ORIGIN', 'https://partner.peaket.example'), ops: publicAddressFromEnv(process.env, 'PEAKET_OPS_CONSOLE_ORIGIN', 'https://console.peaket.example') };
 // 관리 계정 패스키의 RP ID·출처(identity §6 '관리 계정 패스키의 첫 구현', ADR-0206): RP ID는 콘솔 출처의 호스트다. 경로가 있거나 https가 아니면(local·ci는 localhost만 http) 시작하지 않는다
 // 환경 이름이 없거나 비면 운영(prod)으로 본다(플랫폼 설정 loadPlatformConfig와 같은 닫힌 쪽 기본값, 새 맥락 리뷰 2026-11-05)
 const relyingParties = relyingPartiesOf(consoleOrigins, { env: process.env.PEAKET_ENV || 'prod' });
@@ -174,6 +175,9 @@ const staffInviteMailer = staffInviteMailerFromEnv(process.env);
 const staffInvitationUrl = staffInvitationUrlFromEnv(process.env);
 // C2-09: 잘못된 게이트웨이 공개 출처(경로·질의·조각)는 첫 요청이 아니라 시작 때 닫는다
 publicOriginFromEnv(process.env);
+// 요청마다 읽는 승인 화면 주소와 스캐너 출처도 시작할 때 본다
+scannerApprovalUrlFromEnv(process.env);
+scannerPwaOriginFromEnv(process.env);
 const internalGrpcToken = internalGrpcTokenFromEnv(process.env);
 if (!cacheUrl && env !== 'local' && env !== 'ci') throw new Error('PEAKET_IDENTITY_REDIS_URL이 없다(세션·캐시 Redis, 비밀 관리에서 넣는다)');
 const cache = cacheUrl ? await createHotRedis({ url: cacheUrl }) : undefined;
