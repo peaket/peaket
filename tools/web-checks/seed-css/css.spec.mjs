@@ -3,7 +3,7 @@
 // 크기는 경로마다 reports/sizes/에도 남긴다(node seed-css/report.mjs가 표로 모은다. PoC 결과 seed-css/RESULT.md).
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { APPS, HOST, portOf, stylesheetHrefs } from './apps.mjs';
+import { APPS, HOST, portOf, sessionHeaders, stylesheetHrefs } from './apps.mjs';
 import { checkLayerOrder, checkSeedRules, checkNoSeedAll, gzipKB, sizeLimit } from './check-css.mjs';
 import { loadCssBudgets } from '../lib/canon.mjs';
 
@@ -13,8 +13,8 @@ const baseline = JSON.parse(readFileSync(new URL('./css-baseline.json', import.m
 const sizesDir = new URL('../reports/sizes/', import.meta.url);
 
 /** 경로 하나의 첫 화면 CSS(문서에 나오는 차례) */
-async function firstScreenCss(request, origin, path) {
-  const res = await request.get(origin + path, { maxRedirects: 0 });
+async function firstScreenCss(request, origin, path, headers = {}) {
+  const res = await request.get(origin + path, { maxRedirects: 0, headers });
   expect(res.status(), `${origin}${path} HTML`).toBe(200);
   const hrefs = stylesheetHrefs(await res.text());
   const files = [];
@@ -39,12 +39,12 @@ for (const app of APPS) {
   for (const page of app.pages) {
     const key = `${app.name} ${page.path}`;
     test(`FE-T36 ①②③ ${key}: 층 차례가 정한 대로이고 SEED 규칙이 SEED 층에만 있으며 전체 CSS가 없다`, async ({ request }) => {
-      const { files } = await firstScreenCss(request, origin, page.path);
+      const { files } = await firstScreenCss(request, origin, page.path, sessionHeaders(app.name));
       expect([...checkLayerOrder(files), ...checkSeedRules(files), ...checkNoSeedAll(files)]).toEqual([]);
     });
 
     test(`FE-T36 크기 ${key}: 첫 화면 CSS(gzip)가 §5.8 예산(넘은 경로는 기준선 + 0.5kB) 안이다`, async ({ request }) => {
-      const { files } = await firstScreenCss(request, origin, page.path);
+      const { files } = await firstScreenCss(request, origin, page.path, sessionHeaders(app.name));
       const kb = gzipKB(files);
       const budget = budgets.get(page.row);
       const limit = sizeLimit(budget, baseline[key]);

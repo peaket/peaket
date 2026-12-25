@@ -1,6 +1,6 @@
 // FE-T41 공연 설명 편집기를 실제 위저드(/events/new)에서 본다(BUILD_ORDER HOT-185, ADR-0204, ADR-0247, docs/design/d2 CMP-070, asvs/catalog-review 1.3.1).
 // ① 묶음 B CSP·Trusted Types 보고 모드에서 편집기가 낸 위반 0 ② Word·웹 페이지 글(표·그림·스타일·스크립트)을 붙여넣고 임시저장한 구조 문서에
-// 허용 노드 다섯 밖 노드·속성 0 ③ 저장한 글이 편집기 화면과 같고, 새로고침하면 그대로 돌아온다 ④ 늦게 싣는 덩어리(gzip) 90KB 이하(ADR-0204)
+// 허용 노드 다섯 밖 노드·속성 0 ③ 저장한 글이 편집기 화면과 같고, 새로고침하면 그대로 돌아온다 ④ 늦게 싣는 편집기 덩어리(gzip) 90KB 이하(ADR-0204)
 // ⑤ 키보드(굵게 단축키, 도구 막대 방향키)와 역할(textbox·toolbar). 잰 값은 reports/rich-text.json에 남는다.
 // Next.js가 늦게 싣는 덩어리를 <script src>로 넣는 Trusted Types 위반은 따로 센다(frameworkViolations). OPS-340(F-03-1, ADR-0360 결정 7)이 좁은 기본 정책으로 없앴으므로
 // 그 수도 0이어야 하고, 페이지가 만든 정책 이름은 파트너 보고 모드 목록(docs/frontend.md §5.14.1: peaket peaket-paste nextjs default) 안이다.
@@ -10,6 +10,8 @@ import { gzipSync } from 'node:zlib';
 
 /** 늦게 싣는 덩어리 예산(gzip). docs/frontend.md §5.6 표, FE-T41로 확정(ADR-0204) */
 const BUDGET_KB = 90;
+/** Lexical 배포 파일에만 있는 글자(budgets/chunks.spec.mjs와 같다) */
+const LEXICAL_MARK = '__lexicalEditor';
 const OUT = 'reports/rich-text.json';
 const DRAFT_KEY = 'peaket.partner.wizard-draft.v1';
 /** Next.js가 늦게 싣는 덩어리를 <script src>로 넣는 것(편집기와 상관없는 프레임워크 몫, 따로 센다) */
@@ -82,7 +84,8 @@ async function open(page) {
   page.on('response', async (r) => {
     if (r.request().resourceType() !== 'script') return;
     try {
-      scripts.push({ path: new URL(r.url()).pathname, gz: gzipSync(await r.body()).length });
+      const body = await r.body();
+      scripts.push({ path: new URL(r.url()).pathname, gz: gzipSync(body).length, text: body.toString('utf8') });
     } catch {
       // 본문을 못 읽는 응답(이동 등)은 건너뛴다
     }
@@ -191,11 +194,19 @@ test('FE-T41 F-03-1 T10 Lexical: 위저드의 묶음 B CSP·Trusted Types 보고
 
   const violations = [...beforeReloadViolations, ...(await page.evaluate(() => window.__csp))];
   const lazy = scripts.filter((s) => s.phase === 'lazy');
+  // 편집기 몫만 잰다: 처음 JS가 편집기와 한 묶음으로 적은 파일들(Promise.all(["static/chunks/….js", …])). 위저드가 늦게 받는 다른 것(파트너 API 실행부,
+  // 셸 알림)은 편집기 예산이 아니다. 2026-12-22 위저드가 실제 API에 이어지며 함께 세어져 108.5kB가 됐다
+  const lexical = scripts.find((s) => s.text.includes(LEXICAL_MARK));
+  expect(lexical?.phase, '편집기(Lexical) 덩어리를 늦게 받지 않았다').toBe('lazy');
+  const groups = scripts.flatMap((s) => [...s.text.matchAll(/Promise\.all\(\[("static\/[^\]]+")\]\.map\(/g)].map((m) => JSON.parse(`[${m[1]}]`).map((p) => `/_next/${p}`)));
+  const editorFiles = new Set(groups.filter((g) => g.includes(lexical.path)).flat());
+  expect(editorFiles.size, '편집기 덩어리를 적은 묶음을 찾지 못했다').toBeGreaterThan(0);
+  const editorKb = Math.round((scripts.filter((s) => editorFiles.has(s.path) && s.phase === 'lazy').reduce((a, s) => a + s.gz, 0) / 1024) * 10) / 10;
   const lazyKb = Math.round((lazy.reduce((a, s) => a + s.gz, 0) / 1024) * 10) / 10;
   const initialKb = Math.round((scripts.filter((s) => s.phase === 'initial').reduce((a, s) => a + s.gz, 0) / 1024) * 10) / 10;
   const editorViolations = violations.filter((v) => !isFramework(v));
-  record(`wizard/${browserName}`, { lazyKb, initialKb, lazyFiles: lazy.length, shape, frameworkViolations: violations.length - editorViolations.length, editorViolations });
-  console.log(`wizard/${browserName}: 늦게 싣는 덩어리 ${lazyKb}kB(파일 ${lazy.length}개), 처음 JS ${initialKb}kB, 편집기 위반 ${JSON.stringify(editorViolations)}`);
+  record(`wizard/${browserName}`, { editorKb, lazyKb, initialKb, lazyFiles: lazy.length, shape, frameworkViolations: violations.length - editorViolations.length, editorViolations });
+  console.log(`wizard/${browserName}: 편집기 덩어리 ${editorKb}kB, 늦게 싣는 덩어리 ${lazyKb}kB(파일 ${lazy.length}개), 처음 JS ${initialKb}kB, 편집기 위반 ${JSON.stringify(editorViolations)}`);
   // 늦게 받은 덩어리가 없으면(가르기가 틀렸으면) 예산 검사가 뜻이 없다
   expect(lazy.length, '늦게 받은 덩어리가 없다').toBeGreaterThan(0);
   expect(editorViolations).toEqual([]);
@@ -208,7 +219,7 @@ test('FE-T41 F-03-1 T10 Lexical: 위저드의 묶음 B CSP·Trusted Types 보고
     expect(names).toContain('default');
     expect(headers['content-security-policy-report-only']).toBe(`require-trusted-types-for 'script'; trusted-types ${PARTNER_POLICIES.join(' ')}; report-to csp`);
   }
-  expect(lazyKb, `늦게 싣는 덩어리 ${lazyKb}kB > ${BUDGET_KB}kB`).toBeLessThanOrEqual(BUDGET_KB);
+  expect(editorKb, `편집기 덩어리 ${editorKb}kB > ${BUDGET_KB}kB`).toBeLessThanOrEqual(BUDGET_KB);
 });
 
 test('리뷰 재현: Google 문서의 굵기를 그대로 받는다', async ({ page }) => {

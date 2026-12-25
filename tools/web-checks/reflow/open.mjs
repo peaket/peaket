@@ -84,6 +84,8 @@ export async function openReflowPage(page, p) {
     await expect(page.getByRole('button', { name: '목록으로 보기' }), `${p.path} 좌석맵을 다 그리지 못했다(빈 결과)`).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('heading', { name: '좌석맵을 불러오지 못했습니다' }), `${p.path} 좌석맵을 불러오지 못했다(빈 결과)`).toHaveCount(0);
   }
+  // 관제는 셸 조각을 받은 뒤에야 그린다. 요청이 잠깐 끊긴 사이(networkidle)에 재면 빈 화면이다
+  if (p.app === 'console') await expect(page.locator('a[href="#main"]').first(), `${p.path} 관제 셸을 그리지 못했다(빈 결과)`).toBeAttached({ timeout: 15_000 });
   if (signedIn) {
     // 로그인으로 넘어가거나(세션 없음) 없는 공연·오류 화면이면 빈 결과다. 대역을 시험이 따로 건 화면의 글은 그 시험이 본다
     expect(finalPath, `${p.path} 도착 경로가 다르다(빈 결과)`).toBe(p.path);

@@ -79,7 +79,7 @@ export function ancestorClipFindings(items) {
 
 /**
  * 닿기('모든 조작 요소에 닿는다', docs/frontend.md §5.17 화면 매트릭스 세부): 예외 상자 밖 조작 요소마다 scrollIntoView 뒤 잰 상자.
- * 항목은 { id, left, right, width, height, hit }(hit: 상자 가운데 점의 맨 위 요소가 그 요소이거나 그 안쪽). 닿지 않는 항목을 돌려준다.
+ * 항목은 { id, left, right, width, height, hit }(hit: 줄마다의 사각형 가운데 점의 맨 위 요소가 그 요소이거나 그 안쪽). 닿지 않는 항목을 돌려준다.
  * 시험 담당이 먼저 둔 빈 뼈대다(BAT-170 웨이브 7). 판정은 구현 담당이 쓴다.
  */
 export function unreachableFindings(items, viewportWidth) {

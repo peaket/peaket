@@ -1,5 +1,5 @@
 // 웹 푸시 구독이 로그아웃과 월렛 정리를 넘어 남는지 실제 브라우저(Chromium)에서 본다(docs/frontend.md §6 FE-T43·§5.4·§5.14.4, ADR-0363 결정 6·7·8,
-// BUILD_ORDER GAT-040, F-05-1). 운영 빌드의 소비자 웹(셸의 계정 메뉴 → 로그아웃 대화상자 → '이 기기의 티켓 QR도 지우기')을 실제로 누른다.
+// BUILD_ORDER GAT-040, F-05-1). 운영 빌드의 소비자 웹(셸의 계정 메뉴 → 로그아웃, 묻지 않고 바로 한다 ADR-0504)을 실제로 누른다.
 // - 진짜인 것: 웹 푸시 워커(/push/sw.js)·월렛 워커(/my/tickets/sw.js) 등록, Cache Storage, IndexedDB, 셸의 정리 루틴, 킬 스위치 워커(실행 값 kill로 띄운 서버).
 // - 바깥 서비스 대역: 브라우저의 푸시 서비스(PushManager.subscribe·getSubscription만 addInitScript로 고정 구독을 돌려주게 바꾼다, 계획 §6),
 //   팬 API(api.peaket.example: 팬 계정 요약은 가짜 API의 계약 모양을 그대로 넘기고, 웹 푸시 등록·해제는 차례만 기록한다),
@@ -78,7 +78,7 @@ async function subscribePush(page) {
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/push/'))?.active?.state ?? null), { timeout: 15_000 }).toBe('activated');
 }
 
-test('FE-T43 기본 폭: 로그아웃(입장 키 지우기)과 킬 스위치 뒤 /push/ 등록과 구독이 남고 DELETE가 POST /logout보다 먼저다(CIFIXWEB ②)', async ({ page, context }) => {
+test('FE-T43 기본 폭: 로그아웃하면 묻지 않고 티켓 화면 캐시를 지우고, /push/ 등록과 구독·입장 기기 키는 남으며 DELETE가 POST /logout보다 먼저다(ADR-0493·0504)', async ({ page, context }) => {
   await context.grantPermissions(['notifications'], { origin: WEB });
   await fixedPushService(context);
   const log = [];
@@ -92,46 +92,45 @@ test('FE-T43 기본 폭: 로그아웃(입장 키 지우기)과 킬 스위치 뒤
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/my/tickets'))?.active?.state ?? null), { timeout: 30_000 }).toMatch(/^(activating|activated)$/);
   await subscribePush(page);
   await page.evaluate(async () => (await caches.open('wallet-shell-f051')).put('/f051-probe', new Response('x')));
-  // ADR-0488: 이 기기에 티켓·입장 키가 있어야 로그아웃할 때 티켓 QR을 지울지 묻는 대화상자가 뜬다
-  await page.evaluate(async () => {
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('peaket-wallet');
-      request.onupgradeneeded = () => {
-        const d = request.result;
-        if (!d.objectStoreNames.contains('deviceKeys')) d.createObjectStore('deviceKeys', { keyPath: 'ticketId' });
-        if (!d.objectStoreNames.contains('tickets')) d.createObjectStore('tickets', { keyPath: 'ticketId' });
-        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('deviceKeys', 'readwrite');
-      tx.objectStore('deviceKeys').put({ ticketId: 'f051-ticket', keyId: 'f051-key-id', createdAt: Date.now(), reason: 'ISSUE', registration: 'REGISTERED' });
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  });
+  // 로그아웃이 지울 티켓 화면 캐시(peaket-wallet)와 남길 입장 기기 키(peaket-admission-device). 월렛 화면이 만든 DB를 그대로 쓴다
+  const put = (db, store, value, key) =>
+    page.evaluate(
+      ([name, table, v, k]) =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open(name);
+          open.onupgradeneeded = () => open.result.createObjectStore(table, k === undefined ? { keyPath: 'ticketId' } : undefined);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction(table, 'readwrite');
+            tx.objectStore(table).put(v, ...(k === undefined ? [] : [k]));
+            tx.oncomplete = () => (open.result.close(), resolve());
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      [db, store, value, key],
+    );
+  const databases = () => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).filter((n) => n === 'peaket-wallet' || n === 'peaket-admission-device').sort());
+  await put('peaket-wallet', 'tickets', { ticketId: 'f051-ticket', updatedAt: Date.now() });
+  await put('peaket-admission-device', 'identity', { keyId: 'f051-key-id', active: true }, 'browser');
+  expect(await databases()).toEqual(['peaket-admission-device', 'peaket-wallet']);
   expect(await registrations(page)).toEqual(['/my/tickets', '/push/']);
 
-  // 셸: 계정 메뉴 → 로그아웃 → 티켓 QR도 지우기 → 로그아웃
+  // 셸: 계정 메뉴 → 로그아웃. 대화상자 없이 바로 끝난다(실패했을 때만 다시 시도 창이 뜬다)
   // CIFIXWEB ②: 단추 이름은 보이는 글(사용자 이름)로 시작하고 화면 낭독기용 ' 계정 메뉴'로 끝난다(WCAG 2.5.3 '이름에 보이는 글 포함',
   // packages/ds WebShell AccountMenu). 그래서 시작 맞춤(^)이 아니라 끝 맞춤으로 찾는다
   await page.getByRole('button', { name: /계정 메뉴$/ }).click();
   await page.getByRole('menuitem', { name: '로그아웃' }).click();
-  const dialog = page.getByRole('dialog', { name: '로그아웃합니다' });
-  await dialog.getByRole('checkbox', { name: '이 기기의 티켓 QR도 지우기' }).check();
-  await dialog.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page).toHaveURL(`${WEB}/`);
 
   // 서버 쪽 구독 해제가 로그아웃 요청보다 먼저
   expect(log.filter((l) => l.startsWith('DELETE ') || l === 'POST /logout')).toEqual([expect.stringMatching(/^DELETE \/v1\/push-subscriptions\/[A-Za-z0-9_-]{43}$/), 'POST /logout']);
-  // 웹 푸시 워커 등록과 브라우저 구독은 남고 월렛 워커만 풀렸다. 월렛 캐시도 지웠다
-  expect(await registrations(page)).toEqual(['/push/']);
+  // 티켓 화면 캐시는 지우고 입장 기기 키는 남긴다
+  await expect.poll(databases).toEqual(['peaket-admission-device']);
+  // 웹 푸시 워커 등록과 브라우저 구독은 남는다. 개인 값이 없는 월렛 화면 워커와 캐시도 그대로다(지우는 것은 킬 스위치, 아래 시험)
+  expect(await registrations(page)).toEqual(['/my/tickets', '/push/']);
   expect(await page.evaluate(async () => (await (await navigator.serviceWorker.getRegistration('/push/'))?.pushManager.getSubscription())?.endpoint ?? null)).toBe(ENDPOINT);
   expect(await page.evaluate(() => localStorage.getItem('__f051_unsubscribed'))).toBeNull();
-  expect((await page.evaluate(() => caches.keys())).filter((n) => n.startsWith('wallet-shell-'))).toEqual([]);
+  expect(await page.evaluate(() => caches.has('wallet-shell-f051'))).toBe(true);
 });
 
 test('FE-T43 기본 폭: 월렛 킬 스위치는 /push/ 등록과 브라우저 구독을 남긴다', async ({ page, context }) => {

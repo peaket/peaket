@@ -19,6 +19,8 @@ const WALLET_BROWSER = 'apps/web/src/widgets/ticket-wallet/browser.ts';
 const DEVICE_KEY_BROWSER = 'apps/web/src/features/wallet-device-key/browser.ts';
 const WALLET_CLIENT = 'apps/web/src/widgets/ticket-wallet/ui/WalletClient.tsx';
 const WALLET_LIVE = 'apps/web/src/widgets/ticket-wallet/ui/WalletLive.tsx';
+/** 표 카드는 첫 화면 뒤에 받는 조각이다(FIX-js-budget-2026-12-25). 월렛 화면은 두 파일을 합쳐 본다 */
+const WALLET_CARD = 'apps/web/src/widgets/ticket-wallet/ui/WalletTicketCard.tsx';
 const DEVICE_QR = 'apps/web/src/features/wallet-device-key/ui/DeviceQr.tsx';
 const PAGE_HEADERS = 'apps/web/src/_app/security/page-headers.ts';
 
@@ -128,7 +130,7 @@ test('CIFIX-WB ⑥ F-05-2 재발급 경로 파일과 _pages 조각이 있고 app
 
 test('CIFIX-WB ⑥ F-05-2 월렛 두 파일은 BoothReissueLive를 정적·동적으로 가져오지 않고 /reissue 링크를 그린다', () => {
   const client = withoutComments(read(WALLET_CLIENT));
-  const live = withoutComments(read(WALLET_LIVE));
+  const live = withoutComments(`${read(WALLET_LIVE)}\n${read(WALLET_CARD)}`);
 
   // 주석이 아니라 import·dynamic()·JSX 꼴을 본다. 하나라도 남으면 월렛 첫 화면에 Dexie·qrcode가 다시 실린다
   assert.doesNotMatch(client, /\bBoothReissueLive\b/, 'WalletClient가 BoothReissueLive를 아직 가져오거나 그린다');

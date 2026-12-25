@@ -3,7 +3,7 @@
 // - 시안 공연 ID(evt-…)는 운영 빌드에서 404다(ADR-0520 결정 7, ET-19). 공연 화면은 실제 공연 ID(UUID)와 대역의 답으로 연다
 // - 답은 있는 상태(줄이 있는 목록, 채워진 칸)이고, 이름 하나는 길게 두어 밀리는 화면을 잡는다(RV-27)
 // 답의 꼴은 docs/api/openapi.yaml이고 partner-pages.test.mjs가 계약 스키마로 읽는다(RV-28). apps/partner의 render.test.event.mjs는 그리기 도우미(React 실행부)를 함께 불러와 여기서 가져오지 않는다.
-import { HOST, APPS, portOf } from '../seed-css/apps.mjs';
+import { HOST, APPS, portOf, sessionHeaders } from '../seed-css/apps.mjs';
 
 export const PARTNER_API = 'https://partner-api.peaket.example';
 const PARTNER_BASE = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'partner'), 'prod')}`;
@@ -230,8 +230,7 @@ export async function stubPartnerApi(page, routes = {}) {
   });
 }
 
-/** proxy.ts가 보는 세션 쿠키. 값은 proxy.ts가 있는지만 본다(확인은 API가 한다) */
-const SESSION_COOKIE = '__Secure-peaket_partner_at';
+
 /**
  * 문서 요청에 세션 쿠키를 실어 보낸다. `__Secure-` 쿠키는 http 주소에서 엔진마다 다르게 다뤄(WebKit은 보내지 않는다)
  * 브라우저의 쿠키 저장소에 넣지 않고, 시험이 대신 요청해 답을 그대로 돌려준다
@@ -240,7 +239,7 @@ export async function signInPartner(page) {
   await page.route((url) => url.origin === PARTNER_BASE && !url.pathname.startsWith('/_next/'), async (route) => {
     // 링크 미리 받기는 잴 화면과 상관없고 시험이 끝난 뒤까지 이어질 수 있어 그대로 보낸다(쿠키가 없어 proxy.ts가 401로 답하고 화면은 바뀌지 않는다)
     if (route.request().resourceType() !== 'document') return route.continue();
-    const response = await route.fetch({ headers: { ...route.request().headers(), cookie: `${SESSION_COOKIE}=web-checks` }, maxRedirects: 0 });
+    const response = await route.fetch({ headers: { ...route.request().headers(), ...sessionHeaders('partner') }, maxRedirects: 0 });
     await route.fulfill({ response });
   });
 }

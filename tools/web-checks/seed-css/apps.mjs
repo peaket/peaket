@@ -166,6 +166,11 @@ export function scriptSrcs(html) {
   return [...out];
 }
 
+/** 파트너 콘솔의 세션 쿠키 이름. 운영 빌드는 이것이 없으면 모든 화면을 /login으로 넘긴다(2026-12-21, ADR-0503~0505). 값은 서버(partner-api)만 본다 */
+export const PARTNER_SESSION_COOKIE = '__Secure-peaket_partner_at';
+/** 그 앱의 화면 HTML을 받을 때 실을 머리. 파트너만 로그인한 사람의 화면을 재려고 세션 쿠키를 싣는다 */
+export const sessionHeaders = (appName) => (appName === 'partner' ? { cookie: `${PARTNER_SESSION_COOKIE}=web-checks` } : {});
+
 /** 검사가 서버에 닿는 주소의 호스트. 컨테이너 안의 브라우저가 이 PC의 서버를 볼 때는 host.docker.internal(lib/docker.mjs) */
 export const HOST = process.env.PEAKET_WEB_CHECKS_HOST ?? '127.0.0.1';
 /** 서버를 검사 밖에서 이미 띄웠으면(external) Playwright가 띄우지 않는다 */

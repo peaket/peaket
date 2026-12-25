@@ -52,6 +52,14 @@ const seat = (s, offset) => {
   return { x: sec.seats.x[offset], y: sec.seats.y[offset], id: sec.seats.seatId[offset] };
 };
 
+/** 좌석 원의 지름(cm, packages/seatmap/src/engine.ts SEAT_DIAMETER_CM) */
+const SEAT_DIAMETER = 44;
+/**
+ * 좌석 원의 왼쪽 테두리 가운데(지름을 1로 본 자리). 테두리 굵기는 지름의 12%이되 1~2.5px라(packages/seatmap/src/paint.ts drawSeat),
+ * 크게 확대하면 고정 비율로 찍은 점은 테두리 안쪽 배경에 떨어진다
+ */
+const ring = (size) => -(0.5 - Math.max(1, Math.min(2.5, size * 0.12)) / 2 / size);
+
 // 같은 기준으로 두 길을 본다: Worker(OffscreenCanvas) 길과 메인 스레드 대체 길(?main=1, FE-T15)
 for (const [path, label] of [['/', 'Worker 길'], ['/?main=1', '메인 스레드 대체 길']]) {
 test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고를 수 있는 배율에서 상태 색이 맞고 누른 좌석이 mine이 되며 미니맵이 있다`, async ({ page, browserName }, info) => {
@@ -92,7 +100,7 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
     view = await waitMsg(page, `m.type === 'view' && m.zoom > ${prev}`, '확대');
   }
   const cam = view.camera;
-  const size = 22 * cam.scale;
+  const size = SEAT_DIAMETER * cam.scale;
   const at = (p, dx = 0, dy = 0) => [p.x * cam.scale + cam.tx + dx * size, p.y * cam.scale + cam.ty + dy * size];
   // 화면 가운데에 가장 가까운 가능 좌석(0구역 앞 100석은 판매)
   const center = [(320 - cam.tx) / cam.scale, (240 - cam.ty) / cam.scale];
@@ -104,7 +112,7 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
     if (d < best) [best, pick] = [d, i];
   }
   const free = seat(0, pick);
-  const [freeFill, freeBorder] = await pixels(page, [at(free, 0.2, 0.18), at(free, -0.43, 0)]);
+  const [freeFill, freeBorder] = await pixels(page, [at(free, 0.2, 0.18), at(free, ring(size), 0)]);
   expect(near(freeFill, fillOf(token('seat-available'), 0.12), 48), `가능 좌석 안쪽 ${freeFill}`).toBe(true);
   expect(near(freeBorder, rgb(token('seat-available')), 64), `가능 좌석 테두리 ${freeBorder}`).toBe(true);
 
@@ -116,7 +124,7 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
   await waitMsg(page, `m.type === 'selection' && m.seatIndexes.length === 1 && m.seatIndexes[0] === ${pick}`, '고른 좌석');
   // 마우스를 캔버스 밖으로 옮겨 hover 강조가 아닌 고른 좌석 자체의 테두리를 읽는다
   await page.mouse.move(790, 590);
-  await expect.poll(async () => near((await pixels(page, [at(free, -0.43, 0)]))[0], rgb(token('mine')), 64), { message: 'mine 테두리', timeout: 5_000 }).toBe(true);
+  await expect.poll(async () => near((await pixels(page, [at(free, ring(size), 0)]))[0], rgb(token('mine')), 64), { message: 'mine 테두리', timeout: 5_000 }).toBe(true);
 
   // ④ 좌석 단계에서는 오른쪽 아래 미니맵에 지금 보는 범위 사각형(text 색 2px 테두리)이 있다
   const mw = 120;
@@ -134,9 +142,9 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
   await page.evaluate(([z, x, y]) => window.__seatmap.send({ type: 'camera', zoom: z, x, y }), [view.zoom, soldSeat.x, soldSeat.y]);
   const moved = await waitMsg(page, `m.type === 'view' && window.__seatmap.messages.indexOf(m) >= ${n}`, '판매 좌석 쪽 카메라');
   const c2 = moved.camera;
-  const s2 = 22 * c2.scale;
+  const s2 = SEAT_DIAMETER * c2.scale;
   const at2 = (p, dx = 0) => [p.x * c2.scale + c2.tx + dx * s2, p.y * c2.scale + c2.ty];
-  const [soldFill, soldBorder] = await pixels(page, [at2(soldSeat, 0.24), at2(soldSeat, -0.43)]);
+  const [soldFill, soldBorder] = await pixels(page, [at2(soldSeat, 0.24), at2(soldSeat, ring(s2))]);
   expect(near(soldFill, fillOf(token('seat-sold'), 0.14), 48), `판매 좌석 안쪽 ${soldFill}`).toBe(true);
   expect(near(soldBorder, rgb(token('seat-sold')), 64), `판매 좌석 테두리 ${soldBorder}`).toBe(true);
 });

@@ -4,11 +4,13 @@
 // - 팬 API(https://api.peaket.example, 검사 빌드의 기본 출처)는 브라우저 문맥(context.route)에서 답한다. 화면 상태(빈 목록·오류·상태 섞인 목록·없는 표)를
 //   만드는 덧붙인 시험이다. 같은 흐름의 실제 서버 연결 시험은 데모 S1(`node tools/local/demo.mjs play --scenarios S1`의 wallet-list·ticket-qr)이다
 //   (정본 §8.6 4의 4 '가짜 API로 끝내지 않는다', 스킬 mock-policy 3절).
+// - 월렛을 열면 이 브라우저가 계정 입장 기기로 자동 등록되고 활성 기기에서만 QR이 나온다(ADR-0493, 2026-12-19). 등록 API는 admission-devices.mjs 대역이다.
 // - 기다림은 조건 단언(expect(locator)·expect.poll)뿐이고 고정 대기가 없다.
-import { createHash, createPublicKey, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { FAN_API_ORIGIN, stubFanApi } from '../csp/pages.mjs';
 import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
+import { admissionDevices, keyIdOfJwk, otherDevice, storedDeviceKey } from './admission-devices.mjs';
 
 const WEB = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
 const CORS = { 'access-control-allow-origin': WEB, 'access-control-allow-credentials': 'true', vary: 'Origin' };
@@ -62,7 +64,7 @@ const noContent = () => ({ status: 204, headers: { ...CORS, 'cache-control': 'no
  * 팬 API 대역: 나머지 경로는 일시 장애(503, csp/pages.mjs stubFanApi)이고, 목록·회차 요약·토큰 갱신만 준 답을 낸다.
  * tickets는 차례대로 쓰고 마지막 답을 되풀이한다. 'abort'는 연결 끊김이다. 받은 요청 수를 센다
  */
-async function fanApi(context, { tickets = [list([])], events = {}, refresh = fail(503) } = {}) {
+async function fanApi(context, { tickets = [list([])], events = {}, refresh = fail(503), devices = [] } = {}) {
   await stubFanApi(context);
   const calls = { tickets: 0, events: [], refresh: 0 };
   const api = new URL(FAN_API_ORIGIN).origin;
@@ -93,16 +95,13 @@ async function fanApi(context, { tickets = [list([])], events = {}, refresh = fa
       return route.fulfill(refresh);
     },
   );
+  calls.devices = await admissionDevices(context, WEB, devices);
   return calls;
 }
 
-/** 정본의 keyId 식: 공개키 SPKI DER의 SHA-256 앞 8바이트(base64url 11자, offline-gate §2·§3). 서버(ticket-svc)가 내는 값과 같은 식 */
-function keyIdOfJwk(jwk) {
-  const spki = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, format: 'jwk' }).export({ type: 'spki', format: 'der' });
-  return createHash('sha256').update(spki).digest().subarray(0, 8).toString('base64url');
-}
-
-const registerButton = (page, ticketId) => page.getByRole('button', { name: new RegExp(`^입장 QR, 티켓 ${ticketId}, 15초마다 바뀝니다.*이 휴대폰을 입장용으로 등록$`) });
+/** 회전 QR(role=img). 대체 글이 그 표의 티켓 ID로 시작한다 */
+const qrOf = (page, ticketId) => page.getByRole('img', { name: new RegExp(`^입장 QR, 티켓 ${ticketId}, 15초마다 바뀝니다`) });
+const anyQr = (page) => page.getByRole('img', { name: /^입장 QR, 티켓 / });
 
 test('BAT-177 T6 ⑥ 기본 폭: 실제 월렛 /my/tickets 첫 HTML은 불러오는 중 글과 QR 뼈대 data URI를 싣는다(가짜 그림 티켓이 없다)', async ({ page }) => {
   const res = await page.request.get(`${WEB}/my/tickets`);
@@ -121,7 +120,7 @@ test('O-T52 ② 기본 폭: 표가 0장이면 "아직 티켓이 없습니다"와
   await expect(page.getByText('아직 티켓이 없습니다')).toBeVisible();
   await expect(page.getByRole('link', { name: /공연 둘러보기/ })).toBeVisible();
   expect(calls.tickets).toBeGreaterThanOrEqual(1);
-  await expect(page.getByRole('button', { name: /이 휴대폰을 입장용으로 등록/ })).toHaveCount(0);
+  await expect(anyQr(page)).toHaveCount(0);
 });
 
 test('O-T52 ③ 기본 폭: 저장된 표가 없고 목록이 503이면 "티켓을 불러오지 못했습니다"와 [ 다시 시도 ]이고 누르면 다시 부른다', async ({ page, context }) => {
@@ -132,17 +131,19 @@ test('O-T52 ③ 기본 폭: 저장된 표가 없고 목록이 503이면 "티켓�
   const before = calls.tickets;
   await page.getByRole('button', { name: '다시 시도' }).click();
   await expect.poll(() => calls.tickets, { message: '[다시 시도]가 목록을 다시 부르지 않았다' }).toBeGreaterThan(before);
-  await expect(registerButton(page, id)).toBeVisible();
+  await expect(qrOf(page, id)).toBeVisible();
 });
 
 test('O-T52 ④ 기본 폭: 저장된 표가 있는데 목록 요청이 끊기면 저장된 표와 마지막 동기화 시각이 든 오프라인 배너를 보인다', async ({ page, context }) => {
   const id = ticketIdV7();
-  await fanApi(context, { tickets: [list([item(id)]), 'abort'] });
+  const { devices } = await fanApi(context, { tickets: [list([item(id)]), 'abort'] });
   await page.goto(`${WEB}/my/tickets`);
-  await expect(registerButton(page, id)).toBeVisible();
+  await expect(qrOf(page, id)).toBeVisible();
+  // 등록 확인도 끊긴다: 앞서 확인한 활성 기기의 키로 QR을 이어 간다(ADR-0493 결정 3)
+  devices.down = true;
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: '오프라인입니다' })).toContainText('마지막 동기화');
-  await expect(registerButton(page, id)).toBeVisible();
+  await expect(qrOf(page, id)).toBeVisible();
   await expect(page.getByText('티켓을 불러오지 못했습니다')).toHaveCount(0);
 });
 
@@ -155,15 +156,15 @@ test.describe(() => {
     const unauthorized = answer(401, { type: 'about:blank', title: 'Unauthorized', status: 401 });
     const calls = await fanApi(context, { tickets: [list([item(id)]), unauthorized], refresh: noContent() });
     await page.goto(`${WEB}/my/tickets`);
-    await expect(registerButton(page, id)).toBeVisible();
+    await expect(qrOf(page, id)).toBeVisible();
     await page.reload();
     await expect(page).toHaveURL(/\/login(?:[/?#]|$)/);
     expect(calls.refresh).toBeGreaterThanOrEqual(1);
-    await expect(registerButton(page, id)).toHaveCount(0);
+    await expect(qrOf(page, id)).toHaveCount(0);
   });
 });
 
-test('O-T52 ⑥⑦ 기본 폭: 상태가 섞인 목록에서 ISSUED·ACTIVE 두 장만 입장용 등록 버튼이 있고 나머지는 배지·문장만이며 요약 실패 회차의 표도 보인다', async ({ page, context }) => {
+test('O-T52 ⑥⑦ 기본 폭: 상태가 섞인 목록에서 ISSUED·ACTIVE 두 장만 QR이 있고 나머지는 배지·문장만이며 요약 실패 회차의 표도 보인다', async ({ page, context }) => {
   const t = Object.fromEntries(['ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED'].map((s) => [s, ticketIdV7()]));
   const orphan = ticketIdV7();
   const calls = await fanApi(context, {
@@ -171,12 +172,12 @@ test('O-T52 ⑥⑦ 기본 폭: 상태가 섞인 목록에서 ISSUED·ACTIVE 두 
     events: { [LIVE]: answer(200, summary(LIVE, 'LUMEN 콘서트 2026 서울')), [MISSING]: fail(404) },
   });
   await page.goto(`${WEB}/my/tickets`);
-  await expect(registerButton(page, t.ISSUED)).toBeVisible();
-  await expect(registerButton(page, t.ACTIVE)).toBeVisible();
-  await expect(registerButton(page, orphan)).toBeVisible();
-  // QR 자리(등록 버튼)는 유효한 표 셋뿐이다
-  await expect(page.getByRole('button', { name: /이 휴대폰을 입장용으로 등록/ })).toHaveCount(3);
-  for (const s of ['TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED']) await expect(registerButton(page, t[s]), s).toHaveCount(0);
+  await expect(qrOf(page, t.ISSUED)).toBeVisible();
+  await expect(qrOf(page, t.ACTIVE)).toBeVisible();
+  await expect(qrOf(page, orphan)).toBeVisible();
+  // QR은 유효한 표 셋뿐이다
+  await expect(anyQr(page)).toHaveCount(3);
+  for (const s of ['TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED']) await expect(qrOf(page, t[s]), s).toHaveCount(0);
   // 배지·문장은 정본 글 그대로
   for (const badge of ['양도 요청 중', '취소 접수됨', '환급됨', '확인 중', '무효']) await expect(page.getByText(badge, { exact: true }), badge).toBeVisible();
   for (const note of ['입장 기록 마감 뒤 환급됩니다', '현장에서 입장 기록을 확인하고 있습니다', '입금이 확인되지 않아 티켓이 무효가 되었습니다']) await expect(page.getByText(note), note).toBeVisible();
@@ -196,10 +197,10 @@ test('O-T52 ⑨ 기본 폭: 펼침 주소의 티켓 ID가 목록에 없으면 "�
   await expect(page.getByText('티켓을 찾을 수 없습니다')).toBeVisible();
   // 셸 머리에도 '마이 티켓' 링크가 있어 본문(main) 안의 ( 마이 티켓 › )만 찾는다(시험 이의 TO-1)
   await expect(page.getByRole('main').getByRole('link', { name: /마이 티켓/ })).toBeVisible();
-  await expect(registerButton(page, mine)).toHaveCount(0);
+  await expect(qrOf(page, mine)).toHaveCount(0);
   // 대조: 목록에 있는 표의 펼침은 그 표를 그린다
   await page.goto(`${WEB}/my/tickets/${mine}`);
-  await expect(registerButton(page, mine)).toBeVisible();
+  await expect(qrOf(page, mine)).toBeVisible();
   await expect(page.getByText('티켓을 찾을 수 없습니다')).toHaveCount(0);
 });
 
@@ -207,34 +208,47 @@ test.describe(() => {
   // WebKit은 서비스 워커가 맡은 교차 출처 POST에 context.route 대역을 적용하지 못한다(실제 DNS로 나가 실패).
   // 이 시험은 등록 201 → 회전 QR 차례를 보므로 워커를 끄고 대역이 등록 요청을 받게 한다(워커 자체는 reflow/wallet-sw.spec.mjs가 본다)
   test.use({ serviceWorkers: 'block' });
-  test('O-T52 ⑥ 기본 폭: ISSUED 표의 [이 휴대폰을 입장용으로 등록] → 등록 201이면 그 티켓 ID가 대체 글에 든 회전 QR이 보인다(TR-04)', async ({ page, context }) => {
+  test('O-T52 ⑥ 기본 폭: 월렛을 열면 누르지 않아도 이 기기가 등록되고 그 티켓 ID가 대체 글에 든 회전 QR이 보인다(TR-04, ADR-0493)', async ({ page, context }) => {
     const id = ticketIdV7();
-    await fanApi(context, { tickets: [list([item(id, 'ISSUED')])] });
-    const api = new URL(FAN_API_ORIGIN).origin;
-    const registered = [];
-    await context.route(
-      (url) => url.origin === api && /^\/v1\/tickets\/[^/]+\/device-keys$/.test(url.pathname),
-      (route) => {
-        if (route.request().method() === 'OPTIONS') {
-          return route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'accept, content-type, x-reauth-token' } });
-        }
-        const body = route.request().postDataJSON();
-        registered.push({ path: new URL(route.request().url()).pathname, reason: body.reason });
-        return route.fulfill(answer(201, { keyId: keyIdOfJwk(body.publicKeyJwk) }));
-      },
-    );
+    const { devices } = await fanApi(context, { tickets: [list([item(id, 'ISSUED')])] });
+    const perTicket = [];
+    page.on('request', (r) => /\/v1\/tickets\/[^/]+\/device-keys$/.test(new URL(r.url()).pathname) && perTicket.push(r.url()));
     await page.goto(`${WEB}/my/tickets`);
-    await registerButton(page, id).click();
-    // 기본 폭(데스크톱으로 보이는 브라우저)은 키를 만들기 전에 안내가 먼저다(d5 §5.13): ( 그래도 이 기기에 등록 › )을 한 번 더 누른다.
-    // 휴대폰 문맥이면 안내 없이 곧바로 QR로 간다
-    const qr = page.getByRole('img', { name: new RegExp(`^입장 QR, 티켓 ${id}, 15초마다 바뀝니다`) });
-    const proceed = page.getByRole('button', { name: '그래도 이 기기에 등록' });
-    await expect(proceed.or(qr)).toBeVisible();
-    if (await proceed.isVisible()) await proceed.click();
-    // 회전 QR(role=img)의 대체 글이 그 표의 티켓 ID로 시작한다
-    await expect(qr).toBeVisible();
-    // 등록 요청 경로의 티켓 ID = 목록의 ticketId(다른 ID를 DeviceQr에 넘기면 여기서 걸린다)
-    expect(registered).toEqual([{ path: `/v1/tickets/${id}/device-keys`, reason: 'ISSUE' }]);
-    await expect(registerButton(page, id)).toHaveCount(0);
+    await expect(qrOf(page, id)).toBeVisible();
+    expect(devices.posts).toHaveLength(1);
+    expect(devices.posts[0]).toMatchObject({ platform: 'desktop', publicKeyJwk: { kty: 'EC', crv: 'P-256' } });
+    // 개인키는 보내지 않고, 이 기기에는 꺼낼 수 없는 키 하나가 서버가 셈한 keyId로 남는다
+    expect(devices.posts[0].publicKeyJwk).not.toHaveProperty('d');
+    expect(await storedDeviceKey(page)).toEqual({ keyId: keyIdOfJwk(devices.posts[0].publicKeyJwk), extractable: false, active: true });
+    // 표마다 따로 등록하지 않는다(티켓별 등록은 부스 재발급에만 남았다)
+    expect(perTicket).toEqual([]);
+  });
+
+  test('O-T52 ⑥ 기본 폭: 다른 기기가 활성이면 QR 대신 예비 안내가 보이고 [ 이 기기를 입장 기기로 변경 ]을 누르면 QR이 나온다(ADR-0493)', async ({ page, context }) => {
+    const id = ticketIdV7();
+    const { devices } = await fanApi(context, { tickets: [list([item(id)])], devices: [otherDevice('Safari · iPhone', true)] });
+    await page.goto(`${WEB}/my/tickets`);
+    await expect(page.getByText('이 기기는 예비 입장 기기입니다')).toBeVisible();
+    await expect(anyQr(page)).toHaveCount(0);
+    await page.getByRole('button', { name: '이 기기를 입장 기기로 변경' }).click();
+    await expect(qrOf(page, id)).toBeVisible();
+    expect(devices.activated).toHaveLength(1);
+    expect(devices.devices.filter((d) => d.active).map((d) => d.deviceId)).toEqual(devices.activated);
+  });
+
+  test('O-T52 ⑥ 기본 폭: 등록 기기가 3대면 한도 창이 뜨고, 지울 기기를 고르면 그 기기 대신 등록해 QR이 나온다(ADR-0493)', async ({ page, context }) => {
+    const id = ticketIdV7();
+    const old = otherDevice('Chrome · 옛 태블릿', true, 'tablet');
+    const { devices } = await fanApi(context, { tickets: [list([item(id)])], devices: [old, otherDevice('Safari · iPhone'), otherDevice('Edge · Windows', false, 'desktop')] });
+    await page.goto(`${WEB}/my/tickets`);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Chrome · 옛 태블릿');
+    await expect(anyQr(page)).toHaveCount(0);
+    await dialog.getByRole('radio', { name: /옛 태블릿/ }).check();
+    await dialog.getByRole('button', { name: '선택한 기기 삭제하고 등록' }).click();
+    await expect(qrOf(page, id)).toBeVisible();
+    expect(devices.posts.at(-1).replaceDeviceId).toBe(old.deviceId);
+    expect(devices.devices).toHaveLength(3);
+    await expect(dialog).toHaveCount(0);
   });
 });

@@ -6,9 +6,10 @@
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { APPS, HOST, portOf, scriptSrcs } from '../seed-css/apps.mjs';
+import { APPS, HOST, portOf, scriptSrcs, sessionHeaders } from '../seed-css/apps.mjs';
 import { gzipKB } from '../seed-css/check-css.mjs';
 import { loadJsBudgets, repoRoot } from '../lib/canon.mjs';
+import { liveDetail, signInPartner } from '../reflow/partner-api.mjs';
 import { JS_OVER_BUDGET_MARGIN, jsLimit } from './limits.mjs';
 
 const budgets = loadJsBudgets();
@@ -20,7 +21,7 @@ for (const app of APPS) {
   for (const page of app.pages) {
     const key = `${app.name} ${page.path}`;
     test(`§5.8 첫 JS ${key}: 첫 화면 JS(gzip)가 '${page.row}' 예산(넘은 경로는 기준선 + ${JS_OVER_BUDGET_MARGIN}kB) 안이다`, async ({ request }) => {
-      const res = await request.get(origin + page.path, { maxRedirects: 0 });
+      const res = await request.get(origin + page.path, { maxRedirects: 0, headers: sessionHeaders(app.name) });
       expect(res.status(), `${origin}${page.path} HTML`).toBe(200);
       const srcs = scriptSrcs(await res.text());
       expect(srcs.length, '스크립트가 없다').toBeGreaterThan(0);
@@ -46,7 +47,7 @@ for (const app of APPS) {
 async function firstScriptBodies(request, pagePath, appName = 'web') {
   const app = APPS.find((a) => a.name === appName);
   const origin = `http://${HOST}:${portOf(app, 'prod')}`;
-  const res = await request.get(origin + pagePath, { maxRedirects: 0 });
+  const res = await request.get(origin + pagePath, { maxRedirects: 0, headers: sessionHeaders(appName) });
   expect(res.status(), `${origin}${pagePath} HTML`).toBe(200);
   const srcs = scriptSrcs(await res.text());
   expect(srcs.length, '스크립트가 없다').toBeGreaterThan(0);
@@ -100,14 +101,19 @@ const KONVA_MARK = 'konvajs-content';
 test('FE-T46 ⑬ 에디터 경로 첫 JS에 Konva가 없고 늦게 싣는 에디터 덩어리 합이 300KB 이하다', async ({ page, request }) => {
   const partner = APPS.find((a) => a.name === 'partner');
   const origin = `http://${HOST}:${portOf(partner, 'prod')}`;
-  const res = await request.get(origin + EDITOR_PATH, { maxRedirects: 0 });
+  const res = await request.get(origin + EDITOR_PATH, { maxRedirects: 0, headers: sessionHeaders('partner') });
   expect(res.status()).toBe(200);
   const initial = scriptSrcs(await res.text()).map((s) => new URL(s, origin + EDITOR_PATH).pathname);
   const initialText = [];
   for (const p of initial) initialText.push(await (await request.get(origin + p)).text());
   expect(initialText.some((t) => t.includes(KONVA_MARK)), '첫 화면 JS에 Konva가 들었다').toBe(false);
-  // 브라우저로 열어 늦게 받은 덩어리를 잰다. 파트너 API는 배치본 없음(404)으로 답한다(시작 화면까지 그린다)
-  await page.route('https://partner-api.peaket.example/**', (r) => r.fulfill({ status: 404, headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'content-type': 'application/problem+json' }, body: '{"type":"https://peaket.example/problems/not-found","status":404}' }));
+  // 브라우저로 열어 늦게 받은 덩어리를 잰다. 파트너 API는 공연은 있고 배치본은 없음(404)으로 답한다(시작 화면까지 그린다)
+  await page.route('https://partner-api.peaket.example/**', (r) => {
+    const own = /^\/v1\/partner\/productions\/([^/]+)$/.exec(new URL(r.request().url()).pathname);
+    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' };
+    if (own) return r.fulfill({ status: 200, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ ...liveDetail([]), productionId: own[1] }) });
+    return r.fulfill({ status: 404, headers: { ...headers, 'content-type': 'application/problem+json' }, body: '{"type":"https://peaket.example/problems/not-found","status":404}' });
+  });
   const lazy = [];
   page.on('response', async (r) => {
     if (r.request().resourceType() !== 'script') return;
@@ -121,6 +127,7 @@ test('FE-T46 ⑬ 에디터 경로 첫 JS에 Konva가 없고 늦게 싣는 에디
   });
   // 시작 화면 → 빈 캔버스 → JSON 내보내기(에디터 Worker를 띄운다): 캔버스·도구·Worker 덩어리를 모두 받는다
   page.on('worker', (w) => w.url() && lazy.push({ path: new URL(w.url()).pathname, text: '' }));
+  await signInPartner(page);
   await page.goto(origin + EDITOR_PATH);
   await expect(page.getByRole('heading', { name: '어떻게 시작할까요?' })).toBeVisible();
   await page.getByRole('button', { name: /빈 캔버스에서 그리기/ }).click();

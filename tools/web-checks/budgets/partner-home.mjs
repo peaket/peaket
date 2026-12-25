@@ -2,6 +2,7 @@
 // 값은 reflow/partner-mobile.spec.mjs의 HOME_PAGE·HOME_TODO와 같은 모양의 시험용 고정 자료다(화면 코드가 아니다).
 // Lighthouse는 Playwright 페이지가 아니라 CDP로 연 자기 탭에서 문서를 열어 budgets/lighthouse.spec.mjs가 만든 탭에 붙인다.
 // 그래서 page.route가 아니라 CDP Fetch로 가로챈다. 대역은 파트너 API 출처만 답하고 모르는 경로는 503으로 닫는다.
+import { sessionHeaders } from '../seed-css/apps.mjs';
 
 /** 파트너 앱이 운영 빌드에서 부르는 API 출처(apps/partner/src/shared/config/origins.ts) */
 export const PARTNER_API_ORIGIN = 'https://partner-api.peaket.example';
@@ -96,14 +97,20 @@ export function partnerResponse({ method = 'GET', path, origin }) {
 /**
  * 탭에 파트너 API 대역을 붙인다. CDP `Fetch.enable`은 이 탭의 요청만 가로채고, Lighthouse가 그 탭에서 문서를 열어도 유지된다.
  * 받은 요청을 hits에 모아 시험이 목록·할 일이 모두 불렸는지 본다.
+ * 화면 문서(pageUrl)는 가로채지 않고 세션 쿠키만 더해 그대로 보낸다. 없으면 운영 빌드가 /login으로 넘겨 게시판이 아니라 로그인 화면을 잰다
  * @param {import('puppeteer-core').Page} tab
+ * @param {string} pageUrl
  */
-export async function attachPartnerApiStub(tab) {
+export async function attachPartnerApiStub(tab, pageUrl) {
   const cdp = await tab.createCDPSession();
   /** @type {{method: string, path: string}[]} */
   const hits = [];
   cdp.on('Fetch.requestPaused', (event) => {
     const url = new URL(event.request.url);
+    if (url.origin !== PARTNER_API_ORIGIN) {
+      const headers = Object.entries({ ...event.request.headers, ...sessionHeaders('partner') }).map(([name, value]) => ({ name, value }));
+      return void cdp.send('Fetch.continueRequest', { requestId: event.requestId, headers }).catch(() => undefined);
+    }
     const origin = event.request.headers.Origin ?? event.request.headers.origin;
     const res = partnerResponse({ method: event.request.method, path: url.pathname, origin });
     hits.push({ method: event.request.method, path: url.pathname });
@@ -118,7 +125,12 @@ export async function attachPartnerApiStub(tab) {
         // 탭이 닫혀 요청이 사라진 뒤의 응답은 버린다
       });
   });
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: `${PARTNER_API_ORIGIN}/*`, requestStage: 'Request' }] });
+  await cdp.send('Fetch.enable', {
+    patterns: [
+      { urlPattern: `${PARTNER_API_ORIGIN}/*`, requestStage: 'Request' },
+      { urlPattern: pageUrl, resourceType: 'Document', requestStage: 'Request' },
+    ],
+  });
   return {
     hits,
     async close() {

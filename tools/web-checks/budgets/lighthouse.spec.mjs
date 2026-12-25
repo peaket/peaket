@@ -74,7 +74,7 @@ async function measureRound(page, partner) {
   const runs = [];
   for (let i = 0; i < RUNS; i++) {
     const seeded = page.sessionStorage || partner ? await tabWithSessionStorage(page.sessionStorage) : null;
-    const stub = partner ? await attachPartnerApiStub(seeded.tab) : null;
+    const stub = partner ? await attachPartnerApiStub(seeded.tab, page.url) : null;
     try {
       const r = await lighthouse(page.url, { port: DEBUG_PORT, output: 'json', logLevel: 'error', onlyCategories: ['performance'] }, undefined, seeded?.tab);
       expect(r?.lhr.runtimeError, `${page.url}: ${r?.lhr.runtimeError?.message}`).toBeUndefined();

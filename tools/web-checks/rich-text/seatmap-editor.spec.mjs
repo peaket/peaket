@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { isBidiFirefox } from '../lib/firefox.mjs';
+import { liveDetail } from '../reflow/partner-api.mjs';
 
 const API = 'https://partner-api.peaket.example';
 const FIX = new URL('../../../services/core-svc/test-int/fixtures/seatmap-editor/', import.meta.url);
@@ -30,6 +31,9 @@ async function fakeApi(page, origin, o = {}) {
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
+    // 에디터는 공연을 먼저 읽고, 없으면 '공연을 찾을 수 없습니다'를 그린다. 이 시험이 세는 좌석맵 호출에는 넣지 않는다
+    const own = /^\/v1\/partner\/productions\/([^/]+)$/.exec(url.pathname);
+    if (own && req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store', etag: '"1"' }, body: JSON.stringify({ ...liveDetail([]), productionId: own[1] }) });
     const m = /^\/v1\/partner\/productions\/([^/]+)\/(seatmap|seatmap-imports)$/.exec(url.pathname);
     const call = { method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataBuffer() };
     calls.push(call);

@@ -8,7 +8,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { APPS, HOST, portOf, scriptSrcs } from '../seed-css/apps.mjs';
+import { APPS, HOST, portOf, scriptSrcs, sessionHeaders } from '../seed-css/apps.mjs';
 import { gzipKB } from '../seed-css/check-css.mjs';
 import { parseBudgetRows, repoRoot } from '../lib/canon.mjs';
 
@@ -47,6 +47,12 @@ const chunkName = (p) => /^\/assets\/(scr-\d+(?:-[a-z]+)?)\.[0-9a-f]+\.chunk\.js
 async function scriptsOf(browser, origin, url, chunk) {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   const page = await ctx.newPage();
+  // 대시보드는 2초 뒤 명령 화면(scr-030) 조각을 미리 받는다(ADR-0091 결정 1). 첫 화면이 아니므로 재지 않는데, 이 PC나 러너가 붐벼 화면이 2초 넘게
+  // 걸리면 함께 잡혔다. 재는 동안에는 2초 이상 뒤로 미룬 일이 돌지 않게 한다
+  await page.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = (run, ms, ...rest) => (Number(ms) >= 2000 ? 0 : later(run, ms, ...rest));
+  });
   const got = [];
   page.on('response', (r) => {
     const u = new URL(r.url());
@@ -151,7 +157,7 @@ test('F-03-2 T11 FE-T25 ② 파트너: 에디터·서식 글 편집기 경로의
   expect(all.length).toBeGreaterThan(10);
   const initialAll = new Set();
   for (const p of PARTNER_PATHS) {
-    const res = await request.get(origin + p, { maxRedirects: 0 });
+    const res = await request.get(origin + p, { maxRedirects: 0, headers: sessionHeaders('partner') });
     expect(res.status(), p).toBe(200);
     const initial = scriptSrcs(await res.text()).map((s) => new URL(s, origin + p).pathname);
     expect(initial.length, p).toBeGreaterThan(0);

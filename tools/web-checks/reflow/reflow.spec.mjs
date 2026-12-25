@@ -300,14 +300,19 @@ const measureReach = (page) =>
         el.scrollIntoView({ block: 'center', inline: 'nearest' });
         await new Promise((r) => requestAnimationFrame(() => r(undefined)));
         const r = el.getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        // 글 사이의 링크가 줄을 바꾸면 상자는 하나로 합쳐져 가운데가 링크 밖일 수 있다. 줄마다의 사각형 가운데를 모두 본다
+        const lines = [...el.getClientRects()].filter((x) => x.width > 0 && x.height > 0);
+        const reached = (x) => {
+          const top = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2);
+          return !!top && (top === el || el.contains(top));
+        };
         out.push({
           id: `${i}:${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''} ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)}`,
           left: r.left + window.scrollX,
           right: r.right + window.scrollX,
           width: r.width,
           height: r.height,
-          hit: !!top && (top === el || el.contains(top)),
+          hit: lines.length > 0 && lines.every(reached),
         });
       }
       return { items: out, clientWidth: document.documentElement.clientWidth };
