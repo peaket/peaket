@@ -277,6 +277,7 @@ export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/pro
 export {
   PARTNER_INBOX_RETENTION_DAYS,
   saleReviewApprovedEntry,
+  productionImageModeratedEntry,
   saleReviewRejectedEntry,
   sellerChangeDecidedEntry,
   type PartnerInboxEntry,

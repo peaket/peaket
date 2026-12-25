@@ -131,6 +131,8 @@ export type OperationId =
   | 'createOpsPayoutBatch'
   | 'createOpsPayoutBatchPortoneExecution'
   | 'createOpsPlace'
+  | 'createOpsProductionImageRestoration'
+  | 'createOpsProductionImageTakedown'
   | 'createOpsPromoter'
   | 'createOpsPromoterContractTermChange'
   | 'createOpsPromoterSellerProfileChangeDecision'
@@ -407,6 +409,7 @@ export type OperationId =
   | 'listOpsPayoutBatches'
   | 'listOpsPgCircuits'
   | 'listOpsPlaces'
+  | 'listOpsProductionImages'
   | 'listOpsPromoterContractTerms'
   | 'listOpsPromoters'
   | 'listOpsReceivables'
@@ -609,6 +612,8 @@ export const OPERATIONS = {
   createOpsPayoutBatch: {operationId: "createOpsPayoutBatch",method: "POST",path: "/v1/ops/payout-batches",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPayoutBatchPortoneExecution: {operationId: "createOpsPayoutBatchPortoneExecution",method: "POST",path: "/v1/ops/payout-batches/{batchId}/portone-execution",host: "ops-api",kind: "write",cookie: true},
   createOpsPlace: {operationId: "createOpsPlace",method: "POST",path: "/v1/ops/places",host: "ops-api",kind: "write",cookie: true},
+  createOpsProductionImageRestoration: {operationId: "createOpsProductionImageRestoration",method: "POST",path: "/v1/ops/production-images/{imageId}/restoration",host: "ops-api",kind: "write",cookie: true},
+  createOpsProductionImageTakedown: {operationId: "createOpsProductionImageTakedown",method: "POST",path: "/v1/ops/production-images/{imageId}/takedown",host: "ops-api",kind: "write",cookie: true},
   createOpsPromoter: {operationId: "createOpsPromoter",method: "POST",path: "/v1/ops/promoters",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPromoterContractTermChange: {operationId: "createOpsPromoterContractTermChange",method: "POST",path: "/v1/ops/promoters/{promoterId}/contract-term-changes",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPromoterSellerProfileChangeDecision: {operationId: "createOpsPromoterSellerProfileChangeDecision",method: "POST",path: "/v1/ops/promoters/{promoterId}/seller-profile-change-decisions/{requestId}",host: "ops-api",kind: "write",cookie: true},
@@ -885,6 +890,7 @@ export const OPERATIONS = {
   listOpsPayoutBatches: {operationId: "listOpsPayoutBatches",method: "GET",path: "/v1/ops/payout-batches",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","payoutDate","pg","pgStore","status"]},
   listOpsPgCircuits: {operationId: "listOpsPgCircuits",method: "GET",path: "/v1/ops/pg-circuits",host: "ops-api",kind: "read",cookie: true},
   listOpsPlaces: {operationId: "listOpsPlaces",method: "GET",path: "/v1/ops/places",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
+  listOpsProductionImages: {operationId: "listOpsProductionImages",method: "GET",path: "/v1/ops/productions/{productionId}/images",host: "ops-api",kind: "read",cookie: true,cache: "no-store"},
   listOpsPromoterContractTerms: {operationId: "listOpsPromoterContractTerms",method: "GET",path: "/v1/ops/promoters/{promoterId}/contract-terms",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsPromoters: {operationId: "listOpsPromoters",method: "GET",path: "/v1/ops/promoters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listOpsReceivables: {operationId: "listOpsReceivables",method: "GET",path: "/v1/ops/receivables",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},

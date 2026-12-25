@@ -14,6 +14,7 @@ import {
   type SaleSuspensionStore,
 } from '../domain/sale-suspension.js';
 import { HomeCacheInvalidator } from './home-cache.js';
+import { PlaceProductionImages } from './place-production-images.js';
 import { SEARCH_CDN_PATHS, withSearchSync } from './search-maintenance.js';
 
 /** search_removed 줄의 이유(판매 중지, docs/features/search.md §10) */
@@ -41,6 +42,8 @@ export class ChangeSaleSuspension {
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
     /** 홈 피드 CDN·Next 캐시 무효화(HOT-305). 없으면(직접 조립한 시험) 건너뛴다 */
     @Optional() @Inject(HomeCacheInvalidator) private readonly homeCache?: Pick<HomeCacheInvalidator, 'invalidate'>,
+    /** 법적 요청으로 중지한 공연의 그림을 비공개 자리로 옮기고, 다시 팔면 되돌린다(ADR-0582 결정 5). 없으면(직접 조립한 시험) 건너뛴다 */
+    @Optional() @Inject(PlaceProductionImages) private readonly images?: Pick<PlaceProductionImages, 'run'>,
   ) {}
 
   /** 집행 전에 회차 목록만 읽는다(중지는 이 목록의 판매를 먼저 막는다) */
@@ -81,6 +84,9 @@ export class ChangeSaleSuspension {
         };
       },
     );
+
+    // 앞선 요청이 옮기지 못했을 수 있어 바뀐 것이 없어도 맞춘다. 실패는 중지·재개를 뒤집지 않고 정비 일이 다시 한다
+    await this.images?.run({ productionId: out.productionId });
 
     if (out.status === 'APPLIED') {
       // 재개는 검색 문서를 다시 넣는다. withSearchSync는 '빠진 공연'이 있을 때만 경로를 비우므로, 캐시에 남은 '없음'을 여기서 지운다.

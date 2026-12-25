@@ -15,6 +15,7 @@ import { DrizzleOpsCatalog } from './adapters/db/drizzle-ops-catalog.js';
 import { LogCdnInvalidation, MemoryCdnInvalidation, unavailableImageProcessing, unavailableSeatmapParser } from './adapters/cdn-invalidation.js';
 import { DrizzleCatalogRepository, PARTNER_DATABASE } from './adapters/db/drizzle-catalog-repository.js';
 import { DrizzleDisplayImageHolds } from './adapters/db/drizzle-display-image-holds.js';
+import { DrizzleProductionImageModeration, DrizzleProductionImagePlacement } from './adapters/db/drizzle-production-image-moderation.js';
 import { DrizzleProductionMedia } from './adapters/db/drizzle-production-media.js';
 import { DrizzleSaleStore } from './adapters/db/drizzle-sale-store.js';
 import { DrizzleSeatmapLayoutStore } from './adapters/db/drizzle-seatmap-layout.js';
@@ -92,6 +93,10 @@ import {
   type SeatmapParser,
 } from './domain/media-ports.js';
 import { DISPLAY_IMAGE_HOLDS } from './domain/display-image-hold.js';
+import { PRODUCTION_IMAGE_MODERATION_STORE, PRODUCTION_IMAGE_PLACEMENT } from './domain/production-image-moderation.js';
+import { ModerateProductionImage } from './application/moderate-production-image.js';
+import { PlaceProductionImages } from './application/place-production-images.js';
+import { OpsProductionImageController, OpsProductionImageModerationController } from './inbound/ops-production-image.controller.js';
 import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_FILE_MAC, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy, type SaleEligibilityFileMac } from './domain/eligibility-ports.js';
 import { SaleEligibilityMetrics } from './application/sale-eligibility-metrics.js';
 import { AssignEventPg } from './application/assign-event-pg.js';
@@ -346,11 +351,16 @@ export class CatalogModule implements NestModule {
       return {
         module: CatalogModule,
         // core 회차 상태 반영(BUILD_ORDER GAT-110)은 core_ops 쓰기와 검색 동기화가 있어야 하므로 DB 조립에서만 연다
-        controllers: [...controllers, InternalEventStatusController, InternalSaleSuspensionController],
+        controllers: [...controllers, InternalEventStatusController, InternalSaleSuspensionController, OpsProductionImageController, OpsProductionImageModerationController],
         providers: [
           ...shared,
           ApplyEventCancellationStatus,
           ChangeSaleSuspension,
+          // 그림 내리기는 검색 동기화와 core_ops 쓰기가 있어야 하므로 DB 조립에서만 연다
+          ModerateProductionImage,
+          PlaceProductionImages,
+          { provide: PRODUCTION_IMAGE_MODERATION_STORE, useFactory: (db: Database) => new DrizzleProductionImageModeration(db, o.partnerInboxSignals), inject: [OPS_DATABASE] },
+          { provide: PRODUCTION_IMAGE_PLACEMENT, useFactory: (db: Database) => new DrizzleProductionImagePlacement(db), inject: [OPS_DATABASE] },
           { provide: EVENT_STATUS_STORE, useFactory: (db: Database) => new DrizzleEventStatusStore(db), inject: [OPS_DATABASE] },
           { provide: SALE_SUSPENSION_STORE, useFactory: (db: Database) => new DrizzleSaleSuspensionStore(db), inject: [OPS_DATABASE] },
           { provide: EVENT_PG_ASSIGNMENT_STORE, useFactory: (db: Database) => new DrizzleEventPgAssignmentStore(db), inject: [OPS_DATABASE] },

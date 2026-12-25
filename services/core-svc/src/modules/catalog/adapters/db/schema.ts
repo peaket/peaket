@@ -464,9 +464,13 @@ export const productionImage = pgTable(
     version: integer('version').notNull().default(1),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
+    // 관제가 내린 때와 파일의 자리(0145, ADR-0582 결정 5·6). 파트너는 고치지 못한다
+    takenDownAt: at('taken_down_at'),
+    location: text('location').notNull().default('PUBLIC'),
   },
   (t) => [
     foreignKey({ name: 'production_image_production_promoter_fk', columns: [t.productionId, t.promoterId], foreignColumns: [production.id, production.promoterId] }),
+    check('production_image_location_check', sql`${t.location} in ('PUBLIC', 'PRIVATE')`),
     check('production_image_kind_check', sql`${t.kind} in ('POSTER', 'DETAIL')`),
     check('production_image_alt_check', sql`char_length(${t.alt}) between 1 and 300`),
     check('production_image_order_check', sql`${t.displayOrder} between 0 and 9 and (${t.kind} <> 'POSTER' or ${t.displayOrder} = 0)`),

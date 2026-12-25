@@ -349,7 +349,7 @@ export const partnerInbox = pgTable(
     unique('partner_inbox_promoter_logical_key_uq').on(t.promoterId, t.logicalKey),
     /** 읽음의 외래 키가 판매자까지 함께 가리키게 한다(남의 알림에 제 판매자로 읽음을 넣지 못한다) */
     unique('partner_inbox_id_promoter_uq').on(t.id, t.promoterId),
-    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED', 'SETTLEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'EVENT_CANCELLATION_DECIDED', 'URGENT_NOTICE')`),
+    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED', 'SETTLEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'EVENT_CANCELLATION_DECIDED', 'URGENT_NOTICE', 'PRODUCTION_IMAGE_TAKEN_DOWN', 'PRODUCTION_IMAGE_RESTORED')`),
     check('partner_inbox_logical_key_check', sql`char_length(${t.logicalKey}) between 1 and 200`),
     index('partner_inbox_promoter_created_idx').on(t.promoterId, t.createdAt, t.id),
     index('partner_inbox_created_idx').on(t.createdAt),

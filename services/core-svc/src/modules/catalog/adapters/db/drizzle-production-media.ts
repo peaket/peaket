@@ -26,6 +26,8 @@ const toRow = (r: typeof productionImage.$inferSelect): ProductionImageRow => ({
   version: r.version,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
+  takenDownAt: r.takenDownAt,
+  isPrivate: r.location === 'PRIVATE',
 });
 
 @Injectable()

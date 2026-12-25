@@ -20,10 +20,12 @@ export const PartnerNotificationUnreadCount = zod.object({
   "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다'),
   "urgent": zod.union([zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림) 열둘이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
   "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
-  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "imageKind": zod.string().optional().describe('POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
+  "basis": zod.string().optional().describe('내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
   "reapproval": zod.boolean().optional().describe('이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)'),
   "result": zod.string().optional().describe('SELLER_CHANGE_DECIDED는 APPROVED(반영) 또는 REJECTED(반려)이고 반려 사유는 판매자 정보 화면이 보인다. EVENT_CANCELLATION_DECIDED는 CONFIRMED(확정) 또는 REJECTED(반려)다'),
   "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),

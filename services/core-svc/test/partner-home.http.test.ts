@@ -479,7 +479,7 @@ const ALLOWED_EVENT = new Set([
   'soldPercent',
   'entryClosedAt',
 ]);
-const ALLOWED_IMAGE = new Set(['imageId', 'kind', 'alt', 'order', 'width', 'height', 'version', 'url', 'derivatives']);
+const ALLOWED_IMAGE = new Set(['imageId', 'kind', 'alt', 'order', 'width', 'height', 'version', 'url', 'derivatives', 'takenDownAt']);
 const ALLOWED_SELLER = new Set(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo', 'exemptionBasis']);
 // lastDecision: 가장 최근 요청의 결과(소유자 결정 2026-12-14, ADR-0460)
 const ALLOWED_PROFILE = new Set(['seller', 'verifiedAt', 'pendingChange', 'pendingSellerChange', 'lastDecision']);

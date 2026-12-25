@@ -62,6 +62,8 @@ export class MemorySaleStore implements SaleStore {
       const tx: SaleTx = {
         state: async () => this.#state(productionId),
         imageKinds: () => this.imageKinds(productionId, tenantId),
+        // 그림 내리기는 DB 조립에만 있다
+        takenDownImageKinds: async () => new Set<ImageKind>(),
         gateZoneGaps: () => this.gateZoneGaps(productionId, tenantId),
         otherOpenTimes: async (from, to, exclude) =>
           [...this.repo.events.values()]

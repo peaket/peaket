@@ -894,7 +894,10 @@ export interface PartnerHomeImage {
   height: number;
   version: number;
   url: string;
+  /** 비공개 자리에 있으면 비어 있다 */
   derivatives: Record<string, string>;
+  /** 관제가 내린 때. 옛 서버의 답에는 없다 */
+  takenDownAt?: string | null;
 }
 
 /** 계약 Genre 열거(openapi Genre). 등록·수정 본문이 같은 값을 쓴다 */

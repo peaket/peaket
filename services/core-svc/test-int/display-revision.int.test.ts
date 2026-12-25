@@ -257,6 +257,7 @@ describe('팬에게 보인 뒤 지운 그림(U-01, D25-13)', () => {
   test('U-01 ⑩ 정비 일 목록에 그림 보관이 판본 지우기 다음에 있다', () => {
     expect(CORE_MAINTENANCE_TASK_NAMES).toContain('display-image-retention');
     const names = coreMaintenanceTasks(maintenance, systemClock, { PEAKET_IMAGE_STORE_DIR: '/nonexistent-display-image' }).tasks.map((t) => t.name);
-    expect(names.indexOf('display-image-retention')).toBe(names.indexOf('display-revision-purge') + 1);
+    expect(names.indexOf('display-revision-purge')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('display-image-retention')).toBeGreaterThan(names.indexOf('display-revision-purge'));
   });
 });

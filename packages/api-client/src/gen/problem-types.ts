@@ -400,6 +400,7 @@ export type ProblemType =
   | 'product-shipping-fee-required'
   | 'product-ticket-link-invalid'
   | 'product-type-invalid'
+  | 'production-image-not-taken-down'
   | 'production-suspended'
   | 'production-youth-harmful'
   | 'promoter-directory-unavailable'
@@ -996,6 +997,7 @@ export const PROBLEM_TYPES = {
   'product-shipping-fee-required': { status: 422, title: "택배 상품은 배송비가 필요합니다" },
   'product-ticket-link-invalid': { status: 422, title: "티켓 연동 여부와 연결 회차가 맞지 않습니다" },
   'product-type-invalid': { status: 422, title: "쓸 수 없는 상품 유형입니다" },
+  'production-image-not-taken-down': { status: 409, title: "내린 적이 없는 그림은 되돌릴 수 없습니다" },
   'production-suspended': { status: 409, title: "판매 중지 중에는 바꿀 수 없습니다" },
   'production-youth-harmful': { status: 422, title: "청소년 유해 공연은 등록할 수 없습니다" },
   'promoter-directory-unavailable': { status: 503, title: "파트너사 정보를 확인할 수 없습니다" },

@@ -10,6 +10,8 @@ import {
   DrizzleDisplayImageHolds,
   LogCdnInvalidation,
   retainDisplayImages,
+  PlaceProductionImages,
+  DrizzleProductionImagePlacement,
   DrizzleSaleConfigFacts,
   DrizzleSaleConfigMaintenanceStore,
   DrizzleSaleConfigReader,
@@ -52,7 +54,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'production-image-place', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -197,6 +199,17 @@ export function coreMaintenanceTasks(
   // 팬에게 보인 뒤 지운 그림(ADR-0581 결정 5). 판본 지우기 다음에 두어 같은 날 함께 지운다
   if (imageObjects) {
     const cdn = new LogCdnInvalidation(logger);
+    // 관제가 내렸거나 법적 요청으로 중지한 공연의 그림(ADR-0582 결정 5·6). 요청이 바로 옮기고, 그때 실패한 것을 여기서 맞춘다
+    const placer = new PlaceProductionImages(new DrizzleProductionImagePlacement(database), imageObjects, cdn, logger);
+    tasks.push({
+      name: 'production-image-place',
+      when: 'daily',
+      run: async (signal) => {
+        const r = await placer.run({ signal });
+        if (r.moved > 0 || r.failed > 0) logger.info({ kind: 'production-image-place', ...r }, '자리가 어긋난 공연 그림을 옮겼다');
+        if (r.failed > 0) throw new Error(`공연 그림 ${r.failed}개를 있어야 할 자리로 옮기지 못했다`);
+      },
+    });
     tasks.push({
       name: 'display-image-retention',
       when: 'daily',

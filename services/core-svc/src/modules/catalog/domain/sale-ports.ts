@@ -123,8 +123,10 @@ export interface ListWrite {
 
 export interface SaleTx {
   state(): Promise<SaleState>;
-  /** 잠근 공연에 올라간 이미지의 종류. 파트너 승인 요청만 부른다: 관제 DB 역할(core_ops)은 production_image를 읽을 권한이 없어 state()에 넣지 않는다 */
+  /** 잠근 공연에 올라간 이미지의 종류. 관제가 내린 그림은 뺀다 */
   imageKinds(): Promise<ReadonlySet<ImageKind>>;
+  /** 관제가 내려 보이는 그림이 하나도 남지 않은 종류(ADR-0582 결정 6) */
+  takenDownImageKinds(): Promise<ReadonlySet<ImageKind>>;
   /** 승인하면 쓰일 좌석맵(재승인 대기 판이 있으면 그 판)에서 입장 게이트 구역이 빠진 구역(ADR-0554). 좌석맵이 없으면 빈 목록 */
   gateZoneGaps(): Promise<GateZoneGap[]>;
   /** from~to의 공개 중인 다른 공연 회차 오픈 시각(회차 더하기와 같은 판정, ADR-0198 결정 2) */

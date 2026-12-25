@@ -59,6 +59,7 @@ export interface PartnerImage {
   version: number;
   url: string;
   derivatives: Record<string, string>;
+  takenDownAt: string | null;
 }
 
 export interface PartnerProductionDetail {
@@ -201,7 +202,8 @@ export class PartnerHomeRead {
         height: i.height,
         version: i.version,
         url: imageBaseUrl(this.imageOrigin, i.id),
-        derivatives: derivativeUrls(this.imageOrigin, i.id),
+        derivatives: i.isPrivate ? {} : derivativeUrls(this.imageOrigin, i.id),
+        takenDownAt: i.takenDownAt?.toISOString() ?? null,
       })),
       events: s.events.map((e) => ({
         eventId: e.eventId,

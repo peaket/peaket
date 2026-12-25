@@ -537,6 +537,8 @@ erDiagram
         int version "고치기 If-Match의 판(1부터)"
         timestamptz created_at
         timestamptz updated_at
+        timestamptz taken_down_at "관제가 내린 때(ADR-0582 결정 6, 0145). NULL이면 보인다"
+        text location "PUBLIC|PRIVATE. 파일이 있는 자리. 내린 그림과 법적 요청으로 중지한 공연의 그림은 hidden/ 아래 비공개 자리다"
     }
     image_job {
         uuid id PK "서버가 만든 이미지 작업 ID(UUIDv7). 원본 객체 키로 멱등하다"
@@ -801,6 +803,19 @@ erDiagram
         uuid list_id FK "PK(list_id, account_id)"
         uuid promoter_id "테넌트(행 보안, 명단의 promoter_id와 같다)"
         uuid account_id "회원 코드를 바꾼 계정. 명단 파기 때 함께 지운다(파기 시각이 지난 뒤 첫 정비, ADR-0261 결정 7)"
+    }
+    production_image_takedown {
+        uuid id PK "관제가 공연 그림 한 장을 내린 조치(ADR-0582 결정 6, 0145). core_ops가 넣고, 되돌린 칸만 고친다"
+        uuid image_id "외래키 없음. 파트너가 그림을 지워도 기록이 남는다. 되돌리지 않은 조치는 그림마다 하나(부분 유일)"
+        uuid production_id
+        text image_kind "POSTER|DETAIL"
+        text basis "LEGAL_REPORT|RIGHTS|POLICY"
+        text reason "까닭 1~500자"
+        timestamptz taken_down_at
+        uuid taken_down_by "관리 계정"
+        timestamptz restored_at "되돌린 때. restored_by·restore_reason과 함께 있거나 함께 없다"
+        uuid restored_by
+        text restore_reason
     }
     display_image_hold {
         uuid image_id PK "팬에게 보인 뒤 지운 공연 그림(ADR-0581 결정 5, 0132). production_image 행이 지워질 때 DB 트리거가 적는다. 표시에 쓰인 적이 없으면 적지 않는다"

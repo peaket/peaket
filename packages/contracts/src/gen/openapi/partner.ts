@@ -2797,7 +2797,8 @@ export const CreatePartnerProductionImageResponse = zod.object({
   "height": zod.int().optional(),
   "version": zod.int().optional().describe('고치기(PATCH)의 If-Match에 쓰는 판. 응답의 ETag와 같다(ADR-0257)'),
   "url": zod.url().optional().describe('파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}). 공연 상세의 posterUrl·detailImages[].url과 같은 규칙(ADR-0199 결정 4, ADR-0257)'),
-  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257)')
+  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다'),
+  "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다')
 }).describe('공연 이미지(포스터 1장, 상세 0~10장, ADR-0062 결정 38). 서버가 다시 검사하고 메타데이터를 지운 파생본만 공개한다. 원본 파일 이름은 쓰지 않는다')
 
 /**
@@ -2834,7 +2835,8 @@ export const UpdatePartnerProductionImageResponse = zod.object({
   "height": zod.int().optional(),
   "version": zod.int().optional().describe('고치기(PATCH)의 If-Match에 쓰는 판. 응답의 ETag와 같다(ADR-0257)'),
   "url": zod.url().optional().describe('파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}). 공연 상세의 posterUrl·detailImages[].url과 같은 규칙(ADR-0199 결정 4, ADR-0257)'),
-  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257)')
+  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다'),
+  "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다')
 }).describe('공연 이미지(포스터 1장, 상세 0~10장, ADR-0062 결정 38). 서버가 다시 검사하고 메타데이터를 지운 파생본만 공개한다. 원본 파일 이름은 쓰지 않는다')
 
 /**
@@ -3251,10 +3253,12 @@ export const ListPartnerNotificationsQueryParams = zod.object({
 export const ListPartnerNotificationsResponse = zod.object({
   "items": zod.array(zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림) 열둘이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
   "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
-  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "imageKind": zod.string().optional().describe('POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
+  "basis": zod.string().optional().describe('내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
   "reapproval": zod.boolean().optional().describe('이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)'),
   "result": zod.string().optional().describe('SELLER_CHANGE_DECIDED는 APPROVED(반영) 또는 REJECTED(반려)이고 반려 사유는 판매자 정보 화면이 보인다. EVENT_CANCELLATION_DECIDED는 CONFIRMED(확정) 또는 REJECTED(반려)다'),
   "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
@@ -3293,10 +3297,12 @@ export const GetPartnerNotificationUnreadCountResponse = zod.object({
   "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다'),
   "urgent": zod.union([zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지), PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED(운영자가 공연 그림 한 장을 내림·되돌림) 열둘이다(ADR-0509·ADR-0517·ADR-0518·ADR-0582). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
   "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
-  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "imageKind": zod.string().optional().describe('POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
+  "basis": zod.string().optional().describe('내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED)'),
   "reapproval": zod.boolean().optional().describe('이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)'),
   "result": zod.string().optional().describe('SELLER_CHANGE_DECIDED는 APPROVED(반영) 또는 REJECTED(반려)이고 반려 사유는 판매자 정보 화면이 보인다. EVENT_CANCELLATION_DECIDED는 CONFIRMED(확정) 또는 REJECTED(반려)다'),
   "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
@@ -3537,7 +3543,8 @@ export const GetPartnerProductionResponse = zod.object({
   "height": zod.int().optional(),
   "version": zod.int().optional().describe('고치기(PATCH)의 If-Match에 쓰는 판. 응답의 ETag와 같다(ADR-0257)'),
   "url": zod.url().optional().describe('파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}). 공연 상세의 posterUrl·detailImages[].url과 같은 규칙(ADR-0199 결정 4, ADR-0257)'),
-  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257)')
+  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다'),
+  "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다')
 }).describe('공연 이미지(포스터 1장, 상세 0~10장, ADR-0062 결정 38). 서버가 다시 검사하고 메타데이터를 지운 파생본만 공개한다. 원본 파일 이름은 쓰지 않는다')),
   "events": zod.array(zod.object({
   "eventId": zod.uuid(),
@@ -3653,7 +3660,8 @@ export const UpdatePartnerProductionResponse = zod.object({
   "height": zod.int().optional(),
   "version": zod.int().optional().describe('고치기(PATCH)의 If-Match에 쓰는 판. 응답의 ETag와 같다(ADR-0257)'),
   "url": zod.url().optional().describe('파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}). 공연 상세의 posterUrl·detailImages[].url과 같은 규칙(ADR-0199 결정 4, ADR-0257)'),
-  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257)')
+  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다'),
+  "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다')
 }).describe('공연 이미지(포스터 1장, 상세 0~10장, ADR-0062 결정 38). 서버가 다시 검사하고 메타데이터를 지운 파생본만 공개한다. 원본 파일 이름은 쓰지 않는다')),
   "events": zod.array(zod.object({
   "eventId": zod.uuid(),

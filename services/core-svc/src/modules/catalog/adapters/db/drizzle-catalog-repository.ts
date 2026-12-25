@@ -135,7 +135,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       this.db.db
         .select({ id: productionImage.id, kind: productionImage.kind, alt: productionImage.alt, order: productionImage.displayOrder })
         .from(productionImage)
-        .where(eq(productionImage.productionId, r.p.id))
+        .where(and(eq(productionImage.productionId, r.p.id), isNull(productionImage.takenDownAt)))
         .orderBy(productionImage.kind, productionImage.displayOrder)
         .limit(11),
       // 회차 배치본의 가격 등급 행(마지막 승인 내용, 보이는 순서). 재승인 대기 가격(venue.pending_layout)은 읽지 않는다(ADR-0260 결정 12)
@@ -580,6 +580,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         version: i.version,
         createdAt: i.createdAt,
         updatedAt: i.updatedAt,
+        takenDownAt: i.takenDownAt,
+        isPrivate: i.location === 'PRIVATE',
       })),
       place: base.placeRow[0] ?? null,
       artists,

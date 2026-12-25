@@ -271,7 +271,7 @@ describe('공연 이미지 올리기', () => {
     const out = CreatePartnerProductionImageResponse.parse(json(r));
     const id = out.imageId!;
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    expect(json(r)).toEqual({ imageId: id, kind: 'POSTER', alt: '포스터: LUMEN 겨울 콘서트', order: 0, width: 1200, height: 1600, version: 1, url: `${ORIGIN}/production/${id}`, derivatives: Object.fromEntries(namesFor(1200).map((n) => [n, `${ORIGIN}/production/${id}/${n}`])) });
+    expect(json(r)).toEqual({ imageId: id, kind: 'POSTER', alt: '포스터: LUMEN 겨울 콘서트', order: 0, width: 1200, height: 1600, version: 1, url: `${ORIGIN}/production/${id}`, derivatives: Object.fromEntries(namesFor(1200).map((n) => [n, `${ORIGIN}/production/${id}/${n}`])), takenDownAt: null });
     expect(r.headers.etag).toBe('"1"');
     expect(imaging.calls.slice(calls)).toEqual([{ source_key: `quarantine/production/${id}`, kind: 'IMAGE_KIND_PRODUCTION' }]);
     expect(publicFiles(id)).toEqual([...namesFor(1200)].sort());

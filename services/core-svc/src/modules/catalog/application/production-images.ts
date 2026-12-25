@@ -6,7 +6,7 @@
 // 어떤 거절이든 원본을 지우고 행을 남기지 않는다(catalog-review 5.1.1). 원본·파생본 키는 서버가 만든 이미지 ID로만 만든다(5.3.2).
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, deadlineExceeded, PLATFORM_LOGGER, type PlatformLogger, requestContext, RequestValidationError, uuidv7 } from '@peaket/platform';
-import { DISPLAY_IMAGE_HOLDS, type DisplayImageHolds, hideDisplayImage } from '../domain/display-image-hold.js';
+import { DISPLAY_IMAGE_HOLDS, type DisplayImageHolds, hiddenImageKey, hideDisplayImage } from '../domain/display-image-hold.js';
 import {
   CDN_INVALIDATION,
   type CdnInvalidation,
@@ -67,7 +67,10 @@ export interface ProductionImageView {
   height: number;
   version: number;
   url: string;
+  /** 비공개 자리에 있으면 비어 있다 */
   derivatives: Record<string, string>;
+  /** 관제가 내린 때(ADR-0582 결정 6) */
+  takenDownAt: string | null;
 }
 
 /** 처리 작업이 답하지 않았을 때·결과가 바뀌었을 때의 Retry-After(초) [가정] */
@@ -105,7 +108,7 @@ export class ProductionImages {
   ) {}
 
   view(r: ProductionImageRow): ProductionImageView {
-    return { imageId: r.id, kind: r.kind, alt: r.alt, order: r.order, width: r.width, height: r.height, version: r.version, url: imageBaseUrl(this.origin, r.id), derivatives: derivativeUrls(this.origin, r.id, r.width) };
+    return { imageId: r.id, kind: r.kind, alt: r.alt, order: r.order, width: r.width, height: r.height, version: r.version, url: imageBaseUrl(this.origin, r.id), derivatives: r.isPrivate ? {} : derivativeUrls(this.origin, r.id, r.width), takenDownAt: r.takenDownAt?.toISOString() ?? null };
   }
 
   /** 그 테넌트의 공연이 아니면 없는 공연과 같은 404이고 실패한 인가 시도로 남긴다(catalog-review 16.3.2). 받는 층이 다른 검사보다 먼저 부른다 */
@@ -404,6 +407,8 @@ export class ProductionImages {
       return;
     }
     await this.#cleanup(at, { quarantine: [], staging: [], public: keys });
+    // 관제가 내렸거나 되돌린 그림은 비공개 자리에도 사본이 있다
+    for (const k of keys) await this.#quietly(() => this.store.deleteHidden(hiddenImageKey(k)));
   }
 
   /**

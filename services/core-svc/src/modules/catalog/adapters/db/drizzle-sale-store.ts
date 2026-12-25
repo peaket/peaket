@@ -114,12 +114,23 @@ async function deleteMembers(tx: Tx, listId: string, chunk: number, promoterId?:
   }
 }
 
-/** 그 공연에 올라간 이미지의 종류. core_partner 연결에서만 부른다(core_ops는 production_image를 읽을 권한이 없다) */
+/** 그 공연에 올라간 이미지의 종류. 관제가 내린 그림은 없는 것으로 친다(ADR-0582 결정 6) */
 async function readImageKinds(tx: Tx, productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
   const rows = await tx
     .selectDistinct({ kind: productionImage.kind })
     .from(productionImage)
-    .where(and(eq(productionImage.productionId, productionId), eq(productionImage.promoterId, tenantId)));
+    .where(and(eq(productionImage.productionId, productionId), eq(productionImage.promoterId, tenantId), isNull(productionImage.takenDownAt)));
+  return new Set(rows.map((r) => r.kind as ImageKind));
+}
+
+/** 올라간 그림이 모두 내려가 보이는 것이 없는 종류 */
+async function readTakenDownImageKinds(tx: Tx, productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
+  const rows = await tx
+    .select({ kind: productionImage.kind })
+    .from(productionImage)
+    .where(and(eq(productionImage.productionId, productionId), eq(productionImage.promoterId, tenantId)))
+    .groupBy(productionImage.kind)
+    .having(sql`bool_and(${productionImage.takenDownAt} is not null)`);
   return new Set(rows.map((r) => r.kind as ImageKind));
 }
 
@@ -151,7 +162,7 @@ async function readGateZoneGaps(tx: Tx, productionId: string, tenantId: string):
   return (r.rows as { id: string; name: string; missing: number; total: number; seats: string[] }[]).map((x) => ({ sectionId: x.id, name: x.name, missingSeats: x.missing, totalSeats: x.total, seats: x.seats }));
 }
 
-/** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 관제 승인·반려도 함께 쓰므로 core_ops가 읽지 못하는 표(production_image)는 여기서 읽지 않는다 */
+/** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 그림은 imageKinds·takenDownImageKinds로 따로 읽는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
     .select({ ...getTableColumns(event), commissionRateBp: sql<number | null>`${eventContractState.commissionRateBp}` })
@@ -557,6 +568,7 @@ export class DrizzleSaleStore implements SaleStore {
     return {
       state: () => readState(tx, p, tenantId),
       imageKinds: () => readImageKinds(tx, p.id, tenantId),
+      takenDownImageKinds: () => readTakenDownImageKinds(tx, p.id, tenantId),
       gateZoneGaps: () => readGateZoneGaps(tx, p.id, tenantId),
       // 다른 파트너의 회차는 행 보안으로 볼 수 없어 오픈 시각 한 칸만 주는 함수로 읽는다(ADR-0241 결정 5)
       otherOpenTimes: async (from, to, exclude) => {

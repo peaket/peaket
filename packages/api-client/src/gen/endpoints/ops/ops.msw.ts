@@ -28,6 +28,7 @@ import {
   FraudLinkKind,
   FraudReasonCategory,
   FraudSignal,
+  ImageTakedownBasis,
   ReportStage
 } from '../../model';
 import type {
@@ -128,6 +129,8 @@ import type {
   CreateOpsPayoutBatchPortoneExecutionBody,
   CreateOpsPlace201,
   CreateOpsPlaceBody,
+  CreateOpsProductionImageRestorationBody,
+  CreateOpsProductionImageTakedownBody,
   CreateOpsReceivableBillingBody,
   CreateOpsReceivableCollectionBody,
   CreateOpsReceivableGuaranteeCollectionBody,
@@ -200,6 +203,8 @@ import type {
   OpsNotificationTemplate,
   OpsNotificationTemplateDetail,
   OpsPayoutBatchDetail,
+  OpsProductionImageModerated,
+  OpsProductionImages,
   OpsPromoterCreate,
   OpsPromoterDetail,
   OpsPromoterPage,
@@ -534,6 +539,12 @@ export const getCreateOpsArtistResponseMock = (overrideResponse: Partial<Extract
 export const getListOpsPlacesResponseMock = (overrideResponse: Partial<Extract<ListOpsPlaces200, object>> = {}): ListOpsPlaces200 => ({items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({placeId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), version: faker.helpers.arrayElement([faker.number.int(), undefined]), address: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), region: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['ACTIVE','CLOSED'] as const), undefined]), aliases: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
 export const getCreateOpsPlaceResponseMock = (overrideResponse: Partial<Extract<CreateOpsPlace201, object>> = {}): CreateOpsPlace201 => ({placeId: faker.string.uuid(), ...overrideResponse})
+
+export const getListOpsProductionImagesResponseMock = (overrideResponse: Partial<Extract<OpsProductionImages, object>> = {}): OpsProductionImages => ({productionId: faker.string.uuid(), title: faker.string.alpha({length: {min: 10, max: 20}}), images: Array.from({ length: faker.number.int({min: 1, max: 11}) }, (_, i) => i + 1).map(() => ({imageId: faker.string.uuid(), kind: faker.helpers.arrayElement(['POSTER','DETAIL'] as const), alt: faker.string.alpha({length: {min: 10, max: 20}}), order: faker.number.int(), takenDownAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), preview: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), takedowns: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({takedownId: faker.string.uuid(), basis: faker.helpers.arrayElement(Object.values(ImageTakedownBasis)), reason: faker.string.alpha({length: {min: 10, max: 20}}), takenDownAt: faker.date.past().toISOString().slice(0, 19) + 'Z', takenDownBy: faker.string.uuid(), restoredAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), restoredBy: faker.helpers.arrayElement([faker.string.uuid(), null]), restoreReason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}))})), ...overrideResponse})
+
+export const getCreateOpsProductionImageTakedownResponseMock = (overrideResponse: Partial<Extract<OpsProductionImageModerated, object>> = {}): OpsProductionImageModerated => ({takenDown: faker.datatype.boolean(), ...overrideResponse})
+
+export const getCreateOpsProductionImageRestorationResponseMock = (overrideResponse: Partial<Extract<OpsProductionImageModerated, object>> = {}): OpsProductionImageModerated => ({takenDown: faker.datatype.boolean(), ...overrideResponse})
 
 export const getListOpsSearchZeroResultQueriesResponseMock = (overrideResponse: Partial<Extract<ListOpsSearchZeroResultQueries200, object>> = {}): ListOpsSearchZeroResultQueries200 => ({weekStart: faker.date.past().toISOString().slice(0, 10), minCount: faker.number.int(), items: Array.from({ length: faker.number.int({min: 1, max: 50}) }, (_, i) => i + 1).map(() => ({query: faker.string.alpha({length: {min: 10, max: 20}}), count: faker.number.int({min: 1})})), ...overrideResponse})
 
@@ -1972,6 +1983,42 @@ export const getPutOpsProductionAliasesMockHandler = (overrideResponse?: void | 
   }, options)
 }
 
+export const getListOpsProductionImagesMockHandler = (overrideResponse?: OpsProductionImages | ((info: Parameters<HttpResponseResolver<{ productionId: string }>>[0]) => Promise<OpsProductionImages> | OpsProductionImages), options?: RequestHandlerOptions) => {
+  return http.get<{ productionId: string }>('*/v1/ops/productions/:productionId/images', async (info: Parameters<HttpResponseResolver<{ productionId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListOpsProductionImagesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateOpsProductionImageTakedownMockHandler = (overrideResponse?: OpsProductionImageModerated | ((info: Parameters<HttpResponseResolver<{ imageId: string }, CreateOpsProductionImageTakedownBody>>[0]) => Promise<OpsProductionImageModerated> | OpsProductionImageModerated), options?: RequestHandlerOptions) => {
+  return http.post<{ imageId: string }, CreateOpsProductionImageTakedownBody>('*/v1/ops/production-images/:imageId/takedown', async (info: Parameters<HttpResponseResolver<{ imageId: string }, CreateOpsProductionImageTakedownBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsProductionImageTakedownResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateOpsProductionImageRestorationMockHandler = (overrideResponse?: OpsProductionImageModerated | ((info: Parameters<HttpResponseResolver<{ imageId: string }, CreateOpsProductionImageRestorationBody>>[0]) => Promise<OpsProductionImageModerated> | OpsProductionImageModerated), options?: RequestHandlerOptions) => {
+  return http.post<{ imageId: string }, CreateOpsProductionImageRestorationBody>('*/v1/ops/production-images/:imageId/restoration', async (info: Parameters<HttpResponseResolver<{ imageId: string }, CreateOpsProductionImageRestorationBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsProductionImageRestorationResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getListOpsSearchZeroResultQueriesMockHandler = (overrideResponse?: ListOpsSearchZeroResultQueries200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ListOpsSearchZeroResultQueries200> | ListOpsSearchZeroResultQueries200), options?: RequestHandlerOptions) => {
   return http.get('*/v1/ops/search/zero-result-queries', async (info: Parameters<HttpResponseResolver>[0]) => {
 
@@ -3122,6 +3169,9 @@ export const getOpsMock = () => [
   getUpdateOpsPlaceMockHandler(),
   getPutOpsPlaceAliasesMockHandler(),
   getPutOpsProductionAliasesMockHandler(),
+  getListOpsProductionImagesMockHandler(),
+  getCreateOpsProductionImageTakedownMockHandler(),
+  getCreateOpsProductionImageRestorationMockHandler(),
   getListOpsSearchZeroResultQueriesMockHandler(),
   getGetOpsEventDemandForecastMockHandler(),
   getCreateOpsEventScaleChangeMockHandler(),

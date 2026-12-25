@@ -2,7 +2,7 @@
 // 작업 원장에서 due 작업을 lease로 집어 image-worker에 맡기고 결과를 적는다. SCAN_PENDING 60초·무응답 5초·10회 DEAD.
 // 첫 시도(attempts 0)의 게시는 core-svc 요청 경로가 맡고, 재시도로 늦게 성공한 파생본만 워커가 공개 위치로 옮긴다.
 import type { Clock } from '@peaket/platform';
-import { type DisplayImageHolds, hideDisplayImage } from '../domain/display-image-hold.js';
+import { type DisplayImageHolds, hiddenImageKey, hideDisplayImage } from '../domain/display-image-hold.js';
 import { type CdnInvalidation, type ImageObjectStore, type ImageProcessing, ImageProcessingUnavailable, type ProcessableImageKind } from '../domain/media-ports.js';
 import { bannerSpecViolation, DERIVATIVE_MAX_BYTES, derivativeFormatOk, derivativeNames, type DerivativeKind, LONG_SIDE_MAX, PIXELS_MAX, specViolation } from '../domain/production-image.js';
 import { IMAGE_JOB_MAX_ATTEMPTS, type ImageJobKind, type ImageJobRecord, type ImageJobStore, nextImageJobState } from '../domain/image-job.js';
@@ -239,7 +239,12 @@ export class ImageJobWorker {
     const id = idOf(job.sourceKey);
     // 삭제 실패를 삼키지 않는다: DONE·DELETED로 적으면 객체가 영원히 남는다(IR-07).
     if (kind === 'PRODUCTION' && job.derivativeKeys.length > 0 && (await this.d.holds.held(id))) await hideDisplayImage(this.d.objects, (paths) => this.d.cdn.invalidatePaths(paths), id);
-    else for (const key of job.derivativeKeys) await this.d.objects.deletePublic(key);
+    else
+      for (const key of job.derivativeKeys) {
+        await this.d.objects.deletePublic(key);
+        // 관제가 내렸거나 되돌린 그림은 비공개 자리에도 사본이 있다
+        if (kind === 'PRODUCTION') await this.d.objects.deleteHidden(hiddenImageKey(key));
+      }
     const prefix = prefixOfJob(kind);
     for (const name of derivativeNames(LONG_SIDE_MAX, derivativeKind(kind))) await this.d.objects.deleteStaging(`staging/${prefix}/${id}/${name}`);
     await this.d.objects.deleteQuarantine(`quarantine/${prefix}/${id}`);

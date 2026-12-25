@@ -29,6 +29,11 @@ export interface ProductionImage {
   version?: number;
   /** 파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}). 공연 상세의 posterUrl·detailImages[].url과 같은 규칙(ADR-0199 결정 4, ADR-0257) */
   url?: string;
-  /** 파생본 주소 표. 키는 '{폭}.{avif|webp}'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257) */
+  /** 파생본 주소 표. 키는 '{폭}.{avif|webp}'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다 */
   derivatives?: ProductionImageDerivatives;
+  /**
+     * 관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다
+     * @nullable
+     */
+  takenDownAt?: string | null;
 }

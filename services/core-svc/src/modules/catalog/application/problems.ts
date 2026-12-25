@@ -16,6 +16,8 @@ export const partnerAdminRequired = () => new ProblemError({ type: 'partner-admi
 /** 청소년 유해 공연은 받지 않는다(소유자 결정 2026-12-25, ADR-0584) */
 export const productionYouthHarmful = () => new ProblemError({ type: 'production-youth-harmful', status: 422, title: '청소년 유해 공연은 등록할 수 없습니다' });
 export const productionSuspended = () => new ProblemError({ type: 'production-suspended', status: 409, title: '판매 중지 중에는 바꿀 수 없습니다' });
+/** 관제가 내린 적이 없는 그림은 되돌릴 것이 없다(ADR-0582 결정 6) */
+export const productionImageNotTakenDown = () => new ProblemError({ type: 'production-image-not-taken-down', status: 409, title: '내린 적이 없는 그림은 되돌릴 수 없습니다' });
 export const wishLimit = () => new ProblemError({ type: 'wish-limit', status: 422, title: '찜 수를 넘었습니다' });
 export const invalidWishCursor = (detail: string) => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail });
 

@@ -79,6 +79,11 @@ export function assertSaleReviewImages(present: ReadonlySet<ImageKind>): void {
   if (missing.length > 0) throw new SaleReviewProblem('sale-review-images-missing', 422, '판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다', { missing });
 }
 
+/** 승인 요청 뒤 관제가 그림을 내려 필요한 종류가 하나도 보이지 않으면 승인하지 않는다(ADR-0582 결정 6) */
+export function assertImagesNotTakenDown(takenDown: ReadonlySet<ImageKind>): void {
+  assertSaleReviewImages(new Set(REQUIRED_IMAGE_KINDS.filter((kind) => !takenDown.has(kind))));
+}
+
 /**
  * 이번 승인으로 처음 공개될 오픈 시각 가운데 지금 이전인 것(같은 시각 포함)의 회차 ID. 바꾼 뒤의 공연 시작 차례다.
  * 첫 승인이면 취소되지 않은 모든 회차, 재승인이면 더한 회차와 오픈 시각이 공개된 값과 달라진 회차만 본다.

@@ -189,6 +189,7 @@ function flakyStore(inner: typeof store, fail: { putPublic: number; deletePublic
       if (fail.putPublicAt !== undefined && putCalls === fail.putPublicAt) throw new Error('공개 쓰기 실패');
       return call('putPublic', a);
     },
+    deleteHidden: (...a: unknown[]) => call('deleteHidden', a),
     async deletePublic(...a: unknown[]) {
       if (fail.deletePublic > 0 && fail.deletePublic--) throw new Error('공개 지우기 실패');
       return call('deletePublic', a);

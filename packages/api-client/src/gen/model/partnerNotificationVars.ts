@@ -16,8 +16,12 @@
 export type PartnerNotificationVars = {
   /** 공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED) */
   productionTitle?: string;
-  /** SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다 */
+  /** SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED에서도 운영자가 쓴 까닭이다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다 */
   reason?: string;
+  /** POSTER(포스터) 또는 DETAIL(상세 이미지)(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED) */
+  imageKind?: string;
+  /** 내린 근거. LEGAL_REPORT·RIGHTS·POLICY 가운데 하나다(PRODUCTION_IMAGE_TAKEN_DOWN·PRODUCTION_IMAGE_RESTORED) */
+  basis?: string;
   /** 이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED) */
   reapproval?: boolean;
   /** SELLER_CHANGE_DECIDED는 APPROVED(반영) 또는 REJECTED(반려)이고 반려 사유는 판매자 정보 화면이 보인다. EVENT_CANCELLATION_DECIDED는 CONFIRMED(확정) 또는 REJECTED(반려)다 */

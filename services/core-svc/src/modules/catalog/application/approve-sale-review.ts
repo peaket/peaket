@@ -14,7 +14,7 @@ import { missingPayoutConditions, PAYOUT_REGISTRATION, PAYOUT_REGISTRATION_UNWIR
 import { OPS_SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import type { SaleState } from '../domain/sale-ports.js';
 import { OPS_CATALOG_STORE, type OpsCatalogStore } from '../domain/ops-catalog-ports.js';
-import { assertGateZones, assertOpensAhead } from '../domain/sale-review.js';
+import { assertGateZones, assertImagesNotTakenDown, assertOpensAhead } from '../domain/sale-review.js';
 import { checkLinkage, linkageProblemOf } from '../domain/sale-review-linkage.js';
 import { PublishSaleConfigs } from './publish-sale-configs.js';
 import { HomeCacheInvalidator } from './home-cache.js';
@@ -49,7 +49,7 @@ export class ApproveSaleReview {
 
   /**
    * 승인을 적용한다. 차례: 소속(404) → 잠금 밖 연결 검사(422) → 지급대행·결제사 채널 조건(409·422·503) → 규모 잠금 → 공연 행 잠금 안에서
-   * 상태 재확인(409)·지난 오픈(422)·입장 게이트 구역 누락(422)·연결 재검사·수수료율 고정·회차 규모 누락(422)·명단 누락(422)·승인 쓰기 → 커밋 뒤 판매 설정 사본·CDN·홈 캐시.
+   * 상태 재확인(409)·지난 오픈(422)·입장 게이트 구역 누락(422)·내려간 포스터(422)·연결 재검사·수수료율 고정·회차 규모 누락(422)·명단 누락(422)·승인 쓰기 → 커밋 뒤 판매 설정 사본·CDN·홈 캐시.
    * 커밋 뒤의 사본·캐시 실패는 로그만 남기고 승인은 성공으로 둔다(정비 일과 TTL이 다시 맞춘다).
    */
   async run(q: ApproveSaleReviewInput): Promise<{ applied: true; events: number }> {
@@ -81,6 +81,7 @@ export class ApproveSaleReview {
         // 요청 뒤에 좌석맵을 바꿨거나 이 검사가 생기기 전에 낸 요청도 여기서 막는다. 이미 승인된 공연의 판매는 그대로 이어진다(ADR-0554)
         try {
           assertGateZones(await tx.gateZoneGaps());
+          assertImagesNotTakenDown(await tx.takenDownImageKinds());
         } catch (err) {
           throw saleReviewProblem(err);
         }

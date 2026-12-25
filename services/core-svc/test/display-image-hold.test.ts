@@ -85,4 +85,15 @@ describe('옮기기·지우기가 실패했을 때(U-01)', () => {
     expect([...objects.published.keys()].sort()).toEqual(keysOf(bad));
     expect([...objects.hidden.keys()].sort()).toEqual(hiddenOf(moved));
   });
+
+  test('IMG-40 보관하지 않는 그림을 지울 때 비공개 자리에 남은 사본도 지운다', async () => {
+    const id = randomUUID();
+    const objects = await storeWith(id);
+    for (const key of hiddenOf(id)) await objects.putHidden(key, new Uint8Array([1]));
+    const jobs = new MemoryImageJobStore();
+    const worker = new ImageJobWorker({ store: jobs, processing: unavailableImageProcessing, objects, holds: { held: async () => false }, cdn: new MemoryCdnInvalidation(), clock });
+    await jobs.enqueue({ sourceKey: `cleanup/production/${id}`, kind: 'CLEANUP', derivativeKeys: keysOf(id) }, new Date(NOW));
+    expect(await worker.runOnce(new Date(NOW))).toMatchObject({ done: 1 });
+    expect([objects.published.size, objects.hidden.size]).toEqual([0, 0]);
+  });
 });

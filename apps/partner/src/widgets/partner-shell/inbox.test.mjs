@@ -216,6 +216,8 @@ const KINDS = [
   { n: '⑧', kind: 'WEBHOOK_DISABLED', vars: {}, targetId: ENDPOINT, title: '계속 실패해 웹훅 보내기를 멈췄습니다', to: '/settings/webhooks' },
   { n: '⑨', kind: 'PAYOUT_POSTPONED', vars: { payoutDate: '2026-12-24' }, targetId: null, title: '정산 지급일이 바뀌었습니다', also: ['12월 24일(목)'], to: '/settings/payout' },
   { n: '⑫', kind: 'PAYOUT_POSTPONED', vars: { payoutDate: '2027-01-05' }, targetId: null, title: '정산 지급일이 바뀌었습니다', also: ['1월 5일(화)'], to: '/settings/payout' },
+  { n: '⑬', kind: 'PRODUCTION_IMAGE_TAKEN_DOWN', vars: { productionTitle: '봄 연극', imageKind: 'POSTER', basis: 'RIGHTS', reason: '사진 사용 허락 없음' }, targetId: PRODUCTION, title: '운영팀이 포스터를 내렸습니다', also: ['봄 연극', '권리 침해', '사진 사용 허락 없음'], to: `/events/${PRODUCTION}` },
+  { n: '⑭', kind: 'PRODUCTION_IMAGE_RESTORED', vars: { productionTitle: '봄 연극', imageKind: 'DETAIL', basis: 'POLICY', reason: '다시 확인함' }, targetId: PRODUCTION, title: '상세 이미지가 다시 공개되었습니다', also: ['봄 연극', '다시 확인함'], to: `/events/${PRODUCTION}` },
 ];
 for (const { n, kind, vars, targetId, title, also = [], to } of KINDS) {
   test(`PI-14 ${n} PI-15 ${kind}은 "${title}"로 보이고, 누르면 읽음을 보내고 ${to}로 간다`, async (t) => {

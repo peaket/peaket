@@ -65,6 +65,10 @@ export interface ProductionImageRow {
   version: number;
   createdAt: Date;
   updatedAt: Date;
+  /** 관제가 내린 때(ADR-0582 결정 6). 없으면 보인다 */
+  takenDownAt?: Date | null;
+  /** 파일이 비공개 자리에 있다 */
+  isPrivate?: boolean;
 }
 
 /** 파일 앞부분(매직 바이트)이 가리키는 형식. JPEG FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, WebP RIFF????WEBP */

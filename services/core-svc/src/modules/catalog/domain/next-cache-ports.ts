@@ -5,6 +5,7 @@ export type HomeCacheInvalidationReason =
   | 'SALE_APPROVED'
   | 'SALE_SUSPENDED'
   | 'SALE_RESUMED'
+  | 'PRODUCTION_IMAGE_MODERATED'
   | 'EVENT_CANCELLED'
   | 'EVENT_RESCHEDULED'
   | 'HOME_LAYOUT_SAVED'

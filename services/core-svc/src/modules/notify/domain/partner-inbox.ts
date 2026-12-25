@@ -14,6 +14,8 @@ export const PARTNER_INBOX_KINDS = [
   'PAYOUT_COMPLETED',
   'EVENT_CANCELLATION_DECIDED',
   'URGENT_NOTICE',
+  'PRODUCTION_IMAGE_TAKEN_DOWN',
+  'PRODUCTION_IMAGE_RESTORED',
 ] as const;
 export type PartnerInboxKind = (typeof PARTNER_INBOX_KINDS)[number];
 export type PartnerInboxVars = Readonly<Record<string, string | boolean>>;
@@ -128,6 +130,26 @@ export const saleReviewRejectedEntry = (d: SaleReviewDecision & { readonly reaso
   vars: { productionTitle: d.productionTitle, reason: cut(d.reason, REASON_MAX), reapproval: d.reapproval },
   targetId: d.productionId,
   createdAt: d.decidedAt,
+});
+
+/** 관제가 공연 그림 한 장을 내렸거나 되돌렸다(ADR-0582 결정 6). 까닭은 운영자가 쓴 글이다 */
+export const productionImageModeratedEntry = (d: {
+  readonly promoterId: string;
+  readonly productionId: string;
+  readonly productionTitle: string;
+  readonly takedownId: string;
+  readonly imageKind: 'POSTER' | 'DETAIL';
+  readonly basis: 'LEGAL_REPORT' | 'RIGHTS' | 'POLICY';
+  readonly reason: string;
+  readonly restored: boolean;
+  readonly at: Date;
+}): PartnerInboxEntry => ({
+  promoterId: d.promoterId,
+  logicalKey: `production-image-${d.restored ? 'restored' : 'taken-down'}:${d.takedownId}`,
+  kind: d.restored ? 'PRODUCTION_IMAGE_RESTORED' : 'PRODUCTION_IMAGE_TAKEN_DOWN',
+  vars: { productionTitle: d.productionTitle, imageKind: d.imageKind, basis: d.basis, reason: cut(d.reason, REASON_MAX) },
+  targetId: d.productionId,
+  createdAt: d.at,
 });
 
 /** 운영자가 쓴 사유는 싣지 않는다. 판매자 정보 화면이 보인다 */

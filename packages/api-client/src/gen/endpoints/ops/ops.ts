@@ -126,6 +126,8 @@ import type {
   CreateOpsPayoutBatchPortoneExecutionBody,
   CreateOpsPlace201,
   CreateOpsPlaceBody,
+  CreateOpsProductionImageRestorationBody,
+  CreateOpsProductionImageTakedownBody,
   CreateOpsReceivableBillingBody,
   CreateOpsReceivableCollectionBody,
   CreateOpsReceivableGuaranteeCollectionBody,
@@ -234,6 +236,8 @@ import type {
   OpsNotificationTemplate,
   OpsNotificationTemplateDetail,
   OpsPayoutBatchDetail,
+  OpsProductionImageModerated,
+  OpsProductionImages,
   OpsPromoterCreate,
   OpsPromoterDetail,
   OpsPromoterPage,
@@ -11844,7 +11848,7 @@ export const getCreateOpsSaleReviewApprovalUrl = (productionId: string,) => {
 }
 
 /**
- * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 아직 공개되지 않은 오픈 시각이 지났으면 승인하지 않는다. 공연을 잠근 뒤의 시각으로 보고, 대상은 판매 승인 요청과 같다(ADR-0507 결정 3). 입장 게이트 구역도 요청과 같은 422로 다시 본다(ADR-0554). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
+ * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 아직 공개되지 않은 오픈 시각이 지났으면 승인하지 않는다. 공연을 잠근 뒤의 시각으로 보고, 대상은 판매 승인 요청과 같다(ADR-0507 결정 3). 입장 게이트 구역도 요청과 같은 422로 다시 본다(ADR-0554). 요청 뒤 관제가 포스터나 상세 이미지를 모두 내렸으면 422 sale-review-images-missing이다(ADR-0582). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
  * @summary 판매 승인(operator). 판매 조건은 고치지 않음
  */
 export const createOpsSaleReviewApproval = async (productionId: string,
@@ -12944,6 +12948,356 @@ export const usePutOpsProductionAliases = <TError = ErrorType<ProblemResponse>,
         TContext
       > => {
       return useMutation(getPutOpsProductionAliasesMutationOptions(options), queryClient);
+    }
+    export type listOpsProductionImagesResponse200 = {
+  data: OpsProductionImages
+  status: 200
+}
+
+export type listOpsProductionImagesResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsProductionImagesResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listOpsProductionImagesResponseSuccess = (listOpsProductionImagesResponse200) & {
+  headers: Headers;
+};
+export type listOpsProductionImagesResponseError = (listOpsProductionImagesResponse403 | listOpsProductionImagesResponse404) & {
+  headers: Headers;
+};
+
+export const getListOpsProductionImagesUrl = (productionId: string,) => {
+
+
+
+
+  return `/v1/ops/productions/${encodeURIComponent(String(productionId))}/images`
+}
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림은 공개 주소가 없으므로 작은 그림을 preview에 바로 싣는다. Cache-Control: no-store
+ * @summary 공연 그림과 조치 기록(cs_agent·operator 이상)
+ */
+export const listOpsProductionImages = async (productionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsProductionImagesResponseSuccess> => {
+
+  return orvalFetch<listOpsProductionImagesResponseSuccess>(getListOpsProductionImagesUrl(productionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOpsProductionImagesQueryKey = (productionId: string,) => {
+    return [
+    `/v1/ops/productions/${productionId}/images`
+    ] as const;
+    }
+
+
+export const getListOpsProductionImagesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsProductionImages>>, TError = ErrorType<ProblemResponse>>(productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductionImages>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOpsProductionImagesQueryKey(productionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsProductionImages>>> = ({ signal }) => listOpsProductionImages(productionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: productionId !== null && productionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsProductionImages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOpsProductionImagesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsProductionImages>>>
+export type ListOpsProductionImagesQueryError = ErrorType<ProblemResponse>
+
+
+export function useListOpsProductionImages<TData = Awaited<ReturnType<typeof listOpsProductionImages>>, TError = ErrorType<ProblemResponse>>(
+ productionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductionImages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsProductionImages>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsProductionImages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsProductionImages<TData = Awaited<ReturnType<typeof listOpsProductionImages>>, TError = ErrorType<ProblemResponse>>(
+ productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductionImages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsProductionImages>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsProductionImages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsProductionImages<TData = Awaited<ReturnType<typeof listOpsProductionImages>>, TError = ErrorType<ProblemResponse>>(
+ productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductionImages>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 공연 그림과 조치 기록(cs_agent·operator 이상)
+ */
+
+export function useListOpsProductionImages<TData = Awaited<ReturnType<typeof listOpsProductionImages>>, TError = ErrorType<ProblemResponse>>(
+ productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductionImages>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOpsProductionImagesQueryOptions(productionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createOpsProductionImageTakedownResponse200 = {
+  data: OpsProductionImageModerated
+  status: 200
+}
+
+export type createOpsProductionImageTakedownResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsProductionImageTakedownResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsProductionImageTakedownResponseSuccess = (createOpsProductionImageTakedownResponse200) & {
+  headers: Headers;
+};
+export type createOpsProductionImageTakedownResponseError = (createOpsProductionImageTakedownResponse403 | createOpsProductionImageTakedownResponse404) & {
+  headers: Headers;
+};
+
+export const getCreateOpsProductionImageTakedownUrl = (imageId: string,) => {
+
+
+
+
+  return `/v1/ops/production-images/${encodeURIComponent(String(imageId))}/takedown`
+}
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 공연 상세·검색·홈에서 바로 빠지고 공개 주소가 내려간다. 판매는 이어진다. 내린 사람·근거·까닭을 기록하고 파트너 알림함에 알린다. 포스터를 내리면 새 포스터를 올릴 때까지 판매 승인 요청과 승인이 422 sale-review-images-missing이다. 이미 내린 그림이면 새 기록 없이 200이다
+ * @summary 공연 그림 한 장 내리기(근거와 까닭 필수)
+ */
+export const createOpsProductionImageTakedown = async (imageId: string,
+    createOpsProductionImageTakedownBody: CreateOpsProductionImageTakedownBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsProductionImageTakedownResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsProductionImageTakedownResponseSuccess>(getCreateOpsProductionImageTakedownUrl(imageId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsProductionImageTakedownBody)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsProductionImageTakedownMutationKey = () => ['createOpsProductionImageTakedown'] as const;
+
+export const getCreateOpsProductionImageTakedownMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageTakedown>>, TError,CreateOpsProductionImageTakedownMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageTakedown>>, TError,CreateOpsProductionImageTakedownMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsProductionImageTakedownMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsProductionImageTakedown>>, CreateOpsProductionImageTakedownMutationVariables> = (props) => {
+          const {imageId,data} = props ?? {};
+
+          return  createOpsProductionImageTakedown(imageId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsProductionImageTakedownMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsProductionImageTakedown>>>
+    export type CreateOpsProductionImageTakedownMutationBody = BodyType<CreateOpsProductionImageTakedownBody>
+    export type CreateOpsProductionImageTakedownMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsProductionImageTakedownMutationVariables = {imageId: string;data: BodyType<CreateOpsProductionImageTakedownBody>}
+
+    /**
+ * @summary 공연 그림 한 장 내리기(근거와 까닭 필수)
+ */
+export const useCreateOpsProductionImageTakedown = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageTakedown>>, TError,CreateOpsProductionImageTakedownMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsProductionImageTakedown>>,
+        TError,
+        CreateOpsProductionImageTakedownMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsProductionImageTakedownMutationOptions(options), queryClient);
+    }
+    export type createOpsProductionImageRestorationResponse200 = {
+  data: OpsProductionImageModerated
+  status: 200
+}
+
+export type createOpsProductionImageRestorationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsProductionImageRestorationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsProductionImageRestorationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsProductionImageRestorationResponseSuccess = (createOpsProductionImageRestorationResponse200) & {
+  headers: Headers;
+};
+export type createOpsProductionImageRestorationResponseError = (createOpsProductionImageRestorationResponse403 | createOpsProductionImageRestorationResponse404 | createOpsProductionImageRestorationResponse409) & {
+  headers: Headers;
+};
+
+export const getCreateOpsProductionImageRestorationUrl = (imageId: string,) => {
+
+
+
+
+  return `/v1/ops/production-images/${encodeURIComponent(String(imageId))}/restoration`
+}
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 같은 공개 주소로 되돌리고 파트너 알림함에 알린다. 법적 요청으로 판매를 중지한 공연이면 다시 팔 때 공개된다. 이미 되돌린 그림이면 새 기록 없이 200이다
+ * @summary 내린 공연 그림 되돌리기(까닭 필수)
+ */
+export const createOpsProductionImageRestoration = async (imageId: string,
+    createOpsProductionImageRestorationBody: CreateOpsProductionImageRestorationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsProductionImageRestorationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsProductionImageRestorationResponseSuccess>(getCreateOpsProductionImageRestorationUrl(imageId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsProductionImageRestorationBody)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsProductionImageRestorationMutationKey = () => ['createOpsProductionImageRestoration'] as const;
+
+export const getCreateOpsProductionImageRestorationMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageRestoration>>, TError,CreateOpsProductionImageRestorationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageRestoration>>, TError,CreateOpsProductionImageRestorationMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsProductionImageRestorationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsProductionImageRestoration>>, CreateOpsProductionImageRestorationMutationVariables> = (props) => {
+          const {imageId,data} = props ?? {};
+
+          return  createOpsProductionImageRestoration(imageId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsProductionImageRestorationMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsProductionImageRestoration>>>
+    export type CreateOpsProductionImageRestorationMutationBody = BodyType<CreateOpsProductionImageRestorationBody>
+    export type CreateOpsProductionImageRestorationMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsProductionImageRestorationMutationVariables = {imageId: string;data: BodyType<CreateOpsProductionImageRestorationBody>}
+
+    /**
+ * @summary 내린 공연 그림 되돌리기(까닭 필수)
+ */
+export const useCreateOpsProductionImageRestoration = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageRestoration>>, TError,CreateOpsProductionImageRestorationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsProductionImageRestoration>>,
+        TError,
+        CreateOpsProductionImageRestorationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsProductionImageRestorationMutationOptions(options), queryClient);
     }
     export type listOpsSearchZeroResultQueriesResponse200 = {
   data: ListOpsSearchZeroResultQueries200

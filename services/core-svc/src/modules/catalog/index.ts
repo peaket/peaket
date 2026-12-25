@@ -52,6 +52,8 @@ export { DrizzleImageJobStore } from './adapters/db/drizzle-image-jobs.js';
 export { MemoryImageJobStore } from './adapters/memory-image-jobs.js';
 export { ImageJobWorker } from './application/image-jobs.js';
 export { DrizzleDisplayImageHolds } from './adapters/db/drizzle-display-image-holds.js';
+export { PlaceProductionImages } from './application/place-production-images.js';
+export { DrizzleProductionImagePlacement } from './adapters/db/drizzle-production-image-moderation.js';
 export { retainDisplayImages } from './application/retain-display-images.js';
 export { ImageJobProcessing } from './application/image-job-processing.js';
 export { BannerUploads, BannerUploadInvalid, BannerUploadUnavailable, BANNER_PROCESSING_TIMEOUT_MS, BANNER_UPLOAD_PATH, BANNER_UPLOAD_TTL_MS, imageIdOfRequest, type BannerRejectReason, type BannerUploadCompletion, type BannerUploadCreateInput, type BannerUploadCreateView } from './application/banner-uploads.js';

@@ -250,6 +250,9 @@ spec:
             value: /v1/ops/places
         - path:
             type: PathPrefix
+            value: /v1/ops/production-images
+        - path:
+            type: PathPrefix
             value: /v1/ops/productions
         - path:
             type: PathPrefix

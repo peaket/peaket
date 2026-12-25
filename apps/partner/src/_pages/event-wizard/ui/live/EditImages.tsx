@@ -166,6 +166,7 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
               ) : null}
               <span className={kind === 'POSTER' ? 'badge badge-primary' : 'badge'}>{kind === 'POSTER' ? '포스터' : `상세 ${img.order + 1}`}</span>
               <span className="t-sm grow">{img.alt}</span>
+              {img.takenDownAt ? <span className="badge badge-danger">운영팀이 내림</span> : null}
             </li>
           ))}
         </ul>

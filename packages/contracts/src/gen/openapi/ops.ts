@@ -5080,7 +5080,7 @@ export const CreateOpsEventCancellationResumptionResponse = zod.object({
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
- * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 아직 공개되지 않은 오픈 시각이 지났으면 승인하지 않는다. 공연을 잠근 뒤의 시각으로 보고, 대상은 판매 승인 요청과 같다(ADR-0507 결정 3). 입장 게이트 구역도 요청과 같은 422로 다시 본다(ADR-0554). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
+ * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 아직 공개되지 않은 오픈 시각이 지났으면 승인하지 않는다. 공연을 잠근 뒤의 시각으로 보고, 대상은 판매 승인 요청과 같다(ADR-0507 결정 3). 입장 게이트 구역도 요청과 같은 422로 다시 본다(ADR-0554). 요청 뒤 관제가 포스터나 상세 이미지를 모두 내렸으면 422 sale-review-images-missing이다(ADR-0582). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
  * @summary 판매 승인(operator). 판매 조건은 고치지 않음
  */
 export const CreateOpsSaleReviewApprovalParams = zod.object({
@@ -5332,6 +5332,86 @@ export const PutOpsProductionAliasesBody = zod.object({
 }).strict()
 
 export const PutOpsProductionAliasesResponse = zod.unknown()
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림은 공개 주소가 없으므로 작은 그림을 preview에 바로 싣는다. Cache-Control: no-store
+ * @summary 공연 그림과 조치 기록(cs_agent·operator 이상)
+ */
+export const ListOpsProductionImagesParams = zod.object({
+  "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
+})
+
+export const listOpsProductionImagesResponseImagesMax = 11;
+
+
+
+export const ListOpsProductionImagesResponse = zod.object({
+  "productionId": zod.uuid(),
+  "title": zod.string(),
+  "images": zod.array(zod.object({
+  "imageId": zod.uuid(),
+  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "alt": zod.string(),
+  "order": zod.int(),
+  "takenDownAt": zod.iso.datetime({"offset":true}).nullable().describe('내려가 있으면 내린 때'),
+  "preview": zod.string().nullable().describe('작은 그림. 공개 중이면 주소, 비공개 자리에 있으면 data:image/webp;base64 글이다. 파일을 읽지 못하면 null'),
+  "takedowns": zod.array(zod.object({
+  "takedownId": zod.uuid(),
+  "basis": zod.enum(['LEGAL_REPORT', 'RIGHTS', 'POLICY']).describe('공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)'),
+  "reason": zod.string(),
+  "takenDownAt": zod.iso.datetime({"offset":true}),
+  "takenDownBy": zod.uuid().describe('내린 관리 계정'),
+  "restoredAt": zod.iso.datetime({"offset":true}).nullable(),
+  "restoredBy": zod.uuid().nullable(),
+  "restoreReason": zod.string().nullable()
+})).describe('이 그림의 조치 기록. 새것부터')
+})).max(listOpsProductionImagesResponseImagesMax)
+}).describe('관제가 보는 공연 그림과 조치 기록(ADR-0582 결정 6)')
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 공연 상세·검색·홈에서 바로 빠지고 공개 주소가 내려간다. 판매는 이어진다. 내린 사람·근거·까닭을 기록하고 파트너 알림함에 알린다. 포스터를 내리면 새 포스터를 올릴 때까지 판매 승인 요청과 승인이 422 sale-review-images-missing이다. 이미 내린 그림이면 새 기록 없이 200이다
+ * @summary 공연 그림 한 장 내리기(근거와 까닭 필수)
+ */
+export const CreateOpsProductionImageTakedownParams = zod.object({
+  "imageId": zod.uuid()
+})
+
+export const createOpsProductionImageTakedownBodyReasonMax = 500;
+
+
+export const createOpsProductionImageTakedownBodyReasonRegExp = new RegExp('\\S');
+
+
+export const CreateOpsProductionImageTakedownBody = zod.object({
+  "basis": zod.enum(['LEGAL_REPORT', 'RIGHTS', 'POLICY']).describe('공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)'),
+  "reason": zod.string().min(1).max(createOpsProductionImageTakedownBodyReasonMax).regex(createOpsProductionImageTakedownBodyReasonRegExp).describe('까닭. 파트너에게 200자까지 보인다. 신고한 사람을 알 수 있는 말은 적지 않는다')
+}).strict()
+
+export const CreateOpsProductionImageTakedownResponse = zod.object({
+  "takenDown": zod.boolean().describe('지금 내려가 있는지')
+})
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 같은 공개 주소로 되돌리고 파트너 알림함에 알린다. 법적 요청으로 판매를 중지한 공연이면 다시 팔 때 공개된다. 이미 되돌린 그림이면 새 기록 없이 200이다
+ * @summary 내린 공연 그림 되돌리기(까닭 필수)
+ */
+export const CreateOpsProductionImageRestorationParams = zod.object({
+  "imageId": zod.uuid()
+})
+
+export const createOpsProductionImageRestorationBodyReasonMax = 500;
+
+
+export const createOpsProductionImageRestorationBodyReasonRegExp = new RegExp('\\S');
+
+
+export const CreateOpsProductionImageRestorationBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsProductionImageRestorationBodyReasonMax).regex(createOpsProductionImageRestorationBodyReasonRegExp).describe('까닭. 파트너에게 200자까지 보인다. 신고한 사람을 알 수 있는 말은 적지 않는다')
+}).strict()
+
+export const CreateOpsProductionImageRestorationResponse = zod.object({
+  "takenDown": zod.boolean().describe('지금 내려가 있는지')
+})
 
 /**
  * docs/features/search.md §11 '0건 검색어 목록', 추천 적용 2026-12-03, ADR-0414. 그 주(KST 월요일 0시부터 7일)에 서로 다른 검색 요청으로 5번 [가정] 이상 결과가 0건이었던 검색어를 많은 차례로 50개 준다. 같은 횟수는 검색어 글자 차례다. 검색어는 search_query 줄과 같은 값(정규화하고 이메일·전화·5자리 이상 숫자를 가린 50자 이하)이고 계정·IP와 잇지 않는다. CDN이 받아 준 검색은 세지 않으므로 횟수는 대략이다. 운영자는 이 목록을 보고 다른 이름을 더한다. 주가 끝나고 30일이 지나면 그 주 목록은 지워진다

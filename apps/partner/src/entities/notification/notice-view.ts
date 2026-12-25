@@ -46,6 +46,20 @@ function cancellationText(n: PartnerNotification): NoticeText {
   return { title: `${what}가 확정되었습니다`, details, ...href };
 }
 
+const TAKEDOWN_BASES: Readonly<Record<string, string>> = { LEGAL_REPORT: '법 위반 신고', RIGHTS: '권리 침해', POLICY: '운영 기준 위반' };
+
+/** 운영자가 공연 그림 한 장을 내렸거나 되돌렸다(ADR-0582) */
+function imageText({ kind, vars, targetId }: PartnerNotification): NoticeText {
+  const what = vars.imageKind === 'POSTER' ? '포스터' : '상세 이미지';
+  const restored = kind === 'PRODUCTION_IMAGE_RESTORED';
+  const basis = restored ? undefined : TAKEDOWN_BASES[vars.basis ?? ''];
+  return {
+    title: restored ? `${what}가 다시 공개되었습니다` : `운영팀이 ${what}를 내렸습니다`,
+    details: [vars.productionTitle, basis, vars.reason && `사유: ${vars.reason}`],
+    ...(targetId === null ? {} : { href: routes.event(encodeURIComponent(targetId)) }),
+  };
+}
+
 const URGENT_PHASES: Readonly<Record<string, string>> = { OCCURRED: '[발생]', ONGOING: '[진행]', RESOLVED: '[해결]' };
 const urgentTitle = (vars: Vars): string => [URGENT_PHASES[vars.phase ?? ''], vars.title ?? '긴급 공지'].filter(Boolean).join(' ');
 
@@ -86,6 +100,9 @@ function textOf(n: PartnerNotification): NoticeText {
       return statementText('정산금이 지급되었습니다', n);
     case 'EVENT_CANCELLATION_DECIDED':
       return cancellationText(n);
+    case 'PRODUCTION_IMAGE_TAKEN_DOWN':
+    case 'PRODUCTION_IMAGE_RESTORED':
+      return imageText(n);
     case 'URGENT_NOTICE':
       return { title: urgentTitle(vars), details: [vars.body] };
     default:
