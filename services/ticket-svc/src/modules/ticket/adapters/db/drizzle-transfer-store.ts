@@ -260,7 +260,13 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           ),
         );
       if (Number(counted?.n ?? 0) >= input.limit) {
-        await tx.insert(transferRecipientLookup).values({ id: randomUUID(), accountId: input.accountId, lookedUpAt: new Date(input.nowMs), result: 'LIMITED' });
+        // 한도에 걸린 뒤의 시도는 창(1시간)마다 한 행만 남긴다(ADR-0383 결정의 보충, D25-8 바4). 위 잠금이 같은 계정을 한 차례로 만들어 둘이 들어가지 않는다
+        const [logged] = await tx
+          .select({ id: transferRecipientLookup.id })
+          .from(transferRecipientLookup)
+          .where(and(eq(transferRecipientLookup.accountId, input.accountId), gt(transferRecipientLookup.lookedUpAt, new Date(input.nowMs - input.windowMs)), eq(transferRecipientLookup.result, 'LIMITED')))
+          .limit(1);
+        if (!logged) await tx.insert(transferRecipientLookup).values({ id: randomUUID(), accountId: input.accountId, lookedUpAt: new Date(input.nowMs), result: 'LIMITED' });
         const oldest = counted?.oldest === null || counted?.oldest === undefined ? input.nowMs : new Date(counted.oldest).getTime();
         return { kind: 'LIMITED', retryAfterSeconds: Math.max(1, Math.ceil((oldest + input.windowMs - input.nowMs) / 1000)) };
       }

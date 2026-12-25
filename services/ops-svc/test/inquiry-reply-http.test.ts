@@ -72,14 +72,14 @@ describe('F-06-5 ③④⑤⑥⑦ 답변 경로', () => {
     expect(s.statusOf()).toBe('INQUIRY_STATUS_IN_PROGRESS');
   });
 
-  test('F-06-5 ④ cs_agent와 cs_lead는 답변하고 operator·commander·viewer는 403이다', async () => {
+  test('F-06-5 ④ cs_agent만 답변하고 cs_lead·operator·commander·viewer는 403이다(D25-8 바1)', async () => {
     const caseId = await openInquiry();
-    for (const role of ['cs_agent', 'cs_lead'] as const) {
+    for (const role of ['cs_agent'] as const) {
       const r = await s.h.reply(s.h.as(role), caseId, { kind: 'PROGRESS', body: `${role}가 남기는 진행 경과입니다.` }, randomUUID());
       expect(r.status, role).toBe(201);
     }
     const before = s.stub.of('AddInquiryReply').length;
-    for (const role of ['operator', 'commander', 'viewer'] as const) {
+    for (const role of ['cs_lead', 'operator', 'commander', 'viewer'] as const) {
       const r = await s.h.reply(s.h.as(role), caseId, { kind: 'ANSWER', body: '역할 확인을 하는 답변 본문입니다.' }, randomUUID());
       expect(r.status, role).toBe(403);
     }

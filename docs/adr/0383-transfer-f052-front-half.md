@@ -33,7 +33,7 @@
 ### 4. 받는 사람 조회 한도와 기록(0018)
 
 - 계정당 **미끄러지는 60분 창에 10회** [가정]다. 11번째부터 429 `too-many-requests`와 `Retry-After`(가장 오래된 셈한 조회가 창에서 빠질 때까지의 초, 올림, 1 이상)를 준다.
-- 시도마다 `transfer_recipient_lookup` 한 행을 남긴다(`account_id`, `looked_up_at`, `result`: `FOUND`·`NOT_FOUND`·`LIMITED`·`UNAVAILABLE`). 회원 코드·휴대폰 번호 원문·찾은 계정 ID는 남기지 않는다. `LIMITED`는 한도 셈에서 뺀다.
+- 시도마다 `transfer_recipient_lookup` 한 행을 남긴다(`account_id`, `looked_up_at`, `result`: `FOUND`·`NOT_FOUND`·`LIMITED`·`UNAVAILABLE`). 회원 코드·휴대폰 번호 원문·찾은 계정 ID는 남기지 않는다. `LIMITED`는 한도 셈에서 뺀다. 한도에 걸린 뒤의 시도는 한 시간에 한 행만 남긴다(보충 2026-12-25, 소유자 결정 D25-8 바4. 되풀이 시도가 표를 끝없이 키우지 않게 한다. 막힌 횟수는 429 지표로 본다).
 - 기록을 **조회보다 먼저** 쓴다. 트랜잭션에서 계정 단위 `pg_advisory_xact_lock`을 잡고 세고, `UNAVAILABLE` 자리 행을 넣은 뒤 커밋한다. 기록을 쓰지 못하면 identity를 부르지 않고 503 `dependency-unavailable`(닫힌 쪽)이다. identity가 실패하면 그 행을 `UNAVAILABLE`로 남기고 503, 찾지 못하면 `NOT_FOUND`, 찾으면 `FOUND`로 고친다.
 - 휴대폰 번호 조회는 아직 받지 않지만(뒤 몫 F-05-11) 시도는 한도에 세고 404 `recipient-not-found`다.
 - 보존은 90일 [가정]이다. 이 기능은 읽기에서 창 밖 행을 세지 않는 것만 하고, 실제 지우기는 데이터 보존 정비(구간 5)로 넘긴다.

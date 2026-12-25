@@ -167,7 +167,8 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async claimLookup(input: { accountId: string; nowMs: number; windowMs: number; limit: number }): Promise<RecipientLookupClaim> {
     const inWindow = this.lookups.filter((r) => r.accountId === input.accountId && r.result !== 'LIMITED' && r.lookedUpAtMs > input.nowMs - input.windowMs);
     if (inWindow.length >= input.limit) {
-      this.lookups.push({ id: randomUUID(), accountId: input.accountId, lookedUpAtMs: input.nowMs, result: 'LIMITED' });
+      // 한도에 걸린 뒤의 시도는 창(1시간)마다 한 행만 남긴다(ADR-0383 결정의 보충, D25-8 바4)
+      if (!this.lookups.some((r) => r.accountId === input.accountId && r.result === 'LIMITED' && r.lookedUpAtMs > input.nowMs - input.windowMs)) this.lookups.push({ id: randomUUID(), accountId: input.accountId, lookedUpAtMs: input.nowMs, result: 'LIMITED' });
       const oldest = Math.min(...inWindow.map((r) => r.lookedUpAtMs));
       const seconds = Math.max(1, Math.ceil((oldest + input.windowMs - input.nowMs) / 1000));
       return { kind: 'LIMITED', retryAfterSeconds: seconds };

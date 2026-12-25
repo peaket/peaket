@@ -652,6 +652,8 @@ describe('F-05-2 T7 [ASVS v5.0.0-2.4.1] 받는 사람 조회 한도와 기록(Po
     for (let i = 0; i < 8; i++) await lookup(me, w.codeB);
     const limited = await lookup(me, w.codeB);
     expect(limited.status).toBe(429);
+    // 막힌 뒤 되풀이해도 LIMITED는 한 시간에 한 행이다(D25-8 바4)
+    for (let i = 0; i < 3; i++) expect((await lookup(me, w.codeB)).status).toBe(429);
     const rows = await q<Record<string, unknown>>('select * from transfer_recipient_lookup where account_id = $1 order by looked_up_at, result', [me]);
     expect(rows.map((r) => r.result).sort()).toEqual([...Array(9).fill('FOUND'), 'LIMITED', 'NOT_FOUND'].sort());
     const text = JSON.stringify(rows);

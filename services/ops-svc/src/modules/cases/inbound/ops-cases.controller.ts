@@ -4,7 +4,7 @@
 // 응답은 Cache-Control: no-store다(가린 값과 처리 메모가 공용 캐시에 남지 않게).
 // 추가 검증 이의 인정·기각(F-06-7, openapi createOpsCaseVerificationAppealDecision): 경로 역할은 넷이고(operator·commander가 403 case-update-not-allowed를 받게)
 // 결정은 CS 담당자만 한다. Idempotency-Key(@Idempotent)·If-Match를 읽고 202에 해결한 새 판의 ETag를 싣는다.
-// 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent·cs_lead만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
+// 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { CreateOpsCaseAbuseFlagHandoverResponse, CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, PutOpsCaseInquiryHoldResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
 import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
@@ -117,13 +117,13 @@ export class OpsCasesController {
   }
 
   /**
-   * 문의 답변·진행 경과(openapi createOpsCaseReply, F-06-5). cs_agent·cs_lead만 하고 문의가 이어진 건만 받는다.
+   * 문의 답변·진행 경과(openapi createOpsCaseReply, F-06-5). 답변은 상담원(cs_agent)만 한다(D25-8 바1, docs/planning/03 §3 '고객 문의'). 문의가 이어진 건만 받는다.
    * Idempotency-Key는 필수이고 core SupportCaseService.AddInquiryReply의 request_id로 쓴다(같은 키는 같은 기록).
    */
   @Post(':caseId/replies')
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
-  @Roles(['cs_agent', 'cs_lead'])
+  @Roles(['cs_agent'])
   @ContractRouteSchema({ responses: { 201: CreateOpsCaseReplyResponse } })
   async reply(
     @Param('caseId') caseId: string,

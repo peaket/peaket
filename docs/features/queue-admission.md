@@ -49,7 +49,8 @@ sequenceDiagram
     participant C as CDN(대기열 파일 배포)
     Note over Q,C: 대기실 개방: 셔플 시드 생성(KMS 봉인), 커밋(SHA-256)과 사용할 drand 체인·라운드·알고리즘 버전을 공연 페이지·감사 로그에 공개
     B->>G: POST /lobby-participants (액세스 토큰 쿠키, 사람 확인 토큰, deviceId)
-    G->>G: ES256 서명·만료·aud, ticket:buy 확인 → 내부 헤더(pid 등)
+    G->>G: ES256 서명·만료·aud 확인 → 내부 헤더(pid·scope 등)
+    Note over G: 구매 권한 ticket:buy는 로비에서 보지 않는다. 진입(§3)과 입장 확정이 본다
     G->>Q: 로비 입장
     Q->>T: gRPC 위험 점수(사람 확인 검증 포함, deadline)
     alt 위험 점수 높음
