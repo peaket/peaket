@@ -4,6 +4,7 @@
 // 늦게 싣는 덩어리 크기와 CSP·Trusted Types 위반은 reports/seatmap-editor.json에 남긴다.
 import { expect } from '@playwright/test';
 import { signInPartner, test } from './session-test.mjs';
+import { seedWizard } from './drafts.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { isBidiFirefox } from '../lib/firefox.mjs';
@@ -35,6 +36,7 @@ async function fakeApi(page, origin, o = {}) {
     // 에디터는 공연을 먼저 읽고, 없으면 '공연을 찾을 수 없습니다'를 그린다. 이 시험이 세는 좌석맵 호출에는 넣지 않는다
     const own = /^\/v1\/partner\/productions\/([^/]+)$/.exec(url.pathname);
     if (own && req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store', etag: '"1"' }, body: JSON.stringify({ ...liveDetail([]), productionId: own[1] }) });
+    if (url.pathname === '/v1/partner/auth/sessions/me') return route.fallback();
     const m = /^\/v1\/partner\/productions\/([^/]+)\/(seatmap|seatmap-imports)$/.exec(url.pathname);
     const call = { method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataBuffer() };
     calls.push(call);
@@ -763,4 +765,64 @@ test('휴대폰 폭에서는 편집 화면(캔버스·Konva)을 싣지 않고 �
   expect(bodies.some((b) => b.includes('konvajs-content'))).toBe(false);
   expect(await page.getByTestId('seatmap-canvas').count()).toBe(0);
   await ctx.close();
+});
+
+test('ADR-0607 PD-25 저장하지 않은 좌석맵 편집은 새로고침 뒤 이어서 할지 묻고, 버리면 서버 내용이다. 저장하면 남지 않는다', async ({ page }) => {
+  await open(page);
+  await expect(summarySeats(page)).toHaveText('좌석 83');
+  page.on('dialog', (d) => d.accept());
+  await put(page.locator('#tier-S-price'), '98000');
+  // 탭이 가려질 때 저장한다. 10초 주기를 기다리지 않는다
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByText(/이 브라우저에 자동 저장됨/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '저장하지 않은 좌석맵 편집이 있습니다' })).toBeVisible();
+  await page.getByRole('button', { name: '이어서 하기' }).click();
+  await expect(page.locator('#tier-S-price')).toHaveValue('98000');
+  await expect(page.getByRole('status').filter({ hasText: '저장 전' })).toBeVisible();
+  await page.getByRole('button', { name: '좌석맵 저장' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /에 저장함$/ })).toBeVisible();
+  await page.reload();
+  await expect(summarySeats(page)).toHaveText('좌석 83');
+  await expect(page.getByRole('heading', { name: '저장하지 않은 좌석맵 편집이 있습니다' })).toHaveCount(0);
+});
+
+test('ADR-0607 PD-26 위저드 3단계에서 공연 없이 좌석맵을 그리고, 단계를 오가고 새로고침해도 남는다', async ({ page }) => {
+  await fakeApi(page, new URL(test.info().project.use.baseURL).origin);
+  await page.goto('/events/new');
+  await page.locator('#w-title').waitFor();
+  const filled = {
+    title: '겨울 콘서트', genre: '콘서트', youthHarmful: 'NO', ageRating: '만 7세 이상', runningMinutes: '120', place: { kind: 'picked', id: 'pl1', name: '피켓홀' }, artists: [{ artistId: 'a1', name: '가수' }], aliases: [], producer: '피켓 기획', notice: '', description: null, images: [],
+    rounds: [{ key: 'r1', openAt: '2099-12-01T20:00', lobbyMinutes: 10, entryOpensAt: '2099-12-24T18:00', startsAt: '2099-12-24T19:00', endsAt: '2099-12-24T21:00', reentryAllowed: false }], queueOrder: 'HYBRID', seatAssignment: 'PICK', perPersonLimit: 4,
+  };
+  await seedWizard(page, filled);
+  await page.reload();
+  const toSeatmap = async () => {
+    await page.getByRole('button', { name: '다음' }).click();
+    await page.getByRole('button', { name: '다음' }).click();
+  };
+  await toSeatmap();
+  await page.getByRole('button', { name: /빈 캔버스에서 그리기/ }).click();
+  await expect(page.getByRole('button', { name: '좌석맵 저장' })).toHaveCount(0);
+  await page.getByRole('button', { name: '사각형 구역' }).click();
+  await page.getByTestId('seatmap-canvas').scrollIntoViewIfNeeded();
+  const b = await page.getByTestId('seatmap-canvas').boundingBox();
+  await page.mouse.move(b.x + b.width * 0.35, b.y + b.height * 0.45);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.6, { steps: 5 });
+  await page.mouse.up();
+  const tree = page.getByRole('tree', { name: '좌석 계층' });
+  await expect(tree.getByText('구역 1')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('step3.png'), fullPage: true });
+  await page.getByRole('button', { name: '이전' }).click();
+  await page.getByRole('button', { name: '다음' }).click();
+  await expect(tree.getByText('구역 1')).toBeVisible();
+  await page.getByRole('button', { name: '임시저장' }).click();
+  await expect(page.getByText(/이 브라우저에 자동 저장됨/)).toBeVisible();
+  await page.reload();
+  await toSeatmap();
+  await expect(tree.getByText('구역 1')).toBeVisible();
 });

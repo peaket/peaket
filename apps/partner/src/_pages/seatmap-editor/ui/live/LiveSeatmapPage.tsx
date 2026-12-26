@@ -2,7 +2,7 @@
 // 실제 좌석맵 에디터 화면(/events/{소문자 UUID}/seatmap, ?state= 없음, ADR-0264 결정 2). 공연 머리와 휴대폰 안내를 그리고 에디터는 늦게 싣는다.
 // 휴대폰 폭에서 무엇을 싣는지는 LiveSeatmapEditor가 정한다(편집 화면 대신 미리보기와 요약 줄, 결정 39).
 import { LiveEventFrame, useProductionDetail } from '@/widgets/event-context';
-import { LiveSeatmapEditor } from './LiveSeatmapEditor';
+import { LiveSeatmapEditor } from '@/widgets/seatmap-editor';
 
 export function LiveSeatmapPage({ productionId }: { productionId: string }) {
   const production = useProductionDetail(productionId);

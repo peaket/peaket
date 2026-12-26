@@ -2,7 +2,7 @@
 // 규칙의 경계 값은 model/의 시험이 본다. 여기서는 그 값이 칸과 임시저장, 서버로 간 요청에 닿는지를 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bodies, byId, CREATE, describe, draftOf, group, hasRow, ID, IMAGES, ok, openNew, pick, png, press, roundOf, rowOf, sameWidthRule, savedDraft, textOf, type, uploads, valueOf } from './wizard.test.screen.mjs';
+import { ACCOUNT_KEY, bodies, byId, CREATE, describe, draftDb, draftOf, emptyDraftDb, group, hasRow, ID, IMAGES, ok, openNew, pick, png, press, recordOf, roundOf, rowOf, openWizard, flat, sameWidthRule, savedDraft, status, textOf, type, uploads, valueOf } from './wizard.test.screen.mjs';
 
 const cell = (i, name) => `r-${i}-${name}`;
 /** 회차의 [종료 예정, 입장 시작] 칸에 보이는 값 */
@@ -174,4 +174,147 @@ test('WI-10 ③ 상세만 올린 공연은 포스터가 모자란다고 알린�
   await s.until(() => /올림 완료/.test(s.text()), '올림');
   assert.deepEqual((await uploads(s)).map((x) => x.kind), ['DETAIL']);
   assert.match(s.text(), /판매 승인을 요청하려면[^.]*포스터/);
+});
+
+const barText = (s) => s.all((n) => n.getAttribute('role') === 'status').map(textOf).join(' ');
+
+test('WI-01 ① ADR-0607 PD-10 저장한 적이 없는 하단 막대에는 저장 글이 없고, 저장하면 이 브라우저에 저장한 때를, 못 하면 못 했다고 말한다', async (t) => {
+  const s = await openNew(t);
+  assert.doesNotMatch(barText(s), /저장/);
+  await type(s, 'w-title', '새 공연');
+  assert.equal((await savedDraft(s)).title, '새 공연');
+  assert.match(barText(s), /이 브라우저에 자동 저장됨 \d\d:\d\d:\d\d KST/);
+
+  // 계정을 읽지 못하면 누구 것인지 몰라 저장하지 않고, 저장하지 못했다고 말한다
+  const unknown = await openNew(t, { routes: { 'GET /v1/partner/auth/sessions/me': new Response('{}', { status: 503 }) } });
+  await type(unknown, 'w-title', '주인 없는 공연');
+  await press(unknown, '임시저장');
+  assert.match(barText(unknown), /이 브라우저에 자동 저장하지 못했습니다/);
+  assert.deepEqual(await draftDb.list(''), []);
+});
+
+/** 다른 때 쓰던 초안이 있는 브라우저에서 새 탭으로 연다 */
+async function openWithDrafts(t, records) {
+  const s = await openNew(t);
+  await s.leave();
+  await emptyDraftDb();
+  for (const r of records) await draftDb.put(r);
+  const again = await openWizard(t, { pathname: '/events/new', props: { mode: 'new', path: '/events/new', searchParams: {} }, storage: { 'peaket.partner.wizard-draft.v1': '{"v":1}' } });
+  await again.until(() => /저장하지 않은 작업이 있습니다/.test(again.text()) || again.all((n) => n.id === 'w-title').length === 1, '초안 고르기나 등록 화면');
+  return again;
+}
+const button = (s, label) => s.all((n) => n.tag === 'button' && n.getAttribute('aria-label') === label)[0];
+
+test('ADR-0607 PD-11 다른 때 쓰던 초안은 저절로 열지 않고 고르게 하며, 이어서 하면 그 내용이고 버리면 지워진다. 계정이 없던 옛 초안은 지운다', async (t) => {
+  const mine = [recordOf(draftOf({ title: '첫 공연' }), { draftId: 'a', key: `${ACCOUNT_KEY}/a` }), recordOf(draftOf({ title: '둘째 공연' }), { draftId: 'b', key: `${ACCOUNT_KEY}/b` })];
+  const s = await openWithDrafts(t, mine);
+  assert.match(s.text(), /첫 공연/);
+  assert.equal(s.localStorage.getItem('peaket.partner.wizard-draft.v1'), null);
+  await s.click(button(s, '첫 공연 버리기'));
+  await s.until(() => !/첫 공연/.test(s.text()), '버린 초안');
+  assert.deepEqual((await draftDb.list(ACCOUNT_KEY)).map((r) => r.draftId), ['b']);
+  await s.click(button(s, '둘째 공연 이어서 하기'));
+  await s.until(() => s.all((n) => n.id === 'w-title').length === 1, '등록 화면');
+  assert.equal(valueOf(s, 'w-title'), '둘째 공연');
+});
+
+test('ADR-0607 PD-12 다른 계정의 초안은 고르기에도 나오지 않는다', async (t) => {
+  const theirs = 'B'.repeat(22);
+  const s = await openWithDrafts(t, [recordOf(draftOf({ title: '남의 공연' }), { accountKey: theirs, key: `${theirs}/draft-1` })]);
+  assert.equal(valueOf(s, 'w-title'), '');
+  assert.doesNotMatch(s.text(), /남의 공연/);
+});
+
+test('ADR-0607 PD-13 고른 이미지도 새로고침 뒤 그대로 있고, 뺀 이미지는 저장에서도 빠진다', async (t) => {
+  const s = await openNew(t);
+  await pick(s, '포스터', png('poster.png', 1200, 1600));
+  await savedDraft(s);
+  const [saved] = await draftDb.list(ACCOUNT_KEY);
+  assert.deepEqual([...(await draftDb.files(saved.key)).values()].map((f) => f.name), ['poster.png']);
+  await s.leave();
+  const again = await openWizard(t, { pathname: '/events/new', props: { mode: 'new', path: '/events/new', searchParams: {} }, tab: { 'peaket.partner.draft-session': saved.draftId } });
+  await again.until(() => again.all((n) => n.id === 'w-title').length === 1, '등록 화면');
+  await again.settle();
+  assert.ok(hasRow(again, '포스터', 'poster.png'));
+  await again.click(flat(rowOf(again, '포스터', 'poster.png')).find((n) => n.tag === 'button' && /빼기/.test(`${n.getAttribute('aria-label') ?? ''}${textOf(n)}`)));
+  await again.settle();
+  assert.equal((await draftDb.files(saved.key)).size, 0);
+});
+
+/* ---------- 등록하면서 좌석맵 저장(ADR-0607 결정 8) ---------- */
+
+const SEATMAP = `PUT /v1/partner/productions/${ID}/seatmap`;
+const READY_ROUND = roundOf({ openAt: '2099-12-01T20:00', startsAt: '2099-12-24T19:00', endsAt: '2099-12-24T21:00', entryOpensAt: '2099-12-24T18:00' });
+const seatmapOf = (price = 1000) => ({
+  version: 0,
+  doc: {
+    canvas: { width: 1000, height: 800 }, stage: [], order: ['s1'], priceTiers: [{ tierId: 't1', name: 'R석', price }],
+    sections: { s1: { sectionId: 's1', name: 'A', tierId: 't1', shape: { kind: 'RECT', points: [[0, 0], [500, 0], [500, 300], [0, 300]] }, seats: [{ seatId: 'new-1', row: '1', number: 1, x: 50, y: 50 }] } },
+  },
+});
+const CREATED = ok({ productionId: ID, eventIds: ['e1'], warnings: [] });
+/** 이 탭이 쓰던 초안에 좌석맵까지 있는 채로 연다 */
+async function openRegistered(t, { seatmap = seatmapOf(), routes = {}, record = {} } = {}) {
+  const first = await openNew(t);
+  await first.leave();
+  await emptyDraftDb();
+  await draftDb.put(recordOf(draftOf({ rounds: [READY_ROUND] }), { ...(seatmap ? { seatmap } : {}), ...record }));
+  return openWizard(t, { pathname: '/events/new', props: { mode: 'new', path: '/events/new', searchParams: {} }, tab: { 'peaket.partner.draft-session': 'draft-1' }, routes: { [CREATE]: CREATED, ...routes } });
+}
+async function submit(s) {
+  await s.until(() => s.all((n) => n.id === 'w-title').length === 1, '등록 화면');
+  // 3단계는 캔버스가 있어 이 도우미가 그리지 못한다. 거치기만 한다
+  for (let step = 1; step < 4; step += 1) await press(s, '다음');
+  await press(s, '공연 등록');
+}
+const emptied = async () => (await draftDb.list(ACCOUNT_KEY)).length === 0;
+
+test('ADR-0607 PD-14 등록하면 공연을 만든 뒤 좌석맵을 첫 배치본으로 저장하고, 모두 끝나면 초안을 지운다', async (t) => {
+  const s = await openRegistered(t, { routes: { [SEATMAP]: ok({ layoutVersion: 1 }) } });
+  await submit(s);
+  await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '좌석맵 저장');
+  assert.deepEqual(s.server.calls.filter((c) => /productions/.test(c.path) && c.method !== 'GET').map((c) => c.method), ['POST', 'PUT']);
+  const [call] = s.server.calls.filter((c) => c.method === 'PUT');
+  assert.equal(call.headers['if-match'], '"0"');
+  assert.equal(JSON.parse(call.body).sections[0].seats.length, 1);
+  await s.settle();
+  assert.ok(await emptied());
+});
+
+test('ADR-0607 PD-15 좌석맵 저장이 실패하면 공연은 등록됐다고 말하고 초안을 남기며, 다시 저장은 공연을 또 만들지 않는다', async (t) => {
+  const s = await openRegistered(t, { routes: { [SEATMAP]: status(503) } });
+  await submit(s);
+  await s.until(() => /공연은 등록했지만 좌석맵을 저장하지 못했습니다/.test(s.text()), '실패 안내');
+  await s.settle();
+  assert.equal(await emptied(), false);
+  s.server.routes[SEATMAP] = ok({ layoutVersion: 1 });
+  await press(s, '좌석맵 다시 저장');
+  await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '다시 저장');
+  assert.equal(s.server.count('POST', '/v1/partner/productions'), 1);
+  await s.settle();
+  assert.ok(await emptied());
+});
+
+test('ADR-0607 PD-16 등록만 끝난 초안을 다시 열면 남은 일만 보이고, 앞서 닿은 저장(412)은 저장된 것으로 본다', async (t) => {
+  const s = await openRegistered(t, { record: { registered: { productionId: ID, eventIds: ['e1'], hasSeatmap: false, imageKeys: [] } }, routes: { [SEATMAP]: status(412) } });
+  await s.until(() => /공연을 초안으로 등록했습니다/.test(s.text()), '남은 일');
+  assert.equal(s.all((n) => n.id === 'w-title').length, 0);
+  await press(s, '좌석맵 다시 저장');
+  await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '저장된 것으로 봄');
+  assert.equal(s.server.count('POST', '/v1/partner/productions'), 0);
+});
+
+test('ADR-0607 PD-17 가격이 빈 등급처럼 저장할 수 없는 좌석맵이면 공연을 만들기 전에 3단계에서 막는다', async (t) => {
+  const s = await openRegistered(t, { seatmap: seatmapOf(null) });
+  await submit(s);
+  await s.until(() => s.alerts() !== '' || /가격/.test(s.text()), '좌석맵 오류');
+  assert.equal(s.server.count('POST', '/v1/partner/productions'), 0);
+  assert.equal(await emptied(), false);
+});
+
+test('ADR-0607 PD-18 좌석맵을 만들지 않고도 등록되고, 뒤에 만들라고 알린다', async (t) => {
+  const s = await openRegistered(t, { seatmap: null });
+  await submit(s);
+  await s.until(() => /판매 승인을 요청하려면 좌석맵이 있어야 합니다/.test(s.text()), '안내');
+  assert.equal(s.server.calls.some((c) => c.method === 'PUT'), false);
 });

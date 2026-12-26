@@ -93,8 +93,8 @@ function AliasField({ draft, update, errorOf }: StepProps) {
 /** 위저드가 들고 있는 이미지 파일 상태(탭 메모리) */
 export type ImageMedia = Pick<ImageFieldProps, 'files' | 'attach' | 'drop'>;
 
-export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => void; editorKey: number; media: ImageMedia }) {
-  const { draft, update, errorOf, onApiError, editorKey, media } = props;
+export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => void; media: ImageMedia }) {
+  const { draft, update, errorOf, onApiError, media } = props;
   const onDescription = useCallback((doc: PeaketDoc) => update({ description: isEmptyDoc(doc) ? null : doc }, 'description'), [update]);
   const status = kopisStatus(draft);
   const genreError = errorOf('genre');
@@ -166,7 +166,7 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
           <span className="label" id="w-desc-l">
             공연 설명 <span className="opt">(선택)</span>
           </span>
-          <DescriptionEditor key={editorKey} id="w-desc" labelledBy="w-desc-l" initial={draft.description} onChange={onDescription} error={errorOf('description')} />
+          <DescriptionEditor id="w-desc" labelledBy="w-desc-l" initial={draft.description} onChange={onDescription} error={errorOf('description')} />
         </div>
         <div className="field">
           <FieldLabel htmlFor="w-notice">안내 사항</FieldLabel>
@@ -185,7 +185,7 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
           <FieldMessage id="w-notice" error={noticeError} />
         </div>
         {/* 처음부터 다시 하면 넘침 안내도 처음으로 돌린다 */}
-        <ImageField key={`images-${editorKey}`} images={draft.images} onImages={(images) => update({ images }, 'images')} error={errorOf('images')} {...media} />
+        <ImageField images={draft.images} onImages={(images) => update({ images }, 'images')} error={errorOf('images')} {...media} />
       </section>
 
       <section className="card pad-lg col lg:col-span-6 xl:col-span-1" style={{ gap: 12 }} aria-labelledby="h-kopis">

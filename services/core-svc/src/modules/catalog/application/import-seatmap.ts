@@ -4,11 +4,17 @@
 // 원본 파일은 어디에도 저장하지 않는다(seat-hold ASVS 5.3.1). 기록에는 형식·크기·좌석·구역 수·결과 코드만 싣고 파트너 글자는 넣지 않는다(16.1.1·16.4.1).
 import { checkSeatmap, type SeatMapWarning } from '@peaket/validation/seatmap-checks';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { PLATFORM_LOGGER, type PlatformLogger, RequestValidationError } from '@peaket/platform';
+import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError, RequestValidationError } from '@peaket/platform';
 import { PARTNER_PRODUCTION_MEDIA, type PartnerProductionMedia, SEATMAP_PARSER, type SeatmapParser, SeatmapWorkerUnavailable } from '../domain/media-ports.js';
 import { type CheckedLayout, isCompressed, layoutCounts, recheckLayout, SEATMAP_FILE_MAX_BYTES, SEATMAP_MAX_ISSUES, type SeatmapFormat, type SeatmapIssue, tooMany } from '../domain/seatmap-import.js';
 import { featureOff, notFound, seatmapImportRejected, seatmapImportTooLarge, seatmapWorkerUnavailable } from './problems.js';
 import { strictFields, type UploadForm } from './upload-form.js';
+
+/** 등록 전 가져오기: 계정마다 분당 10번 [가정](ADR-0607 결정 7) */
+const DRAFT_IMPORTS_PER_WINDOW = 10;
+const DRAFT_IMPORT_WINDOW_MS = 60_000;
+/** 횟수를 기억하는 계정 수. 넘으면 가장 오래 쓰지 않은 계정부터 잊는다 */
+const DRAFT_IMPORT_ACCOUNTS = 1_000;
 
 const FORMATS: readonly SeatmapFormat[] = ['SVG', 'JSON', 'CSV'];
 
@@ -26,9 +32,12 @@ export interface Caller {
 
 @Injectable()
 export class ImportSeatmap {
+  readonly #draftImports = new Map<string, number[]>();
+
   constructor(
     @Inject(PARTNER_PRODUCTION_MEDIA) private readonly media: PartnerProductionMedia,
     @Inject(SEATMAP_PARSER) private readonly parser: SeatmapParser,
+    @Inject(CLOCK) private readonly clock: Clock,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
   ) {}
 
@@ -39,8 +48,20 @@ export class ImportSeatmap {
     throw notFound();
   }
 
-  async run(q: { productionId: string; who: Caller; form: UploadForm }): Promise<SeatMapImportResult> {
-    const base = { productionId: q.productionId, accountId: q.who.accountId };
+  /** 등록하기 전 가져오기는 소유로 거를 수 없어 계정마다 횟수를 센다(ADR-0607 결정 7). 이 파드가 센 것만 본다 */
+  allowDraft(who: Caller): void {
+    const now = this.clock.now();
+    const recent = (this.#draftImports.get(who.accountId) ?? []).filter((at) => at > now - DRAFT_IMPORT_WINDOW_MS);
+    if (recent.length >= DRAFT_IMPORTS_PER_WINDOW) {
+      throw new ProblemError({ type: 'server-busy', status: 429, title: '요청이 많아 잠시 처리하지 못했습니다', retryAfterSeconds: Math.ceil((recent[0]! + DRAFT_IMPORT_WINDOW_MS - now) / 1000) });
+    }
+    this.#draftImports.delete(who.accountId);
+    this.#draftImports.set(who.accountId, [...recent, now]);
+    if (this.#draftImports.size > DRAFT_IMPORT_ACCOUNTS) this.#draftImports.delete(this.#draftImports.keys().next().value!);
+  }
+
+  async run(q: { productionId: string | null; who: Caller; form: UploadForm }): Promise<SeatMapImportResult> {
+    const base = { productionId: q.productionId ?? 'draft', accountId: q.who.accountId };
     if (this.parser.off) {
       this.#info({ ...base, result: 'off' });
       throw featureOff();

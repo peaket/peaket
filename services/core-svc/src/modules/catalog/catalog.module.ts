@@ -136,7 +136,7 @@ import { DrizzleEventStatusStore } from './adapters/db/drizzle-event-status-stor
 import { EVENT_STATUS_STORE } from './domain/event-cancellation-status.js';
 import { PartnerDirectoryController } from './inbound/partner-directory.controller.js';
 import { PartnerEventController } from './inbound/partner-event.controller.js';
-import { PartnerMediaController } from './inbound/partner-media.controller.js';
+import { PartnerDraftSeatmapImportController, PartnerMediaController } from './inbound/partner-media.controller.js';
 import { PartnerProductionController } from './inbound/partner-production.controller.js';
 import { PartnerSaleEligibilityController } from './inbound/partner-sale-eligibility.controller.js';
 import { PartnerSalePolicyController } from './inbound/partner-sale-policy.controller.js';
@@ -346,7 +346,7 @@ export class CatalogModule implements NestModule {
         },
   ): DynamicModule {
     const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
-    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
+    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,

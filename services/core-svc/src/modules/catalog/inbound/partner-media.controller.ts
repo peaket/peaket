@@ -4,7 +4,8 @@
 // 올리기 두 경로의 본문 상한은 10MB + 봉투 64KB [가정]이고 넘으면 읽기 전에 그 경로의 이름 붙은 413이다(플랫폼 @AcceptMultipart).
 // 응답은 프레임워크의 JSON 직렬화기로만 만든다(seat-hold ASVS 1.2.3).
 import { Controller, Delete, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
-import { AcceptMultipart, ContractBody, ContractParams, CurrentPrincipal, type Principal, Roles, RouteDeadline } from '@peaket/platform';
+import { CreatePartnerSeatmapImportResponse } from '@peaket/contracts/openapi/partner';
+import { AcceptMultipart, ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, type Principal, Roles, RouteDeadline } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { type Caller, ImportSeatmap, type SeatMapImportResult } from '../application/import-seatmap.js';
@@ -20,6 +21,26 @@ export const ImageParams = z.object({ productionId: z.string(), imageId: z.strin
 export const ImagePatchBody = z.object({ alt: z.string().refine(altValid).optional(), order: z.int().min(0).max(9).optional() }).strict();
 
 const caller = (me: Principal): Caller => ({ tenantId: tenantOf(me), accountId: me.accountId });
+
+const SEATMAP_UPLOAD = { maxBytes: SEATMAP_FILE_MAX_BYTES + IMAGE_ENVELOPE_BYTES, tooLarge: seatmapImportTooLarge, bulkhead: PARTNER_MULTIPART_BULKHEAD };
+
+/** 공연을 등록하기 전 초안의 좌석맵 가져오기(openapi createPartnerSeatmapImport, ADR-0607 결정 7). 해석한 결과만 돌려주고 저장하지 않는다 */
+@Controller('v1/partner/seatmap-imports')
+export class PartnerDraftSeatmapImportController {
+  constructor(private readonly seatmap: ImportSeatmap) {}
+
+  @Post()
+  @HttpCode(200)
+  @ContractRouteSchema({ responses: { 200: CreatePartnerSeatmapImportResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  @AcceptMultipart(SEATMAP_UPLOAD)
+  async importSeatmap(@CurrentPrincipal() me: Principal, @Req() request: FastifyRequest): Promise<SeatMapImportResult> {
+    const who = caller(me);
+    requireXRequestedWith(request);
+    this.seatmap.allowDraft(who);
+    return this.seatmap.run({ productionId: null, who, form: await readUploadForm(request) });
+  }
+}
 
 @Controller('v1/partner/productions')
 export class PartnerMediaController {
@@ -85,7 +106,7 @@ export class PartnerMediaController {
   @Post(':productionId/seatmap-imports')
   @HttpCode(200)
   @Roles(['partner_admin', 'partner_member'])
-  @AcceptMultipart({ maxBytes: SEATMAP_FILE_MAX_BYTES + IMAGE_ENVELOPE_BYTES, tooLarge: seatmapImportTooLarge, bulkhead: PARTNER_MULTIPART_BULKHEAD })
+  @AcceptMultipart(SEATMAP_UPLOAD)
   async importSeatmap(
     @ContractParams(ProductionParams) params: z.output<typeof ProductionParams>,
     @CurrentPrincipal() me: Principal,

@@ -6,6 +6,7 @@
 // 그 수도 0이어야 하고, 페이지가 만든 정책 이름은 파트너 보고 모드 목록(docs/frontend.md §5.14.1: peaket peaket-paste nextjs default) 안이다.
 import { expect } from '@playwright/test';
 import { test } from './session-test.mjs';
+import { savedWizard } from './drafts.mjs';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
@@ -14,7 +15,6 @@ const BUDGET_KB = 90;
 /** Lexical 배포 파일에만 있는 글자(budgets/chunks.spec.mjs와 같다) */
 const LEXICAL_MARK = '__lexicalEditor';
 const OUT = 'reports/rich-text.json';
-const DRAFT_KEY = 'peaket.partner.wizard-draft.v1';
 /** Next.js가 늦게 싣는 덩어리를 <script src>로 넣는 것(편집기와 상관없는 프레임워크 몫, 따로 센다) */
 const isFramework = (v) => v.directive === 'require-trusted-types-for' && /^HTMLScriptElement src\|\/_next\/static\/chunks\//.test(v.sample);
 /** 파트너 Trusted Types 보고 모드 목록(docs/frontend.md §5.14.1 'Trusted Types' 붙인 곳, ADR-0360 결정 7) */
@@ -119,8 +119,7 @@ async function paste(page, html, plain = '공연 소개') {
 
 /** [임시저장]을 누르고 저장된 구조 문서를 읽는다 */
 async function savedDoc(page) {
-  await page.getByRole('button', { name: '임시저장' }).click();
-  return page.evaluate((k) => JSON.parse(localStorage.getItem(k)).draft.description, DRAFT_KEY);
+  return (await savedWizard(page)).description;
 }
 
 test('FE-T41 F-03-1 T10 Lexical: 위저드의 묶음 B CSP·Trusted Types 보고 모드에서 Word 글을 붙여넣고 저장하면 허용 노드만 남고, 글이 같으며, 편집기·Next.js 덩어리 위반 0이고 정책 이름이 목록 안 [ASVS v5.0.0-1.3.1]', async ({ page, browserName }) => {
@@ -281,20 +280,18 @@ test('리뷰 재현: 편집 칸을 누르기 전에 도구를 눌러도 동작�
   await expect(page.getByTestId('editor').locator('ul')).toHaveCount(1);
 });
 
-test('리뷰 재현: 다른 탭이 다른 칸만 고치면 이 탭의 편집기는 다시 그리지 않는다', async ({ page, context }) => {
+test('ADR-0607 PD-24 한 초안은 한 탭만 고친다: 다른 탭에서는 쓰고 있다고 알리고, 먼저 쓰던 탭을 닫으면 그 내용으로 이어 간다', async ({ page, context }) => {
   await open(page);
-  const box = page.getByTestId('editor');
-  await box.click();
+  await page.locator('#w-title').fill('첫 탭 제목');
+  await page.getByTestId('editor').click();
   await page.keyboard.type('first');
-  await page.getByRole('button', { name: '임시저장' }).click();
-  await box.click();
+  await savedDoc(page);
   const other = await context.newPage();
   await other.goto('/events/new');
-  await other.getByText('이 브라우저에 임시저장한 내용을 불러왔습니다').waitFor();
-  await other.locator('#w-title').fill('다른 탭 제목');
-  await other.getByRole('button', { name: '임시저장' }).click();
-  await expect(page.locator('#w-title')).toHaveValue('다른 탭 제목');
-  await expect(box).toBeFocused();
-  await page.keyboard.type(' second');
-  await expect(box).toContainText('first second');
+  await other.getByRole('button', { name: '첫 탭 제목 이어서 하기' }).click();
+  await expect(other.getByText('다른 탭에서 쓰고 있는 초안입니다')).toBeVisible();
+  await page.close();
+  await other.getByRole('button', { name: '첫 탭 제목 이어서 하기' }).click();
+  await expect(other.locator('#w-title')).toHaveValue('첫 탭 제목');
+  await expect(other.getByTestId('editor')).toContainText('first');
 });

@@ -1,5 +1,6 @@
 // 좌석맵 템플릿 카탈로그(ADR-0066, ADR-0264 결정 15~17). 배포 때 넣는 정적 JSON 파일을 읽고,
 // 목표 좌석 수를 구역 비율로 나눠 템플릿에서 만들기 본문(SeatMapLayoutInput)을 만든다. 순수 함수만 둔다.
+import { splitCapacity } from '@peaket/validation/seatmap-checks';
 import type { LayoutShape } from './seatmap-import.js';
 import type { LayoutInput } from './seatmap-layout.js';
 
@@ -100,34 +101,6 @@ export function variantProblem(t: TemplateDefinition, variant: Record<string, un
     if (def.defaultValue !== undefined && given[def.key] === undefined) given[def.key] = def.defaultValue;
   }
   return undefined;
-}
-
-/**
- * 목표 좌석 수를 구역 기본 좌석 수 비율로 나눈다(내림 뒤 나머지는 소수부가 큰 구역부터 1석씩, 같으면 기본 좌석 수가 큰 구역부터).
- * 구역마다 최소 1석을 먼저 주므로 목표가 구역 수보다 작으면 만들 수 없다(422)
- */
-export function splitCapacity(sections: readonly TemplateSection[], target: number): Map<string, number> | undefined {
-  if (sections.length === 0 || target < sections.length) return undefined;
-  const weights = sections.map((s) => (Number.isFinite(s.defaultCapacity) && s.defaultCapacity > 0 ? s.defaultCapacity : 1));
-  const total = weights.reduce((n, w) => n + w, 0);
-  const base = new Map<string, number>();
-  let left = target;
-  for (const s of sections) {
-    base.set(s.sectionId, 1);
-    left--;
-  }
-  const raw = sections.map((s, i) => (left * weights[i]!) / total);
-  const add = raw.map((r) => Math.floor(r));
-  let used = add.reduce((n, x) => n + x, 0);
-  for (let i = 0; i < sections.length; i++) base.set(sections[i]!.sectionId, base.get(sections[i]!.sectionId)! + add[i]!);
-  const order = sections
-    .map((s, i) => ({ s, i, frac: raw[i]! - add[i]!, weight: weights[i]! }))
-    .sort((a, b) => b.frac - a.frac || b.weight - a.weight || a.i - b.i);
-  for (let k = 0; used < left; k = (k + 1) % order.length) {
-    base.set(order[k]!.s.sectionId, base.get(order[k]!.s.sectionId)! + 1);
-    used++;
-  }
-  return base;
 }
 
 /** 템플릿에서 만들기 본문. 좌석은 없고 구역마다 목표 수가 든 fillRule이 있다 */

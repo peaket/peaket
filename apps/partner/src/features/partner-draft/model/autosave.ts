@@ -1,0 +1,112 @@
+// 초안 하나의 자동 저장(ADR-0607 결정 2). 바뀐 것이 있을 때만 쓰고, 쓰기는 차례로 한다(늦게 끝난 옛 쓰기가 새 내용을 덮지 않게).
+// 저장소·시계는 밖에서 받아 브라우저 없이 시험한다.
+import type { DraftDb } from '../lib/draft-db.ts';
+import { recordKey, type DraftContent, type DraftRecord } from './record.ts';
+
+export type SaveState = { status: 'idle' } | { status: 'saved'; at: number } | { status: 'failed' };
+
+export interface AutosaveOptions {
+  db: DraftDb;
+  accountKey: string;
+  draftId: string;
+  now: () => number;
+  /** 이미 저장한 내용(되살린 초안) */
+  initial?: DraftContent;
+}
+
+export class DraftAutosave {
+  readonly key: string;
+  private readonly o: AutosaveOptions;
+  private content: DraftContent;
+  private isDirty = false;
+  private isClosed = false;
+  private queue: Promise<unknown> = Promise.resolve();
+  private state: SaveState = { status: 'idle' };
+  private readonly listeners = new Set<() => void>();
+
+  constructor(o: AutosaveOptions) {
+    this.o = o;
+    this.key = recordKey(o.accountKey, o.draftId);
+    this.content = o.initial ?? {};
+  }
+
+  /** 화면이 구독하는 저장 상태(useSyncExternalStore) */
+  readonly subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  };
+  readonly getState = (): SaveState => this.state;
+
+  value(): DraftContent {
+    return this.content;
+  }
+
+  /** 바뀐 칸만 넣는다. 값이 undefined면 그 칸을 뺀다 */
+  change(patch: DraftContent): void {
+    this.content = { ...this.content, ...patch };
+    this.isDirty = true;
+  }
+
+  /** 바뀐 것이 있으면 지금 쓴다. 실패하면 다음 때 다시 쓴다 */
+  flush(): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.isDirty || this.isClosed) return;
+      const at = this.o.now();
+      const record: DraftRecord = { ...this.content, key: this.key, accountKey: this.o.accountKey, draftId: this.o.draftId, savedAt: at };
+      this.isDirty = false;
+      try {
+        await this.o.db.put(record);
+        this.setState({ status: 'saved', at });
+      } catch {
+        this.isDirty = true;
+        this.setState({ status: 'failed' });
+      }
+    });
+  }
+
+  putFile(fileKey: string, file: File): Promise<void> {
+    return this.writeFile(() => this.o.db.putFile(this.key, fileKey, file));
+  }
+
+  removeFile(fileKey: string): Promise<void> {
+    return this.writeFile(() => this.o.db.removeFile(this.key, fileKey));
+  }
+
+  /** 저장할 것이 없어졌다(서버에 저장했거나 모두 되돌렸다). 지우고, 다음에 바뀌면 다시 쓴다 */
+  clear(): Promise<void> {
+    this.content = {};
+    this.isDirty = false;
+    return this.enqueue(async () => {
+      await this.o.db.remove(this.key).catch(() => {});
+      this.setState({ status: 'idle' });
+    });
+  }
+
+  /** 등록을 마쳤거나 사람이 버렸다: 지우고 더 쓰지 않는다 */
+  async close(): Promise<void> {
+    this.isClosed = true;
+    await this.enqueue(() => this.o.db.remove(this.key).catch(() => {}));
+  }
+
+  private writeFile(work: () => Promise<void>): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.isClosed) return;
+      try {
+        await work();
+      } catch {
+        this.setState({ status: 'failed' });
+      }
+    });
+  }
+
+  private enqueue(work: () => Promise<void>): Promise<void> {
+    const run = this.queue.then(work);
+    this.queue = run;
+    return run;
+  }
+
+  private setState(next: SaveState): void {
+    this.state = next;
+    for (const fn of this.listeners) fn();
+  }
+}

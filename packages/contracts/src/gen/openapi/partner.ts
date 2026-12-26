@@ -75,11 +75,15 @@ export const CreatePartnerAuthSessionResponse = zod.union([zod.object({
  * FR-021, SCR-020, SCR-062, ADR-0508 결정 1. identity-svc가 답한다. 파트너 콘솔이 위 바·계정 메뉴·'내 계정' 프로필과 실무자 화면을 그리려고 부른다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다. 회사 이름은 GET /v1/partner/seller-profile의 seller.legalName이다. 비밀번호를 바꿔야 하는 세션도 부를 수 있다(로그아웃과 같다). 역할은 화면 표시용일 뿐이고 권한은 서버가 요청마다 다시 확인한다. Cache-Control: no-store
  * @summary 내 파트너 세션 정보(표시 이름·가린 이메일·역할, 콘솔 셸 그리기용)
  */
+export const getMyPartnerAuthSessionResponseAccountKeyRegExp = new RegExp('^[A-Za-z0-9_-]{22}$');
+
+
 export const GetMyPartnerAuthSessionResponse = zod.object({
   "displayName": zod.string().nullable().describe('표시 이름. 정하지 않았으면 null이고 화면은 가린 이메일을 이름 자리에 쓴다'),
   "emailMasked": zod.string().describe('가린 업무 이메일(예 op***@stella.example)'),
-  "role": zod.enum(['partner_admin', 'partner_member']).describe('화면 표시용이다. 권한 확인은 요청마다 서버가 한다')
-}).describe('GET /v1/partner/auth/sessions/me의 응답(ADR-0508 결정 1). 파트너 콘솔 셸과 \'내 계정\'이 그리는 표시용 값 셋뿐이다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다')
+  "role": zod.enum(['partner_admin', 'partner_member']).describe('화면 표시용이다. 권한 확인은 요청마다 서버가 한다'),
+  "accountKey": zod.string().regex(getMyPartnerAuthSessionResponseAccountKeyRegExp).describe('이 브라우저에 둔 초안을 계정과 판매자별로 나누는 값(ADR-0607 결정 2). 계정 ID와 판매자 ID의 해시라 원래 ID를 알 수 없고, 서버는 이 값을 권한 확인에 쓰지 않는다')
+}).describe('GET /v1/partner/auth/sessions/me의 응답(ADR-0508 결정 1). 파트너 콘솔 셸과 \'내 계정\'이 그리는 표시용 값 셋과 브라우저 초안을 계정별로 나누는 값(ADR-0607)이다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다')
 
 /**
  * FR-021, POL-020, 추천 적용 2026-10-29, ADR-0145 결정 2. 로그인 POST /v1/partner/auth/sessions와 짝이고, me는 로그인한 사람의 지금 세션이다(guidelines §10). 파트너 콘솔 화면이 partner-api로 바로 부르고, 로그인·갱신처럼 gw-partner 응답이 쿠키를 다룬다(ADR-0119). identity-svc가 그 세션을 끝내고 세션 종료 사건(asyncapi control.sessions-terminated, reason LOGOUT)을 낸다. 응답은 이 앱의 쿠키 둘(__Secure-peaket_partner_at, __Secure-peaket_partner_rt)만 같은 이름·Domain·Path에 Max-Age=0을 단 Set-Cookie로 지운다. Clear-Site-Data는 보내지 않는다. 그 값은 같은 등록 도메인의 다른 앱 로그인까지 끊기 때문이다(docs/features/identity.md §3, docs/frontend.md §5.14.4, FE-T34). 쿠키로 인증하는 쓰기라 gw-partner가 Origin(파트너 콘솔 출처)을 확인한다(guidelines §9)
@@ -2085,6 +2089,146 @@ export const CreatePartnerProductionSeatmapImportResponse = zod.object({
   "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
   "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
   "firstNumber": zod.int().min(createPartnerProductionSeatmapImportResponseLayoutSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+}).optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "index": zod.int().optional().describe('비트맵 인덱스'),
+  "row": zod.string(),
+  "number": zod.int(),
+  "x": zod.int(),
+  "y": zod.int(),
+  "tierId": zod.string().optional(),
+  "wheelchair": zod.boolean().optional(),
+  "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "gateZone": zod.string().optional()
+})).optional()
+}))
+}).optional().describe('ok일 때 에디터에 올릴 배치. 저장은 PUT /v1/partner/productions/{productionId}/seatmap'),
+  "errors": zod.array(zod.object({
+  "line": zod.int().optional(),
+  "field": zod.string().optional(),
+  "code": zod.string().optional()
+})).optional(),
+  "warnings": zod.array(zod.object({
+  "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
+  "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
+  "seatCount": zod.int().optional().describe('걸린 좌석 수(seatIds가 잘렸어도 전체 수, 추천 적용 2026-11-10, ADR-0264 결정 15)'),
+  "ignored": zod.array(zod.string()).optional().describe('SVG_IGNORED에만. 읽지 않고 넘긴 요소·속성 이름(값과 바깥 주소는 싣지 않는다)')
+}).describe('좌석맵 경고 하나. 휠체어석 기준 경고 W1~W3(FR-023, docs/design/d5 §6.5), 좌석 겹침 SEAT_OVERLAP(좌석 중심 사이가 좌석 간격의 절반보다 가까움 [가정], ADR-0066), 구역 도형 밖 좌석 SEAT_OUTSIDE_SHAPE(좌석 중심이 그 구역 다각형 밖, ADR-0063, 추천 적용 2026-11-10, ADR-0264 결정 15), SVG에서 읽지 않고 넘긴 요소·속성 SVG_IGNORED(script·foreignObject·image·use·style·바깥 href 등. 가져오기만, seatmap-worker 응답의 ignored를 옮긴다, docs/features/seat-hold.md §10, 추천 적용 2026-10-30). 모두 막지 않는다')).optional().describe('업무 경고(휠체어석 W1~W3, 좌석 겹침, 도형 밖 좌석)와 SVG에서 읽지 않고 넘긴 요소·속성(SVG_IGNORED). 모두 막지 않는다')
+}).describe('좌석맵 가져오기 검증 결과. 오류가 하나라도 있으면 반영하지 않는다(FR-023)')
+
+/**
+ * FR-023, ADR-0607 결정 7. 등록하기 전 초안에서 쓴다. 공연이 없으므로 소유를 확인하지 않고, 계정마다 분당 10번 [가정]까지 받는다(파드마다 센다. 넘으면 429 server-busy와 Retry-After). 그 밖은 등록한 공연의 가져오기와 같다. SVG는 구역 도형(polygon·path·rect, id·data 속성으로 구역 이름)과 좌석 원(circle의 중심 좌표, data 속성으로 열·번호), JSON은 SeatMapLayout, CSV는 좌석 행(구역·열·번호·x·y·등급·휠체어석·게이트 구역)과 구역 첫 행의 shape 열(꼭짓점 'x y;x y;…')로 받는다(추천 적용 2026-10-14, ADR-0063). 검증만 하고 저장하지 않는다(저장은 공연을 등록한 뒤 PUT …/seatmap). 파일 해석은 core-svc가 하지 않고 DB 자격 증명이 없는 별도 작업 seatmap-worker에 gRPC로 맡긴다(seatmap.proto ParseSeatmapImport). core-svc는 돌려받은 배치를 스키마·개수 상한·업무 경고로 다시 본 뒤 결과를 만든다(소유자 결정 2026-10-30, open-items 70번 ②, 세부는 추천 적용 2026-10-30, docs/features/seat-hold.md §10). 사전 요청이 생기도록 X-Requested-With 헤더가 있어야 받는다(공연 이미지 올리기와 같다, ADR-0257 결정 8)
+ * @summary 공연을 등록하기 전의 좌석맵 가져오기(SVG/JSON/CSV, 구역 도형과 좌석 좌표를 함께, 행별 검증 결과)
+ */
+export const CreatePartnerSeatmapImportHeader = zod.object({
+  "X-Requested-With": zod.string()
+})
+
+export const CreatePartnerSeatmapImportBody = zod.object({
+  "file": zod.instanceof(Blob),
+  "format": zod.enum(['SVG', 'JSON', 'CSV'])
+}).strict()
+
+export const createPartnerSeatmapImportResponseLayoutPriceTiersMax = 16;
+
+export const createPartnerSeatmapImportResponseLayoutStageItemPointsItemMin = 2;
+export const createPartnerSeatmapImportResponseLayoutStageItemPointsItemMax = 2;
+
+export const createPartnerSeatmapImportResponseLayoutStageItemPointsMin = 3;
+
+export const createPartnerSeatmapImportResponseLayoutSectionsItemShapePointsItemMin = 2;
+export const createPartnerSeatmapImportResponseLayoutSectionsItemShapePointsItemMax = 2;
+
+export const createPartnerSeatmapImportResponseLayoutSectionsItemShapePointsMin = 3;
+
+
+
+
+
+
+export const createPartnerSeatmapImportResponseLayoutSectionsItemFillRuleAislesMin = 0;
+
+
+export const createPartnerSeatmapImportResponseLayoutSectionsItemFillRuleFirstNumberMin = 0;
+
+
+
+export const CreatePartnerSeatmapImportResponse = zod.object({
+  "ok": zod.boolean().optional(),
+  "layout": zod.object({
+  "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
+  "templateVenueId": zod.string().optional().describe('복제한 공연장 틀 ID. 배치본은 틀을 복제한 공연용 사본이고 편집은 그 사본에만 미친다(추천 적용 2026-10-14, ADR-0063)'),
+  "priceTiers": zod.array(zod.object({
+  "tierId": zod.string().describe('등급 ID(좌석·구역의 tierId, 대기 상태 파일 soldOutTiers와 같은 값)'),
+  "name": zod.string().describe('등급 이름(예: R석)'),
+  "price": zod.int().describe('정가(원)')
+}).describe('가격 등급 하나(docs/data.md price_tier, ADR-0260 결정 2)')).max(createPartnerSeatmapImportResponseLayoutPriceTiersMax).optional().describe('가격 등급(보이는 순서, 배치본 단위 = 공연 단위, 추천 적용 2026-11-10, ADR-0260 결정 2·4). 팬 좌석맵 파일 tiers와 공연 상세 priceTiers의 차례다'),
+  "fanFilePublished": zod.boolean().optional().describe('저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6)'),
+  "geometryLocked": zod.boolean().optional().describe('불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13)'),
+  "warnings": zod.array(zod.object({
+  "code": zod.enum(['W1', 'W2', 'W3', 'SEAT_OVERLAP', 'SEAT_OUTSIDE_SHAPE', 'SVG_IGNORED']).optional(),
+  "seatIds": zod.array(zod.string()).optional().describe('걸린 좌석 ID(경고마다 100개까지 [가정], ADR-0264 결정 15)'),
+  "seatCount": zod.int().optional().describe('걸린 좌석 수(seatIds가 잘렸어도 전체 수, 추천 적용 2026-11-10, ADR-0264 결정 15)'),
+  "ignored": zod.array(zod.string()).optional().describe('SVG_IGNORED에만. 읽지 않고 넘긴 요소·속성 이름(값과 바깥 주소는 싣지 않는다)')
+}).describe('좌석맵 경고 하나. 휠체어석 기준 경고 W1~W3(FR-023, docs/design/d5 §6.5), 좌석 겹침 SEAT_OVERLAP(좌석 중심 사이가 좌석 간격의 절반보다 가까움 [가정], ADR-0066), 구역 도형 밖 좌석 SEAT_OUTSIDE_SHAPE(좌석 중심이 그 구역 다각형 밖, ADR-0063, 추천 적용 2026-11-10, ADR-0264 결정 15), SVG에서 읽지 않고 넘긴 요소·속성 SVG_IGNORED(script·foreignObject·image·use·style·바깥 href 등. 가져오기만, seatmap-worker 응답의 ignored를 옮긴다, docs/features/seat-hold.md §10, 추천 적용 2026-10-30). 모두 막지 않는다')).optional().describe('저장 응답에서만: 저장한 배치의 업무 경고(휠체어석 W1~W3, 좌석 겹침, 도형 밖 좌석). 가져오기 결과와 같은 검사기·같은 모양이고 저장을 막지 않는다(추천 적용 2026-11-10, ADR-0264 결정 15, BUILD_ORDER HOT-230)'),
+  "canvas": zod.object({
+  "width": zod.int(),
+  "height": zod.int()
+}),
+  "stage": zod.array(zod.object({
+  "kind": zod.enum(['RECT', 'POLYGON', 'SECTOR', 'ARC_BAND']).describe('그린 도구(사각형·다각형·부채꼴·곡선 띠). 곡선 띠는 안쪽·바깥 반지름이 있는 부채꼴 띠다(추천 적용 2026-10-19, ADR-0066)'),
+  "points": zod.array(zod.array(zod.int()).min(createPartnerSeatmapImportResponseLayoutStageItemPointsItemMin).max(createPartnerSeatmapImportResponseLayoutStageItemPointsItemMax)).min(createPartnerSeatmapImportResponseLayoutStageItemPointsMin).describe('꼭짓점 [x, y] 목록'),
+  "name": zod.string().optional(),
+  "arc": zod.object({
+  "cx": zod.int().describe('중심 x(cm)'),
+  "cy": zod.int().describe('중심 y(cm)'),
+  "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
+  "outerRadius": zod.int().describe('바깥 반지름(cm)'),
+  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
+  "endAngle": zod.int().describe('끝각(도)')
+}).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
+}).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
+  "sections": zod.array(zod.object({
+  "sectionId": zod.string(),
+  "name": zod.string(),
+  "level": zod.string().optional(),
+  "shape": zod.object({
+  "kind": zod.enum(['RECT', 'POLYGON', 'SECTOR', 'ARC_BAND']).describe('그린 도구(사각형·다각형·부채꼴·곡선 띠). 곡선 띠는 안쪽·바깥 반지름이 있는 부채꼴 띠다(추천 적용 2026-10-19, ADR-0066)'),
+  "points": zod.array(zod.array(zod.int()).min(createPartnerSeatmapImportResponseLayoutSectionsItemShapePointsItemMin).max(createPartnerSeatmapImportResponseLayoutSectionsItemShapePointsItemMax)).min(createPartnerSeatmapImportResponseLayoutSectionsItemShapePointsMin).describe('꼭짓점 [x, y] 목록'),
+  "name": zod.string().optional(),
+  "arc": zod.object({
+  "cx": zod.int().describe('중심 x(cm)'),
+  "cy": zod.int().describe('중심 y(cm)'),
+  "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
+  "outerRadius": zod.int().describe('바깥 반지름(cm)'),
+  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
+  "endAngle": zod.int().describe('끝각(도)')
+}).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
+}).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
+  "label": zod.object({
+  "x": zod.int().optional(),
+  "y": zod.int().optional()
+}).optional().describe('구역 라벨 위치'),
+  "tierId": zod.string().optional().describe('구역 기본 등급. 회차 판매 등급은 좌석의 tierId'),
+  "gateZone": zod.string().optional(),
+  "seatIndexRange": zod.object({
+  "from": zod.int().optional(),
+  "to": zod.int().optional()
+}).optional().describe('이 구역 좌석의 비트맵 인덱스 범위. 브라우저가 스냅샷에서 구역별 남은 좌석을 센다(추천 적용 2026-10-14, ADR-0063)'),
+  "fillRule": zod.object({
+  "method": zod.enum(['COUNT', 'GRID']).describe('COUNT 좌석 수로 채우기, GRID 행 수 × 행마다 좌석 수'),
+  "targetCount": zod.int().min(1).optional().describe('COUNT일 때 목표 좌석 수(예 600)'),
+  "rows": zod.int().min(1).optional().describe('GRID일 때 행 수(예 20)'),
+  "seatsPerRow": zod.int().min(1).optional().describe('GRID일 때 행마다 좌석 수(예 30)'),
+  "rowShape": zod.enum(['STRAIGHT', 'CURVED']).optional().describe('직선, 무대를 향한 곡선'),
+  "seatSpacingCm": zod.int().min(1).optional().describe('좌석 간격(옆), 기본 50 [가정]'),
+  "rowSpacingCm": zod.int().min(1).optional().describe('행 간격(앞뒤), 기본 90 [가정]'),
+  "aisles": zod.int().min(createPartnerSeatmapImportResponseLayoutSectionsItemFillRuleAislesMin).optional().describe('세로 통로 수, 기본 2 [가정]'),
+  "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
+  "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
+  "firstNumber": zod.int().min(createPartnerSeatmapImportResponseLayoutSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
   "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
 }).optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
   "seats": zod.array(zod.object({

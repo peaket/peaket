@@ -42,7 +42,7 @@ test('[ASVS v5.0.0-4.4.1] 화면은 암호화하지 않은 WebSocket 주소를 �
 test('[ASVS v5.0.0-11.5.1] 추측되면 안 되는 값을 Math.random으로 만들지 않는다: 남은 자리는 다시 시도 간격 흩기와 화면 안 부품 ID뿐이다', () => {
   const jitter = /random\s*(?::|=|\?\?)|\*\s*\(1 \+ |0\.2|\(random:/;
   const others = linesWith(/Math\.random/).filter((x) => !jitter.test(x.line)).map((x) => x.path);
-  assert.deepEqual(others, ['apps/partner/src/_pages/sales-live/model/live-poll.ts', 'apps/partner/src/_pages/seatmap-editor/model/store.ts', 'packages/api-client/src/query/client.ts'], '좌석맵 편집기의 화면 안 임시 부품 ID와 탭마다 주기로 묻는 때를 흩는 값(pollEvery, 판매 현황의 집계 시각 뒤)만 남는다');
+  assert.deepEqual(others, ['apps/partner/src/_pages/sales-live/model/live-poll.ts', 'apps/partner/src/widgets/seatmap-editor/model/store.ts', 'packages/api-client/src/query/client.ts'], '좌석맵 편집기의 화면 안 임시 부품 ID와 탭마다 주기로 묻는 때를 흩는 값(pollEvery, 판매 현황의 집계 시각 뒤)만 남는다');
 });
 
 test('[ASVS v5.0.0-1.2.9] 값을 넣어 만드는 정규식은 정적인 틀이나 이스케이프한 값만 쓴다', () => {

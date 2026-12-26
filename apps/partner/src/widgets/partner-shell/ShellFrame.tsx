@@ -64,8 +64,8 @@ function LiveShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
   const current = navKey(pathname);
   const dark = readParam(useSearchParams() ?? undefined, 'theme') === 'dark';
-  const { view, retry } = usePartnerAccount();
-  const { status: logoutStatus, onLogout } = useLogout();
+  const { view, session, retry } = usePartnerAccount();
+  const { status: logoutStatus, onLogout } = useLogout(session.status === 'ready' ? session.value.accountKey : null);
   // 로그아웃이 끝나 화면을 떠나는 중에는 유휴 시계가 다른 주소로 보내지 않게 멈춘다
   const loggedOut = logoutStatus === 'done';
   const idle = useIdleGuard(!loggedOut);

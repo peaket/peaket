@@ -11,11 +11,14 @@
  */
 import * as zod from 'zod';
 
+export const partnerSessionSelfAccountKeyRegExp = new RegExp('^[A-Za-z0-9_-]{22}$');
+
 export const PartnerSessionSelf = zod.object({
   "displayName": zod.string().nullable().describe('표시 이름. 정하지 않았으면 null이고 화면은 가린 이메일을 이름 자리에 쓴다'),
   "emailMasked": zod.string().describe('가린 업무 이메일(예 op***@stella.example)'),
-  "role": zod.enum(['partner_admin', 'partner_member']).describe('화면 표시용이다. 권한 확인은 요청마다 서버가 한다')
-}).describe('GET /v1/partner/auth/sessions/me의 응답(ADR-0508 결정 1). 파트너 콘솔 셸과 \'내 계정\'이 그리는 표시용 값 셋뿐이다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다')
+  "role": zod.enum(['partner_admin', 'partner_member']).describe('화면 표시용이다. 권한 확인은 요청마다 서버가 한다'),
+  "accountKey": zod.string().regex(partnerSessionSelfAccountKeyRegExp).describe('이 브라우저에 둔 초안을 계정과 판매자별로 나누는 값(ADR-0607 결정 2). 계정 ID와 판매자 ID의 해시라 원래 ID를 알 수 없고, 서버는 이 값을 권한 확인에 쓰지 않는다')
+}).describe('GET /v1/partner/auth/sessions/me의 응답(ADR-0508 결정 1). 파트너 콘솔 셸과 \'내 계정\'이 그리는 표시용 값 셋과 브라우저 초안을 계정별로 나누는 값(ADR-0607)이다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다')
 
 export type PartnerSessionSelf = zod.input<typeof PartnerSessionSelf>;
 export type PartnerSessionSelfOutput = zod.output<typeof PartnerSessionSelf>;

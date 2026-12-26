@@ -46,6 +46,7 @@ import type {
   CreatePartnerProductionSeatmapBody,
   CreatePartnerProductionSeatmapImportBody,
   CreatePartnerSaleEligibilityListBody,
+  CreatePartnerSeatmapImportBody,
   CreatePartnerSettlementDisputeBody,
   CreatePartnerWebhook201,
   CreatePartnerWebhookBody,
@@ -3181,6 +3182,70 @@ formData.append(`file`, createPartnerProductionSeatmapImportBody.file);
 formData.append(`format`, createPartnerProductionSeatmapImportBody.format);
 
   return orvalFetch<createPartnerProductionSeatmapImportResponseSuccess>(getCreatePartnerProductionSeatmapImportUrl(productionId),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+export type createPartnerSeatmapImportResponse200 = {
+  data: SeatMapImportResult
+  status: 200
+}
+
+export type createPartnerSeatmapImportResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerSeatmapImportResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type createPartnerSeatmapImportResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createPartnerSeatmapImportResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createPartnerSeatmapImportResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createPartnerSeatmapImportResponseSuccess = (createPartnerSeatmapImportResponse200) & {
+  headers: Headers;
+};
+export type createPartnerSeatmapImportResponseError = (createPartnerSeatmapImportResponse409 | createPartnerSeatmapImportResponse413 | createPartnerSeatmapImportResponse422 | createPartnerSeatmapImportResponse429 | createPartnerSeatmapImportResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerSeatmapImportUrl = () => {
+
+
+
+
+  return `/v1/partner/seatmap-imports`
+}
+
+/**
+ * FR-023, ADR-0607 결정 7. 등록하기 전 초안에서 쓴다. 공연이 없으므로 소유를 확인하지 않고, 계정마다 분당 10번 [가정]까지 받는다(파드마다 센다. 넘으면 429 server-busy와 Retry-After). 그 밖은 등록한 공연의 가져오기와 같다. SVG는 구역 도형(polygon·path·rect, id·data 속성으로 구역 이름)과 좌석 원(circle의 중심 좌표, data 속성으로 열·번호), JSON은 SeatMapLayout, CSV는 좌석 행(구역·열·번호·x·y·등급·휠체어석·게이트 구역)과 구역 첫 행의 shape 열(꼭짓점 'x y;x y;…')로 받는다(추천 적용 2026-10-14, ADR-0063). 검증만 하고 저장하지 않는다(저장은 공연을 등록한 뒤 PUT …/seatmap). 파일 해석은 core-svc가 하지 않고 DB 자격 증명이 없는 별도 작업 seatmap-worker에 gRPC로 맡긴다(seatmap.proto ParseSeatmapImport). core-svc는 돌려받은 배치를 스키마·개수 상한·업무 경고로 다시 본 뒤 결과를 만든다(소유자 결정 2026-10-30, open-items 70번 ②, 세부는 추천 적용 2026-10-30, docs/features/seat-hold.md §10). 사전 요청이 생기도록 X-Requested-With 헤더가 있어야 받는다(공연 이미지 올리기와 같다, ADR-0257 결정 8)
+ * @summary 공연을 등록하기 전의 좌석맵 가져오기(SVG/JSON/CSV, 구역 도형과 좌석 좌표를 함께, 행별 검증 결과)
+ */
+export const createPartnerSeatmapImport = async (createPartnerSeatmapImportBody: CreatePartnerSeatmapImportBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerSeatmapImportResponseSuccess> => {
+    const formData = new FormData();
+formData.append(`file`, createPartnerSeatmapImportBody.file);
+formData.append(`format`, createPartnerSeatmapImportBody.format);
+
+  return orvalFetch<createPartnerSeatmapImportResponseSuccess>(getCreatePartnerSeatmapImportUrl(),
   {
     ...options,
     method: 'POST'

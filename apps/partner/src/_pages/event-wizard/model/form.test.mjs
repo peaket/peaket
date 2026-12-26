@@ -5,11 +5,10 @@ import {
   clearFieldErrors,
   emptyDraft,
   kopisStatus,
-  parseDraft,
-  parseRequestKey,
+  packDraft,
+  unpackDraft,
   problemToErrors,
   requestKeyFor,
-  serializeDraft,
   toCreateBody,
   validateStep,
   warningText,
@@ -186,15 +185,15 @@ test('d5 §6.4 전산망 항목 상태는 입력한 값을 따른다', () => {
 
 test('임시저장: 저장한 값을 되살리고, 깨진 값은 버린다', () => {
   const d = filled({ aliases: ['x'] });
-  assert.deepEqual(parseDraft(serializeDraft(d)), d);
-  assert.equal(parseDraft('{깨짐'), null);
-  assert.equal(parseDraft('{"v":2}'), null);
-  assert.equal(parseDraft(serializeDraft({ ...d, rounds: 'x' })), null);
-  assert.equal(parseDraft(serializeDraft({ ...d, rounds: [{ key: 'r' }] })), null);
-  assert.equal(parseDraft(serializeDraft({ ...d, place: { kind: 'x' } })), null);
-  assert.equal(parseDraft(serializeDraft({ ...d, queueOrder: 'LOTTERY' })), null);
-  assert.equal(parseDraft(serializeDraft({ ...d, artists: [{}] })), null);
-  assert.equal(parseDraft(null), null);
+  assert.deepEqual(unpackDraft(packDraft(d)), d);
+  assert.equal(unpackDraft('{깨짐'), null);
+  assert.equal(unpackDraft({ v: 2 }), null);
+  assert.equal(unpackDraft(packDraft({ ...d, rounds: 'x' })), null);
+  assert.equal(unpackDraft(packDraft({ ...d, rounds: [{ key: 'r' }] })), null);
+  assert.equal(unpackDraft(packDraft({ ...d, place: { kind: 'x' } })), null);
+  assert.equal(unpackDraft(packDraft({ ...d, queueOrder: 'LOTTERY' })), null);
+  assert.equal(unpackDraft(packDraft({ ...d, artists: [{}] })), null);
+  assert.equal(unpackDraft(undefined), null);
 });
 
 test('ADR-0245 멱등 키: 같은 본문을 다시 보내면 같은 키, 고치면 새 키, 저장한 키를 되살린다', () => {
@@ -204,10 +203,6 @@ test('ADR-0245 멱등 키: 같은 본문을 다시 보내면 같은 키, 고치�
   assert.equal(a.key, 'key-1');
   assert.equal(requestKeyFor(a, { title: 'a' }, make).key, 'key-1');
   assert.equal(requestKeyFor(a, { title: 'b' }, make).key, 'key-2');
-  assert.deepEqual(parseRequestKey(JSON.stringify(a)), a);
-  assert.equal(parseRequestKey('{깨짐'), null);
-  assert.equal(parseRequestKey('{"key":1}'), null);
-  assert.equal(parseRequestKey(null), null);
 });
 
 test('리뷰 재현: 회차를 지우면 회차 오류를 모두 지운다(지우면 차례가 밀린다)', () => {
@@ -264,23 +259,23 @@ test('ADR-0244 공연 설명 상한을 그 칸에서 알린다', () => {
 
 test('ADR-0247 임시저장: 설명을 되살리고, 상한을 넘긴 설명도 잃지 않는다', () => {
   const long = { v: 1, blocks: [{ t: 'p', c: [{ t: 'text', v: '가'.repeat(20_001) }] }] };
-  assert.deepEqual(parseDraft(serializeDraft(filled({ description: DOC }))).description, DOC);
-  assert.deepEqual(parseDraft(serializeDraft(filled({ description: long }))).description, long);
-  assert.equal(parseDraft(serializeDraft(filled({ description: null }))).description, null);
-  assert.equal(parseDraft(serializeDraft(filled({ description: 'x' }))), null);
-  assert.equal(parseDraft(serializeDraft(filled({ description: { v: 2, blocks: [] } }))), null);
+  assert.deepEqual(unpackDraft(packDraft(filled({ description: DOC }))).description, DOC);
+  assert.deepEqual(unpackDraft(packDraft(filled({ description: long }))).description, long);
+  assert.equal(unpackDraft(packDraft(filled({ description: null }))).description, null);
+  assert.equal(unpackDraft(packDraft(filled({ description: 'x' }))), null);
+  assert.equal(unpackDraft(packDraft(filled({ description: { v: 2, blocks: [] } }))), null);
 });
 
 test('리뷰 재현: 설명 칸이 생기기 전의 임시저장도 살린다', () => {
   const { description, ...old } = filled();
   assert.equal(description, null);
-  const restored = parseDraft(JSON.stringify({ v: 1, draft: old }));
+  const restored = unpackDraft({ v: 1, draft: old });
   assert.equal(restored.title, '겨울 콘서트');
   assert.equal(restored.description, null);
 });
 
 test('리뷰 재현: 모르는 노드가 든 설명은 복원하지 않는다(편집기가 깨지지 않게)', () => {
-  assert.equal(parseDraft(serializeDraft(filled({ description: { v: 1, blocks: [{ t: 'video' }] } }))), null);
+  assert.equal(unpackDraft(packDraft(filled({ description: { v: 1, blocks: [{ t: 'video' }] } }))), null);
 });
 
 test('WI-07 ⑥ 새 공연의 관람 연령은 전체 관람가 또는 만 1~19세 이상만 넘어간다', () => {
@@ -362,7 +357,7 @@ test('SCR-021 1단계: 청소년 유해 공연은 고르면 넘어가지 못하�
   assert.deepEqual([issue.field, issue.message], ['youthHarmful', '청소년 유해 공연은 피켓에서 판매할 수 없습니다']);
   assert.equal(toCreateBody(filled()).youthHarmful, false);
   assert.deepEqual(problemToErrors({ status: 422, type: 'production-youth-harmful', extensions: {} }), [{ step: 1, field: 'youthHarmful', message: '청소년 유해 공연은 피켓에서 판매할 수 없습니다' }]);
-  const old = JSON.parse(serializeDraft(filled()));
+  const old = structuredClone(packDraft(filled()));
   delete old.draft.youthHarmful;
-  assert.deepEqual(fields(validateStep(parseDraft(JSON.stringify(old)), 1)), ['youthHarmful']);
+  assert.deepEqual(fields(validateStep(unpackDraft(old), 1)), ['youthHarmful']);
 });

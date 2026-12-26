@@ -1,5 +1,5 @@
 'use client';
-// 위저드와 등록 정보 고치기가 고른 이미지 파일을 탭 메모리에만 들고 있는 상태(ADR-0257 결정 4). 임시저장(브라우저 저장소)에는 넣지 않는다.
+// 위저드와 등록 정보 고치기가 고른 이미지 파일을 탭 메모리에만 들고 있는 상태(ADR-0257 결정 4). 위저드는 고른 파일을 자동 저장에도 넣는다(ADR-0607).
 // 고르면 파일 앞부분으로 형식·10MB·움직이는 이미지를 보고, 앞부분의 크기로 화소 상한을 본 뒤 브라우저가 디코딩해 해상도를 읽는다.
 // 미리보기는 blob: 주소(묶음 B CSP img-src가 받는다)이고 줄을 빼거나 화면을 떠나면 돌려준다.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -50,7 +50,8 @@ export function fileState(files: ReadonlyMap<string, PickedImage>, images: reado
   };
 }
 
-export function useImageFiles() {
+/** kept는 자동 저장해 둔 파일(줄 키 → 파일)이다. 고른 것과 같은 검사를 다시 한다 */
+export function useImageFiles(kept?: ReadonlyMap<string, File>) {
   const [files, setFiles] = useState<ReadonlyMap<string, PickedImage>>(() => new Map());
   const live = useRef(files);
   live.current = files;
@@ -83,6 +84,10 @@ export function useImageFiles() {
     },
     [patch],
   );
+
+  useEffect(() => {
+    if (kept && kept.size > 0) attach([...kept]);
+  }, [kept, attach]);
 
   const drop = useCallback((key: string) => {
     const old = live.current.get(key);

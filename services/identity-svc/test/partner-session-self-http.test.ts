@@ -20,6 +20,8 @@ import { fanKey, ISSUER, recordingSignals, testAgency, testDeviceRefs } from './
 
 const URL_ME = '/v1/partner/auth/sessions/me';
 const PROMOTER = '0190f3a1-7c2e-7a00-8000-0000000050a1';
+/** 계정 구분 값(ADR-0607). 원래 ID가 드러나지 않는 22자 */
+const KEY = /^[A-Za-z0-9_-]{22}$/;
 const clock = fakeClock({ now: Date.parse('2026-12-22T03:00:00Z') });
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemoryAdminAccountStore;
@@ -87,10 +89,10 @@ test('SA-01 ① 로그인한 계정의 표시 이름·가린 이메일·역할�
   const a = await me(admin);
   expect(a.statusCode, a.payload).toBe(200);
   expect(a.headers['cache-control']).toBe('no-store');
-  expect(JSON.parse(a.payload)).toStrictEqual({ displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin' });
+  expect(JSON.parse(a.payload)).toStrictEqual({ displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', accountKey: expect.stringMatching(KEY) });
   const b = await me(member);
   expect(b.statusCode, b.payload).toBe(200);
-  expect(JSON.parse(b.payload)).toStrictEqual({ displayName: '매표 담당', emailMasked: 'ti***@mirinae.example', role: 'partner_member' });
+  expect(JSON.parse(b.payload)).toStrictEqual({ displayName: '매표 담당', emailMasked: 'ti***@mirinae.example', role: 'partner_member', accountKey: expect.stringMatching(KEY) });
 });
 
 test('SA-01 ② 본문과 머리에 이메일 원문·계정 ID·판매자 ID·세션 ID가 없고 본문은 계약 모양이다 [ASVS v5.0.0-14.2.6]', async () => {
@@ -108,7 +110,7 @@ test('SA-01 ③ 표시 이름을 정하지 않은 계정은 displayName이 null�
   const w = await signedIn('partner_member', 'ab@haeoreum.example', null);
   const r = await me(w);
   expect(r.statusCode, r.payload).toBe(200);
-  expect(JSON.parse(r.payload)).toStrictEqual({ displayName: null, emailMasked: 'a***@haeoreum.example', role: 'partner_member' });
+  expect(JSON.parse(r.payload)).toStrictEqual({ displayName: null, emailMasked: 'a***@haeoreum.example', role: 'partner_member', accountKey: expect.stringMatching(KEY) });
 });
 
 test('SA-02 ① 신원이 없거나, 없는 세션이거나, 관제 콘솔의 토큰이면 401이다 [ASVS v5.0.0-8.3.1]', async () => {
@@ -147,7 +149,7 @@ test('SA-02 ③ 비밀번호를 바꿔야 하는 세션도 200이다(로그아�
   store.setPasswordChangeRequired(w.id, true);
   const r = await me(w, { 'x-user-scope': 'password:change' });
   expect(r.statusCode, r.payload).toBe(200);
-  expect(JSON.parse(r.payload)).toStrictEqual({ displayName: '비밀번호 바꿀 사람', emailMasked: 'mu***@haeoreum.example', role: 'partner_member' });
+  expect(JSON.parse(r.payload)).toStrictEqual({ displayName: '비밀번호 바꿀 사람', emailMasked: 'mu***@haeoreum.example', role: 'partner_member', accountKey: expect.stringMatching(KEY) });
 });
 
 test('SA-02 ④ 계정 저장소에 닿지 못하면 503 admin-login-unavailable과 Retry-After 5이고 캐시하지 않는다', async () => {
@@ -170,4 +172,15 @@ test('SA-02 ④ 계정 저장소에 닿지 못하면 503 admin-login-unavailable
     for (const n of names) delete own[n];
   }
   expect((await me(w)).statusCode).toBe(200);
+});
+
+test('ADR-0607 PD-01 accountKey는 부를 때마다 같고 계정이 다르면 다르며, 계정 ID·판매자 ID를 담지 않는다', async () => {
+  const keyOf = async (who: Who) => (JSON.parse((await me(who)).payload) as { accountKey: string }).accountKey;
+  // 가린 이메일과 이름이 같은 두 계정
+  const a = await signedIn('partner_member', 'same.one@haeoreum.example', '같은 이름');
+  const b = await signedIn('partner_member', 'same.two@haeoreum.example', '같은 이름');
+  const key = await keyOf(a);
+  expect(await keyOf(a)).toBe(key);
+  expect(await keyOf(b)).not.toBe(key);
+  for (const id of [a.id, PROMOTER]) expect(key).not.toContain(id.slice(0, 8));
 });

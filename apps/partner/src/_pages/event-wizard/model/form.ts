@@ -50,9 +50,11 @@ export interface WizardDraft {
 
 /** 입력 단계: 1 기본 정보 · 2 회차·가격·입장 정책 · 4 판매 정책(3단계 좌석맵은 이 폼에 입력이 없다) */
 export type InputStep = 1 | 2 | 4;
+/** 오류를 보일 단계. 좌석맵의 오류는 등록할 때 3단계에서 보인다 */
+export type ErrorStep = InputStep | 3;
 
 export interface FieldError {
-  step: InputStep;
+  step: ErrorStep;
   /** 칸 이름(rounds.0.openAt처럼 회차는 차례를 넣는다). 회차 전체면 rounds.0, 칸을 짚을 수 없으면 'form' */
   field: string;
   message: string;
@@ -353,24 +355,17 @@ function isDraft(v: unknown): v is WizardDraft {
   );
 }
 
-export function serializeDraft(d: WizardDraft): string {
-  return JSON.stringify({ v: DRAFT_VERSION, draft: d });
-}
+/** 임시저장에 넣는 값. 칸이 바뀌면 판을 올려 옛 값과 가른다 */
+export const packDraft = (draft: WizardDraft): { v: number; draft: WizardDraft } => ({ v: DRAFT_VERSION, draft });
 
 /** 저장할 때와 지금의 규칙이 다른 칸을 맞춘다: 설명·이미지가 없던 때의 값을 채우고, 목록에 없는 옛 관람 연령은 비워 다시 고르게 한다 */
 function upgradeDraft(d: WizardDraft): WizardDraft {
   return { ...d, youthHarmful: d.youthHarmful === 'NO' || d.youthHarmful === 'YES' ? d.youthHarmful : '', description: d.description ?? null, images: normalizeImages(d.images), ageRating: isSelectableAgeRating(d.ageRating) ? d.ageRating : '' };
 }
 
-/** 저장한 글 → 임시저장 값. 판이 다르거나 모양이 깨졌으면 null(새로 시작한다) */
-export function parseDraft(raw: string | null): WizardDraft | null {
-  if (raw === null) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isRecord(parsed) && parsed.v === DRAFT_VERSION && isDraft(parsed.draft) ? upgradeDraft(parsed.draft) : null;
-  } catch {
-    return null;
-  }
+/** 저장한 값 → 입력. 판이 다르거나 모양이 깨졌으면 null(새로 시작한다) */
+export function unpackDraft(stored: unknown): WizardDraft | null {
+  return isRecord(stored) && stored.v === DRAFT_VERSION && isDraft(stored.draft) ? upgradeDraft(stored.draft) : null;
 }
 
 /* ---------- 멱등 키 ---------- */
@@ -384,15 +379,4 @@ export interface RequestKey {
 export function requestKeyFor(prev: RequestKey | null, body: unknown, make: () => string): RequestKey {
   const json = JSON.stringify(body);
   return prev && prev.body === json ? prev : { key: make(), body: json };
-}
-
-/** 저장한 글 → 키(새로고침 뒤 재시도도 같은 키를 쓰게 한다) */
-export function parseRequestKey(raw: string | null): RequestKey | null {
-  if (raw === null) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isRecord(parsed) && isStr(parsed.key) && isStr(parsed.body) ? { key: parsed.key, body: parsed.body } : null;
-  } catch {
-    return null;
-  }
 }

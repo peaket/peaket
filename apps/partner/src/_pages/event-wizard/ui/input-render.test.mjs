@@ -69,15 +69,6 @@ const sources = () =>
       .map((f) => ({ name: `${dir}/${f}`, code: read(`./${dir}/${f}`).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$|\s\/\/ .*$/gm, '') })),
   );
 
-test('WI-01 ① 저장한 적이 없는 하단 막대에는 저장 글이 없고, 저장 시각·저장 실패 문구는 남아 있다', () => {
-  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(LiveWizard)));
-  assert.equal(textOf(between(html, '1단계라 이전 단계가 없습니다', '<button')), '1단계라 이전 단계가 없습니다');
-  assert.doesNotMatch(html, /자동으로 임시저장합니다/);
-  const src = read('./live/LiveWizard.tsx');
-  assert.match(src, /자동 임시저장됨/);
-  assert.match(src, /이 브라우저에 임시저장하지 못했습니다/);
-});
-
 test("WI-02 ① 공연장 찾기 옆 버튼은 '직접 입력하기'이고, '새 공연장 요청' 말은 두 화면에서 사라진다", () => {
   for (const [name, render] of BOTH) assert.ok(buttons(render()).some((b) => b.text === '직접 입력하기'), `${name}: 버튼이 없다`);
   const all = sources();

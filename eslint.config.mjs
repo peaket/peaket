@@ -101,11 +101,11 @@ export const STRICT_CODE = {
 };
 
 /**
- * 파트너 콘솔은 Konva(위험 구성 요소, asvs/frontend.md 15.1.4)를 CMP-051 폴더(apps/partner/src/widgets/seatmap-canvas)에서만 가져온다(ADR-0264 결정 2).
+ * 파트너 콘솔은 Konva(위험 구성 요소, asvs/frontend.md 15.1.4)를 CMP-051 폴더(apps/partner/src/features/seatmap-canvas)에서만 가져온다(ADR-0264 결정 2).
  * 같은 규칙 이름의 설정은 뒤 것이 앞 것을 통째로 덮으므로 목업 금지(NO_MOCKS_IN_APPS)의 목록을 함께 싣는다. 그 폴더는 목업 금지만 받는다
  */
-export const KONVA_HOME = 'apps/partner/src/widgets/seatmap-canvas/**';
-const KONVA_MESSAGE = 'Konva는 CMP-051 폴더(apps/partner/src/widgets/seatmap-canvas)에서만 가져온다(ADR-0264 결정 2, asvs/frontend.md 15.1.4)';
+export const KONVA_HOME = 'apps/partner/src/features/seatmap-canvas/**';
+const KONVA_MESSAGE = 'Konva는 CMP-051 폴더(apps/partner/src/features/seatmap-canvas)에서만 가져온다(ADR-0264 결정 2, asvs/frontend.md 15.1.4)';
 const [MOCK_IMPORTS] = NO_MOCKS_IN_APPS.rules['no-restricted-imports'].slice(1);
 const [MOCK_SYNTAX] = NO_MOCKS_IN_APPS.rules['no-restricted-syntax'].slice(1);
 /** Konva 모듈 이름(작은·큰따옴표, require, 식 없는 템플릿 글자) */

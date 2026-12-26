@@ -336,6 +336,8 @@ export * from './createPartnerProductionSeatmapBodyVariant';
 export * from './createPartnerProductionSeatmapImportBody';
 export * from './createPartnerProductionSeatmapImportBodyFormat';
 export * from './createPartnerSaleEligibilityListBody';
+export * from './createPartnerSeatmapImportBody';
+export * from './createPartnerSeatmapImportBodyFormat';
 export * from './createPartnerSettlementDisputeBody';
 export * from './createPartnerSettlementDisputeBodyReasonCode';
 export * from './createPartnerWebhook201';

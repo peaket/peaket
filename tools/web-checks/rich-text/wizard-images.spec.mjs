@@ -3,8 +3,8 @@
 import { deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import { test } from './session-test.mjs';
+import { seedWizard } from './drafts.mjs';
 
-const DRAFT_KEY = 'peaket.partner.wizard-draft.v1';
 
 /** 이미지 칸 하나('포스터'나 '상세 이미지')와 그 줄들 */
 function slotOf(page, name) {
@@ -43,8 +43,6 @@ function png(w, h) {
 test('HOT-190 상세 이미지 줄을 [위로]로 옮긴 뒤 공연명을 치면 초점이 공연명에 남고 줄 차례가 바뀌지 않는다', async ({ page }) => {
   await page.goto('/events/new');
   await page.locator('#w-title').waitFor();
-  await page.evaluate((k) => localStorage.removeItem(k), DRAFT_KEY);
-  await page.reload();
   const poster = slotOf(page, '포스터');
   const { slot, rows } = slotOf(page, '상세 이미지');
   await slot.locator('input[type=file][multiple]').setInputFiles([
@@ -81,13 +79,13 @@ test('HOT-190 상세 이미지 줄을 [위로]로 옮긴 뒤 공연명을 치면
 function draftWith(n) {
   const images = Array.from({ length: n }, (_, i) => ({ key: `k${i}`, alt: `글 ${i}` }));
   const draft = { title: '', genre: '', ageRating: '', runningMinutes: '', place: null, artists: [], aliases: [], producer: '', notice: '', description: null, images, rounds: [{ key: 'r1', openAt: '', lobbyMinutes: 10, entryOpensAt: '', startsAt: '', endsAt: '', reentryAllowed: false }], queueOrder: 'HYBRID', seatAssignment: 'PICK', perPersonLimit: 4 };
-  return JSON.stringify({ v: 1, draft });
+  return draft;
 }
 
 test('HOT-190 복원한 줄이 11개(포스터 1·상세 10)여도 줄마다 [파일 고르기]로 그 줄만 채우고 대체 텍스트는 그 줄에 남는다', async ({ page }) => {
   await page.goto('/events/new');
   await page.locator('#w-title').waitFor();
-  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [DRAFT_KEY, draftWith(11)]);
+  await seedWizard(page, draftWith(11));
   await page.reload();
   const poster = slotOf(page, '포스터');
   const { slot, rows } = slotOf(page, '상세 이미지');

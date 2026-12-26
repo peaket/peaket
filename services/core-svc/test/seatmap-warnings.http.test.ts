@@ -1,7 +1,7 @@
 // 받는 층: S-T40 ⑧ 가져오기 결과와 저장 응답의 업무 경고(openapi createPartnerProductionSeatmapImport·putPartnerProductionSeatmap,
 // ADR-0264 결정 15, BUILD_ORDER HOT-230). 같은 검사기를 두 경로가 부르고, 경고는 저장을 막지 않으며 좌석 ID는 100개까지다.
 import 'reflect-metadata';
-import { CreatePartnerProductionSeatmapImportResponse, PutPartnerProductionSeatmapResponse } from '@peaket/contracts/openapi/partner';
+import { CreatePartnerProductionSeatmapImportResponse, CreatePartnerSeatmapImportResponse, PutPartnerProductionSeatmapResponse } from '@peaket/contracts/openapi/partner';
 import { createService } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -87,5 +87,31 @@ describe('S-T40 ⑧ 가져오기·저장 경고', () => {
     const importedOverlap = importedWarnings.find((w) => w.code === 'SEAT_OVERLAP')!;
     expect([importedOverlap.seatCount, importedOverlap.seatIds]).toEqual([savedOverlap.seatCount, savedOverlap.seatIds]);
     expect(importedWarnings.map((w) => w.code)).toEqual(savedOut.warnings!.map((w) => w.code));
+  });
+});
+
+describe('ADR-0607 결정 7 등록하기 전 가져오기', () => {
+  const importDraft = async (who: Record<string, string>, over: Record<string, string> = {}) => {
+    const { payload, contentType } = await multipart({ format: 'JSON' }, [{ name: 'seatmap.json', type: 'application/json', bytes: new TextEncoder().encode('{}') }]);
+    return svc.http.inject({ method: 'POST', url: '/v1/partner/seatmap-imports', headers: { ...who, 'content-type': contentType, 'x-requested-with': 'peaket-partner', ...over }, payload });
+  };
+
+  test('PD-20 공연 없이 해석 결과를 받고 아무것도 저장하지 않는다. X-Requested-With이 없으면 400, 파트너가 아니면 막는다 [ASVS v5.0.0-3.5.1]', async () => {
+    const before = repo.productions.size;
+    const r = await importDraft(identity.partner(randomUUID(), 'partner_member'));
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(CreatePartnerSeatmapImportResponse.parse(JSON.parse(r.payload)).ok).toBe(true);
+    expect(repo.productions.size).toBe(before);
+    expect((await importDraft(identity.partner(randomUUID(), 'partner_member'), { 'x-requested-with': '' })).statusCode).toBe(400);
+    expect([401, 403]).toContain((await importDraft({})).statusCode);
+  });
+
+  test('PD-21 한 계정은 분당 10번까지이고, 넘으면 429와 기다릴 초를 준다. 다른 계정은 막히지 않는다 [ASVS v5.0.0-2.4.1]', async () => {
+    const me = identity.partner(randomUUID(), 'partner_member');
+    for (let i = 0; i < 10; i++) expect((await importDraft(me)).statusCode).toBe(200);
+    const over = await importDraft(me);
+    expect(over.statusCode).toBe(429);
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await importDraft(identity.partner(randomUUID(), 'partner_member'))).statusCode).toBe(200);
   });
 });

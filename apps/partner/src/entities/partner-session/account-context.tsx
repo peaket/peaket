@@ -58,7 +58,7 @@ export function PartnerAccountProvider({ children }: { children: ReactNode }) {
 
   const self = sessionQuery.data;
   useEffect(() => {
-    if (self) confirmIdentity(JSON.stringify([self.emailMasked, self.displayName, self.role]));
+    if (self) confirmIdentity(JSON.stringify([self.accountKey, self.emailMasked, self.displayName, self.role]));
   }, [self]);
 
   const account = useMemo<PartnerAccount>(

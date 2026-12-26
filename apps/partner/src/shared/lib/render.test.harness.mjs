@@ -641,7 +641,7 @@ let versions = 0;
  * moves에는 문서 이동(location.replace)이 쌓인다. 묻는 창(confirm)과 location.assign은 부르면 실패한다.
  * hash는 처음 주소의 조각, env는 이 문서 동안의 환경 값(빌드 때 박히는 공개 값), nonce는 이 응답의 스크립트 nonce다.
  */
-export async function open(t, { pathname, search = '', hash = '', server, screen, storage = {}, wide = false, width = null, env = {}, nonce = 'bm9uY2Utb2YtdGhpcy1yZXNwb25zZQ==' }) {
+export async function open(t, { pathname, search = '', hash = '', server, screen, storage = {}, tab = {}, wide = false, width = null, env = {}, nonce = 'bm9uY2Utb2YtdGhpcy1yZXNwb25zZQ==' }) {
   const version = `?v=${++versions}`;
   screenWidth = width;
   const moves = [];
@@ -697,7 +697,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   }
   const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: Object.assign(new Node('html', {}, null), { dataset: {} }), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => Object.assign(new LooseElement(tag), { onDownload }), head: place, cookie: '' };
   Object.assign(document.body, place);
-  const window = { ...win, dispatchEvent: (event) => (win.fire(event.type, event), true), location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: (query) => ({ matches: width === null ? wide : mediaMatches(query, width), media: query, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const window = { ...win, dispatchEvent: (event) => (win.fire(event.type, event), true), location, history, document, localStorage, sessionStorage: memoryStorage(tab), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: (query) => ({ matches: width === null ? wide : mediaMatches(query, width), media: query, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { BroadcastChannel: ScreenBroadcastChannel, window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));

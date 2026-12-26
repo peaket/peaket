@@ -196,6 +196,7 @@ export type OperationId =
   | 'createPartnerProductionSeatmap'
   | 'createPartnerProductionSeatmapImport'
   | 'createPartnerSaleEligibilityList'
+  | 'createPartnerSeatmapImport'
   | 'createPartnerSellerProfileChangeRequest'
   | 'createPartnerSettlementDispute'
   | 'createPartnerSettlementExport'
@@ -685,6 +686,7 @@ export const OPERATIONS = {
   createPartnerProductionSeatmap: {operationId: "createPartnerProductionSeatmap",method: "POST",path: "/v1/partner/productions/{productionId}/seatmap",host: "partner-api",kind: "write",cookie: true},
   createPartnerProductionSeatmapImport: {operationId: "createPartnerProductionSeatmapImport",method: "POST",path: "/v1/partner/productions/{productionId}/seatmap-imports",host: "partner-api",kind: "upload",cookie: true},
   createPartnerSaleEligibilityList: {operationId: "createPartnerSaleEligibilityList",method: "POST",path: "/v1/partner/productions/{productionId}/sale-eligibility-lists",host: "partner-api",kind: "upload",cookie: true},
+  createPartnerSeatmapImport: {operationId: "createPartnerSeatmapImport",method: "POST",path: "/v1/partner/seatmap-imports",host: "partner-api",kind: "upload",cookie: true},
   createPartnerSellerProfileChangeRequest: {operationId: "createPartnerSellerProfileChangeRequest",method: "POST",path: "/v1/partner/seller-profile/change-requests",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerSettlementDispute: {operationId: "createPartnerSettlementDispute",method: "POST",path: "/v1/partner/settlements/{statementId}/disputes",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerSettlementExport: {operationId: "createPartnerSettlementExport",method: "POST",path: "/v1/partner/settlements/{statementId}/exports",host: "partner-api",kind: "write",cookie: true},

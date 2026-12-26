@@ -6,12 +6,26 @@ import { sendCookieWithDocuments } from '../lib/session-cookie.mjs';
 
 const SESSION = '__Secure-peaket_partner_at=web-checks';
 
+export const PARTNER_ACCOUNT_KEY = 'W'.repeat(22);
+/** 내 세션의 답. 초안을 계정별로 나누는 accountKey가 있어야 초안이 저장된다(ADR-0607) */
+export const PARTNER_SESSION = { displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', accountKey: PARTNER_ACCOUNT_KEY };
+const SESSION_URL = 'https://partner-api.peaket.example/v1/partner/auth/sessions/me';
+
+const answerSession = (context) =>
+  context.route(SESSION_URL, (route) =>
+    route.fulfill({
+      json: PARTNER_SESSION,
+      headers: { 'access-control-allow-origin': new URL(route.request().frame().url()).origin, 'access-control-allow-credentials': 'true', 'cache-control': 'no-store' },
+    }),
+  );
+
 /** 시험이 스스로 만든 창에도 같은 세션을 싣는다 */
 export const signInPartner = (context) => sendCookieWithDocuments(context, undefined, SESSION);
 
 export const test = base.extend({
   context: async ({ context }, use) => {
     await signInPartner(context);
+    await answerSession(context);
     await use(context);
   },
 });

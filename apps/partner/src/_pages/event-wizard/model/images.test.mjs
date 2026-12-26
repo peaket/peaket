@@ -1,8 +1,7 @@
 // 공연 이미지 입력·임시저장·등록 뒤 올리기(SCR-021 1단계 CMP-069, d5 §6.4, ADR-0257 결정 4). 순수 함수와 임시저장 관리만 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DraftKeeper } from './draft-keeper.ts';
-import { emptyDraft, parseDraft, serializeDraft } from './form.ts';
+import { emptyDraft, packDraft, unpackDraft } from './form.ts';
 import { uploadImages } from './image-upload.ts';
 import { altIssue, fileIssue, headerSize, IMAGE_TEXT, imageErrors, moveImage, normalizeImages, placePicked, sizeIssue, uploadPlan, uploadProblemText } from './images.ts';
 
@@ -117,13 +116,13 @@ test('WI-09 ⑧ 종류가 없는 옛 임시저장은 첫 줄을 포스터로, �
   const old = Array.from({ length: 11 }, (_, i) => ({ key: `k${i}`, alt: `글 ${i}` }));
   const expected = old.map((x, i) => ({ ...x, kind: i === 0 ? 'POSTER' : 'DETAIL' }));
   assert.deepEqual(normalizeImages(old), expected);
-  const saved = JSON.parse(serializeDraft(emptyDraft()));
+  const saved = structuredClone(packDraft(emptyDraft()));
   saved.draft.images = old;
-  assert.deepEqual(parseDraft(JSON.stringify(saved)).images, expected);
+  assert.deepEqual(unpackDraft(saved).images, expected);
 });
 
 test('WI-09 ⑨ 종류가 있는 임시저장은 상세만 있어도 그대로 되돌리고, 모르는 종류는 받지 않는다', () => {
-  const back = (images) => parseDraft(serializeDraft({ ...emptyDraft(), images }))?.images ?? null;
+  const back = (images) => unpackDraft(packDraft({ ...emptyDraft(), images }))?.images ?? null;
   const detailFirst = [row('a'), row('p', 'POSTER')];
   assert.deepEqual(back([row('a')]), [row('a')]);
   assert.deepEqual(back(detailFirst), detailFirst);
@@ -150,31 +149,22 @@ test('다음 단계·등록 전 오류: 파일 없는 줄은 "이미지는 다�
   assert.deepEqual(imageErrors([], () => ({ hasFile: true })), []);
 });
 
-test('임시저장에는 이미지 줄의 키·종류·대체 텍스트·순서만 들어가고 파일·파일 이름은 들어가지 않으며, 새로고침 뒤 그대로 되돌아온다', () => {
-  const store = { draft: null, key: null, readDraft: () => store.draft, writeDraft: (v) => ((store.draft = v), true), readKey: () => null, writeKey: () => true, clear: () => (store.draft = null) };
-  const keeper = new DraftKeeper(store, emptyDraft());
-  keeper.restore();
+test('입력 값의 이미지 줄은 키·종류·대체 텍스트·순서뿐이고(파일은 따로 둔다, ADR-0607), 새로고침 뒤 그대로 되돌아온다', () => {
   const images = [
     { key: 'p', kind: 'POSTER', alt: '포스터 글' },
     { key: 'd', kind: 'DETAIL', alt: '상세 글' },
   ];
-  keeper.change({ ...emptyDraft(), title: '겨울', images });
-  assert.equal(keeper.flush(), 'saved');
-  const saved = JSON.parse(store.draft);
-  assert.deepEqual(saved.draft.images, images);
-  assert.doesNotMatch(store.draft, /fileName|\.png|blob:/);
-  // 새로고침: 같은 저장소에서 새 관리자로 되돌린다
-  const again = new DraftKeeper(store, emptyDraft());
-  assert.deepEqual(again.restore().images, images);
+  const saved = structuredClone(packDraft({ ...emptyDraft(), title: '겨울', images }));
+  assert.deepEqual(unpackDraft(saved).images, images);
   // 이미지 칸이 생기기 전의 임시저장도 읽고(빈 목록), 파일 이름 같은 다른 칸이 든 줄은 받지 않는다
-  const old = JSON.parse(serializeDraft(emptyDraft()));
+  const old = structuredClone(packDraft(emptyDraft()));
   delete old.draft.images;
-  assert.deepEqual(parseDraft(JSON.stringify(old)).images, []);
-  const tampered = JSON.parse(serializeDraft({ ...emptyDraft(), images }));
+  assert.deepEqual(unpackDraft(old).images, []);
+  const tampered = structuredClone(packDraft({ ...emptyDraft(), images }));
   tampered.draft.images[0].fileName = 'secret.png';
-  assert.equal(parseDraft(JSON.stringify(tampered)), null);
-  const tooMany = JSON.parse(serializeDraft({ ...emptyDraft(), images: Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, kind: i === 0 ? 'POSTER' : 'DETAIL', alt: '' })) }));
-  assert.equal(parseDraft(JSON.stringify(tooMany)), null);
+  assert.equal(unpackDraft(tampered), null);
+  const tooMany = structuredClone(packDraft({ ...emptyDraft(), images: Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, kind: i === 0 ? 'POSTER' : 'DETAIL', alt: '' })) }));
+  assert.equal(unpackDraft(tooMany), null);
 });
 
 test('등록 뒤 올리기: 포스터부터 한 장씩 차례로 보내고 실패한 줄은 서버 판정을 d5 문구로 남기며, [다시 올리기]는 그 줄만 다시 보낸다', async () => {

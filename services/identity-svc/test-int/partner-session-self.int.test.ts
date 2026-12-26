@@ -78,7 +78,7 @@ test('SA-01 ④ SA-02 ⑤ 실제 DB의 계정 행에서 표시 이름·가린 �
   const r = await me();
   expect(r.statusCode, r.payload).toBe(200);
   expect(r.headers['cache-control']).toBe('no-store');
-  expect(JSON.parse(r.payload)).toStrictEqual({ displayName: '박스오피스 🎫', emailMasked: 'bo***@haeoreum.example', role: 'partner_member' });
+  expect(JSON.parse(r.payload)).toStrictEqual({ displayName: '박스오피스 🎫', emailMasked: 'bo***@haeoreum.example', role: 'partner_member', accountKey: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) });
 
   // 가드의 역할 캐시(5초) 안이라 처리기가 행을 다시 봐야 막힌다
   await database.pool.query("update admin_account set status = 'INVITED' where id = $1", [id]);

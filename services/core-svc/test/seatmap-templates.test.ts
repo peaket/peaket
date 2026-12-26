@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { StaticTemplateCatalog } from '../src/modules/catalog/adapters/static-template-catalog.js';
-import { splitCapacity, summaryOf, templateLayout, variantProblem } from '../src/modules/catalog/domain/seatmap-templates.js';
+import { splitCapacity } from '@peaket/validation/seatmap-checks';
+import { summaryOf, templateLayout, variantProblem } from '../src/modules/catalog/domain/seatmap-templates.js';
 
 const catalog = StaticTemplateCatalog.load(fileURLToPath(new URL('../seed/seatmap-templates/', import.meta.url)));
 

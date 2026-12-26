@@ -1,22 +1,31 @@
 // 공연 등록·등록 정보 고치기의 실제 화면을 열고 누르는 시험 도우미(시험 전용, 계획 FEAT-partner-wizard-input-2026-12-22 §5).
 // 화면은 공용 실행부(shared/lib/render.test.harness.mjs)로 열고, 여기에는 이 두 화면에만 필요한 것을 둔다.
-// 바꾸는 경계: 네트워크, 브라우저 전역, 카카오 검색 스크립트, 그림 디코딩(createImageBitmap), 설명 편집기(진짜 DOM이 있어야 도는 외부 부품).
+// 바꾸는 경계: 네트워크, 브라우저 전역, 카카오 검색 스크립트, 그림 디코딩(createImageBitmap), 설명 편집기와 좌석맵 캔버스(진짜 DOM이 있어야 도는 외부 부품).
 // 이름이 *.test.mjs로 끝나지 않아 node --test가 시험 파일로 돌리지 않는다.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
+import { openDraftDb } from '../../../features/partner-draft/lib/draft-db.ts';
 import { flat, isOff, nameOf, ok, open, serverOf, status, textOf } from '../../../shared/lib/render.test.harness.mjs';
 
-const EDITOR = 'data:text/javascript,export default () => null';
+/** 진짜 DOM·캔버스가 있어야 도는 바깥 부품 → 이 시험에서 쓰는 빈 부품 */
+const STUBS = {
+  '@/features/rich-text/LexicalEditor': 'data:text/javascript,export default () => null',
+  '@/features/seatmap-canvas': 'data:text/javascript,export const mountSeatmapCanvas = () => ({ destroy() {}, fit() {}, zoomBy() {} })',
+};
 register(
-  `data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, n) => (s === '@/features/rich-text/LexicalEditor' ? { url: ${JSON.stringify(EDITOR)}, format: 'module', shortCircuit: true } : n(s, c));`)}`,
+  `data:text/javascript,${encodeURIComponent(`const STUBS = ${JSON.stringify(STUBS)}; export const resolve = (s, c, n) => (STUBS[s] ? { url: STUBS[s], format: 'module', shortCircuit: true } : n(s, c));`)}`,
 );
 
 export const ID = '3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b11';
 export const NEW_PATH = '/events/new';
 export const EDIT_PATH = `/events/${ID}/edit`;
-const DRAFT_KEY = 'peaket.partner.wizard-draft.v1';
+const SESSION = 'GET /v1/partner/auth/sessions/me';
+export const ACCOUNT_KEY = 'A'.repeat(22);
+const DRAFT_ID = 'draft-1';
+const TAB_DRAFT = 'peaket.partner.draft-session';
 const PRODUCTION = `/v1/partner/productions/${ID}`;
 export const CREATE = 'POST /v1/partner/productions';
 export const IMAGES = `POST ${PRODUCTION}/images`;
@@ -46,7 +55,7 @@ async function turn(t) {
  * 화면 하나를 연다. from은 이 문서를 처음 연 주소(이동 기록)이고, s.reloads가 문서를 다시 연 횟수다.
  * 기본은 이 화면에서 시작한 문서라 다시 열 일이 없다
  */
-export async function openWizard(t, { pathname, props, routes = {}, from = pathname, search = '', storage = {}, module = '_pages/event-wizard/ui/EventWizardPage.tsx', name = 'EventWizardPage' }) {
+export async function openWizard(t, { pathname, props, routes = {}, from = pathname, search = '', storage = {}, tab = {}, module = '_pages/event-wizard/ui/EventWizardPage.tsx', name = 'EventWizardPage' }) {
   const mine = await turn(t);
   let reloads = 0;
   const before = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
@@ -55,7 +64,8 @@ export async function openWizard(t, { pathname, props, routes = {}, from = pathn
     pathname,
     search,
     storage,
-    server: serverOf(routes),
+    tab,
+    server: serverOf({ [SESSION]: ok({ displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', accountKey: ACCOUNT_KEY }), 'GET /v1/partner/seller-profile': status(503), ...routes }),
     screen: async (load) => {
       window.location.reload = () => void (reloads += 1);
       window.performance.getEntriesByType = (type) => (type === 'navigation' ? [{ name: `https://partner.peaket.example${from}` }] : []);
@@ -66,7 +76,8 @@ export async function openWizard(t, { pathname, props, routes = {}, from = pathn
         return { width: head.getUint32(16), height: head.getUint32(20), close() {} };
       };
       const { partnerQueryClient } = await load('shared/api/query-client.ts');
-      return createElement(QueryClientProvider, { client: partnerQueryClient() }, createElement((await load(module))[name], props));
+      const { PartnerAccountProvider } = await load('entities/partner-session/account-context.tsx');
+      return createElement(QueryClientProvider, { client: partnerQueryClient() }, createElement(PartnerAccountProvider, null, createElement((await load(module))[name], props)));
     },
   });
   mine.last = s;
@@ -83,9 +94,24 @@ export const draftOf = (o = {}) => ({
 });
 export const roundOf = (o = {}) => ({ key: 'r1', openAt: '', lobbyMinutes: 10, entryOpensAt: '', startsAt: '', endsAt: '', reentryAllowed: false, ...o });
 
-/** 새 공연 등록. draft를 주면 이 브라우저에 그 임시저장이 있던 것으로 연다 */
-export const openNew = (t, { draft, ...o } = {}) =>
-  openWizard(t, { pathname: NEW_PATH, props: { mode: 'new', path: NEW_PATH, searchParams: {} }, storage: draft ? { [DRAFT_KEY]: JSON.stringify({ v: 1, draft }) } : {}, ...o });
+/** 이 브라우저의 초안 저장소. 화면과 같은 IndexedDB를 본다 */
+export const draftDb = openDraftDb();
+export const recordOf = (draft, o = {}) => ({ accountKey: ACCOUNT_KEY, draftId: DRAFT_ID, key: `${o.accountKey ?? ACCOUNT_KEY}/${o.draftId ?? DRAFT_ID}`, wizard: { v: 1, draft }, savedAt: Date.now(), ...o });
+export async function emptyDraftDb() {
+  await draftDb.removeSavedBefore(Infinity);
+}
+
+/** 새 공연 등록. draft를 주면 이 탭이 그 초안을 쓰다가 새로고침한 것으로 연다 */
+export async function openNew(t, { draft, ...o } = {}) {
+  // 앞 화면이 떠나며 쓰는 마지막 내용이 새로 넣는 초안을 덮지 않게 먼저 떠난다
+  await turn(t);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await emptyDraftDb();
+  if (draft) await draftDb.put(recordOf(draft));
+  const s = await openWizard(t, { pathname: NEW_PATH, props: { mode: 'new', path: NEW_PATH, searchParams: {} }, tab: draft ? { [TAB_DRAFT]: DRAFT_ID } : {}, ...o });
+  await s.until(() => s.all((n) => n.id === 'w-title').length === 1, '등록 화면의 1단계');
+  return s;
+}
 
 /** 서버 값(UTC). 한국 시각으로 오픈 2099-12-10 20:00, 공연 12-24 19:00~21:00, 입장 18:00 */
 export const eventOf = (n = 1, o = {}) => ({
@@ -155,9 +181,11 @@ export async function key(s, id, name, { composing = false } = {}) {
 /** 이 브라우저에 임시저장된 값. [임시저장]을 눌러 지금 값을 적게 한다 */
 export async function savedDraft(s) {
   await press(s, '임시저장');
-  const raw = s.localStorage.getItem(DRAFT_KEY);
-  assert.ok(raw, '임시저장된 것이 없다');
-  return JSON.parse(raw).draft;
+  // 쓰기는 눌러서 시작하고 저장소가 끝낸다. 화면이 '저장됨'이라고 할 때의 값을 읽는다
+  await s.settle();
+  const [record] = await draftDb.list(ACCOUNT_KEY);
+  assert.ok(record, '이 브라우저에 저장된 초안이 없다');
+  return record.wizard.draft;
 }
 
 /** 보낸 요청의 본문들 */
