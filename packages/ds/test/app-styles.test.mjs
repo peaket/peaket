@@ -13,7 +13,7 @@ const APPS = {
   web: ['apps/web/src/_app/styles/globals.css', ['apps/web/src', 'apps/web/app']],
   partner: ['apps/partner/src/_app/styles/globals.css', ['apps/partner/src', 'apps/partner/app']],
   console: ['apps/console-host/src/app/styles.css', ['apps/console-host/src', 'apps/widgets/queue/src', 'apps/widgets/purchase/src']],
-  forensics: ['apps/forensics/src/styles.css', ['apps/forensics/src']],
+  forensics: ['apps/forensics/src/app/styles.css', ['apps/forensics/src']],
   scanner: ['apps/scanner/src/app/styles/global.css', ['apps/scanner/src']],
 };
 /** 나눈 규칙이 걸리는 바깥 클래스(`.scan-result .reason`이면 scan-result만. 안쪽 이름만 쓰는 것은 상관없다) */

@@ -143,8 +143,8 @@ const source = (o: { password?: string } = {}) =>
 
 /** 화면이 연구 메뉴에서 파일을 여는 길과 같은 함수들 */
 async function openInViewer(bytes: Uint8Array): Promise<{ file: any; accepted: any }> {
-  const app = (rel: string) => import(/* @vite-ignore */ new URL(`../../../apps/forensics/src/lib/${rel}`, import.meta.url).href) as Promise<any>;
-  const [{ decodeArrowIpc }, { validateFile }, { replayEnvelopeOf }] = await Promise.all([app('replay/arrow-ipc.ts'), app('forensics/events.ts'), app('replay-export.ts')]);
+  const app = (rel: string) => import(/* @vite-ignore */ new URL(`../../../apps/forensics/src/${rel}`, import.meta.url).href) as Promise<any>;
+  const [{ decodeArrowIpc }, { validateFile }, { replayEnvelopeOf }] = await Promise.all([app('entities/replay/model/arrow-ipc.ts'), app('entities/replay/model/events.ts'), app('entities/replay/model/replay-export.ts')]);
   const envelope = replayEnvelopeOf(bytes);
   const decoded = decodeArrowIpc(bytes, envelope);
   if (!decoded.ok) throw new Error(JSON.stringify(decoded.reject));

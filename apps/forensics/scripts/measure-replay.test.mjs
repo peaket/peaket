@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { judgeReconstruction, measureReconstruction } from './measure-replay.mjs';
-import { Xoshiro128 } from '../src/lib/forensics/prng.ts';
-import { reconstructAt } from '../src/lib/forensics/checkpoint.ts';
+import { Xoshiro128 } from '../src/features/scenario/model/prng.ts';
+import { reconstructAt } from '../src/entities/replay/model/checkpoint.ts';
 
 /** 1~n ms 표본(모두 일치)을 고정 시드로 섞는다. p95가 입력 차례에 기대지 않는지 본다 */
 function shuffledSamples(n, seed) {

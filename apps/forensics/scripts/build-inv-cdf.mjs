@@ -80,7 +80,7 @@ export function renderTables(tables) {
   ].join('\n');
 }
 
-const target = fileURLToPath(new URL('../src/lib/forensics/inv-cdf-table.ts', import.meta.url));
+const target = fileURLToPath(new URL('../src/features/scenario/model/inv-cdf-table.ts', import.meta.url));
 const cli = process.argv[1] ? import.meta.url === pathToFileURL(process.argv[1]).href : false;
 
 if (cli) {

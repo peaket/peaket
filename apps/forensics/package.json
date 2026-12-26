@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": ["**/*.css", "./src/main.tsx", "./src/operating-main.tsx", "./src/poc-seed-css.tsx", "**/*.worker.ts"],
   "description": "포렌식 리플레이 1단계 데모(Vite 8, 정적, ADR-0080)",
   "scripts": {
     "dev": "vite --port 3005",

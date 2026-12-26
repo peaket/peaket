@@ -4,7 +4,7 @@ import { defineConfig, defaultClientConditions } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
-import { forensicsBase, forensicsDevHeaders, forensicsInput, forensicsMode, forensicsPreviewHeaders } from './src/lib/build.ts';
+import { forensicsBase, forensicsDevHeaders, forensicsInput, forensicsMode, forensicsPreviewHeaders } from './src/shared/config/build.ts';
 
 // SEED CSS 층 PoC 빌드(FE-T36, tools/web-checks/seed-css/)는 탐침 화면(poc-seed-css.html) 하나만 묶는다(운영 빌드처럼 진입점 하나)
 const seedCssPoc = process.env.PEAKET_POC === 'seed-css';

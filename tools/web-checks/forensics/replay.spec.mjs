@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const CASE_ID = '11111111-1111-7111-8111-111111111111';
 const EVENT_ID = 'evt-lumen-1';
-const IPC = readFileSync(fileURLToPath(new URL('../../../apps/forensics/src/lib/replay/fixtures/replay-investigation.ipc', import.meta.url)));
+const IPC = readFileSync(fileURLToPath(new URL('../../../apps/forensics/src/entities/replay/model/fixtures/replay-investigation.ipc', import.meta.url)));
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 test.beforeEach(async ({ page }) => {
@@ -107,7 +107,7 @@ test('FX-T5 ③ [ASVS v5.0.0-1.1.2] 합성 원천 후보 산점도는 실제 Web
     const React = ReactMod.default ?? ReactMod;
     const client = await import('/@id/react-dom/client');
     const createRoot = client.createRoot ?? client.default.createRoot;
-    const { ScatterPlot } = await import('/src/operating/ScatterPlot.tsx');
+    const { ScatterPlot } = await import('/src/widgets/replay-viewer/ui/ScatterPlot.tsx');
     const host = document.createElement('div');
     host.id = 'scatter-lab';
     document.body.appendChild(host);

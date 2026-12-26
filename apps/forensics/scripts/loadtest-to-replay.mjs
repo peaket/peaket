@@ -16,8 +16,8 @@ import {
   MIN_SEATS,
   SCHEMA_NAME,
   makeColumns,
-} from '../src/lib/forensics/events.ts';
-import { encodeReplayFile } from '../src/lib/forensics/replay-file.ts';
+} from '../src/entities/replay/model/events.ts';
+import { encodeReplayFile } from '../src/features/scenario/model/replay-file.ts';
 
 /** 기록 줄이 형식에 맞지 않는다. line은 1부터 센 입력 줄 번호다. */
 export class LoadtestRecordError extends Error {

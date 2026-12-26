@@ -11,9 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LoadtestRecordError, convertLoadtestRecords } from './loadtest-to-replay.mjs';
-import { encodeReplayFile } from '../src/lib/forensics/replay-file.ts';
-import { validateFile } from '../src/lib/forensics/events.ts';
-import { decodeArrowIpc } from '../src/lib/replay/arrow-ipc.ts';
+import { encodeReplayFile } from '../src/features/scenario/model/replay-file.ts';
+import { validateFile } from '../src/entities/replay/model/events.ts';
+import { decodeArrowIpc } from '../src/entities/replay/model/arrow-ipc.ts';
 
 const EVENT_A = '0193a7f0-0000-7000-8000-00000000000a';
 const EVENT_B = '0193a7f0-0000-7000-8000-00000000000b';

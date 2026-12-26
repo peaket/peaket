@@ -186,7 +186,7 @@ export const REMOTE_WIDGET_RULES = {
  * 실행 중 로그·지수·거듭제곱·삼각 함수와 시계·난수를 쓰면 엔진마다 마지막 자리가 달라질 수 있다.
  * 표를 만드는 빌드 스크립트(apps/forensics/scripts/build-inv-cdf.mjs)는 이 범위 밖이다.
  */
-export const FORENSICS_GENERATOR_FILES = ['apps/forensics/src/lib/forensics/{prng,cdf,scenario,checkpoint,math}.ts'];
+export const FORENSICS_GENERATOR_FILES = ['apps/forensics/src/features/scenario/model/{prng,cdf,scenario}.ts', 'apps/forensics/src/entities/replay/model/checkpoint.ts', 'apps/forensics/src/shared/lib/math.ts'];
 const FORENSICS_DETERMINISM_MESSAGE = '포렌식 생성기는 결정적이어야 한다. 로그·지수·삼각 함수, Math.random, Date.now, performance.now를 쓰지 않는다(FX-T1)';
 const FORENSICS_FORBIDDEN_MATH = [
   'random', 'log', 'log10', 'log2', 'log1p', 'exp', 'expm1', 'pow', 'round', 'ceil',

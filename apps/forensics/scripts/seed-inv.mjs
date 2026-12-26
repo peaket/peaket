@@ -5,8 +5,8 @@
 //   쓰기는 inv_ingest 사용자(PEAKET_INV_INGEST_PASSWORD)로 한다. 파일만 만들려면 --out <경로>.
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { defaultParams, generateScenario, SALE_START_ISO } from '../src/lib/forensics/scenario.ts';
-import { EVENT_KIND, NO_SEAT } from '../src/lib/forensics/events.ts';
+import { defaultParams, generateScenario, SALE_START_ISO } from '../src/features/scenario/model/scenario.ts';
+import { EVENT_KIND, NO_SEAT } from '../src/entities/replay/model/events.ts';
 
 const RESULT_NAME = ['NONE', 'HELD', 'CONFLICT', 'LIMIT', 'ERROR', 'PAID', 'FAILED'];
 const NET_TYPE_NAME = { 1: 'MOBILE', 2: 'WIFI', 3: 'HOSTING', 4: 'PROXY' };

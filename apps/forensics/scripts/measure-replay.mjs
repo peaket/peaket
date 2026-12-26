@@ -5,9 +5,9 @@
 // 명령: node apps/forensics/scripts/measure-replay.mjs [--preset concert] [--seed <s>] [--points 100] → JSON 한 줄, 실패면 끝 코드 1
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
-import { PRESETS, defaultParams, generateScenario, seatStateAt } from '../src/lib/forensics/scenario.ts';
-import { buildCheckpoints, reconstructAt } from '../src/lib/forensics/checkpoint.ts';
-import { DEFAULT_SEED, Xoshiro128 } from '../src/lib/forensics/prng.ts';
+import { PRESETS, defaultParams, generateScenario, seatStateAt } from '../src/features/scenario/model/scenario.ts';
+import { buildCheckpoints, reconstructAt } from '../src/entities/replay/model/checkpoint.ts';
+import { DEFAULT_SEED, Xoshiro128 } from '../src/features/scenario/model/prng.ts';
 
 /**
  * 재구성 표본을 판정한다. p95는 가장 가까운 순위(ceil(0.95 × n)번째)다.
@@ -37,7 +37,7 @@ function sameBytes(a, b) {
  * 시계(now)는 생성 앞뒤와 곳마다 재구성 바로 앞뒤에만 부른다(곳마다 ms = 뒤 − 앞).
  * 재구성(reconstruct)은 곳마다 한 번 부르고 그 결과를 생성기 정답(seatStateAt)과 견준 값이 equal이다.
  * @param {{ preset?: 'concert' | 'sports' | 'mimic', seed?: string, points?: number, now?: () => number,
- *   reconstruct?: (checkpoints: import('../src/lib/forensics/checkpoint.ts').Checkpoints, columns: import('../src/lib/forensics/events.ts').EventColumns, tMs: number) => Uint8Array }} [options]
+ *   reconstruct?: (checkpoints: import('../src/entities/replay/model/checkpoint.ts').Checkpoints, columns: import('../src/entities/replay/model/events.ts').EventColumns, tMs: number) => Uint8Array }} [options]
  */
 export function measureReconstruction({
   preset = 'concert',

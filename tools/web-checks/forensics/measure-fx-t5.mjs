@@ -40,9 +40,9 @@ if (!['sports', 'mimic'].includes(values.preset) || !Object.hasOwn(ENGINES, valu
   process.exit(2);
 }
 
-const { defaultParams, generateScenario } = await src('lib/forensics/scenario.ts');
-const { encodeScenarioFile } = await src('lib/forensics/replay-file.ts');
-const { p95, perfStatus } = await src('lib/replay/perf.ts');
+const { defaultParams, generateScenario } = await src('features/scenario/model/scenario.ts');
+const { encodeScenarioFile } = await src('features/scenario/model/replay-file.ts');
+const { p95, perfStatus } = await src('widgets/replay-viewer/model/perf.ts');
 const vite = await import(pathToFileURL(createRequire(join(APP, 'package.json')).resolve('vite')).href);
 
 const work = mkdtempSync(join(tmpdir(), 'fx-t5-'));

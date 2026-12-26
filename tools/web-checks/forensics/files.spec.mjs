@@ -61,14 +61,14 @@ function nodeJob(job) {
     import { mkdirSync, writeFileSync } from 'node:fs';
     import { join } from 'node:path';
     const mod = (path) => import(new URL(path, ${JSON.stringify(SRC_URL.href)}));
-    const rf = await mod('lib/forensics/replay-file.ts');
-    const sc = await mod('lib/forensics/scenario.ts');
-    const ev = await mod('lib/forensics/events.ts');
-    const ipc = await mod('lib/replay/arrow-ipc.ts');
-    const ss = await mod('lib/replay/session.ts');
-    const xf = await mod('lib/replay/crossfilter.ts');
-    const tb = await mod('lib/replay/table.ts');
-    const cp = await mod('lib/forensics/checkpoint.ts');
+    const rf = await mod('features/scenario/model/replay-file.ts');
+    const sc = await mod('features/scenario/model/scenario.ts');
+    const ev = await mod('entities/replay/model/events.ts');
+    const ipc = await mod('entities/replay/model/arrow-ipc.ts');
+    const ss = await mod('entities/replay/model/session.ts');
+    const xf = await mod('widgets/replay-viewer/model/crossfilter.ts');
+    const tb = await mod('widgets/replay-viewer/model/table.ts');
+    const cp = await mod('entities/replay/model/checkpoint.ts');
     const job = JSON.parse(process.env.FX_JOB);
     const hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
     const ascii = (bytes) => String.fromCharCode(...bytes);
@@ -172,7 +172,7 @@ function nodeJob(job) {
       // 새 linking.ts를 가져오지 않고 기존 모듈과 정본 §2.1 '연결의 뜻'의 짧은 식으로 낸다(계획 §17.3):
       // 조건 = { ...필터, fromMs, toMs }(구간이 없으면 시간창 전체), 후보 패널 = 조건으로 거른 keep의 후보 모델,
       // 고른 세션 = 그 모델의 점 가운데 영역 안 세션, 요약 = keep∧고른 세션을 조건으로, 막대 = keep∧고른 세션을 필터만(시간창 전체)으로
-      const cd = await mod('lib/replay/candidate.ts');
+      const cd = await mod('widgets/replay-viewer/model/candidate.ts');
       mkdirSync(job.dir, { recursive: true });
       const small = rf.encodeScenarioFile(sc.generateScenario({ ...sc.defaultParams('concert', 'fx-220-small'), ...job.small }));
       out.small = join(job.dir, 'small.arrow');
@@ -206,7 +206,7 @@ function nodeJob(job) {
       // 새 seat-view.ts를 가져오지 않고 기존 모듈과 정본 §2.1 '좌석맵 replay 변형'의 짧은 식으로 낸다(계획 §18.3):
       // 좌석의 구역 = 버리지 않은 사건 가운데 가장 이른 것(같은 시각이면 앞 행)의 section, 사건이 없으면 −1.
       // 조건 = { ...필터, 시간창 전체 }, 요약·막대는 keep 그대로(후보 고르기 없음), 후보 표 = 조건으로 거른 keep의 후보 모델
-      const cd = await mod('lib/replay/candidate.ts');
+      const cd = await mod('widgets/replay-viewer/model/candidate.ts');
       const { readFileSync } = await import('node:fs');
       let bytes;
       if (job.small) {
@@ -405,10 +405,10 @@ test.beforeEach(async ({ page, browser }, testInfo) => {
   if (testInfo.project.name === 'firefox') testInfo.annotations.push({ type: 'firefox-kind', description: firefoxKind(process.env.PEAKET_FIREFOX) });
   // Vite가 처음 apache-arrow를 가져올 때 의존성을 다시 묶으면 HTML 화면이 다시 읽힌다(계획 §16.7 위험 1, F-04-9 §17.10 5).
   // 갱신 클라이언트가 없는 원본 모듈 문서에서 해독·쓰기 모듈을 먼저 가져와 데운다
-  await page.goto('/src/lib/forensics/prng.ts');
+  await page.goto('/src/features/scenario/model/prng.ts');
   await page.evaluate(async () => {
-    await import('/src/lib/forensics/replay-file.ts');
-    await import('/src/lib/replay/arrow-ipc.ts');
+    await import('/src/features/scenario/model/replay-file.ts');
+    await import('/src/entities/replay/model/arrow-ipc.ts');
   });
 });
 

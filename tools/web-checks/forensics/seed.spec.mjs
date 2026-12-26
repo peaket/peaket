@@ -22,8 +22,8 @@ const CASES = [
 function nodeBaseline() {
   const script = `
     import { createHash } from 'node:crypto';
-    const rf = await import(new URL('./src/lib/forensics/replay-file.ts', ${JSON.stringify(FORENSICS_URL.href)}));
-    const sc = await import(new URL('./src/lib/forensics/scenario.ts', ${JSON.stringify(FORENSICS_URL.href)}));
+    const rf = await import(new URL('./src/features/scenario/model/replay-file.ts', ${JSON.stringify(FORENSICS_URL.href)}));
+    const sc = await import(new URL('./src/features/scenario/model/scenario.ts', ${JSON.stringify(FORENSICS_URL.href)}));
     const cases = ${JSON.stringify(CASES)};
     const out = [];
     for (const c of cases) {
@@ -62,10 +62,10 @@ test('FX-T1 ⑩ 세 엔진(Chromium·WebKit·Firefox)에서 프리셋 셋과 다
 
   // Vite 개발 서버가 HTML 화면에 넣는 갱신 클라이언트가 없는 문서(원본 모듈 하나)에서 가져온다. 처음 실행 때 Vite가
   // 의존성(apache-arrow)을 새로 묶으면 HTML 화면은 다시 읽혀 실행 문맥이 사라진다(2026-12-04 이 PC 첫 실행에서 봄).
-  await page.goto('/src/lib/forensics/prng.ts');
+  await page.goto('/src/features/scenario/model/prng.ts');
   const inPage = await page.evaluate(async (cases) => {
-    const rf = await import('/src/lib/forensics/replay-file.ts');
-    const sc = await import('/src/lib/forensics/scenario.ts');
+    const rf = await import('/src/features/scenario/model/replay-file.ts');
+    const sc = await import('/src/features/scenario/model/scenario.ts');
     const text = (bytes) => String.fromCharCode(...bytes);
     const out = [];
     for (const c of cases) {
