@@ -3,11 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('UI-01 SCR-070 운영 경로는 실제 조사 API를 부르고 목업을 가져오지 않는다', () => {
-  const page = read('./ConnectedPage.tsx');
+  const page = pageSource(new URL('../', import.meta.url));
   const queries = read('../model/investigation-queries.ts');
   for (const name of ['getOpsEventFraudOverview', 'listOpsFraudClusters', 'listOpsFraudCases', 'createOpsFraudCase', 'createOpsEventFraudClusterRun', 'listOpsExternalPosts', 'createOpsExternalPost']) {
     assert.match(page + queries, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
@@ -48,7 +49,7 @@ test('UI-01 SCR-070 보드 미리보기는 __PREVIEW__와 ?state=에만 남는�
 });
 
 test('FX-T19 ⑩ [ASVS v5.0.0-3.5.3] 게시물 등록은 multipart POST 하나로 보내고 주소를 링크로 만들지 않는다', () => {
-  const page = read('./ConnectedPage.tsx');
+  const page = pageSource(new URL('../', import.meta.url));
   assert.match(page, /createOpsExternalPost\(/);
   assert.match(page, /FormData/);
   assert.match(page, /externalPostFormData\(/);
@@ -57,7 +58,7 @@ test('FX-T19 ⑩ [ASVS v5.0.0-3.5.3] 게시물 등록은 multipart POST 하나�
 });
 
 test('CIFIX ⑤ F-04-15 LCH-310 캡처 미리보기는 createImageBitmap으로 읽어 비트맵 크기의 canvas에 그리고, 고른 파일의 주소를 img src나 .src에 넣지 않는다(CodeQL js/xss-through-dom)', () => {
-  const page = read('./ConnectedPage.tsx');
+  const page = pageSource(new URL('../', import.meta.url));
   // ⓐ 고른 이미지 파일을 비트맵으로 읽고 canvas에 그린다
   assert.match(page, /createImageBitmap\(/, 'ⓐ createImageBitmap 호출이 없다');
   assert.match(page, /\.drawImage\(|\.transferFromImageBitmap\(/, 'ⓐ canvas에 그리는 호출이 없다');
