@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, test } from 'vitest';
 import { OPERATIONS } from '../src/gen/operations';
+import { FAN_OPERATIONS } from '../src/gen/operations-fan';
+import { OPS_OPERATIONS } from '../src/gen/operations-ops';
+import { PARTNER_OPERATIONS } from '../src/gen/operations-partner';
 import { PROBLEM_TYPES } from '../src/gen/problem-types';
 import { T0_TEXT_PLAIN_OPERATIONS } from '../src/client';
 import type { ApprovalRequest } from '../src/gen/model/approvalRequest';
@@ -155,4 +158,31 @@ test('F-06-3 S2a 생성 타입 ApprovalRequest는 payeeDigest를 문자열·null
   // 구현이 계약과 생성물을 맞추면 이 대입이 그대로 통과한다. 런타임에는 타입이 지워지므로 이 시험은 초록불이다.
   const values: ApprovalRequest['payeeDigest'][] = ['a'.repeat(64), null, undefined];
   expect(values).toEqual(['a'.repeat(64), null, undefined]);
+});
+
+// 앱은 자기 표만 꽂는다(setOrvalClient). 그 앱이 쓰는 생성 함수가 표에 없으면 실행 중에야 '계약에 없는 작업'으로 끝나므로 여기서 먼저 막는다
+describe('BAS-041 앱별 작업 표', () => {
+  test.each([
+    ['소비자 웹', FAN_OPERATIONS, ['api', 'queue', 'queue-files', 'www', 'staff'], ['createOpsReviewModeration'], ['catalog', 'identity', 'orders', 'queue', 'reviews', 'seats', 'shop', 'support', 'tickets']],
+    ['관제', OPS_OPERATIONS, ['ops-api'], [], ['ops', 'investigations']],
+    ['파트너', PARTNER_OPERATIONS, ['partner-api'], [], ['partner', 'webhooks']],
+  ] as [string, Record<string, unknown>, string[], string[], string[]][])('%s 표는 전체 표에서 그 앱 호스트의 작업을 빠짐없이 담고, 그 앱이 쓰는 생성 함수도 모두 담는다', (_app, table, hosts, also, tags) => {
+    expect(table).toEqual(Object.fromEntries(Object.entries(OPERATIONS).filter(([id, o]) => hosts.includes(o.host) || also.includes(id))));
+    for (const tag of tags) {
+      const src = readFileSync(new URL(`../src/gen/endpoints/${tag}/${tag}.ts`, import.meta.url), 'utf8');
+      const called = [...src.matchAll(/^export const (\w+) = async/gm)].map((m) => m[1]!);
+      expect(called.length).toBeGreaterThan(0);
+      expect(called.filter((id) => !(id in table))).toEqual([]);
+    }
+  });
+
+  test('앱의 원본은 전체 표(OPERATIONS)를 가져오지 않는다', () => {
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+    const bad = ['web', 'partner', 'console-host'].flatMap((app) => files(join(ROOT, 'apps', app, 'src'))).filter((f) => {
+      const src = readFileSync(f, 'utf8');
+      // 정적 가져오기와 늦은 가져오기 둘 다 본다. 형만 가져오는 import type은 묶음에 들지 않는다
+      return [...src.matchAll(/import \{([^}]*)\} from '@peaket\/api-client'/g), ...src.matchAll(/\{([^{}]*)\}[^=;]*=\s*await (?:Promise\.all\(\[\s*)?import\('@peaket\/api-client'\)/g)].some((m) => /(?<![A-Z_]|: |as )OPERATIONS\b/.test(m[1]!));
+    });
+    expect(bad).toEqual([]);
+  });
 });

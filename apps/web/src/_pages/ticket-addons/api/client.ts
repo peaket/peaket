@@ -1,7 +1,7 @@
 // SCR-013 ③ 티켓 연동 부가 상품의 브라우저 호출(openapi getTicket·listShopProducts·listTicketAddons·getShopProduct·createTicketAddon·createShopOrderPayment).
 // 생성 호출 함수 대신 shared/api의 클라이언트에 OPERATIONS를 넘겨 401 갱신·시간 한도·멱등 키를 한 곳에서 탄다.
 // 화면은 이 모듈을 누를 때 늦게 가져온다(첫 화면 JS 예산, docs/frontend.md §5.8).
-import { OPERATIONS } from '@peaket/api-client';
+import { FAN_OPERATIONS as OPERATIONS } from '@peaket/api-client';
 import type { CreateTicketAddon201, ShopProduct, ShopProductPage, Ticket, TicketAddonPage } from '@peaket/api-client/model';
 import type { WindowAttempt } from '@/entities/payment/browser';
 import { toProductDetail, toProductView, type ShopProductDetailView } from '@/entities/product';

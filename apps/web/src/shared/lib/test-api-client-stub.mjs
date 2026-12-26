@@ -21,6 +21,7 @@ export class PurchaseKeyError extends Error {
 }
 const op = (operationId) => ({ operationId });
 export const OPERATIONS = new Proxy({}, { get: (_t, k) => op(String(k)) });
+export const FAN_OPERATIONS = OPERATIONS;
 
 // 기다림 셈은 옮겨 적지 않고 진짜 원본(packages/api-client/src/retry.ts)을 읽는다. 생성자 인자 속성이 있어 transform으로 바꾼다(console-host의 live.test.resolve.mjs와 같은 까닭)
 const retrySource = readFileSync(new URL('../../../../../packages/api-client/src/retry.ts', import.meta.url), 'utf8');

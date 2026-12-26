@@ -28,19 +28,19 @@ afterEach(() => setOrvalClient(undefined));
 
 describe('matchOperation', () => {
   test('메서드와 주소로 작업 이름과 경로 변수를 찾는다(경로 변수는 풀어 넘긴다)', () => {
-    expect(matchOperation('POST', '/v1/events/evt-1/holds')).toMatchObject({ op: { operationId: 'createEventHold' }, params: { eventId: 'evt-1' } });
-    expect(matchOperation('GET', '/v1/queues/e1/segment-states/3.json')).toMatchObject({ op: { operationId: 'getQueueSegmentState' }, params: { eventId: 'e1', segment: '3' } });
-    expect(matchOperation('DELETE', '/v1/queues/e1/entries/me')?.op.operationId).toBe('deleteMyQueueEntry');
-    expect(matchOperation('GET', '/v1/events/e%2F1')?.params).toEqual({ eventId: 'e/1' });
-    expect(matchOperation('PATCH', '/v1/events/evt-1/holds')).toBeUndefined();
-    expect(matchOperation('GET', '/v1/nope')).toBeUndefined();
+    expect(matchOperation('POST', '/v1/events/evt-1/holds', OPERATIONS)).toMatchObject({ op: { operationId: 'createEventHold' }, params: { eventId: 'evt-1' } });
+    expect(matchOperation('GET', '/v1/queues/e1/segment-states/3.json', OPERATIONS)).toMatchObject({ op: { operationId: 'getQueueSegmentState' }, params: { eventId: 'e1', segment: '3' } });
+    expect(matchOperation('DELETE', '/v1/queues/e1/entries/me', OPERATIONS)?.op.operationId).toBe('deleteMyQueueEntry');
+    expect(matchOperation('GET', '/v1/events/e%2F1', OPERATIONS)?.params).toEqual({ eventId: 'e/1' });
+    expect(matchOperation('PATCH', '/v1/events/evt-1/holds', OPERATIONS)).toBeUndefined();
+    expect(matchOperation('GET', '/v1/nope', OPERATIONS)).toBeUndefined();
   });
 });
 
 describe('orvalFetch', () => {
   test('작업을 찾아 같은 실행 정책으로 보내고 { data, status, headers }를 돌려준다', async () => {
     const f = fakeFetch([json(201, { reviewId: 'r1' }, { etag: '"3"' })]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     const r = await orvalFetch<{ data: unknown; status: number; headers: Headers }>('/v1/events/evt-1/reviews', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': '0190f3a1-7c2e-4a00-8000-000000000001', 'X-Peaket-Note': '7' },
@@ -59,7 +59,7 @@ describe('orvalFetch', () => {
 
   test('여러 값 쿼리는 계약대로 쉼표로 묶고 대기 상태 파일은 no-store·쿠키 없이 보낸다', async () => {
     const f = fakeFetch([json(200, { ok: 1 }), json(200, {})]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     await orvalFetch('/v1/search?q=%EA%B3%B5%EC%97%B0&genre=a&genre=b', { method: 'GET' });
     expect(f.calls[0]!.url).toBe('https://api.peaket.example/v1/search?q=%EA%B3%B5%EC%97%B0&genre=a%2Cb');
     await orvalFetch('/v1/queues/e1/segment-states/0.json', { method: 'GET' });
@@ -68,14 +68,14 @@ describe('orvalFetch', () => {
 
   test('구매 세션 쓰기는 생성 함수로 부르지 않는다(시도마다 서명해야 해서 client.send에 purchase를 넘겨 부른다, ADR-0221 결정 5)', async () => {
     const f = fakeFetch([json(201, { holdId: 'h1' })]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     await expect(orvalFetch('/v1/events/evt-1/holds', { method: 'POST', headers: { 'X-Purchase-Seq': '7', 'X-Purchase-Mac': 'm' }, body: JSON.stringify({ seatIds: ['A01'] }) })).rejects.toThrow(/구매 세션 쓰기/);
     expect(f.calls).toHaveLength(0);
   });
 
   test('T=0 두 호출은 text/plain으로 보내고 safelisted가 아닌 머리를 붙이지 않는다(FE-T3)', async () => {
     const f = fakeFetch([json(201, { ticket: 't' })]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     await orvalFetch('/v1/queues/e1/entries', { method: 'POST', headers: { 'Content-Type': 'application/json', traceparent: 'x' }, body: JSON.stringify({ preverifyToken: 'p' }) });
     const h = new Headers(f.calls[0]!.init.headers);
     expect(h.get('content-type')).toBe('text/plain;charset=UTF-8');
@@ -84,7 +84,7 @@ describe('orvalFetch', () => {
 
   test('올리기(multipart)는 FormData를 한 번 바이트로 만들어 그 경계와 함께 보낸다', async () => {
     const f = fakeFetch([json(201, { imageId: 'i' })]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     const form = new FormData();
     form.append('file', new Blob(['x']), 'a.png');
     await orvalFetch('/v1/review-images', { method: 'POST', headers: { 'Content-Type': 'multipart/form-data' }, body: form });
@@ -96,7 +96,7 @@ describe('orvalFetch', () => {
 
   test('모르는 주소나 클라이언트가 없으면 보내지 않고 거절한다', async () => {
     await expect(orvalFetch('/v1/events/e1/holds', { method: 'POST' })).rejects.toThrow(/setOrvalClient/);
-    setOrvalClient(createApiClient({ fetch: fakeFetch([]).fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: fakeFetch([]).fetch, baseUrls: BASES }), OPERATIONS);
     await expect(orvalFetch('/v1/nope', { method: 'GET' })).rejects.toThrow(/계약에 없는/);
   });
 });
@@ -121,7 +121,7 @@ describe('동시 수정(If-Match·412, docs/api/guidelines.md §12, 기술 검�
 
   test('orvalFetch는 화면이 준 If-Match 머리를 판으로 넘긴다', async () => {
     const f = fakeFetch([json(200, { version: 8 }, { etag: '"8"' })]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     await orvalFetch('/v1/ops/home-layout', { method: 'PUT', headers: { 'If-Match': '"7"', 'Content-Type': 'application/json' }, body: '{}' });
     expect(new Headers(f.calls[0]!.init.headers).get('if-match')).toBe('"7"');
   });
@@ -143,13 +143,13 @@ test('구매 경로 401은 type으로 가른다: 일련번호 재사용은 send�
 describe('새 맥락 리뷰 재현(BAS-041)', () => {
   test('높음: 경로 변수에 .. 이나 ? # 가 풀려 들어오면 다른 작업·호스트로 보내지 않고 거절한다', async () => {
     const f = fakeFetch([]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     for (const url of ['/v1/inquiries/../ops/admin-accounts', '/v1/inquiries/o1?x=1/messages', '/v1/inquiries/./x', '/v1/inquiries/a#b', '/v1/inquiries/a\b']) {
       await expect(orvalFetch(url, { method: 'GET' })).rejects.toThrow(TypeError);
     }
     // 부호화된 값(orval urlEncodeParameters)은 풀어서 한 구간으로 넘긴다
     const ok = fakeFetch([json(200, {})]);
-    setOrvalClient(createApiClient({ fetch: ok.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: ok.fetch, baseUrls: BASES }), OPERATIONS);
     await orvalFetch(`/v1/inquiries/${encodeURIComponent('a?b')}`, { method: 'GET' });
     expect(ok.calls[0]!.url).toBe('https://api.peaket.example/v1/inquiries/a%3Fb');
     expect(f.calls).toEqual([]);
@@ -184,19 +184,19 @@ describe('새 맥락 리뷰 재현(BAS-041)', () => {
   });
 
   test('낮음: T=0 본문에 이미 JSON으로 만든 글자를 넘기면 두 번 감싸지 않고 거절한다', async () => {
-    setOrvalClient(createApiClient({ fetch: fakeFetch([]).fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: fakeFetch([]).fetch, baseUrls: BASES }), OPERATIONS);
     await expect(orvalFetch('/v1/queues/e1/entries', { method: 'POST', body: JSON.stringify(JSON.stringify({ preverifyToken: 'p' })) })).rejects.toThrow(/객체/);
   });
 
   test('낮음: SSE 흐름(text/event-stream)은 생성 함수로 부르지 않는다(EventSource로 연다)', async () => {
     expect(OPERATIONS.getOpsLive).toMatchObject({ sse: true });
-    setOrvalClient(createApiClient({ fetch: fakeFetch([]).fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: fakeFetch([]).fetch, baseUrls: BASES }), OPERATIONS);
     await expect(orvalFetch('/v1/ops/live', { method: 'GET' })).rejects.toThrow(/EventSource/);
   });
 
   test('낮음: 한 번에 보내는 수신 거부(form-urlencoded)는 URLSearchParams를 그대로 보낸다', async () => {
     const f = fakeFetch([json(200, {})]);
-    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
+    setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }), OPERATIONS);
     await orvalFetch('/v1/subscription-opt-outs/t1', { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) });
     expect(String(f.calls[0]!.init.body)).toBe('List-Unsubscribe=One-Click');
     expect(new Headers(f.calls[0]!.init.headers).get('content-type')).toBe('application/x-www-form-urlencoded;charset=UTF-8');

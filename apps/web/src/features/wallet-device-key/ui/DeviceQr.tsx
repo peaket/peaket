@@ -90,7 +90,7 @@ const tabStore: TabStorageLike = {
 
 /** 재인증할 소셜 제공자(지금 계정에 연결된 첫 수단). 읽지 못하면 undefined */
 async function linkedProvider(): Promise<string | undefined> {
-  const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
+  const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
   const client = api.browserApiClient();
   if (!client) return undefined;
   const r = await api.withFanRefresh(() => client.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));

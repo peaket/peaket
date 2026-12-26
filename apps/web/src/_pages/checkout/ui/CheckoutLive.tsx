@@ -180,7 +180,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     void (async () => {
       await nextTask();
       if (!live) return;
-      const [{ ApiError, OPERATIONS }, api, { getEvent }, { startPurchasePresence }] = await Promise.all([import('@peaket/api-client'), import('@/shared/api'), import('@peaket/api-client/endpoints/catalog'), import('@/features/purchase-session/presence')]);
+      const [{ ApiError, FAN_OPERATIONS: OPERATIONS }, api, { getEvent }, { startPurchasePresence }] = await Promise.all([import('@peaket/api-client'), import('@/shared/api'), import('@peaket/api-client/endpoints/catalog'), import('@/features/purchase-session/presence')]);
       const client = api.browserApiClient();
       if (!client) return live && setPhase('failed');
       const read = () => client.send<HoldView>(OPERATIONS.getHold, { params: { holdId: refs.holdId }, headers: { 'X-Admission-Token': refs.admission.admissionToken }, signal: abort.signal });
@@ -327,7 +327,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     if (!adm) return Promise.resolve();
     return (async () => {
       try {
-        const [{ OPERATIONS }, { openPurchaseSession }, api] = await Promise.all([
+        const [{ FAN_OPERATIONS: OPERATIONS }, { openPurchaseSession }, api] = await Promise.all([
           import('@peaket/api-client'),
           import('@peaket/api-client/purchase'),
           import('@/shared/api'),
@@ -808,7 +808,7 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
     }
     setBusy(true);
     try {
-      const [{ ApiError, OPERATIONS }, { PurchaseKeyError, openPurchaseSession }, api, { sendOrder }] = await Promise.all([
+      const [{ ApiError, FAN_OPERATIONS: OPERATIONS }, { PurchaseKeyError, openPurchaseSession }, api, { sendOrder }] = await Promise.all([
         import('@peaket/api-client'),
         import('@peaket/api-client/purchase'),
         import('@/shared/api'),

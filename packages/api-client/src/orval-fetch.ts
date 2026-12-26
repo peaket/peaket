@@ -1,9 +1,8 @@
 // orval이 만든 호출 함수·훅이 부르는 사용자 함수(docs/frontend.md §2.2 '생성물'·§4.1, BUILD_ORDER BAS-041).
-// orval은 경로 변수를 채운 주소와 RequestInit(본문은 JSON 글자)을 넘긴다. 메서드와 주소로 계약의 작업을 찾아(src/gen/operations.ts)
+// orval은 경로 변수를 채운 주소와 RequestInit(본문은 JSON 글자)을 넘긴다. 메서드와 주소로 앱이 꽂은 작업 표(src/gen/operations*.ts)에서 작업을 찾아
 // api-client 실행 정책(호스트·자격 증명·T=0·멱등 키·If-Match·시간 초과·자동 재시도·오류 모양)으로 보내고 { data, status, headers }를 돌려준다.
 import type { ApiClient, Operation } from './client';
 import type { ApiError } from './error';
-import { OPERATIONS } from './gen/operations';
 
 /** 생성 훅의 오류 형. orval이 이 이름을 찾아 쓴다(던지는 값은 언제나 ApiError다, 확장 칸은 extensions) */
 export type ErrorType<_E = unknown> = ApiError;
@@ -13,9 +12,20 @@ export type BodyType<B> = B;
 type Described = Operation & { operationId: string };
 let client: ApiClient | undefined;
 
-/** 화면 앱이 시작할 때 한 번 부른다(호스트별 기본 주소가 든 클라이언트). undefined는 시험에서 끊을 때 */
-export function setOrvalClient(c: ApiClient | undefined): void {
+let operationsInUse: Record<string, Described> | undefined;
+let rowsInUse: ReturnType<typeof compile> | undefined;
+
+/**
+ * 화면 앱이 시작할 때 한 번 부른다(호스트별 기본 주소가 든 클라이언트와 그 앱이 부르는 작업 표). undefined는 시험에서 끊을 때.
+ * 표를 앱이 넘기는 까닭: 여기서 전체 표를 가져오면 콘솔의 첫 화면이 다른 호스트의 작업까지 싣는다(docs/frontend.md §5.8)
+ */
+export function setOrvalClient(c: ApiClient, operations: Record<string, Described>): void;
+export function setOrvalClient(c: undefined): void;
+export function setOrvalClient(c: ApiClient | undefined, operations?: Record<string, Described>): void {
   client = c;
+  if (operations === operationsInUse) return;
+  operationsInUse = operations;
+  rowsInUse = undefined;
 }
 
 // 고정 글자가 많은(변수가 적은) 틀을 먼저 본다(/entries/me와 /entries/{id}). 같은 주소에 맞는 틀이 겹치면 생성기가 막는다
@@ -31,12 +41,12 @@ function compile(operations: Record<string, Described>) {
   }).sort((a, b) => a.names.length - b.names.length);
 }
 
-// 생성 함수를 쓰지 않는 앱의 묶음에서 전체 표가 빠지게 부수 효과 없는 호출로 표시한다
-const TABLE = /* @__PURE__ */ compile(OPERATIONS as Record<string, Described>);
+type Match = { op: Described; params: Record<string, string> } | undefined;
 
-/** 메서드와 경로(쿼리 없음)로 작업과 경로 변수를 찾는다. 경로 변수는 퍼센트 부호를 풀어 넘긴다(api-client가 다시 부호화한다) */
-export function matchOperation(method: string, pathname: string, operations?: Record<string, Described>): { op: Described; params: Record<string, string> } | undefined {
-  const rows = operations ? compile(operations) : TABLE;
+/** 메서드와 경로(쿼리 없음)로 표에서 작업과 경로 변수를 찾는다. 경로 변수는 퍼센트 부호를 풀어 넘긴다(api-client가 다시 부호화한다) */
+export const matchOperation = (method: string, pathname: string, operations: Record<string, Described>): Match => matchRow(method, pathname, compile(operations));
+
+function matchRow(method: string, pathname: string, rows: ReturnType<typeof compile>): Match {
   for (const r of rows) {
     if (r.method !== method.toUpperCase()) continue;
     const m = r.re.exec(pathname);
@@ -63,14 +73,14 @@ function headerRecord(h: HeadersInit | undefined): Record<string, string> {
 }
 
 export async function orvalFetch<T>(url: string, init: RequestInit): Promise<T> {
-  if (!client) throw new TypeError('api-client가 없다: 앱 시작 때 setOrvalClient(createApiClient(…))를 부른다');
+  if (!client || !operationsInUse) throw new TypeError('api-client가 없다: 앱 시작 때 setOrvalClient(createApiClient(…), 작업 표)를 부른다');
   const method = (init.method ?? 'GET').toUpperCase();
   // 주소 해석이 경로를 바꾸면(.. · . 구간 정리, 역슬래시, 조각 #) 다른 작업·호스트로 새지 않게 보내지 않는다(새 맥락 리뷰, BAS-041).
   // orval은 경로 변수를 부호화해 넣으므로(urlEncodeParameters) 생성 함수의 주소에서는 바뀌지 않는다
   const raw = url.split('?')[0]!;
   const u = new URL(url, 'http://orval.invalid');
   if (url.includes('#') || raw.includes('\\') || u.pathname !== raw) throw new TypeError(`경로가 해석 중에 바뀌는 주소는 보내지 않는다: ${method} ${raw}`);
-  const hit = matchOperation(method, u.pathname);
+  const hit = matchRow(method, u.pathname, (rowsInUse ??= compile(operationsInUse)));
   if (!hit) throw new TypeError(`계약에 없는 작업이다: ${method} ${u.pathname}`);
   if (hit.op.sse) throw new TypeError(`SSE 흐름은 생성 함수로 부르지 않고 EventSource로 연다: ${method} ${u.pathname}`);
   // 구매 세션 쓰기는 시도마다 일련번호·MAC을 새로 만들어야 해서 생성 함수(머리를 한 번 만든다)로 보내지 않는다(ADR-0221 결정 5)

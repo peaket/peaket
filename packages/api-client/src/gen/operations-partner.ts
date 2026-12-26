@@ -3,7 +3,7 @@
 import type { Operation } from '../client';
 import type { OperationId } from './operations';
 
-/** 파트너 콘솔(호스트 partner-api)의 작업 서술 표. OPERATIONS의 일부다 */
+/** 파트너 콘솔의 작업 서술 표(호스트 partner-api). OPERATIONS의 일부다 */
 export const PARTNER_OPERATIONS = {
   createPartnerAuthAccessToken: {operationId: "createPartnerAuthAccessToken",method: "POST",path: "/v1/partner/auth/access-tokens",host: "partner-api",kind: "write",cookie: true},
   createPartnerAuthInvitationAcceptance: {operationId: "createPartnerAuthInvitationAcceptance",method: "POST",path: "/v1/partner/auth/invitation-acceptances",host: "partner-api",kind: "write",cookie: false},

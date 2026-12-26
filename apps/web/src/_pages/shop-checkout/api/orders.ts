@@ -1,7 +1,7 @@
 // 굿즈 주문·결제의 브라우저 호출(SCR-015, docs/frontend.md §6.2 30번).
 // 생성 호출 함수 대신 shared/api의 클라이언트에 OPERATIONS를 넘겨 멱등 키·401 갱신·시간 한도를 한 곳에서 탄다.
 // 화면은 이 모듈을 누를 때 늦게 가져온다(첫 화면 JS 예산).
-import { ApiError, OPERATIONS } from '@peaket/api-client';
+import { ApiError, FAN_OPERATIONS as OPERATIONS } from '@peaket/api-client';
 import { browserApiClient, withFanRefresh } from '@/shared/api';
 import type { ShopProductDetailView } from '@/entities/product/model';
 import { toProductDetail } from '@/entities/product';

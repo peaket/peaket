@@ -1,7 +1,7 @@
 'use client';
 // 구매 세션 화면 프레즌스(서명된 PUT /v1/events/{eventId}/purchase-session, 본문 {visible}).
 // 하트비트 주기와 서버 유예는 서로 다른 값이며, 이 모듈은 브라우저 타이머로 세션을 끝내지 않는다.
-import { ApiError, OPERATIONS, type ApiClient, type Operation } from '@peaket/api-client';
+import { ApiError, FAN_OPERATIONS as OPERATIONS, type ApiClient, type Operation } from '@peaket/api-client';
 import { PurchaseKeyError, type PurchaseSigner } from '@peaket/api-client/purchase';
 import { startPresenceController, type PresenceDoc, type PresenceHandle, type PresenceSendResult, type PresenceWin } from './controller';
 

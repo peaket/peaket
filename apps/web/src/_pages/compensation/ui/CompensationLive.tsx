@@ -104,7 +104,7 @@ function Compensation({ compensationId }: CompensationProps) {
     setError(null);
     setNotice(null);
     try {
-      const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
+      const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
       const sender = api.browserApiClient();
       if (!sender) throw new Error('no-client');
       const r = await api.withFanRefresh(() => sender.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
@@ -138,7 +138,7 @@ function Compensation({ compensationId }: CompensationProps) {
       setError(null);
       setNotice(null);
       try {
-        const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
+        const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
         const sender = api.browserApiClient();
         if (!sender) throw new Error('no-client');
         keyRef.current ??= crypto.randomUUID();

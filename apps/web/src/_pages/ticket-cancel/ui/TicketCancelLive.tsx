@@ -131,7 +131,7 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
       setError(null);
       setAccountError(null);
       try {
-        const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
+        const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
         const sender = api.browserApiClient();
         if (!sender) throw new Error('no-client');
         // 같은 본문이면 같은 키, 계좌를 더한 새 본문이면 새 키다(frontend §4.1 '멱등키')
@@ -190,7 +190,7 @@ function TicketCancel({ ticketId }: TicketCancelProps) {
       setError(null);
       setNotice(null);
       try {
-        const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
+        const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
         const sender = api.browserApiClient();
         if (!sender) throw new Error('no-client');
         const r = await api.withFanRefresh(() => sender.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));

@@ -120,7 +120,7 @@ function timeText(ms: number): string {
 
 /** 재인증에 쓸 지금 계정의 소셜 제공자 하나. 없으면 undefined */
 async function linkedProvider(): Promise<string | undefined> {
-  const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
+  const [{ FAN_OPERATIONS: OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
   const client = api.browserApiClient();
   if (!client) return undefined;
   const r = await api.withFanRefresh(() => client.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));

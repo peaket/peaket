@@ -1,7 +1,7 @@
 // 결제가 실패한 홀드로 다시 주문할 때(소유자 결정 2026-12-25 마3, docs/features/payment.md §2 '같은 홀드의 두 주문').
 // 홀드 하나에는 주문이 하나뿐이라 남은 좌석으로 다시 주문하면 409 hold-already-ordered다. 그 주문이 이미 끝났으면(실패·만료·보상)
 // 이어 갈 수 없다. 남은 홀드를 풀고 좌석을 다시 고르게 한다. 풀지 않으면 좌석 화면이 같은 홀드를 이어 써 또 409가 난다.
-import { OPERATIONS, type ApiResponse, type Operation } from '@peaket/api-client';
+import { FAN_OPERATIONS as OPERATIONS, type ApiResponse, type Operation } from '@peaket/api-client';
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
 
 interface Sender {

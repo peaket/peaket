@@ -1,6 +1,6 @@
 // 결제 시도·접수의 보내기(SCR-011, docs/frontend.md §5.3). 주소 `/v1/orders/{orderId}/payments`·`payment-acceptance`에는
 // 회차가 없어, 팬 웹이 아는 회차 ID를 `x-peaket-event-id` 머리로 싣는다(IR-17). 게이트웨이 접근 로그가 이 머리를 `eventId`로 옮긴다.
-import { OPERATIONS, type ApiResponse, type Operation } from '@peaket/api-client';
+import { FAN_OPERATIONS as OPERATIONS, type ApiResponse, type Operation } from '@peaket/api-client';
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
 
 /** 결제 요청에 회차 ID를 싣는다 */

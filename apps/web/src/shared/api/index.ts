@@ -7,7 +7,7 @@
 //   주소는 PEAKET_API_ORIGIN(앱 서버가 gw-fan을 부르는 주소). 없으면 부르지 않고 빈 피드로 그린다. 빌드가 아닌 실행 중에 없으면 경고를 남긴다(배포 설정 누락).
 // - 브라우저: 개인 값(찜·알림)을 부른다. 팬 API는 NEXT_PUBLIC_API_ORIGIN(ORIGINS.api), 같은 출처 정적 파일(www)은 지금 출처다.
 //   팬 요청이 401이면 토큰을 한 번 갱신하고 다시 보낸다(§4.1 '401', withFanRefresh).
-import { createApiClient, setOrvalClient, type ApiClient } from '@peaket/api-client';
+import { createApiClient, FAN_OPERATIONS as OPERATIONS, setOrvalClient, type ApiClient } from '@peaket/api-client';
 import { ORIGINS } from '@/shared/config/origins';
 import { refreshLock } from '@/shared/lib/refresh-lock';
 import { refreshOnce, type RefreshResult } from '@/shared/lib/token-refresh';
@@ -34,7 +34,7 @@ export function ensureServerApi(): boolean {
     return false;
   }
   if (!serverReady) {
-    setOrvalClient(createApiClient({ baseUrls: { api } }));
+    setOrvalClient(createApiClient({ baseUrls: { api } }), OPERATIONS);
     serverReady = true;
   }
   return true;
@@ -46,7 +46,7 @@ export function ensureBrowserApi(): boolean {
   if (!browserClient) {
     const hosts = { api: ORIGINS.api, queue: ORIGINS.queue, 'queue-files': ORIGINS.queueFiles, 'ops-api': ORIGINS.opsApi, www: window.location.origin };
     browserClient = createApiClient({ baseUrls: Object.fromEntries(Object.entries(hosts).filter(([, v]) => v)) });
-    setOrvalClient(browserClient);
+    setOrvalClient(browserClient, OPERATIONS);
   }
   return true;
 }

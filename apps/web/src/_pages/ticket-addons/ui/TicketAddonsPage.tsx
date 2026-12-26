@@ -2,7 +2,7 @@
 // 실제 경로: 티켓 ID로 티켓 상세를 읽어(보유 확인) 이 회차 상품(listShopProducts?linkedEventId) + 이미 산 이용권(listTicketAddons)을
 // 브라우저에서 읽고, 주문은 createTicketAddon → 공통 결제창(entities/payment)으로 잇는다(TicketAddonsLive).
 // ?state=가 있거나 목업 티켓 ID(tkt-…)면 퍼블리싱 보드(TicketAddonsPreview, 목업)를 그대로 보인다. 실제 티켓 ID(UUID)만 서버 API 화면이다.
-import { OPERATIONS } from '@peaket/api-client';
+import { FAN_OPERATIONS as OPERATIONS } from '@peaket/api-client';
 import { resolvePreviewTheme } from '@peaket/ds/Preview';
 import { SCR015_ADDON_STATES } from '@/shared/config/screens.booking';
 import type { PageProps } from '@/shared/lib/page-props';

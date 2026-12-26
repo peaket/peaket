@@ -1,5 +1,5 @@
 // 결제 결과의 실행부(docs/frontend.md §3.6, ADR-0230). 롱 폴링으로 결제 상태를 묻고 결과를 기계에 넣는다. 화면에서 늦게 가져온다(첫 JS 예산, §5.8).
-import { ApiError, OPERATIONS, parseRetryAfter, type ApiClient, type Operation } from '@peaket/api-client';
+import { ApiError, FAN_OPERATIONS as OPERATIONS, parseRetryAfter, type ApiClient, type Operation } from '@peaket/api-client';
 import { createActor } from 'xstate';
 import { FINISHED, nextPollMs, resultMachine, statusOutcome, type PayStatus, type VirtualAccount } from './result-machine';
 

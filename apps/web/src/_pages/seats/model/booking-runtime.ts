@@ -1,5 +1,5 @@
 // 좌석 고르기·홀드의 실행부(docs/frontend.md §3.6·§4.2.2, ADR-0225). 예매 흐름 기계에 서명한 요청의 결과를 넣고 지도 선택과 맞춘다. 화면에서 늦게 가져온다(첫 JS 예산, §5.8).
-import { ApiError, OPERATIONS, retryDelayMs, type ApiClient, type Operation } from '@peaket/api-client';
+import { ApiError, FAN_OPERATIONS as OPERATIONS, retryDelayMs, type ApiClient, type Operation } from '@peaket/api-client';
 import { PurchaseKeyError, type PurchaseSigner } from '@peaket/api-client/purchase';
 import { createActor } from 'xstate';
 import { behaviorForHold, bookingMachine, holdIdempotencyKey, holdOutcome, type BookingEvent, type BookingNotice, type FirstHoldBehavior, type SeatPick } from './booking-machine';
