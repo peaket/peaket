@@ -64,6 +64,7 @@ interface WorldOptions {
   limit?: number;
   saleEndsAtMs?: number;
   salePolicy?: readonly SalePolicyRule[];
+  seatAssignment?: 'PICK' | 'AUTO';
   /** 홀드 수명 연산이 답하기 바로 전에 부른다(그사이 시간이 흐르게 할 때) */
   onCall?: (op: LifecycleOp, clock: FakeClock) => void;
   /** 구매 세션 저장소의 메서드를 부르기 바로 전에 부른다(그사이 다른 요청이 끼어들게 할 때). store는 감시하지 않는 저장소다 */
@@ -83,6 +84,7 @@ async function world(o: WorldOptions = {}) {
       tierPrices: { R: R_PRICE, S: S_PRICE },
       tierNames: { R: 'R석', S: 'S석' },
       ...(o.salePolicy ? { salePolicy: o.salePolicy } : {}),
+      ...(o.seatAssignment ? { seatAssignment: o.seatAssignment } : {}),
     },
     SEATS,
   );
@@ -625,6 +627,13 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   const graceOk: HoldGraceResult = { kind: 'OK', expiresAtMs: NOW + 9 * MIN, fencingToken: 11 };
   /** 연산에 넘긴 좌석 ID들(부른 차례대로) */
   const seatsPassed = (w: World, op: ListedAction['op']) => w.lifecycle.targets(op).map((t) => t.seats.map((x) => x.seatId));
+
+  test('S-T19 AM-11 자동 배정 회차의 홀드에는 좌석을 골라 더할 수 없고 Lua도 부르지 않는다. 빼기는 된다', async () => {
+    const w = await world({ seatAssignment: 'AUTO' });
+    expect(await code(w.uc.amend({ ...action, change: { add: ['A02'] }, lists: [] }))).toBe('PICK_NOT_FOR_EVENT');
+    expect(w.order()).not.toContain('amend');
+    expect(await code(w.uc.amend({ ...action, change: { remove: ['B01'] }, lists: [] }))).toBe('OK');
+  });
 
   test('FR-010 HL-04 ⑪ 바꾸기: 목록부터 다시 읽어 새 목록으로 다시 부르고, 답은 다시 셈한 최종 좌석·금액이다', async () => {
     const w = await world({ answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], amend: [{ kind: 'LIST_CHANGED' }, { kind: 'OK', expiresAtMs: NOW + 7 * MIN, fencingToken: 11 }] } });

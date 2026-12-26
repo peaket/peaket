@@ -313,6 +313,11 @@ export class HoldSeats {
       if (replayed) return replayed;
       throw refuse('SALE_ENDED', '판매 종료 뒤의 새 홀드다');
     }
+    if (config.seatAssignment === 'AUTO') {
+      const replayed = await replayOrRefuse();
+      if (replayed) return replayed;
+      throw refuse('PICK_NOT_FOR_EVENT', '자동 배정 회차에 좌석을 골라 보냈다');
+    }
 
     // 4′ 판매 정책 진입 판정(BAT-051, HOT-252): 등급·매수를 모르는 거친 거름. 정확한 판정은 좌석 확인 뒤 evaluateSalePolicy가 한다
     const lists = c.lists ?? [];
@@ -495,6 +500,11 @@ export class HoldSeats {
       const replayed = await replay(config);
       if (replayed) return replayed;
       throw refuse('SALE_ENDED', '판매 종료 뒤의 새 홀드다');
+    }
+    if (config.seatAssignment === 'PICK') {
+      const replayed = await replay(config);
+      if (replayed) return replayed;
+      throw refuse('AUTO_NOT_FOR_EVENT', '좌석을 직접 고르는 회차에 희망 조건을 보냈다');
     }
 
     // 4′ 판매 정책 진입 판정(BAT-051, HOT-252). 정확한 판정은 희망 등급별 evaluateSalePolicy가 한다
@@ -773,6 +783,8 @@ function holdOutcomeOf(err: unknown): HotPathOutcome {
     case 'STORE_UNAVAILABLE':
       return 'store_unavailable';
     case 'AUTO_NOT_SUPPORTED':
+    case 'AUTO_NOT_FOR_EVENT':
+    case 'PICK_NOT_FOR_EVENT':
     case 'AUTO_AND_SEATS':
     case 'AUTO_TIER_UNKNOWN':
     case 'SEATS_REQUIRED':

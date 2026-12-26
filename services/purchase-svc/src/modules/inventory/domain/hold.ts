@@ -54,6 +54,8 @@ export interface SeatRef {
   gateZone?: string;
   /** 휠체어석인가(판 파일의 선택 칸 wheelchair, BUILD_ORDER HOT-080). 없으면 보통 좌석이다 */
   wheelchair?: boolean;
+  /** 구역 안 바로 앞 자리(seatOffset − 1)와 나란히 붙어 있지 않다(줄이 바뀌거나 통로가 있다, seat-layout.ts seatGapsOf). 없으면 붙어 있다. 자동 배정의 연석만 본다 */
+  gapBefore?: true;
 }
 
 /**

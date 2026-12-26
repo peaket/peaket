@@ -357,6 +357,8 @@ export interface EventSeatConfig {
   salePolicy?: readonly SalePolicyRule[];
   /** 그 회차에 걸리는 규칙이 쓰는 명단 키 모두(입장 토큰 lst의 후보, core-svc event_sale_config의 eligLists) */
   eligLists?: readonly string[];
+  /** 좌석 배정 방식(POL-035, core-svc event_sale_config의 seatAssignment). 없으면 방식을 모르는 회차라 홀드 요청의 모양을 막지 않는다 */
+  seatAssignment?: 'PICK' | 'AUTO';
   /** 판매 설정 사본의 판(로그·진단용, core-svc event_sale_config.rev) */
   saleConfigRev?: number;
   /** 공연 제목(core event_sale_config.title, F-07-2 주문 내역 표시). 없으면 칸도 없다 */

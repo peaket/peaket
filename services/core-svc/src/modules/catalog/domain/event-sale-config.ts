@@ -41,6 +41,8 @@ export interface EventSaleConfig {
   commissionRateBp?: number;
   /** 입장 기록 마감 시각. 아직 마감 전이면 null */
   entryClosedAtMs?: number | null;
+  /** 좌석 배정 방식(POL-035). purchase-svc가 홀드 요청의 모양과 주문 기록에 쓴다. 옛 사본에는 없다 */
+  seatAssignment?: 'PICK' | 'AUTO';
   /** 게시한 좌석맵 판. 자동 배정 회차는 없다 */
   layoutVersion?: number;
   /** 결제사 묶음 이름과 승인 상한(초당 건수). 없으면 결제사 상한을 걸지 않는다 */
@@ -120,6 +122,7 @@ function configOf(productionId: string, promoterId: string, e: SaleEventRow, rul
     endsAtMs: e.endsAt.getTime(),
     entryClosedAtMs: e.entryClosedAt?.getTime() ?? null,
     ...(e.commissionRateBp !== undefined ? { commissionRateBp: e.commissionRateBp } : {}),
+    seatAssignment: e.seatAssignment,
     ...(e.seatAssignment !== 'AUTO' && facts.layoutVersion !== undefined ? { layoutVersion: facts.layoutVersion } : {}),
     ...(facts.pgKey !== undefined ? { pgKey: facts.pgKey } : {}),
     ...(facts.pgTps !== undefined ? { pgTps: facts.pgTps } : {}),

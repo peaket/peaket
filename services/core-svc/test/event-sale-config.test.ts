@@ -97,6 +97,14 @@ describe('회차 판매 설정 사본(LCH-080)', () => {
     expect('layoutVersion' in configs.find((c) => c.eventId === 'ev-auto')!).toBe(false);
   });
 
+  test('S-T19 AM-15 회차마다 좌석 배정 방식을 싣는다', () => {
+    const s = state({ events: [eventRow({ eventId: 'ev-pick' }), eventRow({ eventId: 'ev-auto', seatAssignment: 'AUTO' })] });
+    expect(buildEventSaleConfigs(s, new Map(), new Date()).map((c) => [c.eventId, c.seatAssignment])).toEqual([
+      ['ev-pick', 'PICK'],
+      ['ev-auto', 'AUTO'],
+    ]);
+  });
+
   test('RV-01 회차 판매 설정 사본은 공연 제목을 함께 실어 관제가 회차 제목을 보인다', () => {
     const [c] = buildEventSaleConfigs(state({ production: { ...state().production, title: 'LUMEN 콘서트 2026 서울' } }), new Map(), new Date());
     expect(c!.title).toBe('LUMEN 콘서트 2026 서울');

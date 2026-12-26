@@ -35,6 +35,7 @@ export interface SaleConfigSource {
         readonly entryOpensAtMs?: number;
         readonly virtualAccountAllowed?: boolean;
         readonly eventTitle?: string;
+        readonly seatAssignment?: 'PICK' | 'AUTO';
         readonly eventStartsAtMs?: number;
       }
     | undefined
@@ -68,6 +69,7 @@ export class SeatMapSaleConfigs implements SaleConfigs {
       ...(c.entryOpensAtMs !== undefined ? { entryOpensAtMs: c.entryOpensAtMs } : {}),
       ...(c.virtualAccountAllowed !== undefined ? { virtualAccountAllowed: c.virtualAccountAllowed } : {}),
       ...(c.eventTitle !== undefined ? { title: c.eventTitle } : {}),
+      ...(c.seatAssignment !== undefined ? { seatAssignment: c.seatAssignment } : {}),
       ...(c.eventStartsAtMs !== undefined ? { startsAtMs: c.eventStartsAtMs } : {}),
     };
   }

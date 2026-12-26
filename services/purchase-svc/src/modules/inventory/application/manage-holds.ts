@@ -238,6 +238,7 @@ export class ManageHolds {
     const needsPolicy = addIds.some((id) => !current.has(id));
     let limit = config.perAccountLimit;
     if (needsPolicy) {
+      if (config.seatAssignment === 'AUTO') throw new HoldError('PICK_NOT_FOR_EVENT', '자동 배정 회차의 홀드에 좌석을 골라 더할 수 없다');
       if (this.d.clock.now() >= config.saleEndsAtMs) throw new HoldError('SALE_ENDED', '판매 종료 뒤에는 좌석을 추가할 수 없다');
       const policy = this.#policy(target.eventId, config, finalSeats, c.lists ?? []);
       if (!policy.allowed) throw new HoldError('SALE_POLICY_DENIED', '판매 정책이 이 좌석 선택을 거부한다', { reason: policy.reason });

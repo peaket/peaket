@@ -117,6 +117,44 @@ const TIER_ID_MAX = 64;
 /** 게이트 구역 이름. 글이 아니거나 빈칸뿐이면 없는 것으로 본다(구역이 없어도 판은 읽는다) */
 const gateZoneOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
 
+/** 이웃한 좌석 사이가 그 구역 보통 간격의 이 배를 넘으면 통로로 본다 [가정] */
+const AISLE_RATIO = 1.5;
+
+/** 연석 판정에 쓰는 판 파일의 좌석 칸(모두 선택. 없거나 모양이 틀리면 그 비교를 하지 않는다) */
+interface SeatPlace {
+  seatOffset: number;
+  row?: unknown;
+  x?: unknown;
+  y?: unknown;
+}
+
+/**
+ * 구역 하나에서 바로 앞 자리와 나란히 붙어 있지 않은 자리의 seatOffset(자동 배정이 줄 끝과 다음 줄 처음, 통로 양쪽을 연석으로 주지 않게 한다).
+ * - 줄 이름(row)이 다르면 떨어진 자리다.
+ * - 같은 줄이면 두 좌석의 거리가 그 구역 보통 간격의 AISLE_RATIO배를 넘을 때 떨어진 자리다. 통로나 빼낸 좌석(기둥)이 사이에 있다.
+ * - 보통 간격은 같은 줄 이웃 거리의 아래쪽 4분의 1 값이다. 통로가 많은 구역에서도 통로 폭이 기준이 되지 않는다.
+ */
+export function seatGapsOf(seats: readonly SeatPlace[]): Set<number> {
+  const gaps = new Set<number>();
+  const sorted = [...seats].sort((a, b) => a.seatOffset - b.seatOffset);
+  const near: { offset: number; distance: number }[] = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1]!;
+    const b = sorted[i]!;
+    if (b.seatOffset !== a.seatOffset + 1) continue;
+    if (typeof a.row === 'string' && typeof b.row === 'string' && a.row !== b.row) {
+      gaps.add(b.seatOffset);
+      continue;
+    }
+    const distance = Math.hypot(Number(b.x) - Number(a.x), Number(b.y) - Number(a.y));
+    if (Number.isFinite(distance) && distance > 0) near.push({ offset: b.seatOffset, distance });
+  }
+  const distances = near.map((n) => n.distance).sort((a, b) => a - b);
+  const usual = distances[Math.floor((distances.length - 1) / 4)];
+  if (usual !== undefined) for (const n of near) if (n.distance > usual * AISLE_RATIO) gaps.add(n.offset);
+  return gaps;
+}
+
 /**
  * 판 파일(JSON을 읽은 값)을 해석한다. 규칙은 docs/features/seat-hold.md §2 '운영 좌석맵 판'이다:
  * { perAccountLimit(1~4 정수), saleEndsAt(ISO 8601 날짜), 선택 칸 tierPrices·orderName·entryOpensAt·virtualAccountAllowed, layout(SeatMapLayout: layoutVersion u32 정수, sections[] 각 {sectionId, tierId?, seatIndexRange{from,to}, seats[] {seatId, index, tierId?, unavailable?}}) }.
@@ -164,6 +202,8 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
     const sectionTier = sec.tierId;
     const seats = sec.seats ?? [];
     if (!Array.isArray(seats)) throw new SeatMapFileError('BAD_SEAT');
+    const refs: SeatRef[] = [];
+    const places: SeatPlace[] = [];
     for (const seat of seats as unknown[]) {
       if (!isObject(seat) || !isId(seat.seatId) || !isNonNegInt(seat.index) || (seat.unavailable !== undefined && typeof seat.unavailable !== 'boolean') || (seat.wheelchair !== undefined && typeof seat.wheelchair !== 'boolean')) throw new SeatMapFileError('BAD_SEAT');
       if (seat.index < from || seat.index > to) throw new SeatMapFileError('SEAT_OUT_OF_RANGE');
@@ -177,7 +217,11 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
       seenIds.add(ref.seatId);
       byIndex.set(seat.index, ref);
       if (seat.unavailable !== true) byId.set(ref.seatId, ref);
+      refs.push(ref);
+      places.push({ seatOffset: ref.seatOffset, row: seat.row, x: seat.x, y: seat.y });
     }
+    const gaps = seatGapsOf(places);
+    for (const ref of refs) if (gaps.has(ref.seatOffset)) ref.gapBefore = true;
   });
   if (sections.length === 0) throw new SeatMapFileError('NO_SECTIONS');
 

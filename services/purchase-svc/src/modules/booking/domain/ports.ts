@@ -293,6 +293,8 @@ export interface SaleConfig {
   readonly startsAtMs?: number;
   /** 가상계좌를 내도 되는가(판 파일의 선택 칸 virtualAccountAllowed). 없으면 칸이 없다(참으로 본다) */
   readonly virtualAccountAllowed?: boolean;
+  /** 좌석 배정 방식(core event_sale_config.seatAssignment). 없으면 칸이 없다(주문은 PICK으로 적는다) */
+  readonly seatAssignment?: SeatAssignment;
 }
 
 /** 회차 판매 설정 읽기(운영은 inventory의 좌석맵 판(LayoutSeatMap.config)을 잇는다, adapters/seat-map-sale-configs.ts) */

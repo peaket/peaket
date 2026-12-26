@@ -42,6 +42,7 @@ const SaleConfigResponse = z
     endsAtMs: z.number().optional(),
     entryClosedAtMs: z.number().nullable().optional(),
     commissionRateBp: z.number().optional(),
+    seatAssignment: z.enum(['PICK', 'AUTO']).optional(),
     layoutVersion: z.number().optional(),
     pgKey: z.string().optional(),
     pgTps: z.number().optional(),

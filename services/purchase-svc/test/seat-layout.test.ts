@@ -381,6 +381,12 @@ describe('LayoutSeatMap: core-svc 판매 설정 사본을 파일 설정 위에 �
     expect((await withFile({}).config(EVENT))?.entryOpensAtMs).toBe(fileEntry);
   });
 
+  test('S-T19 AM-14 overlay의 좌석 배정 방식을 회차 설정에 싣고, 없으면 칸도 없다', async () => {
+    const overlay = { rev: 9, perPersonLimit: 3, saleEndsAtMs: SALE_END_MS, salePolicy: [], eligLists: [] };
+    expect((await setup({ overlay: { get: async () => ({ ...overlay, seatAssignment: 'AUTO' }) } }).map.config(EVENT))?.seatAssignment).toBe('AUTO');
+    expect(await setup({ overlay: { get: async () => overlay } }).map.config(EVENT)).not.toHaveProperty('seatAssignment');
+  });
+
   test('overlay가 없으면(404) 파일 설정 그대로다. 읽기 실패는 던져 홀드가 닫힌다', async () => {
     const none = setup({ overlay: { get: async () => undefined } });
     expect(await none.map.config(EVENT)).toEqual(CONFIG_V7);

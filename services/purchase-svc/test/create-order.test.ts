@@ -143,6 +143,16 @@ describe('새 주문(NewOrder) 칸', () => {
     expect(o.created.purchaseSessionId).toBe(o.purchaseSessionId);
   });
 
+  test('S-T19 AM-12 자동 배정 회차의 주문은 AUTO로, 직접 고르는 회차의 주문은 PICK으로 적는다', async () => {
+    const sale = fx.sale!;
+    fx.sale = { ...sale, seatAssignment: 'AUTO' };
+    await run();
+    expect(fx.lastOrder().seatAssignment).toBe('AUTO');
+    fx.sale = { ...sale, seatAssignment: 'PICK' };
+    await run();
+    expect(fx.lastOrder().seatAssignment).toBe('PICK');
+  });
+
   test('FR011_주문 ID는 주입 시계로 만든 UUIDv7이다(소문자, 판 7, 앞 48비트 = 지금)', async () => {
     await run();
     const id = fx.lastOrder().id;

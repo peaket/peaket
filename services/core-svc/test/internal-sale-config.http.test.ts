@@ -22,6 +22,7 @@ const config: EventSaleConfig = {
   openBatch: true,
   perPersonLimit: 4,
   saleEndsAtMs: Date.parse('2026-12-23T10:00:00.000Z'),
+  seatAssignment: 'PICK',
   layoutVersion: 3,
   salePolicy: [{ version: 1, name: '팬클럽 선예매', rounds: 'ALL', rule: { then: { limitPerPerson: 2 } } }],
   eligGates: [],

@@ -35,6 +35,7 @@ export function overlayOf(raw: unknown): EventSaleConfigOverlay {
   if (o.entryOpensAtMs !== undefined && o.entryOpensAtMs !== null && (!isSafeInt(o.entryOpensAtMs) || o.entryOpensAtMs <= 0)) throw new SaleConfigUnavailable('entryOpensAtMs');
   if (o.title !== undefined && (typeof o.title !== 'string' || o.title.length === 0 || o.title.length > 300)) throw new SaleConfigUnavailable('title');
   if (o.startsAtMs !== undefined && (!isSafeInt(o.startsAtMs) || o.startsAtMs <= 0)) throw new SaleConfigUnavailable('startsAtMs');
+  if (o.seatAssignment !== undefined && o.seatAssignment !== 'PICK' && o.seatAssignment !== 'AUTO') throw new SaleConfigUnavailable('seatAssignment');
   return {
     rev: o.rev,
     perPersonLimit: o.perPersonLimit,
@@ -42,6 +43,7 @@ export function overlayOf(raw: unknown): EventSaleConfigOverlay {
     ...(typeof o.startsAtMs === 'number' ? { eventStartsAtMs: o.startsAtMs } : {}),
     salePolicy: o.salePolicy as EventSaleConfigOverlay['salePolicy'],
     eligLists: o.eligLists as string[],
+    ...(o.seatAssignment !== undefined ? { seatAssignment: o.seatAssignment } : {}),
     ...(o.layoutVersion !== undefined ? { layoutVersion: o.layoutVersion } : {}),
     ...(typeof o.entryOpensAtMs === 'number' ? { entryOpensAtMs: o.entryOpensAtMs } : {}),
     ...(typeof o.title === 'string' ? { title: o.title } : {}),

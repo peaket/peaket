@@ -64,6 +64,12 @@ describe('CoreSaleConfigs: core-svc 판매 설정 사본 읽기', () => {
     expect(h.calls).toHaveLength(2);
   });
 
+  test('S-T19 AM-13 배정 방식을 읽고, 모르는 값이면 닫힌 쪽(SaleConfigUnavailable)이다', () => {
+    expect(overlayOf(body({ seatAssignment: 'AUTO' })).seatAssignment).toBe('AUTO');
+    expect(overlayOf(body())).not.toHaveProperty('seatAssignment');
+    expect(() => overlayOf(body({ seatAssignment: 'BEST' }))).toThrow(SaleConfigUnavailable);
+  });
+
   test('BAT051_ 404는 사본 없음으로 1초 기억하고 undefined다(승인 전·로컬은 파일 설정을 쓴다)', async () => {
     const h = harness([() => new Response('{}', { status: 404 })]);
     expect(await h.adapter.get(EVENT)).toBeUndefined();

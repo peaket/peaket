@@ -17,6 +17,10 @@ export type HoldErrorCode =
   | 'EVENT_MISMATCH'
   /** 본문에 auto(자동 배정 희망 조건)가 있다. 자동 배정을 조립하지 않은 경우 */
   | 'AUTO_NOT_SUPPORTED'
+  /** 좌석을 직접 고르는 회차(seatAssignment PICK)에 auto를 보냈다 */
+  | 'AUTO_NOT_FOR_EVENT'
+  /** 자동 배정 회차(seatAssignment AUTO)에서 좌석을 골라 잡거나 더하려 했다(POL-035) */
+  | 'PICK_NOT_FOR_EVENT'
   /** 본문에 seatIds와 auto가 함께 있다 */
   | 'AUTO_AND_SEATS'
   /** auto의 등급이 그 공연 판에 없다 */
@@ -114,6 +118,8 @@ export const HOLD_PROBLEMS: Readonly<Record<HoldErrorCode, HoldProblemSpec>> = {
     title: '좌석 자동 배정은 아직 받지 않습니다',
     detail: '지금은 좌석 지정(seatIds)만 받습니다',
   },
+  AUTO_NOT_FOR_EVENT: { status: 400, type: 'auto-assign-not-supported', title: '좌석 자동 배정은 아직 받지 않습니다', detail: '좌석을 직접 고르는 공연입니다' },
+  PICK_NOT_FOR_EVENT: { status: 400, type: 'auto-condition-invalid', title: '희망 조건이 올바르지 않습니다', detail: '좌석을 자동으로 배정하는 공연입니다. 좌석 대신 희망 조건(auto)을 보냅니다' },
   AUTO_AND_SEATS: { status: 400, type: 'auto-condition-invalid', title: '희망 조건이 올바르지 않습니다', detail: 'seatIds와 auto 가운데 하나만 보냅니다' },
   AUTO_TIER_UNKNOWN: { status: 400, type: 'auto-condition-invalid', title: '희망 조건이 올바르지 않습니다', detail: '그 공연에 없는 등급입니다' },
   AUTO_CONDITION_INVALID: { status: 422, type: 'invalid-auto-condition', title: '희망 조건을 다시 확인해 주세요' },

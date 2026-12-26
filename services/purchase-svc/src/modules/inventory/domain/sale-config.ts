@@ -20,6 +20,8 @@ export interface EventSaleConfigOverlay {
   salePolicy: readonly SalePolicyRule[];
   /** 그 회차에 걸리는 규칙이 쓰는 명단 키 모두(입장 토큰 lst의 후보) */
   eligLists: readonly string[];
+  /** 좌석 배정 방식(POL-035). 옛 사본에는 없다 */
+  seatAssignment?: 'PICK' | 'AUTO';
   /** 게시한 좌석맵 판(선택). 지금 파일 판과 다르면 로그만 남기고 파일 판을 쓴다 */
   layoutVersion?: number;
   /** 입장 시작 시각(epoch ms, core 일정 사본). 없으면 undefined(48시간만 쓴다) */

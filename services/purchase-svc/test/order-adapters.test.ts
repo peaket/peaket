@@ -74,6 +74,12 @@ describe('SeatMapSaleConfigs(좌석맵 판의 판매 설정)', () => {
     for (const k of ['orderName', 'entryOpensAtMs', 'virtualAccountAllowed']) expect(c).not.toHaveProperty(k);
   });
 
+  test('S-T19 AM-16 판의 좌석 배정 방식을 주문 생성에 넘긴다', async () => {
+    const m = new MemorySeatMap();
+    m.put({ eventId: EVENT, layoutVersion: 'v1', seatCount: 4, perAccountLimit: 4, saleEndsAtMs: NOW + 1, seatAssignment: 'AUTO' }, []);
+    expect((await new SeatMapSaleConfigs(m).get(EVENT))?.seatAssignment).toBe('AUTO');
+  });
+
   test('FR011_판 파일에 tierPrices가 없으면 빈 가격 표(모든 등급의 가격이 없다)이고, 그 표는 고칠 수 없다', async () => {
     const m = new MemorySeatMap();
     m.put({ eventId: EVENT, layoutVersion: 'v1', seatCount: 4, perAccountLimit: 4, saleEndsAtMs: NOW }, []);

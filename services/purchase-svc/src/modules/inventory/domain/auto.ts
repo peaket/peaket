@@ -135,7 +135,7 @@ const byPreference = (a: SeatRef, b: SeatRef): number => a.sectionIndex - b.sect
 /**
  * 판매 대상 좌석들로 자동 배정 후보를 만든다.
  * - 1순위 연석 블록 → (분리 허용 시) 1순위 분리 후보 → 2순위 연석 블록 → (분리 허용 시) 2순위 분리 후보 차례다.
- * - 연석 블록은 같은 구역에서 구역 안 거리가 1씩 이어지는 좌석들이다. 블록 시작을 한 칸씩 옮기며 만든다(찾는 쪽이 비트로 거른다).
+ * - 연석 블록은 같은 구역에서 구역 안 거리가 1씩 이어지고, 사이에 줄 바뀜이나 통로(gapBefore)가 없는 좌석들이다. 블록 시작을 한 칸씩 옮기며 만든다(찾는 쪽이 비트로 거른다).
  * - 분리 후보는 등급 좌석을 선호 차례로 32개씩 묶는다. 한 묶음에서 희망 매수만큼 빈 좌석을 고른다.
  * - 휠체어 조건이 참이면 휠체어석만, 거짓이면 휠체어석을 뺀다.
  * - 후보가 AUTO_CANDIDATE_MAX를 넘으면 앞에서 자른다(커서가 앞쪽만 돌고 뒤쪽은 수동 선택으로 간다).
@@ -164,7 +164,7 @@ export function autoCandidatesOf(seats: readonly SeatRef[], c: AutoCondition, ti
       let ok = true;
       for (let k = 1; k < c.count; k++) {
         const next = list[start + k]!;
-        if (next.sectionIndex !== first.sectionIndex || next.seatOffset !== first.seatOffset + k) {
+        if (next.sectionIndex !== first.sectionIndex || next.seatOffset !== first.seatOffset + k || next.gapBefore === true) {
           ok = false;
           start += k;
           break;

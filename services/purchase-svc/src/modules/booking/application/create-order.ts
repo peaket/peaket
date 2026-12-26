@@ -160,7 +160,7 @@ export type CreateOrderResult =
  * 8. priceSeats(홀드 좌석, tierPrices): PRICE_MISSING·AMOUNT_OUT_OF_RANGE → log.configError(tier_price_missing·amount_out_of_range) 뒤 PRICE_MISSING
  * 9. contactRefs.compute(phoneE164, min(50, 남은 시간)): undefined면 contactRef 없이 refMissing 참.
  *    6의 재확인이 circuit_open·deadline·unavailable로 답하지 않았으면 부르지 않고 refMissing 참(리뷰 고침 M4)
- * 10. writes.create(idem, NewOrder): id = uuidv7(clock), holdId = body.holdId, purchaseSessionId, seatAssignment 'PICK', actor account:<계정>,
+ * 10. writes.create(idem, NewOrder): id = uuidv7(clock), holdId = body.holdId, purchaseSessionId, seatAssignment(회차의 배정 방식, 모르면 'PICK'), actor account:<계정>,
  *     buyerName·buyerPhone(E.164), consentVersion, created = { purchaseSessionId, journeyId(세션), contactRef?, refMissing }.
  *     HOLD_ALREADY_ORDERED → 그 거절, CREATED·REPLAYED → 11로
  * 11. sessions.markPaying(purchaseSessionId): 실패(false·던짐)해도 응답을 바꾸지 않는다(주문은 커밋됐다). 2의 COMMITTED 재생도 같이 부른다.
@@ -339,7 +339,7 @@ export class CreateOrder {
       idempotencyKey: c.idem.key,
       // 동의 판정을 지났으니 본문 판 = 지금 판이다
       consentVersion: d.consentVersion,
-      seatAssignment: 'PICK',
+      seatAssignment: sale.seatAssignment ?? 'PICK',
       items: pricing.items,
       actor: `account:${c.accountId}`,
       created: {
