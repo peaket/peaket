@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -10,15 +11,14 @@ test('SCR064_ 실제 경로는 연결 화면을 쓰고 디자인 보드는 ?stat
   const page = read('./Page.tsx');
   assert.match(page, /__PREVIEW__ && sp\.get\('state'\) \? <BoardPage \/> : <ConnectedPage \/>/);
   assert.match(page, /import \{ ConnectedPage \} from '\.\/ConnectedPage'/);
-  const connected = read('./ConnectedPage.tsx');
+  const connected = pageSource(new URL('../', import.meta.url));
   assert.doesNotMatch(connected, /board-[dmt]|MainD|MainT|MainM|valsD|PreviewSwitcher/);
   assert.match(connected, /useInfiniteQuery\(\{ \.\.\.accountListQuery\(/);
   assert.match(connected, /useQuery\(\{ \.\.\.accountDetailQuery\(/);
   assert.match(connected, /useInfiniteQuery\(\{ \.\.\.permissionChangesQuery\(/);
   assert.match(connected, /useQuery\(\{ \.\.\.promotersQuery\(/);
-  assert.match(connected, /InviteDialog/);
-  assert.match(connected, /RoleDialog/);
-  assert.match(connected, /ReauthDialog/);
+  for (const dialog of ['InviteDialog', 'RoleDialog', 'DesignationDialog', 'EndSessionsDialog', 'ReauthDialog']) assert.match(connected, new RegExp(`<${dialog}\\b`), `${dialog}를 그리지 않는다`);
+  assert.match(connected, /<AccountWorkspace key=\{list\.selectedId\}/, '고른 계정마다 새로 열지 않는다');
 });
 
 test('SCR064_ 읽기 경로는 계약의 목록·상세·권한 이력·파트너사 호출을 쓴다', () => {

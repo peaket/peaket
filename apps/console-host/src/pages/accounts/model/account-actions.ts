@@ -28,6 +28,23 @@ export type ActionResult<T = unknown> =
   | { kind: 'cancelled' }
   | { kind: 'busy' };
 
+/** 끝내지 못한 쓰기의 까닭. 끝난 결과(done·approval)는 부르는 쪽이 제 글을 쓴다 */
+export function resultMessage(out: ActionResult): string {
+  switch (out.kind) {
+    case 'problem':
+    case 'invalid':
+      return out.message;
+    case 'blocked':
+      return out.reason;
+    case 'busy':
+      return '같은 작업을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요';
+    case 'cancelled':
+      return '다시 인증하지 않아 취소했습니다';
+    default:
+      return '';
+  }
+}
+
 const problemOf = (e: unknown): { status: number; type?: string } => {
   const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: unknown; type?: unknown };
   return {

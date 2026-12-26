@@ -402,6 +402,12 @@ export function changeRoleIssue(input: RoleChangeInput): string | null {
   return null;
 }
 
+/** 역할 단추를 막는 까닭(열 수 있으면 null) */
+export function roleOpenIssue(actorRole: string | null | undefined, actorAccountId: string | undefined, target: Pick<AccountRow, 'adminAccountId' | 'role'>): string | null {
+  if (target.adminAccountId === actorAccountId) return '자기 계정의 역할은 바꿀 수 없습니다';
+  return roleChoicesFor(actorRole, target.role).some((r) => r !== target.role) ? null : '바꿀 수 있는 역할이 없습니다';
+}
+
 export type DesignationKind = Designation;
 /** 화면 순서. 부정 거래 조사관만 cs_lead에게도 줄 수 있다(authz-matrix §3.7) */
 export const DESIGNATION_KINDS: readonly DesignationKind[] = ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER', 'PSEUDONYM_HANDLER'];

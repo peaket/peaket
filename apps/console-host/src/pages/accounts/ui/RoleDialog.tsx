@@ -1,40 +1,58 @@
 'use client';
-// SCR-064 역할 변경 대화상자(d5 §7.12 '역할 변경 재인증'). 바꿀 역할과 사유를 받고, 부르는 쪽이 재인증·If-Match를 붙인다.
+// SCR-064 역할 변경 대화상자(d5 §7.12 '역할 변경 재인증'). 바꿀 역할과 사유를 받아 재인증·If-Match를 붙여 보낸다.
 // commander가 되거나 commander에서 바뀌면 다른 commander의 승인(2인)으로 넘어간다(authz-matrix §6.1, POL-038 ⑨).
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
+import { resultMessage } from '../model/account-actions';
+import { accountChanged, accountDetailQuery, accountListChanged } from '../model/accounts-api';
 import { accountName, roleChoicesFor, roleLabel, type AccountRow, type AccountRole } from '../model/accounts';
+import type { AccountDesk } from '../model/use-account-desk';
+import { useWriteError } from '../model/use-write-error';
 
-export function RoleDialog({
-  open,
-  account,
-  actorRole,
-  busy,
-  error,
-  onClose,
-  onSubmit,
-}: {
-  open: boolean;
-  account: AccountRow | null;
+export interface RoleDialogProps {
+  account: AccountRow;
+  /** 읽은 판(상세 응답의 ETag). 역할 변경의 If-Match로 싣는다 */
+  etag: string | null;
   actorRole: string;
-  busy: boolean;
-  error: string | null;
-  onClose: () => void;
-  onSubmit: (role: AccountRole, reason: string) => void;
-}) {
-  const choices = account ? roleChoicesFor(actorRole, account.role).filter((r) => r !== account.role) : [];
-  const [role, setRole] = useState<AccountRole | ''>('');
+  desk: AccountDesk;
+  onClose(): void;
+  /** 바로 바뀌지 않고 승인 업무로 넘어갔다 */
+  onApprovalRequested(): void;
+}
+
+export function RoleDialog({ account, etag, actorRole, desk, onClose, onApprovalRequested }: RoleDialogProps) {
+  const choices = roleChoicesFor(actorRole, account.role).filter((r) => r !== account.role);
+  const [role, setRole] = useState<AccountRole | ''>(choices[0] ?? '');
   const [reason, setReason] = useState('');
+  const { error, clearError, showError } = useWriteError(desk.notify);
+  const busy = desk.isBusy;
 
-  useEffect(() => {
-    if (!open || !account) return;
-    setRole(roleChoicesFor(actorRole, account.role).find((r) => r !== account.role) ?? '');
-    setReason('');
-    // open·대상이 바뀔 때만 새 입력을 시작한다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, account?.adminAccountId]);
+  const submit = async () => {
+    if (busy || role === '') return;
+    const { client, notify } = desk;
+    const { adminAccountId } = account;
+    clearError();
+    const out = await desk.run((actions) => actions.changeRole(account, role, reason, etag), { reauthTarget: `${accountName(account)}의 역할` });
+    if (!out) return;
+    if (out.kind === 'done') {
+      client.setQueryData(accountDetailQuery(adminAccountId).queryKey, (old) => old && { ...old, detail: { ...old.detail, ...out.value } });
+      onClose();
+      void accountChanged(client, adminAccountId);
+      void accountListChanged(client);
+      notify('역할을 바꿨습니다. 그 계정의 모든 세션이 끝났습니다.');
+      return;
+    }
+    if (out.kind === 'approval') {
+      onClose();
+      void accountChanged(client, adminAccountId);
+      onApprovalRequested();
+      notify(`승인 업무로 넘겼습니다${out.approvalId ? ` (${out.approvalId})` : ''}. 다른 commander가 승인하면 바뀝니다.`);
+      return;
+    }
+    showError(resultMessage(out));
+    if (out.kind === 'problem' && out.status === 412) void accountChanged(client, adminAccountId);
+  };
 
-  if (!open || !account) return null;
   const twoPerson = account.role === 'commander' || role === 'commander';
   const blocked = choices.length === 0;
 
@@ -49,7 +67,7 @@ export function RoleDialog({
         style={{ gap: 12, maxWidth: 520 }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && role !== '') onSubmit(role, reason);
+          void submit();
         }}
       >
         <h2 className="dialog-title" id="acc-role-h">

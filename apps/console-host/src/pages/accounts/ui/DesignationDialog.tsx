@@ -1,11 +1,13 @@
 'use client';
 // SCR-064 지정 대화상자(d5 §7.12 ⑤, authz-matrix §3.7). 개인정보 보호책임자가 정한 사람을 commander가 근거와 함께 기록하거나 거둔다.
-// 재인증과 호출은 부르는 쪽이 한다. 고를 수 없는 지정은 숨기지 않고 까닭을 보인다.
-import { useEffect, useState } from 'react';
+// 고를 수 없는 지정은 숨기지 않고 까닭을 보인다.
+import { useState } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
+import { resultMessage } from '../model/account-actions';
+import { accountChanged, accountListChanged } from '../model/accounts-api';
 import { accountName, DESIGNATION_KINDS, designationBlock, designationLabel, type AccountRow, type DesignationKind } from '../model/accounts';
-
-export type DesignationRequest = { kind: 'grant'; designation: DesignationKind; basis: string } | { kind: 'revoke'; designation: DesignationKind };
+import type { AccountDesk } from '../model/use-account-desk';
+import { useWriteError } from '../model/use-write-error';
 
 const WHAT: Record<DesignationKind, string> = {
   FRAUD_INVESTIGATOR: '부정 거래 조사 메뉴를 열고 사건·소명·조치 요청을 다룹니다.',
@@ -13,15 +15,38 @@ const WHAT: Record<DesignationKind, string> = {
   PSEUDONYM_HANDLER: '가명정보로 만든 연구용 자료를 다룹니다.',
 };
 
-export function DesignationDialog({ open, account, actorAccountId, busy, error, onClose, onSubmit }: { open: boolean; account: AccountRow | null; actorAccountId: string; busy: boolean; error: string | null; onClose: () => void; onSubmit: (r: DesignationRequest) => void }) {
+export interface DesignationDialogProps {
+  account: AccountRow;
+  actorAccountId: string;
+  desk: AccountDesk;
+  onClose(): void;
+}
+
+export function DesignationDialog({ account, actorAccountId, desk, onClose }: DesignationDialogProps) {
   const [kind, setKind] = useState<DesignationKind | ''>('');
   const [basis, setBasis] = useState('');
-  useEffect(() => {
-    if (!open) return;
-    setKind('');
-    setBasis('');
-  }, [open, account?.adminAccountId]);
-  if (!open || !account) return null;
+  const { error, clearError, showError } = useWriteError(desk.notify);
+  const busy = desk.isBusy;
+
+  const submit = async (action: 'grant' | 'revoke', designation: DesignationKind) => {
+    const { client, notify } = desk;
+    const label = designationLabel(designation);
+    const isGrant = action === 'grant';
+    clearError();
+    const out = await desk.run((actions) => (isGrant ? actions.grantDesignation(account, designation, basis) : actions.revokeDesignation(account, designation)), {
+      reauthTarget: `${accountName(account)}의 ${label} 지정${isGrant ? '' : ' 거두기'}`,
+    });
+    if (!out) return;
+    if (out.kind === 'done') {
+      onClose();
+      void accountChanged(client, account.adminAccountId);
+      void accountListChanged(client);
+      notify(isGrant ? `${label}으로 지정했습니다.` : `${label} 지정을 거두었습니다.`);
+      return;
+    }
+    showError(resultMessage(out));
+    if (out.kind === 'problem' && out.status === 409) void accountChanged(client, account.adminAccountId);
+  };
 
   return (
     <Overlay onClose={busy ? () => undefined : onClose}>
@@ -34,7 +59,7 @@ export function DesignationDialog({ open, account, actorAccountId, busy, error, 
         style={{ gap: 12, maxWidth: 520 }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && kind !== '' && basis.trim() !== '') onSubmit({ kind: 'grant', designation: kind, basis });
+          if (!busy && kind !== '' && basis.trim() !== '') void submit('grant', kind);
         }}
       >
         <h2 className="dialog-title" id="acc-des-h">
@@ -57,7 +82,7 @@ export function DesignationDialog({ open, account, actorAccountId, busy, error, 
                   </span>
                 </label>
                 {has ? (
-                  <button className="btn btn-danger-outline btn-sm" type="button" disabled={busy} onClick={() => onSubmit({ kind: 'revoke', designation: k })}>
+                  <button className="btn btn-danger-outline btn-sm" type="button" disabled={busy} onClick={() => void submit('revoke', k)}>
                     지정 거두기
                   </button>
                 ) : null}

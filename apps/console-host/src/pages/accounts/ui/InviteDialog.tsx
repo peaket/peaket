@@ -1,53 +1,48 @@
 'use client';
 // SCR-064 초대 대화상자(d5 §7.12 '초대 보내기'). 역할로 줄 수 있는 값은 부르는 쪽이 고른다.
 // commander 역할은 초대로 주지 않고, 파트너 역할이면 소속 파트너사를 고른다(authz-matrix §6.1).
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
-import { inviteRolesFor, isPartnerRole, roleLabel, type InviteDraft, type InviteRole, type PromoterOption } from '../model/accounts';
+import { resultMessage } from '../model/account-actions';
+import { accountListChanged } from '../model/accounts-api';
+import { inviteRolesFor, isPartnerRole, roleLabel, type AccountRow, type InviteRole, type PromoterOption } from '../model/accounts';
+import type { AccountDesk } from '../model/use-account-desk';
+import { useWriteError } from '../model/use-write-error';
 
-export function InviteDialog({
-  open,
-  actorRole,
-  promoters,
-  busy,
-  error,
-  onClose,
-  onSubmit,
-}: {
-  open: boolean;
+export interface InviteDialogProps {
   actorRole: string;
   promoters: readonly PromoterOption[];
-  busy: boolean;
-  error: string | null;
-  onClose: () => void;
-  onSubmit: (draft: InviteDraft) => void;
-}) {
+  desk: AccountDesk;
+  onClose(): void;
+  onInvited(account: AccountRow): void;
+}
+
+export function InviteDialog({ actorRole, promoters, desk, onClose, onInvited }: InviteDialogProps) {
   const roles = inviteRolesFor(actorRole);
-  const first = (roles.includes('viewer') ? 'viewer' : roles[0]) ?? 'partner_admin';
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [role, setRole] = useState<InviteRole>(first);
+  const [role, setRole] = useState<InviteRole>((roles.includes('viewer') ? 'viewer' : roles[0]) ?? 'partner_admin');
   const [promoterId, setPromoterId] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setEmail('');
-    setDisplayName('');
-    setRole(first);
-    setPromoterId('');
-    // open이 바뀔 때만 새 초대를 시작한다. first·roles는 역할이 바뀌면 다시 계산된다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  if (!open) return null;
+  const { error, clearError, showError } = useWriteError(desk.notify);
+  const busy = desk.isBusy;
 
   const opsRoles = roles.filter((r) => r !== 'partner_admin' && r !== 'partner_member');
   const partnerRoles = roles.filter((r) => r === 'partner_admin' || r === 'partner_member');
   const needsPartner = isPartnerRole(role);
 
-  const submit = () => {
+  const submit = async () => {
     if (busy) return;
-    onSubmit({ email, displayName, role, promoterId: needsPartner ? promoterId : '' });
+    clearError();
+    const out = await desk.run((actions) => actions.invite({ email, displayName, role, promoterId: needsPartner ? promoterId : '' }), { reauthTarget: '관리 계정 초대' });
+    if (!out) return;
+    if (out.kind === 'done') {
+      onInvited(out.value);
+      void accountListChanged(desk.client);
+      desk.notify('초대 링크를 보냈습니다. 받은 분이 등록을 마치면 활성이 됩니다.');
+      return;
+    }
+    showError(resultMessage(out));
+    if (out.kind === 'problem' && out.status === 412) void accountListChanged(desk.client);
   };
 
   return (
@@ -61,7 +56,7 @@ export function InviteDialog({
         style={{ gap: 12, maxWidth: 560 }}
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
       >
         <h2 className="dialog-title" id="acc-invite-h">
