@@ -34,7 +34,8 @@ export async function screenApi(svc: Svc, session: () => Record<string, string>)
   // type-escape: api-client 원본은 NodeNext 타입 검사 밖이라 경로를 값으로 넣어 늦게 가져오고 쓰는 면만 위 인터페이스로 묶는다 F-06-2
   const client = (await import(/* @vite-ignore */ API_CLIENT)) as {
     createApiClient(o: { baseUrls: Record<string, string>; fetch: (u: string, i: RequestInit) => Promise<Response>; maxRetries: number }): unknown;
-    setOrvalClient(c: unknown): void;
+    setOrvalClient(c: unknown, operations: unknown): void;
+    OPS_OPERATIONS: unknown;
   };
   // type-escape: 위와 같은 까닭 F-06-2
   const ops = (await import(/* @vite-ignore */ OPS_ENDPOINTS)) as Omit<ScreenApi, 'sent'>;
@@ -54,7 +55,7 @@ export async function screenApi(svc: Svc, session: () => Record<string, string>)
     for (const [k, v] of Object.entries(r.headers)) if (typeof v === 'string') out.set(k, v);
     return new Response(r.statusCode === 204 ? null : r.payload, { status: r.statusCode, headers: out });
   };
-  client.setOrvalClient(client.createApiClient({ baseUrls: { 'ops-api': 'https://ops-api.peaket.test' }, fetch: viaGateway, maxRetries: 0 }));
+  client.setOrvalClient(client.createApiClient({ baseUrls: { 'ops-api': 'https://ops-api.peaket.test' }, fetch: viaGateway, maxRetries: 0 }), client.OPS_OPERATIONS);
   const decide: ScreenApi['createOpsCaseVerificationAppealDecision'] = (caseId, body, options) => {
     if (typeof ops.createOpsCaseVerificationAppealDecision !== 'function') throw new TypeError('createOpsCaseVerificationAppealDecision 생성 함수가 없다(packages/api-client gen)');
     return ops.createOpsCaseVerificationAppealDecision(caseId, body, options);
