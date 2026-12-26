@@ -3,14 +3,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+/** 연결 화면을 이루는 원본 전부(부품과 화면 훅) */
+const connectedSource = () => pageSource(new URL('../', import.meta.url));
 
 test('F-06-5 SCR066_ 실제 경로는 연결 화면을 쓰고 디자인 보드는 ?state= 미리보기에만 남긴다', () => {
   const page = read('./Page.tsx');
   assert.match(page, /__PREVIEW__ && sp\.get\('state'\) \? <BoardPage \/> : <ConnectedPage \/>/);
   assert.match(page, /import \{ ConnectedPage \} from '\.\/ConnectedPage'/);
-  const connected = read('./ConnectedPage.tsx');
+  const connected = connectedSource();
   assert.doesNotMatch(connected, /board-[dmt]|MainD|MainT|MainM|valsD|PreviewSwitcher/);
   for (const call of ['searchFan(', 'useQuery(fanQuery(', 'revealFan(', 'useInfiniteQuery({ ...fanOrdersQuery(', 'useInfiniteQuery({ ...fanTicketsQuery(', 'useInfiniteQuery({ ...fanTransfersQuery(', 'useInfiniteQuery({ ...fanQueueQuery(', 'useInfiniteQuery({ ...fanCasesQuery(']) {
     assert.ok(connected.includes(call), `${call} 배선이 없다`);
@@ -31,7 +34,7 @@ test('F-06-5 SCR066_ 읽기·열람 경로는 계약의 생성 호출 일곱을 
 });
 
 test('F-06-5 SCR066_ 원문은 화면 메모리에만 두고 브라우저 저장소에 쓰지 않는다', () => {
-  const connected = read('./ConnectedPage.tsx');
+  const connected = connectedSource();
   assert.doesNotMatch(connected, /localStorage|sessionStorage|indexedDB/);
   assert.match(connected, /useState<Revealed \| null>/);
   assert.match(connected, /setDialog\(null\)/);
@@ -52,7 +55,7 @@ test('F-06-5 SCR066_ 깊은 주소(/customers/{accountId})가 라우터에 있�
 // 단추·안내의 접근성(aria-describedby가 가리키는 까닭 요소, role="status")은 account-reveal.test.mjs(⑫ 세부 6)가 그려서 본다.
 // 이 시험은 연결 화면이 그 부품과 값을 쓰는지만 본다(시험 리뷰 TR-03: 화면 안 다른 role="status"·어디든 있는 410 글자로 통과하지 않게 좁혔다).
 test('F-06-5 ⑫ 세부 4 계정 요약은 AccountReveal 부품 둘(단추·보존 끝 안내)에 revealStateOf 값을 넘기고, 열람이 410이면 켠 상태를 revealStateOf 둘째 인자로 넘겨 요약 단추를 막는다', () => {
-  const connected = read('./ConnectedPage.tsx');
+  const connected = connectedSource();
   assert.match(connected, /import \{[^}]*\brevealStateOf\b[^}]*\} from '\.\.\/model\/reveal'/);
   assert.match(connected, /import \{[^}]*\bAccountRevealButton\b[^}]*\} from '\.\/AccountReveal'/);
   assert.match(connected, /import \{[^}]*\bRetentionNotice\b[^}]*\} from '\.\/AccountReveal'/);
@@ -74,8 +77,10 @@ test('F-06-5 ⑫ 세부 4 계정 요약은 AccountReveal 부품 둘(단추·보�
   assert.match(connected, new RegExp(`revealStateOf\\([^()]*,\\s*(?:p\\.)?${flag}\\b`));
   // 다른 계정을 열면 그 상태를 거둔다: 상태를 든 부품을 계정마다 새로 만든다(동작은 fan-reads.test.mjs)
   assert.match(connected, /<FanAccount key=\{accountId\} accountId=\{accountId\} \/>/);
-  const account = connected.slice(connected.indexOf('function FanAccount('), connected.indexOf('function DetailBody('));
-  assert.ok(account.includes(`const [${flag}, set${gone[1]}] = useState(false)`), `${flag}가 계정 부품의 상태가 아니다`);
+  // 그 상태는 열람 훅에 있고, 훅은 계정 부품만 부른다(연결 화면이 부르면 계정을 바꿔도 남는다)
+  assert.ok(read('../model/use-fan-reveal.ts').includes(`const [${flag}, set${gone[1]}] = useState(false)`), `${flag}가 열람 훅의 상태가 아니다`);
+  assert.match(read('./FanAccount.tsx'), /export function FanAccount\([\s\S]*\buseFanReveal\(/);
+  assert.equal(connected.match(/(?<!function )\buseFanReveal\(/g).length, 1, '계정 부품 말고도 열람 훅을 부른다');
   // 410 상태는 화면 메모리에만 둔다
   assert.doesNotMatch(connected, /localStorage|sessionStorage|indexedDB/);
 });

@@ -116,6 +116,9 @@ export function lookupPlan(input: string): LookupPlan[] {
   ];
 }
 
+const UNMASK_REASON_MIN = 5;
+export const UNMASK_REASON_MAX = 500;
+
 /** 열람 사유와 칸을 서버 본문으로 바꾼다. 화면에서 먼저 막고 서버가 다시 막는다 */
 export function unmaskPlan(i: { fields: readonly UnmaskField[]; reason: string; orderId?: string }):
   | { ok: true; body: { fields: UnmaskField[]; reason: string; orderId?: string } }
@@ -126,8 +129,8 @@ export function unmaskPlan(i: { fields: readonly UnmaskField[]; reason: string; 
   const reason = i.reason.normalize('NFC').trim();
   const length = [...reason].length;
   if (length === 0) return { ok: false, message: '열람 사유를 적어 주세요' };
-  if (length < 5) return { ok: false, message: '열람 사유는 5자 이상 적어 주세요' };
-  if (length > 500) return { ok: false, message: '열람 사유는 500자까지 적을 수 있습니다' };
+  if (length < UNMASK_REASON_MIN) return { ok: false, message: `열람 사유는 ${UNMASK_REASON_MIN}자 이상 적어 주세요` };
+  if (length > UNMASK_REASON_MAX) return { ok: false, message: `열람 사유는 ${UNMASK_REASON_MAX}자까지 적을 수 있습니다` };
   return { ok: true, body: { fields, reason, ...(i.orderId !== undefined ? { orderId: i.orderId } : {}) } };
 }
 
