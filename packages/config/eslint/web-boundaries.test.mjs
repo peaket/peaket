@@ -158,6 +158,6 @@ test('ADR0329_기준선의_줄은_모두_아직_위반이다(고친_줄이_남�
 });
 
 test('ADR0329_세_화면_앱이_모두_규칙_대상이다', () => {
-  assert.deepEqual(WEB_BOUNDARY_APPS.map((a) => a.app), ['apps/web', 'apps/partner', 'apps/console-host']);
+  assert.deepEqual(WEB_BOUNDARY_APPS.map((a) => a.app), ['apps/web', 'apps/partner', 'apps/console-host', 'apps/scanner', 'apps/forensics']);
   for (const { app } of WEB_BOUNDARY_APPS) assert.ok(fs.existsSync(path.join(REPO, app, 'src')), `${app}/src 없음`);
 });

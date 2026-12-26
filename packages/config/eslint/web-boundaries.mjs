@@ -342,6 +342,8 @@ export const webBoundariesPlugin = {
 // ── 설정 ────────────────────────────────────────────────────────────────────────────────────
 
 const FSD = ['_app', '_pages', 'widgets', 'features', 'entities', 'shared'];
+/** Next.js가 아닌 앱은 경로 폴더와 이름이 겹치지 않아 밑줄을 붙이지 않는다 */
+const FSD_PLAIN = ['app', 'pages', 'widgets', 'features', 'entities', 'shared'];
 
 /**
  * 여러 부품이 함께 쓰는 받는 값 타입 이름(ADR-0329 결정 4). 경로 화면들이 같은 params 꼴을 나눠 쓰는 PageProps·RouteProps,
@@ -349,11 +351,13 @@ const FSD = ['_app', '_pages', 'widgets', 'features', 'entities', 'shared'];
  */
 export const SHARED_PROPS_NAMES = ['PageProps', 'RouteProps', 'StepProps'];
 
-/** FSD 층을 쓰는 화면 앱. 관제 콘솔은 Next.js가 아니라 층 이름에 밑줄을 붙이지 않는다(docs/frontend.md §2.2) */
+/** FSD 층을 쓰는 화면 앱. 관제 콘솔·스캐너·포렌식은 Next.js가 아니라 층 이름에 밑줄을 붙이지 않는다(docs/frontend.md §2.2) */
 export const WEB_BOUNDARY_APPS = [
   { app: 'apps/web', layers: FSD, routes: true },
   { app: 'apps/partner', layers: FSD, routes: true },
-  { app: 'apps/console-host', layers: ['app', 'pages', 'widgets', 'features', 'entities', 'shared'], routes: false },
+  { app: 'apps/console-host', layers: FSD_PLAIN, routes: false },
+  { app: 'apps/scanner', layers: FSD_PLAIN, routes: false },
+  { app: 'apps/forensics', layers: FSD_PLAIN, routes: false },
 ];
 
 /**
