@@ -4,16 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('LOOKUP ① 이어진 승인을 못 읽으면 없음(null)이 아니라 실패로 남기고, 건 상세에 그 사실과 다시 불러오기를 보인다', () => {
-  const page = read('./ConnectedPage.tsx');
-  assert.match(page, /const approvalLookupFailed = relatedRead\.isLoadingError;/);
+  const page = pageSource(new URL('../', import.meta.url));
+  assert.match(page, /approvalLookupFailed: approvals\.isLoadingError,/);
   // 찾는 동안에는 없음으로 보이지 않게 상세를 그리지 않는다
-  assert.match(page, /const selected = relatedRead\.isLoading \? null : loaded;/);
-  assert.match(page, /approvalLookupFailed=\{approvalLookupFailed\}/);
-  assert.match(page, /p\.approvalLookupFailed \? \([\s\S]{0,300}role="alert"[\s\S]{0,300}이어진 승인 업무가 있는지 확인하지 못했습니다[\s\S]{0,300}p\.onReload/);
+  assert.match(page, /selected: approvals\.isLoading \? null : loaded,/);
+  assert.match(page, /read\.approvalLookupFailed \? <ReloadBanner text="이어진 승인 업무가 있는지 확인하지 못했습니다\." onReload=\{onReload\} \/>/);
 });
 
 test('LOOKUP ② 계약 조건 변경 승인 목록을 못 읽으면 카드가 사라지지 않고 까닭과 다시 불러오기를 보인다', () => {

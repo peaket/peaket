@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textOf } from '../../dashboard/ui/live/live.test.html.mjs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 globalThis.__PREVIEW__ = false;
@@ -62,7 +63,7 @@ test('F-06-5 ⑭ 세부 8 기록을 못 읽었으면 불러오지 못했다는 �
 });
 
 test('F-06-5 ⑭ 세부 8 연결 화면은 getOpsCase 응답에서 inquiryRecordOf로 기록을 읽어 패널에 넘기고, [다시 불러오기]는 loadDetail을 부르며, 새 생성 호출·브라우저 저장소·innerHTML을 쓰지 않는다', () => {
-  const connected = read('./ConnectedPage.tsx');
+  const connected = pageSource(new URL('../', import.meta.url));
   const panel = read('./InquiryRecordPanel.tsx');
   const queries = read('../model/case-queries.ts');
   assert.match(queries, /import \{[^}]*\binquiryRecordOf\b[^}]*\} from '\.\/inquiry-record'/);
@@ -71,14 +72,14 @@ test('F-06-5 ⑭ 세부 8 연결 화면은 getOpsCase 응답에서 inquiryRecord
   assert.match(queries, /ops\.getOpsCase\(/);
   assert.match(queries, /record: inquiryRecordOf\(body, c\.kind\)/);
   assert.match(queries, /select: caseDetailOf/);
-  assert.match(connected, /const loadDetail = async \(id: string\) => \{[\s\S]{0,200}caseChanged\(client, id\)/);
+  assert.match(connected, /const loadDetail = async \(\) => \{[\s\S]{0,200}caseChanged\(client, caseId\)/);
   assert.match(queries, /caseChanged[\s\S]{0,200}invalidateQueries\(\{ queryKey: caseKey\(caseId\) \}\)/);
   // 패널: record와 onReload(→ loadDetail)
   const at = connected.indexOf('<InquiryRecordPanel');
   assert.ok(at >= 0, '패널을 그리지 않는다');
   const tag = connected.slice(at, connected.indexOf('/>', at));
   assert.match(tag, /\brecord=\{/);
-  assert.match(tag, /\bonReload=\{[\s\S]*loadDetail\(/);
+  assert.match(tag, /\bonReload=\{reload\}/);
   // 패널은 props로만 그린다(호출·저장소·innerHTML 없음)
   assert.doesNotMatch(panel, /@peaket\/api-client|\bfetch\s*\(|ensureConsoleApi/);
   for (const src of [panel, connected]) {

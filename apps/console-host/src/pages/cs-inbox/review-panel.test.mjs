@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as live from './model/live.ts';
+import { pageSource } from '../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const count = (src, re) => (src.match(re) ?? []).length;
@@ -131,8 +132,8 @@ test('OPS-08 화면은 후기 ID가 있는 신고 건에서만 상세를 불러 
   assert.deepEqual(noPhoto.images, []);
   assert.deepEqual(noPhoto.actions, ['NO_ACTION', 'TEMP_BLOCK', 'BLOCK']);
 
-  const source = read('./ui/ConnectedPage.tsx');
-  has(source, /useQuery\(\{ \.\.\.reportedReviewQuery\(/, '신고된 후기를 읽지 않는다');
+  const source = pageSource(new URL('./', import.meta.url));
+  has(source, /useQuery\(reportedReviewQuery\(reviewId\)\)/, '신고된 후기를 읽지 않는다');
   has(read('./model/case-queries.ts'), /\bgetOpsReview\b/, 'getOpsReview 호출이 없다');
   has(source, /\bcreateOpsReviewModeration\b/, 'createOpsReviewModeration 호출이 없다');
   has(source, /\breviewIdOf\(/, 'reviewIdOf를 쓰지 않는다');

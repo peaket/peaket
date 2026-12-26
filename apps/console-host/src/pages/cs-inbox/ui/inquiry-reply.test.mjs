@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textOf } from '../../dashboard/ui/live/live.test.html.mjs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 globalThis.__PREVIEW__ = false;
@@ -56,7 +57,7 @@ test('FR-069 실패 글은 까닭마다 다르고, 닫힌 문의만 건을 다�
 });
 
 test('FR-069 연결 화면은 createOpsCaseReply를 멱등 키와 함께 부르고, 같은 글의 다시 보내기는 같은 키를 쓴다', () => {
-  const page = readFileSync(new URL('./ConnectedPage.tsx', import.meta.url), 'utf8');
+  const page = pageSource(new URL('../', import.meta.url));
   assert.match(page, /createOpsCaseReply\(c\.caseId, \{ kind, body \}, \{ headers: \{ 'Idempotency-Key': replyKey\.current\.key \} \}\)/);
   assert.match(page, /if \(replyKey\.current\?\.of !== of\) replyKey\.current = \{ of, key: crypto\.randomUUID\(\) \}/);
   assert.match(page, /<InquiryReplyForm/);

@@ -3,11 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const panel = read('./NotificationDeliveriesPanel.tsx');
 const model = read('../model/deliveries.ts');
-const connected = read('./ConnectedPage.tsx');
+const connected = pageSource(new URL('../', import.meta.url));
 const page = read('./Page.tsx');
 const ops = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
 const methodOf = (name) => {

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textOf } from '../../dashboard/ui/live/live.test.html.mjs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 globalThis.__PREVIEW__ = false;
@@ -14,7 +15,7 @@ const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
 const { InquiryRetentionPanel } = await import('./InquiryRetentionPanel.tsx');
 const { canSetHold, holdProblem, inquiryRetentionOf } = await import('../model/inquiry-retention.ts');
-const page = readFileSync(new URL('./ConnectedPage.tsx', import.meta.url), 'utf8');
+const page = pageSource(new URL('../', import.meta.url));
 const render = (over = {}) => renderToString(createElement(InquiryRetentionPanel, { retention: { hold: null, purgeText: null }, editable: true, busy: false, error: null, onSave: () => undefined, ...over }));
 
 test('R-T27 화면 ① 서버의 보전 칸을 옮기고, 칸이 없거나 모르는 까닭이면 패널을 그리지 않게 null이다', () => {

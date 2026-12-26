@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 globalThis.__PREVIEW__ = false;
@@ -29,7 +30,7 @@ const readIf = (rel) => {
     return '';
   }
 };
-const connected = readIf('./ConnectedPage.tsx');
+const connected = pageSource(new URL('../', import.meta.url));
 const panelSrc = readIf('./AbuseFlagPanel.tsx');
 const modelSrc = readIf('../model/abuse-flag.ts');
 const liveSrc = readIf('../model/live.ts');
@@ -91,11 +92,9 @@ test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 �
   // 패널은 generic 행동 영역과 별도로 그린다(ABUSE_FLAG는 모델이 시스템 관리로 뺀다).
   assert.match(connected, /<AbuseFlagPanel/);
   // 일반 배정·진행·해결 영역은 abusePanel이 없을 때만 그린다(계획 §4).
-  const resolveAt = connected.indexOf('해결로 닫기');
-  assert.ok(resolveAt > 0, '일반 해결 단추가 없다');
-  const beforeResolve = connected.slice(Math.max(0, resolveAt - 4_000), resolveAt);
-  const hidesGeneric = /!\s*abusePanel\b/.test(beforeResolve) || /if\s*\(\s*abusePanel\s*\)[\s\S]{0,1_000}?return/.test(connected);
-  assert.ok(hidesGeneric, '일반 배정·진행·해결 영역이 abusePanel과 함께 그려질 수 있다');
+  assert.ok(connected.includes('해결로 닫기'), '일반 해결 단추가 없다');
+  assert.match(connected, /\{act && !abusePanel \? \(\s*<>\s*<AssignmentControls[^\n]*\n\s*<ResolveForm/, '일반 배정·진행·해결 영역이 abusePanel과 함께 그려질 수 있다');
+  for (const tag of ['<AssignmentControls', '<ResolveForm']) assert.equal(connected.split(tag).length - 1, 1, `${tag}을 그리는 곳은 하나다`);
 
   // 패널은 모델이 만든 링크·안내만 글자·링크로 그리고, 일반 행동 단추를 스스로 만들지 않는다.
   assert.ok(panelSrc.length > 0, 'AbuseFlagPanel.tsx가 없다');

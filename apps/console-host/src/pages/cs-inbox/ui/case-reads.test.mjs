@@ -121,3 +121,54 @@ test('R-T51 ⑦ cs_agent에게는 근거 금액 대신 볼 수 있는 사람만 
   assert.ok(s.text().includes('근거 금액은 CS 책임자가 볼 수 있습니다.'));
   assert.ok(!s.text().includes('처리 안내'));
 });
+
+const noteOf = (s) => s.all((n) => n.tag === 'textarea' && n.id === 'cs-result-note')[0];
+
+test('R-T51 ② 결과 메모가 비면 닫기 단추는 아무것도 보내지 않고 오류 요약으로 초점을 옮긴다', async (t) => {
+  const s = await openInbox(t, inboxServer());
+  await s.click(s.button('문의 닫고 해결하기'));
+  assert.deepEqual(s.server.writes(), []);
+  assert.ok(s.alerts().includes('결과 메모를 적어 주세요'));
+  assert.ok(textOf(s.focused()).includes('고칠 것이 있습니다'));
+});
+
+test('R-T51 ③ 먼저 고친 건(412)이면 쓰던 메모를 남기고 다시 불러오기를 권하며, 다시 불러오면 안내가 사라진다', async (t) => {
+  const s = await openInbox(t, inboxServer('cs_lead', { [`PATCH ${ONE}`]: status(412, 'precondition-failed') }));
+  await s.change(noteOf(s), '환급을 확인했다');
+  await s.click(s.button('문의 닫고 해결하기'));
+  assert.ok(s.alerts().includes('다른 곳에서 이 건을 먼저 고쳤습니다'));
+  await s.click(s.button('다시 불러오기'));
+  await s.until(() => !s.alerts().includes('먼저 고쳤습니다'), '안내 지우기');
+  assert.equal(noteOf(s).value, '환급을 확인했다');
+  assert.equal(s.server.count('GET', ONE), 2);
+});
+
+test('R-T49 ⑦ [배정 풀기]는 assignee: null을 보낸다', async (t) => {
+  const mine = csCase({ assignee: 'admin-1' });
+  const s = await openInbox(t, inboxServer('cs_lead', { [`GET ${ONE}`]: ok(mine), [`PATCH ${ONE}`]: ok(csCase({ version: 8 })) }));
+  await s.click(s.button('배정 풀기'));
+  assert.deepEqual(s.server.calls.filter((c) => c.method === 'PATCH').map((c) => JSON.parse(c.body)), [{ assignee: null }]);
+});
+
+test('R-T51 ⑥ 다른 건을 열면 앞 건에 쓰던 메모와 알림이 남지 않는다', async (t) => {
+  const s = await openInbox(t, inboxServer('cs_lead', { [`GET ${CASES}/case-2`]: ok(csCase({ caseId: 'case-2', targetRef: 'order-2' })), [`PATCH ${ONE}`]: ok(csCase({ assignee: 'admin-1', version: 8 })) }));
+  await s.change(noteOf(s), '앞 건의 메모');
+  await s.click(s.button(/나에게 배정/));
+  assert.ok(s.text().includes('나에게 배정했습니다'));
+  await s.goTo('/cs/inbox/case-2');
+  await s.until(() => s.text().includes('order-2'), '둘째 건');
+  assert.equal(noteOf(s).value, '');
+  assert.ok(!s.text().includes('나에게 배정했습니다'));
+});
+
+test('R-T13 ① 남용 표시 건에는 일반 배정·해결 단추가 없다', async (t) => {
+  const s = await openInbox(t, inboxServer('cs_lead', { [`GET ${ONE}`]: ok(csCase({ kind: 'ABUSE_FLAG', targetRef: 'account-1' })), [`GET ${APPROVALS}`]: ok({ items: [], nextCursor: null }) }));
+  await s.until(() => s.text().includes('account-1'), '상세');
+  for (const name of [/나에게 배정/, /해결/, '진행 중']) assert.deepEqual(s.buttons(name), [], String(name));
+});
+
+test('R-T51 ① 없는 건은 불러오기 실패가 아니라 없는 건이라고 알린다', async (t) => {
+  const s = await openInbox(t, inboxServer('cs_lead', { [`GET ${ONE}`]: status(404, 'not-found') }));
+  assert.ok(s.text().includes('없는 건입니다'));
+  assert.equal(noteOf(s), undefined);
+});
