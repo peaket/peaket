@@ -38,6 +38,7 @@ const TASKS = [
   'production-image-record-retention',
   'fraud-appeal-notice-purge',
   'webhook-delivery-purge',
+  'partner-draft-purge',
 ];
 /** 세 DB 역할(팬·관제·파트너)의 작업 하나씩 */
 const OPERATIONS = ['CREATE_MERCH_ORDER', 'CREATE_OPS_PROMOTER', 'CREATE_PRODUCTION'];

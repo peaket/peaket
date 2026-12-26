@@ -183,7 +183,7 @@ test('WI-01 ① ADR-0607 PD-10 저장한 적이 없는 하단 막대에는 저�
   assert.doesNotMatch(barText(s), /저장/);
   await type(s, 'w-title', '새 공연');
   assert.equal((await savedDraft(s)).title, '새 공연');
-  assert.match(barText(s), /이 브라우저에 자동 저장됨 \d\d:\d\d:\d\d KST/);
+  assert.match(barText(s), /이 브라우저에 자동 저장됨 \d\d:\d\d/);
 
   // 계정을 읽지 못하면 누구 것인지 몰라 저장하지 않고, 저장하지 못했다고 말한다
   const unknown = await openNew(t, { routes: { 'GET /v1/partner/auth/sessions/me': new Response('{}', { status: 503 }) } });
@@ -317,4 +317,109 @@ test('ADR-0607 PD-18 좌석맵을 만들지 않고도 등록되고, 뒤에 만�
   await submit(s);
   await s.until(() => /판매 승인을 요청하려면 좌석맵이 있어야 합니다/.test(s.text()), '안내');
   assert.equal(s.server.calls.some((c) => c.method === 'PUT'), false);
+});
+
+/* ---------- 내 계정에 임시저장(ADR-0607 결정 3~6) ---------- */
+
+const SERVER_DRAFT = '0190f3a1-7c2e-7a00-8000-000000000901';
+const DRAFT = `/v1/partner/drafts/${SERVER_DRAFT}`;
+const SAVED_AT = '2026-12-27T05:20:00.000Z';
+const headOf = (o = {}) => ({ draftId: SERVER_DRAFT, title: '회사에서 쓴 공연', step: 4, productionId: null, hasSeatmap: false, version: 3, updatedAt: SAVED_AT, expiresAt: '2027-03-27T05:20:00.000Z', images: [], ...o });
+const accountDraftOf = (draft, o = {}) => ok({ ...headOf(o), content: { wizard: { v: 1, draft } } });
+/** 공연 관리의 '작성 중'에서 이어서 하기를 눌러 온다 */
+async function openAccount(t, { local, routes = {} } = {}) {
+  const first = await openNew(t);
+  await first.leave();
+  await emptyDraftDb();
+  if (local) await draftDb.put({ ...local, draftId: SERVER_DRAFT, key: `${ACCOUNT_KEY}/${SERVER_DRAFT}` });
+  return openWizard(t, { pathname: '/events/new', props: { mode: 'new', path: '/events/new', searchParams: { draft: SERVER_DRAFT } }, routes });
+}
+
+test('ADR-0607 PD-56 [임시저장]을 누르면 내 계정에 저장한 때를 말하고, 더 고치면 저장하지 않은 변경이 있다고 한다', async (t) => {
+  const s = await openNew(t);
+  await type(s, 'w-title', '새 공연');
+  const { draftId } = (await draftDb.list(ACCOUNT_KEY))[0] ?? (await savedDraft(s), (await draftDb.list(ACCOUNT_KEY))[0]);
+  s.server.routes[`PUT /v1/partner/drafts/${draftId}`] = ok({ draftId, version: 1, updatedAt: SAVED_AT, expiresAt: SAVED_AT, images: [] });
+  await press(s, '임시저장');
+  await s.until(() => /내 계정에 임시저장됨 14:20/.test(barText(s)), '계정 저장');
+  const [put] = s.server.calls.filter((c) => c.method === 'PUT');
+  assert.equal(put.headers['if-match'], '"0"');
+  assert.equal(JSON.parse(put.body).content.wizard.draft.title, '새 공연');
+  await type(s, 'w-title', '새 공연 2');
+  assert.match(barText(s), /계정에 저장하지 않은 변경이 있습니다/);
+});
+
+test('ADR-0607 PD-57 다른 컴퓨터에서 저장한 초안을 보던 단계에서 이어서 하고, 등록하면 이미지를 다시 올리지 않고 옮긴 뒤 계정의 초안도 지운다', async (t) => {
+  const images = [{ key: 'k1', kind: 'POSTER', alt: '포스터' }];
+  const MOVE = `POST /v1/partner/productions/${ID}/draft-images`;
+  const s = await openAccount(t, {
+    routes: {
+      [`GET ${DRAFT}`]: accountDraftOf(draftOf({ title: '회사에서 쓴 공연', rounds: [READY_ROUND], images }), { images: [{ imageKey: 'k1', kind: 'POSTER', width: 1280, height: 1600 }] }),
+      [`GET ${DRAFT}/images/k1`]: () => new Response(new Blob(['x']), { headers: { 'content-type': 'image/webp' } }),
+      [`PUT ${DRAFT}`]: ok({ draftId: SERVER_DRAFT, version: 4, updatedAt: SAVED_AT, expiresAt: SAVED_AT, images: [{ imageKey: 'k1', kind: 'POSTER', width: 1280, height: 1600 }] }),
+      [`DELETE ${DRAFT}`]: () => new Response(null, { status: 204 }),
+      [CREATE]: CREATED,
+      [MOVE]: ok({}),
+    },
+  });
+  // 4단계를 보던 초안이라 바로 등록할 수 있다
+  await s.until(() => s.all((n) => n.tag === 'button' && textOf(n).trim() === '공연 등록').length === 1, '보던 단계');
+  await press(s, '공연 등록');
+  await s.until(() => s.server.count('DELETE', DRAFT) === 1, '계정 초안 지우기');
+  const [moved] = s.server.calls.filter((c) => c.path.endsWith('/draft-images'));
+  assert.deepEqual(JSON.parse(moved.body), { draftId: SERVER_DRAFT, imageKey: 'k1', alt: '포스터' });
+  assert.equal(s.server.calls.some((c) => c.path.endsWith(`${ID}/images`)), false);
+  // 등록한 것을 계정에도 먼저 적어, 여기서 끊겨도 다른 컴퓨터가 공연을 또 만들지 않는다
+  assert.equal(JSON.parse(s.server.calls.find((c) => c.method === 'PUT').body).content.registered.productionId, ID);
+  await s.settle();
+  assert.ok(await emptied());
+});
+
+test('ADR-0607 PD-58 이 브라우저에만 있는 변경과 계정의 내용이 다르면 고르게 하고, 고른 쪽만 연다', async (t) => {
+  const local = recordOf(draftOf({ title: '집에서 고친 공연' }), { account: { version: 2, savedAt: SAVED_AT, hasChanges: true, imageKeys: [] } });
+  const routes = { [`GET ${DRAFT}`]: accountDraftOf(draftOf({ title: '회사에서 쓴 공연' }), { step: 1 }) };
+  for (const [name, title, version] of [['이 브라우저의 내용으로', '집에서 고친 공연', 2], ['계정에 저장한 내용으로', '회사에서 쓴 공연', 3]]) {
+    const s = await openAccount(t, { local, routes });
+    await s.until(() => /어느 내용으로 이어서 할까요/.test(s.text()), '고르기');
+    await press(s, name);
+    await s.until(() => s.all((n) => n.id === 'w-title').length === 1, '등록 화면');
+    assert.equal(valueOf(s, 'w-title'), title);
+    await s.settle();
+    assert.equal((await draftDb.list(ACCOUNT_KEY))[0].account.version, version);
+  }
+});
+
+test('ADR-0607 PD-59 지워진 초안은 지워졌다고, 불러오지 못한 초안은 다시 시도하게 한다', async (t) => {
+  const gone = await openAccount(t);
+  await gone.until(() => /이 임시저장은 지워졌습니다/.test(gone.text()), '지워짐');
+  const s = await openAccount(t, { routes: { [`GET ${DRAFT}`]: status(400) } });
+  await s.until(() => /임시저장을 불러오지 못했습니다/.test(s.text()), '실패');
+  s.server.routes[`GET ${DRAFT}`] = accountDraftOf(draftOf({ title: '회사에서 쓴 공연' }), { step: 1 });
+  await press(s, '다시 시도');
+  await s.until(() => s.all((n) => n.id === 'w-title').length === 1, '등록 화면');
+  assert.equal(valueOf(s, 'w-title'), '회사에서 쓴 공연');
+});
+
+test('ADR-0607 PD-61 다른 곳에서 먼저 저장했으면 묻고, 새 초안으로 저장하면 앞 초안은 그대로 두고 다른 ID로 만든다', async (t) => {
+  const s = await openAccount(t, {
+    routes: { [`GET ${DRAFT}`]: accountDraftOf(draftOf({ title: '회사에서 쓴 공연' }), { step: 1 }), [`PUT ${DRAFT}`]: status(412, 'precondition-failed'), 'GET /v1/partner/drafts': ok({ items: [headOf({ version: 4 })] }) },
+  });
+  await s.until(() => s.all((n) => n.id === 'w-title').length === 1, '등록 화면');
+  const fetchBefore = s.server.fetch.bind(s.server);
+  s.server.fetch = (url, init) => {
+    const id = /drafts\/([0-9a-f-]{36})$/.exec(String(url))?.[1];
+    if (init?.method === 'PUT' && id !== SERVER_DRAFT) s.server.routes[`PUT /v1/partner/drafts/${id}`] = ok({ draftId: id, version: 1, updatedAt: SAVED_AT, expiresAt: SAVED_AT, images: [] });
+    return fetchBefore(url, init);
+  };
+  await type(s, 'w-title', '집에서 고친 공연');
+  await press(s, '임시저장');
+  await s.until(() => /먼저 임시저장했습니다/.test(s.text()), '충돌');
+  await press(s, '새 초안으로 저장');
+  await s.until(() => /내 계정에 임시저장됨/.test(barText(s)), '새 초안');
+  const puts = s.server.calls.filter((c) => c.method === 'PUT');
+  assert.equal(puts.length, 2);
+  assert.notEqual(puts[1].path, DRAFT);
+  assert.equal(puts[1].headers['if-match'], '"0"');
+  assert.equal(JSON.parse(puts[1].body).title, '집에서 고친 공연');
+  assert.equal((await draftDb.list(ACCOUNT_KEY)).length, 1);
 });

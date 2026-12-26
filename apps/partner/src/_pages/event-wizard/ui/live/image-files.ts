@@ -9,8 +9,10 @@ import { fileIssue, headerSize, IMAGE_TEXT, sizeIssue, type ImageDraft, type Ima
 const HEAD_BYTES = 256 * 1024;
 
 export interface PickedImage {
-  file: File;
-  preview: string;
+  /** 계정 초안에 담겨 있어 이 브라우저에는 파일이 없으면 undefined */
+  file: File | undefined;
+  /** 아직 받지 못했으면 null */
+  preview: string | null;
   /** 형식·크기 검사(아직 보는 중이면 undefined) */
   fileIssue?: string | null;
   /** 디코딩한 크기. 읽지 못했으면 'unreadable', 화소 상한을 넘어 디코딩하지 않았으면 'too-many' */
@@ -33,8 +35,12 @@ async function inspect(file: File): Promise<Pick<PickedImage, 'fileIssue' | 'siz
   }
 }
 
+export const imageName = (p: PickedImage | undefined): string => (p ? (p.file?.name ?? '계정에 저장한 이미지') : '고른 파일 없음');
+
 /** 그 종류의 기준으로 본 화면 검사 결과. 아직 보는 중이면 undefined */
 export function pickedIssue(p: PickedImage, kind: ImageKind): string | null | undefined {
+  // 계정에 담긴 것은 담을 때 서버가 같은 기준으로 봤다
+  if (!p.file) return null;
   if (p.fileIssue) return p.fileIssue;
   if (p.fileIssue === undefined || p.size === undefined) return undefined;
   if (p.size === 'unreadable') return IMAGE_TEXT.unreadable;
@@ -48,6 +54,10 @@ export function fileState(files: ReadonlyMap<string, PickedImage>, images: reado
     const row = images.find((x) => x.key === key);
     return p && row ? { hasFile: true, issue: pickedIssue(p, row.kind) } : { hasFile: false };
   };
+}
+
+function revokeAll(files: ReadonlyMap<string, PickedImage>): void {
+  for (const { preview } of files.values()) if (preview) URL.revokeObjectURL(preview);
 }
 
 /** kept는 자동 저장해 둔 파일(줄 키 → 파일)이다. 고른 것과 같은 검사를 다시 한다 */
@@ -72,7 +82,7 @@ export function useImageFiles(kept?: ReadonlyMap<string, File>) {
     (pairs: readonly [string, File][]) => {
       for (const [key] of pairs) {
         const old = live.current.get(key);
-        if (old) URL.revokeObjectURL(old.preview);
+        if (old?.preview) URL.revokeObjectURL(old.preview);
       }
       const made = pairs.map(([key, file]) => [key, { file, preview: URL.createObjectURL(file) }] as const);
       setFiles((m) => {
@@ -89,10 +99,28 @@ export function useImageFiles(kept?: ReadonlyMap<string, File>) {
     if (kept && kept.size > 0) attach([...kept]);
   }, [kept, attach]);
 
+  /** 계정 초안에 담긴 줄을 맞춘다. 이 브라우저에 파일이 있는 줄은 그대로 둔다 */
+  const syncStored = useCallback((keys: readonly string[]) => {
+    setFiles((m) => {
+      const next = new Map(m);
+      for (const [key, p] of m) if (!p.file && !keys.includes(key)) next.delete(key);
+      for (const key of keys) if (!next.has(key)) next.set(key, { file: undefined, preview: null });
+      return next;
+    });
+  }, []);
+
+  const showStored = useCallback((key: string, image: Blob) => {
+    setFiles((m) => {
+      const cur = m.get(key);
+      if (!cur || cur.file || cur.preview) return m;
+      return new Map(m).set(key, { ...cur, preview: URL.createObjectURL(image) });
+    });
+  }, []);
+
   const drop = useCallback((key: string) => {
     const old = live.current.get(key);
     if (!old) return;
-    URL.revokeObjectURL(old.preview);
+    if (old.preview) URL.revokeObjectURL(old.preview);
     setFiles((m) => {
       const next = new Map(m);
       next.delete(key);
@@ -101,13 +129,11 @@ export function useImageFiles(kept?: ReadonlyMap<string, File>) {
   }, []);
 
   const clear = useCallback(() => {
-    for (const p of live.current.values()) URL.revokeObjectURL(p.preview);
+    revokeAll(live.current);
     setFiles(new Map());
   }, []);
 
-  useEffect(() => () => {
-    for (const p of live.current.values()) URL.revokeObjectURL(p.preview);
-  }, []);
+  useEffect(() => () => revokeAll(live.current), []);
 
-  return { files, attach, drop, clear };
+  return { files, attach, drop, clear, syncStored, showStored };
 }

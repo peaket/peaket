@@ -253,12 +253,12 @@ export function normalizeImages(v: readonly StoredImage[] | undefined): ImageDra
  * 올리기 코드 덩어리(image-upload.ts)를 늦게 싣고 올린다. 덩어리를 받지 못하면 올릴 줄을 모두 오류(다시 올리기 가능)로 알린다
  * ('올리는 중'에 멈추지 않게, BAT-145 리뷰)
  */
-export async function runUploads(o: {
+export async function runUploads<S>(o: {
   load: () => Promise<typeof import('./image-upload.ts')>;
   productionId: string;
   images: readonly ImageDraft[];
-  fileOf: (key: string) => File | undefined;
-  send: import('./image-upload.ts').SendImage;
+  fileOf: (key: string) => S | undefined;
+  send: import('./image-upload.ts').SendImage<S>;
   only?: readonly string[];
   done?: readonly string[];
   detailBase?: number;

@@ -20,12 +20,13 @@ export interface DraftSession {
   release: () => void;
 }
 
-const contentOf = ({ wizard, seatmap, step, requestKey, registered }: DraftRecord): DraftContent => ({
+const contentOf = ({ wizard, seatmap, step, requestKey, registered, account }: DraftRecord): DraftContent => ({
   ...(wizard !== undefined ? { wizard } : {}),
   ...(seatmap ? { seatmap } : {}),
   ...(step !== undefined ? { step } : {}),
   ...(requestKey ? { requestKey } : {}),
   ...(registered ? { registered } : {}),
+  ...(account ? { account } : {}),
 });
 
 /** 초안을 연다. 다른 탭이 고치는 중이면 'in-use'. 저장소를 읽지 못하면 빈 초안으로 열고, 저장할 때 실패를 알린다 */

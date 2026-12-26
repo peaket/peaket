@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import { MediaUploader, type MediaItem } from '@peaket/ds/MediaUploader';
 import { altIssue, DETAIL_MAX, IMAGE_TEXT, type ImageDraft, type ImageKind } from '../../model/images';
-import { pickedIssue, type PickedImage } from './image-files';
+import { imageName, pickedIssue, type PickedImage } from './image-files';
 
 const LABEL: Record<ImageKind, string> = { POSTER: '포스터', DETAIL: '상세 이미지' };
 const HINT: Record<ImageKind, string> = {
@@ -53,14 +53,14 @@ export function ImageSlot({ id, kind, rows, files, detailMax = DETAIL_MAX, disab
     const altError = showAltErrors ? altIssue(row.alt) : null;
     return {
       id: row.key,
-      fileName: picked?.file.name ?? '고른 파일 없음',
+      fileName: imageName(picked),
       status: issue ? 'error' : 'ready',
       alt: row.alt,
       ...(issue ? { error: issue } : {}),
       ...(altError ? { altError } : {}),
       ...(failure ? { retry: failure.canRetry ? 'ready' : 'wait' } : {}),
       ...(picked
-        ? { preview: <img src={picked.preview} alt="" width={52} height={69} style={{ width: 52, height: 69, objectFit: 'cover', flex: 'none', borderRadius: 'var(--r-sm)' }} /> }
+        ? picked.preview === null ? {} : { preview: <img src={picked.preview} alt="" width={52} height={69} style={{ width: 52, height: 69, objectFit: 'cover', flex: 'none', borderRadius: 'var(--r-sm)' }} /> }
         : { refill: true }),
     };
   }

@@ -11,7 +11,7 @@ export const PARTNER_ACCOUNT_KEY = 'W'.repeat(22);
 export const PARTNER_SESSION = { displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', accountKey: PARTNER_ACCOUNT_KEY };
 const SESSION_URL = 'https://partner-api.peaket.example/v1/partner/auth/sessions/me';
 
-const answerSession = (context) =>
+export const answerSession = (context) =>
   context.route(SESSION_URL, (route) =>
     route.fulfill({
       json: PARTNER_SESSION,

@@ -339,6 +339,9 @@ spec:
             value: /v1/partner/artists
         - path:
             type: PathPrefix
+            value: /v1/partner/drafts
+        - path:
+            type: PathPrefix
             value: /v1/partner/merch-delivery-exports
         - path:
             type: PathPrefix
@@ -373,6 +376,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/partner/products
+        - path:
+            type: PathPrefix
+            value: /v1/partner/seatmap-imports
         - path:
             type: PathPrefix
             value: /v1/partner/seatmap-templates

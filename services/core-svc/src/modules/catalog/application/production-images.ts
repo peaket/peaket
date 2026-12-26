@@ -42,6 +42,7 @@ import {
   PROCESSING_DEADLINE_MS,
   stagingKey,
 } from '../domain/production-image.js';
+import { draftImageFiles, draftImageKey, type PartnerDraftImage } from '../domain/partner-draft.js';
 import type { Caller } from './import-seatmap.js';
 import {
   featureOff,
@@ -55,7 +56,12 @@ import {
   preconditionFailed,
   preconditionRequired,
 } from './problems.js';
-import { strictFields, type UploadForm } from './upload-form.js';
+import { strictFields, type UploadedFile, type UploadForm } from './upload-form.js';
+
+interface ImageSize {
+  width: number;
+  height: number;
+}
 
 /** 계약 ProductionImage */
 export interface ProductionImageView {
@@ -139,13 +145,7 @@ export class ProductionImages {
       this.#rejected({ ...base, imageKind: kind, status: 422, reason: 'ALT_INVALID' });
       throw imageSpecInvalid('ALT_INVALID');
     }
-    const bytes = await file.bytes();
-    if (!agreedFormat(bytes.subarray(0, 16), file.type, file.name)) {
-      // 형식 위장(확장자·Content-Type·파일 앞부분 불일치)은 보안 사건이다(catalog-review 16.3.3). 파일 이름은 싣지 않는다
-      this.#warn({ kind: 'security', event: 'image_type_mismatch', ...base, imageKind: kind }, '형식이 맞지 않는 이미지를 거절했다');
-      this.#rejected({ ...base, imageKind: kind, status: 415 });
-      throw imageTypeUnsupported();
-    }
+    const bytes = await this.#checkedBytes(file, kind, base);
     if (kind === 'DETAIL' && (await this.media.detailCount(q.productionId, q.who.tenantId)) >= DETAIL_MAX) {
       this.#rejected({ ...base, imageKind: kind, status: 409 });
       throw imageLimitExceeded();
@@ -157,9 +157,98 @@ export class ProductionImages {
   async #process(q: { productionId: string; who: Caller; kind: ImageKind; alt: string; order: number | undefined; bytes: Uint8Array }): Promise<ProductionImageView> {
     const imageId = uuidv7(this.clock);
     const at = { productionId: q.productionId, accountId: q.who.accountId, imageKind: q.kind, imageId };
+    const target = this.#publicTarget(imageId, at);
+    const accepted = await this.#accept(imageId, q, at, target);
+    return this.#attach({ ...q, imageId, width: accepted.width, height: accepted.height }, at, target, accepted.discard);
+  }
+
+  /** 공개 위치에 두고, 물릴 때 둔 것만 지운다 */
+  #publicTarget(imageId: string, at: Record<string, unknown>) {
+    const published: string[] = [];
+    return {
+      published,
+      place: async (name: string, data: Uint8Array) => {
+        const key = publicKey(imageId, name);
+        await this.store.putPublic(key, data, CONTENT_TYPES[name.split('.')[1]!]!);
+        published.push(key);
+      },
+      undo: () => this.#cleanup(at, { quarantine: [], staging: [], public: published }),
+    };
+  }
+
+  /** 게시한 이미지를 공연에 단다. 실패하면 게시한 것을 지운다. 끝나면 원본·준비 위치를 치운다(discard) */
+  async #attach(
+    q: { productionId: string; who: Caller; imageId: string; kind: ImageKind; alt: string; order: number | undefined; width: number; height: number },
+    at: Record<string, unknown>,
+    { published, undo }: { published: readonly string[]; undo: () => Promise<void> },
+    discard: () => Promise<void>,
+  ): Promise<ProductionImageView> {
+    const { imageId } = q;
+    const now = new Date(this.clock.now());
+    const row: ProductionImageRow = { id: imageId, productionId: q.productionId, promoterId: q.who.tenantId, kind: q.kind, alt: q.alt, order: 0, width: q.width, height: q.height, version: 1, createdAt: now, updatedAt: now };
+    let saved: { row: ProductionImageRow; replaced?: string } | 'limit' | 'not-found';
+    try {
+      saved = await this.media.withLockedProduction(q.productionId, q.who.tenantId, async (tx) => {
+        const images = await tx.images();
+        if (q.kind === 'POSTER') {
+          const old = images.find((i) => i.kind === 'POSTER');
+          if (old) await tx.remove(old.id);
+          await tx.insert(row);
+          return old ? { row, replaced: old.id } : { row };
+        }
+        const details = images.filter((i) => i.kind === 'DETAIL');
+        if (details.length >= DETAIL_MAX) return 'limit' as const;
+        const next = reorderDetails([...details, { id: imageId, order: Number.MAX_SAFE_INTEGER }], imageId, q.order ?? details.length);
+        await this.#applyOrders(tx, details, next, now);
+        const placed = { ...row, order: next.find((d) => d.id === imageId)!.order };
+        await tx.insert(placed);
+        return { row: placed };
+      });
+    } catch (e) {
+      // 커밋 답만 잃었을 수 있다. 행이 있는지 다시 보고, 있으면 저장된 것으로 잇는다. 없을 때만 게시본을 지운다
+      const kept = await this.#findSaved(q.productionId, q.who.tenantId, imageId);
+      if (kept === 'unknown') {
+        await discard();
+        this.#warn({ event: 'production_image_leftover', ...at, where: 'public', count: published.length }, '저장됐는지 알 수 없어 게시한 이미지 객체를 남겼다');
+        throw e;
+      }
+      if (kept === undefined) {
+        await discard();
+        await undo();
+        throw e;
+      }
+      saved = { row: kept };
+    }
+    if (saved === 'not-found' || saved === 'limit') {
+      await discard();
+      await undo();
+      this.#rejected({ ...at, status: saved === 'limit' ? 409 : 404 });
+      throw saved === 'limit' ? imageLimitExceeded() : notFound();
+    }
+    // 커밋 뒤: 원본·준비 위치·옛 포스터 파생본 지우기와 무효화는 뒤에서 한다(응답을 기다리게 하지 않는다. 실패는 기록으로 남긴다)
+    const replaced = saved.replaced;
+    this.#background(async () => {
+      await discard();
+      if (replaced) await this.#enqueueCleanup(at, replaced);
+      await this.#invalidate(q.productionId);
+    });
+    this.#info({ event: 'production_image_uploaded', ...at, order: saved.row.order, width: saved.row.width, height: saved.row.height, ...(saved.replaced ? { replaced: saved.replaced } : {}) }, '공연 이미지를 올렸다');
+    return this.view(saved.row);
+  }
+
+  /**
+   * 원본을 격리 자리에 두고 처리를 맡긴 뒤 결과를 확인해 파생본을 하나씩 place로 넘긴다. 실패하면 원본·준비 위치를 지우고 undo를 부른 뒤 던진다.
+   * 성공하면 부른 쪽이 끝에 discard로 원본과 준비 위치를 지운다. sized는 파생본을 두기 전에 크기를 알려 준다
+   */
+  async #accept(
+    imageId: string,
+    q: { kind: ImageKind; bytes: Uint8Array },
+    at: Record<string, unknown>,
+    to: { sized?: (size: ImageSize) => Promise<void>; place: (name: string, data: Uint8Array) => Promise<void>; undo: () => Promise<void> },
+  ): Promise<ImageSize & { discard: () => Promise<void> }> {
     const source = quarantineKey(imageId);
     const staged = derivativeNames(20_000).map((n) => stagingKey(imageId, n));
-    const discard = (published: string[] = []) => this.#cleanup(at, { quarantine: [source], staging: staged, public: published });
+    const discard = () => this.#cleanup(at, { quarantine: [source], staging: staged, public: [] });
     let outcome: ProcessOutcome;
     try {
       await this.store.putQuarantine(source, q.bytes);
@@ -208,81 +297,97 @@ export class ProductionImages {
       this.#warn({ kind: 'security', event: 'image_worker_result_untrusted', ...at, why: 'derivative_keys', keyCount: outcome.derivativeKeys.length }, 'image-worker의 파생본 키가 정한 여덟 개가 아니다');
       throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
     }
-    const published: string[] = [];
+    const size = { width: outcome.width, height: outcome.height };
+    try {
+      await to.sized?.(size);
+    } catch (e) {
+      await discard();
+      throw e;
+    }
     // 준비 위치의 파생본을 다시 본다: 크기를 먼저 보고(5MiB를 넘으면 읽지 않는다) 읽은 뒤 파일 앞부분이 이름의 형식과 맞는지 본다
     let why: string | undefined;
     try {
       for (const name of derivativeNames(outcome.width)) {
         const key = stagingKey(imageId, name);
-        const size = await this.store.stagingSize(key);
-        if (size === undefined) why = 'derivative_missing';
-        else if (size > DERIVATIVE_MAX_BYTES) why = 'derivative_too_large';
+        const bytes = await this.store.stagingSize(key);
+        if (bytes === undefined) why = 'derivative_missing';
+        else if (bytes > DERIVATIVE_MAX_BYTES) why = 'derivative_too_large';
         if (why) break;
         const data = await this.store.readStaging(key);
         if (data === undefined || data.length > DERIVATIVE_MAX_BYTES) why = 'derivative_missing';
         else if (!derivativeFormatOk(name, data.subarray(0, 64))) why = 'derivative_type';
         if (why || !data) break;
-        const pub = publicKey(imageId, name);
-        await this.store.putPublic(pub, data, CONTENT_TYPES[name.split('.')[1]!]!);
-        published.push(pub);
+        await to.place(name, data);
       }
     } catch {
       why = 'publish_failed';
     }
     if (why) {
-      await discard(published);
+      await discard();
+      await to.undo();
       if (why !== 'publish_failed') this.#warn({ kind: 'security', event: 'image_worker_result_untrusted', ...at, why }, '준비 위치의 파생본을 믿을 수 없어 게시하지 않았다');
       else this.#rejected({ ...at, status: 503, reason: why });
       throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
     }
-    const now = new Date(this.clock.now());
-    const row: ProductionImageRow = { id: imageId, productionId: q.productionId, promoterId: q.who.tenantId, kind: q.kind, alt: q.alt, order: 0, width: outcome.width, height: outcome.height, version: 1, createdAt: now, updatedAt: now };
-    let saved: { row: ProductionImageRow; replaced?: string } | 'limit' | 'not-found';
-    try {
-      saved = await this.media.withLockedProduction(q.productionId, q.who.tenantId, async (tx) => {
-        const images = await tx.images();
-        if (q.kind === 'POSTER') {
-          const old = images.find((i) => i.kind === 'POSTER');
-          if (old) await tx.remove(old.id);
-          await tx.insert(row);
-          return old ? { row, replaced: old.id } : { row };
-        }
-        const details = images.filter((i) => i.kind === 'DETAIL');
-        if (details.length >= DETAIL_MAX) return 'limit' as const;
-        const next = reorderDetails([...details, { id: imageId, order: Number.MAX_SAFE_INTEGER }], imageId, q.order ?? details.length);
-        await this.#applyOrders(tx, details, next, now);
-        const placed = { ...row, order: next.find((d) => d.id === imageId)!.order };
-        await tx.insert(placed);
-        return { row: placed };
-      });
-    } catch (e) {
-      // 커밋 답만 잃었을 수 있다. 행이 있는지 다시 보고, 있으면 저장된 것으로 잇는다. 없을 때만 게시본을 지운다
-      const kept = await this.#findSaved(q.productionId, q.who.tenantId, imageId);
-      if (kept === 'unknown') {
-        await discard();
-        this.#warn({ event: 'production_image_leftover', ...at, where: 'public', count: published.length }, '저장됐는지 알 수 없어 게시한 이미지 객체를 남겼다');
-        throw e;
-      }
-      if (kept === undefined) {
-        await discard(published);
-        throw e;
-      }
-      saved = { row: kept };
-    }
-    if (saved === 'not-found' || saved === 'limit') {
-      await discard(published);
-      this.#rejected({ ...at, status: saved === 'limit' ? 409 : 404 });
-      throw saved === 'limit' ? imageLimitExceeded() : notFound();
-    }
-    // 커밋 뒤: 원본·준비 위치·옛 포스터 파생본 지우기와 무효화는 뒤에서 한다(응답을 기다리게 하지 않는다. 실패는 기록으로 남긴다)
-    const replaced = saved.replaced;
-    this.#background(async () => {
-      await this.#cleanup(at, { quarantine: [source], staging: staged, public: [] });
-      if (replaced) await this.#enqueueCleanup(at, replaced);
-      await this.#invalidate(q.productionId);
+    return { ...size, discard };
+  }
+
+  /** 임시저장에 담을 이미지: 공연 이미지와 같은 검사와 다시 인코딩을 지나 비공개 자리에 둔다(ADR-0607 결정 6). reserve는 파일을 두기 전에 부른다 */
+  async acceptForDraft(q: { imageId: string; who: Caller; kind: ImageKind; file: UploadedFile; reserve: (size: ImageSize) => Promise<void> }): Promise<ImageSize> {
+    const at = { accountId: q.who.accountId, imageKind: q.kind, imageId: q.imageId, where: 'draft' };
+    const bytes = await this.#checkedBytes(q.file, q.kind, at);
+    const { discard, ...size } = await this.#accept(q.imageId, { kind: q.kind, bytes }, at, {
+      sized: q.reserve,
+      place: (name, data) => this.store.putHidden(draftImageKey(q.imageId, name), data),
+      undo: async () => {
+        for (const key of draftImageFiles(q.imageId)) await this.#quietly(() => this.store.deleteHidden(key));
+      },
     });
-    this.#info({ event: 'production_image_uploaded', ...at, order: saved.row.order, width: saved.row.width, height: saved.row.height, ...(saved.replaced ? { replaced: saved.replaced } : {}) }, '공연 이미지를 올렸다');
-    return this.view(saved.row);
+    this.#background(discard);
+    return size;
+  }
+
+  /** 임시저장의 이미지를 공연 이미지로 단다(ADR-0607 결정 8). 같은 이미지를 다시 보내면 앞서 단 것을 돌려준다 */
+  async attachDraftImage(q: { productionId: string; who: Caller; image: PartnerDraftImage; alt: string; order: number | undefined }): Promise<ProductionImageView> {
+    const { id: imageId, kind, width, height } = q.image;
+    const at = { productionId: q.productionId, accountId: q.who.accountId, imageKind: kind, imageId, where: 'draft' };
+    if (!altValid(q.alt)) {
+      this.#rejected({ ...at, status: 422, reason: 'ALT_INVALID' });
+      throw imageSpecInvalid('ALT_INVALID');
+    }
+    const known = await this.#findSaved(q.productionId, q.who.tenantId, imageId);
+    if (known === 'unknown') throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
+    if (known) return this.view(known);
+    const target = this.#publicTarget(imageId, at);
+    try {
+      for (const name of derivativeNames(width)) {
+        const data = await this.store.readHidden(draftImageKey(imageId, name));
+        if (!data) throw new Error('draft-image-missing');
+        await target.place(name, data);
+      }
+    } catch (e) {
+      await target.undo();
+      this.#rejected({ ...at, status: 503, reason: e instanceof Error ? e.message.slice(0, 80) : 'unknown' });
+      throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
+    }
+    return this.#attach({ productionId: q.productionId, who: q.who, imageId, kind, alt: q.alt, order: q.order, width, height }, at, target, async () => {});
+  }
+
+  /** 크기와 형식을 본 파일 내용. 형식 위장(확장자·Content-Type·파일 앞부분 불일치)은 보안 사건이다(catalog-review 16.3.3). 파일 이름은 싣지 않는다 */
+  async #checkedBytes(file: UploadedFile, kind: ImageKind, at: Record<string, unknown>): Promise<Uint8Array> {
+    if (this.processing.off) {
+      this.#rejected({ ...at, status: 409, reason: 'off' });
+      throw featureOff();
+    }
+    if (file.size > IMAGE_MAX_BYTES) {
+      this.#rejected({ ...at, status: 413 });
+      throw imageTooLarge();
+    }
+    const bytes = await file.bytes();
+    if (agreedFormat(bytes.subarray(0, 16), file.type, file.name)) return bytes;
+    this.#warn({ kind: 'security', event: 'image_type_mismatch', ...at, imageKind: kind }, '형식이 맞지 않는 이미지를 거절했다');
+    this.#rejected({ ...at, imageKind: kind, status: 415 });
+    throw imageTypeUnsupported();
   }
 
   async update(q: { productionId: string; imageId: string; who: Caller; ifMatch: string | undefined; alt?: string; order?: number }): Promise<ProductionImageView> {

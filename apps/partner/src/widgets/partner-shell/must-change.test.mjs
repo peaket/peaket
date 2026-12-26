@@ -152,6 +152,7 @@ test('AS-02 ① 처음 연 화면은 바꾼 뒤 새로 읽혀 계정과 내용�
 
 test('AS-02 ② 홈을 처음 열었어도 바꾼 뒤 목록을 새로 읽는다', async (t) => {
   const server = lockable({
+    'GET /v1/partner/drafts': ok({ items: [] }),
     [PRODUCTIONS]: ok({ items: [{ productionId: '0190f3a1-7c2e-7a00-8000-00000000a001', title: '바다의 노래', eventCount: 2, saleReview: 'APPROVED', hasApprovalHistory: true, rejectionReason: null, suspensionReasonCode: null, saleStatus: 'ON_SALE', pgPrimary: 'TOSS', payoutHoldReason: null }], nextCursor: null }),
     [TODOS]: ok({ asOf: '2026-12-23T03:00:00.000Z', rejectedSaleReviewCount: 0, settlementDisputeDueCount: 0, settlementDisputeEarliestDueAt: null, openGateFlagCount: 0, pendingStaffInvitationCount: 0 }),
   });

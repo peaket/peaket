@@ -326,6 +326,7 @@ export type ProblemType =
   | 'other-partner-device'
   | 'outside-staff-hours'
   | 'partner-admin-required'
+  | 'partner-draft-limit'
   | 'passkey-assertion-invalid'
   | 'passkey-attestation-invalid'
   | 'passkey-exists'
@@ -924,6 +925,7 @@ export const PROBLEM_TYPES = {
   'other-partner-device': { status: 403, title: "다른 파트너사의 기기입니다" },
   'outside-staff-hours': { status: 403, title: "근무 시간이 아닙니다" },
   'partner-admin-required': { status: 403, title: "파트너 관리자만 할 수 있습니다" },
+  'partner-draft-limit': { status: 409, title: "임시저장은 20개까지 둘 수 있습니다" },
   'passkey-assertion-invalid': { status: 422, title: "패스키를 확인하지 못했습니다" },
   'passkey-attestation-invalid': { status: 422, title: "패스키를 등록하지 못했습니다" },
   'passkey-exists': { status: 409, title: "이미 등록한 패스키입니다" },

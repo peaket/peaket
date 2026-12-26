@@ -2119,6 +2119,500 @@ export const CreatePartnerProductionSeatmapImportResponse = zod.object({
 }).describe('좌석맵 가져오기 검증 결과. 오류가 하나라도 있으면 반영하지 않는다(FR-023)')
 
 /**
+ * FR-022, FR-023, ADR-0607 결정 3. 부른 계정이 지금의 판매자로 [임시저장]한 초안만 최근 저장 차례로 준다. 계정마다 20개 [가정]까지라 페이지를 나누지 않는다. 내용은 싣지 않는다. 같은 판매자의 다른 계정 초안은 보이지 않는다. Cache-Control: no-store
+ * @summary 내 임시저장 목록(공연 관리의 '작성 중')
+ */
+export const listPartnerDraftsResponseItemsItemStepMax = 5;
+
+
+export const listPartnerDraftsResponseItemsMax = 20;
+
+
+
+export const ListPartnerDraftsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "draftId": zod.uuid(),
+  "title": zod.string().describe('공연명. 아직 쓰지 않았으면 빈 글'),
+  "step": zod.int().min(1).max(listPartnerDraftsResponseItemsItemStepMax).describe('보던 단계'),
+  "productionId": zod.uuid().nullable().describe('등록한 공연의 좌석맵을 고치는 초안이거나 등록만 끝나고 남은 일이 있는 초안이면 그 공연 ID'),
+  "hasSeatmap": zod.boolean(),
+  "version": zod.int().min(1),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('서버가 저장한 시각'),
+  "expiresAt": zod.iso.datetime({"offset":true}).describe('더 저장하지 않으면 지우는 때(마지막 저장 뒤 90일 [가정])')
+}).describe('내 임시저장 하나의 요약(ADR-0607)')).max(listPartnerDraftsResponseItemsMax)
+})
+
+/**
+ * ADR-0607 결정 3. 계정과 판매자가 둘 다 같아야 준다. 없는 초안과 남의 초안은 같은 404다. ETag는 초안의 판이다. Cache-Control: no-store
+ * @summary 내 임시저장 열기
+ */
+export const GetPartnerDraftParams = zod.object({
+  "draftId": zod.uuid().describe('초안 ID. 새 공연의 초안은 브라우저가 만든 UUID, 등록한 공연의 좌석맵 초안은 그 공연 ID다(ADR-0607 결정 9)')
+})
+
+export const getPartnerDraftResponseStepMax = 5;
+
+
+
+
+export const GetPartnerDraftResponse = zod.object({
+  "draftId": zod.uuid(),
+  "title": zod.string(),
+  "step": zod.int().min(1).max(getPartnerDraftResponseStepMax),
+  "productionId": zod.uuid().nullable(),
+  "hasSeatmap": zod.boolean(),
+  "version": zod.int().min(1),
+  "updatedAt": zod.iso.datetime({"offset":true}),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "images": zod.array(zod.object({
+  "imageKey": zod.string(),
+  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "width": zod.int(),
+  "height": zod.int()
+}).describe('초안에 담긴 이미지 하나')),
+  "content": zod.record(zod.string(), zod.unknown()).describe('저장한 내용(모양은 PartnerDraftContentInput)')
+}).describe('내 임시저장 하나. content는 저장할 때 받은 그대로다')
+
+/**
+ * FR-022, FR-023, ADR-0607 결정 3·4. 미완성이어도 받는다. 모양과 크기(12MiB [가정])와 권한만 보고, 빈 칸·일정·가격은 등록과 판매 승인 요청이 본다. 내용의 이미지 줄에 없는 이미지는 초안에서 뺀다. If-Match는 읽은 판이고 처음 저장은 "0"이다. 이미 있는 초안에 "0"을 보내거나 판이 다르면 412이고 아무것도 바꾸지 않는다. 지워진 초안에 0이 아닌 판을 보내면 404이고 되살리지 않는다. 좌석맵 저장과 같은 동시 처리 칸막이를 쓴다(넘으면 429 server-busy). 공연의 판과 재승인에는 영향이 없다
+ * @summary 내 계정에 임시저장(통째로 바꾼다)
+ */
+export const PutPartnerDraftParams = zod.object({
+  "draftId": zod.uuid().describe('초안 ID. 새 공연의 초안은 브라우저가 만든 UUID, 등록한 공연의 좌석맵 초안은 그 공연 ID다(ADR-0607 결정 9)')
+})
+
+export const PutPartnerDraftHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const putPartnerDraftBodyTitleMax = 200;
+
+export const putPartnerDraftBodyStepMax = 5;
+
+
+export const putPartnerDraftBodyContentWizardDraftTitleMax = 2000;
+
+export const putPartnerDraftBodyContentWizardDraftGenreMax = 100;
+
+export const putPartnerDraftBodyContentWizardDraftAgeRatingMax = 200;
+
+export const putPartnerDraftBodyContentWizardDraftRunningMinutesMax = 100;
+
+export const putPartnerDraftBodyContentWizardDraftPlaceIdMax = 64;
+
+export const putPartnerDraftBodyContentWizardDraftPlaceNameMax = 2000;
+
+export const putPartnerDraftBodyContentWizardDraftPlaceAddressMax = 2000;
+
+export const putPartnerDraftBodyContentWizardDraftArtistsItemArtistIdMax = 64;
+
+export const putPartnerDraftBodyContentWizardDraftArtistsItemNameMax = 2000;
+
+export const putPartnerDraftBodyContentWizardDraftArtistsMax = 100;
+
+export const putPartnerDraftBodyContentWizardDraftAliasesItemMax = 2000;
+
+export const putPartnerDraftBodyContentWizardDraftAliasesMax = 100;
+
+export const putPartnerDraftBodyContentWizardDraftProducerMax = 10000;
+
+export const putPartnerDraftBodyContentWizardDraftNoticeMax = 20000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemOneCItemOneVMax = 20000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemOneCMax = 5000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemTwoCItemOneVMax = 20000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemTwoCMax = 5000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemThreeItemsItemItemOneVMax = 20000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemThreeItemsItemMax = 5000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemThreeItemsMax = 5000;
+
+export const putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksMax = 200;
+
+export const putPartnerDraftBodyContentWizardDraftImagesItemKeyMax = 64;
+
+export const putPartnerDraftBodyContentWizardDraftImagesItemAltMax = 2000;
+
+export const putPartnerDraftBodyContentWizardDraftImagesMax = 50;
+
+export const putPartnerDraftBodyContentWizardDraftRoundsItemKeyMax = 64;
+
+export const putPartnerDraftBodyContentWizardDraftRoundsItemOpenAtMax = 40;
+
+export const putPartnerDraftBodyContentWizardDraftRoundsItemEntryOpensAtMax = 40;
+
+export const putPartnerDraftBodyContentWizardDraftRoundsItemStartsAtMax = 40;
+
+export const putPartnerDraftBodyContentWizardDraftRoundsItemEndsAtMax = 40;
+
+export const putPartnerDraftBodyContentWizardDraftRoundsMax = 500;
+
+export const putPartnerDraftBodyContentSeatmapVersionMin = 0;
+
+export const putPartnerDraftBodyContentSeatmapLayoutPriceTiersItemTierIdMax = 30;
+
+export const putPartnerDraftBodyContentSeatmapLayoutPriceTiersItemNameMax = 30;
+
+export const putPartnerDraftBodyContentSeatmapLayoutPriceTiersItemPriceMax = 10000000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutPriceTiersMax = 16;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemPointsItemMin = 2;
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemPointsItemMax = 2;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemPointsMin = 3;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcCxMin = 0;
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcCxMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMin = 0;
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMin = 0;
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcOuterRadiusMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMin = -360;
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMax = 360;
+
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMin = -360;
+export const putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMax = 720;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapePointsItemMin = 2;
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapePointsItemMax = 2;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapePointsMin = 3;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCxMin = 0;
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCxMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMin = 0;
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMin = 0;
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcOuterRadiusMax = 100000;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMin = -360;
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMax = 360;
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMin = -360;
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMax = 720;
+
+
+
+
+
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemFillRuleAislesMin = 0;
+
+
+export const putPartnerDraftBodyContentSeatmapLayoutSectionsItemFillRuleFirstNumberMin = 0;
+
+export const putPartnerDraftBodyContentSeatmapPriceTiersItemTierIdMax = 64;
+
+export const putPartnerDraftBodyContentSeatmapPriceTiersItemNameMax = 200;
+
+export const putPartnerDraftBodyContentSeatmapPriceTiersMax = 64;
+
+export const putPartnerDraftBodyContentRequestKeyBodyMax = 1000000;
+
+export const putPartnerDraftBodyContentRegisteredEventIdsMax = 500;
+
+export const putPartnerDraftBodyContentRegisteredImageKeysItemMax = 64;
+
+export const putPartnerDraftBodyContentRegisteredImageKeysMax = 50;
+
+
+
+export const PutPartnerDraftBody = zod.object({
+  "title": zod.string().max(putPartnerDraftBodyTitleMax).describe('목록에 보일 이름. 비어도 된다'),
+  "step": zod.int().min(1).max(putPartnerDraftBodyStepMax),
+  "productionId": zod.uuid().optional(),
+  "content": zod.object({
+  "wizard": zod.object({
+  "v": zod.int().min(1),
+  "draft": zod.object({
+  "title": zod.string().max(putPartnerDraftBodyContentWizardDraftTitleMax),
+  "genre": zod.string().max(putPartnerDraftBodyContentWizardDraftGenreMax),
+  "youthHarmful": zod.enum(['', 'NO', 'YES']),
+  "ageRating": zod.string().max(putPartnerDraftBodyContentWizardDraftAgeRatingMax),
+  "runningMinutes": zod.string().max(putPartnerDraftBodyContentWizardDraftRunningMinutesMax),
+  "place": zod.object({
+  "kind": zod.enum(['picked', 'new']),
+  "id": zod.string().max(putPartnerDraftBodyContentWizardDraftPlaceIdMax).optional(),
+  "name": zod.string().max(putPartnerDraftBodyContentWizardDraftPlaceNameMax),
+  "address": zod.string().max(putPartnerDraftBodyContentWizardDraftPlaceAddressMax).optional()
+}).strict().nullable(),
+  "artists": zod.array(zod.object({
+  "artistId": zod.string().max(putPartnerDraftBodyContentWizardDraftArtistsItemArtistIdMax).optional(),
+  "name": zod.string().max(putPartnerDraftBodyContentWizardDraftArtistsItemNameMax)
+}).strict()).max(putPartnerDraftBodyContentWizardDraftArtistsMax),
+  "aliases": zod.array(zod.string().max(putPartnerDraftBodyContentWizardDraftAliasesItemMax)).max(putPartnerDraftBodyContentWizardDraftAliasesMax),
+  "producer": zod.string().max(putPartnerDraftBodyContentWizardDraftProducerMax),
+  "notice": zod.string().max(putPartnerDraftBodyContentWizardDraftNoticeMax),
+  "description": zod.union([zod.object({
+  "v": zod.literal(1),
+  "blocks": zod.array(zod.union([zod.object({
+  "t": zod.enum(['p']),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemOneCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemOneCMax)
+}).strict(),zod.object({
+  "t": zod.enum(['h']),
+  "level": zod.union([zod.literal(2),zod.literal(3)]),
+  "c": zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemTwoCItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemTwoCMax)
+}).strict(),zod.object({
+  "t": zod.enum(['ul', 'ol']),
+  "items": zod.array(zod.array(zod.union([zod.object({
+  "t": zod.enum(['text']),
+  "v": zod.string().max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemThreeItemsItemItemOneVMax),
+  "b": zod.literal(true).optional().describe('강조. 없으면 강조 없음')
+}).strict(),zod.object({
+  "t": zod.enum(['br'])
+}).strict()]).describe('글자 또는 줄바꿈(CMP-070)')).max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemThreeItemsItemMax)).max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksItemThreeItemsMax)
+}).strict()])).max(putPartnerDraftBodyContentWizardDraftDescriptionOneBlocksMax)
+}).strict().describe('공연 설명 구조 문서(CMP-070). HTML이 아니라 허용 노드 다섯(문단·줄바꿈·강조·목록·제목)만 담는다(asvs/catalog-review 1.3.1, ADR-0204). 합계 상한은 글자판(블록 사이 빈 줄 포함) 20,000자, 노드 5,000개 [가정]이고 넘으면 400이다(ADR-0244)'),zod.null()]).describe('공연 설명 구조 문서. 쓰지 않았으면 null'),
+  "images": zod.array(zod.object({
+  "key": zod.string().max(putPartnerDraftBodyContentWizardDraftImagesItemKeyMax),
+  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "alt": zod.string().max(putPartnerDraftBodyContentWizardDraftImagesItemAltMax)
+}).strict()).max(putPartnerDraftBodyContentWizardDraftImagesMax),
+  "rounds": zod.array(zod.object({
+  "key": zod.string().max(putPartnerDraftBodyContentWizardDraftRoundsItemKeyMax),
+  "openAt": zod.string().max(putPartnerDraftBodyContentWizardDraftRoundsItemOpenAtMax),
+  "lobbyMinutes": zod.union([zod.int(),zod.enum([''])]),
+  "entryOpensAt": zod.string().max(putPartnerDraftBodyContentWizardDraftRoundsItemEntryOpensAtMax),
+  "startsAt": zod.string().max(putPartnerDraftBodyContentWizardDraftRoundsItemStartsAtMax),
+  "endsAt": zod.string().max(putPartnerDraftBodyContentWizardDraftRoundsItemEndsAtMax),
+  "reentryAllowed": zod.boolean()
+}).strict()).max(putPartnerDraftBodyContentWizardDraftRoundsMax),
+  "queueOrder": zod.enum(['HYBRID', 'PREQUEUE_SHUFFLE', 'FIFO']),
+  "seatAssignment": zod.enum(['PICK', 'AUTO']),
+  "perPersonLimit": zod.number()
+}).strict().describe('공연 등록 화면의 입력 그대로. 시각은 한국 시각의 입력 칸 값(YYYY-MM-DDTHH:mm)이거나 빈 글이다')
+}).strict().optional().describe('공연 등록 입력과 그 모양의 판. 화면은 모르는 판을 열지 않는다'),
+  "seatmap": zod.object({
+  "version": zod.int().min(putPartnerDraftBodyContentSeatmapVersionMin).describe('바탕이 된 공연 배치 판. 등록 전이면 0'),
+  "layout": zod.object({
+  "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
+  "templateVenueId": zod.string().optional().describe('복제한 공연장 틀 ID. 배치본은 틀을 복제한 공연용 사본이고 편집은 그 사본에만 미친다(추천 적용 2026-10-14, ADR-0063)'),
+  "priceTiers": zod.array(zod.object({
+  "tierId": zod.string().min(1).max(putPartnerDraftBodyContentSeatmapLayoutPriceTiersItemTierIdMax).describe('등급 ID. 제어 문자 없음'),
+  "name": zod.string().min(1).max(putPartnerDraftBodyContentSeatmapLayoutPriceTiersItemNameMax).describe('등급 이름'),
+  "price": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutPriceTiersItemPriceMax).describe('정가(원) 1~10,000,000 [가정]')
+}).strict().describe('SeatMapPriceTier의 요청용(정의 밖 칸을 400으로 거절한다)')).max(putPartnerDraftBodyContentSeatmapLayoutPriceTiersMax).optional().describe('가격 등급(보이는 순서). 보내지 않으면 지금 가격 등급을 그대로 쓴다. 빈 목록은 등급 없이 저장한다(좌석이 있으면 TIER_UNKNOWN, 불러오기가 준 빈 목록을 그대로 다시 보낼 수 있다, 추천 적용 2026-11-10 리뷰). tierId는 겹치지 않는다(ADR-0260 결정 4)'),
+  "canvas": zod.object({
+  "width": zod.int(),
+  "height": zod.int()
+}).strict(),
+  "stage": zod.array(zod.object({
+  "kind": zod.enum(['RECT', 'POLYGON', 'SECTOR', 'ARC_BAND']).describe('그린 도구(사각형·다각형·부채꼴·곡선 띠). 곡선 띠는 안쪽·바깥 반지름이 있는 부채꼴 띠다(추천 적용 2026-10-19, ADR-0066)'),
+  "points": zod.array(zod.array(zod.int()).min(putPartnerDraftBodyContentSeatmapLayoutStageItemPointsItemMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemPointsItemMax)).min(putPartnerDraftBodyContentSeatmapLayoutStageItemPointsMin).describe('꼭짓점 [x, y] 목록'),
+  "name": zod.string().optional(),
+  "arc": zod.object({
+  "cx": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCxMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCxMax),
+  "cy": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMax),
+  "innerRadius": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMax),
+  "outerRadius": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcOuterRadiusMax),
+  "startAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMax),
+  "endAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMax)
+}).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
+}).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')).optional().describe('무대·통로 등 판매하지 않는 도형'),
+  "sections": zod.array(zod.object({
+  "sectionId": zod.string().describe('구역 ID. 영문·숫자·_·- 1~64자(판 해석 키 조각 꼴)이고 아니면 422 SECTION_ID_INVALID다(추천 적용 2026-11-10, ADR-0260 결정 2)'),
+  "name": zod.string(),
+  "level": zod.string().optional(),
+  "shape": zod.object({
+  "kind": zod.enum(['RECT', 'POLYGON', 'SECTOR', 'ARC_BAND']).describe('그린 도구(사각형·다각형·부채꼴·곡선 띠). 곡선 띠는 안쪽·바깥 반지름이 있는 부채꼴 띠다(추천 적용 2026-10-19, ADR-0066)'),
+  "points": zod.array(zod.array(zod.int()).min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapePointsItemMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapePointsItemMax)).min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapePointsMin).describe('꼭짓점 [x, y] 목록'),
+  "name": zod.string().optional(),
+  "arc": zod.object({
+  "cx": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCxMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCxMax),
+  "cy": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMax),
+  "innerRadius": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMax),
+  "outerRadius": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcOuterRadiusMax),
+  "startAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMax),
+  "endAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMax)
+}).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
+}).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).'),
+  "label": zod.object({
+  "x": zod.int().optional(),
+  "y": zod.int().optional()
+}).strict().optional().describe('구역 라벨 위치'),
+  "tierId": zod.string().optional().describe('구역 기본 등급. 회차 판매 등급은 좌석의 tierId'),
+  "gateZone": zod.string().optional(),
+  "seatIndexRange": zod.object({
+  "from": zod.int().optional(),
+  "to": zod.int().optional()
+}).strict().optional().describe('이 구역 좌석의 비트맵 인덱스 범위. 브라우저가 스냅샷에서 구역별 남은 좌석을 센다(추천 적용 2026-10-14, ADR-0063)'),
+  "fillRule": zod.object({
+  "method": zod.enum(['COUNT', 'GRID']).describe('COUNT 좌석 수로 채우기, GRID 행 수 × 행마다 좌석 수'),
+  "targetCount": zod.int().min(1).optional().describe('COUNT일 때 목표 좌석 수(예 600)'),
+  "rows": zod.int().min(1).optional().describe('GRID일 때 행 수(예 20)'),
+  "seatsPerRow": zod.int().min(1).optional().describe('GRID일 때 행마다 좌석 수(예 30)'),
+  "rowShape": zod.enum(['STRAIGHT', 'CURVED']).optional().describe('직선, 무대를 향한 곡선'),
+  "seatSpacingCm": zod.int().min(1).optional().describe('좌석 간격(옆), 기본 50 [가정]'),
+  "rowSpacingCm": zod.int().min(1).optional().describe('행 간격(앞뒤), 기본 90 [가정]'),
+  "aisles": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemFillRuleAislesMin).optional().describe('세로 통로 수, 기본 2 [가정]'),
+  "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
+  "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
+  "firstNumber": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+}).strict().optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string().describe('좌석 ID. 이 배치본에 이미 있는 소문자 UUID면 그대로 두고, 아니면(가져오기의 자리표시 등) 서버가 새 UUIDv7을 매긴다. 응답은 서버 ID다(추천 적용 2026-11-10, ADR-0260 결정 2)'),
+  "index": zod.int().optional().describe('비트맵 인덱스'),
+  "row": zod.string(),
+  "number": zod.int(),
+  "x": zod.int(),
+  "y": zod.int(),
+  "tierId": zod.string().optional(),
+  "wheelchair": zod.boolean().optional(),
+  "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "gateZone": zod.string().optional()
+}).strict()).optional()
+}).strict())
+}).strict().describe('SeatMapLayout의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapLayout)와 같고 응답은 SeatMapLayout(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).'),
+  "priceTiers": zod.array(zod.object({
+  "tierId": zod.string().max(putPartnerDraftBodyContentSeatmapPriceTiersItemTierIdMax),
+  "name": zod.string().max(putPartnerDraftBodyContentSeatmapPriceTiersItemNameMax),
+  "price": zod.int().nullable()
+}).strict()).max(putPartnerDraftBodyContentSeatmapPriceTiersMax).describe('가격 등급. 가격을 아직 정하지 않았으면 null이다(그래서 layout의 칸을 쓰지 않는다)')
+}).strict().optional(),
+  "requestKey": zod.object({
+  "key": zod.uuid(),
+  "body": zod.string().max(putPartnerDraftBodyContentRequestKeyBodyMax)
+}).strict().optional().describe('등록 요청의 멱등 키와 그 본문. 응답을 잃은 뒤 다른 컴퓨터에서 이어도 공연이 둘이 되지 않는다'),
+  "registered": zod.object({
+  "productionId": zod.uuid(),
+  "eventIds": zod.array(zod.uuid()).max(putPartnerDraftBodyContentRegisteredEventIdsMax),
+  "hasSeatmap": zod.boolean(),
+  "imageKeys": zod.array(zod.string().max(putPartnerDraftBodyContentRegisteredImageKeysItemMax)).max(putPartnerDraftBodyContentRegisteredImageKeysMax)
+}).strict().optional().describe('이미 등록한 공연과 끝낸 일(ADR-0607 결정 8)')
+}).strict().describe('초안의 내용. 미완성 값(빈 글·null)을 받으므로 등록 본문보다 느슨하다')
+}).strict().describe('임시저장 본문. 소유·판·시각 칸은 받지 않는다')
+
+
+
+
+export const PutPartnerDraftResponse = zod.object({
+  "draftId": zod.uuid(),
+  "version": zod.int().min(1),
+  "updatedAt": zod.iso.datetime({"offset":true}),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "images": zod.array(zod.object({
+  "imageKey": zod.string(),
+  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "width": zod.int(),
+  "height": zod.int()
+}).describe('초안에 담긴 이미지 하나'))
+}).describe('저장한 결과. images에 없는 줄은 이미지를 아직 담지 않은 것이다')
+
+/**
+ * ADR-0607 결정 3·8. 사용자가 지우거나 등록을 모두 마쳤을 때 부른다. 되돌릴 수 없다
+ * @summary 내 임시저장 지우기
+ */
+export const DeletePartnerDraftParams = zod.object({
+  "draftId": zod.uuid().describe('초안 ID. 새 공연의 초안은 브라우저가 만든 UUID, 등록한 공연의 좌석맵 초안은 그 공연 ID다(ADR-0607 결정 9)')
+})
+
+export const DeletePartnerDraftResponse = zod.void()
+
+/**
+ * ADR-0607 결정 6. 비공개 자리의 파생본(WebP, 폭 640px까지)을 바로 준다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store
+ * @summary 내 임시저장의 이미지 보기
+ */
+export const getPartnerDraftImagePathImageKeyRegExp = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+
+
+export const GetPartnerDraftImageParams = zod.object({
+  "draftId": zod.uuid(),
+  "imageKey": zod.string().regex(getPartnerDraftImagePathImageKeyRegExp).describe('공연 등록 화면의 이미지 줄 키')
+})
+
+export const GetPartnerDraftImageResponse = zod.unknown()
+
+/**
+ * ADR-0607 결정 6. 초안을 먼저 저장한 뒤 한 장씩 부른다. 형식·크기·화소·악성 코드 검사와 다시 인코딩은 공연 이미지 올리기와 같고 원본은 남기지 않는다. 결과를 비공개 자리에 둔다. X-Requested-With 헤더가 있어야 받는다
+ * @summary 내 임시저장에 이미지 담기(같은 줄이면 바꾼다)
+ */
+export const putPartnerDraftImagePathImageKeyRegExp = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+
+
+export const PutPartnerDraftImageParams = zod.object({
+  "draftId": zod.uuid(),
+  "imageKey": zod.string().regex(putPartnerDraftImagePathImageKeyRegExp).describe('공연 등록 화면의 이미지 줄 키')
+})
+
+export const PutPartnerDraftImageHeader = zod.object({
+  "X-Requested-With": zod.string()
+})
+
+export const PutPartnerDraftImageBody = zod.object({
+  "file": zod.instanceof(Blob),
+  "kind": zod.enum(['POSTER', 'DETAIL'])
+}).strict()
+
+export const PutPartnerDraftImageResponse = zod.object({
+  "imageKey": zod.string(),
+  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "width": zod.int(),
+  "height": zod.int()
+}).describe('초안에 담긴 이미지 하나')
+
+/**
+ * ADR-0607 결정 6·8. 공연을 등록한 뒤 부른다. 사용자가 다시 올리지 않는다. 포스터는 바꾸고 상세 이미지는 끝에 붙인다. 같은 이미지를 다시 보내면 앞서 만든 공연 이미지를 돌려준다
+ * @summary 내 임시저장의 이미지를 공연 이미지로 옮기기
+ */
+export const CreatePartnerProductionDraftImageParams = zod.object({
+  "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
+})
+
+export const createPartnerProductionDraftImageBodyImageKeyRegExp = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+export const createPartnerProductionDraftImageBodyOrderMin = 0;
+export const createPartnerProductionDraftImageBodyOrderMax = 9;
+
+
+
+export const CreatePartnerProductionDraftImageBody = zod.object({
+  "draftId": zod.uuid(),
+  "imageKey": zod.string().regex(createPartnerProductionDraftImageBodyImageKeyRegExp),
+  "alt": zod.string().describe('대체 텍스트 1~300자'),
+  "order": zod.int().min(createPartnerProductionDraftImageBodyOrderMin).max(createPartnerProductionDraftImageBodyOrderMax).optional()
+}).strict()
+
+export const CreatePartnerProductionDraftImageResponse = zod.object({
+  "imageId": zod.string().optional(),
+  "kind": zod.enum(['POSTER', 'DETAIL']).optional(),
+  "alt": zod.string().optional().describe('대체 텍스트(필수). 이미지에만 있는 정보는 공연 설명 글에도 적는다'),
+  "order": zod.int().optional().describe('상세 이미지 순서(0부터)'),
+  "width": zod.int().optional().describe('image-worker가 디코딩한 원본 폭(px)'),
+  "height": zod.int().optional(),
+  "version": zod.int().optional().describe('고치기(PATCH)의 If-Match에 쓰는 판. 응답의 ETag와 같다(ADR-0257)'),
+  "url": zod.url().optional().describe('파생본 묶음의 기준 주소({이미지 출처}/production/{imageId}). 공연 상세의 posterUrl·detailImages[].url과 같은 규칙(ADR-0199 결정 4, ADR-0257)'),
+  "derivatives": zod.record(zod.string(), zod.url()).optional().describe('파생본 주소 표. 키는 \'{폭}.{avif|webp}\'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다'),
+  "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다')
+}).describe('공연 이미지(포스터 1장, 상세 0~10장, ADR-0062 결정 38). 서버가 다시 검사하고 메타데이터를 지운 파생본만 공개한다. 원본 파일 이름은 쓰지 않는다')
+
+/**
  * FR-023, ADR-0607 결정 7. 등록하기 전 초안에서 쓴다. 공연이 없으므로 소유를 확인하지 않고, 계정마다 분당 10번 [가정]까지 받는다(파드마다 센다. 넘으면 429 server-busy와 Retry-After). 그 밖은 등록한 공연의 가져오기와 같다. SVG는 구역 도형(polygon·path·rect, id·data 속성으로 구역 이름)과 좌석 원(circle의 중심 좌표, data 속성으로 열·번호), JSON은 SeatMapLayout, CSV는 좌석 행(구역·열·번호·x·y·등급·휠체어석·게이트 구역)과 구역 첫 행의 shape 열(꼭짓점 'x y;x y;…')로 받는다(추천 적용 2026-10-14, ADR-0063). 검증만 하고 저장하지 않는다(저장은 공연을 등록한 뒤 PUT …/seatmap). 파일 해석은 core-svc가 하지 않고 DB 자격 증명이 없는 별도 작업 seatmap-worker에 gRPC로 맡긴다(seatmap.proto ParseSeatmapImport). core-svc는 돌려받은 배치를 스키마·개수 상한·업무 경고로 다시 본 뒤 결과를 만든다(소유자 결정 2026-10-30, open-items 70번 ②, 세부는 추천 적용 2026-10-30, docs/features/seat-hold.md §10). 사전 요청이 생기도록 X-Requested-With 헤더가 있어야 받는다(공연 이미지 올리기와 같다, ADR-0257 결정 8)
  * @summary 공연을 등록하기 전의 좌석맵 가져오기(SVG/JSON/CSV, 구역 도형과 좌석 좌표를 함께, 행별 검증 결과)
  */

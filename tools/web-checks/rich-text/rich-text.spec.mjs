@@ -291,7 +291,10 @@ test('ADR-0607 PD-24 한 초안은 한 탭만 고친다: 다른 탭에서는 쓰
   await other.getByRole('button', { name: '첫 탭 제목 이어서 하기' }).click();
   await expect(other.getByText('다른 탭에서 쓰고 있는 초안입니다')).toBeVisible();
   await page.close();
-  await other.getByRole('button', { name: '첫 탭 제목 이어서 하기' }).click();
-  await expect(other.locator('#w-title')).toHaveValue('첫 탭 제목');
+  // 닫은 탭의 잠금은 브라우저가 그 문서를 치운 뒤에 풀린다. 사람처럼 다시 누른다
+  await expect(async () => {
+    await other.getByRole('button', { name: '첫 탭 제목 이어서 하기' }).click({ timeout: 1_000 });
+    await expect(other.locator('#w-title')).toHaveValue('첫 탭 제목', { timeout: 1_500 });
+  }).toPass({ timeout: 15_000 });
   await expect(other.getByTestId('editor')).toContainText('first');
 });

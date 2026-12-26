@@ -59,6 +59,7 @@ import type {
   CreatePartnerEventCancellationBody,
   CreatePartnerEventStaffInvitationBody,
   CreatePartnerMerchShipmentImportBody,
+  CreatePartnerProductionDraftImageBody,
   CreatePartnerProductionImageBody,
   CreatePartnerProductionSaleReview202,
   CreatePartnerProductionSaleReviewBody,
@@ -75,6 +76,7 @@ import type {
   GateStatus,
   GetPartnerSeatmapTemplates200,
   ListPartnerArtists200,
+  ListPartnerDrafts200,
   ListPartnerPlaces200,
   ListPartnerProductSettlements200,
   ListPartnerWebhookDeliveries200,
@@ -83,6 +85,10 @@ import type {
   OpsActor,
   PartnerAttendeePage,
   PartnerDeviceSessionList,
+  PartnerDraft,
+  PartnerDraftImage,
+  PartnerDraftPut,
+  PartnerDraftSaved,
   PartnerEventCancellationStatus,
   PartnerEventCreate,
   PartnerEventCreated,
@@ -125,6 +131,7 @@ import type {
   PayoutAccountChange,
   ProductionImage,
   PromoterFraudReport,
+  PutPartnerDraftImageBody,
   PutPartnerEventEntryPolicyBody,
   PutPartnerPayoutAccount200,
   SaleEligibilityListPage,
@@ -250,6 +257,20 @@ export const getPutPartnerProductionSeatmapResponseMock = (overrideResponse: Par
 export const getCreatePartnerProductionSeatmapResponseMock = (overrideResponse: Partial<Extract<SeatMapLayout, object>> = {}): SeatMapLayout => ({layoutVersion: faker.helpers.arrayElement([faker.number.int(), undefined]), templateVenueId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceTiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 16}) }, (_, i) => i + 1).map(() => ({tierId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), price: faker.number.int()})), undefined]), fanFilePublished: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), geometryLocked: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), warnings: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({code: faker.helpers.arrayElement([faker.helpers.arrayElement(['W1','W2','W3','SEAT_OVERLAP','SEAT_OUTSIDE_SHAPE','SVG_IGNORED'] as const), undefined]), seatIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), seatCount: faker.helpers.arrayElement([faker.number.int(), undefined]), ignored: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), canvas: {width: faker.number.int(), height: faker.number.int()}, stage: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({kind: faker.helpers.arrayElement(['RECT','POLYGON','SECTOR','ARC_BAND'] as const), points: Array.from({ length: faker.number.int({min: 3, max: 10}) }, (_, i) => i + 1).map(() => (Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => i + 1).map(() => (faker.number.int())))), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), arc: faker.helpers.arrayElement([{cx: faker.number.int(), cy: faker.number.int(), innerRadius: faker.number.int(), outerRadius: faker.number.int(), startAngle: faker.number.int(), endAngle: faker.number.int()}, undefined])})), undefined]), sections: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({sectionId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), level: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), shape: {kind: faker.helpers.arrayElement(['RECT','POLYGON','SECTOR','ARC_BAND'] as const), points: Array.from({ length: faker.number.int({min: 3, max: 10}) }, (_, i) => i + 1).map(() => (Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => i + 1).map(() => (faker.number.int())))), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), arc: faker.helpers.arrayElement([{cx: faker.number.int(), cy: faker.number.int(), innerRadius: faker.number.int(), outerRadius: faker.number.int(), startAngle: faker.number.int(), endAngle: faker.number.int()}, undefined])}, label: faker.helpers.arrayElement([{x: faker.helpers.arrayElement([faker.number.int(), undefined]), y: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), tierId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), seatIndexRange: faker.helpers.arrayElement([{from: faker.helpers.arrayElement([faker.number.int(), undefined]), to: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), fillRule: faker.helpers.arrayElement([{method: faker.helpers.arrayElement(['COUNT','GRID'] as const), targetCount: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rows: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), seatsPerRow: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowShape: faker.helpers.arrayElement([faker.helpers.arrayElement(['STRAIGHT','CURVED'] as const), undefined]), seatSpacingCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowSpacingCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), aisles: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined]), aisleWidthCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowLabel: faker.helpers.arrayElement([faker.helpers.arrayElement(['NUMBER','ALPHA'] as const), undefined]), firstNumber: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined]), numberFrom: faker.helpers.arrayElement([faker.helpers.arrayElement(['LEFT','RIGHT'] as const), undefined])}, undefined]), seats: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({seatId: faker.string.alpha({length: {min: 10, max: 20}}), index: faker.helpers.arrayElement([faker.number.int(), undefined]), row: faker.string.alpha({length: {min: 10, max: 20}}), number: faker.number.int(), x: faker.number.int(), y: faker.number.int(), tierId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), wheelchair: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), unavailable: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined])})), ...overrideResponse})
 
 export const getCreatePartnerProductionSeatmapImportResponseMock = (overrideResponse: Partial<Extract<SeatMapImportResult, object>> = {}): SeatMapImportResult => ({ok: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), layout: faker.helpers.arrayElement([{layoutVersion: faker.helpers.arrayElement([faker.number.int(), undefined]), templateVenueId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceTiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 16}) }, (_, i) => i + 1).map(() => ({tierId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), price: faker.number.int()})), undefined]), fanFilePublished: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), geometryLocked: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), warnings: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({code: faker.helpers.arrayElement([faker.helpers.arrayElement(['W1','W2','W3','SEAT_OVERLAP','SEAT_OUTSIDE_SHAPE','SVG_IGNORED'] as const), undefined]), seatIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), seatCount: faker.helpers.arrayElement([faker.number.int(), undefined]), ignored: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), canvas: {width: faker.number.int(), height: faker.number.int()}, stage: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({kind: faker.helpers.arrayElement(['RECT','POLYGON','SECTOR','ARC_BAND'] as const), points: Array.from({ length: faker.number.int({min: 3, max: 10}) }, (_, i) => i + 1).map(() => (Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => i + 1).map(() => (faker.number.int())))), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), arc: faker.helpers.arrayElement([{cx: faker.number.int(), cy: faker.number.int(), innerRadius: faker.number.int(), outerRadius: faker.number.int(), startAngle: faker.number.int(), endAngle: faker.number.int()}, undefined])})), undefined]), sections: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({sectionId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), level: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), shape: {kind: faker.helpers.arrayElement(['RECT','POLYGON','SECTOR','ARC_BAND'] as const), points: Array.from({ length: faker.number.int({min: 3, max: 10}) }, (_, i) => i + 1).map(() => (Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => i + 1).map(() => (faker.number.int())))), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), arc: faker.helpers.arrayElement([{cx: faker.number.int(), cy: faker.number.int(), innerRadius: faker.number.int(), outerRadius: faker.number.int(), startAngle: faker.number.int(), endAngle: faker.number.int()}, undefined])}, label: faker.helpers.arrayElement([{x: faker.helpers.arrayElement([faker.number.int(), undefined]), y: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), tierId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), seatIndexRange: faker.helpers.arrayElement([{from: faker.helpers.arrayElement([faker.number.int(), undefined]), to: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), fillRule: faker.helpers.arrayElement([{method: faker.helpers.arrayElement(['COUNT','GRID'] as const), targetCount: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rows: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), seatsPerRow: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowShape: faker.helpers.arrayElement([faker.helpers.arrayElement(['STRAIGHT','CURVED'] as const), undefined]), seatSpacingCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowSpacingCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), aisles: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined]), aisleWidthCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowLabel: faker.helpers.arrayElement([faker.helpers.arrayElement(['NUMBER','ALPHA'] as const), undefined]), firstNumber: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined]), numberFrom: faker.helpers.arrayElement([faker.helpers.arrayElement(['LEFT','RIGHT'] as const), undefined])}, undefined]), seats: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({seatId: faker.string.alpha({length: {min: 10, max: 20}}), index: faker.helpers.arrayElement([faker.number.int(), undefined]), row: faker.string.alpha({length: {min: 10, max: 20}}), number: faker.number.int(), x: faker.number.int(), y: faker.number.int(), tierId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), wheelchair: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), unavailable: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined])}))}, undefined]), errors: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({line: faker.helpers.arrayElement([faker.number.int(), undefined]), field: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), code: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), warnings: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({code: faker.helpers.arrayElement([faker.helpers.arrayElement(['W1','W2','W3','SEAT_OVERLAP','SEAT_OUTSIDE_SHAPE','SVG_IGNORED'] as const), undefined]), seatIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), seatCount: faker.helpers.arrayElement([faker.number.int(), undefined]), ignored: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), ...overrideResponse})
+
+export const getListPartnerDraftsResponseMock = (overrideResponse: Partial<Extract<ListPartnerDrafts200, object>> = {}): ListPartnerDrafts200 => ({items: Array.from({ length: faker.number.int({min: 1, max: 20}) }, (_, i) => i + 1).map(() => ({draftId: faker.string.uuid(), title: faker.string.alpha({length: {min: 10, max: 20}}), step: faker.number.int({min: 1, max: 5}), productionId: faker.helpers.arrayElement([faker.string.uuid(), null]), hasSeatmap: faker.datatype.boolean(), version: faker.number.int({min: 1}), updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z', expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z'})), ...overrideResponse})
+
+export const getGetPartnerDraftResponseMock = (overrideResponse: Partial<Extract<PartnerDraft, object>> = {}): PartnerDraft => ({draftId: faker.string.uuid(), title: faker.string.alpha({length: {min: 10, max: 20}}), step: faker.number.int({min: 1, max: 5}), productionId: faker.helpers.arrayElement([faker.string.uuid(), null]), hasSeatmap: faker.datatype.boolean(), version: faker.number.int({min: 1}), updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z', expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z', images: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({imageKey: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.helpers.arrayElement(['POSTER','DETAIL'] as const), width: faker.number.int(), height: faker.number.int()})), content: {}, ...overrideResponse})
+
+export const getPutPartnerDraftResponseMock = (overrideResponse: Partial<Extract<PartnerDraftSaved, object>> = {}): PartnerDraftSaved => ({draftId: faker.string.uuid(), version: faker.number.int({min: 1}), updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z', expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z', images: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({imageKey: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.helpers.arrayElement(['POSTER','DETAIL'] as const), width: faker.number.int(), height: faker.number.int()})), ...overrideResponse})
+
+export const getGetPartnerDraftImageResponseMock = (): Blob => (new Blob([new Uint8Array(faker.number.int({ min: 1, max: 64 }))]))
+
+export const getPutPartnerDraftImageResponseMock = (overrideResponse: Partial<Extract<PartnerDraftImage, object>> = {}): PartnerDraftImage => ({imageKey: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.helpers.arrayElement(['POSTER','DETAIL'] as const), width: faker.number.int(), height: faker.number.int(), ...overrideResponse})
+
+export const getCreatePartnerProductionDraftImageResponseMock = (overrideResponse: Partial<Extract<ProductionImage, object>> = {}): ProductionImage => ({imageId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['POSTER','DETAIL'] as const), undefined]), alt: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), order: faker.helpers.arrayElement([faker.number.int(), undefined]), width: faker.helpers.arrayElement([faker.number.int(), undefined]), height: faker.helpers.arrayElement([faker.number.int(), undefined]), version: faker.helpers.arrayElement([faker.number.int(), undefined]), url: faker.helpers.arrayElement([faker.internet.url(), undefined]), derivatives: faker.helpers.arrayElement([{
+        [faker.string.alphanumeric(5)]: faker.internet.url()
+      }, undefined]), takenDownAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 
 export const getCreatePartnerSeatmapImportResponseMock = (overrideResponse: Partial<Extract<SeatMapImportResult, object>> = {}): SeatMapImportResult => ({ok: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), layout: faker.helpers.arrayElement([{layoutVersion: faker.helpers.arrayElement([faker.number.int(), undefined]), templateVenueId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceTiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 16}) }, (_, i) => i + 1).map(() => ({tierId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), price: faker.number.int()})), undefined]), fanFilePublished: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), geometryLocked: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), warnings: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({code: faker.helpers.arrayElement([faker.helpers.arrayElement(['W1','W2','W3','SEAT_OVERLAP','SEAT_OUTSIDE_SHAPE','SVG_IGNORED'] as const), undefined]), seatIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), seatCount: faker.helpers.arrayElement([faker.number.int(), undefined]), ignored: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), canvas: {width: faker.number.int(), height: faker.number.int()}, stage: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({kind: faker.helpers.arrayElement(['RECT','POLYGON','SECTOR','ARC_BAND'] as const), points: Array.from({ length: faker.number.int({min: 3, max: 10}) }, (_, i) => i + 1).map(() => (Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => i + 1).map(() => (faker.number.int())))), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), arc: faker.helpers.arrayElement([{cx: faker.number.int(), cy: faker.number.int(), innerRadius: faker.number.int(), outerRadius: faker.number.int(), startAngle: faker.number.int(), endAngle: faker.number.int()}, undefined])})), undefined]), sections: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({sectionId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), level: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), shape: {kind: faker.helpers.arrayElement(['RECT','POLYGON','SECTOR','ARC_BAND'] as const), points: Array.from({ length: faker.number.int({min: 3, max: 10}) }, (_, i) => i + 1).map(() => (Array.from({ length: faker.number.int({min: 2, max: 2}) }, (_, i) => i + 1).map(() => (faker.number.int())))), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), arc: faker.helpers.arrayElement([{cx: faker.number.int(), cy: faker.number.int(), innerRadius: faker.number.int(), outerRadius: faker.number.int(), startAngle: faker.number.int(), endAngle: faker.number.int()}, undefined])}, label: faker.helpers.arrayElement([{x: faker.helpers.arrayElement([faker.number.int(), undefined]), y: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), tierId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), seatIndexRange: faker.helpers.arrayElement([{from: faker.helpers.arrayElement([faker.number.int(), undefined]), to: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), fillRule: faker.helpers.arrayElement([{method: faker.helpers.arrayElement(['COUNT','GRID'] as const), targetCount: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rows: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), seatsPerRow: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowShape: faker.helpers.arrayElement([faker.helpers.arrayElement(['STRAIGHT','CURVED'] as const), undefined]), seatSpacingCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowSpacingCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), aisles: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined]), aisleWidthCm: faker.helpers.arrayElement([faker.number.int({min: 1}), undefined]), rowLabel: faker.helpers.arrayElement([faker.helpers.arrayElement(['NUMBER','ALPHA'] as const), undefined]), firstNumber: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined]), numberFrom: faker.helpers.arrayElement([faker.helpers.arrayElement(['LEFT','RIGHT'] as const), undefined])}, undefined]), seats: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({seatId: faker.string.alpha({length: {min: 10, max: 20}}), index: faker.helpers.arrayElement([faker.number.int(), undefined]), row: faker.string.alpha({length: {min: 10, max: 20}}), number: faker.number.int(), x: faker.number.int(), y: faker.number.int(), tierId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), wheelchair: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), unavailable: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined])}))}, undefined]), errors: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({line: faker.helpers.arrayElement([faker.number.int(), undefined]), field: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), code: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), warnings: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({code: faker.helpers.arrayElement([faker.helpers.arrayElement(['W1','W2','W3','SEAT_OVERLAP','SEAT_OUTSIDE_SHAPE','SVG_IGNORED'] as const), undefined]), seatIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), seatCount: faker.helpers.arrayElement([faker.number.int(), undefined]), ignored: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined]), ...overrideResponse})
 
@@ -922,6 +943,89 @@ export const getCreatePartnerProductionSeatmapImportMockHandler = (overrideRespo
   }, options)
 }
 
+export const getListPartnerDraftsMockHandler = (overrideResponse?: ListPartnerDrafts200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ListPartnerDrafts200> | ListPartnerDrafts200), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/partner/drafts', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListPartnerDraftsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetPartnerDraftMockHandler = (overrideResponse?: PartnerDraft | ((info: Parameters<HttpResponseResolver<{ draftId: string }>>[0]) => Promise<PartnerDraft> | PartnerDraft), options?: RequestHandlerOptions) => {
+  return http.get<{ draftId: string }>('*/v1/partner/drafts/:draftId', async (info: Parameters<HttpResponseResolver<{ draftId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetPartnerDraftResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getPutPartnerDraftMockHandler = (overrideResponse?: PartnerDraftSaved | ((info: Parameters<HttpResponseResolver<{ draftId: string }, PartnerDraftPut>>[0]) => Promise<PartnerDraftSaved> | PartnerDraftSaved), options?: RequestHandlerOptions) => {
+  return http.put<{ draftId: string }, PartnerDraftPut>('*/v1/partner/drafts/:draftId', async (info: Parameters<HttpResponseResolver<{ draftId: string }, PartnerDraftPut>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getPutPartnerDraftResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getDeletePartnerDraftMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ draftId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ draftId: string }>('*/v1/partner/drafts/:draftId', async (info: Parameters<HttpResponseResolver<{ draftId: string }>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
+export const getGetPartnerDraftImageMockHandler = (overrideResponse?: Blob | ((info: Parameters<HttpResponseResolver<{ draftId: string; imageKey: string }>>[0]) => Promise<Blob> | Blob), options?: RequestHandlerOptions) => {
+  return http.get<{ draftId: string; imageKey: string }>('*/v1/partner/drafts/:draftId/images/:imageKey', async (info: Parameters<HttpResponseResolver<{ draftId: string; imageKey: string }>>[0]) => {
+
+  const binaryBody = overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetPartnerDraftImageResponseMock();
+    return new HttpResponse(binaryBody,
+      { status: 200,
+        headers: { 'Content-Type': 'image/webp' }
+      })
+  }, options)
+}
+
+export const getPutPartnerDraftImageMockHandler = (overrideResponse?: PartnerDraftImage | ((info: Parameters<HttpResponseResolver<{ draftId: string; imageKey: string }, PutPartnerDraftImageBody>>[0]) => Promise<PartnerDraftImage> | PartnerDraftImage), options?: RequestHandlerOptions) => {
+  return http.put<{ draftId: string; imageKey: string }, PutPartnerDraftImageBody>('*/v1/partner/drafts/:draftId/images/:imageKey', async (info: Parameters<HttpResponseResolver<{ draftId: string; imageKey: string }, PutPartnerDraftImageBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getPutPartnerDraftImageResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreatePartnerProductionDraftImageMockHandler = (overrideResponse?: ProductionImage | ((info: Parameters<HttpResponseResolver<{ productionId: string }, CreatePartnerProductionDraftImageBody>>[0]) => Promise<ProductionImage> | ProductionImage), options?: RequestHandlerOptions) => {
+  return http.post<{ productionId: string }, CreatePartnerProductionDraftImageBody>('*/v1/partner/productions/:productionId/draft-images', async (info: Parameters<HttpResponseResolver<{ productionId: string }, CreatePartnerProductionDraftImageBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreatePartnerProductionDraftImageResponseMock(),
+      { status: 201
+      })
+  }, options)
+}
+
 export const getCreatePartnerSeatmapImportMockHandler = (overrideResponse?: SeatMapImportResult | ((info: Parameters<HttpResponseResolver<PathParams, CreatePartnerSeatmapImportBody>>[0]) => Promise<SeatMapImportResult> | SeatMapImportResult), options?: RequestHandlerOptions) => {
   return http.post<PathParams, CreatePartnerSeatmapImportBody>('*/v1/partner/seatmap-imports', async (info: Parameters<HttpResponseResolver<PathParams, CreatePartnerSeatmapImportBody>>[0]) => {
 
@@ -1568,6 +1672,13 @@ export const getPartnerMock = () => [
   getPutPartnerProductionSeatmapMockHandler(),
   getCreatePartnerProductionSeatmapMockHandler(),
   getCreatePartnerProductionSeatmapImportMockHandler(),
+  getListPartnerDraftsMockHandler(),
+  getGetPartnerDraftMockHandler(),
+  getPutPartnerDraftMockHandler(),
+  getDeletePartnerDraftMockHandler(),
+  getGetPartnerDraftImageMockHandler(),
+  getPutPartnerDraftImageMockHandler(),
+  getCreatePartnerProductionDraftImageMockHandler(),
   getCreatePartnerSeatmapImportMockHandler(),
   getGetPartnerSalePolicyMockHandler(),
   getPutPartnerSalePolicyMockHandler(),

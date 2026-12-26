@@ -184,9 +184,9 @@ test('등록 뒤 올리기: 포스터부터 한 장씩 차례로 보내고 실�
   const seen = [];
   const out = await uploadImages({ productionId: 'P1', images, fileOf: (k) => files[k], send, onEach: (r) => seen.push(r.key) });
   assert.deepEqual(sent, [
-    ['P1', { kind: 'POSTER', alt: '포스터' }, 'p.png'],
-    ['P1', { kind: 'DETAIL', alt: '상세 1', order: 0 }, 'd1.png'],
-    ['P1', { kind: 'DETAIL', alt: '상세 3', order: 0 }, 'd3.png'],
+    ['P1', { key: 'p', kind: 'POSTER', alt: '포스터' }, 'p.png'],
+    ['P1', { key: 'd1', kind: 'DETAIL', alt: '상세 1', order: 0 }, 'd1.png'],
+    ['P1', { key: 'd3', kind: 'DETAIL', alt: '상세 3', order: 0 }, 'd3.png'],
   ]);
   assert.deepEqual(out, [
     { key: 'p', kind: 'POSTER', status: 'done' },
@@ -199,7 +199,7 @@ test('등록 뒤 올리기: 포스터부터 한 장씩 차례로 보내고 실�
   sent.length = 0;
   const again = await uploadImages({ productionId: 'P1', images, fileOf: (k) => files[k], send, only: ['d1'], done: ['p', 'd3'] });
   assert.deepEqual(again, [{ key: 'd1', kind: 'DETAIL', status: 'done' }]);
-  assert.deepEqual(sent, [['P1', { kind: 'DETAIL', alt: '상세 1', order: 0 }, 'd1.png']]);
+  assert.deepEqual(sent, [['P1', { key: 'd1', kind: 'DETAIL', alt: '상세 1', order: 0 }, 'd1.png']]);
 });
 
 test('올리기 실패 응답을 줄 문구로 옮긴다(서버 글을 그대로 보이지 않는다)', () => {

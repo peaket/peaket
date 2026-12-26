@@ -46,6 +46,13 @@ const FALLBACK: Record<WizardMode, WizardState> = {
   'sale-review': '5단계 판매자 정보·승인 요청',
 };
 
+const DRAFT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** 이어서 할 계정 임시저장(공연 관리의 '작성 중'에서 온다). 꼴이 아니면 새 공연이다 */
+function draftIdOf(searchParams: SearchParams): string | null {
+  const id = readParam(searchParams, 'draft');
+  return id !== undefined && DRAFT_ID.test(id) ? id : null;
+}
+
 export function EventWizardPage({ eventId, mode, path, searchParams }: EventWizardPageProps) {
   // 실제 공연(UUID)의 5단계는 서버 값으로 그린다. 목업 공연이면 지금 퍼블리싱 화면을 그대로 본다(BAT-617)
   if (mode === 'sale-review' && eventId && !getProduction(eventId)) {
@@ -63,7 +70,7 @@ export function EventWizardPage({ eventId, mode, path, searchParams }: EventWiza
         <div className="md:hidden">
           <CopyLinkBanner title="공연 등록과 수정은 태블릿이나 데스크톱에서 합니다" body="임시저장과 등록도 큰 화면에서 합니다. 링크를 복사해 큰 화면에서 열어 주세요" />
         </div>
-        <LiveWizard />
+        <LiveWizard draftId={draftIdOf(searchParams)} />
       </>
     );
   }

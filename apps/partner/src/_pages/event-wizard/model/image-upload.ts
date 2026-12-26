@@ -17,7 +17,9 @@ export interface UploadOutcome {
   unauthorized?: true;
 }
 
-export type SendImage = (productionId: string, item: { kind: ImageKind; alt: string; order?: number }, file: File) => Promise<unknown>;
+/** 이미지가 있는 곳: 이 브라우저의 파일이거나, 계정 임시저장에 담긴 것(ADR-0607 결정 6) */
+export type ImageSource = File | 'account';
+export type SendImage<S = File> = (productionId: string, item: { key: string; kind: ImageKind; alt: string; order?: number }, source: S) => Promise<unknown>;
 
 /** 위쪽으로만 퍼뜨리는 폭(하한 × (1 + U(0, 0.2)), docs/frontend.md §4.1) */
 const UPWARD_JITTER = 0.2;
@@ -35,11 +37,11 @@ function problemOf(e: unknown): { status: number; type: string; extensions: Reco
 export { canRetry } from './images.ts';
 
 /** only를 주면 그 줄들만 다시 올린다([다시 올리기]). done은 이미 올린 줄 키, detailBase는 올리기 전부터 서버에 있던 상세 장수다(order 계산). 파일이 없는 줄은 실패로 알린다 */
-export async function uploadImages(o: {
+export async function uploadImages<S>(o: {
   productionId: string;
   images: readonly ImageDraft[];
-  fileOf: (key: string) => File | undefined;
-  send: SendImage;
+  fileOf: (key: string) => S | undefined;
+  send: SendImage<S>;
   only?: readonly string[];
   done?: readonly string[];
   detailBase?: number;
@@ -71,7 +73,7 @@ export async function uploadImages(o: {
     }
     const order = item.kind === 'DETAIL' ? (o.detailBase ?? 0) + plan.slice(0, i).filter((x) => x.kind === 'DETAIL' && uploaded.has(x.key)).length : undefined;
     try {
-      await o.send(o.productionId, { kind: item.kind, alt: item.alt, ...(order !== undefined ? { order } : {}) }, file);
+      await o.send(o.productionId, { key: item.key, kind: item.kind, alt: item.alt, ...(order !== undefined ? { order } : {}) }, file);
       uploaded.add(item.key);
       emit({ key: item.key, kind: item.kind, status: 'done' });
     } catch (e) {

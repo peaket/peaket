@@ -7,9 +7,9 @@ import type { DraftAutosave, Registered } from '@/features/partner-draft';
 import { productionChanged, productionCreated } from '@/shared/api/queries/productions';
 import { loadSeatmapRegistration } from '@/widgets/seatmap-editor';
 import { requestKeyFor, toCreateBody, type WizardDraft } from '../../model/form';
-import type { UploadOutcome } from '../../model/image-upload';
+import type { ImageSource, SendImage, UploadOutcome } from '../../model/image-upload';
 import { runUploads, type ImageDraft } from '../../model/images';
-import { createProduction, uploadProductionImage, type PartnerOpenWarning } from '../../model/wizard-api';
+import { createProduction, moveDraftImage, uploadProductionImage, type PartnerOpenWarning } from '../../model/wizard-api';
 
 /** 줄마다의 올리기 상태 */
 export type UploadRow = UploadOutcome | { key: string; status: 'uploading' };
@@ -24,13 +24,21 @@ export interface Registration {
 }
 
 interface RegistrationInput {
+  draftId: string;
   autosave: DraftAutosave;
-  /** 고른 이미지 파일(이미지 줄 키 → 파일) */
-  fileOf: (key: string) => File | undefined;
+  /** 이미지 줄 키 → 올릴 이미지가 있는 곳 */
+  sourceOf: (key: string) => ImageSource | undefined;
+  /** 계정 임시저장. 등록한 공연과 끝낸 일을 거기에도 적고, 다 끝나면 지운다 */
+  account: { sync: () => Promise<void>; discard: () => Promise<void> };
   onUnauthorized: () => void;
 }
 
 const SEATMAP_UNAVAILABLE = '좌석맵을 저장하지 못했습니다. 잠시 뒤 다시 저장해 주세요';
+
+const sendFrom =
+  (draftId: string): SendImage<ImageSource> =>
+  (productionId, { key, alt, kind, order }, source) =>
+    source === 'account' ? moveDraftImage(productionId, { draftId, imageKey: key, alt, order }) : uploadProductionImage(productionId, { kind, alt, order }, source);
 
 /** 앞서 등록만 끝난 초안이면 그때까지 한 일에서 시작한다 */
 function resumedFrom(autosave: DraftAutosave, images: readonly ImageDraft[]): Registration | null {
@@ -46,9 +54,11 @@ function resumedFrom(autosave: DraftAutosave, images: readonly ImageDraft[]): Re
   };
 }
 
-export function useRegistration({ autosave, fileOf, onUnauthorized }: RegistrationInput, initialImages: readonly ImageDraft[]) {
+export function useRegistration({ draftId, autosave, sourceOf, account, onUnauthorized }: RegistrationInput, initialImages: readonly ImageDraft[]) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<Registration | null>(() => resumedFrom(autosave, initialImages));
+  const accountDraft = useRef(account);
+  accountDraft.current = account;
   /** 이어지는 비동기 일이 읽는 가장 새 값 */
   const latest = useRef(state);
 
@@ -63,7 +73,10 @@ export function useRegistration({ autosave, fileOf, onUnauthorized }: Registrati
     const now = latest.current;
     if (!now) return;
     const isSeatmapDone = now.seatmap.status === 'saved' || now.seatmap.status === 'none';
-    if (isSeatmapDone && now.images.every((x) => now.registered.imageKeys.includes(x.key))) return autosave.close();
+    if (isSeatmapDone && now.images.every((x) => now.registered.imageKeys.includes(x.key))) {
+      await accountDraft.current.discard();
+      return autosave.close();
+    }
     autosave.change({ registered: now.registered });
     await autosave.flush();
   }, [autosave]);
@@ -93,8 +106,8 @@ export function useRegistration({ autosave, fileOf, onUnauthorized }: Registrati
         load: () => import('../../model/image-upload'),
         productionId,
         images: now.images,
-        fileOf,
-        send: uploadProductionImage,
+        fileOf: sourceOf,
+        send: sendFrom(draftId),
         done: imageKeys,
         only: targets.map((x) => x.key),
         onEach: (row) => {
@@ -106,7 +119,7 @@ export function useRegistration({ autosave, fileOf, onUnauthorized }: Registrati
       await keep();
       void productionChanged(queryClient, productionId);
     },
-    [fileOf, keep, onUnauthorized, queryClient, update],
+    [draftId, sourceOf, keep, onUnauthorized, queryClient, update],
   );
 
   const register = useCallback(
@@ -124,6 +137,7 @@ export function useRegistration({ autosave, fileOf, onUnauthorized }: Registrati
       // 공연을 만든 것부터 적는다. 여기서 끊겨도 공연이 둘이 되지 않는다
       autosave.change({ registered: latest.current.registered });
       await autosave.flush();
+      await accountDraft.current.sync();
       void (async () => {
         if (hasSeatmapDraft) await saveSeatmap();
         await uploadImages();

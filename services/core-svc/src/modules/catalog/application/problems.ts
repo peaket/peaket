@@ -60,6 +60,8 @@ export const seatmapPublishUnavailable = (retryAfterSeconds: number) => new Prob
 // 판매 정책 규칙·판매 자격 명단(ADR-0261). 제목은 계약 목록과 같다
 export const salePolicyInvalid = (errors: { rule: number; path: string; code: string }[]) =>
   new ProblemError({ type: 'sale-policy-invalid', status: 422, title: '판매 정책 규칙에 고칠 곳이 있습니다', extensions: { errors: errors.slice(0, 50) } });
+/** 계정마다 둘 수 있는 임시저장 수를 넘었다(ADR-0607 결정 3) */
+export const partnerDraftLimit = () => new ProblemError({ type: 'partner-draft-limit', status: 409, title: '임시저장은 20개까지 둘 수 있습니다' });
 export const saleEligibilityListLimit = () => new ProblemError({ type: 'sale-eligibility-list-limit', status: 409, title: '판매 자격 명단은 공연마다 10개까지 둘 수 있습니다' });
 export const saleEligibilityListLocked = () => new ProblemError({ type: 'sale-eligibility-list-locked', status: 409, title: '판매 자격 명단이 잠겨 바꿀 수 없습니다' });
 export const saleEligibilityUploadRejected = (reason: string) => new ProblemError({ type: 'sale-eligibility-upload-rejected', status: 422, title: '명단 파일을 읽지 않았습니다', detail: reason });

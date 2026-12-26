@@ -1,6 +1,9 @@
 // 이 모듈의 공개 파일. 다른 컨텍스트는 층 폴더가 아니라 이 파일로만 가져온다(층 규칙).
 export { CatalogModule, SEARCH_DATABASE, type MediaWiring } from './catalog.module.js';
 export { tenantOf } from './inbound/partner-production.controller.js';
+export { DRAFT_RETENTION_MS } from './domain/partner-draft.js';
+export { DrizzlePartnerDraftImageLeftovers } from './adapters/db/drizzle-partner-draft-store.js';
+export { sweepDraftImages } from './application/sweep-draft-images.js';
 export { MemoryCatalogRepository } from './adapters/memory-catalog-repository.js';
 export { DrizzleCatalogRepository } from './adapters/db/drizzle-catalog-repository.js';
 export { WishLifecycle } from './application/wish-lifecycle.js';

@@ -136,6 +136,11 @@ import { DrizzleEventStatusStore } from './adapters/db/drizzle-event-status-stor
 import { EVENT_STATUS_STORE } from './domain/event-cancellation-status.js';
 import { PartnerDirectoryController } from './inbound/partner-directory.controller.js';
 import { PartnerEventController } from './inbound/partner-event.controller.js';
+import { PartnerDraftController, PartnerProductionDraftImageController } from './inbound/partner-draft.controller.js';
+import { PartnerDrafts } from './application/partner-drafts.js';
+import { PARTNER_DRAFT_STORE } from './domain/partner-draft.js';
+import { DrizzlePartnerDraftStore } from './adapters/db/drizzle-partner-draft-store.js';
+import { MemoryPartnerDraftStore } from './adapters/memory-partner-draft-store.js';
 import { PartnerDraftSeatmapImportController, PartnerMediaController } from './inbound/partner-media.controller.js';
 import { PartnerProductionController } from './inbound/partner-production.controller.js';
 import { PartnerSaleEligibilityController } from './inbound/partner-sale-eligibility.controller.js';
@@ -263,6 +268,9 @@ export class CatalogModule implements NestModule {
         { path, method: RequestMethod.GET },
         { path, method: RequestMethod.PUT },
         { path, method: RequestMethod.POST },
+        { path: 'v1/partner/drafts', method: RequestMethod.ALL },
+        { path: 'v1/partner/drafts/:draftId', method: RequestMethod.ALL },
+        { path: 'v1/partner/drafts/:draftId/images/:imageKey', method: RequestMethod.ALL },
         { path: templates, method: RequestMethod.GET },
         { path: templates + '/:templateId', method: RequestMethod.GET },
         { path: policy, method: RequestMethod.GET },
@@ -345,8 +353,8 @@ export class CatalogModule implements NestModule {
           partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
-    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
-    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
+    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftController, PartnerProductionDraftImageController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
@@ -371,6 +379,7 @@ export class CatalogModule implements NestModule {
           { provide: PARTNER_PRODUCTION_MEDIA, useClass: DrizzleProductionMedia },
           { provide: DISPLAY_IMAGE_HOLDS, useFactory: (db: Database) => new DrizzleDisplayImageHolds(db), inject: [DATABASE] },
           { provide: SEATMAP_LAYOUT_STORE, useClass: DrizzleSeatmapLayoutStore },
+          { provide: PARTNER_DRAFT_STORE, useClass: DrizzlePartnerDraftStore },
           { provide: SALE_STORE, useClass: DrizzleSaleStore },
           { provide: OPS_DATABASE, useFactory: (db: Database) => o.opsDatabase ?? db, inject: [DATABASE] },
           { provide: OPS_SALE_STORE, useFactory: (db: Database, sync: DrizzleSearchReadModel) => new DrizzleSaleStore(db, sync, o.partnerInboxSignals), inject: [OPS_DATABASE, SEARCH_READ_MODEL_SYNC] },
@@ -440,6 +449,7 @@ export class CatalogModule implements NestModule {
         { provide: PARTNER_PRODUCTION_MEDIA, useValue: new MemoryProductionMedia(repo) },
         { provide: DISPLAY_IMAGE_HOLDS, useValue: new MemoryDisplayImageHolds(repo) },
         { provide: SEATMAP_LAYOUT_STORE, useValue: new MemorySeatmapLayoutStore(repo) },
+        { provide: PARTNER_DRAFT_STORE, useValue: new MemoryPartnerDraftStore() },
         { provide: SALE_STORE, useValue: new MemorySaleStore(repo, partnerInbox) },
         { provide: OPS_SALE_STORE, useExisting: SALE_STORE },
         { provide: PROMOTER_STORE, useFactory: () => new MemoryPromoterStore(repo, partnerInbox) },

@@ -10,7 +10,7 @@
 // 공개 판단의 전제: production·event 행은 늘 마지막 승인 내용(공개본)이다. 승인 뒤 바꾼 것은 승인 때까지 pending_revision에만 둔다(domain/production.ts isPublic).
 import { heldEventTable, idempotencyRecordTable, statSnapshotTable } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, customType, foreignKey, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, customType, foreignKey, index, integer, json, jsonb, pgSequence, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
@@ -750,4 +750,56 @@ export const eventScaleChange = pgTable(
     auditFailedAt: at('audit_failed_at'),
   },
   (t) => [index('event_scale_change_event_idx').on(t.eventId)],
+);
+
+/** 파트너가 [임시저장]한 초안(0149, ADR-0607, docs/data.md partner_draft). 계정은 identity 논리 DB라 외래키가 없다 */
+export const partnerDraft = pgTable(
+  'partner_draft',
+  {
+    promoterId: uuid('promoter_id')
+      .notNull()
+      .references(() => promoter.id),
+    accountId: uuid('account_id').notNull(),
+    id: uuid('id').notNull(),
+    title: text('title').notNull(),
+    step: integer('step').notNull(),
+    productionId: uuid('production_id'),
+    hasSeatmap: boolean('has_seatmap').notNull(),
+    /** 받은 그대로 돌려주는 글이라 json이다. jsonb는 글에 든 널 문자를 거절한다 */
+    content: json('content').$type<Record<string, unknown>>().notNull(),
+    version: integer('version').notNull(),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'partner_draft_pk', columns: [t.promoterId, t.accountId, t.id] }),
+    index('partner_draft_updated_idx').on(t.updatedAt),
+    check('partner_draft_step_check', sql`${t.step} between 1 and 5`),
+    check('partner_draft_version_check', sql`${t.version} >= 1`),
+    check('partner_draft_title_check', sql`char_length(${t.title}) <= 200`),
+  ],
+);
+
+/** 초안에 담은 이미지(0149, ADR-0607 결정 6). 파일을 지울 때까지 행이 남아야 해서 초안으로 가는 외래키가 없다 */
+export const partnerDraftImage = pgTable(
+  'partner_draft_image',
+  {
+    id: uuid('id').primaryKey(),
+    promoterId: uuid('promoter_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    draftId: uuid('draft_id').notNull(),
+    imageKey: text('image_key').notNull(),
+    kind: text('kind').$type<'POSTER' | 'DETAIL'>().notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdAt: at('created_at').notNull(),
+    storedAt: at('stored_at'),
+    discardedAt: at('discarded_at'),
+  },
+  (t) => [
+    uniqueIndex('partner_draft_image_live_uq').on(t.promoterId, t.accountId, t.draftId, t.imageKey).where(sql`${t.storedAt} is not null and ${t.discardedAt} is null`),
+    index('partner_draft_image_draft_idx').on(t.promoterId, t.accountId, t.draftId),
+    check('partner_draft_image_kind_check', sql`${t.kind} in ('POSTER', 'DETAIL')`),
+    check('partner_draft_image_key_check', sql`${t.imageKey} ~ '^[A-Za-z0-9_-]{1,64}$'`),
+  ],
 );

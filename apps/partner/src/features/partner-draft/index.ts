@@ -1,7 +1,15 @@
-export { AUTOSAVE_MS, productionDraftId, type DraftContent, type DraftRecord, type Registered, type SeatmapDraft } from './model/record';
+export { AUTOSAVE_MS, productionDraftId, type AccountLink, type DraftContent, type DraftRecord, type Registered, type SeatmapDraft } from './model/record';
 export { type DraftAutosave, type SaveState } from './model/autosave';
 export { openDraftSession, type DraftSession } from './model/session';
+export { accountOpeningOf, contentFromAccount } from './model/account-open';
+export { type AccountSave, type AccountSaveInput, type AccountSaveState } from './model/account-save';
+export { accountSaveText, autosaveText } from './model/save-text';
+export { deleteAccountDraft, type AccountDraft, type AccountDraftHead } from './lib/account-api';
+export { accountDraftImageQuery, accountDraftQuery, accountDraftsQuery } from './model/account-queries';
 export { clearAccountDrafts, depsFor, type DraftOwner } from './lib/browser-deps';
+export { savedAtText } from './lib/saved-at';
 export { useDraftOwner } from './ui/use-draft-owner';
 export { useAutosave } from './ui/use-autosave';
+export { useAccountSave } from './ui/use-account-save';
+export { AccountSaveNotice } from './ui/AccountSaveNotice';
 export { useNewDraft, type NewDraft, type NewDraftStart } from './ui/use-new-draft';

@@ -17,7 +17,8 @@ const summary = (n, over = {}) => ({ productionId: idOf(n), title: `공연 ${n}�
 const page = (items, nextCursor = null) => ok({ items, nextCursor });
 const todo = (over = {}) => ok({ asOf: '2026-12-23T00:00:00.000Z', rejectedSaleReviewCount: 0, settlementDisputeDueCount: 2, settlementDisputeEarliestDueAt: '2026-12-24T09:00:00.000Z', openGateFlagCount: 3, pendingStaffInvitationCount: 5, ...over });
 
-const openHome = (t, { list = page([summary(1), summary(2)]), cards = todo(), search = '' } = {}) => openPage(t, { pathname: '/events', file: 'events/page.tsx', search, routes: { [LIST]: list, [TODO]: cards } });
+const DRAFTS = 'GET /v1/partner/drafts';
+const openHome = (t, { list = page([summary(1), summary(2)]), cards = todo(), search = '', drafts = ok({ items: [] }) } = {}) => openPage(t, { pathname: '/events', file: 'events/page.tsx', search, routes: { [LIST]: list, [TODO]: cards, [DRAFTS]: drafts } });
 /** 목록 읽기마다의 쿼리. 배열은 쉼표로 이은 한 값이다(openapi explode: false). 쉼표 안의 차례는 뜻이 없어 맞춘다 */
 const queries = (s) =>
   s.server.calls.filter((c) => `${c.method} ${c.path}` === LIST).map((c) => {
@@ -342,4 +343,28 @@ test('ET-16 ⑥ 나머지 셋은 링크 없이 공연의 어느 탭에서 보는
     assert.match(textOf(box).replace(label, ''), tab);
     assert.match(textOf(box), /탭/);
   }
+});
+
+const draftHead = (n, over = {}) => ({ draftId: idOf(n), title: `초안 ${n}`, step: 3, productionId: null, hasSeatmap: true, version: 1, updatedAt: '2026-12-27T05:20:00.000Z', expiresAt: '2027-03-27T05:20:00.000Z', ...over });
+
+test("ADR-0607 PD-60 '작성 중'에 내 계정의 임시저장을 보이고, 새 공연과 공연의 좌석맵은 다른 화면으로 이어지며, 지우기는 한 번 더 묻는다", async (t) => {
+  const s = await openHome(t, { drafts: ok({ items: [draftHead(1), draftHead(2, { title: '', productionId: idOf(2) })] }) });
+  await s.until(() => /작성 중/.test(s.text()) && /초안 1/.test(s.text()), '작성 중');
+  const hrefs = s.all((n) => n.tag === 'a' && /이어서 하기/.test(nameOf(n))).map((n) => n.getAttribute('href'));
+  assert.deepEqual(hrefs, [`/events/new?draft=${idOf(1)}`, `/events/${idOf(2)}/seatmap`]);
+  assert.match(s.text(), /이름 없는 공연/);
+  s.server.routes[`DELETE /v1/partner/drafts/${idOf(1)}`] = () => new Response(null, { status: 204 });
+  await s.click(button(s, '초안 1 임시저장 삭제'));
+  assert.equal(s.server.writes().length, 0);
+  s.server.routes[DRAFTS] = ok({ items: [] });
+  await s.click(buttons(s, /^삭제$/).at(-1));
+  await s.until(() => !/작성 중/.test(s.text()), '지운 뒤');
+  assert.deepEqual(s.server.writes(), [`DELETE /v1/partner/drafts/${idOf(1)}`]);
+});
+
+test("ADR-0607 PD-62 '작성 중'을 읽지 못해도 공연 목록은 보이고 그것만 다시 읽는다", async (t) => {
+  const s = await openHome(t, { drafts: status(400) });
+  await ready(s);
+  await s.until(() => /임시저장을 불러오지 못했습니다/.test(s.text()), '실패');
+  assert.deepEqual(listed(s), [1, 2]);
 });

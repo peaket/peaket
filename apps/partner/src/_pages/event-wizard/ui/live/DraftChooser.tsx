@@ -1,9 +1,7 @@
 'use client';
 // 다른 때 쓰던 초안이 이 브라우저에 있으면 무엇을 이어서 할지 고르게 한다(ADR-0607 결정 5). 저절로 고르지 않는다.
-import type { DraftRecord } from '@/features/partner-draft';
+import { savedAtText, type DraftRecord } from '@/features/partner-draft';
 import { unpackDraft } from '../../model/form';
-
-const SAVED_AT = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 const titleOf = (r: DraftRecord): string => unpackDraft(r.wizard)?.title.trim() || '이름 없는 공연';
 
@@ -26,7 +24,7 @@ export function DraftChooser({ records, inUse, onResume, onDiscard, onNew }: Dra
           <li key={r.draftId} className="card-flat row wrap" style={{ gap: 10 }}>
             <div className="col grow" style={{ gap: 2 }}>
               <span className="fw-b">{titleOf(r)}</span>
-              <span className="t-xs muted">{`${SAVED_AT.format(r.savedAt)}에 저장`}</span>
+              <span className="t-xs muted">{`${savedAtText(r.savedAt)}에 저장`}</span>
               {inUse === r.draftId ? (
                 <span className="error-msg" role="alert">
                   <i className="ic ic-alert-circle" aria-hidden="true" />

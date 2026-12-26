@@ -22,6 +22,8 @@ export const routes = {
   preview: () => '/preview',
   events: () => '/events',
   eventNew: () => '/events/new',
+  /** 계정에 임시저장한 초안을 이어서 등록한다 */
+  eventDraft: (draftId: string) => `/events/new?draft=${draftId}`,
   event: (id: string) => `/events/${id}`,
   eventTab: (id: string, tab: EventTab) => (tab === 'overview' ? `/events/${id}` : `/events/${id}/${tab}`),
   /** 정산·회차 취소·현장 화면이 그 회차를 고른 채 열린다 */

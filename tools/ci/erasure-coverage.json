@@ -44,6 +44,8 @@
       "notification_inbox": "none: 계정을 합칠 때 대표 계정에 이미 있는 같은 알림을 지우는 것이다. 보존 기한과 탈퇴 파기는 notification-inbox·notification-inbox-expired 대상이 기록한다",
       "partner_notification": "gap: 파트너 알림 원장(관리 계정 ID). 정비가 90일로 다시 지운다",
       "partner_inbox": "gap: 파트너 알림함(관리 계정 ID). 정비가 90일로 다시 지운다",
+      "partner_draft": "gap: 파트너 임시저장(관리 계정 ID와 공개 전 공연 정보). 정비가 마지막 저장 뒤 90일로 다시 지운다. 사용자가 바로 지운 초안은 되살아난다(ADR-0607)",
+      "partner_draft_image": "gap: 임시저장에 담긴 이미지 줄(관리 계정 ID). 초안이 없으면 정비가 다시 지운다(ADR-0607)",
       "idempotency_record": "none: 다시 보낸 요청을 알아보는 기록이다. 정비가 24시간으로 다시 지운다",
       "sale_eligibility_member": "gap: 판매 자격 명단(계정 ID). 정비가 파기 시각으로 다시 지운다. 파트너가 바로 지운 명단은 되살아난다",
       "sale_eligibility_list": "gap: 판매 자격 명단(계정 ID). 정비가 파기 시각으로 다시 지운다. 파트너가 바로 지운 명단은 되살아난다",

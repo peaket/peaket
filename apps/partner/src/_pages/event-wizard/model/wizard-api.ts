@@ -36,13 +36,23 @@ export async function uploadProductionImage(productionId: string, item: { kind: 
   body.append('kind', item.kind);
   body.append('alt', item.alt);
   if (item.order !== undefined) body.append('order', String(item.order));
+  return withRetryFloor(partnerApi().request(OPERATIONS.createPartnerProductionImage, { params: { productionId }, body, headers: { 'X-Requested-With': 'peaket-partner' } }), parseRetryAfter);
+}
+
+/** 내 계정의 임시저장에 담긴 이미지를 공연 이미지로 옮긴다(ADR-0607 결정 6). 파일을 다시 올리지 않는다 */
+export async function moveDraftImage(productionId: string, body: { draftId: string; imageKey: string; alt: string; order?: number }): Promise<unknown> {
+  const { partnerApi, OPERATIONS, parseRetryAfter } = await load();
+  return withRetryFloor(partnerApi().request(OPERATIONS.createPartnerProductionDraftImage, { params: { productionId }, body }), parseRetryAfter);
+}
+
+/** 서버가 준 다시 시도 하한(Retry-After, 같은 응답의 Date와 견준다)을 오류에 붙인다(docs/frontend.md §4.1 '기다림') */
+async function withRetryFloor(sent: Promise<unknown>, parse: Awaited<ReturnType<typeof load>>['parseRetryAfter']): Promise<unknown> {
   try {
-    return await partnerApi().request(OPERATIONS.createPartnerProductionImage, { params: { productionId }, body, headers: { 'X-Requested-With': 'peaket-partner' } });
+    return await sent;
   } catch (e) {
-    // 서버가 준 다시 시도 하한(Retry-After, 같은 응답의 Date와 견준다)을 오류에 붙인다(docs/frontend.md §4.1 '기다림')
     if (typeof e === 'object' && e !== null && 'retryAfter' in e) {
       const err = e as { retryAfter: string | null; date?: string | null };
-      const floor = parseRetryAfter(err.retryAfter, Date.now(), err.date ?? null);
+      const floor = parse(err.retryAfter, Date.now(), err.date ?? null);
       if (floor !== undefined) Object.assign(e, { retryFloorMs: floor });
     }
     throw e;

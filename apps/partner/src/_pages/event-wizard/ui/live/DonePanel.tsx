@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { routes } from '@/shared/config/routes';
 import { warningText } from '../../model/form';
 import { canRetry, posterFirst, type ImageKind } from '../../model/images';
-import type { PickedImage } from './image-files';
+import { imageName, type PickedImage } from './image-files';
 import type { Registration, SeatmapStep } from './use-registration';
 import { useRetryClock } from './use-retry-clock';
 
@@ -61,7 +61,7 @@ function ImageResults({ registration, files, onRetry }: ImageResultsProps) {
         <ul className="col" style={{ gap: 6 }} aria-labelledby="h-images-done">
           {posterFirst(images).map((img) => {
             const row = rows.get(img.key);
-            const name = files.get(img.key)?.file.name ?? '고른 파일 없음';
+            const name = imageName(files.get(img.key));
             return (
               <li key={img.key} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <span className={img.kind === 'POSTER' ? 'badge badge-primary' : 'badge'}>{img.kind === 'POSTER' ? '포스터' : '상세'}</span>

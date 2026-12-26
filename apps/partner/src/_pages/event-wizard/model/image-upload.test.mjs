@@ -46,7 +46,7 @@ test('HOT-190 앞 줄이 실패한 뒤 [다시 올리기]해도 서버 상세 �
   const done = first.filter((r) => r.status === 'done').map((r) => r.key);
   await uploadImages({ productionId: 'P1', images, fileOf: (k) => files[k], send: s.send, only: ['b'], done });
   assert.deepEqual(s.details, ['B', 'C']);
-  assert.deepEqual(s.sent.at(-1), ['B', { kind: 'DETAIL', alt: 'B', order: 0 }]);
+  assert.deepEqual(s.sent.at(-1), ['B', { key: 'b', kind: 'DETAIL', alt: 'B', order: 0 }]);
 });
 
 test('D25-6 이미지 올리기를 끈 환경이면 첫 장에서 멈추고, 모든 줄이 꺼진 기능 글이며 [다시 올리기]가 열리지 않는다', async () => {

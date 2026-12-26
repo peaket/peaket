@@ -40,6 +40,7 @@ import type {
   CreatePartnerEventCancellationBody,
   CreatePartnerEventStaffInvitationBody,
   CreatePartnerMerchShipmentImportBody,
+  CreatePartnerProductionDraftImageBody,
   CreatePartnerProductionImageBody,
   CreatePartnerProductionSaleReview202,
   CreatePartnerProductionSaleReviewBody,
@@ -58,6 +59,7 @@ import type {
   GetPartnerSeatmapTemplates200,
   ListPartnerArtists200,
   ListPartnerArtistsParams,
+  ListPartnerDrafts200,
   ListPartnerEventAttendeeExportsParams,
   ListPartnerEventAttendeesParams,
   ListPartnerEventFlagsParams,
@@ -79,6 +81,10 @@ import type {
   LiveSnapshot,
   PartnerAttendeePage,
   PartnerDeviceSessionList,
+  PartnerDraft,
+  PartnerDraftImage,
+  PartnerDraftPut,
+  PartnerDraftSaved,
   PartnerEventCancellationStatus,
   PartnerEventCreate,
   PartnerEventCreated,
@@ -121,6 +127,7 @@ import type {
   ProblemResponse,
   ProductionImage,
   PromoterFraudReport,
+  PutPartnerDraftImageBody,
   PutPartnerEventEntryPolicyBody,
   PutPartnerPayoutAccount200,
   PutPartnerProductionSeatmap422,
@@ -3187,6 +3194,431 @@ formData.append(`format`, createPartnerProductionSeatmapImportBody.format);
     method: 'POST'
     ,
     body: formData
+  }
+);}
+
+
+export type listPartnerDraftsResponse200 = {
+  data: ListPartnerDrafts200
+  status: 200
+}
+
+export type listPartnerDraftsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPartnerDraftsResponseSuccess = (listPartnerDraftsResponse200) & {
+  headers: Headers;
+};
+export type listPartnerDraftsResponseError = (listPartnerDraftsResponse401) & {
+  headers: Headers;
+};
+
+export const getListPartnerDraftsUrl = () => {
+
+
+
+
+  return `/v1/partner/drafts`
+}
+
+/**
+ * FR-022, FR-023, ADR-0607 결정 3. 부른 계정이 지금의 판매자로 [임시저장]한 초안만 최근 저장 차례로 준다. 계정마다 20개 [가정]까지라 페이지를 나누지 않는다. 내용은 싣지 않는다. 같은 판매자의 다른 계정 초안은 보이지 않는다. Cache-Control: no-store
+ * @summary 내 임시저장 목록(공연 관리의 '작성 중')
+ */
+export const listPartnerDrafts = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerDraftsResponseSuccess> => {
+
+  return orvalFetch<listPartnerDraftsResponseSuccess>(getListPartnerDraftsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getPartnerDraftResponse200 = {
+  data: PartnerDraft
+  status: 200
+}
+
+export type getPartnerDraftResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPartnerDraftResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getPartnerDraftResponseSuccess = (getPartnerDraftResponse200) & {
+  headers: Headers;
+};
+export type getPartnerDraftResponseError = (getPartnerDraftResponse401 | getPartnerDraftResponse404) & {
+  headers: Headers;
+};
+
+export const getGetPartnerDraftUrl = (draftId: string,) => {
+
+
+
+
+  return `/v1/partner/drafts/${encodeURIComponent(String(draftId))}`
+}
+
+/**
+ * ADR-0607 결정 3. 계정과 판매자가 둘 다 같아야 준다. 없는 초안과 남의 초안은 같은 404다. ETag는 초안의 판이다. Cache-Control: no-store
+ * @summary 내 임시저장 열기
+ */
+export const getPartnerDraft = async (draftId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerDraftResponseSuccess> => {
+
+  return orvalFetch<getPartnerDraftResponseSuccess>(getGetPartnerDraftUrl(draftId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putPartnerDraftResponse200 = {
+  data: PartnerDraftSaved
+  status: 200
+}
+
+export type putPartnerDraftResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putPartnerDraftResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerDraftResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerDraftResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type putPartnerDraftResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type putPartnerDraftResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type putPartnerDraftResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type putPartnerDraftResponseSuccess = (putPartnerDraftResponse200) & {
+  headers: Headers;
+};
+export type putPartnerDraftResponseError = (putPartnerDraftResponse401 | putPartnerDraftResponse404 | putPartnerDraftResponse409 | putPartnerDraftResponse412 | putPartnerDraftResponse413 | putPartnerDraftResponse428 | putPartnerDraftResponse429) & {
+  headers: Headers;
+};
+
+export const getPutPartnerDraftUrl = (draftId: string,) => {
+
+
+
+
+  return `/v1/partner/drafts/${encodeURIComponent(String(draftId))}`
+}
+
+/**
+ * FR-022, FR-023, ADR-0607 결정 3·4. 미완성이어도 받는다. 모양과 크기(12MiB [가정])와 권한만 보고, 빈 칸·일정·가격은 등록과 판매 승인 요청이 본다. 내용의 이미지 줄에 없는 이미지는 초안에서 뺀다. If-Match는 읽은 판이고 처음 저장은 "0"이다. 이미 있는 초안에 "0"을 보내거나 판이 다르면 412이고 아무것도 바꾸지 않는다. 지워진 초안에 0이 아닌 판을 보내면 404이고 되살리지 않는다. 좌석맵 저장과 같은 동시 처리 칸막이를 쓴다(넘으면 429 server-busy). 공연의 판과 재승인에는 영향이 없다
+ * @summary 내 계정에 임시저장(통째로 바꾼다)
+ */
+export const putPartnerDraft = async (draftId: string,
+    partnerDraftPut: PartnerDraftPut, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerDraftResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putPartnerDraftResponseSuccess>(getPutPartnerDraftUrl(draftId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(partnerDraftPut)
+  }
+);}
+
+
+export type deletePartnerDraftResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePartnerDraftResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deletePartnerDraftResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deletePartnerDraftResponseSuccess = (deletePartnerDraftResponse204) & {
+  headers: Headers;
+};
+export type deletePartnerDraftResponseError = (deletePartnerDraftResponse401 | deletePartnerDraftResponse404) & {
+  headers: Headers;
+};
+
+export const getDeletePartnerDraftUrl = (draftId: string,) => {
+
+
+
+
+  return `/v1/partner/drafts/${encodeURIComponent(String(draftId))}`
+}
+
+/**
+ * ADR-0607 결정 3·8. 사용자가 지우거나 등록을 모두 마쳤을 때 부른다. 되돌릴 수 없다
+ * @summary 내 임시저장 지우기
+ */
+export const deletePartnerDraft = async (draftId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deletePartnerDraftResponseSuccess> => {
+
+  return orvalFetch<deletePartnerDraftResponseSuccess>(getDeletePartnerDraftUrl(draftId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+export type getPartnerDraftImageResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type getPartnerDraftImageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPartnerDraftImageResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getPartnerDraftImageResponseSuccess = (getPartnerDraftImageResponse200) & {
+  headers: Headers;
+};
+export type getPartnerDraftImageResponseError = (getPartnerDraftImageResponse401 | getPartnerDraftImageResponse404) & {
+  headers: Headers;
+};
+
+export const getGetPartnerDraftImageUrl = (draftId: string,
+    imageKey: string,) => {
+
+
+
+
+  return `/v1/partner/drafts/${encodeURIComponent(String(draftId))}/images/${encodeURIComponent(String(imageKey))}`
+}
+
+/**
+ * ADR-0607 결정 6. 비공개 자리의 파생본(WebP, 폭 640px까지)을 바로 준다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store
+ * @summary 내 임시저장의 이미지 보기
+ */
+export const getPartnerDraftImage = async (draftId: string,
+    imageKey: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerDraftImageResponseSuccess> => {
+
+  return orvalFetch<getPartnerDraftImageResponseSuccess>(getGetPartnerDraftImageUrl(draftId,imageKey),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putPartnerDraftImageResponse200 = {
+  data: PartnerDraftImage
+  status: 200
+}
+
+export type putPartnerDraftImageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putPartnerDraftImageResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerDraftImageResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerDraftImageResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type putPartnerDraftImageResponse415 = {
+  data: ProblemResponse
+  status: 415
+}
+
+export type putPartnerDraftImageResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type putPartnerDraftImageResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type putPartnerDraftImageResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type putPartnerDraftImageResponseSuccess = (putPartnerDraftImageResponse200) & {
+  headers: Headers;
+};
+export type putPartnerDraftImageResponseError = (putPartnerDraftImageResponse401 | putPartnerDraftImageResponse404 | putPartnerDraftImageResponse409 | putPartnerDraftImageResponse413 | putPartnerDraftImageResponse415 | putPartnerDraftImageResponse422 | putPartnerDraftImageResponse429 | putPartnerDraftImageResponse503) & {
+  headers: Headers;
+};
+
+export const getPutPartnerDraftImageUrl = (draftId: string,
+    imageKey: string,) => {
+
+
+
+
+  return `/v1/partner/drafts/${encodeURIComponent(String(draftId))}/images/${encodeURIComponent(String(imageKey))}`
+}
+
+/**
+ * ADR-0607 결정 6. 초안을 먼저 저장한 뒤 한 장씩 부른다. 형식·크기·화소·악성 코드 검사와 다시 인코딩은 공연 이미지 올리기와 같고 원본은 남기지 않는다. 결과를 비공개 자리에 둔다. X-Requested-With 헤더가 있어야 받는다
+ * @summary 내 임시저장에 이미지 담기(같은 줄이면 바꾼다)
+ */
+export const putPartnerDraftImage = async (draftId: string,
+    imageKey: string,
+    putPartnerDraftImageBody: PutPartnerDraftImageBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerDraftImageResponseSuccess> => {
+    const formData = new FormData();
+formData.append(`file`, putPartnerDraftImageBody.file);
+formData.append(`kind`, putPartnerDraftImageBody.kind);
+
+  return orvalFetch<putPartnerDraftImageResponseSuccess>(getPutPartnerDraftImageUrl(draftId,imageKey),
+  {
+    ...options,
+    method: 'PUT'
+    ,
+    body: formData
+  }
+);}
+
+
+export type createPartnerProductionDraftImageResponse201 = {
+  data: ProductionImage
+  status: 201
+}
+
+export type createPartnerProductionDraftImageResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPartnerProductionDraftImageResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerProductionDraftImageResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerProductionDraftImageResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createPartnerProductionDraftImageResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createPartnerProductionDraftImageResponseSuccess = (createPartnerProductionDraftImageResponse201) & {
+  headers: Headers;
+};
+export type createPartnerProductionDraftImageResponseError = (createPartnerProductionDraftImageResponse401 | createPartnerProductionDraftImageResponse404 | createPartnerProductionDraftImageResponse409 | createPartnerProductionDraftImageResponse422 | createPartnerProductionDraftImageResponse503) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerProductionDraftImageUrl = (productionId: string,) => {
+
+
+
+
+  return `/v1/partner/productions/${encodeURIComponent(String(productionId))}/draft-images`
+}
+
+/**
+ * ADR-0607 결정 6·8. 공연을 등록한 뒤 부른다. 사용자가 다시 올리지 않는다. 포스터는 바꾸고 상세 이미지는 끝에 붙인다. 같은 이미지를 다시 보내면 앞서 만든 공연 이미지를 돌려준다
+ * @summary 내 임시저장의 이미지를 공연 이미지로 옮기기
+ */
+export const createPartnerProductionDraftImage = async (productionId: string,
+    createPartnerProductionDraftImageBody: CreatePartnerProductionDraftImageBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerProductionDraftImageResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerProductionDraftImageResponseSuccess>(getCreatePartnerProductionDraftImageUrl(productionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerProductionDraftImageBody)
   }
 );}
 

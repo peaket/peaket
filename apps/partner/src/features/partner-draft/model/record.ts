@@ -24,6 +24,19 @@ export interface DraftContent {
   requestKey?: { key: string; body: string };
   /** 이미 등록한 공연. 있으면 공연을 다시 만들지 않고 남은 일만 이어서 한다(ADR-0607 결정 8) */
   registered?: Registered;
+  /** [임시저장]한 계정 초안과의 이음. 없으면 아직 계정에 저장하지 않았다 */
+  account?: AccountLink;
+}
+
+export interface AccountLink {
+  /** 바탕이 된 서버 초안의 판 */
+  version: number;
+  /** 서버가 저장한 시각 */
+  savedAt: string;
+  /** 그 뒤에 내용이나 이미지가 바뀌었다 */
+  hasChanges: boolean;
+  /** 서버 초안에 담긴 이미지 줄 키 */
+  imageKeys: readonly string[];
 }
 
 export interface Registered {
@@ -44,6 +57,6 @@ export interface DraftRecord extends DraftContent {
 
 export const recordKey = (accountKey: string, draftId: string): string => `${accountKey}/${draftId}`;
 
-/** 이미 등록한 공연의 좌석맵을 고치는 초안의 ID. 공연마다 하나다 */
+/** 이미 등록한 공연의 좌석맵을 고치는 초안의 ID. 공연마다 하나다. 계정 초안은 공연 ID를 그대로 쓴다 */
 export const productionDraftId = (productionId: string): string => `production:${productionId}`;
 export const isNewProductionDraft = (r: Pick<DraftRecord, 'draftId'>): boolean => !r.draftId.startsWith('production:');

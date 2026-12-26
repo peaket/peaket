@@ -22,6 +22,8 @@ export interface HomeLiveViewProps {
   /** 다음 쪽의 상태. 다음 쪽이 없으면 null */
   more?: 'idle' | 'loading' | 'failed' | null;
   onMore?: () => void;
+  /** 내 계정의 '작성 중' 목록. 없으면 자리도 없다 */
+  drafts?: ReactNode;
 }
 
 const NO_FILTERS = homeFiltersOf(new URLSearchParams());
@@ -40,6 +42,7 @@ export function HomeLiveView({
   onSearch,
   more = null,
   onMore,
+  drafts = null,
 }: HomeLiveViewProps): ReactNode {
   return h(
     'div',
@@ -58,6 +61,7 @@ export function HomeLiveView({
       ),
     ),
     Todo({ cards: todo, onRetry: onRetryTodo }),
+    drafts,
     h(
       'section',
       { className: 'col gap-3', 'aria-labelledby': 'h-list' },

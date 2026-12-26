@@ -780,6 +780,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['production-image-record-retention', 'daily'],
         ['fraud-appeal-notice-purge', 'daily'],
         ['webhook-delivery-purge', 'daily'],
+        // ADR-0607: 마지막 저장 뒤 90일 [가정] 지난 임시저장
+        ['partner-draft-purge', 'daily'],
       ],
       purge: { purged: 0, dropFailed: 0 },
     });

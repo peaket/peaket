@@ -10,6 +10,7 @@ import { asyncReadOf } from '@/shared/ui/Async';
 import { homeFiltersOf, homeHrefOf, homeQueryOf, homeRowsOf, todoCardsOf, type HomeFilterValues } from '../model/live';
 import { todoSummaryQuery, useProductionList, type ProductionList } from '../model/queries';
 import { HomeLiveView, type HomeViewMode } from './live-view';
+import { MyDrafts } from './MyDrafts';
 
 const queryOf = (filters: HomeFilterValues) => homeQueryOf(filters, new Date()) as PartnerHomeQuery;
 
@@ -44,6 +45,7 @@ export function LivePartnerHome({ qs }: { qs: string }) {
       onSearch={(next) => router.push(homeHrefOf(next, params))}
       more={isReady && list.nextCursor !== null ? list.more : null}
       onMore={readMore}
+      drafts={<MyDrafts />}
     />
   );
 }

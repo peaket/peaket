@@ -35,9 +35,11 @@ interface WorkspaceProps {
   /** 저장할 공연. 등록하기 전 초안이면 null이고 [좌석맵 저장]이 없다(초안은 저절로 저장된다) */
   productionId: string | null;
   onNotFound: () => void;
+  /** [좌석맵 저장]이 끝났다 */
+  onSaved?: () => void;
 }
 
-export function Workspace({ store, productionId, onNotFound }: WorkspaceProps) {
+export function Workspace({ store, productionId, onNotFound, onSaved }: WorkspaceProps) {
   const step = useStore(store, (s) => s.step);
   const locked = useStore(store, (s) => s.locked);
   const changes = useStore(store, (s) => s.changes);
@@ -163,6 +165,7 @@ export function Workspace({ store, productionId, onNotFound }: WorkspaceProps) {
       setBusyUntil(null);
       // 승인된 공연이면 재승인 대기로 바뀌고 진행 단계도 달라진다
       void productionChanged(queryClient, productionId);
+      onSaved?.();
     } else if (a.kind === 'busy') {
       setBusyUntil(a.retryAt);
       setNow(Date.now());

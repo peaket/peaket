@@ -5,12 +5,12 @@
 // 저장하지 않은 편집은 이 브라우저에 계정별로 자동 저장하고, 다시 열면 이어서 할지 묻는다(ADR-0607 결정 5·9).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { depsFor, openDraftSession, productionDraftId, type DraftOwner, type DraftSession, type SeatmapDraft } from '@/features/partner-draft';
+import { accountDraftQuery, accountOpeningOf, contentFromAccount, deleteAccountDraft, depsFor, openDraftSession, productionDraftId, type AccountDraft, type DraftContent, type DraftOwner, type DraftSession } from '@/features/partner-draft';
 import { productionChanged } from '@/shared/api/queries/productions';
 import { createEditorStore, type EditorStore } from '../model/store';
-import { AutosaveNote } from './AutosaveNote';
 import { loadInto } from './controller';
-import { RestorePrompt } from './RestorePrompt';
+import { DraftBar } from './DraftBar';
+import { type KeptEdit, RestorePrompt } from './RestorePrompt';
 import { StartCards } from './StartCards';
 import { Workspace } from './Workspace';
 
@@ -18,9 +18,18 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'error' }
   | { kind: 'notFound' }
-  | { kind: 'restore'; server: EditorStore; isStart: boolean; kept: SeatmapDraft; savedAt: number }
+  | { kind: 'restore'; server: EditorStore; isStart: boolean; edits: KeptEdit[]; account: AccountDraft | null }
   | { kind: 'start'; store: EditorStore }
   | { kind: 'edit'; store: EditorStore };
+
+/** 이 브라우저와 내 계정에 남은 편집. 둘이 같은 내용이면 하나만 준다 */
+function keptEditsOf(session: DraftSession | null, account: AccountDraft | null, fromAccount: DraftContent): KeptEdit[] {
+  const mine = session?.autosave.value();
+  const browser: KeptEdit[] = mine?.seatmap ? [{ place: 'browser', seatmap: mine.seatmap, savedAt: session?.restoredFrom ?? 0 }] : [];
+  if (!account || !fromAccount.seatmap) return browser;
+  const theirs: KeptEdit = { place: 'account', seatmap: fromAccount.seatmap, savedAt: account.updatedAt };
+  return accountOpeningOf(mine?.seatmap ? mine : undefined, account) === 'ask' ? [...browser, theirs] : [theirs];
+}
 
 export default function EditorApp({ productionId, owner }: { productionId: string; owner: DraftOwner }) {
   const queryClient = useQueryClient();
@@ -34,11 +43,13 @@ export default function EditorApp({ productionId, owner }: { productionId: strin
     const r = await loadInto(productionId);
     if (r.kind === 'error') return setPhase({ kind: 'error' });
     const isStart = r.kind === 'none';
-    const kept = session.current === 'in-use' ? null : session.current;
-    const draft = kept?.autosave.value().seatmap;
-    if (draft) return setPhase({ kind: 'restore', server: r.store, isStart, kept: draft, savedAt: kept?.restoredFrom ?? 0 });
+    const mine = session.current === 'in-use' ? null : session.current;
+    // 다른 탭이 고치는 중이면 묻지 않는다. 계정의 것을 읽지 못해도 편집은 열고, 저장할 때 판이 다르면 묻는다
+    const account = mine && status === 'known' ? await queryClient.fetchQuery(accountDraftQuery(productionId)).catch(() => null) : null;
+    const edits = keptEditsOf(mine, account, account ? contentFromAccount(account) : {});
+    if (edits.length > 0) return setPhase({ kind: 'restore', server: r.store, isStart, edits, account });
     setPhase({ kind: isStart ? 'start' : 'edit', store: r.store });
-  }, [productionId]);
+  }, [productionId, status, queryClient]);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -71,24 +82,33 @@ export default function EditorApp({ productionId, owner }: { productionId: strin
       </div>
     );
   const onNotFound = () => setPhase({ kind: 'notFound' });
-  if (phase.kind === 'restore') {
-    const { server, isStart, kept, savedAt } = phase;
-    const { version, locked } = server.getState();
-    return (
-      <RestorePrompt
-        productionId={productionId}
-        kept={kept}
-        savedAt={savedAt}
-        serverVersion={version}
-        isLocked={locked}
-        // 지금 서버 판 위에서 이어 간다. 그 사이 바뀌었으면 저장이 그 내용을 덮는다고 물은 뒤다
-        onResume={() => setPhase({ kind: 'edit', store: createEditorStore(kept.doc, version, false, { isUnsaved: true }) })}
-        onDiscard={() => {
-          if (session.current && session.current !== 'in-use') void session.current.autosave.clear();
-          setPhase({ kind: isStart ? 'start' : 'edit', store: server });
-        }}
-      />
+  const mine = session.current === 'in-use' ? null : session.current;
+  /** 공연에 저장했거나 사람이 버렸다. 지우지 못하면 다음에 열 때 다시 묻는다 */
+  const forgetAccountDraft = async () => {
+    if (!mine?.autosave.value().account) return;
+    await deleteAccountDraft(productionId).then(
+      () => mine.autosave.link(undefined),
+      () => {},
     );
+  };
+  if (phase.kind === 'restore') {
+    const { server, isStart, edits, account } = phase;
+    const { version, locked } = server.getState();
+    const onResume = async ({ place, seatmap }: KeptEdit) => {
+      if (place === 'account' && account) await mine?.autosave.replace(contentFromAccount(account));
+      // 지금 서버 판 위에서 이어 간다. 그 사이 바뀌었으면 저장이 그 내용을 덮는다고 알린 뒤다
+      setPhase({ kind: 'edit', store: createEditorStore(seatmap.doc, version, false, { isUnsaved: true }) });
+    };
+    const onDiscard = async () => {
+      if (account) {
+        if (!window.confirm('내 계정에 임시저장한 편집도 지웁니다. 되돌릴 수 없습니다. 버릴까요?')) return;
+        mine?.autosave.link(contentFromAccount(account).account);
+        await forgetAccountDraft();
+      }
+      await mine?.autosave.clear();
+      setPhase({ kind: isStart ? 'start' : 'edit', store: server });
+    };
+    return <RestorePrompt productionId={productionId} edits={edits} serverVersion={version} isLocked={locked} onResume={(edit) => void onResume(edit)} onDiscard={() => void onDiscard()} />;
   }
   if (phase.kind === 'start') {
     const { store } = phase;
@@ -96,8 +116,8 @@ export default function EditorApp({ productionId, owner }: { productionId: strin
   }
   return (
     <>
-      <AutosaveNote store={phase.store} session={session.current} />
-      <Workspace store={phase.store} productionId={productionId} onNotFound={onNotFound} />
+      <DraftBar store={phase.store} productionId={productionId} session={session.current} onOpenTheirs={() => void load()} />
+      <Workspace store={phase.store} productionId={productionId} onNotFound={onNotFound} onSaved={() => void forgetAccountDraft()} />
     </>
   );
 }

@@ -2384,6 +2384,32 @@ erDiagram
         timestamptz created_at
         timestamptz finished_at "SENT·DEAD·EXPIRED가 된 시각. 처리 중이면 null(CHECK)"
     }
+    partner_draft {
+        uuid promoter_id PK "기본 키 (promoter_id, account_id, id). 테넌트(행 보안). [임시저장]한 공연 등록·좌석맵 초안(ADR-0607, 0149)"
+        uuid account_id PK "임시저장한 파트너 계정(identity). 이 계정만 본다"
+        uuid id PK "브라우저가 만든 초안 ID. 등록한 공연의 좌석맵 초안은 공연 ID"
+        text title "목록에 보일 이름, 200자까지. 비어도 된다"
+        integer step "보던 단계 1~5"
+        uuid production_id "고치거나 등록만 끝난 공연, 없으면 null"
+        boolean has_seatmap
+        json content "받은 그대로의 미완성 내용(openapi PartnerDraftContentInput), 12MiB [가정]까지. 목록은 읽지 않는다"
+        integer version "If-Match가 견주는 판"
+        timestamptz created_at
+        timestamptz updated_at "마지막 저장. 지우기 인덱스 (updated_at)"
+    }
+    partner_draft_image {
+        uuid id PK "파일 자리 hidden/draft/{id}/…의 ID. 등록하면 공연 이미지 ID가 된다(ADR-0607 결정 6)"
+        uuid promoter_id "테넌트(행 보안)"
+        uuid account_id
+        uuid draft_id "partner_draft.id. 파일을 지울 때까지 행이 남아야 해서 외래 키가 없다"
+        text image_key "등록 화면의 이미지 줄 키. 쓰는 이미지는 초안과 줄마다 하나(부분 유일 인덱스)"
+        text kind "POSTER|DETAIL"
+        integer width
+        integer height
+        timestamptz created_at
+        timestamptz stored_at "파일을 다 둔 때. null이면 담는 중이거나 끊겼다"
+        timestamptz discarded_at "초안에서 뺀 때. 파일을 지우면 행도 지운다"
+    }
     partner_inbox {
         uuid id PK "파트너 콘솔 알림 ID. UNIQUE(id, promoter_id)는 읽음 표의 외래 키가 쓴다(추천 적용 2026-12-22, ADR-0509)"
         uuid promoter_id FK "promoter.id. 인덱스 (promoter_id, created_at, id)"
@@ -4126,6 +4152,7 @@ erDiagram
 | 대사 맞추기 묶음(payment, 추천 적용 2026-11-09, BUILD_ORDER HOT-153) | `select … from reconciliation_seen s left join lateral (select … from payment p where p.pg = any($names) and p.pg_payment_ref = s.payment_ref order by case when p.pg = $pg then 0 else 1 end limit 1) l on true where s.run_id = $1 and s.payment_ref > $2 and s.at >= $3 and s.at < $4 order by s.payment_ref limit $5` | PK `reconciliation_seen`, `payment_pg_ref_idx` | 묶음 1,000건 [가정]을 묶음마다 한 문장 | 지표 `payment_reconciliation_last_duration_seconds` |
 | 대사 원장 쪽 묶음(payment, 추천 적용 2026-11-09, BUILD_ORDER HOT-153, 코드 리뷰) | `with page as (select … from payment p where p.status = 'APPROVED' and p.pg = $1 and (p.approved_at, p.id) > ($2, $3) and p.approved_at >= $4 and p.approved_at < $5 and exists (실행의 세대가 그대로) order by p.approved_at, p.id limit $6) select page.*, exists (select 1 from reconciliation_seen s where s.run_id = $7 and s.payment_ref = page.pg_payment_ref) as seen from page`. 승인 행을 먼저 잘라 읽고 그 묶음만 작업 표와 견준다 | 부분 인덱스 `payment_recon_approved_idx`, PK `reconciliation_seen` | 결제사마다 하루치 승인 행을 건수에 비례해 한 번 훑는다. 문장 시간 한도 5초 [가정] | 같은 지표 |
 | 입금 secret 해시 지우기(payment, 추천 적용 2026-11-09, BUILD_ORDER HOT-153) | 정비 시간에 `update payment set deposit_secret_hash = null where id in (select id from payment where deposit_secret_hash is not null and approved_at <= $1 order by approved_at limit $2 for update skip locked)` | 부분 인덱스 `payment_deposit_hash_idx` | 플랫폼 `deleteInBatches` 규칙으로 나눠 비운다 | 정비 일 지표 |
+| 파트너 임시저장(core, ADR-0607) | 모든 조건에 `promoter_id = $1 AND account_id = $2`를 함께 넣는다. 고치기는 `AND version = $n`인 한 문장 `UPDATE`, 새로 만들기는 계정 단위 권고 잠금(`pg_advisory_xact_lock`) 안에서 수를 세고 넣는다. 목록은 `content`를 고르지 않는다 | 기본 키 (promoter_id, account_id, id)가 목록·읽기·세기를 덮는다. 계정마다 20행 [가정]까지다. 정비는 (updated_at) |
 | 파트너 콘솔 알림함(core, 추천 적용 2026-12-22, ADR-0509) | 목록 `WHERE promoter_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 21`에 읽음을 `LEFT JOIN`. 읽지 않은 수 `promoter_id = $1`인 알림 가운데 `NOT EXISTS`(부른 사람의 읽음)를 100줄까지 센다. 지우기 `WHERE created_at < $1`을 1만 건 [가정]씩 | 새로 `partner_inbox (promoter_id, created_at, id)`, `partner_inbox (created_at)`(0088), 읽음 기본 키 `(notification_id, account_id)` | 목록 `Limit → Nested Loop Left Join → Index Scan Backward`(정렬 없음), 수 `Limit → Nested Loop Anti Join → Index Only Scan`. 2026-12-22 판매자 200명·알림 32만 줄로 확인했다 | 한 판매자가 거의 다 읽었으면 수를 셀 때 90일 치를 모두 본다. 1,600줄에 약 7ms였다 |
 | 회차 취소 판정 알림 잡기(ops, 추천 적용 2026-12-22, ADR-0517) | 1분 [가정]마다 보내지 않은 끝난 요청을 `ORDER BY decision_notice_next_at NULLS FIRST, requested_at, request_id LIMIT 20 FOR UPDATE SKIP LOCKED`로 골라 같은 문장에서 다음 볼 시각을 미룬다 | 새로 부분 인덱스 `event_cancellation_request_decision_notice_idx (decision_notice_next_at NULLS FIRST, requested_at)`(0072). 보내지 않은 끝난 요청만 담는다 | `Limit → LockRows → Incremental Sort → Index Scan` [추정, 재지 않음]. 요청은 하루 몇 건이고 보낸 것은 인덱스에서 빠진다 | 지표 `ops_event_cancellation_notice_failures_total` |
 | 긴급 공지 잡기(ops, 추천 적용 2026-12-23, ADR-0518) | 5초 [가정]마다 `delivery_status = 'PENDING'`이고 다음 볼 시각이 지났거나 빈 공지를 `ORDER BY delivery_next_at NULLS FIRST, sent_at LIMIT 20 FOR UPDATE SKIP LOCKED`로 골라 같은 문장에서 다음 볼 시각을 미룬다 | 새로 부분 인덱스 `partner_notice_delivery_due_idx (delivery_next_at NULLS FIRST, sent_at) WHERE delivery_status = 'PENDING'`(0074) | 부분 인덱스를 차례대로 읽는다 [추정, 재지 않음]. 넘긴 공지는 인덱스에서 빠져 평소에는 비어 있다 | 지표 `ops_partner_notice_delivery_failures_total` |
@@ -4230,6 +4257,7 @@ erDiagram
 | 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 90일 [가정] 뒤 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
 | 알림 실패 CS 건 열기 대기열 (`notification_cs_case_job`) | 스토리지 레벨 암호화(P2). 원래 배송 ID·까닭·제공자 결과 코드·시각·상태·시도·임대·오류 분류만 둔다. 주소·전화번호·본문·주문 ID는 넣지 않는다 | 끝난(`DONE`·`DEAD`) 행은 완료 시각 + 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다. 처리 중(`PENDING`·`RETRYING`) 행은 남긴다(2026-12-06, F-06-9 GAT-252-cs). 관제의 [CS 건 다시 열기]가 `DEAD` 행을 `PENDING`으로 되돌리면 완료 시각을 비워 다시 처리 중 행이 된다(추천 적용 2026-12-08, F-06-9-queue, notify §4.10.1) |
 | 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·상태·시각·오류 이름·대행 메시지 ID와, 긴급 공지의 말머리·제목·본문만 둔다. 이메일 주소·상호·금액은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
+| 파트너 임시저장 (`partner_draft`·`partner_draft_image`) | 스토리지 레벨 암호화(P2). 공개 전 공연 정보와 이미지, 계정 ID·판매자 ID만 둔다. 이미지 파일은 비공개 자리 `hidden/draft/`에 있고 API로만 읽는다 | 사용자가 지우거나 등록을 마치면 바로 지운다. 그 밖은 마지막 저장 뒤 90일 [가정]에 정비 일 `partner-draft-purge`가 지우고, 남은 이미지 파일은 `partner-draft-image-sweep`이 지운다(ADR-0607) |
 | 파트너 콘솔 알림함 (`partner_inbox`·`partner_inbox_read`) | 스토리지 레벨 암호화(P2). 판매자 ID·논리 열쇠·종류·공연 이름·반려 사유·날짜·대상 ID·긴급 공지의 제목과 본문, 읽은 계정 ID·시각만 둔다. 이메일·전화·계좌·금액·웹훅 주소는 넣지 않는다 | 만든 시각 + 90일 [가정] 뒤 정비 일 `partner-inbox-purge`가 1만 건 [가정]씩 지운다. 읽음은 외래 키로 함께 지워진다(추천 적용 2026-12-22, ADR-0509) |
 | 알림함 (`notification_inbox`) | 스토리지 레벨 암호화(P2). 계정 ID·논리 키·종류·분류·대상·문구 변수·문안 판·읽은 시각만 둔다. 주소·전화번호·본문·판매자 정보는 넣지 않는다 | 1년 [가정] 뒤 `created_at` 기준 묶음 삭제(정비 일 `notification-inbox-retention`). 탈퇴하면 바로 지우고, 계정 병합 때 대표 계정으로 옮기며 `logical_key`가 겹치면 하나만 남긴다(추천 적용 2026-11-26, ADR-0390) |
 | 알림 템플릿 판·심사 기록 (`notification_template`, `notification_template_event`) | 개인정보가 없다. 종류·언어·판·상태·본문 해시·git SHA·제출 본문 스냅숏·제공자 ID·사유 코드·행위자(관리 계정 ID)·시각만 둔다. 실제 수신자 주소·전화번호·이름은 넣지 않는다 | 판은 그 판을 쓰는 작업이 끝나고 1년 [가정], 사건 기록은 3년 [가정] 뒤 지운다. 관리 계정이 지워져도 행위자 ID는 남긴다(추천 적용 2026-11-26, ADR-0391) |

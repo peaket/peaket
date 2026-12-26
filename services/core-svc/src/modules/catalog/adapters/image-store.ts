@@ -10,7 +10,7 @@ const NAME = '(?:(?:240|320|640|960|1280)\\.(?:avif|webp)|(?:1280)\\.webp)';
 const QUARANTINE = new RegExp(`^quarantine/${KIND}/${ID}$`);
 const STAGING = new RegExp(`^staging/${KIND}/${ID}/${NAME}$`);
 const PUBLIC = new RegExp(`^${KIND}/${ID}/${NAME}$`);
-const HIDDEN = new RegExp(`^hidden/(?:production|review)/${ID}/${NAME}$`);
+const HIDDEN = new RegExp(`^hidden/(?:production|review|draft)/${ID}/${NAME}$`);
 
 function checked(re: RegExp, key: string): string {
   if (!re.test(key)) throw new Error('정한 꼴이 아닌 객체 키');

@@ -190,6 +190,7 @@ export type OperationId =
   | 'createPartnerNotificationReadAll'
   | 'createPartnerProduct'
   | 'createPartnerProduction'
+  | 'createPartnerProductionDraftImage'
   | 'createPartnerProductionEvent'
   | 'createPartnerProductionImage'
   | 'createPartnerProductionSaleReview'
@@ -260,6 +261,7 @@ export type OperationId =
   | 'deleteOpsAuthSession'
   | 'deletePartnerAuthPasskey'
   | 'deletePartnerAuthSession'
+  | 'deletePartnerDraft'
   | 'deletePartnerProductionImage'
   | 'deletePartnerProductionSaleReview'
   | 'deletePartnerSaleEligibilityList'
@@ -343,6 +345,8 @@ export type OperationId =
   | 'getPartnerAuthPasskeys'
   | 'getPartnerAuthSecuritySettings'
   | 'getPartnerAuthSessions'
+  | 'getPartnerDraft'
+  | 'getPartnerDraftImage'
   | 'getPartnerEventCancellation'
   | 'getPartnerEventFraudReport'
   | 'getPartnerEventGateStatus'
@@ -429,6 +433,7 @@ export type OperationId =
   | 'listOpsSettlements'
   | 'listOrders'
   | 'listPartnerArtists'
+  | 'listPartnerDrafts'
   | 'listPartnerEventAttendeeExports'
   | 'listPartnerEventAttendees'
   | 'listPartnerEventFlags'
@@ -464,6 +469,8 @@ export type OperationId =
   | 'putOpsHomeLayout'
   | 'putOpsPlaceAliases'
   | 'putOpsProductionAliases'
+  | 'putPartnerDraft'
+  | 'putPartnerDraftImage'
   | 'putPartnerEventDevicePlacement'
   | 'putPartnerEventEntryPolicy'
   | 'putPartnerMerchOrderItemShipment'
@@ -680,6 +687,7 @@ export const OPERATIONS = {
   createPartnerNotificationReadAll: {operationId: "createPartnerNotificationReadAll",method: "POST",path: "/v1/partner/notification-read-all",host: "partner-api",kind: "write",cookie: true},
   createPartnerProduct: {operationId: "createPartnerProduct",method: "POST",path: "/v1/partner/products",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerProduction: {operationId: "createPartnerProduction",method: "POST",path: "/v1/partner/productions",host: "partner-api",kind: "write",idempotent: true,cookie: true},
+  createPartnerProductionDraftImage: {operationId: "createPartnerProductionDraftImage",method: "POST",path: "/v1/partner/productions/{productionId}/draft-images",host: "partner-api",kind: "write",cookie: true},
   createPartnerProductionEvent: {operationId: "createPartnerProductionEvent",method: "POST",path: "/v1/partner/productions/{productionId}/events",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerProductionImage: {operationId: "createPartnerProductionImage",method: "POST",path: "/v1/partner/productions/{productionId}/images",host: "partner-api",kind: "upload",cookie: true},
   createPartnerProductionSaleReview: {operationId: "createPartnerProductionSaleReview",method: "POST",path: "/v1/partner/productions/{productionId}/sale-review",host: "partner-api",kind: "write",cookie: true},
@@ -750,6 +758,7 @@ export const OPERATIONS = {
   deleteOpsAuthSession: {operationId: "deleteOpsAuthSession",method: "DELETE",path: "/v1/ops/auth/sessions/{sessionId}",host: "ops-api",kind: "write",cookie: true},
   deletePartnerAuthPasskey: {operationId: "deletePartnerAuthPasskey",method: "DELETE",path: "/v1/partner/auth/passkeys/{passkeyId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerAuthSession: {operationId: "deletePartnerAuthSession",method: "DELETE",path: "/v1/partner/auth/sessions/{sessionId}",host: "partner-api",kind: "write",cookie: true},
+  deletePartnerDraft: {operationId: "deletePartnerDraft",method: "DELETE",path: "/v1/partner/drafts/{draftId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionImage: {operationId: "deletePartnerProductionImage",method: "DELETE",path: "/v1/partner/productions/{productionId}/images/{imageId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionSaleReview: {operationId: "deletePartnerProductionSaleReview",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-review",host: "partner-api",kind: "write",cookie: true},
   deletePartnerSaleEligibilityList: {operationId: "deletePartnerSaleEligibilityList",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-eligibility-lists/{listKey}",host: "partner-api",kind: "write",cookie: true},
@@ -833,6 +842,8 @@ export const OPERATIONS = {
   getPartnerAuthPasskeys: {operationId: "getPartnerAuthPasskeys",method: "GET",path: "/v1/partner/auth/passkeys",host: "partner-api",kind: "read",cookie: true},
   getPartnerAuthSecuritySettings: {operationId: "getPartnerAuthSecuritySettings",method: "GET",path: "/v1/partner/auth/security-settings",host: "partner-api",kind: "read",cookie: true},
   getPartnerAuthSessions: {operationId: "getPartnerAuthSessions",method: "GET",path: "/v1/partner/auth/sessions",host: "partner-api",kind: "read",cookie: true},
+  getPartnerDraft: {operationId: "getPartnerDraft",method: "GET",path: "/v1/partner/drafts/{draftId}",host: "partner-api",kind: "read",cookie: true},
+  getPartnerDraftImage: {operationId: "getPartnerDraftImage",method: "GET",path: "/v1/partner/drafts/{draftId}/images/{imageKey}",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventCancellation: {operationId: "getPartnerEventCancellation",method: "GET",path: "/v1/partner/events/{eventId}/cancellation",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventFraudReport: {operationId: "getPartnerEventFraudReport",method: "GET",path: "/v1/partner/events/{eventId}/fraud-report",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventGateStatus: {operationId: "getPartnerEventGateStatus",method: "GET",path: "/v1/partner/events/{eventId}/gate-status",host: "partner-api",kind: "read",cookie: true},
@@ -919,6 +930,7 @@ export const OPERATIONS = {
   listOpsSettlements: {operationId: "listOpsSettlements",method: "GET",path: "/v1/ops/settlements",host: "ops-api",kind: "read",cookie: true,query: ["cursor","kind","limit","payoutDate","pg","pgStore","status"]},
   listOrders: {operationId: "listOrders",method: "GET",path: "/v1/orders",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerArtists: {operationId: "listPartnerArtists",method: "GET",path: "/v1/partner/artists",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
+  listPartnerDrafts: {operationId: "listPartnerDrafts",method: "GET",path: "/v1/partner/drafts",host: "partner-api",kind: "read",cookie: true},
   listPartnerEventAttendeeExports: {operationId: "listPartnerEventAttendeeExports",method: "GET",path: "/v1/partner/events/{eventId}/attendee-exports",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerEventAttendees: {operationId: "listPartnerEventAttendees",method: "GET",path: "/v1/partner/events/{eventId}/attendees",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","orderId","tier"]},
   listPartnerEventFlags: {operationId: "listPartnerEventFlags",method: "GET",path: "/v1/partner/events/{eventId}/flags",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
@@ -954,6 +966,8 @@ export const OPERATIONS = {
   putOpsHomeLayout: {operationId: "putOpsHomeLayout",method: "PUT",path: "/v1/ops/home-layout",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsPlaceAliases: {operationId: "putOpsPlaceAliases",method: "PUT",path: "/v1/ops/places/{placeId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsProductionAliases: {operationId: "putOpsProductionAliases",method: "PUT",path: "/v1/ops/productions/{productionId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
+  putPartnerDraft: {operationId: "putPartnerDraft",method: "PUT",path: "/v1/partner/drafts/{draftId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  putPartnerDraftImage: {operationId: "putPartnerDraftImage",method: "PUT",path: "/v1/partner/drafts/{draftId}/images/{imageKey}",host: "partner-api",kind: "upload",cookie: true},
   putPartnerEventDevicePlacement: {operationId: "putPartnerEventDevicePlacement",method: "PUT",path: "/v1/partner/events/{eventId}/device-placements/{deviceId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerEventEntryPolicy: {operationId: "putPartnerEventEntryPolicy",method: "PUT",path: "/v1/partner/events/{eventId}/entry-policy",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerMerchOrderItemShipment: {operationId: "putPartnerMerchOrderItemShipment",method: "PUT",path: "/v1/partner/merch-order-items/{itemId}/shipment",host: "partner-api",kind: "write",cookie: true,ifMatch: true},

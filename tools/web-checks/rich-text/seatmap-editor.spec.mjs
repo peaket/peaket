@@ -3,7 +3,7 @@
 // (services/core-svc/test-int/fixtures/seatmap-editor/)이다. 문서 상태는 화면의 [JSON으로 내보내기] 파일로 읽는다(시험용 창 변수를 두지 않는다, FE-T21).
 // 늦게 싣는 덩어리 크기와 CSP·Trusted Types 위반은 reports/seatmap-editor.json에 남긴다.
 import { expect } from '@playwright/test';
-import { signInPartner, test } from './session-test.mjs';
+import { answerSession, signInPartner, test } from './session-test.mjs';
 import { seedWizard } from './drafts.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -27,7 +27,29 @@ function record(key, value) {
 }
 
 /** 계약 모양 가짜 파트너 API. answers의 함수가 요청마다 답을 정한다(없으면 골든) */
+/** 계정 임시저장 경로(ADR-0607)의 작은 대역. drafts를 두 브라우저가 나눠 쓰면 같은 계정의 두 컴퓨터다 */
+function answerDraft(drafts, req, url, cors, route) {
+  const reply = (status, body) => route.fulfill({ status, headers: { ...cors, 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) });
+  const id = url.pathname.split('/')[4];
+  if (id === undefined) return reply(200, { items: [...drafts.values()].map(({ content: _content, ...head }) => head) });
+  const kept = drafts.get(id);
+  if (req.method() === 'PUT') {
+    const { content, title, step, productionId = null } = JSON.parse(req.postData());
+    const at = new Date().toISOString();
+    const next = { draftId: id, title, step, productionId, hasSeatmap: content.seatmap !== undefined, version: (kept?.version ?? 0) + 1, updatedAt: at, expiresAt: at, images: [], content };
+    if (!kept && req.headers()['if-match'] !== '"0"') return reply(404, { type: 'https://peaket.example/problems/not-found', status: 404 });
+    if (req.headers()['if-match'] !== `"${next.version - 1}"`) return reply(412, { type: 'https://peaket.example/problems/precondition-failed', status: 412 });
+    drafts.set(id, next);
+    return reply(200, next);
+  }
+  if (!kept) return reply(404, { type: 'https://peaket.example/problems/not-found', status: 404 });
+  if (req.method() === 'GET') return reply(200, kept);
+  drafts.delete(id);
+  return route.fulfill({ status: 204, headers: cors });
+}
+
 async function fakeApi(page, origin, o = {}) {
+  const drafts = o.drafts ?? new Map();
   const calls = [];
   const cors = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-expose-headers': 'ETag, Retry-After', vary: 'Origin' };
   await page.route(`${API}/**`, async (route) => {
@@ -37,6 +59,7 @@ async function fakeApi(page, origin, o = {}) {
     const own = /^\/v1\/partner\/productions\/([^/]+)$/.exec(url.pathname);
     if (own && req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store', etag: '"1"' }, body: JSON.stringify({ ...liveDetail([]), productionId: own[1] }) });
     if (url.pathname === '/v1/partner/auth/sessions/me') return route.fallback();
+    if (url.pathname.startsWith('/v1/partner/drafts')) return answerDraft(drafts, req, url, cors, route);
     const m = /^\/v1\/partner\/productions\/([^/]+)\/(seatmap|seatmap-imports)$/.exec(url.pathname);
     const call = { method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataBuffer() };
     calls.push(call);
@@ -790,8 +813,9 @@ test('ADR-0607 PD-25 저장하지 않은 좌석맵 편집은 새로고침 뒤 �
   await expect(page.getByRole('heading', { name: '저장하지 않은 좌석맵 편집이 있습니다' })).toHaveCount(0);
 });
 
-test('ADR-0607 PD-26 위저드 3단계에서 공연 없이 좌석맵을 그리고, 단계를 오가고 새로고침해도 남는다', async ({ page }) => {
-  await fakeApi(page, new URL(test.info().project.use.baseURL).origin);
+test('ADR-0607 PD-26 위저드 3단계에서 공연 없이 좌석맵을 그리고, 단계를 오가고 새로고침해도 남으며, 임시저장하면 다른 컴퓨터에서 이어서 한다', async ({ page, browser }) => {
+  const drafts = new Map();
+  await fakeApi(page, new URL(test.info().project.use.baseURL).origin, { drafts });
   await page.goto('/events/new');
   await page.locator('#w-title').waitFor();
   const filled = {
@@ -820,9 +844,51 @@ test('ADR-0607 PD-26 위저드 3단계에서 공연 없이 좌석맵을 그리�
   await page.getByRole('button', { name: '이전' }).click();
   await page.getByRole('button', { name: '다음' }).click();
   await expect(tree.getByText('구역 1')).toBeVisible();
-  await page.getByRole('button', { name: '임시저장' }).click();
   await expect(page.getByText(/이 브라우저에 자동 저장됨/)).toBeVisible();
   await page.reload();
-  await toSeatmap();
+  // 보던 3단계가 그대로 열린다
   await expect(tree.getByText('구역 1')).toBeVisible();
+
+  // 계정에 임시저장하면 다른 컴퓨터(이 브라우저의 저장소가 없는 창)에서 이어서 한다
+  await page.getByRole('button', { name: '임시저장' }).click();
+  await expect(page.getByText(/내 계정에 임시저장됨/)).toBeVisible();
+  const [draftId] = drafts.keys();
+  const elsewhere = await browser.newContext();
+  await signInPartner(elsewhere);
+  const other = await elsewhere.newPage();
+  await answerSession(elsewhere);
+  await fakeApi(other, new URL(test.info().project.use.baseURL).origin, { drafts });
+  await other.goto(`/events/new?draft=${draftId}`);
+  await expect(other.getByRole('tree', { name: '좌석 계층' }).getByText('구역 1')).toBeVisible();
+  await expect(other).toHaveURL(/\/events\/new$/);
+  await elsewhere.close();
+});
+
+test('ADR-0607 PD-27 공연의 좌석맵 편집을 계정에 임시저장하면 다른 컴퓨터가 이어서 할지 묻고, 좌석맵을 저장하면 임시저장은 지워진다', async ({ page, browser }) => {
+  const drafts = new Map();
+  await open(page, P1, { drafts });
+  await expect(page.getByRole('button', { name: '임시저장' })).toBeDisabled();
+  await put(page.locator('#tier-S-price'), '98000');
+  await page.getByRole('button', { name: '임시저장' }).click();
+  await expect(page.getByText(/내 계정에 임시저장됨/)).toBeVisible();
+  expect([...drafts.keys()]).toEqual([P1]);
+
+  const elsewhere = await browser.newContext();
+  await signInPartner(elsewhere);
+  await answerSession(elsewhere);
+  const other = await elsewhere.newPage();
+  await open(other, P1, { drafts });
+  await expect(other.getByText(/에 내 계정에 임시저장$/)).toBeVisible();
+  await other.getByRole('button', { name: '이어서 하기' }).click();
+  await expect(other.locator('#tier-S-price')).toHaveValue('98000');
+  await other.getByRole('button', { name: '좌석맵 저장' }).click();
+  await expect(other.getByRole('status').filter({ hasText: /에 저장함$/ })).toBeVisible();
+  await expect.poll(() => drafts.size).toBe(0);
+  await elsewhere.close();
+
+  // 먼저 컴퓨터에서 다시 임시저장하면 지워졌다고 알리고, 저절로 되살리지 않는다
+  await put(page.locator('#tier-S-price'), '97000');
+  await page.getByRole('button', { name: '임시저장' }).click();
+  await expect(page.getByText('다른 곳에서 이 임시저장을 지웠습니다')).toBeVisible();
+  expect(drafts.size).toBe(0);
 });
