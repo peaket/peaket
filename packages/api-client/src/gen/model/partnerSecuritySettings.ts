@@ -12,7 +12,7 @@
 import type { PartnerSecuritySettingsSessionLimit } from './partnerSecuritySettingsSessionLimit';
 
 /**
- * SCR-020 내 계정 보안 요약(F-07-13). 남은 복구 코드는 행 수이고, 세션 상한은 2다.
+ * SCR-020·SCR-028 내 계정 보안 요약(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 남은 복구 코드는 행 수이고, 세션 상한은 2다.
  */
 export interface PartnerSecuritySettings {
   totpRegistered: boolean;

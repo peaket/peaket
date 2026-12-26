@@ -95,6 +95,7 @@ import type {
   CreateOpsArtist201,
   CreateOpsArtistBody,
   CreateOpsAuditCheckpointBody,
+  CreateOpsAuthTotpConfirmationBody,
   CreateOpsCaseAbuseFlagHandoverBody,
   CreateOpsCaseCancellationDecisionBody,
   CreateOpsCaseSystemRefundBody,
@@ -217,9 +218,14 @@ import type {
   OpsSaleReviewDetail,
   OpsSaleReviewPage,
   OpsWidgetValue,
+  PartnerDeviceSessionList,
   PartnerNotice,
   PartnerNoticeCreate,
   PartnerNoticePage,
+  PartnerRecoveryCodes,
+  PartnerSecuritySettings,
+  PartnerTotpConfirmation,
+  PartnerTotpEnrollment,
   PaymentLedgerCorrectionRequest,
   PaymentOpsDetails,
   PaymentOpsResult,
@@ -256,6 +262,8 @@ import type {
 } from '../../model';
 
 
+export const getGetOpsAuthSessionsResponseMock = (overrideResponse: Partial<Extract<PartnerDeviceSessionList, object>> = {}): PartnerDeviceSessionList => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({sessionId: faker.string.uuid(), deviceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 40}}), null]), lastActiveAt: faker.date.past().toISOString().slice(0, 19) + 'Z', current: faker.datatype.boolean(), otherSessions: faker.number.int({min: 0})})), ...overrideResponse})
+
 export const getCreateOpsAuthSessionResponseAdminLoginStepMock = (overrideResponse: Partial<AdminLoginStep> = {}): AdminLoginStep => ({...{next: faker.helpers.arrayElement(['TOTP'] as const), loginStep: faker.helpers.fromRegExp("^[A-Za-z0-9_-]{43}$"), expiresInSeconds: faker.number.int()}, ...overrideResponse});
 
 export const getCreateOpsAuthSessionResponseAdminLoginDoneMock = (overrideResponse: Partial<AdminLoginDone> = {}): AdminLoginDone => ({...{next: faker.helpers.arrayElement(['DONE'] as const)}, ...overrideResponse});
@@ -263,6 +271,14 @@ export const getCreateOpsAuthSessionResponseAdminLoginDoneMock = (overrideRespon
 export const getCreateOpsAuthSessionResponseMock = (): AdminLoginStep | AdminLoginDone => (faker.helpers.arrayElement([{...getCreateOpsAuthSessionResponseAdminLoginStepMock()},{...getCreateOpsAuthSessionResponseAdminLoginDoneMock()},]))
 
 export const getGetMyOpsAuthSessionResponseMock = (overrideResponse: Partial<Extract<AdminSessionSelf, object>> = {}): AdminSessionSelf => ({adminAccountId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), role: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(AdminRole)), undefined]), displayName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), designations: faker.helpers.arrayElement([faker.helpers.arrayElements(['ACCESS_REVIEWER','PSEUDONYM_HANDLER','FRAUD_INVESTIGATOR'] as const), undefined]), ...overrideResponse})
+
+export const getGetOpsAuthSecuritySettingsResponseMock = (overrideResponse: Partial<Extract<PartnerSecuritySettings, object>> = {}): PartnerSecuritySettings => ({totpRegistered: faker.datatype.boolean(), recoveryCodesRemaining: faker.number.int({min: 0, max: 10}), passkeyCount: faker.number.int({min: 0, max: 10}), sessionLimit: faker.helpers.arrayElement([2] as const), ...overrideResponse})
+
+export const getCreateOpsAuthTotpEnrollmentResponseMock = (overrideResponse: Partial<Extract<PartnerTotpEnrollment, object>> = {}): PartnerTotpEnrollment => ({otpauthUri: faker.string.alpha({length: {min: 10, max: 20}}), ...overrideResponse})
+
+export const getCreateOpsAuthTotpConfirmationResponseMock = (overrideResponse: Partial<Extract<PartnerTotpConfirmation, object>> = {}): PartnerTotpConfirmation => ({recoveryCodes: Array.from({ length: faker.number.int({min: 10, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), ...overrideResponse})
+
+export const getCreateOpsAuthRecoveryCodesResponseMock = (overrideResponse: Partial<Extract<PartnerRecoveryCodes, object>> = {}): PartnerRecoveryCodes => ({recoveryCodes: Array.from({ length: faker.number.int({min: 10, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), ...overrideResponse})
 
 export const getCreateOpsAuthReauthenticationResponseAdminReauthPasskeyChallengeMock = (overrideResponse: Partial<AdminReauthPasskeyChallenge> = {}): AdminReauthPasskeyChallenge => ({...{next: faker.helpers.arrayElement(['PASSKEY'] as const), reauthStep: faker.helpers.fromRegExp("^[A-Za-z0-9_-]{43}$"), publicKey: {challenge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rpId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), timeout: faker.helpers.arrayElement([faker.number.int(), undefined]), userVerification: faker.helpers.arrayElement([faker.helpers.arrayElement(['required'] as const), undefined]), allowCredentials: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.helpers.arrayElement(['public-key'] as const), undefined]), transports: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined])})), undefined])}, expiresInSeconds: faker.number.int()}, ...overrideResponse});
 
@@ -773,6 +789,18 @@ export const getCreateOpsNotificationTemplateActivationResponseMock = (overrideR
 export const getCreateOpsNotificationTemplateRetirementResponseMock = (overrideResponse: Partial<Extract<OpsNotificationTemplate, object>> = {}): OpsNotificationTemplate => ({templateId: faker.string.uuid(), kind: faker.string.alpha({length: {min: 10, max: 20}}), locale: faker.helpers.arrayElement(['ko','en','ja','zh'] as const), version: faker.number.int({min: 1}), status: faker.helpers.arrayElement(['DRAFT','IN_REVIEW','READY','SUBMITTED','APPROVED','REJECTED','ACTIVE','RETIRED','SUSPENDED'] as const), active: faker.datatype.boolean(), templateCode: faker.string.alpha({length: {min: 10, max: 20}}), categoryCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), messageType: faker.helpers.arrayElement([faker.helpers.arrayElement(['BA','EX','AD','MI'] as const), undefined]), emphasizeType: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','TEXT','IMAGE','ITEM_LIST'] as const), undefined]), contentSha256: faker.helpers.fromRegExp("^[a-f0-9]{64}$"), gitSha: faker.string.alpha({length: {min: 10, max: 20}}), provider: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), providerTemplateId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), providerStatus: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), rejectReasonCode: faker.helpers.arrayElement([faker.helpers.arrayElement(['CONTENT_PROHIBITED','AD_UNDECLARED','VARIABLE_INVALID','LINK_INVALID','LENGTH','DUPLICATE','PROVIDER_TEMPORARY','OTHER'] as const), null]), reviewChecklistVersion: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', reviewedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), submittedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), providerDecidedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), activatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), retiredAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 
 
+export const getGetOpsAuthSessionsMockHandler = (overrideResponse?: PartnerDeviceSessionList | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerDeviceSessionList> | PartnerDeviceSessionList), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/ops/auth/sessions', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetOpsAuthSessionsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getCreateOpsAuthSessionMockHandler = (overrideResponse?: AdminLoginStep | AdminLoginDone | ((info: Parameters<HttpResponseResolver<PathParams, AdminLoginPasswordStep | AdminLoginSecondStep>>[0]) => Promise<AdminLoginStep | AdminLoginDone> | AdminLoginStep | AdminLoginDone), options?: RequestHandlerOptions) => {
   return http.post<PathParams, AdminLoginPasswordStep | AdminLoginSecondStep>('*/v1/ops/auth/sessions', async (info: Parameters<HttpResponseResolver<PathParams, AdminLoginPasswordStep | AdminLoginSecondStep>>[0]) => {
 
@@ -803,6 +831,64 @@ export const getDeleteMyOpsAuthSessionMockHandler = (overrideResponse?: void | (
 
     return new HttpResponse(null,
       { status: 204
+      })
+  }, options)
+}
+
+export const getDeleteOpsAuthSessionMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ sessionId: string }>('*/v1/ops/auth/sessions/:sessionId', async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
+export const getGetOpsAuthSecuritySettingsMockHandler = (overrideResponse?: PartnerSecuritySettings | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerSecuritySettings> | PartnerSecuritySettings), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/ops/auth/security-settings', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetOpsAuthSecuritySettingsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateOpsAuthTotpEnrollmentMockHandler = (overrideResponse?: PartnerTotpEnrollment | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerTotpEnrollment> | PartnerTotpEnrollment), options?: RequestHandlerOptions) => {
+  return http.post('*/v1/ops/auth/totp-enrollments', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsAuthTotpEnrollmentResponseMock(),
+      { status: 201
+      })
+  }, options)
+}
+
+export const getCreateOpsAuthTotpConfirmationMockHandler = (overrideResponse?: PartnerTotpConfirmation | ((info: Parameters<HttpResponseResolver<PathParams, CreateOpsAuthTotpConfirmationBody>>[0]) => Promise<PartnerTotpConfirmation> | PartnerTotpConfirmation), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateOpsAuthTotpConfirmationBody>('*/v1/ops/auth/totp-confirmations', async (info: Parameters<HttpResponseResolver<PathParams, CreateOpsAuthTotpConfirmationBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsAuthTotpConfirmationResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateOpsAuthRecoveryCodesMockHandler = (overrideResponse?: PartnerRecoveryCodes | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerRecoveryCodes> | PartnerRecoveryCodes), options?: RequestHandlerOptions) => {
+  return http.post('*/v1/ops/auth/recovery-codes', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsAuthRecoveryCodesResponseMock(),
+      { status: 200
       })
   }, options)
 }
@@ -3093,9 +3179,15 @@ export const getCreateOpsNotificationTemplateRetirementMockHandler = (overrideRe
   }, options)
 }
 export const getOpsMock = () => [
+  getGetOpsAuthSessionsMockHandler(),
   getCreateOpsAuthSessionMockHandler(),
   getGetMyOpsAuthSessionMockHandler(),
   getDeleteMyOpsAuthSessionMockHandler(),
+  getDeleteOpsAuthSessionMockHandler(),
+  getGetOpsAuthSecuritySettingsMockHandler(),
+  getCreateOpsAuthTotpEnrollmentMockHandler(),
+  getCreateOpsAuthTotpConfirmationMockHandler(),
+  getCreateOpsAuthRecoveryCodesMockHandler(),
   getCreateOpsAuthAccessTokenMockHandler(),
   getCreateOpsAuthUnlockMockHandler(),
   getCreateOpsAuthUnlockLinkMockHandler(),

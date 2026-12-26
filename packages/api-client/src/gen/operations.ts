@@ -54,7 +54,10 @@ export type OperationId =
   | 'createOpsAuthPasskeyRegistration'
   | 'createOpsAuthPasswordChange'
   | 'createOpsAuthReauthentication'
+  | 'createOpsAuthRecoveryCodes'
   | 'createOpsAuthSession'
+  | 'createOpsAuthTotpConfirmation'
+  | 'createOpsAuthTotpEnrollment'
   | 'createOpsAuthUnlock'
   | 'createOpsAuthUnlockLink'
   | 'createOpsBotReviewSampleJudgement'
@@ -253,6 +256,7 @@ export type OperationId =
   | 'deleteOpsAdminAccountSession'
   | 'deleteOpsAdminAccountSessions'
   | 'deleteOpsAuthPasskey'
+  | 'deleteOpsAuthSession'
   | 'deletePartnerAuthPasskey'
   | 'deletePartnerAuthSession'
   | 'deletePartnerProductionImage'
@@ -295,6 +299,8 @@ export type OperationId =
   | 'getOpsAuditCheckpoint'
   | 'getOpsAuditCheckpointVerification'
   | 'getOpsAuthPasskeys'
+  | 'getOpsAuthSecuritySettings'
+  | 'getOpsAuthSessions'
   | 'getOpsCase'
   | 'getOpsCommand'
   | 'getOpsCommandPostReview'
@@ -537,7 +543,10 @@ export const OPERATIONS = {
   createOpsAuthPasskeyRegistration: {operationId: "createOpsAuthPasskeyRegistration",method: "POST",path: "/v1/ops/auth/passkey-registrations",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthPasswordChange: {operationId: "createOpsAuthPasswordChange",method: "POST",path: "/v1/ops/auth/password-changes",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthReauthentication: {operationId: "createOpsAuthReauthentication",method: "POST",path: "/v1/ops/auth/reauthentications",host: "ops-api",kind: "write",cookie: true},
+  createOpsAuthRecoveryCodes: {operationId: "createOpsAuthRecoveryCodes",method: "POST",path: "/v1/ops/auth/recovery-codes",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthSession: {operationId: "createOpsAuthSession",method: "POST",path: "/v1/ops/auth/sessions",host: "ops-api",kind: "write",cookie: true},
+  createOpsAuthTotpConfirmation: {operationId: "createOpsAuthTotpConfirmation",method: "POST",path: "/v1/ops/auth/totp-confirmations",host: "ops-api",kind: "write",cookie: true},
+  createOpsAuthTotpEnrollment: {operationId: "createOpsAuthTotpEnrollment",method: "POST",path: "/v1/ops/auth/totp-enrollments",host: "ops-api",kind: "write",cookie: true},
   createOpsAuthUnlock: {operationId: "createOpsAuthUnlock",method: "POST",path: "/v1/ops/auth/unlocks",host: "ops-api",kind: "write",cookie: false},
   createOpsAuthUnlockLink: {operationId: "createOpsAuthUnlockLink",method: "POST",path: "/v1/ops/auth/unlock-links",host: "ops-api",kind: "write",cookie: false},
   createOpsBotReviewSampleJudgement: {operationId: "createOpsBotReviewSampleJudgement",method: "POST",path: "/v1/ops/bot-review-samples/{sampleId}/judgement",host: "ops-api",kind: "write",idempotent: true,cookie: true},
@@ -736,6 +745,7 @@ export const OPERATIONS = {
   deleteOpsAdminAccountSession: {operationId: "deleteOpsAdminAccountSession",method: "DELETE",path: "/v1/ops/admin-accounts/{adminAccountId}/sessions/{sessionId}",host: "ops-api",kind: "write",cookie: true},
   deleteOpsAdminAccountSessions: {operationId: "deleteOpsAdminAccountSessions",method: "DELETE",path: "/v1/ops/admin-accounts/{adminAccountId}/sessions",host: "ops-api",kind: "write",cookie: true},
   deleteOpsAuthPasskey: {operationId: "deleteOpsAuthPasskey",method: "DELETE",path: "/v1/ops/auth/passkeys/{passkeyId}",host: "ops-api",kind: "write",cookie: true},
+  deleteOpsAuthSession: {operationId: "deleteOpsAuthSession",method: "DELETE",path: "/v1/ops/auth/sessions/{sessionId}",host: "ops-api",kind: "write",cookie: true},
   deletePartnerAuthPasskey: {operationId: "deletePartnerAuthPasskey",method: "DELETE",path: "/v1/partner/auth/passkeys/{passkeyId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerAuthSession: {operationId: "deletePartnerAuthSession",method: "DELETE",path: "/v1/partner/auth/sessions/{sessionId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionImage: {operationId: "deletePartnerProductionImage",method: "DELETE",path: "/v1/partner/productions/{productionId}/images/{imageId}",host: "partner-api",kind: "write",cookie: true},
@@ -778,6 +788,8 @@ export const OPERATIONS = {
   getOpsAuditCheckpoint: {operationId: "getOpsAuditCheckpoint",method: "GET",path: "/v1/ops/audit-checkpoints/{checkpointId}",host: "ops-api",kind: "read",cookie: true},
   getOpsAuditCheckpointVerification: {operationId: "getOpsAuditCheckpointVerification",method: "GET",path: "/v1/ops/audit-checkpoints/{checkpointId}/verification",host: "ops-api",kind: "read",cookie: true},
   getOpsAuthPasskeys: {operationId: "getOpsAuthPasskeys",method: "GET",path: "/v1/ops/auth/passkeys",host: "ops-api",kind: "read",cookie: true},
+  getOpsAuthSecuritySettings: {operationId: "getOpsAuthSecuritySettings",method: "GET",path: "/v1/ops/auth/security-settings",host: "ops-api",kind: "read",cookie: true},
+  getOpsAuthSessions: {operationId: "getOpsAuthSessions",method: "GET",path: "/v1/ops/auth/sessions",host: "ops-api",kind: "read",cookie: true},
   getOpsCase: {operationId: "getOpsCase",method: "GET",path: "/v1/ops/cases/{caseId}",host: "ops-api",kind: "read",cookie: true},
   getOpsCommand: {operationId: "getOpsCommand",method: "GET",path: "/v1/ops/commands/{commandId}",host: "ops-api",kind: "read",cookie: true},
   getOpsCommandPostReview: {operationId: "getOpsCommandPostReview",method: "GET",path: "/v1/ops/commands/{commandId}/post-review",host: "ops-api",kind: "read",cookie: true},

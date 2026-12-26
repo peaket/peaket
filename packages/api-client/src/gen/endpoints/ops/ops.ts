@@ -73,6 +73,7 @@ import type {
   CreateOpsArtist201,
   CreateOpsArtistBody,
   CreateOpsAuditCheckpointBody,
+  CreateOpsAuthTotpConfirmationBody,
   CreateOpsCaseAbuseFlagHandoverBody,
   CreateOpsCaseCancellationDecisionBody,
   CreateOpsCaseSystemRefundBody,
@@ -231,9 +232,14 @@ import type {
   OpsSaleReviewDetail,
   OpsSaleReviewPage,
   OpsWidgetValue,
+  PartnerDeviceSessionList,
   PartnerNotice,
   PartnerNoticeCreate,
   PartnerNoticePage,
+  PartnerRecoveryCodes,
+  PartnerSecuritySettings,
+  PartnerTotpConfirmation,
+  PartnerTotpEnrollment,
   PaymentLedgerCorrectionRequest,
   PaymentPgLookup,
   PaymentRefundResendRequest,
@@ -271,6 +277,57 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
+
+export type getOpsAuthSessionsResponse200 = {
+  data: PartnerDeviceSessionList
+  status: 200
+}
+
+export type getOpsAuthSessionsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAuthSessionsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAuthSessionsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getOpsAuthSessionsResponseSuccess = (getOpsAuthSessionsResponse200) & {
+  headers: Headers;
+};
+export type getOpsAuthSessionsResponseError = (getOpsAuthSessionsResponse401 | getOpsAuthSessionsResponse403 | getOpsAuthSessionsResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsAuthSessionsUrl = () => {
+
+
+
+
+  return `/v1/ops/auth/sessions`
+}
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 목록(GET /v1/partner/auth/sessions)과 같은 규칙이고 관제 콘솔의 세션만 준다. Cache-Control: no-store
+ * @summary 내 로그인 기기 목록(지금 기기 먼저)
+ */
+export const getOpsAuthSessions = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAuthSessionsResponseSuccess> => {
+
+  return orvalFetch<getOpsAuthSessionsResponseSuccess>(getGetOpsAuthSessionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
 
 export type createOpsAuthSessionResponse200 = {
   data: AdminLoginStep | AdminLoginDone
@@ -428,6 +485,305 @@ export const deleteMyOpsAuthSession = async ( options?: Parameters<typeof orvalF
   {
     ...options,
     method: 'DELETE'
+
+
+  }
+);}
+
+
+export type deleteOpsAuthSessionResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteOpsAuthSessionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deleteOpsAuthSessionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deleteOpsAuthSessionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deleteOpsAuthSessionResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type deleteOpsAuthSessionResponseSuccess = (deleteOpsAuthSessionResponse204) & {
+  headers: Headers;
+};
+export type deleteOpsAuthSessionResponseError = (deleteOpsAuthSessionResponse401 | deleteOpsAuthSessionResponse403 | deleteOpsAuthSessionResponse404 | deleteOpsAuthSessionResponse503) & {
+  headers: Headers;
+};
+
+export const getDeleteOpsAuthSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/v1/ops/auth/sessions/${encodeURIComponent(String(sessionId))}`
+}
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 기기 끊기(DELETE /v1/partner/auth/sessions/{sessionId})와 같은 규칙이다: 지금 세션은 남고, 다른 계정·없는 ID·이미 끝난 세션은 같은 404이며, 404는 재인증 토큰을 쓰지 않는다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 다른 로그인 기기 끊기(재인증 토큰 필요, 지금 세션은 남김)
+ */
+export const deleteOpsAuthSession = async (sessionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteOpsAuthSessionResponseSuccess> => {
+
+  return orvalFetch<deleteOpsAuthSessionResponseSuccess>(getDeleteOpsAuthSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+export type getOpsAuthSecuritySettingsResponse200 = {
+  data: PartnerSecuritySettings
+  status: 200
+}
+
+export type getOpsAuthSecuritySettingsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsAuthSecuritySettingsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsAuthSecuritySettingsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getOpsAuthSecuritySettingsResponseSuccess = (getOpsAuthSecuritySettingsResponse200) & {
+  headers: Headers;
+};
+export type getOpsAuthSecuritySettingsResponseError = (getOpsAuthSecuritySettingsResponse401 | getOpsAuthSecuritySettingsResponse403 | getOpsAuthSecuritySettingsResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsAuthSecuritySettingsUrl = () => {
+
+
+
+
+  return `/v1/ops/auth/security-settings`
+}
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 요약(GET /v1/partner/auth/security-settings)과 같다. Cache-Control: no-store
+ * @summary 내 계정 보안 요약(인증 앱·남은 복구 코드·패스키 수)
+ */
+export const getOpsAuthSecuritySettings = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsAuthSecuritySettingsResponseSuccess> => {
+
+  return orvalFetch<getOpsAuthSecuritySettingsResponseSuccess>(getGetOpsAuthSecuritySettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createOpsAuthTotpEnrollmentResponse201 = {
+  data: PartnerTotpEnrollment
+  status: 201
+}
+
+export type createOpsAuthTotpEnrollmentResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsAuthTotpEnrollmentResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAuthTotpEnrollmentResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAuthTotpEnrollmentResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createOpsAuthTotpEnrollmentResponseSuccess = (createOpsAuthTotpEnrollmentResponse201) & {
+  headers: Headers;
+};
+export type createOpsAuthTotpEnrollmentResponseError = (createOpsAuthTotpEnrollmentResponse400 | createOpsAuthTotpEnrollmentResponse401 | createOpsAuthTotpEnrollmentResponse403 | createOpsAuthTotpEnrollmentResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAuthTotpEnrollmentUrl = () => {
+
+
+
+
+  return `/v1/ops/auth/totp-enrollments`
+}
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 다시 등록 시작(POST /v1/partner/auth/totp-enrollments)과 같은 규칙이다: 옛 인증 앱은 확인할 때까지 그대로 쓰고, 새 시드는 시작한 세션에 묶인다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 인증 앱 다시 등록 시작(새 시드, 재인증 토큰 필요)
+ */
+export const createOpsAuthTotpEnrollment = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthTotpEnrollmentResponseSuccess> => {
+
+  return orvalFetch<createOpsAuthTotpEnrollmentResponseSuccess>(getCreateOpsAuthTotpEnrollmentUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+export type createOpsAuthTotpConfirmationResponse200 = {
+  data: PartnerTotpConfirmation
+  status: 200
+}
+
+export type createOpsAuthTotpConfirmationResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsAuthTotpConfirmationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAuthTotpConfirmationResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type createOpsAuthTotpConfirmationResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsAuthTotpConfirmationResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createOpsAuthTotpConfirmationResponseSuccess = (createOpsAuthTotpConfirmationResponse200) & {
+  headers: Headers;
+};
+export type createOpsAuthTotpConfirmationResponseError = (createOpsAuthTotpConfirmationResponse400 | createOpsAuthTotpConfirmationResponse401 | createOpsAuthTotpConfirmationResponse410 | createOpsAuthTotpConfirmationResponse422 | createOpsAuthTotpConfirmationResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAuthTotpConfirmationUrl = () => {
+
+
+
+
+  return `/v1/ops/auth/totp-confirmations`
+}
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 확인(POST /v1/partner/auth/totp-confirmations)과 같은 규칙이다: 5번까지 틀릴 수 있고, 맞으면 새 복구 코드 10개를 이 응답에 한 번만 준다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 인증 앱 다시 등록 확인(6자리 코드, 복구 코드 10개 한 번)
+ */
+export const createOpsAuthTotpConfirmation = async (createOpsAuthTotpConfirmationBody: CreateOpsAuthTotpConfirmationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthTotpConfirmationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsAuthTotpConfirmationResponseSuccess>(getCreateOpsAuthTotpConfirmationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsAuthTotpConfirmationBody)
+  }
+);}
+
+
+export type createOpsAuthRecoveryCodesResponse200 = {
+  data: PartnerRecoveryCodes
+  status: 200
+}
+
+export type createOpsAuthRecoveryCodesResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsAuthRecoveryCodesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsAuthRecoveryCodesResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsAuthRecoveryCodesResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsAuthRecoveryCodesResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createOpsAuthRecoveryCodesResponseSuccess = (createOpsAuthRecoveryCodesResponse200) & {
+  headers: Headers;
+};
+export type createOpsAuthRecoveryCodesResponseError = (createOpsAuthRecoveryCodesResponse400 | createOpsAuthRecoveryCodesResponse401 | createOpsAuthRecoveryCodesResponse403 | createOpsAuthRecoveryCodesResponse409 | createOpsAuthRecoveryCodesResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsAuthRecoveryCodesUrl = () => {
+
+
+
+
+  return `/v1/ops/auth/recovery-codes`
+}
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 다시 만들기(POST /v1/partner/auth/recovery-codes)와 같은 규칙이다: 옛 코드는 모두 못 쓰게 되고 새 10개를 이 응답에 한 번만 준다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 복구 코드 다시 만들기(재인증, 새 10개 한 번)
+ */
+export const createOpsAuthRecoveryCodes = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthRecoveryCodesResponseSuccess> => {
+
+  return orvalFetch<createOpsAuthRecoveryCodesResponseSuccess>(getCreateOpsAuthRecoveryCodesUrl(),
+  {
+    ...options,
+    method: 'POST'
 
 
   }
@@ -771,7 +1127,7 @@ export const getCreateOpsAuthReauthenticationUrl = () => {
 }
 
 /**
- * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(승인은 commander와 cs_lead 모두 패스키까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기, 인증 앱 다시 등록, 복구 코드 다시 만들기, 다른 기기 끊기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(승인은 commander와 cs_lead 모두 패스키까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
  * @summary 운영자·CS 관리 계정 재인증(비밀번호·인증 앱 코드, 요청하면 패스키 확인까지) → 재인증 토큰
  */
 export const createOpsAuthReauthentication = async (opsReauthPasswordStepAdminReauthPasskeyStep: OpsReauthPasswordStep | AdminReauthPasskeyStep, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthReauthenticationResponseSuccess> => {

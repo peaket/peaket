@@ -231,6 +231,7 @@ export * from './createOpsApprovalRequestWithdrawalBody';
 export * from './createOpsArtist201';
 export * from './createOpsArtistBody';
 export * from './createOpsAuditCheckpointBody';
+export * from './createOpsAuthTotpConfirmationBody';
 export * from './createOpsCaseAbuseFlagHandoverBody';
 export * from './createOpsCaseCancellationDecisionBody';
 export * from './createOpsCaseCancellationDecisionBodyDecision';

@@ -14,6 +14,26 @@ import * as zod from 'zod';
 
 
 /**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 목록(GET /v1/partner/auth/sessions)과 같은 규칙이고 관제 콘솔의 세션만 준다. Cache-Control: no-store
+ * @summary 내 로그인 기기 목록(지금 기기 먼저)
+ */
+export const getOpsAuthSessionsResponseItemsItemDeviceNameMax = 40;
+
+export const getOpsAuthSessionsResponseItemsItemOtherSessionsMin = 0;
+
+
+
+export const GetOpsAuthSessionsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "sessionId": zod.uuid(),
+  "deviceName": zod.string().max(getOpsAuthSessionsResponseItemsItemDeviceNameMax).nullable(),
+  "lastActiveAt": zod.iso.datetime({"offset":true}),
+  "current": zod.boolean(),
+  "otherSessions": zod.int().min(getOpsAuthSessionsResponseItemsItemOtherSessionsMin)
+}).describe('로그인 기기 한 줄(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.'))
+})
+
+/**
  * FR-028, POL-020. 허용 IP는 관제 배포 웹 ACL과 gw-ops가 두 번 본다(servers의 ops-api 설명, ADR-0144 결정 2). 잠금 규칙은 파트너 로그인과 같다(docs/security/auth-controls.md §3)
  * @summary 운영자 로그인(이메일·비밀번호·다중 인증, 관제 배포의 허용 IP만)
  */
@@ -67,6 +87,90 @@ export const GetMyOpsAuthSessionResponse = zod.object({
  * @summary 운영자 로그아웃(지금 세션 끝내기)
  */
 export const DeleteMyOpsAuthSessionResponse = zod.void()
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 기기 끊기(DELETE /v1/partner/auth/sessions/{sessionId})와 같은 규칙이다: 지금 세션은 남고, 다른 계정·없는 ID·이미 끝난 세션은 같은 404이며, 404는 재인증 토큰을 쓰지 않는다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 다른 로그인 기기 끊기(재인증 토큰 필요, 지금 세션은 남김)
+ */
+export const DeleteOpsAuthSessionParams = zod.object({
+  "sessionId": zod.string()
+})
+
+export const DeleteOpsAuthSessionHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const DeleteOpsAuthSessionResponse = zod.void()
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 요약(GET /v1/partner/auth/security-settings)과 같다. Cache-Control: no-store
+ * @summary 내 계정 보안 요약(인증 앱·남은 복구 코드·패스키 수)
+ */
+export const getOpsAuthSecuritySettingsResponseRecoveryCodesRemainingMin = 0;
+export const getOpsAuthSecuritySettingsResponseRecoveryCodesRemainingMax = 10;
+
+export const getOpsAuthSecuritySettingsResponsePasskeyCountMin = 0;
+export const getOpsAuthSecuritySettingsResponsePasskeyCountMax = 10;
+
+
+
+export const GetOpsAuthSecuritySettingsResponse = zod.object({
+  "totpRegistered": zod.boolean(),
+  "recoveryCodesRemaining": zod.int().min(getOpsAuthSecuritySettingsResponseRecoveryCodesRemainingMin).max(getOpsAuthSecuritySettingsResponseRecoveryCodesRemainingMax),
+  "passkeyCount": zod.int().min(getOpsAuthSecuritySettingsResponsePasskeyCountMin).max(getOpsAuthSecuritySettingsResponsePasskeyCountMax),
+  "sessionLimit": zod.literal(2)
+}).describe('SCR-020·SCR-028 내 계정 보안 요약(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 남은 복구 코드는 행 수이고, 세션 상한은 2다.')
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 다시 등록 시작(POST /v1/partner/auth/totp-enrollments)과 같은 규칙이다: 옛 인증 앱은 확인할 때까지 그대로 쓰고, 새 시드는 시작한 세션에 묶인다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 인증 앱 다시 등록 시작(새 시드, 재인증 토큰 필요)
+ */
+export const CreateOpsAuthTotpEnrollmentHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const CreateOpsAuthTotpEnrollmentResponse = zod.object({
+  "otpauthUri": zod.string()
+})
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 확인(POST /v1/partner/auth/totp-confirmations)과 같은 규칙이다: 5번까지 틀릴 수 있고, 맞으면 새 복구 코드 10개를 이 응답에 한 번만 준다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 인증 앱 다시 등록 확인(6자리 코드, 복구 코드 10개 한 번)
+ */
+export const createOpsAuthTotpConfirmationBodyCodeMin = 6;
+export const createOpsAuthTotpConfirmationBodyCodeMax = 32;
+
+
+
+export const CreateOpsAuthTotpConfirmationBody = zod.object({
+  "code": zod.string().min(createOpsAuthTotpConfirmationBodyCodeMin).max(createOpsAuthTotpConfirmationBodyCodeMax)
+}).strict()
+
+export const createOpsAuthTotpConfirmationResponseRecoveryCodesMin = 10;
+export const createOpsAuthTotpConfirmationResponseRecoveryCodesMax = 10;
+
+
+
+export const CreateOpsAuthTotpConfirmationResponse = zod.object({
+  "recoveryCodes": zod.array(zod.string()).min(createOpsAuthTotpConfirmationResponseRecoveryCodesMin).max(createOpsAuthTotpConfirmationResponseRecoveryCodesMax)
+})
+
+/**
+ * FR-028, POL-020, SCR-028, ADR-0602. 파트너 다시 만들기(POST /v1/partner/auth/recovery-codes)와 같은 규칙이다: 옛 코드는 모두 못 쓰게 되고 새 10개를 이 응답에 한 번만 준다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 복구 코드 다시 만들기(재인증, 새 10개 한 번)
+ */
+export const CreateOpsAuthRecoveryCodesHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsAuthRecoveryCodesResponseRecoveryCodesMin = 10;
+export const createOpsAuthRecoveryCodesResponseRecoveryCodesMax = 10;
+
+
+
+export const CreateOpsAuthRecoveryCodesResponse = zod.object({
+  "recoveryCodes": zod.array(zod.string()).min(createOpsAuthRecoveryCodesResponseRecoveryCodesMin).max(createOpsAuthRecoveryCodesResponseRecoveryCodesMax)
+})
 
 /**
  * FR-028, POL-019, POL-020, ADR-0011(추천 적용 2026-10-15, ADR-0065 결정 11). 운영자 액세스 토큰(15분)을 유휴 만료(1시간)와 절대 만료(24시간) 안에서만 새로 준다. 지났으면 401이고 비밀번호와 다중 인증으로 다시 로그인한다. 재사용 탐지 시 패밀리 전체 폐기 + 세션 종료 이벤트(응답을 잃은 재시도의 30초 [가정] 유예는 팬 갱신과 같다, 기술 검토 중간-053). 관제 배포의 허용 IP만(ADR-0144 결정 2). 본문이 없어 사전 요청이 생기지 않으므로 gw-ops가 Origin(관제 콘솔 출처)을 확인한다
@@ -124,7 +228,7 @@ export const CreateOpsAuthPasswordChangeBody = zod.object({
 export const CreateOpsAuthPasswordChangeResponse = zod.void()
 
 /**
- * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(승인은 commander와 cs_lead 모두 패스키까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기, 인증 앱 다시 등록, 복구 코드 다시 만들기, 다른 기기 끊기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(승인은 commander와 cs_lead 모두 패스키까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
  * @summary 운영자·CS 관리 계정 재인증(비밀번호·인증 앱 코드, 요청하면 패스키 확인까지) → 재인증 토큰
  */
 export const createOpsAuthReauthenticationBodyOnePasswordMax = 1024;

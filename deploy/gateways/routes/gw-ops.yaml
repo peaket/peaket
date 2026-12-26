@@ -26,7 +26,9 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
-        - path:
+        # 같은 경로의 GET(내 로그인 기기 목록)은 토큰이 있어야 해 gw-ops-api가 맡는다(ADR-0602)
+        - method: POST
+          path:
             type: Exact
             value: /v1/ops/auth/sessions
         - path:
@@ -124,6 +126,25 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/ops/auth/reauthentications
+        - path:
+            type: PathPrefix
+            value: /v1/ops/auth/recovery-codes
+        - path:
+            type: PathPrefix
+            value: /v1/ops/auth/security-settings
+        - method: GET
+          path:
+            type: Exact
+            value: /v1/ops/auth/sessions
+        - path:
+            type: PathPrefix
+            value: /v1/ops/auth/sessions/{sessionId}
+        - path:
+            type: PathPrefix
+            value: /v1/ops/auth/totp-confirmations
+        - path:
+            type: PathPrefix
+            value: /v1/ops/auth/totp-enrollments
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

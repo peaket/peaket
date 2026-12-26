@@ -30,7 +30,7 @@ export const GetPartnerAuthSessionsResponse = zod.object({
   "lastActiveAt": zod.iso.datetime({"offset":true}),
   "current": zod.boolean(),
   "otherSessions": zod.int().min(getPartnerAuthSessionsResponseItemsItemOtherSessionsMin)
-}).describe('로그인 기기 한 줄(F-07-13). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.'))
+}).describe('로그인 기기 한 줄(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.'))
 })
 
 /**
@@ -118,7 +118,7 @@ export const GetPartnerAuthSecuritySettingsResponse = zod.object({
   "recoveryCodesRemaining": zod.int().min(getPartnerAuthSecuritySettingsResponseRecoveryCodesRemainingMin).max(getPartnerAuthSecuritySettingsResponseRecoveryCodesRemainingMax),
   "passkeyCount": zod.int().min(getPartnerAuthSecuritySettingsResponsePasskeyCountMin).max(getPartnerAuthSecuritySettingsResponsePasskeyCountMax),
   "sessionLimit": zod.literal(2)
-}).describe('SCR-020 내 계정 보안 요약(F-07-13). 남은 복구 코드는 행 수이고, 세션 상한은 2다.')
+}).describe('SCR-020·SCR-028 내 계정 보안 요약(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 남은 복구 코드는 행 수이고, 세션 상한은 2다.')
 
 /**
  * F-07-13, ASVS v5.0.0-6.3.3. ACCOUNT_SECURITY 재인증 토큰(X-Reauth-Token)을 확인하고 새 시드를 대기 칸에 두고 otpauth 주소를 한 번 준다. 기존 인증 앱 시드는 확인 전까지 그대로이고, 대기 시드는 그 세션에 묶인다. 응답에 시드 원문·토큰·출처 묶음을 싣지 않는다. Cache-Control: no-store

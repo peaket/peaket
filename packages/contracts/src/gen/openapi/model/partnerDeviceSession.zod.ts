@@ -22,7 +22,7 @@ export const PartnerDeviceSession = zod.object({
   "lastActiveAt": zod.iso.datetime({"offset":true}),
   "current": zod.boolean(),
   "otherSessions": zod.int().min(partnerDeviceSessionOtherSessionsMin)
-}).describe('로그인 기기 한 줄(F-07-13). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.')
+}).describe('로그인 기기 한 줄(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.')
 
 export type PartnerDeviceSession = zod.input<typeof PartnerDeviceSession>;
 export type PartnerDeviceSessionOutput = zod.output<typeof PartnerDeviceSession>;

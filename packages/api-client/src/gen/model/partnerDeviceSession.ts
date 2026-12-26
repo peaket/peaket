@@ -11,7 +11,7 @@
  */
 
 /**
- * 로그인 기기 한 줄(F-07-13). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.
+ * 로그인 기기 한 줄(F-07-13, ADR-0602. 관제 경로도 이 모양을 쓴다). 원문 User-Agent·IP·출처 묶음·토큰은 싣지 않는다.
  */
 export interface PartnerDeviceSession {
   sessionId: string;
