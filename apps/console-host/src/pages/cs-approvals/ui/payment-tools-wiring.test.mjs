@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { approvalSource } from './approval-source.mjs';
 
 const read = (rel) => {
   try {
@@ -24,7 +25,8 @@ const readDirModels = (rel, suffix = '.ts') => {
 
 const panel = read('./PaymentToolsPanel.tsx');
 const card = read('./PaymentOpsCard.tsx');
-const connected = read('./ConnectedPage.tsx');
+const connected = approvalSource();
+const paymentDecision = read('./PaymentOpsDecision.tsx');
 const model = read('../model/payment-tools.ts');
 const live = read('../model/live.ts');
 const ops = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
@@ -73,7 +75,7 @@ test('R-T55 ③ 패널에는 조회 입력·요청 여섯 칸+사유·멱등 키
 const ts = createRequire(import.meta.resolve('@peaket/config/tsconfig/base.json'))('typescript');
 assert.equal(typeof ts.createSourceFile, 'function', '구문 분석용 typescript(createSourceFile)를 불러오지 못했다');
 const K = ts.SyntaxKind;
-const tree = ts.createSourceFile('ConnectedPage.tsx', connected, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const tree = ts.createSourceFile('ConnectedPage.tsx', read('./ConnectedPage.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const nodesOf = (root, pred) => {
   const out = [];
   const visit = (n) => {
@@ -245,11 +247,12 @@ test('R-T55 ④ ConnectedPage는 새 두 종류를 정산 조정과 가르고 �
   // FAILED·EXECUTING 재승인과 DONE 거절 안내
   assert.ok(connected.includes('FAILED') && connected.includes('EXECUTING'), 'FAILED·EXECUTING 재승인 안내');
   assert.match(connected, /approval-not-pending|DONE|이미 처리/);
-  // 철회 숨김: 결제 도구 분기 또는 paymentOpsActionsOf 결과로 철회를 끈다
-  const hidesWithdraw = /(?:isPaymentOps|PAYMENT_REFUND_RESEND|PAYMENT_LEDGER_CORRECTION|paymentOpsActionsOf)[^\n]{0,240}(?:withdraw|철회)|(?:withdraw|철회)[^\n]{0,240}(?:isPaymentOps|PAYMENT_REFUND_RESEND|PAYMENT_LEDGER_CORRECTION|paymentOpsActionsOf)/.test(
-    connected,
-  );
-  assert.equal(hidesWithdraw, true, '결제 도구 철회 숨김 분기가 없다');
+  // 두 종류는 결제 도구 판단 판으로만 가고, 그 판에는 철회가 없다
+  assert.match(connected, /case 'PAYMENT_REFUND_RESEND':\s*case 'PAYMENT_LEDGER_CORRECTION':\s*return <PaymentOpsDecision /);
+  assert.ok(paymentDecision.length > 0, 'PaymentOpsDecision.tsx가 없다');
+  assert.doesNotMatch(paymentDecision, /withdraw|철회/i);
+  assert.match(paymentDecision, /if \(!actions\.approve\) return;/);
+  assert.match(paymentDecision, /if \(busy \|\| !actions\.reject\) return;/);
   // 기존 정산 조정 양식 분기는 남아 있다
   assert.match(connected, /SettlementAdjustmentForm/);
   assert.match(connected, /SETTLEMENT_ADJUSTMENT/);

@@ -2,6 +2,7 @@
 // 서버의 2인 승인(요청자가 아닌 commander, 재인증)을 화면이 그대로 따르는지 순수 함수로 본다.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { approvalSource } from '../ui/approval-source.mjs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -201,7 +202,7 @@ test('CON-APR ⑥ 카드는 실제 승인 경로로만 나가고 SCR-046 화면�
   const page = readFileSync(new URL('../ui/Page.tsx', import.meta.url), 'utf8');
   assert.match(page, /<ContractApprovalCard \/>/);
   // 실제 연결 화면(운영 경로)도 계약 값을 읽어 재인증 승인·반려를 같은 길로 보낸다(AC-07·AC-08)
-  const connected = readFileSync(new URL('../ui/ConnectedPage.tsx', import.meta.url), 'utf8');
+  const connected = approvalSource();
   for (const name of ['useOpsSession()', 'cardActionsOf', 'contractActions', 'ContractApprovalActions', 'ReauthDialog', 'X-Reauth-Token', 'decisionFailureOf']) {
     assert.ok(connected.includes(name), `${name} 배선이 없다`);
   }

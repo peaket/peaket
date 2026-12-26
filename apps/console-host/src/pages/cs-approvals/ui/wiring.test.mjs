@@ -5,9 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { approvalSource } from './approval-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const connected = read('./ConnectedPage.tsx');
+const connected = approvalSource();
 const cards = read('./cards.tsx');
 const model = read('../model/live.ts');
 const router = read('../../../app/router.tsx');
@@ -99,9 +100,11 @@ test('승인은 재인증 토큰을 머리로 보내고 요청자·비commander�
   assert.match(connected, /if \(!reauthToken\) \{\s*setReauthOpen\(true\);\s*return;/);
   assert.doesNotMatch(connected, /재인증 토큰\s*<input|setToken/);
   assert.match(connected, /canAct\(/);
-  assert.match(connected, /cardActionsOf\(view, sessionLike\)\.canApprove/);
-  assert.match(connected, /cardActionsOf\(view, sessionLike\)\.canReject/);
-  assert.match(connected, /if \(!a\.withdraw\) return/);
+  assert.match(connected, /cardActionsOf\(view, actor \?/);
+  assert.match(connected, /if \(!contractActions\.canApprove\) return;/);
+  assert.match(connected, /if \(busy \|\| !contractActions\.canReject\) return;/);
+  assert.match(connected, /if \(!permissions\.withdraw\) return;/);
+  assert.match(connected, /if \(!canWithdraw\) return;/);
   // 계약 카드는 승인 전에 재인증 대화상자를 열고, 값 표와 승인 부품을 쓴다
   assert.match(connected, /<ReauthDialog /);
   assert.match(connected, /<ContractApprovalActions/);

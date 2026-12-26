@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { approvalSource } from './approval-source.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 globalThis.__PREVIEW__ = false;
@@ -38,7 +39,9 @@ const readIf = (rel) => {
     return '';
   }
 };
-const connected = readIf('./ConnectedPage.tsx');
+const connected = approvalSource();
+const detail = readIf('./ApprovalDetail.tsx');
+const decision = readIf('./BookingRestrictionDecision.tsx');
 const cards = readIf('./cards.tsx');
 const cardSrc = readIf('./BookingRestrictionCard.tsx');
 const actionsSrc = readIf('./BookingRestrictionActions.tsx');
@@ -104,16 +107,6 @@ const buttons = (html) => [...html.matchAll(/<button(\s[^>]*)?>([\s\S]*?)<\/butt
 const enabled = (b) => !/\bdisabled\b/.test(b.attrs);
 const withdrawButtons = (html) => buttons(html).filter((b) => /철회/.test(b.text));
 
-/** generic 영역이 restriction 밖에서도 그려지지 않는가(계획 §4: restriction이 null일 때만 generic을 그린다). */
-const guardedByRestriction = (needle) => {
-  const at = connected.indexOf(needle);
-  assert.ok(at >= 0, `${needle}가 없다`);
-  const before = connected.slice(Math.max(0, at - 4_000), at);
-  const negated = /!\s*restriction\b/.test(before);
-  const earlyReturn = /if\s*\(\s*restriction\s*\)[\s\S]{0,1_000}?return/.test(connected);
-  assert.ok(negated || earlyReturn, `${needle}가 restriction 밖에서도 그려진다`);
-};
-
 test('R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 쓰고 금액·일반 승인 입력을 쓰지 않는다', () => {
   assert.ok(cards.length > 0 && connected.length > 0, '승인 화면 소스가 없다');
   assert.match(cards, /import \{[^}]*\bBookingRestrictionCard\b[^}]*\} from '\.\/BookingRestrictionCard'/);
@@ -125,7 +118,15 @@ test('R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 �
   assert.match(connected, /<BookingRestrictionCard/);
   assert.match(connected, /<BookingRestrictionActions/);
   // generic quorum·증빙·수동 재인증·철회는 예매 제한 분기에서 그리지 않는다(계획 §4).
-  for (const needle of ['quorumLabel(', 'evidenceOf(', '요청 철회']) guardedByRestriction(needle);
+  // (누른 결과는 approval-decisions.test.mjs가 본다)
+  const branches = /\{restriction \? \(\n([\s\S]*?)\n {6}\) : \(\n([\s\S]*)$/.exec(detail);
+  assert.ok(branches, 'ApprovalDetail에 restriction 갈래가 없다');
+  assert.match(branches[1], /<BookingRestrictionDecision /);
+  for (const needle of ['quorumLabel(', 'evidenceOf(']) {
+    assert.ok(branches[2].includes(needle), `${needle}가 restriction 밖 갈래에 없다`);
+    assert.equal(detail.split(needle).length, 2, `${needle}가 restriction 밖에서도 그려진다`);
+  }
+  assert.doesNotMatch(decision, /quorumLabel\(|evidenceOf\(|철회|desk\.withdraw/);
 
   // 전용 카드는 제목·대상 링크·사유 범주·요청 시스템·CS 책임자 1명·기한을 보이고 generic 금액·quorum은 없다.
   const cardHtml = renderCard(BASE);
@@ -162,11 +163,11 @@ test('R-T13 ④ 승인은 ReauthDialog(act APPROVAL)·X-Reauth-Token·If-Match�
   assert.ok(bodyAt > 0, 'restrictionApproveBody를 부르지 않는다');
   assert.ok(connected.indexOf('createOpsApprovalRequestApproval(', bodyAt) > bodyAt, '승인 본문을 만든 뒤 승인 생성 호출을 보낸다');
   // 반려 사유 검사는 반려 생성 호출보다 앞에서 돌려보낸다(처리기 몸 안, 함수 이름에 기대지 않는다).
-  const callAt = connected.indexOf('createOpsApprovalRequestRejection(');
-  assert.ok(callAt > 0, '반려 생성 함수를 부르는 곳이 없다');
-  const starts = [...connected.slice(0, callAt).matchAll(/const \w+ = (?:useCallback\()?async\b/g)];
+  const callAt = decision.indexOf('desk.reject(');
+  assert.ok(callAt > 0, '반려를 보내는 곳이 없다');
+  const starts = [...decision.slice(0, callAt).matchAll(/const \w+ = (?:useCallback\()?async\b/g)];
   assert.ok(starts.length > 0, '반려 호출을 담은 처리기(const … = async)가 없다');
-  const before = connected.slice(starts.at(-1).index, callAt);
+  const before = decision.slice(starts.at(-1).index, callAt);
   const issueAt = before.lastIndexOf('restrictionRejectIssue(');
   assert.ok(issueAt >= 0, '반려 사유 검사가 생성 호출 앞에 없다');
   assert.match(before.slice(issueAt), /return;/, '사유가 비면 보내지 않고 돌아간다');
@@ -204,7 +205,7 @@ test('R-T13 ② 서버가 그린 전용 카드·판은 글자 노드이고 브�
 
   // 서버 글은 글자 노드로만 그리고, 브라우저 저장소에 승인 값을 남기지 않는다.
   for (const [name, src] of [
-    ['ConnectedPage.tsx', connected],
+    ['승인 업무 화면', connected],
     ['cards.tsx', cards],
     ['BookingRestrictionCard.tsx', cardSrc],
     ['BookingRestrictionActions.tsx', actionsSrc],
