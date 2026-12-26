@@ -212,7 +212,7 @@ export const FORENSICS_GENERATOR_RULES = {
 };
 
 export default [
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/dist-poc/**', '**/dist-error-sdk/**', '**/.next/**', '**/.next-*/**', '**/.turbo/**', 'packages/contracts/src/gen/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '**/dist-poc/**', '**/dist-check/**', '**/dist-error-sdk/**', '**/.next/**', '**/.next-*/**', '**/.turbo/**', 'packages/contracts/src/gen/**'] },
   ...serviceLayerConfigs(['services/*/src/modules', 'packages/platform/template/src/modules'], ['services/edge-flag-writer/src']),
   ...serviceSecurityConfigs(SERVICE_SOURCES, { sharedRoots: SHARED_SERVER_SOURCES, root: import.meta.dirname }),
   ...webCompatConfigs(WEB_FILES),
