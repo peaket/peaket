@@ -2,6 +2,7 @@
 // 정본: docs/features/forensic-replay.md §6.7.3~§6.7.8, docs/design/d3-screens.md SCR-070.
 // 서버 응답을 목록·요약 값으로 바꾸고(map*), 후보 다시 돌리기·사건 만들기·외부 게시물 등록의 화면 검사와 본문을 만든다.
 // 서버가 같은 규칙을 다시 보고, 화면 검사는 왕복을 줄이는 편의다. 실행 때 가져오는 것이 없어 시험(investigations.test.mjs)이 그대로 읽는다.
+import type { ExternalPostCreate } from '@peaket/api-client/model';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
 export type CaseFilter = 'ALL' | 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'OBJECTED' | 'ACTIONED' | 'CLEARED';
@@ -266,19 +267,20 @@ export function externalPostIssues(input: ExternalPostFormInput): string[] {
   return issues;
 }
 
-/** 등록 본문. 캡처는 파일로, 가릴 자리는 JSON 글자로 싣는다(서버가 multipart로 받는다) */
-export function externalPostFormData(input: ExternalPostFormInput): FormData {
-  const f = new FormData();
-  f.set('eventId', input.eventId);
-  f.set('url', input.url);
-  f.set('capturedAt', input.capturedAt);
-  if (input.postedAt) f.set('postedAt', input.postedAt);
-  f.set('source', input.source);
-  if (input.reportCaseId) f.set('reportCaseId', input.reportCaseId);
-  if (input.claimedSeats) f.set('claimedSeats', input.claimedSeats);
-  if (input.maskRegions) f.set('maskRegions', JSON.stringify(input.maskRegions));
-  f.set('capture', new Blob([(input.capture.bytes ?? new Uint8Array()) as unknown as BlobPart], { type: input.capture.type }), input.capture.name);
-  return f;
+/** 등록 본문. multipart로 바꾸는 일은 생성 호출(createOpsExternalPost)이 한다. 캡처는 이름이 있는 File이어야 원래 파일 이름이 함께 나간다 */
+export function externalPostBody(input: ExternalPostFormInput): ExternalPostCreate {
+  const { eventId, url, capturedAt, postedAt, source, reportCaseId, claimedSeats, maskRegions, capture } = input;
+  return {
+    eventId,
+    url,
+    capturedAt,
+    source,
+    ...(postedAt ? { postedAt } : {}),
+    ...(reportCaseId ? { reportCaseId } : {}),
+    ...(claimedSeats ? { claimedSeats } : {}),
+    ...(maskRegions ? { maskRegions: [...maskRegions] } : {}),
+    capture: new File([(capture.bytes ?? new Uint8Array()) as unknown as BlobPart], capture.name, { type: capture.type }),
+  };
 }
 
 /** 등록한 외부 게시물의 한 줄 요약. 검사 결과가 CLEAN이어도 보기용 사본이 없으면(PDF) 그렇게 적는다 */

@@ -51,8 +51,7 @@ test('UI-01 SCR-070 보드 미리보기는 __PREVIEW__와 ?state=에만 남는�
 test('FX-T19 ⑩ [ASVS v5.0.0-3.5.3] 게시물 등록은 multipart POST 하나로 보내고 주소를 링크로 만들지 않는다', () => {
   const page = pageSource(new URL('../', import.meta.url));
   assert.match(page, /createOpsExternalPost\(/);
-  assert.match(page, /FormData/);
-  assert.match(page, /externalPostFormData\(/);
+  assert.match(page, /createOpsExternalPost\(externalPostBody\(/);
   assert.doesNotMatch(page, /<a[^>]+href=\{?[^>]*url/i);
   assert.match(page, /postUrlDisplay\(/);
 });

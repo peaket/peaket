@@ -22,7 +22,8 @@ export function CapturePreview({ bitmap, onRegion }: CapturePreviewProps) {
   }, [bitmap]);
 
   const at = (e: PointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
+    // 감싼 칸은 화면 폭만큼 늘어날 수 있어 그림의 자리로 잰다(칸으로 재면 서버가 다른 자리를 칠한다)
+    const box = (canvas.current ?? e.currentTarget).getBoundingClientRect();
     return { box, point: { x: e.clientX - box.left, y: e.clientY - box.top } };
   };
 

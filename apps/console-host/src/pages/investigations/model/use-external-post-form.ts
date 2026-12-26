@@ -1,6 +1,6 @@
 // SCR-070 외부 게시물 등록: 입력과 보내기. 캡처와 가릴 자리는 useCapturePick이 갖는다.
 import { useState } from 'react';
-import { capturedAtIso, externalPostFormData, externalPostIssues, type ExternalPostFormInput } from './investigations';
+import { capturedAtIso, externalPostBody, externalPostIssues, type ExternalPostFormInput } from './investigations';
 import { useCapturePick } from './use-capture-pick';
 import { investigations, type InvestigationDesk } from './use-investigation-desk';
 
@@ -41,8 +41,8 @@ export function useExternalPostForm(eventId: string, { busy, setBusy, setMessage
     setBusy(true);
     try {
       const { createOpsExternalPost } = await investigations();
-      const form: FormData = externalPostFormData(input);
-      await createOpsExternalPost(form as never);
+      // 쿠키 인증 multipart 쓰기라 서버가 X-Requested-With를 요구한다(없으면 400)
+      await createOpsExternalPost(externalPostBody(input), { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
       setUrl('');
       setChecks(NO_CHECKS);
       picked.clear();

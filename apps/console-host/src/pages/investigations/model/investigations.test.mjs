@@ -10,7 +10,7 @@ import {
   candidateRetryText,
   canRerun,
   createCaseBody,
-  externalPostFormData,
+  externalPostBody,
   externalPostIssues,
   externalPostSummary,
   filterCases,
@@ -62,13 +62,11 @@ test('FX-T19 ⑩ [ASVS v5.0.0-1.2.2] 외부 게시물 등록은 주소를 링크
   assert.equal(externalPostIssues(post({ capture: capture({ name: 'capture.pdf', type: 'application/pdf', bytes: new Uint8Array(PDF) }) })).length, 0);
   assert.match(externalPostIssues(post({ maskRegions: Array.from({ length: 21 }, () => ({ x: 0, y: 0, w: 0.1, h: 0.1 })) }))[0], /20/);
 
-  const form = externalPostFormData(post({ postedAt: iso(NOW + HOUR), maskRegions: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }] }));
-  assert.ok(form instanceof FormData);
-  assert.equal(form.get('eventId'), UUID);
-  assert.equal(form.get('source'), 'MANUAL');
-  assert.equal(form.get('url'), 'https://example.com/market/12345');
-  assert.ok(form.get('capture') instanceof Blob);
-  assert.match(String(form.get('maskRegions')), /"x":0.1/);
+  // multipart로 바꾸는 일은 생성 호출이 한다. 여기서 FormData를 만들어 넘기면 모든 칸이 undefined로 나간다
+  const { capture: file, ...fields } = externalPostBody(post({ postedAt: iso(NOW + HOUR), maskRegions: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }] }));
+  assert.deepEqual(fields, { eventId: UUID, url: 'https://example.com/market/12345', capturedAt: iso(NOW), source: 'MANUAL', postedAt: iso(NOW + HOUR), maskRegions: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }] });
+  assert.ok(file instanceof File);
+  assert.deepEqual([file.name, file.type, file.size], ['capture.png', 'image/png', PNG.length]);
 });
 
 test('FX-T19 ⑩ 가림 상자는 끌기·좌표 입력을 0~1로 정규화하고 캡처 밖을 자르며 20개를 넘기지 않는다', () => {

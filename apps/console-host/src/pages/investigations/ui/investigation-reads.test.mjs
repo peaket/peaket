@@ -50,7 +50,10 @@ function withCanvas(t, s) {
   const proto = s.tree().constructor.prototype;
   const rect = proto.getBoundingClientRect;
   proto.getContext = () => ({ drawImage: (bitmap) => drawn.push(bitmap) });
-  proto.getBoundingClientRect = () => ({ left: 10, top: 20, width: 100, height: 50 });
+  // 실제 화면처럼 그림을 감싼 칸이 그림보다 넓다. 가릴 자리는 칸이 아니라 그림에 대한 비율이어야 한다
+  proto.getBoundingClientRect = function () {
+    return { left: 10, top: 20, width: this.tag === 'canvas' ? 100 : 600, height: 50 };
+  };
   globalThis.createImageBitmap = async () => ({ width: 200, height: 100, close() {} });
   t.after(() => {
     delete proto.getContext;
@@ -122,8 +125,18 @@ test('LCH-310 가릴 자리는 끌거나 적어 더하고, 게시물 등록은 �
   assert.equal(s.button('게시물 등록').props.disabled, true);
   for (const box of s.all((n) => n.tag === 'input' && n.getAttribute('type') === 'checkbox')) await s.check(box);
   await s.click(s.button('게시물 등록'));
-  // 본문의 칸 값은 여기서 보지 않는다: 생성 호출이 FormData가 아닌 객체를 받아 지금은 빈 값이 나간다(고칠 때 이 시험에 단언을 더한다)
   assert.deepEqual(s.server.writes(), [`POST ${POSTS}`]);
+  // 서버가 읽는 방식 그대로 multipart를 풀어 본다(evidence-multipart.ts). 쿠키 인증 쓰기라 X-Requested-With가 없으면 400이다
+  const sent = s.server.calls.find((c) => c.method === 'POST');
+  assert.ok(sent.headers['x-requested-with']);
+  assert.ok(sent.headers['idempotency-key']);
+  const form = await new Response(sent.body, { headers: { 'content-type': sent.headers['content-type'] } }).formData();
+  assert.deepEqual([...form.keys()].sort(), ['capture', 'capturedAt', 'eventId', 'maskRegions', 'maskRegions', 'source', 'url']);
+  assert.deepEqual([form.get('eventId'), form.get('url'), form.get('source')], [E, 'https://market.example/1', 'MANUAL']);
+  assert.equal(form.get('capturedAt'), new Date('2026-12-20T10:00').toISOString());
+  assert.deepEqual(form.getAll('maskRegions').map((v) => JSON.parse(v)), [{ x: 0.1, y: 0.2, w: 0.4, h: 0.5 }, { x: 0.5, y: 0.5, w: 0.25, h: 0.25 }]);
+  assert.deepEqual([form.get('capture').name, form.get('capture').type], ['a.png', 'image/png']);
+  assert.deepEqual(new Uint8Array(await form.get('capture').arrayBuffer()), PNG);
   assert.ok(s.text().includes('가린 자리 0개'));
   assert.equal(labeled(s, '게시물 주소').value, '');
   assert.equal(labeled(s, '캡처 미리보기'), undefined);
