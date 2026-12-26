@@ -5,9 +5,9 @@
 // 로그아웃의 10초 한도만 node:test 가짜 setTimeout으로 진행한다. 새 모듈은 동적 불러오기로 읽는다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ScannerApi as ScannerApiType } from '../src/api/client.ts';
-import { generateDpopKey } from '../src/api/dpop.ts';
-import { MemoryScanQueue, type ScanQueue, type ScanQueueRecord } from '../src/storage/scan-queue.ts';
+import type { ScannerApi as ScannerApiType } from '../src/shared/api/client.ts';
+import { generateDpopKey } from '../src/shared/api/dpop.ts';
+import { MemoryScanQueue, type ScanQueue, type ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
 import { deferred, EVENT, SESSION, settle } from './scanner-fixture.ts';
 
 type Body = Record<string, unknown>;
@@ -51,14 +51,14 @@ type UploaderModule = {
     clearTimer?(h: unknown): void;
   }): Promise<{ remaining: number }>;
 };
-const CLIENT = '../src/api/client.ts';
+const CLIENT = '../src/shared/api/client.ts';
 // client.ts도 동적으로 읽는다: Node 형식 벗기기로 읽지 못하는 문법(매개변수 속성 등)이면 이 단언에서 떨어진다
 const clientLoaded = (await import(CLIENT).catch(() => ({}))) as { ScannerApi?: typeof ScannerApiType };
 function ScannerApi(): typeof ScannerApiType {
   assert.equal(typeof clientLoaded.ScannerApi, 'function', `${CLIENT}를 Node(node --test)가 읽지 못한다`);
   return clientLoaded.ScannerApi!;
 }
-const MODULE = '../src/sync/uploader.ts';
+const MODULE = '../src/features/scan-sync/model/uploader.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<UploaderModule>;
 function up(): UploaderModule {
   for (const name of ['retryDelayMs', 'ScanUploader', 'logoutAfterFlush'] as const) assert.equal(typeof loaded[name], 'function', `${MODULE}의 ${name}가 없다`);

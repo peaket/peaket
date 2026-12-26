@@ -48,10 +48,10 @@ type EntryModule = {
   }): { onMessage(event: { data: unknown }): Promise<void> };
 };
 
-const PROTOCOL = '../src/workers/qr-protocol.ts';
-const CLIENT = '../src/workers/scan-worker-client.ts';
-const DECODER = '../src/storage/decoder.ts';
-const ENTRY = '../src/workers/scan.worker.ts';
+const PROTOCOL = '../src/features/ticket-scan/worker/qr-protocol.ts';
+const CLIENT = '../src/features/ticket-scan/worker/scan-worker-client.ts';
+const DECODER = '../src/features/ticket-scan/worker/decoder.ts';
+const ENTRY = '../src/features/ticket-scan/worker/scan.worker.ts';
 const protocolLoaded = (await import(PROTOCOL).catch(() => ({}))) as Partial<ProtocolModule>;
 const clientLoaded = (await import(CLIENT).catch(() => ({}))) as Partial<ClientModule>;
 const decoderLoaded = (await import(DECODER).catch(() => ({}))) as Partial<DecoderModule>;

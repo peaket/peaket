@@ -370,14 +370,14 @@ beforeAll(async () => {
   core.policy.set(E1, false);
   core.policy.set(E2, true);
   scannerMods = {
-    ...((await import(/* @vite-ignore */ scannerPath('api/dpop.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('api/client.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('storage/scan-queue.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('storage/package-store.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('storage/package-state.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('judge/judge.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('judge/scan-flow.ts')).catch(() => ({}))) as object),
-    ...((await import(/* @vite-ignore */ scannerPath('sync/uploader.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('shared/api/dpop.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('shared/api/client.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('entities/scan-record/model/scan-queue.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('entities/event-package/model/package-store.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('entities/event-package/model/package-state.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('features/ticket-scan/model/judge.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('features/ticket-scan/model/scan-flow.ts')).catch(() => ({}))) as object),
+    ...((await import(/* @vite-ignore */ scannerPath('features/scan-sync/model/uploader.ts')).catch(() => ({}))) as object),
   } as Partial<Scanner>;
   redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   appPort = await freePort();

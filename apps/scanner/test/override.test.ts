@@ -2,9 +2,9 @@
 // 정본: docs/features/offline-gate.md §9.1 '예외 통과'(기기 안 목록, 사유 다섯, 메모 100자)·§6.4 '쓰는 차례'·§6.5, openapi ScanEvent, ADR-0521 결정 3.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { EntryState, PackageState } from '../src/storage/package-state.ts';
-import { MemoryPackageStore } from '../src/storage/package-store.ts';
-import { MemoryScanQueue, type ScanQueueRecord } from '../src/storage/scan-queue.ts';
+import type { EntryState, PackageState } from '../src/entities/event-package/model/package-state.ts';
+import { MemoryPackageStore } from '../src/entities/event-package/model/package-store.ts';
+import { MemoryScanQueue, type ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
 import { EVENT, QR_MS, SESSION, stateOf, ticketOf, vectorOf } from './scanner-fixture.ts';
 
 interface Found {
@@ -32,7 +32,7 @@ interface OverrideModule {
   findOverrideTickets(state: PackageState, query: string, limit?: number): Found[];
   runOverride(i: RunOverrideInput): Promise<RunOverrideResult>;
 }
-const MODULE = '../src/judge/override.ts';
+const MODULE = '../src/features/ticket-scan/model/override.ts';
 async function mod(): Promise<OverrideModule> {
   const m = (await import(MODULE).catch(() => ({}))) as Partial<OverrideModule>;
   assert.equal(typeof m.runOverride, 'function', `${MODULE}의 runOverride가 없다`);

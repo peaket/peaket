@@ -8,7 +8,7 @@ interface QrCodes {
   boothCodeFromQr(raw: string): string | undefined;
   enrollmentCodeFromQr(raw: string): string | undefined;
 }
-const MODULE = '../src/api/qr-codes.ts';
+const MODULE = '../src/shared/api/qr-codes.ts';
 async function mod(): Promise<QrCodes> {
   const m = (await import(MODULE).catch(() => ({}))) as Partial<QrCodes>;
   for (const name of ['boothCodeFromQr', 'enrollmentCodeFromQr'] as const) assert.equal(typeof m[name], 'function', `${MODULE}의 ${name}가 없다`);

@@ -11,7 +11,7 @@ type Module = {
   isFreshnessStale(i: { lastChangesAtMs: number; nowMs: number; thresholdMs?: number }): boolean;
 };
 
-const MODULE = '../src/app/freshness-notice.ts';
+const MODULE = '../src/widgets/live-session/model/freshness-notice.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<Module>;
 function mod(): Module {
   for (const name of ['freshnessBannersOf', 'isFreshnessStale'] as const) {

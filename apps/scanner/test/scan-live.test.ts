@@ -9,7 +9,7 @@ type LiveModule = {
   RESULT_HOLD_MS: number;
   changesBadgeOf(lastChangesAtMs: number | undefined, nowMs: number): string | undefined;
 };
-const MODULE = '../src/app/scan-live-state.ts';
+const MODULE = '../src/widgets/live-session/model/scan-live-state.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<LiveModule>;
 function live(): LiveModule {
   assert.equal(typeof loaded.changesBadgeOf, 'function', `${MODULE}의 changesBadgeOf가 없다`);

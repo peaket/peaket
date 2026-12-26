@@ -4,10 +4,10 @@
 // 어댑터에 주는 의존의 모양은 계획 §3 '시험이 정한 모양'에 적었다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ScannerApi } from '../src/api/client.ts';
-import { generateDpopKey } from '../src/api/dpop.ts';
-import { MemoryPackageStore, type PackageStore } from '../src/storage/package-store.ts';
-import { MemoryScanQueue, type ScanQueueRecord } from '../src/storage/scan-queue.ts';
+import { ScannerApi } from '../src/shared/api/client.ts';
+import { generateDpopKey } from '../src/shared/api/dpop.ts';
+import { MemoryPackageStore, type PackageStore } from '../src/entities/event-package/model/package-store.ts';
+import { MemoryScanQueue, type ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
 import { deferred, settle, stateOf } from './scanner-fixture.ts';
 
 interface CloseReport {
@@ -25,7 +25,7 @@ interface Deps {
   /** 기기 시각(ms). 서버 시각은 저장한 clockOffsetMs를 더한 값이다 */
   now(): number;
 }
-const MODULE = '../src/sync/device-sync.ts';
+const MODULE = '../src/features/scan-sync/model/device-sync.ts';
 async function deviceSync(d: Deps): Promise<{ tick(): Promise<unknown> }> {
   const m = (await import(MODULE).catch(() => ({}))) as { DeviceSync?: new (d: Deps) => { tick(): Promise<unknown> } };
   assert.equal(typeof m.DeviceSync, 'function', `${MODULE}의 DeviceSync가 없다`);

@@ -5,15 +5,15 @@
 // 새 모듈은 동적 불러오기로 읽는다: 모듈이 없으면 각 시험이 '함수가 있다'는 단언에서 떨어진다(파일 전체가 불러오기에서 멈추지 않게, 시험 리뷰 1 TR-07).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enrollDevice } from '../src/api/device-login.ts';
-import { dpopProof, generateDpopKey, jktOf } from '../src/api/dpop.ts';
+import { enrollDevice } from '../src/shared/api/device-login.ts';
+import { dpopProof, generateDpopKey, jktOf } from '../src/shared/api/dpop.ts';
 
 type Link = {
   enrollmentCodeFromHash(hash: string): string | undefined;
   stripEnrollmentFragment(loc: { pathname: string; search: string; hash: string }, replace: (url: string) => void): void;
   enrollScreenEntry(o: { live: boolean; hash: string }): { live: boolean; initialCode: string };
 };
-const MODULE = '../src/api/enrollment-link.ts';
+const MODULE = '../src/shared/api/enrollment-link.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<Link>;
 function link(): Link {
   for (const name of ['enrollmentCodeFromHash', 'stripEnrollmentFragment', 'enrollScreenEntry'] as const) {

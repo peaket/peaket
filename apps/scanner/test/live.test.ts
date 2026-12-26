@@ -1,8 +1,8 @@
 // SCR-033·SCR-035 actual-data mapping and freshness (GAT-170).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyChanges, formatAge, formatClockOffset, freshnessOf, loadSyncSnapshot, reloginRequired, saveSyncSnapshot, serverClockOffsetMs, sessionExpiryDelayMs, sessionTerminatedOf, setupStateOf, syncChangePages, syncStateOf, type SyncSnapshot } from '../src/api/live.ts';
-import type { ScannerShiftResponse, ScannerVersionVector } from '../src/api/client.ts';
+import { applyChanges, formatAge, formatClockOffset, freshnessOf, loadSyncSnapshot, reloginRequired, saveSyncSnapshot, serverClockOffsetMs, sessionExpiryDelayMs, sessionTerminatedOf, setupStateOf, syncChangePages, syncStateOf, type SyncSnapshot } from '../src/shared/api/live.ts';
+import type { ScannerShiftResponse, ScannerVersionVector } from '../src/shared/api/client.ts';
 
 const NOW = Date.parse('2026-11-15T00:00:00Z');
 const HOUR = 60 * 60_000;
@@ -165,7 +165,7 @@ interface ManageModel {
   boothViewOf(r: { ticketId: string; seatLabel: string; allowUntil: string } | { status: number; type: string }): { kind: string; seatLabel?: string; allowUntil?: string };
   overridesViewOf(items: { scanId: string; at: string; seatLabel: string; reason: string; reviewStatus: 'WAITING' | 'OK' | 'SUSPECT' | 'UNDETERMINED' }[]): { at: string; seatLabel: string; reason: string; reviewLabel: string }[];
 }
-const MANAGEMODEL = '../src/screens/manage-model.ts';
+const MANAGEMODEL = '../src/features/gate-management/model/manage-model.ts';
 const manageLoaded = (await import(MANAGEMODEL).catch(() => ({}))) as Partial<ManageModel>;
 function manage(): ManageModel {
   assert.equal(typeof manageLoaded.manageTabsFor, 'function', `${MANAGEMODEL}가 없다`);
@@ -207,7 +207,7 @@ test('SCR-052 내 예외 통과 탭은 사후 검토 상태를 네 글자로 옮
 });
 
 test('큐 비움 보고는 첫 비었음과 1건 이상에서 0건이 된 순간에만 필요하다', async () => {
-  const live = (await import('../src/api/live.ts')) as unknown as { queueReportDue?: (i: { previousPending: number; nextPending: number; emptyReported: boolean }) => boolean }; // type-escape: queueReportDue는 구현 뒤 생긴다
+  const live = (await import('../src/shared/api/live.ts')) as unknown as { queueReportDue?: (i: { previousPending: number; nextPending: number; emptyReported: boolean }) => boolean }; // type-escape: queueReportDue는 구현 뒤 생긴다
   assert.equal(typeof live.queueReportDue, 'function');
   assert.equal(live.queueReportDue!({ previousPending: 0, nextPending: 0, emptyReported: false }), true);
   assert.equal(live.queueReportDue!({ previousPending: 0, nextPending: 0, emptyReported: true }), false);

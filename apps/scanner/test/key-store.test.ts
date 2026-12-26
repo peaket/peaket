@@ -1,8 +1,8 @@
 // SCR-036 스태프 토큰 저장·만료 경계 시험(BAT-450). IndexedDB가 없는 Node에서는 순수 함수만 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enrollWithNewDeviceKey, parseStoredSession, sessionExpired, writeSessionHint } from '../src/api/key-store.ts';
-import type { DpopKey } from '../src/api/dpop.ts';
+import { enrollWithNewDeviceKey, parseStoredSession, sessionExpired, writeSessionHint } from '../src/shared/api/key-store.ts';
+import type { DpopKey } from '../src/shared/api/dpop.ts';
 
 test('[ASVS v5.0.0-3.3.1] [ASVS v5.0.0-3.3.3] [ASVS v5.0.0-3.3.4] 스캐너가 쓰는 쿠키는 비밀이 아닌 표시 하나뿐이고, https에서는 __Host- 이름·Secure·Path=/이며 Domain이 없다', () => {
   const written: string[] = [];

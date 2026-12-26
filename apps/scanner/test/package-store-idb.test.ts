@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import type { PackageStore } from '../src/storage/package-store.ts';
-import type { EntryState, PackageState } from '../src/storage/package-state.ts';
+import type { PackageStore } from '../src/entities/event-package/model/package-store.ts';
+import type { EntryState, PackageState } from '../src/entities/event-package/model/package-state.ts';
 import { packageStoreContract, sampleState } from './package-store-contract.ts';
 
 type StoreModule = { IndexedDbPackageStore: { open(): Promise<PackageStore> } };
-const MODULE = '../src/storage/package-store.ts';
+const MODULE = '../src/entities/event-package/model/package-store.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<StoreModule>;
 function mod(): StoreModule {
   assert.equal(typeof loaded.IndexedDbPackageStore?.open, 'function', `${MODULE}의 IndexedDbPackageStore가 없다`);

@@ -65,10 +65,10 @@ type ServiceWorkerModule = {
   };
 };
 
-const GATE = '../src/sw/update-gate.ts';
-const PROTOCOL = '../src/sw/protocol.ts';
-const REGISTER = '../src/sw/register.ts';
-const SERVICE_WORKER = '../src/sw/service-worker.ts';
+const GATE = '../src/features/app-update/model/update-gate.ts';
+const PROTOCOL = '../src/features/app-update/model/protocol.ts';
+const REGISTER = '../src/features/app-update/model/register.ts';
+const SERVICE_WORKER = '../src/app/service-worker.ts';
 const gateLoaded = (await import(GATE).catch(() => ({}))) as Partial<GateModule>;
 const protocolLoaded = (await import(PROTOCOL).catch(() => ({}))) as Partial<ProtocolModule>;
 const registerLoaded = (await import(REGISTER).catch(() => ({}))) as Partial<RegisterModule>;

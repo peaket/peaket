@@ -4,8 +4,8 @@
 // 가짜 시계·가짜 포트를 쓰고 고정 대기하지 않는다. 큐는 진짜 메모리 큐다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateDpopKey } from '../src/api/dpop.ts';
-import { MemoryScanQueue, type ScanQueueRecord } from '../src/storage/scan-queue.ts';
+import { generateDpopKey } from '../src/shared/api/dpop.ts';
+import { MemoryScanQueue, type ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
 
 type UploadPort = { upload(batch: unknown[], o: { withToken: boolean }): Promise<{ acceptedIds: string[]; resyncRequired: boolean }> };
 type BackgroundModule = {
@@ -31,7 +31,7 @@ type BackgroundModule = {
   }): UploadPort;
 };
 
-const MODULE = '../src/sync/background-sync.ts';
+const MODULE = '../src/features/scan-sync/model/background-sync.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<BackgroundModule>;
 function bg(): BackgroundModule {
   for (const name of ['shouldRegisterBackgroundSync', 'BackgroundSyncGuard', 'runBackgroundUpload', 'createServiceWorkerUploader'] as const) {

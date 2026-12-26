@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { calculateJwkThumbprint } from 'jose';
-import { jktOf } from '../src/api/dpop.ts';
-import type { ScannerVersionVector } from '../src/api/client.ts';
-import { compareVersionVectors, needsResync } from '../src/storage/version-vector.ts';
+import { jktOf } from '../src/shared/api/dpop.ts';
+import type { ScannerVersionVector } from '../src/shared/api/client.ts';
+import { compareVersionVectors, needsResync } from '../src/shared/lib/version-vector.ts';
 
 const NOW = Date.parse('2026-11-15T00:00:00Z');
 const HOUR = 60 * 60_000;

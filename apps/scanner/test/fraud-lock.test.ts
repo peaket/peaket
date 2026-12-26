@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import type { ScannerPackageResponse } from '../src/api/client.ts';
-import { runScan } from '../src/judge/scan-flow.ts';
-import { applyChangePage, packageStateOf } from '../src/storage/package-state.ts';
-import { IndexedDbPackageStore, SCANNER_DB_NAME } from '../src/storage/package-store.ts';
-import { IndexedDbScanQueue, SCAN_QUEUE_DB_NAME } from '../src/storage/scan-queue.ts';
+import type { ScannerPackageResponse } from '../src/shared/api/client.ts';
+import { runScan } from '../src/features/ticket-scan/model/scan-flow.ts';
+import { applyChangePage, packageStateOf } from '../src/entities/event-package/model/package-state.ts';
+import { IndexedDbPackageStore, SCANNER_DB_NAME } from '../src/entities/event-package/model/package-store.ts';
+import { IndexedDbScanQueue, SCAN_QUEUE_DB_NAME } from '../src/entities/scan-record/model/scan-queue.ts';
 import { DEVICE, packageOf, pageOf, QR_MS, QR_SEC, qrText, SESSION, walletKey } from './scanner-fixture.ts';
 
 const CASE_ID = '0190f3a1-7c2e-7a00-8000-0000000f4301';

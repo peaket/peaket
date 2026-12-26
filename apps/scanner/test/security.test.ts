@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { packageStateOf } from '../src/storage/package-state.ts';
+import { packageStateOf } from '../src/entities/event-package/model/package-state.ts';
 import { EVENT, vectorOf } from './scanner-fixture.ts';
 
 const APP = fileURLToPath(new URL('..', import.meta.url));
@@ -23,7 +23,7 @@ const found = (re: RegExp) => sources.flatMap((s) => [...s.text.matchAll(re)].ma
 
 test('앱 원본을 실제로 읽었다', () => {
   assert.ok(sources.length > 40, `원본 ${sources.length}개`);
-  assert.ok(sources.some((s) => s.path.endsWith('judge/qr-v1.ts')));
+  assert.ok(sources.some((s) => s.path.endsWith('shared/lib/qr-v1.ts')));
 });
 
 test('[ASVS v5.0.0-3.2.1] 받은 글과 찍은 QR을 HTML로 넣는 코드가 없다', () => {

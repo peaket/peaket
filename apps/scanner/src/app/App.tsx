@@ -3,22 +3,19 @@
 // - 경로가 바뀌면 새 화면의 h1로 초점을 옮기고 맨 위로 올린다(frontend §2.7). 상태만 바뀔 때(?state=)는 그대로 둔다.
 // - '/'는 앱 실행과 같아 로그인(SCR-036)으로 보낸다(d5 §8.1 '들어옴: 앱 실행', 추천안).
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { liveRequested } from "../api/config";
-import { enrollScreenEntry, stripEnrollmentFragment } from "../api/enrollment-link";
-import { EnrollScreen } from "../screens/EnrollScreen";
-import { LoginScreen } from "../screens/LoginScreen";
-import { ManageScreen } from "../screens/ManageScreen";
-import { ScanScreen } from "../screens/ScanScreen";
-import { SetupScreen } from "../screens/SetupScreen";
-import { SyncScreen } from "../screens/SyncScreen";
-import { SystemScreen } from "../screens/SystemScreen";
-import { deviceLoop } from "./device-loop";
-import { useLiveView } from "./hooks";
-import { liveRuntime } from "./live-runtime";
-import { navigate, useLocation } from "./router";
+import { liveRequested } from "../shared/api/config";
+import { enrollScreenEntry, stripEnrollmentFragment } from "../shared/api/enrollment-link";
+import { EnrollScreen, LoginScreen } from "../pages/login";
+import { ManageScreen } from "../pages/manage";
+import { ScanScreen } from "../pages/scan";
+import { SetupScreen } from "../pages/setup";
+import { SyncScreen } from "../pages/sync";
+import { SystemScreen } from "../pages/system";
+import { deviceLoop, liveRuntime, useLiveView } from "../widgets/live-session";
+import { navigate, useLocation } from "../shared/lib/router";
 
 /** 배포 이미지(VITE_SCANNER_LIVE=1)에는 미리보기 화면과 고정 데이터를 싣지 않는다. 빌드 때 값이 글자로 바뀌어 이 가져오기가 통째로 빠진다 */
-const PreviewRoutes = import.meta.env.DEV || import.meta.env.VITE_SCANNER_LIVE !== "1" ? lazy(() => import("../screens/preview/PreviewRoutes")) : undefined;
+const PreviewRoutes = import.meta.env.DEV || import.meta.env.VITE_SCANNER_LIVE !== "1" ? lazy(() => import("./preview/PreviewRoutes")) : undefined;
 
 const TITLES: Record<string, string> = {
   "/": "현장 스태프 로그인",

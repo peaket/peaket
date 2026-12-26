@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const CONFIG = '../src/api/config.ts';
+const CONFIG = '../src/shared/api/config.ts';
 const config = (await import(CONFIG)) as { liveRequested(search: string): boolean };
 
 test('S-UI5 ① 주소의 live 값이 빌드 값보다 우선한다(?live=1 켬, ?live=0 미리보기)', () => {

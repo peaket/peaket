@@ -5,10 +5,10 @@
 // 새 모듈은 동적 불러오기로 읽는다: 모듈이 없으면 각 시험이 '함수가 있다'는 단언에서 떨어진다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ScannerChangesResponse } from '../src/api/client.ts';
-import type { PackageStore } from '../src/storage/package-store.ts';
-import type { EntryState, PackageState, Placement } from '../src/storage/package-state.ts';
-import { MemoryScanQueue, type ScanQueue, type ScanQueueRecord } from '../src/storage/scan-queue.ts';
+import type { ScannerChangesResponse } from '../src/shared/api/client.ts';
+import type { PackageStore } from '../src/entities/event-package/model/package-store.ts';
+import type { EntryState, PackageState, Placement } from '../src/entities/event-package/model/package-state.ts';
+import { MemoryScanQueue, type ScanQueue, type ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
 import { deferred, DEVICE, EVENT, OTHER_DEVICE, pageOf, QR_MS, QR_SEC, qrText, SESSION, stateOf, ticketOf, vectorOf, walletKey } from './scanner-fixture.ts';
 
 type Outcome = Record<string, unknown> & { result: string };
@@ -30,9 +30,9 @@ type FlowModule = {
 };
 type StoreModule = { MemoryPackageStore: new () => PackageStore };
 type StateModule = { applyChangePage(state: PackageState, page: ScannerChangesResponse, deviceId: string): PackageState };
-const FLOW = '../src/judge/scan-flow.ts';
-const STORE = '../src/storage/package-store.ts';
-const STATE = '../src/storage/package-state.ts';
+const FLOW = '../src/features/ticket-scan/model/scan-flow.ts';
+const STORE = '../src/entities/event-package/model/package-store.ts';
+const STATE = '../src/entities/event-package/model/package-state.ts';
 const flowLoaded = (await import(FLOW).catch(() => ({}))) as Partial<FlowModule>;
 const storeLoaded = (await import(STORE).catch(() => ({}))) as Partial<StoreModule>;
 const stateLoaded = (await import(STATE).catch(() => ({}))) as Partial<StateModule>;
@@ -483,7 +483,7 @@ class CountingStore extends FaultyStore {
 }
 
 test('O-T54 SW-20 IR-11 통과 한 번은 그 티켓의 입장 상태 한 줄만 쓰고 목록 전체를 다시 쓰지 않는다(스캔·예외 통과). 거부·확인 스캔은 저장소에 쓰지 않는다', async () => {
-  const { runOverride } = await import('../src/judge/override.ts');
+  const { runOverride } = await import('../src/features/ticket-scan/model/override.ts');
   const state = baseState();
   const entry = { lastDirection: 'IN', lastAtMs: QR_MS + 400, gateZone: '동문', source: 'LOCAL' };
   const deps = (store: PackageStore) => ({ state, store, queue: new MemoryScanQueue(), nowMs: QR_MS, clockOffsetMs: 400, scannerSessionId: SESSION, id: ids });

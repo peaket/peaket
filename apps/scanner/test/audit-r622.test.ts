@@ -2,15 +2,15 @@
 // 앱은 vitest가 아니라 node --test를 쓰므로 package.json test 목록에도 이 파일을 넣는다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dpopProof, generateDpopKey, type DpopKey } from '../src/api/dpop.ts';
-import { enrollWithNewDeviceKey } from '../src/api/key-store.ts';
+import { dpopProof, generateDpopKey, type DpopKey } from '../src/shared/api/dpop.ts';
+import { enrollWithNewDeviceKey } from '../src/shared/api/key-store.ts';
 import {
   reloginRequired,
   serverClockOffsetMs,
   sessionExpiryDelayMs,
   syncChangePages,
-} from '../src/api/live.ts';
-import type { ScannerChangesResponse, ScannerVersionVector } from '../src/api/client.ts';
+} from '../src/shared/api/live.ts';
+import type { ScannerChangesResponse, ScannerVersionVector } from '../src/shared/api/client.ts';
 
 const NOW = Date.parse('2026-11-15T00:00:00Z');
 const HOUR = 60 * 60_000;

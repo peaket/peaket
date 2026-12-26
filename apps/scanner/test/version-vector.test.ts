@@ -11,7 +11,7 @@ import {
   VERSION_VECTOR_STORAGE_KEY,
   type ScannerVersionVector,
   type VersionVectorStorage,
-} from '../src/storage/version-vector.ts';
+} from '../src/shared/lib/version-vector.ts';
 
 const NOW = Date.parse('2026-11-14T03:00:00.000Z');
 const HOUR = 3_600_000;

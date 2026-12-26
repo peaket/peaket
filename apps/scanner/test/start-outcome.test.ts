@@ -3,14 +3,14 @@
 // 오류 객체는 진짜 ScannerApi가 응답으로 만든 것이다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ScannerApi } from '../src/api/client.ts';
-import { generateDpopKey } from '../src/api/dpop.ts';
-import type { PackageState } from '../src/storage/package-state.ts';
+import { ScannerApi } from '../src/shared/api/client.ts';
+import { generateDpopKey } from '../src/shared/api/dpop.ts';
+import type { PackageState } from '../src/entities/event-package/model/package-state.ts';
 import { EVENT, stateOf } from './scanner-fixture.ts';
 
 type Outcome = { kind: 'relogin' } | { kind: 'offline' } | { kind: 'blocked'; setupState: string; retryAfterSec?: number };
 type Fn = (i: { error: unknown; stored: PackageState | undefined; sessionEventId: string | undefined }) => Outcome;
-const MODULE = '../src/app/start-outcome.ts';
+const MODULE = '../src/widgets/live-session/model/start-outcome.ts';
 async function outcomeOf(): Promise<Fn> {
   const m = (await import(MODULE).catch(() => ({}))) as { startOutcomeOf?: Fn };
   assert.equal(typeof m.startOutcomeOf, 'function', `${MODULE}의 startOutcomeOf가 없다`);

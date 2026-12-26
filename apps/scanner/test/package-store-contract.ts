@@ -3,8 +3,8 @@
 // 정본: docs/frontend.md §3.8 '회차 목록 저장'(peaket-scanner 판 1, 이름·연락처 칸 없음), docs/features/offline-gate.md §6.4 '쓰는 차례'(같은 deviceSeq를 두 번 쓰지 않는다).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { EntryState } from '../src/storage/package-state.ts';
-import type { DeviceMeta, PackageStore } from '../src/storage/package-store.ts';
+import type { EntryState } from '../src/entities/event-package/model/package-state.ts';
+import type { DeviceMeta, PackageStore } from '../src/entities/event-package/model/package-store.ts';
 import { EVENT, SESSION, stateOf, ticketOf, vectorOf } from './scanner-fixture.ts';
 
 const T = '0190f3a1-7c2e-7a00-8b2a-6c1d5e720001';

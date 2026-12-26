@@ -15,7 +15,7 @@ interface Deps {
   post(body: string): Promise<boolean>;
   online(): boolean;
 }
-const MODULE = '../src/telemetry/judge-rum.ts';
+const MODULE = '../src/shared/telemetry/judge-rum.ts';
 async function create(d: Deps): Promise<JudgeRumLike> {
   const m = (await import(MODULE).catch(() => ({}))) as { JudgeRum?: new (d: Deps) => JudgeRumLike };
   assert.equal(typeof m.JudgeRum, 'function', `${MODULE}의 JudgeRum이 없다`);

@@ -1,7 +1,7 @@
 // 판정 소리·진동의 브라우저 부품(d5 SCR-034 ③ '한 번 비프·두 번 비프', O-T14).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browserFeedbackPort } from '../src/app/feedback-io.ts';
+import { browserFeedbackPort } from '../src/features/ticket-scan/model/feedback-io.ts';
 
 class FakeAudio {
   static made: FakeAudio[] = [];

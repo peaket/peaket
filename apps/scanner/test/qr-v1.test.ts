@@ -18,7 +18,7 @@ type QrModule = {
   parseQrV1(raw: string): { ok: true; qr: ScannedQr } | { ok: false; reason: 'INVALID_QR' | 'UNSUPPORTED_VERSION' };
   verifyQrSignature(publicKey: string, qr: ScannedQr): Promise<boolean>;
 };
-const MODULE = '../src/judge/qr-v1.ts';
+const MODULE = '../src/shared/lib/qr-v1.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<QrModule>;
 function qr(): QrModule {
   for (const name of ['parseQrV1', 'verifyQrSignature'] as const) assert.equal(typeof loaded[name], 'function', `${MODULE}의 ${name}가 없다`);

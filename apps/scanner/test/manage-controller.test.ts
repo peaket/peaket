@@ -62,7 +62,7 @@ interface Controller {
   authorizeBooth(code: string): Promise<BoothView>;
   resolveFlag(flagId: string, status: 'OK' | 'SUSPECT' | 'UNDETERMINED', note?: string): Promise<void>;
 }
-const MODULE = '../src/screens/manage-model.ts';
+const MODULE = '../src/features/gate-management/model/manage-model.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<{
   ManageController: new (d: { api: ManageApi; eventId: string; role: 'gate_staff' | 'gate_lead'; deviceId: string; online?: () => boolean }) => Controller;
   flagsViewOf: (items: GateFlagView[]) => ManageSnapshot['flags'];
@@ -241,13 +241,13 @@ test('SCR-052 flagsViewOf는 GateFlag의 좌석·종류·인지·처리 상태�
 });
 
 // ---- 화면이 목업이 아니라 실제 API 조립을 쓰는지(소스 경계). .tsx는 node --test가 그리지 못한다 ----
-const screen = readFileSync(new URL('../src/screens/ManageScreen.tsx', import.meta.url), 'utf8');
-const shell = readFileSync(new URL('../src/shared/shell.tsx', import.meta.url), 'utf8');
-const banner = readFileSync(new URL('../src/screens/ManageScreen.tsx', import.meta.url), 'utf8');
+const screen = readFileSync(new URL('../src/pages/manage/ui/ManageScreen.tsx', import.meta.url), 'utf8');
+const shell = readFileSync(new URL('../src/widgets/live-session/ui/shell.tsx', import.meta.url), 'utf8');
+const banner = readFileSync(new URL('../src/pages/manage/ui/ManageScreen.tsx', import.meta.url), 'utf8');
 
 test('SCR-052 화면은 fixtures/scanner 목업을 읽지 않고 manage-model의 실제 API 조립을 쓴다', () => {
-  assert.ok(!/from\s+["']\.\.\/fixtures\/scanner["']/.test(screen), 'ManageScreen이 fixtures/scanner(목업)를 아직 읽는다');
-  assert.ok(/from\s+["']\.\/manage-model(\.ts)?["']/.test(screen), 'ManageScreen이 manage-model을 읽어야 한다');
+  assert.ok(!/from\s+["'][^"']*\/preview\/fixtures["']/.test(screen), 'ManageScreen이 fixtures/scanner(목업)를 아직 읽는다');
+  assert.ok(/from\s+["'][./]*\/features\/gate-management["']/.test(screen), 'ManageScreen이 features/gate-management(manage-model의 공개 파일)를 읽어야 한다');
   assert.ok(/ManageController|manageController|new\s+ManageController/.test(screen), 'ManageScreen이 실제 API를 부르는 ManageController를 써야 한다');
   // 셸의 [현장 관리] 메뉴도 일반 스태프에게 숨긴다(d5 §8.5 '일반 스태프 | 메뉴가 없고, API는 403')
   assert.ok(/manageTabsFor|gate_lead|isGateLead/.test(shell), 'shell이 일반 스태프에게 현장 관리 메뉴를 숨겨야 한다');

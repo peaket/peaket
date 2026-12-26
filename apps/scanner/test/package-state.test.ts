@@ -3,8 +3,8 @@
 // 반영 뒤 판정까지 본다(판정 모듈도 진짜를 쓴다). 새 모듈은 동적 불러오기로 읽는다: 모듈이 없으면 각 시험이 '함수가 있다'는 단언에서 떨어진다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ScannerChangesResponse, ScannerPackageResponse } from '../src/api/client.ts';
-import type { EntryState, PackageState, Placement } from '../src/storage/package-state.ts';
+import type { ScannerChangesResponse, ScannerPackageResponse } from '../src/shared/api/client.ts';
+import type { EntryState, PackageState, Placement } from '../src/entities/event-package/model/package-state.ts';
 import { DEVICE, OTHER_DEVICE, QR_MS, QR_SEC, packageOf, pageOf, qrText, vectorOf, walletKey } from './scanner-fixture.ts';
 
 type StateModule = {
@@ -13,8 +13,8 @@ type StateModule = {
   withLocalEntry(state: PackageState, ticketId: string, entry: EntryState): PackageState;
 };
 type JudgeModule = { judgeScan(i: { raw: string; state: PackageState; nowMs: number; clockOffsetMs: number }): Promise<Record<string, unknown>> };
-const STATE = '../src/storage/package-state.ts';
-const JUDGE = '../src/judge/judge.ts';
+const STATE = '../src/entities/event-package/model/package-state.ts';
+const JUDGE = '../src/features/ticket-scan/model/judge.ts';
 const stateLoaded = (await import(STATE).catch(() => ({}))) as Partial<StateModule>;
 const judgeLoaded = (await import(JUDGE).catch(() => ({}))) as Partial<JudgeModule>;
 function m(): StateModule {

@@ -2,9 +2,9 @@
 // 정본: docs/features/offline-gate.md §9.1 '확인 스캔'(다음 한 번, 60초, 입장 상태를 보지 않는다)·§6.4·§6.5, ADR-0521 결정 7, 계획 FIX-scanner-web-2026-12-23 §2.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { EntryState, PackageState } from '../src/storage/package-state.ts';
-import { MemoryPackageStore } from '../src/storage/package-store.ts';
-import { MemoryScanQueue } from '../src/storage/scan-queue.ts';
+import type { EntryState, PackageState } from '../src/entities/event-package/model/package-state.ts';
+import { MemoryPackageStore } from '../src/entities/event-package/model/package-store.ts';
+import { MemoryScanQueue } from '../src/entities/scan-record/model/scan-queue.ts';
 import { EVENT, QR_MS, QR_SEC, qrText, SESSION, stateOf, ticketOf, walletKey } from './scanner-fixture.ts';
 
 type Mode = 'ENTRY' | 'VERIFY';
@@ -17,7 +17,7 @@ interface VerifyModeLike {
   /** 판정하지 못한 확인 스캔(다시 찍기)을 되돌린다 */
   restore(): void;
 }
-const VERIFY_MODE = '../src/judge/verify-mode.ts';
+const VERIFY_MODE = '../src/features/ticket-scan/model/verify-mode.ts';
 async function verifyMode(): Promise<VerifyModeLike> {
   const m = (await import(VERIFY_MODE).catch(() => ({}))) as { VerifyMode?: new () => VerifyModeLike };
   assert.equal(typeof m.VerifyMode, 'function', `${VERIFY_MODE}의 VerifyMode가 없다`);
@@ -25,7 +25,7 @@ async function verifyMode(): Promise<VerifyModeLike> {
 }
 type Outcome = Record<string, unknown> & { result: string };
 type JudgeInput = { raw: string; state: PackageState; nowMs: number; clockOffsetMs: number; mode?: Mode };
-const judgeScan = async (i: JudgeInput): Promise<Outcome> => ((await import('../src/judge/judge.ts')) as unknown as { judgeScan(i: JudgeInput): Promise<Outcome> }).judgeScan(i); // type-escape: mode 칸은 구현 뒤 생긴다 SW-08
+const judgeScan = async (i: JudgeInput): Promise<Outcome> => ((await import('../src/features/ticket-scan/model/judge.ts')) as unknown as { judgeScan(i: JudgeInput): Promise<Outcome> }).judgeScan(i); // type-escape: mode 칸은 구현 뒤 생긴다 SW-08
 type RunInput = {
   raw: string;
   state: PackageState;
@@ -38,7 +38,7 @@ type RunInput = {
   judge?: (i: Record<string, unknown>) => Promise<Outcome>;
 };
 const runScan = async (i: RunInput): Promise<{ outcome: Outcome; state: PackageState; recorded: boolean }> =>
-  ((await import('../src/judge/scan-flow.ts')) as unknown as { runScan(i: RunInput): Promise<{ outcome: Outcome; state: PackageState; recorded: boolean }> }).runScan(i); // type-escape: mode 칸은 구현 뒤 생긴다 SW-08
+  ((await import('../src/features/ticket-scan/model/scan-flow.ts')) as unknown as { runScan(i: RunInput): Promise<{ outcome: Outcome; state: PackageState; recorded: boolean }> }).runScan(i); // type-escape: mode 칸은 구현 뒤 생긴다 SW-08
 
 const T = '0190f3a1-7c2e-7a00-8b2a-6c1d5e750001';
 const key = await walletKey();
@@ -150,7 +150,7 @@ test('O-T54 SW-08 ⑥ 판정 Worker로 넘기는 길에도 확인 스캔 모드�
   });
   assert.equal(seen[0]?.mode, 'VERIFY', 'runScan이 판정 함수에 모드를 넘긴다');
 
-  const { ScanWorkerClient } = await import('../src/workers/scan-worker-client.ts');
+  const { ScanWorkerClient } = await import('../src/features/ticket-scan/worker/scan-worker-client.ts');
   const posted: Record<string, unknown>[] = [];
   const client = new ScanWorkerClient({
     worker: { postMessage: (m) => void posted.push(m as Record<string, unknown>), terminate: () => undefined, addEventListener: () => undefined },
@@ -162,14 +162,14 @@ test('O-T54 SW-08 ⑥ 판정 Worker로 넘기는 길에도 확인 스캔 모드�
   assert.equal(posted[0]?.mode, 'VERIFY', '클라이언트가 모드를 싣는다');
   client.dispose();
 
-  const { parseScanWorkerRequest } = await import('../src/workers/qr-protocol.ts');
+  const { parseScanWorkerRequest } = await import('../src/features/ticket-scan/worker/qr-protocol.ts');
   const message = { type: 'judge', id: 1, ...input };
   assert.deepEqual(parseScanWorkerRequest(message), message);
   assert.equal(parseScanWorkerRequest({ ...message, mode: 'OTHER' }), undefined, '모르는 모드는 버린다');
 });
 
 test('O-T54 SW-08 ⑦ 판정 Worker 처리기는 요청의 모드를 판정에 넘긴다', async () => {
-  const { createScanWorkerHandler } = await import('../src/workers/scan.worker.ts');
+  const { createScanWorkerHandler } = await import('../src/features/ticket-scan/worker/scan.worker.ts');
   const seen: Record<string, unknown>[] = [];
   const h = createScanWorkerHandler({
     decode: async () => undefined,
@@ -194,7 +194,7 @@ test('O-T54 SW-20 ① 목록에 있는 티켓의 거부에는 좌석 표시가 �
 });
 
 test('O-T54 SW-03 ① eventIdOf는 스태프 토큰의 evt 클레임을 읽고, 없거나 깨졌으면 undefined다', async () => {
-  const { eventIdOf } = (await import('../src/judge/scan-flow.ts')) as { eventIdOf?: (token: string) => string | undefined };
+  const { eventIdOf } = (await import('../src/features/ticket-scan/model/scan-flow.ts')) as { eventIdOf?: (token: string) => string | undefined };
   assert.equal(typeof eventIdOf, 'function', 'scan-flow.ts의 eventIdOf가 없다');
   const part = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const token = (claims: unknown) => `${part({ alg: 'ES256' })}.${part(claims)}.c2ln`;

@@ -17,7 +17,7 @@ type FeedbackModule = {
   ): Promise<void>;
 };
 
-const MODULE = '../src/judge/feedback.ts';
+const MODULE = '../src/features/ticket-scan/model/feedback.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<FeedbackModule>;
 function fb(): FeedbackModule {
   for (const name of ['feedbackOf', 'emitFeedback'] as const) {

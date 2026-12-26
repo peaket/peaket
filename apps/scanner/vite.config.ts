@@ -105,7 +105,7 @@ export default defineConfig({
     : {
         sourcemap: "hidden",
         rolldownOptions: {
-          input: { index: page("./index.html"), sw: page("./src/sw/service-worker.ts") },
+          input: { index: page("./index.html"), sw: page("./src/app/service-worker.ts") },
           output: { entryFileNames: (chunk) => (chunk.name === "sw" ? "sw.js" : "assets/[name]-[hash].js") },
         },
       },

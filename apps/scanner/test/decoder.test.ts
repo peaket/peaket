@@ -1,7 +1,7 @@
 // QR 디코더 경계 시험(BUILD_ORDER GAT-150). BarcodeDetector가 있는 브라우저와 없는 환경을 가른다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createBarcodeDecoder } from '../src/storage/decoder.ts';
+import { createBarcodeDecoder } from '../src/features/ticket-scan/worker/decoder.ts';
 
 const source = {} as ImageBitmapSource;
 

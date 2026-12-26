@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const MODULE = '../src/app/camera.ts';
+const MODULE = '../src/features/ticket-scan/model/camera.ts';
 test('O-T54 SW-05 ① 권한 거부(NotAllowedError)만 denied이고 장치 오류와 모르는 값은 broken이다', async () => {
   const m = (await import(MODULE).catch(() => ({}))) as { cameraFailureOf?: (e: unknown) => 'denied' | 'broken' };
   assert.equal(typeof m.cameraFailureOf, 'function', `${MODULE}의 cameraFailureOf가 없다`);

@@ -2,10 +2,10 @@
 // 정본: docs/features/offline-gate.md §6.5 '회차마다 나눠 올리기'(한 묶음에는 한 회차만, 지금 세션의 회차만 토큰, 예외 통과·확인 스캔은 따로), ADR-0521 결정 1.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ScanQueueRecord } from '../src/storage/scan-queue.ts';
+import type { ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
 
 type Split = (records: ScanQueueRecord[], sessionEventId?: string) => { records: ScanQueueRecord[]; withToken: boolean }[];
-const MODULE = '../src/sync/upload-groups.ts';
+const MODULE = '../src/features/scan-sync/model/upload-groups.ts';
 async function split(): Promise<Split> {
   const m = (await import(MODULE).catch(() => ({}))) as { splitUploadGroups?: Split };
   assert.equal(typeof m.splitUploadGroups, 'function', `${MODULE}의 splitUploadGroups가 없다`);

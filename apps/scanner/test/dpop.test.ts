@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { calculateJwkThumbprint } from 'jose';
-import { base64urlOfText, dpopProof, generateDpopKey, jktOf } from '../src/api/dpop.ts';
+import { base64urlOfText, dpopProof, generateDpopKey, jktOf } from '../src/shared/api/dpop.ts';
 
 const decode = (part: string): Record<string, unknown> => {
   const pad = part.length % 4 === 0 ? '' : '='.repeat(4 - (part.length % 4));

@@ -1,8 +1,8 @@
 // SCR-036 기기 승인 로그인 API 연결(RFC 8628) 시험.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DeviceLoginError, enrollDevice, pollDeviceToken, qrDataUrlOf, startDeviceAuthorization } from '../src/api/device-login.ts';
-import { generateDpopKey } from '../src/api/dpop.ts';
+import { DeviceLoginError, enrollDevice, pollDeviceToken, qrDataUrlOf, startDeviceAuthorization } from '../src/shared/api/device-login.ts';
+import { generateDpopKey } from '../src/shared/api/dpop.ts';
 
 const ORIGIN = 'https://scanner-api.peaket.example';
 const key = await generateDpopKey();

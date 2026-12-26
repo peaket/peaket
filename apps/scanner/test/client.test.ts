@@ -3,10 +3,10 @@
 // RFC 9449(토큰이 없으면 증명에 ath 없음). fetch는 시험이 요청을 적는 대역이다(실제 서버 연결은 services/ticket-svc/test-int/scanner-f054.int.test.ts).
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { ScannerApi as ScannerApiType, ScannerApiError as ScannerApiErrorType } from '../src/api/client.ts';
-import { generateDpopKey } from '../src/api/dpop.ts';
+import type { ScannerApi as ScannerApiType, ScannerApiError as ScannerApiErrorType } from '../src/shared/api/client.ts';
+import { generateDpopKey } from '../src/shared/api/dpop.ts';
 
-const CLIENT = '../src/api/client.ts';
+const CLIENT = '../src/shared/api/client.ts';
 // client.ts는 동적으로 읽는다: Node 형식 벗기기로 읽지 못하는 문법(매개변수 속성·확장자 없는 가져오기)이면 각 시험이 이 단언에서 떨어진다
 const client = (await import(CLIENT).catch(() => ({}))) as { ScannerApi?: typeof ScannerApiType; ScannerApiError?: typeof ScannerApiErrorType };
 function api(): { ScannerApi: typeof ScannerApiType; ScannerApiError: typeof ScannerApiErrorType } {
@@ -14,7 +14,7 @@ function api(): { ScannerApi: typeof ScannerApiType; ScannerApiError: typeof Sca
   return client as { ScannerApi: typeof ScannerApiType; ScannerApiError: typeof ScannerApiErrorType };
 }
 type AuthErrorOf = (wwwAuthenticate: string | null) => 'invalid_token' | 'invalid_dpop_proof' | undefined;
-const MODULE = '../src/sync/uploader.ts';
+const MODULE = '../src/features/scan-sync/model/uploader.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as { authErrorOf?: AuthErrorOf };
 function authErrorOf(): AuthErrorOf {
   assert.equal(typeof loaded.authErrorOf, 'function', `${MODULE}의 authErrorOf가 없다`);
@@ -309,7 +309,7 @@ test('O-T54 SW-03 IR-15 답이 없는 요청은 보통 10초, 업로드 20초, �
 
 test('O-T54 SW-15 IR-15 로그인(확인 코드·승인 확인)과 기기 등록 요청도 10초에 끝난다', async (t) => {
   fakeClock(t);
-  const { enrollDevice, pollDeviceToken, startDeviceAuthorization } = await import('../src/api/device-login.ts');
+  const { enrollDevice, pollDeviceToken, startDeviceAuthorization } = await import('../src/shared/api/device-login.ts');
   await assertTimesOut(t, 'device-authorizations', 10_000, (f) => startDeviceAuthorization({ origin: API, key, fetch: f }));
   await assertTimesOut(t, 'token', 10_000, (f) => pollDeviceToken({ origin: API, key, deviceCode: 'd', fetch: f }));
   await assertTimesOut(t, 'device-enrollments', 10_000, (f) => enrollDevice({ origin: API, key, code: 'c', fetch: f }));

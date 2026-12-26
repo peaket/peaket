@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { EntryState, PackageState } from '../src/storage/package-state.ts';
+import type { EntryState, PackageState } from '../src/entities/event-package/model/package-state.ts';
 import { QR_MS, QR_SEC, qrText, stateOf, tamperedQrText, ticketOf, walletKey } from './scanner-fixture.ts';
 
 type Outcome =
@@ -18,7 +18,7 @@ type JudgeModule = {
   judgeScan(i: { raw: string; state: PackageState; nowMs: number; clockOffsetMs: number; verify?: Verify }): Promise<Outcome>;
   messageOf(o: Outcome): string;
 };
-const MODULE = '../src/judge/judge.ts';
+const MODULE = '../src/features/ticket-scan/model/judge.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<JudgeModule>;
 function judge(): JudgeModule {
   for (const name of ['judgeScan', 'messageOf'] as const) assert.equal(typeof loaded[name], 'function', `${MODULE}의 ${name}가 없다`);

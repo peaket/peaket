@@ -12,7 +12,7 @@ import {
   SCAN_QUEUE_STORE,
   SCAN_QUEUE_TX_OPTIONS,
   type ScanQueueRecord,
-} from '../src/storage/scan-queue.ts';
+} from '../src/entities/scan-record/model/scan-queue.ts';
 
 const row = (id: string, nextAttemptAtMs: number, scannedAtMs = nextAttemptAtMs): ScanQueueRecord => ({
   id,
@@ -34,7 +34,7 @@ test('GAT-150 스캔 큐는 DB 이름·저장소·차례 인덱스를 정본과 
 
 test('GAT-150 쓰기 트랜잭션은 모두 strict이고 put은 complete를 기다린다', () => {
   assert.equal(SCAN_QUEUE_TX_OPTIONS.durability, 'strict');
-  const source = readFileSync(join(import.meta.dirname, '..', 'src', 'storage', 'scan-queue.ts'), 'utf8');
+  const source = readFileSync(join(import.meta.dirname, '..', 'src', 'entities', 'scan-record', 'model', 'scan-queue.ts'), 'utf8');
   const readwrite = source.match(/this\.#db\.transaction\(SCAN_QUEUE_STORE, 'readwrite', ([^)]*)\)/g) ?? [];
   assert.equal(readwrite.length, 3);
   for (const call of readwrite) assert.match(call, /SCAN_QUEUE_TX_OPTIONS/);

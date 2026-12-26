@@ -3,8 +3,8 @@
 // - 형식 버전(1) ‖ 티켓 ID(16) ‖ keyId(8, SPKI SHA-256 앞 8바이트) ‖ 시각(4, 부호 없는 32비트 빅엔디언 초) ‖ 서명(64, P-256 IEEE P1363)
 // - 서명 대상: "PEAKET-QR-v1" ‖ 티켓 ID ‖ keyId ‖ 시각. 글자는 base45(RFC 9285)
 // 목록 상태(PackageState)는 계획 §4의 모양을 시험이 직접 만든다(판정 시험이 package-state 구현에 기대지 않게).
-import type { ScannerChangesResponse, ScannerPackageResponse, ScannerVersionVector } from '../src/api/client.ts';
-import type { EntryState, PackageState, Placement, StoredTicket } from '../src/storage/package-state.ts';
+import type { ScannerChangesResponse, ScannerPackageResponse, ScannerVersionVector } from '../src/shared/api/client.ts';
+import type { EntryState, PackageState, Placement, StoredTicket } from '../src/entities/event-package/model/package-state.ts';
 
 const B45 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
 

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const MODULE = '../src/app/queue-reporter.ts';
+const MODULE = '../src/features/scan-sync/model/queue-reporter.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<{
   QueueReporter: new (d: {
     api: { queueReport(eventId: string, pendingUploads: number): Promise<void> };
@@ -106,7 +106,7 @@ test('O-T29 ⑤ eventId는 shift의 회차이고, 회차를 모르면 PUT하지 
 });
 
 test('SCR-052 실제 시작 파일(live-runtime)이 QueueReporter를 만들어 첫 근무 준비·0건 순간에 쓰고, 60초 변경분과 같은 eventId를 쓴다', () => {
-  const source = readFileSync(new URL('../src/app/live-runtime.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/widgets/live-session/model/live-runtime.ts', import.meta.url), 'utf8');
   // 주석 속 이름에 속지 않게 주석 줄을 뺀다
   const code = source
     .split('\n')

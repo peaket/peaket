@@ -13,7 +13,7 @@ interface WakeLockHandle {
   stop(): unknown;
   visible(): unknown;
 }
-const MODULE = '../src/app/wake-lock.ts';
+const MODULE = '../src/widgets/live-session/model/wake-lock.ts';
 async function create(api: WakeLockApi | undefined) {
   const m = (await import(MODULE).catch(() => ({}))) as { createWakeLock?: (o: { api: WakeLockApi | undefined; onStatus(s: Status): void }) => WakeLockHandle };
   assert.equal(typeof m.createWakeLock, 'function', `${MODULE}의 createWakeLock이 없다`);

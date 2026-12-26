@@ -3,7 +3,7 @@
 // 새 모듈은 동적 불러오기로 읽는다: 모듈이 없으면 각 시험이 '어댑터가 있다'는 단언에서 떨어진다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { PackageStore } from '../src/storage/package-store.ts';
+import type { PackageStore } from '../src/entities/event-package/model/package-store.ts';
 import { packageStoreContract } from './package-store-contract.ts';
 
 type StoreModule = {
@@ -13,7 +13,7 @@ type StoreModule = {
   IndexedDbPackageStore: { open(): Promise<PackageStore> };
   openPackageStore(): Promise<PackageStore>;
 };
-const MODULE = '../src/storage/package-store.ts';
+const MODULE = '../src/entities/event-package/model/package-store.ts';
 const loaded = (await import(MODULE).catch(() => ({}))) as Partial<StoreModule>;
 function mod(): StoreModule {
   assert.equal(typeof loaded.MemoryPackageStore, 'function', `${MODULE}의 MemoryPackageStore가 없다`);

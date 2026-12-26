@@ -25,7 +25,7 @@ interface StripView {
   queue: number;
 }
 type Fn = (i: { view: View; staff: Staff | undefined; online: boolean; nowMs: number }) => StripView;
-const MODULE = '../src/app/strip-view.ts';
+const MODULE = '../src/widgets/live-session/model/strip-view.ts';
 async function strip(): Promise<Fn> {
   const m = (await import(MODULE).catch(() => ({}))) as { stripViewOf?: Fn };
   assert.equal(typeof m.stripViewOf, 'function', `${MODULE}의 stripViewOf가 없다`);
