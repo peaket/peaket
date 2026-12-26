@@ -7,6 +7,7 @@
 // --host: 붙을 주소(기본 127.0.0.1, 환경 변수 PEAKET_SERVE_HOST로 바꿀 수 있고 --host가 이긴다). 리눅스 Docker Engine에서
 //   컨테이너 안 브라우저(host.docker.internal = 다리 주소)가 이 서버를 보려면 0.0.0.0에 붙인다(Docker Desktop은 127.0.0.1로도 닿는다).
 // --cache-control: Cache-Control 머리글(기본 no-store). 좌석맵 PoC는 HTTP 캐시 길을 재려고 캐시하게 둔다.
+// --compress: 글 형식 파일(COMPRESSIBLE)을 띄울 때 미리 압축해 두고 손님이 받는 방식(br → gzip)으로 준다(운영 CDN의 압축 흉내, ADR-0604).
 // 미리 압축한 <파일>.br이 있고 요청의 Accept-Encoding이 br을 받으면 그것을 Content-Encoding: br로 준다(CDN의 brotli 전송 흉내).
 import { createServer } from 'node:http';
 import { readdir, readFile } from 'node:fs/promises';
@@ -148,22 +149,37 @@ export function pickEncoding(acceptEncoding) {
 }
 
 /**
- * 본문 하나를 원본·br·gzip 세 벌로 미리 만든다. brotli 품질 11, gzip 수준 6(seatmap/RESULT.md PoC와 같은 값, F-08-1-net 계획 §2.2).
+ * 본문 하나를 원본·br·gzip 세 벌로 미리 만든다. brotli 품질은 11이 기본, gzip 수준 6(seatmap/RESULT.md PoC와 같은 값, F-08-1-net 계획 §2.2).
  * @param {Buffer | string} body
+ * @param {number} [brotliQuality]
  * @returns {{ identity: Buffer, br: Buffer, gzip: Buffer }}
  */
-export function precompress(body) {
+export function precompress(body, brotliQuality = 11) {
   const identity = Buffer.isBuffer(body) ? body : Buffer.from(body);
   return {
     identity,
-    br: brotliCompressSync(identity, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }),
+    br: brotliCompressSync(identity, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: brotliQuality } }),
     gzip: gzipSync(identity, { level: 6 }),
   };
 }
 
-/** @param {{ root: string, port: number, host?: string, base?: string, rewrites?: [RegExp, string][], spa?: string, cacheControl?: string }} opts */
-export async function serveStatic({ root, port, host = DEFAULT_HOST, base = '/', rewrites = [], spa, cacheControl = 'no-store' }) {
+/** CDN이 그때그때 압축할 때의 brotli 품질 [가정]. AWS는 값을 밝히지 않는다. 미리 압축하는 11보다 낮게 잡아 실제보다 작게 재지 않는다 */
+const CDN_BROTLI_QUALITY = 5;
+/** CloudFront는 이보다 작은 파일을 압축하지 않는다(바이트) */
+const CDN_MIN_BYTES = 1000;
+
+/** @param {{ root: string, port: number, host?: string, base?: string, rewrites?: [RegExp, string][], spa?: string, cacheControl?: string, compress?: boolean }} opts */
+export async function serveStatic({ root, port, host = DEFAULT_HOST, base = '/', rewrites = [], spa, cacheControl = 'no-store', compress = false }) {
   const files = await fileIndex(root);
+  /** 주소 열쇠 → 원본·br·gzip. 재는 도중에 압축하느라 응답이 늦어지지 않게 듣기 전에 다 만든다 */
+  const packed = new Map();
+  if (compress) {
+    for (const [key, file] of files) {
+      if (!COMPRESSIBLE.has(extname(file))) continue;
+      const body = await readFile(file);
+      if (body.length >= CDN_MIN_BYTES) packed.set(key, precompress(body, CDN_BROTLI_QUALITY));
+    }
+  }
   const server = createServer(async (req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     const rewrite = rewrites.find(([re]) => re.test(path));
@@ -189,7 +205,16 @@ export async function serveStatic({ root, port, host = DEFAULT_HOST, base = '/',
         headers['content-encoding'] = 'br';
       }
     }
-    const body = await readFile(send);
+    let body;
+    const pack = key && !br ? packed.get(key) : undefined;
+    if (pack) {
+      headers.vary = 'accept-encoding';
+      const encoding = pickEncoding(req.headers['accept-encoding']);
+      if (encoding) headers['content-encoding'] = encoding;
+      body = pack[encoding ?? 'identity'];
+    } else {
+      body = await readFile(send);
+    }
     res.writeHead(200, headers);
     res.end(body);
   });
@@ -197,7 +222,7 @@ export async function serveStatic({ root, port, host = DEFAULT_HOST, base = '/',
 }
 
 
-const USAGE = '쓰는 법: node lib/serve.mjs --root <폴더> --port <번호> [--host 127.0.0.1] [--base /_q/] [--rewrite <정규식>=<파일>] [--spa <파일>] [--preset queue-room] [--cache-control no-store]';
+const USAGE = '쓰는 법: node lib/serve.mjs --root <폴더> --port <번호> [--host 127.0.0.1] [--base /_q/] [--rewrite <정규식>=<파일>] [--spa <파일>] [--preset queue-room] [--cache-control no-store] [--compress]';
 
 /**
  * 명령줄 인자 → serveStatic 옵션. 붙을 주소는 --host, 없으면 환경 변수 PEAKET_SERVE_HOST, 없으면 127.0.0.1이다.
@@ -217,6 +242,7 @@ export function parseServeArgs(args, env = process.env) {
       spa: { type: 'string' },
       preset: { type: 'string' },
       'cache-control': { type: 'string', default: 'no-store' },
+      compress: { type: 'boolean', default: false },
     },
   });
   const preset = values.preset ? PRESETS[values.preset] : {};
@@ -236,6 +262,7 @@ export function parseServeArgs(args, env = process.env) {
     rewrites: [...(preset.rewrites ?? []), ...rewrites],
     spa: values.spa,
     cacheControl: values['cache-control'],
+    compress: values.compress,
   };
 }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { brotliCompressSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { request } from 'node:http';
 import { fileFor, serveStatic, parseServeArgs, DEFAULT_HOST } from './serve.mjs';
 
@@ -131,4 +131,59 @@ test('도구 바꿔 읽기·단일 페이지 대체·없는 파일 404를 한다
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+/** 압축을 풀지 않은 응답 그대로(fetch는 풀어 버린다) */
+const rawGet = (port, path, encoding) =>
+  new Promise((ok, no) => {
+    const req = request({ host: '127.0.0.1', port, path, headers: encoding ? { 'accept-encoding': encoding } : {} }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c)).on('end', () => ok({ headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', no).end();
+  });
+
+test('OPS-340 ADR-0604 ① --compress는 운영 CDN처럼 글 파일을 br·gzip으로 주고, 풀면 원본과 같다. 작은 파일·그림·옵션 없는 서버는 원본 그대로다', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'web-checks-'));
+  const servers = [];
+  try {
+    const js = 'export const a = 1;\n'.repeat(500);
+    writeFileSync(join(root, 'app.js'), js);
+    writeFileSync(join(root, 'index.html'), `<!doctype html>${'<p>화면</p>'.repeat(300)}`);
+    writeFileSync(join(root, 'small.js'), 'a');
+    writeFileSync(join(root, 'p.png'), Buffer.alloc(5000));
+    const on = await serveStatic({ root, port: 0, spa: 'index.html', compress: true });
+    const off = await serveStatic({ root, port: 0 });
+    servers.push(on, off);
+    const port = on.address().port;
+
+    const br = await rawGet(port, '/app.js', 'gzip, deflate, br');
+    assert.equal(br.headers['content-encoding'], 'br');
+    assert.equal(br.headers.vary, 'accept-encoding');
+    assert.equal(br.headers['content-type'], 'text/javascript; charset=utf-8');
+    assert.ok(br.body.length < js.length / 2, `압축한 크기 ${br.body.length}`);
+    assert.equal(brotliDecompressSync(br.body).toString(), js);
+    const gz = await rawGet(port, '/app.js', 'gzip');
+    assert.equal(gz.headers['content-encoding'], 'gzip');
+    assert.equal(gunzipSync(gz.body).toString(), js);
+    // 화면 경로는 앱 셸로 돌리고 그것도 압축한다
+    assert.equal((await rawGet(port, '/dashboard', 'br')).headers['content-encoding'], 'br');
+
+    const plain = await rawGet(port, '/app.js');
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.equal(plain.body.toString(), js);
+    for (const path of ['/small.js', '/p.png']) assert.equal((await rawGet(port, path, 'br')).headers['content-encoding'], undefined, path);
+    assert.equal((await rawGet(off.address().port, '/app.js', 'br')).headers['content-encoding'], undefined);
+  } finally {
+    await closeAll(servers);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('OPS-340 ADR-0604 ② 관제 검사 서버만 --compress로 뜬다', async () => {
+  const { APPS, serverCommand } = await import('../seed-css/apps.mjs');
+  const compressed = APPS.filter((a) => / --compress(?: |$)/.test(serverCommand(a, 'prod').command)).map((a) => a.name);
+  assert.deepEqual(compressed, ['console']);
+  assert.equal(parseServeArgs(['--root', 'd', '--port', '1'], {}).compress, false);
+  assert.equal(parseServeArgs(['--root', 'd', '--port', '1', '--compress'], {}).compress, true);
 });

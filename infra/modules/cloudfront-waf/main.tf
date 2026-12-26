@@ -50,6 +50,8 @@ resource "aws_cloudfront_cache_policy" "screen_html" {
   default_ttl = 60
   max_ttl     = 300
   parameters_in_cache_key_and_forwarded_to_origin {
+    enable_accept_encoding_brotli = true
+    enable_accept_encoding_gzip   = true
     cookies_config { cookie_behavior = "none" }
     headers_config { header_behavior = "none" }
     query_strings_config {
@@ -78,6 +80,8 @@ resource "aws_cloudfront_cache_policy" "static" {
   default_ttl = 2592000
   max_ttl     = 31536000
   parameters_in_cache_key_and_forwarded_to_origin {
+    enable_accept_encoding_brotli = true
+    enable_accept_encoding_gzip   = true
     cookies_config { cookie_behavior = "none" }
     headers_config { header_behavior = "none" }
     query_strings_config {
@@ -898,6 +902,7 @@ resource "aws_cloudfront_distribution" "www" {
   default_cache_behavior {
     allowed_methods            = local.behavior_methods[try(local.distribution["www"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
+    compress                   = local.distribution["www"].defaultBehavior.cachePolicy != "no-store"
     target_origin_id           = "www-origin"
     viewer_protocol_policy     = local.distribution["www"].defaultBehavior.viewerProtocolPolicy
     cache_policy_id            = local.cache_policy_ids[local.distribution["www"].defaultBehavior.cachePolicy]
@@ -910,6 +915,7 @@ resource "aws_cloudfront_distribution" "www" {
       path_pattern               = ordered_cache_behavior.value.path
       allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
+      compress                   = ordered_cache_behavior.value.cachePolicy != "no-store"
       target_origin_id           = try(ordered_cache_behavior.value.origin, "www-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
@@ -1149,6 +1155,7 @@ resource "aws_cloudfront_distribution" "partner" {
   default_cache_behavior {
     allowed_methods            = local.behavior_methods[try(local.distribution["partner"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
+    compress                   = local.distribution["partner"].defaultBehavior.cachePolicy != "no-store"
     target_origin_id           = "partner-origin"
     viewer_protocol_policy     = local.distribution["partner"].defaultBehavior.viewerProtocolPolicy
     cache_policy_id            = local.cache_policy_ids[local.distribution["partner"].defaultBehavior.cachePolicy]
@@ -1161,6 +1168,7 @@ resource "aws_cloudfront_distribution" "partner" {
       path_pattern               = ordered_cache_behavior.value.path
       allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
+      compress                   = ordered_cache_behavior.value.cachePolicy != "no-store"
       target_origin_id           = try(ordered_cache_behavior.value.origin, "partner-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
@@ -1228,6 +1236,7 @@ resource "aws_cloudfront_distribution" "console" {
   default_cache_behavior {
     allowed_methods            = local.behavior_methods[try(local.distribution["console"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
+    compress                   = local.distribution["console"].defaultBehavior.cachePolicy != "no-store"
     target_origin_id           = "console-origin"
     viewer_protocol_policy     = local.distribution["console"].defaultBehavior.viewerProtocolPolicy
     cache_policy_id            = local.cache_policy_ids[local.distribution["console"].defaultBehavior.cachePolicy]
@@ -1240,6 +1249,7 @@ resource "aws_cloudfront_distribution" "console" {
       path_pattern               = ordered_cache_behavior.value.path
       allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
+      compress                   = ordered_cache_behavior.value.cachePolicy != "no-store"
       target_origin_id           = try(ordered_cache_behavior.value.origin, "console-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
@@ -1307,6 +1317,7 @@ resource "aws_cloudfront_distribution" "scanner" {
   default_cache_behavior {
     allowed_methods            = local.behavior_methods[try(local.distribution["scanner"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
+    compress                   = local.distribution["scanner"].defaultBehavior.cachePolicy != "no-store"
     target_origin_id           = "scanner-origin"
     viewer_protocol_policy     = local.distribution["scanner"].defaultBehavior.viewerProtocolPolicy
     cache_policy_id            = local.cache_policy_ids[local.distribution["scanner"].defaultBehavior.cachePolicy]
@@ -1319,6 +1330,7 @@ resource "aws_cloudfront_distribution" "scanner" {
       path_pattern               = ordered_cache_behavior.value.path
       allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
+      compress                   = ordered_cache_behavior.value.cachePolicy != "no-store"
       target_origin_id           = try(ordered_cache_behavior.value.origin, "scanner-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]

@@ -50,6 +50,8 @@ export const APPS = [
     dir: 'apps/console-host',
     kind: 'webpack',
     port: 4103,
+    // 운영 CDN처럼 압축해 준다(infra/modules/cloudfront-waf의 compress, ADR-0604). 빼면 적재 시간이 실제보다 길게 나온다
+    compress: true,
     probe: '/poc-seed-css.html',
     pages: [{ path: '/', row: '관제 콘솔' }],
   },
@@ -121,7 +123,7 @@ export function serverCommand(app, build) {
   }
   // 없는 경로에 줄 대체 파일: 운영 빌드는 index.html, Vite·webpack PoC 빌드(dist-poc)는 탐침 페이지 하나만 있으므로 탐침 페이지다
   const spa = build === 'poc' ? app.probe.replace(/^\//, '') : 'index.html';
-  return { command: `node lib/serve.mjs --root ../../${app.dir}/${b.dist} --port ${port} --spa ${spa}`, env: {} };
+  return { command: `node lib/serve.mjs --root ../../${app.dir}/${b.dist} --port ${port} --spa ${spa}${app.compress ? ' --compress' : ''}`, env: {} };
 }
 
 /** 서버가 떴는지 볼 주소: 운영 빌드는 첫 경로, PoC 빌드는 탐침 */

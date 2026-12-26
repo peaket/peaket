@@ -261,6 +261,33 @@ test('D-T37·[ASVS v5.0.0-3.4.1] CloudFront HCL은 원본 요청 정책·WAF 로
   assert.match(main, /aws_wafv2_ip_set" "console_allowlist"/);
 });
 
+test('D-T37 ADR-0604 화면 배포 넷은 캐시하는 동작을 압축하고, 캐시하지 않는 API·보고 동작과 다른 배포는 압축하지 않는다', () => {
+  const plan = JSON.parse(read('infra/modules/cloudfront-waf/edge-plan.json'));
+  const main = read('infra/modules/cloudfront-waf/main.tf').replaceAll('\r\n', '\n');
+  const block = (type, name) => {
+    const at = main.indexOf(`resource "${type}" "${name}"`);
+    assert.ok(at >= 0, `${type}.${name}`);
+    return main.slice(at, main.indexOf('\n}\n', at));
+  };
+  const screens = ['www', 'partner', 'console', 'scanner'];
+  for (const { name } of plan.distributions) {
+    const flags = (block('aws_cloudfront_distribution', name.replaceAll('-', '_')).match(/^\s*compress\s*=.*$/gm) ?? []).map((l) => l.trim().replace(/\s+/g, ' '));
+    const expected = screens.includes(name)
+      ? [`compress = local.distribution["${name}"].defaultBehavior.cachePolicy != "no-store"`, 'compress = ordered_cache_behavior.value.cachePolicy != "no-store"']
+      : [];
+    assert.deepEqual(flags, expected, name);
+  }
+  // compress만으로는 압축하지 않는다. 그 동작의 캐시 정책도 압축을 받아야 한다
+  const used = new Set(plan.distributions.filter((d) => screens.includes(d.name)).flatMap((d) => [d.defaultBehavior, ...d.behaviors]).map((b) => b.cachePolicy));
+  for (const policy of used) {
+    const on = /enable_accept_encoding_brotli = true\n\s*enable_accept_encoding_gzip   = true/.test(block('aws_cloudfront_cache_policy', policy.replaceAll('-', '_')));
+    assert.equal(on, policy !== 'no-store', policy);
+  }
+  // 로그인한 사람의 값이 오가는 /v1/*은 압축하지 않는 정책이어야 한다
+  for (const d of plan.distributions) for (const b of d.behaviors) if (b.path === '/v1/*') assert.equal(b.cachePolicy, 'no-store', `${d.name} ${b.path}`);
+});
+
+
 test('CIFIX ③ D-T37 CloudFront 배포 여덟의 시청자 최소 TLS 판은 edge-plan.json 값을 글자로 적고 local. 식으로 읽지 않는다(Trivy AWS-0013, ADR-0417 결정 3)', () => {
   const plan = JSON.parse(read('infra/modules/cloudfront-waf/edge-plan.json'));
   const main = read('infra/modules/cloudfront-waf/main.tf');
