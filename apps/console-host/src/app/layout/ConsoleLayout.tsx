@@ -1,6 +1,6 @@
 // 관제 셸 경로(CMP-065 console). 위 상태 바·역할별 내비·탭 막대는 호스트 상태(useHost)에서 그리고, 화면은 <Outlet />에 늦게 싣는다.
 // 화면 덩어리를 받지 못해도 셸은 그대로 두고 그 자리만 오류 카드로 바꾼다(router.tsx의 ScreenError, d5 §3.3).
-import { useEffect, useRef, useState } from 'react';
+import { Activity, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { confirmIdentity, endSessionInEveryTab, onIdentityChange } from '@peaket/api-client/query/session';
 import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from 'react-router';
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
@@ -15,12 +15,16 @@ import { KstClock } from '@/shared/ui/KstClock';
 import { useShellUi } from '@/shared/model/shell';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
 import { opsApiAvailable } from '@/shared/api';
+import { PASSWORD_CHANGE_REQUIRED } from '@/shared/api/password-gate';
 import { endOpsSession } from '@/shared/api/session';
 import { useOpsSession } from '@/shared/api/session-query';
 import { startLive, stopLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { useCsApprovals, useEventInfo, useLost } from './live-shell';
+import { usePasswordGate } from './use-password-gate';
+
+const MustChangePasswordCard = lazy(() => import(/* webpackChunkName: "scr-028-security" */ '@/pages/login/ui/MustChangePasswordCard').then((m) => ({ default: m.MustChangePasswordCard })));
 
 export function ConsoleLayout() {
   const layout = useLayout();
@@ -48,6 +52,7 @@ export function ConsoleLayout() {
   const [sessionFailed, setSessionFailed] = useState(false);
   // 로그아웃하는 중에는 세션을 다시 묻지 않는다(끝낸 세션의 401이 이동과 겹치지 않게)
   const [leaving, setLeaving] = useState(false);
+  const { mustChangePassword, hasChanged, onChanged } = usePasswordGate(location.pathname);
   const { result: sessionResult, retry: retrySession } = useOpsSession({ enabled: !previewState && opsApiAvailable() && !leaving });
 
   // ?role=·?designation=으로 역할·지정을 바꿔 보는 것은 미리보기 보드에서만이다. 실제 경로의 역할은 서버 세션이 정한다.
@@ -76,6 +81,11 @@ export function ConsoleLayout() {
       return;
     }
     if (leaving) return;
+    // 비밀번호를 바꿔야 하는 세션이라 누구인지 아직 읽지 못했다. 셸 없이 카드만 보인다
+    if (sessionResult?.kind === 'error' && sessionResult.type === PASSWORD_CHANGE_REQUIRED) {
+      setSessionChecked(false);
+      return;
+    }
     if (!sessionResult) {
       setSessionChecked(false);
       return;
@@ -135,8 +145,10 @@ export function ConsoleLayout() {
   // 한 번 열면 화면을 옮겨도 닫지 않는다(탭을 숨겨도 닫지 않는다, frontend §4.4.4). 토큰 갱신이 401이면 로그인 화면으로 간다
   useEffect(() => {
     if (previewState || !opsApiAvailable() || !sessionChecked) return;
+    // 비밀번호를 바꿔야 하는 동안 서버는 흐름도 받지 않는다. 바꾸면 다시 연다
+    if (mustChangePassword) return stopLive();
     startLive({ origin: __OPS_API_ORIGIN__, onUnauthorized: () => navigate('/login') });
-  }, [previewState, sessionChecked, navigate]);
+  }, [previewState, sessionChecked, mustChangePassword, navigate]);
 
   // 대시보드를 처음 그린 뒤 2초 [가정]에 명령 화면 덩어리(낮은 우선순위), 그다음 원격을 같은 무결성 적재기로 미리 싣는다(ADR-0091 결정 1).
   // 경로 lazy가 다 풀려야 navigation이 idle이라 그때 대시보드가 그려져 있다
@@ -206,73 +218,87 @@ export function ConsoleLayout() {
 
   const role = host.session.role;
 
-  if (!sessionChecked) return null;
+  const mustChangeCard = mustChangePassword ? (
+    <Suspense fallback={null}>
+      <MustChangePasswordCard onChanged={onChanged} onLogout={logout} isLeaving={leaving} />
+    </Suspense>
+  ) : null;
+  if (!sessionChecked) return mustChangeCard;
 
   return (
     <>
-      <ConsoleShell
-        // '메뉴 열림' 상태로 옮기면 서랍을 연 채로 다시 그린다(퍼블리싱 상태)
-        key={params.get('state') === '메뉴 열림' ? `${layout}-menu` : layout}
-        layout={layout}
-        env={host.env}
-        event={host.scope.event}
-        stage={host.scope.stage}
-        control={host.control ?? undefined}
-        autoActions={
-          host.autoActions.count > 0
-            ? { ...host.autoActions, href: location.pathname === '/dashboard' ? '#w-auto' : '/dashboard?tab=live#w-auto' }
-            : undefined
-        }
-        alerts={{ ...host.alerts, stale: lost, href: '/dashboard#w-alert' }}
-        // 보드처럼 0건이어도 늘 보인다(SCR-066·045 '내 승인 대기 0'). 아직 받지 못했으면 '—'다. viewer는 승인할 수 없어 숨긴다(보드 SCR-029 viewer)
-        myApprovals={
-          role === 'viewer'
-            ? undefined
-            : // CS 역할은 명령 화면이 없어 승인 업무(SCR-046)로 보낸다
-              { count: myApprovals, href: isCs ? '/cs/approvals' : MY_APPROVALS_HREF }
-        }
-        operators={host.presence.operators}
-        clock={host.clock ?? <KstClock />}
-        user={{ name: host.session.name, initial: host.session.initial, role }}
-        nav={navFor(role, host.session.designations, board ? BOARD_BADGES : {})}
-        currentKey={navKeyFor(location.pathname)}
-        tabs={tabsFor(role, role === 'viewer' ? 0 : (myApprovals ?? 0))}
-        currentTabKey={tabKeyFor(location.pathname, location.hash)}
-        accountMenu={[
-          { key: 'me', label: '내 계정', icon: 'user', href: '/me' },
-          { key: 'shortcuts', label: '단축키 안내', icon: 'help', onSelect: () => setShortcuts(true) },
-          { key: 'logout', label: '로그아웃', icon: 'logout', onSelect: logout },
-        ]}
-        defaultDrawerOpen={params.get('state') === '메뉴 열림'}
-        renderLink={renderRouterLink}
-        onNavigate={(href) => navigate(href)}
-        mainStyle={mainStyle}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        mainTop={
-          <>
-            {sessionFailed ? (
-              <div className="banner banner-warning" role="alert">
-                <div className="banner-body">
-                  <span className="banner-title">로그인한 계정을 확인하지 못했습니다</span>
-                  역할을 몰라 메뉴를 가장 좁게 보입니다. 다시 확인하면 원래 메뉴로 돌아옵니다.
+      {mustChangeCard}
+      {/* 쓰던 중이면 화면을 지우지 않고 가린다. 적던 글이 그대로 남고, 가린 동안 화면의 조회 주기는 멈춘다 */}
+      <Activity mode={mustChangePassword ? 'hidden' : 'visible'}>
+        <ConsoleShell
+          // '메뉴 열림' 상태로 옮기면 서랍을 연 채로 다시 그린다(퍼블리싱 상태)
+          key={params.get('state') === '메뉴 열림' ? `${layout}-menu` : layout}
+          layout={layout}
+          env={host.env}
+          event={host.scope.event}
+          stage={host.scope.stage}
+          control={host.control ?? undefined}
+          autoActions={
+            host.autoActions.count > 0
+              ? { ...host.autoActions, href: location.pathname === '/dashboard' ? '#w-auto' : '/dashboard?tab=live#w-auto' }
+              : undefined
+          }
+          alerts={{ ...host.alerts, stale: lost, href: '/dashboard#w-alert' }}
+          // 보드처럼 0건이어도 늘 보인다(SCR-066·045 '내 승인 대기 0'). 아직 받지 못했으면 '—'다. viewer는 승인할 수 없어 숨긴다(보드 SCR-029 viewer)
+          myApprovals={
+            role === 'viewer'
+              ? undefined
+              : // CS 역할은 명령 화면이 없어 승인 업무(SCR-046)로 보낸다
+                { count: myApprovals, href: isCs ? '/cs/approvals' : MY_APPROVALS_HREF }
+          }
+          operators={host.presence.operators}
+          clock={host.clock ?? <KstClock />}
+          user={{ name: host.session.name, initial: host.session.initial, role }}
+          nav={navFor(role, host.session.designations, board ? BOARD_BADGES : {})}
+          currentKey={navKeyFor(location.pathname)}
+          tabs={tabsFor(role, role === 'viewer' ? 0 : (myApprovals ?? 0))}
+          currentTabKey={tabKeyFor(location.pathname, location.hash)}
+          accountMenu={[
+            { key: 'me', label: '내 계정', icon: 'user', href: '/me' },
+            { key: 'shortcuts', label: '단축키 안내', icon: 'help', onSelect: () => setShortcuts(true) },
+            { key: 'logout', label: '로그아웃', icon: 'logout', onSelect: logout },
+          ]}
+          defaultDrawerOpen={params.get('state') === '메뉴 열림'}
+          renderLink={renderRouterLink}
+          onNavigate={(href) => navigate(href)}
+          mainStyle={mainStyle}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          mainTop={
+            <>
+              {hasChanged ? (
+                <p className="t-sm" role="status">
+                  비밀번호를 바꿨습니다. 이 계정의 다른 로그인은 모두 끝났습니다.
+                </p>
+              ) : null}
+              {sessionFailed ? (
+                <div className="banner banner-warning" role="alert">
+                  <div className="banner-body">
+                    <span className="banner-title">로그인한 계정을 확인하지 못했습니다</span>
+                    역할을 몰라 메뉴를 가장 좁게 보입니다. 다시 확인하면 원래 메뉴로 돌아옵니다.
+                  </div>
+                  <button className="btn btn-outline btn-sm" type="button" onClick={retrySession}>
+                    다시 확인
+                  </button>
                 </div>
-                <button className="btn btn-outline btn-sm" type="button" onClick={retrySession}>
-                  다시 확인
-                </button>
-              </div>
-            ) : null}
-            {navigation.state === 'loading' ? (
-              <p className="t-xs muted" role="status" aria-live="polite">
-                화면을 불러오는 중입니다…
-              </p>
-            ) : null}
-          </>
-        }
-      >
-        <Outlet />
-      </ConsoleShell>
-      {shortcuts ? <ShortcutsDialog singleKey={singleKey} onClose={() => setShortcuts(false)} /> : null}
+              ) : null}
+              {navigation.state === 'loading' ? (
+                <p className="t-xs muted" role="status" aria-live="polite">
+                  화면을 불러오는 중입니다…
+                </p>
+              ) : null}
+            </>
+          }
+        >
+          <Outlet />
+        </ConsoleShell>
+        {shortcuts ? <ShortcutsDialog singleKey={singleKey} onClose={() => setShortcuts(false)} /> : null}
+      </Activity>
     </>
   );
 }

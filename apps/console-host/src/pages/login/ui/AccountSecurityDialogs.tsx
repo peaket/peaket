@@ -3,86 +3,37 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@peaket/ds/Button';
 import { copyText } from '@/shared/lib/clipboard';
 import { Overlay } from '@/shared/ui/Overlay';
-import { changePassword, confirmFailureOf, confirmTotp, passwordEntryIssue, passwordFailureOf, type PasswordEntry, type PasswordFailure } from '../model/account-security';
+import { confirmFailureOf, confirmTotp } from '../model/account-security';
 import { setupKeyOf } from '../model/invite';
 import { FieldError } from './AuthCard';
-
-const FIELDS: readonly { name: keyof PasswordEntry; label: string; autoComplete: string; hint?: string }[] = [
-  { name: 'current', label: '지금 비밀번호', autoComplete: 'current-password' },
-  { name: 'next', label: '새 비밀번호', autoComplete: 'new-password', hint: '15자 이상입니다. 비밀번호 관리자의 자동 입력과 붙여넣기를 쓸 수 있습니다.' },
-  { name: 'again', label: '새 비밀번호 다시 입력', autoComplete: 'new-password' },
-];
+import { PasswordForm } from './PasswordForm';
 
 export function PasswordDialog({ onChanged, onClose }: { onChanged: () => void; onClose: () => void }) {
-  const [entry, setEntry] = useState<PasswordEntry>({ current: '', next: '', again: '' });
-  const [failure, setFailure] = useState<PasswordFailure | null>(null);
   const [busy, setBusy] = useState(false);
   // 보낸 뒤에 닫으면 바뀌었는지 알 수 없다
   const close = () => (busy ? undefined : onClose());
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    const issue = passwordEntryIssue(entry);
-    setFailure(issue);
-    if (issue) return;
-    setBusy(true);
-    try {
-      await changePassword(entry);
-      onChanged();
-    } catch (error) {
-      setFailure(passwordFailureOf(error));
-      setBusy(false);
-    }
-  }
-
   return (
     <Overlay onClose={close}>
-      <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="me-pw-h" aria-describedby="me-pw-d" aria-busy={busy || undefined} style={{ maxWidth: 460 }} onSubmit={(e) => void submit(e)}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="me-pw-h" aria-describedby="me-pw-d" style={{ maxWidth: 460 }}>
         <h2 className="dialog-title" id="me-pw-h">
           비밀번호 바꾸기
         </h2>
         <p className="t-sm" id="me-pw-d">
           바꾸면 지금 로그인만 남고 이 계정의 다른 로그인은 모두 끝납니다.
         </p>
-        {FIELDS.map(({ name, label, autoComplete, hint }) => {
-          const id = `me-pw-${name}`;
-          const isWrong = failure?.field === name;
-          return (
-            <div className="field" key={name}>
-              <label className="label" htmlFor={id}>
-                {label}
-              </label>
-              <input
-                className="input"
-                id={id}
-                type="password"
-                autoComplete={autoComplete}
-                value={entry[name]}
-                readOnly={busy}
-                aria-invalid={isWrong ? 'true' : undefined}
-                aria-describedby={[isWrong ? `${id}-e` : '', hint ? `${id}-h` : ''].filter(Boolean).join(' ') || undefined}
-                onChange={(e) => setEntry({ ...entry, [name]: e.target.value })}
-              />
-              {hint ? (
-                <span className="hint" id={`${id}-h`}>
-                  {hint}
-                </span>
-              ) : null}
-              <FieldError id={`${id}-e`} text={isWrong ? failure.text : null} />
-            </div>
-          );
-        })}
-        <FieldError id="me-pw-e" text={failure?.field === 'form' ? failure.text : null} />
-        <div className="dialog-actions">
-          <button className="btn btn-outline" type="button" onClick={close} disabled={busy}>
-            취소
-          </button>
-          <Button type="submit" loading={busy}>
-            바꾸기
-          </Button>
-        </div>
-      </form>
+        <PasswordForm
+          idPrefix="me-pw"
+          describedBy="me-pw-d"
+          submitText="바꾸기"
+          onChanged={onChanged}
+          onBusyChange={setBusy}
+          secondaryAction={() => (
+            <button className="btn btn-outline" type="button" onClick={close} disabled={busy}>
+              취소
+            </button>
+          )}
+        />
+      </section>
     </Overlay>
   );
 }

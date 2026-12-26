@@ -8,6 +8,7 @@ import type { Operator } from '@/entities/operator';
 import { operatorOfSession } from '@/entities/operator';
 import { ensureConsoleApi } from '@/shared/api';
 import { forgetSession } from '@peaket/api-client/query/session';
+import { PASSWORD_CHANGE_REQUIRED } from '@/shared/api/password-gate';
 import { readNewOpsSession } from '@/shared/api/session-query';
 import type { LoginState } from '../states';
 
@@ -171,6 +172,12 @@ export async function completeLogin(input: { loginStep: string; code: string; em
   if (me.kind === 'unauthorized') {
     io.setSession(null);
     return fail('유휴 만료', MESSAGE.ended, 401, 'session-ended');
+  }
+  // 비밀번호를 바꿔야 하는 세션이다. 셸이 열리며 바꾸기 카드를 보인다(ADR-0605)
+  if (me.kind === 'error' && me.status === 403 && me.type === PASSWORD_CHANGE_REQUIRED) {
+    io.setSession(null);
+    io.navigate('/dashboard');
+    return { kind: 'done' };
   }
   if (me.kind === 'error') {
     io.setSession(null);

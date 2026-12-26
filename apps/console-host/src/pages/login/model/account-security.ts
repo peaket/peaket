@@ -5,6 +5,7 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { failureOf, readOps } from '@/shared/api/ops-read';
+import { refreshOpsToken } from '@/shared/api/refresh';
 import { passwordIssue, passwordRejectionText } from './invite';
 
 const SETTINGS = '/v1/ops/auth/security-settings';
@@ -92,8 +93,18 @@ export function passwordEntryIssue({ current, next, again }: PasswordEntry): Pas
   return { field: passwordIssue(next, next) === null ? 'again' : 'next', text: issue };
 }
 
+/** 지금 비밀번호가 틀리면 422이므로 401은 접근 토큰이 끝난 것이다. 한 번 갱신해 다시 보낸다(ADR-0519 결정 3과 같다) */
 export async function changePassword({ current, next }: PasswordEntry): Promise<void> {
-  await readOps((ops) => ops.createOpsAuthPasswordChange({ currentPassword: current, newPassword: next }));
+  const send = () => readOps((ops) => ops.createOpsAuthPasswordChange({ currentPassword: current, newPassword: next }));
+  try {
+    await send();
+  } catch (e) {
+    if (failureOf(e).status !== 401) throw e;
+    const refreshed = await refreshOpsToken();
+    if (refreshed === 'unauthorized') throw e;
+    if (refreshed === 'failed') throw Object.assign(new Error('관제 토큰 갱신이 일시 장애로 끝났다'), { status: 503, type: 'refresh-unavailable' });
+    await send();
+  }
 }
 
 const nameOf = (type: string | undefined) => type?.split('/').pop() ?? '';

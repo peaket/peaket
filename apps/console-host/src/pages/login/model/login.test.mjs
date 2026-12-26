@@ -217,3 +217,18 @@ test('SCR-028 ③-2 계약 밖 상태(403)는 서버 원문 없이 일반 실패
   assert.equal(out.state, '로그인');
   assert.equal(out.message, LOGIN_MESSAGES.unexpected);
 });
+
+test('SCR-028 ②-4 비밀번호를 바꿔야 하는 세션이면 오류로 막지 않고 콘솔로 보낸다(셸이 바꾸기 카드를 보인다, ADR-0605)', async () => {
+  const { openPasswordGate } = await import('../../../shared/api/password-gate.ts');
+  const api = fakeRest();
+  api.install();
+  api.on('POST', SESSIONS, () => json(200, { next: 'DONE' }));
+  api.on('GET', ME, () => problem(403, 'password-change-required'));
+  const stored = [];
+  const moved = [];
+  const out = await completeLogin({ loginStep: STEP, code: '123456', email: EMAIL }, { setSession: (s) => stored.push(s), navigate: (p) => moved.push(p) });
+  openPasswordGate();
+  assert.deepEqual(out, { kind: 'done' });
+  assert.deepEqual(moved, ['/dashboard']);
+  assert.deepEqual(stored, [null], '앞 사람의 이름이 남지 않는다');
+});
