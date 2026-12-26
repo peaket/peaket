@@ -17,7 +17,6 @@ const RENAME_INDEX = new RegExp(`^ALTER\\s+INDEX\\s+(?:IF\\s+EXISTS\\s+)?${NAME}
 
 /** 견줄 이름: 따옴표를 떼고, 따옴표 없는 이름은 소문자로, public.은 뗀다 */
 const nameOf = (raw) => raw.split(/\s*\.\s*/).map((part) => (part.startsWith('"') ? part.slice(1, -1) : part.toLowerCase())).join('.').replace(/^public\./, '');
-const escaped = (name) => name.replace(/[$.]/g, '\\$&');
 
 /** 문장으로 나눈다. 따옴표 글과 따옴표 이름 안의 ;는 나누지 않는다 */
 function statementsOf(sql) {
@@ -89,7 +88,7 @@ function notValidCheck(action) {
 
 /** 앞 정의가 CHECK였고 그 글자 값이 새 정의에 모두 있는가. 앞 정의가 없으면 이름이 고유·외래 키의 이름 꼴이 아니어야 한다 */
 function keepsOldValues(name, body, earlier) {
-  const definition = new RegExp(`\\bCONSTRAINT\\s+(?:"${escaped(name)}"|${escaped(name)})\\s+(?=(?:CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE|NOT)\\b)`, 'gi');
+  const definition = new RegExp(`\\bCONSTRAINT\\s+(?:"${RegExp.escape(name)}"|${RegExp.escape(name)})\\s+(?=(?:CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE|NOT)\\b)`, 'gi');
   let old;
   for (const sql of earlier) {
     for (const m of sql.matchAll(definition)) {
@@ -127,7 +126,7 @@ function checksOnlyReplaced(statements, earlier) {
 
 /** Drizzle 표 정의의 색인 선언이 아닌 곳에서 이름을 쓰는가 */
 function isCalledByName(name, source) {
-  const word = new RegExp(`(?<![\\w$])${escaped(name)}(?![\\w$])`);
+  const word = new RegExp(`(?<![\\w$])${RegExp.escape(name)}(?![\\w$])`);
   return source.split('\n').some((row) => word.test(row) && !/\b(?:index|uniqueIndex|unique|primaryKey)\(\s*(?:\{\s*name:\s*)?['"`]/.test(row));
 }
 
