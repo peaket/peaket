@@ -142,6 +142,13 @@ V6.2와 V6.4 세부 항목은 비밀번호를 쓰는 파트너와 운영자의 �
   - 6.3.8(L3, 목표 밖): 해제 링크 다시 받기의 답이 계정 유무를 알리지 않는다. `_pages/partner-auth/model/unlock-live.ts`, 시험 `login-screen.test.mjs`.
   - 14.2.1·14.3.3: 해제 링크 토큰은 URL 조각에서 읽자마자 지우고 본문으로만 보낸다. 비밀번호·코드·재인증 토큰·링크 토큰·사람 확인 토큰은 화면 부품의 메모리에만 두고, 쓰거나 닫으면 지운다. `_pages/partner-auth/ui/UnlockLive.tsx`·`LoginLive.tsx`, `_pages/partner-settings/ui/live/`, 시험 `unlock.test.mjs`·`passkeys.test.mjs`.
 - **2026-11-27 F-07-13 구현 위치**: 파트너 SCR-020 내 계정의 인증 앱 다시 등록·복구 코드 다시 만들기·로그인 기기 목록·끊기를 `services/identity-svc/src/modules/admin/application/manage-account-security.ts`·`inbound/admin-account-security.controller.ts`에 더했다. 재인증은 `ACCOUNT_SECURITY`(그 세션·jti 한 번·패스키가 있으면 passkey 요소)이고, 6.3.3·6.4.4·7.4.3·7.5.1·7.5.2의 이 기능 근거는 `services/identity-svc/test/partner-account-security-http.test.ts` 14건과 `apps/partner/src/_pages/partner-settings/model/account-live.test.mjs`·`ui/account-wiring.test.mjs`다. 실제 TOTP 기기·브라우저 패스키 창·PostgreSQL·Redis는 `미실행`이다.
+- **2026-12-26 관제 내 계정(ADR-0602) 구현 위치**: 관제 SCR-028 `/me`도 위 F-07-13과 같은 유스케이스를 쓴다. 항목마다 지키는 것과 근거는 이렇다.
+  - 6.3.3·6.4.4·7.5.1: 인증 앱 다시 등록과 복구 코드 다시 만들기는 그 세션의 `ACCOUNT_SECURITY` 재인증 토큰을 한 번 받는다. 비밀번호는 지금 비밀번호를 함께 받는다. 시험 I-T53 ⑨⑩⑫.
+  - 7.4.3·7.5.2: 로그인한 기기를 보고 재인증 뒤 끊는다. 지금 세션은 남고 남의 세션은 404다. 비밀번호를 바꾸면 다른 세션이 모두 끝난다. 시험 I-T53 ⑪.
+  - 8.2.2: 한 콘솔의 세션과 재인증 토큰은 다른 콘솔에서 쓰지 못한다. 시험 I-T53 ⑬.
+  - 14.3.2·14.3.3: 모든 응답이 `no-store`다. 설정 키와 복구 코드는 화면 부품의 메모리에만 있고 서버 값 캐시·저장소·주소에 남지 않는다. 시험 SCR-028 ②④⑧.
+  - 16.3.1: 두 콘솔의 비밀번호·인증 앱·복구 코드 바꾸기, 기기 끊기, 초대 수락의 첫 패스키 등록을 성공과 거절 모두 법정 접속기록에 남기고 비밀 값은 싣지 않는다. 시험 16.3.1 ②③④.
+  - 시험 파일: `services/identity-svc/test/ops-account-security-http.test.ts`, `services/identity-svc/test/admin-invitation-acceptance-http.test.ts`, `apps/console-host/src/pages/login/ui/account-security.test.mjs`. 실제 인증 앱·브라우저·게이트웨이로는 `미실행`이다.
 
 ## V8 인가(접근통제)
 
