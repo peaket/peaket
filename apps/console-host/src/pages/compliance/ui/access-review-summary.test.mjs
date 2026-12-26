@@ -13,6 +13,7 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 import { textOf } from '../../dashboard/ui/live/live.test.html.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
@@ -142,7 +143,7 @@ test('C-T60 ⑫ 읽는 중·오류를 보이고 HTML을 글자로만 남긴다',
 });
 
 test('C-T60 ⑬ 연결 화면은 요약을 생성 함수로 읽고 완료·종결 뒤 다시 읽는다', () => {
-  const page = READ('./ConnectedPage.tsx');
+  const page = pageSource(new URL('../', import.meta.url));
   const queries = READ('../model/compliance-queries.ts');
   assert.match(queries, /ops\.getOpsComplianceAccessReviewSummary\(reviewId/, '질의가 생성 함수 getOpsComplianceAccessReviewSummary를 부르지 않는다');
   assert.match(page, /useQuery\(\{ \.\.\.accessReviewSummaryQuery\(selectedId/, '연결 화면이 요약을 읽지 않는다');

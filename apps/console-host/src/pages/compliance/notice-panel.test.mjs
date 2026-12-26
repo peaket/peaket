@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../shared/lib/test-page-source.mjs';
 
 const path = (p) => new URL(p, import.meta.url);
 const has = (p) => existsSync(path(p));
@@ -19,7 +20,7 @@ test('CMS-01 통보 탭은 미리보기(?state=)가 아닐 때 실제 화면으�
 
 test('CMS-02 통보 탭은 목록·상세·등록·차단·철회를 실제 생성 호출·멱등키·재읽기로 잇는다', () => {
   assert.equal(has('./ui/ConnectedPage.tsx'), true);
-  const connected = read('./ui/ConnectedPage.tsx');
+  const connected = pageSource(new URL('./', import.meta.url));
   // 접두어가 아니라 호출 식으로 본다(등록 호출이 없어도 Takedown 이름에 걸리지 않게)
   for (const call of ['listOpsComplianceNotices', 'getOpsComplianceNotice', 'createOpsComplianceNotice', 'createOpsComplianceNoticeTakedown', 'createOpsComplianceNoticeWithdrawal']) {
     assert.match(connected + read('./model/compliance-queries.ts'), new RegExp(`${call}\\s*\\(`), `${call}를 부른다`);
@@ -78,7 +79,7 @@ test('CMS-03 통보 상세 모델은 계정·주문·팬 이름을 버리고 사
 // LCH-160 잔여 2026-12-03(ADR-0400 결정 7): [결과서 다시 만들기]는 POST …/notices/{noticeId}/action-reports(Idempotency-Key 필수)를 생성 함수로 부른다.
 // 같은 통보의 재시도는 같은 키(같은 문서가 돌아온다), 성공하면 키를 버린다. 409·503 처리와 다시 읽기는 차단·철회와 같은 run 길이다.
 test('C-T16 ⑫ 결과서 다시 만들기는 생성 함수를 같은 통보의 재시도 키와 함께 한 곳에서 부르고, 성공하면 키를 버린다', () => {
-  const connected = read('./ui/ConnectedPage.tsx');
+  const connected = pageSource(new URL('./', import.meta.url));
   const ops = read('../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
   const at = ops.indexOf('export const createOpsComplianceNoticeActionReport = async');
   assert.ok(at >= 0, '생성 함수가 있다');
@@ -86,15 +87,16 @@ test('C-T16 ⑫ 결과서 다시 만들기는 생성 함수를 같은 통보의 
   assert.equal((connected.match(/createOpsComplianceNoticeActionReport\(/g) ?? []).length, 1);
   assert.match(connected, /createOpsComplianceNoticeActionReport\(id, \{ headers: \{ 'Idempotency-Key': noticeKeyFor\(id, 'REPORT'\) \} \}\)/);
   assert.match(connected, /noticeKeys\.current\.delete\(`REPORT:\$\{id\}`\)/);
-  assert.match(connected, /onRegenerateReport=\{/);
   // 차단·철회와 같은 실패 처리·다시 읽기(run)를 탄다
   const call = connected.indexOf('createOpsComplianceNoticeActionReport(');
-  assert.ok(connected.lastIndexOf('void run(async', call) > connected.lastIndexOf('onRegenerateReport=', call), 'run 안에서 부른다');
+  const handler = connected.lastIndexOf('regenerate: (notice', call);
+  assert.ok(handler >= 0 && connected.lastIndexOf('void run(async', call) > handler, 'run 안에서 부른다');
+  assert.match(connected, /onRegenerateReport=\{\(\) => noticeActions\.regenerate\(noticeDetail\)\}/);
 });
 
 test('CMS-04 통보 탭은 자료 요청·보안 사고·접속기록 점검 탭과 함께 있다', () => {
   assert.equal(has('./ui/ConnectedPage.tsx'), true);
-  const connected = read('./ui/ConnectedPage.tsx');
+  const connected = pageSource(new URL('./', import.meta.url));
   assert.match(connected, /자료 요청/);
   assert.match(connected, /보안 사고/);
   assert.match(connected, /접속기록 점검/);

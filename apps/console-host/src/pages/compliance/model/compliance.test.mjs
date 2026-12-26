@@ -3,7 +3,7 @@
 // docs/design/d5-screen-blueprint.md §7.5(화면 글·상태), openapi ComplianceNotice·DataRequest·SecurityIncident·IncidentFilingCreate.
 // 기한 경계는 2시간·6시간 양쪽을 본다. 구현 전 트리에는 model/compliance.ts가 없어 가져오기부터 실패한다.
 import { register } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -288,14 +288,24 @@ test('F-03-7 T12 ASVS-3.3.4-1 추출 요청·승인만 act AUTHORITY_DATA를 쓰
   for (const action of COMPLIANCE_ACTIONS.filter((a) => a !== 'extract' && a !== 'approve')) assert.equal(reauthActOf(action), null, action);
 });
 
+/** 운영 화면을 이루는 파일 전부(디자인 보드와 시험은 뺀다) */
+const SCREEN_FILES = () =>
+  ['../ui/', '../ui/connected/', '../model/'].flatMap((dir) =>
+    readdirSync(new URL(dir, import.meta.url))
+      .filter((f) => /\.tsx?$/.test(f) && !f.startsWith('board-'))
+      .map((f) => new URL(`${dir}${f}`, import.meta.url)),
+  );
+
 test('F-03-7 T13 ASVS-14.2.1-2 법정 조치 화면 주소에는 tab·state·경로 ID만 싣고 대상자·사유·해시를 싣지 않는다', () => {
-  const page = readFileSync(new URL('../ui/ConnectedPage.tsx', import.meta.url), 'utf8');
+  const page = SCREEN_FILES().map((f) => readFileSync(f, 'utf8')).join('\n');
   for (const bad of ["set('subject'", "set('reason'", "set('sha'", "set('q'", "set('token'", 'X-Reauth-Token=']) assert.equal(page.includes(bad), false, bad);
 });
 
 test('F-03-7 T14 ASVS-1.2.1-3 법정 조치 화면 파일에는 dangerouslySetInnerHTML이 없다', () => {
-  for (const rel of ['../ui/ConnectedPage.tsx', '../ui/connected/NoticePanel.tsx', '../ui/connected/DataRequestPanel.tsx', '../ui/connected/IncidentPanel.tsx', '../ui/connected/AccessReviewPanel.tsx']) {
-    assert.equal(readFileSync(new URL(rel, import.meta.url), 'utf8').includes('dangerouslySetInnerHTML'), false, rel);
+  const files = SCREEN_FILES();
+  for (const name of ['ConnectedPage.tsx', 'NoticePanel.tsx', 'DataRequestPanel.tsx', 'IncidentPanel.tsx', 'AccessReviewPanel.tsx']) assert.ok(files.some((f) => f.pathname.endsWith(`/${name}`)), name);
+  for (const f of files) {
+    assert.equal(readFileSync(f, 'utf8').includes('dangerouslySetInnerHTML'), false, f.pathname);
   }
 });
 

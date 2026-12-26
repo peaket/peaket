@@ -5,6 +5,7 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 import { textOf } from '../../dashboard/ui/live/live.test.html.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
@@ -22,6 +23,8 @@ const AT = '2026-11-23T11:00:00.000Z';
 const AT_MS = Date.parse(AT);
 const HOUR = 60 * 60_000;
 const READ = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+/** 연결 화면을 이루는 파일(화면·목록·등록 창과 model의 훅) */
+const SCREEN = () => pageSource(new URL('../', import.meta.url));
 
 function render(mod, name, props) {
   return renderToString(createElement(MemoryRouter, { initialEntries: ['/compliance?tab=requests'] }, createElement(mod[name], props)));
@@ -216,7 +219,7 @@ test('F-03-7 T19-3 실제 경로는 연결 화면을, 미리보기 ?state=는 �
 });
 
 test('F-03-7 T19-4 법정 조치 연결 화면은 계약의 목록·상세·쓰기 함수와 재인증을 실제로 가져온다', () => {
-  const page = READ('../ui/ConnectedPage.tsx') + READ('../model/compliance-queries.ts');
+  const page = SCREEN() + READ('../model/compliance-queries.ts') + READ('../model/incident-actions.ts') + READ('../model/access-review-actions.ts');
   for (const name of ['useQuery({ ...noticesQuery(', 'useQuery({ ...noticeQuery(', 'useQuery({ ...dataRequestsQuery(', 'useQuery({ ...incidentsQuery(', 'useQuery({ ...accessReviewsQuery', 'listOpsComplianceNotices', 'getOpsComplianceNotice', 'listOpsComplianceDataRequests', 'createOpsComplianceDataRequestExtractionRequest', 'createOpsComplianceDataRequestApproval', 'listOpsComplianceIncidents', 'createOpsComplianceIncidentDetermination', 'listOpsComplianceAccessReviews', 'createOpsComplianceAccessFindingResolution', 'useOpsSession()']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
@@ -318,7 +321,7 @@ test('OPS-275 ㉓ 근거를 펼치기 전·읽는 중·오류를 보이고, comm
 });
 
 test('OPS-275 ㉓ 연결 화면은 근거를 생성 함수로 읽고 모델로 옮기며, 오류는 근거 전용 글로 보인다', () => {
-  const page = READ('../ui/ConnectedPage.tsx');
+  const page = SCREEN();
   assert.match(READ('../model/compliance-queries.ts'), /getOpsComplianceAccessFindingEvidence\(findingId, \{ signal \}\)/);
   assert.match(page, /openFindings\.map\(\(findingId\) => \(\{ \.\.\.findingEvidenceQuery\(findingId\)/);
   assert.match(page, /findingEvidenceOf\(read\.data\)/);
