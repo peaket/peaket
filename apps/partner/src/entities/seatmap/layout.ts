@@ -2,6 +2,7 @@
 // 에디터(widgets/seatmap-editor)와 계정 임시저장(features/partner-draft)이 함께 쓴다.
 // 색인(index·seatIndexRange)과 응답 전용 칸(fanFilePublished·geometryLocked·warnings)은 문서에 두지 않고 본문에도 싣지 않는다(서버가 매긴다, ADR-0260 결정 3).
 // 같은 문서는 늘 같은 본문이다(골든 파일 services/core-svc/test-int/fixtures/seatmap-editor/와 견준다).
+import { stageCenterOf } from '@peaket/validation/auto-order';
 import type { Arc, EditorDoc, FillRule, Pt, Seat, Section, Shape, Tier } from './editor-doc.ts';
 
 /** 빈 캔버스에서 그리기의 캔버스 크기(cm) [가정](ADR-0264 결정 18) */
@@ -84,14 +85,26 @@ export function docFromLayout(layout: unknown): EditorDoc {
   const sections = (Array.isArray(o.sections) ? o.sections : []).map(sectionOf);
   const tiers: Tier[] = (Array.isArray(o.priceTiers) ? o.priceTiers : []).filter(isObj).map((t) => ({ tierId: String(t.tierId), name: String(t.name), price: int(t.price) ?? null }));
   const templateVenueId = str(o.templateVenueId);
+  const stage = (Array.isArray(o.stage) ? o.stage : []).map(shapeOf);
+  const autoAssignFocus = movedFocusOf(o.autoAssignFocus, stage);
   return {
     canvas: { width: int(c.width) ?? NEW_CANVAS.width, height: int(c.height) ?? NEW_CANVAS.height },
-    stage: (Array.isArray(o.stage) ? o.stage : []).map(shapeOf),
+    stage,
     order: sections.map((s) => s.sectionId),
     sections: Object.fromEntries(sections.map((s) => [s.sectionId, s])),
     priceTiers: tiers,
     ...(templateVenueId !== undefined ? { templateVenueId } : {}),
+    ...(autoAssignFocus ? { autoAssignFocus } : {}),
   };
+}
+
+/** 서버는 늘 실제로 쓰는 기준점을 준다. 무대의 무게중심과 같으면 옮긴 것이 아니므로 비워, 무대를 옮길 때 따라가게 한다 */
+function movedFocusOf(v: unknown, stage: readonly Shape[]): { x: number; y: number } | undefined {
+  const o = isObj(v) ? v : {};
+  const [x, y] = [int(o.x), int(o.y)];
+  if (x === undefined || y === undefined) return undefined;
+  const center = stageCenterOf(stage);
+  return center && center.x === x && center.y === y ? undefined : { x, y };
 }
 
 /** 빈 캔버스 문서(빈 캔버스에서 그리기) */
@@ -131,6 +144,7 @@ export function saveBody(doc: EditorDoc, version: number): Obj {
     layoutVersion: version,
     ...(doc.templateVenueId !== undefined ? { templateVenueId: doc.templateVenueId } : {}),
     ...(tiers ? { priceTiers: tiers } : {}),
+    ...(doc.autoAssignFocus ? { autoAssignFocus: { ...doc.autoAssignFocus } } : {}),
     canvas: { width: doc.canvas.width, height: doc.canvas.height },
     stage: doc.stage.map(shapeBody),
     sections: sectionsInOrder(doc).map((s) => ({

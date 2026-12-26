@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { SeatMapLayoutInputAutoAssignFocus } from './seatMapLayoutInputAutoAssignFocus';
 import type { SeatMapLayoutInputCanvas } from './seatMapLayoutInputCanvas';
 import type { SeatMapLayoutInputSectionsItem } from './seatMapLayoutInputSectionsItem';
 import type { SeatMapPriceTierInput } from './seatMapPriceTierInput';
@@ -20,6 +21,8 @@ import type { SeatMapShapeInput } from './seatMapShapeInput';
 export interface SeatMapLayoutInput {
   /** 저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본 */
   layoutVersion?: number;
+  /** 자동 배정이 먼저 주는 자리의 기준점. 보내지 않으면 무대의 무게중심이다 */
+  autoAssignFocus?: SeatMapLayoutInputAutoAssignFocus;
   /** 복제한 공연장 틀 ID. 배치본은 틀을 복제한 공연용 사본이고 편집은 그 사본에만 미친다(추천 적용 2026-10-14, ADR-0063) */
   templateVenueId?: string;
   /**

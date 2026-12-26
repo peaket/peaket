@@ -22,6 +22,11 @@
       "development": "./src/seatmap-checks/index.ts",
       "default": "./dist/seatmap-checks/index.js"
     },
+    "./auto-order": {
+      "types": "./src/auto-order/index.ts",
+      "development": "./src/auto-order/index.ts",
+      "default": "./dist/auto-order/index.js"
+    },
     "./refund-account": {
       "types": "./src/refund-account/index.ts",
       "development": "./src/refund-account/index.ts",

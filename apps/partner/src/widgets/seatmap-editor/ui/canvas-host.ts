@@ -1,6 +1,7 @@
 // 편집 캔버스(CMP-051)와 에디터 저장소를 잇는다(ADR-0264 결정 3·4). 캔버스는 저장소를 React 밖에서 구독하고, 손잡이를 놓으면 여기의 함수가 명령 하나를 만든다.
 // 좌석 찾기는 격자 색인(@peaket/seatmap/grid buildGrids·hitTest)이고 문서가 바뀌면 다음에 찾을 때 다시 만든다.
 import type { CanvasHost, CanvasSel } from '@/features/seatmap-canvas';
+import { focusOf } from '../model/auto-order';
 import { buildSeatIndex, seatAt, seatsInBoxIndexed, type SeatIndex } from '../model/seat-index';
 import { insertSeat, moveSeats, rowSeatIds } from '../model/refine';
 import { moveBy, rectMotion, setArcOf, setRectOf, type ShapeEdit } from '../model/section-move';
@@ -28,7 +29,7 @@ import {
   withArc,
   withRect,
 } from '../model/shapes';
-import { addShapeCmd, type EditorStore, seatsCmd, updateSectionCmd, updateStageCmd } from '../model/store';
+import { addShapeCmd, type EditorStore, focusCmd, seatsCmd, updateSectionCmd, updateStageCmd } from '../model/store';
 import { sectionOf, type Shape } from '@/entities/seatmap';
 
 export function canvasHost(store: EditorStore, onView: (scale: number) => void, notify: (text: string) => void): CanvasHost {
@@ -55,7 +56,7 @@ export function canvasHost(store: EditorStore, onView: (scale: number) => void, 
   return {
     getState: () => store.getState(),
     subscribe: (fn) => store.subscribe((s, prev) => fn(s, prev)),
-    geo: { rectParams, rectMotion, isRectLike, arcHandles, dragArcHandle, arcPoints, bbox, centroid, snapBox, guideLines, snapGrid, dimensionText, guidePx: GUIDE_SNAP_PX, gridCm: GRID_CM },
+    geo: { rectParams, rectMotion, isRectLike, arcHandles, dragArcHandle, arcPoints, bbox, centroid, focusOf, snapBox, guideLines, snapGrid, dimensionText, guidePx: GUIDE_SNAP_PX, gridCm: GRID_CM },
     actions: {
       select: (sel) => store.getState().select(sel),
       moveShape: (sel, dx, dy) => run(moveBy(store.getState().doc, sel, dx, dy)),
@@ -131,6 +132,10 @@ export function canvasHost(store: EditorStore, onView: (scale: number) => void, 
       placeTrace(place) {
         const { trace, setTrace } = store.getState();
         if (trace) setTrace({ ...trace, ...place });
+      },
+      moveFocus(x, y) {
+        const s = store.getState();
+        s.exec(focusCmd(s.doc, { x, y }));
       },
       addTracePoint: (p) => store.getState().addTracePoint(p),
     },

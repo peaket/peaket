@@ -80,6 +80,7 @@ export async function readRowLayout(tx: Tx, venueId: string, tenantId?: string):
       sections: sections.map((s) => sectionDoc(s, bySection.get(s.sectionKey) ?? [])),
       priceTiers: tiers.map((t): PriceTier => ({ tierId: t.tierId, name: t.name, price: t.price })),
       ...opt('templateVenueId', v.templateVenueId),
+      ...(v.autoFocusX !== null && v.autoFocusY !== null ? { autoAssignFocus: { x: v.autoFocusX, y: v.autoFocusY } } : {}),
     },
   };
 }

@@ -56,6 +56,8 @@ export interface SeatRef {
   wheelchair?: boolean;
   /** 구역 안 바로 앞 자리(seatOffset − 1)와 나란히 붙어 있지 않다(줄이 바뀌거나 통로가 있다, seat-layout.ts seatGapsOf). 없으면 붙어 있다. 자동 배정의 연석만 본다 */
   gapBefore?: true;
+  /** 자동 배정이 먼저 주는 차례의 점수(낮을수록 먼저, @peaket/validation/auto-order). 판에 기준점이 없으면 칸이 없고 구역 차례대로 준다 */
+  autoScore?: number;
 }
 
 /**

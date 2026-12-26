@@ -1,4 +1,5 @@
 // 회차 좌석맵 판 파일 해석(docs/features/seat-hold.md §2 '운영 좌석맵 판', BUILD_ORDER PRF-137). 순수 함수라 프레임워크·플랫폼 형을 가져오지 않는다.
+import { type OrderPoint, seatScorer } from '@peaket/validation/auto-order';
 import { SEAT_ID_PATTERN, type SeatRef } from './hold.js';
 import type { EventSeatConfig } from './ports.js';
 import { U16_MAX, U32_MAX } from './snapshot.js';
@@ -155,6 +156,26 @@ export function seatGapsOf(seats: readonly SeatPlace[]): Set<number> {
   return gaps;
 }
 
+const pointOf = (v: unknown): OrderPoint | undefined => {
+  if (!isObject(v)) return undefined;
+  const { x, y } = v;
+  return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+};
+
+/**
+ * 판에 기준점(autoAssignFocus)이 있으면 좌석마다 자동 배정 점수를 단다(ADR-0608 결정 4). 에디터의 미리보기와 같은 좌석 전체로 셈한다.
+ * 기준점이 없거나 좌표가 빠진 좌석이 하나라도 있으면 달지 않는다: 한 후보 목록에 두 차례가 섞이지 않게 한다
+ */
+function scoreSeats(focusValue: unknown, seats: readonly { ref: SeatRef; point: OrderPoint | undefined }[]): void {
+  const focus = pointOf(focusValue);
+  const points = seats.flatMap((s) => s.point ?? []);
+  if (!focus || points.length < seats.length) return;
+  const score = seatScorer(points, focus);
+  seats.forEach(({ ref }, i) => {
+    ref.autoScore = score(points[i]!);
+  });
+}
+
 /**
  * 판 파일(JSON을 읽은 값)을 해석한다. 규칙은 docs/features/seat-hold.md §2 '운영 좌석맵 판'이다:
  * { perAccountLimit(1~4 정수), saleEndsAt(ISO 8601 날짜), 선택 칸 tierPrices·orderName·entryOpensAt·virtualAccountAllowed, layout(SeatMapLayout: layoutVersion u32 정수, sections[] 각 {sectionId, tierId?, seatIndexRange{from,to}, seats[] {seatId, index, tierId?, unavailable?}}) }.
@@ -189,6 +210,7 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
   const byIndex = new Map<number, SeatRef>();
   /** 좌석 ID 겹침은 판매 제외석까지 센다(판매 제외석은 byId에 넣지 않는다) */
   const seenIds = new Set<string>();
+  const placed: { ref: SeatRef; point: OrderPoint | undefined }[] = [];
   rawSections.forEach((sec: unknown, sectionIndex: number) => {
     if (!isObject(sec)) throw new SeatMapFileError('NOT_OBJECT');
     if (!isId(sec.sectionId)) throw new SeatMapFileError('BAD_SECTION_ID');
@@ -218,12 +240,14 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
       byIndex.set(seat.index, ref);
       if (seat.unavailable !== true) byId.set(ref.seatId, ref);
       refs.push(ref);
+      placed.push({ ref, point: pointOf(seat) });
       places.push({ seatOffset: ref.seatOffset, row: seat.row, x: seat.x, y: seat.y });
     }
     const gaps = seatGapsOf(places);
     for (const ref of refs) if (gaps.has(ref.seatOffset)) ref.gapBefore = true;
   });
   if (sections.length === 0) throw new SeatMapFileError('NO_SECTIONS');
+  scoreSeats(layout.autoAssignFocus, placed);
 
   // 구역 범위가 서로 겹치면 안 된다(비트맵 색인이 한 구역에만 속해야 한다)
   const sorted = [...sections].sort((a, b) => a.from - b.from);

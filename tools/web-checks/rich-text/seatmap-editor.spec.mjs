@@ -986,3 +986,21 @@ test('ADR-0608 SM-27 행을 고르면 휘고 간격과 좌석 수를 바꾸고 �
   await third.click();
   await expect(depth).toHaveValue('0');
 });
+
+test('ADR-0608 AO-13 먼저 나가는 좌석을 색으로 보고 기준점을 옮긴다. 옮긴 기준점은 저장되고 무대 가운데로 되돌릴 수 있다', async ({ page }) => {
+  const { calls } = await open(page);
+  await expect(summarySeats(page)).toHaveText('좌석 83');
+  const x = page.locator('#focus-x');
+  const center = await x.inputValue();
+  await page.getByLabel('먼저 나가는 좌석 보기').check();
+  await expect(page.getByText('기준점은 무대 가운데입니다.')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('order.png'), fullPage: true });
+  await put(x, '3000');
+  await expect(page.getByText(/무대를 옮겨도 따라가지 않습니다/)).toBeVisible();
+  await page.getByRole('button', { name: '좌석맵 저장' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /에 저장함$/ })).toBeVisible();
+  expect(JSON.parse(calls.find((c) => c.method === 'PUT').body.toString()).autoAssignFocus.x).toBe(3000);
+  await put(x, '2000');
+  await page.getByRole('button', { name: '무대 가운데로' }).click();
+  await expect(x).toHaveValue(center);
+});

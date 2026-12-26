@@ -28,6 +28,8 @@ export interface DocPatch {
   stage?: readonly Shape[];
   priceTiers?: readonly Tier[];
   canvas?: { width: number; height: number };
+  /** null이면 무대의 무게중심으로 되돌린다 */
+  autoAssignFocus?: { x: number; y: number } | null;
 }
 
 export interface Command {
@@ -73,6 +75,8 @@ export interface EditorState {
   traceFile: File | null;
   /** 축척을 맞추려고 찍은 점(두 개까지) */
   tracePoints: readonly Pt[];
+  /** 자동 배정이 먼저 주는 정도(좌석 ID → 0이 가장 먼저). 보지 않을 때는 null */
+  autoOrder: ReadonlyMap<string, number> | null;
 }
 
 export interface EditorActions {
@@ -94,6 +98,7 @@ export interface EditorActions {
   setTraceImage(image: ImageBitmap | null, file: File | null): void;
   /** 세 번째 점은 처음부터 다시 찍는 것이다 */
   addTracePoint(p: Pt): void;
+  setAutoOrder(order: ReadonlyMap<string, number> | null): void;
 }
 
 export type EditorStore = StoreApi<EditorState & EditorActions>;
@@ -110,8 +115,11 @@ export function applyPatch(doc: EditorDoc, p: DocPatch): EditorDoc {
     }
     sections = next;
   }
+  const { autoAssignFocus: focus, ...rest } = doc;
+  const nextFocus = p.autoAssignFocus === undefined ? focus : (p.autoAssignFocus ?? undefined);
   return {
-    ...doc,
+    ...rest,
+    ...(nextFocus ? { autoAssignFocus: nextFocus } : {}),
     sections,
     ...(p.order ? { order: p.order } : {}),
     ...(p.stage ? { stage: p.stage } : {}),
@@ -129,6 +137,7 @@ function beforeOf(doc: EditorDoc, after: DocPatch): DocPatch {
   if (after.stage) b.stage = doc.stage;
   if (after.priceTiers) b.priceTiers = doc.priceTiers;
   if (after.canvas) b.canvas = doc.canvas;
+  if (after.autoAssignFocus !== undefined) b.autoAssignFocus = doc.autoAssignFocus ?? null;
   return b;
 }
 
@@ -179,6 +188,7 @@ export function createEditorStore(doc: EditorDoc, version: number, locked: boole
       traceImage: null,
       traceFile: null,
       tracePoints: [],
+      autoOrder: null,
       reset(next, v, lock) {
         const st = get();
         set({ doc: next, version: v, locked: lock, past: [], future: [], changes: 0, rev: st.rev + 1, touched: { sections: 'all', stage: true }, ghost: null, ...pruneSel(next, st.sel, new Set()) });
@@ -227,6 +237,7 @@ export function createEditorStore(doc: EditorDoc, version: number, locked: boole
       setGhost: (ghost) => set({ ghost }),
       setSaving: (saving) => set({ saving }),
       setTrace: (trace) => set(trace ? { trace } : { trace, traceImage: null, traceFile: null, tracePoints: [] }),
+      setAutoOrder: (autoOrder) => set({ autoOrder }),
       setTraceImage: (traceImage, traceFile) => set({ traceImage, traceFile }),
       addTracePoint: (p) => set({ tracePoints: get().tracePoints.length < 2 ? [...get().tracePoints, p] : [p] }),
     })),
@@ -320,7 +331,14 @@ export function canvasCmd(doc: EditorDoc, width: number, height: number): Comman
   const shapes = [...doc.stage, ...doc.order.map((id) => doc.sections[id]!.shape)];
   if (!shapes.every((s) => s.points.every(([x, y]) => inside(x, y)))) return null;
   if (!doc.order.every((id) => doc.sections[id]!.seats.every((x) => inside(x.x, x.y)))) return null;
+  if (doc.autoAssignFocus && !inside(doc.autoAssignFocus.x, doc.autoAssignFocus.y)) return null;
   return command(doc, '캔버스 크기', { canvas: { width, height } });
+}
+
+/** 자동 배정 기준점 옮기기(캔버스 안으로 자른다). null이면 무대의 무게중심으로 되돌린다 */
+export function focusCmd(doc: EditorDoc, focus: { x: number; y: number } | null): Command {
+  const within = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v)));
+  return command(doc, '자동 배정 기준점', { autoAssignFocus: focus && { x: within(focus.x, doc.canvas.width), y: within(focus.y, doc.canvas.height) } });
 }
 
 /** 문서 바꾸기(가져오기 반영, 되돌릴 수 있다) */

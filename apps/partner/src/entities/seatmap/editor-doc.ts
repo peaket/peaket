@@ -79,6 +79,8 @@ export interface EditorDoc {
   sections: Readonly<Record<string, Section>>;
   priceTiers: readonly Tier[];
   templateVenueId?: string;
+  /** 사람이 옮긴 자동 배정 기준점. 없으면 무대의 무게중심이다(ADR-0608 결정 4) */
+  autoAssignFocus?: { x: number; y: number };
 }
 
 /** 서버 오류·가져오기 오류 한 줄(openapi SeatMapImportResult.errors) */

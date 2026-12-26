@@ -178,7 +178,7 @@ export class DrizzleSeatmapLayoutStore implements SeatmapLayoutStore {
         for (let i = 0; i < rows.length; i += SEAT_CHUNK) await tx.insert(seat).values(rows.slice(i, i + SEAT_CHUNK));
         await tx
           .update(venue)
-          .set({ canvasWidth: doc.canvas.width, canvasHeight: doc.canvas.height, stageShapes: doc.stage, layoutVersion: version, publishedVersion: published ? version : null, pendingLayout: null, templateVenueId: doc.templateVenueId ?? null })
+          .set({ canvasWidth: doc.canvas.width, canvasHeight: doc.canvas.height, stageShapes: doc.stage, layoutVersion: version, publishedVersion: published ? version : null, pendingLayout: null, templateVenueId: doc.templateVenueId ?? null, autoFocusX: doc.autoAssignFocus?.x ?? null, autoFocusY: doc.autoAssignFocus?.y ?? null })
           .where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
       },
       savePending: async (doc, version, saleReview, staged) => {

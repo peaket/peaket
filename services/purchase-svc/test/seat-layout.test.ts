@@ -149,6 +149,27 @@ describe('parseEventSeatMapFile: 정상 판', () => {
   });
 });
 
+describe('parseEventSeatMapFile: 자동 배정 기준점 [ADR-0608]', () => {
+  const placed = (o: Record<string, unknown> = {}, seatOver: Record<string, unknown> = {}) => {
+    const raw = file([section('SEC-A', 0, 2, [seat('A01', 0, { x: -100, y: 100 }), seat('A02', 1, { x: 0, y: 100 }), seat('A03', 2, { x: 100, y: 100, ...seatOver })])]) as { layout: Record<string, unknown> };
+    Object.assign(raw.layout, o);
+    return [...parseEventSeatMapFile(EVENT, raw).byIndex.values()].map((s) => s.autoScore);
+  };
+
+  test('AM-14 기준점이 있으면 가까운 좌석의 점수가 낮고, 없으면 점수를 달지 않는다', () => {
+    const [left, middle, right] = placed({ autoAssignFocus: { x: 0, y: 0 } });
+    expect(middle).toBe(100);
+    expect(left).toBeGreaterThan(middle!);
+    expect(right).toBe(left);
+    expect(placed()).toEqual([undefined, undefined, undefined]);
+  });
+
+  test('AM-15 기준점이나 좌석 좌표의 모양이 틀리면 판은 읽되 점수를 하나도 달지 않는다(두 차례가 섞이지 않게)', () => {
+    expect(placed({ autoAssignFocus: { x: 'a', y: 0 } })).toEqual([undefined, undefined, undefined]);
+    expect(placed({ autoAssignFocus: { x: 0, y: 0 } }, { x: null })).toEqual([undefined, undefined, undefined]);
+  });
+});
+
 describe('parseEventSeatMapFile: 크기 한도(재검토 2026-11-04)', () => {
   test('[ASVS v5.0.0-2.1.1]_구역이 65,535개를 넘으면(구역 표 sectionCount가 u16이라 전체 스냅샷을 만들 수 없다) 받지 않는다. 65,535개는 받는다', () => {
     const sections = (n: number) => Array.from({ length: n }, (_, i) => section(`S${i}`, i, i, [seat(`Z${i}`, i)]));

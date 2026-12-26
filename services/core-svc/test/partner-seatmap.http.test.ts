@@ -7,7 +7,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
+import { focusToSave, layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
 import { MemoryCatalogRepository, MemoryPublicFileStore } from '../src/modules/catalog/index.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
@@ -84,6 +84,27 @@ describe('좌석맵 불러오기·저장(메모리)', () => {
     // 옛 판·없는 If-Match
     expect(JSON.parse((await put(body(), '"0"')).payload).type).toBe(`${P}precondition-failed`);
     expect((await put(body())).statusCode).toBe(428);
+  });
+
+  test('AO-05 자동 배정 기준점은 보낸 값이고, 보내지 않으면 무대의 무게중심이다. 캔버스 밖이면 422이고 팬 파일에는 싣지 않는다', async () => {
+    const stage = [{ kind: 'RECT', points: [[400, 0], [600, 0], [600, 100], [400, 100]] }];
+    const focusOf = async () => GetPartnerProductionSeatmapResponse.parse(JSON.parse((await get()).payload)).autoAssignFocus;
+    expect(await focusOf()).toBeUndefined();
+    expect((await put(body({ stage }), '"1"')).statusCode).toBe(200);
+    expect(await focusOf()).toEqual({ x: 500, y: 50 });
+    expect((await put(body({ stage, autoAssignFocus: { x: 10, y: 20 } }), '"2"')).statusCode).toBe(200);
+    expect(await focusOf()).toEqual({ x: 10, y: 20 });
+    const outside = await put(body({ stage, autoAssignFocus: { x: 1001, y: 20 } }), '"3"');
+    expect(outside.statusCode).toBe(422);
+    expect(JSON.parse(outside.payload).result.errors).toEqual([{ line: 0, field: 'autoAssignFocus', code: 'OUT_OF_CANVAS' }]);
+    expect(JSON.stringify([...files.files.values()].map((f) => new TextDecoder().decode(f.bytes)))).not.toContain('autoAssignFocus');
+  });
+
+  test('AO-06 오픈 뒤 잠긴 배치는 승인된 기준점을 그대로 쓴다. 파는 중에 배정 차례가 바뀌지 않는다', () => {
+    const stage = [{ kind: 'RECT' as const, points: sq(0, 100) }];
+    expect(focusToSave({ x: 1, y: 1 }, { stage }, { autoAssignFocus: { x: 9, y: 9 } })).toEqual({ x: 9, y: 9 });
+    expect(focusToSave(undefined, { stage }, {})).toBeUndefined();
+    expect(focusToSave(undefined, { stage }, undefined)).toEqual({ x: 50, y: 50 });
   });
 
   test('S-T38 ⑧ 승인된 공연의 공연 상세는 가격 등급을 보이는 순서로 싣는다(계약 모양)', async () => {

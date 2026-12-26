@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { SeatMapLayoutAutoAssignFocus } from './seatMapLayoutAutoAssignFocus';
 import type { SeatMapLayoutCanvas } from './seatMapLayoutCanvas';
 import type { SeatMapLayoutSectionsItem } from './seatMapLayoutSectionsItem';
 import type { SeatMapPriceTier } from './seatMapPriceTier';
@@ -28,6 +29,8 @@ export interface SeatMapLayout {
      * @maxItems 16
      */
   priceTiers?: SeatMapPriceTier[];
+  /** 자동 배정이 먼저 주는 자리의 기준점(cm, 캔버스 안). 저장할 때 보내지 않으면 무대의 무게중심이고, 무대도 없으면 비운다. 좌석의 차례는 @peaket/validation/auto-order가 이 점과 좌석 좌표로 정한다. 없는 옛 판은 구역 차례대로 준다(ADR-0608 결정 4, POL-035) */
+  autoAssignFocus?: SeatMapLayoutAutoAssignFocus;
   /** 저장 응답에서만: 이 판의 팬 좌석맵 파일을 회차마다 게시했는지. 좌석이 없는 구역이 있으면 false다(ADR-0260 결정 6) */
   fanFilePublished?: boolean;
   /** 불러오기·저장 응답에서만: 오픈 뒤 도형 잠금(승인 이력이 있고 이 배치본의 취소되지 않은 회차 하나의 오픈 시각이 지남, ADR-0260 결정 7과 같은 판정 함수). 참이면 에디터는 도형·좌석 더하기·지우기·옮기기·채우기와 가격 등급 고치기를 끄고, 좌석의 판매 제외·휠체어석·게이트와 구역의 게이트만 받는다(추천 적용 2026-11-10, ADR-0264 결정 13) */

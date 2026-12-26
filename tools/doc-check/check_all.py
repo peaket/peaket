@@ -862,6 +862,7 @@ STATIC_FILE_RE = re.compile(r'\.[a-z]+$')  # 확장자가 붙은 경로 = CDN이
 # If-Match 없이 마지막 저장이 이기는 자기 상태(guidelines §12 '동시 수정'의 예외): (메서드, 경로) → 이유
 IF_MATCH_EXEMPT = {('PUT', '/v1/productions/{productionId}/wish'): '내 찜',
                    ('PUT', '/v1/scanner/shift/readiness'): '그 기기의 근무 준비',
+                   ('PUT', '/v1/partner/drafts/{draftId}/images/{imageKey}'): '내 임시저장의 이미지 한 줄(나만 고치고, 새 줄은 새 키라 다른 줄을 덮지 않는다)',
                    ('PUT', '/v1/scanner/queue-reports/{eventId}'): '그 기기의 입장 큐 비움 보고',
                    ('PATCH', '/v1/reviews/{reviewId}'): '작성자만 고치는 내 후기',
                    ('PATCH', '/v1/identity/profile'): '내 프로필',

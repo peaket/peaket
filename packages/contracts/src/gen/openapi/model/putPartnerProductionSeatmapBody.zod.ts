@@ -76,6 +76,10 @@ export const putPartnerProductionSeatmapBodySectionsItemFillRuleFirstNumberMin =
 
 export const PutPartnerProductionSeatmapBody = zod.object({
   "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
+  "autoAssignFocus": zod.object({
+  "x": zod.int(),
+  "y": zod.int()
+}).strict().optional().describe('자동 배정이 먼저 주는 자리의 기준점. 보내지 않으면 무대의 무게중심이다'),
   "templateVenueId": zod.string().optional().describe('복제한 공연장 틀 ID. 배치본은 틀을 복제한 공연용 사본이고 편집은 그 사본에만 미친다(추천 적용 2026-10-14, ADR-0063)'),
   "priceTiers": zod.array(zod.object({
   "tierId": zod.string().min(1).max(putPartnerProductionSeatmapBodyPriceTiersItemTierIdMax).describe('등급 ID. 제어 문자 없음'),

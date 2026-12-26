@@ -3,6 +3,7 @@
 import 'reflect-metadata';
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { AUTO_CANDIDATE_MAX } from '../src/modules/inventory/domain/auto.js';
 import {
   AUTO_CANDIDATE_PAGE,
   type AutoCondition,
@@ -156,6 +157,42 @@ async function inputFor(store: MemorySeatStore, map: MemorySeatMap, c: AutoCondi
     ...over,
   };
 }
+
+describe('autoCandidatesOf 무대 중앙에 가까운 차례 [S-T19] [ADR-0608]', () => {
+  /** 앞 구역(가장자리)과 뒤 구역(가운데). 점수는 뒤 구역이 낮다 */
+  const scored = (scores: Record<string, number>): SeatRef[] => [
+    ...[0, 1, 2, 3].map((i) => ({ ...seat('A', i, i, 0, i, 'R'), autoScore: scores[`A${i}`] ?? 100 + i })),
+    ...[0, 1, 2, 3].map((i) => ({ ...seat('B', i, 4 + i, 1, i, 'R'), autoScore: scores[`B${i}`] ?? 50 + Math.abs(i - 1.5) })),
+  ];
+  const idsOf = (list: ReturnType<typeof autoCandidatesOf>) => list.groups.map((g) => g.seats.map((s) => s.seatId).join());
+  const want = { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false };
+
+  test('AM-10 연석은 자리들의 점수 평균이 낮은 차례다. 구역 차례가 앞서도 점수가 높으면 뒤로 간다', () => {
+    expect(idsOf(autoCandidatesOf(scored({}), want, new Set(['R'])))).toEqual(['B01,B02', 'B00,B01', 'B02,B03', 'A00,A01', 'A01,A02', 'A02,A03']);
+  });
+
+  test('AM-11 점수가 좋아도 통로를 건너 연석으로 주지 않는다. 낱자리와 분리 후보도 점수 차례다', () => {
+    const seats = scored({}).map((s) => (s.seatId === 'B02' ? { ...s, gapBefore: true as const } : s));
+    expect(idsOf(autoCandidatesOf(seats, want, new Set(['R'])))[0]).toBe('B00,B01');
+    expect(idsOf(autoCandidatesOf(seats, { ...want, count: 1 }, new Set(['R']))).slice(0, 2)).toEqual(['B01', 'B02']);
+    const split = autoCandidatesOf(seats, { ...want, allowSplit: true }, new Set(['R'])).groups.find((g) => g.split)!;
+    expect(split.seats.map((s) => s.seatId).slice(0, 5)).toEqual(['B01', 'B02', 'B00', 'B03', 'A00']);
+  });
+
+  test('AM-12 점수가 없는 옛 판은 전과 같은 구역·좌석 차례다', () => {
+    const old = scored({}).map(({ autoScore: _score, ...s }) => s);
+    expect(idsOf(autoCandidatesOf(old, want, new Set(['R'])))).toEqual(['A00,A01', 'A01,A02', 'A02,A03', 'B00,B01', 'B01,B02', 'B02,B03']);
+  });
+
+  test('AM-13 5만 석도 가장 좋은 자리가 후보 상한 안에 들고 1초 안에 만든다', () => {
+    const seats = Array.from({ length: 50_000 }, (_, i) => ({ ...seat('S', i, i, Math.floor(i / 500), i % 500, 'R'), seatId: `S${i}`, autoScore: 50_000 - i }));
+    const started = performance.now();
+    const { groups } = autoCandidatesOf(seats, want, new Set(['R']));
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(groups[0]!.seats.map((s) => s.seatId)).toEqual(['S49998', 'S49999']);
+    expect(groups.length).toBe(AUTO_CANDIDATE_MAX);
+  });
+});
 
 describe('MemorySeatStore.holdAuto [S-T19] [S-T20] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]', () => {
   test('첫 연석 후보를 잡고 비트·홀드·보유 수·만료·Stream·멱등·커서를 쓴다', async () => {

@@ -13,7 +13,7 @@ import { flat, isOff, nameOf, ok, open, serverOf, status, textOf } from '../../.
 /** 진짜 DOM·캔버스가 있어야 도는 바깥 부품 → 이 시험에서 쓰는 빈 부품 */
 const STUBS = {
   '@/features/rich-text/LexicalEditor': 'data:text/javascript,export default () => null',
-  '@/features/seatmap-canvas': 'data:text/javascript,export const mountSeatmapCanvas = () => ({ destroy() {}, fit() {}, zoomBy() {} })',
+  '@/features/seatmap-canvas': 'data:text/javascript,export const ORDER_COLORS = []; export const mountSeatmapCanvas = () => ({ destroy() {}, fit() {}, zoomBy() {} })',
 };
 register(
   `data:text/javascript,${encodeURIComponent(`const STUBS = ${JSON.stringify(STUBS)}; export const resolve = (s, c, n) => (STUBS[s] ? { url: STUBS[s], format: 'module', shortCircuit: true } : n(s, c));`)}`,

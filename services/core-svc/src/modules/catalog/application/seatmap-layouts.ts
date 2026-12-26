@@ -19,6 +19,8 @@ import {
   fanFileKey,
   geometryChanges,
   geometryLocked,
+  focusIssues,
+  focusToSave,
   type LayoutDoc,
   type LayoutInput,
   layoutView,
@@ -113,7 +115,7 @@ export class SeatmapLayouts {
     if (over) throw this.#invalid(at, [{ line: 0, field: 'layout', code: over }]);
     const indexed = assignIndexes(q.body);
     const sentTiers = q.body.priceTiers;
-    const issues = [...recheckLayout(q.body), ...sectionIdIssues(indexed.sections), ...indexed.issues, ...(sentTiers ? [...priceTierIssues(sentTiers), ...tierIssues(indexed.sections, sentTiers)] : [])];
+    const issues = [...recheckLayout(q.body), ...focusIssues(q.body), ...sectionIdIssues(indexed.sections), ...indexed.issues, ...(sentTiers ? [...priceTierIssues(sentTiers), ...tierIssues(indexed.sections, sentTiers)] : [])];
     if (issues.length > 0) throw this.#invalid(at, issues);
     const draft: LayoutDoc = { canvas: { width: q.body.canvas.width, height: q.body.canvas.height }, stage: (q.body.stage ?? []).map(shapeOf), sections: indexed.sections, priceTiers: sentTiers ?? [] };
     const ifMatch = q.ifMatch === undefined ? undefined : versionOfEtag(q.ifMatch);
@@ -133,8 +135,9 @@ export class SeatmapLayouts {
       }
       const doc = await this.#complete(tx, st, q.body, withIds, at);
       if (lock) this.#enforceLock(at, st, lock, doc);
+      const focus = focusToSave(q.body.autoAssignFocus, doc, lock?.approved);
       const version = await tx.reserveVersion();
-      return { version, doc, rounds: st.rounds.map((r) => r.eventId), approvedBefore: st.production.saleApprovedAt !== null };
+      return { version, doc: focus ? { ...doc, autoAssignFocus: focus } : doc, rounds: st.rounds.map((r) => r.eventId), approvedBefore: st.production.saleApprovedAt !== null };
     });
     if (reserved === 'not-found') {
       this.#denied(q.productionId, q.who, 'save');

@@ -1,7 +1,6 @@
 // 자동 좌석 배정의 순수 규칙(docs/features/seat-hold.md §3 '자동 좌석 배정 모드', POL-035, FR-050, ADR-0043, BUILD_ORDER HOT-080).
 // 후보 목록 만들기·희망 조건 검사·멱등 지문만 둔다. 실제 비트 확인과 홀드는 auto-hold-lua.ts가 한 원자 연산으로 한다.
-// 후보의 선호 차례는 지금 판의 구역 차례·구역 안 거리 차례(앞쪽 우선)다. 파트너가 정한 선호 순서 칸은 판 파일에 아직 없어
-// 이 단계는 결정적 기본값을 쓴다(무대 중앙 기준은 시안 확정 뒤 그 칸을 더한다, POL-035).
+// 후보의 선호 차례는 판의 기준점(기본은 무대의 무게중심)에 가까운 차례다(좌석의 autoScore, ADR-0608 결정 4). 기준점이 없는 판은 구역 차례·구역 안 거리 차례다.
 import { createHash } from 'node:crypto';
 import { type HeldHold, MAX_SEATS, type SeatRef } from './hold.js';
 
@@ -129,13 +128,24 @@ export function autoConditionProblem(c: AutoCondition, tiers: ReadonlySet<string
   return undefined;
 }
 
-/** 좌석의 선호 차례: 구역 색인 → 구역 안 거리 → 색인(모두 오름차순). 같은 입력이면 늘 같은 답이다 */
-const byPreference = (a: SeatRef, b: SeatRef): number => a.sectionIndex - b.sectionIndex || a.seatOffset - b.seatOffset || a.index - b.index;
+/** 구역 색인 → 구역 안 거리 → 색인(모두 오름차순). 연석은 이 차례로 이어진 자리에서 찾는다 */
+const byPlace = (a: SeatRef, b: SeatRef): number => a.sectionIndex - b.sectionIndex || a.seatOffset - b.seatOffset || a.index - b.index;
+
+const scoreOfSeat = (s: SeatRef): number => s.autoScore ?? 0;
+const scoreOfBlock = (block: readonly SeatRef[]): number => block.reduce((n, s) => n + scoreOfSeat(s), 0) / block.length;
+const hasScores = (seats: readonly SeatRef[]): boolean => seats.every((s) => s.autoScore !== undefined);
+
+/** 점수가 낮은 차례로 바꾼다. 같으면 앞 차례를 지킨다. 견줄 때마다 셈하지 않게 점수를 먼저 구한다 */
+function sortByScore<T>(items: T[], scoreOf: (item: T) => number): void {
+  const scores = new Map(items.map((item) => [item, scoreOf(item)]));
+  items.sort((a, b) => scores.get(a)! - scores.get(b)!);
+}
 
 /**
  * 판매 대상 좌석들로 자동 배정 후보를 만든다.
  * - 1순위 연석 블록 → (분리 허용 시) 1순위 분리 후보 → 2순위 연석 블록 → (분리 허용 시) 2순위 분리 후보 차례다.
  * - 연석 블록은 같은 구역에서 구역 안 거리가 1씩 이어지고, 사이에 줄 바뀜이나 통로(gapBefore)가 없는 좌석들이다. 블록 시작을 한 칸씩 옮기며 만든다(찾는 쪽이 비트로 거른다).
+ * - 연석 블록의 차례는 그 좌석들의 점수 평균이 낮은 차례다. 같으면 구역·좌석 차례다. 점수가 없는 판은 구역·좌석 차례다.
  * - 분리 후보는 등급 좌석을 선호 차례로 32개씩 묶는다. 한 묶음에서 희망 매수만큼 빈 좌석을 고른다.
  * - 휠체어 조건이 참이면 휠체어석만, 거짓이면 휠체어석을 뺀다.
  * - 후보가 AUTO_CANDIDATE_MAX를 넘으면 앞에서 자른다(커서가 앞쪽만 돌고 뒤쪽은 수동 선택으로 간다).
@@ -152,13 +162,17 @@ export function autoCandidatesOf(seats: readonly SeatRef[], c: AutoCondition, ti
     if (list) list.push(s);
     else byTier.set(s.tierId, [s]);
   }
-  for (const list of byTier.values()) list.sort(byPreference);
+  for (const list of byTier.values()) list.sort(byPlace);
   const groups: AutoCandidateGroup[] = [];
   const addFull = (tier: string, result: AutoAssignResult): void => {
     const list = byTier.get(tier);
     if (!list || list.length < c.count) return;
+    const isScored = hasScores(list);
+    // 점수가 있으면 뒤쪽 구역에 더 좋은 자리가 있을 수 있어 끝까지 본 뒤 자른다
+    const enough = isScored ? Number.POSITIVE_INFINITY : AUTO_CANDIDATE_MAX - groups.length;
+    const blocks: SeatRef[][] = [];
     let start = 0;
-    while (start + c.count <= list.length && groups.length < AUTO_CANDIDATE_MAX) {
+    while (start + c.count <= list.length && blocks.length < enough) {
       const first = list[start]!;
       const block = [first];
       let ok = true;
@@ -172,14 +186,18 @@ export function autoCandidatesOf(seats: readonly SeatRef[], c: AutoCondition, ti
         block.push(next);
       }
       if (ok) {
-        groups.push({ assignResult: result, split: false, seats: block });
+        blocks.push(block);
         start += 1;
       }
     }
+    if (isScored) sortByScore(blocks, scoreOfBlock);
+    for (const seats of blocks.slice(0, AUTO_CANDIDATE_MAX - groups.length)) groups.push({ assignResult: result, split: false, seats });
   };
   const addSplit = (tier: string, result: AutoAssignResult): void => {
-    const list = byTier.get(tier);
-    if (!list || list.length < c.count) return;
+    const inPlace = byTier.get(tier);
+    if (!inPlace || inPlace.length < c.count) return;
+    const list = [...inPlace];
+    if (hasScores(list)) sortByScore(list, scoreOfSeat);
     for (let start = 0; start < list.length && groups.length < AUTO_CANDIDATE_MAX; start += AUTO_SPLIT_GROUP_MAX) {
       groups.push({ assignResult: result, split: true, seats: list.slice(start, start + AUTO_SPLIT_GROUP_MAX) });
     }

@@ -276,6 +276,9 @@ export const venue = pgTable(
     pendingLayout: jsonb('pending_layout'),
     /** TEMPLATE만. 파트너 템플릿 목록에 보이는지 */
     published: boolean('published').notNull().default(false),
+    /** 자동 배정이 먼저 주는 자리의 기준점(0150, ADR-0608 결정 4). 없으면 구역 차례대로 준다 */
+    autoFocusX: integer('auto_focus_x'),
+    autoFocusY: integer('auto_focus_y'),
   },
   (t) => [
     check('venue_kind_check', sql`${t.kind} in ('TEMPLATE', 'LAYOUT')`),

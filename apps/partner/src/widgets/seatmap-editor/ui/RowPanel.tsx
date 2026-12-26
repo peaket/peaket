@@ -37,6 +37,7 @@ export function RowPanel({ store, onMessage }: RowPanelProps) {
     }
     const s = store.getState();
     if (!s.exec(seatsCmd(s.doc, label, result.changes))) return;
+    onMessage('');
     const { doc: next } = store.getState();
     s.selectSeats(after.flatMap(({ sectionId, row }) => next.sections[sectionId]!.seats.filter((x) => x.row === row).map((x) => x.seatId)));
   };

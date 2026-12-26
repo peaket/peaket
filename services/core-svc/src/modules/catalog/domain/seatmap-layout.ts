@@ -1,6 +1,7 @@
 // 도메인 층: 공연용 배치본 저장의 규칙(docs/features/seat-hold.md §2·§10 '배치본 저장과 팬 좌석맵 파일', ADR-0260 결정 2~7·10, BUILD_ORDER HOT-240).
 // 색인 매기기(구역 차례대로 0부터 빈틈 없이), 등급·가격 등급 검사, 오픈 뒤 잠금 판정과 바뀐 갈래, 팬 좌석맵 파일(SeatMapColumns) 만들기, 라벨 기본값.
 // 순수 함수만 둔다. 계약 스키마 검사(SeatMapLayoutInput Zod)는 받는 층이 먼저 하고, 가져오기와 같은 검사(recheckLayout·countRaw)는 seatmap-import.ts를 쓴다.
+import { type OrderPoint, stageCenterOf } from '@peaket/validation/auto-order';
 import type { SeatMapWarning } from '@peaket/validation/seatmap-checks';
 import { createHash } from 'node:crypto';
 import { type CheckedLayout, type LayoutShape, SECTION_ID_KEY, SEATMAP_MAX_ISSUES, SEATMAP_TAG_MAX, type SeatmapIssue } from './seatmap-import.js';
@@ -84,10 +85,12 @@ export interface LayoutDoc {
   /** 보이는 순서 */
   priceTiers: PriceTier[];
   templateVenueId?: string;
+  /** 자동 배정이 먼저 주는 자리의 기준점(ADR-0608 결정 4). 없으면 무대가 없거나 이 칸이 생기기 전에 저장한 판이다 */
+  autoAssignFocus?: OrderPoint;
 }
 
 /** 저장 본문(계약 SeatMapLayoutInput을 지난 값). 색인은 비어 있을 수 있다 */
-export type LayoutInput = CheckedLayout & { priceTiers?: PriceTier[]; templateVenueId?: string; layoutVersion?: number };
+export type LayoutInput = CheckedLayout & { priceTiers?: PriceTier[]; templateVenueId?: string; layoutVersion?: number; autoAssignFocus?: OrderPoint };
 
 const issueList = () => {
   const issues: SeatmapIssue[] = [];
@@ -363,6 +366,22 @@ export function geometryChanges(approved: LayoutDoc, next: LayoutDoc): string[] 
   return [...out].sort();
 }
 
+/** 기준점이 캔버스 밖이면 422다. 다른 도형과 같은 기준이다 */
+export function focusIssues(layout: Pick<LayoutInput, 'canvas' | 'autoAssignFocus'>): SeatmapIssue[] {
+  const { issues, add } = issueList();
+  const focus = layout.autoAssignFocus;
+  if (focus && (focus.x < 0 || focus.y < 0 || focus.x > layout.canvas.width || focus.y > layout.canvas.height)) add('autoAssignFocus', 'OUT_OF_CANVAS');
+  return issues;
+}
+
+/**
+ * 저장할 기준점. 잠긴 배치는 승인된 판의 것을 그대로 쓴다: 파는 중에 배정 차례가 바뀌면 이어 찾던 자리가 어긋난다.
+ * 잠기지 않았으면 보낸 값이고, 없으면 무대의 무게중심이다
+ */
+export function focusToSave(sent: OrderPoint | undefined, doc: Pick<LayoutDoc, 'stage'>, locked: Pick<LayoutDoc, 'autoAssignFocus'> | undefined): OrderPoint | undefined {
+  return locked ? locked.autoAssignFocus : (sent ?? stageCenterOf(doc.stage));
+}
+
 /** 가격 등급이 같은가(차례·ID·이름·가격) */
 export const sameTiers = (a: readonly PriceTier[], b: readonly PriceTier[]): boolean => same(a.map((t) => [t.tierId, t.name, t.price]), b.map((t) => [t.tierId, t.name, t.price]));
 
@@ -370,6 +389,7 @@ export const sameTiers = (a: readonly PriceTier[], b: readonly PriceTier[]): boo
 export interface SeatMapLayoutView {
   layoutVersion: number;
   templateVenueId?: string;
+  autoAssignFocus?: OrderPoint;
   priceTiers: PriceTier[];
   fanFilePublished?: boolean;
   /** 저장 응답에서만: 업무 경고(W1~W3·겹침·도형 밖, ADR-0264 결정 15) */
@@ -386,6 +406,7 @@ export function layoutView(doc: LayoutDoc, version: number, extra: { fanFilePubl
     layoutVersion: version,
     ...(doc.templateVenueId !== undefined ? { templateVenueId: doc.templateVenueId } : {}),
     priceTiers: doc.priceTiers.map((t) => ({ tierId: t.tierId, name: t.name, price: t.price })),
+    ...(doc.autoAssignFocus !== undefined ? { autoAssignFocus: doc.autoAssignFocus } : {}),
     ...(extra.fanFilePublished !== undefined ? { fanFilePublished: extra.fanFilePublished } : {}),
     ...(extra.warnings !== undefined ? { warnings: extra.warnings } : {}),
     geometryLocked: extra.geometryLocked,
@@ -400,5 +421,5 @@ export function docFromJson(v: unknown): LayoutDoc {
   const d = v as Partial<LayoutDoc> | null;
   if (!d || typeof d !== 'object' || !d.canvas || !Array.isArray(d.sections) || !Array.isArray(d.priceTiers) || !Array.isArray(d.stage)) throw new Error('대기 판 배치 문서의 모양이 틀렸다');
   const t = str(d.templateVenueId);
-  return { canvas: d.canvas, stage: d.stage, sections: d.sections, priceTiers: d.priceTiers, ...(t !== undefined ? { templateVenueId: t } : {}) };
+  return { canvas: d.canvas, stage: d.stage, sections: d.sections, priceTiers: d.priceTiers, ...(t !== undefined ? { templateVenueId: t } : {}), ...(d.autoAssignFocus !== undefined ? { autoAssignFocus: d.autoAssignFocus } : {}) };
 }

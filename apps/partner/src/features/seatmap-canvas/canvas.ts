@@ -41,6 +41,7 @@ export interface CanvasState {
   trace: Trace | null;
   traceImage: ImageBitmap | null;
   tracePoints: readonly Pt[];
+  autoOrder: ReadonlyMap<string, number> | null;
 }
 
 export interface RectParams {
@@ -65,6 +66,8 @@ export interface CanvasHost {
     arcPoints(a: Arc): Pt[];
     bbox(pts: readonly Pt[]): { minX: number; minY: number; maxX: number; maxY: number };
     centroid(pts: readonly Pt[]): Pt;
+    /** 자동 배정 기준점. 무대도 없고 옮기지도 않았으면 undefined */
+    focusOf(doc: EditorDoc): { x: number; y: number } | undefined;
     snapBox(box: { minX: number; minY: number; maxX: number; maxY: number }, lines: { xs: number[]; ys: number[] }, threshold: number, grid: boolean): { dx: number; dy: number; guideX?: number; guideY?: number };
     guideLines(others: readonly (readonly Pt[])[]): { xs: number[]; ys: number[] };
     snapGrid(v: number): number;
@@ -95,6 +98,7 @@ export interface CanvasHost {
     /** 밑그림을 손잡이로 옮기거나 키우거나 돌렸다 */
     placeTrace(p: Pick<Trace, 'x' | 'y' | 'width' | 'height' | 'rotation'>): void;
     addTracePoint(p: Pt): void;
+    moveFocus(x: number, y: number): void;
   };
   /** 배율이 바뀔 때(도구 막대의 확대 비율) */
   onView?(scale: number): void;
@@ -128,6 +132,9 @@ const COLORS = {
   handle: '#2563eb',
   text: '#111827',
 };
+
+/** 자동 배정이 먼저 주는 차례의 색(진할수록 먼저). 칸의 설명 글도 같은 색을 쓴다 */
+export const ORDER_COLORS = ['#1e3a8a', '#2563eb', '#60a5fa', '#a5c8f5', '#d4dbe6'] as const;
 
 export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): CanvasHandle {
   const stage = new Konva.Stage({ container: el, width: Math.max(1, el.clientWidth), height: Math.max(1, el.clientHeight) });
@@ -369,6 +376,14 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   const isRect = (s: Shape | undefined) => s !== undefined && s.kind === 'RECT' && host.geo.isRectLike(s.points);
 
   // ---------- 좌석 층 ----------
+  function drawOrder(ctx: CanvasRenderingContext2D, seats: readonly { seatId: string; x: number; y: number }[], order: ReadonlyMap<string, number>, r: number) {
+    ORDER_COLORS.forEach((color, level) => {
+      ctx.beginPath();
+      for (const x of seats) if (order.get(x.seatId) === level) ctx.rect(x.x - r, x.y - r, 2 * r, 2 * r);
+      ctx.fillStyle = color;
+      ctx.fill();
+    });
+  }
   let seatDrag: Pt | null = null;
   function drawSeats(ctx: CanvasRenderingContext2D, id: string) {
     const s = ownSection(id);
@@ -376,6 +391,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     // 화면에서 너무 작아지면 반지름을 최소 픽셀만큼 키우고, 3px보다 작으면 원 대신 사각형으로 그린다(작은 원은 뭉개진다)
     const r = Math.max(SEAT_R, SEAT_MIN_PX / scale);
     const small = r * scale < 3;
+    if (st.autoOrder) return drawOrder(ctx, s.seats, st.autoOrder, r);
     const groups: Record<string, Pt[]> = { seat: [], wheel: [], off: [], mine: [] };
     for (const x of s.seats) {
       const mine = st.seatSel.has(x.seatId);
@@ -419,6 +435,26 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   const traceTransformer = new Transformer({ keepRatio: true, flipEnabled: false, ignoreStroke: true, anchorSize: 10, enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'] });
   const traceMarks = new Konva.Group({ listening: false });
   uiLayer.add(traceProxy, traceTransformer, traceMarks);
+  /** 자동 배정 기준점: 열십자와 동그라미. 차례를 보는 동안에만 보이고 끌어서 옮긴다 */
+  const focusMark = new Konva.Group({ draggable: true, visible: false, name: 'focus' });
+  focusMark.add(new Circle({ radius: 9, stroke: COLORS.guide, strokeWidth: 2, fill: 'rgba(255,255,255,0.7)' }), new Line({ points: [-14, 0, 14, 0], stroke: COLORS.guide, strokeWidth: 2 }), new Line({ points: [0, -14, 0, 14], stroke: COLORS.guide, strokeWidth: 2 }));
+  focusMark.on('mousedown touchstart', (e) => {
+    e.cancelBubble = true;
+  });
+  focusMark.on('dragend', () => {
+    host.actions.moveFocus(focusMark.x(), focusMark.y());
+    syncFocus();
+  });
+  uiLayer.add(focusMark);
+  function syncFocus() {
+    const focus = st.autoOrder && st.step === 1 ? host.geo.focusOf(st.doc) : undefined;
+    focusMark.visible(focus !== undefined);
+    if (focus) focusMark.position(focus);
+    focusMark.scale({ x: 1 / scale, y: 1 / scale });
+    focusMark.draggable(!noEdit());
+    focusMark.moveToTop();
+    uiLayer.batchDraw();
+  }
   const tracePlace = () => ({ x: traceProxy.x(), y: traceProxy.y(), width: traceProxy.width() * traceProxy.scaleX(), height: traceProxy.height() * traceProxy.scaleY(), rotation: traceProxy.rotation() });
   traceProxy.on('dragmove transform', () => {
     traceNode.setAttrs({ ...tracePlace(), image: traceNode.image() });
@@ -595,6 +631,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     styleNodes();
     syncUi();
     syncTraceTools();
+    syncFocus();
     stage.batchDraw();
     host.onView?.(scale);
   }
@@ -819,7 +856,8 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     stage.container().style.cursor = next.step === 1 && next.tool !== 'select' ? 'crosshair' : next.step === 3 && next.tool === 'insertSeat' ? 'copy' : 'default';
     layoutLayer.batchDraw();
     // 좌석 수만 개를 다시 그리는 것은 좌석이나 고른 좌석이 바뀐 때만이다
-    if (next.doc !== prev.doc || next.seatSel !== prev.seatSel || next.ghost !== prev.ghost) seatLayer.batchDraw();
+    if (next.doc !== prev.doc || next.seatSel !== prev.seatSel || next.ghost !== prev.ghost || next.autoOrder !== prev.autoOrder) seatLayer.batchDraw();
+    if (next.doc !== prev.doc || next.autoOrder !== prev.autoOrder || next.step !== prev.step || next.locked !== prev.locked || next.saving !== prev.saving) syncFocus();
   });
 
   const ro = new ResizeObserver(() => {

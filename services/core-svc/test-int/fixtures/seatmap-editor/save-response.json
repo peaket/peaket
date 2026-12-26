@@ -17,7 +17,12 @@
       "price": 70000
     }
   ],
+  "autoAssignFocus": {
+    "x": 4000,
+    "y": 500
+  },
   "fanFilePublished": true,
+  "warnings": [],
   "geometryLocked": false,
   "canvas": {
     "width": 8000,
@@ -1042,6 +1047,5 @@
         }
       ]
     }
-  ],
-  "warnings": []
+  ]
 }
