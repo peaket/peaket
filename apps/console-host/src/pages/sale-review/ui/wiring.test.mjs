@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const page = read('./ConnectedPage.tsx');
+const page = pageSource(new URL('../', import.meta.url));
 /** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
 const queries = read('../model/sale-review-queries.ts') + read('../../../shared/api/sale-reviews-query.ts');
 const model = read('../model/sale-review.ts');
