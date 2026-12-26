@@ -22,7 +22,7 @@ export interface SellerDecisionErrors {
 
 /**
  * 판매자 정보 변경 검토의 초안. 어느 파트너의 어느 요청을 어떤 결정으로 처리 중인지 함께 묶는다.
- * 파트너를 바꾸면 이전 파트너의 결정·사유 범주·사유·오류·요청 ID를 버린다(다른 파트너 요청에 섞이지 않게).
+ * 파트너를 바꾸면 화면이 작업대를 새로 열어 통째로 버린다(다른 파트너 요청에 섞이지 않게, ui/PromoterWorkspace).
  */
 export interface SellerReviewDraft {
   promoterId: string | null;
@@ -38,12 +38,6 @@ export interface SellerReviewDraft {
 }
 
 export const EMPTY_SELLER_REVIEW: SellerReviewDraft = { promoterId: null, requestId: null, decision: null, category: null, reason: '', error: null, fieldErrors: {}, busy: false };
-
-/** 파트너 선택이 바뀌면 이전 검토를 버린다. 같은 파트너를 다시 고르면(새로 고침) 입력하던 사유를 지킨다. */
-export function switchSellerReview(prev: SellerReviewDraft, promoterId: string | null): SellerReviewDraft {
-  if (promoterId === prev.promoterId) return prev;
-  return { ...EMPTY_SELLER_REVIEW };
-}
 
 /** 승인·반려 단추를 눌렀을 때: 지금 상세의 요청 ID를 그 파트너에 묶고, 이전 범주·사유·오류를 지운다. */
 export function beginSellerReview(promoterId: string, requestId: string, decision: SellerReviewDecision): SellerReviewDraft {

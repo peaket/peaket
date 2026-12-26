@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
 const queries = read('../model/promoter-queries.ts') + read('../../../shared/api/promoters-query.ts') + read('../../../shared/api/ops-read.ts');
 
 test('SCR065_계약_탭은_목록·상세·계약_이력_변경_요청을_실제_API로_부른다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   for (const name of ['ensureConsoleApi', 'opsApiAvailable', 'listOpsPromoters', 'getOpsPromoter', 'listOpsPromoterContractTerms', 'createOpsPromoterContractTermChange', 'createOpsPromoter']) {
     assert.match(src + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
@@ -17,7 +18,7 @@ test('SCR065_계약_탭은_목록·상세·계약_이력_변경_요청을_실제
     assert.match(src, new RegExp(`useQuery\\(\\{ \\.\\.\\.${query}\\(`), `${query}로 읽지 않는다`);
   }
   assert.match(src, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
-  assert.match(src, /type Tab = 'contract' \| 'seller' \| 'pg'/);
+  assert.match(src, /type PromoterTab = 'contract' \| 'seller' \| 'pg'/);
   for (const label of ['계약', '판매자 정보', '결제사 등록', '변경 이력', '계약 조건 변경 요청']) {
     assert.ok(src.includes(label), `${label} 화면 요소가 없다`);
   }
@@ -29,7 +30,7 @@ test('SCR065_계약_탭은_목록·상세·계약_이력_변경_요청을_실제
 });
 
 test('SCR065_판매자_정보_탭은_있는_칸만_보여_주고_없는_칸은_받지_않음으로_둔다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   assert.match(src, /tab === 'seller'/);
   assert.match(src, /detail\.seller/);
   for (const field of ['legalName', 'representative', 'businessRegNo', 'mailOrderReportNo', 'address', 'phone', 'email']) {
@@ -40,15 +41,15 @@ test('SCR065_판매자_정보_탭은_있는_칸만_보여_주고_없는_칸은_�
 });
 
 test('F-07-9_T1-08_판매자_정보_변경_검토는_목록·현재값_대비·승인_반려_사유를_실제_API로_보낸다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   for (const label of ['판매자 정보 변경 검토', '검토 중인 변경 요청', '지금 값', '바꿀 값', '승인', '반려', '사유', '판매자 정보를 불러오는 중…', '검토할 판매자 정보 변경 요청이 없습니다.']) {
     assert.ok(src.includes(label), `${label} 화면 요소가 없다`);
   }
   assert.match(src, /pendingSellerChange/);
-  assert.match(src, /sellerChangeRows\(detail\.seller, detail\.pendingSellerChange\.changes\)/);
+  assert.match(src, /seller=\{detail\.seller\} request=\{detail\.pendingSellerChange\}[\s\S]*sellerChangeRows\(seller, request\.changes\)/);
   assert.match(src, /createOpsPromoterSellerProfileChangeDecision/);
   assert.match(src, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
-  assert.match(src, /decisionLabel\(reviewDecision\)/);
+  assert.match(src, /decisionLabel\(decision\)/);
   assert.match(src, /validateSellerDecision\(/);
   assert.match(src, /sellerReviewProblemMessage\(e\)/);
   assert.match(src, /maxLength=\{500\}/);
@@ -58,7 +59,7 @@ test('F-07-9_T1-08_판매자_정보_변경_검토는_목록·현재값_대비·�
 
 // 반려일 때만 그리는지, 고른 값이 본문에 실리는지는 화면을 실제로 누르는 tools/web-checks/reflow/console-seller-review.spec.mjs가 본다
 test('J-T45 ⑧ 사유 범주는 정해 둔 목록에서 고르고 내부 사유 위에 있으며, 글은 파트너에게 보이지 않는다고 적는다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   // 칸 이름은 d5 §7.13
   const categoryAt = src.indexOf('사유 범주(파트너에게 보입니다)');
   const reasonAt = src.indexOf('내부 사유(파트너에게 보이지 않습니다)');
@@ -68,10 +69,10 @@ test('J-T45 ⑧ 사유 범주는 정해 둔 목록에서 고르고 내부 사유
 });
 
 test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·viewer는_비활성_이유가_보인다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   assert.match(src, /canDecideSellerChange\(role\)/);
-  assert.match(src, /disabled=\{!canDecide \|\| reviewBusy\}/);
-  assert.match(src, /aria-disabled=\{!canDecide \|\| reviewBusy\}/);
+  assert.match(src, /const isLocked = !canDecide \|\| review\.draft\.busy/);
+  assert.equal((src.match(/ disabled=\{isLocked\}\s+aria-disabled=\{isLocked\}\s+onClick=\{\(\) => review\.begin\('(APPLIED|REJECTED)'\)\}/g) ?? []).length, 2);
   assert.match(src, /판매자 정보 검토는 operator·commander만 할 수 있습니다\. CS는 읽기만 합니다\./);
   // 360(휴대폰)에서 두 열이 12열로 펴진다(콘솔 반응형).
   assert.match(src, /const listSpan = layout === 'phone' \? 'span-12' : 'span-5'/);
@@ -79,7 +80,7 @@ test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·view
 });
 
 test('SCR065_결제사_등록_탭은_모르는_상태를_등록_전이라고_적지_않는다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   assert.match(src, /tab === 'pg'/);
   // 이 경로의 등록 값은 서버가 늘 빈 값으로 준다. 판매 승인 화면에서 '등록됨'인 파트너를 여기서 '등록 전'이라고 적지 않는다
   assert.match(src, /등록 상태를 이 화면에 아직 연결하지 않았습니다/);
@@ -90,14 +91,14 @@ test('SCR065_결제사_등록_탭은_모르는_상태를_등록_전이라고_적
 });
 
 test('SCR065_viewer는_화면에_들어올_수_없고_CS는_읽기_전용이다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   assert.match(src, /const ACCESS: Record<ConsoleRole, boolean> = \{ viewer: false, operator: true, commander: true, cs_agent: true, cs_lead: true \}/);
   assert.match(src, /if \(!ACCESS\[role\]\) return <NoAccess/);
   assert.match(src, /const canWrite = role === 'operator' \|\| role === 'commander'/);
   assert.match(src, /\{canWrite \?/);
-  assert.match(src, /\{createOpen && canWrite \?/);
-  assert.match(src, /\{changeOpen && canWrite && !pending \?/);
-  assert.match(src, /disabled=\{!!pending\}/);
+  assert.match(src, /<PromoterCreatePanel isOpen=\{isCreateOpen && canWrite\}/);
+  assert.match(src, /\{change\.isOpen && canWrite && !isPending \?/);
+  assert.match(src, /const isPending = Boolean\(detail\.pendingContractApprovalId\)[\s\S]*disabled=\{isPending\}/);
 });
 
 test('SCR065_오류_문구는_409·422·503을_구분하고_서버_원문을_그대로_보이지_않는다', () => {
@@ -116,7 +117,7 @@ test('SCR065_오류_문구는_409·422·503을_구분하고_서버_원문을_그
 });
 
 test('SCR065_RV-03_계약_변경_요청은_멱등_키를_보낸다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   assert.match(src, /crypto\.randomUUID\(\)/, '멱등 키를 만들지 않는다');
   const at = src.indexOf('createOpsPromoterContractTermChange(');
   assert.ok(at >= 0, 'createOpsPromoterContractTermChange 호출이 없다');
@@ -126,23 +127,22 @@ test('SCR065_RV-03_계약_변경_요청은_멱등_키를_보낸다', () => {
 });
 
 test('F-07-9 T2-12_파트너를_바꾸면_이전_상세·검토를_버리고_늦게_온_응답으로_덮지_않는다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = pageSource(new URL('../', import.meta.url));
   // 상세와 계약 이력은 파트너 ID를 키로 하는 질의라 앞 파트너의 값이나 늦게 온 답이 새 파트너의 자리에 오지 않는다(동작은 connected-notice.test.mjs).
-  assert.match(src, /useQuery\(\{ \.\.\.promoterDetailQuery\(selectedId \?\? ''\)/);
-  assert.match(src, /const detail = detailRead\.data \?\? null;/);
+  assert.match(src, /useQuery\(\{ \.\.\.promoterDetailQuery\(promoterId\)/);
+  assert.match(src, /const detail = detailRead\.data;/);
   assert.match(queries, /params: \{ promoterId \}/);
   assert.doesNotMatch(src + queries, /placeholderData|keepPreviousData/, '앞 파트너의 값을 새 파트너의 자리에 남긴다');
-  // selectedId가 바뀌는 효과가 검토를 비운다.
-  assert.match(src, /setReview\(\(prev\) => switchSellerReview\(prev, selectedId\)\);[\s\S]{0,400}\}, \[selectedId\]\);/);
+  // 파트너마다 작업대를 새로 열어 검토와 계약 변경의 초안을 버린다(동작은 partner-switch.test.mjs).
+  assert.match(src, /<PromoterWorkspace\s+key=\{selectedId\}\s+promoterId=\{selectedId\}/);
   // 승인·반려는 지금 상세의 요청 ID를 그 파트너에 묶고, 결정 호출은 묶인 대상일 때만 보낸다.
-  assert.match(src, /const requestId = detail\.pendingSellerChange\?\.requestId;/);
-  assert.match(src, /setReview\(beginSellerReview\(selectedId, requestId, 'APPLIED'\)\)/);
-  assert.match(src, /setReview\(beginSellerReview\(selectedId, requestId, 'REJECTED'\)\)/);
-  assert.match(src, /reviewTargets\(review, selectedId, requestId\)/);
-  assert.match(src, /reviewTargets\(review, selectedId, reviewRequestId\)/);
-  assert.match(src, /setReview\(EMPTY_SELLER_REVIEW\)/);
-  // 늦게 온 상세·결정 응답이 다른 파트너 화면을 덮지 않는다.
-  assert.ok((src.match(/if \(selectedRef\.current !== selectedId\) return;/g) ?? []).length >= 3, '늦은 응답을 거르지 않는다');
+  assert.match(src, /requestId: detail\?\.pendingSellerChange\?\.requestId \?\? null/);
+  assert.match(src, /if \(requestId\) setDraft\(beginSellerReview\(promoterId, requestId, next\)\)/);
+  assert.match(src, /if \(!reviewTargets\(draft, promoterId, requestId\)\) \{\s+setDraft\(EMPTY_SELLER_REVIEW\);\s+return;/);
+  assert.match(src, /openDecision: reviewTargets\(draft, promoterId, requestId\) \? decision : null/);
+  // 늦게 온 상세·결정 응답이 다른 파트너 화면에 알리지 않는다.
+  assert.match(src, /isSelected: \(promoterId: string\) => selectedRef\.current === promoterId/);
+  assert.ok((src.match(/if \(!isSelected\(promoterId\)\) return;/g) ?? []).length >= 3, '늦은 응답을 거르지 않는다');
 });
 
 test('SCR065_실제_경로는_연결_화면을_쓰고_디자인_보드는_미리보기에만_남긴다', () => {

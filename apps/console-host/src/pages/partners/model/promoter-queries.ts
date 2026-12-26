@@ -3,7 +3,7 @@
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import type { SellerChangeSummary } from '@peaket/api-client/model';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { readOps } from '@/shared/api/ops-read';
 import { promotersChanged } from '@/shared/api/promoters-query';
 import type { GuaranteeKind } from './contracts';
@@ -46,6 +46,8 @@ export const contractTermsQuery = (promoterId: string) =>
     select: (page) => page.items ?? [],
     ...FRESHNESS.decision,
   });
+
+export type ContractTermsRead = UseQueryResult<ContractPeriod[]>;
 
 /** 파트너사 하나가 바뀌었다(계약 변경 요청 등). 상세·이력과 목록의 '승인 대기' 표시를 다시 읽는다 */
 export async function promoterChanged(client: QueryClient, promoterId: string): Promise<void> {

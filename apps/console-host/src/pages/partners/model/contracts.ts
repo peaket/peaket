@@ -19,6 +19,42 @@ export function parseBp(text: string): number | undefined {
   return Math.round(n * 100);
 }
 
+/** 계약 조건 변경 요청의 입력. 빈 칸은 바꾸지 않는다 */
+export interface ContractChangeDraft {
+  rate: string;
+  guarantee: string;
+  kind: GuaranteeKind | '';
+  reason: string;
+}
+
+export const EMPTY_CONTRACT_CHANGE: ContractChangeDraft = { rate: '', guarantee: '', kind: '', reason: '' };
+
+export interface ContractChangeBody {
+  commissionRateBp?: number;
+  guaranteeRateBp?: number;
+  guaranteeKind?: GuaranteeKind;
+  reason: string;
+}
+
+/** 입력을 확인해 보낼 본문으로. 틀리면 첫 까닭을 준다 */
+export function contractChangeOf({ rate, guarantee, kind, reason }: ContractChangeDraft): { ok: true; body: ContractChangeBody } | { ok: false; reason: string } {
+  const commissionRateBp = parseBp(rate);
+  const guaranteeRateBp = parseBp(guarantee);
+  if (rate.trim() && commissionRateBp === undefined) return { ok: false, reason: '수수료율은 0~100%로 적어 주세요.' };
+  if (guarantee.trim() && guaranteeRateBp === undefined) return { ok: false, reason: '보증 비율은 0~100%로 적어 주세요.' };
+  if (!rate.trim() && !guarantee.trim() && !kind) return { ok: false, reason: '바꿀 칸을 하나 이상 골라 주세요.' };
+  if (!reason.trim()) return { ok: false, reason: '변경 사유를 적어 주세요.' };
+  return {
+    ok: true,
+    body: {
+      ...(commissionRateBp !== undefined ? { commissionRateBp } : {}),
+      ...(guaranteeRateBp !== undefined ? { guaranteeRateBp } : {}),
+      ...(kind ? { guaranteeKind: kind } : {}),
+      reason: reason.trim(),
+    },
+  };
+}
+
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
 const kstTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 
