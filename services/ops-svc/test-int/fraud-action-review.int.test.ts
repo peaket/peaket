@@ -8,7 +8,8 @@ import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleFraudApprovalStore, DrizzleFraudRestrictions, DrizzleInvestigationStore, FraudActions } from '../src/modules/investigations/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
-const NOW = Date.parse('2026-11-25T00:00:00.000Z');
+// 제품 질의는 끝난 제한을 DB의 now()로 거른다. 날짜를 박아 두면 30일 뒤부터 실패하므로 오늘 0시(UTC)를 쓴다
+const NOW = new Date().setUTCHours(0, 0, 0, 0);
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const uuid = () => randomUUID();
