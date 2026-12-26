@@ -8,7 +8,7 @@
 import { safeNext } from '../../shared/lib/safe-next.ts';
 import { refreshOnce, type RefreshResult } from '../../shared/lib/token-refresh.ts';
 import type { VerifyOutcome } from './model.ts';
-import { RETURN_STORAGE_KEY } from './keys.ts';
+import { RETURN_STORAGE_KEY } from '../../shared/config/verify-return.ts';
 
 /** 페이지 이동으로 돌아온 건 ID와 남긴 시각(탭 세션 저장소, docs/frontend.md §3.12) */
 export { RETURN_STORAGE_KEY };

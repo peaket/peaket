@@ -19,17 +19,10 @@ import { WebShellModal } from '@peaket/ds/WebShell';
 import { BANKS } from '@/entities/account';
 import { withdrawFraudHoldText } from '@/entities/appeal';
 import { formatWon } from '@/entities/production';
-import { afterWithdraw, browserWithdrawApi, type FraudHold, leaveForReauth, linkedProvidersQuietly, type Provider as WithdrawProvider, reauthFailureText, submitReauthForm, tabStore, untilText } from '@/features/account-withdraw';
-import {
-  browserDevicesApi,
-  type DeviceRow,
-  endResultText,
-  leaveForDeviceReauth,
-  type LogoutScope,
-  otherLoginsOf,
-  type PendingLogout,
-  toDeviceSessions,
-} from '@/features/device-sessions';
+import { afterWithdraw, type FraudHold, leaveForReauth, linkedProvidersQuietly, type Provider as WithdrawProvider, reauthFailureText, untilText } from '@/features/account-withdraw';
+import { browserWithdrawApi, submitReauthForm, tabStore } from '@/features/account-withdraw/browser';
+import { type DeviceRow, endResultText, leaveForDeviceReauth, type LogoutScope, otherLoginsOf, type PendingLogout, toDeviceSessions } from '@/features/device-sessions';
+import { browserDevicesApi } from '@/features/device-sessions/browser';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { useToast } from '@/shared/ui/toast';
 import { PROVIDER_INFO, type LiveWithdrawQuote, type WithdrawQuote } from '../model/account';

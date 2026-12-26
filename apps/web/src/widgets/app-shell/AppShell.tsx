@@ -22,7 +22,7 @@ import {
 } from '@peaket/ds/WebShell';
 import { shellUserOf, useFanSession, type MeSummary } from '@/entities/me';
 // 셸 묶음에는 작은 로더만 든다(월렛 등록이 있을 때만 토스트 모듈을 늦게 불러온다, HOT-390)
-import { WalletUpdateLoader } from '@/features/wallet-device-key/ui/WalletUpdateLoader';
+import { WalletUpdateLoader } from './WalletUpdateLoader';
 import { GENRES, searchHref } from '@/shared/config/genres';
 import { LOCALE_HOMES } from '@/shared/i18n/locale-cookie';
 import { useLocale } from '@/shared/i18n/jsx/host';

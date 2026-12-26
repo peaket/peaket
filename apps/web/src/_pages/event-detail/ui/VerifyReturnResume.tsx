@@ -5,7 +5,7 @@
 // 본인확인 전인 로그인한 팬이면 버튼들의 흐름이 읽으므로 여기서는 읽지 않는다.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useFanSession } from '@/entities/me';
-import { RETURN_STORAGE_KEY } from '@/features/identity-verify/keys';
+import { RETURN_STORAGE_KEY } from '@/shared/config/verify-return';
 import { useRoundLoginHref } from './round-context';
 
 const VerifyFlowProvider = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.VerifyFlowProvider })));

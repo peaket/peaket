@@ -1,5 +1,5 @@
 // 결제 시도·결제창 흐름(SCR-011, docs/frontend.md §5.3, BUILD_ORDER HOT-358). 화면(React)과 떼어 가짜 API·결제창으로 시험한다.
-import { attemptKeyStorageKey, attemptOf, attemptOutcome, attemptStorageKey, nextAttemptKey, readAttemptKey, type AttemptKeyRecord, type AttemptOutcome, type PayMethod, type PaymentAttempt } from './payment-attempt';
+import { attemptKeyStorageKey, attemptOf, attemptOutcome, attemptStorageKey, nextAttemptKey, readAttemptKey, type AttemptKeyRecord, type AttemptOutcome, type PayMethod, type PaymentAttempt } from '../../../entities/payment-attempt/index.ts';
 import type { PaymentWindow } from '../windows';
 
 export type AttemptProblem = { status?: number; type?: string; extensions?: Record<string, unknown>; retryAfterSeconds?: number } | { keyLost: 'ended' | 'storage' };

@@ -1,5 +1,5 @@
 'use client';
-import { attemptStorageKey } from '../../checkout/model/payment-attempt';
+import { attemptStorageKey } from '@/entities/payment-attempt';
 // SCR-011 결제창 복귀(캐시 셸, 쿠키 없는 첫 요청, docs/frontend.md §5.3 '복귀 화면', ADR-0229). 스크립트가 주소의 결제 값을 읽고 바로 지운 뒤
 // 서명한 결제 접수를 보낸다. 접수를 보낸 사실과 멱등 키는 탭 저장소에 둬 새로고침하면 결과 확인으로 바로 간다. 결제사 값은 저장하지 않는다.
 import { useEffect, useRef, useState } from 'react';

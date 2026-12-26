@@ -29,7 +29,7 @@ import {
   withRect,
 } from '../../model/shapes';
 import { addShapeCmd, type EditorStore, seatsCmd, updateSectionCmd, updateStageCmd } from '../../model/store';
-import { sectionOf, type Shape } from '../../model/types';
+import { sectionOf, type Shape } from '@/entities/seatmap';
 
 export function canvasHost(store: EditorStore, onView: (scale: number) => void, notify: (text: string) => void): CanvasHost {
   let index: { rev: number; ix: SeatIndex | null } | null = null;

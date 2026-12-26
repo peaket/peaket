@@ -458,7 +458,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
       const [{ createBooking, readWish }, api, { createBehaviorTracker, listenBehavior }, { startPurchasePresence }] = await Promise.all([
         import('../model/booking-runtime'),
         import('@/shared/api'),
-        import('@/features/behavior-summary/tracker'),
+        import('@/entities/behavior-summary/tracker'),
         import('@/features/purchase-session/presence'),
       ]);
       // 행동 요약은 좌석맵을 처음 그린 때부터 잰다(좌표·본 좌석은 남기지 않는다, ADR-0171 결정 4). 첫 직접 선택 홀드에만 싣는다

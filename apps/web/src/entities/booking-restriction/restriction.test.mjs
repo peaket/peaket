@@ -1,8 +1,8 @@
 // 예매 제한(ADR-0213 결정 2·3, BUILD_ORDER HOT-344): 공연 상세 ⑦의 글·소명 링크와, 회원일 때 한 번 받는 가게
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { restrictionCta, toRestriction } from './restriction-model.ts';
-import { createRestrictionStore } from './restriction-store.ts';
+import { restrictionCta, toRestriction } from './model.ts';
+import { createRestrictionStore } from './store.ts';
 
 const NOW = Date.parse('2026-10-25T03:00:00Z'); // 10/25 12:00 KST
 const appeal = (id) => `/my/appeals/${id}`;
@@ -92,7 +92,7 @@ test('SCR-002 예매 제한 가게: 다시 받기(페이지 보관에서 돌아�
 });
 
 test('SCR-002 예매 제한 차례: 회원이고 살 수 있는 때(오픈 전·로비·대기열)만 덮는다, 판매 종료·취소는 그대로', async () => {
-  const { restrictionGate } = await import('./restriction-model.ts');
+  const { restrictionGate } = await import('./model.ts');
   const member = { status: 'member', me: { signupCompleted: false, verified: false } };
   const active = { status: 'active', restrictionId: 'rst-1', reasonCode: null };
   for (const phase of ['closed', 'pending', 'notYet', 'lobby', 'fifo', 'queue']) {
@@ -105,7 +105,7 @@ test('SCR-002 예매 제한 차례: 회원이고 살 수 있는 때(오픈 전·
 });
 
 test('SCR-002 예매 제한 받는 중(리뷰 중간): 들어갈 수 있는 때(로비 차례 기다림·로비·대기열)만 뼈대, 로비 열리기 전·선착순 오픈 전은 지금 버튼을 둔다', async () => {
-  const { restrictionGate } = await import('./restriction-model.ts');
+  const { restrictionGate } = await import('./model.ts');
   const member = { status: 'member', me: { signupCompleted: true, verified: true } };
   for (const r of [{ status: 'loading' }, { status: 'idle' }]) {
     for (const phase of ['notYet', 'lobby', 'queue']) assert.equal(restrictionGate(phase, member, r, NOW), 'loading', phase);
@@ -114,7 +114,7 @@ test('SCR-002 예매 제한 받는 중(리뷰 중간): 들어갈 수 있는 때(
 });
 
 test('SCR-002 예매 제한이 끝났으면(endsAt 지남, 리뷰 중간) 덮지 않는다: 오픈 시각에 다시 고를 때 [예매하기]가 돌아온다', async () => {
-  const { restrictionGate, restrictionCta } = await import('./restriction-model.ts');
+  const { restrictionGate, restrictionCta } = await import('./model.ts');
   const member = { status: 'member', me: { signupCompleted: true, verified: true } };
   const r = toRestriction({ status: 'ACTIVE', restrictionId: 'rst-1', endsAt: '2026-10-25T10:00:00Z', appealDueAt: '2026-10-24T00:00:00Z' });
   const before = Date.parse('2026-10-25T09:30:00Z');

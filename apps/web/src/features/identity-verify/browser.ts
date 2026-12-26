@@ -6,6 +6,8 @@ import { loginHrefAfterRefresh, staffLoginHrefAfterRefresh } from '@/shared/lib/
 import { sleep } from '@/shared/lib/sleep';
 import { type AgencyWindow, type CallerEnv, type ChannelLike, createVerifyApi, type ReturnEnv, type StorageLike, VERIFY_CHANNEL, type VerifyApi } from './flow';
 
+export { runReturnFlow } from './flow';
+
 /**
  * 실제 흐름인가. 운영 빌드는 늘 실제 흐름이다(API 출처를 주지 않으면 운영 기본값). 시험 창이 운영에 나가 가짜 '완료'를 보이지 않게 한다.
  * 개발 서버(next dev)에서 NEXT_PUBLIC_API_ORIGIN을 주지 않았을 때만 d5 §5.6 '시연 흉내 방법'의 시험 창을 연다(새 맥락 리뷰)

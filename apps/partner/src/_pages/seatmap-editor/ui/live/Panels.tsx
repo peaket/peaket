@@ -10,7 +10,7 @@ import { FILL_DEFAULTS, fillRuleErrors } from '../../model/fill';
 import { addTier, canRemoveTier, moveTier, removeTier, tierErrors, TIERS_MAX, updateTier } from '../../model/price-tiers';
 import { patchSeats } from '../../model/refine';
 import { arcProblem, isRectLike, moveVertex, rectParams, withArc, withRect } from '../../model/shapes';
-import { type FillRule, sectionOf, type Shape } from '../../model/types';
+import { type FillRule, sectionOf, type Shape } from '@/entities/seatmap';
 import { NumField, Radio, TextField } from './fields';
 import { applyFill, type FillPreview, jobError, previewFill } from './controller';
 

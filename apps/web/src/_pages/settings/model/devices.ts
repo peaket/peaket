@@ -1,7 +1,7 @@
 // SCR-017 ② 로그인한 기기의 화면 흐름 규칙(docs/features/identity.md §8 '로그인한 기기와 다른 세션 끝내기의 첫 구현', d5 §5.17, BUILD_ORDER BOT-044, ADR-0209).
 // 설정 화면(SettingsFlows)이 이 두 함수로 돌아오기와 원격 로그아웃을 정하고, 화면은 결과만 그린다. 브라우저 기능은 받아서 쓰므로 node 시험(state.test.mjs)이 실제 흐름을 본다.
 // 상대 경로로 가져온다(경로 별칭 없이 node --test가 바로 읽게).
-import { reauthFailureText, type ReauthFailure, takePendingAt } from '../../../features/account-withdraw/flow.ts';
+import { reauthFailureText, type ReauthFailure, takePendingAt } from '../../../features/account-withdraw/index.ts';
 import {
   chooseReturn,
   type EndAnswer,
@@ -9,7 +9,7 @@ import {
   type PendingLogout,
   type StorageLike,
   takePending as takeDevicePending,
-} from '../../../features/device-sessions/flow.ts';
+} from '../../../features/device-sessions/index.ts';
 
 /** 재인증에서 돌아왔을 때 이을 일: 원격 로그아웃(그 할 일), 탈퇴, 없음 */
 export type ReturnOnMount = { kind: 'device'; pending: PendingLogout } | { kind: 'withdraw' } | null;

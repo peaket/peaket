@@ -1,7 +1,7 @@
 // '등급과 가격' 패널의 계산(ADR-0264 결정 11, d5 §6.5 '등급과 가격', ADR-0260 결정 2·4). 순수 함수만 둔다.
 // 줄마다 이름(1~30자)·가격(1~10,000,000원 [가정])과 [위로]·[아래로](CMP-050). 1~16개. 새 등급의 ID는 t + 숫자로 매기고 겹치지 않는다.
 // 좌석이나 구역 기본 등급이 쓰는 등급은 지우지 못한다(먼저 좌석 등급을 바꾼다). 차례가 곧 저장 본문 priceTiers의 차례다.
-import { type EditorDoc, seatTier, type Tier } from './types.ts';
+import { type EditorDoc, seatTier, type Tier } from '../../../entities/seatmap/index.ts';
 
 export const TIERS_MAX = 16;
 export const TIER_NAME_MAX = 30;

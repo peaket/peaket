@@ -66,5 +66,5 @@ export function writePreverify(kv: KV | null, eventId: string, p: Preverify, now
 export const needsRefresh = (p: Preverify, now: number): boolean => p.expiresAt - now <= REFRESH_BEFORE_MS;
 export const usableForEntry = (p: Preverify | null, now: number): boolean => p !== null && p.expiresAt - now > MIN_LEFT_MS;
 
-// 행동 신호 요약은 공연 상세·좌석 화면이 함께 쓴다(features/behavior-summary).
-export { createBehaviorTracker, type BehaviorSummary } from '../behavior-summary/tracker.ts';
+// 행동 신호 요약은 공연 상세·좌석 화면이 함께 쓴다(entities/behavior-summary).
+export { createBehaviorTracker, type BehaviorSummary } from '../../entities/behavior-summary/tracker.ts';

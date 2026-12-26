@@ -121,7 +121,7 @@ test('ADR0329_기준선에_적은_가져오기는_통과한다', async () => {
 // ── 실제 저장소의 기준선 ─────────────────────────────────────────────────────────────────────
 
 /** 기준선은 줄이기만 한다(docs/devops.md §4.4 '보안 린트' ②와 같은 방식). 고쳐서 줄을 지웠으면 이 수도 같이 줄인다 */
-const BASELINE_MAX = 63;
+const BASELINE_MAX = 44;
 const RULES = ['layer-direction', 'no-slice-internals', 'props-type-naming', 'route-reexport-only'];
 
 test('ADR0329_기준선은_늘지_않고_줄마다_까닭이_있다', () => {

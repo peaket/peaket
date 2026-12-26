@@ -6,4 +6,4 @@ export {
   eventHref,
   type Performance,
   type PerformanceStatus,
-} from './model';
+} from './model.ts';

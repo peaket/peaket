@@ -4,7 +4,7 @@
 // - ended=: 세션 종료 사유 안내(팬 사유 일곱만, LOGIN_METHOD_CHANGED는 2026-11-05 BOT-044). 값은 토큰 갱신 401의 ended를 화면이 실어 보낸다(shared/lib/token-refresh, ADR-0235)
 // - next=: 로그인 뒤 돌아갈 주소(safeNext). '진행 중'은 폼을 보낼 때 화면 스크립트가 그린다(LoginProviders)
 // 퍼블리싱 상태 미리보기(?state=)는 HOT-321에서 걷었다. 순수 함수라 상대 경로로 가져온다(node --test가 바로 돌린다)
-import { LOGIN_PROVIDERS, SESSION_END_TEXT, type ProviderId, type SessionEndReason } from '../../../entities/provider/model.ts';
+import { LOGIN_PROVIDERS, SESSION_END_TEXT, type ProviderId, type SessionEndReason } from '../../../entities/provider/index.ts';
 import { safeNext } from '../../../shared/lib/safe-next.ts';
 
 export interface LoginView {

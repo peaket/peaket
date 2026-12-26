@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserEventSummaryReader } from '@/entities/event-summary/browser';
 import { STAFF_ROLE_LABEL, staffValidRangeText, staffWhenText } from '@/entities/staff-assignment';
-import { tabStore } from '@/features/account-withdraw';
+import { tabStore } from '@/features/account-withdraw/browser';
 import { afterAccept, afterReject, canAcceptIn, consentLinesOf, type InvitationLoad, loadInvitation, STAFF_RETRY_TEXT } from '@/features/staff-invitation';
 import { browserStaffInvitationApi } from '@/features/staff-invitation/browser';
 import { captureStaffFragment, clearStaffFragment, keepStaffFragment, staffLoginHref, takeStaffFragment } from '@/shared/lib/staff-fragment';

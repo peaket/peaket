@@ -8,4 +8,4 @@ export {
   type PolicySlug,
   type PolicySection,
   type PolicyBlock,
-} from './model';
+} from './model.ts';

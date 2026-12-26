@@ -9,11 +9,11 @@
 
 export type RouteDecision = { kind: 'ok' } | { kind: 'redirect'; location: string } | { kind: 'not-found' };
 
-import { PERFORMANCES } from '../../entities/performance/model.ts';
-import { POLICY_DOCS } from '../../entities/policy-doc/model.ts';
-import { PRODUCTS } from '../../entities/product/model.ts';
-import { TICKETS } from '../../entities/ticket/model.ts';
-import { WALLET_TICKET_IDS } from '../../widgets/ticket-wallet/model/wallet.ts';
+import { PERFORMANCES } from '../../entities/performance/index.ts';
+import { POLICY_DOCS } from '../../entities/policy-doc/index.ts';
+import { PRODUCTS } from '../../entities/product/server/fixtures.ts';
+import { TICKETS } from '../../entities/ticket/index.ts';
+import { WALLET_TICKET_IDS } from '../../widgets/ticket-wallet/server/fixtures.ts';
 
 /** 칸 종류: 공연 상세의 회차 ID(UUID만), 회차·티켓·상품 ID(UUID 또는 고정 자료), 로케일, 정책 문서 이름 */
 export type SegmentKind = 'event-detail' | 'event' | 'ticket' | 'product' | 'locale' | 'policy';

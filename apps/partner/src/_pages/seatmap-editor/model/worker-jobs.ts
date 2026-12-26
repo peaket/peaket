@@ -3,7 +3,7 @@
 import { exportFile } from './export.ts';
 import { fillSection } from './fill.ts';
 import { alignRows, distributeRows, removeSeats, renumberRows } from './refine.ts';
-import type { EditorDoc } from './types.ts';
+import type { EditorDoc } from '../../../entities/seatmap/index.ts';
 import { buffersOf, type FillReply, type FromWorker, isToWorker, packSection, type PackedSection, unpackSection } from './worker-protocol.ts';
 
 const REFINE = { align: alignRows, distribute: distributeRows, aisle: removeSeats, renumber: renumberRows } as const;

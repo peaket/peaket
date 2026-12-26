@@ -1,7 +1,7 @@
 // 에디터 Worker 메시지(ADR-0264 결정 5). 메시지는 { id, type, … }이고 type은 fill·align·distribute·aisle·renumber·export(HOT-230에서 check)다.
 // 좌석 배열은 열(좌표·번호·플래그는 형식 배열)로 묶어 Transferable로 넘긴다. 받은 쪽은 모양을 손으로 본다(Zod를 파트너 콘솔에 들이지 않는다, ADR-0264 결정 25).
 import type { ExportFormat } from './export.ts';
-import type { EditorDoc, FillRule, Pt, Seat, Section, Shape } from './types.ts';
+import type { EditorDoc, FillRule, Pt, Seat, Section, Shape } from '../../../entities/seatmap/index.ts';
 
 export const REFINE_TYPES = ['align', 'distribute', 'aisle', 'renumber'] as const;
 export type RefineType = (typeof REFINE_TYPES)[number];

@@ -9,7 +9,7 @@ import { Line } from 'konva/lib/shapes/Line';
 import { Rect } from 'konva/lib/shapes/Rect';
 import { Text } from 'konva/lib/shapes/Text';
 import { Transformer } from 'konva/lib/shapes/Transformer';
-import type { Arc, EditorDoc, Pt, Shape } from '@/_pages/seatmap-editor/model/types';
+import type { Arc, EditorDoc, Pt, Shape } from '@/entities/seatmap';
 
 /** 바퀴 한 칸의 배율 [가정], 배율 범위 [가정](ADR-0264 결정 3) */
 export const WHEEL_FACTOR = 1.2;

@@ -2,7 +2,7 @@
 // 200은 응답으로 문서를 갈아끼우고 되돌리기 기록을 비운다. 그 밖의 답은 문서·변경 수·되돌리기 기록을 그대로 두고 화면 표시만 정한다.
 // 서버의 title·detail 원문은 보이지 않고 상태·오류 갈래(type)로 문구를 고른다.
 import { issueText } from './issues.ts';
-import type { Issue } from './types.ts';
+import type { Issue } from '../../../entities/seatmap/index.ts';
 
 export const TEXT = {
   conflict: '다른 곳에서 좌석맵이 바뀌었습니다. 지금 변경을 JSON으로 내보낸 뒤 다시 불러오세요',

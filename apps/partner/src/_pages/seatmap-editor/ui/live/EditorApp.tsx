@@ -16,7 +16,7 @@ import { canSave, fieldLabel, TEXT, type SaveAnswer } from '../../model/save-ans
 import { moveSeats } from '../../model/refine';
 import { moveShape, NUDGE_BIG_CM, NUDGE_CM } from '../../model/shapes';
 import { updateSectionCmd, updateStageCmd } from '../../model/store';
-import { sectionOf } from '../../model/types';
+import { sectionOf } from '@/entities/seatmap';
 import { canvasHost } from './canvas-host';
 import { deleteSelectedSeats, exportDoc, jobError, loadInto, refine, reload, save, versionOfEtag } from './controller';
 import { ImportDialog } from './ImportDialog';

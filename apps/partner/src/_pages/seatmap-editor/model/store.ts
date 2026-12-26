@@ -6,9 +6,9 @@
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { DUPLICATE_OFFSET_CM, mirrorAxis, mirrorTransform, moveShape } from './shapes.ts';
-import { setOwn, sectionOf } from './types.ts';
+import { setOwn, sectionOf } from '../../../entities/seatmap/index.ts';
 import type { SectionChanges } from './refine.ts';
-import type { EditorDoc, FillRule, Seat, Section, Shape, Tier } from './types.ts';
+import type { EditorDoc, FillRule, Seat, Section, Shape, Tier } from '../../../entities/seatmap/index.ts';
 
 /** 되돌리기 상한 [가정](frontend §3.9, FR-023의 10단계를 넘는다) */
 export const UNDO_LIMIT = 200;

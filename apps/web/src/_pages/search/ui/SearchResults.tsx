@@ -14,7 +14,7 @@ import { cx } from '@/shared/lib/cx';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 // 정규화만 쓴다. 자동완성 모듈(후보 바꾸기)을 이 화면 덩어리에 끌어들이지 않게 패키지의 거르기 경로에서 바로 가져온다(첫 JS, docs/frontend.md §5.8)
 import { normalizeInput } from '@peaket/search-normalize/refine';
-import { searchQuality } from '@/widgets/app-shell/model/search-quality-client';
+import { searchQuality } from '@/widgets/app-shell/browser';
 import { hasFilters, josa, NO_FILTERS, pageNumbers, readQuery, SEARCH_SKELETON_MIN_MS, searchUrl, type CardStatus, type ResultCard, type ResultView, type SearchQuery } from '../model/search';
 import { FilterChips, FilterPanel } from './Filters';
 import { SortSelect } from './SortSelect';

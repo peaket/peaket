@@ -6,7 +6,7 @@
 // - 수: COUNT는 앞 행부터 채워 목표에 닿으면 멈춘다(마지막 행은 그 행 가운데에 가까운 자리부터). GRID는 앞 행부터 행 수만큼, 행마다 가운데를 기준으로.
 // - 이름: 행은 무대에서 가까운 행부터 1·2·3 또는 A·B·…·Z·AA. 번호는 행마다 첫 번호부터, 무대를 보고 왼쪽(LEFT)·오른쪽(RIGHT)에서 세고 통로를 건너 이어 센다.
 import { centroid, distanceToEdges, pointInPolygon, stageCenter } from './shapes.ts';
-import type { FillRule, Pt, Shape } from './types.ts';
+import type { FillRule, Pt, Shape } from '../../../entities/seatmap/index.ts';
 
 /** 채우기 기본값 [가정](d5 §6.5, openapi SeatFillRule) */
 export const FILL_DEFAULTS = {

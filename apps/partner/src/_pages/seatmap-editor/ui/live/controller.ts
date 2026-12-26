@@ -10,7 +10,7 @@ import { removeSeats } from '../../model/refine';
 import { failedAnswer, savedAnswer, type SaveAnswer } from '../../model/save-answer';
 import { type ApiDeps, BodyTooLarge, failureOf, importSeatmap, loadSeatmap, saveSeatmap } from '../../model/seatmap-api';
 import { createEditorStore, type EditorStore, fillCmd, replaceCmd, seatsCmd } from '../../model/store';
-import { type EditorDoc, type FillRule, type Seat, sectionOf } from '../../model/types';
+import { type EditorDoc, type FillRule, type Seat, sectionOf } from '@/entities/seatmap';
 import { createWorkerClient, JobEnded, type WorkerClient, type WorkerLike } from '../../model/worker-client';
 import { buffersOf, type FillReply, packSection, type PackedSection, type RefineType, unpackSection } from '../../model/worker-protocol';
 

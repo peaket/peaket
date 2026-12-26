@@ -1,7 +1,7 @@
 // 좌석맵 에디터 도형 수학(ADR-0264 결정 3·7·12, d5 §6.5 ① 배치 그리기). 순수 함수만 둔다(Konva 없이 node로 시험한다).
 // 저장 값은 늘 캔버스 안의 정수 꼭짓점 목록이다. 손잡이로 바꾼 값과 속성 패널에 숫자로 넣은 값은 같은 함수(rectPoints·arcPoints)를 지나 같은 꼭짓점이 된다.
 // 사각형의 회전은 네 꼭짓점에서 다시 구한다(칸을 두지 않는다). 부채꼴·곡선 띠는 arc 매개변수에서 꼭짓점을 만든다.
-import type { Arc, Pt, Shape } from './types.ts';
+import type { Arc, Pt, Shape } from '../../../entities/seatmap/index.ts';
 
 /** 격자 맞춤 간격(cm, 1m [가정], ADR-0264 결정 3) */
 export const GRID_CM = 100;

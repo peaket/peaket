@@ -6,7 +6,7 @@
 // - 오픈 뒤 [예매하기]: 이미 줄을 섰거나 유효한 토큰이 있으면 바로 대기실로, 없으면 확인 대화상자를 거친다.
 // 사람 확인 도구는 띄우지 않는다. 서버가 의심하면 추가 검증 화면(SCR-009)에서만 띄운다(ADR-0590).
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { BehaviorTracker } from '@/features/behavior-summary/tracker';
+import type { BehaviorTracker } from '@/entities/behavior-summary/tracker';
 import { readPreverify, type KV, type Preverify } from '@/features/preverify/model';
 import { browserClock } from '@/shared/lib/clock';
 
@@ -67,7 +67,7 @@ export function PreverifyProvider({ eventId, loginHref, children }: { eventId: s
     // 세는 코드도 첫 그리기 뒤에 받는다. 구간은 세기 시작한 때부터라 길이와 수가 어긋나지 않는다
     let stop: (() => void) | undefined;
     let live = true;
-    void import('@/features/behavior-summary/tracker').then(
+    void import('@/entities/behavior-summary/tracker').then(
       ({ createBehaviorTracker, listenBehavior }) => {
         if (!live) return;
         const t = createBehaviorTracker(() => performance.now());

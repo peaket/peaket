@@ -16,8 +16,9 @@
 import Link from 'next/link';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoundPicker } from '@peaket/ds/RoundPicker';
-import { personalCta, restrictionCta, restrictionGate, useFanSession, type FanSession } from '@/entities/me';
-import { appealHref, useBookingRestriction } from '@/entities/me/restriction';
+import { restrictionCta, restrictionGate } from '@/entities/booking-restriction';
+import { appealHref, useBookingRestriction } from '@/entities/booking-restriction/browser';
+import { personalCta, useFanSession, type FanSession } from '@/entities/me';
 import { formatWon } from '@/entities/production';
 import { OpenAlertToggle } from '@/features/open-alert';
 import { DomesticPhoneNotice } from '@/shared/i18n/DomesticPhoneNotice';
@@ -270,7 +271,7 @@ function LobbyCountdown({ unlockAt, describedBy, className }: { unlockAt: number
 type RestrictedCta = 'loading' | { text: string; appealHref?: string } | null;
 
 function useRestrictedCta(phase: BookingPhase | undefined, session: FanSession, now: number | undefined): RestrictedCta {
-  const r = useBookingRestriction(session);
+  const r = useBookingRestriction(session.status === 'member');
   // 서버 그리기와 첫 효과 전에는 시각도 단계도 없다(BookingProvider가 둘을 함께 정한다). 이때 시계를 읽으면 ISR 항목이 저장되지 않는다(isr.spec.mjs)
   if (now === undefined) return null;
   const gate = restrictionGate(phase, session, r, now);
@@ -545,7 +546,7 @@ export function BookingPreverifyCard({ className }: { className?: string }) {
   const { phase } = useBooking();
   const s = useFanSession();
   // 제한된 팬에게는 보이지 않는다(받아도 입장 확정이 막는다, ADR-0213 결정 2). 제한을 받는 동안도 숨긴다
-  const restriction = useBookingRestriction(s);
+  const restriction = useBookingRestriction(s.status === 'member');
   // 오픈 전 선착순은 개인 상태 버튼을 덮지 않으므로(personalCta는 들어갈 수 있는 상태만) 여기서 본인확인한 팬인지 본다
   const ready = s.status === 'member' && s.me.signupCompleted && s.me.verified && restriction.status === 'none';
   if (phase !== 'fifo' || !ready) return null;

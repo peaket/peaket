@@ -13,4 +13,4 @@ export {
   type MergeBlockerCode,
   type ProviderId,
   type SessionEndReason,
-} from './model';
+} from './model.ts';

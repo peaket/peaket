@@ -6,7 +6,7 @@
 // - 번호 다시 매기기: 고른 좌석이 있는 행마다 결정 6의 차례(무대를 보고 왼쪽·오른쪽, 통로를 건너 이어)로 첫 번호부터 다시 센다.
 // - 옮기기: 끌기와 화살표 10cm·Shift+화살표 1m. 캔버스 밖으로 나가지 않는다(모두 같은 만큼 덜 옮긴다).
 import { FILL_DEFAULTS, frameOf, sideOf } from './fill.ts';
-import { type EditorDoc, type Pt, type Seat, type Section, sectionOf, setOwn } from './types.ts';
+import { type EditorDoc, type Pt, type Seat, type Section, sectionOf, setOwn } from '../../../entities/seatmap/index.ts';
 
 type Ids = ReadonlySet<string>;
 

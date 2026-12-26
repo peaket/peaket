@@ -6,7 +6,7 @@
 import Link from 'next/link';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
 import { ME } from '@/entities/me';
-import { isLiveWithdraw } from '@/features/account-withdraw';
+import { isLiveWithdraw } from '@/features/account-withdraw/browser';
 import { formatWon } from '@/entities/production';
 import { SCR017_STATES } from '@/shared/config/screens.account';
 import type { PageProps } from '@/shared/lib/page-props';

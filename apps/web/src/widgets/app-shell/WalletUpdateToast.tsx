@@ -7,7 +7,7 @@
 // 셸은 월렛 등록이 있을 때만 이 모듈을 늦게 불러온다(WalletUpdateLoader). 첫 JS에 들지 않는다.
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { applyWaitingUpdate, qrLockHeld, shouldOfferUpdate, WALLET_SCOPE_URL } from '../update-hold';
+import { applyWaitingUpdate, qrLockHeld, shouldOfferUpdate, WALLET_SCOPE_URL } from '@/features/wallet-device-key/browser';
 
 /** 다른 탭이 QR을 닫았는지 다시 보는 간격 [가정] */
 const RECHECK_MS = 30_000;

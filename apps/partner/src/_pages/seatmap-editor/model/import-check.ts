@@ -3,7 +3,7 @@
 // 파일 칸 이름은 seatmap.{svg|json|csv}로 바꿔 보낸다(사용자 파일 이름을 보내지 않는다, seat-hold ASVS 5.4.1).
 // 오류는 표(줄·칸·쉬운 문구, 서버가 준 1,000개까지)로 보이고 반영하지 않는다. SVG_IGNORED는 이름만 글자로 보인다.
 import { issueText } from './issues.ts';
-import type { Issue } from './types.ts';
+import type { Issue } from '../../../entities/seatmap/index.ts';
 
 /** 한 파일의 상한(바이트, 서버 SEATMAP_FILE_MAX_BYTES와 같은 10MB [가정]) */
 export const IMPORT_MAX_BYTES = 10 * 1024 * 1024;

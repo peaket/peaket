@@ -16,7 +16,7 @@ import { CHECKOUT_GRACE_MS, clearQueueResume, clearSelectionDeadline, selectionD
 import { isTossWidgetKey } from '@/shared/lib/toss-key';
 import { AppShell } from '@/widgets/app-shell';
 import { buyerErrors, gradeLines, orderIdempotencyKey, orderOutcome, ORDER_CONSENT_VERSION, readCheckoutRefs, roundText, type OrderOutcome, type StoredAdmissionRef } from '../model/order';
-import type { PayMethod } from '../model/payment-attempt';
+import type { PayMethod } from '@/entities/payment-attempt';
 import type { AttemptFlow, AttemptProblem, AttemptView } from '../model/attempt-flow';
 import { checkoutLockWarning, loadCheckoutFraudLock, lockExpiresText } from '../model/fraud-lock';
 import type { PayMode } from '../model/view';

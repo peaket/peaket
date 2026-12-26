@@ -3,7 +3,7 @@
 // (fanFilePublished·geometryLocked·warnings)은 문서에 두지 않고 본문에도 싣지 않는다(서버가 매긴다, ADR-0260 결정 3).
 // 같은 문서는 늘 같은 본문이다(골든 파일 services/core-svc/test-int/fixtures/seatmap-editor/와 견준다).
 import { tierErrors } from './price-tiers.ts';
-import { type Arc, type EditorDoc, type FillRule, type Pt, type Seat, seatTier, type Section, type Shape, type Tier } from './types.ts';
+import { type Arc, type EditorDoc, type FillRule, type Pt, type Seat, seatTier, type Section, type Shape, type Tier } from '../../../entities/seatmap/index.ts';
 
 export { seatTier };
 

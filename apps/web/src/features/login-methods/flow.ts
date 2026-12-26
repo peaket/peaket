@@ -6,7 +6,7 @@
 //    재인증 뒤 확정(POST …/confirmation, X-Reauth-Token). 요약 글(mergeView)도 여기서 만든다
 import { REAUTH_EXPIRED, type ReauthFailure, reauthFailureOf } from '../../shared/lib/reauth-failure.ts';
 import { refreshOnce, type RefreshResult } from '../../shared/lib/token-refresh.ts';
-import { OTHER_DEVICES_LOGGED_OUT } from '../../entities/provider/model.ts';
+import { OTHER_DEVICES_LOGGED_OUT } from '../../entities/provider/index.ts';
 
 export type { RefreshResult };
 /** 재인증 토큰을 쓰는 요청의 403(해제·추가·합치기 확정): 5분이 지난 때 말고 이미 쓴 토큰에도 오므로 넓게 쓴다(BOT-036이 넘긴 것) */

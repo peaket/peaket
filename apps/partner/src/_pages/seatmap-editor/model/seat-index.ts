@@ -3,7 +3,7 @@
 // 뿌리('@peaket/seatmap')는 Zod를 쓰는 Worker 메시지 정의까지 실어 하위 경로로 가져온다(ADR-0264 결정 42)
 import { buildGrids, hitTest, type SectionGrid } from '@peaket/seatmap/grid';
 import type { DecodedLayout } from '@peaket/seatmap/layout';
-import type { EditorDoc } from './types.ts';
+import type { EditorDoc } from '../../../entities/seatmap/index.ts';
 
 /** 누른 점에서 이 거리(cm) 안의 가장 가까운 좌석 [가정](팬 좌석맵 HIT_RADIUS와 같다) */
 export const PICK_RADIUS_CM = 30;

@@ -4,7 +4,7 @@
 // 규칙은 features/staff-approval/flow.ts에 있다. 조회가 성공하면 탭 저장소의 코드를 지우고 이 화면 메모리에만 둔다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserEventSummaryReader } from '@/entities/event-summary/browser';
-import { tabStore } from '@/features/account-withdraw';
+import { tabStore } from '@/features/account-withdraw/browser';
 import { afterDecide, type ApprovalLiveState, type ApprovalView, approvalCodeLabel, loadApproval } from '@/features/staff-approval';
 import { browserStaffApprovalApi } from '@/features/staff-approval/browser';
 import { STAFF_RETRY_TEXT } from '@/features/staff-invitation';

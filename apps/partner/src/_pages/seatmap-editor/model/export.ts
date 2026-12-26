@@ -6,7 +6,7 @@
 //   무대 data-kind="stage"). 속성 값은 XML 엔터티로 바꾼다(구역 이름 '<img …>'도 글자로 남는다).
 // 파일 이름은 seatmap-{공연 ID 앞 8자}-v{판}.{json|csv|svg}이고 사용자 글자를 넣지 않는다(seat-hold ASVS 5.4.1).
 import { fileStem, saveBody, sectionsInOrder, seatTier } from './doc.ts';
-import type { EditorDoc } from './types.ts';
+import type { EditorDoc } from '../../../entities/seatmap/index.ts';
 
 export type ExportFormat = 'JSON' | 'CSV' | 'SVG';
 

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { register } from 'node:module';
-import { attemptOf, attemptOutcome, nextAttemptKey, readAttemptKey, tossMethodAllowed } from './payment-attempt.ts';
+import { attemptOf, attemptOutcome, nextAttemptKey, readAttemptKey, tossMethodAllowed } from '../../../entities/payment-attempt/index.ts';
 import { orderOutcome } from './order.ts';
 
 // .ts 안의 상대 경로 가져오기를 node --test가 풀게 하는 해석기를 먼저 등록한다. 창 모듈은 그 뒤에 동적으로 읽는다.
