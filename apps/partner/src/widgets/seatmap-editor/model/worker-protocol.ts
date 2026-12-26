@@ -1,11 +1,12 @@
-// 에디터 Worker 메시지(ADR-0264 결정 5). 메시지는 { id, type, … }이고 type은 fill·align·distribute·aisle·renumber·export(HOT-230에서 check)다.
+// 에디터 Worker 메시지(ADR-0264 결정 5). 메시지는 { id, type, … }이고 type은 fill·align·distribute·aisle·renumber·export·check다.
 // 좌석 배열은 열(좌표·번호·플래그는 형식 배열)로 묶어 Transferable로 넘긴다. 받은 쪽은 모양을 손으로 본다(Zod를 파트너 콘솔에 들이지 않는다, ADR-0264 결정 25).
+import type { GateZoneGap, SeatMapWarning } from '@peaket/validation/seatmap-checks';
 import type { ExportFormat } from './export.ts';
 import type { EditorDoc, FillRule, Pt, Seat, Section, Shape } from '../../../entities/seatmap/index.ts';
 
 export const REFINE_TYPES = ['align', 'distribute', 'aisle', 'renumber'] as const;
 export type RefineType = (typeof REFINE_TYPES)[number];
-export type JobType = 'fill' | RefineType | 'export';
+export type JobType = 'fill' | RefineType | 'export' | 'check';
 
 /** 좌석 열 묶음 */
 export interface PackedSeats {
@@ -80,7 +81,14 @@ export type ToWorker =
   | { id: number; type: 'cancel'; target: number }
   | { id: number; type: 'fill'; shape: Pt[]; rule: FillRule; stage: Shape[]; canvas: { width: number; height: number } }
   | { id: number; type: RefineType; sections: PackedSection[]; ids: string[]; stage: Shape[]; canvas: { width: number; height: number } }
-  | { id: number; type: 'export'; format: ExportFormat; doc: EditorDoc; productionId: string; version: number };
+  | { id: number; type: 'export'; format: ExportFormat; doc: EditorDoc; productionId: string; version: number }
+  | { id: number; type: 'check'; sections: PackedSection[] };
+
+/** 저장을 막지 않는 확인 거리(@peaket/validation/seatmap-checks) */
+export interface CheckReply {
+  warnings: SeatMapWarning[];
+  gateGaps: GateZoneGap[];
+}
 
 export interface FillReply {
   rows: string[];
@@ -109,6 +117,8 @@ export function isToWorker(m: unknown): m is ToWorker {
     case 'aisle':
     case 'renumber':
       return Array.isArray(m.sections) && Array.isArray(m.ids) && m.ids.every((x) => typeof x === 'string') && Array.isArray(m.stage) && isCanvas(m.canvas);
+    case 'check':
+      return Array.isArray(m.sections);
     case 'export':
       return (m.format === 'JSON' || m.format === 'CSV' || m.format === 'SVG') && isObj(m.doc) && typeof m.productionId === 'string' && Number.isSafeInteger(m.version);
     default:

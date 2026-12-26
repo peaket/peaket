@@ -1,7 +1,7 @@
 'use client';
 // 라이브 에디터의 일(ADR-0264 결정 4·5·8·9·10): Worker 계산(채우기·다듬기·내보내기), [좌석맵 저장]과 답 표, 가져오기, 다시 불러오기.
 // 실패한 저장은 문서·변경 수·되돌리기 기록을 그대로 둔다.
-import { docFromLayout, saveBlockers, saveBody } from '../model/doc';
+import { docFromLayout, saveBlockers, saveBody, sectionsInOrder } from '../model/doc';
 import type { ExportFormat, ExportedFile } from '../model/export';
 import { fillResultText, type FillResult } from '../model/fill';
 import { importFailureText, importView, precheck, type ImportFormat, type ImportView } from '../model/import-check';
@@ -12,7 +12,7 @@ import { type ApiDeps, BodyTooLarge, failureOf, importSeatmap, loadSeatmap, save
 import { createEditorStore, type EditorStore, fillCmd, replaceCmd, seatsCmd } from '../model/store';
 import { type EditorDoc, type FillRule, type Seat, sectionOf } from '@/entities/seatmap';
 import { createWorkerClient, JobEnded, type WorkerClient, type WorkerLike } from '../model/worker-client';
-import { buffersOf, type FillReply, packSection, type PackedSection, type RefineType, unpackSection } from '../model/worker-protocol';
+import { buffersOf, type CheckReply, type FillReply, packSection, type PackedSection, type RefineType, unpackSection } from '../model/worker-protocol';
 
 export const versionOfEtag = (etag: string | null, fallback: number): number => {
   const m = etag ? /^"(\d+)"$/.exec(etag.trim()) : null;
@@ -93,6 +93,12 @@ export async function refine(store: EditorStore, type: RefineType): Promise<bool
 export function deleteSelectedSeats(store: EditorStore): boolean {
   const s = store.getState();
   return s.exec(seatsCmd(s.doc, '좌석 지우기', removeSeats(s.doc, s.seatSel)));
+}
+
+/** 확인 거리(Worker). 새로 부르면 앞에 부른 것은 버린다 */
+export function checkDoc(doc: EditorDoc): Promise<CheckReply> {
+  const sections = sectionsInOrder(doc).map(packSection);
+  return editorWorker().request<CheckReply>('check', { sections }, buffersOf(sections.map((p) => p.seats)));
 }
 
 /** 내보내기(Worker)와 내려받기. 파일 이름은 화면이 정한다 */

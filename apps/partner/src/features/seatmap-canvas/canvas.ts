@@ -191,17 +191,22 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
 
   /** 끌거나 돌리는 동안 구역의 좌석 그림과 이름을 함께 보인다(문서는 놓을 때 한 번 바뀐다) */
   let carry: { id: string; label: Pt } | null = null;
-  /** 좌석 그림을 조작 층으로 옮긴다. 끄는 동안 다른 구역의 좌석까지 다시 그리지 않게 하려는 것이다 */
+  /** 움직이는 것만 조작 층으로 옮긴다. 끄는 동안 다른 구역과 그 좌석까지 다시 그리지 않게 하려는 것이다 */
   function carryStart(sel: CanvasSel) {
     carryEnd();
     if (sel?.kind !== 'section') return;
     const seats = seatNodes.get(sel.id);
-    const label = sectionNodes.get(sel.id)?.label;
-    if (!seats || !label) return;
+    const nodes = sectionNodes.get(sel.id);
+    if (!seats || !nodes) return;
+    const { line, label } = nodes;
     carry = { id: sel.id, label: [label.x(), label.y()] };
-    seats.moveTo(uiLayer);
-    seats.moveToBottom();
+    // 도형 자체를 끄는 중이면 층을 옮기지 않는다(끌기가 끊긴다). 사각형은 손잡이를 끌고 도형이 따라온다
+    for (const node of line.isDragging() ? [seats, label] : [seats, label, line]) {
+      node.moveTo(uiLayer);
+      node.moveToBottom();
+    }
     seatLayer.batchDraw();
+    layoutLayer.batchDraw();
   }
   /** 세계 좌표로 그린 도형을 from에서 to로 옮기고 돌려 보이는 Konva 값 */
   const motionAttrs = (from: RectParams, to: RectParams) => ({ offsetX: from.x, offsetY: from.y, x: to.x, y: to.y, rotation: to.rotation - from.rotation });
@@ -220,7 +225,11 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     const seats = seatNodes.get(carry.id);
     seats?.setAttrs(NO_MOTION);
     seats?.moveTo(seatLayer);
-    sectionNodes.get(carry.id)?.label.position({ x: carry.label[0], y: carry.label[1] });
+    const nodes = sectionNodes.get(carry.id);
+    nodes?.label.position({ x: carry.label[0], y: carry.label[1] });
+    nodes?.line.moveTo(layoutLayer);
+    nodes?.label.moveTo(layoutLayer);
+    stackSections();
     carry = null;
     seatLayer.batchDraw();
     layoutLayer.batchDraw();
@@ -310,13 +319,17 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
         seatNodes.set(id, seats);
       }
     }
-    // 구역 차례대로 그린다(겹치면 뒤 구역이 위)
-    doc.order.forEach((id) => {
+    stackSections();
+    styleNodes();
+  }
+
+  /** 구역 차례대로 쌓는다(겹치면 뒤 구역이 위) */
+  function stackSections() {
+    for (const id of st.doc.order) {
       const n = sectionNodes.get(id);
       n?.line.moveToTop();
       n?.label.moveToTop();
-    });
-    styleNodes();
+    }
   }
 
   function styleNodes() {
@@ -763,7 +776,8 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     if (next.grid !== prev.grid) gridLayer.batchDraw();
     stage.container().style.cursor = next.step === 1 && next.tool !== 'select' ? 'crosshair' : next.step === 3 && next.tool === 'insertSeat' ? 'copy' : 'default';
     layoutLayer.batchDraw();
-    seatLayer.batchDraw();
+    // 좌석 수만 개를 다시 그리는 것은 좌석이나 고른 좌석이 바뀐 때만이다
+    if (next.doc !== prev.doc || next.seatSel !== prev.seatSel || next.ghost !== prev.ghost) seatLayer.batchDraw();
   });
 
   const ro = new ResizeObserver(() => {

@@ -1,10 +1,11 @@
 // 에디터 Worker가 하는 일(ADR-0264 결정 5). 메시지 하나 → 답 하나. 계산은 fill.ts·refine.ts·export.ts의 순수 함수를 부르기만 한다.
 // Worker 없이도 이 함수로 시험한다(asvs/frontend.md 15.1.3).
+import { checkSeatmap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
 import { exportFile } from './export.ts';
 import { fillSection } from './fill.ts';
 import { alignRows, distributeRows, removeSeats, renumberRows } from './refine.ts';
 import type { EditorDoc } from '../../../entities/seatmap/index.ts';
-import { buffersOf, type FillReply, type FromWorker, isToWorker, packSection, type PackedSection, unpackSection } from './worker-protocol.ts';
+import { buffersOf, type CheckReply, type FillReply, type FromWorker, isToWorker, packSection, type PackedSection, unpackSection } from './worker-protocol.ts';
 
 const REFINE = { align: alignRows, distribute: distributeRows, aisle: removeSeats, renumber: renumberRows } as const;
 
@@ -32,6 +33,11 @@ export function runJob(m: unknown): { reply: FromWorker; transfer: ArrayBuffer[]
       case 'export': {
         const f = exportFile(m.doc, m.format, m.productionId, m.version);
         return { reply: { id: m.id, ok: true, result: f }, transfer: [] };
+      }
+      case 'check': {
+        const sections = m.sections.map(unpackSection);
+        const result: CheckReply = { warnings: checkSeatmap({ sections }), gateGaps: gateZoneGapsOf(sections) };
+        return { reply: { id: m.id, ok: true, result }, transfer: [] };
       }
       default: {
         const sections = m.sections.map(unpackSection);

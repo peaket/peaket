@@ -4,6 +4,7 @@
 // 프레임 시간은 requestAnimationFrame 간격, 긴 작업은 longtask, 조작 지연은 Event Timing(keydown·pointer) duration이다. 결과는 reports/fe-t33.json.
 import { expect } from '@playwright/test';
 import { test } from './session-test.mjs';
+import { liveDetail } from '../reflow/partner-api.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const API = 'https://partner-api.peaket.example';
@@ -84,7 +85,15 @@ for (const rate of [1, 4]) {
     test.skip(browserName !== 'chromium', 'CPU 느리게 하기는 Chromium CDP로만 한다');
     test.setTimeout(180_000);
     const { layout, seats } = stadium();
-    await page.route(`${API}/**`, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': new URL(test.info().project.use.baseURL).origin, 'access-control-allow-credentials': 'true', 'access-control-expose-headers': 'ETag', 'content-type': 'application/json', etag: '"1"' }, body: JSON.stringify(layout) }));
+    const cors = { 'access-control-allow-origin': new URL(test.info().project.use.baseURL).origin, 'access-control-allow-credentials': 'true', 'access-control-expose-headers': 'ETag' };
+    await page.route(`${API}/**`, (r) => {
+      const { pathname } = new URL(r.request().url());
+      const answer = (status, body) => r.fulfill({ status, headers: { ...cors, 'content-type': 'application/json', etag: '"1"' }, body: JSON.stringify(body) });
+      if (pathname === '/v1/partner/auth/sessions/me') return r.fallback();
+      if (pathname === `/v1/partner/productions/${ID}/seatmap`) return answer(200, layout);
+      if (pathname === `/v1/partner/productions/${ID}`) return answer(200, { ...liveDetail([]), productionId: ID });
+      return answer(404, {});
+    });
     await page.setViewportSize({ width: 1600, height: 1000 });
     const cdp = await page.context().newCDPSession(page);
     await page.goto(`/events/${ID}/seatmap`);
