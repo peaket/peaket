@@ -7,18 +7,17 @@
 //   '유휴 만료 2분 전 경고' · '유휴 만료'이고, 역할은 ?role=member 또는 실무자 상태다.
 import { usePathname, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useIdentityEpoch } from '@peaket/api-client/query/use-identity-epoch';
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
-import { IdleWarning, PartnerShell, type PartnerNavKey } from '@peaket/ds/PartnerShell';
-import { stellaOrg } from '@/entities/partner-org';
-import { me } from '@/entities/partner-user';
+import { IdleWarning, PartnerShell } from '@peaket/ds/PartnerShell';
+import { toastStore } from '@peaket/ds/Toast';
 import { PartnerAccountProvider, usePartnerAccount } from '@/entities/partner-session';
-import { notifications, urgentNotice, urgentPopupOf } from '@/entities/notification';
+import { urgentPopupOf } from '@/entities/notification';
 import { partnerQueryClient } from '@/shared/api/query-client';
-import { routes } from '@/shared/config/routes';
-import { readParam, resolveRole } from '@/shared/lib/preview';
+import { readParam } from '@/shared/lib/preview';
 import { renderNextLink } from '@/shared/ui/link';
+import { HREFS, navKey, screenName } from './nav';
 import { useIdleGuard } from './use-idle-guard';
 import { useInbox } from './use-inbox';
 import { useLogout } from './use-logout';
@@ -27,53 +26,26 @@ import { useUrgentNotice } from './use-urgent-notice';
 
 // 첫 화면에 필요 없는 것은 붙은 뒤에 싣는다(첫 화면 JS 예산, docs/frontend.md §5.8)
 const MustChangePasswordCard = dynamic(() => import('@/features/change-password').then((m) => m.MustChangePasswordCard), { ssr: false });
+// 시안 셸과 견본 자료는 ?state=로 열 때만 싣는다. 실제 화면은 쓰지 않는다
+const PreviewShell = dynamic(() => import('./PreviewShell').then((m) => m.PreviewShell));
 const Toaster = dynamic(() => import('@peaket/ds/Toast').then((m) => m.Toaster), { ssr: false });
 
-function navKey(pathname: string): PartnerNavKey | null {
-  if (pathname.startsWith('/events')) return 'events';
-  if (pathname.startsWith('/products')) return 'products';
-  if (pathname.startsWith('/settings/account')) return 'account';
-  if (pathname.startsWith('/settings/seller')) return 'seller';
-  if (pathname.startsWith('/settings/payout')) return 'payout';
-  if (pathname.startsWith('/settings/team')) return 'team';
-  if (pathname.startsWith('/settings/webhooks')) return 'webhooks';
-  return null;
-}
+/** 토스트 자리를 싣는 때. 화면을 붙이는 동안 부르면 그 왕복이 첫 화면의 글이 뜨는 때를 늦춘다 */
+const TOASTER_DELAY_MS = 1_000;
+const hasToast = () => toastStore.getSnapshot().length > 0;
+const noToast = () => false;
 
-/** 유휴 만료 뒤 '보던 화면' 이름 */
-function screenName(key: PartnerNavKey | null): string {
-  switch (key) {
-    case 'events':
-      return '공연 관리';
-    case 'products':
-      return '상품';
-    case 'account':
-      return '내 계정';
-    case 'seller':
-      return '판매자 정보';
-    case 'payout':
-      return '정산 계좌';
-    case 'team':
-      return '팀 계정';
-    case 'webhooks':
-      return '웹훅';
-    default:
-      return '이 화면';
-  }
+/** 첫 화면이 뜬 뒤에 싣는 토스트 자리. 그 전에 토스트가 나오면 바로 싣는다 */
+function LateToaster() {
+  const [isDue, setIsDue] = useState(false);
+  const isNeeded = useSyncExternalStore(toastStore.subscribe, hasToast, noToast);
+  useEffect(() => {
+    if (isNeeded) return setIsDue(true);
+    const timer = setTimeout(() => setIsDue(true), TOASTER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [isNeeded]);
+  return isDue ? <Toaster /> : null;
 }
-
-const HREFS = {
-  home: routes.home(),
-  events: routes.events(),
-  products: routes.products(),
-  account: routes.settingsAccount(),
-  seller: routes.settingsSeller(),
-  payout: routes.settingsPayout(),
-  team: routes.settingsTeam(),
-  webhooks: routes.settingsWebhooks(),
-  logout: routes.login(),
-  inbox: routes.events(),
-};
 
 export function ShellFrame({ children }: { children: ReactNode }) {
   const [queryClient] = useState(partnerQueryClient);
@@ -146,46 +118,9 @@ function LiveShell({ children }: { children: ReactNode }) {
           renderLink={renderNextLink}
         >
           <Fragment key={`${pageNo}:${personNo}`}>{children}</Fragment>
-          <Toaster />
+          <LateToaster />
         </PartnerShell>
       </div>
     </>
-  );
-}
-
-function PreviewShell({ state, children }: { state: string; children: ReactNode }) {
-  // 겹침 상태가 바뀌면 셸을 새로 그려 처음 열린 모양을 맞춘다
-  const overlay = ['유휴 만료 2분 전 경고', '유휴 만료', '메뉴 열림', '긴급 공지 팝업'].includes(state) ? state : null;
-  return (
-    <PreviewOverlayShell key={overlay} overlay={overlay}>
-      {children}
-    </PreviewOverlayShell>
-  );
-}
-
-/** 겹침 상태 하나가 처음부터 열린 시안 셸 */
-function PreviewOverlayShell({ overlay, children }: { overlay: string | null; children: ReactNode }) {
-  const sp = useSearchParams() ?? undefined;
-  const current = navKey(usePathname() ?? '/');
-  const [isUrgentOpen, setIsUrgentOpen] = useState(overlay === '긴급 공지 팝업');
-  return (
-    <PartnerShell
-      orgName={stellaOrg.name}
-      userName={me.displayName}
-      avatarText={me.avatarText}
-      role={resolveRole(sp)}
-      current={current}
-      hrefs={HREFS}
-      inbox={{ items: notifications }}
-      dark={readParam(sp, 'theme') === 'dark'}
-      defaultMenuOpen={overlay === '메뉴 열림'}
-      idle={overlay === '유휴 만료 2분 전 경고' ? 'warning' : overlay === '유휴 만료' ? 'expired' : null}
-      idleReturnName={screenName(current)}
-      urgentNotice={isUrgentOpen ? urgentNotice : null}
-      onUrgentClose={() => setIsUrgentOpen(false)}
-      renderLink={renderNextLink}
-    >
-      {children}
-    </PartnerShell>
   );
 }
