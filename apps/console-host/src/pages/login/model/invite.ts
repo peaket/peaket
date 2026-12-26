@@ -40,6 +40,10 @@ const REJECTED: Readonly<Record<string, string>> = {
   TOO_SHORT: '15자 이상이어야 합니다',
   TOO_LONG: '비밀번호가 너무 깁니다',
 };
+/** 새 비밀번호를 서버가 받지 않은 까닭과 고르는 법. 내 계정의 비밀번호 바꾸기도 쓴다 */
+export function passwordRejectionText(reason: unknown): string {
+  return `${(typeof reason === 'string' ? REJECTED[reason] : undefined) ?? '쓸 수 없는 비밀번호입니다'}. ${ADVICE}`;
+}
 const ADVICE = '서로 관계없는 낱말 여러 개를 이은 문장이나 비밀번호 관리자가 만든 값을 쓰세요';
 
 export interface InviteProblem {
@@ -60,8 +64,7 @@ export function inviteProblem(e: unknown): InviteProblem {
   if (status === 410 && type === 'invitation-invalid') return { text: '이 초대 링크는 더 쓸 수 없습니다. 만료됐거나 이미 썼거나 새 초대를 보낸 링크입니다. 초대한 운영자에게 다시 요청해 주세요', ended: true };
   if (status === 410) return { text: '초대 수락 시간이 지났습니다. 메일의 초대 링크를 다시 열어 처음부터 해 주세요', ended: true };
   if (status === 422 && type === 'password-rejected') {
-    const reason = typeof p.extensions?.reason === 'string' ? REJECTED[p.extensions.reason] : undefined;
-    return { text: `${reason ?? '쓸 수 없는 비밀번호입니다'}. ${ADVICE}`, ended: false };
+    return { text: passwordRejectionText(p.extensions?.reason), ended: false };
   }
   if (status === 422 && type === 'reauth-code-invalid') {
     const left = p.extensions?.remainingAttempts;

@@ -31,6 +31,9 @@ async function openMe(t, { items = [], role = 'cs_lead', routes = {}, wide = tru
     [`POST ${REAUTH}`]: reauthDone(items.length > 0 ? [...PLAIN, 'passkey'] : PLAIN),
     [`POST ${BEGIN}`]: ok({ registrationId: 'r'.repeat(43), publicKey: OPTIONS, expiresInSeconds: 300 }),
     [`POST ${LIST}`]: ok(LAPTOP),
+    // 같은 카드의 다른 줄이 읽는 것(그 줄은 account-security.test.mjs가 본다)
+    'GET /v1/ops/auth/security-settings': ok({ totpRegistered: true, recoveryCodesRemaining: 10, passkeyCount: items.length, sessionLimit: 2 }),
+    'GET /v1/ops/auth/sessions': ok({ items: [] }),
     ...routes,
   });
   const s = await open(t, {

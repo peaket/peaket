@@ -24,10 +24,10 @@ const ACCESS_COOKIE = '__Host-peaket_ops_at';
 /** 공개키 묶음 보관 시간(gw-ops remoteJWKS cacheDuration 300s) */
 const JWKS_CACHE_MS = 300_000;
 /**
- * 토큰 없이 부르는 관제 경로(gw-ops-public 라우트). sessions는 그 경로 하나(Exact), 나머지는 그 경로와 그 아래다.
+ * 토큰 없이 부르는 관제 경로(gw-ops-public 라우트). 로그인은 POST 하나(같은 경로의 GET은 내 로그인 기기 목록이라 토큰이 있어야 한다, ADR-0602), 나머지는 그 경로와 그 아래다.
  * 라우트 원천이 바뀌면 이 목록도 바꾼다(local·ci 대역이라 원천을 읽어 오지 않는다)
  */
-const PUBLIC_EXACT = new Set(['/v1/ops/auth/sessions']);
+const LOGIN = '/v1/ops/auth/sessions';
 const PUBLIC_PREFIX = [
   '/v1/ops/auth/access-tokens',
   '/v1/ops/auth/unlock-links',
@@ -65,8 +65,8 @@ const CORE_RE = CORE_PREFIX.map(prefixRe);
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
 
 /** 토큰 없이 넘기는 경로인가 */
-export function isPublicOpsPath(path) {
-  return PUBLIC_EXACT.has(path) || PUBLIC_PREFIX.some((p) => under(path, p));
+export function isPublicOpsPath(method, path) {
+  return (method === 'POST' && path === LOGIN) || PUBLIC_PREFIX.some((p) => under(path, p));
 }
 
 /** identity-svc가 처리하는 경로인가: /v1/ops/auth/* 가운데 GET /v1/ops/auth/sessions/me(ops-svc)만 뺀다(gw-ops 라우트, BAT-045 리뷰 W-03) */
@@ -196,8 +196,8 @@ export function opsProxyMiddleware(env) {
   }
 
   /** 이 요청에 실을 신원 머리. null이면 401로 끝낸다 */
-  async function identityFor(req, path) {
-    if (isPublicOpsPath(path)) return {};
+  async function identityFor(req, method, path) {
+    if (isPublicOpsPath(method, path)) return {};
     const token = keyOf ? accessTokenOf(req) : undefined;
     if (token) {
       const h = await identityHeadersOf(token, keyOf, { issuer, nowMs: Date.now() });
@@ -221,7 +221,7 @@ export function opsProxyMiddleware(env) {
     const base = identityBase && isIdentityOpsPath(method, path) ? identityBase : coreBase && isCoreOpsPath(path) ? coreBase : opsBase;
     // 본문은 신원 확인(비동기)이 끝날 때까지 멈춰 둔다
     req.pause();
-    void identityFor(req, path).then((identity) => {
+    void identityFor(req, method, path).then((identity) => {
       if (identity === null) {
         res.writeHead(401, { 'content-type': 'application/problem+json', 'www-authenticate': 'Bearer' });
         res.end(UNAUTHORIZED);

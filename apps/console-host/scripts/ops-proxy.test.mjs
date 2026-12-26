@@ -213,6 +213,15 @@ test('F-03-5 T22 ② OPS-410 core 넘김 목록은 gw-ops 라우트 파일과 �
   assert.deepEqual([...truePrefixes].sort(), [...corePrefixes].sort());
 });
 
+test('ADR-0602 ① 로컬 넘김에서 로그인(POST)만 토큰 없이 지나가고, 같은 경로의 기기 목록(GET)은 게이트웨이처럼 토큰이 있어야 한다', () => {
+  assert.equal(proxy.isPublicOpsPath('POST', '/v1/ops/auth/sessions'), true);
+  assert.equal(proxy.isPublicOpsPath('GET', '/v1/ops/auth/sessions'), false);
+  assert.equal(proxy.isPublicOpsPath('DELETE', `/v1/ops/auth/sessions/${DEV_SESSION}`), false);
+  assert.equal(proxy.isPublicOpsPath('POST', '/v1/ops/auth/unlocks'), true);
+  assert.equal(proxy.isIdentityOpsPath('GET', '/v1/ops/auth/sessions'), true);
+  assert.equal(proxy.isIdentityOpsPath('GET', '/v1/ops/auth/sessions/me'), false);
+});
+
 test('F-03-5 T22 ③ OPS-410 core 주소는 루프백 http만 받고, 없으면 지금처럼 ops-svc로 보낸다', async () => {
   // core 주소가 없으면 core 경로도 지금처럼 ops-svc로 간다(지금 동작을 지키는 몫)
   await withStage(

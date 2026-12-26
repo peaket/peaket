@@ -35,7 +35,7 @@ test('SCR-028 내 계정(데스크톱)은 서버 세션의 이름·이메일·�
   assert.ok(text.includes('operator'));
   assert.ok(text.includes('부정 거래 조사관'));
   assert.ok(text.includes('접속기록 점검자'));
-  assert.ok(text.includes('아직 이 화면에서 보거나 바꿀 수 없습니다'), '아직 연결하지 않은 보안 설정·기기를 밝힌다');
+  assert.ok(text.includes('보안 설정과 로그인한 기기'), '실제 보안 설정 자리가 있다(그 안은 account-security.test.mjs가 본다)');
   assert.equal(text.includes('수진'), false, '보드의 사람을 쓰지 않는다');
 });
 
@@ -52,7 +52,7 @@ test('SCR-028 내 계정(태블릿·휴대폰)도 같은 서버 세션 값을 �
 });
 
 test('SCR-028 실제 화면은 세 배치 모두 견본 보안 설정·기기 값과 눌러도 반응 없는 단추를 그리지 않고, 보드는 그대로다', () => {
-  const SAMPLE = ['09/30', '10/14', '8개 남음', '이 기기에서 로그아웃', '비밀번호 바꾸기', '업무용 노트북', '업무용 휴대폰', '업무용 태블릿', '관제실 단말'];
+  const SAMPLE = ['09/30', '10/14', '8개 남음', '이 기기에서 로그아웃', '업무용 노트북', '업무용 휴대폰', '업무용 태블릿', '관제실 단말'];
   for (const [name, component, v] of [
     ['데스크톱', MeD, valsD('기본')],
     ['태블릿', MeT, valsT('기본')],
