@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { safeRules } from './squawk-safe.mjs';
 
 const MARKER = '-- peaket:no-transaction';
 const NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
@@ -276,9 +277,22 @@ function squawk() {
   }
   const now = values.now ?? new Date().toISOString().slice(0, 10);
   const table = exceptions();
+  // 안전한 모양(squawk-safe.mjs, ADR-0601)은 예외 없이 지나간다. 파일을 읽지 못하면 모두 막는다
+  const safe = new Map();
+  const safeIn = (file) => {
+    if (!safe.has(file)) {
+      const path = resolve(ROOT, file);
+      safe.set(file, existsSync(path) ? safeRules(path, immediateSql) : new Set());
+    }
+    return safe.get(file);
+  };
   let blocked = 0;
   for (const finding of findings) {
     const file = finding.file.split('\\').join('/');
+    if (safeIn(file).has(finding.rule)) {
+      console.log(`지나감(안전한 모양): ${file}: ${finding.rule} (Squawk ${finding.line}행)`);
+      continue;
+    }
     const exception = table[file];
     if (activeException(exception, now) && exception.rules.includes(finding.rule)) continue;
     blocked += 1;

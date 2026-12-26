@@ -133,7 +133,7 @@ node tools/ci/contract-breaking.mjs services
 
 | 스크립트 | 하는 일 | 설정 |
 | --- | --- | --- |
-| `migration-check.mjs` | 마이그레이션 파일 이름·번호·journal·첫 줄 `-- peaket:no-transaction` 표시, N-1 축소 변경, 서비스별 `db/roles.sql`, Squawk를 본다. `check`·`squawk`·`n1`·`roles`·`all`. | Squawk 설정 `tools/ci/squawk.toml`, 예외 `tools/ci/squawk-exceptions.json`. 실행 파일은 `PEAKET_SQUAWK` 또는 `--squawk`로 받는다. 없거나 결과를 읽지 못하면 끝 코드 2다. |
+| `migration-check.mjs` | 마이그레이션 파일 이름·번호·journal·첫 줄 `-- peaket:no-transaction` 표시, N-1 축소 변경, 서비스별 `db/roles.sql`, Squawk를 본다. `check`·`squawk`·`n1`·`roles`·`all`. | Squawk 설정 `tools/ci/squawk.toml`, 예외 `tools/ci/squawk-exceptions.json`. 실행 파일은 `PEAKET_SQUAWK` 또는 `--squawk`로 받는다. 없거나 결과를 읽지 못하면 끝 코드 2다. 예외 없이 지나가는 안전한 모양은 `squawk-safe.mjs`(ADR-0601)가 가린다. |
 | `release-flags.mjs` | flagd 파일 모드 정의의 소유자·만료일·기본 꺼짐과 환경별 중복, 로컬 한정(출시 환경 금지), JSON과 ConfigMap 매니페스트 일치를 본다. 만료는 경고만 한다. | `deploy/envs/<환경>/flags/peaket.json`과 같은 폴더의 `configmap.yaml`. |
 
 ```bash
