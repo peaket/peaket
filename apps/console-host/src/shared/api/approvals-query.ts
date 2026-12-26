@@ -23,6 +23,12 @@ export const approvalQuery = (approvalId: string) =>
     ...FRESHNESS.decision,
   });
 
+/**
+ * 승인·반려에 실을 판. 공용 클라이언트는 If-Match 없는 승인·반려를 보내지 않고 막는다.
+ * 지급 묶음·계약 변경의 답에는 판이 없고 서버도 그 둘의 판을 보지 않으므로(ApprovalRouter), 없으면 첫 판 1을 싣는다
+ */
+export const approvalIfMatch = (version: unknown): { 'If-Match': string } => ({ 'If-Match': `"${typeof version === 'number' && Number.isInteger(version) && version > 0 ? version : 1}"` });
+
 /** 승인 업무를 만들거나 승인·반려·철회했다. 셸의 승인 수까지 다시 읽는다 */
 export const approvalsChanged = (client: QueryClient): Promise<void> =>
   client.invalidateQueries({ predicate: ({ queryKey: [path] }) => path === APPROVALS || (typeof path === 'string' && path.startsWith(DETAIL)) });

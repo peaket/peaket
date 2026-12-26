@@ -90,6 +90,8 @@ export interface ApprovalRow {
   requestedAt: string;
   dueAt: string | null;
   canApprove: boolean;
+  /** 서버가 실으면 그 판. 승인·반려의 If-Match가 된다 */
+  version?: number;
 }
 
 // 역할 판정 넷은 화면의 편의이고 서버가 요청마다 다시 막는다. 역할을 모르면(null) 읽기는 열고 쓰기는 닫는다.
@@ -241,6 +243,7 @@ export function mapApproval(raw: Record<string, unknown>): ApprovalRow {
     requestedAt: str(raw.requestedAt),
     dueAt: nullableStr(raw.dueAt),
     canApprove: raw.canApprove === true,
+    ...(typeof raw.version === 'number' ? { version: raw.version } : {}),
   };
 }
 

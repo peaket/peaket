@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApprovalRequest } from '@peaket/api-client/model';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { opsApiAvailable } from '@/shared/api';
-import { approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
+import { approvalIfMatch, approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
 import { promotersChanged } from '@/shared/api/promoters-query';
 import { useOpsSession } from '@/shared/api/session-query';
 import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, contractTermsOf, decisionFailureOf, isContractApproval, rejectionBodyOf, sessionOf } from '../model/contract-approval';
@@ -56,13 +56,16 @@ export function ContractApprovalCard() {
   // 지금 로그인한 관리 계정으로 판정한다(요청자의 계정을 '나'로 넘기지 않는다, IR-01)
   const actions = cardActionsOf(selected, session);
 
+  /** 계약(openapi)의 승인 업무에는 판 칸이 없어 형 밖에서 읽는다 */
+  const version = approvalIfMatch((selected as { version?: unknown }).version);
+
   const approve = async (token: string) => {
     if (!selected.approvalId || busy) return;
     setBusy(true);
     setNotice(null);
     try {
       const ops = await import('@peaket/api-client/endpoints/ops');
-      await ops.createOpsApprovalRequestApproval(selected.approvalId, approvalBodyOf(reason), { headers: { 'x-reauth-token': token } });
+      await ops.createOpsApprovalRequestApproval(selected.approvalId, approvalBodyOf(reason), { headers: { ...version, 'x-reauth-token': token } });
       setReauthOpen(false);
       setReason('');
       setNotice({ tone: 'ok', text: '계약 조건 변경을 승인했습니다. 승인 뒤 판매 승인을 받는 공연부터 바뀐 값이 적용됩니다.' });
@@ -85,7 +88,7 @@ export function ContractApprovalCard() {
     setNotice(null);
     try {
       const ops = await import('@peaket/api-client/endpoints/ops');
-      await ops.createOpsApprovalRequestRejection(selected.approvalId, body);
+      await ops.createOpsApprovalRequestRejection(selected.approvalId, body, { headers: version });
       setRejectOpen(false);
       setRejectReason('');
       setNotice({ tone: 'ok', text: '계약 조건 변경을 반려했습니다. 지금 값은 그대로입니다.' });

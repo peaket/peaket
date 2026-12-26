@@ -104,6 +104,42 @@ test('LCH-110 ② 승인은 재인증을, 반려는 사유를 채우기 전에�
   assert.deepEqual(s.server.writes(), []);
 });
 
+const APPROVE = 'POST /v1/ops/approval-requests/approval-b-1/approvals';
+const REJECT = 'POST /v1/ops/approval-requests/approval-b-1/rejections';
+
+test('LCH-110 ② 승인은 재인증 토큰과 판(If-Match)을 실어 한 번 나가고 다시 읽는다', async (t) => {
+  const s = await openPayouts(t, { [APPROVE]: ok({ ...approval, status: 'EXECUTING' }) });
+  await s.click(s.button('지급 묶음 승인하기'));
+  await reauthenticate(s);
+  await s.until(() => s.text().includes('지급 묶음을 승인하고 결제사에 지급을 요청했습니다'), '승인 알림');
+  const [call, ...more] = sent(s, APPROVE);
+  assert.equal(more.length, 0);
+  assert.deepEqual([call.headers['if-match'], call.headers['x-reauth-token'], bodyOf(call)], ['"1"', 'tok-1', {}]);
+  assert.equal(reads(s), 2);
+});
+
+test('LCH-110 ② 반려는 사유와 서버가 준 판(If-Match)을 실어 한 번 나가고 창을 닫는다', async (t) => {
+  const s = await openPayouts(t, { 'GET /v1/ops/approval-requests': page([{ ...approval, version: 3 }]), [REJECT]: ok({}) });
+  await s.click(s.button('반려하기'));
+  await s.change(byId(s, 'reject-reason'), ' 금액이 다르다 ');
+  await s.click(s.button('반려'));
+  await s.until(() => s.text().includes('지급 묶음을 반려했습니다'), '반려 알림');
+  const [call, ...more] = sent(s, REJECT);
+  assert.equal(more.length, 0);
+  assert.deepEqual([call.headers['if-match'], bodyOf(call)], ['"3"', { reason: '금액이 다르다' }]);
+  assert.equal(byId(s, 'reject-reason'), undefined);
+});
+
+test('LCH-110 ② 승인이 이미 처리됐으면(409) 성공이라고 적지 않고 다시 읽는다', async (t) => {
+  const s = await openPayouts(t, { [APPROVE]: status(409, 'approval-not-pending') });
+  await s.click(s.button('지급 묶음 승인하기'));
+  await reauthenticate(s);
+  await s.until(() => s.alerts() !== '', '거절 알림');
+  assert.equal(sent(s, APPROVE).length, 1);
+  assert.ok(!s.alerts().includes(UNKNOWN));
+  assert.equal(reads(s), 2);
+});
+
 test('LCH-110 ③ 포트원 실행 기록은 고른 묶음으로 일괄 지급 ID를 한 번 보내고 칸을 비운다', async (t) => {
   const s = await openPayouts(t, { [RECORD]: ok({}) }, 'operator');
   await s.click(s.all((n) => n.tag === 'article')[1]);

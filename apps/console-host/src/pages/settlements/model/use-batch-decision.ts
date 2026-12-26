@@ -1,6 +1,7 @@
 // SCR-049 고른 지급 묶음의 승인(commander, 재인증 뒤)과 반려(사유 필수).
 import { useState } from 'react';
 import { ApiError } from '@peaket/api-client';
+import { approvalIfMatch } from '@/shared/api/approvals-query';
 import type { ApprovalRow } from './settlement-payout';
 import type { PayoutDesk } from './use-payout-desk';
 
@@ -16,7 +17,7 @@ export function useBatchDecision({ desk, selectedApproval, approve }: { desk: Pa
     setNotice(null);
     try {
       const ops = await import('@peaket/api-client/endpoints/ops');
-      await ops.createOpsApprovalRequestApproval(selectedApproval.approvalId, {}, { headers: { 'x-reauth-token': token } });
+      await ops.createOpsApprovalRequestApproval(selectedApproval.approvalId, {}, { headers: { ...approvalIfMatch(selectedApproval.version), 'x-reauth-token': token } });
       setReauthOpen(false);
       setNotice({ tone: 'ok', text: '지급 묶음을 승인하고 결제사에 지급을 요청했습니다.' });
       await load();
@@ -35,7 +36,7 @@ export function useBatchDecision({ desk, selectedApproval, approve }: { desk: Pa
     setNotice(null);
     try {
       const ops = await import('@peaket/api-client/endpoints/ops');
-      await ops.createOpsApprovalRequestRejection(selectedApproval.approvalId, { reason: rejectReason.trim() });
+      await ops.createOpsApprovalRequestRejection(selectedApproval.approvalId, { reason: rejectReason.trim() }, { headers: approvalIfMatch(selectedApproval.version) });
       setRejectOpen(false);
       setRejectReason('');
       setNotice({ tone: 'ok', text: '지급 묶음을 반려했습니다. 정산서는 다시 확정되어 다음 묶음에 들어갑니다.' });
