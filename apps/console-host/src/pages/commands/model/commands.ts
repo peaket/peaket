@@ -1,5 +1,5 @@
 // SCR-030 운영 명령 목록·상세·승인 화면 모델(BAT-465 GAT-300·GAT-310, d5 §7.3).
-// API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 ui/ConnectedPage.tsx가 @peaket/api-client로 한다.
+// API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 command-sync.ts·command-actions.ts가 @peaket/api-client로 한다.
 
 export type CommandStateValue =
   | 'DRAFTED'

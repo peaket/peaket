@@ -14,6 +14,7 @@
 // 구현 전 트리에는 model/command-actions.ts·requestReauth가 없어 시험마다 가져오기부터 실패한다.
 import { register } from 'node:module';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { C1, E, commandState, dryRunPgFallback, fakeRest, json, problem, recordStorage, reauthServer } from './commands.test.fakes.mjs';
@@ -423,9 +424,9 @@ test('F-03-4 T6 [ASVS v5.0.0-14.2.1] 명령 요청 주소에는 명령 ID만 있
   // 화면 원본(명령 화면·부품·모델)은 주소 쿼리를 쓰지 않는다(?event= 말고 바뀌지 않는다)
   const dir = new URL('../ui/connected/', import.meta.url);
   assert.ok(existsSync(dir), 'ui/connected/ 부품 폴더가 없다');
-  const files = [new URL('../ui/ConnectedPage.tsx', import.meta.url), new URL('./command-actions.ts', import.meta.url), ...readdirSync(dir).filter((f) => f.endsWith('.tsx')).map((f) => new URL(f, dir))];
-  for (const f of files) {
-    const src = readFileSync(f, 'utf8');
-    assert.doesNotMatch(src, /setSearchParams\s*\(|history\.(?:pushState|replaceState)\s*\(|location\.(?:search|hash)\s*=/, f.pathname);
+  const files = [new URL('./command-actions.ts', import.meta.url), ...readdirSync(dir).filter((f) => f.endsWith('.tsx')).map((f) => new URL(f, dir))];
+  const sources = [['연결 화면', pageSource(new URL('../', import.meta.url))], ...files.map((f) => [f.pathname, readFileSync(f, 'utf8')])];
+  for (const [name, src] of sources) {
+    assert.doesNotMatch(src, /setSearchParams\s*\(|history\.(?:pushState|replaceState)\s*\(|location\.(?:search|hash)\s*=/, name);
   }
 });

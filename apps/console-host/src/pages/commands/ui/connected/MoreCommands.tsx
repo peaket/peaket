@@ -2,7 +2,7 @@
 // - 명령 10(게시물 노출 차단)은 법정 조치 통보 상세의 경로로만 내므로 여기에 작성 카드를 두지 않고 길만 안내한다
 //   (openapi POST /v1/ops/compliance/notices/{noticeId}/takedown '명령 10은 이 경로로만 낸다').
 // - 막힘·본문은 model/command-form.ts가 정하고, 이 부품은 칸만 그린다. 8·9는 계약 확정 전 표지를 단다.
-// - 작성 값이 차면 0.5초 멈춘 뒤 dry-run을 불러 결과를 그 자리에서 보인다. 재인증·멱등 키는 보내기 쪽(ConnectedPage)이 맡는다.
+// - 작성 값이 차면 0.5초 멈춘 뒤 dry-run을 불러 결과를 그 자리에서 보인다. 재인증·멱등 키는 보내기 쪽(use-command-submit·command-actions)이 맡는다.
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';

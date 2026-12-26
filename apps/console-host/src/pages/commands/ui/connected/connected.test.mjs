@@ -7,6 +7,7 @@
 // 상태 값은 진짜 모델(dryRunView·commandCardState)로 만든다(내부 업무 로직을 가짜로 바꾸지 않는다).
 import { register } from 'node:module';
 import { readdirSync, readFileSync } from 'node:fs';
+import { pageSource } from '../../../../shared/lib/test-page-source.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { elements, textOf } from '../../../dashboard/ui/live/live.test.html.mjs';
@@ -123,8 +124,9 @@ test('F-03-4 T2 [ASVS v5.0.0-1.2.1] 사유·식·가정·세지 못한 까닭·l
   assert.ok(textOf(card).includes(IMG));
   // 명령 화면 원본에 dangerouslySetInnerHTML이 없다
   const dir = new URL('./', import.meta.url);
-  const files = [new URL('../ConnectedPage.tsx', import.meta.url), ...readdirSync(dir).filter((f) => f.endsWith('.tsx')).map((f) => new URL(f, dir))];
-  assert.ok(files.length >= 7, `부품 파일이 모자란다: ${files.length}`);
+  const files = readdirSync(dir).filter((f) => f.endsWith('.tsx')).map((f) => new URL(f, dir));
+  assert.ok(files.length >= 6, `부품 파일이 모자란다: ${files.length}`);
+  assert.doesNotMatch(pageSource(new URL('../../', import.meta.url)), /dangerouslySetInnerHTML/, '연결 화면');
   for (const f of files) assert.doesNotMatch(readFileSync(f, 'utf8'), /dangerouslySetInnerHTML/, f.pathname);
 });
 
