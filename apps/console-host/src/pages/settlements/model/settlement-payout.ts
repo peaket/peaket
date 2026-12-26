@@ -364,6 +364,12 @@ export interface ReceivableForm {
   amount: string;
 }
 
+export interface ReceivableFormError {
+  /** 422는 그 칸으로 초점을 옮기고, 403·503은 null로 대화상자 안에 글만 보인다 */
+  field: 'amount' | 'reason' | null;
+  text: string;
+}
+
 export interface ReceivableProblem {
   text: string;
   reload: boolean;

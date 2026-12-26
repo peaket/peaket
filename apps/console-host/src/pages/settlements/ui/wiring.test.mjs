@@ -3,16 +3,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const readOptional = (rel) => {
-  try {
-    return read(rel);
-  } catch {
-    return '';
-  }
-};
-const page = read('./ConnectedPage.tsx');
+/** 화면을 이루는 파일 전부(연결 화면·패널·창과 model의 훅) */
+const page = pageSource(new URL('../', import.meta.url));
 /** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
 const queries = read('../model/payout-queries.ts') + read('../../../shared/api/approvals-query.ts');
 const model = read('../model/settlement-payout.ts');
@@ -285,7 +280,8 @@ test('J-T32 ① 지급일 탭은 실제 묶음 목록·정산서·미수금 API�
 test('J-T32 ① viewer는 승인 업무 조회가 403이어도 정산을 보고, 승인 상태는 없음이 아니라 볼 수 없음으로 나온다', () => {
   assert.match(page, /const approvalsHidden = failureOf\(approvalsRead\.error\)\.status === 403;/);
   // 승인 조회의 403은 화면의 실패로 세지 않는다(동작은 payout-reads.test.mjs)
-  assert.match(page, /\(approvalsHidden \? null : approvalsRead\.error\)/);
+  assert.match(page, /approvalsError: approvalsHidden \? null : approvalsRead\.error,/);
+  assert.match(page, /const failure = payouts\.error \?\? receivables\.error \?\? payouts\.approvalsError;/);
   assert.match(page, /approvalsHidden \? '볼 수 없음'/);
 });
 
@@ -392,9 +388,8 @@ test('J-T32 ⑦ 409를 받으면 목록을 다시 읽고 422·403·503은 확인
   // 초점은 if 분기 안의 focus 호출뿐 아니라 조건부 autoFocus도 인정한다(RV-08). 어느 쪽도 없으면 실패한다.
   const focus = ifBlock(exec.text, /\bfocus\b/);
   const focusAction = /(?:\.focus\(\)|autoFocus|set[A-Za-z0-9_]*[Ff]ocus\(|focus=)/;
-  const autoFocusSources = `${page}\n${readOptional('./ReceivableActionDialog.tsx')}`;
   const conditionalAutoFocus =
-    /autoFocus=\{[^}]*\bfocus\b[^}]*\}/.test(autoFocusSources) || /autoFocus=\{[^}]*\berror\b[^}]*\bfield\b[^}]*\}/.test(autoFocusSources);
+    /autoFocus=\{[^}]*\bfocus\b[^}]*\}/.test(page) || /autoFocus=\{[^}]*\berror\b[^}]*\bfield\b[^}]*\}/.test(page);
   assert.ok(
     (focus && focusAction.test(focus)) || (conditionalAutoFocus && /\bfocus\b/.test(exec.text)),
     '422에서 칸에 초점을 주지 않는다(focus 분기·조건부 autoFocus가 없다)',
