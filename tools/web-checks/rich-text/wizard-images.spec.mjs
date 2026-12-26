@@ -22,6 +22,11 @@ test('HOT-190 상세 이미지 줄을 [위로]로 옮긴 뒤 공연명을 치면
     { name: 'second.png', mimeType: 'image/png', buffer: png(900, 1300) },
   ]);
   await expect(rows).toHaveCount(2);
+  // 새로고침해도 고른 파일이 그대로 있다(ADR-0607 PD-13). WebKit의 임시 저장소는 File을 받지 않아 내용으로 저장한다
+  await expect(page.getByText(/이 브라우저에 자동 저장됨/)).toBeVisible();
+  await page.reload();
+  await expect(rows.nth(1)).toContainText('second.png');
+  await expect(rows.nth(1)).not.toContainText('고른 파일 없음');
   await page.getByRole('button', { name: 'second.png 위로 이동' }).click();
   await expect(rows.nth(0)).toContainText('second.png');
   // 상세 칸의 맨 위 줄도 포스터가 아니다(WI-09)

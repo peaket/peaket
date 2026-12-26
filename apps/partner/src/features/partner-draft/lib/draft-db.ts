@@ -9,11 +9,16 @@ const FILES = 'files';
 const BY_ACCOUNT = 'accountKey';
 const BY_RECORD = 'recordKey';
 
-/** 초안에 딸린 파일 하나(이미지 줄 키마다 하나) */
+/**
+ * 초안에 딸린 파일 하나(이미지 줄 키마다 하나). File을 그대로 넣지 않고 내용을 넣는다:
+ * 사파리의 개인정보 보호 창처럼 임시 저장소를 쓰는 WebKit은 IndexedDB에 File을 넣지 못한다(2026-12-27 확인)
+ */
 interface StoredFile {
   recordKey: string;
   fileKey: string;
-  file: File;
+  name: string;
+  type: string;
+  bytes: ArrayBuffer;
 }
 
 export interface DraftDb {
@@ -93,9 +98,13 @@ export function openDraftDb(): DraftDb {
     removeSavedBefore: async (ms) => removeAll((await records()).filter((r) => r.savedAt < ms)),
     files: async (key) => {
       const rows = (await done((await db()).transaction(FILES).objectStore(FILES).index(BY_RECORD).getAll(key))) as StoredFile[];
-      return new Map(rows.map((f) => [f.fileKey, f.file]));
+      return new Map(rows.map(({ fileKey, name, type, bytes }) => [fileKey, new File([bytes], name, { type })]));
     },
-    putFile: (key, fileKey, file) => write((tx) => void tx.objectStore(FILES).put({ recordKey: key, fileKey, file } satisfies StoredFile)),
+    putFile: async (key, fileKey, file) => {
+      // 트랜잭션을 연 채 기다리면 저절로 끝나므로 먼저 읽는다
+      const bytes = await file.arrayBuffer();
+      await write((tx) => void tx.objectStore(FILES).put({ recordKey: key, fileKey, name: file.name, type: file.type, bytes } satisfies StoredFile));
+    },
     removeFile: (key, fileKey) => write((tx) => void tx.objectStore(FILES).delete([key, fileKey])),
   };
 }
