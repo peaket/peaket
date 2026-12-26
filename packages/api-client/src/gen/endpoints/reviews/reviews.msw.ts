@@ -182,5 +182,4 @@ export const getReviewsMock = () => [
   getDeleteReviewMockHandler(),
   getCreateReviewImageMockHandler(),
   getCreateReviewReportMockHandler(),
-  getListReviewsMockHandler()
-]
+  getListReviewsMockHandler()]

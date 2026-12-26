@@ -1,7 +1,8 @@
 // 내 예매·상품 주문의 서버 값. 주문 내역(SCR-055)과 문의하기의 관련 주문이 같은 두 목록을 나눠 쓴다. 브라우저에서만 돌고 화면은 늦게 가져온다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
-import { getGetOrderQueryKey, getListOrdersQueryKey, getOrder, listOrders } from '@peaket/api-client/endpoints/orders';
-import { getListShopOrdersQueryKey, getShopOrder, listShopOrders } from '@peaket/api-client/endpoints/shop';
+import { getOrder, listOrders } from '@peaket/api-client/endpoints/orders';
+import { getShopOrder, listShopOrders } from '@peaket/api-client/endpoints/shop';
 import type { OrderSummary, ShopOrderSummary } from '@peaket/api-client/model';
 import { queryOptions, useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
@@ -10,14 +11,14 @@ import { orderFoundOf, type OrderFound } from './found';
 const LIST = { limit: 100 };
 
 const ticketOrdersQuery = queryOptions({
-  queryKey: getListOrdersQueryKey(LIST),
+  queryKey: apiKey('/v1/orders', { query: LIST }),
   queryFn: ({ signal }) => readFan(() => listOrders(LIST, { signal })),
   select: ({ items }): readonly OrderSummary[] => items ?? [],
   ...FRESHNESS.account,
 });
 
 const goodsOrdersQuery = queryOptions({
-  queryKey: getListShopOrdersQueryKey(LIST),
+  queryKey: apiKey('/v1/shop/orders', { query: LIST }),
   queryFn: ({ signal }) => readFan(() => listShopOrders(LIST, { signal })),
   select: ({ items }): readonly ShopOrderSummary[] => items ?? [],
   ...FRESHNESS.account,
@@ -57,7 +58,7 @@ export const useMyOrders = (): MyOrders => useQueries({ queries: [ticketOrdersQu
  */
 export const orderQuery = (orderId: string) =>
   queryOptions({
-    queryKey: [...getGetOrderQueryKey(orderId), 'ticket-or-goods'],
+    queryKey: [...apiKey('/v1/orders/{orderId}', { params: { orderId } }), 'ticket-or-goods'],
     queryFn: async ({ signal }): Promise<OrderFound> => {
       const [ticket, goods] = await Promise.allSettled([readFan(() => getOrder(orderId, { signal })), readFan(() => getShopOrder(orderId, { signal }))]);
       return orderFoundOf(ticket, goods);

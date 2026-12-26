@@ -485,7 +485,7 @@ export type OperationId =
   | 'updatePartnerWebhook'
   | 'updateReview';
 
-/** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 훅을 쓴다 */
+/** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 호출 함수를 쓴다 */
 export const OPERATIONS = {
   createAdmissionDevice: {operationId: "createAdmissionDevice",method: "POST",path: "/v1/admission-devices",host: "api",kind: "write",cookie: true},
   createAdmissionDeviceActivation: {operationId: "createAdmissionDeviceActivation",method: "POST",path: "/v1/admission-devices/{deviceId}/activation",host: "api",kind: "write",cookie: true},

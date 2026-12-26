@@ -3291,5 +3291,4 @@ export const getOpsMock = () => [
   getCreateOpsNotificationTemplateSubmissionMockHandler(),
   getCreateOpsNotificationTemplateProviderRefreshMockHandler(),
   getCreateOpsNotificationTemplateActivationMockHandler(),
-  getCreateOpsNotificationTemplateRetirementMockHandler()
-]
+  getCreateOpsNotificationTemplateRetirementMockHandler()]

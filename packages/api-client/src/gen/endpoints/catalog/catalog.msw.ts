@@ -126,5 +126,4 @@ export const getCatalogMock = () => [
   getListSearchResultsMockHandler(),
   getGetSearchSuggestionsMockHandler(),
   getGetEventMockHandler(),
-  getGetFanSaleEligibilityMockHandler()
-]
+  getGetFanSaleEligibilityMockHandler()]

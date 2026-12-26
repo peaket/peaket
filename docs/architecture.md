@@ -901,7 +901,7 @@ flowchart LR
 | BullMQ(Redis 위의 작업 큐) | 쓰지 않는다(2026-10-28에 뺐다) | 알림·파트너 웹훅 발송 작업을 캐시 Redis에 두면 메모리 정리나 장애 조치 때 작업을 잃고, 다시 만들 원본이 없다. 작업과 결과는 core DB 원장에 두고 워커가 `FOR UPDATE SKIP LOCKED`로 가져간다 | ADR-0109 |
 | Jotai·Redux Toolkit | 쓰지 않는다 | 네 앱의 전역 UI 상태는 Zustand 하나로 충분하다 | ADR-0092 |
 | GraphQL(urql·graphql-ws)·Socket.IO(관제 콘솔) | 쓰지 않는다(바꿀 조건이 있다) | 같은 `ops-api`에 WebSocket 둘을 열던 것을 REST(OpenAPI)와 SSE 흐름 둘로 줄였다. 영속 쿼리만 써서 GraphQL의 필드 고르기 이득이 작고, Socket.IO 기본 보장('많아야 한 번') 때문에 결국 REST로 다시 읽었다. 브라우저에서 서버로 자주 보내는 실시간 입력이 생기면 다시 본다 | ADR-0100 |
-| tRPC(파트너 콘솔) | 쓰지 않는다 | REST 작업과 1:1인 껍질이라 계약이 둘이 됐다. orval이 만든 훅으로 `partner-api`를 직접 부르고, 묶는 화면만 서버 컴포넌트가 맡는다 | ADR-0100 |
+| tRPC(파트너 콘솔) | 쓰지 않는다 | REST 작업과 1:1인 껍질이라 계약이 둘이 됐다. orval이 만든 호출 함수로 `partner-api`를 직접 부르고, 묶는 화면만 서버 컴포넌트가 맡는다 | ADR-0100 |
 | NestJS TCP 트랜스포터(제어 채널) | 쓰지 않는다 | 웨이포인트 없는 제어 전용 gRPC도 같은 길(노드 프록시 L4)만 지나고, 데드라인·상태 코드·계약 검사를 그대로 쓴다 | ADR-0102 |
 | Elasticsearch·OpenSearch·Algolia | 지금은 쓰지 않는다(바꿀 조건이 있다) | 지금 검색 대상과 양에서는 PostgreSQL 검색 읽기 모델과 메모리 사전으로 충분하다 | ADR-0094 |
 | SSE(대기실 상태 갱신) | 쓰지 않는다 | 연결을 붙잡지 않는 적응형 폴링과 CDN의 대기 상태 파일이 100만 명에서도 원 서버 부하를 묶는다 | ADR-0003 |
@@ -922,7 +922,7 @@ flowchart LR
 | 클라이언트 앱 | 핵심 프레임워크 및 라이브러리 | 상태 관리 도구 체계 |
 | --- | --- | --- |
 | 소비자 웹 (`apps/web`) | Next.js 16+ App Router, React 19(화면 라이브러리), TanStack Query, Zustand, XState, Zod(함께 쓰는 검사 규칙), Serwist 9(월렛 PWA의 서비스 워커), `openid-client` 6(`oauth4webapi` 위, I-T51에서 고름)(소셜 로그인의 얇은 OIDC 클라이언트, ADR-0119), 브라우저 내장 IndexedDB·WebCrypto. 움직임은 CSS의 `transform`·`opacity`로만 해서 애니메이션 라이브러리(Motion)를 쓰지 않고, IndexedDB는 감싸는 라이브러리(Dexie) 없이 쓴다(Dexie는 스캐너만). 정본은 docs/frontend.md §2.3이다(추천 적용 2026-10-28, 기술 검토 낮음-006). 대기실은 프레임워크 없는 경량 페이지다(`apps/web/queue-room`, ADR-0079) | 서버 캐시: TanStack Query, 대기실 폴링: 손으로 쓴 상태표(대기실 경량 페이지), 전역 UI: Zustand, 복잡한 예매 흐름: XState |
-| 파트너 콘솔 (`apps/partner`) | Next.js, TanStack Query + `@peaket/api-client`(orval이 만든 훅으로 `partner-api`를 직접 부른다, ADR-0100), Zustand, Zod(함께 쓰는 검사 규칙), Chart.js(Canvas 그래프), Konva(좌석맵 에디터 편집 캔버스, docs/frontend.md §2.3·§5.6, 기술 검토 중간-016). 에디터·시뮬레이터·그래프는 쓸 때 싣는다(ADR-0091). 순서 바꾸기는 위로·아래로 버튼만 쓰고 끌어 놓기 라이브러리는 쓰지 않는다(추천 적용 2026-10-28, 기술 검토 낮음-098) | 폼/검증: RHF + Zod, 전역 UI와 좌석맵 에디터 문서: Zustand(정규화한 문서와 바뀐 ID 묶음, ADR-0092), 서버 통신: api-client 훅(여러 호출을 묶는 화면만 서버 컴포넌트가 REST를 묶어 읽는다. 내려받기·올리기·토큰 갱신도 `partner-api` 직접, ADR-0100. 판매 현황은 SSE(서버가 브라우저로 한 방향으로 계속 보내는 통신)가 아니라 1분 주기 조회다, 기술 검토 낮음-024) |
+| 파트너 콘솔 (`apps/partner`) | Next.js, TanStack Query + `@peaket/api-client`(orval이 만든 호출 함수로 `partner-api`를 직접 부른다, ADR-0100), Zustand, Zod(함께 쓰는 검사 규칙), Chart.js(Canvas 그래프), Konva(좌석맵 에디터 편집 캔버스, docs/frontend.md §2.3·§5.6, 기술 검토 중간-016). 에디터·시뮬레이터·그래프는 쓸 때 싣는다(ADR-0091). 순서 바꾸기는 위로·아래로 버튼만 쓰고 끌어 놓기 라이브러리는 쓰지 않는다(추천 적용 2026-10-28, 기술 검토 낮음-098) | 폼/검증: RHF + Zod, 전역 UI와 좌석맵 에디터 문서: Zustand(정규화한 문서와 바뀐 ID 묶음, ADR-0092), 서버 통신: api-client 훅(여러 호출을 묶는 화면만 서버 컴포넌트가 REST를 묶어 읽는다. 내려받기·올리기·토큰 갱신도 `partner-api` 직접, ADR-0100. 판매 현황은 SSE(서버가 브라우저로 한 방향으로 계속 보내는 통신)가 아니라 1분 주기 조회다, 기술 검토 낮음-024) |
 | 관제 콘솔 (`apps/console-host`) | Webpack 5 Module Federation 호스트 + 리모트 위젯(계약 `@peaket/console-contract`. 가상 팀의 따로 배포를 보이는 쇼케이스이고, 같은 위젯을 한 앱으로도 빌드해 FE-T29로 견준다, ADR-0100), Zustand + 호스트 스트림 어댑터(작은 유틸 둘), REST(`@peaket/api-client`)와 SSE(EventSource) 흐름 둘, React Router(화면마다 따로 싣는 경로), Chart.js(Canvas 그래프, ADR-0091) | 호스트 상태: Zustand 저장소 하나(원격에는 읽기 전용), 원격 위젯 상태: 원격마다 Zustand 저장소(ADR-0092), 실시간 지표 스트림 결합: 호스트 스트림 어댑터(`latestEvery`·`shareByKey`), 제어 명령: REST(명령 상태·ack·경보·접속자는 늘 여는 SSE 흐름, 위젯 값은 위젯 SSE 흐름, ADR-0100) |
 | 게이트 스캐너 (`apps/scanner`) | Vite PWA, mediaDevices, Web Worker(BarcodeDetector, 없으면 zxing-wasm), Dexie (IndexedDB, 브라우저 안에 데이터를 저장하는 곳), Screen Wake Lock, 일회성 Background Sync | 화면 상태: Zustand, 오프라인 검증 큐: Dexie, 변경분 수신: 화면이 켜진 동안 앱 타이머 60초, 업로드: 판정 뒤 바로 보내고 일회성 Background Sync는 재시도용 예비(주기적 백그라운드 동기화는 크롬에서 최소 12시간 간격이라 쓰지 않는다, ADR-0051), 바코드 디코딩: Web Worker |
 | 포렌식 리플레이 데모 (`apps/forensics`) | Vite 8 + React 19.3, Web Worker, OffscreenCanvas 2D·WebGL2, apache-arrow, `packages/seatmap` | 사건: 열 배열과 비트마스크 교차 필터(데이터 Worker), 화면: React. 1단계 데모는 합성 데이터만 쓰고 서버가 없다(ADR-0080). 조사·연구 원천은 같은 앱을 운영 모드로 빌드해 관제 콘솔 주소 아래 따로 여는 페이지(`/forensics`)로 둔다(2026-10-31 출시 범위, ADR-0171. 전에는 출시 뒤 선택인 2단계였다, 2026-11-01 정합 점검) |
@@ -966,7 +966,7 @@ flowchart LR
 | 유한 상태 머신 흐름 | 예매 흐름, 소켓 연결, 스캐너 동기화 | XState | 불가능한 상태 전이를 구조적으로 차단하고, 업무 흐름 시각화와 모델 기반 자동화 테스트를 지원한다. 기계마다 `@xstate/graph`로 기계에서 시험 경로를 만들어 모든 전이를 돈다(docs/frontend.md §3.1·FE-T11·FE-T24). 대기실은 번들 예산 때문에 손으로 쓴 상태표다(추천 적용 2026-10-28, 기술 검토 낮음-096) | boolean 플래그 조합 (상태가 폭발하고 버그가 생긴다) |
 | 스트림 및 관제 상태 | 중앙 관제 콘솔 | Zustand(호스트 저장소 하나 + 원격마다 저장소) + 호스트 스트림 어댑터(작은 유틸 둘) | 고빈도 지표 스트림은 호스트 스트림 어댑터가 위젯마다 250ms로 묶고(`latestEvery`) 같은 키의 구독을 나눠 써(`shareByKey`) 저장소의 동작으로 쓴다. 여러 흐름을 시간 창으로 합치는 곳이 없어 RxJS는 쓰지 않는다(docs/frontend.md §3.1, 추천 적용 2026-10-28, 기술 검토 낮음-097). 원격은 자기 저장소를 갖고 호스트 상태는 읽기만 해서, 위젯의 결함이 세션·자동 제어 상태를 건드리지 못한다. 개발 빌드에서는 `devtools` 미들웨어로 동작 기록을 본다. 감사 기록과 인시던트(대응이 필요한 장애나 보안 사건) 리플레이의 정본은 서버 감사 로그와 관측 기록이다(control-tower §7, ADR-0079·ADR-0092) | Redux Toolkit(원격 리듀서 끼워 넣기와 정해진 틀은 장점이지만, 원격마다 저장소를 두면 끼워 넣기가 필요 없고 도구가 하나 더 는다, ADR-0092), redux-observable(안정판 3.0이 없다, ADR-0079) |
 | 관제 데이터 조회와 실시간 | 관제 콘솔 ↔ `ops-svc` | REST(OpenAPI, `@peaket/api-client`) + SSE 흐름 둘(늘 여는 흐름, 위젯 흐름) | 시스템 전체와 같은 REST·Problem·orval 규칙을 쓴다. 실시간은 SSE 두 흐름이 같이 쓰는 재연결·하트비트·`Last-Event-ID` 규칙 하나다(파트너 판매 현황은 2026-10-28에 SSE에서 1분 주기 조회로 바꿨다, 기술 검토 낮음-024). 위젯마다 다른 모양은 위젯 키별 REST 응답으로 적는다(소유자 승인 2026-10-28 '추천안 동의', ADR-0100) | GraphQL(영속 쿼리만 써서 필드 고르기 이득이 작고 서버·스키마·검사 표면이 남는다), Socket.IO(기본 보장 '많아야 한 번', 파드 사이 전달 어댑터 필요), 둘을 함께(WebSocket 둘, ADR-0100) |
-| 파트너 콘솔 통신 | 파트너 콘솔 ↔ `partner-api` | `@peaket/api-client`(orval 생성 TanStack Query 훅). 묶는 화면만 Next.js 서버 컴포넌트 | OpenAPI에서 만든 타입을 화면과 서버가 함께 쓴다. 계약 하나, 실행 정책 하나(재시도·Problem·멱등키). 앱 서버에 업무 로직을 두지 않는다(ADR-0100) | tRPC(REST와 1:1 껍질이라 계약이 둘이 되고 홉이 하나 는다. '별도 API 명세서가 필요 없다'는 OpenAPI가 있는 지금 맞지 않는다, ADR-0100), GraphQL(내부 도구 용도에는 스키마 빌드 오버헤드가 너무 크다) |
+| 파트너 콘솔 통신 | 파트너 콘솔 ↔ `partner-api` | `@peaket/api-client`(orval 생성 호출 함수 + TanStack Query). 묶는 화면만 Next.js 서버 컴포넌트 | OpenAPI에서 만든 타입을 화면과 서버가 함께 쓴다. 계약 하나, 실행 정책 하나(재시도·Problem·멱등키). 앱 서버에 업무 로직을 두지 않는다(ADR-0100) | tRPC(REST와 1:1 껍질이라 계약이 둘이 되고 홉이 하나 는다. '별도 API 명세서가 필요 없다'는 OpenAPI가 있는 지금 맞지 않는다, ADR-0100), GraphQL(내부 도구 용도에는 스키마 빌드 오버헤드가 너무 크다) |
 | DI 및 환경설정 | 전 애플리케이션 | React Context API | 테마, 언어 로케일처럼 아주 드물게 바뀌는 정적 환경설정을 전파한다 | 자주 바뀌는 상태에 쓰는 것은 엄격히 금지한다 |
 
 ### 6.5 토큰 파이프라인 및 프론트엔드 최적화
@@ -2000,6 +2000,9 @@ ADR 본문의 단정 표현을 읽는 규칙(추천 적용 2026-10-28, 기술 �
 | 0597 | 만들지 않은 표 셋을 정본에서 뺀다 | 채택(2026-12-25, 소유자 결정 D25-8 사4, 0086 결정 10의 일부를 대신함) |
 | 0598 | 거래기록 5년은 그 거래에서 마지막으로 일어난 일부터 센다 | 채택(2026-12-25, 소유자 결정 D25-8 다8, 0114 보충) |
 | 0600 | 화면의 서버 값은 TanStack Query 캐시 하나로 읽고, 다시 보내기는 api-client 한 곳만 한다 | 채택(2026-12-25, 소유자 결정) |
+| 0601 | DB 변경 검사가 안전한 모양 셋은 스스로 알아보고 지나가게 한다 | 채택(2026-12-26, 소유자 결정) |
+| 0603 | api-client는 호출 함수만 만들고, TanStack Query 훅과 질의 키 함수는 만들지 않는다 | 채택(2026-12-26, 소유자 결정, 0196 결정 2의 일부를 대신함) |
+| 0604 | 화면 파일은 CDN이 압축해 보내고, 관제 속도 측정도 압축한 파일로 한다 | 채택(2026-12-26, 소유자 결정) |
 
 이 목록 끝에 두던 '작성 예정 과제'는 없앴다. 발송 대행사 선정과 휴대폰 본인확인 대행업체 비교는 결정할 때가 구현 직전이라 docs/review/open-items.md 57·58번으로 옮겼다(추천 적용 2026-10-28, 기술 검토 낮음-007). Datadog 등 상용 관측 SaaS 평가는 ADR-0067의 Phase 4 비교 측정(wbs 4.8.2)으로 옮겼다.
 

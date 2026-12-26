@@ -979,7 +979,7 @@ def each_operation(spec):
 
 
 # ---------- 4의3의1. 작업 이름(operationId, docs/api/guidelines.md §10 '작업 이름', BUILD_ORDER BAS-040) ----------
-# orval이 이 이름으로 계약 Zod·타입과 api-client의 호출 함수·훅을 만든다. 동사는 메서드로 정한다
+# orval이 이 이름으로 계약 Zod·타입과 api-client의 호출 함수를 만든다. 동사는 메서드로 정한다
 OPERATION_VERBS = {'get': ('get', 'list'), 'post': ('create', 'receive'), 'put': ('put',), 'patch': ('update',), 'delete': ('delete',)}
 OPERATION_ID_RE = re.compile(r'^[a-z]+[A-Z][A-Za-z0-9]*$')
 

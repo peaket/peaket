@@ -232,5 +232,4 @@ export const getQueueMock = () => [
   getGetQueueShuffleProofMockHandler(),
   getCreateQueueAdmissionMockHandler(),
   getGetQueueVerificationMockHandler(),
-  getCreateQueueVerificationMockHandler()
-]
+  getCreateQueueVerificationMockHandler()]

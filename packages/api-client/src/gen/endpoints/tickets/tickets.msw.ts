@@ -415,5 +415,4 @@ export const getTicketsMock = () => [
   getListTransfersMockHandler(),
   getGetCancellationMockHandler(),
   getListCompensationsMockHandler(),
-  getGetCompensationMockHandler()
-]
+  getGetCompensationMockHandler()]

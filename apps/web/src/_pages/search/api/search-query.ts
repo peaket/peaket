@@ -1,7 +1,8 @@
 // 검색 결과(GET /v1/search, 인증 없는 CDN 응답)의 질의. 조건마다 하나라 뒤로 가기나 본 쪽으로 돌아가면 60초 안에는 다시 묻지 않는다.
 // 계약의 매개변수로 키를 만들어, 결과가 같은 주소(예: 필터 시트를 연 주소)는 같은 질의다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
-import { getListSearchResultsQueryKey, listSearchResults } from '@peaket/api-client/endpoints/catalog';
+import { listSearchResults } from '@peaket/api-client/endpoints/catalog';
 import { queryOptions } from '@tanstack/react-query';
 import { ensureBrowserApi } from '@/shared/api';
 import { webQueryClient } from '@/shared/api/query-client';
@@ -13,7 +14,7 @@ export function lateSearch(search: string): LateSource<ResultView> {
   return lateSource(
     webQueryClient(),
     queryOptions({
-      queryKey: getListSearchResultsQueryKey(params),
+      queryKey: apiKey('/v1/search', { query: params }),
       queryFn: async ({ signal }) => {
         ensureBrowserApi();
         return (await listSearchResults(params, { signal })).data;

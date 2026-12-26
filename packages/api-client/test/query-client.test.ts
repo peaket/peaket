@@ -2,8 +2,8 @@
 import { QueryObserver, focusManager, onlineManager, type QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { OPERATIONS, createApiClient } from '../src';
-import { getGetEventReviewSummaryQueryKey, getListEventReviewsQueryKey } from '../src/gen/endpoints/reviews/reviews';
-import { getGetPartnerSellerProfileQueryKey } from '../src/gen/endpoints/partner/partner';
+import { getGetEventReviewSummaryUrl } from '../src/gen/endpoints/reviews/reviews';
+import { getGetPartnerSellerProfileUrl } from '../src/gen/endpoints/partner/partner';
 import { FRESHNESS, apiKey, clearQueryCache, createQueryClient, isOutcomeUnknown, lateSource, pollEvery, writeIntent } from '../src/query';
 
 const NOW = Date.parse('2026-12-25T09:00:00Z');
@@ -208,10 +208,10 @@ describe('캐시 비우기', () => {
 });
 
 describe('질의 키와 쓰기', () => {
-  test('FE-T50 ⑫ apiKey는 생성된 키와 같은 모양이라 둘 중 무엇으로 읽고 무효화해도 같은 질의다', () => {
-    expect(apiKey('/v1/partner/seller-profile')).toEqual(getGetPartnerSellerProfileQueryKey());
-    expect(apiKey('/v1/events/{eventId}/review-summary', { params: { eventId: 'e1' } })).toEqual(getGetEventReviewSummaryQueryKey('e1'));
-    expect(apiKey('/v1/events/{eventId}/reviews', { params: { eventId: 'e1' }, query: { sort: 'LATEST', limit: 10 } })).toEqual(getListEventReviewsQueryKey('e1', { sort: 'LATEST', limit: 10 }));
+  test('FE-T50 ⑫ apiKey의 첫 칸은 생성 호출 함수가 부르는 경로이고, 쿼리는 있을 때만 둘째 칸에 둔다', () => {
+    expect(apiKey('/v1/partner/seller-profile')).toEqual([getGetPartnerSellerProfileUrl()]);
+    expect(apiKey('/v1/events/{eventId}/review-summary', { params: { eventId: 'e1' } })).toEqual([getGetEventReviewSummaryUrl('e1')]);
+    expect(apiKey('/v1/events/{eventId}/reviews', { params: { eventId: 'e1' }, query: { sort: 'LATEST', limit: 10 } })).toEqual(['/v1/events/e1/reviews', { sort: 'LATEST', limit: 10 }]);
   });
 
   test('FE-T50 ⑬ 계정이나 언어가 다르면 다른 질의이고, 경로만으로 함께 무효화된다', async () => {

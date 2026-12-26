@@ -175,5 +175,4 @@ export const getSeatsMock = () => [
   getDeleteHoldMockHandler(),
   getUpdateHoldSeatsMockHandler(),
   getCreateHoldExtensionMockHandler(),
-  getCreateHoldCheckoutGraceMockHandler()
-]
+  getCreateHoldCheckoutGraceMockHandler()]

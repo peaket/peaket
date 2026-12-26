@@ -19,8 +19,8 @@ const body = (eligible) => ({
 });
 
 const openSale = async (t, answer) => {
-  const { getGetFanSaleEligibilityQueryKey } = await import('@peaket/api-client/endpoints/catalog');
-  assert.equal(getGetFanSaleEligibilityQueryKey(EV)[0], ELIGIBILITY);
+  const { getGetFanSaleEligibilityUrl } = await import('@peaket/api-client/endpoints/catalog');
+  assert.equal(getGetFanSaleEligibilityUrl(EV), ELIGIBILITY);
   return open(t, {
     pathname: `/events/${EV}`,
     server: fanServer({ [`GET ${ELIGIBILITY}`]: answer }),

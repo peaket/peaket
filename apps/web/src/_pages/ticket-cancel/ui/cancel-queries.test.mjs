@@ -10,10 +10,10 @@ globalThis.HTMLElement ??= class HTMLElement {};
 const TICKET = '0190f3a1-7c2e-7a00-8000-0000000000a1';
 const quote = (over = {}) => ({ ticketPrice: 154000, deductionRate: 0.1, deductionAmount: 15400, refundAmount: 138600, refundAccountRequired: false, ...over });
 const openCancel = async (t, routes = {}) => {
-  const { getGetTicketCancellationQuoteQueryKey } = await import('@peaket/api-client/endpoints/tickets');
+  const { getGetTicketCancellationQuoteUrl } = await import('@peaket/api-client/endpoints/tickets');
   return open(t, {
     pathname: `/my/tickets/${TICKET}/cancel`,
-    server: fanServer({ [`GET /v1/tickets/${TICKET}`]: ok({ ticketId: TICKET, eventTitle: '바다의 노래', seatLabel: 'R구역 12열 7번', status: 'ACTIVE' }), [`GET ${getGetTicketCancellationQuoteQueryKey(TICKET)[0]}`]: ok(quote()), ...routes }),
+    server: fanServer({ [`GET /v1/tickets/${TICKET}`]: ok({ ticketId: TICKET, eventTitle: '바다의 노래', seatLabel: 'R구역 12열 7번', status: 'ACTIVE' }), [`GET ${getGetTicketCancellationQuoteUrl(TICKET)}`]: ok(quote()), ...routes }),
     screen: async () => {
       const { TicketCancelLive } = await import('./TicketCancelLive.tsx');
       function Page() {

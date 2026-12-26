@@ -1,6 +1,7 @@
 // 환급 계좌 화면의 읽기: 취소 상세(openapi getCancellation)와 그 회차의 이름. 돈이 걸려 있어 화면을 열 때마다 새로 묻는다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
-import { getCancellation, getGetCancellationQueryKey } from '@peaket/api-client/endpoints/tickets';
+import { getCancellation } from '@peaket/api-client/endpoints/tickets';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { publicEventQuery } from '@/shared/api/public-event';
 import { readFan } from '@/shared/api';
@@ -11,7 +12,7 @@ export class UnreadableCancellation extends Error {}
 
 export const refundQuery = (cancellationId: string) =>
   queryOptions({
-    queryKey: [...getGetCancellationQueryKey(cancellationId), 'account'],
+    queryKey: [...apiKey('/v1/cancellations/{cancellationId}', { params: { cancellationId } }), 'account'],
     queryFn: async ({ client, signal }) => {
       const view = cancellationViewOf(await readFan(() => getCancellation(cancellationId, { signal })));
       if (!view) throw new UnreadableCancellation();

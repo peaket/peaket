@@ -1,16 +1,7 @@
 // 후기의 서버 값(SCR-002 ⑨ 요약, SCR-016 목록). 브라우저에서만 돌고, 화면은 늦게 가져온다(TanStack Query와 api-client 실행부가 함께 실린다).
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
-import {
-  getEventReviewEligibility,
-  getEventReviewSummary,
-  getGetEventReviewEligibilityQueryKey,
-  getGetEventReviewSummaryQueryKey,
-  getListEventReviewsQueryKey,
-  getListReviewsQueryKey,
-  getReview,
-  listEventReviews,
-  listReviews,
-} from '@peaket/api-client/endpoints/reviews';
+import { getEventReviewEligibility, getEventReviewSummary, getReview, listEventReviews, listReviews } from '@peaket/api-client/endpoints/reviews';
 import type { Review, ReviewPage, ReviewSummary } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type Query, type QueryClient } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
@@ -21,7 +12,7 @@ const REVIEW_PAGE_SIZE = 10;
 
 export const reviewSummaryQuery = (eventId: string) =>
   queryOptions({
-    queryKey: getGetEventReviewSummaryQueryKey(eventId),
+    queryKey: apiKey('/v1/events/{eventId}/review-summary', { params: { eventId } }),
     queryFn: ({ signal }) => readFan(() => getEventReviewSummary(eventId, { signal })),
     ...FRESHNESS.publicContent,
   });
@@ -41,7 +32,7 @@ export const reviewListQuery = (eventId: string, sort: ReviewSort) => {
   const query = { sort: reviewSortParam(sort), limit: REVIEW_PAGE_SIZE };
   return infiniteQueryOptions({
     // 이어 받는 질의는 값의 꼴이 한 쪽짜리 질의와 달라 같은 키를 쓰면 안 된다
-    queryKey: [...getListEventReviewsQueryKey(eventId, query), 'pages'],
+    queryKey: [...apiKey('/v1/events/{eventId}/reviews', { params: { eventId }, query }), 'pages'],
     queryFn: ({ pageParam, signal }) => readFan(() => listEventReviews(eventId, { ...query, ...(pageParam ? { cursor: pageParam } : {}) }, { signal })),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? null,
@@ -54,7 +45,7 @@ const HIDDEN = { status: 'HIDDEN' } as const;
 
 /** 가려진 내 후기와 까닭(POL-024·044, ADR-0591). [더 보기]로 이어 받은 쪽까지 하나의 값이다 */
 export const hiddenReviewsQuery = infiniteQueryOptions({
-  queryKey: [...getListReviewsQueryKey(HIDDEN), 'pages'],
+  queryKey: [...apiKey('/v1/reviews', { query: HIDDEN }), 'pages'],
   queryFn: ({ pageParam, signal }) => readFan(() => listReviews({ ...HIDDEN, ...(pageParam ? { cursor: pageParam } : {}) }, { signal })),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.nextCursor ?? null,
@@ -68,7 +59,7 @@ export type WritePermit = { canWrite: false } | { canWrite: true; mine?: ShownRe
 /** 쓰기 창을 열 때마다 새로 묻는다. 이미 쓴 회차면 그 후기까지 받는다 */
 export const reviewWriteQuery = (eventId: string) =>
   queryOptions({
-    queryKey: getGetEventReviewEligibilityQueryKey(eventId),
+    queryKey: apiKey('/v1/events/{eventId}/review-eligibility', { params: { eventId } }),
     queryFn: async ({ signal }): Promise<WritePermit> => {
       const { eligible, reason, myReviewId } = await readFan(() => getEventReviewEligibility(eventId, { signal }));
       if (eligible) return { canWrite: true };
@@ -109,7 +100,7 @@ async function patchSummaries(client: QueryClient, queries: readonly Query[], ch
 const summaries = (client: QueryClient): Query[] => client.getQueryCache().findAll(reads('review-summary'));
 /** 한 공연의 요약. eventIds는 그 공연의 회차들이다(요약은 공연 단위라 어느 회차로 물어도 같은 값이다) */
 function summariesOf(client: QueryClient, eventIds: readonly string[]): Query[] {
-  const paths: unknown[] = eventIds.map((id) => getGetEventReviewSummaryQueryKey(id)[0]);
+  const paths: unknown[] = eventIds.map((id) => apiKey('/v1/events/{eventId}/review-summary', { params: { eventId: id } })[0]);
   return summaries(client).filter(({ queryKey: [path] }) => paths.includes(path));
 }
 

@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   ContentReportCreate,
   ContentReportResult,
@@ -47,27 +28,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type listEventReviewsResponse200 = {
   data: ReviewPage
@@ -117,89 +77,6 @@ export const listEventReviews = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getListEventReviewsQueryKey = (eventId: string,
-    params?: ListEventReviewsParams,) => {
-    return [
-    `/v1/events/${eventId}/reviews`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListEventReviewsQueryOptions = <TData = Awaited<ReturnType<typeof listEventReviews>>, TError = ErrorType<ServiceUnavailableResponse>>(eventId: string,
-    params?: ListEventReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEventReviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListEventReviewsQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEventReviews>>> = ({ signal }) => listEventReviews(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEventReviews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListEventReviewsQueryResult = NonNullable<Awaited<ReturnType<typeof listEventReviews>>>
-export type ListEventReviewsQueryError = ErrorType<ServiceUnavailableResponse>
-
-
-export function useListEventReviews<TData = Awaited<ReturnType<typeof listEventReviews>>, TError = ErrorType<ServiceUnavailableResponse>>(
- eventId: string,
-    params: undefined |  ListEventReviewsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEventReviews>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listEventReviews>>,
-          TError,
-          Awaited<ReturnType<typeof listEventReviews>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListEventReviews<TData = Awaited<ReturnType<typeof listEventReviews>>, TError = ErrorType<ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListEventReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEventReviews>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listEventReviews>>,
-          TError,
-          Awaited<ReturnType<typeof listEventReviews>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListEventReviews<TData = Awaited<ReturnType<typeof listEventReviews>>, TError = ErrorType<ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListEventReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEventReviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 관람 후기 목록(후기 전체 모달, 정렬, '더 보기' 커서)
- */
-
-export function useListEventReviews<TData = Awaited<ReturnType<typeof listEventReviews>>, TError = ErrorType<ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListEventReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEventReviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListEventReviewsQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createEventReviewResponse201 = {
@@ -278,57 +155,7 @@ return orvalFetch<createEventReviewResponseSuccess>(getCreateEventReviewUrl(even
 );}
 
 
-
-
-
-export const getCreateEventReviewMutationKey = () => ['createEventReview'] as const;
-
-export const getCreateEventReviewMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEventReview>>, TError,CreateEventReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createEventReview>>, TError,CreateEventReviewMutationVariables, TContext> => {
-
-const mutationKey = getCreateEventReviewMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createEventReview>>, CreateEventReviewMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createEventReview(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateEventReviewMutationResult = NonNullable<Awaited<ReturnType<typeof createEventReview>>>
-    export type CreateEventReviewMutationBody = BodyType<ReviewWrite>
-    export type CreateEventReviewMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type CreateEventReviewMutationVariables = {eventId: string;data: BodyType<ReviewWrite>}
-
-    /**
- * @summary 관람 후기 쓰기(공연 종료 뒤, 그 회차 결제자, 회차당 하나)
- */
-export const useCreateEventReview = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEventReview>>, TError,CreateEventReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createEventReview>>,
-        TError,
-        CreateEventReviewMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateEventReviewMutationOptions(options), queryClient);
-    }
-    export type getEventReviewSummaryResponse200 = {
+export type getEventReviewSummaryResponse200 = {
   data: ReviewSummary
   status: 200
 }
@@ -360,83 +187,6 @@ export const getEventReviewSummary = async (eventId: string, options?: Parameter
 
   }
 );}
-
-
-
-
-
-export const getGetEventReviewSummaryQueryKey = (eventId: string,) => {
-    return [
-    `/v1/events/${eventId}/review-summary`
-    ] as const;
-    }
-
-
-export const getGetEventReviewSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getEventReviewSummary>>, TError = ErrorType<unknown>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetEventReviewSummaryQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEventReviewSummary>>> = ({ signal }) => getEventReviewSummary(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEventReviewSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetEventReviewSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getEventReviewSummary>>>
-export type GetEventReviewSummaryQueryError = ErrorType<unknown>
-
-
-export function useGetEventReviewSummary<TData = Awaited<ReturnType<typeof getEventReviewSummary>>, TError = ErrorType<unknown>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewSummary>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventReviewSummary>>,
-          TError,
-          Awaited<ReturnType<typeof getEventReviewSummary>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventReviewSummary<TData = Awaited<ReturnType<typeof getEventReviewSummary>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewSummary>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventReviewSummary>>,
-          TError,
-          Awaited<ReturnType<typeof getEventReviewSummary>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventReviewSummary<TData = Awaited<ReturnType<typeof getEventReviewSummary>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 후기 요약(평균 별점·후기 수·최근 2개). 인증 없음, CDN 캐시
- */
-
-export function useGetEventReviewSummary<TData = Awaited<ReturnType<typeof getEventReviewSummary>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetEventReviewSummaryQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getEventReviewEligibilityResponse200 = {
@@ -480,83 +230,6 @@ export const getEventReviewEligibility = async (eventId: string, options?: Param
 );}
 
 
-
-
-
-export const getGetEventReviewEligibilityQueryKey = (eventId: string,) => {
-    return [
-    `/v1/events/${eventId}/review-eligibility`
-    ] as const;
-    }
-
-
-export const getGetEventReviewEligibilityQueryOptions = <TData = Awaited<ReturnType<typeof getEventReviewEligibility>>, TError = ErrorType<UnauthorizedResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewEligibility>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetEventReviewEligibilityQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEventReviewEligibility>>> = ({ signal }) => getEventReviewEligibility(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEventReviewEligibility>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetEventReviewEligibilityQueryResult = NonNullable<Awaited<ReturnType<typeof getEventReviewEligibility>>>
-export type GetEventReviewEligibilityQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useGetEventReviewEligibility<TData = Awaited<ReturnType<typeof getEventReviewEligibility>>, TError = ErrorType<UnauthorizedResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewEligibility>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventReviewEligibility>>,
-          TError,
-          Awaited<ReturnType<typeof getEventReviewEligibility>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventReviewEligibility<TData = Awaited<ReturnType<typeof getEventReviewEligibility>>, TError = ErrorType<UnauthorizedResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewEligibility>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventReviewEligibility>>,
-          TError,
-          Awaited<ReturnType<typeof getEventReviewEligibility>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventReviewEligibility<TData = Awaited<ReturnType<typeof getEventReviewEligibility>>, TError = ErrorType<UnauthorizedResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewEligibility>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 후기 쓰기 자격 확인([후기 쓰기]를 누를 때)
- */
-
-export function useGetEventReviewEligibility<TData = Awaited<ReturnType<typeof getEventReviewEligibility>>, TError = ErrorType<UnauthorizedResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventReviewEligibility>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetEventReviewEligibilityQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getReviewResponse200 = {
   data: Review
   status: 200
@@ -596,83 +269,6 @@ export const getReview = async (reviewId: string, options?: Parameters<typeof or
 
   }
 );}
-
-
-
-
-
-export const getGetReviewQueryKey = (reviewId: string,) => {
-    return [
-    `/v1/reviews/${reviewId}`
-    ] as const;
-    }
-
-
-export const getGetReviewQueryOptions = <TData = Awaited<ReturnType<typeof getReview>>, TError = ErrorType<ProblemResponse>>(reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetReviewQueryKey(reviewId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReview>>> = ({ signal }) => getReview(reviewId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: reviewId !== null && reviewId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetReviewQueryResult = NonNullable<Awaited<ReturnType<typeof getReview>>>
-export type GetReviewQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetReview<TData = Awaited<ReturnType<typeof getReview>>, TError = ErrorType<ProblemResponse>>(
- reviewId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReview>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getReview>>,
-          TError,
-          Awaited<ReturnType<typeof getReview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetReview<TData = Awaited<ReturnType<typeof getReview>>, TError = ErrorType<ProblemResponse>>(
- reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReview>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getReview>>,
-          TError,
-          Awaited<ReturnType<typeof getReview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetReview<TData = Awaited<ReturnType<typeof getReview>>, TError = ErrorType<ProblemResponse>>(
- reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 후기 하나(신고서에 붙인 후기 주소로 열 때)
- */
-
-export function useGetReview<TData = Awaited<ReturnType<typeof getReview>>, TError = ErrorType<ProblemResponse>>(
- reviewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetReviewQueryOptions(reviewId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type updateReviewResponse200 = {
@@ -741,57 +337,7 @@ return orvalFetch<updateReviewResponseSuccess>(getUpdateReviewUrl(reviewId),
 );}
 
 
-
-
-
-export const getUpdateReviewMutationKey = () => ['updateReview'] as const;
-
-export const getUpdateReviewMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateReview>>, TError,UpdateReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateReview>>, TError,UpdateReviewMutationVariables, TContext> => {
-
-const mutationKey = getUpdateReviewMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateReview>>, UpdateReviewMutationVariables> = (props) => {
-          const {reviewId,data} = props ?? {};
-
-          return  updateReview(reviewId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdateReviewMutationResult = NonNullable<Awaited<ReturnType<typeof updateReview>>>
-    export type UpdateReviewMutationBody = BodyType<ReviewWrite>
-    export type UpdateReviewMutationError = ErrorType<ProblemResponse>
-    export type UpdateReviewMutationVariables = {reviewId: string;data: BodyType<ReviewWrite>}
-
-    /**
- * @summary 내 후기 고치기(별점·본문)
- */
-export const useUpdateReview = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateReview>>, TError,UpdateReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updateReview>>,
-        TError,
-        UpdateReviewMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdateReviewMutationOptions(options), queryClient);
-    }
-    export type deleteReviewResponse204 = {
+export type deleteReviewResponse204 = {
   data: void
   status: 204
 }
@@ -832,57 +378,7 @@ export const deleteReview = async (reviewId: string, options?: Parameters<typeof
 );}
 
 
-
-
-
-export const getDeleteReviewMutationKey = () => ['deleteReview'] as const;
-
-export const getDeleteReviewMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteReview>>, TError,DeleteReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteReview>>, TError,DeleteReviewMutationVariables, TContext> => {
-
-const mutationKey = getDeleteReviewMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteReview>>, DeleteReviewMutationVariables> = (props) => {
-          const {reviewId} = props ?? {};
-
-          return  deleteReview(reviewId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteReviewMutationResult = NonNullable<Awaited<ReturnType<typeof deleteReview>>>
-
-    export type DeleteReviewMutationError = ErrorType<ProblemResponse>
-    export type DeleteReviewMutationVariables = {reviewId: string}
-
-    /**
- * @summary 내 후기 지우기
- */
-export const useDeleteReview = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteReview>>, TError,DeleteReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteReview>>,
-        TError,
-        DeleteReviewMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteReviewMutationOptions(options), queryClient);
-    }
-    export type createReviewImageResponse201 = {
+export type createReviewImageResponse201 = {
   data: ReviewImageUpload
   status: 201
 }
@@ -950,57 +446,7 @@ formData.append(`file`, createReviewImageBody.file);
 );}
 
 
-
-
-
-export const getCreateReviewImageMutationKey = () => ['createReviewImage'] as const;
-
-export const getCreateReviewImageMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReviewImage>>, TError,CreateReviewImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createReviewImage>>, TError,CreateReviewImageMutationVariables, TContext> => {
-
-const mutationKey = getCreateReviewImageMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createReviewImage>>, CreateReviewImageMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createReviewImage(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateReviewImageMutationResult = NonNullable<Awaited<ReturnType<typeof createReviewImage>>>
-    export type CreateReviewImageMutationBody = BodyType<CreateReviewImageBody>
-    export type CreateReviewImageMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateReviewImageMutationVariables = {data: BodyType<CreateReviewImageBody>}
-
-    /**
- * @summary 후기 사진 올리기(한 장씩, 후기에 붙이기 전)
- */
-export const useCreateReviewImage = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReviewImage>>, TError,CreateReviewImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createReviewImage>>,
-        TError,
-        CreateReviewImageMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateReviewImageMutationOptions(options), queryClient);
-    }
-    export type createReviewReportResponse201 = {
+export type createReviewReportResponse201 = {
   data: ContentReportResult
   status: 201
 }
@@ -1086,57 +532,7 @@ return orvalFetch<createReviewReportResponseSuccess>(getCreateReviewReportUrl(re
 );}
 
 
-
-
-
-export const getCreateReviewReportMutationKey = () => ['createReviewReport'] as const;
-
-export const getCreateReviewReportMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReviewReport>>, TError,CreateReviewReportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createReviewReport>>, TError,CreateReviewReportMutationVariables, TContext> => {
-
-const mutationKey = getCreateReviewReportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createReviewReport>>, CreateReviewReportMutationVariables> = (props) => {
-          const {reviewId,data} = props ?? {};
-
-          return  createReviewReport(reviewId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateReviewReportMutationResult = NonNullable<Awaited<ReturnType<typeof createReviewReport>>>
-    export type CreateReviewReportMutationBody = BodyType<ContentReportCreate>
-    export type CreateReviewReportMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateReviewReportMutationVariables = {reviewId: string;data: BodyType<ContentReportCreate>}
-
-    /**
- * @summary 후기 신고(사유 8종, 자세한 내용, 권리 침해 본인 여부와 처리 결과를 받을 곳)
- */
-export const useCreateReviewReport = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createReviewReport>>, TError,CreateReviewReportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createReviewReport>>,
-        TError,
-        CreateReviewReportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateReviewReportMutationOptions(options), queryClient);
-    }
-    export type listReviewsResponse200 = {
+export type listReviewsResponse200 = {
   data: ReviewPage
   status: 200
 }
@@ -1187,82 +583,5 @@ export const listReviews = async (params: ListReviewsParams, options?: Parameter
 
   }
 );}
-
-
-
-
-
-export const getListReviewsQueryKey = (params?: ListReviewsParams,) => {
-    return [
-    `/v1/reviews`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListReviewsQueryOptions = <TData = Awaited<ReturnType<typeof listReviews>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params: ListReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListReviewsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listReviews>>> = ({ signal }) => listReviews(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListReviewsQueryResult = NonNullable<Awaited<ReturnType<typeof listReviews>>>
-export type ListReviewsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
-
-
-export function useListReviews<TData = Awaited<ReturnType<typeof listReviews>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params: ListReviewsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listReviews>>,
-          TError,
-          Awaited<ReturnType<typeof listReviews>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListReviews<TData = Awaited<ReturnType<typeof listReviews>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params: ListReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listReviews>>,
-          TError,
-          Awaited<ReturnType<typeof listReviews>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListReviews<TData = Awaited<ReturnType<typeof listReviews>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params: ListReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 후기 가운데 가려진 글 목록(내 차단 글 조회)
- */
-
-export function useListReviews<TData = Awaited<ReturnType<typeof listReviews>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params: ListReviewsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListReviewsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 

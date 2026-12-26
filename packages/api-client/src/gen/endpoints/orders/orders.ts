@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   CreateOrderBody,
   CreateOrderPaymentBody,
@@ -46,27 +27,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type createOrderResponse201 = {
   data: Order
@@ -168,57 +128,7 @@ return orvalFetch<createOrderResponseSuccess>(getCreateOrderUrl(),
 );}
 
 
-
-
-
-export const getCreateOrderMutationKey = () => ['createOrder'] as const;
-
-export const getCreateOrderMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOrder>>, TError,CreateOrderMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOrder>>, TError,CreateOrderMutationVariables, TContext> => {
-
-const mutationKey = getCreateOrderMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOrder>>, CreateOrderMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createOrder(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOrderMutationResult = NonNullable<Awaited<ReturnType<typeof createOrder>>>
-    export type CreateOrderMutationBody = BodyType<CreateOrderBody> | undefined
-    export type CreateOrderMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateOrderMutationVariables = {data?: BodyType<CreateOrderBody>}
-
-    /**
- * @summary 주문 생성(금액 서버 계산, 예매자 정보, 제3자 제공 동의)
- */
-export const useCreateOrder = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOrder>>, TError,CreateOrderMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOrder>>,
-        TError,
-        CreateOrderMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOrderMutationOptions(options), queryClient);
-    }
-    export type listOrdersResponse200 = {
+export type listOrdersResponse200 = {
   data: OrderSummaryPage
   status: 200
 }
@@ -264,83 +174,6 @@ export const listOrders = async (params?: ListOrdersParams, options?: Parameters
 
   }
 );}
-
-
-
-
-
-export const getListOrdersQueryKey = (params?: ListOrdersParams,) => {
-    return [
-    `/v1/orders`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListOrdersQueryOptions = <TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<UnauthorizedResponse>>(params?: ListOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListOrdersQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOrders>>> = ({ signal }) => listOrders(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOrders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListOrdersQueryResult = NonNullable<Awaited<ReturnType<typeof listOrders>>>
-export type ListOrdersQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params: undefined |  ListOrdersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrders>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOrders>>,
-          TError,
-          Awaited<ReturnType<typeof listOrders>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrders>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOrders>>,
-          TError,
-          Awaited<ReturnType<typeof listOrders>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 예매 주문 목록(SCR-055 예매 탭)
- */
-
-export function useListOrders<TData = Awaited<ReturnType<typeof listOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListOrdersQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOrderPaymentResponse201 = {
@@ -439,57 +272,7 @@ return orvalFetch<createOrderPaymentResponseSuccess>(getCreateOrderPaymentUrl(or
 );}
 
 
-
-
-
-export const getCreateOrderPaymentMutationKey = () => ['createOrderPayment'] as const;
-
-export const getCreateOrderPaymentMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOrderPayment>>, TError,CreateOrderPaymentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOrderPayment>>, TError,CreateOrderPaymentMutationVariables, TContext> => {
-
-const mutationKey = getCreateOrderPaymentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOrderPayment>>, CreateOrderPaymentMutationVariables> = (props) => {
-          const {orderId,data} = props ?? {};
-
-          return  createOrderPayment(orderId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOrderPaymentMutationResult = NonNullable<Awaited<ReturnType<typeof createOrderPayment>>>
-    export type CreateOrderPaymentMutationBody = BodyType<CreateOrderPaymentBody> | undefined
-    export type CreateOrderPaymentMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateOrderPaymentMutationVariables = {orderId: string;data?: BodyType<CreateOrderPaymentBody>}
-
-    /**
- * @summary 결제 시도 시작(결제사 선택, 결제창 값 발급)
- */
-export const useCreateOrderPayment = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOrderPayment>>, TError,CreateOrderPaymentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOrderPayment>>,
-        TError,
-        CreateOrderPaymentMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOrderPaymentMutationOptions(options), queryClient);
-    }
-    export type createOrderPaymentAcceptanceResponse202 = {
+export type createOrderPaymentAcceptanceResponse202 = {
   data: void
   status: 202
 }
@@ -585,57 +368,7 @@ return orvalFetch<createOrderPaymentAcceptanceResponseSuccess>(getCreateOrderPay
 );}
 
 
-
-
-
-export const getCreateOrderPaymentAcceptanceMutationKey = () => ['createOrderPaymentAcceptance'] as const;
-
-export const getCreateOrderPaymentAcceptanceMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOrderPaymentAcceptance>>, TError,CreateOrderPaymentAcceptanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOrderPaymentAcceptance>>, TError,CreateOrderPaymentAcceptanceMutationVariables, TContext> => {
-
-const mutationKey = getCreateOrderPaymentAcceptanceMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOrderPaymentAcceptance>>, CreateOrderPaymentAcceptanceMutationVariables> = (props) => {
-          const {orderId,data} = props ?? {};
-
-          return  createOrderPaymentAcceptance(orderId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOrderPaymentAcceptanceMutationResult = NonNullable<Awaited<ReturnType<typeof createOrderPaymentAcceptance>>>
-    export type CreateOrderPaymentAcceptanceMutationBody = BodyType<PaymentAccept> | undefined
-    export type CreateOrderPaymentAcceptanceMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateOrderPaymentAcceptanceMutationVariables = {orderId: string;data?: BodyType<PaymentAccept>}
-
-    /**
- * @summary 결제 접수(202). 결제사별 본문(토스 paymentKey·amount, 포트원 paymentId·paymentToken·txId)
- */
-export const useCreateOrderPaymentAcceptance = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOrderPaymentAcceptance>>, TError,CreateOrderPaymentAcceptanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOrderPaymentAcceptance>>,
-        TError,
-        CreateOrderPaymentAcceptanceMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOrderPaymentAcceptanceMutationOptions(options), queryClient);
-    }
-    export type getOrderPaymentStatusResponse200 = {
+export type getOrderPaymentStatusResponse200 = {
   data: PaymentStatus
   status: 200
 }
@@ -696,83 +429,6 @@ export const getOrderPaymentStatus = async (orderId: string, options?: Parameter
 );}
 
 
-
-
-
-export const getGetOrderPaymentStatusQueryKey = (orderId: string,) => {
-    return [
-    `/v1/orders/${orderId}/payment-status`
-    ] as const;
-    }
-
-
-export const getGetOrderPaymentStatusQueryOptions = <TData = Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOrderPaymentStatusQueryKey(orderId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOrderPaymentStatus>>> = ({ signal }) => getOrderPaymentStatus(orderId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOrderPaymentStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getOrderPaymentStatus>>>
-export type GetOrderPaymentStatusQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>
-
-
-export function useGetOrderPaymentStatus<TData = Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOrderPaymentStatus>>,
-          TError,
-          Awaited<ReturnType<typeof getOrderPaymentStatus>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOrderPaymentStatus<TData = Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOrderPaymentStatus>>,
-          TError,
-          Awaited<ReturnType<typeof getOrderPaymentStatus>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOrderPaymentStatus<TData = Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 결제 결과 long polling(최대 25초 [가정] 대기, 추천 적용 2026-10-28, 기술 검토 중간-047)
- */
-
-export function useGetOrderPaymentStatus<TData = Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrderPaymentStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOrderPaymentStatusQueryOptions(orderId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getOrderResponse200 = {
   data: OrderDetail
   status: 200
@@ -817,82 +473,5 @@ export const getOrder = async (orderId: string, options?: Parameters<typeof orva
 
   }
 );}
-
-
-
-
-
-export const getGetOrderQueryKey = (orderId: string,) => {
-    return [
-    `/v1/orders/${orderId}`
-    ] as const;
-    }
-
-
-export const getGetOrderQueryOptions = <TData = Awaited<ReturnType<typeof getOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrder>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOrderQueryKey(orderId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOrder>>> = ({ signal }) => getOrder(orderId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOrder>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOrderQueryResult = NonNullable<Awaited<ReturnType<typeof getOrder>>>
-export type GetOrderQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetOrder<TData = Awaited<ReturnType<typeof getOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrder>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOrder>>,
-          TError,
-          Awaited<ReturnType<typeof getOrder>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOrder<TData = Awaited<ReturnType<typeof getOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrder>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOrder>>,
-          TError,
-          Awaited<ReturnType<typeof getOrder>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOrder<TData = Awaited<ReturnType<typeof getOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrder>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 예매 주문 상세(예매 확인서, 결제 결과 화면의 예매번호·결제 금액)
- */
-
-export function useGetOrder<TData = Awaited<ReturnType<typeof getOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrder>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOrderQueryOptions(orderId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 

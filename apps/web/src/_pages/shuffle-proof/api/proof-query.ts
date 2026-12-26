@@ -1,6 +1,7 @@
 // 셔플 공시 기록(GET /v1/queue/{eventId}/shuffle-proof, 인증 없음)의 질의.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
-import { getGetQueueShuffleProofQueryKey, getQueueShuffleProof } from '@peaket/api-client/endpoints/queue';
+import { getQueueShuffleProof } from '@peaket/api-client/endpoints/queue';
 import type { ShuffleProof } from '@/entities/shuffle-proof';
 import { ensureBrowserApi } from '@/shared/api';
 import { webQueryClient } from '@/shared/api/query-client';
@@ -17,7 +18,7 @@ export interface LoadedProof {
 
 export const lateProof = (eventId: string): LateSource<LoadedProof> =>
   lateSource(webQueryClient(), {
-    queryKey: [...getGetQueueShuffleProofQueryKey(eventId), 'view'],
+    queryKey: [...apiKey('/v1/queues/{eventId}/shuffle-proof', { params: { eventId } }), 'view'],
     queryFn: async ({ signal }): Promise<LoadedProof> => {
       ensureBrowserApi();
       const api = (await getQueueShuffleProof(eventId, { signal })).data as unknown as ProofDto;

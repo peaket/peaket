@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   CreateScannerBoothAuthorization200,
   CreateScannerBoothAuthorizationBody,
@@ -61,27 +42,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type createScannerDeviceEnrollmentResponse201 = {
   data: CreateScannerDeviceEnrollment201
@@ -163,57 +123,7 @@ return orvalFetch<createScannerDeviceEnrollmentResponseSuccess>(getCreateScanner
 );}
 
 
-
-
-
-export const getCreateScannerDeviceEnrollmentMutationKey = () => ['createScannerDeviceEnrollment'] as const;
-
-export const getCreateScannerDeviceEnrollmentMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerDeviceEnrollment>>, TError,CreateScannerDeviceEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createScannerDeviceEnrollment>>, TError,CreateScannerDeviceEnrollmentMutationVariables, TContext> => {
-
-const mutationKey = getCreateScannerDeviceEnrollmentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScannerDeviceEnrollment>>, CreateScannerDeviceEnrollmentMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createScannerDeviceEnrollment(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateScannerDeviceEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerDeviceEnrollment>>>
-    export type CreateScannerDeviceEnrollmentMutationBody = BodyType<CreateScannerDeviceEnrollmentBody>
-    export type CreateScannerDeviceEnrollmentMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateScannerDeviceEnrollmentMutationVariables = {data: BodyType<CreateScannerDeviceEnrollmentBody>}
-
-    /**
- * @summary 스캐너 기기 등록. 등록 코드와 DPoP 증명으로 기기 안에서 만든 키를 기기 기록에 묶는다
- */
-export const useCreateScannerDeviceEnrollment = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerDeviceEnrollment>>, TError,CreateScannerDeviceEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createScannerDeviceEnrollment>>,
-        TError,
-        CreateScannerDeviceEnrollmentMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateScannerDeviceEnrollmentMutationOptions(options), queryClient);
-    }
-    export type createScannerDeviceAuthorizationResponse200 = {
+export type createScannerDeviceAuthorizationResponse200 = {
   data: DeviceAuthorization
   status: 200
 }
@@ -288,57 +198,7 @@ return orvalFetch<createScannerDeviceAuthorizationResponseSuccess>(getCreateScan
 );}
 
 
-
-
-
-export const getCreateScannerDeviceAuthorizationMutationKey = () => ['createScannerDeviceAuthorization'] as const;
-
-export const getCreateScannerDeviceAuthorizationMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerDeviceAuthorization>>, TError,CreateScannerDeviceAuthorizationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createScannerDeviceAuthorization>>, TError,CreateScannerDeviceAuthorizationMutationVariables, TContext> => {
-
-const mutationKey = getCreateScannerDeviceAuthorizationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScannerDeviceAuthorization>>, CreateScannerDeviceAuthorizationMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createScannerDeviceAuthorization(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateScannerDeviceAuthorizationMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerDeviceAuthorization>>>
-    export type CreateScannerDeviceAuthorizationMutationBody = BodyType<CreateScannerDeviceAuthorizationBody>
-    export type CreateScannerDeviceAuthorizationMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateScannerDeviceAuthorizationMutationVariables = {data: BodyType<CreateScannerDeviceAuthorizationBody>}
-
-    /**
- * @summary 스캐너 로그인 시작(RFC 8628 방식 기기 승인 코드 발급)
- */
-export const useCreateScannerDeviceAuthorization = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerDeviceAuthorization>>, TError,CreateScannerDeviceAuthorizationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createScannerDeviceAuthorization>>,
-        TError,
-        CreateScannerDeviceAuthorizationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateScannerDeviceAuthorizationMutationOptions(options), queryClient);
-    }
-    export type createScannerTokenResponse200 = {
+export type createScannerTokenResponse200 = {
   data: ScannerTokenGrant
   status: 200
 }
@@ -408,57 +268,7 @@ return orvalFetch<createScannerTokenResponseSuccess>(getCreateScannerTokenUrl(),
 );}
 
 
-
-
-
-export const getCreateScannerTokenMutationKey = () => ['createScannerToken'] as const;
-
-export const getCreateScannerTokenMutationOptions = <TError = ErrorType<OAuthError | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerToken>>, TError,CreateScannerTokenMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createScannerToken>>, TError,CreateScannerTokenMutationVariables, TContext> => {
-
-const mutationKey = getCreateScannerTokenMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScannerToken>>, CreateScannerTokenMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createScannerToken(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateScannerTokenMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerToken>>>
-    export type CreateScannerTokenMutationBody = BodyType<CreateScannerTokenBody>
-    export type CreateScannerTokenMutationError = ErrorType<OAuthError | ProblemResponse | ServiceUnavailableResponse>
-    export type CreateScannerTokenMutationVariables = {data: BodyType<CreateScannerTokenBody>}
-
-    /**
- * @summary 승인 확인 폴링 → 현장 스태프 세션 토큰(cnf.jkt = 기기 키 지문, mTLS 선택지는 인증서 지문)
- */
-export const useCreateScannerToken = <TError = ErrorType<OAuthError | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerToken>>, TError,CreateScannerTokenMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createScannerToken>>,
-        TError,
-        CreateScannerTokenMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateScannerTokenMutationOptions(options), queryClient);
-    }
-    export type deleteScannerSessionResponse204 = {
+export type deleteScannerSessionResponse204 = {
   data: void
   status: 204
 }
@@ -509,57 +319,7 @@ export const deleteScannerSession = async (sessionId: string, options?: Paramete
 );}
 
 
-
-
-
-export const getDeleteScannerSessionMutationKey = () => ['deleteScannerSession'] as const;
-
-export const getDeleteScannerSessionMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScannerSession>>, TError,DeleteScannerSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteScannerSession>>, TError,DeleteScannerSessionMutationVariables, TContext> => {
-
-const mutationKey = getDeleteScannerSessionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteScannerSession>>, DeleteScannerSessionMutationVariables> = (props) => {
-          const {sessionId} = props ?? {};
-
-          return  deleteScannerSession(sessionId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteScannerSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteScannerSession>>>
-
-    export type DeleteScannerSessionMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type DeleteScannerSessionMutationVariables = {sessionId: string}
-
-    /**
- * @summary 기기에서 로그아웃. 이 기기의 스캐너 세션을 끝낸다
- */
-export const useDeleteScannerSession = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScannerSession>>, TError,DeleteScannerSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteScannerSession>>,
-        TError,
-        DeleteScannerSessionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteScannerSessionMutationOptions(options), queryClient);
-    }
-    export type getScannerShiftResponse200 = {
+export type getScannerShiftResponse200 = {
   data: ScannerShift
   status: 200
 }
@@ -603,83 +363,6 @@ export const getScannerShift = async ( options?: Parameters<typeof orvalFetch>[1
 
   }
 );}
-
-
-
-
-
-export const getGetScannerShiftQueryKey = () => {
-    return [
-    `/v1/scanner/shift`
-    ] as const;
-    }
-
-
-export const getGetScannerShiftQueryOptions = <TData = Awaited<ReturnType<typeof getScannerShift>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerShift>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetScannerShiftQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScannerShift>>> = ({ signal }) => getScannerShift({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScannerShift>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetScannerShiftQueryResult = NonNullable<Awaited<ReturnType<typeof getScannerShift>>>
-export type GetScannerShiftQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetScannerShift<TData = Awaited<ReturnType<typeof getScannerShift>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerShift>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerShift>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerShift>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerShift<TData = Awaited<ReturnType<typeof getScannerShift>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerShift>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerShift>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerShift>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerShift<TData = Awaited<ReturnType<typeof getScannerShift>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerShift>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 근무 준비 정보(SCR-033). 서버 시각·입장 정책·기기 배치·목록 일련번호
- */
-
-export function useGetScannerShift<TData = Awaited<ReturnType<typeof getScannerShift>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerShift>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetScannerShiftQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putScannerShiftReadinessResponse204 = {
@@ -742,57 +425,7 @@ return orvalFetch<putScannerShiftReadinessResponseSuccess>(getPutScannerShiftRea
 );}
 
 
-
-
-
-export const getPutScannerShiftReadinessMutationKey = () => ['putScannerShiftReadiness'] as const;
-
-export const getPutScannerShiftReadinessMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putScannerShiftReadiness>>, TError,PutScannerShiftReadinessMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putScannerShiftReadiness>>, TError,PutScannerShiftReadinessMutationVariables, TContext> => {
-
-const mutationKey = getPutScannerShiftReadinessMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putScannerShiftReadiness>>, PutScannerShiftReadinessMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  putScannerShiftReadiness(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutScannerShiftReadinessMutationResult = NonNullable<Awaited<ReturnType<typeof putScannerShiftReadiness>>>
-    export type PutScannerShiftReadinessMutationBody = BodyType<PutScannerShiftReadinessBody>
-    export type PutScannerShiftReadinessMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type PutScannerShiftReadinessMutationVariables = {data: BodyType<PutScannerShiftReadinessBody>}
-
-    /**
- * @summary 근무 준비 완료 보고(SCR-033). 받은 목록 일련번호·시계 차이·올리지 못한 기록 수
- */
-export const usePutScannerShiftReadiness = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putScannerShiftReadiness>>, TError,PutScannerShiftReadinessMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putScannerShiftReadiness>>,
-        TError,
-        PutScannerShiftReadinessMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutScannerShiftReadinessMutationOptions(options), queryClient);
-    }
-    export type getScannerEventPackageResponse200 = {
+export type getScannerEventPackageResponse200 = {
   data: ScannerPackage
   status: 200
 }
@@ -838,83 +471,6 @@ export const getScannerEventPackage = async (eventId: string, options?: Paramete
 );}
 
 
-
-
-
-export const getGetScannerEventPackageQueryKey = (eventId: string,) => {
-    return [
-    `/v1/scanner/events/${eventId}/package`
-    ] as const;
-    }
-
-
-export const getGetScannerEventPackageQueryOptions = <TData = Awaited<ReturnType<typeof getScannerEventPackage>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventPackage>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetScannerEventPackageQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScannerEventPackage>>> = ({ signal }) => getScannerEventPackage(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScannerEventPackage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetScannerEventPackageQueryResult = NonNullable<Awaited<ReturnType<typeof getScannerEventPackage>>>
-export type GetScannerEventPackageQueryError = ErrorType<ProblemResponse | TooManyRequestsResponse>
-
-
-export function useGetScannerEventPackage<TData = Awaited<ReturnType<typeof getScannerEventPackage>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventPackage>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventPackage>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventPackage>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventPackage<TData = Awaited<ReturnType<typeof getScannerEventPackage>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventPackage>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventPackage>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventPackage>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventPackage<TData = Awaited<ReturnType<typeof getScannerEventPackage>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventPackage>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차 목록 전체(티켓별 구역·좌석 표시·상태·유효 키·입장 상태, 폐기 keyId, 마지막 seq). 개인정보 없음
- */
-
-export function useGetScannerEventPackage<TData = Awaited<ReturnType<typeof getScannerEventPackage>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventPackage>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetScannerEventPackageQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getScannerEventChangesResponse200 = {
   data: ScannerChanges
   status: 200
@@ -956,89 +512,6 @@ export const getScannerEventChanges = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getGetScannerEventChangesQueryKey = (eventId: string,
-    params?: GetScannerEventChangesParams,) => {
-    return [
-    `/v1/scanner/events/${eventId}/changes`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetScannerEventChangesQueryOptions = <TData = Awaited<ReturnType<typeof getScannerEventChanges>>, TError = ErrorType<unknown>>(eventId: string,
-    params: GetScannerEventChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventChanges>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetScannerEventChangesQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScannerEventChanges>>> = ({ signal }) => getScannerEventChanges(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScannerEventChanges>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetScannerEventChangesQueryResult = NonNullable<Awaited<ReturnType<typeof getScannerEventChanges>>>
-export type GetScannerEventChangesQueryError = ErrorType<unknown>
-
-
-export function useGetScannerEventChanges<TData = Awaited<ReturnType<typeof getScannerEventChanges>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params: GetScannerEventChangesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventChanges>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventChanges>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventChanges>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventChanges<TData = Awaited<ReturnType<typeof getScannerEventChanges>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params: GetScannerEventChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventChanges>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventChanges>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventChanges>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventChanges<TData = Awaited<ReturnType<typeof getScannerEventChanges>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params: GetScannerEventChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventChanges>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 변경분(after 다음 서버 일련번호부터: 키 등록·폐기, 티켓 상태, 다른 스캐너 입장 상태, 입장 정책, 기기 배치, 이상 표시, 이 기기 세션 종료)
- */
-
-export function useGetScannerEventChanges<TData = Awaited<ReturnType<typeof getScannerEventChanges>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params: GetScannerEventChangesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventChanges>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetScannerEventChangesQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createScannerScanResponse200 = {
@@ -1111,57 +584,7 @@ return orvalFetch<createScannerScanResponseSuccess>(getCreateScannerScanUrl(),
 );}
 
 
-
-
-
-export const getCreateScannerScanMutationKey = () => ['createScannerScan'] as const;
-
-export const getCreateScannerScanMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerScan>>, TError,CreateScannerScanMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createScannerScan>>, TError,CreateScannerScanMutationVariables, TContext> => {
-
-const mutationKey = getCreateScannerScanMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScannerScan>>, CreateScannerScanMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createScannerScan(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateScannerScanMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerScan>>>
-    export type CreateScannerScanMutationBody = BodyType<ScanEvent[]>
-    export type CreateScannerScanMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type CreateScannerScanMutationVariables = {data: BodyType<ScanEvent[]>}
-
-    /**
- * @summary 스캔 기록 일괄 업로드(클라이언트 ID 멱등, 최대 500건 [가정]). 기기 인증만으로도 된다(로그아웃·해제·만료 뒤 남은 기록)
- */
-export const useCreateScannerScan = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerScan>>, TError,CreateScannerScanMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createScannerScan>>,
-        TError,
-        CreateScannerScanMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateScannerScanMutationOptions(options), queryClient);
-    }
-    export type putScannerEventQueueReportResponse204 = {
+export type putScannerEventQueueReportResponse204 = {
   data: void
   status: 204
 }
@@ -1232,57 +655,7 @@ return orvalFetch<putScannerEventQueueReportResponseSuccess>(getPutScannerEventQ
 );}
 
 
-
-
-
-export const getPutScannerEventQueueReportMutationKey = () => ['putScannerEventQueueReport'] as const;
-
-export const getPutScannerEventQueueReportMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putScannerEventQueueReport>>, TError,PutScannerEventQueueReportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putScannerEventQueueReport>>, TError,PutScannerEventQueueReportMutationVariables, TContext> => {
-
-const mutationKey = getPutScannerEventQueueReportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putScannerEventQueueReport>>, PutScannerEventQueueReportMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  putScannerEventQueueReport(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutScannerEventQueueReportMutationResult = NonNullable<Awaited<ReturnType<typeof putScannerEventQueueReport>>>
-    export type PutScannerEventQueueReportMutationBody = BodyType<PutScannerEventQueueReportBody>
-    export type PutScannerEventQueueReportMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type PutScannerEventQueueReportMutationVariables = {eventId: string;data: BodyType<PutScannerEventQueueReportBody>}
-
-    /**
- * @summary 입장 큐 비움 보고(올리지 못한 기록 수). 입장 기록 마감 판단이 쓴다. 기기 인증만으로도 된다
- */
-export const usePutScannerEventQueueReport = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putScannerEventQueueReport>>, TError,PutScannerEventQueueReportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putScannerEventQueueReport>>,
-        TError,
-        PutScannerEventQueueReportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutScannerEventQueueReportMutationOptions(options), queryClient);
-    }
-    export type getScannerEventDevicesResponse200 = {
+export type getScannerEventDevicesResponse200 = {
   data: GateStatus
   status: 200
 }
@@ -1326,83 +699,6 @@ export const getScannerEventDevices = async (eventId: string, options?: Paramete
 
   }
 );}
-
-
-
-
-
-export const getGetScannerEventDevicesQueryKey = (eventId: string,) => {
-    return [
-    `/v1/scanner/events/${eventId}/devices`
-    ] as const;
-    }
-
-
-export const getGetScannerEventDevicesQueryOptions = <TData = Awaited<ReturnType<typeof getScannerEventDevices>>, TError = ErrorType<ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventDevices>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetScannerEventDevicesQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScannerEventDevices>>> = ({ signal }) => getScannerEventDevices(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScannerEventDevices>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetScannerEventDevicesQueryResult = NonNullable<Awaited<ReturnType<typeof getScannerEventDevices>>>
-export type GetScannerEventDevicesQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetScannerEventDevices<TData = Awaited<ReturnType<typeof getScannerEventDevices>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventDevices>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventDevices>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventDevices>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventDevices<TData = Awaited<ReturnType<typeof getScannerEventDevices>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventDevices>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventDevices>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventDevices>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventDevices<TData = Awaited<ReturnType<typeof getScannerEventDevices>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventDevices>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 이 회차 같은 파트너 기기 목록과 준비 상태(현장 책임자)
- */
-
-export function useGetScannerEventDevices<TData = Awaited<ReturnType<typeof getScannerEventDevices>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventDevices>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetScannerEventDevicesQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getScannerEventOverridePassesResponse200 = {
@@ -1463,89 +759,6 @@ export const getScannerEventOverridePasses = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getGetScannerEventOverridePassesQueryKey = (eventId: string,
-    params?: GetScannerEventOverridePassesParams,) => {
-    return [
-    `/v1/scanner/events/${eventId}/override-passes`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetScannerEventOverridePassesQueryOptions = <TData = Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError = ErrorType<ProblemResponse>>(eventId: string,
-    params?: GetScannerEventOverridePassesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetScannerEventOverridePassesQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScannerEventOverridePasses>>> = ({ signal }) => getScannerEventOverridePasses(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetScannerEventOverridePassesQueryResult = NonNullable<Awaited<ReturnType<typeof getScannerEventOverridePasses>>>
-export type GetScannerEventOverridePassesQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetScannerEventOverridePasses<TData = Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params: undefined |  GetScannerEventOverridePassesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventOverridePasses>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventOverridePasses>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventOverridePasses<TData = Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: GetScannerEventOverridePassesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getScannerEventOverridePasses>>,
-          TError,
-          Awaited<ReturnType<typeof getScannerEventOverridePasses>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetScannerEventOverridePasses<TData = Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: GetScannerEventOverridePassesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내가 한 예외 통과 목록(현장 책임자, 사후 검토 상태)
- */
-
-export function useGetScannerEventOverridePasses<TData = Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: GetScannerEventOverridePassesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScannerEventOverridePasses>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetScannerEventOverridePassesQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putScannerEventDevicePlacementResponse200 = {
@@ -1621,57 +834,7 @@ return orvalFetch<putScannerEventDevicePlacementResponseSuccess>(getPutScannerEv
 );}
 
 
-
-
-
-export const getPutScannerEventDevicePlacementMutationKey = () => ['putScannerEventDevicePlacement'] as const;
-
-export const getPutScannerEventDevicePlacementMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putScannerEventDevicePlacement>>, TError,PutScannerEventDevicePlacementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putScannerEventDevicePlacement>>, TError,PutScannerEventDevicePlacementMutationVariables, TContext> => {
-
-const mutationKey = getPutScannerEventDevicePlacementMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putScannerEventDevicePlacement>>, PutScannerEventDevicePlacementMutationVariables> = (props) => {
-          const {eventId,deviceId,data} = props ?? {};
-
-          return  putScannerEventDevicePlacement(eventId,deviceId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutScannerEventDevicePlacementMutationResult = NonNullable<Awaited<ReturnType<typeof putScannerEventDevicePlacement>>>
-    export type PutScannerEventDevicePlacementMutationBody = BodyType<ScannerPlacementInput> | undefined
-    export type PutScannerEventDevicePlacementMutationError = ErrorType<ProblemResponse>
-    export type PutScannerEventDevicePlacementMutationVariables = {eventId: string;deviceId: string;data?: BodyType<ScannerPlacementInput>}
-
-    /**
- * @summary 기기 배치(현장 책임자). 같은 파트너 기기만, 온라인에서만
- */
-export const usePutScannerEventDevicePlacement = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putScannerEventDevicePlacement>>, TError,PutScannerEventDevicePlacementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putScannerEventDevicePlacement>>,
-        TError,
-        PutScannerEventDevicePlacementMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutScannerEventDevicePlacementMutationOptions(options), queryClient);
-    }
-    export type listScannerEventFlagsResponse200 = {
+export type listScannerEventFlagsResponse200 = {
   data: GateFlagPage
   status: 200
 }
@@ -1719,89 +882,6 @@ export const listScannerEventFlags = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getListScannerEventFlagsQueryKey = (eventId: string,
-    params?: ListScannerEventFlagsParams,) => {
-    return [
-    `/v1/scanner/events/${eventId}/flags`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListScannerEventFlagsQueryOptions = <TData = Awaited<ReturnType<typeof listScannerEventFlags>>, TError = ErrorType<ProblemResponse>>(eventId: string,
-    params?: ListScannerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScannerEventFlags>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListScannerEventFlagsQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listScannerEventFlags>>> = ({ signal }) => listScannerEventFlags(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listScannerEventFlags>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListScannerEventFlagsQueryResult = NonNullable<Awaited<ReturnType<typeof listScannerEventFlags>>>
-export type ListScannerEventFlagsQueryError = ErrorType<ProblemResponse>
-
-
-export function useListScannerEventFlags<TData = Awaited<ReturnType<typeof listScannerEventFlags>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params: undefined |  ListScannerEventFlagsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScannerEventFlags>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listScannerEventFlags>>,
-          TError,
-          Awaited<ReturnType<typeof listScannerEventFlags>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListScannerEventFlags<TData = Awaited<ReturnType<typeof listScannerEventFlags>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: ListScannerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScannerEventFlags>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listScannerEventFlags>>,
-          TError,
-          Awaited<ReturnType<typeof listScannerEventFlags>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListScannerEventFlags<TData = Awaited<ReturnType<typeof listScannerEventFlags>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: ListScannerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScannerEventFlags>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 이상 표시 목록(현장 책임자, 기기 배치 구역의 것만)
- */
-
-export function useListScannerEventFlags<TData = Awaited<ReturnType<typeof listScannerEventFlags>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: ListScannerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScannerEventFlags>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListScannerEventFlagsQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createScannerFlagResolutionResponse200 = {
@@ -1860,57 +940,7 @@ return orvalFetch<createScannerFlagResolutionResponseSuccess>(getCreateScannerFl
 );}
 
 
-
-
-
-export const getCreateScannerFlagResolutionMutationKey = () => ['createScannerFlagResolution'] as const;
-
-export const getCreateScannerFlagResolutionMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerFlagResolution>>, TError,CreateScannerFlagResolutionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createScannerFlagResolution>>, TError,CreateScannerFlagResolutionMutationVariables, TContext> => {
-
-const mutationKey = getCreateScannerFlagResolutionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScannerFlagResolution>>, CreateScannerFlagResolutionMutationVariables> = (props) => {
-          const {flagId,data} = props ?? {};
-
-          return  createScannerFlagResolution(flagId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateScannerFlagResolutionMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerFlagResolution>>>
-    export type CreateScannerFlagResolutionMutationBody = BodyType<CreateScannerFlagResolutionBody> | undefined
-    export type CreateScannerFlagResolutionMutationError = ErrorType<ProblemResponse>
-    export type CreateScannerFlagResolutionMutationVariables = {flagId: string;data?: BodyType<CreateScannerFlagResolutionBody>}
-
-    /**
- * @summary 이상 표시 현장 확인 결과 기록(정상 확인·부정 의심·판단 불가)
- */
-export const useCreateScannerFlagResolution = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerFlagResolution>>, TError,CreateScannerFlagResolutionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createScannerFlagResolution>>,
-        TError,
-        CreateScannerFlagResolutionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateScannerFlagResolutionMutationOptions(options), queryClient);
-    }
-    export type createScannerBoothAuthorizationResponse200 = {
+export type createScannerBoothAuthorizationResponse200 = {
   data: CreateScannerBoothAuthorization200
   status: 200
 }
@@ -1990,53 +1020,3 @@ return orvalFetch<createScannerBoothAuthorizationResponseSuccess>(getCreateScann
 );}
 
 
-
-
-
-export const getCreateScannerBoothAuthorizationMutationKey = () => ['createScannerBoothAuthorization'] as const;
-
-export const getCreateScannerBoothAuthorizationMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerBoothAuthorization>>, TError,CreateScannerBoothAuthorizationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createScannerBoothAuthorization>>, TError,CreateScannerBoothAuthorizationMutationVariables, TContext> => {
-
-const mutationKey = getCreateScannerBoothAuthorizationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScannerBoothAuthorization>>, CreateScannerBoothAuthorizationMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createScannerBoothAuthorization(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateScannerBoothAuthorizationMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerBoothAuthorization>>>
-    export type CreateScannerBoothAuthorizationMutationBody = BodyType<CreateScannerBoothAuthorizationBody> | undefined
-    export type CreateScannerBoothAuthorizationMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse>
-    export type CreateScannerBoothAuthorizationMutationVariables = {data?: BodyType<CreateScannerBoothAuthorizationBody>}
-
-    /**
- * @summary 부스 재발급 허용(현장 책임자가 관객 화면의 부스 코드를 찍음). 그 티켓의 BOOTH 등록을 10분 허용
- */
-export const useCreateScannerBoothAuthorization = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerBoothAuthorization>>, TError,CreateScannerBoothAuthorizationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createScannerBoothAuthorization>>,
-        TError,
-        CreateScannerBoothAuthorizationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateScannerBoothAuthorizationMutationOptions(options), queryClient);
-    }

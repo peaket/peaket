@@ -214,5 +214,4 @@ export const getShopMock = () => [
   getCreateShopOrderCancellationMockHandler(),
   getCreateShopCancellationAccountMockHandler(),
   getCreateShopOrderReturnMockHandler(),
-  getGetShopProductMockHandler()
-]
+  getGetShopProductMockHandler()]

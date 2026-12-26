@@ -1,11 +1,8 @@
-// orval이 만든 호출 함수·훅이 부르는 사용자 함수(docs/frontend.md §2.2 '생성물'·§4.1, BUILD_ORDER BAS-041).
+// orval이 만든 호출 함수가 부르는 사용자 함수(docs/frontend.md §2.2 '생성물'·§4.1, BUILD_ORDER BAS-041).
 // orval은 경로 변수를 채운 주소와 RequestInit(본문은 JSON 글자)을 넘긴다. 메서드와 주소로 앱이 꽂은 작업 표(src/gen/operations*.ts)에서 작업을 찾아
 // api-client 실행 정책(호스트·자격 증명·T=0·멱등 키·If-Match·시간 초과·자동 재시도·오류 모양)으로 보내고 { data, status, headers }를 돌려준다.
 import type { ApiClient, Operation } from './client';
-import type { ApiError } from './error';
 
-/** 생성 훅의 오류 형. orval이 이 이름을 찾아 쓴다(던지는 값은 언제나 ApiError다, 확장 칸은 extensions) */
-export type ErrorType<_E = unknown> = ApiError;
 /** 생성 함수의 본문 형(orval이 이 이름을 찾아 쓴다) */
 export type BodyType<B> = B;
 

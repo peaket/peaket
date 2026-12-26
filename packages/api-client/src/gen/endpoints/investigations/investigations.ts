@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   ApprovalRequest,
   ComplaintPacket,
@@ -67,27 +48,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type getOpsEventFraudOverviewResponse200 = {
   data: FraudEventOverview
@@ -133,83 +93,6 @@ export const getOpsEventFraudOverview = async (eventId: string, options?: Parame
 
   }
 );}
-
-
-
-
-
-export const getGetOpsEventFraudOverviewQueryKey = (eventId: string,) => {
-    return [
-    `/v1/ops/events/${eventId}/fraud-overview`
-    ] as const;
-    }
-
-
-export const getGetOpsEventFraudOverviewQueryOptions = <TData = Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError = ErrorType<ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsEventFraudOverviewQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsEventFraudOverview>>> = ({ signal }) => getOpsEventFraudOverview(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsEventFraudOverviewQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsEventFraudOverview>>>
-export type GetOpsEventFraudOverviewQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsEventFraudOverview<TData = Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsEventFraudOverview>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsEventFraudOverview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsEventFraudOverview<TData = Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsEventFraudOverview>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsEventFraudOverview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsEventFraudOverview<TData = Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차의 기록 고정 상태·후보 계산 상태·요약 집계(SCR-070 머리·①)
- */
-
-export function useGetOpsEventFraudOverview<TData = Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEventFraudOverview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsEventFraudOverviewQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOpsEventFraudClusterRunResponse202 = {
@@ -268,57 +151,7 @@ export const createOpsEventFraudClusterRun = async (eventId: string, options?: P
 );}
 
 
-
-
-
-export const getCreateOpsEventFraudClusterRunMutationKey = () => ['createOpsEventFraudClusterRun'] as const;
-
-export const getCreateOpsEventFraudClusterRunMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEventFraudClusterRun>>, TError,CreateOpsEventFraudClusterRunMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsEventFraudClusterRun>>, TError,CreateOpsEventFraudClusterRunMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsEventFraudClusterRunMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsEventFraudClusterRun>>, CreateOpsEventFraudClusterRunMutationVariables> = (props) => {
-          const {eventId} = props ?? {};
-
-          return  createOpsEventFraudClusterRun(eventId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsEventFraudClusterRunMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsEventFraudClusterRun>>>
-
-    export type CreateOpsEventFraudClusterRunMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsEventFraudClusterRunMutationVariables = {eventId: string}
-
-    /**
- * @summary 실패한 후보 계산 다시 돌리기(SCR-070 ① [ 다시 돌리기 ])
- */
-export const useCreateOpsEventFraudClusterRun = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEventFraudClusterRun>>, TError,CreateOpsEventFraudClusterRunMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsEventFraudClusterRun>>,
-        TError,
-        CreateOpsEventFraudClusterRunMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsEventFraudClusterRunMutationOptions(options), queryClient);
-    }
-    export type listOpsFraudClustersResponse200 = {
+export type listOpsFraudClustersResponse200 = {
   data: FraudClusterPage
   status: 200
 }
@@ -371,83 +204,6 @@ export const listOpsFraudClusters = async (params: ListOpsFraudClustersParams, o
 );}
 
 
-
-
-
-export const getListOpsFraudClustersQueryKey = (params?: ListOpsFraudClustersParams,) => {
-    return [
-    `/v1/ops/fraud-clusters`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListOpsFraudClustersQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFraudClusters>>, TError = ErrorType<ProblemResponse>>(params: ListOpsFraudClustersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudClusters>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListOpsFraudClustersQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsFraudClusters>>> = ({ signal }) => listOpsFraudClusters(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudClusters>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListOpsFraudClustersQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFraudClusters>>>
-export type ListOpsFraudClustersQueryError = ErrorType<ProblemResponse>
-
-
-export function useListOpsFraudClusters<TData = Awaited<ReturnType<typeof listOpsFraudClusters>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsFraudClustersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudClusters>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsFraudClusters>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsFraudClusters>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFraudClusters<TData = Awaited<ReturnType<typeof listOpsFraudClusters>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsFraudClustersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudClusters>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsFraudClusters>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsFraudClusters>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFraudClusters<TData = Awaited<ReturnType<typeof listOpsFraudClusters>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsFraudClustersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudClusters>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차의 부정 예매 후보 묶음 목록(SCR-070 ②)
- */
-
-export function useListOpsFraudClusters<TData = Awaited<ReturnType<typeof listOpsFraudClusters>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsFraudClustersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudClusters>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListOpsFraudClustersQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getOpsFraudClusterResponse200 = {
   data: FraudClusterDetail
   status: 200
@@ -492,83 +248,6 @@ export const getOpsFraudCluster = async (clusterId: string, options?: Parameters
 
   }
 );}
-
-
-
-
-
-export const getGetOpsFraudClusterQueryKey = (clusterId: string,) => {
-    return [
-    `/v1/ops/fraud-clusters/${clusterId}`
-    ] as const;
-    }
-
-
-export const getGetOpsFraudClusterQueryOptions = <TData = Awaited<ReturnType<typeof getOpsFraudCluster>>, TError = ErrorType<ProblemResponse>>(clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCluster>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsFraudClusterQueryKey(clusterId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsFraudCluster>>> = ({ signal }) => getOpsFraudCluster(clusterId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: clusterId !== null && clusterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCluster>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsFraudClusterQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsFraudCluster>>>
-export type GetOpsFraudClusterQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsFraudCluster<TData = Awaited<ReturnType<typeof getOpsFraudCluster>>, TError = ErrorType<ProblemResponse>>(
- clusterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCluster>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCluster>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCluster>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCluster<TData = Awaited<ReturnType<typeof getOpsFraudCluster>>, TError = ErrorType<ProblemResponse>>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCluster>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCluster>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCluster>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCluster<TData = Awaited<ReturnType<typeof getOpsFraudCluster>>, TError = ErrorType<ProblemResponse>>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCluster>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 후보 묶음 상세(계정·근거 신호)
- */
-
-export function useGetOpsFraudCluster<TData = Awaited<ReturnType<typeof getOpsFraudCluster>>, TError = ErrorType<ProblemResponse>>(
- clusterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCluster>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsFraudClusterQueryOptions(clusterId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOpsFraudCaseResponse201 = {
@@ -641,57 +320,7 @@ return orvalFetch<createOpsFraudCaseResponseSuccess>(getCreateOpsFraudCaseUrl(),
 );}
 
 
-
-
-
-export const getCreateOpsFraudCaseMutationKey = () => ['createOpsFraudCase'] as const;
-
-export const getCreateOpsFraudCaseMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCase>>, TError,CreateOpsFraudCaseMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCase>>, TError,CreateOpsFraudCaseMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsFraudCaseMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsFraudCase>>, CreateOpsFraudCaseMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createOpsFraudCase(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsFraudCaseMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFraudCase>>>
-    export type CreateOpsFraudCaseMutationBody = BodyType<FraudCaseCreate>
-    export type CreateOpsFraudCaseMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsFraudCaseMutationVariables = {data: BodyType<FraudCaseCreate>}
-
-    /**
- * @summary 후보 묶음에서 사건 만들기(SCR-070 → SCR-071)
- */
-export const useCreateOpsFraudCase = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCase>>, TError,CreateOpsFraudCaseMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsFraudCase>>,
-        TError,
-        CreateOpsFraudCaseMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsFraudCaseMutationOptions(options), queryClient);
-    }
-    export type listOpsFraudCasesResponse200 = {
+export type listOpsFraudCasesResponse200 = {
   data: FraudCasePage
   status: 200
 }
@@ -744,83 +373,6 @@ export const listOpsFraudCases = async (params?: ListOpsFraudCasesParams, option
 );}
 
 
-
-
-
-export const getListOpsFraudCasesQueryKey = (params?: ListOpsFraudCasesParams,) => {
-    return [
-    `/v1/ops/fraud-cases`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListOpsFraudCasesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsFraudCases>>, TError = ErrorType<ProblemResponse>>(params?: ListOpsFraudCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudCases>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListOpsFraudCasesQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsFraudCases>>> = ({ signal }) => listOpsFraudCases(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudCases>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListOpsFraudCasesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsFraudCases>>>
-export type ListOpsFraudCasesQueryError = ErrorType<ProblemResponse>
-
-
-export function useListOpsFraudCases<TData = Awaited<ReturnType<typeof listOpsFraudCases>>, TError = ErrorType<ProblemResponse>>(
- params: undefined |  ListOpsFraudCasesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudCases>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsFraudCases>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsFraudCases>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFraudCases<TData = Awaited<ReturnType<typeof listOpsFraudCases>>, TError = ErrorType<ProblemResponse>>(
- params?: ListOpsFraudCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudCases>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsFraudCases>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsFraudCases>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsFraudCases<TData = Awaited<ReturnType<typeof listOpsFraudCases>>, TError = ErrorType<ProblemResponse>>(
- params?: ListOpsFraudCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudCases>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 사건 목록(SCR-070 ③, 상태·회차 거르기)
- */
-
-export function useListOpsFraudCases<TData = Awaited<ReturnType<typeof listOpsFraudCases>>, TError = ErrorType<ProblemResponse>>(
- params?: ListOpsFraudCasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsFraudCases>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListOpsFraudCasesQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getOpsFraudCaseResponse200 = {
   data: FraudCaseDetail
   status: 200
@@ -865,83 +417,6 @@ export const getOpsFraudCase = async (caseId: string, options?: Parameters<typeo
 
   }
 );}
-
-
-
-
-
-export const getGetOpsFraudCaseQueryKey = (caseId: string,) => {
-    return [
-    `/v1/ops/fraud-cases/${caseId}`
-    ] as const;
-    }
-
-
-export const getGetOpsFraudCaseQueryOptions = <TData = Awaited<ReturnType<typeof getOpsFraudCase>>, TError = ErrorType<ProblemResponse>>(caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCase>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsFraudCaseQueryKey(caseId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsFraudCase>>> = ({ signal }) => getOpsFraudCase(caseId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: caseId !== null && caseId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCase>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsFraudCaseQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsFraudCase>>>
-export type GetOpsFraudCaseQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsFraudCase<TData = Awaited<ReturnType<typeof getOpsFraudCase>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCase>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCase>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCase>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCase<TData = Awaited<ReturnType<typeof getOpsFraudCase>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCase>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCase>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCase>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCase<TData = Awaited<ReturnType<typeof getOpsFraudCase>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCase>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 사건 상세(SCR-071)
- */
-
-export function useGetOpsFraudCase<TData = Awaited<ReturnType<typeof getOpsFraudCase>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCase>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsFraudCaseQueryOptions(caseId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type updateOpsFraudCaseResponse200 = {
@@ -1030,57 +505,7 @@ return orvalFetch<updateOpsFraudCaseResponseSuccess>(getUpdateOpsFraudCaseUrl(ca
 );}
 
 
-
-
-
-export const getUpdateOpsFraudCaseMutationKey = () => ['updateOpsFraudCase'] as const;
-
-export const getUpdateOpsFraudCaseMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOpsFraudCase>>, TError,UpdateOpsFraudCaseMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateOpsFraudCase>>, TError,UpdateOpsFraudCaseMutationVariables, TContext> => {
-
-const mutationKey = getUpdateOpsFraudCaseMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateOpsFraudCase>>, UpdateOpsFraudCaseMutationVariables> = (props) => {
-          const {caseId,data} = props ?? {};
-
-          return  updateOpsFraudCase(caseId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdateOpsFraudCaseMutationResult = NonNullable<Awaited<ReturnType<typeof updateOpsFraudCase>>>
-    export type UpdateOpsFraudCaseMutationBody = BodyType<FraudCasePatch>
-    export type UpdateOpsFraudCaseMutationError = ErrorType<ProblemResponse>
-    export type UpdateOpsFraudCaseMutationVariables = {caseId: string;data: BodyType<FraudCasePatch>}
-
-    /**
- * @summary 사건 고치기(묶음 계정 빼기·더하기와 이유, 메모, 사유 범주, 조사관 의견, 소명 판단)
- */
-export const useUpdateOpsFraudCase = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOpsFraudCase>>, TError,UpdateOpsFraudCaseMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updateOpsFraudCase>>,
-        TError,
-        UpdateOpsFraudCaseMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdateOpsFraudCaseMutationOptions(options), queryClient);
-    }
-    export type getOpsFraudCaseGraphResponse200 = {
+export type getOpsFraudCaseGraphResponse200 = {
   data: FraudCaseGraph
   status: 200
 }
@@ -1129,83 +554,6 @@ export const getOpsFraudCaseGraph = async (caseId: string, options?: Parameters<
 
   }
 );}
-
-
-
-
-
-export const getGetOpsFraudCaseGraphQueryKey = (caseId: string,) => {
-    return [
-    `/v1/ops/fraud-cases/${caseId}/graph`
-    ] as const;
-    }
-
-
-export const getGetOpsFraudCaseGraphQueryOptions = <TData = Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError = ErrorType<ProblemResponse>>(caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsFraudCaseGraphQueryKey(caseId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>> = ({ signal }) => getOpsFraudCaseGraph(caseId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: caseId !== null && caseId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsFraudCaseGraphQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>>
-export type GetOpsFraudCaseGraphQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsFraudCaseGraph<TData = Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCaseGraph>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCaseGraph>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCaseGraph<TData = Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCaseGraph>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCaseGraph>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCaseGraph<TData = Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 사건의 연결 그래프(SCR-071 ②)
- */
-
-export function useGetOpsFraudCaseGraph<TData = Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError = ErrorType<ProblemResponse>>(
- caseId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseGraph>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsFraudCaseGraphQueryOptions(caseId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOpsFraudCaseIpRevealResponse200 = {
@@ -1289,57 +637,7 @@ return orvalFetch<createOpsFraudCaseIpRevealResponseSuccess>(getCreateOpsFraudCa
 );}
 
 
-
-
-
-export const getCreateOpsFraudCaseIpRevealMutationKey = () => ['createOpsFraudCaseIpReveal'] as const;
-
-export const getCreateOpsFraudCaseIpRevealMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseIpReveal>>, TError,CreateOpsFraudCaseIpRevealMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseIpReveal>>, TError,CreateOpsFraudCaseIpRevealMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsFraudCaseIpRevealMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsFraudCaseIpReveal>>, CreateOpsFraudCaseIpRevealMutationVariables> = (props) => {
-          const {caseId,data} = props ?? {};
-
-          return  createOpsFraudCaseIpReveal(caseId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsFraudCaseIpRevealMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFraudCaseIpReveal>>>
-    export type CreateOpsFraudCaseIpRevealMutationBody = BodyType<FraudIpRevealCreate>
-    export type CreateOpsFraudCaseIpRevealMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsFraudCaseIpRevealMutationVariables = {caseId: string;data: BodyType<FraudIpRevealCreate>}
-
-    /**
- * @summary 연결 그래프 IP 점의 원문 열기(사유 필수, SCR-071 ②)
- */
-export const useCreateOpsFraudCaseIpReveal = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseIpReveal>>, TError,CreateOpsFraudCaseIpRevealMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsFraudCaseIpReveal>>,
-        TError,
-        CreateOpsFraudCaseIpRevealMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsFraudCaseIpRevealMutationOptions(options), queryClient);
-    }
-    export type getOpsFraudCaseReplayExportResponse200 = {
+export type getOpsFraudCaseReplayExportResponse200 = {
   data: Blob
   status: 200
 }
@@ -1402,89 +700,6 @@ export const getOpsFraudCaseReplayExport = async (caseId: string,
 
   }
 );}
-
-
-
-
-
-export const getGetOpsFraudCaseReplayExportQueryKey = (caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams,) => {
-    return [
-    `/v1/ops/fraud-cases/${caseId}/replay-export`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetOpsFraudCaseReplayExportQueryOptions = <TData = Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError = ErrorType<ProblemResponse>>(caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsFraudCaseReplayExportQueryKey(caseId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>> = ({ signal }) => getOpsFraudCaseReplayExport(caseId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: caseId !== null && caseId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsFraudCaseReplayExportQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>>
-export type GetOpsFraudCaseReplayExportQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsFraudCaseReplayExport<TData = Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError = ErrorType<ProblemResponse>>(
- caseId: string,
-    params: undefined |  GetOpsFraudCaseReplayExportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCaseReplayExport<TData = Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError = ErrorType<ProblemResponse>>(
- caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsFraudCaseReplayExport<TData = Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError = ErrorType<ProblemResponse>>(
- caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 조사 원천 리플레이 파일(SCR-069를 사건 작업대에서 열 때)
- */
-
-export function useGetOpsFraudCaseReplayExport<TData = Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError = ErrorType<ProblemResponse>>(
- caseId: string,
-    params?: GetOpsFraudCaseReplayExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsFraudCaseReplayExport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsFraudCaseReplayExportQueryOptions(caseId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOpsFraudCaseAppealRequestResponse201 = {
@@ -1563,57 +778,7 @@ return orvalFetch<createOpsFraudCaseAppealRequestResponseSuccess>(getCreateOpsFr
 );}
 
 
-
-
-
-export const getCreateOpsFraudCaseAppealRequestMutationKey = () => ['createOpsFraudCaseAppealRequest'] as const;
-
-export const getCreateOpsFraudCaseAppealRequestMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseAppealRequest>>, TError,CreateOpsFraudCaseAppealRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseAppealRequest>>, TError,CreateOpsFraudCaseAppealRequestMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsFraudCaseAppealRequestMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsFraudCaseAppealRequest>>, CreateOpsFraudCaseAppealRequestMutationVariables> = (props) => {
-          const {caseId,data} = props ?? {};
-
-          return  createOpsFraudCaseAppealRequest(caseId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsFraudCaseAppealRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFraudCaseAppealRequest>>>
-    export type CreateOpsFraudCaseAppealRequestMutationBody = BodyType<FraudAppealRequestCreate>
-    export type CreateOpsFraudCaseAppealRequestMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsFraudCaseAppealRequestMutationVariables = {caseId: string;data: BodyType<FraudAppealRequestCreate>}
-
-    /**
- * @summary 소명 요청 보내기(대상 계정, 사유 범주, 기한)와 양도 잠금
- */
-export const useCreateOpsFraudCaseAppealRequest = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseAppealRequest>>, TError,CreateOpsFraudCaseAppealRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsFraudCaseAppealRequest>>,
-        TError,
-        CreateOpsFraudCaseAppealRequestMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsFraudCaseAppealRequestMutationOptions(options), queryClient);
-    }
-    export type createOpsFraudCaseActionRequestResponse201 = {
+export type createOpsFraudCaseActionRequestResponse201 = {
   data: ApprovalRequest
   status: 201
 }
@@ -1689,57 +854,7 @@ return orvalFetch<createOpsFraudCaseActionRequestResponseSuccess>(getCreateOpsFr
 );}
 
 
-
-
-
-export const getCreateOpsFraudCaseActionRequestMutationKey = () => ['createOpsFraudCaseActionRequest'] as const;
-
-export const getCreateOpsFraudCaseActionRequestMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseActionRequest>>, TError,CreateOpsFraudCaseActionRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseActionRequest>>, TError,CreateOpsFraudCaseActionRequestMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsFraudCaseActionRequestMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsFraudCaseActionRequest>>, CreateOpsFraudCaseActionRequestMutationVariables> = (props) => {
-          const {caseId,data} = props ?? {};
-
-          return  createOpsFraudCaseActionRequest(caseId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsFraudCaseActionRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFraudCaseActionRequest>>>
-    export type CreateOpsFraudCaseActionRequestMutationBody = BodyType<FraudActionRequestCreate>
-    export type CreateOpsFraudCaseActionRequestMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsFraudCaseActionRequestMutationVariables = {caseId: string;data: BodyType<FraudActionRequestCreate>}
-
-    /**
- * @summary 조치 요청(표 취소·이용 제한 걸기·풀기) → 승인 업무 FRAUD_ACTION
- */
-export const useCreateOpsFraudCaseActionRequest = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseActionRequest>>, TError,CreateOpsFraudCaseActionRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsFraudCaseActionRequest>>,
-        TError,
-        CreateOpsFraudCaseActionRequestMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsFraudCaseActionRequestMutationOptions(options), queryClient);
-    }
-    export type createOpsFraudCaseClearanceResponse200 = {
+export type createOpsFraudCaseClearanceResponse200 = {
   data: FraudCaseDetail
   status: 200
 }
@@ -1820,57 +935,7 @@ return orvalFetch<createOpsFraudCaseClearanceResponseSuccess>(getCreateOpsFraudC
 );}
 
 
-
-
-
-export const getCreateOpsFraudCaseClearanceMutationKey = () => ['createOpsFraudCaseClearance'] as const;
-
-export const getCreateOpsFraudCaseClearanceMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseClearance>>, TError,CreateOpsFraudCaseClearanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseClearance>>, TError,CreateOpsFraudCaseClearanceMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsFraudCaseClearanceMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsFraudCaseClearance>>, CreateOpsFraudCaseClearanceMutationVariables> = (props) => {
-          const {caseId,data} = props ?? {};
-
-          return  createOpsFraudCaseClearance(caseId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsFraudCaseClearanceMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFraudCaseClearance>>>
-    export type CreateOpsFraudCaseClearanceMutationBody = BodyType<FraudCaseClearanceCreate>
-    export type CreateOpsFraudCaseClearanceMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsFraudCaseClearanceMutationVariables = {caseId: string;data: BodyType<FraudCaseClearanceCreate>}
-
-    /**
- * @summary 정상 종료(조사 결과 사람·판단 없음)와 양도 잠금 해제
- */
-export const useCreateOpsFraudCaseClearance = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseClearance>>, TError,CreateOpsFraudCaseClearanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsFraudCaseClearance>>,
-        TError,
-        CreateOpsFraudCaseClearanceMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsFraudCaseClearanceMutationOptions(options), queryClient);
-    }
-    export type createOpsExternalPostResponse201 = {
+export type createOpsExternalPostResponse201 = {
   data: ExternalPost
   status: 201
 }
@@ -1949,57 +1014,7 @@ formData.append(`capture`, externalPostCreate.capture);
 );}
 
 
-
-
-
-export const getCreateOpsExternalPostMutationKey = () => ['createOpsExternalPost'] as const;
-
-export const getCreateOpsExternalPostMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsExternalPost>>, TError,CreateOpsExternalPostMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsExternalPost>>, TError,CreateOpsExternalPostMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsExternalPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsExternalPost>>, CreateOpsExternalPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createOpsExternalPost(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsExternalPostMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsExternalPost>>>
-    export type CreateOpsExternalPostMutationBody = BodyType<ExternalPostCreate>
-    export type CreateOpsExternalPostMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsExternalPostMutationVariables = {data: BodyType<ExternalPostCreate>}
-
-    /**
- * @summary 외부 되팔이 게시물 등록(주소·화면 캡처·수집 시각, SCR-070 ④)
- */
-export const useCreateOpsExternalPost = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsExternalPost>>, TError,CreateOpsExternalPostMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsExternalPost>>,
-        TError,
-        CreateOpsExternalPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsExternalPostMutationOptions(options), queryClient);
-    }
-    export type listOpsExternalPostsResponse200 = {
+export type listOpsExternalPostsResponse200 = {
   data: ExternalPostPage
   status: 200
 }
@@ -2052,83 +1067,6 @@ export const listOpsExternalPosts = async (params: ListOpsExternalPostsParams, o
 );}
 
 
-
-
-
-export const getListOpsExternalPostsQueryKey = (params?: ListOpsExternalPostsParams,) => {
-    return [
-    `/v1/ops/external-posts`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListOpsExternalPostsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsExternalPosts>>, TError = ErrorType<ProblemResponse>>(params: ListOpsExternalPostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsExternalPosts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListOpsExternalPostsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsExternalPosts>>> = ({ signal }) => listOpsExternalPosts(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsExternalPosts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListOpsExternalPostsQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsExternalPosts>>>
-export type ListOpsExternalPostsQueryError = ErrorType<ProblemResponse>
-
-
-export function useListOpsExternalPosts<TData = Awaited<ReturnType<typeof listOpsExternalPosts>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsExternalPostsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsExternalPosts>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsExternalPosts>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsExternalPosts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsExternalPosts<TData = Awaited<ReturnType<typeof listOpsExternalPosts>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsExternalPostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsExternalPosts>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsExternalPosts>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsExternalPosts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsExternalPosts<TData = Awaited<ReturnType<typeof listOpsExternalPosts>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsExternalPostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsExternalPosts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차의 외부 게시물 목록과 좌석 대조 결과
- */
-
-export function useListOpsExternalPosts<TData = Awaited<ReturnType<typeof listOpsExternalPosts>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsExternalPostsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsExternalPosts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListOpsExternalPostsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getOpsExternalPostCaptureResponse200 = {
   data: Blob
   status: 200
@@ -2178,83 +1116,6 @@ export const getOpsExternalPostCapture = async (postId: string, options?: Parame
 
   }
 );}
-
-
-
-
-
-export const getGetOpsExternalPostCaptureQueryKey = (postId: string,) => {
-    return [
-    `/v1/ops/external-posts/${postId}/capture`
-    ] as const;
-    }
-
-
-export const getGetOpsExternalPostCaptureQueryOptions = <TData = Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError = ErrorType<ProblemResponse>>(postId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsExternalPostCaptureQueryKey(postId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsExternalPostCapture>>> = ({ signal }) => getOpsExternalPostCapture(postId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: postId !== null && postId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsExternalPostCaptureQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsExternalPostCapture>>>
-export type GetOpsExternalPostCaptureQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsExternalPostCapture<TData = Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError = ErrorType<ProblemResponse>>(
- postId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsExternalPostCapture>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsExternalPostCapture>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsExternalPostCapture<TData = Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError = ErrorType<ProblemResponse>>(
- postId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsExternalPostCapture>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsExternalPostCapture>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsExternalPostCapture<TData = Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError = ErrorType<ProblemResponse>>(
- postId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 외부 게시물 보기용 사본(마스킹된 PNG)
- */
-
-export function useGetOpsExternalPostCapture<TData = Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError = ErrorType<ProblemResponse>>(
- postId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsExternalPostCapture>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsExternalPostCaptureQueryOptions(postId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOpsFraudCaseEvidenceBundleResponse201 = {
@@ -2323,57 +1184,7 @@ return orvalFetch<createOpsFraudCaseEvidenceBundleResponseSuccess>(getCreateOpsF
 );}
 
 
-
-
-
-export const getCreateOpsFraudCaseEvidenceBundleMutationKey = () => ['createOpsFraudCaseEvidenceBundle'] as const;
-
-export const getCreateOpsFraudCaseEvidenceBundleMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseEvidenceBundle>>, TError,CreateOpsFraudCaseEvidenceBundleMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseEvidenceBundle>>, TError,CreateOpsFraudCaseEvidenceBundleMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsFraudCaseEvidenceBundleMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsFraudCaseEvidenceBundle>>, CreateOpsFraudCaseEvidenceBundleMutationVariables> = (props) => {
-          const {caseId,data} = props ?? {};
-
-          return  createOpsFraudCaseEvidenceBundle(caseId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsFraudCaseEvidenceBundleMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsFraudCaseEvidenceBundle>>>
-    export type CreateOpsFraudCaseEvidenceBundleMutationBody = BodyType<EvidenceBundleCreate>
-    export type CreateOpsFraudCaseEvidenceBundleMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsFraudCaseEvidenceBundleMutationVariables = {caseId: string;data: BodyType<EvidenceBundleCreate>}
-
-    /**
- * @summary 조치한 사건의 증거 묶음 만들기(SCR-071 ⑦)
- */
-export const useCreateOpsFraudCaseEvidenceBundle = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsFraudCaseEvidenceBundle>>, TError,CreateOpsFraudCaseEvidenceBundleMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsFraudCaseEvidenceBundle>>,
-        TError,
-        CreateOpsFraudCaseEvidenceBundleMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsFraudCaseEvidenceBundleMutationOptions(options), queryClient);
-    }
-    export type listOpsEvidenceBundlesResponse200 = {
+export type listOpsEvidenceBundlesResponse200 = {
   data: EvidenceBundlePage
   status: 200
 }
@@ -2419,83 +1230,6 @@ export const listOpsEvidenceBundles = async (params: ListOpsEvidenceBundlesParam
 
   }
 );}
-
-
-
-
-
-export const getListOpsEvidenceBundlesQueryKey = (params?: ListOpsEvidenceBundlesParams,) => {
-    return [
-    `/v1/ops/evidence-bundles`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListOpsEvidenceBundlesQueryOptions = <TData = Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError = ErrorType<ProblemResponse>>(params: ListOpsEvidenceBundlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListOpsEvidenceBundlesQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsEvidenceBundles>>> = ({ signal }) => listOpsEvidenceBundles(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListOpsEvidenceBundlesQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsEvidenceBundles>>>
-export type ListOpsEvidenceBundlesQueryError = ErrorType<ProblemResponse>
-
-
-export function useListOpsEvidenceBundles<TData = Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsEvidenceBundlesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsEvidenceBundles>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsEvidenceBundles>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsEvidenceBundles<TData = Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsEvidenceBundlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listOpsEvidenceBundles>>,
-          TError,
-          Awaited<ReturnType<typeof listOpsEvidenceBundles>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListOpsEvidenceBundles<TData = Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsEvidenceBundlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차의 증거 묶음 목록(SCR-070 '원천 만료'·SCR-071 ⑦)
- */
-
-export function useListOpsEvidenceBundles<TData = Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError = ErrorType<ProblemResponse>>(
- params: ListOpsEvidenceBundlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsEvidenceBundles>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListOpsEvidenceBundlesQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getOpsEvidenceBundleResponse200 = {
@@ -2547,83 +1281,6 @@ export const getOpsEvidenceBundle = async (bundleId: string, options?: Parameter
 
   }
 );}
-
-
-
-
-
-export const getGetOpsEvidenceBundleQueryKey = (bundleId: string,) => {
-    return [
-    `/v1/ops/evidence-bundles/${bundleId}`
-    ] as const;
-    }
-
-
-export const getGetOpsEvidenceBundleQueryOptions = <TData = Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError = ErrorType<ProblemResponse>>(bundleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetOpsEvidenceBundleQueryKey(bundleId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsEvidenceBundle>>> = ({ signal }) => getOpsEvidenceBundle(bundleId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: bundleId !== null && bundleId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetOpsEvidenceBundleQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsEvidenceBundle>>>
-export type GetOpsEvidenceBundleQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetOpsEvidenceBundle<TData = Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError = ErrorType<ProblemResponse>>(
- bundleId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsEvidenceBundle>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsEvidenceBundle>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsEvidenceBundle<TData = Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError = ErrorType<ProblemResponse>>(
- bundleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOpsEvidenceBundle>>,
-          TError,
-          Awaited<ReturnType<typeof getOpsEvidenceBundle>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetOpsEvidenceBundle<TData = Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError = ErrorType<ProblemResponse>>(
- bundleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 증거 묶음 보기(해시, 파일 목록, 관리 연속성 기록)
- */
-
-export function useGetOpsEvidenceBundle<TData = Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError = ErrorType<ProblemResponse>>(
- bundleId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsEvidenceBundle>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetOpsEvidenceBundleQueryOptions(bundleId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createOpsEvidenceBundleHoldEndRequestResponse201 = {
@@ -2702,57 +1359,7 @@ return orvalFetch<createOpsEvidenceBundleHoldEndRequestResponseSuccess>(getCreat
 );}
 
 
-
-
-
-export const getCreateOpsEvidenceBundleHoldEndRequestMutationKey = () => ['createOpsEvidenceBundleHoldEndRequest'] as const;
-
-export const getCreateOpsEvidenceBundleHoldEndRequestMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndRequest>>, TError,CreateOpsEvidenceBundleHoldEndRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndRequest>>, TError,CreateOpsEvidenceBundleHoldEndRequestMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsEvidenceBundleHoldEndRequestMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndRequest>>, CreateOpsEvidenceBundleHoldEndRequestMutationVariables> = (props) => {
-          const {bundleId,data} = props ?? {};
-
-          return  createOpsEvidenceBundleHoldEndRequest(bundleId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsEvidenceBundleHoldEndRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndRequest>>>
-    export type CreateOpsEvidenceBundleHoldEndRequestMutationBody = BodyType<CreateOpsEvidenceBundleHoldEndRequestBody>
-    export type CreateOpsEvidenceBundleHoldEndRequestMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsEvidenceBundleHoldEndRequestMutationVariables = {bundleId: string;data: BodyType<CreateOpsEvidenceBundleHoldEndRequestBody>}
-
-    /**
- * @summary 분쟁·수사로 건 증거 보존의 끝 요청(조사관)
- */
-export const useCreateOpsEvidenceBundleHoldEndRequest = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndRequest>>, TError,CreateOpsEvidenceBundleHoldEndRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndRequest>>,
-        TError,
-        CreateOpsEvidenceBundleHoldEndRequestMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsEvidenceBundleHoldEndRequestMutationOptions(options), queryClient);
-    }
-    export type createOpsEvidenceBundleHoldChangeResponse200 = {
+export type createOpsEvidenceBundleHoldChangeResponse200 = {
   data: EvidenceBundle
   status: 200
 }
@@ -2828,57 +1435,7 @@ return orvalFetch<createOpsEvidenceBundleHoldChangeResponseSuccess>(getCreateOps
 );}
 
 
-
-
-
-export const getCreateOpsEvidenceBundleHoldChangeMutationKey = () => ['createOpsEvidenceBundleHoldChange'] as const;
-
-export const getCreateOpsEvidenceBundleHoldChangeMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldChange>>, TError,CreateOpsEvidenceBundleHoldChangeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldChange>>, TError,CreateOpsEvidenceBundleHoldChangeMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsEvidenceBundleHoldChangeMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldChange>>, CreateOpsEvidenceBundleHoldChangeMutationVariables> = (props) => {
-          const {bundleId,data} = props ?? {};
-
-          return  createOpsEvidenceBundleHoldChange(bundleId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsEvidenceBundleHoldChangeMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldChange>>>
-    export type CreateOpsEvidenceBundleHoldChangeMutationBody = BodyType<EvidenceHoldChangeCreate>
-    export type CreateOpsEvidenceBundleHoldChangeMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsEvidenceBundleHoldChangeMutationVariables = {bundleId: string;data: BodyType<EvidenceHoldChangeCreate>}
-
-    /**
- * @summary 증거 보존 이유 바꾸기(이의 기간 → 분쟁·수사)
- */
-export const useCreateOpsEvidenceBundleHoldChange = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldChange>>, TError,CreateOpsEvidenceBundleHoldChangeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsEvidenceBundleHoldChange>>,
-        TError,
-        CreateOpsEvidenceBundleHoldChangeMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsEvidenceBundleHoldChangeMutationOptions(options), queryClient);
-    }
-    export type createOpsEvidenceBundleHoldEndConfirmationResponse200 = {
+export type createOpsEvidenceBundleHoldEndConfirmationResponse200 = {
   data: CreateOpsEvidenceBundleHoldEndConfirmation200
   status: 200
 }
@@ -2929,57 +1486,7 @@ export const createOpsEvidenceBundleHoldEndConfirmation = async (bundleId: strin
 );}
 
 
-
-
-
-export const getCreateOpsEvidenceBundleHoldEndConfirmationMutationKey = () => ['createOpsEvidenceBundleHoldEndConfirmation'] as const;
-
-export const getCreateOpsEvidenceBundleHoldEndConfirmationMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndConfirmation>>, TError,CreateOpsEvidenceBundleHoldEndConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndConfirmation>>, TError,CreateOpsEvidenceBundleHoldEndConfirmationMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsEvidenceBundleHoldEndConfirmationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndConfirmation>>, CreateOpsEvidenceBundleHoldEndConfirmationMutationVariables> = (props) => {
-          const {bundleId} = props ?? {};
-
-          return  createOpsEvidenceBundleHoldEndConfirmation(bundleId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsEvidenceBundleHoldEndConfirmationMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndConfirmation>>>
-
-    export type CreateOpsEvidenceBundleHoldEndConfirmationMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsEvidenceBundleHoldEndConfirmationMutationVariables = {bundleId: string}
-
-    /**
- * @summary 증거 보존 끝의 확인(요청자가 아닌 commander, 재인증)
- */
-export const useCreateOpsEvidenceBundleHoldEndConfirmation = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndConfirmation>>, TError,CreateOpsEvidenceBundleHoldEndConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsEvidenceBundleHoldEndConfirmation>>,
-        TError,
-        CreateOpsEvidenceBundleHoldEndConfirmationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsEvidenceBundleHoldEndConfirmationMutationOptions(options), queryClient);
-    }
-    export type createOpsEvidenceBundleExportResponse200TextCsv = {
+export type createOpsEvidenceBundleExportResponse200TextCsv = {
   data: string
   status: 200
 }
@@ -3070,53 +1577,3 @@ return orvalFetch<createOpsEvidenceBundleExportResponseSuccess>(getCreateOpsEvid
 );}
 
 
-
-
-
-export const getCreateOpsEvidenceBundleExportMutationKey = () => ['createOpsEvidenceBundleExport'] as const;
-
-export const getCreateOpsEvidenceBundleExportMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleExport>>, TError,CreateOpsEvidenceBundleExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleExport>>, TError,CreateOpsEvidenceBundleExportMutationVariables, TContext> => {
-
-const mutationKey = getCreateOpsEvidenceBundleExportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsEvidenceBundleExport>>, CreateOpsEvidenceBundleExportMutationVariables> = (props) => {
-          const {bundleId,data} = props ?? {};
-
-          return  createOpsEvidenceBundleExport(bundleId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateOpsEvidenceBundleExportMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsEvidenceBundleExport>>>
-    export type CreateOpsEvidenceBundleExportMutationBody = BodyType<EvidenceExportCreate>
-    export type CreateOpsEvidenceBundleExportMutationError = ErrorType<ProblemResponse>
-    export type CreateOpsEvidenceBundleExportMutationVariables = {bundleId: string;data: BodyType<EvidenceExportCreate>}
-
-    /**
- * @summary 증거 묶음 내보내기(신고기관·수사기관 제출 또는 기획사 보고)
- */
-export const useCreateOpsEvidenceBundleExport = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsEvidenceBundleExport>>, TError,CreateOpsEvidenceBundleExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createOpsEvidenceBundleExport>>,
-        TError,
-        CreateOpsEvidenceBundleExportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateOpsEvidenceBundleExportMutationOptions(options), queryClient);
-    }

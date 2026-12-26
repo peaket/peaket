@@ -1,5 +1,5 @@
 // 멱등 키가 있는 쓰기(docs/frontend.md §3.1.1 '쓰기', §4.1 '멱등키'). 사람 동작 하나에 키 하나이고, 답을 듣지 못해 다시 누르면 처음 키를 쓴다.
-// 생성 훅의 mutate는 훅을 만들 때의 요청 옵션을 쓰므로, 키는 mutate의 변수로 넘긴다.
+// useMutation을 쓰는 화면은 키를 mutate의 변수로 넘긴다(시도마다 새 키가 생기지 않게).
 
 export interface WriteIntent<B> {
   body: B;

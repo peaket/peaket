@@ -1,6 +1,7 @@
 // 찜 목록의 서버 값(GET /v1/wishes). 홈의 찜한 공연 줄과 관심 공연 화면이 쓴다. 브라우저에서만 돌고 화면은 늦게 가져온다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { lateSource, type LateSource } from '@peaket/api-client/query';
-import { getListWishesQueryKey, listWishes } from '@peaket/api-client/endpoints/identity';
+import { listWishes } from '@peaket/api-client/endpoints/identity';
 import type { ListWishes200 } from '@peaket/api-client/model';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
@@ -8,7 +9,7 @@ import { OWN_CHOICES, webQueryClient } from '@/shared/api/query-client';
 
 export const wishListQuery = (limit: number) =>
   queryOptions({
-    queryKey: getListWishesQueryKey({ limit }),
+    queryKey: apiKey('/v1/wishes', { query: { limit } }),
     queryFn: ({ signal }) => readFan(() => listWishes({ limit }, { signal })),
     ...OWN_CHOICES,
   });
@@ -18,7 +19,7 @@ export const lateWishList = <T>(limit: number, select: (page: ListWishes200) => 
 
 const wishStateQuery = (productionId: string) =>
   queryOptions({
-    queryKey: getListWishesQueryKey({ productionIds: productionId }),
+    queryKey: apiKey('/v1/wishes', { query: { productionIds: productionId } }),
     queryFn: ({ signal }) => readFan(() => listWishes({ productionIds: productionId }, { signal })),
     ...OWN_CHOICES,
   });
@@ -34,4 +35,4 @@ export async function wishSet(productionId: string, on: boolean, client = webQue
 }
 
 /** 찜을 바꿨다. 지금 보는 목록은 그대로 두고(해제한 공연을 그 자리에서 다시 찜할 수 있게) 다음에 여는 화면이 새로 받는다 */
-export const wishesChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: getListWishesQueryKey(), refetchType: 'none' });
+export const wishesChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: apiKey('/v1/wishes'), refetchType: 'none' });

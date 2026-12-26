@@ -1602,5 +1602,4 @@ export const getPartnerMock = () => [
   getCreatePartnerAuthInvitationTotpConfirmationMockHandler(),
   getCreatePartnerAuthInvitationPasskeyRegistrationMockHandler(),
   getCreatePartnerAuthInvitationPasskeyMockHandler(),
-  getCreatePartnerAuthInvitationCompletionMockHandler()
-]
+  getCreatePartnerAuthInvitationCompletionMockHandler()]

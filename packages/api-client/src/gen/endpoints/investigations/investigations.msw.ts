@@ -438,5 +438,4 @@ export const getInvestigationsMock = () => [
   getCreateOpsEvidenceBundleHoldEndRequestMockHandler(),
   getCreateOpsEvidenceBundleHoldChangeMockHandler(),
   getCreateOpsEvidenceBundleHoldEndConfirmationMockHandler(),
-  getCreateOpsEvidenceBundleExportMockHandler()
-]
+  getCreateOpsEvidenceBundleExportMockHandler()]

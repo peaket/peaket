@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   AdminInvitationAcceptance,
   AdminInvitationAcceptanceCreate,
@@ -169,27 +150,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type getPartnerAuthSessionsResponse200 = {
   data: PartnerDeviceSessionList
@@ -240,83 +200,6 @@ export const getPartnerAuthSessions = async ( options?: Parameters<typeof orvalF
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerAuthSessionsQueryKey = () => {
-    return [
-    `/v1/partner/auth/sessions`
-    ] as const;
-    }
-
-
-export const getGetPartnerAuthSessionsQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerAuthSessionsQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerAuthSessions>>> = ({ signal }) => getPartnerAuthSessions({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerAuthSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerAuthSessions>>>
-export type GetPartnerAuthSessionsQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-
-
-export function useGetPartnerAuthSessions<TData = Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerAuthSessions>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerAuthSessions>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerAuthSessions<TData = Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerAuthSessions>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerAuthSessions>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerAuthSessions<TData = Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 로그인 기기 목록(지금 기기 먼저)
- */
-
-export function useGetPartnerAuthSessions<TData = Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSessions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerAuthSessionsQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerAuthSessionResponse200 = {
@@ -399,57 +282,7 @@ return orvalFetch<createPartnerAuthSessionResponseSuccess>(getCreatePartnerAuthS
 );}
 
 
-
-
-
-export const getCreatePartnerAuthSessionMutationKey = () => ['createPartnerAuthSession'] as const;
-
-export const getCreatePartnerAuthSessionMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthSession>>, TError,CreatePartnerAuthSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthSession>>, TError,CreatePartnerAuthSessionMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthSessionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthSession>>, CreatePartnerAuthSessionMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthSession(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthSession>>>
-    export type CreatePartnerAuthSessionMutationBody = BodyType<AdminLoginPasswordStep | AdminLoginSecondStep>
-    export type CreatePartnerAuthSessionMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthSessionMutationVariables = {data: BodyType<AdminLoginPasswordStep | AdminLoginSecondStep>}
-
-    /**
- * @summary 파트너 로그인 1단계(이메일·비밀번호) → 2단계 TOTP. 실패 제한·사람 확인
- */
-export const useCreatePartnerAuthSession = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthSession>>, TError,CreatePartnerAuthSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthSession>>,
-        TError,
-        CreatePartnerAuthSessionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthSessionMutationOptions(options), queryClient);
-    }
-    export type getMyPartnerAuthSessionResponse200 = {
+export type getMyPartnerAuthSessionResponse200 = {
   data: PartnerSessionSelf
   status: 200
 }
@@ -500,83 +333,6 @@ export const getMyPartnerAuthSession = async ( options?: Parameters<typeof orval
 );}
 
 
-
-
-
-export const getGetMyPartnerAuthSessionQueryKey = () => {
-    return [
-    `/v1/partner/auth/sessions/me`
-    ] as const;
-    }
-
-
-export const getGetMyPartnerAuthSessionQueryOptions = <TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetMyPartnerAuthSessionQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyPartnerAuthSession>>> = ({ signal }) => getMyPartnerAuthSession({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetMyPartnerAuthSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getMyPartnerAuthSession>>>
-export type GetMyPartnerAuthSessionQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-
-
-export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getMyPartnerAuthSession>>,
-          TError,
-          Awaited<ReturnType<typeof getMyPartnerAuthSession>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getMyPartnerAuthSession>>,
-          TError,
-          Awaited<ReturnType<typeof getMyPartnerAuthSession>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 파트너 세션 정보(표시 이름·가린 이메일·역할, 콘솔 셸 그리기용)
- */
-
-export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetMyPartnerAuthSessionQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type deleteMyPartnerAuthSessionResponse204 = {
   data: void
   status: 204
@@ -618,57 +374,7 @@ export const deleteMyPartnerAuthSession = async ( options?: Parameters<typeof or
 );}
 
 
-
-
-
-export const getDeleteMyPartnerAuthSessionMutationKey = () => ['deleteMyPartnerAuthSession'] as const;
-
-export const getDeleteMyPartnerAuthSessionMutationOptions = <TError = ErrorType<UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyPartnerAuthSession>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteMyPartnerAuthSession>>, TError,void, TContext> => {
-
-const mutationKey = getDeleteMyPartnerAuthSessionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteMyPartnerAuthSession>>, void> = () => {
-
-
-          return  deleteMyPartnerAuthSession(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteMyPartnerAuthSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteMyPartnerAuthSession>>>
-
-    export type DeleteMyPartnerAuthSessionMutationError = ErrorType<UnauthorizedResponse>
-
-
-    /**
- * @summary 파트너 로그아웃(지금 세션 끝내기)
- */
-export const useDeleteMyPartnerAuthSession = <TError = ErrorType<UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyPartnerAuthSession>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteMyPartnerAuthSession>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getDeleteMyPartnerAuthSessionMutationOptions(options), queryClient);
-    }
-    export type deletePartnerAuthSessionResponse204 = {
+export type deletePartnerAuthSessionResponse204 = {
   data: void
   status: 204
 }
@@ -724,57 +430,7 @@ export const deletePartnerAuthSession = async (sessionId: string, options?: Para
 );}
 
 
-
-
-
-export const getDeletePartnerAuthSessionMutationKey = () => ['deletePartnerAuthSession'] as const;
-
-export const getDeletePartnerAuthSessionMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerAuthSession>>, TError,DeletePartnerAuthSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePartnerAuthSession>>, TError,DeletePartnerAuthSessionMutationVariables, TContext> => {
-
-const mutationKey = getDeletePartnerAuthSessionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePartnerAuthSession>>, DeletePartnerAuthSessionMutationVariables> = (props) => {
-          const {sessionId} = props ?? {};
-
-          return  deletePartnerAuthSession(sessionId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeletePartnerAuthSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deletePartnerAuthSession>>>
-
-    export type DeletePartnerAuthSessionMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type DeletePartnerAuthSessionMutationVariables = {sessionId: string}
-
-    /**
- * @summary 다른 로그인 기기 끊기(재인증 토큰 필요, 지금 세션은 남김)
- */
-export const useDeletePartnerAuthSession = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerAuthSession>>, TError,DeletePartnerAuthSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deletePartnerAuthSession>>,
-        TError,
-        DeletePartnerAuthSessionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeletePartnerAuthSessionMutationOptions(options), queryClient);
-    }
-    export type getPartnerAuthSecuritySettingsResponse200 = {
+export type getPartnerAuthSecuritySettingsResponse200 = {
   data: PartnerSecuritySettings
   status: 200
 }
@@ -823,83 +479,6 @@ export const getPartnerAuthSecuritySettings = async ( options?: Parameters<typeo
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerAuthSecuritySettingsQueryKey = () => {
-    return [
-    `/v1/partner/auth/security-settings`
-    ] as const;
-    }
-
-
-export const getGetPartnerAuthSecuritySettingsQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerAuthSecuritySettingsQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>> = ({ signal }) => getPartnerAuthSecuritySettings({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerAuthSecuritySettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>>
-export type GetPartnerAuthSecuritySettingsQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-
-
-export function useGetPartnerAuthSecuritySettings<TData = Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerAuthSecuritySettings<TData = Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerAuthSecuritySettings<TData = Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 계정 보안 요약(인증 앱·남은 복구 코드·패스키 수)
- */
-
-export function useGetPartnerAuthSecuritySettings<TData = Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthSecuritySettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerAuthSecuritySettingsQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerAuthTotpEnrollmentResponse201 = {
@@ -958,57 +537,7 @@ export const createPartnerAuthTotpEnrollment = async ( options?: Parameters<type
 );}
 
 
-
-
-
-export const getCreatePartnerAuthTotpEnrollmentMutationKey = () => ['createPartnerAuthTotpEnrollment'] as const;
-
-export const getCreatePartnerAuthTotpEnrollmentMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthTotpEnrollment>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthTotpEnrollment>>, TError,void, TContext> => {
-
-const mutationKey = getCreatePartnerAuthTotpEnrollmentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthTotpEnrollment>>, void> = () => {
-
-
-          return  createPartnerAuthTotpEnrollment(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthTotpEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthTotpEnrollment>>>
-
-    export type CreatePartnerAuthTotpEnrollmentMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-
-
-    /**
- * @summary 내 인증 앱 다시 등록 시작(새 시드, 재인증 토큰 필요)
- */
-export const useCreatePartnerAuthTotpEnrollment = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthTotpEnrollment>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthTotpEnrollment>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthTotpEnrollmentMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthTotpConfirmationResponse200 = {
+export type createPartnerAuthTotpConfirmationResponse200 = {
   data: PartnerTotpConfirmation
   status: 200
 }
@@ -1083,57 +612,7 @@ return orvalFetch<createPartnerAuthTotpConfirmationResponseSuccess>(getCreatePar
 );}
 
 
-
-
-
-export const getCreatePartnerAuthTotpConfirmationMutationKey = () => ['createPartnerAuthTotpConfirmation'] as const;
-
-export const getCreatePartnerAuthTotpConfirmationMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthTotpConfirmation>>, TError,CreatePartnerAuthTotpConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthTotpConfirmation>>, TError,CreatePartnerAuthTotpConfirmationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthTotpConfirmationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthTotpConfirmation>>, CreatePartnerAuthTotpConfirmationMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthTotpConfirmation(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthTotpConfirmationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthTotpConfirmation>>>
-    export type CreatePartnerAuthTotpConfirmationMutationBody = BodyType<CreatePartnerAuthTotpConfirmationBody>
-    export type CreatePartnerAuthTotpConfirmationMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthTotpConfirmationMutationVariables = {data: BodyType<CreatePartnerAuthTotpConfirmationBody>}
-
-    /**
- * @summary 내 인증 앱 다시 등록 확인(6자리 코드, 복구 코드 10개 한 번)
- */
-export const useCreatePartnerAuthTotpConfirmation = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthTotpConfirmation>>, TError,CreatePartnerAuthTotpConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthTotpConfirmation>>,
-        TError,
-        CreatePartnerAuthTotpConfirmationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthTotpConfirmationMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthRecoveryCodesResponse200 = {
+export type createPartnerAuthRecoveryCodesResponse200 = {
   data: PartnerRecoveryCodes
   status: 200
 }
@@ -1194,57 +673,7 @@ export const createPartnerAuthRecoveryCodes = async ( options?: Parameters<typeo
 );}
 
 
-
-
-
-export const getCreatePartnerAuthRecoveryCodesMutationKey = () => ['createPartnerAuthRecoveryCodes'] as const;
-
-export const getCreatePartnerAuthRecoveryCodesMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthRecoveryCodes>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthRecoveryCodes>>, TError,void, TContext> => {
-
-const mutationKey = getCreatePartnerAuthRecoveryCodesMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthRecoveryCodes>>, void> = () => {
-
-
-          return  createPartnerAuthRecoveryCodes(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthRecoveryCodesMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthRecoveryCodes>>>
-
-    export type CreatePartnerAuthRecoveryCodesMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-
-
-    /**
- * @summary 내 복구 코드 다시 만들기(재인증, 새 10개 한 번)
- */
-export const useCreatePartnerAuthRecoveryCodes = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthRecoveryCodes>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthRecoveryCodes>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthRecoveryCodesMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthAccessTokenResponse204 = {
+export type createPartnerAuthAccessTokenResponse204 = {
   data: void
   status: 204
 }
@@ -1285,57 +714,7 @@ export const createPartnerAuthAccessToken = async ( options?: Parameters<typeof 
 );}
 
 
-
-
-
-export const getCreatePartnerAuthAccessTokenMutationKey = () => ['createPartnerAuthAccessToken'] as const;
-
-export const getCreatePartnerAuthAccessTokenMutationOptions = <TError = ErrorType<UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthAccessToken>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthAccessToken>>, TError,void, TContext> => {
-
-const mutationKey = getCreatePartnerAuthAccessTokenMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthAccessToken>>, void> = () => {
-
-
-          return  createPartnerAuthAccessToken(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthAccessTokenMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthAccessToken>>>
-
-    export type CreatePartnerAuthAccessTokenMutationError = ErrorType<UnauthorizedResponse>
-
-
-    /**
- * @summary 파트너 액세스 토큰 갱신(리프레시 토큰 쿠키, 회전·재사용 탐지)
- */
-export const useCreatePartnerAuthAccessToken = <TError = ErrorType<UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthAccessToken>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthAccessToken>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthAccessTokenMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthUnlockResponse204 = {
+export type createPartnerAuthUnlockResponse204 = {
   data: void
   status: 204
 }
@@ -1415,57 +794,7 @@ return orvalFetch<createPartnerAuthUnlockResponseSuccess>(getCreatePartnerAuthUn
 );}
 
 
-
-
-
-export const getCreatePartnerAuthUnlockMutationKey = () => ['createPartnerAuthUnlock'] as const;
-
-export const getCreatePartnerAuthUnlockMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthUnlock>>, TError,CreatePartnerAuthUnlockMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthUnlock>>, TError,CreatePartnerAuthUnlockMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthUnlockMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthUnlock>>, CreatePartnerAuthUnlockMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthUnlock(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthUnlockMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthUnlock>>>
-    export type CreatePartnerAuthUnlockMutationBody = BodyType<AdminUnlockCreate>
-    export type CreatePartnerAuthUnlockMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthUnlockMutationVariables = {data: BodyType<AdminUnlockCreate>}
-
-    /**
- * @summary 파트너 계정 시간 잠금 본인 해제(업무 이메일 해제 링크 + 인증 앱 코드나 복구 코드)
- */
-export const useCreatePartnerAuthUnlock = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthUnlock>>, TError,CreatePartnerAuthUnlockMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthUnlock>>,
-        TError,
-        CreatePartnerAuthUnlockMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthUnlockMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthUnlockLinkResponse202 = {
+export type createPartnerAuthUnlockLinkResponse202 = {
   data: void
   status: 202
 }
@@ -1530,57 +859,7 @@ return orvalFetch<createPartnerAuthUnlockLinkResponseSuccess>(getCreatePartnerAu
 );}
 
 
-
-
-
-export const getCreatePartnerAuthUnlockLinkMutationKey = () => ['createPartnerAuthUnlockLink'] as const;
-
-export const getCreatePartnerAuthUnlockLinkMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthUnlockLink>>, TError,CreatePartnerAuthUnlockLinkMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthUnlockLink>>, TError,CreatePartnerAuthUnlockLinkMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthUnlockLinkMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthUnlockLink>>, CreatePartnerAuthUnlockLinkMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthUnlockLink(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthUnlockLinkMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthUnlockLink>>>
-    export type CreatePartnerAuthUnlockLinkMutationBody = BodyType<AdminUnlockLinkCreate>
-    export type CreatePartnerAuthUnlockLinkMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthUnlockLinkMutationVariables = {data: BodyType<AdminUnlockLinkCreate>}
-
-    /**
- * @summary 파트너 계정 해제 링크 다시 받기
- */
-export const useCreatePartnerAuthUnlockLink = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthUnlockLink>>, TError,CreatePartnerAuthUnlockLinkMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthUnlockLink>>,
-        TError,
-        CreatePartnerAuthUnlockLinkMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthUnlockLinkMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthPasswordChangeResponse204 = {
+export type createPartnerAuthPasswordChangeResponse204 = {
   data: void
   status: 204
 }
@@ -1665,57 +944,7 @@ return orvalFetch<createPartnerAuthPasswordChangeResponseSuccess>(getCreatePartn
 );}
 
 
-
-
-
-export const getCreatePartnerAuthPasswordChangeMutationKey = () => ['createPartnerAuthPasswordChange'] as const;
-
-export const getCreatePartnerAuthPasswordChangeMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasswordChange>>, TError,CreatePartnerAuthPasswordChangeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasswordChange>>, TError,CreatePartnerAuthPasswordChangeMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthPasswordChangeMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthPasswordChange>>, CreatePartnerAuthPasswordChangeMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthPasswordChange(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthPasswordChangeMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthPasswordChange>>>
-    export type CreatePartnerAuthPasswordChangeMutationBody = BodyType<AdminPasswordChangeCreate>
-    export type CreatePartnerAuthPasswordChangeMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthPasswordChangeMutationVariables = {data: BodyType<AdminPasswordChangeCreate>}
-
-    /**
- * @summary 파트너 계정 비밀번호 바꾸기
- */
-export const useCreatePartnerAuthPasswordChange = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasswordChange>>, TError,CreatePartnerAuthPasswordChangeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthPasswordChange>>,
-        TError,
-        CreatePartnerAuthPasswordChangeMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthPasswordChangeMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthReauthenticationResponse200 = {
+export type createPartnerAuthReauthenticationResponse200 = {
   data: AdminReauthPasskeyChallenge | AdminReauthDone
   status: 200
 }
@@ -1810,57 +1039,7 @@ return orvalFetch<createPartnerAuthReauthenticationResponseSuccess>(getCreatePar
 );}
 
 
-
-
-
-export const getCreatePartnerAuthReauthenticationMutationKey = () => ['createPartnerAuthReauthentication'] as const;
-
-export const getCreatePartnerAuthReauthenticationMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthReauthentication>>, TError,CreatePartnerAuthReauthenticationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthReauthentication>>, TError,CreatePartnerAuthReauthenticationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthReauthenticationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthReauthentication>>, CreatePartnerAuthReauthenticationMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthReauthentication(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthReauthenticationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthReauthentication>>>
-    export type CreatePartnerAuthReauthenticationMutationBody = BodyType<PartnerReauthPasswordStep | AdminReauthPasskeyStep>
-    export type CreatePartnerAuthReauthenticationMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthReauthenticationMutationVariables = {data: BodyType<PartnerReauthPasswordStep | AdminReauthPasskeyStep>}
-
-    /**
- * @summary 파트너 관리 계정 재인증(비밀번호·인증 앱 코드, 요청하면 패스키 확인까지) → 재인증 토큰
- */
-export const useCreatePartnerAuthReauthentication = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthReauthentication>>, TError,CreatePartnerAuthReauthenticationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthReauthentication>>,
-        TError,
-        CreatePartnerAuthReauthenticationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthReauthenticationMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthPasskeyRegistrationResponse201 = {
+export type createPartnerAuthPasskeyRegistrationResponse201 = {
   data: AdminPasskeyRegistration
   status: 201
 }
@@ -1916,57 +1095,7 @@ export const createPartnerAuthPasskeyRegistration = async ( options?: Parameters
 );}
 
 
-
-
-
-export const getCreatePartnerAuthPasskeyRegistrationMutationKey = () => ['createPartnerAuthPasskeyRegistration'] as const;
-
-export const getCreatePartnerAuthPasskeyRegistrationMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasskeyRegistration>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasskeyRegistration>>, TError,void, TContext> => {
-
-const mutationKey = getCreatePartnerAuthPasskeyRegistrationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthPasskeyRegistration>>, void> = () => {
-
-
-          return  createPartnerAuthPasskeyRegistration(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthPasskeyRegistrationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthPasskeyRegistration>>>
-
-    export type CreatePartnerAuthPasskeyRegistrationMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-
-
-    /**
- * @summary 내 패스키 등록 시작(등록 옵션, 재인증 토큰 필요)
- */
-export const useCreatePartnerAuthPasskeyRegistration = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasskeyRegistration>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthPasskeyRegistration>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthPasskeyRegistrationMutationOptions(options), queryClient);
-    }
-    export type getPartnerAuthPasskeysResponse200 = {
+export type getPartnerAuthPasskeysResponse200 = {
   data: AdminPasskeyList
   status: 200
 }
@@ -2010,83 +1139,6 @@ export const getPartnerAuthPasskeys = async ( options?: Parameters<typeof orvalF
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerAuthPasskeysQueryKey = () => {
-    return [
-    `/v1/partner/auth/passkeys`
-    ] as const;
-    }
-
-
-export const getGetPartnerAuthPasskeysQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerAuthPasskeysQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>> = ({ signal }) => getPartnerAuthPasskeys({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerAuthPasskeysQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>>
-export type GetPartnerAuthPasskeysQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerAuthPasskeys<TData = Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerAuthPasskeys>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerAuthPasskeys>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerAuthPasskeys<TData = Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerAuthPasskeys>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerAuthPasskeys>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerAuthPasskeys<TData = Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 패스키 목록
- */
-
-export function useGetPartnerAuthPasskeys<TData = Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerAuthPasskeys>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerAuthPasskeysQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerAuthPasskeyResponse201 = {
@@ -2174,57 +1226,7 @@ return orvalFetch<createPartnerAuthPasskeyResponseSuccess>(getCreatePartnerAuthP
 );}
 
 
-
-
-
-export const getCreatePartnerAuthPasskeyMutationKey = () => ['createPartnerAuthPasskey'] as const;
-
-export const getCreatePartnerAuthPasskeyMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasskey>>, TError,CreatePartnerAuthPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasskey>>, TError,CreatePartnerAuthPasskeyMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthPasskeyMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthPasskey>>, CreatePartnerAuthPasskeyMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthPasskey(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthPasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthPasskey>>>
-    export type CreatePartnerAuthPasskeyMutationBody = BodyType<AdminPasskeyCreate>
-    export type CreatePartnerAuthPasskeyMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthPasskeyMutationVariables = {data: BodyType<AdminPasskeyCreate>}
-
-    /**
- * @summary 내 패스키 등록 마치기(브라우저가 만든 자격 확인)
- */
-export const useCreatePartnerAuthPasskey = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthPasskey>>, TError,CreatePartnerAuthPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthPasskey>>,
-        TError,
-        CreatePartnerAuthPasskeyMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthPasskeyMutationOptions(options), queryClient);
-    }
-    export type deletePartnerAuthPasskeyResponse204 = {
+export type deletePartnerAuthPasskeyResponse204 = {
   data: void
   status: 204
 }
@@ -2280,57 +1282,7 @@ export const deletePartnerAuthPasskey = async (passkeyId: string, options?: Para
 );}
 
 
-
-
-
-export const getDeletePartnerAuthPasskeyMutationKey = () => ['deletePartnerAuthPasskey'] as const;
-
-export const getDeletePartnerAuthPasskeyMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerAuthPasskey>>, TError,DeletePartnerAuthPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePartnerAuthPasskey>>, TError,DeletePartnerAuthPasskeyMutationVariables, TContext> => {
-
-const mutationKey = getDeletePartnerAuthPasskeyMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePartnerAuthPasskey>>, DeletePartnerAuthPasskeyMutationVariables> = (props) => {
-          const {passkeyId} = props ?? {};
-
-          return  deletePartnerAuthPasskey(passkeyId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeletePartnerAuthPasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof deletePartnerAuthPasskey>>>
-
-    export type DeletePartnerAuthPasskeyMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type DeletePartnerAuthPasskeyMutationVariables = {passkeyId: string}
-
-    /**
- * @summary 내 패스키 지우기(재인증 토큰 필요, 필수 역할의 마지막 하나는 409)
- */
-export const useDeletePartnerAuthPasskey = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerAuthPasskey>>, TError,DeletePartnerAuthPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deletePartnerAuthPasskey>>,
-        TError,
-        DeletePartnerAuthPasskeyMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeletePartnerAuthPasskeyMutationOptions(options), queryClient);
-    }
-    export type listPartnerTeamAccountsResponse200 = {
+export type listPartnerTeamAccountsResponse200 = {
   data: PartnerTeamAccountPage
   status: 200
 }
@@ -2376,83 +1328,6 @@ export const listPartnerTeamAccounts = async (params?: ListPartnerTeamAccountsPa
 
   }
 );}
-
-
-
-
-
-export const getListPartnerTeamAccountsQueryKey = (params?: ListPartnerTeamAccountsParams,) => {
-    return [
-    `/v1/partner/team-accounts`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerTeamAccountsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError = ErrorType<ProblemResponse>>(params?: ListPartnerTeamAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerTeamAccountsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerTeamAccounts>>> = ({ signal }) => listPartnerTeamAccounts(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerTeamAccountsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerTeamAccounts>>>
-export type ListPartnerTeamAccountsQueryError = ErrorType<ProblemResponse>
-
-
-export function useListPartnerTeamAccounts<TData = Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError = ErrorType<ProblemResponse>>(
- params: undefined |  ListPartnerTeamAccountsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerTeamAccounts>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerTeamAccounts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerTeamAccounts<TData = Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError = ErrorType<ProblemResponse>>(
- params?: ListPartnerTeamAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerTeamAccounts>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerTeamAccounts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerTeamAccounts<TData = Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError = ErrorType<ProblemResponse>>(
- params?: ListPartnerTeamAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 팀 계정 목록(SCR-020 ⑨, 파트너 관리자만, 보기만)
- */
-
-export function useListPartnerTeamAccounts<TData = Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError = ErrorType<ProblemResponse>>(
- params?: ListPartnerTeamAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerTeamAccounts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerTeamAccountsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerProductionResponse201 = {
@@ -2520,57 +1395,7 @@ return orvalFetch<createPartnerProductionResponseSuccess>(getCreatePartnerProduc
 );}
 
 
-
-
-
-export const getCreatePartnerProductionMutationKey = () => ['createPartnerProduction'] as const;
-
-export const getCreatePartnerProductionMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProduction>>, TError,CreatePartnerProductionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProduction>>, TError,CreatePartnerProductionMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProduction>>, CreatePartnerProductionMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerProduction(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductionMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProduction>>>
-    export type CreatePartnerProductionMutationBody = BodyType<PartnerProductionCreate>
-    export type CreatePartnerProductionMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerProductionMutationVariables = {data: BodyType<PartnerProductionCreate>}
-
-    /**
- * @summary 공연 등록(공연 정보·공연장·아티스트·다른 이름과 첫 회차들, 회차별 정렬 설정·배정 방식·1인 한도·재입장)
- */
-export const useCreatePartnerProduction = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProduction>>, TError,CreatePartnerProductionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProduction>>,
-        TError,
-        CreatePartnerProductionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductionMutationOptions(options), queryClient);
-    }
-    export type listPartnerProductionsResponse200 = {
+export type listPartnerProductionsResponse200 = {
   data: PartnerProductionPage
   status: 200
 }
@@ -2616,83 +1441,6 @@ export const listPartnerProductions = async (params?: ListPartnerProductionsPara
 
   }
 );}
-
-
-
-
-
-export const getListPartnerProductionsQueryKey = (params?: ListPartnerProductionsParams,) => {
-    return [
-    `/v1/partner/productions`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerProductionsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerProductions>>, TError = ErrorType<UnauthorizedResponse>>(params?: ListPartnerProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerProductionsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerProductions>>> = ({ signal }) => listPartnerProductions(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerProductionsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerProductions>>>
-export type ListPartnerProductionsQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useListPartnerProductions<TData = Awaited<ReturnType<typeof listPartnerProductions>>, TError = ErrorType<UnauthorizedResponse>>(
- params: undefined |  ListPartnerProductionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductions>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerProductions>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerProductions>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerProductions<TData = Awaited<ReturnType<typeof listPartnerProductions>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductions>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerProductions>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerProductions>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerProductions<TData = Awaited<ReturnType<typeof listPartnerProductions>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 공연 목록(SCR-062, 판매 승인·판매 상태·첫 오픈과 반려·판매 중지 사유)
- */
-
-export function useListPartnerProductions<TData = Awaited<ReturnType<typeof listPartnerProductions>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerProductionsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerProductionEventResponse201 = {
@@ -2771,57 +1519,7 @@ return orvalFetch<createPartnerProductionEventResponseSuccess>(getCreatePartnerP
 );}
 
 
-
-
-
-export const getCreatePartnerProductionEventMutationKey = () => ['createPartnerProductionEvent'] as const;
-
-export const getCreatePartnerProductionEventMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionEvent>>, TError,CreatePartnerProductionEventMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionEvent>>, TError,CreatePartnerProductionEventMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductionEventMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProductionEvent>>, CreatePartnerProductionEventMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  createPartnerProductionEvent(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductionEventMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProductionEvent>>>
-    export type CreatePartnerProductionEventMutationBody = BodyType<PartnerEventCreate>
-    export type CreatePartnerProductionEventMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type CreatePartnerProductionEventMutationVariables = {productionId: string;data: BodyType<PartnerEventCreate>}
-
-    /**
- * @summary 회차 더하기(같은 공연·같은 배치본)
- */
-export const useCreatePartnerProductionEvent = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionEvent>>, TError,CreatePartnerProductionEventMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProductionEvent>>,
-        TError,
-        CreatePartnerProductionEventMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductionEventMutationOptions(options), queryClient);
-    }
-    export type listPartnerArtistsResponse200 = {
+export type listPartnerArtistsResponse200 = {
   data: ListPartnerArtists200
   status: 200
 }
@@ -2860,83 +1558,6 @@ export const listPartnerArtists = async (params: ListPartnerArtistsParams, optio
 
   }
 );}
-
-
-
-
-
-export const getListPartnerArtistsQueryKey = (params?: ListPartnerArtistsParams,) => {
-    return [
-    `/v1/partner/artists`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerArtistsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerArtists>>, TError = ErrorType<unknown>>(params: ListPartnerArtistsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerArtists>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerArtistsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerArtists>>> = ({ signal }) => listPartnerArtists(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerArtists>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerArtistsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerArtists>>>
-export type ListPartnerArtistsQueryError = ErrorType<unknown>
-
-
-export function useListPartnerArtists<TData = Awaited<ReturnType<typeof listPartnerArtists>>, TError = ErrorType<unknown>>(
- params: ListPartnerArtistsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerArtists>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerArtists>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerArtists>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerArtists<TData = Awaited<ReturnType<typeof listPartnerArtists>>, TError = ErrorType<unknown>>(
- params: ListPartnerArtistsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerArtists>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerArtists>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerArtists>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerArtists<TData = Awaited<ReturnType<typeof listPartnerArtists>>, TError = ErrorType<unknown>>(
- params: ListPartnerArtistsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerArtists>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 아티스트 찾기(공연 등록 1단계)
- */
-
-export function useListPartnerArtists<TData = Awaited<ReturnType<typeof listPartnerArtists>>, TError = ErrorType<unknown>>(
- params: ListPartnerArtistsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerArtists>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerArtistsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type listPartnerPlacesResponse200 = {
@@ -2978,83 +1599,6 @@ export const listPartnerPlaces = async (params: ListPartnerPlacesParams, options
 
   }
 );}
-
-
-
-
-
-export const getListPartnerPlacesQueryKey = (params?: ListPartnerPlacesParams,) => {
-    return [
-    `/v1/partner/places`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerPlacesQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerPlaces>>, TError = ErrorType<unknown>>(params: ListPartnerPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerPlaces>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerPlacesQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerPlaces>>> = ({ signal }) => listPartnerPlaces(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerPlaces>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerPlacesQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerPlaces>>>
-export type ListPartnerPlacesQueryError = ErrorType<unknown>
-
-
-export function useListPartnerPlaces<TData = Awaited<ReturnType<typeof listPartnerPlaces>>, TError = ErrorType<unknown>>(
- params: ListPartnerPlacesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerPlaces>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerPlaces>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerPlaces>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerPlaces<TData = Awaited<ReturnType<typeof listPartnerPlaces>>, TError = ErrorType<unknown>>(
- params: ListPartnerPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerPlaces>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerPlaces>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerPlaces>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerPlaces<TData = Awaited<ReturnType<typeof listPartnerPlaces>>, TError = ErrorType<unknown>>(
- params: ListPartnerPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerPlaces>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 공연장 찾기(공연 등록 1단계)
- */
-
-export function useListPartnerPlaces<TData = Awaited<ReturnType<typeof listPartnerPlaces>>, TError = ErrorType<unknown>>(
- params: ListPartnerPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerPlaces>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerPlacesQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putPartnerEventEntryPolicyResponse200 = {
@@ -3128,57 +1672,7 @@ return orvalFetch<putPartnerEventEntryPolicyResponseSuccess>(getPutPartnerEventE
 );}
 
 
-
-
-
-export const getPutPartnerEventEntryPolicyMutationKey = () => ['putPartnerEventEntryPolicy'] as const;
-
-export const getPutPartnerEventEntryPolicyMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerEventEntryPolicy>>, TError,PutPartnerEventEntryPolicyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putPartnerEventEntryPolicy>>, TError,PutPartnerEventEntryPolicyMutationVariables, TContext> => {
-
-const mutationKey = getPutPartnerEventEntryPolicyMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putPartnerEventEntryPolicy>>, PutPartnerEventEntryPolicyMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  putPartnerEventEntryPolicy(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutPartnerEventEntryPolicyMutationResult = NonNullable<Awaited<ReturnType<typeof putPartnerEventEntryPolicy>>>
-    export type PutPartnerEventEntryPolicyMutationBody = BodyType<PutPartnerEventEntryPolicyBody> | undefined
-    export type PutPartnerEventEntryPolicyMutationError = ErrorType<ProblemResponse>
-    export type PutPartnerEventEntryPolicyMutationVariables = {eventId: string;data?: BodyType<PutPartnerEventEntryPolicyBody>}
-
-    /**
- * @summary 회차 입장 정책(재입장 허용 여부, 기본 불가)
- */
-export const usePutPartnerEventEntryPolicy = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerEventEntryPolicy>>, TError,PutPartnerEventEntryPolicyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putPartnerEventEntryPolicy>>,
-        TError,
-        PutPartnerEventEntryPolicyMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutPartnerEventEntryPolicyMutationOptions(options), queryClient);
-    }
-    export type createPartnerEventCancellationResponse202 = {
+export type createPartnerEventCancellationResponse202 = {
   data: EventCancellationRequest
   status: 202
 }
@@ -3259,57 +1753,7 @@ return orvalFetch<createPartnerEventCancellationResponseSuccess>(getCreatePartne
 );}
 
 
-
-
-
-export const getCreatePartnerEventCancellationMutationKey = () => ['createPartnerEventCancellation'] as const;
-
-export const getCreatePartnerEventCancellationMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventCancellation>>, TError,CreatePartnerEventCancellationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventCancellation>>, TError,CreatePartnerEventCancellationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerEventCancellationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerEventCancellation>>, CreatePartnerEventCancellationMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createPartnerEventCancellation(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerEventCancellationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerEventCancellation>>>
-    export type CreatePartnerEventCancellationMutationBody = BodyType<CreatePartnerEventCancellationBody> | undefined
-    export type CreatePartnerEventCancellationMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerEventCancellationMutationVariables = {eventId: string;data?: BodyType<CreatePartnerEventCancellationBody>}
-
-    /**
- * @summary 회차 취소·연기 요청(확정은 운영자의 귀책 판정과 2인 승인). 귀책 의견은 참고값
- */
-export const useCreatePartnerEventCancellation = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventCancellation>>, TError,CreatePartnerEventCancellationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerEventCancellation>>,
-        TError,
-        CreatePartnerEventCancellationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerEventCancellationMutationOptions(options), queryClient);
-    }
-    export type getPartnerEventCancellationResponse200 = {
+export type getPartnerEventCancellationResponse200 = {
   data: PartnerEventCancellationStatus
   status: 200
 }
@@ -3353,83 +1797,6 @@ export const getPartnerEventCancellation = async (eventId: string, options?: Par
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerEventCancellationQueryKey = (eventId: string,) => {
-    return [
-    `/v1/partner/events/${eventId}/cancellation`
-    ] as const;
-    }
-
-
-export const getGetPartnerEventCancellationQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerEventCancellationQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerEventCancellation>>> = ({ signal }) => getPartnerEventCancellation(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerEventCancellationQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerEventCancellation>>>
-export type GetPartnerEventCancellationQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerEventCancellation<TData = Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventCancellation>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventCancellation>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventCancellation<TData = Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventCancellation>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventCancellation>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventCancellation<TData = Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차 취소·연기 요청 상태(SCR-044 ④, 판정·반려·환불 진행률, 금액은 합계만)
- */
-
-export function useGetPartnerEventCancellation<TData = Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventCancellation>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerEventCancellationQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerProductionSaleReviewResponse202 = {
@@ -3518,57 +1885,7 @@ return orvalFetch<createPartnerProductionSaleReviewResponseSuccess>(getCreatePar
 );}
 
 
-
-
-
-export const getCreatePartnerProductionSaleReviewMutationKey = () => ['createPartnerProductionSaleReview'] as const;
-
-export const getCreatePartnerProductionSaleReviewMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSaleReview>>, TError,CreatePartnerProductionSaleReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSaleReview>>, TError,CreatePartnerProductionSaleReviewMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductionSaleReviewMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProductionSaleReview>>, CreatePartnerProductionSaleReviewMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  createPartnerProductionSaleReview(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductionSaleReviewMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProductionSaleReview>>>
-    export type CreatePartnerProductionSaleReviewMutationBody = BodyType<CreatePartnerProductionSaleReviewBody> | undefined
-    export type CreatePartnerProductionSaleReviewMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerProductionSaleReviewMutationVariables = {productionId: string;data?: BodyType<CreatePartnerProductionSaleReviewBody>}
-
-    /**
- * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
- */
-export const useCreatePartnerProductionSaleReview = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSaleReview>>, TError,CreatePartnerProductionSaleReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProductionSaleReview>>,
-        TError,
-        CreatePartnerProductionSaleReviewMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductionSaleReviewMutationOptions(options), queryClient);
-    }
-    export type deletePartnerProductionSaleReviewResponse204 = {
+export type deletePartnerProductionSaleReviewResponse204 = {
   data: void
   status: 204
 }
@@ -3619,57 +1936,7 @@ export const deletePartnerProductionSaleReview = async (productionId: string, op
 );}
 
 
-
-
-
-export const getDeletePartnerProductionSaleReviewMutationKey = () => ['deletePartnerProductionSaleReview'] as const;
-
-export const getDeletePartnerProductionSaleReviewMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerProductionSaleReview>>, TError,DeletePartnerProductionSaleReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePartnerProductionSaleReview>>, TError,DeletePartnerProductionSaleReviewMutationVariables, TContext> => {
-
-const mutationKey = getDeletePartnerProductionSaleReviewMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePartnerProductionSaleReview>>, DeletePartnerProductionSaleReviewMutationVariables> = (props) => {
-          const {productionId} = props ?? {};
-
-          return  deletePartnerProductionSaleReview(productionId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeletePartnerProductionSaleReviewMutationResult = NonNullable<Awaited<ReturnType<typeof deletePartnerProductionSaleReview>>>
-
-    export type DeletePartnerProductionSaleReviewMutationError = ErrorType<ProblemResponse>
-    export type DeletePartnerProductionSaleReviewMutationVariables = {productionId: string}
-
-    /**
- * @summary 판매 승인 요청 변경 취소(승인 이력이 있을 때만, 마지막 승인 내용으로 되돌림)
- */
-export const useDeletePartnerProductionSaleReview = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerProductionSaleReview>>, TError,DeletePartnerProductionSaleReviewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deletePartnerProductionSaleReview>>,
-        TError,
-        DeletePartnerProductionSaleReviewMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeletePartnerProductionSaleReviewMutationOptions(options), queryClient);
-    }
-    export type getPartnerProductionSaleReviewResponse200 = {
+export type getPartnerProductionSaleReviewResponse200 = {
   data: PartnerSaleReviewStatus
   status: 200
 }
@@ -3715,83 +1982,6 @@ export const getPartnerProductionSaleReview = async (productionId: string, optio
 );}
 
 
-
-
-
-export const getGetPartnerProductionSaleReviewQueryKey = (productionId: string,) => {
-    return [
-    `/v1/partner/productions/${productionId}/sale-review`
-    ] as const;
-    }
-
-
-export const getGetPartnerProductionSaleReviewQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerProductionSaleReviewQueryKey(productionId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>> = ({ signal }) => getPartnerProductionSaleReview(productionId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productionId !== null && productionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerProductionSaleReviewQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>>
-export type GetPartnerProductionSaleReviewQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerProductionSaleReview<TData = Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProductionSaleReview>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProductionSaleReview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProductionSaleReview<TData = Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProductionSaleReview>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProductionSaleReview>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProductionSaleReview<TData = Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 파트너 판매 승인 현황(SCR-021 5단계)
- */
-
-export function useGetPartnerProductionSaleReview<TData = Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSaleReview>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerProductionSaleReviewQueryOptions(productionId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getPartnerEventSettlementsResponse200 = {
   data: SettlementStatement[]
   status: 200
@@ -3824,83 +2014,6 @@ export const getPartnerEventSettlements = async (eventId: string, options?: Para
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerEventSettlementsQueryKey = (eventId: string,) => {
-    return [
-    `/v1/partner/events/${eventId}/settlements`
-    ] as const;
-    }
-
-
-export const getGetPartnerEventSettlementsQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError = ErrorType<unknown>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerEventSettlementsQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerEventSettlements>>> = ({ signal }) => getPartnerEventSettlements(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerEventSettlementsQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerEventSettlements>>>
-export type GetPartnerEventSettlementsQueryError = ErrorType<unknown>
-
-
-export function useGetPartnerEventSettlements<TData = Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError = ErrorType<unknown>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventSettlements>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventSettlements>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventSettlements<TData = Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventSettlements>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventSettlements>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventSettlements<TData = Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차·결제사별 정산서와 지급 상태
- */
-
-export function useGetPartnerEventSettlements<TData = Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventSettlements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerEventSettlementsQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type listPartnerProductSettlementsResponse200 = {
@@ -3942,83 +2055,6 @@ export const listPartnerProductSettlements = async (params?: ListPartnerProductS
 
   }
 );}
-
-
-
-
-
-export const getListPartnerProductSettlementsQueryKey = (params?: ListPartnerProductSettlementsParams,) => {
-    return [
-    `/v1/partner/product-settlements`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerProductSettlementsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError = ErrorType<unknown>>(params?: ListPartnerProductSettlementsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerProductSettlementsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerProductSettlements>>> = ({ signal }) => listPartnerProductSettlements(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerProductSettlementsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerProductSettlements>>>
-export type ListPartnerProductSettlementsQueryError = ErrorType<unknown>
-
-
-export function useListPartnerProductSettlements<TData = Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError = ErrorType<unknown>>(
- params: undefined |  ListPartnerProductSettlementsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerProductSettlements>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerProductSettlements>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerProductSettlements<TData = Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError = ErrorType<unknown>>(
- params?: ListPartnerProductSettlementsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerProductSettlements>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerProductSettlements>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerProductSettlements<TData = Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError = ErrorType<unknown>>(
- params?: ListPartnerProductSettlementsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 상품 정산서 목록(굿즈·티켓 연동 부가 상품, 주·결제 상점별)과 정산 대기 금액
- */
-
-export function useListPartnerProductSettlements<TData = Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError = ErrorType<unknown>>(
- params?: ListPartnerProductSettlementsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProductSettlements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerProductSettlementsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getPartnerEventReportResponse200 = {
@@ -4065,83 +2101,6 @@ export const getPartnerEventReport = async (eventId: string, options?: Parameter
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerEventReportQueryKey = (eventId: string,) => {
-    return [
-    `/v1/partner/events/${eventId}/report`
-    ] as const;
-    }
-
-
-export const getGetPartnerEventReportQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerEventReport>>, TError = ErrorType<ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventReport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerEventReportQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerEventReport>>> = ({ signal }) => getPartnerEventReport(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerEventReportQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerEventReport>>>
-export type GetPartnerEventReportQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetPartnerEventReport<TData = Awaited<ReturnType<typeof getPartnerEventReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventReport>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventReport>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventReport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventReport<TData = Awaited<ReturnType<typeof getPartnerEventReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventReport>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventReport>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventReport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventReport<TData = Awaited<ReturnType<typeof getPartnerEventReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventReport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 파트너 판매 요약(SCR-027, R3 뒤)
- */
-
-export function useGetPartnerEventReport<TData = Awaited<ReturnType<typeof getPartnerEventReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventReport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerEventReportQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerSettlementDisputeResponse202 = {
@@ -4220,57 +2179,7 @@ return orvalFetch<createPartnerSettlementDisputeResponseSuccess>(getCreatePartne
 );}
 
 
-
-
-
-export const getCreatePartnerSettlementDisputeMutationKey = () => ['createPartnerSettlementDispute'] as const;
-
-export const getCreatePartnerSettlementDisputeMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementDispute>>, TError,CreatePartnerSettlementDisputeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementDispute>>, TError,CreatePartnerSettlementDisputeMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerSettlementDisputeMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerSettlementDispute>>, CreatePartnerSettlementDisputeMutationVariables> = (props) => {
-          const {statementId,data} = props ?? {};
-
-          return  createPartnerSettlementDispute(statementId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerSettlementDisputeMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerSettlementDispute>>>
-    export type CreatePartnerSettlementDisputeMutationBody = BodyType<CreatePartnerSettlementDisputeBody> | undefined
-    export type CreatePartnerSettlementDisputeMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerSettlementDisputeMutationVariables = {statementId: string;data?: BodyType<CreatePartnerSettlementDisputeBody>}
-
-    /**
- * @summary 정산서 이의 제기(통지 뒤 2영업일 안)
- */
-export const useCreatePartnerSettlementDispute = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementDispute>>, TError,CreatePartnerSettlementDisputeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerSettlementDispute>>,
-        TError,
-        CreatePartnerSettlementDisputeMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerSettlementDisputeMutationOptions(options), queryClient);
-    }
-    export type createPartnerSettlementExportResponse200 = {
+export type createPartnerSettlementExportResponse200 = {
   data: void
   status: 200
 }
@@ -4331,57 +2240,7 @@ return orvalFetch<createPartnerSettlementExportResponseSuccess>(getCreatePartner
 );}
 
 
-
-
-
-export const getCreatePartnerSettlementExportMutationKey = () => ['createPartnerSettlementExport'] as const;
-
-export const getCreatePartnerSettlementExportMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementExport>>, TError,CreatePartnerSettlementExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementExport>>, TError,CreatePartnerSettlementExportMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerSettlementExportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerSettlementExport>>, CreatePartnerSettlementExportMutationVariables> = (props) => {
-          const {statementId,data} = props ?? {};
-
-          return  createPartnerSettlementExport(statementId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerSettlementExportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerSettlementExport>>>
-    export type CreatePartnerSettlementExportMutationBody = BodyType<PartnerSettlementExportCreate>
-    export type CreatePartnerSettlementExportMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type CreatePartnerSettlementExportMutationVariables = {statementId: string;data: BodyType<PartnerSettlementExportCreate>}
-
-    /**
- * @summary 정산서 하나 내려받기(CSV·XLSX·PDF). 상품 정산서가 쓴다
- */
-export const useCreatePartnerSettlementExport = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementExport>>, TError,CreatePartnerSettlementExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerSettlementExport>>,
-        TError,
-        CreatePartnerSettlementExportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerSettlementExportMutationOptions(options), queryClient);
-    }
-    export type getPartnerPayoutAccountResponse200 = {
+export type getPartnerPayoutAccountResponse200 = {
   data: PartnerPayoutAccount
   status: 200
 }
@@ -4425,83 +2284,6 @@ export const getPartnerPayoutAccount = async ( options?: Parameters<typeof orval
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerPayoutAccountQueryKey = () => {
-    return [
-    `/v1/partner/payout-account`
-    ] as const;
-    }
-
-
-export const getGetPartnerPayoutAccountQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerPayoutAccountQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerPayoutAccount>>> = ({ signal }) => getPartnerPayoutAccount({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerPayoutAccountQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerPayoutAccount>>>
-export type GetPartnerPayoutAccountQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerPayoutAccount<TData = Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerPayoutAccount>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerPayoutAccount>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerPayoutAccount<TData = Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerPayoutAccount>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerPayoutAccount>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerPayoutAccount<TData = Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 지금 정산 계좌(은행·끝 4자리·보류·판)
- */
-
-export function useGetPartnerPayoutAccount<TData = Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerPayoutAccount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerPayoutAccountQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putPartnerPayoutAccountResponse200 = {
@@ -4594,57 +2376,7 @@ return orvalFetch<putPartnerPayoutAccountResponseSuccess>(getPutPartnerPayoutAcc
 );}
 
 
-
-
-
-export const getPutPartnerPayoutAccountMutationKey = () => ['putPartnerPayoutAccount'] as const;
-
-export const getPutPartnerPayoutAccountMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerPayoutAccount>>, TError,PutPartnerPayoutAccountMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putPartnerPayoutAccount>>, TError,PutPartnerPayoutAccountMutationVariables, TContext> => {
-
-const mutationKey = getPutPartnerPayoutAccountMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putPartnerPayoutAccount>>, PutPartnerPayoutAccountMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  putPartnerPayoutAccount(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutPartnerPayoutAccountMutationResult = NonNullable<Awaited<ReturnType<typeof putPartnerPayoutAccount>>>
-    export type PutPartnerPayoutAccountMutationBody = BodyType<PayoutAccountChange> | undefined
-    export type PutPartnerPayoutAccountMutationError = ErrorType<ProblemResponse>
-    export type PutPartnerPayoutAccountMutationVariables = {data?: BodyType<PayoutAccountChange>}
-
-    /**
- * @summary 정산 계좌 변경(관리자 재인증, 예금주가 판매자와 같을 때만)
- */
-export const usePutPartnerPayoutAccount = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerPayoutAccount>>, TError,PutPartnerPayoutAccountMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putPartnerPayoutAccount>>,
-        TError,
-        PutPartnerPayoutAccountMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutPartnerPayoutAccountMutationOptions(options), queryClient);
-    }
-    export type getPartnerSellerProfileResponse200 = {
+export type getPartnerSellerProfileResponse200 = {
   data: SellerProfile
   status: 200
 }
@@ -4676,83 +2408,6 @@ export const getPartnerSellerProfile = async ( options?: Parameters<typeof orval
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerSellerProfileQueryKey = () => {
-    return [
-    `/v1/partner/seller-profile`
-    ] as const;
-    }
-
-
-export const getGetPartnerSellerProfileQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerSellerProfileQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerSellerProfile>>> = ({ signal }) => getPartnerSellerProfile({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerSellerProfileQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerSellerProfile>>>
-export type GetPartnerSellerProfileQueryError = ErrorType<unknown>
-
-
-export function useGetPartnerSellerProfile<TData = Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSellerProfile>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSellerProfile>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSellerProfile<TData = Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSellerProfile>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSellerProfile>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSellerProfile<TData = Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청이나 가장 최근 요청의 결과)
- */
-
-export function useGetPartnerSellerProfile<TData = Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerSellerProfileQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerSellerProfileChangeRequestResponse202 = {
@@ -4820,57 +2475,7 @@ return orvalFetch<createPartnerSellerProfileChangeRequestResponseSuccess>(getCre
 );}
 
 
-
-
-
-export const getCreatePartnerSellerProfileChangeRequestMutationKey = () => ['createPartnerSellerProfileChangeRequest'] as const;
-
-export const getCreatePartnerSellerProfileChangeRequestMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSellerProfileChangeRequest>>, TError,CreatePartnerSellerProfileChangeRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerSellerProfileChangeRequest>>, TError,CreatePartnerSellerProfileChangeRequestMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerSellerProfileChangeRequestMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerSellerProfileChangeRequest>>, CreatePartnerSellerProfileChangeRequestMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerSellerProfileChangeRequest(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerSellerProfileChangeRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerSellerProfileChangeRequest>>>
-    export type CreatePartnerSellerProfileChangeRequestMutationBody = BodyType<SellerChangeRequest>
-    export type CreatePartnerSellerProfileChangeRequestMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerSellerProfileChangeRequestMutationVariables = {data: BodyType<SellerChangeRequest>}
-
-    /**
- * @summary 판매자 정보 변경 요청(바꿀 항목·새 값·근거 서류 참조, 파일 없음)
- */
-export const useCreatePartnerSellerProfileChangeRequest = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSellerProfileChangeRequest>>, TError,CreatePartnerSellerProfileChangeRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerSellerProfileChangeRequest>>,
-        TError,
-        CreatePartnerSellerProfileChangeRequestMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerSellerProfileChangeRequestMutationOptions(options), queryClient);
-    }
-    export type createPartnerEventStaffInvitationResponse201 = {
+export type createPartnerEventStaffInvitationResponse201 = {
   data: StaffAssignment[]
   status: 201
 }
@@ -4951,57 +2556,7 @@ return orvalFetch<createPartnerEventStaffInvitationResponseSuccess>(getCreatePar
 );}
 
 
-
-
-
-export const getCreatePartnerEventStaffInvitationMutationKey = () => ['createPartnerEventStaffInvitation'] as const;
-
-export const getCreatePartnerEventStaffInvitationMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventStaffInvitation>>, TError,CreatePartnerEventStaffInvitationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventStaffInvitation>>, TError,CreatePartnerEventStaffInvitationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerEventStaffInvitationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerEventStaffInvitation>>, CreatePartnerEventStaffInvitationMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createPartnerEventStaffInvitation(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerEventStaffInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerEventStaffInvitation>>>
-    export type CreatePartnerEventStaffInvitationMutationBody = BodyType<CreatePartnerEventStaffInvitationBody> | undefined
-    export type CreatePartnerEventStaffInvitationMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreatePartnerEventStaffInvitationMutationVariables = {eventId: string;data?: BodyType<CreatePartnerEventStaffInvitationBody>}
-
-    /**
- * @summary 현장 스태프 초대(이메일 여러 개, 최대 200명 [가정], 역할 gate_staff·gate_lead, 회차 단위)
- */
-export const useCreatePartnerEventStaffInvitation = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventStaffInvitation>>, TError,CreatePartnerEventStaffInvitationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerEventStaffInvitation>>,
-        TError,
-        CreatePartnerEventStaffInvitationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerEventStaffInvitationMutationOptions(options), queryClient);
-    }
-    export type listPartnerEventStaffResponse200 = {
+export type listPartnerEventStaffResponse200 = {
   data: StaffAssignmentPage
   status: 200
 }
@@ -5071,89 +2626,6 @@ export const listPartnerEventStaff = async (eventId: string,
 );}
 
 
-
-
-
-export const getListPartnerEventStaffQueryKey = (eventId: string,
-    params?: ListPartnerEventStaffParams,) => {
-    return [
-    `/v1/partner/events/${eventId}/staff`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerEventStaffQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerEventStaff>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(eventId: string,
-    params?: ListPartnerEventStaffParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventStaff>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerEventStaffQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerEventStaff>>> = ({ signal }) => listPartnerEventStaff(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventStaff>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerEventStaffQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerEventStaff>>>
-export type ListPartnerEventStaffQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-
-
-export function useListPartnerEventStaff<TData = Awaited<ReturnType<typeof listPartnerEventStaff>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params: undefined |  ListPartnerEventStaffParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventStaff>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventStaff>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventStaff>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventStaff<TData = Awaited<ReturnType<typeof listPartnerEventStaff>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListPartnerEventStaffParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventStaff>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventStaff>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventStaff>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventStaff<TData = Awaited<ReturnType<typeof listPartnerEventStaff>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListPartnerEventStaffParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventStaff>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 현장 스태프 명단(닉네임, 역할, 수락 여부·만료, 유효 시간)
- */
-
-export function useListPartnerEventStaff<TData = Awaited<ReturnType<typeof listPartnerEventStaff>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListPartnerEventStaffParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventStaff>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerEventStaffQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type deletePartnerStaffResponse204 = {
   data: void
   status: 204
@@ -5210,57 +2682,7 @@ export const deletePartnerStaff = async (assignmentId: string, options?: Paramet
 );}
 
 
-
-
-
-export const getDeletePartnerStaffMutationKey = () => ['deletePartnerStaff'] as const;
-
-export const getDeletePartnerStaffMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerStaff>>, TError,DeletePartnerStaffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePartnerStaff>>, TError,DeletePartnerStaffMutationVariables, TContext> => {
-
-const mutationKey = getDeletePartnerStaffMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePartnerStaff>>, DeletePartnerStaffMutationVariables> = (props) => {
-          const {assignmentId} = props ?? {};
-
-          return  deletePartnerStaff(assignmentId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeletePartnerStaffMutationResult = NonNullable<Awaited<ReturnType<typeof deletePartnerStaff>>>
-
-    export type DeletePartnerStaffMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type DeletePartnerStaffMutationVariables = {assignmentId: string}
-
-    /**
- * @summary 현장 스태프 해제(그 스캐너의 다음 요청부터 거부, 다음 변경분에서 로그아웃)
- */
-export const useDeletePartnerStaff = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerStaff>>, TError,DeletePartnerStaffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deletePartnerStaff>>,
-        TError,
-        DeletePartnerStaffMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeletePartnerStaffMutationOptions(options), queryClient);
-    }
-    export type createPartnerStaffInvitationResponse200 = {
+export type createPartnerStaffInvitationResponse200 = {
   data: StaffAssignment
   status: 200
 }
@@ -5321,57 +2743,7 @@ export const createPartnerStaffInvitation = async (assignmentId: string, options
 );}
 
 
-
-
-
-export const getCreatePartnerStaffInvitationMutationKey = () => ['createPartnerStaffInvitation'] as const;
-
-export const getCreatePartnerStaffInvitationMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerStaffInvitation>>, TError,CreatePartnerStaffInvitationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerStaffInvitation>>, TError,CreatePartnerStaffInvitationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerStaffInvitationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerStaffInvitation>>, CreatePartnerStaffInvitationMutationVariables> = (props) => {
-          const {assignmentId} = props ?? {};
-
-          return  createPartnerStaffInvitation(assignmentId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerStaffInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerStaffInvitation>>>
-
-    export type CreatePartnerStaffInvitationMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type CreatePartnerStaffInvitationMutationVariables = {assignmentId: string}
-
-    /**
- * @summary 초대 재발송(새 토큰, 옛 토큰 무효)
- */
-export const useCreatePartnerStaffInvitation = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerStaffInvitation>>, TError,CreatePartnerStaffInvitationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerStaffInvitation>>,
-        TError,
-        CreatePartnerStaffInvitationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerStaffInvitationMutationOptions(options), queryClient);
-    }
-    export type putPartnerEventDevicePlacementResponse200 = {
+export type putPartnerEventDevicePlacementResponse200 = {
   data: void
   status: 200
 }
@@ -5444,57 +2816,7 @@ return orvalFetch<putPartnerEventDevicePlacementResponseSuccess>(getPutPartnerEv
 );}
 
 
-
-
-
-export const getPutPartnerEventDevicePlacementMutationKey = () => ['putPartnerEventDevicePlacement'] as const;
-
-export const getPutPartnerEventDevicePlacementMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerEventDevicePlacement>>, TError,PutPartnerEventDevicePlacementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putPartnerEventDevicePlacement>>, TError,PutPartnerEventDevicePlacementMutationVariables, TContext> => {
-
-const mutationKey = getPutPartnerEventDevicePlacementMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putPartnerEventDevicePlacement>>, PutPartnerEventDevicePlacementMutationVariables> = (props) => {
-          const {eventId,deviceId,data} = props ?? {};
-
-          return  putPartnerEventDevicePlacement(eventId,deviceId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutPartnerEventDevicePlacementMutationResult = NonNullable<Awaited<ReturnType<typeof putPartnerEventDevicePlacement>>>
-    export type PutPartnerEventDevicePlacementMutationBody = BodyType<ScannerPlacementInput> | undefined
-    export type PutPartnerEventDevicePlacementMutationError = ErrorType<ProblemResponse>
-    export type PutPartnerEventDevicePlacementMutationVariables = {eventId: string;deviceId: string;data?: BodyType<ScannerPlacementInput>}
-
-    /**
- * @summary 기기 배치(게이트 구역·모드). 소속 기기만
- */
-export const usePutPartnerEventDevicePlacement = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerEventDevicePlacement>>, TError,PutPartnerEventDevicePlacementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putPartnerEventDevicePlacement>>,
-        TError,
-        PutPartnerEventDevicePlacementMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutPartnerEventDevicePlacementMutationOptions(options), queryClient);
-    }
-    export type getPartnerEventGateStatusResponse200 = {
+export type getPartnerEventGateStatusResponse200 = {
   data: GateStatus
   status: 200
 }
@@ -5526,83 +2848,6 @@ export const getPartnerEventGateStatus = async (eventId: string, options?: Param
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerEventGateStatusQueryKey = (eventId: string,) => {
-    return [
-    `/v1/partner/events/${eventId}/gate-status`
-    ] as const;
-    }
-
-
-export const getGetPartnerEventGateStatusQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError = ErrorType<unknown>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerEventGateStatusQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerEventGateStatus>>> = ({ signal }) => getPartnerEventGateStatus(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerEventGateStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerEventGateStatus>>>
-export type GetPartnerEventGateStatusQueryError = ErrorType<unknown>
-
-
-export function useGetPartnerEventGateStatus<TData = Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError = ErrorType<unknown>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventGateStatus>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventGateStatus>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventGateStatus<TData = Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventGateStatus>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventGateStatus>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventGateStatus<TData = Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음
- */
-
-export function useGetPartnerEventGateStatus<TData = Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError = ErrorType<unknown>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventGateStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerEventGateStatusQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type listPartnerEventFlagsResponse200 = {
@@ -5646,89 +2891,6 @@ export const listPartnerEventFlags = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getListPartnerEventFlagsQueryKey = (eventId: string,
-    params?: ListPartnerEventFlagsParams,) => {
-    return [
-    `/v1/partner/events/${eventId}/flags`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerEventFlagsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerEventFlags>>, TError = ErrorType<unknown>>(eventId: string,
-    params?: ListPartnerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventFlags>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerEventFlagsQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerEventFlags>>> = ({ signal }) => listPartnerEventFlags(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventFlags>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerEventFlagsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerEventFlags>>>
-export type ListPartnerEventFlagsQueryError = ErrorType<unknown>
-
-
-export function useListPartnerEventFlags<TData = Awaited<ReturnType<typeof listPartnerEventFlags>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params: undefined |  ListPartnerEventFlagsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventFlags>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventFlags>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventFlags>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventFlags<TData = Awaited<ReturnType<typeof listPartnerEventFlags>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params?: ListPartnerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventFlags>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventFlags>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventFlags>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventFlags<TData = Awaited<ReturnType<typeof listPartnerEventFlags>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params?: ListPartnerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventFlags>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 이상 표시 목록(좌석 표시·종류·처리 결과)
- */
-
-export function useListPartnerEventFlags<TData = Awaited<ReturnType<typeof listPartnerEventFlags>>, TError = ErrorType<unknown>>(
- eventId: string,
-    params?: ListPartnerEventFlagsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventFlags>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerEventFlagsQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getPartnerProductionSeatmapResponse200 = {
@@ -5784,89 +2946,6 @@ export const getPartnerProductionSeatmap = async (productionId: string,
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerProductionSeatmapQueryKey = (productionId: string,
-    params?: GetPartnerProductionSeatmapParams,) => {
-    return [
-    `/v1/partner/productions/${productionId}/seatmap`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetPartnerProductionSeatmapQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(productionId: string,
-    params?: GetPartnerProductionSeatmapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerProductionSeatmapQueryKey(productionId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>> = ({ signal }) => getPartnerProductionSeatmap(productionId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productionId !== null && productionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerProductionSeatmapQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>>
-export type GetPartnerProductionSeatmapQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerProductionSeatmap<TData = Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string,
-    params: undefined |  GetPartnerProductionSeatmapParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProductionSeatmap>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProductionSeatmap>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProductionSeatmap<TData = Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string,
-    params?: GetPartnerProductionSeatmapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProductionSeatmap>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProductionSeatmap>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProductionSeatmap<TData = Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string,
-    params?: GetPartnerProductionSeatmapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 좌석맵 불러오기(SCR-022 에디터, 배치 층·좌석 층)
- */
-
-export function useGetPartnerProductionSeatmap<TData = Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string,
-    params?: GetPartnerProductionSeatmapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProductionSeatmap>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerProductionSeatmapQueryOptions(productionId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putPartnerProductionSeatmapResponse200 = {
@@ -5970,57 +3049,7 @@ return orvalFetch<putPartnerProductionSeatmapResponseSuccess>(getPutPartnerProdu
 );}
 
 
-
-
-
-export const getPutPartnerProductionSeatmapMutationKey = () => ['putPartnerProductionSeatmap'] as const;
-
-export const getPutPartnerProductionSeatmapMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | PutPartnerProductionSeatmap422 | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerProductionSeatmap>>, TError,PutPartnerProductionSeatmapMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putPartnerProductionSeatmap>>, TError,PutPartnerProductionSeatmapMutationVariables, TContext> => {
-
-const mutationKey = getPutPartnerProductionSeatmapMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putPartnerProductionSeatmap>>, PutPartnerProductionSeatmapMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  putPartnerProductionSeatmap(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutPartnerProductionSeatmapMutationResult = NonNullable<Awaited<ReturnType<typeof putPartnerProductionSeatmap>>>
-    export type PutPartnerProductionSeatmapMutationBody = BodyType<SeatMapLayoutInput>
-    export type PutPartnerProductionSeatmapMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | PutPartnerProductionSeatmap422 | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type PutPartnerProductionSeatmapMutationVariables = {productionId: string;data: BodyType<SeatMapLayoutInput>}
-
-    /**
- * @summary 좌석맵 저장(배치 층과 좌석 층을 함께, If-Match의 layoutVersion으로 동시 수정 방지)
- */
-export const usePutPartnerProductionSeatmap = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | PutPartnerProductionSeatmap422 | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerProductionSeatmap>>, TError,PutPartnerProductionSeatmapMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putPartnerProductionSeatmap>>,
-        TError,
-        PutPartnerProductionSeatmapMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutPartnerProductionSeatmapMutationOptions(options), queryClient);
-    }
-    export type createPartnerProductionSeatmapResponse201 = {
+export type createPartnerProductionSeatmapResponse201 = {
   data: SeatMapLayout
   status: 201
 }
@@ -6091,57 +3120,7 @@ return orvalFetch<createPartnerProductionSeatmapResponseSuccess>(getCreatePartne
 );}
 
 
-
-
-
-export const getCreatePartnerProductionSeatmapMutationKey = () => ['createPartnerProductionSeatmap'] as const;
-
-export const getCreatePartnerProductionSeatmapMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSeatmap>>, TError,CreatePartnerProductionSeatmapMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSeatmap>>, TError,CreatePartnerProductionSeatmapMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductionSeatmapMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProductionSeatmap>>, CreatePartnerProductionSeatmapMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  createPartnerProductionSeatmap(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductionSeatmapMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProductionSeatmap>>>
-    export type CreatePartnerProductionSeatmapMutationBody = BodyType<CreatePartnerProductionSeatmapBody>
-    export type CreatePartnerProductionSeatmapMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerProductionSeatmapMutationVariables = {productionId: string;data: BodyType<CreatePartnerProductionSeatmapBody>}
-
-    /**
- * @summary 템플릿에서 만들기(템플릿 도형과 채우기 규칙을 이 공연의 배치본으로 복제)
- */
-export const useCreatePartnerProductionSeatmap = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSeatmap>>, TError,CreatePartnerProductionSeatmapMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProductionSeatmap>>,
-        TError,
-        CreatePartnerProductionSeatmapMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductionSeatmapMutationOptions(options), queryClient);
-    }
-    export type createPartnerProductionSeatmapImportResponse200 = {
+export type createPartnerProductionSeatmapImportResponse200 = {
   data: SeatMapImportResult
   status: 200
 }
@@ -6211,57 +3190,7 @@ formData.append(`format`, createPartnerProductionSeatmapImportBody.format);
 );}
 
 
-
-
-
-export const getCreatePartnerProductionSeatmapImportMutationKey = () => ['createPartnerProductionSeatmapImport'] as const;
-
-export const getCreatePartnerProductionSeatmapImportMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSeatmapImport>>, TError,CreatePartnerProductionSeatmapImportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSeatmapImport>>, TError,CreatePartnerProductionSeatmapImportMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductionSeatmapImportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProductionSeatmapImport>>, CreatePartnerProductionSeatmapImportMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  createPartnerProductionSeatmapImport(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductionSeatmapImportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProductionSeatmapImport>>>
-    export type CreatePartnerProductionSeatmapImportMutationBody = BodyType<CreatePartnerProductionSeatmapImportBody>
-    export type CreatePartnerProductionSeatmapImportMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerProductionSeatmapImportMutationVariables = {productionId: string;data: BodyType<CreatePartnerProductionSeatmapImportBody>}
-
-    /**
- * @summary 좌석맵 가져오기(SVG/JSON/CSV, 구역 도형과 좌석 좌표를 함께, 행별 검증 결과)
- */
-export const useCreatePartnerProductionSeatmapImport = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionSeatmapImport>>, TError,CreatePartnerProductionSeatmapImportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProductionSeatmapImport>>,
-        TError,
-        CreatePartnerProductionSeatmapImportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductionSeatmapImportMutationOptions(options), queryClient);
-    }
-    export type getPartnerSalePolicyResponse200 = {
+export type getPartnerSalePolicyResponse200 = {
   data: SalePolicyDocument
   status: 200
 }
@@ -6305,83 +3234,6 @@ export const getPartnerSalePolicy = async (productionId: string, options?: Param
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerSalePolicyQueryKey = (productionId: string,) => {
-    return [
-    `/v1/partner/productions/${productionId}/sale-policy`
-    ] as const;
-    }
-
-
-export const getGetPartnerSalePolicyQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerSalePolicyQueryKey(productionId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerSalePolicy>>> = ({ signal }) => getPartnerSalePolicy(productionId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productionId !== null && productionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerSalePolicyQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerSalePolicy>>>
-export type GetPartnerSalePolicyQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerSalePolicy<TData = Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSalePolicy>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSalePolicy>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSalePolicy<TData = Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSalePolicy>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSalePolicy>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSalePolicy<TData = Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 판매 정책 규칙 읽기(SCR-024)
- */
-
-export function useGetPartnerSalePolicy<TData = Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSalePolicy>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerSalePolicyQueryOptions(productionId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putPartnerSalePolicyResponse200 = {
@@ -6470,57 +3322,7 @@ return orvalFetch<putPartnerSalePolicyResponseSuccess>(getPutPartnerSalePolicyUr
 );}
 
 
-
-
-
-export const getPutPartnerSalePolicyMutationKey = () => ['putPartnerSalePolicy'] as const;
-
-export const getPutPartnerSalePolicyMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | PutPartnerSalePolicy422>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerSalePolicy>>, TError,PutPartnerSalePolicyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putPartnerSalePolicy>>, TError,PutPartnerSalePolicyMutationVariables, TContext> => {
-
-const mutationKey = getPutPartnerSalePolicyMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putPartnerSalePolicy>>, PutPartnerSalePolicyMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  putPartnerSalePolicy(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutPartnerSalePolicyMutationResult = NonNullable<Awaited<ReturnType<typeof putPartnerSalePolicy>>>
-    export type PutPartnerSalePolicyMutationBody = BodyType<SalePolicyPut>
-    export type PutPartnerSalePolicyMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | PutPartnerSalePolicy422>
-    export type PutPartnerSalePolicyMutationVariables = {productionId: string;data: BodyType<SalePolicyPut>}
-
-    /**
- * @summary 판매 정책 규칙 저장(규칙 배열 통째로, SCR-024)
- */
-export const usePutPartnerSalePolicy = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | PutPartnerSalePolicy422>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerSalePolicy>>, TError,PutPartnerSalePolicyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putPartnerSalePolicy>>,
-        TError,
-        PutPartnerSalePolicyMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutPartnerSalePolicyMutationOptions(options), queryClient);
-    }
-    export type listPartnerSaleEligibilityListsResponse200 = {
+export type listPartnerSaleEligibilityListsResponse200 = {
   data: SaleEligibilityListPage
   status: 200
 }
@@ -6564,83 +3366,6 @@ export const listPartnerSaleEligibilityLists = async (productionId: string, opti
 
   }
 );}
-
-
-
-
-
-export const getListPartnerSaleEligibilityListsQueryKey = (productionId: string,) => {
-    return [
-    `/v1/partner/productions/${productionId}/sale-eligibility-lists`
-    ] as const;
-    }
-
-
-export const getListPartnerSaleEligibilityListsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerSaleEligibilityListsQueryKey(productionId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>> = ({ signal }) => listPartnerSaleEligibilityLists(productionId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productionId !== null && productionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerSaleEligibilityListsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>>
-export type ListPartnerSaleEligibilityListsQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useListPartnerSaleEligibilityLists<TData = Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerSaleEligibilityLists<TData = Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerSaleEligibilityLists<TData = Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 판매 자격 명단 목록(키·이름·구성원 수·잠금·파기 시각, SCR-024)
- */
-
-export function useListPartnerSaleEligibilityLists<TData = Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerSaleEligibilityLists>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerSaleEligibilityListsQueryOptions(productionId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerSaleEligibilityListResponse200 = {
@@ -6729,57 +3454,7 @@ formData.append(`file`, createPartnerSaleEligibilityListBody.file);
 );}
 
 
-
-
-
-export const getCreatePartnerSaleEligibilityListMutationKey = () => ['createPartnerSaleEligibilityList'] as const;
-
-export const getCreatePartnerSaleEligibilityListMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSaleEligibilityList>>, TError,CreatePartnerSaleEligibilityListMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerSaleEligibilityList>>, TError,CreatePartnerSaleEligibilityListMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerSaleEligibilityListMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerSaleEligibilityList>>, CreatePartnerSaleEligibilityListMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  createPartnerSaleEligibilityList(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerSaleEligibilityListMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerSaleEligibilityList>>>
-    export type CreatePartnerSaleEligibilityListMutationBody = BodyType<CreatePartnerSaleEligibilityListBody>
-    export type CreatePartnerSaleEligibilityListMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerSaleEligibilityListMutationVariables = {productionId: string;data: BodyType<CreatePartnerSaleEligibilityListBody>}
-
-    /**
- * @summary 판매 자격 명단 올리기(한 줄에 회원 코드 하나, 같은 키면 바꿔 넣기)
- */
-export const useCreatePartnerSaleEligibilityList = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSaleEligibilityList>>, TError,CreatePartnerSaleEligibilityListMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerSaleEligibilityList>>,
-        TError,
-        CreatePartnerSaleEligibilityListMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerSaleEligibilityListMutationOptions(options), queryClient);
-    }
-    export type deletePartnerSaleEligibilityListResponse204 = {
+export type deletePartnerSaleEligibilityListResponse204 = {
   data: void
   status: 204
 }
@@ -6837,57 +3512,7 @@ export const deletePartnerSaleEligibilityList = async (productionId: string,
 );}
 
 
-
-
-
-export const getDeletePartnerSaleEligibilityListMutationKey = () => ['deletePartnerSaleEligibilityList'] as const;
-
-export const getDeletePartnerSaleEligibilityListMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerSaleEligibilityList>>, TError,DeletePartnerSaleEligibilityListMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePartnerSaleEligibilityList>>, TError,DeletePartnerSaleEligibilityListMutationVariables, TContext> => {
-
-const mutationKey = getDeletePartnerSaleEligibilityListMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePartnerSaleEligibilityList>>, DeletePartnerSaleEligibilityListMutationVariables> = (props) => {
-          const {productionId,listKey} = props ?? {};
-
-          return  deletePartnerSaleEligibilityList(productionId,listKey,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeletePartnerSaleEligibilityListMutationResult = NonNullable<Awaited<ReturnType<typeof deletePartnerSaleEligibilityList>>>
-
-    export type DeletePartnerSaleEligibilityListMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type DeletePartnerSaleEligibilityListMutationVariables = {productionId: string;listKey: string}
-
-    /**
- * @summary 판매 자격 명단 지우기(잠금 전만)
- */
-export const useDeletePartnerSaleEligibilityList = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerSaleEligibilityList>>, TError,DeletePartnerSaleEligibilityListMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deletePartnerSaleEligibilityList>>,
-        TError,
-        DeletePartnerSaleEligibilityListMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeletePartnerSaleEligibilityListMutationOptions(options), queryClient);
-    }
-    export type getPartnerSeatmapTemplatesResponse200 = {
+export type getPartnerSeatmapTemplatesResponse200 = {
   data: GetPartnerSeatmapTemplates200
   status: 200
 }
@@ -6919,83 +3544,6 @@ export const getPartnerSeatmapTemplates = async ( options?: Parameters<typeof or
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerSeatmapTemplatesQueryKey = () => {
-    return [
-    `/v1/partner/seatmap-templates`
-    ] as const;
-    }
-
-
-export const getGetPartnerSeatmapTemplatesQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerSeatmapTemplatesQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>> = ({ signal }) => getPartnerSeatmapTemplates({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerSeatmapTemplatesQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>>
-export type GetPartnerSeatmapTemplatesQueryError = ErrorType<unknown>
-
-
-export function useGetPartnerSeatmapTemplates<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSeatmapTemplates<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSeatmapTemplates<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 좌석맵 템플릿 목록(코드·이름·계열·기본 좌석·층·구역 수·변형·개략도 주소)
- */
-
-export function useGetPartnerSeatmapTemplates<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplates>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerSeatmapTemplatesQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getPartnerSeatmapTemplateResponse200 = {
@@ -7037,83 +3585,6 @@ export const getPartnerSeatmapTemplate = async (templateId: string, options?: Pa
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerSeatmapTemplateQueryKey = (templateId: string,) => {
-    return [
-    `/v1/partner/seatmap-templates/${templateId}`
-    ] as const;
-    }
-
-
-export const getGetPartnerSeatmapTemplateQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError = ErrorType<ProblemResponse>>(templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerSeatmapTemplateQueryKey(templateId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>> = ({ signal }) => getPartnerSeatmapTemplate(templateId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: templateId !== null && templateId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerSeatmapTemplateQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>>
-export type GetPartnerSeatmapTemplateQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetPartnerSeatmapTemplate<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError = ErrorType<ProblemResponse>>(
- templateId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSeatmapTemplate<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError = ErrorType<ProblemResponse>>(
- templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerSeatmapTemplate<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError = ErrorType<ProblemResponse>>(
- templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 좌석맵 템플릿 하나(도형·구역별 채우기 규칙·등급 기본값·변형)
- */
-
-export function useGetPartnerSeatmapTemplate<TData = Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError = ErrorType<ProblemResponse>>(
- templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerSeatmapTemplate>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerSeatmapTemplateQueryOptions(templateId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerProductionImageResponse201 = {
@@ -7205,57 +3676,7 @@ if(createPartnerProductionImageBody.order !== undefined) {
 );}
 
 
-
-
-
-export const getCreatePartnerProductionImageMutationKey = () => ['createPartnerProductionImage'] as const;
-
-export const getCreatePartnerProductionImageMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionImage>>, TError,CreatePartnerProductionImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionImage>>, TError,CreatePartnerProductionImageMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductionImageMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProductionImage>>, CreatePartnerProductionImageMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  createPartnerProductionImage(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductionImageMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProductionImage>>>
-    export type CreatePartnerProductionImageMutationBody = BodyType<CreatePartnerProductionImageBody>
-    export type CreatePartnerProductionImageMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerProductionImageMutationVariables = {productionId: string;data: BodyType<CreatePartnerProductionImageBody>}
-
-    /**
- * @summary 공연 이미지 올리기(포스터·상세 이미지, 한 장씩)
- */
-export const useCreatePartnerProductionImage = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProductionImage>>, TError,CreatePartnerProductionImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProductionImage>>,
-        TError,
-        CreatePartnerProductionImageMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductionImageMutationOptions(options), queryClient);
-    }
-    export type updatePartnerProductionImageResponse200 = {
+export type updatePartnerProductionImageResponse200 = {
   data: ProductionImage
   status: 200
 }
@@ -7328,57 +3749,7 @@ return orvalFetch<updatePartnerProductionImageResponseSuccess>(getUpdatePartnerP
 );}
 
 
-
-
-
-export const getUpdatePartnerProductionImageMutationKey = () => ['updatePartnerProductionImage'] as const;
-
-export const getUpdatePartnerProductionImageMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProductionImage>>, TError,UpdatePartnerProductionImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProductionImage>>, TError,UpdatePartnerProductionImageMutationVariables, TContext> => {
-
-const mutationKey = getUpdatePartnerProductionImageMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePartnerProductionImage>>, UpdatePartnerProductionImageMutationVariables> = (props) => {
-          const {productionId,imageId,data} = props ?? {};
-
-          return  updatePartnerProductionImage(productionId,imageId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdatePartnerProductionImageMutationResult = NonNullable<Awaited<ReturnType<typeof updatePartnerProductionImage>>>
-    export type UpdatePartnerProductionImageMutationBody = BodyType<UpdatePartnerProductionImageBody>
-    export type UpdatePartnerProductionImageMutationError = ErrorType<ProblemResponse>
-    export type UpdatePartnerProductionImageMutationVariables = {productionId: string;imageId: string;data: BodyType<UpdatePartnerProductionImageBody>}
-
-    /**
- * @summary 공연 이미지 대체 텍스트·순서 고치기
- */
-export const useUpdatePartnerProductionImage = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProductionImage>>, TError,UpdatePartnerProductionImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updatePartnerProductionImage>>,
-        TError,
-        UpdatePartnerProductionImageMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdatePartnerProductionImageMutationOptions(options), queryClient);
-    }
-    export type deletePartnerProductionImageResponse204 = {
+export type deletePartnerProductionImageResponse204 = {
   data: void
   status: 204
 }
@@ -7431,57 +3802,7 @@ export const deletePartnerProductionImage = async (productionId: string,
 );}
 
 
-
-
-
-export const getDeletePartnerProductionImageMutationKey = () => ['deletePartnerProductionImage'] as const;
-
-export const getDeletePartnerProductionImageMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerProductionImage>>, TError,DeletePartnerProductionImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deletePartnerProductionImage>>, TError,DeletePartnerProductionImageMutationVariables, TContext> => {
-
-const mutationKey = getDeletePartnerProductionImageMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePartnerProductionImage>>, DeletePartnerProductionImageMutationVariables> = (props) => {
-          const {productionId,imageId} = props ?? {};
-
-          return  deletePartnerProductionImage(productionId,imageId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeletePartnerProductionImageMutationResult = NonNullable<Awaited<ReturnType<typeof deletePartnerProductionImage>>>
-
-    export type DeletePartnerProductionImageMutationError = ErrorType<ProblemResponse>
-    export type DeletePartnerProductionImageMutationVariables = {productionId: string;imageId: string}
-
-    /**
- * @summary 공연 이미지 지우기(파생본 삭제와 CDN 무효화)
- */
-export const useDeletePartnerProductionImage = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePartnerProductionImage>>, TError,DeletePartnerProductionImageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deletePartnerProductionImage>>,
-        TError,
-        DeletePartnerProductionImageMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeletePartnerProductionImageMutationOptions(options), queryClient);
-    }
-    export type createPartnerProductResponse201 = {
+export type createPartnerProductResponse201 = {
   data: PartnerProductDetail
   status: 201
 }
@@ -7551,57 +3872,7 @@ return orvalFetch<createPartnerProductResponseSuccess>(getCreatePartnerProductUr
 );}
 
 
-
-
-
-export const getCreatePartnerProductMutationKey = () => ['createPartnerProduct'] as const;
-
-export const getCreatePartnerProductMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProduct>>, TError,CreatePartnerProductMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerProduct>>, TError,CreatePartnerProductMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerProductMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerProduct>>, CreatePartnerProductMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerProduct(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerProductMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerProduct>>>
-    export type CreatePartnerProductMutationBody = BodyType<PartnerProductCreate>
-    export type CreatePartnerProductMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
-    export type CreatePartnerProductMutationVariables = {data: BodyType<PartnerProductCreate>}
-
-    /**
- * @summary 상품 빌더 저장(PostgreSQL product 표, 유형별 속성은 Zod 스키마로 검사하는 JSONB)
- */
-export const useCreatePartnerProduct = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerProduct>>, TError,CreatePartnerProductMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerProduct>>,
-        TError,
-        CreatePartnerProductMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerProductMutationOptions(options), queryClient);
-    }
-    export type listPartnerProductsResponse200 = {
+export type listPartnerProductsResponse200 = {
   data: PartnerProductPage
   status: 200
 }
@@ -7649,83 +3920,6 @@ export const listPartnerProducts = async (params?: ListPartnerProductsParams, op
 );}
 
 
-
-
-
-export const getListPartnerProductsQueryKey = (params?: ListPartnerProductsParams,) => {
-    return [
-    `/v1/partner/products`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerProductsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerProducts>>, TError = ErrorType<UnauthorizedResponse>>(params?: ListPartnerProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProducts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerProductsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerProducts>>> = ({ signal }) => listPartnerProducts(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerProducts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerProductsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerProducts>>>
-export type ListPartnerProductsQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useListPartnerProducts<TData = Awaited<ReturnType<typeof listPartnerProducts>>, TError = ErrorType<UnauthorizedResponse>>(
- params: undefined |  ListPartnerProductsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProducts>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerProducts>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerProducts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerProducts<TData = Awaited<ReturnType<typeof listPartnerProducts>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProducts>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerProducts>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerProducts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerProducts<TData = Awaited<ReturnType<typeof listPartnerProducts>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProducts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 상품 목록(SCR-023 [상품 목록], 유형·상태·표시 가격의 재료·재고·판매 기간·연결 공연)
- */
-
-export function useListPartnerProducts<TData = Awaited<ReturnType<typeof listPartnerProducts>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerProducts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerProductsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getPartnerProductResponse200 = {
   data: PartnerProductDetail
   status: 200
@@ -7770,83 +3964,6 @@ export const getPartnerProduct = async (productId: string, options?: Parameters<
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerProductQueryKey = (productId: string,) => {
-    return [
-    `/v1/partner/products/${productId}`
-    ] as const;
-    }
-
-
-export const getGetPartnerProductQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerProduct>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduct>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerProductQueryKey(productId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerProduct>>> = ({ signal }) => getPartnerProduct(productId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productId !== null && productId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduct>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerProductQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerProduct>>>
-export type GetPartnerProductQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerProduct<TData = Awaited<ReturnType<typeof getPartnerProduct>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduct>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProduct>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProduct>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProduct<TData = Awaited<ReturnType<typeof getPartnerProduct>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduct>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProduct>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProduct>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProduct<TData = Awaited<ReturnType<typeof getPartnerProduct>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduct>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 상품 하나(고치기 화면, 유형별 속성 포함)
- */
-
-export function useGetPartnerProduct<TData = Awaited<ReturnType<typeof getPartnerProduct>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduct>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerProductQueryOptions(productId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type updatePartnerProductResponse200 = {
@@ -7925,57 +4042,7 @@ return orvalFetch<updatePartnerProductResponseSuccess>(getUpdatePartnerProductUr
 );}
 
 
-
-
-
-export const getUpdatePartnerProductMutationKey = () => ['updatePartnerProduct'] as const;
-
-export const getUpdatePartnerProductMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProduct>>, TError,UpdatePartnerProductMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProduct>>, TError,UpdatePartnerProductMutationVariables, TContext> => {
-
-const mutationKey = getUpdatePartnerProductMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePartnerProduct>>, UpdatePartnerProductMutationVariables> = (props) => {
-          const {productId,data} = props ?? {};
-
-          return  updatePartnerProduct(productId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdatePartnerProductMutationResult = NonNullable<Awaited<ReturnType<typeof updatePartnerProduct>>>
-    export type UpdatePartnerProductMutationBody = BodyType<PartnerProductUpdate>
-    export type UpdatePartnerProductMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type UpdatePartnerProductMutationVariables = {productId: string;data: BodyType<PartnerProductUpdate>}
-
-    /**
- * @summary 상품 고치기(보낸 칸만, If-Match)
- */
-export const useUpdatePartnerProduct = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProduct>>, TError,UpdatePartnerProductMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updatePartnerProduct>>,
-        TError,
-        UpdatePartnerProductMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdatePartnerProductMutationOptions(options), queryClient);
-    }
-    export type createPartnerWebhookResponse201 = {
+export type createPartnerWebhookResponse201 = {
   data: CreatePartnerWebhook201
   status: 201
 }
@@ -8035,57 +4102,7 @@ return orvalFetch<createPartnerWebhookResponseSuccess>(getCreatePartnerWebhookUr
 );}
 
 
-
-
-
-export const getCreatePartnerWebhookMutationKey = () => ['createPartnerWebhook'] as const;
-
-export const getCreatePartnerWebhookMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhook>>, TError,CreatePartnerWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhook>>, TError,CreatePartnerWebhookMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerWebhookMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerWebhook>>, CreatePartnerWebhookMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerWebhook(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerWebhook>>>
-    export type CreatePartnerWebhookMutationBody = BodyType<CreatePartnerWebhookBody> | undefined
-    export type CreatePartnerWebhookMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerWebhookMutationVariables = {data?: BodyType<CreatePartnerWebhookBody>}
-
-    /**
- * @summary 웹훅 등록(https만, 엔드포인트마다 서명 비밀 발급)
- */
-export const useCreatePartnerWebhook = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhook>>, TError,CreatePartnerWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerWebhook>>,
-        TError,
-        CreatePartnerWebhookMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerWebhookMutationOptions(options), queryClient);
-    }
-    export type listPartnerWebhooksResponse200 = {
+export type listPartnerWebhooksResponse200 = {
   data: ListPartnerWebhooks200
   status: 200
 }
@@ -8124,83 +4141,6 @@ export const listPartnerWebhooks = async (params?: ListPartnerWebhooksParams, op
 
   }
 );}
-
-
-
-
-
-export const getListPartnerWebhooksQueryKey = (params?: ListPartnerWebhooksParams,) => {
-    return [
-    `/v1/partner/webhooks`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerWebhooksQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerWebhooks>>, TError = ErrorType<unknown>>(params?: ListPartnerWebhooksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhooks>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerWebhooksQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerWebhooks>>> = ({ signal }) => listPartnerWebhooks(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhooks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerWebhooksQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerWebhooks>>>
-export type ListPartnerWebhooksQueryError = ErrorType<unknown>
-
-
-export function useListPartnerWebhooks<TData = Awaited<ReturnType<typeof listPartnerWebhooks>>, TError = ErrorType<unknown>>(
- params: undefined |  ListPartnerWebhooksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhooks>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerWebhooks>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerWebhooks>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerWebhooks<TData = Awaited<ReturnType<typeof listPartnerWebhooks>>, TError = ErrorType<unknown>>(
- params?: ListPartnerWebhooksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhooks>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerWebhooks>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerWebhooks>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerWebhooks<TData = Awaited<ReturnType<typeof listPartnerWebhooks>>, TError = ErrorType<unknown>>(
- params?: ListPartnerWebhooksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhooks>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 웹훅 엔드포인트 목록(SCR-025, 비밀 원문 없음)
- */
-
-export function useListPartnerWebhooks<TData = Awaited<ReturnType<typeof listPartnerWebhooks>>, TError = ErrorType<unknown>>(
- params?: ListPartnerWebhooksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhooks>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerWebhooksQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type updatePartnerWebhookResponse200 = {
@@ -8279,57 +4219,7 @@ return orvalFetch<updatePartnerWebhookResponseSuccess>(getUpdatePartnerWebhookUr
 );}
 
 
-
-
-
-export const getUpdatePartnerWebhookMutationKey = () => ['updatePartnerWebhook'] as const;
-
-export const getUpdatePartnerWebhookMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerWebhook>>, TError,UpdatePartnerWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePartnerWebhook>>, TError,UpdatePartnerWebhookMutationVariables, TContext> => {
-
-const mutationKey = getUpdatePartnerWebhookMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePartnerWebhook>>, UpdatePartnerWebhookMutationVariables> = (props) => {
-          const {endpointId,data} = props ?? {};
-
-          return  updatePartnerWebhook(endpointId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdatePartnerWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof updatePartnerWebhook>>>
-    export type UpdatePartnerWebhookMutationBody = BodyType<UpdatePartnerWebhookBody>
-    export type UpdatePartnerWebhookMutationError = ErrorType<ProblemResponse>
-    export type UpdatePartnerWebhookMutationVariables = {endpointId: string;data: BodyType<UpdatePartnerWebhookBody>}
-
-    /**
- * @summary 웹훅 주소·구독 이벤트·켜고 끄기 고치기
- */
-export const useUpdatePartnerWebhook = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerWebhook>>, TError,UpdatePartnerWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updatePartnerWebhook>>,
-        TError,
-        UpdatePartnerWebhookMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdatePartnerWebhookMutationOptions(options), queryClient);
-    }
-    export type createPartnerWebhookSecretRotationResponse201 = {
+export type createPartnerWebhookSecretRotationResponse201 = {
   data: CreatePartnerWebhookSecretRotation201
   status: 201
 }
@@ -8380,57 +4270,7 @@ export const createPartnerWebhookSecretRotation = async (endpointId: string, opt
 );}
 
 
-
-
-
-export const getCreatePartnerWebhookSecretRotationMutationKey = () => ['createPartnerWebhookSecretRotation'] as const;
-
-export const getCreatePartnerWebhookSecretRotationMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhookSecretRotation>>, TError,CreatePartnerWebhookSecretRotationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhookSecretRotation>>, TError,CreatePartnerWebhookSecretRotationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerWebhookSecretRotationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerWebhookSecretRotation>>, CreatePartnerWebhookSecretRotationMutationVariables> = (props) => {
-          const {endpointId} = props ?? {};
-
-          return  createPartnerWebhookSecretRotation(endpointId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerWebhookSecretRotationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerWebhookSecretRotation>>>
-
-    export type CreatePartnerWebhookSecretRotationMutationError = ErrorType<ProblemResponse>
-    export type CreatePartnerWebhookSecretRotationMutationVariables = {endpointId: string}
-
-    /**
- * @summary 웹훅 서명 비밀 재발급(새 비밀은 한 번만, 24시간 두 서명)
- */
-export const useCreatePartnerWebhookSecretRotation = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhookSecretRotation>>, TError,CreatePartnerWebhookSecretRotationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerWebhookSecretRotation>>,
-        TError,
-        CreatePartnerWebhookSecretRotationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerWebhookSecretRotationMutationOptions(options), queryClient);
-    }
-    export type listPartnerWebhookDeliveriesResponse200 = {
+export type listPartnerWebhookDeliveriesResponse200 = {
   data: ListPartnerWebhookDeliveries200
   status: 200
 }
@@ -8478,89 +4318,6 @@ export const listPartnerWebhookDeliveries = async (endpointId: string,
 
   }
 );}
-
-
-
-
-
-export const getListPartnerWebhookDeliveriesQueryKey = (endpointId: string,
-    params?: ListPartnerWebhookDeliveriesParams,) => {
-    return [
-    `/v1/partner/webhooks/${endpointId}/deliveries`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerWebhookDeliveriesQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError = ErrorType<ProblemResponse>>(endpointId: string,
-    params?: ListPartnerWebhookDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerWebhookDeliveriesQueryKey(endpointId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>> = ({ signal }) => listPartnerWebhookDeliveries(endpointId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: endpointId !== null && endpointId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerWebhookDeliveriesQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>>
-export type ListPartnerWebhookDeliveriesQueryError = ErrorType<ProblemResponse>
-
-
-export function useListPartnerWebhookDeliveries<TData = Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError = ErrorType<ProblemResponse>>(
- endpointId: string,
-    params: undefined |  ListPartnerWebhookDeliveriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerWebhookDeliveries<TData = Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError = ErrorType<ProblemResponse>>(
- endpointId: string,
-    params?: ListPartnerWebhookDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerWebhookDeliveries<TData = Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError = ErrorType<ProblemResponse>>(
- endpointId: string,
-    params?: ListPartnerWebhookDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 웹훅 발송 이력(SCR-025 ③: 보낸 이벤트·응답·재시도 횟수·상태)
- */
-
-export function useListPartnerWebhookDeliveries<TData = Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError = ErrorType<ProblemResponse>>(
- endpointId: string,
-    params?: ListPartnerWebhookDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerWebhookDeliveries>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerWebhookDeliveriesQueryOptions(endpointId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerWebhookDeliveryRedeliveryResponse202 = {
@@ -8619,57 +4376,7 @@ export const createPartnerWebhookDeliveryRedelivery = async (deliveryId: string,
 );}
 
 
-
-
-
-export const getCreatePartnerWebhookDeliveryRedeliveryMutationKey = () => ['createPartnerWebhookDeliveryRedelivery'] as const;
-
-export const getCreatePartnerWebhookDeliveryRedeliveryMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhookDeliveryRedelivery>>, TError,CreatePartnerWebhookDeliveryRedeliveryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhookDeliveryRedelivery>>, TError,CreatePartnerWebhookDeliveryRedeliveryMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerWebhookDeliveryRedeliveryMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerWebhookDeliveryRedelivery>>, CreatePartnerWebhookDeliveryRedeliveryMutationVariables> = (props) => {
-          const {deliveryId} = props ?? {};
-
-          return  createPartnerWebhookDeliveryRedelivery(deliveryId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerWebhookDeliveryRedeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerWebhookDeliveryRedelivery>>>
-
-    export type CreatePartnerWebhookDeliveryRedeliveryMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse>
-    export type CreatePartnerWebhookDeliveryRedeliveryMutationVariables = {deliveryId: string}
-
-    /**
- * @summary 웹훅 다시 보내기(같은 webhook-id)
- */
-export const useCreatePartnerWebhookDeliveryRedelivery = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerWebhookDeliveryRedelivery>>, TError,CreatePartnerWebhookDeliveryRedeliveryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerWebhookDeliveryRedelivery>>,
-        TError,
-        CreatePartnerWebhookDeliveryRedeliveryMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerWebhookDeliveryRedeliveryMutationOptions(options), queryClient);
-    }
-    export type listPartnerNotificationsResponse200 = {
+export type listPartnerNotificationsResponse200 = {
   data: PartnerNotificationPage
   status: 200
 }
@@ -8722,83 +4429,6 @@ export const listPartnerNotifications = async (params?: ListPartnerNotifications
 );}
 
 
-
-
-
-export const getListPartnerNotificationsQueryKey = (params?: ListPartnerNotificationsParams,) => {
-    return [
-    `/v1/partner/notifications`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerNotificationsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerNotificationsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerNotifications>>> = ({ signal }) => listPartnerNotifications(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerNotificationsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerNotifications>>>
-export type ListPartnerNotificationsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
-
-
-export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params: undefined |  ListPartnerNotificationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerNotifications>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerNotifications>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerNotifications>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerNotifications>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 파트너 알림함 목록(새것부터)
- */
-
-export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerNotificationsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getPartnerNotificationUnreadCountResponse200 = {
   data: PartnerNotificationUnreadCount
   status: 200
@@ -8838,83 +4468,6 @@ export const getPartnerNotificationUnreadCount = async ( options?: Parameters<ty
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerNotificationUnreadCountQueryKey = () => {
-    return [
-    `/v1/partner/notification-unread-count`
-    ] as const;
-    }
-
-
-export const getGetPartnerNotificationUnreadCountQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerNotificationUnreadCountQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>> = ({ signal }) => getPartnerNotificationUnreadCount({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerNotificationUnreadCountQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>>
-export type GetPartnerNotificationUnreadCountQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 파트너 알림함에서 내가 읽지 않은 수(위 바 배지)
- */
-
-export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerNotificationUnreadCountQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerNotificationReadResponse204 = {
@@ -8963,57 +4516,7 @@ export const createPartnerNotificationRead = async (notificationId: string, opti
 );}
 
 
-
-
-
-export const getCreatePartnerNotificationReadMutationKey = () => ['createPartnerNotificationRead'] as const;
-
-export const getCreatePartnerNotificationReadMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationRead>>, TError,CreatePartnerNotificationReadMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationRead>>, TError,CreatePartnerNotificationReadMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerNotificationReadMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerNotificationRead>>, CreatePartnerNotificationReadMutationVariables> = (props) => {
-          const {notificationId} = props ?? {};
-
-          return  createPartnerNotificationRead(notificationId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerNotificationReadMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerNotificationRead>>>
-
-    export type CreatePartnerNotificationReadMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type CreatePartnerNotificationReadMutationVariables = {notificationId: string}
-
-    /**
- * @summary 파트너 알림 하나 읽음
- */
-export const useCreatePartnerNotificationRead = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationRead>>, TError,CreatePartnerNotificationReadMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerNotificationRead>>,
-        TError,
-        CreatePartnerNotificationReadMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerNotificationReadMutationOptions(options), queryClient);
-    }
-    export type createPartnerNotificationReadAllResponse204 = {
+export type createPartnerNotificationReadAllResponse204 = {
   data: void
   status: 204
 }
@@ -9054,57 +4557,7 @@ export const createPartnerNotificationReadAll = async ( options?: Parameters<typ
 );}
 
 
-
-
-
-export const getCreatePartnerNotificationReadAllMutationKey = () => ['createPartnerNotificationReadAll'] as const;
-
-export const getCreatePartnerNotificationReadAllMutationOptions = <TError = ErrorType<UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, TError,void, TContext> => {
-
-const mutationKey = getCreatePartnerNotificationReadAllMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, void> = () => {
-
-
-          return  createPartnerNotificationReadAll(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerNotificationReadAllMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>>
-
-    export type CreatePartnerNotificationReadAllMutationError = ErrorType<UnauthorizedResponse>
-
-
-    /**
- * @summary 파트너 알림 모두 읽음
- */
-export const useCreatePartnerNotificationReadAll = <TError = ErrorType<UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerNotificationReadAll>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerNotificationReadAllMutationOptions(options), queryClient);
-    }
-    export type getPartnerEventLiveSnapshotResponse200 = {
+export type getPartnerEventLiveSnapshotResponse200 = {
   data: LiveSnapshot
   status: 200
 }
@@ -9143,83 +4596,6 @@ export const getPartnerEventLiveSnapshot = async (eventId: string, options?: Par
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerEventLiveSnapshotQueryKey = (eventId: string,) => {
-    return [
-    `/v1/partner/events/${eventId}/live-snapshot`
-    ] as const;
-    }
-
-
-export const getGetPartnerEventLiveSnapshotQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError = ErrorType<ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerEventLiveSnapshotQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>> = ({ signal }) => getPartnerEventLiveSnapshot(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerEventLiveSnapshotQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>>
-export type GetPartnerEventLiveSnapshotQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetPartnerEventLiveSnapshot<TData = Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventLiveSnapshot<TData = Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventLiveSnapshot<TData = Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 실시간 판매 현황(1분 지연 집계의 전체 상태, 1분마다 조회, 개인정보·봇 정보 제외)
- */
-
-export function useGetPartnerEventLiveSnapshot<TData = Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventLiveSnapshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerEventLiveSnapshotQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getPartnerEventFraudReportResponse200 = {
@@ -9266,83 +4642,6 @@ export const getPartnerEventFraudReport = async (eventId: string, options?: Para
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerEventFraudReportQueryKey = (eventId: string,) => {
-    return [
-    `/v1/partner/events/${eventId}/fraud-report`
-    ] as const;
-    }
-
-
-export const getGetPartnerEventFraudReportQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError = ErrorType<ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerEventFraudReportQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerEventFraudReport>>> = ({ signal }) => getPartnerEventFraudReport(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerEventFraudReportQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerEventFraudReport>>>
-export type GetPartnerEventFraudReportQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetPartnerEventFraudReport<TData = Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventFraudReport>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventFraudReport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventFraudReport<TData = Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerEventFraudReport>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerEventFraudReport>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerEventFraudReport<TData = Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 부정 예매 조치 집계(기획사 보고, SCR-027 '부정 예매 조치' 탭)
- */
-
-export function useGetPartnerEventFraudReport<TData = Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerEventFraudReport>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerEventFraudReportQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createPartnerEventAttendeeExportResponse200 = {
@@ -9411,57 +4710,7 @@ return orvalFetch<createPartnerEventAttendeeExportResponseSuccess>(getCreatePart
 );}
 
 
-
-
-
-export const getCreatePartnerEventAttendeeExportMutationKey = () => ['createPartnerEventAttendeeExport'] as const;
-
-export const getCreatePartnerEventAttendeeExportMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventAttendeeExport>>, TError,CreatePartnerEventAttendeeExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventAttendeeExport>>, TError,CreatePartnerEventAttendeeExportMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerEventAttendeeExportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerEventAttendeeExport>>, CreatePartnerEventAttendeeExportMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createPartnerEventAttendeeExport(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerEventAttendeeExportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerEventAttendeeExport>>>
-    export type CreatePartnerEventAttendeeExportMutationBody = BodyType<CreatePartnerEventAttendeeExportBody> | undefined
-    export type CreatePartnerEventAttendeeExportMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type CreatePartnerEventAttendeeExportMutationVariables = {eventId: string;data?: BodyType<CreatePartnerEventAttendeeExportBody>}
-
-    /**
- * @summary 예매자 명단 내보내기(사유 필수, 건수·사유 접속기록, 동의 범위 항목만, 스트리밍)
- */
-export const useCreatePartnerEventAttendeeExport = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventAttendeeExport>>, TError,CreatePartnerEventAttendeeExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerEventAttendeeExport>>,
-        TError,
-        CreatePartnerEventAttendeeExportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerEventAttendeeExportMutationOptions(options), queryClient);
-    }
-    export type listPartnerEventAttendeeExportsResponse200 = {
+export type listPartnerEventAttendeeExportsResponse200 = {
   data: AttendeeExportPage
   status: 200
 }
@@ -9516,89 +4765,6 @@ export const listPartnerEventAttendeeExports = async (eventId: string,
 );}
 
 
-
-
-
-export const getListPartnerEventAttendeeExportsQueryKey = (eventId: string,
-    params?: ListPartnerEventAttendeeExportsParams,) => {
-    return [
-    `/v1/partner/events/${eventId}/attendee-exports`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerEventAttendeeExportsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError = ErrorType<ProblemResponse>>(eventId: string,
-    params?: ListPartnerEventAttendeeExportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerEventAttendeeExportsQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>> = ({ signal }) => listPartnerEventAttendeeExports(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerEventAttendeeExportsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>>
-export type ListPartnerEventAttendeeExportsQueryError = ErrorType<ProblemResponse>
-
-
-export function useListPartnerEventAttendeeExports<TData = Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params: undefined |  ListPartnerEventAttendeeExportsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventAttendeeExports<TData = Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: ListPartnerEventAttendeeExportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventAttendeeExports<TData = Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: ListPartnerEventAttendeeExportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 예매자 명단 다운로드 이력(일시·내려받은 사람·사유·건수·형식·결과)
- */
-
-export function useListPartnerEventAttendeeExports<TData = Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError = ErrorType<ProblemResponse>>(
- eventId: string,
-    params?: ListPartnerEventAttendeeExportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendeeExports>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerEventAttendeeExportsQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getPartnerTodoSummaryResponse200 = {
   data: PartnerTodoSummary
   status: 200
@@ -9638,83 +4804,6 @@ export const getPartnerTodoSummary = async ( options?: Parameters<typeof orvalFe
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerTodoSummaryQueryKey = () => {
-    return [
-    `/v1/partner/todo-summary`
-    ] as const;
-    }
-
-
-export const getGetPartnerTodoSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerTodoSummaryQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerTodoSummary>>> = ({ signal }) => getPartnerTodoSummary({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerTodoSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerTodoSummary>>>
-export type GetPartnerTodoSummaryQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useGetPartnerTodoSummary<TData = Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError = ErrorType<UnauthorizedResponse>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerTodoSummary>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerTodoSummary>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerTodoSummary<TData = Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerTodoSummary>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerTodoSummary>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerTodoSummary<TData = Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 파트너 홈 할 일 카드(SCR-062: 반려된 판매 승인, 정산 이의 기한, 미처리 이상 표시, 수락 안 한 스태프 초대)
- */
-
-export function useGetPartnerTodoSummary<TData = Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerTodoSummary>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerTodoSummaryQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getPartnerProductionResponse200 = {
@@ -9761,83 +4850,6 @@ export const getPartnerProduction = async (productionId: string, options?: Param
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerProductionQueryKey = (productionId: string,) => {
-    return [
-    `/v1/partner/productions/${productionId}`
-    ] as const;
-    }
-
-
-export const getGetPartnerProductionQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerProduction>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduction>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerProductionQueryKey(productionId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerProduction>>> = ({ signal }) => getPartnerProduction(productionId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productionId !== null && productionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduction>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerProductionQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerProduction>>>
-export type GetPartnerProductionQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerProduction<TData = Awaited<ReturnType<typeof getPartnerProduction>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduction>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProduction>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProduction>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProduction<TData = Awaited<ReturnType<typeof getPartnerProduction>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduction>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerProduction>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerProduction>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerProduction<TData = Awaited<ReturnType<typeof getPartnerProduction>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduction>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 공연 개요와 등록 정보(SCR-063 회차 허브, SCR-021 다시 열기)
- */
-
-export function useGetPartnerProduction<TData = Awaited<ReturnType<typeof getPartnerProduction>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- productionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerProduction>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerProductionQueryOptions(productionId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type updatePartnerProductionResponse200 = {
@@ -9916,57 +4928,7 @@ return orvalFetch<updatePartnerProductionResponseSuccess>(getUpdatePartnerProduc
 );}
 
 
-
-
-
-export const getUpdatePartnerProductionMutationKey = () => ['updatePartnerProduction'] as const;
-
-export const getUpdatePartnerProductionMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProduction>>, TError,UpdatePartnerProductionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProduction>>, TError,UpdatePartnerProductionMutationVariables, TContext> => {
-
-const mutationKey = getUpdatePartnerProductionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePartnerProduction>>, UpdatePartnerProductionMutationVariables> = (props) => {
-          const {productionId,data} = props ?? {};
-
-          return  updatePartnerProduction(productionId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdatePartnerProductionMutationResult = NonNullable<Awaited<ReturnType<typeof updatePartnerProduction>>>
-    export type UpdatePartnerProductionMutationBody = BodyType<PartnerProductionUpdate>
-    export type UpdatePartnerProductionMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type UpdatePartnerProductionMutationVariables = {productionId: string;data: BodyType<PartnerProductionUpdate>}
-
-    /**
- * @summary 공연 등록 정보 임시저장·수정(SCR-021 1단계 칸)
- */
-export const useUpdatePartnerProduction = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerProduction>>, TError,UpdatePartnerProductionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updatePartnerProduction>>,
-        TError,
-        UpdatePartnerProductionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdatePartnerProductionMutationOptions(options), queryClient);
-    }
-    export type updatePartnerEventResponse200 = {
+export type updatePartnerEventResponse200 = {
   data: PartnerEventUpdated
   status: 200
 }
@@ -10052,57 +5014,7 @@ return orvalFetch<updatePartnerEventResponseSuccess>(getUpdatePartnerEventUrl(ev
 );}
 
 
-
-
-
-export const getUpdatePartnerEventMutationKey = () => ['updatePartnerEvent'] as const;
-
-export const getUpdatePartnerEventMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerEvent>>, TError,UpdatePartnerEventMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePartnerEvent>>, TError,UpdatePartnerEventMutationVariables, TContext> => {
-
-const mutationKey = getUpdatePartnerEventMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePartnerEvent>>, UpdatePartnerEventMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  updatePartnerEvent(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdatePartnerEventMutationResult = NonNullable<Awaited<ReturnType<typeof updatePartnerEvent>>>
-    export type UpdatePartnerEventMutationBody = BodyType<PartnerEventUpdate>
-    export type UpdatePartnerEventMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type UpdatePartnerEventMutationVariables = {eventId: string;data: BodyType<PartnerEventUpdate>}
-
-    /**
- * @summary 회차 일정·정렬·배정·1인 한도 임시저장·수정(SCR-021 2·4단계)
- */
-export const useUpdatePartnerEvent = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePartnerEvent>>, TError,UpdatePartnerEventMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updatePartnerEvent>>,
-        TError,
-        UpdatePartnerEventMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdatePartnerEventMutationOptions(options), queryClient);
-    }
-    export type listPartnerMerchOrderStatsResponse200 = {
+export type listPartnerMerchOrderStatsResponse200 = {
   data: PartnerMerchOrderStatsPage
   status: 200
 }
@@ -10155,83 +5067,6 @@ export const listPartnerMerchOrderStats = async (params?: ListPartnerMerchOrderS
 );}
 
 
-
-
-
-export const getListPartnerMerchOrderStatsQueryKey = (params?: ListPartnerMerchOrderStatsParams,) => {
-    return [
-    `/v1/partner/merch-order-stats`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerMerchOrderStatsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params?: ListPartnerMerchOrderStatsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerMerchOrderStatsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>> = ({ signal }) => listPartnerMerchOrderStats(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerMerchOrderStatsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>>
-export type ListPartnerMerchOrderStatsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
-
-
-export function useListPartnerMerchOrderStats<TData = Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params: undefined |  ListPartnerMerchOrderStatsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerMerchOrderStats>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerMerchOrderStats>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerMerchOrderStats<TData = Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params?: ListPartnerMerchOrderStatsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerMerchOrderStats>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerMerchOrderStats>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerMerchOrderStats<TData = Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params?: ListPartnerMerchOrderStatsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 굿즈 주문 현황 집계(SCR-023: 타일·상품별 표·일자별 주문, 개인정보 없음)
- */
-
-export function useListPartnerMerchOrderStats<TData = Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
- params?: ListPartnerMerchOrderStatsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderStats>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerMerchOrderStatsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type listPartnerMerchOrderItemsResponse200 = {
   data: PartnerMerchOrderItemPage
   status: 200
@@ -10278,83 +5113,6 @@ export const listPartnerMerchOrderItems = async (params?: ListPartnerMerchOrderI
 
   }
 );}
-
-
-
-
-
-export const getListPartnerMerchOrderItemsQueryKey = (params?: ListPartnerMerchOrderItemsParams,) => {
-    return [
-    `/v1/partner/merch-order-items`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerMerchOrderItemsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError = ErrorType<UnauthorizedResponse>>(params?: ListPartnerMerchOrderItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerMerchOrderItemsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>> = ({ signal }) => listPartnerMerchOrderItems(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerMerchOrderItemsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>>
-export type ListPartnerMerchOrderItemsQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useListPartnerMerchOrderItems<TData = Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError = ErrorType<UnauthorizedResponse>>(
- params: undefined |  ListPartnerMerchOrderItemsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerMerchOrderItems>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerMerchOrderItems>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerMerchOrderItems<TData = Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerMerchOrderItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerMerchOrderItems>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerMerchOrderItems>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerMerchOrderItems<TData = Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerMerchOrderItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 배송·반품 처리 목록(SCR-023, 주문 항목 단위, 받는 분은 가린 값만)
- */
-
-export function useListPartnerMerchOrderItems<TData = Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListPartnerMerchOrderItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerMerchOrderItems>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerMerchOrderItemsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getPartnerMerchOrderDeliveryResponse200 = {
@@ -10406,83 +5164,6 @@ export const getPartnerMerchOrderDelivery = async (orderId: string, options?: Pa
 
   }
 );}
-
-
-
-
-
-export const getGetPartnerMerchOrderDeliveryQueryKey = (orderId: string,) => {
-    return [
-    `/v1/partner/merch-orders/${orderId}/delivery`
-    ] as const;
-    }
-
-
-export const getGetPartnerMerchOrderDeliveryQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetPartnerMerchOrderDeliveryQueryKey(orderId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>> = ({ signal }) => getPartnerMerchOrderDelivery(orderId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetPartnerMerchOrderDeliveryQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>>
-export type GetPartnerMerchOrderDeliveryQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetPartnerMerchOrderDelivery<TData = Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerMerchOrderDelivery<TData = Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>,
-          TError,
-          Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetPartnerMerchOrderDelivery<TData = Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 주문별 배송지 보기(받는 분 이름·연락처·주소, 제3자 제공 동의 범위)
- */
-
-export function useGetPartnerMerchOrderDelivery<TData = Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerMerchOrderDelivery>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetPartnerMerchOrderDeliveryQueryOptions(orderId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type putPartnerMerchOrderItemShipmentResponse200 = {
@@ -10561,57 +5242,7 @@ return orvalFetch<putPartnerMerchOrderItemShipmentResponseSuccess>(getPutPartner
 );}
 
 
-
-
-
-export const getPutPartnerMerchOrderItemShipmentMutationKey = () => ['putPartnerMerchOrderItemShipment'] as const;
-
-export const getPutPartnerMerchOrderItemShipmentMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerMerchOrderItemShipment>>, TError,PutPartnerMerchOrderItemShipmentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putPartnerMerchOrderItemShipment>>, TError,PutPartnerMerchOrderItemShipmentMutationVariables, TContext> => {
-
-const mutationKey = getPutPartnerMerchOrderItemShipmentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putPartnerMerchOrderItemShipment>>, PutPartnerMerchOrderItemShipmentMutationVariables> = (props) => {
-          const {itemId,data} = props ?? {};
-
-          return  putPartnerMerchOrderItemShipment(itemId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutPartnerMerchOrderItemShipmentMutationResult = NonNullable<Awaited<ReturnType<typeof putPartnerMerchOrderItemShipment>>>
-    export type PutPartnerMerchOrderItemShipmentMutationBody = BodyType<PartnerMerchShipmentInput>
-    export type PutPartnerMerchOrderItemShipmentMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type PutPartnerMerchOrderItemShipmentMutationVariables = {itemId: string;data: BodyType<PartnerMerchShipmentInput>}
-
-    /**
- * @summary 송장 등록·고치기(한 건)
- */
-export const usePutPartnerMerchOrderItemShipment = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putPartnerMerchOrderItemShipment>>, TError,PutPartnerMerchOrderItemShipmentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putPartnerMerchOrderItemShipment>>,
-        TError,
-        PutPartnerMerchOrderItemShipmentMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutPartnerMerchOrderItemShipmentMutationOptions(options), queryClient);
-    }
-    export type createPartnerMerchShipmentImportResponse200 = {
+export type createPartnerMerchShipmentImportResponse200 = {
   data: PartnerMerchShipmentImportResult
   status: 200
 }
@@ -10674,57 +5305,7 @@ formData.append(`file`, createPartnerMerchShipmentImportBody.file);
 );}
 
 
-
-
-
-export const getCreatePartnerMerchShipmentImportMutationKey = () => ['createPartnerMerchShipmentImport'] as const;
-
-export const getCreatePartnerMerchShipmentImportMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchShipmentImport>>, TError,CreatePartnerMerchShipmentImportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchShipmentImport>>, TError,CreatePartnerMerchShipmentImportMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerMerchShipmentImportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerMerchShipmentImport>>, CreatePartnerMerchShipmentImportMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerMerchShipmentImport(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerMerchShipmentImportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerMerchShipmentImport>>>
-    export type CreatePartnerMerchShipmentImportMutationBody = BodyType<CreatePartnerMerchShipmentImportBody>
-    export type CreatePartnerMerchShipmentImportMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
-    export type CreatePartnerMerchShipmentImportMutationVariables = {data: BodyType<CreatePartnerMerchShipmentImportBody>}
-
-    /**
- * @summary 송장 CSV 묶음 등록(행별 결과)
- */
-export const useCreatePartnerMerchShipmentImport = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchShipmentImport>>, TError,CreatePartnerMerchShipmentImportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerMerchShipmentImport>>,
-        TError,
-        CreatePartnerMerchShipmentImportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerMerchShipmentImportMutationOptions(options), queryClient);
-    }
-    export type createPartnerMerchOrderItemArrivalConfirmationResponse200 = {
+export type createPartnerMerchOrderItemArrivalConfirmationResponse200 = {
   data: PartnerMerchItemState
   status: 200
 }
@@ -10785,57 +5366,7 @@ export const createPartnerMerchOrderItemArrivalConfirmation = async (itemId: str
 );}
 
 
-
-
-
-export const getCreatePartnerMerchOrderItemArrivalConfirmationMutationKey = () => ['createPartnerMerchOrderItemArrivalConfirmation'] as const;
-
-export const getCreatePartnerMerchOrderItemArrivalConfirmationMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalConfirmation>>, TError,CreatePartnerMerchOrderItemArrivalConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalConfirmation>>, TError,CreatePartnerMerchOrderItemArrivalConfirmationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerMerchOrderItemArrivalConfirmationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalConfirmation>>, CreatePartnerMerchOrderItemArrivalConfirmationMutationVariables> = (props) => {
-          const {itemId} = props ?? {};
-
-          return  createPartnerMerchOrderItemArrivalConfirmation(itemId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerMerchOrderItemArrivalConfirmationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalConfirmation>>>
-
-    export type CreatePartnerMerchOrderItemArrivalConfirmationMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
-    export type CreatePartnerMerchOrderItemArrivalConfirmationMutationVariables = {itemId: string}
-
-    /**
- * @summary 반품 도착 확인(RETURN_REQUESTED → RETURN_RECEIVED)
- */
-export const useCreatePartnerMerchOrderItemArrivalConfirmation = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalConfirmation>>, TError,CreatePartnerMerchOrderItemArrivalConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalConfirmation>>,
-        TError,
-        CreatePartnerMerchOrderItemArrivalConfirmationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerMerchOrderItemArrivalConfirmationMutationOptions(options), queryClient);
-    }
-    export type createPartnerMerchOrderItemArrivalRejectionResponse200 = {
+export type createPartnerMerchOrderItemArrivalRejectionResponse200 = {
   data: PartnerMerchItemState
   status: 200
 }
@@ -10911,57 +5442,7 @@ return orvalFetch<createPartnerMerchOrderItemArrivalRejectionResponseSuccess>(ge
 );}
 
 
-
-
-
-export const getCreatePartnerMerchOrderItemArrivalRejectionMutationKey = () => ['createPartnerMerchOrderItemArrivalRejection'] as const;
-
-export const getCreatePartnerMerchOrderItemArrivalRejectionMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalRejection>>, TError,CreatePartnerMerchOrderItemArrivalRejectionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalRejection>>, TError,CreatePartnerMerchOrderItemArrivalRejectionMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerMerchOrderItemArrivalRejectionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalRejection>>, CreatePartnerMerchOrderItemArrivalRejectionMutationVariables> = (props) => {
-          const {itemId,data} = props ?? {};
-
-          return  createPartnerMerchOrderItemArrivalRejection(itemId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerMerchOrderItemArrivalRejectionMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalRejection>>>
-    export type CreatePartnerMerchOrderItemArrivalRejectionMutationBody = BodyType<PartnerMerchReturnRejection>
-    export type CreatePartnerMerchOrderItemArrivalRejectionMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
-    export type CreatePartnerMerchOrderItemArrivalRejectionMutationVariables = {itemId: string;data: BodyType<PartnerMerchReturnRejection>}
-
-    /**
- * @summary 반품 거절(전자상거래법 §17②1·2호 사유와 근거, CS 분쟁 접수로 넘어감)
- */
-export const useCreatePartnerMerchOrderItemArrivalRejection = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalRejection>>, TError,CreatePartnerMerchOrderItemArrivalRejectionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerMerchOrderItemArrivalRejection>>,
-        TError,
-        CreatePartnerMerchOrderItemArrivalRejectionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerMerchOrderItemArrivalRejectionMutationOptions(options), queryClient);
-    }
-    export type createPartnerMerchPickupResponse200 = {
+export type createPartnerMerchPickupResponse200 = {
   data: PartnerMerchPickupResult
   status: 200
 }
@@ -11036,57 +5517,7 @@ return orvalFetch<createPartnerMerchPickupResponseSuccess>(getCreatePartnerMerch
 );}
 
 
-
-
-
-export const getCreatePartnerMerchPickupMutationKey = () => ['createPartnerMerchPickup'] as const;
-
-export const getCreatePartnerMerchPickupMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchPickup>>, TError,CreatePartnerMerchPickupMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchPickup>>, TError,CreatePartnerMerchPickupMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerMerchPickupMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerMerchPickup>>, CreatePartnerMerchPickupMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerMerchPickup(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerMerchPickupMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerMerchPickup>>>
-    export type CreatePartnerMerchPickupMutationBody = BodyType<PartnerMerchPickupCreate>
-    export type CreatePartnerMerchPickupMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
-    export type CreatePartnerMerchPickupMutationVariables = {data: BodyType<PartnerMerchPickupCreate>}
-
-    /**
- * @summary 현장 수령 확인(교환권 QR, 판매자에게 개인정보 없음)
- */
-export const useCreatePartnerMerchPickup = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchPickup>>, TError,CreatePartnerMerchPickupMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerMerchPickup>>,
-        TError,
-        CreatePartnerMerchPickupMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerMerchPickupMutationOptions(options), queryClient);
-    }
-    export type createPartnerMerchDeliveryExportResponse200 = {
+export type createPartnerMerchDeliveryExportResponse200 = {
   data: void
   status: 200
 }
@@ -11146,57 +5577,7 @@ return orvalFetch<createPartnerMerchDeliveryExportResponseSuccess>(getCreatePart
 );}
 
 
-
-
-
-export const getCreatePartnerMerchDeliveryExportMutationKey = () => ['createPartnerMerchDeliveryExport'] as const;
-
-export const getCreatePartnerMerchDeliveryExportMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchDeliveryExport>>, TError,CreatePartnerMerchDeliveryExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchDeliveryExport>>, TError,CreatePartnerMerchDeliveryExportMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerMerchDeliveryExportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerMerchDeliveryExport>>, CreatePartnerMerchDeliveryExportMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerMerchDeliveryExport(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerMerchDeliveryExportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerMerchDeliveryExport>>>
-    export type CreatePartnerMerchDeliveryExportMutationBody = BodyType<PartnerMerchDeliveryExportCreate>
-    export type CreatePartnerMerchDeliveryExportMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type CreatePartnerMerchDeliveryExportMutationVariables = {data: BodyType<PartnerMerchDeliveryExportCreate>}
-
-    /**
- * @summary 배송 명단 내려받기(사유 필수, 건수·사유 접속기록, 동의 범위 항목만, 스트리밍)
- */
-export const useCreatePartnerMerchDeliveryExport = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerMerchDeliveryExport>>, TError,CreatePartnerMerchDeliveryExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerMerchDeliveryExport>>,
-        TError,
-        CreatePartnerMerchDeliveryExportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerMerchDeliveryExportMutationOptions(options), queryClient);
-    }
-    export type listPartnerEventAttendeesResponse200 = {
+export type listPartnerEventAttendeesResponse200 = {
   data: PartnerAttendeePage
   status: 200
 }
@@ -11266,89 +5647,6 @@ export const listPartnerEventAttendees = async (eventId: string,
 );}
 
 
-
-
-
-export const getListPartnerEventAttendeesQueryKey = (eventId: string,
-    params?: ListPartnerEventAttendeesParams,) => {
-    return [
-    `/v1/partner/events/${eventId}/attendees`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListPartnerEventAttendeesQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(eventId: string,
-    params?: ListPartnerEventAttendeesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListPartnerEventAttendeesQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerEventAttendees>>> = ({ signal }) => listPartnerEventAttendees(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListPartnerEventAttendeesQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerEventAttendees>>>
-export type ListPartnerEventAttendeesQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-
-
-export function useListPartnerEventAttendees<TData = Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params: undefined |  ListPartnerEventAttendeesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventAttendees>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventAttendees>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventAttendees<TData = Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListPartnerEventAttendeesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listPartnerEventAttendees>>,
-          TError,
-          Awaited<ReturnType<typeof listPartnerEventAttendees>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListPartnerEventAttendees<TData = Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListPartnerEventAttendeesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 예매자 명단 보기(SCR-027, 가린 값, 동의 범위 항목만)
- */
-
-export function useListPartnerEventAttendees<TData = Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: ListPartnerEventAttendeesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerEventAttendees>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListPartnerEventAttendeesQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type createPartnerEventSettlementExportResponse200 = {
   data: void
   status: 200
@@ -11410,57 +5708,7 @@ return orvalFetch<createPartnerEventSettlementExportResponseSuccess>(getCreatePa
 );}
 
 
-
-
-
-export const getCreatePartnerEventSettlementExportMutationKey = () => ['createPartnerEventSettlementExport'] as const;
-
-export const getCreatePartnerEventSettlementExportMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventSettlementExport>>, TError,CreatePartnerEventSettlementExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventSettlementExport>>, TError,CreatePartnerEventSettlementExportMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerEventSettlementExportMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerEventSettlementExport>>, CreatePartnerEventSettlementExportMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createPartnerEventSettlementExport(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerEventSettlementExportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerEventSettlementExport>>>
-    export type CreatePartnerEventSettlementExportMutationBody = BodyType<PartnerSettlementExportCreate>
-    export type CreatePartnerEventSettlementExportMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
-    export type CreatePartnerEventSettlementExportMutationVariables = {eventId: string;data: BodyType<PartnerSettlementExportCreate>}
-
-    /**
- * @summary 회차 정산 리포트 내보내기(CSV·XLSX·PDF, 스트리밍)
- */
-export const useCreatePartnerEventSettlementExport = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerEventSettlementExport>>, TError,CreatePartnerEventSettlementExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerEventSettlementExport>>,
-        TError,
-        CreatePartnerEventSettlementExportMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerEventSettlementExportMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationAcceptanceResponse201 = {
+export type createPartnerAuthInvitationAcceptanceResponse201 = {
   data: AdminInvitationAcceptance
   status: 201
 }
@@ -11530,57 +5778,7 @@ return orvalFetch<createPartnerAuthInvitationAcceptanceResponseSuccess>(getCreat
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationAcceptanceMutationKey = () => ['createPartnerAuthInvitationAcceptance'] as const;
-
-export const getCreatePartnerAuthInvitationAcceptanceMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationAcceptance>>, TError,CreatePartnerAuthInvitationAcceptanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationAcceptance>>, TError,CreatePartnerAuthInvitationAcceptanceMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationAcceptanceMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationAcceptance>>, CreatePartnerAuthInvitationAcceptanceMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationAcceptance(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationAcceptanceMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationAcceptance>>>
-    export type CreatePartnerAuthInvitationAcceptanceMutationBody = BodyType<AdminInvitationAcceptanceCreate>
-    export type CreatePartnerAuthInvitationAcceptanceMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationAcceptanceMutationVariables = {data: BodyType<AdminInvitationAcceptanceCreate>}
-
-    /**
- * @summary 초대 수락 시작(초대 링크 토큰 확인, 다음 단계 토큰 받기)
- */
-export const useCreatePartnerAuthInvitationAcceptance = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationAcceptance>>, TError,CreatePartnerAuthInvitationAcceptanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationAcceptance>>,
-        TError,
-        CreatePartnerAuthInvitationAcceptanceMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationAcceptanceMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationPasswordResponse200 = {
+export type createPartnerAuthInvitationPasswordResponse200 = {
   data: AdminInvitationProgress
   status: 200
 }
@@ -11655,57 +5853,7 @@ return orvalFetch<createPartnerAuthInvitationPasswordResponseSuccess>(getCreateP
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationPasswordMutationKey = () => ['createPartnerAuthInvitationPassword'] as const;
-
-export const getCreatePartnerAuthInvitationPasswordMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPassword>>, TError,CreatePartnerAuthInvitationPasswordMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPassword>>, TError,CreatePartnerAuthInvitationPasswordMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationPasswordMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationPassword>>, CreatePartnerAuthInvitationPasswordMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationPassword(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationPassword>>>
-    export type CreatePartnerAuthInvitationPasswordMutationBody = BodyType<AdminInvitationPasswordCreate>
-    export type CreatePartnerAuthInvitationPasswordMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationPasswordMutationVariables = {data: BodyType<AdminInvitationPasswordCreate>}
-
-    /**
- * @summary 초대 수락: 비밀번호 만들기
- */
-export const useCreatePartnerAuthInvitationPassword = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPassword>>, TError,CreatePartnerAuthInvitationPasswordMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationPassword>>,
-        TError,
-        CreatePartnerAuthInvitationPasswordMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationPasswordMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationTotpEnrollmentResponse201 = {
+export type createPartnerAuthInvitationTotpEnrollmentResponse201 = {
   data: AdminInvitationTotpEnrollment
   status: 201
 }
@@ -11780,57 +5928,7 @@ return orvalFetch<createPartnerAuthInvitationTotpEnrollmentResponseSuccess>(getC
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationTotpEnrollmentMutationKey = () => ['createPartnerAuthInvitationTotpEnrollment'] as const;
-
-export const getCreatePartnerAuthInvitationTotpEnrollmentMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpEnrollment>>, TError,CreatePartnerAuthInvitationTotpEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpEnrollment>>, TError,CreatePartnerAuthInvitationTotpEnrollmentMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationTotpEnrollmentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpEnrollment>>, CreatePartnerAuthInvitationTotpEnrollmentMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationTotpEnrollment(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationTotpEnrollmentMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpEnrollment>>>
-    export type CreatePartnerAuthInvitationTotpEnrollmentMutationBody = BodyType<AdminInvitationStepBody>
-    export type CreatePartnerAuthInvitationTotpEnrollmentMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationTotpEnrollmentMutationVariables = {data: BodyType<AdminInvitationStepBody>}
-
-    /**
- * @summary 초대 수락: 인증 앱 등록 시작(otpauth 주소)
- */
-export const useCreatePartnerAuthInvitationTotpEnrollment = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpEnrollment>>, TError,CreatePartnerAuthInvitationTotpEnrollmentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationTotpEnrollment>>,
-        TError,
-        CreatePartnerAuthInvitationTotpEnrollmentMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationTotpEnrollmentMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationTotpConfirmationResponse200 = {
+export type createPartnerAuthInvitationTotpConfirmationResponse200 = {
   data: AdminInvitationTotpConfirmed
   status: 200
 }
@@ -11910,57 +6008,7 @@ return orvalFetch<createPartnerAuthInvitationTotpConfirmationResponseSuccess>(ge
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationTotpConfirmationMutationKey = () => ['createPartnerAuthInvitationTotpConfirmation'] as const;
-
-export const getCreatePartnerAuthInvitationTotpConfirmationMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpConfirmation>>, TError,CreatePartnerAuthInvitationTotpConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpConfirmation>>, TError,CreatePartnerAuthInvitationTotpConfirmationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationTotpConfirmationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpConfirmation>>, CreatePartnerAuthInvitationTotpConfirmationMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationTotpConfirmation(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationTotpConfirmationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpConfirmation>>>
-    export type CreatePartnerAuthInvitationTotpConfirmationMutationBody = BodyType<AdminInvitationTotpConfirmationCreate>
-    export type CreatePartnerAuthInvitationTotpConfirmationMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationTotpConfirmationMutationVariables = {data: BodyType<AdminInvitationTotpConfirmationCreate>}
-
-    /**
- * @summary 초대 수락: 인증 앱 코드 확인(복구 코드는 이 응답에서 한 번만)
- */
-export const useCreatePartnerAuthInvitationTotpConfirmation = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationTotpConfirmation>>, TError,CreatePartnerAuthInvitationTotpConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationTotpConfirmation>>,
-        TError,
-        CreatePartnerAuthInvitationTotpConfirmationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationTotpConfirmationMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationPasskeyRegistrationResponse201 = {
+export type createPartnerAuthInvitationPasskeyRegistrationResponse201 = {
   data: AdminPasskeyRegistration
   status: 201
 }
@@ -12035,57 +6083,7 @@ return orvalFetch<createPartnerAuthInvitationPasskeyRegistrationResponseSuccess>
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationPasskeyRegistrationMutationKey = () => ['createPartnerAuthInvitationPasskeyRegistration'] as const;
-
-export const getCreatePartnerAuthInvitationPasskeyRegistrationMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskeyRegistration>>, TError,CreatePartnerAuthInvitationPasskeyRegistrationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskeyRegistration>>, TError,CreatePartnerAuthInvitationPasskeyRegistrationMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationPasskeyRegistrationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskeyRegistration>>, CreatePartnerAuthInvitationPasskeyRegistrationMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationPasskeyRegistration(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationPasskeyRegistrationMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskeyRegistration>>>
-    export type CreatePartnerAuthInvitationPasskeyRegistrationMutationBody = BodyType<AdminInvitationStepBody>
-    export type CreatePartnerAuthInvitationPasskeyRegistrationMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationPasskeyRegistrationMutationVariables = {data: BodyType<AdminInvitationStepBody>}
-
-    /**
- * @summary 초대 수락: 패스키 등록 시작(등록 옵션)
- */
-export const useCreatePartnerAuthInvitationPasskeyRegistration = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskeyRegistration>>, TError,CreatePartnerAuthInvitationPasskeyRegistrationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationPasskeyRegistration>>,
-        TError,
-        CreatePartnerAuthInvitationPasskeyRegistrationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationPasskeyRegistrationMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationPasskeyResponse201 = {
+export type createPartnerAuthInvitationPasskeyResponse201 = {
   data: AdminPasskey
   status: 201
 }
@@ -12165,57 +6163,7 @@ return orvalFetch<createPartnerAuthInvitationPasskeyResponseSuccess>(getCreatePa
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationPasskeyMutationKey = () => ['createPartnerAuthInvitationPasskey'] as const;
-
-export const getCreatePartnerAuthInvitationPasskeyMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskey>>, TError,CreatePartnerAuthInvitationPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskey>>, TError,CreatePartnerAuthInvitationPasskeyMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationPasskeyMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskey>>, CreatePartnerAuthInvitationPasskeyMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationPasskey(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationPasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskey>>>
-    export type CreatePartnerAuthInvitationPasskeyMutationBody = BodyType<AdminInvitationPasskeyCreate>
-    export type CreatePartnerAuthInvitationPasskeyMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationPasskeyMutationVariables = {data: BodyType<AdminInvitationPasskeyCreate>}
-
-    /**
- * @summary 초대 수락: 패스키 등록 마치기(브라우저가 만든 자격 확인)
- */
-export const useCreatePartnerAuthInvitationPasskey = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationPasskey>>, TError,CreatePartnerAuthInvitationPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationPasskey>>,
-        TError,
-        CreatePartnerAuthInvitationPasskeyMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationPasskeyMutationOptions(options), queryClient);
-    }
-    export type createPartnerAuthInvitationCompletionResponse204 = {
+export type createPartnerAuthInvitationCompletionResponse204 = {
   data: void
   status: 204
 }
@@ -12290,53 +6238,3 @@ return orvalFetch<createPartnerAuthInvitationCompletionResponseSuccess>(getCreat
 );}
 
 
-
-
-
-export const getCreatePartnerAuthInvitationCompletionMutationKey = () => ['createPartnerAuthInvitationCompletion'] as const;
-
-export const getCreatePartnerAuthInvitationCompletionMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationCompletion>>, TError,CreatePartnerAuthInvitationCompletionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationCompletion>>, TError,CreatePartnerAuthInvitationCompletionMutationVariables, TContext> => {
-
-const mutationKey = getCreatePartnerAuthInvitationCompletionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerAuthInvitationCompletion>>, CreatePartnerAuthInvitationCompletionMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createPartnerAuthInvitationCompletion(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreatePartnerAuthInvitationCompletionMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerAuthInvitationCompletion>>>
-    export type CreatePartnerAuthInvitationCompletionMutationBody = BodyType<AdminInvitationCompletionCreate>
-    export type CreatePartnerAuthInvitationCompletionMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreatePartnerAuthInvitationCompletionMutationVariables = {data: BodyType<AdminInvitationCompletionCreate>}
-
-    /**
- * @summary 초대 수락 마치기(복구 코드 보관 확인, 계정 활성화)
- */
-export const useCreatePartnerAuthInvitationCompletion = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerAuthInvitationCompletion>>, TError,CreatePartnerAuthInvitationCompletionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createPartnerAuthInvitationCompletion>>,
-        TError,
-        CreatePartnerAuthInvitationCompletionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreatePartnerAuthInvitationCompletionMutationOptions(options), queryClient);
-    }

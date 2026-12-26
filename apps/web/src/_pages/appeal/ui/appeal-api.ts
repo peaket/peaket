@@ -1,17 +1,9 @@
 // SCR-042 예매 제한 소명의 실제 API 호출(openapi getMyBookingRestriction·createAppeal·listAppeals·getAppeal).
 // gw-fan → core-svc support 모듈이 답한다. 이 파일을 쓰는 화면은 늦게 싣는다(첫 화면 JS 예산, docs/frontend.md §5.8).
 // 401은 readFan이 한 번 갱신하고 다시 보낸다(docs/frontend.md §4.1). 오류 문구는 model/restriction-live.ts가 만든다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
-import {
-  createAppeal,
-  createFraudAppealRequestReceipt,
-  getAppeal,
-  getGetMyBookingRestrictionQueryKey,
-  getListFraudAppealRequestsQueryKey,
-  getMyBookingRestriction,
-  listAppeals,
-  listFraudAppealRequests,
-} from '@peaket/api-client/endpoints/support';
+import { createAppeal, createFraudAppealRequestReceipt, getAppeal, getMyBookingRestriction, listAppeals, listFraudAppealRequests } from '@peaket/api-client/endpoints/support';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
 import { isUnauthorizedError } from '@/shared/api/refresh';
@@ -25,7 +17,7 @@ export interface AppealTargetData {
 
 /** 내 제한 상태와 내가 낸 소명 목록. 주소의 id가 제한인지 소명인지 화면이 이것으로 고르고, 기한이 걸려 있어 열 때마다 새로 묻는다 */
 export const appealTargetQuery = queryOptions({
-  queryKey: [...getGetMyBookingRestrictionQueryKey(), 'with-appeals'],
+  queryKey: [...apiKey('/v1/booking-restrictions/me'), 'with-appeals'],
   queryFn: async ({ signal }): Promise<AppealTargetData> => {
     const [restriction, appeals] = await Promise.all([readFan(() => getMyBookingRestriction({ signal })), readFan(() => listAppeals({ limit: 100 }, { signal }))]);
     return { restriction: mapRestriction(restriction, Date.now()), appeals: (appeals.items ?? []).map(mapAppeal) };
@@ -40,7 +32,7 @@ export const appealSubmitted = (client: QueryClient, appeal: AppealLiveView): vo
 /** 부정 예매 확인 요청 하나. 이 계정의 것이 아니면 null이다 */
 export const fraudAppealQuery = (caseId: string) =>
   queryOptions({
-    queryKey: [...getListFraudAppealRequestsQueryKey({ limit: 100 }), caseId],
+    queryKey: [...apiKey('/v1/fraud-appeal-requests', { query: { limit: 100 } }), caseId],
     queryFn: async ({ signal }) => {
       const { items } = await readFan(() => listFraudAppealRequests({ limit: 100 }, { signal }));
       const found = (items as unknown as Record<string, unknown>[]).find((x) => x.caseId === caseId);

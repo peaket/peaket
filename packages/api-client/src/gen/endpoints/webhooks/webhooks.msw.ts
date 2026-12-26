@@ -69,5 +69,4 @@ export const getWebhooksMock = () => [
   getReceiveTossWebhookMockHandler(),
   getReceivePortoneWebhookMockHandler(),
   getReceiveSesSnsWebhookMockHandler(),
-  getReceiveSolapiWebhookMockHandler()
-]
+  getReceiveSolapiWebhookMockHandler()]

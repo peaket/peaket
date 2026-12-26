@@ -1,6 +1,7 @@
 // 내 프로필의 서버 값(GET /v1/identity/profile). 이름·연락처·동의가 들어 있어 화면을 떠나면 버린다. 브라우저에서만 돌고 화면은 늦게 가져온다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
-import { deleteIdentityConsent, getGetIdentityProfileQueryKey, getIdentityProfile, putIdentityConsent, updateIdentityProfile } from '@peaket/api-client/endpoints/identity';
+import { deleteIdentityConsent, getIdentityProfile, putIdentityConsent, updateIdentityProfile } from '@peaket/api-client/endpoints/identity';
 import type { IdentityConsent } from '@peaket/api-client/model';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
@@ -8,7 +9,7 @@ import { webQueryClient } from '@/shared/api/query-client';
 import { contactPhoneStateOf, type ContactPhoneState } from './contact-model';
 
 export const profileQuery = queryOptions({
-  queryKey: getGetIdentityProfileQueryKey(),
+  queryKey: apiKey('/v1/identity/profile'),
   queryFn: ({ signal }) => readFan(() => getIdentityProfile({ signal })),
   ...FRESHNESS.account,
   gcTime: 0,

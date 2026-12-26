@@ -278,5 +278,4 @@ export const getScannerMock = () => [
   getPutScannerEventDevicePlacementMockHandler(),
   getListScannerEventFlagsMockHandler(),
   getCreateScannerFlagResolutionMockHandler(),
-  getCreateScannerBoothAuthorizationMockHandler()
-]
+  getCreateScannerBoothAuthorizationMockHandler()]

@@ -188,5 +188,4 @@ export const getSupportMock = () => [
   getListInquiriesMockHandler(),
   getGetInquiryMockHandler(),
   getCreateInquiryMessageMockHandler(),
-  getGetAppealMockHandler()
-]
+  getGetAppealMockHandler()]

@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   AdmissionRequest,
   AdmissionResult,
@@ -52,27 +33,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type createQueueLobbyParticipantResponse201 = {
   data: LobbyToken
@@ -150,57 +110,7 @@ return orvalFetch<createQueueLobbyParticipantResponseSuccess>(getCreateQueueLobb
 );}
 
 
-
-
-
-export const getCreateQueueLobbyParticipantMutationKey = () => ['createQueueLobbyParticipant'] as const;
-
-export const getCreateQueueLobbyParticipantMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueLobbyParticipant>>, TError,CreateQueueLobbyParticipantMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createQueueLobbyParticipant>>, TError,CreateQueueLobbyParticipantMutationVariables, TContext> => {
-
-const mutationKey = getCreateQueueLobbyParticipantMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueueLobbyParticipant>>, CreateQueueLobbyParticipantMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createQueueLobbyParticipant(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateQueueLobbyParticipantMutationResult = NonNullable<Awaited<ReturnType<typeof createQueueLobbyParticipant>>>
-    export type CreateQueueLobbyParticipantMutationBody = BodyType<CreateQueueLobbyParticipantBody> | undefined
-    export type CreateQueueLobbyParticipantMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateQueueLobbyParticipantMutationVariables = {eventId: string;data?: BodyType<CreateQueueLobbyParticipantBody>}
-
-    /**
- * @summary 로비 입장(참가 토큰 발급)
- */
-export const useCreateQueueLobbyParticipant = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueLobbyParticipant>>, TError,CreateQueueLobbyParticipantMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createQueueLobbyParticipant>>,
-        TError,
-        CreateQueueLobbyParticipantMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateQueueLobbyParticipantMutationOptions(options), queryClient);
-    }
-    export type deleteMyQueueLobbyParticipantResponse204 = {
+export type deleteMyQueueLobbyParticipantResponse204 = {
   data: void
   status: 204
 }
@@ -256,57 +166,7 @@ export const deleteMyQueueLobbyParticipant = async (eventId: string, options?: P
 );}
 
 
-
-
-
-export const getDeleteMyQueueLobbyParticipantMutationKey = () => ['deleteMyQueueLobbyParticipant'] as const;
-
-export const getDeleteMyQueueLobbyParticipantMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyQueueLobbyParticipant>>, TError,DeleteMyQueueLobbyParticipantMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteMyQueueLobbyParticipant>>, TError,DeleteMyQueueLobbyParticipantMutationVariables, TContext> => {
-
-const mutationKey = getDeleteMyQueueLobbyParticipantMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteMyQueueLobbyParticipant>>, DeleteMyQueueLobbyParticipantMutationVariables> = (props) => {
-          const {eventId} = props ?? {};
-
-          return  deleteMyQueueLobbyParticipant(eventId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteMyQueueLobbyParticipantMutationResult = NonNullable<Awaited<ReturnType<typeof deleteMyQueueLobbyParticipant>>>
-
-    export type DeleteMyQueueLobbyParticipantMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type DeleteMyQueueLobbyParticipantMutationVariables = {eventId: string}
-
-    /**
- * @summary 로비 참가 취소(다른 기기에서 다시 참가하기 전, ADR-0060)
- */
-export const useDeleteMyQueueLobbyParticipant = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyQueueLobbyParticipant>>, TError,DeleteMyQueueLobbyParticipantMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteMyQueueLobbyParticipant>>,
-        TError,
-        DeleteMyQueueLobbyParticipantMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteMyQueueLobbyParticipantMutationOptions(options), queryClient);
-    }
-    export type createQueuePreVerificationResponse201 = {
+export type createQueuePreVerificationResponse201 = {
   data: PreverifyResult
   status: 201
 }
@@ -377,57 +237,7 @@ return orvalFetch<createQueuePreVerificationResponseSuccess>(getCreateQueuePreVe
 );}
 
 
-
-
-
-export const getCreateQueuePreVerificationMutationKey = () => ['createQueuePreVerification'] as const;
-
-export const getCreateQueuePreVerificationMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueuePreVerification>>, TError,CreateQueuePreVerificationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createQueuePreVerification>>, TError,CreateQueuePreVerificationMutationVariables, TContext> => {
-
-const mutationKey = getCreateQueuePreVerificationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueuePreVerification>>, CreateQueuePreVerificationMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createQueuePreVerification(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateQueuePreVerificationMutationResult = NonNullable<Awaited<ReturnType<typeof createQueuePreVerification>>>
-    export type CreateQueuePreVerificationMutationBody = BodyType<CreateQueuePreVerificationBody>
-    export type CreateQueuePreVerificationMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse>
-    export type CreateQueuePreVerificationMutationVariables = {eventId: string;data: BodyType<CreateQueuePreVerificationBody>}
-
-    /**
- * @summary 사전 검증 토큰 발급(오픈 후 도착 경로의 사람 확인 통과 표시, 15분. 최초 발급 시각 유지, ADR-0041)
- */
-export const useCreateQueuePreVerification = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueuePreVerification>>, TError,CreateQueuePreVerificationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createQueuePreVerification>>,
-        TError,
-        CreateQueuePreVerificationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateQueuePreVerificationMutationOptions(options), queryClient);
-    }
-    export type createQueueEntryResponse201 = {
+export type createQueueEntryResponse201 = {
   data: QueueTicket
   status: 201
 }
@@ -504,57 +314,7 @@ export const createQueueEntry = async (eventId: string,
 );}
 
 
-
-
-
-export const getCreateQueueEntryMutationKey = () => ['createQueueEntry'] as const;
-
-export const getCreateQueueEntryMutationOptions = <TError = ErrorType<ProblemResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueEntry>>, TError,CreateQueueEntryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createQueueEntry>>, TError,CreateQueueEntryMutationVariables, TContext> => {
-
-const mutationKey = getCreateQueueEntryMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueueEntry>>, CreateQueueEntryMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createQueueEntry(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateQueueEntryMutationResult = NonNullable<Awaited<ReturnType<typeof createQueueEntry>>>
-    export type CreateQueueEntryMutationBody = BodyType<QueueEntryRequest | string> | undefined
-    export type CreateQueueEntryMutationError = ErrorType<ProblemResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateQueueEntryMutationVariables = {eventId: string;data?: BodyType<QueueEntryRequest | string>}
-
-    /**
- * @summary 대기열 진입(오픈 후, 대기표 발급)
- */
-export const useCreateQueueEntry = <TError = ErrorType<ProblemResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueEntry>>, TError,CreateQueueEntryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createQueueEntry>>,
-        TError,
-        CreateQueueEntryMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateQueueEntryMutationOptions(options), queryClient);
-    }
-    export type deleteMyQueueEntryResponse204 = {
+export type deleteMyQueueEntryResponse204 = {
   data: void
   status: 204
 }
@@ -605,57 +365,7 @@ export const deleteMyQueueEntry = async (eventId: string, options?: Parameters<t
 );}
 
 
-
-
-
-export const getDeleteMyQueueEntryMutationKey = () => ['deleteMyQueueEntry'] as const;
-
-export const getDeleteMyQueueEntryMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyQueueEntry>>, TError,DeleteMyQueueEntryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteMyQueueEntry>>, TError,DeleteMyQueueEntryMutationVariables, TContext> => {
-
-const mutationKey = getDeleteMyQueueEntryMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteMyQueueEntry>>, DeleteMyQueueEntryMutationVariables> = (props) => {
-          const {eventId} = props ?? {};
-
-          return  deleteMyQueueEntry(eventId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteMyQueueEntryMutationResult = NonNullable<Awaited<ReturnType<typeof deleteMyQueueEntry>>>
-
-    export type DeleteMyQueueEntryMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type DeleteMyQueueEntryMutationVariables = {eventId: string}
-
-    /**
- * @summary 대기 취소
- */
-export const useDeleteMyQueueEntry = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMyQueueEntry>>, TError,DeleteMyQueueEntryMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteMyQueueEntry>>,
-        TError,
-        DeleteMyQueueEntryMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteMyQueueEntryMutationOptions(options), queryClient);
-    }
-    export type createQueueTurnAlertResponse204 = {
+export type createQueueTurnAlertResponse204 = {
   data: void
   status: 204
 }
@@ -711,57 +421,7 @@ export const createQueueTurnAlert = async (eventId: string, options?: Parameters
 );}
 
 
-
-
-
-export const getCreateQueueTurnAlertMutationKey = () => ['createQueueTurnAlert'] as const;
-
-export const getCreateQueueTurnAlertMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueTurnAlert>>, TError,CreateQueueTurnAlertMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createQueueTurnAlert>>, TError,CreateQueueTurnAlertMutationVariables, TContext> => {
-
-const mutationKey = getCreateQueueTurnAlertMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueueTurnAlert>>, CreateQueueTurnAlertMutationVariables> = (props) => {
-          const {eventId} = props ?? {};
-
-          return  createQueueTurnAlert(eventId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateQueueTurnAlertMutationResult = NonNullable<Awaited<ReturnType<typeof createQueueTurnAlert>>>
-
-    export type CreateQueueTurnAlertMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type CreateQueueTurnAlertMutationVariables = {eventId: string}
-
-    /**
- * @summary 차례 임박 웹 푸시 신청(대기실 [차례 알림 받기], ADR-0533)
- */
-export const useCreateQueueTurnAlert = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueTurnAlert>>, TError,CreateQueueTurnAlertMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createQueueTurnAlert>>,
-        TError,
-        CreateQueueTurnAlertMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateQueueTurnAlertMutationOptions(options), queryClient);
-    }
-    export type getQueueSegmentStateResponse200 = {
+export type getQueueSegmentStateResponse200 = {
   data: QueueState
   status: 200
 }
@@ -809,89 +469,6 @@ export const getQueueSegmentState = async (eventId: string,
 );}
 
 
-
-
-
-export const getGetQueueSegmentStateQueryKey = (eventId: string,
-    segment: number,) => {
-    return [
-    `/v1/queues/${eventId}/segment-states/${segment}.json`
-    ] as const;
-    }
-
-
-export const getGetQueueSegmentStateQueryOptions = <TData = Awaited<ReturnType<typeof getQueueSegmentState>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(eventId: string,
-    segment: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueSegmentState>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetQueueSegmentStateQueryKey(eventId,segment);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQueueSegmentState>>> = ({ signal }) => getQueueSegmentState(eventId,segment, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined && segment !== null && segment !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueueSegmentState>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetQueueSegmentStateQueryResult = NonNullable<Awaited<ReturnType<typeof getQueueSegmentState>>>
-export type GetQueueSegmentStateQueryError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-
-
-export function useGetQueueSegmentState<TData = Awaited<ReturnType<typeof getQueueSegmentState>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    segment: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueSegmentState>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueSegmentState>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueSegmentState>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueSegmentState<TData = Awaited<ReturnType<typeof getQueueSegmentState>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    segment: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueSegmentState>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueSegmentState>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueSegmentState>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueSegmentState<TData = Awaited<ReturnType<typeof getQueueSegmentState>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    segment: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueSegmentState>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 구간별 대기 상태 파일(인증 없음, 쿠키 없음, CDN 1초 캐시. 입장 임박 구간은 다음 생성 시각까지)
- */
-
-export function useGetQueueSegmentState<TData = Awaited<ReturnType<typeof getQueueSegmentState>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    segment: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueSegmentState>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetQueueSegmentStateQueryOptions(eventId,segment,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getQueueShuffleResultResponse200 = {
   data: QueueResultFile
   status: 200
@@ -933,89 +510,6 @@ export const getQueueShuffleResult = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getGetQueueShuffleResultQueryKey = (eventId: string,
-    hashPrefix: string,) => {
-    return [
-    `/v1/queues/${eventId}/shuffle-results/${hashPrefix}.json`
-    ] as const;
-    }
-
-
-export const getGetQueueShuffleResultQueryOptions = <TData = Awaited<ReturnType<typeof getQueueShuffleResult>>, TError = ErrorType<void>>(eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleResult>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetQueueShuffleResultQueryKey(eventId,hashPrefix);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQueueShuffleResult>>> = ({ signal }) => getQueueShuffleResult(eventId,hashPrefix, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined && hashPrefix !== null && hashPrefix !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleResult>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetQueueShuffleResultQueryResult = NonNullable<Awaited<ReturnType<typeof getQueueShuffleResult>>>
-export type GetQueueShuffleResultQueryError = ErrorType<void>
-
-
-export function useGetQueueShuffleResult<TData = Awaited<ReturnType<typeof getQueueShuffleResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleResult>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueShuffleResult>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueShuffleResult>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueShuffleResult<TData = Awaited<ReturnType<typeof getQueueShuffleResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleResult>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueShuffleResult>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueShuffleResult>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueShuffleResult<TData = Awaited<ReturnType<typeof getQueueShuffleResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleResult>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 셔플 결과 파일(참가 토큰 해시 앞자리별, 인증 없음, CDN 캐시. 공개 예정 시각 뒤 토큰 해시로 정한 0~8초에 받음, ADR-0058)
- */
-
-export function useGetQueueShuffleResult<TData = Awaited<ReturnType<typeof getQueueShuffleResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleResult>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetQueueShuffleResultQueryOptions(eventId,hashPrefix,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type getQueueBatchResultResponse200 = {
@@ -1061,89 +555,6 @@ export const getQueueBatchResult = async (eventId: string,
 );}
 
 
-
-
-
-export const getGetQueueBatchResultQueryKey = (eventId: string,
-    hashPrefix: string,) => {
-    return [
-    `/v1/queues/${eventId}/batch-results/${hashPrefix}.json`
-    ] as const;
-    }
-
-
-export const getGetQueueBatchResultQueryOptions = <TData = Awaited<ReturnType<typeof getQueueBatchResult>>, TError = ErrorType<void>>(eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueBatchResult>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetQueueBatchResultQueryKey(eventId,hashPrefix);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQueueBatchResult>>> = ({ signal }) => getQueueBatchResult(eventId,hashPrefix, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined && hashPrefix !== null && hashPrefix !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueueBatchResult>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetQueueBatchResultQueryResult = NonNullable<Awaited<ReturnType<typeof getQueueBatchResult>>>
-export type GetQueueBatchResultQueryError = ErrorType<void>
-
-
-export function useGetQueueBatchResult<TData = Awaited<ReturnType<typeof getQueueBatchResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueBatchResult>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueBatchResult>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueBatchResult>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueBatchResult<TData = Awaited<ReturnType<typeof getQueueBatchResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueBatchResult>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueBatchResult>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueBatchResult>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueBatchResult<TData = Awaited<ReturnType<typeof getQueueBatchResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueBatchResult>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 동시 도착 묶음 결과 파일(사전 검증 토큰 해시 앞자리별, 인증 없음, CDN 캐시. 결과 공개 예정 시각 뒤 토큰 해시로 정한 분산 창 안에 받음, ADR-0041·0058)
- */
-
-export function useGetQueueBatchResult<TData = Awaited<ReturnType<typeof getQueueBatchResult>>, TError = ErrorType<void>>(
- eventId: string,
-    hashPrefix: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueBatchResult>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetQueueBatchResultQueryOptions(eventId,hashPrefix,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getQueueShuffleProofResponse200 = {
   data: QueueShuffleProof
   status: 200
@@ -1183,83 +594,6 @@ export const getQueueShuffleProof = async (eventId: string, options?: Parameters
 
   }
 );}
-
-
-
-
-
-export const getGetQueueShuffleProofQueryKey = (eventId: string,) => {
-    return [
-    `/v1/queues/${eventId}/shuffle-proof`
-    ] as const;
-    }
-
-
-export const getGetQueueShuffleProofQueryOptions = <TData = Awaited<ReturnType<typeof getQueueShuffleProof>>, TError = ErrorType<ProblemResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleProof>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetQueueShuffleProofQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQueueShuffleProof>>> = ({ signal }) => getQueueShuffleProof(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleProof>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetQueueShuffleProofQueryResult = NonNullable<Awaited<ReturnType<typeof getQueueShuffleProof>>>
-export type GetQueueShuffleProofQueryError = ErrorType<ProblemResponse>
-
-
-export function useGetQueueShuffleProof<TData = Awaited<ReturnType<typeof getQueueShuffleProof>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleProof>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueShuffleProof>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueShuffleProof>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueShuffleProof<TData = Awaited<ReturnType<typeof getQueueShuffleProof>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleProof>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueShuffleProof>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueShuffleProof>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueShuffleProof<TData = Awaited<ReturnType<typeof getQueueShuffleProof>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleProof>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 셔플 검증 정보(커밋, drand 체인·라운드와 값, 알고리즘 버전, 머클 루트, 비상 처리 여부와 사유, 온세일 윈도우 종료 뒤 시드 원본)
- */
-
-export function useGetQueueShuffleProof<TData = Awaited<ReturnType<typeof getQueueShuffleProof>>, TError = ErrorType<ProblemResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueShuffleProof>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetQueueShuffleProofQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createQueueAdmissionResponse200 = {
@@ -1334,57 +668,7 @@ export const createQueueAdmission = async (eventId: string,
 );}
 
 
-
-
-
-export const getCreateQueueAdmissionMutationKey = () => ['createQueueAdmission'] as const;
-
-export const getCreateQueueAdmissionMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueAdmission>>, TError,CreateQueueAdmissionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createQueueAdmission>>, TError,CreateQueueAdmissionMutationVariables, TContext> => {
-
-const mutationKey = getCreateQueueAdmissionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueueAdmission>>, CreateQueueAdmissionMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createQueueAdmission(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateQueueAdmissionMutationResult = NonNullable<Awaited<ReturnType<typeof createQueueAdmission>>>
-    export type CreateQueueAdmissionMutationBody = BodyType<AdmissionRequest | string> | undefined
-    export type CreateQueueAdmissionMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-    export type CreateQueueAdmissionMutationVariables = {eventId: string;data?: BodyType<AdmissionRequest | string>}
-
-    /**
- * @summary 입장 확정(첫 예매 요청, 입장 토큰 발급)
- */
-export const useCreateQueueAdmission = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueAdmission>>, TError,CreateQueueAdmissionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createQueueAdmission>>,
-        TError,
-        CreateQueueAdmissionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateQueueAdmissionMutationOptions(options), queryClient);
-    }
-    export type getQueueVerificationResponse200 = {
+export type getQueueVerificationResponse200 = {
   data: QueueVerificationState
   status: 200
 }
@@ -1438,83 +722,6 @@ export const getQueueVerification = async (eventId: string, options?: Parameters
 
   }
 );}
-
-
-
-
-
-export const getGetQueueVerificationQueryKey = (eventId: string,) => {
-    return [
-    `/v1/queues/${eventId}/verification`
-    ] as const;
-    }
-
-
-export const getGetQueueVerificationQueryOptions = <TData = Awaited<ReturnType<typeof getQueueVerification>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueVerification>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetQueueVerificationQueryKey(eventId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQueueVerification>>> = ({ signal }) => getQueueVerification(eventId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQueueVerification>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetQueueVerificationQueryResult = NonNullable<Awaited<ReturnType<typeof getQueueVerification>>>
-export type GetQueueVerificationQueryError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-
-
-export function useGetQueueVerification<TData = Awaited<ReturnType<typeof getQueueVerification>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueVerification>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueVerification>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueVerification>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueVerification<TData = Awaited<ReturnType<typeof getQueueVerification>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueVerification>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getQueueVerification>>,
-          TError,
-          Awaited<ReturnType<typeof getQueueVerification>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetQueueVerification<TData = Awaited<ReturnType<typeof getQueueVerification>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueVerification>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 추가 검증 상태 읽기(SCR-009 새로고침 뒤 되살리기)
- */
-
-export function useGetQueueVerification<TData = Awaited<ReturnType<typeof getQueueVerification>>, TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>>(
- eventId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQueueVerification>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetQueueVerificationQueryOptions(eventId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createQueueVerificationResponse200 = {
@@ -1613,53 +820,3 @@ return orvalFetch<createQueueVerificationResponseSuccess>(getCreateQueueVerifica
 );}
 
 
-
-
-
-export const getCreateQueueVerificationMutationKey = () => ['createQueueVerification'] as const;
-
-export const getCreateQueueVerificationMutationOptions = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueVerification>>, TError,CreateQueueVerificationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createQueueVerification>>, TError,CreateQueueVerificationMutationVariables, TContext> => {
-
-const mutationKey = getCreateQueueVerificationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueueVerification>>, CreateQueueVerificationMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createQueueVerification(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateQueueVerificationMutationResult = NonNullable<Awaited<ReturnType<typeof createQueueVerification>>>
-    export type CreateQueueVerificationMutationBody = BodyType<QueueVerificationSubmitRequest> | undefined
-    export type CreateQueueVerificationMutationError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateQueueVerificationMutationVariables = {eventId: string;data?: BodyType<QueueVerificationSubmitRequest>}
-
-    /**
- * @summary 추가 검증(챌린지 + 본인확인 재통과) 제출과 이의 제기
- */
-export const useCreateQueueVerification = <TError = ErrorType<ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueVerification>>, TError,CreateQueueVerificationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createQueueVerification>>,
-        TError,
-        CreateQueueVerificationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateQueueVerificationMutationOptions(options), queryClient);
-    }

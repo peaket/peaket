@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   Cancellation,
   CreateShopOrder201,
@@ -52,27 +33,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type listShopProductsResponse200 = {
   data: ShopProductPage
@@ -120,83 +80,6 @@ export const listShopProducts = async (params?: ListShopProductsParams, options?
 
   }
 );}
-
-
-
-
-
-export const getListShopProductsQueryKey = (params?: ListShopProductsParams,) => {
-    return [
-    `/v1/shop/products`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListShopProductsQueryOptions = <TData = Awaited<ReturnType<typeof listShopProducts>>, TError = ErrorType<TooManyRequestsResponse>>(params?: ListShopProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopProducts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListShopProductsQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listShopProducts>>> = ({ signal }) => listShopProducts(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listShopProducts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListShopProductsQueryResult = NonNullable<Awaited<ReturnType<typeof listShopProducts>>>
-export type ListShopProductsQueryError = ErrorType<TooManyRequestsResponse>
-
-
-export function useListShopProducts<TData = Awaited<ReturnType<typeof listShopProducts>>, TError = ErrorType<TooManyRequestsResponse>>(
- params: undefined |  ListShopProductsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopProducts>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listShopProducts>>,
-          TError,
-          Awaited<ReturnType<typeof listShopProducts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListShopProducts<TData = Awaited<ReturnType<typeof listShopProducts>>, TError = ErrorType<TooManyRequestsResponse>>(
- params?: ListShopProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopProducts>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listShopProducts>>,
-          TError,
-          Awaited<ReturnType<typeof listShopProducts>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListShopProducts<TData = Awaited<ReturnType<typeof listShopProducts>>, TError = ErrorType<TooManyRequestsResponse>>(
- params?: ListShopProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopProducts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 상품 목록(유형별 속성 필터)
- */
-
-export function useListShopProducts<TData = Awaited<ReturnType<typeof listShopProducts>>, TError = ErrorType<TooManyRequestsResponse>>(
- params?: ListShopProductsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopProducts>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListShopProductsQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createShopOrderResponse201 = {
@@ -279,57 +162,7 @@ return orvalFetch<createShopOrderResponseSuccess>(getCreateShopOrderUrl(),
 );}
 
 
-
-
-
-export const getCreateShopOrderMutationKey = () => ['createShopOrder'] as const;
-
-export const getCreateShopOrderMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrder>>, TError,CreateShopOrderMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createShopOrder>>, TError,CreateShopOrderMutationVariables, TContext> => {
-
-const mutationKey = getCreateShopOrderMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShopOrder>>, CreateShopOrderMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createShopOrder(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateShopOrderMutationResult = NonNullable<Awaited<ReturnType<typeof createShopOrder>>>
-    export type CreateShopOrderMutationBody = BodyType<MerchOrderCreate>
-    export type CreateShopOrderMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreateShopOrderMutationVariables = {data: BodyType<MerchOrderCreate>}
-
-    /**
- * @summary 굿즈 주문(한정 재고 Redis 차감 → 승인 직전 PostgreSQL 확정, 수령 방식)
- */
-export const useCreateShopOrder = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrder>>, TError,CreateShopOrderMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createShopOrder>>,
-        TError,
-        CreateShopOrderMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateShopOrderMutationOptions(options), queryClient);
-    }
-    export type listShopOrdersResponse200 = {
+export type listShopOrdersResponse200 = {
   data: ShopOrderSummaryPage
   status: 200
 }
@@ -375,83 +208,6 @@ export const listShopOrders = async (params?: ListShopOrdersParams, options?: Pa
 
   }
 );}
-
-
-
-
-
-export const getListShopOrdersQueryKey = (params?: ListShopOrdersParams,) => {
-    return [
-    `/v1/shop/orders`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListShopOrdersQueryOptions = <TData = Awaited<ReturnType<typeof listShopOrders>>, TError = ErrorType<UnauthorizedResponse>>(params?: ListShopOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListShopOrdersQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listShopOrders>>> = ({ signal }) => listShopOrders(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listShopOrders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListShopOrdersQueryResult = NonNullable<Awaited<ReturnType<typeof listShopOrders>>>
-export type ListShopOrdersQueryError = ErrorType<UnauthorizedResponse>
-
-
-export function useListShopOrders<TData = Awaited<ReturnType<typeof listShopOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params: undefined |  ListShopOrdersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopOrders>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listShopOrders>>,
-          TError,
-          Awaited<ReturnType<typeof listShopOrders>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListShopOrders<TData = Awaited<ReturnType<typeof listShopOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListShopOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopOrders>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listShopOrders>>,
-          TError,
-          Awaited<ReturnType<typeof listShopOrders>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListShopOrders<TData = Awaited<ReturnType<typeof listShopOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListShopOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 굿즈·부가 상품 주문 목록(SCR-055 굿즈 탭)
- */
-
-export function useListShopOrders<TData = Awaited<ReturnType<typeof listShopOrders>>, TError = ErrorType<UnauthorizedResponse>>(
- params?: ListShopOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShopOrders>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListShopOrdersQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createShopOrderPaymentResponse201 = {
@@ -540,57 +296,7 @@ return orvalFetch<createShopOrderPaymentResponseSuccess>(getCreateShopOrderPayme
 );}
 
 
-
-
-
-export const getCreateShopOrderPaymentMutationKey = () => ['createShopOrderPayment'] as const;
-
-export const getCreateShopOrderPaymentMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderPayment>>, TError,CreateShopOrderPaymentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createShopOrderPayment>>, TError,CreateShopOrderPaymentMutationVariables, TContext> => {
-
-const mutationKey = getCreateShopOrderPaymentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShopOrderPayment>>, CreateShopOrderPaymentMutationVariables> = (props) => {
-          const {orderId,data} = props ?? {};
-
-          return  createShopOrderPayment(orderId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateShopOrderPaymentMutationResult = NonNullable<Awaited<ReturnType<typeof createShopOrderPayment>>>
-    export type CreateShopOrderPaymentMutationBody = BodyType<CreateShopOrderPaymentBody> | undefined
-    export type CreateShopOrderPaymentMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateShopOrderPaymentMutationVariables = {orderId: string;data?: BodyType<CreateShopOrderPaymentBody>}
-
-    /**
- * @summary 굿즈 주문의 결제 시도 시작(결제사 선택, 결제창 값 발급)
- */
-export const useCreateShopOrderPayment = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderPayment>>, TError,CreateShopOrderPaymentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createShopOrderPayment>>,
-        TError,
-        CreateShopOrderPaymentMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateShopOrderPaymentMutationOptions(options), queryClient);
-    }
-    export type createShopOrderPaymentAcceptanceResponse202 = {
+export type createShopOrderPaymentAcceptanceResponse202 = {
   data: void
   status: 202
 }
@@ -676,57 +382,7 @@ return orvalFetch<createShopOrderPaymentAcceptanceResponseSuccess>(getCreateShop
 );}
 
 
-
-
-
-export const getCreateShopOrderPaymentAcceptanceMutationKey = () => ['createShopOrderPaymentAcceptance'] as const;
-
-export const getCreateShopOrderPaymentAcceptanceMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderPaymentAcceptance>>, TError,CreateShopOrderPaymentAcceptanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createShopOrderPaymentAcceptance>>, TError,CreateShopOrderPaymentAcceptanceMutationVariables, TContext> => {
-
-const mutationKey = getCreateShopOrderPaymentAcceptanceMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShopOrderPaymentAcceptance>>, CreateShopOrderPaymentAcceptanceMutationVariables> = (props) => {
-          const {orderId,data} = props ?? {};
-
-          return  createShopOrderPaymentAcceptance(orderId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateShopOrderPaymentAcceptanceMutationResult = NonNullable<Awaited<ReturnType<typeof createShopOrderPaymentAcceptance>>>
-    export type CreateShopOrderPaymentAcceptanceMutationBody = BodyType<PaymentAccept>
-    export type CreateShopOrderPaymentAcceptanceMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateShopOrderPaymentAcceptanceMutationVariables = {orderId: string;data: BodyType<PaymentAccept>}
-
-    /**
- * @summary 굿즈 주문의 결제 접수(202). 결제사별 본문은 티켓과 같다
- */
-export const useCreateShopOrderPaymentAcceptance = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderPaymentAcceptance>>, TError,CreateShopOrderPaymentAcceptanceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createShopOrderPaymentAcceptance>>,
-        TError,
-        CreateShopOrderPaymentAcceptanceMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateShopOrderPaymentAcceptanceMutationOptions(options), queryClient);
-    }
-    export type getShopOrderPaymentStatusResponse200 = {
+export type getShopOrderPaymentStatusResponse200 = {
   data: ShopPaymentStatus
   status: 200
 }
@@ -787,83 +443,6 @@ export const getShopOrderPaymentStatus = async (orderId: string, options?: Param
 );}
 
 
-
-
-
-export const getGetShopOrderPaymentStatusQueryKey = (orderId: string,) => {
-    return [
-    `/v1/shop/orders/${orderId}/payment-status`
-    ] as const;
-    }
-
-
-export const getGetShopOrderPaymentStatusQueryOptions = <TData = Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetShopOrderPaymentStatusQueryKey(orderId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>> = ({ signal }) => getShopOrderPaymentStatus(orderId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetShopOrderPaymentStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>>
-export type GetShopOrderPaymentStatusQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>
-
-
-export function useGetShopOrderPaymentStatus<TData = Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getShopOrderPaymentStatus>>,
-          TError,
-          Awaited<ReturnType<typeof getShopOrderPaymentStatus>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetShopOrderPaymentStatus<TData = Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getShopOrderPaymentStatus>>,
-          TError,
-          Awaited<ReturnType<typeof getShopOrderPaymentStatus>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetShopOrderPaymentStatus<TData = Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 굿즈 결제 결과 long polling(최대 25초 [가정] 대기)
- */
-
-export function useGetShopOrderPaymentStatus<TData = Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrderPaymentStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetShopOrderPaymentStatusQueryOptions(orderId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getShopOrderResponse200 = {
   data: ShopOrderDetail
   status: 200
@@ -908,83 +487,6 @@ export const getShopOrder = async (orderId: string, options?: Parameters<typeof 
 
   }
 );}
-
-
-
-
-
-export const getGetShopOrderQueryKey = (orderId: string,) => {
-    return [
-    `/v1/shop/orders/${orderId}`
-    ] as const;
-    }
-
-
-export const getGetShopOrderQueryOptions = <TData = Awaited<ReturnType<typeof getShopOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrder>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetShopOrderQueryKey(orderId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getShopOrder>>> = ({ signal }) => getShopOrder(orderId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getShopOrder>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetShopOrderQueryResult = NonNullable<Awaited<ReturnType<typeof getShopOrder>>>
-export type GetShopOrderQueryError = ErrorType<UnauthorizedResponse | ProblemResponse>
-
-
-export function useGetShopOrder<TData = Awaited<ReturnType<typeof getShopOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrder>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getShopOrder>>,
-          TError,
-          Awaited<ReturnType<typeof getShopOrder>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetShopOrder<TData = Awaited<ReturnType<typeof getShopOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrder>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getShopOrder>>,
-          TError,
-          Awaited<ReturnType<typeof getShopOrder>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetShopOrder<TData = Awaited<ReturnType<typeof getShopOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrder>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 내 굿즈·부가 상품 주문 상세(항목 상태, 배송, 교환권, 구매 확정 상태, 취소·반품 가능 여부)
- */
-
-export function useGetShopOrder<TData = Awaited<ReturnType<typeof getShopOrder>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse>>(
- orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopOrder>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetShopOrderQueryOptions(orderId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createShopOrderCancellationResponse202 = {
@@ -1083,57 +585,7 @@ return orvalFetch<createShopOrderCancellationResponseSuccess>(getCreateShopOrder
 );}
 
 
-
-
-
-export const getCreateShopOrderCancellationMutationKey = () => ['createShopOrderCancellation'] as const;
-
-export const getCreateShopOrderCancellationMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderCancellation>>, TError,CreateShopOrderCancellationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createShopOrderCancellation>>, TError,CreateShopOrderCancellationMutationVariables, TContext> => {
-
-const mutationKey = getCreateShopOrderCancellationMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShopOrderCancellation>>, CreateShopOrderCancellationMutationVariables> = (props) => {
-          const {orderId,data} = props ?? {};
-
-          return  createShopOrderCancellation(orderId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateShopOrderCancellationMutationResult = NonNullable<Awaited<ReturnType<typeof createShopOrderCancellation>>>
-    export type CreateShopOrderCancellationMutationBody = BodyType<ShopOrderCancellationInput> | undefined
-    export type CreateShopOrderCancellationMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateShopOrderCancellationMutationVariables = {orderId: string;data?: BodyType<ShopOrderCancellationInput>}
-
-    /**
- * @summary 굿즈·부가 상품 주문 취소(발송·수령 전, 부가 상품은 입장 시작 전)
- */
-export const useCreateShopOrderCancellation = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderCancellation>>, TError,CreateShopOrderCancellationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createShopOrderCancellation>>,
-        TError,
-        CreateShopOrderCancellationMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateShopOrderCancellationMutationOptions(options), queryClient);
-    }
-    export type createShopCancellationAccountResponse202 = {
+export type createShopCancellationAccountResponse202 = {
   data: Cancellation
   status: 202
 }
@@ -1226,57 +678,7 @@ return orvalFetch<createShopCancellationAccountResponseSuccess>(getCreateShopCan
 );}
 
 
-
-
-
-export const getCreateShopCancellationAccountMutationKey = () => ['createShopCancellationAccount'] as const;
-
-export const getCreateShopCancellationAccountMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopCancellationAccount>>, TError,CreateShopCancellationAccountMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createShopCancellationAccount>>, TError,CreateShopCancellationAccountMutationVariables, TContext> => {
-
-const mutationKey = getCreateShopCancellationAccountMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShopCancellationAccount>>, CreateShopCancellationAccountMutationVariables> = (props) => {
-          const {orderId,cancellationId,data} = props ?? {};
-
-          return  createShopCancellationAccount(orderId,cancellationId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateShopCancellationAccountMutationResult = NonNullable<Awaited<ReturnType<typeof createShopCancellationAccount>>>
-    export type CreateShopCancellationAccountMutationBody = BodyType<RefundAccount>
-    export type CreateShopCancellationAccountMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type CreateShopCancellationAccountMutationVariables = {orderId: string;cancellationId: string;data: BodyType<RefundAccount>}
-
-    /**
- * @summary 굿즈 지연 환급 계좌 다시 받기(주문 계정 본인). 저장하지 않고 결제사 취소 요청에 바로 넘김
- */
-export const useCreateShopCancellationAccount = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopCancellationAccount>>, TError,CreateShopCancellationAccountMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createShopCancellationAccount>>,
-        TError,
-        CreateShopCancellationAccountMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateShopCancellationAccountMutationOptions(options), queryClient);
-    }
-    export type createShopOrderReturnResponse200 = {
+export type createShopOrderReturnResponse200 = {
   data: ShopOrderDetail
   status: 200
 }
@@ -1357,57 +759,7 @@ return orvalFetch<createShopOrderReturnResponseSuccess>(getCreateShopOrderReturn
 );}
 
 
-
-
-
-export const getCreateShopOrderReturnMutationKey = () => ['createShopOrderReturn'] as const;
-
-export const getCreateShopOrderReturnMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderReturn>>, TError,CreateShopOrderReturnMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createShopOrderReturn>>, TError,CreateShopOrderReturnMutationVariables, TContext> => {
-
-const mutationKey = getCreateShopOrderReturnMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createShopOrderReturn>>, CreateShopOrderReturnMutationVariables> = (props) => {
-          const {orderId,data} = props ?? {};
-
-          return  createShopOrderReturn(orderId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateShopOrderReturnMutationResult = NonNullable<Awaited<ReturnType<typeof createShopOrderReturn>>>
-    export type CreateShopOrderReturnMutationBody = BodyType<ShopOrderReturnInput>
-    export type CreateShopOrderReturnMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse>
-    export type CreateShopOrderReturnMutationVariables = {orderId: string;data: BodyType<ShopOrderReturnInput>}
-
-    /**
- * @summary 굿즈·부가 상품 반품 요청(단순 변심 받은 날부터 7일, 상품 이상·설명과 다름 3개월)
- */
-export const useCreateShopOrderReturn = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | TooManyRequestsResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createShopOrderReturn>>, TError,CreateShopOrderReturnMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createShopOrderReturn>>,
-        TError,
-        CreateShopOrderReturnMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateShopOrderReturnMutationOptions(options), queryClient);
-    }
-    export type getShopProductResponse200 = {
+export type getShopProductResponse200 = {
   data: ShopProduct
   status: 200
 }
@@ -1451,82 +803,5 @@ export const getShopProduct = async (productId: string, options?: Parameters<typ
 
   }
 );}
-
-
-
-
-
-export const getGetShopProductQueryKey = (productId: string,) => {
-    return [
-    `/v1/shop/products/${productId}`
-    ] as const;
-    }
-
-
-export const getGetShopProductQueryOptions = <TData = Awaited<ReturnType<typeof getShopProduct>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopProduct>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetShopProductQueryKey(productId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getShopProduct>>> = ({ signal }) => getShopProduct(productId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: productId !== null && productId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getShopProduct>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetShopProductQueryResult = NonNullable<Awaited<ReturnType<typeof getShopProduct>>>
-export type GetShopProductQueryError = ErrorType<ProblemResponse | TooManyRequestsResponse>
-
-
-export function useGetShopProduct<TData = Awaited<ReturnType<typeof getShopProduct>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- productId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopProduct>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getShopProduct>>,
-          TError,
-          Awaited<ReturnType<typeof getShopProduct>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetShopProduct<TData = Awaited<ReturnType<typeof getShopProduct>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopProduct>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getShopProduct>>,
-          TError,
-          Awaited<ReturnType<typeof getShopProduct>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetShopProduct<TData = Awaited<ReturnType<typeof getShopProduct>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopProduct>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 굿즈·부가 상품 상세(옵션, 수령 방식과 시간대, 판매자 정보, 반품 조건, 남은 수량)
- */
-
-export function useGetShopProduct<TData = Awaited<ReturnType<typeof getShopProduct>>, TError = ErrorType<ProblemResponse | TooManyRequestsResponse>>(
- productId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getShopProduct>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetShopProductQueryOptions(productId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 

@@ -2,8 +2,8 @@
 // 문의 화면(SCR-056)의 브라우저 API 입구. openapi support의 네 경로만 부른다.
 // 401은 withFanRefresh가 한 번 갱신하고 다시 보내고, 그래도 401이면 부르는 쪽이 로그인으로 바꾼다(docs/frontend.md §4.1).
 // 아래쪽은 그 질의와 쓰기 뒤의 반영이다(§3.1.1). TanStack Query를 싣는 파일이라 화면은 늦게 가져온다(첫 화면 JS 예산, docs/frontend.md §5.8).
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
-import { getGetInquiryQueryKey, getListInquiriesQueryKey } from '@peaket/api-client/endpoints/support';
 import type { ListInquiriesStatusItem } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { ensureBrowserApi, fanApiAvailable, withFanRefresh } from '@/shared/api';
@@ -93,7 +93,7 @@ function joined({ pages }: InfiniteData<InquiryPageView>): InquiryPageView {
 export const inquiryListQuery = (filter: InquiryFilterKey) => {
   const statuses = inquiryApiStatusesOf(filter);
   return infiniteQueryOptions({
-    queryKey: [...getListInquiriesQueryKey({ limit: PAGE_LIMIT, ...(statuses ? { status: [...statuses] } : {}) }), 'pages'],
+    queryKey: [...apiKey('/v1/inquiries', { query: { limit: PAGE_LIMIT, ...(statuses ? { status: [...statuses] } : {}) } }), 'pages'],
     queryFn: ({ pageParam: page }) => listInquiryPage({ page, limit: PAGE_LIMIT, ...(statuses ? { statuses } : {}) }),
     initialPageParam: 1,
     getNextPageParam: (last, pages) => (last.items.length > 0 && pages.reduce((sum, { items }) => sum + items.length, 0) < last.total ? pages.length + 1 : null),
@@ -104,14 +104,14 @@ export const inquiryListQuery = (filter: InquiryFilterKey) => {
 
 /** 고객센터 첫 화면이 늦게 듣는 최근 문의(useLateQuery) */
 export const lateRecentInquiries = (): LateSource<readonly Inquiry[]> =>
-  lateSource(webQueryClient(), { queryKey: getListInquiriesQueryKey(RECENT), queryFn: () => listInquiryPage(RECENT), select: ({ items }: InquiryPageView) => items, ...FRESHNESS.account });
+  lateSource(webQueryClient(), { queryKey: apiKey('/v1/inquiries', { query: RECENT }), queryFn: () => listInquiryPage(RECENT), select: ({ items }: InquiryPageView) => items, ...FRESHNESS.account });
 
 /** 받아 둔 목록들을 다음에 보일 때 새로 받게 한다 */
-export const inquiryListsChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: [getListInquiriesQueryKey()[0]] });
+export const inquiryListsChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: [apiKey('/v1/inquiries')[0]] });
 
 export const inquiryQuery = (id: string) =>
   queryOptions({
-    queryKey: getGetInquiryQueryKey(id),
+    queryKey: apiKey('/v1/inquiries/{inquiryId}', { params: { inquiryId: id } }),
     queryFn: async ({ client }) => {
       const inquiry = await fetchInquiryDetail(id);
       // 상세를 열면 서버가 본 시각을 남겨 목록의 '새 답변'이 꺼진다

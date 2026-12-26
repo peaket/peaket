@@ -9,25 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation,
-  useQuery
-} from '@tanstack/react-query';
-import type {
-  DataTag,
-  DefinedInitialDataOptions,
-  DefinedUseQueryResult,
-  MutationFunction,
-  QueryClient,
-  QueryFunction,
-  QueryKey,
-  UndefinedInitialDataOptions,
-  UseMutationOptions,
-  UseMutationResult,
-  UseQueryOptions,
-  UseQueryResult
-} from '@tanstack/react-query';
-
 import type {
   GetEventSeatmapSnapshotParams,
   Hold,
@@ -44,27 +25,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
-
-const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
-  const result = { queryKey } as T & { queryKey: K };
-  for (const key of Object.keys(query)) {
-    // The explicit queryKey always wins, matching the previous
-    // `{ ...query, queryKey }` spread where it was set last.
-    if (key === 'queryKey') continue;
-    Object.defineProperty(result, key, {
-      enumerable: true,
-      configurable: true,
-      get: () => (query as Record<string, unknown>)[key],
-    });
-  }
-  return result;
-};
 
 export type getEventSeatmapSnapshotResponse200 = {
   data: Blob
@@ -131,89 +91,6 @@ export const getEventSeatmapSnapshot = async (eventId: string,
 );}
 
 
-
-
-
-export const getGetEventSeatmapSnapshotQueryKey = (eventId: string,
-    params?: GetEventSeatmapSnapshotParams,) => {
-    return [
-    `/v1/events/${eventId}/seatmap-snapshot`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetEventSeatmapSnapshotQueryOptions = <TData = Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(eventId: string,
-    params?: GetEventSeatmapSnapshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetEventSeatmapSnapshotQueryKey(eventId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>> = ({ signal }) => getEventSeatmapSnapshot(eventId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetEventSeatmapSnapshotQueryResult = NonNullable<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>>
-export type GetEventSeatmapSnapshotQueryError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-
-
-export function useGetEventSeatmapSnapshot<TData = Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params: undefined |  GetEventSeatmapSnapshotParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventSeatmapSnapshot>>,
-          TError,
-          Awaited<ReturnType<typeof getEventSeatmapSnapshot>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventSeatmapSnapshot<TData = Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: GetEventSeatmapSnapshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventSeatmapSnapshot>>,
-          TError,
-          Awaited<ReturnType<typeof getEventSeatmapSnapshot>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventSeatmapSnapshot<TData = Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: GetEventSeatmapSnapshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 좌석 비트맵 스냅샷(압축 바이트). 입장 토큰의 첫 사용 → 구매 세션 시작
- */
-
-export function useGetEventSeatmapSnapshot<TData = Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>>(
- eventId: string,
-    params?: GetEventSeatmapSnapshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapSnapshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetEventSeatmapSnapshotQueryOptions(eventId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 export type getEventSeatmapLayoutResponse200 = {
   data: SeatMapColumns
   status: 200
@@ -255,89 +132,6 @@ export const getEventSeatmapLayout = async (eventId: string,
 
   }
 );}
-
-
-
-
-
-export const getGetEventSeatmapLayoutQueryKey = (eventId: string,
-    layoutVersion: number,) => {
-    return [
-    `/v1/events/${eventId}/seatmap-layouts/${layoutVersion}.json`
-    ] as const;
-    }
-
-
-export const getGetEventSeatmapLayoutQueryOptions = <TData = Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError = ErrorType<void>>(eventId: string,
-    layoutVersion: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetEventSeatmapLayoutQueryKey(eventId,layoutVersion);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEventSeatmapLayout>>> = ({ signal }) => getEventSeatmapLayout(eventId,layoutVersion, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: eventId !== null && eventId !== undefined && layoutVersion !== null && layoutVersion !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetEventSeatmapLayoutQueryResult = NonNullable<Awaited<ReturnType<typeof getEventSeatmapLayout>>>
-export type GetEventSeatmapLayoutQueryError = ErrorType<void>
-
-
-export function useGetEventSeatmapLayout<TData = Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError = ErrorType<void>>(
- eventId: string,
-    layoutVersion: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventSeatmapLayout>>,
-          TError,
-          Awaited<ReturnType<typeof getEventSeatmapLayout>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventSeatmapLayout<TData = Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError = ErrorType<void>>(
- eventId: string,
-    layoutVersion: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getEventSeatmapLayout>>,
-          TError,
-          Awaited<ReturnType<typeof getEventSeatmapLayout>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEventSeatmapLayout<TData = Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError = ErrorType<void>>(
- eventId: string,
-    layoutVersion: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 회차 좌석맵 파일(공연장 캔버스·무대·구역 도형·라벨 위치·좌석 좌표·등급). 인증 없음, CDN 장기 캐시
- */
-
-export function useGetEventSeatmapLayout<TData = Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError = ErrorType<void>>(
- eventId: string,
-    layoutVersion: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEventSeatmapLayout>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetEventSeatmapLayoutQueryOptions(eventId,layoutVersion,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type createEventHoldResponse201 = {
@@ -441,57 +235,7 @@ return orvalFetch<createEventHoldResponseSuccess>(getCreateEventHoldUrl(eventId)
 );}
 
 
-
-
-
-export const getCreateEventHoldMutationKey = () => ['createEventHold'] as const;
-
-export const getCreateEventHoldMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEventHold>>, TError,CreateEventHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createEventHold>>, TError,CreateEventHoldMutationVariables, TContext> => {
-
-const mutationKey = getCreateEventHoldMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createEventHold>>, CreateEventHoldMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  createEventHold(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateEventHoldMutationResult = NonNullable<Awaited<ReturnType<typeof createEventHold>>>
-    export type CreateEventHoldMutationBody = BodyType<HoldRequest>
-    export type CreateEventHoldMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>
-    export type CreateEventHoldMutationVariables = {eventId: string;data: BodyType<HoldRequest>}
-
-    /**
- * @summary 좌석 홀드(다중 좌석, 1인 한도 같은 Lua)
- */
-export const useCreateEventHold = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | TooManyRequestsResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEventHold>>, TError,CreateEventHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createEventHold>>,
-        TError,
-        CreateEventHoldMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateEventHoldMutationOptions(options), queryClient);
-    }
-    export type deleteEventPurchaseSessionResponse204 = {
+export type deleteEventPurchaseSessionResponse204 = {
   data: void
   status: 204
 }
@@ -542,57 +286,7 @@ export const deleteEventPurchaseSession = async (eventId: string, options?: Para
 );}
 
 
-
-
-
-export const getDeleteEventPurchaseSessionMutationKey = () => ['deleteEventPurchaseSession'] as const;
-
-export const getDeleteEventPurchaseSessionMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEventPurchaseSession>>, TError,DeleteEventPurchaseSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteEventPurchaseSession>>, TError,DeleteEventPurchaseSessionMutationVariables, TContext> => {
-
-const mutationKey = getDeleteEventPurchaseSessionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteEventPurchaseSession>>, DeleteEventPurchaseSessionMutationVariables> = (props) => {
-          const {eventId} = props ?? {};
-
-          return  deleteEventPurchaseSession(eventId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteEventPurchaseSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteEventPurchaseSession>>>
-
-    export type DeleteEventPurchaseSessionMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type DeleteEventPurchaseSessionMutationVariables = {eventId: string}
-
-    /**
- * @summary 구매 세션 나가기(구매 화면을 나갈 때 세션을 끝냄)
- */
-export const useDeleteEventPurchaseSession = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEventPurchaseSession>>, TError,DeleteEventPurchaseSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteEventPurchaseSession>>,
-        TError,
-        DeleteEventPurchaseSessionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteEventPurchaseSessionMutationOptions(options), queryClient);
-    }
-    export type putEventPurchaseSessionPresenceResponse200 = {
+export type putEventPurchaseSessionPresenceResponse200 = {
   data: PurchaseSessionPresenceView
   status: 200
 }
@@ -668,57 +362,7 @@ return orvalFetch<putEventPurchaseSessionPresenceResponseSuccess>(getPutEventPur
 );}
 
 
-
-
-
-export const getPutEventPurchaseSessionPresenceMutationKey = () => ['putEventPurchaseSessionPresence'] as const;
-
-export const getPutEventPurchaseSessionPresenceMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, TError,PutEventPurchaseSessionPresenceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, TError,PutEventPurchaseSessionPresenceMutationVariables, TContext> => {
-
-const mutationKey = getPutEventPurchaseSessionPresenceMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, PutEventPurchaseSessionPresenceMutationVariables> = (props) => {
-          const {eventId,data} = props ?? {};
-
-          return  putEventPurchaseSessionPresence(eventId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type PutEventPurchaseSessionPresenceMutationResult = NonNullable<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>>
-    export type PutEventPurchaseSessionPresenceMutationBody = BodyType<PurchaseSessionPresenceRequest>
-    export type PutEventPurchaseSessionPresenceMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
-    export type PutEventPurchaseSessionPresenceMutationVariables = {eventId: string;data: BodyType<PurchaseSessionPresenceRequest>}
-
-    /**
- * @summary 구매 세션 화면 가시성 알림(보임 하트비트·숨김 유예)
- */
-export const usePutEventPurchaseSessionPresence = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, TError,PutEventPurchaseSessionPresenceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>,
-        TError,
-        PutEventPurchaseSessionPresenceMutationVariables,
-        TContext
-      > => {
-      return useMutation(getPutEventPurchaseSessionPresenceMutationOptions(options), queryClient);
-    }
-    export type getHoldResponse200 = {
+export type getHoldResponse200 = {
   data: Hold
   status: 200
 }
@@ -772,83 +416,6 @@ export const getHold = async (holdId: string, options?: Parameters<typeof orvalF
 
   }
 );}
-
-
-
-
-
-export const getGetHoldQueryKey = (holdId: string,) => {
-    return [
-    `/v1/holds/${holdId}`
-    ] as const;
-    }
-
-
-export const getGetHoldQueryOptions = <TData = Awaited<ReturnType<typeof getHold>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>>(holdId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHold>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetHoldQueryKey(holdId);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHold>>> = ({ signal }) => getHold(holdId, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: holdId !== null && holdId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHold>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetHoldQueryResult = NonNullable<Awaited<ReturnType<typeof getHold>>>
-export type GetHoldQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>
-
-
-export function useGetHold<TData = Awaited<ReturnType<typeof getHold>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>>(
- holdId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHold>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getHold>>,
-          TError,
-          Awaited<ReturnType<typeof getHold>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetHold<TData = Awaited<ReturnType<typeof getHold>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>>(
- holdId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHold>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getHold>>,
-          TError,
-          Awaited<ReturnType<typeof getHold>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetHold<TData = Awaited<ReturnType<typeof getHold>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>>(
- holdId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHold>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary 홀드 다시 읽기(새로고침, 좌석 ↔ 결제 화면을 오갈 때)
- */
-
-export function useGetHold<TData = Awaited<ReturnType<typeof getHold>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | TooManyRequestsResponse | ServiceUnavailableResponse>>(
- holdId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHold>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetHoldQueryOptions(holdId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
 
 
 export type deleteHoldResponse204 = {
@@ -907,57 +474,7 @@ export const deleteHold = async (holdId: string, options?: Parameters<typeof orv
 );}
 
 
-
-
-
-export const getDeleteHoldMutationKey = () => ['deleteHold'] as const;
-
-export const getDeleteHoldMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteHold>>, TError,DeleteHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteHold>>, TError,DeleteHoldMutationVariables, TContext> => {
-
-const mutationKey = getDeleteHoldMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteHold>>, DeleteHoldMutationVariables> = (props) => {
-          const {holdId} = props ?? {};
-
-          return  deleteHold(holdId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteHoldMutationResult = NonNullable<Awaited<ReturnType<typeof deleteHold>>>
-
-    export type DeleteHoldMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type DeleteHoldMutationVariables = {holdId: string}
-
-    /**
- * @summary 홀드 해제
- */
-export const useDeleteHold = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteHold>>, TError,DeleteHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteHold>>,
-        TError,
-        DeleteHoldMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteHoldMutationOptions(options), queryClient);
-    }
-    export type updateHoldSeatsResponse200 = {
+export type updateHoldSeatsResponse200 = {
   data: Hold
   status: 200
 }
@@ -1063,57 +580,7 @@ return orvalFetch<updateHoldSeatsResponseSuccess>(getUpdateHoldSeatsUrl(holdId),
 );}
 
 
-
-
-
-export const getUpdateHoldSeatsMutationKey = () => ['updateHoldSeats'] as const;
-
-export const getUpdateHoldSeatsMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateHoldSeats>>, TError,UpdateHoldSeatsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateHoldSeats>>, TError,UpdateHoldSeatsMutationVariables, TContext> => {
-
-const mutationKey = getUpdateHoldSeatsMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateHoldSeats>>, UpdateHoldSeatsMutationVariables> = (props) => {
-          const {holdId,data} = props ?? {};
-
-          return  updateHoldSeats(holdId,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdateHoldSeatsMutationResult = NonNullable<Awaited<ReturnType<typeof updateHoldSeats>>>
-    export type UpdateHoldSeatsMutationBody = BodyType<HoldSeatsChange>
-    export type UpdateHoldSeatsMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | ServiceUnavailableResponse>
-    export type UpdateHoldSeatsMutationVariables = {holdId: string;data: BodyType<HoldSeatsChange>}
-
-    /**
- * @summary 홀드 좌석 추가·제거(클릭 즉시 홀드/해제)
- */
-export const useUpdateHoldSeats = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateHoldSeats>>, TError,UpdateHoldSeatsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updateHoldSeats>>,
-        TError,
-        UpdateHoldSeatsMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdateHoldSeatsMutationOptions(options), queryClient);
-    }
-    export type createHoldExtensionResponse200 = {
+export type createHoldExtensionResponse200 = {
   data: Hold
   status: 200
 }
@@ -1169,57 +636,7 @@ export const createHoldExtension = async (holdId: string, options?: Parameters<t
 );}
 
 
-
-
-
-export const getCreateHoldExtensionMutationKey = () => ['createHoldExtension'] as const;
-
-export const getCreateHoldExtensionMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHoldExtension>>, TError,CreateHoldExtensionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createHoldExtension>>, TError,CreateHoldExtensionMutationVariables, TContext> => {
-
-const mutationKey = getCreateHoldExtensionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createHoldExtension>>, CreateHoldExtensionMutationVariables> = (props) => {
-          const {holdId} = props ?? {};
-
-          return  createHoldExtension(holdId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateHoldExtensionMutationResult = NonNullable<Awaited<ReturnType<typeof createHoldExtension>>>
-
-    export type CreateHoldExtensionMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type CreateHoldExtensionMutationVariables = {holdId: string}
-
-    /**
- * @summary 홀드 1회 연장(접근성 배려)
- */
-export const useCreateHoldExtension = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHoldExtension>>, TError,CreateHoldExtensionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createHoldExtension>>,
-        TError,
-        CreateHoldExtensionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateHoldExtensionMutationOptions(options), queryClient);
-    }
-    export type createHoldCheckoutGraceResponse200 = {
+export type createHoldCheckoutGraceResponse200 = {
   data: Hold
   status: 200
 }
@@ -1275,53 +692,3 @@ export const createHoldCheckoutGrace = async (holdId: string, options?: Paramete
 );}
 
 
-
-
-
-export const getCreateHoldCheckoutGraceMutationKey = () => ['createHoldCheckoutGrace'] as const;
-
-export const getCreateHoldCheckoutGraceMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, TError,CreateHoldCheckoutGraceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, TError,CreateHoldCheckoutGraceMutationVariables, TContext> => {
-
-const mutationKey = getCreateHoldCheckoutGraceMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, CreateHoldCheckoutGraceMutationVariables> = (props) => {
-          const {holdId} = props ?? {};
-
-          return  createHoldCheckoutGrace(holdId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateHoldCheckoutGraceMutationResult = NonNullable<Awaited<ReturnType<typeof createHoldCheckoutGrace>>>
-
-    export type CreateHoldCheckoutGraceMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
-    export type CreateHoldCheckoutGraceMutationVariables = {holdId: string}
-
-    /**
- * @summary 결제 화면 진입 3분 연장(세션당 1회)
- */
-export const useCreateHoldCheckoutGrace = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, TError,CreateHoldCheckoutGraceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createHoldCheckoutGrace>>,
-        TError,
-        CreateHoldCheckoutGraceMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateHoldCheckoutGraceMutationOptions(options), queryClient);
-    }

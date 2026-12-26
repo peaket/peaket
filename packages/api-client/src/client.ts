@@ -1,5 +1,5 @@
 // api-client 실행 정책(docs/frontend.md §4.1, ADR-0079 결정 21). 화면 코드는 fetch를 직접 부르지 않고 이 함수만 부른다.
-// 작업 서술(Operation)은 계약에서 만든 표(src/gen/operations.ts의 OPERATIONS, BUILD_ORDER BAS-041)를 쓴다. orval이 만든 호출 함수·훅은
+// 작업 서술(Operation)은 계약에서 만든 표(src/gen/operations.ts의 OPERATIONS, BUILD_ORDER BAS-041)를 쓴다. orval이 만든 호출 함수는
 // src/orval-fetch.ts의 orvalFetch를 거쳐 이 함수로 온다.
 import { parseJsonSafe } from '@peaket/validation/safe-json';
 import { ApiError } from './error';

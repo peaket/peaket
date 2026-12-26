@@ -1,7 +1,8 @@
 // 알림 신청 탭의 질의(F-05-8): 신청 목록(GET /v1/subscriptions)과 그 회차들의 공개 요약(GET /v1/events/{eventId})을 함께 읽어 카드로 만든다.
 // 요약은 회차마다의 질의라 다른 화면이 받은 것을 나눠 쓴다. 카드는 낙관적 갱신이 다루는 모양(model/alerts.ts alertUpdate)이라 그대로 캐시에 둔다.
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
-import { getListSubscriptionsQueryKey, listSubscriptions } from '@peaket/api-client/endpoints/identity';
+import { listSubscriptions } from '@peaket/api-client/endpoints/identity';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { publicEventQuery } from '@/shared/api/public-event';
 import { readFan } from '@/shared/api';
@@ -43,7 +44,7 @@ async function readEvents(client: QueryClient, eventIds: readonly string[]): Pro
 }
 
 export const alertFeedQuery = queryOptions({
-  queryKey: [...getListSubscriptionsQueryKey({ limit: PAGE_SIZE }), 'cards'],
+  queryKey: [...apiKey('/v1/subscriptions', { query: { limit: PAGE_SIZE } }), 'cards'],
   queryFn: async ({ client, signal }) => {
     const rows = await readRows(signal);
     const eventIds = [...new Set(rows.flatMap(({ eventId }) => (eventId ? [eventId] : [])))];

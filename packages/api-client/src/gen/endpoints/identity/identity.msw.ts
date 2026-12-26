@@ -689,5 +689,4 @@ export const getIdentityMock = () => [
   getListNotificationsMockHandler(),
   getGetNotificationUnreadCountMockHandler(),
   getCreateNotificationReadAllMockHandler(),
-  getCreateNotificationReadMockHandler()
-]
+  getCreateNotificationReadMockHandler()]

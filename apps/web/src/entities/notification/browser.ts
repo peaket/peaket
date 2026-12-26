@@ -1,14 +1,8 @@
 // 내 알림의 서버 값. 머리의 배지·팝오버와 알림함(SCR-072)이 같은 캐시를 읽어, 한쪽에서 읽음으로 바꾸면 다른 쪽도 바로 바뀐다.
 // 브라우저에서만 돌고 화면은 늦게 가져온다. 개인 알림은 브라우저 저장소에 남기지 않는다(d5 §5.36).
+import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
-import {
-  createNotificationRead,
-  createNotificationReadAll,
-  getGetNotificationUnreadCountQueryKey,
-  getListNotificationsQueryKey,
-  getNotificationUnreadCount,
-  listNotifications,
-} from '@peaket/api-client/endpoints/identity';
+import { createNotificationRead, createNotificationReadAll, getNotificationUnreadCount, listNotifications } from '@peaket/api-client/endpoints/identity';
 import type { GetNotificationUnreadCount200, ListNotifications200 } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type Query, type QueryClient } from '@tanstack/react-query';
 import { readFan, withFanRefresh } from '@/shared/api';
@@ -41,7 +35,7 @@ export interface InboxFilter {
 export const inboxQuery = ({ unreadOnly, category }: InboxFilter) => {
   const params = { limit: PAGE_SIZE, ...(unreadOnly ? { unreadOnly } : {}), ...(category ? { category } : {}) };
   return infiniteQueryOptions({
-    queryKey: [...getListNotificationsQueryKey(params), 'pages'],
+    queryKey: [...apiKey('/v1/notifications', { query: params }), 'pages'],
     queryFn: ({ pageParam, signal }) => readFan(() => listNotifications({ ...params, ...(pageParam ? { cursor: pageParam } : {}) }, { signal })),
     initialPageParam: null as string | null,
     // 서버가 같은 커서를 다시 주면 목록이 끝난 것으로 본다(무한 [더 보기]를 막는다)
@@ -52,14 +46,14 @@ export const inboxQuery = ({ unreadOnly, category }: InboxFilter) => {
 };
 
 const recentQuery = queryOptions({
-  queryKey: getListNotificationsQueryKey(RECENT),
+  queryKey: apiKey('/v1/notifications', { query: RECENT }),
   queryFn: ({ signal }) => readFan(() => listNotifications(RECENT, { signal })),
   select: itemsOf,
   ...FRESHNESS.account,
 });
 
 const unreadCountQuery = queryOptions({
-  queryKey: getGetNotificationUnreadCountQueryKey(),
+  queryKey: apiKey('/v1/notification-unread-count'),
   queryFn: ({ signal }) => readFan(() => getNotificationUnreadCount({ signal })),
   select: ({ count }) => count,
   ...FRESHNESS.account,
@@ -82,7 +76,7 @@ const ALL = Symbol('all');
 async function markRead(client: QueryClient, target: string | typeof ALL): Promise<() => void> {
   // 첫 답을 기다리는 질의는 끊지 않는다. 끊으면 답 없이 멈춘다
   const loaded = (queryKey: readonly unknown[]): Query[] => client.getQueryCache().findAll({ queryKey, predicate: ({ state }) => state.data !== undefined });
-  const lists = loaded([getListNotificationsQueryKey()[0]]);
+  const lists = loaded([apiKey('/v1/notifications')[0]]);
   const touched = [...lists, ...loaded(unreadCountQuery.queryKey)];
   await Promise.all(touched.map(({ queryKey }) => client.cancelQueries({ queryKey, exact: true })));
   const before = touched.map(({ queryKey, state }) => [queryKey, state.data] as const);

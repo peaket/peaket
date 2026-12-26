@@ -132,5 +132,4 @@ export const getOrdersMock = () => [
   getCreateOrderPaymentMockHandler(),
   getCreateOrderPaymentAcceptanceMockHandler(),
   getGetOrderPaymentStatusMockHandler(),
-  getGetOrderMockHandler()
-]
+  getGetOrderMockHandler()]

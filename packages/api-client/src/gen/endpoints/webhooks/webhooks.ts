@@ -9,16 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import {
-  useMutation
-} from '@tanstack/react-query';
-import type {
-  MutationFunction,
-  QueryClient,
-  UseMutationOptions,
-  UseMutationResult
-} from '@tanstack/react-query';
-
 import type {
   ProblemResponse,
   ReceiveSesSnsWebhookBody,
@@ -27,12 +17,6 @@ import type {
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
-import type { ErrorType , BodyType } from '../../../orval-fetch';
-
-
-type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-
 
 export type receiveTossWebhookResponse200 = {
   data: void
@@ -90,57 +74,7 @@ export const receiveTossWebhook = async ( options?: Parameters<typeof orvalFetch
 );}
 
 
-
-
-
-export const getReceiveTossWebhookMutationKey = () => ['receiveTossWebhook'] as const;
-
-export const getReceiveTossWebhookMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveTossWebhook>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof receiveTossWebhook>>, TError,void, TContext> => {
-
-const mutationKey = getReceiveTossWebhookMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveTossWebhook>>, void> = () => {
-
-
-          return  receiveTossWebhook(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ReceiveTossWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receiveTossWebhook>>>
-
-    export type ReceiveTossWebhookMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-
-
-    /**
- * @summary 토스페이먼츠 웹훅 수신(PAYMENT_STATUS_CHANGED, DEPOSIT_CALLBACK, payout.changed, seller.changed). 본문 불신, 조회 API 재확인, 결제 이벤트는 transmission-id·지급대행 이벤트는 본문 eventId로 중복 제거
- */
-export const useReceiveTossWebhook = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveTossWebhook>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof receiveTossWebhook>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getReceiveTossWebhookMutationOptions(options), queryClient);
-    }
-    export type receivePortoneWebhookResponse200 = {
+export type receivePortoneWebhookResponse200 = {
   data: void
   status: 200
 }
@@ -196,57 +130,7 @@ export const receivePortoneWebhook = async ( options?: Parameters<typeof orvalFe
 );}
 
 
-
-
-
-export const getReceivePortoneWebhookMutationKey = () => ['receivePortoneWebhook'] as const;
-
-export const getReceivePortoneWebhookMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receivePortoneWebhook>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof receivePortoneWebhook>>, TError,void, TContext> => {
-
-const mutationKey = getReceivePortoneWebhookMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receivePortoneWebhook>>, void> = () => {
-
-
-          return  receivePortoneWebhook(requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ReceivePortoneWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receivePortoneWebhook>>>
-
-    export type ReceivePortoneWebhookMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
-
-
-    /**
- * @summary 포트원 웹훅 수신(Transaction.Paid·Failed·Cancelled·PartialCancelled·CancelPending 등). Standard Webhooks 서명을 node:crypto로 검증, 조회 API 재확인, webhook-id로 중복 제거
- */
-export const useReceivePortoneWebhook = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receivePortoneWebhook>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof receivePortoneWebhook>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(getReceivePortoneWebhookMutationOptions(options), queryClient);
-    }
-    export type receiveSesSnsWebhookResponse200 = {
+export type receiveSesSnsWebhookResponse200 = {
   data: void
   status: 200
 }
@@ -311,57 +195,7 @@ return orvalFetch<receiveSesSnsWebhookResponseSuccess>(getReceiveSesSnsWebhookUr
 );}
 
 
-
-
-
-export const getReceiveSesSnsWebhookMutationKey = () => ['receiveSesSnsWebhook'] as const;
-
-export const getReceiveSesSnsWebhookMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, TError,ReceiveSesSnsWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, TError,ReceiveSesSnsWebhookMutationVariables, TContext> => {
-
-const mutationKey = getReceiveSesSnsWebhookMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, ReceiveSesSnsWebhookMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  receiveSesSnsWebhook(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ReceiveSesSnsWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receiveSesSnsWebhook>>>
-    export type ReceiveSesSnsWebhookMutationBody = BodyType<ReceiveSesSnsWebhookBody>
-    export type ReceiveSesSnsWebhookMutationError = ErrorType<ProblemResponse>
-    export type ReceiveSesSnsWebhookMutationVariables = {data: BodyType<ReceiveSesSnsWebhookBody>}
-
-    /**
- * @summary SES 결과 SNS 웹훅(서명 검증, 결과 원장 반영)
- */
-export const useReceiveSesSnsWebhook = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSesSnsWebhook>>, TError,ReceiveSesSnsWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof receiveSesSnsWebhook>>,
-        TError,
-        ReceiveSesSnsWebhookMutationVariables,
-        TContext
-      > => {
-      return useMutation(getReceiveSesSnsWebhookMutationOptions(options), queryClient);
-    }
-    export type receiveSolapiWebhookResponse200 = {
+export type receiveSolapiWebhookResponse200 = {
   data: void
   status: 200
 }
@@ -426,53 +260,3 @@ return orvalFetch<receiveSolapiWebhookResponseSuccess>(getReceiveSolapiWebhookUr
 );}
 
 
-
-
-
-export const getReceiveSolapiWebhookMutationKey = () => ['receiveSolapiWebhook'] as const;
-
-export const getReceiveSolapiWebhookMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSolapiWebhook>>, TError,ReceiveSolapiWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof receiveSolapiWebhook>>, TError,ReceiveSolapiWebhookMutationVariables, TContext> => {
-
-const mutationKey = getReceiveSolapiWebhookMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveSolapiWebhook>>, ReceiveSolapiWebhookMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  receiveSolapiWebhook(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ReceiveSolapiWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receiveSolapiWebhook>>>
-    export type ReceiveSolapiWebhookMutationBody = BodyType<ReceiveSolapiWebhookBody>
-    export type ReceiveSolapiWebhookMutationError = ErrorType<ProblemResponse>
-    export type ReceiveSolapiWebhookMutationVariables = {data: BodyType<ReceiveSolapiWebhookBody>}
-
-    /**
- * @summary Solapi 알림톡·문자 결과 웹훅(서명 검증, 결과 원장 반영)
- */
-export const useReceiveSolapiWebhook = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveSolapiWebhook>>, TError,ReceiveSolapiWebhookMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof receiveSolapiWebhook>>,
-        TError,
-        ReceiveSolapiWebhookMutationVariables,
-        TContext
-      > => {
-      return useMutation(getReceiveSolapiWebhookMutationOptions(options), queryClient);
-    }
