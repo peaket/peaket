@@ -1652,6 +1652,9 @@ importers:
       '@peaket/pg-simulator':
         specifier: workspace:*
         version: link:../pg-simulator
+      '@peaket/search-normalize':
+        specifier: workspace:*
+        version: link:../../packages/search-normalize
       '@peaket/shuffle':
         specifier: workspace:*
         version: link:../../packages/shuffle
@@ -1725,6 +1728,9 @@ importers:
       '@peaket/pg-simulator':
         specifier: workspace:*
         version: link:../pg-simulator
+      '@peaket/search-normalize':
+        specifier: workspace:*
+        version: link:../../packages/search-normalize
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -2014,6 +2020,9 @@ importers:
       '@peaket/search-normalize':
         specifier: workspace:*
         version: link:../../packages/search-normalize
+      '@peaket/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
@@ -2100,6 +2109,9 @@ importers:
       '@peaket/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@peaket/shuffle':
+        specifier: workspace:*
+        version: link:../../packages/shuffle
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2

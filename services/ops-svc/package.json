@@ -51,6 +51,7 @@
     "@peaket/config": "workspace:*",
     "@peaket/onsale-window": "workspace:*",
     "@peaket/pg-simulator": "workspace:*",
+    "@peaket/search-normalize": "workspace:*",
     "@peaket/shuffle": "workspace:*",
     "@peaket/validation": "workspace:*",
     "@types/node": "^24.19.2",

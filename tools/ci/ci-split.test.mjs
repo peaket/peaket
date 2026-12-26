@@ -221,9 +221,9 @@ async function distNeeds(name) {
 }
 
 test('CIS ① ⓓ 통합 시험이 읽는 dist(다른 서비스 원본을 상대 경로로 읽어 생기는 것까지)를 같은 무리의 앞 단계가 모두 만든다', async () => {
-  // 뽑기가 빈 결과로 통과하지 않게: trust-svc의 reassess-chain은 queue-svc 원본을 거쳐 의존 선언에 없는 @peaket/shuffle의 dist를 읽는다(그 시험 머리 주석)
+  // 뽑기가 빈 결과로 통과하지 않게: trust-svc의 reassess-chain은 queue-svc 원본을 거쳐서만 @peaket/shuffle의 dist를 읽는다(그 시험 머리 주석). 의존 선언은 source-imports.test.mjs가 본다
   const trust = await distNeeds('@peaket/trust-svc');
-  assert.ok(trust.has('@peaket/shuffle') && !closure('@peaket/trust-svc').has('@peaket/shuffle'), `trust-svc가 읽는 dist: ${[...trust.keys()].join('·')}`);
+  assert.ok(trust.has('@peaket/shuffle'), `trust-svc가 읽는 dist: ${[...trust.keys()].join('·')}`);
 
   const { steps } = integration();
   const bad = [];
