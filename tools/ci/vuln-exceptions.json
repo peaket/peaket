@@ -168,6 +168,22 @@
       "issue": 81,
       "createdOn": "2026-12-16",
       "expiresOn": "2027-01-15"
+    },
+    {
+      "package": "domutils@2.8.0",
+      "advisory": "GHSA-42h4-gpjh-8xhf",
+      "reason": "관제 콘솔을 빌드하는 html-webpack-plugin이 빌드 오류를 찍을 때만 쓰고(pretty-error → renderkid) 브라우저·서비스 실행 코드에는 들어가지 않으며 외부 입력이 닿지 않는다. 수정 판 4.1.0은 그 오류 표시를 깨고(adapter.isTag is not a function) 최신 4.1.2도 같은 함수를 내보내지 않으며, 상위 도구 셋은 모두 최신이라 올리지 못한다. 기한 전에 상위 도구의 새 판을 다시 본다(#136). 소유자 승인 2026-12-26.",
+      "issue": 136,
+      "createdOn": "2026-12-26",
+      "expiresOn": "2027-01-25"
+    },
+    {
+      "package": "domutils@2.8.0",
+      "advisory": "GHSA-67qx-9g9r-35qr",
+      "reason": "관제 콘솔을 빌드하는 html-webpack-plugin이 빌드 오류를 찍을 때만 쓰고(pretty-error → renderkid) 브라우저·서비스 실행 코드에는 들어가지 않으며 외부 입력이 닿지 않는다. 수정 판 4.1.0은 그 오류 표시를 깨고(adapter.isTag is not a function) 최신 4.1.2도 같은 함수를 내보내지 않으며, 상위 도구 셋은 모두 최신이라 올리지 못한다. 기한 전에 상위 도구의 새 판을 다시 본다(#136). 소유자 승인 2026-12-26.",
+      "issue": 136,
+      "createdOn": "2026-12-26",
+      "expiresOn": "2027-01-25"
     }
   ]
 }

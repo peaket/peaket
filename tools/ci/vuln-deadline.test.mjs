@@ -376,12 +376,20 @@ const TAR_GHSA = [
   'GHSA-xm6h-2993-3ch9',
 ];
 
+const repoExceptions = (now) => parseExceptions(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'), { now });
+// tar 줄만 그 승인 날짜로 읽는다. 파서는 오늘보다 뒤에 만든 줄이 하나라도 있으면 막아서, 나중에 승인한 다른 패키지 줄(DOMUTILS136)을 빼고 넣는다.
+// 파일 전체에 승인하지 않은 줄이 없는지는 DOMUTILS136 ①이 본다
+const tarExceptions = (now) => {
+  const file = JSON.parse(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'));
+  return parseExceptions(JSON.stringify({ ...file, exceptions: file.exceptions.filter((e) => e.package === 'tar@7.5.24') }), { now });
+};
+
 test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이내·이슈·사유)에 맞고 dependencies 판정에서 막음이 사라지며, 2027-01-16부터는 다시 막는다', () => {
   assert.equal(new Set(TAR_GHSA).size, 19);
   // OWNER-decisions-2026-12-16: 예외를 2026-12-16에 다시 만들었으므로 기준 날짜도 그날이다(파서는 오늘보다 뒤에 만든 줄을 막는다)
   const now = kst('2026-12-16T12:00:00');
   // 저장소의 진짜 예외 파일을 진짜 파서로 읽는다(30일 한도·이슈 번호·사유 길이는 파서가 센다)
-  const exceptions = parseExceptions(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'), { now });
+  const exceptions = tarExceptions(now);
   // 일대일·만든 날 검사는 이 묶음의 열아홉 건에만 쓴다. tar@7.5.24 예외 전체의 일대일은 TAR81 ① ㉯가 본다
   const tar = exceptions.filter((e) => e.package === 'tar@7.5.24' && TAR_GHSA.includes(e.advisory));
   assert.deepEqual(tar.map((e) => e.advisory).sort(), [...TAR_GHSA].sort(), 'tar@7.5.24 예외에 열아홉 GHSA가 하나씩 있어야 한다');
@@ -412,13 +420,12 @@ test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이�
 const TAR81_NEW = ['GHSA-5qxq-cgm8-6j7r', 'GHSA-343g-5v7x-x325'];
 const TAR81_ALL = [...TAR_GHSA, ...TAR81_NEW];
 const TAR81_NOW = kst('2026-12-16T12:00:00');
-const repoExceptions = (now) => parseExceptions(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'), { now });
 // 감사 결과의 tar 높음 한 건(pnpm audit --json 모양, 감사 경로는 계획 3절의 실제 경로)
 const tarHigh = (id, i) =>
   advisory({ id: 2300001 + i, github_advisory_id: id, module_name: 'tar', severity: 'high', patched_versions: '>=8.0.0', vulnerable_versions: '<8.0.0', findings: [{ version: '7.5.24', paths: ['packages__platform>@confluentinc/kafka-javascript>tar'] }] });
 
 test('TAR81 ① ㉮ 예외 파일에 tar 7.5.24 새 높음 두 건이 하나씩 있고 #81 기존 줄과 같은 사유·이슈로 2026-12-16에 다시 만들어져 2027-01-15에 끝난다', () => {
-  const tar = repoExceptions(TAR81_NOW).filter((e) => e.package === 'tar@7.5.24');
+  const tar = tarExceptions(TAR81_NOW).filter((e) => e.package === 'tar@7.5.24');
   const base = tar.find((e) => e.advisory === 'GHSA-9239-v992-p74f');
   assert.ok(base, '견줄 기존 #81 줄(GHSA-9239-v992-p74f)이 있어야 한다');
   for (const id of TAR81_NEW) {
@@ -434,7 +441,7 @@ test('TAR81 ① ㉮ 예외 파일에 tar 7.5.24 새 높음 두 건이 하나씩 
 
 test('TAR81 ① ㉯ tar@7.5.24 예외 전체가 #81의 스물한 GHSA(기존 열아홉 + 새 둘)와 일대일이고 만든 날·만료일·사유가 하나씩이다', () => {
   assert.equal(new Set(TAR81_ALL).size, 21);
-  const tar = repoExceptions(TAR81_NOW).filter((e) => e.package === 'tar@7.5.24');
+  const tar = tarExceptions(TAR81_NOW).filter((e) => e.package === 'tar@7.5.24');
   assert.equal(tar.length, 21, `tar@7.5.24 예외가 스물한 개여야 한다(지금 ${tar.length}개)`);
   assert.deepEqual(tar.map((e) => e.advisory).sort(), [...TAR81_ALL].sort());
   assert.deepEqual([...new Set(tar.map((e) => e.issue))], [81]);
@@ -449,7 +456,7 @@ test('TAR81 ① ㉰ 스물한 건은 예외로 넘기고 예외 없는 새 tar �
   assert.ok(!TAR81_ALL.includes(FAKE));
   const ids = [...TAR81_ALL, FAKE];
   const text = auditText(ids.map(tarHigh));
-  const exceptions = repoExceptions(TAR81_NOW);
+  const exceptions = tarExceptions(TAR81_NOW);
   assert.ok(!exceptions.some((e) => e.advisory === FAKE), '가짜 권고에 예외가 있으면 이 시험은 뜻이 없다');
 
   const verdict = evaluate({ findings: parseAudit(text), exceptions, now: TAR81_NOW, fixDates: {} });
@@ -469,10 +476,8 @@ test('TAR81 ① ㉰ 스물한 건은 예외로 넘기고 예외 없는 새 tar �
 
 // 소유자 결정 2026-12-16: 만든 날을 승인한 날로 다시 적고 30일 한도를 꽉 채운다. 한도와 판정 도구는 바꾸지 않는다.
 test('BAS-010 TAR81 ② 다시 둔 예외는 승인한 날부터 꼭 30일이고 마지막 날 끝까지만 넘긴다', () => {
-  const exceptions = repoExceptions(TAR81_NOW);
-  // 이번 승인은 tar 하나뿐이다. 다른 패키지 예외가 슬며시 늘면 여기서 드러난다
-  assert.equal(exceptions.length, 21, `예외 파일 전체 줄 수(지금 ${exceptions.length}줄)`);
-  assert.deepEqual([...new Set(exceptions.map((e) => e.package))], ['tar@7.5.24']);
+  const exceptions = tarExceptions(TAR81_NOW);
+  assert.equal(exceptions.length, 21, `tar 예외 줄 수(지금 ${exceptions.length}줄)`);
   assert.equal(addDays('2026-12-16', 30), '2027-01-15');
   assert.deepEqual([...new Set(exceptions.map((e) => `${e.createdOn}~${e.expiresOn}`))], ['2026-12-16~2027-01-15']);
   for (const e of exceptions) assert.ok(e.reason.includes('2026-12-16에 다시 확인'), `${e.advisory}: 사유에 다시 확인한 날이 없다`);
@@ -482,4 +487,26 @@ test('BAS-010 TAR81 ② 다시 둔 예외는 승인한 날부터 꼭 30일이고
   assert.deepEqual([lastSecond.blocking.length, lastSecond.excepted.length, lastSecond.ok], [0, 21, true]);
   const nextDay = evaluate({ findings, exceptions, now: kst('2027-01-16T00:00:00'), fixDates: {} });
   assert.deepEqual([nextDay.blocking.length, nextDay.excepted.length, nextDay.ok], [21, 0, false]);
+});
+
+// 소유자 결정 2026-12-26(이슈 #136): 수정 판이 관제 콘솔의 빌드 오류 표시를 깨서 domutils 2.8.0의 높음 두 건을 30일 예외로 둔다
+const DOMUTILS_GHSA = ['GHSA-42h4-gpjh-8xhf', 'GHSA-67qx-9g9r-35qr'];
+test('BAS-010 DOMUTILS136 ① 예외 파일에는 승인한 tar 스물한 건과 domutils 두 건만 있고, domutils는 2027-01-25가 지나면 다시 막는다', () => {
+  const now = kst('2026-12-26T12:00:00');
+  const exceptions = repoExceptions(now);
+  // 승인하지 않은 예외가 슬며시 늘면 여기서 드러난다
+  const approved = [...TAR81_ALL.map((id) => `tar@7.5.24 ${id}`), ...DOMUTILS_GHSA.map((id) => `domutils@2.8.0 ${id}`)];
+  assert.deepEqual(exceptions.map((e) => `${e.package} ${e.advisory}`).sort(), approved.sort());
+  const rows = exceptions.filter((e) => e.package === 'domutils@2.8.0');
+  assert.deepEqual([...new Set(rows.map((e) => `${e.issue} ${e.createdOn}~${e.expiresOn}`))], ['136 2026-12-26~2027-01-25']);
+
+  const domutils = (id, i) =>
+    advisory({ id: 2400001 + i, github_advisory_id: id, module_name: 'domutils', severity: 'high', patched_versions: '>=4.1.0', vulnerable_versions: '<=4.0.2', findings: [{ version: '2.8.0', paths: ['apps__console-host>html-webpack-plugin>pretty-error>renderkid>css-select>domutils'] }] });
+  // 예외 없는 새 권고는 같은 패키지라도 막는다
+  const FAKE = 'GHSA-0000-0000-0000';
+  const findings = parseAudit(auditText([...DOMUTILS_GHSA, FAKE].map(domutils)));
+  const lastSecond = evaluate({ findings, exceptions, now: kst('2027-01-25T23:59:59'), fixDates: {} });
+  assert.deepEqual([lastSecond.blocking.map((b) => b.advisory), lastSecond.excepted.length], [[FAKE], 2]);
+  const nextDay = evaluate({ findings, exceptions, now: kst('2027-01-26T00:00:00'), fixDates: {} });
+  assert.deepEqual([nextDay.blocking.length, nextDay.excepted.length, nextDay.ok], [3, 0, false]);
 });
