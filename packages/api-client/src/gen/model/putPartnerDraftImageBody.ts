@@ -13,5 +13,6 @@ import type { PutPartnerDraftImageBodyKind } from './putPartnerDraftImageBodyKin
 
 export type PutPartnerDraftImageBody = {
   file: Blob | File;
+  /** TRACE는 좌석맵의 밑그림이고 상세 이미지와 같은 크기 기준을 쓴다 */
   kind: PutPartnerDraftImageBodyKind;
 };

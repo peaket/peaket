@@ -2403,7 +2403,7 @@ erDiagram
         uuid account_id
         uuid draft_id "partner_draft.id. 파일을 지울 때까지 행이 남아야 해서 외래 키가 없다"
         text image_key "등록 화면의 이미지 줄 키. 쓰는 이미지는 초안과 줄마다 하나(부분 유일 인덱스)"
-        text kind "POSTER|DETAIL"
+        text kind "POSTER|DETAIL|TRACE(좌석맵 밑그림, ADR-0608 결정 2)"
         integer width
         integer height
         timestamptz created_at

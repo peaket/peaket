@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const PutPartnerDraftImageBody = zod.object({
   "file": zod.instanceof(Blob),
-  "kind": zod.enum(['POSTER', 'DETAIL'])
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']).describe('TRACE는 좌석맵의 밑그림이고 상세 이미지와 같은 크기 기준을 쓴다')
 }).strict()
 
 export type PutPartnerDraftImageBody = zod.input<typeof PutPartnerDraftImageBody>;

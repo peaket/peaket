@@ -1905,7 +1905,7 @@ components:
       required: [imageKey, kind, width, height]
       properties:
         imageKey: { type: string }
-        kind: { type: string, enum: [POSTER, DETAIL] }
+        kind: { type: string, enum: [POSTER, DETAIL, TRACE] }
         width: { type: integer }
         height: { type: integer }
     PartnerDraftSaved:
@@ -1975,6 +1975,19 @@ components:
                   tierId: { type: string, maxLength: 64 }
                   name: { type: string, maxLength: 200 }
                   price: { type: [integer, 'null'] }
+        trace:
+          type: object
+          additionalProperties: false
+          required: [x, y, width, height, rotation, opacity, isHidden]
+          description: "따라 그릴 밑그림의 자리(cm)와 보이는 정도. 그림은 이미지 줄 키 'trace'(종류 TRACE)로 담는다. 저장 본문·팬 좌석맵 파일·내보내기에는 싣지 않는다(ADR-0608 결정 2)"
+          properties:
+            x: { type: number }
+            y: { type: number }
+            width: { type: number }
+            height: { type: number }
+            rotation: { type: number }
+            opacity: { type: number, minimum: 0, maximum: 1 }
+            isHidden: { type: boolean }
         requestKey:
           type: object
           additionalProperties: false
@@ -6699,7 +6712,7 @@ paths:
       tags: [partner]
       x-peaket-roles: [partner_admin, partner_member]
       summary: "내 임시저장의 이미지 보기"
-      description: "ADR-0607 결정 6. 비공개 자리의 파생본(WebP, 폭 640px까지)을 바로 준다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store"
+      description: "ADR-0607 결정 6. 비공개 자리의 파생본(WebP)을 바로 준다. 폭은 640px까지이고 밑그림(TRACE)은 1,280px까지다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store"
       security: [{ partnerCookie: [] }]
       responses:
         '200': { description: 이미지, content: { image/webp: { schema: { type: string, format: binary } } } }
@@ -6723,12 +6736,12 @@ paths:
               required: [file, kind]
               properties:
                 file: { type: string, format: binary }
-                kind: { type: string, enum: [POSTER, DETAIL] }
+                kind: { type: string, enum: [POSTER, DETAIL, TRACE], description: "TRACE는 좌석맵의 밑그림이고 상세 이미지와 같은 크기 기준을 쓴다" }
       responses:
         '200': { description: 담았다, content: { application/json: { schema: { $ref: '#/components/schemas/PartnerDraftImage' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 초안과 남의 초안" }
-        '409': { $ref: '#/components/responses/Problem', description: "image-limit-exceeded: 초안마다 11장까지, feature-off: 이 환경에서 아직 열지 않은 기능" }
+        '409': { $ref: '#/components/responses/Problem', description: "image-limit-exceeded: 초안마다 12장(포스터 1, 상세 10, 밑그림 1)까지, feature-off: 이 환경에서 아직 열지 않은 기능" }
         '413': { $ref: '#/components/responses/Problem', description: "image-too-large" }
         '415': { $ref: '#/components/responses/Problem', description: "image-type-unsupported" }
         '422': { $ref: '#/components/responses/Problem', description: "image-spec-invalid" }
@@ -6759,7 +6772,7 @@ paths:
       responses:
         '201': { description: 옮겼다, content: { application/json: { schema: { $ref: '#/components/schemas/ProductionImage' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 공연·이미지와 남의 것(같은 응답)" }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 공연·이미지와 남의 것(같은 응답). 밑그림은 공연 이미지로 옮기지 않는다" }
         '409': { $ref: '#/components/responses/Problem', description: "image-limit-exceeded" }
         '422': { $ref: '#/components/responses/Problem', description: "image-spec-invalid(ALT_INVALID)" }
         '503': { $ref: '#/components/responses/ServiceUnavailable', description: "image-processing-unavailable" }

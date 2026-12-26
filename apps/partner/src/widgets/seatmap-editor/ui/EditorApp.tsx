@@ -47,6 +47,8 @@ export default function EditorApp({ productionId, owner }: { productionId: strin
     // 다른 탭이 고치는 중이면 묻지 않는다. 계정의 것을 읽지 못해도 편집은 열고, 저장할 때 판이 다르면 묻는다
     const account = mine && status === 'known' ? await queryClient.fetchQuery(accountDraftQuery(productionId)).catch(() => null) : null;
     const edits = keptEditsOf(mine, account, account ? contentFromAccount(account) : {});
+    // 계정에 밑그림만 있으면 물을 것이 없다. 그대로 깐다
+    if (edits.length === 0 && account && !mine?.autosave.value().trace) await mine?.autosave.replace(contentFromAccount(account));
     if (edits.length > 0) return setPhase({ kind: 'restore', server: r.store, isStart, edits, account });
     setPhase({ kind: isStart ? 'start' : 'edit', store: r.store });
   }, [productionId, status, queryClient]);

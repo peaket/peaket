@@ -188,21 +188,42 @@ export const draftCases: { name: string; run: (d: DraftDriver) => Promise<void> 
     },
   },
   {
-    name: 'PD-41 같은 줄에 다시 담으면 바뀌고, 저장할 때 빠진 줄의 이미지는 초안에서 빠지며 파일도 지운다. 11장까지다',
+    name: 'PD-41 같은 줄에 다시 담으면 바뀌고, 저장할 때 빠진 줄의 이미지는 초안에서 빠지며 파일도 지운다. 12장까지다',
     run: async (d) => {
       const { put, putImage } = draftCalls(d);
       const me = d.identity.partner(await d.seller());
       const id = randomUUID();
       const others = hiddenIds(d).size;
-      const keys = Array.from({ length: 12 }, (_, i) => `k${i}`);
+      const keys = Array.from({ length: 13 }, (_, i) => `k${i}`);
       await put(me, id, 0, withImages(...keys));
       await putImage(me, id, 'k0');
-      for (const key of keys.slice(0, 11)) expect((await putImage(me, id, key, 'DETAIL')).statusCode, key).toBe(200);
-      expect((await putImage(me, id, 'k11', 'DETAIL')).statusCode).toBe(409);
-      await expect.poll(() => hiddenIds(d).size).toBe(others + 11);
+      for (const key of keys.slice(0, 12)) expect((await putImage(me, id, key, 'DETAIL')).statusCode, key).toBe(200);
+      expect((await putImage(me, id, 'k12', 'DETAIL')).statusCode).toBe(409);
+      await expect.poll(() => hiddenIds(d).size).toBe(others + 12);
       const saved = await put(me, id, 1, withImages('k0', 'k3'));
       expect(PutPartnerDraftResponse.parse(saved.json()).images.map((x) => x.imageKey).sort()).toEqual(['k0', 'k3']);
       await expect.poll(() => hiddenIds(d).size).toBe(others + 2);
+    },
+  },
+  {
+    name: 'PD-43 좌석맵의 밑그림은 초안에만 담긴다: 가장 큰 보기를 주고, 공연 이미지로는 옮기지 못하며, 밑그림을 지우고 저장하면 파일도 지운다',
+    run: async (d) => {
+      const { attach, get, getImage, put, putImage } = draftCalls(d);
+      const seller = await d.seller();
+      const me = d.identity.partner(seller);
+      const id = randomUUID();
+      const others = hiddenIds(d).size;
+      const trace = { x: 10.5, y: 0, width: 5000, height: 4000, rotation: 12, opacity: 0.5, isHidden: false };
+      const traced = bodyOf({ content: { seatmap: CONTENT.seatmap, trace } });
+      expect((await put(me, id, 0, traced)).statusCode).toBe(200);
+      expect((await putImage(me, id, 'k1', 'TRACE')).statusCode).toBe(400);
+      expect((await putImage(me, id, 'trace', 'TRACE')).json()).toMatchObject({ imageKey: 'trace', kind: 'TRACE' });
+      expect((await get(me, id)).json().content.trace).toEqual(trace);
+      expect((await getImage(me, id, 'trace')).statusCode).toBe(200);
+      expect((await attach(me, await d.production(seller), { draftId: id, imageKey: 'trace', alt: '배치도' })).statusCode).toBe(404);
+      expect((await put(me, id, 1, traced)).json().images).toHaveLength(1);
+      expect((await put(me, id, 2)).json().images).toEqual([]);
+      await expect.poll(() => hiddenIds(d).size).toBe(others);
     },
   },
   {

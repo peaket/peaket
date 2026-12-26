@@ -1079,6 +1079,7 @@ export * from './partnerDraftContentInputRegistered';
 export * from './partnerDraftContentInputRequestKey';
 export * from './partnerDraftContentInputSeatmap';
 export * from './partnerDraftContentInputSeatmapPriceTiersItem';
+export * from './partnerDraftContentInputTrace';
 export * from './partnerDraftContentInputWizard';
 export * from './partnerDraftImage';
 export * from './partnerDraftImageKind';

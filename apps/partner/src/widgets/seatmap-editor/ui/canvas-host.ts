@@ -128,6 +128,11 @@ export function canvasHost(store: EditorStore, onView: (scale: number) => void, 
         }
         return null;
       },
+      placeTrace(place) {
+        const { trace, setTrace } = store.getState();
+        if (trace) setTrace({ ...trace, ...place });
+      },
+      addTracePoint: (p) => store.getState().addTracePoint(p),
     },
     onView,
   };

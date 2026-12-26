@@ -348,7 +348,7 @@ export class ProductionImages {
   }
 
   /** 임시저장의 이미지를 공연 이미지로 단다(ADR-0607 결정 8). 같은 이미지를 다시 보내면 앞서 단 것을 돌려준다 */
-  async attachDraftImage(q: { productionId: string; who: Caller; image: PartnerDraftImage; alt: string; order: number | undefined }): Promise<ProductionImageView> {
+  async attachDraftImage(q: { productionId: string; who: Caller; image: PartnerDraftImage & { kind: ImageKind }; alt: string; order: number | undefined }): Promise<ProductionImageView> {
     const { id: imageId, kind, width, height } = q.image;
     const at = { productionId: q.productionId, accountId: q.who.accountId, imageKind: kind, imageId, where: 'draft' };
     if (!altValid(q.alt)) {

@@ -3449,7 +3449,7 @@ export const getGetPartnerDraftImageUrl = (draftId: string,
 }
 
 /**
- * ADR-0607 결정 6. 비공개 자리의 파생본(WebP, 폭 640px까지)을 바로 준다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store
+ * ADR-0607 결정 6. 비공개 자리의 파생본(WebP)을 바로 준다. 폭은 640px까지이고 밑그림(TRACE)은 1,280px까지다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store
  * @summary 내 임시저장의 이미지 보기
  */
 export const getPartnerDraftImage = async (draftId: string,

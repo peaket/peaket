@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const PartnerDraftImage = zod.object({
   "imageKey": zod.string(),
-  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']),
   "width": zod.int(),
   "height": zod.int()
 }).describe('초안에 담긴 이미지 하나')

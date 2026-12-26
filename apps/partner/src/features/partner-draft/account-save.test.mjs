@@ -29,7 +29,7 @@ function serverWith(row = null) {
       if (s.row === null && version !== 0) throw problem(404);
       if (s.row !== null && s.row.version !== version) throw problem(412);
       s.puts.push(body);
-      const keys = (body.content.wizard?.draft.images ?? []).map((x) => x.key);
+      const keys = [...(body.content.wizard?.draft.images ?? []).map((x) => x.key), ...(body.content.trace ? ['trace'] : [])];
       s.row = { version: version + 1, images: (s.row?.images ?? []).filter((k) => keys.includes(k)) };
       return { version: s.row.version, updatedAt: AT, images: s.row.images.map((imageKey) => ({ imageKey })) };
     },
@@ -44,7 +44,7 @@ function serverWith(row = null) {
   return s;
 }
 const autosaveOf = (initial = {}) => new DraftAutosave({ db, accountKey: 'A'.repeat(22), draftId: ID, now: () => 1, initial });
-const input = (o = {}) => ({ title: ' 겨울 콘서트 ', images: [], fileOf: () => undefined, ...o });
+const input = (o = {}) => ({ title: ' 겨울 콘서트 ', images: [], ...o });
 
 test('ADR-0607 PD-50 계정에 보냈다가 받은 내용은 그대로다: 가격이 빈 등급, 자리표시 좌석, 멱등 키', () => {
   const content = { wizard: { v: 1, draft: { title: '가' } }, seatmap: { doc: DOC, version: 3 }, requestKey: { key: ID, body: '{}' }, registered: { productionId: ID, eventIds: [], hasSeatmap: false, imageKeys: [] } };
@@ -88,11 +88,11 @@ test('ADR-0607 PD-52 다른 곳에서 먼저 저장했거나 지웠으면 덮지
 
 test('ADR-0607 PD-53 이미지는 담기지 않은 것만 한 장씩 보내고, 하나가 실패해도 나머지는 담으며 다 담기 전에는 저장됐다고 하지 않는다', async () => {
   const server = serverWith();
-  const files = new Map([['a', file('a.png')], ['b', file('b.png')], ['c', file('c.png')]]);
-  const images = [...files.keys()].map((key) => ({ key, kind: 'DETAIL' }));
+  const images = ['a', 'b', 'c'].map((key) => ({ key, kind: 'DETAIL' }));
   const autosave = autosaveOf({ wizard: { v: 1, draft: { images } } });
   const account = new AccountSave(ID, autosave, server.deps);
-  const all = input({ images, fileOf: (key) => files.get(key) });
+  for (const { key } of images) await autosave.putFile(key, file(`${key}.png`));
+  const all = input({ images });
   server.failImage = 'b';
   await account.save(all);
   assert.deepEqual(server.sent.map(([k]) => k), ['a', 'c']);
@@ -103,8 +103,7 @@ test('ADR-0607 PD-53 이미지는 담기지 않은 것만 한 장씩 보내고, 
   assert.deepEqual(server.sent.map(([k]) => k), ['a', 'c', 'b']);
   assert.equal(account.getState().status, 'idle');
   // 파일을 바꾼 줄은 다시 담는다
-  files.set('a', file('a2.png'));
-  await autosave.putFile('a', files.get('a'));
+  await autosave.putFile('a', file('a2.png'));
   assert.equal(autosave.value().account.hasChanges, true);
   await account.save(all);
   assert.deepEqual(server.sent.at(-1), ['a', 'a2.png']);
@@ -141,4 +140,16 @@ test('ADR-0607 PD-55 계정 초안을 열 때: 이 브라우저에만 있는 변
     [undefined, null, 'missing'],
   ];
   for (const [local, server, want] of cases) assert.equal(accountOpeningOf(local, server), want, JSON.stringify([local, server]));
+});
+
+test('ADR-0608 PD-56 좌석맵의 밑그림은 초안과 함께 담기고 그림은 한 번만 보낸다', async () => {
+  const server = serverWith();
+  const trace = { x: 1.5, y: 2, width: 300, height: 200, rotation: 10, opacity: 0.5, isHidden: false };
+  const autosave = autosaveOf({ trace });
+  await autosave.putFile('trace', file('hall.png'));
+  const account = new AccountSave(ID, autosave, server.deps);
+  await account.save(input());
+  assert.deepEqual(server.puts[0].content, { trace });
+  assert.deepEqual(server.sent, [['trace', 'hall.png']]);
+  assert.deepEqual(fromAccountContent(server.puts[0].content), { trace });
 });

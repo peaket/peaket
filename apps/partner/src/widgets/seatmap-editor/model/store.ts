@@ -8,7 +8,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { DUPLICATE_OFFSET_CM, mirrorAxis, mirrorTransform, moveShape } from './shapes.ts';
 import { setOwn, sectionOf } from '../../../entities/seatmap/index.ts';
 import type { SectionChanges } from './refine.ts';
-import type { EditorDoc, FillRule, Seat, Section, Shape, Tier } from '../../../entities/seatmap/index.ts';
+import type { EditorDoc, FillRule, Pt, Seat, Section, Shape, Tier, Trace } from '../../../entities/seatmap/index.ts';
 
 /** 되돌리기 상한 [가정](frontend §3.9, FR-023의 10단계를 넘는다) */
 export const UNDO_LIMIT = 200;
@@ -16,7 +16,8 @@ export const UNDO_LIMIT = 200;
 /** 편집 단계(도구 막대의 네 탭과 같다): 1 배치 그리기 · 2 좌석 채우기 · 3 좌석 다듬기 · 4 미리보기 */
 export type Step = 1 | 2 | 3 | 4;
 /** 도구 막대의 도구. 1단계는 선택·무대·도형 넷, 3단계는 insertSeat(좌석 넣기)를 쓴다 */
-export type Tool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat';
+/** trace는 밑그림을 옮기고 키우는 도구, traceScale은 축척을 맞출 두 점을 찍는 도구다 */
+export type Tool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat' | 'trace' | 'traceScale';
 export type ShapeSel = { kind: 'section'; id: string } | { kind: 'stage'; index: number } | null;
 
 /** 문서의 일부를 바꾸는 값. sections의 null은 지운다. doc는 문서 바꾸기(가져오기) */
@@ -64,6 +65,14 @@ export interface EditorState {
   saving: boolean;
   /** 채우기 미리보기의 흐린 좌석(구역 하나) */
   ghost: { sectionId: string; seats: readonly { x: number; y: number }[] } | null;
+  /** 밑그림의 자리. 문서가 아니라 초안에만 남고 되돌리기에 들지 않는다(ADR-0608 결정 2) */
+  trace: Trace | null;
+  /** 그려 보일 밑그림. trace가 있는데 null이면 아직 받지 못했다 */
+  traceImage: ImageBitmap | null;
+  /** 이 브라우저에서 고른 원본. 계정 초안에서 받은 밑그림이면 null */
+  traceFile: File | null;
+  /** 축척을 맞추려고 찍은 점(두 개까지) */
+  tracePoints: readonly Pt[];
 }
 
 export interface EditorActions {
@@ -81,6 +90,10 @@ export interface EditorActions {
   setGrid(on: boolean): void;
   setGhost(g: EditorState['ghost']): void;
   setSaving(on: boolean): void;
+  setTrace(trace: Trace | null): void;
+  setTraceImage(image: ImageBitmap | null, file: File | null): void;
+  /** 세 번째 점은 처음부터 다시 찍는 것이다 */
+  addTracePoint(p: Pt): void;
 }
 
 export type EditorStore = StoreApi<EditorState & EditorActions>;
@@ -162,6 +175,10 @@ export function createEditorStore(doc: EditorDoc, version: number, locked: boole
       grid: true,
       saving: false,
       ghost: null,
+      trace: null,
+      traceImage: null,
+      traceFile: null,
+      tracePoints: [],
       reset(next, v, lock) {
         const st = get();
         set({ doc: next, version: v, locked: lock, past: [], future: [], changes: 0, rev: st.rev + 1, touched: { sections: 'all', stage: true }, ghost: null, ...pruneSel(next, st.sel, new Set()) });
@@ -199,7 +216,7 @@ export function createEditorStore(doc: EditorDoc, version: number, locked: boole
         for (let n = used.size + 1; ; n++) if (!used.has(`s${n}`)) return `s${n}`;
       },
       setStep: (step) => set({ step, tool: step === 1 ? get().tool : 'select', ghost: null }),
-      setTool: (tool) => set({ tool }),
+      setTool: (tool) => set({ tool, tracePoints: [] }),
       select: (sel) => set({ sel }),
       selectSeats(ids, add = false) {
         const next = new Set(add ? get().seatSel : []);
@@ -209,6 +226,9 @@ export function createEditorStore(doc: EditorDoc, version: number, locked: boole
       setGrid: (grid) => set({ grid }),
       setGhost: (ghost) => set({ ghost }),
       setSaving: (saving) => set({ saving }),
+      setTrace: (trace) => set(trace ? { trace } : { trace, traceImage: null, traceFile: null, tracePoints: [] }),
+      setTraceImage: (traceImage, traceFile) => set({ traceImage, traceFile }),
+      addTracePoint: (p) => set({ tracePoints: get().tracePoints.length < 2 ? [...get().tracePoints, p] : [p] }),
     })),
   );
 }

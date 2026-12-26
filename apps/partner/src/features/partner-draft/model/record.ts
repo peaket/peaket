@@ -1,6 +1,6 @@
 // 이 브라우저에 자동 저장한 초안 하나의 모양(ADR-0607 결정 1·2). 공연 등록 입력과 좌석맵을 한 기록에 둔다.
 // 등록 입력의 칸은 공연 등록 화면이 정하므로 여기서는 모양을 모르고, 그 화면이 읽을 때 검사한다.
-import type { EditorDoc } from '../../../entities/seatmap/index.ts';
+import type { EditorDoc, Trace } from '../../../entities/seatmap/index.ts';
 
 /** 마지막 저장 뒤 이만큼 지난 기록은 지운다(7일 [가정]) */
 export const DRAFT_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -18,6 +18,8 @@ export interface DraftContent {
   /** 공연 등록 입력 */
   wizard?: unknown;
   seatmap?: SeatmapDraft;
+  /** 좌석맵의 밑그림. 그림 파일은 줄 키 TRACE_KEY로 딸려 있다 */
+  trace?: Trace;
   /** 보던 단계 */
   step?: number;
   /** 등록 요청의 멱등 키와 그 본문(새로고침 뒤에도 같은 키로 다시 보낸다) */

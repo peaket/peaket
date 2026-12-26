@@ -58,7 +58,7 @@ CREATE TABLE "partner_draft_image" (
 	"created_at" timestamp with time zone NOT NULL,
 	"stored_at" timestamp with time zone,
 	"discarded_at" timestamp with time zone,
-	CONSTRAINT "partner_draft_image_kind_check" CHECK ("kind" in ('POSTER', 'DETAIL')),
+	CONSTRAINT "partner_draft_image_kind_check" CHECK ("kind" in ('POSTER', 'DETAIL', 'TRACE')),
 	CONSTRAINT "partner_draft_image_key_check" CHECK ("image_key" ~ '^[A-Za-z0-9_-]{1,64}$')
 );
 --> statement-breakpoint

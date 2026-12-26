@@ -186,7 +186,7 @@ function WizardForm({ session, shouldSave, onStartOver, onOpenTheirs, onSaveAsNe
   const accountInput = (): AccountSaveInput => {
     const { title, images } = latest.current;
     const { registered } = autosave.value();
-    return { title, images, fileOf: media.fileOf, ...(registered ? { productionId: registered.productionId } : {}) };
+    return { title, images, ...(registered ? { productionId: registered.productionId } : {}) };
   };
   const { registration, register, saveSeatmap, uploadImages } = useRegistration(
     {
@@ -291,7 +291,7 @@ function WizardForm({ session, shouldSave, onStartOver, onOpenTheirs, onSaveAsNe
         {/* 하단 고정 막대에 초점 칸이 가리지 않게 여유를 둔다(WCAG 2.4.11). 등록 중에는 입력을 잠근다 */}
         <div ref={body} tabIndex={-1} className="[&_:is(input,select,textarea,button,a)]:scroll-mb-28 [&_[contenteditable]]:scroll-mb-28" style={{ outline: 'none' }} onFocusCapture={(e) => keepAboveBar(e.target)}>
           <fieldset disabled={submitting} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            {step === 1 ? <LiveStepBasic {...props} onApiError={onApiError} media={{ files: media.files, attach: media.attachFiles, drop: media.dropFile }} /> : step === 2 ? <LiveStepRounds {...props} /> : step === 3 ? <StepSeatmapDraft autosave={autosave} error={errorOf('seatmap')} /> : <LiveStepPolicy {...props} />}
+            {step === 1 ? <LiveStepBasic {...props} onApiError={onApiError} media={{ files: media.files, attach: media.attachFiles, drop: media.dropFile }} /> : step === 2 ? <LiveStepRounds {...props} /> : step === 3 ? <StepSeatmapDraft session={session} error={errorOf('seatmap')} /> : <LiveStepPolicy {...props} />}
           </fieldset>
         </div>
       </div>

@@ -148,6 +148,9 @@ export const partnerDraftPutContentSeatmapPriceTiersItemNameMax = 200;
 
 export const partnerDraftPutContentSeatmapPriceTiersMax = 64;
 
+export const partnerDraftPutContentTraceOpacityMin = 0;
+export const partnerDraftPutContentTraceOpacityMax = 1;
+
 export const partnerDraftPutContentRequestKeyBodyMax = 1000000;
 
 export const partnerDraftPutContentRegisteredEventIdsMax = 500;
@@ -322,6 +325,15 @@ export const PartnerDraftPut = zod.object({
   "price": zod.int().nullable()
 }).strict()).max(partnerDraftPutContentSeatmapPriceTiersMax).describe('가격 등급. 가격을 아직 정하지 않았으면 null이다(그래서 layout의 칸을 쓰지 않는다)')
 }).strict().optional(),
+  "trace": zod.object({
+  "x": zod.number(),
+  "y": zod.number(),
+  "width": zod.number(),
+  "height": zod.number(),
+  "rotation": zod.number(),
+  "opacity": zod.number().min(partnerDraftPutContentTraceOpacityMin).max(partnerDraftPutContentTraceOpacityMax),
+  "isHidden": zod.boolean()
+}).strict().optional().describe('따라 그릴 밑그림의 자리(cm)와 보이는 정도. 그림은 이미지 줄 키 \'trace\'(종류 TRACE)로 담는다. 저장 본문·팬 좌석맵 파일·내보내기에는 싣지 않는다(ADR-0608 결정 2)'),
   "requestKey": zod.object({
   "key": zod.uuid(),
   "body": zod.string().max(partnerDraftPutContentRequestKeyBodyMax)

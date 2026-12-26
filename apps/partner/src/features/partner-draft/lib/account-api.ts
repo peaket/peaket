@@ -15,7 +15,7 @@ export interface AccountDraftHead {
 
 export interface AccountDraftImage {
   imageKey: string;
-  kind: 'POSTER' | 'DETAIL';
+  kind: 'POSTER' | 'DETAIL' | 'TRACE';
   width: number;
   height: number;
 }
@@ -70,7 +70,7 @@ export async function deleteAccountDraft(draftId: string): Promise<void> {
   await api.request(ops.deletePartnerDraft, { params: { draftId } }).catch(nullIfMissing);
 }
 
-export async function putAccountDraftImage(draftId: string, imageKey: string, kind: 'POSTER' | 'DETAIL', file: File): Promise<void> {
+export async function putAccountDraftImage(draftId: string, imageKey: string, kind: AccountDraftImage['kind'], file: File): Promise<void> {
   const { api, ops } = await load();
   const body = new FormData();
   body.append('file', file, file.name);

@@ -26,7 +26,7 @@ export const PartnerDraft = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "images": zod.array(zod.object({
   "imageKey": zod.string(),
-  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']),
   "width": zod.int(),
   "height": zod.int()
 }).describe('초안에 담긴 이미지 하나')),

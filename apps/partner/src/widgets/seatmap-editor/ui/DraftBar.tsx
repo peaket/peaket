@@ -6,7 +6,8 @@ import { useStore } from 'zustand';
 import { AccountSaveNotice, accountSaveText, autosaveText, useAccountSave, useAutosave, type AccountSaveInput, type DraftSession } from '@/features/partner-draft';
 import { productionWithEtagQuery } from '@/shared/api/queries/productions';
 import type { EditorStore } from '../model/store';
-import { useKeepUnsaved } from './use-seatmap-autosave';
+import { useRestoredTrace } from './use-restored-trace';
+import { useKeepTrace, useKeepUnsaved } from './use-seatmap-autosave';
 
 interface DraftBarProps {
   store: EditorStore;
@@ -29,8 +30,10 @@ export function DraftBar({ session, ...rest }: DraftBarProps) {
 
 function KeptDraftBar({ store, productionId, session: { autosave }, onOpenTheirs }: DraftBarProps & { session: DraftSession }) {
   const queryClient = useQueryClient();
-  const hasChanges = useStore(store, (s) => s.changes > 0);
+  const hasChanges = useStore(store, (s) => s.changes > 0 || s.trace !== null);
   useKeepUnsaved(store, autosave);
+  useKeepTrace(store, autosave);
+  useRestoredTrace(store, autosave, productionId);
   const kept = useAutosave(autosave);
   const { save, state } = useAccountSave(productionId, autosave);
   const isSaving = state.status === 'saving';
@@ -38,7 +41,7 @@ function KeptDraftBar({ store, productionId, session: { autosave }, onOpenTheirs
   const inputOf = async (): Promise<AccountSaveInput> => {
     // 목록에 보일 이름이다. 읽지 못해도 임시저장은 한다
     const title = await queryClient.ensureQueryData(productionWithEtagQuery(productionId)).then(({ detail }) => detail.title, () => '');
-    return { title, productionId, images: [], fileOf: () => undefined };
+    return { title, productionId, images: [] };
   };
 
   return (

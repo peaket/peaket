@@ -1,6 +1,7 @@
 // [임시저장]: 이 브라우저의 초안을 내 계정에 저장한다(ADR-0607 결정 3·4·6). 판이 다르면 아무것도 덮지 않고 사람에게 묻는다.
 // 내용을 먼저 저장하고 이미지를 한 장씩 담는다. 다 담기 전에는 저장했다고 하지 않는다.
-import type { deleteAccountDraft, listAccountDrafts, putAccountDraft, putAccountDraftImage } from '../lib/account-api.ts';
+import { TRACE_KEY } from '../../../entities/seatmap/index.ts';
+import type { AccountDraftImage, deleteAccountDraft, listAccountDrafts, putAccountDraft, putAccountDraftImage } from '../lib/account-api.ts';
 import { toAccountContent } from './account-content.ts';
 import { linkOf } from './account-open.ts';
 import type { DraftAutosave } from './autosave.ts';
@@ -21,12 +22,16 @@ export type AccountSaveState =
   /** 다른 곳에서 지웠다 */
   | { status: 'gone' };
 
+export interface DraftImageRow {
+  key: string;
+  kind: AccountDraftImage['kind'];
+}
+
 export interface AccountSaveInput {
   title: string;
   /** 이미 등록한 공연의 초안이면 그 공연 ID */
   productionId?: string;
-  images: readonly { key: string; kind: 'POSTER' | 'DETAIL' }[];
-  fileOf: (key: string) => File | undefined;
+  images: readonly DraftImageRow[];
 }
 
 /** 서버가 받는 이름의 길이 */
@@ -99,7 +104,7 @@ export class AccountSave {
     const content = autosave.value();
     const edits = autosave.editCount();
     // 같은 줄의 파일을 바꿨으면 서버에 있는 것은 옛 그림이다. 이 브라우저에 파일이 없는 줄만 서버의 것을 믿는다
-    const isCurrent = (key: string) => (content.account?.imageKeys.includes(key) ?? false) || !input.fileOf(key);
+    const isCurrent = (key: string) => (content.account?.imageKeys.includes(key) ?? false) || !autosave.fileOf(key);
     try {
       const saved = await deps.put(draftId, version, {
         title: input.title.trim().slice(0, TITLE_MAX),
@@ -112,22 +117,23 @@ export class AccountSave {
       this.setState(await this.rejected(e));
       return;
     }
-    this.setState(await this.putImages(input, edits));
+    const rows: DraftImageRow[] = content.trace ? [...input.images, { key: TRACE_KEY, kind: 'TRACE' }] : [...input.images];
+    this.setState(await this.putImages(rows, edits));
     await autosave.flush();
   }
 
   /** 서버 초안에 없는 이미지만 한 장씩 담는다 */
-  private async putImages({ images, fileOf }: AccountSaveInput, edits: number): Promise<AccountSaveState> {
+  private async putImages(rows: readonly DraftImageRow[], edits: number): Promise<AccountSaveState> {
     const stored = new Set(this.autosave.value().account?.imageKeys);
     let missing = 0;
-    for (const { key, kind } of images) {
-      const file = fileOf(key);
+    for (const { key, kind } of rows) {
+      const file = this.autosave.fileOf(key);
       if (stored.has(key) || !file) continue;
       try {
         await this.deps.putImage(this.draftId, key, kind, file);
         const { account } = this.autosave.value();
         // 담는 사이에 그 줄의 파일을 바꿨으면 담은 것은 옛 그림이다
-        if (account && fileOf(key) === file) this.autosave.link({ ...account, imageKeys: [...account.imageKeys, key], hasChanges: this.autosave.editCount() !== edits });
+        if (account && this.autosave.fileOf(key) === file) this.autosave.link({ ...account, imageKeys: [...account.imageKeys, key], hasChanges: this.autosave.editCount() !== edits });
       } catch (e) {
         if (problemOf(e).status === 401) return failureOf(e);
         missing += 1;

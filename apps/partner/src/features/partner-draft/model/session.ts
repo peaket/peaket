@@ -20,9 +20,10 @@ export interface DraftSession {
   release: () => void;
 }
 
-const contentOf = ({ wizard, seatmap, step, requestKey, registered, account }: DraftRecord): DraftContent => ({
+const contentOf = ({ wizard, seatmap, trace, step, requestKey, registered, account }: DraftRecord): DraftContent => ({
   ...(wizard !== undefined ? { wizard } : {}),
   ...(seatmap ? { seatmap } : {}),
+  ...(trace ? { trace } : {}),
   ...(step !== undefined ? { step } : {}),
   ...(requestKey ? { requestKey } : {}),
   ...(registered ? { registered } : {}),
@@ -36,7 +37,7 @@ export async function openDraftSession(deps: DraftDeps, accountKey: string, draf
   if (!unlock) return 'in-use';
   const [record, files] = await Promise.all([deps.db.get(key), deps.db.files(key)]).catch(() => [undefined, new Map<string, File>()] as const);
   const content = record ? contentOf(record) : {};
-  const autosave = new DraftAutosave({ db: deps.db, accountKey, draftId, now: deps.now, initial: content });
+  const autosave = new DraftAutosave({ db: deps.db, accountKey, draftId, now: deps.now, initial: content, files });
   // 마지막 내용을 쓴 뒤에 놓아야 다음 탭이 옛 내용을 읽지 않는다
   const release = () => void autosave.flush().finally(unlock);
   return { draftId, autosave, content, files, restoredFrom: record?.savedAt ?? null, release };

@@ -10,10 +10,14 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+/**
+ * TRACE는 좌석맵의 밑그림이고 상세 이미지와 같은 크기 기준을 쓴다
+ */
 export type PutPartnerDraftImageBodyKind = typeof PutPartnerDraftImageBodyKind[keyof typeof PutPartnerDraftImageBodyKind];
 
 
 export const PutPartnerDraftImageBodyKind = {
   POSTER: 'POSTER',
   DETAIL: 'DETAIL',
+  TRACE: 'TRACE',
 } as const;

@@ -2166,7 +2166,7 @@ export const GetPartnerDraftResponse = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "images": zod.array(zod.object({
   "imageKey": zod.string(),
-  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']),
   "width": zod.int(),
   "height": zod.int()
 }).describe('초안에 담긴 이미지 하나')),
@@ -2321,6 +2321,9 @@ export const putPartnerDraftBodyContentSeatmapPriceTiersItemTierIdMax = 64;
 export const putPartnerDraftBodyContentSeatmapPriceTiersItemNameMax = 200;
 
 export const putPartnerDraftBodyContentSeatmapPriceTiersMax = 64;
+
+export const putPartnerDraftBodyContentTraceOpacityMin = 0;
+export const putPartnerDraftBodyContentTraceOpacityMax = 1;
 
 export const putPartnerDraftBodyContentRequestKeyBodyMax = 1000000;
 
@@ -2497,6 +2500,15 @@ export const PutPartnerDraftBody = zod.object({
   "price": zod.int().nullable()
 }).strict()).max(putPartnerDraftBodyContentSeatmapPriceTiersMax).describe('가격 등급. 가격을 아직 정하지 않았으면 null이다(그래서 layout의 칸을 쓰지 않는다)')
 }).strict().optional(),
+  "trace": zod.object({
+  "x": zod.number(),
+  "y": zod.number(),
+  "width": zod.number(),
+  "height": zod.number(),
+  "rotation": zod.number(),
+  "opacity": zod.number().min(putPartnerDraftBodyContentTraceOpacityMin).max(putPartnerDraftBodyContentTraceOpacityMax),
+  "isHidden": zod.boolean()
+}).strict().optional().describe('따라 그릴 밑그림의 자리(cm)와 보이는 정도. 그림은 이미지 줄 키 \'trace\'(종류 TRACE)로 담는다. 저장 본문·팬 좌석맵 파일·내보내기에는 싣지 않는다(ADR-0608 결정 2)'),
   "requestKey": zod.object({
   "key": zod.uuid(),
   "body": zod.string().max(putPartnerDraftBodyContentRequestKeyBodyMax)
@@ -2520,7 +2532,7 @@ export const PutPartnerDraftResponse = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "images": zod.array(zod.object({
   "imageKey": zod.string(),
-  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']),
   "width": zod.int(),
   "height": zod.int()
 }).describe('초안에 담긴 이미지 하나'))
@@ -2537,7 +2549,7 @@ export const DeletePartnerDraftParams = zod.object({
 export const DeletePartnerDraftResponse = zod.void()
 
 /**
- * ADR-0607 결정 6. 비공개 자리의 파생본(WebP, 폭 640px까지)을 바로 준다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store
+ * ADR-0607 결정 6. 비공개 자리의 파생본(WebP)을 바로 준다. 폭은 640px까지이고 밑그림(TRACE)은 1,280px까지다. 공개 주소나 서명한 주소를 만들지 않는다. Cache-Control: no-store
  * @summary 내 임시저장의 이미지 보기
  */
 export const getPartnerDraftImagePathImageKeyRegExp = new RegExp('^[A-Za-z0-9_-]{1,64}$');
@@ -2568,12 +2580,12 @@ export const PutPartnerDraftImageHeader = zod.object({
 
 export const PutPartnerDraftImageBody = zod.object({
   "file": zod.instanceof(Blob),
-  "kind": zod.enum(['POSTER', 'DETAIL'])
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']).describe('TRACE는 좌석맵의 밑그림이고 상세 이미지와 같은 크기 기준을 쓴다')
 }).strict()
 
 export const PutPartnerDraftImageResponse = zod.object({
   "imageKey": zod.string(),
-  "kind": zod.enum(['POSTER', 'DETAIL']),
+  "kind": zod.enum(['POSTER', 'DETAIL', 'TRACE']),
   "width": zod.int(),
   "height": zod.int()
 }).describe('초안에 담긴 이미지 하나')

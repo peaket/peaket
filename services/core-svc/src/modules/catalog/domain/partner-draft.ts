@@ -36,15 +36,18 @@ export interface PartnerDraftValue {
   imageKeys: string[];
 }
 
-/** 초안마다 담을 수 있는 이미지 수(포스터 1장과 상세 10장) */
-export const DRAFT_IMAGES_MAX = 11;
+/** 초안마다 담을 수 있는 이미지 수(포스터 1장, 상세 10장, 좌석맵 밑그림 1장) */
+export const DRAFT_IMAGES_MAX = 12;
+/** 밑그림의 이미지 줄 키(ADR-0608 결정 2) */
+export const TRACE_IMAGE_KEY = 'trace';
+export type DraftImageKind = ImageKind | 'TRACE';
 /** 담다가 끊긴 이미지를 정비 일이 지우기까지 기다리는 시간 [가정]. 처리 한도(90초)보다 훨씬 길다 */
 export const DRAFT_IMAGE_PENDING_MS = DAY_MS;
 
 export interface PartnerDraftImage {
   id: string;
   imageKey: string;
-  kind: ImageKind;
+  kind: DraftImageKind;
   width: number;
   height: number;
 }

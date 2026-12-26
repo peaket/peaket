@@ -1,8 +1,9 @@
 'use client';
 // 등록 화면의 이미지: 고르거나 뺀 파일을 이 브라우저의 초안에도 넣고, 계정 초안에 담긴 이미지는 보기를 받아 보인다(ADR-0607 결정 2·6).
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { accountDraftImageQuery, type DraftSession } from '@/features/partner-draft';
+import { TRACE_KEY } from '@/entities/seatmap';
 import type { ImageSource } from '../../model/image-upload';
 import { useImageFiles } from './image-files';
 
@@ -10,7 +11,9 @@ const NONE: readonly string[] = [];
 
 export function useDraftImages({ autosave, draftId, files: kept }: DraftSession) {
   const { files, attach, drop, syncStored, showStored } = useImageFiles(kept);
-  const storedKeys = autosave.value().account?.imageKeys ?? NONE;
+  const stored = autosave.value().account?.imageKeys ?? NONE;
+  // 밑그림은 좌석맵 에디터가 다룬다
+  const storedKeys = useMemo(() => stored.filter((key) => key !== TRACE_KEY), [stored]);
 
   useEffect(() => {
     syncStored(storedKeys);
@@ -41,9 +44,8 @@ export function useDraftImages({ autosave, draftId, files: kept }: DraftSession)
     [drop, autosave],
   );
 
-  const fileOf = useCallback((key: string): File | undefined => files.get(key)?.file, [files]);
   /** 등록할 때 쓸 이미지. 계정 초안에 담겨 있으면 다시 올리지 않고 서버에서 옮긴다 */
-  const sourceOf = useCallback((key: string): ImageSource | undefined => (autosave.value().account?.imageKeys.includes(key) ? 'account' : fileOf(key)), [autosave, fileOf]);
+  const sourceOf = useCallback((key: string): ImageSource | undefined => (autosave.value().account?.imageKeys.includes(key) ? 'account' : autosave.fileOf(key)), [autosave]);
 
-  return { files, attachFiles, dropFile, fileOf, sourceOf };
+  return { files, attachFiles, dropFile, sourceOf };
 }

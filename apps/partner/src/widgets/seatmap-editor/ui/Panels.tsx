@@ -13,6 +13,7 @@ import { setArcOf, setRectOf, type ShapeEdit } from '../model/section-move';
 import { arcProblem, isRectLike, moveVertex, rectParams, type RectParams } from '../model/shapes';
 import { type Arc, type FillRule, sectionOf, type Shape } from '@/entities/seatmap';
 import { NumField, Radio, TextField } from './fields';
+import { TracePanel } from './TracePanel';
 import { applyFill, type FillPreview, jobError, previewFill } from './controller';
 
 const H = ({ children }: { children: string }) => <h2 className="t-md fw-b">{children}</h2>;
@@ -30,9 +31,11 @@ function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore;
   const step = useStore(store, (s) => s.step);
   const sel = useStore(store, (s) => s.sel);
   const seatCount = useStore(store, (s) => s.seatSel.size);
+  const tool = useStore(store, (s) => s.tool);
   if (step === 4) return <p className="t-sm muted">미리보기는 팬 화면처럼 읽기만 합니다. 구역을 누르면 확대됩니다.</p>;
   if (step === 3 && seatCount > 0) return <SeatProps store={store} />;
   if (step === 2 && sel?.kind === 'section') return <FillPanel key={sel.id} store={store} sectionId={sel.id} onMessage={onMessage} onConfirmRefill={onConfirmRefill} />;
+  if (step === 1 && (tool === 'trace' || tool === 'traceScale')) return <TracePanel store={store} />;
   if (step === 1 && sel) return <ShapeProps store={store} onMessage={onMessage} />;
   return (
     <>

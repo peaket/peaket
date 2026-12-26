@@ -9,7 +9,8 @@ import { Line } from 'konva/lib/shapes/Line';
 import { Rect } from 'konva/lib/shapes/Rect';
 import { Text } from 'konva/lib/shapes/Text';
 import { Transformer } from 'konva/lib/shapes/Transformer';
-import type { Arc, EditorDoc, Pt, Shape } from '@/entities/seatmap';
+import { Image } from 'konva/lib/shapes/Image';
+import type { Arc, EditorDoc, Pt, Shape, Trace } from '@/entities/seatmap';
 
 /** 바퀴 한 칸의 배율 [가정], 배율 범위 [가정](ADR-0264 결정 3) */
 export const WHEEL_FACTOR = 1.2;
@@ -21,7 +22,7 @@ const SEAT_MIN_PX = 1.5;
 
 /** 편집 단계(store.ts의 Step과 같다): 1 배치 그리기 · 2 좌석 채우기 · 3 좌석 다듬기 · 4 미리보기 */
 export type CanvasStep = 1 | 2 | 3 | 4;
-export type CanvasTool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat';
+export type CanvasTool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat' | 'trace' | 'traceScale';
 export type CanvasSel = { kind: 'section'; id: string } | { kind: 'stage'; index: number } | null;
 
 export interface CanvasState {
@@ -37,6 +38,9 @@ export interface CanvasState {
   /** 저장 요청이 오가는 중: 편집 조작을 받지 않는다(ADR-0264 결정 30) */
   saving: boolean;
   ghost: { sectionId: string; seats: readonly { x: number; y: number }[] } | null;
+  trace: Trace | null;
+  traceImage: ImageBitmap | null;
+  tracePoints: readonly Pt[];
 }
 
 export interface RectParams {
@@ -88,6 +92,9 @@ export interface CanvasHost {
     moveSeats(dx: number, dy: number): void;
     insertSeat(x: number, y: number): void;
     sectionAt(x: number, y: number): string | null;
+    /** 밑그림을 손잡이로 옮기거나 키우거나 돌렸다 */
+    placeTrace(p: Pick<Trace, 'x' | 'y' | 'width' | 'height' | 'rotation'>): void;
+    addTracePoint(p: Pt): void;
   };
   /** 배율이 바뀔 때(도구 막대의 확대 비율) */
   onView?(scale: number): void;
@@ -175,6 +182,15 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     },
   });
   gridLayer.add(grid);
+  // 밑그림은 격자 위, 도형 아래에 깐다. 격자 층은 끌거나 편집할 때 다시 그리지 않으므로 큰 그림이 편집을 늦추지 않는다
+  const traceNode = new Image({ image: undefined, listening: false, visible: false, perfectDrawEnabled: false });
+  gridLayer.add(traceNode);
+  function syncTrace() {
+    const { trace, traceImage } = st;
+    traceNode.visible(trace !== null && traceImage !== null && !trace.isHidden && st.step === 1);
+    if (trace && traceImage) traceNode.setAttrs({ image: traceImage, x: trace.x, y: trace.y, width: trace.width, height: trace.height, rotation: trace.rotation, opacity: trace.opacity });
+    gridLayer.batchDraw();
+  }
 
   // ---------- 배치 층 ----------
   const stageNodes: Line[] = [];
@@ -399,6 +415,27 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   const transformer = new Transformer({ rotateEnabled: true, keepRatio: false, flipEnabled: false, ignoreStroke: true, anchorSize: 10, rotationSnaps: [0, 90, 180, 270], rotationSnapTolerance: 3 });
   const rectProxy = new Rect({ fill: 'rgba(0,0,0,0.001)', stroke: COLORS.sectionSel, strokeWidth: 0, draggable: true, visible: false, name: 'rect-proxy' });
   const handles = new Konva.Group();
+  const traceProxy = new Rect({ fill: 'rgba(0,0,0,0.001)', draggable: true, visible: false, name: 'trace-proxy' });
+  const traceTransformer = new Transformer({ keepRatio: true, flipEnabled: false, ignoreStroke: true, anchorSize: 10, enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'] });
+  const traceMarks = new Konva.Group({ listening: false });
+  uiLayer.add(traceProxy, traceTransformer, traceMarks);
+  const tracePlace = () => ({ x: traceProxy.x(), y: traceProxy.y(), width: traceProxy.width() * traceProxy.scaleX(), height: traceProxy.height() * traceProxy.scaleY(), rotation: traceProxy.rotation() });
+  traceProxy.on('dragmove transform', () => {
+    traceNode.setAttrs({ ...tracePlace(), image: traceNode.image() });
+    gridLayer.batchDraw();
+  });
+  traceProxy.on('dragend transformend', () => host.actions.placeTrace(tracePlace()));
+  function syncTraceTools() {
+    const { trace } = st;
+    const isEditing = st.step === 1 && st.tool === 'trace' && trace !== null && !trace.isHidden && !st.saving;
+    if (isEditing) traceProxy.setAttrs({ x: trace.x, y: trace.y, width: trace.width, height: trace.height, rotation: trace.rotation, scaleX: 1, scaleY: 1 });
+    traceProxy.visible(isEditing);
+    traceTransformer.nodes(isEditing ? [traceProxy] : []);
+    traceMarks.destroyChildren();
+    if (st.tracePoints.length === 2) traceMarks.add(new Line({ points: flat(st.tracePoints), stroke: COLORS.guide, strokeWidth: 2, strokeScaleEnabled: false }));
+    for (const [x, y] of st.tracePoints) traceMarks.add(new Circle({ x, y, radius: 5 / scale, fill: COLORS.guide }));
+    uiLayer.batchDraw();
+  }
   uiLayer.add(guideX, guideY, rectProxy, transformer, handles, dim, boxRect, draftLine);
 
   function drawGuides(gx?: number, gy?: number) {
@@ -557,6 +594,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     stage.position(pos);
     styleNodes();
     syncUi();
+    syncTraceTools();
     stage.batchDraw();
     host.onView?.(scale);
   }
@@ -733,7 +771,8 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   window.addEventListener('mouseup', onWindowUp);
   stage.on('click tap', () => {
     const w = world();
-    if (st.step === 1 && !noEdit() && st.tool === 'polygon') {
+    if (st.step === 1 && st.tool === 'traceScale') host.actions.addTracePoint([w.x, w.y]);
+    else if (st.step === 1 && !noEdit() && st.tool === 'polygon') {
       poly.push(snapPt(w));
       if (poly.length >= 2) {
         draftLine.points(flat(poly));
@@ -774,6 +813,9 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       syncUi();
     }
     if (next.grid !== prev.grid) gridLayer.batchDraw();
+    const hasTraceMoved = next.trace !== prev.trace || next.step !== prev.step;
+    if (hasTraceMoved || next.traceImage !== prev.traceImage) syncTrace();
+    if (hasTraceMoved || next.tool !== prev.tool || next.tracePoints !== prev.tracePoints || next.saving !== prev.saving) syncTraceTools();
     stage.container().style.cursor = next.step === 1 && next.tool !== 'select' ? 'crosshair' : next.step === 3 && next.tool === 'insertSeat' ? 'copy' : 'default';
     layoutLayer.batchDraw();
     // 좌석 수만 개를 다시 그리는 것은 좌석이나 고른 좌석이 바뀐 때만이다
@@ -788,6 +830,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   ro.observe(el);
 
   syncLayout('all', true);
+  syncTrace();
   fit();
 
   return {

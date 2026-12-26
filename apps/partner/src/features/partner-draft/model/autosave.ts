@@ -12,12 +12,15 @@ export interface AutosaveOptions {
   now: () => number;
   /** 이미 저장한 내용(되살린 초안) */
   initial?: DraftContent;
+  /** 이미 저장한 파일(되살린 초안) */
+  files?: ReadonlyMap<string, File>;
 }
 
 export class DraftAutosave {
   readonly key: string;
   private readonly o: AutosaveOptions;
   private content: DraftContent;
+  private files: Map<string, File>;
   private isDirty = false;
   /** 내용이 바뀐 횟수. 계정에 저장하는 사이 더 바뀌었는지 가린다 */
   private edits = 0;
@@ -30,6 +33,7 @@ export class DraftAutosave {
     this.o = o;
     this.key = recordKey(o.accountKey, o.draftId);
     this.content = o.initial ?? {};
+    this.files = new Map(o.files);
   }
 
   /** 화면이 구독하는 저장 상태(useSyncExternalStore) */
@@ -41,6 +45,11 @@ export class DraftAutosave {
 
   value(): DraftContent {
     return this.content;
+  }
+
+  /** 이 브라우저에 있는 파일 */
+  fileOf(fileKey: string): File | undefined {
+    return this.files.get(fileKey);
   }
 
   /** 바뀐 칸만 넣는다. 값이 undefined면 그 칸을 뺀다 */
@@ -65,6 +74,7 @@ export class DraftAutosave {
   /** 다른 초안의 내용으로 통째로 바꾼다. 딸린 파일도 지운다 */
   async replace(content: DraftContent): Promise<void> {
     this.content = content;
+    this.files.clear();
     this.isDirty = true;
     this.edits += 1;
     await this.enqueue(() => this.o.db.remove(this.key).catch(() => {}));
@@ -104,11 +114,13 @@ export class DraftAutosave {
   }
 
   putFile(fileKey: string, file: File): Promise<void> {
+    this.files.set(fileKey, file);
     this.forgetStoredImage(fileKey);
     return this.writeFile(() => this.o.db.putFile(this.key, fileKey, file));
   }
 
   removeFile(fileKey: string): Promise<void> {
+    this.files.delete(fileKey);
     this.forgetStoredImage(fileKey);
     return this.writeFile(() => this.o.db.removeFile(this.key, fileKey));
   }
@@ -117,6 +129,7 @@ export class DraftAutosave {
   clear(): Promise<void> {
     const { account } = this.content;
     this.content = account ? { account } : {};
+    this.files.clear();
     this.isDirty = false;
     return this.enqueue(async () => {
       await this.o.db.remove(this.key).catch(() => {});

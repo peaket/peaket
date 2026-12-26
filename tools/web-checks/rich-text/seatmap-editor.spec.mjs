@@ -5,6 +5,7 @@
 import { expect } from '@playwright/test';
 import { answerSession, signInPartner, test } from './session-test.mjs';
 import { seedWizard } from './drafts.mjs';
+import { png } from './png.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { isBidiFirefox } from '../lib/firefox.mjs';
@@ -30,13 +31,20 @@ function record(key, value) {
 /** 계정 임시저장 경로(ADR-0607)의 작은 대역. drafts를 두 브라우저가 나눠 쓰면 같은 계정의 두 컴퓨터다 */
 function answerDraft(drafts, req, url, cors, route) {
   const reply = (status, body) => route.fulfill({ status, headers: { ...cors, 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-  const id = url.pathname.split('/')[4];
+  const [, , , , id, , imageKey] = url.pathname.split('/');
   if (id === undefined) return reply(200, { items: [...drafts.values()].map(({ content: _content, ...head }) => head) });
   const kept = drafts.get(id);
+  if (imageKey && kept) {
+    if (req.method() === 'GET') return kept.files.has(imageKey) ? route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/webp' }, body: kept.files.get(imageKey) }) : reply(404, {});
+    // 올린 본문을 풀지 않고 같은 크기의 그림을 돌려준다
+    kept.files.set(imageKey, png(1280, 960));
+    kept.images.push({ imageKey, kind: imageKey === 'trace' ? 'TRACE' : 'DETAIL', width: 1280, height: 960 });
+    return reply(200, kept.images.at(-1));
+  }
   if (req.method() === 'PUT') {
     const { content, title, step, productionId = null } = JSON.parse(req.postData());
     const at = new Date().toISOString();
-    const next = { draftId: id, title, step, productionId, hasSeatmap: content.seatmap !== undefined, version: (kept?.version ?? 0) + 1, updatedAt: at, expiresAt: at, images: [], content };
+    const next = { draftId: id, title, step, productionId, hasSeatmap: content.seatmap !== undefined, version: (kept?.version ?? 0) + 1, updatedAt: at, expiresAt: at, images: kept?.images ?? [], files: kept?.files ?? new Map(), content };
     if (!kept && req.headers()['if-match'] !== '"0"') return reply(404, { type: 'https://peaket.example/problems/not-found', status: 404 });
     if (req.headers()['if-match'] !== `"${next.version - 1}"`) return reply(412, { type: 'https://peaket.example/problems/precondition-failed', status: 412 });
     drafts.set(id, next);
@@ -891,4 +899,54 @@ test('ADR-0607 PD-27 공연의 좌석맵 편집을 계정에 임시저장하면 
   await page.getByRole('button', { name: '임시저장' }).click();
   await expect(page.getByText('다른 곳에서 이 임시저장을 지웠습니다')).toBeVisible();
   expect(drafts.size).toBe(0);
+});
+
+test('ADR-0608 SM-14 밑그림을 깔고 두 점의 실제 거리로 축척을 맞춘다. 저장 본문에는 없고, 새로고침과 다른 컴퓨터에서도 그대로 깔린다', async ({ page, browser }) => {
+  const drafts = new Map();
+  const { calls } = await open(page, P1, { drafts });
+  const canvas = page.getByTestId('seatmap-canvas');
+  await page.getByRole('button', { name: '밑그림', exact: true }).click();
+  await page.getByLabel('배치도 이미지').setInputFiles({ name: 'small.png', mimeType: 'image/png', buffer: png(300, 200) });
+  await expect(page.getByText('밑그림은 가로 800px 이상이어야 합니다')).toBeVisible();
+  await page.getByLabel('배치도 이미지').setInputFiles({ name: 'hall.png', mimeType: 'image/png', buffer: png(1200, 900) });
+  const width = page.locator('#trace-w');
+  await expect(width).toBeVisible();
+  const before = Number(await width.inputValue());
+
+  await page.getByRole('button', { name: '두 점으로 축척 맞추기' }).click();
+  await canvas.scrollIntoViewIfNeeded();
+  const b = await canvas.boundingBox();
+  const zoom = Number(/([\d.]+)%/.exec(await page.getByRole('button', { name: '전체 보기' }).locator('xpath=..').textContent())[1]) / 100;
+  await page.mouse.click(b.x + b.width * 0.4, b.y + b.height * 0.5);
+  await page.mouse.click(b.x + b.width * 0.4 + 100, b.y + b.height * 0.5);
+  await put(page.locator('#trace-distance'), '1000');
+  await page.getByRole('button', { name: '맞추기', exact: true }).click();
+  // 화면 100px은 100/배율 cm로 그려져 있었다. 그것이 1,000cm가 되게 커지거나 작아진다(1% 안)
+  await expect.poll(async () => Math.abs(Number(await width.inputValue()) / (before * (1000 / (100 / zoom))) - 1)).toBeLessThan(0.01);
+  const calibrated = await width.inputValue();
+  await page.screenshot({ path: test.info().outputPath('trace.png') });
+
+  await page.getByRole('button', { name: '임시저장' }).click();
+  await expect(page.getByText(/내 계정에 임시저장됨/)).toBeVisible();
+  const elsewhere = await browser.newContext();
+  await signInPartner(elsewhere);
+  await answerSession(elsewhere);
+  const other = await elsewhere.newPage();
+  await open(other, P1, { drafts });
+  await other.getByRole('button', { name: '밑그림', exact: true }).click();
+  await expect(other.locator('#trace-w')).toHaveValue(calibrated);
+  await expect(other.getByText('밑그림을 불러오지 못했습니다')).toHaveCount(0);
+  await elsewhere.close();
+
+  await page.getByRole('button', { name: '선택', exact: true }).click();
+  await put(page.locator('#tier-S-price'), '98000');
+  await page.getByRole('button', { name: '좌석맵 저장' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /에 저장함$/ })).toBeVisible();
+  const saved = calls.find((c) => c.method === 'PUT');
+  expect(saved.body.toString()).not.toContain('trace');
+  await page.reload();
+  // 저장하지 않은 편집은 없으므로 묻지 않고, 밑그림만 다시 깐다
+  await page.getByRole('button', { name: '밑그림', exact: true }).click();
+  await expect(page.locator('#trace-w')).toHaveValue(calibrated);
+  await expect(page.getByText('밑그림을 불러오지 못했습니다')).toHaveCount(0);
 });

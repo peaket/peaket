@@ -789,7 +789,7 @@ export const partnerDraftImage = pgTable(
     accountId: uuid('account_id').notNull(),
     draftId: uuid('draft_id').notNull(),
     imageKey: text('image_key').notNull(),
-    kind: text('kind').$type<'POSTER' | 'DETAIL'>().notNull(),
+    kind: text('kind').$type<'POSTER' | 'DETAIL' | 'TRACE'>().notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
     createdAt: at('created_at').notNull(),
@@ -799,7 +799,7 @@ export const partnerDraftImage = pgTable(
   (t) => [
     uniqueIndex('partner_draft_image_live_uq').on(t.promoterId, t.accountId, t.draftId, t.imageKey).where(sql`${t.storedAt} is not null and ${t.discardedAt} is null`),
     index('partner_draft_image_draft_idx').on(t.promoterId, t.accountId, t.draftId),
-    check('partner_draft_image_kind_check', sql`${t.kind} in ('POSTER', 'DETAIL')`),
+    check('partner_draft_image_kind_check', sql`${t.kind} in ('POSTER', 'DETAIL', 'TRACE')`),
     check('partner_draft_image_key_check', sql`${t.imageKey} ~ '^[A-Za-z0-9_-]{1,64}$'`),
   ],
 );

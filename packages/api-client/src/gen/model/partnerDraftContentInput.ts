@@ -12,6 +12,7 @@
 import type { PartnerDraftContentInputRegistered } from './partnerDraftContentInputRegistered';
 import type { PartnerDraftContentInputRequestKey } from './partnerDraftContentInputRequestKey';
 import type { PartnerDraftContentInputSeatmap } from './partnerDraftContentInputSeatmap';
+import type { PartnerDraftContentInputTrace } from './partnerDraftContentInputTrace';
 import type { PartnerDraftContentInputWizard } from './partnerDraftContentInputWizard';
 
 /**
@@ -21,6 +22,8 @@ export interface PartnerDraftContentInput {
   /** 공연 등록 입력과 그 모양의 판. 화면은 모르는 판을 열지 않는다 */
   wizard?: PartnerDraftContentInputWizard;
   seatmap?: PartnerDraftContentInputSeatmap;
+  /** 따라 그릴 밑그림의 자리(cm)와 보이는 정도. 그림은 이미지 줄 키 'trace'(종류 TRACE)로 담는다. 저장 본문·팬 좌석맵 파일·내보내기에는 싣지 않는다(ADR-0608 결정 2) */
+  trace?: PartnerDraftContentInputTrace;
   /** 등록 요청의 멱등 키와 그 본문. 응답을 잃은 뒤 다른 컴퓨터에서 이어도 공연이 둘이 되지 않는다 */
   requestKey?: PartnerDraftContentInputRequestKey;
   /** 이미 등록한 공연과 끝낸 일(ADR-0607 결정 8) */

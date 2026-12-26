@@ -16,4 +16,5 @@ export type PartnerDraftImageKind = typeof PartnerDraftImageKind[keyof typeof Pa
 export const PartnerDraftImageKind = {
   POSTER: 'POSTER',
   DETAIL: 'DETAIL',
+  TRACE: 'TRACE',
 } as const;

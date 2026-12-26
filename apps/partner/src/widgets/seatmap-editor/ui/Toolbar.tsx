@@ -23,6 +23,7 @@ const TOOLS: readonly { tool: Tool; label: string; icon: string }[] = [
   { tool: 'polygon', label: '다각형 구역', icon: 'ic-polygon' },
   { tool: 'sector', label: '부채꼴 구역', icon: 'ic-sector' },
   { tool: 'arcband', label: '곡선 띠 구역', icon: 'ic-arcband' },
+  { tool: 'trace', label: '밑그림', icon: 'ic-image' },
 ];
 
 export interface ToolbarProps {
@@ -132,7 +133,7 @@ export function Toolbar({ store, scale, saveLocked, savedAt, onZoom, onFit, onSa
             <span className="vdivider" aria-hidden="true" />
             <div className="row wrap" role="group" aria-label="그리기 도구" style={{ gap: 4 }}>
               {TOOLS.map((t) => (
-                <button key={t.tool} className="btn btn-outline btn-sm" type="button" aria-pressed={tool === t.tool} disabled={locked && t.tool !== 'select'} onClick={() => s().setTool(t.tool)}>
+                <button key={t.tool} className="btn btn-outline btn-sm" type="button" aria-pressed={tool === t.tool || (t.tool === 'trace' && tool === 'traceScale')} disabled={locked && t.tool !== 'select' && t.tool !== 'trace'} onClick={() => s().setTool(t.tool)}>
                   <i className={`ic ${t.icon}`} aria-hidden="true" />
                   {t.label}
                 </button>
