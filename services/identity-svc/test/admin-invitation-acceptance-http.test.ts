@@ -3,7 +3,7 @@
 import 'reflect-metadata';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { type AdminAuthz, createService, fakeClock } from '@peaket/platform';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { JoseAdminTokenSigner } from '../src/modules/admin/adapters/jose-admin-token-signer.js';
 import { LocalPepper } from '../src/modules/admin/adapters/local-pepper.js';
@@ -477,6 +477,41 @@ describe('관리 계정 초대 수락(BOT-152, BAT-046 서버 몫)', () => {
       expect(r.statusCode, `${c.aud} ${r.payload}`).toBe(200);
       expect(json(r), c.aud).toEqual({ next: 'TOTP' });
       expect(r.headers['cache-control'], c.aud).toBe('no-store');
+    }
+  });
+
+  test('16.3.1 ④ [ASVS v5.0.0-16.3.1] 초대 수락의 첫 패스키 등록도 두 콘솔 모두 누가 어디서 했는지와 함께 접속기록에 남기고, 토큰·자격 ID·이메일은 싣지 않는다', async () => {
+    for (const [aud, role] of [['ops', 'operator'], ['partner', 'partner_admin']] as const) {
+      const a = await invite(role, { email: `log-${aud}@stella.example` });
+      const step = stepOf(await start(aud, a.token));
+      expect((await setPassword(aud, step)).statusCode).toBe(200);
+      const seed = seedOf(await enroll(aud, step));
+      expect((await confirm(aud, step, codeAt(seed))).statusCode).toBe(200);
+      const lines: string[] = [];
+      const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+        lines.push(...String(chunk).split('\n').filter((l) => l.includes('"event":"PASSKEY"')));
+        return true;
+      }) as never);
+      const authn = new SoftAuthenticator({ origin: aud === 'partner' ? 'https://partner.peaket.example' : 'https://console.peaket.example' });
+      try {
+        // 단계 토큰이 틀리면 누구인지 모른다
+        expect((await post(`${base(aud)}/invitation-passkey-registrations`, { acceptanceStep: 'x'.repeat(43) })).statusCode).toBe(410);
+        const begun = json(await post(`${base(aud)}/invitation-passkey-registrations`, { acceptanceStep: step })) as unknown as { registrationId: string; publicKey: Parameters<SoftAuthenticator['register']>[0] };
+        const finish = (registrationId: string) => post(`${base(aud)}/invitation-passkeys`, { acceptanceStep: step, registrationId, credential: authn.register(begun.publicKey), name: '사무실 노트북' });
+        expect((await finish('y'.repeat(43))).statusCode).toBe(410);
+        const done = await finish(begun.registrationId);
+        expect(done.statusCode, done.payload).toBe(201);
+      } finally {
+        spy.mockRestore();
+      }
+      const records = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+      expect(records.map((l) => [l.act, l.result, l.failure, l.account_id])).toEqual([
+        ['REGISTER', 'FAILED', 'session', undefined],
+        ['REGISTER', 'FAILED', 'passkey', a.id],
+        ['REGISTER', 'SUCCESS', undefined, a.id],
+      ]);
+      for (const l of records) expect(l).toMatchObject({ client_ip: '203.0.113.50', is_admin: 1 });
+      for (const secret of [step, a.token, a.email, '사무실 노트북']) expect(lines.join('\n')).not.toContain(secret);
     }
   });
 });

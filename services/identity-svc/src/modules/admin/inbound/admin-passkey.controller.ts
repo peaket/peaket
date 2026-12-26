@@ -8,8 +8,9 @@ import { z } from 'zod';
 import { type BeginRegistrationOutcome, type FinishRegistrationOutcome, ManagePasskeys, type PasskeyView, type RemovePasskeyOutcome } from '../application/manage-passkeys.js';
 import { ReauthenticateAdmin, type ReauthFinishOutcome, type ReauthStartOutcome } from '../application/reauthenticate-admin.js';
 import { type AdminAud, LoginCountersUnavailable, PasskeyChallengesUnavailable, PepperUnavailable, ROLES_OF_AUD, TotpKeyUnavailable } from '../domain/ports.js';
-import { clientIpOf, requestIdOf, userAgentOf } from './admin-login.controller.js';
-import { type LegalAccessFailure, recordLegalAccess } from '../../session/legal-access-log.js';
+import { clientIpOf, userAgentOf } from './admin-login.controller.js';
+import type { LegalAccessFailure } from '../../session/legal-access-log.js';
+import { recordAdminSecurity } from './admin-access-log.js';
 
 const RETRY_AFTER_S = 5;
 const b64u = (max: number) => z.string().min(1).max(max).regex(/^[A-Za-z0-9_-]+$/);
@@ -111,7 +112,7 @@ const PASSKEY_FAILURE: Record<Exclude<RecordedKind, 'OK'>, LegalAccessFailure> =
 };
 /** 패스키 등록·지우기를 누가 어디서 했는지 법정 접속기록에 남긴다(D25-30). 자격 ID·이름·토큰은 싣지 않는다 */
 function recordPasskey(act: 'REGISTER' | 'REMOVE', kind: RecordedKind, me: Principal, req: FastifyRequest): void {
-  recordLegalAccess({ event: 'PASSKEY', act, ...(kind === 'OK' ? { result: 'SUCCESS' } : { result: 'FAILED', failure: PASSKEY_FAILURE[kind] }), accountId: me.accountId, clientIp: clientIpOf(req), userAgent: userAgentOf(req), requestId: requestIdOf(req), isAdmin: true });
+  recordAdminSecurity({ event: 'PASSKEY', act }, me, req, kind === 'OK' ? null : PASSKEY_FAILURE[kind]);
 }
 const view = (p: PasskeyView) => ({ passkeyId: p.passkeyId, name: p.name, createdAt: new Date(p.createdAt).toISOString(), lastUsedAt: p.lastUsedAt === null ? null : new Date(p.lastUsedAt).toISOString(), backedUp: p.backedUp, deviceType: p.deviceType, transports: p.transports });
 

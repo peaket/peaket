@@ -1,4 +1,4 @@
-// F-07-13 SCR-020 '내 계정'의 파트너 보안 유스케이스(openapi /v1/partner/auth/security-settings·totp-*·recovery-codes·sessions,
+// '내 계정'의 보안 유스케이스. 파트너(SCR-020, F-07-13)와 관제(SCR-028, ADR-0602)가 함께 쓴다(openapi /v1/{partner,ops}/auth/security-settings·totp-*·recovery-codes·sessions,
 // identity §6·§8, ASVS 6.3.3·6.4.4·7.4.3·7.5.1·7.5.2). 재인증은 ManagePasskeys와 같은 ACCOUNT_SECURITY 차례를 쓴다.
 // 이 기능은 활성 계정이 자기 인증 앱·복구 코드·로그인 기기를 다루는 길만 연다. 초대 수락·운영자 관리 계정 경로는 F-09-6 몫이다.
 import { Inject, Injectable } from '@nestjs/common';
@@ -47,14 +47,14 @@ export class AccountSecurityError extends Error {
   }
 }
 
-export interface PartnerSecuritySettingsView {
+export interface AccountSecuritySettingsView {
   totpRegistered: boolean;
   recoveryCodesRemaining: number;
   passkeyCount: number;
   sessionLimit: number;
 }
 
-export interface PartnerDeviceSessionView {
+export interface AccountDeviceSessionView {
   sessionId: string;
   deviceName: string | null;
   lastActiveAt: string;
@@ -77,7 +77,7 @@ export class ManageAccountSecurity {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  async settings(accountId: string): Promise<PartnerSecuritySettingsView> {
+  async settings(accountId: string): Promise<AccountSecuritySettingsView> {
     const account = await this.second.findLoginById(accountId);
     if (!account || account.status !== 'ACTIVE') throw new AccountSecurityError('SESSION_ENDED');
     const totp = await this.second.getTotp(accountId);
@@ -134,7 +134,7 @@ export class ManageAccountSecurity {
     return { recoveryCodes: codes };
   }
 
-  async listSessions(i: { aud: AdminAud; accountId: string; sessionId: string }): Promise<PartnerDeviceSessionView[]> {
+  async listSessions(i: { aud: AdminAud; accountId: string; sessionId: string }): Promise<AccountDeviceSessionView[]> {
     const now = this.clock.now();
     if (!(await this.#sessionAlive(i.aud, i.accountId, i.sessionId, now))) throw new AccountSecurityError('SESSION_ENDED');
     const live = await this.management.liveSessions(i.accountId, now);
@@ -146,7 +146,7 @@ export class ManageAccountSecurity {
       list.push(row);
       groups.set(row.pairRef, list);
     }
-    const out: PartnerDeviceSessionView[] = [];
+    const out: AccountDeviceSessionView[] = [];
     for (const rows of groups.values()) {
       const currentRow = rows.find((r) => r.id === i.sessionId);
       const latest = rows.reduce((a, b) => (b.idleExpiresAt > a.idleExpiresAt ? b : a));

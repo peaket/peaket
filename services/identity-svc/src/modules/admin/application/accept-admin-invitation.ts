@@ -62,6 +62,8 @@ export class InvitationAcceptanceError extends Error {
     super(code);
     this.name = 'InvitationAcceptanceError';
   }
+  /** 단계 토큰이 맞아 누구인지 안 뒤의 실패면 그 계정(접속기록용) */
+  accountId?: string;
 }
 
 export interface InvitationStartView {
@@ -171,6 +173,10 @@ export class AcceptAdminInvitation {
 
   async beginPasskey(aud: AdminAud, acceptanceStep: string): Promise<{ registrationId: string; publicKey: Record<string, unknown>; expiresInSeconds: number }> {
     const row = await this.#step(aud, acceptanceStep);
+    return this.#ofAccount(row, () => this.#beginPasskey(aud, row));
+  }
+
+  async #beginPasskey(aud: AdminAud, row: AdminInvitationRow): Promise<{ registrationId: string; publicKey: Record<string, unknown>; expiresInSeconds: number }> {
     if (row.stepStage !== 'PASSKEY') throw new InvitationAcceptanceError('STEP_OUT_OF_ORDER');
     const now = this.clock.now();
     const passkeys = await this.#store(() => this.passkeys.listPasskeys(row.accountId));
@@ -197,8 +203,12 @@ export class AcceptAdminInvitation {
     return { registrationId, publicKey, expiresInSeconds: WEBAUTHN_CHALLENGE_TTL_MS / 1000 };
   }
 
-  async finishPasskey(aud: AdminAud, acceptanceStep: string, registrationId: string, credential: unknown, name?: string): Promise<PasskeyView> {
+  async finishPasskey(aud: AdminAud, acceptanceStep: string, registrationId: string, credential: unknown, name?: string): Promise<{ accountId: string; passkey: PasskeyView }> {
     const row = await this.#step(aud, acceptanceStep);
+    return { accountId: row.accountId, passkey: await this.#ofAccount(row, () => this.#finishPasskey(aud, row, registrationId, credential, name)) };
+  }
+
+  async #finishPasskey(aud: AdminAud, row: AdminInvitationRow, registrationId: string, credential: unknown, name?: string): Promise<PasskeyView> {
     if (row.stepStage !== 'PASSKEY') throw new InvitationAcceptanceError('STEP_OUT_OF_ORDER');
     const passkeyName = normalizePasskeyName(name);
     if (passkeyName === null) throw new InvitationAcceptanceError('PASSKEY_NAME_INVALID');
@@ -247,6 +257,16 @@ export class AcceptAdminInvitation {
 
   #usable(row: AdminInvitationRow | null, aud: AdminAud, now: number): boolean {
     return row !== null && row.status === 'INVITED' && ROLES_OF_AUD[aud].includes(row.role) && row.inviteExpiresAt !== null && row.inviteExpiresAt > now;
+  }
+
+  /** 실패에 그 계정을 달아 던진다 */
+  async #ofAccount<T>(row: AdminInvitationRow, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof InvitationAcceptanceError) e.accountId = row.accountId;
+      throw e;
+    }
   }
 
   async #step(aud: AdminAud, acceptanceStep: string): Promise<AdminInvitationRow> {

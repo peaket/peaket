@@ -1,13 +1,16 @@
 // 받는 층: 관리 계정 초대 수락(openapi /v1/{partner,ops}/auth/invitation-*, F-09-6 BOT-152).
 // 공개 작업이라 세션·재인증 토큰 대신 초대 토큰·단계 토큰이 자격이다. gw-partner·gw-ops가 Origin을 확인한다.
 // 응답은 캐시하지 않고, 토큰·비밀번호·TOTP 시드·복구 코드 원문(확인 응답 제외)을 본문에 싣지 않는다.
-import { Body, Controller, Header, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Header, HttpCode, Post, Req } from '@nestjs/common';
 import { ContractRouteSchema, ProblemError, Roles } from '@peaket/platform';
+import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AcceptAdminInvitation, InvitationAcceptanceError } from '../application/accept-admin-invitation.js';
+import type { LegalAccessFailure } from '../../session/legal-access-log.js';
+import { AcceptAdminInvitation, type InvitationErrorCode, InvitationAcceptanceError } from '../application/accept-admin-invitation.js';
 import { REJECTION_TEXT } from '../application/admin-password-error.js';
 import type { PasskeyView } from '../application/manage-passkeys.js';
 import type { AdminAud } from '../domain/ports.js';
+import { recordAdminSecurity } from './admin-access-log.js';
 
 const b64u = (max: number) => z.string().min(1).max(max).regex(/^[A-Za-z0-9_-]+$/);
 const b64uOpt = (max: number) => z.string().max(max).regex(/^[A-Za-z0-9_-]*$/).optional();
@@ -144,6 +147,22 @@ const problem = (e: unknown): never => {
   throw e;
 };
 
+/** 초대 수락에서 첫 패스키 등록이 거절된 까닭. 비밀번호·인증 앱 단계의 코드는 여기 오지 않는다 */
+const PASSKEY_FAILURE: Partial<Record<InvitationErrorCode, LegalAccessFailure>> = {
+  STEP_INVALID: 'session',
+  STEP_OUT_OF_ORDER: 'session',
+  REGISTRATION_INVALID: 'passkey',
+  ATTESTATION_INVALID: 'passkey',
+  PASSKEY_EXISTS: 'conflict',
+  PASSKEY_LIMIT: 'limited',
+};
+function recordPasskeyRefusal(e: unknown, req: FastifyRequest): void {
+  const known = e instanceof InvitationAcceptanceError ? e : null;
+  // 이름이 틀린 것은 입력 실수라 남기지 않는다(내 계정의 패스키 등록과 같다)
+  if (known?.code === 'PASSKEY_NAME_INVALID') return;
+  recordAdminSecurity({ event: 'PASSKEY', act: 'REGISTER' }, { accountId: known?.accountId }, req, (known && PASSKEY_FAILURE[known.code]) ?? 'unavailable');
+}
+
 const passkeyView = (p: PasskeyView) => ({
   passkeyId: p.passkeyId,
   name: p.name,
@@ -200,8 +219,8 @@ export class AdminInvitationController {
   @Roles(['public'])
   @Header('Cache-Control', 'no-store')
   @HttpCode(201)
-  partnerPasskeyBegin(@Body() raw: unknown): Promise<object> {
-    return this.#passkeyBegin('partner', bodyOf(StepBody, raw));
+  partnerPasskeyBegin(@Body() raw: unknown, @Req() req: FastifyRequest): Promise<object> {
+    return this.#passkeyBegin('partner', bodyOf(StepBody, raw), req);
   }
 
   @Post('v1/partner/auth/invitation-passkeys')
@@ -209,8 +228,8 @@ export class AdminInvitationController {
   @Roles(['public'])
   @Header('Cache-Control', 'no-store')
   @HttpCode(201)
-  partnerPasskeyFinish(@Body() raw: unknown): Promise<object> {
-    return this.#passkeyFinish('partner', bodyOf(PasskeyFinishBody, raw));
+  partnerPasskeyFinish(@Body() raw: unknown, @Req() req: FastifyRequest): Promise<object> {
+    return this.#passkeyFinish('partner', bodyOf(PasskeyFinishBody, raw), req);
   }
 
   @Post('v1/partner/auth/invitation-completions')
@@ -264,8 +283,8 @@ export class AdminInvitationController {
   @Roles(['public'])
   @Header('Cache-Control', 'no-store')
   @HttpCode(201)
-  opsPasskeyBegin(@Body() raw: unknown): Promise<object> {
-    return this.#passkeyBegin('ops', bodyOf(StepBody, raw));
+  opsPasskeyBegin(@Body() raw: unknown, @Req() req: FastifyRequest): Promise<object> {
+    return this.#passkeyBegin('ops', bodyOf(StepBody, raw), req);
   }
 
   @Post('v1/ops/auth/invitation-passkeys')
@@ -273,8 +292,8 @@ export class AdminInvitationController {
   @Roles(['public'])
   @Header('Cache-Control', 'no-store')
   @HttpCode(201)
-  opsPasskeyFinish(@Body() raw: unknown): Promise<object> {
-    return this.#passkeyFinish('ops', bodyOf(PasskeyFinishBody, raw));
+  opsPasskeyFinish(@Body() raw: unknown, @Req() req: FastifyRequest): Promise<object> {
+    return this.#passkeyFinish('ops', bodyOf(PasskeyFinishBody, raw), req);
   }
 
   @Post('v1/ops/auth/invitation-completions')
@@ -318,18 +337,23 @@ export class AdminInvitationController {
     }
   }
 
-  async #passkeyBegin(aud: AdminAud, body: z.output<typeof StepBody>): Promise<object> {
+  // 등록 시작은 아직 바뀐 것이 없다. 거절만 남기고 성공은 마칠 때 남긴다(내 계정의 패스키 등록과 같다)
+  async #passkeyBegin(aud: AdminAud, body: z.output<typeof StepBody>, req: FastifyRequest): Promise<object> {
     try {
       return await this.invitations.beginPasskey(aud, body.acceptanceStep);
     } catch (e) {
+      recordPasskeyRefusal(e, req);
       return problem(e);
     }
   }
 
-  async #passkeyFinish(aud: AdminAud, body: z.output<typeof PasskeyFinishBody>): Promise<object> {
+  async #passkeyFinish(aud: AdminAud, body: z.output<typeof PasskeyFinishBody>, req: FastifyRequest): Promise<object> {
     try {
-      return passkeyView(await this.invitations.finishPasskey(aud, body.acceptanceStep, body.registrationId, body.credential, body.name));
+      const { accountId, passkey } = await this.invitations.finishPasskey(aud, body.acceptanceStep, body.registrationId, body.credential, body.name);
+      recordAdminSecurity({ event: 'PASSKEY', act: 'REGISTER' }, { accountId }, req, null);
+      return passkeyView(passkey);
     } catch (e) {
+      recordPasskeyRefusal(e, req);
       return problem(e);
     }
   }

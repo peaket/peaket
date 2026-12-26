@@ -5,9 +5,11 @@ import { CLOCK, type Clock, ContractBody, COOKIE_CHALLENGE, CurrentPrincipal, ty
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AdminPasswordError, PASSWORD_ADVICE, REJECTION_TEXT } from '../application/admin-password-error.js';
-import { ChangeAdminPassword } from '../application/change-admin-password.js';
+import { ChangeAdminPassword, type ChangePasswordOutcome } from '../application/change-admin-password.js';
 import { type AdminAud, LoginCountersUnavailable, PepperUnavailable } from '../domain/ports.js';
 import { ADMIN_COOKIE_DOMAIN, ADMIN_COOKIES } from './admin-cookies.js';
+import { type LegalAccessFailure } from '../../session/legal-access-log.js';
+import { recordAdminSecurity } from './admin-access-log.js';
 import { clientIpOf } from './admin-login.controller.js';
 
 const RETRY_AFTER_S = 5;
@@ -17,6 +19,16 @@ const Body = z
     newPassword: z.string().min(15).max(256),
   })
   .strict();
+
+const FAILURE: Record<Exclude<ChangePasswordOutcome['kind'], 'CHANGED'>, LegalAccessFailure> = {
+  CURRENT_INVALID: 'password',
+  REJECTED: 'policy',
+  LOCKED: 'locked',
+  PROTECTED: 'locked',
+  NOT_FOUND: 'account',
+  SESSION_INVALID: 'session',
+  BUSY: 'limited',
+};
 
 @Controller()
 export class AdminPasswordChangeController {
@@ -42,15 +54,17 @@ export class AdminPasswordChangeController {
 
   async #run(aud: AdminAud, body: z.output<typeof Body>, me: Principal, req: FastifyRequest, reply: FastifyReply): Promise<void> {
     void reply.header('cache-control', 'no-store');
-    let o;
+    let o: ChangePasswordOutcome;
     try {
       o = await this.change.run({ aud, accountId: me.accountId, sessionId: me.sessionId, scopes: me.scopes, currentPassword: body.currentPassword, newPassword: body.newPassword, ip: clientIpOf(req) });
     } catch (e) {
+      recordAdminSecurity({ event: 'PASSWORD_CHANGE' }, me, req, 'unavailable');
       if ((e instanceof AdminPasswordError && e.code === 'UNAVAILABLE') || e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable) {
         throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
       }
       throw e;
     }
+    recordAdminSecurity({ event: 'PASSWORD_CHANGE' }, me, req, o.kind === 'CHANGED' ? null : FAILURE[o.kind]);
     switch (o.kind) {
       case 'CHANGED':
         // 비밀번호 바꾸기 필요 세션이었으면 제한을 푼 새 액세스 토큰 쿠키(같은 이름·속성, identity §3 쿠키 표)
