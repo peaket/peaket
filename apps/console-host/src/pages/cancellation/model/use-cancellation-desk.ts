@@ -1,0 +1,55 @@
+// SCR-047 화면 하나가 함께 쓰는 쓰기 상태: 알림, 보내는 중, 다시 읽기. 요청을 바꿔도 이어져야 하므로 화면이 들고 있다
+// (보내는 도중 다른 요청에 다녀와도 같은 확정·일시정지를 또 보내지 못하게 하고, 늦은 답도 알린다).
+import { useState } from 'react';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
+import { errorOf } from './live';
+import type { CancellationRead } from './use-cancellation-read';
+
+export interface DeskNotice {
+  tone: 'ok' | 'bad';
+  text: string;
+}
+export type Decision = 'judge' | 'reject' | 'approve';
+export type JobAction = 'pause' | 'resume';
+
+export function useCancellationDesk({ isPicking, refetchList, refetchDetail }: CancellationRead) {
+  const [notice, setNotice] = useState<DeskNotice | null>(null);
+  const [busy, setBusy] = useState<Decision | null>(null);
+  const [actionBusy, setActionBusy] = useState<JobAction | null>(null);
+  const [refreshCount, setRefreshCount] = useState(0);
+
+  /** 지금 상태를 다시 읽는다. 읽지 못했으면 false다 */
+  const refresh = async (): Promise<boolean> => {
+    if (isPicking) return (await refetchList()).isSuccess;
+    const { data, isSuccess } = await refetchDetail();
+    if (isSuccess && data) setRefreshCount((n) => n + 1);
+    return isSuccess;
+  };
+
+  return {
+    notice,
+    setNotice,
+    /** 판정·반려·확정을 보내는 중 */
+    busy,
+    setBusy,
+    /** 일시정지·재개를 보내는 중. 판정·확정과는 따로 잠근다 */
+    actionBusy,
+    setActionBusy,
+    /** 다시 읽은 횟수. 바뀔 때마다 판정 칸을 받은 값으로 새로 채운다 */
+    refreshCount,
+    refresh,
+    refreshAfter: async (done: string) => {
+      setNotice({ tone: 'ok', text: done });
+      if (!(await refresh())) setNotice({ tone: 'bad', text: `${done} 바뀐 상태를 다시 읽지 못했습니다. 새로 고침으로 확인해 주세요.` });
+    },
+    /** 쓰기의 실패를 알린다. 까닭 없이 답만 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다(쓰던 글은 지우지 않는다) */
+    tellWriteProblem: async (e: unknown) => {
+      const { kind, text } = errorOf(e as never);
+      const isUnheard = kind === 'other' && isOutcomeUnknown(e);
+      setNotice({ tone: 'bad', text: isUnheard ? OUTCOME_UNKNOWN_TEXT : text });
+      if (isUnheard) await refetchDetail();
+    },
+  };
+}
+
+export type CancellationDesk = ReturnType<typeof useCancellationDesk>;

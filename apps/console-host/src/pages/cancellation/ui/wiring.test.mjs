@@ -5,9 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const connected = read('./ConnectedPage.tsx');
+const connected = pageSource(new URL('../', import.meta.url));
 /** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
 const queries = read('../model/cancellation-queries.ts');
 const page = read('./Page.tsx');
@@ -66,7 +67,7 @@ test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코
   assert.match(queries, /getOpsEventCancellation\(requestId/);
   assert.match(queries, /select: detailView/);
   assert.match(connected, /useQuery\(\{ \.\.\.cancellationQuery\(requestId\)/);
-  assert.match(connected, /const preview = detail\?\.dryRun \?\? null/);
+  assert.match(connected, /<PreviewPanel preview=\{detail\.dryRun\} \/>/);
   // 미리보기는 해석한 다섯 값과 결제사별 몫만 그린다(원본 JSON을 찍지 않는다)
   for (const label of ['대상 주문', '환급 총액', '배상 대상', '배상 총액', '결제사', '예상 소요']) {
     assert.ok(connected.includes(label), `미리보기에 '${label}'가 없다`);
@@ -84,7 +85,7 @@ test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코
 
 test('SCR047_진행률은_done나누기_total이고_accountPending을_따로_센다', () => {
   assert.match(connected, /const percent = percentOf\(progress\)/);
-  assert.match(connected, /const complete = progress \? progress\.total === progress\.done \+ progress\.failed \+ progress\.accountPending : false/);
+  assert.match(connected, /const complete = progress\.total === progress\.done \+ progress\.failed \+ progress\.accountPending;/);
   assert.match(connected, /계좌 대기 \{progress\.accountPending\.toLocaleString\('ko-KR'\)\}건/);
   assert.match(connected, /완료 \{progress\.done\.toLocaleString\('ko-KR'\)\} \/ \{progress\.total\.toLocaleString\('ko-KR'\)\}건 · 실패 \{progress\.failed\.toLocaleString\('ko-KR'\)\}건/);
   assert.match(connected, /role="progressbar" aria-valuenow=\{percent\}/);
@@ -93,8 +94,7 @@ test('SCR047_진행률은_done나누기_total이고_accountPending을_따로_센
 });
 
 test('SCR047_일시정지·재개는_이유_글과_함께_비활성이고_viewer·CS는_읽기다', () => {
-  assert.equal(count(connected, /title="재개 조건\(최근 5분 실패율·서킷\)을 읽는 계약이 없어 이 묶음에서는 열지 않습니다"/g), 2);
-  assert.match(connected, /일시정지·재개는 재개 조건\(최근 5분 실패율·서킷\)을 읽는 계약이 없어 이 묶음에서는 부르지 않습니다\./);
+  // 꺼진 일시정지·재개 단추와 그 까닭은 눌러 보는 시험이 본다(cancellation-writes.test.mjs의 F-07-15)
   assert.match(connected, /const canWrite = role === 'operator' \|\| role === 'commander'/);
   assert.match(connected, /const canJudge = role === 'commander'/);
   assert.match(connected, /\{!canWrite \? \(/);

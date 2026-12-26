@@ -3,11 +3,12 @@
 // 원천 글 검사라 약하다(RV0715-12 교훈): 실제 그리기는 계획 §4 kind 브라우저 확인(K2)이 본다.
 // 기준 트리에는 배너도 모델 함수 사용도 없어 실패한다.
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const page = read('./ConnectedPage.tsx');
+const page = pageSource(new URL('../', import.meta.url));
 
 test('R-T53 ⑬ SCR047_ConnectedPage는 progress.onsaleDeferral이 있을 때만 경고 배너를 모델 문구로 그린다', () => {
   // JSX 조건식 `{progress.onsaleDeferral ? (` 또는 `{progress.onsaleDeferral && (` (progress?. 허용)
