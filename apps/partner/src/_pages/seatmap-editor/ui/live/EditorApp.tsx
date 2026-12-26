@@ -14,9 +14,8 @@ import type { ExportFormat } from '../../model/export';
 import { removeShapeCmd, seatsCmd, type EditorStore } from '../../model/store';
 import { canSave, fieldLabel, TEXT, type SaveAnswer } from '../../model/save-answer';
 import { moveSeats } from '../../model/refine';
-import { moveShape, NUDGE_BIG_CM, NUDGE_CM } from '../../model/shapes';
-import { updateSectionCmd, updateStageCmd } from '../../model/store';
-import { sectionOf } from '@/entities/seatmap';
+import { moveBy } from '../../model/section-move';
+import { NUDGE_BIG_CM, NUDGE_CM } from '../../model/shapes';
 import { canvasHost } from './canvas-host';
 import { deleteSelectedSeats, exportDoc, jobError, loadInto, refine, reload, save, versionOfEtag } from './controller';
 import { ImportDialog } from './ImportDialog';
@@ -208,11 +207,7 @@ function Workspace({ store, productionId, onNotFound }: { store: EditorStore; pr
           s.exec(seatsCmd(s.doc, '좌석 옮기기', r.changes));
         } else if (s.step === 1 && s.sel) {
           e.preventDefault();
-          const sel = s.sel;
-          const shape = sel.kind === 'stage' ? s.doc.stage[sel.index] : sectionOf(s.doc, sel.id)?.shape;
-          if (!shape) return;
-          const moved = moveShape(shape, a[0] * d, a[1] * d, s.doc.canvas);
-          s.exec(sel.kind === 'stage' ? updateStageCmd(s.doc, sel.index, moved) : updateSectionCmd(s.doc, sel.id, { shape: moved }));
+          s.exec(moveBy(s.doc, s.sel, a[0] * d, a[1] * d).cmd);
         }
         return;
       }

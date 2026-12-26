@@ -139,6 +139,80 @@ test('FE-T46 ① 배치본이 있는 공연은 서버 판의 구역·좌석 수�
   await expect(page2.getByText('템플릿으로 시작')).toHaveCount(1);
 });
 
+test('FE-T46 ③ SM-10 구역을 마우스로 끌거나 돌리고 화살표로 옮기면 좌석도 함께 가고, 끌기는 크기를 바꾸지 않는다(ADR-0608 결정 1)', async ({ page }) => {
+  await open(page);
+  await expect(summarySeats(page)).toHaveText('좌석 83');
+  const start = (await exported(page)).doc.sections;
+  const now = async () => (await exported(page)).doc.sections;
+  const undo = page.getByRole('button', { name: '실행 취소' });
+  // 내보내기 안내가 캔버스를 아래로 밀므로 누를 때마다 자리를 다시 잰다. pick은 화면 좌표를 만드는 함수에서 두 점을 고른다
+  const drag = async (pick, during) => {
+    const [from, to] = pick((await view(page)).at);
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
+    await page.mouse.move(...to, { steps: 4 });
+    await during?.();
+    await page.mouse.up();
+  };
+  /** 두 문서의 구역 i에서 도형과 좌석이 옮겨진 양. 모두 같은 양이어야 한다 */
+  const shift = (a, b, i) => {
+    const [dx, dy] = [b[i].shape.points[0][0] - a[i].shape.points[0][0], b[i].shape.points[0][1] - a[i].shape.points[0][1]];
+    expect(b[i].shape.points).toEqual(a[i].shape.points.map(([x, y]) => [x + dx, y + dy]));
+    expect(b[i].seats.map((x) => [x.x, x.y])).toEqual(a[i].seats.map((x) => [x.x + dx, x.y + dy]));
+    return [dx, dy];
+  };
+  const tree = page.getByRole('tree', { name: '좌석 계층' }).getByRole('treeitem');
+
+  // 사각형: 격자 맞춤이 켜진 채 끈다. 높이 700cm·폭 1,200cm가 그대로다
+  await tree.nth(1).click();
+  await drag((at) => [at(3_200, 1_750), at(2_300, 3_050)], () => page.getByTestId('seatmap-canvas').screenshot({ path: test.info().outputPath('dragging.png') }));
+  const moved = await now();
+  const [dx, dy] = shift(start, moved, 0);
+  expect(dx).toBeLessThan(-700);
+  expect(dy).toBeGreaterThan(1_100);
+  expect(moved.slice(1)).toEqual(start.slice(1));
+  await undo.click();
+  expect(await now()).toEqual(start);
+
+  // 폭이 격자에 맞지 않는 사각형도 끌면 크기가 그대로다
+  await put(page.locator('#sp-w'), '1230');
+  const odd = await now();
+  expect(odd[0].seats).toEqual(start[0].seats);
+  await drag((at) => [at(3_200, 1_750), at(3_200, 2_650)]);
+  shift(odd, await now(), 0);
+  await undo.click();
+  await undo.click();
+
+  // 회전 손잡이: 상자 위 가운데에서 50px 떨어져 있다. 오른쪽으로 끌어 90도로 돌린다
+  await drag(
+    (at) => {
+      const [cx, cy] = at(3_200, 1_750);
+      const top = at(3_200, 1_400)[1] - 50;
+      return [[cx, top], [cx + (cy - top), cy]];
+    },
+    () => page.getByTestId('seatmap-canvas').screenshot({ path: test.info().outputPath('turning.png') }),
+  );
+  await expect(page.locator('#sp-rot')).toHaveValue('90');
+  const turned = (await now())[0];
+  const xs = turned.shape.points.map((p) => p[0]);
+  const ys = turned.shape.points.map((p) => p[1]);
+  expect([Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]).toEqual([700, 1_200]);
+  expect(turned.seats.every((x) => x.x > Math.min(...xs) && x.x < Math.max(...xs) && x.y > Math.min(...ys) && x.y < Math.max(...ys))).toBe(true);
+  await undo.click();
+  expect(await now()).toEqual(start);
+
+  // 곡선 띠: 끌기와 화살표
+  await tree.nth(4).click();
+  await drag((at) => [at(4_000, 3_350), at(4_000, 4_150)]);
+  const band = await now();
+  expect(shift(start, band, 3)[1]).toBeGreaterThan(600);
+  expect(band[3].shape.arc.cy - start[3].shape.arc.cy).toBe(band[3].seats[0].y - start[3].seats[0].y);
+  await page.getByTestId('seatmap-canvas').hover();
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(shift(band, await now(), 3)).toEqual([-100, 0]);
+});
+
 test('FE-T46 ⑪ 구역 이름 <img src=x onerror=alert(1)>는 캔버스 글자로만 그려지고 문서에 요소가 생기지 않는다 [ASVS v5.0.0-1.1.2] [ASVS v5.0.0-1.3.5] [ASVS v5.0.0-3.2.2]', async ({ page }) => {
   let alerted = false;
   page.on('dialog', async (d) => {

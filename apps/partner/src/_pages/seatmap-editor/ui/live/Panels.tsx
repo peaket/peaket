@@ -9,8 +9,9 @@ import { canvasCmd, type Command, copySectionCmd, type EditorStore, removeShapeC
 import { FILL_DEFAULTS, fillRuleErrors } from '../../model/fill';
 import { addTier, canRemoveTier, moveTier, removeTier, tierErrors, TIERS_MAX, updateTier } from '../../model/price-tiers';
 import { patchSeats } from '../../model/refine';
-import { arcProblem, isRectLike, moveVertex, rectParams, withArc, withRect } from '../../model/shapes';
-import { type FillRule, sectionOf, type Shape } from '@/entities/seatmap';
+import { setArcOf, setRectOf, type ShapeEdit } from '../../model/section-move';
+import { arcProblem, isRectLike, moveVertex, rectParams, type RectParams } from '../../model/shapes';
+import { type Arc, type FillRule, sectionOf, type Shape } from '@/entities/seatmap';
 import { NumField, Radio, TextField } from './fields';
 import { applyFill, type FillPreview, jobError, previewFill } from './controller';
 
@@ -32,7 +33,7 @@ function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore;
   if (step === 4) return <p className="t-sm muted">미리보기는 팬 화면처럼 읽기만 합니다. 구역을 누르면 확대됩니다.</p>;
   if (step === 3 && seatCount > 0) return <SeatProps store={store} />;
   if (step === 2 && sel?.kind === 'section') return <FillPanel key={sel.id} store={store} sectionId={sel.id} onMessage={onMessage} onConfirmRefill={onConfirmRefill} />;
-  if (step === 1 && sel) return <ShapeProps store={store} />;
+  if (step === 1 && sel) return <ShapeProps store={store} onMessage={onMessage} />;
   return (
     <>
       {step === 2 ? <p className="t-sm muted">채울 구역을 캔버스나 좌석 계층에서 고르세요.</p> : null}
@@ -43,7 +44,7 @@ function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore;
   );
 }
 
-function ShapeProps({ store }: { store: EditorStore }) {
+function ShapeProps({ store, onMessage }: { store: EditorStore; onMessage: (t: string) => void }) {
   const sel = useStore(store, (s) => s.sel)!;
   const doc = useStore(store, (s) => s.doc);
   const locked = useStore(store, (s) => s.locked);
@@ -52,6 +53,11 @@ function ShapeProps({ store }: { store: EditorStore }) {
   if (!shape) return null;
   const exec = (cmd: Command | null) => store.getState().exec(cmd);
   const putShape = (next: Shape) => store.getState().exec(sel.kind === 'stage' ? updateStageCmd(store.getState().doc, sel.index, next) : updateSectionCmd(store.getState().doc, sel.id, { shape: next }));
+  /** 위치·회전만 바꾸면 좌석도 함께 움직인다(ADR-0608 결정 1). 받지 않으면 까닭을 알린다 */
+  const run = (edit: ShapeEdit) => {
+    if (edit.refused) onMessage(edit.refused);
+    exec(edit.cmd);
+  };
   const c = doc.canvas;
   const p = (k: string) => `sp-${k}`;
   const kindLabel = { RECT: '사각형', POLYGON: '다각형', SECTOR: '부채꼴', ARC_BAND: '곡선 띠' }[shape.kind];
@@ -81,8 +87,8 @@ function ShapeProps({ store }: { store: EditorStore }) {
       ) : (
         <TextField id={p('name')} label="이름" value={shape.name ?? ''} disabled={locked} onCommit={(v) => putShape({ ...shape, ...(v === '' ? {} : { name: v }) })} />
       )}
-      {shape.kind === 'RECT' && isRectLike(shape.points) ? <RectFields shape={shape} disabled={locked} onShape={putShape} canvas={c} /> : null}
-      {(shape.kind === 'SECTOR' || shape.kind === 'ARC_BAND') && shape.arc ? <ArcFields shape={shape} disabled={locked} onShape={putShape} canvas={c} /> : null}
+      {shape.kind === 'RECT' && isRectLike(shape.points) ? <RectFields shape={shape} disabled={locked} onRect={(r) => run(setRectOf(store.getState().doc, sel, r))} /> : null}
+      {(shape.kind === 'SECTOR' || shape.kind === 'ARC_BAND') && shape.arc ? <ArcFields shape={shape} disabled={locked} onArc={(a) => run(setArcOf(store.getState().doc, sel, a))} canvas={c} /> : null}
       {shape.kind === 'POLYGON' || (shape.kind === 'RECT' && !isRectLike(shape.points)) || ((shape.kind === 'SECTOR' || shape.kind === 'ARC_BAND') && !shape.arc) ? (
         <fieldset className="col" style={{ gap: 6, border: 0, padding: 0, margin: 0 }}>
           <legend className="label">꼭짓점(cm)</legend>
@@ -124,9 +130,9 @@ function ShapeProps({ store }: { store: EditorStore }) {
   }
 }
 
-function RectFields({ shape, disabled, onShape, canvas }: { shape: Shape; disabled: boolean; onShape: (s: Shape) => void; canvas: { width: number; height: number } }) {
+function RectFields({ shape, disabled, onRect }: { shape: Shape; disabled: boolean; onRect: (r: RectParams) => void }) {
   const r = rectParams(shape.points);
-  const put = (k: keyof typeof r) => (v: number) => onShape(withRect(shape, { ...r, [k]: v }, canvas));
+  const put = (k: keyof typeof r) => (v: number) => onRect({ ...r, [k]: v });
   return (
     <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>
       <NumField id="sp-x" label="위치 x" unit="cm" value={r.x} disabled={disabled} onCommit={put('x')} />
@@ -138,14 +144,14 @@ function RectFields({ shape, disabled, onShape, canvas }: { shape: Shape; disabl
   );
 }
 
-function ArcFields({ shape, disabled, onShape, canvas }: { shape: Shape; disabled: boolean; onShape: (s: Shape) => void; canvas: { width: number; height: number } }) {
+function ArcFields({ shape, disabled, onArc, canvas }: { shape: Shape; disabled: boolean; onArc: (a: Arc) => void; canvas: { width: number; height: number } }) {
   const a = shape.arc!;
   const [error, setError] = useState<string | null>(null);
   const put = (k: keyof typeof a) => (v: number) => {
     const next = { ...a, [k]: Math.round(v) };
     const problem = arcProblem(next, canvas);
     setError(problem);
-    if (!problem) onShape(withArc(shape, next, canvas));
+    if (!problem) onArc(next);
   };
   return (
     <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>

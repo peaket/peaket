@@ -3,6 +3,7 @@
 import type { CanvasHost, CanvasSel } from '@/widgets/seatmap-canvas';
 import { buildSeatIndex, seatAt, seatsInBoxIndexed, type SeatIndex } from '../../model/seat-index';
 import { insertSeat, moveSeats, rowSeatIds } from '../../model/refine';
+import { moveBy, rectMotion, setArcOf, setRectOf, type ShapeEdit } from '../../model/section-move';
 import {
   arcHandles,
   arcPoints,
@@ -16,7 +17,6 @@ import {
   guideLines,
   insertVertex,
   isRectLike,
-  moveShape,
   moveVertex,
   polygonFromClicks,
   pointInPolygon,
@@ -47,24 +47,20 @@ export function canvasHost(store: EditorStore, onView: (scale: number) => void, 
     const s = store.getState();
     s.exec(sel.kind === 'stage' ? updateStageCmd(s.doc, sel.index, shape) : updateSectionCmd(s.doc, sel.id, { shape }));
   };
+  /** 옮기기·돌리기·모양 바꾸기를 실행한다. 바뀐 것이 없거나 받지 않으면 false(캔버스가 손잡이를 제자리로 돌린다) */
+  const run = (edit: ShapeEdit): boolean => {
+    if (edit.refused) notify(edit.refused);
+    return store.getState().exec(edit.cmd);
+  };
   return {
     getState: () => store.getState(),
     subscribe: (fn) => store.subscribe((s, prev) => fn(s, prev)),
-    geo: { rectParams, isRectLike, arcHandles, dragArcHandle, arcPoints, bbox, centroid, snapBox, guideLines, snapGrid, dimensionText, guidePx: GUIDE_SNAP_PX, gridCm: GRID_CM },
+    geo: { rectParams, rectMotion, isRectLike, arcHandles, dragArcHandle, arcPoints, bbox, centroid, snapBox, guideLines, snapGrid, dimensionText, guidePx: GUIDE_SNAP_PX, gridCm: GRID_CM },
     actions: {
       select: (sel) => store.getState().select(sel),
-      moveShape(sel, dx, dy) {
-        const sh = shapeOf(sel);
-        if (sh) putShape(sel, moveShape(sh, dx, dy, store.getState().doc.canvas));
-      },
-      setRect(sel, p) {
-        const sh = shapeOf(sel);
-        if (sh) putShape(sel, withRect(sh, p, store.getState().doc.canvas));
-      },
-      setArc(sel, a) {
-        const sh = shapeOf(sel);
-        if (sh) putShape(sel, withArc(sh, a, store.getState().doc.canvas));
-      },
+      moveShape: (sel, dx, dy) => run(moveBy(store.getState().doc, sel, dx, dy)),
+      setRect: (sel, p) => run(setRectOf(store.getState().doc, sel, p)),
+      setArc: (sel, a) => run(setArcOf(store.getState().doc, sel, a)),
       moveVertex(sel, i, x, y) {
         const sh = shapeOf(sel);
         if (sh) putShape(sel, moveVertex(sh, i, x, y, store.getState().doc.canvas));
