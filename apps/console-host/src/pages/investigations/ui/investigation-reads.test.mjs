@@ -157,6 +157,17 @@ test('LCH-310 게시물 등록이 거절되면 까닭을 알리고 적은 것과
   assert.equal(s.button('게시물 등록').props.disabled, false);
 });
 
+test('LCH-310 [보기]를 누르면 서버가 준 보기용 사본을 canvas에 그린다(CSP가 blob: 이미지를 막는다)', async (t) => {
+  const post = { postId: 'post-1', url: 'https://market.example/1', scanStatus: 'CLEAN', viewAvailable: true, matchedTicketCount: 0 };
+  const s = await openInvestigations(t, { [`GET ${POSTS}`]: page([post]), [`GET ${POSTS}/post-1/capture`]: () => new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } }) });
+  const drawn = withCanvas(t, s);
+  await s.click(s.button('보기'));
+  await s.until(() => labeled(s, '게시물 보기용 사본'), '사본');
+  assert.equal(drawn.length, 1);
+  assert.equal(labeled(s, '게시물 보기용 사본').tag, 'canvas');
+  assert.equal(s.all((n) => n.tag === 'img').length, 0);
+});
+
 const OTHER = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02';
 test('LCH-310 다른 회차를 여는 동안 화면이 바뀌어도 쓰던 게시물이 남고 미리보기를 다시 그린다', async (t) => {
   const s = await openInvestigations(t);

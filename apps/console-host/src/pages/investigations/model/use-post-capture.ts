@@ -4,18 +4,19 @@ import { investigationsProblem } from './investigations';
 import { investigations } from './use-investigation-desk';
 
 export function usePostCapture(setMessage: (text: string) => void) {
-  const [captureUrl, setCaptureUrl] = useState<string | null>(null);
+  const [capture, setCapture] = useState<ImageBitmap | null>(null);
 
   const open = async (postId: string) => {
     try {
       const { getOpsExternalPostCapture } = await investigations();
       const r = await getOpsExternalPostCapture(postId);
-      if (captureUrl) URL.revokeObjectURL(captureUrl);
-      setCaptureUrl(URL.createObjectURL(r.data as Blob));
+      const bitmap = await createImageBitmap(r.data as Blob);
+      capture?.close();
+      setCapture(bitmap);
     } catch (e) {
       setMessage(investigationsProblem(e).message);
     }
   };
 
-  return { captureUrl, open };
+  return { capture, open };
 }

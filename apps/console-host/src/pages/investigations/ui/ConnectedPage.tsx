@@ -80,7 +80,7 @@ export function ConnectedPage() {
       {overview ? <OverviewSection overview={overview} eventId={eventId} desk={desk} /> : null}
       <ClusterSection clusters={clusters} more={more} onCreateCase={creation.open} />
       <CaseSection cases={cases} filter={filter} onFilter={setFilter} more={more} />
-      <ExternalPostSection posts={posts} canRegister={!busy && eventId !== ''} form={postForm} more={more} captureUrl={postCapture.captureUrl} onOpenCapture={(postId) => void postCapture.open(postId)} />
+      <ExternalPostSection posts={posts} canRegister={!busy && eventId !== ''} form={postForm} more={more} capture={postCapture.capture} onOpenCapture={(postId) => void postCapture.open(postId)} />
     </div>
   );
 }

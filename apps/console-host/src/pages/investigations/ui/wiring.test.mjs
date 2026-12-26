@@ -38,7 +38,7 @@ test('UI-01 SCR-070 운영 경로는 실제 조사 API를 부르고 목업을 �
   assert.match(page, /type="file"/);
   assert.match(page, /maskRegionOfDrag\(/);
   assert.match(page, /onPointerDown|onMouseDown/);
-  assert.match(page, /createObjectURL|FileReader/);
+  assert.match(page, /createImageBitmap\(/);
   assert.doesNotMatch(page, /new Uint8Array\(\[0x89/);
 });
 
@@ -72,18 +72,12 @@ test('CIFIX ⑤ F-04-15 LCH-310 캡처 미리보기는 createImageBitmap으로 �
   assert.match(tag, /maxWidth:\s*480/, `ⓑ canvas 폭: ${tag}`);
   // ⓒ 가림 상자 끌기는 미리보기를 감싼 칸에 그대로 있다
   assert.match(page, /className="capture-preview"[\s\S]{0,200}onPointerDown=/, 'ⓒ 미리보기 칸의 끌기 처리가 없다');
-  // ⓓ img로 그리는 것은 서버가 준 게시물 보기용 사본(captureUrl) 하나뿐이고, 미리보기 img·Image()·.src 쓰기가 없다
-  const imgSources = [...page.matchAll(/<img\b[^>]*?\bsrc=\{([^}]+)\}/g)].map((m) => m[1].trim());
-  assert.deepEqual(imgSources, ['captureUrl'], `ⓓ img src: ${JSON.stringify(imgSources)}`);
-  assert.doesNotMatch(page, /alt="캡처 미리보기"/, 'ⓓ 미리보기를 아직 img로 그린다');
+  // ⓓ 콘솔 CSP의 img-src에는 blob:이 없어 받은 파일의 주소를 img에 넣으면 깨진 그림이 된다. 서버가 준 보기용 사본도 canvas에 그린다
+  assert.doesNotMatch(page, /<img\b/, 'ⓓ img로 그린다');
   assert.doesNotMatch(page, /new Image\(/, 'ⓓ new Image()가 남았다');
   assert.doesNotMatch(page, /\.src\s*=[^=]/, 'ⓓ .src에 주소를 쓴다');
-  // ⓔ 주소 만들기는 서버가 준 사본(내려받기용 captureUrl) 하나뿐이다: 고른 파일로 createObjectURL을 만들지 않는다
-  const objectUrls = [...page.matchAll(/createObjectURL\(([^)]*)\)/g)].map((m) => m[1].trim());
-  assert.equal(objectUrls.length, 1, `ⓔ createObjectURL 호출: ${JSON.stringify(objectUrls)}`);
-  assert.match(page, /setCaptureUrl\(URL\.createObjectURL\(/, 'ⓔ 하나 남은 주소가 게시물 보기용 사본(captureUrl)이 아니다');
-  // 그 인자는 서버 응답 본문(<응답>.data)이다: 고른 파일을 captureUrl로 돌려 img에 넣는 우회를 막는다(TRC-04)
-  assert.match(objectUrls[0], /^\w+\.data(\s+as\s+Blob)?$/, `ⓔ createObjectURL 인자가 서버 응답 본문이 아니다: ${objectUrls[0]}`);
+  // ⓔ 고른 파일로도 서버 사본으로도 주소를 만들지 않는다
+  assert.doesNotMatch(page, /createObjectURL\(/, 'ⓔ createObjectURL이 남았다');
   // ⓕ 비트맵 크기가 가림 상자의 기준 크기(imageSize)와 canvas 크기가 된다(TRC-01). 0으로 남으면 키보드 가림 상자가 늘 거절되고,
   // canvas를 기본 300×150으로 두면 표시 비율로 만든 가림 상자(maskRegionOfDrag)가 원본의 다른 자리를 가린다
   const bitmap = /(?:const|let)\s+(\w+)\s*=\s*await\s+createImageBitmap\(/.exec(page)?.[1] ?? /createImageBitmap\([^)]*\)\s*\.then\(\s*\(?(\w+)\)?\s*=>/.exec(page)?.[1];

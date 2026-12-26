@@ -4,6 +4,7 @@ import type { CapturePick } from '../model/use-capture-pick';
 import type { ExternalPostFormState, PostSource } from '../model/use-external-post-form';
 import type { LoadMore } from '../model/use-load-more';
 import { CapturePreview } from './CapturePreview';
+import { CaptureView } from './CaptureView';
 import { MoreButton } from './MoreButton';
 
 type Post = Record<string, unknown>;
@@ -14,7 +15,7 @@ export interface ExternalPostSectionProps {
   canRegister: boolean;
   form: ExternalPostFormState;
   more: LoadMore;
-  captureUrl: string | null;
+  capture: ImageBitmap | null;
   onOpenCapture: (postId: string) => void;
 }
 
@@ -44,7 +45,7 @@ function PostRow({ post, onOpenCapture }: { post: Post; onOpenCapture: (postId: 
   );
 }
 
-export function ExternalPostSection({ posts, canRegister, form, more, captureUrl, onOpenCapture }: ExternalPostSectionProps) {
+export function ExternalPostSection({ posts, canRegister, form, more, capture, onOpenCapture }: ExternalPostSectionProps) {
   return (
     <section className="widget">
       <h2 className="t-sm fw-b">외부 게시물</h2>
@@ -69,7 +70,7 @@ export function ExternalPostSection({ posts, canRegister, form, more, captureUrl
         {(posts ?? []).map((p) => <PostRow key={String(p.postId)} post={p} onOpenCapture={onOpenCapture} />)}
       </ul>
       <MoreButton list="posts" label="외부 게시물" more={more} />
-      {captureUrl ? <img src={captureUrl} alt="게시물 보기용 사본" style={{ maxWidth: 480 }} /> : null}
+      {capture ? <CaptureView bitmap={capture} /> : null}
     </section>
   );
 }
