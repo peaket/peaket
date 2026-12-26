@@ -950,3 +950,39 @@ test('ADR-0608 SM-14 밑그림을 깔고 두 점의 실제 거리로 축척을 �
   await expect(page.locator('#trace-w')).toHaveValue(calibrated);
   await expect(page.getByText('밑그림을 불러오지 못했습니다')).toHaveCount(0);
 });
+
+test('ADR-0608 SM-27 행을 고르면 휘고 간격과 좌석 수를 바꾸고 행을 더한다. 되돌리기 한 번에 하나씩 돌아온다', async ({ page }) => {
+  await open(page);
+  await expect(summarySeats(page)).toHaveText('좌석 83');
+  await page.getByRole('tab', { name: /좌석 다듬기/ }).click();
+  const tree = page.getByRole('tree', { name: '좌석 계층' });
+  await tree.getByRole('button', { name: 'A구역 펼치기' }).click();
+  const rows = tree.getByRole('treeitem').filter({ hasText: '열' });
+  // 3열은 9석이다(1열은 한 석뿐이라 휠 수 없다)
+  const third = rows.nth(2);
+  await third.click();
+  const depth = page.locator('#row-depth');
+  await expect(depth).toHaveValue('0');
+  const count = Number(await page.locator('#row-count').inputValue());
+  // 너무 깊으면 까닭을 말하고 칸은 지금 값으로 돌아온다
+  await put(depth, '5000');
+  await expect(page.getByText(/보다 깊게 휠 수 없습니다/)).toBeVisible();
+  await expect(depth).toHaveValue('0');
+  await put(depth, '20');
+  await expect(depth).toHaveValue(/^(19|20|21)$/);
+  await put(page.locator('#row-count'), String(count + 1));
+  await expect(summarySeats(page)).toHaveText('좌석 84');
+  await put(page.locator('#row-name'), '가');
+  await expect(page.getByRole('heading', { name: '가열' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('row.png') });
+
+  // 여러 행은 휜 깊이와 간격만 함께 바꾼다
+  await rows.nth(1).click({ modifiers: ['Shift'] });
+  await expect(page.getByRole('heading', { name: '행 2개' })).toBeVisible();
+  await expect(page.locator('#row-count')).toHaveCount(0);
+
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '실행 취소', exact: true }).click();
+  await expect(summarySeats(page)).toHaveText('좌석 83');
+  await third.click();
+  await expect(depth).toHaveValue('0');
+});

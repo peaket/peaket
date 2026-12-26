@@ -13,6 +13,7 @@ import { setArcOf, setRectOf, type ShapeEdit } from '../model/section-move';
 import { arcProblem, isRectLike, moveVertex, rectParams, type RectParams } from '../model/shapes';
 import { type Arc, type FillRule, sectionOf, type Shape } from '@/entities/seatmap';
 import { NumField, Radio, TextField } from './fields';
+import { RowPanel } from './RowPanel';
 import { TracePanel } from './TracePanel';
 import { applyFill, type FillPreview, jobError, previewFill } from './controller';
 
@@ -33,14 +34,20 @@ function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore;
   const seatCount = useStore(store, (s) => s.seatSel.size);
   const tool = useStore(store, (s) => s.tool);
   if (step === 4) return <p className="t-sm muted">미리보기는 팬 화면처럼 읽기만 합니다. 구역을 누르면 확대됩니다.</p>;
-  if (step === 3 && seatCount > 0) return <SeatProps store={store} />;
+  if (step === 3 && seatCount > 0)
+    return (
+      <>
+        <RowPanel store={store} onMessage={onMessage} />
+        <SeatProps store={store} />
+      </>
+    );
   if (step === 2 && sel?.kind === 'section') return <FillPanel key={sel.id} store={store} sectionId={sel.id} onMessage={onMessage} onConfirmRefill={onConfirmRefill} />;
   if (step === 1 && (tool === 'trace' || tool === 'traceScale')) return <TracePanel store={store} />;
   if (step === 1 && sel) return <ShapeProps store={store} onMessage={onMessage} />;
   return (
     <>
       {step === 2 ? <p className="t-sm muted">채울 구역을 캔버스나 좌석 계층에서 고르세요.</p> : null}
-      {step === 3 ? <p className="t-sm muted">좌석을 누르거나 끌어 상자로 고르세요. 두 번 누르면 그 행 전체, Shift로 더합니다.</p> : null}
+      {step === 3 ? <p className="t-sm muted">좌석을 누르거나 끌어 상자로 고르세요. 두 번 누르면 그 행 전체, Shift로 더합니다. 행을 통째로 고르면 휘기, 간격, 좌석 수를 바꿉니다.</p> : null}
       <TiersPanel store={store} />
       {step === 1 ? <CanvasSize store={store} /> : null}
     </>

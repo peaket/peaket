@@ -41,12 +41,13 @@ export function Tree({ store }: { store: EditorStore }) {
   }, [doc, open]);
   const first = Math.max(0, Math.floor(top / ROW_H) - 4);
   const last = Math.min(lines.length, Math.ceil((top + VIEW_H) / ROW_H) + 4);
-  const choose = (l: Line) => {
+  /** Shift를 누른 채면 고른 좌석에 더한다 */
+  const choose = (l: Line, add: boolean) => {
     const s = store.getState();
     if (l.kind === 'stage' && s.step === 1) s.select({ kind: 'stage', index: l.stageIndex! });
     else if (l.kind === 'section' && (s.step === 1 || s.step === 2)) s.select({ kind: 'section', id: l.sectionId! });
-    else if (l.kind === 'row' && s.step === 3) s.selectSeats(s.doc.sections[l.sectionId!]!.seats.filter((x) => x.row === l.row).map((x) => x.seatId));
-    else if (l.kind === 'section' && s.step === 3) s.selectSeats(s.doc.sections[l.sectionId!]!.seats.map((x) => x.seatId));
+    else if (l.kind === 'row' && s.step === 3) s.selectSeats(s.doc.sections[l.sectionId!]!.seats.filter((x) => x.row === l.row).map((x) => x.seatId), add);
+    else if (l.kind === 'section' && s.step === 3) s.selectSeats(s.doc.sections[l.sectionId!]!.seats.map((x) => x.seatId), add);
   };
   const isSel = (l: Line) => sel !== null && ((l.kind === 'section' && sel.kind === 'section' && sel.id === l.sectionId) || (l.kind === 'stage' && sel.kind === 'stage' && sel.index === l.stageIndex));
   return (
@@ -68,11 +69,11 @@ export function Tree({ store }: { store: EditorStore }) {
               tabIndex={i === 0 ? 0 : -1}
               className="row t-sm"
               style={{ position: 'absolute', top: i * ROW_H, left: 0, right: 0, height: ROW_H, gap: 4, paddingLeft: l.level === 2 ? 28 : 4, cursor: 'pointer', background: isSel(l) ? 'var(--primary-subtle)' : undefined, borderRadius: 6 }}
-              onClick={() => choose(l)}
+              onClick={(e) => choose(l, e.shiftKey)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  choose(l);
+                  choose(l, e.shiftKey);
                 } else if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) setOpen((o) => toggle(o, l.sectionId!, e.key === 'ArrowRight'));
               }}
             >
@@ -89,7 +90,7 @@ export function Tree({ store }: { store: EditorStore }) {
           );
         })}
       </ul>
-      {step === 3 ? <p className="t-xs muted" style={{ padding: 8 }}>열을 누르면 그 열 전체를 고릅니다.</p> : null}
+      {step === 3 ? <p className="t-xs muted" style={{ padding: 8 }}>열을 누르면 그 열 전체를 고릅니다. Shift를 누른 채 누르면 더합니다.</p> : null}
     </div>
   );
 }
