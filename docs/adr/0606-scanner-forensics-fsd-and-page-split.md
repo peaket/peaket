@@ -18,6 +18,7 @@
 3. **층 방향·공개 파일의 예외 17건을 없앤다.** 두 화면이 함께 쓰던 값은 아래 층으로 내리고(`entities/payment-attempt`·`behavior-summary`·`booking-restriction`), 화면 부품까지 싣지 않아야 하는 곳은 `server/`·`browser.ts` 공개 파일로 가져온다. 기준선은 61줄에서 44줄이 되고 그 이상 늘지 않는다.
 4. **포렌식의 합성 데이터 규격은 데모 페이지가 갖는다.** `entities/replay`의 공개 파일로 내보내면 운영 묶음에 합성 규격이 들어간다(FX-T17 ①).
 5. **화면을 나누는 기준은 줄 수가 아니라 책임이다.** 연결 화면은 읽기와 배치만 하고, 입력과 전송은 그것을 쓰는 패널이 갖는다. 고른 대상 하나에 딸린 상태는 `key={대상 ID}`로 새로 열어 지운다. 관제 CS 처리함이 첫 적용이다.
+6. **화면 코드는 `frontend-code-quality` 스킬의 기준을 따른다(소유자 결정 2026-12-27).** 규칙의 정본은 docs/frontend.md §2.2 '코드 품질'이고, `CLAUDE.md`가 에이전트에게 작업 전에 스킬을 부르게 한다. 이 스킬은 저장소가 아니라 개발 PC의 사용자 폴더(`~/.claude/skills`)에 있어, 없는 환경에서는 원천인 토스 [Frontend Fundamentals](https://frontend-fundamentals.com/code-quality/code/)를 본다.
 
 ## 결과
 

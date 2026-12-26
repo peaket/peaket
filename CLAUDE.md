@@ -61,6 +61,7 @@ pnpm --filter @peaket/api-client test       # 화면 생성물이 계약과 같�
 - 결정은 `docs/adr/NNNN-<요약>.md`로 번호순에 더한다.
 - 계약을 고치면 `packages/contracts`·`packages/api-client` 둘 다 `gen`을 돌려 생성물을 함께 커밋한다. 생성 파일은 생성기로만 고친다: 계약 생성물(`src/gen/`), 디자인 토큰(원천 `docs/design/tokens.json`, `pnpm --filter @peaket/ds tokens`), 게이트웨이 라우트(원천 `deploy/gateways/routes/`, `node tools/ci/gateway-routes.mjs --write`), 로컬 대시보드(`node tools/local/dashboards.mjs`).
 - 1인 기간에는 작업 가지·PR 없이 `develop`에 바로 쌓는다. 새로 시작하는 작업은 한 에이전트가 구현하고 필요한 곳만 시험해 `Role: build`로 커밋하며, 넓은 시험은 플랫폼 단위 QA(`Role: qa`, 구현하지 않은 세션)에서 한다(`docs/architecture.md` §8.6 '새 절차', ADR-0523). 2026-12-23 전에 시작한 작업은 계획 → 시험 → 시험 리뷰 → 구현의 역할별 커밋으로 끝낸다(같은 절 '지난 절차'). `develop`에 합치거나 올릴 때 훅이 역할 확인(`tools/ci/roles-check.mjs`)을 돌리고, 실패하면 소유자에게 묻는다(ADR-0516). 푸시는 하루 한두 번으로 묶는다(닿는 통합 시험을 로컬에서 먼저 통과, CI 빨강 고침은 바로, ADR-0453, `docs/architecture.md` §8.5 5). 멈추고 소유자에게 물어야 하는 일(`develop` 밖 원격 가지·태그 푸시, 강제 푸시, 비용이 드는 일 등)은 §8.6 '맡기기'에 있다.
+- 화면 코드(`apps/`, `packages/ds`·`seatmap` 등)를 쓰거나 고치거나 리뷰하기 전에 `frontend-code-quality` 스킬을 불러 그 기준을 따르고, 끝내기 전에 그 `checklist.md`로 점검한다. 부딪치면 저장소 규칙이 이긴다(`docs/frontend.md` §2.2 '코드 품질').
 - 커밋 메시지는 Conventional Commits 1.0.0이고 끝에 요구사항·시험 ID를 괄호로 단다(예 `fix(gateways): … (LCH-080)`). 시험 이름 자체에도 ID와 세부 번호를 단다(예 `S-T23 ① …`). 장부와 대조 스크립트가 그 이름으로 찾는다.
 - 다른 세션이 같은 저장소를 동시에 고친다. 내가 고친 파일만 골라 스테이징하고, 남의 미완 변경이나 낯선 추적 안 된 파일은 건드리지 않는다.
 
