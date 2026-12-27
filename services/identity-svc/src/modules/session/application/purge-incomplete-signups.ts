@@ -24,22 +24,12 @@ export class PurgeIncompleteSignups {
     const skip = new Set<string>();
     let purged = 0;
     let failed = 0;
-    for (;;) {
-      if (signal?.aborted) break;
+    while (!signal?.aborted) {
       const ids = (await this.store.transaction((tx) => tx.incompleteSignupsBefore(before, BATCH + skip.size))).filter((id) => !skip.has(id));
       if (ids.length === 0) break;
       for (const id of ids) {
         try {
-          const done = await this.store.transaction(async (tx) => {
-            await tx.lockAccount(id);
-            const state = await tx.signupStateOf(id);
-            if (!state || state.status !== 'ACTIVE' || signupCompleted(state.ageVerified, state.consentKinds)) return false;
-            if ((await tx.verifiedOf(id)) !== false) return false;
-            if ((await tx.activeSessions(id, now)).length > 0) return false;
-            await completeWithdrawal(tx, id, now);
-            return true;
-          });
-          if (done) purged++;
+          if (await this.#purgeOne(id, now)) purged++;
           else skip.add(id);
         } catch {
           failed++;
@@ -50,5 +40,18 @@ export class PurgeIncompleteSignups {
     }
     if (failed > 0) throw new Error(`가입 전 계정 정리 실패 ${failed}건(지움 ${purged}). 다음 정비가 다시 한다`);
     return { purged };
+  }
+
+  /** 계정을 잠근 뒤 지울 조건을 다시 보고 지운다. 조건에 맞지 않으면 건드리지 않고 false */
+  #purgeOne(id: string, now: number): Promise<boolean> {
+    return this.store.transaction(async (tx) => {
+      await tx.lockAccount(id);
+      const state = await tx.signupStateOf(id);
+      if (!state || state.status !== 'ACTIVE' || signupCompleted(state.ageVerified, state.consentKinds)) return false;
+      if ((await tx.verifiedOf(id)) !== false) return false;
+      if ((await tx.activeSessions(id, now)).length > 0) return false;
+      await completeWithdrawal(tx, id, now);
+      return true;
+    });
   }
 }

@@ -22,22 +22,22 @@ export class FinishWithdrawals {
   async run(signal?: AbortSignal): Promise<{ closed: number; erased: number }> {
     const now = this.clock.now();
     const failed: string[] = [];
+    const closed = await this.#closeUnder14(now, failed, signal);
+    const erased = await this.#eraseLeftovers(now, failed, signal);
+    if (failed.length > 0) throw new Error(`탈퇴 뒤 정리 실패 ${failed.length}건(끝냄 ${closed}, 지움 ${erased}). 다음 정비가 다시 한다`);
+    return { closed, erased };
+  }
+
+  /** ① 만 14세 미만으로 정리를 시작하고 유예가 지난 계정을 끝낸다. 실패한 계정은 failed에 더하고 이번에는 다시 잡지 않는다. 끝낸 수를 준다 */
+  async #closeUnder14(now: number, failed: string[], signal?: AbortSignal): Promise<number> {
     let closed = 0;
     const skip = new Set<string>();
-    for (;;) {
-      if (signal?.aborted) break;
+    while (!signal?.aborted) {
       const ids = (await this.store.transaction((tx) => tx.closuresStartedBefore(now - CLOSURE_GRACE_MS, BATCH + skip.size))).filter((id) => !skip.has(id));
       if (ids.length === 0) break;
       for (const id of ids) {
         try {
-          // 잠근 뒤 사유를 본다. 사이에 다른 길로 끝났으면(재인증 탈퇴) 그대로 둔다(L4)
-          // 탈퇴 사건의 pid는 트랜잭션 밖에서 먼저 읽는다(잠근 채 연결을 하나 더 빌리지 않게, BOT-037)
-          const pids = await this.eraser.pidsOf(id);
-          await this.store.transaction(async (tx) => {
-            await tx.lockAccount(id);
-            if ((await tx.closureReasonOf(id)) === 'UNDER_14') await completeWithdrawal(tx, id, now, pids);
-          });
-          await this.eraser.erase(id, now);
+          await this.#closeOne(id, now);
           closed++;
         } catch {
           failed.push(id);
@@ -46,10 +46,25 @@ export class FinishWithdrawals {
       }
       if (ids.length < BATCH) break;
     }
+    return closed;
+  }
+
+  async #closeOne(id: string, now: number): Promise<void> {
+    // 잠근 뒤 사유를 본다. 사이에 다른 길로 끝났으면(재인증 탈퇴) 그대로 둔다(L4)
+    // 탈퇴 사건의 pid는 트랜잭션 밖에서 먼저 읽는다(잠근 채 연결을 하나 더 빌리지 않게, BOT-037)
+    const pids = await this.eraser.pidsOf(id);
+    await this.store.transaction(async (tx) => {
+      await tx.lockAccount(id);
+      if ((await tx.closureReasonOf(id)) === 'UNDER_14') await completeWithdrawal(tx, id, now, pids);
+    });
+    await this.eraser.erase(id, now);
+  }
+
+  /** ② 얼마 전 탈퇴한 계정에 남은 본인확인 기록을 다시 지운다. 실패한 계정은 failed에 더한다. 지운 수를 준다 */
+  async #eraseLeftovers(now: number, failed: string[], signal?: AbortSignal): Promise<number> {
     let erased = 0;
     let after = '';
-    for (;;) {
-      if (signal?.aborted) break;
+    while (!signal?.aborted) {
       const ids = await this.store.transaction((tx) => tx.deletedSince(now - WITHDRAWAL_SWEEP_MS, after, BATCH));
       for (const id of ids) {
         try {
@@ -61,7 +76,6 @@ export class FinishWithdrawals {
       if (ids.length < BATCH) break;
       after = ids[ids.length - 1]!;
     }
-    if (failed.length > 0) throw new Error(`탈퇴 뒤 정리 실패 ${failed.length}건(끝냄 ${closed}, 지움 ${erased}). 다음 정비가 다시 한다`);
-    return { closed, erased };
+    return erased;
   }
 }

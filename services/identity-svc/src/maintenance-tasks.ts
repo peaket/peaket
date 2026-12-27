@@ -15,6 +15,24 @@ const CONFLICT_ATTEMPT_KEEP_MS = 365 * 86_400_000;
 /** 한 번에 다시 계산할 EMAIL 연락처 가명 수 [가정] */
 const CONTACT_REF_BACKFILL_BATCH = 1_000;
 
+/**
+ * 탈퇴·병합 정리가 실패하거나 크래시로 빠졌어도 같은 정비 일에서 다시 훑는다(C2V-04).
+ * 한 계정이 실패해도 나머지를 계속하고, 남은 행은 다음 정비 일에 다시 잡힌다. 던지지 않는다
+ */
+async function endStaffOfInactiveAccounts(staff: Pick<DrizzleStaffAssignmentStore, 'inactiveAccountIdsWithStaff' | 'terminateByAccount'>, clock: Clock): Promise<void> {
+  try {
+    for (const accountId of await staff.inactiveAccountIdsWithStaff(100)) {
+      try {
+        await staff.terminateByAccount({ accountId, reason: 'STAFF_REVOKED', nowMs: clock.now() });
+      } catch {
+        // 다음 정비 일에 다시 시도한다
+      }
+    }
+  } catch {
+    // 목록 조회가 실패해도 부르는 쪽(탈퇴 마무리)의 원래 오류를 가리지 않는다
+  }
+}
+
 /** invRefs: 조사용 가명 라벨 키 링(없으면 연락처 가명 다시 계산을 건너뛴다). bridges: 키 회전의 이음 설정(옛 판 지우기, BOT-046) */
 export function identityMaintenanceTasks(database: Database, clock: Clock, invRefs?: InvRefKeyRing, bridges?: ReturnType<typeof InvRefKeyRing.bridgesFromEnv>, knownSourceWindowMs = DEFAULT_ADMIN_AUTH_CONFIG.knownSourceWindowMs): MaintenanceTask[] {
   const sessions = new DrizzleSessionStore(database, clock);
@@ -29,19 +47,7 @@ export function identityMaintenanceTasks(database: Database, clock: Clock, invRe
         try {
           return await finish.run(signal);
         } finally {
-          // 탈퇴·병합 정리가 실패하거나 크래시로 빠졌어도 같은 정비 일에서 다시 훑는다(C2V-04).
-          // 한 계정이 실패해도 나머지를 계속하고, 남은 행은 다음 정비 일에 다시 잡힌다.
-          try {
-            for (const accountId of await staff.inactiveAccountIdsWithStaff(100)) {
-              try {
-                await staff.terminateByAccount({ accountId, reason: 'STAFF_REVOKED', nowMs: clock.now() });
-              } catch {
-                // 다음 정비 일에 다시 시도한다
-              }
-            }
-          } catch {
-            // 목록 조회가 실패해도 finish의 원래 오류를 가리지 않는다
-          }
+          await endStaffOfInactiveAccounts(staff, clock);
         }
       },
     },

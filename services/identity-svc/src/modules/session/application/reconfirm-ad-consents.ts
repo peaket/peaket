@@ -29,12 +29,7 @@ export class ReconfirmAdConsents {
       const ids = await this.store.adConsentsToReconfirm(before, after, BATCH);
       for (const accountId of ids) {
         try {
-          const due = await this.store.transaction(async (tx) => {
-            const marked = await tx.markAdConsentReconfirmed(accountId, before, now);
-            if (marked) await tx.recordAdConsentChanged({ accountId, change: 'RECONFIRM_DUE', agreedAt: marked.agreedAt, occurredAt: now });
-            return marked !== null;
-          });
-          if (due) requested++;
+          if (await this.#requestIfDue(accountId, before, now)) requested++;
         } catch (err) {
           failed++;
           cause ??= err;
@@ -45,5 +40,14 @@ export class ReconfirmAdConsents {
     }
     if (failed > 0) throw new Error(`광고 수신 동의 확인 실패 ${failed}건(보냄 ${requested}). 다음 정비가 다시 한다`, { cause });
     return { requested };
+  }
+
+  /** 확인한 때와 사건을 한 트랜잭션에 적는다. 그 사이 확인할 때가 아니게 됐으면(철회·다른 정비) false */
+  #requestIfDue(accountId: string, before: number, now: number): Promise<boolean> {
+    return this.store.transaction(async (tx) => {
+      const marked = await tx.markAdConsentReconfirmed(accountId, before, now);
+      if (marked) await tx.recordAdConsentChanged({ accountId, change: 'RECONFIRM_DUE', agreedAt: marked.agreedAt, occurredAt: now });
+      return marked !== null;
+    });
   }
 }
