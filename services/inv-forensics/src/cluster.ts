@@ -157,6 +157,55 @@ function assertTime(name: string, value: number): void {
 /** 완료된 취소로 세는 결과 코드. CANCEL_REQUESTED 같은 요청 단계는 구매 수에서 빼지 않는다 */
 const COMPLETED_CANCELS = new Set(['REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED']);
 
+/** 계정별 판매 좌석 수(좌석 ID가 없는 판매는 1)와 주문별 판매 좌석 */
+function soldOf(steps: readonly ClusterStep[]): { purchases: Map<string, number>; seatsByOrder: Map<string, Set<string>> } {
+  const purchases = new Map<string, number>();
+  const seatsByOrder = new Map<string, Set<string>>();
+  for (const s of steps) {
+    if (s.step !== 'SALE' || !s.accountId) continue;
+    const seats = s.seatIds ?? [];
+    purchases.set(s.accountId, (purchases.get(s.accountId) ?? 0) + (seats.length || 1));
+    if (s.orderId) for (const seat of seats) addTo(seatsByOrder, s.orderId, seat);
+  }
+  return { purchases, seatsByOrder };
+}
+
+/** 계정·주문 하나의 취소. 주문 사건과 티켓 사건이 겹쳐 와도 여기서 한 묶음이 된다 */
+interface OrderCancel {
+  account: string;
+  orderId: string;
+  seats: Set<string>;
+  wholeOrder: boolean;
+  tickets: Set<string>;
+}
+
+/** 취소 사건 하나를 그 주문의 취소에 더한다 */
+function addCancel(cancel: OrderCancel, s: ClusterStep): void {
+  const seats = s.seatIds ?? [];
+  for (const seat of seats) cancel.seats.add(seat);
+  if (seats.length) return;
+  const ticketKey = s.ticketId || s.sourceKey;
+  if (ticketKey) cancel.tickets.add(ticketKey);
+  else if (s.result !== 'PARTIALLY_REFUNDED') cancel.wholeOrder = true;
+  // 부분 환불인데 좌석·티켓 ID가 없으면 사건 시각으로 한 번만 센다(같은 밀리초의 두 사건은 하나로 본다)
+  else cancel.tickets.add(`@${s.ts}`);
+}
+
+/** 완료된 취소를 계정·주문마다 모은다 */
+function cancelsByOrder(steps: readonly ClusterStep[]): Iterable<OrderCancel> {
+  const cancels = new Map<string, OrderCancel>();
+  for (const s of steps) {
+    if (s.step !== 'CANCEL' || !s.accountId) continue;
+    if (s.result && !COMPLETED_CANCELS.has(s.result)) continue;
+    const orderId = s.orderId ?? '';
+    const key = `${s.accountId}\u0000${orderId}`;
+    const cancel = cancels.get(key) ?? { account: s.accountId, orderId, seats: new Set<string>(), wholeOrder: false, tickets: new Set<string>() };
+    addCancel(cancel, s);
+    cancels.set(key, cancel);
+  }
+  return cancels.values();
+}
+
 /**
  * SALE 좌석 수 합에서 CANCEL 좌석 수 합을 뺀 계정별 구매 수.
  * 같은 취소가 OrderEvent(REFUNDED·PARTIALLY_REFUNDED)와 TicketEvent(REFUNDED·VOIDED)로
@@ -164,41 +213,12 @@ const COMPLETED_CANCELS = new Set(['REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED']);
  * (주문 사건이 가리킨 좌석 수 | 전체 환불이면 그 주문의 판매 좌석 수 | 티켓 사건 수)의 최댓값을 쓴다.
  */
 export function purchasesOfSteps(steps: readonly ClusterStep[]): Map<string, number> {
-  const purchases = new Map<string, number>();
-  const saleSeatsByOrder = new Map<string, Set<string>>();
-  for (const s of steps) {
-    if (s.step !== 'SALE' || !s.accountId) continue;
-    const list = s.seatIds ?? [];
-    purchases.set(s.accountId, (purchases.get(s.accountId) ?? 0) + (list.length ? list.length : 1));
-    if (s.orderId && list.length) {
-      const set = saleSeatsByOrder.get(s.orderId) ?? new Set<string>();
-      for (const seat of list) set.add(seat);
-      saleSeatsByOrder.set(s.orderId, set);
-    }
-  }
-  const cancels = new Map<string, { account: string; orderId: string; seats: Set<string>; wholeOrder: boolean; tickets: Set<string> }>();
-  for (const s of steps) {
-    if (s.step !== 'CANCEL' || !s.accountId) continue;
-    if (s.result && !COMPLETED_CANCELS.has(s.result)) continue;
-    const orderId = s.orderId ?? '';
-    const key = `${s.accountId}\u0000${orderId}`;
-    const g = cancels.get(key) ?? { account: s.accountId, orderId, seats: new Set<string>(), wholeOrder: false, tickets: new Set<string>() };
-    const list = s.seatIds ?? [];
-    for (const seat of list) g.seats.add(seat);
-    if (!list.length) {
-      if (s.ticketId) g.tickets.add(s.ticketId);
-      else if (s.sourceKey) g.tickets.add(s.sourceKey);
-      else if (s.result !== 'PARTIALLY_REFUNDED') g.wholeOrder = true;
-      // 부분 환불인데 좌석·티켓 ID가 없으면 사건 시각으로 한 번만 센다(같은 밀리초의 두 사건은 하나로 본다)
-      else g.tickets.add(`@${s.ts}`);
-    }
-    cancels.set(key, g);
-  }
+  const { purchases, seatsByOrder } = soldOf(steps);
   const cancelled = new Map<string, number>();
-  for (const g of cancels.values()) {
-    const soldSeats = g.orderId ? saleSeatsByOrder.get(g.orderId)?.size ?? 0 : 0;
-    const units = Math.max(g.seats.size, g.wholeOrder ? soldSeats || 1 : 0, g.tickets.size);
-    cancelled.set(g.account, (cancelled.get(g.account) ?? 0) + units);
+  for (const c of cancelsByOrder(steps)) {
+    const soldSeats = c.orderId ? seatsByOrder.get(c.orderId)?.size ?? 0 : 0;
+    const units = Math.max(c.seats.size, c.wholeOrder ? soldSeats || 1 : 0, c.tickets.size);
+    cancelled.set(c.account, (cancelled.get(c.account) ?? 0) + units);
   }
   for (const [account, n] of cancelled) purchases.set(account, Math.max(0, (purchases.get(account) ?? 0) - n));
   return purchases;
@@ -371,6 +391,30 @@ interface WeakPair {
   kinds: Set<string>;
 }
 
+/** 강한 연결을 만들 수 있는 연결 종류(이 차례로 묶는다) */
+const STRONG_LINK_KINDS = ['DEVICE', 'CONTACT', 'IDENTITY_CONFLICT', 'PAYMENT_METHOD'] as const;
+
+/** 연결 종류 → 값 → 그 값을 함께 쓴 대상 계정 */
+function accountsByLink(targets: ReadonlySet<string>, links: readonly ClusterLink[]): Map<string, Map<string, Set<string>>> {
+  const groups = new Map<string, Map<string, Set<string>>>();
+  for (const kind of STRONG_LINK_KINDS) groups.set(kind, new Map());
+  for (const l of links) {
+    const byValue = groups.get(l.kind);
+    if (byValue && targets.has(l.accountId)) addTo(byValue, l.value, l.accountId);
+  }
+  return groups;
+}
+
+/** 호스팅·프록시 망의 ASN마다 그 망을 쓴 계정 */
+function accountsByHostingAsn(requests: readonly ClusterRequest[]): Map<number, Set<string>> {
+  const byAsn = new Map<number, Set<string>>();
+  for (const r of requests) {
+    if (r.asn <= 0 || (r.netClass !== 'HOSTING' && r.netClass !== 'PROXY')) continue;
+    addTo(byAsn, r.asn, r.accountId);
+  }
+  return byAsn;
+}
+
 /** R1 연결 그래프: 강한 연결, 그리고 서로 다른 종류의 약한 연결 둘 이상으로 대상 계정을 잇는다 */
 function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLink[], requests: readonly ClusterRequest[]) {
   const uf = unionFind(targets);
@@ -402,26 +446,16 @@ function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLin
   };
 
   // R1 강한 연결과 결제 수단 약한 연결
-  const groups = new Map<string, Map<string, Set<string>>>();
-  for (const kind of ['DEVICE', 'CONTACT', 'IDENTITY_CONFLICT', 'PAYMENT_METHOD']) groups.set(kind, new Map());
-  for (const l of links) {
-    const byValue = groups.get(l.kind);
-    if (!byValue || !targets.has(l.accountId)) continue;
-    addTo(byValue, l.value, l.accountId);
-  }
-  for (const [kind, byValue] of groups) {
+  for (const [kind, byValue] of accountsByLink(targets, links)) {
+    const strongMin = kind === 'PAYMENT_METHOD' ? PAYMENT_STRONG_MIN_ACCOUNTS : 2;
     for (const accounts of byValue.values()) {
       const list = sortAccounts(accounts);
-      if (kind === 'PAYMENT_METHOD') {
-        if (list.length >= PAYMENT_STRONG_MIN_ACCOUNTS) {
-          addStrong(kind, list);
-        } else if (list.length === 2) {
-          markLinked(list);
-          addWeak('PAYMENT_METHOD', list[0]!, list[1]!);
-        }
-        continue;
+      if (list.length >= strongMin) {
+        addStrong(kind, list);
+      } else if (kind === 'PAYMENT_METHOD' && list.length === 2) {
+        markLinked(list);
+        addWeak('PAYMENT_METHOD', list[0]!, list[1]!);
       }
-      if (list.length >= 2) addStrong(kind, list);
     }
   }
 
@@ -432,12 +466,7 @@ function buildLinkGraph(targets: ReadonlySet<string>, links: readonly ClusterLin
     list.sort((a, b) => a.ts - b.ts || cmp(a.accountId, b.accountId));
     forEachTrailingWindow(list, (r) => r.ts, IP_WINDOW_MS, (window) => addWeakGroup('IP', sortAccounts(new Set(window.map((r) => r.accountId)))));
   }
-  const byAsn = new Map<number, Set<string>>();
-  for (const r of requests) {
-    if (r.asn <= 0 || (r.netClass !== 'HOSTING' && r.netClass !== 'PROXY')) continue;
-    addTo(byAsn, r.asn, r.accountId);
-  }
-  for (const accounts of byAsn.values()) addWeakGroup('ASN', sortAccounts(accounts));
+  for (const accounts of accountsByHostingAsn(requests).values()) addWeakGroup('ASN', sortAccounts(accounts));
   for (const p of weakPairs.values()) if (p.kinds.size >= 2) uf.union(p.a, p.b);
 
   return { uf, linkAccounts, strongGroups, weakPairs };
