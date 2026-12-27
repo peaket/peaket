@@ -141,8 +141,8 @@ test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·inne
   // F-06-4-console: 남용 표시·남용 소명 패널도 같은 검사를 받는다.
   // GAT-310: 현장 확인 건의 대조 자료 패널도 같은 검사를 받는다.
   assert.deepEqual(files.sort(), [
-    'AbuseFlagPanel.tsx', 'AppealReview.tsx', 'AssignmentControls.tsx', 'CaseDetail.tsx', 'CaseFacts.tsx', 'CaseFilter.tsx', 'CaseList.tsx', 'CaseWorkspace.tsx', 'ConnectedPage.tsx', 'DecisionConfirm.tsx', 'EntryReviewPanel.tsx',
-    'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'InquiryReplySection.tsx', 'InquiryRetentionPanel.tsx', 'InquiryRetentionSection.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ReloadBanner.tsx', 'ReportedReviewPanel.tsx', 'ResolveForm.tsx',
+    'AbuseFlagPanel.tsx', 'AppealReview.tsx', 'AssignmentControls.tsx', 'CaseDetail.tsx', 'CaseFacts.tsx', 'CaseFilter.tsx', 'CaseList.tsx', 'CaseWorkspace.tsx', 'ConnectedPage.tsx', 'DecisionConfirm.tsx', 'DeliveryTable.tsx', 'EntryReviewPanel.tsx',
+    'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'InquiryReplySection.tsx', 'InquiryRetentionPanel.tsx', 'InquiryRetentionSection.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ReloadBanner.tsx', 'ReportedReviewPanel.tsx', 'ResendDialog.tsx', 'ResolveForm.tsx',
     'SystemRefundPanel.tsx', 'ViewerNotice.tsx',
   ]);
   for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['화면 훅까지', connected], ['live.ts', model], ['case-queries.ts', queries], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')]]) {
