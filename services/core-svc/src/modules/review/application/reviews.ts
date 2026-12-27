@@ -107,13 +107,8 @@ const live = (r: ReviewRecord): { rating: number; contentFingerprint: string } =
 
 /** 이 조치로 다룰 수 있는 후기인지 본다. 법정 통보와 그에 딸린 같은 내용 가림은 신고 처리로 바꾸지 않는다 */
 function assertModerationTarget(action: ModerationInput['action'], activeReasons: ReadonlySet<TakedownRecord['reason']>, reportCount: number): void {
-  if (action === 'RELEASE') {
-    const onlySame = activeReasons.has('SAME_CONTENT') && !activeReasons.has('NOTICE') && !activeReasons.has('FILMING_HOLD') && !activeReasons.has('RIGHTS_TEMP') && !activeReasons.has('POLICY');
-    // 통보·같은 내용 가림은 법정 철회 경로만 푼다(F-07-11, openapi 6024행 409)
-    if (onlySame || activeReasons.has('NOTICE')) throw notTarget();
-    return;
-  }
   if ((action === 'NO_ACTION' || action === 'BLOCK') && reportCount === 0) throw noReports();
+  // 통보·같은 내용 가림은 다른 사유가 겹쳐 있어도 법정 철회 경로만 푼다(F-07-11, openapi createOpsReviewModeration 409)
   if (activeReasons.has('NOTICE') || activeReasons.has('SAME_CONTENT')) throw notTarget();
 }
 
