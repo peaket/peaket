@@ -8,15 +8,14 @@ import { usePageVisible } from '@/shared/lib/use-page-visible';
 import { usePollFailures } from '@/shared/lib/use-poll-failures';
 import { livePollDelay, livePollErrorOf, type LivePollState } from '../model/live-poll';
 
-export function useLiveSnapshot(eventId: string | null): { state: LivePollState; refresh: () => void; nowMs: number } {
+export function useLiveSnapshot(eventId: string): { state: LivePollState; refresh: () => void; nowMs: number } {
   const isVisible = usePageVisible();
-  const query = useQuery({ ...liveSnapshotQuery(eventId ?? ''), enabled: eventId !== null, refetchInterval: livePollDelay(isVisible), refetchIntervalInBackground: true });
+  const query = useQuery({ ...liveSnapshotQuery(eventId), refetchInterval: livePollDelay(isVisible), refetchIntervalInBackground: true });
   const failures = usePollFailures(eventId, query);
   /** '마지막 갱신 n초 전'을 1초마다 다시 그린다. 0이면 아직 효과가 시작하지 않은 것이다 */
   const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
-    if (!eventId) return setNowMs(0);
     setNowMs(Date.now());
     const tick = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(tick);
