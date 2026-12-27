@@ -199,6 +199,113 @@ const portOf = (f: FastifyInstance): number => {
   return typeof a === 'object' && a ? a.port : 0;
 };
 
+/** 오류 수집의 켬·끔과 까닭을 시작 로그 한 줄로 남긴다. 틀린 DSN(꼴, local·ci 밖의 http://)은 설정 실수라 경고로 남긴다. 비어 있는 것은 조직이 없는 동안의 정상 상태다 */
+function logErrorReporting(logger: PlatformLogger, errorReporting: ErrorReporting, peaketEnv: PlatformConfig['env']): void {
+  const reportingLine = { kind: 'error-reporting', enabled: errorReporting.enabled, reason: errorReporting.reason };
+  if (errorReporting.reason === 'invalid-dsn') {
+    logger.warn(reportingLine, `오류 수집을 끈다(PEAKET_SENTRY_DSN 꼴이 틀렸거나 ${peaketEnv}에서 https가 아니다)`);
+  } else {
+    logger.info(reportingLine, errorReporting.enabled ? '오류 수집을 켰다' : '오류 수집을 끈다(PEAKET_SENTRY_DSN이 비었다)');
+  }
+}
+
+/** 라우터 앞에서 끝난 요청(Fastify 프레임워크 오류)의 지표·오류 수집·정규 로그 줄과 Problem 응답을 맡는 처리기를 만든다 */
+function frameworkErrorHandler({
+  service,
+  debugErrors,
+  metrics,
+  canonical,
+  errorReporting,
+}: {
+  service: string;
+  debugErrors: boolean;
+  metrics: PlatformMetrics;
+  canonical: CanonicalLog;
+  errorReporting: ErrorReporting;
+}): (error: Error, request: FastifyRequest, reply: FastifyReply) => void {
+  return (error: Error, request: FastifyRequest, reply: FastifyReply) => {
+    const { status, body } = frameworkErrorProblem(error, debugErrors);
+    const labels = { service, route: 'unmatched', method: request.method, status_class: statusClass(status) };
+    // 라우터 앞에서 끝난 요청(잘못된 URL 등)도 정규 로그 줄 하나를 같은 traceId로 남긴다(ASVS v5.0.0-16.3.4).
+    // 서버 span은 경로 틀 대신 unmatched로 두고 표본 속성을 단다. 라우팅 전에 끝나 지연은 0으로 본다(지표와 같다, 코드 리뷰 2026-11-01)
+    const traceId = String(body.traceId);
+    const at = activeTrace();
+    // 5xx는 남길 trace다(exemplar, V-T50 ⑧). 서버 span이 이 trace면 spanId도 싣는다
+    observeRequestDuration(metrics, labels, 0, status >= 500 ? { traceId, ...(at.traceId === traceId && at.spanId ? { spanId: at.spanId } : {}) } : undefined);
+    let errorEventId: string | undefined;
+    if (status >= 500) {
+      metrics.errors.inc(labels);
+      errorEventId = errorReporting.capture(error, { route: 'unmatched' });
+    }
+    const sample = { oneIn: canonical.sampleOneIn, thresholdKeep: sampleKeep(traceId, canonical.sampleOneIn), headSampled: false };
+    markServerSpan(request.method, 'unmatched', sample);
+    canonical.write({
+      traceId,
+      spanId: at.traceId === traceId ? at.spanId : undefined,
+      route: 'unmatched',
+      method: request.method,
+      status,
+      durationMs: 0,
+      ...requestSideFields(request),
+      error: errorInfoOf(error, status),
+      ...(errorEventId ? { errorEventId } : {}),
+      policy: {},
+      sample,
+    });
+    void reply.status(status).header('content-type', PROBLEM_CONTENT_TYPE).send(JSON.stringify(body));
+  };
+}
+
+/**
+ * 관리 포트의 서버(/metrics·/livez·/ready)를 만든다. 여기서 ready를 기다리지 않는다:
+ * Fastify 인스턴스에는 then이 있어 async 함수로 돌려주면 그 자리에서 풀려 버린다
+ */
+function managementServer(metrics: PlatformMetrics, readiness: Readiness, disabledFeatures: readonly DisabledFeature[]) {
+  const management = Fastify({ logger: false });
+  management.get('/metrics', async (_request, reply) => {
+    void reply.header('content-type', metrics.registry.contentType);
+    return metrics.registry.metrics();
+  });
+  // 생존 프로브: 이벤트 루프가 답하는지만 본다. 준비 상태·의존성과 상관없다(architecture §5 '프로브 규칙', ADR-0070)
+  management.get('/livez', async () => ({ status: 'live' }));
+  // 준비 프로브: 메모리의 표시만 본다(ADR-0070·0103, D-T29)
+  // 종료 중(SIGTERM 뒤)·진단 수집 중(RB-31)도 같은 표시다. status가 shutting-down·diagnosing으로 그 까닭을 가린다
+  management.get('/ready', async (_request, reply) => {
+    const pending = readiness.pending();
+    // 꺼진 기능이 있을 때만 칸을 더한다(이름만, 준비 상태는 그대로다)
+    const disabled = disabledFeatures.length > 0 ? { disabledFeatures: disabledFeatures.map((f) => f.feature) } : {};
+    if (pending.length === 0) return { status: 'ready', ...disabled };
+    return reply.status(503).send({ status: readiness.status(), pending, ...disabled });
+  });
+  return management;
+}
+
+/**
+ * 빠뜨림 막기(ADR-0333 결정 3): 새 서비스가 소비를 잊고 배포되면 끝난 세션의 토큰이 조용히 통한다.
+ * local·ci(시험·합본)는 부르는 쪽이 건너뛴다
+ * @throws PlatformConfigError 신원 역할 처리기가 있는데 종료 세션 목록 소비를 켜지 않음
+ */
+function assertSessionsConsumed(service: string, peaketEnv: PlatformConfig['env'], identityHandlers: readonly string[], consumed: boolean): void {
+  if (identityHandlers.length === 0 || consumed) return;
+  const shown = identityHandlers.slice(0, 3).join(', ');
+  const more = identityHandlers.length > 3 ? ` 외 ${identityHandlers.length - 3}개` : '';
+  throw new PlatformConfigError(
+    `${service}: 신원 역할 처리기(${shown}${more})가 있는데 종료 세션 목록 소비(@peaket/platform/stream-worker의 startServiceControlSync)를 켜지 않고 듣기 시작하려 했다(PEAKET_ENV=${peaketEnv}, ADR-0333 결정 3)`,
+  );
+}
+
+/**
+ * 지표 라벨 규칙(C-T76): 계정·세션·순번·좌석·IP·User-Agent·주문 번호 꼴의 라벨은 시계열을 폭발시키고 개인 식별값을 지표에 남긴다
+ * @throws PlatformConfigError 등록된 지표가 없거나 규칙을 어긴 지표가 있음
+ */
+function assertMetricRules(service: string, registry: Registry): void {
+  if (registry.getMetricsAsArray().length === 0) throw new PlatformConfigError(`${service}: 지표 레지스트리가 비어 지표 규칙을 볼 수 없다(ADR-0334 결정 6)`);
+  const violations = validateMetricRegistry(registry);
+  if (violations.length > 0) {
+    throw new PlatformConfigError(`${service}: 지표 규칙(docs/observability.md §8, ADR-0334 결정 6)을 어긴 지표가 있어 듣기 시작하지 않는다: ${describeMetricViolations(violations)}`);
+  }
+}
+
 /**
  * 서비스 하나를 조립한다: 설정·로그·지표·인증·오류 수집·진단을 만들고 앱 포트와 관리 포트를 준비한다.
  * 이 함수만으로는 포트를 열지 않는다. listen()을 불러야 두 포트가 열리고, close()가 진단 수집과 SIGTERM 준비 내림을 멈추고 두 포트를 닫는다
@@ -245,13 +352,7 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
   if (warning) logger.warn(warning);
   // 오류 수집은 앱을 만들기 전에 켠다(시작 중 처리되지 않은 예외도 보낸다). 시작 로그 한 줄에 켬·끔과 까닭만 남긴다(DSN은 남기지 않는다)
   const errorReporting = startErrorReporting(env, { service: o.name, version: config.version, environment: config.env });
-  // 틀린 DSN(꼴, local·ci 밖의 http://)은 설정 실수라 경고로 남긴다. 비어 있는 것은 조직이 없는 동안의 정상 상태다
-  const reportingLine = { kind: 'error-reporting', enabled: errorReporting.enabled, reason: errorReporting.reason };
-  if (errorReporting.reason === 'invalid-dsn') {
-    logger.warn(reportingLine, `오류 수집을 끈다(PEAKET_SENTRY_DSN 꼴이 틀렸거나 ${config.env}에서 https가 아니다)`);
-  } else {
-    logger.info(reportingLine, errorReporting.enabled ? '오류 수집을 켰다' : '오류 수집을 끈다(PEAKET_SENTRY_DSN이 비었다)');
-  }
+  logErrorReporting(logger, errorReporting, config.env);
   const disabledFeatures = o.disabledFeatures ?? [];
   announceDisabledFeatures({ service: o.name, features: disabledFeatures, registry: metrics.registry, logger });
   const diagnose = o.diagnose === false ? undefined : diagnoseSetup(o.name, config.env, env, o.diagnose ?? {}, logger);
@@ -264,37 +365,7 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
 
   const adapter = new FastifyAdapter({
     ...(o.requestTimeoutMs === undefined ? {} : { requestTimeout: o.requestTimeoutMs }),
-    frameworkErrors: (error: Error, request: FastifyRequest, reply: FastifyReply) => {
-      const { status, body } = frameworkErrorProblem(error, config.debugErrors);
-      const labels = { service: o.name, route: 'unmatched', method: request.method, status_class: statusClass(status) };
-      // 라우터 앞에서 끝난 요청(잘못된 URL 등)도 정규 로그 줄 하나를 같은 traceId로 남긴다(ASVS v5.0.0-16.3.4).
-      // 서버 span은 경로 틀 대신 unmatched로 두고 표본 속성을 단다. 라우팅 전에 끝나 지연은 0으로 본다(지표와 같다, 코드 리뷰 2026-11-01)
-      const traceId = String(body.traceId);
-      const at = activeTrace();
-      // 5xx는 남길 trace다(exemplar, V-T50 ⑧). 서버 span이 이 trace면 spanId도 싣는다
-      observeRequestDuration(metrics, labels, 0, status >= 500 ? { traceId, ...(at.traceId === traceId && at.spanId ? { spanId: at.spanId } : {}) } : undefined);
-      let errorEventId: string | undefined;
-      if (status >= 500) {
-        metrics.errors.inc(labels);
-        errorEventId = errorReporting.capture(error, { route: 'unmatched' });
-      }
-      const sample = { oneIn: canonical.sampleOneIn, thresholdKeep: sampleKeep(traceId, canonical.sampleOneIn), headSampled: false };
-      markServerSpan(request.method, 'unmatched', sample);
-      canonical.write({
-        traceId,
-        spanId: at.traceId === traceId ? at.spanId : undefined,
-        route: 'unmatched',
-        method: request.method,
-        status,
-        durationMs: 0,
-        ...requestSideFields(request),
-        error: errorInfoOf(error, status),
-        ...(errorEventId ? { errorEventId } : {}),
-        policy: {},
-        sample,
-      });
-      void reply.status(status).header('content-type', PROBLEM_CONTENT_TYPE).send(JSON.stringify(body));
-    },
+    frameworkErrors: frameworkErrorHandler({ service: o.name, debugErrors: config.debugErrors, metrics, canonical, errorReporting }),
   });
   const nestLevels = o.nestLogLevels ?? ['error', 'warn'];
   // 준비 표시는 모듈이 시작 작업을 걸 수 있게 앱보다 먼저 만든다(@Inject(READINESS))
@@ -312,22 +383,7 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
   app.useGlobalFilters(new ProblemFilter({ debugErrors: config.debugErrors, errorReporting, ...(o.hotPath ? { hotPath: o.hotPath } : {}) }));
   await app.init();
 
-  const management = Fastify({ logger: false });
-  management.get('/metrics', async (_request, reply) => {
-    void reply.header('content-type', metrics.registry.contentType);
-    return metrics.registry.metrics();
-  });
-  // 생존 프로브: 이벤트 루프가 답하는지만 본다. 준비 상태·의존성과 상관없다(architecture §5 '프로브 규칙', ADR-0070)
-  management.get('/livez', async () => ({ status: 'live' }));
-  // 준비 프로브: 메모리의 표시만 본다(ADR-0070·0103, D-T29)
-  // 종료 중(SIGTERM 뒤)·진단 수집 중(RB-31)도 같은 표시다. status가 shutting-down·diagnosing으로 그 까닭을 가린다
-  management.get('/ready', async (_request, reply) => {
-    const pending = readiness.pending();
-    // 꺼진 기능이 있을 때만 칸을 더한다(이름만, 준비 상태는 그대로다)
-    const disabled = disabledFeatures.length > 0 ? { disabledFeatures: disabledFeatures.map((f) => f.feature) } : {};
-    if (pending.length === 0) return { status: 'ready', ...disabled };
-    return reply.status(503).send({ status: readiness.status(), pending, ...disabled });
-  });
+  const management = managementServer(metrics, readiness, disabledFeatures);
   await management.ready();
 
   const controlSync = { started: false };
@@ -368,20 +424,8 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
     },
     controlSync,
     async listen(host = '0.0.0.0') {
-      // 빠뜨림 막기(ADR-0333 결정 3): 새 서비스가 소비를 잊고 배포되면 끝난 세션의 토큰이 조용히 통한다. local·ci(시험·합본)는 보지 않는다
-      if (internalTokenRequired && auth.identityHandlers.length > 0 && !controlSync.started) {
-        const shown = auth.identityHandlers.slice(0, 3).join(', ');
-        const more = auth.identityHandlers.length > 3 ? ` 외 ${auth.identityHandlers.length - 3}개` : '';
-        throw new PlatformConfigError(
-          `${o.name}: 신원 역할 처리기(${shown}${more})가 있는데 종료 세션 목록 소비(@peaket/platform/stream-worker의 startServiceControlSync)를 켜지 않고 듣기 시작하려 했다(PEAKET_ENV=${config.env}, ADR-0333 결정 3)`,
-        );
-      }
-      // 지표 라벨 규칙(C-T76): 계정·세션·순번·좌석·IP·User-Agent·주문 번호 꼴의 라벨은 시계열을 폭발시키고 개인 식별값을 지표에 남긴다
-      if (metrics.registry.getMetricsAsArray().length === 0) throw new PlatformConfigError(`${o.name}: 지표 레지스트리가 비어 지표 규칙을 볼 수 없다(ADR-0334 결정 6)`);
-      const violations = validateMetricRegistry(metrics.registry);
-      if (violations.length > 0) {
-        throw new PlatformConfigError(`${o.name}: 지표 규칙(docs/observability.md §8, ADR-0334 결정 6)을 어긴 지표가 있어 듣기 시작하지 않는다: ${describeMetricViolations(violations)}`);
-      }
+      if (internalTokenRequired) assertSessionsConsumed(o.name, config.env, auth.identityHandlers, controlSync.started);
+      assertMetricRules(o.name, metrics.registry);
       await app.listen({ port: config.port, host });
       await management.listen({ port: config.managementPort, host });
       return { port: portOf(http), managementPort: portOf(management) };

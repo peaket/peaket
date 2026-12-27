@@ -74,6 +74,13 @@ export function isProductionLikeEnv(env: Env): boolean {
   return env.NODE_ENV === 'production' || (env.PEAKET_ENV !== undefined && (PRODUCTION_PEAKET_ENVS as readonly string[]).includes(env.PEAKET_ENV));
 }
 
+/** 정해 둔 값 가운데 하나인지 본다. 없거나 비면 undefined. subject는 오류 글의 앞머리(환경 변수 이름과 조사)다 */
+function oneOf<const T extends string>(raw: string | undefined, values: readonly T[], subject: string): T | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (!(values as readonly string[]).includes(raw)) throw new PlatformConfigError(`${subject} ${values.join('·')} 가운데 하나여야 한다: ${raw}`);
+  return raw as T;
+}
+
 function port(env: Env, name: string, fallback: number): number {
   const v = env[name];
   if (v === undefined || v === '') return fallback;
@@ -86,20 +93,15 @@ function port(env: Env, name: string, fallback: number): number {
  * PEAKET_ENV가 없으면 운영(prod)으로 본다(닫힘 실패).
  */
 export function loadPlatformConfig(env: Env): PlatformConfig {
-  const rawEnv = env.PEAKET_ENV;
-  if (rawEnv !== undefined && rawEnv !== '' && !(PEAKET_ENVS as readonly string[]).includes(rawEnv)) {
-    throw new PlatformConfigError(`PEAKET_ENV는 ${PEAKET_ENVS.join('·')} 가운데 하나여야 한다: ${rawEnv}`);
-  }
-  const peaketEnv = (rawEnv || 'prod') as PeaketEnv;
+  const rawEnv = oneOf(env.PEAKET_ENV, PEAKET_ENVS, 'PEAKET_ENV는');
+  const peaketEnv = rawEnv ?? 'prod';
+  const shownEnv = rawEnv ?? '환경 없음(운영으로 봄)';
 
-  const rawDebug = env.PEAKET_DEBUG_ERRORS;
-  if (rawDebug !== undefined && rawDebug !== '' && rawDebug !== 'true' && rawDebug !== 'false') {
-    throw new PlatformConfigError(`PEAKET_DEBUG_ERRORS는 true·false 가운데 하나여야 한다: ${rawDebug}`);
-  }
+  const rawDebug = oneOf(env.PEAKET_DEBUG_ERRORS, ['true', 'false'], 'PEAKET_DEBUG_ERRORS는');
   const debugErrors = rawDebug === 'true';
   if (debugErrors && !DEBUG_ERRORS_ALLOWED.includes(peaketEnv)) {
     throw new PlatformConfigError(
-      `PEAKET_DEBUG_ERRORS=true는 ${DEBUG_ERRORS_ALLOWED.join('·')}에서만 켤 수 있다(지금 ${rawEnv ? peaketEnv : '환경 없음(운영으로 봄)'}, ASVS v5.0.0-13.4.2)`,
+      `PEAKET_DEBUG_ERRORS=true는 ${DEBUG_ERRORS_ALLOWED.join('·')}에서만 켤 수 있다(지금 ${shownEnv}, ASVS v5.0.0-13.4.2)`,
     );
   }
 
@@ -114,21 +116,13 @@ export function loadPlatformConfig(env: Env): PlatformConfig {
     maxDeadlineMs = Number(rawMax);
   }
   const version = env.PEAKET_VERSION || 'unknown';
-  const rawLevel = env.PEAKET_LOG_LEVEL;
-  if (rawLevel !== undefined && rawLevel !== '' && !(LOG_LEVELS as readonly string[]).includes(rawLevel)) {
-    throw new PlatformConfigError(`PEAKET_LOG_LEVEL은 ${LOG_LEVELS.join('·')} 가운데 하나여야 한다: ${rawLevel}`);
-  }
-  const logLevel = (rawLevel || 'info') as LogLevelName;
+  const logLevel = oneOf(env.PEAKET_LOG_LEVEL, LOG_LEVELS, 'PEAKET_LOG_LEVEL은') ?? 'info';
   const sampleOneIn = positiveInt(env, 'PEAKET_LOG_SAMPLE_ONE_IN', 10);
   const defaultSloLatencyMs = positiveInt(env, 'PEAKET_LOG_SLO_LATENCY_MS', 500);
-  const rawLb = env.PEAKET_GRPC_LB_PROFILE;
-  if (rawLb !== undefined && rawLb !== '' && !(GRPC_LB_PROFILES as readonly string[]).includes(rawLb)) {
-    throw new PlatformConfigError(`PEAKET_GRPC_LB_PROFILE는 ${GRPC_LB_PROFILES.join('·')} 가운데 하나여야 한다: ${rawLb}`);
-  }
-  const grpcLbProfile = (rawLb || 'service') as GrpcLbProfile;
+  const grpcLbProfile = oneOf(env.PEAKET_GRPC_LB_PROFILE, GRPC_LB_PROFILES, 'PEAKET_GRPC_LB_PROFILE는') ?? 'service';
   if (grpcLbProfile === 'headless-round-robin' && !HEADLESS_ROUND_ROBIN_ALLOWED.includes(peaketEnv)) {
     throw new PlatformConfigError(
-      `PEAKET_GRPC_LB_PROFILE=headless-round-robin은 ${HEADLESS_ROUND_ROBIN_ALLOWED.join('·')}에서만 쓴다(지금 ${rawEnv ? peaketEnv : '환경 없음(운영으로 봄)'}, 메시 웨이포인트를 건너뛴다, ADR-0082)`,
+      `PEAKET_GRPC_LB_PROFILE=headless-round-robin은 ${HEADLESS_ROUND_ROBIN_ALLOWED.join('·')}에서만 쓴다(지금 ${shownEnv}, 메시 웨이포인트를 건너뛴다, ADR-0082)`,
     );
   }
   const grpcPort = grpcPortOf(env.PEAKET_GRPC_PORT, GRPC_PORT_ZERO_ALLOWED.includes(peaketEnv));

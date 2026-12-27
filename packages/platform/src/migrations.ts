@@ -350,6 +350,9 @@ const rollbackLine = (ahead: readonly string[], fileCount: number): string => {
   return `[rollback] DB가 이 이미지보다 ${ahead.length}개 앞서 있다(${names}). 이미지의 ${fileCount}개는 모두 같아 앱만 되돌린다. 마이그레이션·역할 SQL·훅을 건너뛴다`;
 };
 
+/** attempt번째(0부터) 다시 시도하기 전에 쉴 시간. 정해 둔 간격이 모자라면 마지막 값을 쓴다 */
+const retryDelayAt = (delays: readonly number[], attempt: number): number => delays[Math.min(attempt, delays.length - 1)] ?? 0;
+
 const acquireLock = async (client: MigrationClient, options: Required<Pick<RunMigrationsOptions, 'lockTimeoutMs' | 'maxLockRetries' | 'retryDelayMs' | 'sleep'>>): Promise<void> => {
   await client.query(`SET lock_timeout = '${options.lockTimeoutMs}ms'`);
   for (let attempt = 0; attempt <= options.maxLockRetries; attempt += 1) {
@@ -358,8 +361,7 @@ const acquireLock = async (client: MigrationClient, options: Required<Pick<RunMi
     const locked = Boolean(row?.locked ?? row?.pg_try_advisory_lock ?? (row ? Object.values(row)[0] : false));
     if (locked) return;
     if (attempt < options.maxLockRetries) {
-      const delay = options.retryDelayMs[Math.min(attempt, options.retryDelayMs.length - 1)] ?? 0;
-      await options.sleep(delay);
+      await options.sleep(retryDelayAt(options.retryDelayMs, attempt));
     }
   }
   throw new MigrationError('LOCK_BUSY', LOCK_MESSAGE);
@@ -430,6 +432,14 @@ const readRolesFile = async (path: string): Promise<{ name: string; sql: string 
   }
 };
 
+/** 문장 실패를 파일 이름과 문장 번호를 단 MigrationError로 바꾼다. 시간 초과 둘(57014·55P03)에는 원인(cause)을 싣지 않는다 */
+const statementError = (name: string, statement: number, error: unknown): MigrationError => {
+  const code = sqlState(error);
+  if (code === '57014') return new MigrationError('STATEMENT_TIMEOUT', `file ${name}: 57014 (statement ${statement})`, { file: name, statement });
+  if (code === '55P03') return new MigrationError('LOCK_TIMEOUT', `file ${name}: 55P03 (statement ${statement})`, { file: name, statement });
+  return new MigrationError('STATEMENT_FAILED', `file ${name}: ${code ?? 'UNKNOWN'} (statement ${statement})`, { file: name, statement, cause: error });
+};
+
 /**
  * SQL 한 덩이를 트랜잭션 하나로 적용한다. 문장 잠금 시간 초과(55P03)는 정해 둔 간격으로 다시 시도하고,
  * 그 밖의 실패는 되돌린 뒤 파일 이름을 단 MigrationError로 던진다. `inside`는 같은 트랜잭션 안에서 커밋 직전에 부른다(적용 기록 넣기)
@@ -454,56 +464,69 @@ const applyInTransaction = async (
       await client.query('ROLLBACK').catch(() => undefined);
       const code = sqlState(error);
       if (code === '55P03' && attempt < t.maxLockRetries) {
-        await t.sleep(t.retryDelayMs[Math.min(attempt, t.retryDelayMs.length - 1)] ?? 0);
+        await t.sleep(retryDelayAt(t.retryDelayMs, attempt));
         continue;
       }
-      if (code === '57014') {
-        throw new MigrationError('STATEMENT_TIMEOUT', `file ${name}: 57014 (statement 1)`, { file: name, statement: 1 });
-      }
-      if (code === '55P03') {
-        throw new MigrationError('LOCK_TIMEOUT', `file ${name}: 55P03 (statement 1)`, { file: name, statement: 1 });
-      }
-      throw new MigrationError('STATEMENT_FAILED', `file ${name}: ${code ?? 'UNKNOWN'} (statement 1)`, {
-        file: name,
-        statement: 1,
-        cause: error,
-      });
+      throw statementError(name, 1, error);
     }
   }
+};
+
+/**
+ * 트랜잭션 밖 파일의 문장을 하나씩 적용한다. 잠금 시간 초과(55P03)는 그 문장만 정해 둔 간격으로 다시 시도하고,
+ * 그 밖의 실패는 문장 번호를 단 MigrationError로 던진다. 앞 문장은 되돌리지 않으며, 적용 기록은 부르는 쪽이 넣는다
+ */
+const applyWithoutTransaction = async (client: MigrationClient, file: MigrationFile, t: TransactionTiming): Promise<void> => {
+  await client.query(`SET lock_timeout = '${t.lockTimeoutMs}ms'`);
+  await client.query(`SET statement_timeout = '${t.statementTimeoutMs}ms'`);
+  for (const [index, statement] of file.statements.entries()) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await client.query(statement);
+        break;
+      } catch (error) {
+        if (sqlState(error) !== '55P03' || attempt >= t.maxLockRetries) throw statementError(file.name, index + 1, error);
+        await t.sleep(retryDelayAt(t.retryDelayMs, attempt));
+      }
+    }
+  }
+};
+
+/** 적용하지 않고 대기 파일만 알린다. 연결이 없거나 적용 기록 표가 없으면 빈 DB로 본다 */
+const dryRunMigrations = async (client: MigrationClient | undefined, files: MigrationFile[], log: (message: string) => void): Promise<RunMigrationsResult> => {
+  const logFile = (file: MigrationFile) => {
+    log(`[dry-run] ${file.name} (${file.noTransaction ? `no-transaction, ${file.statements.length}문장` : 'transaction'})`);
+  };
+  if (!client) {
+    log('[dry-run] 빈 DB 가정: 적용 기록을 읽지 않는다');
+    for (const file of files) logFile(file);
+    return { applied: [], adopted: [], pending: files.map((file) => file.name), ahead: [], dryRun: true };
+  }
+  let pendingFiles: MigrationFile[];
+  let ahead: string[] = [];
+  try {
+    // 드라이런은 기록 표를 읽기만 한다. BEGIN·INSERT·잠금·역할 SQL·훅은 하지 않는다(계획 F-09-2 §3.5).
+    const appliedRows = await readApplied(client);
+    const plan = planMigrations(files, appliedRows);
+    pendingFiles = plan.pending;
+    ahead = plan.ahead.map((row) => row.name);
+    log(`[dry-run] 적용 기록을 읽었다: 적용 ${appliedRows.length}개, 대기 ${pendingFiles.length}개`);
+  } catch (error) {
+    // 기록 표가 없으면(42P01) 빈 DB로 본다. 그 밖의 오류(체크섬 불일치 등)는 숨기지 않는다.
+    if (sqlState(error) !== '42P01') throw error;
+    log('[dry-run] 빈 DB 가정: 적용 기록 표가 없어 모든 파일을 대기로 본다');
+    pendingFiles = files;
+  }
+  if (ahead.length > 0) log(`[dry-run] ${rollbackLine(ahead, files.length)}`);
+  for (const file of pendingFiles) logFile(file);
+  return { applied: [], adopted: [], pending: pendingFiles.map((file) => file.name), ahead, dryRun: true };
 };
 
 export async function runMigrations(options: RunMigrationsOptions): Promise<RunMigrationsResult> {
   const files = await readMigrationFiles(options.dir);
   const dryRun = options.dryRun ?? false;
   const log = options.log ?? (() => undefined);
-  if (dryRun) {
-    const logFile = (file: MigrationFile) => {
-      log(`[dry-run] ${file.name} (${file.noTransaction ? `no-transaction, ${file.statements.length}문장` : 'transaction'})`);
-    };
-    if (!options.client) {
-      log('[dry-run] 빈 DB 가정: 적용 기록을 읽지 않는다');
-      for (const file of files) logFile(file);
-      return { applied: [], adopted: [], pending: files.map((file) => file.name), ahead: [], dryRun: true };
-    }
-    let pendingFiles: MigrationFile[];
-    let ahead: string[] = [];
-    try {
-      // 드라이런은 기록 표를 읽기만 한다. BEGIN·INSERT·잠금·역할 SQL·훅은 하지 않는다(계획 F-09-2 §3.5).
-      const appliedRows = await readApplied(options.client);
-      const plan = planMigrations(files, appliedRows);
-      pendingFiles = plan.pending;
-      ahead = plan.ahead.map((row) => row.name);
-      log(`[dry-run] 적용 기록을 읽었다: 적용 ${appliedRows.length}개, 대기 ${pendingFiles.length}개`);
-    } catch (error) {
-      // 기록 표가 없으면(42P01) 빈 DB로 본다. 그 밖의 오류(체크섬 불일치 등)는 숨기지 않는다.
-      if (sqlState(error) !== '42P01') throw error;
-      log('[dry-run] 빈 DB 가정: 적용 기록 표가 없어 모든 파일을 대기로 본다');
-      pendingFiles = files;
-    }
-    if (ahead.length > 0) log(`[dry-run] ${rollbackLine(ahead, files.length)}`);
-    for (const file of pendingFiles) logFile(file);
-    return { applied: [], adopted: [], pending: pendingFiles.map((file) => file.name), ahead, dryRun: true };
-  }
+  if (dryRun) return dryRunMigrations(options.client, files, log);
   if (!options.client) throw new MigrationError('CLIENT_REQUIRED', '마이그레이션 연결이 필요하다');
   const client = options.client;
   const lockTimeoutMs = options.lockTimeoutMs ?? 3000;
@@ -539,33 +562,7 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
     if (pending.length > 0) await client.query(`ALTER TABLE ${MIGRATION_LEDGER} ADD COLUMN IF NOT EXISTS rollback_floor text`);
     for (const file of pending) {
       if (file.noTransaction) {
-        await client.query(`SET lock_timeout = '${lockTimeoutMs}ms'`);
-        await client.query(`SET statement_timeout = '${statementTimeoutMs}ms'`);
-        for (const [index, statement] of file.statements.entries()) {
-          for (let attempt = 0; ; attempt += 1) {
-            try {
-              await client.query(statement);
-              break;
-            } catch (error) {
-              const code = sqlState(error);
-              if (code === '55P03' && attempt < maxLockRetries) {
-                await sleep(retryDelayMs[Math.min(attempt, retryDelayMs.length - 1)] ?? 0);
-                continue;
-              }
-              if (code === '57014') {
-                throw new MigrationError('STATEMENT_TIMEOUT', `file ${file.name}: 57014 (statement ${index + 1})`, { file: file.name, statement: index + 1 });
-              }
-              if (code === '55P03') {
-                throw new MigrationError('LOCK_TIMEOUT', `file ${file.name}: 55P03 (statement ${index + 1})`, { file: file.name, statement: index + 1 });
-              }
-              throw new MigrationError('STATEMENT_FAILED', `file ${file.name}: ${code ?? 'UNKNOWN'} (statement ${index + 1})`, {
-                file: file.name,
-                statement: index + 1,
-                cause: error,
-              });
-            }
-          }
-        }
+        await applyWithoutTransaction(client, file, timing);
         await insertApplied(client, file);
         applied.push(file.name);
         continue;

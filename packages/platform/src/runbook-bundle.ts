@@ -80,6 +80,7 @@ const hasControl = (t: string): boolean => {
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isSafeInteger = (v: unknown): v is number => Number.isSafeInteger(v);
 const onlyKeys = (o: Record<string, unknown>, allowed: readonly string[]): boolean => Object.keys(o).every((k) => allowed.includes(k));
 
 /** RFC 8785(JCS)의 정규화. 묶음에 쓰는 값(문자열·안전한 정수·참거짓·null·배열·객체)만 받는다 */
@@ -100,6 +101,43 @@ export function canonicalizeRunbook(v: unknown): string {
   throw new TypeError(`runbook value is not serializable: ${typeof v}`);
 }
 
+/** 묶음의 모양을 본다. 칸·꼴·범위가 하나라도 틀리면 undefined */
+function bundleOf(raw: unknown): RunbookControlBundle | undefined {
+  if (!isObject(raw)) return undefined;
+  if (!onlyKeys(raw, ['v', 'commandId', 'kind', 'scope', 'version', 'reason', 'issuedAt', 'expiresAt', 'requests'])) return undefined;
+  if (raw.v !== 1) return undefined;
+  if (typeof raw.commandId !== 'string' || !UUID.test(raw.commandId)) return undefined;
+  if (typeof raw.kind !== 'string' || !KIND.test(raw.kind)) return undefined;
+  if (typeof raw.scope !== 'string' || (raw.scope !== 'PLATFORM' && !UUID.test(raw.scope))) return undefined;
+  const version = raw.version;
+  const issuedAt = raw.issuedAt;
+  const expiresAt = raw.expiresAt;
+  if (!isSafeInteger(version) || version <= 0) return undefined;
+  if (!isSafeInteger(issuedAt) || !isSafeInteger(expiresAt)) return undefined;
+  // version은 issuedAt(밀리초)과 같다. ops-svc가 멈춰 원장을 못 읽어도 CLI가 만든 시각을 판으로 써서,
+  // 복구 뒤 ops-svc가 보내는 판과 같은 눈금으로 견주게 한다(F-02-7 계획 §2)
+  if (version !== issuedAt) return undefined;
+  if (expiresAt <= issuedAt) return undefined;
+  if (typeof raw.reason !== 'string' || raw.reason.length === 0 || raw.reason.length > RUNBOOK_REASON_MAX || hasControl(raw.reason)) return undefined;
+  if (!isObject(raw.requests) || Object.keys(raw.requests).length === 0) return undefined;
+  const requests: Record<string, Record<string, unknown>> = {};
+  for (const [service, value] of Object.entries(raw.requests)) {
+    if (!(RUNBOOK_SERVICES as readonly string[]).includes(service) || !isObject(value)) return undefined;
+    requests[service] = value;
+  }
+  return {
+    v: 1,
+    commandId: raw.commandId,
+    kind: raw.kind,
+    scope: raw.scope,
+    version,
+    reason: raw.reason,
+    issuedAt,
+    expiresAt,
+    requests,
+  };
+}
+
 /** 정규화한 바이트인지 먼저 보고, 통과한 바이트의 모양을 본다 */
 export function parseRunbookControl(bytes: Buffer | Uint8Array): { ok: true; bundle: RunbookControlBundle } | { ok: false; reason: 'bundle-malformed' | 'not-canonical' } {
   const text = Buffer.from(bytes).toString('utf8');
@@ -116,42 +154,8 @@ export function parseRunbookControl(bytes: Buffer | Uint8Array): { ok: true; bun
     return { ok: false, reason: 'bundle-malformed' };
   }
   if (canonical !== text) return { ok: false, reason: 'not-canonical' };
-  if (!isObject(raw)) return { ok: false, reason: 'bundle-malformed' };
-  if (!onlyKeys(raw, ['v', 'commandId', 'kind', 'scope', 'version', 'reason', 'issuedAt', 'expiresAt', 'requests'])) return { ok: false, reason: 'bundle-malformed' };
-  if (raw.v !== 1) return { ok: false, reason: 'bundle-malformed' };
-  if (typeof raw.commandId !== 'string' || !UUID.test(raw.commandId)) return { ok: false, reason: 'bundle-malformed' };
-  if (typeof raw.kind !== 'string' || !KIND.test(raw.kind)) return { ok: false, reason: 'bundle-malformed' };
-  if (typeof raw.scope !== 'string' || (raw.scope !== 'PLATFORM' && !UUID.test(raw.scope))) return { ok: false, reason: 'bundle-malformed' };
-  const version = raw.version;
-  const issuedAt = raw.issuedAt;
-  const expiresAt = raw.expiresAt;
-  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version <= 0) return { ok: false, reason: 'bundle-malformed' };
-  if (typeof issuedAt !== 'number' || typeof expiresAt !== 'number' || !Number.isSafeInteger(issuedAt) || !Number.isSafeInteger(expiresAt)) return { ok: false, reason: 'bundle-malformed' };
-  // version은 issuedAt(밀리초)과 같다. ops-svc가 멈춰 원장을 못 읽어도 CLI가 만든 시각을 판으로 써서,
-  // 복구 뒤 ops-svc가 보내는 판과 같은 눈금으로 견주게 한다(F-02-7 계획 §2)
-  if (version !== issuedAt) return { ok: false, reason: 'bundle-malformed' };
-  if (expiresAt <= issuedAt) return { ok: false, reason: 'bundle-malformed' };
-  if (typeof raw.reason !== 'string' || raw.reason.length === 0 || raw.reason.length > RUNBOOK_REASON_MAX || hasControl(raw.reason)) return { ok: false, reason: 'bundle-malformed' };
-  if (!isObject(raw.requests) || Object.keys(raw.requests).length === 0) return { ok: false, reason: 'bundle-malformed' };
-  const requests: Record<string, Record<string, unknown>> = {};
-  for (const [service, value] of Object.entries(raw.requests)) {
-    if (!(RUNBOOK_SERVICES as readonly string[]).includes(service) || !isObject(value)) return { ok: false, reason: 'bundle-malformed' };
-    requests[service] = value;
-  }
-  return {
-    ok: true,
-    bundle: {
-      v: 1,
-      commandId: raw.commandId,
-      kind: raw.kind,
-      scope: raw.scope,
-      version,
-      reason: raw.reason,
-      issuedAt,
-      expiresAt,
-      requests,
-    },
-  };
+  const bundle = bundleOf(raw);
+  return bundle ? { ok: true, bundle } : { ok: false, reason: 'bundle-malformed' };
 }
 
 /** 판매 정지는 commander 1명, 판매 재개는 commander 2명, 그 밖은 운영자 2명. 판매 정지의 세 서비스 값이 갈리면 MIXED */
@@ -167,6 +171,15 @@ export function runbookApprovalOf(b: RunbookControlBundle): 'ONE_COMMANDER' | 'T
 function sameDesired(left: unknown, rightJson: string): boolean {
   try {
     return canonicalizeRunbook(left) === canonicalizeRunbook(JSON.parse(rightJson));
+  } catch {
+    return false;
+  }
+}
+
+/** 서명이 그 공개키로 맞는가. 꼴이 틀려 검증이 던져도 틀린 서명으로 본다 */
+function signatureMatches(bytes: Buffer, publicKey: KeyObject, signature: Buffer): boolean {
+  try {
+    return cryptoVerify('sha256', bytes, { key: publicKey, dsaEncoding: 'der' }, signature);
   } catch {
     return false;
   }
@@ -206,18 +219,10 @@ export function verifyRunbookControl(o: {
     entries.push({ key, publicKey, signature: s.signature });
   }
   if (new Set(entries.map((e) => e.key.operatorId)).size !== entries.length) return { ok: false, reason: 'same-operator' };
-  if (policy === 'ONE_COMMANDER' && entries[0]!.key.role !== 'commander') return { ok: false, reason: 'not-authorized-role' };
-  if (policy === 'TWO_COMMANDERS' && entries.some((e) => e.key.role !== 'commander')) return { ok: false, reason: 'not-authorized-role' };
-  if (policy === 'TWO_OPERATORS' && entries.some((e) => e.key.role !== 'commander' && e.key.role !== 'operator')) return { ok: false, reason: 'not-authorized-role' };
+  // 판매 정지·재개는 commander만, 그 밖은 commander·operator
+  const allowedRoles: readonly RunbookOperatorRole[] = policy === 'TWO_OPERATORS' ? ['commander', 'operator'] : ['commander'];
+  if (entries.some((e) => !allowedRoles.includes(e.key.role))) return { ok: false, reason: 'not-authorized-role' };
 
-  for (const e of entries) {
-    let good = false;
-    try {
-      good = cryptoVerify('sha256', o.bytes, { key: e.publicKey, dsaEncoding: 'der' }, e.signature);
-    } catch {
-      good = false;
-    }
-    if (!good) return { ok: false, reason: 'bad-signature' };
-  }
+  if (!entries.every((e) => signatureMatches(o.bytes, e.publicKey, e.signature))) return { ok: false, reason: 'bad-signature' };
   return { ok: true, digest: createHash('sha256').update(o.bytes).digest('hex') };
 }
