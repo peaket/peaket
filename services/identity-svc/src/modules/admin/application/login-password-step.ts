@@ -140,6 +140,15 @@ export async function signalPasswordFailure(
   if (c.rec.newGlobalAlert) signals.alert('global');
 }
 
+/**
+ * 시간 잠금의 남은 초: 계정 잠금과 출발지 묶음 잠금 가운데 늦게 끝나는 쪽까지. 둘 다 걸려 있지 않으면 null
+ * (1단계·비밀번호 바꾸기·재인증이 같이 쓴다, auth-controls §3.2)
+ */
+export function timedLockOf(lock: ReturnType<typeof activeLock>, pairLockedUntil: number | null, now: number): { retryAfterSeconds: number | null } | null {
+  const until = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, pairLockedUntil ?? 0);
+  return until > now ? { retryAfterSeconds: secondsUntil(until, now) } : null;
+}
+
 type GateCtx = {
   i: { aud: AdminAud; email: string; password: string; ip: string; deviceId: string; humanCheckToken?: string };
   subject: string;
@@ -227,20 +236,20 @@ export class LoginPasswordStep {
     // ② 잠김: 비밀번호를 보지 않고 거절하고 세지 않는다
     const lock = activeLock(state, now);
     if (lock?.kind === 'PROTECT') return this.#locked(c.i.aud, { kind: 'LOCKED', lock: 'PROTECT' });
-    const until = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, peek.pairLockedUntil !== null && peek.pairLockedUntil > now ? peek.pairLockedUntil : 0);
-    if (until > now) return this.#locked(c.i.aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(until, now) });
+    const timed = timedLockOf(lock, peek.pairLockedUntil, now);
+    if (timed) return this.#locked(c.i.aud, { kind: 'LOCKED', lock: 'TIMED', ...timed });
     return null;
   }
 
   async #attempt(c: GateCtx, account: AdminLoginAccount | null, now: number): Promise<LoginStepOutcome> {
-    const { i, subject, ghostKey, emailHash, pair, ipHash } = c;
-    const state: AccountLoginState = account ? account.state : await this.counters.ghostState(ghostKey, now);
+    const { i } = c;
+    const state: AccountLoginState = account ? account.state : await this.counters.ghostState(c.ghostKey, now);
     // ③ 비밀번호 확인(없는 계정은 같은 반복의 PBKDF2를 한 번)
     let ok = false;
     if (account) ok = await this.passwords.verify(account.id, i.password, account.passwordPhc!);
     else await this.passwords.burn(i.password);
-    if (ok && account) return this.#passed(account, i, pair, now);
-    return this.#failed(account, subject, ghostKey, emailHash, pair, ipHash, state, i.aud, now);
+    if (ok && account) return this.#passed(account, i, c.pair, now);
+    return this.#failed(c, account, state, now);
   }
 
   #humanRequired(aud: AdminAud): LoginStepOutcome {
@@ -253,62 +262,68 @@ export class LoginPasswordStep {
     return o;
   }
 
-  async #failed(account: AdminLoginAccount | null, subject: string, ghostKey: string, emailHash: string, pair: string, ipHash: string, before: AccountLoginState, aud: AdminAud, now: number): Promise<LoginStepOutcome> {
+  async #failed(c: GateCtx, account: AdminLoginAccount | null, before: AccountLoginState, now: number): Promise<LoginStepOutcome> {
+    const aud = c.i.aud;
     // ④ 계정에 묶인 값: 있는 계정은 행 잠금 트랜잭션(알림도 같은 트랜잭션), 없는 계정은 가짜 상태
-    let next: AccountLoginState | null = null;
-    let notices: NoticeKind[] = [];
-    if (account) {
-      const box: { d?: ReturnType<typeof onPasswordFailure> } = {};
-      const written = await this.store.updateLoginState(account.id, now, (cur) => {
-        // 확인하는 사이 다른 시도가 잠갔으면 세지 않는다
-        if (activeLock(cur, now)) return null;
-        box.d = onPasswordFailure(cur, now, this.cfg);
-        return { next: box.d.next, notices: box.d.notices };
-      });
-      // 그 사이 계정이 지워졌으면(written null) 아래에서 없는 계정처럼 그 이메일의 가짜 상태로 센다(같은 이메일의 다음 시도와 셈이 이어진다, BOT-111이 넘긴 것)
-      if (written && !box.d) {
-        const l = activeLock(written, now);
-        if (l?.kind === 'PROTECT') return this.#locked(aud, { kind: 'LOCKED', lock: 'PROTECT' });
-        return this.#locked(aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(l?.kind === 'TIMED' ? l.until : now, now) });
-      }
-      if (written && box.d) {
-        next = written;
-        notices = box.d.notices;
-      }
-    }
-    const asGhost = next === null;
+    const counted = account ? await this.#countAccountFailure(account.id, now) : null;
+    if (counted?.kind === 'ALREADY_LOCKED') return this.#alreadyLocked(aud, counted.state, now);
+    // 그 사이 계정이 지워졌으면(counted null) 없는 계정처럼 그 이메일의 가짜 상태로 센다(같은 이메일의 다음 시도와 셈이 이어진다, BOT-111이 넘긴 것)
     // 가짜 상태로 세면 출발지 셈·경보의 대상도 없는 계정과 같은 키다(지워진 계정의 키에 쌓지 않는다, 재검토 2026-11-05)
-    const target = asGhost ? `g:${ghostKey}` : subject;
-    if (next === null) {
-      const d = onPasswordFailure(account ? await this.counters.ghostState(ghostKey, now) : before, now, this.cfg);
-      next = d.next;
-      await this.counters.setGhostState(ghostKey, next, now);
-    }
-    const accountLock = activeLock(next, now);
+    const target = counted ? c.subject : `g:${c.ghostKey}`;
+    const next = counted ? counted.next : await this.#countGhostFailure(c.ghostKey, account ? await this.counters.ghostState(c.ghostKey, now) : before, now);
     // 출발지가 든 값(Redis)
-    const limits = failureLimitsOf(this.cfg);
     const rec = await this.counters.recordFailure({
       subject: target,
-      pair,
-      ipHash,
-      emailHash,
+      pair: c.pair,
+      ipHash: c.ipHash,
+      emailHash: c.emailHash,
       now,
       accountLockedUntil: pairLockUntilOf(next, now, this.cfg),
       pairLockMs: pairLockMsOf(next, now, this.cfg),
-      limits,
+      limits: failureLimitsOf(this.cfg),
     });
-    await signalPasswordFailure(this.signals, this.store, { accountId: account && !asGhost ? account.id : null, aud, notices, rec, now });
+    await signalPasswordFailure(this.signals, this.store, { accountId: account && counted ? account.id : null, aud, notices: counted ? counted.notices : [], rec, now });
     // 응답: 이번에 잠겼으면 423, 아니면 401과 남은 수·다음 사람 확인
+    const accountLock = activeLock(next, now);
     if (accountLock?.kind === 'PROTECT') return { kind: 'LOCKED', lock: 'PROTECT' };
-    const lockedUntil = Math.max(accountLock?.kind === 'TIMED' ? accountLock.until : 0, rec.pairLockedUntil ?? 0);
-    if (lockedUntil > now) return { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(lockedUntil, now) };
+    const timed = timedLockOf(accountLock, rec.pairLockedUntil, now);
+    if (timed) return { kind: 'LOCKED', lock: 'TIMED', ...timed };
     const remainingAttempts = Math.max(0, Math.min(this.cfg.lockAfterFailures - next.failedAttempts, this.cfg.pairLockAfterFailures - rec.pairFailures));
-    const humanCheckRequired = !ownerJustVerified(next, now) && (accountNeedsHumanCheck(next, now, this.cfg) || rec.newAccountAlert || rec.newSourceAlert || rec.newGlobalAlert || (await this.#alertsActive(target, pair, ipHash, now)));
-    return { kind: 'FAILED', remainingAttempts, humanCheckRequired };
+    return { kind: 'FAILED', remainingAttempts, humanCheckRequired: await this.#nextNeedsHumanCheck(c, target, next, rec, now) };
   }
 
-  async #alertsActive(subject: string, pair: string, ipHash: string, now: number): Promise<boolean> {
-    const p = await this.counters.peek({ subject, pair, ipHash, now });
+  /** 있는 계정의 실패를 행 잠금 트랜잭션에서 센다. 그 사이 계정이 지워졌으면 null */
+  async #countAccountFailure(accountId: string, now: number): Promise<{ kind: 'COUNTED'; next: AccountLoginState; notices: NoticeKind[] } | { kind: 'ALREADY_LOCKED'; state: AccountLoginState } | null> {
+    const box: { d?: ReturnType<typeof onPasswordFailure> } = {};
+    const written = await this.store.updateLoginState(accountId, now, (cur) => {
+      // 확인하는 사이 다른 시도가 잠갔으면 세지 않는다
+      if (activeLock(cur, now)) return null;
+      box.d = onPasswordFailure(cur, now, this.cfg);
+      return { next: box.d.next, notices: box.d.notices };
+    });
+    if (!written) return null;
+    return box.d ? { kind: 'COUNTED', next: written, notices: box.d.notices } : { kind: 'ALREADY_LOCKED', state: written };
+  }
+
+  /** 없는 계정의 실패를 그 이메일의 가짜 상태에 센다 */
+  async #countGhostFailure(ghostKey: string, before: AccountLoginState, now: number): Promise<AccountLoginState> {
+    const { next } = onPasswordFailure(before, now, this.cfg);
+    await this.counters.setGhostState(ghostKey, next, now);
+    return next;
+  }
+
+  /** 확인하는 사이 다른 시도가 잠갔다: 지금 잠금으로 답한다 */
+  #alreadyLocked(aud: AdminAud, state: AccountLoginState, now: number): LoginStepOutcome {
+    const l = activeLock(state, now);
+    if (l?.kind === 'PROTECT') return this.#locked(aud, { kind: 'LOCKED', lock: 'PROTECT' });
+    return this.#locked(aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(l?.kind === 'TIMED' ? l.until : now, now) });
+  }
+
+  /** 다음 시도에 사람 확인이 필요한가(이번 실패로 새로 울린 경보나 이미 울려 있는 경보까지) */
+  async #nextNeedsHumanCheck(c: GateCtx, subject: string, next: AccountLoginState, rec: LoginFailureRecorded, now: number): Promise<boolean> {
+    if (ownerJustVerified(next, now)) return false;
+    if (accountNeedsHumanCheck(next, now, this.cfg) || rec.newAccountAlert || rec.newSourceAlert || rec.newGlobalAlert) return true;
+    const p = await this.counters.peek({ subject, pair: c.pair, ipHash: c.ipHash, now });
     return p.accountAlert || p.sourceAlert || p.globalAlert;
   }
 

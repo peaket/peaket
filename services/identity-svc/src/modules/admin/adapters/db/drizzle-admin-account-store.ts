@@ -19,6 +19,10 @@ class SecondStepAbort extends Error {
 import { adminAccount, adminAccountRequest, adminDesignation, adminKnownSource, adminLoginStep, adminPasskey, adminReauth, adminRecoveryCode, adminRefreshTokenHash, adminSecurityNotice, adminSession, adminUnlockLink } from './schema.js';
 
 type AccountRow = typeof adminAccount.$inferSelect;
+/** 초대와 수락 단계의 칸을 비운 값 */
+const INVITE_CLEARED = { inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null } satisfies Partial<AccountRow>;
+/** 자격(비밀번호·인증 앱·초대)을 모두 지운 값. 로그인 상태는 FRESH_LOGIN_STATE를 따로 싣는다 */
+const CREDENTIALS_CLEARED = { passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, ...INVITE_CLEARED } satisfies Partial<AccountRow>;
 /** 알림을 보내지 못했을 때 다음 시도까지(1분부터 두 배씩, 최대 1시간 [가정]) */
 const retryDelayMs = (attempts: number) => Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempts - 1));
 /** 트랜잭션을 되돌리라는 안쪽 신호(바깥에서 false로 바꾼다) */
@@ -905,12 +909,12 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
           await tx.update(adminAccount).set({ role, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
         },
         resetInvite: async (id, now) => {
-          await tx.update(adminAccount).set({ status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
+          await tx.update(adminAccount).set({ status: 'INVITED', ...INVITE_CLEARED, ...bump, updatedAt: new Date(now) }).where(eq(adminAccount.id, id));
         },
         wipeCredentials: async (id, now) => {
           await tx
             .update(adminAccount)
-            .set({ status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...stateColumns(FRESH_LOGIN_STATE), ...bump, updatedAt: new Date(now) })
+            .set({ status: 'INVITED', ...CREDENTIALS_CLEARED, ...stateColumns(FRESH_LOGIN_STATE), ...bump, updatedAt: new Date(now) })
             .where(eq(adminAccount.id, id));
           await tx.delete(adminRecoveryCode).where(eq(adminRecoveryCode.adminAccountId, id));
           // 패스키도 지운다(수락 때 새로 등록한다, ASVS 6.4.4, BOT-122)
@@ -924,23 +928,9 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
               removedAt: new Date(now),
               email: null,
               displayName: null,
-              passwordPhc: null,
-              totpSeedEnc: null,
-              totpPendingEnc: null,
-              totpPendingSessionId: null,
-              totpPendingFailures: 0,
-              totpLastStep: null,
-              inviteTokenHash: null,
-              inviteExpiresAt: null,
-              inviteStepHash: null,
-              inviteStepExpiresAt: null,
-              inviteStepStage: null,
-              inviteStepCodeFailures: 0,
-              invitationAcceptedAt: null,
               // ID·역할·삭제 시각만 남긴다(docs/data.md admin_account, 재검토 2026-11-05)
               lastLoginAt: null,
-              breachCheckedAt: null,
-              passwordChangeRequired: false,
+              ...CREDENTIALS_CLEARED,
               ...stateColumns(FRESH_LOGIN_STATE),
               ...bump,
               updatedAt: new Date(now),

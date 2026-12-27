@@ -30,6 +30,9 @@ const FAILURE: Record<Exclude<ChangePasswordOutcome['kind'], 'CHANGED'>, LegalAc
   BUSY: 'limited',
 };
 
+/** 비밀번호를 확인하거나 셀 수 없는 장애(유출 목록·페퍼·실패 셈 저장소)인가 */
+const isUnavailable = (e: unknown): boolean => (e instanceof AdminPasswordError && e.code === 'UNAVAILABLE') || e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable;
+
 @Controller()
 export class AdminPasswordChangeController {
   constructor(
@@ -59,7 +62,7 @@ export class AdminPasswordChangeController {
       o = await this.change.run({ aud, accountId: me.accountId, sessionId: me.sessionId, scopes: me.scopes, currentPassword: body.currentPassword, newPassword: body.newPassword, ip: clientIpOf(req) });
     } catch (e) {
       recordAdminSecurity({ event: 'PASSWORD_CHANGE' }, me, req, 'unavailable');
-      if ((e instanceof AdminPasswordError && e.code === 'UNAVAILABLE') || e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable) {
+      if (isUnavailable(e)) {
         throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });
       }
       throw e;
@@ -68,12 +71,7 @@ export class AdminPasswordChangeController {
     switch (o.kind) {
       case 'CHANGED':
         // 비밀번호 바꾸기 필요 세션이었으면 제한을 푼 새 액세스 토큰 쿠키(같은 이름·속성, identity §3 쿠키 표)
-        if (o.accessToken && o.absoluteExpiresAt) {
-          const names = ADMIN_COOKIES[aud];
-          const maxAge = Math.max(0, Math.floor((o.absoluteExpiresAt - this.clock.now()) / 1000));
-          const dom = aud === 'partner' && this.cookieDomain ? `; Domain=${this.cookieDomain}` : '';
-          void reply.header('set-cookie', `${names.at}=${o.accessToken}${dom}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`);
-        }
+        if (o.accessToken && o.absoluteExpiresAt) this.#setAccessCookie(aud, o.accessToken, o.absoluteExpiresAt, reply);
         return;
       case 'CURRENT_INVALID':
         throw new ProblemError({ type: 'current-password-invalid', status: 422, title: '지금 비밀번호가 맞지 않습니다', normalBranch: true });
@@ -92,5 +90,11 @@ export class AdminPasswordChangeController {
       case 'BUSY':
         throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
     }
+  }
+
+  #setAccessCookie(aud: AdminAud, token: string, absoluteExpiresAt: number, reply: FastifyReply): void {
+    const maxAge = Math.max(0, Math.floor((absoluteExpiresAt - this.clock.now()) / 1000));
+    const dom = aud === 'partner' && this.cookieDomain ? `; Domain=${this.cookieDomain}` : '';
+    void reply.header('set-cookie', `${ADMIN_COOKIES[aud].at}=${token}${dom}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`);
   }
 }
