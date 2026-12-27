@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fraudReportErrorKind, kstDateTimeText, reportWonText, summaryReportErrorKind, summaryView } from './report-live.ts';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const live = read('../ui/live/SummaryLive.tsx');
+const live = ['SummaryLive', 'SummaryReport'].map((f) => read(`../ui/live/${f}.tsx`)).join('\n');
 const fraudLive = read('../ui/live/FraudLive.tsx');
 const fraudView = read('../ui/fraud-report-view.tsx');
 const fraudTab = read('../ui/FraudTab.tsx');

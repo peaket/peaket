@@ -1,10 +1,17 @@
 // I-T53·J-T26 예매자 명단 내려받기의 사유·재인증 오류 문구와 파일 이름(SCR-027, POL-020).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { checkAttendeeExportReason, downloadName, exportCount, exportResult, reauthErrorView } from './roster-live.ts';
 
-const ui = readFileSync(new URL('../ui/live/RosterLive.tsx', import.meta.url), 'utf8');
+/** 내려받기의 입력과 전송은 화면 훅에 있다 */
+const exporting = readFileSync(new URL('./use-roster-export.ts', import.meta.url), 'utf8');
+/** 이 화면의 원본(시험 제외) 모두 */
+const ui = readdirSync(new URL('../', import.meta.url), { recursive: true })
+  .map((f) => String(f).replaceAll('\\', '/'))
+  .filter((f) => /\.tsx?$/.test(f))
+  .map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'))
+  .join('\n');
 
 test('J-T26 ① 다운로드 사유는 비어 있거나 500자를 넘으면 막고, 사유·건수는 이력에 남긴다', () => {
   assert.match(checkAttendeeExportReason('   '), /다운로드 사유가 비어/);
@@ -59,6 +66,6 @@ test('J-T26 파일 이름은 공연 이름과 형식으로 만든다', () => {
 });
 
 test('J-T26 화면은 재인증 토큰을 받은 뒤에만 내보내기를 부른다', () => {
-  assert.match(ui, /requestBookerExportReauth\(\{ password, code: code\.trim\(\) \}\)/);
-  assert.match(ui, /createAttendeeExport\(selected, token/);
+  assert.match(exporting, /const token = await requestBookerExportReauth\(\{ password, code: code\.trim\(\) \}\);\s*const file = await createAttendeeExport\(eventId, token,/);
+  assert.equal([...ui.matchAll(/\bcreateAttendeeExport\(/g)].length, 1, '재인증을 거치지 않는 내보내기가 있다');
 });
