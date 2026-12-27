@@ -5,10 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { approvalSource } from './approval-source.mjs';
+import { approvalSource, partSource } from './approval-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const connected = approvalSource();
+const fraudPage = partSource('fraud');
 const cards = read('./cards.tsx');
 const model = read('../model/live.ts');
 const router = read('../../../app/router.tsx');
@@ -145,7 +146,6 @@ test('F-07-4 T2 SCR-046은 판매 중지·재개 승인은 운영 명령 화면�
 });
 
 test('F-04-15 부정 예매 조치 승인은 사건 요약·대상 줄이기 화면으로 넘긴다', () => {
-  const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(connected, /view\?\.kind === 'FRAUD_ACTION'/);
   assert.match(connected, /<FraudApprovalPage approvalId=\{view\.approvalId\}/);
   assert.match(fraudPage, /mapFraudSummary\(/);
@@ -162,7 +162,6 @@ test('F-04-15 부정 예매 조치 승인은 사건 요약·대상 줄이기 화
 });
 
 test('UI-01 SCR-046 live는 사건 ID·공연·요청자·요청 시각·요청 근거와 요약 열람 시각 안내를 보인다', () => {
-  const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(fraudPage, /mapFraudApprovalHeader\(/);
   assert.match(fraudPage, /header\.caseId/);
   assert.match(fraudPage, /header\.eventId/);
@@ -170,12 +169,12 @@ test('UI-01 SCR-046 live는 사건 ID·공연·요청자·요청 시각·요청 
   assert.match(fraudPage, /kstText\(header\.requestedAt\)/);
   assert.match(fraudPage, /header\.reasonText/);
   assert.match(fraudPage, /요약을 처음 연 시각/);
-  assert.match(fraudPage, /kstText\(summaryViewedAt\)/);
+  assert.match(fraudPage, /viewedAt=\{header\.summaryViewedAt\}/);
+  assert.match(fraudPage, /kstText\(viewedAt\)/);
   assert.match(fraudPage, /이 열람 시각이 승인 기록에 함께 남습니다/);
 });
 
 test('UI-01 SCR-046 live는 사건 요약이 없으면 스켈레톤과 비활성 승인 이유를 보인다', () => {
-  const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(fraudPage, /approveBlockReason\(/);
   assert.match(fraudPage, /approvalStartIssue\(/);
   assert.match(fraudPage, /requesterId: header\?\.requesterId \?\? ''/);
@@ -187,19 +186,18 @@ test('UI-01 SCR-046 live는 사건 요약이 없으면 스켈레톤과 비활성
 });
 
 test('UI-01 SCR-046 live는 409 fraud-summary-not-viewed이면 안내와 요약 다시 불러오기를 보인다', () => {
-  const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(fraudPage, /const SUMMARY_NOT_VIEWED = 'fraud-summary-not-viewed'/);
   assert.match(fraudPage, /setSummaryReload\(problem\.code === SUMMARY_NOT_VIEWED\)/);
   assert.match(fraudPage, /요약 다시 불러오기/);
-  assert.match(fraudPage, /const retrySummary = async \(\) => \{[\s\S]*?await load\(\)/);
+  assert.match(fraudPage, /retrySummary: async \(\) => \{[\s\S]*?await load\(\)/);
   assert.match(fraudPage, /onClick=\{\(\) => void retrySummary\(\)\}/);
 });
 
 test('UI-01 SCR-046 live는 손입력 토큰 대신 ReauthDialog(act APPROVAL)를 쓰고 busy로 중복 호출을 막는다', () => {
-  const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(fraudPage, /<ReauthDialog/);
   assert.match(fraudPage, /act="APPROVAL"/);
-  assert.match(fraudPage, /onClose=\{\(\) => setReauthOpen\(false\)\}/);
+  assert.match(fraudPage, /onClose=\{closeReauth\}/);
+  assert.match(fraudPage, /closeReauth: \(\) => setReauthOpen\(false\)/);
   assert.match(fraudPage, /onDone=\{\(token\) => void approve\(token\)\}/);
   assert.match(fraudPage, /setReauthOpen\(true\)/);
   assert.match(fraudPage, /onClick=\{tryApprove\}/);
@@ -214,7 +212,6 @@ test('UI-01 SCR-046 live는 손입력 토큰 대신 ReauthDialog(act APPROVAL)�
 });
 
 test('UI-01 SCR-046 live는 사유 범주·공유 속성·근거 신호·취소 마감을 라벨/KST로 보이고 철회 단추를 만들지 않는다', () => {
-  const fraudPage = read('./FraudApprovalPage.tsx');
   for (const name of ['reasonCategoryLabel', 'sharedAttributeLabels', 'signalLabels', 'kstText']) {
     assert.match(fraudPage, new RegExp(`${name}\\(`));
   }
@@ -237,7 +234,6 @@ test('[ASVS v5.0.0-8.2.2] F-06-3 S3 정산 조정 카드는 ApprovalCard가 그 
 
 test('F04C ⑥ 부정 예매 목록은 승인 대기·실행 실패를 함께 읽고 실패 줄에 안내와 상세 링크를 단다', () => {
   // IR-05: 목록 질의는 모델의 두 상태를 그대로 쓰고, 실행 실패 줄은 안내 글과 /cs/approvals/{approvalId} 링크를 단다.
-  const fraudPage = read('./FraudApprovalPage.tsx');
   assert.match(fraudPage, /FRAUD_APPROVAL_LIST_STATUSES/);
   assert.match(fraudPage, /approvalsQuery\(\{[^}]*status:\s*(?:\.\.\.)?FRAUD_APPROVAL_LIST_STATUSES/s);
   assert.match(fraudPage, /useQuery\(\{ \.\.\.FRAUD_APPROVALS/);

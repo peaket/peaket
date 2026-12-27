@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { approvalSource } from './approval-source.mjs';
+import { approvalSource, partSource } from './approval-source.mjs';
 
 const read = (rel) => {
   try {
@@ -23,7 +23,7 @@ const readDirModels = (rel, suffix = '.ts') => {
     .join('\n');
 };
 
-const panel = read('./PaymentToolsPanel.tsx');
+const panel = partSource('paymentTools');
 const card = read('./PaymentOpsCard.tsx');
 const connected = approvalSource();
 const paymentDecision = read('./PaymentOpsDecision.tsx');

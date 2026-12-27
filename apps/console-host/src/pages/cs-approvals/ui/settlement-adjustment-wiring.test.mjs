@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { approvalSource } from './approval-source.mjs';
+import { approvalSource, partSource } from './approval-source.mjs';
 
 const read = (rel) => {
   try {
@@ -15,7 +15,7 @@ const read = (rel) => {
     return '';
   }
 };
-const form = read('./SettlementAdjustmentForm.tsx');
+const form = partSource('adjustmentForm');
 const connected = approvalSource();
 const decision = read('./SettlementAdjustmentDecision.tsx');
 const cards = read('./cards.tsx');
@@ -63,7 +63,8 @@ test('F-06-3 S3 ② 정산서 ID·[불러오기]·사유 셋·금액(±)·근거
   }
   assert.ok(form.includes('+는 지급 늘림'));
   assert.match(form, /[-−]는 줄임/);
-  assert.match(form, /maxLength=\{?2_?000\}?/);
+  assert.match(form, /const EVIDENCE_NOTE_MAX = 2_000;/);
+  assert.match(form, /maxLength=\{EVIDENCE_NOTE_MAX\}/);
 });
 
 test('F-06-3 S3 ③ 제출 본문은 amount·reasonCode·evidenceNote뿐이고 disputeId가 없으며 Idempotency-Key를 싣는다', () => {
@@ -79,7 +80,8 @@ test('F-06-3 S3 ③ 제출 본문은 amount·reasonCode·evidenceNote뿐이고 d
 test('F-06-3 S3 ④ 성공하면 /cs/approvals/{approvalId}로 이동하고 접수 불확실 안내를 남긴다', () => {
   assert.match(form, /navigate\(`\/cs\/approvals\/\$\{[^}]+\}`\)|navigate\('\/cs\/approvals\/' \+/);
   assert.ok(form.includes('조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.'));
-  assert.ok(form.includes('요청은 접수됐을 수 있습니다. 목록을 새로 고쳐 확인해 주세요.'));
+  assert.match(form, /setUncertain\(true\);\s*setNotice\(\{ tone: 'bad', text: outcome\.text \}\)/);
+  assert.ok(model.includes('요청은 접수됐을 수 있습니다. 목록을 새로 고쳐 확인해 주세요.'));
 });
 
 test('F-06-3 S3 ⑤ 상세는 SETTLEMENT_ADJUSTMENT일 때만 targetRef로 브리프를 읽고 카드에 넘긴다', () => {
