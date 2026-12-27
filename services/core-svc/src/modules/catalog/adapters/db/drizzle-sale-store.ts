@@ -226,6 +226,56 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
 /** 파트너 알림함에 새로 생긴 알림을 세는 곳(ADR-0509). 판매 승인 경로(core_ops)만 쓴다 */
 export const SALE_INBOX_SIGNALS = Symbol.for('peaket.catalog.sale-inbox-signals');
 
+const ownedEvent = (eventId: string, productionId: string, tenantId: string) => and(eq(event.id, eventId), eq(event.productionId, productionId), eq(event.promoterId, tenantId));
+
+/** 승인된 공개본의 회차 하나를 쓴다. 있던 회차는 고치고 새 회차는 넣은 뒤, 수수료율이 정해졌으면 계약 상태에 적는다 */
+async function writeApprovedEvent(tx: DbTransaction, productionId: string, tenantId: string, e: SaleState['events'][number], exists: boolean): Promise<void> {
+  if (exists) {
+    await tx
+      .update(event)
+      .set({
+        openAt: e.openAt,
+        entryOpensAt: e.entryOpensAt,
+        startsAt: e.startsAt,
+        endsAt: e.endsAt,
+        lobbyMinutes: e.lobbyMinutes,
+        lobbyShuffle: e.lobbyShuffle,
+        openBatch: e.openBatch,
+        seatAssignment: e.seatAssignment,
+        perPersonLimit: e.perPersonLimit,
+        version: e.version,
+        ...(e.scale !== undefined ? { scale: e.scale } : {}),
+        ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+        ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
+      })
+      .where(ownedEvent(e.eventId, productionId, tenantId));
+  } else {
+    await tx.insert(event).values({
+      id: e.eventId,
+      productionId,
+      promoterId: tenantId,
+      venueId: e.venueId ?? null,
+      openAt: e.openAt,
+      entryOpensAt: e.entryOpensAt ?? null,
+      startsAt: e.startsAt,
+      endsAt: e.endsAt,
+      status: 'SCHEDULED',
+      lobbyMinutes: e.lobbyMinutes,
+      lobbyShuffle: e.lobbyShuffle,
+      openBatch: e.openBatch,
+      seatAssignment: e.seatAssignment,
+      perPersonLimit: e.perPersonLimit,
+      version: e.version,
+      ...(e.scale !== undefined ? { scale: e.scale } : {}),
+      ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+      ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
+    });
+  }
+  if (e.commissionRateBp !== undefined) {
+    await tx.update(eventContractState).set({ commissionRateBp: e.commissionRateBp }).where(and(eq(eventContractState.id, e.eventId), eq(eventContractState.productionId, productionId), eq(eventContractState.promoterId, tenantId)));
+  }
+}
+
 @Injectable()
 export class DrizzleSaleStore implements SaleStore {
   readonly #idempotency: IdempotencyStore;
@@ -586,6 +636,7 @@ export class DrizzleSaleStore implements SaleStore {
   /** noticed: 이 트랜잭션에서 새로 넣은 파트너 알림의 종류를 모은다 */
   #tx(tx: DbTransaction, p: ProductionRow, tenantId: string, noticed: PartnerInboxKind[]): SaleTx {
     const mineProduction = and(eq(production.id, p.id), eq(production.promoterId, tenantId));
+    const mineEvent = (eventId: string) => ownedEvent(eventId, p.id, tenantId);
     const mineList = (id: string) => and(eq(saleEligibilityList.id, id), eq(saleEligibilityList.promoterId, tenantId));
     const revision = async () => revisionOf((await tx.select({ pendingRevision: production.pendingRevision }).from(production).where(mineProduction))[0] ?? { pendingRevision: null });
     return {
@@ -614,19 +665,19 @@ export class DrizzleSaleStore implements SaleStore {
         await tx
           .update(event)
           .set({ ...patch, version })
-          .where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
+          .where(mineEvent(eventId));
       },
       setReentryAllowed: async (eventId, reentryAllowed, version) => {
         await tx
           .update(event)
           .set({ reentryAllowed, version })
-          .where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
+          .where(mineEvent(eventId));
       },
       savePendingEventChange: async (eventId, changes, version, saleReview) => {
         await tx
           .update(event)
           .set({ version })
-          .where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
+          .where(mineEvent(eventId));
         const rev = await revision();
         const all = rev.eventChanges ?? {};
         await tx
@@ -673,55 +724,7 @@ export class DrizzleSaleStore implements SaleStore {
         const after = applyApproval(before, input);
         const existing = new Set(before.events.map((e) => e.eventId));
         // applyApproval이 만든 공개본을 그대로 쓴다(변경분을 저장소에서 다시 적용하지 않는다). 그래야 pending 규칙·회차 고침·규모가 한 곳에서만 정해진다
-        for (const e of after.events) {
-          if (existing.has(e.eventId)) {
-            await tx
-              .update(event)
-              .set({
-                openAt: e.openAt,
-                entryOpensAt: e.entryOpensAt,
-                startsAt: e.startsAt,
-                endsAt: e.endsAt,
-                lobbyMinutes: e.lobbyMinutes,
-                lobbyShuffle: e.lobbyShuffle,
-                openBatch: e.openBatch,
-                seatAssignment: e.seatAssignment,
-                perPersonLimit: e.perPersonLimit,
-                version: e.version,
-                ...(e.scale !== undefined ? { scale: e.scale } : {}),
-                ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
-                ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
-              })
-              .where(and(eq(event.id, e.eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
-            if (e.commissionRateBp !== undefined) {
-              await tx.update(eventContractState).set({ commissionRateBp: e.commissionRateBp }).where(and(eq(eventContractState.id, e.eventId), eq(eventContractState.productionId, p.id), eq(eventContractState.promoterId, tenantId)));
-            }
-          } else {
-            await tx.insert(event).values({
-              id: e.eventId,
-              productionId: p.id,
-              promoterId: tenantId,
-              venueId: e.venueId ?? null,
-              openAt: e.openAt,
-              entryOpensAt: e.entryOpensAt ?? null,
-              startsAt: e.startsAt,
-              endsAt: e.endsAt,
-              status: 'SCHEDULED',
-              lobbyMinutes: e.lobbyMinutes,
-              lobbyShuffle: e.lobbyShuffle,
-              openBatch: e.openBatch,
-              seatAssignment: e.seatAssignment,
-              perPersonLimit: e.perPersonLimit,
-              version: e.version,
-              ...(e.scale !== undefined ? { scale: e.scale } : {}),
-              ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
-              ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
-            });
-            if (e.commissionRateBp !== undefined) {
-              await tx.update(eventContractState).set({ commissionRateBp: e.commissionRateBp }).where(and(eq(eventContractState.id, e.eventId), eq(eventContractState.productionId, p.id), eq(eventContractState.promoterId, tenantId)));
-            }
-          }
-        }
+        for (const e of after.events) await writeApprovedEvent(tx, p.id, tenantId, e, existing.has(e.eventId));
         if (input.artistLinks !== undefined && input.artistLinks.length > 0) {
           await tx.insert(productionArtist).values(input.artistLinks.map((a) => ({ productionId: p.id, artistId: a.artistId, sortOrder: a.sortOrder }))).onConflictDoNothing();
         }
@@ -785,7 +788,7 @@ export class DrizzleSaleStore implements SaleStore {
       },
       recordScaleChange: async (row) => void (await tx.insert(eventScaleChange).values(row)),
       setEventScale: async (eventId, scale, version) => {
-        await tx.update(event).set({ scale, version }).where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
+        await tx.update(event).set({ scale, version }).where(mineEvent(eventId));
       },
       currentCommissionRateBp: async (promoterId) => {
         // 승인 잠금 안에서 지금 계약을 읽는다(계약 변경과 겹치지 않게). core_ops 연결이라 모든 테넌트를 본다

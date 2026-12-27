@@ -86,6 +86,30 @@ class Lines {
   }
 }
 
+/** i부터 공백을 건너뛴 자리 */
+function skipSpace(text: string, i: number): number {
+  while (i < text.length && /\s/.test(text[i]!)) i++;
+  return i;
+}
+
+/** 이름="값" 하나. 따옴표가 없거나 값에 <가 있으면 FORMAT_MISMATCH다 */
+function readAttribute(text: string, start: number, line: number): { name: string; value: string; end: number } {
+  let i = start;
+  while (i < text.length && !/[\s=/>]/.test(text[i]!)) i++;
+  const name = text.slice(start, i);
+  if (!NAME.test(name)) throw mismatch(line);
+  i = skipSpace(text, i);
+  if (text[i] !== '=') throw mismatch(line);
+  i = skipSpace(text, i + 1);
+  const quote = text[i];
+  if (quote !== '"' && quote !== "'") throw mismatch(line);
+  const close = text.indexOf(quote, i + 1);
+  if (close < 0) throw mismatch(line);
+  const raw = text.slice(i + 1, close);
+  if (raw.includes('<')) throw mismatch(line);
+  return { name, value: decodeEntities(raw, line), end: close + 1 };
+}
+
 function parseTag(text: string, start: number, lines: Lines): { tag: Tag; end: number } {
   const line = lines.lineAt(start);
   let i = start + 1;
@@ -95,29 +119,17 @@ function parseTag(text: string, start: number, lines: Lines): { tag: Tag; end: n
   if (!NAME.test(name)) throw mismatch(line);
   const attrs = new Map<string, string>();
   for (;;) {
-    while (i < text.length && /\s/.test(text[i]!)) i++;
+    i = skipSpace(text, i);
     if (i >= text.length) throw mismatch(line);
     if (text[i] === '>') return { tag: { name, attrs, selfClosing: false, line }, end: i + 1 };
     if (text[i] === '/') {
       if (text[i + 1] !== '>') throw mismatch(line);
       return { tag: { name, attrs, selfClosing: true, line }, end: i + 2 };
     }
-    const an = i;
-    while (i < text.length && !/[\s=/>]/.test(text[i]!)) i++;
-    const attr = text.slice(an, i);
-    if (!NAME.test(attr) || attrs.has(attr)) throw mismatch(line);
-    while (i < text.length && /\s/.test(text[i]!)) i++;
-    if (text[i] !== '=') throw mismatch(line);
-    i++;
-    while (i < text.length && /\s/.test(text[i]!)) i++;
-    const q = text[i];
-    if (q !== '"' && q !== "'") throw mismatch(line);
-    const close = text.indexOf(q, i + 1);
-    if (close < 0) throw mismatch(line);
-    const raw = text.slice(i + 1, close);
-    if (raw.includes('<')) throw mismatch(line);
-    attrs.set(attr, decodeEntities(raw, line));
-    i = close + 1;
+    const attr = readAttribute(text, i, line);
+    if (attrs.has(attr.name)) throw mismatch(line);
+    attrs.set(attr.name, attr.value);
+    i = attr.end;
   }
 }
 
@@ -136,9 +148,8 @@ function polygonPoints(raw: string, line: number): Point[] | 'invalid' {
   return out.length >= 3 ? out : 'invalid';
 }
 
-/** path d의 직선 명령만 읽는다(한 갈래). 곡선 명령은 'curve' */
-function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
-  if (d.length > PATH_D_MAX) return 'invalid';
+/** 경로 d를 명령 글자와 숫자로 나눈다. 읽지 못하는 글자가 있거나 숫자가 길면 undefined */
+function pathTokens(d: string): string[] | undefined {
   const tokens: string[] = [];
   // 앞 구분자는 [\s,]* 하나다(\s*,?\s*처럼 겹치는 반복은 실패할 때 되돌기가 길이의 제곱이 된다)
   const re = /[\s,]*([A-Za-z]|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/y;
@@ -146,25 +157,42 @@ function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
   while (pos < d.length) {
     re.lastIndex = pos;
     const m = re.exec(d);
-    if (!m) {
-      if (/^[\s,]*$/.test(d.slice(pos))) break;
-      return 'invalid';
-    }
-    if (m[1]!.length > NUMBER_FIELD_MAX) return 'invalid';
+    if (!m) return /^[\s,]*$/.test(d.slice(pos)) ? tokens : undefined;
+    if (m[1]!.length > NUMBER_FIELD_MAX) return undefined;
     tokens.push(m[1]!);
     pos = re.lastIndex;
   }
+  return tokens;
+}
+
+/** 명령 글자를 지금 자리에서 받을 수 없는 까닭. 곡선·두 번째 갈래는 'curve', 모르는 명령이나 M 없이 시작한 경로는 'invalid' */
+function commandProblem(command: string, started: boolean, closed: boolean): 'invalid' | 'curve' | undefined {
+  if (/[CcSsQqTtAa]/.test(command)) return 'curve';
+  if (!/[MmLlHhVvZz]/.test(command)) return 'invalid';
+  if (closed) return 'curve';
+  const isMove = command === 'M' || command === 'm';
+  if (isMove && started) return 'curve';
+  if (!isMove && !started) return 'invalid';
+  return undefined;
+}
+
+/** path d의 직선 명령만 읽는다(한 갈래). 곡선 명령은 'curve' */
+function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
+  if (d.length > PATH_D_MAX) return 'invalid';
+  const tokens = pathTokens(d);
+  if (tokens === undefined) return 'invalid';
   const pts: Point[] = [];
   let cmd = '';
   let cx = 0;
   let cy = 0;
   let closed = false;
   let k = 0;
-  const num = () => {
+  /** 다음 숫자를 좌표로 읽는다. 상대 명령이면 지금 자리(from)에 더한다 */
+  const nextCoord = (from: number, relative: boolean): number | undefined => {
     const t = tokens[k];
     if (t === undefined || /[A-Za-z]/.test(t)) return undefined;
     k++;
-    return Number(t);
+    return relative ? from + Number(t) : Number(t);
   };
   const push = (x: number, y: number) => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e7 || Math.abs(y) > 1e7) return false;
@@ -177,11 +205,8 @@ function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
   while (k < tokens.length) {
     const t = tokens[k]!;
     if (/[A-Za-z]/.test(t)) {
-      if (/[CcSsQqTtAa]/.test(t)) return 'curve';
-      if (!/[MmLlHhVvZz]/.test(t)) return 'invalid';
-      if (closed) return 'curve';
-      if ((t === 'M' || t === 'm') && pts.length > 0) return 'curve';
-      if (pts.length === 0 && t !== 'M' && t !== 'm') return 'invalid';
+      const problem = commandProblem(t, pts.length > 0, closed);
+      if (problem !== undefined) return problem;
       cmd = t;
       k++;
       if (t === 'Z' || t === 'z') {
@@ -189,21 +214,14 @@ function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
         continue;
       }
     } else if (cmd === '' || cmd === 'Z' || cmd === 'z') return 'invalid';
-    const rel = cmd === cmd.toLowerCase();
-    if (cmd === 'H' || cmd === 'h') {
-      const x = num();
-      if (x === undefined || !push(rel ? cx + x : x, cy)) return 'invalid';
-    } else if (cmd === 'V' || cmd === 'v') {
-      const y = num();
-      if (y === undefined || !push(cx, rel ? cy + y : y)) return 'invalid';
-    } else {
-      const x = num();
-      const y = num();
-      if (x === undefined || y === undefined || !push(rel ? cx + x : x, rel ? cy + y : y)) return 'invalid';
-      // M 뒤의 좌표 쌍은 L이다(SVG 규칙)
-      if (cmd === 'M') cmd = 'L';
-      else if (cmd === 'm') cmd = 'l';
-    }
+    const relative = cmd === cmd.toLowerCase();
+    const axis = cmd.toUpperCase();
+    // H는 가로만, V는 세로만 움직인다
+    const x = axis === 'V' ? cx : nextCoord(cx, relative);
+    const y = axis === 'H' ? cy : nextCoord(cy, relative);
+    if (x === undefined || y === undefined || !push(x, y)) return 'invalid';
+    // M 뒤의 좌표 쌍은 L이다(SVG 규칙)
+    if (axis === 'M') cmd = relative ? 'l' : 'L';
   }
   const first = pts[0];
   const last = pts.at(-1);
@@ -298,97 +316,121 @@ function viewBoxCanvas(root: Tag): { width: number; height: number; dx: number; 
   return w !== undefined && h !== undefined && w > 0 && h > 0 ? { dx: 0, dy: 0, width: w, height: h } : undefined;
 }
 
+/** 요소의 짝을 맞추며 앞에서부터 한 번 훑는다. 도형은 builder에 넣는다 */
+class SvgScan {
+  readonly #lines: Lines;
+  readonly #stack: string[] = [];
+  /** 안을 보지 않는 요소의 깊이(0이면 보고 있다) */
+  #skip = 0;
+  #root: Tag | undefined;
+  #rootClosed = false;
+
+  constructor(
+    private readonly text: string,
+    private readonly b: LayoutBuilder,
+  ) {
+    this.#lines = new Lines(text);
+  }
+
+  /** 끝까지 읽고 루트 태그를 돌려준다. 짝이 맞지 않으면 FORMAT_MISMATCH다 */
+  run(): Tag {
+    const { text } = this;
+    let i = 0;
+    while (i < text.length) {
+      const lt = text.indexOf('<', i);
+      this.#checkText(i, lt < 0 ? text.length : lt);
+      if (lt < 0) break;
+      i = this.#skipMarkup(lt) ?? (text.startsWith('</', lt) ? this.#close(lt) : this.#open(lt));
+    }
+    if (!this.#root || !this.#rootClosed || this.#stack.length > 0) throw this.#mismatchAt(text.length);
+    return this.#root;
+  }
+
+  #mismatchAt(pos: number): Rejected {
+    return mismatch(this.#lines.lineAt(pos));
+  }
+
+  /** 루트 밖에는 공백만 올 수 있다 */
+  #checkText(from: number, to: number): void {
+    const outsideRoot = this.#root === undefined || this.#rootClosed;
+    if (this.text.slice(from, to).trim() !== '' && outsideRoot) throw this.#mismatchAt(from);
+  }
+
+  /** 처리 명령·주석·CDATA면 그 다음 자리, 태그면 undefined */
+  #skipMarkup(lt: number): number | undefined {
+    const { text } = this;
+    if (text.startsWith('<?', lt)) {
+      const end = this.#endOf('?>', lt, 2);
+      // XML 선언 밖의 처리 명령(<?xml-stylesheet?> 등)은 따르지 않고 이름만 무시 목록에 넣는다
+      const target = /^[A-Za-z_][\w.:-]*/.exec(text.slice(lt + 2, Math.min(end - 2, lt + 2 + 64)))?.[0] ?? '?';
+      if (target !== 'xml') this.b.ignore(target);
+      return end;
+    }
+    if (text.startsWith('<!--', lt)) return this.#endOf('-->', lt, 4);
+    if (text.startsWith('<![CDATA[', lt)) {
+      if (this.#stack.length === 0) throw this.#mismatchAt(lt);
+      return this.#endOf(']]>', lt, 9);
+    }
+    if (text.startsWith('<!', lt)) throw this.#mismatchAt(lt);
+    return undefined;
+  }
+
+  /** lt에서 여는 글자(openLength) 뒤에 처음 나오는 닫는 글자의 다음 자리 */
+  #endOf(closer: string, lt: number, openLength: number): number {
+    const e = this.text.indexOf(closer, lt + openLength);
+    if (e < 0) throw this.#mismatchAt(lt);
+    return e + closer.length;
+  }
+
+  #close(lt: number): number {
+    const end = this.#endOf('>', lt, 2);
+    const name = this.text.slice(lt + 2, end - 1).trim();
+    if (this.#stack.pop() !== name) throw this.#mismatchAt(lt);
+    if (this.#skip > 0) this.#skip--;
+    if (this.#stack.length === 0) this.#rootClosed = true;
+    return end;
+  }
+
+  #open(lt: number): number {
+    const { tag, end } = parseTag(this.text, lt, this.#lines);
+    if (this.#rootClosed) throw mismatch(tag.line);
+    if (!this.#root) this.#openRoot(tag);
+    else this.#openInside(tag);
+    return end;
+  }
+
+  #openRoot(tag: Tag): void {
+    if (tag.name !== 'svg') throw mismatch(tag.line);
+    this.#root = tag;
+    ignoreOthers(tag, ROOT_ATTRS, this.b);
+    if (tag.selfClosing) this.#rootClosed = true;
+    else this.#stack.push(tag.name);
+  }
+
+  #openInside(tag: Tag): void {
+    if (this.#skip === 0) {
+      if (CONTAINERS.has(tag.name)) {
+        ignoreOthers(tag, ['id'], this.b);
+        if (!tag.selfClosing) this.#stack.push(tag.name);
+        return;
+      }
+      if (SHAPES.has(tag.name)) onShape(tag, this.b);
+      else this.b.ignore(tag.name);
+    }
+    // 도형 안의 요소(title·animate 등)와 읽지 않는 요소의 안은 보지 않는다
+    if (!tag.selfClosing) {
+      this.#stack.push(tag.name);
+      this.#skip++;
+    }
+  }
+}
+
 /** SVG 글 → 배치. 해석하지 않는 파일이면 Rejected를 던진다 */
 export function readSvg(text: string): { layout: ParsedLayout; builder: LayoutBuilder } {
   // DTD는 어디에 있든 받지 않는다(주석 안이라도 거절한다. 위험한 파일을 해석해 보지 않는다)
   if (/<!DOCTYPE/i.test(text) || /<!ENTITY/i.test(text)) throw new Rejected('DOCTYPE_PRESENT', 0, 'svg');
   const b = new LayoutBuilder();
-  const lines = new Lines(text);
-  const stack: string[] = [];
-  /** 안을 보지 않는 요소의 깊이(0이면 보고 있다) */
-  let skip = 0;
-  let root: Tag | undefined;
-  let rootClosed = false;
-  let i = 0;
-  while (i < text.length) {
-    const lt = text.indexOf('<', i);
-    if (lt < 0) {
-      if (text.slice(i).trim() !== '' && (root === undefined || rootClosed)) throw mismatch(lines.lineAt(i));
-      break;
-    }
-    if (text.slice(i, lt).trim() !== '' && (root === undefined || rootClosed)) throw mismatch(lines.lineAt(i));
-    if (text.startsWith('<?', lt)) {
-      const e = text.indexOf('?>', lt + 2);
-      if (e < 0) throw mismatch(lines.lineAt(lt));
-      // XML 선언 밖의 처리 명령(<?xml-stylesheet?> 등)은 따르지 않고 이름만 무시 목록에 넣는다
-      const target = /^[A-Za-z_][\w.:-]*/.exec(text.slice(lt + 2, Math.min(e, lt + 2 + 64)))?.[0] ?? '?';
-      if (target !== 'xml') b.ignore(target);
-      i = e + 2;
-      continue;
-    }
-    if (text.startsWith('<!--', lt)) {
-      const e = text.indexOf('-->', lt + 4);
-      if (e < 0) throw mismatch(lines.lineAt(lt));
-      i = e + 3;
-      continue;
-    }
-    if (text.startsWith('<![CDATA[', lt)) {
-      if (stack.length === 0) throw mismatch(lines.lineAt(lt));
-      const e = text.indexOf(']]>', lt + 9);
-      if (e < 0) throw mismatch(lines.lineAt(lt));
-      i = e + 3;
-      continue;
-    }
-    if (text.startsWith('<!', lt)) throw mismatch(lines.lineAt(lt));
-    if (text.startsWith('</', lt)) {
-      const e = text.indexOf('>', lt + 2);
-      if (e < 0) throw mismatch(lines.lineAt(lt));
-      const name = text.slice(lt + 2, e).trim();
-      if (stack.pop() !== name) throw mismatch(lines.lineAt(lt));
-      if (skip > 0) skip--;
-      if (stack.length === 0) rootClosed = true;
-      i = e + 1;
-      continue;
-    }
-    const { tag, end } = parseTag(text, lt, lines);
-    i = end;
-    if (rootClosed) throw mismatch(tag.line);
-    if (!root) {
-      if (tag.name !== 'svg') throw mismatch(tag.line);
-      root = tag;
-      ignoreOthers(tag, ROOT_ATTRS, b);
-      if (tag.selfClosing) rootClosed = true;
-      else stack.push(tag.name);
-      continue;
-    }
-    if (skip > 0) {
-      if (!tag.selfClosing) {
-        stack.push(tag.name);
-        skip++;
-      }
-      continue;
-    }
-    if (CONTAINERS.has(tag.name)) {
-      ignoreOthers(tag, ['id'], b);
-      if (!tag.selfClosing) stack.push(tag.name);
-      continue;
-    }
-    if (SHAPES.has(tag.name)) {
-      onShape(tag, b);
-      // 도형 안의 요소(title·animate 등)는 보지 않는다
-      if (!tag.selfClosing) {
-        stack.push(tag.name);
-        skip = 1;
-      }
-      continue;
-    }
-    b.ignore(tag.name);
-    if (!tag.selfClosing) {
-      stack.push(tag.name);
-      skip = 1;
-    }
-  }
-  if (!root || !rootClosed || stack.length > 0) throw mismatch(lines.lineAt(text.length));
+  const root = new SvgScan(text, b).run();
   const vb = viewBoxCanvas(root);
   const layout = b.finish(vb ? { width: vb.width, height: vb.height } : undefined);
   if (vb && (vb.dx !== 0 || vb.dy !== 0)) shift(layout, vb.dx, vb.dy);

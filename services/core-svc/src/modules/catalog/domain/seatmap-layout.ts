@@ -109,6 +109,32 @@ export const shapeOf = (s: LayoutShape): LayoutShape => ({
   ...(s.arc !== undefined ? { arc: { cx: s.arc.cx, cy: s.arc.cy, innerRadius: s.arc.innerRadius, outerRadius: s.arc.outerRadius, startAngle: s.arc.startAngle, endAngle: s.arc.endAngle } } : {}),
 });
 
+type InputSection = CheckedLayout['sections'][number];
+type InputSeat = NonNullable<InputSection['seats']>[number];
+
+const docSeatOf = (seat: InputSeat, index: number): DocSeat => ({
+  seatId: seat.seatId,
+  index,
+  row: seat.row,
+  number: seat.number,
+  x: seat.x,
+  y: seat.y,
+  ...(seat.tierId !== undefined ? { tierId: seat.tierId } : {}),
+  ...(seat.wheelchair === true ? { wheelchair: true as const } : {}),
+  ...(seat.unavailable === true ? { unavailable: true as const } : {}),
+  ...(seat.gateZone !== undefined ? { gateZone: seat.gateZone } : {}),
+});
+
+/** 구역 이름표 자리. 좌표가 하나도 없으면 두지 않는다 */
+function labelPositionOf(label: InputSection['label']): DocSection['label'] {
+  if (!label || (label.x === undefined && label.y === undefined)) return undefined;
+  return { ...(label.x !== undefined ? { x: label.x } : {}), ...(label.y !== undefined ? { y: label.y } : {}) };
+}
+
+/** 보낸 범위에 적힌 값이 매긴 범위와 다른가(적지 않은 쪽은 보지 않는다) */
+const rangeDiffers = (sent: NonNullable<InputSection['seatIndexRange']>, range: DocSection['seatIndexRange']): boolean =>
+  (sent.from !== undefined && sent.from !== range?.from) || (sent.to !== undefined && sent.to !== range?.to);
+
 /**
  * 색인을 매긴다(ADR-0260 결정 3): 첫 구역 0부터 구역마다 앞 구역 to + 1부터 좌석 수만큼, 구역 안 좌석 차례대로. 좌석이 없는 구역은 범위가 없다.
  * 보낸 seatIndexRange·index가 있으면 그 값과 같아야 하고 다르면 INDEX_MISMATCH다(조용히 고치지 않는다). 구역 하나가 65,536석을 넘으면 SECTION_TOO_LARGE
@@ -121,26 +147,14 @@ export function assignIndexes(layout: CheckedLayout): { sections: DocSection[]; 
     const seats = s.seats ?? [];
     if (seats.length > SECTION_SEATS_MAX) add(`${at}.seats`, 'SECTION_TOO_LARGE');
     const range = seats.length > 0 ? { from: next, to: next + seats.length - 1 } : undefined;
-    const sent = s.seatIndexRange;
-    if (sent && ((sent.from !== undefined && sent.from !== range?.from) || (sent.to !== undefined && sent.to !== range?.to))) add(`${at}.seatIndexRange`, 'INDEX_MISMATCH');
+    if (s.seatIndexRange && rangeDiffers(s.seatIndexRange, range)) add(`${at}.seatIndexRange`, 'INDEX_MISMATCH');
     const docSeats = seats.map((seat, i): DocSeat => {
       const index = next + i;
       if (seat.index !== undefined && seat.index !== index) add(`${at}.seats[${i}].index`, 'INDEX_MISMATCH');
-      return {
-        seatId: seat.seatId,
-        index,
-        row: seat.row,
-        number: seat.number,
-        x: seat.x,
-        y: seat.y,
-        ...(seat.tierId !== undefined ? { tierId: seat.tierId } : {}),
-        ...(seat.wheelchair === true ? { wheelchair: true as const } : {}),
-        ...(seat.unavailable === true ? { unavailable: true as const } : {}),
-        ...(seat.gateZone !== undefined ? { gateZone: seat.gateZone } : {}),
-      };
+      return docSeatOf(seat, index);
     });
     if (range) next = range.to + 1;
-    const label = s.label && (s.label.x !== undefined || s.label.y !== undefined) ? { ...(s.label.x !== undefined ? { x: s.label.x } : {}), ...(s.label.y !== undefined ? { y: s.label.y } : {}) } : undefined;
+    const label = labelPositionOf(s.label);
     const fill = s.fillRule;
     return {
       sectionId: s.sectionId,

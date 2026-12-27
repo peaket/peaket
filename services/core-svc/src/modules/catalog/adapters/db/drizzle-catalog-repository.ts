@@ -67,6 +67,17 @@ const eventRow = (productionId: string, promoterId: string, venueId: string | nu
 /** 파트너 경로의 DB 연결(core_partner 사용자, ADR-0241) */
 export const PARTNER_DATABASE = Symbol.for('peaket.core.partner-database');
 
+/** 보낸 칸만 담은 공연 행 고치기 값. 공연장은 고른 것과 새로 적은 것 가운데 하나만 남고, 이름만 적은 아티스트는 요청으로 남긴다 */
+const patchedColumnsOf = (patch: ProductionUpdateRequest['patch']) => ({
+  ...(patch.title !== undefined ? { title: patch.title } : {}),
+  ...(patch.genre !== undefined ? { genre: patch.genre } : {}),
+  ...(patch.ageRating !== undefined ? { ageRating: patch.ageRating } : {}),
+  ...(patch.runningMinutes !== undefined ? { runningMinutes: patch.runningMinutes } : {}),
+  ...(patch.placeId !== undefined ? { placeId: patch.placeId, requestedPlace: null } : {}),
+  ...(patch.newPlace !== undefined ? { placeId: null, requestedPlace: patch.newPlace } : {}),
+  ...(patch.artists !== undefined ? { requestedArtists: patch.artists.flatMap((a, i) => ('name' in a ? [{ name: a.name, sortOrder: i }] : [])) } : {}),
+});
+
 @Injectable()
 export class DrizzleCatalogRepository implements CatalogRepository {
   private readonly idempotency: IdempotencyStore;
@@ -625,35 +636,32 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         await tx
           .update(production)
           .set({
-            ...(q.patch.title !== undefined ? { title: q.patch.title } : {}),
-            ...(q.patch.genre !== undefined ? { genre: q.patch.genre } : {}),
-            ...(q.patch.ageRating !== undefined ? { ageRating: q.patch.ageRating } : {}),
-            ...(q.patch.runningMinutes !== undefined ? { runningMinutes: q.patch.runningMinutes } : {}),
-            ...(q.patch.placeId !== undefined ? { placeId: q.patch.placeId, requestedPlace: null } : {}),
-            ...(q.patch.newPlace !== undefined ? { placeId: null, requestedPlace: q.patch.newPlace } : {}),
-            ...(q.patch.artists !== undefined ? { requestedArtists: q.patch.artists.flatMap((a, i) => ('name' in a ? [{ name: a.name, sortOrder: i }] : [])) } : {}),
+            ...patchedColumnsOf(q.patch),
             version,
           })
           .where(mine);
-        if (q.patch.artists !== undefined) {
-          await tx.delete(productionArtist).where(eq(productionArtist.productionId, q.productionId));
-          const links = q.patch.artists.flatMap((a, i) => ('artistId' in a ? [{ productionId: q.productionId, artistId: a.artistId, sortOrder: i }] : []));
-          if (links.length > 0) await tx.insert(productionArtist).values(links);
-        }
-        if (q.patch.aliases !== undefined) {
-          // 파트너가 적은 다른 이름만 갈아 끼운다(운영자가 고친 OPERATOR 행은 남긴다, ADR-0177). 지운 행은 removed_at으로 남겨 둔다
-          await tx.update(searchAlias).set({ removedAt: new Date(this.clock.now()) }).where(and(eq(searchAlias.targetKind, 'PRODUCTION'), eq(searchAlias.targetId, q.productionId), eq(searchAlias.source, 'PARTNER'), isNull(searchAlias.removedAt)));
-          if (q.patch.aliases.length > 0) {
-            await tx
-              .insert(searchAlias)
-              .values(q.patch.aliases.map((alias) => ({ id: uuidv7(this.clock), targetKind: 'PRODUCTION', targetId: q.productionId, alias, source: 'PARTNER', createdBy: q.accountId })))
-              .onConflictDoNothing();
-          }
-        }
+        if (q.patch.artists !== undefined) await this.#replaceArtists(tx, q.productionId, q.patch.artists);
+        if (q.patch.aliases !== undefined) await this.#replacePartnerAliases(tx, q, q.patch.aliases);
         return { status: 'ok', version, public: approvedBefore };
       },
       { tenantId: q.tenantId },
     );
+  }
+
+  async #replaceArtists(tx: DbTransaction, productionId: string, artists: NonNullable<ProductionUpdateRequest['patch']['artists']>): Promise<void> {
+    await tx.delete(productionArtist).where(eq(productionArtist.productionId, productionId));
+    const links = artists.flatMap((a, i) => ('artistId' in a ? [{ productionId, artistId: a.artistId, sortOrder: i }] : []));
+    if (links.length > 0) await tx.insert(productionArtist).values(links);
+  }
+
+  /** 파트너가 적은 다른 이름만 갈아 끼운다(운영자가 고친 OPERATOR 행은 남긴다, ADR-0177). 지운 행은 removed_at으로 남겨 둔다 */
+  async #replacePartnerAliases(tx: DbTransaction, q: Pick<ProductionUpdateRequest, 'productionId' | 'accountId'>, aliases: readonly string[]): Promise<void> {
+    await tx.update(searchAlias).set({ removedAt: new Date(this.clock.now()) }).where(and(eq(searchAlias.targetKind, 'PRODUCTION'), eq(searchAlias.targetId, q.productionId), eq(searchAlias.source, 'PARTNER'), isNull(searchAlias.removedAt)));
+    if (aliases.length === 0) return;
+    await tx
+      .insert(searchAlias)
+      .values(aliases.map((alias) => ({ id: uuidv7(this.clock), targetKind: 'PRODUCTION', targetId: q.productionId, alias, source: 'PARTNER', createdBy: q.accountId })))
+      .onConflictDoNothing();
   }
 
   async partnerTodo(tenantId: string): Promise<PartnerTodoRow> {

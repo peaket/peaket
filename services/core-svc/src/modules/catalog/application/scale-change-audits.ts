@@ -4,7 +4,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, Counter, Gauge, METRICS_REGISTRY, PLATFORM_LOGGER, type PlatformLogger, type Registry } from '@peaket/platform';
 import { SELLER_CHANGE_AUDIT_SINK, SellerChangeAuditRefused, type SellerChangeAuditSink } from '../domain/promoter-ports.js';
-import { SCALE_CHANGE_AUDIT_STORE, scaleChangeAuditRecord, type ScaleChangeAuditStore } from '../domain/scale-change-audit.js';
+import { SCALE_CHANGE_AUDIT_STORE, scaleChangeAuditRecord, type ScaleChangeAuditStore, type ScaleChangeRow } from '../domain/scale-change-audit.js';
 import { SELLER_CHANGE_AUDIT_BATCH } from '../domain/seller-change-audit.js';
 
 type AuditLogger = Pick<PlatformLogger, 'warn'>;
@@ -42,28 +42,31 @@ export class ScaleChangeAudits {
     const out = { sent: 0, refused: 0, deferred: 0 };
     try {
       for (const row of await this.store.unsent(limit)) {
-        const record = scaleChangeAuditRecord(row);
-        try {
-          await this.sink.send(record);
-        } catch (err) {
-          if (!(err instanceof SellerChangeAuditRefused)) {
-            this.#warn('event_scale_audit_deferred', record.eventKey, err, '규모 올리기 감사 기록을 ops가 받지 못했다(다음 차례에 다시 보낸다)');
-            out.deferred += 1;
-            continue;
-          }
-          this.#refused.inc();
-          const n = await this.store.refuse(row.id, new Date(this.clock.now()));
-          this.logger?.warn({ event: 'ops_intake_refused', target: 'audit', eventKey: record.eventKey, kind: record.recordType, refusal: err.refusal, count: n.refusedCount, failed: n.failed }, 'ops가 규모 올리기 감사 기록을 거절했다');
-          out.refused += 1;
-          continue;
-        }
-        await this.store.markSent(row.id, new Date(this.clock.now()));
-        out.sent += 1;
+        out[await this.#send(row)] += 1;
       }
     } catch (err) {
       this.#warn('event_scale_audit_deferred', undefined, err, '규모 올리기 감사 기록을 읽거나 적지 못했다(다음 차례에 다시 본다)');
     }
     return out;
+  }
+
+  /** 한 줄을 보내고 결과를 적는다. 거절이 아닌 실패는 줄을 그대로 두어 다음 차례에 다시 보낸다 */
+  async #send(row: ScaleChangeRow): Promise<'sent' | 'refused' | 'deferred'> {
+    const record = scaleChangeAuditRecord(row);
+    try {
+      await this.sink.send(record);
+    } catch (err) {
+      if (!(err instanceof SellerChangeAuditRefused)) {
+        this.#warn('event_scale_audit_deferred', record.eventKey, err, '규모 올리기 감사 기록을 ops가 받지 못했다(다음 차례에 다시 보낸다)');
+        return 'deferred';
+      }
+      this.#refused.inc();
+      const n = await this.store.refuse(row.id, new Date(this.clock.now()));
+      this.logger?.warn({ event: 'ops_intake_refused', target: 'audit', eventKey: record.eventKey, kind: record.recordType, refusal: err.refusal, count: n.refusedCount, failed: n.failed }, 'ops가 규모 올리기 감사 기록을 거절했다');
+      return 'refused';
+    }
+    await this.store.markSent(row.id, new Date(this.clock.now()));
+    return 'sent';
   }
 
   async #refresh(): Promise<void> {

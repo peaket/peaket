@@ -4,13 +4,15 @@ import { type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-che
 import type { ApprovalLayout, EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { MemoryPartnerInboxStore } from '../../notify/index.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
-import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
+import { type AccessibleSeatingRecord, accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
-import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../domain/sale-review.js';
+import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, type SaleReviewRequestBody } from '../domain/sale-review.js';
 import type { ImageKind } from '../domain/production-image.js';
 import type { RequestOnce } from '../domain/ports.js';
 import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
 import { MemoryIdempotency } from './memory-idempotency.js';
+
+type MemoryProduction = MemoryCatalogRepository['productions'] extends Map<string, infer P> ? P : never;
 
 export class MemorySaleStore implements SaleStore {
   readonly #locks = new Map<string, Promise<unknown>>();
@@ -67,225 +69,243 @@ export class MemorySaleStore implements SaleStore {
   }
 
   withLockedProduction<T>(productionId: string, tenantId: string, fn: (tx: SaleTx) => Promise<T>): Promise<T | 'not-found'> {
-    const prev = this.#locks.get(productionId) ?? Promise.resolve();
-    const run = prev.then(async () => {
-      if (!(await this.owner(productionId, tenantId))) return 'not-found' as const;
+    return this.#inProductionLine(productionId, tenantId, async () => {
       const writes: (() => void)[] = [];
-      const tx: SaleTx = {
-        once: (once, steps) => this.#idempotency.run(once, steps, (write) => void writes.push(write)),
-        state: async () => this.#state(productionId),
-        imageKinds: () => this.imageKinds(productionId, tenantId),
-        // 그림 내리기는 DB 조립에만 있다
-        takenDownImageKinds: async () => new Set<ImageKind>(),
-        gateZoneGaps: () => this.gateZoneGaps(productionId, tenantId),
-        approvalLayout: () => this.approvalLayout(productionId, tenantId),
-        approvedLayout: async () => structuredClone(this.repo.layouts.get(productionId)?.rows?.doc),
-        publishPendingLayout: async (doc, version) =>
-          void writes.push(() => {
-            const l = this.repo.layouts.get(productionId)!;
-            this.repo.layouts.set(productionId, { ...l, rows: { version, doc: structuredClone(doc) }, publishedVersion: version, pending: null, templateVenueId: doc.templateVenueId ?? null });
-          }),
-        otherOpenTimes: async (from, to, exclude) =>
-          [...this.repo.events.values()]
-            .filter((e) => {
-              const p = this.repo.productions.get(e.productionId);
-              return e.productionId !== exclude && p !== undefined && p.saleApprovedAt !== null && p.saleReview !== 'SUSPENDED' && e.status !== 'CANCELLED' && e.openAt >= from && e.openAt <= to;
-            })
-            .map((e) => e.openAt),
-        saveRules: async (rules, version, where, saleReview) =>
-          void writes.push(() => {
-            const cur = this.repo.salePolicies.get(productionId) ?? { rules: [], version: 1 };
-            this.repo.salePolicies.set(productionId, where === 'rows' ? { ...cur, rules, version } : { ...cur, pending: rules, version });
-            const p = this.repo.productions.get(productionId)!;
-            this.repo.productions.set(productionId, { ...p, saleReview });
-          }),
-        updateEvent: async (eventId, patch, version) =>
-          void writes.push(() => {
-            this.#apply(eventId, patch);
-            this.repo.eventVersions.set(eventId, version);
-          }),
-        setReentryAllowed: async (eventId, reentryAllowed, version) =>
-          void writes.push(() => {
-            const d = this.repo.details.get(eventId) ?? {};
-            this.repo.details.set(eventId, { ...d, event: { ...d.event, reentryAllowed } });
-            const draft = this.repo.eventDrafts.get(eventId);
-            if (draft) this.repo.eventDrafts.set(eventId, { ...draft, reentryAllowed });
-            this.repo.eventVersions.set(eventId, version);
-          }),
-        savePendingEventChange: async (eventId, changes, version, saleReview) =>
-          void writes.push(() => {
-            this.repo.eventVersions.set(eventId, version);
-            const all = this.repo.eventChanges.get(productionId) ?? {};
-            this.repo.eventChanges.set(productionId, { ...all, [eventId]: { ...all[eventId], ...changes } });
-            const p = this.repo.productions.get(productionId)!;
-            this.repo.productions.set(productionId, { ...p, saleReview });
-          }),
-        setListTimes: async (listId, lockedAt, destroyDueAt) =>
-          void writes.push(() => {
-            const l = this.repo.saleLists.get(listId);
-            if (l) Object.assign(l, { lockedAt, destroyDueAt });
-          }),
-        touchCopies: async () =>
-          void writes.push(() => {
-            for (const l of this.repo.saleLists.values()) if (l.productionId === productionId) l.copySeq = this.repo.nextCopySeq();
-          }),
-        putList: async (row: ListWrite, accountIds) => {
-          // 판은 넣을 때 정해진다(되돌려도 번호를 다시 쓰지 않는다, DB 순번과 같다)
-          const copySeq = this.repo.nextCopySeq();
-          writes.push(() => {
-            const prev = this.repo.saleLists.get(row.id);
-            this.repo.saleLists.set(row.id, {
-              ...row,
-              copySeq,
-              copiedSeq: prev?.copiedSeq ?? null,
-              productionId,
-              promoterId: tenantId,
-              fileSha256: new Uint8Array(row.fileSha256),
-              members: new Set(accountIds),
-            });
-          });
-          return copySeq;
-        },
-        deleteList: async (listId, listKey, now) => {
-          const copySeq = this.repo.nextCopySeq();
-          writes.push(() => {
-            this.repo.saleLists.delete(listId);
-            this.repo.saleDrops.push({ productionId, promoterId: tenantId, listKey, copySeq, createdAt: now });
-          });
-          return copySeq;
-        },
-        approve: async (input: SaleApprovalInput) => {
-          const before = this.#state(productionId);
-          const after = applyApproval(before, input);
-          writes.push(() => {
-            for (const e of after.events) if (e.scale !== undefined) this.repo.eventScales.set(e.eventId, e.scale);
-            for (const e of after.events) if (e.commissionRateBp !== undefined) this.repo.eventCommissionRates.set(e.eventId, e.commissionRateBp);
-            const p = this.repo.productions.get(productionId)!;
-            this.repo.productions.set(productionId, {
-              ...p,
-              saleReview: 'APPROVED',
-              saleApprovedAt: input.now,
-              saleSubmittedAt: null,
-              rejectionReason: null,
-              placeId: input.placeId ?? p.placeId,
-              requestedPlace: null,
-              requestedArtists: null,
-              // 운영자 확인은 저장 값에 합친다(파트너 확인·다시 센 수는 그대로, ADR-0401 결정 1)
-              ...(input.accessibleSeatingCheck !== undefined
-                ? { accessibleSeating: withOpsSeatingCheck(p.accessibleSeating ?? accessibleSeatingOf(p.accessibleSeatingCheck), input.accessibleSeatingCheck) }
-                : {}),
-            });
-            if (input.artistLinks !== undefined && input.artistLinks.length > 0) {
-              const current = this.repo.productionArtists.get(productionId) ?? [];
-              const have = new Set(current.map((x) => x.artistId));
-              const added = input.artistLinks.filter((x) => !have.has(x.artistId)).map((x) => ({ artistId: x.artistId, sortOrder: x.sortOrder }));
-              this.repo.productionArtists.set(productionId, [...current, ...added].sort((a, b) => a.sortOrder - b.sortOrder || (a.artistId < b.artistId ? -1 : 1)));
-            }
-            const policy = this.repo.salePolicies.get(productionId);
-            if (policy) this.repo.salePolicies.set(productionId, { rules: policy.pending ?? policy.rules, version: policy.version });
-            for (const e of after.events) {
-              if (!this.repo.events.has(e.eventId)) {
-                this.repo.events.set(e.eventId, { id: e.eventId, productionId, venueId: null, openAt: e.openAt, startsAt: e.startsAt, status: 'SCHEDULED' });
-              }
-              this.#apply(e.eventId, {
-                openAt: e.openAt,
-                startsAt: e.startsAt,
-                endsAt: e.endsAt,
-                entryOpensAt: e.entryOpensAt,
-                lobbyMinutes: e.lobbyMinutes,
-                lobbyShuffle: e.lobbyShuffle,
-                openBatch: e.openBatch,
-                seatAssignment: e.seatAssignment,
-                perPersonLimit: e.perPersonLimit,
-              });
-              // 이미 지정된 회차는 그대로 두고, 승인 입력이 채운 회차만 저장한다(applyApproval이 가른다)
-              const current = this.repo.events.get(e.eventId)!;
-              this.repo.events.set(e.eventId, {
-                ...current,
-                ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
-                ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
-              });
-              this.repo.eventVersions.set(e.eventId, e.version);
-            }
-            this.repo.eventChanges.delete(productionId);
-            this.repo.pending.delete(productionId);
-          });
-          return after;
-        },
-        reject: async (reason, _now) => {
-          writes.push(() => {
-            const p = this.repo.productions.get(productionId)!;
-            this.repo.productions.set(productionId, { ...p, saleReview: 'REJECTED', rejectionReason: reason });
-          });
-        },
-        notifyPartner: async (entry) => void writes.push(() => void this.inbox.insert(entry)),
-        requestReview: async (body, now, accessible) => {
-          writes.push(() => {
-            const prev = this.repo.promoters.get(tenantId);
-            this.repo.promoters.set(tenantId, {
-              promoterId: tenantId,
-              legalName: body.seller.legalName,
-              representative: body.seller.representative,
-              address: body.seller.address,
-              phone: body.seller.phone,
-              email: body.seller.email,
-              businessRegNo: body.seller.businessRegNo,
-              mailOrderReportNo: body.seller.mailOrderReportNo ?? null,
-              exemptionBasis: body.seller.exemptionBasis ?? null,
-              verifiedAt: prev?.verifiedAt ?? null,
-              commissionRateBp: prev?.commissionRateBp ?? 0,
-              pendingContractApprovalId: prev?.pendingContractApprovalId ?? null,
-            });
-            this.repo.sellerNames.set(tenantId, body.seller.legalName);
-            const p = this.repo.productions.get(productionId)!;
-            this.repo.productions.set(productionId, { ...p, saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: true, accessibleSeating: accessible });
-          });
-        },
-        releaseSuspensionLeftovers: async (eventIds) => {
-          writes.push(() => {
-            const p = this.repo.productions.get(productionId)!;
-            const drop = new Set(eventIds);
-            const left = (p.suspensionLeftoverEventIds ?? []).filter((id) => !drop.has(id));
-            this.repo.productions.set(productionId, { ...p, suspensionLeftoverEventIds: left });
-          });
-        },
-        cancelReview: async () => {
-          writes.push(() => {
-            this.repo.pending.delete(productionId);
-            this.repo.eventChanges.delete(productionId);
-            const policy = this.repo.salePolicies.get(productionId);
-            if (policy) this.repo.salePolicies.set(productionId, { rules: policy.rules, version: policy.version });
-            const p = this.repo.productions.get(productionId)!;
-            this.repo.productions.set(productionId, { ...p, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null });
-            const l = this.repo.layouts.get(productionId);
-            if (l) this.repo.layouts.set(productionId, { ...l, pending: null });
-          });
-        },
-        setEventScale: async (eventId, scale, version) => {
-          writes.push(() => {
-            this.repo.eventScales.set(eventId, scale);
-            this.repo.eventVersions.set(eventId, version);
-          });
-        },
-        recordScaleChange: async (row) => void writes.push(() => void this.repo.scaleChanges.push({ ...row, auditSentAt: null, auditRefusedCount: 0, auditFailedAt: null })),
-        currentCommissionRateBp: async (promoterId) => {
-          // 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01)
-          const periods = [...(this.repo.promoterContracts.get(promoterId) ?? [])].filter((x) => x.validUntil === null);
-          const current = periods[0] ?? [...(this.repo.promoterContracts.get(promoterId) ?? [])].at(-1);
-          return current?.commissionRateBp;
-        },
-        largeOpenTimes: async (from, to, exclude) =>
-          [...this.repo.events.values()]
-            .filter((e) => e.productionId !== exclude && e.status !== 'CANCELLED' && this.repo.eventScales.get(e.id) === 'LARGE' && this.repo.productions.get(e.productionId)?.saleReview === 'APPROVED')
-            .map((e) => e.openAt)
-            .filter((t) => t.getTime() >= from.getTime() && t.getTime() <= to.getTime()),
-      };
-      const value = await fn(tx);
+      const value = await fn(this.#tx(productionId, tenantId, writes));
       for (const w of writes) w();
       return value;
     });
+  }
+
+  /** 공연마다 한 줄로 세워(DB의 공연 행 잠금과 같다) 앞 일이 끝난 뒤 돌린다. 그 테넌트의 공연이 아니면 not-found다 */
+  #inProductionLine<T>(productionId: string, tenantId: string, fn: () => Promise<T>): Promise<T | 'not-found'> {
+    const prev = this.#locks.get(productionId) ?? Promise.resolve();
+    const run = prev.then(async () => ((await this.owner(productionId, tenantId)) ? fn() : ('not-found' as const)));
     this.#locks.set(productionId, run.catch(() => undefined));
     return run;
+  }
+
+  /** 잠금 안에서 쓰는 포트. 쓰기는 writes에 모으기만 하고, fn이 끝난 뒤 부르는 쪽이 차례로 돌린다 */
+  #tx(productionId: string, tenantId: string, writes: (() => void)[]): SaleTx {
+    return {
+      once: (once, steps) => this.#idempotency.run(once, steps, (write) => void writes.push(write)),
+      state: async () => this.#state(productionId),
+      imageKinds: () => this.imageKinds(productionId, tenantId),
+      // 그림 내리기는 DB 조립에만 있다
+      takenDownImageKinds: async () => new Set<ImageKind>(),
+      gateZoneGaps: () => this.gateZoneGaps(productionId, tenantId),
+      approvalLayout: () => this.approvalLayout(productionId, tenantId),
+      approvedLayout: async () => structuredClone(this.repo.layouts.get(productionId)?.rows?.doc),
+      publishPendingLayout: async (doc, version) =>
+        void writes.push(() => {
+          const l = this.repo.layouts.get(productionId)!;
+          this.repo.layouts.set(productionId, { ...l, rows: { version, doc: structuredClone(doc) }, publishedVersion: version, pending: null, templateVenueId: doc.templateVenueId ?? null });
+        }),
+      otherOpenTimes: async (from, to, exclude) =>
+        [...this.repo.events.values()]
+          .filter((e) => {
+            const p = this.repo.productions.get(e.productionId);
+            return e.productionId !== exclude && p !== undefined && p.saleApprovedAt !== null && p.saleReview !== 'SUSPENDED' && e.status !== 'CANCELLED' && e.openAt >= from && e.openAt <= to;
+          })
+          .map((e) => e.openAt),
+      saveRules: async (rules, version, where, saleReview) =>
+        void writes.push(() => {
+          const cur = this.repo.salePolicies.get(productionId) ?? { rules: [], version: 1 };
+          this.repo.salePolicies.set(productionId, where === 'rows' ? { ...cur, rules, version } : { ...cur, pending: rules, version });
+          this.#patchProduction(productionId, { saleReview });
+        }),
+      updateEvent: async (eventId, patch, version) =>
+        void writes.push(() => {
+          this.#apply(eventId, patch);
+          this.repo.eventVersions.set(eventId, version);
+        }),
+      setReentryAllowed: async (eventId, reentryAllowed, version) =>
+        void writes.push(() => {
+          const d = this.repo.details.get(eventId) ?? {};
+          this.repo.details.set(eventId, { ...d, event: { ...d.event, reentryAllowed } });
+          const draft = this.repo.eventDrafts.get(eventId);
+          if (draft) this.repo.eventDrafts.set(eventId, { ...draft, reentryAllowed });
+          this.repo.eventVersions.set(eventId, version);
+        }),
+      savePendingEventChange: async (eventId, changes, version, saleReview) =>
+        void writes.push(() => {
+          this.repo.eventVersions.set(eventId, version);
+          const all = this.repo.eventChanges.get(productionId) ?? {};
+          this.repo.eventChanges.set(productionId, { ...all, [eventId]: { ...all[eventId], ...changes } });
+          this.#patchProduction(productionId, { saleReview });
+        }),
+      setListTimes: async (listId, lockedAt, destroyDueAt) =>
+        void writes.push(() => {
+          const l = this.repo.saleLists.get(listId);
+          if (l) Object.assign(l, { lockedAt, destroyDueAt });
+        }),
+      touchCopies: async () =>
+        void writes.push(() => {
+          for (const l of this.repo.saleLists.values()) if (l.productionId === productionId) l.copySeq = this.repo.nextCopySeq();
+        }),
+      putList: async (row: ListWrite, accountIds) => {
+        // 판은 넣을 때 정해진다(되돌려도 번호를 다시 쓰지 않는다, DB 순번과 같다)
+        const copySeq = this.repo.nextCopySeq();
+        writes.push(() => {
+          const prev = this.repo.saleLists.get(row.id);
+          this.repo.saleLists.set(row.id, {
+            ...row,
+            copySeq,
+            copiedSeq: prev?.copiedSeq ?? null,
+            productionId,
+            promoterId: tenantId,
+            fileSha256: new Uint8Array(row.fileSha256),
+            members: new Set(accountIds),
+          });
+        });
+        return copySeq;
+      },
+      deleteList: async (listId, listKey, now) => {
+        const copySeq = this.repo.nextCopySeq();
+        writes.push(() => {
+          this.repo.saleLists.delete(listId);
+          this.repo.saleDrops.push({ productionId, promoterId: tenantId, listKey, copySeq, createdAt: now });
+        });
+        return copySeq;
+      },
+      approve: async (input: SaleApprovalInput) => {
+        const before = this.#state(productionId);
+        const after = applyApproval(before, input);
+        writes.push(() => this.#writeApproval(productionId, input, after));
+        return after;
+      },
+      reject: async (reason, _now) => {
+        writes.push(() => {
+          this.#patchProduction(productionId, { saleReview: 'REJECTED', rejectionReason: reason });
+        });
+      },
+      notifyPartner: async (entry) => void writes.push(() => void this.inbox.insert(entry)),
+      requestReview: async (body, now, accessible) => {
+        writes.push(() => this.#writeReviewRequest(productionId, tenantId, body, now, accessible));
+      },
+      releaseSuspensionLeftovers: async (eventIds) => {
+        writes.push(() => {
+          const p = this.repo.productions.get(productionId)!;
+          const drop = new Set(eventIds);
+          const left = (p.suspensionLeftoverEventIds ?? []).filter((id) => !drop.has(id));
+          this.repo.productions.set(productionId, { ...p, suspensionLeftoverEventIds: left });
+        });
+      },
+      cancelReview: async () => {
+        writes.push(() => {
+          this.repo.pending.delete(productionId);
+          this.repo.eventChanges.delete(productionId);
+          const policy = this.repo.salePolicies.get(productionId);
+          if (policy) this.repo.salePolicies.set(productionId, { rules: policy.rules, version: policy.version });
+          this.#patchProduction(productionId, { saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null });
+          const l = this.repo.layouts.get(productionId);
+          if (l) this.repo.layouts.set(productionId, { ...l, pending: null });
+        });
+      },
+      setEventScale: async (eventId, scale, version) => {
+        writes.push(() => {
+          this.repo.eventScales.set(eventId, scale);
+          this.repo.eventVersions.set(eventId, version);
+        });
+      },
+      recordScaleChange: async (row) => void writes.push(() => void this.repo.scaleChanges.push({ ...row, auditSentAt: null, auditRefusedCount: 0, auditFailedAt: null })),
+      currentCommissionRateBp: async (promoterId) => {
+        // 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01)
+        const periods = [...(this.repo.promoterContracts.get(promoterId) ?? [])].filter((x) => x.validUntil === null);
+        const current = periods[0] ?? [...(this.repo.promoterContracts.get(promoterId) ?? [])].at(-1);
+        return current?.commissionRateBp;
+      },
+      largeOpenTimes: async (from, to, exclude) =>
+        [...this.repo.events.values()]
+          .filter((e) => e.productionId !== exclude && e.status !== 'CANCELLED' && this.repo.eventScales.get(e.id) === 'LARGE' && this.repo.productions.get(e.productionId)?.saleReview === 'APPROVED')
+          .map((e) => e.openAt)
+          .filter((t) => t.getTime() >= from.getTime() && t.getTime() <= to.getTime()),
+    };
+  }
+
+  #patchProduction(productionId: string, patch: Partial<MemoryProduction>): void {
+    const p = this.repo.productions.get(productionId)!;
+    this.repo.productions.set(productionId, { ...p, ...patch });
+  }
+
+  #writeApproval(productionId: string, input: SaleApprovalInput, after: SaleState): void {
+    for (const e of after.events) if (e.scale !== undefined) this.repo.eventScales.set(e.eventId, e.scale);
+    for (const e of after.events) if (e.commissionRateBp !== undefined) this.repo.eventCommissionRates.set(e.eventId, e.commissionRateBp);
+    const p = this.repo.productions.get(productionId)!;
+    this.repo.productions.set(productionId, {
+      ...p,
+      saleReview: 'APPROVED',
+      saleApprovedAt: input.now,
+      saleSubmittedAt: null,
+      rejectionReason: null,
+      placeId: input.placeId ?? p.placeId,
+      requestedPlace: null,
+      requestedArtists: null,
+      // 운영자 확인은 저장 값에 합친다(파트너 확인·다시 센 수는 그대로, ADR-0401 결정 1)
+      ...(input.accessibleSeatingCheck !== undefined
+        ? { accessibleSeating: withOpsSeatingCheck(p.accessibleSeating ?? accessibleSeatingOf(p.accessibleSeatingCheck), input.accessibleSeatingCheck) }
+        : {}),
+    });
+    if (input.artistLinks !== undefined) this.#linkArtists(productionId, input.artistLinks);
+    const policy = this.repo.salePolicies.get(productionId);
+    if (policy) this.repo.salePolicies.set(productionId, { rules: policy.pending ?? policy.rules, version: policy.version });
+    for (const e of after.events) this.#writeApprovedEvent(productionId, e);
+    this.repo.eventChanges.delete(productionId);
+    this.repo.pending.delete(productionId);
+  }
+
+  /** 아직 연결되지 않은 아티스트만 더하고 보이는 순서로 다시 세운다 */
+  #linkArtists(productionId: string, links: NonNullable<SaleApprovalInput['artistLinks']>): void {
+    if (links.length === 0) return;
+    const current = this.repo.productionArtists.get(productionId) ?? [];
+    const have = new Set(current.map((x) => x.artistId));
+    const added = links.filter((x) => !have.has(x.artistId)).map((x) => ({ artistId: x.artistId, sortOrder: x.sortOrder }));
+    this.repo.productionArtists.set(productionId, [...current, ...added].sort((a, b) => a.sortOrder - b.sortOrder || (a.artistId < b.artistId ? -1 : 1)));
+  }
+
+  #writeApprovedEvent(productionId: string, e: SaleEventRow): void {
+    if (!this.repo.events.has(e.eventId)) {
+      this.repo.events.set(e.eventId, { id: e.eventId, productionId, venueId: null, openAt: e.openAt, startsAt: e.startsAt, status: 'SCHEDULED' });
+    }
+    this.#apply(e.eventId, {
+      openAt: e.openAt,
+      startsAt: e.startsAt,
+      endsAt: e.endsAt,
+      entryOpensAt: e.entryOpensAt,
+      lobbyMinutes: e.lobbyMinutes,
+      lobbyShuffle: e.lobbyShuffle,
+      openBatch: e.openBatch,
+      seatAssignment: e.seatAssignment,
+      perPersonLimit: e.perPersonLimit,
+    });
+    // 이미 지정된 회차는 그대로 두고, 승인 입력이 채운 회차만 저장한다(applyApproval이 가른다)
+    const current = this.repo.events.get(e.eventId)!;
+    this.repo.events.set(e.eventId, {
+      ...current,
+      ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+      ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
+    });
+    this.repo.eventVersions.set(e.eventId, e.version);
+  }
+
+  #writeReviewRequest(productionId: string, tenantId: string, body: SaleReviewRequestBody, now: Date, accessible: AccessibleSeatingRecord): void {
+    const prev = this.repo.promoters.get(tenantId);
+    this.repo.promoters.set(tenantId, {
+      promoterId: tenantId,
+      legalName: body.seller.legalName,
+      representative: body.seller.representative,
+      address: body.seller.address,
+      phone: body.seller.phone,
+      email: body.seller.email,
+      businessRegNo: body.seller.businessRegNo,
+      mailOrderReportNo: body.seller.mailOrderReportNo ?? null,
+      exemptionBasis: body.seller.exemptionBasis ?? null,
+      verifiedAt: prev?.verifiedAt ?? null,
+      commissionRateBp: prev?.commissionRateBp ?? 0,
+      pendingContractApprovalId: prev?.pendingContractApprovalId ?? null,
+    });
+    this.repo.sellerNames.set(tenantId, body.seller.legalName);
+    this.#patchProduction(productionId, { saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: true, accessibleSeating: accessible });
   }
 
   async withScaleChangeLock<T>(_tenantId: string, fn: () => Promise<T>): Promise<T> {
@@ -306,17 +326,12 @@ export class MemorySaleStore implements SaleStore {
   }
 
   takeUploadSlot(productionId: string, tenantId: string, now: Date, limit: number, windowMs: number): Promise<{ ok: true } | { ok: false; retryAfterMs: number } | 'not-found'> {
-    // 공연마다 한 줄로 세운다(DB의 공연 행 잠금과 같다)
-    const prev = this.#locks.get(productionId) ?? Promise.resolve();
-    const run = prev.then(async () => {
-      if (!(await this.owner(productionId, tenantId))) return 'not-found' as const;
+    return this.#inProductionLine(productionId, tenantId, async () => {
       const recent = (this.repo.saleUploads.get(productionId) ?? []).filter((t) => t.getTime() > now.getTime() - windowMs).sort((a, b) => a.getTime() - b.getTime());
       if (recent.length >= limit) return { ok: false as const, retryAfterMs: recent[0]!.getTime() + windowMs - now.getTime() };
       this.repo.saleUploads.set(productionId, [...recent, now]);
       return { ok: true as const };
     });
-    this.#locks.set(productionId, run.catch(() => undefined));
-    return run;
   }
 
   async dropDone(productionId: string, tenantId: string, listKey: string, copySeq: number): Promise<void> {

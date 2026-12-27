@@ -6,14 +6,30 @@ import type { ImageObjectStore } from '../domain/media-ports.js';
 /** 한 번에 읽는 그림 수 [가정] */
 const BATCH = 200;
 
-export async function retainDisplayImages(d: {
+interface RetainDisplayImagesDeps {
   store: DisplayImageHoldStore;
   objects: Pick<ImageObjectStore, 'readPublic' | 'putHidden' | 'readHidden' | 'deletePublic' | 'deleteHidden'>;
   invalidatePaths: (paths: string[]) => Promise<unknown>;
   clock: Clock;
   logger?: { warn(o: object, msg?: string): void };
   signal?: AbortSignal;
-}): Promise<{ hidden: number; removed: number; failed: number }> {
+}
+
+/** 파일을 다 지운 뒤에 줄을 지운다. 중간에 실패하면 다음 날 처음부터 다시 한다 */
+async function removeExpired(d: Pick<RetainDisplayImagesDeps, 'store' | 'objects'>, imageId: string): Promise<void> {
+  for (const key of displayImageKeys(imageId)) {
+    await d.objects.deletePublic(key);
+    await d.objects.deleteHidden(hiddenImageKey(key));
+  }
+  await d.store.remove(imageId);
+}
+
+async function moveToHidden(d: RetainDisplayImagesDeps, imageId: string): Promise<void> {
+  if (!(await hideDisplayImage(d.objects, d.invalidatePaths, imageId))) d.logger?.warn({ event: 'display_image_missing', imageId }, '표시 기록이 가리키는 그림의 파일이 없다');
+  await d.store.markHidden(imageId, new Date(d.clock.now()));
+}
+
+export async function retainDisplayImages(d: RetainDisplayImagesDeps): Promise<{ hidden: number; removed: number; failed: number }> {
   const out = { hidden: 0, removed: 0, failed: 0 };
   let after: string | undefined;
   while (!d.signal?.aborted) {
@@ -22,16 +38,10 @@ export async function retainDisplayImages(d: {
       if (d.signal?.aborted) return out;
       try {
         if (row.expired) {
-          // 파일을 다 지운 뒤에 줄을 지운다. 중간에 실패하면 다음 날 처음부터 다시 한다
-          for (const key of displayImageKeys(row.imageId)) {
-            await d.objects.deletePublic(key);
-            await d.objects.deleteHidden(hiddenImageKey(key));
-          }
-          await d.store.remove(row.imageId);
+          await removeExpired(d, row.imageId);
           out.removed += 1;
         } else {
-          if (!(await hideDisplayImage(d.objects, d.invalidatePaths, row.imageId))) d.logger?.warn({ event: 'display_image_missing', imageId: row.imageId }, '표시 기록이 가리키는 그림의 파일이 없다');
-          await d.store.markHidden(row.imageId, new Date(d.clock.now()));
+          await moveToHidden(d, row.imageId);
           out.hidden += 1;
         }
       } catch (e) {

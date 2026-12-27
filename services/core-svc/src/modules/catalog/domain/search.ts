@@ -1123,6 +1123,28 @@ const isSep = (c: string | undefined) => c !== undefined && MASK_SEPS.has(c);
 /** 숫자 사슬 사이에 낄 수 있는 구분자 수 */
 const MASK_SEP_MAX = 3;
 
+/** start(숫자 자리)부터 숫자 사슬을 읽는다. end는 마지막 숫자의 다음 자리다 */
+function digitChain(text: string, start: number): { digits: string; end: number } {
+  let digits = '';
+  let i = start;
+  for (;;) {
+    while (isDigit(text[i])) digits += text[i++];
+    // 구분자 1~3글자 뒤에 숫자가 오면 같은 사슬이다
+    let next = i;
+    while (next - i < MASK_SEP_MAX && isSep(text[next])) next += 1;
+    if (next === i || !isDigit(text[next])) return { digits, end: i };
+    i = next;
+  }
+}
+
+/** 숫자 사슬을 가린 글. 가리지 않는 사슬(4자리 이하)이면 undefined */
+function maskOfChain(digits: string, plus: boolean): string | undefined {
+  const isPhone = plus ? digits.startsWith('82') && digits.length - 2 >= 8 && digits.length - 2 <= 10 : digits.startsWith('0') && digits.length >= 9 && digits.length <= 11;
+  if (isPhone) return '[전화]';
+  if (digits.length >= 5) return plus ? '+[숫자]' : '[숫자]';
+  return undefined;
+}
+
 function maskDigits(text: string): string {
   let out = '';
   let i = 0;
@@ -1134,24 +1156,8 @@ function maskDigits(text: string): string {
       i += 1;
       continue;
     }
-    const start = i;
-    const plus = text[i] === '+';
-    if (lead) i += 1;
-    let digits = '';
-    let end = i;
-    for (;;) {
-      while (isDigit(text[i])) digits += text[i++];
-      end = i;
-      // 구분자 1~3글자 뒤에 숫자가 오면 같은 사슬이다
-      let j = i;
-      while (j - i < MASK_SEP_MAX && isSep(text[j])) j += 1;
-      if (j > i && isDigit(text[j])) i = j;
-      else break;
-    }
-    const phone = plus ? digits.startsWith('82') && digits.length - 2 >= 8 && digits.length - 2 <= 10 : digits.startsWith('0') && digits.length >= 9 && digits.length <= 11;
-    if (phone) out += '[전화]';
-    else if (digits.length >= 5) out += plus ? `+[숫자]` : '[숫자]';
-    else out += text.slice(start, end);
+    const { digits, end } = digitChain(text, lead ? i + 1 : i);
+    out += maskOfChain(digits, text[i] === '+') ?? text.slice(i, end);
     i = end;
   }
   return out;

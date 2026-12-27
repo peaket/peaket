@@ -67,8 +67,30 @@ interface Reserved {
 
 type SaveQuery = { productionId: string; who: Caller; role: string; ifMatch: string | undefined; body: LayoutInput };
 
+/** 트랜잭션 ②가 쓰기를 마친 결과 */
+type Committed = { kind: 'done'; previous: number; keep: number | undefined; rounds: string[]; approvedBefore: boolean; locked: boolean };
 /** 트랜잭션 ②의 결과: 쓰기를 마쳤거나, ① 뒤 더한 회차가 있어 아무것도 쓰지 않고 되돌렸다 */
-type Second = { kind: 'done'; previous: number; keep: number | undefined; rounds: string[]; approvedBefore: boolean; locked: boolean } | { kind: 'added'; added: string[] };
+type Second = Committed | { kind: 'added'; added: string[] };
+
+/** 저장 한 번의 단계들이 함께 보는 값 */
+interface SaveContext {
+  readonly q: SaveQuery;
+  /** 기록에 싣는 공연·계정 */
+  readonly at: { productionId: string; accountId: string };
+  /** 승인 이력 공연의 실무자라 실패한 인가 시도를 이미 남겼다 */
+  readonly memberDenied: boolean;
+  /** If-Match에서 읽은 판. 머리가 없거나 판이 아니면 undefined */
+  readonly ifMatch: number | undefined;
+}
+
+/** 이 저장이 쓰는 팬 파일. written은 지금까지 쓰려 한 키라 실패하면 모두 지운다 */
+interface FanFiles {
+  readonly version: number;
+  readonly where: 'staging' | 'public';
+  /** 게시할 내용. 없으면 파일을 쓰지 않는 판이다 */
+  readonly bytes: ReturnType<typeof fanFileBytes> | undefined;
+  readonly written: string[];
+}
 
 @Injectable()
 export class SeatmapLayouts {
@@ -112,35 +134,11 @@ export class SeatmapLayouts {
     // 승인 이력 공연의 실무자는 본문이 틀려 422로 끝나도 실패한 인가 시도로 남긴다(리뷰 S4, catalog-review 16.3.2). 잠금 안에서 다시 보고 403이다
     const memberDenied = owner.approvedBefore && q.role !== 'partner_admin';
     if (memberDenied) this.#denied(q.productionId, q.who, 'save', 'partner_admin_required');
-    // 본문 검사는 잠금 밖에서 먼저 한다(결정 5). 개수 상한이 먼저다(가져오기와 같은 차례, ADR-0257 결정 8)
-    const over = countRaw(q.body);
-    if (over) throw this.#invalid(at, [{ line: 0, field: 'layout', code: over }]);
-    const indexed = assignIndexes(q.body);
-    const sentTiers = q.body.priceTiers;
-    const issues = [...recheckLayout(q.body), ...focusIssues(q.body), ...sectionIdIssues(indexed.sections), ...indexed.issues, ...(sentTiers ? [...priceTierIssues(sentTiers), ...tierIssues(indexed.sections, sentTiers)] : [])];
-    if (issues.length > 0) throw this.#invalid(at, issues);
-    const draft: LayoutDoc = { canvas: { width: q.body.canvas.width, height: q.body.canvas.height }, stage: (q.body.stage ?? []).map(shapeOf), sections: indexed.sections, priceTiers: sentTiers ?? [] };
-    const ifMatch = q.ifMatch === undefined ? undefined : versionOfEtag(q.ifMatch);
+    const draft = this.#checkedDraft(q.body, at);
+    const ctx: SaveContext = { q, at, memberDenied, ifMatch: q.ifMatch === undefined ? undefined : versionOfEtag(q.ifMatch) };
 
     // 트랜잭션 ①: 판정 → 좌석 ID → If-Match → 틀·등급 → 잠금 → 새 판을 잡아 커밋
-    const reserved = await this.store.withLockedProduction(q.productionId, q.who.tenantId, async (tx): Promise<Reserved> => {
-      const st = await tx.state();
-      this.#gate(st, q, at, memberDenied);
-      const known = await tx.rowSeatIds();
-      for (const s of st.venue?.pending?.doc.sections ?? []) for (const seat of s.seats) known.add(seat.seatId);
-      const withIds: LayoutDoc = { ...draft, sections: assignSeatIds(draft.sections, known, () => uuidv7(this.clock)) };
-      const lock = await this.#lockProbe(tx, st, withIds);
-      if (!this.#ifMatchOk(st, q, ifMatch, at)) {
-        // 잠긴 배치의 도형을 옛 판으로 바꾸려 한 것도 잠긴 배치본 바꾸기 시도다(리뷰 S4, catalog-review 16.3.3)
-        if (lock && lock.changes.length > 0) this.#lockedAttempt(at, st, lock.changes);
-        throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
-      }
-      const doc = await this.#complete(tx, st, q.body, withIds, at);
-      if (lock) this.#enforceLock(at, st, lock, doc);
-      const focus = focusToSave(q.body.autoAssignFocus, doc, lock?.approved);
-      const version = await tx.reserveVersion();
-      return { version, doc: focus ? { ...doc, autoAssignFocus: focus } : doc, rounds: st.rounds.map((r) => r.eventId), approvedBefore: st.production.saleApprovedAt !== null };
-    });
+    const reserved = await this.store.withLockedProduction(q.productionId, q.who.tenantId, (tx) => this.#reserve(tx, ctx, draft));
     if (reserved === 'not-found') {
       this.#denied(q.productionId, q.who, 'save');
       throw notFound();
@@ -149,94 +147,151 @@ export class SeatmapLayouts {
     // 승인 이력이 있으면 재승인 대기 판이라 준비 위치에 쓴다(공개 위치는 승인된 판만, 판매 승인 LCH-080이 옮긴다, 리뷰 H3·D3)
     const where = reserved.approvedBefore ? 'staging' : 'public';
     const file = fanFile(doc, version);
-    const bytes = file ? fanFileBytes(file) : undefined;
-    const keysOf = (rounds: readonly string[]) => rounds.map((e) => fanFileKey(e, version, where));
-    const written: string[] = [];
-    const leftover = (count: number) => this.#warn({ event: 'seatmap_file_leftover', ...at, version, count }, '지우지 못한 팬 좌석맵 파일이 남았다');
-    const discard = async () => {
-      const left = await this.publisher.remove(written);
-      if (left > 0) leftover(left);
-    };
-    /** 잠금 밖에서 쓴다. 남은 시간이 모자라면 504, 쓰지 못하면 503(쓴 이 판 파일을 모두 지운다) */
-    const publish = async (rounds: readonly string[]) => {
-      if (!bytes || rounds.length === 0) return;
-      const budget = publishBudget(requestContext()?.deadline.remainingMs() ?? Number.POSITIVE_INFINITY);
-      if (budget === undefined) {
-        await discard();
-        throw this.#rejected(at, 504, 'deadline-exceeded', deadlineExceeded());
-      }
-      const keys = keysOf(rounds);
-      written.push(...keys);
-      try {
-        await this.publisher.publish(keys, bytes, { onLeftover: leftover, budgetMs: budget });
-      } catch (e) {
-        await discard();
-        throw this.#publishFailed(e, at, version, written.length);
-      }
-    };
-    await publish(reserved.rounds);
+    const files: FanFiles = { version, where, bytes: file ? fanFileBytes(file) : undefined, written: [] };
+    await this.#publish(at, files, reserved.rounds);
+    const committed = await this.#commit(ctx, reserved, files);
+    await this.#removePrevious(at, version, committed);
 
-    // 트랜잭션 ②: ① 뒤 더한 회차가 있으면 되돌리고 그 회차 파일을 잠금 밖에서 쓴 뒤 다시 한다(최대 2번 [가정])
+    const published = files.bytes !== undefined;
+    const seats = doc.sections.reduce((n, s) => n + s.seats.length, 0);
+    this.#info({ event: 'seatmap_saved', ...at, version, seats, sections: doc.sections.length, published, where, rounds: committed.rounds.length }, '좌석맵을 저장했다');
+    return layoutView(doc, version, { fanFilePublished: published, geometryLocked: committed.locked, warnings: checkSeatmap(doc) });
+  }
+
+  /** 본문 검사는 잠금 밖에서 먼저 한다(결정 5). 개수 상한이 먼저다(가져오기와 같은 차례, ADR-0257 결정 8) */
+  #checkedDraft(body: LayoutInput, at: SaveContext['at']): LayoutDoc {
+    const over = countRaw(body);
+    if (over) throw this.#invalid(at, [{ line: 0, field: 'layout', code: over }]);
+    const indexed = assignIndexes(body);
+    const sentTiers = body.priceTiers;
+    const issues = [...recheckLayout(body), ...focusIssues(body), ...sectionIdIssues(indexed.sections), ...indexed.issues, ...(sentTiers ? [...priceTierIssues(sentTiers), ...tierIssues(indexed.sections, sentTiers)] : [])];
+    if (issues.length > 0) throw this.#invalid(at, issues);
+    return { canvas: { width: body.canvas.width, height: body.canvas.height }, stage: (body.stage ?? []).map(shapeOf), sections: indexed.sections, priceTiers: sentTiers ?? [] };
+  }
+
+  /** 트랜잭션 ①의 본문 */
+  async #reserve(tx: LayoutTx, ctx: SaveContext, draft: LayoutDoc): Promise<Reserved> {
+    const { q, at } = ctx;
+    const st = await tx.state();
+    this.#gate(st, q, at, ctx.memberDenied);
+    const known = await tx.rowSeatIds();
+    for (const s of st.venue?.pending?.doc.sections ?? []) for (const seat of s.seats) known.add(seat.seatId);
+    const withIds: LayoutDoc = { ...draft, sections: assignSeatIds(draft.sections, known, () => uuidv7(this.clock)) };
+    const lock = await this.#lockProbe(tx, st, withIds);
+    if (!this.#ifMatchOk(st, q, ctx.ifMatch, at)) {
+      // 잠긴 배치의 도형을 옛 판으로 바꾸려 한 것도 잠긴 배치본 바꾸기 시도다(리뷰 S4, catalog-review 16.3.3)
+      if (lock && lock.changes.length > 0) this.#lockedAttempt(at, st, lock.changes);
+      throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
+    }
+    const doc = await this.#complete(tx, st, q.body, withIds, at);
+    if (lock) this.#enforceLock(at, st, lock, doc);
+    const focus = focusToSave(q.body.autoAssignFocus, doc, lock?.approved);
+    const version = await tx.reserveVersion();
+    return { version, doc: focus ? { ...doc, autoAssignFocus: focus } : doc, rounds: st.rounds.map((r) => r.eventId), approvedBefore: st.production.saleApprovedAt !== null };
+  }
+
+  /** 잠금 밖에서 쓴다. 남은 시간이 모자라면 504, 쓰지 못하면 503(쓴 이 판 파일을 모두 지운다) */
+  async #publish(at: SaveContext['at'], files: FanFiles, rounds: readonly string[]): Promise<void> {
+    const { version, bytes, written } = files;
+    if (!bytes || rounds.length === 0) return;
+    const budget = publishBudget(requestContext()?.deadline.remainingMs() ?? Number.POSITIVE_INFINITY);
+    if (budget === undefined) {
+      await this.#discard(at, files);
+      throw this.#rejected(at, 504, 'deadline-exceeded', deadlineExceeded());
+    }
+    const keys = rounds.map((e) => fanFileKey(e, version, files.where));
+    written.push(...keys);
+    try {
+      await this.publisher.publish(keys, bytes, { onLeftover: (count) => this.#leftover(at, version, count), budgetMs: budget });
+    } catch (e) {
+      await this.#discard(at, files);
+      throw this.#publishFailed(e, at, version, written.length);
+    }
+  }
+
+  async #discard(at: SaveContext['at'], files: FanFiles): Promise<void> {
+    const left = await this.publisher.remove(files.written);
+    if (left > 0) this.#leftover(at, files.version, left);
+  }
+
+  #leftover(at: SaveContext['at'], version: number, count: number): void {
+    this.#warn({ event: 'seatmap_file_leftover', ...at, version, count }, '지우지 못한 팬 좌석맵 파일이 남았다');
+  }
+
+  /** 트랜잭션 ②: ① 뒤 더한 회차가 있으면 되돌리고 그 회차 파일을 잠금 밖에서 쓴 뒤 다시 한다(최대 2번 [가정]) */
+  async #commit(ctx: SaveContext, reserved: Reserved, files: FanFiles): Promise<Committed> {
+    const { at } = ctx;
     const covered = new Set(reserved.rounds);
-    let second: Second | undefined;
     for (let attempt = 0; ; attempt++) {
-      let reachedCommit = false;
-      let r: Second | 'not-found';
-      try {
-        r = await this.store.withLockedProduction(q.productionId, q.who.tenantId, async (tx): Promise<Second> => {
-          const st = await tx.state();
-          this.#gate(st, q, at, memberDenied);
-          if (!this.#ifMatchOk(st, q, ifMatch, at)) throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
-          const approvedBefore = st.production.saleApprovedAt !== null;
-          // ①과 ② 사이에 승인 이력이 생기거나 없어지면 파일 위치(공개·준비)가 달라 이 판을 쓰지 않는다
-          if (approvedBefore !== reserved.approvedBefore) throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
-          const added = st.rounds.filter((x) => !covered.has(x.eventId)).map((x) => x.eventId);
-          if (bytes && added.length > 0) return { kind: 'added', added };
-          if (approvedBefore) await tx.savePending(doc, version, st.production.saleReview === 'APPROVED' ? 'SUBMITTED' : st.production.saleReview, bytes !== undefined);
-          else await tx.saveRows(doc, version, bytes !== undefined);
-          // 회차 잇기는 첫 배치본 때만이다(그 뒤 더한 회차는 회차 더하기가 같은 배치본으로 넣는다, 리뷰 C5)
-          if (currentVersion(st) === 0) await tx.linkRounds();
-          // 잠금은 쓰기 뒤 커밋 바로 앞에 다시 본다(② 안에서 오픈 시각이 지날 수 있다, 리뷰 C5). 승인 이력이 있으면 행은 승인된 판 그대로다
-          const last = await tx.state();
-          const lock = await this.#lockProbe(tx, last, doc);
-          if (lock) this.#enforceLock(at, last, lock, doc);
-          reachedCommit = true;
-          return { kind: 'done', previous: currentVersion(st), keep: approvedBefore ? st.venue?.layoutVersion : undefined, rounds: last.rounds.map((x) => x.eventId), approvedBefore, locked: lock !== undefined };
-        });
-      } catch (e) {
-        if (reachedCommit) {
-          // 커밋 문장을 보낸 뒤의 실패라 커밋됐는지 모른다. 커밋됐을 수 있는 판의 파일을 지우지 않는다(리뷰 C1)
-          this.#warn({ event: 'seatmap_commit_unknown', ...at, version, files: written.length }, '좌석맵 저장의 커밋 결과를 모른다(팬 파일을 남겼다)');
-          throw e;
-        }
-        await discard();
-        throw e;
-      }
-      if (r === 'not-found') {
-        await discard();
-        throw notFound();
-      }
-      if (r.kind === 'done') {
-        second = r;
-        break;
-      }
+      const r = await this.#commitOnce(ctx, reserved, files, covered);
+      if (r.kind === 'done') return r;
       if (attempt >= COMMIT_RETRIES) {
-        await discard();
-        this.#info({ event: 'seatmap_save_rejected', ...at, status: 503, code: 'rounds-changed', version }, '좌석맵을 저장하지 않았다');
+        await this.#discard(at, files);
+        this.#info({ event: 'seatmap_save_rejected', ...at, status: 503, code: 'rounds-changed', version: files.version }, '좌석맵을 저장하지 않았다');
         throw seatmapPublishUnavailable(ROUNDS_CHANGED_RETRY_AFTER_S);
       }
-      await publish(r.added);
+      await this.#publish(at, files, r.added);
       for (const e of r.added) covered.add(e);
     }
-    // 커밋 뒤: 앞 판 파일을 지운다(승인된 판의 파일은 남긴다). 실패는 기록만 하고 응답은 200이다
-    const prev = second.previous;
-    if (prev > 0 && prev !== version && prev !== second.keep) {
-      const left = await this.publisher.remove(second.rounds.map((e) => fanFileKey(e, prev, second.approvedBefore ? 'staging' : 'public')));
-      if (left > 0) this.#warn({ event: 'seatmap_file_leftover', ...at, version: prev, count: left }, '지우지 못한 앞 판 팬 좌석맵 파일이 남았다');
+  }
+
+  /** 트랜잭션 ②를 한 번 돌린다. 커밋 전에 실패하면 쓴 파일을 지우고, 커밋 결과를 모르면 남긴다 */
+  async #commitOnce(ctx: SaveContext, reserved: Reserved, files: FanFiles, covered: ReadonlySet<string>): Promise<Second> {
+    const { q, at } = ctx;
+    let reachedCommit = false;
+    let r: Second | 'not-found';
+    try {
+      r = await this.store.withLockedProduction(q.productionId, q.who.tenantId, async (tx): Promise<Second> => {
+        const second = await this.#writeReserved(tx, ctx, reserved, files, covered);
+        reachedCommit = second.kind === 'done';
+        return second;
+      });
+    } catch (e) {
+      if (reachedCommit) {
+        // 커밋 문장을 보낸 뒤의 실패라 커밋됐는지 모른다. 커밋됐을 수 있는 판의 파일을 지우지 않는다(리뷰 C1)
+        this.#warn({ event: 'seatmap_commit_unknown', ...at, version: files.version, files: files.written.length }, '좌석맵 저장의 커밋 결과를 모른다(팬 파일을 남겼다)');
+        throw e;
+      }
+      await this.#discard(at, files);
+      throw e;
     }
-    const seats = doc.sections.reduce((n, s) => n + s.seats.length, 0);
-    this.#info({ event: 'seatmap_saved', ...at, version, seats, sections: doc.sections.length, published: bytes !== undefined, where, rounds: second.rounds.length }, '좌석맵을 저장했다');
-    return layoutView(doc, version, { fanFilePublished: bytes !== undefined, geometryLocked: second.locked, warnings: checkSeatmap(doc) });
+    if (r === 'not-found') {
+      await this.#discard(at, files);
+      throw notFound();
+    }
+    return r;
+  }
+
+  /** 트랜잭션 ②의 본문 */
+  async #writeReserved(tx: LayoutTx, ctx: SaveContext, reserved: Reserved, files: FanFiles, covered: ReadonlySet<string>): Promise<Second> {
+    const { q, at } = ctx;
+    const { version, doc } = reserved;
+    const published = files.bytes !== undefined;
+    const st = await tx.state();
+    this.#gate(st, q, at, ctx.memberDenied);
+    if (!this.#ifMatchOk(st, q, ctx.ifMatch, at)) throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
+    const approvedBefore = st.production.saleApprovedAt !== null;
+    // ①과 ② 사이에 승인 이력이 생기거나 없어지면 파일 위치(공개·준비)가 달라 이 판을 쓰지 않는다
+    if (approvedBefore !== reserved.approvedBefore) throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
+    const added = st.rounds.filter((x) => !covered.has(x.eventId)).map((x) => x.eventId);
+    if (published && added.length > 0) return { kind: 'added', added };
+    if (approvedBefore) await tx.savePending(doc, version, st.production.saleReview === 'APPROVED' ? 'SUBMITTED' : st.production.saleReview, published);
+    else await tx.saveRows(doc, version, published);
+    // 회차 잇기는 첫 배치본 때만이다(그 뒤 더한 회차는 회차 더하기가 같은 배치본으로 넣는다, 리뷰 C5)
+    if (currentVersion(st) === 0) await tx.linkRounds();
+    // 잠금은 쓰기 뒤 커밋 바로 앞에 다시 본다(② 안에서 오픈 시각이 지날 수 있다, 리뷰 C5). 승인 이력이 있으면 행은 승인된 판 그대로다
+    const last = await tx.state();
+    const lock = await this.#lockProbe(tx, last, doc);
+    if (lock) this.#enforceLock(at, last, lock, doc);
+    return { kind: 'done', previous: currentVersion(st), keep: approvedBefore ? st.venue?.layoutVersion : undefined, rounds: last.rounds.map((x) => x.eventId), approvedBefore, locked: lock !== undefined };
+  }
+
+  /** 커밋 뒤: 앞 판 파일을 지운다(승인된 판의 파일은 남긴다). 실패는 기록만 하고 응답은 200이다 */
+  async #removePrevious(at: SaveContext['at'], version: number, committed: Committed): Promise<void> {
+    const prev = committed.previous;
+    if (prev <= 0 || prev === version || prev === committed.keep) return;
+    const left = await this.publisher.remove(committed.rounds.map((e) => fanFileKey(e, prev, committed.approvedBefore ? 'staging' : 'public')));
+    if (left > 0) this.#warn({ event: 'seatmap_file_leftover', ...at, version: prev, count: left }, '지우지 못한 앞 판 팬 좌석맵 파일이 남았다');
   }
 
   /** 판매 중지·승인 이력의 관리자 판정(트랜잭션 ①·② 모두, 결정 5). logged면 실패한 인가 시도를 다시 남기지 않는다 */

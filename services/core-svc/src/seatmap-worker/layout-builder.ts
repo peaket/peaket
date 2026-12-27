@@ -181,52 +181,51 @@ export class LayoutBuilder {
     return v;
   }
 
+  /** 좌석이 속한 구역의 차례. 찾지 못하면 행 오류를 적고 undefined */
+  #sectionOf(s: SeatInput): number | undefined {
+    // JSON의 좌석은 구역 안에 있다. 그 구역 이름이 틀렸으면 구역 줄이 이미 오류다
+    if (s.at !== undefined) return this.#named.has(s.at) ? s.at : undefined;
+    const at = this.#byName.get(cleanLabel(s.section));
+    if (at === undefined) this.issue(s.line, 'section', 'SECTION_UNKNOWN');
+    return at;
+  }
+
+  /** 좌석 줄의 글자 칸을 정리한다. 열·번호·좌석 ID가 틀리면 첫 행 오류만 적고 undefined */
+  #seatOf(s: SeatInput): BuiltSeat | undefined {
+    const bad = (field: string, code: string): undefined => {
+      this.issue(s.line, field, code);
+      return undefined;
+    };
+    const row = cleanLabel(s.row);
+    if (row === '') return bad('row', 'ROW_EMPTY');
+    if (charLength(row) > ROW_LABEL_MAX) return bad('row', 'ROW_TOO_LONG');
+    const num = cleanLabel(s.number);
+    if (!/^\d{1,8}$/.test(num) || charLength(num) > ROW_LABEL_MAX) return bad('number', 'NUMBER_INVALID');
+    const seatId = s.seatId === undefined ? undefined : cleanLabel(s.seatId);
+    if (seatId !== undefined && (seatId === '' || charLength(seatId) > ID_MAX)) return bad('seatId', 'SEAT_ID_INVALID');
+    const tierId = this.#optionalLabel(s.tierId, s.line, 'tier');
+    const gateZone = this.#optionalLabel(s.gateZone, s.line, 'gate');
+    return {
+      ...(seatId !== undefined ? { seatId } : {}),
+      row,
+      number: Number(num),
+      x: s.x,
+      y: s.y,
+      ...(s.index !== undefined ? { index: s.index } : {}),
+      ...(tierId !== undefined ? { tierId } : {}),
+      ...(s.wheelchair !== undefined ? { wheelchair: s.wheelchair } : {}),
+      ...(s.unavailable !== undefined ? { unavailable: s.unavailable } : {}),
+      ...(gateZone !== undefined ? { gateZone } : {}),
+    };
+  }
+
   /** 모은 것을 배치로 만든다. canvas가 없으면 모든 좌표를 담는 가장 작은 캔버스(원점부터)다 */
   finish(canvas?: { width: number; height: number }): ParsedLayout {
     for (const s of this.#seats) {
-      const at = s.at !== undefined ? (this.#named.has(s.at) ? s.at : undefined) : this.#byName.get(cleanLabel(s.section));
-      if (at === undefined) {
-        // JSON의 좌석은 구역 안에 있다. 그 구역 이름이 틀렸으면 구역 줄이 이미 오류다
-        if (s.at !== undefined) continue;
-        this.issue(s.line, 'section', 'SECTION_UNKNOWN');
-        continue;
-      }
-      const row = cleanLabel(s.row);
-      if (row === '') {
-        this.issue(s.line, 'row', 'ROW_EMPTY');
-        continue;
-      }
-      if (charLength(row) > ROW_LABEL_MAX) {
-        this.issue(s.line, 'row', 'ROW_TOO_LONG');
-        continue;
-      }
-      const num = cleanLabel(s.number);
-      if (!/^\d{1,8}$/.test(num) || charLength(num) > ROW_LABEL_MAX) {
-        this.issue(s.line, 'number', 'NUMBER_INVALID');
-        continue;
-      }
-      let seatId: string | undefined;
-      if (s.seatId !== undefined) {
-        seatId = cleanLabel(s.seatId);
-        if (seatId === '' || charLength(seatId) > ID_MAX) {
-          this.issue(s.line, 'seatId', 'SEAT_ID_INVALID');
-          continue;
-        }
-      }
-      const tierId = this.#optionalLabel(s.tierId, s.line, 'tier');
-      const gateZone = this.#optionalLabel(s.gateZone, s.line, 'gate');
-      this.#sections[at]!.seats.push({
-        ...(seatId !== undefined ? { seatId } : {}),
-        row,
-        number: Number(num),
-        x: s.x,
-        y: s.y,
-        ...(s.index !== undefined ? { index: s.index } : {}),
-        ...(tierId !== undefined ? { tierId } : {}),
-        ...(s.wheelchair !== undefined ? { wheelchair: s.wheelchair } : {}),
-        ...(s.unavailable !== undefined ? { unavailable: s.unavailable } : {}),
-        ...(gateZone !== undefined ? { gateZone } : {}),
-      });
+      const at = this.#sectionOf(s);
+      if (at === undefined) continue;
+      const seat = this.#seatOf(s);
+      if (seat) this.#sections[at]!.seats.push(seat);
     }
     if (this.#sections.length === 0) this.issue(0, 'sections', 'NO_SECTIONS');
     return {

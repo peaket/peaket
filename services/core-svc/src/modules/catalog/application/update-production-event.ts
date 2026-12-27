@@ -12,7 +12,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { parseSalePolicy } from '@peaket/validation/sale-policy';
 import { checkEventDraft, type EventDraft } from '../domain/registration.js';
-import { type EventEditable, SALE_STORE, type SaleState, type SaleStore } from '../domain/sale-ports.js';
+import { type EventEditable, SALE_STORE, type SaleState, type SaleStore, type SaleTx } from '../domain/sale-ports.js';
 import { versionOfEtag } from '../domain/seatmap-layout.js';
 import type { Caller } from './import-seatmap.js';
 import { eventScheduleInvalid, notFound, partnerAdminRequired, preconditionFailed, preconditionRequired, productionSuspended, queueOrderInvalid, saleSettingLocked, salePolicyInvalid } from './problems.js';
@@ -24,6 +24,12 @@ export interface EventUpdated {
   version: number;
   pending: boolean;
   warnings: never[];
+}
+
+/** 거절 기록에 싣는 대상 */
+interface RejectedAt {
+  eventId: string;
+  accountId: string;
 }
 
 /** 오픈 뒤(지금 ≥ 오픈 시각)에는 바꾸지 못하는 칸(SCR-021, POL-035 예외 열, ADR-0261 결정 4) */
@@ -63,41 +69,17 @@ export class UpdateProductionEvent {
       const st = await tx.state();
       const row = st.events.find((e) => e.eventId === q.eventId);
       if (!row) throw notFound();
-      if (st.production.saleReview === 'SUSPENDED') throw this.#rejected(at, 409, 'production-suspended', productionSuspended());
+      this.#assertAllowed(at, q, st.production, row.version);
       const approvedBefore = st.production.saleApprovedAt !== null;
-      if (approvedBefore && q.role !== 'partner_admin') {
-        this.#denied(q.eventId, q.who, 'partner_admin_required');
-        throw this.#rejected(at, 403, 'partner-admin-required', partnerAdminRequired());
-      }
-      if (q.ifMatch === undefined) throw this.#rejected(at, 428, 'precondition-required', preconditionRequired());
-      if (versionOfEtag(q.ifMatch) !== row.version) throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
       const now = new Date(this.clock.now());
       const current: EventEditable = { ...pickEditable(row), ...st.eventChanges[q.eventId] };
       const changed = (Object.keys(q.patch) as (keyof EventEditable)[]).filter((k) => !same(q.patch[k], current[k]));
       // 오픈 뒤 잠금은 승인 이력이 있는 공연에만 걸고, 공개본의 오픈 시각으로 본다(경계 포함)
-      const locked = changed.filter((k) => LOCKED_AFTER_OPEN.includes(k));
-      if (approvedBefore && locked.length > 0 && now.getTime() >= row.openAt.getTime()) {
-        this.#warn({ kind: 'security', event: 'sale_setting_locked_attempt', ...at, tenantId: q.who.tenantId, fields: locked }, '오픈 뒤 바꿀 수 없는 회차 칸을 바꾸려 했다');
-        throw this.#rejected(at, 409, 'sale-setting-locked', saleSettingLocked());
-      }
+      if (approvedBefore && now.getTime() >= row.openAt.getTime()) this.#assertNotLocked(at, q.who, changed);
       // 같은 값만 보냈으면 아무것도 바꾸지 않는다(판도 그대로)
       if (changed.length === 0) return { eventId: q.eventId, version: row.version, pending: approvedBefore && st.eventChanges[q.eventId] !== undefined, warnings: [] };
       const delta = Object.fromEntries(changed.map((k) => [k, q.patch[k]])) as Partial<EventEditable>;
-      const next: EventEditable = { ...current, ...delta };
-      const openChanged = changed.includes('openAt');
-      const draft: EventDraft = { ...next, entryOpensAt: next.entryOpensAt ?? undefined, reentryAllowed: false };
-      // 지금 < 오픈은 오픈 시각을 바꿀 때만 본다(오픈 뒤에도 잠기지 않은 칸은 고친다)
-      const problem = checkEventDraft(draft, openChanged ? now : new Date(-8.64e15), {
-        runningMinutes: st.production.runningMinutes ?? undefined,
-        skipDerived: !changed.some((k) => DERIVED_RULE_FIELDS.includes(k)),
-      });
-      if (problem === 'event-schedule-invalid') throw this.#rejected(at, 422, problem, eventScheduleInvalid(0));
-      if (problem === 'queue-order-invalid') throw this.#rejected(at, 422, problem, queueOrderInvalid(0));
-      if (openChanged) await assertOpenSlot(tx, draft, 0, st.production.id);
-      if (changed.includes('perPersonLimit')) {
-        const issues = limitIssues(st, q.eventId, next.perPersonLimit);
-        if (issues.length > 0) throw this.#rejected(at, 422, 'sale-policy-invalid', salePolicyInvalid(issues));
-      }
+      await this.#assertValid(at, tx, st, { ...current, ...delta }, changed, now);
       const version = row.version + 1;
       if (approvedBefore) {
         // 바뀐 칸만 변경분에 합친다(리뷰 A5)
@@ -117,7 +99,43 @@ export class UpdateProductionEvent {
     return out;
   }
 
-  #rejected<E extends Error>(at: Record<string, unknown>, status: number, code: string, e: E): E {
+  /** 판매 중지(409) → 승인 이력이 있는데 실무자(403) → If-Match(428·412) 차례로 본다 */
+  #assertAllowed(at: RejectedAt, q: { eventId: string; who: Caller; role: string; ifMatch: string | undefined }, production: SaleState['production'], version: number): void {
+    if (production.saleReview === 'SUSPENDED') throw this.#rejected(at, 409, 'production-suspended', productionSuspended());
+    if (production.saleApprovedAt !== null && q.role !== 'partner_admin') {
+      this.#denied(q.eventId, q.who, 'partner_admin_required');
+      throw this.#rejected(at, 403, 'partner-admin-required', partnerAdminRequired());
+    }
+    if (q.ifMatch === undefined) throw this.#rejected(at, 428, 'precondition-required', preconditionRequired());
+    if (versionOfEtag(q.ifMatch) !== version) throw this.#rejected(at, 412, 'precondition-failed', preconditionFailed());
+  }
+
+  /** 오픈 뒤에 잠긴 칸을 바꾸려 하면 보안 사건을 남기고 409 */
+  #assertNotLocked(at: RejectedAt, who: Caller, changed: readonly (keyof EventEditable)[]): void {
+    const locked = changed.filter((k) => LOCKED_AFTER_OPEN.includes(k));
+    if (locked.length === 0) return;
+    this.#warn({ kind: 'security', event: 'sale_setting_locked_attempt', ...at, tenantId: who.tenantId, fields: locked }, '오픈 뒤 바꿀 수 없는 회차 칸을 바꾸려 했다');
+    throw this.#rejected(at, 409, 'sale-setting-locked', saleSettingLocked());
+  }
+
+  /** 고친 뒤의 값(next)을 일정·정렬(422) → 정비 창·오픈 간격(409) → 판매 정책 한도(422) 차례로 본다 */
+  async #assertValid(at: RejectedAt, tx: SaleTx, st: SaleState, next: EventEditable, changed: readonly (keyof EventEditable)[], now: Date): Promise<void> {
+    const openChanged = changed.includes('openAt');
+    const draft: EventDraft = { ...next, entryOpensAt: next.entryOpensAt ?? undefined, reentryAllowed: false };
+    // 지금 < 오픈은 오픈 시각을 바꿀 때만 본다(오픈 뒤에도 잠기지 않은 칸은 고친다)
+    const problem = checkEventDraft(draft, openChanged ? now : new Date(-8.64e15), {
+      runningMinutes: st.production.runningMinutes ?? undefined,
+      skipDerived: !changed.some((k) => DERIVED_RULE_FIELDS.includes(k)),
+    });
+    if (problem === 'event-schedule-invalid') throw this.#rejected(at, 422, problem, eventScheduleInvalid(0));
+    if (problem === 'queue-order-invalid') throw this.#rejected(at, 422, problem, queueOrderInvalid(0));
+    if (openChanged) await assertOpenSlot(tx, draft, 0, st.production.id);
+    if (!changed.includes('perPersonLimit')) return;
+    const issues = limitIssues(st, at.eventId, next.perPersonLimit);
+    if (issues.length > 0) throw this.#rejected(at, 422, 'sale-policy-invalid', salePolicyInvalid(issues));
+  }
+
+  #rejected<E extends Error>(at: RejectedAt, status: number, code: string, e: E): E {
     this.#info({ event: 'partner_event_update_rejected', ...at, status, code }, '회차를 고치지 않았다');
     return e;
   }
