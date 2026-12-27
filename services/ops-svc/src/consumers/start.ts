@@ -1,12 +1,13 @@
 // ops-svc Kafka 소비자를 건다(BAT-465 R-584, F-06-2 GAT-280, W8-audit2b):
 // ① 플랫폼 키 단위 소비자 하나(runKeyedConsumer, 그룹 peaket.ops-svc.<환경>)가 ops.command-events(HTTP와 같은 명령 사건 처리기)와
-//    support.cases-requested(내부 HTTP와 같은 CS 건 처리기, ADR-0364 결정 4)를 읽는다.
+//    support.cases-requested(내부 HTTP와 같은 CS 건 처리기, ADR-0364 결정 4), identity.accounts-withdrawn(탈퇴, ADR-0627)을 읽는다.
 // ② 별도 그룹 peaket.ops-svc-data-access.<환경>의 소비자가 audit.data-accessed를 읽어 admin_data_access와 감사 체인에 쓴다(ADR-0278).
 // ③ 별도 그룹 peaket.ops-svc-data-erasure.<환경>의 소비자가 audit.data-erased를 읽어 파기 기록과 S3 사본을 남긴다(ADR-0555).
 // 셋 다 보류는 ops DB held_event다. 이 파일만 Kafka 클라이언트(네이티브 모듈 @confluentinc/kafka-javascript, @peaket/platform/stream-worker)를 싣는다.
 import { type Clock, type Database, drizzleHeldEventStore, type KafkaAuth, type Registry, systemClock } from '@peaket/platform';
 import { runKeyedConsumer } from '@peaket/platform/stream-worker';
 import { OPS_COMMAND_EVENTS_TOPIC, OpsCommandEventsHandler } from './command-events.js';
+import { ACCOUNTS_WITHDRAWN_TOPIC, AccountWithdrawnEventsHandler, pidFreeHeldEvents, type WithdrawnAccounts } from './account-withdrawn-events.js';
 import { CS_CASES_REQUESTED_TOPIC, CaseRequestsHandler } from './case-requests.js';
 import { DATA_ACCESSED_TOPIC, DataAccessEventsHandler } from './data-access-events.js';
 import { DATA_ERASED_TOPIC, DataErasedEventsHandler } from './data-erased-events.js';
@@ -34,6 +35,8 @@ export interface OpsConsumersOptions {
   handler: HandleCommandEvent;
   /** CS 처리함 건 요청 처리기(support.cases-requested). 없으면 그 토픽을 읽지 않는다 */
   cases?: Pick<ReceiveCaseRequested, 'handle' | 'ignored'>;
+  /** 탈퇴한 계정의 예매 제한 기록(identity.accounts-withdrawn). 없으면 그 토픽을 읽지 않는다 */
+  withdrawn?: WithdrawnAccounts;
   /** 파기 기록의 불변 사본. local·ci·demo만 없이 뜬다(erasureCopiesFromEnv) */
   erasureCopies?: ErasureCopies;
   clock?: Clock;
@@ -52,15 +55,16 @@ export interface OpsConsumers {
 export function startOpsConsumers(o: OpsConsumersOptions): OpsConsumers {
   const clock = o.clock ?? systemClock;
   const cases = o.cases ? new CaseRequestsHandler(o.cases, clock) : undefined;
+  const withdrawn = o.withdrawn ? new AccountWithdrawnEventsHandler(o.withdrawn) : undefined;
   const run = runKeyedConsumer({
     service: 'ops-svc',
     brokers: o.brokers,
     clientId: o.clientId,
     auth: o.auth,
     groupId: OPS_GROUP(o.env),
-    topics: cases ? [OPS_COMMAND_EVENTS_TOPIC, CS_CASES_REQUESTED_TOPIC] : [OPS_COMMAND_EVENTS_TOPIC],
-    handler: new OpsTopicsHandler(new OpsCommandEventsHandler(o.handler, clock), cases),
-    held: drizzleHeldEventStore(o.database, clock),
+    topics: [OPS_COMMAND_EVENTS_TOPIC, ...(cases ? [CS_CASES_REQUESTED_TOPIC] : []), ...(withdrawn ? [ACCOUNTS_WITHDRAWN_TOPIC] : [])],
+    handler: new OpsTopicsHandler(new OpsCommandEventsHandler(o.handler, clock), cases, withdrawn),
+    held: pidFreeHeldEvents(drizzleHeldEventStore(o.database, clock)),
     registry: o.registry,
     logger: o.logger,
     startAt: o.startAt,

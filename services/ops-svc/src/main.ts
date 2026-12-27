@@ -764,10 +764,12 @@ try {
       handler: commandEvents,
       // CS 처리함 건 요청(support.cases-requested): 내부 HTTP와 같은 처리기(ADR-0364 결정 4)
       cases: service.app.get(ReceiveCaseRequested),
+      // 탈퇴한 계정의 예매 제한 기록은 탈퇴한 날부터 3년 뒤 지운다(ADR-0627)
+      withdrawn: new FraudRetention(database, systemClock),
       ...(erasureCopies ? { erasureCopies } : {}),
       logger: service.logger,
     });
-    consumers.started.catch((err: unknown) => service.logger.error({ err }, 'ops.command-events·support.cases-requested 소비자 시작 실패'));
+    consumers.started.catch((err: unknown) => service.logger.error({ err }, 'ops.command-events·support.cases-requested·identity.accounts-withdrawn 소비자 시작 실패'));
   }
 } catch (err) {
   // 설정 오류는 시작 실패다(조용히 사건을 잃지 않는다)

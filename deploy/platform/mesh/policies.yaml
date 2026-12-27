@@ -59,6 +59,7 @@ spec:
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-partner-9b6ecb24
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-staff-1721d720
               - cluster.local/ns/core/sa/identity-svc
+              - cluster.local/ns/platform/sa/inv-partition-purge
               - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/payment-svc
               - cluster.local/ns/purchase/sa/payment-svc-outbox-relay

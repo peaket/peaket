@@ -1,13 +1,14 @@
 // 파기 작업 inv-partition-purge의 진입점(docs/features/forensic-replay.md §6.7.1, ADR-0173 결정 7, ADR-0555, ST-T24).
 // 하루 한 번 CronJob(deploy/jobs/inv-partition-purge.yaml)이 ops-svc 이미지 안의 이 파일을 띄운다. 적재 작업자의 설정(Kafka 등)은 받지 않는다.
 // 회차마다 ops DB에 파기 기록을 적고(역할 ops_purge_writer, 넣기만) 네 표의 파티션을 지운 뒤, 남은 것이 있는지 다시 본다.
-// 끝 코드: 0 성공(지울 것 없음 포함), 2 설정 오류, 3 지우지 못했거나, 지운 뒤에도 남은 회차가 있거나, 지표를 보내지 못함.
+// 지우기 전에 core-svc의 지금 공연일로 기한을 맞추고, 공연일을 확인하지 못한 회차는 지우지 않는다(ADR-0627).
+// 끝 코드: 0 성공(지울 것 없음 포함), 2 설정 오류, 3 공연일을 확인하지 못한 회차가 있거나, 지우지 못했거나, 지운 뒤에도 남은 회차가 있거나, 지표를 보내지 못함.
 // ClickHouse 백업을 되살려도 기한(retain_until)은 행에 있으므로 다음 날 이 작업이 다시 지운다. 그래서 다시 지우기 목록(ERASURE_TARGETS)에는 넣지 않는다.
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createDatabase, createExternalHttpClient, createPlatformLogger, type Database, systemClock } from '@peaket/platform';
+import { createDatabase, createExternalHttpClient, createPlatformLogger, type Database, type ExternalHttpClient, systemClock } from '@peaket/platform';
 import { ClickHouseHttp } from './clickhouse.js';
-import { type DuePartition, partitionsToPurge, type PurgeExec, purgeExpired, type PurgeLogLine, type PurgeReader } from './purge.js';
+import { type DuePartition, followPerformanceDates, partitionsToPurge, type PerformanceDateOf, type PurgeExec, purgeExpired, type PurgeLogLine, type PurgeReader } from './purge.js';
 import { INV_TABLES, type InvTable } from './records.js';
 
 type Env = Record<string, string | undefined>;
@@ -19,9 +20,11 @@ export interface PurgeConfig {
   password: string;
   opsDatabaseUrl?: string;
   pushgatewayUrl?: string;
+  coreUrl?: string;
+  internalToken?: string;
 }
 
-/** 필수 값이 없으면 던진다. 파기 기록 없이 지우는 것은 local·ci만 된다 */
+/** 필수 값이 없으면 던진다. 파기 기록이나 공연일 확인 없이 지우는 것은 local·ci만 된다 */
 export function loadPurgeConfig(env: Env): PurgeConfig {
   const clickhouseUrl = env.PEAKET_INV_PURGE_CLICKHOUSE_URL || env.PEAKET_INV_CLICKHOUSE_URL;
   const local = env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci';
@@ -31,6 +34,8 @@ export function loadPurgeConfig(env: Env): PurgeConfig {
     ...(local || env.PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD ? [] : ['PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD']),
     ...(local || env.PEAKET_INV_PURGE_OPS_DATABASE_URL ? [] : ['PEAKET_INV_PURGE_OPS_DATABASE_URL']),
     ...(local || env.PEAKET_PUSHGATEWAY_URL ? [] : ['PEAKET_PUSHGATEWAY_URL']),
+    ...(local || env.PEAKET_CORE_HTTP_URL ? [] : ['PEAKET_CORE_HTTP_URL']),
+    ...(local || env.PEAKET_INTERNAL_TOKEN ? [] : ['PEAKET_INTERNAL_TOKEN']),
   ];
   if (missing.length > 0) throw new Error(`inv-partition-purge 설정이 비었다: ${missing.join(', ')}`);
   return {
@@ -40,6 +45,27 @@ export function loadPurgeConfig(env: Env): PurgeConfig {
     password: env.PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD ?? '',
     ...(env.PEAKET_INV_PURGE_OPS_DATABASE_URL ? { opsDatabaseUrl: env.PEAKET_INV_PURGE_OPS_DATABASE_URL } : {}),
     ...(env.PEAKET_PUSHGATEWAY_URL ? { pushgatewayUrl: env.PEAKET_PUSHGATEWAY_URL } : {}),
+    ...(env.PEAKET_CORE_HTTP_URL ? { coreUrl: env.PEAKET_CORE_HTTP_URL } : {}),
+    ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}),
+  };
+}
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+
+/** core-svc 판매 설정의 공연 시작 시각을 한국 날짜로 읽는다. 404는 core-svc가 모르는 회차다 */
+export function corePerformanceDates(client: Pick<ExternalHttpClient, 'request'>, internalToken?: string): PerformanceDateOf {
+  return async (eventId) => {
+    const res = await client.request({
+      method: 'GET',
+      path: '/internal/v1/events/{eventId}/sale-config',
+      params: { eventId },
+      headers: internalToken ? { 'x-peaket-internal-token': internalToken } : {},
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`core-svc가 ${res.status}로 답했다`);
+    const { startsAtMs } = (await res.json()) as { startsAtMs?: unknown };
+    if (typeof startsAtMs !== 'number' || !Number.isFinite(startsAtMs)) throw new Error('core-svc 답에 공연 시작 시각이 없다');
+    return new Date(startsAtMs + KST_OFFSET_MS).toISOString().slice(0, 10);
   };
 }
 
@@ -72,20 +98,34 @@ export async function recordPartition(database: Database, d: DuePartition, nowMs
   }
 }
 
-/** 한 번 돈다. left는 지운 뒤에도 기한이 지난 채 남은 회차 수, overdue는 표마다의 수다 */
-export async function runPurge(o: { clickhouse: PurgeReader & PurgeExec; database?: Database; now: () => number; log: (line: PurgeLogLine) => void }): Promise<{ events: number; failed: number; left: number; overdue: Record<InvTable, number> }> {
+export interface PurgeRun {
+  events: number;
+  failed: number;
+  /** 지운 뒤에도 기한이 지난 채 남은 회차 수 */
+  left: number;
+  /** 바뀐 공연일로 기한을 고친 회차 수 */
+  moved: number;
+  /** 공연일을 확인하지 못해 지우지 않은 회차 수 */
+  undated: number;
+  /** 표마다 남은 회차 수 */
+  overdue: Record<InvTable, number>;
+}
+
+/** 한 번 돈다. dateOf가 없으면(local·ci) 행의 기한만 본다 */
+export async function runPurge(o: { clickhouse: PurgeReader & PurgeExec; database?: Database; dateOf?: PerformanceDateOf; now: () => number; log: (line: PurgeLogLine) => void }): Promise<PurgeRun> {
   const now = o.now();
   const { database } = o;
-  const results = await purgeExpired({ clickhouse: o.clickhouse, now, log: o.log, ...(database ? { record: (d: DuePartition) => recordPartition(database, d, now) } : {}) });
+  const { moved, undated } = o.dateOf ? await followPerformanceDates({ clickhouse: o.clickhouse, dateOf: o.dateOf }) : { moved: [], undated: new Set<string>() };
+  const results = await purgeExpired({ clickhouse: o.clickhouse, now, log: o.log, undated, ...(database ? { record: (d: DuePartition) => recordPartition(database, d, now) } : {}) });
   const left = await partitionsToPurge(o.clickhouse, now);
   const overdue = Object.fromEntries(INV_TABLES.map((t) => [t, left.filter((d) => (d.counts[t] ?? 0) > 0).length])) as Record<InvTable, number>;
-  return { events: results.length, failed: results.filter((r) => r.result === 'FAILED').length, left: left.length, overdue };
+  return { events: results.length, failed: results.filter((r) => r.result === 'FAILED').length, left: left.length, moved: moved.length, undated: undated.size, overdue };
 }
 
 /** 경보가 읽는 지표(docs/observability.md §5). 마지막 성공 시각은 성공했을 때만 넣고, 넣지 않으면 앞 값이 남는다(POST) */
-export function purgeMetrics(r: { failed: number; left: number; overdue: Record<InvTable, number> }, nowMs: number): string {
+export function purgeMetrics(r: { failed: number; left: number; undated: number; overdue: Record<InvTable, number> }, nowMs: number): string {
   const lines = ['# TYPE inv_partition_overdue gauge', ...INV_TABLES.map((t) => `inv_partition_overdue{table="${t}"} ${r.overdue[t]}`)];
-  if (r.failed === 0 && r.left === 0) lines.push('# TYPE inv_partition_purge_last_success_timestamp_seconds gauge', `inv_partition_purge_last_success_timestamp_seconds ${Math.floor(nowMs / 1000)}`);
+  if (r.failed === 0 && r.left === 0 && r.undated === 0) lines.push('# TYPE inv_partition_purge_last_success_timestamp_seconds gauge', `inv_partition_purge_last_success_timestamp_seconds ${Math.floor(nowMs / 1000)}`);
   return `${lines.join('\n')}\n`;
 }
 
@@ -101,14 +141,15 @@ export async function purgeMain(env: Env): Promise<number> {
   const database = c.opsDatabaseUrl ? createDatabase({ url: c.opsDatabaseUrl, applicationName: 'inv-partition-purge', max: 1 }) : undefined;
   try {
     const clickhouse = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.user, password: c.password });
-    const r = await runPurge({ clickhouse, ...(database ? { database } : {}), now: () => systemClock.now(), log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`) });
+    const dateOf = c.coreUrl ? corePerformanceDates(createExternalHttpClient({ provider: 'core-svc', baseUrl: c.coreUrl, timeoutCapMs: 5_000 }), c.internalToken) : undefined;
+    const r = await runPurge({ clickhouse, ...(database ? { database } : {}), ...(dateOf ? { dateOf } : {}), now: () => systemClock.now(), log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`) });
     logger.info({ kind: 'inv-purge', ...r }, '조사 저장소 보존 파기 끝');
     if (c.pushgatewayUrl) {
       const gateway = createExternalHttpClient({ provider: 'pushgateway', baseUrl: c.pushgatewayUrl, timeoutCapMs: 10_000 });
       const res = await gateway.request({ method: 'POST', path: '/metrics/job/inv-partition-purge', headers: { 'content-type': 'text/plain; version=0.0.4' }, body: purgeMetrics(r, systemClock.now()) });
       if (!res.ok) throw new Error(`Pushgateway가 ${res.status}로 답했다`);
     }
-    return r.failed > 0 || r.left > 0 ? 3 : 0;
+    return r.failed > 0 || r.left > 0 || r.undated > 0 ? 3 : 0;
   } catch (err) {
     logger.error({ err }, '조사 저장소 보존 파기가 실패했다');
     return 3;

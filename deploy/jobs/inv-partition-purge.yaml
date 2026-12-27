@@ -1,8 +1,9 @@
 # 조사 저장소(ClickHouse inv, 원문 IP가 있다)의 보존 끝 파기 CronJob(docs/features/forensic-replay.md §6.7.1, ADR-0173 결정 7, ST-T24). 켜는 차례는 deploy/jobs/README.md 'inv-partition-purge'.
 # 공연일 + 30일이 지난 회차의 파티션을 네 표에서 지운다. ops-svc 이미지에 함께 구운 /opt/inv-ingest의 dist/purge-job.js를 부른다.
+# 지우기 전에 core-svc에서 지금 공연일을 읽어 기한을 맞춘다. 공연일을 확인하지 못한 회차는 지우지 않는다(ADR-0627).
 # 조사 모듈(inv_reader)과 다른 자격을 쓴다: ClickHouse는 inv_purger, ops DB는 파기 기록 넣기만 되는 ops_purge_writer다.
 ---
-# ClickHouse 비밀번호(inv_purger)와 ops DB 주소. ops DB의 로그인 역할은 ops_purge_writer_login(ops 0091)이고 작업이 ops_purge_writer로 바꿔 파기 기록을 넣기만 한다.
+# ClickHouse 비밀번호(inv_purger), 내부 호출 토큰(core-svc의 PEAKET_INTERNAL_TOKEN과 같은 값), ops DB 주소. ops DB의 로그인 역할은 ops_purge_writer_login(ops 0091)이고 작업이 ops_purge_writer로 바꿔 파기 기록을 넣기만 한다.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -26,6 +27,19 @@ spec:
     - secretKey: PEAKET_INV_PURGE_OPS_DATABASE_URL
       remoteRef:
         key: peaket/inv-partition-purge/ops-database-url
+    - secretKey: PEAKET_INTERNAL_TOKEN
+      remoteRef:
+        key: peaket/inv-partition-purge/internal-token
+---
+# Kubernetes API를 쓰지 않는다. 메시 허용 정책은 주체 cluster.local/ns/platform/sa/inv-partition-purge다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inv-partition-purge
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: inv-partition-purge
+    app.kubernetes.io/part-of: peaket
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -44,7 +58,7 @@ spec:
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
-  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, 비밀 값 둘, platform → ClickHouse·ops DB·Pushgateway 네트워크 허용이 준비되면 푼다(README)
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, 비밀 값 셋, platform → ClickHouse·core-svc·ops DB·Pushgateway 네트워크 허용이 준비되면 푼다(README)
   suspend: true
   jobTemplate:
     spec:
@@ -58,6 +72,7 @@ spec:
             app.kubernetes.io/part-of: peaket
         spec:
           restartPolicy: Never
+          serviceAccountName: inv-partition-purge
           automountServiceAccountToken: false
           priorityClassName: peaket-control
           nodeSelector:
@@ -90,6 +105,13 @@ spec:
                 - { name: NODE_EXTRA_CA_CERTS, value: /etc/peaket/store-ca/ca.crt }
                 - { name: PEAKET_INV_PURGE_CLICKHOUSE_USER, value: inv_purger }
                 - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
+                - { name: PEAKET_CORE_HTTP_URL, value: "http://core-svc.core.svc.cluster.local:8080" }
+                - name: PEAKET_INTERNAL_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: inv-partition-purge-secrets
+                      key: PEAKET_INTERNAL_TOKEN
+                      optional: false
                 - name: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
                   valueFrom:
                     secretKeyRef:

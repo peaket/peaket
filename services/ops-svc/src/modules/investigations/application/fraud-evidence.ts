@@ -57,6 +57,9 @@ import { asBareProblem, bareProblem } from './bare-problem.js';
 import { allItems, readAll, withCursorProblem } from './list-pages.js';
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+/** 한 바퀴에 회차마다 지우는 외부 게시물 수 [가정]. 남은 것은 다음 바퀴가 지운다 */
+const POST_DISPOSE_BATCH = 500;
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 const invalidCursor = () => bareProblem('invalid-cursor', 400, '커서가 올바르지 않습니다');
 /** 회차의 외부 게시물 전부(최신순). 증거·내보내기에서 일부가 조용히 빠지지 않게 끝까지 읽는다 */
@@ -850,25 +853,30 @@ export class ExternalPosts {
     return true;
   }
 
+  /** 공연일 + 30일이 지난 회차의 쓰이지 않은 수집본을 캡처와 행까지 지운다(docs/data.md §6). 지운 수를 돌려준다 */
   async disposeDue(nowMs: number): Promise<number> {
-    const rows = await this.d.store.listUnusedPostsForDisposal(nowMs, 1000);
     let n = 0;
-    for (const post of rows) {
-      if (post.matchedTicketIds.length > 0) continue;
+    for (const eventId of await this.d.store.listPostEvents()) {
       // 회차 하나를 읽지 못해도 나머지는 본다(다음 정비에 다시 본다)
-      const event = await this.d.eventInfo.get(post.eventId).catch(() => null);
-      // 사건에 쓰이지 않은 캡처는 공연 뒤 30일이 지나야 지운다. 그동안은 수사·분쟁에 쓸 수 있다.
+      const event = await this.d.eventInfo.get(eventId).catch(() => null);
       if (!event || nowMs < event.showAtMs + 30 * DAY) continue;
-      try {
-        if (this.d.disposer?.disposeCapture) await this.d.disposer.disposeCapture(`captures/${post.postId}/`);
-        else if (this.d.disposer) await this.d.disposer.dispose(`captures/${post.postId}/`);
-        else await this.d.captures.dispose(`captures/${post.postId}/`);
-        n += 1;
-      } catch {
-        await this.d.alerts.raise({ eventId: post.eventId, version: 1, severity: 'SEV2', kind: 'EXTERNAL_POST_DISPOSE_FAILED' });
+      for (const post of await this.d.store.listDisposablePosts(eventId, POST_DISPOSE_BATCH)) {
+        try {
+          // 캡처를 먼저 지운다. 거꾸로면 캡처 지우기가 실패했을 때 어느 파일인지 아는 행이 이미 없다
+          await this.#disposeCapture(`captures/${post.postId}/`);
+          if (await this.d.store.erasePost(post.postId, nowMs)) n += 1;
+        } catch {
+          await this.d.alerts.raise({ eventId, version: 1, severity: 'SEV2', kind: 'EXTERNAL_POST_DISPOSE_FAILED' });
+        }
       }
     }
     return n;
+  }
+
+  async #disposeCapture(prefix: string): Promise<void> {
+    if (this.d.disposer?.disposeCapture) await this.d.disposer.disposeCapture(prefix);
+    else if (this.d.disposer) await this.d.disposer.dispose(prefix);
+    else await this.d.captures.dispose(prefix);
   }
 
   async postSeatTicketIds(eventId: string): Promise<readonly string[]> {
@@ -924,6 +932,13 @@ export function startEvidenceSweep(o: { evidence: EvidenceBundles; posts: Extern
     await o.evidence.verifyDue(now);
     verifiedAtMs = now;
   };
+  // 게시물 파기는 회차마다 core-svc에 공연일을 묻는다. 기한이 날 단위라 한 시간에 한 번이면 된다
+  let postsDisposedAtMs: number | undefined;
+  const disposePostsHourly = async (now: number): Promise<void> => {
+    if (postsDisposedAtMs !== undefined && now - postsDisposedAtMs < HOUR) return;
+    await o.posts.disposeDue(now);
+    postsDisposedAtMs = now;
+  };
   async function tick(): Promise<void> {
     const now = o.now?.() ?? Date.now();
     const steps: (() => Promise<unknown>)[] = [
@@ -931,7 +946,7 @@ export function startEvidenceSweep(o: { evidence: EvidenceBundles; posts: Extern
       () => verifyDaily(now),
       () => o.evidence.disposeDue(now),
       () => o.posts.scanDue(now),
-      () => o.posts.disposeDue(now),
+      () => disposePostsHourly(now),
     ];
     for (const step of steps) {
       try {

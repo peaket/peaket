@@ -228,6 +228,7 @@ workloads:
             - cluster:trade-control
             - topic:audit.data-accessed
             - topic:audit.data-erased
+            - topic:identity.accounts-withdrawn
             - topic:ops.command-events
             - topic:support.cases-requested
             - group:peaket.ops-svc.<env>
@@ -250,6 +251,7 @@ workloads:
     readTopics:
       - audit.data-accessed
       - audit.data-erased
+      - identity.accounts-withdrawn
       - ops.command-events
       - support.cases-requested
       - control.settings

@@ -2,7 +2,7 @@
 // 묶음+첫 관리 연속성 행, 내보내기+EXPORTED 행은 같은 트랜잭션에 쓴다.
 // 같은 입력이 다시 오면 idempotency_record에 적힌 처음 결과를 돌려주고, 관리 연속성 행은 묶음마다 해시 사슬로 이어 붙인다.
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
+import { eraseAndRecord, IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import type {
   CustodyRecord,
   EvidenceBundleRecord,
@@ -305,13 +305,39 @@ export class DrizzleFraudEvidenceStore implements FraudEvidenceStore {
     return rows.map(postOf);
   }
 
-  /**
-   * 파기할 외부 게시물: beforeMs보다 먼저 만들었고, 위협으로 판정됐거나 아무 좌석과도 잇지 못한 것.
-   * 목록은 오래된 것부터 limit개만 읽고 그 안에서 거르므로, 파기 대상이 그 뒤에 있으면 이번에는 보지 못한다.
-   */
-  async listUnusedPostsForDisposal(beforeMs: number, limit: number): Promise<ExternalPostRecord[]> {
-    const rows = await this.db.db.select().from(externalPost).orderBy(asc(externalPost.createdAt)).limit(limit);
-    return rows.map(postOf).filter((p) => p.createdAtMs < beforeMs && (p.scanStatus === 'THREAT' || p.matchedTicketIds.length === 0));
+  async listPostEvents(): Promise<string[]> {
+    const rows = await this.db.db.selectDistinct({ eventId: externalPost.eventId }).from(externalPost).orderBy(asc(externalPost.eventId));
+    return rows.map((r) => r.eventId);
+  }
+
+  async listDisposablePosts(eventId: string, limit: number): Promise<ExternalPostRecord[]> {
+    // 게시물이 쓰인 사건은 등록할 때 남긴 POST_MATCHED 이력으로 안다. 그 사건이 끝났고 증거 묶음도 모두 파기됐을 때만 지운다.
+    // 조치한 사건은 증거 묶음을 꼭 만들므로, 묶음이 없으면 아직 만들지 못한 것이라 남긴다.
+    const heldByCase = sql`exists (
+      select 1 from fraud_case c join fraud_case_event e on e.case_id = c.id and e.kind = 'POST_MATCHED'
+      where c.event_id = ${externalPost.eventId} and e.detail ->> 'postId' = ${externalPost.id}::text
+        and (c.status not in ('ACTIONED', 'CLEARED', 'REVERSED')
+          or exists (select 1 from evidence_bundle b where b.case_id = c.id and b.status <> 'DISPOSED')
+          or (c.status <> 'CLEARED' and not exists (select 1 from evidence_bundle b where b.case_id = c.id))))`;
+    // 증거 묶음은 봉인할 때 그 회차의 게시물을 모두 옮겨 담는다. 봉인 전에 지우면 묶음에서 빠진다
+    const beingBundled = sql`exists (select 1 from evidence_bundle b where b.event_id = ${externalPost.eventId} and b.status = 'BUILDING')`;
+    const rows = await this.db.db
+      .select()
+      .from(externalPost)
+      .where(and(eq(externalPost.eventId, eventId), sql`not ${heldByCase}`, sql`not ${beingBundled}`))
+      .orderBy(asc(externalPost.createdAt), asc(externalPost.id))
+      .limit(limit);
+    return rows.map(postOf);
+  }
+
+  async erasePost(postId: string, nowMs: number): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // 파드 둘이 함께 지워도 파기 기록은 하나만 남게 행을 잠그고 있는지 본다
+      const found = await tx.select({ id: externalPost.id }).from(externalPost).where(eq(externalPost.id, postId)).for('update');
+      if (found.length === 0) return false;
+      await eraseAndRecord(tx, systemClock, { service: 'ops-svc', target: 'external-post', basis: 'RETENTION_EXPIRED', refs: [postId], erasedAt: nowMs });
+      return true;
+    });
   }
 
   async #insertBundle(tx: DbTransaction, b: EvidenceBundleRecord): Promise<void> {

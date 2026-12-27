@@ -97,6 +97,12 @@ spec:
               app.kubernetes.io/component: service
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inv-partition-purge
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: core
           podSelector:
             matchLabels:

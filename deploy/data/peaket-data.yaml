@@ -413,12 +413,12 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
-            resources: [cluster:trade-control, topic:audit.data-accessed, topic:audit.data-erased, topic:ops.command-events, topic:support.cases-requested, group:peaket.ops-svc.<env>, group:peaket.ops-svc-data-access.<env>, group:peaket.ops-svc-data-erasure.<env>]
+            resources: [cluster:trade-control, topic:audit.data-accessed, topic:audit.data-erased, topic:identity.accounts-withdrawn, topic:ops.command-events, topic:support.cases-requested, group:peaket.ops-svc.<env>, group:peaket.ops-svc-data-access.<env>, group:peaket.ops-svc-data-erasure.<env>]
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:ops-svc-<pod>.control.settings, group:ops-svc-<pod>.control.sessions-terminated]
       sessionName: ops-svc-<env>
       writeTopics: []
-      readTopics: [audit.data-accessed, audit.data-erased, ops.command-events, support.cases-requested, control.settings, control.sessions-terminated]
+      readTopics: [audit.data-accessed, audit.data-erased, identity.accounts-withdrawn, ops.command-events, support.cases-requested, control.settings, control.sessions-terminated]
       consumerGroups: [peaket.ops-svc-data-access.<env>, peaket.ops-svc-data-erasure.<env>, peaket.ops-svc.<env>, ops-svc-<pod>.control.settings, ops-svc-<pod>.control.sessions-terminated]
     - name: trust-svc
       kind: api

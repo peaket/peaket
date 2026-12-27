@@ -242,7 +242,13 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
   const count = () => n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${dropId}'`);
   await runPurge({ clickhouse: purger, now: () => later - 1, log: () => undefined });
   expect(await count()).toBe(1);
-  const done = await runPurge({ clickhouse: purger, now: () => later, log: () => undefined });
+  // 연기된 회차는 같은 자격으로 기한을 고쳐 남긴다(ADR-0627). 다시 앞당기면 그 기한에 지운다
+  const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const other = async (id: string, date: string) => (id === dropId ? date : null);
+  const postponed = await runPurge({ clickhouse: purger, dateOf: (id) => other(id, dayOf(later)), now: () => later, log: () => undefined });
+  expect(postponed).toMatchObject({ moved: 1, undated: 0 });
+  expect(await count()).toBe(1);
+  const done = await runPurge({ clickhouse: purger, dateOf: (id) => other(id, dayOf(later - 60 * 86_400_000)), now: () => later, log: () => undefined });
   expect(done).toMatchObject({ failed: 0, left: 0 });
   expect(done.events).toBeGreaterThan(0);
   expect(await count()).toBe(0);

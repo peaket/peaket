@@ -200,6 +200,19 @@ describe('예매 제한 3년', () => {
     expect(await recorded('booking-restriction')).toEqual([]);
   });
 
+  test('V-T32 ㉝-4 탈퇴한 계정의 제한은 끝난 날이 아니라 탈퇴한 날부터 3년 뒤 지우고, 처음 적은 탈퇴 시각을 지킨다', async () => {
+    const [left, stays] = [randomUUID(), randomUUID()];
+    const gone = await restriction({ account_id: left, ends_at: threeYearsAgo(30) });
+    const kept = await restriction({ account_id: stays, ends_at: threeYearsAgo(30) });
+    const marker = new FraudRetention(app, clock);
+    await marker.markWithdrawn(left, threeYearsAgo());
+    await marker.markWithdrawn(left, new Date(NOW));
+    await marker.markWithdrawn(stays, threeYearsAgo(1));
+    await run('booking-restriction-retention');
+    expect(await ids('booking_restriction')).toEqual([kept]);
+    expect(await recorded('booking-restriction')).toEqual([gone]);
+  });
+
   test('V-T32 ⑳ 만료는 끝난 날, 일찍 푼 제한은 푼 날부터 3년이 지난 당일에 지우고, 남은 제한이 없는 계정만 보낼 사본도 지운다', async () => {
     const [gone, stays] = [randomUUID(), randomUUID()];
     const expired = await restriction({ account_id: gone, status: 'ACTIVE', version: 1 });

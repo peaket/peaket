@@ -223,8 +223,16 @@ class EvidenceStoreFake {
   async listPendingScans() {
     return [...this.posts.values()].filter((p) => p.scanStatus === 'PENDING');
   }
-  async listUnusedPostsForDisposal(beforeMs: number) {
-    return [...this.posts.values()].filter((p) => p.createdAtMs < beforeMs && (p.scanStatus === 'THREAT' || p.matchedTicketIds.length === 0));
+  /** 사건이나 봉인 전 증거 묶음이 붙들고 있는 게시물. 붙드는 조건의 SQL은 test-int/external-post-retention.int.test.ts가 본다 */
+  heldPosts = new Set<string>();
+  async listPostEvents() {
+    return [...new Set([...this.posts.values()].map((p) => p.eventId))];
+  }
+  async listDisposablePosts(eventId: string, limit: number) {
+    return [...this.posts.values()].filter((p) => p.eventId === eventId && !this.heldPosts.has(p.postId)).slice(0, limit);
+  }
+  async erasePost(postId: string) {
+    return this.posts.delete(postId);
   }
   async findByIdempotent(idem: any) {
     const key = `${idem.accountRef}:${idem.operation}:${idem.key}`;
@@ -1587,7 +1595,7 @@ describe('F-04-14 HTTP', () => {
     expect(b.files.map((f: any) => f.name)).toEqual(expect.arrayContaining([`posts/${json(post).postId}/original.png`, `posts/${json(post).postId}.json`]));
   });
 
-  test('IR-04 외부 게시물 파기는 공연일 + 30일이고 매칭된 게시물은 지우지 않는다', async () => {
+  test('IR-04 FX-T19 ⑳ 외부 게시물은 공연일 + 30일에 캡처와 행을 함께 지우고, 사건이 붙든 것은 남기며, 좌석이 맞았어도 사건에 쓰이지 않았으면 지운다', async () => {
     const who = investigator();
     for (const [id] of evidenceStore.posts) evidenceStore.posts.delete(id);
     const png = makePng({ width: 2, height: 2 });
@@ -1596,16 +1604,40 @@ describe('F-04-14 HTTP', () => {
     const matched = await send('POST', '/v1/ops/external-posts', who, { idem: randomUUID(), multipart: multipart({ fields: { eventId: EVENT_DISPOSE, url: 'https://example.com/post/dispose-2', capturedAt: iso(NOW), source: 'MANUAL', claimedSeats: 'B구역 2열 2번' }, files: [{ field: 'capture', name: 'capture.png', type: 'image/png', bytes: png }] }) });
     expect(unmatched.statusCode).toBe(201);
     expect(matched.statusCode).toBe(201);
+    evidenceStore.heldPosts.add(json(matched).postId);
     scanner.results = ['CLEAN', 'CLEAN'];
     await external().scanDue(clock.now());
     clock.advance(SHOW + 30 * DAY - HOUR - clock.now());
     expect(await external().disposeDue(clock.now())).toBe(0);
     clock.advance(HOUR);
     expect(await external().disposeDue(clock.now())).toBe(1);
+    expect([...evidenceStore.posts.keys()]).toEqual([json(matched).postId]);
     expect(captures.evidence.has(`captures/${json(unmatched).postId}/original.png`)).toBe(false);
     expect(captures.evidence.has(`captures/${json(matched).postId}/original.png`)).toBe(true);
     expect(disposer.captureCalls).toContain(`captures/${json(unmatched).postId}/`);
     expect(captures.disposeCalls).toHaveLength(0);
+    // 사건이 끝나 놓아주면 다음 바퀴가 지우고, 지운 것은 다시 보지 않는다
+    evidenceStore.heldPosts.clear();
+    expect(await external().disposeDue(clock.now())).toBe(1);
+    const calls = disposer.captureCalls.length;
+    expect(await external().disposeDue(clock.now())).toBe(0);
+    expect(disposer.captureCalls).toHaveLength(calls);
+  });
+
+  test('FX-T19 ㉑ 캡처를 지우지 못하면 SEV2로 알리고 행을 남겨 다음 바퀴에 다시 지운다', async () => {
+    const who = investigator();
+    evidenceStore.posts.clear();
+    const post = await send('POST', '/v1/ops/external-posts', who, { idem: randomUUID(), multipart: multipart({ fields: { eventId: EVENT_DISPOSE, url: 'https://example.com/post/dispose-fail', capturedAt: iso(NOW), source: 'MANUAL' }, files: [{ field: 'capture', name: 'capture.png', type: 'image/png', bytes: makePng({ width: 2, height: 2 }) }] }) });
+    expect(post.statusCode).toBe(201);
+    clock.advance(SHOW + 30 * DAY - clock.now());
+    alerts.length = 0;
+    const fail = vi.spyOn(disposer, 'disposeCapture').mockRejectedValueOnce(new Error('S3 503'));
+    expect(await external().disposeDue(clock.now())).toBe(0);
+    fail.mockRestore();
+    expect(alerts.map((a) => [a.severity, a.kind])).toEqual([['SEV2', 'EXTERNAL_POST_DISPOSE_FAILED']]);
+    expect(evidenceStore.posts.has(json(post).postId)).toBe(true);
+    expect(await external().disposeDue(clock.now())).toBe(1);
+    expect(evidenceStore.posts.size).toBe(0);
   });
 
   test('IR-06 묶음 갱신과 관리 연속성 추가는 한 단위라 실패하면 둘 다 남지 않는다', async () => {

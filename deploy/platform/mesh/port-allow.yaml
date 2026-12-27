@@ -109,6 +109,10 @@ callers:
   alert-hygiene-report:
     principal: cluster.local/ns/platform/sa/alert-hygiene-report
     meshless: { namespace: platform, podLabels: { app.kubernetes.io/name: alert-hygiene-report } }
+  # 조사 저장소 파기 CronJob(deploy/jobs/inv-partition-purge.yaml, ADR-0627). core-svc 판매 설정에서 지금 공연일만 읽는다
+  inv-partition-purge:
+    principal: cluster.local/ns/platform/sa/inv-partition-purge
+    meshless: { namespace: platform, podLabels: { app.kubernetes.io/name: inv-partition-purge } }
   # 분석 마감 실행기 CronJob(deploy/jobs-data/close-runner.yaml, ADR-0526 결정 15). ops-svc 가명정보 처리 기록 경로만 부른다
   close-runner:
     principal: cluster.local/ns/data/sa/close-runner
@@ -149,7 +153,8 @@ workloads:
       # 감사 체크포인트 게시 작업(ops-svc 이미지)은 끝난 회차 목록 GET /internal/v1/events/onsale-closed를 읽는다(BAT-360, 감독 결정 2026-11-22, ADR-0348 결정 9. 같은 쌍이라 규칙은 그대로)
       # identity-svc는 파트너 현장 스태프 초대의 회차 소유 확인에 판매 설정 사본을 읽는다(BAT-450B, ADR-0353. ADR-0285 결정 9 표 보충)
       # 릴레이 둘(ADR-0560): payment-svc 릴레이는 일일 대사의 온세일 일정, purchase-svc 릴레이는 판매 설정 사본·온세일 일정·입장 기록 마감 시각을 읽는다
-      rest: { port: 8080, callers: [identity-svc, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
+      # inv-partition-purge는 조사 기록의 기한을 맞추려고 공연 시작 시각을 읽는다(GET /internal/v1/events/{eventId}/sale-config, ADR-0627)
+      rest: { port: 8080, callers: [identity-svc, inv-partition-purge, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
       grpc:
         port: 50051
         services:

@@ -66,6 +66,26 @@ describe('F-04-14 구현 리뷰 정비·조립', () => {
     expect(verifiedAt.map((t) => t - start)).toEqual([0, 60_000, 60_000 + DAY]);
   });
 
+  test('FX-T19 ㉔ 게시물 파기는 바퀴마다가 아니라 한 시간에 한 번이다', async () => {
+    const HOUR = 3_600_000;
+    let now = Date.parse('2026-12-24T00:00:00.000Z');
+    const start = now;
+    const disposedAt: number[] = [];
+    const idle = async () => 0;
+    const sweep = ev.startEvidenceSweep({
+      evidence: { buildDue: idle, disposeDue: idle, verifyDue: idle },
+      posts: { scanDue: idle, disposeDue: async (at: number) => void disposedAt.push(at - start) },
+      intervalMs: HOUR,
+      now: () => now,
+    });
+    for (const step of [0, 60_000, HOUR - 60_000 - 1, 1]) {
+      now += step;
+      await sweep.tick();
+    }
+    sweep.stop();
+    expect(disposedAt).toEqual([0, HOUR]);
+  });
+
   test('IR-24 회차 정보·신고 건 원천이 붙지 않았으면 없는 회차(404)나 틀린 신고(422)가 아니라 503이다', async () => {
     for (const call of [() => new ev.UnavailableFraudEventInfo().get(), () => new ev.UnavailableFraudInquiries().publicPost()]) {
       await expect(call()).rejects.toMatchObject({ status: 503 });

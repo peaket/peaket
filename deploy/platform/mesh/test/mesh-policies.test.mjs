@@ -154,7 +154,7 @@ const RELAY_HTTP = [
 const RELAY_CALLERS = ['core-svc-outbox-relay', 'payment-svc-outbox-relay', 'purchase-svc-outbox-relay'];
 /** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
  * 표와 섞지 않아 INTERNAL_HTTP.length === 26 단언(MS-19)을 지킨다. */
-const REST_JOB_CALLERS = { 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
+const REST_JOB_CALLERS = { 'core-svc': ['inv-partition-purge'], 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
  * docs/api/proto/README.md:39 '부르는 쪽 확인', §3 '호출 목록'(:65-122) 첫 칸, docs/architecture.md:743·:290, docs/features/payment.md:720.
@@ -352,6 +352,8 @@ for (const g of GATEWAYS) IDENTITY[g] = { principal: `cluster.local/ns/${GW_NS}/
  * platform 네임스페이스는 앰비언트가 아니고 CronJob은 T4 전 suspend: true라 MS-15가 보는 IDENTITY에는 넣지 않는다. */
 const JOB_IDENTITY = {
   'alert-hygiene-report': { principal: 'cluster.local/ns/platform/sa/alert-hygiene-report', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'alert-hygiene-report' } },
+  // 조사 저장소 파기 CronJob(deploy/jobs/inv-partition-purge.yaml, ADR-0627)
+  'inv-partition-purge': { principal: 'cluster.local/ns/platform/sa/inv-partition-purge', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'inv-partition-purge' } },
   // 분석 마감 실행기 CronJob(deploy/jobs-data/close-runner.yaml, ADR-0526 결정 15). data는 앰비언트지만 T4 전 suspend: true다
   'close-runner': { principal: 'cluster.local/ns/data/sa/close-runner', namespace: 'data', podLabels: { 'app.kubernetes.io/name': 'close-runner' } },
 };

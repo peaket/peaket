@@ -55,6 +55,7 @@ const SERVICE_ROLE_SITES = {
   'services/identity-svc/src/modules/verification/adapters/db/drizzle-verification-store.ts': ['verification', 'verification-record'],
   'services/purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.ts': ['order-buyer', 'order-buyer-separate'],
   'services/ops-svc/src/modules/investigations/adapters/db/fraud-retention.ts': ['fraud-event-record'],
+  'services/ops-svc/src/modules/investigations/adapters/db/drizzle-fraud-evidence-store.ts': ['external-post'],
   'services/ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.ts': ['(변수)'],
 };
 

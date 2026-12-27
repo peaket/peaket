@@ -94,7 +94,7 @@
 | `control.settings` | `SettingChanged` | `<범위>:<종류>:<대상>`(압축 토픽, §5) | ops-svc | 모든 서비스의 모든 파드(파드마다 따로) |
 | `control.sessions-terminated` | `SessionTerminated` | `accountId` | identity-svc | 모든 서비스의 모든 파드(파드마다 따로, 뜰 때 15분 되감기) |
 | `identity.accounts-merged` | `AccountMerged` | `mergedAccountId` | identity-svc | 각 도메인 서비스 |
-| `identity.accounts-withdrawn` | `AccountWithdrawn` | `accountId` | identity-svc(Outbox, 계정을 탈퇴 처리하는 트랜잭션) | queue-svc(서비스 소비자 그룹, 2026-11-04 BOT-037) |
+| `identity.accounts-withdrawn` | `AccountWithdrawn` | `accountId` | identity-svc(Outbox, 계정을 탈퇴 처리하는 트랜잭션) | queue-svc(서비스 소비자 그룹, 2026-11-04 BOT-037), core-svc, ops-svc(ADR-0627) |
 | `identity.login-methods-changed` | `LoginMethodChanged` | `accountId` | identity-svc(Outbox, 로그인 수단을 잇거나 지운 트랜잭션) | core-svc notify(2026-11-04 BOT-041) |
 | `identity.new-device-logins` | `NewDeviceLogin` | `accountId` | identity-svc(Outbox, 세션을 만든 트랜잭션) | core-svc notify(2026-12-24) |
 | `identity.ad-consents-changed` | `AdConsentChanged` | `accountId` | identity-svc(Outbox, 동의 기록을 바꾼 트랜잭션) | core-svc notify(2026-12-27) |

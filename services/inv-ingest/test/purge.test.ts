@@ -55,7 +55,7 @@ describe('조사 저장소 보존', () => {
     expect(due.map((d) => d.eventId)).toEqual(['ev-old']);
     expect(due[0]!.retainUntil).toBe('2026-11-30T00:00:00.000Z');
     for (const t of INV_TABLES) {
-      expect(retainUntilUpdate(t, 'ev-moved', '2027-01-01')).toBe(`ALTER TABLE ${t} UPDATE retain_until = '2027-01-31T00:00:00.000Z' WHERE event_id = 'ev-moved'`);
+      expect(retainUntilUpdate(t, 'ev-moved', '2027-01-01')).toBe(`ALTER TABLE ${t} UPDATE retain_until = fromUnixTimestamp64Milli(toInt64(${Date.parse('2027-01-31T00:00:00.000Z')})) WHERE event_id = 'ev-moved'`);
     }
   });
 

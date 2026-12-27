@@ -37,7 +37,7 @@ GRANT SELECT ("erased_at", "refs"), UPDATE ("refs") ON "erasure_record" TO "ops_
 -- 부정 예매 사건은 함수 둘로만 지우고, 예매 제한과 보낼 사본은 기한을 보는 칸만 읽어 지운다(0091, docs/data.md §6). 지운 것은 함수로 파기 기록만 적는다.
 REVOKE ALL ON FUNCTION public.peaket_fraud_case_purgeable(uuid), public.peaket_fraud_case_due(integer), public.peaket_fraud_case_purge(uuid[]), public.peaket_erasure_record(uuid, jsonb, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.peaket_fraud_case_due(integer), public.peaket_fraud_case_purge(uuid[]), public.peaket_erasure_record(uuid, jsonb, jsonb) TO "ops_maintenance";
-GRANT SELECT ("id", "account_id", "fraud_case_id", "ends_at", "ended_at"), DELETE ON "booking_restriction" TO "ops_maintenance";
+GRANT SELECT ("id", "account_id", "fraud_case_id", "ends_at", "ended_at", "account_withdrawn_at"), DELETE ON "booking_restriction" TO "ops_maintenance";
 GRANT SELECT ("account_id", "restriction_id", "state"), DELETE ON "booking_restriction_dispatch" TO "ops_maintenance";
 GRANT SELECT ("case_id", "status") ON "evidence_bundle" TO "ops_maintenance";
 -- 증거 묶음의 내보내기 기록과 관리 연속성 기록은 앱이 넣고 읽기만 한다(0113). 지우기는 위 사건 파기 함수만 한다.

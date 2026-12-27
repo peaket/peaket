@@ -1,6 +1,6 @@
 // 부정 예매 기록의 보존 끝 파기(docs/data.md §6, FR-044, ADR-0173 결정 7, ADR-0089, ADR-0555, ops 0091).
 // - 사건: 닫힌 뒤 3년. 지울 수 있는지는 DB 함수가 정한다(증거 묶음이 남았거나 이의·승인·제한이 끝나지 않으면 남긴다)
-// - 예매 제한: 끝나거나 풀린 뒤 3년. 그 사건의 증거 묶음이 아직 남아 있으면 함께 남긴다
+// - 예매 제한: 끝나거나 풀렸거나 회원이 탈퇴한 뒤 3년(가장 이른 때부터 센다). 그 사건의 증거 묶음이 아직 남아 있으면 함께 남긴다
 // - 회차 기록: 사건에 이어지지 않은 후보 묶음과, 사건이 없는 회차의 계산·고정 기록. 공연일 + 30일(원천 보존 끝과 같은 때)
 // 앞의 둘은 릴레이의 정비 역할(ops_maintenance)이, 회차 기록은 회차 일정을 읽을 수 있는 ops-svc 프로세스(ops_app)가 지운다.
 import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type MaintenanceTask } from '@peaket/platform';
@@ -33,7 +33,7 @@ export class FraudRetention {
 
   purgeRestrictions(limit: number): Promise<number> {
     const now = new Date(this.clock.now());
-    const due = sql`(least(coalesce(r.ended_at, r.ends_at), r.ends_at) at time zone 'UTC' + interval '3 years') at time zone 'UTC' <= ${now}::timestamptz
+    const due = sql`(least(coalesce(r.ended_at, r.ends_at), r.ends_at, r.account_withdrawn_at) at time zone 'UTC' + interval '3 years') at time zone 'UTC' <= ${now}::timestamptz
       and not exists (select 1 from evidence_bundle b where b.case_id = r.fraud_case_id and b.status <> 'DISPOSED')
       and not exists (select 1 from booking_restriction_dispatch d where d.restriction_id = r.id and d.state <> 'APPLIED')`;
     return this.database.transaction(async (tx) => {
@@ -45,6 +45,11 @@ export class FraudRetention {
       if (refs.length > 0) await eraseAndRecord(tx, this.clock, { service: 'ops-svc', target: 'booking-restriction', basis: 'RETENTION_EXPIRED', refs, erasedAt: this.clock.now() }, 'function');
       return refs.length === 0 ? 0 : accounts.length;
     });
+  }
+
+  /** 탈퇴한 계정의 예매 제한 기록에 탈퇴한 때를 적는다. 같은 사건을 다시 받아도 처음 적은 때가 남는다 */
+  async markWithdrawn(accountId: string, withdrawnAt: Date): Promise<void> {
+    await this.database.db.execute(sql`update booking_restriction set account_withdrawn_at = ${withdrawnAt}::timestamptz where account_id = ${accountId}::uuid and account_withdrawn_at is null`);
   }
 
   /** 지울 기록이 남은 회차 */

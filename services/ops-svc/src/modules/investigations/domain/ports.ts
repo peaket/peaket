@@ -802,7 +802,12 @@ export interface FraudEvidenceStore {
   listPosts(q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: ExternalPostRecord[]; nextCursor: string | null }>;
   updatePost(p: ExternalPostRecord): Promise<boolean>;
   listPendingScans(limit: number): Promise<ExternalPostRecord[]>;
-  listUnusedPostsForDisposal(beforeMs: number, limit: number): Promise<ExternalPostRecord[]>;
+  /** 수집본이 남은 회차 */
+  listPostEvents(): Promise<readonly string[]>;
+  /** 그 회차의 수집본 가운데 파기해도 되는 것. 연결된 사건이 진행 중이거나 그 사건의 증거 묶음이 남아 있으면 빼고, 봉인하지 않은 증거 묶음이 있는 회차는 비운다 */
+  listDisposablePosts(eventId: string, limit: number): Promise<ExternalPostRecord[]>;
+  /** 행을 지우고 같은 트랜잭션에 파기 기록을 적는다. 이미 없으면 false */
+  erasePost(postId: string, nowMs: number): Promise<boolean>;
   findByIdempotent(idem: IdempotentWrite): Promise<IdempotentLookup>;
   /** 있으면 하루 검증이 프로세스 밖의 묶음까지 본다. 메모리 시험 저장소에는 없다. */
   listAllBundles?(limit: number): Promise<EvidenceBundleRecord[]>;

@@ -2,6 +2,7 @@
 // 파기 작업 inv-partition-purge는 retain_until이 지난 회차를 찾아 표 넷에서 그 회차 파티션을 DROP PARTITION으로 지운다.
 // TTL은 보조라 백그라운드 병합을 기다리지 않는다. 결과는 표마다 행 수와 함께 ops_event 줄(INV_PARTITION_PURGE)로 남긴다.
 // 회차마다 지우기 전에 ops DB에 파기 기록을 적는다(purge-job.ts, 역할 ops_purge_writer). 적지 못하면 그 회차는 지우지 않는다.
+// 지울 회차를 고르기 전에 core-svc의 지금 공연일로 기한을 맞춘다(ADR-0627). 연기된 회차를 처음 날짜로 지우지 않게 한다.
 import { INV_TABLES, retainUntilOf, type InvTable } from './records.js';
 
 export interface PurgeLogLine {
@@ -72,8 +73,10 @@ export async function purgeExpired(o: {
   log?: (line: PurgeLogLine) => void;
   /** 지우기 전에 부른다. 던지면 그 회차는 지우지 않고 FAILED로 남긴다(다음 날 다시 한다) */
   record?: (d: DuePartition) => Promise<void>;
+  /** 지금 공연일을 확인하지 못한 회차. 기한이 지나 보여도 지우지 않는다 */
+  undated?: ReadonlySet<string>;
 }): Promise<PurgeResult[]> {
-  const due = await partitionsToPurge(o.clickhouse, o.now);
+  const due = (await partitionsToPurge(o.clickhouse, o.now)).filter((d) => !o.undated?.has(d.eventId));
   const out: PurgeResult[] = [];
   for (const d of due) {
     const tables: PurgeResult['tables'] = [];
@@ -95,9 +98,46 @@ export async function purgeExpired(o: {
   return out;
 }
 
-/** 공연 날짜가 바뀐 회차의 retain_until을 고친다(정비 잡). 표마다 같은 값을 쓴다 */
-export function retainUntilUpdate(table: InvTable, eventId: string, performanceDate: string): string {
+/** 그 회차의 지금 공연일(YYYY-MM-DD, 한국 날짜). core-svc에 없는 회차면 null, 읽지 못하면 던진다 */
+export type PerformanceDateOf = (eventId: string) => Promise<string | null>;
+
+function retainMsOf(performanceDate: string): number {
   const retain = retainUntilOf(performanceDate);
   if (!retain) throw new Error(`공연일 모양이 틀렸다: ${performanceDate}`);
-  return `ALTER TABLE ${table} UPDATE retain_until = ${quote(retain)} WHERE event_id = ${quote(eventId)}`;
+  return Date.parse(retain);
+}
+
+/** 공연 날짜가 바뀐 회차의 retain_until을 고친다. 글자 시각은 서버 시간대와 꼴에 따라 읽지 못할 수 있어 밀리초로 준다 */
+export function retainUntilUpdate(table: InvTable, eventId: string, performanceDate: string): string {
+  return `ALTER TABLE ${table} UPDATE retain_until = fromUnixTimestamp64Milli(toInt64(${retainMsOf(performanceDate)})) WHERE event_id = ${quote(eventId)}`;
+}
+
+/**
+ * 저장된 회차마다 지금 공연일을 읽어 기한이 다른 표를 고친다. 적재는 처음 공연일로 싣기 때문에 표마다 가장 이른 기한과 가장 늦은 기한을 함께 견준다.
+ * 날짜를 읽지 못했거나 고치지 못한 회차는 undated로 돌려준다. core-svc가 모르는 회차는 행의 기한을 그대로 믿는다.
+ */
+export async function followPerformanceDates(o: { clickhouse: PurgeReader & PurgeExec; dateOf: PerformanceDateOf }): Promise<{ moved: string[]; undated: Set<string> }> {
+  const stored = new Map<string, { table: InvTable; min: number; max: number }[]>();
+  for (const table of INV_TABLES) {
+    const rows = await o.clickhouse.rows<{ event_id: string; from_ms: string | number; until_ms: string | number }>(
+      `SELECT event_id, toUnixTimestamp64Milli(min(retain_until)) AS from_ms, toUnixTimestamp64Milli(max(retain_until)) AS until_ms FROM ${table} GROUP BY event_id`,
+    );
+    for (const r of rows) stored.set(r.event_id, [...(stored.get(r.event_id) ?? []), { table, min: Number(r.from_ms), max: Number(r.until_ms) }]);
+  }
+  const moved: string[] = [];
+  const undated = new Set<string>();
+  for (const [eventId, tables] of stored) {
+    try {
+      const date = await o.dateOf(eventId);
+      if (date === null) continue;
+      const retain = retainMsOf(date);
+      const stale = tables.filter((t) => t.min !== retain || t.max !== retain);
+      // 다 고쳐진 뒤에 기한을 다시 읽어야 하므로 바꾸기가 끝날 때까지 기다린다
+      for (const { table } of stale) await o.clickhouse.exec(retainUntilUpdate(table, eventId, date), { mutations_sync: '2' });
+      if (stale.length > 0) moved.push(eventId);
+    } catch {
+      undated.add(eventId);
+    }
+  }
+  return { moved, undated };
 }
