@@ -1,5 +1,5 @@
 // SCR-053 스캐너 기기 목록·등록 코드의 화면 모델(d5 §7.11, docs/features/offline-gate.md §6.1·§8).
-// API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 ui/ConnectedPage.tsx가 @peaket/api-client로 한다.
+// API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 model/devices-query.ts와 model/use-*, 대화상자가 @peaket/api-client로 한다.
 
 export type DeviceStatus = 'ACTIVE' | 'REVOKED' | 'RETIRED';
 export type CredentialType = 'MTLS_CERT' | 'DEVICE_KEY';
