@@ -26,5 +26,8 @@ export const cancellationQuery = (requestId: string) =>
     ...FRESHNESS.decision,
   });
 
+/** 지금 보고 있지 않은 요청이 바뀌었다. 다음에 열 때 새로 묻는다 */
+export const cancellationChanged = (client: QueryClient, requestId: string): Promise<void> => client.invalidateQueries({ queryKey: detailKey(requestId) });
+
 /** 판정·일시정지·재개의 답이 새 상세를 준다 */
 export const cancellationAnswered = (client: QueryClient, requestId: string, answer: EventCancellationRequest): void => void client.setQueryData(detailKey(requestId), answer);

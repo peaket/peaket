@@ -1,7 +1,9 @@
 // SCR-047 화면 하나가 함께 쓰는 쓰기 상태: 알림, 보내는 중, 다시 읽기. 요청을 바꿔도 이어져야 하므로 화면이 들고 있다
 // (보내는 도중 다른 요청에 다녀와도 같은 확정·일시정지를 또 보내지 못하게 하고, 늦은 답도 알린다).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
+import { cancellationChanged } from './cancellation-queries';
 import { errorOf } from './live';
 import type { CancellationRead } from './use-cancellation-read';
 
@@ -12,14 +14,23 @@ export interface DeskNotice {
 export type Decision = 'judge' | 'reject' | 'approve';
 export type JobAction = 'pause' | 'resume';
 
-export function useCancellationDesk({ isPicking, refetchList, refetchDetail }: CancellationRead) {
+export function useCancellationDesk(requestId: string, { isPicking, refetchList, refetchDetail }: CancellationRead) {
   const [notice, setNotice] = useState<DeskNotice | null>(null);
   const [busy, setBusy] = useState<Decision | null>(null);
   const [actionBusy, setActionBusy] = useState<JobAction | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
 
-  /** 지금 상태를 다시 읽는다. 읽지 못했으면 false다 */
+  const client = useQueryClient();
+  const openId = useRef(requestId);
+  openId.current = requestId;
+
+  /** 보낸 요청의 지금 상태를 다시 읽는다. 읽지 못했으면 false다 */
   const refresh = async (): Promise<boolean> => {
+    // 답을 기다리는 사이 다른 요청으로 옮겨 갔다. 그 요청을 다시 읽으면 쓰던 글이 지워진다
+    if (openId.current !== requestId) {
+      await cancellationChanged(client, requestId);
+      return true;
+    }
     if (isPicking) return (await refetchList()).isSuccess;
     const { data, isSuccess } = await refetchDetail();
     if (isSuccess && data) setRefreshCount((n) => n + 1);

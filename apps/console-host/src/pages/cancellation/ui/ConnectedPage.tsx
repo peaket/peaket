@@ -21,7 +21,7 @@ export function ConnectedPage() {
   const navigate = useNavigate();
   const canRead = opsApiAvailable();
   const read = useCancellationRead(requestId, canRead);
-  const desk = useCancellationDesk(read);
+  const desk = useCancellationDesk(requestId, read);
   const { detail, isPicking, rows, loadError } = read;
   const { notice } = desk;
 

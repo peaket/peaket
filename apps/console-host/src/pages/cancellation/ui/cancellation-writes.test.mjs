@@ -211,3 +211,18 @@ test('ADR-0606 재인증 창을 연 채 다른 요청으로 가면 창이 닫혀
   await s.until(() => s.text().includes('둘째 공연'), '둘째 요청');
   assert.equal(s.all((n) => n.getAttribute('role') === 'dialog').length, 0);
 });
+
+test('ADR-0606 보내는 도중 다른 요청을 열면, 늦은 답이 옮겨 간 요청에 쓰던 글을 지우지 않는다', async (t) => {
+  const answer = held(status(204));
+  const s = await openCancellation(t, cancellationServer(judged(), { [`POST ${ONE}/rejections`]: answer }));
+  await s.change(s.field('반려 사유'), '서류가 모자랍니다');
+  await s.click(s.button('반려'));
+  await s.goTo('/cancellations/req-2');
+  await s.until(() => s.text().includes('둘째 공연'), '둘째 요청');
+  await s.change(s.field('반려 사유'), '둘째 요청에 쓰던 글');
+  answer.release();
+  await s.until(() => s.text().includes('반려했습니다'), '늦은 답');
+  assert.equal(s.field('반려 사유').value, '둘째 요청에 쓰던 글');
+  await s.goTo('/cancellations/req-1');
+  await s.until(() => s.server.count('GET', ONE) === 2, '첫 요청을 다시 읽기');
+});
