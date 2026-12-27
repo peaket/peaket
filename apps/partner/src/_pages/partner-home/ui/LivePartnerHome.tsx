@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { problemMessage } from '@/shared/api/problem';
-import type { PartnerHomeQuery } from '@/shared/api/partner-live';
-import { asyncReadOf } from '@/shared/ui/Async';
-import { homeFiltersOf, homeHrefOf, homeQueryOf, homeRowsOf, todoCardsOf, type HomeFilterValues } from '../model/live';
+import type { PartnerHomeQuery, PartnerHomeTodo } from '@/shared/api/partner-live';
+import { asyncReadOf, type AsyncState } from '@/shared/ui/Async';
+import { homeFiltersOf, homeHrefOf, homeQueryOf, homeRowsOf, todoCardsOf, type HomeFilterValues, type TodoCard } from '../model/live';
 import { todoSummaryQuery, useProductionList, type ProductionList } from '../model/queries';
 import { HomeLiveView, type HomeViewMode } from './live-view';
 import { MyDrafts } from './MyDrafts';
@@ -18,6 +18,12 @@ const modeOf = (list: ProductionList): HomeViewMode => {
   if (list.status === 'loading') return 'loading';
   if (list.status === 'failed') return 'error';
   return list.items.length === 0 ? 'empty' : 'ready';
+};
+
+/** 읽는 중이면 undefined, 읽지 못했으면 null이다(HomeLiveView의 todo) */
+const todoOf = (read: AsyncState<PartnerHomeTodo>): TodoCard[] | null | undefined => {
+  if (read.status === 'loading') return undefined;
+  return read.status === 'error' ? null : todoCardsOf(read.data);
 };
 
 const failureText = (error: unknown): string =>
@@ -38,7 +44,7 @@ export function LivePartnerHome({ qs }: { qs: string }) {
       rows={isReady ? homeRowsOf({ items: [...list.items], nextCursor: list.nextCursor }) : []}
       message={list.status === 'failed' ? failureText(list.error) : null}
       onRetry={reload}
-      todo={todo.status === 'loading' ? undefined : todo.status === 'error' ? null : todoCardsOf(todo.data)}
+      todo={todoOf(todo)}
       onRetryTodo={todo.reload}
       filters={filters}
       hasConditions={Object.keys(queryOf(filters)).length > 0}
