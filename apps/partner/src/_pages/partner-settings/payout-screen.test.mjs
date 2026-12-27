@@ -131,10 +131,10 @@ test('J-T42 ① 계좌 칸이 모자라면 내지 않고 재인증 토큰을 아
   await says(s, '변경했습니다');
 });
 
-for (const [what, answer, words] of [
-  ['예금주 불일치(422)', status(422, 'payout-account-holder-mismatch'), /예금주가 판매자 상호나 대표자와 같은 계좌만 받습니다/],
-  ['재인증 만료(403)', status(403, 'reauth-required'), /재인증이 끝났거나 이미 썼습니다/],
-  ['연결 실패', offline, /서버에 연결하지 못했습니다/],
+for (const [what, answer, words, reads] of [
+  ['예금주 불일치(422)', status(422, 'payout-account-holder-mismatch'), /예금주가 판매자 상호나 대표자와 같은 계좌만 받습니다/, 1],
+  ['재인증 만료(403)', status(403, 'reauth-required'), /재인증이 끝났거나 이미 썼습니다/, 1],
+  ['예금주 확인 불가(503)', status(503, 'payout-holder-lookup-unavailable'), /지금은 예금주를 확인할 수 없습니다/, 2],
 ]) {
   test(`J-T42 ① ${what}이면 계좌번호와 쓴 토큰을 버리고 까닭과 함께 재인증부터 다시 하며, 은행과 예금주는 남긴다`, async (t) => {
     const { s } = await openPayout(t, { [CHANGE]: answer });
@@ -144,7 +144,7 @@ for (const [what, answer, words] of [
     await press(s, SEND);
     await s.until(() => words.test(alertsShown(s)), `${what}의 글`);
     assert.match(s.shownText(), new RegExp(REAUTH_TITLE));
-    assert.equal(calls(s, ACCOUNT).length, 1);
+    assert.equal(calls(s, ACCOUNT).length, reads);
     forgets(s, [NUMBER, 'reauth-token-1']);
     s.server.routes[CHANGE] = ok(CHANGED);
     await reauthenticate(s);
@@ -155,6 +155,103 @@ for (const [what, answer, words] of [
     await press(s, SEND);
     await says(s, '변경했습니다');
     assert.equal(calls(s, CHANGE)[1].headers['x-reauth-token'], 'reauth-token-2');
+  });
+}
+
+test('J-T42 ① 결제사 반영에 실패하면(502) 서버가 이미 올린 판을 다시 읽어 수정 대기를 보이고, 다시 낼 때 그 판으로 낸다', async (t) => {
+  const { s } = await openPayout(t);
+  await toChange(s);
+  await fillAccount(s);
+  s.server.routes[CHANGE] = status(502, 'payout-agency-update-failed', {}, { failedAgencies: ['PORTONE'] });
+  s.server.routes[ACCOUNT] = ok(account({ payoutAccountLast4: '1234', agencySyncPending: true, version: 8 }));
+  await press(s, SEND);
+  await s.until(() => /포트원에 새 계좌를 반영하지 못했습니다/.test(alertsShown(s)), '502의 글');
+  await says(s, '계좌를 다시 내면 반영하지 못한 결제사에만 다시 보냅니다');
+  assert.equal(calls(s, ACCOUNT).length, 2);
+  s.server.routes[CHANGE] = ok(CHANGED);
+  await reauthenticate(s);
+  await s.until(() => buttons(s, SEND).length === 1, '새 계좌 칸');
+  await fill(s, '계좌번호', NUMBER, dialog(s));
+  await press(s, SEND);
+  await says(s, '변경했습니다');
+  assert.equal(calls(s, CHANGE)[1].headers['if-match'], '"8"');
+});
+
+for (const [what, answer] of [['연결이 끊겨', offline], ['까닭 모를 500으로', status(500)]]) {
+  test(`J-T42 ① ${what} 답을 잃으면 창을 닫고 이미 바뀌었을 수 있다고 알리며, 계좌를 다시 읽어 그 판으로 다시 낸다`, async (t) => {
+    const { s } = await openPayout(t);
+    await toChange(s);
+    await fillAccount(s);
+    s.server.routes[CHANGE] = answer;
+    s.server.routes[ACCOUNT] = ok(account({ payoutAccountLast4: '1234', version: 8 }));
+    await press(s, SEND);
+    await s.until(() => /이미 바뀌었을 수 있으니 아래 계좌를 확인/.test(alertsShown(s)), '답을 잃은 글');
+    await says(s, '1234');
+    assert.equal(dialogs(s).length, 0);
+    assert.deepEqual([calls(s, CHANGE).length, calls(s, ACCOUNT).length], [1, 2]);
+    forgets(s, [NUMBER, 'reauth-token-1']);
+    s.server.routes[CHANGE] = ok(CHANGED);
+    await toChange(s);
+    await fillAccount(s);
+    await press(s, SEND);
+    await says(s, '변경했습니다');
+    assert.deepEqual([calls(s, CHANGE)[1].headers['if-match'], calls(s, CHANGE)[1].headers['x-reauth-token']], ['"8"', 'reauth-token-2']);
+  });
+}
+
+test('J-T42 ① 계좌를 내는 동안에는 닫기 버튼·Esc·바깥 누르기로 닫히지 않는다', async (t) => {
+  const answer = held(ok(CHANGED));
+  const { s } = await openPayout(t, { [CHANGE]: answer });
+  await toChange(s);
+  await fillAccount(s);
+  await press(s, SEND);
+  assert.ok(isOff(button(s, CLOSE)), '닫기가 켜져 있다');
+  await press(s, CLOSE);
+  field(s, '예금주', dialog(s)).focus();
+  await s.key('Escape');
+  await s.click(dialog(s).parent);
+  assert.equal(dialogs(s).length, 1);
+  answer.release();
+  await says(s, '변경했습니다');
+  assert.equal(dialogs(s).length, 0);
+});
+
+for (const [what, late] of [['성공', ok({ next: 'DONE', reauthToken: 'late-token', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 })], ['실패', status(503)]]) {
+  test(`J-T42 ① 재인증을 기다리다 닫으면 늦게 온 ${what} 답을 버리고 창도 오류도 보이지 않는다`, async (t) => {
+    const answer = held(late);
+    const { s } = await openPayout(t, { [REAUTH]: answer });
+    await press(s, '계좌 바꾸기');
+    await reauthenticate(s);
+    await press(s, CLOSE);
+    assert.equal(dialogs(s).length, 0);
+    answer.release();
+    await s.settle();
+    assert.equal(dialogs(s).length, 0, '닫은 창이 다시 열렸다');
+    assert.equal(alertsShown(s), '');
+    forgets(s, ['late-token', PASSWORD]);
+  });
+
+  test(`J-T42 ① 닫고 다시 연 재인증에 앞 시도의 늦은 ${what} 답이 섞이지 않는다`, async (t) => {
+    const answer = held(late);
+    const { s } = await openPayout(t);
+    const fresh = s.server.routes[REAUTH];
+    s.server.routes[REAUTH] = answer;
+    await press(s, '계좌 바꾸기');
+    await reauthenticate(s);
+    await press(s, CLOSE);
+    s.server.routes[REAUTH] = fresh;
+    await press(s, '계좌 바꾸기');
+    await fill(s, '비밀번호', PASSWORD, dialog(s));
+    assert.ok(!isOff(button(s, CONFIRM)), '앞 시도 때문에 새 재인증이 꺼져 있다');
+    answer.release();
+    await s.settle();
+    assert.equal(field(s, '비밀번호', dialog(s)).value, PASSWORD, '앞 답이 새로 넣은 값을 지웠다');
+    assert.equal(alertsShown(s), '');
+    await reauthenticate(s);
+    await s.until(() => buttons(s, SEND).length === 1, '새 계좌 칸');
+    await fillAccount(s);
+    await press(s, SEND);
+    assert.equal(calls(s, CHANGE)[0].headers['x-reauth-token'], 'reauth-token-1');
   });
 }
 

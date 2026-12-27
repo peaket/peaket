@@ -74,7 +74,7 @@ export function PayoutChangeDialog({ change }: { change: PayoutChange }) {
         바꾸면 3영업일 동안 지급이 보류됩니다. 계좌번호는 저장하지 않고 결제사 지급대행 등록에 바로 넘깁니다.
       </p>
       <div className="dialog-actions">
-        <button className="btn btn-outline" type="button" onClick={change.close}>
+        <button className="btn btn-outline" type="button" disabled={busy} onClick={change.close}>
           바꾸지 않고 닫기
         </button>
         <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void change.submit()}>
