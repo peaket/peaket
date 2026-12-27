@@ -44,6 +44,7 @@ const P = Object.freeze({
   paymentGrpc: 25055,
   paymentMgmt: 29465,
   relayMgmt: 29466,
+  identityRelayMgmt: 29479,
   pgSim: 28085,
   ticketHttp: 28087,
   ticketGrpc: 25058,
@@ -645,7 +646,7 @@ async function resetQueueRuntimeState(redis) {
 }
 
 function ensureDirs(secretsMod) {
-  for (const d of ['logs', 'core-public', 'core-images', 'seatmaps', 'batch-results', 'identity-admin-mail', 'identity-staff-mail']) mkdirSync(join(DEV, d), { recursive: true });
+  for (const d of ['logs', 'core-public', 'core-images', 'seatmaps', 'batch-results', 'identity-admin-mail', 'identity-staff-mail', 'notify-mail']) mkdirSync(join(DEV, d), { recursive: true });
   const copy = (src, dest) => {
     if (!has(src)) return;
     rmSync(dest, { recursive: true, force: true });
@@ -750,6 +751,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       // 홈 배너·테마를 바꾸면 웹의 홈 캐시를 바로 비운다. 웹(web)에 같은 내부 토큰을 준다
       PEAKET_WEB_INTERNAL_URL: `http://localhost:${P.web}`,
       PEAKET_WEBHOOK_WORKER: 'off',
+      // 알림 이메일은 보내지 않고 파일로 남긴다(.cache/peaket-dev/notify-mail)
+      PEAKET_NOTIFY_MAIL_PROVIDER: 'file',
+      PEAKET_NOTIFY_MAIL_DIR: join(DEV, 'notify-mail'),
       ...(tossReady ? { PEAKET_PG_DEFAULT: 'TOSS', PEAKET_PG_FALLBACK: 'none' } : {}),
     };
 
@@ -935,6 +939,16 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
     };
     delete relay.PEAKET_GRPC_PORT;
     delete relay.PEAKET_PURCHASE_CONTROL_GRPC_PORT;
+    // 로그인·계정 사건과 광고 수신 동의 사건을 Outbox 표에서 Kafka로 낸다. 없으면 새 기기 로그인과 동의 처리 결과 알림이 오지 않는다(ADR-0618)
+    const identityRelay = {
+      ...identity,
+      OTEL_SERVICE_NAME: 'identity-relay',
+      PEAKET_POD: 'identity-relay',
+      PEAKET_OUTBOX_DATABASE_URL: identity.PEAKET_DATABASE_URL,
+      PEAKET_MAINTENANCE_DATABASE_URL: identity.PEAKET_DATABASE_URL,
+      PEAKET_MANAGEMENT_PORT: String(P.identityRelayMgmt),
+    };
+    delete identityRelay.PEAKET_GRPC_PORT;
     // 정산 사건(trade.settlements)을 Outbox 표에서 Kafka로 낸다. 없으면 파트너 알림함에 정산 알림이 오지 않는다(ADR-0517)
     const paymentRelay = {
       ...payment,
@@ -1078,7 +1092,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, admission, queue, trust, realtime, relay, paymentRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1294,6 +1308,7 @@ function buildServices(envs) {
     ['ops-svc', 'services/ops-svc', envs.ops, {}],
     ['realtime-gw', 'services/realtime-gw', envs.realtime, {}],
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
+    ['identity-relay', 'services/identity-svc', envs.identityRelay, { entry: 'relay', noWatch: true }],
     ['payment-relay', 'services/payment-svc', envs.paymentRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
   ];

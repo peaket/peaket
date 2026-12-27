@@ -1,7 +1,7 @@
 // identity-svc의 Outbox 릴레이 프로세스 시작(세션 종료 사건 control.sessions-terminated, ADR-0116 결정 1·2, ADR-0143 결정 3). 서비스 뼈대 relay.ts를 옮겼다.
 // 서비스와 같은 이미지를 다른 시작 명령으로 띄운다: node --import @peaket/platform/telemetry/register dist/relay.js
 // 배포는 `<서비스>-outbox-relay` Deployment(복제 2, deploy/charts/peaket-service의 outboxRelay)다. Lease 리더만 보내고 정비를 돈다.
-import { createDatabase, createPlatformLogger, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, loadPlatformConfig, startOutboxRelayProcess, systemClock } from '@peaket/platform';
+import { createDatabase, createPlatformLogger, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, loadPlatformConfig, memoryLeaseApi, startOutboxRelayProcess, systemClock } from '@peaket/platform';
 import { Counter } from '@prometheus-io/client';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import { identityRelayMaintenanceTasks } from './maintenance-tasks.js';
@@ -36,7 +36,8 @@ const relay = await startOutboxRelayProcess({
   database,
   maintenanceDatabase,
   publisher: kafkaOutboxPublisher(producer),
-  leaseApi: inClusterLeaseApi(config.leaseName),
+  // 클러스터 밖(호스트 개발 스택)에서는 프로세스가 하나라 메모리 리더를 쓴다(payment-svc relay.ts와 같다)
+  leaseApi: (env === 'local' || env === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : inClusterLeaseApi(config.leaseName),
   // Outbox 파티션 일(정비 역할)과 identity의 일(서비스 역할: 탈퇴 뒤 정리, 끝난 세션의 리프레시 토큰 해시 등, docs/features/identity.md §8 '탈퇴의 첫 구현')
   maintenanceTasks: identityRelayMaintenanceTasks({
     maintenanceDatabase,
