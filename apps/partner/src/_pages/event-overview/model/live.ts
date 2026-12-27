@@ -3,7 +3,7 @@
 import type { PartnerHomeEvent, PartnerHomeSaleStatus, PartnerProductionOverview } from '@/shared/api/partner-live';
 import type { Performance, Production, SaleStatus } from '@/entities/production';
 import { kstDayText, kstStamp, kstTime } from '@/shared/lib/kst';
-import { SALE_REVIEW_LABEL, saleReviewOf } from '@/shared/lib/sale-review';
+import { SALE_REVIEW_LABEL, saleReviewOf, type SaleReview } from '@/shared/lib/sale-review';
 import { PARTNER_SUPPORT_HREF, routes } from '@/shared/config/routes';
 
 export type OverviewMode = 'live' | 'preview';
@@ -81,21 +81,29 @@ const suspensionText = (code: PartnerProductionOverview['suspensionReasonCode'])
   }
 };
 
+/** 승인 상태에 붙일 한 줄: 반려·중지는 사유, 기다리는 중이면 지금 상태. 승인됐거나 초안이면 없다 */
+function reviewNoteOf(review: SaleReview, detail: Pick<PartnerProductionOverview, 'rejectionReason' | 'suspensionReasonCode'>): string | undefined {
+  switch (review) {
+    case 'REJECTED':
+    case 'CHANGE_REJECTED':
+      return `사유: ${detail.rejectionReason ?? '확인 필요'}`;
+    case 'SUSPENDED':
+      return `사유: ${suspensionText(detail.suspensionReasonCode)}`;
+    case 'RESUBMITTED':
+      return '판매 계속 · 공개 중인 내용과 판매는 승인될 때까지 그대로입니다';
+    case 'SUBMITTED':
+      return 'PEAKET 운영자가 확인하고 있습니다';
+    default:
+      return undefined;
+  }
+}
+
 /** 공연 문맥 머리·회차 표가 쓰는 Production 모양. 없는 값은 목업 LUMEN이 아니라 빈 값이다. */
 export function productionOfDetail(detail: PartnerProductionOverview): OverviewProduction {
   const events = detail.events;
   const first = events[0];
   const review = reviewOfDetail(detail);
-  const note =
-    review === 'REJECTED' || review === 'CHANGE_REJECTED'
-      ? `사유: ${detail.rejectionReason ?? '확인 필요'}`
-      : review === 'SUSPENDED'
-        ? `사유: ${suspensionText(detail.suspensionReasonCode)}`
-        : review === 'RESUBMITTED'
-          ? '판매 계속 · 공개 중인 내용과 판매는 승인될 때까지 그대로입니다'
-          : review === 'SUBMITTED'
-            ? 'PEAKET 운영자가 확인하고 있습니다'
-            : undefined;
+  const note = reviewNoteOf(review, detail);
   const rounds: Performance[] = eventRowsOf(events).map((r) => ({
     id: r.eventId,
     startsAt: r.startsAt,
