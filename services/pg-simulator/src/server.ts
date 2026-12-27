@@ -4,7 +4,7 @@
 // 정본: docs/features/payment.md §2.1(토스·포트원 모양)·§6(가상계좌), docs/features/settlement.md §3·§5.3(플랫폼). main.ts가 이 앱을 연다.
 import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { OPS, PgSimulatorEngine, PORTONE_IDEMPOTENCY_RETENTION_MS, SIM_PAY_METHODS, type Fault, type SeedTransaction, type SimInstrument, type SimResponse } from './engine.js';
+import { OPS, ORDER_ID, PgSimulatorEngine, PORTONE_IDEMPOTENCY_RETENTION_MS, SIM_PAY_METHODS, type Fault, type SeedTransaction, type SimInstrument, type SimResponse } from './engine.js';
 import { parseLatencySpec, type LatencySpec } from './latency.js';
 import { defaultPortoneWebhookSecret, parsePortoneIdempotencyKey, portoneAuthenticateResponse, type PortoneChannelTable, portoneCancelResponse, portoneConfirmResponse, portoneQueryResponse, PORTONE_STORE_ID, portoneTransactionView, portoneWebhookEvents } from './portone-shape.js';
 import { PLATFORM_TEMPLATES, PortonePlatformSim, type PlatformAccountTransfer, type PlatformFaultMode, type PlatformPartnerSettlement, type PlatformPayout, type PlatformTemplate } from './portone-platform.js';
@@ -60,16 +60,60 @@ const INSTRUMENT = {
   },
 } as const;
 
+/** 포트원 채널 표를 담는 칸. 제어 API가 표를 통째로 바꾸면 결제 조회 경로가 새 표를 본다 */
+interface PortoneChannelState {
+  table: PortoneChannelTable;
+}
+
+const pathOf = (req: Pick<FastifyRequest, 'url'>): string => req.url.split('?')[0] ?? '';
+const isPortone = (req: FastifyRequest): boolean => req.url.startsWith('/payments/') || req.url.startsWith('/payments-by-cursor') || PortonePlatformSim.owns(pathOf(req));
+
+/** 응답 유실: 응답을 쓰지 않고 연결을 끊는다(어댑터에서는 결과 모름) */
+function dropConnection(req: FastifyRequest, reply: FastifyReply): void {
+  reply.hijack();
+  req.raw.socket?.destroy();
+}
+
+function send(req: FastifyRequest, reply: FastifyReply, r: SimResponse) {
+  if (r.drop) return dropConnection(req, reply);
+  return reply.code(r.status).send(r.body);
+}
+
+const idemOf = (req: FastifyRequest) => (req.headers['idempotency-key'] as string | undefined) ?? undefined;
+
+/** 시뮬레이터 앱을 조립한다. 인증·오류 응답을 먼저 걸고, 결제사 모양 경로와 시험용 제어 경로를 차례로 붙인다 */
 export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
   const engine = new PgSimulatorEngine({ clock: o.clock, sleep: o.sleep, seed: o.seed, confirmLatency: o.confirmLatency });
-  const expected = Buffer.from(`Basic ${Buffer.from(`${o.secretKey}:`).toString('base64')}`);
-  const expectedPortone = Buffer.from(`PortOne ${o.secretKey}`);
   const portoneWebhookSecret = o.portoneWebhookSecret ?? defaultPortoneWebhookSecret(o.secretKey);
-  let portoneChannels: PortoneChannelTable = new Map(Object.entries(o.portoneChannels ?? {}));
+  const portoneChannels: PortoneChannelState = { table: new Map(Object.entries(o.portoneChannels ?? {})) };
   const app = Fastify({ logger: false });
   const platform = new PortonePlatformSim();
-  const isPortone = (req: FastifyRequest) => req.url.startsWith('/payments/') || req.url.startsWith('/payments-by-cursor') || PortonePlatformSim.owns(req.url.split('?')[0] ?? '');
 
+  requireSecretKey(app, o.secretKey);
+  answerErrors(app);
+
+  registerTossRoutes(app, engine);
+  registerPortoneRoutes(app, engine, portoneChannels);
+  registerPlatformRoutes(app, platform);
+
+  registerPlatformControls(app, platform);
+  registerPaymentWindowControls(app, engine, portoneChannels, portoneWebhookSecret);
+  registerFaultControls(app, engine);
+  registerWebhookControls(app, engine);
+  registerDepositControls(app, engine);
+  app.post('/sim/reset', async (_req, reply) => {
+    engine.reset();
+    platform.reset();
+    return reply.code(204).send();
+  });
+
+  return app;
+}
+
+/** 모든 경로가 시험 키를 요구한다. 포트원 모양은 PortOne 머리, 그 밖은 기본 인증이다 */
+function requireSecretKey(app: SimulatorApp, secretKey: string): void {
+  const expected = Buffer.from(`Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`);
+  const expectedPortone = Buffer.from(`PortOne ${secretKey}`);
   app.addHook('onRequest', async (req, reply) => {
     const got = Buffer.from(req.headers.authorization ?? '');
     const portone = isPortone(req);
@@ -78,6 +122,9 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
       return reply.code(401).send(portone ? { type: 'UNAUTHORIZED', message: '인증되지 않은 키입니다' } : { code: 'UNAUTHORIZED_KEY', message: '인증되지 않은 키입니다' });
     }
   });
+}
+
+function answerErrors(app: SimulatorApp): void {
   // 검증 오류·4xx는 두 모양 모두 400으로, 그 밖의 오류는 토스 500·포트원 502로 답한다(어댑터가 재시도 여부를 가른다)
   app.setErrorHandler((e: { validation?: unknown; statusCode?: number }, req, reply) => {
     const portone = isPortone(req);
@@ -88,19 +135,10 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     return reply.code(500).send({ code: 'FAILED_INTERNAL_SYSTEM_PROCESSING', message: '시뮬레이터 내부 오류입니다' });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: 'NOT_FOUND', message: '없는 경로입니다' }));
+}
 
-  const send = (req: FastifyRequest, reply: FastifyReply, r: SimResponse) => {
-    if (r.drop) {
-      // 응답 유실: 응답을 쓰지 않고 연결을 끊는다(어댑터에서는 결과 모름)
-      reply.hijack();
-      req.raw.socket?.destroy();
-      return;
-    }
-    return reply.code(r.status).send(r.body);
-  };
-  const idemOf = (req: FastifyRequest) => (req.headers['idempotency-key'] as string | undefined) ?? undefined;
-
-  // ---- 결제사 모양 API ----
+// ---- 결제사 모양 API ----
+function registerTossRoutes(app: SimulatorApp, engine: PgSimulatorEngine): void {
   app.post<{ Body: { paymentKey: string; orderId: string; amount: number } }>(
     '/v1/payments/confirm',
     {
@@ -145,22 +183,24 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     { schema: { querystring: { type: 'object', required: ['startDate', 'endDate'], additionalProperties: false, properties: { startDate: { type: 'string', maxLength: 40 }, endDate: { type: 'string', maxLength: 40 }, startingAfter: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 10_000 } } } } },
     async (req) => engine.transactions({ startDate: req.query.startDate, endDate: req.query.endDate, limit: req.query.limit ?? 100, ...(req.query.startingAfter === undefined ? {} : { startingAfter: req.query.startingAfter }) }),
   );
+}
 
-  // ---- 포트원 V2 모양 API(같은 원장, 같은 장애 넣기, BUILD_ORDER HOT-140) ----
-  const portoneIdemOf = (req: FastifyRequest, reply: FastifyReply): string | undefined | 'BAD' => {
-    const key = parsePortoneIdempotencyKey(req.headers['idempotency-key']);
-    if (key !== null) return key;
-    void reply.code(400).send({ type: 'INVALID_REQUEST', message: '멱등키 형식이 틀렸습니다' });
-    return 'BAD';
-  };
-  const orderIdOf = (paymentId: string) => (paymentId.startsWith('pay-') ? paymentId.slice(4) : paymentId);
-  /** 상점 ID를 생략하면 인증 정보의 상점이다. 다르면 없는 결제와 같은 답이다(잘못된 상점 설정은 기록 없음과 가려지지 않는다) */
-  const wrongStore = (storeId: string | undefined, reply: FastifyReply): boolean => {
-    if (storeId === undefined || storeId === PORTONE_STORE_ID) return false;
-    void reply.code(404).send({ type: 'PAYMENT_NOT_FOUND', message: '결제를 찾을 수 없습니다' });
-    return true;
-  };
+// ---- 포트원 V2 모양 API(같은 원장, 같은 장애 넣기, BUILD_ORDER HOT-140) ----
+const portoneIdemOf = (req: FastifyRequest, reply: FastifyReply): string | undefined | 'BAD' => {
+  const key = parsePortoneIdempotencyKey(req.headers['idempotency-key']);
+  if (key !== null) return key;
+  void reply.code(400).send({ type: 'INVALID_REQUEST', message: '멱등키 형식이 틀렸습니다' });
+  return 'BAD';
+};
+const orderIdOf = (paymentId: string) => (paymentId.startsWith('pay-') ? paymentId.slice(4) : paymentId);
+/** 상점 ID를 생략하면 인증 정보의 상점이다. 다르면 없는 결제와 같은 답이다(잘못된 상점 설정은 기록 없음과 가려지지 않는다) */
+const wrongStore = (storeId: string | undefined, reply: FastifyReply): boolean => {
+  if (storeId === undefined || storeId === PORTONE_STORE_ID) return false;
+  void reply.code(404).send({ type: 'PAYMENT_NOT_FOUND', message: '결제를 찾을 수 없습니다' });
+  return true;
+};
 
+function registerPortoneRoutes(app: SimulatorApp, engine: PgSimulatorEngine, channels: PortoneChannelState): void {
   app.post<{ Params: { paymentId: string }; Body: { paymentToken: string; totalAmount: number; currency: string; isTest?: boolean; storeId?: string; txId?: string } }>(
     '/payments/:paymentId/confirm',
     {
@@ -186,7 +226,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
   app.get<{ Params: { paymentId: string }; Querystring: { storeId?: string } }>(
     '/payments/:paymentId',
     { schema: { params: PAYMENT_ID_PARAM, querystring: { type: 'object', additionalProperties: false, properties: { storeId: { type: 'string', maxLength: 200 } } } } },
-    async (req, reply) => (wrongStore(req.query.storeId, reply) ? reply : send(req, reply, portoneQueryResponse(await engine.query(req.params.paymentId), portoneChannels))),
+    async (req, reply) => (wrongStore(req.query.storeId, reply) ? reply : send(req, reply, portoneQueryResponse(await engine.query(req.params.paymentId), channels.table))),
   );
   app.post<{ Params: { paymentId: string }; Body: { reason: string; amount?: number; currentCancellableAmount?: number; storeId?: string; refundAccount?: { bank: string; number: string; holderName: string } } }>(
     '/payments/:paymentId/cancel',
@@ -228,15 +268,17 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     async (req) => {
       if (req.query.storeId !== undefined && req.query.storeId !== PORTONE_STORE_ID) return { items: [] };
       const page = engine.portonePaymentsByCursor({ from: req.query.from, until: req.query.until, size: req.query.size ?? 1000, ...(req.query.cursor === undefined ? {} : { cursor: req.query.cursor }) });
-      return { items: page.items.map((v) => portoneTransactionView(v, portoneChannels)), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+      return { items: page.items.map((v) => portoneTransactionView(v, channels.table)), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },
   );
+}
 
-  // ---- 포트원 플랫폼(파트너 정산) 모양 API(F-07-7 I-08 (b), ADR-0370 결정 1·7·8). 계좌번호를 남기지 않는다 ----
+// ---- 포트원 플랫폼(파트너 정산) 모양 API(F-07-7 I-08 (b), ADR-0370 결정 1·7·8). 계좌번호를 남기지 않는다 ----
+function registerPlatformRoutes(app: SimulatorApp, platform: PortonePlatformSim): void {
   // 플랫폼 경로는 본문 없는 JSON 요청(DELETE 정산건 취소 등)을 빈 본문으로 받는다. 다른 경로는 Fastify 기본대로 빈 JSON 본문이 400이다
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     const text = typeof body === 'string' ? body : body.toString('utf8');
-    if (text === '' && PortonePlatformSim.owns(req.url.split('?')[0] ?? '')) return done(null, undefined);
+    if (text === '' && PortonePlatformSim.owns(pathOf(req))) return done(null, undefined);
     try {
       done(null, JSON.parse(text));
     } catch {
@@ -249,25 +291,24 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     method: ['GET', 'POST', 'PATCH', 'DELETE'],
     url: '/platform/*',
     handler: async (req, reply) => {
-      const pathname = req.url.split('?')[0] ?? '';
-      const r = platform.handle(req.method, pathname, req.query ?? {}, req.body ?? null);
-      if ('drop' in r) {
-        reply.hijack();
-        req.raw.socket?.destroy();
-        return;
-      }
+      const r = platform.handle(req.method, pathOf(req), req.query ?? {}, req.body ?? null);
+      if ('drop' in r) return dropConnection(req, reply);
       return reply.code(r.status).send(r.body);
     },
   });
+}
 
-  // ---- 시험용 제어 API ----
-  const PLATFORM_ACCOUNT = {
-    type: 'object',
-    required: ['bank', 'number', 'holder'],
-    additionalProperties: false,
-    properties: { bank: { type: 'string', minLength: 1, maxLength: 40 }, number: { type: 'string', pattern: '^[0-9]{1,20}$' }, holder: { type: 'string', minLength: 1, maxLength: 100 } },
-  } as const;
-  const NULLABLE_TEXT = { type: ['string', 'null'], maxLength: 200 } as const;
+// ---- 시험용 제어 API ----
+const PLATFORM_ACCOUNT = {
+  type: 'object',
+  required: ['bank', 'number', 'holder'],
+  additionalProperties: false,
+  properties: { bank: { type: 'string', minLength: 1, maxLength: 40 }, number: { type: 'string', pattern: '^[0-9]{1,20}$' }, holder: { type: 'string', minLength: 1, maxLength: 100 } },
+} as const;
+const NULLABLE_TEXT = { type: ['string', 'null'], maxLength: 200 } as const;
+
+/** 플랫폼 흉내의 예금주·지급 내역·이체 원장·예약 변경·정산 내역·장애를 넣는다 */
+function registerPlatformControls(app: SimulatorApp, platform: PortonePlatformSim): void {
   // 포트원 플랫폼 예금주 조회가 돌려줄 이름. bank는 플랫폼 경로의 {bank}와 같은 값(포트원 은행 열거값)이고, 없으면 bankCode를 그대로 쓴다
   app.post<{ Body: { bank?: string; bankCode?: string; accountNumber: string; holderName: string } }>(
     '/sim/portone/bank-account-holders',
@@ -427,6 +468,10 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
       return reply.code(204).send();
     },
   );
+}
+
+/** 대사 씨앗, 결제창 인증, 포트원 채널 표 */
+function registerPaymentWindowControls(app: SimulatorApp, engine: PgSimulatorEngine, channels: PortoneChannelState, portoneWebhookSecret: string): void {
   app.post<{ Body: { items: SeedTransaction[] } }>(
     '/sim/transactions/seed',
     {
@@ -462,7 +507,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     '/sim/portone/channels',
     { schema: { body: { type: 'object', required: ['channels'], additionalProperties: false, properties: { channels: { type: 'object', maxProperties: 50, propertyNames: CHANNEL_KEY, additionalProperties: PG_PROVIDER } } } } },
     async (req, reply) => {
-      portoneChannels = new Map(Object.entries(req.body.channels));
+      channels.table = new Map(Object.entries(req.body.channels));
       return reply.code(204).send();
     },
   );
@@ -480,6 +525,10 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     },
     async (req, reply) => send(req, reply, engine.authenticate(req.body)),
   );
+}
+
+/** 장애·세션 만료·지연 */
+function registerFaultControls(app: SimulatorApp, engine: PgSimulatorEngine): void {
   app.post<{ Body: Record<string, unknown> }>('/sim/faults', async (req, reply) => {
     const f = parseFault(req.body);
     if (!f) return reply.code(400).send({ code: 'INVALID_REQUEST', message: '장애 설정이 틀렸습니다' });
@@ -501,6 +550,10 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     engine.setLatency(spec);
     return reply.code(204).send();
   });
+}
+
+/** 원장, 웹훅 목록과 전달 */
+function registerWebhookControls(app: SimulatorApp, engine: PgSimulatorEngine): void {
   app.get('/sim/ledger', async (_req, reply) => {
     const body = engine.ledger().map((r) => `${JSON.stringify(r)}\n`).join('');
     return reply.code(200).header('content-type', 'application/x-ndjson; charset=utf-8').send(body);
@@ -511,7 +564,6 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     async (req) => engine.webhooks(req.query.paymentKey),
   );
   // F-08-9 P-T1: 같은 webhook-id를 duplicates회 보내 payment-svc의 멱등 처리를 시험한다(로컬·CI 전용).
-  // 받는 곳은 클러스터 안 payment-svc나 루프백만 허용한다(제어 API가 임의 주소로 요청을 보내지 않게).
   app.post<{ Body: { targetUrl: string; paymentKey?: string; duplicates?: number } }>(
     '/sim/webhooks/deliver',
     {
@@ -529,15 +581,8 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
       },
     },
     async (req, reply) => {
-      const u = (() => {
-        try {
-          return new URL(req.body.targetUrl);
-        } catch {
-          return null;
-        }
-      })();
-      const host = u?.hostname ?? '';
-      if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:') || !['payment-svc.v1.svc.cluster.local', '127.0.0.1', 'localhost'].includes(host)) {
+      const target = webhookTargetOf(req.body.targetUrl);
+      if (!target) {
         return reply.code(400).send({ code: 'INVALID_REQUEST', message: '받는 곳은 payment-svc.v1.svc.cluster.local 또는 루프백만 된다' });
       }
       const events = engine.webhooks(req.body.paymentKey);
@@ -546,7 +591,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
       for (const e of events) {
         const id = e.headers['tosspayments-webhook-transmission-id'] ?? `wh_f089_${e.paymentKey}`;
         for (let i = 0; i < duplicates; i++) {
-          const r = await fetch(u, {
+          const r = await fetch(target, {
             method: 'POST',
             headers: { ...e.headers, 'content-type': 'application/json', 'tosspayments-webhook-transmission-id': id },
             body: JSON.stringify(e.body),
@@ -558,6 +603,10 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
       return reply.code(200).send({ sent, events: events.length, duplicates });
     },
   );
+}
+
+/** 가상계좌 입금·입금 오류·만료와 입금 통보 */
+function registerDepositControls(app: SimulatorApp, engine: PgSimulatorEngine): void {
   app.post<{ Params: { paymentKey: string } }>('/sim/deposits/:paymentKey', { schema: { params: KEY_PARAM } }, async (req, reply) => send(req, reply, engine.deposit(req.params.paymentKey)));
   app.post<{ Params: { paymentKey: string }; Body?: { dueDate?: string } }>('/sim/deposits/:paymentKey/reverse', { schema: { params: KEY_PARAM } }, async (req, reply) => send(req, reply, engine.reverseDeposit(req.params.paymentKey, req.body ?? {})));
   app.post<{ Params: { paymentKey: string } }>('/sim/deposits/:paymentKey/expire', { schema: { params: KEY_PARAM } }, async (req, reply) => send(req, reply, engine.expireDeposit(req.params.paymentKey)));
@@ -566,25 +615,39 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
     { schema: { querystring: { type: 'object', additionalProperties: false, properties: { orderId: ORDER } } } },
     async (req) => engine.depositCallbacks(req.query.orderId),
   );
-  app.post('/sim/reset', async (_req, reply) => {
-    engine.reset();
-    platform.reset();
-    return reply.code(204).send();
-  });
+}
 
-  return app;
+/** 웹훅을 보내도 되는 호스트: 클러스터 안 payment-svc나 루프백만 허용한다(제어 API가 임의 주소로 요청을 보내지 않게) */
+const WEBHOOK_TARGET_HOSTS: readonly string[] = ['payment-svc.v1.svc.cluster.local', '127.0.0.1', 'localhost'];
+
+/** 웹훅을 받을 주소. 주소가 아니거나 http(s)가 아니거나 허용한 호스트가 아니면 undefined */
+function webhookTargetOf(raw: string): URL | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+  return isHttp && WEBHOOK_TARGET_HOSTS.includes(url.hostname) ? url : undefined;
 }
 
 const CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
+
+/** 장애가 걸릴 작업·주문 ID·횟수. 틀리면 undefined */
+function faultTargetOf(o: Readonly<Record<string, unknown>>): Pick<Fault, 'op' | 'orderId' | 'times'> | undefined {
+  if (!(OPS as readonly unknown[]).includes(o.op)) return undefined;
+  if (o.orderId !== undefined && (typeof o.orderId !== 'string' || !ORDER_ID.test(o.orderId))) return undefined;
+  if (o.times !== undefined && !(Number.isInteger(o.times) && (o.times as number) > 0)) return undefined;
+  return { op: o.op as Fault['op'], ...(o.orderId === undefined ? {} : { orderId: o.orderId as string }), ...(o.times === undefined ? {} : { times: o.times as number }) };
+}
 
 /** 제어 API의 장애 설정을 검사한다. 틀리면 undefined */
 export function parseFault(v: unknown): Fault | undefined {
   if (typeof v !== 'object' || v === null) return undefined;
   const o = v as Record<string, unknown>;
-  if (!(OPS as readonly unknown[]).includes(o.op)) return undefined;
-  if (o.orderId !== undefined && (typeof o.orderId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(o.orderId))) return undefined;
-  if (o.times !== undefined && !(Number.isInteger(o.times) && (o.times as number) > 0)) return undefined;
-  const base = { op: o.op as Fault['op'], ...(o.orderId === undefined ? {} : { orderId: o.orderId as string }), ...(o.times === undefined ? {} : { times: o.times as number }) };
+  const base = faultTargetOf(o);
+  if (!base) return undefined;
   switch (o.kind) {
     case 'decline':
       if (typeof o.code !== 'string' || !CODE.test(o.code)) return undefined;
