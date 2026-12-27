@@ -188,6 +188,50 @@ const withoutQuery = (url: string): string => {
   return cut < 0 ? url : url.slice(0, cut);
 };
 
+/** 헤더의 형·알고리즘을 보고 증명에 실린 공개키를 꺼낸다 */
+function proofKeyOf(proof: string) {
+  let header: ReturnType<typeof decodeProtectedHeader>;
+  try {
+    header = decodeProtectedHeader(proof);
+  } catch {
+    throw new DpopRejected('format');
+  }
+  if (header.typ !== 'dpop+jwt') throw new DpopRejected('typ');
+  if (header.alg !== 'ES256') throw new DpopRejected('alg');
+  if (!isPublicEcJwk(header.jwk)) throw new DpopRejected('jwk');
+  return header.jwk;
+}
+
+/** 서명·형 확인 오류의 거절 이유. 증명 탓이 아닌 오류면 undefined */
+function verifyRejectReason(e: unknown): DpopRejectReason | undefined {
+  if (e instanceof errors.JWTExpired) return 'iat';
+  if (e instanceof errors.JWTClaimValidationFailed) return 'typ';
+  if (e instanceof errors.JWSSignatureVerificationFailed) return 'signature';
+  if (e instanceof errors.JOSEAlgNotAllowed) return 'alg';
+  if (e instanceof errors.JWSInvalid || e instanceof errors.JWTInvalid) return 'format';
+  return undefined;
+}
+
+const isProofId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 128 && /^[A-Za-z0-9._~-]+$/.test(v);
+
+/** 증명이 이 요청(메서드·주소)에 대해 허용 시각 안에 만든 것인지 본다 */
+function assertProofClaims(payload: Record<string, unknown>, o: { method: string; url: string; clock: Clock }): asserts payload is Record<string, unknown> & { jti: string } {
+  if (!isProofId(payload.jti)) throw new DpopRejected('format');
+  if (payload.htm !== o.method.toUpperCase()) throw new DpopRejected('htm');
+  if (typeof payload.htu !== 'string' || withoutQuery(payload.htu) !== withoutQuery(o.url)) throw new DpopRejected('htu');
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat)) throw new DpopRejected('iat');
+  if (Math.abs(o.clock.now() - payload.iat * 1000) > SCANNER_DPOP_IAT_WINDOW_MS) throw new DpopRejected('iat');
+}
+
+/** 증명의 ath가 스태프 토큰의 해시와 같은지 본다. 넘겨받은 해시와 직접 계산한 해시가 다르면 거절한다 */
+function assertProofAth(ath: unknown, o: { expectedAth?: string; accessToken?: string }): void {
+  const computedAth = o.accessToken === undefined ? undefined : athOf(o.accessToken);
+  const expectedAth = o.expectedAth ?? computedAth;
+  if (expectedAth === undefined) throw new DpopRejected('ath');
+  if (computedAth !== undefined && computedAth !== expectedAth) throw new DpopRejected('ath');
+  if (ath !== expectedAth) throw new DpopRejected('ath');
+}
+
 /**
  * DPoP 증명 하나를 확인한다(RFC 9449 §4.2·§4.3).
  * - 헤더: typ `dpop+jwt`, alg ES256, 공개키 jwk(개인키 d가 있으면 거절)
@@ -210,45 +254,22 @@ export async function verifyDpopProof(o: {
   clock: Clock;
   replay: DpopReplayStore;
 }): Promise<VerifiedDpopProof> {
-  let header: ReturnType<typeof decodeProtectedHeader>;
-  try {
-    header = decodeProtectedHeader(o.proof);
-  } catch {
-    throw new DpopRejected('format');
-  }
-  if (header.typ !== 'dpop+jwt') throw new DpopRejected('typ');
-  if (header.alg !== 'ES256') throw new DpopRejected('alg');
-  if (!isPublicEcJwk(header.jwk)) throw new DpopRejected('jwk');
-  const jkt = await calculateJwkThumbprint(header.jwk, 'sha256');
+  const jwk = proofKeyOf(o.proof);
+  const jkt = await calculateJwkThumbprint(jwk, 'sha256');
 
   let payload: Record<string, unknown>;
   try {
-    const key = await importJWK(header.jwk as never, 'ES256');
+    const key = await importJWK(jwk as never, 'ES256');
     const result = await jwtVerify(o.proof, key, { typ: 'dpop+jwt', algorithms: ['ES256'], currentDate: new Date(o.clock.now()) });
     payload = result.payload as Record<string, unknown>;
   } catch (e) {
-    if (e instanceof errors.JWTExpired) throw new DpopRejected('iat');
-    if (e instanceof errors.JWTClaimValidationFailed) throw new DpopRejected('typ');
-    if (e instanceof errors.JWSSignatureVerificationFailed) throw new DpopRejected('signature');
-    if (e instanceof errors.JOSEAlgNotAllowed) throw new DpopRejected('alg');
-    if (e instanceof errors.JWSInvalid || e instanceof errors.JWTInvalid) throw new DpopRejected('format');
-    throw e;
+    const reason = verifyRejectReason(e);
+    if (reason === undefined) throw e;
+    throw new DpopRejected(reason);
   }
 
-  if (typeof payload.jti !== 'string' || payload.jti.length === 0 || payload.jti.length > 128 || !/^[A-Za-z0-9._~-]+$/.test(payload.jti)) throw new DpopRejected('format');
-  if (payload.htm !== o.method.toUpperCase()) throw new DpopRejected('htm');
-  if (typeof payload.htu !== 'string' || withoutQuery(payload.htu) !== withoutQuery(o.url)) throw new DpopRejected('htu');
-  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat)) throw new DpopRejected('iat');
-  if (Math.abs(o.clock.now() - payload.iat * 1000) > SCANNER_DPOP_IAT_WINDOW_MS) throw new DpopRejected('iat');
-
-  if (o.requireAth !== false) {
-    const computedAth = o.accessToken === undefined ? undefined : athOf(o.accessToken);
-    const expectedAth = o.expectedAth ?? computedAth;
-    if (expectedAth === undefined) throw new DpopRejected('ath');
-    if (computedAth !== undefined && computedAth !== expectedAth) throw new DpopRejected('ath');
-    if (payload.ath !== expectedAth) throw new DpopRejected('ath');
-  }
-
+  assertProofClaims(payload, o);
+  if (o.requireAth !== false) assertProofAth(payload.ath, o);
   if (o.expectedJkt !== undefined && o.expectedJkt !== jkt) throw new DpopRejected('cnf');
 
   let first: boolean;

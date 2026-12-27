@@ -47,6 +47,8 @@ import {
   type ScannerAuthOptions,
   type ScannerAuthRejection,
   ScannerAuthState,
+  type ScannerDeviceRecord,
+  type ScannerMtlsOptions,
   type ScannerSessionAnswer,
   type ScannerStaffRole,
   verifyDpopProof,
@@ -68,6 +70,8 @@ const AUDIENCE_OF: Record<Exclude<RoleValue, 'public'>, Audience> = {
   viewer: 'ops', operator: 'ops', commander: 'ops', cs_agent: 'ops', cs_lead: 'ops',
   scanner_device: 'scanner', gate_staff: 'scanner', gate_lead: 'scanner',
 };
+/** 역할 값이 그 대상에 속하는가(public과 표에 없는 값은 어디에도 속하지 않는다) */
+const hasAudience = (role: RoleValue, aud: Audience): boolean => AUDIENCE_OF[role as Exclude<RoleValue, 'public'>] === aud;
 const AUDIENCES: readonly string[] = ['fan', 'staff', 'partner', 'ops', 'scanner'];
 
 export interface RolesOptions {
@@ -543,6 +547,9 @@ const rejected = <E extends Error>(reason: ScannerAuthRejection, error: E): E =>
   return error;
 };
 
+/** 스태프 토큰·기기 증명이 맞지 않는 401(이름표 token) */
+const tokenRejected = (reply: FastifyReply): UnauthorizedException => rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+
 /** 거절이면 그 이름표, 판정에 닿지 못한 503이면 unavailable, 그 밖(예상 못 한 오류)은 없음 */
 const rejectionOf = (e: unknown): ScannerAuthRejection | undefined => {
   if (typeof e !== 'object' || e === null) return undefined;
@@ -551,6 +558,43 @@ const rejectionOf = (e: unknown): ScannerAuthRejection | undefined => {
   if (e instanceof ProblemError && e.slug === 'scanner-auth-unavailable') return 'unavailable';
   return undefined;
 };
+
+/**
+ * mTLS 선택지(PoC): 게이트웨이가 TLS 계층에서 인증서를 검증하고, 클라이언트가 보낸 같은 이름의
+ * 머리를 지운 뒤 비밀 값과 인증서 지문을 넣었을 때만 DPoP 증명 없이 받는다. 받으면 인증서 지문을 돌려준다.
+ * mtls 설정이 없거나 그 머리가 없으면 undefined이고 부르는 쪽이 DPoP로 내려간다. 비밀 값이 다르면 401로 던진다(가짜 머리로 통과하지 않는다).
+ * 정본(docs/features/offline-gate.md GAT-170 mTLS PoC)은 비밀 값이 달라도 DPoP로 내려간다고 적어 이 코드와 다르다. 어느 쪽이 맞는지 정하지 않았다.
+ */
+function mtlsThumbprintOf(request: FastifyRequest, reply: FastifyReply, mtls: ScannerMtlsOptions | undefined, deviceOnly: boolean): string | undefined {
+  if (!mtls) return undefined;
+  const mtlsHeader = singleHeader(request.headers[mtls.authenticatedHeader ?? SCANNER_MTLS_AUTH_HEADER]);
+  if (mtlsHeader === undefined) return undefined;
+  if (!constantTimeEqual(mtlsHeader, mtls.secret)) throw tokenRejected(reply);
+  const cert = singleHeader(request.headers[mtls.certThumbprintHeader ?? SCANNER_MTLS_CERT_HEADER]);
+  const cnf = singleHeader(request.headers[mtls.tokenConfirmationHeader ?? SCANNER_MTLS_CNF_HEADER]);
+  // 기기 인증만 하는 경로는 스태프 토큰이 없어 cnf가 없다. 토큰이 붙는 경로만 cert와 cnf를 대조한다.
+  if (!cert) throw tokenRejected(reply);
+  if (!deviceOnly && (!cnf || cert !== cnf)) throw tokenRejected(reply);
+  return cert;
+}
+
+/** 판정을 통과한 스캐너 요청의 요청자. staff가 없으면(기기만 증명한 경로) 기기 ID가 계정 자리에 든다 */
+function scannerPrincipalOf(staff: Principal | undefined, device: ScannerDeviceRecord, role: ScannerStaffRole | 'scanner_device', session: ScannerSessionAnswer | undefined): Principal {
+  return {
+    accountId: staff ? staff.accountId : device.deviceId,
+    sessionId: staff ? staff.sessionId : '',
+    aud: 'scanner',
+    scopes: staff ? staff.scopes : [],
+    role,
+    deviceId: device.deviceId,
+    tenantId: device.promoterId,
+    ...(session?.eventId ? { eventId: session.eventId } : {}),
+    ...(session?.assignmentId ? { assignmentId: session.assignmentId } : {}),
+    ...(session?.validFromMs !== undefined ? { staffValidFromMs: session.validFromMs } : {}),
+    ...(session?.validUntilMs !== undefined ? { staffValidUntilMs: session.validUntilMs } : {}),
+    ...(session?.proxy !== undefined ? { proxy: session.proxy } : {}),
+  };
+}
 
 /**
  * 스캐너 경로의 기기 증명·세션 판정(GAT-170, offline-gate §6.1). AuthGuard가 스태프 토큰의 신원을 판정한 뒤에 돈다.
@@ -601,39 +645,24 @@ export class ScannerGuard implements CanActivate {
     const deviceOnly = options.token === 'none' || (options.token === 'optional' && !tokenAttached);
 
     if (!deviceOnly) {
-      if (!principal || principal.aud !== 'scanner') throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
-      if (!token) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+      if (!principal || principal.aud !== 'scanner') throw tokenRejected(reply);
+      if (!token) throw tokenRejected(reply);
     } else if (tokenAttached) {
       // 기기만 증명하는 경로에 사용자 토큰을 붙이면 대체 경로로 쓰지 못하게 거절한다.
-      throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+      throw tokenRejected(reply);
     }
 
-    // mTLS 선택지(PoC): 게이트웨이가 TLS 계층에서 인증서를 검증하고, 클라이언트가 보낸 같은 이름의
-    // 머리를 지운 뒤 비밀 값과 인증서 지문을 넣었을 때만 DPoP 증명 없이 받는다.
-    // wiring.mtls가 없거나 비밀 값이 다르면 이 경로를 쓰지 않고 DPoP로 내려간다(가짜 머리로 통과하지 않는다).
-    const mtls = options.mtls === false ? undefined : scanner.wiring.mtls;
-    const mtlsHeaderName = mtls?.authenticatedHeader ?? SCANNER_MTLS_AUTH_HEADER;
-    const mtlsHeader = mtls ? singleHeader(request.headers[mtlsHeaderName]) : undefined;
-    let mtlsThumbprint: string | undefined;
-    if (mtls && mtlsHeader !== undefined) {
-      if (!constantTimeEqual(mtlsHeader, mtls.secret)) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
-      const cert = singleHeader(request.headers[mtls.certThumbprintHeader ?? SCANNER_MTLS_CERT_HEADER]);
-      const cnf = singleHeader(request.headers[mtls.tokenConfirmationHeader ?? SCANNER_MTLS_CNF_HEADER]);
-      // 기기 인증만 하는 경로는 스태프 토큰이 없어 cnf가 없다. 토큰이 붙는 경로만 cert와 cnf를 대조한다.
-      if (!cert) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
-      if (!deviceOnly && (!cnf || cert !== cnf)) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
-      mtlsThumbprint = cert;
-    }
+    const mtlsThumbprint = mtlsThumbprintOf(request, reply, options.mtls === false ? undefined : scanner.wiring.mtls, deviceOnly);
 
     const expectedJkt = singleHeader(request.headers['x-user-jkt']);
     const forwardedAth = singleHeader(request.headers['x-user-ath']);
     const computedAth = token === undefined ? undefined : athOf(token);
     if (mtlsThumbprint === undefined) {
       if (!deviceOnly) {
-        if (!expectedJkt) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
-        if (forwardedAth !== undefined && forwardedAth !== computedAth) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+        if (!expectedJkt) throw tokenRejected(reply);
+        if (forwardedAth !== undefined && forwardedAth !== computedAth) throw tokenRejected(reply);
       } else if (expectedJkt !== undefined || forwardedAth !== undefined) {
-        throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+        throw tokenRejected(reply);
       }
     }
 
@@ -664,7 +693,7 @@ export class ScannerGuard implements CanActivate {
     if (!device) throw rejected('device_unregistered', new ProblemError({ type: 'device-unregistered', status: 403, title: '등록되지 않은 스캐너 기기입니다' }));
     // 인증서 지문으로 찾은 기기는 MTLS_CERT, DPoP 키 지문으로 찾은 기기는 DEVICE_KEY여야 한다(다른 지문·다른 종류 거절).
     if (device.credentialType !== undefined && device.credentialType !== (mtlsThumbprint !== undefined ? 'MTLS_CERT' : 'DEVICE_KEY')) {
-      throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+      throw tokenRejected(reply);
     }
     if (device.status !== 'ACTIVE') throw rejected('device_revoked', new ProblemError({ type: 'device-revoked', status: 403, title: '폐기된 스캐너 기기입니다' }));
     // 마지막 연락 시각은 관측용이라 실패해도 요청을 막지 않는다.
@@ -676,7 +705,6 @@ export class ScannerGuard implements CanActivate {
 
     const policy = this.reflector.getAllAndOverride<RolesPolicy | undefined>(ROLES_METADATA, [ctx.getHandler(), ctx.getClass()]);
     let role: ScannerStaffRole | 'scanner_device';
-    let eventId: string | undefined;
     let session: ScannerSessionAnswer | undefined;
     if (deviceOnly) {
       role = 'scanner_device';
@@ -692,25 +720,12 @@ export class ScannerGuard implements CanActivate {
       if (!session.valid || !session.role) throw rejected('session', scannerUnauthorized(reply, 'invalid_token'));
       if (policy && !policy.roles.includes(session.role)) throw rejected('role', new ForbiddenException());
       role = session.role;
-      eventId = session.eventId;
     }
 
     const rc = requestContext();
     if (rc) {
-      rc.principal = {
-        accountId: deviceOnly ? device.deviceId : principal!.accountId,
-        sessionId: deviceOnly ? '' : principal!.sessionId,
-        aud: 'scanner',
-        scopes: deviceOnly ? [] : principal!.scopes,
-        role,
-        deviceId: device.deviceId,
-        tenantId: device.promoterId,
-        ...(eventId ? { eventId } : {}),
-        ...(session?.assignmentId ? { assignmentId: session.assignmentId } : {}),
-        ...(session?.validFromMs !== undefined ? { staffValidFromMs: session.validFromMs } : {}),
-        ...(session?.validUntilMs !== undefined ? { staffValidUntilMs: session.validUntilMs } : {}),
-        ...(session?.proxy !== undefined ? { proxy: session.proxy } : {}),
-      };
+      rc.principal = scannerPrincipalOf(deviceOnly ? undefined : principal, device, role, session);
+      const eventId = session?.eventId;
       rc.scannerDevice = { deviceId: device.deviceId, jkt: verified.jkt, ...(mtlsThumbprint !== undefined ? { mtls: true } : {}), ...(eventId ? { eventId } : {}) };
     }
     return true;
@@ -742,49 +757,56 @@ export class RolesCheck implements OnApplicationBootstrap {
           problems.push(`${where}: 허용 역할(@Roles)이 없다`);
           continue;
         }
-        const scannerAuth = (Reflect.getMetadata(SCANNER_AUTH_METADATA, fn) as ScannerAuthOptions | undefined) ?? (Reflect.getMetadata(SCANNER_AUTH_METADATA, metatype) as ScannerAuthOptions | undefined);
         // 게이트웨이 신원 머리(X-Session-Id)를 받는 처리기: 종료 세션 목록이 막아야 한다(ADR-0333 결정 1·3)
         if (policy.roles.some((r) => r !== 'public')) identityHandlers.push(where);
-        for (const r of policy.roles) {
-          if (!(ROLE_VALUES as readonly string[]).includes(r)) problems.push(`${where}: 표에 없는 역할 값 ${r}`);
-          else if (AUDIENCE_OF[r as Exclude<RoleValue, 'public'>] === 'scanner' && !this.state.scanner) {
-            problems.push(`${where}: 현장 스태프·기기 역할 ${r}은 기기 증명과 함께 판정한다(createService의 scanner 포트가 없다)`);
-          }
-        }
-        if (policy.roles.some((r) => AUDIENCE_OF[r as Exclude<RoleValue, 'public'>] === 'scanner') && !scannerAuth) {
-          problems.push(`${where}: 현장 스태프 역할을 단 처리기에는 @ScannerAuth()가 있어야 한다`);
-        }
-        if (scannerAuth && !this.state.scanner) {
-          problems.push(`${where}: @ScannerAuth()의 기기·세션 포트가 없다(createService의 scanner)`);
-        }
-        if (Reflect.getMetadata(IDEMPOTENCY_KEY_BY_MODULE, fn) === true && Reflect.getMetadata(IDEMPOTENT_METADATA, fn) === undefined) {
-          problems.push(`${where}: 계약이 Idempotency-Key를 요구하는데 @Idempotent가 없다(머리 스키마는 이 키를 보지 않는다, guidelines §4)`);
-        }
-        const purchaseSigned = Reflect.getMetadata(PURCHASE_SIGNED_METADATA, fn) === true;
-        if (Reflect.getMetadata(PURCHASE_SIGNATURE_BY_MODULE, fn) === true && !purchaseSigned) {
-          problems.push(`${where}: 계약이 X-Purchase-Seq·X-Purchase-Mac을 요구하는데 @PurchaseSigned()가 없다(머리 스키마는 이 둘을 보지 않는다, ADR-0050 결정 8)`);
-        }
-        if (purchaseSigned && policy.roles.includes('public')) {
-          problems.push(`${where}: 공개 역할을 허용한 처리기에는 @PurchaseSigned()를 달 수 없다(구매 세션은 팬 신원에 묶인다)`);
-        }
-        if (purchaseSigned && !this.state.purchase.sessions && this.state.requireAdminAuthz) {
-          problems.push(`${where}: @PurchaseSigned()의 구매 세션 포트(createService의 purchaseSessions)가 없다`);
-        }
-        if (Reflect.getMetadata(IDEMPOTENT_METADATA, fn) !== undefined && policy.roles.includes('public')) {
-          problems.push(`${where}: 공개 역할을 허용한 처리기에는 @Idempotent를 달 수 없다(멱등 범위에 계정이 필요하다, guidelines §4)`);
-        }
-        const admin = policy.roles.some((r) => AUDIENCE_OF[r as Exclude<RoleValue, 'public'>] === 'partner' || AUDIENCE_OF[r as Exclude<RoleValue, 'public'>] === 'ops');
-        if (admin && !this.state.adminAuthz && this.state.requireAdminAuthz) {
-          problems.push(`${where}: 관리 역할을 판정할 identity 조회(createService의 adminAuthz)가 없다`);
-        }
-        // 파트너 역할 처리기가 있는데 테넌트 한도 가드가 없으면 운영에서 조용히 한도가 꺼진다. local·ci 밖은 시작을 막는다(BAT-173)
-        const partnerRole = policy.roles.some((r) => r !== 'public' && AUDIENCE_OF[r as Exclude<RoleValue, 'public'>] === 'partner');
-        if (partnerRole && !this.state.tenantRateLimit && this.state.requireAdminAuthz && this.state.requireTenantRateLimit) {
-          problems.push(`${where}: 파트너 역할을 단 처리기인데 테넌트 한도 가드(createService의 tenantRateLimit)가 없다`);
-        }
+        problems.push(...this.handlerProblems(policy, metatype, fn).map((p) => `${where}: ${p}`));
       }
     }
     if (problems.length) throw new Error(`허용 역할 확인 실패(AZ-T1):\n- ${problems.join('\n- ')}`);
     this.state.identityHandlers.splice(0, this.state.identityHandlers.length, ...identityHandlers);
+  }
+
+  /** 처리기 하나의 역할과 데코레이터·포트가 맞는지 본다. 어긋난 것을 글로 돌려준다(없으면 빈 배열) */
+  private handlerProblems(policy: RolesPolicy, metatype: Type<unknown>, fn: object): string[] {
+    const problems: string[] = [];
+    const scannerAuth = (Reflect.getMetadata(SCANNER_AUTH_METADATA, fn) as ScannerAuthOptions | undefined) ?? (Reflect.getMetadata(SCANNER_AUTH_METADATA, metatype) as ScannerAuthOptions | undefined);
+    for (const r of policy.roles) {
+      if (!(ROLE_VALUES as readonly string[]).includes(r)) problems.push(`표에 없는 역할 값 ${r}`);
+      else if (hasAudience(r, 'scanner') && !this.state.scanner) {
+        problems.push(`현장 스태프·기기 역할 ${r}은 기기 증명과 함께 판정한다(createService의 scanner 포트가 없다)`);
+      }
+    }
+    if (policy.roles.some((r) => hasAudience(r, 'scanner')) && !scannerAuth) {
+      problems.push('현장 스태프 역할을 단 처리기에는 @ScannerAuth()가 있어야 한다');
+    }
+    if (scannerAuth && !this.state.scanner) {
+      problems.push('@ScannerAuth()의 기기·세션 포트가 없다(createService의 scanner)');
+    }
+    if (Reflect.getMetadata(IDEMPOTENCY_KEY_BY_MODULE, fn) === true && Reflect.getMetadata(IDEMPOTENT_METADATA, fn) === undefined) {
+      problems.push('계약이 Idempotency-Key를 요구하는데 @Idempotent가 없다(머리 스키마는 이 키를 보지 않는다, guidelines §4)');
+    }
+    const purchaseSigned = Reflect.getMetadata(PURCHASE_SIGNED_METADATA, fn) === true;
+    if (Reflect.getMetadata(PURCHASE_SIGNATURE_BY_MODULE, fn) === true && !purchaseSigned) {
+      problems.push('계약이 X-Purchase-Seq·X-Purchase-Mac을 요구하는데 @PurchaseSigned()가 없다(머리 스키마는 이 둘을 보지 않는다, ADR-0050 결정 8)');
+    }
+    if (purchaseSigned && policy.roles.includes('public')) {
+      problems.push('공개 역할을 허용한 처리기에는 @PurchaseSigned()를 달 수 없다(구매 세션은 팬 신원에 묶인다)');
+    }
+    if (purchaseSigned && !this.state.purchase.sessions && this.state.requireAdminAuthz) {
+      problems.push('@PurchaseSigned()의 구매 세션 포트(createService의 purchaseSessions)가 없다');
+    }
+    if (Reflect.getMetadata(IDEMPOTENT_METADATA, fn) !== undefined && policy.roles.includes('public')) {
+      problems.push('공개 역할을 허용한 처리기에는 @Idempotent를 달 수 없다(멱등 범위에 계정이 필요하다, guidelines §4)');
+    }
+    const admin = policy.roles.some((r) => hasAudience(r, 'partner') || hasAudience(r, 'ops'));
+    if (admin && !this.state.adminAuthz && this.state.requireAdminAuthz) {
+      problems.push('관리 역할을 판정할 identity 조회(createService의 adminAuthz)가 없다');
+    }
+    // 파트너 역할 처리기가 있는데 테넌트 한도 가드가 없으면 운영에서 조용히 한도가 꺼진다. local·ci 밖은 시작을 막는다(BAT-173)
+    const partnerRole = policy.roles.some((r) => hasAudience(r, 'partner'));
+    if (partnerRole && !this.state.tenantRateLimit && this.state.requireAdminAuthz && this.state.requireTenantRateLimit) {
+      problems.push('파트너 역할을 단 처리기인데 테넌트 한도 가드(createService의 tenantRateLimit)가 없다');
+    }
+    return problems;
   }
 }
