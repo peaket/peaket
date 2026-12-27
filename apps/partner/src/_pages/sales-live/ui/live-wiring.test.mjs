@@ -49,7 +49,7 @@ test('SCR-026 실제 경로는 목업 상수·목업 공연을 쓰지 않는다'
 
 test('SCR-026 ②③④ 라이브 화면이 회차·집계 API, 1분 폴링, 오류·재시도를 잇는다', () => {
   const live = liveScreenUrls.map(read).join('\n');
-  assert.match(live, /useProductionDetail\(productionId\)/, '회차·판매 상태를 실제 API에서 받는다');
+  assert.match(live, /productionQuery\(productionId\)/, '회차·판매 상태를 실제 API에서 받는다');
   assert.match(live, /useLiveSnapshot/);
   assert.match(live, /freshnessOf/);
   assert.match(live, /roundsOf/);

@@ -5,11 +5,15 @@
 // 이 파일은 공연을 읽고 회차를 고르기만 한다. 고른 회차의 집계는 RoundSalesPanel이 읽는다.
 import Link from 'next/link';
 import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
+import { useQuery } from '@tanstack/react-query';
 import { isNotFound, problemMessage } from '@/shared/api/problem';
+import { productionQuery } from '@/shared/api/queries/productions';
 import { routes } from '@/shared/config/routes';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL, type SaleReview } from '@/shared/lib/sale-review';
-import { EventTabs, useProductionDetail } from '@/widgets/event-context';
+import { asyncReadOf } from '@/shared/ui/Async';
+import { EventTabs } from '@/widgets/event-context';
 import { reviewOfDetail, roundsOf } from '../model/live';
+import { saleOpenPoll } from '../model/live-poll';
 import { RoundSalesPanel } from './RoundSalesPanel';
 
 export interface LiveSalesPageProps {
@@ -20,7 +24,7 @@ export interface LiveSalesPageProps {
 }
 
 export function LiveSalesPage({ productionId, round, keep }: LiveSalesPageProps) {
-  const production = useProductionDetail(productionId);
+  const production = asyncReadOf(useQuery({ ...productionQuery(productionId), refetchInterval: saleOpenPoll() }));
 
   if (production.status === 'loading') {
     return (
