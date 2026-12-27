@@ -71,6 +71,8 @@ export class CompleteSignup {
       if (i.input.consents.marketing) consents.push(consent('MARKETING', MARKETING_CHANNELS));
       if (i.input.consents.marketingUse) consents.push(consent('MARKETING_USE'));
       await tx.completeSignup({ accountId, nickname, nicknameKey: key, phone: i.input.consents.phone ? (i.input.phone ?? null) : null, memberCode: await newMemberCode(tx), consents, now });
+      // 광고 수신 동의의 처리 결과를 알릴 사건(정보통신망법 §50⑦, ADR-0618). 고르지 않은 것은 거부 의사를 밝힌 것이 아니라 적지 않는다 [가정]
+      if (i.input.consents.marketing) await tx.recordAdConsentChanged({ accountId, change: 'GRANTED', occurredAt: now });
     });
     this.signals.signupCompleted(i.input.consents.marketing);
     return this.summary.of(accountId);

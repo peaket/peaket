@@ -59,7 +59,7 @@ const order = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const message = (topic: string, value: unknown) => ({ topic, partition: 0, offset: '1', key: 'k', value: Buffer.from(JSON.stringify(value)) }) as never;
-const noIntake = { tradeEvent: async () => undefined, loginMethodChanged: async () => undefined, newDeviceLogin: async () => undefined, accountMerged: async () => undefined } as never;
+const noIntake = { tradeEvent: async () => undefined, loginMethodChanged: async () => undefined, newDeviceLogin: async () => undefined, adConsentChanged: async () => undefined, accountMerged: async () => undefined } as never;
 
 describe('N-T41 파트너 웹훅 사건을 만드는 쪽', () => {
   test('N-T41 ① 처음 확정된 주문만 판매자에게 한 번 간다. 등급마다 매수를 세고 계정·좌석은 싣지 않는다', async () => {

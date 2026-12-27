@@ -4,6 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, type DbTransaction, recordErasure, uuidv7, writeOutbox } from '@peaket/platform';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { accountWithdrawnMessage } from '../account-withdrawn-message.js';
+import { adConsentChangedMessage } from '../ad-consent-message.js';
 import { newDeviceLoginMessage } from '../new-device-message.js';
 import { loginMethodChangedMessage } from '../login-method-message.js';
 import { accountMergedMessage } from '../account-merged-message.js';
@@ -490,6 +491,9 @@ export class DrizzleSessionStore implements SessionStore {
       recordNewDeviceLogin: async (i) => {
         await writeOutbox(tx, this.clock, [newDeviceLoginMessage({ eventKey: uuidv7(this.clock), ...i })]);
       },
+      recordAdConsentChanged: async (i) => {
+        await writeOutbox(tx, this.clock, [adConsentChangedMessage({ eventKey: uuidv7(this.clock), ...i })]);
+      },
       bindDevice: async (accountId, deviceRef, now, prevRef) => {
         // 키 회전의 이음: 새 판 값의 행이 없고 옛 판 값의 행이 있으면 그 행을 새 판 값으로 바꾼다(새 기기로 세지 않는다, BOT-046)
         if (prevRef) {
@@ -620,13 +624,13 @@ export class DrizzleSessionStore implements SessionStore {
           .values({ id: uuidv7(this.clock), accountId: r.accountId, kind: r.kind, noticeVersion: r.noticeVersion, channels: r.channels, agreedAt: date(r.now) })
           .onConflictDoNothing({ target: [consent.accountId, consent.kind, consent.noticeVersion] })
           .returning({ agreedAt: consent.agreedAt });
-        if (made.length > 0) return { agreedAt: made[0]!.agreedAt.getTime() };
+        if (made.length > 0) return { agreedAt: made[0]!.agreedAt.getTime(), created: true };
         const [cur] = await tx
           .select({ agreedAt: consent.agreedAt })
           .from(consent)
           .where(and(eq(consent.accountId, r.accountId), eq(consent.kind, r.kind), eq(consent.noticeVersion, r.noticeVersion)));
         // 같은 순간 탈퇴·병합이 동의 행을 지웠으면 없는 것으로 답한다(부르는 쪽이 401로 답한다)
-        return cur ? { agreedAt: cur.agreedAt.getTime() } : null;
+        return cur ? { agreedAt: cur.agreedAt.getTime(), created: false } : null;
       },
       deleteConsentsOf: async (accountId, kind) =>
         // 그 종류의 행을 판과 상관없이 모두 지운다(data.md consent). 계정 ID를 함께 걸어 다른 계정은 건드리지 않는다

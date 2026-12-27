@@ -44,6 +44,7 @@
 - **바꿈(2026-12-25, WAVE2-web-2026-12-25, ADR-0564)**: `trade/SettlementEvent.avsc` 끝에 지급액 `payoutAmount`(long)와 이의 기한 `disputeDueAt`(timestamp-millis)을 더했다. 둘 다 `x-present-when` type STATEMENT_NOTIFIED, null 첫 갈래와 기본값 null이다. 옛 데이터는 null로 읽고, 받는 쪽은 파트너 웹훅을 만들지 않는다. 이름 붙은 타입 수는 그대로다.
 - **바꿈(2026-12-24, ADR-0531)**: `audit/DataAccessed.avsc`의 `DataAccessedAction` 끝에 `VIEW_UNMASKED`, `DataAccessedTargetKind` 끝에 `SHIPPING_LIST`를 더했다. 레코드 끝에 조건부 칸 `orderId`·`itemStatuses`·`productId`·`orderedFrom`·`orderedTo`(null 첫 갈래와 기본값 null)를 더했다. 옛 스키마로 읽으면 모르는 열거 값은 `UNRECOGNIZED`가 된다.
 - **바꿈(2026-12-24, POL-019)**: 새 기기 로그인 `identity/NewDeviceLogin.avsc`(토픽 `identity.new-device-logins`, 레코드 하나, 필수 셋과 조건부 하나)를 더했다. 이음 규칙은 새 주제라 해당이 없다.
+- **바꿈(2026-12-27, ADR-0618)**: 광고 수신 동의·철회 `identity/AdConsentChanged.avsc`(토픽 `identity.ad-consents-changed`, 레코드 하나, 열거 하나 `AdConsentChange`, 칸 넷 모두 필수)를 더했다. 이음 규칙은 새 주제라 해당이 없다.
 
 ## 2. 옮긴 규칙(추천 적용 2026-10-22)
 
@@ -96,6 +97,7 @@
 | `identity.accounts-withdrawn` | `AccountWithdrawn` | `accountId` | identity-svc(Outbox, 계정을 탈퇴 처리하는 트랜잭션) | queue-svc(서비스 소비자 그룹, 2026-11-04 BOT-037) |
 | `identity.login-methods-changed` | `LoginMethodChanged` | `accountId` | identity-svc(Outbox, 로그인 수단을 잇거나 지운 트랜잭션) | core-svc notify(2026-11-04 BOT-041) |
 | `identity.new-device-logins` | `NewDeviceLogin` | `accountId` | identity-svc(Outbox, 세션을 만든 트랜잭션) | core-svc notify(2026-12-24) |
+| `identity.ad-consents-changed` | `AdConsentChanged` | `accountId` | identity-svc(Outbox, 동의 기록을 바꾼 트랜잭션) | core-svc notify(2026-12-27) |
 | `support.cases-requested` | `CaseRequested` | `sourceId` | core-svc(Outbox), queue-svc(봇 판정 이의 제기, Outbox 없이 바로 냄. 추천 적용 2026-10-30, docs/features/bot-defense.md §12) | ops-svc |
 | `audit.data-accessed` | `DataAccessed` | `actorAccountId` | core-svc(Outbox, 파트너 예매자 명단 보기·내려받기와 같은 트랜잭션. 2026-11-16 W8-audit2b. 굿즈 배송지 보기·배송 명단 내려받기 2026-12-24 ADR-0531) | ops-svc(감사 저장소 `admin_data_access`·감사 체인, 그룹 `peaket.ops-svc-data-access.<환경>`) |
 | `audit.data-erased` | `DataErased` | '서비스:대상' | identity-svc·core-svc·purchase-svc·payment-svc·ticket-svc(Outbox, 개인정보를 지우는 트랜잭션. 2026-12-24 ADR-0555) | ops-svc(파기 기록 `erasure_record`·S3 Object Lock 사본, 그룹 `peaket.ops-svc-data-erasure.<환경>`) |
@@ -147,6 +149,7 @@ Outbox 열(docs/data.md §4)과 스트림 소비(docs/streaming.md §2.6)는 정
 | `AccountWithdrawn` | 5 | `eventKey`·`accountId`·`pids`·`withdrawnAt`·`purgeBy` | — | — |
 | `LoginMethodChanged` | 5 | `eventKey`·`accountId`·`change`·`provider`·`occurredAt` | — | — |
 | `NewDeviceLogin` | 4 | `eventKey`·`accountId`·`occurredAt` | — | `deviceLabel`: 브라우저 정보로 화면용 기기 이름을 정할 수 있을 때 |
+| `AdConsentChanged` | 4 | `eventKey`·`accountId`·`change`·`occurredAt` | — | — |
 | `CaseRequested` | 7 | `eventKey`·`kind`·`sourceId`·`category`·`createdAt` | `followUp`·`hold` | — |
 | `DataAccessed` | 20 | `eventKey`·`sourceService`·`actorAccountId`·`actorRole`·`action`·`targetKind`·`targetCount`·`sourceIp`·`occurredAt` | — | `promoterId`: `x-present-when` targetKind ATTENDEE_LIST·SHIPPING_LIST; `eventId`: `x-present-when` targetKind ATTENDEE_LIST; `pageLimit`: `x-present-when` action LIST; `cursor`: 명단 보기 요청이 커서를 받았을 때; `reason`·`format`: `x-present-when` action DOWNLOAD(2026-11-16 W8-audit2b); `orderId`: `x-present-when` targetKind SHIPPING_LIST 이고 action VIEW_UNMASKED; `itemStatuses`: `x-present-when` targetKind SHIPPING_LIST 이고 action DOWNLOAD; `productId`·`orderedFrom`·`orderedTo`: 배송 명단을 그 조건으로 걸렀을 때(2026-12-24 ADR-0531) |
 | `DataErased` | 8 | `eventKey`·`service`·`target`·`basis`·`refKind`·`refs`·`tables`(안쪽 `table`·`method`도 필수)·`erasedAt` | — | — |

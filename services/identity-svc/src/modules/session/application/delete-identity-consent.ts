@@ -23,9 +23,11 @@ export class DeleteIdentityConsent {
     const kind = i.kind;
     const { accountId } = await requireLiveSession(this.store, this.clock, i);
     await this.store.transaction(async (tx) => {
-      await tx.deleteConsentsOf(accountId, kind);
+      const deleted = await tx.deleteConsentsOf(accountId, kind);
       // 수집 근거가 사라진 번호는 남기지 않는다(양도 받는 사람 찾기·공연 당일 문자 알림에서 쓰지 못한다, openapi 설명)
       if (kind === 'PRIVACY_PHONE') await tx.clearPhone(accountId);
+      // 처리 결과를 알릴 사건(정보통신망법 §50⑦, ADR-0618). 지운 동의가 없으면 적지 않는다
+      if (kind === 'MARKETING' && deleted > 0) await tx.recordAdConsentChanged({ accountId, change: 'WITHDRAWN', occurredAt: this.clock.now() });
     });
   }
 }

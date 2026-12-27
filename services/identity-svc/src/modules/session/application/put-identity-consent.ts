@@ -29,7 +29,13 @@ export class PutIdentityConsent {
     const { accountId } = await requireLiveSession(this.store, this.clock, i);
     const noticeVersion = CONSENT_NOTICE_VERSIONS[kind];
     const channels = channelsOf(kind);
-    const saved = await this.store.transaction((tx) => tx.saveConsent({ accountId, kind, noticeVersion, channels, now: this.clock.now() }));
+    const now = this.clock.now();
+    const saved = await this.store.transaction(async (tx) => {
+      const r = await tx.saveConsent({ accountId, kind, noticeVersion, channels, now });
+      // 처리 결과를 알릴 사건(정보통신망법 §50⑦, ADR-0618). 이미 있던 동의를 다시 보낸 요청은 바뀐 것이 없어 적지 않는다
+      if (kind === 'MARKETING' && r?.created) await tx.recordAdConsentChanged({ accountId, change: 'GRANTED', occurredAt: now });
+      return r;
+    });
     if (saved === null) throw new AccountError('SESSION_ENDED', '계정 행이 없다');
     return { kind, noticeVersion, channels, agreedAt: new Date(saved.agreedAt).toISOString() };
   }

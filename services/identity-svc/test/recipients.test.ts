@@ -1,4 +1,5 @@
 // BAT-455 N-T24: identity-svc RecipientQueryService.BatchGetRecipients(받는 사람 묶음 조회).
+import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { GetRecipients } from '../src/modules/session/application/get-recipients.js';
 import { WithdrawAdConsent } from '../src/modules/session/application/withdraw-ad-consent.js';
@@ -47,7 +48,7 @@ describe('N-T24 받는 사람 묶음 조회', () => {
     expect(await consentOf()).toBe(false);
     await store.transaction((tx) => tx.saveConsent({ accountId: a, kind: 'MARKETING_USE', noticeVersion: '2026-12-24', channels: null, now: NOW }));
     expect(await consentOf()).toBe(true);
-    const withdraw = new WithdrawAdConsent(store);
+    const withdraw = new WithdrawAdConsent(store, fakeClock({ now: NOW }));
     await withdraw.run(a);
     expect(await consentOf()).toBe(false);
     expect(store.consentsOf(a)).toEqual([]);

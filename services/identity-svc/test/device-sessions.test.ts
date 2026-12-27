@@ -298,7 +298,7 @@ function recordCalls(store: MemorySessionStore): string[][] {
   return calls;
 }
 /** 사건을 적는 마지막 쓰기: 세션 끝내기는 한 번이고, 그 뒤에는 다른 사건 쓰기만 온다(ADR-0116 결정 3) */
-const RECORDS = new Set(['recordNewDeviceLogin', 'recordLoginMethodChanged', 'recordAccountMerged', 'recordWithdrawn']);
+const RECORDS = new Set(['recordNewDeviceLogin', 'recordAdConsentChanged', 'recordLoginMethodChanged', 'recordAccountMerged', 'recordWithdrawn']);
 function expectOutboxLast(c: string[]) {
   const ends = c.filter((x) => x === 'terminateSessions' || x === 'endSessions');
   expect(ends.length, c.join(' ')).toBeLessThanOrEqual(1);

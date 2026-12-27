@@ -172,7 +172,7 @@ describe('COV2-06 Kafka 소비자 설정', () => {
     // F-05-8 ?? ??? F-07-12 RV-02 trade.seats(EventSaleChanged)? core ???? ???
     expect([...CORE_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements']);
     // F-06-1 notify ???? ???? ?? ??? ??? ?? ????? ??? ?? ???(?? ?3.2)
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'identity.new-device-logins', 'trade.orders']);
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'trade.orders']);
     const handler = new CoreEventsHandler({ accountsWithdrawn: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined }, saleChanged: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined } });
     expect(handler).toBeInstanceOf(CoreEventsHandler);
   });

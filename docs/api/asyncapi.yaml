@@ -102,6 +102,12 @@ channels:
     description: "팬 계정의 새 기기 로그인 사건(identity 발행, 키 = accountId). 소셜 로그인으로 세션을 만든 트랜잭션이 그 계정에 없던 기기이거나 기기를 알 수 없을 때 마지막 쓰기로 identity DB Outbox에 적는다. 가입한 로그인과 같은 멱등 키의 다시 보내기는 내지 않는다. core-svc notify가 받아 이메일·웹 푸시로 한 번 보낸다(POL-019, ADR-0001, docs/features/identity.md §7). IP와 기기 가명은 싣지 않는다. 추천 적용 2026-12-24"
     messages:
       NewDeviceLogin: { $ref: '#/components/messages/NewDeviceLogin' }
+  identity.ad-consents-changed:
+    address: identity.ad-consents-changed
+    servers: [{ $ref: '#/servers/kafka-trade' }]
+    description: "광고성 정보 수신 동의(MARKETING)를 하거나 철회한 사건(identity 발행, 키 = accountId). 가입 마무리, 계정 설정의 켜기·끄기, 광고의 로그인 없는 수신 거부가 동의 기록을 실제로 바꿨을 때만 같은 트랜잭션의 마지막 쓰기로 identity DB Outbox에 적는다. core-svc notify가 받아 처리 결과를 이메일·웹 푸시로 한 번 알린다(정보통신망법 §50⑦, docs/features/notify.md §7.5, ADR-0618)"
+    messages:
+      AdConsentChanged: { $ref: '#/components/messages/AdConsentChanged' }
   support.cases-requested:
     address: support.cases-requested
     servers: [{ $ref: '#/servers/kafka-trade' }]
@@ -231,6 +237,8 @@ operations:
   consumeAccountWithdrawn: { action: receive, channel: { $ref: '#/channels/identity.accounts-withdrawn' }, summary: "queue-svc(서비스 소비자 그룹 하나. 진행 중인 회차의 q:dup·q:adm 만료를 purgeBy로 당긴다, docs/features/queue-admission.md §3 '탈퇴 계정의 사람 키'), core-svc review(그룹 peaket.core-svc.<환경>, 업무 키 accountId. 그 계정의 후기를 파기하고 같은 트랜잭션에 withdrawnAt + 16분의 다시 정리 예약을 쓴다. eventKey·accountId·withdrawnAt만 읽는다, docs/features/identity.md §8 '후기 파기', 소유자 결정 2026-11-16 OPEN[42]·[44], ADR-0278, 추천 적용 2026-11-16, W7-audit COV2-06·W8-audit2a)" }
   publishLoginMethodChanged: { action: send, channel: { $ref: '#/channels/identity.login-methods-changed' }, summary: "identity-svc Outbox(로그인 수단을 잇거나 지운 트랜잭션) → Outbox 릴레이(identity-outbox-relay, 폴링, ADR-0116·0143)" }
   consumeLoginMethodChanged: { action: receive, channel: { $ref: '#/channels/identity.login-methods-changed' }, summary: "core-svc notify(그 계정의 알림 채널로 연결·해제 안내 한 번, I-T34)" }
+  publishAdConsentChanged: { action: send, channel: { $ref: '#/channels/identity.ad-consents-changed' }, summary: "identity-svc Outbox(동의 기록을 바꾼 트랜잭션) → Outbox 릴레이(identity-outbox-relay, 폴링, ADR-0116·0143)" }
+  consumeAdConsentChanged: { action: receive, channel: { $ref: '#/channels/identity.ad-consents-changed' }, summary: "core-svc notify(그 계정의 이메일·웹 푸시로 처리 결과 한 번, N-T42)" }
   publishNewDeviceLogin: { action: send, channel: { $ref: '#/channels/identity.new-device-logins' }, summary: "identity-svc Outbox(세션을 만든 트랜잭션) → Outbox 릴레이(identity-outbox-relay, 폴링, ADR-0116·0143)" }
   consumeNewDeviceLogin: { action: receive, channel: { $ref: '#/channels/identity.new-device-logins' }, summary: "core-svc notify(그 계정의 이메일·웹 푸시로 새 기기 로그인 알림 한 번, I-T95)" }
   publishCaseRequested: { action: send, channel: { $ref: '#/channels/support.cases-requested' }, summary: "core-svc support(문의 접수·추가 문의, 소명 APPEAL. 소명은 추천 적용 2026-10-30)·review(게시물 신고) Outbox. queue-svc(봇 판정 이의 제기 VERIFICATION_APPEAL): DB가 없어 Outbox 없이 바로 낸다. 발행에 실패하면 이의 접수 요청에 503과 Retry-After로 답하고 화면이 다시 보낸다. 같은 이의는 같은 eventKey라 ops-svc가 중복을 지운다(추천 적용 2026-10-30, docs/features/bot-defense.md §12, ADR-0156 결정 14)" }
@@ -484,6 +492,15 @@ components:
           accountId: { type: string, format: uuid }
           deviceLabel: { type: string, maxLength: 64, description: "화면용 기기 이름('Chrome · Windows', ADR-0209). 브라우저 정보로 이름을 정하지 못하면 없다" }
           occurredAt: { type: string, format: date-time }
+    AdConsentChanged:
+      payload:
+        type: object
+        required: [eventKey, accountId, change, occurredAt]
+        properties:
+          eventKey: { type: string, format: uuid, description: "중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값" }
+          accountId: { type: string, format: uuid }
+          change: { type: string, enum: [GRANTED, WITHDRAWN], description: "GRANTED는 광고성 정보 수신에 동의했다. WITHDRAWN은 동의를 철회했거나 수신을 거부했다" }
+          occurredAt: { type: string, format: date-time, description: "그 의사를 밝힌 시각. 알림에 날짜로 적는다" }
     CaseRequested:
       payload:
         type: object

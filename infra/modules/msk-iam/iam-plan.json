@@ -306,6 +306,13 @@
             ]
           },
           {
+            "topic": "identity.ad-consents-changed",
+            "actions": [
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
             "topic": "identity.new-device-logins",
             "actions": [
               "DescribeTopic",
@@ -919,6 +926,13 @@
           },
           {
             "topic": "identity.login-methods-changed",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
+            ]
+          },
+          {
+            "topic": "identity.ad-consents-changed",
             "actions": [
               "DescribeTopic",
               "WriteData"

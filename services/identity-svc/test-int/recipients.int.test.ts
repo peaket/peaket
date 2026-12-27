@@ -61,10 +61,13 @@ describe('BAT-455 받는 사람 묶음 조회', () => {
     await save(a, 'MARKETING', CONSENT_NOTICE_VERSIONS.MARKETING);
     for (const kind of ['MARKETING', 'MARKETING_USE'] as const) await save(other, kind, CONSENT_NOTICE_VERSIONS[kind]);
     expect(await consentOf()).toEqual([true, true]);
-    const withdraw = new WithdrawAdConsent(store);
+    const withdraw = new WithdrawAdConsent(store, systemClock);
     await withdraw.run(a);
     await withdraw.run(a);
     expect(await consentOf()).toEqual([false, true]);
     expect((await db.pool.query('select 1 from consent where account_id = $1', [a])).rows).toHaveLength(0);
+    // 처리 결과를 알릴 사건은 두 번 눌러도 하나다(I-T96 ④)
+    const events = await db.pool.query<{ payload: Buffer }>("select payload from outbox where topic = 'identity.ad-consents-changed' and msg_key = $1", [a]);
+    expect(events.rows.map((e) => JSON.parse(e.payload.toString()))).toEqual([{ eventKey: expect.any(String), accountId: a, change: 'WITHDRAWN', occurredAt: expect.any(String) }]);
   });
 });

@@ -280,6 +280,7 @@ resource "aws_iam_policy" "core_svc_msk" {
         Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-withdrawn",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.ad-consents-changed",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.new-device-logins",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.settlements",
@@ -886,6 +887,7 @@ resource "aws_iam_policy" "identity_svc_outbox_relay_msk" {
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-merged",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-withdrawn",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.login-methods-changed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.ad-consents-changed",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.new-device-logins",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
         ]

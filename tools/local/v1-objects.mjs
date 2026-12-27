@@ -36,7 +36,7 @@ export const V1_KAFKA_TOPICS = Object.freeze(['trade.seats', 'trade.payments', '
  * core 알림 소비자가 읽는다(docs/streaming.md §2.6 'core-svc 소비자'). v1 무대 목록(V1_KAFKA_TOPICS)에는 넣지 않는다.
  * control.sessions-terminated는 2026-12-16부터 v1 무대 공통 토픽으로 옮겼다(모든 서비스의 제어 토픽 소비).
  */
-export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged', 'identity.new-device-logins']);
+export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged', 'identity.new-device-logins', 'identity.ad-consents-changed']);
 
 /**
  * 토픽별 만드는 설정(F-02-5, ADR-0365 결정 20): control.settings는 키마다 마지막 글만 남기는 압축 토픽이고

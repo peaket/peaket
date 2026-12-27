@@ -21,7 +21,7 @@ test('D-T30 ⑥ [ASVS v5.0.0-13.2.2] 코드가 읽고 쓰는 토픽과 소비자
 test('D-T30 ⑥ 뽑은 값이 비어 있지 않다: 소비자가 둘인 서비스, 릴레이, 방송형 소비, 직접 보내기를 가린다', () => {
   assert.ok(SERVICES.length >= 15);
   const core = usage.get('core-svc');
-  for (const t of ['identity.accounts-merged', 'identity.login-methods-changed', 'identity.new-device-logins', 'trade.seats', 'control.sessions-terminated']) assert.ok(core.reads.includes(t), t);
+  for (const t of ['identity.accounts-merged', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'trade.seats', 'control.sessions-terminated']) assert.ok(core.reads.includes(t), t);
   assert.deepEqual(core.writes, [], '파드는 Outbox에만 적는다');
   assert.ok(core.groups.includes('peaket.core-svc-notify.<env>'));
   assert.deepEqual(usage.get('core-svc-outbox-relay').writes, ['audit.data-accessed', 'audit.data-erased', 'support.cases-requested']);

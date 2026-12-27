@@ -167,6 +167,8 @@ export interface SessionTx {
   bindDevice(accountId: string, deviceRef: string, now: number, prevRef?: string): Promise<{ id: string; created: boolean }>;
   /** 새 기기 로그인 사건을 Outbox에 적는다(POL-019). 트랜잭션의 마지막 쓰기들 가운데 하나다 */
   recordNewDeviceLogin(i: { accountId: string; deviceLabel: string | null; occurredAt: number }): Promise<void>;
+  /** 광고성 정보 수신 동의를 하거나 철회한 사건을 Outbox에 적는다(정보통신망법 §50⑦, ADR-0618). 트랜잭션의 마지막 쓰기다 */
+  recordAdConsentChanged(i: { accountId: string; change: 'GRANTED' | 'WITHDRAWN'; occurredAt: number }): Promise<void>;
   /** 끝나지 않았고 만료 전인 그 계정의 세션 */
   activeSessions(accountId: string, now: number): Promise<ActiveSession[]>;
   /** 끝나지 않은 그 계정의 세션 ID(만료와 상관없이, 쓰기 잠금). 탈퇴가 모두 끝낸다(만료 경계에서 갱신과 겹쳐도 남지 않게) */
@@ -219,9 +221,9 @@ export interface SessionTx {
   /**
    * 선택 동의 한 건을 consent에 남긴다(openapi PUT /v1/identity/consents/{kind}, SCR-017 ④). 같은 계정·종류·판의 행이 이미 있으면
    * 그 행을 그대로 두고 그 동의 일시를 돌려준다(같은 판이면 200 멱등). 새 판이면 행을 더해 재동의 이력이 남는다(docs/data.md consent).
-   * 계정 행이 없으면 null
+   * 계정 행이 없으면 null. created는 이번에 행을 새로 썼는지다
    */
-  saveConsent(r: { accountId: string; kind: ConsentKind; noticeVersion: string; channels: string | null; now: number }): Promise<{ agreedAt: number } | null>;
+  saveConsent(r: { accountId: string; kind: ConsentKind; noticeVersion: string; channels: string | null; now: number }): Promise<{ agreedAt: number; created: boolean } | null>;
   /**
    * 그 계정의 그 종류 동의 행을 모두 지운다(openapi DELETE /v1/identity/consents/{kind}, SCR-017 ④, docs/data.md consent
    * '선택 동의를 철회하면 그 종류의 행을 지운다'). 판과 상관없이 전부 지우고 지운 줄 수를 준다. 다른 계정의 행은 건드리지 않는다

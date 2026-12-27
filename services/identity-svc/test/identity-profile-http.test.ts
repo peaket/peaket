@@ -3,6 +3,7 @@
 // 본인확인 여부는 실제 본인확인 확정 경로(StartVerification·ConfirmVerification)로 채운다: 계정 클레임(ACCOUNT_CLAIMS)까지 진짜 코드를 지난다.
 import 'reflect-metadata';
 import { Writable } from 'node:stream';
+import { AdConsentChanged } from '@peaket/contracts/asyncapi';
 import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
@@ -10,6 +11,7 @@ import type { MemorySessionStore } from '../src/modules/session/adapters/memory-
 import { ConsentError } from '../src/modules/session/application/consent-error.js';
 import { DeleteIdentityConsent } from '../src/modules/session/application/delete-identity-consent.js';
 import { PutIdentityConsent } from '../src/modules/session/application/put-identity-consent.js';
+import { WithdrawAdConsent } from '../src/modules/session/application/withdraw-ad-consent.js';
 import { SESSION_STORE } from '../src/modules/session/domain/ports.js';
 import { CreateSession, EndSession, JoseTokenSigner, TokenKeyRing } from '../src/modules/session/index.js';
 import { ConfirmVerification } from '../src/modules/verification/application/confirm-verification.js';
@@ -153,7 +155,7 @@ describe('PUT /v1/identity/consents/{kind}(putIdentityConsent)', () => {
     const s = await login();
     // 지난 판의 동의가 남아 있는 상태를 만든다(새 판에 다시 동의하면 행을 더한다, docs/data.md consent.notice_version)
     const oldAt = clock.now() - 86_400_000;
-    expect(await store.transaction((tx) => tx.saveConsent({ accountId: s.accountId, kind: 'MARKETING', noticeVersion: '2026-10-01', channels: 'EMAIL', now: oldAt }))).toEqual({ agreedAt: oldAt });
+    expect(await store.transaction((tx) => tx.saveConsent({ accountId: s.accountId, kind: 'MARKETING', noticeVersion: '2026-10-01', channels: 'EMAIL', now: oldAt }))).toEqual({ agreedAt: oldAt, created: true });
     expect((await putConsent(s, 'MARKETING')).statusCode).toBe(200);
 
     const rows = store.consentsOf(s.accountId).filter((c) => c.kind === 'MARKETING');
@@ -191,7 +193,7 @@ describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
     expect((await putConsent(s, 'MARKETING')).statusCode).toBe(200);
     // 지난 판의 행도 함께 지우는지 본다("그 종류의 행을 지운다", docs/data.md consent)
     const oldAt = clock.now() - 86_400_000;
-    expect(await store.transaction((tx) => tx.saveConsent({ accountId: s.accountId, kind: 'MARKETING', noticeVersion: '2026-10-01', channels: 'EMAIL', now: oldAt }))).toEqual({ agreedAt: oldAt });
+    expect(await store.transaction((tx) => tx.saveConsent({ accountId: s.accountId, kind: 'MARKETING', noticeVersion: '2026-10-01', channels: 'EMAIL', now: oldAt }))).toEqual({ agreedAt: oldAt, created: true });
     expect(store.consentsOf(s.accountId).filter((c) => c.kind === 'MARKETING')).toHaveLength(2);
 
     const r = await deleteConsent(s, 'MARKETING');
@@ -282,6 +284,56 @@ describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
     for (const kind of ['TERMS', 'PRIVACY_REQUIRED', 'UNKNOWN']) expect((await deleteConsent(s, kind)).statusCode).toBe(400);
     expect(store.consentsOf(s.accountId)).toEqual([]);
     await expect(svc.app.get(DeleteIdentityConsent).run({ accountId: s.accountId, sessionId: s.sessionId, kind: 'TERMS' })).rejects.toThrow(ConsentError);
+  });
+});
+
+describe('광고성 정보 수신 동의의 처리 결과 사건(정보통신망법 §50⑦, ADR-0618)', () => {
+  const events = (s: Fan) =>
+    store
+      .outboxMessages()
+      .filter((m) => m.topic === 'identity.ad-consents-changed' && m.key === s.accountId)
+      .map((m) => JSON.parse(Buffer.from(m.payload).toString('utf8')) as Record<string, unknown>);
+
+  test('I-T96 ① 켜기와 끄기가 동의를 실제로 바꿨을 때만 계약대로 한 번씩 적고, 다시 보낸 요청은 적지 않는다', async () => {
+    const s = await login('ad-fan@example.com');
+    expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
+    expect(events(s)).toEqual([]);
+    for (let i = 0; i < 2; i++) expect((await putConsent(s, 'MARKETING')).statusCode).toBe(200);
+    for (let i = 0; i < 2; i++) expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
+
+    const occurredAt = iso(clock.now());
+    expect(events(s)).toEqual([
+      { eventKey: expect.any(String), accountId: s.accountId, change: 'GRANTED', occurredAt },
+      { eventKey: expect.any(String), accountId: s.accountId, change: 'WITHDRAWN', occurredAt },
+    ]);
+    expect(new Set(events(s).map((e) => e.eventKey)).size).toBe(2);
+    for (const e of events(s)) expect(AdConsentChanged.safeParse(e).success).toBe(true);
+  });
+
+  test('I-T96 ② 광고 수신이 아닌 선택 동의는 적지 않는다', async () => {
+    const s = await login();
+    for (const kind of ['MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE']) {
+      expect((await putConsent(s, kind)).statusCode).toBe(200);
+      expect((await deleteConsent(s, kind)).statusCode).toBe(204);
+    }
+    expect(events(s)).toEqual([]);
+  });
+
+  test('I-T96 ③ 가입에서 동의하면 적고, 고르지 않으면 적지 않는다', async () => {
+    const [yes, no] = [await login(), await login()];
+    expect((await signup(yes, { consents: { terms: true, privacy: true, marketing: true, phone: false }, nickname: '광고동의팬' })).statusCode).toBe(200);
+    expect((await signup(no, { consents: { terms: true, privacy: true, marketing: false, phone: false }, nickname: '광고안받는팬' })).statusCode).toBe(200);
+    expect(events(yes).map((e) => e.change)).toEqual(['GRANTED']);
+    expect(events(no)).toEqual([]);
+  });
+
+  test('I-T96 ④ 로그인 없는 수신 거부도 철회로 한 번 적고, 다시 누르면 적지 않는다', async () => {
+    const s = await login();
+    await putConsent(s, 'MARKETING');
+    await putConsent(s, 'MARKETING_USE');
+    await svc.app.get(WithdrawAdConsent).run(s.accountId);
+    await svc.app.get(WithdrawAdConsent).run(s.accountId);
+    expect(events(s).map((e) => e.change)).toEqual(['GRANTED', 'WITHDRAWN']);
   });
 });
 

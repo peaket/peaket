@@ -7,6 +7,7 @@ import type { AccountRow, ContactKind, CreateKeyRecord, InvestigationRefsRow, Ne
 import { nextRefPrev } from '../domain/inv-ref.js';
 import { type ActiveSession, CREATE_KEY_TTL_MS, type LiveSession, normalizeEmail, type Provider, sessionAlive, type TerminationReason } from '../domain/session.js';
 import { accountWithdrawnMessage } from './account-withdrawn-message.js';
+import { adConsentChangedMessage } from './ad-consent-message.js';
 import { newDeviceLoginMessage } from './new-device-message.js';
 import { loginMethodChangedMessage } from './login-method-message.js';
 import { accountMergedMessage } from './account-merged-message.js';
@@ -540,6 +541,9 @@ export class MemorySessionStore implements SessionStore {
       recordNewDeviceLogin: async (i) => {
         s.outbox.push(newDeviceLoginMessage({ eventKey: randomUUID(), ...i }));
       },
+      recordAdConsentChanged: async (i) => {
+        s.outbox.push(adConsentChangedMessage({ eventKey: randomUUID(), ...i }));
+      },
       bindDevice: async (accountId, ref, now, prevRef) => {
         const found = [...s.devices.values()].find((d) => d.accountId === accountId && d.ref === ref);
         if (found) return { id: found.id, created: false };
@@ -607,9 +611,9 @@ export class MemorySessionStore implements SessionStore {
         if (!s.accounts.has(r.accountId)) return null;
         const key = `${r.accountId}|${r.kind}|${r.noticeVersion}`;
         const cur = s.consents.get(key);
-        if (cur) return { agreedAt: cur.agreedAt };
+        if (cur) return { agreedAt: cur.agreedAt, created: false };
         s.consents.set(key, { accountId: r.accountId, kind: r.kind, noticeVersion: r.noticeVersion, channels: r.channels, agreedAt: r.now });
-        return { agreedAt: r.now };
+        return { agreedAt: r.now, created: true };
       },
       deleteConsentsOf: async (accountId, kind) => {
         // PostgreSQL 저장소와 같은 규칙: 그 계정·종류의 행을 판과 상관없이 모두 지운다

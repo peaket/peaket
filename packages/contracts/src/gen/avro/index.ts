@@ -5,6 +5,7 @@ import { controlSessionTerminated } from './peaket-control-SessionTerminated.js'
 import { controlSettingChanged } from './peaket-control-SettingChanged.js';
 import { identityAccountMerged } from './peaket-identity-AccountMerged.js';
 import { identityAccountWithdrawn } from './peaket-identity-AccountWithdrawn.js';
+import { identityAdConsentChanged } from './peaket-identity-AdConsentChanged.js';
 import { identityLoginMethodChanged } from './peaket-identity-LoginMethodChanged.js';
 import { identityNewDeviceLogin } from './peaket-identity-NewDeviceLogin.js';
 import { supportCaseRequested } from './peaket-support-CaseRequested.js';
@@ -35,6 +36,7 @@ export const avroSchemas: Readonly<Record<string, AvroSchema>> = Object.freeze({
   "peaket.control.SettingChanged": controlSettingChanged,
   "peaket.identity.AccountMerged": identityAccountMerged,
   "peaket.identity.AccountWithdrawn": identityAccountWithdrawn,
+  "peaket.identity.AdConsentChanged": identityAdConsentChanged,
   "peaket.identity.LoginMethodChanged": identityLoginMethodChanged,
   "peaket.identity.NewDeviceLogin": identityNewDeviceLogin,
   "peaket.support.CaseRequested": supportCaseRequested,
@@ -63,6 +65,7 @@ export const avroSubjects: readonly string[] = Object.freeze([
   "control.settings-peaket.control.SettingChanged",
   "identity.accounts-merged-peaket.identity.AccountMerged",
   "identity.accounts-withdrawn-peaket.identity.AccountWithdrawn",
+  "identity.ad-consents-changed-peaket.identity.AdConsentChanged",
   "identity.login-methods-changed-peaket.identity.LoginMethodChanged",
   "identity.new-device-logins-peaket.identity.NewDeviceLogin",
   "support.cases-requested-peaket.support.CaseRequested",
@@ -93,26 +96,27 @@ export const localSchemaIds: Readonly<Record<string, number>> = Object.freeze({
   "control.settings-peaket.control.SettingChanged": 4,
   "identity.accounts-merged-peaket.identity.AccountMerged": 5,
   "identity.accounts-withdrawn-peaket.identity.AccountWithdrawn": 6,
-  "identity.login-methods-changed-peaket.identity.LoginMethodChanged": 7,
-  "identity.new-device-logins-peaket.identity.NewDeviceLogin": 8,
-  "support.cases-requested-peaket.support.CaseRequested": 9,
-  "telemetry.behavior-peaket.telemetry.BehaviorSignal": 10,
-  "telemetry.purchase-peaket.telemetry.HoldAttempt": 11,
-  "telemetry.purchase-peaket.telemetry.PipelinePulse": 12,
-  "telemetry.queue-peaket.telemetry.PipelinePulse": 13,
-  "telemetry.queue-peaket.telemetry.QueueAggregate": 14,
-  "telemetry.queue-peaket.telemetry.QueueEntryRecord": 15,
-  "telemetry.trust-candidates-peaket.telemetry.TrustCandidate": 16,
-  "telemetry.trust-verdicts-peaket.telemetry.PipelinePulse": 17,
-  "telemetry.trust-verdicts-peaket.telemetry.TrustVerdict": 18,
-  "trade.orders-peaket.trade.OrderEvent": 19,
-  "trade.payments-peaket.trade.PaymentEvent": 20,
-  "trade.purchase-sessions-peaket.trade.PurchaseSessionEnded": 21,
-  "trade.purchase-sessions-peaket.trade.PurchaseSessionStarted": 22,
-  "trade.seats-peaket.trade.EventSaleChanged": 23,
-  "trade.seats-peaket.trade.SeatEvent": 24,
-  "trade.settlements-peaket.trade.SettlementEvent": 25,
-  "trade.tickets-peaket.trade.TicketEvent": 26
+  "identity.ad-consents-changed-peaket.identity.AdConsentChanged": 7,
+  "identity.login-methods-changed-peaket.identity.LoginMethodChanged": 8,
+  "identity.new-device-logins-peaket.identity.NewDeviceLogin": 9,
+  "support.cases-requested-peaket.support.CaseRequested": 10,
+  "telemetry.behavior-peaket.telemetry.BehaviorSignal": 11,
+  "telemetry.purchase-peaket.telemetry.HoldAttempt": 12,
+  "telemetry.purchase-peaket.telemetry.PipelinePulse": 13,
+  "telemetry.queue-peaket.telemetry.PipelinePulse": 14,
+  "telemetry.queue-peaket.telemetry.QueueAggregate": 15,
+  "telemetry.queue-peaket.telemetry.QueueEntryRecord": 16,
+  "telemetry.trust-candidates-peaket.telemetry.TrustCandidate": 17,
+  "telemetry.trust-verdicts-peaket.telemetry.PipelinePulse": 18,
+  "telemetry.trust-verdicts-peaket.telemetry.TrustVerdict": 19,
+  "trade.orders-peaket.trade.OrderEvent": 20,
+  "trade.payments-peaket.trade.PaymentEvent": 21,
+  "trade.purchase-sessions-peaket.trade.PurchaseSessionEnded": 22,
+  "trade.purchase-sessions-peaket.trade.PurchaseSessionStarted": 23,
+  "trade.seats-peaket.trade.EventSaleChanged": 24,
+  "trade.seats-peaket.trade.SeatEvent": 25,
+  "trade.settlements-peaket.trade.SettlementEvent": 26,
+  "trade.tickets-peaket.trade.TicketEvent": 27
 });
 
 /** 레지스트리 주제 이름(TopicRecordNameStrategy, docs/api/avro/README.md §3): <토픽>-<네임스페이스.레코드> */

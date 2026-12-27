@@ -130,4 +130,38 @@ describe('N-T23 로그인 수단 변경·계정 병합', () => {
     expect(isSubscriptionNotice('NEW_DEVICE_LOGIN')).toBe(false);
     expect(WEB_PUSH_PRIMARY_KINDS.has('NEW_DEVICE_LOGIN')).toBe(false);
   });
+
+  test('N-T42 광고 수신 동의·철회의 처리 결과를 밤에도 이메일과 웹 푸시로 한 번 알린다. 전송자 명칭·한국 날짜·결과를 싣고 광고 동의가 없어도 간다', async () => {
+    const accountId = randomUUID();
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'consent@example.com', adConsent: false });
+    const key = pushKeyPair();
+    store.push.set('p-consent', {
+      id: 'p-consent', accountId, endpoint: 'https://fcm.googleapis.com/send/c', endpointHash: 'c'.repeat(43), service: 'FCM',
+      p256dh: key.p256dh, auth: key.auth, expiresAt: null, boundAt: new Date(NOW_MS), createdAt: new Date(NOW_MS),
+    });
+    const intake = svc.app.get(NotificationIntake);
+    // UTC로는 11월 5일이지만 한국 날짜는 6일이다. 발송이 사흘 막혔다가 밤에 풀려도 버리지 않는다
+    const occurredAt = '2026-11-05T15:30:00.000Z';
+    const night = new Date('2026-11-08T15:30:00.000Z');
+    for (const [change, title, sentence] of [
+      ['GRANTED', '광고성 정보 수신 동의를 처리했습니다', /피켓\(PEAKET\)이 2026년 11월 6일에 하신 광고성 정보 수신 동의를 처리했습니다/],
+      ['WITHDRAWN', '광고성 정보 수신 동의를 철회했습니다', /피켓\(PEAKET\)이 2026년 11월 6일에 하신 광고성 정보 수신 동의 철회를 처리했습니다/],
+    ] as const) {
+      const e = { eventKey: randomUUID(), accountId, change, occurredAt };
+      expect(await intake.adConsentChanged(e)).toEqual({ created: 2, duplicate: 0 });
+      expect(await intake.adConsentChanged(e)).toEqual({ created: 0, duplicate: 2 });
+      const [mailBefore, pushBefore] = [mail.sent.length, push.sent.length];
+      push.responses.push(201);
+      await svc.app.get(FanNotificationWorker).processDue(night);
+      expect(mail.sent.length - mailBefore).toBe(1);
+      expect(push.sent.length - pushBefore).toBe(1);
+      expect(mail.sent.at(-1)!).toMatchObject({ to: 'consent@example.com', subject: title });
+      expect(mail.sent.at(-1)!.body).toMatch(sentence);
+      expect(mail.sent.at(-1)!.subject).not.toContain('(광고)');
+    }
+    expect(messageOf('AD_CONSENT_RESULT', { change: 'WITHDRAWN', decidedAt: occurredAt }).url).toBe('/my/settings');
+    expect(notificationInboxCategoryOf('AD_CONSENT_RESULT')).toBe('SECURITY');
+    expect(isSubscriptionNotice('AD_CONSENT_RESULT')).toBe(false);
+    await expect(intake.adConsentChanged({ eventKey: randomUUID(), accountId, change: 'GRANTED', occurredAt: '어제' })).rejects.toThrow();
+  });
 });

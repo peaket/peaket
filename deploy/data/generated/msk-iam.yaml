@@ -166,6 +166,7 @@ workloads:
           resources:
             - cluster:trade-control
             - topic:identity.accounts-withdrawn
+            - topic:identity.ad-consents-changed
             - topic:identity.new-device-logins
             - topic:trade.orders
             - topic:trade.settlements
@@ -191,6 +192,7 @@ workloads:
     writeTopics: []
     readTopics:
       - identity.accounts-withdrawn
+      - identity.ad-consents-changed
       - identity.new-device-logins
       - trade.orders
       - trade.settlements
@@ -521,6 +523,7 @@ workloads:
             - topic:identity.accounts-merged
             - topic:identity.accounts-withdrawn
             - topic:identity.login-methods-changed
+            - topic:identity.ad-consents-changed
             - topic:identity.new-device-logins
             - topic:control.sessions-terminated
     sessionName: identity-svc-outbox-relay-<env>
@@ -529,6 +532,7 @@ workloads:
       - identity.accounts-merged
       - identity.accounts-withdrawn
       - identity.login-methods-changed
+      - identity.ad-consents-changed
       - identity.new-device-logins
       - control.sessions-terminated
     readTopics: []

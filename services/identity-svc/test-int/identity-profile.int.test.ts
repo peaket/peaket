@@ -81,11 +81,11 @@ describe('putIdentityConsent③ 저장소(PostgreSQL)', () => {
   test('saveConsent는 같은 계정·종류·판에서 처음 일시를 그대로 주고, 새 판이면 행을 더한다', async () => {
     const { accountId } = await signedUp();
     const first = await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', now: NOW }));
-    expect(first).toEqual({ agreedAt: NOW });
+    expect(first).toEqual({ agreedAt: NOW, created: true });
     const again = await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', now: NOW + 60_000 }));
-    expect(again).toEqual({ agreedAt: NOW });
+    expect(again).toEqual({ agreedAt: NOW, created: false });
     const other = await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'MARKETING', noticeVersion: '2026-12-01', channels: 'EMAIL,PUSH', now: NOW + 120_000 }));
-    expect(other).toEqual({ agreedAt: NOW + 120_000 });
+    expect(other).toEqual({ agreedAt: NOW + 120_000, created: true });
 
     const rows = await db.pool.query('select notice_version, channels, agreed_at from consent where account_id = $1 and kind = $2 order by notice_version', [accountId, 'MARKETING']);
     expect(rows.rows).toEqual([
@@ -156,7 +156,7 @@ describe('updateIdentityProfile·putIdentityHumanCheckConsent 저장소(PostgreS
 
   test('B-T30 ④ consent 표가 HUMAN_CHECK를 받고, 검사는 검증까지 끝나 있으며, 모르는 종류는 막는다', async () => {
     const { accountId } = await signedUp();
-    expect(await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'HUMAN_CHECK', noticeVersion: PRIVACY_NOTICE, channels: null, now: NOW }))).toEqual({ agreedAt: NOW });
+    expect(await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'HUMAN_CHECK', noticeVersion: PRIVACY_NOTICE, channels: null, now: NOW }))).toEqual({ agreedAt: NOW, created: true });
     const check = await db.pool.query("select convalidated from pg_constraint where conname = 'consent_kind_check'");
     expect(check.rows).toEqual([{ convalidated: true }]);
     await expect(db.pool.query("insert into consent (id, account_id, kind, notice_version, agreed_at) values ($1, $2, 'OTHER', 'x', now())", [randomUUID(), accountId])).rejects.toMatchObject({ code: '23514' });

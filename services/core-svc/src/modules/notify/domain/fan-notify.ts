@@ -36,6 +36,7 @@ export type FanNoticeKind =
   | 'LOGIN_METHOD_LINKED'
   | 'LOGIN_METHOD_UNLINKED'
   | 'NEW_DEVICE_LOGIN'
+  | 'AD_CONSENT_RESULT'
   | 'ACCOUNT_MERGED'
   | 'DEVICE_KEY_REISSUED'
   | 'DEVICE_KEY_LATE_ISSUE'
@@ -113,6 +114,8 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'WALLET_OPEN_REMINDER',
   // 본인이 하지 않았으면 알아채야 하는 계정 보안 통지
   'NEW_DEVICE_LOGIN',
+  // 14일 안에 닿아야 하는 법정 통지(정보통신망법 §50⑦)
+  'AD_CONSENT_RESULT',
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
   'ACCOUNT_MERGED',
@@ -207,6 +210,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
   'NEW_DEVICE_LOGIN',
+  'AD_CONSENT_RESULT',
   'ACCOUNT_MERGED',
   'DEVICE_KEY_REISSUED',
   'DEVICE_KEY_LATE_ISSUE',
@@ -276,6 +280,7 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   LOGIN_METHOD_LINKED: ['provider'],
   LOGIN_METHOD_UNLINKED: ['provider'],
   NEW_DEVICE_LOGIN: ['deviceLabel', 'loggedInAt'],
+  AD_CONSENT_RESULT: ['change', 'decidedAt'],
   ACCOUNT_MERGED: [],
   DEVICE_KEY_REISSUED: ['type', 'registeredAt', 'ticketId'],
   DEVICE_KEY_LATE_ISSUE: ['type', 'registeredAt', 'ticketId'],
@@ -449,6 +454,13 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
         url: '/my/settings',
       };
     }
+    case 'AD_CONSENT_RESULT': {
+      // 전송자의 명칭, 의사를 밝힌 사실과 날짜, 처리 결과를 싣는다(정보통신망법 §50⑦, 시행령 §62의2). 광고가 되지 않게 홍보 글은 넣지 않는다
+      const at = kstDateText(text('decidedAt'));
+      return text('change') === 'WITHDRAWN'
+        ? { title: '광고성 정보 수신 동의를 철회했습니다', body: `피켓(PEAKET)이 ${at}에 하신 광고성 정보 수신 동의 철회를 처리했습니다. 이제 광고성 정보를 보내지 않습니다. 예매와 환급처럼 거래에 필요한 안내는 계속 보냅니다.`, url: '/my/settings' }
+        : { title: '광고성 정보 수신 동의를 처리했습니다', body: `피켓(PEAKET)이 ${at}에 하신 광고성 정보 수신 동의를 처리했습니다. 개인정보의 홍보 이용 동의까지 켜져 있을 때만 이메일과 웹 푸시로 보냅니다. 계정 설정에서 언제든지 철회할 수 있습니다.`, url: '/my/settings' };
+    }
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':
       return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my/settings' };
@@ -603,6 +615,12 @@ function kstMinuteText(iso: string | undefined): string {
   const ms = iso ? Date.parse(iso) : Number.NaN;
   if (!Number.isFinite(ms)) return '방금';
   return kstText(iso);
+}
+
+/** 한국 날짜(2026년 12월 27일) */
+function kstDateText(iso: string | undefined): string {
+  const [y, m, d] = new Date(Date.parse(iso ?? '') + 9 * 3_600_000).toISOString().slice(0, 10).split('-').map(Number);
+  return `${y}년 ${m}월 ${d}일`;
 }
 
 /** 알림톡 템플릿에 넣는 KST 표기. 시각을 읽지 못하면 빈 글자다 */
