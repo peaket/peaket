@@ -670,7 +670,7 @@ export class DrizzleSessionStore implements SessionStore {
           await tx
             .select({ id: account.id })
             .from(account)
-            .where(and(eq(account.status, 'ACTIVE'), eq(account.ageVerified, false), lte(account.createdAt, date(before))))
+            .where(and(eq(account.kind, 'fan'), eq(account.status, 'ACTIVE'), eq(account.ageVerified, false), lte(account.createdAt, date(before))))
             .orderBy(asc(account.id))
             .limit(limit)
         ).map((r) => r.id),

@@ -660,7 +660,7 @@ export class MemorySessionStore implements SessionStore {
       },
       incompleteSignupsBefore: async (before, limit) =>
         [...s.accounts.values()]
-          .filter((a) => a.status === 'ACTIVE' && !a.ageVerified && a.createdAt <= before)
+          .filter((a) => (a.kind ?? 'fan') === 'fan' && a.status === 'ACTIVE' && !a.ageVerified && a.createdAt <= before)
           .map((a) => a.id)
           .sort()
           .slice(0, limit),
