@@ -49,6 +49,7 @@ export { featureOff } from './application/problems.js';
 export { unavailableImageProcessing } from './adapters/cdn-invalidation.js';
 export { agreedFormat, sniffFormat } from './domain/production-image.js';
 export type { ImageObjectStore, ImageProcessing, ProcessImageKind, ProcessOutcome } from './domain/media-ports.js';
+export { ThreadCpuTasks } from './adapters/cpu-tasks.js';
 export { GrpcSeatmapParser, hostPort } from './adapters/seatmap-worker-client.js';
 export { LocalFolderImageStore, MemoryImageObjectStore } from './adapters/image-store.js';
 export { S3ImageObjectStore } from './adapters/image-store-s3.js';

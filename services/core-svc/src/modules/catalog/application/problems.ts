@@ -42,6 +42,9 @@ export const preconditionFailed = () => new ProblemError({ type: 'precondition-f
 export const preconditionRequired = () => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
 export const seatmapImportTooLarge = () => new ProblemError({ type: 'seatmap-import-too-large', status: 413, title: '좌석맵 파일은 10MB까지 올릴 수 있습니다' });
 export const seatmapImportRejected = (code: string) => new ProblemError({ type: 'seatmap-import-rejected', status: 422, title: '좌석맵 파일을 읽지 않았습니다', detail: code });
+/** 작업 스레드의 줄이 찼다(ADR-0622) */
+export const cpuTaskBusy = () => new ProblemError({ type: 'server-busy', status: 429, title: '요청이 많아 잠시 처리하지 못했습니다', retryAfterSeconds: 10 });
+export const saleEligibilityReadFailed = () => new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: '명단 파일을 끝까지 읽지 못했습니다', retryAfterSeconds: 10 });
 export const seatmapWorkerUnavailable = () => new ProblemError({ type: 'seatmap-worker-unavailable', status: 503, title: '좌석맵 파일을 잠시 확인할 수 없습니다', retryAfterSeconds: 10 });
 
 // 공연용 배치본 저장(ADR-0260). 제목은 계약 목록과 같다

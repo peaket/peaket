@@ -1,15 +1,14 @@
 // seatmap-worker SeatmapImportService.ParseSeatmapImport 클라이언트(docs/api/proto/peaket/seatmap/v1/seatmap.proto, ADR-0257 결정 5·8).
 // - 데드라인 10초 [가정]. 이 채널만 보내기 12MiB·받기 8MiB [가정]로 늘린다(@grpc/grpc-js 기본 받기 4MiB).
 // - gRPC 오류(UNAVAILABLE·RESOURCE_EXHAUSTED·DEADLINE_EXCEEDED와 그 밖)는 모두 SeatmapWorkerUnavailable이다(→ 503, fail-closed).
-// - 답의 배치 JSON을 그대로 믿지 않는다: 좌석 ID를 채운 뒤 계약 SeatMapLayout Zod로 보고, 맞지 않으면 'invalid'다(개수·캔버스·겹침은 도메인이 본다).
-//   작업이 준 오류·무시 목록도 길이와 개수를 묶는다(뚫린 작업이 응답을 부풀리지 못하게).
+// - 답의 배치 JSON은 읽지 않고 바이트로 넘긴다. 다시 보기는 CpuTasks.reviewLayout이 한다(ADR-0622).
+// - 작업이 준 오류·무시 목록도 길이와 개수를 묶는다(뚫린 작업이 응답을 부풀리지 못하게).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { SeatMapLayout } from '@peaket/contracts/openapi/model';
 import { seatmapV1Seatmap } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
 import { type SeatmapParse, type SeatmapParser, SeatmapWorkerUnavailable } from '../domain/media-ports.js';
-import { type CheckedLayout, countRaw, fillSeatIds, parseLayoutJson, SEATMAP_MAX_ISSUES, type SeatmapFormat, type SeatmapIssue, type TooMany } from '../domain/seatmap-import.js';
+import { SEATMAP_MAX_ISSUES, type SeatmapFormat, type SeatmapIssue } from '../domain/seatmap-import.js';
 
 export const SEATMAP_DEADLINE_MS = 10_000;
 export const SEATMAP_SEND_MAX_BYTES = 12 * 1024 * 1024;
@@ -69,7 +68,7 @@ export class GrpcSeatmapParser implements SeatmapParser {
           return;
         }
         const ignored = Array.isArray(r.ignored) ? r.ignored.slice(0, IGNORED_MAX).map(short).filter((s) => s !== '') : [];
-        resolve({ status: 'PARSED', ...checked(r.layout_json), errors: issues(r.errors), ignored });
+        resolve({ status: 'PARSED', layoutJson: Buffer.isBuffer(r.layout_json) ? r.layout_json : new Uint8Array(), errors: issues(r.errors), ignored });
       });
     });
   }
@@ -77,18 +76,4 @@ export class GrpcSeatmapParser implements SeatmapParser {
   close(): void {
     this.#client.close();
   }
-}
-
-/**
- * 배치 JSON → 계약 모양. __proto__·constructor·prototype 키가 있거나 읽지 못하면 'invalid'다.
- * 개수 상한은 스키마보다 먼저 본다(스키마에 맞지 않는 거대한 배치도 422로 거절한다, ADR-0257 결정 8)
- */
-function checked(raw: unknown): { layout: CheckedLayout | 'invalid'; tooMany?: TooMany } {
-  if (!Buffer.isBuffer(raw)) return { layout: 'invalid' };
-  const doc = parseLayoutJson(raw.toString('utf8'));
-  if (doc === 'invalid') return { layout: 'invalid' };
-  const over = countRaw(doc);
-  if (over) return { layout: 'invalid', tooMany: over };
-  const r = SeatMapLayout.safeParse(fillSeatIds(doc));
-  return { layout: r.success ? (r.data as CheckedLayout) : 'invalid' };
 }

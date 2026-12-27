@@ -12,6 +12,8 @@ import { OpsArtistController, OpsPlaceController, OpsProductionAliasController }
 import { OpsCatalog } from './application/ops-catalog.js';
 import { OPS_CATALOG_STORE } from './domain/ops-catalog-ports.js';
 import { DrizzleOpsCatalog } from './adapters/db/drizzle-ops-catalog.js';
+import { inlineCpuTasks } from './adapters/cpu-tasks.js';
+import { CPU_TASKS, type CpuTasks } from './domain/cpu-tasks.js';
 import { LogCdnInvalidation, MemoryCdnInvalidation, unavailableImageProcessing, unavailableSeatmapParser } from './adapters/cdn-invalidation.js';
 import { DrizzleCatalogRepository, PARTNER_DATABASE } from './adapters/db/drizzle-catalog-repository.js';
 import { DrizzleDisplayImageHolds } from './adapters/db/drizzle-display-image-holds.js';
@@ -184,6 +186,8 @@ export interface MediaWiring {
   /** 이미지 작업 원장(메모리 시험이 홈 배너 두 단계 올리기를 같은 표로 볼 때). DB 조립은 DB 표를 쓴다 */
   imageJobs?: ImageJobStore;
   seatmap: SeatmapParser;
+  /** 이벤트 루프를 오래 막는 계산(ADR-0622). 없으면 그 자리에서 계산한다 */
+  cpuTasks?: CpuTasks;
   /** 없으면 기록만 하는 어댑터(실제 CDN 어댑터는 배포 단계) */
   cdn?: CdnInvalidation;
   /** 팬 좌석맵 파일을 두는 곳(ADR-0260 결정 6, 개발은 PEAKET_PUBLIC_FILE_DIR 로컬 폴더, S3는 HOT-200) */
@@ -215,6 +219,7 @@ function mediaProviders(m: Partial<MediaWiring>, memory: boolean): Provider[] {
     { provide: IMAGE_PROCESSING, useValue: m.processing ?? unavailableImageProcessing },
     { provide: IMAGE_OBJECT_STORE, useValue: m.store ?? new MemoryImageObjectStore() },
     { provide: SEATMAP_PARSER, useValue: m.seatmap ?? unavailableSeatmapParser },
+    { provide: CPU_TASKS, useValue: m.cpuTasks ?? inlineCpuTasks },
     m.cdn ? { provide: CDN_INVALIDATION, useValue: m.cdn } : memory ? { provide: CDN_INVALIDATION, useValue: new MemoryCdnInvalidation() } : { provide: CDN_INVALIDATION, useClass: LogCdnInvalidation },
     { provide: PUBLIC_FILE_STORE, useValue: m.publicFiles ?? new MemoryPublicFileStore() },
     { provide: MEMBER_CODE_DIRECTORY, useValue: m.memberCodes ?? unavailableMemberCodes },

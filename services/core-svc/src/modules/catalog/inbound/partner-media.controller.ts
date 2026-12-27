@@ -24,6 +24,13 @@ const caller = (me: Principal): Caller => ({ tenantId: tenantOf(me), accountId: 
 
 const SEATMAP_UPLOAD = { maxBytes: SEATMAP_FILE_MAX_BYTES + IMAGE_ENVELOPE_BYTES, tooLarge: seatmapImportTooLarge, bulkhead: PARTNER_MULTIPART_BULKHEAD };
 
+/** 배치 JSON은 작업 스레드가 만든 바이트를 그대로 잇는다. 객체로 되살려 다시 글로 만들면 이벤트 루프를 막는다(ADR-0622) */
+function sendImportResult(reply: FastifyReply, { layoutJson, ok, errors, warnings }: SeatMapImportResult): void {
+  const rest = Buffer.from(JSON.stringify({ ok, errors, warnings }), 'utf8');
+  const body = layoutJson ? Buffer.concat([Buffer.from('{"layout":', 'utf8'), layoutJson, Buffer.from(',', 'utf8'), rest.subarray(1)]) : rest;
+  void reply.type('application/json; charset=utf-8').send(body);
+}
+
 /** 공연을 등록하기 전 초안의 좌석맵 가져오기(openapi createPartnerSeatmapImport, ADR-0607 결정 7). 해석한 결과만 돌려주고 저장하지 않는다 */
 @Controller('v1/partner/seatmap-imports')
 export class PartnerDraftSeatmapImportController {
@@ -34,11 +41,11 @@ export class PartnerDraftSeatmapImportController {
   @ContractRouteSchema({ responses: { 200: CreatePartnerSeatmapImportResponse } })
   @Roles(['partner_admin', 'partner_member'])
   @AcceptMultipart(SEATMAP_UPLOAD)
-  async importSeatmap(@CurrentPrincipal() me: Principal, @Req() request: FastifyRequest): Promise<SeatMapImportResult> {
+  async importSeatmap(@CurrentPrincipal() me: Principal, @Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
     const who = caller(me);
     requireXRequestedWith(request);
     this.seatmap.allowDraft(who);
-    return this.seatmap.run({ productionId: null, who, form: await readUploadForm(request) });
+    sendImportResult(reply, await this.seatmap.run({ productionId: null, who, form: await readUploadForm(request) }));
   }
 }
 
@@ -113,11 +120,12 @@ export class PartnerMediaController {
     @ContractParams(ProductionParams) params: z.output<typeof ProductionParams>,
     @CurrentPrincipal() me: Principal,
     @Req() request: FastifyRequest,
-  ): Promise<SeatMapImportResult> {
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
     const who = caller(me);
     const productionId = params.productionId.toLowerCase();
     await this.seatmap.authorize(productionId, who);
     requireXRequestedWith(request);
-    return this.seatmap.run({ productionId, who, form: await readUploadForm(request) });
+    sendImportResult(reply, await this.seatmap.run({ productionId, who, form: await readUploadForm(request) }));
   }
 }
