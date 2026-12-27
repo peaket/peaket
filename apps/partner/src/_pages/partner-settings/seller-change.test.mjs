@@ -48,12 +48,12 @@ test('F-07-9 LCH-170 고른 항목만 새 값 칸이 열리고, 푼 항목은 �
   assert.deepEqual(await bodyOf(sent(s)[0], 'SellerChangeRequest'), { changes: [{ field: 'address', newValue: '서울 성동구' }], evidenceRef: '사업자등록증 2026-1234' });
 });
 
-test('F-07-9 LCH-170 형식 오류와 연결 실패는 창을 두고 까닭을 보이며, 적은 값을 지우지 않아 그대로 다시 보낸다', async (t) => {
+test('F-07-9 LCH-170 형식 오류와 답을 잃은 때는 창을 두고 까닭을 보이며, 적은 값을 지우지 않아 그대로 다시 보낸다', async (t) => {
   const s = await openSeller(t, { [CHANGE]: status(422, 'invalid-body') });
   await press(s, '변경 요청');
   await pick(s, '전화');
   await fill(s, '전화 새 값 (필수)', '02-1111-2222');
-  for (const [answer, words] of [[status(422, 'invalid-body'), /형식을 확인해 주세요/], [offline, /서버에 연결하지 못했습니다/]]) {
+  for (const [answer, words] of [[status(422, 'invalid-body'), /형식을 확인해 주세요/], [offline, /이미 접수됐을 수 있습니다/]]) {
     s.server.routes[CHANGE] = answer;
     await press(s, SEND);
     await s.until(() => words.test(alertsShown(s)), '실패 글');
@@ -71,6 +71,62 @@ test('F-07-9 LCH-170 형식 오류와 연결 실패는 창을 두고 까닭을 �
   answer.release();
   await says(s, '변경 요청을 접수했습니다');
   assert.equal(sent(s).length, before + 1);
+});
+
+test('F-07-9 LCH-170 같은 틱에 두 번 눌러도 변경 요청은 한 번만 나간다', async (t) => {
+  const s = await openSeller(t, { [CHANGE]: done(202, PENDING) });
+  await press(s, '변경 요청');
+  await pick(s, '주소');
+  await fill(s, '주소 새 값 (필수)', '서울 성동구');
+  const send = button(s, SEND);
+  await Promise.all([s.click(send), s.click(send)]);
+  await says(s, '변경 요청을 접수했습니다');
+  assert.equal(sent(s).length, 1);
+});
+
+for (const [what, answer] of [['연결이 끊겨', offline], ['500으로', status(500)]]) {
+  test(`F-07-9 LCH-170 ${what} 답을 잃으면 판매자 정보를 다시 읽고, 같은 내용은 앞의 멱등 키로, 고친 내용은 새 키로 보낸다`, async (t) => {
+    const s = await openSeller(t, { [CHANGE]: answer });
+    const reads = () => s.server.count('GET', '/v1/partner/seller-profile');
+    const lastKey = () => sent(s).at(-1).headers['idempotency-key'];
+    await press(s, '변경 요청');
+    await pick(s, '주소');
+    await fill(s, '주소 새 값 (필수)', '서울 성동구');
+    await press(s, SEND);
+    await s.until(() => /이미 접수됐을 수 있습니다/.test(alertsShown(s)), '답을 잃은 글');
+    await s.until(() => reads() === 2, '다시 읽기');
+    assert.equal(field(s, '주소 새 값 (필수)').value, '서울 성동구');
+    const first = lastKey();
+    assert.match(first, /^[0-9a-f-]{36}$/);
+    await fill(s, '주소 새 값 (필수)', '서울 중구');
+    await press(s, SEND);
+    await s.until(() => reads() === 3, '다시 읽기');
+    const second = lastKey();
+    assert.notEqual(second, first);
+    s.server.routes[CHANGE] = done(202, PENDING);
+    await press(s, SEND);
+    await says(s, '변경 요청을 접수했습니다');
+    assert.equal(lastKey(), second);
+  });
+}
+
+test('F-07-9 LCH-170 답을 잃고 다시 읽는 중에 다시 보내 접수되면, 늦게 온 옛 판매자 정보가 검토 중 표시를 지우지 않는다', async (t) => {
+  const s = await openSeller(t, { [CHANGE]: status(500) });
+  const SELLER = 'GET /v1/partner/seller-profile';
+  const stale = held(s.server.routes[SELLER]);
+  s.server.routes[SELLER] = stale;
+  await press(s, '변경 요청');
+  await pick(s, '주소');
+  await fill(s, '주소 새 값 (필수)', '서울 성동구');
+  await press(s, SEND);
+  await s.until(() => /이미 접수됐을 수 있습니다/.test(alertsShown(s)), '답을 잃은 글');
+  s.server.routes[CHANGE] = done(202, PENDING);
+  await press(s, SEND);
+  await says(s, '검토 중 · 12/25 요청');
+  assert.equal(s.server.count('GET', '/v1/partner/seller-profile'), 2);
+  stale.release();
+  await s.settle();
+  assert.match(s.shownText(), /검토 중 · 12\/25 요청/);
 });
 
 test('F-07-9 LCH-170 닫았다 다시 열면 빈 칸이고, 서버가 역할로 거절하면(403) 닫고 [변경 요청]을 끈다', async (t) => {

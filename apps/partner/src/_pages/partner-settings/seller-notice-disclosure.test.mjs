@@ -21,7 +21,8 @@ test('F-07-9 T1-14 LCH-170 실제 판은 GET seller-profile·GET payout-account�
 });
 
 test('F-07-9 T1-15 LCH-170 [ASVS v5.0.0-8.2.3] 관리자만 변경 요청을 보내고 실무자는 이유 글만 본다(서버 403도 같은 문구)', () => {
-  assert.match(live, /createSellerProfileChangeRequest\(sellerChangeBody\(draft\)\)/);
+  assert.match(live, /const body = sellerChangeBody\(draft\);/);
+  assert.match(live, /createSellerProfileChangeRequest\(body, idempotencyKey\)/);
   assert.match(live, /if \(isMember\) return;/);
   assert.match(live, /max-md:hidden/);
   assert.match(view, /변경 요청은 파트너 관리자만 할 수 있습니다/);

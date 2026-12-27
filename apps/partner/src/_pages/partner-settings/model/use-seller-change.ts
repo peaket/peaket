@@ -1,11 +1,13 @@
 // 판매자 정보 변경 요청의 입력과 호출(LCH-170, openapi createPartnerSellerProfileChangeRequest, d5 §6.1 ⑧).
 // 화면이 다시 읽는 동안 대화상자가 잠깐 사라져도 적은 값이 남도록, 입력을 대화상자가 아니라 여기 둔다.
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { createSellerProfileChangeRequest, type SellerProfileField } from '@/shared/api/partner-live';
-import { isProblem } from '@/shared/api/problem';
+import { isAnswerLost, isProblem } from '@/shared/api/problem';
 import { sellerProfileQuery } from '@/shared/api/queries/account';
-import { sellerChangeBody, sellerChangeDraftError, sellerChangeProblemMessage, sellerChangeSuccessText, type SellerChangeDraft, type SellerLiveMessage } from './seller-live';
+import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
+import { useSending } from '@/shared/lib/use-sending';
+import { SELLER_CHANGE_ANSWER_LOST, sellerChangeBody, sellerChangeDraftError, sellerChangeProblemMessage, sellerChangeSuccessText, type SellerChangeDraft, type SellerLiveMessage } from './seller-live';
 
 export interface SellerChangeOptions {
   isMember: boolean;
@@ -16,18 +18,15 @@ export interface SellerChangeOptions {
 
 export function useSellerChange({ isMember, noteRefusal, isReady }: SellerChangeOptions) {
   const queryClient = useQueryClient();
-  const changeRequest = useMutation({
-    mutationFn: (draft: SellerChangeDraft) => createSellerProfileChangeRequest(sellerChangeBody(draft)),
-    // 새 요청이 가장 최근 요청이 되므로 앞 요청의 결과는 지운다(settlement §6 '어느 결과를 보이나')
-    onSuccess: (pendingChange) => queryClient.setQueryData(sellerProfileQuery.queryKey, (old) => old && { ...old, pendingChange, lastDecision: null }),
-  });
+  const { isSending: busy, send } = useSending();
+  const attempts = useAttemptKeys();
+  const rereadProfile = () => void queryClient.invalidateQueries({ queryKey: sellerProfileQuery.queryKey });
   const [message, setMessage] = useState<SellerLiveMessage | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [checked, setChecked] = useState<readonly SellerProfileField[]>([]);
   const [values, setValues] = useState<Partial<Record<SellerProfileField, string>>>({});
   const [evidenceRef, setEvidenceRef] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
-  const busy = changeRequest.isPending;
 
   function open() {
     if (isMember) return;
@@ -58,7 +57,7 @@ export function useSellerChange({ isMember, noteRefusal, isReady }: SellerChange
     });
   }
 
-  async function submit() {
+  function submit() {
     if (!isReady) return;
     const draft: SellerChangeDraft = { ...collectDraft(checked, values), evidenceRef };
     const invalid = sellerChangeDraftError(draft);
@@ -66,9 +65,18 @@ export function useSellerChange({ isMember, noteRefusal, isReady }: SellerChange
       setFormError(invalid);
       return;
     }
+    void send(() => request(draft));
+  }
+
+  async function request(draft: SellerChangeDraft) {
     setFormError(null);
+    const body = sellerChangeBody(draft);
     try {
-      const state = await changeRequest.mutateAsync(draft);
+      const state = await attempts.send('seller-change', JSON.stringify(body), (idempotencyKey) => createSellerProfileChangeRequest(body, idempotencyKey));
+      // 다시 읽던 옛 답이 늦게 와 새 값을 덮지 않게 먼저 끊는다
+      await queryClient.cancelQueries({ queryKey: sellerProfileQuery.queryKey });
+      // 새 요청이 가장 최근 요청이 되므로 앞 요청의 결과는 지운다(settlement §6 '어느 결과를 보이나')
+      queryClient.setQueryData(sellerProfileQuery.queryKey, (old) => old && { ...old, pendingChange: state, lastDecision: null });
       setIsOpen(false);
       setMessage({ kind: 'success', text: sellerChangeSuccessText(state) });
     } catch (e) {
@@ -76,13 +84,17 @@ export function useSellerChange({ isMember, noteRefusal, isReady }: SellerChange
       if (problem && noteRefusal(problem)) {
         setIsOpen(false);
         setMessage({ kind: 'error', text: sellerChangeProblemMessage(problem) });
+      } else if (isAnswerLost(e)) {
+        // 적은 값을 두어 같은 내용을 앞의 키로 다시 보낼 수 있게 한다
+        setFormError(SELLER_CHANGE_ANSWER_LOST);
+        rereadProfile();
       } else if (problem && problem.status === 409) {
         // 다른 사람이 먼저 냈거나 이 요청이 이미 접수됐다. 검토 중 요청을 다시 읽어 배지로 보인다
         setIsOpen(false);
         setMessage({ kind: 'error', text: sellerChangeProblemMessage(problem) });
-        void queryClient.invalidateQueries({ queryKey: sellerProfileQuery.queryKey });
-      } else {
-        setFormError(problem ? sellerChangeProblemMessage(problem) : '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+        rereadProfile();
+      } else if (problem) {
+        setFormError(sellerChangeProblemMessage(problem));
       }
     }
   }

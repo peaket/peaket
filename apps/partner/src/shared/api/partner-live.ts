@@ -1083,12 +1083,13 @@ export async function getPartnerSellerProfile(signal?: AbortSignal): Promise<Par
  * 판매자 정보 변경 요청(계약 createPartnerSellerProfileChangeRequest, F-07-3 서버·F-07-9 화면).
  * 파트너 관리자만 부르고, 서버가 검토 중 요청이 있으면 409, 형식이 틀리면 422다.
  * 계약에 재인증 머리가 없어 X-Reauth-Token을 붙이지 않는다. 다시 보내기는 멱등 키로 막는다(guidelines §4).
+ * 답을 잃고 같은 내용을 다시 보낼 때 앞의 키를 써야 하므로 키는 부르는 쪽이 준다.
  */
-export async function createSellerProfileChangeRequest(body: SellerChangeRequestBody): Promise<SellerChangeState> {
+export async function createSellerProfileChangeRequest(body: SellerChangeRequestBody, idempotencyKey: string): Promise<SellerChangeState> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<SellerChangeState>(OPERATIONS.createPartnerSellerProfileChangeRequest, {
     body,
-    idempotencyKey: newIdempotencyKey(),
+    idempotencyKey,
     timeoutMs: 20_000,
   });
 }

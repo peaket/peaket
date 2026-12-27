@@ -102,7 +102,7 @@ export function SellerChangeDialog({ change, seller }: SellerChangeDialogProps) 
           <button className="btn btn-outline" type="button" disabled={busy} onClick={change.close}>
             요청하지 않고 닫기
           </button>
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void change.submit()}>
+          <button className="btn btn-primary" type="button" disabled={busy} onClick={change.submit}>
             {busy ? <span className="spinner" aria-hidden="true" /> : null}
             변경을 요청합니다
           </button>
