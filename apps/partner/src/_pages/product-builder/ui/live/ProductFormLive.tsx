@@ -2,6 +2,7 @@
 // SCR-023 [상품 만들기]·[상품 고치기] 실제 API 판(openapi createPartnerProduct·updatePartnerProduct).
 // 값과 저장은 use-product-save, 입력 칸은 ProductFormFields가 갖고, 이 파일은 폼의 틀과 저장 결과를 잇는다. 목업 ProductForm은 ?state= 미리보기에 남긴다.
 import Link from 'next/link';
+import { useEffect, useRef } from 'react';
 import type { PartnerProductDetail } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
@@ -16,6 +17,14 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
   const { values: v, saved, outcome, isSending, createdId, createdStatus } = form;
   const goods = !v.ticketLinked;
   const isBusy = isSending || createdId !== null;
+  /** 저장하기 전에 초점이 있던 칸. 저장하는 동안 칸이 잠겨 초점을 잃으므로 풀린 뒤에 돌려준다 */
+  const focusedBefore = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (isBusy) return;
+    const isFocusLost = document.activeElement === null || document.activeElement === document.body;
+    if (isFocusLost) focusedBefore.current?.focus();
+    focusedBefore.current = null;
+  }, [isBusy]);
   const submitLabel = submitLabelOf(isBusy, editing !== undefined, v.status);
 
   return (
@@ -37,6 +46,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          focusedBefore.current = document.activeElement as HTMLElement | null;
           form.save();
         }}
       >
@@ -50,7 +60,10 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
 
         <NoticeBanner notice={createdStatus === null ? null : { kind: 'ok', text: savedText(createdStatus) }} />
 
-        <ProductFormFields values={v} errors={form.errors} setValues={form.setValues} saved={saved} isEditing={editing !== undefined} />
+        {/* 저장하는 동안 고친 칸은 보낸 값에 들지 않는다. 등록 위저드처럼 칸을 잠근다 */}
+        <fieldset disabled={isBusy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <ProductFormFields values={v} errors={form.errors} setValues={form.setValues} saved={saved} isEditing={editing !== undefined} />
+        </fieldset>
 
         <NoticeBanner notice={outcome} />
         {outcome?.action === 'check-list' ? (

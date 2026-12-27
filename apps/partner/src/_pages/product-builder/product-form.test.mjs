@@ -2,7 +2,7 @@
 // 콘솔의 /products/new와 /products/[id]를 실제로 연다. 만들기는 멱등 키를 싣는다(계획 FEAT-partner-merch-money-2026-12-23 MV-11·MV-12).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { held, offline, ok, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
+import { held, isOff, offline, ok, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
 import { dialog, fill, goOn, says } from '../../shared/lib/render.test.auth.mjs';
 import { cancelDialog, choose, chosenValue, detailOf, eventOf, inMain, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
@@ -319,6 +319,27 @@ test('MS-13 ⑯ 저장은 두 번 눌러도 한 번만 간다', async (t) => {
   answer.release();
   await saved(s, 4);
   assert.equal(patches(s).length, 1);
+});
+
+test('MS-13 ⑰ 저장하는 동안에는 칸이 잠겨 보이는 값이 보낸 값과 같고, 끝나면 풀리며 Enter로 저장한 칸에 초점이 돌아온다', async (t) => {
+  for (const [what, final] of [['성공', null], ['거절', status(422, 'product-type-invalid')]]) {
+    await t.test(what, async (t2) => {
+      const s = await openEdit(t2);
+      const route = UPDATE(productId(1));
+      const answer = held(final ?? s.real[route]);
+      s.server.routes[route] = answer;
+      await fill(s, NAME, '보낸 이름');
+      field(s, NAME).focus();
+      await s.key('Enter');
+      const inputs = () => inMain(s, (n) => ['input', 'select', 'textarea'].includes(n.tag) && n.closest('form') !== null);
+      assert.ok(inputs().length > 5 && inputs().every(isOff), '저장하는 동안 고칠 수 있는 칸이 있다');
+      answer.release();
+      await s.until(() => !isOff(field(s, NAME)), '풀림');
+      assert.ok(!inputs().every(isOff));
+      assert.equal(field(s, NAME).value, '보낸 이름');
+      assert.equal(s.focused(), field(s, NAME));
+    });
+  }
 });
 
 /* ---------- MS-14 연결 공연과 회차 ---------- */
