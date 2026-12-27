@@ -142,6 +142,11 @@ export class ConfirmVerification {
     if (age < MIN_AGE) return verified ? { outcome: 'FAILED', personMismatch: true } : { outcome: 'UNDER_14' };
     const hmacs = await this.hashers.ciAll(outcome.ci);
     if (hmacs.length === 0) throw new Error('연계정보 HMAC 판이 없다');
+    return this.#verifiedValues(a, outcome, hmacs);
+  }
+
+  /** HMAC 뒤의 선택 값(연락처 가명·계정 연락처·부스 토큰)을 모아 확인 결과를 만든다 */
+  #verifiedValues(a: Attempt, outcome: { phone?: string; birthDate?: string }, hmacs: { hmac: Buffer; version: number }[]): Checked {
     // pid는 트랜잭션이 새로 저장할 때만 계산한다(NeedPid로 한 번 더 돈다). 중복·다시 본인확인에는 pid 키를 부르지 않는다
     // (pid 키 장애가 중복 판정과 다시 본인확인을 막지 않게, 새 맥락 리뷰 낮음 7)
     // 번호는 가명 계산에만 쓰고 버린다(저장·로그 없음). 라벨 키가 없으면 비우고 다음 본인확인 때 쓴다
