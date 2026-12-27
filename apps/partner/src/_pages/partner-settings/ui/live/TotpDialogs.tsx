@@ -1,5 +1,6 @@
 'use client';
 // 내 계정의 인증 앱 다시 등록과 새 복구 코드 대화상자(F-07-13). 비밀 키와 코드는 부른 쪽이 주고, 닫으면 부른 쪽이 지운다.
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useState } from 'react';
 import { confirmPartnerTotpEnrollment } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
@@ -69,7 +70,7 @@ export function TotpDialog({ otpauthUri, onConfirmed, onClose }: { otpauthUri: s
         <label className="label" htmlFor="as-totp-code">
           인증 앱의 6자리 코드
         </label>
-        <input className="otp-input" id="as-totp-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={totpCode} onChange={(e) => setTotpCode(e.target.value)} />
+        <OTPInput id="as-totp-code" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} />
       </div>
       <div className="dialog-actions">
         <button className="btn btn-outline" type="button" onClick={onClose}>

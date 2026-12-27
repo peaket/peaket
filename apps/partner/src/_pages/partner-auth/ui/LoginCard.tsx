@@ -1,6 +1,7 @@
 // 파트너 로그인 카드(보드 SCR-020 isLogin 블록): 1단계 이메일·비밀번호 → 2단계 인증 앱 코드, 실패·사람 확인·시간 잠금·보호 잠금,
 // 세션 종료 안내 배너, 초대 만료(보드는 초대 만료도 이 로그인 카드 안에 그린다).
 // 버튼 중 다음 화면이 정해진 것은 퍼블리싱 확인용으로 그 상태·경로로 잇는다(실제 제출은 데이터 연결 단계에서).
+import { OTPInput } from '@peaket/ds/OTPField';
 import Link from 'next/link';
 import { previewHref } from '@peaket/ds/Preview';
 import { me } from '@/entities/partner-user';
@@ -66,14 +67,8 @@ export function LoginCard({ state, keep }: { state: LoginCardState; keep: Record
               <label className="label" htmlFor="s2-otp">
                 인증 앱의 6자리 코드
               </label>
-              <input
-                className="otp-input"
+              <OTPInput
                 id="s2-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                pattern="[0-9]*"
                 aria-describedby="s2-otp-h"
                 autoFocus
               />

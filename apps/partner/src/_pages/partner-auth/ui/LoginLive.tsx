@@ -5,6 +5,7 @@
 // 실패는 model/login-live.ts가 계약의 오류 이름만으로 기존 디자인 상태(실패·반복 실패·시간 잠금·보호 잠금)에 모은다.
 // 사람 확인은 서버가 요구하고 이용자가 국외 이전에 동의한 뒤에만 창을 띄우고(ADR-0590), 받은 토큰은 다음 1단계 요청에 한 번만 싣는다(ADR-0519 결정 4, auth-controls §2.3).
 // 목업 값을 쓰지 않는다: 이메일은 사용자가 넣고, 비밀번호·코드는 이 부품의 상태에만 둔다(성공하면 지운다).
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { forgetSession } from '@peaket/api-client/query/session';
@@ -349,15 +350,9 @@ export function LoginLive({ next }: { next?: string | null }) {
                   <label className="label" htmlFor="s2-otp">
                     인증 앱의 6자리 코드
                   </label>
-                  <input
-                    className="otp-input"
+                  <OTPInput
                     id="s2-otp"
                     name="code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    pattern="[0-9]*"
                     autoFocus
                     value={code}
                     readOnly={busy}
@@ -366,7 +361,7 @@ export function LoginLive({ next }: { next?: string | null }) {
                     aria-describedby={inlineError ? 's2-otp-h login-error' : 's2-otp-h'}
                   />
                   <span className="hint" id="s2-otp-h">
-                    이 단계로 오면 첫 칸에 바로 입력할 수 있습니다
+                    인증 앱에 보이는 숫자를 적거나 붙여넣으세요
                   </span>
                 </>
               )}

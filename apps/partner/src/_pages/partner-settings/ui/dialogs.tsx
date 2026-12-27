@@ -1,6 +1,7 @@
 // 설정 화면의 대화상자 조각(보드 SCR-020 showReauth·showPk·showPayoutDlg·showSellerReq).
 // 재인증은 CMP-064 admin(비밀번호 + 인증 앱 코드, 5분 안에 한 번 쓰는 재인증), 계좌 입력은 CMP-062 payout.
 // 휴대폰(md 미만)은 아래 시트 모양: 버튼을 세로로 쌓고 주 버튼을 크게(보드 SCR-020-m).
+import { OTPInput } from '@peaket/ds/OTPField';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Modal } from '@/shared/ui/Modal';
@@ -71,14 +72,8 @@ export function ReauthDialog({ id, defaultOpen, before, submitLabel, next, steps
           <label className="label" htmlFor={`${id}-otp`}>
             인증 앱의 6자리 코드
           </label>
-          <input
-            className="otp-input"
+          <OTPInput
             id={`${id}-otp`}
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            pattern="[0-9]*"
             aria-describedby={`${id}-otp-h`}
           />
           {/* 휴대폰 재인증 시트의 인증 앱 안내(d5 §3.9, 보드 SCR-020-m) */}

@@ -1,6 +1,7 @@
 'use client';
 // SCR-020 ④ 초대 수락의 네 단계 화면(d5 §6.1 ④, 보드 SCR-020). 서버 호출과 차례는 InviteLive가 맡고, 여기는 입력과 모양만 둔다.
 // 단계가 넘어가면 부품이 사라지므로 비밀번호·코드 입력값도 함께 사라진다.
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { QrPattern } from '@peaket/ds/RotatingQR';
 import { totpSecretText } from '@/shared/lib/otpauth';
@@ -180,14 +181,9 @@ export function TotpStep({
             <label className="label" htmlFor="iv-otp">
               인증 앱의 6자리 코드
             </label>
-            <input
-              className="otp-input"
+            <OTPInput
               id="iv-otp"
               name="code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={7}
               value={code}
               readOnly={busy}
               onChange={(e) => setCode(e.target.value)}

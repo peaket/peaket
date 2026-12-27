@@ -1,6 +1,7 @@
 // SCR-020 파트너 초대 수락(/invite#token=, d5 §6.1 ④, 보드 SCR-020 isInvite 블록). 셸 없이 가운데 카드(폭 480·lg 520).
 // ?state=가 없으면 서버에 잇는 초대 수락(InviteLive), 있으면 퍼블리싱 보드를 고른다(로그인 화면과 같은 규칙).
 // 보드는 네 단계 가운데 2·3단계를 그렸고, '초대 만료'는 로그인 카드 안에 그린다.
+import { OTPInput } from '@peaket/ds/OTPField';
 import Link from 'next/link';
 import { previewHref } from '@peaket/ds/Preview';
 import { stellaOrg } from '@/entities/partner-org';
@@ -114,14 +115,8 @@ export default async function InvitePage({ searchParams }: RouteProps) {
               <label className="label" htmlFor="iv-otp">
                 인증 앱의 6자리 코드
               </label>
-              <input
-                className="otp-input"
+              <OTPInput
                 id="iv-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                pattern="[0-9]*"
                 aria-describedby="iv-otp-h"
               />
               <span className="hint" id="iv-otp-h">

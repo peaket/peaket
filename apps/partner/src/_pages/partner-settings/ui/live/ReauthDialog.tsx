@@ -1,6 +1,7 @@
 'use client';
 // 내 계정의 보안 설정을 바꾸기 전 재인증(CMP-064 admin, 작업 묶음 ACCOUNT_SECURITY, d5 §6.1 '보안 설정 재인증').
 // 비밀번호와 코드는 이 부품에만 두고, 재인증 토큰은 두지 않고 할 일(run)에 바로 넘긴다. 서버가 토큰을 한 번만 받으므로 실패하면 처음부터 다시 한다.
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useEffect, useRef, useState } from 'react';
 import { isProblem } from '@/shared/api/problem';
 import { Modal } from '@/shared/ui/Modal';
@@ -98,7 +99,7 @@ export function ReauthDialog({ before, passkeyCount, run, failureText = problemT
         <label className="label" htmlFor="as-otp">
           인증 앱의 6자리 코드
         </label>
-        <input className="otp-input" id="as-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} />
+        <OTPInput id="as-otp" value={code} onChange={(e) => setCode(e.target.value)} />
       </div>
       <div className="dialog-actions">
         {/* 서버에서 바꾸는 중에 닫으면 결과(새 복구 코드 등)를 잃는다 */}

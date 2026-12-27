@@ -2,6 +2,7 @@
 // SCR-020 계정 잠금 풀기의 실제 판(/unlock#token=, d5 §6.1 '잠금 해제 화면', auth-controls §3.3, openapi POST /v1/partner/auth/unlocks).
 // 열리자마자 주소에서 토큰을 지운다. 토큰과 코드는 이 부품의 메모리에만 두고, 풀었거나 더 쓸 수 없으면 지운다(ASVS v5.0.0-14.3.3).
 // 로그인 화면으로는 보통 <a>로 문서를 새로 연다. 로그인 화면만 사람 확인의 외부 출처를 여는 CSP를 받는다(ADR-0519 결정 4, ADR-0455).
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { routes } from '@/shared/config/routes';
 import { unlockAccount } from '../api/unlock';
@@ -171,7 +172,7 @@ function UnlockForm({ getToken, onUnlocked, onEnd }: { getToken: () => string | 
             {CODE_FIELD[mode].label}
           </label>
           {mode === 'totp' ? (
-            <input key="totp" className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} {...field} />
+            <OTPInput key="totp" {...field} />
           ) : (
             <input key="recovery" className="input mono" autoComplete="off" spellCheck={false} maxLength={19} placeholder="XXXX-XXXX-XXXX-XXXX" {...field} />
           )}

@@ -1,5 +1,6 @@
 // SCR-020 계정 잠금 풀기(/unlock#token=, d5 §6.1 '잠금 해제 화면', 보드 SCR-020 isUnlock 블록). 셸 없이 가운데 카드.
 // ?state=가 없으면 서버에 잇는 화면(UnlockLive), 있으면 퍼블리싱 보드를 고른다(로그인 화면과 같은 규칙). 퍼블리싱에서는 토큰을 다루지 않는다.
+import { OTPInput } from '@peaket/ds/OTPField';
 import Link from 'next/link';
 import { previewHref } from '@peaket/ds/Preview';
 import { routes } from '@/shared/config/routes';
@@ -45,14 +46,8 @@ export default async function UnlockPage({ searchParams }: RouteProps) {
               <label className="label" htmlFor="ul-otp">
                 인증 앱의 6자리 코드
               </label>
-              <input
-                className="otp-input"
+              <OTPInput
                 id="ul-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                pattern="[0-9]*"
                 aria-invalid={wrong ? 'true' : undefined}
                 aria-describedby={wrong ? 'ul-e' : 'ul-d'}
                 autoFocus

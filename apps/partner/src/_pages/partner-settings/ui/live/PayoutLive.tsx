@@ -3,6 +3,7 @@
 // [계좌 바꾸기](파트너 관리자) → 재인증(비밀번호·인증 앱 코드 → 패스키, act PAYOUT_ACCOUNT) → 새 계좌 입력 → PUT(If-Match = 읽은 판) → 완료.
 // 계좌는 은행과 끝 4자리만 그린다. 입력한 계좌번호는 이 부품 상태에만 두고 PUT 뒤·닫을 때 지운다(저장소·주소·로그 없음).
 // 재인증 실행부(WebAuthn 변환)는 누를 때 늦게 가져온다(docs/frontend.md §4.1).
+import { OTPInput } from '@peaket/ds/OTPField';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { REFUND_BANKS } from '@peaket/validation/refund-account';
@@ -266,13 +267,8 @@ export function PayoutLive() {
             <label className="label" htmlFor="po-live-otp">
               인증 앱의 6자리 코드
             </label>
-            <input
-              className="otp-input"
+            <OTPInput
               id="po-live-otp"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={7}
               value={code}
               onChange={(e) => setCode(e.target.value)}
             />
