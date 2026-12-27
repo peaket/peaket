@@ -508,6 +508,7 @@ export type ProblemType =
   | 'sale-review-place-missing'
   | 'sale-review-request-invalid'
   | 'sale-review-scales-missing'
+  | 'sale-review-seatmap-missing'
   | 'sale-setting-locked'
   | 'sale-stop-unavailable'
   | 'sale-suspension-conflict'
@@ -1107,6 +1108,7 @@ export const PROBLEM_TYPES = {
   'sale-review-place-missing': { status: 422, title: "새 공연장 요청은 연결할 공연장을 골라 주세요" },
   'sale-review-request-invalid': { status: 422, title: "판매 승인 요청을 받을 수 없습니다" },
   'sale-review-scales-missing': { status: 422, title: "모든 회차의 공연 규모를 정해 주세요" },
+  'sale-review-seatmap-missing': { status: 422, title: "판매할 좌석이 있는 좌석맵이 필요합니다" },
   'sale-setting-locked': { status: 409, title: "지금은 바꿀 수 없는 항목입니다" },
   'sale-stop-unavailable': { status: 503, title: "판매를 멈추지 못해 확정하지 않았습니다" },
   'sale-suspension-conflict': { status: 409, title: "판매 승인 상태와 맞지 않습니다" },

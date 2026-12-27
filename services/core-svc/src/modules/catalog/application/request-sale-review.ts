@@ -16,6 +16,7 @@ import { businessTypeOf, PAYOUT_REGISTRATION, type PayoutRegistrationPort } from
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { assertGateZones, assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
 import { notFound, productionSuspended, saleReviewProblem } from './problems.js';
+import { PublishApprovedLayout } from './publish-approved-layout.js';
 
 export interface RequestSaleReviewInput {
   productionId: string;
@@ -35,6 +36,8 @@ export class RequestSaleReview {
     @Inject(PAYOUT_REGISTRATION) private readonly payout: PayoutRegistrationPort,
     @Optional() @Inject(SEATMAP_LAYOUT_STORE) private readonly layouts?: SeatmapLayoutStore,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info'>,
+    /** 없으면(직접 조립한 시험) 버린 대기 좌석맵의 파일을 지우지 않는다 */
+    @Optional() private readonly approvedLayouts?: PublishApprovedLayout,
   ) {}
 
   /** 잠금 밖·안에서 같은 차례로 보는 요청 가능 검사. 이미 SUBMITTED면 true(같은 답) */
@@ -122,10 +125,12 @@ export class RequestSaleReview {
       const st = await tx.state();
       if (st.production.saleApprovedAt === null) throw notCancellable();
       if (st.production.saleReview !== 'SUBMITTED' && st.production.saleReview !== 'REJECTED') throw notCancellable();
+      const pending = (await tx.approvalLayout())?.pending;
       await tx.cancelReview();
-      return true;
+      return { st, dropped: pending?.staged ? pending.version : undefined };
     });
     if (out === 'not-found') throw notFound();
+    if (out.dropped !== undefined) await this.approvedLayouts?.removeStaged(out.st, out.dropped);
     this.logger?.info({ event: 'sale_review_withdrawn', productionId: q.productionId }, '파트너가 판매 승인 변경 요청을 거뒀다');
   }
 

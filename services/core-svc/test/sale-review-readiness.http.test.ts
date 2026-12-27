@@ -14,6 +14,7 @@ import type { MemoryLayout } from '../src/modules/catalog/adapters/memory-catalo
 import { MemoryCatalogRepository, type PayoutRegistrationView } from '../src/modules/catalog/index.js';
 import { RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
 import { seedImages } from './production-images.js';
+import { publishLayout } from './published-layout.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
 /** 등록(요청)이나 등록 읽기(승인)가 도는 사이에 다른 일이 끼어드는 순서를 만든다(답은 짝 대역 그대로) */
@@ -81,6 +82,7 @@ interface Round {
 function seed(o: { saleReview?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED'; approvedBefore?: boolean; images?: { poster: number; detail: number }; rounds?: Round[] } = {}): Seeded {
   const id = randomUUID();
   const saleReview = o.saleReview ?? 'DRAFT';
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,

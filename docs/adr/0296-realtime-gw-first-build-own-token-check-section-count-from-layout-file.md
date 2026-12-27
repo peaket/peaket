@@ -1,6 +1,7 @@
 # ADR-0296: realtime-gw의 첫 구현은 입장 토큰을 스스로 확인하고, 구역 수는 좌석맵 판 파일에서 읽고, 묶음은 파드 하나의 100ms 박자로 보낸다(2026-11-18)
 
 - **상태**: 채택(추천 적용, 2026-11-18, BAT-052 계획). 묶음 BAT-052(HOT-090)의 계획 담당이 정본 빈칸을 구현 전에 정했다(docs/architecture.md §8.6 4의 2). [ADR-0240](0240-seat-connection-in-worker-handshake-rejection-probe.md) '확인하지 못한 것'의 게이트웨이 PoC는 이 ADR로 판정을 미룬다(아래 결정 2).
+  - 보충(2026-12-27, [ADR-0610](0610-approved-seatmap-from-core-to-purchase.md)): 결정 3의 임시 출처(판 파일)를 purchase-svc 내부 조회로 바꿨다. 파일은 local·ci·demo에만 남는다.
 - **관련**: [docs/features/seat-hold.md](../features/seat-hold.md) §7 'realtime-gw의 첫 구현'·§12 S-T31·S-T42, [docs/frontend.md](../frontend.md) §4.4.1, [docs/api/asyncapi.yaml](../api/asyncapi.yaml) `ws.seat-delta`, [ADR-0007](0007-service-boundaries-by-load-availability-runtime.md), [ADR-0110](0110-latency-budgets-nfr002-nfr004-aligned-expiry-100ms-batches-ms-clock.md), [ADR-0121](0121-seat-redis-failover-defer-purchase-drop-db-hold-path.md), [ADR-0183](0183-admission-confirm-first-implementation.md)
 - **관련 ID**: S-T31, S-T42, NFR-004, ASVS v5.0.0-4.4.2·4.4.3·4.4.4
 

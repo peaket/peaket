@@ -1,10 +1,10 @@
 // core-svc → purchase-svc 내부 판매 열기 클라이언트(BAT-616 LCH-080, ADR-0327, guidelines §8.1).
-// POST /internal/v1/events/{eventId}/sale-open은 같은 회차를 다시 불러도 행·판·비트맵을 새로 만들지 않는다(멱등). 서비스 사이 토큰을 붙이고 시간 상한은 3초 [가정]이다.
+// POST /internal/v1/events/{eventId}/sale-open은 같은 회차를 다시 불러도 행·판·비트맵을 새로 만들지 않는다(멱등). 서비스 사이 토큰을 붙이고 시간 상한은 15초 [가정]이다: 구매 서버가 열기 전에 좌석맵(최대 5만 석)을 새로 읽는다(ADR-0610).
 // 409 sale-not-publishable(좌석맵 판 없음·취소·종료)은 'no-layout'으로 답하고, 그 밖의 실패는 던져 승인 쪽이 로그·지표만 남기게 한다.
 import type { ExternalHttpClient } from '@peaket/platform';
 import type { SaleOpen, SaleOpenInput, SaleOpenResult } from '../domain/sale-open-port.js';
 
-export const SALE_OPEN_TIMEOUT_MS = 3_000;
+export const SALE_OPEN_TIMEOUT_MS = 15_000;
 
 export class HttpPurchaseSaleOpen implements SaleOpen {
   constructor(

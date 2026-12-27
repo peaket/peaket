@@ -50,6 +50,7 @@ import { SaleEligibilityLists } from './application/sale-eligibility-lists.js';
 import { SalePolicies } from './application/sale-policy.js';
 import { SearchCatalog } from './application/search.js';
 import { ApproveSaleReview } from './application/approve-sale-review.js';
+import { PublishApprovedLayout } from './application/publish-approved-layout.js';
 import { ChangeSaleSuspension } from './application/change-sale-suspension.js';
 import { PublishSaleConfigs } from './application/publish-sale-configs.js';
 import { RejectSaleReview } from './application/reject-sale-review.js';
@@ -70,7 +71,10 @@ import { DrizzleSaleConfigReader, DrizzleSaleConfigStore } from './adapters/db/d
 import { DrizzleEntryClosedStore } from './adapters/db/drizzle-entry-closed-store.js';
 import { MemoryEntryClosedStore } from './adapters/memory-entry-closed-store.js';
 import { MemorySaleConfigStore } from './adapters/memory-sale-config-store.js';
+import { DrizzleSeatLayoutReader } from './adapters/db/drizzle-seat-layout-reader.js';
 import { NoopSaleConfigFacts } from './adapters/noop-sale-config-facts.js';
+import { NoopSeatLayoutReader } from './adapters/noop-seat-layout-reader.js';
+import { SEAT_LAYOUT_READER } from './domain/purchase-seat-layout.js';
 import { DrizzleSaleConfigFacts } from './adapters/db/drizzle-sale-config-facts.js';
 import { SeatmapLayoutFileController } from './inbound/seatmap-layout-file.controller.js';
 import { SeatmapLayouts } from './application/seatmap-layouts.js';
@@ -125,6 +129,7 @@ import { InternalPromoterController } from './inbound/internal-promoter.controll
 import { PUBLIC_FILE_STORE, type PublicFileStore, PUBLISH_LIMITS, type PublishLimits, SEATMAP_LAYOUT_STORE } from './domain/seatmap-ports.js';
 import { EventSummaryController } from './inbound/event-summary.controller.js';
 import { InternalSaleConfigController } from './inbound/internal-sale-config.controller.js';
+import { InternalSeatLayoutController } from './inbound/internal-seat-layout.controller.js';
 import { InternalEntryClosedController } from './inbound/internal-entry-closed.controller.js';
 import { InternalEventStatusController } from './inbound/internal-event-status.controller.js';
 import { InternalEventPgAssignmentController } from './inbound/internal-event-pg-assignment.controller.js';
@@ -353,8 +358,8 @@ export class CatalogModule implements NestModule {
           partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
-    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
-    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftController, PartnerProductionDraftImageController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
+    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftController, PartnerProductionDraftImageController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalSeatLayoutController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
@@ -393,6 +398,7 @@ export class CatalogModule implements NestModule {
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
           { provide: ENTRY_CLOSED_STORE, useClass: DrizzleEntryClosedStore },
           { provide: SALE_CONFIG_FACTS, useClass: DrizzleSaleConfigFacts },
+          { provide: SEAT_LAYOUT_READER, useClass: DrizzleSeatLayoutReader },
           { provide: SALE_OPEN, useValue: o.saleOpen ?? new MemorySaleOpen() },
           { provide: SALE_CONFIG_METRICS, useValue: o.saleConfigMetrics ?? new SaleConfigMetrics() },
           { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },
@@ -467,6 +473,7 @@ export class CatalogModule implements NestModule {
           inject: [CATALOG_REPOSITORY, SALE_CONFIG_STORE],
         },
         { provide: SALE_CONFIG_FACTS, useValue: new NoopSaleConfigFacts() },
+        { provide: SEAT_LAYOUT_READER, useValue: new NoopSeatLayoutReader() },
         { provide: SALE_OPEN, useValue: o.saleOpen ?? new MemorySaleOpen() },
         { provide: SALE_CONFIG_METRICS, useValue: o.saleConfigMetrics ?? new SaleConfigMetrics() },
         { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },

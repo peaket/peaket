@@ -18,6 +18,7 @@ import { AppModule } from '../src/app.module.js';
 import { DrizzleCommissionRate, DrizzleSaleConfigMaintenanceStore, DrizzleSaleConfigStore, DrizzleSaleStore, MemoryOpsApprovals, NoopSaleConfigFacts, PublishSaleConfigs, saleConfigMaintenanceTasks } from '../src/modules/catalog/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
+import { publishLayoutRow } from '../test/published-layout.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 
 const NOW = Date.parse('2026-11-20T00:00:00.000Z');
@@ -221,13 +222,15 @@ async function makeSubmitted(promoterId: string, eventIds: string[]): Promise<st
   return productionId;
 }
 
-const approveSale = (productionId: string, eventIds: string[]) =>
-  svc.http.inject({
+const approveSale = async (productionId: string, eventIds: string[]) => {
+  await publishLayoutRow(admin, productionId);
+  return svc.http.inject({
     method: 'POST',
     url: `/v1/ops/sale-reviews/${productionId}/approvals`,
     headers: withJson(),
     payload: JSON.stringify({ scales: eventIds.map((eventId, i) => ({ eventId, scale: i % 2 === 0 ? 'SMALL' : 'MEDIUM' })), placeId: PLACE }),
   });
+};
 
 const eventRow = async (eventId: string) =>
   (await admin.pool.query<{ commission_rate_bp: number | null; version: number }>('select commission_rate_bp, version from event where id = $1', [eventId])).rows[0];

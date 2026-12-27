@@ -1,6 +1,7 @@
 // 도메인 층: 판매 정책 규칙·회차 고치기·판매 자격 명단의 저장소 포트(ADR-0261 결정 1·2·4·6~9, docs/data.md §5 경합 줄). 어댑터가 구현한다.
 // 파트너 경로는 행 보안 대상 사용자(core_partner)로 접속하고 트랜잭션에 테넌트를 건다. 조회에도 테넌트 조건을 넣는다(범위 인자, 행 보안은 2차 방어).
 // 쓰기는 공연 행을 FOR NO KEY UPDATE로 잡은 트랜잭션(등록·이미지·좌석맵과 같은 잠금) 안에서 한다.
+import type { LayoutDoc } from './seatmap-layout.js';
 import type { ScaleChangeRow } from './scale-change-audit.js';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
@@ -129,6 +130,12 @@ export interface SaleTx {
   takenDownImageKinds(): Promise<ReadonlySet<ImageKind>>;
   /** 승인하면 쓰일 좌석맵(재승인 대기 판이 있으면 그 판)에서 입장 게이트 구역이 빠진 구역(ADR-0554). 좌석맵이 없으면 빈 목록 */
   gateZoneGaps(): Promise<GateZoneGap[]>;
+  /** 승인할 좌석맵(ADR-0610 결정 3·4). 저장한 배치가 없으면 undefined */
+  approvalLayout(): Promise<ApprovalLayout | undefined>;
+  /** 행에 있는 배치(마지막 승인 내용). 오픈이 가까운 재승인이 대기 판과 견준다 */
+  approvedLayout(): Promise<LayoutDoc | undefined>;
+  /** 대기 판을 행으로 옮기고 게시한 판으로 적는다. 공개 위치의 팬 파일은 부르는 쪽이 먼저 쓴다 */
+  publishPendingLayout(doc: LayoutDoc, version: number): Promise<void>;
   /** from~to의 공개 중인 다른 공연 회차 오픈 시각(회차 더하기와 같은 판정, ADR-0198 결정 2) */
   otherOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /**
@@ -169,12 +176,20 @@ export interface SaleTx {
    */
   requestReview(body: SaleReviewRequestBody, now: Date, accessible: AccessibleSeatingRecord): Promise<void>;
   /**
-   * 변경 취소(승인 이력이 있는 공연): pending_revision을 비우고 APPROVED로 돌아간다. sale_submitted_at·rejection_reason도 비운다.
+   * 변경 취소(승인 이력이 있는 공연): pending_revision과 대기 좌석맵을 비우고 APPROVED로 돌아간다. sale_submitted_at·rejection_reason도 비운다.
    * 부를 수 있는 상태인지는 유스케이스가 먼저 본다.
    */
   cancelReview(): Promise<void>;
   /** 판매 중지 표시를 푼(또는 풀 필요가 없어진) 회차를 남은 목록에서 뺀다. 목록이 비면 null로 둔다(ADR-0401 결정 2) */
   releaseSuspensionLeftovers(eventIds: readonly string[]): Promise<void>;
+}
+
+/** 승인할 좌석맵: 대기 판이 있으면 그 판, 없으면 행 판이다 */
+export interface ApprovalLayout {
+  /** 행 판을 공개 위치에 게시했으면 그 판(venue.published_version), 아니면 null */
+  publishedVersion: number | null;
+  /** staged: 대기 판의 팬 파일을 준비 위치에 썼는가. 모든 구역에 좌석이 있어야 쓴다 */
+  pending: { version: number; doc: LayoutDoc; staged: boolean } | null;
 }
 
 /** 잠금 밖에서 먼저 보는 공연(소속·승인 이력·판매 중지). 잠금 안에서 다시 본다 */
@@ -192,6 +207,8 @@ export interface SaleStore {
   read(productionId: string, tenantId: string): Promise<SaleState | undefined>;
   /** 잠금 없이 읽는, 그 테넌트 공연에 올라간 이미지의 종류(SaleTx.imageKinds와 같은 값·같은 제한). 없는 공연이면 빈 집합 */
   imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>>;
+  /** 잠금 없이 읽는 SaleTx.approvalLayout과 같은 값 */
+  approvalLayout(productionId: string, tenantId: string): Promise<ApprovalLayout | undefined>;
   /** 잠금 없이 읽는 SaleTx.gateZoneGaps와 같은 값 */
   gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]>;
   /** 그 테넌트의 회차가 속한 공연 ID(없는 회차와 남의 회차는 undefined) */

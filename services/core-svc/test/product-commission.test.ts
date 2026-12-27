@@ -1,6 +1,10 @@
 // 판매 승인·상품 게시 때 수수료율 고정(BAT-615 LCH-070, J-T30 ①~④, ADR-0320, settlement §4.1·§4.5).
 // 상품은 계약 표의 지금 수수료율을 처음 게시할 때만 복사하고, 판매 승인은 그 트랜잭션 안에서 읽은 값을
 // event.commission_rate_bp와 회차 설정 사본에 고정한다. payment-svc는 내부 commission-rate 경로로 같은 값을 읽는다.
+import { MemoryPublicFileStore } from '../src/modules/catalog/adapters/public-file-store.js';
+import { FanFilePublisher } from '../src/modules/catalog/application/fan-file-publisher.js';
+import { PublishApprovedLayout } from '../src/modules/catalog/application/publish-approved-layout.js';
+import { publishLayout } from './published-layout.js';
 import 'reflect-metadata';
 import { fakeClock, createService, ProblemError } from '@peaket/platform';
 import { readFileSync } from 'node:fs';
@@ -164,10 +168,11 @@ function saleWorld(): SaleWorld {
   const configs = new MemorySaleConfigStore();
   const sales = new MemorySaleStore(repo);
   const publish = new PublishSaleConfigs(sales, configs, new NoopSaleConfigFacts(), clock);
-  return { repo, configs, approve: new ApproveSaleReview(sales, publish, clock) };
+  return { repo, configs, approve: new ApproveSaleReview(sales, publish, clock, new PublishApprovedLayout(new FanFilePublisher(new MemoryPublicFileStore()), clock)) };
 }
 
 function addProduction(repo: MemoryCatalogRepository, productionId: string, promoterId: string, eventIds: string[], saleReview: 'SUBMITTED' | 'APPROVED' = 'SUBMITTED'): void {
+  publishLayout(repo, productionId);
   repo.productions.set(productionId, { id: productionId, promoterId, placeId: null, title: productionId, genre: '콘서트', saleReview, saleApprovedAt: saleReview === 'APPROVED' ? T1 : null });
   for (const [i, eventId] of eventIds.entries()) {
     repo.events.set(eventId, {

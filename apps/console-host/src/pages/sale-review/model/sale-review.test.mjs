@@ -177,3 +177,11 @@ test('O-T55 ⑨ 입장 게이트가 빠진 공연을 목록 표시와 상세의 
   assert.equal(gateZoneLabel([{ name: '나구역', missingSeats: 1200 }]), '입장 게이트가 없는 좌석 1,200석: 나구역 1,200석');
   assert.match(saleReviewProblem({ status: 422, type: 'sale-review-gate-zone-missing' }).message, /반려해 주세요/);
 });
+
+test('LCH-080 좌석맵 때문에 승인하지 못하면 까닭과 할 일을 알린다(ADR-0610)', () => {
+  assert.match(saleReviewProblem({ status: 422, type: 'sale-review-seatmap-missing' }).message, /좌석맵이 없어 .*반려해 주세요/);
+  assert.match(saleReviewProblem({ status: 409, type: 'seatmap-geometry-locked' }).message, /좌석 배치나 가격.*반려해 주세요/);
+  const publish = saleReviewProblem({ status: 503, type: 'seatmap-publish-unavailable' });
+  assert.match(publish.message, /좌석맵을 공개하지 못해/);
+  assert.equal(publish.reload, true);
+});

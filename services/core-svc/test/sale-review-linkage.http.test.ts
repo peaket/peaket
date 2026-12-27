@@ -9,6 +9,7 @@ import { AppModule } from '../src/app.module.js';
 import { MemoryCdnInvalidation, MemoryCatalogRepository, MemorySaleConfigStore } from '../src/modules/catalog/index.js';
 import type { Production } from '../src/modules/catalog/domain/production.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
+import { publishLayout } from './published-layout.js';
 import { readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -72,6 +73,7 @@ function sellerRow(promoterId: string, legalName: string) {
 function production(o: { requestedPlace?: { name: string; address: string } | null; requestedArtists?: { name: string; sortOrder: number }[]; linked?: Link[]; saleReview?: 'SUBMITTED' | 'REJECTED' | 'APPROVED' } = {}) {
   const id = randomUUID();
   const requestedPlace = o.requestedPlace ?? null;
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,

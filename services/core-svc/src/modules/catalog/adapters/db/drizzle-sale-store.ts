@@ -15,13 +15,13 @@ import { accessibleSeatingOf, type EventStatus, type SaleReview } from '../../do
 import type { ImageKind } from '../../domain/production-image.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
-import type { EventEditable, ListWrite, MaintenanceList, PendingDrop, SaleEventRow, SaleMaintenanceStore, SaleOwnerView, SaleState, SaleStore, SaleTx, StoredList } from '../../domain/sale-ports.js';
+import type { ApprovalLayout, EventEditable, ListWrite, MaintenanceList, PendingDrop, SaleEventRow, SaleMaintenanceStore, SaleOwnerView, SaleState, SaleStore, SaleTx, StoredList } from '../../domain/sale-ports.js';
 import { applyApproval, type SaleApprovalInput } from '../../domain/sale-approval.js';
 import type { ShowScale } from '../../domain/show-scale.js';
 import { layoutVenueId } from '../../domain/seatmap-layout.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/search.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
-import { pendingOf } from './layout-rows.js';
+import { pendingOf, readRowLayout, writeRowLayout } from './layout-rows.js';
 import { artist, event, eventContractState, eventScaleChange, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, venue } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
@@ -162,6 +162,14 @@ async function readGateZoneGaps(tx: Tx, productionId: string, tenantId: string):
   return (r.rows as { id: string; name: string; missing: number; total: number; seats: string[] }[]).map((x) => ({ sectionId: x.id, name: x.name, missingSeats: x.missing, totalSeats: x.total, seats: x.seats }));
 }
 
+async function readApprovalLayout(tx: Tx, productionId: string, tenantId: string): Promise<ApprovalLayout | undefined> {
+  const [v] = await tx
+    .select({ publishedVersion: venue.publishedVersion, pendingLayout: venue.pendingLayout })
+    .from(venue)
+    .where(and(eq(venue.id, layoutVenueId(productionId)), eq(venue.promoterId, tenantId)));
+  return v && { publishedVersion: v.publishedVersion, pending: pendingOf(v) };
+}
+
 /** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 그림은 imageKinds·takenDownImageKinds로 따로 읽는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
@@ -265,6 +273,11 @@ export class DrizzleSaleStore implements SaleStore {
   async imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
     if (!UUID.test(productionId)) return new Set();
     return this.db.transaction((tx) => readImageKinds(tx, productionId, tenantId), { tenantId, accessMode: 'read only' });
+  }
+
+  async approvalLayout(productionId: string, tenantId: string): Promise<ApprovalLayout | undefined> {
+    if (!UUID.test(productionId)) return undefined;
+    return this.db.transaction((tx) => readApprovalLayout(tx, productionId, tenantId), { tenantId, accessMode: 'read only' });
   }
 
   async gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]> {
@@ -570,6 +583,9 @@ export class DrizzleSaleStore implements SaleStore {
       imageKinds: () => readImageKinds(tx, p.id, tenantId),
       takenDownImageKinds: () => readTakenDownImageKinds(tx, p.id, tenantId),
       gateZoneGaps: () => readGateZoneGaps(tx, p.id, tenantId),
+      approvalLayout: () => readApprovalLayout(tx, p.id, tenantId),
+      approvedLayout: async () => (await readRowLayout(tx, layoutVenueId(p.id), tenantId))?.doc,
+      publishPendingLayout: (doc, version) => writeRowLayout(tx, layoutVenueId(p.id), tenantId, doc, version, true),
       // 다른 파트너의 회차는 행 보안으로 볼 수 없어 오픈 시각 한 칸만 주는 함수로 읽는다(ADR-0241 결정 5)
       otherOpenTimes: async (from, to, exclude) => {
         const r = await tx.execute(sql`select open_at from public_open_times(${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz, ${exclude}::uuid)`);
@@ -754,6 +770,7 @@ export class DrizzleSaleStore implements SaleStore {
       },
       cancelReview: async () => {
         await tx.update(production).set({ pendingRevision: null, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null }).where(mineProduction);
+        await tx.update(venue).set({ pendingLayout: null }).where(and(eq(venue.id, layoutVenueId(p.id)), eq(venue.promoterId, tenantId)));
       },
       recordScaleChange: async (row) => void (await tx.insert(eventScaleChange).values(row)),
       setEventScale: async (eventId, scale, version) => {

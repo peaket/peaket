@@ -673,7 +673,7 @@ erDiagram
         int label_x "구역 라벨 위치(공연장 좌표계)"
         int label_y
         text default_tier "구역 기본 등급. 회차의 판매 등급은 event_seat_price가 정한다"
-        text gate_zone "기본 입장 게이트 구역. 관제 역할 core_ops는 구역·좌석 표에서 게이트 구역이 빠진 좌석을 세는 칸만 읽는다(0098, ADR-0554)"
+        text gate_zone "기본 입장 게이트 구역. 관제 역할 core_ops는 판매 승인 때 대기 판을 행으로 옮기고 승인된 좌석맵을 구매 서버에 읽어 주려고 구역·좌석·가격 등급 행을 읽고 바꿔 넣는다(0098, 0151, ADR-0554, ADR-0610)"
     }
     home_banner {
         uuid id PK

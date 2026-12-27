@@ -1,7 +1,7 @@
 // 메모리 판매 정책·회차 고치기·판매 자격 명단 저장소(시험·로컬). 메모리 카탈로그의 지도를 함께 쓴다.
 // 공연마다 한 줄로 세워 잠금을 흉내 내고, 쓰기는 fn이 끝난 뒤에만 반영한다(던지면 버린다, DB 트랜잭션과 같게 답한다). 운영은 Drizzle 저장소다.
 import { type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
-import type { EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
+import type { ApprovalLayout, EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { MemoryPartnerInboxStore } from '../../notify/index.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
 import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
@@ -37,6 +37,11 @@ export class MemorySaleStore implements SaleStore {
     return new Set([...this.repo.images.values()].filter((i) => i.productionId === productionId && i.promoterId === tenantId).map((i) => i.kind));
   }
 
+  async approvalLayout(productionId: string, tenantId: string): Promise<ApprovalLayout | undefined> {
+    const l = this.repo.productions.get(productionId)?.promoterId === tenantId ? this.repo.layouts.get(productionId) : undefined;
+    return l && structuredClone({ publishedVersion: l.publishedVersion, pending: l.pending });
+  }
+
   async gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]> {
     if (this.repo.productions.get(productionId)?.promoterId !== tenantId) return [];
     const l = this.repo.layouts.get(productionId);
@@ -65,6 +70,13 @@ export class MemorySaleStore implements SaleStore {
         // 그림 내리기는 DB 조립에만 있다
         takenDownImageKinds: async () => new Set<ImageKind>(),
         gateZoneGaps: () => this.gateZoneGaps(productionId, tenantId),
+        approvalLayout: () => this.approvalLayout(productionId, tenantId),
+        approvedLayout: async () => structuredClone(this.repo.layouts.get(productionId)?.rows?.doc),
+        publishPendingLayout: async (doc, version) =>
+          void writes.push(() => {
+            const l = this.repo.layouts.get(productionId)!;
+            this.repo.layouts.set(productionId, { ...l, rows: { version, doc: structuredClone(doc) }, publishedVersion: version, pending: null, templateVenueId: doc.templateVenueId ?? null });
+          }),
         otherOpenTimes: async (from, to, exclude) =>
           [...this.repo.events.values()]
             .filter((e) => {
@@ -237,6 +249,8 @@ export class MemorySaleStore implements SaleStore {
             if (policy) this.repo.salePolicies.set(productionId, { rules: policy.rules, version: policy.version });
             const p = this.repo.productions.get(productionId)!;
             this.repo.productions.set(productionId, { ...p, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null });
+            const l = this.repo.layouts.get(productionId);
+            if (l) this.repo.layouts.set(productionId, { ...l, pending: null });
           });
         },
         setEventScale: async (eventId, scale, version) => {

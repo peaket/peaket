@@ -24,6 +24,7 @@ import { event, eventSaleConfig, place, production, promoter, venue } from '../s
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
+import { publishLayoutRow } from '../test/published-layout.js';
 import { startValkey, type ValkeyContainer } from '../../queue-svc/test-int/valkey.js';
 
 const NOW = Date.parse('2026-11-13T00:00:00Z');
@@ -94,13 +95,15 @@ afterAll(async () => {
 });
 
 const ops = () => identity.ops('operator');
-const approval = (id: string, scales: { eventId: string; scale: string }[]) =>
-  svc.http.inject({
+const approval = async (id: string, scales: { eventId: string; scale: string }[]) => {
+  await publishLayoutRow(admin, id);
+  return svc.http.inject({
     method: 'POST',
     url: `/v1/ops/sale-reviews/${id}/approvals`,
     headers: { ...ops(), 'content-type': 'application/json' },
     payload: JSON.stringify({ scales, placeId: PLACE }),
   });
+};
 
 /** 판매 승인 대기 공연 하나. startsAtMs를 따로 주어 시작 시각 차례를 시험이 정한다(오픈은 시작 3일 전) */
 async function makeSubmitted(startsAt: number[]): Promise<{ productionId: string; eventIds: string[] }> {

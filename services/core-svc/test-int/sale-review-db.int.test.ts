@@ -14,6 +14,7 @@ import { layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
 import { RecordingPayoutRegistration, type RegisterInput } from '../test/payout-registration-double.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { publishLayoutRow } from '../test/published-layout.js';
 import { loginFor } from './roles.js';
 
 const NOW = Date.parse('2026-11-21T00:00:00Z');
@@ -86,8 +87,10 @@ const list = (headers: Record<string, string>, q = '') => svc.http.inject({ meth
 const detail = (headers: Record<string, string>, productionId: string) => svc.http.inject({ method: 'GET', url: `/v1/ops/sale-reviews/${productionId}`, headers });
 const rejection = (headers: Record<string, string>, productionId: string, body: unknown) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${productionId}/rejections`, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
-const approval = (headers: Record<string, string>, productionId: string, body: unknown) =>
-  svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${productionId}/approvals`, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+const approval = async (headers: Record<string, string>, productionId: string, body: unknown) => {
+  await publishLayoutRow(admin, productionId);
+  return svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${productionId}/approvals`, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+};
 
 /** 이미지 행을 넣는다(파일은 만들지 않는다: 승인 요청은 행만 센다) */
 async function putImages(productionId: string, kinds: ('POSTER' | 'DETAIL')[]): Promise<void> {
@@ -497,12 +500,17 @@ describe('판매 승인의 입장 게이트 구역 조건 실제 PostgreSQL 경�
     expect(ok.statusCode, ok.payload).toBe(200);
   });
 
-  test('O-T55 ⑦ 관제 역할은 구역·좌석의 세는 칸만 읽고 좌표·등급은 읽지 못하며 쓰지 못한다', async () => {
-    await opsDb.pool.query('select venue_id, section_key, gate_zone from section limit 1');
-    await opsDb.pool.query('select seat_index, unavailable, gate_zone from seat limit 1');
-    for (const q of ['select x, y from seat', 'select tier_id from seat', 'select shape from section', "update seat set gate_zone = '동문'", 'delete from section']) {
+  test('O-T55 ⑦ 관제 역할은 배치본의 구역·좌석을 통째로 바꿔 넣을 수만 있고 한 칸씩 고치지 못하며, 공용 템플릿은 넣거나 지우지 못한다(ADR-0610 결정 4)', async () => {
+    for (const q of ["update seat set gate_zone = '동문'", "update section set gate_zone = '동문'", 'update price_tier set price = 1', 'delete from venue', 'update venue set promoter_id = null']) {
       await expect(opsDb.pool.query(q), q).rejects.toMatchObject({ code: '42501' });
     }
+    const template = randomUUID();
+    await admin.db.insert(venue).values({ id: template, kind: 'TEMPLATE', name: '틀', layoutVersion: 1, versionSeq: 1, canvasWidth: 800, canvasHeight: 600 });
+    const row = `insert into section (venue_id, section_key, sort_order, name, shape) values ('${template}', $1, $2, '구역', '[]')`;
+    await admin.pool.query(row, ['A', 0]);
+    await expect(opsDb.pool.query(row, ['B', 1])).rejects.toMatchObject({ code: '42501' });
+    expect((await opsDb.pool.query('delete from section where venue_id = $1', [template])).rowCount).toBe(0);
+    expect((await opsDb.pool.query('update venue set layout_version = 2 where id = $1', [template])).rowCount).toBe(0);
   });
 });
 

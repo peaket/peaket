@@ -4,11 +4,12 @@
 // 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(ADR-0093).
 import { Controller, Get, Header, HttpCode, Post } from '@nestjs/common';
 import { ListOpsSaleReviewsQueryParams } from '@peaket/contracts/openapi/ops';
-import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles, RouteDeadline } from '@peaket/platform';
 import { z } from 'zod';
 import { ApproveSaleReview } from '../application/approve-sale-review.js';
 import { RejectSaleReview } from '../application/reject-sale-review.js';
 import { OpsSaleReviews } from '../application/request-sale-review.js';
+import { LAYOUT_ROUTE_DEADLINE_MS } from '../domain/seatmap-layout.js';
 import { ProductionParams } from './partner-production.controller.js';
 
 const Scale = z.enum(['LARGE', 'MEDIUM', 'SMALL']);
@@ -118,6 +119,8 @@ export class OpsSaleReviewController {
   @Post(':productionId/approvals')
   @ContractRouteSchema({ responses: { 200: SaleApprovalResponse } })
   @Roles(['operator', 'commander'])
+  // 좌석맵 파일 쓰기와 회차마다의 판매 열기(구매 서버가 좌석맵을 새로 읽는다)를 이 요청 안에서 마친다(ADR-0610)
+  @RouteDeadline(LAYOUT_ROUTE_DEADLINE_MS)
   @HttpCode(200)
   async approval(@ContractParams(ProductionParams) params: z.output<typeof ProductionParams>, @ContractBody(SaleApprovalBody) body: z.output<typeof SaleApprovalBody>) {
     return this.approve.run({

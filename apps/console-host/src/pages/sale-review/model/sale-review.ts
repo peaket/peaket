@@ -535,6 +535,7 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
     if (p.type === 'open-interval-conflict') return { kind: 'conflict', message: '다른 대형 공연과 오픈 30분 안입니다. 파트너에게 반려해 주세요.', reload: true };
     if (p.type === 'sale-review-not-submitted') return { kind: 'conflict', message: '승인 대기 중인 공연이 아닙니다. 목록을 새로 고칩니다.', reload: true };
     if (p.type === 'sale-review-payout-registration-incomplete') return { kind: 'conflict', message: '지급대행 등록이 끝나지 않아 승인할 수 없습니다. 결제사 설정을 확인해 주세요.', reload: true };
+    if (p.type === 'seatmap-geometry-locked' || p.type === 'sale-setting-locked') return { kind: 'conflict', message: '오픈이 가깝거나 지난 회차가 있어 바뀐 좌석 배치나 가격을 승인할 수 없습니다. 파트너가 변경을 취소하도록 반려해 주세요.', reload: false };
     if (p.type === 'artist-exists' || p.type === 'place-exists') return { kind: 'conflict', message: '같은 이름이 이미 있습니다. 기존 항목을 골라 주세요.', reload: false };
     return { kind: 'conflict', message: '지금 상태에서는 승인하거나 반려할 수 없습니다. 목록을 새로 고칩니다.', reload: true };
   }
@@ -543,6 +544,7 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
     if (p.type === 'sale-review-place-missing') return { kind: 'validation', message: '새 공연장 요청은 연결할 공연장을 골라 주세요.', reload: false };
     if (p.type === 'sale-review-list-missing') return { kind: 'validation', message: '판매 정책이 쓰는 명단이 없습니다. 파트너에게 반려해 주세요.', reload: false };
     if (p.type === 'sale-review-gate-zone-missing') return { kind: 'validation', message: '입장 게이트가 정해지지 않은 좌석이 있어 승인할 수 없습니다. 파트너가 좌석맵을 고치도록 반려해 주세요.', reload: false };
+    if (p.type === 'sale-review-seatmap-missing') return { kind: 'validation', message: '판매할 좌석이 있는 좌석맵이 없어 승인할 수 없습니다. 파트너가 모든 구역에 좌석을 넣어 저장하도록 반려해 주세요.', reload: false };
     if (p.type === 'sale-review-open-passed') {
       const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
       return { kind: 'validation', message: `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 승인할 수 없습니다. 파트너가 오픈 시각을 고치도록 반려해 주세요.`, reload: false };
@@ -551,6 +553,7 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
     return { kind: 'validation', message: '승인 조건을 다시 확인해 주세요.', reload: false };
   }
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
+  if (p.status === 503 && p.type === 'seatmap-publish-unavailable') return { kind: 'server', message: '좌석맵을 공개하지 못해 승인하지 않았습니다. 그 사이 좌석맵이 바뀌었을 수 있으니 내용을 다시 확인하고 승인해 주세요.', reload: true };
   if (p.status === 503) return { kind: 'server', message: '지급 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   return { kind: 'unknown', message: '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };

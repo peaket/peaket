@@ -112,3 +112,56 @@ export async function readLayoutFiles(tx: Tx, venueId: string, tenantId: string)
   if (pending?.staged) out.push({ version: pending.version, where: 'staging', doc: pending.doc });
   return out;
 }
+
+/** 좌석 넣기 한 번의 행 수(열 13개 × 3,000 = 매개변수 39,000, PostgreSQL 상한 65,535 아래) */
+const SEAT_CHUNK = 3_000;
+
+/** 배치본 행을 이 배치로 바꿔 넣고 대기 판을 비운다. 파트너 저장(승인 이력 없음)과 판매 승인(대기 판 공개)이 함께 쓴다 */
+export async function writeRowLayout(tx: DbTransaction, vid: string, tenantId: string, doc: LayoutDoc, version: number, published: boolean): Promise<void> {
+  await tx.delete(seat).where(and(eq(seat.venueId, vid), eq(seat.promoterId, tenantId)));
+  await tx.delete(section).where(and(eq(section.venueId, vid), eq(section.promoterId, tenantId)));
+  await tx.delete(priceTier).where(and(eq(priceTier.venueId, vid), eq(priceTier.promoterId, tenantId)));
+  if (doc.priceTiers.length > 0) await tx.insert(priceTier).values(doc.priceTiers.map((t, i) => ({ venueId: vid, tierId: t.tierId, promoterId: tenantId, name: t.name, price: t.price, displayOrder: i })));
+  if (doc.sections.length > 0) {
+    await tx.insert(section).values(
+      doc.sections.map((s, i) => ({
+        venueId: vid,
+        sectionKey: s.sectionId,
+        promoterId: tenantId,
+        sortOrder: i,
+        seatIndexFrom: s.seatIndexRange?.from ?? null,
+        seatIndexTo: s.seatIndexRange?.to ?? null,
+        name: s.name,
+        level: s.level ?? null,
+        shape: s.shape.points,
+        editorMeta: { tool: s.shape.kind, ...opt('shapeName', s.shape.name), ...opt('fillRule', s.fillRule), ...opt('arc', s.shape.arc) },
+        labelX: s.label?.x ?? null,
+        labelY: s.label?.y ?? null,
+        defaultTier: s.tierId ?? null,
+        gateZone: s.gateZone ?? null,
+      })),
+    );
+  }
+  const rows = doc.sections.flatMap((s) =>
+    s.seats.map((x) => ({
+      venueId: vid,
+      seatKey: x.seatId,
+      sectionKey: s.sectionId,
+      promoterId: tenantId,
+      seatIndex: x.index,
+      rowLabel: x.row,
+      number: x.number,
+      tierId: x.tierId ?? null,
+      unavailable: x.unavailable === true,
+      wheelchair: x.wheelchair === true,
+      gateZone: x.gateZone ?? null,
+      x: x.x,
+      y: x.y,
+    })),
+  );
+  for (let i = 0; i < rows.length; i += SEAT_CHUNK) await tx.insert(seat).values(rows.slice(i, i + SEAT_CHUNK));
+  await tx
+    .update(venue)
+    .set({ canvasWidth: doc.canvas.width, canvasHeight: doc.canvas.height, stageShapes: doc.stage, layoutVersion: version, publishedVersion: published ? version : null, pendingLayout: null, templateVenueId: doc.templateVenueId ?? null, autoFocusX: doc.autoAssignFocus?.x ?? null, autoFocusY: doc.autoAssignFocus?.y ?? null })
+    .where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
+}

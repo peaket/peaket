@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
+import { publishLayout } from './published-layout.js';
 import { readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -55,6 +56,7 @@ afterAll(async () => {
 /** 승인 이력이 있는 공연 하나. 공개본 event 행은 OLD_OPEN이고, 바뀐 칸은 아직 eventChanges에만 둔다 */
 function production() {
   const id = randomUUID();
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,

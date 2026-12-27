@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository, MemorySaleConfigStore, MemorySaleOpen } from '../src/modules/catalog/index.js';
 import { BOTH_OFF, problem, readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
+import { publishLayout } from './published-layout.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
 const P = 'https://peaket.example/problems/';
@@ -60,6 +61,7 @@ function submitted() {
     pendingContractApprovalId: null,
   });
   const id = randomUUID();
+  publishLayout(repo, id);
   repo.productions.set(id, { id, promoterId, placeId: PLACE, title: `공연-${id.slice(0, 8)}`, genre: '콘서트', saleReview: 'SUBMITTED', saleApprovedAt: null, saleSubmittedAt: new Date(NOW_MS), rejectionReason: null });
   const eventId = randomUUID();
   repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + 3_600_000), startsAt: new Date(NOW_MS + 86_400_000), status: 'SCHEDULED' });

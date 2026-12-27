@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
+import { publishLayout } from './published-layout.js';
 import { readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 const H = 3_600_000;
@@ -64,6 +65,7 @@ afterAll(async () => {
 /** 판매 승인 요청을 마친(SUBMITTED) 공연 하나와 회차 하나 */
 function submitted() {
   const id = randomUUID();
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,

@@ -20,6 +20,7 @@ import { DAY, type Driver, driverOf, EMAIL, INTERNAL_TOKEN, SEC, type Seeds, typ
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { buildDist, freePort, SERVICE_DIR } from './media-support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { publishLayoutRow } from '../test/published-layout.js';
 import { ensureSearchLogin, loginFor } from './roles.js';
 
 const ROLES = ['core_app', 'core_partner', 'core_ops', 'core_notify', 'core_maintenance'] as const;
@@ -48,6 +49,7 @@ const seeds: Seeds = {
   submitted: async (r, approvedAt) => {
     await q("insert into production (id, promoter_id, place_id, title, genre, sale_review, sale_approved_at, sale_submitted_at) values ($1, $2, $3, $4, '콘서트', 'SUBMITTED', $5, $6)", [r.productionId, r.sellerId, placeId, r.title, approvedAt, new Date(START)]);
     await q("insert into event (id, production_id, promoter_id, open_at, starts_at, ends_at) values ($1, $2, $3, '2027-01-20T11:00:00Z', '2027-02-24T10:00:00Z', '2027-02-24T12:00:00Z')", [r.eventId, r.productionId, r.sellerId]);
+    await publishLayoutRow(admin, r.productionId);
   },
   resubmit: async (r, at) => {
     await q("update production set sale_review = 'SUBMITTED', sale_submitted_at = $2, rejection_reason = null where id = $1", [r.productionId, at]);

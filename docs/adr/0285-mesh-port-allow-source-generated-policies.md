@@ -62,6 +62,7 @@
    | ticket-svc | identity-svc | 팬 공개키 묶음 `GET /internal/jwks/fan.json`(`PEAKET_IDENTITY_FAN_JWKS_URL`, 양도·돌려주기의 재인증) |
    | identity-svc | purchase-svc | 주문 확인 `GET /internal/v1/orders/{orderId}/minor-contract-basis`(`PEAKET_PURCHASE_HTTP_URL`, 14세 미만 가입 취소) |
    | queue-svc | ops-svc | 셔플 확정값 공시의 감사 기록 `POST /internal/v1/ops/audit-records`(`PEAKET_OPS_HTTP_URL`) |
+   | realtime-gw | purchase-svc | 지금 파는 좌석맵 판의 구역 수 `GET /internal/v1/events/{eventId}/seat-sections`(보충 2026-12-27, ADR-0610 결정 8) |
 
    보충(2026-11-22, W12-mesh): purchase-svc → payment-svc 줄을 더해 표는 15쌍이다. 보충(2026-11-22, BAT-450B): identity-svc → core-svc 줄을 더해 16쌍이다(ADR-0353, `deploy/platform/mesh/port-allow.yaml`의 core-svc REST callers에도 identity-svc를 더했다). 근거는 docs/features/transfer-refund.md §5 '서킷 연결'과 docs/api/guidelines.md §8.1의 'purchase-svc 내부 서킷 상태 읽기' 줄이고(BAT-425 R-716), 원천에는 그때 이미 들어가 있었다. 시험의 정본 표만 따라오지 못했다(계획 docs/review/plans/W12-mesh.md). 보충(2026-11-22, BAT-625): payment-svc → ops-svc 줄을 더해 17쌍이다(ADR-0345, ops-svc REST callers에 payment-svc를 더했다). ops-svc REST 포트는 경로로 거르지 못하므로 payment-svc는 공유 토큰만 있으면 ops-svc의 다른 내부 HTTP에도 닿는다. 지급 승인은 payment-svc가 ops 기록을 대조하는 쪽으로 닫았고, 경로 단위 거르기는 아래 '되돌릴 조건'의 대안 2로 남긴다. 보충(2026-11-23, F-07-7): core-svc → payment-svc 줄을 더해 17쌍이다(ADR-0370, `deploy/platform/mesh/port-allow.yaml`의 payment-svc REST callers에도 core-svc를 더했다).
 

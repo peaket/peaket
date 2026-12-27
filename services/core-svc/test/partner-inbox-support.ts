@@ -11,6 +11,7 @@ import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { FakeMailTransport, MemoryPartnerNoticeStore, MemoryWebhookStore, PartnerNotificationWorker, WebhookDispatcher } from '../src/modules/notify/index.js';
 import { WEBHOOK_TRANSPORT, type WebhookTransport } from '../src/modules/notify/domain/ports.js';
 import { OPTOUT_KEY } from './fan-notify-support.js';
+import { publishLayout } from './published-layout.js';
 import { FakeIdentity, quiet } from './support.js';
 
 export const SEC = 1_000;
@@ -219,6 +220,7 @@ export async function memoryStage(): Promise<Stage> {
       });
     },
     submitted: async (r, approvedAt) => {
+      publishLayout(repo, r.productionId);
       repo.productions.set(r.productionId, {
         id: r.productionId,
         promoterId: r.sellerId,

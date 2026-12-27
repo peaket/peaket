@@ -4,6 +4,7 @@
   - 보충(2026-11-22, 감독 결정 W12-core-rls, 보안 높음): 결정 13을 더했다. 0034가 판매자 표를 파트너 DB 역할에 행 보안 없이 열어, 다른 파트너의 판매자 행까지 읽고 고칠 수 있었다.
   - 보충(2026-11-22, 갈래 5 BAT-617): 결정 14를 더했다. 판매 승인 화면을 열면서 승인 본문·상세 읽기 칸을 구현과 계약에 맞췄고, 메모리 저장소를 DB와 같게 맞췄다.
   - 보충(2026-11-23, [ADR-0370](0370-portone-payout-agency-account-change-registration.md)): 결정 9(지급대행 등록 없이 승인)는 ADR-0370이 대신한다. 켜진 결제사에는 등록·예금주 조건을 다시 건다.
+  - 보충(2026-12-27, [ADR-0610](0610-approved-seatmap-from-core-to-purchase.md)): 결정 10(대기 판 이동은 범위 밖)을 대신한다. 승인이 대기 판을 옮기고 게시한 판만 승인한다. 판매 열기의 시간 상한은 15초 [가정]다.
 - **관련**: [docs/data.md](../data.md) `production`·`promoter`·`event_sale`·`seat_rebuild`·`q:{event:E}:cfg`·`q:{event:E}:epoch`, [docs/features/settlement.md](../features/settlement.md) §3·§9·§10, [docs/features/seat-hold.md](../features/seat-hold.md) §4·§6·§12, [docs/features/control-tower.md](../features/control-tower.md) §4, [docs/api/openapi.yaml](../api/openapi.yaml) `/v1/partner/productions/{productionId}/sale-review`·`/v1/ops/sale-reviews*`, [docs/api/guidelines.md](../api/guidelines.md) §1·§3·§8.1, [docs/security/authz-matrix.md](../security/authz-matrix.md) §3.3·§4.1·§5.3, [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) §2.14·§2.15, [docs/review/plans/BAT-616.md](../review/plans/BAT-616.md), [docs/review/plans/W12-core-rls.md](../review/plans/W12-core-rls.md)
 - **관련 ID**: S-T41, LCH-080, FR-052, POL-037, AZ-T5, BUILD_ORDER BAT-616
 

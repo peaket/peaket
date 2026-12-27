@@ -10,12 +10,10 @@ import type { LayoutShape } from '../../domain/seatmap-import.js';
 import { type LayoutDoc, type LayoutRound, layoutVenueId } from '../../domain/seatmap-layout.js';
 import type { LayoutState, LayoutTx, SeatmapLayoutStore } from '../../domain/seatmap-ports.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
-import { opt, pendingOf, readRowLayout, sectionDoc, type StoredAdded } from './layout-rows.js';
-import { event, priceTier, production, seat, section, venue } from './schema.js';
+import { pendingOf, readRowLayout, sectionDoc, type StoredAdded, writeRowLayout } from './layout-rows.js';
+import { event, production, seat, section, venue } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** 좌석 넣기 한 번의 행 수(열 13개 × 3,000 = 매개변수 39,000, PostgreSQL 상한 65,535 아래) */
-const SEAT_CHUNK = 3_000;
 
 @Injectable()
 export class DrizzleSeatmapLayoutStore implements SeatmapLayoutStore {
@@ -133,54 +131,7 @@ export class DrizzleSeatmapLayoutStore implements SeatmapLayoutStore {
         await tx.insert(venue).values({ id: vid, kind: 'LAYOUT', promoterId: tenantId, layoutVersion: 0, versionSeq: 1 });
         return 1;
       },
-      saveRows: async (doc, version, published) => {
-        await tx.delete(seat).where(and(eq(seat.venueId, vid), eq(seat.promoterId, tenantId)));
-        await tx.delete(section).where(and(eq(section.venueId, vid), eq(section.promoterId, tenantId)));
-        await tx.delete(priceTier).where(and(eq(priceTier.venueId, vid), eq(priceTier.promoterId, tenantId)));
-        if (doc.priceTiers.length > 0) await tx.insert(priceTier).values(doc.priceTiers.map((t, i) => ({ venueId: vid, tierId: t.tierId, promoterId: tenantId, name: t.name, price: t.price, displayOrder: i })));
-        if (doc.sections.length > 0) {
-          await tx.insert(section).values(
-            doc.sections.map((s, i) => ({
-              venueId: vid,
-              sectionKey: s.sectionId,
-              promoterId: tenantId,
-              sortOrder: i,
-              seatIndexFrom: s.seatIndexRange?.from ?? null,
-              seatIndexTo: s.seatIndexRange?.to ?? null,
-              name: s.name,
-              level: s.level ?? null,
-              shape: s.shape.points,
-              editorMeta: { tool: s.shape.kind, ...opt('shapeName', s.shape.name), ...opt('fillRule', s.fillRule), ...opt('arc', s.shape.arc) },
-              labelX: s.label?.x ?? null,
-              labelY: s.label?.y ?? null,
-              defaultTier: s.tierId ?? null,
-              gateZone: s.gateZone ?? null,
-            })),
-          );
-        }
-        const rows = doc.sections.flatMap((s) =>
-          s.seats.map((x) => ({
-            venueId: vid,
-            seatKey: x.seatId,
-            sectionKey: s.sectionId,
-            promoterId: tenantId,
-            seatIndex: x.index,
-            rowLabel: x.row,
-            number: x.number,
-            tierId: x.tierId ?? null,
-            unavailable: x.unavailable === true,
-            wheelchair: x.wheelchair === true,
-            gateZone: x.gateZone ?? null,
-            x: x.x,
-            y: x.y,
-          })),
-        );
-        for (let i = 0; i < rows.length; i += SEAT_CHUNK) await tx.insert(seat).values(rows.slice(i, i + SEAT_CHUNK));
-        await tx
-          .update(venue)
-          .set({ canvasWidth: doc.canvas.width, canvasHeight: doc.canvas.height, stageShapes: doc.stage, layoutVersion: version, publishedVersion: published ? version : null, pendingLayout: null, templateVenueId: doc.templateVenueId ?? null, autoFocusX: doc.autoAssignFocus?.x ?? null, autoFocusY: doc.autoAssignFocus?.y ?? null })
-          .where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
-      },
+      saveRows: (doc, version, published) => writeRowLayout(tx, vid, tenantId, doc, version, published),
       savePending: async (doc, version, saleReview, staged) => {
         await tx
           .update(venue)

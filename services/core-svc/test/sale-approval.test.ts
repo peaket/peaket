@@ -1,5 +1,9 @@
 // 판매 승인 실행(판매 승인 LCH-080, openapi POST /v1/ops/sale-reviews/{productionId}/approvals).
 // 메모리 판매 저장소로 pending_revision 적용·규모·설정 사본·반려를 단위 시험한다.
+import { MemoryPublicFileStore } from '../src/modules/catalog/adapters/public-file-store.js';
+import { FanFilePublisher } from '../src/modules/catalog/application/fan-file-publisher.js';
+import { PublishApprovedLayout } from '../src/modules/catalog/application/publish-approved-layout.js';
+import { publishLayout } from './published-layout.js';
 import { describe, expect, test } from 'vitest';
 import { fakeClock, ProblemError } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
@@ -30,6 +34,7 @@ const general: SalePolicyRule = { version: 1, name: '일반', rounds: 'ALL', rul
 function world(o: { saleOpen?: SaleOpen; results?: SaleOpenResult[] } = {}) {
   const repo = new MemoryCatalogRepository();
   repo.productions.set('prod-1', { id: 'prod-1', promoterId: 'prom-1', placeId: null, title: '공연', genre: '콘서트', saleReview: 'SUBMITTED', saleApprovedAt: null });
+  publishLayout(repo, 'prod-1');
   repo.events.set('ev-1', { id: 'ev-1', productionId: 'prod-1', venueId: null, openAt: OPEN, startsAt: START, status: 'SCHEDULED' });
   repo.salePolicies.set('prod-1', { rules: [general], version: 2, pending: [presale, general] });
   repo.eventChanges.set('prod-1', { 'ev-1': { perPersonLimit: 2, lobbyShuffle: false } });
@@ -55,7 +60,7 @@ function world(o: { saleOpen?: SaleOpen; results?: SaleOpenResult[] } = {}) {
   const sales = new MemorySaleStore(repo);
   const stub = o.saleOpen ?? (o.results ? new MemorySaleOpen(o.results) : undefined);
   const publish = new PublishSaleConfigs(sales, configs, new NoopSaleConfigFacts(), clock, stub);
-  return { repo, clock, configs, sales, publish, approve: new ApproveSaleReview(sales, publish, clock), reject: new RejectSaleReview(sales, clock) };
+  return { repo, clock, configs, sales, publish, approve: new ApproveSaleReview(sales, publish, clock, new PublishApprovedLayout(new FanFilePublisher(new MemoryPublicFileStore()), clock)), reject: new RejectSaleReview(sales, clock) };
 }
 
 /** 판매 열기 대역: 결과를 바꿔 가며 부른 회차를 모은다 */

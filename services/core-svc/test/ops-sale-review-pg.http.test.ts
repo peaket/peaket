@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
+import { publishLayout } from './published-layout.js';
 import { problem as payoutProblem, readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -64,6 +65,7 @@ function sellerRow() {
 
 function production(events = 2) {
   const id = randomUUID();
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,

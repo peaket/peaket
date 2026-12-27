@@ -21,6 +21,7 @@ import {
 import { event, eventSaleConfig, place, production, promoter, saleEligibilityList, venue } from '../src/modules/catalog/adapters/db/schema.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { publishLayoutRow } from '../test/published-layout.js';
 import { loginFor } from './roles.js';
 
 type Svc = Awaited<ReturnType<typeof createService>>;
@@ -145,8 +146,10 @@ async function makeSubmitted(): Promise<Made> {
 }
 
 const ops = () => identity.ops('operator');
-const approval = (id: string, body: unknown) =>
-  svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${id}/approvals`, headers: { ...ops(), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+const approval = async (id: string, body: unknown) => {
+  await publishLayoutRow(admin, id);
+  return svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${id}/approvals`, headers: { ...ops(), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+};
 const rejection = (id: string, body: unknown) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${id}/rejections`, headers: { ...ops(), 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 const productionRow = async (id: string) => (await admin.db.select().from(production).where(eq(production.id, id)))[0]!;

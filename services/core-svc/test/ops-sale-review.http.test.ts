@@ -9,6 +9,7 @@ import { AppModule } from '../src/app.module.js';
 import { MemoryCdnInvalidation, MemoryCatalogRepository, MemorySaleConfigStore, OpsSaleReviews, type SaleSuspensionPendingLookup } from '../src/modules/catalog/index.js';
 import type { CdnInvalidation } from '../src/modules/catalog/domain/media-ports.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
+import { publishLayout } from './published-layout.js';
 import { problem as payoutProblem, readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -106,6 +107,7 @@ const general = { version: 1, name: '일반', rounds: 'ALL' as const, rule: { th
 
 function production(o: { saleReview?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED'; submittedAt?: Date | null; approvedAt?: Date | null; rejectionReason?: string | null; events?: number; placeId?: string | null; rules?: unknown[]; pendingRules?: unknown[] } = {}) {
   const id = randomUUID();
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,
@@ -453,6 +455,7 @@ describe('J-T39 ⑧ 판매 승인 상세의 지급대행 등록 값(F-07-7)', ()
 
   const submitted2 = () => {
     const id = randomUUID();
+    publishLayout(repo2, id);
     repo2.productions.set(id, { id, promoterId: T2, placeId: PLACE, title: `공연-${id.slice(0, 8)}`, genre: '콘서트', saleReview: 'SUBMITTED', saleApprovedAt: null, saleSubmittedAt: new Date(NOW_MS), rejectionReason: null });
     const eventId = randomUUID();
     repo2.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + 3_600_000), startsAt: new Date(NOW_MS + 86_400_000), status: 'SCHEDULED' });

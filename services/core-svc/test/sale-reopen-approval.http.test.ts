@@ -9,6 +9,7 @@ import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import type { SaleReopenPort } from '../src/modules/catalog/domain/sale-reopen.js';
 import { FakeIdentity, quiet } from './support.js';
+import { publishLayout } from './published-layout.js';
 import { readyView, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 const NOW_MS = Date.parse('2026-12-03T01:00:00.000Z');
@@ -67,6 +68,7 @@ async function harness() {
 /** 승인 대기 공연 하나. approved면 승인 이력이 있는 재승인이다 */
 function seedProduction(repo: MemoryCatalogRepository, approved: boolean) {
   const id = randomUUID();
+  publishLayout(repo, id);
   repo.productions.set(id, {
     id,
     promoterId: TENANT,

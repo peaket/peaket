@@ -30,6 +30,7 @@ import { ensureSearchLogin, loginFor } from './roles.js';
 import { assertDatabaseRole } from '../src/modules/catalog/adapters/db/database-role.js';
 // BAT-420-rest R-T41·SR-T8 ③(시험 담당 l3-b420-test)
 import { Writable } from 'node:stream';
+import { publishLayoutRow } from '../test/published-layout.js';
 import { MemoryCdnInvalidation } from '../src/modules/catalog/index.js';
 
 type Svc = Awaited<ReturnType<typeof createService>>;
@@ -422,6 +423,7 @@ describe('HOT-270 동기화 부르는 자리', () => {
     expect(await docIds()).not.toContain(productionId);
     expect(await drift(now)).toBe(0);
 
+    await publishLayoutRow(admin, productionId);
     const approve = (scales: { eventId: string; scale: string }[]) =>
       svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${productionId}/approvals`, headers: { ...identity.ops('operator'), 'content-type': 'application/json' }, payload: JSON.stringify({ scales, placeId: PLACE, accessibleSeatingCheck: true }) });
 
