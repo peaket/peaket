@@ -9,10 +9,13 @@ import { GetEventReport } from './application/get-event-report.js';
 import { ListEventReports } from './application/list-event-reports.js';
 import type { DecisionLookup, ReportLog, ReportSource, ReportStore } from './domain/ports.js';
 import { OpsReportsController } from './inbound/ops-reports.controller.js';
+import type { SaleScheduleSource } from '../readiness/index.js';
 
 export interface ReportsModuleDeps {
   readonly source: ReportSource;
   readonly store: ReportStore;
+  /** core-svc 판매 설정. 리포트가 없을 때 회차가 있는지 본다(ADR-0617) */
+  readonly events?: SaleScheduleSource;
   readonly decisions?: DecisionLookup;
 }
 
@@ -26,7 +29,7 @@ export class ReportsModule {
       controllers: [OpsReportsController],
       providers: [
         { provide: ListEventReports, useFactory: () => new ListEventReports(deps.source, deps.store) },
-        { provide: GetEventReport, useFactory: () => new GetEventReport(deps.source, deps.store) },
+        { provide: GetEventReport, useFactory: () => new GetEventReport(deps.source, deps.store, deps.events) },
         {
           provide: GenerateEventReports,
           useFactory: (logger?: PlatformLogger) =>

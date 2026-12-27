@@ -28,7 +28,7 @@ const rejected = (eventId, rejectionReason) => ({
   requestId: '0190f3a1-7c2e-7a00-8000-00000000c001', eventId, kind: 'CANCEL', status: 'REJECTED', requestedAt: '2026-12-20T01:00:00.000Z', reason: '출연진 부상', evidenceRef: null, faultOpinion: null, newStartsAt: null,
   judgementDueAt: null, fault: null, judgementSummary: null, rejectionReason, refundProgress: null, pausedBy: null, postponement: null, compensation: null,
 });
-const serverWith = (routes = {}) => consoleServer({ [DETAIL]: ok(detailOf()), ...Object.fromEntries([R1, R2, R3, R4].map((id) => [`GET ${statusOf(id)}`, status(404, 'not-found')])), ...routes });
+const serverWith = (routes = {}) => consoleServer({ [DETAIL]: ok(detailOf()), ...Object.fromEntries([R1, R2, R3, R4].map((id) => [`GET ${statusOf(id)}`, status(404, 'event-cancellation-not-requested')])), ...routes });
 
 /** 화면을 연다. s.go(search)는 같은 화면에서 주소의 ?round=만 바뀐 이동이다(서버 부품이 새 값으로 다시 그려진다) */
 async function openCancellation(t, { search = '', server = serverWith() } = {}) {

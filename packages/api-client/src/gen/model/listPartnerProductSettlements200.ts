@@ -12,7 +12,7 @@
 import type { SettlementStatement } from './settlementStatement';
 
 export type ListPartnerProductSettlements200 = {
-  items?: SettlementStatement[];
+  items: SettlementStatement[];
   /** @nullable */
   nextCursor?: string | null;
   /**

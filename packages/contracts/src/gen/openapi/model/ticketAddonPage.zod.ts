@@ -19,7 +19,7 @@ export const TicketAddonPage = zod.object({
   "name": zod.string().describe('주문 때 복사한 상품 이름'),
   "quantity": zod.int(),
   "status": zod.enum(['READY', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']).describe('merch_order_item.status 가운데 부가 상품에 쓰는 값(READY \'사용 가능\', LOCKED \'입장 시작, 취소 불가\')')
-}).describe('티켓에 연동해 산 부가 상품(월렛에 이용권으로 보인다, FR-014)')).optional(),
+}).describe('티켓에 연동해 산 부가 상품(월렛에 이용권으로 보인다, FR-014)')),
   "nextCursor": zod.string().nullish()
 })
 

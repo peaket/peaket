@@ -15,7 +15,7 @@ import type { EvidenceBundleSummary } from './evidenceBundleSummary';
  * 회차의 증거 묶음 목록(원천이 만료된 회차에서도 남는다)(추천 적용 2026-10-31, ADR-0171, FRN-070)
  */
 export interface EvidenceBundlePage {
-  items?: EvidenceBundleSummary[];
+  items: EvidenceBundleSummary[];
   /** @nullable */
   nextCursor?: string | null;
 }

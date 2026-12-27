@@ -32,6 +32,8 @@ const SOURCE_NOT_WIRED = 'source-not-wired';
 const iso = (ms: number | undefined): string | null => (ms === undefined ? null : new Date(ms).toISOString());
 
 const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+/** 명령은 있는데 사후 검토 할 일이 없다. 없는 명령과 이름으로 가른다(ADR-0617) */
+const notOpen = (): ProblemError => new ProblemError({ type: 'post-review-not-open', status: 404, title: '이 명령에는 사후 검토 할 일이 없습니다' });
 const conflict = (detail: string): ProblemError => new ProblemError({ type: 'post-review-conflict', status: 409, title: '지금 사후 검토 상태에서는 할 수 없습니다', detail });
 const invalid = (field: string): ProblemError => new ProblemError({ type: 'post-review-invalid', status: 422, title: '사후 검토 보고서 값이 올바르지 않습니다', detail: field });
 const notExecutor = (): ProblemError => new ProblemError({ type: 'post-review-not-executor', status: 403, title: '명령을 실행한 commander만 제출할 수 있습니다' });
@@ -205,12 +207,12 @@ export class PostReviews {
     return this.get(q.commandId);
   }
 
-  /** 조회(viewer 이상). 행이 없으면 404 */
+  /** 조회(viewer 이상). 없는 명령은 404 not-found, 할 일이 없으면 404 post-review-not-open */
   async get(commandId: string): Promise<PostReviewView> {
     const command = await this.deps.store.find(commandId);
-    if (!command || !isPostReviewType(command.type)) throw notFound();
-    const row = await this.deps.store.postReviewOf?.(commandId);
-    if (!row) throw notFound();
+    if (!command) throw notFound();
+    const row = isPostReviewType(command.type) ? await this.deps.store.postReviewOf?.(commandId) : undefined;
+    if (!row) throw notOpen();
     const timeline = (await this.deps.store.timelineOf?.(commandId)) ?? [];
     return this.#view(command, row, timeline);
   }

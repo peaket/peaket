@@ -12,7 +12,7 @@
 import type { DecisionRecord } from './decisionRecord';
 
 export interface DecisionRecordPage {
-  items?: DecisionRecord[];
+  items: DecisionRecord[];
   /** @nullable */
   nextCursor?: string | null;
 }

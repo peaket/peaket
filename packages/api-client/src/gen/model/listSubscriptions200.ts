@@ -12,7 +12,7 @@
 import type { SubscriptionState } from './subscriptionState';
 
 export type ListSubscriptions200 = {
-  items?: SubscriptionState[];
+  items: SubscriptionState[];
   /** @nullable */
   nextCursor?: string | null;
 };

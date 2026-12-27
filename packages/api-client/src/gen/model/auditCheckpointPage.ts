@@ -12,7 +12,7 @@
 import type { AuditCheckpoint } from './auditCheckpoint';
 
 export interface AuditCheckpointPage {
-  items?: AuditCheckpoint[];
+  items: AuditCheckpoint[];
   /** @nullable */
   nextCursor?: string | null;
 }

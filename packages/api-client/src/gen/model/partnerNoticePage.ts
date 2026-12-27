@@ -12,7 +12,7 @@
 import type { PartnerNotice } from './partnerNotice';
 
 export interface PartnerNoticePage {
-  items?: PartnerNotice[];
+  items: PartnerNotice[];
   /** @nullable */
   nextCursor?: string | null;
 }

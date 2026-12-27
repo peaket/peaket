@@ -12,7 +12,7 @@
 import type { CsCase } from './csCase';
 
 export interface CsCasePage {
-  items?: CsCase[];
+  items: CsCase[];
   /** @nullable */
   nextCursor?: string | null;
 }

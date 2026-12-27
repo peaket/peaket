@@ -21,7 +21,7 @@ export const AttendeeExportPage = zod.object({
   "count": zod.int().optional().describe('건수'),
   "format": zod.enum(['CSV', 'XLSX', 'PDF']).optional(),
   "result": zod.enum(['COMPLETED', 'FAILED']).optional()
-}).describe('예매자 명단 다운로드 기록(SCR-027 [다운로드 이력], 추천 적용 2026-10-19, ADR-0066). 내려받은 사람은 표시 이름과 역할만 싣고 이메일·계정 ID는 싣지 않는다')).optional(),
+}).describe('예매자 명단 다운로드 기록(SCR-027 [다운로드 이력], 추천 적용 2026-10-19, ADR-0066). 내려받은 사람은 표시 이름과 역할만 싣고 이메일·계정 ID는 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

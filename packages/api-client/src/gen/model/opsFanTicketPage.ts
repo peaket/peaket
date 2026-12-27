@@ -12,7 +12,7 @@
 import type { OpsFanTicket } from './opsFanTicket';
 
 export interface OpsFanTicketPage {
-  items?: OpsFanTicket[];
+  items: OpsFanTicket[];
   /** @nullable */
   nextCursor?: string | null;
 }

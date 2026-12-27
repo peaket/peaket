@@ -23,7 +23,7 @@ export const StaffAssignmentPage = zod.object({
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
   "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
-}).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')).optional(),
+}).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

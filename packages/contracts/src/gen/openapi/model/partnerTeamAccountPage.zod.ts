@@ -19,7 +19,7 @@ export const PartnerTeamAccountPage = zod.object({
   "status": zod.enum(['INVITED', 'ACTIVE', 'INVITE_EXPIRED']).optional(),
   "locked": zod.boolean().optional().describe('시간 잠금·보호 잠금 가운데 하나가 걸려 있다. 종류는 싣지 않는다'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('파트너 콘솔 팀 계정 한 줄(SCR-020 ⑨). 계정 ID·이메일 원문은 싣지 않는다')).optional(),
+}).describe('파트너 콘솔 팀 계정 한 줄(SCR-020 ⑨). 계정 ID·이메일 원문은 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

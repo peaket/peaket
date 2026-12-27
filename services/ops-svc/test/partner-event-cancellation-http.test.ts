@@ -118,6 +118,10 @@ describe('/v1/partner/events/{eventId}/cancellation [BAT-420 GAT-110 P]', () => 
     const gb = await get(url(unapproved), admin);
     expect(ga.statusCode).toBe(404);
     expect(pick(json(gb))).toEqual(pick(json(ga)));
+    expect(json(ga).type).toBe('https://peaket.example/problems/not-found');
+    // 내 회차인데 요청이 아직 없으면 이름이 다르다(ADR-0617)
+    const none = await get(url(own(TENANT)), admin);
+    expect([none.statusCode, json(none).type]).toEqual([404, 'https://peaket.example/problems/event-cancellation-not-requested']);
     const broken = randomUUID();
     ownersAnswer.set(broken, 'throw');
     const c = await post(broken, admin, CANCEL);

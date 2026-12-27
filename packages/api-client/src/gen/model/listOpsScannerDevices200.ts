@@ -12,7 +12,7 @@
 import type { ScannerDevice } from './scannerDevice';
 
 export type ListOpsScannerDevices200 = {
-  items?: ScannerDevice[];
+  items: ScannerDevice[];
   /** @nullable */
   nextCursor?: string | null;
 };

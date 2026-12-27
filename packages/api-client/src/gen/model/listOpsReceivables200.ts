@@ -12,7 +12,7 @@
 import type { Receivable } from './receivable';
 
 export type ListOpsReceivables200 = {
-  items?: Receivable[];
+  items: Receivable[];
   /** @nullable */
   nextCursor?: string | null;
 };

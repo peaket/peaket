@@ -23,7 +23,7 @@ export const ListPartnerWebhookDeliveries200 = zod.object({
   "nextAttemptAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')).optional(),
+}).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

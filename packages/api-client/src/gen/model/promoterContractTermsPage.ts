@@ -12,7 +12,7 @@
 import type { PromoterContractTerms } from './promoterContractTerms';
 
 export interface PromoterContractTermsPage {
-  items?: PromoterContractTerms[];
+  items: PromoterContractTerms[];
   /** @nullable */
   nextCursor?: string | null;
 }

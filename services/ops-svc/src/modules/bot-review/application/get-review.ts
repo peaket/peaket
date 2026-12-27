@@ -6,12 +6,14 @@ import {
   BotReviewProblem,
   isUuid,
   notFound,
+  notReady,
   progressView,
   retentionEnded,
   type OpsBotReviewView,
   type ReviewKind,
 } from '../domain/bot-review.js';
 import type { BotReviewSource, BotReviewStore } from '../domain/ports.js';
+import type { SaleScheduleSource } from '../../readiness/index.js';
 
 export interface GetBotReviewInput {
   readonly eventId: string;
@@ -23,6 +25,8 @@ export class GetBotReview {
     private readonly store: BotReviewStore,
     private readonly source: BotReviewSource,
     private readonly now: () => number,
+    /** 회차가 있는지 보는 판매 설정. 없으면(core를 잇지 않은 조립) 회차를 확인하지 않고 '아직 없음'으로 답한다 */
+    private readonly events?: SaleScheduleSource,
   ) {}
 
   async run(input: GetBotReviewInput): Promise<OpsBotReviewView> {
@@ -35,11 +39,21 @@ export class GetBotReview {
       } catch {
         throw sourceUnavailable();
       }
-      throw notFound();
+      throw (await this.#eventExists(input.eventId.toLowerCase())) ? notReady() : notFound();
     }
     if (this.now() > batch.retentionUntilMs) throw retentionEnded();
     const counts = await this.store.countJudgements(batch.batchId);
     return progressView(batch, counts);
+  }
+
+  /** 확인하지 못하면 '아직 없음'인지 '없는 회차'인지 모르므로 503이다 */
+  async #eventExists(eventId: string): Promise<boolean> {
+    if (!this.events) return true;
+    try {
+      return (await this.events.get(eventId)) !== undefined;
+    } catch {
+      throw sourceUnavailable();
+    }
   }
 }
 

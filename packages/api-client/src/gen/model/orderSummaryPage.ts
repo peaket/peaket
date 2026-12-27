@@ -12,7 +12,7 @@
 import type { OrderSummary } from './orderSummary';
 
 export interface OrderSummaryPage {
-  items?: OrderSummary[];
+  items: OrderSummary[];
   /** @nullable */
   nextCursor?: string | null;
 }

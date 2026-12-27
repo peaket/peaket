@@ -221,7 +221,7 @@ export const ListWishesResponse = zod.object({
   "saleEndsAt": zod.iso.datetime({"offset":true}).optional().describe('이 공연의 마지막 회차의 판매 종료(그 회차의 starts_at − 24시간, 새 데이터 칸 없이 계산, 추천 적용 2026-10-14, ADR-0064). \'지금 판매 중\'의 남은 판매 기간 표시와 정렬에 쓴다(POL-043)'),
   "minPrice": zod.int().optional().describe('가장 낮은 등급의 티켓 가격(원). 예매 수수료를 받지 않으므로(POL-032) 이 값이 소비자가 내는 총금액이다(수수료 없음, 전자상거래법 §21의2①1호, 전자상거래 소비자보호 지침 12, 2026-10-14 원문 확인)'),
   "badges": zod.array(zod.enum(['PREQUEUE_SHUFFLE', 'HYBRID', 'FIFO', 'PRESALE', 'AUTO_SEAT'])).optional().describe('대표 회차의 피켓 판매 정보 배지 코드. 문구는 화면이 정한다. PREQUEUE_SHUFFLE·HYBRID·FIFO는 회차의 정렬 설정 두 값(lobbyShuffle·openBatch)의 조합에서 계산한 이름이다(ADR-0118)')
-}).describe('홈·검색·랭킹·찜이 함께 쓰는 공연 카드. 공연(회차 묶음) 하나에 카드 하나이고 공개 값만 싣는다(추천 적용 2026-10-27, ADR-0093. 회차 단위였던 EventCard를 바꿈). 누르면 대표 회차 상세(/events/{eventId})로 간다')).optional(),
+}).describe('홈·검색·랭킹·찜이 함께 쓰는 공연 카드. 공연(회차 묶음) 하나에 카드 하나이고 공개 값만 싣는다(추천 적용 2026-10-27, ADR-0093. 회차 단위였던 EventCard를 바꿈). 누르면 대표 회차 상세(/events/{eventId})로 간다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -253,7 +253,7 @@ export const ListSubscriptionsResponse = zod.object({
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(listSubscriptionsResponseItemsItemSentCountMin).optional().describe('취소표 알림을 보낸 횟수')
-}).describe('회차별 알림 신청 상태(추천 적용 2026-10-14, ADR-0063). 취소표 알림의 끝남 칸은 SCR-054 \'신청 끝\'을 그린다(추천 적용 2026-10-30, docs/features/notify.md §3.2)')).optional(),
+}).describe('회차별 알림 신청 상태(추천 적용 2026-10-14, ADR-0063). 취소표 알림의 끝남 칸은 SCR-054 \'신청 끝\'을 그린다(추천 적용 2026-10-30, docs/features/notify.md §3.2)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -680,7 +680,7 @@ export const ListStaffAssignmentsResponse = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}),
   "validUntil": zod.iso.datetime({"offset":true}),
   "activeScannerDeviceName": zod.string().nullish().describe('지금 로그인한 스캐너 이름(예 동문-03). 없으면 null')
-}).describe('내 현장 배정 한 줄(SCR-061). 공연명·상호는 eventId로 회차 공개 요약에서 읽는다(DeviceApprovalView와 같다)')).optional(),
+}).describe('내 현장 배정 한 줄(SCR-061). 공연명·상호는 eventId로 회차 공개 요약에서 읽는다(DeviceApprovalView와 같다)')),
   "nextCursor": zod.string().nullish()
 })
 

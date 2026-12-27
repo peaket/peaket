@@ -12,7 +12,7 @@
 import type { FraudCluster } from './fraudCluster';
 
 export interface FraudClusterPage {
-  items?: FraudCluster[];
+  items: FraudCluster[];
   /** @nullable */
   nextCursor?: string | null;
 }

@@ -27,7 +27,7 @@ export const AppealPage = zod.object({
   "resultDueAt": zod.iso.datetime({"offset":true}).nullish().describe('결과 안내 예정일(예매 제한 소명 3영업일 [가정], d5 §5.24)'),
   "submittedAt": zod.iso.datetime({"offset":true}),
   "decidedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('내가 낸 소명(data.md appeal). 본문, CS 건 ID, 담당자는 싣지 않는다')).optional(),
+}).describe('내가 낸 소명(data.md appeal). 본문, CS 건 ID, 담당자는 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

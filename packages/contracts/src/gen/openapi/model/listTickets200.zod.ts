@@ -45,7 +45,7 @@ export const ListTickets200 = zod.object({
   "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
   "exemptionBasis": zod.string().optional()
 }).optional().describe('상세(GET /v1/tickets/{ticketId})에만. 판매자 정보(CMP-058 receipt)')
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

@@ -39,7 +39,7 @@ const statementOf = (eventId, over = {}) => ({
 /** 하위 탭 다섯: 이름, 회차마다 읽는 경로의 끝, 답, 회차가 없을 때의 안내 */
 const TABS = [
   { tab: '정산서', path: 'settlements', answer: ok([]), none: '정산서를 볼 회차가 아직 없습니다' },
-  { tab: '판매 요약', path: 'report', answer: status(404, 'not-found'), none: '판매 요약을 볼 회차가 아직 없습니다' },
+  { tab: '판매 요약', path: 'report', answer: status(404, 'sales-report-not-ready'), none: '판매 요약을 볼 회차가 아직 없습니다' },
   { tab: '예매자 명단', path: 'attendees', answer: ok({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: '2026-12-22T00:00:00.000Z' }), none: '명단을 볼 회차가 아직 없습니다' },
   { tab: '다운로드 이력', path: 'attendee-exports', answer: ok({ items: [], nextCursor: null }), none: '다운로드 이력을 볼 회차가 아직 없습니다' },
   { tab: '부정 예매 조치', path: 'fraud-report', answer: status(404, 'fraud-report-not-ready'), none: '부정 예매 조치 집계를 볼 회차가 아직 없습니다' },

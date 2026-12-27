@@ -195,3 +195,9 @@ export function recordedNotice(sent: Verdict, saved: Verdict): string {
   if (sent === saved) return `${verdictLabel(saved)}${saved === 'UNDECIDED' ? '로' : '으로'} 기록했습니다. 다음 표본을 불러옵니다.`;
   return `같은 세션의 앞 판정(${verdictLabel(saved)})으로 기록했습니다. 다음 표본을 불러옵니다.`;
 }
+
+/** 진행 404 → 화면 상태. 회차는 있고 표본만 아직 없는 것과 회차가 없는 것을 이름으로 가른다(ADR-0617) */
+export function missingReview(type: string | undefined): { kind: 'empty' } | { kind: 'error'; message: string } {
+  if (type === 'bot-review-not-ready') return { kind: 'empty' };
+  return { kind: 'error', message: '회차를 찾을 수 없습니다. 주소의 회차 ID를 확인해 주세요.' };
+}

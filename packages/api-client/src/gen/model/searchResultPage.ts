@@ -19,7 +19,7 @@ import type { SearchResultPageRelated } from './searchResultPageRelated';
  * 검색 결과 한 쪽(페이지 번호 방식, guidelines §3 예외, 소유자 결정 2026-10-14, ADR-0063). 한 줄은 공연이다(ADR-0093). 결과 0건 처리와 관련 공연은 docs/features/search.md §5.5·§6(추천 적용 2026-10-27, ADR-0094)
  */
 export interface SearchResultPage {
-  items?: ProductionCard[];
+  items: ProductionCard[];
   /** @minimum 1 */
   page?: number;
   limit?: SearchResultPageLimit;

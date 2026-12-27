@@ -12,7 +12,7 @@
 import type { ShopOrderSummary } from './shopOrderSummary';
 
 export interface ShopOrderSummaryPage {
-  items?: ShopOrderSummary[];
+  items: ShopOrderSummary[];
   /** @nullable */
   nextCursor?: string | null;
 }

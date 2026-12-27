@@ -71,7 +71,7 @@ export const EventCancellationRequestPage = zod.object({
   "displayName": zod.string().nullish(),
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
 }).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
-}).describe('회차 취소 요청(ADR-0046 결정 4)')).optional(),
+}).describe('회차 취소 요청(ADR-0046 결정 4)')),
   "nextCursor": zod.string().nullish()
 })
 

@@ -34,7 +34,7 @@ export const InquiryPage = zod.object({
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('문의 기록 한 줄(ADR-0066)')).optional().describe('상세에만. 시간 순')
-}).describe('고객 문의(FR-069, 추천 적용 2026-10-19, ADR-0066). 본인 것만. 목록에는 messages가 없고 상세에만 있다')).optional(),
+}).describe('고객 문의(FR-069, 추천 적용 2026-10-19, ADR-0066). 본인 것만. 목록에는 messages가 없고 상세에만 있다')),
   "total": zod.int().optional().describe('조건에 맞는 문의 수'),
   "page": zod.int().optional(),
   "limit": zod.int().optional()

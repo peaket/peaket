@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { done, held, nameOf, ok } from '../../../shared/lib/render.test.harness.mjs';
 import { alertsShown, bodyOf, dialog, dialogs, fieldName, press, says } from '../../../shared/lib/render.test.auth.mjs';
-import { asked, CANCELLATION, DETAIL, detailOf, NOT_FOUND, openEvent, R1, select } from '../../../shared/lib/render.test.event.mjs';
+import { asked, CANCELLATION, DETAIL, detailOf, NOT_REQUESTED, openEvent, R1, select } from '../../../shared/lib/render.test.event.mjs';
 
 const OPEN = '요청 보내기';
 const SEND = '취소 요청 보내기';
@@ -24,7 +24,7 @@ const typed = (s) => ({ kind: kind(s).props.checked === true ? 'CANCEL' : null, 
 
 /** 칸을 모두 적은 화면 */
 async function openFilled(t, answer = SENT) {
-  const s = await openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf()), [CANCELLATION(R1)]: NOT_FOUND, [POST]: answer } });
+  const s = await openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf()), [CANCELLATION(R1)]: NOT_REQUESTED, [POST]: answer } });
   await says(s, '아직 요청이 없습니다');
   await s.check(kind(s));
   await s.change(reason(s), BODY.reason);

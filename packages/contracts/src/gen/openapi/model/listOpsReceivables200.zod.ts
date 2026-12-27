@@ -23,7 +23,7 @@ export const ListOpsReceivables200 = zod.object({
   "remaining": zod.int().optional(),
   "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
-}).describe('미수금(상계 → 보증 → 청구)')).optional(),
+}).describe('미수금(상계 → 보증 → 청구)')),
   "nextCursor": zod.string().nullish()
 })
 

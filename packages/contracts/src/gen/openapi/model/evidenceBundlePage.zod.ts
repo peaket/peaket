@@ -22,7 +22,7 @@ export const EvidenceBundlePage = zod.object({
   "holdReason": zod.enum(['DISPUTE', 'INVESTIGATION', 'OBJECTION']).optional(),
   "holdEndedAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('증거 묶음 목록의 한 줄. 파일 목록·파일 해시·관리 연속성 기록은 싣지 않는다. 그것은 열람(VIEWED)이 남는 GET /v1/ops/evidence-bundles/{bundleId}로만 본다(추천 적용 2026-10-31, ADR-0171, FRN-070)')).optional(),
+}).describe('증거 묶음 목록의 한 줄. 파일 목록·파일 해시·관리 연속성 기록은 싣지 않는다. 그것은 열람(VIEWED)이 남는 GET /v1/ops/evidence-bundles/{bundleId}로만 본다(추천 적용 2026-10-31, ADR-0171, FRN-070)')),
   "nextCursor": zod.string().nullish()
 }).describe('회차의 증거 묶음 목록(원천이 만료된 회차에서도 남는다)(추천 적용 2026-10-31, ADR-0171, FRN-070)')
 

@@ -24,7 +24,7 @@ export const ListSubscriptions200 = zod.object({
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(listSubscriptions200ItemsItemSentCountMin).optional().describe('취소표 알림을 보낸 횟수')
-}).describe('회차별 알림 신청 상태(추천 적용 2026-10-14, ADR-0063). 취소표 알림의 끝남 칸은 SCR-054 \'신청 끝\'을 그린다(추천 적용 2026-10-30, docs/features/notify.md §3.2)')).optional(),
+}).describe('회차별 알림 신청 상태(추천 적용 2026-10-14, ADR-0063). 취소표 알림의 끝남 칸은 SCR-054 \'신청 끝\'을 그린다(추천 적용 2026-10-30, docs/features/notify.md §3.2)')),
   "nextCursor": zod.string().nullish()
 })
 

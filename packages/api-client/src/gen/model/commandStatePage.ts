@@ -12,7 +12,7 @@
 import type { CommandState } from './commandState';
 
 export interface CommandStatePage {
-  items?: CommandState[];
+  items: CommandState[];
   /** @nullable */
   nextCursor?: string | null;
 }

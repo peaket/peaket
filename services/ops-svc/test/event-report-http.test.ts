@@ -7,11 +7,14 @@ import { createService, fakeClock } from '@peaket/platform';
 import { GetOpsEventReportResponse, GetOpsEventReportsResponse } from '@peaket/contracts/openapi/ops';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { ReadinessSourceUnavailable, type SaleScheduleSource } from '../src/modules/readiness/index.js';
 import { FakeIdentity, quiet } from './support.js';
 
 const NOW = Date.parse('2026-10-26T03:00:00.000Z');
 const E = '0194f041-0000-7000-8000-0000000000e1';
 const UNKNOWN = '0194f041-0000-7000-8000-0000000000e9';
+/** core를 읽지 못하는 회차 */
+const UNREADABLE_EVENT = '0194f041-0000-7000-8000-0000000000e8';
 const iso = (ms: number) => new Date(ms).toISOString();
 
 type StageRun = {
@@ -88,13 +91,21 @@ function runsOf(): StageRun[] {
 const identity = new FakeIdentity();
 const source = new MemorySource();
 const store = new MemoryStore();
+
+/** core-svc 판매 설정 대역: 없는 회차는 undefined, 읽지 못하는 회차는 던진다(HttpCoreSaleSchedule과 같은 약속) */
+const saleSchedules: SaleScheduleSource = {
+  get: async (eventId) => {
+    if (eventId === UNREADABLE_EVENT) throw new ReadinessSourceUnavailable('core 없음');
+    return eventId === UNKNOWN ? undefined : { opensAtMs: NOW, saleEndsAtMs: NOW, entryOpensAtMs: null, entryClosedAtMs: null };
+  },
+};
 let svc: Awaited<ReturnType<typeof createService>>;
 let defaultSvc: Awaited<ReturnType<typeof createService>>;
 
 beforeAll(async () => {
   svc = await createService({
     name: 'ops-svc-event-reports',
-    module: AppModule.register({ memory: true, reports: { source, store } }),
+    module: AppModule.register({ memory: true, reports: { source, store, events: saleSchedules } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
     logDestination: quiet(),
@@ -171,9 +182,12 @@ describe('F-04-21 A-T20 ② 관제 리포트 HTTP', () => {
   test('A-T20 ② 아직 완료가 아닌 단계(최신 실행 실패·실행 없음)는 404이고, 모르는 단계는 400이다', async () => {
     const failed = await get('/R2', identity.ops('viewer'));
     expect(failed.statusCode).toBe(404);
-    expect(json(failed).type).toMatch(/\/not-found$/);
+    expect(json(failed).type).toBe('https://peaket.example/problems/event-report-not-ready');
     const pending = await get('/R3', identity.ops('viewer'));
-    expect(pending.statusCode).toBe(404);
+    expect([pending.statusCode, json(pending).type]).toEqual([404, 'https://peaket.example/problems/event-report-not-ready']);
+    // 회차를 확인하지 못하면 '아직 없음'인지 '없는 회차'인지 몰라 503이다(ADR-0617)
+    const unsure = await getEvent(UNREADABLE_EVENT, '/R0', identity.ops('viewer'));
+    expect([unsure.statusCode, json(unsure).type]).toEqual([503, 'https://peaket.example/problems/dependency-unavailable']);
     const badStage = await get('/R9', identity.ops('viewer'));
     expect(badStage.statusCode).toBe(400);
   });

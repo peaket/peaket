@@ -21,7 +21,7 @@ export const GateFlagPage = zod.object({
   "awareness": zod.enum(['CONCURRENT', 'KNOWN']).optional(),
   "status": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { done, held, isOff, ok, status, textOf } from '../../../shared/lib/render.test.harness.mjs';
 import { alertsShown, bodyOf, button, dialog, dialogs, field, fieldName, press, says } from '../../../shared/lib/render.test.auth.mjs';
-import { asked, CANCELLATION, DETAIL, detailOf, NOT_FOUND, openEvent, R1, R2, select } from '../../../shared/lib/render.test.event.mjs';
+import { asked, CANCELLATION, DETAIL, detailOf, NOT_REQUESTED, openEvent, R1, R2, select } from '../../../shared/lib/render.test.event.mjs';
 
 const POST = (eventId) => `POST /v1/partner/events/${eventId}/cancellation`;
 const requestId = '0190f3a1-7c2e-7a00-8000-00000000c001';
@@ -16,7 +16,7 @@ const statusOf = (eventId, over = {}) => ({
 const REASON = '출연진 부상으로 공연할 수 없습니다';
 
 async function openRequest(t, routes = {}) {
-  const s = await openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf()), [CANCELLATION(R1)]: NOT_FOUND, [CANCELLATION(R2)]: NOT_FOUND, ...routes } });
+  const s = await openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf()), [CANCELLATION(R1)]: NOT_REQUESTED, [CANCELLATION(R2)]: NOT_REQUESTED, ...routes } });
   await says(s, '아직 요청이 없습니다');
   return s;
 }

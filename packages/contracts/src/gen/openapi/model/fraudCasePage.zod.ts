@@ -34,7 +34,7 @@ export const FraudCasePage = zod.object({
   "version": zod.int().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "closedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('부정 예매 사건(SCR-070 ③·SCR-071, FR-073, docs/data.md fraud_case). version은 PATCH의 If-Match에 쓰는 판이고 단건 응답의 ETag와 같다(guidelines §12, 추천 적용 2026-10-31, ADR-0171)')).optional(),
+}).describe('부정 예매 사건(SCR-070 ③·SCR-071, FR-073, docs/data.md fraud_case). version은 PATCH의 If-Match에 쓰는 판이고 단건 응답의 ETag와 같다(guidelines §12, 추천 적용 2026-10-31, ADR-0171)')),
   "nextCursor": zod.string().nullish()
 })
 

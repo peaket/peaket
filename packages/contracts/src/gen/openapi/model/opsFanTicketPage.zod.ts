@@ -21,7 +21,7 @@ export const OpsFanTicketPage = zod.object({
   "status": zod.string().optional(),
   "transferLocked": zod.boolean().optional(),
   "holderIsPayer": zod.boolean().optional()
-}).describe('팬 조회의 티켓 한 줄. 입장 코드는 없다')).optional(),
+}).describe('팬 조회의 티켓 한 줄. 입장 코드는 없다')),
   "nextCursor": zod.string().nullish()
 })
 

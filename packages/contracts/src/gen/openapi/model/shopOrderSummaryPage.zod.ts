@@ -35,7 +35,7 @@ export const ShopOrderSummaryPage = zod.object({
   "endsAt": zod.iso.datetime({"offset":true}).optional()
 }).nullish().describe('현장 수령이면 고른 시간대'),
   "createdAt": zod.iso.datetime({"offset":true})
-}).describe('굿즈·부가 상품 주문 한 줄(SCR-055 목록)')).optional(),
+}).describe('굿즈·부가 상품 주문 한 줄(SCR-055 목록)')),
   "nextCursor": zod.string().nullish()
 })
 

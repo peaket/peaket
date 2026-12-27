@@ -20,7 +20,7 @@ export const AdminPasskeyList = zod.object({
   "backedUp": zod.boolean().optional().describe('백업 상태(여러 기기에 동기화되어 있는지)'),
   "deviceType": zod.enum(['singleDevice', 'multiDevice']).optional(),
   "transports": zod.array(zod.string()).optional()
-}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')).optional()
+}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)'))
 }).describe('내 패스키 목록(만든 차례, 10개 [가정]까지)')
 
 export type AdminPasskeyList = zod.input<typeof AdminPasskeyList>;

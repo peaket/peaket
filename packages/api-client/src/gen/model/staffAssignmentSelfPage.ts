@@ -12,7 +12,7 @@
 import type { StaffAssignmentSelf } from './staffAssignmentSelf';
 
 export interface StaffAssignmentSelfPage {
-  items?: StaffAssignmentSelf[];
+  items: StaffAssignmentSelf[];
   /** @nullable */
   nextCursor?: string | null;
 }

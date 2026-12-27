@@ -20,7 +20,7 @@ export const OpsFanTransferPage = zod.object({
   "status": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "closedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('팬 조회의 양도 요청 한 줄')).optional(),
+}).describe('팬 조회의 양도 요청 한 줄')),
   "nextCursor": zod.string().nullish()
 })
 

@@ -19,7 +19,7 @@ export const PromoterContractTermsPage = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
   "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
-}).describe('계약 조건 한 기간(docs/data.md promoter_contract)')).optional(),
+}).describe('계약 조건 한 기간(docs/data.md promoter_contract)')),
   "nextCursor": zod.string().nullish()
 })
 

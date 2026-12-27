@@ -22,6 +22,7 @@ export function postReviewProblemMessage(p: CommandProblem): string {
   if (status === 403 && type === 'post-review-not-executor') return '명령을 실행한 commander만 보고서를 제출할 수 있습니다';
   if (status === 403 && type === 'post-review-self-confirm') return '실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다';
   if (status === 403) return '이 작업을 할 권한이 없습니다. 역할과 명령 종류를 확인해 주세요';
+  if (status === 404 && type !== 'post-review-not-open') return '명령을 찾을 수 없습니다. 목록을 새로 고쳐 주세요';
   if (status === 404) return '사후 검토 보고서 할 일을 찾을 수 없습니다. 명령이 처음 전파된 뒤에 열립니다';
   if (status === 409 && type === 'post-review-conflict') return '이미 제출했거나 검토를 마쳤거나, 지금 상태에서는 할 수 없습니다. 보고서를 다시 불러와 주세요';
   if (status === 409) return '사후 검토 상태가 바뀌었습니다. 보고서를 다시 불러와 주세요';

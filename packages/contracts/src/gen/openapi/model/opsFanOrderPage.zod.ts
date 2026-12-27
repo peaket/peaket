@@ -24,7 +24,7 @@ export const OpsFanOrderPage = zod.object({
   "orderedAt": zod.iso.datetime({"offset":true}).optional(),
   "buyerNameMasked": zod.string().nullish(),
   "buyerPhoneMasked": zod.string().nullish()
-}).describe('팬 조회의 주문 한 줄')).optional(),
+}).describe('팬 조회의 주문 한 줄')),
   "nextCursor": zod.string().nullish()
 })
 

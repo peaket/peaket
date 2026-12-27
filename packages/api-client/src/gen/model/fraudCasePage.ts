@@ -12,7 +12,7 @@
 import type { FraudCase } from './fraudCase';
 
 export interface FraudCasePage {
-  items?: FraudCase[];
+  items: FraudCase[];
   /** @nullable */
   nextCursor?: string | null;
 }

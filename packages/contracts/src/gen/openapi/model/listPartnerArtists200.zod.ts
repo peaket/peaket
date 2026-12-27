@@ -15,7 +15,7 @@ export const ListPartnerArtists200 = zod.object({
   "items": zod.array(zod.object({
   "artistId": zod.string().optional(),
   "name": zod.string().optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

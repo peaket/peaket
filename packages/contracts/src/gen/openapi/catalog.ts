@@ -200,7 +200,7 @@ export const ListSearchResultsResponse = zod.object({
   "saleEndsAt": zod.iso.datetime({"offset":true}).optional().describe('이 공연의 마지막 회차의 판매 종료(그 회차의 starts_at − 24시간, 새 데이터 칸 없이 계산, 추천 적용 2026-10-14, ADR-0064). \'지금 판매 중\'의 남은 판매 기간 표시와 정렬에 쓴다(POL-043)'),
   "minPrice": zod.int().optional().describe('가장 낮은 등급의 티켓 가격(원). 예매 수수료를 받지 않으므로(POL-032) 이 값이 소비자가 내는 총금액이다(수수료 없음, 전자상거래법 §21의2①1호, 전자상거래 소비자보호 지침 12, 2026-10-14 원문 확인)'),
   "badges": zod.array(zod.enum(['PREQUEUE_SHUFFLE', 'HYBRID', 'FIFO', 'PRESALE', 'AUTO_SEAT'])).optional().describe('대표 회차의 피켓 판매 정보 배지 코드. 문구는 화면이 정한다. PREQUEUE_SHUFFLE·HYBRID·FIFO는 회차의 정렬 설정 두 값(lobbyShuffle·openBatch)의 조합에서 계산한 이름이다(ADR-0118)')
-}).describe('홈·검색·랭킹·찜이 함께 쓰는 공연 카드. 공연(회차 묶음) 하나에 카드 하나이고 공개 값만 싣는다(추천 적용 2026-10-27, ADR-0093. 회차 단위였던 EventCard를 바꿈). 누르면 대표 회차 상세(/events/{eventId})로 간다')).optional(),
+}).describe('홈·검색·랭킹·찜이 함께 쓰는 공연 카드. 공연(회차 묶음) 하나에 카드 하나이고 공개 값만 싣는다(추천 적용 2026-10-27, ADR-0093. 회차 단위였던 EventCard를 바꿈). 누르면 대표 회차 상세(/events/{eventId})로 간다')),
   "page": zod.int().min(1).optional(),
   "limit": zod.literal(20).optional(),
   "total": zod.int().optional().describe('결과 수. 1,000 [가정]을 넘으면 1000이고 totalCapped가 true'),
@@ -278,7 +278,7 @@ export const GetSearchSuggestionsResponse = zod.object({
   "saleStatus": zod.enum(['UPCOMING', 'ON_SALE', 'SOLD_OUT']).optional().describe('kind=PRODUCTION일 때'),
   "artistId": zod.string().optional().describe('kind=ARTIST일 때. 고르면 /search?artistId='),
   "placeId": zod.string().optional().describe('kind=PLACE일 때. 고르면 /search?placeId=')
-})).max(getSearchSuggestionsResponseItemsMax).optional()
+})).max(getSearchSuggestionsResponseItemsMax)
 }).describe('자동완성 창의 응답(소유자 결정 2026-10-14, ADR-0063. 이름 \'자동완성\'은 소유자 결정 2026-10-27, ADR-0094). 최대 8개 [가정]이고 종류별 몫은 공연 5·아티스트 2·공연장 1 [가정], 빈 몫은 다른 종류로 채운다(docs/features/search.md §4)')
 
 /**

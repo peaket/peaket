@@ -20,7 +20,7 @@ export const ListOpsPlaces200 = zod.object({
   "region": zod.string().optional(),
   "status": zod.enum(['ACTIVE', 'CLOSED']).optional(),
   "aliases": zod.array(zod.string()).optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

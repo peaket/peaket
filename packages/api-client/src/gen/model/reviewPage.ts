@@ -12,7 +12,7 @@
 import type { Review } from './review';
 
 export interface ReviewPage {
-  items?: Review[];
+  items: Review[];
   /** @nullable */
   nextCursor?: string | null;
 }

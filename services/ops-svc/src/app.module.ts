@@ -114,6 +114,7 @@ import {
 } from './modules/partner-reports/index.js';
 import { DemandForecastModule, demandForecastWiringFromEnv, type DemandForecastWiring } from './modules/demand-forecast/index.js';
 import { MemoryReportSource, MemoryReportStore, type ReportSource, type ReportStore } from './modules/reports/index.js';
+import type { SaleScheduleSource } from './modules/readiness/index.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { DecisionsModule, DrizzleDecisionStore, MemoryDecisionStore, ReportTriggerSource, reportDecisionLookup, type DecisionStore } from './modules/decisions/index.js';
 import type { AdminIdentity, AdminReauth, PromoterDirectory } from './modules/admin-accounts/domain/ports.js';
@@ -251,6 +252,7 @@ interface CommonWiring {
    */
   readonly botReview?: {
     readonly source?: BotReviewSource;
+    readonly events?: SaleScheduleSource;
     readonly labels?: TrustLabels;
     readonly signals?: BotReviewSignals;
     readonly accountRef?: (accountId: string) => string | undefined;
@@ -304,7 +306,7 @@ interface CommonWiring {
    * 운영 조립(main.ts)은 reportsFromEnv로 ClickHouse dbt gold 원천·리포트 버킷 S3 저장소를 넘긴다(F-04-21-close).
    * 같은 저장소를 결정 기록 작성의 계기 판정이 읽는다.
    */
-  readonly reports?: { readonly source?: ReportSource; readonly store?: ReportStore };
+  readonly reports?: { readonly source?: ReportSource; readonly store?: ReportStore; readonly events?: SaleScheduleSource };
   /**
    * 회차 취소 요청(BAT-425 GAT-130 잔여, BAT-420 GAT-110). refunds·reauth가 없으면 요청·확정이 503이다.
    * reader(미리보기·진행률)·stopper(판매 멈춤)·owners(파트너 소속)는 시작 조립(event-cancellation-wiring)이 고른다. 없으면 그 경로가 503이다.
@@ -584,7 +586,7 @@ function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): Dy
 function reportsAndDecisionsModules(o: CommonWiring, decisions: DecisionStore): DynamicModule[] {
   const store = o.reports?.store ?? new MemoryReportStore();
   return [
-    ReportsModule.register({ source: o.reports?.source ?? new MemoryReportSource(), store, decisions: reportDecisionLookup(decisions) }),
+    ReportsModule.register({ source: o.reports?.source ?? new MemoryReportSource(), store, ...(o.reports?.events ? { events: o.reports.events } : {}), decisions: reportDecisionLookup(decisions) }),
     DecisionsModule.register({ store: decisions, triggers: new ReportTriggerSource(store) }),
   ];
 }

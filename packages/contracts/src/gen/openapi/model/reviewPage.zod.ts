@@ -46,7 +46,7 @@ export const ReviewPage = zod.object({
   "averageRating": zod.number().nullable().describe('소수 첫째 자리. 후기가 없으면 null'),
   "count": zod.int()
 }).optional().describe('이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 후기를 쓰거나 고친 답(201·200)에만 싣는다. 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어, 쓴 사람의 화면이 바로 고칠 수 있게 지금 값을 함께 준다. 셈하지 못하면 싣지 않는다(2026-12-25, ADR-0600)')
-}).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')).optional(),
+}).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')),
   "nextCursor": zod.string().nullish()
 })
 

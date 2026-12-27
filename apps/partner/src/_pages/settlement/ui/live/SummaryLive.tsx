@@ -65,6 +65,7 @@ export function LiveSummaryPanel({ rounds, startRound }: { rounds: readonly Live
           <p className="t-sm muted">소속 파트너만 그 회차의 판매 요약을 볼 수 있습니다.</p>
         </StateCard>
       ) : null}
+      {kind === 'not-found' ? <EmptyCard title="회차를 찾을 수 없습니다">판매 승인 전이거나 없는 회차입니다.</EmptyCard> : null}
       {kind === 'error' ? <ErrorCard error={page.error} onRetry={page.reload} fallback="판매 요약을 불러오지 못했습니다" /> : null}
 
       {view ? <SummaryReport view={view} roundLabel={roundLabel} /> : null}

@@ -329,7 +329,7 @@ describe('조회 역할의 칸 가림(정본 C-T57)', () => {
 
   test('C-T62 ⑥ 계약의 목록 한 줄은 상세에서 대상자만 뺀 것이다(칸을 더할 때 한쪽만 고치지 않게)', () => {
     const detail = Object.keys(GetOpsComplianceDataRequestResponse.shape);
-    const item = Object.keys(ListOpsComplianceDataRequestsResponse.shape.items.unwrap().element.shape);
+    const item = Object.keys(ListOpsComplianceDataRequestsResponse.shape.items.element.shape);
     expect(item).toEqual(detail.filter((k) => k !== 'subjects'));
     expect(detail).toContain('subjects');
   });

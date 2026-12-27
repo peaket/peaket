@@ -4,6 +4,7 @@
 // 가져오기는 multipart이고 파일 칸 이름을 seatmap.{형식}으로 바꿔 보낸다(사용자 파일 이름을 보내지 않는다). safelisted가 아닌 X-Requested-With을 단다.
 import { bodyBytes, ifMatchOf, SAVE_MAX_BYTES } from './doc.ts';
 import { IMPORT_MIME, importFileName, type ImportFormat } from './import-check.ts';
+import { problemName } from '../../../shared/api/problem.ts';
 
 export interface ApiResponseLike<T> {
   data: T;
@@ -43,14 +44,14 @@ function liveDeps(): Promise<ApiDeps> {
   return deps;
 }
 
-/** 불러오기: 배치본이 없으면(404) 'none'. 그 밖의 실패는 던진다 */
+/** 불러오기: 배치본이 아직 없으면(404 seatmap-not-created) 'none'. 없는 공연(not-found)과 그 밖의 실패는 던진다 */
 export async function loadSeatmap(productionId: string, signal?: AbortSignal, d?: ApiDeps): Promise<{ kind: 'ok'; layout: unknown; etag: string | null } | { kind: 'none' }> {
   const { client, ops } = d ?? (await liveDeps());
   try {
     const r = await client.send<unknown>(ops.getPartnerProductionSeatmap, { params: { productionId }, ...(signal ? { signal } : {}) });
     return { kind: 'ok', layout: r.data, etag: r.headers.get('etag') };
   } catch (e) {
-    if ((e as { status?: unknown })?.status === 404) return { kind: 'none' };
+    if (problemName(e) === 'seatmap-not-created') return { kind: 'none' };
     throw e;
   }
 }

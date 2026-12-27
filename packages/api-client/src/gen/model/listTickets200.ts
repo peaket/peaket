@@ -12,7 +12,7 @@
 import type { Ticket } from './ticket';
 
 export type ListTickets200 = {
-  items?: Ticket[];
+  items: Ticket[];
   /** @nullable */
   nextCursor?: string | null;
 };

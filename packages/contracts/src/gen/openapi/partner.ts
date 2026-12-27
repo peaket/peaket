@@ -375,7 +375,7 @@ export const GetPartnerAuthPasskeysResponse = zod.object({
   "backedUp": zod.boolean().optional().describe('백업 상태(여러 기기에 동기화되어 있는지)'),
   "deviceType": zod.enum(['singleDevice', 'multiDevice']).optional(),
   "transports": zod.array(zod.string()).optional()
-}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')).optional()
+}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)'))
 }).describe('내 패스키 목록(만든 차례, 10개 [가정]까지)')
 
 /**
@@ -483,7 +483,7 @@ export const ListPartnerTeamAccountsResponse = zod.object({
   "status": zod.enum(['INVITED', 'ACTIVE', 'INVITE_EXPIRED']).optional(),
   "locked": zod.boolean().optional().describe('시간 잠금·보호 잠금 가운데 하나가 걸려 있다. 종류는 싣지 않는다'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('파트너 콘솔 팀 계정 한 줄(SCR-020 ⑨). 계정 ID·이메일 원문은 싣지 않는다')).optional(),
+}).describe('파트너 콘솔 팀 계정 한 줄(SCR-020 ⑨). 계정 ID·이메일 원문은 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -732,7 +732,7 @@ export const ListPartnerArtistsResponse = zod.object({
   "items": zod.array(zod.object({
   "artistId": zod.string().optional(),
   "name": zod.string().optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -757,7 +757,7 @@ export const ListPartnerPlacesResponse = zod.object({
   "placeId": zod.string().optional(),
   "name": zod.string().optional(),
   "address": zod.string().optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -1073,7 +1073,7 @@ export const ListPartnerProductSettlementsResponse = zod.object({
   "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
   "payoutAccountLast4": zod.string().optional(),
   "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
-}).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')).optional(),
+}).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')),
   "nextCursor": zod.string().nullish(),
   "awaitingSettlementAmount": zod.int().nullish().describe('아직 어떤 정산서에도 들지 않은 결제된 주문의 금액 합계(\'정산 대기\', 여러 건을 모은 금액이라 int64, guidelines §1). 수수료를 빼기 전이고, 환급한 금액과 반품 처리 중인 주문은 뺀다. 세지 못하면 0이 아니라 null이다. cursor로 이어 읽는 쪽은 세지 않아 늘 null이니 첫 쪽의 값을 쓴다(settlement §4.5, ADR-0525)')
 })
@@ -1330,7 +1330,7 @@ export const ListPartnerEventStaffResponse = zod.object({
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "scanCount": zod.int().optional().describe('스캔 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다'),
   "overrideCount": zod.int().optional().describe('예외 통과 건수. ticket 데이터라 BAT-450B의 파트너 초대 경로는 싣지 않는다')
-}).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')).optional(),
+}).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -1448,7 +1448,7 @@ export const ListPartnerEventFlagsResponse = zod.object({
   "awareness": zod.enum(['CONCURRENT', 'KNOWN']).optional(),
   "status": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -3328,7 +3328,7 @@ export const GetPartnerSeatmapTemplatesResponse = zod.object({
 })).optional().describe('고를 수 있는 것(돌출 길이, 그라운드 구역 수, 오케스트라 피트 있음·없음, 합창석 판매 여부, 블록 수). 없으면 빈 배열'),
   "schematicUrl": zod.url().optional().describe('개략도 SVG(템플릿과 함께 배포한 정적 파일)'),
   "version": zod.int().optional().describe('템플릿 판')
-}).describe('좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양 10종과 실제 공연장의 구역 이름을 따른 것(venueName이 있는 것, ADR-0609)이 있다. 둘 다 출발점이고 공연장이 준 배치도를 대신하지 않는다')).optional()
+}).describe('좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양 10종과 실제 공연장의 구역 이름을 따른 것(venueName이 있는 것, ADR-0609)이 있다. 둘 다 출발점이고 공연장이 준 배치도를 대신하지 않는다'))
 })
 
 /**
@@ -3867,7 +3867,7 @@ export const ListPartnerWebhooksResponse = zod.object({
   "secretIssuedAt": zod.iso.datetime({"offset":true}).optional(),
   "previousSecretValidUntil": zod.iso.datetime({"offset":true}).nullish().describe('비밀을 바꾼 뒤 옛 비밀 서명도 붙이는 끝 시각(24시간)'),
   "version": zod.int().optional()
-}).describe('파트너 웹훅 엔드포인트(추천 적용 2026-10-30, docs/features/notify.md §9). 서명 비밀 원문은 싣지 않는다')).optional(),
+}).describe('파트너 웹훅 엔드포인트(추천 적용 2026-10-30, docs/features/notify.md §9). 서명 비밀 원문은 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -3947,7 +3947,7 @@ export const ListPartnerWebhookDeliveriesResponse = zod.object({
   "nextAttemptAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')).optional(),
+}).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -4211,7 +4211,7 @@ export const ListPartnerEventAttendeeExportsResponse = zod.object({
   "count": zod.int().optional().describe('건수'),
   "format": zod.enum(['CSV', 'XLSX', 'PDF']).optional(),
   "result": zod.enum(['COMPLETED', 'FAILED']).optional()
-}).describe('예매자 명단 다운로드 기록(SCR-027 [다운로드 이력], 추천 적용 2026-10-19, ADR-0066). 내려받은 사람은 표시 이름과 역할만 싣고 이메일·계정 ID는 싣지 않는다')).optional(),
+}).describe('예매자 명단 다운로드 기록(SCR-027 [다운로드 이력], 추천 적용 2026-10-19, ADR-0066). 내려받은 사람은 표시 이름과 역할만 싣고 이메일·계정 ID는 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

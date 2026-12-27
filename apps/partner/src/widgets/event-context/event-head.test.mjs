@@ -4,15 +4,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ok, status, textOf } from '../../shared/lib/render.test.harness.mjs';
 import { alertsShown, buttons, says, squash } from '../../shared/lib/render.test.auth.mjs';
-import { asked, CANCELLATION, DETAIL, detailOf, draftOf, eventTabs, inMain, layoutOf, LISTS, NOT_FOUND, openEvent, POLICY, PRODUCTION, R1, R2, sameTabs, SEATMAP, TITLE } from '../../shared/lib/render.test.event.mjs';
+import { asked, CANCELLATION, DETAIL, detailOf, draftOf, eventTabs, inMain, layoutOf, LISTS, NOT_FOUND, NOT_REQUESTED, openEvent, POLICY, PRODUCTION, R1, R2, sameTabs, SEATMAP, SEATMAP_NOT_CREATED, TITLE } from '../../shared/lib/render.test.event.mjs';
 import { FAN, listsOf } from '../../shared/lib/render.test.policy.mjs';
 
 const BODY_READS = {
   [SEATMAP]: ok(layoutOf()),
   [POLICY]: ok({ rules: [], version: 1, pending: false }),
   [LISTS]: listsOf(FAN),
-  [CANCELLATION(R1)]: NOT_FOUND,
-  [CANCELLATION(R2)]: NOT_FOUND,
+  [CANCELLATION(R1)]: NOT_REQUESTED,
+  [CANCELLATION(R2)]: NOT_REQUESTED,
 };
 /** 화면, 탭 이름, 본문이 보인다는 표시, 본문만의 읽기 */
 const SCREENS = [
@@ -22,7 +22,7 @@ const SCREENS = [
   ['④', 'cancellation', '회차 취소', /회차 취소·연기 요청/, []],
 ];
 /** 좌석맵 화면은 배치본이 없는 것으로 연다: 있으면 캔버스에 그리는데 도우미에는 캔버스가 없다 */
-const openAt = (t, tab, detail, routes = {}) => openEvent(t, tab, { routes: { ...BODY_READS, ...(tab === 'seatmap' ? { [SEATMAP]: NOT_FOUND } : {}), [DETAIL]: detail, ...routes } });
+const openAt = (t, tab, detail, routes = {}) => openEvent(t, tab, { routes: { ...BODY_READS, ...(tab === 'seatmap' ? { [SEATMAP]: SEATMAP_NOT_CREATED } : {}), [DETAIL]: detail, ...routes } });
 const h1s = (s) => inMain(s, (n) => n.tag === 'h1').map((n) => squash(textOf(n)));
 /** 정확히 이 글만 보이는 요소가 있는가 */
 const badge = (s, words) => inMain(s, (n) => words.test(squash(textOf(n)))).length > 0;

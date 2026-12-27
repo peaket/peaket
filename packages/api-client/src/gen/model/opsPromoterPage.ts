@@ -12,7 +12,7 @@
 import type { OpsPromoterSummary } from './opsPromoterSummary';
 
 export interface OpsPromoterPage {
-  items?: OpsPromoterSummary[];
+  items: OpsPromoterSummary[];
   /** @nullable */
   nextCursor?: string | null;
 }

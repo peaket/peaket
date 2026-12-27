@@ -12,7 +12,7 @@
 import type { NoticeTemplate } from './noticeTemplate';
 
 export interface NoticeTemplatePage {
-  items?: NoticeTemplate[];
+  items: NoticeTemplate[];
   /** @nullable */
   nextCursor?: string | null;
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { done, held, ok, status } from '../../../shared/lib/render.test.harness.mjs';
 import { alertsShown, bodyOf, button, buttons, contractOf, dialog, everSaid, fieldName, press, says } from '../../../shared/lib/render.test.auth.mjs';
-import { asked, CANCELLATION, DETAIL, detailOf, EVENTS, eventOf, NOT_FOUND, openEvent, R1, R2, R3, select, TITLE } from '../../../shared/lib/render.test.event.mjs';
+import { asked, CANCELLATION, DETAIL, detailOf, EVENTS, eventOf, NOT_FOUND, NOT_REQUESTED, openEvent, R1, R2, R3, select, TITLE } from '../../../shared/lib/render.test.event.mjs';
 
 const NONE = '이 회차에는 아직 요청이 없습니다';
 const FAILED = /요청 상태를 (불러오|읽)지 못했습니다/;
@@ -15,7 +15,7 @@ const rejected = (eventId, rejectionReason) => ({
 });
 const FIRST = '첫 회차의 반려 사유';
 const THIRD = '셋째 회차의 반려 사유';
-const openCancellation = (t, routes = {}) => openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf({ events })), [CANCELLATION(R1)]: ok(rejected(R1, FIRST)), [CANCELLATION(R2)]: NOT_FOUND, [CANCELLATION(R3)]: ok(rejected(R3, THIRD)), ...routes } });
+const openCancellation = (t, routes = {}) => openEvent(t, 'cancellation', { search: `?round=${R1}`, routes: { [DETAIL]: ok(detailOf({ events })), [CANCELLATION(R1)]: ok(rejected(R1, FIRST)), [CANCELLATION(R2)]: NOT_REQUESTED, [CANCELLATION(R3)]: ok(rejected(R3, THIRD)), ...routes } });
 const round = (s) => select(s, /^회차/);
 const go = (s, id) => s.change(round(s), id);
 
@@ -35,7 +35,7 @@ test('ET-18 ① 첫 읽기가 실패하면 다시 읽을 수 있다. 문서를 �
 
 for (const [n, what, late] of [
   ['②', '있는 요청', ok(rejected(R2, '늦게 온 둘째 회차의 사유'))],
-  ['③', '요청 없음(404)', NOT_FOUND],
+  ['③', '요청 없음(404)', NOT_REQUESTED],
   ['④', '실패(500)', status(500)],
 ]) {
   test(`ET-18 ${n} 회차를 빠르게 바꾸면, 앞 회차의 늦은 답(${what})이 마지막에 고른 회차의 상태를 덮지 않는다`, async (t) => {
@@ -86,6 +86,13 @@ test('ET-18 ⑦ 요청이 없는 회차(404)는 실패가 아니다', async (t) 
   await says(s, NONE);
   assert.doesNotMatch(s.shownText(), FAILED);
   assert.equal(alertsShown(s), '');
+});
+
+test('ET-18 ⑦ 회차 자체가 없으면(404 not-found) 요청이 없다고 하지 않고 실패로 알린다(ADR-0617)', async (t) => {
+  const s = await openCancellation(t, { [CANCELLATION(R2)]: NOT_FOUND });
+  await go(s, R2);
+  await s.until(() => FAILED.test(s.shownText()), '실패 안내');
+  assert.ok(!s.shownText().includes(NONE), s.shownText());
 });
 
 test('ET-18 ⑧ 요청을 보내면 그 회차의 상태를 다시 읽어 보인다. 공연은 다시 읽지 않는다', async (t) => {

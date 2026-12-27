@@ -16,6 +16,7 @@ import {
   formatRateRange,
   mapReview,
   mapSamples,
+  missingReview,
   needsEvidence,
   parseReviewKind,
   recordedNotice,
@@ -201,4 +202,9 @@ test('FR-049 계약은 진행 GET의 400·410, 목록 400의 잘못된 커서, t
 test('BOT-080 기록 안내는 보낸 판정이 아니라 서버가 적은 판정을 말한다', () => {
   assert.equal(recordedNotice('BOT', 'BOT'), '봇으로 기록했습니다. 다음 표본을 불러옵니다.');
   assert.equal(recordedNotice('BOT', 'HUMAN'), '같은 세션의 앞 판정(사람)으로 기록했습니다. 다음 표본을 불러옵니다.');
+});
+
+test('FR-049 진행 404는 bot-review-not-ready만 표본 없음이고, 없는 회차는 오류로 알린다(ADR-0617)', () => {
+  assert.deepEqual(missingReview('bot-review-not-ready'), { kind: 'empty' });
+  assert.deepEqual(missingReview('not-found'), { kind: 'error', message: '회차를 찾을 수 없습니다. 주소의 회차 ID를 확인해 주세요.' });
 });

@@ -12,7 +12,7 @@
 import type { ShopProductSummary } from './shopProductSummary';
 
 export interface ShopProductPage {
-  items?: ShopProductSummary[];
+  items: ShopProductSummary[];
   /** @nullable */
   nextCursor?: string | null;
 }

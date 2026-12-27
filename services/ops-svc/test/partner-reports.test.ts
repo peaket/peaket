@@ -230,7 +230,7 @@ describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/repor
     gold.reports.clear();
     const beforeR3 = await get(`${E}/report`, identity.partner(TENANT));
     expect(beforeR3.statusCode).toBe(404);
-    expect(json(beforeR3).type).toMatch(/\/not-found$/);
+    expect(json(beforeR3).type).toBe('https://peaket.example/problems/sales-report-not-ready');
 
     gold.failing = true;
     const down = await get(`${E}/report`, identity.partner(TENANT));

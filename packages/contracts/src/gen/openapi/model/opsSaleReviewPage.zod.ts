@@ -24,7 +24,7 @@ export const OpsSaleReviewPage = zod.object({
   "eventCount": zod.int().optional(),
   "suspensionApprovalPending": zod.boolean().optional().describe('승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)'),
   "gateZoneMissing": zod.boolean().optional().describe('지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는지(ADR-0554). 이미 승인된 공연의 판매는 멈추지 않는다')
-}).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')).optional(),
+}).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

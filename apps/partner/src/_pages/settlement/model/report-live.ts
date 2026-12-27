@@ -1,16 +1,16 @@
 // SCR-027 '판매 요약'·'부정 예매 조치' 실제 API 판의 화면 모델(FR-068·FR-074, d5 §6.10).
 // 계약 GET /v1/partner/events/{eventId}/report·/fraud-report의 값을 화면 말로 바꾼다. 사람 단위 값은 원천에 없다.
-// 404는 판매 요약이면 R3 전, 부정 예매면 온세일 윈도우 전(fraud-report-not-ready)이고, 403은 다른 파트너 회차다.
+// 404는 판매 요약이면 R3 전(sales-report-not-ready), 부정 예매면 온세일 윈도우 전(fraud-report-not-ready)이고, 403은 다른 파트너 회차다.
 import { isProblem, problemType } from '../../../shared/api/problem.ts';
 import type { PartnerSalesReport } from '../../../shared/api/partner-live.ts';
 
 export type ReportErrorKind = 'not-ready' | 'forbidden' | 'not-found' | 'error';
 
-/** 판매 요약 404는 R3 전이다. 그 밖의 404도 같은 '확정 전' 카드로 보인다(회차를 못 찾은 경우 포함) */
+/** 판매 요약 404는 sales-report-not-ready만 '확정 전'이고, 다른 404는 회차 없음이다(ADR-0617) */
 export function summaryReportErrorKind(error: unknown): ReportErrorKind {
   if (!isProblem(error)) return 'error';
   if (error.status === 403) return 'forbidden';
-  if (error.status === 404) return 'not-ready';
+  if (error.status === 404) return problemType(error) === 'sales-report-not-ready' ? 'not-ready' : 'not-found';
   return 'error';
 }
 

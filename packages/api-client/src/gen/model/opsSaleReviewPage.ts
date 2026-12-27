@@ -12,7 +12,7 @@
 import type { OpsSaleReviewItem } from './opsSaleReviewItem';
 
 export interface OpsSaleReviewPage {
-  items?: OpsSaleReviewItem[];
+  items: OpsSaleReviewItem[];
   /** @nullable */
   nextCursor?: string | null;
 }

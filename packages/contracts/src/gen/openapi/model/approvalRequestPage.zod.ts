@@ -156,7 +156,7 @@ export const ApprovalRequestPage = zod.object({
   "requestedGuaranteeRateBp": zod.int().nullish(),
   "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
 }).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
-}).describe('승인 업무(POL-038)')).optional(),
+}).describe('승인 업무(POL-038)')),
   "nextCursor": zod.string().nullish()
 })
 

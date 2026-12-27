@@ -112,7 +112,7 @@ test('F-03-7 T23-4 403·404·409·422·503을 서로 다른 우리 글로 바꾸
     () => problem(422, 'post-review-invalid', { detail: 'trigger' }),
   ]);
   api.on('POST', CONFIRM, [() => problem(503, 'admin-account-unavailable', { retryAfter: 5 }), () => problem(403, 'post-review-self-confirm')]);
-  api.on('GET', GET, () => problem(404, 'not-found'));
+  api.on('GET', GET, [() => problem(404, 'post-review-not-open'), () => problem(404, 'not-found')]);
   const { createPostReviewActions } = await import('./post-review-actions.ts');
   const a = createPostReviewActions({ role: 'commander', layout: 'desktop' });
   const notExecutor = await a.submit(C1, submitBody);
@@ -127,7 +127,9 @@ test('F-03-7 T23-4 403·404·409·422·503을 서로 다른 우리 글로 바꾸
   assert.match(invalid.message, /값이 올바르지 않습니다/);
   assert.match(unavailable.message, /관리 계정 서비스/);
   assert.match(self.message, /실행한 분은 검토할 수 없습니다/);
-  assert.match(missing.message, /찾을 수 없습니다/);
+  assert.match(missing.message, /명령이 처음 전파된 뒤에 열립니다/);
+  const unknown = await readReview(C1).then(() => assert.fail('404인데 읽었다'), postReviewProblemOf);
+  assert.match(unknown.message, /^명령을 찾을 수 없습니다/);
   for (const r of [notExecutor, conflict, invalid, unavailable, self, missing]) {
     assert.equal(r.message.includes('서버 원문 제목'), false);
     assert.equal(r.message.includes('sql:'), false);

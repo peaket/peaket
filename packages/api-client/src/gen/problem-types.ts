@@ -2,6 +2,7 @@
 
 /** 이름 붙은 오류(RFC 9457 type의 마지막 경로, openapi x-peaket-problem-types, docs/api/guidelines.md §2) */
 export type ProblemType =
+  | 'access-finding-evidence-not-recorded'
   | 'access-finding-self-resolution'
   | 'access-review-state-conflict'
   | 'account-closing'
@@ -73,6 +74,7 @@ export type ProblemType =
   | 'bot-review-claim-in-progress'
   | 'bot-review-evidence-required'
   | 'bot-review-label-unavailable'
+  | 'bot-review-not-ready'
   | 'bot-review-source-unavailable'
   | 'cancel-deadline-passed'
   | 'cancellation-conflict'
@@ -157,9 +159,11 @@ export type ProblemType =
   | 'escrow-partial-not-allowed'
   | 'event-cancellation-active'
   | 'event-cancellation-conflict'
+  | 'event-cancellation-not-requested'
   | 'event-cancelled'
   | 'event-ended'
   | 'event-refund-unavailable'
+  | 'event-report-not-ready'
   | 'event-schedule-invalid'
   | 'event-settlement-source-unavailable'
   | 'event-status-conflict'
@@ -383,6 +387,7 @@ export type ProblemType =
   | 'post-review-conflict'
   | 'post-review-invalid'
   | 'post-review-not-executor'
+  | 'post-review-not-open'
   | 'post-review-self-confirm'
   | 'poster-not-deletable'
   | 'postponement-date-invalid'
@@ -514,6 +519,7 @@ export type ProblemType =
   | 'sale-setting-locked'
   | 'sale-stop-unavailable'
   | 'sale-suspension-conflict'
+  | 'sales-report-not-ready'
   | 'scale-change-closed'
   | 'scale-change-not-approved'
   | 'scale-change-not-up'
@@ -535,6 +541,7 @@ export type ProblemType =
   | 'seatmap-import-rejected'
   | 'seatmap-import-too-large'
   | 'seatmap-invalid'
+  | 'seatmap-not-created'
   | 'seatmap-publish-unavailable'
   | 'seatmap-replace-required'
   | 'seatmap-worker-unavailable'
@@ -604,6 +611,7 @@ export const PROBLEM_TYPE_BASE = "https://peaket.example/problems/";
 
 /** 이름마다 상태 코드와 제목(제목은 화면에 보이지 않는다. 화면은 문구 키로 고른다, docs/frontend.md §5.12) */
 export const PROBLEM_TYPES = {
+  'access-finding-evidence-not-recorded': { status: 404, title: "자동 탐지 근거가 없는 이상 건입니다" },
   'access-finding-self-resolution': { status: 403, title: "점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다" },
   'access-review-state-conflict': { status: 409, title: "지금 접속기록 점검 상태에서는 할 수 없습니다" },
   'account-closing': { status: 409, title: "탈퇴를 처리하는 중인 계정입니다" },
@@ -675,6 +683,7 @@ export const PROBLEM_TYPES = {
   'bot-review-claim-in-progress': { status: 409, title: "다른 요청이 이 세션의 판정을 반영하는 중입니다" },
   'bot-review-evidence-required': { status: 422, title: "봇으로 판정하려면 행동 요약 밖의 근거가 하나 이상 필요합니다" },
   'bot-review-label-unavailable': { status: 503, title: "봇 라벨을 반영하지 못했습니다" },
+  'bot-review-not-ready': { status: 404, title: "이 회차의 검토 표본이 아직 없습니다" },
   'bot-review-source-unavailable': { status: 503, title: "표본 후보 원장에 닿지 못했습니다" },
   'cancel-deadline-passed': { status: 409, title: "취소할 수 있는 시각이 지났습니다" },
   'cancellation-conflict': { status: 409, title: "지금은 취소할 수 없습니다" },
@@ -759,9 +768,11 @@ export const PROBLEM_TYPES = {
   'escrow-partial-not-allowed': { status: 409, title: "구매를 확정한 뒤에 일부 상품을 취소·반품할 수 있습니다" },
   'event-cancellation-active': { status: 409, title: "이미 진행 중인 회차 취소 요청이 있습니다" },
   'event-cancellation-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
+  'event-cancellation-not-requested': { status: 404, title: "취소·연기 요청이 아직 없습니다" },
   'event-cancelled': { status: 409, title: "취소가 확정된 회차입니다" },
   'event-ended': { status: 409, title: "공연이 끝나 요청할 수 없습니다" },
   'event-refund-unavailable': { status: 503, title: "일괄 환불 실행기를 쓸 수 없습니다" },
+  'event-report-not-ready': { status: 404, title: "이 단계의 리포트가 아직 없습니다" },
   'event-schedule-invalid': { status: 422, title: "회차 일정이 맞지 않습니다" },
   'event-settlement-source-unavailable': { status: 503, title: "회차 정산 원천을 읽을 수 없습니다" },
   'event-status-conflict': { status: 409, title: "회차 상태와 맞지 않습니다" },
@@ -985,6 +996,7 @@ export const PROBLEM_TYPES = {
   'post-review-conflict': { status: 409, title: "지금 사후 검토 상태에서는 할 수 없습니다" },
   'post-review-invalid': { status: 422, title: "사후 검토 보고서 값이 올바르지 않습니다" },
   'post-review-not-executor': { status: 403, title: "명령을 실행한 commander만 제출할 수 있습니다" },
+  'post-review-not-open': { status: 404, title: "이 명령에는 사후 검토 할 일이 없습니다" },
   'post-review-self-confirm': { status: 403, title: "실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다" },
   'poster-not-deletable': { status: 409, title: "포스터는 지우지 않고 바꿉니다" },
   'postponement-date-invalid': { status: 422, title: "바뀐 공연 시작 시각이 올바르지 않습니다" },
@@ -1116,6 +1128,7 @@ export const PROBLEM_TYPES = {
   'sale-setting-locked': { status: 409, title: "지금은 바꿀 수 없는 항목입니다" },
   'sale-stop-unavailable': { status: 503, title: "판매를 멈추지 못해 확정하지 않았습니다" },
   'sale-suspension-conflict': { status: 409, title: "판매 승인 상태와 맞지 않습니다" },
+  'sales-report-not-ready': { status: 404, title: "판매 요약이 아직 없습니다" },
   'scale-change-closed': { status: 409, title: "규모를 바꿀 수 있는 시각이 지났습니다" },
   'scale-change-not-approved': { status: 422, title: "판매 승인된 공연만 규모를 올릴 수 있습니다" },
   'scale-change-not-up': { status: 422, title: "지금보다 큰 규모로만 올릴 수 있습니다" },
@@ -1137,6 +1150,7 @@ export const PROBLEM_TYPES = {
   'seatmap-import-rejected': { status: 422, title: "좌석맵 파일을 읽지 않았습니다" },
   'seatmap-import-too-large': { status: 413, title: "좌석맵 파일은 10MB까지 올릴 수 있습니다" },
   'seatmap-invalid': { status: 422, title: "좌석맵에 고칠 곳이 있습니다" },
+  'seatmap-not-created': { status: 404, title: "아직 만든 좌석맵이 없습니다" },
   'seatmap-publish-unavailable': { status: 503, title: "좌석맵 파일을 잠시 게시할 수 없습니다" },
   'seatmap-replace-required': { status: 409, title: "좌석이 있는 좌석맵은 바꾸기로만 가져올 수 있습니다" },
   'seatmap-worker-unavailable': { status: 503, title: "좌석맵 파일을 잠시 확인할 수 없습니다" },

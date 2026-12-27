@@ -92,7 +92,7 @@ export const CommandStatePage = zod.object({
   "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
 }).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
 }).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

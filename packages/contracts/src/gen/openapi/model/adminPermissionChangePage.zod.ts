@@ -22,7 +22,7 @@ export const AdminPermissionChangePage = zod.object({
   "actorRole": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
   "approvalId": zod.string().optional().describe('2인 승인을 거친 변경(commander 역할의 부여·회수)만'),
   "reason": zod.string().optional()
-}).describe('권한 부여·변경·말소 내역 한 줄(SCR-064 ⑥, 고시 제5조 제3항, 3년 보관). ops-svc 감사 저장소가 원본이다')).optional(),
+}).describe('권한 부여·변경·말소 내역 한 줄(SCR-064 ⑥, 고시 제5조 제3항, 3년 보관). ops-svc 감사 저장소가 원본이다')),
   "nextCursor": zod.string().nullish()
 })
 

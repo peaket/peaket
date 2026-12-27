@@ -147,6 +147,8 @@ export interface CoreApplyRetryResult {
 const conflict = () => new EventCancellationProblem('event-cancellation-conflict', 409, '다른 사람이 먼저 처리했습니다');
 const invalidBody = () => new EventCancellationProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
 const notFound = () => new EventCancellationProblem('not-found', 404, '찾을 수 없습니다');
+/** 회차는 있는데 요청이 아직 없다. 없는 회차와 이름으로 가른다(ADR-0617) */
+const notRequested = () => new EventCancellationProblem('event-cancellation-not-requested', 404, '취소·연기 요청이 아직 없습니다');
 const authzUnavailable = () => new EventCancellationProblem('authz-unavailable', 503, '권한을 확인하지 못했습니다');
 const reauthRequired = () => new EventCancellationProblem('reauth-required', 403, '다시 인증해 주세요');
 /** 진행 중 요청 409. 파트너에게 보이지 않는 옛 행(promoter_id 빔)이면 요청 ID를 싣지 않는다(웨이브 끝 리뷰 S2) */
@@ -243,7 +245,7 @@ export class EventCancellations {
     await this.#ownedEvent(id, tenantId);
     const partner = this.extra.partnerStore;
     const r = partner ? await partner.latestForEventAsTenant(tenantId.toLowerCase(), id) : (await this.store.list({ eventId: id, limit: 1 }))[0];
-    if (!r) throw notFound();
+    if (!r) throw notRequested();
     const approved = APPROVED_STATUSES.has(r.status);
     const wantsProgress = PARTNER_PROGRESS_STATUSES.has(r.status);
     const wantsPostponement = r.kind === 'POSTPONE' && approved;

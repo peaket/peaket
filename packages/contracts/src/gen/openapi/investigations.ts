@@ -132,7 +132,7 @@ export const ListOpsFraudClustersResponse = zod.object({
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "caseId": zod.string().nullish().describe('이 묶음으로 만든 사건. 없으면 null'),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('부정 예매 후보 묶음(이름은 달라도 한 사람이나 한 조직이 쓰는 것으로 보이는 계정 모음, SCR-070 ②, FR-072). 후보는 조치가 아니다. 이 응답을 만들었다고 팬 계정·티켓이 바뀌지 않는다(POL-046 ②, 추천 적용 2026-10-31, ADR-0171)')).optional(),
+}).describe('부정 예매 후보 묶음(이름은 달라도 한 사람이나 한 조직이 쓰는 것으로 보이는 계정 모음, SCR-070 ②, FR-072). 후보는 조치가 아니다. 이 응답을 만들었다고 팬 계정·티켓이 바뀌지 않는다(POL-046 ②, 추천 적용 2026-10-31, ADR-0171)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -263,7 +263,7 @@ export const ListOpsFraudCasesResponse = zod.object({
   "version": zod.int().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "closedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('부정 예매 사건(SCR-070 ③·SCR-071, FR-073, docs/data.md fraud_case). version은 PATCH의 If-Match에 쓰는 판이고 단건 응답의 ETag와 같다(guidelines §12, 추천 적용 2026-10-31, ADR-0171)')).optional(),
+}).describe('부정 예매 사건(SCR-070 ③·SCR-071, FR-073, docs/data.md fraud_case). version은 PATCH의 If-Match에 쓰는 판이고 단건 응답의 ETag와 같다(guidelines §12, 추천 적용 2026-10-31, ADR-0171)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -991,7 +991,7 @@ export const ListOpsExternalPostsResponse = zod.object({
   "viewAvailable": zod.boolean().optional().describe('CLEAN이고 보기용 사본(view.png)이 있으면 참. PDF는 늘 거짓이다(추천 적용 2026-11-26, F-04-14)'),
   "registeredBy": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -1084,7 +1084,7 @@ export const ListOpsEvidenceBundlesResponse = zod.object({
   "holdReason": zod.enum(['DISPUTE', 'INVESTIGATION', 'OBJECTION']).optional(),
   "holdEndedAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('증거 묶음 목록의 한 줄. 파일 목록·파일 해시·관리 연속성 기록은 싣지 않는다. 그것은 열람(VIEWED)이 남는 GET /v1/ops/evidence-bundles/{bundleId}로만 본다(추천 적용 2026-10-31, ADR-0171, FRN-070)')).optional(),
+}).describe('증거 묶음 목록의 한 줄. 파일 목록·파일 해시·관리 연속성 기록은 싣지 않는다. 그것은 열람(VIEWED)이 남는 GET /v1/ops/evidence-bundles/{bundleId}로만 본다(추천 적용 2026-10-31, ADR-0171, FRN-070)')),
   "nextCursor": zod.string().nullish()
 }).describe('회차의 증거 묶음 목록(원천이 만료된 회차에서도 남는다)(추천 적용 2026-10-31, ADR-0171, FRN-070)')
 

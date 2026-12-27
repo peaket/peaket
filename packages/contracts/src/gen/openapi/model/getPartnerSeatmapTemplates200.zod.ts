@@ -34,7 +34,7 @@ export const GetPartnerSeatmapTemplates200 = zod.object({
 })).optional().describe('고를 수 있는 것(돌출 길이, 그라운드 구역 수, 오케스트라 피트 있음·없음, 합창석 판매 여부, 블록 수). 없으면 빈 배열'),
   "schematicUrl": zod.url().optional().describe('개략도 SVG(템플릿과 함께 배포한 정적 파일)'),
   "version": zod.int().optional().describe('템플릿 판')
-}).describe('좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양 10종과 실제 공연장의 구역 이름을 따른 것(venueName이 있는 것, ADR-0609)이 있다. 둘 다 출발점이고 공연장이 준 배치도를 대신하지 않는다')).optional()
+}).describe('좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양 10종과 실제 공연장의 구역 이름을 따른 것(venueName이 있는 것, ADR-0609)이 있다. 둘 다 출발점이고 공연장이 준 배치도를 대신하지 않는다'))
 })
 
 export type GetPartnerSeatmapTemplates200 = zod.input<typeof GetPartnerSeatmapTemplates200>;

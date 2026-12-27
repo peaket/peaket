@@ -275,7 +275,7 @@ describe('파트너가 보는 상태 [BAT-420 GAT-110 P]', () => {
   test('GAT-110 P5 상태는 그 회차의 가장 최근 요청이고 요청이 없으면 404이며 commander가 낸 요청의 사유는 싣지 않는다', async () => {
     const f = fixture();
     const eventId = ownEvent(f);
-    await expect(f.app.partnerStatus(eventId, TENANT)).rejects.toMatchObject(problem('not-found', 404));
+    await expect(f.app.partnerStatus(eventId, TENANT)).rejects.toMatchObject(problem('event-cancellation-not-requested', 404));
     const old = recordOf({ eventId, status: 'REJECTED', requestedVia: 'PARTNER', promoterId: TENANT, requestedAt: new Date(NOW - 7_200_000), rejectionReason: '증빙 부족' });
     await f.store.insert(old);
     const latest = recordOf({ eventId, status: 'REQUESTED', reason: '판매 중지 뒤 운영 판단', requestedVia: 'COMMANDER', requestedAt: new Date(NOW - 60_000) });
