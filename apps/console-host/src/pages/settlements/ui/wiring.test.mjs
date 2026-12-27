@@ -307,7 +307,8 @@ test('J-T32 ③ viewer는 읽기, operator는 확인 요청·실행 기록, comm
   assert.match(page, /createOpsApprovalRequestRejection/);
   assert.match(page, /createOpsPayoutBatch\(/);
   assert.match(page, /createOpsPayoutBatchPortoneExecution\(/);
-  assert.match(model, /role === 'operator' \|\| role === 'commander'/);
+  assert.match(model, /export function canRequest\([^)]*\): boolean \{\s*return role === 'operator';\s*\}/);
+  assert.match(model, /export function canRecordExecution\([^)]*\): boolean \{\s*return role === 'operator';\s*\}/);
   assert.match(model, /export function canApprove[\s\S]{0,80}role === 'commander'/);
   assert.match(model, /cs_agent/);
   assert.match(model, /cs_lead/);

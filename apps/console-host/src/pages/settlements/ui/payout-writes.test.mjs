@@ -257,3 +257,11 @@ test('LCH-110 포트원 일괄 지급 ID는 적은 묶음에만 남고, 다른 �
   await s.until(() => s.server.count('GET', `${BATCHES}/b-4`) === 1 && bulkId(), '둘째 묶음');
   assert.equal(bulkId().value, '');
 });
+
+test('LCH-110 POL-039 commander에게는 확인 요청과 실행 기록이 꺼져 있고 까닭이 보이며, 승인은 할 수 있다', async (t) => {
+  const s = await openPayouts(t);
+  assert.equal(s.button('확인 요청').props.disabled, true);
+  assert.match(s.described(s.button('확인 요청')), /operator가 합니다/);
+  await s.until(() => s.buttons('지급 묶음 승인하기').length === 1, '상세');
+  assert.equal(s.button('지급 묶음 승인하기').props.disabled, false);
+});

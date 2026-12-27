@@ -99,12 +99,13 @@ export function canRead(role: ConsoleRole | null | undefined): boolean {
   return role !== 'cs_agent' && role !== 'cs_lead';
 }
 
+/** 확인 요청과 실행 기록은 operator만 한다. commander는 그것을 승인하는 쪽이라 둘 다 하지 않는다(openapi x-peaket-roles, POL-039) */
 export function canRequest(role: ConsoleRole | null | undefined): boolean {
-  return role === 'operator' || role === 'commander';
+  return role === 'operator';
 }
 
 export function canRecordExecution(role: ConsoleRole | null | undefined): boolean {
-  return role === 'operator' || role === 'commander';
+  return role === 'operator';
 }
 
 export function canApprove(role: ConsoleRole | null | undefined): boolean {

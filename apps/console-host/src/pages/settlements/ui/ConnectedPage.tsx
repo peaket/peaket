@@ -1,7 +1,7 @@
 // SCR-049 정산 지급 연결 화면(BAT-630 LCH-110, d5 §7.10, settlement §9).
 // 지급일 탭은 GET /v1/ops/payout-batches, 상세는 GET /v1/ops/payout-batches/{batchId},
 // 승인·반려는 승인 업무 경로, 확인 요청·포트원 실행 기록은 지급 묶음 경로를 부른다.
-// viewer는 읽기만, operator는 확인 요청·실행 기록, commander는 재인증 뒤 승인·반려한다. CS 두 역할은 쓰지 않는다.
+// viewer는 읽기만, operator는 확인 요청·실행 기록, commander는 재인증 뒤 승인·반려만 한다. CS 두 역할은 쓰지 않는다.
 // 이 파일은 읽기와 배치만 한다. 쓰기 하나마다 model/use-*.ts가 창의 상태와 전송을 갖고, 알림과 '보내는 중'은 use-payout-desk가 나눠 준다.
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { NoAccess, ReadOnlyScope } from '@/features/screen-access';
@@ -59,7 +59,7 @@ export function ConnectedPage() {
   if (isForbidden) return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="viewer·operator·commander" />;
 
   return (
-    <ReadOnlyScope on={!!chosen && !write} role={chosen ?? 'viewer'} who="operator·commander">
+    <ReadOnlyScope on={!!chosen && !write && !approve} role={chosen ?? 'viewer'} who="operator·commander">
       <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1>{TITLE}</h1>
@@ -76,7 +76,7 @@ export function ConnectedPage() {
           </button>
         </div>
       </div>
-      <p className="hint" id="request-why">{write ? '확인 요청은 operator·commander가 합니다. 승인은 commander가 재인증 뒤 합니다.' : '확인 요청과 실행 기록은 operator가 합니다.'}</p>
+      <p className="hint" id="request-why">확인 요청과 실행 기록은 operator가 합니다. 승인은 commander가 재인증 뒤 합니다.</p>
 
       {notice ? (
         <div className={`banner ${notice.tone === 'ok' ? 'banner-info' : 'banner-danger'}`} role={notice.tone === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>

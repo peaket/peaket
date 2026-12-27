@@ -1,4 +1,4 @@
-// SCR-049 포트원 일괄 지급 실행 기록(operator·commander). 콘솔에서 실행한 뒤 받은 일괄 지급 ID를 묶음에 적는다.
+// SCR-049 포트원 일괄 지급 실행 기록(operator). 콘솔에서 실행한 뒤 받은 일괄 지급 ID를 묶음에 적는다.
 import { useState } from 'react';
 import type { BatchRow } from './settlement-payout';
 import type { PayoutDesk } from './use-payout-desk';

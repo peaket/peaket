@@ -1,4 +1,4 @@
-// SCR-049 지급 묶음 확인 요청(operator·commander). 적던 값은 창을 닫아도 남는다.
+// SCR-049 지급 묶음 확인 요청(operator). 적던 값은 창을 닫아도 남는다.
 import { useState } from 'react';
 import { ApiError } from '@peaket/api-client';
 import { InputError } from './payout-problem';
