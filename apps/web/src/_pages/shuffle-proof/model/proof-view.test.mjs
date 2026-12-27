@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildProofView, disclosureBadgesOf, NO_DISCLOSURE, NO_FILE_FLAGS, previewStateOf, resultFileHref, resultStep, seedBadgesOf, seedNote, sortModeOf, verifyDisabledReason } from './proof-view.ts';
+import { buildProofView, disclosureBadgesOf, eventLabelOf, NO_DISCLOSURE, NO_FILE_FLAGS, previewStateOf, resultFileHref, resultStep, seedBadgesOf, seedNote, sortModeOf, verifyDisabledReason } from './proof-view.ts';
 
 // 화면 글자 만들기를 짧은 표식으로 바꾼다. 포맷 구현이 아니라 계산된 시각·상태가 맞는지만 본다.
 const fmt = { dateTime: (ms) => `D${ms}`, time: (ms) => `T${ms}`, dateTimeSec: (ms) => `DS${ms}`, timeSec: (ms) => `TS${ms}` };
@@ -16,6 +16,13 @@ const group = (o = {}) => ({ chain: 'quicknet', algorithm: 'v1', fixedAt: new Da
 const api = (o = {}) => ({ eventId: 'e', opensAt: new Date(OPENS).toISOString(), seedRevealAt: new Date(OPENS + 3_600_000).toISOString(), lobby: group(), batch: group({ resultPathPrefix: '/v1/queues/e/batch-results/' }), ...o });
 // 기준 시각(기본은 오픈 1ms 전)으로 화면 값을 만든다. 시험은 상태 전이를 보려고 now를 옮겨 가며 부른다.
 const view = (a, now = OPENS - 1) => buildProofView(a, { nowMs: now, filesOrigin: 'https://f.example', fmt });
+
+test('SCR-019 머리 링크는 공연 이름과 한국 시각의 회차를 보이고, 하나라도 없거나 시각이 틀리면 이름을 만들지 않는다', () => {
+  assert.equal(eventLabelOf({ title: 'BAM POP 단독 콘서트', startsAt: '2026-12-31T09:14:00.000Z' }), 'BAM POP 단독 콘서트 · 12/31(목) 18:14');
+  assert.equal(eventLabelOf({ startsAt: '2026-12-31T09:14:00.000Z' }), undefined);
+  assert.equal(eventLabelOf({ title: 'BAM POP 단독 콘서트' }), undefined);
+  assert.equal(eventLabelOf({ title: 'BAM POP 단독 콘서트', startsAt: '곧' }), undefined);
+});
 
 test('POL-005 셔플 전이면 before 모양이다', () => {
   const v = view(api({ lobby: group({ commit: 'c'.repeat(64), committedAt: new Date(OPENS - 600_000).toISOString(), round: 8_000_000, roundAt: new Date(OPENS + 3_000).toISOString() }) }));

@@ -88,9 +88,6 @@ export async function ShuffleProofPage({ params, searchParams }: Props) {
   const sp = await searchParams;
   const dark = resolvePreviewTheme(sp) === 'dark';
   const backHref = `/events/${encodeURIComponent(eventId)}`;
-  // 화면에 보일 공연 이름은 목업 목록에서 찾고, 없는 실제 회차도 공시 기록은 그대로 보인다
-  const perf = getPerformance(eventId);
-  const production = perf ? getProduction(perf.productionId) : undefined;
   const previewState = previewStateOf(firstParam(sp, 'state'), process.env.NODE_ENV, SCR019_STATES as readonly Scr019State[]);
 
   if (previewState === null) {
@@ -98,13 +95,15 @@ export async function ShuffleProofPage({ params, searchParams }: Props) {
       <AppShell dark={dark}>
         <main className="page-main lg:px-8" id="main" tabIndex={-1}>
           <div className="col mx-auto w-full max-w-[976px] gap-7 px-4 pt-5 pb-10 md:gap-9 md:px-6 md:pt-7 md:pb-12 lg:gap-8 lg:px-0 lg:pt-8 lg:pb-16">
-            <ShuffleProofLive eventId={eventId} {...(production ? { title: production.title } : {})} {...(perf ? { perfLabel: perf.label } : {})} backHref={backHref} />
+            <ShuffleProofLive eventId={eventId} backHref={backHref} />
           </div>
         </main>
       </AppShell>
     );
   }
 
+  const perf = getPerformance(eventId);
+  const production = perf ? getProduction(perf.productionId) : undefined;
   if (!perf || !production) notFound();
   const state = previewState;
   const v = view(state);
@@ -117,7 +116,7 @@ export async function ShuffleProofPage({ params, searchParams }: Props) {
     <AppShell dark={dark}>
       <main className="page-main lg:px-8" id="main" tabIndex={-1}>
         <div className="col mx-auto w-full max-w-[976px] gap-7 px-4 pt-5 pb-10 md:gap-9 md:px-6 md:pt-7 md:pb-12 lg:gap-8 lg:px-0 lg:pt-8 lg:pb-16">
-          <ProofHeading title={production.title} perfLabel={perf.label} backHref={backHref} sortLabel={sortLabel} v={v} openText={OPEN_TEXT} seedAt={proof.seed.at} />
+          <ProofHeading eventLabel={`${production.title} · ${perf.label}`} backHref={backHref} sortLabel={sortLabel} v={v} openText={OPEN_TEXT} seedAt={proof.seed.at} />
           {v.noFile ? (
             <ProofNoFile retryHref={`/events/${perf.id}/shuffle-proof`} />
           ) : (

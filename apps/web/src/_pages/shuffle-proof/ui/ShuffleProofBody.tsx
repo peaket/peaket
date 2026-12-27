@@ -9,12 +9,12 @@ import { disclosureBadgesOf, type DisclosureView, type ProofFlags, resultFileHre
 import { EMERGENCY_BEACON_HEX } from '../model/recompute';
 import { FairnessSteps } from './FairnessSteps';
 
-export function ProofHeading({ title, perfLabel, backHref, sortLabel, v, openText, seedAt }: { title?: string; perfLabel?: string; backHref: string; sortLabel: string; v: ProofFlags; openText: string; seedAt: string }) {
+export function ProofHeading({ eventLabel, backHref, sortLabel, v, openText, seedAt }: { eventLabel: string | undefined; backHref: string; sortLabel: string; v: ProofFlags; openText: string; seedAt: string }) {
   return (
     <div className="col" style={{ gap: 10 }}>
       <Link className="row t-sm self-start" href={backHref} style={{ gap: 2, color: 'var(--text-muted)' }}>
         <i className="ic ic-chevron-left ic-16" aria-hidden="true" />
-        {title && perfLabel ? `${title} · ${perfLabel}` : '공연 상세로 돌아가기'}
+        {eventLabel ?? '공연 상세로 돌아가기'}
       </Link>
       <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]">내 순번, 공정하게 정해졌나요?</h1>
       <p className="t-md muted">순번은 피켓이 고르지 않습니다. 미리 봉인한 값과 외부 기관의 무작위 숫자로 정하고, 그 과정을 모두 공개합니다.</p>

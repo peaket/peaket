@@ -1,6 +1,6 @@
 // SCR-019 화면 모델(d5 §5.19, ADR-0232): 셔플 검증 정보 API의 응답을 화면 값으로 옮긴다. 시각은 부르는 쪽이 준 형식 함수로 만든다.
 import type { ShuffleProof } from '@/entities/shuffle-proof';
-import { parseTime } from '../../../shared/lib/kst.ts';
+import { dateTimeText, parseTime } from '../../../shared/lib/kst.ts';
 import { EMERGENCY_BEACON_HEX } from './recompute.ts';
 
 /** 화면을 고르는 값(미리보기 상태와 같은 이름) */
@@ -271,6 +271,12 @@ const rootLateOf = (g: ProofGroupDto | null): boolean => Boolean(g?.rootAt && g.
 
 /** 결과 파일 주소: 파일은 토큰 해시 앞 세 자리로 고른다 */
 export const resultFileHref = (fileBase: string, tokenHash: string): string => `${fileBase}${tokenHash.slice(0, 3)}.json`;
+
+/** 머리 링크에 보일 '공연 이름 · 회차'. 둘 가운데 하나라도 없으면 undefined다 */
+export function eventLabelOf(event: { title?: string; startsAt?: string }): string | undefined {
+  const startsAt = parseTime(event.startsAt);
+  return event.title && startsAt !== undefined ? `${event.title} · ${dateTimeText(startsAt)}` : undefined;
+}
 
 /** 켠 구간에서 정렬 이름을 정한다 */
 export function sortModeOf(api: Pick<ProofDto, 'lobby' | 'batch'>): 'HYBRID' | 'FIFO' | 'PREQUEUE_SHUFFLE' {
