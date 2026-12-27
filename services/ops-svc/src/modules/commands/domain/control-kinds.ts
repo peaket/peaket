@@ -97,6 +97,13 @@ const invalid = (why: string): never => {
 };
 const eventOf = (v: unknown): string => (typeof v === 'string' && LOWER_UUID.test(v.toLowerCase()) ? v.toLowerCase() : invalid('eventId'));
 
+/** scope·eventIds로 거는 범위: PLATFORM이면 PLATFORM 하나, EVENT면 중복 없이 정렬한 회차들(소문자) */
+function platformOrEventsOf(p: Command['params']): string[] {
+  if (p.scope === 'PLATFORM') return [CONTROL_SCOPE_PLATFORM];
+  if (p.scope !== 'EVENT' || !Array.isArray(p.eventIds) || p.eventIds.length === 0) return invalid('eventIds');
+  return [...new Set((p.eventIds as unknown[]).map(eventOf))].sort();
+}
+
 /**
  * 명령이 거는 범위(원장 행). 명령 3은 EVENT면 회차들, PLATFORM이면 PLATFORM 하나다. 명령 7은 회차가 없으면 PLATFORM이다.
  * @throws CommandInputRejected 범위 값이 꼴에 맞지 않음
@@ -109,28 +116,16 @@ export function controlScopesOf(c: Pick<Command, 'type' | 'params'>): string[] {
     case 'SALE_STOP':
     case 'SALE_RESUME':
       return [eventOf(p.eventId)];
-    case 'KILL_SWITCH': {
-      if (p.scope === 'PLATFORM') return [CONTROL_SCOPE_PLATFORM];
-      if (p.scope !== 'EVENT' || !Array.isArray(p.eventIds) || p.eventIds.length === 0) return invalid('eventIds');
-      return [...new Set((p.eventIds as unknown[]).map(eventOf))].sort();
-    }
+    case 'KILL_SWITCH':
+      return platformOrEventsOf(p);
     case 'LOBBY_BANNER':
       return [p.eventId === undefined || p.eventId === null ? CONTROL_SCOPE_PLATFORM : eventOf(p.eventId)];
     case 'AUTOMATION_STOP':
       return [CONTROL_SCOPE_PLATFORM];
-    case 'DEGRADED_MODE': {
+    case 'DEGRADED_MODE':
       // 명령 6 결제 갈래: EVENT면 회차마다(소문자), PLATFORM이면 PLATFORM 하나. 해제는 PLATFORM(ADR-0366 결정 1·8)
       if (isEntryReleaseParams(c.type, p)) return [CONTROL_SCOPE_PLATFORM];
-      if (isStateDegradedParams(c.type, p)) {
-        if (p.scope === CONTROL_SCOPE_PLATFORM) return [CONTROL_SCOPE_PLATFORM];
-        if (p.scope !== 'EVENT' || !Array.isArray(p.eventIds) || p.eventIds.length === 0) return invalid('eventIds');
-        return [...new Set((p.eventIds as unknown[]).map(eventOf))].sort();
-      }
-      if (!isPgFallbackParams(c.type, p)) return [];
-      if (p.scope === 'PLATFORM') return [CONTROL_SCOPE_PLATFORM];
-      if (p.scope !== 'EVENT' || !Array.isArray(p.eventIds) || p.eventIds.length === 0) return invalid('eventIds');
-      return [...new Set((p.eventIds as unknown[]).map(eventOf))].sort();
-    }
+      return isStateDegradedParams(c.type, p) || isPgFallbackParams(c.type, p) ? platformOrEventsOf(p) : [];
     default:
       return [];
   }
@@ -145,6 +140,28 @@ export interface ControlDeliveryTimes {
   readonly pgRoutes?: PgSwitchRoutes;
   /** 명령 6 해제의 행위자(요청자 관리 계정 ID, ADR-0366 결정 9) */
   readonly actorAccountId?: string;
+}
+
+const json = (v: Record<string, unknown>): string => JSON.stringify(v);
+
+/** 명령 6의 제어 갈래 셋(입장 멈춤 해제·상태 저하·대체 결제사 전환)이 보낼 것. 갈래마다 받는 단계가 다르다 */
+function degradedDeliveriesOf(params: Command['params'], kind: ControlKindName, scopes: string[], phase: ControlPhase, times: ControlDeliveryTimes): ControlDelivery[] {
+  if (kind === 'CONTROL_KIND_ENTRY_PAUSE_RELEASE') {
+    if (phase !== 'APPLY') return invalid('not-revertible');
+    const actor = times.actorAccountId;
+    if (actor === undefined || actor === '') return invalid('actor');
+    return entryReleaseStates([params.pg as PgName], actor);
+  }
+  if (kind === 'CONTROL_KIND_STATE_DEGRADED') {
+    if (phase !== 'APPLY' && phase !== 'REVERT') return invalid('not-control');
+    const desiredStateJson = json({ stateDegraded: phase === 'APPLY' });
+    return scopes.map((scope) => ({ service: 'queue-svc', scope, kind, desiredStateJson }));
+  }
+  if (phase === 'REVERT') return pgSwitchOffStates(scopes);
+  if (phase !== 'APPLY') return invalid('not-control');
+  const toPg = typeof params.toPg === 'string' ? (params.toPg as PgName) : undefined;
+  if (!times.pgRoutes) return invalid('pgRoutes');
+  return pgSwitchDesiredStates(scopes, toPg, times.pgRoutes) ?? invalid('pgRoutes');
 }
 
 /**
@@ -162,7 +179,6 @@ export function controlDeliveriesOf(c: Pick<Command, 'type' | 'params'>, phase: 
   const kind = controlKindOf(c.type, c.params);
   if (!kind || !isDispatchedControl(c.type, c.params)) return invalid('not-control');
   const scopes = controlScopesOf(c);
-  const json = (v: Record<string, unknown>): string => JSON.stringify(v);
   const undo = phase === 'REVERT' || phase === 'EXPIRE';
   switch (c.type) {
     case 'ADMISSION_TARGET': {
@@ -190,24 +206,8 @@ export function controlDeliveriesOf(c: Pick<Command, 'type' | 'params'>, phase: 
     }
     case 'AUTOMATION_STOP':
       return [{ service: 'admission-ctrl', scope: CONTROL_SCOPE_PLATFORM, kind, desiredStateJson: json({ stopped: !undo }) }];
-    case 'DEGRADED_MODE': {
-      if (kind === 'CONTROL_KIND_ENTRY_PAUSE_RELEASE') {
-        if (phase !== 'APPLY') return invalid('not-revertible');
-        const actor = times.actorAccountId;
-        if (actor === undefined || actor === '') return invalid('actor');
-        return entryReleaseStates([c.params.pg as PgName], actor);
-      }
-      if (kind === 'CONTROL_KIND_STATE_DEGRADED') {
-        if (phase !== 'APPLY' && phase !== 'REVERT') return invalid('not-control');
-        const desiredStateJson = json({ stateDegraded: phase === 'APPLY' });
-        return scopes.map((scope) => ({ service: 'queue-svc', scope, kind, desiredStateJson }));
-      }
-      if (phase === 'REVERT') return pgSwitchOffStates(scopes);
-      if (phase !== 'APPLY') return invalid('not-control');
-      const toPg = typeof c.params.toPg === 'string' ? (c.params.toPg as PgName) : undefined;
-      if (!times.pgRoutes) return invalid('pgRoutes');
-      return pgSwitchDesiredStates(scopes, toPg, times.pgRoutes) ?? invalid('pgRoutes');
-    }
+    case 'DEGRADED_MODE':
+      return degradedDeliveriesOf(c.params, kind, scopes, phase, times);
     default:
       return invalid('not-control');
   }

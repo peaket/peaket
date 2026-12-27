@@ -1,11 +1,16 @@
 // 감사 앵커 버킷에서 런북 앵커의 모든 판을 읽는다(ADR-0535). 권한은 읽기뿐이다:
 // s3:ListBucketVersions(접두사 runbook/v1/), s3:GetObjectVersion, s3:GetObjectRetention, 버킷 키의 kms:Decrypt.
-import { GetObjectCommand, HeadObjectCommand, ListObjectVersionsCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, ListObjectVersionsCommand, S3Client, type DeleteMarkerEntry, type ObjectVersion } from '@aws-sdk/client-s3';
 import { RUNBOOK_ANCHOR_PREFIX, type AnchorObject, type AnchorVersion } from '../domain/anchor.js';
 import type { RunbookAnchorSource } from '../domain/ports.js';
 
 /** 앵커 한 객체의 크기 상한. 넘으면 읽지 않는다(묶음 하나는 몇 KB다) */
 const MAX_OBJECT_BYTES = 1_000_000;
+
+function anchorVersionOf(v: ObjectVersion | DeleteMarkerEntry): AnchorVersion {
+  if (!v.Key || !v.VersionId || !v.LastModified) throw new Error('버킷 목록에 이름·판·시각이 없는 줄이 있다');
+  return { objectKey: v.Key, versionId: v.VersionId, storedAtMs: v.LastModified.getTime() };
+}
 
 export class S3RunbookAnchorSource implements RunbookAnchorSource {
   readonly #client: Pick<S3Client, 'send'>;
@@ -30,12 +35,8 @@ export class S3RunbookAnchorSource implements RunbookAnchorSource {
     let marker: { KeyMarker?: string; VersionIdMarker?: string } | undefined = {};
     while (marker) {
       const page: Awaited<ReturnType<typeof this.list>> = await this.list(marker);
-      for (const [from, to] of [[page.Versions, versions], [page.DeleteMarkers, deleteMarkers]] as const) {
-        for (const v of from ?? []) {
-          if (!v.Key || !v.VersionId || !v.LastModified) throw new Error('버킷 목록에 이름·판·시각이 없는 줄이 있다');
-          to.push({ objectKey: v.Key, versionId: v.VersionId, storedAtMs: v.LastModified.getTime() });
-        }
-      }
+      for (const v of page.Versions ?? []) versions.push(anchorVersionOf(v));
+      for (const v of page.DeleteMarkers ?? []) deleteMarkers.push(anchorVersionOf(v));
       if (page.IsTruncated && !page.NextKeyMarker) throw new Error('버킷 목록의 다음 쪽 표시가 없다');
       marker = page.IsTruncated ? { KeyMarker: page.NextKeyMarker, VersionIdMarker: page.NextVersionIdMarker } : undefined;
     }

@@ -101,6 +101,15 @@ function summaryView(n: ComplianceNoticeRecord): ComplianceNoticeView {
   return { view: 'SUMMARY', noticeId: n.noticeId, requester: n.requester, agencyName: n.agencyName, dueAt: new Date(n.dueAtMs).toISOString(), status: n.status };
 }
 
+/** 등록 답(201). 멱등 재생도 같은 모양이다 */
+const createdReplyOf = (n: ComplianceNoticeRecord): { noticeId: string; dueAt: string } => ({ noticeId: n.noticeId, dueAt: new Date(n.dueAtMs).toISOString() });
+
+/** 같은 키로 이미 등록한 통보의 답. 본문이 다르면 422다 */
+function replayedReplyOf(stored: ComplianceNoticeRecord, requestHash: string): { noticeId: string; dueAt: string } {
+  if (stored.requestHash !== requestHash) throw reusedKey();
+  return createdReplyOf(stored);
+}
+
 export class ComplianceNotices {
   constructor(private readonly d: ComplianceNoticesDeps) {}
 
@@ -112,10 +121,7 @@ export class ComplianceNotices {
     const now = this.d.clock.now();
     const existing = await this.d.store.findByIdempotency(actor.accountId, rawKey);
     const requestHash = hashOf(input);
-    if (existing) {
-      if (existing.requestHash !== requestHash) throw reusedKey();
-      return { noticeId: existing.noticeId, dueAt: new Date(existing.dueAtMs).toISOString() };
-    }
+    if (existing) return replayedReplyOf(existing, requestHash);
     let summary: string;
     try {
       summary = normalizeSummary(input.summary);
@@ -141,25 +147,27 @@ export class ComplianceNotices {
     };
     const audit: ComplianceAuditInput = { action: 'NOTICE_CREATED', noticeId: notice.noticeId, actorId: actor.accountId, role: actor.role, atMs: now };
     try {
-      // 운영은 통보 행과 감사를 한 트랜잭션에 쓴다. 메모리 시험은 감사를 먼저 써 실패 때 통보가 남지 않게 한다
-      if (this.d.store.insertNoticeWithAudit) await this.d.store.insertNoticeWithAudit(notice, audit);
-      else {
-        await this.#auditOr503(audit);
-        await this.d.store.insertNotice(notice);
-      }
+      await this.#insertWithAudit(notice, audit);
     } catch (e) {
       if (e instanceof ComplianceAuditUnavailable) throw auditUnavailable();
       // 확인과 넣기 사이에 같은 키의 다른 요청이 먼저 커밋했다: 그 통보를 같은 201로 돌려준다
       if (isUniqueViolation(e)) {
         const again = await this.d.store.findByIdempotency(actor.accountId, rawKey);
-        if (again) {
-          if (again.requestHash !== requestHash) throw reusedKey();
-          return { noticeId: again.noticeId, dueAt: new Date(again.dueAtMs).toISOString() };
-        }
+        if (again) return replayedReplyOf(again, requestHash);
       }
       throw e;
     }
-    return { noticeId: notice.noticeId, dueAt: new Date(notice.dueAtMs).toISOString() };
+    return createdReplyOf(notice);
+  }
+
+  /** 운영은 통보 행과 감사를 한 트랜잭션에 쓴다. 메모리 시험은 감사를 먼저 써 실패 때 통보가 남지 않게 한다 */
+  async #insertWithAudit(notice: ComplianceNoticeRecord, audit: ComplianceAuditInput): Promise<void> {
+    if (this.d.store.insertNoticeWithAudit) {
+      await this.d.store.insertNoticeWithAudit(notice, audit);
+      return;
+    }
+    await this.#auditOr503(audit);
+    await this.d.store.insertNotice(notice);
   }
 
   /** 감사를 먼저 남겨 실패하면 통보 상태를 바꾸지 않는다(메모리·시험 조립) */

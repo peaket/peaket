@@ -27,6 +27,7 @@ import type {
   ApprovalLifecycleTargets,
   ApprovalNotifier,
   ApprovalRefundBasis,
+  ApprovalTargetBasis,
   ReclaimAppealCases,
   ReclaimNoticeSender,
 } from '../domain/lifecycle-ports.js';
@@ -81,6 +82,18 @@ const unavailable = async (): Promise<never> => {
 };
 const auditRecord = (recordType: string, recordId: string, payload: Record<string, unknown>, nowMs: number): AuditRecord => ({ recordType, recordId, payload, nowMs });
 const open = (r: ApprovalLifecycleRecord): boolean => r.status === 'PENDING_APPROVAL' || r.status === 'ESCALATED' || r.status === 'FAILED';
+/** 재량 면제가 3인 승인으로 올라가는 금액(원, 이 값을 넘으면)과 지난 요청을 세는 기간 */
+const WAIVER_THREE_PERSON_OVER_WON = 300_000;
+const WAIVER_HISTORY_MS = 90 * 86_400_000;
+/** 바퀴(tick)가 대신 실행할 때의 행위자: 요청자 계정에 시스템 역할 */
+const systemActorOf = (r: ApprovalLifecycleRecord): OpsActor => ({ accountId: r.requesterId, sessionId: 'system', role: 'system' });
+/** 상위 알림 경보. 여는 쪽과 맞추는 쪽이 같은 중복 열쇠를 쓴다 */
+const escalationAlertOf = (r: ApprovalLifecycleRecord) => ({
+  approvalId: r.approvalId,
+  kind: 'APPROVAL_ESCALATED' as const,
+  dedupeKey: `approval-escalated:${r.approvalId}`,
+  recipient: { kind: 'ROLE' as const, role: 'commander' as const },
+});
 const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** PostgreSQL 오류 칸(드라이버 오류 또는 그것을 cause로 감싼 오류) */
 const pgField = (e: unknown, k: 'code' | 'constraint'): unknown => {
@@ -92,6 +105,23 @@ const pgField = (e: unknown, k: 'code' | 'constraint'): unknown => {
  * 다른 제약의 23505와 그 밖 오류는 충돌로 보지 않는다(다른 오류를 숨기지 않는다). 메모리 저장소도 같은 모양으로 던진다
  */
 const isApprovalIdConflict = (e: unknown): boolean => pgField(e, 'code') === '23505' && pgField(e, 'constraint') === 'approval_request_pkey';
+
+/** 요청 값·종류·역할·증빙을 차례대로 확인하고 승인 종류를 돌려준다(앞선 확인의 오류가 먼저 나간다) */
+function assertRequestable(input: LifecycleRequestInput, actor: OpsActor, options: LifecycleRequestOptions): LifecycleKind {
+  if (options.approvalId !== undefined && !LOWER_UUID.test(options.approvalId)) throw new Error('승인 ID는 소문자 UUID여야 한다');
+  if (!isLifecycleKind(input.kind)) throw new ApprovalLifecycleProblem('approval-kind-not-allowed', 422, '이 경로로 만들 수 없는 승인 종류입니다');
+  const kind = input.kind as LifecycleKind;
+  if (input.relatedOrderIds !== undefined && kind !== 'DISCRETIONARY_WAIVER') throw new ApprovalLifecycleProblem('invalid-body', 400, '여러 주문은 재량 면제에만 쓸 수 있습니다');
+  if (!canRequestKind(kind, actor.role, options.origin)) throw new ApprovalLifecycleProblem('approval-role-required', 403, '이 종류를 요청할 역할이 아닙니다');
+  if (kind === 'MINOR_CONTRACT_CANCEL' && !isEvidenceChecked(input.evidenceChecked)) throw new ApprovalLifecycleProblem('approval-evidence-required', 422, '증빙 확인 사실이 필요합니다');
+  return kind;
+}
+
+/** 기한은 대상이 준 기한, 없으면 5영업일 [가정]. 양도 회수는 입장 시작 전까지로 앞당긴다 */
+function dueMsOf(kind: LifecycleKind, basis: ApprovalTargetBasis, nowMs: number): number {
+  const dueMs = basis.dueAtMs ?? addBusinessDaysKst(nowMs, 5);
+  return kind === 'TRANSFER_RECLAIM' && basis.entryStartsAtMs !== undefined ? Math.min(dueMs, basis.entryStartsAtMs) : dueMs;
+}
 
 export class ApprovalLifecycle {
   constructor(private d: ApprovalLifecycleDeps) {}
@@ -123,30 +153,15 @@ export class ApprovalLifecycle {
   async request(input: LifecycleRequestInput, actor: OpsActor, options: LifecycleRequestOptions = {}): Promise<ApprovalLifecycleView> {
     return guard(async () => {
       this.d.store.resetForClock?.(this.d.clock.now());
-      if (options.approvalId !== undefined && !LOWER_UUID.test(options.approvalId)) throw new Error('승인 ID는 소문자 UUID여야 한다');
-      if (!isLifecycleKind(input.kind)) throw new ApprovalLifecycleProblem('approval-kind-not-allowed', 422, '이 경로로 만들 수 없는 승인 종류입니다');
-      const kind = input.kind as LifecycleKind;
-      if (input.relatedOrderIds !== undefined && kind !== 'DISCRETIONARY_WAIVER') throw new ApprovalLifecycleProblem('invalid-body', 400, '여러 주문은 재량 면제에만 쓸 수 있습니다');
-      if (!canRequestKind(kind, actor.role, options.origin)) throw new ApprovalLifecycleProblem('approval-role-required', 403, '이 종류를 요청할 역할이 아닙니다');
-      if (kind === 'MINOR_CONTRACT_CANCEL' && !isEvidenceChecked(input.evidenceChecked)) throw new ApprovalLifecycleProblem('approval-evidence-required', 422, '증빙 확인 사실이 필요합니다');
+      const kind = assertRequestable(input, actor, options);
       const basis = this.d.targets ? await this.d.targets.basis(kind, input.targetRef, input.relatedOrderIds) : await unavailable();
       if (!basis) throw notFound();
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       const relatedOrderIds = [...new Set(input.relatedOrderIds ?? [])];
       const orderCount = new Set([input.targetRef, ...relatedOrderIds]).size;
-      let requiredApprovals: 2 | 3 = 2;
-      // 재량 면제는 금액이 30만원을 넘거나, 주문이 둘 이상이거나, 90일 안에 반려·철회·만료되지 않은 요청 이력이 있으면 요청자를 더해 3인 승인으로 올린다(남용을 막는 상한)
-      if (kind === 'DISCRETIONARY_WAIVER') {
-        const prior = basis.targetAccountId ? await this.d.store.list({ kind: 'DISCRETIONARY_WAIVER', targetAccountId: basis.targetAccountId, limit: 1000 }) : [];
-        const since = nowMs - 90 * 86_400_000;
-        const counted = prior.filter((r) => !['REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(r.status) && r.createdAt.getTime() > since);
-        if (input.amount > 300_000 || orderCount >= 2 || counted.length > 0) requiredApprovals = 3;
-      }
+      const requiredApprovals = kind === 'DISCRETIONARY_WAIVER' ? await this.#waiverApprovals(input.amount, orderCount, basis.targetAccountId, nowMs) : 2;
       const approverRoles = approverRolesOf(kind, requiredApprovals);
-      // 기한은 대상이 준 기한, 없으면 5영업일 [가정]. 양도 회수는 입장 시작 전까지로 앞당긴다
-      let dueMs = basis.dueAtMs ?? addBusinessDaysKst(nowMs, 5);
-      if (kind === 'TRANSFER_RECLAIM' && basis.entryStartsAtMs !== undefined) dueMs = Math.min(dueMs, basis.entryStartsAtMs);
       const record: ApprovalLifecycleRecord = {
         approvalId: options.approvalId ?? uuidv7(this.d.clock),
         kind,
@@ -166,7 +181,7 @@ export class ApprovalLifecycle {
         requiredApprovals,
         status: 'PENDING_APPROVAL',
         closeReason: null,
-        dueAt: new Date(dueMs),
+        dueAt: new Date(dueMsOf(kind, basis, nowMs)),
         // 양도 회수는 소명 기한(1일) 전에 승인할 수 없다(reclaim-appeal-window)
         appealNotBefore: kind === 'TRANSFER_RECLAIM' ? new Date(nowMs + 86_400_000) : null,
         entryStartsAt: basis.entryStartsAtMs !== undefined ? new Date(basis.entryStartsAtMs) : null,
@@ -185,6 +200,14 @@ export class ApprovalLifecycle {
       await this.#tellHolder(record);
       return lifecycleView((await this.d.store.find(record.approvalId)) ?? record, actor);
     });
+  }
+
+  /** 재량 면제는 금액이 30만원을 넘거나, 주문이 둘 이상이거나, 90일 안에 반려·철회·만료되지 않은 요청 이력이 있으면 요청자를 더해 3인 승인으로 올린다(남용을 막는 상한) */
+  async #waiverApprovals(amount: number, orderCount: number, targetAccountId: string | null, nowMs: number): Promise<2 | 3> {
+    const prior = targetAccountId ? await this.d.store.list({ kind: 'DISCRETIONARY_WAIVER', targetAccountId, limit: 1000 }) : [];
+    const since = nowMs - WAIVER_HISTORY_MS;
+    const hasRecentRequest = prior.some((r) => !['REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(r.status) && r.createdAt.getTime() > since);
+    return amount > WAIVER_THREE_PERSON_OVER_WON || orderCount >= 2 || hasRecentRequest ? 3 : 2;
   }
 
   async get(approvalId: string, actor: OpsActor): Promise<ApprovalLifecycleView> {
@@ -315,66 +338,65 @@ export class ApprovalLifecycle {
   async #tickInner(): Promise<{ escalated: number; expired: number; failed: number }> {
     const nowMs = this.d.clock.now();
     this.d.store.resetForClock?.(nowMs);
-    let escalated = 0;
-    let expired = 0;
-    let failed = 0;
+    const tally = { escalated: 0, expired: 0, failed: 0 };
     const rows = await this.d.store.list({ status: ['PENDING_APPROVAL', 'ESCALATED', 'EXECUTING'], limit: 10_000 });
     for (const r of rows) {
-      if (r.status === 'EXECUTING') {
-        try {
-          await this.#runExecution(r, { accountId: r.requesterId, sessionId: 'system', role: 'system' }, nowMs);
-        } catch {
-          failed += 1;
-        }
-        continue;
-      }
-      if (!open(r)) continue;
-      if (r.approvals.length >= r.approverRoles.length) {
-        try {
-          await this.#execute({ ...r, status: 'EXECUTING', updatedAt: new Date(nowMs), version: r.version + 1 }, { accountId: r.requesterId, sessionId: 'system', role: 'system' }, nowMs);
-        } catch {
-          failed += 1;
-        }
-        continue;
-      }
-      if (await this.#targetChanged(r, nowMs)) {
-        if (await this.#expire(r, 'TARGET_CHANGED', nowMs)) expired += 1;
-        continue;
-      }
-      if (nowMs >= r.dueAt.getTime()) {
-        if (await this.#expire(r, 'DEADLINE_PASSED', nowMs)) expired += 1;
-        continue;
-      }
-      if (r.status === 'PENDING_APPROVAL' && r.escalatedAt === null && nowMs >= addBusinessDaysKst(r.createdAt.getTime(), 1)) {
-        const next: ApprovalLifecycleRecord = { ...r, status: 'ESCALATED', escalatedAt: new Date(nowMs), updatedAt: new Date(nowMs), version: r.version + 1 };
-        if (await this.#save(next, 'APPROVAL_ESCALATED', { kind: r.kind, targetRef: r.targetRef, status: next.status }, nowMs)) {
-          escalated += 1;
-          try {
-            await this.d.alerts?.open({
-              approvalId: r.approvalId,
-              kind: 'APPROVAL_ESCALATED',
-              dedupeKey: `approval-escalated:${r.approvalId}`,
-              recipient: { kind: 'ROLE', role: 'commander' },
-            });
-          } catch {
-            // 경보 실패는 승인 상태를 되돌리지 않는다
-          }
-        }
-      }
+      const outcome = await this.#tickOne(r, nowMs);
+      if (outcome) tally[outcome] += 1;
     }
     if (this.d.payoutExpiry) {
       try {
         const out = await this.d.payoutExpiry.expireDue(nowMs, { ...(this.d.notifier ? { notifier: this.d.notifier } : {}), ...(this.d.alerts ? { alerts: this.d.alerts } : {}) });
-        expired += out.expired;
-        failed += out.failed;
+        tally.expired += out.expired;
+        tally.failed += out.failed;
       } catch {
         // 지급 만료 작업 실패는 승인 수명주기 tick을 멈추지 않는다. 실패 수로 세어 approval-tick-failed 로그에 남긴다
-        failed += 1;
+        tally.failed += 1;
       }
     }
     await this.#syncEscalationAlerts();
-    failed += (await this.#reclaim?.sweep()) ?? 0;
-    return { escalated, expired, failed };
+    tally.failed += (await this.#reclaim?.sweep()) ?? 0;
+    return tally;
+  }
+
+  /**
+   * 업무 하나를 본다: 고착 실행 복구 → 표가 다 찬 업무 실행 → 대상 바뀜·기한 만료 → 1영업일 상위 알림.
+   * 셀 일이 있었으면 그 칸 이름, 없으면 undefined. 실행 실패만 잡아 세고 만료·상위 알림의 저장 오류는 바퀴 밖으로 나간다
+   */
+  async #tickOne(r: ApprovalLifecycleRecord, nowMs: number): Promise<'escalated' | 'expired' | 'failed' | undefined> {
+    if (r.status === 'EXECUTING') {
+      try {
+        await this.#runExecution(r, systemActorOf(r), nowMs);
+        return undefined;
+      } catch {
+        return 'failed';
+      }
+    }
+    if (!open(r)) return undefined;
+    if (r.approvals.length >= r.approverRoles.length) {
+      try {
+        await this.#execute({ ...r, status: 'EXECUTING', updatedAt: new Date(nowMs), version: r.version + 1 }, systemActorOf(r), nowMs);
+        return undefined;
+      } catch {
+        return 'failed';
+      }
+    }
+    if (await this.#targetChanged(r, nowMs)) return (await this.#expire(r, 'TARGET_CHANGED', nowMs)) ? 'expired' : undefined;
+    if (nowMs >= r.dueAt.getTime()) return (await this.#expire(r, 'DEADLINE_PASSED', nowMs)) ? 'expired' : undefined;
+    const escalationDue = r.status === 'PENDING_APPROVAL' && r.escalatedAt === null && nowMs >= addBusinessDaysKst(r.createdAt.getTime(), 1);
+    return escalationDue && (await this.#escalate(r, nowMs)) ? 'escalated' : undefined;
+  }
+
+  /** 상위 알림으로 바꾸고 경보를 연다. 다른 쪽이 먼저 바꿨으면 거짓이다 */
+  async #escalate(r: ApprovalLifecycleRecord, nowMs: number): Promise<boolean> {
+    const next: ApprovalLifecycleRecord = { ...r, status: 'ESCALATED', escalatedAt: new Date(nowMs), updatedAt: new Date(nowMs), version: r.version + 1 };
+    if (!(await this.#save(next, 'APPROVAL_ESCALATED', { kind: r.kind, targetRef: r.targetRef, status: next.status }, nowMs))) return false;
+    try {
+      await this.d.alerts?.open(escalationAlertOf(r));
+    } catch {
+      // 경보 실패는 승인 상태를 되돌리지 않는다
+    }
+    return true;
   }
 
   /** 바퀴 끝에 상위 알림 시각이 있고 아직 승인을 기다리는 업무의 목록으로 경보를 맞춘다. 읽지 못하면 부르지 않는다 */
@@ -382,14 +404,7 @@ export class ApprovalLifecycle {
     if (!this.d.alerts?.sync) return;
     try {
       const waiting = await this.d.store.list({ status: ['PENDING_APPROVAL', 'ESCALATED'], limit: 10_000 });
-      const wanted = waiting
-        .filter((r) => r.escalatedAt !== null)
-        .map((r) => ({
-          approvalId: r.approvalId,
-          kind: 'APPROVAL_ESCALATED' as const,
-          dedupeKey: `approval-escalated:${r.approvalId}`,
-          recipient: { kind: 'ROLE' as const, role: 'commander' as const },
-        }));
+      const wanted = waiting.filter((r) => r.escalatedAt !== null).map(escalationAlertOf);
       await this.d.alerts.sync('APPROVAL_ESCALATED', wanted);
     } catch {
       // 경보를 맞추지 못하면 다음 바퀴가 다시 한다(상태·감사는 이미 저장됐다)

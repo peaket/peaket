@@ -338,6 +338,14 @@ interface CommonWiring {
   };
 }
 
+type DatabaseWiring = { database: Database; partnerDatabase?: Database } & CommonWiring;
+
+/** 승인 업무가 함께 쓰는 재인증 검증기. 승인 조립이 먼저이고, 없으면 지급 조립의 것이다 */
+const sharedReauthOf = (o: CommonWiring) => o.approvals?.reauth ?? o.payouts?.reauth;
+
+/** 조립의 시계: 시험이 고정한 시각(nowMs)이 먼저다 */
+const clockOf = (o: CommonWiring) => (): number => o.nowMs ?? Date.now();
+
 /** 시연 데이터(데모 환경) 표시. 명시한 값이 없으면 PEAKET_ENV=demo일 때만 켠다(스테이징·운영은 꺼진다) */
 function complianceDemoModeOf(o: CommonWiring): boolean {
   return o.compliance?.demoMode ?? process.env.PEAKET_ENV?.trim() === 'demo';
@@ -406,7 +414,7 @@ function casesModule(o: CommonWiring, kit: CsCaseKit, background: { csCaseDeadli
  * 재인증은 승인·지급과 같은 검증기(act OPS_COMMAND)를 쓰고, 503일 때 남기는 CS 건은 기존 cases 저장소를 쓴다.
  */
 function notificationDeliveriesModule(o: CommonWiring, cases: CsCaseKit, chain: AuditChain & AuditChainReader): DynamicModule {
-  const reauth = o.notificationDeliveries?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth;
+  const reauth = o.notificationDeliveries?.reauth ?? sharedReauthOf(o);
   return NotificationDeliveriesModule.register({
     ...(o.notificationDeliveries?.core ? { core: o.notificationDeliveries.core } : {}),
     ...(reauth ? { reauth } : {}),
@@ -465,7 +473,7 @@ function restrictionWiringOf(
   // 보낼 사본 지표(PromRestrictionDispatchSignals)가 실행 지표 ops_restriction_executions_total도 낸다(ADR-0422 결정 1)
   const signals = inv.restrictionDispatchSignals as Partial<import('./modules/investigations/index.js').RestrictionExecutionSignals> | undefined;
   const executionSignals = typeof signals?.execution === 'function' ? (signals as import('./modules/investigations/index.js').RestrictionExecutionSignals) : undefined;
-  const reauth = o.approvals?.reauth ?? o.payouts?.reauth;
+  const reauth = sharedReauthOf(o);
   const calendar = inv.calendar ?? o.calendar;
   const abuse =
     rows && inv.fraudRestrictions
@@ -515,6 +523,7 @@ function fraudActionsOf(
   const inv = o.investigations as (InvestigationsModuleDeps & Record<string, any>) | undefined;
   if (!inv) return undefined;
   const { rows: restrictionRows, restrictionDispatch, executionSignals, abuse } = restriction;
+  const reauth = sharedReauthOf(o);
   return new FraudActions({
     store: inv.store,
     approvals,
@@ -536,7 +545,7 @@ function fraudActionsOf(
     ...(inv.fraudCompensation ? { compensation: inv.fraudCompensation } : {}),
     ...(inv.fraudApproverIdentity ? { approverIdentity: inv.fraudApproverIdentity } : {}),
     ...(inv.fraudApproverDirectory ? { approverDirectory: inv.fraudApproverDirectory } : {}),
-    ...(o.approvals?.reauth ?? o.payouts?.reauth ? { reauth: o.approvals?.reauth ?? o.payouts?.reauth } : {}),
+    ...(reauth ? { reauth } : {}),
     ...(inv.calendar ? { calendar: inv.calendar } : {}),
     ...(extras.failureCases ? { failureCases: extras.failureCases } : {}),
     ...(executionSignals ? { executionSignals } : {}),
@@ -600,7 +609,8 @@ function reportsAndDecisionsModules(o: CommonWiring, decisions: DecisionStore): 
 }
 
 /** SCR-027 파트너 리포트: gold 원천은 환경 값, 소속은 회차 취소의 core 판매 설정, 사건은 조사 저장소를 기본으로 쓴다 */
-function partnerReportsModule(o: CommonWiring): DynamicModule {  const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
+function partnerReportsModule(o: CommonWiring): DynamicModule {
+  const source = o.partnerReports?.source ?? partnerReportsSourceFromEnv(process.env).source;
   const owners = o.partnerReports?.owners ?? o.eventCancellations?.owners;
   const cases = o.partnerReports?.cases ?? (o.investigations ? closedCasesOf(o.investigations.store) : undefined);
   return PartnerReportsModule.register({
@@ -611,255 +621,268 @@ function partnerReportsModule(o: CommonWiring): DynamicModule {  const source = 
   });
 }
 
+/** 법정 조치 모듈(F-07-11)의 의존 가운데 DB·메모리 조립이 같은 것. 저장소만 부르는 쪽이 고른다 */
+function complianceDepsOf(o: CommonWiring, chain: AuditChain & AuditChainReader, dataAccess: AdminDataAccessStore, alerts: OpsAlertStore) {
+  const reauth = o.compliance?.reauth ?? sharedReauthOf(o);
+  return {
+    ...(o.compliance?.core ? { core: o.compliance.core } : {}),
+    audit: o.compliance?.audit ?? new AuditCompliance(chain),
+    ...(o.compliance?.records ? { records: o.compliance.records } : {}),
+    ...(reauth ? { reauth: reauth as unknown as ComplianceReauth } : {}),
+    ...(o.compliance?.documentBlobs ? { documentBlobs: o.compliance.documentBlobs } : {}),
+    ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
+    ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
+    ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
+    ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
+    ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
+    dataAccess,
+    alerts: new RecordOpsAlert(alerts, clockOf(o)),
+  };
+}
+
+/** 파트너 긴급 공지의 의존 가운데 DB·메모리 조립이 같은 것. 회차 확인은 넘긴 것이 먼저이고, 없으면 회차 취소의 core 판매 설정을 쓴다 */
+function partnerNoticeDepsOf(o: CommonWiring, chain: AuditChain) {
+  const events = o.partnerNotices?.events ?? o.eventCancellations?.owners;
+  return {
+    ...partnerNoticeDelivery(o),
+    audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
+    ...(events ? { events } : {}),
+  };
+}
+
+/** 부정 예매 조사 모듈(F-04-12). 조사 조립과 관리 계정이 모두 있을 때만 연다 */
+function investigationsModules(
+  o: CommonWiring,
+  chain: AuditChain & AuditChainReader,
+  fraudActions: FraudActions | undefined,
+  evidenceServices: { evidence: EvidenceBundles; posts: ExternalPosts } | undefined,
+): DynamicModule[] {
+  if (!o.investigations || !o.adminAccounts) return [];
+  return [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })];
+}
+
+/** DB 조립: 저장소는 모두 관제 풀이고, 파트너 회차 취소만 파트너 풀이다. 배경 작업은 background로 켜고 끈다 */
+function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['imports']> {
+  const chain = input.auditChain ?? new DrizzleAuditChain(input.database);
+  const dataAccess = new DrizzleAdminDataAccessStore(input.database);
+  const o = withInvestigationLedger(input, dataAccess);
+  const now = clockOf(o);
+  const checkpoints = new AuditCheckpointService(new DrizzleAuditCheckpointStore(o.database), chain, now);
+  const store = new DrizzleCommandStore(o.database);
+  const cancellations = new DrizzleEventCancellationStore(o.database);
+  const alerts = new DrizzleOpsAlertStore(o.database);
+  const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts, chain);
+  const evidenceServices = evidenceServicesOf(o, chain);
+  const restriction = restrictionWiringOf(o, cases, { rows: new DrizzleFraudRestrictions(o.database), dispatch: true, abuseApprovals: new DrizzleBookingRestrictionApprovals(o.database), alerts, audit: chain });
+  const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), restriction, evidenceServices, cases.store, { failureCases: cases.approvalFailures });
+  const background = o.background === false ? undefined : (o.background ?? {});
+  // 명령 7은 공지 템플릿 저장소에서 승인된 판을 찾는다(F-03-5 OPS-410, ADR-0424 결정 5). 같은 DB의 notice_template를 읽는다
+  const bannerTemplates = new StoreLobbyBannerTemplates(new DrizzleNoticeTemplateStore(o.database));
+  return [
+    databaseModule(o.database),
+    CommandsModule.register(store, o.executor, checkpoints, o.onCommandEvent, new StoreCancelledEventGuard(cancellations), o.adminAccounts?.reauth ?? sharedReauthOf(o), {
+      ...(o.commandExtras ?? {}),
+      postReviews: postReviewWiring(o, alerts),
+      maintenance: { enabled: background !== undefined, ...(background?.maintenanceMs !== undefined ? { intervalMs: background.maintenanceMs } : {}) },
+      bannerTemplates,
+    }),
+    AuditModule.register(checkpoints, {
+      intake: new DrizzleAuditIntakeStore(o.database),
+      ...(o.auditSignals ? { signals: o.auditSignals } : {}),
+      background: {
+        database: o.database,
+        alerts,
+        ...(o.auditMac?.key ? { key: o.auditMac.key } : {}),
+        ...(o.auditMac?.anchors ? { anchors: o.auditMac.anchors } : {}),
+        ...(o.auditMac?.env ? { env: o.auditMac.env } : {}),
+        enabled: background !== undefined,
+        ...(background?.audit ? { options: background.audit } : {}),
+      },
+    }),
+    LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
+    casesModule(o, cases, background, background),
+    notificationDeliveriesModule(o, cases, chain),
+    AlertsModule.register(alerts, new DrizzleAlertHygieneSource(o.database)),
+    StatisticsLogModule.register(
+      o.statisticsLog?.store ?? new DrizzleStatisticsLogStore(o.database),
+      o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',
+    ),
+    ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
+    ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
+    PayoutsModule.register(
+      o.payouts
+        ? { storage: 'database', database: o.database, ...o.payouts, audit: chain, failureCases: cases.approvalFailures }
+        : { storage: 'memory', deps: { audit: chain, failureCases: cases.approvalFailures } },
+    ),
+    ApprovalsModule.register({
+      storage: 'database',
+      database: o.database,
+      audit: chain,
+      reader: chain,
+      ...(o.approvals ?? {}),
+      ...(o.adminAccounts ? { admin: o.adminAccounts } : {}),
+      reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier(),
+      failureCases: cases.approvalFailures,
+      reclaimCases: cases.reclaimAppeals,
+      ...(fraudActions ? { fraud: fraudActions } : {}),
+      ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
+    }),
+    BotReviewModule.register({ database: o.database, ...(o.botReview ?? {}) }),
+    ...investigationsModules(o, chain, fraudActions, evidenceServices),
+    ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
+    ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
+    fanLookupModule(o, dataAccess),
+    RetentionHoldsModule.register({
+      store: new DrizzleRetentionHoldStore(o.database),
+      targets: new RoutedRetentionTargets(new DrizzleLegalRecordTargets(o.database, now), o.retentionTargets ?? new UnavailableRetentionTargets()),
+      access: dataAccess,
+      alerts: new RecordOpsAlert(alerts, now),
+      reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier(),
+    }),
+    partnerReportsModule(o),
+    ...reportsAndDecisionsModules(o, new DrizzleDecisionStore(o.database)),
+    DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
+    AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
+    EventCancellationsModule.register(
+      eventCancellationDeps(
+        o,
+        cancellations,
+        {
+          suspension: new DrizzleSaleSuspensionLookup(o.database),
+          cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }),
+          // 파트너 경로는 파트너 풀과 세션 테넌트로만 접속한다(행 보안, authz-matrix §5.3 'ops-svc 구현')
+          partnerStore: new DrizzlePartnerEventCancellationStore(o.partnerDatabase ?? o.database),
+        },
+        chain,
+      ),
+    ),
+    ComplianceModule.register({
+      storage: 'database',
+      database: o.database,
+      ...complianceDepsOf(o, chain, dataAccess, alerts),
+    }),
+    NoticeTemplatesModule.register({
+      storage: 'database',
+      database: o.database,
+      audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
+      reauth: o.noticeTemplates?.reauth ?? sharedReauthOf(o) ?? new UnavailableApprovalVerifier(),
+      provider: notificationTemplateProviderFromEnv(process.env, o.noticeTemplates ?? {}),
+      alerts,
+      ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
+      // 지금 명령 7로 걸린 템플릿 고치기는 409다(ADR-0424 결정 4). 넘긴 판정이 먼저다
+      usage: o.noticeTemplates?.usage ?? new CommandLedgerNoticeUsage(store),
+    }),
+    PartnerNoticesModule.register({
+      storage: 'database',
+      database: o.database,
+      ...partnerNoticeDepsOf(o, chain),
+    }),
+    HomeLayoutModule.register({
+      storage: 'database',
+      database: o.database,
+      audit: o.homeLayout?.audit ?? new AuditHomeLayout(chain),
+      ...homeLayoutWiringFromEnv(process.env, o.homeLayout ?? {}),
+    }),
+  ];
+}
+
+/** 메모리 조립. 저장소끼리 같은 감사 체인을 나눠 쓴다 */
+function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports']> {
+  const chain = input.auditChain ?? new MemoryAuditChain();
+  const dataAccess = new MemoryAdminDataAccessStore(chain);
+  const o = withInvestigationLedger(input, dataAccess);
+  const now = clockOf(o);
+  const checkpoints = new AuditCheckpointService(o.auditCheckpoints ?? new MemoryAuditCheckpointStore(), chain, now);
+  const store = new MemoryCommandStore(chain);
+  const cancellations = new MemoryEventCancellationStore(chain);
+  const memoryAlerts = new MemoryOpsAlertStore();
+  const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
+  const evidenceServices = evidenceServicesOf(o, chain);
+  // 메모리 조립은 보낼 사본 작업 워커 없이 행 저장소만 두고 직접 부른다(ADR-0422 결정 1)
+  const memoryNow = (o.investigations as { now?: () => number } | undefined)?.now ?? now;
+  const memoryRows = (o.investigations as { fraudRestrictions?: unknown } | undefined)?.fraudRestrictions ? new MemoryFraudRestrictions(() => memoryNow()) : undefined;
+  const restriction = restrictionWiringOf(o, cases, { ...(memoryRows ? { rows: memoryRows } : {}), dispatch: false, abuseApprovals: new MemoryBookingRestrictionApprovals(), alerts: memoryAlerts, audit: chain });
+  const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), restriction, evidenceServices, cases.store, { failureCases: cases.approvalFailures });
+  // 공지 템플릿 저장소 하나를 템플릿 모듈과 명령 7 승인 템플릿 찾기가 함께 쓴다(F-03-5 OPS-410, ADR-0424 결정 5)
+  const noticeTemplateStore = o.noticeTemplates?.store ?? new MemoryNoticeTemplateStore();
+  return [
+    CommandsModule.register(store, o.executor, checkpoints, o.onCommandEvent, new StoreCancelledEventGuard(cancellations), o.adminAccounts?.reauth ?? sharedReauthOf(o), {
+      ...(o.commandExtras ?? {}),
+      postReviews: postReviewWiring(o, memoryAlerts),
+      bannerTemplates: new StoreLobbyBannerTemplates(noticeTemplateStore),
+    }),
+    AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
+    LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
+    casesModule(o, cases, undefined, o.background === false ? undefined : o.background),
+    notificationDeliveriesModule(o, cases, chain),
+    AlertsModule.register(memoryAlerts),
+    StatisticsLogModule.register(
+      o.statisticsLog?.store ?? new MemoryStatisticsLogStore(),
+      o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',
+    ),
+    ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
+    ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
+    PayoutsModule.register({ storage: 'memory', deps: { ...(o.payouts ?? {}), audit: chain, failureCases: cases.approvalFailures } }),
+    ApprovalsModule.register({
+      storage: 'memory',
+      audit: chain,
+      deps: {
+        ...(o.approvals ?? {}),
+        ...(o.adminAccounts ? { admin: o.adminAccounts } : {}),
+        reader: chain,
+        reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier(),
+        failureCases: cases.approvalFailures,
+        reclaimCases: cases.reclaimAppeals,
+        ...(fraudActions ? { fraud: fraudActions } : {}),
+        ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
+      },
+    }),
+    BotReviewModule.register({ ...(o.botReview ?? {}) }),
+    ...investigationsModules(o, chain, fraudActions, evidenceServices),
+    ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
+    ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
+    fanLookupModule(o, dataAccess),
+    RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, now), reauth: sharedReauthOf(o) ?? new UnavailableApprovalVerifier() }),
+    partnerReportsModule(o),
+    ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
+    DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
+    AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
+    EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }) }, chain)),
+    ComplianceModule.register({
+      storage: 'memory',
+      ...(o.compliance?.store ? { store: o.compliance.store } : {}),
+      ...complianceDepsOf(o, chain, dataAccess, memoryAlerts),
+    }),
+    NoticeTemplatesModule.register({
+      storage: 'memory',
+      store: noticeTemplateStore,
+      audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
+      reauth: o.noticeTemplates?.reauth ?? sharedReauthOf(o) ?? new UnavailableApprovalVerifier(),
+      ...(o.noticeTemplates?.provider ? { provider: o.noticeTemplates.provider } : {}),
+      alerts: memoryAlerts,
+      ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
+      usage: o.noticeTemplates?.usage ?? new CommandLedgerNoticeUsage(store),
+    }),
+    PartnerNoticesModule.register({
+      storage: 'memory',
+      ...(o.partnerNotices?.store ? { store: o.partnerNotices.store } : {}),
+      ...partnerNoticeDepsOf(o, chain),
+    }),
+    HomeLayoutModule.register({
+      storage: 'memory',
+      ...(o.homeLayout?.store ? { store: o.homeLayout.store } : {}),
+      audit: o.homeLayout?.audit ?? new AuditHomeLayout(chain),
+      ...homeLayoutWiringFromEnv(process.env, o.homeLayout ?? {}),
+    }),
+  ];
+}
+
 @Module({})
 export class AppModule {
   /**
    * partnerDatabase: 파트너 회차 취소 경로의 DB 풀(ops_partner 역할, PEAKET_PARTNER_DATABASE_URL, 웨이브 끝 리뷰 S2). 없으면 관제 풀을 함께 쓴다(local·ci·시험)
    */
-  static register(o: ({ database: Database; partnerDatabase?: Database } & CommonWiring) | ({ memory: true } & CommonWiring)): DynamicModule {
-    if ('database' in o) {
-      const chain = o.auditChain ?? new DrizzleAuditChain(o.database);
-      const dataAccess = new DrizzleAdminDataAccessStore(o.database);
-      o = withInvestigationLedger(o, dataAccess);
-      const checkpoints = new AuditCheckpointService(new DrizzleAuditCheckpointStore(o.database), chain, () => o.nowMs ?? Date.now());
-      const store = new DrizzleCommandStore(o.database);
-      const cancellations = new DrizzleEventCancellationStore(o.database);
-      const alerts = new DrizzleOpsAlertStore(o.database);
-      const cases = caseKitOf(o, new DrizzleCsCaseStore(o.database), alerts, chain);
-      const evidenceServices = evidenceServicesOf(o, chain);
-      const restriction = restrictionWiringOf(o, cases, { rows: new DrizzleFraudRestrictions(o.database), dispatch: true, abuseApprovals: new DrizzleBookingRestrictionApprovals(o.database), alerts, audit: chain });
-      const fraudActions = fraudActionsOf(o, new DrizzleFraudApprovalStore(o.database), restriction, evidenceServices, cases.store, { failureCases: cases.approvalFailures });
-      const background = o.background === false ? undefined : (o.background ?? {});
-      // 명령 7은 공지 템플릿 저장소에서 승인된 판을 찾는다(F-03-5 OPS-410, ADR-0424 결정 5). 같은 DB의 notice_template를 읽는다
-      const bannerTemplates = new StoreLobbyBannerTemplates(new DrizzleNoticeTemplateStore(o.database));
-      return {
-        module: AppModule,
-        imports: [
-          databaseModule(o.database),
-          CommandsModule.register(store, o.executor, checkpoints, o.onCommandEvent, new StoreCancelledEventGuard(cancellations), o.adminAccounts?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth, {
-            ...(o.commandExtras ?? {}),
-            postReviews: postReviewWiring(o, alerts),
-            maintenance: { enabled: background !== undefined, ...(background?.maintenanceMs !== undefined ? { intervalMs: background.maintenanceMs } : {}) },
-            bannerTemplates,
-          }),
-          AuditModule.register(checkpoints, {
-            intake: new DrizzleAuditIntakeStore(o.database),
-            ...(o.auditSignals ? { signals: o.auditSignals } : {}),
-            background: {
-              database: o.database,
-              alerts,
-              ...(o.auditMac?.key ? { key: o.auditMac.key } : {}),
-              ...(o.auditMac?.anchors ? { anchors: o.auditMac.anchors } : {}),
-              ...(o.auditMac?.env ? { env: o.auditMac.env } : {}),
-              enabled: background !== undefined,
-              ...(background?.audit ? { options: background.audit } : {}),
-            },
-          }),
-          LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
-          casesModule(o, cases, background, background),
-          notificationDeliveriesModule(o, cases, chain),
-          AlertsModule.register(alerts, new DrizzleAlertHygieneSource(o.database)),
-          StatisticsLogModule.register(
-            o.statisticsLog?.store ?? new DrizzleStatisticsLogStore(o.database),
-            o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',
-          ),
-          ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
-          ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
-          PayoutsModule.register(
-            o.payouts
-              ? { storage: 'database', database: o.database, ...o.payouts, audit: chain, failureCases: cases.approvalFailures }
-              : { storage: 'memory', deps: { audit: chain, failureCases: cases.approvalFailures } },
-          ),
-          ApprovalsModule.register({
-            storage: 'database',
-            database: o.database,
-            audit: chain,
-            reader: chain,
-            ...(o.approvals ?? {}),
-            ...(o.adminAccounts ? { admin: o.adminAccounts } : {}),
-            reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
-            failureCases: cases.approvalFailures,
-            reclaimCases: cases.reclaimAppeals,
-            ...(fraudActions ? { fraud: fraudActions } : {}),
-            ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
-          }),
-          BotReviewModule.register({ database: o.database, ...(o.botReview ?? {}) }),
-          ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
-          ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
-          ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
-          fanLookupModule(o, dataAccess),
-          RetentionHoldsModule.register({
-            store: new DrizzleRetentionHoldStore(o.database),
-            targets: new RoutedRetentionTargets(new DrizzleLegalRecordTargets(o.database, () => o.nowMs ?? Date.now()), o.retentionTargets ?? new UnavailableRetentionTargets()),
-            access: dataAccess,
-            alerts: new RecordOpsAlert(alerts, () => o.nowMs ?? Date.now()),
-            reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
-          }),
-          partnerReportsModule(o),
-          ...reportsAndDecisionsModules(o, new DrizzleDecisionStore(o.database)),
-          DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
-          AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new DrizzleAccessReviewStore(o.database) }),
-          EventCancellationsModule.register(
-            eventCancellationDeps(
-              o,
-              cancellations,
-              {
-                suspension: new DrizzleSaleSuspensionLookup(o.database),
-                cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }),
-                // 파트너 경로는 파트너 풀과 세션 테넌트로만 접속한다(행 보안, authz-matrix §5.3 'ops-svc 구현')
-                partnerStore: new DrizzlePartnerEventCancellationStore(o.partnerDatabase ?? o.database),
-              },
-              chain,
-            ),
-          ),
-          ComplianceModule.register({
-            storage: 'database',
-            database: o.database,
-            ...(o.compliance?.core ? { core: o.compliance.core } : {}),
-            audit: o.compliance?.audit ?? new AuditCompliance(chain),
-            ...(o.compliance?.records ? { records: o.compliance.records } : {}),
-            ...(o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth
-              ? { reauth: (o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth) as unknown as ComplianceReauth }
-              : {}),
-            ...(o.compliance?.documentBlobs ? { documentBlobs: o.compliance.documentBlobs } : {}),
-            ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
-            ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
-            ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
-            ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
-            ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
-            dataAccess,
-            alerts: new RecordOpsAlert(alerts, () => o.nowMs ?? Date.now()),
-          }),
-          NoticeTemplatesModule.register({
-            storage: 'database',
-            database: o.database,
-            audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
-            reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
-            provider: notificationTemplateProviderFromEnv(process.env, o.noticeTemplates ?? {}),
-            alerts,
-            ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
-            // 지금 명령 7로 걸린 템플릿 고치기는 409다(ADR-0424 결정 4). 넘긴 판정이 먼저다
-            usage: o.noticeTemplates?.usage ?? new CommandLedgerNoticeUsage(store),
-          }),
-          PartnerNoticesModule.register({
-            storage: 'database',
-            database: o.database,
-            ...partnerNoticeDelivery(o),
-            audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
-            ...((o.partnerNotices?.events ?? o.eventCancellations?.owners) ? { events: (o.partnerNotices?.events ?? o.eventCancellations?.owners)! } : {}),
-          }),
-          HomeLayoutModule.register({
-            storage: 'database',
-            database: o.database,
-            audit: o.homeLayout?.audit ?? new AuditHomeLayout(chain),
-            ...homeLayoutWiringFromEnv(process.env, o.homeLayout ?? {}),
-          }),
-        ],
-      };
-    }
-    const chain = o.auditChain ?? new MemoryAuditChain();
-    const dataAccess = new MemoryAdminDataAccessStore(chain);
-    o = withInvestigationLedger(o, dataAccess);
-    const checkpoints = new AuditCheckpointService(o.auditCheckpoints ?? new MemoryAuditCheckpointStore(), chain, () => o.nowMs ?? Date.now());
-    const store = new MemoryCommandStore(chain);
-    const cancellations = new MemoryEventCancellationStore(chain);
-    const memoryAlerts = new MemoryOpsAlertStore();
-    const cases = caseKitOf(o, new MemoryCsCaseStore(chain), memoryAlerts, chain);
-    const evidenceServices = evidenceServicesOf(o, chain);
-    // 메모리 조립은 보낼 사본 작업 워커 없이 행 저장소만 두고 직접 부른다(ADR-0422 결정 1)
-    const memoryNow = (o.investigations as { now?: () => number } | undefined)?.now ?? (() => o.nowMs ?? Date.now());
-    const memoryRows = (o.investigations as { fraudRestrictions?: unknown } | undefined)?.fraudRestrictions ? new MemoryFraudRestrictions(() => memoryNow()) : undefined;
-    const restriction = restrictionWiringOf(o, cases, { ...(memoryRows ? { rows: memoryRows } : {}), dispatch: false, abuseApprovals: new MemoryBookingRestrictionApprovals(), alerts: memoryAlerts, audit: chain });
-    const fraudActions = fraudActionsOf(o, new MemoryFraudApprovalStore(o.investigations?.store), restriction, evidenceServices, cases.store, { failureCases: cases.approvalFailures });
-    // 공지 템플릿 저장소 하나를 템플릿 모듈과 명령 7 승인 템플릿 찾기가 함께 쓴다(F-03-5 OPS-410, ADR-0424 결정 5)
-    const noticeTemplateStore = o.noticeTemplates?.store ?? new MemoryNoticeTemplateStore();
-    return {
-      module: AppModule,
-      imports: [
-        CommandsModule.register(store, o.executor, checkpoints, o.onCommandEvent, new StoreCancelledEventGuard(cancellations), o.adminAccounts?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth, {
-          ...(o.commandExtras ?? {}),
-          postReviews: postReviewWiring(o, memoryAlerts),
-          bannerTemplates: new StoreLobbyBannerTemplates(noticeTemplateStore),
-        }),
-        AuditModule.register(checkpoints, { intake: new MemoryAuditIntakeStore(chain), ...(o.auditSignals ? { signals: o.auditSignals } : {}) }),
-        LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
-        casesModule(o, cases, undefined, o.background === false ? undefined : o.background),
-        notificationDeliveriesModule(o, cases, chain),
-        AlertsModule.register(memoryAlerts),
-        StatisticsLogModule.register(
-          o.statisticsLog?.store ?? new MemoryStatisticsLogStore(),
-          o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',
-        ),
-        ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
-        ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
-        PayoutsModule.register({ storage: 'memory', deps: { ...(o.payouts ?? {}), audit: chain, failureCases: cases.approvalFailures } }),
-        ApprovalsModule.register({
-          storage: 'memory',
-          audit: chain,
-          deps: {
-            ...(o.approvals ?? {}),
-            ...(o.adminAccounts ? { admin: o.adminAccounts } : {}),
-            reader: chain,
-            reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
-            failureCases: cases.approvalFailures,
-            reclaimCases: cases.reclaimAppeals,
-            ...(fraudActions ? { fraud: fraudActions } : {}),
-            ...(restriction.abuse ? { abuse: restriction.abuse } : {}),
-          },
-        }),
-        BotReviewModule.register({ ...(o.botReview ?? {}) }),
-        ...(o.investigations && o.adminAccounts ? [InvestigationsModule.register({ ...o.investigations, identity: o.adminAccounts.identity, audit: chain, ...(fraudActions ? { fraudActions } : {}), ...(evidenceServices ? { evidenceServices } : {}) })] : []),
-        ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
-        ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
-        fanLookupModule(o, dataAccess),
-        RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, () => o.nowMs ?? Date.now()), reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier() }),
-        partnerReportsModule(o),
-        ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
-        DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
-        AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
-        EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }) }, chain)),
-        ComplianceModule.register({
-          storage: 'memory',
-          ...(o.compliance?.store ? { store: o.compliance.store } : {}),
-          ...(o.compliance?.core ? { core: o.compliance.core } : {}),
-          audit: o.compliance?.audit ?? new AuditCompliance(chain),
-          ...(o.compliance?.records ? { records: o.compliance.records } : {}),
-          ...(o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth
-            ? { reauth: (o.compliance?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth) as unknown as ComplianceReauth }
-            : {}),
-          ...(o.compliance?.documentBlobs ? { documentBlobs: o.compliance.documentBlobs } : {}),
-          ...(o.compliance?.documentScanner ? { documentScanner: o.compliance.documentScanner } : {}),
-          ...(o.compliance?.authorityData ? { authorityData: o.compliance.authorityData } : {}),
-          ...(o.compliance?.authorityExtractor ? { authorityExtractor: o.compliance.authorityExtractor } : {}),
-          ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
-          ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
-          dataAccess,
-          alerts: new RecordOpsAlert(memoryAlerts, () => o.nowMs ?? Date.now()),
-        }),
-        NoticeTemplatesModule.register({
-          storage: 'memory',
-          store: noticeTemplateStore,
-          audit: o.noticeTemplates?.audit ?? new AuditNoticeTemplates(chain),
-          reauth: o.noticeTemplates?.reauth ?? o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
-          ...(o.noticeTemplates?.provider ? { provider: o.noticeTemplates.provider } : {}),
-          alerts: memoryAlerts,
-          ...(o.noticeTemplates?.signals ? { signals: o.noticeTemplates.signals } : {}),
-          usage: o.noticeTemplates?.usage ?? new CommandLedgerNoticeUsage(store),
-        }),
-        PartnerNoticesModule.register({
-          storage: 'memory',
-          ...(o.partnerNotices?.store ? { store: o.partnerNotices.store } : {}),
-          ...partnerNoticeDelivery(o),
-          audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
-          ...((o.partnerNotices?.events ?? o.eventCancellations?.owners) ? { events: (o.partnerNotices?.events ?? o.eventCancellations?.owners)! } : {}),
-        }),
-        HomeLayoutModule.register({
-          storage: 'memory',
-          ...(o.homeLayout?.store ? { store: o.homeLayout.store } : {}),
-          audit: o.homeLayout?.audit ?? new AuditHomeLayout(chain),
-          ...homeLayoutWiringFromEnv(process.env, o.homeLayout ?? {}),
-        }),
-      ],
-    };
+  static register(o: DatabaseWiring | ({ memory: true } & CommonWiring)): DynamicModule {
+    return { module: AppModule, imports: 'database' in o ? databaseImports(o) : memoryImports(o) };
   }
 }

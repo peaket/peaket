@@ -39,6 +39,7 @@ import {
   type EventOwnerLookup,
   type EventRefundJobProgress,
   type EventRefundReader,
+  type EventRefundStartInput,
   type EventRefundStarter,
   type EventSaleStopper,
   type SaleSuspensionLookup,
@@ -159,6 +160,45 @@ const active = (requestId: string) =>
 const refundUnavailable = () => new EventCancellationProblem('event-refund-unavailable', 503, '일괄 환불 실행기를 쓸 수 없습니다');
 const saleStopUnavailable = () => new EventCancellationProblem('sale-stop-unavailable', 503, '판매를 멈추지 못해 확정하지 않았습니다');
 
+/**
+ * 파트너 요청 본문을 본다(openapi createPartnerEventCancellation). 틀리면 invalid-body다.
+ * @returns 연기 일시(ms). 보내지 않았으면 undefined
+ */
+function checkPartnerInput(input: PartnerEventCancellationInput): number | undefined {
+  const reasonLength = lengthOf(input.reason);
+  if (input.reason.trim() === '' || reasonLength < 1 || reasonLength > PARTNER_REASON_MAX) throw invalidBody();
+  if (input.evidenceRef !== undefined && (lengthOf(input.evidenceRef) < 1 || lengthOf(input.evidenceRef) > EVIDENCE_REF_MAX)) throw invalidBody();
+  if (input.faultOpinion !== undefined && !FAULTS.has(input.faultOpinion)) throw invalidBody();
+  if (input.kind !== 'CANCEL' && input.kind !== 'POSTPONE') throw invalidBody();
+  if (input.kind === 'CANCEL' && input.newStartsAt !== undefined) throw invalidBody();
+  const newStartsAtMs = input.newStartsAt === undefined ? undefined : Date.parse(input.newStartsAt);
+  if (newStartsAtMs !== undefined && !Number.isFinite(newStartsAtMs)) throw invalidBody();
+  return newStartsAtMs;
+}
+
+/** 확정할 수 있는 상태인가: 판정과 미리보기가 있는 PENDING_APPROVAL */
+function assertAwaitingApproval(r: EventCancellationRecord): void {
+  if (r.status === 'JUDGED' || (r.status === 'PENDING_APPROVAL' && !r.dryRun)) throw new EventCancellationProblem('preview-required', 409, '미리보기 없이는 확정할 수 없습니다');
+  if (r.status !== 'PENDING_APPROVAL') throw new EventCancellationProblem('judgement-required', 409, '판정 전에는 확정할 수 없습니다');
+}
+
+/** 일괄 환불 시작 본문(purchase-svc). 확정한 요청 행의 값만 싣는다 */
+const refundStartOf = (running: EventCancellationRecord, fault: EventCancellationFault, confirmedBy: string): EventRefundStartInput => ({
+  eventId: running.eventId,
+  requestId: running.requestId,
+  fault,
+  ruledBy: running.judgedBy ?? '',
+  confirmedBy,
+  kind: running.kind,
+  ...(running.fanNoticeReason !== null ? { fanNoticeReason: running.fanNoticeReason } : {}),
+  ...(running.kind === 'POSTPONE' && running.newStartsAt ? { postponedToMs: running.newStartsAt.getTime() } : {}),
+  // 판정 때 저장한 미리보기의 주문별 배상 금액을 그대로 보낸다(확정은 다시 계산하지 않는다, BAT-425 RV-02)
+  ...(running.dryRun?.compensationOrders !== undefined ? { compensationOrders: running.dryRun.compensationOrders } : {}),
+});
+
+/** 일괄 환불을 시작한 답의 상태를 요청 상태로 옮긴다. 모르는 상태는 RUNNING이다 */
+const statusAfterStart = (jobState: string): EventCancellationStatus => (jobState === 'COMPLETED' || jobState === 'REFUND_WINDOW' ? jobState : 'RUNNING');
+
 export class EventCancellations {
   readonly #decisionNotices: DecisionNotices | undefined;
 
@@ -201,14 +241,7 @@ export class EventCancellations {
   async requestByPartner(eventId: string, input: PartnerEventCancellationInput, actor: PartnerActor, idem: IdempotencyRequest): Promise<EventCancellationView> {
     if (!UUID.test(eventId)) throw notFound();
     const id = eventId.toLowerCase();
-    const reasonLength = lengthOf(input.reason);
-    if (input.reason.trim() === '' || reasonLength < 1 || reasonLength > PARTNER_REASON_MAX) throw invalidBody();
-    if (input.evidenceRef !== undefined && (lengthOf(input.evidenceRef) < 1 || lengthOf(input.evidenceRef) > EVIDENCE_REF_MAX)) throw invalidBody();
-    if (input.faultOpinion !== undefined && !FAULTS.has(input.faultOpinion)) throw invalidBody();
-    if (input.kind !== 'CANCEL' && input.kind !== 'POSTPONE') throw invalidBody();
-    if (input.kind === 'CANCEL' && input.newStartsAt !== undefined) throw invalidBody();
-    const newStartsAtMs = input.newStartsAt === undefined ? undefined : Date.parse(input.newStartsAt);
-    if (newStartsAtMs !== undefined && !Number.isFinite(newStartsAtMs)) throw invalidBody();
+    const newStartsAtMs = checkPartnerInput(input);
     const owner = await this.#ownedEvent(id, actor.tenantId);
     const nowMs = this.now();
     if (nowMs >= (owner.endsAtMs ?? owner.startsAtMs + EVENT_END_FALLBACK_MS)) throw new EventCancellationProblem('event-ended', 409, '공연이 끝난 회차입니다');
@@ -387,10 +420,7 @@ export class EventCancellations {
     // RUNNING 고착(웨이브 끝 리뷰 K4, transfer-refund §5 '판정·미리보기·확정의 차례' 예외): RUNNING을 저장한 뒤 바깥 호출 도중 끊겨
     // purchase-svc에 그 요청 ID의 일괄 환불이 없으면 같은 요청 ID로 미룸 늘리기·판매 멈춤·Start를 다시 부른다(셋 다 멱등)
     const stuck = r.status === 'RUNNING';
-    if (!stuck) {
-      if (r.status === 'JUDGED' || (r.status === 'PENDING_APPROVAL' && !r.dryRun)) throw new EventCancellationProblem('preview-required', 409, '미리보기 없이는 확정할 수 없습니다');
-      if (r.status !== 'PENDING_APPROVAL') throw new EventCancellationProblem('judgement-required', 409, '판정 전에는 확정할 수 없습니다');
-    }
+    if (!stuck) assertAwaitingApproval(r);
     if (r.judgedBy === actor.accountId) throw new EventCancellationProblem('approver-ineligible', 403, '판정자는 확정할 수 없습니다');
     // 계약(openapi /v1/ops/event-cancellations/{requestId}/approvals)은 재인증 토큰을 요구한다(SEC-02).
     await this.#verifyReauth(actor, reauthToken);
@@ -417,19 +447,8 @@ export class EventCancellations {
       }
     }
     try {
-      const job = await this.refunds.start({
-        eventId: running.eventId,
-        requestId: running.requestId,
-        fault: r.fault,
-        ruledBy: running.judgedBy ?? '',
-        confirmedBy: actor.accountId,
-        kind: running.kind,
-        ...(running.fanNoticeReason !== null ? { fanNoticeReason: running.fanNoticeReason } : {}),
-        ...(running.kind === 'POSTPONE' && running.newStartsAt ? { postponedToMs: running.newStartsAt.getTime() } : {}),
-        // 판정 때 저장한 미리보기의 주문별 배상 금액을 그대로 보낸다(확정은 다시 계산하지 않는다, BAT-425 RV-02)
-        ...(running.dryRun?.compensationOrders !== undefined ? { compensationOrders: running.dryRun.compensationOrders } : {}),
-      });
-      const status = job.state === 'COMPLETED' ? 'COMPLETED' : job.state === 'REFUND_WINDOW' ? 'REFUND_WINDOW' : 'RUNNING';
+      const job = await this.refunds.start(refundStartOf(running, r.fault, actor.accountId));
+      const status = statusAfterStart(job.state);
       const doneMs = this.now();
       const next: EventCancellationRecord = { ...running, status, refundJobState: job.state, version: running.version + 1, updatedAt: new Date(doneMs) };
       if (!(await this.store.save(next, audit('EVENT_CANCELLATION_STARTED', next.requestId, { ...eventBase(next), status: next.status, jobState: job.state }, doneMs)))) throw conflict();

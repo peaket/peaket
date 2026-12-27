@@ -49,6 +49,9 @@ export class ResearchProblem extends Error {
   }
 }
 
+const dependencyUnavailable = (): ResearchProblem => new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+const exportNotFound = (): ResearchProblem => new ResearchProblem('not-found', 404, '찾을 수 없습니다');
+
 export interface ResearchExportsDeps {
   store: ResearchExportStore;
   buffer: ResearchExportBuffer;
@@ -93,6 +96,9 @@ const logCleanupError = (e: unknown): void => {
   process.stderr.write(`${JSON.stringify({ level: 'error', service: 'ops-svc', kind: 'research_export_cleanup_error', message })}\n`);
 };
 
+/** 만들기 결과: 올릴 바이트와 줄 수, 아니면 실패 까닭 */
+type BuildResult = { readonly bytes: Uint8Array; readonly rowCount: number } | { readonly failure: ResearchFileProblem | 'SILVER_ERROR' };
+
 export class ResearchExports {
   /** 만들기 멱등 기록(같은 계정·작업·키)과 처음 202 응답 스냅샷. DB 판은 뒤 통합에서 idempotency_record로 바꾼다. */
   readonly #idem = new Map<string, { hash: string; response: ResearchExportRecord }>();
@@ -126,7 +132,7 @@ export class ResearchExports {
         try {
           await this.d.store.get(seen.response.exportId);
         } catch {
-          throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+          throw dependencyUnavailable();
         }
         return snapshotOf(seen.response);
       }
@@ -136,7 +142,7 @@ export class ResearchExports {
     try {
       schedule = await this.d.schedule.get(body.eventId);
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     if (!schedule) await this.#deny(actor, body, null, now, 'about:blank', 422);
     const windowProblem = checkResearchWindow({ fromMs: body.fromMs, toMs: body.toMs, saleEndsAtMs: schedule!.saleEndsAtMs, nowMs: now });
@@ -148,7 +154,7 @@ export class ResearchExports {
     try {
       createdToday = await this.d.store.countCreatedBetween({ accountId: actor.accountId, fromMs: dayStart, toMs: dayEnd });
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     if (researchQuotaExceeded(createdToday)) {
       const retryAfter = Math.max(1, Math.ceil((dayEnd - now) / 1000));
@@ -182,17 +188,17 @@ export class ResearchExports {
         pseudonymizationLogRow({ record, saleEndsAtMs: record.saleEndsAtMs, outcome: 'REQUESTED', rowCount: 0, nowMs: now }),
       );
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     try {
       await this.d.audit.append(researchAuditRecord({ record, outcome: 'REQUESTED', actorRole: actor.role, nowMs: now }));
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     try {
       await this.d.store.put(record);
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     if (idemKey && idem) {
       this.#idem.set(idemKey, { hash: Buffer.from(idem.requestHash).toString('hex'), response: snapshotOf(record) });
@@ -204,58 +210,9 @@ export class ResearchExports {
     const pending = await this.d.store.listPending(nowMs, 10);
     let done = 0;
     for (const record of pending) {
-      let failure: ResearchFileProblem | 'SILVER_ERROR' | null = null;
-      try {
-        const out = await this.d.silver.build({ eventId: record.eventId, fromMs: record.fromMs, toMs: record.toMs });
-        const problems = researchFileProblem({
-          byteLength: out.bytes.byteLength,
-          head: latin1(out.bytes, 0, Math.min(6, out.bytes.byteLength)),
-          tail: latin1(out.bytes, Math.max(0, out.bytes.byteLength - 6), out.bytes.byteLength),
-          columns: out.columns,
-          rowCount: out.rowCount,
-        });
-        if (problems) {
-          failure = problems;
-        } else {
-          // 성공 빌드도 이용 내역을 먼저 남기고 레코드를 READY로 바꾼다. 기록이 실패하면 PENDING으로 두고 다음 tick이 다시 한다.
-          const ready: ResearchExportRecord = {
-            ...record,
-            status: 'READY',
-            readyAtMs: nowMs,
-            rowCount: out.rowCount,
-            columns: [...RESEARCH_COLUMNS],
-            failureType: null,
-          };
-          try {
-            await this.d.buffer.put(record.exportId, out.bytes, record.expiresAtMs);
-            await this.d.log.append(
-              pseudonymizationLogRow({ record: ready, saleEndsAtMs: ready.saleEndsAtMs, outcome: 'READY', rowCount: ready.rowCount, nowMs }),
-            );
-            await this.d.store.update(ready);
-            done += 1;
-          } catch {
-            // 버퍼·이용 내역·저장 중 하나가 실패하면 레코드는 PENDING 그대로다. 다음 tick이 다시 만든다.
-          }
-          continue;
-        }
-      } catch {
-        failure = 'SILVER_ERROR';
-      }
-
-      // 실패도 감사·이용 내역을 먼저 남기고 레코드를 FAILED로 바꾼다. 기록이 실패하면 PENDING으로 두고 다시 시도한다.
-      const failed: ResearchExportRecord = { ...record, status: 'FAILED', failureType: failure };
-      try {
-        await this.d.log.append(
-          pseudonymizationLogRow({ record: failed, saleEndsAtMs: failed.saleEndsAtMs, outcome: 'FAILED', problemType: failure, rowCount: 0, nowMs }),
-        );
-        await this.d.audit.append(
-          researchAuditRecord({ record: failed, outcome: 'FAILED', problemType: failure, actorRole: failed.createdByRole, nowMs }),
-        );
-        await this.d.store.update(failed);
-        done += 1;
-      } catch {
-        // 기록을 남기지 못했으므로 FAILED로 닫지 않는다. PENDING으로 남겨 다음 tick이 다시 한다.
-      }
+      const built = await this.#build(record);
+      const settled = 'failure' in built ? await this.#settleFailed(record, built.failure, nowMs) : await this.#settleReady(record, built, nowMs);
+      if (settled) done += 1;
     }
     // 만료 레코드 정리(IR0419-01). 실패는 숨기지 않고 남기며 다음 tick이 다시 한다.
     try {
@@ -264,6 +221,64 @@ export class ResearchExports {
       (this.d.onCleanupError ?? logCleanupError)(e);
     }
     return done;
+  }
+
+  /** 원천에서 파일을 만들고 모양을 본다. 원천이 던지면 SILVER_ERROR다 */
+  async #build(record: ResearchExportRecord): Promise<BuildResult> {
+    try {
+      const out = await this.d.silver.build({ eventId: record.eventId, fromMs: record.fromMs, toMs: record.toMs });
+      const problem = researchFileProblem({
+        byteLength: out.bytes.byteLength,
+        head: latin1(out.bytes, 0, Math.min(6, out.bytes.byteLength)),
+        tail: latin1(out.bytes, Math.max(0, out.bytes.byteLength - 6), out.bytes.byteLength),
+        columns: out.columns,
+        rowCount: out.rowCount,
+      });
+      return problem ? { failure: problem } : { bytes: out.bytes, rowCount: out.rowCount };
+    } catch {
+      return { failure: 'SILVER_ERROR' };
+    }
+  }
+
+  /** 성공 빌드도 이용 내역을 먼저 남기고 레코드를 READY로 바꾼다. 기록이 실패하면 PENDING으로 두고(false) 다음 tick이 다시 한다. */
+  async #settleReady(record: ResearchExportRecord, built: { readonly bytes: Uint8Array; readonly rowCount: number }, nowMs: number): Promise<boolean> {
+    const ready: ResearchExportRecord = {
+      ...record,
+      status: 'READY',
+      readyAtMs: nowMs,
+      rowCount: built.rowCount,
+      columns: [...RESEARCH_COLUMNS],
+      failureType: null,
+    };
+    try {
+      await this.d.buffer.put(record.exportId, built.bytes, record.expiresAtMs);
+      await this.d.log.append(
+        pseudonymizationLogRow({ record: ready, saleEndsAtMs: ready.saleEndsAtMs, outcome: 'READY', rowCount: ready.rowCount, nowMs }),
+      );
+      await this.d.store.update(ready);
+      return true;
+    } catch {
+      // 버퍼·이용 내역·저장 중 하나가 실패하면 레코드는 PENDING 그대로다. 다음 tick이 다시 만든다.
+      return false;
+    }
+  }
+
+  /** 실패도 감사·이용 내역을 먼저 남기고 레코드를 FAILED로 바꾼다. 기록이 실패하면 PENDING으로 두고(false) 다시 시도한다. */
+  async #settleFailed(record: ResearchExportRecord, failure: ResearchFileProblem | 'SILVER_ERROR', nowMs: number): Promise<boolean> {
+    const failed: ResearchExportRecord = { ...record, status: 'FAILED', failureType: failure };
+    try {
+      await this.d.log.append(
+        pseudonymizationLogRow({ record: failed, saleEndsAtMs: failed.saleEndsAtMs, outcome: 'FAILED', problemType: failure, rowCount: 0, nowMs }),
+      );
+      await this.d.audit.append(
+        researchAuditRecord({ record: failed, outcome: 'FAILED', problemType: failure, actorRole: failed.createdByRole, nowMs }),
+      );
+      await this.d.store.update(failed);
+      return true;
+    } catch {
+      // 기록을 남기지 못했으므로 FAILED로 닫지 않는다. PENDING으로 남겨 다음 tick이 다시 한다.
+      return false;
+    }
   }
 
   async receive(
@@ -276,9 +291,9 @@ export class ResearchExports {
     try {
       record = await this.d.store.get(exportId);
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
-    if (!record) throw new ResearchProblem('not-found', 404, '찾을 수 없습니다');
+    if (!record) throw exportNotFound();
 
     const designations = await this.#designations(actor);
     if (researchDesignationProblem(designations)) {
@@ -291,19 +306,19 @@ export class ResearchExports {
       await this.#deny(actor, record, record, now, 'pseudonym-handler-required', 403);
     }
 
-    if (now >= record.expiresAtMs) throw new ResearchProblem('not-found', 404, '찾을 수 없습니다');
+    if (now >= record.expiresAtMs) throw exportNotFound();
     if (record.status === 'PENDING') {
       const retryAfter = Math.max(1, Math.ceil((record.expiresAtMs - now) / 1000));
       throw new ResearchProblem('research-export-not-ready', 409, '연구용 내보내기를 아직 만드는 중입니다', retryAfter);
     }
-    if (record.status === 'FAILED') throw new ResearchProblem('not-found', 404, '찾을 수 없습니다');
+    if (record.status === 'FAILED') throw exportNotFound();
     let bytes: Uint8Array | null;
     try {
       bytes = await this.d.buffer.get(record.exportId, now);
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
-    if (!bytes) throw new ResearchProblem('not-found', 404, '찾을 수 없습니다');
+    if (!bytes) throw exportNotFound();
 
     try {
       await this.d.log.append(
@@ -311,7 +326,7 @@ export class ResearchExports {
       );
       await this.d.audit.append(researchAuditRecord({ record, outcome: 'RECEIVED', actorRole: actor.role, nowMs: now }));
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     return { record, bytes };
   }
@@ -389,7 +404,7 @@ export class ResearchExports {
         researchAuditRecord({ record, outcome: 'DENIED', problemType, actorRole: actor.role, nowMs }),
       );
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      throw dependencyUnavailable();
     }
     throw new ResearchProblem(problemType, status, status === 429 ? '요청이 너무 많습니다' : '요청을 처리할 수 없습니다', retryAfter);
   }

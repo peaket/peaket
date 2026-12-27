@@ -173,6 +173,38 @@ export class PushHub {
     this.#late = this.#late.filter((l) => now - l.atMs < keepMs).slice(-OPS_LIVE_LATE_WATCH_MAX);
   }
 
+  /**
+   * 읽은 행에서 낼 행을 가리고 정한 번호(settled)를 옮긴다. late는 before 이하의 늦은 행, ready는 이어서 낼 행이다.
+   * 상태를 한 번에 바꾸도록 안에서 기다리지 않는다(그 사이 stop이 끼면 새 상태를 덮는다)
+   */
+  #settle(rows: readonly PushEventRow[], before: number, now: number): { late: PushEventRow[]; ready: PushEventRow[] } {
+    this.#trim(now);
+    const late = rows.filter((r) => r.seq <= before && this.#watch.has(r.seq));
+    const s = settleRows(
+      rows.filter((r) => r.seq > before),
+      before,
+      this.#gapSince,
+      now,
+      this.options.gapWaitMs ?? OPS_LIVE_GAP_WAIT_MS,
+    );
+    // 건너뛴 번호는 다시 보기에 올리고 로그 한 줄을 남긴다(늦게 커밋되면 늦은 행으로 보낸다)
+    const sent = new Set(s.ready.map((r) => r.seq));
+    const skipped: number[] = [];
+    for (let q = before + 1; q < s.cursor; q += 1) if (!sent.has(q)) skipped.push(q);
+    for (const q of skipped) this.#watch.set(q, now);
+    if (skipped.length > 0) {
+      this.options.logger?.warn({ event: 'ops-live-gap-skipped', seqs: skipped.slice(0, 20), count: skipped.length }, '알림 표의 빈 번호를 기다린 뒤 건너뛰었다(늦게 커밋되면 늦게 보낸다)');
+    }
+    for (const r of late) {
+      this.#watch.delete(r.seq);
+      this.#late.push({ seq: r.seq, head: before, atMs: now });
+    }
+    this.#settled = s.cursor;
+    this.#gapSince = s.gapSince;
+    this.#trim(now);
+    return { late, ready: s.ready };
+  }
+
   /** 한 번 읽는다(겹치지 않게). 읽기 실패는 다음 주기에 다시 한다 */
   async poll(): Promise<void> {
     if (this.#polling) return;
@@ -185,32 +217,8 @@ export class PushHub {
         const before = this.#settled;
         const rows = await this.#read(before, OPS_LIVE_READ_LIMIT);
         if (epoch !== this.#epoch) return;
-        const now = this.#now();
-        this.#trim(now);
-        const late = rows.filter((r) => r.seq <= before && this.#watch.has(r.seq));
-        const s = settleRows(
-          rows.filter((r) => r.seq > before),
-          before,
-          this.#gapSince,
-          now,
-          this.options.gapWaitMs ?? OPS_LIVE_GAP_WAIT_MS,
-        );
-        // 건너뛴 번호는 다시 보기에 올리고 로그 한 줄을 남긴다(늦게 커밋되면 늦은 행으로 보낸다)
-        const sent = new Set(s.ready.map((r) => r.seq));
-        const skipped: number[] = [];
-        for (let q = before + 1; q < s.cursor; q += 1) if (!sent.has(q)) skipped.push(q);
-        for (const q of skipped) this.#watch.set(q, now);
-        if (skipped.length > 0) {
-          this.options.logger?.warn({ event: 'ops-live-gap-skipped', seqs: skipped.slice(0, 20), count: skipped.length }, '알림 표의 빈 번호를 기다린 뒤 건너뛰었다(늦게 커밋되면 늦게 보낸다)');
-        }
-        for (const r of late) {
-          this.#watch.delete(r.seq);
-          this.#late.push({ seq: r.seq, head: before, atMs: now });
-        }
-        this.#settled = s.cursor;
-        this.#gapSince = s.gapSince;
-        this.#trim(now);
-        const out = [...late, ...s.ready];
+        const { late, ready } = this.#settle(rows, before, this.#now());
+        const out = [...late, ...ready];
         if (out.length > 0) {
           const lateSeqs = new Set(late.map((r) => r.seq));
           const batch: HubDelivery[] = (await this.feed.resolve(out)).map((d) => (lateSeqs.has(d.row.seq) ? { ...d, late: true as const } : d));

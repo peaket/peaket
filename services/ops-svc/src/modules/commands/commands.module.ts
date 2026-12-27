@@ -92,6 +92,37 @@ export interface CommandsModuleExtras {
   readonly onsaleSchedule?: { readonly source: OnsaleScheduleSource; readonly enabled?: boolean };
 }
 
+const systemClock = { now: (): number => Date.now() };
+
+/** 저장소가 설정 사건을 낼 수 있는가: 메모리 저장소의 setting()이나 DB 저장소 쓰기 트랜잭션(settingsWritable 표시)이 낸다(F-02-5) */
+const canWriteSettings = (store: CommandStore): boolean =>
+  typeof (store as { setting?: unknown }).setting === 'function' || (store as { settingsWritable?: unknown }).settingsWritable === true;
+
+/** 적용 확인 저장소(F-02-5): 따로 주지 않으면 명령 저장소 자체가 ApplyCheckStore를 구현했을 때만 쓴다(메모리 조립) */
+function applyCheckStoreOf(extras: CommandsModuleExtras, store: CommandStore): ApplyCheckStore | undefined {
+  const candidate = extras.settingsApply?.store ?? (store as Partial<ApplyCheckStore> & CommandStore);
+  const isApplyCheckStore =
+    typeof candidate.due === 'function' && typeof candidate.save === 'function' && typeof candidate.latestOf === 'function' && typeof candidate.outboxOf === 'function';
+  return isApplyCheckStore ? (candidate as ApplyCheckStore) : undefined;
+}
+
+/** 설정형 명령의 적용 확인 바퀴(F-02-5). 확인 포트나 저장소가 없으면 돌지 않는다 */
+function settingsApplyOf(extras: CommandsModuleExtras, store: ApplyCheckStore | undefined, clock: { now(): number }): CheckSettingsApply | undefined {
+  if (!extras.settingsApply || !store) return undefined;
+  const { probe, alerts } = extras.settingsApply;
+  return new CheckSettingsApply({ store, probe, ...(alerts ? { alerts: new RecordOpsAlert(alerts, clock.now) } : {}), clock });
+}
+
+/** 온세일 로그 표본 생산 바퀴(C-T75 ①④, ADR-0334) */
+function logSamplingOf(extras: CommandsModuleExtras, store: CommandStore, clock: { now(): number }): PublishOnsaleLogSampling | undefined {
+  if (!extras.onsaleSchedule || extras.onsaleSchedule.enabled === false) return undefined;
+  return new PublishOnsaleLogSampling({
+    schedule: extras.onsaleSchedule.source,
+    publisher: store as CommandStore & { setting(s: import('./domain/ports.js').SettingChange): Promise<string> },
+    clock,
+  });
+}
+
 @Module({})
 export class CommandsModule {
   static register(
@@ -107,6 +138,7 @@ export class CommandsModule {
     extras: CommandsModuleExtras = {},
   ): DynamicModule {
     const signals = extras.signals ?? new PromCommandSignals();
+    const clock = extras.control?.clock ?? systemClock;
     // 운영 사건 줄은 감싼 저장소가 쓰기 트랜잭션이 끝난 뒤에만 낸다(ADR-0349 결정 8)
     const opsEvents = extras.opsEvents ?? new OpsEventLog();
     const store: CommandStore = new OpsEventStore(rawStore, opsEvents);
@@ -122,42 +154,21 @@ export class CommandsModule {
     // 제어 gRPC 배경 보내기(F-02-1). 되돌림·연장은 같은 보내기의 새 판이다(ControlAwareExecutor)
     // 명령 6 결제 갈래(F-02-2): 전환의 갈 곳 묻기는 승인 요청(접수 전)·실행·이어 보내기가 같은 객체를 쓴다(ADR-0366 결정 5)
     const pgSwitch = new PgSwitchPlanner(extras.control?.pgSwitch ? { resolver: extras.control.pgSwitch } : {});
-    const dispatcher = extras.control ? new ControlDispatcher({ store, fanout: extras.control.fanout, clock: extras.control.clock ?? { now: () => Date.now() }, pgSwitch }) : undefined;
+    const dispatcher = extras.control ? new ControlDispatcher({ store, fanout: extras.control.fanout, clock, pgSwitch }) : undefined;
     // 명령 4 WAF·명령 6 엣지/CloudFront 설정은 EdgeCommandExecutor가 맡고 그 밖의 유형은 기존 실행기에 넘긴다(F-02-6)
     const edgeExecutor: CommandExecutor | undefined = extras.edge
       ? new EdgeCommandExecutor({ waf: extras.edge.waf, entryMode: extras.edge.entryMode, cdn: extras.edge.cdn, ...(executor ? { next: executor } : {}) })
       : executor;
     const sender: CommandExecutor | undefined = dispatcher ? new ControlAwareExecutor(edgeExecutor, dispatcher) : edgeExecutor;
     const execution = new ExecuteCommand(store, sender, checkpoints, guard, { pgGate, pgSwitch, ...(extras.pgAssignment?.target ? { pgTarget: extras.pgAssignment.target } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
-    // 설정 사건은 메모리 저장소의 setting()이나 DB 저장소 쓰기 트랜잭션(settingsWritable 표시)이 낸다(F-02-5)
-    const storeSettingsWritable = typeof (rawStore as { setting?: unknown }).setting === 'function' || (rawStore as { settingsWritable?: unknown }).settingsWritable === true;
+    const storeSettingsWritable = canWriteSettings(rawStore);
     const wired = sender || extras.pgAssignment || storeSettingsWritable ? execution : undefined;
     const settingsOnly = !sender && !extras.pgAssignment && storeSettingsWritable;
     const createCommand = new CreateCommand(store, wired, guard, { dryRun, security, pgGate, settingsOnly, ...(extras.bannerTemplates ? { bannerTemplates: extras.bannerTemplates } : {}), ...(extras.control?.simulatorPg ? { simulatorPg: true } : {}) });
     const postReviews = new PostReviews({ store, ...(extras.postReviews?.commanders ? { commanders: extras.postReviews.commanders } : {}), ...(extras.postReviews?.alerts ? { alerts: extras.postReviews.alerts } : {}) });
-    // 적용 확인 바퀴(F-02-5): 저장소를 따로 주지 않으면 저장소 자체가 ApplyCheckStore를 구현했을 때만 쓴다(메모리 조립)
-    const applyChecks = extras.settingsApply?.store ?? (rawStore as Partial<ApplyCheckStore> & CommandStore);
-    const applyCheckStore =
-      typeof applyChecks.due === 'function' && typeof applyChecks.save === 'function' && typeof applyChecks.latestOf === 'function' && typeof applyChecks.outboxOf === 'function'
-        ? (applyChecks as ApplyCheckStore)
-        : undefined;
-    const checkSettings =
-      extras.settingsApply && applyCheckStore
-        ? new CheckSettingsApply({
-            store: applyCheckStore,
-            probe: extras.settingsApply.probe,
-            ...(extras.settingsApply.alerts ? { alerts: new RecordOpsAlert(extras.settingsApply.alerts, (extras.control?.clock ?? { now: () => Date.now() }).now) } : {}),
-            clock: extras.control?.clock ?? { now: () => Date.now() },
-          })
-        : undefined;
-    const logSampling =
-      extras.onsaleSchedule && extras.onsaleSchedule.enabled !== false
-        ? new PublishOnsaleLogSampling({
-            schedule: extras.onsaleSchedule.source,
-            publisher: rawStore as CommandStore & { setting(s: import('./domain/ports.js').SettingChange): Promise<string> },
-            clock: extras.control?.clock ?? { now: () => Date.now() },
-          })
-        : undefined;
+    const applyCheckStore = applyCheckStoreOf(extras, rawStore);
+    const checkSettings = settingsApplyOf(extras, applyCheckStore, clock);
+    const logSampling = logSamplingOf(extras, rawStore, clock);
     const maintain = new MaintainCommands(store, dryRun, extras.maintenance ?? {}, { postReviews, ...(extras.blockIpSets ? { blockIpSets: extras.blockIpSets } : {}), ...(extras.edge ? { waf: extras.edge.waf } : {}), ...(dispatcher ? { control: dispatcher } : {}) });
     const maintenance: CommandMaintenanceOptions = {
       enabled: extras.maintenance?.enabled ?? false,

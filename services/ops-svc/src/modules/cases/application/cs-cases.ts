@@ -132,6 +132,42 @@ function decodeCursor(raw: string): { nextDueMs: number | null; caseId: string }
   }
 }
 
+interface CsCaseListQuery {
+  kind?: string | undefined;
+  status?: string | undefined;
+  dueWithinDays?: string | number | undefined;
+  cursor?: string | undefined;
+  limit?: string | number | undefined;
+}
+
+/** 목록 조건을 차례대로 확인해 읽는다(앞선 조건의 오류가 먼저 나간다). dueWithinDays·limit·cursor의 빈 글은 주지 않은 것으로 본다 */
+function parseListQuery(q: CsCaseListQuery): { kind: CsCaseKind | undefined; status: CsCaseStatus | undefined; within: number | undefined; limit: number; after: ReturnType<typeof decodeCursor> | undefined } {
+  if (q.kind !== undefined && !(CS_CASE_KINDS as readonly string[]).includes(q.kind)) throw badQuery('모르는 건 종류입니다');
+  if (q.status !== undefined && !(CS_CASE_STATUSES as readonly string[]).includes(q.status)) throw badQuery('모르는 상태입니다');
+  const within = q.dueWithinDays === undefined || q.dueWithinDays === '' ? undefined : Number(q.dueWithinDays);
+  if (within !== undefined && (!Number.isSafeInteger(within) || within < 0 || within > MAX_DUE_WITHIN_DAYS)) throw badQuery('dueWithinDays는 0~30입니다');
+  const limit = q.limit === undefined || q.limit === '' ? DEFAULT_LIMIT : Number(q.limit);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw badQuery('limit은 1~100입니다');
+  const after = q.cursor ? decodeCursor(q.cursor) : undefined;
+  return { kind: q.kind as CsCaseKind | undefined, status: q.status as CsCaseStatus | undefined, within, limit, after };
+}
+
+/** 이 판을 이 본문으로 고칠 수 있는지 차례대로 확인한다(판 → 해결 여부 → 상태 차례 → 메모). 받아들인 상태와 빈 글을 뺀 메모를 돌려준다 */
+function acceptedUpdateOf(c: CsCase, ifMatch: string | undefined, body: CsCaseUpdateBody): { status: CsCaseStatus; note: string | undefined } {
+  const version = parseIfMatch(ifMatch);
+  if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
+  if (version !== c.version) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
+  if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
+  if (body.assignee === undefined && body.status === undefined && body.resultNote === undefined) throw problem('invalid-body', 400, '고칠 칸이 없습니다');
+  const status = body.status ?? c.status;
+  if (status !== c.status && !NEXT_STATUSES[c.status].includes(status)) throw problem('case-status-transition-invalid', 422, '지금 상태에서 바꿀 수 없는 상태입니다');
+  if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모는 2,000자까지입니다');
+  const note = body.resultNote !== undefined && body.resultNote.trim() !== '' ? body.resultNote : undefined;
+  if (status === 'RESOLVED' && note === undefined) throw problem('case-result-note-required', 422, '결과 메모를 적어 주세요');
+  if (body.inquiryGeneral === true && !(status === 'RESOLVED' && c.kind === 'INQUIRY')) throw problem('invalid-body', 400, '일반 문의 확인은 문의 건을 해결할 때만 보냅니다');
+  return { status, note };
+}
+
 export class CsCases {
   readonly #calendar: BusinessCalendar;
 
@@ -157,23 +193,16 @@ export class CsCases {
     };
   }
 
-  async list(actor: CsActor, q: { kind?: string | undefined; status?: string | undefined; dueWithinDays?: string | number | undefined; cursor?: string | undefined; limit?: string | number | undefined }): Promise<{ items: CsCaseView[]; nextCursor: string | null }> {
+  async list(actor: CsActor, q: CsCaseListQuery): Promise<{ items: CsCaseView[]; nextCursor: string | null }> {
     // 경로 역할(RolesGuard)이 먼저 막는다. 여기는 다른 조립에서 부를 때의 두 번째 확인이다
     if (!LIST_ROLES.has(actor.role)) throw notAllowed('CS 처리함을 쓸 수 있는 역할이 아닙니다');
-    if (q.kind !== undefined && !(CS_CASE_KINDS as readonly string[]).includes(q.kind)) throw badQuery('모르는 건 종류입니다');
-    if (q.status !== undefined && !(CS_CASE_STATUSES as readonly string[]).includes(q.status)) throw badQuery('모르는 상태입니다');
-    const within = q.dueWithinDays === undefined || q.dueWithinDays === '' ? undefined : Number(q.dueWithinDays);
-    if (within !== undefined && (!Number.isSafeInteger(within) || within < 0 || within > MAX_DUE_WITHIN_DAYS)) throw badQuery('dueWithinDays는 0~30입니다');
-    const limit = q.limit === undefined || q.limit === '' ? DEFAULT_LIMIT : Number(q.limit);
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw badQuery('limit은 1~100입니다');
-    const after = q.cursor ? decodeCursor(q.cursor) : undefined;
-    const kind = q.kind as CsCaseKind | undefined;
+    const { kind, status, within, limit, after } = parseListQuery(q);
     // CS 담당자가 지급·대사·KYC 종류로 걸러도 0건이다(오류가 아니다, openapi listOpsCases)
     if (kind && isCsRole(actor.role) && SETTLEMENT_OPS_KINDS.has(kind)) return { items: [], nextCursor: null };
     const nowMs = this.d.clock.now();
     const dueAtOrBeforeMs = within === undefined ? undefined : within === 0 ? nowMs : addBusinessDays(this.#calendar, nowMs, within);
     const rows = await this.d.store.list({
-      statuses: q.status ? [q.status as CsCaseStatus] : OPEN_STATUSES,
+      statuses: status ? [status] : OPEN_STATUSES,
       ...(kind ? { kinds: [kind] } : {}),
       ...(isCsRole(actor.role) ? { excludeKinds: [...SETTLEMENT_OPS_KINDS], excludeCategories: { kind: 'APPROVAL_EXECUTION_FAILED' as const, categories: [...OPS_APPROVAL_FAILURE_CATEGORIES] } } : {}),
       ...(dueAtOrBeforeMs !== undefined ? { dueAtOrBeforeMs } : {}),
@@ -204,17 +233,7 @@ export class CsCases {
     if (!canUpdate(actor, c)) throw notAllowed();
     // 이의 건을 호출 없이 닫으면 대기표·라벨·병합 막기가 남는다(인정·기각은 결정 경로, bot-defense §12 '결정')
     if (c.kind === 'VERIFICATION_APPEAL' && body.status === 'RESOLVED') throw problem('case-action-not-applicable', 409, '이 건 종류에는 이 처리가 없습니다');
-    const version = parseIfMatch(ifMatch);
-    if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
-    if (version !== c.version) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
-    if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
-    if (body.assignee === undefined && body.status === undefined && body.resultNote === undefined) throw problem('invalid-body', 400, '고칠 칸이 없습니다');
-    const status = body.status ?? c.status;
-    if (status !== c.status && !NEXT_STATUSES[c.status].includes(status)) throw problem('case-status-transition-invalid', 422, '지금 상태에서 바꿀 수 없는 상태입니다');
-    if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모는 2,000자까지입니다');
-    const note = body.resultNote !== undefined && body.resultNote.trim() !== '' ? body.resultNote : undefined;
-    if (status === 'RESOLVED' && note === undefined) throw problem('case-result-note-required', 422, '결과 메모를 적어 주세요');
-    if (body.inquiryGeneral === true && !(status === 'RESOLVED' && c.kind === 'INQUIRY')) throw problem('invalid-body', 400, '일반 문의 확인은 문의 건을 해결할 때만 보냅니다');
+    const { status, note } = acceptedUpdateOf(c, ifMatch, body);
     const assignee = body.assignee === undefined ? c.assignee : await this.#assigneeOf(actor, c, body.assignee);
     if (status === 'RESOLVED') await this.#closeInquiry(actor, c, body.inquiryGeneral === true);
     const nowMs = this.d.clock.now();

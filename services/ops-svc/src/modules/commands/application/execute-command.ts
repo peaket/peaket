@@ -174,6 +174,43 @@ export class ExecuteCommand {
     }
   }
 
+  /** 회차 취소가 확정된 회차의 판매 재개인가 */
+  async #resumesCancelledEvent(command: Command): Promise<boolean> {
+    const eventId = command.eventId ?? (typeof command.params.eventId === 'string' ? command.params.eventId : undefined);
+    return command.type === 'SALE_RESUME' && this.guard !== undefined && eventId !== undefined && (await this.guard.isCancelled(eventId));
+  }
+
+  /** DISPATCHED를 커밋한 명령을 종류에 맞는 길로 보내고 그 뒤의 명령을 준다(배경 작업에 넘기면 DISPATCHED 그대로) */
+  async #deliver(command: Command, dispatched: Command, actor: CommandExecutionActor, nowMs: number, pgRoutes: PgSwitchRoutes | undefined): Promise<Command> {
+    const fail = (reason: string): Promise<Command> => this.store.markDispatchFailed(command.commandId, reason, nowMs);
+    const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : 'execution-failed');
+    // 실행기를 부르지 않고 FAILED로 남긴다(다시 시도해도 같은 확인을 지난다)
+    if (await this.#resumesCancelledEvent(command)) return fail('event-cancelled');
+    if (this.#control && isDispatchedControl(command.type, command.params)) {
+      // 판이 매겨졌으면 배경 작업이 보낸다(응답은 DISPATCHED). 범위를 읽지 못했거나 원장이 없는 저장소면 보내지 못한 것이다
+      if (dispatched.controlVersion === undefined) return fail(scopesReadable(dispatched) ? 'control-ledger-not-wired' : 'invalid-command');
+      this.#control.dispatch(dispatched, pgRoutes ? { pgRoutes } : {});
+      return dispatched;
+    }
+    if (command.type === 'PG_ASSIGN') {
+      try {
+        return await this.#pgAssign(dispatched, nowMs);
+      } catch (err) {
+        return fail(reasonOf(err));
+      }
+    }
+    if (isSettingCommand(command.type)) return this.#setting(dispatched, nowMs);
+    if (!this.executor) return fail('target-not-wired');
+    // 결과를 쓰다 난 오류도 FAILED로 남긴다(그래서 쓰기를 try 안에서 기다린다)
+    try {
+      const result = await this.executor.execute(dispatched, actor);
+      if (result.status === 'FAILED') return await fail(result.error);
+      return await this.store.markSucceeded(command.commandId, result.detail, nowMs, result.status === 'ACKED' ? result.ackedAtMs : undefined);
+    } catch (err) {
+      return fail(reasonOf(err));
+    }
+  }
+
   /**
    * APPROVED(T8)·FAILED(T11)인 명령을 보낸다. FAILED에서 다시 하면 그 사람이 행위자(ACTOR 대응)다.
    * @param o.pgRoutes 부르는 쪽이 먼저 물은 명령 6 갈 곳(preflight). 없으면 여기서 묻는다
@@ -191,40 +228,7 @@ export class ExecuteCommand {
     const actorRef = retry?.ref ?? SYSTEM_ACTOR_REF;
     await this.checkpoints?.create({ reason: `COMMAND_EXECUTION_BEFORE:${command.commandId}`, actorRef, kind: 'EXECUTION' });
     const dispatched = await this.store.markDispatched(command.commandId, nowMs, retry);
-    let finished: Command;
-    const eventId = command.eventId ?? (typeof command.params.eventId === 'string' ? command.params.eventId : undefined);
-    if (command.type === 'SALE_RESUME' && this.guard && eventId !== undefined && (await this.guard.isCancelled(eventId))) {
-      // 실행기를 부르지 않고 FAILED로 남긴다(다시 시도해도 같은 확인을 지난다)
-      finished = await this.store.markDispatchFailed(command.commandId, 'event-cancelled', nowMs);
-    } else if (this.#control && isDispatchedControl(command.type, command.params)) {
-      // 판이 매겨졌으면 배경 작업이 보낸다(응답은 DISPATCHED). 범위를 읽지 못했거나 원장이 없는 저장소면 보내지 못한 것이다
-      if (dispatched.controlVersion !== undefined) {
-        this.#control.dispatch(dispatched, pgRoutes ? { pgRoutes } : {});
-        finished = dispatched;
-      } else {
-        finished = await this.store.markDispatchFailed(command.commandId, scopesReadable(dispatched) ? 'control-ledger-not-wired' : 'invalid-command', nowMs);
-      }
-    } else if (command.type === 'PG_ASSIGN') {
-      try {
-        finished = await this.#pgAssign(dispatched, nowMs);
-      } catch (err) {
-        finished = await this.store.markDispatchFailed(command.commandId, err instanceof Error ? err.message : 'execution-failed', nowMs);
-      }
-    } else if (isSettingCommand(command.type)) {
-      finished = await this.#setting(dispatched, nowMs);
-    } else if (!this.executor) {
-      finished = await this.store.markDispatchFailed(command.commandId, 'target-not-wired', nowMs);
-    } else {
-      try {
-        const result = await this.executor.execute(dispatched, actor);
-        finished =
-          result.status === 'FAILED'
-            ? await this.store.markDispatchFailed(command.commandId, result.error, nowMs)
-            : await this.store.markSucceeded(command.commandId, result.detail, nowMs, result.status === 'ACKED' ? result.ackedAtMs : undefined);
-      } catch (err) {
-        finished = await this.store.markDispatchFailed(command.commandId, err instanceof Error ? err.message : 'execution-failed', nowMs);
-      }
-    }
+    const finished = await this.#deliver(command, dispatched, actor, nowMs, pgRoutes);
     await this.checkpoints?.create({ reason: `COMMAND_EXECUTION_AFTER:${command.commandId}`, actorRef, kind: 'EXECUTION' });
     return finished;
   }

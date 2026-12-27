@@ -29,6 +29,7 @@ import {
   NotificationTemplateProviderUnavailableError,
   type NotificationTemplateDeps,
   type NotificationTemplateIdempotencyRecord,
+  type NotificationTemplateProviderRefresh,
 } from '../domain/notification-template-ports.js';
 
 export interface NotificationTemplateIdempotencyInput {
@@ -122,6 +123,36 @@ function noteOf(raw: string | undefined, max: number, message: string): string |
   if (text === '') return null;
   if (text.length > max) throw reasonRequired(message);
   return text;
+}
+
+/** 제공자가 결정을 낸 장부 상태인가(결정 시각 providerDecidedAtMs를 적는 상태) */
+const isProviderDecision = (status: NotificationStatus | undefined): boolean => status === 'APPROVED' || status === 'REJECTED' || status === 'SUSPENDED';
+
+/** 제공자에서 읽은 상태를 판에 옮긴다(결정·내려온 시각은 부르는 쪽 규칙이 다르다) */
+function withReported(current: NotificationTemplateRecord, target: NotificationStatus, reported: NotificationTemplateProviderRefresh): NotificationTemplateRecord {
+  // 제출 결과를 몰라 ID가 비었던 판은 상태 새로 고침이 제공자 목록에서 찾아 입양한 ID를 적는다
+  const reportedId = typeof reported.providerTemplateId === 'string' ? reported.providerTemplateId.trim() : '';
+  return {
+    ...current,
+    status: target,
+    providerStatus: reported.providerStatus,
+    providerTemplateId: reportedId !== '' ? reportedId : current.providerTemplateId,
+    rejectReasonCode: target === 'REJECTED' ? (reported.rejectReasonCode ?? rejectReasonFromComments(reported.comments)) : current.rejectReasonCode,
+  };
+}
+
+const providerStateChanged = (current: NotificationTemplateRecord, next: NotificationTemplateRecord): boolean =>
+  next.status !== current.status || next.providerStatus !== current.providerStatus || next.providerTemplateId !== current.providerTemplateId;
+
+/** 정합이 판을 어디로 옮길지와 장부·제공자가 다른지(notify §4.12.4) */
+function reconcileTargetOf(status: NotificationStatus, providerStatus: ProviderStatus): { target: NotificationStatus; differs: boolean } {
+  const mapped = statusForProvider(providerStatus);
+  if (status === 'ACTIVE') {
+    if (mapped === 'SUSPENDED') return { target: 'SUSPENDED', differs: true };
+    // 장부는 ACTIVE인데 제공자는 승인 전·반려다. 지금 판을 내리지는 않고 불일치로만 센다
+    return { target: status, differs: mapped === 'SUBMITTED' || mapped === 'REJECTED' };
+  }
+  return mapped !== undefined && isProviderDecision(mapped) ? { target: mapped, differs: true } : { target: status, differs: false };
 }
 
 export class NotificationTemplates {
@@ -271,7 +302,7 @@ export class NotificationTemplates {
         rejectReasonCode: target === 'REJECTED' ? (submitted.rejectReasonCode ?? 'OTHER') : current.rejectReasonCode,
         submittedBy: actor.accountId,
         submittedAtMs: now,
-        providerDecidedAtMs: target === 'APPROVED' || target === 'REJECTED' || target === 'SUSPENDED' ? now : current.providerDecidedAtMs,
+        providerDecidedAtMs: isProviderDecision(target) ? now : current.providerDecidedAtMs,
       };
       const writes: NotificationTemplateEventRecord[] = [this.event(current, 'SUBMITTED', actor.accountId, null, null, now)];
       if (target === 'REJECTED') writes.push(this.event(current, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
@@ -300,26 +331,13 @@ export class NotificationTemplates {
     const mapped = statusForProvider(reported.providerStatus);
     // 지금 ACTIVE인 판을 제공자가 PENDING·INSPECTING·APPROVED로 답해도 상태는 ACTIVE 그대로다(내려간 판만 승인으로 올린다)
     const target = current.status === 'ACTIVE' && (mapped === 'SUBMITTED' || mapped === 'APPROVED') ? 'ACTIVE' : (mapped ?? current.status);
-    const rejected = target === 'REJECTED';
-    const suspended = target === 'SUSPENDED';
-    // 제출 결과를 몰라 ID가 비었던 판은 상태 새로 고침이 제공자 목록에서 찾아 입양한 ID를 적는다
-    const reportedId = typeof reported.providerTemplateId === 'string' ? reported.providerTemplateId.trim() : '';
-    const providerTemplateId = reportedId !== '' ? reportedId : current.providerTemplateId;
     const next: NotificationTemplateRecord = {
-      ...current,
-      status: target,
-      providerStatus: reported.providerStatus,
-      providerTemplateId,
-      rejectReasonCode: rejected ? (reported.rejectReasonCode ?? rejectReasonFromComments(reported.comments)) : current.rejectReasonCode,
-      providerDecidedAtMs: mapped === 'APPROVED' || mapped === 'REJECTED' || mapped === 'SUSPENDED' ? now : current.providerDecidedAtMs,
+      ...withReported(current, target, reported),
+      providerDecidedAtMs: isProviderDecision(mapped) ? now : current.providerDecidedAtMs,
     };
-    const writes: NotificationTemplateEventRecord[] = [];
-    if (mapped === 'APPROVED' && current.status === 'SUBMITTED') writes.push(this.event(current, 'PROVIDER_APPROVED', null, null, null, now));
-    if (rejected) writes.push(this.event(current, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
-    if (suspended) writes.push(this.event(current, 'SUSPENDED', null, reported.providerStatus, null, now));
-    const changed = target !== current.status || reported.providerStatus !== current.providerStatus || providerTemplateId !== current.providerTemplateId;
-    if ((writes.length > 0 || changed) && !(await this.d.store.save(next, current.status, writes))) throw invalidState();
-    if (rejected) this.d.signals?.rejected(next.rejectReasonCode ?? 'OTHER');
+    const writes = this.#providerEvents(current, next, reported.providerStatus, now);
+    if ((writes.length > 0 || providerStateChanged(current, next)) && !(await this.d.store.save(next, current.status, writes))) throw invalidState();
+    if (target === 'REJECTED') this.d.signals?.rejected(next.rejectReasonCode ?? 'OTHER');
     await this.d.audit.record({ action: 'NOTIFICATION_TEMPLATE_PROVIDER_REFRESHED', templateId: next.id, slug: next.templateCode, actorId: actor.accountId, role: actor.role, version: next.version, atMs: now });
     return notificationTemplateView(next);
   }
@@ -378,60 +396,38 @@ export class NotificationTemplates {
       // 설정 없음·인증 실패·시간 초과. 장부는 그대로 두고 다음 바퀴에 다시 본다
       return { failed: true, mismatch: false, changed: false, suspended: false, suspendedFromActive: false, rejectedReason: null };
     }
-    const mapped = statusForProvider(reported.providerStatus);
-    const reportedId = typeof reported.providerTemplateId === 'string' ? reported.providerTemplateId.trim() : '';
-    const providerTemplateId = reportedId !== '' ? reportedId : row.providerTemplateId;
-
-    let target: NotificationStatus = row.status;
-    let differs = false;
-    if (row.status === 'ACTIVE') {
-      if (reported.providerStatus === 'SUSPENDED' || reported.providerStatus === 'DELETED') {
-        target = 'SUSPENDED';
-        differs = true;
-      } else if (mapped === 'SUBMITTED' || mapped === 'REJECTED') {
-        // 장부는 ACTIVE인데 제공자는 승인 전·반려다. 지금 판을 내리지는 않고 불일치로만 센다
-        differs = true;
-      }
-    } else if (mapped === 'APPROVED' || mapped === 'REJECTED' || mapped === 'SUSPENDED') {
-      target = mapped;
-      differs = true;
-    }
-
-    const becameRejected = target === 'REJECTED';
-    const becameSuspended = target === 'SUSPENDED';
-    const decidedNow = target !== row.status && (target === 'APPROVED' || target === 'REJECTED' || target === 'SUSPENDED');
+    const { target, differs } = reconcileTargetOf(row.status, reported.providerStatus);
+    const suspendedFromActive = target === 'SUSPENDED' && row.status === 'ACTIVE';
     const next: NotificationTemplateRecord = {
-      ...row,
-      status: target,
-      providerStatus: reported.providerStatus,
-      providerTemplateId,
-      rejectReasonCode: becameRejected ? (reported.rejectReasonCode ?? rejectReasonFromComments(reported.comments)) : row.rejectReasonCode,
-      providerDecidedAtMs: decidedNow ? now : row.providerDecidedAtMs,
+      ...withReported(row, target, reported),
+      providerDecidedAtMs: target !== row.status && isProviderDecision(target) ? now : row.providerDecidedAtMs,
       // ACTIVE가 제공자에서 정지·삭제되면 활성 자리에서 내려온다(부분 유일 인덱스도 비운다)
-      retiredAtMs: becameSuspended && row.status === 'ACTIVE' ? now : row.retiredAtMs,
+      retiredAtMs: suspendedFromActive ? now : row.retiredAtMs,
     };
-    const writes: NotificationTemplateEventRecord[] = [];
-    if (mapped === 'APPROVED' && row.status === 'SUBMITTED') writes.push(this.event(row, 'PROVIDER_APPROVED', null, null, null, now));
-    if (becameRejected) writes.push(this.event(row, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
-    if (becameSuspended) writes.push(this.event(row, 'SUSPENDED', null, reported.providerStatus, null, now));
-
-    const stateChanged = target !== row.status || reported.providerStatus !== row.providerStatus || providerTemplateId !== row.providerTemplateId;
-    if (!stateChanged && writes.length === 0) {
-      return { failed: false, mismatch: differs, changed: false, suspended: false, suspendedFromActive: false, rejectedReason: null, providerStatus: reported.providerStatus };
-    }
+    const writes = this.#providerEvents(row, next, reported.providerStatus, now);
+    const needsSave = writes.length > 0 || providerStateChanged(row, next);
     // 그사이 사람이 먼저 상태를 바꿨으면 이번 바퀴는 건너뛴다(다음 바퀴에 다시 본다)
-    if (!(await this.d.store.save(next, row.status, writes))) {
+    if (!needsSave || !(await this.d.store.save(next, row.status, writes))) {
       return { failed: false, mismatch: differs, changed: false, suspended: false, suspendedFromActive: false, rejectedReason: null, providerStatus: reported.providerStatus };
     }
     return {
       failed: false,
       mismatch: differs,
       changed: true,
-      suspended: becameSuspended,
-      suspendedFromActive: becameSuspended && row.status === 'ACTIVE',
-      rejectedReason: becameRejected ? (next.rejectReasonCode ?? 'OTHER') : null,
+      suspended: target === 'SUSPENDED',
+      suspendedFromActive,
+      rejectedReason: target === 'REJECTED' ? (next.rejectReasonCode ?? 'OTHER') : null,
       providerStatus: reported.providerStatus,
     };
+  }
+
+  /** 제공자 상태를 반영할 때 남기는 사건. 새로 고침과 정합이 같은 규칙을 쓴다 */
+  #providerEvents(current: NotificationTemplateRecord, next: NotificationTemplateRecord, providerStatus: ProviderStatus, now: number): NotificationTemplateEventRecord[] {
+    const writes: NotificationTemplateEventRecord[] = [];
+    if (providerStatus === 'APPROVED' && current.status === 'SUBMITTED') writes.push(this.event(current, 'PROVIDER_APPROVED', null, null, null, now));
+    if (next.status === 'REJECTED') writes.push(this.event(current, 'PROVIDER_REJECTED', null, next.rejectReasonCode, null, now));
+    if (next.status === 'SUSPENDED') writes.push(this.event(current, 'SUSPENDED', null, providerStatus, null, now));
+    return writes;
   }
 
   /** 정합 한 바퀴가 지금 장부를 세어 상태·심사 나이 게이지를 낸다 */

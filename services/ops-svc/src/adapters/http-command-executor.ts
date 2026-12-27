@@ -7,7 +7,7 @@
 import { requestContext, type ExternalHttpClient } from '@peaket/platform';
 import type { Command, CommandExecutionActor, CommandExecutionResult } from '../modules/commands/domain/command.js';
 import type { CommandExecutor, ControlDeliverer } from '../modules/commands/domain/ports.js';
-import type { EventRefundStarter, RefundFault, RefundKind } from './grpc-event-refunds.js';
+import type { EventRefundStarter, RefundFault, StartEventRefundCommand } from './grpc-event-refunds.js';
 import type { ControlSender } from './grpc-control-sender.js';
 
 /** 환불 사유 코드(refund.proto Fault). 셋 밖의 값은 명령 값이 틀린 것으로 본다 */
@@ -39,6 +39,45 @@ export interface HttpCommandExecutorOptions {
   readonly coreSaleReview?: boolean;
 }
 
+type SaleAction = 'SUSPEND' | 'RESUME';
+/** 회차 판매를 막거나 연 결과. revision은 받는 쪽이 적용한 판 번호(모르면 없음) */
+type SaleApplied = { readonly ok: true; readonly revision?: number } | { readonly ok: false; readonly error: string };
+interface SalesRoute {
+  /** 명령 결과에 남기는 길 이름 */
+  readonly target: string;
+  readonly apply: (eventId: string) => Promise<SaleApplied>;
+}
+
+/** 회차를 차례로 집행하고 마지막으로 받은 판 번호를 준다. 하나라도 실패하면 거기서 멈춘다 */
+async function applyInOrder(sales: SalesRoute, eventIds: readonly string[]): Promise<SaleApplied> {
+  let revision: number | undefined;
+  for (const id of eventIds) {
+    const r = await sales.apply(id);
+    if (!r.ok) return r;
+    if (r.revision !== undefined) revision = r.revision;
+  }
+  return { ok: true, ...(revision !== undefined ? { revision } : {}) };
+}
+
+/** 회차 취소 명령을 일괄 환불 요청으로 바꾼다. gRPC와 내부 HTTP가 같은 값을 보낸다. 명령 값이 틀리면 undefined */
+function eventRefundRequestOf(command: Command, actor: CommandExecutionActor): StartEventRefundCommand | undefined {
+  const { eventId, fault, fanNoticeReason, postponedToMs, refundWindowClosesAtMs } = command.params;
+  if (typeof eventId !== 'string' || typeof fault !== 'string' || !FAULTS.has(fault)) return undefined;
+  const kind = command.params.kind === 'POSTPONE' ? 'POSTPONE' : 'CANCEL';
+  if (kind === 'POSTPONE' && typeof postponedToMs !== 'number') return undefined;
+  return {
+    eventId,
+    requestId: command.commandId,
+    fault: fault as RefundFault,
+    ruledBy: command.requestedBy,
+    confirmedBy: command.approvals[0] ?? actor.accountId,
+    kind,
+    ...(typeof fanNoticeReason === 'string' ? { fanNoticeReason } : {}),
+    ...(typeof postponedToMs === 'number' ? { postponedToMs } : {}),
+    ...(typeof refundWindowClosesAtMs === 'number' ? { refundWindowClosesAtMs } : {}),
+  };
+}
+
 export class HttpCommandExecutor implements CommandExecutor {
   constructor(private readonly o: HttpCommandExecutorOptions) {}
 
@@ -55,28 +94,11 @@ export class HttpCommandExecutor implements CommandExecutor {
   }
 
   async #eventCancel(command: Command, actor: CommandExecutionActor): Promise<CommandExecutionResult> {
-    const eventId = command.params.eventId;
-    const fault = command.params.fault;
-    if (typeof eventId !== 'string' || typeof fault !== 'string' || !FAULTS.has(fault)) return { status: 'FAILED', error: 'invalid-event-cancel-params' };
-    const confirmedBy = command.approvals[0] ?? actor.accountId;
-    const fanNoticeReason = typeof command.params.fanNoticeReason === 'string' ? command.params.fanNoticeReason : undefined;
-    const kind = command.params.kind === 'POSTPONE' ? ('POSTPONE' as RefundKind) : ('CANCEL' as RefundKind);
-    const postponedToMs = typeof command.params.postponedToMs === 'number' ? command.params.postponedToMs : undefined;
-    const refundWindowClosesAtMs = typeof command.params.refundWindowClosesAtMs === 'number' ? command.params.refundWindowClosesAtMs : undefined;
-    if (kind === 'POSTPONE' && postponedToMs === undefined) return { status: 'FAILED', error: 'invalid-event-cancel-params' };
+    const request = eventRefundRequestOf(command, actor);
+    if (!request) return { status: 'FAILED', error: 'invalid-event-cancel-params' };
     if (this.o.refunds) {
       try {
-        const r = await this.o.refunds.start({
-          eventId,
-          requestId: command.commandId,
-          fault: fault as RefundFault,
-          ruledBy: command.requestedBy,
-          confirmedBy,
-          kind,
-          ...(fanNoticeReason !== undefined ? { fanNoticeReason } : {}),
-          ...(postponedToMs !== undefined ? { postponedToMs } : {}),
-          ...(refundWindowClosesAtMs !== undefined ? { refundWindowClosesAtMs } : {}),
-        });
+        const r = await this.o.refunds.start(request);
         return { status: 'SUCCEEDED', detail: { target: 'purchase-svc', transport: 'grpc', jobId: r.jobId, state: r.state, ...(r.refundWindowClosesAtMs !== undefined ? { refundWindowClosesAtMs: r.refundWindowClosesAtMs } : {}) } };
       } catch (err) {
         return { status: 'FAILED', error: `purchase-svc event refund grpc ${grpcCodeOf(err)}` };
@@ -87,17 +109,7 @@ export class HttpCommandExecutor implements CommandExecutor {
       method: 'POST',
       path: '/internal/v1/event-refunds',
       headers: { 'content-type': 'application/json', ...(this.o.internalToken ? { 'x-peaket-internal-token': this.o.internalToken } : {}) },
-      body: JSON.stringify({
-        eventId,
-        requestId: command.commandId,
-        fault,
-        ruledBy: command.requestedBy,
-        confirmedBy,
-        kind,
-        ...(fanNoticeReason !== undefined ? { fanNoticeReason } : {}),
-        ...(postponedToMs !== undefined ? { postponedToMs } : {}),
-        ...(refundWindowClosesAtMs !== undefined ? { refundWindowClosesAtMs } : {}),
-      }),
+      body: JSON.stringify(request),
       timeoutCapMs: 30_000,
     });
     if (!res.ok) return { status: 'FAILED', error: `purchase-svc event refund ${res.status}` };
@@ -139,70 +151,68 @@ export class HttpCommandExecutor implements CommandExecutor {
     if (typeof eventId !== 'string') return { status: 'FAILED', error: 'invalid-sale-suspension-params' };
     const reasonCode = command.params.reasonCode;
     if (reasonCode !== undefined && (typeof reasonCode !== 'string' || !SUSPENSION_REASON_CODES.has(reasonCode))) return { status: 'FAILED', error: 'invalid-sale-suspension-params' };
-    const action = command.type === 'SALE_STOP' ? 'SUSPEND' : 'RESUME';
+    const action: SaleAction = command.type === 'SALE_STOP' ? 'SUSPEND' : 'RESUME';
     const coreEnabled = this.o.core !== undefined && this.o.coreSaleReview !== false;
     // core가 공연 상태를 내릴 때는 사유 코드가 꼭 있어야 한다(ADR-0123 결정 2). 없으면 아무것도 막기 전에 실패한다
     if (coreEnabled && action === 'SUSPEND' && reasonCode === undefined) return { status: 'FAILED', error: 'invalid-sale-suspension-params' };
-    const approvalId = typeof command.params.suspensionRef === 'string' ? command.params.suspensionRef : command.commandId;
 
+    const sales = this.#salesRoute(command, action);
+    if (!sales) return { status: 'FAILED', error: 'target-not-wired' };
+    if (!coreEnabled) {
+      const r = await sales.apply(eventId);
+      if (!r.ok) return { status: 'FAILED', error: r.error };
+      return { status: 'SUCCEEDED', detail: { target: sales.target, eventId, suspended: action === 'SUSPEND', ...(r.revision !== undefined ? { revision: r.revision } : {}) } };
+    }
+    const approvalId = typeof command.params.suspensionRef === 'string' ? command.params.suspensionRef : command.commandId;
+    if (action === 'SUSPEND') return this.#suspendWithCore(sales, eventId, approvalId, command.reason, reasonCode);
+    return this.#resumeWithCore(sales, eventId, approvalId, command.reason);
+  }
+
+  /** 회차 하나의 판매를 막거나 여는 길: 제어 gRPC 퍼뜨리기 → 주소 하나씩의 제어 gRPC → 내부 HTTP 가운데 처음 있는 것. 없으면 undefined */
+  #salesRoute(command: Command, action: SaleAction): SalesRoute | undefined {
     const useFanout = this.o.controlDelivery !== undefined;
     const useGrpc = useFanout || (this.o.control?.purchase !== undefined && this.o.control.queue !== undefined);
     const useHttp = this.o.purchase !== undefined && this.o.queue !== undefined;
-    if (!useGrpc && !useHttp) return { status: 'FAILED', error: 'target-not-wired' };
-    const transport = useGrpc ? 'control-grpc' : 'purchase-svc+queue-svc';
+    if (!useGrpc && !useHttp) return undefined;
     // 응답 안 기다림의 시한은 명령 하나에 하나다: 처음 보낸 때 + 10초(서비스·회차마다 새로 잡지 않는다)와 요청 남은 시간 가운데 짧은 것(RV-06, ASVS 15.1.3)
     const startedAtMs = this.o.nowMs?.() ?? Date.now();
     const remaining = requestContext()?.deadline.remainingMs();
     const budget = { startedAtMs, ...(remaining !== undefined ? { untilMs: startedAtMs + remaining } : {}) };
-    const apply = (id: string) => (useFanout ? this.#applyControlFanout(command, action, id, budget) : useGrpc ? this.#applyControlGrpc(command, action, id) : this.#applyControlHttp(command, action, id));
+    if (useFanout) return { target: 'control-grpc', apply: (id) => this.#applyControlFanout(command, action, id, budget) };
+    if (useGrpc) return { target: 'control-grpc', apply: (id) => this.#applyControlGrpc(command, action, id) };
+    return { target: 'purchase-svc+queue-svc', apply: (id) => this.#applyControlHttp(command, action, id) };
+  }
 
-    if (action === 'SUSPEND') {
-      const scope = coreEnabled ? await this.#coreScope(eventId) : undefined;
-      if (scope && 'error' in scope) return { status: 'FAILED', error: scope.error };
-      const eventIds = scope?.eventIds ?? [eventId];
-      let revision: number | undefined;
-      for (const id of eventIds) {
-        const r = await apply(id);
-        if (!r.ok) return { status: 'FAILED', error: r.error };
-        if (r.revision !== undefined) revision = r.revision;
-      }
-      if (!coreEnabled) {
-        return { status: 'SUCCEEDED', detail: { target: transport, eventId, suspended: true, ...(revision !== undefined ? { revision } : {}) } };
-      }
-      const res = await this.#coreResult(eventId, 'SUSPENDED', approvalId, command.reason, reasonCode);
-      if ('error' in res) return { status: 'FAILED', error: res.error };
-      // 확인과 커밋 사이에 더한 회차가 있으면 그 회차도 막는다(공개를 내리기 전에)
-      for (const id of res.eventIds) {
-        if (eventIds.includes(id)) continue;
-        const r = await apply(id);
-        if (!r.ok) return { status: 'FAILED', error: r.error };
-        if (r.revision !== undefined) revision = r.revision;
-      }
-      return { status: 'SUCCEEDED', detail: { target: `${transport}+core-svc`, eventIds: res.eventIds, suspended: true, ...(revision !== undefined ? { revision } : {}) } };
-    }
+  /** 중지: 공연의 모든 회차 판매를 막은 뒤 core 공연 상태를 내린다 */
+  async #suspendWithCore(sales: SalesRoute, eventId: string, approvalId: string, reason: string, reasonCode: string | undefined): Promise<CommandExecutionResult> {
+    const scope = await this.#coreScope(eventId);
+    if ('error' in scope) return { status: 'FAILED', error: scope.error };
+    const first = await applyInOrder(sales, scope.eventIds);
+    if (!first.ok) return { status: 'FAILED', error: first.error };
+    const res = await this.#coreResult(eventId, 'SUSPENDED', approvalId, reason, reasonCode);
+    if ('error' in res) return { status: 'FAILED', error: res.error };
+    // 확인과 커밋 사이에 더한 회차가 있으면 그 회차도 막는다(공개를 내리기 전에)
+    const added = await applyInOrder(sales, res.eventIds.filter((id) => !scope.eventIds.includes(id)));
+    if (!added.ok) return { status: 'FAILED', error: added.error };
+    const revision = added.revision ?? first.revision;
+    return { status: 'SUCCEEDED', detail: { target: `${sales.target}+core-svc`, eventIds: res.eventIds, suspended: true, ...(revision !== undefined ? { revision } : {}) } };
+  }
 
-    if (coreEnabled) {
-      const res = await this.#coreResult(eventId, 'RESUMED', approvalId, command.reason);
-      if ('error' in res) return { status: 'FAILED', error: res.error };
-      let revision: number | undefined;
-      // 오픈 시각이 지난 회차는 core가 다시 열 목록에 넣지 않는다(ADR-0123 결정 5)
-      for (const id of res.resumeEventIds) {
-        const r = await apply(id);
-        if (!r.ok) return { status: 'FAILED', error: r.error };
-        if (r.revision !== undefined) revision = r.revision;
-      }
-      return { status: 'SUCCEEDED', detail: { target: `${transport}+core-svc`, eventIds: res.resumeEventIds, suspended: false, ...(revision !== undefined ? { revision } : {}) } };
-    }
-    const r = await apply(eventId);
+  /** 재개: core 공연 상태를 올린 뒤 core가 준 '다시 열 회차'만 연다 */
+  async #resumeWithCore(sales: SalesRoute, eventId: string, approvalId: string, reason: string): Promise<CommandExecutionResult> {
+    const res = await this.#coreResult(eventId, 'RESUMED', approvalId, reason);
+    if ('error' in res) return { status: 'FAILED', error: res.error };
+    // 오픈 시각이 지난 회차는 core가 다시 열 목록에 넣지 않는다(ADR-0123 결정 5)
+    const r = await applyInOrder(sales, res.resumeEventIds);
     if (!r.ok) return { status: 'FAILED', error: r.error };
-    return { status: 'SUCCEEDED', detail: { target: transport, eventId, suspended: false, ...(r.revision !== undefined ? { revision: r.revision } : {}) } };
+    return { status: 'SUCCEEDED', detail: { target: `${sales.target}+core-svc`, eventIds: res.resumeEventIds, suspended: false, ...(r.revision !== undefined ? { revision: r.revision } : {}) } };
   }
 
   /**
    * 회차 하나의 제어 gRPC 퍼뜨리기(F-02-1, ADR-0365 결정 1·4): 판은 원장이 DISPATCHED 때 매긴 판(없으면 명령 기록의 바뀐 시각)이고,
    * 받는 쪽 서비스마다 준비된 모든 파드가 판 이상을 답해야 다음 서비스로 간다. 중지는 purchase → queue, 재개는 queue → purchase다
    */
-  async #applyControlFanout(command: Command, action: 'SUSPEND' | 'RESUME', eventId: string, budget: { startedAtMs: number; untilMs?: number }): Promise<{ ok: true; revision: number } | { ok: false; error: string }> {
+  async #applyControlFanout(command: Command, action: SaleAction, eventId: string, budget: { startedAtMs: number; untilMs?: number }): Promise<{ ok: true; revision: number } | { ok: false; error: string }> {
     const version = command.controlVersion ?? command.updatedAtMs;
     const desiredStateJson = JSON.stringify({ suspended: action === 'SUSPEND' });
     const services = action === 'SUSPEND' ? (['purchase-svc', 'queue-svc'] as const) : (['queue-svc', 'purchase-svc'] as const);
@@ -219,7 +229,7 @@ export class HttpCommandExecutor implements CommandExecutor {
   }
 
   /** 회차 하나의 제어 gRPC 집행(판 번호 ack 확인, 주소 하나씩의 옛 길). 중지는 purchase → queue, 재개는 queue → purchase다 */
-  async #applyControlGrpc(command: Command, action: 'SUSPEND' | 'RESUME', eventId: string): Promise<{ ok: true; revision: number } | { ok: false; error: string }> {
+  async #applyControlGrpc(command: Command, action: SaleAction, eventId: string): Promise<{ ok: true; revision: number } | { ok: false; error: string }> {
     // 원장 판이 있으면 그 판이다(F-02-1, ADR-0365 결정 1). 없으면 명령 기록의 바뀐 시각(R-584)
     const version = command.controlVersion ?? command.updatedAtMs;
     const desiredStateJson = JSON.stringify({ suspended: action === 'SUSPEND' });
@@ -243,7 +253,7 @@ export class HttpCommandExecutor implements CommandExecutor {
   }
 
   /** 회차 하나의 내부 HTTP 집행(중지 purchase → queue, 재개 queue → purchase) */
-  async #applyControlHttp(command: Command, action: 'SUSPEND' | 'RESUME', eventId: string): Promise<{ ok: true; revision?: number } | { ok: false; error: string }> {
+  async #applyControlHttp(command: Command, action: SaleAction, eventId: string): Promise<{ ok: true; revision?: number } | { ok: false; error: string }> {
     const suspensionRef = typeof command.params.suspensionRef === 'string' ? command.params.suspensionRef : command.commandId;
     const headers = { 'content-type': 'application/json', ...(this.o.internalToken ? { 'x-peaket-internal-token': this.o.internalToken } : {}) };
     const body = JSON.stringify({ action, commandId: command.commandId, reason: command.reason, suspensionRef });

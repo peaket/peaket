@@ -61,6 +61,8 @@ const InquiryHoldBody = z.object({ hold: z.enum(INQUIRY_RETENTION_HOLDS).nullabl
 
 const etagOf = (version: number): string => `"${version}"`;
 const alreadyResolved = (): ProblemError => new ProblemError({ type: 'case-already-resolved', status: 409, title: '이미 해결한 건입니다' });
+const entryRecordMissing = (): ProblemError => new ProblemError({ type: 'case-entry-record-missing', status: 409, title: '입장 기록이 없어 취소를 무효로 할 수 없습니다' });
+type RefundBasis = NonNullable<Awaited<ReturnType<ApprovalLifecycle['refundBasis']>>>;
 /** 건에서 고정한 승인 ID의 저장이 이미 있는 같은 ID와 부딪혔다(승인 수명주기의 409 approval-conflict, ADR-0423 결정 1) */
 const isApprovalConflict = (e: unknown): boolean => e instanceof ProblemError && e.slug === 'approval-conflict';
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
@@ -212,48 +214,56 @@ export class OpsCasesController {
     const basis = await lifecycle.refundBasis(before.view.targetRef);
     if (!basis) throw new ProblemError({ type: 'approval-target-not-found', status: 404, title: '승인 대상을 찾지 못했습니다' });
     if (decision === 'VOID') {
-      // 환급으로 끝난 취소는 무효로 돌리지 못한다(IR-30)
-      if (basis.cancellationState === 'REFUNDED') throw new ProblemError({ type: 'case-cancellation-not-voidable', status: 409, title: '이미 환급·무효로 끝난 취소입니다' });
-      // 앞 VOID가 무효까지 끝내고 건 해결만 실패했다(다시 누름): ticket-svc를 다시 부르지 않고 이번 사유로 마저 해결한다
-      if (basis.cancellationState === 'VOIDED') {
+      const voided = await this.#voidFlaggedCancellation(lifecycle, before.view.targetRef, basis);
+      if (voided === 'ALREADY_VOIDED') {
         await resolve(`cancellation-decision:VOID:${parsed.data.reason}`);
         throw alreadyResolved();
       }
-      // 취소 무효는 입장 기록이 있어야 한다(계획 §4.1). 없으면 ticket-svc를 부르지 않는다(IR-30)
-      if (!basis.entryRecorded) throw new ProblemError({ type: 'case-entry-record-missing', status: 409, title: '입장 기록이 없어 취소를 무효로 할 수 없습니다' });
-      // ticket-svc VoidTickets는 (주문, 발권 세대)로 멱등이라 겹친 두 요청이 함께 불러도 결과가 같다(ADR-0423 결정 1 '동시 VOID 둘')
-      const out = await lifecycle.voidOrder(basis.orderId, 'FLAGGED_VOID', { ...(basis.issueGeneration !== undefined ? { issueGeneration: basis.issueGeneration } : {}), ...(basis.eventId !== undefined ? { eventId: basis.eventId } : {}), ...(basis.ticketIds !== undefined ? { ticketIds: basis.ticketIds } : {}) });
-      if (out.alreadyEntered === 0) throw new ProblemError({ type: 'case-entry-record-missing', status: 409, title: '입장 기록이 없어 취소를 무효로 할 수 없습니다' });
-      if (basis.orderId !== before.view.targetRef) {
-        // 취소 행 무효는 조건부 갱신이라 한 요청만 참이다. 진 요청은 근거를 다시 읽어 이미 VOIDED면 건을 마저 해결하고 409다
-        const voided = await lifecycle.voidCancellation(before.view.targetRef);
-        if (!voided) {
-          const again = await lifecycle.refundBasis(before.view.targetRef);
-          if (again?.cancellationState === 'VOIDED') {
-            await resolve(`cancellation-decision:VOID:${parsed.data.reason}`);
-            throw alreadyResolved();
-          }
-          throw new ProblemError({ type: 'case-cancellation-void-failed', status: 409, title: '취소 행을 무효로 끝내지 못했습니다' });
-        }
-      }
-    }
-    if (decision === 'REFUND') {
-      if (basis.refundableAmount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
-      try {
-        await lifecycle.request(
-          { kind: 'SYSTEM_FAULT_REFUND', targetRef: before.view.targetRef, amount: basis.refundableAmount, reasonCode: 'FLAGGED_REFUND', reasonText: parsed.data.reason },
-          { ...actorOf(me), sessionId: 'case-action' },
-          { approvalId, origin: 'CASE_ACTION' },
-        );
-      } catch (e) {
-        // 같은 건의 다른 요청이 먼저 저장했다(겨룸). 건 해결은 이긴 요청이 한다
-        if (isApprovalConflict(e)) throw alreadyResolved();
-        throw e;
-      }
+    } else {
+      await this.#requestFlaggedRefund(lifecycle, before.view.targetRef, basis.refundableAmount, approvalId, parsed.data.reason, me);
     }
     await resolve(`cancellation-decision:${decision}:${parsed.data.reason}`);
     const after = await this.cases.get(actorOf(me), caseId);
     return after.view;
+  }
+
+  /**
+   * FLAGGED 취소를 무효로 돌린다: 입장 기록 확인 → ticket-svc 무효 → 취소 행 무효.
+   * 앞 요청이나 겨룬 요청이 이미 무효로 끝냈으면 'ALREADY_VOIDED'다(부르는 쪽이 건만 마저 해결하고 409)
+   */
+  async #voidFlaggedCancellation(lifecycle: ApprovalLifecycle, cancellationId: string, basis: RefundBasis): Promise<'VOIDED' | 'ALREADY_VOIDED'> {
+    // 환급으로 끝난 취소는 무효로 돌리지 못한다(IR-30)
+    if (basis.cancellationState === 'REFUNDED') throw new ProblemError({ type: 'case-cancellation-not-voidable', status: 409, title: '이미 환급·무효로 끝난 취소입니다' });
+    // 앞 VOID가 무효까지 끝내고 건 해결만 실패했다(다시 누름): ticket-svc를 다시 부르지 않고 이번 사유로 마저 해결한다
+    if (basis.cancellationState === 'VOIDED') return 'ALREADY_VOIDED';
+    // 취소 무효는 입장 기록이 있어야 한다(계획 §4.1). 없으면 ticket-svc를 부르지 않는다(IR-30)
+    if (!basis.entryRecorded) throw entryRecordMissing();
+    // ticket-svc VoidTickets는 (주문, 발권 세대)로 멱등이라 겹친 두 요청이 함께 불러도 결과가 같다(ADR-0423 결정 1 '동시 VOID 둘')
+    const out = await lifecycle.voidOrder(basis.orderId, 'FLAGGED_VOID', { ...(basis.issueGeneration !== undefined ? { issueGeneration: basis.issueGeneration } : {}), ...(basis.eventId !== undefined ? { eventId: basis.eventId } : {}), ...(basis.ticketIds !== undefined ? { ticketIds: basis.ticketIds } : {}) });
+    if (out.alreadyEntered === 0) throw entryRecordMissing();
+    // 근거의 주문 ID가 건의 대상 그대로면 따로 끝낼 취소 행이 없다
+    if (basis.orderId === cancellationId) return 'VOIDED';
+    // 취소 행 무효는 조건부 갱신이라 한 요청만 참이다. 진 요청은 근거를 다시 읽어 이미 VOIDED면 건을 마저 해결하고 409다
+    if (await lifecycle.voidCancellation(cancellationId)) return 'VOIDED';
+    const again = await lifecycle.refundBasis(cancellationId);
+    if (again?.cancellationState === 'VOIDED') return 'ALREADY_VOIDED';
+    throw new ProblemError({ type: 'case-cancellation-void-failed', status: 409, title: '취소 행을 무효로 끝내지 못했습니다' });
+  }
+
+  /** FLAGGED 취소의 남은 금액 환불 승인 업무를 건에서 고정한 ID로 만든다 */
+  async #requestFlaggedRefund(lifecycle: ApprovalLifecycle, cancellationId: string, amount: number, approvalId: string, reasonText: string, me: Principal): Promise<void> {
+    if (amount <= 0) throw new ProblemError({ type: 'case-nothing-to-refund', status: 409, title: '환급할 남은 금액이 없습니다' });
+    try {
+      await lifecycle.request(
+        { kind: 'SYSTEM_FAULT_REFUND', targetRef: cancellationId, amount, reasonCode: 'FLAGGED_REFUND', reasonText },
+        { ...actorOf(me), sessionId: 'case-action' },
+        { approvalId, origin: 'CASE_ACTION' },
+      );
+    } catch (e) {
+      // 같은 건의 다른 요청이 먼저 저장했다(겨룸). 건 해결은 이긴 요청이 한다
+      if (isApprovalConflict(e)) throw alreadyResolved();
+      throw e;
+    }
   }
 
   /**

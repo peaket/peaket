@@ -47,6 +47,8 @@ const realSleep = (ms: number): Promise<void> =>
   });
 // 같은 서비스·범위에 종류·바라는 상태가 다른 받기가 여럿일 수 있다(되돌리기의 결제사별 해제, ADR-0366 결정 7)
 const keyOf = (d: ControlDelivery, address: string): string => `${d.service}|${d.scope}|${d.kind}|${d.desiredStateJson}|${address}`;
+/** 받는 쪽의 준비된 파드가 하나 이상이고 모두 ack했는가 */
+const ackedByAll = (d: ControlDelivery, addresses: readonly string[], acked: ReadonlyMap<string, true>): boolean => addresses.length > 0 && addresses.every((a) => acked.has(keyOf(d, a)));
 const errName = (e: unknown): string => (e instanceof Error ? e.name : 'unknown');
 
 export class ControlFanout implements ControlDeliverer {
@@ -104,6 +106,13 @@ export class ControlFanout implements ControlDeliverer {
     }
   }
 
+  /** 아직 ack하지 않은 파드만 동시에 부르고 답을 모두 기다린다 */
+  async #callPending(q: { readonly commandId: string; readonly version: number; readonly deliveries: readonly ControlDelivery[] }, addresses: ReadonlyMap<string, readonly string[]>, acked: Map<string, true>): Promise<void> {
+    const calls: Promise<void>[] = [];
+    for (const d of q.deliveries) for (const a of addresses.get(d.service) ?? []) if (!acked.has(keyOf(d, a))) calls.push(this.#call(q, d, a, acked));
+    await Promise.all(calls);
+  }
+
   async deliver(q: { readonly commandId: string; readonly version: number; readonly deliveries: readonly ControlDelivery[]; readonly startedAtMs: number; readonly untilMs?: number }): Promise<ControlDeliverResult> {
     // 명령 하나에 시한 하나: 처음 보낸 때 + 10초와 부르는 쪽 시한 가운데 짧은 것(RV-06)
     const deadline = Math.min(q.startedAtMs + this.#timeoutMs, q.untilMs ?? Number.POSITIVE_INFINITY);
@@ -113,14 +122,9 @@ export class ControlFanout implements ControlDeliverer {
     for (;;) {
       const addresses = new Map<string, string[]>();
       for (const s of services) addresses.set(s, await this.#resolve(s));
-      const calls: Promise<void>[] = [];
-      for (const d of q.deliveries) for (const a of addresses.get(d.service) ?? []) if (!acked.has(keyOf(d, a))) calls.push(this.#call(q, d, a, acked));
-      await Promise.all(calls);
+      await this.#callPending(q, addresses, acked);
       const now = this.deps.clock.now();
-      const missing = q.deliveries.find((d) => {
-        const list = addresses.get(d.service) ?? [];
-        return list.length === 0 || list.some((a) => !acked.has(keyOf(d, a)));
-      });
+      const missing = q.deliveries.find((d) => !ackedByAll(d, addresses.get(d.service) ?? [], acked));
       if (!missing && now < deadline) {
         // 모두 ack했다: 주소를 한 번 더 풀어 그사이 준비된 파드도 부른다. 다시 푼 목록도 모두 ack면 끝이다
         if (confirming) return { ok: true, ackedAtMs: now, acked: acked.size };
@@ -218,28 +222,33 @@ export class ControlDispatcher {
     return n;
   }
 
+  /**
+   * 명령 6 전환의 갈 곳(그 밖의 명령은 routes 없음). 메모리의 갈 곳이 없으면(ops-svc가 다시 떠 이어 보내기) 다시 묻는다.
+   * 묻지 못하면 보내지 않고 FAILED다(다시 하기는 같은 판)
+   */
+  async #pgRoutesOf(commandId: string, c: Command): Promise<{ readonly ok: true; readonly routes?: PgSwitchRoutes } | { readonly ok: false; readonly error: string }> {
+    if (!isPgFallbackParams(c.type, c.params)) return { ok: true };
+    const known = this.#pgRoutes.get(commandId);
+    if (known) return { ok: true, routes: known };
+    if (!this.deps.pgSwitch) return { ok: false, error: 'pg-check-unavailable' };
+    try {
+      return { ok: true, routes: await this.deps.pgSwitch.routes(c) };
+    } catch (e) {
+      if (!(e instanceof ProblemError)) throw e;
+      return { ok: false, error: e.slug };
+    }
+  }
+
   async #run(commandId: string): Promise<void> {
     const c = await this.deps.store.find(commandId);
     if (!c || c.state !== 'DISPATCHED' || c.controlVersion === undefined || !isDispatchedControl(c.type, c.params)) return;
     const version = c.controlVersion;
     const startedAtMs = c.controlSentAtMs ?? this.deps.clock.now();
-    let pgRoutes: PgSwitchRoutes | undefined;
-    if (isPgFallbackParams(c.type, c.params)) {
-      // 메모리의 갈 곳이 없으면(ops-svc가 다시 떠 이어 보내기) 다시 묻는다. 묻지 못하면 보내지 않고 FAILED다(다시 하기는 같은 판)
-      pgRoutes = this.#pgRoutes.get(commandId);
-      if (!pgRoutes) {
-        if (!this.deps.pgSwitch) return this.#finish(commandId, version, { ok: false, error: 'pg-check-unavailable' });
-        try {
-          pgRoutes = await this.deps.pgSwitch.routes(c);
-        } catch (e) {
-          if (!(e instanceof ProblemError)) throw e;
-          return this.#finish(commandId, version, { ok: false, error: e.slug });
-        }
-      }
-    }
+    const pg = await this.#pgRoutesOf(commandId, c);
+    if (!pg.ok) return this.#finish(commandId, version, pg);
     let deliveries: ControlDelivery[];
     try {
-      deliveries = controlDeliveriesOf(c, 'APPLY', { sentAtMs: startedAtMs, ...(pgRoutes ? { pgRoutes } : {}), actorAccountId: releaseActorOf(c) });
+      deliveries = controlDeliveriesOf(c, 'APPLY', { sentAtMs: startedAtMs, ...(pg.routes ? { pgRoutes: pg.routes } : {}), actorAccountId: releaseActorOf(c) });
     } catch (e) {
       if (!(e instanceof CommandInputRejected)) throw e;
       return this.#finish(commandId, version, { ok: false, error: 'invalid-command' });

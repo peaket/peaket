@@ -144,18 +144,60 @@ export type EvidenceScopeAnswer =
       readonly accountIds: readonly string[];
     };
 
+/** 등록 답. 멱등 재생도 같은 꼴이다 */
+const receivedAnswer = (r: Pick<DataRequestRecord, 'requestId' | 'retainUntilMs'>): { requestId: string; status: 'RECEIVED'; retainUntil?: string } => ({
+  requestId: r.requestId,
+  status: 'RECEIVED',
+  ...(r.retainUntilMs !== undefined ? { retainUntil: isoOf(r.retainUntilMs) } : {}),
+});
+
+/** 등록 입력을 다듬어 새 기록으로 만든다. 기간이 거꾸로면 422, 다듬은 뒤 빈 칸이 있으면 400이다 */
+function newDataRequestOf(
+  input: DataRequestCreateInput,
+  meta: { readonly requestedBy: string; readonly idempotencyKey: string; readonly requestHash: string; readonly nowMs: number; readonly clock: Clock },
+): DataRequestRecord {
+  const receivedAtMs = Date.parse(input.receivedAt);
+  const dueAtMs = Date.parse(input.dueAt);
+  if (input.periodFrom && input.periodTo && Date.parse(input.periodFrom) > Date.parse(input.periodTo)) throw scopeInvalid('대상 기간의 시작이 끝보다 늦습니다');
+  const subjects = input.subjects.map(cleanSubject);
+  if (subjects.some((s) => s.value.length === 0)) throw invalidBody('대상자 식별값이 비었습니다');
+  const agencyName = cleanDataRequestText(input.agencyName);
+  const legalBasis = cleanDataRequestText(input.legalBasis);
+  const purpose = cleanDataRequestText(input.purpose);
+  if (!agencyName || !legalBasis || !purpose) throw invalidBody('기관 이름·법적 근거·요청 목적은 비울 수 없습니다');
+  const retain = retainUntilOf(input.kind, receivedAtMs);
+  return {
+    requestId: uuidv7(meta.clock),
+    requestedBy: meta.requestedBy,
+    idempotencyKey: meta.idempotencyKey,
+    requestHash: meta.requestHash,
+    requester: input.requester,
+    agencyName,
+    kind: input.kind,
+    receivedAtMs,
+    dueAtMs,
+    legalBasis,
+    purpose,
+    subjects,
+    dataItems: [...input.dataItems],
+    ...(input.periodFrom ? { periodFromMs: Date.parse(input.periodFrom) } : {}),
+    ...(input.periodTo ? { periodToMs: Date.parse(input.periodTo) } : {}),
+    checklist: { ...input.checklist },
+    ...(input.emergency ? { emergency: { ...input.emergency } } : {}),
+    note: cleanDataRequestText(input.note ?? ''),
+    status: 'RECEIVED',
+    ...(retain !== undefined ? { retainUntilMs: retain } : {}),
+    version: 1,
+    createdAtMs: meta.nowMs,
+    updatedAtMs: meta.nowMs,
+  };
+}
+
 export class DataRequests {
   constructor(private readonly d: DataRequestsDeps) {}
 
-  async create(input: DataRequestCreateInput, actor: ComplianceOperatorActor, rawKey: string | undefined): Promise<{ requestId: string; status: 'RECEIVED'; retainUntil?: string }> {
-    if (!rawKey) throw invalidKey();
-    const requestHash = hashOf(input);
-    const existing = await this.d.records.findDataRequestByIdempotency(actor.accountId, rawKey);
-    if (existing) {
-      if (existing.requestHash !== requestHash) throw reusedKey();
-      return { requestId: existing.requestId, status: 'RECEIVED', ...(existing.retainUntilMs !== undefined ? { retainUntil: isoOf(existing.retainUntilMs) } : {}) };
-    }
-
+  /** 법적 요건 점검표를 통과하지 못하면 거절을 감사에 남기고 422를 던진다 */
+  async #assertChecklistPassed(input: DataRequestCreateInput, actor: ComplianceOperatorActor): Promise<void> {
     const failures = [
       ...checklistFailures(input.checklist, input.kind, input.requester, { ...(input.emergency ? { emergency: input.emergency } : {}), emergencyOpen: this.d.emergencyOpen === true }),
       ...legalBasisFailures(input.legalBasis),
@@ -171,49 +213,27 @@ export class DataRequests {
       });
       throw checklistFailed(`통과하지 못한 점검: ${failures.join(', ')}`);
     }
+  }
+
+  async create(input: DataRequestCreateInput, actor: ComplianceOperatorActor, rawKey: string | undefined): Promise<{ requestId: string; status: 'RECEIVED'; retainUntil?: string }> {
+    if (!rawKey) throw invalidKey();
+    const requestHash = hashOf(input);
+    const existing = await this.d.records.findDataRequestByIdempotency(actor.accountId, rawKey);
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw reusedKey();
+      return receivedAnswer(existing);
+    }
+
+    await this.#assertChecklistPassed(input, actor);
 
     const now = this.d.clock.now();
-    const receivedAtMs = Date.parse(input.receivedAt);
-    const dueAtMs = Date.parse(input.dueAt);
-    if (input.periodFrom && input.periodTo && Date.parse(input.periodFrom) > Date.parse(input.periodTo)) throw scopeInvalid('대상 기간의 시작이 끝보다 늦습니다');
-    const subjects = input.subjects.map(cleanSubject);
-    if (subjects.some((s) => s.value.length === 0)) throw invalidBody('대상자 식별값이 비었습니다');
-    const agencyName = cleanDataRequestText(input.agencyName);
-    const legalBasis = cleanDataRequestText(input.legalBasis);
-    const purpose = cleanDataRequestText(input.purpose);
-    if (!agencyName || !legalBasis || !purpose) throw invalidBody('기관 이름·법적 근거·요청 목적은 비울 수 없습니다');
-    const retain = retainUntilOf(input.kind, receivedAtMs);
-    const request: DataRequestRecord = {
-      requestId: uuidv7(this.d.clock),
-      requestedBy: actor.accountId,
-      idempotencyKey: rawKey,
-      requestHash,
-      requester: input.requester,
-      agencyName,
-      kind: input.kind,
-      receivedAtMs,
-      dueAtMs,
-      legalBasis,
-      purpose,
-      subjects,
-      dataItems: [...input.dataItems],
-      ...(input.periodFrom ? { periodFromMs: Date.parse(input.periodFrom) } : {}),
-      ...(input.periodTo ? { periodToMs: Date.parse(input.periodTo) } : {}),
-      checklist: { ...input.checklist },
-      ...(input.emergency ? { emergency: { ...input.emergency } } : {}),
-      note: cleanDataRequestText(input.note ?? ''),
-      status: 'RECEIVED',
-      ...(retain !== undefined ? { retainUntilMs: retain } : {}),
-      version: 1,
-      createdAtMs: now,
-      updatedAtMs: now,
-    };
+    const request = newDataRequestOf(input, { requestedBy: actor.accountId, idempotencyKey: rawKey, requestHash, nowMs: now, clock: this.d.clock });
     try {
       await this.d.records.insertDataRequest(request);
     } catch (e) {
       // 같은 계정·같은 키의 첫 요청이 커밋 전에 겹치면 유일 인덱스가 막는다. 다시 읽어 같은 요청이면 그 결과를 준다
       const again = await this.d.records.findDataRequestByIdempotency(actor.accountId, rawKey);
-      if (again && again.requestHash === requestHash) return { requestId: again.requestId, status: 'RECEIVED', ...(again.retainUntilMs !== undefined ? { retainUntil: isoOf(again.retainUntilMs) } : {}) };
+      if (again && again.requestHash === requestHash) return receivedAnswer(again);
       throw e;
     }
     await emit(this.d.audit, {
@@ -224,7 +244,7 @@ export class DataRequests {
       atMs: now,
       detail: { kind: request.kind, requester: request.requester, dueAt: isoOf(request.dueAtMs), ...(request.emergency ? { emergency: request.emergency.basis } : {}) },
     });
-    return { requestId: request.requestId, status: 'RECEIVED', ...(request.retainUntilMs !== undefined ? { retainUntil: isoOf(request.retainUntilMs) } : {}) };
+    return receivedAnswer(request);
   }
 
   async list(q: { statuses?: readonly DataRequestStatus[]; sort: 'DUE_ASC' | 'LATEST'; cursor?: string; limit: number }, role: string): Promise<{ items: unknown[]; nextCursor: string | null }> {
