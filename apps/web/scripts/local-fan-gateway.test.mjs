@@ -293,3 +293,112 @@ test('I-T91·I-T92 현장 스태프 경로 여섯(초대 조회·수락·거절,
   }
   assert.equal(seen.length, before);
 });
+
+/** 실시간 서버 대역: 업그레이드를 받아들이고 받은 바이트를 그대로 돌려준다. accept가 거짓이면 503으로 거절한다 */
+async function startEchoRealtime({ accept = true } = {}) {
+  const requests = [];
+  const sockets = new Set();
+  const server = createServer();
+  server.on('upgrade', (req, socket) => {
+    requests.push({ url: req.url, headers: req.headers });
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.once('close', () => sockets.delete(socket));
+    if (!accept) {
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: peaket.seats.v1\r\n\r\n');
+    socket.pipe(socket);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    requests,
+    sockets,
+    close: () => new Promise((r) => server.close(r)),
+  };
+}
+
+/** 게이트웨이에 WebSocket 핸드셰이크를 보낸다. 받아들이면 소켓을, 거절되면 상태만 돌려준다 */
+function openStream(base, { path = '/v1/events/evt-1/seats/stream', headers = {} } = {}) {
+  const u = new URL(base);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      hostname: u.hostname,
+      port: u.port,
+      path,
+      headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'AAAAAAAAAAAAAAAAAAAAAA==', 'sec-websocket-protocol': 'peaket.seats.v1, peaket.auth.t1', origin: WEB, ...headers },
+    });
+    req.once('error', reject);
+    req.once('response', (r) => {
+      r.resume();
+      resolve({ status: r.statusCode });
+    });
+    req.once('upgrade', (r, socket) => resolve({ status: r.statusCode, protocol: r.headers['sec-websocket-protocol'], socket }));
+    req.end();
+  });
+}
+
+const streamGateway = (realtimeUrl) =>
+  startLocalFanGateway({ port: 0, identityUrl: `http://127.0.0.1:${upstream.address().port}`, webOrigin: WEB, jwks: keys.jwks, issuer: ISSUER, env: { PEAKET_ENV: 'ci' }, ...(realtimeUrl ? { realtimeUrl } : {}) });
+
+test('W7-WIR-06 좌석 실시간 연결을 realtime-gw로 넘겨 양쪽으로 잇고, 쿠키와 바깥 신원 머리는 넘기지 않으며, 한쪽이 끊기면 다른 쪽도 끊는다', async () => {
+  const realtime = await startEchoRealtime();
+  const g = await streamGateway(realtime.url);
+  try {
+    const opened = await openStream(g.url, { headers: { cookie: `__Secure-peaket_at=${await token()}`, 'x-user-id': 'forged' } });
+    assert.equal(opened.status, 101);
+    assert.equal(opened.protocol, 'peaket.seats.v1');
+    const echoed = new Promise((r) => opened.socket.once('data', r));
+    opened.socket.write('seat');
+    assert.equal(String(await echoed), 'seat');
+
+    const [received] = realtime.requests;
+    assert.equal(received.url, '/v1/events/evt-1/seats/stream');
+    assert.equal(received.headers['sec-websocket-protocol'], 'peaket.seats.v1, peaket.auth.t1');
+    assert.equal(received.headers.origin, WEB);
+    assert.equal(received.headers.cookie, undefined);
+    assert.equal(received.headers['x-user-id'], 'acc-1');
+
+    const [behind] = realtime.sockets;
+    const ended = new Promise((r) => behind.once('close', r));
+    opened.socket.destroy();
+    await ended;
+  } finally {
+    await g.close();
+    await realtime.close();
+  }
+});
+
+test('W7-WIR-06 좌석 실시간 연결은 출처·팬 토큰·ticket:buy·경로가 틀리면 realtime-gw에 닿기 전에 거절하고, realtime-gw의 거절은 그대로 전한다', async () => {
+  const realtime = await startEchoRealtime();
+  const busy = await startEchoRealtime({ accept: false });
+  const g = await streamGateway(realtime.url);
+  const busyGateway = await streamGateway(busy.url);
+  const unset = await streamGateway();
+  const cookie = `__Secure-peaket_at=${await token()}`;
+  try {
+    const statusOf = async (base, o) => (await openStream(base, o)).status;
+    assert.equal(await statusOf(g.url, { headers: { cookie, origin: 'http://evil.example' } }), 403);
+    assert.equal(await statusOf(g.url), 401);
+    assert.equal(await statusOf(g.url, { headers: { cookie: `__Secure-peaket_at=${await token({ scope: 'profile' })}` } }), 403);
+    assert.equal(await statusOf(g.url, { headers: { cookie }, path: '/v1/orders' }), 404);
+    assert.equal(await statusOf(g.url, { headers: { cookie, host: 'evil.example' } }), 421);
+    assert.equal(realtime.requests.length, 0);
+    assert.equal(await statusOf(unset.url, { headers: { cookie } }), 404);
+    assert.equal(await statusOf(busyGateway.url, { headers: { cookie } }), 503);
+  } finally {
+    await Promise.all([g.close(), busyGateway.close(), unset.close()]);
+    await Promise.all([realtime.close(), busy.close()]);
+  }
+});
+
+test('W7-WIR-06 이어 둔 실시간 연결이 있어도 게이트웨이 대역이 바로 닫힌다', { timeout: 5_000 }, async () => {
+  const realtime = await startEchoRealtime();
+  const g = await streamGateway(realtime.url);
+  const { socket } = await openStream(g.url, { headers: { cookie: `__Secure-peaket_at=${await token()}` } });
+  socket.on('error', () => {});
+  await g.close();
+  await realtime.close();
+});

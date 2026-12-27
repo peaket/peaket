@@ -13,10 +13,12 @@
 //   같은 출처·Origin 규칙으로 queue-svc로 넘긴다(ADR-0259 결정 8). 화면은 대기열 출처 NEXT_PUBLIC_QUEUE_ORIGIN(대기실은 VITE_PEAKET_QUEUE_ORIGIN)에 이 대역 주소를 넣는다
 // - ticketUrl을 주면 입장용 휴대폰 등록 POST /v1/tickets/{ticketId}/device-keys를 ticket-svc로, coreUrl을 주면 웹 푸시 구독 /v1/push-subscriptions·
 //   /v1/push-subscriptions/{subscriptionKey}와 찜 /v1/wishes·/v1/productions/{productionId}/wish를 core-svc로 넘긴다(ADR-0363, F-05-1·F-05-8 연결 시험). gw-fan 라우트보다 넓히지 않는다(local-fan-gateway-parity.test.mjs)
+// - realtimeUrl을 주면 좌석 실시간 연결(WebSocket) /v1/events/{eventId}/seats/stream을 realtime-gw로 넘긴다. gw-fan-seats-stream과 같은 차례로
+//   출처(403)·팬 토큰(401)·ticket:buy(403)를 보고, 하위 프로토콜의 입장 토큰은 realtime-gw가 확인한다(ADR-0429)
 // 실행: PEAKET_ENV=local PEAKET_IDENTITY_HTTP=http://127.0.0.1:<identity 앱 포트> PEAKET_WEB_ORIGIN=http://localhost:3000 \
 //       PEAKET_FAN_TOKEN_JWKS_URL=http://127.0.0.1:<identity 앱 포트>/internal/jwks/fan.json PEAKET_TOKEN_ISSUER=… node scripts/local-fan-gateway.mjs [포트]
 //       (대기열까지: PEAKET_QUEUE_HTTP=http://127.0.0.1:<queue-svc 앱 포트>)
-import { createServer, request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest, STATUS_CODES } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
@@ -31,6 +33,8 @@ const STAFF_ROUTE = /^\/v1\/(?:staff-invitation-lookups|staff-invitation-accepta
 /** 대기열 API(openapi 호스트 queue). 로컬은 queue-svc 앱 포트가 대기 상태 파일(queue-files)도 낸다 */
 const QUEUE_ROUTE = /^\/v1\/queues\/[^/]+\//;
 const PURCHASE_ROUTE = /^\/v1\/(holds(\/|$)|orders(\/|$)|events\/[^/]+\/(holds|purchase-session|seatmap-snapshot)(\/|$))/;
+/** 좌석 실시간 연결(realtime-gw, gw-fan-seats-stream의 경로 하나) */
+const STREAM_ROUTE = /^\/v1\/events\/[^/]+\/seats\/stream$/;
 const LOCAL_ADMISSION = '/v1/local-dev/admission';
 /**
  * ticket-svc 팬 경로(F-05-2): 월렛 목록·티켓 상세·기기 키·양도 요청·돌려주기, 받은 요청 목록, 받는 사람 조회.
@@ -64,6 +68,15 @@ function cookieOf(header, name) {
   }
   return undefined;
 }
+
+/** @param {string | undefined} host */
+function isLoopbackHost(host) {
+  const hostname = (host ?? '').toLowerCase().split(':')[0];
+  return hostname === '127.0.0.1' || hostname === 'localhost';
+}
+
+/** @param {Record<string, string>} identity */
+const canBuy = (identity) => String(identity['x-user-scope'] ?? '').split(' ').includes('ticket:buy');
 
 /**
  * @param {number} status
@@ -117,9 +130,46 @@ function forward(upstream, path, method, headers, body) {
   });
 }
 
+/** 업그레이드 거절. 본문 없이 닫는다 @param {import('node:stream').Duplex} socket @param {number} status */
+function refuseUpgrade(socket, status) {
+  socket.once('finish', () => socket.destroy());
+  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+/**
+ * 업그레이드 요청을 upstream으로 넘기고, 받아들이면 두 소켓을 잇는다. upstream의 거절은 상태만 그대로 전한다
+ * @param {URL} upstream @param {string} path @param {Record<string, string>} headers @param {import('node:stream').Duplex} socket @param {Buffer} head
+ */
+function tunnelUpgrade(upstream, path, headers, socket, head) {
+  const req = httpRequest({ hostname: upstream.hostname, port: upstream.port, path, method: 'GET', headers: { ...headers, host: upstream.host, connection: 'Upgrade', upgrade: 'websocket' } });
+  const abort = () => req.destroy();
+  socket.once('close', abort);
+  req.once('error', () => {
+    if (!socket.destroyed) refuseUpgrade(socket, 502);
+  });
+  req.once('response', (r) => {
+    r.resume();
+    refuseUpgrade(socket, r.statusCode ?? 502);
+  });
+  req.once('upgrade', (r, upstreamSocket, upstreamHead) => {
+    socket.off('close', abort);
+    const lines = [];
+    for (let i = 0; i < r.rawHeaders.length; i += 2) lines.push(`${r.rawHeaders[i]}: ${r.rawHeaders[i + 1]}`);
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`);
+    if (upstreamHead.length > 0) socket.write(upstreamHead);
+    if (head.length > 0) upstreamSocket.write(head);
+    // 한쪽이 끊기면 다른 쪽도 끊는다(남은 연결이 realtime-gw의 연결 수에 잡히지 않게)
+    socket.once('close', () => upstreamSocket.destroy());
+    upstreamSocket.once('close', () => socket.destroy());
+    upstreamSocket.on('error', () => socket.destroy());
+    socket.pipe(upstreamSocket).pipe(socket);
+  });
+  req.end();
+}
+
 /**
  * 게이트웨이 대역을 띄운다
- * @param {{ port?: number, identityUrl: string, webOrigin: string, jwks?: import('jose').JSONWebKeySet, jwksUrl?: string, issuer: string, env?: Record<string, string | undefined>, purchaseUrl?: string, queueUrl?: string, ticketUrl?: string, coreUrl?: string, fallbackUrl?: string, localAdmissionUrl?: string, devIdentity?: Record<string, string> }} o
+ * @param {{ port?: number, identityUrl: string, webOrigin: string, jwks?: import('jose').JSONWebKeySet, jwksUrl?: string, issuer: string, env?: Record<string, string | undefined>, purchaseUrl?: string, queueUrl?: string, ticketUrl?: string, coreUrl?: string, realtimeUrl?: string, fallbackUrl?: string, localAdmissionUrl?: string, devIdentity?: Record<string, string> }} o
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 export async function startLocalFanGateway(o) {
@@ -167,13 +217,35 @@ export async function startLocalFanGateway(o) {
     }
   }
 
+  /** 넘길 머리: 연결 머리·쿠키와 바깥에서 온 신원·게이트웨이 머리를 뺀다 @param {import('node:http').IncomingMessage} req */
+  function forwardedHeaders(req) {
+    /** @type {Record<string, string>} */
+    const headers = {};
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v === undefined || HOP.has(k) || IDENTITY_HEADER.test(k) || GATEWAY_OWNED.test(k) || k === 'cookie') continue;
+      headers[k] = Array.isArray(v) ? v.join(', ') : v;
+    }
+    return headers;
+  }
+
+  /** @param {import('node:http').IncomingMessage} req @param {import('node:stream').Duplex} socket @param {Buffer} head */
+  async function handleUpgrade(req, socket, head) {
+    if (!isLoopbackHost(req.headers.host)) return refuseUpgrade(socket, 421);
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (!o.realtimeUrl || !STREAM_ROUTE.test(url.pathname)) return refuseUpgrade(socket, 404);
+    if (req.headers.origin !== webOrigin) return refuseUpgrade(socket, 403);
+    const verified = await identityOf(cookieOf(req.headers.cookie, ACCESS_COOKIE));
+    if (!verified && !o.devIdentity) return refuseUpgrade(socket, 401);
+    if (verified && !canBuy(verified)) return refuseUpgrade(socket, 403);
+    if (socket.destroyed) return;
+    tunnelUpgrade(new URL(o.realtimeUrl), `${url.pathname}${url.search}`, { ...forwardedHeaders(req), ...(verified ?? o.devIdentity) }, socket, head);
+  }
+
   /** @param {import('node:http').IncomingMessage} req @param {number} port */
   async function handle(req, port) {
-    const host = (req.headers.host ?? '').toLowerCase();
     // 루프백 주소만 받는다(DNS 리바인딩 방지). 시험의 끊는 중계처럼 앞에 리버스 프록시를 두면 Host의 포트가 대역 포트와
     // 다를 수 있어, 포트까지 맞추지 않고 호스트 이름이 127.0.0.1·localhost인지만 본다(2026-11-23 F-05-2 연결 시험).
-    const hostname = host.split(':')[0];
-    if (hostname !== '127.0.0.1' && hostname !== 'localhost') return problem(421, 'Misdirected Request');
+    if (!isLoopbackHost(req.headers.host)) return problem(421, 'Misdirected Request');
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     const origin = req.headers.origin;
     const allowed = origin === webOrigin;
@@ -207,17 +279,12 @@ export async function startLocalFanGateway(o) {
       if (size > MAX_BODY) return problem(413, 'Content Too Large', cors);
       chunks.push(c);
     }
-    /** @type {Record<string, string>} */
-    const headers = {};
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v === undefined || HOP.has(k) || IDENTITY_HEADER.test(k) || GATEWAY_OWNED.test(k) || k === 'cookie') continue;
-      headers[k] = Array.isArray(v) ? v.join(', ') : v;
-    }
+    const headers = forwardedHeaders(req);
     if (url.pathname === REFRESH_PATH && req.headers.cookie) headers.cookie = req.headers.cookie;
     // 신원 머리는 위에서 지웠다. 쿠키가 없고 대역 신원을 켰으면 그 값을 싣는다(local·ci 전용)
     const verified = await identityOf(cookieOf(req.headers.cookie, ACCESS_COOKIE));
     // 구매 경로는 gw-fan-buy처럼 스코프 ticket:buy를 요구한다(검증한 토큰에 없으면 403, 넘기지 않는다. 대역 신원은 개발 편의라 보지 않는다, W7-WIR-06)
-    if (verified && upstream.href === (o.purchaseUrl ? new URL(o.purchaseUrl).href : undefined) && !String(verified['x-user-scope'] ?? '').split(' ').includes('ticket:buy')) return problem(403, 'Forbidden', cors);
+    if (verified && upstream.href === (o.purchaseUrl ? new URL(o.purchaseUrl).href : undefined) && !canBuy(verified)) return problem(403, 'Forbidden', cors);
     Object.assign(headers, verified ?? o.devIdentity ?? {});
     let res;
     try {
@@ -251,6 +318,14 @@ export async function startLocalFanGateway(o) {
       },
     );
   });
+  /** 이어 둔 실시간 연결. 닫을 때 함께 끊는다(HTTP 서버의 close는 업그레이드한 소켓을 끊지 않고 기다린다) @type {Set<import('node:stream').Duplex>} */
+  const upgraded = new Set();
+  server.on('upgrade', (req, socket, head) => {
+    upgraded.add(socket);
+    socket.once('close', () => upgraded.delete(socket));
+    socket.on('error', () => socket.destroy());
+    handleUpgrade(req, socket, head).catch(() => socket.destroy());
+  });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(o.port ?? 0, '127.0.0.1', () => resolve(undefined));
@@ -260,7 +335,11 @@ export async function startLocalFanGateway(o) {
   boundPort = addr.port;
   return {
     url: `http://127.0.0.1:${addr.port}`,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        for (const socket of upgraded) socket.destroy();
+      }),
   };
 }
 
@@ -281,6 +360,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     ...(process.env.PEAKET_QUEUE_HTTP ? { queueUrl: process.env.PEAKET_QUEUE_HTTP } : {}),
     ...(process.env.PEAKET_TICKET_HTTP ? { ticketUrl: process.env.PEAKET_TICKET_HTTP } : {}),
     ...(process.env.PEAKET_CORE_HTTP ? { coreUrl: process.env.PEAKET_CORE_HTTP } : {}),
+    ...(process.env.PEAKET_REALTIME_HTTP ? { realtimeUrl: process.env.PEAKET_REALTIME_HTTP } : {}),
     ...(process.env.PEAKET_MOCK_HTTP ? { fallbackUrl: process.env.PEAKET_MOCK_HTTP } : {}),
     ...(process.env.PEAKET_LOCAL_ADMISSION_HTTP ? { localAdmissionUrl: process.env.PEAKET_LOCAL_ADMISSION_HTTP } : {}),
     ...(process.env.PEAKET_LOCAL_DEV_IDENTITY ? { devIdentity: JSON.parse(process.env.PEAKET_LOCAL_DEV_IDENTITY) } : {}),

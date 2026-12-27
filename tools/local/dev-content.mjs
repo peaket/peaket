@@ -421,6 +421,25 @@ export async function fillTicketGateZones({ psql, psqlValue }) {
   );
 }
 
+/** 회차 ID로 파티션을 나누는 표. 파티션은 UUIDv7에 든 달마다 있어, 손으로 정한 시드 회차 ID(e0000001-…)는 들어갈 곳이 없다 */
+const SEED_EVENT_PARTITIONS = Object.freeze([
+  { db: 'peaket_demo_purchase', table: 'seat_hold' },
+  { db: 'peaket_demo_ticket', table: 'scan_event' },
+  { db: 'peaket_demo_ticket', table: 'scanner_change' },
+]);
+
+/** 시드 회차 ID 범위의 파티션을 만든다. 주인은 부모 표와 같게 둔다(서비스 역할이 정비할 수 있게) */
+function seedEventPartitionSql(table) {
+  const partition = `${table}_dev_seed`;
+  return `do $$
+begin
+  if to_regclass('${partition}') is null then
+    create table ${partition} partition of ${table} for values from ('e0000000-0000-0000-0000-000000000000') to ('e0000100-0000-0000-0000-000000000000');
+    execute format('alter table ${partition} owner to %I', (select tableowner from pg_tables where schemaname = current_schema() and tablename = '${table}'));
+  end if;
+end $$`;
+}
+
 export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valkey, log = console.log }) {
   const now = new Date();
   const plan = devContentPlan(now);
@@ -686,6 +705,8 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
        on conflict (event_id, seq) do nothing`,
     );
   }
+
+  for (const p of SEED_EVENT_PARTITIONS) await psql(p.db, seedEventPartitionSql(p.table));
 
   log(`로컬 콘텐츠 시드 반영: 추가 공연 ${plan.productions.length}개, 홈 테마 ${plan.themes.length}개, 굿즈 상품 ${plan.products.length}개`);
   return { saleOpens };

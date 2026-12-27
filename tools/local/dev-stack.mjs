@@ -51,6 +51,15 @@ const P = Object.freeze({
   opsHttp: 28088,
   opsMgmt: 29468,
   paymentRelayMgmt: 29469,
+  trustHttp: 28089,
+  trustGrpc: 25059,
+  trustMgmt: 29470,
+  realtimeHttp: 28090,
+  realtimeMgmt: 29471,
+  queueControl: 25061,
+  admissionControl: 25062,
+  purchaseControl: 25063,
+  paymentControl: 25064,
   seatmapGrpc: 25057,
   imageGrpc: 25056,
   gatewayWeb: 4010,
@@ -154,7 +163,7 @@ async function waitHttp(url, ms = 120_000, what = url) {
 function loadDemoSecrets() {
   // demo-auth·demo-objects의 데모 시험 비밀을 그대로 쓴다(.cache/peaket-tools/demo-secrets).
   return import('./demo-auth.mjs').then(async (auth) => {
-    const { demoDatabaseInitSql, demoCoreRolesSql, demoOpsRolesSql, demoSecrets, DEMO_DATABASES } = await import('./demo-objects.mjs');
+    const { demoDatabaseInitSql, demoCoreRolesSql, demoOpsRolesSql, demoSecrets, DEMO_DATABASES, DEMO_TRUST_RULES } = await import('./demo-objects.mjs');
     const prepared = auth.prepareDemoSecrets();
     const objects = demoSecrets({ keys: prepared.secrets, bootstrap: prepared.bootstrap });
     const secret = (name) => {
@@ -162,7 +171,7 @@ function loadDemoSecrets() {
       if (!o) throw new Error(`데모 비밀 ${name}을 만들지 못했다`);
       return { ...(o.stringData ?? {}) };
     };
-    return { keys: prepared.secrets, bootstrap: prepared.bootstrap, secret, demoDatabaseInitSql, demoCoreRolesSql, demoOpsRolesSql, DEMO_DATABASES };
+    return { keys: prepared.secrets, bootstrap: prepared.bootstrap, secret, demoDatabaseInitSql, demoCoreRolesSql, demoOpsRolesSql, DEMO_DATABASES, DEMO_TRUST_RULES };
   });
 }
 
@@ -181,7 +190,7 @@ const HOST_MAP = () => [
   ['bundle.purchase.svc.cluster.local:8081', `127.0.0.1:${P.purchaseHttp}`],
   ['bundle.purchase.svc.cluster.local:8084', `127.0.0.1:${P.paymentHttp}`],
   ['ticket-svc.ticket.svc.cluster.local:50051', `127.0.0.1:${P.ticketGrpc}`],
-  ['trust-svc.trust.svc.cluster.local:50051', `127.0.0.1:1`],
+  ['trust-svc.trust.svc.cluster.local:50051', `127.0.0.1:${P.trustGrpc}`],
   ['ops-svc.core.svc.cluster.local:8080', `127.0.0.1:${P.opsHttp}`],
   ['pg-simulator.purchase.svc.cluster.local:8790', `127.0.0.1:${P.pgSim}`],
   ['mock-oidc.web.svc.cluster.local:18900', `127.0.0.1:${P.oidc}`],
@@ -668,6 +677,10 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
     writeFileSync(schemaIds, JSON.stringify(localSchemaIds));
     const common = { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_SCHEMA_IDS_FILE: schemaIds, PEAKET_LOG_LEVEL: 'info' };
     const withOtel = (name) => ({ OTEL_SERVICE_NAME: name });
+    const opsLink = { PEAKET_OPS_HTTP_URL: `http://127.0.0.1:${P.opsHttp}` };
+    const trustLink = { PEAKET_TRUST_GRPC_URL: `127.0.0.1:${P.trustGrpc}` };
+    // 관제 명령을 받는 제어 전용 포트. 보내는 쪽(ops-svc)의 주소는 아래 ops에 있다
+    const controlHost = { PEAKET_CONTROL_GRPC_HOST: '127.0.0.1' };
     const identitySecret = adaptEnv(secret('demo-identity'));
     delete identitySecret.PEAKET_COOKIE_DOMAIN;
     const identity = {
@@ -684,6 +697,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
       PEAKET_PURCHASE_GRPC_URL: `127.0.0.1:${P.purchaseGrpc}`,
       PEAKET_TICKET_GRPC_URL: `127.0.0.1:${P.ticketGrpc}`,
+      ...trustLink,
       PEAKET_TOKEN_ISSUER: 'https://identity.peaket.example',
       PEAKET_VERIFICATION_PROVIDER: 'test',
       PEAKET_TEST_VERIFICATION_URL: `http://127.0.0.1:${P.mockIdv}/verify`,
@@ -713,6 +727,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
       PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
+      // 굿즈 계좌 취소의 재인증 토큰을 확인한다
+      PEAKET_IDENTITY_FAN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
+      ...opsLink,
       PEAKET_IMAGE_BASE_URL: IMAGE_ORIGIN,
       PEAKET_IMAGE_GRPC_URL: `127.0.0.1:${P.imageGrpc}`,
       PEAKET_SEATMAP_GRPC_URL: `127.0.0.1:${P.seatmapGrpc}`,
@@ -730,6 +747,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PAYMENT_HTTP_URL: `http://127.0.0.1:${P.paymentHttp}`,
       PEAKET_PURCHASE_GRPC_ADDR: `127.0.0.1:${P.purchaseGrpc}`,
       PEAKET_PURCHASE_HTTP_URL: `http://127.0.0.1:${P.purchaseHttp}`,
+      // 홈 배너·테마를 바꾸면 웹의 홈 캐시를 바로 비운다. 웹(web)에 같은 내부 토큰을 준다
+      PEAKET_WEB_INTERNAL_URL: `http://localhost:${P.web}`,
       PEAKET_WEBHOOK_WORKER: 'off',
       ...(tossReady ? { PEAKET_PG_DEFAULT: 'TOSS', PEAKET_PG_FALLBACK: 'none' } : {}),
     };
@@ -750,6 +769,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
       // 상품 정산 원천(정산 대기 금액·주 계산)과 끝난 회차를 core-svc에서 읽는다. 없으면 대기 금액이 늘 '확인할 수 없음'이다(ADR-0525)
       PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      ...opsLink,
+      ...controlHost,
+      PEAKET_PAYMENT_CONTROL_GRPC_PORT: String(P.paymentControl),
       PEAKET_WEB_ORIGIN: 'http://localhost:3000',
       PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
       ...(tossReady
@@ -779,6 +801,10 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_IDENTITY_FAN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
       PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      ...opsLink,
+      ...controlHost,
+      PEAKET_PURCHASE_CONTROL_GRPC_PORT: String(P.purchaseControl),
+      PEAKET_QUEUE_GRPC_ADDR: `127.0.0.1:${P.queueGrpc}`,
       PEAKET_SEATMAP_DIR: join(DEV, 'seatmaps'),
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
@@ -800,6 +826,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_KAFKA_AUTH: 'plaintext',
       PEAKET_PUBLIC_ORIGIN: 'http://localhost:3003',
       PEAKET_SCANNER_PWA_ORIGIN: 'http://localhost:3003',
+      ...opsLink,
       PEAKET_TRANSFER_REF_SECRET: 'peaket-local-transfer-ref-secret',
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
@@ -823,6 +850,11 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PAYMENT_HTTP_URL: `http://127.0.0.1:${P.paymentHttp}`,
       PEAKET_PAYMENT_GRPC_ADDR: `127.0.0.1:${P.paymentGrpc}`,
       PEAKET_TICKET_GRPC_URL: `127.0.0.1:${P.ticketGrpc}`,
+      ...trustLink,
+      PEAKET_QUEUE_CONTROL_GRPC_ADDRS: `127.0.0.1:${P.queueControl}`,
+      PEAKET_ADMISSION_CONTROL_GRPC_ADDRS: `127.0.0.1:${P.admissionControl}`,
+      PEAKET_PURCHASE_CONTROL_GRPC_ADDRS: `127.0.0.1:${P.purchaseControl}`,
+      PEAKET_PAYMENT_CONTROL_GRPC_ADDRS: `127.0.0.1:${P.paymentControl}`,
       PEAKET_REAUTH_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_TENANT_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
@@ -834,6 +866,10 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       ...adaptEnv(parseEnvText(bundleSecret['admission-ctrl.env'])),
       PORT: String(P.admissionHttp),
       PEAKET_MANAGEMENT_PORT: String(P.admissionMgmt),
+      ...controlHost,
+      PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(P.admissionControl),
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
       PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),
       PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
@@ -849,12 +885,46 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_WEB_ORIGIN: 'http://localhost:3000',
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      ...opsLink,
+      ...trustLink,
+      ...controlHost,
+      PEAKET_QUEUE_CONTROL_GRPC_PORT: String(P.queueControl),
       // 차례 임박 웹 푸시(ADR-0533)
       PEAKET_CORE_GRPC_URL: `127.0.0.1:${P.coreGrpc}`,
       PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_TELEMETRY_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
+    };
+    const trustRules = join(DEV, 'trust-rules.json');
+    writeFileSync(trustRules, JSON.stringify(secretsMod.DEMO_TRUST_RULES));
+    // 봇 위험 판정. 사람 확인 비밀을 두지 않아 그 점수만 '검증 보류'이고, 판정 규칙은 데모용 합성 값이다(kind 데모와 같다)
+    const trust = {
+      ...common,
+      ...adaptEnv(secret('demo-trust')),
+      OTEL_SERVICE_NAME: 'trust-svc',
+      PORT: String(P.trustHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.trustMgmt),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_GRPC_PORT: String(P.trustGrpc),
+      PEAKET_TRUST_RULES_FILE: trustRules,
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
+    };
+    // 좌석 변경을 브라우저로 보내는 실시간 서버. 입장 토큰 발급자와 좌석맵 폴더는 purchase-svc와 같아야 한다
+    const realtime = {
+      ...common,
+      ...adaptEnv(secret('demo-realtime')),
+      OTEL_SERVICE_NAME: 'realtime-gw',
+      PORT: String(P.realtimeHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.realtimeMgmt),
+      PEAKET_WEB_ORIGIN: 'http://localhost:3000',
+      PEAKET_ADMISSION_ISSUER: purchase.PEAKET_ADMISSION_ISSUER,
+      PEAKET_SEATMAP_DIR: purchase.PEAKET_SEATMAP_DIR,
+      PEAKET_PURCHASE_HTTP_URL: `http://127.0.0.1:${P.purchaseHttp}`,
+      PEAKET_INTERNAL_TOKEN: internalToken,
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
     };
     const relay = {
       ...purchase,
@@ -864,6 +934,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_RELAY_MANAGEMENT_PORT: String(P.relayMgmt),
     };
     delete relay.PEAKET_GRPC_PORT;
+    delete relay.PEAKET_PURCHASE_CONTROL_GRPC_PORT;
     // 정산 사건(trade.settlements)을 Outbox 표에서 Kafka로 낸다. 없으면 파트너 알림함에 정산 알림이 오지 않는다(ADR-0517)
     const paymentRelay = {
       ...payment,
@@ -875,6 +946,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_MANAGEMENT_PORT: String(P.paymentRelayMgmt),
     };
     delete paymentRelay.PEAKET_GRPC_PORT;
+    delete paymentRelay.PEAKET_PAYMENT_CONTROL_GRPC_PORT;
 
     const pgSimulator = {
       ...common,
@@ -896,6 +968,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_QUEUE_HTTP: `http://127.0.0.1:${P.queueHttp}`,
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_CORE_HTTP: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_REALTIME_HTTP: `http://127.0.0.1:${P.realtimeHttp}`,
       PEAKET_MOCK_HTTP: `http://127.0.0.1:${P.coreHttp}`,
     };
     const gatewayWeb = { ...gatewayBase, PEAKET_WEB_ORIGIN: 'http://localhost:3000' };
@@ -915,6 +988,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_DEV_STAFF_GATEWAY_ORIGIN: `http://localhost:${P.staffGateway}`,
       PEAKET_STAFF_TOKEN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/staff.json`,
       PEAKET_WEB_AUTH_SECRET: keys.webAuthSecret,
+      PEAKET_INTERNAL_TOKEN: internalToken,
       PEAKET_IDENTITY_GRPC: `127.0.0.1:${P.identityGrpc}`,
       PEAKET_TOKEN_ISSUER: 'https://identity.peaket.example',
       PEAKET_FAN_TOKEN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
@@ -1004,7 +1078,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, admission, queue, relay, paymentRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, admission, queue, trust, realtime, relay, paymentRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1211,12 +1285,14 @@ function buildServices(envs) {
   const specs = [
     ['identity-svc', 'services/identity-svc', envs.identity, {}],
     ['core-svc', 'services/core-svc', envs.core, { withWorkers: true }],
+    ['trust-svc', 'services/trust-svc', envs.trust, {}],
     ['queue-svc', 'services/queue-svc', envs.queue, {}],
     ['admission-ctrl', 'services/admission-ctrl', envs.admission, {}],
     ['purchase-svc', 'services/purchase-svc', envs.purchase, {}],
     ['payment-svc', 'services/payment-svc', envs.payment, {}],
     ['ticket-svc', 'services/ticket-svc', envs.ticket, {}],
     ['ops-svc', 'services/ops-svc', envs.ops, {}],
+    ['realtime-gw', 'services/realtime-gw', envs.realtime, {}],
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
     ['payment-relay', 'services/payment-svc', envs.paymentRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
@@ -1271,7 +1347,7 @@ async function up(argv) {
   ensurePostgresWithPassword(secretsMod.keys.dbPassword);
   const { demoTopics } = await import('./demo-objects.mjs');
   ensureValkey();
-  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed']);
+  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed', 'audit.data-erased']);
 
   console.log('로컬 PostgreSQL 초기화·마이그레이션');
   const pw = secretsMod.keys.dbPassword;
@@ -1331,7 +1407,7 @@ async function up(argv) {
         throw e;
       }
     }
-    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.pgSim, P.imageGrpc, P.imageHttp]) await waitPort(port, 120_000, `포트 ${port}`);
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).
     const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
@@ -1366,7 +1442,7 @@ async function up(argv) {
   console.log(`  스캐너      http://localhost:${P.scanner}/login`);
   console.log(`  대기실      http://localhost:${P.queueRoom}/preview`);
   console.log(`  게이트웨이  http://localhost:${P.gatewayWeb} · http://localhost:${P.gatewayQueue} · 파트너 http://localhost:${P.partnerGateway} · 스캐너 http://localhost:${P.scannerGateway}`);
-  console.log(`  백엔드      identity :${P.identityHttp}  core :${P.coreHttp}  queue :${P.queueHttp}  purchase :${P.purchaseHttp}  payment :${P.paymentHttp}  ticket :${P.ticketHttp}  ops :${P.opsHttp}  pg-sim :${P.pgSim}`);
+  console.log(`  백엔드      identity :${P.identityHttp}  core :${P.coreHttp}  queue :${P.queueHttp}  purchase :${P.purchaseHttp}  payment :${P.paymentHttp}  ticket :${P.ticketHttp}  ops :${P.opsHttp}  trust :${P.trustHttp}  realtime :${P.realtimeHttp}  pg-sim :${P.pgSim}`);
   console.log('서비스 코드를 고치면 감지해서 그 서비스만 다시 빌드·재시작한다. 끄려면 Ctrl+C 또는 `down`.');
   setInterval(() => {}, 1 << 30);
   process.once('SIGINT', () => {

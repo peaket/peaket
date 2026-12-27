@@ -156,18 +156,21 @@ node tools/local/dev-stack.mjs snapshot              # kind의 시드 DB·Valkey
 node tools/local/dev-stack.mjs status
 ```
 
-- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, 이미지 처리 대역 25056·그림 주소 28922, 사람 확인 흉내 검증 28921, PostgreSQL 55432, Valkey 56379, Kafka 59092.
+- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, trust 28089/25059, realtime-gw 28090, 관제 제어 gRPC(queue 25061·admission 25062·purchase 25063·payment 25064), 이미지 처리 대역 25056·그림 주소 28922, 사람 확인 흉내 검증 28921, PostgreSQL 55432, Valkey 56379, Kafka 59092.
 - `services/*/src` 변경은 자동 반영된다. `packages/platform` 같은 공용 패키지는 `pnpm --filter @peaket/platform build` 뒤 서비스를 다시 띄운다.
 - 로컬 결제는 저장소 뿌리의 `pg-secrets..env`(또는 환경 값 `PEAKET_PG_TOSS_SECRET_KEY`·`PEAKET_PG_TOSS_CLIENT_KEY`)가 있으면 토스페이먼츠 테스트 API(결제창·승인)로 돈다. `dev-stack`은 payment-svc에 그 시험 키를 넘기고 `PEAKET_PG_DEFAULT=TOSS`·`PEAKET_PG_FALLBACK=none`으로 띄우며, 스냅샷에 남은 회차 결제사 지정(`PORTONE`)·전환·정지 행을 `TOSS`로 맞추고 웹에서 `NEXT_PUBLIC_PEAKET_PG_SIMULATOR` 빌드 값을 끈다. 키가 없으면 예전처럼 pg-simulator(`SIMULATOR`)로 돈다. 키 파일은 커밋하지 않는다.
 - 그림 주소는 이미지 처리 대역의 HTTP 포트 `http://127.0.0.1:28922`다. 파트너 화면에서 올려 게시된 그림(`.cache/peaket-dev/core-images/public/`)을 먼저, 없으면 시드 그림(`apps/web/public`)을 내준다. 원본(`quarantine/`)과 준비 위치(`staging/`)는 내주지 않는다. 굿즈 그림은 전처럼 웹 dev 서버(`http://localhost:3000/demo/goods/…`)가 내준다. 파트너 dev 서버의 CSP는 보고 모드라 그림은 보이고 콘솔에 위반만 남는다.
 - 로컬 지급대행(파트너에게 정산금을 보내는 결제사 기능)은 pg-simulator의 포트원 흉내에만 붙고 외부 결제사를 부르지 않는다. 판매 승인을 요청할 때는 시드 파트너의 상호 그대로와 신한은행(88) 계좌 `000000000000`을 적는다. `up`이 이 계좌의 예금주만 등록해 두므로 다른 계좌는 422 `payout-account-holder-mismatch`다. 관제의 판매 **승인**은 아직 422 `sale-review-pg-unavailable`로 막힌다. 로컬 기본 결제사가 토스인데, 저장소에 따로 띄울 수 있는 토스 지급대행 흉내 서버가 없어 `tossEnabled`가 거짓이기 때문이다.
 - 웹 dev 서버는 `NODE_ENV=development`·`PEAKET_ENV=local`로 띄워 `/queue/{eventId}` rewrite와 개발용 사람 확인 시뮬레이터를 쓴다. 대기열 게이트웨이(4011)도 웹 출처 `http://localhost:3000`을 허용한다.
-- ticket-svc·ops-svc까지 호스트에서 돈다. 파트너·관제·스캐너는 각각 로컬 게이트웨이 대역(`tools/local/partner-gateway.mjs`, `apps/console-host/scripts/ops-proxy.mjs`, `tools/local/scanner-gateway.mjs`)을 거쳐 실제 서비스에 붙는다. trust-svc는 없어서 위험 판정은 축소 운영이다.
+- ticket-svc·ops-svc까지 호스트에서 돈다. 파트너·관제·스캐너는 각각 로컬 게이트웨이 대역(`tools/local/partner-gateway.mjs`, `apps/console-host/scripts/ops-proxy.mjs`, `tools/local/scanner-gateway.mjs`)을 거쳐 실제 서비스에 붙는다.
+- trust-svc(봇 위험 판정)는 kind 데모와 같은 합성 규칙으로 돈다. 사람 확인 비밀을 두지 않아 그 점수만 검증 보류다. 판정 기록은 Kafka로 보내지 않는다.
+- realtime-gw(좌석 실시간)는 팬 게이트웨이 대역(4010)이 `/v1/events/{eventId}/seats/stream`을 넘겨 붙는다. 좌석 화면은 전체 보기에서는 구독하지 않고, 확대해 구역이 크게 보일 때만 변경을 받는다.
+- 아직 붙지 않은 것: ClickHouse·Prometheus가 드는 값(파트너 실시간 판매 현황, 관제 위젯, 자동 입장 조절), 팬 메일·문자 발송, core·identity·ticket·ops의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다).
 - 로컬 계정은 시드 스냅샷과 같은 `.cache/peaket-tools/demo-secrets/secrets.json`의 `accounts` 값을 쓴다(비밀번호·TOTP 시드). 파트너 `stella-admin@peaket.test`·`stella-member@peaket.test`, 관제 `sujin@peaket.test`(commander)·`minho@peaket.test`(operator)·`seoyeon@peaket.test`(viewer)·`daeun@peaket.test`(cs_agent)·`jun@peaket.test`(cs_lead)·`second@peaket.test`(commander). 웹 모의 OIDC는 카카오 `jimin`, 구글 `haneul`로 로그인된다. `staff.localhost:3000`에서 같은 구글 계정으로 로그인하면 팬과 분리된 스태프 계정(LUMEN 회차 gate_lead 배정)이다.
 - 스캐너 시험: `up`이 티켓 DB에 기기 `동문-01`과 LUMEN 회차 배치를 넣는다. 관제 `/scanner-devices`에서 `동문-01`의 새 등록 코드를 받아 스캐너 `/enroll?live=1`에 넣고, 스캐너 `/login?live=1`에 뜬 승인 주소(`staff.localhost:3000`)를 열어 `haneul`(Google)로 로그인하고 승인하면 근무 준비·스캔 화면까지 이어진다.
 - 파트너·관제·스캐너는 비로그인 상태로 보호 화면 주소를 열면 화면을 그리기 전에 서버(파트너는 Next proxy, 관제는 dev/preview 서버, 스캐너는 Vite 미들웨어)가 `/login`으로 보낸다. 스캐너는 IndexedDB의 토큰 대신 로그인 때 심는 표시 쿠키(`peaket_scanner_session`)로 먼저 가른다.
 - 관제 dev 서버는 로컬에서 Module Federation 원격 빌드 없이 `PEAKET_CONSOLE_BUILD=single`로 띄운다.
-- `up`은 스냅샷의 빈 좌석·가격 등급·공연 이미지 표를 채우고, `tools/local/dev-content.mjs`로 추가 공연 5개(예정·판매 중·매진·종료)·홈 테마 2개·굿즈 상품 12개(이미지·재고·판매 상태·현장 수령 시간대 포함)와 스캐너 시험용 기기·배치를 멱등하게 넣는다. 스냅샷의 스태프 배정을 스태프 전용 계정으로 옮기고(ADR-0490), 구역 없이 발권된 티켓에 게이트 구역을 채운다(ADR-0524). 매번 대기열의 옛 런타임 키는 지우고 새 회차 일정 사본을 넣는다.
+- `up`은 스냅샷의 빈 좌석·가격 등급·공연 이미지 표를 채우고, `tools/local/dev-content.mjs`로 추가 공연 5개(예정·판매 중·매진·종료)·홈 테마 2개·굿즈 상품 12개(이미지·재고·판매 상태·현장 수령 시간대 포함)와 스캐너 시험용 기기·배치를 멱등하게 넣는다. 스냅샷의 스태프 배정을 스태프 전용 계정으로 옮기고(ADR-0490), 구역 없이 발권된 티켓에 게이트 구역을 채운다(ADR-0524). 추가 공연은 회차 ID가 손으로 정한 값이라 좌석 기록·입장 스캔·스캐너 변경 표에 그 ID 범위의 파티션도 만든다. 매번 대기열의 옛 런타임 키는 지우고 새 회차 일정 사본을 넣는다.
 - 스냅샷 복원은 데이터가 빈 DB에만 하고, 뜬 날과 복원하는 날이 달라도 멈추지 않게 붓기 전에 SQL을 손질한다(`tools/local/snapshot-sql.mjs`): 스냅샷에만 있는 일별 파티션(`outbox_pYYYYMMDD`)을 만들고, 마이그레이션 기록(`peaket_migration`)은 지금 판을 남기며, 스냅샷이 채울 표를 먼저 비운다. 공연 일정은 뜬 날 기준이라 시간이 지나면 판매가 끝난 회차가 늘어난다(`dev-content.mjs`가 넣는 추가 공연은 늘 오늘 기준).
 
 ```bash
