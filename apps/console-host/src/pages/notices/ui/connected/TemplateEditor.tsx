@@ -1,8 +1,7 @@
 // 템플릿 작성·고치기(SCR-068, d5 §7.16). 네 언어가 모두 있어야 저장·승인 요청할 수 있다.
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import { NOTICE_LANGS, TEXT_MAX, missingLanguages, templateIssue, type NoticeLayout, type NoticeRole, type NoticeTexts } from '../../model/notices';
-
-export type TemplateDraft = { templateId: string; title: string; texts: NoticeTexts };
+import type { TemplateDraft } from '../../model/use-notice-templates';
 
 export function TemplateEditor({
   role,

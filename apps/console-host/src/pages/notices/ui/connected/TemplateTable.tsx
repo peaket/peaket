@@ -1,18 +1,8 @@
 // 대기실 공지 템플릿 표(SCR-068, d5 §7.16). 검토 중 템플릿은 명령 7에서 고를 수 없다.
 // 승인은 commander만 하고 재인증은 부르는 쪽(ConnectedPage)이 맡는다. 단추는 보이기만 막고 요청은 부르는 쪽이 막는다.
 import { countText } from '@/shared/lib/count';
-import type { NoticeRole, NoticeTexts } from '../../model/notices';
-
-export type TemplateRow = {
-  templateId: string;
-  title: string;
-  texts?: NoticeTexts;
-  status?: 'IN_REVIEW' | 'APPROVED';
-  version?: number;
-  approvedBy?: { displayName?: string; role?: string } | null;
-  approvedAt?: string | null;
-  lastUsedAt?: string | null;
-};
+import type { NoticeRole } from '../../model/notices';
+import type { TemplateRow } from '../../model/use-notice-templates';
 
 const LANGUAGE_MARK = ['ko', 'en', 'ja', 'zh'] as const;
 
