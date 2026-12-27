@@ -30,7 +30,7 @@ import {
 } from '../domain/settlement.js';
 import { alertRequest, overlapNotice } from './payout-overlap-check.js';
 import { closedPayoutUpdates, closePortoneTransfer } from './portone-transfer-closing.js';
-import type { SettlementDeps } from './settlements.js';
+import type { SettlementDeps } from './settlement-deps.js';
 
 type HoldReason = NonNullable<StatementRecord['holdReason']>;
 
@@ -110,9 +110,11 @@ export interface PortonePayoutsHooks {
   applyPayoutFact(fact: { pgPayoutId: string; status: PayoutRecord['status']; errorCode?: string; observedAt: Date }): Promise<{ applied: boolean }>;
 }
 
+export type PortonePayoutsDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'clock' | 'log' | 'signals' | 'pgLedger' | 'portone'>;
+
 export class PortonePayouts {
   constructor(
-    private readonly d: SettlementDeps,
+    private readonly d: PortonePayoutsDeps,
     private readonly hooks: PortonePayoutsHooks,
   ) {}
 
