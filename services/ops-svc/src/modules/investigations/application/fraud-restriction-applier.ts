@@ -55,7 +55,6 @@ export class FraudRestrictionApplier {
    */
   async executeRestrict(r: FraudApprovalRecord, targetAccounts: readonly string[], actedBy: string, nowMs: number): Promise<RestrictionExecution> {
     const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
-    const priorResults = this.executions.get(r.approvalId)?.results ?? [];
     const applied = new Map<string, AppliedRestriction>();
     try {
       if (!this.d.restrictions) throw new Error('이용 제한 경로가 없습니다');
@@ -86,7 +85,7 @@ export class FraudRestrictionApplier {
         restrictions.set(p.accountId, { restrictionId: p.restrictionId, version: state.version });
         applied.set(p.accountId, { restrictionId: p.restrictionId, version: state.version, untilMs: p.untilMs, state });
       }
-      this.executions.set(r.approvalId, { results: priorResults, restrictions });
+      this.executions.set(r.approvalId, { restrictions });
     } catch {
       return { outcome: 'failed', applied };
     }
@@ -99,7 +98,6 @@ export class FraudRestrictionApplier {
    */
   async executeLift(r: FraudApprovalRecord, targetAccounts: readonly string[], actedBy: string, nowMs: number): Promise<RestrictionExecution> {
     const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
-    const priorResults = this.executions.get(r.approvalId)?.results ?? [];
     const applied = new Map<string, AppliedRestriction>();
     try {
       if (!this.d.restrictions) throw new Error('이용 제한 경로가 없습니다');
@@ -123,7 +121,7 @@ export class FraudRestrictionApplier {
         restrictions.set(a, { restrictionId, version: v });
         applied.set(a, { restrictionId, version: v, untilMs: nowMs, state: lifted ?? row ?? { version: v } });
       }
-      this.executions.set(r.approvalId, { results: priorResults, restrictions });
+      this.executions.set(r.approvalId, { restrictions });
     } catch {
       return { outcome: 'failed', applied };
     }

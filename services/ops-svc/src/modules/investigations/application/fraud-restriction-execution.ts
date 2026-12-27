@@ -28,7 +28,6 @@ export class FraudRestrictionExecution {
       FraudActionsDeps,
       'store' | 'approvals' | 'restrictionDispatch' | 'abuse' | 'copies' | 'tickets' | 'priority' | 'compensation' | 'failureCases' | 'executionSignals' | 'calendar' | 'now'
     >,
-    private readonly executions: FraudExecutions,
     private readonly applier: FraudRestrictionApplier,
     private readonly followUps: FraudActionFollowUps,
     private readonly views: FraudCaseViews,
@@ -102,7 +101,7 @@ export class FraudRestrictionExecution {
     await writeActionCopies(
       this.d,
       r.action === 'RESTRICT'
-        ? { c: next, version: next.version, accounts, targets: r.targets, results: this.executions.get(r.approvalId)?.results ?? [], restrictedUntilMs: r.restrictionEndsAtMs ?? null }
+        ? { c: next, version: next.version, accounts, targets: r.targets, results: [], restrictedUntilMs: r.restrictionEndsAtMs ?? null }
         : {
             c: next,
             version: next.version,

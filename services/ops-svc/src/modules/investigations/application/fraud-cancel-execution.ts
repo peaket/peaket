@@ -6,7 +6,7 @@ import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseReco
 import type { CaseAuditRecord, FraudApprovalRecord } from '../domain/ports.js';
 import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
-import type { FraudActionsDeps, FraudExecutions } from './fraud-action-deps.js';
+import type { FraudActionsDeps } from './fraud-action-deps.js';
 import type { FraudActionFollowUps, HolderNotice } from './fraud-action-follow-ups.js';
 import type { ApprovalScope } from './fraud-approver-checks.js';
 import { actionedCase, clone, withEvent, type ActionOutcome, type CaseChange } from './fraud-case-changes.js';
@@ -47,7 +47,6 @@ function nothingCancelledCase(c: FraudCaseRecord, detail: Record<string, unknown
 export class FraudCancelExecution {
   constructor(
     private readonly d: Pick<FraudActionsDeps, 'store' | 'approvals' | 'cancellations' | 'locks' | 'copies' | 'tickets'>,
-    private readonly executions: FraudExecutions,
     private readonly followUps: FraudActionFollowUps,
     private readonly views: FraudCaseViews,
   ) {}
@@ -78,15 +77,15 @@ export class FraudCancelExecution {
     return this.views.approvalView((await this.d.approvals.get(approvalId))!, (await this.d.store.getCase(r.caseId)) ?? next);
   }
 
-  /** 표 취소를 부른다. 다시 실행이면 지난번에 실패한 표만 부른다. 대상마다 결과가 하나씩 오지 않거나 FAILED가 있으면 실패다 */
+  /**
+   * 표 취소를 부른다. 다시 실행이어도 처음과 같은 대상을 모두 보낸다: purchase-svc는 끝난 표에 저장한 결과를 주고 실패한 표만 다시 하며,
+   * 같은 승인 ID에 다른 대상이 오면 받지 않는다(fraud_cancellation.proto). 대상마다 결과가 하나씩 오지 않거나 FAILED가 있으면 실패다
+   */
   async #cancelTickets(r: FraudApprovalRecord, c: FraudCaseRecord, approverId: string, scope: ApprovalScope): Promise<{ targets: readonly FraudTicketRef[]; results: readonly any[]; failed: boolean }> {
-    const restrictions = this.executions.get(r.approvalId)?.restrictions ?? new Map<string, { restrictionId: string; version: number }>();
-    const failedBefore = new Set((this.executions.get(r.approvalId)?.results ?? []).filter((x) => x.outcome === 'FAILED').map((x) => x.ticketId));
     // 잠금이 풀린 뒤 넘어가 소명 기회를 받지 못한 사람의 표는 취소하지 않는다. 결과에 없으므로 '취소 대상에서 빠짐'으로 알린다
     const unasked = new Set(unaskedTargets(c, r.targets).map((t) => t.ticketId));
     const targets = r.targets.filter(
       (t) =>
-        (failedBefore.size === 0 || failedBefore.has(t.ticketId)) &&
         scope.targetAccounts.includes(t.payerAccountId) &&
         !scope.excludedTickets.has(t.ticketId) &&
         !unasked.has(t.ticketId),
@@ -111,7 +110,6 @@ export class FraudCancelExecution {
     const results = answered.filter((x) => ids.has(x.ticketId));
     const complete = results.length === targets.length && new Set(results.map((x) => x.ticketId)).size === results.length;
     if (!complete || results.some((x) => x.outcome === 'FAILED')) failed = true;
-    this.executions.set(r.approvalId, { results, restrictions });
     return { targets, results, failed };
   }
 

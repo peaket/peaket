@@ -89,11 +89,8 @@ export interface FraudActionsDeps {
   readonly access?: InvestigationAccessLog;
 }
 
-/**
- * 승인 ID → 이 프로세스가 마지막에 실행한 결과. 다시 실행이 실패한 표만 고르고 같은 제한 ID·판을 쓰게 한다.
- * FraudActions(입구)가 만들어 갖고, 표 취소와 이용 제한 실행이 같은 Map을 읽고 쓴다
- */
-export type FraudExecutions = Map<string, { results: readonly any[]; restrictions: Map<string, { restrictionId: string; version: number }> }>;
+/** 승인 ID → 이 프로세스가 마지막에 쓴 이용 제한 ID·판. 다시 실행이 같은 제한 ID·판을 쓰게 한다 */
+export type FraudExecutions = Map<string, { restrictions: Map<string, { restrictionId: string; version: number }> }>;
 
 /** 영업일 달력(없으면 주말만 뺀다) */
 export function calendarOf(d: Pick<FraudActionsDeps, 'calendar'>): BusinessCalendar {

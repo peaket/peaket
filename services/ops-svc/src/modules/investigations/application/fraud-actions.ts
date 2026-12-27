@@ -68,8 +68,8 @@ function requestedCase(current: FraudCaseRecord, record: FraudApprovalRecord, ne
 }
 
 export class FraudActions {
-  /** 승인 ID → 마지막 실행 결과. 입구가 갖고 표 취소·이용 제한 실행이 같은 Map을 쓴다(FraudExecutions) */
-  readonly executions: FraudExecutions = new Map();
+  /** 승인 ID → 이용 제한 ID·판(FraudExecutions) */
+  private readonly executions: FraudExecutions = new Map();
   private readonly views: FraudCaseViews;
   private readonly approvers: FraudApproverChecks;
   private readonly followUps: FraudActionFollowUps;
@@ -88,8 +88,8 @@ export class FraudActions {
     this.closing = new FraudApprovalClosing(d, this.approvers, this.views);
     this.deadlines = new FraudActionDeadlines(d, this.closing);
     this.applier = new FraudRestrictionApplier(d, this.executions);
-    this.restrictionExecution = new FraudRestrictionExecution(d, this.executions, this.applier, this.followUps, this.views);
-    this.cancelExecution = new FraudCancelExecution(d, this.executions, this.followUps, this.views);
+    this.restrictionExecution = new FraudRestrictionExecution(d, this.applier, this.followUps, this.views);
+    this.cancelExecution = new FraudCancelExecution(d, this.followUps, this.views);
     this.appealIntake = new FraudAppealIntake(d);
     this.objectionDecision = new FraudObjectionDecision(d);
   }
