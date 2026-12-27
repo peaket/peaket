@@ -52,6 +52,13 @@ export function useLoginFlow({ notice, clearHumanCheck }: { notice: string | nul
 
   const enter = (name: keyof LoginEntry, value: string) => setEntry((now) => ({ ...now, [name]: value }));
 
+  /** loginStep이 끝나 1단계부터 다시 한다. 적었던 인증 앱 코드는 이미 지난 코드라 새 2단계에 채워 두지 않는다 */
+  const startOver = () => {
+    setStage('password');
+    setLoginStep('');
+    enter('code', '');
+  };
+
   /** 1단계로 돌아간다. 이메일만 남기고 적은 값을 모두 지운다 */
   const back = () => {
     setLinkNote(null);
@@ -105,14 +112,12 @@ export function useLoginFlow({ notice, clearHumanCheck }: { notice: string | nul
           // 배너가 세션이 끝난 까닭을 설명하므로 인라인 오류는 지운다
           setProblem(null);
           setEnded('expired');
-          setStage('password');
-          setLoginStep('');
+          startOver();
           return;
         case '로그인':
           // 처음부터 다시(loginStep 만료)면 1단계로 돌린다. 코드만 틀린 것은 TOTP 카드에 머문다
           if (stage !== 'totp') return;
-          setStage('password');
-          setLoginStep('');
+          startOver();
       }
     },
   };

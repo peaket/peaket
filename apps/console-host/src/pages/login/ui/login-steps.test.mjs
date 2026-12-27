@@ -188,3 +188,12 @@ test('SCR-028 단계 ⑪ 역할이 바뀌거나 비밀번호가 바뀌거나 계
   const s = await openLogin(t, {}, 'no-role');
   assert.ok(s.shownText().includes('관제 역할이 없는 계정입니다'));
 });
+
+test('SCR-028 단계 ⑬ loginStep이 끝나 처음부터 다시 하면 앞에서 넣은 인증 앱 코드가 새 2단계에 남지 않는다', async (t) => {
+  const s = await openLogin(t, { [LOGIN]: steps(PASSED, status(401, 'admin-login-step-invalid')) });
+  await enterPassword(s);
+  await enterCode(s);
+  await fill(s, '비밀번호', PASSWORD);
+  await press(s, NEXT);
+  assert.equal(field(s, CODE_FIELD).value, '');
+});
