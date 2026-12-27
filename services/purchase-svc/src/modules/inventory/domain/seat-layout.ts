@@ -66,6 +66,8 @@ const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number
 const isId = (v: unknown): v is string => typeof v === 'string' && SEAT_ID_PATTERN.test(v);
 /** ISO 8601 날짜와 시각(시간대 포함) */
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+/** ISO 8601 글 → epoch ms. 모양이 틀리면 NaN */
+const isoMsOf = (v: unknown): number => (typeof v === 'string' && ISO_DATE_TIME.test(v) ? Date.parse(v) : Number.NaN);
 
 /**
  * 판 파일의 선택 칸 tierPrices({등급 ID: 원}, docs/features/payment.md §2 '주문 생성의 첫 구현' 금액, BUILD_ORDER PRF-161)를 해석한다.
@@ -107,7 +109,7 @@ function parseCheckoutFields(raw: Record<string, unknown>): { orderName?: string
   }
   let entryOpensAtMs: number | undefined;
   if (entryOpensAt !== undefined) {
-    entryOpensAtMs = typeof entryOpensAt === 'string' && ISO_DATE_TIME.test(entryOpensAt) ? Date.parse(entryOpensAt) : Number.NaN;
+    entryOpensAtMs = isoMsOf(entryOpensAt);
     if (!(Number.isFinite(entryOpensAtMs) && entryOpensAtMs > 0 && entryOpensAtMs <= ENTRY_OPENS_AT_MAX_MS)) throw new SeatMapFileError('BAD_CHECKOUT_FIELDS');
   }
   if (virtualAccountAllowed !== undefined && typeof virtualAccountAllowed !== 'boolean') throw new SeatMapFileError('BAD_CHECKOUT_FIELDS');
@@ -184,6 +186,93 @@ function scoreSeats(focusValue: unknown, seats: readonly { ref: SeatRef; point: 
   });
 }
 
+/** 선택 칸 등급 이름(홀드 응답의 tierName, BUILD_ORDER HOT-070). 모양이 틀린 값은 뺀다(표시 값이라 판을 막지 않는다) */
+function tierNamesOf(raw: unknown): Record<string, string> | undefined {
+  if (!isObject(raw)) return undefined;
+  const isTierName = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= 32;
+  return Object.fromEntries(Object.entries(raw).filter(([tierId, name]) => tierId.length > 0 && isTierName(name))) as Record<string, string>;
+}
+
+/** 읽은 구역 하나: 비트맵 범위와, 좌석이 물려받는 게이트 구역·등급, 아직 검사하지 않은 좌석 목록 */
+interface ParsedSection {
+  readonly range: SectionRange;
+  readonly gateZone: string | undefined;
+  readonly tierId: unknown;
+  readonly seats: readonly unknown[];
+}
+
+/** 구역의 머리 칸을 해석한다. seatIndexRange가 없는 구역은 undefined(건너뛴다) */
+function parseSection(sec: unknown, sectionIndex: number): ParsedSection | undefined {
+  if (!isObject(sec)) throw new SeatMapFileError('NOT_OBJECT');
+  if (!isId(sec.sectionId)) throw new SeatMapFileError('BAD_SECTION_ID');
+  const range = sec.seatIndexRange;
+  if (range === undefined) return undefined;
+  if (!isObject(range) || !isNonNegInt(range.from) || !isNonNegInt(range.to) || range.from > range.to) throw new SeatMapFileError('BAD_SECTION_RANGE');
+  const { from, to } = range;
+  if (to + 1 > MAX_SEAT_COUNT) throw new SeatMapFileError('BAD_SECTION_RANGE');
+  const seats = sec.seats ?? [];
+  if (!Array.isArray(seats)) throw new SeatMapFileError('BAD_SEAT');
+  return { range: { sectionIndex, sectionId: sec.sectionId, from, to }, gateZone: gateZoneOf(sec.gateZone), tierId: sec.tierId, seats };
+}
+
+/** 좌석의 필수 칸과 불리언 선택 칸이 모양에 맞는가 */
+function isSeatShape(v: unknown): v is Record<string, unknown> & { seatId: string; index: number } {
+  const isOptionalBoolean = (x: unknown): boolean => x === undefined || typeof x === 'boolean';
+  return isObject(v) && isId(v.seatId) && isNonNegInt(v.index) && isOptionalBoolean(v.unavailable) && isOptionalBoolean(v.wheelchair);
+}
+
+/** 좌석 하나 → SeatRef. 등급·게이트 구역이 없으면 구역의 것을 쓴다 */
+function seatRefOf(seat: Record<string, unknown> & { seatId: string; index: number }, section: ParsedSection): SeatRef {
+  const { sectionIndex, sectionId, from, to } = section.range;
+  if (seat.index < from || seat.index > to) throw new SeatMapFileError('SEAT_OUT_OF_RANGE');
+  const tier = seat.tierId ?? section.tierId;
+  if (typeof tier !== 'string' || tier.length === 0) throw new SeatMapFileError('NO_TIER');
+  const label = typeof seat.label === 'string' && seat.label.length > 0 && seat.label.length <= 64 ? seat.label : undefined;
+  const gateZone = gateZoneOf(seat.gateZone) ?? section.gateZone;
+  return {
+    seatId: seat.seatId,
+    index: seat.index,
+    sectionId,
+    sectionIndex,
+    seatOffset: seat.index - from,
+    tierId: tier,
+    ...(label !== undefined ? { label } : {}),
+    ...(gateZone !== undefined ? { gateZone } : {}),
+    ...(seat.wheelchair === true ? { wheelchair: true } : {}),
+  };
+}
+
+/** 판 전체에서 모으는 좌석 표 */
+interface SeatTables {
+  readonly byId: Map<string, SeatRef>;
+  readonly excludedById: Map<string, SeatRef>;
+  readonly byIndex: Map<number, SeatRef>;
+  /** 좌석 ID 겹침은 판매 제외석까지 센다(판매 제외석은 byId에 넣지 않는다) */
+  readonly seenIds: Set<string>;
+  readonly placed: { ref: SeatRef; point: OrderPoint | undefined }[];
+}
+
+/** 구역의 좌석을 해석해 판의 표에 더한다. 색인·좌석 ID는 판 전체에서 겹치지 않아야 한다. 좌석 SEATS_PER_TURN개마다 yield한다 */
+function* addSeats(tables: SeatTables, section: ParsedSection): Generator<void, void> {
+  const refs: SeatRef[] = [];
+  const places: SeatPlace[] = [];
+  for (const seat of section.seats) {
+    if (!isSeatShape(seat)) throw new SeatMapFileError('BAD_SEAT');
+    const ref = seatRefOf(seat, section);
+    if (tables.byIndex.has(ref.index)) throw new SeatMapFileError('SEAT_INDEX_DUPLICATE');
+    if (tables.seenIds.has(ref.seatId)) throw new SeatMapFileError('SEAT_ID_DUPLICATE');
+    tables.seenIds.add(ref.seatId);
+    tables.byIndex.set(ref.index, ref);
+    (seat.unavailable === true ? tables.excludedById : tables.byId).set(ref.seatId, ref);
+    refs.push(ref);
+    tables.placed.push({ ref, point: pointOf(seat) });
+    places.push({ seatOffset: ref.seatOffset, row: seat.row, x: seat.x, y: seat.y });
+    if (tables.placed.length % SEATS_PER_TURN === 0) yield;
+  }
+  const gaps = seatGapsOf(places);
+  for (const ref of refs) if (gaps.has(ref.seatOffset)) ref.gapBefore = true;
+}
+
 /**
  * 판 파일(JSON을 읽은 값)을 해석한다. 규칙은 docs/features/seat-hold.md §2 '운영 좌석맵 판'이다:
  * { perAccountLimit(1~4 정수), saleEndsAt(ISO 8601 날짜), 선택 칸 tierPrices·orderName·entryOpensAt·virtualAccountAllowed, layout(SeatMapLayout: layoutVersion u32 정수, sections[] 각 {sectionId, tierId?, seatIndexRange{from,to}, seats[] {seatId, index, tierId?, unavailable?}}) }.
@@ -221,16 +310,13 @@ function* parseSteps(eventId: string, raw: unknown): Generator<void, ParsedSeatM
   if (!isObject(raw)) throw new SeatMapFileError('NOT_OBJECT');
   const limit = raw.perAccountLimit;
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 4) throw new SeatMapFileError('BAD_LIMIT');
-  const saleEnd = raw.saleEndsAt;
-  const saleEndsAtMs = typeof saleEnd === 'string' && ISO_DATE_TIME.test(saleEnd) ? Date.parse(saleEnd) : Number.NaN;
+  const saleEndsAtMs = isoMsOf(raw.saleEndsAt);
   if (!Number.isFinite(saleEndsAtMs)) throw new SeatMapFileError('BAD_SALE_END');
-  const saleOpen = raw.saleOpensAt;
-  const saleOpensAtMs = saleOpen === undefined ? undefined : typeof saleOpen === 'string' && ISO_DATE_TIME.test(saleOpen) ? Date.parse(saleOpen) : Number.NaN;
+  const saleOpensAtMs = raw.saleOpensAt === undefined ? undefined : isoMsOf(raw.saleOpensAt);
   if (saleOpensAtMs !== undefined && !Number.isFinite(saleOpensAtMs)) throw new SeatMapFileError('BAD_SALE_OPEN');
   // 선택 칸 등급 가격(주문 생성의 금액, BUILD_ORDER PRF-161). 틀리면 그 파일 전체를 받지 않는다
   const tierPrices = parseTierPrices(raw.tierPrices);
-  // 선택 칸 등급 이름(홀드 응답의 tierName, BUILD_ORDER HOT-070). 모양이 틀린 값은 뺀다(표시 값이라 판을 막지 않는다)
-  const tierNames = isObject(raw.tierNames) ? Object.fromEntries(Object.entries(raw.tierNames).filter(([k, v]) => k.length > 0 && typeof v === 'string' && v.length > 0 && v.length <= 32)) as Record<string, string> : undefined;
+  const tierNames = tierNamesOf(raw.tierNames);
   // 선택 칸 결제 시도의 주문명·입장 시각·가상계좌(BUILD_ORDER PRF-191). 틀리면 그 파일 전체를 받지 않는다
   const checkoutFields = parseCheckoutFields(raw);
   const layout = raw.layout;
@@ -243,50 +329,15 @@ function* parseSteps(eventId: string, raw: unknown): Generator<void, ParsedSeatM
   if (rawSections.length > U16_MAX) throw new SeatMapFileError('BAD_SECTION_RANGE');
 
   const sections: SectionRange[] = [];
-  const byId = new Map<string, SeatRef>();
-  const excludedById = new Map<string, SeatRef>();
-  const byIndex = new Map<number, SeatRef>();
-  /** 좌석 ID 겹침은 판매 제외석까지 센다(판매 제외석은 byId에 넣지 않는다) */
-  const seenIds = new Set<string>();
-  const placed: { ref: SeatRef; point: OrderPoint | undefined }[] = [];
+  const found: SeatTables = { byId: new Map(), excludedById: new Map(), byIndex: new Map(), seenIds: new Set(), placed: [] };
   for (const [sectionIndex, sec] of (rawSections as unknown[]).entries()) {
-    if (!isObject(sec)) throw new SeatMapFileError('NOT_OBJECT');
-    if (!isId(sec.sectionId)) throw new SeatMapFileError('BAD_SECTION_ID');
-    const range = sec.seatIndexRange;
-    if (range === undefined) continue;
-    if (!isObject(range) || !isNonNegInt(range.from) || !isNonNegInt(range.to) || range.from > range.to) throw new SeatMapFileError('BAD_SECTION_RANGE');
-    const { from, to } = range;
-    if (to + 1 > MAX_SEAT_COUNT) throw new SeatMapFileError('BAD_SECTION_RANGE');
-    sections.push({ sectionIndex, sectionId: sec.sectionId, from, to });
-    const sectionGateZone = gateZoneOf(sec.gateZone);
-    const sectionTier = sec.tierId;
-    const seats = sec.seats ?? [];
-    if (!Array.isArray(seats)) throw new SeatMapFileError('BAD_SEAT');
-    const refs: SeatRef[] = [];
-    const places: SeatPlace[] = [];
-    for (const seat of seats as unknown[]) {
-      if (!isObject(seat) || !isId(seat.seatId) || !isNonNegInt(seat.index) || (seat.unavailable !== undefined && typeof seat.unavailable !== 'boolean') || (seat.wheelchair !== undefined && typeof seat.wheelchair !== 'boolean')) throw new SeatMapFileError('BAD_SEAT');
-      if (seat.index < from || seat.index > to) throw new SeatMapFileError('SEAT_OUT_OF_RANGE');
-      const tier = seat.tierId ?? sectionTier;
-      if (typeof tier !== 'string' || tier.length === 0) throw new SeatMapFileError('NO_TIER');
-      if (byIndex.has(seat.index)) throw new SeatMapFileError('SEAT_INDEX_DUPLICATE');
-      const label = typeof seat.label === 'string' && seat.label.length > 0 && seat.label.length <= 64 ? seat.label : undefined;
-      const gateZone = gateZoneOf(seat.gateZone) ?? sectionGateZone;
-      const ref: SeatRef = { seatId: seat.seatId, index: seat.index, sectionId: sec.sectionId, sectionIndex, seatOffset: seat.index - from, tierId: tier, ...(label !== undefined ? { label } : {}), ...(gateZone !== undefined ? { gateZone } : {}), ...(seat.wheelchair === true ? { wheelchair: true } : {}) };
-      if (seenIds.has(ref.seatId)) throw new SeatMapFileError('SEAT_ID_DUPLICATE');
-      seenIds.add(ref.seatId);
-      byIndex.set(seat.index, ref);
-      (seat.unavailable === true ? excludedById : byId).set(ref.seatId, ref);
-      refs.push(ref);
-      placed.push({ ref, point: pointOf(seat) });
-      places.push({ seatOffset: ref.seatOffset, row: seat.row, x: seat.x, y: seat.y });
-      if (placed.length % SEATS_PER_TURN === 0) yield;
-    }
-    const gaps = seatGapsOf(places);
-    for (const ref of refs) if (gaps.has(ref.seatOffset)) ref.gapBefore = true;
+    const section = parseSection(sec, sectionIndex);
+    if (!section) continue;
+    sections.push(section.range);
+    yield* addSeats(found, section);
   }
   if (sections.length === 0) throw new SeatMapFileError('NO_SECTIONS');
-  scoreSeats(layout.autoAssignFocus, placed);
+  scoreSeats(layout.autoAssignFocus, found.placed);
 
   // 구역 범위가 서로 겹치면 안 된다(비트맵 색인이 한 구역에만 속해야 한다)
   const sorted = [...sections].sort((a, b) => a.from - b.from);
@@ -298,9 +349,9 @@ function* parseSteps(eventId: string, raw: unknown): Generator<void, ParsedSeatM
     ...(saleOpensAtMs !== undefined ? { saleOpensAtMs } : {}),
     sectionCount: rawSections.length,
     sections,
-    byId,
-    excludedById,
-    byIndex,
+    byId: found.byId,
+    excludedById: found.excludedById,
+    byIndex: found.byIndex,
   };
 }
 

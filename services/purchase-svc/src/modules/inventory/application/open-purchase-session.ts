@@ -5,10 +5,10 @@
 // 거절은 OpenSessionError(code)다: 받는 층(PRF-137)이 TOKEN_*·FIRST_USE_EXPIRED·TOKEN_USED는 401 admission-token-invalid, SESSION_ENDED는 401 purchase-session-ended, EVENT_MISMATCH는 403, CLIENT_KEY_INVALID는 400, KEYS_UNAVAILABLE은 503 dependency-unavailable로 바꾼다(BUILD_ORDER PRF-192, BAT-057).
 // 거절 이유는 로그에만 남긴다(응답에 싣지 않는다, ASVS 16.3.1). 로그에는 이유·갈래·주소의 회차만 싣고 토큰·계정·세션 ID·공개키는 싣지 않는다(ASVS 16.2.5).
 import type { Clock } from '@peaket/platform';
-import { admissionKeysFor, AdmissionKeysUnavailable, AdmissionTokenRejected, type AdmissionKeys, type AdmissionKeySource, FIRST_USE_MS, verifyAdmissionToken } from '../domain/admission-token.js';
+import { admissionKeysFor, AdmissionKeysUnavailable, AdmissionTokenRejected, type AdmissionClaims, type AdmissionKeys, type AdmissionKeySource, FIRST_USE_MS, verifyAdmissionToken } from '../domain/admission-token.js';
 import { parseClientEphemeralKey } from '../domain/client-key.js';
 import type { PurchaseSessionStore, SessionStartedLog } from '../domain/ports.js';
-import { sessionStoreErrorOf } from '../domain/purchase-session.js';
+import { type OpenSessionResult, sessionStoreErrorOf } from '../domain/purchase-session.js';
 
 export type OpenSessionErrorCode =
   /** 서명·typ·aud·iss·kid·모양·iat가 틀린 입장 토큰 (401) */
@@ -87,45 +87,15 @@ export class OpenPurchaseSession {
    * @throws Error 스크립트 오류 같은 버그
    */
   async execute(c: OpenSessionCommand): Promise<OpenSessionOutcome> {
-    // 묶음을 먼저 받는다(모르는 kid면 다시 읽기를 1초까지 기다린다). 한 번도 받지 못했으면 저장소를 부르기 전에 503으로 끝낸다(jti를 쓰지 않는다)
-    let keys: AdmissionKeys;
-    try {
-      keys = await admissionKeysFor(this.deps.keys, c.token);
-    } catch (e) {
-      if (e instanceof AdmissionKeysUnavailable) throw this.#reject('KEYS_UNAVAILABLE', c.eventId, 'keys_unavailable');
-      throw e;
-    }
-    const now = this.deps.clock.now();
-    let claims;
-    try {
-      claims = verifyAdmissionToken(c.token, { keys, issuer: this.deps.issuer, nowMs: now });
-    } catch (e) {
-      if (e instanceof AdmissionTokenRejected) throw this.#reject(e.reason === 'expired' ? 'TOKEN_EXPIRED' : 'TOKEN_INVALID', c.eventId, e.reason);
-      throw e;
-    }
+    const keys = await this.#keysFor(c);
+    const claims = this.#verifiedClaims(c, keys);
     if (claims.accountId !== c.accountId || claims.loginSessionId !== c.loginSessionId) throw this.#reject('TOKEN_MISMATCH', c.eventId, 'principal');
     if (claims.eventId !== c.eventId) throw this.#reject('EVENT_MISMATCH', c.eventId, 'event');
     // 임시 공개키 머리는 세션이 열린 뒤의 재요청이면 없어도 된다(없으면 저장소가 표지가 없는 첫 사용에만 KEY_REQUIRED로 거절한다). 보냈으면 모양과 곡선 위의 점을 본다(빈 글도 보낸 것이다)
     const client = c.clientKey === undefined ? undefined : parseClientEphemeralKey(c.clientKey);
     if (c.clientKey !== undefined && !client) throw this.#reject('CLIENT_KEY_INVALID', c.eventId, 'client_key');
 
-    const r = await this.deps.store
-      .open({
-        jti: claims.jti,
-        accountId: claims.accountId,
-        loginSessionId: claims.loginSessionId,
-        eventId: claims.eventId,
-        journeyId: claims.journeyId,
-        ...(client ? { clientKey: client.text } : {}),
-        expiresAtMs: claims.expiresAtMs,
-        firstUseDeadlineMs: claims.issuedAtMs + FIRST_USE_MS,
-        // queue-svc가 자리가 살아 있는 동안 같은 jti로 다시 주는 토큰의 exp는 새 iat + 최대 체류(= exp − iat)이고 새 iat은 이 exp 앞이라, 가장 늦은 exp는 exp + (exp − iat)다
-        reissueUntilMs: claims.expiresAtMs + (claims.expiresAtMs - claims.issuedAtMs),
-        ...(claims.priorityGrantId !== undefined ? { priorityGrantId: claims.priorityGrantId } : {}),
-      })
-      .catch((e: unknown) => {
-        throw sessionStoreErrorOf(e);
-      });
+    const r = await this.#open(claims, client?.text);
     switch (r.kind) {
       case 'TOKEN_EXPIRED':
         throw this.#reject('TOKEN_EXPIRED', c.eventId, 'expired');
@@ -152,6 +122,46 @@ export class OpenPurchaseSession {
       maxStayUntilMs,
       ...(claims.priorityGrantId !== undefined ? { priorityGrantId: claims.priorityGrantId } : {}),
     };
+  }
+
+  /** 묶음을 먼저 받는다(모르는 kid면 다시 읽기를 1초까지 기다린다). 한 번도 받지 못했으면 저장소를 부르기 전에 503으로 끝낸다(jti를 쓰지 않는다) */
+  async #keysFor(c: OpenSessionCommand): Promise<AdmissionKeys> {
+    try {
+      return await admissionKeysFor(this.deps.keys, c.token);
+    } catch (e) {
+      if (e instanceof AdmissionKeysUnavailable) throw this.#reject('KEYS_UNAVAILABLE', c.eventId, 'keys_unavailable');
+      throw e;
+    }
+  }
+
+  #verifiedClaims(c: OpenSessionCommand, keys: AdmissionKeys): AdmissionClaims {
+    const nowMs = this.deps.clock.now();
+    try {
+      return verifyAdmissionToken(c.token, { keys, issuer: this.deps.issuer, nowMs });
+    } catch (e) {
+      if (e instanceof AdmissionTokenRejected) throw this.#reject(e.reason === 'expired' ? 'TOKEN_EXPIRED' : 'TOKEN_INVALID', c.eventId, e.reason);
+      throw e;
+    }
+  }
+
+  async #open(claims: AdmissionClaims, clientKey: string | undefined): Promise<OpenSessionResult> {
+    return this.deps.store
+      .open({
+        jti: claims.jti,
+        accountId: claims.accountId,
+        loginSessionId: claims.loginSessionId,
+        eventId: claims.eventId,
+        journeyId: claims.journeyId,
+        ...(clientKey !== undefined ? { clientKey } : {}),
+        expiresAtMs: claims.expiresAtMs,
+        firstUseDeadlineMs: claims.issuedAtMs + FIRST_USE_MS,
+        // queue-svc가 자리가 살아 있는 동안 같은 jti로 다시 주는 토큰의 exp는 새 iat + 최대 체류(= exp − iat)이고 새 iat은 이 exp 앞이라, 가장 늦은 exp는 exp + (exp − iat)다
+        reissueUntilMs: claims.expiresAtMs + (claims.expiresAtMs - claims.issuedAtMs),
+        ...(claims.priorityGrantId !== undefined ? { priorityGrantId: claims.priorityGrantId } : {}),
+      })
+      .catch((e: unknown) => {
+        throw sessionStoreErrorOf(e);
+      });
   }
 
   /**

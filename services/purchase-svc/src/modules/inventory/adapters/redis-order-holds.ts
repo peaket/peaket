@@ -30,6 +30,27 @@ export function orderHoldQueryShaped(q: OrderHoldQuery): boolean {
 /** 좌석맵 판의 좌석 → 홀드 확인 결과의 좌석(좌석 ID·등급·구역) */
 export const heldSeatOf = (r: SeatRef): { seatId: string; tierId: string; sectionId: string } => ({ seatId: r.seatId, tierId: r.tierId, sectionId: r.sectionId });
 
+/** 앞 0 없는 양의 안전한 정수 글. 아니면 undefined */
+function positiveIntOf(text: string): number | undefined {
+  const n = Number(text);
+  return /^[1-9][0-9]*$/.test(text) && Number.isSafeInteger(n) ? n : undefined;
+}
+
+/** ORDER_HOLD_LUA의 답을 읽는다. @throws Error 모르는 값·망가진 heldAt·1인 한도 */
+function orderHoldReplyOf(r: unknown): 'NOT_READY' | 'NOT_FOUND' | { heldAtMs: number; limit: number | undefined } {
+  if (!Array.isArray(r) || r.length < 1) throw new Error(`홀드 확인 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
+  const kind = str(r[0]);
+  if (kind === 'NOT_READY' || kind === 'NOT_FOUND') return kind;
+  if (kind !== 'OK' || (r.length !== 2 && r.length !== 3)) throw new Error(`홀드 확인 Lua가 모르는 결과를 돌려줬다: ${kind}`);
+  const text = str(r[1]);
+  const heldAtMs = Number(text);
+  if (!/^(0|[1-9][0-9]*)$/.test(text) || !Number.isSafeInteger(heldAtMs)) throw new Error('홀드 확인 Lua가 돌려준 heldAt이 0 이상 정수 글이 아니다');
+  if (r.length === 2) return { heldAtMs, limit: undefined };
+  const limit = positiveIntOf(str(r[2]));
+  if (limit === undefined) throw new Error('홀드 확인 Lua가 돌려준 1인 한도가 양의 정수 글이 아니다');
+  return { heldAtMs, limit };
+}
+
 /**
  * OrderHoldReader의 좌석 Redis 구현. 차례(ports.ts OrderHoldReader):
  * ① 모양 확인(eventId·purchaseSessionId·holdId가 KEY_PART가 아니면 NOT_FOUND, 부르지 않는다)
@@ -72,26 +93,17 @@ export class RedisOrderHolds implements OrderHoldReader {
       // ④ 회차 슬롯의 읽기 전용 Lua 한 번
       const keys = [seatKeys.epoch(q.eventId), ...seats.map((s) => seatKeys.hold(q.eventId, s.index))];
       const r = await guard(this.redis.evalScript(ORDER_HOLD, keys, [q.holdId, q.accountId, psid, priority ? 'PRIORITY' : 'FAN'], deadlineOf(o)));
-      if (!Array.isArray(r) || r.length < 1) throw new Error(`홀드 확인 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
-      const kind = str(r[0]);
-      if (kind === 'NOT_READY') return STORE_UNAVAILABLE;
-      if (kind === 'NOT_FOUND') return NOT_FOUND;
-      if (kind === 'OK' && (r.length === 2 || r.length === 3)) {
-        const text = str(r[1]);
-        const heldAtMs = Number(text);
-        if (!/^(0|[1-9][0-9]*)$/.test(text) || !Number.isSafeInteger(heldAtMs)) throw new Error('홀드 확인 Lua가 돌려준 heldAt이 0 이상 정수 글이 아니다');
-        const limit = r.length === 3 ? Number(str(r[2])) : undefined;
-        if (limit !== undefined && (!/^[1-9][0-9]*$/.test(str(r[2])) || !Number.isSafeInteger(limit) || limit < 1)) throw new Error('홀드 확인 Lua가 돌려준 1인 한도가 양의 정수 글이 아니다');
-        return {
-          status: 'OK',
-          heldAtMs,
-          seats: seats.map(heldSeatOf),
-          ...(limit !== undefined ? { limit } : {}),
-          kind: priority ? 'PRIORITY' : 'FAN',
-          ...(priority ? { priorityGrantId: q.priorityGrantId } : {}),
-        };
-      }
-      throw new Error(`홀드 확인 Lua가 모르는 결과를 돌려줬다: ${kind}`);
+      const reply = orderHoldReplyOf(r);
+      if (reply === 'NOT_READY') return STORE_UNAVAILABLE;
+      if (reply === 'NOT_FOUND') return NOT_FOUND;
+      return {
+        status: 'OK',
+        heldAtMs: reply.heldAtMs,
+        seats: seats.map(heldSeatOf),
+        ...(reply.limit !== undefined ? { limit: reply.limit } : {}),
+        kind: priority ? 'PRIORITY' : 'FAN',
+        ...(priority ? { priorityGrantId: q.priorityGrantId } : {}),
+      };
     } catch (e) {
       // 일시 장애·메모리 부족(guard가 바꾼 것)과 읽지 못한 판매 설정만 답으로 돌린다. WRONGTYPE·CORRUPT_KEY·망가진 칸은 그대로 던진다
       if (e instanceof SeatStoreUnavailable || e instanceof SaleConfigUnavailable) return STORE_UNAVAILABLE;
@@ -113,9 +125,8 @@ export class RedisOrderHolds implements OrderHoldReader {
     if (kind === 'NOT_READY' || kind === 'NOT_FOUND') return undefined;
     if (kind !== 'OK') throw new Error(`홀드 한도 Lua가 모르는 결과를 돌려줬다: ${kind}`);
     if (r.length !== 3) return undefined;
-    const text = str(r[2]);
-    const limit = Number(text);
-    if (!/^[1-9][0-9]*$/.test(text) || !Number.isSafeInteger(limit) || limit < 1) throw new Error('홀드 한도 Lua가 돌려준 lim이 양의 정수 글이 아니다');
+    const limit = positiveIntOf(str(r[2]));
+    if (limit === undefined) throw new Error('홀드 한도 Lua가 돌려준 lim이 양의 정수 글이 아니다');
     return limit;
   }
 

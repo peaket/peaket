@@ -805,20 +805,21 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
     const e = i.eventId;
     const expiry = seatKeys.expiry(e);
     const range = await guard(this.redis.command(['ZRANGE', expiry, '-inf', String(i.nowMs), 'BYSCORE', 'LIMIT', String(i.offset ?? 0), String(i.limit), 'WITHSCORES'], { key: expiry }));
-    const due = scoredMembers(range).map(([member, score]) => {
-      const m = str(member);
-      const index = Number(m);
-      const expiresAtMs = Number(str(score));
-      // 멤버는 앞 0 없는 10진 정수 글이다('0'은 첫 좌석). 만료 Lua는 String(색인)으로 조회하므로 '007'을 색인 7로 받으면 그 멤버를 지우지 못하고, 정상 '7'과 겹친다
-      if (!/^(0|[1-9][0-9]*)$/.test(m) || !Number.isSafeInteger(index) || !Number.isFinite(expiresAtMs)) throw new Error(`PEAKET_CORRUPT_KEY ${expiry}`);
-      return { index, expiresAtMs };
+    const due = dueMembersOf(range, expiry);
+    const hashes = await this.#holdFieldsOf(e, due, ['holdId', 'fence', 'owner']);
+    return due.map((d, k): DueExpiry => {
+      const hold = hashes[k] === WRONG_TYPE ? 'corrupt' : dueHoldOf(hashes[k]);
+      return hold === 'corrupt' ? { ...d, hold: null, corrupt: true } : { ...d, hold };
     });
-    // 같은 슬롯이라 함께 보낸다(클라이언트가 한 연결에 이어 보낸다)
-    const hashes = await Promise.all(
+  }
+
+  /** 만료가 지난 좌석마다 홀드 Hash의 칸을 읽는다(같은 슬롯이라 함께 보낸다. 클라이언트가 한 연결에 이어 보낸다). 홀드 키의 형이 틀린 좌석은 WRONG_TYPE */
+  #holdFieldsOf(eventId: string, due: readonly DueMember[], fields: readonly string[]): Promise<unknown[]> {
+    return Promise.all(
       due.map(async (d) => {
-        const key = seatKeys.hold(e, d.index);
+        const key = seatKeys.hold(eventId, d.index);
         try {
-          return await this.redis.command(['HMGET', key, 'holdId', 'fence', 'owner'], { key });
+          return await this.redis.command(['HMGET', key, ...fields], { key });
         } catch (err) {
           // 홀드 키의 형이 틀린 좌석만 망가진 좌석이다(B1). 그 밖의 오류(스크립트 버그·일시 장애·메모리 부족)는 읽기 전체 오류라 가른 오류로 던진다
           if (isWrongType(err)) return WRONG_TYPE;
@@ -826,10 +827,6 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
         }
       }),
     );
-    return due.map((d, k): DueExpiry => {
-      const hold = hashes[k] === WRONG_TYPE ? 'corrupt' : dueHoldOf(hashes[k]);
-      return hold === 'corrupt' ? { ...d, hold: null, corrupt: true } : { ...d, hold };
-    });
   }
 
   /** SeatExpiries.expire: 만료 Lua 한 번(expire-lua.ts의 KEYS·ARGV, 계정 m개는 seats의 expected.owner를 처음 나온 차례로) */
@@ -897,37 +894,11 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
     const e = i.eventId;
     const prio = seatKeys.prio(e);
     const range = await guard(this.redis.command(['ZRANGE', prio, '-inf', String(i.nowMs), 'BYSCORE', 'LIMIT', String(i.offset ?? 0), String(i.limit), 'WITHSCORES'], { key: prio }));
-    const due = scoredMembers(range).map(([member, score]) => {
-      const m = str(member);
-      const index = Number(m);
-      const expiresAtMs = Number(str(score));
-      if (!/^(0|[1-9][0-9]*)$/.test(m) || !Number.isSafeInteger(index) || !Number.isFinite(expiresAtMs)) throw new Error(`PEAKET_CORRUPT_KEY ${prio}`);
-      return { index, expiresAtMs };
-    });
-    const hashes = await Promise.all(
-      due.map(async (d) => {
-        const key = seatKeys.hold(e, d.index);
-        try {
-          return await this.redis.command(['HMGET', key, 'holdId', 'fence', 'owner', 'kind', 'priorityGrantId'], { key });
-        } catch (err) {
-          if (isWrongType(err)) return WRONG_TYPE;
-          throw seatRedisError(err);
-        }
-      }),
-    );
+    const due = dueMembersOf(range, prio);
+    const hashes = await this.#holdFieldsOf(e, due, ['holdId', 'fence', 'owner', 'kind', 'priorityGrantId']);
     return due.map((d, k): DuePriorityExpiry => {
-      if (hashes[k] === WRONG_TYPE) return { ...d, hold: null, corrupt: true };
-      const h = hashes[k] as unknown[];
-      const grantId = h[0] === null || h[0] === undefined ? undefined : str(h[0]);
-      const fence = h[1] === null || h[1] === undefined ? undefined : str(h[1]);
-      const owner = h[2] === null || h[2] === undefined ? undefined : str(h[2]);
-      const kind = h[3] === null || h[3] === undefined ? undefined : str(h[3]);
-      const priorityGrantId = h[4] === null || h[4] === undefined ? undefined : str(h[4]);
-      if (grantId === undefined && fence === undefined && owner === undefined) return { ...d, hold: null };
-      if (grantId === undefined || fence === undefined || owner === undefined || kind !== 'PRIORITY' || priorityGrantId !== grantId || !KEY_PART.test(owner) || !isExpirableFence(fence)) {
-        return { ...d, hold: null, corrupt: true };
-      }
-      return { ...d, hold: { grantId, fencingToken: fence, owner } };
+      const hold = hashes[k] === WRONG_TYPE ? 'corrupt' : priorityHoldOf(hashes[k]);
+      return hold === 'corrupt' ? { ...d, hold: null, corrupt: true } : { ...d, hold };
     });
   }
 
@@ -992,6 +963,24 @@ function scoredMembers(v: unknown): [unknown, unknown][] {
   return out;
 }
 
+/** 만료 인덱스(홀드·우선 구매 보류)의 한 줄 */
+interface DueMember {
+  index: number;
+  expiresAtMs: number;
+}
+
+/** 만료 인덱스 키의 ZRANGE … WITHSCORES 답을 좌석 색인과 만료 시각으로 읽는다. 모양이 틀린 줄이 있으면 PEAKET_CORRUPT_KEY로 던진다 */
+function dueMembersOf(range: unknown, key: string): DueMember[] {
+  return scoredMembers(range).map(([member, score]) => {
+    const m = str(member);
+    const index = Number(m);
+    const expiresAtMs = Number(str(score));
+    // 멤버는 앞 0 없는 10진 정수 글이다('0'은 첫 좌석). 만료 Lua는 String(색인)으로 조회하므로 '007'을 색인 7로 받으면 그 멤버를 지우지 못하고, 정상 '7'과 겹친다
+    if (!/^(0|[1-9][0-9]*)$/.test(m) || !Number.isSafeInteger(index) || !Number.isFinite(expiresAtMs)) throw new Error(`PEAKET_CORRUPT_KEY ${key}`);
+    return { index, expiresAtMs };
+  });
+}
+
 /** HMGET이 홀드 키의 형 오류(WRONGTYPE)로 거절됐다는 표시(B1) */
 const WRONG_TYPE = Symbol('purchase.WrongTypeHold');
 
@@ -1007,4 +996,18 @@ function dueHoldOf(v: unknown): DueHold | null | 'corrupt' {
   if (isNil(holdId) && isNil(fence) && isNil(owner)) return null;
   if (isNil(holdId) || isNil(fence) || isNil(owner) || !KEY_PART.test(str(owner)) || !isExpirableFence(str(fence))) return 'corrupt';
   return { holdId: str(holdId), fencingToken: str(fence), owner: str(owner) };
+}
+
+/**
+ * 홀드 Hash의 holdId·fence·owner·kind·priorityGrantId(HMGET 답)를 우선 구매 보류의 기대값으로 읽는다. 앞의 셋이 모두 없으면 null(고아),
+ * 일부만 있거나 이 권리의 PRIORITY 보류가 아니거나 owner·fence 모양이 틀리면 망가진 Hash('corrupt')다
+ */
+function priorityHoldOf(v: unknown): NonNullable<DuePriorityExpiry['hold']> | null | 'corrupt' {
+  const h = v as unknown[];
+  const [grantId, fence, owner, kind, priorityGrantId] = [h[0], h[1], h[2], h[3], h[4]].map((field) => (isNil(field) ? undefined : str(field)));
+  if (grantId === undefined && fence === undefined && owner === undefined) return null;
+  if (grantId === undefined || fence === undefined || owner === undefined) return 'corrupt';
+  const isHoldOfThisGrant = kind === 'PRIORITY' && priorityGrantId === grantId;
+  if (!isHoldOfThisGrant || !KEY_PART.test(owner) || !isExpirableFence(fence)) return 'corrupt';
+  return { grantId, fencingToken: fence, owner };
 }

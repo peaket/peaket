@@ -61,6 +61,9 @@ interface ListedHold {
 /** 바꾸기 한 번의 결과. body가 null이면 마지막 좌석까지 빠져 풀었다 */
 type AmendOutcome = HoldListChanged | { kind: 'DONE'; body: HoldBody | null };
 
+/** 문자 코드 순 */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 export class ManageHolds {
   constructor(private readonly d: ManageHoldsDeps) {}
 
@@ -219,32 +222,16 @@ export class ManageHolds {
     const removed = new Set(removeIds);
     if (addIds.some((id) => removed.has(id))) throw new HoldError('INVALID_SEAT', '같은 좌석을 추가와 제거에 함께 넣었다');
     if (addIds.length === 0 && removeIds.length === 0) throw new HoldError('INVALID_SEAT', '바꿀 좌석이 없다');
-    const resolve = async (ids: readonly string[]): Promise<SeatRef[]> => {
-      if (ids.length === 0) return [];
-      const refs = await this.d.seatMap.resolve(target.eventId, ids);
-      if (refs.some((r) => r === undefined)) throw new HoldError('INVALID_SEAT', '좌석맵 판에 없는 좌석이 있다');
-      return refs as SeatRef[];
-    };
-    const addRefs = await resolve(addIds);
-    const removeRefs = await resolve(removeIds);
-    const byId = new Map<string, SeatRef>();
-    for (const s of target.seats) byId.set(s.seatId, s);
-    for (const s of [...addRefs, ...removeRefs]) byId.set(s.seatId, s);
-    const finalIds = [...new Set([...[...current].filter((id) => !removed.has(id)), ...addIds])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const addRefs = await this.#seatRefsOf(target.eventId, addIds);
+    const removeRefs = await this.#seatRefsOf(target.eventId, removeIds);
+    const byId = new Map([...target.seats, ...addRefs, ...removeRefs].map((s) => [s.seatId, s]));
+    const finalIds = [...new Set([...[...current].filter((id) => !removed.has(id)), ...addIds])].sort(byCodeUnit);
     const finalRefs = finalIds.map((id) => byId.get(id));
     if (finalRefs.some((r) => r === undefined)) throw new HoldError('INVALID_SEAT', '최종 좌석을 찾지 못했다');
     const finalSeats = finalRefs as SeatRef[];
     if (finalSeats.length > MAX_SEATS && addIds.length > 0) throw new HoldError('INVALID_SEAT', '좌석 수가 상한을 넘는다');
-    const needsPolicy = addIds.some((id) => !current.has(id));
-    let limit = config.perAccountLimit;
-    if (needsPolicy) {
-      if (config.seatAssignment === 'AUTO') throw new HoldError('PICK_NOT_FOR_EVENT', '자동 배정 회차의 홀드에 좌석을 골라 더할 수 없다');
-      if (this.d.clock.now() >= config.saleEndsAtMs) throw new HoldError('SALE_ENDED', '판매 종료 뒤에는 좌석을 추가할 수 없다');
-      const policy = this.#policy(target.eventId, config, finalSeats, c.lists ?? []);
-      if (!policy.allowed) throw new HoldError('SALE_POLICY_DENIED', '판매 정책이 이 좌석 선택을 거부한다', { reason: policy.reason });
-      limit = Math.min(limit, policy.limit);
-      if (finalSeats.length > limit) throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
-    }
+    const addsNewSeat = addIds.some((id) => !current.has(id));
+    const limit = addsNewSeat ? this.#limitForAdding(target.eventId, config, finalSeats, c.lists ?? []) : config.perAccountLimit;
     if (finalSeats.length === 0) return this.#releaseEmptied(target, config, c);
     const r = await this.d.lifecycle.amend(target, { add: addRefs, remove: removeRefs, limit }, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS, this.#call(c.deadline));
     switch (r.kind) {
@@ -273,10 +260,28 @@ export class ManageHolds {
     }
   }
 
+  async #seatRefsOf(eventId: string, ids: readonly string[]): Promise<SeatRef[]> {
+    if (ids.length === 0) return [];
+    const refs = await this.d.seatMap.resolve(eventId, ids);
+    if (refs.some((r) => r === undefined)) throw new HoldError('INVALID_SEAT', '좌석맵 판에 없는 좌석이 있다');
+    return refs as SeatRef[];
+  }
+
+  /** 새 좌석을 더할 수 있는지(배정 방식·판매 종료·정책·한도) 보고 적용할 1인 한도를 돌려준다. 안 되면 HoldError다 */
+  #limitForAdding(eventId: string, config: EventSeatConfig, finalSeats: readonly SeatRef[], lists: readonly string[]): number {
+    if (config.seatAssignment === 'AUTO') throw new HoldError('PICK_NOT_FOR_EVENT', '자동 배정 회차의 홀드에 좌석을 골라 더할 수 없다');
+    if (this.d.clock.now() >= config.saleEndsAtMs) throw new HoldError('SALE_ENDED', '판매 종료 뒤에는 좌석을 추가할 수 없다');
+    const policy = this.#policy(eventId, config, finalSeats, lists);
+    if (!policy.allowed) throw new HoldError('SALE_POLICY_DENIED', '판매 정책이 이 좌석 선택을 거부한다', { reason: policy.reason });
+    const limit = Math.min(config.perAccountLimit, policy.limit);
+    if (finalSeats.length > limit) throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
+    return limit;
+  }
+
   #policy(eventId: string, config: EventSeatConfig, seats: readonly SeatRef[], lists: readonly string[]): { allowed: true; limit: number } | { allowed: false; reason: DenyReason } {
     const rules = config.salePolicy ?? [];
     if (rules.length === 0) return { allowed: true, limit: config.perAccountLimit };
-    const grades = [...new Set(seats.map((s) => s.tierId))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const grades = [...new Set(seats.map((s) => s.tierId))].sort(byCodeUnit);
     let limit = config.perAccountLimit;
     for (const grade of grades) {
       const d = evaluateSalePolicy(rules, { at: new Date(this.d.clock.now()), round: eventId, grade, quantity: seats.length, lists }, config.perAccountLimit);

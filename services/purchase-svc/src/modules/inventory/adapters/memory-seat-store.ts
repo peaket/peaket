@@ -351,7 +351,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (replayed) return decided(replayed);
 
     // 3 판매 정지 사본
-    if (STOP_FIELDS.some((f) => ev.ctl.get(f) === '1')) return decided({ kind: 'PAUSED' });
+    if (isSaleStopped(ev)) return decided({ kind: 'PAUSED' });
 
     // 4 경합(seats 차례의 첫 충돌)
     const taken = i.seats.find((s) => ev.bits.has(s.index));
@@ -365,96 +365,31 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // 쓰기 전 지킴(Lua와 같다): 꼴이 틀리거나 지난 keepUntil, 표준 10진 정수가 아닌 보유 수(INCRBY가 받는 값, A1)·10진 정수 글이 아닌 fence(SET만 하는 값이라 앞 0은 받는다).
     // 메모리는 키 형이 정해져 있어 형 검사는 없다
     assertKeepShape(i.keepUntilMs, 'PEAKET_HOLD_ARGS', 'keepUntil');
-    if (i.keepUntilMs <= now) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
+    assertKeepAhead(i.keepUntilMs, now);
     assertKeepShape(i.sessionKeepUntilMs, 'PEAKET_HOLD_ARGS', 'sessionKeepUntil');
-    const quotaKey = seatKeys.quota(e, i.accountId);
-    const quota = ev.quota.get(i.accountId);
-    if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
-    if (ev.fence !== undefined && !DIGITS.test(ev.fence)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.fence(e)}`);
-    // 바뀔 구역의 secver 칸 값(PRF-130 리뷰 낮음 3, HINCRBY가 받는 표준 10진 정수, A1). 바뀌지 않을 구역은 보지 않는다
-    for (const s of i.seats) {
-      const v = ev.secver.get(s.sectionIndex);
-      if (v !== undefined && !isStandardInt(String(v))) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.secver(e)}`);
-    }
+    const held = checkedQuota(e, ev, i.accountId);
+    assertFence(e, ev);
+    assertSecvers(e, ev, i.seats);
 
     // 6 끝난 구매 세션, 1인 한도
     if (this.#sessionEnded(ev, i, now)) return decided({ kind: 'SESSION_ENDED' });
-    const n = i.seats.length;
-    // 시험이 글로 넣은 값('5' 같은)이 글 이어 붙이기가 되지 않게 수로 바꿔 쓴다(지킴을 지난 값이라 표준 10진 정수다)
-    const held = quota === undefined ? 0 : Number(quota);
-    if (held + n > i.limit) return decided({ kind: 'QUOTA_EXCEEDED' });
+    if (held + i.seats.length > i.limit) return decided({ kind: 'QUOTA_EXCEEDED' });
 
     // 7 쓰기(여기까지 아무것도 쓰지 않았다). 토큰이 안전한 정수를 넘으면 쓰지 않고 던진다(Lua의 PEAKET_FENCE_OVERFLOW, 세대 확인보다 앞)
-    const token = Math.max(Number(ev.fence ?? '0') + 1, now * 1000);
-    if (!Number.isSafeInteger(token)) throw new Error(`PEAKET_FENCE_OVERFLOW 펜싱 토큰이 안전한 정수를 넘는다(fence ${ev.fence})`);
+    const token = nextFenceToken(ev, now);
     // 첫 쓰기: 세대 확인(아래 Stream·델타는 이 세대를 싣는다)
-    const cur = this.#ensureEpoch(ep, sec);
-    const tok = String(token);
-    const exp = now + HOLD_TTL_MS;
-    const extend = (key: string) => {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    };
-
-    ev.fence = tok;
-    for (const s of i.seats) {
-      const hk = seatKeys.hold(e, s.index);
-      ev.bits.add(s.index);
-      // DEL 뒤 HSET: 있던 칸과 수명을 지운다
-      ev.expireAt.delete(hk);
-      ev.holds.set(s.index, { holdId: i.holdId, owner: i.accountId, psid: i.purchaseSessionId, fence: tok, heldAt: now, exp, kind: 'FAN', ext: '0', lim: i.limit });
-      ev.expiry.set(s.index, exp);
-      extend(hk);
-    }
-    ev.quota.set(i.accountId, held + n);
-    ev.idem.set(idemKey, { fp: i.fingerprint, resp: `${i.holdId}:${now}:${exp}:${tok}`, expiresAtMs: now + IDEM_TTL_MS });
+    const { epoch } = this.#ensureEpoch(ep, sec);
+    const grant: FanGrant = { fence: String(token), heldAt: now, exp: now + HOLD_TTL_MS, epoch };
+    takeFanSeats(e, ev, i, i.seats, grant);
+    ev.quota.set(i.accountId, held + i.seats.length);
+    ev.idem.set(idemKey, { fp: i.fingerprint, resp: firstResponseText(i.holdId, grant), expiresAtMs: now + IDEM_TTL_MS });
     const firstInSession = this.#listHold(e, ev, { purchaseSessionId: i.purchaseSessionId, holdId: i.holdId, seatIds: i.seats.map((s) => s.seatId) }, i.sessionKeepUntilMs);
-
-    // 바뀐 구역마다 일련번호 +1(처음 나온 차례)
-    const version = new Map<number, number>();
-    const deltas = new Map<number, string[]>();
-    for (const s of i.seats) {
-      if (!version.has(s.sectionIndex)) {
-        const v = Number(ev.secver.get(s.sectionIndex) ?? 0) + 1;
-        ev.secver.set(s.sectionIndex, v);
-        version.set(s.sectionIndex, v);
-        deltas.set(s.sectionIndex, []);
-      }
-      deltas.get(s.sectionIndex)!.push(`${s.seatOffset}:${SEAT_STATE_HELD}`);
-    }
-    const seatEpoch = String(cur.epoch);
-    for (const s of i.seats) {
-      ev.stream.push({
-        type: 'HELD',
-        seatIdx: String(s.index),
-        seatId: s.seatId,
-        tierId: s.tierId,
-        sectionId: s.sectionId,
-        holdId: i.holdId,
-        holdKind: 'FAN',
-        purchaseSessionId: i.purchaseSessionId,
-        accountId: i.accountId,
-        fencingToken: tok,
-        sectionVersion: String(version.get(s.sectionIndex)),
-        seatEpoch,
-        occurredAtMs: String(now),
-        expiresAtMs: String(exp),
-        // 1인 한도(Lua의 HELD 칸 holdLimit = Hash lim, W9-fix2 HOT-252)
-        holdLimit: String(i.limit),
-      });
-    }
-    for (const [sec, list] of deltas) {
-      ev.published.push({ channel: seatKeys.section(e, String(sec)), message: `1 ${seatEpoch} ${sec} ${version.get(sec)} ${now} ${list.join(' ')}` });
-    }
+    announceFanHold(e, ev, i, i.seats, grant);
     // 세대 키도 같은 규칙으로 늘린다(비트맵보다 먼저 지워져 산 회차가 NOT_READY가 되지 않게)
-    for (const key of [seatKeys.bitmap(e), seatKeys.expiry(e), quotaKey, seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e)]) extend(key);
-    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: exp, firstInSession };
+    extendKeys(ev, [seatKeys.bitmap(e), seatKeys.expiry(e), seatKeys.quota(e, i.accountId), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e)], i.keepUntilMs);
+    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: grant.exp, firstInSession };
   }
 
-  /**
-   * 자동 배정 홀드(BUILD_ORDER HOT-080, auto-hold-lua.ts의 쌍둥이): 페이지의 후보 묶음을 차례로 보고 처음 맞는 묶음을 잡는다.
-   * 메모리도 같은 차례(세대 키 → 멱등 → 정지 → 보유 수 → 후보 → 끝난 구매 세션 → 쓰기)를 따르고, 시각은 주입 Clock이다.
-   */
   async holdPriority(i: PriorityHoldInput, _o?: SeatCallOptions): Promise<PriorityHoldResult> {
     const e = i.eventId;
     const ev = this.db.event(e);
@@ -469,10 +404,6 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (i.expiresAtMs <= now || i.keepUntilMs <= now) return decided({ kind: 'EXPIRED' });
     if (ev.bits.has(i.seat.index)) return decided({ kind: 'CONFLICT', seatId: i.seat.seatId });
     const exp = Math.min(i.expiresAtMs, i.keepUntilMs);
-    const extend = (key: string) => {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    };
     const token = Math.max(Number(ev.fence ?? '0') + 1, now * 1000);
     const tok = String(token);
     const version = (ev.secver.get(i.seat.sectionIndex) ?? 0) + 1;
@@ -501,8 +432,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       expiresAtMs: String(exp),
     });
     ev.published.push({ channel: seatKeys.section(e, String(i.seat.sectionIndex)), message: `1 ${ep.epoch} ${i.seat.sectionIndex} ${version} ${now} ${i.seat.seatOffset}:1` });
-    for (const key of [seatKeys.bitmap(e), seatKeys.prio(e), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e)]) extend(key);
-    extend(hk);
+    extendKeys(ev, [seatKeys.bitmap(e), seatKeys.prio(e), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e), hk], i.keepUntilMs);
     return { kind: 'OK', seatId: i.seat.seatId, fencingToken: token, heldAtMs: now, expiresAtMs: exp };
   }
 
@@ -523,10 +453,6 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const h = ev.holds.get(i.seat.index);
     if (!h || h.holdId !== i.grantId || h.owner !== i.accountId || h.kind !== 'PRIORITY' || h.priorityGrantId !== i.grantId) return decided({ kind: 'NOT_FOUND' });
     if (h.pin === '1') return decided({ kind: 'IN_USE' });
-    const extend = (key: string) => {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    };
     const version = (ev.secver.get(i.seat.sectionIndex) ?? 0) + 1;
     ev.bits.delete(i.seat.index);
     ev.holds.delete(i.seat.index);
@@ -551,10 +477,14 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       expiresAtMs: String(h.exp),
     });
     ev.published.push({ channel: seatKeys.section(e, String(i.seat.sectionIndex)), message: `1 ${ep.epoch} ${i.seat.sectionIndex} ${version} ${now} ${i.seat.seatOffset}:0` });
-    for (const key of [seatKeys.bitmap(e), seatKeys.prio(e), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e)]) extend(key);
+    extendKeys(ev, [seatKeys.bitmap(e), seatKeys.prio(e), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e)], i.keepUntilMs);
     return { kind: 'OK' };
   }
 
+  /**
+   * 자동 배정 홀드(BUILD_ORDER HOT-080, auto-hold-lua.ts의 쌍둥이): 페이지의 후보 묶음을 차례로 보고 처음 맞는 묶음을 잡는다.
+   * 메모리도 같은 차례(세대 키 → 멱등 → 정지 → 보유 수 → 후보 → 끝난 구매 세션 → 쓰기)를 따르고, 시각은 주입 Clock이다.
+   */
   async holdAuto(i: AutoHoldInput, _o?: SeatCallOptions): Promise<AutoHoldResult> {
     // Lua처럼 인자부터 본다(세대 키보다 앞)
     assertKeepShape(i.sessionKeepUntilMs, 'PEAKET_AUTO_ARGS', 'sessionKeepUntil');
@@ -574,136 +504,52 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // 2 멱등 기록
     const idemKey = `${i.accountId}:${i.idempotencyKey}`;
     const replayed = this.#replay(ev, idemKey, i.fingerprint, now);
-    if (replayed?.kind === 'IDEM_REUSED') return decided(replayed);
-    if (replayed) {
-      if (replayed.seatIndexes !== undefined && replayed.assignResult !== undefined) {
-        return decided({ kind: 'IDEM_REPLAY', holdId: replayed.holdId, heldAtMs: replayed.heldAtMs, expiresAtMs: replayed.expiresAtMs, fencingToken: replayed.fencingToken, seatIndexes: replayed.seatIndexes, assignResult: replayed.assignResult });
-      }
-      // 자동 배정 지문은 직접 선택 지문과 같을 수 없다(입력이 다르다). 좌석이 없는 옛 기록은 망가진 기록으로 본다
-      throw new Error('자동 배정 멱등 기록에 좌석·배정 결과가 없다');
-    }
+    if (replayed) return decided(autoReplayOf(replayed));
 
     // 3 판매 정지 사본
-    if (STOP_FIELDS.some((f) => ev.ctl.get(f) === '1')) return decided({ kind: 'PAUSED' });
+    if (isSaleStopped(ev)) return decided({ kind: 'PAUSED' });
 
     // 쓰기 전 지킴(hold와 같다): 꼴이 틀리거나 지난 keepUntil, 표준 10진 정수가 아닌 보유 수·fence
     assertKeepShape(i.keepUntilMs, 'PEAKET_AUTO_ARGS', 'keepUntil');
-    if (i.keepUntilMs <= now) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
-    const quotaKey = seatKeys.quota(e, i.accountId);
-    const quota = ev.quota.get(i.accountId);
-    if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
-    if (ev.fence !== undefined && !DIGITS.test(ev.fence)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.fence(e)}`);
+    assertKeepAhead(i.keepUntilMs, now);
+    const held = checkedQuota(e, ev, i.accountId);
+    assertFence(e, ev);
 
     // 4 보유 수 + 희망 매수
-    const held = quota === undefined ? 0 : Number(quota);
     if (held + i.count > i.limit) return decided({ kind: 'QUOTA_EXCEEDED' });
 
     // 5 후보 묶음(비트·방금 놓은 좌석)
     const rel = ev.rel.get(i.accountId);
     const free = (s: SeatRef): boolean => !ev.bits.has(s.index) && !(rel !== undefined && (rel.get(s.index) ?? -Infinity) > now);
-    let chosen: SeatRef[] | undefined;
-    let assign: AutoAssignResult | undefined;
-    let chosenGroup = 0;
-    for (let g = 0; g < i.groups.length; g++) {
-      const grp = i.groups[g]!;
-      if (grp.split) {
-        const picked = grp.seats.filter(free).slice(0, i.count);
-        if (picked.length === i.count) {
-          chosen = picked;
-          assign = grp.assignResult;
-          chosenGroup = g + 1;
-          break;
-        }
-      } else if (grp.seats.every(free)) {
-        chosen = [...grp.seats];
-        assign = grp.assignResult;
-        chosenGroup = g + 1;
-        break;
-      }
-    }
-    if (!chosen) {
-      const pageEnd = i.cursor + i.groups.length;
-      const curCursor = ev.autoCur.get(i.cursorField) ?? 0;
-      const nextCursor = Math.max(pageEnd, curCursor);
-      this.#ensureEpoch(ep, sec);
+    const pick = pickGroup(i.groups, i.count, free);
+    if (!pick) {
       // 공유 커서는 성공한 묶음 다음으로만 옮긴다. NEXT는 이번 요청 안에서만 다음 페이지로 이어 간다
-      return { kind: 'NEXT', nextCursor };
+      const nextCursor = Math.max(i.cursor + i.groups.length, ev.autoCur.get(i.cursorField) ?? 0);
+      return decided({ kind: 'NEXT', nextCursor });
     }
 
     // 끝난 구매 세션(쓰기 바로 앞)
     if (this.#sessionEnded(ev, i, now)) return decided({ kind: 'SESSION_ENDED' });
 
     // 쓰기 전 지킴: 고른 좌석의 구역 일련번호(바뀔 구역만 본다)
-    for (const s of chosen) {
-      const v = ev.secver.get(s.sectionIndex);
-      if (v !== undefined && !isStandardInt(String(v))) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.secver(e)}`);
-    }
+    assertSecvers(e, ev, pick.seats);
 
     // 6 쓰기(여기까지 아무것도 쓰지 않았다)
-    const token = Math.max(Number(ev.fence ?? '0') + 1, now * 1000);
-    if (!Number.isSafeInteger(token)) throw new Error(`PEAKET_FENCE_OVERFLOW 펜싱 토큰이 안전한 정수를 넘는다(fence ${ev.fence})`);
-    const cur = this.#ensureEpoch(ep, sec);
-    const tok = String(token);
-    const exp = now + HOLD_TTL_MS;
-    const extend = (key: string): void => {
-      const at = ev.expireAt.get(key);
-      if (at === undefined || at < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    };
-    chosen.sort((a, b) => a.index - b.index);
-    ev.fence = tok;
-    for (const s of chosen) {
-      const hk = seatKeys.hold(e, s.index);
-      ev.bits.add(s.index);
-      ev.expireAt.delete(hk);
-      ev.holds.set(s.index, { holdId: i.holdId, owner: i.accountId, psid: i.purchaseSessionId, fence: tok, heldAt: now, exp, kind: 'FAN', ext: '0', lim: i.limit });
-      ev.expiry.set(s.index, exp);
-      extend(hk);
-    }
+    const token = nextFenceToken(ev, now);
+    const { epoch } = this.#ensureEpoch(ep, sec);
+    const grant: FanGrant = { fence: String(token), heldAt: now, exp: now + HOLD_TTL_MS, epoch };
+    const chosen = [...pick.seats].sort((a, b) => a.index - b.index);
+    takeFanSeats(e, ev, i, chosen, grant);
     const seatIndexes = chosen.map((s) => s.index);
     ev.quota.set(i.accountId, held + chosen.length);
-    ev.idem.set(idemKey, { fp: i.fingerprint, resp: `${i.holdId}:${now}:${exp}:${tok}`, seats: [...seatIndexes], assign: assign!, expiresAtMs: now + IDEM_TTL_MS });
+    ev.idem.set(idemKey, { fp: i.fingerprint, resp: firstResponseText(i.holdId, grant), seats: [...seatIndexes], assign: pick.assignResult, expiresAtMs: now + IDEM_TTL_MS });
     const firstInSession = this.#listHold(e, ev, { purchaseSessionId: i.purchaseSessionId, holdId: i.holdId, seatIds: chosen.map((s) => s.seatId) }, i.sessionKeepUntilMs);
-
-    const version = new Map<number, number>();
-    const deltas = new Map<number, string[]>();
-    for (const s of chosen) {
-      if (!version.has(s.sectionIndex)) {
-        const v = Number(ev.secver.get(s.sectionIndex) ?? 0) + 1;
-        ev.secver.set(s.sectionIndex, v);
-        version.set(s.sectionIndex, v);
-        deltas.set(s.sectionIndex, []);
-      }
-      deltas.get(s.sectionIndex)!.push(`${s.seatOffset}:${SEAT_STATE_HELD}`);
-    }
-    const seatEpoch = String(cur.epoch);
-    for (const s of chosen) {
-      ev.stream.push({
-        type: 'HELD',
-        seatIdx: String(s.index),
-        seatId: s.seatId,
-        tierId: s.tierId,
-        sectionId: s.sectionId,
-        holdId: i.holdId,
-        holdKind: 'FAN',
-        purchaseSessionId: i.purchaseSessionId,
-        accountId: i.accountId,
-        fencingToken: tok,
-        sectionVersion: String(version.get(s.sectionIndex)),
-        seatEpoch,
-        occurredAtMs: String(now),
-        expiresAtMs: String(exp),
-        // 1인 한도(Lua의 HELD 칸 holdLimit = Hash lim, W9-fix2 HOT-252)
-        holdLimit: String(i.limit),
-      });
-    }
-    for (const [secIndex, list] of deltas) {
-      ev.published.push({ channel: seatKeys.section(e, String(secIndex)), message: `1 ${seatEpoch} ${secIndex} ${version.get(secIndex)} ${now} ${list.join(' ')}` });
-    }
-    const nextCursor = i.cursor + chosenGroup;
+    announceFanHold(e, ev, i, chosen, grant);
+    const nextCursor = i.cursor + pick.position;
     const curCursor = ev.autoCur.get(i.cursorField) ?? 0;
     if (nextCursor > curCursor) ev.autoCur.set(i.cursorField, nextCursor);
-    for (const key of [seatKeys.bitmap(e), seatKeys.expiry(e), quotaKey, seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e), seatKeys.autoCur(e)]) extend(key);
-    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: exp, seatIndexes, assignResult: assign!, nextCursor, firstInSession };
+    extendKeys(ev, [seatKeys.bitmap(e), seatKeys.expiry(e), seatKeys.quota(e, i.accountId), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e), seatKeys.autoCur(e)], i.keepUntilMs);
+    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: grant.exp, seatIndexes, assignResult: pick.assignResult, nextCursor, firstInSession };
   }
 
   /** 자동 배정 커서(SeatStore.autoCursor): 메모리 맵에서 읽고, 없거나 안전한 정수가 아니면 0이다 */
@@ -769,8 +615,8 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     assertPinInput(i);
     const e = i.eventId;
     const ev = this.db.event(e);
-    const clockNow = this.clock.now();
-    const sec = Math.floor(clockNow / 1000);
+    const now = this.clock.now();
+    const sec = Math.floor(now / 1000);
 
     // 1 세대 키(읽기만. 망가진 세대 칸은 오류. gen 칸 값이 앞 0 없는 양의 10진 정수 15자리 이하가 아니면 망가진 키)
     const ep = this.#readEpoch(e, ev);
@@ -785,7 +631,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
 
     // 1′ 실패 표시(PRF-165): 실패 해제가 먼저 돌았다. 아무것도 쓰지 않는다(세대 확인만)
     const mark = ev.failed.get(i.holdId);
-    if (mark !== undefined && mark > clockNow) return decided({ kind: 'FAILED_HOLD' });
+    if (mark !== undefined && mark > now) return decided({ kind: 'FAILED_HOLD' });
 
     // 2 좌석마다 내 홀드(비트 1, holdId·owner 같음) · 빈 좌석(비트 0) · 남의 좌석(그 밖)
     const mine: MemoryHoldHash[] = [];
@@ -799,101 +645,45 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
         empty.push(s);
       }
     }
-    const k = empty.length;
 
-    // 3 낡은 판 번호(빈 좌석이 있을 때만)
-    if (k > 0 && i.orderGen !== gen) return decided({ kind: 'STALE_GEN', gen });
-
-    // 쓰기 전 지킴과 4 한도(빈 좌석이 있을 때만. Lua와 같다)
-    const quotaKey = seatKeys.quota(e, i.accountId);
-    let now = 0;
-    let held = 0;
-    let token = 0;
-    if (k > 0) {
-      now = clockNow;
-      if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
-      const quota = ev.quota.get(i.accountId);
-      if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
-      if (ev.fence !== undefined && !DIGITS.test(ev.fence)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.fence(e)}`);
-      for (const s of empty) {
-        const v = ev.secver.get(s.sectionIndex);
-        if (v !== undefined && !isStandardInt(String(v))) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.secver(e)}`);
-      }
-      held = quota === undefined ? 0 : Number(quota);
-      if (held + k > i.limit) return decided({ kind: 'QUOTA_EXCEEDED' });
-      token = Math.max(Number(ev.fence ?? '0') + 1, now * 1000);
-      if (!Number.isSafeInteger(token)) throw new Error(`PEAKET_FENCE_OVERFLOW 펜싱 토큰이 안전한 정수를 넘는다(fence ${ev.fence})`);
+    // 빈 좌석이 없으면 묶기만 한다(판 번호·한도·지킴은 빈 좌석이 있을 때만 본다. Lua와 같다)
+    if (empty.length === 0) {
+      this.#ensureEpoch(ep, sec);
+      markPinned(e, ev, mine, i.seats);
+      return { kind: 'OK', gen, regrabbed: 0 };
     }
+
+    // 3 낡은 판 번호
+    if (i.orderGen !== gen) return decided({ kind: 'STALE_GEN', gen });
+
+    // 쓰기 전 지킴과 4 한도
+    assertKeepAhead(i.keepUntilMs, now);
+    const held = checkedQuota(e, ev, i.accountId);
+    assertFence(e, ev);
+    assertSecvers(e, ev, empty);
+    if (held + empty.length > i.limit) return decided({ kind: 'QUOTA_EXCEEDED' });
+    const token = nextFenceToken(ev, now);
 
     // 첫 쓰기: 세대 확인(아래 HELD·델타는 이 세대를 싣는다)
-    const cur = this.#ensureEpoch(ep, sec);
+    const { epoch } = this.#ensureEpoch(ep, sec);
 
     // 5 쓰기
-    const tok = String(token);
-    const exp = now + HOLD_TTL_MS;
-    const extend = (key: string) => {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    };
-    if (k > 0) {
-      ev.fence = tok;
-      for (const s of empty) {
-        const hk = seatKeys.hold(e, s.index);
-        ev.bits.add(s.index);
-        // DEL 뒤 HSET: 있던 칸과 수명을 지우고 새로 쓴 뒤 keepUntil을 건다
-        ev.expireAt.delete(hk);
-        ev.holds.set(s.index, { holdId: i.holdId, owner: i.accountId, psid: i.purchaseSessionId, fence: tok, heldAt: now, exp, kind: 'FAN', ext: '0', pin: '1', lim: i.limit });
-        ev.expireAt.set(hk, i.keepUntilMs);
-      }
-    }
-    // 내 홀드는 pin 칸만 더한다(exp·토큰은 그대로). 결제 중에는 만료 반복이 풀지 않게 prio에서도 뺀다
-    for (const h of mine) h.pin = '1';
-    for (const s of i.seats) ev.prio.delete(s.index);
-    // 모든 좌석을 만료 인덱스에서 뺀다(Valkey는 빈 정렬 집합을 지운다. 그 키의 수명도 함께 사라진다)
-    for (const s of i.seats) ev.expiry.delete(s.index);
-    if (ev.expiry.size === 0) ev.expireAt.delete(seatKeys.expiry(e));
-    if (k === 0) return { kind: 'OK', gen, regrabbed: 0 };
-
-    ev.quota.set(i.accountId, held + k);
-    // 바뀐 구역마다 일련번호 +1(빈 좌석 차례로 처음 나온 차례)
-    const version = new Map<number, number>();
-    const deltas = new Map<number, string[]>();
+    const grant: FanGrant = { fence: String(token), heldAt: now, exp: now + HOLD_TTL_MS, epoch };
+    ev.fence = grant.fence;
     for (const s of empty) {
-      if (!version.has(s.sectionIndex)) {
-        const v = Number(ev.secver.get(s.sectionIndex) ?? 0) + 1;
-        ev.secver.set(s.sectionIndex, v);
-        version.set(s.sectionIndex, v);
-        deltas.set(s.sectionIndex, []);
-      }
-      deltas.get(s.sectionIndex)!.push(`${s.seatOffset}:${SEAT_STATE_HELD}`);
+      const hk = seatKeys.hold(e, s.index);
+      ev.bits.add(s.index);
+      // DEL 뒤 HSET: 있던 칸과 수명을 지우고 새로 쓴 뒤 keepUntil을 건다
+      ev.expireAt.delete(hk);
+      ev.holds.set(s.index, { holdId: i.holdId, owner: i.accountId, psid: i.purchaseSessionId, fence: grant.fence, heldAt: now, exp: grant.exp, kind: 'FAN', ext: '0', pin: '1', lim: i.limit });
+      ev.expireAt.set(hk, i.keepUntilMs);
     }
-    const seatEpoch = String(cur.epoch);
-    for (const s of empty) {
-      ev.stream.push({
-        type: 'HELD',
-        seatIdx: String(s.index),
-        seatId: s.seatId,
-        tierId: s.tierId,
-        sectionId: s.sectionId,
-        holdId: i.holdId,
-        holdKind: 'FAN',
-        purchaseSessionId: i.purchaseSessionId,
-        accountId: i.accountId,
-        fencingToken: tok,
-        sectionVersion: String(version.get(s.sectionIndex)),
-        seatEpoch,
-        occurredAtMs: String(now),
-        expiresAtMs: String(exp),
-        // 1인 한도(Lua의 HELD 칸 holdLimit = Hash lim, W9-fix2 HOT-252)
-        holdLimit: String(i.limit),
-      });
-    }
-    for (const [sec, list] of deltas) {
-      ev.published.push({ channel: seatKeys.section(e, String(sec)), message: `1 ${seatEpoch} ${sec} ${version.get(sec)} ${now} ${list.join(' ')}` });
-    }
+    markPinned(e, ev, mine, i.seats);
+    ev.quota.set(i.accountId, held + empty.length);
+    announceFanHold(e, ev, i, empty, grant);
     // expiry는 빼기만 하므로 늘리지 않는다(Lua와 같다)
-    for (const key of [seatKeys.bitmap(e), quotaKey, seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e)]) extend(key);
-    return { kind: 'OK', gen, regrabbed: k, fencingToken: token };
+    extendKeys(ev, [seatKeys.bitmap(e), seatKeys.quota(e, i.accountId), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e)], i.keepUntilMs);
+    return { kind: 'OK', gen, regrabbed: empty.length, fencingToken: token };
   }
 
   /** 결제 실패 복귀(GAT-135, pin-lua.ts RESTORE_PRIORITY_LUA의 쌍둥이). 그 권리의 PRIORITY 보류에서 주문 표시만 지운다 */
@@ -935,7 +725,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // 세대 키(읽기만. 망가진 세대 칸은 오류). 세대 확인은 쓰기 전 지킴을 모두 지난 뒤의 첫 쓰기다(ADR-0210, 리뷰 고침 결함 1)
     const ep = this.#readEpoch(e, ev);
     if (!ep) return { kind: 'NOT_READY' };
-    if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
+    assertKeepAhead(i.keepUntilMs, now);
 
     // 이미 한 번 푼 홀드(실패 표시가 남아 있다)면 답을 잃고 다시 부른 것이라, 그 뒤 같은 홀드에 다시 더한 좌석을 풀지 않는다(Lua와 같다)
     const again = (ev.failed.get(i.holdId) ?? 0) > now;
@@ -955,51 +745,18 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       markFailed();
       return { kind: 'OK', released: 0 };
     }
-    const quotaKey = seatKeys.quota(e, i.accountId);
-    const quota = ev.quota.get(i.accountId);
-    if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
-    for (const { seat } of freed) {
-      const v = ev.secver.get(seat.sectionIndex);
-      if (v !== undefined && !isStandardInt(String(v))) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.secver(e)}`);
-    }
+    checkedQuota(e, ev, i.accountId);
+    assertSecvers(e, ev, freed.map(({ seat }) => seat));
 
     // 첫 쓰기: 세대 확인(아래 RELEASED·델타는 이 세대를 싣는다), 그다음 쓰기
-    const cur = this.#ensureEpoch(ep, sec);
+    const { epoch } = this.#ensureEpoch(ep, sec);
     markFailed();
-    for (const { seat } of freed) {
-      ev.bits.delete(seat.index);
-      ev.holds.delete(seat.index);
-      ev.expireAt.delete(seatKeys.hold(e, seat.index));
-      ev.expiry.delete(seat.index);
-    }
-    if (ev.expiry.size === 0) ev.expireAt.delete(seatKeys.expiry(e));
-    const list = i.purchaseSessionId ? ev.sessionHolds.get(i.purchaseSessionId) : undefined;
-    const listed = list?.ended ? undefined : list?.holds.get(i.holdId);
-    if (list && listed) {
-      const gone = new Set(freed.map(({ seat }) => seat.seatId));
-      const kept = listed.filter((id) => !gone.has(id));
-      if (kept.length === 0) list.holds.delete(i.holdId);
-      else list.holds.set(i.holdId, kept);
-    }
-    const left = (quota === undefined ? 0 : Number(quota)) - k;
-    if (left <= 0) {
-      ev.quota.delete(i.accountId);
-      ev.expireAt.delete(quotaKey);
-    } else {
-      ev.quota.set(i.accountId, left);
-    }
-    const version = new Map<number, number>();
-    const deltas = new Map<number, string[]>();
-    for (const { seat } of freed) {
-      if (!version.has(seat.sectionIndex)) {
-        const v = Number(ev.secver.get(seat.sectionIndex) ?? 0) + 1;
-        ev.secver.set(seat.sectionIndex, v);
-        version.set(seat.sectionIndex, v);
-        deltas.set(seat.sectionIndex, []);
-      }
-      deltas.get(seat.sectionIndex)!.push(`${seat.seatOffset}:${SEAT_STATE_AVAILABLE}`);
-    }
-    const seatEpoch = String(cur.epoch);
+    for (const { seat } of freed) freeSeat(e, ev, seat.index);
+    dropEmptyExpiry(e, ev);
+    if (i.purchaseSessionId) unlistSeats(ev, i.purchaseSessionId, i.holdId, new Set(freed.map(({ seat }) => seat.seatId)));
+    lowerQuota(e, ev, i.accountId, k);
+    const changes: SectionChanges = new Map();
+    for (const { seat } of freed) addSectionDelta(ev, changes, seat, SEAT_STATE_AVAILABLE);
     for (const { seat, hash: h } of freed) {
       ev.stream.push({
         type: 'RELEASED',
@@ -1012,19 +769,14 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
         purchaseSessionId: h.psid ?? '',
         accountId: h.owner,
         fencingToken: h.fence ?? '',
-        sectionVersion: String(version.get(seat.sectionIndex)),
-        seatEpoch,
+        sectionVersion: String(changes.get(seat.sectionIndex)!.version),
+        seatEpoch: String(epoch),
         occurredAtMs: String(now),
         expiresAtMs: h.exp === undefined ? '' : String(h.exp),
       });
     }
-    for (const [sec, list] of deltas) {
-      ev.published.push({ channel: seatKeys.section(e, String(sec)), message: `1 ${seatEpoch} ${sec} ${version.get(sec)} ${now} ${list.join(' ')}` });
-    }
-    for (const key of [seatKeys.stream(e), seatKeys.secver(e)]) {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    }
+    publishSections(e, ev, changes, epoch, now);
+    extendKeys(ev, [seatKeys.stream(e), seatKeys.secver(e)], i.keepUntilMs);
     return { kind: 'OK', released: k };
   }
 
@@ -1068,7 +820,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (ev.epoch) return { result: 'READY', gen: ev.epoch.gen ?? INITIAL_SEAT_GEN };
     if (ev.rebuildGen !== undefined && ev.rebuildGen > gen) return { result: 'STALE' };
     const now = this.clock.now();
-    if (!(keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${keepUntilMs} now ${now}`);
+    assertKeepAhead(keepUntilMs, now);
     ev.bits.clear();
     ev.seatCount = undefined;
     ev.expiry.clear();
@@ -1092,7 +844,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const stop = this.#fenced(ev, gen);
     if (stop) return stop;
     const now = this.clock.now();
-    if (!(keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${keepUntilMs} now ${now}`);
+    assertKeepAhead(keepUntilMs, now);
     for (const s of seats) {
       const i = s.seat.index;
       ev.bits.add(i);
@@ -1109,12 +861,8 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       if (s.mode === 'HELD') ev.expiry.set(i, s.expiresAtMs);
       else ev.expiry.delete(i);
     }
-    const extend = (key: string) => {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < keepUntilMs) ev.expireAt.set(key, keepUntilMs);
-    };
-    extend(seatKeys.bitmap(e));
-    if (ev.expiry.size > 0) extend(seatKeys.expiry(e));
+    extendKeys(ev, [seatKeys.bitmap(e)], keepUntilMs);
+    if (ev.expiry.size > 0) extendKeys(ev, [seatKeys.expiry(e)], keepUntilMs);
     else ev.expireAt.delete(seatKeys.expiry(e));
     return { result: 'OK' };
   }
@@ -1132,7 +880,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const stop = this.#fenced(ev, input.gen);
     if (stop) return stop;
     const now = this.clock.now();
-    if (!(input.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${input.keepUntilMs} now ${now}`);
+    assertKeepAhead(input.keepUntilMs, now);
     if (ev.fence !== undefined && !/^[0-9]+$/.test(ev.fence)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.fence(e)}`);
     for (const [a, n] of input.quotas) {
       ev.quota.set(a, n);
@@ -1141,10 +889,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     for (const h of input.sessionHolds) this.#listHold(e, ev, h, input.keepUntilMs);
     const maxToken = input.maxToken ?? 0;
     if (maxToken > 0 && (ev.fence === undefined || Number(ev.fence) < maxToken)) ev.fence = String(maxToken);
-    if (ev.fence !== undefined) {
-      const cur = ev.expireAt.get(seatKeys.fence(e));
-      if (cur === undefined || cur < input.keepUntilMs) ev.expireAt.set(seatKeys.fence(e), input.keepUntilMs);
-    }
+    if (ev.fence !== undefined) extendKeys(ev, [seatKeys.fence(e)], input.keepUntilMs);
     // node는 끝내기 Lua의 nodeId()처럼 이 저장소의 표지다(판매 열기와 같은 뜻, 파드 이름이 아니다. PRF-168). chk = 표지를 견준 초(ADR-0210)
     ev.epoch = { epoch: Math.floor(now / 1000), node: this.#nodeId, gen: input.gen, chk: Math.floor(now / 1000) };
     ev.expireAt.set(seatKeys.epoch(e), input.keepUntilMs);
@@ -1175,10 +920,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // chk = 표지를 견준 초(판매 열기 Lua와 같다, ADR-0210)
     const sec = Math.floor(this.clock.now() / 1000);
     ev.epoch = { epoch: sec, node: this.#nodeId, gen: INITIAL_SEAT_GEN, chk: sec };
-    for (const key of [seatKeys.bitmap(i.eventId), seatKeys.epoch(i.eventId)]) {
-      const cur = ev.expireAt.get(key);
-      if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-    }
+    extendKeys(ev, [seatKeys.bitmap(i.eventId), seatKeys.epoch(i.eventId)], i.keepUntilMs);
     return { created: true, seatEpoch: ev.epoch.epoch };
   }
 
@@ -1242,7 +984,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const ep = this.#readEpoch(e, ev);
     if (!ep) return { kind: 'NOT_READY' };
     if (i.keepUntilMs <= now) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
-    const kinds = i.seats.map((s): 'r' | 'o' | 's' | 'c' => {
+    const kinds = i.seats.map((s): ExpiryVerdict => {
       const h = ev.holds.get(s.index);
       const inIndex = ev.prio.has(s.index);
       if (!h) return inIndex ? 'o' : 's';
@@ -1251,15 +993,12 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       if (!inIndex || !x || h.holdId !== x.grantId || h.fence !== x.fencingToken || h.owner !== x.owner) return 's';
       return h.exp <= now ? 'r' : 's';
     });
-    const count = (k: 'r' | 'o' | 's' | 'c') => kinds.filter((x) => x === k).length;
-    const released = count('r');
-    const result: ExpirePriorityResult = { kind: 'OK', nowUs: now * 1000, released, skipped: count('s'), orphans: count('o'), corrupt: count('c'), expired: [] };
+    const result: ExpirePriorityResult = { kind: 'OK', nowUs: now * 1000, ...tallyOf(kinds), expired: [] };
     i.seats.forEach((s, k) => {
       if (kinds[k] === 'o') ev.prio.delete(s.index);
     });
-    if (released > 0) {
-      const version = new Map<number, number>();
-      const deltas = new Map<number, string[]>();
+    if (result.released > 0) {
+      const changes: SectionChanges = new Map();
       i.seats.forEach((s, k) => {
         if (kinds[k] !== 'r') return;
         const h = ev.holds.get(s.index)!;
@@ -1267,16 +1006,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
         ev.holds.delete(s.index);
         ev.prio.delete(s.index);
         ev.expireAt.delete(seatKeys.hold(e, s.index));
-        if (s.seat) {
-          const sec = s.seat.sectionIndex;
-          if (!version.has(sec)) {
-            const v = Number(ev.secver.get(sec) ?? 0) + 1;
-            ev.secver.set(sec, v);
-            version.set(sec, v);
-            deltas.set(sec, []);
-          }
-          deltas.get(sec)!.push(`${s.seat.seatOffset}:${SEAT_STATE_AVAILABLE}`);
-        }
+        if (s.seat) addSectionDelta(ev, changes, s.seat, SEAT_STATE_AVAILABLE);
         ev.stream.push({
           type: 'EXPIRED',
           seatIdx: String(s.index),
@@ -1289,21 +1019,15 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
           purchaseSessionId: '',
           accountId: h.owner,
           fencingToken: h.fence,
-          sectionVersion: s.seat ? String(version.get(s.seat.sectionIndex)) : '',
+          sectionVersion: s.seat ? String(changes.get(s.seat.sectionIndex)!.version) : '',
           seatEpoch: String(ep.epoch),
           occurredAtMs: String(now),
           expiresAtMs: String(h.exp),
         });
         result.expired.push({ index: s.index, grantId: h.priorityGrantId ?? h.holdId });
       });
-      const seatEpoch = String(ep.epoch);
-      for (const [sec, list] of deltas) {
-        ev.published.push({ channel: seatKeys.section(e, String(sec)), message: `1 ${seatEpoch} ${sec} ${version.get(sec)} ${now} ${list.join(' ')}` });
-      }
-      for (const key of [seatKeys.stream(e), seatKeys.secver(e), seatKeys.prio(e)]) {
-        const cur = ev.expireAt.get(key);
-        if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-      }
+      publishSections(e, ev, changes, ep.epoch, now);
+      extendKeys(ev, [seatKeys.stream(e), seatKeys.secver(e), seatKeys.prio(e)], i.keepUntilMs);
     }
     this.#ensureEpoch(ep, Math.floor(now / 1000));
     return result;
@@ -1324,117 +1048,48 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (!ep) return { kind: 'NOT_READY' };
 
     // 3a 묶음 전체 오류(지난 keepUntil)
-    if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
+    assertKeepAhead(i.keepUntilMs, now);
     // 첫 쓰기: 세대 확인(장애 조치 뒤면 그 자리에서 올린다, ADR-0210. 3b·4는 오류로 끝나지 않는다)
-    const cur = this.#ensureEpoch(ep, Math.floor(now / 1000));
-    // 3b 계정·구역 몫의 망가짐
-    const badAccount = new Set<string>();
-    for (const s of i.seats) {
-      const a = s.expected?.owner;
-      if (a === undefined || badAccount.has(a)) continue;
-      const q = ev.quota.get(a);
-      if (q !== undefined && !isStandardInt(String(q))) badAccount.add(a);
-    }
-    const badSection = new Set<number>();
-    for (const s of i.seats) {
-      if (!s.seat) continue;
-      const v = ev.secver.get(s.seat.sectionIndex);
-      if (v !== undefined && !isStandardInt(String(v))) badSection.add(s.seat.sectionIndex);
-    }
-
-    // 3b 좌석 몫과 4 펜싱 확인(아직 쓰지 않는다): r 푼다, o 고아, s 건너뜀, c 망가짐
-    const kinds = i.seats.map((s): 'r' | 'o' | 's' | 'c' => {
-      const h = ev.holds.get(s.index) as Partial<MemoryHoldHash> | undefined;
-      const inIndex = ev.expiry.has(s.index);
-      if (!h) return inIndex ? 'o' : 's';
-      if ((s.expected && badAccount.has(s.expected.owner)) || (s.seat && badSection.has(s.seat.sectionIndex))) return 'c';
-      if (h.holdId === undefined || h.owner === undefined || h.fence === undefined || h.exp === undefined || !DIGITS.test(String(h.exp)) || !isExpirableFence(String(h.fence))) return 'c';
-      const x = s.expected;
-      if (!inIndex || !x || h.holdId !== x.holdId || h.fence !== x.fencingToken || h.owner !== x.owner) return 's';
-      return h.exp <= now ? 'r' : 's';
-    });
-    const count = (k: 'r' | 'o' | 's' | 'c') => kinds.filter((x) => x === k).length;
-    const released = count('r');
-    const result: ExpireResult = { kind: 'OK', nowUs: now * 1000, released, skipped: count('s'), orphans: count('o'), corrupt: count('c'), expired: [] };
+    const { epoch } = this.#ensureEpoch(ep, Math.floor(now / 1000));
+    // 3b 계정·구역 몫의 망가짐, 좌석 몫과 4 펜싱 확인(아직 쓰지 않는다)
+    const damaged = damagedCountersOf(ev, i.seats);
+    const kinds = i.seats.map((s) => expiryVerdictOf(ev, s, damaged, now));
+    const result: ExpireResult = { kind: 'OK', nowUs: now * 1000, ...tallyOf(kinds), expired: [] };
 
     // 5 쓰기
-    const expiryKey = seatKeys.expiry(e);
     i.seats.forEach((s, k) => {
       if (kinds[k] === 'o') ev.expiry.delete(s.index);
     });
-    if (released > 0) {
-      const freed = new Map<string, number[]>();
-      const hashes = new Map<number, MemoryHoldHash>();
-      i.seats.forEach((s, k) => {
-        if (kinds[k] !== 'r') return;
-        const h = ev.holds.get(s.index)!;
-        hashes.set(s.index, h);
-        ev.bits.delete(s.index);
-        ev.holds.delete(s.index);
-        ev.expireAt.delete(seatKeys.hold(e, s.index));
-        ev.expiry.delete(s.index);
-        freed.set(h.owner, [...(freed.get(h.owner) ?? []), s.index]);
-      });
-      for (const [a, indexes] of freed) {
-        const left = (ev.quota.get(a) ?? 0) - indexes.length;
-        if (left <= 0) {
-          ev.quota.delete(a);
-          ev.expireAt.delete(seatKeys.quota(e, a));
-        } else {
-          ev.quota.set(a, left);
-        }
-        const rel = ev.rel.get(a) ?? new Map<number, number>();
-        for (const [index, at] of rel) if (at <= now) rel.delete(index);
-        for (const index of indexes) rel.set(index, now + REHOLD_WAIT_MS);
-        ev.rel.set(a, rel);
-        ev.expireAt.set(seatKeys.rel(e, a), now + REHOLD_WAIT_MS);
-      }
-      // 바뀐 구역마다 일련번호 +1(푼 좌석 차례로 처음 나온 차례). 좌석맵 판에 없는 색인(seat 없음)은 구역이 없다
-      const version = new Map<number, number>();
-      const deltas = new Map<number, string[]>();
-      i.seats.forEach((s, k) => {
-        if (kinds[k] !== 'r' || !s.seat) return;
-        const sec = s.seat.sectionIndex;
-        if (!version.has(sec)) {
-          const v = Number(ev.secver.get(sec) ?? 0) + 1;
-          ev.secver.set(sec, v);
-          version.set(sec, v);
-          deltas.set(sec, []);
-        }
-        deltas.get(sec)!.push(`${s.seat.seatOffset}:${SEAT_STATE_AVAILABLE}`);
-      });
-      const seatEpoch = String(cur.epoch);
-      i.seats.forEach((s, k) => {
-        if (kinds[k] !== 'r') return;
-        const h = hashes.get(s.index)!;
+    const freed = i.seats.filter((_, k) => kinds[k] === 'r').map((s) => ({ ...s, hash: ev.holds.get(s.index)! }));
+    if (freed.length > 0) {
+      for (const s of freed) freeSeat(e, ev, s.index);
+      returnExpiredToOwners(e, ev, freed, now);
+      // 좌석맵 판에 없는 색인(seat 없음)은 구역이 없다
+      const changes: SectionChanges = new Map();
+      for (const s of freed) if (s.seat) addSectionDelta(ev, changes, s.seat, SEAT_STATE_AVAILABLE);
+      for (const { index, seat, hash: h } of freed) {
         ev.stream.push({
           type: 'EXPIRED',
-          seatIdx: String(s.index),
-          seatId: s.seat?.seatId ?? '',
-          tierId: s.seat?.tierId ?? '',
-          sectionId: s.seat?.sectionId ?? '',
+          seatIdx: String(index),
+          seatId: seat?.seatId ?? '',
+          tierId: seat?.tierId ?? '',
+          sectionId: seat?.sectionId ?? '',
           holdId: h.holdId,
           holdKind: h.kind ?? '',
           purchaseSessionId: h.psid ?? '',
           accountId: h.owner,
           fencingToken: h.fence,
-          sectionVersion: s.seat ? String(version.get(s.seat.sectionIndex)) : '',
-          seatEpoch,
+          sectionVersion: seat ? String(changes.get(seat.sectionIndex)!.version) : '',
+          seatEpoch: String(epoch),
           occurredAtMs: String(now),
           expiresAtMs: String(h.exp),
         });
-        result.expired.push({ index: s.index, fencingToken: Number(h.fence) });
-      });
-      for (const [sec, list] of deltas) {
-        ev.published.push({ channel: seatKeys.section(e, String(sec)), message: `1 ${seatEpoch} ${sec} ${version.get(sec)} ${now} ${list.join(' ')}` });
+        result.expired.push({ index, fencingToken: Number(h.fence) });
       }
-      for (const key of [seatKeys.stream(e), seatKeys.secver(e)]) {
-        const cur = ev.expireAt.get(key);
-        if (cur === undefined || cur < i.keepUntilMs) ev.expireAt.set(key, i.keepUntilMs);
-      }
+      publishSections(e, ev, changes, epoch, now);
+      extendKeys(ev, [seatKeys.stream(e), seatKeys.secver(e)], i.keepUntilMs);
     }
-    // Valkey는 빈 정렬 집합을 지운다(그 키의 수명도 함께 사라진다)
-    if (ev.expiry.size === 0) ev.expireAt.delete(expiryKey);
+    dropEmptyExpiry(e, ev);
     return result;
   }
 }
@@ -1444,3 +1099,244 @@ const STOP_FIELDS = ['paused', 'allPaused', 'suspended'] as const;
 
 /** fence·exp 값의 모양(Lua의 ^%d+$). 보유 수·secver 칸은 표준 10진 정수(isStandardInt), 만료가 보는 fence는 isExpirableFence다 */
 const DIGITS = /^\d+$/;
+
+// ---- Lua 조각의 쌍둥이(여러 메서드가 같은 규칙으로 쓴다. 회차 키 묶음 ev만 읽고 쓴다) ----
+
+/** 판매 정지 사본이 정지인가 */
+const isSaleStopped = (ev: MemorySeatEvent): boolean => STOP_FIELDS.some((f) => ev.ctl.get(f) === '1');
+
+/** 쓰기 전 지킴: 키 만료 시각이 지금보다 뒤여야 한다 */
+function assertKeepAhead(keepUntilMs: number, now: number): void {
+  if (!(keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${keepUntilMs} now ${now}`);
+}
+
+/** 셈 칸(보유 수·구역 일련번호)이 INCRBY·HINCRBY가 받지 못하는 값인가. 없는 칸은 0으로 보므로 망가진 것이 아니다 */
+const isDamagedCounter = (v: number | undefined): boolean => v !== undefined && !isStandardInt(String(v));
+
+/** 쓰기 전 지킴: 계정의 보유 수. 없으면 0이고, 시험이 글로 넣은 값('5' 같은)이 글 이어 붙이기가 되지 않게 수로 바꿔 준다 */
+function checkedQuota(e: string, ev: MemorySeatEvent, accountId: string): number {
+  const quota = ev.quota.get(accountId);
+  if (isDamagedCounter(quota)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.quota(e, accountId)}`);
+  return Number(quota ?? 0);
+}
+
+/** 쓰기 전 지킴: 펜싱 카운터가 10진 정수 글인가 */
+function assertFence(e: string, ev: MemorySeatEvent): void {
+  if (ev.fence !== undefined && !DIGITS.test(ev.fence)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.fence(e)}`);
+}
+
+/** 쓰기 전 지킴: 바뀔 구역의 secver 칸 값(PRF-130 리뷰 낮음 3, HINCRBY가 받는 표준 10진 정수, A1). 바뀌지 않을 구역은 보지 않는다 */
+function assertSecvers(e: string, ev: MemorySeatEvent, seats: readonly SeatRef[]): void {
+  if (seats.some((s) => isDamagedCounter(ev.secver.get(s.sectionIndex)))) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.secver(e)}`);
+}
+
+/** 다음 펜싱 토큰(앞 토큰 + 1과 저장소 시각 µs 가운데 큰 쪽). 안전한 정수를 넘으면 쓰지 않고 던진다(Lua의 PEAKET_FENCE_OVERFLOW, 세대 확인보다 앞) */
+function nextFenceToken(ev: MemorySeatEvent, now: number): number {
+  const token = Math.max(Number(ev.fence ?? '0') + 1, now * 1000);
+  if (!Number.isSafeInteger(token)) throw new Error(`PEAKET_FENCE_OVERFLOW 펜싱 토큰이 안전한 정수를 넘는다(fence ${ev.fence})`);
+  return token;
+}
+
+/** 키 수명을 keepUntilMs로 늘린다(더 늦은 쪽만. 이미 더 늦으면 그대로) */
+function extendKeys(ev: MemorySeatEvent, keys: readonly string[], keepUntilMs: number): void {
+  for (const key of keys) {
+    const at = ev.expireAt.get(key);
+    if (at === undefined || at < keepUntilMs) ev.expireAt.set(key, keepUntilMs);
+  }
+}
+
+/** 바뀐 구역: 구역 색인 → 새 일련번호와 델타 조각 '{거리}:{상태}'(처음 나온 차례) */
+type SectionChanges = Map<number, { readonly version: number; readonly deltas: string[] }>;
+
+/** 바뀐 좌석 하나를 구역 델타에 더한다. 구역이 처음 나올 때만 일련번호를 1 올린다 */
+function addSectionDelta(ev: MemorySeatEvent, changes: SectionChanges, seat: Pick<SeatRef, 'sectionIndex' | 'seatOffset'>, state: number): void {
+  let change = changes.get(seat.sectionIndex);
+  if (!change) {
+    change = { version: Number(ev.secver.get(seat.sectionIndex) ?? 0) + 1, deltas: [] };
+    ev.secver.set(seat.sectionIndex, change.version);
+    changes.set(seat.sectionIndex, change);
+  }
+  change.deltas.push(`${seat.seatOffset}:${state}`);
+}
+
+/** 바뀐 구역마다 샤드 Pub/Sub 한 건 */
+function publishSections(e: string, ev: MemorySeatEvent, changes: SectionChanges, epoch: number, now: number): void {
+  for (const [sec, { version, deltas }] of changes) {
+    ev.published.push({ channel: seatKeys.section(e, String(sec)), message: `1 ${epoch} ${sec} ${version} ${now} ${deltas.join(' ')}` });
+  }
+}
+
+/** 이번에 잡는 팬 홀드가 받은 토큰·시각·세대 */
+interface FanGrant {
+  /** 펜싱 토큰(10진 글) */
+  readonly fence: string;
+  readonly heldAt: number;
+  readonly exp: number;
+  readonly epoch: number;
+}
+
+/** 팬 홀드의 주인 칸(직접 선택·자동 배정·묶기 입력이 함께 가진 것) */
+type FanHolder = Pick<HoldInput, 'holdId' | 'accountId' | 'purchaseSessionId' | 'limit'>;
+
+/** 멱등 기록의 처음 응답 글(MemoryIdemRecord.resp, 읽는 쪽은 firstResponseOf) */
+const firstResponseText = (holdId: string, g: FanGrant): string => `${holdId}:${g.heldAt}:${g.exp}:${g.fence}`;
+
+/** 직접 선택·자동 배정이 고른 좌석을 잡는다: 펜싱 카운터, 비트, 홀드 Hash, 만료 인덱스 */
+function takeFanSeats(e: string, ev: MemorySeatEvent, i: FanHolder & { keepUntilMs: number }, seats: readonly SeatRef[], g: FanGrant): void {
+  ev.fence = g.fence;
+  for (const s of seats) {
+    const hk = seatKeys.hold(e, s.index);
+    ev.bits.add(s.index);
+    // DEL 뒤 HSET: 있던 칸과 수명을 지운다
+    ev.expireAt.delete(hk);
+    ev.holds.set(s.index, { holdId: i.holdId, owner: i.accountId, psid: i.purchaseSessionId, fence: g.fence, heldAt: g.heldAt, exp: g.exp, kind: 'FAN', ext: '0', lim: i.limit });
+    ev.expiry.set(s.index, g.exp);
+    extendKeys(ev, [hk], i.keepUntilMs);
+  }
+}
+
+/** 새로 잡은 팬 홀드를 알린다: 바뀐 구역마다 일련번호 +1(처음 나온 차례) → 좌석마다 HELD → 구역마다 델타 */
+function announceFanHold(e: string, ev: MemorySeatEvent, i: FanHolder, seats: readonly SeatRef[], g: FanGrant): void {
+  const changes: SectionChanges = new Map();
+  for (const s of seats) addSectionDelta(ev, changes, s, SEAT_STATE_HELD);
+  for (const s of seats) {
+    ev.stream.push({
+      type: 'HELD',
+      seatIdx: String(s.index),
+      seatId: s.seatId,
+      tierId: s.tierId,
+      sectionId: s.sectionId,
+      holdId: i.holdId,
+      holdKind: 'FAN',
+      purchaseSessionId: i.purchaseSessionId,
+      accountId: i.accountId,
+      fencingToken: g.fence,
+      sectionVersion: String(changes.get(s.sectionIndex)!.version),
+      seatEpoch: String(g.epoch),
+      occurredAtMs: String(g.heldAt),
+      expiresAtMs: String(g.exp),
+      // 1인 한도(Lua의 HELD 칸 holdLimit = Hash lim, W9-fix2 HOT-252)
+      holdLimit: String(i.limit),
+    });
+  }
+  publishSections(e, ev, changes, g.epoch, g.heldAt);
+}
+
+/** 자동 배정 재생: 멱등 기록에 좌석·배정 결과가 있어야 한다 */
+function autoReplayOf(replayed: NonNullable<ReplayResult>): AutoHoldResult {
+  if (replayed.kind === 'IDEM_REUSED') return replayed;
+  const { holdId, heldAtMs, expiresAtMs, fencingToken, seatIndexes, assignResult } = replayed;
+  // 자동 배정 지문은 직접 선택 지문과 같을 수 없다(입력이 다르다). 좌석이 없는 옛 기록은 망가진 기록으로 본다
+  if (seatIndexes === undefined || assignResult === undefined) throw new Error('자동 배정 멱등 기록에 좌석·배정 결과가 없다');
+  return { kind: 'IDEM_REPLAY', holdId, heldAtMs, expiresAtMs, fencingToken, seatIndexes, assignResult };
+}
+
+/** 앞에서부터 처음 맞는 후보 묶음. position은 페이지 안 차례(1부터)다. 분리 묶음은 빈 좌석을 앞에서부터 count석, 연석 묶음은 모두 비어야 한다 */
+function pickGroup(groups: AutoHoldInput['groups'], count: number, free: (s: SeatRef) => boolean): { seats: readonly SeatRef[]; assignResult: AutoAssignResult; position: number } | undefined {
+  for (const [g, { split, seats, assignResult }] of groups.entries()) {
+    const position = g + 1;
+    if (!split) {
+      if (seats.every(free)) return { seats, assignResult, position };
+      continue;
+    }
+    const picked = seats.filter(free).slice(0, count);
+    if (picked.length === count) return { seats: picked, assignResult, position };
+  }
+  return undefined;
+}
+
+/** 빈 만료 인덱스는 Valkey가 키째 지운다(그 키의 수명도 함께 사라진다) */
+function dropEmptyExpiry(e: string, ev: MemorySeatEvent): void {
+  if (ev.expiry.size === 0) ev.expireAt.delete(seatKeys.expiry(e));
+}
+
+/** 묶기: 내 홀드에는 pin 칸만 더하고(exp·토큰은 그대로), 결제 중에는 만료 반복이 풀지 않게 모든 좌석을 prio와 만료 인덱스에서 뺀다 */
+function markPinned(e: string, ev: MemorySeatEvent, mine: readonly MemoryHoldHash[], seats: readonly SeatRef[]): void {
+  for (const h of mine) h.pin = '1';
+  for (const s of seats) ev.prio.delete(s.index);
+  for (const s of seats) ev.expiry.delete(s.index);
+  dropEmptyExpiry(e, ev);
+}
+
+/** 좌석 하나를 푼다: 비트·홀드 Hash(수명까지)·만료 인덱스 */
+function freeSeat(e: string, ev: MemorySeatEvent, index: number): void {
+  ev.bits.delete(index);
+  ev.holds.delete(index);
+  ev.expireAt.delete(seatKeys.hold(e, index));
+  ev.expiry.delete(index);
+}
+
+/** 보유 수를 by만큼 줄인다. 0 이하가 되면 키와 그 수명을 지운다 */
+function lowerQuota(e: string, ev: MemorySeatEvent, accountId: string, by: number): void {
+  const left = Number(ev.quota.get(accountId) ?? 0) - by;
+  if (left > 0) {
+    ev.quota.set(accountId, left);
+    return;
+  }
+  ev.quota.delete(accountId);
+  ev.expireAt.delete(seatKeys.quota(e, accountId));
+}
+
+/** 푼 좌석을 구매 세션의 홀드 좌석 목록에서 뺀다. 닫힌 목록(끝 표시)은 그대로 둔다 */
+function unlistSeats(ev: MemorySeatEvent, purchaseSessionId: string, holdId: string, gone: ReadonlySet<string>): void {
+  const list = ev.sessionHolds.get(purchaseSessionId);
+  if (!list || list.ended) return;
+  const listed = list.holds.get(holdId);
+  if (!listed) return;
+  const kept = listed.filter((id) => !gone.has(id));
+  if (kept.length === 0) list.holds.delete(holdId);
+  else list.holds.set(holdId, kept);
+}
+
+/** 만료 후보 좌석의 판정: r 푼다, o 고아(인덱스에만 있다), s 건너뜀, c 망가짐 */
+type ExpiryVerdict = 'r' | 'o' | 's' | 'c';
+
+function tallyOf(kinds: readonly ExpiryVerdict[]): { released: number; skipped: number; orphans: number; corrupt: number } {
+  const count = (k: ExpiryVerdict) => kinds.filter((x) => x === k).length;
+  return { released: count('r'), skipped: count('s'), orphans: count('o'), corrupt: count('c') };
+}
+
+type ExpireSeat = ExpireInput['seats'][number];
+
+/** 셈 칸이 망가진 계정과 구역 색인 */
+interface DamagedCounters {
+  readonly accounts: ReadonlySet<string>;
+  readonly sections: ReadonlySet<number>;
+}
+
+function damagedCountersOf(ev: MemorySeatEvent, seats: readonly ExpireSeat[]): DamagedCounters {
+  const accounts = new Set<string>();
+  const sections = new Set<number>();
+  for (const { expected, seat } of seats) {
+    if (expected && isDamagedCounter(ev.quota.get(expected.owner))) accounts.add(expected.owner);
+    if (seat && isDamagedCounter(ev.secver.get(seat.sectionIndex))) sections.add(seat.sectionIndex);
+  }
+  return { accounts, sections };
+}
+
+/** 만료 한 좌석의 판정(쓰지 않는다): 홀드가 없으면 고아·건너뜀, 망가졌으면 c, 읽었을 때와 다른 홀드(펜싱)·아직 남은 홀드는 건너뛴다 */
+function expiryVerdictOf(ev: MemorySeatEvent, s: ExpireSeat, damaged: DamagedCounters, now: number): ExpiryVerdict {
+  const h = ev.holds.get(s.index) as Partial<MemoryHoldHash> | undefined;
+  const inIndex = ev.expiry.has(s.index);
+  if (!h) return inIndex ? 'o' : 's';
+  const x = s.expected;
+  if ((x && damaged.accounts.has(x.owner)) || (s.seat && damaged.sections.has(s.seat.sectionIndex))) return 'c';
+  if (h.holdId === undefined || h.owner === undefined || h.fence === undefined || h.exp === undefined || !DIGITS.test(String(h.exp)) || !isExpirableFence(String(h.fence))) return 'c';
+  const sameHold = x && h.holdId === x.holdId && h.fence === x.fencingToken && h.owner === x.owner;
+  if (!inIndex || !sameHold) return 's';
+  return h.exp <= now ? 'r' : 's';
+}
+
+/** 만료로 푼 좌석을 계정마다 정산한다: 보유 수를 줄이고, 방금 놓은 좌석으로 적는다(지난 것은 지운다) */
+function returnExpiredToOwners(e: string, ev: MemorySeatEvent, freed: readonly { index: number; hash: MemoryHoldHash }[], now: number): void {
+  const byOwner = new Map<string, number[]>();
+  for (const { index, hash } of freed) byOwner.set(hash.owner, [...(byOwner.get(hash.owner) ?? []), index]);
+  for (const [owner, indexes] of byOwner) {
+    lowerQuota(e, ev, owner, indexes.length);
+    const rel = ev.rel.get(owner) ?? new Map<number, number>();
+    for (const [index, at] of rel) if (at <= now) rel.delete(index);
+    for (const index of indexes) rel.set(index, now + REHOLD_WAIT_MS);
+    ev.rel.set(owner, rel);
+    ev.expireAt.set(seatKeys.rel(e, owner), now + REHOLD_WAIT_MS);
+  }
+}

@@ -18,23 +18,27 @@ interface Entry {
   value: EventSaleConfigOverlay | null;
 }
 
-const isSafeInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+/** min 이상 max 이하의 안전한 정수 */
+const isIntBetween = (v: unknown, min: number, max = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
+const isNil = (v: unknown): v is null | undefined => v === null || v === undefined;
+/** 선예매 명단 키 목록: 10개까지, 모양이 맞고 겹치지 않는다 */
+const isEligLists = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 10 && v.every((k) => typeof k === 'string' && LIST_KEY.test(k)) && new Set(v).size === v.length;
+const isTitle = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 300;
 
 /** core-svc가 답한 JSON을 EventSaleConfigOverlay로 읽는다. 모양이 틀리면 SaleConfigUnavailable(닫힌 쪽) */
 export function overlayOf(raw: unknown): EventSaleConfigOverlay {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new SaleConfigUnavailable('payload');
   const o = raw as Record<string, unknown>;
-  if (!isSafeInt(o.rev) || o.rev < 1) throw new SaleConfigUnavailable('rev');
-  if (!isSafeInt(o.perPersonLimit) || o.perPersonLimit < 1 || o.perPersonLimit > 4) throw new SaleConfigUnavailable('perPersonLimit');
-  if (!isSafeInt(o.saleEndsAtMs) || o.saleEndsAtMs < 0) throw new SaleConfigUnavailable('saleEndsAtMs');
-  if (o.startsAtMs !== undefined && o.startsAtMs !== null && (!isSafeInt(o.startsAtMs) || o.startsAtMs < 0)) throw new SaleConfigUnavailable('startsAtMs');
+  if (!isIntBetween(o.rev, 1)) throw new SaleConfigUnavailable('rev');
+  if (!isIntBetween(o.perPersonLimit, 1, 4)) throw new SaleConfigUnavailable('perPersonLimit');
+  if (!isIntBetween(o.saleEndsAtMs, 0)) throw new SaleConfigUnavailable('saleEndsAtMs');
+  if (!isNil(o.startsAtMs) && !isIntBetween(o.startsAtMs, 0)) throw new SaleConfigUnavailable('startsAtMs');
   if (!Array.isArray(o.salePolicy)) throw new SaleConfigUnavailable('salePolicy');
-  if (!Array.isArray(o.eligLists) || o.eligLists.length > 10 || !o.eligLists.every((k) => typeof k === 'string' && LIST_KEY.test(k))) throw new SaleConfigUnavailable('eligLists');
-  if (new Set(o.eligLists).size !== o.eligLists.length) throw new SaleConfigUnavailable('eligLists');
-  if (o.layoutVersion !== undefined && (!isSafeInt(o.layoutVersion) || o.layoutVersion < 1 || o.layoutVersion > U32_MAX)) throw new SaleConfigUnavailable('layoutVersion');
-  if (o.entryOpensAtMs !== undefined && o.entryOpensAtMs !== null && (!isSafeInt(o.entryOpensAtMs) || o.entryOpensAtMs <= 0)) throw new SaleConfigUnavailable('entryOpensAtMs');
-  if (o.title !== undefined && (typeof o.title !== 'string' || o.title.length === 0 || o.title.length > 300)) throw new SaleConfigUnavailable('title');
-  if (o.startsAtMs !== undefined && (!isSafeInt(o.startsAtMs) || o.startsAtMs <= 0)) throw new SaleConfigUnavailable('startsAtMs');
+  if (!isEligLists(o.eligLists)) throw new SaleConfigUnavailable('eligLists');
+  if (o.layoutVersion !== undefined && !isIntBetween(o.layoutVersion, 1, U32_MAX)) throw new SaleConfigUnavailable('layoutVersion');
+  if (!isNil(o.entryOpensAtMs) && !isIntBetween(o.entryOpensAtMs, 1)) throw new SaleConfigUnavailable('entryOpensAtMs');
+  if (o.title !== undefined && !isTitle(o.title)) throw new SaleConfigUnavailable('title');
+  if (o.startsAtMs !== undefined && !isIntBetween(o.startsAtMs, 1)) throw new SaleConfigUnavailable('startsAtMs');
   if (o.seatAssignment !== undefined && o.seatAssignment !== 'PICK' && o.seatAssignment !== 'AUTO') throw new SaleConfigUnavailable('seatAssignment');
   return {
     rev: o.rev,
@@ -42,7 +46,7 @@ export function overlayOf(raw: unknown): EventSaleConfigOverlay {
     saleEndsAtMs: o.saleEndsAtMs,
     ...(typeof o.startsAtMs === 'number' ? { eventStartsAtMs: o.startsAtMs } : {}),
     salePolicy: o.salePolicy as EventSaleConfigOverlay['salePolicy'],
-    eligLists: o.eligLists as string[],
+    eligLists: o.eligLists,
     ...(o.seatAssignment !== undefined ? { seatAssignment: o.seatAssignment } : {}),
     ...(o.layoutVersion !== undefined ? { layoutVersion: o.layoutVersion } : {}),
     ...(typeof o.entryOpensAtMs === 'number' ? { entryOpensAtMs: o.entryOpensAtMs } : {}),

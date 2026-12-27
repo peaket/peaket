@@ -127,6 +127,71 @@ const heldAtOf = (h: RebuildHold): number => h.heldAtMs ?? h.expiresAtMs - HOLD_
 /** 원장 홀드의 1인 한도 칸: 팬 홀드만(우선 구매 보류는 lim을 쓰지 않는다, HOT-252) */
 const fanLimitOf = (h: RebuildHold): { holdLimit?: number } => (h.kind === 'FAN' ? limitOf(h.holdLimit) : {});
 
+/** '좌석 ID|계정' → 토큰이 가장 큰 원장 홀드 */
+function ledgerBySeatAccount(holds: readonly RebuildHold[]): Map<string, RebuildHold> {
+  const by = new Map<string, RebuildHold>();
+  for (const h of holds) {
+    const k = `${h.seatId}|${h.accountId}`;
+    by.set(k, newer(by.get(k), h));
+  }
+  return by;
+}
+
+function ledgerRowsBySeat(rows: readonly RebuildLedgerRow[]): Map<string, RebuildLedgerRow[]> {
+  const by = new Map<string, RebuildLedgerRow[]>();
+  for (const r of rows) {
+    const list = by.get(r.seatId);
+    if (list === undefined) by.set(r.seatId, [r]);
+    else list.push(r);
+  }
+  return by;
+}
+
+/** 판매 좌석 하나. holdId·psid는 판매 주문 → 원장 행 → 주문 ID 차례로 찾고(K3), 토큰·시각·한도 칸은 원장 행이 있을 때만 싣는다. holdId가 null인 원장 행은 없는 것과 같다 */
+function soldSeatOf(s: RebuildSale, seat: SeatRef, ledger: RebuildHold | undefined, order: RebuildSaleOrder | undefined): RebuildSeat {
+  const known = ledger !== undefined && ledger.holdId !== null ? { holdId: ledger.holdId, row: ledger } : undefined;
+  return {
+    mode: 'SOLD',
+    seat,
+    accountId: s.accountId,
+    holdId: order !== undefined ? order.holdId : (known?.holdId ?? s.orderId),
+    purchaseSessionId: order !== undefined ? order.purchaseSessionId : (known?.row.purchaseSessionId ?? ''),
+    ...(known !== undefined ? { fencingToken: known.row.fencingToken, heldAtMs: heldAtOf(known.row), expiresAtMs: known.row.expiresAtMs, ...fanLimitOf(known.row) } : {}),
+  };
+}
+
+/** 묶인 주문의 좌석 하나(K1): 살아 있는 팬 홀드, 만료 = 지금 + 7분 */
+function pinnedSeatOf(o: RebuildPinnedOrder, seat: SeatRef, row: RebuildLedgerRow, nowMs: number): RebuildSeat {
+  return {
+    mode: 'HELD',
+    seat,
+    accountId: o.accountId,
+    holdId: o.holdId,
+    purchaseSessionId: o.purchaseSessionId,
+    fencingToken: row.fencingToken,
+    heldAtMs: nowMs,
+    expiresAtMs: nowMs + HOLD_TTL_MS,
+    kind: 'FAN',
+    ...limitOf(row.holdLimit),
+  };
+}
+
+/** 원장 홀드에서 되살린 좌석 하나 */
+function heldSeatOf(h: RebuildHold, holdId: string, seat: SeatRef): RebuildSeat {
+  return {
+    mode: 'HELD',
+    seat,
+    accountId: h.accountId,
+    holdId,
+    purchaseSessionId: h.purchaseSessionId ?? '',
+    fencingToken: h.fencingToken,
+    heldAtMs: heldAtOf(h),
+    expiresAtMs: h.expiresAtMs,
+    kind: h.kind,
+    ...fanLimitOf(h),
+  };
+}
+
 /**
  * 판매·원장 홀드를 좌석 Redis에 쓸 좌석으로 맞춘다(명세 rebuild): 판매 좌석이 먼저(판매 좌석의 holdId는 그 좌석·계정의 가장 최근(토큰이 큰) 원장 홀드의 holdId, 없으면 주문 ID),
  * 판매가 없는 좌석에만 원장 홀드(같은 좌석에 여럿이면 토큰이 가장 큰 것), holdId가 없는 원장 홀드와 좌석맵 판에 없는 좌석은 넘긴다(skipped).
@@ -167,11 +232,7 @@ export function planRebuild(
   orders?: RebuildOrderInputs,
 ): { seats: RebuildSeat[]; skipped: number } {
   let skipped = 0;
-  const mineBy = new Map<string, RebuildHold>();
-  for (const h of saleHolds) {
-    const k = `${h.seatId}|${h.accountId}`;
-    mineBy.set(k, newer(mineBy.get(k), h));
-  }
+  const ledgerOf = ledgerBySeatAccount(saleHolds);
   const saleOrderBy = new Map<string, RebuildSaleOrder>();
   for (const o of orders?.saleOrders ?? []) if (!saleOrderBy.has(o.orderId)) saleOrderBy.set(o.orderId, o);
   const sold = new Map<number, RebuildSeat>();
@@ -182,45 +243,13 @@ export function planRebuild(
       continue;
     }
     if (sold.has(seat.index)) continue;
-    const mine = mineBy.get(`${s.seatId}|${s.accountId}`);
-    const ledger = mine !== undefined && mine.holdId !== null ? mine : undefined;
-    const order = saleOrderBy.get(s.orderId);
-    if (order !== undefined) {
-      // K3: holdId·psid는 판매 주문의 것, 토큰·시각 칸은 원장 행이 있을 때만
-      sold.set(seat.index, {
-        mode: 'SOLD',
-        seat,
-        accountId: s.accountId,
-        holdId: order.holdId,
-        purchaseSessionId: order.purchaseSessionId,
-        ...(ledger !== undefined ? { fencingToken: ledger.fencingToken, heldAtMs: heldAtOf(ledger), expiresAtMs: ledger.expiresAtMs, ...fanLimitOf(ledger) } : {}),
-      });
-    } else if (ledger !== undefined && ledger.holdId !== null) {
-      sold.set(seat.index, {
-        mode: 'SOLD',
-        seat,
-        accountId: s.accountId,
-        holdId: ledger.holdId,
-        purchaseSessionId: ledger.purchaseSessionId ?? '',
-        fencingToken: ledger.fencingToken,
-        heldAtMs: heldAtOf(ledger),
-        expiresAtMs: ledger.expiresAtMs,
-        ...fanLimitOf(ledger),
-      });
-    } else {
-      sold.set(seat.index, { mode: 'SOLD', seat, accountId: s.accountId, holdId: s.orderId, purchaseSessionId: '' });
-    }
+    sold.set(seat.index, soldSeatOf(s, seat, ledgerOf.get(`${s.seatId}|${s.accountId}`), saleOrderBy.get(s.orderId)));
   }
 
   // K1: 판매가 없는 좌석의 묶인 주문(원장에 그 holdId의 HELD 행이 있고 더 새 다른 홀드의 행이 없을 때, 살아 있는 홀드, 만료 = 지금 + 7분)
   const pinnedSeats = new Map<number, RebuildSeat>();
   if (orders !== undefined && orders.pinned.length > 0) {
-    const rowsBy = new Map<string, RebuildLedgerRow[]>();
-    for (const r of orders.pinnedLedger) {
-      const list = rowsBy.get(r.seatId);
-      if (list === undefined) rowsBy.set(r.seatId, [r]);
-      else list.push(r);
-    }
+    const rowsBy = ledgerRowsBySeat(orders.pinnedLedger);
     for (const o of orders.pinned) {
       for (const seatId of o.seatIds) {
         const row = pinnedRowOf(rowsBy.get(seatId) ?? [], o.holdId);
@@ -231,18 +260,7 @@ export function planRebuild(
           continue;
         }
         if (sold.has(seat.index) || pinnedSeats.has(seat.index)) continue;
-        pinnedSeats.set(seat.index, {
-          mode: 'HELD',
-          seat,
-          accountId: o.accountId,
-          holdId: o.holdId,
-          purchaseSessionId: o.purchaseSessionId,
-          fencingToken: row.fencingToken,
-          heldAtMs: orders.nowMs,
-          expiresAtMs: orders.nowMs + HOLD_TTL_MS,
-          kind: 'FAN',
-          ...limitOf(row.holdLimit),
-        });
+        pinnedSeats.set(seat.index, pinnedSeatOf(o, seat, row, orders.nowMs));
       }
     }
   }
@@ -265,18 +283,7 @@ export function planRebuild(
       skipped += 1;
       continue;
     }
-    held.push({
-      mode: 'HELD',
-      seat,
-      accountId: h.accountId,
-      holdId: h.holdId,
-      purchaseSessionId: h.purchaseSessionId ?? '',
-      fencingToken: h.fencingToken,
-      heldAtMs: heldAtOf(h),
-      expiresAtMs: h.expiresAtMs,
-      kind: h.kind,
-      ...fanLimitOf(h),
-    });
+    held.push(heldSeatOf(h, h.holdId, seat));
   }
   const seats = [...sold.values(), ...pinnedSeats.values(), ...held].sort((a, b) => a.seat.index - b.seat.index);
   return { seats, skipped };
@@ -348,6 +355,23 @@ export function assertRebuildBegin(eventId: string, gen: number, keepUntilMs: nu
   if (!Number.isSafeInteger(keepUntilMs) || keepUntilMs < 1) throw new RangeError(`keepUntilMs가 양의 정수가 아니다: ${keepUntilMs}`);
 }
 
+/** 좌석 하나의 모양(색인 말고, assertRebuildSeats가 정한 것) */
+function assertRebuildSeat(s: RebuildSeat): void {
+  if (!KEY_PART.test(s.accountId)) throw new RangeError('계정 ID가 키 조각 모양이 아니다');
+  if (typeof s.holdId !== 'string' || s.holdId.length === 0) throw new RangeError('holdId가 비었다');
+  if (typeof s.purchaseSessionId !== 'string') throw new RangeError('구매 세션 ID가 글이 아니다');
+  if (s.mode !== 'HELD' && s.mode !== 'SOLD') throw new RangeError(`좌석 방식이 SOLD·HELD가 아니다: ${String((s as { mode: unknown }).mode)}`);
+  const timed = s.mode === 'HELD' || s.fencingToken !== undefined || s.heldAtMs !== undefined || s.expiresAtMs !== undefined;
+  if (timed) {
+    if (!Number.isSafeInteger(s.fencingToken) || (s.fencingToken as number) < 1) throw new RangeError(`펜싱 토큰이 1 이상의 안전한 정수가 아니다: ${s.fencingToken}`);
+    if (!isNonNegativeInt(s.heldAtMs) || !isNonNegativeInt(s.expiresAtMs)) throw new RangeError('잡은 시각·만료 시각이 0 이상의 정수가 아니다');
+  }
+  if (s.mode === 'HELD' && s.kind !== 'FAN' && s.kind !== 'PRIORITY') throw new RangeError(`홀드 종류가 FAN·PRIORITY가 아니다: ${String(s.kind)}`);
+  if (s.holdLimit !== undefined && (!Number.isSafeInteger(s.holdLimit) || s.holdLimit < 1 || s.holdLimit > REBUILD_HOLD_LIMIT_MAX)) {
+    throw new RangeError(`1인 한도가 1 이상 ${REBUILD_HOLD_LIMIT_MAX} 이하의 정수가 아니다: ${s.holdLimit}`);
+  }
+}
+
 /**
  * 좌석 쓰기(SeatRebuildTarget.writeSeats) 입력의 모양(Redis·메모리 구현이 같이 쓴다, 저장소를 부르기 전).
  * eventId·계정은 KEY_PART, 좌석은 1 ~ REBUILD_BATCH개이고 색인이 겹치지 않는 0 이상의 정수, holdId는 빈 글이 아님,
@@ -365,19 +389,7 @@ export function assertRebuildSeats(eventId: string, seats: readonly RebuildSeat[
   for (const s of seats) {
     if (!isNonNegativeInt(s.seat.index) || seen.has(s.seat.index)) throw new RangeError(`좌석 색인이 0 이상의 정수가 아니거나 겹친다: ${s.seat.index}`);
     seen.add(s.seat.index);
-    if (!KEY_PART.test(s.accountId)) throw new RangeError('계정 ID가 키 조각 모양이 아니다');
-    if (typeof s.holdId !== 'string' || s.holdId.length === 0) throw new RangeError('holdId가 비었다');
-    if (typeof s.purchaseSessionId !== 'string') throw new RangeError('구매 세션 ID가 글이 아니다');
-    if (s.mode !== 'HELD' && s.mode !== 'SOLD') throw new RangeError(`좌석 방식이 SOLD·HELD가 아니다: ${String((s as { mode: unknown }).mode)}`);
-    const timed = s.mode === 'HELD' || s.fencingToken !== undefined || s.heldAtMs !== undefined || s.expiresAtMs !== undefined;
-    if (timed) {
-      if (!Number.isSafeInteger(s.fencingToken) || (s.fencingToken as number) < 1) throw new RangeError(`펜싱 토큰이 1 이상의 안전한 정수가 아니다: ${s.fencingToken}`);
-      if (!isNonNegativeInt(s.heldAtMs) || !isNonNegativeInt(s.expiresAtMs)) throw new RangeError('잡은 시각·만료 시각이 0 이상의 정수가 아니다');
-    }
-    if (s.mode === 'HELD' && s.kind !== 'FAN' && s.kind !== 'PRIORITY') throw new RangeError(`홀드 종류가 FAN·PRIORITY가 아니다: ${String(s.kind)}`);
-    if (s.holdLimit !== undefined && (!Number.isSafeInteger(s.holdLimit) || s.holdLimit < 1 || s.holdLimit > REBUILD_HOLD_LIMIT_MAX)) {
-      throw new RangeError(`1인 한도가 1 이상 ${REBUILD_HOLD_LIMIT_MAX} 이하의 정수가 아니다: ${s.holdLimit}`);
-    }
+    assertRebuildSeat(s);
   }
 }
 
