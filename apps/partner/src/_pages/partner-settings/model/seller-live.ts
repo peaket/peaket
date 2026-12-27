@@ -149,6 +149,12 @@ export interface SellerChangeDraft {
 /** 근거 서류 참조의 서버 한도(openapi SellerChangeRequest.evidenceRef, core 500자) */
 export const SELLER_EVIDENCE_MAX = 500;
 
+/** 변경 요청을 마친 뒤 화면에 남는 글 */
+export interface SellerLiveMessage {
+  kind: 'success' | 'error';
+  text: string;
+}
+
 /** 보내기 전 화면 검사. 서버의 422(형식·같은 값)는 그대로 두고, 빈 값만 먼저 막는다 */
 export function sellerChangeDraftError(draft: SellerChangeDraft): string | null {
   const picked = SELLER_PROFILE_FIELDS.filter(({ field }) => draft.values[field] !== undefined);

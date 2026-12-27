@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const live = readFileSync(new URL('./ui/live/SellerLive.tsx', import.meta.url), 'utf8');
+const live = ['./ui/live/SellerLive.tsx', './ui/live/SellerChangeDialog.tsx', './model/use-seller-change.ts'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const view = readFileSync(new URL('./ui/seller-live-view.ts', import.meta.url), 'utf8');
 const model = readFileSync(new URL('./model/seller-live.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('./ui/SellerPage.tsx', import.meta.url), 'utf8');
