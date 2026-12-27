@@ -4,11 +4,11 @@
 // 실행: node --import @peaket/platform/telemetry/register dist/main.js. 정본: docs/architecture.md §3.1·§3.2, docs/features/offline-gate.md.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, REDIS_GENERAL_DEADLINE_MS, reauthJtiStoreFromEnv, type ScannerSessionCheck, retentionHoldHandlers, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, Counter, createDatabase, type Database, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, REDIS_GENERAL_DEADLINE_MS, reauthJtiStoreFromEnv, type ScannerSessionCheck, retentionHoldHandlers, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
-import { startGrpcServer } from './grpc-server.js';
+import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
 import { DrizzleDeviceKeyStore } from './modules/ticket/adapters/db/drizzle-device-key-store.js';
 import { DrizzleAdmissionDeviceStore } from './modules/ticket/adapters/db/drizzle-admission-device-store.js';
 import { AdmissionDevices } from './modules/ticket/application/admission-devices.js';
@@ -78,6 +78,10 @@ import {
 
 const SERVICE = 'ticket-svc';
 
+type PlatformService = Awaited<ReturnType<typeof createService>>;
+type Logger = PlatformService['logger'];
+type Registry = PlatformService['metrics']['registry'];
+
 /** core-svc 알림 내부 입구 한 번의 시간 상한 2초 [가정](docs/review/plans/F-05-1.md §4, ADR-0363 결정 4) */
 export const DEVICE_KEY_NOTICE_TIMEOUT_MS = 2_000;
 
@@ -144,7 +148,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let redis: Awaited<ReturnType<typeof createHotRedis>> | undefined;
   let adminAuthz: (AdminAuthzPort & { close?(): void }) | undefined;
   let scannerSessions: (ScannerSessionCheck & { terminateByDevice(i: { deviceId: string; reason: 'DEVICE_REVOKED'; atMs: number }): Promise<number>; close?(): void }) | undefined;
-  let service: Awaited<ReturnType<typeof createService>> | undefined;
+  let service: PlatformService | undefined;
   let grpc: Awaited<ReturnType<typeof startGrpcServer>> | undefined;
   let alert: ((message: string, fields: Record<string, unknown>) => void) | undefined;
   let freshnessTimer: ReturnType<typeof setInterval> | undefined;
@@ -153,7 +157,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let noticeTimer: ReturnType<typeof setInterval> | undefined;
   let transferNoticeTimer: ReturnType<typeof setInterval> | undefined;
   let transferMetricsTimer: ReturnType<typeof setInterval> | undefined;
-  let lastWithdrawalRunPurgeMs = 0;
   let transferNoticeMetric: ((o: { readonly type: string; readonly result: 'sent' | 'retry' }) => void) | undefined;
   let entryCloseTimer: ReturnType<typeof setInterval> | undefined;
   let flagCaseTimer: ReturnType<typeof setInterval> | undefined;
@@ -220,20 +223,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       reauth,
       recipientRefSecret: config.transferRefSecret,
       clock: systemClock,
-      directory: {
-        resolveMemberCode: async (code: string) => {
-          if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 회원 코드를 찾지 못한다');
-          return memberCodes.resolveMemberCode(code);
-        },
-        resolvePhone: async (digits: string) => {
-          if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 휴대폰 번호를 찾지 못한다');
-          return memberCodes.resolvePhone!(digits);
-        },
-        resolveNicknames: async (ids: readonly string[]) => {
-          if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 닉네임을 찾지 못한다');
-          return memberCodes.resolveNicknames!(ids);
-        },
-      },
+      directory: recipientDirectoryOf(memberCodes),
     });
     const transferWithdrawal = new TransferWithdrawal({ transfers, store: transferStore, clock: systemClock });
     const transferNotices = config.coreHttpUrl
@@ -348,14 +338,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     alert = (message, fields) => service!.logger.warn(fields, message);
     // 양도 요청 만료 정비(RV-01): 1분 [가정]마다 기한 지난 OFFERED를 EXPIRED로 바꾸고 표시를 푼다.
     // 새 요청을 만들 때도 저장소가 먼저 만료시키므로 이 고리가 늦어도 막히지 않는다. 파드가 여럿이면 행 잠금으로 겹쳐도 한 번만 바뀐다
-    const expire = (): void => {
-      void transfers
-        .expireOffers()
-        .then((n) => {
-          if (n > 0) service!.logger.info({ expired: n }, '기한 지난 양도 요청을 만료시켰다');
-        })
-        .catch((err: unknown) => service!.logger.warn({ err }, '양도 요청 만료 정비가 실패했다(다음 틱에 다시 한다)'));
-    };
+    const expire = offerExpiryTick(transfers, service.logger);
     expireTimer = setInterval(expire, 60_000);
     expireTimer.unref?.();
     expire();
@@ -377,73 +360,14 @@ export async function start(o: StartOptions): Promise<StartedService> {
       registers: [service.metrics.registry],
     });
     transferNoticeMetric = (o) => transferNoticeCounter.inc({ service: SERVICE, type: o.type, result: o.result });
-    const transferOutboxLag = new Gauge({
-      name: 'ticket_transfer_outbox_lag_seconds',
-      help: '보내지 않은 trade.tickets Outbox 행의 가장 오래된 나이(초)',
-      labelNames: ['service'],
-      registers: [service.metrics.registry],
-    });
-    const transferWithdrawalPending = new Gauge({
-      name: 'ticket_transfer_withdrawal_pending_seconds',
-      help: '탈퇴 참여자가 PENDING으로 남긴 가장 오래된 나이(초). 지금은 0으로 두고 참여자 응답 로그로 본다',
-      labelNames: ['service'],
-      registers: [service.metrics.registry],
-    });
-    transferOutboxLag.set({ service: SERVICE }, 0);
-    transferWithdrawalPending.set({ service: SERVICE }, 0);
     // Outbox 지연·탈퇴 PENDING 지표는 core-svc 주소 유무와 상관없이 돈다(IR-03). 5초 [가정]마다 잰다
-    const updateTransferMetrics = (): void => {
-      void outboxHealth(database, systemClock)
-        .then((h) => {
-          transferOutboxLag.set({ service: SERVICE }, h.lagSeconds);
-          if (h.lagSeconds >= 300) service!.logger.warn({ lagSeconds: h.lagSeconds }, 'trade.tickets Outbox 지연이 5분을 넘었다(SEV3)');
-        })
-        .catch(() => undefined);
-      void transferStore
-        .pendingWithdrawalSeconds?.(systemClock.now())
-        .then((seconds) => {
-          const v = seconds ?? 0;
-          transferWithdrawalPending.set({ service: SERVICE }, v);
-          if (v >= 86_400) service!.logger.error({ pendingSeconds: v }, '탈퇴 참여자 PENDING이 24시간을 넘었다(SEV2)');
-        })
-        .catch(() => undefined);
-      // 탈퇴 호출 기록 정리(IR-03 남은 위험): 5초 틱마다 지우지 않고 1시간 [가정]마다 30일 [가정]이 지난 행을 지운다.
-      // 계정마다 마지막 행은 남기므로 오래 멈춘 PENDING의 나이 지표는 사라지지 않는다(저장소가 지킨다)
-      const nowMs = systemClock.now();
-      if (nowMs - lastWithdrawalRunPurgeMs >= TRANSFER_WITHDRAWAL_RUN_PURGE_EVERY_MS) {
-        lastWithdrawalRunPurgeMs = nowMs;
-        void transferStore
-          .purgeWithdrawalRuns?.(nowMs - TRANSFER_WITHDRAWAL_RUN_RETENTION_MS)
-          .then((purged) => {
-            if (purged > 0) service!.logger.info({ purged }, '보존 기간이 지난 탈퇴 참여자 호출 기록을 지웠다');
-          })
-          .catch((err: unknown) => service!.logger.warn({ err }, '탈퇴 참여자 호출 기록 정리가 실패했다(다음 정리 주기에 다시 한다)'));
-      }
-    };
+    const updateTransferMetrics = transferMetricsTick({ database, transferStore, registry: service.metrics.registry, logger: service.logger });
     transferMetricsTimer = setInterval(updateTransferMetrics, TRANSFER_NOTICE_EVERY_MS);
     transferMetricsTimer.unref?.();
     updateTransferMetrics();
     // 양도 알림 보내기 반복(docs/features/notify.md §4.13): 5초 [가정]마다 transfer_notice의 보낼 때가 된 행을 core-svc로 보낸다
     if (transferNotices) {
-      let sending = false;
-      const sendTransferNotices = (): void => {
-        // 앞 바퀴가 임대(60초)보다 오래 걸려도 같은 행을 다시 잡지 않는다
-        if (sending) return;
-        sending = true;
-        void transferNotices
-          .runOnce()
-          .then((r) => {
-            if (r.sent > 0 || r.retried > 0) service!.logger.info({ sent: r.sent, retried: r.retried, purged: r.purged }, '양도 알림을 보냈다');
-          })
-          .catch((err: unknown) => service!.logger.warn({ err }, '양도 알림 보내기가 실패했다(다음 틱에 다시 한다)'))
-          .finally(() => (sending = false));
-        void transferNotices
-          .backlog()
-          .then((b) => {
-            if (b.count > 0 && b.oldestSeconds >= 3_600) service!.logger.warn({ count: b.count, oldestSeconds: b.oldestSeconds }, '보내지 못한 양도 알림이 1시간을 넘었다(SEV3)');
-          })
-          .catch(() => undefined);
-      };
+      const sendTransferNotices = transferNoticeTick(transferNotices, service.logger);
       transferNoticeTimer = setInterval(sendTransferNotices, TRANSFER_NOTICE_EVERY_MS);
       transferNoticeTimer.unref?.();
       sendTransferNotices();
@@ -456,72 +380,19 @@ export async function start(o: StartOptions): Promise<StartedService> {
     service.metrics.registry.registerMetric(boothRequestMetric);
     service.metrics.registry.registerMetric(boothAuthorizeMetric);
     service.metrics.registry.registerMetric(boothRegisterMetric);
-    const registrations = new Counter({
-      name: 'ticket_device_key_registrations_total',
-      help: '입장용 기기 키 등록 수(reason, result, offline-gate §10.1)',
-      labelNames: ['service', 'reason', 'result'],
-      registers: [service.metrics.registry],
-    });
+    const { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped } = entryCountersOf(service.metrics.registry);
     registrationMetric = ({ reason, result }) => {
       registrations.inc({ service: SERVICE, reason, result });
       if (result !== 'registered' && result !== 'unchanged') service!.logger.info({ kind: 'device-key.rejected', reason, result }, 'device-key.rejected');
     };
     // 스캔 판정·중복·POLICY 변경 지표(offline-gate §10.2). 티켓·기기·계정 ID는 이름표에 싣지 않는다
-    const scansReceived = new Counter({
-      name: 'scanner_scans_received_total',
-      help: '스캔 기록 수(result: 처음 저장한 PASS·REJECT·CHECK, duplicate는 이미 있던 클라이언트 ID, offline-gate §10.2)',
-      labelNames: ['service', 'result'],
-      registers: [service.metrics.registry],
-    });
     scanStored = (result) => scansReceived.inc({ service: SERVICE, result });
-    const policyChanges = new Counter({
-      name: 'scanner_policy_changes_total',
-      help: '스캐너 입장 정책 사본이 바뀌어 POLICY 변경분을 적은 수(offline-gate §10.2)',
-      labelNames: ['service'],
-      registers: [service.metrics.registry],
-    });
     policyChanged = ({ eventId, reentryAllowed, seq }) => {
       policyChanges.inc({ service: SERVICE });
       service!.logger.info({ kind: 'scanner.policy-changed', eventId, reentryAllowed, seq }, 'scanner.policy-changed');
     };
     // 큐 비움 보고·입장 기록 마감 지표(offline-gate §7.4). 회차·기기 ID는 이름표에 싣지 않는다
-    const queueReports = new Counter({
-      name: 'ticket_scanner_queue_reports_total',
-      help: '스캐너 큐 비움 보고 수(result: empty·pending·no_placement, offline-gate §7.4)',
-      labelNames: ['service', 'result'],
-      registers: [service.metrics.registry],
-    });
     queueReported = (result) => queueReports.inc({ service: SERVICE, result });
-    const entryCloses = new Counter({
-      name: 'ticket_entry_closes_total',
-      help: '입장 기록 마감 수(reason: ALL_REPORTED·TIMEOUT, offline-gate §7.4)',
-      labelNames: ['service', 'reason'],
-      registers: [service.metrics.registry],
-    });
-    const coreSyncFailures = new Counter({
-      name: 'ticket_entry_close_core_sync_failures_total',
-      help: 'core-svc에 마감 시각을 알리지 못한 수(offline-gate §7.4)',
-      labelNames: ['service'],
-      registers: [service.metrics.registry],
-    });
-    const unreportedTotal = new Counter({
-      name: 'ticket_scanner_unreported_total',
-      help: 'TIMEOUT 마감에서 만든 미보고 스캐너 건 수(offline-gate §7.4)',
-      labelNames: ['service'],
-      registers: [service.metrics.registry],
-    });
-    const caseSendFailures = new Counter({
-      name: 'ticket_cs_case_send_failures_total',
-      help: 'ops-svc CS 처리함에 보내지 못한 수(kind: SCANNER_UNREPORTED·FLAGGED, offline-gate §7.4)',
-      labelNames: ['service', 'kind'],
-      registers: [service.metrics.registry],
-    });
-    const entryCloseSkipped = new Counter({
-      name: 'ticket_entry_close_skipped_total',
-      help: '마감 판단에서 건너뛴 회차 수(reason: ends_unknown, offline-gate §7.4)',
-      labelNames: ['service', 'reason'],
-      registers: [service.metrics.registry],
-    });
     const opsClient = config.opsHttpUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: config.opsHttpUrl, timeoutCapMs: 2_000, clock: systemClock }) : undefined;
     // 현장 확인 '부정 의심'·'판단 불가'를 CS 처리함으로 보낸다(GAT-310, ADR-0532 결정 1). ops 주소가 없으면 행만 남고 주소가 생기면 보낸다
     if (opsClient) {
@@ -532,17 +403,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
         log: service.logger,
         sendFailed: (kind) => caseSendFailures.inc({ service: SERVICE, kind }),
       });
-      let sending = false;
-      const sendFlagCases = (): void => {
-        if (sending) return;
-        sending = true;
-        void flagCases
-          .run()
-          .catch((err: unknown) => service!.logger.warn({ err: errorSummary(err) }, '현장 확인 건 보내기가 실패했다(다음 차례에 다시 한다)'))
-          .finally(() => {
-            sending = false;
-          });
-      };
+      const sendFlagCases = singleFlight(() =>
+        flagCases.run().catch((err: unknown) => service!.logger.warn({ err: errorSummary(err) }, '현장 확인 건 보내기가 실패했다(다음 차례에 다시 한다)')),
+      );
       flagCaseTimer = setInterval(sendFlagCases, o.gateFlagCasesEveryMs ?? GATE_FLAG_CASES_EVERY_MS);
       flagCaseTimer.unref?.();
       sendFlagCases();
@@ -567,17 +430,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
           skipped: (reason) => entryCloseSkipped.inc({ service: SERVICE, reason }),
         },
       });
-      let closeRunning = false;
-      const runClose = (): void => {
-        if (closeRunning) return;
-        closeRunning = true;
-        void closeTick
-          .run()
-          .catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '입장 기록 마감 판단이 실패했다(다음 틱에 다시 한다)'))
-          .finally(() => {
-            closeRunning = false;
-          });
-      };
+      const runClose = singleFlight(() =>
+        closeTick.run().catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '입장 기록 마감 판단이 실패했다(다음 틱에 다시 한다)')),
+      );
       entryCloseTimer = setInterval(runClose, o.entryCloseEveryMs ?? ENTRY_CLOSE_EVERY_MS);
       entryCloseTimer.unref?.();
       runClose();
@@ -601,20 +456,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
       registers: [service.metrics.registry],
     });
     if (notices) {
-      let sending = false;
-      const sendNotices = (): void => {
-        if (sending) return;
-        sending = true;
-        void notices
+      const sendNotices = singleFlight(() =>
+        notices
           .runOnce()
           .then(() => notices.backlog())
           .then((b) => {
             noticeBacklog.set({ service: SERVICE }, b.count);
             noticeOldest.set({ service: SERVICE }, b.oldestSeconds);
           })
-          .catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '입장 키 알림 보내기가 실패했다(다음 틱에 다시 한다)'))
-          .finally(() => (sending = false));
-      };
+          .catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '입장 키 알림 보내기가 실패했다(다음 틱에 다시 한다)')),
+      );
       noticeTimer = setInterval(sendNotices, DEVICE_KEY_NOTICE_EVERY_MS);
       noticeTimer.unref?.();
       sendNotices();
@@ -624,42 +475,15 @@ export async function start(o: StartOptions): Promise<StartedService> {
     }
     // O-T20: 입장 시간대에 2분 넘게 변경분을 받지 못한 스캐너를 ops-svc SEV2 경보로 넘긴다(기존 ops_alert 경로).
     if (config.opsHttpUrl) {
-      const freshnessAlerts = new Counter({
-        name: 'scanner_freshness_alerts_total',
-        help: '스캐너 변경분 신선도 경보 수(O-T20, result=open·resolve·error)',
-        labelNames: ['service', 'result'],
-        registers: [service.metrics.registry],
-      });
-      const freshnessOpen = new Gauge({
-        name: 'scanner_freshness_open_alerts',
-        help: '지금 열려 있는 스캐너 변경분 신선도 경보 수(O-T20)',
-        labelNames: ['service'],
-        registers: [service.metrics.registry],
-      });
-      const freshness = new ScannerFreshness({
-        devices: scannerStore,
-        shifts: shiftStore,
+      const tick = scannerWatchTick({
+        gateStore,
+        scannerStore,
+        shiftStore,
         ...(policy ? { policy } : {}),
         sink: opsAlertSink!,
-        clock: systemClock,
-        log: service.logger,
-        metric: (result) => freshnessAlerts.inc({ service: SERVICE, result }),
+        registry: service.metrics.registry,
+        logger: service.logger,
       });
-      const surge = new DuplicateSurge({
-        gate: gateStore,
-        shifts: shiftStore,
-        ...(policy ? { policy } : {}),
-        sink: opsAlertSink!,
-        clock: systemClock,
-        log: service.logger,
-      });
-      const tick = (): void => {
-        void freshness
-          .run()
-          .then(() => surge.run())
-          .then(() => freshnessOpen.set({ service: SERVICE }, freshness.openAlerts()))
-          .catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '스캐너 신선도·중복 입장 감시가 실패했다'));
-      };
       freshnessTimer = setInterval(tick, 30_000);
       freshnessTimer.unref?.();
       tick();
@@ -680,120 +504,20 @@ export async function start(o: StartOptions): Promise<StartedService> {
       port: config.grpcPort,
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
-      services: [
-        {
-          definition: ticketPackage().TicketService.service,
-          handlers: ticketServiceHandlers(
-            { ticket, walletReminderCandidates, nowMs: () => systemClock.now() },
-            (method, err, orderId) => {
-              service!.logger.error({ method, ...(orderId ? { orderId } : {}), err }, 'TicketService 처리 실패');
-            },
-            // 운영자 취소·회차 취소 표 끝내기·입장 기록 대조는 내부 토큰 + 호출자 purchase-svc만 받는다(리뷰 B6, BAT-420 리뷰 D4)
-            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
-          ),
-        },
-        {
-          definition: ticketPackage().ScannerDeviceLookupService.service,
-          handlers: scannerDeviceLookupHandlers({ store: scannerStore }, (method, err) => {
-            service!.logger.error({ method, err }, 'ScannerDeviceLookupService 처리 실패');
-          }),
-        },
-        {
-          definition: ticketPackage().ScannerDeviceService.service,
-          handlers: scannerDeviceHandlers(service.app.get(ScannerDevices), (method, err) => {
-            service!.logger.error({ method, err }, 'ScannerDeviceService 처리 실패');
-          }),
-        },
-        {
-          // 부정 예매 양도 잠금(ops-svc만, GAT-055). 내부 토큰·호출자 검사는 처리기가 한다
-          definition: ticketPackage().TransferLockService.service,
-          handlers: transferLockHandlers({ setTransferLock: (i) => transfers.setTransferLock(i) }, (method, err) => {
-            service!.logger.error({ method, err }, 'TransferLockService 처리 실패');
-          }, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }),
-        },
-        {
-          // 탈퇴 참여자(identity-svc만, I-T43 ①)
-          definition: ticketPackage().WithdrawalParticipantService.service,
-          handlers: transferWithdrawalHandlers(
-            {
-              process: (i) =>
-                transferWithdrawal.run({ accountId: i.accountId, ...(i.deadlineAtMs > 0 ? { deadlineAtMs: i.deadlineAtMs } : {}) }).then((r) => {
-                  if (r.state === 'PENDING') {
-                    service!.logger.warn(
-                      { pendingReceivedTickets: r.pendingReceivedTickets, pendingSentOffers: r.pendingSentOffers, pendingReceivedOffers: r.pendingReceivedOffers },
-                      '탈퇴 참여자가 PENDING이다(입장 동결·입장 기록·쓰기 실패. 마감 뒤 고리가 다시 부른다, SEV3 후보)',
-                    );
-                  }
-                  return r;
-                }),
-            },
-            (method, err) => {
-              service!.logger.error({ method, err }, 'WithdrawalParticipantService 처리 실패');
-            },
-            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
-          ),
-        },
-        {
-          // 연기 철회(purchase-svc만, R-T25 ③)
-          definition: ticketPackage().TicketTransferService.service,
-          handlers: transferEventWithdrawalHandlers(
-            { withdrawForEvent: (i) => transfers.withdrawForEvent(i) },
-            (method, err) => {
-              service!.logger.error({ method, err }, 'TicketTransferService 처리 실패');
-            },
-            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
-          ),
-        },
-        {
-          // 팬 조회의 티켓·양도 목록(ops-svc만, SCR-066·F-06-5). 부르는 쪽·토큰은 처리기가 본다
-          definition: ticketPackage().FanTicketQueryService.service,
-          handlers: fanTicketQueryHandlers(
-            { query: fanTickets },
-            (method, err) => {
-              service!.logger.error({ method, err }, 'FanTicketQueryService 처리 실패');
-            },
-            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
-          ),
-        },
-        {
-          // 파트너 홈 할 일 카드의 미처리 이상 표시 개수(core-svc만, ADR-0506 결정 1·2, F-07-12-todo). 처리기가 토큰·호출자를 늘 본다
-          // (토큰이 틀리면 UNAUTHENTICATED, 호출자가 틀리면 PERMISSION_DENIED이고 둘 다 저장소를 읽지 않는다)
-          definition: ticketPartnerTodoPackage().PartnerTodoQueryService.service,
-          handlers: partnerTodoQueryHandlers(
-            { store: gateStore },
-            (method, err) => {
-              service!.logger.error({ method, err: errorSummary(err) }, 'PartnerTodoQueryService 처리 실패');
-            },
-            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
-          ),
-        },
-        {
-          // 현장 확인 건의 대조 자료(ops-svc만, GAT-310, ADR-0532 결정 2). 처리기가 토큰·호출자를 늘 본다
-          definition: ticketGateFlagReviewPackage().GateFlagReviewService.service,
-          handlers: gateFlagReviewHandlers(
-            { store: gateStore },
-            (method, err) => {
-              service!.logger.error({ method, err: errorSummary(err) }, 'GateFlagReviewService 처리 실패');
-            },
-            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
-          ),
-        },
-        {
-          // 분쟁·수사가 끝날 때까지 회차의 입장 기록을 지우지 않는 표시(ops-svc만, ADR-0586)
-          definition: retentionHoldServiceDefinition(),
-          handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, new DrizzleEntryRecordHolds(database, systemClock), (method, err) => {
-            service!.logger.error({ method, err: errorSummary(err) }, 'RetentionHoldService 처리 실패');
-          }),
-        },
-        {
-          // 계정 병합 확인(identity-svc만, I-T31). 내부 토큰은 서버 가로채기(아래 internal.services)가 보고 호출자는 보지 않는다(계획 D-2).
-          // 드라이버 오류는 쿼리 매개변수(계정 ID)를 실을 수 있어 errorSummary로 줄여 싣는다
-          definition: ticketPackage().AccountMergeCheckService.service,
-          handlers: accountMergeCheckHandlers({ check: (i) => accountMergeCheck.check(i) }, (method, err) => {
-            service!.logger.error({ method, err: errorSummary(err) }, 'AccountMergeCheckService 처리 실패');
-          }),
-        },
-      ],
+      services: ticketGrpcServices({
+        database,
+        logger: service.logger,
+        ...(internalGrpcToken ? { internalGrpcToken } : {}),
+        ticket,
+        walletReminderCandidates,
+        scannerStore,
+        scannerDevices: service.app.get(ScannerDevices),
+        transfers,
+        transferWithdrawal,
+        fanTickets,
+        gateStore,
+        accountMergeCheck,
+      }),
       internal: {
         ...(internalGrpcToken ? { token: internalGrpcToken } : {}),
         services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService', 'peaket.ticket.v1.FanTicketQueryService', 'peaket.ticket.v1.AccountMergeCheckService', 'peaket.ticket.v1.RetentionHoldService'],
@@ -852,4 +576,355 @@ export async function start(o: StartOptions): Promise<StartedService> {
     await database.close().catch(() => {});
     throw err;
   }
+}
+
+// ---- start()가 쓰는 조립 조각. 타이머 시작·멈춤은 start()가 갖는다 ----
+
+/** 앞 바퀴가 끝나기 전에는 새 바퀴를 시작하지 않는다. run은 실패를 스스로 처리한다 */
+function singleFlight(run: () => Promise<unknown>): () => void {
+  let running = false;
+  return () => {
+    if (running) return;
+    running = true;
+    void run().finally(() => {
+      running = false;
+    });
+  };
+}
+
+/** 받는 사람 찾기 입구. identity 주소가 없으면 부를 때 던진다(대역으로 통과시키지 않는다) */
+function recipientDirectoryOf(memberCodes: GrpcMemberCodeDirectory | undefined): ConstructorParameters<typeof Transfers>[0]['directory'] {
+  return {
+    resolveMemberCode: async (code: string) => {
+      if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 회원 코드를 찾지 못한다');
+      return memberCodes.resolveMemberCode(code);
+    },
+    resolvePhone: async (digits: string) => {
+      if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 휴대폰 번호를 찾지 못한다');
+      return memberCodes.resolvePhone!(digits);
+    },
+    resolveNicknames: async (ids: readonly string[]) => {
+      if (!memberCodes) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없어 닉네임을 찾지 못한다');
+      return memberCodes.resolveNicknames!(ids);
+    },
+  };
+}
+
+/** 기한 지난 양도 요청을 만료시키는 한 바퀴. 실패는 로그로만 남긴다 */
+function offerExpiryTick(transfers: Transfers, logger: Logger): () => void {
+  return () => {
+    void transfers
+      .expireOffers()
+      .then((n) => {
+        if (n > 0) logger.info({ expired: n }, '기한 지난 양도 요청을 만료시켰다');
+      })
+      .catch((err: unknown) => logger.warn({ err }, '양도 요청 만료 정비가 실패했다(다음 틱에 다시 한다)'));
+  };
+}
+
+/** Outbox 지연·탈퇴 PENDING 지표를 만들고, 그 값을 재고 지난 탈퇴 호출 기록을 지우는 한 바퀴를 돌려준다 */
+function transferMetricsTick(d: { database: Database; transferStore: DrizzleTransferStore; registry: Registry; logger: Logger }): () => void {
+  const { database, transferStore, registry, logger } = d;
+  const transferOutboxLag = new Gauge({
+    name: 'ticket_transfer_outbox_lag_seconds',
+    help: '보내지 않은 trade.tickets Outbox 행의 가장 오래된 나이(초)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  const transferWithdrawalPending = new Gauge({
+    name: 'ticket_transfer_withdrawal_pending_seconds',
+    help: '탈퇴 참여자가 PENDING으로 남긴 가장 오래된 나이(초). 지금은 0으로 두고 참여자 응답 로그로 본다',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  transferOutboxLag.set({ service: SERVICE }, 0);
+  transferWithdrawalPending.set({ service: SERVICE }, 0);
+  let lastWithdrawalRunPurgeMs = 0;
+  return () => {
+    void outboxHealth(database, systemClock)
+      .then((h) => {
+        transferOutboxLag.set({ service: SERVICE }, h.lagSeconds);
+        if (h.lagSeconds >= 300) logger.warn({ lagSeconds: h.lagSeconds }, 'trade.tickets Outbox 지연이 5분을 넘었다(SEV3)');
+      })
+      .catch(() => undefined);
+    void transferStore
+      .pendingWithdrawalSeconds?.(systemClock.now())
+      .then((seconds) => {
+        const v = seconds ?? 0;
+        transferWithdrawalPending.set({ service: SERVICE }, v);
+        if (v >= 86_400) logger.error({ pendingSeconds: v }, '탈퇴 참여자 PENDING이 24시간을 넘었다(SEV2)');
+      })
+      .catch(() => undefined);
+    // 탈퇴 호출 기록 정리(IR-03 남은 위험): 5초 틱마다 지우지 않고 1시간 [가정]마다 30일 [가정]이 지난 행을 지운다.
+    // 계정마다 마지막 행은 남기므로 오래 멈춘 PENDING의 나이 지표는 사라지지 않는다(저장소가 지킨다)
+    const nowMs = systemClock.now();
+    if (nowMs - lastWithdrawalRunPurgeMs >= TRANSFER_WITHDRAWAL_RUN_PURGE_EVERY_MS) {
+      lastWithdrawalRunPurgeMs = nowMs;
+      void transferStore
+        .purgeWithdrawalRuns?.(nowMs - TRANSFER_WITHDRAWAL_RUN_RETENTION_MS)
+        .then((purged) => {
+          if (purged > 0) logger.info({ purged }, '보존 기간이 지난 탈퇴 참여자 호출 기록을 지웠다');
+        })
+        .catch((err: unknown) => logger.warn({ err }, '탈퇴 참여자 호출 기록 정리가 실패했다(다음 정리 주기에 다시 한다)'));
+    }
+  };
+}
+
+/** 양도 알림을 보내고 밀린 양을 살피는 한 바퀴. 앞 바퀴가 임대(60초)보다 오래 걸려도 같은 행을 다시 잡지 않는다 */
+function transferNoticeTick(transferNotices: TransferNoticeSender, logger: Logger): () => void {
+  return singleFlight(() => {
+    const sent = transferNotices
+      .runOnce()
+      .then((r) => {
+        if (r.sent > 0 || r.retried > 0) logger.info({ sent: r.sent, retried: r.retried, purged: r.purged }, '양도 알림을 보냈다');
+      })
+      .catch((err: unknown) => logger.warn({ err }, '양도 알림 보내기가 실패했다(다음 틱에 다시 한다)'));
+    void transferNotices
+      .backlog()
+      .then((b) => {
+        if (b.count > 0 && b.oldestSeconds >= 3_600) logger.warn({ count: b.count, oldestSeconds: b.oldestSeconds }, '보내지 못한 양도 알림이 1시간을 넘었다(SEV3)');
+      })
+      .catch(() => undefined);
+    return sent;
+  });
+}
+
+/** 기기 키 등록·스캔·입장 기록 마감 지표(offline-gate §7.4·§10.1·§10.2). 만드는 차례가 /metrics에 보이는 차례다 */
+function entryCountersOf(registry: Registry) {
+  const registrations = new Counter({
+    name: 'ticket_device_key_registrations_total',
+    help: '입장용 기기 키 등록 수(reason, result, offline-gate §10.1)',
+    labelNames: ['service', 'reason', 'result'],
+    registers: [registry],
+  });
+  const scansReceived = new Counter({
+    name: 'scanner_scans_received_total',
+    help: '스캔 기록 수(result: 처음 저장한 PASS·REJECT·CHECK, duplicate는 이미 있던 클라이언트 ID, offline-gate §10.2)',
+    labelNames: ['service', 'result'],
+    registers: [registry],
+  });
+  const policyChanges = new Counter({
+    name: 'scanner_policy_changes_total',
+    help: '스캐너 입장 정책 사본이 바뀌어 POLICY 변경분을 적은 수(offline-gate §10.2)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  const queueReports = new Counter({
+    name: 'ticket_scanner_queue_reports_total',
+    help: '스캐너 큐 비움 보고 수(result: empty·pending·no_placement, offline-gate §7.4)',
+    labelNames: ['service', 'result'],
+    registers: [registry],
+  });
+  const entryCloses = new Counter({
+    name: 'ticket_entry_closes_total',
+    help: '입장 기록 마감 수(reason: ALL_REPORTED·TIMEOUT, offline-gate §7.4)',
+    labelNames: ['service', 'reason'],
+    registers: [registry],
+  });
+  const coreSyncFailures = new Counter({
+    name: 'ticket_entry_close_core_sync_failures_total',
+    help: 'core-svc에 마감 시각을 알리지 못한 수(offline-gate §7.4)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  const unreportedTotal = new Counter({
+    name: 'ticket_scanner_unreported_total',
+    help: 'TIMEOUT 마감에서 만든 미보고 스캐너 건 수(offline-gate §7.4)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  const caseSendFailures = new Counter({
+    name: 'ticket_cs_case_send_failures_total',
+    help: 'ops-svc CS 처리함에 보내지 못한 수(kind: SCANNER_UNREPORTED·FLAGGED, offline-gate §7.4)',
+    labelNames: ['service', 'kind'],
+    registers: [registry],
+  });
+  const entryCloseSkipped = new Counter({
+    name: 'ticket_entry_close_skipped_total',
+    help: '마감 판단에서 건너뛴 회차 수(reason: ends_unknown, offline-gate §7.4)',
+    labelNames: ['service', 'reason'],
+    registers: [registry],
+  });
+  return { registrations, scansReceived, policyChanges, queueReports, entryCloses, coreSyncFailures, unreportedTotal, caseSendFailures, entryCloseSkipped };
+}
+
+/** 스캐너 신선도(O-T20)와 중복 입장 급증을 이어서 보는 한 바퀴 */
+function scannerWatchTick(d: {
+  gateStore: DrizzleScannerGateStore;
+  scannerStore: DrizzleScannerDeviceStore;
+  shiftStore: DrizzleScannerShiftStore;
+  policy?: HttpCoreEventPolicy;
+  sink: HttpOpsAlertSink;
+  registry: Registry;
+  logger: Logger;
+}): () => void {
+  const { gateStore, scannerStore, shiftStore, policy, sink, registry, logger } = d;
+  const freshnessAlerts = new Counter({
+    name: 'scanner_freshness_alerts_total',
+    help: '스캐너 변경분 신선도 경보 수(O-T20, result=open·resolve·error)',
+    labelNames: ['service', 'result'],
+    registers: [registry],
+  });
+  const freshnessOpen = new Gauge({
+    name: 'scanner_freshness_open_alerts',
+    help: '지금 열려 있는 스캐너 변경분 신선도 경보 수(O-T20)',
+    labelNames: ['service'],
+    registers: [registry],
+  });
+  const freshness = new ScannerFreshness({
+    devices: scannerStore,
+    shifts: shiftStore,
+    ...(policy ? { policy } : {}),
+    sink,
+    clock: systemClock,
+    log: logger,
+    metric: (result) => freshnessAlerts.inc({ service: SERVICE, result }),
+  });
+  const surge = new DuplicateSurge({
+    gate: gateStore,
+    shifts: shiftStore,
+    ...(policy ? { policy } : {}),
+    sink,
+    clock: systemClock,
+    log: logger,
+  });
+  return () => {
+    void freshness
+      .run()
+      .then(() => surge.run())
+      .then(() => freshnessOpen.set({ service: SERVICE }, freshness.openAlerts()))
+      .catch((err: unknown) => logger.warn({ err: err instanceof Error ? err.message : String(err) }, '스캐너 신선도·중복 입장 감시가 실패했다'));
+  };
+}
+
+/** 업무 gRPC 포트에 싣는 서비스 묶음. 부를 수 있는 호출자는 처리기마다 다르다(각 항목의 설명) */
+function ticketGrpcServices(d: {
+  database: Database;
+  logger: Logger;
+  internalGrpcToken?: string;
+  ticket: TicketService;
+  walletReminderCandidates: ListWalletReminderCandidates;
+  scannerStore: DrizzleScannerDeviceStore;
+  scannerDevices: ScannerDevices;
+  transfers: Transfers;
+  transferWithdrawal: TransferWithdrawal;
+  fanTickets: FanTicketQuery;
+  gateStore: DrizzleScannerGateStore;
+  accountMergeCheck: AccountMergeCheck;
+}): GrpcServiceBinding[] {
+  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, accountMergeCheck } = d;
+  return [
+    {
+      definition: ticketPackage().TicketService.service,
+      handlers: ticketServiceHandlers(
+        { ticket, walletReminderCandidates, nowMs: () => systemClock.now() },
+        (method, err, orderId) => {
+          logger.error({ method, ...(orderId ? { orderId } : {}), err }, 'TicketService 처리 실패');
+        },
+        // 운영자 취소·회차 취소 표 끝내기·입장 기록 대조는 내부 토큰 + 호출자 purchase-svc만 받는다(리뷰 B6, BAT-420 리뷰 D4)
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      definition: ticketPackage().ScannerDeviceLookupService.service,
+      handlers: scannerDeviceLookupHandlers({ store: scannerStore }, (method, err) => {
+        logger.error({ method, err }, 'ScannerDeviceLookupService 처리 실패');
+      }),
+    },
+    {
+      definition: ticketPackage().ScannerDeviceService.service,
+      handlers: scannerDeviceHandlers(scannerDevices, (method, err) => {
+        logger.error({ method, err }, 'ScannerDeviceService 처리 실패');
+      }),
+    },
+    {
+      // 부정 예매 양도 잠금(ops-svc만, GAT-055). 내부 토큰·호출자 검사는 처리기가 한다
+      definition: ticketPackage().TransferLockService.service,
+      handlers: transferLockHandlers({ setTransferLock: (i) => transfers.setTransferLock(i) }, (method, err) => {
+        logger.error({ method, err }, 'TransferLockService 처리 실패');
+      }, { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }),
+    },
+    {
+      // 탈퇴 참여자(identity-svc만, I-T43 ①)
+      definition: ticketPackage().WithdrawalParticipantService.service,
+      handlers: transferWithdrawalHandlers(
+        {
+          process: (i) =>
+            transferWithdrawal.run({ accountId: i.accountId, ...(i.deadlineAtMs > 0 ? { deadlineAtMs: i.deadlineAtMs } : {}) }).then((r) => {
+              if (r.state === 'PENDING') {
+                logger.warn(
+                  { pendingReceivedTickets: r.pendingReceivedTickets, pendingSentOffers: r.pendingSentOffers, pendingReceivedOffers: r.pendingReceivedOffers },
+                  '탈퇴 참여자가 PENDING이다(입장 동결·입장 기록·쓰기 실패. 마감 뒤 고리가 다시 부른다, SEV3 후보)',
+                );
+              }
+              return r;
+            }),
+        },
+        (method, err) => {
+          logger.error({ method, err }, 'WithdrawalParticipantService 처리 실패');
+        },
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 연기 철회(purchase-svc만, R-T25 ③)
+      definition: ticketPackage().TicketTransferService.service,
+      handlers: transferEventWithdrawalHandlers(
+        { withdrawForEvent: (i) => transfers.withdrawForEvent(i) },
+        (method, err) => {
+          logger.error({ method, err }, 'TicketTransferService 처리 실패');
+        },
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 팬 조회의 티켓·양도 목록(ops-svc만, SCR-066·F-06-5). 부르는 쪽·토큰은 처리기가 본다
+      definition: ticketPackage().FanTicketQueryService.service,
+      handlers: fanTicketQueryHandlers(
+        { query: fanTickets },
+        (method, err) => {
+          logger.error({ method, err }, 'FanTicketQueryService 처리 실패');
+        },
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 파트너 홈 할 일 카드의 미처리 이상 표시 개수(core-svc만, ADR-0506 결정 1·2, F-07-12-todo). 처리기가 토큰·호출자를 늘 본다
+      // (토큰이 틀리면 UNAUTHENTICATED, 호출자가 틀리면 PERMISSION_DENIED이고 둘 다 저장소를 읽지 않는다)
+      definition: ticketPartnerTodoPackage().PartnerTodoQueryService.service,
+      handlers: partnerTodoQueryHandlers(
+        { store: gateStore },
+        (method, err) => {
+          logger.error({ method, err: errorSummary(err) }, 'PartnerTodoQueryService 처리 실패');
+        },
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 현장 확인 건의 대조 자료(ops-svc만, GAT-310, ADR-0532 결정 2). 처리기가 토큰·호출자를 늘 본다
+      definition: ticketGateFlagReviewPackage().GateFlagReviewService.service,
+      handlers: gateFlagReviewHandlers(
+        { store: gateStore },
+        (method, err) => {
+          logger.error({ method, err: errorSummary(err) }, 'GateFlagReviewService 처리 실패');
+        },
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 분쟁·수사가 끝날 때까지 회차의 입장 기록을 지우지 않는 표시(ops-svc만, ADR-0586)
+      definition: retentionHoldServiceDefinition(),
+      handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, new DrizzleEntryRecordHolds(database, systemClock), (method, err) => {
+        logger.error({ method, err: errorSummary(err) }, 'RetentionHoldService 처리 실패');
+      }),
+    },
+    {
+      // 계정 병합 확인(identity-svc만, I-T31). 내부 토큰은 서버 가로채기(start()의 internal.services)가 보고 호출자는 보지 않는다(계획 D-2).
+      // 드라이버 오류는 쿼리 매개변수(계정 ID)를 실을 수 있어 errorSummary로 줄여 싣는다
+      definition: ticketPackage().AccountMergeCheckService.service,
+      handlers: accountMergeCheckHandlers({ check: (i) => accountMergeCheck.check(i) }, (method, err) => {
+        logger.error({ method, err: errorSummary(err) }, 'AccountMergeCheckService 처리 실패');
+      }),
+    },
+  ];
 }

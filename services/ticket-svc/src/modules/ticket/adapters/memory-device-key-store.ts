@@ -60,6 +60,25 @@ interface StoredNotice {
   sentAtMs?: number;
 }
 
+/**
+ * 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
+ * TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다. 받으면 undefined
+ */
+function entryStartedRejection(i: Pick<DeviceKeyRegistrationInput, 'reason' | 'reauthVerified'>, hasActive: boolean): DeviceKeyRegistrationResult | undefined {
+  if (i.reason === 'TRANSFER') return { kind: 'ENTRY_STARTED' };
+  // BOOTH는 부스에서 옛 키를 바꾸는 정본 경로다(IR-03)
+  if (hasActive && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
+  if (i.reason === 'REISSUE') return { kind: 'ENTRY_STARTED' };
+  if (!i.reauthVerified) return { kind: 'ENTRY_STARTED' };
+  return undefined;
+}
+
+/** 첫 등록은 세지 않고, 그 뒤의 키 교체만 24시간 1회로 센다. */
+function rotatedWithinDay(keys: readonly StoredKey[], nowMs: number): boolean {
+  const first = keys[0];
+  return keys.some((k) => k !== first && k.registeredAtMs > nowMs - 24 * 60 * 60_000);
+}
+
 export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStore {  /** 시험·로컬 조립에서 같은 티켓의 키를 양도 저장소가 폐기할 수 있게 인스턴스를 모은다(운영은 Drizzle이 한 트랜잭션에서 폐기한다) */
   static readonly instances: MemoryDeviceKeyStore[] = [];
   readonly tickets = new Map<string, MemoryDeviceKeyTicket>();
@@ -95,25 +114,14 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     // 재인증 없는 REISSUE는 같은 키여도 여기를 지나지 않는다(그 확인을 못 지나면 같은 키여도 403)
     if (!reissueUnverified && active && sameBytes(active.keyId, i.keyId)) return { kind: 'REGISTERED', keyId: keyIdTextOf(active.keyId), unchanged: true };
     const started = entryStarted(ticket, i.nowMs);
-    // 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
-    // TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다
-    if (started) {
-      if (i.reason === 'TRANSFER') return { kind: 'ENTRY_STARTED' };
-      // BOOTH는 부스에서 옛 키를 바꾸는 정본 경로다(IR-03)
-      if (active && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
-      if (i.reason === 'REISSUE') return { kind: 'ENTRY_STARTED' };
-      if (!i.reauthVerified) return { kind: 'ENTRY_STARTED' };
-    }
+    const frozen = started ? entryStartedRejection(i, active !== undefined) : undefined;
+    if (frozen) return frozen;
     // TRANSFER는 양도로 보유자가 바뀐 뒤에만 쓴다. 결제자 그대로면 양도 수락 전이므로 거절한다.
     if (i.reason === 'TRANSFER' && ticket.accountId === (ticket.payerAccountId ?? ticket.accountId)) return { kind: 'TRANSFER_NOT_ALLOWED' };
     // 입장 시작 전 재발급: 재인증 없는 REISSUE와, 이미 키가 있는 ISSUE(첫 등록이 아니다)는 재인증 뒤 다시 받는다
     if (reissueUnverified || (i.reason === 'ISSUE' && active && !i.reauthVerified)) return { kind: 'REISSUE_REQUIRED' };
-    if (i.reason === 'REISSUE' || (i.reason === 'ISSUE' && active)) {
-      // 첫 등록은 세지 않고, 그 뒤의 키 교체만 24시간 1회로 센다.
-      const first = list[0];
-      const recentRotations = list.filter((k) => k !== first && k.registeredAtMs > i.nowMs - 24 * 60 * 60_000).length;
-      if (recentRotations > 0) return { kind: 'REISSUE_LIMIT' };
-    }
+    const isRotation = i.reason === 'REISSUE' || (i.reason === 'ISSUE' && active !== undefined);
+    if (isRotation && rotatedWithinDay(list, i.nowMs)) return { kind: 'REISSUE_LIMIT' };
     if (active) active.revokedAtMs = i.nowMs;
     if (active) this.changes?.(ticket.eventId, 'KEY_REVOKED', { v: 1, ticketId: i.ticketId, keyId: keyIdTextOf(active.keyId) });
     list.push({ keyId: new Uint8Array(i.keyId), publicKey: new Uint8Array(i.publicKey), reason: i.reason, registeredAtMs: i.nowMs });

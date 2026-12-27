@@ -113,6 +113,165 @@ const flagView = (r: FlagRow): GateFlagView => ({
   createdAt: iso(r.created_at),
 });
 
+type AcceptScansInput = Parameters<ScannerGateStore['acceptScans']>[0];
+
+/** 기록에 실린 키의 판정. revokedPass는 폐기된 뒤에 그 사실을 모르는 스캐너를 통과한 옛 QR이다 */
+interface KeyVerdict {
+  readonly bad?: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN';
+  readonly revokedPass: boolean;
+}
+const KEY_OK: KeyVerdict = { revokedPass: false };
+
+interface ScanContext {
+  readonly scan: ScanEventInput;
+  readonly ticket: TicketRow | undefined;
+  readonly key: KeyVerdict;
+  /** 찍은 시각(보정 뒤) */
+  readonly corrected: number;
+  readonly placement: AcceptScansInput['placement'];
+  readonly reentryAllowed: boolean;
+  /** 그 표의 정상(PASS) 기록. 찍은 차례다 */
+  readonly passRows: readonly PassScanRow[];
+  /** 찍은 시각의 바로 앞·뒤 기록 */
+  readonly previous: PassScanRow | undefined;
+  readonly following: PassScanRow | undefined;
+}
+
+interface ScanVerdict {
+  readonly result: ScanResult;
+  readonly reason: string | undefined;
+  readonly kinds: readonly GateFlagKind[];
+  /** 이 기록이 정상이 되어 중복으로 내려가는 기록 */
+  readonly demoted: readonly PassScanRow[];
+  /** 이 기록이 끼어들어 '퇴장 기록 없음'이 된 바로 뒤 입장 */
+  readonly noExitAfter?: PassScanRow;
+  /** 이 기록이 '중복 입장'일 때 견줄 정상 기록의 state_seq(null이면 옛 행) */
+  readonly duplicateBase?: number | null;
+}
+
+const CANCELLED_STATUSES: ReadonlySet<ScannerTicketStatus> = new Set(['CANCEL_REQUESTED', 'REFUNDED', 'VOIDED']);
+/** keyId 칸의 글(base64url 11자)을 8바이트로 푼다. 모양이 틀리면 undefined */
+const keyIdBytesOf = (raw: string): Buffer | undefined => {
+  const bytes = /^[A-Za-z0-9_-]{11}$/.test(raw) ? Buffer.from(raw, 'base64url') : undefined;
+  return bytes?.length === 8 ? bytes : undefined;
+};
+/** 취소 접수 뒤의 입장만 취소다. 취소 시각보다 이른 기록은 정상 판정으로 넘긴다(C1-04). */
+const isCancelledAt = (ticket: TicketRow, corrected: number): boolean =>
+  CANCELLED_STATUSES.has(ticket.status) && !(ticket.cancelled_at && corrected < msOf(ticket.cancelled_at));
+const isWrongGate = (ticket: TicketRow, scan: ScanEventInput, placement: { gateZone: string; mode: 'IN' | 'OUT' }): boolean =>
+  ticket.gate_zone !== placement.gateZone || (scan.gateZone !== undefined && scan.gateZone !== placement.gateZone) || placement.mode !== scan.direction;
+
+const verdictOf = (result: ScanResult, reason: string | undefined, extra: Partial<Omit<ScanVerdict, 'result' | 'reason'>> = {}): ScanVerdict => ({
+  result,
+  reason,
+  kinds: [],
+  demoted: [],
+  ...extra,
+});
+
+/** 올라온 기록 한 건을 티켓·키·배치·앞뒤 기록과 견줘 다시 판정한다. 아래 가지는 차례가 뜻이다(취소가 확인·예외 통과보다, 그 둘이 키·구역보다 먼저) */
+function judgeScan(c: ScanContext): ScanVerdict {
+  const { scan, ticket } = c;
+  const asScanned = verdictOf(scan.result, scan.reason);
+  if (!ticket) return verdictOf('REJECT', 'UNKNOWN_TICKET');
+  if (isCancelledAt(ticket, c.corrected)) return judgeCancelled(c);
+  if (scan.method === 'VERIFY') return verdictOf('CHECK', 'VERIFY_ONLY');
+  if (scan.method === 'OVERRIDE') return judgeOverride(c);
+  if (c.key.bad) return verdictOf('REJECT', c.key.bad);
+  // 티켓 구역·기기 배치 구역·배치 모드가 다르면 거부한다(offline-gate §6.4 8, §7.1).
+  if (c.placement && isWrongGate(ticket, scan, c.placement)) return verdictOf('REJECT', 'WRONG_ZONE');
+  if (scan.direction === 'OUT') return c.previous?.direction === 'IN' ? asScanned : verdictOf('CHECK', 'NO_ENTRY_RECORD');
+  if (c.reentryAllowed && scan.result !== 'REJECT') return judgeReentry(c);
+  if (scan.result === 'PASS') return judgeSingleEntry(c);
+  return asScanned;
+}
+
+function judgeCancelled({ scan, key, passRows }: ScanContext): ScanVerdict {
+  const kinds: GateFlagKind[] = scan.direction === 'IN' ? ['AFTER_CANCEL'] : [];
+  // 취소를 모르는 스캐너가 이미 들여보낸 사람은 입장으로 센다: 거절로 두면 '입장 기록 없음'이 되어 환급되고 CS가 취소를 무효로 할 수 없다(ADR-0545).
+  // 스캐너가 거절했거나, 키가 틀렸거나, 앞선 입장이 이미 있거나, 예외 통과(ADR-0521 결정 3)면 거절로 남긴다
+  const letIn = scan.direction === 'IN' && scan.result === 'PASS' && scan.method !== 'VERIFY' && scan.method !== 'OVERRIDE' && !key.bad && !passRows.some((s) => s.direction === 'IN');
+  return letIn ? verdictOf(scan.result, scan.reason, { kinds }) : verdictOf('REJECT', 'TICKET_CANCELLED', { kinds });
+}
+
+/**
+ * 예외 통과는 구역·모드·재입장·이미 입장으로 거부하지 않는다(offline-gate §7.1, ADR-0521 결정 3).
+ * 재입장 불허 회차에서 그보다 늦은 QR 입장이 먼저 올라와 있으면 그 기록을 중복으로 내린다.
+ */
+function judgeOverride({ scan, reentryAllowed, passRows, following }: ScanContext): ScanVerdict {
+  if (scan.direction !== 'IN') return verdictOf('PASS', scan.reason);
+  if (!reentryAllowed) return verdictOf('PASS', scan.reason, { demoted: passRows.filter((old) => demotable(old) && !isLater(scan, old)) });
+  return verdictOf('PASS', scan.reason, following && missesExit(following) ? { noExitAfter: following } : {});
+}
+
+/** 재입장을 허용하는 회차의 QR 입장: 바로 앞이 입장이면 퇴장 기록이 빠진 것이고, 두 입장 사이에 끼어들면 뒤 입장이 그렇게 된다 */
+function judgeReentry({ scan, previous, following }: ScanContext): ScanVerdict {
+  if (previous?.direction === 'IN') return verdictOf('CHECK', 'NO_EXIT_RECORD', { kinds: ['NO_EXIT'] });
+  return verdictOf(scan.result, scan.reason, scan.result === 'PASS' && following && missesExit(following) ? { noExitAfter: following } : {});
+}
+
+/** 재입장을 허용하지 않는 회차의 QR 입장: 찍은 시각이 가장 이른 기록 하나만 정상이다 */
+function judgeSingleEntry({ scan, passRows }: ScanContext): ScanVerdict {
+  const firstIn = passRows.find((s) => s.direction === 'IN');
+  if (!firstIn) return verdictOf(scan.result, scan.reason);
+  // 정상 기록의 state_seq와 견준다. 그 값이 없으면(옛 행) CONCURRENT다
+  if (isLater(scan, firstIn)) return verdictOf('REJECT', 'ALREADY_IN', { kinds: ['DUPLICATE'], duplicateBase: firstIn.state_seq === null ? null : Number(firstIn.state_seq) });
+  // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
+  return verdictOf(scan.result, scan.reason, { demoted: passRows.filter(demotable) });
+}
+
+/** 판정과 별개로 세션·마감·시계·목록 판으로 다는 이상 표시. 첫 표시가 scan_event.flag가 되므로 차례를 지킨다 */
+function contextFlagsOf(i: AcceptScansInput, scan: ScanEventInput, o: { corrected: number; closedAtMs: number | undefined; staleVersion: boolean }): GateFlagKind[] {
+  const kinds: GateFlagKind[] = [];
+  if (isOutOfSession(i, scan, o.corrected)) kinds.push('OUT_OF_SESSION');
+  // '마감 뒤 도착'은 받은 시각이 ticket-svc 마감 행의 시각보다 뒤일 때다(core 사본 값이 아니다, offline-gate §7.3)
+  if (o.closedAtMs !== undefined && i.nowMs > o.closedAtMs) kinds.push('AFTER_CLOSE');
+  if (scan.clockOffsetMs !== undefined && Math.abs(scan.clockOffsetMs) > CLOCK_UNCERTAIN_MS) kinds.push('TIME_UNCERTAIN');
+  if (o.staleVersion) kinds.push('STALE_VERSION');
+  if (scan.method === 'OVERRIDE') kinds.push('OVERRIDE_REVIEW');
+  return kinds;
+}
+
+/** 세션을 알면 그 유효 창으로, 모르면 지금 세션 ID와 같은지로 본다 */
+function isOutOfSession(i: AcceptScansInput, scan: ScanEventInput, corrected: number): boolean {
+  const session = i.sessions?.[scan.scannerSessionId];
+  if (!session) return i.sessionId === undefined || scan.scannerSessionId !== i.sessionId;
+  return session.validFromMs !== undefined && session.validUntilMs !== undefined && (corrected < session.validFromMs || corrected > session.validUntilMs);
+}
+
+/** 종류별 마지막 변경 번호로 버전 벡터를 만든다. maxOfflineMs는 application이 채운다 */
+function versionVectorOf(eventId: string, seq: number, kindRows: readonly { kind: string; seq: string | number }[], nowMs: number): ScannerVersionVector {
+  const lastOf = (...kinds: string[]) => Math.max(0, ...kindRows.filter((r) => kinds.includes(r.kind)).map((r) => Number(r.seq)));
+  return {
+    eventId,
+    seq,
+    ticketSeq: lastOf('TICKET_STATUS'),
+    keySeq: lastOf('KEY_REGISTERED', 'KEY_REVOKED'),
+    policySeq: lastOf('POLICY'),
+    placementSeq: lastOf('PLACEMENT'),
+    flagSeq: lastOf('FLAG'),
+    issuedAt: new Date(nowMs).toISOString(),
+    maxOfflineMs: 0,
+  };
+}
+
+/** 스캔 묶음 하나를 처리하는 동안 기록들이 함께 쓰는 것 */
+interface ScanBatch {
+  readonly tx: DbTransaction;
+  readonly i: AcceptScansInput;
+  readonly closedAtMs: number | undefined;
+  readonly stale: ReadonlySet<string>;
+  readonly flags: GateFlagView[];
+  /** 같은 묶음 안에서 뒤 기록이 앞 기록을 내리면(C1-03) 내보내기 전에 판정을 고친다 */
+  readonly outboxByScan: Map<string, EntryScannedRecord>;
+}
+
+/** 이미 담은 앞 기록의 Outbox 판정을 고친다. 이 묶음에서 올라온 기록이 아니면 할 일이 없다 */
+function amendOutbox(batch: ScanBatch, scanId: string, scanResult: ScanResult, reason: string): void {
+  const before = batch.outboxByScan.get(scanId);
+  if (before) batch.outboxByScan.set(scanId, { ...before, scanResult, reason });
+}
+
 export class DrizzleScannerGateStore implements ScannerGateStore {
   readonly #outbox: TicketEventOutbox;
   readonly #clock: Clock;
@@ -146,18 +305,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       async (tx) => {
         const seqRows = (await tx.execute(sql`select last_seq from scanner_seq where event_id = ${eventId}`)).rows as { last_seq: string | number }[];
         const kindRows = (await tx.execute(sql`select kind, max(seq) as seq from scanner_change where event_id = ${eventId} group by kind`)).rows as { kind: string; seq: string | number }[];
-        const lastOf = (...kinds: string[]) => Math.max(0, ...kindRows.filter((r) => kinds.includes(r.kind)).map((r) => Number(r.seq)));
-        return {
-          eventId,
-          seq: Number(seqRows[0]?.last_seq ?? 0),
-          ticketSeq: lastOf('TICKET_STATUS'),
-          keySeq: lastOf('KEY_REGISTERED', 'KEY_REVOKED'),
-          policySeq: lastOf('POLICY'),
-          placementSeq: lastOf('PLACEMENT'),
-          flagSeq: lastOf('FLAG'),
-          issuedAt: new Date(nowMs).toISOString(),
-          maxOfflineMs: 0,
-        };
+        return versionVectorOf(eventId, Number(seqRows[0]?.last_seq ?? 0), kindRows, nowMs);
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -221,7 +369,6 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         const tickets = (await tx.execute(sql`select id, seat_id, seat_label, gate_zone, status from ticket where event_id = ${i.eventId} order by id`)).rows as unknown as TicketRow[];
         const seqRows = (await tx.execute(sql`select last_seq from scanner_seq where event_id = ${i.eventId}`)).rows as { last_seq: string | number }[];
         const kindRows = (await tx.execute(sql`select kind, max(seq) as seq from scanner_change where event_id = ${i.eventId} group by kind`)).rows as { kind: string; seq: string | number }[];
-        const lastOf = (...kinds: string[]) => Math.max(0, ...kindRows.filter((r) => kinds.includes(r.kind)).map((r) => Number(r.seq)));
         const scans = (
           await tx.execute(sql`
             select distinct on (se.ticket_id) se.ticket_id, se.direction, se.scanned_at_device, se.gate_zone, sd.name as device_name
@@ -281,17 +428,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           }),
           revokedKeyIds: revokedRows.map((r) => Buffer.from(r.key_id).toString('base64url')),
           lastSeq: Number(seqRows[0]?.last_seq ?? 0),
-          versionVector: {
-            eventId: i.eventId,
-            seq: Number(seqRows[0]?.last_seq ?? 0),
-            ticketSeq: lastOf('TICKET_STATUS'),
-            keySeq: lastOf('KEY_REGISTERED', 'KEY_REVOKED'),
-            policySeq: lastOf('POLICY'),
-            placementSeq: lastOf('PLACEMENT'),
-            flagSeq: lastOf('FLAG'),
-            issuedAt: new Date(i.nowMs).toISOString(),
-            maxOfflineMs: 0,
-          },
+          versionVector: versionVectorOf(i.eventId, Number(seqRows[0]?.last_seq ?? 0), kindRows, i.nowMs),
         };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
@@ -309,24 +446,13 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           .limit(i.limit + 1);
         const [seqRow] = await tx.select({ lastSeq: scannerSeq.lastSeq }).from(scannerSeq).where(eq(scannerSeq.eventId, i.eventId)).limit(1);
         const kindRows = (await tx.execute(sql`select kind, max(seq) as seq from scanner_change where event_id = ${i.eventId} group by kind`)).rows as { kind: string; seq: string | number }[];
-        const lastOf = (...kinds: string[]) => Math.max(0, ...kindRows.filter((r) => kinds.includes(r.kind)).map((r) => Number(r.seq)));
         const page = rows.slice(0, i.limit);
         return {
           changes: page.map((r) => ({ seq: Number(r.seq), kind: r.kind, payload: r.payload })),
           // 페이지 끝 번호를 커서로 준다. 앱은 저장한 마지막 번호로 다음 쪽을 받는다(C1-05).
           lastSeq: page.length > 0 ? Number(page.at(-1)!.seq) : i.after,
           hasMore: rows.length > i.limit,
-          versionVector: {
-            eventId: i.eventId,
-            seq: Number(seqRow?.lastSeq ?? 0),
-            ticketSeq: lastOf('TICKET_STATUS'),
-            keySeq: lastOf('KEY_REGISTERED', 'KEY_REVOKED'),
-            policySeq: lastOf('POLICY'),
-            placementSeq: lastOf('PLACEMENT'),
-            flagSeq: lastOf('FLAG'),
-            issuedAt: new Date(i.nowMs ?? Date.now()).toISOString(),
-            maxOfflineMs: 0,
-          },
+          versionVector: versionVectorOf(i.eventId, Number(seqRow?.lastSeq ?? 0), kindRows, i.nowMs ?? Date.now()),
         };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
@@ -337,258 +463,204 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
    * 스캔 묶음을 한 트랜잭션에서 판정·저장한다. 클라이언트 ID로 중복을 거르고, 티켓 상태·키·배치 구역·세션·입장 마감을 보고
    * 결과를 다시 정한 뒤 이상 표시·변경 기록·trade.tickets Outbox를 남긴다. 늦게 온 더 이른 기록이 앞 기록을 내리는 경우도 여기서 맞춘다.
    */
-  async acceptScans(i: {
-    eventId: string;
-    deviceId: string;
-    staffAccountId?: string;
-    sessionId?: string;
-    placement?: { gateZone: string; mode: 'IN' | 'OUT' };
-    reentryAllowed?: boolean;
-    sessions?: Readonly<Record<string, { accountId?: string; validFromMs?: number; validUntilMs?: number }>>;
-    scans: readonly ScanEventInput[];
-    nowMs: number;
-    staleVersionIds?: readonly string[];
-  }): Promise<ScanBatchResult> {
+  async acceptScans(i: AcceptScansInput): Promise<ScanBatchResult> {
     return this.database.transaction(async (tx) => {
       // 입장 기록 마감(배타)과 겹치지 않게 같은 회차 잠금을 공유로 잡는다(offline-gate §7.3 '한 번만, 업로드와 겹칠 때').
       // 마감 커밋 전이면 마감 전 기록으로, 커밋 뒤면 받은 시각이 마감 시각보다 커 '마감 뒤 도착'으로 받는다
       await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended('ticket-entry-close:' || ${i.eventId}, 0))`);
       const closeRows = (await tx.execute(sql`select closed_at from entry_close where event_id = ${i.eventId} limit 1`)).rows as unknown as { closed_at: Date | string }[];
-      const closedAtMs = closeRows[0] ? (closeRows[0].closed_at instanceof Date ? closeRows[0].closed_at.getTime() : Date.parse(closeRows[0].closed_at)) : undefined;
+      const closedAtMs = closeRows[0] ? msOf(closeRows[0].closed_at) : undefined;
       const acceptedIds: string[] = [];
       const duplicateIds: string[] = [];
-      const flags: GateFlagView[] = [];
-      /** 같은 묶음 안에서 뒤 기록이 앞 기록을 내리면(C1-03) 내보내기 전에 판정을 고친다 */
-      const outboxByScan = new Map<string, EntryScannedRecord>();
       const stale = new Set(i.staleVersionIds ?? []);
-      const makeFlag = async (ticket: TicketRow | undefined, ticketId: string, kind: GateFlagKind, knownSeq: number, scanId: string, awarenessBase?: number | null): Promise<void> => {
-        const flagId = randomUUID();
-        // '몰랐음/알고도 통과'는 정상으로 남은 가장 이른 기록의 state_seq와 견준다(offline-gate §7.1).
-        // awarenessBase가 null이면 그 기록에 state_seq가 없는 옛 행이라 CONCURRENT다
-        const base = awarenessBase === null ? null : (awarenessBase ?? (await this.#lastSeq(tx, i.eventId)));
-        const awareness: GateFlagAwareness = base === null || knownSeq < base ? 'CONCURRENT' : 'KNOWN';
-        const [flagRow] = await tx
-          .insert(gateFlag)
-          .values({ id: flagId, eventId: i.eventId, ticketId, kind, awareness, status: 'OPEN', createdAt: new Date(i.nowMs) })
-          .returning();
-        if (!flagRow) return;
-        await tx.insert(gateFlagScan).values({ flagId, scanEventId: scanId });
-        await this.appendChange(tx, i.eventId, 'FLAG', { v: 1, flagId, ticketId, kind, status: 'OPEN' });
-        flags.push({
-          flagId,
-          ticketId,
-          seatLabel: ticket ? (ticket.seat_label ?? ticket.seat_id) : '',
-          gateZone: ticket?.gate_zone ?? '',
-          kind,
-          awareness: flagRow.awareness as GateFlagAwareness,
-          status: 'OPEN',
-          createdAt: new Date(i.nowMs).toISOString(),
-        });
-      };
+      const batch: ScanBatch = { tx, i, closedAtMs, stale, flags: [], outboxByScan: new Map() };
       // 이 묶음의 표를 수락·돌려주기·회차 취소와 같은 행 잠금으로 줄 세운다(transfer-refund §3.1·§9 4번, offline-gate O-T18). 잠금을 얻은 뒤의 문장들이
       // 키·상태·앞 기록을 새로 읽으므로, 겹친 수락이 먼저 끝났으면 옛 QR 기록에 표시가 붙는다. 같은 표의 두 IN도 이 잠금으로 한 차례씩 최신 PASS를 본다.
       // 묶음이 엇갈려도 교착하지 않게 회차 취소처럼 티켓 ID 차례로 한 번에 잡는다. 회차 일련번호(scanner_seq)보다 늘 먼저다
       const ticketIds = sql.join([...new Set(i.scans.map((s) => s.ticketId))].map((id) => sql`${id}::uuid`), sql`, `);
       await tx.execute(sql`select id from ticket where event_id = ${i.eventId}::uuid and id in (${ticketIds}) order by id for no key update`);
       for (const scan of i.scans) {
-        const existing = (await tx.execute(sql`select id from scan_event where event_id = ${i.eventId} and id = ${scan.id} limit 1`)).rows as { id: string }[];
-        if (existing[0]) {
-          acceptedIds.push(scan.id);
-          duplicateIds.push(scan.id);
-          continue;
-        }
-        const ticket = (
-          (await tx.execute(sql`
+        const outcome = await this.#acceptScan(batch, scan);
+        acceptedIds.push(scan.id);
+        if (outcome === 'DUPLICATE') duplicateIds.push(scan.id);
+      }
+      // Outbox는 업무 변경 뒤 같은 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3)
+      await writeOutbox(tx, this.#clock, [...batch.outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)));
+      return { acceptedIds, flags: batch.flags, resyncRequired: stale.size > 0, staleIds: [...stale], duplicateIds };
+    });
+  }
+
+  /** 기록 한 건을 판정·저장한다. 이미 있던 클라이언트 ID면 아무것도 바꾸지 않고 DUPLICATE */
+  async #acceptScan(batch: ScanBatch, scan: ScanEventInput): Promise<'STORED' | 'DUPLICATE'> {
+    const { tx, i } = batch;
+    const existing = (await tx.execute(sql`select id from scan_event where event_id = ${i.eventId} and id = ${scan.id} limit 1`)).rows as { id: string }[];
+    if (existing[0]) return 'DUPLICATE';
+    const ticket = await this.#scannedTicket(batch, scan.ticketId);
+    const records = await this.#entryRecordsOf(batch, scan.ticketId);
+    const corrected = Date.parse(scan.scannedAtDevice);
+    const key = await this.#judgeKey(tx, scan, corrected);
+    // 늦게 올라온 기록은 마지막 기록이 아니라 찍은 시각의 바로 앞·뒤 기록과 견준다(offline-gate §7.1 둘째 줄).
+    // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
+    const verdict = judgeScan({
+      scan,
+      ticket,
+      key,
+      corrected,
+      placement: i.placement,
+      reentryAllowed: i.reentryAllowed === true,
+      passRows: records.filter((old) => old.result === 'PASS'),
+      previous: records.filter((old) => isLater(scan, old)).at(-1),
+      following: records.find((old) => !isLater(scan, old)),
+    });
+    const staleVersion = batch.stale.has(scan.id) || key.revokedPass;
+    const kinds = [...verdict.kinds, ...contextFlagsOf(i, scan, { corrected, closedAtMs: batch.closedAtMs, staleVersion })];
+    if (!(await this.#insertScan(batch, scan, ticket, verdict, kinds[0] ?? 'NONE'))) return 'DUPLICATE';
+    for (const kind of kinds) await this.#raiseFlag(batch, ticket, { ticketId: scan.ticketId, kind, knownSeq: scan.knownSeq, scanId: scan.id, awarenessBase: kind === 'DUPLICATE' ? verdict.duplicateBase : undefined });
+    const stateSeq = verdict.result === 'PASS' && scan.method !== 'VERIFY' ? await this.#recordScanState(batch, scan, ticket) : undefined;
+    await this.#amendEarlierRecords(batch, scan.ticketId, ticket, verdict, stateSeq ?? null);
+    // 올린 기록마다 ENTRY_SCANNED를 남긴다. 티켓을 모르는 기록은 계약의 필수 문자열 칸을 빈 값으로 둔다
+    batch.outboxByScan.set(scan.id, {
+      scanId: scan.id,
+      ticketId: scan.ticketId,
+      eventId: i.eventId,
+      orderId: ticket?.order_id ?? '',
+      accountId: ticket?.account_id ?? '',
+      scanResult: verdict.result,
+      ...(verdict.reason === undefined ? {} : { reason: verdict.reason }),
+      gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
+      direction: scan.direction,
+      scannedAtMs: corrected,
+      occurredAtMs: corrected,
+    });
+    return 'STORED';
+  }
+
+  async #scannedTicket({ tx, i }: ScanBatch, ticketId: string): Promise<TicketRow | undefined> {
+    return (
+      (await tx.execute(sql`
             select t.id, t.account_id, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status,
                    (select min(c.cancelled_at) from ticket_cancellation c where c.ticket_id = t.id) as cancelled_at
-            from ticket t where t.event_id = ${i.eventId} and t.id = ${scan.ticketId} limit 1
+            from ticket t where t.event_id = ${i.eventId} and t.id = ${ticketId} limit 1
           `)).rows as unknown as TicketRow[]
-        )[0];
-        const records = (
-          await tx.execute(sql`
+    )[0];
+  }
+
+  /** 앞뒤를 견줄 그 표의 기록(찍은 차례). 정상 기록에 '입장 기록 없음' 퇴장과 '퇴장 기록 없음' 입장을 더한다 */
+  async #entryRecordsOf({ tx, i }: ScanBatch, ticketId: string): Promise<PassScanRow[]> {
+    return (
+      await tx.execute(sql`
             select id, direction, method, result, flag, scanned_at_device, clock_offset_ms, device_seq, known_seq, state_seq
             from scan_event
-            where event_id = ${i.eventId} and ticket_id = ${scan.ticketId} and method <> 'VERIFY'
+            where event_id = ${i.eventId} and ticket_id = ${ticketId} and method <> 'VERIFY'
               and (result = 'PASS' or (direction = 'OUT' and reason = 'NO_ENTRY_RECORD') or (direction = 'IN' and flag = 'NO_EXIT'))
             order by scanned_at_device asc, device_seq asc
           `)
-        ).rows as unknown as PassScanRow[];
-        // 늦게 올라온 기록은 마지막 기록이 아니라 찍은 시각의 바로 앞·뒤 기록과 견준다(offline-gate §7.1 둘째 줄).
-        // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
-        const passRows = records.filter((old) => old.result === 'PASS');
-        const previous = records.filter((old) => isLater(scan, old)).at(-1);
-        const following = records.find((old) => !isLater(scan, old));
-        const corrected = Date.parse(scan.scannedAtDevice);
-        const session = i.sessions?.[scan.scannerSessionId];
-        const kinds: GateFlagKind[] = [];
-        const demoted: PassScanRow[] = [];
-        /** 이 기록이 끼어들어 '퇴장 기록 없음'이 된 바로 뒤 입장 */
-        let noExitAfter: PassScanRow | undefined;
-        /** 이 기록이 '중복 입장'일 때 견줄 정상 기록의 state_seq(null이면 옛 행) */
-        let duplicateBase: number | null | undefined;
-        let result: ScanResult = scan.result;
-        let reason: string | undefined = scan.reason;
-        /** 폐기된 뒤에 그 사실을 모르는 스캐너를 통과한 옛 QR */
-        let revokedPass = false;
-        let keyBad: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN' | undefined;
-        if (scan.keyId !== undefined) {
-          const keyId = /^[A-Za-z0-9_-]{11}$/.test(scan.keyId) ? Buffer.from(scan.keyId, 'base64url') : undefined;
-          if (!keyId || keyId.length !== 8) keyBad = 'INVALID_QR';
-          else {
-            const state = await this.#keyState(tx, scan.ticketId, keyId);
-            // 키는 올라온 때가 아니라 찍은 때로 본다(offline-gate §7.1). 폐기 전에 찍었으면 정상이다.
-            // 폐기 뒤라도 이미 들여보낸 기록은 버리지 않고 입장으로 세며 '낡은 목록으로 판정' 표시를 단다
-            if (state.kind === 'REVOKED' && corrected >= state.revokedAtMs) {
-              if (scan.result === 'PASS') revokedPass = true;
-              else keyBad = 'KEY_REVOKED';
-            }
-            else if (state.kind === 'UNKNOWN') keyBad = 'KEY_UNKNOWN';
-          }
-        }
-        // 취소 접수 뒤의 입장만 취소다. 취소 시각보다 이른 기록은 정상 판정으로 넘긴다(C1-04).
-        const cancelledAt = ticket?.cancelled_at ? (ticket.cancelled_at instanceof Date ? ticket.cancelled_at.getTime() : Date.parse(ticket.cancelled_at)) : undefined;
-        const cancelledAfter = cancelledAt !== undefined && corrected < cancelledAt;
-        if (!ticket) {
-          result = 'REJECT';
-          reason = 'UNKNOWN_TICKET';
-        } else if ((ticket.status === 'CANCEL_REQUESTED' || ticket.status === 'REFUNDED' || ticket.status === 'VOIDED') && !cancelledAfter) {
-          if (scan.direction === 'IN') kinds.push('AFTER_CANCEL');
-          // 취소를 모르는 스캐너가 이미 들여보낸 사람은 입장으로 센다: 거절로 두면 '입장 기록 없음'이 되어 환급되고 CS가 취소를 무효로 할 수 없다(ADR-0545).
-          // 스캐너가 거절했거나, 키가 틀렸거나, 앞선 입장이 이미 있거나, 예외 통과(ADR-0521 결정 3)면 거절로 남긴다
-          const letIn = scan.direction === 'IN' && scan.result === 'PASS' && scan.method !== 'VERIFY' && scan.method !== 'OVERRIDE' && !keyBad && !passRows.some((s) => s.direction === 'IN');
-          if (!letIn) {
-            result = 'REJECT';
-            reason = 'TICKET_CANCELLED';
-          }
-        } else if (scan.method === 'VERIFY') {
-          result = 'CHECK';
-          reason = 'VERIFY_ONLY';
-        } else if (scan.method === 'OVERRIDE') {
-          // 예외 통과는 구역·모드·재입장·이미 입장으로 거부하지 않는다(offline-gate §7.1, ADR-0521 결정 3).
-          // 재입장 불허 회차에서 그보다 늦은 QR 입장이 먼저 올라와 있으면 그 기록을 중복으로 내린다.
-          result = 'PASS';
-          if (scan.direction === 'IN' && i.reentryAllowed !== true) demoted.push(...passRows.filter((old) => demotable(old) && !isLater(scan, old)));
-          else if (scan.direction === 'IN' && following && missesExit(following)) noExitAfter = following;
-        } else if (keyBad) {
-          result = 'REJECT';
-          reason = keyBad;
-        } else if (i.placement && (ticket.gate_zone !== i.placement.gateZone || (scan.gateZone !== undefined && scan.gateZone !== i.placement.gateZone) || i.placement.mode !== scan.direction)) {
-          // 티켓 구역·기기 배치 구역·배치 모드가 다르면 거부한다(offline-gate §6.4 8, §7.1).
-          result = 'REJECT';
-          reason = 'WRONG_ZONE';
-        } else if (scan.direction === 'IN' && i.reentryAllowed === true && result !== 'REJECT') {
-          if (previous?.direction === 'IN') {
-            result = 'CHECK';
-            reason = 'NO_EXIT_RECORD';
-            kinds.push('NO_EXIT');
-          } else if (result === 'PASS' && following && missesExit(following)) {
-            noExitAfter = following;
-          }
-        } else if (scan.direction === 'IN' && result === 'PASS') {
-          const firstIn = passRows.find((s) => s.direction === 'IN');
-          if (firstIn && isLater(scan, firstIn)) {
-            result = 'REJECT';
-            reason = 'ALREADY_IN';
-            kinds.push('DUPLICATE');
-            // 정상 기록의 state_seq와 견준다. 그 값이 없으면(옛 행) CONCURRENT다
-            duplicateBase = firstIn.state_seq === null ? null : Number(firstIn.state_seq);
-          } else if (firstIn) {
-            // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
-            demoted.push(...passRows.filter(demotable));
-          }
-        } else if (scan.direction === 'OUT' && previous?.direction !== 'IN') {
-          result = 'CHECK';
-          reason = 'NO_ENTRY_RECORD';
-        }
-        if (session) {
-          if (session.validFromMs !== undefined && session.validUntilMs !== undefined && (corrected < session.validFromMs || corrected > session.validUntilMs)) kinds.push('OUT_OF_SESSION');
-        } else if (i.sessionId === undefined || scan.scannerSessionId !== i.sessionId) {
-          kinds.push('OUT_OF_SESSION');
-        }
-        // '마감 뒤 도착'은 받은 시각이 ticket-svc 마감 행의 시각보다 뒤일 때다(core 사본 값이 아니다, offline-gate §7.3)
-        if (closedAtMs !== undefined && i.nowMs > closedAtMs) kinds.push('AFTER_CLOSE');
-        if (scan.clockOffsetMs !== undefined && Math.abs(scan.clockOffsetMs) > CLOCK_UNCERTAIN_MS) kinds.push('TIME_UNCERTAIN');
-        if (stale.has(scan.id) || revokedPass) kinds.push('STALE_VERSION');
-        if (scan.method === 'OVERRIDE') kinds.push('OVERRIDE_REVIEW');
-        const staffAccountId = session?.accountId ?? (scan.scannerSessionId === i.sessionId ? i.staffAccountId : undefined);
-        const inserted = await tx
-          .insert(scanEvent)
-          .values({
-            id: scan.id,
-            eventId: i.eventId,
-            ticketId: scan.ticketId,
-            scannerDeviceId: i.deviceId,
-            scannerSessionId: scan.scannerSessionId,
-            staffAccountId: staffAccountId ?? null,
-            direction: scan.direction,
-            method: scan.method,
-            result,
-            reason: reason ?? null,
-            overrideNote: scan.overrideNote ?? null,
-            gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
-            keyId: scan.keyId === undefined ? null : Buffer.from(scan.keyId, 'base64url'),
-            qrTs: scan.qrTimestamp === undefined ? null : new Date(scan.qrTimestamp),
-            scannedAtDevice: new Date(scan.scannedAtDevice),
-            clockOffsetMs: scan.clockOffsetMs ?? null,
-            knownSeq: scan.knownSeq,
-            deviceSeq: scan.deviceSeq,
-            receivedAt: new Date(i.nowMs),
-            flag: kinds[0] ?? 'NONE',
-          })
-          .onConflictDoNothing()
-          .returning({ id: scanEvent.id });
-        if (!inserted[0]) {
-          acceptedIds.push(scan.id);
-          duplicateIds.push(scan.id);
-          continue;
-        }
-        acceptedIds.push(scan.id);
-        for (const kind of kinds) await makeFlag(ticket, scan.ticketId, kind, scan.knownSeq, scan.id, kind === 'DUPLICATE' ? duplicateBase : undefined);
-        let stateSeq: number | undefined;
-        if (result === 'PASS' && scan.method !== 'VERIFY') {
-          stateSeq = await this.appendChange(tx, i.eventId, 'SCAN_STATE', {
-            v: 1,
-            ticketId: scan.ticketId,
-            direction: scan.direction,
-            scannedAtDevice: scan.scannedAtDevice,
-            gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
-            deviceId: i.deviceId,
-          });
-          // 이 기록이 적은 SCAN_STATE 변경 번호. 나중 '중복 입장'의 갈림이 이 값과 견준다(C1-03)
-          await tx.execute(sql`update scan_event set state_seq = ${stateSeq} where event_id = ${i.eventId} and id = ${scan.id}`);
-        }
-        for (const old of demoted) {
-          await tx.execute(sql`update scan_event set result = 'REJECT', reason = 'ALREADY_IN', flag = 'DUPLICATE' where event_id = ${i.eventId} and id = ${old.id}`);
-          // 내려간 기록은 새로 정상이 된 기록의 state_seq와 견준다
-          await makeFlag(ticket, scan.ticketId, 'DUPLICATE', Number(old.known_seq), old.id, stateSeq ?? null);
-          const before = outboxByScan.get(old.id);
-          if (before) outboxByScan.set(old.id, { ...before, scanResult: 'REJECT', reason: 'ALREADY_IN' });
-        }
-        if (noExitAfter) {
-          await tx.execute(sql`update scan_event set result = 'CHECK', reason = 'NO_EXIT_RECORD', flag = 'NO_EXIT' where event_id = ${i.eventId} and id = ${noExitAfter.id}`);
-          await makeFlag(ticket, scan.ticketId, 'NO_EXIT', Number(noExitAfter.known_seq), noExitAfter.id, stateSeq ?? null);
-          const before = outboxByScan.get(noExitAfter.id);
-          if (before) outboxByScan.set(noExitAfter.id, { ...before, scanResult: 'CHECK', reason: 'NO_EXIT_RECORD' });
-        }
-        // 올린 기록마다 ENTRY_SCANNED를 남긴다. 티켓을 모르는 기록은 계약의 필수 문자열 칸을 빈 값으로 둔다
-        outboxByScan.set(scan.id, {
-          scanId: scan.id,
-          ticketId: scan.ticketId,
-          eventId: i.eventId,
-          orderId: ticket?.order_id ?? '',
-          accountId: ticket?.account_id ?? '',
-          scanResult: result,
-          ...(reason === undefined ? {} : { reason }),
-          gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
-          direction: scan.direction,
-          scannedAtMs: corrected,
-          occurredAtMs: corrected,
-        });
-      }
-      // Outbox는 업무 변경 뒤 같은 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3)
-      await writeOutbox(tx, this.#clock, [...outboxByScan.values()].flatMap((e) => this.#outbox.entryScanned(e)));
-      return { acceptedIds, flags, resyncRequired: stale.size > 0, staleIds: [...stale], duplicateIds };
+    ).rows as unknown as PassScanRow[];
+  }
+
+  /**
+   * 키는 올라온 때가 아니라 찍은 때로 본다(offline-gate §7.1). 폐기 전에 찍었으면 정상이다.
+   * 폐기 뒤라도 이미 들여보낸 기록은 버리지 않고 입장으로 세며 '낡은 목록으로 판정' 표시를 단다
+   */
+  async #judgeKey(tx: DbTransaction, scan: ScanEventInput, corrected: number): Promise<KeyVerdict> {
+    if (scan.keyId === undefined) return KEY_OK;
+    const keyId = keyIdBytesOf(scan.keyId);
+    if (!keyId) return { bad: 'INVALID_QR', revokedPass: false };
+    const state = await this.#keyState(tx, scan.ticketId, keyId);
+    if (state.kind === 'UNKNOWN') return { bad: 'KEY_UNKNOWN', revokedPass: false };
+    if (state.kind !== 'REVOKED' || corrected < state.revokedAtMs) return KEY_OK;
+    return scan.result === 'PASS' ? { revokedPass: true } : { bad: 'KEY_REVOKED', revokedPass: false };
+  }
+
+  /** 넣었으면 true. 그 사이 같은 클라이언트 ID가 먼저 들어왔으면 false */
+  async #insertScan({ tx, i }: ScanBatch, scan: ScanEventInput, ticket: TicketRow | undefined, verdict: ScanVerdict, flag: GateFlagKind | 'NONE'): Promise<boolean> {
+    const staffAccountId = i.sessions?.[scan.scannerSessionId]?.accountId ?? (scan.scannerSessionId === i.sessionId ? i.staffAccountId : undefined);
+    const inserted = await tx
+      .insert(scanEvent)
+      .values({
+        id: scan.id,
+        eventId: i.eventId,
+        ticketId: scan.ticketId,
+        scannerDeviceId: i.deviceId,
+        scannerSessionId: scan.scannerSessionId,
+        staffAccountId: staffAccountId ?? null,
+        direction: scan.direction,
+        method: scan.method,
+        result: verdict.result,
+        reason: verdict.reason ?? null,
+        overrideNote: scan.overrideNote ?? null,
+        gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
+        keyId: scan.keyId === undefined ? null : Buffer.from(scan.keyId, 'base64url'),
+        qrTs: scan.qrTimestamp === undefined ? null : new Date(scan.qrTimestamp),
+        scannedAtDevice: new Date(scan.scannedAtDevice),
+        clockOffsetMs: scan.clockOffsetMs ?? null,
+        knownSeq: scan.knownSeq,
+        deviceSeq: scan.deviceSeq,
+        receivedAt: new Date(i.nowMs),
+        flag,
+      })
+      .onConflictDoNothing()
+      .returning({ id: scanEvent.id });
+    return inserted[0] !== undefined;
+  }
+
+  async #raiseFlag(
+    { tx, i, flags }: ScanBatch,
+    ticket: TicketRow | undefined,
+    f: { ticketId: string; kind: GateFlagKind; knownSeq: number; scanId: string; awarenessBase: number | null | undefined },
+  ): Promise<void> {
+    const flagId = randomUUID();
+    const { ticketId, kind } = f;
+    // '몰랐음/알고도 통과'는 정상으로 남은 가장 이른 기록의 state_seq와 견준다(offline-gate §7.1).
+    // awarenessBase가 null이면 그 기록에 state_seq가 없는 옛 행이라 CONCURRENT다
+    const base = f.awarenessBase === null ? null : (f.awarenessBase ?? (await this.#lastSeq(tx, i.eventId)));
+    const awareness: GateFlagAwareness = base === null || f.knownSeq < base ? 'CONCURRENT' : 'KNOWN';
+    const [flagRow] = await tx
+      .insert(gateFlag)
+      .values({ id: flagId, eventId: i.eventId, ticketId, kind, awareness, status: 'OPEN', createdAt: new Date(i.nowMs) })
+      .returning();
+    if (!flagRow) return;
+    await tx.insert(gateFlagScan).values({ flagId, scanEventId: f.scanId });
+    await this.appendChange(tx, i.eventId, 'FLAG', { v: 1, flagId, ticketId, kind, status: 'OPEN' });
+    flags.push({
+      flagId,
+      ticketId,
+      seatLabel: ticket ? (ticket.seat_label ?? ticket.seat_id) : '',
+      gateZone: ticket?.gate_zone ?? '',
+      kind,
+      awareness: flagRow.awareness as GateFlagAwareness,
+      status: 'OPEN',
+      createdAt: new Date(i.nowMs).toISOString(),
     });
+  }
+
+  /** 이 기록이 적은 SCAN_STATE 변경 번호를 남긴다. 나중 '중복 입장'의 갈림이 이 값과 견준다(C1-03) */
+  async #recordScanState({ tx, i }: ScanBatch, scan: ScanEventInput, ticket: TicketRow | undefined): Promise<number> {
+    const stateSeq = await this.appendChange(tx, i.eventId, 'SCAN_STATE', {
+      v: 1,
+      ticketId: scan.ticketId,
+      direction: scan.direction,
+      scannedAtDevice: scan.scannedAtDevice,
+      gateZone: scan.gateZone ?? ticket?.gate_zone ?? '',
+      deviceId: i.deviceId,
+    });
+    await tx.execute(sql`update scan_event set state_seq = ${stateSeq} where event_id = ${i.eventId} and id = ${scan.id}`);
+    return stateSeq;
+  }
+
+  /** 새 기록 때문에 판정이 바뀐 앞 기록들을 고친다. 내려간 기록은 새로 정상이 된 기록의 state_seq와 견준다 */
+  async #amendEarlierRecords(batch: ScanBatch, ticketId: string, ticket: TicketRow | undefined, verdict: ScanVerdict, stateSeq: number | null): Promise<void> {
+    const { tx, i } = batch;
+    for (const old of verdict.demoted) {
+      await tx.execute(sql`update scan_event set result = 'REJECT', reason = 'ALREADY_IN', flag = 'DUPLICATE' where event_id = ${i.eventId} and id = ${old.id}`);
+      await this.#raiseFlag(batch, ticket, { ticketId, kind: 'DUPLICATE', knownSeq: Number(old.known_seq), scanId: old.id, awarenessBase: stateSeq });
+      amendOutbox(batch, old.id, 'REJECT', 'ALREADY_IN');
+    }
+    const { noExitAfter } = verdict;
+    if (!noExitAfter) return;
+    await tx.execute(sql`update scan_event set result = 'CHECK', reason = 'NO_EXIT_RECORD', flag = 'NO_EXIT' where event_id = ${i.eventId} and id = ${noExitAfter.id}`);
+    await this.#raiseFlag(batch, ticket, { ticketId, kind: 'NO_EXIT', knownSeq: Number(noExitAfter.known_seq), scanId: noExitAfter.id, awarenessBase: stateSeq });
+    amendOutbox(batch, noExitAfter.id, 'CHECK', 'NO_EXIT_RECORD');
   }
 
   async listFlags(i: { eventId: string; gateZone?: string; cursor?: string; limit: number }): Promise<GateFlagPage> {

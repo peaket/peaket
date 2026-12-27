@@ -35,6 +35,19 @@ interface TicketRow {
 
 const atMs = (v: Date | string | null): number | undefined => (v === null ? undefined : v instanceof Date ? v.getTime() : Date.parse(v));
 
+/**
+ * 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
+ * TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다. 받으면 undefined
+ */
+function entryStartedRejection(i: Pick<DeviceKeyRegistrationInput, 'reason' | 'reauthVerified'>, hasActive: boolean): DeviceKeyRegistrationResult | undefined {
+  if (i.reason === 'TRANSFER') return { kind: 'ENTRY_STARTED' };
+  // BOOTH는 부스에서 옛 키를 바꾸는 정본 경로다(IR-03). 부스 허용을 이미 소모한 뒤이므로 여기서 막지 않는다
+  if (hasActive && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
+  if (i.reason === 'REISSUE') return { kind: 'ENTRY_STARTED' };
+  if (!i.reauthVerified) return { kind: 'ENTRY_STARTED' };
+  return undefined;
+}
+
 export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStore {
   readonly boothHandled: boolean;
   constructor(private readonly o: { database: Database; changes?: ScannerChangeWriter; booth?: BoothStore }) {
@@ -54,10 +67,7 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
       if (!ticket) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_FOUND' };
       if (ticket.account_id !== i.accountId) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_HOLDER' };
       // BOOTH는 키 저장과 같은 트랜잭션에서 부스 허용(used_at)을 소모한다. 허용이 없으면 아무것도 저장하지 않는다(TR-03)
-      if (i.reason === 'BOOTH') {
-        if (!i.boothRequestId || !this.o.booth) return { kind: 'BOOTH_NOT_ALLOWED' };
-        if (!(await this.o.booth.consumeForRegistration({ ticketId: i.ticketId, boothRequestId: i.boothRequestId, nowMs: i.nowMs }, tx))) return { kind: 'BOOTH_NOT_ALLOWED' };
-      }
+      if (i.reason === 'BOOTH' && !(await this.#consumeBoothAllowance(tx, i))) return { kind: 'BOOTH_NOT_ALLOWED' };
       const activeRows = (await tx.execute(sql`select key_id from device_key where ticket_id = ${i.ticketId} and revoked_at is null limit 1`)).rows as { key_id: Buffer }[];
       const activeKeyId = activeRows[0] ? new Uint8Array(activeRows[0].key_id) : undefined;
       // 같은 키 다시 등록(offline-gate §2, ADR-0336 결정 4): 티켓 행 잠금 안에서, 보유자 확인 바로 뒤·입장 시작·TRANSFER·재인증 확인보다 앞에서 본다.
@@ -66,33 +76,15 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
       if (!reissueUnverified && activeKeyId && Buffer.from(activeKeyId).equals(Buffer.from(i.keyId))) return { kind: 'REGISTERED', keyId: keyIdTextOf(activeKeyId), unchanged: true };
       const started = entryStarted(timesOfRow(ticket), i.nowMs);
       const hasActive = activeKeyId !== undefined;
-      // 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
-      // TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다
-      if (started) {
-        if (i.reason === 'TRANSFER') return { kind: 'ENTRY_STARTED' };
-        // BOOTH는 부스에서 옛 키를 바꾸는 정본 경로다(IR-03). 부스 허용을 이미 소모한 뒤이므로 여기서 막지 않는다
-        if (hasActive && i.reason !== 'BOOTH') return { kind: 'REISSUE_AT_BOOTH' };
-        if (i.reason === 'REISSUE') return { kind: 'ENTRY_STARTED' };
-        if (!i.reauthVerified) return { kind: 'ENTRY_STARTED' };
-      }
+      const frozen = started ? entryStartedRejection(i, hasActive) : undefined;
+      if (frozen) return frozen;
       // TRANSFER는 양도로 보유자가 바뀐 뒤에 쓴다. 결제자 그대로면 양도 수락 전이므로 거절하되,
       // 돌려주기로 결제자에게 돌아온 표는 정본(offline-gate §4 '돌려주기')대로 reason=TRANSFER로 다시 등록한다(시험 리뷰 RV-01).
-      if (i.reason === 'TRANSFER' && ticket.account_id === ticket.payer_account_id) {
-        // 돌려주기 기록의 account_id는 돌려준 사람(받았던 사람)이다. 이 표가 결제자에게 돌아온 적이 있는지만 본다
-        const returned = (await tx.select({ ticketId: ticketReturn.ticketId }).from(ticketReturn).where(eq(ticketReturn.ticketId, i.ticketId)).limit(1)).length > 0;
-        if (!returned) return { kind: 'TRANSFER_NOT_ALLOWED' };
-      }
+      if (i.reason === 'TRANSFER' && ticket.account_id === ticket.payer_account_id && !(await this.#wasReturnedToPayer(tx, i.ticketId))) return { kind: 'TRANSFER_NOT_ALLOWED' };
       // 입장 시작 전 재발급: 재인증 없는 REISSUE와, 이미 키가 있는 ISSUE(첫 등록이 아니다)는 재인증 뒤 다시 받는다
       if (reissueUnverified || (i.reason === 'ISSUE' && hasActive && !i.reauthVerified)) return { kind: 'REISSUE_REQUIRED' };
-      if (i.reason === 'REISSUE' || (i.reason === 'ISSUE' && hasActive)) {
-        // 첫 등록은 세지 않고, 그 뒤의 키 교체만 24시간 1회로 센다.
-        const recent = (await tx.execute(sql`
-          select count(*)::int as n from device_key
-          where ticket_id = ${i.ticketId} and registered_at > ${new Date(i.nowMs - 24 * 60 * 60_000)}
-            and id <> (select id from device_key where ticket_id = ${i.ticketId} order by registered_at asc, id asc limit 1)
-        `)).rows as { n: number }[];
-        if (Number(recent[0]?.n ?? 0) > 0) return { kind: 'REISSUE_LIMIT' };
-      }
+      const isRotation = i.reason === 'REISSUE' || (i.reason === 'ISSUE' && hasActive);
+      if (isRotation && (await this.#rotatedWithinDay(tx, i))) return { kind: 'REISSUE_LIMIT' };
       const old = await this.revokeActiveInTx(tx, i.ticketId, i.nowMs);
       if (old) await this.o.changes?.append(tx, ticket.event_id, 'KEY_REVOKED', { v: 1, ticketId: i.ticketId, keyId: keyIdTextOf(old) });
       const deviceKeyId = randomUUID();
@@ -125,6 +117,27 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
         ...(noticeId ? { noticeId } : {}),
       };
     });
+  }
+
+  /** 부스 허용을 이 트랜잭션에서 소모한다. 요청 ID나 부스 저장소가 없으면 허용이 없는 것으로 본다 */
+  async #consumeBoothAllowance(tx: DbTransaction, i: DeviceKeyRegistrationInput): Promise<boolean> {
+    if (!i.boothRequestId || !this.o.booth) return false;
+    return this.o.booth.consumeForRegistration({ ticketId: i.ticketId, boothRequestId: i.boothRequestId, nowMs: i.nowMs }, tx);
+  }
+
+  /** 돌려주기 기록의 account_id는 돌려준 사람(받았던 사람)이다. 이 표가 결제자에게 돌아온 적이 있는지만 본다 */
+  async #wasReturnedToPayer(tx: DbTransaction, ticketId: string): Promise<boolean> {
+    return (await tx.select({ ticketId: ticketReturn.ticketId }).from(ticketReturn).where(eq(ticketReturn.ticketId, ticketId)).limit(1)).length > 0;
+  }
+
+  /** 첫 등록은 세지 않고, 그 뒤의 키 교체만 24시간 1회로 센다. */
+  async #rotatedWithinDay(tx: DbTransaction, i: DeviceKeyRegistrationInput): Promise<boolean> {
+    const recent = (await tx.execute(sql`
+          select count(*)::int as n from device_key
+          where ticket_id = ${i.ticketId} and registered_at > ${new Date(i.nowMs - 24 * 60 * 60_000)}
+            and id <> (select id from device_key where ticket_id = ${i.ticketId} order by registered_at asc, id asc limit 1)
+        `)).rows as { n: number }[];
+    return Number(recent[0]?.n ?? 0) > 0;
   }
 
   // --- 입장 키 알림 보낼 표(DeviceKeyNoticeStore, docs/data.md device_key_notice, ADR-0363 결정 4) ---

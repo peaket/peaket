@@ -194,29 +194,7 @@ export class ScannerDevices {
     const ip = q.ip && q.ip.length <= 128 ? q.ip : 'unknown';
     if (this.d.limiter && !(await this.d.limiter.allowed(ip))) throw new EnrollmentRateLimited();
     const fail = async (reason: EnrollmentCodeRejected['reason']): Promise<never> => {
-      if (this.d.limiter) {
-        const r = await this.d.limiter.failed(ip);
-        if (r.globalAlert) {
-          const message = '스캐너 등록 전체 실패가 10분 100회를 넘었다(SEV3, 등록 경로는 닫지 않는다)';
-          if (this.d.opsAlert) {
-            try {
-              await this.d.opsAlert.open({
-                eventKey: 'scanner-enrollment',
-                kind: 'ENROLLMENT_GLOBAL_FAILURES',
-                severity: 'SEV3',
-                source: 'ticket-svc',
-                reason: message,
-                detail: { failures: r.globalFailures },
-                atMs: this.d.clock.now(),
-              });
-            } catch (e) {
-              this.d.alert?.(message, { failures: r.globalFailures, err: e instanceof Error ? e.message : String(e) });
-            }
-          } else {
-            this.d.alert?.(message, { failures: r.globalFailures });
-          }
-        }
-      }
+      await this.#countEnrollFailure(ip);
       throw new EnrollmentCodeRejected(reason);
     };
     const code = normalizeEnrollmentCode(q.code);
@@ -247,5 +225,30 @@ export class ScannerDevices {
     }
     if (!device) return fail('DEVICE');
     return { deviceId: device.deviceId };
+  }
+
+  /** 등록 실패를 IP·전체 카운터에 세고, 전체 실패가 한도를 넘으면 ops 경보로 알린다(ops가 없거나 실패하면 로그 경보) */
+  async #countEnrollFailure(ip: string): Promise<void> {
+    if (!this.d.limiter) return;
+    const { globalAlert, globalFailures } = await this.d.limiter.failed(ip);
+    if (!globalAlert) return;
+    const message = '스캐너 등록 전체 실패가 10분 100회를 넘었다(SEV3, 등록 경로는 닫지 않는다)';
+    if (!this.d.opsAlert) {
+      this.d.alert?.(message, { failures: globalFailures });
+      return;
+    }
+    try {
+      await this.d.opsAlert.open({
+        eventKey: 'scanner-enrollment',
+        kind: 'ENROLLMENT_GLOBAL_FAILURES',
+        severity: 'SEV3',
+        source: 'ticket-svc',
+        reason: message,
+        detail: { failures: globalFailures },
+        atMs: this.d.clock.now(),
+      });
+    } catch (e) {
+      this.d.alert?.(message, { failures: globalFailures, err: e instanceof Error ? e.message : String(e) });
+    }
   }
 }
