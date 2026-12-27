@@ -17,7 +17,7 @@ export interface CreateArtistDialogProps {
 }
 
 export function CreateArtistDialog({ name, desk, onCreated, onClose }: CreateArtistDialogProps) {
-  const { setNotice, busy } = desk;
+  const { setNotice, busy, setBusy } = desk;
   const [reason, setReason] = useState('');
 
   const create = async () => {
@@ -26,6 +26,8 @@ export function CreateArtistDialog({ name, desk, onCreated, onClose }: CreateArt
       setNotice({ tone: 'bad', text: '새로 만들 사유를 적어 주세요.' });
       return;
     }
+    if (busy) return;
+    setBusy(true);
     try {
       const { createOpsArtist } = await ops();
       const r = await createOpsArtist({ name, reason: trimmed });
@@ -34,6 +36,8 @@ export function CreateArtistDialog({ name, desk, onCreated, onClose }: CreateArt
       setNotice({ tone: 'ok', text: `아티스트 '${name}'를 만들고 연결했습니다.` });
     } catch (e) {
       setNotice({ tone: 'bad', text: saleReviewProblem(e).message });
+    } finally {
+      setBusy(false);
     }
   };
 

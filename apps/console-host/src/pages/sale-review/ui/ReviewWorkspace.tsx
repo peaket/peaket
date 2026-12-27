@@ -26,10 +26,11 @@ export interface ReviewWorkspaceProps {
   forecasts: Record<string, DemandForecastSummary | null>;
   desk: ReviewDesk;
   suspensionPending: ReturnType<typeof suspensionPendingOf>;
-  onSuspensionSent(sent: SentSuspension | null): void;
+  onSuspensionSent(sent: SentSuspension): void;
+  onSuspensionReopen(): void;
 }
 
-export function ReviewWorkspace({ detail, readAt, staleIssue, forecasts, desk, suspensionPending, onSuspensionSent }: ReviewWorkspaceProps) {
+export function ReviewWorkspace({ detail, readAt, staleIssue, forecasts, desk, suspensionPending, onSuspensionSent, onSuspensionReopen }: ReviewWorkspaceProps) {
   const chosen = useChosenRole();
   const draft = useApprovalDraft({ detail, readAt, staleIssue });
   return (
@@ -51,7 +52,7 @@ export function ReviewWorkspace({ detail, readAt, staleIssue, forecasts, desk, s
         </div>
       </div>
 
-      <SuspensionActions detail={detail} pending={suspensionPending} onSent={onSuspensionSent} desk={desk} />
+      <SuspensionActions detail={detail} pending={suspensionPending} onSent={onSuspensionSent} onReopen={onSuspensionReopen} desk={desk} />
 
       {detail.rejectionReason ? (
         <div className="banner banner-danger" role="alert">

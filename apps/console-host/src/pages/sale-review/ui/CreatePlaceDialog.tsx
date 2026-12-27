@@ -13,7 +13,7 @@ export interface CreatePlaceDialogProps {
 }
 
 export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: CreatePlaceDialogProps) {
-  const { setNotice, busy } = desk;
+  const { setNotice, busy, setBusy } = desk;
   const [form, setForm] = useState({ name: initialName, address: '', region: '', reason: '' });
 
   const create = async () => {
@@ -25,6 +25,8 @@ export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: Cre
       setNotice({ tone: 'bad', text: '공연장 이름·주소·지역·사유를 모두 적어 주세요.' });
       return;
     }
+    if (busy) return;
+    setBusy(true);
     try {
       const { createOpsPlace } = await ops();
       const r = await createOpsPlace({ name, address, region, reason });
@@ -33,6 +35,8 @@ export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: Cre
       setNotice({ tone: 'ok', text: `공연장 '${name}'을(를) 만들고 연결했습니다.` });
     } catch (e) {
       setNotice({ tone: 'bad', text: saleReviewProblem(e).message });
+    } finally {
+      setBusy(false);
     }
   };
 

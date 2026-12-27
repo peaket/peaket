@@ -250,3 +250,40 @@ test('S-T41 ⑫ viewer에게는 승인·반려 단추가 없고 판매 중지 �
   assert.equal(s.button('판매 중지 요청').props.disabled, true);
   assert.equal(s.button('규모 올리기').props.disabled, true);
 });
+
+test('LCH-090 ㉣ 한 공연에 보낸 판매 중지 요청은 다른 공연에서 승인 대기로 보이지 않고, 둘 다 보내도 각각 기억한다', async (t) => {
+  const s = await openReviews(t, reviewServer(approved(1), { [`POST ${COMMANDS}`]: done(202, {}) }, approved(2)));
+  const stopSale = async () => {
+    await askStop(s);
+    await passReauth(s);
+    await s.until(() => s.text().includes('요청 2건을 보냈습니다'), '보냄');
+  };
+  const show = async (n) => {
+    await s.goTo(`/sale-reviews/prod-${n}`);
+    await s.until(() => s.byId(`sr-panel`) && s.all((x) => x.tag === 'h3' && textOf(x) === `가짜 공연 ${n}`).length === 1, `공연 ${n}`);
+  };
+  await stopSale();
+  await show(2);
+  assert.equal(s.button('판매 중지 요청').props.disabled, false, '보내지 않은 공연의 판매를 멈추지 못한다');
+  assert.ok(!s.text().includes('판매 중지 승인을 기다립니다'));
+  await stopSale();
+  for (const n of [1, 2]) {
+    await show(n);
+    assert.equal(s.button('판매 중지 요청').props.disabled, true);
+  }
+});
+
+test('LCH-080 공연장 만들기의 답을 기다리는 동안 다시 눌러도 한 번만 보낸다', async (t) => {
+  const answer = held(done(201, { placeId: 'place-9' }));
+  const s = await openReviews(t, reviewServer(detail(1, { placeId: null, placeName: '새 공연장', requestedPlace: true }), {
+    'GET /v1/ops/places': ok({ items: [], nextCursor: null }),
+    'POST /v1/ops/places': answer,
+  }));
+  await s.click(s.buttons('새로 만들기').at(-1));
+  for (const [id, value] of [['address', '가짜로 1'], ['region', '서울'], ['reason', '파트너 요청']]) await s.change(s.byId(`sr-place-${id}`), value);
+  await s.click(s.button('만들고 연결'));
+  await s.click(s.button('만들고 연결'));
+  answer.release();
+  await s.until(() => s.text().includes('만들고 연결했습니다'), '만듦');
+  assert.equal(s.sent('/v1/ops/places').length, 1);
+});

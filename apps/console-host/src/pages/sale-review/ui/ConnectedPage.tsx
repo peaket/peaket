@@ -34,8 +34,9 @@ export function ConnectedPage() {
   // 고른 공연만 읽지 못해도(없는 공연·낡은 링크) 목록은 그대로 두고, 그 까닭을 확인 패널 자리에 보인다
   const { detail, detailError, isLoading, readAt, staleIssue, eventIds, forecasts } = useReviewRead(productionId, canAsk);
   const desk = useReviewDesk({ productionId, eventIds, write });
-  // 다른 공연에 다녀와도 기억한다: 승인을 기다리는 같은 요청을 다시 보내지 않게 한다
-  const [suspendResult, setSuspendResult] = useState<SentSuspension | null>(null);
+  // 공연마다 기억한다: 다른 공연에 다녀와도 승인을 기다리는 같은 요청을 다시 보내지 않고, 보내지 않은 공연은 막지 않는다
+  const [sentSuspensions, setSentSuspensions] = useState<Record<string, SentSuspension>>({});
+  const suspendResult = sentSuspensions[productionId] ?? null;
   const suspensionPending = suspensionPendingOf(detail, suspendResult, Date.now());
   const { notice } = desk;
 
@@ -102,7 +103,8 @@ export function ConnectedPage() {
                 forecasts={forecasts}
                 desk={desk}
                 suspensionPending={suspensionPending}
-                onSuspensionSent={setSuspendResult}
+                onSuspensionSent={(sent) => setSentSuspensions((prev) => ({ ...prev, [sent.productionId]: sent }))}
+                onSuspensionReopen={() => setSentSuspensions(({ [productionId]: _reopened, ...rest }) => rest)}
               />
             ) : null}
           </div>

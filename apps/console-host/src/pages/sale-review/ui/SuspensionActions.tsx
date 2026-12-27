@@ -8,12 +8,13 @@ import { SuspensionDialog } from './SuspensionDialog';
 export interface SuspensionActionsProps {
   detail: SaleReviewDetail;
   pending: ReturnType<typeof suspensionPendingOf>;
-  /** 모두 보냈으면 그 요청, 새 요청을 열면 null */
-  onSent(sent: SentSuspension | null): void;
+  onSent(sent: SentSuspension): void;
+  /** 새 요청을 열어 이 공연의 앞 요청 알림을 거둔다 */
+  onReopen(): void;
   desk: ReviewDesk;
 }
 
-export function SuspensionActions({ detail, pending, onSent, desk }: SuspensionActionsProps) {
+export function SuspensionActions({ detail, pending, onSent, onReopen, desk }: SuspensionActionsProps) {
   const { setNotice, write, busy } = desk;
   const isLocked = !write || busy;
   const [suspendFor, setSuspendFor] = useState<SuspensionKind | null>(null);
@@ -21,7 +22,7 @@ export function SuspensionActions({ detail, pending, onSent, desk }: SuspensionA
   const openRequest = (kind: SuspensionKind) => {
     if (isLocked) return;
     setSuspendFor(kind);
-    onSent(null);
+    onReopen();
     setNotice(null);
   };
 

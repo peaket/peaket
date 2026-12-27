@@ -16,8 +16,9 @@ interface SuspensionPlan {
   next: number;
 }
 
-/** 모두 보낸 요청. 공연을 바꿔도 이어 보이므로 화면이 들고 있다 */
+/** 한 공연에 모두 보낸 요청. 다른 공연에 다녀와도 기억하므로 화면이 공연마다 들고 있다 */
 export interface SentSuspension {
+  productionId: string;
   kind: SuspensionKind;
   sent: number;
   total: number;
@@ -89,7 +90,7 @@ export function useSuspensionRequest({ detail, kind, desk, onSent, onClose }: Su
         setPlan({ ...plan, next: sent });
       }
       onClose();
-      onSent({ kind: plan.kind, sent, total: plan.commands.length, suspensionRef: plan.suspensionRef, at: Date.now() });
+      onSent({ productionId: detail.productionId, kind: plan.kind, sent, total: plan.commands.length, suspensionRef: plan.suspensionRef, at: Date.now() });
       setNotice({ tone: 'ok', text: SENT_TEXT[plan.kind] });
       await load();
     } catch (e) {
