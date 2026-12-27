@@ -282,6 +282,20 @@ export function authoritySelection(o: { rows: readonly EvidenceRow[]; scope: Dat
   return { selected, excluded: o.rows.length - selected.length };
 }
 
+/**
+ * 제출 파일에 실을 외부 게시물: 승인 항목에 게시물이 있고, 올린 때(모르면 수집한 때)가 승인 기간 안이며,
+ * 맞은 표가 대상 계정이 산 표인 것만 고른다. 표를 산 계정은 여정 단계(inv_step)의 ticket_id로 안다
+ */
+export function authorityPosts(o: { posts: readonly ExternalPostRecord[]; rows: readonly EvidenceRow[]; scope: DataRequestScope; accountIds: readonly string[] }): ExternalPostRecord[] {
+  if (!o.scope.items.includes('POST')) return [];
+  const accounts = new Set(o.accountIds);
+  const tickets = new Set(o.rows.filter((r) => r.table === 'inv_step' && accounts.has(r.accountId)).map((r) => String(r.values.ticket_id ?? '')).filter((t) => t !== ''));
+  return o.posts.filter((p) => {
+    const at = p.postedAtMs ?? p.capturedAtMs;
+    return at >= o.scope.fromMs && at <= o.scope.toMs && p.matchedTicketIds.some((t) => tickets.has(t));
+  });
+}
+
 /** 수식으로 읽히는 첫 글자는 작은따옴표로 막고, 쉼표·큰따옴표·줄바꿈이 든 칸은 큰따옴표로 감싼다(RFC 4180) */
 const csvCell = (value: string | number): string => {
   const s = String(value);

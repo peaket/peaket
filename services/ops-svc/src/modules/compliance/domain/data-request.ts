@@ -8,6 +8,11 @@ export const DATA_REQUEST_STATUSES = ['RECEIVED', 'REFUSED', 'PENDING_APPROVAL',
 export const DATA_REQUEST_DECISIONS = ['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED'] as const;
 export const DATA_ITEM_KINDS = ['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'] as const;
 export const DATA_REQUEST_SUBJECT_KINDS = ['ACCOUNT_ID', 'ORDER_NUMBER', 'PHONE', 'EMAIL'] as const;
+/** 제출 파일을 만드는 길(ADR-0620). EVIDENCE_BUNDLE은 부정 예매 조사의 증거 묶음 내보내기가 파일을 붙인다 */
+export const DATA_REQUEST_FILE_SOURCES = ['EXTRACTION', 'EVIDENCE_BUNDLE'] as const;
+export type DataRequestFileSource = (typeof DATA_REQUEST_FILE_SOURCES)[number];
+/** 증거 묶음으로 채울 수 있는 항목. 조사 저장소에는 성명·연락처·결제 정보가 없다 */
+export const EVIDENCE_DATA_ITEMS: ReadonlySet<string> = new Set(['BOOKINGS', 'ACCESS_LOGS', 'POSTS']);
 export const DATA_REQUEST_REJECTION_OUTCOMES = ['REVISE', 'DECLINE'] as const;
 
 export type DataRequestRequester = (typeof DATA_REQUEST_REQUESTERS)[number];
@@ -60,7 +65,12 @@ export interface DataRequestExtraction {
   readonly requesterRole: 'operator' | 'commander';
   /** 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때 */
   readonly approvalExpiresAtMs: number;
+  /** 승인할 때 commander가 고른다. 승인 전과 이 칸이 생기기 전에 승인한 건에는 없고, 없으면 EXTRACTION과 같다 */
+  readonly fileSource?: DataRequestFileSource;
 }
+
+/** 증거 묶음이 파일을 붙이기를 기다리는 요청인가. 자동 추출과 그 경보는 이런 요청을 건드리지 않는다 */
+export const awaitsEvidenceBundle = (r: Pick<DataRequestRecord, 'status' | 'extraction'>): boolean => r.status === 'APPROVED' && r.extraction?.fileSource === 'EVIDENCE_BUNDLE';
 
 export interface DataRequestRecord {
   readonly requestId: string;

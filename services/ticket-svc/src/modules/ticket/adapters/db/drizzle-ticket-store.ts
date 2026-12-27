@@ -3,7 +3,7 @@
 import type { Clock, Database, DbTransaction } from '@peaket/platform';
 import { systemClock } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, lt, lte, or, sql } from 'drizzle-orm';
-import type { IssueStoreInput, TicketStore } from '../../domain/ports.js';
+import type { FraudTicketQuery, FraudTicketView, IssueStoreInput, TicketStore } from '../../domain/ports.js';
 import {
   type BlockTicketIssuanceResult,
   type CancelTicketOutcome,
@@ -116,6 +116,15 @@ const valuesOf = (t: TicketRecord) => ({
   eventStartsAt: t.eventStartsAtMs === undefined ? null : new Date(t.eventStartsAtMs),
   createdAt: new Date(t.issuedAtMs),
 });
+
+/** 조사용 표를 결제자로 찾는다 */
+const FRAUD_TICKETS_BY_PAYER_SQL = `select t.id, t.payer_account_id, t.account_id, t.status, t.seat_label,
+              exists(select 1 from scan_event s where s.event_id = t.event_id and s.ticket_id = t.id and s.direction = 'IN' and s.result = 'PASS') as entry_recorded
+         from ticket t where t.event_id = $1 and t.payer_account_id = any($2::uuid[]) order by t.id`;
+/** 조사용 표를 좌석 이름으로 찾는다. 견주는 식은 도메인의 seatKeyOf와 같아야 한다 */
+const FRAUD_TICKETS_BY_SEAT_SQL = `select t.id, t.payer_account_id, t.account_id, t.status, t.seat_label,
+              exists(select 1 from scan_event s where s.event_id = t.event_id and s.ticket_id = t.id and s.direction = 'IN' and s.result = 'PASS') as entry_recorded
+         from ticket t where t.event_id = $1 and upper(regexp_replace(t.seat_label, '\\s', '', 'g')) = any($2::text[]) order by t.id`;
 
 export class DrizzleTicketStore implements TicketStore {
   readonly #outbox: TransferOutbox;
@@ -629,14 +638,11 @@ export class DrizzleTicketStore implements TicketStore {
     return rows.map((r) => ({ ticketId: r.id, status: statusOf(r.status) }));
   }
 
-  async listFraudTickets(input: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly { ticketId: string; payerAccountId: string; holderAccountId: string; status: string; entryRecorded: boolean }[]> {
-    const rows = await this.o.database.pool.query(
-      `select t.id, t.payer_account_id, t.account_id, t.status,
-              exists(select 1 from scan_event s where s.event_id = t.event_id and s.ticket_id = t.id and s.direction = 'IN' and s.result = 'PASS') as entry_recorded
-       from ticket t where t.event_id = $1 and t.payer_account_id = any($2::uuid[]) order by t.id`,
-      [input.eventId, input.payerAccountIds],
-    );
-    return rows.rows.map((r: any) => ({ ticketId: r.id, payerAccountId: r.payer_account_id, holderAccountId: r.account_id, status: r.status, entryRecorded: r.entry_recorded === true }));
+  async listFraudTickets(input: FraudTicketQuery): Promise<readonly FraudTicketView[]> {
+    const rows = input.seatKeys
+      ? await this.o.database.pool.query(FRAUD_TICKETS_BY_SEAT_SQL, [input.eventId, input.seatKeys])
+      : await this.o.database.pool.query(FRAUD_TICKETS_BY_PAYER_SQL, [input.eventId, input.payerAccountIds ?? []]);
+    return rows.rows.map((r: any) => ({ ticketId: r.id, payerAccountId: r.payer_account_id, holderAccountId: r.account_id, status: r.status, entryRecorded: r.entry_recorded === true, ...(r.seat_label ? { seatLabel: r.seat_label } : {}) }));
   }
 
   /**

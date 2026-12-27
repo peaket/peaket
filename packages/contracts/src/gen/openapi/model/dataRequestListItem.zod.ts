@@ -53,7 +53,8 @@ export const DataRequestListItem = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish(),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),

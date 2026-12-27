@@ -156,6 +156,8 @@ export const FILTER_KINDS: readonly string[] = [
   'SETTLEMENT_ADJUSTMENT_SUGGESTED',
   // F-06-4-console: 서버가 받는 남용 표시(ABUSE_FLAG). 확인 결과에 따라 시스템이 닫는 건이라 사람이 고치지 않는다
   'ABUSE_FLAG',
+  // 부정 예매 이의 보상(ADR-0619). 처리는 cs_lead
+  'FRAUD_OBJECTION_COMPENSATION',
 ];
 
 /**
@@ -191,6 +193,7 @@ const SYSTEM_MANAGED_KINDS: ReadonlySet<string> = new Set(['ABUSE_FLAG']);
  */
 export function canActOn(role: string, kind: string): boolean {
   if (SYSTEM_MANAGED_KINDS.has(kind)) return false;
+  if (kind === 'FRAUD_OBJECTION_COMPENSATION') return role === 'cs_lead';
   const both = kind === 'APPROVAL_EXECUTION_FAILED';
   if (role === 'cs_agent' || role === 'cs_lead') return both || !SETTLEMENT_OPS_KINDS.has(kind);
   if (role === 'operator' || role === 'commander') return both || SETTLEMENT_OPS_KINDS.has(kind);

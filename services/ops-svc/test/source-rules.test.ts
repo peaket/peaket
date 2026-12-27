@@ -109,7 +109,7 @@ describe('코드 규칙', () => {
     const makers = servers.filter((s) => /\.join\(\s*['"],['"]\s*\)[\s\S]{0,400}(\\r\\n|\\n)/.test(s.text) && /csv/i.test(s.text));
     expect(makers.length).toBeGreaterThan(0);
     // 공용 칸 함수(compliance/domain/csv-cell.ts)를 쓰거나 스스로 첫 글자(= + - @)를 막는다
-    expect(makers.filter((s) => !/csv-cell\.js|\[=\+\\?-@/.test(s.text)).map((s) => s.file)).toEqual([]);
+    expect(makers.filter((s) => !/csv-cell\.js|\bcsvCell \} from '[./]*compliance\/index\.js|\[=\+\\?-@/.test(s.text)).map((s) => s.file)).toEqual([]);
     expect(all.find((s) => s.file.endsWith('compliance/domain/csv-cell.ts'))!.text).toMatch(/\[=\+\\?-@/);
   });
 

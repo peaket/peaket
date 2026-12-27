@@ -7,6 +7,10 @@ export type TicketStatus = 'ISSUED' | 'ACTIVE' | 'TRANSFER_PENDING' | 'CANCEL_RE
 
 /** 한 번에 발권하는 좌석 수 상한(1인당 매수 상한 4의 두 배, 방어적 상한) */
 export const MAX_TICKETS_PER_ISSUE = 10;
+/** 좌석 이름으로 조사용 표를 찾을 때 한 번에 받는 이름 수 [가정] */
+export const MAX_FRAUD_SEAT_LABELS = 20;
+/** 좌석 이름을 견줄 글로 바꾼다: 빈칸을 빼고 영문은 대문자로 맞춘다(DB 조회의 식과 같아야 한다) */
+export const seatKeyOf = (label: string): string => label.replace(/\s/g, '').toUpperCase();
 /** 월렛 목록 한 쪽 기본·최대 */
 export const DEFAULT_WALLET_LIMIT = 20;
 export const MAX_WALLET_LIMIT = 100;

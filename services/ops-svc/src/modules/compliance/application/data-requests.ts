@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import canonicalize from 'canonicalize';
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import { accessLogRetainUntil, type AdminDataAccessRow, type AdminDataAccessStore } from '../../audit/index.js';
-import { AuthorityExtractionFailed, DATA_REQUEST_EXTRACT_CLAIM_MS, DATA_REQUEST_RETRY_BATCH } from '../domain/authority-extract.js';
+import { AuthorityExtractionFailed, DATA_REQUEST_EXTRACT_CLAIM_MS, DATA_REQUEST_RETRY_BATCH, effectivePeriod } from '../domain/authority-extract.js';
 import { extensionOfMediaType, objectKeyOf, type ComplianceDocumentMediaType } from '../domain/compliance-document.js';
 import {
   approvalExpiresAtOf,
@@ -27,6 +27,9 @@ import {
   type DataRequestKind,
   type DataRequestRecord,
   type DataRequestRequester,
+  awaitsEvidenceBundle,
+  EVIDENCE_DATA_ITEMS,
+  type DataRequestFileSource,
   type DataRequestStatus,
   type DataRequestSubject,
   type ProvisionLedgerRecord,
@@ -127,6 +130,19 @@ const hexBytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex, '
 const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<ComplianceAudit['event']>>[0]): Promise<void> => {
   if (audit.event) await audit.event(input);
 };
+
+/** 증거 묶음 제출에 쓸 요청의 판정. NOT_APPROVED의 status는 지금 상태다 */
+export type EvidenceScopeAnswer =
+  | { readonly kind: 'NOT_FOUND' }
+  | { readonly kind: 'NOT_APPROVED'; readonly status: DataRequestStatus }
+  | {
+      readonly kind: 'OK';
+      readonly request: DataRequestRecord;
+      readonly dataItems: readonly DataItemKind[];
+      /** [시작, 끝). 없는 쪽은 열려 있다 */
+      readonly period: { readonly fromMs?: number; readonly toMs?: number };
+      readonly accountIds: readonly string[];
+    };
 
 export class DataRequests {
   constructor(private readonly d: DataRequestsDeps) {}
@@ -331,14 +347,18 @@ export class DataRequests {
     return this.#view(next, actor.role);
   }
 
-  async approve(requestId: string, actor: ComplianceOperatorActor, reauthToken: string | undefined): Promise<unknown> {
+  /** 승인한다. 증거 묶음을 기다리는 건은 EXTRACTION으로 다시 승인해 자동 추출로 바꿀 수 있다(묶음을 만들 수 없을 때, ADR-0620) */
+  async approve(requestId: string, actor: ComplianceOperatorActor, reauthToken: string | undefined, fileSource: DataRequestFileSource = 'EXTRACTION'): Promise<unknown> {
     await this.#verifyReauth(actor, reauthToken);
     let request = await this.d.records.findDataRequest(requestId);
     if (!request) throw notFound();
     request = await this.#expireIfDue(request);
-    if (request.status !== 'PENDING_APPROVAL' || !request.extraction) throw stateConflict(`승인 대기(PENDING_APPROVAL)만 승인할 수 있습니다(지금 ${request.status})`);
+    const switching = awaitsEvidenceBundle(request) && fileSource === 'EXTRACTION';
+    if ((request.status !== 'PENDING_APPROVAL' && !switching) || !request.extraction) throw stateConflict(`승인 대기(PENDING_APPROVAL)만 승인할 수 있습니다(지금 ${request.status})`);
     this.#assertEmergencyOpen(request);
     if (request.extraction.requestedBy === actor.accountId) throw selfApproval();
+    // 일부 항목이 빠진 파일을 붙이면 요청이 끝난 것이 되어 나머지를 낼 수 없다
+    if (fileSource === 'EVIDENCE_BUNDLE' && request.extraction.dataItems.some((i) => !EVIDENCE_DATA_ITEMS.has(i))) throw scopeInvalid('구매자 정보나 통신이용자정보가 든 요청은 증거 묶음으로 낼 수 없습니다');
 
     const now = this.d.clock.now();
     const decision: DataRequestDecisionRecord = {
@@ -349,11 +369,11 @@ export class DataRequests {
       decision: 'APPROVED',
       decidedAtMs: now,
     };
-    const approved: DataRequestRecord = { ...request, status: 'APPROVED', version: request.version + 1, updatedAtMs: now };
+    const approved: DataRequestRecord = { ...request, status: 'APPROVED', extraction: { ...request.extraction, fileSource }, version: request.version + 1, updatedAtMs: now };
     if (!(await this.d.records.decideDataRequest(approved, decision, request.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
-    await emit(this.d.audit, { action: 'DATA_REQUEST_APPROVED', recordId: requestId, actorId: actor.accountId, role: actor.role, atMs: now });
+    await emit(this.d.audit, { action: 'DATA_REQUEST_APPROVED', recordId: requestId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { fileSource } });
 
-    const extracted = await this.#extract(approved, now);
+    const extracted = fileSource === 'EVIDENCE_BUNDLE' ? undefined : await this.#extract(approved, now);
     return this.#view(extracted ?? approved, actor.role);
   }
 
@@ -453,7 +473,7 @@ export class DataRequests {
    * 늘 실패하는 건도 다음 바퀴에 다시 집는다(상태 전이 없음, 앞쪽 계획 ★O-10). 한 건의 실패는 다음 건을 막지 않는다.
    */
   async retryExtractions(o: { limit?: number } = {}): Promise<DataRequestRetryOutcome> {
-    const page = await this.d.records.listDataRequests({ statuses: ['APPROVED'], sort: 'DUE_ASC', limit: o.limit ?? DATA_REQUEST_RETRY_BATCH });
+    const page = await this.d.records.listDataRequests({ statuses: ['APPROVED'], sort: 'DUE_ASC', limit: o.limit ?? DATA_REQUEST_RETRY_BATCH, excludeAwaitingBundle: true });
     let picked = 0;
     let extracted = 0;
     for (const request of page.items) {
@@ -473,7 +493,7 @@ export class DataRequests {
    */
   async #claim(request: DataRequestRecord): Promise<DataRequestRecord | undefined> {
     const now = this.d.clock.now();
-    if (request.status !== 'APPROVED' || now - request.updatedAtMs < DATA_REQUEST_EXTRACT_CLAIM_MS) return undefined;
+    if (request.status !== 'APPROVED' || awaitsEvidenceBundle(request) || now - request.updatedAtMs < DATA_REQUEST_EXTRACT_CLAIM_MS) return undefined;
     const claimed: DataRequestRecord = { ...request, version: request.version + 1, updatedAtMs: now };
     return (await this.d.records.saveDataRequest(claimed, request.version)) ? claimed : undefined;
   }
@@ -532,6 +552,15 @@ export class DataRequests {
       return this.#extractFailed(e instanceof AuthorityExtractionFailed ? e.result : 'source-error');
     }
     if (!result) return this.#extractFailed('source-error');
+    return (await this.#attach(approved, result, now))?.request;
+  }
+
+  /** 제출 파일을 저장하고 요청을 EXTRACTED로 옮긴다. 저장이나 판 비교가 실패하면 APPROVED에 남는다 */
+  async #attach(
+    approved: DataRequestRecord,
+    result: { readonly bytes: Uint8Array; readonly mediaType: ComplianceDocumentMediaType },
+    now: number,
+  ): Promise<{ request: DataRequestRecord; documentId: string } | undefined> {
     const documentId = uuidv7(this.d.clock);
     const key = objectKeyOf('DATA_REQUEST', approved.requestId, documentId);
     try {
@@ -564,7 +593,36 @@ export class DataRequests {
     if (!saved) return this.#extractFailed('storage-error');
     this.d.extractSignals?.extracted('ok');
     await emit(this.d.audit, { action: 'DATA_REQUEST_EXTRACTED', recordId: approved.requestId, actorId: 'SYSTEM', role: 'system', atMs: now, detail: { documentId, sha256: sha } });
-    return next;
+    return { request: next, documentId };
+  }
+
+  /** 증거 묶음을 제출 파일로 낼 수 있는 승인된 요청인지 보고, 승인 범위와 대상 계정을 준다(forensic-replay §6.7.7, ADR-0619). 원천이 실패하면 던진다 */
+  async evidenceScope(requestId: string): Promise<EvidenceScopeAnswer> {
+    const request = await this.d.records.findDataRequest(requestId);
+    if (!request) return { kind: 'NOT_FOUND' };
+    if (!awaitsEvidenceBundle(request) || !request.extraction) return { kind: 'NOT_APPROVED', status: request.status };
+    if (request.emergency && this.d.emergencyOpen !== true) return { kind: 'NOT_APPROVED', status: request.status };
+    if (!this.d.extractor.accountsOf) throw new Error('대상자를 계정으로 잇는 원천이 없다');
+    return {
+      kind: 'OK',
+      request,
+      dataItems: request.extraction.dataItems,
+      period: effectivePeriod(request, request.extraction),
+      accountIds: await this.d.extractor.accountsOf(request),
+    };
+  }
+
+  /** 증거 묶음에서 만든 제출 파일을 승인된 요청에 붙인다. 그사이 다른 쪽이 먼저 뽑았으면 409다 */
+  async attachEvidence(requestId: string, file: { readonly bytes: Uint8Array; readonly mediaType: ComplianceDocumentMediaType }): Promise<{ documentId: string }> {
+    const request = await this.d.records.findDataRequest(requestId);
+    if (!request) throw notFound();
+    if (!awaitsEvidenceBundle(request)) throw stateConflict(`증거 묶음으로 내기로 승인한 요청에만 파일을 붙일 수 있습니다(지금 ${request.status})`);
+    this.#assertEmergencyOpen(request);
+    const done = await this.#attach(request, file, this.d.clock.now());
+    if (done) return { documentId: done.documentId };
+    const now = await this.d.records.findDataRequest(requestId);
+    if (now && now.status !== 'APPROVED') throw stateConflict(`다른 요청이 먼저 처리했습니다(지금 ${now.status})`);
+    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', detail: '제출 파일을 저장하지 못했습니다', retryAfterSeconds: 5 });
   }
 
   #extractFailed(result: Exclude<DataRequestExtractResult, 'ok'>): undefined {

@@ -1,7 +1,7 @@
 // SCR-032 수사기관 자료 요청의 처리: 추출 요청·승인(재인증)·거부·제출 기록·폐기 요구(control-tower §9).
 // 추출 요청·승인만 act AUTHORITY_DATA 재인증을 거치고, 토큰은 그 요청 하나의 머리에만 쓴다(ASVS 3.3.4).
 import { useState } from 'react';
-import { validateExtractionDraft, validateSubmissionDraft } from './compliance';
+import { type FileSource, validateExtractionDraft, validateSubmissionDraft } from './compliance';
 import { arr, obj, text } from './raw-values';
 import { type ComplianceDesk, ops } from './use-compliance-desk';
 
@@ -15,7 +15,7 @@ interface ExtractionScope {
 }
 
 /** 재인증을 마치면 보낼 것. 누른 때의 건을 들고 있어, 그 사이 다른 건을 골라도 처음 고른 건에 보낸다 */
-type PendingReauth = { kind: 'extract'; request: DataRequest; scope: ExtractionScope } | { kind: 'approve'; request: DataRequest };
+type PendingReauth = { kind: 'extract'; request: DataRequest; scope: ExtractionScope } | { kind: 'approve'; request: DataRequest; fileSource: FileSource };
 
 export function useDataRequestActions({ run, refuse }: ComplianceDesk) {
   const [reauth, setReauth] = useState<PendingReauth | null>(null);
@@ -28,12 +28,12 @@ export function useDataRequestActions({ run, refuse }: ComplianceDesk) {
     }, '추출을 요청했습니다. 요청자가 아닌 commander가 승인해야 자료를 뽑습니다.');
   };
 
-  const approve = (token: string, request: DataRequest) => {
+  const approve = (token: string, request: DataRequest, fileSource: FileSource) => {
     const id = text(request.requestId);
     void run(async () => {
       const { createOpsComplianceDataRequestApproval } = await ops();
-      await createOpsComplianceDataRequestApproval(id, { headers: { 'X-Reauth-Token': token } });
-    }, '추출을 승인했습니다. 승인된 범위만 뽑아 제출 파일을 만듭니다.');
+      await createOpsComplianceDataRequestApproval(id, { fileSource }, { headers: { 'X-Reauth-Token': token } });
+    }, fileSource === 'EVIDENCE_BUNDLE' ? '승인했습니다. 부정 거래 조사의 사건에서 증거 묶음을 기관 제출로 내보내면 제출 파일이 붙습니다.' : '추출을 승인했습니다. 승인된 범위만 뽑아 제출 파일을 만듭니다.');
     setReauth(null);
   };
 
@@ -43,14 +43,14 @@ export function useDataRequestActions({ run, refuse }: ComplianceDesk) {
     /** 재인증을 마쳤다. 기다리던 요청 하나에 토큰을 쓴다 */
     sendWithToken: (token: string) => {
       if (reauth?.kind === 'extract') extract(token, reauth.request, reauth.scope);
-      else if (reauth?.kind === 'approve') approve(token, reauth.request);
+      else if (reauth?.kind === 'approve') approve(token, reauth.request, reauth.fileSource);
     },
     askExtraction: (request: DataRequest, scope: ExtractionScope) => {
       const issue = validateExtractionDraft(scope, request);
       if (issue) return refuse(issue);
       setReauth({ kind: 'extract', request, scope });
     },
-    askApproval: (request: DataRequest) => setReauth({ kind: 'approve', request }),
+    askApproval: (request: DataRequest, fileSource: FileSource) => setReauth({ kind: 'approve', request, fileSource }),
     reject: (request: DataRequest, outcome: 'REVISE' | 'DECLINE', reason: string) => {
       if (reason.trim() === '') return refuse('거부 사유를 적어 주세요');
       const id = text(request.requestId);

@@ -55,6 +55,8 @@ export interface DataRequestListQuery {
   readonly sort: 'DUE_ASC' | 'LATEST';
   readonly cursor?: string;
   readonly limit: number;
+  /** 증거 묶음을 기다리는 건을 뺀다(다시 뽑기가 앞쪽을 이런 건에 빼앗기지 않게) */
+  readonly excludeAwaitingBundle?: boolean;
 }
 
 export interface DataRequestListResult {
@@ -82,7 +84,7 @@ export interface DataRequestStore {
   /** 추출 완료(EXTRACTED)와 제출 파일 메타데이터를 한 트랜잭션으로 남긴다. 판이 다르면 false */
   extractDataRequest(next: DataRequestRecord, document: ComplianceDocumentRecord, expectedVersion: number): Promise<boolean>;
   /**
-   * 뽑지 못해 APPROVED에 머문 건의 요약(지표용, control-tower §16 자료 추출 줄). 머문 시간은 승인 결정 시각(data_request_approval APPROVED의 decided_at)부터 잰다.
+   * 뽑지 못해 APPROVED에 머문 건의 요약(지표용, control-tower §16 자료 추출 줄). 건수와 머문 시간은 증거 묶음을 기다리는 건을 빼고, 제출 기한은 그런 건도 넣는다. 머문 시간은 승인 결정 시각(data_request_approval APPROVED의 decided_at)부터 잰다.
    * 다시 뽑기의 선점이 updatedAt을 바꾸므로 updatedAt으로 재지 않는다. 건이 없으면 두 시각은 null이다
    */
   approvedExtractionBacklog(): Promise<ApprovedExtractionBacklog>;
@@ -297,6 +299,8 @@ export interface AuthorityExtractor {
     readonly periodFromMs?: number;
     readonly periodToMs?: number;
   }): Promise<{ readonly bytes: Uint8Array; readonly mediaType: ComplianceDocumentMediaType } | undefined>;
+  /** 요청서 대상자를 계정 ID(소문자)로 잇는다. 증거 묶음 제출이 대상 계정을 좁힐 때 쓴다. 원천이 없으면 던진다 */
+  accountsOf?(request: DataRequestRecord): Promise<readonly string[]>;
 }
 
 export class ComplianceCoreUnavailable extends Error {

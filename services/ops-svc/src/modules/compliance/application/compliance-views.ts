@@ -3,7 +3,7 @@
 // 저장된 행과 지금 시각(nowMs)을 받아 계약 모양으로 옮기는 계산만 하고, 상태의 기한 판정은 displayStatus·nextDueAtOf가 맡는다.
 import type { AccessFindingRecord, AccessReviewRecord, AccessReviewSummary } from '../domain/access-review.js';
 import type { ComplianceDocumentRecord } from '../domain/compliance-document.js';
-import { displayStatus, type DataRequestDecisionRecord, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
+import { displayStatus, type DataRequestDecisionRecord, type DataRequestFileSource, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
 import { nextDueAtOf, type IncidentFilingRecord, type IncidentRecord } from '../domain/incident.js';
 
 export const isoOf = (ms: number): string => new Date(ms).toISOString();
@@ -69,6 +69,7 @@ export interface DataRequestFullView extends Omit<DataRequestSummaryView, 'view'
     readonly requestedAt: string;
     readonly requesterRole: 'operator' | 'commander';
     readonly approvalExpiresAt: string;
+    readonly fileSource?: DataRequestFileSource;
   } | null;
   readonly decisions: readonly {
     readonly decision: DataRequestDecisionRecord['decision'];
@@ -149,6 +150,7 @@ export function dataRequestFullView(
           requestedAt: isoOf(x.requestedAtMs),
           requesterRole: x.requesterRole,
           approvalExpiresAt: isoOf(x.approvalExpiresAtMs),
+          ...(x.fileSource ? { fileSource: x.fileSource } : {}),
         }
       : null,
     decisions: o.decisions.map((d) => ({

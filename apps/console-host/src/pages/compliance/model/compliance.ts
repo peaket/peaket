@@ -114,6 +114,21 @@ export const DATA_ITEM_LABELS: Record<string, string> = {
   SUBSCRIBER_INFO: '통신이용자정보',
 };
 
+/** 제출 파일을 만드는 길(openapi DataRequestApprovalCreate.fileSource, ADR-0620) */
+export type FileSource = 'EXTRACTION' | 'EVIDENCE_BUNDLE';
+const EVIDENCE_ITEMS: ReadonlySet<string> = new Set(['BOOKINGS', 'ACCESS_LOGS', 'POSTS']);
+
+/** 증거 묶음으로 낼 수 있는 추출 요청인가. 조사 기록에는 성명·연락처·결제 정보가 없다(서버도 422로 막는다) */
+export function canUseEvidenceBundle(dataItems: readonly string[]): boolean {
+  return dataItems.length > 0 && dataItems.every((i) => EVIDENCE_ITEMS.has(i));
+}
+
+/** 승인됐고 증거 묶음이 파일을 붙이기를 기다리는 요청인가 */
+export function awaitsEvidenceBundle(request: Record<string, unknown>): boolean {
+  const extraction = request.extraction as { fileSource?: unknown } | null | undefined;
+  return request.status === 'APPROVED' && extraction?.fileSource === 'EVIDENCE_BUNDLE';
+}
+
 export function validateDataRequestDraft(d: DataRequestDraft): string | null {
   if (d.requester !== 'AGENCY' && d.requester !== 'POLICE') return '요청 기관 종류를 골라 주세요';
   if (str(d.agencyName) === '') return '요청 기관 이름을 적어 주세요';
@@ -287,7 +302,7 @@ export function noticeDocumentRows(documents: unknown): DocumentRow[] {
   });
 }
 
-export const COMPLIANCE_ACTIONS = ['register', 'takedown', 'withdraw', 'extract', 'approve', 'reject', 'submit', 'determine', 'file', 'close', 'completeReview', 'resolveFinding', 'selfResolve', 'regenerateReport', 'viewEvidence'] as const;
+export const COMPLIANCE_ACTIONS = ['register', 'takedown', 'withdraw', 'extract', 'approve', 'switchToExtraction', 'reject', 'submit', 'determine', 'file', 'close', 'completeReview', 'resolveFinding', 'selfResolve', 'regenerateReport', 'viewEvidence'] as const;
 export type ComplianceAction = (typeof COMPLIANCE_ACTIONS)[number];
 export interface Availability {
   enabled: boolean;
@@ -339,6 +354,10 @@ export function actionAvailability(o: {
                   ? '자료 추출 승인은 commander만 할 수 있습니다'
                   : '승인 대기 상태가 아닙니다',
           ),
+    switchToExtraction:
+      commander && full && awaitsEvidenceBundle(detail) && !requestedBySelf
+        ? allowed
+        : blocked(requestedBySelf ? SELF_APPROVAL_WHY : phone ? PHONE_WHY : o.role !== 'commander' ? '자동 추출로 바꾸기는 commander만 할 수 있습니다' : '증거 묶음을 기다리는 요청이 아닙니다'),
     reject:
       commander && full && status === 'PENDING_APPROVAL' && !requestedBySelf
         ? allowed

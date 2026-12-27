@@ -94,22 +94,17 @@ import {
   S3EvidenceDisposer,
   S3EvidenceObjectStore,
   S3ExternalPostCaptures,
-  UnavailableEvidenceDataRequests,
   UnavailableEvidenceInventory,
-  UnavailableEvidenceSubmissionBuilder,
-  UnavailableFraudCompensation,
   UnavailableFraudEventInfo,
-  UnavailableFraudInquiries,
   UnavailableFraudSeats,
   FraudRetention,
   startEvidenceSweep,
   VerifyDailySnapshots,
   consoleOriginFromEnv,
-  startSnapshotVerificationSweep,
-} from './modules/investigations/index.js';
+  startSnapshotVerificationSweep, ClickHouseEvidenceInventory, ComplianceEvidenceRequests, CoreFraudEventInfo, CsFraudCompensationCases, CsFraudInquiryReports, EvidenceSubmissionCsv, evidenceReaderFromEnv, TicketFraudSeats } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
-import { GrpcGateFlagReviews, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
+import { DrizzleCsCaseStore, GrpcGateFlagReviews, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
 import { PromFanLookupSignals, RedisUnmaskDailyCounter, fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
 
@@ -338,21 +333,24 @@ const evidenceCaptures =
         ...(evidenceEndpoint ? { endpoint: evidenceEndpoint } : {}),
       })
     : undefined;
+const evidenceReader = evidenceReaderFromEnv(process.env);
 const evidence =
   evidenceObjects && evidenceCaptures
     ? {
         store: new DrizzleFraudEvidenceStore(database, investigationStore),
         cases: investigationStore,
         objects: evidenceObjects,
-        inventory: new UnavailableEvidenceInventory(),
-        dataRequests: new UnavailableEvidenceDataRequests(),
-        submission: new UnavailableEvidenceSubmissionBuilder(),
-        eventInfo: new UnavailableFraudEventInfo(),
+        // 조사 저장소 읽기 자격이 없으면 묶음은 만드는 중에 머물고 기관 제출은 503이다
+        inventory: evidenceReader ? new ClickHouseEvidenceInventory({ reader: evidenceReader, snapshots: investigationStore }) : new UnavailableEvidenceInventory(),
+        // 자료 요청 유스케이스는 앱을 만든 뒤에 생기므로 부를 때 꺼낸다
+        dataRequests: new ComplianceEvidenceRequests(() => service.app.get(DataRequests), () => Date.now()),
+        submission: new EvidenceSubmissionCsv(() => Date.now()),
+        eventInfo: coreUrl ? new CoreFraudEventInfo(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) : new UnavailableFraudEventInfo(),
         captures: evidenceCaptures,
         // 외부 게시물 캡처의 악성 코드 검사(ADR-0579). 기본은 끔이고, 끄면 캡처는 검사 대기에 머문다
         scanner: evidenceCaptureScannerFromEnv(process.env) ?? new PendingMalwareScanner(),
-        seats: new UnavailableFraudSeats(),
-        inquiries: new UnavailableFraudInquiries(),
+        seats: fraudTickets ? new TicketFraudSeats(fraudTickets) : new UnavailableFraudSeats(),
+        inquiries: new CsFraudInquiryReports(new DrizzleCsCaseStore(database)),
         alerts: fraudAlerts,
         access: investigationAccess,
         now: () => Date.now(),
@@ -387,7 +385,7 @@ const investigations = {
   ...(fraudApproverDirectory ? { fraudApproverDirectory } : {}),
   ...(fraudCopies ? { fraudCopies } : {}),
   ...(fraudPriority ? { fraudPriority } : {}),
-  fraudCompensation: new UnavailableFraudCompensation(),
+  fraudCompensation: new CsFraudCompensationCases(() => service.app.get(ReceiveCaseRequested), () => Date.now()),
   ...(evidence ? { evidence } : {}),
   calendar: caseCalendar,
   notifier: new LoggingFraudNotifier(accountRef),

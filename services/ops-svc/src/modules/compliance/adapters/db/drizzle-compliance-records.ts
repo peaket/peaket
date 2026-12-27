@@ -76,6 +76,7 @@ const extractionScopeOf = (x: DataRequestExtraction | undefined): Record<string,
         ...(x.periodFromMs !== undefined ? { periodFromMs: x.periodFromMs } : {}),
         ...(x.periodToMs !== undefined ? { periodToMs: x.periodToMs } : {}),
         ...(x.rowCounts ? { rowCounts: { ...x.rowCounts } } : {}),
+        ...(x.fileSource ? { fileSource: x.fileSource } : {}),
         reason: x.reason,
         requestedAtMs: x.requestedAtMs,
         requesterRole: x.requesterRole,
@@ -250,7 +251,7 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
     const rows = await this.database.db
       .select()
       .from(dataRequest)
-      .where(q.statuses && q.statuses.length > 0 ? inArray(dataRequest.status, [...q.statuses]) : undefined)
+      .where(and(q.statuses && q.statuses.length > 0 ? inArray(dataRequest.status, [...q.statuses]) : undefined, q.excludeAwaitingBundle ? sql`${dataRequest.extractionScope} ->> 'fileSource' is distinct from 'EVIDENCE_BUNDLE'` : undefined))
       .orderBy(q.sort === 'LATEST' ? desc(dataRequest.createdAt) : asc(dataRequest.dueAt), asc(dataRequest.id));
     const at = q.cursor ? rows.findIndex((r) => r.id === q.cursor) : -1;
     const start = at >= 0 ? at + 1 : 0;
@@ -423,7 +424,8 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
   async approvedExtractionBacklog(): Promise<ApprovedExtractionBacklog> {
     // 한 문장: APPROVED 건(status·due_at 색인)마다 가장 늦은 APPROVED 결정(request_id·decided_at 색인)을 옆으로 붙여 센다
     const result = await this.database.db.execute(sql`
-      select count(*)::int as n, min(a.approved_at) as oldest_approved_at, min(r.due_at) as earliest_due_at
+      select count(*) filter (where r.extraction_scope ->> 'fileSource' is distinct from 'EVIDENCE_BUNDLE')::int as n,
+             min(a.approved_at) filter (where r.extraction_scope ->> 'fileSource' is distinct from 'EVIDENCE_BUNDLE') as oldest_approved_at, min(r.due_at) as earliest_due_at
       from data_request r
       left join lateral (
         select max(d.decided_at) as approved_at from data_request_approval d where d.request_id = r.id and d.decision = 'APPROVED'

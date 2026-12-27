@@ -227,9 +227,9 @@ export async function requestExtraction(p: Pod, id: string, items: readonly Data
   await p.dataRequests.requestExtraction(id, { dataItems: items, periodFrom: iso(P_FROM), periodTo: iso(P_TO), reason: REASON }, operator, operator.accountId);
 }
 
-export async function approve(p: Pod, id: string): Promise<void> {
+export async function approve(p: Pod, id: string, fileSource?: 'EXTRACTION' | 'EVIDENCE_BUNDLE'): Promise<void> {
   const commander = actor('commander');
-  await p.dataRequests.approve(id, commander, commander.accountId);
+  await p.dataRequests.approve(id, commander, commander.accountId, fileSource);
 }
 
 /** 접수 → 추출 요청 → 다른 commander 승인. 승인 안 바로 뽑기의 결과는 p의 원천 상태를 따른다 */

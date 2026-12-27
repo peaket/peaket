@@ -1,6 +1,6 @@
 export { ComplianceModule, type CompliancePortsWiring, type DatabaseComplianceWiring, type MemoryComplianceWiring } from './compliance.module.js';
 export { ComplianceNotices } from './application/compliance-notices.js';
-export { DataRequests } from './application/data-requests.js';
+export { DataRequests, type EvidenceScopeAnswer } from './application/data-requests.js';
 export { Incidents } from './application/incidents.js';
 export { AccessReviews } from './application/access-reviews.js';
 export { ComplianceDocuments } from './application/compliance-documents.js';
@@ -44,6 +44,7 @@ export {
   type AuthoritySources,
   type AuthoritySubjectSource,
 } from './domain/authority-extract.js';
+export { csvCell } from './domain/csv-cell.js';
 export { AUTHORITY_SUBMISSION_SECTIONS, AUTHORITY_USE_LIMIT_NOTICE, buildAuthoritySubmissionCsv, type AuthoritySubmissionInput } from './domain/authority-submission.js';
 export * from './domain/compliance-notice.js';
 export * from './domain/data-request.js';

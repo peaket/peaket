@@ -78,7 +78,8 @@ describe('CS 처리함 건 접수', () => {
   // PRF-175(ADR-0400): 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER)을 받아 받는 종류는 스물다섯이다
   // F-06-4(ADR-0422 결정 4, transfer-refund §7.1 '남용 표시', R-T13 ①): 남용 표시(ABUSE_FLAG)를 받아 받는 종류는 스물여섯이다
   // 미성년자 계약 취소(MINOR_CONTRACT_CANCEL, d5 §7.6·transfer-refund §7.1)를 받아 받는 종류는 스물여덟이다(대상 = 문의 ID, 결과 3영업일)
-  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 P-T39 ④ 받는 종류 스물여덟 밖은 종류마다 건을 만들지 않는다', async () => {
+  // 부정 예매 이의 보상(FRAUD_OBJECTION_COMPENSATION, ADR-0619)을 받아 받는 종류는 스물아홉이다(대상 = 표 ID, 결과 3영업일)
+  test('GAT-090 A4 J-T35 ③ R-T48 ③ J-T38 ⑥ J-T41 ② IR-11 F-06-5 P-T39 ④ 받는 종류 스물아홉 밖은 종류마다 건을 만들지 않는다', async () => {
     const accepted = new Set([
       'REFUND_FAILED',
       'FLAGGED',
@@ -108,9 +109,10 @@ describe('CS 처리함 건 접수', () => {
       'CHARGED_ON_CLOSED_ORDER',
       'ABUSE_FLAG',
       'MINOR_CONTRACT_CANCEL',
+      'FRAUD_OBJECTION_COMPENSATION',
     ]);
     const others = CS_CASE_KINDS.filter((k) => !accepted.has(k));
-    expect(others.length).toBe(CS_CASE_KINDS.length - 28);
+    expect(others.length).toBe(CS_CASE_KINDS.length - 29);
     expect(others).toEqual(expect.arrayContaining(['UNKNOWN_PAYMENT']));
     expect(others).not.toContain('TICKET_NOT_ISSUED');
     // 포트원 실행·원장 불일치는 이제 받는 쪽이다

@@ -1,7 +1,7 @@
 // 티켓 발권·취소·월렛 목록 유스케이스(BUILD_ORDER HOT-160, docs/features/payment.md §2·§4.1).
 // 저장소가 멱등·행 잠금을 맡고, 여기서는 입력 검사·티켓 키/QR 만들기·목록 커서만 다룬다.
 import { uuidv7, type Clock } from '@peaket/platform';
-import type { TicketStore } from '../domain/ports.js';
+import type { FraudTicketView, TicketStore } from '../domain/ports.js';
 import {
   type BlockTicketIssuanceInput,
   type BlockTicketIssuanceResult,
@@ -40,6 +40,8 @@ import {
   type TicketRecord,
   ticketKeyHash,
   TicketReclaimError,
+  MAX_FRAUD_SEAT_LABELS,
+  seatKeyOf,
 } from '../domain/ticket.js';
 
 export interface TicketServiceDeps {
@@ -159,15 +161,22 @@ export class TicketService {
   }
 
   /**
-   * 부정 예매 조사에 쓰는 표 목록(ops-svc만). 회차와 결제자 묶음으로 찾고, 표마다 지금 보유자·상태·입장 기록 유무를 준다.
-   * 회차 ID는 UUID, 결제자는 1~100명이어야 하며 아니면 TicketInputError다.
+   * 부정 예매 조사에 쓰는 표 목록(ops-svc만). 회차와 결제자 묶음(또는 좌석 이름)으로 찾고, 표마다 지금 보유자·상태·입장 기록 유무를 준다.
+   * 회차 ID는 UUID, 결제자는 1~100명이나 좌석 이름 1~20개 가운데 하나여야 하며 아니면 TicketInputError다.
    */
-  async listFraudTickets(input: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly { ticketId: string; payerAccountId: string; holderAccountId: string; status: string; entryRecorded: boolean }[]> {
+  async listFraudTickets(input: { eventId: string; payerAccountIds: readonly string[]; seatLabels?: readonly string[] }): Promise<readonly FraudTicketView[]> {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const seatKeys = (input.seatLabels ?? []).map(seatKeyOf);
+    if (seatKeys.length > 0) {
+      if (!uuid.test(input.eventId) || input.payerAccountIds.length > 0 || seatKeys.length > MAX_FRAUD_SEAT_LABELS || seatKeys.some((k) => k === '' || k.length > 64)) {
+        throw new TicketInputError('ListFraudTickets 입력이 틀렸다');
+      }
+      return this.deps.store.listFraudTickets({ eventId: input.eventId, seatKeys });
+    }
     if (!uuid.test(input.eventId) || input.payerAccountIds.length === 0 || input.payerAccountIds.length > 100 || input.payerAccountIds.some((a) => !uuid.test(a))) {
       throw new TicketInputError('ListFraudTickets 입력이 틀렸다');
     }
-    return this.deps.store.listFraudTickets(input);
+    return this.deps.store.listFraudTickets({ eventId: input.eventId, payerAccountIds: input.payerAccountIds });
   }
 
   async list(input: ListTicketsInput): Promise<ListTicketsResult> {

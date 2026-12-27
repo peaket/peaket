@@ -76,6 +76,7 @@ service TicketService {
   // 티켓 키는 발권 응답에만 싣고 목록에는 싣지 않는다. QR 페이로드는 공개 포인터(PEAKET1:<ticket_id>)라 목록에도 싣는다.
   rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
   // F-04-13: ops-svc가 부정 예매 사건의 결제자별 표를 나열한다(회차·결제자). 내부 토큰과 호출자 ops-svc만 받는다.
+  // F-04-14: 외부 게시물이 말하는 좌석과 맞는 표를 찾을 때는 결제자 대신 좌석 이름으로 묻는다(ADR-0619).
   rpc ListFraudTickets(ListFraudTicketsRequest) returns (ListFraudTicketsResponse);
 
   // 양도 회수(F-06-3, transfer-refund §3.1·§7.2, POL-038 ③, FR-059). 부르는 쪽은 ops-svc뿐이다.
@@ -405,8 +406,10 @@ message ListTicketsResponse {
 message ListFraudTicketsRequest {
   // 회차 ID(필수).
   string event_id = 1;
-  // 결제자 계정 ID 목록(1~100).
+  // 결제자 계정 ID 목록(1~100). seat_labels를 보내면 비운다.
   repeated string payer_account_ids = 2;
+  // 좌석 이름 목록(1~20, 예 'A구역 3열 14번'). 빈칸과 영문 대소문자를 빼고 발권 때 저장한 이름과 똑같은 표만 찾는다. payer_account_ids와 함께 보내면 INVALID_ARGUMENT다.
+  repeated string seat_labels = 3;
 }
 
 // 사건 조사용 표 한 장. 보유자(양도받은 사람)와 입장 기록을 함께 싣는다.
@@ -416,6 +419,8 @@ message FraudTicket {
   string holder_account_id = 3;
   TicketStatus status = 4;
   bool entry_recorded = 5;
+  // 발권 때 저장한 좌석 이름. 이름이 없는 옛 표는 빈 글이다.
+  string seat_label = 6;
 }
 
 message ListFraudTicketsResponse {

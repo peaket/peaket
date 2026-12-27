@@ -326,6 +326,14 @@ export {
   UnavailableFraudInquiries,
   UnavailableFraudSeats,
 } from './adapters/unavailable-evidence.js';
+export { CoreFraudEventInfo } from './adapters/core-fraud-event-info.js';
+export { CsFraudCompensationCases, CsFraudInquiryReports } from './adapters/cs-fraud-cases.js';
+export { ComplianceEvidenceRequests } from './adapters/compliance-evidence-requests.js';
+export { EvidenceSubmissionCsv } from './adapters/evidence-submission-csv.js';
+export { TicketFraudSeats } from './adapters/ticket-fraud-seats.js';
+export { ClickHouseEvidenceInventory, EVIDENCE_ROW_LIMIT } from './adapters/clickhouse-evidence-inventory.js';
+export { evidenceReaderFromEnv } from './adapters/graph-wiring.js';
+export { claimedSeatLabels, MAX_CLAIMED_SEATS } from './domain/claimed-seats.js';
 export type {
   EvidenceDataRequests,
   EvidenceInventory,

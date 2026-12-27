@@ -36,6 +36,15 @@ export class GrpcFraudTickets implements FraudTicketDirectory {
   }
 
   async listForAction(i: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly FraudTicketRef[]> {
+    return (await this.#list({ event_id: i.eventId, payer_account_ids: [...i.payerAccountIds] })).map(({ seatLabel: _, ...ref }) => ref);
+  }
+
+  /** 좌석 이름(1~20)이 똑같은 표. 이름은 ticket-svc가 빈칸·대소문자를 맞춰 견준다 */
+  async listBySeatLabels(i: { eventId: string; seatLabels: readonly string[] }): Promise<readonly (FraudTicketRef & { seatLabel: string })[]> {
+    return this.#list({ event_id: i.eventId, seat_labels: [...i.seatLabels] });
+  }
+
+  async #list(request: Record<string, unknown>): Promise<(FraudTicketRef & { seatLabel: string })[]> {
     const metadata = new grpc.Metadata();
     if (this.#token) {
       metadata.set(INTERNAL_GRPC_TOKEN_HEADER, this.#token);
@@ -43,7 +52,7 @@ export class GrpcFraudTickets implements FraudTicketDirectory {
     }
     const out = await new Promise<Record<string, unknown>>((resolve, reject) => {
       this.#client.ListFraudTickets(
-        { event_id: i.eventId, payer_account_ids: [...i.payerAccountIds] },
+        request,
         metadata,
         { deadline: Date.now() + DEADLINE_MS },
         (e, v) => (e ? reject(e) : resolve(v ?? {})),
@@ -56,6 +65,7 @@ export class GrpcFraudTickets implements FraudTicketDirectory {
       holderAccountId: typeof t.holder_account_id === 'string' ? t.holder_account_id : '',
       status: statusOf(t.status),
       entryRecorded: t.entry_recorded === true,
+      seatLabel: typeof t.seat_label === 'string' ? t.seat_label : '',
     }));
   }
 

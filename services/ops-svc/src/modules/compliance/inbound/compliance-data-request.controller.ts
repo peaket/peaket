@@ -4,6 +4,7 @@
 // 목록·상세는 private, no-store다. CS는 view SUMMARY만 받는다(서버가 칸을 뺀다).
 import { Body, Controller, Get, Header, Headers, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
+  CreateOpsComplianceDataRequestApprovalBody,
   CreateOpsComplianceDataRequestApprovalResponse,
   CreateOpsComplianceDataRequestBody,
   CreateOpsComplianceDataRequestExtractionRequestBody,
@@ -27,6 +28,8 @@ import { DataRequests } from '../application/data-requests.js';
 
 /** 경로 ID는 UUID 형식까지 여기서 막지 않는다. 없는 ID는 404로 답한다(계약의 404) */
 const RequestIdParams = z.object({ requestId: z.string() }).strict();
+/** 본문 없이 승인하면 자동 추출이다(본문이 생기기 전의 부름과 같다) */
+const ApprovalBody = CreateOpsComplianceDataRequestApprovalBody.nullish();
 
 const keyOf = (raw: string | undefined): string => {
   const key = parseIdempotencyKey(raw);
@@ -94,13 +97,14 @@ export class ComplianceDataRequestController {
   @Post(':requestId/approvals')
   @HttpCode(200)
   @Roles(['commander'])
-  @ContractRouteSchema({ params: RequestIdParams, responses: { 200: CreateOpsComplianceDataRequestApprovalResponse } })
+  @ContractRouteSchema({ params: RequestIdParams, body: ApprovalBody, responses: { 200: CreateOpsComplianceDataRequestApprovalResponse } })
   async approve(
     @ContractParams(RequestIdParams) params: z.output<typeof RequestIdParams>,
     @CurrentPrincipal() me: Principal,
     @Headers('x-reauth-token') reauthToken: string | undefined,
+    @ContractBody(ApprovalBody) body: z.output<typeof ApprovalBody>,
   ) {
-    return this.requests.approve(params.requestId, actorOf(me), reauthToken);
+    return this.requests.approve(params.requestId, actorOf(me), reauthToken, body?.fileSource);
   }
 
   @Post(':requestId/rejections')

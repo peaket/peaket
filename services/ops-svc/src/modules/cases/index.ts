@@ -1,5 +1,6 @@
 // CS 처리함 모듈의 공개 면(다른 컨텍스트·시작 파일·Kafka 소비자는 이 파일로만 가져온다).
 export {
+  detailFor,
   ACCEPTED_KINDS,
   CS_CASE_KINDS,
   CS_CASE_STATUSES,

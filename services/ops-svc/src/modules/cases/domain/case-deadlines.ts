@@ -71,6 +71,9 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
     // 소명(transfer-refund §7.1 '소명(APPEAL)'): 예매 제한·부정 예매 소명 결과 3영업일 [가정]. 양도 회수 소명은 승인 업무 기한을 따른다
     case 'APPEAL':
       return { result: bd(3) };
+    // 부정 예매 이의 보상(transfer-refund §7.1, 결과 3영업일 [가정])
+    case 'FRAUD_OBJECTION_COMPENSATION':
+      return { result: bd(3) };
     // d5 §7.6 '알림 미도달 건'(기한 1영업일 [가정], notify §4.10.1)
     case 'NOTIFICATION_UNDELIVERED':
       return { result: bd(1) };

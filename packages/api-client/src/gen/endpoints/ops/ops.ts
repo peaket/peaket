@@ -128,6 +128,7 @@ import type {
   CsCaseDetail,
   CsCasePage,
   DataRequest,
+  DataRequestApprovalCreate,
   DataRequestCreate,
   DataRequestDisposalDemandCreate,
   DataRequestExtractionCreate,
@@ -3598,10 +3599,15 @@ export type createOpsComplianceDataRequestApprovalResponse409 = {
   status: 409
 }
 
+export type createOpsComplianceDataRequestApprovalResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceDataRequestApprovalResponseSuccess = (createOpsComplianceDataRequestApprovalResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceDataRequestApprovalResponseError = (createOpsComplianceDataRequestApprovalResponse403 | createOpsComplianceDataRequestApprovalResponse404 | createOpsComplianceDataRequestApprovalResponse409) & {
+export type createOpsComplianceDataRequestApprovalResponseError = (createOpsComplianceDataRequestApprovalResponse403 | createOpsComplianceDataRequestApprovalResponse404 | createOpsComplianceDataRequestApprovalResponse409 | createOpsComplianceDataRequestApprovalResponse422) & {
   headers: Headers;
 };
 
@@ -3614,17 +3620,32 @@ export const getCreateOpsComplianceDataRequestApprovalUrl = (requestId: string,)
 }
 
 /**
- * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. 두 번째 승인(POST /v1/ops/commands/{commandId}/approvals)과 같은 모양이다. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, act는 '수사기관 자료', POL-020, docs/features/identity.md §3, 추천 적용 2026-10-30). PENDING_APPROVAL이면 APPROVED로 바꾸고, 시스템이 승인된 범위의 행만 뽑아 제출 파일(documents의 kind SUBMISSION_FILE)과 SHA-256을 만든 뒤 EXTRACTED가 된다. 요청자 ≠ 승인자는 DB 검사 제약도 지킨다(docs/data.md data_request_approval)
+ * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. 두 번째 승인(POST /v1/ops/commands/{commandId}/approvals)과 같은 모양이다. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, act는 '수사기관 자료', POL-020, docs/features/identity.md §3, 추천 적용 2026-10-30). PENDING_APPROVAL이면 APPROVED로 바꾸고, 시스템이 승인된 범위의 행만 뽑아 제출 파일(documents의 kind SUBMISSION_FILE)과 SHA-256을 만든 뒤 EXTRACTED가 된다. fileSource EVIDENCE_BUNDLE이면 뽑지 않고 APPROVED에 두며, 증거 묶음 내보내기가 파일을 붙이면 EXTRACTED가 된다. 그 상태의 요청에 fileSource EXTRACTION으로 다시 승인하면 자동 추출로 바뀐다(ADR-0620). 요청자 ≠ 승인자는 DB 검사 제약도 지킨다(docs/data.md data_request_approval)
  * @summary 자료 추출 승인(요청자가 아닌 commander, 실행 직전 재인증)
  */
-export const createOpsComplianceDataRequestApproval = async (requestId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsComplianceDataRequestApprovalResponseSuccess> => {
+export const createOpsComplianceDataRequestApproval = async (requestId: string,
+    dataRequestApprovalCreate?: DataRequestApprovalCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsComplianceDataRequestApprovalResponseSuccess> => {
 
-  return orvalFetch<createOpsComplianceDataRequestApprovalResponseSuccess>(getCreateOpsComplianceDataRequestApprovalUrl(requestId),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsComplianceDataRequestApprovalResponseSuccess>(getCreateOpsComplianceDataRequestApprovalUrl(requestId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(dataRequestApprovalCreate)
   }
 );}
 

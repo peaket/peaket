@@ -35,7 +35,7 @@ import {
   type AuthoritySubjectSource,
 } from '../domain/authority-extract.js';
 import { buildAuthoritySubmissionCsv } from '../domain/authority-submission.js';
-import type { DataItemKind, DataRequestSubject } from '../domain/data-request.js';
+import type { DataItemKind, DataRequestRecord, DataRequestSubject } from '../domain/data-request.js';
 import type { AuthorityDataCounter, AuthorityExtractor } from '../domain/ports.js';
 
 export interface AuthorityExtractionDeps {
@@ -122,6 +122,16 @@ export class AuthorityExtraction implements AuthorityDataCounter, AuthorityExtra
       return { bytes, mediaType: 'text/csv' };
     } catch (e) {
       throw this.#failed(run, 'data-request-extract-failed', e);
+    }
+  }
+
+  /** 요청서 대상자의 계정(병합된 계정 포함). 원천이 실패하면 던진다 */
+  async accountsOf(request: DataRequestRecord): Promise<readonly string[]> {
+    const run = this.#start({ request, dataItems: [] });
+    try {
+      return (await this.#resolve(run, request.subjects)).accounts;
+    } catch (e) {
+      throw this.#failed(run, 'data-request-subjects-failed', e);
     }
   }
 

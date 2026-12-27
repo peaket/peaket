@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { DataRequestListItemExtractionFileSource } from './dataRequestListItemExtractionFileSource';
 import type { DataRequestListItemExtractionRequesterRole } from './dataRequestListItemExtractionRequesterRole';
 import type { DataRequestListItemExtractionRowCounts } from './dataRequestListItemExtractionRowCounts';
 
@@ -28,4 +29,6 @@ export type DataRequestListItemExtraction = {
   requesterRole?: DataRequestListItemExtractionRequesterRole;
   /** 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때 */
   approvalExpiresAt?: string;
+  /** 승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620) */
+  fileSource?: DataRequestListItemExtractionFileSource;
 } | null;

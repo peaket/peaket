@@ -21,7 +21,7 @@ export interface ClickHouseGraphReaderConfig {
 
 interface RawReply {
   readonly ok: boolean;
-  readonly text: string;
+  readonly bytes: Uint8Array;
 }
 
 /** ILLEGAL_FINAL(181)만 FINAL을 뺀 같은 문장으로 다시 보낸다 */
@@ -44,14 +44,9 @@ export class ClickHouseGraphReader {
   }
 
   async rows<T = Record<string, unknown>>(sql: string, params: Readonly<Record<string, string>> = {}): Promise<T[]> {
-    const first = await this.#send(sql, params);
-    let reply = first;
-    if (!first.ok && ILLEGAL_FINAL.test(first.text) && /\bFINAL\b/.test(sql)) {
-      reply = await this.#send(sql.replace(FINAL_MODIFIER, ''), params);
-    }
-    if (!reply.ok) throw new FraudGraphUnavailableError();
+    const body = await this.#read(sql, params, 'JSON');
     try {
-      const parsed = JSON.parse(reply.text) as { data?: unknown };
+      const parsed = JSON.parse(Buffer.from(body).toString('utf8')) as { data?: unknown };
       if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.data)) throw new FraudGraphUnavailableError();
       return parsed.data as T[];
     } catch (error) {
@@ -60,17 +55,33 @@ export class ClickHouseGraphReader {
     }
   }
 
-  async #send(sql: string, params: Readonly<Record<string, string>>): Promise<RawReply> {
-    const query = Object.fromEntries(Object.entries(params).map(([k, v]) => [`param_${k}`, v]));
+  /** 같은 고정 문장의 결과를 파일 바이트로 받는다(증거 묶음의 Arrow 파일) */
+  async bytes(sql: string, params: Readonly<Record<string, string>>, format: 'ArrowStream'): Promise<Uint8Array> {
+    return this.#read(sql, params, format);
+  }
+
+  async #read(sql: string, params: Readonly<Record<string, string>>, format: 'JSON' | 'ArrowStream'): Promise<Uint8Array> {
+    let reply = await this.#send(sql, params, format);
+    if (!reply.ok && ILLEGAL_FINAL.test(Buffer.from(reply.bytes).toString('utf8')) && /\bFINAL\b/.test(sql)) {
+      reply = await this.#send(sql.replace(FINAL_MODIFIER, ''), params, format);
+    }
+    if (!reply.ok) throw new FraudGraphUnavailableError();
+    return reply.bytes;
+  }
+
+  async #send(sql: string, params: Readonly<Record<string, string>>, format: 'JSON' | 'ArrowStream'): Promise<RawReply> {
+    const query: Record<string, string> = Object.fromEntries(Object.entries(params).map(([k, v]) => [`param_${k}`, v]));
+    // 파일은 다 만든 뒤에 보내게 한다. 흘려보내면 도중에 실패해도 200이라 잘린 파일이 증거로 봉인된다
+    if (format === 'ArrowStream') query.wait_end_of_query = '1';
     try {
       const res = await this.#client.request({
         method: 'POST',
         path: '/',
         query,
         headers: { ...this.#auth, 'content-type': 'text/plain; charset=utf-8' },
-        body: `${sql} FORMAT JSON`,
+        body: `${sql} FORMAT ${format}`,
       });
-      return { ok: res.ok, text: await res.text() };
+      return { ok: res.ok, bytes: new Uint8Array(await res.arrayBuffer()) };
     } catch {
       // 시간 초과·연결 실패. 오류 원문·URL을 싣지 않는다
       throw new FraudGraphUnavailableError();

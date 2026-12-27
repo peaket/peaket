@@ -9,6 +9,7 @@ import {
   EVIDENCE_RETENTION_AFTER_HOLD_MS,
   EXPORT_DAILY_LIMIT,
   EXPORT_VOLUME_CHECK,
+  authorityPosts,
   authoritySelection,
   canonicalJson,
   complaintPacket,
@@ -299,7 +300,11 @@ export class EvidenceBundles {
       if (scope.eventId !== bundle.eventId) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 회차가 다릅니다');
       if (scope.status !== 'APPROVED') throw bareProblem('data-request-not-approved', 409, '승인된 기관 요청이 아닙니다');
       const c = await this.d.cases.getCase(bundle.caseId);
-      const accountIds = scope.accountIds ?? (c ? active(c).map((m) => m.accountId) : []);
+      // 요청 대상자와 이 사건의 계정이 겹치는 부분만 낸다(forensic-replay §6.7.7). 겹치는 계정이 없으면 다른 사건·회차의 요청이다
+      const members = c ? active(c).map((m) => m.accountId) : [];
+      const targets = scope.accountIds ? new Set(scope.accountIds) : null;
+      const accountIds = targets ? members.filter((a) => targets.has(a)) : members;
+      if (accountIds.length === 0) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 대상자가 이 사건에 없습니다');
       const snapshot = c ? await this.d.cases.latestSnapshot(c.eventId) : null;
       // AUTHORITY는 묶음의 파일이 아니라 마지막 판의 기록을 다시 읽으므로, 읽기 전에 그 판도 본다
       if (snapshot) await this.#assertSnapshotsExportable(bundle.eventId, [snapshot.version]);
@@ -309,10 +314,16 @@ export class EvidenceBundles {
         fromMs: scope.fromMs,
         toMs: scope.toMs,
         snapshotVersions: snapshot ? [snapshot.version] : [],
+        need: 'ROWS',
       });
-      const selection = authoritySelection({ rows: inventory.files.flatMap((f) => f.rows), scope });
-      const built = await this.d.submission.build({ scope, rows: selection.selected, posts });
+      const rows = inventory.files.flatMap((f) => f.rows);
+      const selection = authoritySelection({ rows, scope: { ...scope, accountIds } });
+      const built = await this.d.submission.build({ scope, rows: selection.selected, posts: authorityPosts({ posts, rows, scope, accountIds }) });
       if (built.sha256 !== sha256Hex(built.bytes) || built.rows !== selection.selected.length) throw bareProblem('dependency-unavailable', 503, '제출 파일을 확인하지 못했습니다');
+      detail.dataRequestId = scope.dataRequestId;
+      if (built.rows > BULK_EXPORT_ROWS) detail.bulk = true;
+      // 접속기록을 남기지 못하면 제출 파일을 붙이지 않는다(붙이면 요청이 EXTRACTED로 넘어가 되돌릴 수 없다)
+      await this.#recordExport(actor, bundle, built.rows, body, detail);
       const attached = await this.d.dataRequests.attachSubmission({
         dataRequestId: scope.dataRequestId,
         document: { mediaType: built.mediaType, bytes: built.bytes, sha256: built.sha256, rows: built.rows },
@@ -330,9 +341,6 @@ export class EvidenceBundles {
         actorId: actor.accountId,
         createdAtMs: nowMs,
       };
-      detail.dataRequestId = scope.dataRequestId;
-      if (built.rows > BULK_EXPORT_ROWS) detail.bulk = true;
-      await this.#recordExport(actor, bundle, built.rows, body, detail);
       await this.d.store.putExport(record, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'AUTHORITY', undefined, scope.dataRequestId), { idem, result: this.#exportView(record) });
       await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'AUTHORITY', undefined, scope.dataRequestId));
       await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'AUTHORITY', rows: built.rows }, nowMs);
@@ -465,9 +473,11 @@ export class EvidenceBundles {
       inventory = await this.d.inventory.read({
         eventId: c.eventId,
         accountIds: active(c).map((m) => m.accountId),
-        fromMs: Math.min(c.createdAtMs, snapshot?.frozenAtMs ?? c.createdAtMs),
+        // 사건을 연 때가 아니라 판매가 시작되기 전부터의 기록이 증거다. 회차 하나로 이미 좁혀져 있어 앞을 자르지 않는다
+        fromMs: 0,
         toMs: this.d.now(),
         snapshotVersions: snapshot ? [snapshot.version] : [],
+        need: 'ARROW',
       });
     } catch {
       return false;
@@ -845,7 +855,8 @@ export class ExternalPosts {
     let n = 0;
     for (const post of rows) {
       if (post.matchedTicketIds.length > 0) continue;
-      const event = await this.d.eventInfo.get(post.eventId);
+      // 회차 하나를 읽지 못해도 나머지는 본다(다음 정비에 다시 본다)
+      const event = await this.d.eventInfo.get(post.eventId).catch(() => null);
       // 사건에 쓰이지 않은 캡처는 공연 뒤 30일이 지나야 지운다. 그동안은 수사·분쟁에 쓸 수 있다.
       if (!event || nowMs < event.showAtMs + 30 * DAY) continue;
       try {

@@ -101,6 +101,8 @@ const canSee = (actor: CsActor, c: Pick<CsCase, 'kind' | 'category' | 'assignee'
 };
 /** 그 역할이 이 건을 고칠 수 있는가 */
 const canUpdate = (actor: CsActor, c: Pick<CsCase, 'kind' | 'category'>): boolean => {
+  // 부정 예매 이의 보상은 cs_lead만 처리한다(transfer-refund §7.1)
+  if (c.kind === 'FRAUD_OBJECTION_COMPENSATION') return actor.role === 'cs_lead';
   if (isCsRole(actor.role)) return !isOpsSideCase(c);
   if (!OPS_ROLES.has(actor.role) || !isOpsSideCase(c)) return false;
   return actor.role === 'commander' || !isCommanderOnlyCase(c);

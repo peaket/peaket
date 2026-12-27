@@ -1,6 +1,6 @@
 // SCR-032 자료 요청 상세(FR-034, d5 §7.5). 점검표·추출 범위·행 수·승인·거부·제출 기록·보존을 보인다.
 import { useState } from 'react';
-import { actionAvailability, complianceStatusLabel, deadlineView, listViewOf, DATA_ITEM_LABELS, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
+import { actionAvailability, awaitsEvidenceBundle, canUseEvidenceBundle, complianceStatusLabel, deadlineView, listViewOf, DATA_ITEM_LABELS, type ComplianceLayout, type ComplianceRole, type FileSource } from '../../model/compliance';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -26,7 +26,7 @@ export function DataRequestPanel({
   nowMs: number;
   busy: boolean;
   onExtract: (scope: { dataItems: string[]; periodFrom?: string; periodTo?: string; reason: string }) => void;
-  onApprove: () => void;
+  onApprove: (fileSource: FileSource) => void;
   onReject: (outcome: 'REVISE' | 'DECLINE', reason: string) => void;
   onSubmit: (d: { submittedAt: string; recipient: string; channel: string; fileSha256: string }) => void;
   onDisposalDemand?: (note: string) => void;
@@ -43,6 +43,10 @@ export function DataRequestPanel({
   const approveLeft = deadlineView(text(extraction.approvalExpiresAt), nowMs);
   const [items, setItems] = useState<string[]>(arr(extraction.dataItems).map(String));
   const [reason, setReason] = useState('');
+  const [chosenSource, setChosenSource] = useState<FileSource>('EXTRACTION');
+  const bundleAllowed = canUseEvidenceBundle(arr(extraction.dataItems).map(String));
+  // 묶음을 고른 뒤 묶음으로 낼 수 없는 다른 건으로 옮겨도 자동 추출로 보낸다
+  const fileSource: FileSource = bundleAllowed ? chosenSource : 'EXTRACTION';
   const [rejectReason, setRejectReason] = useState('');
   const [submit, setSubmit] = useState({ submittedAt: '', recipient: '', channel: '', fileSha256: '' });
   const phone = layout === 'phone';
@@ -101,11 +105,36 @@ export function DataRequestPanel({
               <span className="label">이 범위가 꼭 필요한 이유(사유)</span>
               <textarea className="input" value={reason} maxLength={2000} disabled={!a.extract.enabled || busy} onChange={(e) => setReason(e.target.value)} />
             </label>
+            {status === 'PENDING_APPROVAL' ? (
+              <fieldset className="col" style={{ gap: 6, border: 0, padding: 0, margin: 0 }} disabled={!a.approve.enabled || busy}>
+                <legend className="label">제출 파일을 만드는 방법</legend>
+                <label className="check-row">
+                  <input type="radio" name="fileSource" checked={fileSource === 'EXTRACTION'} onChange={() => setChosenSource('EXTRACTION')} />
+                  자동 추출: 승인하면 바로 운영 자료에서 뽑습니다
+                </label>
+                <label className="check-row">
+                  <input type="radio" name="fileSource" checked={fileSource === 'EVIDENCE_BUNDLE'} disabled={!bundleAllowed} onChange={() => setChosenSource('EVIDENCE_BUNDLE')} />
+                  증거 묶음: 부정 거래 조사의 사건에서 내보낸 파일을 냅니다
+                </label>
+                {bundleAllowed ? null : <p className="hint">구매자 정보나 통신이용자정보가 든 요청은 자동 추출로만 낼 수 있습니다.</p>}
+              </fieldset>
+            ) : null}
+            {awaitsEvidenceBundle(request) ? (
+              <div className="col" style={{ gap: 6 }}>
+                <p className="t-sm" role="status">
+                  증거 묶음을 기다리고 있습니다. 부정 거래 조사의 사건에서 증거 묶음을 '기관 제출'로 내보낼 때 이 자료 요청 번호를 적어 주세요: <span className="mono">{text(request.requestId)}</span>
+                </p>
+                <button className="btn btn-outline" type="button" disabled={!a.switchToExtraction.enabled || busy} aria-disabled={!a.switchToExtraction.enabled} title={a.switchToExtraction.reason} onClick={() => onApprove('EXTRACTION')}>
+                  자동 추출로 바꾸기
+                </button>
+                {a.switchToExtraction.reason ? <p className="hint">{a.switchToExtraction.reason}</p> : null}
+              </div>
+            ) : null}
             <div className="row wrap" style={{ gap: 8 }}>
               <button className="btn btn-primary" type="button" disabled={!a.extract.enabled || busy} aria-disabled={!a.extract.enabled} title={a.extract.reason} onClick={() => onExtract({ dataItems: items, reason })}>
                 추출 요청
               </button>
-              <button className="btn btn-primary" type="button" disabled={!a.approve.enabled || busy} aria-disabled={!a.approve.enabled} title={a.approve.reason} onClick={onApprove}>
+              <button className="btn btn-primary" type="button" disabled={!a.approve.enabled || busy} aria-disabled={!a.approve.enabled} title={a.approve.reason} onClick={() => onApprove(fileSource)}>
                 승인
               </button>
               <button className="btn btn-outline" type="button" disabled={!a.reject.enabled || busy} aria-disabled={!a.reject.enabled} title={a.reject.reason} onClick={() => onReject('REVISE', rejectReason)}>

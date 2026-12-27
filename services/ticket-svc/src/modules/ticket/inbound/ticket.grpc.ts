@@ -302,10 +302,10 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
       }
       const req = call.request;
       useCases.ticket
-        .listFraudTickets({ eventId: text(req.event_id), payerAccountIds: Array.isArray(req.payer_account_ids) ? req.payer_account_ids.map(text) : [] })
+        .listFraudTickets({ eventId: text(req.event_id), payerAccountIds: Array.isArray(req.payer_account_ids) ? req.payer_account_ids.map(text) : [], seatLabels: Array.isArray(req.seat_labels) ? req.seat_labels.map(text) : [] })
         .then((rows) => {
           cb(null, {
-            tickets: rows.map((t) => ({ ticket_id: t.ticketId, payer_account_id: t.payerAccountId, holder_account_id: t.holderAccountId, status: statusOf(t.status), entry_recorded: t.entryRecorded })),
+            tickets: rows.map((t) => ({ ticket_id: t.ticketId, payer_account_id: t.payerAccountId, holder_account_id: t.holderAccountId, status: statusOf(t.status), entry_recorded: t.entryRecorded, seat_label: t.seatLabel ?? '' })),
           });
         })
         .catch((err: unknown) => fail('ListFraudTickets', err, undefined, cb, onError));

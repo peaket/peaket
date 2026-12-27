@@ -89,6 +89,28 @@ describe('F-04-13 ListFraudTickets', () => {
     expect(ok.response.tickets).toHaveLength(2);
   });
 
+  test('FX-T19 좌석 이름으로 물으면 그 회차에서 이름이 똑같은 표만 준다(빈칸·대소문자는 맞춘다)', async () => {
+    const { store, service, t1, t2, t3, t4 } = setup();
+    for (const [t, seatLabel] of [[t1, 'A구역 3열 14번'], [t2, 'A구역 3열 1번'], [t3, 'BA구역 3열 14번'], [t4, 'A구역 3열 14번']] as const) store.tickets.set(t.ticketId, { ...t, seatLabel });
+    const handlers = ticketServiceHandlers({ ticket: service } as any, () => undefined) as unknown as Record<string, any>;
+    const out = await call(handlers, { event_id: EVENT_A, payer_account_ids: [], seat_labels: ['a구역3열 14번'] });
+    expect(out.error).toBeNull();
+    expect(out.response.tickets).toEqual([expect.objectContaining({ ticket_id: t1.ticketId, payer_account_id: PAYER, seat_label: 'A구역 3열 14번' })]);
+  });
+
+  test('FX-T19 좌석 이름과 결제자를 함께 보내거나 좌석이 20개를 넘거나 빈 이름이면 INVALID_ARGUMENT다', async () => {
+    const { service } = setup();
+    const handlers = ticketServiceHandlers({ ticket: service } as any, () => undefined) as unknown as Record<string, any>;
+    for (const request of [
+      { event_id: EVENT_A, payer_account_ids: [PAYER], seat_labels: ['A구역 3열 14번'] },
+      { event_id: EVENT_A, payer_account_ids: [], seat_labels: Array.from({ length: 21 }, (_, n) => `A구역 3열 ${n + 1}번`) },
+      { event_id: EVENT_A, payer_account_ids: [], seat_labels: [' '] },
+    ]) {
+      const out = await call(handlers, request);
+      expect((out.error as { code?: number }).code).toBe(3);
+    }
+  });
+
   test('FX-T12 76 ListFraudTickets는 회차나 결제자가 없으면 INVALID_ARGUMENT다', async () => {
     const { service } = setup();
     const handlers = ticketServiceHandlers({ ticket: service } as any, () => undefined) as unknown as Record<string, any>;

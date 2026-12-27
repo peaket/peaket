@@ -2,7 +2,7 @@
 // 자료 요청·사고·접속기록 점검·문서 메타데이터를 한 객체에 둔다. 바이트는 여기에 두지 않는다(Blob 포트가 맡는다).
 import type { ComplianceDocumentOwnerKind, ComplianceDocumentRecord, ComplianceScanStatus } from '../domain/compliance-document.js';
 import type { AccessFindingRecord, AccessReviewRecord } from '../domain/access-review.js';
-import type { DataRequestDecisionRecord, DataRequestRecord, ProvisionLedgerRecord } from '../domain/data-request.js';
+import { awaitsEvidenceBundle, type DataRequestDecisionRecord, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
 import type { IncidentFilingRecord, IncidentRecord } from '../domain/incident.js';
 import type {
   AccessReviewListQuery,
@@ -59,6 +59,7 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
   async listDataRequests(q: DataRequestListQuery): Promise<DataRequestListResult> {
     let items = [...this.dataRequests.values()];
     if (q.statuses && q.statuses.length > 0) items = items.filter((r) => q.statuses!.includes(r.status));
+    if (q.excludeAwaitingBundle) items = items.filter((r) => !awaitsEvidenceBundle(r));
     items.sort((a, b) => (q.sort === 'LATEST' ? b.createdAtMs - a.createdAtMs : a.dueAtMs - b.dueAtMs));
     const at = q.cursor ? items.findIndex((r) => r.requestId === q.cursor) : -1;
     const start = at >= 0 ? at + 1 : 0;
@@ -126,7 +127,8 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
   }
 
   async approvedExtractionBacklog(): Promise<ApprovedExtractionBacklog> {
-    const waiting = [...this.dataRequests.values()].filter((r) => r.status === 'APPROVED');
+    const approved = [...this.dataRequests.values()].filter((r) => r.status === 'APPROVED');
+    const waiting = approved.filter((r) => !awaitsEvidenceBundle(r));
     const ids = new Set(waiting.map((r) => r.requestId));
     // 요청마다 가장 늦은 APPROVED 결정이 지금의 승인이다(Drizzle의 lateral max와 같은 뜻)
     const approvedAt = new Map<string, number>();
@@ -137,7 +139,7 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
     return {
       count: waiting.length,
       oldestApprovedAtMs: minOf([...approvedAt.values()]),
-      earliestDueAtMs: minOf(waiting.map((r) => r.dueAtMs)),
+      earliestDueAtMs: minOf(approved.map((r) => r.dueAtMs)),
     };
   }
 

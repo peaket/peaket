@@ -1,6 +1,6 @@
 // 메모리 티켓 저장소(BUILD_ORDER HOT-160 단위 시험). 운영은 adapters/db/drizzle-ticket-store.ts를 쓴다.
 // 같은 주문·세대 발권의 경합을 한 맵으로 모으고, 취소는 티켓별로 한 번만 기록한다.
-import type { TicketStore, IssueStoreInput } from '../domain/ports.js';
+import type { FraudTicketQuery, FraudTicketView, TicketStore, IssueStoreInput } from '../domain/ports.js';
 import {
   type BlockTicketIssuanceInput,
   type BlockTicketIssuanceResult,
@@ -30,6 +30,7 @@ import {
   type TransferReclaimOutcome,
   walletCursorOf,
   walletTicketOf,
+  seatKeyOf,
 } from '../domain/ticket.js';
 import { ownershipFreezeAtMs } from '../domain/entry-time.js';
 import { beforeEntryStart } from '../domain/transfer.js';
@@ -330,11 +331,11 @@ export class MemoryTicketStore implements TicketStore {
       .map((t) => ({ ticketId: t.ticketId, status: t.status }));
   }
 
-  async listFraudTickets(input: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly { ticketId: string; payerAccountId: string; holderAccountId: string; status: string; entryRecorded: boolean }[]> {
+  async listFraudTickets(input: FraudTicketQuery): Promise<readonly FraudTicketView[]> {
     return [...this.tickets.values()]
-      .filter((t) => t.eventId === input.eventId && input.payerAccountIds.includes(t.payerAccountId))
+      .filter((t) => t.eventId === input.eventId && (input.seatKeys ? t.seatLabel !== undefined && input.seatKeys.includes(seatKeyOf(t.seatLabel)) : (input.payerAccountIds ?? []).includes(t.payerAccountId)))
       .sort((a, b) => a.ticketId.localeCompare(b.ticketId))
-      .map((t) => ({ ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, status: t.status, entryRecorded: this.entries.has(t.ticketId) }));
+      .map((t) => ({ ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, status: t.status, entryRecorded: this.entries.has(t.ticketId), ...(t.seatLabel ? { seatLabel: t.seatLabel } : {}) }));
   }
 
   async list(input: ListTicketsInput): Promise<ListTicketsResult> {

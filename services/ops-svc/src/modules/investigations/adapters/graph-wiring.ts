@@ -41,6 +41,21 @@ export interface FraudGraphSourceWiring {
   readonly warnings: readonly string[];
 }
 
+/** 증거 묶음이 inv를 읽는 한도. 읽기 사용자 프로필의 질의 60초(0002_inv_users.sql)보다 조금 길다 */
+export const EVIDENCE_READ_TIMEOUT_MS = 65_000;
+
+/** 증거 묶음용 inv 읽기. 그래프와 같은 자격이고 한도만 길다. 자격이 없거나 주소가 틀리면 undefined */
+export function evidenceReaderFromEnv(env: NodeJS.ProcessEnv): ClickHouseGraphReader | undefined {
+  const url = (env.PEAKET_CLICKHOUSE_URL ?? '').trim();
+  const password = env.PEAKET_INV_READER_PASSWORD ?? '';
+  if (url === '' || password === '') return undefined;
+  try {
+    return new ClickHouseGraphReader({ baseUrl: url, user: (env.PEAKET_INV_READER_USER ?? '').trim() || 'inv_reader', password, timeoutCapMs: EVIDENCE_READ_TIMEOUT_MS });
+  } catch {
+    return undefined;
+  }
+}
+
 /** ClickHouse inv 자격 세 갈래(없음·하나뿐·둘 다). 경고에는 이유와 환경 이름만 쓴다(계획 §3.8) */
 export function fraudGraphWiringFromEnv(env: NodeJS.ProcessEnv): FraudGraphSourceWiring {
   const envName = envNameOf(env);

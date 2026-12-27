@@ -672,6 +672,8 @@ export interface EvidenceInventory {
     fromMs: number;
     toMs: number;
     snapshotVersions: readonly number[];
+    /** ARROW는 묶음에 넣을 파일만(rows 빈 배열), ROWS는 제출 범위를 고를 행만(arrow 빈 바이트). 없으면 둘 다 */
+    need?: 'ARROW' | 'ROWS';
   }): Promise<{
     files: readonly { name: string; table: string; sql: string; arrow: Uint8Array; rows: readonly EvidenceRow[] }[];
     snapshots: readonly { version: number; invHash: string; tableRowCounts: Record<string, number> }[];
@@ -709,7 +711,8 @@ export interface FraudSeatDirectory {
 }
 
 export interface FraudInquiryReports {
-  publicPost(i: { reportCaseId: string; eventId: string }): Promise<{ inquiryType: string; postUrl: string } | null>;
+  /** 신고가 접수된 CS 처리함 건의 문의 유형. 문의 건이 아니거나 없으면 null */
+  publicPost(i: { reportCaseId: string; eventId: string }): Promise<{ inquiryType: string } | null>;
 }
 
 export interface FraudCompensationCases {

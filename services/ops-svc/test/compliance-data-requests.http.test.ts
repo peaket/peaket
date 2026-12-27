@@ -193,6 +193,25 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect((await post('/v1/ops/compliance/data-requests', identity.ops('cs_lead'), body())).statusCode).toBe(403);
   });
 
+  test('ADR-0620 증거 묶음으로 승인하면 자동 추출을 돌리지 않고 APPROVED에 두며, 본문 없이 다시 승인하면 자동 추출로 바뀐다', async () => {
+    await harness();
+    const operator = identity.ops('operator');
+    const commander = identity.ops('commander');
+    const token = (who: Record<string, string>) => ({ 'x-reauth-token': reauth.issue(who['x-user-id']!, who['x-session-id']!) });
+    const requestId = await createRequest(operator);
+    const url = `/v1/ops/compliance/data-requests/${requestId}`;
+    expect((await post(`${url}/extraction-requests`, operator, { dataItems: ['BOOKINGS'], reason: '사유' }, token(operator))).statusCode).toBe(202);
+    expect((await post(`${url}/approvals`, commander, { fileSource: 'OTHER' }, token(commander))).statusCode).toBe(400);
+    const approved = await post(`${url}/approvals`, commander, { fileSource: 'EVIDENCE_BUNDLE' }, token(commander));
+    expect(approved.statusCode, approved.payload).toBe(200);
+    expect(json(approved)).toMatchObject({ status: 'APPROVED', documents: [], extraction: { fileSource: 'EVIDENCE_BUNDLE' } });
+    expect(extractor.calls).toBe(0);
+    const switched = await svc.http.inject({ method: 'POST', url: `${url}/approvals`, headers: { ...commander, ...token(commander) } });
+    expect(switched.statusCode, switched.payload).toBe(200);
+    expect(json(switched)).toMatchObject({ status: 'EXTRACTED', extraction: { fileSource: 'EXTRACTION' } });
+    expect(extractor.calls).toBe(1);
+  });
+
   test('C-T59 요청자 본인과 다른 역할은 승인·거부할 수 없다(403)', async () => {
     await harness();
     const operator = identity.ops('operator');

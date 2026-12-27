@@ -2221,7 +2221,8 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish(),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -2356,7 +2357,8 @@ export const GetOpsComplianceDataRequestResponse = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -2446,7 +2448,8 @@ export const CreateOpsComplianceDataRequestExtractionRequestResponse = zod.objec
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -2464,7 +2467,7 @@ export const CreateOpsComplianceDataRequestExtractionRequestResponse = zod.objec
 }).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
- * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. 두 번째 승인(POST /v1/ops/commands/{commandId}/approvals)과 같은 모양이다. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, act는 '수사기관 자료', POL-020, docs/features/identity.md §3, 추천 적용 2026-10-30). PENDING_APPROVAL이면 APPROVED로 바꾸고, 시스템이 승인된 범위의 행만 뽑아 제출 파일(documents의 kind SUBMISSION_FILE)과 SHA-256을 만든 뒤 EXTRACTED가 된다. 요청자 ≠ 승인자는 DB 검사 제약도 지킨다(docs/data.md data_request_approval)
+ * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. 두 번째 승인(POST /v1/ops/commands/{commandId}/approvals)과 같은 모양이다. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, act는 '수사기관 자료', POL-020, docs/features/identity.md §3, 추천 적용 2026-10-30). PENDING_APPROVAL이면 APPROVED로 바꾸고, 시스템이 승인된 범위의 행만 뽑아 제출 파일(documents의 kind SUBMISSION_FILE)과 SHA-256을 만든 뒤 EXTRACTED가 된다. fileSource EVIDENCE_BUNDLE이면 뽑지 않고 APPROVED에 두며, 증거 묶음 내보내기가 파일을 붙이면 EXTRACTED가 된다. 그 상태의 요청에 fileSource EXTRACTION으로 다시 승인하면 자동 추출로 바뀐다(ADR-0620). 요청자 ≠ 승인자는 DB 검사 제약도 지킨다(docs/data.md data_request_approval)
  * @summary 자료 추출 승인(요청자가 아닌 commander, 실행 직전 재인증)
  */
 export const CreateOpsComplianceDataRequestApprovalParams = zod.object({
@@ -2474,6 +2477,10 @@ export const CreateOpsComplianceDataRequestApprovalParams = zod.object({
 export const CreateOpsComplianceDataRequestApprovalHeader = zod.object({
   "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
+
+export const CreateOpsComplianceDataRequestApprovalBody = zod.object({
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('제출 파일을 만드는 길. EXTRACTION은 시스템이 승인된 범위를 바로 뽑는다. EVIDENCE_BUNDLE은 뽑지 않고, 부정 예매 조사의 증거 묶음 내보내기(kind AUTHORITY)가 파일을 붙일 때까지 APPROVED에 둔다. 구매자 정보·통신이용자정보가 든 요청은 EVIDENCE_BUNDLE로 승인할 수 없다')
+}).strict().describe('자료 추출 승인 본문(POST /v1/ops/compliance/data-requests/{requestId}/approvals, commander). 본문이 없으면 fileSource EXTRACTION과 같다(ADR-0620)')
 
 export const createOpsComplianceDataRequestApprovalResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
@@ -2522,7 +2529,8 @@ export const CreateOpsComplianceDataRequestApprovalResponse = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -2603,7 +2611,8 @@ export const CreateOpsComplianceDataRequestRejectionResponse = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -2689,7 +2698,8 @@ export const CreateOpsComplianceDataRequestSubmissionResponse = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -2770,7 +2780,8 @@ export const CreateOpsComplianceDataRequestDisposalDemandResponse = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
-  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
+  "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
@@ -3228,7 +3239,7 @@ export const GetOpsCaseResponse = zod.object({
   "byCategory": zod.record(zod.string(), zod.int()).optional()
 }).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
 }).describe('CS 처리함 건(POL-038)').and(zod.object({
-  "detail": zod.string().min(1).max(getOpsCaseResponseTwoDetailMax).optional().describe('건을 연 서비스가 적은 처리 안내(평문, 줄바꿈 있음). 상세에만 싣고 목록에는 싣지 않는다. 싣는 종류는 정해 둔 여섯(REFUND_ACCOUNT_PENDING, NOTIFICATION_UNDELIVERED, PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, SETTLEMENT_ADJUSTMENT_SUGGESTED)이고 개인정보·계좌·결제사 원문 오류는 없다. SETTLEMENT_ADJUSTMENT_SUGGESTED의 글에는 근거 금액이 있어 cs_lead·operator·commander에게만 싣고 cs_agent에게는 칸이 없다(소유자 결정 D25-31). 그 밖 종류이거나 안내가 없으면 칸이 없다(소유자 결정 D25-8)'),
+  "detail": zod.string().min(1).max(getOpsCaseResponseTwoDetailMax).optional().describe('건을 연 서비스가 적은 처리 안내(평문, 줄바꿈 있음). 상세에만 싣고 목록에는 싣지 않는다. 싣는 종류는 정해 둔 일곱(REFUND_ACCOUNT_PENDING, NOTIFICATION_UNDELIVERED, PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, SETTLEMENT_ADJUSTMENT_SUGGESTED, FRAUD_OBJECTION_COMPENSATION)이고 개인정보·계좌·결제사 원문 오류는 없다. SETTLEMENT_ADJUSTMENT_SUGGESTED의 글에는 근거 금액이 있어 cs_lead·operator·commander에게만 싣고 cs_agent에게는 칸이 없다(소유자 결정 D25-31). FRAUD_OBJECTION_COMPENSATION의 글에는 조사 사건 번호가 있어 cs_lead·commander에게만 싣는다(ADR-0619). 그 밖 종류이거나 안내가 없으면 칸이 없다(소유자 결정 D25-8)'),
   "messages": zod.array(zod.object({
   "messageId": zod.string().optional(),
   "authorKind": zod.enum(['FAN', 'AGENT', 'SYSTEM']).optional(),

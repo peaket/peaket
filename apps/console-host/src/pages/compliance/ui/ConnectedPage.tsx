@@ -191,7 +191,7 @@ export function ConnectedPage() {
                     nowMs={nowMs}
                     busy={busy}
                     onExtract={(scope) => dataRequestActions.askExtraction(dataDetail, scope)}
-                    onApprove={() => dataRequestActions.askApproval(dataDetail)}
+                    onApprove={(fileSource) => dataRequestActions.askApproval(dataDetail, fileSource)}
                     onReject={(outcome, reason) => dataRequestActions.reject(dataDetail, outcome, reason)}
                     onSubmit={(d) => dataRequestActions.recordSubmission(dataDetail, d)}
                     onDisposalDemand={(note) => dataRequestActions.demandDisposal(dataDetail, note)}

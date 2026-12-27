@@ -144,6 +144,31 @@ test('F-03-7 T8-4 자료 요청 상세는 점검표·추출 행 수·제출 파�
   assert.ok(off(btn(selfHtml, /^승인$/)));
 });
 
+test('ADR-0620 승인 대기에서 제출 파일을 만드는 방법을 고르고, 구매자 정보가 든 요청은 증거 묶음을 고를 수 없다', async () => {
+  const { DataRequestPanel } = await import('./connected/DataRequestPanel.tsx');
+  const show = (over) => render({ DataRequestPanel }, 'DataRequestPanel', { role: 'commander', layout: 'desktop', request: dataRequest(over), nowMs: AT_MS, busy: false, onExtract: noop, onApprove: noop, onReject: noop, onSubmit: noop });
+  const radios = (html) => html.match(/<input[^>]*name="fileSource"[^>]*>/g) ?? [];
+  const [auto, bundle] = radios(show());
+  assert.match(auto, /checked/);
+  assert.doesNotMatch(bundle, /checked|disabled/);
+  const buyer = show({ extraction: { ...dataRequest().extraction, dataItems: ['BOOKINGS', 'BUYER_INFO'] } });
+  assert.match(radios(buyer)[1], /disabled/);
+  assert.ok(textOf(buyer).includes('자동 추출로만 낼 수 있습니다'));
+  assert.equal(radios(show({ status: 'EXTRACTED' })).length, 0);
+});
+
+test('ADR-0620 증거 묶음을 기다리는 요청은 번호를 안내하고, 요청자가 아닌 commander만 자동 추출로 바꾼다', async () => {
+  const { DataRequestPanel } = await import('./connected/DataRequestPanel.tsx');
+  const waiting = { status: 'APPROVED', extraction: { ...dataRequest().extraction, fileSource: 'EVIDENCE_BUNDLE' } };
+  const show = (role, over = {}) => render({ DataRequestPanel }, 'DataRequestPanel', { role, layout: 'desktop', request: dataRequest({ ...waiting, ...over }), nowMs: AT_MS, busy: false, onExtract: noop, onApprove: noop, onReject: noop, onSubmit: noop });
+  const html = show('commander');
+  assert.ok(textOf(html).includes(dataRequest().requestId));
+  assert.equal(off(btn(html, /^자동 추출로 바꾸기$/)), false);
+  assert.ok(off(btn(show('operator'), /^자동 추출로 바꾸기$/)));
+  assert.ok(off(btn(show('commander', { requestedBySelf: true }), /^자동 추출로 바꾸기$/)));
+  assert.equal(textOf(show('commander', { extraction: dataRequest().extraction })).includes('자동 추출로 바꾸기'), false);
+});
+
 test('F-03-7 T11 ASVS-8.1.2-4 SUMMARY 자료 요청은 대상자·범위·제출 파일을 그리지 않는다', async () => {
   const { DataRequestPanel } = await import('./connected/DataRequestPanel.tsx');
   const html = render({ DataRequestPanel }, 'DataRequestPanel', { role: 'cs_agent', layout: 'desktop', request: dataRequest({ view: 'SUMMARY', subjects: undefined, extraction: undefined, documents: undefined, submission: undefined, retainUntil: undefined }), nowMs: AT_MS, busy: false, onExtract: noop, onApprove: noop, onReject: noop, onSubmit: noop });

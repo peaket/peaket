@@ -30,6 +30,22 @@ export interface IssueStoreInput extends IssueTicketsInput {
   readonly nowMs?: number;
 }
 
+/** 조사용 표 찾기 조건. payerAccountIds와 seatKeys 가운데 하나만 채운다 */
+export interface FraudTicketQuery {
+  readonly eventId: string;
+  readonly payerAccountIds?: readonly string[];
+  readonly seatKeys?: readonly string[];
+}
+
+export interface FraudTicketView {
+  readonly ticketId: string;
+  readonly payerAccountId: string;
+  readonly holderAccountId: string;
+  readonly status: string;
+  readonly entryRecorded: boolean;
+  readonly seatLabel?: string;
+}
+
 export interface TicketStore {
   /**
    * 주문·세대 단위로 한 번만 발권한다. 같은 주문·세대의 재요청이면 처음 티켓을 그대로 돌려주고 replayed=true다.
@@ -76,7 +92,8 @@ export interface TicketStore {
 
   /** 계정의 월렛 목록. 발권 최신순, 커서 페이지. */
   list(input: ListTicketsInput): Promise<ListTicketsResult>;
-  listFraudTickets(input: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly { ticketId: string; payerAccountId: string; holderAccountId: string; status: string; entryRecorded: boolean }[]>;
+  /** 부정 예매 조사용 표. 결제자 묶음이나 좌석 이름(seatKey로 맞춘 글) 가운데 하나로 찾는다 */
+  listFraudTickets(input: FraudTicketQuery): Promise<readonly FraudTicketView[]>;
 
   /** 후기 자격 판정에 쓰는 그 회차의 티켓(모든 계정·상태). 결제자·유효 상태는 도메인이 가른다(BAT-585) */
   listReviewEligibility(eventId: string): Promise<readonly ReviewEligibilityTicket[]>;

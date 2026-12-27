@@ -664,6 +664,11 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 2
+                    },
+                    "seat_labels": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 3
                     }
                   }
                 },
@@ -688,6 +693,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "entry_recorded": {
                       "type": "bool",
                       "id": 5
+                    },
+                    "seat_label": {
+                      "type": "string",
+                      "id": 6
                     }
                   }
                 },

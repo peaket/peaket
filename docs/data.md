@@ -2856,7 +2856,7 @@ erDiagram
         jsonb emergency "NULL 허용. 허가서 없이 온 긴급 통신사실확인 요청의 구분(LIFE_THREAT|OTHER)·확인 둘·폐기 요구 기록(ADR-0549)"
         text status "RECEIVED|REFUSED|PENDING_APPROVAL|APPROVED|EXTRACTED|SUBMITTED. 전이는 docs/features/control-tower.md §9 '자료 요청의 상태' P1~P8(open-items 68번, 추천 적용 2026-10-30)"
         text refusal_reason "점검표 실패 또는 제공하지 않음(DECLINE) 사유. FULL만"
-        jsonb extraction_scope "추출 요청의 항목·기간·사유와 항목별 행 수. 대상자는 요청서 그대로"
+        jsonb extraction_scope "추출 요청의 항목·기간·사유와 항목별 행 수, 승인할 때 고른 제출 파일을 만드는 길(fileSource EXTRACTION|EVIDENCE_BUNDLE, ADR-0620). 대상자는 요청서 그대로"
         uuid extraction_requested_by "추출을 요청한 관리 계정(operator 이상)"
         timestamptz approval_expires_at "요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때"
         bytea submission_sha256 "승인 뒤 만든 제출 파일의 SHA-256. 제출 기록의 값과 같아야 한다"

@@ -89,6 +89,9 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'CONTENT_REPORT',
   // 권리 침해 삭제 요청(F-07-10·F-07-11, POL-044, 정보통신망법 §44의2②). 대상 = 후기 ID, '지체 없이'=1영업일 [가정]
   'RIGHTS_REQUEST',
+  // 부정 예매 이의 보상(POL-046 ⑦, transfer-refund §7.1). ops-svc 조사 모듈이 우선 구매를 줄 수 없는 표마다 연다. 대상 = 표 ID,
+  // category NO_SEAT·ENTRY_STARTED, 결과 3영업일 [가정], 처리는 cs_lead(ADR-0619)
+  'FRAUD_OBJECTION_COMPENSATION',
   // 고객 취소 남용 표시(F-06-4 남은 몫, ADR-0422 결정 4, transfer-refund §7.1 '남용 표시'). purchase-svc 릴레이가 보낸다. 대상 = 계정 ID,
   // category CANCEL_COUNT, 확인 1영업일. 건을 처음 열면 남용 제한 쪽이 cs_lead 확인 승인 업무(BOOKING_RESTRICTION)를 만든다(받은 뒤 처리기)
   'ABUSE_FLAG',
@@ -128,9 +131,13 @@ const DETAIL_SHOWN_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['REFUND
 /** 정산 조정 제안의 근거 금액(판매 대금·환급액·순액)을 보는 역할(소유자 결정 D25-31). cs_agent도 이 건을 열지만 금액은 받지 않는다 */
 const ADJUSTMENT_AMOUNT_ROLES: ReadonlySet<string> = new Set(['cs_lead', 'operator', 'commander']);
 
+/** 부정 예매 이의 보상은 사건 번호가 든 글을 처리자에게만 보인다 */
+const COMPENSATION_DETAIL_ROLES: ReadonlySet<string> = new Set(['cs_lead', 'commander']);
+
 /** 그 역할의 상세에 싣는 본문 글(openapi CsCaseDetail.detail). 모르는 종류와 모르는 역할에는 싣지 않는다 */
 export function detailFor(c: Pick<CsCase, 'kind' | 'detail'>, role: string): { readonly detail?: string } {
-  const shown = c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' ? ADJUSTMENT_AMOUNT_ROLES.has(role) : DETAIL_SHOWN_KINDS.has(c.kind);
+  const roles = c.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' ? ADJUSTMENT_AMOUNT_ROLES : c.kind === 'FRAUD_OBJECTION_COMPENSATION' ? COMPENSATION_DETAIL_ROLES : undefined;
+  const shown = roles ? roles.has(role) : DETAIL_SHOWN_KINDS.has(c.kind);
   return shown && c.detail !== null ? { detail: c.detail } : {};
 }
 
