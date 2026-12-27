@@ -71,7 +71,7 @@ export class ScoreRisk {
   }
 
   async #score(req: ScoreRequest, now: number, startedAt: number): Promise<ScoreResult> {
-    const { rules, features, devices, asn, signals, recorder, behaviors, clock } = this.#d;
+    const { rules, devices, asn, signals, recorder, clock } = this.#d;
     const current = rules.current();
     // 처음부터 읽지 못한 파드는 준비 상태가 되지 않는다(§4.4). 그래도 불렸으면 통과로 보지 않고 UNAVAILABLE이다
     if (!current) throw new TrustError('UNAVAILABLE', '비공개 규칙 설정을 읽지 못했다');
@@ -103,7 +103,7 @@ export class ScoreRisk {
     if (hard !== 'NONE') signals.hardSignal(hard);
 
     // ③ 점수기 여섯을 모두 돌린다
-    const device: DeviceSignals = req.deviceId === '' ? { state: 'NONE' } : !deviceRef || (read.accounts === undefined && read.history === undefined && read.shared === undefined) ? { state: 'FAILED' } : { state: 'READ', accounts: read.accounts, shared: read.shared, history: read.history };
+    const device = deviceSignalsOf(req.deviceId, deviceRef, read);
     const input: ScorerInput = {
       now,
       human,
@@ -147,49 +147,59 @@ export class ScoreRisk {
       durationMs: Math.max(0, clock.monotonicMs() - startedAt),
       ...(shadow ? { shadow } : {}),
     });
-    // 행동 신호는 로비 입장과 사전 검증에서만 낸다. 로비에는 요약이 없다(§4.1)
-    if (req.context === 'LOBBY_ENTRY' || req.context === 'PREVERIFY') {
-      behaviors.behavior({
-        eventKey,
-        eventId: req.eventId,
-        pid: req.pid,
-        journeyId: req.journeyId,
-        screen: req.context === 'LOBBY_ENTRY' ? 'LOBBY' : 'EVENT_DETAIL',
-        ...(deviceRef ? { deviceRef } : {}),
-        refMissing,
-        netClass,
-        asn: req.client.asn,
-        ...(req.behavior ? { features: req.behavior } : {}),
-        tsMs: now,
-      });
-    }
-    if (decision.verdict === 'CHALLENGE' && req.context !== 'LOGIN') {
-      const reason = decision.reason!;
-      this.#d.after(async () => {
-        try {
-          // 기기 이력을 옮기지 못했으면 새 판 이력의 보냄 수를 올리지 않는다(다음 판정이 옮기게, §4.10 '실패'). 판정 근거 키는 남긴다
-          const historyRef = notMoved.has('history') ? undefined : deviceRef;
-          await features.recordChallenge({ deviceRef: historyRef, pid: req.pid, eventId: req.eventId, now, evidence: { eventKey, deviceRef, hardSignal: hard, reason, profileVersion: current.version, decidedAtMs: now } });
-        } catch {
-          signals.afterFailed('challenge');
-        }
-      });
-    }
+    this.#recordBehavior(req, eventKey, deviceRef, refMissing, netClass, now);
+    if (decision.verdict === 'CHALLENGE' && req.context !== 'LOGIN') this.#recordChallengeLater(req, decision.reason!, { eventKey, deviceRef, hard, profileVersion: current.version, now }, notMoved);
     // 그림자 판의 CHALLENGE는 판정 근거 키와 기기 이력을 쓰지 않는다(위는 적용 판정만 본다)
-    // 로비 입장·사전 검증의 계정을 기기 집합에 넣는다. 사람 확인에 실패했거나 보류된 판정은 뺀다.
-    // 사람 확인 도구를 의심될 때만 쓰므로 토큰이 없는 판정도 넣는다(넣지 않으면 '한 기기의 여러 계정' 신호가 사라진다, ADR-0590 결정 3).
-    // 남의 기기 집합에 들어가려면 128비트 deviceId를 알아야 하고, 계정마다 하루 새 기기 수에 상한이 있다
-    // 기기 집합을 옮기지 못했으면 새 판 집합에 넣지 않는다(다음 판정이 옮기게, §4.10 '실패')
-    if ((human === 'PASSED' || (perEvent && human === 'ABSENT')) && deviceRef && req.pid !== '' && !notMoved.has('accounts')) {
-      this.#d.after(async () => {
-        try {
-          await features.addAccount({ deviceRef, pid: req.pid, now, newDevicesPerDay: current.params.device.newDevicesPerDay });
-        } catch {
-          signals.afterFailed('account');
-        }
-      });
-    }
+    if ((human === 'PASSED' || (perEvent && human === 'ABSENT')) && deviceRef && req.pid !== '' && !notMoved.has('accounts')) this.#addAccountLater(deviceRef, req.pid, now, current.params.device.newDevicesPerDay);
     return { verdict: decision.verdict, ...(decision.reason ? { reason: decision.reason } : {}), degraded: decision.degraded };
+  }
+
+  /** 행동 신호는 로비 입장과 사전 검증에서만 낸다. 로비에는 요약이 없다(§4.1) */
+  #recordBehavior(req: ScoreRequest, eventKey: string, deviceRef: string | undefined, refMissing: boolean, netClass: ReturnType<AsnClassifier['classify']>, now: number): void {
+    if (req.context !== 'LOBBY_ENTRY' && req.context !== 'PREVERIFY') return;
+    this.#d.behaviors.behavior({
+      eventKey,
+      eventId: req.eventId,
+      pid: req.pid,
+      journeyId: req.journeyId,
+      screen: req.context === 'LOBBY_ENTRY' ? 'LOBBY' : 'EVENT_DETAIL',
+      ...(deviceRef ? { deviceRef } : {}),
+      refMissing,
+      netClass,
+      asn: req.client.asn,
+      ...(req.behavior ? { features: req.behavior } : {}),
+      tsMs: now,
+    });
+  }
+
+  /** CHALLENGE의 판정 근거 키와 기기 이력을 응답 뒤에 쓴다 */
+  #recordChallengeLater(req: ScoreRequest, reason: NonNullable<ScoreResult['reason']>, v: { eventKey: string; deviceRef: string | undefined; hard: HardSignal; profileVersion: number; now: number }, notMoved: ReadonlySet<FeatureName>): void {
+    const { features, signals } = this.#d;
+    const { eventKey, deviceRef, hard, profileVersion, now } = v;
+    this.#d.after(async () => {
+      try {
+        // 기기 이력을 옮기지 못했으면 새 판 이력의 보냄 수를 올리지 않는다(다음 판정이 옮기게, §4.10 '실패'). 판정 근거 키는 남긴다
+        const historyRef = notMoved.has('history') ? undefined : deviceRef;
+        await features.recordChallenge({ deviceRef: historyRef, pid: req.pid, eventId: req.eventId, now, evidence: { eventKey, deviceRef, hardSignal: hard, reason, profileVersion, decidedAtMs: now } });
+      } catch {
+        signals.afterFailed('challenge');
+      }
+    });
+  }
+
+  // 로비 입장·사전 검증의 계정을 기기 집합에 넣는다. 사람 확인에 실패했거나 보류된 판정은 뺀다.
+  // 사람 확인 도구를 의심될 때만 쓰므로 토큰이 없는 판정도 넣는다(넣지 않으면 '한 기기의 여러 계정' 신호가 사라진다, ADR-0590 결정 3).
+  // 남의 기기 집합에 들어가려면 128비트 deviceId를 알아야 하고, 계정마다 하루 새 기기 수에 상한이 있다
+  // 기기 집합을 옮기지 못했으면 새 판 집합에 넣지 않는다(다음 판정이 옮기게, §4.10 '실패')
+  #addAccountLater(deviceRef: string, pid: string, now: number, newDevicesPerDay: number): void {
+    const { features, signals } = this.#d;
+    this.#d.after(async () => {
+      try {
+        await features.addAccount({ deviceRef, pid, now, newDevicesPerDay });
+      } catch {
+        signals.afterFailed('account');
+      }
+    });
   }
 
   /** 추가 검증 제출: 성공이면 ALLOW, 아니면 CHALLENGE(보류도 통과로 보지 않는다, §5.2) */
@@ -314,5 +324,11 @@ function validate(r: ScoreRequest): void {
  * 처음 보는 기기는 위험 0이어도 '이 기기를 안다'는 근거가 아니고(훔친 비밀번호로 새 기기에서 로그인해도 같다), 망·브라우저 정보·나이의 값도 근거가 아니다. 기준값을 넘으면 decide가 CHALLENGE를 낸다(identity §7, ADR-0248 결정 4, ADR-0251 결정 7)
  */
 const hasDeviceHistory = (d: DeviceSignals): boolean => d.state === 'READ' && ((d.accounts ?? 0) > 0 || (d.history !== undefined && d.history.sent + d.history.passed + d.history.failed > 0));
+
+function deviceSignalsOf(deviceId: string, deviceRef: string | undefined, read: FeatureRead): DeviceSignals {
+  if (deviceId === '') return { state: 'NONE' };
+  if (!deviceRef || (read.accounts === undefined && read.history === undefined && read.shared === undefined)) return { state: 'FAILED' };
+  return { state: 'READ', accounts: read.accounts, shared: read.shared, history: read.history };
+}
 
 const shuffleOf = (r: ScoreRequest): ShuffleMode => (r.context === 'LOGIN' || r.context === 'VERIFICATION' ? 'NONE' : r.shuffle);
