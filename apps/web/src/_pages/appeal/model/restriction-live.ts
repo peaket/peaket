@@ -7,8 +7,8 @@ import { dateTimeText, kstParts, parseTime } from '../../../shared/lib/kst.ts';
 
 const HOUR = 3_600_000;
 
-/** 사유 코드 이름표. 지금 원본(ops DB booking_restriction)이 쓰는 코드는 FRAUD 하나다(docs/data.md §3, ADR-0171). */
-const REASON_LABEL: Readonly<Record<string, string>> = { FRAUD: '부정 예매 이용 제한' };
+/** 사유 코드 이름표. 원본(ops DB booking_restriction)이 쓰는 코드는 FRAUD와 ABUSE다(docs/data.md §3, ADR-0171·0422). */
+const REASON_LABEL: Readonly<Record<string, string>> = { FRAUD: '부정 예매 이용 제한', ABUSE: '잦은 취소 또는 현장 확인' };
 
 /** 서버가 준 사유 코드를 화면 글자로. 모르는 코드는 숨기지 않고 코드를 함께 적는다 */
 export function restrictionReasonText(code: string | null | undefined): string {

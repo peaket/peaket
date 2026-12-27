@@ -120,7 +120,7 @@ export { MailTransportError, NotifyCsCaseUnavailable, SmsTransportError } from '
 export { encryptWebPush, vapidAuthorization, pushTopic, pushTtlUrgency } from './domain/push-crypto.js';
 export { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts, MemoryRecipientDirectory } from './application/fan-notify.js';
 export { FraudAppealNotices } from './application/fraud-appeal-notices.js';
-export { ReclaimNotices, type ReclaimNoticesDeps } from './application/reclaim-notices.js';
+export { AppealNotices, type AppealNoticesDeps } from './application/appeal-notices.js';
 export { DrizzleFraudNoticeStore } from './adapters/db/drizzle-fraud-notice-store.js';
 export { NotificationIntake, type AccountMergedInput, type BookingConfirmedEvent, type BookingIntakeResult, type InquiryReplyNoticeEvent, type LoginMethodChangedInput, type NoticeInput, type TicketKeyNoticeEvent, type TradeNoticeEvent, type TransferNoticeEvent, type TransferNoticeParty, type TransferNoticeType } from './application/notification-intake.js';
 export { NotifyEventHandler, type NotifyKafkaEvent } from './inbound/notify-events.handler.js';

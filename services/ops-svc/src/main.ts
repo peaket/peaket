@@ -84,6 +84,7 @@ import {
   PromRestrictionDispatchSignals,
   FraudAppealCopySync,
   GrpcFraudAppealCopies,
+  GrpcAppealRecords,
   AuditFraudApproverIdentity,
   AdminFraudApproverDirectory,
   DrizzleFraudEvidenceStore,
@@ -289,6 +290,8 @@ const fraudRestrictions = identityUrl && queueGrpcUrl && purchaseGrpcAddr
   : undefined;
 // 예매 제한 보낼 사본 지표(ops_booking_restriction_dispatch_*, ADR-0415)
 const restrictionDispatchSignals = new PromRestrictionDispatchSignals();
+// 예매 제한·부정 예매 소명의 글과 결과(ADR-0625)
+const appealRecords = coreGrpcUrl ? new GrpcAppealRecords({ address: coreGrpcUrl, ...(internalToken ? { internalToken } : {}) }) : undefined;
 const fraudApproverIdentity = adminIdentity ? new AuditFraudApproverIdentity({ identity: adminIdentity, database }) : undefined;
 const fraudApproverDirectory = adminIdentity ? new AdminFraudApproverDirectory(adminIdentity) : undefined;
 const fraudPriority = priority
@@ -380,6 +383,7 @@ const investigations = {
   ...(fraudTickets ? { fraudTickets } : {}),
   ...(fraudCancellations ? { fraudCancellations } : {}),
   ...(fraudRestrictions ? { fraudRestrictions } : {}),
+  ...(appealRecords ? { appealRecords } : {}),
   restrictionDispatchSignals,
   ...(fraudApproverIdentity ? { fraudApproverIdentity } : {}),
   ...(fraudApproverDirectory ? { fraudApproverDirectory } : {}),
@@ -820,6 +824,7 @@ process.once('SIGTERM', () => {
       }
       scannerDevices?.close();
       reclaimNotices?.close();
+      appealRecords?.close();
       fraudTickets?.close();
       fraudCancellations?.close();
       fraudRestrictions?.close();

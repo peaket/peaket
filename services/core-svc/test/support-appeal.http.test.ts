@@ -335,8 +335,9 @@ describe('support 저장소', () => {
     expect(await appeals.findIdempotent(idem)).toMatchObject({ kind: 'replay' });
     expect(await appeals.findIdempotent({ ...idem, requestHash: h2 })).toMatchObject({ kind: 'reused' });
     expect(await appeals.findIdempotent({ ...idem, key: randomUUID() })).toMatchObject({ kind: 'none' });
-    expect(await appeals.update({ ...a, status: 'INVALID', decidedAtMs: NOW_MS })).toBe(true);
-    expect(await appeals.get(a.id)).toMatchObject({ status: 'INVALID', decidedAtMs: NOW_MS });
+    expect(await appeals.decide({ appealId: a.id, result: 'ACCEPTED', note: null, decidedAtMs: NOW_MS })).toBe(true);
+    expect(await appeals.decide({ appealId: a.id, result: 'REJECTED', note: null, decidedAtMs: NOW_MS })).toBe(false);
+    expect(await appeals.get(a.id)).toMatchObject({ status: 'DECIDED', result: 'ACCEPTED', decidedAtMs: NOW_MS });
   });
 
   test('IR-11 gRPC 사본은 조치 결과가 있을 때만 actionResult를 만든다', () => {

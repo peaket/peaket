@@ -2,7 +2,7 @@
 // 소명 행과 멱등 기록을 Map 두 개로 든다. 멱등 키는 `계정:작업:키`이고, findIdempotent·claim은 같은 키의 요청 지문이 다르면 'reused'로 답한다.
 // put은 이미 끝난 요청의 재생을 바로 돌려주고, claim→finishClaim은 처리 중인 요청을 다른 요청이 가로채지 않게 한다.
 import type { AppealRecord } from '../domain/appeal.js';
-import type { IdempotentClaim, IdempotentLookup, IdempotentWrite, SupportAppealStore } from '../domain/ports.js';
+import type { AppealDecision, IdempotentClaim, IdempotentLookup, IdempotentWrite, SupportAppealStore } from '../domain/ports.js';
 
 const sameHash = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.length !== b.length) return false;
@@ -44,9 +44,10 @@ export class MemorySupportAppealStore implements SupportAppealStore {
     return { items, nextCursor: start + q.limit < all.length ? items.at(-1)?.id ?? null : null };
   }
 
-  async update(a: AppealRecord): Promise<boolean> {
-    if (!this.rows.has(a.id)) return false;
-    this.rows.set(a.id, { ...a });
+  async decide(i: AppealDecision): Promise<boolean> {
+    const a = this.rows.get(i.appealId);
+    if (a?.status !== 'SUBMITTED') return false;
+    this.rows.set(a.id, { ...a, status: 'DECIDED', result: i.result, resultNote: i.note, decidedAtMs: i.decidedAtMs });
     return true;
   }
 

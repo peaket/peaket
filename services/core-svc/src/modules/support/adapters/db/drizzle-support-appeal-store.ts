@@ -2,7 +2,7 @@
 import { ProblemError, type Database } from '@peaket/platform';
 import { and, asc, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
 import { appealResponse, type AppealRecord } from '../../domain/appeal.js';
-import type { IdempotentClaim, IdempotentLookup, IdempotentWrite, SupportAppealStore } from '../../domain/ports.js';
+import type { AppealDecision, IdempotentClaim, IdempotentLookup, IdempotentWrite, SupportAppealStore } from '../../domain/ports.js';
 import { appeal } from './schema.js';
 
 /** 처리 중인 키를 이만큼 지나면 죽은 선점으로 보고 다시 잡는다(guidelines §4 1초 [가정]) */
@@ -19,6 +19,7 @@ const rowOf = (r: typeof appeal.$inferSelect): AppealRecord => ({
   body: r.body,
   status: r.status as AppealRecord['status'],
   result: r.result as AppealRecord['result'],
+  resultNote: r.resultNote,
   caseId: r.caseId,
   submittedAtMs: r.submittedAt.getTime(),
   decidedAtMs: r.decidedAt ? r.decidedAt.getTime() : null,
@@ -59,6 +60,7 @@ export class DrizzleSupportAppealStore implements SupportAppealStore {
       body: a.body,
       status: a.status,
       result: a.result,
+      resultNote: a.resultNote,
       caseId: a.caseId,
       submittedAt: new Date(a.submittedAtMs),
       decidedAt: a.decidedAtMs === null ? null : new Date(a.decidedAtMs),
@@ -88,11 +90,11 @@ export class DrizzleSupportAppealStore implements SupportAppealStore {
     return { items, nextCursor: rows.length > q.limit ? (items.at(-1)?.id ?? null) : null };
   }
 
-  async update(a: AppealRecord): Promise<boolean> {
+  async decide(i: AppealDecision): Promise<boolean> {
     const r = await this.db.db
       .update(appeal)
-      .set({ body: a.body, status: a.status, result: a.result, caseId: a.caseId, decidedAt: a.decidedAtMs === null ? null : new Date(a.decidedAtMs) })
-      .where(eq(appeal.id, a.id))
+      .set({ status: 'DECIDED', result: i.result, resultNote: i.note, decidedAt: new Date(i.decidedAtMs) })
+      .where(and(eq(appeal.id, i.appealId), eq(appeal.status, 'SUBMITTED')))
       .returning({ id: appeal.id });
     return r.length > 0;
   }
@@ -135,6 +137,7 @@ export class DrizzleSupportAppealStore implements SupportAppealStore {
         body: o.record.body,
         status: o.record.status,
         result: o.record.result,
+        resultNote: o.record.resultNote,
         caseId: o.record.caseId,
         submittedAt: new Date(o.record.submittedAtMs),
         decidedAt: o.record.decidedAtMs === null ? null : new Date(o.record.decidedAtMs),

@@ -4,6 +4,7 @@
 // generic 승인 요약 카드(금액·quorum)를 쓰지 않는다: 이 종류의 amount는 0이고 requiredApprovals 1은 '승인 없음'으로 읽히지 않는다.
 // 값은 model/booking-restriction.ts의 restrictionSummaryOf가 만들고, 이 파일은 글자 노드·링크로만 그린다.
 import { Link } from 'react-router';
+import { kstText } from '../model/fraud-summary';
 import { statusOf, type ApprovalView } from '../model/live';
 import type { RestrictionSummary } from '../model/booking-restriction';
 
@@ -36,6 +37,14 @@ export function BookingRestrictionCard({ view, summary }: { view: ApprovalView; 
         <dt>승인 기한</dt>
         <dd>{summary.dueText}</dd>
       </dl>
+      {view.restrictionAppeal ? (
+        <section aria-label="소명 내용" className="col" style={{ gap: 4 }}>
+          <h3 className="t-sm fw-b">소명 내용</h3>
+          {view.restrictionAppeal.submittedAt ? <p className="t-xs muted">{kstText(view.restrictionAppeal.submittedAt)} 제출</p> : null}
+          {view.restrictionAppeal.body ? <blockquote style={{ whiteSpace: 'pre-wrap' }}>{view.restrictionAppeal.body}</blockquote> : null}
+          {view.restrictionAppeal.bodyUnavailable ? <p role="alert">소명 글을 지금 읽지 못했습니다. 다시 불러와 읽은 뒤 판단해 주세요</p> : null}
+        </section>
+      ) : null}
       <p className="t-xs muted">{summary.policyNote}</p>
     </article>
   );

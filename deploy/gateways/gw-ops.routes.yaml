@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 00818f97cf2ce5657b92627c15101b83560988b1b137ab6db0464a8e40c9f948
+# openapi info.version 1.0.0-draft · 계약 sha256 bf06070d66e90055ea31848461f179fe2570a5249083245e1af2c61f38f18af0
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -2035,6 +2035,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/appeals
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fraud-cases/[^/]+/appeals
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/fraud-cases/[^/]+/clearance
           method: POST
         - path:
@@ -2221,14 +2229,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/submissions
           method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/partner-notices
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/partner-notices
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2267,6 +2267,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/partner-notices
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/partner-notices
+          method: POST
         - path:
             type: Exact
             value: /v1/ops/partner-notices

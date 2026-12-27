@@ -21,7 +21,7 @@ export interface CaseWorkspaceProps {
 }
 
 export function CaseWorkspace({ caseId }: CaseWorkspaceProps) {
-  const { detail, detailReadAt, bundles, graph, graphNotice, loadError, isLoading, staleError, load } = useCaseRead(caseId);
+  const { detail, detailReadAt, bundles, graph, graphNotice, appeals, appealsNotice, loadError, isLoading, staleError, load } = useCaseRead(caseId);
   const desk = useCaseDesk(caseId, load);
   const reveal = useIpReveal(desk);
   const edit = useCaseEdit(desk, detail, detailReadAt);
@@ -55,7 +55,7 @@ export function CaseWorkspace({ caseId }: CaseWorkspaceProps) {
       </section>
 
       <CaseGraphSection graph={graph} notice={graphNotice} reveal={reveal} />
-      <CaseRecordSection detail={detail} edit={edit} />
+      <CaseRecordSection detail={detail} edit={edit} appeals={appeals} appealsNotice={appealsNotice} />
       <CaseActionSection detail={detail} busy={desk.busy} action={action} onAskAppeal={appeal.open} />
       <EvidenceBundleSection bundles={bundles} busy={desk.busy} evidence={evidence} />
       {appeal.draft ? <AppealRequestDialog detail={detail} draft={appeal.draft} error={appeal.error} busy={desk.busy} onDraft={appeal.setDraft} onClose={appeal.close} onSend={() => void appeal.send()} /> : null}

@@ -104,7 +104,7 @@ import {
   turnAlertHandlers,
   turnAlertServiceDefinition,
   FraudAppealNotices,
-  ReclaimNotices,
+  AppealNotices,
   NotificationIntake,
   NotificationTemplateSubmissions,
   NotifyBudgetGuard,
@@ -146,6 +146,8 @@ import {
   SupportReclaims,
   RedisReclaimAppealViews,
   reclaimAppealService,
+  AppealRecords,
+  appealRecordService,
   SupportCases,
   startSupportGrpc,
   retentionHoldServiceDefinition,
@@ -505,9 +507,12 @@ service.app.get(SupportCases).attachNotifier(new IntakeInquiryReplyNotifier(serv
 const fraudAppealNotices = service.app.get(FraudAppealNotices);
 service.app.get(SupportAppeals).attachFraudNotices(fraudAppealNotices);
 const supportReclaims = service.app.get(SupportReclaims);
-supportReclaims.attachNotices(service.app.get(ReclaimNotices));
+const appealNotices = service.app.get(AppealNotices);
+supportReclaims.attachNotices(appealNotices);
+const appealRecords = service.app.get(AppealRecords);
+appealRecords.attachNotices(appealNotices);
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
-const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions, notices: fraudAppealNotices };
+const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions, notices: fraudAppealNotices, restrictionNotices: appealNotices };
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...supportViewOptions }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);
@@ -615,6 +620,11 @@ const businessGrpcServices: GrpcServiceBinding[] = [
     reclaims: supportReclaims,
     ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
     onError: (method, err) => service.logger.error({ method, err }, 'ReclaimAppealService 처리 실패'),
+  }),
+  appealRecordService({
+    records: appealRecords,
+    ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+    onError: (method, err) => service.logger.error({ method, err }, 'AppealRecordService 처리 실패'),
   }),
 ];
 // 실제로 싣는 정의의 이름이 목록(src/grpc-services.ts)과 다르면 포트를 열기 전에 시작을 멈춘다

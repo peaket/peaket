@@ -204,6 +204,7 @@ export const OPS_OPERATIONS = {
   listOpsFanQueueEntries: {operationId: "listOpsFanQueueEntries",method: "GET",path: "/v1/ops/fans/{accountId}/queue-entries",host: "ops-api",kind: "read",cookie: true,query: ["caseId","cursor","limit"]},
   listOpsFanTickets: {operationId: "listOpsFanTickets",method: "GET",path: "/v1/ops/fans/{accountId}/tickets",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsFanTransfers: {operationId: "listOpsFanTransfers",method: "GET",path: "/v1/ops/fans/{accountId}/transfers",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listOpsFraudCaseAppeals: {operationId: "listOpsFraudCaseAppeals",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/appeals",host: "ops-api",kind: "read",cookie: true},
   listOpsFraudCases: {operationId: "listOpsFraudCases",method: "GET",path: "/v1/ops/fraud-cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
   listOpsFraudClusters: {operationId: "listOpsFraudClusters",method: "GET",path: "/v1/ops/fraud-clusters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","sort"]},
   listOpsNoticeTemplates: {operationId: "listOpsNoticeTemplates",method: "GET",path: "/v1/ops/notice-templates",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},

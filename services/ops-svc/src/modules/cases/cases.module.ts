@@ -21,6 +21,7 @@ import { VerificationAppealDecision } from './application/verification-appeal-de
 import { VerificationAppealDetail } from './application/verification-appeal-detail.js';
 import type { AbuseConfirmations, AbuseHandoverStore, GateFlagReviews } from './domain/abuse-handover.js';
 import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-calendar.js';
+import type { AppealResultStore } from './domain/appeal-result.js';
 import { INQUIRY_LINKED_KINDS, type CsAssigneeDirectory, type CsCaseDetailReader, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from './domain/cs-case.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-reissue.js';
 import type { SupportCaseReplyPort, SupportInquiryLifecyclePort, SupportInquiryRecordPort } from './domain/support-case.js';
@@ -30,7 +31,7 @@ import { OpsCasesController } from './inbound/ops-cases.controller.js';
 
 export interface CsCaseKitOptions {
   /** 건 저장소(추가 검증 이의 행·보낼 호출도 같은 저장소가 한 트랜잭션으로 쓴다) */
-  readonly store: CsCaseStore & CsAppealStore & AbuseHandoverStore;
+  readonly store: CsCaseStore & CsAppealStore & AbuseHandoverStore & AppealResultStore;
   /** ops_alert 저장소(기한 경보 CS_CASE_DUE_SOON·CS_CASE_OVERDUE) */
   readonly alerts: OpsAlertStore;
   /** 영업일 달력(없으면 주말만 뺀다, local·ci) */
@@ -44,7 +45,7 @@ export interface CsCaseKitOptions {
 
 /** 조립 때 한 벌만 만드는 CS 처리함 부품 */
 export interface CsCaseKit {
-  readonly store: CsCaseStore & CsAppealStore & AbuseHandoverStore;
+  readonly store: CsCaseStore & CsAppealStore & AbuseHandoverStore & AppealResultStore;
   readonly calendar: BusinessCalendar;
   readonly receive: ReceiveCaseRequested;
   readonly tick: CsCaseDeadlineTick;

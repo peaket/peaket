@@ -260,6 +260,12 @@ export function fraudEmailBodyOf(kind: FanNoticeKind, vars: Vars, origin: string
           num('excludedCount') > 0 ? `받으신 표 ${num('excludedCount')}장은 취소하지 않습니다. 그대로 입장할 수 있습니다.` : '',
           '궁금한 점은 고객 문의로 물어보실 수 있습니다.',
         ];
+      case 'BOOKING_RESTRICTED':
+        return [
+          `예매를 여러 번 취소하거나 현장에서 확인이 필요했던 일이 있어 예매를 제한했습니다.${at('endsAt') ? ` 제한은 ${at('endsAt')}까지입니다.` : ''}`,
+          '이미 예매하신 표는 그대로 쓰실 수 있습니다.',
+          `사정이 있으셨다면 ${at('dueAt')}까지 소명 화면에서 알려 주세요. 담당자가 확인하고 제한을 풀 수 있습니다.`,
+        ];
       case 'TRANSFER_RECLAIM_NOTICE':
         return [
           '양도로 받으신 표가 다른 사람의 계정에서 허락 없이 넘어왔다는 신고를 확인하고 있습니다. 아직 정해진 것은 없습니다.',

@@ -3,7 +3,7 @@
 import * as grpc from '@grpc/grpc-js';
 import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
 import { applyBookingRestrictionView } from '../application/booking-restrictions.js';
-import type { BookingRestrictionViews } from '../domain/ports.js';
+import type { BookingRestrictionViews, RestrictionNoticePort } from '../domain/ports.js';
 
 type Req = Record<string, unknown>;
 
@@ -34,6 +34,8 @@ const requestOf = (r: Record<string, any>): Record<string, any> => ({
 export interface BookingRestrictionViewGrpcOptions {
   readonly token?: string;
   readonly views: BookingRestrictionViews;
+  /** 예매 제한을 팬에게 알린다. 없으면 사본만 쓴다 */
+  readonly notices?: RestrictionNoticePort;
 }
 
 export function bookingRestrictionViewHandlers(o: BookingRestrictionViewGrpcOptions): grpc.UntypedServiceImplementation {
@@ -48,7 +50,7 @@ export function bookingRestrictionViewHandlers(o: BookingRestrictionViewGrpcOpti
       cb({ name: 'PermissionDenied', message: 'caller', code: grpc.status.PERMISSION_DENIED } as grpc.ServiceError);
       return;
     }
-    void applyBookingRestrictionView(o.views, requestOf(call.request))
+    void applyBookingRestrictionView(o.views, requestOf(call.request), o.notices)
       .then((r) => cb(null, { changed: r.changed }))
       .catch((e: unknown) => {
         if (e instanceof RangeError) {

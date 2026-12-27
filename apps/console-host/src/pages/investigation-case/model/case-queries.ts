@@ -3,7 +3,7 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { readInvestigations } from '@/shared/api/ops-read';
-import { mapCaseDetail, mapGraph } from './investigation-case';
+import { mapCaseDetail, mapGraph, type CaseAppeal } from './investigation-case';
 
 type Raw = Record<string, unknown>;
 
@@ -23,6 +23,15 @@ export const fraudCaseGraphQuery = (caseId: string) =>
     ...FRESHNESS.decision,
   });
 
+/** 소명·이의·진술의 글. 읽을 때마다 접속기록이 남는다 */
+export const fraudCaseAppealsQuery = (caseId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/fraud-cases/{caseId}/appeals', { params: { caseId } }),
+    queryFn: ({ signal }) => readInvestigations((api) => api.listOpsFraudCaseAppeals(caseId, { signal })),
+    select: (page): readonly CaseAppeal[] => page.items,
+    ...FRESHNESS.decision,
+  });
+
 /** 회차의 증거 묶음. 이 사건의 것은 화면이 고른다 */
 export const evidenceBundlesQuery = (eventId: string) =>
   queryOptions({
@@ -37,6 +46,7 @@ export async function fraudCaseChanged(client: QueryClient, caseId: string, even
   await Promise.all([
     client.invalidateQueries({ queryKey: fraudCaseQuery(caseId).queryKey }),
     client.invalidateQueries({ queryKey: fraudCaseGraphQuery(caseId).queryKey }),
+    client.invalidateQueries({ queryKey: fraudCaseAppealsQuery(caseId).queryKey }),
     eventId ? client.invalidateQueries({ queryKey: evidenceBundlesQuery(eventId).queryKey }) : undefined,
   ]);
 }

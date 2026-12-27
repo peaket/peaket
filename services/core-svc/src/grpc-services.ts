@@ -21,6 +21,8 @@ export const CORE_BUSINESS_GRPC_SERVICES: readonly string[] = Object.freeze([
   'peaket.core.v1.FraudAppealViewService',
   // 양도 회수 예고·소명·결과(ADR-0623). ops-svc만 부른다
   'peaket.core.v1.ReclaimAppealService',
+  // 예매 제한·부정 예매 소명의 글과 결정(ADR-0625). ops-svc만 부른다
+  'peaket.core.v1.AppealRecordService',
   // 굿즈 주문·소명의 보전 표시(ADR-0586). ops-svc만 부른다
   'peaket.core.v1.RetentionHoldService',
 ]);

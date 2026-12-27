@@ -5,6 +5,7 @@
 // 결정은 판 확인·건 해결·이의 결과·보낼 호출·멱등 기록을 한꺼번에 바꾸고, 감사가 실패하면 모두 되돌린다(DB 저장소의 한 트랜잭션과 같다).
 // 소명(APPEAL, ADR-0415): 건을 처음 열 때 ACCOUNT_HOLD_OPEN(연 때의 판), 해결하는 갱신에서 ACCOUNT_HOLD_CLOSE(해결한 판)를 함께 넣는다.
 // 소명 ID → 계정 링크(appeal_account)를 적으면 그 소명 건에서 링크를 기다리던(APPEAL_ACCOUNT_MISSING) 병합 막기 호출을 지금으로 당긴다.
+import type { AppealResultStore, AppealSource, AppealVerdict, UnreportedAppeal } from '../domain/appeal-result.js';
 import { idempotencyKeyReused, idempotencyRequestInProgress } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/index.js';
 import { flaggedCaseIdOfKey, handoverEventKey, type AbuseHandoverStore, type HandoverWrite } from '../domain/abuse-handover.js';
@@ -41,7 +42,7 @@ const plusYears = (ms: number, years: number): number => {
   return d.getTime();
 };
 
-export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore {
+export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore, AppealResultStore {
   readonly cases = new Map<string, CsCase>();
   /** cs_case_request: eventKey → caseId */
   readonly requests = new Map<string, { caseId: string; kind: CsCaseKind; receivedAtMs: number }>();
@@ -321,8 +322,9 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHando
     return { accountId: this.appealAccounts.get(c.targetRef) ?? null };
   }
 
-  async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void> {
+  async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number; source?: AppealSource }): Promise<void> {
     if (!this.appealAccounts.has(i.appealId)) {
+      if (i.source) this.#appealReports.set(i.appealId, { appealId: i.appealId, source: i.source, createdAtMs: i.nowMs, outcome: null });
       this.appealAccounts.set(i.appealId, i.accountId);
       this.#appealAccountCreatedAt.set(i.appealId, i.nowMs);
     }
@@ -333,6 +335,21 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHando
         if (ACCOUNT_HOLD_CALLS.has(call) && r.state !== 'APPLIED' && r.lastError === APPEAL_ACCOUNT_MISSING && r.nextAttemptAtMs !== null && r.nextAttemptAtMs > i.nowMs) m!.set(call, { ...r, nextAttemptAtMs: i.nowMs });
       }
     }
+  }
+
+  readonly #appealReports = new Map<string, UnreportedAppeal>();
+
+  async unreportedAppeals(limit: number): Promise<readonly UnreportedAppeal[]> {
+    return [...this.#appealReports.values()].sort((a, b) => a.createdAtMs - b.createdAtMs).slice(0, limit);
+  }
+
+  async recordAppealVerdict(appealId: string, o: AppealVerdict): Promise<void> {
+    const r = this.#appealReports.get(appealId);
+    if (r && r.outcome === null) this.#appealReports.set(appealId, { ...r, outcome: o });
+  }
+
+  async closeAppealReport(appealId: string): Promise<void> {
+    this.#appealReports.delete(appealId);
   }
 
   /**

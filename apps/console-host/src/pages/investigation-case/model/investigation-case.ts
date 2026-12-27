@@ -10,6 +10,7 @@ export interface CaseMember {
   ticketCount: number;
   signals: readonly string[];
   appealResult: string;
+  objectionResult: string;
   /** 이 계정의 소명 기한(ISO). 계정마다 다를 수 있다 */
   appealDueAt?: string | null;
   /** 소명 요청이 고객에게 전달됐는가(ADR-0558). 옛 응답에는 없다 */
@@ -43,6 +44,20 @@ export interface CaseDetail {
   evidenceBundleIds: readonly string[];
   events: readonly { seq: number; kind: string; actorId: string | null; note: string | null; detail: Record<string, unknown> | null; occurredAt: string }[];
 }
+
+/** 사건에 이어진 소명·이의·받은 사람의 진술(ADR-0625) */
+export interface CaseAppeal {
+  appealId: string;
+  accountId: string;
+  type: 'APPEAL' | 'OBJECTION' | 'HOLDER_STATEMENT';
+  submittedAt: string;
+  body: string | null;
+  bodyUnavailable: boolean;
+}
+
+export const CASE_APPEAL_LABELS: Readonly<Record<CaseAppeal['type'], string>> = { APPEAL: '소명', OBJECTION: '이의', HOLDER_STATEMENT: '받은 분 진술' };
+const OBJECTION_TEXTS: Readonly<Record<string, string>> = { SUBMITTED: '판단 기다림', ACCEPTED: '인정', REJECTED: '기각' };
+export const objectionResultText = (value: string): string => OBJECTION_TEXTS[value] ?? '없음';
 
 export interface GraphNode {
   nodeId: string;
@@ -93,6 +108,7 @@ export function mapCaseDetail(raw: Record<string, unknown>): CaseDetail {
       ticketCount: num(o.ticketCount),
       signals: arr(o.signals),
       appealResult: str(o.appealResult, 'NOT_REQUESTED'),
+      objectionResult: str(o.objectionResult, 'NONE'),
       appealDueAt: typeof o.appealDueAt === 'string' ? o.appealDueAt : null,
       appealNotice: { status: str(obj(o.appealNotice)?.status, 'PENDING'), deliveredAt: typeof obj(o.appealNotice)?.deliveredAt === 'string' ? (obj(o.appealNotice)!.deliveredAt as string) : null },
       addedBy: str(o.addedBy, 'SYSTEM'),

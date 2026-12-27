@@ -17,6 +17,8 @@ export interface AppealRecord {
   readonly body: string;
   readonly status: AppealStatus;
   readonly result: AppealResult | null;
+  /** 팬에게 그대로 보이는 담당자의 검토 사유 */
+  readonly resultNote: string | null;
   readonly caseId: string | null;
   readonly submittedAtMs: number;
   readonly decidedAtMs: number | null;
@@ -81,11 +83,11 @@ export function validateAppealBody(input: string): { body: string } | { status: 
 }
 
 export function newAppeal(o: { accountId: string; kind: AppealKind; targetId: string; body: string; nowMs: number; id?: string }): AppealRecord {
-  return { id: o.id ?? randomUUID(), accountId: o.accountId, kind: o.kind, targetId: o.targetId, body: o.body, status: 'SUBMITTED', result: null, caseId: null, submittedAtMs: o.nowMs, decidedAtMs: null };
+  return { id: o.id ?? randomUUID(), accountId: o.accountId, kind: o.kind, targetId: o.targetId, body: o.body, status: 'SUBMITTED', result: null, resultNote: null, caseId: null, submittedAtMs: o.nowMs, decidedAtMs: null };
 }
 
 export function appealResponse(a: AppealRecord): Record<string, unknown> {
-  return { appealId: a.id, kind: a.kind, targetId: a.targetId, status: a.status, result: a.result, caseId: a.caseId, submittedAt: new Date(a.submittedAtMs).toISOString(), decidedAt: a.decidedAtMs === null ? null : new Date(a.decidedAtMs).toISOString() };
+  return { appealId: a.id, kind: a.kind, targetId: a.targetId, status: a.status, result: a.result, resultNote: a.resultNote, caseId: a.caseId, submittedAt: new Date(a.submittedAtMs).toISOString(), decidedAt: a.decidedAtMs === null ? null : new Date(a.decidedAtMs).toISOString() };
 }
 
 const iso = (ms: number | null | undefined): string | null => (ms === null || ms === undefined ? null : new Date(ms).toISOString());

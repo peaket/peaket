@@ -15,6 +15,8 @@ export const appeal = pgTable(
     body: text('body').notNull(),
     status: text('status').notNull().default('SUBMITTED'),
     result: text('result'),
+    /** 팬에게 보이는 검토 사유(0154, ADR-0625) */
+    resultNote: text('result_note'),
     caseId: uuid('case_id'),
     submittedAt: timestamp('submitted_at', { withTimezone: true, mode: 'date' }).notNull(),
     decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'date' }),
@@ -24,6 +26,7 @@ export const appeal = pgTable(
     check('appeal_status_check', sql`${t.status} in ('SUBMITTED', 'DECIDED', 'INVALID')`),
     check('appeal_result_check', sql`${t.result} is null or ${t.result} in ('LIFTED', 'KEPT', 'NOT_RECLAIMED', 'RECLAIMED', 'ACCEPTED', 'REJECTED')`),
     check('appeal_body_length_check', sql`char_length(${t.body}) <= 2000`),
+    check('appeal_result_note_check', sql`${t.resultNote} is null or char_length(${t.resultNote}) <= 1000`),
     index('appeal_account_submitted_idx').on(t.accountId, t.submittedAt),
     index('appeal_target_id_idx').on(t.targetId),
   ],

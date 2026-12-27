@@ -11,6 +11,7 @@ import { DATABASE, IdempotencyStore, ProblemError, systemClock, type Database, t
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, type AuditRecord } from '../../../audit/index.js';
 import { HANDOVER_KEY_PATTERN, flaggedCaseIdOfKey, handoverEventKey, type AbuseHandoverStore, type HandoverWrite } from '../../domain/abuse-handover.js';
+import type { AppealResultStore, AppealSource, AppealVerdict, UnreportedAppeal } from '../../domain/appeal-result.js';
 import { opensOwnCase } from '../../domain/cs-case.js';
 import type { CsCase, CsCaseKind, CsCaseListQuery, CsCaseOpenInput, CsCaseReceiveResult, CsCaseStatus, CsCaseStore } from '../../domain/cs-case.js';
 import {
@@ -152,7 +153,7 @@ class StaleDecision extends Error {}
 const CALL_ORDER = sql`array['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']::text[]`;
 
 @Injectable()
-export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore {
+export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore, AppealResultStore {
   readonly #idem: IdempotencyStore;
 
   constructor(@Inject(DATABASE) private readonly database: Database) {
@@ -482,12 +483,12 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
     return rows[0] ? { accountId: rows[0].account_id } : undefined;
   }
 
-  async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void> {
+  async linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number; source?: AppealSource }): Promise<void> {
     const at = new Date(i.nowMs);
     await this.database.transaction(async (tx) => {
       await tx.execute(sql`
-        insert into appeal_account (appeal_id, account_id, created_at)
-        values (${i.appealId}::uuid, ${i.accountId}::uuid, ${at}::timestamptz)
+        insert into appeal_account (appeal_id, account_id, created_at, source, source_ref)
+        values (${i.appealId}::uuid, ${i.accountId}::uuid, ${at}::timestamptz, ${i.source?.kind ?? null}, ${i.source?.ref ?? null}::uuid)
         on conflict (appeal_id) do nothing`);
       await tx.execute(sql`
         update cs_case_dispatch d set next_attempt_at = ${at}::timestamptz, updated_at = ${at}::timestamptz
@@ -496,6 +497,30 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
            and d.call in ('ACCOUNT_HOLD_OPEN', 'ACCOUNT_HOLD_CLOSE') and d.state <> 'APPLIED'
            and d.last_error = ${APPEAL_ACCOUNT_MISSING} and d.next_attempt_at > ${at}::timestamptz`);
     });
+  }
+
+  async unreportedAppeals(limit: number): Promise<readonly UnreportedAppeal[]> {
+    const rows = (
+      await this.database.db.execute(sql`
+        select appeal_id, source, source_ref, created_at, result, result_note, decided_at from appeal_account
+         where source is not null and reported_at is null order by created_at limit ${limit}`)
+    ).rows as unknown as { appeal_id: string; source: AppealSource['kind']; source_ref: string; created_at: Date | string; result: AppealVerdict['result']; result_note: string | null; decided_at: Date | string | null }[];
+    return rows.map((r) => ({
+      appealId: r.appeal_id,
+      source: { kind: r.source, ref: r.source_ref },
+      createdAtMs: new Date(r.created_at).getTime(),
+      outcome: r.decided_at === null ? null : { result: r.result, note: r.result_note, decidedAtMs: new Date(r.decided_at).getTime() },
+    }));
+  }
+
+  async recordAppealVerdict(appealId: string, o: AppealVerdict): Promise<void> {
+    await this.database.db.execute(sql`
+      update appeal_account set result = ${o.result}, result_note = ${o.note}, decided_at = ${new Date(o.decidedAtMs)}::timestamptz
+       where appeal_id = ${appealId}::uuid and decided_at is null`);
+  }
+
+  async closeAppealReport(appealId: string, nowMs: number): Promise<void> {
+    await this.database.db.execute(sql`update appeal_account set reported_at = ${new Date(nowMs)}::timestamptz where appeal_id = ${appealId}::uuid and reported_at is null`);
   }
 
   async saveDispatch(row: CsCaseDispatchRow): Promise<void> {

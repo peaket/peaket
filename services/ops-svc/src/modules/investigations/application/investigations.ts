@@ -1,4 +1,5 @@
 // F-04-12 조사 응용 서비스. 권한·사건·소명 요청·후보 조회·다시 돌리기를 한곳에서 처리한다.
+import { caseAppealsOf } from '../domain/case-appeals.js';
 import { randomUUID } from 'node:crypto';
 import { parseIfMatch, type AdminIdentity } from '../../admin-accounts/index.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
@@ -58,6 +59,8 @@ export interface FraudActor {
 }
 
 export interface InvestigationsDeps {
+  /** 소명 글(core-svc, ADR-0625). 없으면 글 없이 목록만 준다 */
+  readonly appealRecords?: Pick<import('../domain/ports.js').AppealRecordsPort, 'texts'>;
   readonly store: InvestigationStore;
   readonly identity: Pick<AdminIdentity, 'designations'>;
   readonly schedule: SaleScheduleSource;
@@ -536,6 +539,22 @@ export class Investigations {
     const evidenceBundleIds = this.d.evidence ? await this.d.evidence.listBundleIds(c.eventId, caseId).catch(() => []) : [];
     await this.allow(actor, 'FRAUD_CASE_GET', { caseId }, c.members.length);
     return { view: this.caseView(c, this.d.now(), snapshot, schedule?.entryOpensAtMs, evidenceBundleIds), version: c.version };
+  }
+
+  /** 사건에 이어진 소명·이의·받은 사람의 진술과 그 글(ADR-0625). 글을 읽지 못해도 목록은 준다 */
+  async caseAppeals(actor: FraudActor, caseId: string): Promise<{ items: Record<string, unknown>[] }> {
+    await this.authorize(actor, 'FRAUD_CASE_APPEALS', { caseId });
+    const c = await this.d.store.getCase(caseId);
+    if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
+    const appeals = caseAppealsOf(c);
+    const texts = appeals.length > 0 ? await this.d.appealRecords?.texts(appeals.map((a) => a.appealId)).catch(() => undefined) : undefined;
+    await this.allow(actor, 'FRAUD_CASE_APPEALS', { caseId }, appeals.length);
+    return {
+      items: appeals.map((a) => {
+        const text = texts?.get(a.appealId);
+        return { appealId: a.appealId, accountId: a.accountId, type: a.type, submittedAt: iso(a.receivedAtMs), body: text?.body ?? null, bodyUnavailable: !text };
+      }),
+    };
   }
 
   /**

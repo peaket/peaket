@@ -103,7 +103,7 @@ export const ListReclaimAppealRequestsResponse = zod.object({
 })
 
 /**
- * FR-059, FR-061, POL-038. 민감정보를 적지 않아도 된다고 안내. 받는 곳(추천 적용 2026-10-30): 고객 문의(POST /v1/inquiries, ADR-0066)와 같은 길이다. gw-fan → core-svc support 모듈이 받는다. ops-svc는 팬 요청을 받지 않는다(독립 제어 평면). support 모듈이 소명(core DB appeal, 본문 포함)을 저장하고, 같은 트랜잭션의 Outbox로 CS 처리함 건 요청(asyncapi support.cases-requested, kind APPEAL, sourceId = appealId, category = RESTRICTION·RECLAIM, 본문 없음)을 낸다. ops-svc가 그것으로 CS 처리함 건 APPEAL을 만들고, support 모듈 내부 API로 소명의 대상 ID·계정을 읽어 대상(ops DB booking_restriction, 양도 회수 승인 업무 approval_request)에 잇고 계정 병합을 막는 건 알림(SetAccountHold, kind APPEAL)을 보낸다. 대상이 이 계정의 것인지와 소명 기한은 원본을 가진 ops-svc가 건을 만들 때 본다. 맞지 않으면 그 소명을 '대상 아님·기한 경과'로 닫고 팬에게 알린다. kind RESTRICTION은 support가 가진 화면용 사본(docs/data.md §3 sup:rst:{account}, GET /v1/booking-restrictions/me와 같은 값)으로 기한이 지났는지 먼저 보고 409로 답한다. 처리는 cs_lead(예매 제한)와 양도 회수 승인 업무의 승인자(commander)가 CS 처리함·승인 업무 화면에서 본문을 support 모듈 내부 API로 읽어 하고, 결과(제한 해제·유지, 회수하지 않음·회수됨)는 ops-svc가 support 모듈 내부 API로 그 소명에 적고 팬에게 알린다(docs/design/d5 SCR-042 결과). 양도 회수의 예고·소명 글·결과는 core.proto ReclaimAppealService로 오가고(ADR-0623), 소명은 회수 예고 하나에 한 번만 낸다. 예매 제한 소명의 본문 읽기와 결과 적기는 아직 없다. 본문은 처리를 마치고 3년 뒤 파기한다(docs/data.md §6 '소명 본문')
+ * FR-059, FR-061, POL-038. 민감정보를 적지 않아도 된다고 안내. 받는 곳(추천 적용 2026-10-30): 고객 문의(POST /v1/inquiries, ADR-0066)와 같은 길이다. gw-fan → core-svc support 모듈이 받는다. ops-svc는 팬 요청을 받지 않는다(독립 제어 평면). support 모듈이 소명(core DB appeal, 본문 포함)을 저장하고, 같은 트랜잭션의 Outbox로 CS 처리함 건 요청(asyncapi support.cases-requested, kind APPEAL, sourceId = appealId, category = RESTRICTION·RECLAIM, 본문 없음)을 낸다. ops-svc가 그것으로 CS 처리함 건 APPEAL을 만들고, support 모듈 내부 API로 소명의 대상 ID·계정을 읽어 대상(ops DB booking_restriction, 양도 회수 승인 업무 approval_request)에 잇고 계정 병합을 막는 건 알림(SetAccountHold, kind APPEAL)을 보낸다. 대상이 이 계정의 것인지와 소명 기한은 원본을 가진 ops-svc가 건을 만들 때 본다. 맞지 않으면 그 소명을 '대상 아님·기한 경과'로 닫고 팬에게 알린다. kind RESTRICTION은 support가 가진 화면용 사본(docs/data.md §3 sup:rst:{account}, GET /v1/booking-restrictions/me와 같은 값)으로 기한이 지났는지 먼저 보고 409로 답한다. 처리는 cs_lead(예매 제한)와 양도 회수 승인 업무의 승인자(commander)가 CS 처리함·승인 업무 화면에서 본문을 support 모듈 내부 API로 읽어 하고, 결과(제한 해제·유지, 회수하지 않음·회수됨)는 ops-svc가 support 모듈 내부 API로 그 소명에 적고 팬에게 알린다(docs/design/d5 SCR-042 결과). 양도 회수의 예고·소명 글·결과는 core.proto ReclaimAppealService로 오가고(ADR-0623), 소명은 회수 예고 하나에 한 번만 낸다. 예매 제한 소명과 부정 예매 소명의 글 읽기와 결과 적기는 core.proto AppealRecordService다(ADR-0625). 본문은 처리를 마치고 3년 뒤 파기한다(docs/data.md §6 '소명 본문')
  * @summary 소명 제출(예매 제한·양도 회수 대상 본인, 기한 안)
  */
 export const CreateAppealHeader = zod.object({
@@ -130,7 +130,7 @@ export const CreateAppealResponse = zod.object({
   "targetId": zod.string().describe('소명 제출의 targetId'),
   "status": zod.enum(['SUBMITTED', 'DECIDED', 'INVALID']).describe('INVALID는 대상 아님·기한 경과로 닫힘(화면 \'소명 닫힘\')'),
   "result": zod.union([zod.literal('LIFTED'),zod.literal('KEPT'),zod.literal('NOT_RECLAIMED'),zod.literal('RECLAIMED'),zod.literal('ACCEPTED'),zod.literal('REJECTED'),zod.literal(null)]).nullish().describe('결정 결과(SCR-042 결과 배지)'),
-  "resultNote": zod.string().max(createAppealResponseResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유). docs/data.md appeal에 칸이 아직 없다 [가정]. 1,000자 상한은 [가정]'),
+  "resultNote": zod.string().max(createAppealResponseResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유, 이의 결과의 이유). 1,000자 상한은 [가정](ADR-0625)'),
   "reasonCode": zod.string().nullish().describe('사유 범주 코드. RESTRICTION은 예매 제한 사본의 reasonCode, RECLAIM·FRAUD_CASE는 null [가정]'),
   "dueAt": zod.iso.datetime({"offset":true}).nullish().describe('소명 기한. RESTRICTION만, RECLAIM·FRAUD_CASE는 null [가정]'),
   "resultDueAt": zod.iso.datetime({"offset":true}).nullish().describe('결과 안내 예정일(예매 제한 소명 3영업일 [가정], d5 §5.24)'),
@@ -162,7 +162,7 @@ export const ListAppealsResponse = zod.object({
   "targetId": zod.string().describe('소명 제출의 targetId'),
   "status": zod.enum(['SUBMITTED', 'DECIDED', 'INVALID']).describe('INVALID는 대상 아님·기한 경과로 닫힘(화면 \'소명 닫힘\')'),
   "result": zod.union([zod.literal('LIFTED'),zod.literal('KEPT'),zod.literal('NOT_RECLAIMED'),zod.literal('RECLAIMED'),zod.literal('ACCEPTED'),zod.literal('REJECTED'),zod.literal(null)]).nullish().describe('결정 결과(SCR-042 결과 배지)'),
-  "resultNote": zod.string().max(listAppealsResponseItemsItemResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유). docs/data.md appeal에 칸이 아직 없다 [가정]. 1,000자 상한은 [가정]'),
+  "resultNote": zod.string().max(listAppealsResponseItemsItemResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유, 이의 결과의 이유). 1,000자 상한은 [가정](ADR-0625)'),
   "reasonCode": zod.string().nullish().describe('사유 범주 코드. RESTRICTION은 예매 제한 사본의 reasonCode, RECLAIM·FRAUD_CASE는 null [가정]'),
   "dueAt": zod.iso.datetime({"offset":true}).nullish().describe('소명 기한. RESTRICTION만, RECLAIM·FRAUD_CASE는 null [가정]'),
   "resultDueAt": zod.iso.datetime({"offset":true}).nullish().describe('결과 안내 예정일(예매 제한 소명 3영업일 [가정], d5 §5.24)'),
@@ -324,7 +324,7 @@ export const GetAppealResponse = zod.object({
   "targetId": zod.string().describe('소명 제출의 targetId'),
   "status": zod.enum(['SUBMITTED', 'DECIDED', 'INVALID']).describe('INVALID는 대상 아님·기한 경과로 닫힘(화면 \'소명 닫힘\')'),
   "result": zod.union([zod.literal('LIFTED'),zod.literal('KEPT'),zod.literal('NOT_RECLAIMED'),zod.literal('RECLAIMED'),zod.literal('ACCEPTED'),zod.literal('REJECTED'),zod.literal(null)]).nullish().describe('결정 결과(SCR-042 결과 배지)'),
-  "resultNote": zod.string().max(getAppealResponseResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유). docs/data.md appeal에 칸이 아직 없다 [가정]. 1,000자 상한은 [가정]'),
+  "resultNote": zod.string().max(getAppealResponseResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유, 이의 결과의 이유). 1,000자 상한은 [가정](ADR-0625)'),
   "reasonCode": zod.string().nullish().describe('사유 범주 코드. RESTRICTION은 예매 제한 사본의 reasonCode, RECLAIM·FRAUD_CASE는 null [가정]'),
   "dueAt": zod.iso.datetime({"offset":true}).nullish().describe('소명 기한. RESTRICTION만, RECLAIM·FRAUD_CASE는 null [가정]'),
   "resultDueAt": zod.iso.datetime({"offset":true}).nullish().describe('결과 안내 예정일(예매 제한 소명 3영업일 [가정], d5 §5.24)'),

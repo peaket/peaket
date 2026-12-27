@@ -69,6 +69,9 @@ export type FanNoticeKind =
   // 양도 회수의 예고와 결과(ADR-0623)
   | 'TRANSFER_RECLAIM_NOTICE'
   | 'TRANSFER_RECLAIM_RESULT'
+  // 남용으로 걸린 예매 제한과 그 소명의 결과(ADR-0625)
+  | 'BOOKING_RESTRICTED'
+  | 'RESTRICTION_APPEAL_DECIDED'
   | 'AD';
 
 /** 한 계정이 둘 수 있는 알림 신청 수 상한(남용 방지) */
@@ -138,6 +141,8 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'FRAUD_HOLDER_RESULT',
   'TRANSFER_RECLAIM_NOTICE',
   'TRANSFER_RECLAIM_RESULT',
+  'BOOKING_RESTRICTED',
+  'RESTRICTION_APPEAL_DECIDED',
 ]);
 export const needsDubiousRetry = (kind: FanNoticeKind): boolean => DUBIOUS_RETRY_KINDS.has(kind);
 /** 신청 알림(신청 하나에 묶인 알림) */
@@ -248,6 +253,8 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'FRAUD_HOLDER_RESULT',
   'TRANSFER_RECLAIM_NOTICE',
   'TRANSFER_RECLAIM_RESULT',
+  'BOOKING_RESTRICTED',
+  'RESTRICTION_APPEAL_DECIDED',
   'AD',
 ];
 
@@ -326,6 +333,9 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   // 양도 회수: 회수를 요청한 까닭·결제자·좌석은 넣지 않는다(ADR-0623)
   TRANSFER_RECLAIM_NOTICE: ['productionName', 'eventStartsAt', 'url', 'dueAt'],
   TRANSFER_RECLAIM_RESULT: ['productionName', 'eventStartsAt', 'url', 'result'],
+  // 예매 제한: 사유·결과·담당자가 적은 글은 넣지 않는다(ADR-0625)
+  BOOKING_RESTRICTED: ['url', 'dueAt', 'endsAt'],
+  RESTRICTION_APPEAL_DECIDED: ['url'],
   AD: ['title', 'body', 'url', 'sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'],
 };
 /** 광고에 밝히는 보내는 회사의 연락처(정보통신망법 시행령 별표 6). 받는 사람의 개인정보가 아니므로 이메일·전화번호 꼴 검사에서 뺀다 */
@@ -583,6 +593,10 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
       return { title: '받으신 표의 확인 요청이 도착했습니다', body: `${kstMinuteText(text('dueAt'))}까지 표를 받은 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'TRANSFER_RECLAIM_RESULT':
       return { title: '받으신 표의 확인 결과를 알려 드립니다', body: '소명 화면에서 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'BOOKING_RESTRICTED':
+      return { title: '예매 이용 안내가 도착했습니다', body: `소명 화면에서 내용을 확인해 주세요. ${kstMinuteText(text('dueAt'))}까지 사정을 알려 주실 수 있습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'RESTRICTION_APPEAL_DECIDED':
+      return { title: '보내 주신 소명의 검토가 끝났습니다', body: '소명 화면에서 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'AD':
       return { title: text('title') ?? '피켓 소식', body: text('body') ?? '', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
   }

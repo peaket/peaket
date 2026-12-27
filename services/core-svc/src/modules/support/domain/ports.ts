@@ -1,5 +1,5 @@
 // F-04-15 support 포트. core DB appeal·문의·화면용 사본·ops 내부 연결의 경계다.
-import type { AppealKind, AppealRecord, FraudAppealViewRecord } from './appeal.js';
+import type { AppealKind, AppealRecord, AppealResult, FraudAppealViewRecord } from './appeal.js';
 import type { ReclaimAppealViewRecord } from './reclaim-appeal.js';
 import type { BookingRestrictionViewRecord } from './booking-restriction.js';
 import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, NewInquiry } from './inquiry.js';
@@ -20,11 +20,21 @@ export type IdempotentLookup =
 /** 키를 먼저 잡는 결과. claimed면 업무를 한 번만 하고 finishClaim으로 결과를 채운다. */
 export type IdempotentClaim = { readonly kind: 'claimed' } | Exclude<IdempotentLookup, { kind: 'none' }>;
 
+export interface AppealDecision {
+  readonly appealId: string;
+  /** null은 따로 판단하지 않고 끝난 소명이다(받은 사람의 진술, 사건에서 뺀 계정) */
+  readonly result: AppealResult | null;
+  /** 팬에게 그대로 보이는 검토 사유 */
+  readonly note: string | null;
+  readonly decidedAtMs: number;
+}
+
 export interface SupportAppealStore {
   put(a: AppealRecord, o?: { idem?: IdempotentWrite; result?: unknown }): Promise<{ replayed: boolean; result?: unknown }>;
   get(appealId: string): Promise<AppealRecord | null>;
   listByAccount(accountId: string, q: { cursor?: string; limit: number }): Promise<{ items: AppealRecord[]; nextCursor: string | null }>;
-  update(a: AppealRecord): Promise<boolean>;
+  /** 아직 결정되지 않은 소명에만 결정을 적는다. 이미 결정됐거나 닫혔거나 없으면 false */
+  decide(i: AppealDecision): Promise<boolean>;
   findIdempotent(idem: IdempotentWrite): Promise<IdempotentLookup>;
   /** 있으면 업무 전에 키를 원자적으로 잡는다(IR-06). 없으면 findIdempotent→put으로 돌아간다. */
   claim?(idem: IdempotentWrite): Promise<IdempotentClaim>;
@@ -104,6 +114,12 @@ export interface ReclaimAppealViews {
 /** 회수 예고와 결과 알림(notify 모듈 ReclaimNotices). 같은 예고·결과는 한 번만 알린다 */
 export interface ReclaimNoticePort {
   apply(v: ReclaimAppealViewRecord): Promise<void>;
+}
+
+/** 예매 제한과 그 소명의 결과 알림(notify 모듈 AppealNotices, ADR-0625). 같은 일은 한 번만 알린다 */
+export interface RestrictionNoticePort {
+  restricted(v: { accountId: string; restrictionId: string; endsAtMs: number | null; appealDueAtMs: number }): Promise<void>;
+  appealDecided(a: { appealId: string; accountId: string; restrictionId: string }): Promise<void>;
 }
 
 /** 예매 제한의 화면용 사본(docs/data.md §3 sup:rst:{account}). 집행에는 쓰지 않는다. */

@@ -4,7 +4,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { type GrpcServiceBinding, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
 import { applyFraudAppealView } from '../application/support-appeals.js';
-import type { BookingRestrictionViews, FraudAppealNoticePort, FraudAppealViews, FraudRequestDeliveryView } from '../domain/ports.js';
+import type { BookingRestrictionViews, FraudAppealNoticePort, FraudAppealViews, FraudRequestDeliveryView, RestrictionNoticePort } from '../domain/ports.js';
 import { bookingRestrictionViewHandlers } from './booking-restriction-views.grpc.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
@@ -58,6 +58,7 @@ export interface SupportViewOptions {
   readonly restrictions: BookingRestrictionViews;
   /** 소명·조치 알림. 없으면 사본만 쓰고 전달 상태를 주지 않는다 */
   readonly notices?: FraudAppealNoticePort;
+  readonly restrictionNotices?: RestrictionNoticePort;
   readonly now?: () => number;
 }
 
@@ -68,7 +69,7 @@ export interface SupportViewOptions {
 export function supportViewServices(o: SupportViewOptions): GrpcServiceBinding[] {
   const def = protoLoader.fromJSON(coreV1Core as Parameters<typeof protoLoader.fromJSON>[0], OPTIONS);
   const pkg = (grpc.loadPackageDefinition(def) as unknown as { peaket: { core: { v1: Record<string, any> } } }).peaket.core.v1;
-  const restrictions = bookingRestrictionViewHandlers({ ...(o.token ? { token: o.token } : {}), views: o.restrictions });
+  const restrictions = bookingRestrictionViewHandlers({ ...(o.token ? { token: o.token } : {}), views: o.restrictions, ...(o.restrictionNotices ? { notices: o.restrictionNotices } : {}) });
   const appeals: grpc.UntypedServiceImplementation = {
     SetFraudAppealView: (call: grpc.ServerUnaryCall<Record<string, any>, unknown>, cb: grpc.sendUnaryData<unknown>) => {
       const token = call.metadata.get(INTERNAL_GRPC_TOKEN_HEADER)[0];

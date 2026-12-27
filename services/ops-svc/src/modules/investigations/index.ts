@@ -347,3 +347,7 @@ export type {
   FraudSeatDirectory,
   MalwareScanner,
 } from './domain/ports.js';
+export { AppealResults, type AppealResultsDeps } from './application/appeal-results.js';
+export { caseAppealsOf, type CaseAppeal } from './domain/case-appeals.js';
+export { GrpcAppealRecords } from './adapters/grpc-appeal-records.js';
+export type { AppealRecordsPort } from './domain/ports.js';

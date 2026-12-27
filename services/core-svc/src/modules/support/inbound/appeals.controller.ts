@@ -19,6 +19,7 @@ const AppealView = z.object({
   targetId: z.string(),
   status: z.string(),
   result: z.string().nullable(),
+  resultNote: z.string().nullable(),
   caseId: z.string().nullable(),
   submittedAt: z.string(),
   decidedAt: z.string().nullable(),

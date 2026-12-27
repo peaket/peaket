@@ -216,9 +216,9 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     },
     'appeal-body-separate': {
       refKind: 'ROW',
-      steps: [separate({ table: 'appeal', to: 'retention.appeal_body', columns: 'appeal_id, body', keep: yearsAfter('o.decided_at', 3), set: "body = ''", has: "decided_at is not null and body <> ''" })],
+      steps: [separate({ table: 'appeal', to: 'retention.appeal_body', columns: 'appeal_id, body', keep: yearsAfter('o.decided_at', 3), set: "body = '', result_note = null", has: "decided_at is not null and body <> ''" })],
     },
-    'appeal-body': { refKind: 'ROW', steps: [clear('appeal', "body = ''", "id = any($1::uuid[]) and body <> ''"), byId('retention.appeal_body', 'appeal_id')] },
+    'appeal-body': { refKind: 'ROW', steps: [clear('appeal', "body = '', result_note = null", "id = any($1::uuid[]) and body <> ''"), byId('retention.appeal_body', 'appeal_id')] },
     // 기본 키가 (계정, 사건)이라 둘을 이어 한 값으로 적는다
     'fraud-appeal-notice': {
       refKind: 'ROW',

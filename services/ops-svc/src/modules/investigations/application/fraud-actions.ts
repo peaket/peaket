@@ -53,6 +53,7 @@ import type {
   TransferLocks,
 } from '../domain/ports.js';
 import type { SaleScheduleSource } from '../../readiness/index.js';
+import type { AppealResults } from './appeal-results.js';
 import type { RestrictionDispatch, RestrictionDispatchTally } from './restriction-dispatch.js';
 import type { AbuseRestrictions } from './abuse-restrictions.js';
 
@@ -111,6 +112,8 @@ export interface FraudActionsDeps {
   readonly restrictionDispatch?: Pick<RestrictionDispatch, 'run' | 'sendAccount' | 'rearm' | 'applied'>;
   /** 소명 ID → 계정 링크(ops 0058). 소명 CS 건의 SetAccountHold(kind APPEAL)가 그 계정을 싣는다. 없으면 적지 않는다 */
   readonly appealAccounts?: FraudAppealAccounts;
+  /** 결정을 팬의 소명 기록에 돌려준다(ADR-0625). core-svc 연결이 없으면 없다 */
+  readonly appealResults?: Pick<AppealResults, 'run'>;
   readonly locks: TransferLocks;
   readonly labels: FraudLabels;
   readonly notifier: FraudCaseNotifier;
@@ -1076,7 +1079,7 @@ export class FraudActions {
     if (!Number.isFinite(nowMs)) throw bareProblem('invalid-time', 400, '접수 시각이 올바르지 않습니다');
     const c = await this.d.store.getCase(caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
-    await this.#linkAppealAccount(body.appealId, body.accountId);
+    await this.#linkAppealAccount(body.appealId, body.accountId, c.caseId);
     // core support가 CS 처리함 APPEAL 건에 조사관(assignee)을 싣는다(R-T32 ④). 사건과 함께 돌려준다
     const target = { caseId: c.caseId, assigneeId: c.assigneeId };
     if (body.party === 'HOLDER') {
@@ -1368,16 +1371,21 @@ export class FraudActions {
     return { resent, failed };
   }
 
+  /** 난 결정을 팬의 소명 기록에 돌려준다(ADR-0625) */
+  async reportAppealResults(nowMs = this.d.now()): Promise<{ reported: number; failed: number }> {
+    return this.d.appealResults ? this.d.appealResults.run(nowMs) : { reported: 0, failed: 0 };
+  }
+
   /** 예매 제한 보낼 사본 작업 워커 한 바퀴(10초 [가정], ADR-0415). 보낼 사본이 조립되지 않았으면 아무것도 하지 않는다 */
   async dispatchRestrictions(nowMs = this.d.now()): Promise<RestrictionDispatchTally> {
     return this.d.restrictionDispatch ? this.d.restrictionDispatch.run(nowMs) : { applied: 0, retried: 0, failed: 0, stale: 0 };
   }
 
   /** 소명 ID → 계정 링크를 접수보다 먼저 적는다(ops 0058, ADR-0415). 적지 못하면 접수하지 않고 503이다(부르는 쪽이 다시 낸다) */
-  async #linkAppealAccount(appealId: string, accountId: string): Promise<void> {
+  async #linkAppealAccount(appealId: string, accountId: string, caseId: string): Promise<void> {
     if (!this.d.appealAccounts) return;
     try {
-      await this.d.appealAccounts.linkAppealAccount({ appealId, accountId, nowMs: this.d.now() });
+      await this.d.appealAccounts.linkAppealAccount({ appealId, accountId, nowMs: this.d.now(), source: { kind: 'FRAUD_CASE', ref: caseId } });
     } catch {
       throw bareProblem('dependency-unavailable', 503, '소명 계정 기록을 남기지 못했습니다');
     }

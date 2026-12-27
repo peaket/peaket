@@ -2,7 +2,7 @@
 // 정본: docs/api/openapi.yaml `GET /v1/booking-restrictions/me`(BookingRestrictionStatus), core.proto BookingRestrictionViewService,
 // docs/data.md §3 `sup:rst:{account}`, docs/features/queue-admission.md §6 '화면용 사본'.
 import { bookingRestrictionStatus, normalizeBookingRestrictionView } from '../domain/booking-restriction.js';
-import type { BookingRestrictionViews } from '../domain/ports.js';
+import type { BookingRestrictionViews, RestrictionNoticePort } from '../domain/ports.js';
 
 export interface SupportBookingRestrictionsDeps {
   readonly restrictions: BookingRestrictionViews;
@@ -20,6 +20,13 @@ export class SupportBookingRestrictions {
 }
 
 /** gRPC 처리기와 시험이 같은 정규화를 쓰게 한다. 판 번호가 크지 않으면 저장소가 바꾸지 않고 changed false다. */
-export async function applyBookingRestrictionView(views: BookingRestrictionViews, request: Record<string, any>): Promise<{ changed: boolean }> {
-  return views.set(normalizeBookingRestrictionView(request));
+export async function applyBookingRestrictionView(views: BookingRestrictionViews, request: Record<string, any>, notices?: RestrictionNoticePort, nowMs = Date.now()): Promise<{ changed: boolean }> {
+  const v = normalizeBookingRestrictionView(request);
+  // 부정 예매로 걸린 제한은 조치 알림(FRAUD_ACTION_NOTICE)이 함께 알린다(notify §4.5)
+  if (notices && v.state === 'ACTIVE' && v.reasonCode === 'ABUSE' && v.appealDueAtMs !== null && nowMs < v.appealDueAtMs) {
+    const before = await views.get(v.accountId);
+    // 사본보다 먼저 알린다. 여기서 멈추면 ops-svc가 같은 판을 다시 보낸다
+    if (!before || before.version < v.version) await notices.restricted({ accountId: v.accountId, restrictionId: v.restrictionId, endsAtMs: v.endsAtMs, appealDueAtMs: v.appealDueAtMs });
+  }
+  return views.set(v);
 }

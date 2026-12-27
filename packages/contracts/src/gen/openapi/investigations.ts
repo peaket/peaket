@@ -472,6 +472,29 @@ export const UpdateOpsFraudCaseResponse = zod.object({
 })).describe('사건 상세(GET /v1/ops/fraud-cases/{caseId})')
 
 /**
+ * FR-073, POL-046 ③·⑦, ADR-0625. 낸 차례로 준다. 글은 core-svc support 모듈에서 그때 읽고 ops-svc에 저장하지 않는다. 글을 읽지 못해도 200이고 bodyUnavailable이 true다. 기한이 지나 닫힌 소명은 없다. 지정 확인과 접속기록은 태그 investigations 설명과 같다. Cache-Control: no-store
+ * @summary 사건에 이어진 소명·이의·받은 사람의 진술(SCR-071)
+ */
+export const ListOpsFraudCaseAppealsParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const listOpsFraudCaseAppealsResponseItemsItemBodyMax = 2000;
+
+
+
+export const ListOpsFraudCaseAppealsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "appealId": zod.uuid(),
+  "accountId": zod.uuid(),
+  "type": zod.enum(['APPEAL', 'OBJECTION', 'HOLDER_STATEMENT']).describe('APPEAL은 조치 전 소명, OBJECTION은 조치 뒤 이의, HOLDER_STATEMENT는 표를 양도로 받은 사람의 진술(판단하지 않는다)'),
+  "submittedAt": zod.iso.datetime({"offset":true}),
+  "body": zod.string().max(listOpsFraudCaseAppealsResponseItemsItemBodyMax).nullable(),
+  "bodyUnavailable": zod.boolean().describe('글이 없거나(보존 기한이 지나 지움) 지금 읽지 못했다')
+}).describe('사건에 이어진 소명·이의·받은 사람의 진술 하나(SCR-071, ADR-0625)'))
+})
+
+/**
  * FR-072·073. 계정과 기기 가명·결제 수단 연결값·연락처 가명·IP(가린 값)·ASN을 조사 저장소(ClickHouse inv, inv_reader)에서 읽어 준다. IP 원문은 싣지 않고 ip-reveals로 연다(추천 적용 2026-10-31, ADR-0171). 점이 상한을 넘으면 truncated true다. 지정 확인과 기록은 태그 investigations 설명(추천 적용 2026-10-31, ADR-0171)
  * @summary 사건의 연결 그래프(SCR-071 ②)
  */
@@ -619,6 +642,8 @@ export const CreateOpsFraudCaseActionRequestBody = zod.object({
 
 export const createOpsFraudCaseActionRequestResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsFraudCaseActionRequestResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsFraudCaseActionRequestResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsFraudCaseActionRequestResponsePaymentOpsOneAttemptMax = 3;
 
@@ -656,6 +681,11 @@ export const CreateOpsFraudCaseActionRequestResponse = zod.object({
   "body": zod.string().max(createOpsFraudCaseActionRequestResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsFraudCaseActionRequestResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),

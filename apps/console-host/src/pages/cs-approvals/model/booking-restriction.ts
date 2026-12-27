@@ -113,7 +113,8 @@ export function restrictionSummaryOf(view: ApprovalView | null | undefined): Res
 /** 확인·반려를 그릴 수 있는가: cs_lead이면서 서버 canApprove가 참이고 열린(PENDING_APPROVAL·FAILED) 상태일 때만 */
 export function restrictionDecisionOf(view: ApprovalView, actor: Actor): { approve: boolean; reject: boolean; withdraw: boolean } {
   const open = view.status === 'PENDING_APPROVAL' || view.status === 'FAILED';
-  const allow = actor.role === 'cs_lead' && view.canApprove === true && open;
+  // 소명 글을 읽지 못했으면 받아들일지 판단할 수 없다(ADR-0625)
+  const allow = actor.role === 'cs_lead' && view.canApprove === true && open && view.restrictionAppeal?.bodyUnavailable !== true;
   return { approve: allow, reject: allow, withdraw: false };
 }
 

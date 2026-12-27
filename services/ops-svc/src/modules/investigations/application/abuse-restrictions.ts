@@ -29,8 +29,10 @@ import {
   type BookingRestrictionApprovalStore,
   type BookingRestrictionReason,
 } from '../domain/abuse-restriction.js';
+import type { AuditChain } from '../../audit/index.js';
 import type {
   AccountRestrictionCopy,
+  AppealRecordsPort,
   FraudAppealAccounts,
   FraudBookingRestrictionView,
   FraudRestrictionCopies,
@@ -62,6 +64,9 @@ export interface AbuseRestrictionsDeps {
   readonly cases: AbuseCasePort;
   readonly appealAccounts?: FraudAppealAccounts;
   readonly reauth?: ApprovalReauthVerifier;
+  /** 소명 글(ADR-0625). 없으면 상세가 '읽지 못함'이다 */
+  readonly appealRecords?: Pick<AppealRecordsPort, 'texts'>;
+  readonly audit?: AuditChain;
   readonly failureCases?: Pick<ApprovalFailureCases, 'failed' | 'succeeded'>;
   readonly executionSignals?: RestrictionExecutionSignals;
   readonly calendar?: BusinessCalendar;
@@ -116,7 +121,7 @@ export class AbuseRestrictions {
     // 소명 건의 병합 막기가 이 계정을 싣는다(ADR-0415 결정 2). 적지 못하면 접수하지 않는다
     if (this.d.appealAccounts) {
       try {
-        await this.d.appealAccounts.linkAppealAccount({ appealId: body.appealId, accountId: body.accountId, nowMs: this.d.now() });
+        await this.d.appealAccounts.linkAppealAccount({ appealId: body.appealId, accountId: body.accountId, nowMs: this.d.now(), source: { kind: 'RESTRICTION_APPROVAL', ref: bookingRestrictionApprovalId('APPEAL', body.appealId) } });
       } catch {
         throw bareProblem('dependency-unavailable', 503, '소명 계정 기록을 남기지 못했습니다');
       }
@@ -167,7 +172,20 @@ export class AbuseRestrictions {
   async get(approvalId: string, actor: OpsActor): Promise<Record<string, unknown>> {
     const r = await this.d.approvals.get(approvalId);
     if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
-    return this.view(r, actor);
+    const view = this.view(r, actor);
+    return r.reasonCode === 'APPEAL' && actor.role === APPROVER_ROLE ? { ...view, restrictionAppeal: await this.#appealText(r, actor) } : view;
+  }
+
+  /** 판단할 cs_lead에게 소명 글을 보이고, 읽은 사람을 글 없이 감사 기록에 남긴다 */
+  async #appealText(r: BookingRestrictionApproval, actor: OpsActor): Promise<{ submittedAt: string | null; body: string | null; bodyUnavailable: boolean }> {
+    const found = await this.d.appealRecords?.texts([r.targetRef]).catch((err: unknown) => {
+      this.d.log?.warn({ event: 'restriction-appeal-read-failed', err: err instanceof Error ? err.name : 'unknown' }, '예매 제한 소명 글을 읽지 못했다');
+      return undefined;
+    });
+    const text = found?.get(r.targetRef);
+    if (!text) return { submittedAt: null, body: null, bodyUnavailable: true };
+    await this.d.audit?.append({ recordType: 'RESTRICTION_APPEAL_VIEWED', recordId: r.approvalId, payload: { actorRef: actor.accountId, role: actor.role }, nowMs: this.d.now() });
+    return { submittedAt: iso(text.submittedAtMs), body: text.body, bodyUnavailable: false };
   }
 
   /** openapi ApprovalRequest 모양. 계정 ID는 싣지 않는다 */

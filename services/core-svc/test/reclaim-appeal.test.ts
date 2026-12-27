@@ -6,7 +6,7 @@ import { coreV1Core } from '@peaket/contracts/proto';
 import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { fraudEmailBodyOf } from '../src/modules/notify/domain/fraud-notices.js';
-import { ReclaimNotices } from '../src/modules/notify/index.js';
+import { AppealNotices } from '../src/modules/notify/index.js';
 import { MemoryReclaimAppealViews, MemorySupportAppealStore, MemoryFraudAppealViews, reclaimAppealId, reclaimAppealService, SupportAppeals, SupportReclaims, type AppealTargetResult } from '../src/modules/support/index.js';
 
 const T0 = Date.parse('2026-12-28T01:00:00.000Z');
@@ -33,7 +33,7 @@ beforeEach(() => {
   views = new MemoryReclaimAppealViews();
   reclaims = new SupportReclaims({ views, store, now: () => now });
   reclaims.attachNotices(
-    new ReclaimNotices({
+    new AppealNotices({
       clock: { now: () => now, monotonicMs: () => now },
       catalog: { getBookingNotice: async () => ({ productionName: '겨울 콘서트', eventStartsAt: '2027-01-02T09:00:00.000Z' }) } as never,
       writer: { enqueueManyWithInbox: async (items: { job: (typeof jobs)[number] }[]) => { jobs.push(...items.map((i) => i.job)); return []; } } as never,

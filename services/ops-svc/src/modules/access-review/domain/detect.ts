@@ -119,7 +119,7 @@ export function detectDownloadFindings(rows: readonly AdminDataAccessRow[], o: {
 }
 
 /** 사건·묶음을 여는 일(계획 §4.2 INV_CASE_VOLUME이 세는 넷) */
-const INV_OPEN_WORKS: ReadonlySet<unknown> = new Set(['FRAUD_CLUSTER_GET', 'FRAUD_CASE_GET', 'FRAUD_CASE_GRAPH', 'REPLAY_EXPORT']);
+const INV_OPEN_WORKS: ReadonlySet<unknown> = new Set(['FRAUD_CLUSTER_GET', 'FRAUD_CASE_GET', 'FRAUD_CASE_APPEALS', 'FRAUD_CASE_GRAPH', 'REPLAY_EXPORT']);
 const KST_OFFSET_MS = 9 * HOUR_MS;
 
 /**

@@ -156,6 +156,8 @@ workloads:
           peaket.core.v1.AccountMergeCheckService: [identity-svc]
           # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
           peaket.core.v1.AuthorityDataService: [ops-svc]
+          # 예매 제한·부정 예매 소명의 글과 결정(ADR-0625)
+          peaket.core.v1.AppealRecordService: [ops-svc]
           peaket.core.v1.BookingRestrictionViewService: [ops-svc]
           peaket.core.v1.CatalogAdminService: [ops-svc]
           peaket.core.v1.FraudAppealViewService: [ops-svc]

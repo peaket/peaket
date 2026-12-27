@@ -89,3 +89,4 @@ export { PromCsCaseSignals } from './adapters/prom-cs-case-signals.js';
 export { CasesModule, CsCaseDeadlineJob, CsCaseDispatchJob, csCaseKit, type CasesModuleOptions, type CsCaseKit, type CsCaseKitOptions } from './cases.module.js';
 export { CaseRequestedBody, CasesController } from './inbound/cases.controller.js';
 export { OpsCasesController } from './inbound/ops-cases.controller.js';
+export type { AppealResultCode, AppealResultStore, AppealSource, AppealVerdict, UnreportedAppeal } from './domain/appeal-result.js';

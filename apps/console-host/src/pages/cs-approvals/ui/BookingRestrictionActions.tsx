@@ -56,6 +56,7 @@ export function BookingRestrictionActions({ summary, decision, role, ownRequest 
       </label>
       <label className="field">
         <span className="field-label">반려 사유(필수, 1,000자까지)</span>
+        {summary.branch === 'APPEAL' ? <span className="t-xs muted">적은 글이 소명한 고객에게 그대로 보입니다</span> : null}
         <textarea className="input" rows={3} value={rejectReason} maxLength={1000} onChange={(e) => onRejectReason(e.target.value)} autoComplete="off" />
       </label>
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>

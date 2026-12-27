@@ -1872,6 +1872,75 @@ export const coreV1Core: Record<string, unknown> = {
                       "id": 2
                     }
                   }
+                },
+                "AppealRecordService": {
+                  "methods": {
+                    "GetAppealTexts": {
+                      "requestType": "GetAppealTextsRequest",
+                      "responseType": "GetAppealTextsResponse"
+                    },
+                    "RecordAppealResult": {
+                      "requestType": "RecordAppealResultRequest",
+                      "responseType": "RecordAppealResultResponse"
+                    }
+                  }
+                },
+                "GetAppealTextsRequest": {
+                  "fields": {
+                    "appeal_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "AppealText": {
+                  "fields": {
+                    "appeal_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "body": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "submitted_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 3
+                    }
+                  }
+                },
+                "GetAppealTextsResponse": {
+                  "fields": {
+                    "appeals": {
+                      "rule": "repeated",
+                      "type": "AppealText",
+                      "id": 1
+                    }
+                  }
+                },
+                "RecordAppealResultRequest": {
+                  "fields": {
+                    "appeal_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "result": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "note": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "decided_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 4
+                    }
+                  }
+                },
+                "RecordAppealResultResponse": {
+                  "fields": {}
                 }
               }
             }

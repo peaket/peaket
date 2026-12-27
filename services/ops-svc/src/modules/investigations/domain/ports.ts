@@ -1,6 +1,7 @@
 // F-04-12 조사 모듈 포트. 저장소·외부 의존을 도메인에서 떼어 둔다.
 // 사건·후보·스냅숏 저장(InvestigationStore), 다른 서비스 호출(TransferLocks·FraudLabels·FraudCancellations),
 // 승인·경보·감사 기록(FraudApprovalStore·FraudAlerts·InvestigationAccessLog)을 나눠 두어, 응용 층은 포트만 알고 조립은 모듈이 맡는다.
+import type { AppealSource, AppealVerdict } from '../../cases/index.js';
 import type { UUID } from 'node:crypto';
 import type {
   FraudCaseRecord,
@@ -398,7 +399,16 @@ export interface FraudRestrictionRows {
  * CS 처리함 저장소(cases 모듈)가 구현한다.
  */
 export interface FraudAppealAccounts {
-  linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void>;
+  /** source는 이 소명이 기다리는 결정이다. AppealResults가 그 결정이 났는지 본다(ADR-0625) */
+  linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number; source?: AppealSource }): Promise<void>;
+}
+
+/** core-svc가 가진 소명 글과 결과(AppealRecordService, ADR-0625) */
+export interface AppealRecordsPort {
+  /** 없거나 닫혔거나 글을 지운 소명은 빠진다 */
+  texts(appealIds: readonly string[]): Promise<ReadonlyMap<string, { readonly body: string; readonly submittedAtMs: number }>>;
+  /** 그런 소명이 없으면 false */
+  record(appealId: string, o: AppealVerdict): Promise<boolean>;
 }
 
 export interface FraudCaseNotifier {

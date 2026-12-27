@@ -21,7 +21,7 @@ export const AppealPage = zod.object({
   "targetId": zod.string().describe('소명 제출의 targetId'),
   "status": zod.enum(['SUBMITTED', 'DECIDED', 'INVALID']).describe('INVALID는 대상 아님·기한 경과로 닫힘(화면 \'소명 닫힘\')'),
   "result": zod.union([zod.literal('LIFTED'),zod.literal('KEPT'),zod.literal('NOT_RECLAIMED'),zod.literal('RECLAIMED'),zod.literal('ACCEPTED'),zod.literal('REJECTED'),zod.literal(null)]).nullish().describe('결정 결과(SCR-042 결과 배지)'),
-  "resultNote": zod.string().max(appealPageItemsItemResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유). docs/data.md appeal에 칸이 아직 없다 [가정]. 1,000자 상한은 [가정]'),
+  "resultNote": zod.string().max(appealPageItemsItemResultNoteMax).nullish().describe('담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유, 이의 결과의 이유). 1,000자 상한은 [가정](ADR-0625)'),
   "reasonCode": zod.string().nullish().describe('사유 범주 코드. RESTRICTION은 예매 제한 사본의 reasonCode, RECLAIM·FRAUD_CASE는 null [가정]'),
   "dueAt": zod.iso.datetime({"offset":true}).nullish().describe('소명 기한. RESTRICTION만, RECLAIM·FRAUD_CASE는 null [가정]'),
   "resultDueAt": zod.iso.datetime({"offset":true}).nullish().describe('결과 안내 예정일(예매 제한 소명 3영업일 [가정], d5 §5.24)'),

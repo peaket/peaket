@@ -174,6 +174,8 @@ const GRPC = {
     'peaket.core.v1.MergeNoticeService': ['identity-svc'],
     // 알림 템플릿 제공자 제출·상태 확인: ops-svc만(core.proto 머리 주석, docs/api/proto/README.md §3 F-06-11 행, ADR-0391 결정 5)
     'peaket.core.v1.NotificationTemplateService': ['ops-svc'],
+    // 예매 제한·부정 예매 소명의 글과 결정: ops-svc만(core.proto 머리 주석, ADR-0625)
+    'peaket.core.v1.AppealRecordService': ['ops-svc'],
     // 양도 회수 예고·소명·결과: ops-svc만(core.proto 머리 주석, ADR-0623)
     'peaket.core.v1.ReclaimAppealService': ['ops-svc'],
     // 분쟁·수사 보전 표시: ops-svc만(retention_hold.proto 머리 주석, ADR-0586)

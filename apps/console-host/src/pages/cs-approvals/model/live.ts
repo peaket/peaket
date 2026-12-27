@@ -61,6 +61,14 @@ export interface ApprovalView {
   paymentOps: PaymentOpsDetailsView | null;
   /** TRANSFER_RECLAIM에만. 받은 사람의 소명(ADR-0623). 예고가 생기기 전에 만든 업무는 null */
   reclaimAppeal: ReclaimAppealView | null;
+  /** 예매 제한 소명 풀기(reasonCode APPEAL)에만. 판단할 cs_lead에게만 온다(ADR-0625) */
+  restrictionAppeal: RestrictionAppealView | null;
+}
+
+export interface RestrictionAppealView {
+  submittedAt: string | null;
+  body: string | null;
+  bodyUnavailable: boolean;
 }
 
 export interface ReclaimAppealView {
@@ -170,6 +178,12 @@ function reclaimAppealOf(raw: unknown): ReclaimAppealView | null {
   return { noticeSent: v.noticeSent === true, dueAt: strOrNull(v.dueAt), submittedAt: strOrNull(v.submittedAt), body: strOrNull(v.body), bodyUnavailable: v.bodyUnavailable === true };
 }
 
+function restrictionAppealOf(raw: unknown): RestrictionAppealView | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const v = rec(raw);
+  return { submittedAt: strOrNull(v.submittedAt), body: strOrNull(v.body), bodyUnavailable: v.bodyUnavailable === true };
+}
+
 /** 소명을 읽지 못한 채 되돌릴 수 없는 회수를 승인하지 않게 한다 */
 export const reclaimApprovalBlocked = (view: Pick<ApprovalView, 'reclaimAppeal'>): boolean => view.reclaimAppeal?.bodyUnavailable === true;
 
@@ -211,6 +225,7 @@ export function approvalViewOf(raw: unknown): ApprovalView | null {
     version: typeof r.version === 'number' && Number.isInteger(r.version) && r.version > 0 ? r.version : 1,
     contractTerms: kind === 'CONTRACT_TERMS_CHANGE' ? contractTermsOf(r.contractTerms) : null,
     paymentOps: PAYMENT_OPS_KINDS.includes(kind) ? paymentOpsDetailsOf(r.paymentOps) : null,
+    restrictionAppeal: kind === 'BOOKING_RESTRICTION' ? restrictionAppealOf(r.restrictionAppeal) : null,
     reclaimAppeal: kind === 'TRANSFER_RECLAIM' ? reclaimAppealOf(r.reclaimAppeal) : null,
   };
 }

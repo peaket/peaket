@@ -30,6 +30,8 @@ import {
   GetOpsFraudClusterParams,
   GetOpsFraudClusterResponse,
   ListOpsFraudCasesResponse,
+  ListOpsFraudCaseAppealsParams,
+  ListOpsFraudCaseAppealsResponse,
   ListOpsFraudClustersResponse,
   UpdateOpsFraudCaseBody,
   UpdateOpsFraudCaseParams,
@@ -201,6 +203,18 @@ export class InvestigationsController {
       const out = await this.investigations.getCase(actorOf(me), params.caseId);
       void reply.header('etag', etag(out.version));
       return out.view;
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Get('fraud-cases/:caseId/appeals')
+  @Header('Cache-Control', 'no-store')
+  @Roles([...OPS_ROLES] as AdminRole[])
+  @ContractRouteSchema({ params: ListOpsFraudCaseAppealsParams, responses: { 200: ListOpsFraudCaseAppealsResponse } })
+  async caseAppeals(@ContractParams(ListOpsFraudCaseAppealsParams) params: { caseId: string }, @CurrentPrincipal() me: Principal) {
+    try {
+      return await this.investigations.caseAppeals(actorOf(me), params.caseId);
     } catch (e) {
       reject(e);
     }

@@ -246,3 +246,15 @@ test('양도 회수의 받은 분 소명을 읽고, 글을 읽지 못하면 승�
   assert.equal(approvalViewOf(raw).reclaimAppeal, null);
   assert.equal(approvalViewOf({ ...raw, kind: 'DISCRETIONARY_WAIVER', reclaimAppeal: appeal }).reclaimAppeal, null);
 });
+
+test('예매 제한 소명 글을 읽고, 읽지 못하면 판단을 막는다(ADR-0625)', async () => {
+  const { restrictionDecisionOf } = await import('./booking-restriction.ts');
+  const raw = { ...BASE, kind: 'BOOKING_RESTRICTION', reasonCode: 'APPEAL', requiredApprovals: 1 };
+  const of = (restrictionAppeal) => approvalViewOf({ ...raw, restrictionAppeal });
+  const read = of({ submittedAt: '2026-12-28T02:00:00.000Z', body: '일정이 바뀌었습니다', bodyUnavailable: false });
+  assert.equal(read.restrictionAppeal.body, '일정이 바뀌었습니다');
+  const actor = { accountId: 'admin-2', role: 'cs_lead' };
+  assert.equal(restrictionDecisionOf(read, actor).approve, true);
+  assert.deepEqual(restrictionDecisionOf(of({ submittedAt: null, body: null, bodyUnavailable: true }), actor), { approve: false, reject: false, withdraw: false });
+  assert.equal(approvalViewOf(raw).restrictionAppeal, null);
+});

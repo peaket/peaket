@@ -3573,6 +3573,8 @@ export const CreateOpsCaseSystemRefundBody = zod.object({
 
 export const createOpsCaseSystemRefundResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsCaseSystemRefundResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsCaseSystemRefundResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsCaseSystemRefundResponsePaymentOpsOneAttemptMax = 3;
 
@@ -3610,6 +3612,11 @@ export const CreateOpsCaseSystemRefundResponse = zod.object({
   "body": zod.string().max(createOpsCaseSystemRefundResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsCaseSystemRefundResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -4030,6 +4037,8 @@ export const CreateOpsApprovalRequestBody = zod.object({
 
 export const createOpsApprovalRequestResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsApprovalRequestResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsApprovalRequestResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsApprovalRequestResponsePaymentOpsOneAttemptMax = 3;
 
@@ -4067,6 +4076,11 @@ export const CreateOpsApprovalRequestResponse = zod.object({
   "body": zod.string().max(createOpsApprovalRequestResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsApprovalRequestResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -4203,6 +4217,8 @@ export const ListOpsApprovalRequestsQueryParams = zod.object({
 
 export const listOpsApprovalRequestsResponseItemsItemReclaimAppealOneBodyMax = 2000;
 
+export const listOpsApprovalRequestsResponseItemsItemRestrictionAppealOneBodyMax = 2000;
+
 export const listOpsApprovalRequestsResponseItemsItemPaymentOpsOneAttemptMin = 0;
 export const listOpsApprovalRequestsResponseItemsItemPaymentOpsOneAttemptMax = 3;
 
@@ -4241,6 +4257,11 @@ export const ListOpsApprovalRequestsResponse = zod.object({
   "body": zod.string().max(listOpsApprovalRequestsResponseItemsItemReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(listOpsApprovalRequestsResponseItemsItemRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -4370,6 +4391,8 @@ export const GetOpsApprovalRequestParams = zod.object({
 
 export const getOpsApprovalRequestResponseReclaimAppealOneBodyMax = 2000;
 
+export const getOpsApprovalRequestResponseRestrictionAppealOneBodyMax = 2000;
+
 export const getOpsApprovalRequestResponsePaymentOpsOneAttemptMin = 0;
 export const getOpsApprovalRequestResponsePaymentOpsOneAttemptMax = 3;
 
@@ -4407,6 +4430,11 @@ export const GetOpsApprovalRequestResponse = zod.object({
   "body": zod.string().max(getOpsApprovalRequestResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(getOpsApprovalRequestResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -4557,6 +4585,8 @@ export const CreateOpsApprovalRequestApprovalBody = zod.object({
 
 export const createOpsApprovalRequestApprovalResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsApprovalRequestApprovalResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsApprovalRequestApprovalResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsApprovalRequestApprovalResponsePaymentOpsOneAttemptMax = 3;
 
@@ -4594,6 +4624,11 @@ export const CreateOpsApprovalRequestApprovalResponse = zod.object({
   "body": zod.string().max(createOpsApprovalRequestApprovalResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsApprovalRequestApprovalResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -4747,6 +4782,8 @@ export const CreateOpsApprovalRequestWithdrawalBody = zod.object({
 
 export const createOpsApprovalRequestWithdrawalResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsApprovalRequestWithdrawalResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsApprovalRequestWithdrawalResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsApprovalRequestWithdrawalResponsePaymentOpsOneAttemptMax = 3;
 
@@ -4784,6 +4821,11 @@ export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
   "body": zod.string().max(createOpsApprovalRequestWithdrawalResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsApprovalRequestWithdrawalResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -5880,6 +5922,8 @@ export const CreateOpsPaymentRefundResendBody = zod.object({
 
 export const createOpsPaymentRefundResendResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsPaymentRefundResendResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsPaymentRefundResendResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsPaymentRefundResendResponsePaymentOpsOneAttemptMax = 3;
 
@@ -5917,6 +5961,11 @@ export const CreateOpsPaymentRefundResendResponse = zod.object({
   "body": zod.string().max(createOpsPaymentRefundResendResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsPaymentRefundResendResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -6062,6 +6111,8 @@ export const CreateOpsPaymentLedgerCorrectionBody = zod.object({
 
 export const createOpsPaymentLedgerCorrectionResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsPaymentLedgerCorrectionResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsPaymentLedgerCorrectionResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsPaymentLedgerCorrectionResponsePaymentOpsOneAttemptMax = 3;
 
@@ -6099,6 +6150,11 @@ export const CreateOpsPaymentLedgerCorrectionResponse = zod.object({
   "body": zod.string().max(createOpsPaymentLedgerCorrectionResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsPaymentLedgerCorrectionResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -6348,6 +6404,8 @@ export const CreateOpsSettlementAdjustmentBody = zod.object({
 
 export const createOpsSettlementAdjustmentResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsSettlementAdjustmentResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsSettlementAdjustmentResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsSettlementAdjustmentResponsePaymentOpsOneAttemptMax = 3;
 
@@ -6385,6 +6443,11 @@ export const CreateOpsSettlementAdjustmentResponse = zod.object({
   "body": zod.string().max(createOpsSettlementAdjustmentResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsSettlementAdjustmentResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),
@@ -8191,6 +8254,8 @@ export const CreateOpsPromoterContractTermChangeBody = zod.object({
 
 export const createOpsPromoterContractTermChangeResponseReclaimAppealOneBodyMax = 2000;
 
+export const createOpsPromoterContractTermChangeResponseRestrictionAppealOneBodyMax = 2000;
+
 export const createOpsPromoterContractTermChangeResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsPromoterContractTermChangeResponsePaymentOpsOneAttemptMax = 3;
 
@@ -8228,6 +8293,11 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
   "body": zod.string().max(createOpsPromoterContractTermChangeResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
   "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
 }).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
+  "restrictionAppeal": zod.union([zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "body": zod.string().max(createOpsPromoterContractTermChangeResponseRestrictionAppealOneBodyMax).nullable().describe('상세(GET …/{approvalId})에서 cs_lead에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('소명 글을 지금 읽지 못했다. 화면은 다시 읽은 뒤 판단하게 한다')
+}).describe('승인 업무에 붙은 소명 글(ADR-0625)'),zod.null()]).optional().describe('BOOKING_RESTRICTION의 소명 풀기(reasonCode APPEAL)에만, 읽기 전용. 다른 종류는 null이거나 없다(ADR-0625)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),

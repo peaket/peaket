@@ -29,7 +29,7 @@ export interface Appeal {
      */
   result?: AppealResult;
   /**
-     * 담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유). docs/data.md appeal에 칸이 아직 없다 [가정]. 1,000자 상한은 [가정]
+     * 담당자가 적은 검토 사유(d5 §5.24 <제한 유지> + 사유, 이의 결과의 이유). 1,000자 상한은 [가정](ADR-0625)
      * @maxLength 1000
      * @nullable
      */

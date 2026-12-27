@@ -27,6 +27,7 @@ import type {
   FraudAppealRequest,
   FraudAppealRequestCreate,
   FraudCase,
+  FraudCaseAppealList,
   FraudCaseClearanceCreate,
   FraudCaseCreate,
   FraudCaseDetail,
@@ -501,6 +502,52 @@ return orvalFetch<updateOpsFraudCaseResponseSuccess>(getUpdateOpsFraudCaseUrl(ca
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(fraudCasePatch)
+  }
+);}
+
+
+export type listOpsFraudCaseAppealsResponse200 = {
+  data: FraudCaseAppealList
+  status: 200
+}
+
+export type listOpsFraudCaseAppealsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsFraudCaseAppealsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listOpsFraudCaseAppealsResponseSuccess = (listOpsFraudCaseAppealsResponse200) & {
+  headers: Headers;
+};
+export type listOpsFraudCaseAppealsResponseError = (listOpsFraudCaseAppealsResponse403 | listOpsFraudCaseAppealsResponse404) & {
+  headers: Headers;
+};
+
+export const getListOpsFraudCaseAppealsUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/ops/fraud-cases/${encodeURIComponent(String(caseId))}/appeals`
+}
+
+/**
+ * FR-073, POL-046 ③·⑦, ADR-0625. 낸 차례로 준다. 글은 core-svc support 모듈에서 그때 읽고 ops-svc에 저장하지 않는다. 글을 읽지 못해도 200이고 bodyUnavailable이 true다. 기한이 지나 닫힌 소명은 없다. 지정 확인과 접속기록은 태그 investigations 설명과 같다. Cache-Control: no-store
+ * @summary 사건에 이어진 소명·이의·받은 사람의 진술(SCR-071)
+ */
+export const listOpsFraudCaseAppeals = async (caseId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsFraudCaseAppealsResponseSuccess> => {
+
+  return orvalFetch<listOpsFraudCaseAppealsResponseSuccess>(getListOpsFraudCaseAppealsUrl(caseId),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

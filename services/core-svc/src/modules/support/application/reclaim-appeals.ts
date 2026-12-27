@@ -5,7 +5,7 @@ import { reclaimAppealId, reclaimAppealRequestResponse, type ReclaimAppealViewRe
 
 export interface SupportReclaimsDeps {
   readonly views: ReclaimAppealViews;
-  readonly store: Pick<SupportAppealStore, 'get' | 'update'>;
+  readonly store: Pick<SupportAppealStore, 'get' | 'decide'>;
   readonly now: () => number;
 }
 
@@ -41,7 +41,6 @@ export class SupportReclaims {
   }
 
   async #decide(approvalId: string, outcome: NonNullable<ReclaimAppealViewRecord['outcome']>): Promise<void> {
-    const a = await this.d.store.get(reclaimAppealId(approvalId));
-    if (a?.status === 'SUBMITTED') await this.d.store.update({ ...a, status: 'DECIDED', result: outcome, decidedAtMs: this.d.now() });
+    await this.d.store.decide({ appealId: reclaimAppealId(approvalId), result: outcome, note: null, decidedAtMs: this.d.now() });
   }
 }

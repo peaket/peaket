@@ -4,6 +4,7 @@
 // - 결정: 인정 QUEUE_RESOLVE·TRUST_LABEL·ACCOUNT_HOLD_CLOSE, 기각 QUEUE_RESOLVE·ACCOUNT_HOLD_CLOSE(해결한 새 판)
 // - 다시 보내기: n번째 실패의 다음 시각 = 실패 시각 + min(10초 × 2^(n−1), 10분), 8번째 실패에서 반영 실패(FAILED)와 SEV3 경보, 그 뒤에도 10분마다
 // pid·계정 ID는 받는 쪽 호출에만 싣고 응답·운영 로그·감사 기록에는 싣지 않는다.
+import type { AppealSource } from './appeal-result.js';
 import type { AuditRecord } from '../../audit/index.js';
 import type { CsCase } from './cs-case.js';
 
@@ -250,7 +251,7 @@ export interface CsAppealStore {
    */
   appealHoldOf(caseId: string): Promise<{ readonly accountId: string | null } | undefined>;
   /** 소명 ID → 계정 링크를 적는다(이미 있으면 그대로). 그 소명의 APPEAL 건에서 링크를 기다리던 병합 막기 호출을 지금으로 당긴다 */
-  linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number }): Promise<void>;
+  linkAppealAccount(i: { appealId: string; accountId: string; nowMs: number; source?: AppealSource }): Promise<void>;
   /** 처리를 마치고 3년이 지난 소명 계정 링크를 limit개까지 지운다(ADR-0422 결정 5). 지운 수 */
   purgeAppealAccounts(i: { nowMs: number; limit: number }): Promise<number>;
 }

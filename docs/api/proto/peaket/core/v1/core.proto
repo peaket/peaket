@@ -1149,3 +1149,38 @@ message GetReclaimAppealResponse {
   string body = 1;
   google.protobuf.Timestamp submitted_at = 2;
 }
+
+// 부르는 쪽: ops-svc만. 예매 제한 소명과 부정 예매 소명의 글을 판단하는 사람에게 보이고, 결정을 그 소명에 적는다(ADR-0625, docs/features/transfer-refund.md §7.1).
+// 누가 읽어도 되는지는 ops-svc가 정한다.
+service AppealRecordService {
+  // 없는 소명과 닫힌(대상 아님·기한 경과) 소명은 답에서 빠진다. 한 번에 200개까지다.
+  rpc GetAppealTexts(GetAppealTextsRequest) returns (GetAppealTextsResponse);
+  // 결정을 적는다. 이미 결정된 소명이면 아무것도 바꾸지 않는다. 없는 소명이면 NOT_FOUND다.
+  // 예매 제한 소명이면 팬에게 결과를 알린다(부정 예매 소명의 결과는 FraudAppealViewService의 사본이 알린다).
+  rpc RecordAppealResult(RecordAppealResultRequest) returns (RecordAppealResultResponse);
+}
+
+message GetAppealTextsRequest {
+  repeated string appeal_ids = 1;
+}
+
+message AppealText {
+  string appeal_id = 1;
+  string body = 2;
+  google.protobuf.Timestamp submitted_at = 3;
+}
+
+message GetAppealTextsResponse {
+  repeated AppealText appeals = 1;
+}
+
+message RecordAppealResultRequest {
+  string appeal_id = 1;
+  // LIFTED|KEPT|ACCEPTED|REJECTED. 빈 글은 따로 판단하지 않고 끝난 소명이다(받은 사람의 진술, 사건에서 뺀 계정)
+  string result = 2;
+  // 팬에게 그대로 보이는 검토 사유(1,000자까지). 없으면 빈 글
+  string note = 3;
+  google.protobuf.Timestamp decided_at = 4;
+}
+
+message RecordAppealResultResponse {}

@@ -14,6 +14,7 @@ const fraudCase = (over = {}) => ({ caseId: 'case-1', eventId: 'event-1', status
 async function openCase(t, routes = {}) {
   const server = serverOf({
     [`GET ${ONE}`]: ok(fraudCase()),
+    [`GET ${ONE}/appeals`]: ok({ items: [] }),
     [`GET ${ONE}/graph`]: ok({ nodes: [{ nodeId: 'ip-1', kind: 'IP', label: '203.0.113.x' }], edges: [], truncated: false }),
     [`GET ${BUNDLES}`]: ok({ items: [], nextCursor: null }),
     ...routes,
@@ -64,6 +65,7 @@ test('UI-03 사유를 남기고 연 IP 원문은 캐시에 들어가지 않는�
 const TWO = '/v1/ops/fraud-cases/case-2';
 const secondCase = {
   [`GET ${TWO}`]: ok(fraudCase({ caseId: 'case-2', investigatorOpinion: '둘째 의견' })),
+  [`GET ${TWO}/appeals`]: ok({ items: [] }),
   [`GET ${TWO}/graph`]: ok({ nodes: [], edges: [], truncated: false }),
 };
 const labeled = (s, label) => s.all((n) => n.getAttribute('aria-label') === label)[0];
@@ -233,4 +235,24 @@ test('LCH-310 증거 묶음 만들기는 답을 기다리는 동안 한 번만 �
   await s.settle();
   await s.until(() => keys().length === 2, '다시 보냄');
   assert.equal(new Set(keys()).size, 1);
+});
+
+test('SCR-071 소명·이의·진술의 글을 계정 옆에 보이고, 낸 것만 판단하게 한다(ADR-0625)', async (t) => {
+  const member = (accountId, over) => ({ accountId, ticketCount: 1, signals: [], addedBy: 'SYSTEM', removed: false, appealResult: 'PENDING', objectionResult: 'NONE', ...over });
+  const appeal = (appealId, accountId, type, body) => ({ appealId, accountId, type, submittedAt: '2026-12-28T01:00:00.000Z', body, bodyUnavailable: body === null });
+  const s = await openCase(t, {
+    [`GET ${ONE}`]: ok(fraudCase({ members: [member('a1', { appealResult: 'SUBMITTED' }), member('a2', { appealResult: 'REJECTED', objectionResult: 'SUBMITTED' }), member('a3')] })),
+    [`GET ${ONE}/appeals`]: ok({ items: [appeal('p1', 'a1', 'APPEAL', '가족 표입니다'), appeal('p2', 'a2', 'OBJECTION', null), appeal('p3', 'other', 'HOLDER_STATEMENT', '친구에게 받았습니다')] }),
+  });
+  assert.match(s.text(), /가족 표입니다/);
+  assert.match(s.text(), /글을 읽지 못했습니다/);
+  assert.match(s.text(), /받은 분 진술[^]*친구에게 받았습니다/);
+  const selects = s.all((n) => n.tag === 'select').map((n) => n.getAttribute('aria-label'));
+  assert.deepEqual(selects.filter((x) => /판단$/.test(x)), ['계정 1 소명 판단', '계정 2 이의 판단']);
+});
+
+test('SCR-071 소명 글만 읽지 못하면 그 자리에 알리고 나머지를 그린다(ADR-0625)', async (t) => {
+  const s = await openCase(t, { [`GET ${ONE}/appeals`]: status(503) });
+  assert.match(s.text(), /소명 글을 읽지 못했습니다/);
+  assert.match(s.text(), /사건 작업대/);
 });

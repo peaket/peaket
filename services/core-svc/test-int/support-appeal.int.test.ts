@@ -65,6 +65,7 @@ describe('0048 소명 표(실제 PostgreSQL)', () => {
       body: '가족이 대신 예매했습니다',
       status: 'SUBMITTED' as const,
       result: null,
+      resultNote: null,
       caseId: null,
       submittedAtMs: NOW - 1_000,
       decidedAtMs: null,
@@ -84,9 +85,11 @@ describe('0048 소명 표(실제 PostgreSQL)', () => {
     expect(secondPage.nextCursor).toBeNull();
     expect((await store.listByAccount(other, { limit: 10 })).items.map((x: { id: string }) => x.id)).toEqual([foreign.id]);
 
-    expect(await store.update({ ...first, status: 'DECIDED', result: 'ACCEPTED', caseId: CASE, decidedAtMs: NOW + 1_000 })).toBe(true);
-    expect(await store.get(first.id)).toMatchObject({ status: 'DECIDED', result: 'ACCEPTED', caseId: CASE, decidedAtMs: NOW + 1_000 });
-    expect(await store.update({ ...first, id: randomUUID() })).toBe(false);
+    const decision = { appealId: first.id, result: 'ACCEPTED', note: '확인했습니다', decidedAtMs: NOW + 1_000 } as const;
+    expect(await store.decide(decision)).toBe(true);
+    expect(await store.decide({ ...decision, result: 'REJECTED' })).toBe(false);
+    expect(await store.get(first.id)).toMatchObject({ status: 'DECIDED', result: 'ACCEPTED', resultNote: '확인했습니다', decidedAtMs: NOW + 1_000 });
+    expect(await store.decide({ ...decision, appealId: randomUUID() })).toBe(false);
   });
 
   test('IR-06 소명 멱등은 idempotency_record로 남아 재시작·다중 인스턴스에서 재생하고 DB 실패는 남지 않는다', async () => {
@@ -101,6 +104,7 @@ describe('0048 소명 표(실제 PostgreSQL)', () => {
       body: '가족이 대신 예매했습니다',
       status: 'SUBMITTED' as const,
       result: null,
+      resultNote: null,
       caseId: null,
       submittedAtMs: NOW,
       decidedAtMs: null,
@@ -152,6 +156,7 @@ describe('0048 소명 표(실제 PostgreSQL)', () => {
       body: '내용',
       status: 'SUBMITTED',
       result: null,
+      resultNote: null,
       caseId: null,
       submittedAt: iso(NOW),
       decidedAt: null,

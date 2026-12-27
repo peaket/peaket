@@ -14,6 +14,7 @@ import { FraudAppealsController } from './inbound/fraud-appeals.controller.js';
 import { EvidenceBundlesController } from './inbound/evidence-bundles.controller.js';
 import { ExternalPostsController } from './inbound/external-posts.controller.js';
 import type {
+  AppealRecordsPort,
   FraudAlerts,
   FraudAppealCopies,
   FraudForensicsRunner,
@@ -64,6 +65,8 @@ export interface InvestigationsModuleDeps {
   readonly consoleOrigin?: string;
   /** F-06-4 예매 제한 보낼 사본 지표(ops_booking_restriction_dispatch_*, ADR-0415). AppModule이 RestrictionDispatch에 넘긴다 */
   readonly restrictionDispatchSignals?: RestrictionDispatchSignals;
+  /** 소명 글과 결과(core-svc, ADR-0625) */
+  readonly appealRecords?: AppealRecordsPort;
 }
 
 @Module({})
@@ -91,6 +94,7 @@ export class InvestigationsModule {
           now: deps.now ?? (() => clock.now()),
           ...(deps.audit ? { audit: deps.audit } : {}),
           runner,
+          ...(deps.appealRecords ? { appealRecords: deps.appealRecords } : {}),
           ...(deps.fraudCopies ? { copies: deps.fraudCopies } : {}),
           ...(deps.fraudTickets ? { tickets: deps.fraudTickets } : {}),
           ...(deps.graph ? { graph: deps.graph } : {}),

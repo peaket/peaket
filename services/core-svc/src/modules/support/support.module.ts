@@ -16,6 +16,7 @@ import { UnavailableAppealTargets, UnavailableCaseRequests, UnavailableFraudCase
 import { SupportBookingRestrictions } from './application/booking-restrictions.js';
 import { CompositeInquiryOrders } from './application/composite-inquiry-orders.js';
 import { InquiryAutoClose, NoopInquiryAutoCloseSignals, type InquiryAutoCloseSignals } from './application/inquiry-auto-close.js';
+import { AppealRecords } from './application/appeal-records.js';
 import { SupportReclaims } from './application/reclaim-appeals.js';
 import { SupportAppeals } from './application/support-appeals.js';
 import { SupportCases } from './application/support-cases.js';
@@ -117,6 +118,7 @@ export class SupportModule {
       inject: [RECLAIM_APPEAL_VIEWS, SUPPORT_APPEAL_STORE, CLOCK],
       useFactory: (v: ReclaimAppealViews, s: SupportAppealStore, clock: Clock) => new SupportReclaims({ views: v, store: s, now: nowOf(clock) }),
     };
+    const appealRecords: Provider = { provide: AppealRecords, inject: [SUPPORT_APPEAL_STORE], useFactory: (s: SupportAppealStore) => new AppealRecords({ store: s }) };
     const restrictionService: Provider = {
       provide: SupportBookingRestrictions,
       inject: [BOOKING_RESTRICTION_VIEWS, CLOCK],
@@ -158,6 +160,7 @@ export class SupportModule {
         restrictions,
         reclaimViews,
         reclaimService,
+        appealRecords,
         fraudCases,
         targets,
         caseRequests,
