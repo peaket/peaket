@@ -106,6 +106,18 @@ describe('오류 응답 본문', () => {
     expect(res.json()).toMatchObject({ type: 'https://peaket.example/problems/server-busy', status: 429 });
   });
 
+  test.each([
+    ['다시 시도 시각을 적지 않은 503은 1초', 'missing', 503, '1'],
+    ['이름 없는 HTTP 예외 503도 1초', 'nest', 503, '1'],
+    ['적은 503은 적은 값 그대로', 'given', 503, '5'],
+    ['처리기가 응답에 먼저 단 값은 덮지 않는다', 'on-reply', 503, '60'],
+    ['503이 아니면 달지 않는다', 'bad-gateway', 502, undefined],
+  ])('GL2_503은_Retry-After를_빠뜨리지않는다: %s', async (_name, kind, status, retryAfter) => {
+    s = await start();
+    const res = await s.inject({ method: 'GET', url: `/v1/demo/unavailable/${kind}` });
+    expect([res.statusCode, res.headers['retry-after']]).toEqual([status, retryAfter]);
+  });
+
   test('[ASVS v5.0.0-13.4.2] 로컬에서디버그를켜면_500에_debug가실린다', async () => {
     s = await start({ PEAKET_ENV: 'local', PEAKET_DEBUG_ERRORS: 'true' });
     const body = (await s.inject({ method: 'GET', url: '/v1/demo/boom' })).json();

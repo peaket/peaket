@@ -22,6 +22,9 @@ export interface ProblemFilterOptions {
   errorReporting?: ErrorReporting;
 }
 
+/** 503을 낸 곳이 다시 시도 시각을 적지 않았을 때의 Retry-After(초) [가정](ADR-0615) */
+const DEFAULT_RETRY_AFTER_SECONDS = 1;
+
 const isErrorStatus = (code: unknown): code is number => typeof code === 'number' && Number.isInteger(code) && code >= 400 && code <= 599;
 
 /**
@@ -94,6 +97,8 @@ export class ProblemFilter implements ExceptionFilter {
       if (status < 500) body.instance = instance;
       body.traceId = traceId;
     }
+    // 503은 Retry-After가 필수다(guidelines §2·§12). 낸 곳이나 처리기가 적은 값이 있으면 그것을 쓴다
+    if (status === 503 && !reply.hasHeader('retry-after')) void reply.header('retry-after', String(DEFAULT_RETRY_AFTER_SECONDS));
     // 정규 로그 줄의 err(5xx는 이름·메시지·스택, 4xx는 종류와 상태 문구만)
     if (state) state.error = errorInfoOf(exception, status);
     // 오류 수집: 이름 없는 5xx만(4xx·정상 분기 거절·이름 붙은 Problem은 보내지 않는다, ADR-0356 결정 4). 사건 ID를 정규 로그 줄에 남겨 traceId와 잇는다(ADR-0552)

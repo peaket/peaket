@@ -137,6 +137,7 @@ describe('R-T19 판매 승인 때 결제사 지정 고정(HTTP)', () => {
     const p = production(1);
     const r = await approval(p.id, { scales: [{ eventId: p.eventIds[0], scale: 'SMALL' }], placeId: PLACE });
     expect(r.statusCode).toBe(503);
+    expect(r.headers['retry-after']).toBe('1');
     expect(repo.productions.get(p.id)?.saleReview).toBe('SUBMITTED');
     expect(repo.events.get(p.eventIds[0]!)?.pgPrimary).toBeUndefined();
   });

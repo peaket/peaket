@@ -185,6 +185,7 @@ describe('F-03-3 회차 단계(가짜 시계·대역 core)', () => {
     core.set(broken, { status: 500 });
     const failed = await getReadiness(broken);
     expect(failed.statusCode, failed.payload).toBe(503);
+    expect(failed.headers['retry-after']).toBe('1');
     expect(json(failed)).toMatchObject({ type: `${P}readiness-source-unavailable`, status: 503 });
 
     const wrongShape = randomUUID();

@@ -188,5 +188,6 @@ describe('F-06-9 N-T30 CS 다시 보내기 공개 경로', () => {
     h.core.nextListError = new NotificationCoreProblem('UNAVAILABLE', 'down');
     const down = await h.send('GET', '/v1/ops/notification-deliveries', identity.ops('cs_lead'));
     expect([down.statusCode, problem(down.payload)]).toEqual([503, 'notification-deliveries-unavailable']);
+    expect(down.headers['retry-after']).toBe('1');
   });
 });

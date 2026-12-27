@@ -1,9 +1,9 @@
 // 시험용 모듈: 서비스 템플릿으로 띄운 서비스를 바깥(HTTP)에서 시험한다(docs/architecture.md §8.6의 5).
 import 'reflect-metadata';
 import { Writable } from 'node:stream';
-import { Body, Controller, Get, HttpException, Inject, Module, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpException, Inject, Module, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiOkResponse } from '@nestjs/swagger';
-import type { LightMyRequestResponse } from 'fastify';
+import type { FastifyReply, LightMyRequestResponse } from 'fastify';
 import { z } from 'zod';
 import {
   CLOCK,
@@ -87,6 +87,14 @@ export class DemoController {
   @Get('busy')
   busy() {
     throw new ProblemError({ type: 'server-busy', status: 429, title: '잠시 뒤에 다시 시도해 주세요', retryAfterSeconds: 2 });
+  }
+
+  /** 다시 시도 시각의 세 갈래: 적지 않은 503, 적은 503, 처리기가 응답에 먼저 단 503. nest는 이름 없는 503이다 */
+  @Get('unavailable/:kind')
+  unavailable(@Param('kind') kind: string, @Res({ passthrough: true }) reply: FastifyReply) {
+    if (kind === 'nest') throw new HttpException('쓸 수 없음', 503);
+    if (kind === 'on-reply') void reply.header('Retry-After', '60');
+    throw new ProblemError({ type: 'dependency-unavailable', status: kind === 'bad-gateway' ? 502 : 503, title: '의존 서비스를 잠시 쓸 수 없습니다', ...(kind === 'given' ? { retryAfterSeconds: 5 } : {}) });
   }
 
   @Get('wait')

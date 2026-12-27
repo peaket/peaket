@@ -204,6 +204,24 @@ describe('createApiClient', () => {
     expect(calls[0]!.init.headers.get('content-type')).toBe('application/json');
   });
 
+  it('FE-T4 재인증 토큰을 쓴 쓰기가 503 뒤 다시 보낼 때 쓴 토큰이라 403이면, 재인증 안내가 아니라 처음 503을 낸다', async () => {
+    vi.useFakeTimers();
+    const { fn, calls } = fakeFetch([busy({ 'retry-after': '1' }), busy({}, {}, 403, 'reauth-required')]);
+    const client = createApiClient({ fetch: fn, baseUrls, random: () => 0 });
+    const p = client.request(hold, { params: { eventId: 'e' }, body: {}, headers: { 'X-Reauth-Token': 'once' } });
+    const settled = expect(p).rejects.toMatchObject({ status: 503, type: 'dependency-unavailable' });
+    await vi.advanceTimersByTimeAsync(1000);
+    await settled;
+    expect(calls).toHaveLength(2);
+  });
+
+  it('FE-T4 재인증 토큰이 처음부터 거절되면 403 reauth-required를 그대로 낸다', async () => {
+    const { fn } = fakeFetch([busy({}, {}, 403, 'reauth-required')]);
+    const client = createApiClient({ fetch: fn, baseUrls });
+    await expect(client.request(hold, { params: { eventId: 'e' }, body: {}, headers: { 'X-Reauth-Token': 'old' } })).rejects.toMatchObject({ status: 403, type: 'reauth-required' });
+    expect(fn).toHaveBeenCalledOnce();
+  });
+
   it('FE-T4 멱등키가 없는 생성형 쓰기는 자동으로 다시 보내지 않는다', async () => {
     const { fn } = fakeFetch([new Response(null, { status: 503, headers: { 'retry-after': '1' } })]);
     const client = createApiClient({ fetch: fn, baseUrls });

@@ -228,6 +228,8 @@ export function createApiClient(opts: ClientOptions) {
     async function attempts(signAttempt?: (h: Headers) => Promise<Headers>): Promise<ApiResponse<T>> {
       let seqResent = false;
       let waitedMs = 0;
+      /** 앞 시도가 받은 503. 그 시도가 한 번 쓰는 재인증 토큰을 썼으면 다음 시도는 403이라, 그때 처음 까닭을 낸다 */
+      let unavailableError: ApiError | undefined;
       /** 다시 보내기 전에 기다린다. 더 보낼 수 없거나 기다림의 합이 상한을 넘으면 그 오류를 바로 던진다(그때는 예산을 쓰지 않는다) */
       const waitBeforeRetry = async (cause: unknown, attempt: number, hint: Pick<RetryHint, 'retryAfterHeader' | 'dateHeader' | 'body'> = {}) => {
         if (!retryable || attempt >= limit) throw cause;
@@ -287,9 +289,11 @@ export function createApiClient(opts: ClientOptions) {
           attempt -= 1;
           continue;
         }
+        if (unavailableError && error.status === 403 && error.type === 'reauth-required' && headers.has('x-reauth-token')) throw unavailableError;
         const inProgress = error.status === 409 && error.type === 'idempotency-request-in-progress';
         const unavailable = error.status === 503 && error.retryAfter !== null;
         if (!inProgress && !unavailable) throw error;
+        if (unavailable) unavailableError = error;
         await waitBeforeRetry(error, attempt, { retryAfterHeader: error.retryAfter, dateHeader: error.date, body: error.body as never });
       }
     }
