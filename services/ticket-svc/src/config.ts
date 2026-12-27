@@ -47,15 +47,13 @@ export function loadTicketServiceConfig(env: Record<string, string | undefined>)
   if (!test && !identityGrpcUrl) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(스캐너 세션·관제 역할 판정에 필요하다)');
   if (!test && !redisUrl) throw new Error('PEAKET_TICKET_REDIS_URL이 없다(등록 코드·DPoP jti를 공유해야 한다)');
   // 받는 사람 참조 서명 비밀: 없으면 운영에서 모든 참조가 확인 실패한다. local·ci만 고정 시험 값을 쓴다
-  const transferRefSecret = env.PEAKET_TRANSFER_REF_SECRET;
-  if (!test && (transferRefSecret === undefined || transferRefSecret.trim() === '')) throw new Error('PEAKET_TRANSFER_REF_SECRET이 없다(양도 받는 사람 참조 서명에 필요하다)');
-  const identityFanJwksUrl = env.PEAKET_IDENTITY_FAN_JWKS_URL;
-  const hasJwks = identityFanJwksUrl !== undefined && identityFanJwksUrl.trim() !== '';
-  const identityIssuer = env.PEAKET_IDENTITY_ISSUER;
-  const hasIssuer = identityIssuer !== undefined && identityIssuer.trim() !== '';
+  const transferRefSecret = nonBlank(env.PEAKET_TRANSFER_REF_SECRET);
+  if (!test && transferRefSecret === undefined) throw new Error('PEAKET_TRANSFER_REF_SECRET이 없다(양도 받는 사람 참조 서명에 필요하다)');
+  const identityFanJwksUrl = nonBlank(env.PEAKET_IDENTITY_FAN_JWKS_URL);
+  const identityIssuer = nonBlank(env.PEAKET_IDENTITY_ISSUER);
   // 팬 JWKS 주소가 없으면 운영에서 모든 양도가 403이다. 시작을 막는다(GAT-055, BAT-410 RV-05)
-  if (!test && !hasJwks) throw new Error('PEAKET_IDENTITY_FAN_JWKS_URL이 없다(양도·돌려주기 재인증 토큰을 확인할 팬 공개키 묶음 주소다. 없으면 모든 양도가 403이다)');
-  if (!test && hasJwks && !hasIssuer) throw new Error('PEAKET_IDENTITY_FAN_JWKS_URL은 있는데 PEAKET_IDENTITY_ISSUER가 없다(기본값 발급자로 뜨면 양도가 늘 403일 수 있다)');
+  if (!test && identityFanJwksUrl === undefined) throw new Error('PEAKET_IDENTITY_FAN_JWKS_URL이 없다(양도·돌려주기 재인증 토큰을 확인할 팬 공개키 묶음 주소다. 없으면 모든 양도가 403이다)');
+  if (!test && identityFanJwksUrl !== undefined && identityIssuer === undefined) throw new Error('PEAKET_IDENTITY_FAN_JWKS_URL은 있는데 PEAKET_IDENTITY_ISSUER가 없다(기본값 발급자로 뜨면 양도가 늘 403일 수 있다)');
   return {
     databaseUrl,
     grpcHost: env.PEAKET_GRPC_HOST ?? '0.0.0.0',
@@ -69,14 +67,20 @@ export function loadTicketServiceConfig(env: Record<string, string | undefined>)
     ...(env.PEAKET_SCANNER_MTLS_SECRET ? { scannerMtlsSecret: env.PEAKET_SCANNER_MTLS_SECRET } : {}),
     ...(publicOrigin ? { publicOrigin } : {}),
     scannerPwaOrigin: scannerPwaOriginFromEnv(env),
-    transferRefSecret: test ? (transferRefSecret?.trim() || DEFAULT_LOCAL_TRANSFER_SECRET) : transferRefSecret!.trim(),
-    ...(hasJwks ? { identityFanJwksUrl: identityFanJwksUrl.trim() } : {}),
-    ...(hasIssuer ? { identityIssuer: identityIssuer.trim() } : {}),
+    // local·ci 밖에서 비었으면 위에서 이미 시작을 막았다. 기본값은 local·ci에서만 쓰인다
+    transferRefSecret: transferRefSecret ?? DEFAULT_LOCAL_TRANSFER_SECRET,
+    ...(identityFanJwksUrl !== undefined ? { identityFanJwksUrl } : {}),
+    ...(identityIssuer !== undefined ? { identityIssuer } : {}),
   };
 }
 
 /** local·ci의 받는 사람 참조 서명 비밀 [가정]. 운영은 PEAKET_TRANSFER_REF_SECRET(Secrets Manager)이다 */
 const DEFAULT_LOCAL_TRANSFER_SECRET = 'peaket-local-transfer-ref-secret';
+
+/** 앞뒤 공백을 뗀 값. 없거나 공백뿐이면 undefined */
+function nonBlank(raw: string | undefined): string | undefined {
+  return raw?.trim() || undefined;
+}
 
 function scannerMaxOfflineMsOf(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '') return 24 * 60 * 60_000;

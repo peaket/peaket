@@ -26,7 +26,7 @@ import { ListCommands } from '../application/list-commands.js';
 import { RetryCommand } from '../application/retry-command.js';
 import { ExtendCommand, RevertCommand } from '../application/revert-command.js';
 import { COMMAND_STATES, COMMAND_TYPES, CREATE_OPS_COMMAND, REVERT_NEEDS_REAUTH, reauthRequiredFor, type Command } from '../domain/command.js';
-import { noCommandSecurityEvents, type CommandSecurityEvents } from '../domain/ports.js';
+import { noCommandSecurityEvents, type CommandListQuery, type CommandSecurityEvents } from '../domain/ports.js';
 import { COMMAND_REAUTH, COMMAND_SECURITY_EVENTS } from '../tokens.js';
 import { ReauthUnavailable, type ApprovalReauthVerifier } from '../../payouts/index.js';
 import { CommandBody, CommandIdParams, CommandPageView, CommandView, ReasonBody, RejectBody, auditRecordsViewOf, baseViewOf, viewOf } from './command-view.js';
@@ -34,6 +34,30 @@ import { CommandBody, CommandIdParams, CommandPageView, CommandView, ReasonBody,
 const badQuery = (): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
 };
+
+/** 명령 목록의 조건을 읽는다. 틀린 값은 400이다 */
+function listQueryOf(q: Record<string, unknown>): CommandListQuery {
+  // 하나만 받는 조건이 두 번 오면 앞의 것이나 뒤의 것을 고르지 않고 거절한다(ASVS v5.0.0-15.3.7)
+  if (Object.values(q).some(Array.isArray)) badQuery();
+  const limit = typeof q.limit === 'string' ? Number(q.limit) : 50;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) badQuery();
+  const type = typeof q.type === 'string' ? q.type : undefined;
+  if (type !== undefined && !COMMAND_TYPES.includes(type as never)) badQuery();
+  const states = typeof q.state === 'string' && q.state !== '' ? q.state.split(',') : undefined;
+  if (states !== undefined && states.some((s) => !COMMAND_STATES.includes(s as never))) badQuery();
+  const eventId = typeof q.eventId === 'string' ? q.eventId : undefined;
+  if (eventId !== undefined && !z.uuid().safeParse(eventId).success) badQuery();
+  const updatedAfter = typeof q.updatedAfter === 'string' ? Date.parse(q.updatedAfter) : undefined;
+  if (updatedAfter !== undefined && !Number.isFinite(updatedAfter)) badQuery();
+  return {
+    ...(eventId !== undefined ? { eventId } : {}),
+    ...(type !== undefined ? { type: type as never } : {}),
+    ...(states !== undefined ? { states: states as never } : {}),
+    ...(typeof q.cursor === 'string' ? { cursor: q.cursor } : {}),
+    ...(updatedAfter !== undefined ? { updatedAfterMs: updatedAfter } : {}),
+    limit,
+  };
+}
 
 // 제목은 openapi x-peaket-problem-types 목록 그대로다(PRF192)
 const reauthRequired = () => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
@@ -109,27 +133,7 @@ export class CommandsController {
   @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 200: CommandPageView } })
   async list(@Req() request: FastifyRequest, @CurrentPrincipal() me: Principal): Promise<z.output<typeof CommandPageView>> {
-    const q = request.query as Record<string, unknown>;
-    // 하나만 받는 조건이 두 번 오면 앞의 것이나 뒤의 것을 고르지 않고 거절한다(ASVS v5.0.0-15.3.7)
-    if (Object.values(q).some(Array.isArray)) badQuery();
-    const limit = typeof q.limit === 'string' ? Number(q.limit) : 50;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) badQuery();
-    const type = typeof q.type === 'string' ? q.type : undefined;
-    if (type !== undefined && !COMMAND_TYPES.includes(type as never)) badQuery();
-    const states = typeof q.state === 'string' && q.state !== '' ? q.state.split(',') : undefined;
-    if (states !== undefined && states.some((s) => !COMMAND_STATES.includes(s as never))) badQuery();
-    const eventId = typeof q.eventId === 'string' ? q.eventId : undefined;
-    if (eventId !== undefined && !z.uuid().safeParse(eventId).success) badQuery();
-    const updatedAfter = typeof q.updatedAfter === 'string' ? Date.parse(q.updatedAfter) : undefined;
-    if (updatedAfter !== undefined && !Number.isFinite(updatedAfter)) badQuery();
-    const page = await this.listCommands.execute({
-      ...(eventId !== undefined ? { eventId } : {}),
-      ...(type !== undefined ? { type: type as never } : {}),
-      ...(states !== undefined ? { states: states as never } : {}),
-      ...(typeof q.cursor === 'string' ? { cursor: q.cursor } : {}),
-      ...(updatedAfter !== undefined ? { updatedAfterMs: updatedAfter } : {}),
-      limit,
-    });
+    const page = await this.listCommands.execute(listQueryOf(request.query as Record<string, unknown>));
     return { items: page.items.map((c) => baseViewOf(c, me)), nextCursor: page.nextCursor ?? null };
   }
 

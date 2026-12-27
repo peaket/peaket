@@ -78,44 +78,33 @@ function listsOfClaim(v: unknown): string[] | undefined {
   return [...v];
 }
 
-/**
- * 입장 토큰을 확인하고 클레임을 돌려준다. 하나라도 어긋나면 AdmissionTokenRejected(reason)다.
- * @param token 토큰 글(문자열이 아니거나 2048자를 넘으면 format)
- * @param o.nowMs 지금(epoch ms). exp는 정각부터 거절(지금 ≥ exp × 1000), iat는 지금 + 60초까지 받는다
- */
-export function verifyAdmissionToken(token: unknown, o: { keys: AdmissionKeys; issuer: string; nowMs: number }): AdmissionClaims {
-  if (typeof token !== 'string' || token.length > ADMISSION_TOKEN_MAX_CHARS) throw new AdmissionTokenRejected('format');
-  const parts = token.split('.');
-  if (parts.length !== 3) throw new AdmissionTokenRejected('format');
-  const [h, p, s] = parts as [string, string, string];
-  const hb = decodePart(h);
-  const pb = decodePart(p);
-  const sb = decodePart(s);
-  if (!hb || !pb || !sb) throw new AdmissionTokenRejected('format');
-  const header = jsonObject(hb);
-  if (!header) throw new AdmissionTokenRejected('format');
+const isInteger = (v: unknown): v is number => Number.isInteger(v);
+
+/** 헤더의 alg·kid로 서명을 확인할 공개키를 고른다 */
+function signingKeyOf(header: Record<string, unknown>, keys: AdmissionKeys): KeyObject {
   if (header.alg !== 'ES256') throw new AdmissionTokenRejected('alg');
   if (typeof header.kid !== 'string' || !KID.test(header.kid)) throw new AdmissionTokenRejected('kid');
-  const key = o.keys.get(header.kid);
+  const key = keys.get(header.kid);
   if (!key) throw new AdmissionTokenRejected('kid');
-  // ES256 서명은 r·s를 이어 붙인 64바이트다(ieee-p1363). 길이가 다르면 서명 확인 전에 모양 오류로 끊는다
-  if (sb.length !== 64) throw new AdmissionTokenRejected('format');
-  let ok = false;
+  return key;
+}
+
+/** ES256 서명이 맞는가. 확인 자체가 던져도 틀린 서명으로 본다 */
+function isSignedBy(key: KeyObject, signingInput: string, signature: Buffer): boolean {
   try {
-    ok = verify('sha256', Buffer.from(`${h}.${p}`, 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, sb);
+    return verify('sha256', Buffer.from(signingInput, 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, signature);
   } catch {
-    ok = false;
+    return false;
   }
-  if (!ok) throw new AdmissionTokenRejected('signature');
-  if (header.typ !== 'admission+jwt') throw new AdmissionTokenRejected('typ');
-  const c = jsonObject(pb);
-  if (!c) throw new AdmissionTokenRejected('format');
+}
+
+/** 서명이 맞은 본문의 발급자·대상·칸 모양·시각을 차례로 보고 클레임으로 옮긴다 */
+function claimsOf(c: Record<string, unknown>, o: { issuer: string; nowMs: number }): AdmissionClaims {
   if (c.iss !== o.issuer) throw new AdmissionTokenRejected('iss');
   if (c.aud !== 'purchase') throw new AdmissionTokenRejected('aud');
   const { iat, exp } = c;
-  if (typeof iat !== 'number' || typeof exp !== 'number' || !Number.isInteger(iat) || !Number.isInteger(exp) || iat < 0 || exp <= iat || !Number.isSafeInteger(exp * 1000)) {
-    throw new AdmissionTokenRejected('claims');
-  }
+  if (!isInteger(iat) || !isInteger(exp)) throw new AdmissionTokenRejected('claims');
+  if (iat < 0 || exp <= iat || !Number.isSafeInteger(exp * 1000)) throw new AdmissionTokenRejected('claims');
   if (!isKeyPart(c.jti) || !isKeyPart(c.sub) || !isKeyPart(c.sid) || !isKeyPart(c.event)) throw new AdmissionTokenRejected('claims');
   if (typeof c.jny !== 'string' || !UUID_PATTERN.test(c.jny)) throw new AdmissionTokenRejected('claims');
   if (c.prio !== undefined && !isKeyPart(c.prio)) throw new AdmissionTokenRejected('claims');
@@ -134,6 +123,32 @@ export function verifyAdmissionToken(token: unknown, o: { keys: AdmissionKeys; i
     ...(c.prio !== undefined ? { priorityGrantId: c.prio } : {}),
     ...(lists.length > 0 ? { lists } : {}),
   };
+}
+
+/**
+ * 입장 토큰을 확인하고 클레임을 돌려준다. 하나라도 어긋나면 AdmissionTokenRejected(reason)다.
+ * @param token 토큰 글(문자열이 아니거나 2048자를 넘으면 format)
+ * @param o.nowMs 지금(epoch ms). exp는 정각부터 거절(지금 ≥ exp × 1000), iat는 지금 + 60초까지 받는다
+ */
+export function verifyAdmissionToken(token: unknown, o: { keys: AdmissionKeys; issuer: string; nowMs: number }): AdmissionClaims {
+  if (typeof token !== 'string' || token.length > ADMISSION_TOKEN_MAX_CHARS) throw new AdmissionTokenRejected('format');
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new AdmissionTokenRejected('format');
+  const [h, p, s] = parts as [string, string, string];
+  const hb = decodePart(h);
+  const pb = decodePart(p);
+  const sb = decodePart(s);
+  if (!hb || !pb || !sb) throw new AdmissionTokenRejected('format');
+  const header = jsonObject(hb);
+  if (!header) throw new AdmissionTokenRejected('format');
+  const key = signingKeyOf(header, o.keys);
+  // ES256 서명은 r·s를 이어 붙인 64바이트다(ieee-p1363). 길이가 다르면 서명 확인 전에 모양 오류로 끊는다
+  if (sb.length !== 64) throw new AdmissionTokenRejected('format');
+  if (!isSignedBy(key, `${h}.${p}`, sb)) throw new AdmissionTokenRejected('signature');
+  if (header.typ !== 'admission+jwt') throw new AdmissionTokenRejected('typ');
+  const c = jsonObject(pb);
+  if (!c) throw new AdmissionTokenRejected('format');
+  return claimsOf(c, o);
 }
 
 /**

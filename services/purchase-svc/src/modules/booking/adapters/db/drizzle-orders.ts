@@ -81,15 +81,10 @@ function assertActor(v: unknown): void {
   if (typeof v !== 'string' || !ACTOR_PATTERN.test(v)) throw new RangeError('행위자(actor)가 account:<UUID>·admin:<UUID>·system:<작업 이름> 모양이 아니다');
 }
 
-function assertNewOrder(o: NewOrder): void {
-  if (!isObject(o)) throw new RangeError('주문 입력이 객체가 아니다');
-  assertUuid(o.id, 'id');
-  assertUuid(o.accountId, 'accountId');
-  assertUuid(o.eventId, 'eventId');
-  assertInt4(o.amount, 'amount');
-  if (!Array.isArray(o.items) || o.items.length < 1 || o.items.length > MAX_ITEMS) throw new RangeError(`items는 1~${MAX_ITEMS}개여야 한다`);
+function assertOrderItems(items: unknown): void {
+  if (!Array.isArray(items) || items.length < 1 || items.length > MAX_ITEMS) throw new RangeError(`items는 1~${MAX_ITEMS}개여야 한다`);
   const seats = new Set<string>();
-  o.items.forEach((item: unknown, i) => {
+  items.forEach((item: unknown, i) => {
     if (!isObject(item)) throw new RangeError(`items[${i}]가 객체가 아니다`);
     assertUuid(item.seatId, `items[${i}].seatId`);
     if (seats.has(item.seatId as string)) throw new RangeError('items에 같은 좌석이 두 번 있다');
@@ -100,6 +95,28 @@ function assertNewOrder(o: NewOrder): void {
     }
     assertInt4(item.unitPrice, `items[${i}].unitPrice`);
   });
+}
+
+/** 주문 CREATED 사건에 실을 값 */
+function assertCreatedFacts(c: unknown, purchaseSessionId: string): void {
+  if (!isObject(c)) throw new RangeError('created가 객체가 아니다');
+  if (c.journeyId !== undefined && (typeof c.journeyId !== 'string' || !JOURNEY_UUID.test(c.journeyId))) throw new RangeError('created.journeyId가 UUID가 아니다');
+  if (c.purchaseSessionId !== undefined && typeof c.purchaseSessionId !== 'string') throw new RangeError('created.purchaseSessionId가 글이 아니다');
+  // CREATED 사건의 구매 세션은 주문 행의 구매 세션과 같은 값이다(NewOrder.purchaseSessionId 설명)
+  if (c.purchaseSessionId !== undefined && c.purchaseSessionId !== purchaseSessionId) throw new RangeError('created.purchaseSessionId가 purchaseSessionId와 다르다');
+  if (c.contactRef !== undefined && typeof c.contactRef !== 'string') throw new RangeError('created.contactRef가 글이 아니다');
+  if (typeof c.refMissing !== 'boolean') throw new RangeError('created.refMissing이 불리언이 아니다');
+  // 조사용 가명은 계산하지 못했을 때만 비운다(refMissing 참 ⇔ contactRef 없음, 계약 OrderEvent.refMissing)
+  if (c.refMissing !== (c.contactRef === undefined)) throw new RangeError('created.refMissing은 contactRef가 없을 때만 참이다(둘이 맞지 않는다)');
+}
+
+function assertNewOrder(o: NewOrder): void {
+  if (!isObject(o)) throw new RangeError('주문 입력이 객체가 아니다');
+  assertUuid(o.id, 'id');
+  assertUuid(o.accountId, 'accountId');
+  assertUuid(o.eventId, 'eventId');
+  assertInt4(o.amount, 'amount');
+  assertOrderItems(o.items);
   if (typeof o.idempotencyKey !== 'string' || !UUID_V4.test(o.idempotencyKey)) throw new RangeError('idempotencyKey가 소문자 UUID v4가 아니다');
   if (typeof o.consentVersion !== 'string' || !CONSENT_VERSION.test(o.consentVersion)) throw new RangeError('consentVersion은 1~32자의 영문·숫자·._-여야 한다');
   assertBuyerText(o.buyerName, 'buyerName');
@@ -109,16 +126,7 @@ function assertNewOrder(o: NewOrder): void {
   // 0004(PRF-161): 주문을 만든 홀드(소문자 UUID, hold_id 유일)와 구매 세션(입장 토큰 jti, 1~64자 키 조각 글)
   assertUuid(o.holdId, 'holdId');
   if (typeof o.purchaseSessionId !== 'string' || !PURCHASE_SESSION_ID.test(o.purchaseSessionId)) throw new RangeError('purchaseSessionId가 1~64자의 영문·숫자·_-가 아니다');
-  const c: unknown = o.created;
-  if (!isObject(c)) throw new RangeError('created가 객체가 아니다');
-  if (c.journeyId !== undefined && (typeof c.journeyId !== 'string' || !JOURNEY_UUID.test(c.journeyId))) throw new RangeError('created.journeyId가 UUID가 아니다');
-  if (c.purchaseSessionId !== undefined && typeof c.purchaseSessionId !== 'string') throw new RangeError('created.purchaseSessionId가 글이 아니다');
-  // CREATED 사건의 구매 세션은 주문 행의 구매 세션과 같은 값이다(NewOrder.purchaseSessionId 설명)
-  if (c.purchaseSessionId !== undefined && c.purchaseSessionId !== o.purchaseSessionId) throw new RangeError('created.purchaseSessionId가 purchaseSessionId와 다르다');
-  if (c.contactRef !== undefined && typeof c.contactRef !== 'string') throw new RangeError('created.contactRef가 글이 아니다');
-  if (typeof c.refMissing !== 'boolean') throw new RangeError('created.refMissing이 불리언이 아니다');
-  // 조사용 가명은 계산하지 못했을 때만 비운다(refMissing 참 ⇔ contactRef 없음, 계약 OrderEvent.refMissing)
-  if (c.refMissing !== (c.contactRef === undefined)) throw new RangeError('created.refMissing은 contactRef가 없을 때만 참이다(둘이 맞지 않는다)');
+  assertCreatedFacts(o.created, o.purchaseSessionId);
 }
 
 /** 전이 입력을 검사하고 표의 전이를 돌려준다 */

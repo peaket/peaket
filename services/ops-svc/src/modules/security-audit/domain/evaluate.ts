@@ -86,6 +86,22 @@ function parseLine(line: string): Record<string, unknown> | undefined {
   }
 }
 
+function countUp(counts: Map<string, number>, key: string): void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
+/** 모르는 규칙 이름으로 끝난 WAF 기록인가(ALLOW와 규칙 이름이 없는 기록은 세지 않는다) */
+function endedByUnknownWafRule(record: Record<string, unknown>): boolean {
+  if (record.action === 'ALLOW') return false;
+  return typeof record.terminatingRuleId === 'string' && !KNOWN_WAF_RULES.has(record.terminatingRuleId);
+}
+
+/** webacl별 규칙의 게이지: webacl 이름 순으로 하나씩, 한 건도 없으면 webacl 없는 0 하나 */
+function webaclSamples(rule: AuditRule, byWebacl: ReadonlyMap<string, number> | undefined): MetricSample[] {
+  if (!byWebacl || byWebacl.size === 0) return [windowSample(rule, 0)];
+  return [...byWebacl.keys()].sort().map((webacl) => windowSample(rule, byWebacl.get(webacl) ?? 0, webacl));
+}
+
 /** WAF 로그 한 창을 분류한다. ALLOW는 규칙에서도 세지 않는다(로그 필터가 이미 버린다). */
 export function evaluateWaf(lines: readonly string[], rules: AuditRules): EvaluationResult {
   const wafRules = rules.rules.filter((rule) => rule.source === 'waf');
@@ -102,36 +118,22 @@ export function evaluateWaf(lines: readonly string[], rules: AuditRules): Evalua
       continue;
     }
     read += 1;
-    const action = typeof record.action === 'string' ? record.action : undefined;
-    const terminatingRuleId = typeof record.terminatingRuleId === 'string' ? record.terminatingRuleId : undefined;
-    if (action !== 'ALLOW' && terminatingRuleId !== undefined && !KNOWN_WAF_RULES.has(terminatingRuleId)) {
-      unknownRuleRecords += 1;
-    }
-    const webacl = webaclName(record.webaclId);
+    if (endedByUnknownWafRule(record)) unknownRuleRecords += 1;
+    const webacl = webaclName(record.webaclId) ?? 'unknown';
     for (const rule of wafRules) {
       if (!rule.enabled || !matchesWhere(record, rule.where)) continue;
-      totals.set(rule.id, (totals.get(rule.id) ?? 0) + 1);
-      if (rule.groupBy === 'webacl') {
-        const key = webacl ?? 'unknown';
-        const byWebacl = groups.get(rule.id) ?? new Map<string, number>();
-        byWebacl.set(key, (byWebacl.get(key) ?? 0) + 1);
-        groups.set(rule.id, byWebacl);
-      }
+      countUp(totals, rule.id);
+      if (rule.groupBy !== 'webacl') continue;
+      const byWebacl = groups.get(rule.id) ?? new Map<string, number>();
+      countUp(byWebacl, webacl);
+      groups.set(rule.id, byWebacl);
     }
   }
 
   const samples: MetricSample[] = [];
   for (const rule of wafRules) {
-    if (rule.groupBy === 'webacl') {
-      const byWebacl = groups.get(rule.id);
-      if (!byWebacl || byWebacl.size === 0) {
-        samples.push(windowSample(rule, 0));
-      } else {
-        for (const webacl of [...byWebacl.keys()].sort()) samples.push(windowSample(rule, byWebacl.get(webacl) ?? 0, webacl));
-      }
-    } else {
-      samples.push(windowSample(rule, totals.get(rule.id) ?? 0));
-    }
+    if (rule.groupBy === 'webacl') samples.push(...webaclSamples(rule, groups.get(rule.id)));
+    else samples.push(windowSample(rule, totals.get(rule.id) ?? 0));
   }
   for (const rule of wafRules) samples.push(enabledSample(rule));
   samples.push({
@@ -162,7 +164,7 @@ export function evaluateCloudTrail(events: readonly unknown[], rules: AuditRules
     if (event.errorCode !== undefined && event.errorCode !== null && event.errorCode !== '') continue;
     for (const rule of trailRules) {
       if (!rule.enabled || !matchesWhere(event, rule.where)) continue;
-      totals.set(rule.id, (totals.get(rule.id) ?? 0) + 1);
+      countUp(totals, rule.id);
     }
   }
 

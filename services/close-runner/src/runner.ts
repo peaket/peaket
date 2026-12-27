@@ -8,9 +8,9 @@
 //      판을 바꾸지 않는 것은 dbt 빌드·정산 대조 질의·가명정보 기록·판 바꾸기가 실패했을 때다(직전 판 리포트가 그대로, '마감 지연').
 // 실행마다 gold.close_run_log에 한 줄을 남긴다(정산 대조 질의가 던지면 남기지 못하고 그 바퀴가 끝난다).
 import { reconcileRun } from './accuracy.js';
-import { coverageFailure, coverageGaps, heldReason } from './coverage.js';
+import { type CoverageFailure, coverageFailure, coverageGaps, heldReason } from './coverage.js';
 import { ClickHouseError, type ClickHouse } from './clickhouse.js';
-import { type DbtExec, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
+import { type DbtExec, type DbtResult, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
 import { type EventRef, type EventState, kstDateKey, planTasks, type Stage, STAGES, type Task } from './schedule.js';
 import { realtimeRun } from './realtime-diff.js';
 import type { CloseStatistics } from './statistics.js';
@@ -140,6 +140,37 @@ export async function runOnce(deps: RunnerDeps): Promise<TaskOutcome[]> {
   return outcomes;
 }
 
+/** 실행 하나의 dbt 공통 변수(대조 결과는 지표 빌드 때 덧붙인다) */
+function baseVars(holidays: ReadonlySet<string>, task: Task, runId: string, startedAt: Date, carryRun: string | null, r2Run: string | null): DbtVars {
+  // R2 동결: R2 판이 있고 이번 실행이 R2 뒤(R3·매일)면 온세일 사실을 그 판에서 옮긴다
+  const onsale = r2Run && (task.stage === 'R3' || task.kind === 'DAILY') ? r2Run : null;
+  return {
+    event_id: task.eventId,
+    run_id: runId,
+    stage: task.stage,
+    onsale_run: onsale,
+    carry_run: carryRun,
+    carry_before: carryRun ? kstDateKey(new Date(startedAt.getTime() - CARRY_DAYS * DAY_MS)) : null,
+    holidays: [...holidays].sort(),
+  };
+}
+
+/** 실시간 대비 대조(A-T8)는 모든 단계에서, 정산 대조는 R3에서만. 실패 코드는 정산 → 실시간 순으로 중복 없이 이어 붙인다(한쪽이 다른 쪽을 덮어쓰지 않는다) */
+async function reconcile(ch: ClickHouse, task: Task, runId: string, lost: CoverageFailure | null): Promise<{ failedCodes: string[]; detail: string }> {
+  const notes: string[] = [];
+  const failedCodes: string[] = [];
+  if (lost) notes.push(`채울 수 없는 빈 구간 ${lost.count}개(${lost.ranges})`);
+  if (task.stage === 'R3') {
+    const r = await reconcileRun(ch, task.eventId, runId);
+    failedCodes.push(...r.failed);
+    notes.push(r.detail);
+  }
+  const rt = await realtimeRun(ch, task.eventId, runId);
+  failedCodes.push(...rt.failed);
+  notes.push(rt.detail);
+  return { failedCodes: [...new Set(failedCodes)], detail: notes.join('; ') };
+}
+
 /**
  * 할 일 하나를 처리한다: 사실·차원 빌드 → 대조(R3이면 정산, 이어서 실시간) → 지표·판정 빌드 → 가명정보 기록 → 현재 판 바꾸기.
  * dbt·가명정보 기록이 실패하면 판을 바꾸지 않고 실행 기록에 FAILED·TIMEOUT을 남긴다. 정산 대조 질의 오류는 기록 없이 던진다.
@@ -152,21 +183,9 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   const deadline = Date.now() + timeout;
   // dbt에는 남은 시간을 주되 0 이하로 주지 않는다(최소 1초)
   const left = () => Math.max(deadline - Date.now(), 1_000);
-  // R2 동결: R2 판이 있고 이번 실행이 R2 뒤(R3·매일)면 온세일 사실을 그 판에서 옮긴다
-  const onsale = r2Run && (task.stage === 'R3' || task.kind === 'DAILY') ? r2Run : null;
-  const base: DbtVars = {
-    event_id: task.eventId,
-    run_id: runId,
-    stage: task.stage,
-    onsale_run: onsale,
-    carry_run: carryRun,
-    carry_before: carryRun ? kstDateKey(new Date(startedAt.getTime() - CARRY_DAYS * DAY_MS)) : null,
-    holidays: [...deps.holidays].sort(),
-  };
+  const base = baseVars(deps.holidays, task, runId, startedAt, carryRun, r2Run);
   let qualityFailed: string[] = [];
-  let detail = '';
-  const finish = async (result: TaskOutcome['result'], why: string): Promise<TaskOutcome> => {
-    detail = why;
+  const finish = async (result: TaskOutcome['result'], detail: string): Promise<TaskOutcome> => {
     await ch.insertJsonEachRow(
       'gold.close_run_log',
       `${JSON.stringify({
@@ -185,29 +204,18 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
     deps.log({ kind: 'close-run', eventId: task.eventId, runId, stage: task.stage, task: task.kind, result, detail, qualityFailed });
     return { task, runId, result, qualityFailed, detail };
   };
+  const finishFailedDbt = (step: string, r: DbtResult): Promise<TaskOutcome> => finish(r.timedOut ? 'TIMEOUT' : 'FAILED', `${step} 실패: ${lastLine(r.tail)}`);
+
   const gaps = await coverageGaps(ch, task.eventId);
   const fillable = gaps.filter((g) => !g.unfillable);
   if (fillable.length > 0) return finish('FAILED', heldReason(fillable));
   const lost = gaps.length > 0 ? coverageFailure(gaps) : null;
   const facts = await dbt(factsArgs(base), left());
-  if (facts.code !== 0) return finish(facts.timedOut ? 'TIMEOUT' : 'FAILED', `사실·차원 빌드 실패: ${lastLine(facts.tail)}`);
-  // 실시간 대비 대조(A-T8)는 모든 단계에서, 정산 대조는 R3에서만. 실패 코드는 정산 → 실시간 순으로 중복 없이 이어 붙인다(한쪽이 다른 쪽을 덮어쓰지 않는다)
-  const notes: string[] = [];
-  const failedCodes: string[] = [];
-  if (lost) notes.push(`채울 수 없는 빈 구간 ${lost.count}개(${lost.ranges})`);
-  if (task.stage === 'R3') {
-    const r = await reconcileRun(ch, task.eventId, runId);
-    failedCodes.push(...r.failed);
-    notes.push(r.detail);
-  }
-  const rt = await realtimeRun(ch, task.eventId, runId);
-  failedCodes.push(...rt.failed);
-  notes.push(rt.detail);
-  const external = [...new Set(failedCodes)];
-  qualityFailed = [...new Set([...(lost?.affects ?? []), ...external])];
-  const reconciled = notes.join('; ');
-  const metrics = await dbt(metricsArgs({ ...base, quality_failed: external, ...(lost ? { coverage_failed: lost } : {}) }), left());
-  if (metrics.code !== 0) return finish(metrics.timedOut ? 'TIMEOUT' : 'FAILED', `지표·판정 빌드 실패: ${lastLine(metrics.tail)}`);
+  if (facts.code !== 0) return finishFailedDbt('사실·차원 빌드', facts);
+  const reconciled = await reconcile(ch, task, runId, lost);
+  qualityFailed = [...new Set([...(lost?.affects ?? []), ...reconciled.failedCodes])];
+  const metrics = await dbt(metricsArgs({ ...base, quality_failed: reconciled.failedCodes, ...(lost ? { coverage_failed: lost } : {}) }), left());
+  if (metrics.code !== 0) return finishFailedDbt('지표·판정 빌드', metrics);
   // 가명정보 처리 기록은 단계 마감(STAGE)에서만 남긴다. 매일 쌓기(DAILY)는 같은 단계를 다시 만드는 일이라
   // 회차·단계·판이 같은 기록을 되풀이하지 않는다. 기록이 실패하면 판을 바꾸지 않고 다음 실행이 다시 시도한다.
   if (deps.statistics && task.kind === 'STAGE') {
@@ -219,8 +227,8 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
     }
   }
   const swap = await dbt(swapArgs(task.eventId, runId), left());
-  if (swap.code !== 0) return finish(swap.timedOut ? 'TIMEOUT' : 'FAILED', `현재 판 바꾸기 실패: ${lastLine(swap.tail)}`);
-  return finish('DONE', reconciled || '완료');
+  if (swap.code !== 0) return finishFailedDbt('현재 판 바꾸기', swap);
+  return finish('DONE', reconciled.detail || '완료');
 }
 
 const lastLine = (tail: string) =>

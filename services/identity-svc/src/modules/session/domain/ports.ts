@@ -243,7 +243,7 @@ export interface SessionTx {
   updateProfile(accountId: string, v: { nickname?: string; nicknameKey?: string; savedBookerName?: string | null; savedBookerPhone?: string | null }): Promise<void>;
   /** 계정의 휴대폰 번호를 비운다(PRIVACY_PHONE 철회, openapi deleteIdentityConsent [가정]) */
   clearPhone(accountId: string): Promise<void>;
-  /** before 때나 그 전에 만든 가입 전 ACTIVE 계정 ID(최대 limit개, 정비 signup-incomplete-purge) */
+  /** before 때나 그 전에 만든 가입 전 ACTIVE 팬 계정 ID(스태프 계정에는 가입 단계가 없다. 최대 limit개, 정비 signup-incomplete-purge) */
   incompleteSignupsBefore(before: number, limit: number): Promise<string[]>;
   /**
    * 탈퇴 끝내기의 계정 쪽(identity §8 '탈퇴의 첫 구현'): DELETED·deleted_at, 프로필 칸 비우기, 로그인 수단 연결·기기 행·세션 생성 기억 지우기.

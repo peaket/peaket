@@ -100,34 +100,43 @@ const msOf = (v: unknown): number | null => {
   return null;
 };
 
+const stringsOf = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+/** 아는 값이면 그대로, 아니면 fallback */
+const oneOf = <T extends string>(v: unknown, known: readonly T[], fallback: T): T => (known.includes(v as T) ? (v as T) : fallback);
+
+const priorityPurchaseOf = (p: any): FraudPriorityPurchase => ({
+  grantId: String(p.grantId),
+  seatLabel: String(p.seatLabel),
+  price: Number(p.price),
+  expiresAtMs: msOf(p.expiresAtMs ?? p.expiresAt) ?? 0,
+  status: oneOf(p.status, ['USED', 'EXPIRED', 'WITHDRAWN'], 'OFFERED'),
+});
+
 /** gRPC·시험 입력을 내부 사본으로 정규화한다. HOLDER는 사유·잠긴 표·잠금·이용 제한·우선 구매·이의 기한을 비운다. */
 export function normalizeFraudAppealView(input: Record<string, any>, nowMs: number): FraudAppealViewRecord {
   const party: FraudParty = input.party === 'HOLDER' ? 'HOLDER' : 'PAYER';
   const action = input.actionResult && typeof input.actionResult === 'object' ? input.actionResult : null;
-  const cancelled = Array.isArray(action?.cancelledTicketIds) ? action.cancelledTicketIds.map(String) : [];
+  const cancelled = stringsOf(action?.cancelledTicketIds);
   const restricted = msOf(action?.restrictedUntilMs ?? action?.restrictedUntil);
-  const priority = Array.isArray(input.priorityPurchases)
-    ? input.priorityPurchases.map((p: any) => ({ grantId: String(p.grantId), seatLabel: String(p.seatLabel), price: Number(p.price), expiresAtMs: msOf(p.expiresAtMs ?? p.expiresAt) ?? 0, status: p.status === 'USED' || p.status === 'EXPIRED' || p.status === 'WITHDRAWN' ? p.status : 'OFFERED' }))
-    : [];
   const caseStatusInput = String(input.caseStatus ?? input.case_status ?? '');
   const base: FraudAppealViewRecord = {
     accountId: String(input.accountId),
     caseId: String(input.caseId),
     eventId: String(input.eventId),
     party,
-    reasonCategories: Array.isArray(input.reasonCategories) ? input.reasonCategories.map(String) : [],
+    reasonCategories: stringsOf(input.reasonCategories),
     dueAtMs: msOf(input.dueAtMs ?? input.dueAt) ?? nowMs,
-    lockedTicketIds: Array.isArray(input.lockedTicketIds) ? input.lockedTicketIds.map(String) : [],
-    heldTicketIds: Array.isArray(input.heldTicketIds) ? input.heldTicketIds.map(String) : [],
-    excludedTicketIds: Array.isArray(input.excludedTicketIds) ? input.excludedTicketIds.map(String) : [],
+    lockedTicketIds: stringsOf(input.lockedTicketIds),
+    heldTicketIds: stringsOf(input.heldTicketIds),
+    excludedTicketIds: stringsOf(input.excludedTicketIds),
     lockActive: input.lockActive === true,
     lockExpiresAtMs: msOf(input.lockExpiresAtMs ?? input.lockExpiresAt),
-    state: input.state === 'SUBMITTED' || input.state === 'ACCEPTED' || input.state === 'REJECTED' || input.state === 'EXPIRED' ? input.state : 'OPEN',
+    state: oneOf(input.state, ['SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED'], 'OPEN'),
     objectionDueAtMs: msOf(input.objectionDueAtMs ?? input.objectionDueAt),
-    objectionState: input.objectionState === 'SUBMITTED' || input.objectionState === 'ACCEPTED' || input.objectionState === 'REJECTED' ? input.objectionState : 'NONE',
+    objectionState: oneOf(input.objectionState, ['SUBMITTED', 'ACCEPTED', 'REJECTED'], 'NONE'),
     objectionNote: typeof input.objectionNote === 'string' ? input.objectionNote : null,
     actionResult: action ? { cancelledTicketIds: cancelled, ...(restricted === null ? {} : { restrictedUntilMs: restricted }) } : null,
-    priorityPurchases: priority,
+    priorityPurchases: Array.isArray(input.priorityPurchases) ? input.priorityPurchases.map(priorityPurchaseOf) : [],
     version: Number(input.version ?? 0),
     ...(CASE_STATUSES.has(caseStatusInput) ? { caseStatus: caseStatusInput as FraudCaseStatusForView } : {}),
     updatedAtMs: msOf(input.updatedAtMs) ?? nowMs,

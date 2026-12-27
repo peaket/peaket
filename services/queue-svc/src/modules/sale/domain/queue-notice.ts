@@ -52,6 +52,30 @@ function objectOf(json: string): Record<string, unknown> | undefined {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 }
 
+/** 칸이 key 하나뿐인가 */
+function hasOnly(v: Record<string, unknown>, key: string): boolean {
+  const keys = Object.keys(v);
+  return keys.length === 1 && keys[0] === key;
+}
+
+/** {key: bool} → '1'·'0' */
+function flagValueOf(v: Record<string, unknown>, key: string): { readonly value: string } | undefined {
+  const on = v[key];
+  if (!hasOnly(v, key) || typeof on !== 'boolean') return undefined;
+  return { value: on ? '1' : '0' };
+}
+
+/** {"banner": 글 | null} → 글 또는 null(배너 내리기) */
+function bannerValueOf(v: Record<string, unknown>): { readonly value: string | null } | undefined {
+  if (!hasOnly(v, 'banner')) return undefined;
+  const banner = v.banner;
+  if (banner === null) return { value: null };
+  if (typeof banner !== 'string') return undefined;
+  const length = [...banner].length;
+  if (length === 0 || length > LOBBY_BANNER_MAX || banner.normalize('NFC') !== banner || CONTROL.test(banner) || BIDI.test(banner)) return undefined;
+  return { value: banner };
+}
+
 /**
  * 종류마다의 바라는 상태를 저장할 값으로 바꾼다(ADR-0365 결정 2). 모르는 칸·틀린 꼴이면 undefined(받는 층이 INVALID_ARGUMENT, 쓰기 0).
  * - SALE_PAUSE: {"paused": bool} → '1'·'0'
@@ -61,20 +85,12 @@ function objectOf(json: string): Record<string, unknown> | undefined {
 export function noticeValueOf(kind: QueueNoticeKind, json: string): { readonly value: string | null } | undefined {
   const v = objectOf(json);
   if (!v) return undefined;
-  const keys = Object.keys(v);
-  if (kind === 'CONTROL_KIND_SALE_PAUSE') {
-    if (keys.length !== 1 || keys[0] !== 'paused' || typeof v.paused !== 'boolean') return undefined;
-    return { value: v.paused ? '1' : '0' };
+  switch (kind) {
+    case 'CONTROL_KIND_SALE_PAUSE':
+      return flagValueOf(v, 'paused');
+    case 'CONTROL_KIND_STATE_DEGRADED':
+      return flagValueOf(v, 'stateDegraded');
+    default:
+      return bannerValueOf(v);
   }
-  if (kind === 'CONTROL_KIND_STATE_DEGRADED') {
-    if (keys.length !== 1 || keys[0] !== 'stateDegraded' || typeof v.stateDegraded !== 'boolean') return undefined;
-    return { value: v.stateDegraded ? '1' : '0' };
-  }
-  if (keys.length !== 1 || keys[0] !== 'banner') return undefined;
-  const banner = v.banner;
-  if (banner === null) return { value: null };
-  if (typeof banner !== 'string') return undefined;
-  const length = [...banner].length;
-  if (length === 0 || length > LOBBY_BANNER_MAX || banner.normalize('NFC') !== banner || CONTROL.test(banner) || BIDI.test(banner)) return undefined;
-  return { value: banner };
 }

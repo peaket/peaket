@@ -11,10 +11,12 @@ import {
   ADMIN_SECOND_STEP_STORE,
   ADMIN_TOKEN_SIGNER,
   type AdminAud,
+  type AdminLoginAccount,
   type AdminLoginSignals,
   type AdminLoginStore,
   type AdminPasswords,
   type AdminSecondStepStore,
+  type AdminSessionRow,
   type AdminSessionStore,
   type AdminTokenSigner,
   LOGIN_COUNTERS,
@@ -23,11 +25,12 @@ import {
 } from '../domain/ports.js';
 import type { AdminPasswordRejection } from './admin-password-error.js';
 import { AdminPasswordError } from './admin-password-error.js';
-import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAddressOf } from './login-password-step.js';
+import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAddressOf, timedLockOf } from './login-password-step.js';
 import { ADMIN_AUTH_CONFIG, SetAdminPassword } from './set-admin-password.js';
 
 const BUSY_LEASE_MS = 30_000;
 
+type ChangeInput = { aud: AdminAud; accountId: string; sessionId: string; scopes: readonly string[]; currentPassword: string; newPassword: string; ip: string };
 type FailCtx = { aud: AdminAud; accountId: string; email: string; pair: string; ipHash: string };
 
 export type ChangePasswordOutcome =
@@ -40,6 +43,9 @@ export type ChangePasswordOutcome =
   /** 그 세션이 없거나 끝났거나 만료됐다(가드의 역할 캐시 안에서 끝난 경우, 받는 층이 401) */
   | { kind: 'SESSION_INVALID' }
   | { kind: 'BUSY' };
+
+/** 그 계정·그 콘솔의 살아 있는 세션인가 */
+const isLiveSession = (s: AdminSessionRow, accountId: string, aud: AdminAud, now: number): boolean => s.accountId === accountId && s.aud === aud && s.terminatedAt === null && s.idleExpiresAt > now && s.absoluteExpiresAt > now;
 
 @Injectable()
 export class ChangeAdminPassword {
@@ -62,7 +68,7 @@ export class ChangeAdminPassword {
   }
 
   /** @throws AdminPasswordError UNAVAILABLE(유출 목록·페퍼, 받는 층이 503)·LoginCountersUnavailable */
-  async run(i: { aud: AdminAud; accountId: string; sessionId: string; scopes: readonly string[]; currentPassword: string; newPassword: string; ip: string }): Promise<ChangePasswordOutcome> {
+  async run(i: ChangeInput): Promise<ChangePasswordOutcome> {
     const lease = await this.counters.acquire(i.accountId, this.clock.now(), BUSY_LEASE_MS);
     if (!lease) return { kind: 'BUSY' };
     try {
@@ -72,38 +78,50 @@ export class ChangeAdminPassword {
     }
   }
 
-  async #change(i: { aud: AdminAud; accountId: string; sessionId: string; scopes: readonly string[]; currentPassword: string; newPassword: string; ip: string }): Promise<ChangePasswordOutcome> {
+  async #change(i: ChangeInput): Promise<ChangePasswordOutcome> {
     const now = this.clock.now();
     const account = await this.store.findLoginById(i.accountId);
     if (!account || account.status !== 'ACTIVE' || !account.passwordPhc || !ROLES_OF_AUD[i.aud].includes(account.role)) return { kind: 'NOT_FOUND' };
     // 임대 안에서 세션을 다시 본다: 가드의 역할 캐시(5초) 안에서 끝난 세션이 바꾸거나 새 토큰을 받지 않게(재검토 2026-11-05)
     const session = await this.store.findSession(i.sessionId);
-    if (!session || session.accountId !== account.id || session.aud !== i.aud || session.terminatedAt !== null || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now) return { kind: 'SESSION_INVALID' };
+    if (!session || !isLiveSession(session, account.id, i.aud, now)) return { kind: 'SESSION_INVALID' };
     const source = sourceAddressOf(i.ip);
     // 실패는 그 세션이 로그인한 출발지 묶음에 센다(1단계의 묶음과 같은 값, auth-controls §3.1)
     const c: FailCtx = { aud: i.aud, accountId: account.id, email: account.email, pair: session.pairRef, ipHash: shortHash(source) };
-    // 잠김: 로그인 1단계와 같이 비밀번호를 보지 않고 거절하고 세지 않는다(시간 잠금·묶음 잠금·보호 잠금, 새 맥락 리뷰 2026-11-05)
-    const lock = activeLock(account.state, now);
-    if (lock?.kind === 'PROTECT') return this.#locked(i.aud, { kind: 'PROTECTED' });
-    const peek = await this.counters.peek({ subject: account.id, pair: c.pair, ipHash: c.ipHash, now });
-    const until = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, peek.pairLockedUntil !== null && peek.pairLockedUntil > now ? peek.pairLockedUntil : 0);
-    if (until > now) return this.#locked(i.aud, { kind: 'LOCKED', retryAfterSeconds: secondsUntil(until, now) });
+    const locked = await this.#lockedBefore(c, account.state, now);
+    if (locked) return locked;
     if (!(await this.passwords.verify(account.id, i.currentPassword, account.passwordPhc))) return this.#currentFailed(c, now);
     // 같은 비밀번호로 바꾸기 필요 표시를 끄지 않는다(NFC로 견준다: 저장과 같은 정규화, 새 맥락 리뷰 2026-11-05)
     if (i.newPassword.normalize('NFC') === i.currentPassword.normalize('NFC')) return this.#rejected(account.id, 'SAME_AS_CURRENT');
-    try {
-      // 파트너 상호·번호(L4)는 판매자 정보가 core-svc에 있어 아직 싣지 않는다: 업무 이메일 도메인의 앞 이름만 본다(identity §6 남는 한계)
-      await this.setPassword.run({ accountId: account.id, password: i.newPassword, ...(ROLES_OF_AUD.partner.includes(account.role) ? { partner: { names: [], numbers: [] } } : {}) });
-    } catch (e) {
-      if (e instanceof AdminPasswordError && e.code === 'REJECTED') return { kind: 'REJECTED', reason: e.reason! };
-      if (e instanceof AdminPasswordError && e.code === 'NOT_FOUND') return { kind: 'NOT_FOUND' };
-      throw e;
-    }
+    const refused = await this.#applyNewPassword(account, i.newPassword);
+    if (refused) return refused;
     await this.store.terminateOtherSessions(account.id, i.sessionId, 'PASSWORD_CHANGED', now);
     if (!i.scopes.includes(PASSWORD_CHANGE_SCOPE)) return { kind: 'CHANGED' };
     // 비밀번호 바꾸기 필요 세션이었다: 제한을 푼 새 액세스 토큰(같은 세션)
     const at = await this.signer.access({ accountId: account.id, sessionId: i.sessionId, aud: i.aud }, now);
     return { kind: 'CHANGED', accessToken: at.token, absoluteExpiresAt: session.absoluteExpiresAt };
+  }
+
+  /** 잠김: 로그인 1단계와 같이 비밀번호를 보지 않고 거절하고 세지 않는다(시간 잠금·묶음 잠금·보호 잠금, 새 맥락 리뷰 2026-11-05). 잠기지 않았으면 null */
+  async #lockedBefore(c: FailCtx, state: AdminLoginAccount['state'], now: number): Promise<ChangePasswordOutcome | null> {
+    const lock = activeLock(state, now);
+    if (lock?.kind === 'PROTECT') return this.#locked(c.aud, { kind: 'PROTECTED' });
+    const peek = await this.counters.peek({ subject: c.accountId, pair: c.pair, ipHash: c.ipHash, now });
+    const timed = timedLockOf(lock, peek.pairLockedUntil, now);
+    return timed && this.#locked(c.aud, { kind: 'LOCKED', ...timed });
+  }
+
+  /** 새 비밀번호를 정한다(정책·유출 목록). 받지 않았으면 그 답, 정했으면 null */
+  async #applyNewPassword(account: Pick<AdminLoginAccount, 'id' | 'role'>, password: string): Promise<ChangePasswordOutcome | null> {
+    try {
+      // 파트너 상호·번호(L4)는 판매자 정보가 core-svc에 있어 아직 싣지 않는다: 업무 이메일 도메인의 앞 이름만 본다(identity §6 남는 한계)
+      await this.setPassword.run({ accountId: account.id, password, ...(ROLES_OF_AUD.partner.includes(account.role) ? { partner: { names: [], numbers: [] } } : {}) });
+      return null;
+    } catch (e) {
+      if (e instanceof AdminPasswordError && e.code === 'REJECTED') return { kind: 'REJECTED', reason: e.reason! };
+      if (e instanceof AdminPasswordError && e.code === 'NOT_FOUND') return { kind: 'NOT_FOUND' };
+      throw e;
+    }
   }
 
   #locked(aud: AdminAud, o: ChangePasswordOutcome): ChangePasswordOutcome {
@@ -139,8 +157,8 @@ export class ChangeAdminPassword {
     });
     await signalPasswordFailure(this.signals, this.store, { accountId: c.accountId, aud: c.aud, notices: box.d.notices, rec, now });
     if (lock?.kind === 'PROTECT') return { kind: 'PROTECTED' };
-    const lockedUntil = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, rec.pairLockedUntil ?? 0);
-    if (lockedUntil > now) return { kind: 'LOCKED', retryAfterSeconds: secondsUntil(lockedUntil, now) };
+    const timed = timedLockOf(lock, rec.pairLockedUntil, now);
+    if (timed) return { kind: 'LOCKED', ...timed };
     return { kind: 'CURRENT_INVALID' };
   }
 }

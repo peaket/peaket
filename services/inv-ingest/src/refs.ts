@@ -57,21 +57,41 @@ export class BatchRefResolver {
     return this.#retryAt.size;
   }
 
+  /** 10분 TTL을 지난 항목을 지운다(계획 F-04-10 §14.4 4). 지우지 않으면 100만 계정 회차에서 파드 메모리가 계속 는다. */
+  #sweep(now: number): void {
+    if (now - this.#lastSweepAt < this.#sweepEvery) return;
+    this.#lastSweepAt = now;
+    for (const [id, hit] of this.#cache) {
+      if (now - hit.at >= this.#ttl) this.#cache.delete(id);
+    }
+    // 다시 묻기 시각이 지난 실패 기억도 지운다. 남겨 두면 실패한 계정 수만큼 영원히 쌓인다.
+    for (const [id, at] of this.#retryAt) if (at <= now) this.#retryAt.delete(id);
+  }
+
+  /** 묶음 하나를 물어 캐시와 out에 담는다. 실패하면 던지지 않고 그 묶음을 다시 물을 시각만 적는다 */
+  async #askBatch(batch: readonly string[], out: Map<string, InvestigationRefs>): Promise<void> {
+    try {
+      const items = await this.#source.get(batch);
+      const at = this.#clock();
+      for (const refs of items) {
+        this.#cache.set(refs.accountId, { refs, at });
+        this.#retryAt.delete(refs.accountId);
+        if (batch.includes(refs.accountId)) out.set(refs.accountId, refs);
+      }
+      for (const id of batch) this.#retryAt.delete(id);
+    } catch {
+      const at = this.#clock() + this.#retry;
+      for (const id of batch) this.#retryAt.set(id, at);
+    }
+  }
+
   /**
    * 계정 ID 목록의 연결 값을 돌려준다. 캐시에 있는 것은 다시 묻지 않고, 없는 것만 batchSize씩 나눠 묻는다.
    * 묻기에 실패한 묶음은 retryMs 동안 건너뛰며(그동안 inv_link를 만들지 않는다), 사건 적재는 멈추지 않는다.
    */
   async resolve(accountIds: readonly string[]): Promise<Map<string, InvestigationRefs>> {
     const now = this.#clock();
-    // 10분 TTL을 지난 항목을 지운다(계획 F-04-10 §14.4 4). 지우지 않으면 100만 계정 회차에서 파드 메모리가 계속 는다.
-    if (now - this.#lastSweepAt >= this.#sweepEvery) {
-      this.#lastSweepAt = now;
-      for (const [id, hit] of this.#cache) {
-        if (now - hit.at >= this.#ttl) this.#cache.delete(id);
-      }
-      // 다시 묻기 시각이 지난 실패 기억도 지운다. 남겨 두면 실패한 계정 수만큼 영원히 쌓인다.
-      for (const [id, at] of this.#retryAt) if (at <= now) this.#retryAt.delete(id);
-    }
+    this.#sweep(now);
     const out = new Map<string, InvestigationRefs>();
     const missing: string[] = [];
     for (const id of new Set(accountIds)) {
@@ -86,20 +106,7 @@ export class BatchRefResolver {
       missing.push(id);
     }
     for (let i = 0; i < missing.length; i += this.#batchSize) {
-      const batch = missing.slice(i, i + this.#batchSize);
-      try {
-        const items = await this.#source.get(batch);
-        const at = this.#clock();
-        for (const refs of items) {
-          this.#cache.set(refs.accountId, { refs, at });
-          this.#retryAt.delete(refs.accountId);
-          if (batch.includes(refs.accountId)) out.set(refs.accountId, refs);
-        }
-        for (const id of batch) this.#retryAt.delete(id);
-      } catch {
-        const at = this.#clock() + this.#retry;
-        for (const id of batch) this.#retryAt.set(id, at);
-      }
+      await this.#askBatch(missing.slice(i, i + this.#batchSize), out);
     }
     return out;
   }

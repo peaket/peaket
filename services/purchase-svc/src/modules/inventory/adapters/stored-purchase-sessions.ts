@@ -9,7 +9,7 @@ import { ADMISSION_KEYS_RETRY_AFTER_SEC, ADMISSION_KEYS_UNAVAILABLE_PROBLEM, ADM
 import { parseClientEphemeralKey } from '../domain/client-key.js';
 import { KEY_PART, SEAT_STORE_RETRY_AFTER_SEC, SEAT_STORE_UNAVAILABLE_PROBLEM, SeatStoreUnavailable } from '../domain/hold.js';
 import { PURCHASE_SESSION_INFO, type PurchaseSessionInfo, type PurchaseSessionStore, type ResolvedPurchaseSessionInfo, type SeatSignals } from '../domain/ports.js';
-import { sessionStoreErrorOf } from '../domain/purchase-session.js';
+import { sessionStoreErrorOf, type StoredSession } from '../domain/purchase-session.js';
 import type { PurchaseSessionAccess } from './memory-purchase-sessions.js';
 import type { ServerEcdhKey } from './server-ecdh.js';
 
@@ -91,6 +91,19 @@ function clientKeyOfHold(request: FastifyRequest): unknown {
   return body !== null && typeof body === 'object' ? body.clientEphemeralPublicKey : undefined;
 }
 
+/** 저장된 세션 → 받는 층·홀드가 보는 칸(계정·회차와 끝 시각들) */
+function resolvedInfoOf(s: StoredSession): ResolvedPurchaseSessionInfo {
+  return {
+    sessionId: s.sessionId,
+    accountId: s.accountId,
+    eventId: s.eventId,
+    journeyId: s.journeyId,
+    maxStayUntilMs: s.maxStayUntilMs,
+    sessionExpiresAtMs: s.sessionExpiresAtMs,
+    sessionExtended: s.sessionExtended,
+  };
+}
+
 /**
  * - resolve: 입장 토큰 헤더(하나, 2048자 이하)의 jti → 구매 세션 상태 읽기(한 번) → 계정·로그인 세션이 principal과 같고 최대 체류 앞이면
  *   { ref: jti, key: HKDF(ECDH(서버 개인키, 저장된 임시 공개키), salt = jti) }. 하나라도 어긋나거나 저장된 임시 공개키가 곡선 위의 점이 아니면 undefined(가드가 401)다.
@@ -106,44 +119,49 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
   async resolve(request: FastifyRequest, principal: Principal): Promise<PurchaseSession | undefined> {
     const jti = admissionJtiOf(request.headers[ADMISSION_TOKEN_HEADER]);
     if (jti === undefined) return undefined;
-    let s = await this.deps.store.read(jti).catch((e: unknown) => rethrown(e, this.deps.signals));
-    // 자동 배정 공연은 스냅샷을 받지 않아 첫 홀드 요청이 입장 토큰의 첫 사용이다(HOT-080).
-    // 세션이 없고 본문에 clientEphemeralPublicKey가 있으면 그 요청에서 한 번 연다(열기 유스케이스가 토큰·회차·키를 다시 본다).
-    if (!s && this.deps.openFirstUse) {
-      const eventId = eventIdOfHold(request);
-      const clientKey = clientKeyOfHold(request);
-      if (eventId !== undefined && clientKey !== undefined) {
-        let opened = false;
-        try {
-          opened = await this.deps.openFirstUse({ jti, token: request.headers[ADMISSION_TOKEN_HEADER], accountId: principal.accountId, loginSessionId: principal.sessionId, eventId, clientKey });
-        } catch (e) {
-          // 좌석 Redis 장애는 401로 숨기지 않고 503으로 올린다(열기가 쓰였는지 모른다. 같은 요청을 다시 보낸다)
-          if (e instanceof SeatStoreUnavailable) rethrown(e, this.deps.signals);
-          // 공개키 묶음을 한 번도 받지 못했다: 401(세션 없음)로 숨기지 않고 503 dependency-unavailable·Retry-After 1초(seat-hold §2 '한 번도 받지 못했을 때',
-          // BAT-057 리뷰 반영 R057-2). 열기는 저장소를 부르기 전에 끝나 구매 세션 표지가 쓰이지 않았다
-          if (isAdmissionKeysUnavailable(e)) throw new ProblemError({ ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, status: 503, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC, cause: e });
-          opened = false;
-        }
-        if (opened) s = await this.deps.store.read(jti).catch((e: unknown) => rethrown(e, this.deps.signals));
-      }
-    }
+    let s = await this.#read(jti);
+    // 자동 배정 공연은 스냅샷을 받지 않아 첫 홀드 요청이 입장 토큰의 첫 사용이다(HOT-080)
+    if (!s && (await this.#openedByFirstHold(request, principal, jti))) s = await this.#read(jti);
     if (!s || s.accountId !== principal.accountId || s.loginSessionId !== principal.sessionId) return undefined;
-    if (this.deps.clock.now() >= s.maxStayUntilMs || this.deps.clock.now() >= s.sessionExpiresAtMs) return undefined;
+    if (this.#isOver(s)) return undefined;
     const client = parseClientEphemeralKey(s.clientKey);
     if (!client) return undefined;
     // 같은 요청의 홀드가 세션을 다시 읽지 않게 인증 때 읽은 값을 요청에 붙인다(BAT-028). 최대 체류·세션 TTL 경계도 함께 넘겨 홀드가 다시 본다
-    const info: ResolvedPurchaseSessionInfo = {
-      sessionId: s.sessionId,
-      accountId: s.accountId,
-      eventId: s.eventId,
-      journeyId: s.journeyId,
-      maxStayUntilMs: s.maxStayUntilMs,
-      sessionExpiresAtMs: s.sessionExpiresAtMs,
-      sessionExtended: s.sessionExtended,
-    };
+    const info: ResolvedPurchaseSessionInfo = resolvedInfoOf(s);
     (request as unknown as Record<symbol, ResolvedPurchaseSessionInfo | undefined>)[PURCHASE_SESSION_INFO] = info;
     const secrets = this.deps.ecdh.sharedSecrets(client.key).map((s) => purchaseRequestKey(s, jti));
     return { ref: jti, key: secrets[0]!, ...(secrets.length > 1 ? { keys: secrets } : {}) };
+  }
+
+  /** 인증용 상태 읽기: 저장소 장애는 503으로 바꿔 던진다 */
+  #read(jti: string): Promise<StoredSession | undefined> {
+    return this.deps.store.read(jti).catch((e: unknown) => rethrown(e, this.deps.signals));
+  }
+
+  /** 최대 체류나 세션 TTL이 지났는가 */
+  #isOver(s: StoredSession): boolean {
+    return this.deps.clock.now() >= s.maxStayUntilMs || this.deps.clock.now() >= s.sessionExpiresAtMs;
+  }
+
+  /**
+   * 세션이 없고 홀드 요청의 본문에 clientEphemeralPublicKey가 있으면 그 요청에서 한 번 연다(열기 유스케이스가 토큰·회차·키를 다시 본다).
+   * 열렸으면 true. 저장소 장애와 공개키 묶음 없음만 503으로 던지고, 그 밖의 실패는 false(가드가 401)다
+   */
+  async #openedByFirstHold(request: FastifyRequest, principal: Principal, jti: string): Promise<boolean> {
+    if (!this.deps.openFirstUse) return false;
+    const eventId = eventIdOfHold(request);
+    const clientKey = clientKeyOfHold(request);
+    if (eventId === undefined || clientKey === undefined) return false;
+    try {
+      return await this.deps.openFirstUse({ jti, token: request.headers[ADMISSION_TOKEN_HEADER], accountId: principal.accountId, loginSessionId: principal.sessionId, eventId, clientKey });
+    } catch (e) {
+      // 좌석 Redis 장애는 401로 숨기지 않고 503으로 올린다(열기가 쓰였는지 모른다. 같은 요청을 다시 보낸다)
+      if (e instanceof SeatStoreUnavailable) rethrown(e, this.deps.signals);
+      // 공개키 묶음을 한 번도 받지 못했다: 401(세션 없음)로 숨기지 않고 503 dependency-unavailable·Retry-After 1초(seat-hold §2 '한 번도 받지 못했을 때',
+      // BAT-057 리뷰 반영 R057-2). 열기는 저장소를 부르기 전에 끝나 구매 세션 표지가 쓰이지 않았다
+      if (isAdmissionKeysUnavailable(e)) throw new ProblemError({ ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, status: 503, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC, cause: e });
+      return false;
+    }
   }
 
   async advance(ref: string, seq: number): Promise<boolean> {
@@ -154,15 +172,9 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
   async get(sessionId: string): Promise<PurchaseSessionInfo | undefined> {
     if (typeof sessionId !== 'string' || !KEY_PART.test(sessionId)) return undefined;
     const s = await this.deps.store.read(sessionId).catch(sanitizedOnly);
-    if (!s || this.deps.clock.now() >= s.maxStayUntilMs || this.deps.clock.now() >= s.sessionExpiresAtMs) return undefined;
+    if (!s || this.#isOver(s)) return undefined;
     return {
-      sessionId: s.sessionId,
-      accountId: s.accountId,
-      eventId: s.eventId,
-      journeyId: s.journeyId,
-      maxStayUntilMs: s.maxStayUntilMs,
-      sessionExpiresAtMs: s.sessionExpiresAtMs,
-      sessionExtended: s.sessionExtended,
+      ...resolvedInfoOf(s),
       ...(s.priorityGrantId !== undefined ? { priorityGrantId: s.priorityGrantId } : {}),
     };
   }

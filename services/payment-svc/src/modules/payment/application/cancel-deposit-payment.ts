@@ -4,7 +4,7 @@
 // 호출의 남은 시간을 지킨다: 결제사 호출은 min(10초 [가정], 남은 시간)에서 끊고, 남은 시간이 50ms [가정]보다 모자라면 다음 일을 시작하지 않고 UNKNOWN이다(부른 쪽이 같은 취소 ID로 다시 보낸다, BUILD_ORDER HOT-152 코드 리뷰).
 import type { Clock } from '@peaket/platform';
 import { MIN_CALL_REMAINING_MS, PaymentInputError, PaymentNotFoundError } from '../domain/confirm-command.js';
-import { type DepositCancelAnswer, type DepositCancelInput, type DepositCancelOutcome, type DepositCancelResult, DEPOSIT_CANCEL_CALL_TIMEOUT_MS, decideDepositCancel, depositCancelIdemKey, depositCancelStaleResult, parseDepositCancel, PaymentCancelStateError } from '../domain/deposit-cancel.js';
+import { type DepositCancelAnswer, type DepositCancelInput, type DepositCancelOutcome, type DepositCancelResult, type DepositCancelTarget, DEPOSIT_CANCEL_CALL_TIMEOUT_MS, decideDepositCancel, depositCancelIdemKey, depositCancelStaleResult, parseDepositCancel, PaymentCancelStateError } from '../domain/deposit-cancel.js';
 import type { CancelResult, PaymentGatewayPort, QueryResult } from '../domain/payment-gateway.js';
 import type { PgCallGuard, PgCallGuards } from '../domain/pg-call-guard.js';
 import { isQueryOutage } from '../domain/pg-circuit.js';
@@ -44,7 +44,7 @@ export class CancelDepositPayment {
    * @throws PaymentCancelStateError 입금 대기가 아니다(FAILED_PRECONDITION). 범위가 DEPOSIT_ONLY면 던지지 않고 REJECTED로 답한다
    */
   async execute(input: DepositCancelInput, budget?: CallBudget): Promise<DepositCancelAnswer> {
-    const { store, gateways, guards, clock } = this.deps;
+    const { store, clock } = this.deps;
     const deadlineAtMs = budget === undefined ? Number.POSITIVE_INFINITY : clock.now() + budget.remainingMs;
     /** 지금 남은 시간(ms). 예산 없는 호출은 무한이다 */
     const leftMs = (): number => deadlineAtMs - clock.now();
@@ -75,12 +75,18 @@ export class CancelDepositPayment {
       this.#outcome('replayed');
       return { result: 'CANCELLED' };
     }
+    return this.#cancelBegun(target, parsed, leftMs, left);
+  }
+
+  /** 표시를 남긴 뒤: 결제사 취소 → 단독 조회 → 답 반영. 단계마다 남은 시간을 다시 본다 */
+  async #cancelBegun(target: DepositCancelTarget, input: DepositCancelInput, leftMs: () => number, left: () => CallBudget | undefined): Promise<DepositCancelAnswer> {
+    const { store, gateways, guards } = this.deps;
     const gateway = gateways.of(target.pg);
     const guard = gateway === undefined ? undefined : guards.of(target.pg);
     // 토큰이 없으면 상한 없이 부르지 않는다. 표시는 남아 있고 부른 쪽이 같은 취소 ID로 다시 보낸다
     // 서킷이 닫혀 있지 않으면 부르지 않고 결과 모름으로 답한다(표시는 남고 부른 쪽이 같은 취소 ID로 다시 보낸다. 시험 호출은 취소가 아니라 단독 조회다, BUILD_ORDER PRF-200)
     if (gateway === undefined || guard === undefined || leftMs() < MIN_CALL_REMAINING_MS || !guard.circuitClosed() || !guard.tryTakeToken()) return this.#answer('UNKNOWN');
-    const cancel = await this.#cancel(gateway, target.paymentRef, parsed, leftMs());
+    const cancel = await this.#cancel(gateway, target.paymentRef, input, leftMs());
     if (leftMs() < MIN_CALL_REMAINING_MS) return this.#answer('UNKNOWN');
     const query = guard.admitsQuery() && guard.tryTakeToken() ? await this.#query(gateway, guard, target.paymentRef, target.txId, leftMs) : QUERY_UNKNOWN;
     const decision = decideDepositCancel(cancel, query, target);

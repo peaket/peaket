@@ -79,6 +79,30 @@ const portOf = (server: FastifyInstance): number => {
   return typeof address === 'object' && address ? address.port : 0;
 };
 
+/** 어떤 미디어 타입이든 본문을 글자로 받게 한다 */
+function acceptBodiesAsText(http: FastifyInstance): void {
+  // 본문은 형식과 관계없이 글자로 받아 이 서비스가 직접 검사한다(깨진 JSON도 400이 아니라 204 invalid가 된다).
+  // 모르는 미디어 타입도 '*'가 받아 415로 세게 한다.
+  http.removeAllContentTypeParsers();
+  const textParser = (_request: FastifyRequest, body: string, done: (error: Error | null, body?: string) => void) => done(null, body);
+  for (const media of ['application/json', CSP_MEDIA.reports, CSP_MEDIA.legacy, 'application/x-sentry-envelope', 'text/plain']) {
+    http.addContentTypeParser(media, { parseAs: 'string' }, textParser);
+  }
+  http.addContentTypeParser('*', { parseAs: 'string' }, textParser);
+}
+
+/** 관리 포트: 지표와 살아 있음·준비 확인 */
+function createManagement(metrics: TelemetryMetrics): FastifyInstance {
+  const management = Fastify({ logger: false });
+  management.get('/metrics', async (_request, reply) => {
+    reply.header('content-type', metrics.registry.contentType);
+    return metrics.registry.metrics();
+  });
+  management.get('/livez', async () => ({ status: 'live' }));
+  management.get('/ready', async () => ({ status: 'ready' }));
+  return management;
+}
+
 export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions = {}): Promise<TelemetryIngestApp> {
   const env = options.env ?? process.env;
   const config = loadPlatformConfig(env);
@@ -105,14 +129,7 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
   });
 
   const http = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES });
-  // 본문은 형식과 관계없이 글자로 받아 이 서비스가 직접 검사한다(깨진 JSON도 400이 아니라 204 invalid가 된다).
-  // 모르는 미디어 타입도 '*'가 받아 415로 세게 한다.
-  http.removeAllContentTypeParsers();
-  const textParser = (_request: FastifyRequest, body: string, done: (error: Error | null, body?: string) => void) => done(null, body);
-  for (const media of ['application/json', CSP_MEDIA.reports, CSP_MEDIA.legacy, 'application/x-sentry-envelope', 'text/plain']) {
-    http.addContentTypeParser(media, { parseAs: 'string' }, textParser);
-  }
-  http.addContentTypeParser('*', { parseAs: 'string' }, textParser);
+  acceptBodiesAsText(http);
 
   http.setErrorHandler((error: FastifyError, request, reply) => {
     // 본문 상한 초과(413)는 라우트 처리기보다 먼저 걸러진다. 그래서 여기서 경로별 결과를 대신 센다.
@@ -140,6 +157,36 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
     return reply.code(204).header('cache-control', 'no-store').send();
   };
 
+  const ingestRum = (request: FastifyRequest, reply: FastifyReply, body: string) => {
+    const samples = parseRumSamples(body);
+    if (!samples) return finish(reply, 'rum', 'invalid', [{ reason: 'invalid', count: 1 }]);
+    const outcome = ingestRumSamples(samples, headerAppOf(request), metrics, routeLabels, eventKeys);
+    return finish(reply, 'rum', outcome.result, outcome.dropped);
+  };
+
+  const ingestCspReport = (request: FastifyRequest, reply: FastifyReply, body: string, media: string) => {
+    const app = headerAppOf(request);
+    if (!app) return finish(reply, 'csp', 'app_rejected', [{ reason: 'app', count: 1 }]);
+    const violations = ingestCsp(body, media, app, metrics);
+    if (violations === undefined) return finish(reply, 'csp', 'invalid', [{ reason: 'invalid', count: 1 }]);
+    return finish(reply, 'csp', 'accepted');
+  };
+
+  const ingestBrowserError = (request: FastifyRequest, reply: FastifyReply, body: string, media: string) => {
+    const app = headerAppOf(request);
+    if (!app) return finish(reply, 'err', 'app_rejected', [{ reason: 'app', count: 1 }]);
+    if (media === 'text/plain') return finish(reply, 'err', 'accepted');
+    if (!isSentryEnvelope(body)) return finish(reply, 'err', 'invalid', [{ reason: 'invalid', count: 1 }]);
+    // 204를 먼저 돌려주고 전달은 큐에 넣어 비동기로 한다(요청 처리에 네트워크 왕복을 넣지 않는다)
+    void sentryForwarder.forward(body).then((forwarded) => {
+      metrics.sentryForward.inc({ result: forwarded.result });
+      if (forwarded.sent) metrics.sentryForwardSeconds.observe({}, forwarded.durationMs / 1_000);
+      // 오류 도구의 사건을 우리 추적과 잇는 줄. 사건 쪽에는 추적 ID가 없다(ADR-0552)
+      if (forwarded.result === 'forwarded') for (const link of forwarded.links ?? []) logger.info({ kind: 'browser-error', app, ...link }, '브라우저 오류 사건을 넘겼다');
+    });
+    return finish(reply, 'err', 'accepted');
+  };
+
   /** 세 입구의 공통 처리. 메서드(405) → 미디어 타입(415) → 본문(204) 차례다. */
   const ingest = async (request: FastifyRequest, reply: FastifyReply, path: IngestPath) => {
     if (request.method !== 'POST') {
@@ -161,33 +208,14 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
     const body = bodyTextOf(request.body);
     metrics.observeBody(path, Buffer.byteLength(body, 'utf8'));
 
-    if (path === 'rum') {
-      const samples = parseRumSamples(body);
-      if (!samples) return finish(reply, 'rum', 'invalid', [{ reason: 'invalid', count: 1 }]);
-      const outcome = ingestRumSamples(samples, headerAppOf(request), metrics, routeLabels, eventKeys);
-      return finish(reply, 'rum', outcome.result, outcome.dropped);
+    switch (path) {
+      case 'rum':
+        return ingestRum(request, reply, body);
+      case 'csp':
+        return ingestCspReport(request, reply, body, media);
+      case 'err':
+        return ingestBrowserError(request, reply, body, media);
     }
-
-    if (path === 'csp') {
-      const app = headerAppOf(request);
-      if (!app) return finish(reply, 'csp', 'app_rejected', [{ reason: 'app', count: 1 }]);
-      const violations = ingestCsp(body, media, app, metrics);
-      if (violations === undefined) return finish(reply, 'csp', 'invalid', [{ reason: 'invalid', count: 1 }]);
-      return finish(reply, 'csp', 'accepted');
-    }
-
-    const app = headerAppOf(request);
-    if (!app) return finish(reply, 'err', 'app_rejected', [{ reason: 'app', count: 1 }]);
-    if (media === 'text/plain') return finish(reply, 'err', 'accepted');
-    if (!isSentryEnvelope(body)) return finish(reply, 'err', 'invalid', [{ reason: 'invalid', count: 1 }]);
-    // 204를 먼저 돌려주고 전달은 큐에 넣어 비동기로 한다(요청 처리에 네트워크 왕복을 넣지 않는다)
-    void sentryForwarder.forward(body).then((forwarded) => {
-      metrics.sentryForward.inc({ result: forwarded.result });
-      if (forwarded.sent) metrics.sentryForwardSeconds.observe({}, forwarded.durationMs / 1_000);
-      // 오류 도구의 사건을 우리 추적과 잇는 줄. 사건 쪽에는 추적 ID가 없다(ADR-0552)
-      if (forwarded.result === 'forwarded') for (const link of forwarded.links ?? []) logger.info({ kind: 'browser-error', app, ...link }, '브라우저 오류 사건을 넘겼다');
-    });
-    return finish(reply, 'err', 'accepted');
   };
 
   // 메서드를 모두 걸어 두는 까닭은, Fastify가 메서드가 다르면 404를 내기 때문이다.
@@ -202,13 +230,7 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
   }
   await http.ready();
 
-  const management = Fastify({ logger: false });
-  management.get('/metrics', async (_request, reply) => {
-    reply.header('content-type', metrics.registry.contentType);
-    return metrics.registry.metrics();
-  });
-  management.get('/livez', async () => ({ status: 'live' }));
-  management.get('/ready', async () => ({ status: 'ready' }));
+  const management = createManagement(metrics);
   await management.ready();
 
   return {

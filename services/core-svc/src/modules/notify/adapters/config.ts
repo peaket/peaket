@@ -273,20 +273,31 @@ export function mailProviderConfigFromEnv(env: Record<string, string | undefined
   return { kind: 'ses', region, from, fromDomain, configurationSet, snsTopicArn, ratePerSec, ...(replyTo ? { replyTo } : {}) };
 }
 
+/** 운영에서는 두 대행사 설정을 명시해야 한다(없으면 던진다) */
+function assertProductionSmsProviders(provider: string, alimtalkProvider: string): void {
+  if (provider === 'file' || provider === 'fake') throw new Error(`${SMS_PROVIDER_ENV}=${provider}는 local·ci·demo에서만 쓴다`);
+  if (provider !== 'solapi' && provider !== 'off') throw new Error(`${SMS_PROVIDER_ENV}가 없다(운영은 solapi 또는 off, Secrets Manager)`);
+  if (alimtalkProvider !== 'solapi' && alimtalkProvider !== 'off') throw new Error(`${ALIMTALK_PROVIDER_ENV}가 없다(운영은 solapi 또는 off)`);
+}
+
+/** 알림톡 채널과 템플릿. 꺼져 있으면 null */
+function alimtalkConfigFromEnv(env: Record<string, string | undefined>, provider: string): SolapiAlimtalkConfig | null {
+  if (provider === '' || provider === 'off') return null;
+  if (provider !== 'solapi') throw new Error(`${ALIMTALK_PROVIDER_ENV} 값이 올바르지 않다: ${provider}`);
+  const pfId = text(env, ALIMTALK_PF_ENV) || required(env, SOLAPI_CHANNEL_ID_ENV, '카카오 채널(PF) ID');
+  const templates = {
+    ...parseTemplates(text(env, ALIMTALK_TEMPLATES_ENV), ALIMTALK_TEMPLATES_ENV),
+    ...parseTemplates(text(env, SOLAPI_TEMPLATE_IDS_ENV), SOLAPI_TEMPLATE_IDS_ENV),
+  };
+  if (Object.keys(templates).length === 0) throw new Error(`${ALIMTALK_TEMPLATES_ENV} 또는 ${SOLAPI_TEMPLATE_IDS_ENV}(알림톡 템플릿)가 없다`);
+  return { pfId, templates };
+}
+
 /** 운영은 `solapi`·`off`와 `PEAKET_NOTIFY_ALIMTALK_PROVIDER`를 명시해야 한다. 알림톡이 solapi면 PF·템플릿도 필수다 */
 export function smsProviderConfigFromEnv(env: Record<string, string | undefined>): SmsProviderConfig {
-  const prod = isProductionLikeEnv(env);
   const provider = text(env, SMS_PROVIDER_ENV);
   const alimtalkProvider = text(env, ALIMTALK_PROVIDER_ENV);
-  if (prod) {
-    if (provider !== 'solapi' && provider !== 'off') {
-      if (provider === 'file' || provider === 'fake') throw new Error(`${SMS_PROVIDER_ENV}=${provider}는 local·ci·demo에서만 쓴다`);
-      throw new Error(`${SMS_PROVIDER_ENV}가 없다(운영은 solapi 또는 off, Secrets Manager)`);
-    }
-    if (alimtalkProvider !== 'solapi' && alimtalkProvider !== 'off') {
-      throw new Error(`${ALIMTALK_PROVIDER_ENV}가 없다(운영은 solapi 또는 off)`);
-    }
-  }
+  if (isProductionLikeEnv(env)) assertProductionSmsProviders(provider, alimtalkProvider);
   if (provider === '') return { kind: 'unset' };
   if (provider === 'file') {
     if (!isLocal(env)) throw new Error(`${SMS_PROVIDER_ENV}=file은 local·ci·demo에서만 쓴다`);
@@ -311,18 +322,7 @@ export function smsProviderConfigFromEnv(env: Record<string, string | undefined>
   const webhookSecret = required(env, SMS_WEBHOOK_SECRET_ENV, 'Solapi 결과 웹훅 비밀');
   if (!/^[0-9a-f]{40}$/.test(webhookSecret)) throw new Error(`${SMS_WEBHOOK_SECRET_ENV}는 원래 비밀이 아니라 SHA1(secret) hex(소문자 40자)여야 합니다`);
 
-  let alimtalk: SolapiAlimtalkConfig | null = null;
-  if (alimtalkProvider === 'solapi') {
-    const pfId = text(env, ALIMTALK_PF_ENV) || required(env, SOLAPI_CHANNEL_ID_ENV, '카카오 채널(PF) ID');
-    const templates = {
-      ...parseTemplates(text(env, ALIMTALK_TEMPLATES_ENV), ALIMTALK_TEMPLATES_ENV),
-      ...parseTemplates(text(env, SOLAPI_TEMPLATE_IDS_ENV), SOLAPI_TEMPLATE_IDS_ENV),
-    };
-    if (Object.keys(templates).length === 0) throw new Error(`${ALIMTALK_TEMPLATES_ENV} 또는 ${SOLAPI_TEMPLATE_IDS_ENV}(알림톡 템플릿)가 없다`);
-    alimtalk = { pfId, templates };
-  } else if (alimtalkProvider !== '' && alimtalkProvider !== 'off') {
-    throw new Error(`${ALIMTALK_PROVIDER_ENV} 값이 올바르지 않다: ${alimtalkProvider}`);
-  }
+  const alimtalk = alimtalkConfigFromEnv(env, alimtalkProvider);
   return { kind: 'solapi', apiKey, apiSecret, senderNumber, ratePerSec, webhookSecret, alimtalk };
 }
 

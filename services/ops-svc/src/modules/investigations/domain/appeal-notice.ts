@@ -1,6 +1,6 @@
 // 소명 요청이 고객에게 전달됐는지(ADR-0558, 소유자 결정 D24-20). 정본: docs/features/forensic-replay.md §6.7.5 '전달 확인'.
 // 순수 함수다. 전달 여부는 사건 기록(지울 수 없는 fraud_case_event)에서만 읽는다.
-import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord } from './investigation.js';
+import { nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord, type FraudClusterMemberRecord } from './investigation.js';
 
 /** 전달된 때부터 적어도 이만큼은 소명할 시간을 준다(POL-046 ③의 '24시간 [가정] 아래로 내리지 않는다') */
 export const APPEAL_MIN_AFTER_DELIVERY_MS = 24 * 3_600_000;
@@ -113,7 +113,7 @@ export function recordAppealNotices(o: {
 }): { next: FraudCaseRecord; events: FraudCaseEventRecord[] } | null {
   const events: FraudCaseEventRecord[] = [];
   const members: FraudClusterMemberRecord[] = o.case.members.map((m) => ({ ...m, signals: [...m.signals] }));
-  let seq = (o.case.events.at(-1)?.seq ?? 0) + 1;
+  let seq = nextSeqOf(o.case);
   let caseDue = o.case.appealDueAtMs;
   const lockEnds = o.case.members.map((m) => m.lockExpiresAtMs).filter((x): x is number => x !== null);
   const giveUpAtMs = lockEnds.length > 0 ? Math.max(...lockEnds) : Number.POSITIVE_INFINITY;

@@ -49,6 +49,16 @@ export function reflectStateOf(rows: readonly Pick<CsCaseDispatchRow, 'state'>[]
   return rows.every((r) => r.state === 'APPLIED') ? 'APPLIED' : 'PENDING';
 }
 
+/** 상세를 여는 동안 읽은 이의와 그 내용의 상태 */
+interface AppealReading {
+  readonly appeal: VerificationCase | undefined;
+  readonly content: 'AVAILABLE' | 'PENDING' | 'GONE';
+  readonly entryState: AppealEntryState | null;
+  readonly evidence: VerdictEvidenceAnswer | undefined;
+}
+
+const unread = (appeal: VerificationCase | undefined, content: 'PENDING' | 'GONE'): AppealReading => ({ appeal, content, entryState: null, evidence: undefined });
+
 export interface VerificationAppealDetailDeps {
   readonly store: CsAppealStore;
   readonly ports: CsAppealPorts;
@@ -61,37 +71,19 @@ export class VerificationAppealDetail implements CsCaseDetailReader {
 
   async read(c: CsCase, _actor: CsActor): Promise<Record<string, unknown>> {
     const nowMs = this.d.clock.now();
-    let a = await this.d.store.appealOf(c.caseId);
-    let content: 'AVAILABLE' | 'PENDING' | 'GONE' = 'PENDING';
-    let entryState: AppealEntryState | null = null;
-    let evidence: VerdictEvidenceAnswer | undefined;
-    if (a && !hasContent(a)) {
-      if (a.status === 'SKIPPED') content = 'GONE';
-      else {
-        // 내용을 아직 옮기지 않았으면 이때 옮긴다(배경 작업을 기다리지 않는다)
-        const copied = await this.d.dispatch.copyForDetail(a, nowMs);
-        if (copied === 'GONE') content = 'GONE';
-        else if (copied) {
-          a = (await this.d.store.appealOf(c.caseId)) ?? a;
-          entryState = copied.entryState;
-          content = hasContent(a) ? 'AVAILABLE' : 'PENDING';
-          if (content === 'AVAILABLE') evidence = await this.#evidence(a);
-        }
-      }
-    } else if (a) {
-      content = 'AVAILABLE';
-      [entryState, evidence] = await Promise.all([this.#entryState(a), this.#evidence(a)]);
-    }
+    const stored = await this.d.store.appealOf(c.caseId);
+    const { appeal: a, content, entryState, evidence } = await this.#readAppeal(stored, c.caseId, nowMs);
     const rows = a ? await this.d.store.dispatchRowsOf(c.caseId) : [];
-    const available = content === 'AVAILABLE' && a !== undefined;
+    // 내용이 있을 때만 이의 본문의 값을 싣는다
+    const shown = content === 'AVAILABLE' ? a : undefined;
     return {
       verificationAppeal: {
         appealId: a?.appealId ?? c.targetRef,
         content,
-        text: available ? (a!.text ?? '') : null,
-        request: available ? ((a!.text ?? '') === '' ? 'EXPLANATION' : 'REVIEW') : null,
-        reasonCategory: reasonCategoryOf(available ? a!.reasonCategory : c.category),
-        receivedAt: available ? iso(a!.receivedAtMs) : null,
+        text: shown ? (shown.text ?? '') : null,
+        request: shown ? requestOf(shown) : null,
+        reasonCategory: reasonCategoryOf(shown ? shown.reasonCategory : c.category),
+        receivedAt: shown ? iso(shown.receivedAtMs) : null,
         entryState,
         evidence: evidenceView(evidence),
         decision: a ? decisionOf(a) : null,
@@ -99,6 +91,22 @@ export class VerificationAppealDetail implements CsCaseDetailReader {
         dispatch: rows.map((r) => ({ call: r.call, state: r.state, attempts: r.attempts, lastError: r.lastError, updatedAt: new Date(r.updatedAtMs).toISOString() })),
       },
     };
+  }
+
+  async #readAppeal(a: VerificationCase | undefined, caseId: string, nowMs: number): Promise<AppealReading> {
+    if (!a) return unread(undefined, 'PENDING');
+    if (hasContent(a)) {
+      const [entryState, evidence] = await Promise.all([this.#entryState(a), this.#evidence(a)]);
+      return { appeal: a, content: 'AVAILABLE', entryState, evidence };
+    }
+    if (a.status === 'SKIPPED') return unread(a, 'GONE');
+    // 내용을 아직 옮기지 않았으면 이때 옮긴다(배경 작업을 기다리지 않는다)
+    const copied = await this.d.dispatch.copyForDetail(a, nowMs);
+    if (copied === 'GONE') return unread(a, 'GONE');
+    if (!copied) return unread(a, 'PENDING');
+    const appeal = (await this.d.store.appealOf(caseId)) ?? a;
+    if (!hasContent(appeal)) return { appeal, content: 'PENDING', entryState: copied.entryState, evidence: undefined };
+    return { appeal, content: 'AVAILABLE', entryState: copied.entryState, evidence: await this.#evidence(appeal) };
   }
 
   async #entryState(a: VerificationCase): Promise<AppealEntryState | null> {
@@ -118,6 +126,11 @@ export class VerificationAppealDetail implements CsCaseDetailReader {
       return undefined;
     }
   }
+}
+
+/** 글 없이 낸 이의는 설명 요청, 글이 있으면 다시 보기 요청이다 */
+function requestOf(a: VerificationCase): 'EXPLANATION' | 'REVIEW' {
+  return (a.text ?? '') === '' ? 'EXPLANATION' : 'REVIEW';
 }
 
 function decisionOf(a: VerificationCase): Record<string, unknown> | null {

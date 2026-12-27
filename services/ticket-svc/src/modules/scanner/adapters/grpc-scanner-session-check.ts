@@ -18,6 +18,30 @@ const roleOf = (v: unknown): ScannerStaffRole | undefined => {
   return undefined;
 };
 
+const nonEmptyText = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+const positiveMs = (v: unknown): number | undefined => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : undefined);
+
+/** proto 기본값(빈 글·0)은 '없음'이다. 없는 칸은 답에 싣지 않는다 */
+function answerOf(v: Record<string, unknown> | undefined): ScannerSessionAnswer {
+  const role = roleOf(v?.role);
+  const eventId = nonEmptyText(v?.event_id);
+  const assignmentId = nonEmptyText(v?.assignment_id);
+  const validFromMs = positiveMs(v?.valid_from_ms);
+  const validUntilMs = positiveMs(v?.valid_until_ms);
+  const proxy = typeof v?.proxy === 'boolean' ? v.proxy : undefined;
+  const accountId = nonEmptyText(v?.account_id);
+  return {
+    valid: v?.valid === true,
+    ...(role ? { role } : {}),
+    ...(eventId ? { eventId } : {}),
+    ...(assignmentId ? { assignmentId } : {}),
+    ...(validFromMs !== undefined ? { validFromMs } : {}),
+    ...(validUntilMs !== undefined ? { validUntilMs } : {}),
+    ...(proxy !== undefined ? { proxy } : {}),
+    ...(accountId ? { accountId } : {}),
+  };
+}
+
 export class GrpcScannerSessionCheck implements ScannerSessionCheck, ScannerSessionTerminator {
   readonly #client: grpc.Client & { CheckScannerSession: Unary; TerminateScannerSessions: Unary };
 
@@ -45,23 +69,7 @@ export class GrpcScannerSessionCheck implements ScannerSessionCheck, ScannerSess
         { deadline: Date.now() + Math.min(DEADLINE_CAP_MS, opts?.timeoutMs ?? DEADLINE_CAP_MS) },
         (e, v) => {
           if (e) return rej(e);
-          const role = roleOf(v?.role);
-          const eventId = typeof v?.event_id === 'string' && v.event_id !== '' ? v.event_id : undefined;
-          const assignmentId = typeof v?.assignment_id === 'string' && v.assignment_id !== '' ? v.assignment_id : undefined;
-          const validFromMs = typeof v?.valid_from_ms === 'number' && Number.isSafeInteger(v.valid_from_ms) && v.valid_from_ms > 0 ? v.valid_from_ms : undefined;
-          const validUntilMs = typeof v?.valid_until_ms === 'number' && Number.isSafeInteger(v.valid_until_ms) && v.valid_until_ms > 0 ? v.valid_until_ms : undefined;
-          const proxy = typeof v?.proxy === 'boolean' ? v.proxy : undefined;
-          const accountId = typeof v?.account_id === 'string' && v.account_id !== '' ? v.account_id : undefined;
-          res({
-            valid: v?.valid === true,
-            ...(role ? { role } : {}),
-            ...(eventId ? { eventId } : {}),
-            ...(assignmentId ? { assignmentId } : {}),
-            ...(validFromMs !== undefined ? { validFromMs } : {}),
-            ...(validUntilMs !== undefined ? { validUntilMs } : {}),
-            ...(proxy !== undefined ? { proxy } : {}),
-            ...(accountId ? { accountId } : {}),
-          });
+          res(answerOf(v));
         },
       );
       opts?.signal.addEventListener('abort', () => call.cancel(), { once: true });

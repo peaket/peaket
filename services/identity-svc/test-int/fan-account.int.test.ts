@@ -171,6 +171,9 @@ test('I-T82 정비는 30일이 지나고 세션이 없는 가입 전 계정만 �
   // 본인확인을 마친 계정은 지우지 않는다(I-T82 ④)
   const verified = await t.login();
   await q("insert into identity_verification (account_id, ci_hmac, ci_hmac_key_version, pid, pid_key_version, verified_at, source_record) values ($1, $2, 1, $3, 1, now(), 'test')", [verified.accountId, Buffer.alloc(32, 9), Buffer.alloc(32, 8)]);
+  // 스태프 계정은 가입 표시가 없어도 지우지 않는다(I-T82 ⑦)
+  const staff = uuidv7(clock);
+  await t.sessions.transaction((tx) => tx.createStaffAccount({ id: staff, email: `${staff}@example.test`, emailVerified: true }, clock.now()));
   clock.advance(SESSION_IDLE_MS + 1);
   const fresh = await t.login();
   clock.advance(INCOMPLETE_SIGNUP_PURGE_MS - SESSION_IDLE_MS);
@@ -182,6 +185,7 @@ test('I-T82 정비는 30일이 지나고 세션이 없는 가입 전 계정만 �
   expect(await q('select 1 from consent where account_id = $1', [old.accountId])).toEqual([]);
   expect(await q('select 1 from account_provider where account_id = $1', [old.accountId])).toEqual([]);
   expect(await q('select status from account where id = $1', [verified.accountId])).toEqual([{ status: 'ACTIVE' }]);
+  expect(await q('select status from account where id = $1', [staff])).toEqual([{ status: 'ACTIVE' }]);
   const [b] = await q<{ status: string }>('select status from account where id = $1', [fresh.accountId]);
   expect(b?.status).toBe('ACTIVE');
 });

@@ -120,6 +120,28 @@ const dependencyUnavailable = (): never => {
 
 const isDomain = (v: unknown): v is PaymentToolDomain => typeof v === 'string' && (PAYMENT_TOOL_DOMAINS as readonly string[]).includes(v);
 const isPgName = (v: unknown): v is PgName => v === 'TOSS' || v === 'PORTONE' || v === 'SIMULATOR';
+const isFilledString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+
+/** 그 승인 ID의 원장 보정 승인이고 지금 실행 중인가. ops-svc 답이라 타입을 믿지 않고 값을 본다 */
+const isExecutingCorrectionApproval = (facts: PaymentOpsApprovalFacts, approvalId: string): boolean =>
+  facts.approvalId === approvalId && (facts.kind as unknown) === 'PAYMENT_LEDGER_CORRECTION' && (facts.action as unknown) === 'RECORD_PG_REFUND' && (facts.status as unknown) === 'EXECUTING';
+
+/** 두 사람 승인인가: 올린 사람이 아닌 사람이 승인했다 */
+const isApprovedByAnotherPerson = (facts: PaymentOpsApprovalFacts): boolean =>
+  facts.requiredApprovals === 2 &&
+  isFilledString(facts.requestedBy) &&
+  Array.isArray(facts.approvals) &&
+  facts.approvals.length >= 1 &&
+  facts.approvals.every(isFilledString) &&
+  facts.approvals.some((id) => id !== facts.requestedBy) &&
+  isFilledString(facts.approvedBy) &&
+  facts.approvedBy !== facts.requestedBy;
+
+type CorrectionSubject = Pick<PaymentLedgerCorrectionInput, 'domain' | 'targetId' | 'orderId' | 'cancellationId' | 'attempt' | 'amount'>;
+
+/** 승인 사실·저장한 보정이 요청한 보정과 같은 대상·금액인가 */
+const isSameCorrection = (a: CorrectionSubject, b: CorrectionSubject): boolean =>
+  a.domain === b.domain && a.targetId === b.targetId && a.orderId === b.orderId && a.cancellationId === b.cancellationId && a.attempt === b.attempt && a.amount === b.amount;
 const isAttempt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= ATTEMPT_MAX;
 const isPositiveAmount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const strOf = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -393,43 +415,12 @@ export class PaymentTools implements PaymentToolsPort {
   }
 
   #assertApprovalFacts(facts: PaymentOpsApprovalFacts, input: PaymentLedgerCorrectionInput): void {
-    const valid =
-      typeof facts === 'object' &&
-      facts !== null &&
-      facts.approvalId === input.approvalId &&
-      (facts.kind as unknown) === 'PAYMENT_LEDGER_CORRECTION' &&
-      (facts.action as unknown) === 'RECORD_PG_REFUND' &&
-      (facts.status as unknown) === 'EXECUTING' &&
-      facts.requiredApprovals === 2 &&
-      typeof facts.requestedBy === 'string' &&
-      facts.requestedBy.length > 0 &&
-      Array.isArray(facts.approvals) &&
-      facts.approvals.length >= 1 &&
-      facts.approvals.every((id) => typeof id === 'string' && id.length > 0) &&
-      facts.approvals.some((id) => id !== facts.requestedBy) &&
-      typeof facts.approvedBy === 'string' &&
-      facts.approvedBy.length > 0 &&
-      facts.approvedBy !== facts.requestedBy &&
-      facts.domain === input.domain &&
-      facts.targetId === input.targetId &&
-      facts.orderId === input.orderId &&
-      facts.cancellationId === input.cancellationId &&
-      facts.attempt === input.attempt &&
-      facts.amount === input.amount &&
-      isPgName(facts.pg);
+    const valid = typeof facts === 'object' && facts !== null && isExecutingCorrectionApproval(facts, input.approvalId) && isApprovedByAnotherPerson(facts) && isSameCorrection(facts, input) && isPgName(facts.pg);
     if (!valid) approvalMismatch();
   }
 
   #storedOrConflict(correction: PaymentToolCorrection, input: PaymentLedgerCorrectionInput, facts: PaymentOpsApprovalFacts): Record<string, unknown> {
-    const same =
-      correction.domain === input.domain &&
-      correction.targetId === input.targetId &&
-      correction.orderId === input.orderId &&
-      correction.cancellationId === input.cancellationId &&
-      correction.attempt === input.attempt &&
-      correction.amount === input.amount &&
-      correction.pg === facts.pg;
-    if (!same) correctionConflict();
+    if (!isSameCorrection(correction, input) || correction.pg !== facts.pg) correctionConflict();
     return correction.result;
   }
 

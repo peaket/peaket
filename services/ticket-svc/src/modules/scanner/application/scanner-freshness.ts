@@ -83,6 +83,8 @@ export function staleDevicesOf(i: {
   return out;
 }
 
+const alertKeyOf = (eventId: string, deviceId: string): string => `${eventId}/${deviceId}`;
+
 export class ScannerFreshness {
   /** 지금 경보가 열려 있다고 아는 (eventId/deviceId) */
   readonly #open = new Set<string>();
@@ -93,21 +95,8 @@ export class ScannerFreshness {
   async staleDevices(i: { eventId: string; gateZone?: string; selfDeviceId?: string; nowMs: number }): Promise<ScannerFreshnessDeviceView[]> {
     try {
       const placements = await this.d.shifts.placementsOf(i.eventId);
-      let policy: ScannerEventPolicy | undefined;
-      try {
-        policy = await this.d.policy?.get(i.eventId);
-      } catch {
-        policy = undefined;
-      }
-      const devices = new Map<string, { name: string; status: string; lastChangesAtMs?: number }>();
-      for (const placement of placements) {
-        try {
-          const device = await this.d.devices.findById(placement.deviceId);
-          if (device) devices.set(placement.deviceId, { name: device.name, status: device.status, ...(device.lastChangesAtMs !== undefined ? { lastChangesAtMs: device.lastChangesAtMs } : {}) });
-        } catch {
-          // 한 기기를 읽지 못해도 나머지 목록은 만든다
-        }
-      }
+      const policy = await this.#policyOf(i.eventId);
+      const devices = await this.#readableDevicesOf(placements);
       return staleDevicesOf({
         placements,
         devices,
@@ -127,68 +116,93 @@ export class ScannerFreshness {
     const events = await this.d.shifts.eventsWithPlacements();
     for (const eventId of events) {
       report.checkedEvents += 1;
-      let policy: ScannerEventPolicy | undefined;
-      try {
-        policy = await this.d.policy?.get(eventId);
-      } catch {
-        policy = undefined;
-      }
-      const openWindow = inEntryWindow(policy, now);
+      const openWindow = inEntryWindow(await this.#policyOf(eventId), now);
       const placements = await this.d.shifts.placementsOf(eventId);
       for (const placement of placements) {
         report.checkedDevices += 1;
-        const key = `${eventId}/${placement.deviceId}`;
         const device = await this.d.devices.findById(placement.deviceId);
-        const last = device?.lastChangesAtMs;
-        const stale = openWindow && device?.status === 'ACTIVE' && last !== undefined && now - last > SCANNER_FRESHNESS_ALERT_MS;
-        if (!stale) {
-          if (this.#open.has(key)) {
-            try {
-              await this.d.sink.resolve({ eventKey: eventId, kind: freshnessAlertKind(placement.deviceId), reason: '스캐너가 다시 변경분을 받았다', atMs: now });
-              this.#open.delete(key);
-              report.resolved += 1;
-              this.d.metric?.('resolve', eventId, placement.deviceId);
-              this.d.log?.info?.({ eventId, deviceId: placement.deviceId, kind: 'scanner-freshness' }, '스캐너 변경분 신선도 경보를 풀었다');
-            } catch (err) {
-              report.failed += 1;
-              this.d.metric?.('error', eventId, placement.deviceId);
-              this.d.log?.warn({ eventId, deviceId: placement.deviceId, err: messageOf(err) }, '스캐너 신선도 경보 해제에 실패했다(다음에 다시 한다)');
-            }
-          }
-          continue;
-        }
-        if (this.#open.has(key)) continue;
-        const ageMs = now - last!;
-        try {
-          await this.d.sink.open({
-            eventKey: eventId,
-            kind: freshnessAlertKind(placement.deviceId),
-            severity: 'SEV2',
-            source: 'ticket-svc',
-            reason: '스캐너가 2분 넘게 변경분을 받지 못했다',
-            detail: {
-              deviceId: placement.deviceId,
-              deviceName: device?.name ?? '',
-              lastChangesAt: new Date(last!).toISOString(),
-              ageMs,
-              thresholdMs: SCANNER_FRESHNESS_ALERT_MS,
-              gateZone: placement.gateZone,
-              mode: placement.mode,
-            },
-            atMs: now,
-          });
-          this.#open.add(key);
-          report.opened += 1;
-          this.d.metric?.('open', eventId, placement.deviceId);
-          this.d.log?.warn({ eventId, deviceId: placement.deviceId, ageMs, kind: 'scanner-freshness', severity: 'SEV2' }, '스캐너 변경분 신선도 경보(SEV2)');
-        } catch (err) {
-          report.failed += 1;
-          this.d.metric?.('error', eventId, placement.deviceId);
-          this.d.log?.warn({ eventId, deviceId: placement.deviceId, err: messageOf(err) }, '스캐너 신선도 경보를 남기지 못했다(다음에 다시 한다)');
-        }
+        const watchedLastMs = openWindow && device?.status === 'ACTIVE' ? device.lastChangesAtMs : undefined;
+        const stale = watchedLastMs !== undefined && now - watchedLastMs > SCANNER_FRESHNESS_ALERT_MS;
+        const alerted = this.#open.has(alertKeyOf(eventId, placement.deviceId));
+        if (stale && !alerted) await this.#openAlert(report, { eventId, placement, deviceName: device?.name ?? '', lastChangesAtMs: watchedLastMs, now });
+        if (!stale && alerted) await this.#resolveAlert(report, { eventId, deviceId: placement.deviceId, now });
       }
     }
     return report;
+  }
+
+  /** 회차 정책. 읽지 못하면 '모른다'(undefined)로 본다 */
+  async #policyOf(eventId: string): Promise<ScannerEventPolicy | undefined> {
+    try {
+      return await this.d.policy?.get(eventId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #readableDevicesOf(placements: readonly { deviceId: string }[]): Promise<Map<string, { name: string; status: string; lastChangesAtMs?: number }>> {
+    const devices = new Map<string, { name: string; status: string; lastChangesAtMs?: number }>();
+    for (const placement of placements) {
+      try {
+        const device = await this.d.devices.findById(placement.deviceId);
+        if (device) devices.set(placement.deviceId, { name: device.name, status: device.status, ...(device.lastChangesAtMs !== undefined ? { lastChangesAtMs: device.lastChangesAtMs } : {}) });
+      } catch {
+        // 한 기기를 읽지 못해도 나머지 목록은 만든다
+      }
+    }
+    return devices;
+  }
+
+  /** 경보를 열고 성공했을 때만 '열림'으로 기억한다. 실패하면 다음 run이 다시 한다 */
+  async #openAlert(
+    report: ScannerFreshnessReport,
+    i: { eventId: string; placement: { deviceId: string; gateZone: string; mode: string }; deviceName: string; lastChangesAtMs: number; now: number },
+  ): Promise<void> {
+    const { eventId, placement } = i;
+    const { deviceId } = placement;
+    const ageMs = i.now - i.lastChangesAtMs;
+    try {
+      await this.d.sink.open({
+        eventKey: eventId,
+        kind: freshnessAlertKind(deviceId),
+        severity: 'SEV2',
+        source: 'ticket-svc',
+        reason: '스캐너가 2분 넘게 변경분을 받지 못했다',
+        detail: {
+          deviceId,
+          deviceName: i.deviceName,
+          lastChangesAt: new Date(i.lastChangesAtMs).toISOString(),
+          ageMs,
+          thresholdMs: SCANNER_FRESHNESS_ALERT_MS,
+          gateZone: placement.gateZone,
+          mode: placement.mode,
+        },
+        atMs: i.now,
+      });
+      this.#open.add(alertKeyOf(eventId, deviceId));
+      report.opened += 1;
+      this.d.metric?.('open', eventId, deviceId);
+      this.d.log?.warn({ eventId, deviceId, ageMs, kind: 'scanner-freshness', severity: 'SEV2' }, '스캐너 변경분 신선도 경보(SEV2)');
+    } catch (err) {
+      report.failed += 1;
+      this.d.metric?.('error', eventId, deviceId);
+      this.d.log?.warn({ eventId, deviceId, err: messageOf(err) }, '스캐너 신선도 경보를 남기지 못했다(다음에 다시 한다)');
+    }
+  }
+
+  async #resolveAlert(report: ScannerFreshnessReport, i: { eventId: string; deviceId: string; now: number }): Promise<void> {
+    const { eventId, deviceId } = i;
+    try {
+      await this.d.sink.resolve({ eventKey: eventId, kind: freshnessAlertKind(deviceId), reason: '스캐너가 다시 변경분을 받았다', atMs: i.now });
+      this.#open.delete(alertKeyOf(eventId, deviceId));
+      report.resolved += 1;
+      this.d.metric?.('resolve', eventId, deviceId);
+      this.d.log?.info?.({ eventId, deviceId, kind: 'scanner-freshness' }, '스캐너 변경분 신선도 경보를 풀었다');
+    } catch (err) {
+      report.failed += 1;
+      this.d.metric?.('error', eventId, deviceId);
+      this.d.log?.warn({ eventId, deviceId, err: messageOf(err) }, '스캐너 신선도 경보 해제에 실패했다(다음에 다시 한다)');
+    }
   }
 
   /** 지금 열려 있다고 아는 경보 수(지표 gauge) */

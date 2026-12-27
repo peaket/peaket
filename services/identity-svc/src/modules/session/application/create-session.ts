@@ -146,6 +146,14 @@ interface Opened {
   endedReason: 'DEVICE_LIMIT' | 'LOGIN_METHOD_CHANGED';
 }
 
+interface OpenOptions {
+  /** 이 트랜잭션에서 방금 만든 계정인가(그 계정은 다시 확인하지 않는다) */
+  isNew: boolean;
+  /** 연결 제안으로 새 수단을 이은 로그인이라 그 계정의 다른 살아 있는 세션을 모두 끝낸다(기기 한도 정리 대신) */
+  endAllOthers?: boolean;
+  kind?: 'fan' | 'staff';
+}
+
 @Injectable()
 export class CreateSession {
   /** 응답 뒤에서 도는 로그인 판정(세션 커밋 뒤라 파드가 죽어도 UNKNOWN으로 남는다) */
@@ -260,13 +268,13 @@ export class CreateSession {
       if (account) {
         if (account.status !== 'ACTIVE') throw new SessionError('FAILED_PRECONDITION', `스태프 계정 상태 ${account.status}`);
         await tx.touchStaffProviderLogin(i.provider, i.providerUserId, now);
-        return this.#open(tx, i, account.id, false, now, refresh, false, 'staff');
+        return this.#open(tx, i, account.id, now, refresh, { isNew: false, kind: 'staff' });
       }
       const accountId = uuidv7(this.clock);
       const nickname = i.email ? (i.email.split('@')[0] ?? '').trim().slice(0, 64) || null : null;
       await tx.createStaffAccount({ id: accountId, email: i.email, emailVerified: i.emailVerified === true, nickname }, now);
       await tx.linkStaffProvider(accountId, i.provider, i.providerUserId, now);
-      return this.#open(tx, i, accountId, true, now, refresh, false, 'staff');
+      return this.#open(tx, i, accountId, now, refresh, { isNew: true, kind: 'staff' });
     });
     return this.#tokens(i, r, refresh, now, null, 'staff');
   }
@@ -283,7 +291,7 @@ export class CreateSession {
       if (account) {
         // 병합된 계정의 로그인 수단은 대표 계정으로 옮겨지고, 탈퇴한 계정의 것은 지워진다. 남아 있으면 불변식이 깨진 것이다
         if (account.status === 'MERGED' || account.status === 'DELETED') throw new SessionError('FAILED_PRECONDITION', `계정 상태 ${account.status}에 로그인 수단이 남아 있다`);
-        return this.#open(tx, i, account.id, false, now, refresh);
+        return this.#open(tx, i, account.id, now, refresh, { isNew: false });
       }
       // 같은 검증 이메일의 활성 계정이 정확히 하나면 계정을 만들지 않고 연결을 제안한다(I-T29). 그 계정에 이 제공자가 이미 있으면 제안하지 않는다 [가정]
       if (propose && this.links && i.emailVerified === true && i.email) {
@@ -305,11 +313,8 @@ export class CreateSession {
           };
         }
       }
-      const accountId = uuidv7(this.clock);
-      await tx.createAccount({ id: accountId, email: i.email, emailVerified: i.emailVerified === true }, now);
-      await this.#emailRef(tx, accountId, i.email, now);
-      await tx.linkProvider(accountId, i.provider, i.providerUserId, now);
-      return this.#open(tx, i, accountId, true, now, refresh);
+      const accountId = await this.#createFanAccount(tx, i, now);
+      return this.#open(tx, i, accountId, now, refresh, { isNew: true });
     });
     if ('proposal' in r) {
       const proposalId = randomBytes(16).toString('base64url');
@@ -354,7 +359,7 @@ export class CreateSession {
       }
       // 새 수단을 이었으면 인증 요소가 바뀌었다: 이 로그인으로 만든 세션 말고 대상 계정의 세션을 모두 끝낸다(ASVS 7.4.3, BOT-044, ADR-0209 결정 5).
       // 어차피 모두 끝나므로 기기 한도로 따로 고르지 않고 한 번에 LOGIN_METHOD_CHANGED로 끝낸다(새 맥락 리뷰 낮음 3)
-      const opened = await this.#open(tx, i, account.id, false, now, refresh, linked !== null);
+      const opened = await this.#open(tx, i, account.id, now, refresh, { isNew: false, endAllOthers: linked !== null });
       // 연결 사건은 세션 쓰기와 세션 종료 사건 뒤, 트랜잭션의 마지막 쓰기로 적는다(I-T34, BOT-041)
       if (linked) await tx.recordLoginMethodChanged({ accountId: account.id, change: 'LINKED', provider: linked, occurredAt: now });
       return { ...opened, linked };
@@ -396,34 +401,39 @@ export class CreateSession {
     return { accountId: s.accountId, sessionId: s.id, idleExpiresAt: s.idleExpiresAt, absoluteExpiresAt: s.absoluteExpiresAt, newAccount: seen.newAccount, replayed: true, ended: [], endedReason: 'DEVICE_LIMIT' };
   }
 
+  /** 새 팬 계정과 연락처 가명을 쓰고 로그인 수단을 잇는다 */
+  async #createFanAccount(tx: SessionTx, i: CreateSessionInput, now: number): Promise<string> {
+    const accountId = uuidv7(this.clock);
+    await tx.createAccount({ id: accountId, email: i.email, emailVerified: i.emailVerified === true }, now);
+    await this.#emailRef(tx, accountId, i.email, now);
+    await tx.linkProvider(accountId, i.provider, i.providerUserId, now);
+    return accountId;
+  }
+
   /**
-   * 계정을 잠그고 기기·세션을 만든다(같은 트랜잭션). endAllOthers: 연결 제안으로 새 수단을 이은 로그인이라 그 계정의 다른 살아 있는 세션을 모두
-   * LOGIN_METHOD_CHANGED로 끝낸다(기기 한도 정리 대신). 세션 종료 사건은 이 함수의 마지막 쓰기다
+   * 잠근 뒤 그 (제공자, sub)의 계정을 다시 찾는다(BOT-030이 넘긴 것, BOT-042): 잠그기 전에 병합으로 다른 계정에 옮겨졌으면 그 계정으로 간다(흡수된 계정에 세션·기기를 만들지 않게).
+   * 해제·탈퇴로 사라졌으면 false다(부르는 쪽이 새 계정 길로 간다). 제공자 잠금을 잡고 있어 같은 제공자 계정의 다른 로그인과 겹치지 않는다
+   * 옮겨 간 계정의 상태(탈퇴 정리 중 등)는 처음 찾은 계정과 같게 다룬다(그 수단은 그 계정 것이라 새 계정을 만들면 수단을 빼앗는다, 새 맥락 리뷰 중간 4).
+   * 옮겨졌으면 잡은 계정을 쥔 채 옮겨 간 계정을 잠그지 않고 트랜잭션을 처음부터 다시 한다(#moveSafe, 교착을 막는다. BOT-042가 넘긴 것)
    */
-  async #open(tx: SessionTx, i: CreateSessionInput, found: string, isNew: boolean, now: number, refresh: { hash: Uint8Array }, endAllOthers = false, kind: 'fan' | 'staff' = 'fan'): Promise<Opened> {
+  async #stillUsable(tx: SessionTx, i: CreateSessionInput, accountId: string, kind: 'fan' | 'staff'): Promise<boolean> {
+    const again = kind === 'staff' ? await tx.findStaffAccountByProvider(i.provider, i.providerUserId) : await tx.findAccountByProvider(i.provider, i.providerUserId);
+    if (again && again.id !== accountId) throw new AccountMoved();
+    // 계정을 찾은 뒤 잠그기 전에 탈퇴가 끝났을 수 있다(새 맥락 리뷰 M1): 잠근 뒤 상태를 다시 본다. 탈퇴로 로그인 수단 연결도 지워졌으니
+    // 그 계정에 세션·기기를 만들지 않고 새 계정으로 간다(바로 재가입, identity §8)
+    const status = await tx.accountStatusOf(accountId);
+    return again !== null && status !== 'DELETED' && status !== 'MERGED';
+  }
+
+  /** 계정을 잠그고 기기·세션을 만든다(같은 트랜잭션). 세션 종료 사건은 이 함수의 마지막 쓰기다 */
+  async #open(tx: SessionTx, i: CreateSessionInput, found: string, now: number, refresh: { hash: Uint8Array }, { isNew, endAllOthers = false, kind = 'fan' }: OpenOptions): Promise<Opened> {
     let accountId = found;
     let newAccount = isNew;
     // 같은 계정의 로그인이 겹쳐도 기기 수는 한 번에 하나씩 센다(POL-019)
     await tx.lockAccount(accountId);
-    // 잠근 뒤 그 (제공자, sub)의 계정을 다시 찾는다(BOT-030이 넘긴 것, BOT-042): 잠그기 전에 병합으로 다른 계정에 옮겨졌으면 그 계정으로 간다(흡수된 계정에 세션·기기를 만들지 않게).
-    // 해제·탈퇴로 사라졌으면 아래 새 계정 길로 간다. 제공자 잠금을 잡고 있어 같은 제공자 계정의 다른 로그인과 겹치지 않는다
-    // 옮겨 간 계정의 상태(탈퇴 정리 중 등)는 처음 찾은 계정과 같게 다룬다(그 수단은 그 계정 것이라 새 계정을 만들면 수단을 빼앗는다, 새 맥락 리뷰 중간 4).
-    // 옮겨졌으면 잡은 계정을 쥰 채 옮겨 간 계정을 잠그지 않고 트랜잭션을 처음부터 다시 한다(#moveSafe, 교착을 막는다. BOT-042가 넘긴 것)
-    let gone = false;
-    if (!newAccount) {
-      const again = kind === 'staff' ? await tx.findStaffAccountByProvider(i.provider, i.providerUserId) : await tx.findAccountByProvider(i.provider, i.providerUserId);
-      if (!again) gone = true;
-      else if (again.id !== accountId) throw new AccountMoved();
-    }
-    // 계정을 찾은 뒤 잠그기 전에 탈퇴가 끝났을 수 있다(새 맥락 리뷰 M1): 잠근 뒤 상태를 다시 본다. 탈퇴로 로그인 수단 연결도 지워졌으니
-    // 그 계정에 세션·기기를 만들지 않고 새 계정으로 간다(바로 재가입, identity §8)
-    const nowStatus = newAccount ? 'ACTIVE' : await tx.accountStatusOf(accountId);
-    if (!newAccount && (gone || nowStatus === 'DELETED' || nowStatus === 'MERGED')) {
-      accountId = uuidv7(this.clock);
+    if (!newAccount && !(await this.#stillUsable(tx, i, accountId, kind))) {
+      accountId = await this.#createFanAccount(tx, i, now);
       newAccount = true;
-      await tx.createAccount({ id: accountId, email: i.email, emailVerified: i.emailVerified === true }, now);
-      await this.#emailRef(tx, accountId, i.email, now);
-      await tx.linkProvider(accountId, i.provider, i.providerUserId, now);
       await tx.lockAccount(accountId);
     }
     // 이 (제공자, sub)의 마지막 로그인 시각(SCR-040 '최근 로그인', BOT-041). 스태프는 전용 표에 적는다
@@ -434,7 +444,16 @@ export class CreateSession {
     const active = await tx.activeSessions(accountId, now);
     const endedReason = endAllOthers ? 'LOGIN_METHOD_CHANGED' : 'DEVICE_LIMIT';
     const ended = endAllOthers ? active.map((s) => s.sessionId) : sessionsOverDeviceLimit(active, deviceId);
+    const { sessionId, deviceLabel, idleExpiresAt, absoluteExpiresAt } = await this.#insertSession(tx, i, { accountId, deviceId, newAccount }, now, refresh);
+    // 기기 한도 정리(또는 로그인 수단 변경의 끝내기)는 세션 종료 사건(Outbox)을 적으므로 트랜잭션의 마지막 쓰기로 둔다(ADR-0116 결정 3)
+    if (ended.length) await tx.terminateSessions(ended, endedReason, now);
+    // 새 기기 로그인 알림(POL-019, ADR-0001의 보완 통제). 기기를 알 수 없으면 새 기기로 본다(identity §10). 가입한 로그인은 모두 처음이라 알리지 않는다
+    if (kind === 'fan' && !newAccount && (bound === null || bound.created)) await tx.recordNewDeviceLogin({ accountId, deviceLabel, occurredAt: now });
+    return { accountId, sessionId, idleExpiresAt, absoluteExpiresAt, newAccount, replayed: false, ended, endedReason };
+  }
 
+  /** 세션 행과 리프레시 토큰 해시, 멱등 키 기록을 쓴다 */
+  async #insertSession(tx: SessionTx, i: CreateSessionInput, owner: { accountId: string; deviceId: string | null; newAccount: boolean }, now: number, refresh: { hash: Uint8Array }): Promise<{ sessionId: string; deviceLabel: string | null; idleExpiresAt: number; absoluteExpiresAt: number }> {
     const sessionId = uuidv7(this.clock);
     const deviceLabel = deviceLabelOf(i.userAgent);
     const refreshFamily = uuidv7(this.clock);
@@ -442,8 +461,8 @@ export class CreateSession {
     const idleExpiresAt = now + SESSION_IDLE_MS;
     await tx.insertSession({
       id: sessionId,
-      accountId,
-      deviceId,
+      accountId: owner.accountId,
+      deviceId: owner.deviceId,
       refreshHash: refresh.hash,
       refreshFamily,
       absoluteExpiresAt,
@@ -453,12 +472,8 @@ export class CreateSession {
       deviceLabel,
     });
     await tx.recordRefreshHash({ hash: refresh.hash, sessionId, refreshFamily, issuedAt: now, expiresAt: absoluteExpiresAt });
-    await tx.saveCreateKey(i.idempotencyKey, { provider: i.provider, providerUserId: i.providerUserId, sessionId, newAccount }, now);
-    // 기기 한도 정리(또는 로그인 수단 변경의 끝내기)는 세션 종료 사건(Outbox)을 적으므로 트랜잭션의 마지막 쓰기로 둔다(ADR-0116 결정 3)
-    if (ended.length) await tx.terminateSessions(ended, endedReason, now);
-    // 새 기기 로그인 알림(POL-019, ADR-0001의 보완 통제). 기기를 알 수 없으면 새 기기로 본다(identity §10). 가입한 로그인은 모두 처음이라 알리지 않는다
-    if (kind === 'fan' && !newAccount && (bound === null || bound.created)) await tx.recordNewDeviceLogin({ accountId, deviceLabel, occurredAt: now });
-    return { accountId, sessionId, idleExpiresAt, absoluteExpiresAt, newAccount, replayed: false, ended, endedReason };
+    await tx.saveCreateKey(i.idempotencyKey, { provider: i.provider, providerUserId: i.providerUserId, sessionId, newAccount: owner.newAccount }, now);
+    return { sessionId, deviceLabel, idleExpiresAt, absoluteExpiresAt };
   }
 
   /**

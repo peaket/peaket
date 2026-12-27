@@ -10,7 +10,7 @@
 import type { Clock, MaintenanceTask } from '@peaket/platform';
 import type { SaleEligibilityCopy } from '../domain/eligibility-ports.js';
 import { MEMBER_CHUNK, UPLOAD_LOG_KEEP_MS } from '../domain/sale-eligibility.js';
-import type { MaintenanceList, SaleMaintenanceStore } from '../domain/sale-ports.js';
+import type { MaintenanceList, PendingDrop, SaleMaintenanceStore } from '../domain/sale-ports.js';
 import { SaleEligibilityMetrics } from './sale-eligibility-metrics.js';
 
 /** 사본 다시 넘기기를 부르는 간격 [가정](ADR-0265 결정 4, docs/data.md `eligv`) */
@@ -22,140 +22,175 @@ const LIST_BATCH = 100;
 type Log = { info?(o: object, msg?: string): void; warn(o: object, msg?: string): void };
 
 export function saleEligibilityMaintenanceTasks(store: SaleMaintenanceStore, copy: SaleEligibilityCopy, clock: Clock, logger?: Log, metrics: SaleEligibilityMetrics = new SaleEligibilityMetrics()): MaintenanceTask[] {
-  const warn = (o: object, msg: string) => {
-    try {
-      logger?.warn(o, msg);
-    } catch {
-      // 기록 실패는 정비를 바꾸지 않는다
+  const maintenance = new EligibilityMaintenance(store, copy, clock, logger, metrics);
+  return [
+    { name: 'sale-eligibility-purge', when: 'daily', run: (signal) => maintenance.purgeExpired(signal) },
+    { name: 'sale-eligibility-copy', when: 'daily', run: (signal) => maintenance.syncCopies(signal) },
+  ];
+}
+
+const dropKeyOf = (d: PendingDrop): string => `${d.productionId}:${d.listKey}:${d.copySeq}`;
+const copyKeyOf = (l: MaintenanceList): string => `${l.id}:${l.copySeq}`;
+
+class EligibilityMaintenance {
+  constructor(
+    private readonly store: SaleMaintenanceStore,
+    private readonly copy: SaleEligibilityCopy,
+    private readonly clock: Clock,
+    private readonly logger: Log | undefined,
+    private readonly metrics: SaleEligibilityMetrics,
+  ) {}
+
+  /** sale-eligibility-purge: 파기 시각이 지난 명단과 오래된 올리기 기록을 지운다 */
+  async purgeExpired(signal?: AbortSignal) {
+    let purged = 0;
+    let dropFailed = 0;
+    const uploadsDeleted = await this.store.deleteUploadsBefore(new Date(this.clock.now() - UPLOAD_LOG_KEEP_MS));
+    const skipped = new Set<string>();
+    for (;;) {
+      if (signal?.aborted) break;
+      const due = (await this.store.dueForPurge(this.#now(), LIST_BATCH + skipped.size)).filter((l) => !skipped.has(l.id));
+      if (due.length === 0) break;
+      for (const l of due) {
+        if (signal?.aborted) break;
+        const out = await this.store.purge(l, this.#now(), MEMBER_CHUNK, signal);
+        if (!out) {
+          // 그 사이 파기 시각이 늦춰졌다(다음 정비가 다시 본다)
+          skipped.add(l.id);
+          continue;
+        }
+        purged++;
+        // 사본을 쓰는 쪽이 없으면 지운 기록만 남긴다(사본 정비가 수를 센다)
+        if (this.copy.connected && !(await this.#dropOne({ productionId: l.productionId, listKey: l.key, copySeq: out.copySeq }, out.eventIds))) dropFailed++;
+      }
     }
-  };
-  const pendingCount = async () => {
-    const n = (await store.countPendingCopies(new Date(clock.now()))) + (await store.countPendingDrops());
-    metrics.pending(n);
-    return n;
-  };
-  /** 지운 기록 하나의 사본 지우기(성공하면 기록을 지운다). 실패하면 false */
-  const dropOne = async (d: { productionId: string; listKey: string; copySeq: number }, eventIds?: string[]): Promise<boolean> => {
-    try {
-      await copy.drop({ eventIds: eventIds ?? (await store.dropEventIds(d.productionId)), listKey: d.listKey, version: d.copySeq });
-      await store.dropDone(d);
-      metrics.copy('ok');
-      return true;
-    } catch (e) {
-      metrics.copy('failed');
-      warn({ event: 'sale_eligibility_copy_failed', op: 'drop', productionId: d.productionId, listKey: d.listKey, copySeq: d.copySeq, err: (e as Error).name }, '판매 자격 명단 사본 지우기를 넘기지 못했다(다음 정비가 다시 지운다)');
-      return false;
+    await this.#reportPending();
+    if (dropFailed > 0) throw new Error(`파기한 판매 자격 명단 ${purged}개 가운데 사본 지우기 ${dropFailed}개를 넘기지 못했다`);
+    return { purged, dropFailed, uploadsDeleted };
+  }
+
+  /** sale-eligibility-copy: 밀린 사본 지우기 → 밀린 사본 넣기 → 대기열에서 사라진 사본 다시 넣기 */
+  async syncCopies(signal?: AbortSignal) {
+    if (!this.copy.connected) {
+      // 대기열 Redis 주소가 없다: 50만 행 구성원을 읽지 않고 넘길 수만 지표로 낸다(리뷰 C1·D5)
+      const pending = await this.#reportPending();
+      this.#warn({ event: 'sale_eligibility_copy_unwired', pending }, '대기열 Redis 주소가 없어 판매 자격 명단 사본을 넘기지 않았다');
+      return { unwired: true, pending };
     }
-  };
-  /** 명단 하나를 대기열에 넣는다. 그 사이 판이 바뀌었으면 하지 않는다(새 판이 따로 넘어간다) */
-  const putOne = async (l: MaintenanceList): Promise<'ok' | 'failed' | 'changed'> => {
-    const data = await store.copyData(l);
-    if (!data) return 'changed';
-    try {
-      await copy.put({ productionId: l.productionId, eventIds: data.eventIds, listKey: l.key, version: l.copySeq, accountIds: data.accountIds, expiresAt: data.expiresAt });
-      await store.markCopied(l.id, l.copySeq);
-      metrics.copy('ok');
-      return 'ok';
-    } catch (e) {
-      metrics.copy('failed');
-      warn({ event: 'sale_eligibility_copy_failed', op: 'put', productionId: l.productionId, listKey: l.key, copySeq: l.copySeq, err: (e as Error).name }, '판매 자격 명단 사본을 다시 넘기지 못했다');
-      return 'failed';
+    const drops = await this.#retryDrops(signal);
+    const copies = await this.#retryCopies(signal);
+    const missing = await this.#restoreMissing(signal);
+    const failed = drops.failed + copies.failed + missing.failed;
+    await this.#reportPending();
+    if (failed > 0) throw new Error(`판매 자격 명단 사본 ${failed}개를 넘기지 못했다`);
+    return { copied: copies.copied, dropped: drops.dropped, restored: missing.restored };
+  }
+
+  /** 남은 지운 기록을 한 번씩 다시 넘긴다 */
+  async #retryDrops(signal?: AbortSignal): Promise<{ dropped: number; failed: number }> {
+    let dropped = 0;
+    let failed = 0;
+    const tried = new Set<string>();
+    for (;;) {
+      if (signal?.aborted) break;
+      const drops = (await this.store.pendingDrops(LIST_BATCH + tried.size)).filter((d) => !tried.has(dropKeyOf(d)));
+      if (drops.length === 0) break;
+      for (const d of drops) {
+        if (signal?.aborted) break;
+        tried.add(dropKeyOf(d));
+        if (await this.#dropOne(d)) dropped++;
+        else failed++;
+      }
     }
-  };
+    return { dropped, failed };
+  }
+
+  /** 넘긴 판이 뒤처진 명단을 한 번씩 다시 넘긴다 */
+  async #retryCopies(signal?: AbortSignal): Promise<{ copied: number; failed: number }> {
+    let copied = 0;
+    let failed = 0;
+    const tried = new Set<string>();
+    for (;;) {
+      if (signal?.aborted) break;
+      const pending = (await this.store.pendingCopies(this.#now(), LIST_BATCH + tried.size)).filter((l) => !tried.has(copyKeyOf(l)));
+      if (pending.length === 0) break;
+      for (const l of pending) {
+        if (signal?.aborted) break;
+        tried.add(copyKeyOf(l));
+        const result = await this.#putOne(l);
+        if (result === 'ok') copied++;
+        if (result === 'failed') failed++;
+      }
+    }
+    return { copied, failed };
+  }
+
   /** 넘긴 명단 가운데 대기열에 사본이 없는 것을 다시 넣는다 */
-  const restoreMissing = async (signal?: AbortSignal): Promise<{ restored: number; failed: number }> => {
+  async #restoreMissing(signal?: AbortSignal): Promise<{ restored: number; failed: number }> {
     let restored = 0;
     let failed = 0;
     let afterId: string | undefined;
     for (;;) {
-      const lists = await store.copiedLists(new Date(clock.now()), LIST_BATCH, afterId);
+      const lists = await this.store.copiedLists(this.#now(), LIST_BATCH, afterId);
       for (const l of lists) {
         if (signal?.aborted) return { restored, failed };
-        if (!(await copy.isMissing({ eventIds: await store.copyEventIds(l), listKey: l.key }))) continue;
-        warn({ event: 'sale_eligibility_copy_missing', productionId: l.productionId, listKey: l.key, copySeq: l.copySeq }, '대기열에 판매 자격 명단 사본이 없어 다시 넣는다');
-        const result = await putOne(l);
+        if (!(await this.copy.isMissing({ eventIds: await this.store.copyEventIds(l), listKey: l.key }))) continue;
+        this.#warn({ event: 'sale_eligibility_copy_missing', productionId: l.productionId, listKey: l.key, copySeq: l.copySeq }, '대기열에 판매 자격 명단 사본이 없어 다시 넣는다');
+        const result = await this.#putOne(l);
         if (result === 'ok') restored++;
         if (result === 'failed') failed++;
       }
       if (lists.length < LIST_BATCH) return { restored, failed };
       afterId = lists.at(-1)!.id;
     }
-  };
-  return [
-    {
-      name: 'sale-eligibility-purge',
-      when: 'daily',
-      run: async (signal) => {
-        let purged = 0;
-        let dropFailed = 0;
-        const uploadsDeleted = await store.deleteUploadsBefore(new Date(clock.now() - UPLOAD_LOG_KEEP_MS));
-        const skipped = new Set<string>();
-        for (;;) {
-          if (signal?.aborted) break;
-          const due = (await store.dueForPurge(new Date(clock.now()), LIST_BATCH + skipped.size)).filter((l) => !skipped.has(l.id));
-          if (due.length === 0) break;
-          for (const l of due) {
-            if (signal?.aborted) break;
-            const out = await store.purge(l, new Date(clock.now()), MEMBER_CHUNK, signal);
-            if (!out) {
-              // 그 사이 파기 시각이 늦춰졌다(다음 정비가 다시 본다)
-              skipped.add(l.id);
-              continue;
-            }
-            purged++;
-            // 사본을 쓰는 쪽이 없으면 지운 기록만 남긴다(사본 정비가 수를 센다)
-            if (copy.connected && !(await dropOne({ productionId: l.productionId, listKey: l.key, copySeq: out.copySeq }, out.eventIds))) dropFailed++;
-          }
-        }
-        await pendingCount();
-        if (dropFailed > 0) throw new Error(`파기한 판매 자격 명단 ${purged}개 가운데 사본 지우기 ${dropFailed}개를 넘기지 못했다`);
-        return { purged, dropFailed, uploadsDeleted };
-      },
-    },
-    {
-      name: 'sale-eligibility-copy',
-      when: 'daily',
-      run: async (signal) => {
-        if (!copy.connected) {
-          // 대기열 Redis 주소가 없다: 50만 행 구성원을 읽지 않고 넘길 수만 지표로 낸다(리뷰 C1·D5)
-          const pending = await pendingCount();
-          warn({ event: 'sale_eligibility_copy_unwired', pending }, '대기열 Redis 주소가 없어 판매 자격 명단 사본을 넘기지 않았다');
-          return { unwired: true, pending };
-        }
-        let copied = 0;
-        let dropped = 0;
-        let failed = 0;
-        const triedDrops = new Set<string>();
-        for (;;) {
-          if (signal?.aborted) break;
-          const drops = (await store.pendingDrops(LIST_BATCH + triedDrops.size)).filter((d) => !triedDrops.has(`${d.productionId}:${d.listKey}:${d.copySeq}`));
-          if (drops.length === 0) break;
-          for (const d of drops) {
-            if (signal?.aborted) break;
-            triedDrops.add(`${d.productionId}:${d.listKey}:${d.copySeq}`);
-            if (await dropOne(d)) dropped++;
-            else failed++;
-          }
-        }
-        const tried = new Set<string>();
-        for (;;) {
-          if (signal?.aborted) break;
-          const pending = (await store.pendingCopies(new Date(clock.now()), LIST_BATCH + tried.size)).filter((l) => !tried.has(`${l.id}:${l.copySeq}`));
-          if (pending.length === 0) break;
-          for (const l of pending) {
-            if (signal?.aborted) break;
-            tried.add(`${l.id}:${l.copySeq}`);
-            const result = await putOne(l);
-            if (result === 'ok') copied++;
-            if (result === 'failed') failed++;
-          }
-        }
-        const missing = await restoreMissing(signal);
-        failed += missing.failed;
-        await pendingCount();
-        if (failed > 0) throw new Error(`판매 자격 명단 사본 ${failed}개를 넘기지 못했다`);
-        return { copied, dropped, restored: missing.restored };
-      },
-    },
-  ];
+  }
+
+  /** 지운 기록 하나의 사본 지우기(성공하면 기록을 지운다). 실패하면 false */
+  async #dropOne(d: PendingDrop, eventIds?: string[]): Promise<boolean> {
+    try {
+      await this.copy.drop({ eventIds: eventIds ?? (await this.store.dropEventIds(d.productionId)), listKey: d.listKey, version: d.copySeq });
+      await this.store.dropDone(d);
+      this.metrics.copy('ok');
+      return true;
+    } catch (e) {
+      this.metrics.copy('failed');
+      this.#warn({ event: 'sale_eligibility_copy_failed', op: 'drop', productionId: d.productionId, listKey: d.listKey, copySeq: d.copySeq, err: (e as Error).name }, '판매 자격 명단 사본 지우기를 넘기지 못했다(다음 정비가 다시 지운다)');
+      return false;
+    }
+  }
+
+  /** 명단 하나를 대기열에 넣는다. 그 사이 판이 바뀌었으면 하지 않는다(새 판이 따로 넘어간다) */
+  async #putOne(l: MaintenanceList): Promise<'ok' | 'failed' | 'changed'> {
+    const data = await this.store.copyData(l);
+    if (!data) return 'changed';
+    try {
+      await this.copy.put({ productionId: l.productionId, eventIds: data.eventIds, listKey: l.key, version: l.copySeq, accountIds: data.accountIds, expiresAt: data.expiresAt });
+      await this.store.markCopied(l.id, l.copySeq);
+      this.metrics.copy('ok');
+      return 'ok';
+    } catch (e) {
+      this.metrics.copy('failed');
+      this.#warn({ event: 'sale_eligibility_copy_failed', op: 'put', productionId: l.productionId, listKey: l.key, copySeq: l.copySeq, err: (e as Error).name }, '판매 자격 명단 사본을 다시 넘기지 못했다');
+      return 'failed';
+    }
+  }
+
+  /** 넘기지 못한 명단과 다시 지울 기록의 수를 지표로 내고 돌려준다 */
+  async #reportPending(): Promise<number> {
+    const n = (await this.store.countPendingCopies(this.#now())) + (await this.store.countPendingDrops());
+    this.metrics.pending(n);
+    return n;
+  }
+
+  #warn(o: object, msg: string): void {
+    try {
+      this.logger?.warn(o, msg);
+    } catch {
+      // 기록 실패는 정비를 바꾸지 않는다
+    }
+  }
+
+  #now(): Date {
+    return new Date(this.clock.now());
+  }
 }

@@ -13,6 +13,7 @@ import {
   type Database,
   type DatabaseOptions,
   type HotRedis,
+  type LeaderLoopContext,
   type LeaseApi,
   type OutboxPublisher,
   type OutboxRelayProcess,
@@ -269,17 +270,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   const refundSignals = new PromRefundAccountSignals();
   // BAT-425 GAT-120: 결제사 서킷 읽기(payment-svc 내부 HTTP). 주소가 없으면 local·ci는 늘 거짓이고 그 밖은 시작 실패다
   const paymentHttpUrl = o.env?.PEAKET_PAYMENT_HTTP_URL;
-  const pgCircuits = paymentHttpUrl
-    ? new HttpPgCircuits({
-        client: createExternalHttpClient({ provider: 'payment-svc', baseUrl: paymentHttpUrl, timeoutCapMs: 3_000 }),
-        ...(o.env?.PEAKET_INTERNAL_TOKEN ? { internalToken: o.env.PEAKET_INTERNAL_TOKEN } : {}),
-        nowMs: () => clock.now(),
-        log: { warn: (obj: object, msg: string) => bound().logger.warn(obj, msg) },
-      })
-    : undefined;
-  if (!paymentHttpUrl && o.env?.PEAKET_ENV !== 'local' && o.env?.PEAKET_ENV !== 'ci' && o.env?.PEAKET_ENV !== 'demo') {
-    throw new Error('PEAKET_PAYMENT_HTTP_URL이 없다(회차 취소 서킷 읽기, 운영 필수)');
-  }
+  const pgCircuits = pgCircuitsOf(o.env, clock, (obj, msg) => bound().logger.warn(obj, msg));
   // F-07-8(ADR-0380 결정 2): 정산 다시 계산 알리기(payment-svc 내부 HTTP, 한도 3초 [가정]). 주소가 없으면 local·ci·test·demo만 '보내지 않음' 대역이고 그 밖은 시작 실패다
   const settlementRecalculation = paymentHttpUrl
     ? new HttpSettlementRecalculation(createExternalHttpClient({ provider: 'payment-svc', baseUrl: paymentHttpUrl, timeoutCapMs: 3_000 }), o.env?.PEAKET_INTERNAL_TOKEN)
@@ -289,15 +280,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   const eventRefundBuckets = new PgTokenBuckets({ ratePerSecond: eventRefundPgRate, burst: eventRefundPgRate, clock });
   // GAT-120 잔여(ADR-0404, R-T53): 대형·중형 온세일 윈도우에는 실행기 틱이 새 묶음을 미룬다(이미 시작한 묶음은 끝낸다, 최대 70분).
   // 일정은 core-svc 내부 경로(GET /internal/v1/events/onsale-opens)를 1분 [가정]마다 읽고, 못 읽으면 마지막 일정·SEV3다. 주소가 없으면(local·ci) 미루지 않는다
-  const onsaleCoreUrl = o.env?.PEAKET_CORE_HTTP_URL;
-  const eventRefundOnsaleCalendar = onsaleCoreUrl
-    ? new CachedOnsaleCalendar({
-        source: new HttpCoreOnsaleOpens({
-          client: createExternalHttpClient({ provider: 'core-svc', baseUrl: onsaleCoreUrl, timeoutCapMs: CORE_ONSALE_OPENS_TIMEOUT_MS, clock }),
-          ...(o.env?.PEAKET_INTERNAL_TOKEN ? { internalToken: o.env.PEAKET_INTERNAL_TOKEN } : {}),
-        }),
-      })
-    : undefined;
+  const eventRefundOnsaleCalendar = onsaleCalendarOf(o.env, clock);
   // F-07-8 I-06(R-T47 ③): 틱 끝의 배상 송금 결과 확정. payment-svc 배상 송금 gRPC(GetCompensationTransfer)가 있을 때만 만든다
   const compensationLookup = paymentCancelAddress ? new GrpcCompensationTransfer({ address: paymentCancelAddress }) : undefined;
   // 고객 취소 남용 표시 훑기(F-06-4 남은 몫, ADR-0422 결정 4, R-T13 ①): 리더 반복이 10분 [가정]마다 지난 고객 취소를 훑어 30일 50장을 넘은 결제자를
@@ -470,21 +453,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       // 보상 실행기는 프로세스 로거가 생긴 뒤(리더 반복 안)에 만든다. 발권 막기·결제 취소 클라이언트가 둘 다 있을 때만 돈다
       const compensationLoop =
         compensationFence && compensationPayment
-          ? new CompensationLoop({
-              runner: new CompensationRunner({
-                jobs: compensationJobs,
-                fence: new FenceCompensation({ store: compensationJobs, fence: compensationFence, clock: ctx.clock, log: new LoggerCompensationLog(ctx.logger), signals: compensationSignals }),
-                cancel: new CancelCompensation({ store: compensationJobs, payments: compensationPayment, clock: ctx.clock, log: new LoggerCompensationLog(ctx.logger), signals: compensationSignals }),
-                log: new LoggerCompensationLog(ctx.logger),
-                signals: compensationSignals,
-                clock: ctx.clock,
-                // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있을 때만 연다(로그 대역이 '연 것'으로 남지 않게)
-                ...(opsClient ? { failureNotice: new HttpCompensationFailureNotice(opsClient, o.env?.PEAKET_INTERNAL_TOKEN), failures: csCaseSignals } : {}),
-              }),
-              leader: ctx.leader,
-              logger: ctx.logger,
-              ...(o.compensationTickMs !== undefined ? { tickMs: o.compensationTickMs } : {}),
-            })
+          ? compensationLoopOf(o, ctx, { jobs: compensationJobs, fence: compensationFence, payments: compensationPayment, signals: compensationSignals, opsClient, failures: csCaseSignals })
           : undefined;
       const store = new RedisSeatStore(o.redis, ctx.logger, ctx.clock);
       // 다시 만들기의 DB 쪽(임대·판 번호·읽기)이자 판매를 연 기록(seat_rebuild 행). 기록이 있는 회차만 다시 만든다(리뷰 고침 M3)
@@ -502,31 +471,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       for (const m of startupWarnings.splice(0)) ctx.logger.warn({ event: 'purchase-ops-internal-token-missing' }, m);
       // 입장 기록 마감 환급 잇기(offline-gate §7.3 '환급 잇기'). core 주소가 없으면 local·ci에서 이 일을 켜지 않는다
       const coreHttpUrl = o.env?.PEAKET_CORE_HTTP_URL;
-      const entryCloseDue = coreHttpUrl
-        ? (() => {
-            const counter = new Counter({
-              name: 'purchase_entry_close_due_total',
-              help: '입장 기록 마감 환급 잇기 결과 수(result: moved·not_closed·unavailable, offline-gate §7.4)',
-              labelNames: ['result'],
-              registers: [ctx.registry],
-            });
-            for (const result of ['moved', 'not_closed', 'unavailable'] as const) counter.inc({ result }, 0);
-            return new EntryCloseDueLoop({
-              tick: new EntryCloseDueTick({
-                store: refundWrites,
-                closes: new HttpCoreEntryCloseTimes({
-                  client: createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttpUrl, timeoutCapMs: 2_000, clock: ctx.clock }),
-                  ...(o.env?.PEAKET_INTERNAL_TOKEN ? { internalToken: o.env.PEAKET_INTERNAL_TOKEN } : {}),
-                }),
-                nowMs: () => ctx.clock.now(),
-                metrics: { inc: ({ result }) => counter.inc({ result }) },
-              }),
-              leader: ctx.leader,
-              logger: ctx.logger,
-              ...(o.entryCloseDueEveryMs !== undefined ? { tickMs: o.entryCloseDueEveryMs } : {}),
-            });
-          })()
-        : undefined;
+      const entryCloseDue = coreHttpUrl ? entryCloseDueLoopOf(o, ctx, coreHttpUrl, refundWrites) : undefined;
       if (!entryCloseDue) ctx.logger.warn({ kind: 'entry-close-due-off' }, 'PEAKET_CORE_HTTP_URL이 없어 입장 기록 마감 환급 잇기를 켜지 않는다(GAT-180)');
       return [
         new SeatStreamRelay({
@@ -628,4 +573,94 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       return relay.stop();
     },
   };
+}
+
+type RelayEnv = PurchaseRelayOptions['env'];
+
+/**
+ * 결제사 서킷 읽기 클라이언트. 주소가 없으면 local·ci·demo만 undefined다
+ * @throws Error 그 밖의 환경에 PEAKET_PAYMENT_HTTP_URL이 없음
+ */
+function pgCircuitsOf(env: RelayEnv, clock: Clock, warn: (obj: object, msg: string) => void): HttpPgCircuits | undefined {
+  const paymentHttpUrl = env?.PEAKET_PAYMENT_HTTP_URL;
+  const pgCircuits = paymentHttpUrl
+    ? new HttpPgCircuits({
+        client: createExternalHttpClient({ provider: 'payment-svc', baseUrl: paymentHttpUrl, timeoutCapMs: 3_000 }),
+        ...(env?.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}),
+        nowMs: () => clock.now(),
+        log: { warn },
+      })
+    : undefined;
+  if (!paymentHttpUrl && env?.PEAKET_ENV !== 'local' && env?.PEAKET_ENV !== 'ci' && env?.PEAKET_ENV !== 'demo') {
+    throw new Error('PEAKET_PAYMENT_HTTP_URL이 없다(회차 취소 서킷 읽기, 운영 필수)');
+  }
+  return pgCircuits;
+}
+
+/** 온세일 일정 달력. core 주소가 없으면 undefined(미루지 않는다) */
+function onsaleCalendarOf(env: RelayEnv, clock: Clock): CachedOnsaleCalendar | undefined {
+  const onsaleCoreUrl = env?.PEAKET_CORE_HTTP_URL;
+  return onsaleCoreUrl
+    ? new CachedOnsaleCalendar({
+        source: new HttpCoreOnsaleOpens({
+          client: createExternalHttpClient({ provider: 'core-svc', baseUrl: onsaleCoreUrl, timeoutCapMs: CORE_ONSALE_OPENS_TIMEOUT_MS, clock }),
+          ...(env?.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}),
+        }),
+      })
+    : undefined;
+}
+
+/** 보상 세 걸음 반복(BAT-011). 프로세스 로거가 생긴 뒤 부른다 */
+function compensationLoopOf(
+  o: PurchaseRelayOptions,
+  ctx: LeaderLoopContext,
+  p: {
+    readonly jobs: DrizzleCompensation;
+    readonly fence: GrpcTicketFence;
+    readonly payments: GrpcPaymentCompensator;
+    readonly signals: PromCompensationSignals;
+    readonly opsClient: ReturnType<typeof createExternalHttpClient> | undefined;
+    readonly failures: PromCsCaseSignals;
+  },
+): CompensationLoop {
+  return new CompensationLoop({
+    runner: new CompensationRunner({
+      jobs: p.jobs,
+      fence: new FenceCompensation({ store: p.jobs, fence: p.fence, clock: ctx.clock, log: new LoggerCompensationLog(ctx.logger), signals: p.signals }),
+      cancel: new CancelCompensation({ store: p.jobs, payments: p.payments, clock: ctx.clock, log: new LoggerCompensationLog(ctx.logger), signals: p.signals }),
+      log: new LoggerCompensationLog(ctx.logger),
+      signals: p.signals,
+      clock: ctx.clock,
+      // 보상 실패 CS 건(PRF-175-FIX D14, ADR-0423 결정 9): ops-svc 주소가 있을 때만 연다(로그 대역이 '연 것'으로 남지 않게)
+      ...(p.opsClient ? { failureNotice: new HttpCompensationFailureNotice(p.opsClient, o.env?.PEAKET_INTERNAL_TOKEN), failures: p.failures } : {}),
+    }),
+    leader: ctx.leader,
+    logger: ctx.logger,
+    ...(o.compensationTickMs !== undefined ? { tickMs: o.compensationTickMs } : {}),
+  });
+}
+
+/** 입장 기록 마감 환급 잇기 반복(GAT-180)과 그 지표 */
+function entryCloseDueLoopOf(o: PurchaseRelayOptions, ctx: LeaderLoopContext, coreHttpUrl: string, store: DrizzleCancellationWrites): EntryCloseDueLoop {
+  const counter = new Counter({
+    name: 'purchase_entry_close_due_total',
+    help: '입장 기록 마감 환급 잇기 결과 수(result: moved·not_closed·unavailable, offline-gate §7.4)',
+    labelNames: ['result'],
+    registers: [ctx.registry],
+  });
+  for (const result of ['moved', 'not_closed', 'unavailable'] as const) counter.inc({ result }, 0);
+  return new EntryCloseDueLoop({
+    tick: new EntryCloseDueTick({
+      store,
+      closes: new HttpCoreEntryCloseTimes({
+        client: createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttpUrl, timeoutCapMs: 2_000, clock: ctx.clock }),
+        ...(o.env?.PEAKET_INTERNAL_TOKEN ? { internalToken: o.env.PEAKET_INTERNAL_TOKEN } : {}),
+      }),
+      nowMs: () => ctx.clock.now(),
+      metrics: { inc: ({ result }) => counter.inc({ result }) },
+    }),
+    leader: ctx.leader,
+    logger: ctx.logger,
+    ...(o.entryCloseDueEveryMs !== undefined ? { tickMs: o.entryCloseDueEveryMs } : {}),
+  });
 }

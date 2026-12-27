@@ -94,6 +94,9 @@ const reportLimited = (retryAfterSeconds: number) => new ProblemError({ type: 'r
 const eligibilityUnavailable = () => new ProblemError({ type: 'review-eligibility-unavailable', status: 503, title: '후기 자격을 잠시 확인할 수 없습니다', retryAfterSeconds: 5 });
 const hiddenByHold = () => new ProblemError({ type: 'review-hidden-by-notice', status: 409, title: '가린 후기는 고칠 수 없습니다' });
 const eventNotFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const noReports = () => new ProblemError({ type: 'review-no-reports', status: 409, title: '신고가 없는 후기는 이 조치를 할 수 없습니다' });
+const notTarget = () => new ProblemError({ type: 'review-not-moderation-target', status: 409, title: '법정 통보 경로로 처리해야 합니다' });
+const notHidden = () => new ProblemError({ type: 'review-not-hidden', status: 409, title: '가리지 않은 후기는 해제할 수 없습니다' });
 const invalidAccount = () => new ReviewProblem('review-invalid', 422, '계정 ID가 올바르지 않습니다');
 
 /** 살아 있는 후기(VISIBLE·HIDDEN)의 별점·지문. 파기한 행(DELETED)에서만 null이라 여기서 null이면 없는 후기로 본다(review_live_complete_check) */
@@ -101,6 +104,21 @@ const live = (r: ReviewRecord): { rating: number; contentFingerprint: string } =
   if (r.status === 'DELETED' || r.rating === null || r.contentFingerprint === null) throw notFound();
   return { rating: r.rating, contentFingerprint: r.contentFingerprint };
 };
+
+/** 이 조치로 다룰 수 있는 후기인지 본다. 법정 통보와 그에 딸린 같은 내용 가림은 신고 처리로 바꾸지 않는다 */
+function assertModerationTarget(action: ModerationInput['action'], activeReasons: ReadonlySet<TakedownRecord['reason']>, reportCount: number): void {
+  if ((action === 'NO_ACTION' || action === 'BLOCK') && reportCount === 0) throw noReports();
+  // 통보·같은 내용 가림은 다른 사유가 겹쳐 있어도 법정 철회 경로만 푼다(F-07-11, openapi createOpsReviewModeration 409)
+  if (activeReasons.has('NOTICE') || activeReasons.has('SAME_CONTENT')) throw notTarget();
+}
+
+/** 이미 적용된 것과 같은 조치인가 */
+function isRepeatedModeration(input: ModerationInput, r: ReviewRecord, reports: readonly ReportRecord[]): boolean {
+  if (input.action === 'NO_ACTION') return reports.length > 0 && reports.every((x) => x.status === 'RESOLVED' && x.outcome === 'NO_ACTION');
+  if (r.status !== 'HIDDEN') return false;
+  if (input.action === 'BLOCK') return r.notice === 'POLICY';
+  return input.action === 'TEMP_BLOCK' && r.notice === 'RIGHTS_TEMP' && r.noticeUntilMs === input.endsAtMs;
+}
 
 type EventInfo = Omit<ReviewEvent, 'rounds'> & { readonly rounds: ReadonlyMap<string, number> };
 
@@ -349,33 +367,17 @@ export class Reviews {
       if (!r || r.status === 'DELETED') throw notFound();
       const now = this.d.clock.now();
       const takedowns = await this.d.store.takedownsByReview(reviewId);
-      const active = takedowns.filter((t) => t.restoredAtMs === undefined);
-      const activeReasons = new Set(active.map((t) => t.reason));
+      const activeReasons = new Set(takedowns.filter((t) => t.restoredAtMs === undefined).map((t) => t.reason));
       const reports = await this.d.store.reportsByTarget(reviewId);
-      const noReports = () => new ProblemError({ type: 'review-no-reports', status: 409, title: '신고가 없는 후기는 이 조치를 할 수 없습니다' });
-      const notTarget = () => new ProblemError({ type: 'review-not-moderation-target', status: 409, title: '법정 통보 경로로 처리해야 합니다' });
-      const notHidden = () => new ProblemError({ type: 'review-not-hidden', status: 409, title: '가리지 않은 후기는 해제할 수 없습니다' });
 
-      if (input.action === 'RELEASE') {
-        if (r.status !== 'HIDDEN') {
-          // 같은 해제를 다시 보낸 경우(가린 적이 있고 이미 복원됨)만 200이다
-          if (takedowns.some((t) => t.restoredAtMs !== undefined)) return { applied: true };
-          throw notHidden();
-        }
-        const onlySame = activeReasons.has('SAME_CONTENT') && !activeReasons.has('NOTICE') && !activeReasons.has('FILMING_HOLD') && !activeReasons.has('RIGHTS_TEMP') && !activeReasons.has('POLICY');
-        // 통보·같은 내용 가림은 법정 철회 경로만 푼다(F-07-11, openapi 6024행 409)
-        if (onlySame || activeReasons.has('NOTICE')) throw notTarget();
-      } else if (input.action === 'NO_ACTION' || input.action === 'BLOCK') {
-        if (reports.length === 0) throw noReports();
-        if (activeReasons.has('NOTICE') || activeReasons.has('SAME_CONTENT')) throw notTarget();
-      } else if (input.action === 'TEMP_BLOCK') {
-        if (activeReasons.has('NOTICE') || activeReasons.has('SAME_CONTENT')) throw notTarget();
+      if (input.action === 'RELEASE' && r.status !== 'HIDDEN') {
+        // 같은 해제를 다시 보낸 경우(가린 적이 있고 이미 복원됨)만 200이다
+        if (takedowns.some((t) => t.restoredAtMs !== undefined)) return { applied: true };
+        throw notHidden();
       }
-
+      assertModerationTarget(input.action, activeReasons, reports.length);
       // 같은 조치를 다시 보내면 새 기록 없이 지금 상태를 돌려준다
-      if (input.action === 'NO_ACTION' && reports.length > 0 && reports.every((x) => x.status === 'RESOLVED' && x.outcome === 'NO_ACTION')) return { applied: true };
-      if (input.action === 'BLOCK' && r.status === 'HIDDEN' && r.notice === 'POLICY') return { applied: true };
-      if (input.action === 'TEMP_BLOCK' && r.status === 'HIDDEN' && r.notice === 'RIGHTS_TEMP' && r.noticeUntilMs === input.endsAtMs) return { applied: true };
+      if (isRepeatedModeration(input, r, reports)) return { applied: true };
 
       const effect = moderationEffect(input, now);
       await this.d.store.moderate(reviewId, {
@@ -625,11 +627,13 @@ export class Reviews {
       for (const r of list) {
         if (r.status !== 'READY') continue;
         const view = reviewImageView(r, origin);
-        if ((r.location ?? 'PUBLIC') === 'PUBLIC') views.push(view);
-        else if (forOps) {
-          const bytes = await this.#hidden(r.viewKey);
-          if (bytes) views.push({ ...view, url: reviewImageInline(bytes), thumbnailUrl: reviewImageInline((await this.#hidden(r.thumbKey)) ?? bytes) });
+        if ((r.location ?? 'PUBLIC') === 'PUBLIC') {
+          views.push(view);
+          continue;
         }
+        if (!forOps) continue;
+        const bytes = await this.#hidden(r.viewKey);
+        if (bytes) views.push({ ...view, url: reviewImageInline(bytes), thumbnailUrl: reviewImageInline((await this.#hidden(r.thumbKey)) ?? bytes) });
       }
       out.set(id, views);
     }

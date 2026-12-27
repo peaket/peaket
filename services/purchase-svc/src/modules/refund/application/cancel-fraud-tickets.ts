@@ -46,6 +46,23 @@ const SKIPPED_OF: Readonly<Record<Exclude<OperatorTicketResult, 'CANCELED'>, Fra
 
 const failed = (ticketId: string, failureCode: FraudFailureCode): FraudTicketResult => ({ ticketId, outcome: 'FAILED', failureCode });
 
+type StoredResults = ReadonlyMap<string, FraudTicketResult>;
+
+/** 저장된 결과가 티켓 단계가 끝난 뒤의 실패면 그 까닭 */
+function afterTicketFailureOf(stored: StoredResults, ticketId: string): FraudFailureCode | undefined {
+  const r = stored.get(ticketId);
+  return r?.outcome === 'FAILED' && r.failureCode !== undefined && FRAUD_AFTER_TICKET_FAILURES.has(r.failureCode) ? r.failureCode : undefined;
+}
+
+/** 이번 호출에서 처리할 표: 마감 전이면 결과가 없거나 실패한 표, 마감 뒤면 티켓 단계는 끝났고 나머지만 남은 표 */
+function todoOf(targets: readonly FraudCancelTarget[], stored: StoredResults, afterDeadline: boolean): FraudCancelTarget[] {
+  if (afterDeadline) return targets.filter((t) => afterTicketFailureOf(stored, t.ticketId) !== undefined);
+  return targets.filter((t) => {
+    const r = stored.get(t.ticketId);
+    return r === undefined || r.outcome === 'FAILED';
+  });
+}
+
 /** 차례를 지키며 동시 limit개로 나눠 부른다 */
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
@@ -106,53 +123,14 @@ export class CancelFraudTickets {
     // 판매 설정을 읽지 못한 다시 부르기는 마감 뒤로 본다(새 취소를 하지 않는 쪽)
     const afterDeadline = saleEndsAtMs === undefined || i.nowMs >= fraudCancelDeadlineMs(saleEndsAtMs);
     const fresh = new Map<string, FraudTicketResult>();
-    const afterTicketFailure = (ticketId: string): FraudFailureCode | undefined => {
-      const r = stored.get(ticketId);
-      return r?.outcome === 'FAILED' && r.failureCode !== undefined && FRAUD_AFTER_TICKET_FAILURES.has(r.failureCode) ? r.failureCode : undefined;
-    };
-    let todo: FraudCancelTarget[];
-    if (!afterDeadline) {
-      todo = i.targets.filter((t) => {
-        const r = stored.get(t.ticketId);
-        return r === undefined || r.outcome === 'FAILED';
-      });
-    } else {
-      todo = i.targets.filter((t) => afterTicketFailure(t.ticketId) !== undefined);
-      // 티켓 단계가 됐는지 모르는 표는 마감 뒤에 다시 하지 않는다. 결과가 없는 표는 INTERNAL로 남긴다
-      for (const t of i.targets) if (!stored.has(t.ticketId)) fresh.set(t.ticketId, failed(t.ticketId, 'INTERNAL'));
-    }
-
-    if (todo.length > 0) {
-      const views = new Map(first?.views ?? []);
-      const missing = todo.filter((t) => !views.has(t.ticketId));
-      const found = await mapLimit(missing, VIEW_LOOKUP_CONCURRENCY, (t) => this.o.orders.findByTicket(t.ticketId));
-      for (const view of found) if (view && view.eventId === i.eventId) views.set(view.ticketId, view);
-      const sendable = todo.filter((t) => {
-        if (views.has(t.ticketId)) return true;
-        fresh.set(t.ticketId, failed(t.ticketId, 'INTERNAL'));
-        return false;
-      });
-      if (sendable.length > 0) {
-        let outcomes: readonly OperatorTicketOutcome[] | undefined;
-        try {
-          outcomes = await this.o.tickets.operatorCancel({ approvalId: i.approvalId, fraudCaseId: i.fraudCaseId, eventId: i.eventId, targets: sendable, deadlineMs: i.deadlineMs });
-        } catch {
-          // 티켓 단계가 끝난 뒤의 실패였던 표는 그 까닭을 지킨다(마감 뒤에도 나머지를 마칠 수 있게)
-          for (const t of sendable) fresh.set(t.ticketId, failed(t.ticketId, afterTicketFailure(t.ticketId) ?? 'TICKET_UNAVAILABLE'));
-        }
-        if (outcomes) {
-          const byTicket = new Map(outcomes.map((x) => [x.ticketId, x]));
-          for (const t of sendable) {
-            const outcome = byTicket.get(t.ticketId);
-            fresh.set(t.ticketId, outcome ? await this.#afterTicket(i, outcome, views.get(t.ticketId)!) : failed(t.ticketId, 'INTERNAL'));
-          }
-        }
-      }
-    }
+    // 티켓 단계가 됐는지 모르는 표는 마감 뒤에 다시 하지 않는다. 결과가 없는 표는 INTERNAL로 남긴다
+    if (afterDeadline) for (const t of i.targets) if (!stored.has(t.ticketId)) fresh.set(t.ticketId, failed(t.ticketId, 'INTERNAL'));
+    const todo = todoOf(i.targets, stored, afterDeadline);
+    if (todo.length > 0) await this.#cancelTickets(i, todo, stored, first?.views, fresh);
 
     // FAILED끼리는 티켓 단계 뒤 까닭을 티켓 단계가 됐는지 모르는 까닭(TICKET_UNAVAILABLE·INTERNAL)으로 바꾸지 않는다(다시 보기 R2, 저장소 문장도 같은 조건)
     for (const [ticketId, r] of fresh) {
-      const kept = afterTicketFailure(ticketId);
+      const kept = afterTicketFailureOf(stored, ticketId);
       if (kept !== undefined && r.outcome === 'FAILED' && (r.failureCode === 'TICKET_UNAVAILABLE' || r.failureCode === 'INTERNAL')) fresh.set(ticketId, stored.get(ticketId)!);
     }
     if (fresh.size === 0) return i.targets.map((t) => stored.get(t.ticketId) ?? failed(t.ticketId, 'INTERNAL'));
@@ -164,6 +142,42 @@ export class CancelFraudTickets {
     );
     const saved = new Map((await this.o.store.results(i.approvalId)).map((r) => [r.ticketId, r]));
     return i.targets.map((t) => saved.get(t.ticketId) ?? fresh.get(t.ticketId) ?? stored.get(t.ticketId) ?? failed(t.ticketId, 'INTERNAL'));
+  }
+
+  /** 할 표의 주문을 읽어 ticket-svc에 한 번에 취소를 보내고, 표마다 나머지 단계를 마친 결과를 fresh에 적는다 */
+  async #cancelTickets(
+    i: CancelFraudTicketsInput,
+    todo: readonly FraudCancelTarget[],
+    stored: StoredResults,
+    known: ReadonlyMap<string, CancellationOrderView> | undefined,
+    fresh: Map<string, FraudTicketResult>,
+  ): Promise<void> {
+    const views = await this.#viewsOf(i.eventId, todo, known);
+    const sendable = todo.filter((t) => views.has(t.ticketId));
+    for (const t of todo) if (!views.has(t.ticketId)) fresh.set(t.ticketId, failed(t.ticketId, 'INTERNAL'));
+    if (sendable.length === 0) return;
+    let outcomes: readonly OperatorTicketOutcome[];
+    try {
+      outcomes = await this.o.tickets.operatorCancel({ approvalId: i.approvalId, fraudCaseId: i.fraudCaseId, eventId: i.eventId, targets: sendable, deadlineMs: i.deadlineMs });
+    } catch {
+      // 티켓 단계가 끝난 뒤의 실패였던 표는 그 까닭을 지킨다(마감 뒤에도 나머지를 마칠 수 있게)
+      for (const t of sendable) fresh.set(t.ticketId, failed(t.ticketId, afterTicketFailureOf(stored, t.ticketId) ?? 'TICKET_UNAVAILABLE'));
+      return;
+    }
+    const byTicket = new Map(outcomes.map((x) => [x.ticketId, x]));
+    for (const t of sendable) {
+      const outcome = byTicket.get(t.ticketId);
+      fresh.set(t.ticketId, outcome ? await this.#afterTicket(i, outcome, views.get(t.ticketId)!) : failed(t.ticketId, 'INTERNAL'));
+    }
+  }
+
+  /** 표의 주문: 이미 읽은 것(known)에 없는 표만 더 읽는다. 없는 표·다른 회차 표는 결과에 없다 */
+  async #viewsOf(eventId: string, todo: readonly FraudCancelTarget[], known: ReadonlyMap<string, CancellationOrderView> | undefined): Promise<Map<string, CancellationOrderView>> {
+    const views = new Map(known ?? []);
+    const missing = todo.filter((t) => !views.has(t.ticketId));
+    const found = await mapLimit(missing, VIEW_LOOKUP_CONCURRENCY, (t) => this.o.orders.findByTicket(t.ticketId));
+    for (const view of found) if (view && view.eventId === eventId) views.set(view.ticketId, view);
+    return views;
   }
 
   /** ticket-svc 답 하나의 나머지 단계: 건너뜀은 그대로, 취소한 표는 좌석 되돌리기 → 공제 없는 취소 행(REFUND_PENDING) */

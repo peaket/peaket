@@ -149,38 +149,36 @@ export class CompensationTransfers {
    * 조회 실패·여전히 REQUESTED는 그대로 둔다(pending). 같은 행을 두 바퀴·두 파드가 겹쳐 봐도 상태 쓰기는 조건부 갱신이라 하나, 미수금은 한 행이다
    */
   async refreshRequested(limit = COMPENSATION_REFRESH_LIMIT): Promise<{ paid: number; failed: number; pending: number }> {
-    let paid = 0;
-    let failed = 0;
-    let pending = 0;
+    const count = { PAID: 0, FAILED: 0, PENDING: 0, TAKEN: 0 };
     for (const row of await this.store.listRequested(limit)) {
       try {
-        const fact = await this.port.get(row.transferId);
-        if (fact === undefined || (fact.status !== 'PAID' && fact.status !== 'FAILED')) {
-          pending += 1;
-          continue;
-        }
-        if (fact.status === 'FAILED') {
-          if (await this.store.settleRequested(row.compensationId, { status: 'FAILED', ...(fact.failureReason ? { failureReason: fact.failureReason } : {}) })) failed += 1;
-          continue;
-        }
-        if (this.receivables === undefined || row.promoterId === UNKNOWN_PROMOTER) {
-          pending += 1;
-          continue;
-        }
-        const receivable = await this.receivables.recordCompensationAdvance({
-          compensationId: row.compensationId,
-          promoterId: row.promoterId,
-          ...(row.eventId === undefined ? {} : { eventId: row.eventId }),
-          amount: row.amount,
-        });
-        if (await this.store.settleRequested(row.compensationId, { status: 'PAID', receivableId: receivable.receivableId })) paid += 1;
+        count[await this.#refreshOne(row)] += 1;
       } catch (e) {
         // 한 송금의 실패가 다른 송금을 막지 않는다. 상태는 그대로이고 다음 바퀴가 다시 본다
-        pending += 1;
+        count.PENDING += 1;
         this.log?.refreshFailed?.({ transferId: row.transferId, reason: e instanceof Error ? e.name.slice(0, 60) : 'unknown' });
       }
     }
-    return { paid, failed, pending };
+    return { paid: count.PAID, failed: count.FAILED, pending: count.PENDING };
+  }
+
+  /** 송금 하나를 다시 보고 확정한다. TAKEN은 겹친 다른 바퀴가 먼저 확정해 이 바퀴가 쓰지 않은 것이다 */
+  async #refreshOne(row: RequestedCompensationTransfer): Promise<'PAID' | 'FAILED' | 'PENDING' | 'TAKEN'> {
+    const fact = await this.port.get(row.transferId);
+    if (fact === undefined || (fact.status !== 'PAID' && fact.status !== 'FAILED')) return 'PENDING';
+    if (fact.status === 'FAILED') {
+      const settled = await this.store.settleRequested(row.compensationId, { status: 'FAILED', ...(fact.failureReason ? { failureReason: fact.failureReason } : {}) });
+      return settled ? 'FAILED' : 'TAKEN';
+    }
+    if (this.receivables === undefined || row.promoterId === UNKNOWN_PROMOTER) return 'PENDING';
+    const receivable = await this.receivables.recordCompensationAdvance({
+      compensationId: row.compensationId,
+      promoterId: row.promoterId,
+      ...(row.eventId === undefined ? {} : { eventId: row.eventId }),
+      amount: row.amount,
+    });
+    const settled = await this.store.settleRequested(row.compensationId, { status: 'PAID', receivableId: receivable.receivableId });
+    return settled ? 'PAID' : 'TAKEN';
   }
 
   async request(input: CompensationTransferRequest): Promise<CompensationTransferRecord> {

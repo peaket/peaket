@@ -428,6 +428,11 @@ export class PaymentUnknownResolver {
       hold.held = true;
       return this.#circuitSkipped(job);
     }
+    return this.#settleAnswer(job, gateway, guard, answer);
+  }
+
+  /** 조회 답 하나를 행의 종류(늦은 입금 확인·입금 오류 확인·결과 모름)에 맞게 반영한다 */
+  async #settleAnswer(job: UnknownQueryJob, gateway: PaymentGatewayPort, guard: PgCallGuard, answer: QueryResult): Promise<UnknownRunOutcome> {
     // 조회의 429는 그 조회의 다음 시도만 늦추고 상한은 그대로다(지표로만 센다)
     if (answer.kind === 'UNKNOWN' && answer.throttled === true) guard.noteThrottled({ first: false });
     if (job.lateDepositCheck) return this.#lateDeposit(job, answer);

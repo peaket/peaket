@@ -2,7 +2,7 @@
 // docs/features/payment.md §4.1·§8, transfer-refund §7.2). 저장소·DB를 모른다.
 // 재전송은 사슬 끝의 닫힌 실패 행을 같은 사슬 첫 ID·시도로 되살리고(REFUND_RESEND), 원장 확인은 결제사가 이미 성공한
 // 취소를 사슬 끝과 항목에 한 번만 적는다(REFUND_CONFIRM). 결제사를 부르지 않는다.
-import { refundChains } from './merch-order.js';
+import { type RefundChain, refundChains } from './merch-order.js';
 import type { RefundRow } from './merch-ports.js';
 
 /** merch_refund_op.kind */
@@ -108,35 +108,48 @@ export type MerchRefundOpsVerdict =
   | { readonly eligible: true; readonly target: RefundRow; readonly chain: readonly [RefundRow, ...RefundRow[]]; readonly firstRefundId: string; readonly depth: number }
   | { readonly eligible: false; readonly code: string };
 
+/** 대상 환급 행 자체가 요청과 맞고 되살릴 수 있는 닫힌 실패인가. 아니면 거절 코드 */
+function targetProblem(target: RefundRow, q: MerchRefundOpsCheckQuery): string | undefined {
+  if (target.orderId.toLowerCase() !== q.orderId.toLowerCase()) return 'ORDER_MISMATCH';
+  if (target.amount !== q.amount) return 'AMOUNT_MISMATCH';
+  if (target.accountRequiredAtMs !== null && target.accountRequiredAtMs !== undefined) return 'ACCOUNT_REQUIRED';
+  const isClosedFailure = target.status === 'REJECTED' && (target.failReason === 'RETRY_EXHAUSTED' || target.failReason === 'PG_REJECTED');
+  return isClosedFailure ? undefined : 'REFUND_STATE';
+}
+
+/** 대상이 사슬 끝이고 사슬 첫 ID·시도가 요청과 맞으며 사슬에 끝났거나 진행 중인 행이 없는가. 아니면 거절 코드 */
+function chainProblem(chain: RefundChain, target: RefundRow, q: MerchRefundOpsCheckQuery): string | undefined {
+  if (chain[chain.length - 1]!.refundId !== target.refundId) return 'REFUND_CHAIN_CONFLICT';
+  if (chain[0].refundId.toLowerCase() !== q.cancellationId.toLowerCase()) return 'REFUND_CHAIN_CONFLICT';
+  if (q.action === 'REFUND_RESEND' && q.attempt !== chain.length - 1) return 'ATTEMPT_MISMATCH';
+  // 사슬에 이미 끝난(CANCELLED) 행이나 진행 중(REQUESTED·CANCEL_PENDING) 행이 있으면 되살리지 않는다
+  if (chain.some((r) => r.status === 'CANCELLED' || r.status === 'REQUESTED' || r.status === 'CANCEL_PENDING')) return 'REFUND_CHAIN_CONFLICT';
+  return undefined;
+}
+
+/** 대상의 항목을 다른 환급이 잡고 있지 않고, 원장 확인이면 항목 상태가 맞는가. 아니면 거절 코드 */
+function itemProblem(snapshot: MerchRefundOpsSnapshot, chains: readonly RefundChain[], firstRefundId: string, target: RefundRow, q: MerchRefundOpsCheckQuery): string | undefined {
+  const isTargetItem = (itemId: string) => target.itemIds.includes(itemId);
+  // 같은 항목을 만지는 다른 환급 사슬이 있으면 안 된다
+  if (chains.some((c) => c[0].refundId !== firstRefundId && c.some((r) => r.itemIds.some(isTargetItem)))) return 'REFUND_CHAIN_CONFLICT';
+  // 그 항목에 활성 자리(resolved_at 없음)가 있으면 다시 잡을 수 없다
+  if (snapshot.refundItems.some((ri) => ri.resolvedAtMs === null && isTargetItem(ri.itemId))) return 'REFUND_SLOT_CONFLICT';
+  if (q.action !== 'RECORD_PG_REFUND') return undefined;
+  const canRecord = target.itemIds.every((id) => {
+    const status = snapshot.itemStatuses.get(id);
+    return status === 'READY' || status === 'CANCELLED';
+  });
+  return canRecord ? undefined : 'REFUND_STATE';
+}
+
 /** 굿즈 환불 재전송·원장 확인 조건. 대상이 사슬 끝이고 사슬 첫 ID·순서·다른 사슬·활성 자리·항목 상태를 본다 */
 export function evaluateMerchRefundOp(snapshot: MerchRefundOpsSnapshot, q: MerchRefundOpsCheckQuery): MerchRefundOpsVerdict {
   const chains = refundChains(snapshot.refunds);
   const chain = chains.find((c) => c.some((r) => r.refundId === q.targetId));
   const target = chain?.find((r) => r.refundId === q.targetId);
   if (!chain || !target) return { eligible: false, code: 'REFUND_NOT_FOUND' };
-  if (target.orderId.toLowerCase() !== q.orderId.toLowerCase()) return { eligible: false, code: 'ORDER_MISMATCH' };
-  if (target.amount !== q.amount) return { eligible: false, code: 'AMOUNT_MISMATCH' };
-  if (target.accountRequiredAtMs !== null && target.accountRequiredAtMs !== undefined) return { eligible: false, code: 'ACCOUNT_REQUIRED' };
-  if (target.status !== 'REJECTED') return { eligible: false, code: 'REFUND_STATE' };
-  if (target.failReason !== 'RETRY_EXHAUSTED' && target.failReason !== 'PG_REJECTED') return { eligible: false, code: 'REFUND_STATE' };
-  const tip = chain[chain.length - 1]!;
-  if (tip.refundId !== target.refundId) return { eligible: false, code: 'REFUND_CHAIN_CONFLICT' };
   const firstRefundId = chain[0].refundId;
-  if (firstRefundId.toLowerCase() !== q.cancellationId.toLowerCase()) return { eligible: false, code: 'REFUND_CHAIN_CONFLICT' };
-  const depth = chain.length - 1;
-  if (q.action === 'REFUND_RESEND' && q.attempt !== depth) return { eligible: false, code: 'ATTEMPT_MISMATCH' };
-  // 사슬에 이미 끝난(CANCELLED) 행이나 진행 중(REQUESTED·CANCEL_PENDING) 행이 있으면 되살리지 않는다
-  if (chain.some((r) => r.status === 'CANCELLED' || r.status === 'REQUESTED' || r.status === 'CANCEL_PENDING')) return { eligible: false, code: 'REFUND_CHAIN_CONFLICT' };
-  // 같은 항목을 만지는 다른 환급 사슬이 있으면 안 된다
-  const other = chains.find((c) => c[0].refundId !== firstRefundId && c.some((r) => r.itemIds.some((id) => target.itemIds.includes(id))));
-  if (other) return { eligible: false, code: 'REFUND_CHAIN_CONFLICT' };
-  // 그 항목에 활성 자리(resolved_at 없음)가 있으면 다시 잡을 수 없다
-  if (snapshot.refundItems.some((ri) => ri.resolvedAtMs === null && target.itemIds.includes(ri.itemId))) return { eligible: false, code: 'REFUND_SLOT_CONFLICT' };
-  if (q.action === 'RECORD_PG_REFUND') {
-    for (const id of target.itemIds) {
-      const status = snapshot.itemStatuses.get(id);
-      if (status !== 'READY' && status !== 'CANCELLED') return { eligible: false, code: 'REFUND_STATE' };
-    }
-  }
-  return { eligible: true, target, chain, firstRefundId, depth };
+  const code = targetProblem(target, q) ?? chainProblem(chain, target, q) ?? itemProblem(snapshot, chains, firstRefundId, target, q);
+  if (code !== undefined) return { eligible: false, code };
+  return { eligible: true, target, chain, firstRefundId, depth: chain.length - 1 };
 }

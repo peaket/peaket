@@ -12,6 +12,16 @@ export interface MemoryRb35State extends Rb35State {
   recommits?: { at: number; prev: number; round: number; reason: string; signed?: unknown }[];
 }
 
+/** 다시 공시를 받을 수 없는 까닭. 받을 수 있으면 null */
+function recommitRefusalOf(s: MemoryRb35State, a: Rb35Apply, now: number): Rb35ApplyResult | null {
+  if (s.emergency) return 'already_emergency';
+  if (a.newRoundTimeMs! - now < a.minLeadMs!) return 'too_late';
+  if ((s.atMs ?? 0) + a.minDelayMs! > a.newRoundTimeMs!) return 'too_late';
+  if (a.expect.stop === null && a.currentRoundTimeMs! - now < a.publicMarginMs!) return 'round_public';
+  if (a.scheduledRound !== undefined && s.recommits && a.expect.round >= a.scheduledRound) return 'already_recommitted';
+  return null;
+}
+
 export class MemoryRb35Store implements Rb35Store {
   readonly #groups = new Map<string, MemoryRb35State>();
   readonly #schedules = new Map<string, BatchSchedule>();
@@ -69,22 +79,22 @@ export class MemoryRb35Store implements Rb35Store {
     if (write) this.#results.set(`${a.eventId}|${a.commandId}`, write);
     return result;
   }
+  #refuse(a: Rb35Apply, reason: Rb35ApplyResult): Rb35ApplyResult {
+    return this.#finish(a, reason, `rejected:${reason}`);
+  }
   async apply(a: Rb35Apply): Promise<Rb35ApplyResult> {
     if (this.#done.has(`${a.eventId}|${a.commandId}`)) return this.#finish(a, 'replay', null);
     const s = this.#groups.get(this.#key(a.eventId, a.group));
-    if (!s) return this.#finish(a, 'stale_state', 'rejected:stale_state');
-    if (s.published) return this.#finish(a, 'published', 'rejected:published');
-    if (a.kind !== 'wait' && s.beacon) return this.#finish(a, 'beacon_recorded', 'rejected:beacon_recorded');
-    if (s.stop !== a.expect.stop || s.commit !== a.expect.commit || s.round !== a.expect.round) return this.#finish(a, 'stale_state', 'rejected:stale_state');
+    if (!s) return this.#refuse(a, 'stale_state');
+    if (s.published) return this.#refuse(a, 'published');
+    if (a.kind !== 'wait' && s.beacon) return this.#refuse(a, 'beacon_recorded');
+    if (s.stop !== a.expect.stop || s.commit !== a.expect.commit || s.round !== a.expect.round) return this.#refuse(a, 'stale_state');
     const now = this.clock.now();
     if (a.kind === 'wait') s.waitUntilMs = now + a.extendMs!;
     if (a.kind === 'emergency') s.emergency = { at: now, stop: a.stopReason!, reason: a.reason, signed: JSON.parse(a.signedJson) as unknown };
     if (a.kind === 'recommit') {
-      if (s.emergency) return this.#finish(a, 'already_emergency', 'rejected:already_emergency');
-      if (a.newRoundTimeMs! - now < a.minLeadMs!) return this.#finish(a, 'too_late', 'rejected:too_late');
-      if ((s.atMs ?? 0) + a.minDelayMs! > a.newRoundTimeMs!) return this.#finish(a, 'too_late', 'rejected:too_late');
-      if (a.expect.stop === null && a.currentRoundTimeMs! - now < a.publicMarginMs!) return this.#finish(a, 'round_public', 'rejected:round_public');
-      if (a.scheduledRound !== undefined && s.recommits && a.expect.round >= a.scheduledRound) return this.#finish(a, 'already_recommitted', 'rejected:already_recommitted');
+      const refusal = recommitRefusalOf(s, a, now);
+      if (refusal) return this.#refuse(a, refusal);
       s.recommits = [...(s.recommits ?? []), { at: now, prev: a.expect.round, round: a.newRound!, reason: a.reason, signed: JSON.parse(a.signedJson) as unknown }];
       s.round = a.newRound!;
       delete s.waitUntilMs;

@@ -41,53 +41,58 @@ export class HoldPauseView {
       answer = { status: 'FAILED' } as const;
     }
     const now = this.clock.now();
-    const out = new Map<string, EventPauseState>();
-    if (answer.status === 'OK') {
-      this.onRead?.('ok');
-      this.#answered = true;
-      this.#failingSince = undefined;
-      const paused = new Map(answer.pauses.map((p) => [p.eventId, p.pausedSinceMs]));
-      for (const id of eventIds) {
+    if (answer.status !== 'OK') return this.#onFailure(eventIds, now);
+    this.onRead?.('ok');
+    this.#answered = true;
+    this.#failingSince = undefined;
+    const paused = new Map(answer.pauses.map((p) => [p.eventId, p.pausedSinceMs]));
+    return new Map(
+      eventIds.map((id) => {
         const since = paused.get(id);
-        if (since !== undefined) {
-          this.#openStreak.set(id, 0);
-          this.#firstOpenAt.delete(id);
-          if (since === 0 && !this.#firstSeen.has(id)) this.#firstSeen.set(id, now);
-          const at = since === 0 ? this.#firstSeen.get(id)! : since;
-          this.#paused.set(id, at);
-          out.set(id, { kind: 'PAUSED', sinceMs: at });
-          continue;
-        }
-        this.#firstSeen.delete(id);
-        const streak = (this.#openStreak.get(id) ?? 0) + 1;
-        this.#openStreak.set(id, streak);
-        if (!this.#firstOpenAt.has(id)) this.#firstOpenAt.set(id, now);
-        if (streak >= 2 && now - this.#firstOpenAt.get(id)! >= PAUSE_OPEN_MIN_MS) {
-          this.#paused.delete(id);
-          out.set(id, { kind: 'OPEN' });
-        } else {
-          const last = this.#paused.get(id);
-          out.set(id, last !== undefined ? { kind: 'PAUSED', sinceMs: last } : { kind: 'UNSETTLED' });
-        }
-      }
-      return out;
-    }
-    // 조회 실패가 끼면 연속 열림을 처음부터 다시 센다(L6)
+        return [id, since !== undefined ? this.#onPaused(id, since, now) : this.#onOpen(id, now)];
+      }),
+    );
+  }
+
+  /** 정지 답: 연속 열림을 지우고 정지로 적는다. 시작 시각을 모르면(0) 처음 본 시각을 쓴다 */
+  #onPaused(id: string, since: number, now: number): EventPauseState {
+    this.#openStreak.set(id, 0);
+    this.#firstOpenAt.delete(id);
+    if (since === 0 && !this.#firstSeen.has(id)) this.#firstSeen.set(id, now);
+    const at = since === 0 ? this.#firstSeen.get(id)! : since;
+    this.#paused.set(id, at);
+    return { kind: 'PAUSED', sinceMs: at };
+  }
+
+  /** 열림 답: 연속 두 번이고 첫 열림에서 PAUSE_OPEN_MIN_MS가 지났을 때만 열림이다 */
+  #onOpen(id: string, now: number): EventPauseState {
+    this.#firstSeen.delete(id);
+    const streak = (this.#openStreak.get(id) ?? 0) + 1;
+    this.#openStreak.set(id, streak);
+    if (!this.#firstOpenAt.has(id)) this.#firstOpenAt.set(id, now);
+    const settled = streak >= 2 && now - this.#firstOpenAt.get(id)! >= PAUSE_OPEN_MIN_MS;
+    if (!settled) return this.#lastKnown(id);
+    this.#paused.delete(id);
+    return { kind: 'OPEN' };
+  }
+
+  /** 조회 실패: PAUSE_ANSWER_STALE_MS까지는 마지막 정지를 지키고, 그 뒤에는 열림으로 본다 */
+  #onFailure(eventIds: readonly string[], now: number): Map<string, EventPauseState> {
     // 답을 한 번도 못 받았으면 뜬 시각부터 잰다
     this.#failingSince ??= this.#answered ? now : this.#startedAt;
     const stale = now - this.#failingSince > PAUSE_ANSWER_STALE_MS;
     this.onRead?.(stale ? 'stale' : 'failed');
+    // 조회 실패가 끼면 연속 열림을 처음부터 다시 센다(L6)
     this.#openStreak.clear();
     this.#firstOpenAt.clear();
-    for (const id of eventIds) {
-      if (stale) {
-        this.#paused.delete(id);
-        out.set(id, { kind: 'OPEN' });
-      } else {
-        const last = this.#paused.get(id);
-        out.set(id, last !== undefined ? { kind: 'PAUSED', sinceMs: last } : { kind: 'UNSETTLED' });
-      }
-    }
-    return out;
+    if (!stale) return new Map(eventIds.map((id) => [id, this.#lastKnown(id)]));
+    for (const id of eventIds) this.#paused.delete(id);
+    return new Map(eventIds.map((id) => [id, { kind: 'OPEN' }]));
+  }
+
+  /** 마지막으로 안 상태: 정지였으면 그 정지, 아니면 아직 모른다 */
+  #lastKnown(id: string): EventPauseState {
+    const last = this.#paused.get(id);
+    return last !== undefined ? { kind: 'PAUSED', sinceMs: last } : { kind: 'UNSETTLED' };
   }
 }

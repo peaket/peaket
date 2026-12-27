@@ -3,7 +3,7 @@
 // 순수 함수다. 시계·난수를 직접 쓰지 않고 받은 nowMs만 쓴다. 입력을 바꾸지 않는다.
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudCaseStatus, FraudClusterMemberRecord, InvestigationProblem } from './investigation.js';
 import { undeliveredAppealNotices } from './appeal-notice.js';
-import { problem } from './investigation.js';
+import { activeMembers, nextSeqOf, problem } from './investigation.js';
 
 export type FraudAction = 'CANCEL_TICKETS' | 'RESTRICT' | 'LIFT_RESTRICTION';
 export type FraudApprovalStatus = 'PENDING_APPROVAL' | 'EXECUTING' | 'DONE' | 'FAILED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED';
@@ -54,17 +54,11 @@ const cloneCase = (c: FraudCaseRecord): FraudCaseRecord => ({
   members: c.members.map(cloneMember),
   events: c.events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null })),
 });
-const active = (c: FraudCaseRecord): FraudClusterMemberRecord[] => c.members.filter((m) => m.removedAtMs === null);
-const nextSeq = (c: FraudCaseRecord): number => (c.events.at(-1)?.seq ?? 0) + 1;
 const assertTime = (name: string, v: number): void => {
   if (!Number.isFinite(v)) throw problem('invalid-time', 400, `${name}이 유한한 밀리초가 아닙니다`);
 };
 
-/**
- * 조치 요청(표 취소·이용 제한·제한 풀기)이 지금 사건 상태에서 가능한지 확인하고,
- * 다음 사건 상태·요청 만료 시각·취소 대상 표를 계산한다. 취소 대상 표가 비면 던진다.
- */
-export function actionRequestDecision(o: {
+interface ActionRequest {
   readonly case: FraudCaseRecord;
   readonly nowMs: number;
   readonly action: FraudAction;
@@ -75,70 +69,84 @@ export function actionRequestDecision(o: {
   readonly priorActionDone: boolean;
   readonly tickets: readonly FraudTicketRef[];
   readonly restrictedAccountIds?: readonly string[];
-}): { nextStatus: FraudCaseStatus; expiresAtMs: number; restrictionEndsAtMs: number | null; targets: FraudCancelTarget[] } {
+}
+
+/** 이용 제한 끝(주지 않으면 1년 뒤). 표 취소는 제한이 없어 취소 마감만 보고 null이다 */
+function requestedRestrictionEnd(o: ActionRequest): number | null {
+  if (o.action === 'CANCEL_TICKETS') {
+    if (o.nowMs >= o.case.cancelDeadlineAtMs) throw problem('cancel-deadline-passed', 409, '취소 마감이 지났습니다');
+    return null;
+  }
+  const end = o.restrictionEndsAtMs ?? o.nowMs + RESTRICTION_MAX_MS;
+  if (end <= o.nowMs || end > o.nowMs + RESTRICTION_MAX_MS) throw problem('restriction-too-long', 422, '이용 제한 끝이 1년을 넘습니다');
+  return end;
+}
+
+function assertAppealSettled(m: FraudClusterMemberRecord): void {
+  if (m.appealResult === 'SUBMITTED') throw problem('appeal-pending', 409, '판단 전 소명이 있습니다');
+  if (m.appealResult === 'NOT_REQUESTED') throw problem('fraud-case-state', 409, '소명을 요청하지 않은 계정입니다');
+  if (m.appealResult !== 'REJECTED' && m.appealResult !== 'EXPIRED' && m.appealResult !== 'PENDING') {
+    throw problem('appeal-target-invalid', 422, '소명을 요청하지 않은 계정입니다');
+  }
+}
+
+/** 지금 사건 상태가 이 조치를 받을 수 있는지 보고, 요청한 뒤의 사건 상태를 준다 */
+function statusAfterRequest(o: ActionRequest, members: readonly FraudClusterMemberRecord[]): FraudCaseStatus {
+  switch (o.case.status) {
+    case 'APPEAL_PENDING':
+      if (o.case.appealDueAtMs === null || o.nowMs < o.case.appealDueAtMs) throw problem('appeal-due-not-passed', 409, '소명 기한이 지나지 않았습니다');
+      if (o.action === 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이 상태에서는 이용 제한 풀기를 요청할 수 없습니다');
+      for (const m of members) assertAppealSettled(m);
+      return 'DECISION_PENDING';
+    case 'INVESTIGATING':
+      if (o.case.approvalId === null) throw problem('fraud-case-state', 409, '소명 요청 이력이 없습니다');
+      if (o.action === 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이 상태에서는 이용 제한 풀기를 요청할 수 없습니다');
+      if (members.some((m) => m.appealResult !== 'REJECTED' && m.appealResult !== 'EXPIRED')) throw problem('appeal-target-invalid', 422, '소명을 요청하지 않은 계정입니다');
+      return 'DECISION_PENDING';
+    case 'ACTIONED':
+      if (o.action !== 'RESTRICT') throw problem('fraud-case-state', 409, '조치가 끝난 사건에서는 이용 제한만 요청할 수 있습니다');
+      if (activeMembers(o.case).some((m) => m.objectionResult === 'SUBMITTED')) throw problem('fraud-case-state', 409, '결정되지 않은 이의가 있습니다');
+      return 'DECISION_PENDING';
+    case 'OBJECTED': {
+      if (o.action !== 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이의 접수 상태에서는 이용 제한 풀기만 됩니다');
+      const restricted = new Set(o.restrictedAccountIds ?? []);
+      if (members.some((m) => m.objectionResult !== 'ACCEPTED' || !restricted.has(m.accountId))) throw problem('fraud-case-state', 409, '이의 인정과 진행 중인 이용 제한이 필요합니다');
+      return 'OBJECTED';
+    }
+    default:
+      throw problem('fraud-case-state', 409, '조치를 요청할 수 없는 사건 상태입니다');
+  }
+}
+
+/** 취소할 표: 표를 골랐으면 고른 표 그대로, 아니면 결제자가 그대로 가진 표. 표 취소가 아니면 비어 있다 */
+function cancelTargetsOf(o: ActionRequest): FraudCancelTarget[] {
+  const explicit = o.ticketIds === undefined ? undefined : new Set(o.ticketIds);
+  if (explicit !== undefined && explicit.size === 0) throw problem('action-target-invalid', 422, '취소할 표 목록이 비었습니다');
+  if (o.action !== 'CANCEL_TICKETS') return [];
+  const paid = o.tickets.filter((t) => o.accountIds.includes(t.payerAccountId));
+  const chosen = explicit === undefined ? paid.filter((t) => t.holderAccountId === t.payerAccountId) : paid.filter((t) => explicit.has(t.ticketId));
+  if (chosen.length === 0) throw problem('action-target-invalid', 422, '취소할 표가 없습니다');
+  // chosen은 고른 표 안에서만 나오므로, 서로 다른 표 수가 같으면 고른 표를 모두 찾은 것이다
+  if (explicit !== undefined && new Set(chosen.map((t) => t.ticketId)).size !== explicit.size) {
+    throw problem('action-target-invalid', 422, '취소 대상 표가 회차·결제자와 맞지 않습니다');
+  }
+  return chosen.map((t) => ({ ticketId: t.ticketId, expectedHolderAccountId: t.holderAccountId }));
+}
+
+/**
+ * 조치 요청(표 취소·이용 제한·제한 풀기)이 지금 사건 상태에서 가능한지 확인하고,
+ * 다음 사건 상태·요청 만료 시각·취소 대상 표를 계산한다. 취소 대상 표가 비면 던진다.
+ */
+export function actionRequestDecision(o: ActionRequest): { nextStatus: FraudCaseStatus; expiresAtMs: number; restrictionEndsAtMs: number | null; targets: FraudCancelTarget[] } {
   assertTime('지금', o.nowMs);
   if (o.openApproval) throw problem('approval-already-open', 409, '열린 조치 승인 업무가 있습니다');
   if (o.accountIds.length === 0) throw problem('action-target-invalid', 422, '대상 계정이 없습니다');
-  const members = active(o.case).filter((m) => o.accountIds.includes(m.accountId));
+  const members = activeMembers(o.case).filter((m) => o.accountIds.includes(m.accountId));
   if (members.length !== new Set(o.accountIds).size) throw problem('action-target-invalid', 422, '사건에 없는 계정이 있습니다');
-  const now = o.nowMs;
-  let nextStatus: FraudCaseStatus = o.case.status;
-  let restrictionEndsAtMs: number | null = null;
-  if (o.action === 'CANCEL_TICKETS') {
-    if (now >= o.case.cancelDeadlineAtMs) throw problem('cancel-deadline-passed', 409, '취소 마감이 지났습니다');
-  } else {
-    const end = o.restrictionEndsAtMs ?? now + RESTRICTION_MAX_MS;
-    if (end <= now || end > now + RESTRICTION_MAX_MS) throw problem('restriction-too-long', 422, '이용 제한 끝이 1년을 넘습니다');
-    restrictionEndsAtMs = end;
-  }
-  if (o.case.status === 'APPEAL_PENDING') {
-    if (o.case.appealDueAtMs === null || now < o.case.appealDueAtMs) throw problem('appeal-due-not-passed', 409, '소명 기한이 지나지 않았습니다');
-    if (o.action === 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이 상태에서는 이용 제한 풀기를 요청할 수 없습니다');
-    for (const m of members) {
-      if (m.appealResult === 'SUBMITTED') throw problem('appeal-pending', 409, '판단 전 소명이 있습니다');
-      if (m.appealResult === 'NOT_REQUESTED') throw problem('fraud-case-state', 409, '소명을 요청하지 않은 계정입니다');
-      if (m.appealResult !== 'REJECTED' && m.appealResult !== 'EXPIRED' && m.appealResult !== 'PENDING') {
-        throw problem('appeal-target-invalid', 422, '소명을 요청하지 않은 계정입니다');
-      }
-    }
-    nextStatus = 'DECISION_PENDING';
-  } else if (o.case.status === 'INVESTIGATING') {
-    if (o.case.approvalId === null) throw problem('fraud-case-state', 409, '소명 요청 이력이 없습니다');
-    if (o.action === 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이 상태에서는 이용 제한 풀기를 요청할 수 없습니다');
-    for (const m of members) {
-      if (m.appealResult !== 'REJECTED' && m.appealResult !== 'EXPIRED') throw problem('appeal-target-invalid', 422, '소명을 요청하지 않은 계정입니다');
-    }
-    nextStatus = 'DECISION_PENDING';
-  } else if (o.case.status === 'ACTIONED') {
-    if (o.action !== 'RESTRICT') throw problem('fraud-case-state', 409, '조치가 끝난 사건에서는 이용 제한만 요청할 수 있습니다');
-    if (active(o.case).some((m) => m.objectionResult === 'SUBMITTED')) throw problem('fraud-case-state', 409, '결정되지 않은 이의가 있습니다');
-    nextStatus = 'DECISION_PENDING';
-  } else if (o.case.status === 'OBJECTED') {
-    if (o.action !== 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이의 접수 상태에서는 이용 제한 풀기만 됩니다');
-    const restricted = new Set(o.restrictedAccountIds ?? []);
-    for (const m of members) {
-      if (m.objectionResult !== 'ACCEPTED' || !restricted.has(m.accountId)) throw problem('fraud-case-state', 409, '이의 인정과 진행 중인 이용 제한이 필요합니다');
-    }
-    nextStatus = 'OBJECTED';
-  } else {
-    throw problem('fraud-case-state', 409, '조치를 요청할 수 없는 사건 상태입니다');
-  }
-  const explicit = o.ticketIds === undefined ? undefined : new Set(o.ticketIds);
-  if (explicit !== undefined && explicit.size === 0) throw problem('action-target-invalid', 422, '취소할 표 목록이 비었습니다');
-  const targets: FraudCancelTarget[] = o.action !== 'CANCEL_TICKETS'
-    ? []
-    : o.tickets
-        .filter((t) => o.accountIds.includes(t.payerAccountId) && (explicit?.has(t.ticketId) === true || (explicit === undefined && t.holderAccountId === t.payerAccountId)))
-        .map((t) => ({ ticketId: t.ticketId, expectedHolderAccountId: t.holderAccountId }));
-  if (o.action === 'CANCEL_TICKETS') {
-    if (targets.length === 0) throw problem('action-target-invalid', 422, '취소할 표가 없습니다');
-    if (explicit !== undefined) {
-      const got = new Set(targets.map((t) => t.ticketId));
-      const known = new Set(o.tickets.filter((t) => o.accountIds.includes(t.payerAccountId)).map((t) => t.ticketId));
-      if ([...explicit].some((id) => !known.has(id)) || got.size !== explicit.size) throw problem('action-target-invalid', 422, '취소 대상 표가 회차·결제자와 맞지 않습니다');
-    }
-  }
-  return { nextStatus, expiresAtMs: o.action === 'CANCEL_TICKETS' ? o.case.cancelDeadlineAtMs : now + ACTION_EXPIRY_MS, restrictionEndsAtMs, targets };
+  const restrictionEndsAtMs = requestedRestrictionEnd(o);
+  const nextStatus = statusAfterRequest(o, members);
+  const targets = cancelTargetsOf(o);
+  return { nextStatus, expiresAtMs: o.action === 'CANCEL_TICKETS' ? o.case.cancelDeadlineAtMs : o.nowMs + ACTION_EXPIRY_MS, restrictionEndsAtMs, targets };
 }
 
 /** 조사 중인 사건을 정상 종료(CLEARED)로 닫고, 걸려 있던 양도 잠금을 풀 대상 계정을 모은다. */
@@ -152,10 +160,10 @@ export function clearanceCase(o: {
   if (o.outcomeLabel !== 'HUMAN' && o.outcomeLabel !== 'NONE') throw problem('invalid-body', 400, '정답 라벨이 틀렸습니다');
   if (o.case.status !== 'INVESTIGATING') throw problem('fraud-case-state', 409, '정상 종료할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const lockReleases: string[] = [];
-  for (const m of active(next)) {
+  for (const m of activeMembers(next)) {
     if (m.lockExpiresAtMs !== null) {
       lockReleases.push(m.accountId);
       events.push({ seq: seq++, kind: 'LOCK_RELEASED', actorId: null, note: null, detail: { accountId: m.accountId, releaseReason: 'CASE_CLEARED' }, occurredAtMs: o.nowMs });
@@ -180,7 +188,7 @@ export function receiveAppeal(o: {
   readonly nowMs: number;
 }): { result: 'SUBMITTED' | 'EXPIRED' | 'INVALID' | 'NOT_APPEAL'; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   const next = cloneCase(o.case);
-  const seq = nextSeq(next);
+  const seq = nextSeqOf(next);
   const m = next.members.find((x) => x.accountId === o.accountId && x.removedAtMs === null);
   if (!m) return { result: 'INVALID', next: o.case, events: [] };
   // 조치 알림을 받은 뒤(ACTIONED·OBJECTED)의 글은 이의다. 소명 창이 아니라 이의 창으로 receiveObjection이 본다
@@ -217,7 +225,7 @@ export function receiveObjection(o: {
   readonly nowMs: number;
 }): { result: 'ACCEPTED' | 'EXPIRED' | 'INVALID' | 'HOLDER_STATEMENT'; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   const next = cloneCase(o.case);
-  const seq = nextSeq(next);
+  const seq = nextSeqOf(next);
   if (o.party === 'HOLDER') {
     const event: FraudCaseEventRecord = { seq, kind: 'APPEAL_RECEIVED', actorId: null, note: null, detail: { party: 'HOLDER', appealId: o.appealId, accountId: o.accountId }, occurredAtMs: o.nowMs };
     next.events = [...next.events, event];
@@ -257,7 +265,7 @@ export function decideObjections(o: {
 }): { next: FraudCaseRecord; liftAccountIds: string[]; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'OBJECTED') throw problem('fraud-case-state', 409, '이의를 판단할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const liftAccountIds: string[] = [];
   const seen = new Set<string>();
@@ -273,7 +281,7 @@ export function decideObjections(o: {
     if (d.decision === 'ACCEPTED' && (o.restrictedAccountIds ?? []).includes(d.accountId)) liftAccountIds.push(d.accountId);
     events.push({ seq: seq++, kind: 'OBJECTION_DECIDED', actorId: null, note: d.reason, detail: { accountId: d.accountId, decision: d.decision, reason: d.reason }, occurredAtMs: o.nowMs });
   }
-  const left = active(next);
+  const left = activeMembers(next);
   const unresolved = left.some((m) => m.objectionResult === 'SUBMITTED');
   if (unresolved) {
     next.version = o.case.version + 1;
@@ -301,11 +309,11 @@ export function decideObjections(o: {
 /** 조치한 계정 모두의 이의 기간이 지나고 미결 이의·열린 승인이 없으면 사건을 CLOSED로 닫는다. */
 export function closeActionedCaseIfDue(o: { case: FraudCaseRecord; nowMs: number; openApproval: boolean }): { close: boolean; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'ACTIONED' || o.case.closedAtMs !== null || o.openApproval) return { close: false, next: o.case, events: [] };
-  const actioned = active(o.case).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null);
+  const actioned = activeMembers(o.case).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null);
   if (actioned.length === 0 || actioned.some((m) => m.objectionResult === 'SUBMITTED')) return { close: false, next: o.case, events: [] };
   if (actioned.some((m) => m.actionNotifiedAtMs! + OBJECTION_WINDOW_MS > o.nowMs)) return { close: false, next: o.case, events: [] };
   const next = cloneCase(o.case);
-  const event = { seq: nextSeq(next), kind: 'CLOSED', actorId: null, note: null, detail: { reason: 'OBJECTION_WINDOW_PASSED' }, occurredAtMs: o.nowMs };
+  const event = { seq: nextSeqOf(next), kind: 'CLOSED', actorId: null, note: null, detail: { reason: 'OBJECTION_WINDOW_PASSED' }, occurredAtMs: o.nowMs };
   next.closedAtMs = o.nowMs;
   next.version = o.case.version + 1;
   next.events = [...next.events, event];

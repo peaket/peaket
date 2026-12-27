@@ -134,8 +134,10 @@ const cloneCase = (c: FraudCaseRecord): FraudCaseRecord => ({
   members: c.members.map(cloneMember),
   events: c.events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null })),
 });
-const active = (c: FraudCaseRecord): FraudClusterMemberRecord[] => c.members.filter((m) => m.removedAtMs === null);
-const nextSeq = (c: FraudCaseRecord): number => (c.events.at(-1)?.seq ?? 0) + 1;
+/** 사건에서 빼지 않은 계정 */
+export const activeMembers = (c: FraudCaseRecord): FraudClusterMemberRecord[] => c.members.filter((m) => m.removedAtMs === null);
+/** 다음 사건 기록의 순번 */
+export const nextSeqOf = (c: Pick<FraudCaseRecord, 'events'>): number => (c.events.at(-1)?.seq ?? 0) + 1;
 
 export function cancelDeadlineAtMs(showStartsAtMs: number): number {
   assertTime('공연 시작', showStartsAtMs);
@@ -201,7 +203,7 @@ export function addMembers(o: {
 }): { next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '계정을 더할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   for (const add of o.adds) {
     const existing = next.members.find((m) => m.accountId === add.accountId);
@@ -238,7 +240,7 @@ export function removeMembers(o: {
 }): { next: FraudCaseRecord; lockReleases: string[]; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '계정을 뺄 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const lockReleases: string[] = [];
   for (const removal of o.removals) {
@@ -256,7 +258,7 @@ export function removeMembers(o: {
       occurredAtMs: o.nowMs,
     });
   }
-  const left = active(next);
+  const left = activeMembers(next);
   const allAccepted = left.length > 0 && left.every((m) => m.appealResult === 'ACCEPTED');
   if (left.length === 0 || allAccepted) {
     next.status = 'CLEARED';
@@ -276,7 +278,7 @@ export function decideAppeals(o: {
 }): { next: FraudCaseRecord; lockReleases: string[]; outcomeLabel: 'HUMAN' | null; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'APPEAL_PENDING') throw problem('fraud-case-state', 409, '소명을 판단할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const seen = new Set<string>();
   const lockReleases: string[] = [];
@@ -307,7 +309,7 @@ export function decideAppeals(o: {
       occurredAtMs: o.nowMs,
     });
   }
-  const left = active(next);
+  const left = activeMembers(next);
   let outcomeLabel: 'HUMAN' | null = null;
   if (left.length > 0 && left.every((m) => m.appealResult === 'ACCEPTED')) {
     next.status = 'CLEARED';

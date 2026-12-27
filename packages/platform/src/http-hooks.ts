@@ -82,6 +82,47 @@ export function requestSideFields(request: FastifyRequest): { app?: string; clie
   return { app: app && APPS.includes(app) ? app : undefined, client: clientFamily(header(request, 'user-agent')) };
 }
 
+/** 들어온 요청의 상태를 만든다: 경로 틀·추적·표본·남은 시간. 서버 span에 경로 틀과 표본 결과도 단다. abort는 훅이 채운다 */
+function openRequestState(request: FastifyRequest, o: { clock: Clock; maxDeadlineMs: number; canonical: CanonicalLog }): RequestState {
+  const { clock, canonical } = o;
+  const route = routeLabel(request.routeOptions?.url);
+  const method = request.method;
+  const at = activeTrace();
+  const policy = routePolicyOf(request.routeOptions?.config);
+  const oneIn = canonical.sampleOneIn;
+  // 머리 표본은 들어온 traceparent의 표본 표시로만 본다. 부모가 없을 때 SDK는 뿌리 span을 늘 '고름'으로 판정하므로
+  // 서버 span의 표시를 쓰면 안 된다(코드 리뷰, 2026-11-01). SDK가 그 부모를 이었을 때(같은 trace-id)만 믿는다
+  const sample = { oneIn, thresholdKeep: sampleKeep(at.traceId, oneIn), headSampled: policy.entry === true && incomingSampled(request, at.traceId) };
+  const serverSpan = markServerSpan(method, route, sample);
+  const ctx: RequestContext = {
+    traceId: at.traceId,
+    spanId: at.spanId,
+    // @RouteDeadline을 단 경로는 그 상한이, 아니면 서비스 상한(PEAKET_MAX_DEADLINE_MS)이 남은 시간의 상한이다(PRF-166)
+    deadline: Deadline.fromHeader(request.headers[DEADLINE_HEADER], { clock, maxMs: routeDeadlineMaxOf(request.routeOptions?.config, o.maxDeadlineMs) }),
+    route,
+    method,
+    log: canonical.newState(),
+  };
+  const eventId = (request.params as Record<string, unknown> | undefined)?.eventId;
+  return {
+    ctx,
+    startedMs: clock.monotonicMs(),
+    normalBranch: false,
+    activeDone: false,
+    logged: false,
+    sent: false,
+    aborted: false,
+    handlerStarted: false,
+    abort: () => {},
+    policy,
+    sample,
+    serverSpan,
+    sloExceeded: false,
+    ...requestSideFields(request),
+    eventIdParam: typeof eventId === 'string' && EVENT_ID.test(eventId) ? eventId : undefined,
+  };
+}
+
 /**
  * 요청 하나에 훅을 건다: onRequest(맥락·표본·남은 시간) → preValidation(본문 해석 뒤 맥락 다시 열기) → preHandler(처리기 시작 시각)
  * → onSend(응답 시각·SLO 표시) → onResponse(지표·정규 로그 줄), 그리고 끊김을 받는 onRequestAbort.
@@ -129,43 +170,36 @@ export function installHttpHooks(
     }
   };
 
+  /** 응답을 처음 보내려 할 때 한 번: 처리기 시간을 재고 SLO 지연을 넘었으면 표시한다 */
+  const markSendStart = (state: RequestState) => {
+    const now = clock.monotonicMs();
+    state.onSendMs = now;
+    if (state.preHandlerMs !== undefined) hotPath?.observe('http.handler', Math.max(0, now - state.preHandlerMs) / 1000);
+    // 꼬리 표본 정책 ③(docs/observability.md §1): 서버 span이 아직 열려 있을 때, 그 경로의 SLO 지연을 넘었으면 단다(넘지 않으면 달지 않는다)
+    if (state.serverSpan && canonical.sloExceeded(state.policy, Math.max(0, now - state.startedMs))) {
+      state.sloExceeded = true;
+      state.serverSpan.setAttribute(SLO_EXCEEDED_ATTR, true);
+    }
+  };
+  /** 끝까지 보낸 응답의 지연·오류·정상 분기 지표 */
+  const observeResponse = (state: RequestState, status: number) => {
+    const now = clock.monotonicMs();
+    const labels = { service, route: state.ctx.route, method: state.ctx.method, status_class: statusClass(status) };
+    // exemplar는 남길 trace에만 단다(V-T50 ⑧): 정상 표본에 든 요청·5xx·SLO 지연 초과. 그 밖의 정상 요청에는 붙이지 않는다
+    const kept = state.sample.thresholdKeep || status >= 500 || state.sloExceeded;
+    const exemplar: RequestExemplar | undefined = kept
+      ? { traceId: state.ctx.traceId, ...(state.ctx.spanId ? { spanId: state.ctx.spanId } : {}) }
+      : undefined;
+    observeRequestDuration(metrics, labels, Math.max(0, now - state.startedMs) / 1000, exemplar);
+    if (status >= 500) metrics.errors.inc(labels);
+    else if (state.normalBranch) metrics.businessRejections.inc(labels);
+    if (state.onSendMs !== undefined) hotPath?.observe('http.serialize', Math.max(0, now - state.onSendMs) / 1000);
+    hotPath?.observe('http.total', Math.max(0, now - state.startedMs) / 1000);
+  };
+
   fastify.addHook('onRequest', (request, reply, done) => {
-    const route = routeLabel(request.routeOptions?.url);
-    const method = request.method;
-    const at = activeTrace();
-    const policy = routePolicyOf(request.routeOptions?.config);
-    const oneIn = canonical.sampleOneIn;
-    // 머리 표본은 들어온 traceparent의 표본 표시로만 본다. 부모가 없을 때 SDK는 뿌리 span을 늘 '고름'으로 판정하므로
-    // 서버 span의 표시를 쓰면 안 된다(코드 리뷰, 2026-11-01). SDK가 그 부모를 이었을 때(같은 trace-id)만 믿는다
-    const sample = { oneIn, thresholdKeep: sampleKeep(at.traceId, oneIn), headSampled: policy.entry === true && incomingSampled(request, at.traceId) };
-    const serverSpan = markServerSpan(method, route, sample);
-    const ctx: RequestContext = {
-      traceId: at.traceId,
-      spanId: at.spanId,
-      // @RouteDeadline을 단 경로는 그 상한이, 아니면 서비스 상한(PEAKET_MAX_DEADLINE_MS)이 남은 시간의 상한이다(PRF-166)
-      deadline: Deadline.fromHeader(request.headers[DEADLINE_HEADER], { clock, maxMs: routeDeadlineMaxOf(request.routeOptions?.config, o.maxDeadlineMs) }),
-      route,
-      method,
-      log: canonical.newState(),
-    };
-    const eventId = (request.params as Record<string, unknown> | undefined)?.eventId;
-    const state: RequestState = {
-      ctx,
-      startedMs: clock.monotonicMs(),
-      normalBranch: false,
-      activeDone: false,
-      logged: false,
-      sent: false,
-      aborted: false,
-      handlerStarted: false,
-      abort: () => {},
-      policy,
-      sample,
-      serverSpan,
-      sloExceeded: false,
-      ...requestSideFields(request),
-      eventIdParam: typeof eventId === 'string' && EVENT_ID.test(eventId) ? eventId : undefined,
-    };
+    const state = openRequestState(request, o);
+    const { route, method } = state.ctx;
     (request as unknown as WithState)[STATE] = state;
     metrics.activeRequests.inc({ service, route, method });
     // 끊긴 요청(응답이 닿지 못함). 게이지는 바로 내린다. 줄은
@@ -193,7 +227,7 @@ export function installHttpHooks(
       if (reply.raw.writableFinished) release(state);
       else state.abort();
     });
-    runInRequestContext(ctx, () => done());
+    runInRequestContext(state.ctx, () => done());
   });
 
   fastify.addHook('preHandler', (request, _reply, done) => {
@@ -218,18 +252,7 @@ export function installHttpHooks(
   fastify.addHook('onResponse', (request, reply, done) => {
     const state = requestState(request);
     if (state) {
-      const now = clock.monotonicMs();
-      const labels = { service, route: state.ctx.route, method: state.ctx.method, status_class: statusClass(reply.statusCode) };
-      // exemplar는 남길 trace에만 단다(V-T50 ⑧): 정상 표본에 든 요청·5xx·SLO 지연 초과. 그 밖의 정상 요청에는 붙이지 않는다
-      const kept = state.sample.thresholdKeep || reply.statusCode >= 500 || state.sloExceeded;
-      const exemplar: RequestExemplar | undefined = kept
-        ? { traceId: state.ctx.traceId, ...(state.ctx.spanId ? { spanId: state.ctx.spanId } : {}) }
-        : undefined;
-      observeRequestDuration(metrics, labels, Math.max(0, now - state.startedMs) / 1000, exemplar);
-      if (reply.statusCode >= 500) metrics.errors.inc(labels);
-      else if (state.normalBranch) metrics.businessRejections.inc(labels);
-      if (state.onSendMs !== undefined) hotPath?.observe('http.serialize', Math.max(0, now - state.onSendMs) / 1000);
-      hotPath?.observe('http.total', Math.max(0, now - state.startedMs) / 1000);
+      observeResponse(state, reply.statusCode);
       release(state);
       writeLine(state, reply, false);
     }
@@ -240,16 +263,7 @@ export function installHttpHooks(
   fastify.addHook('onSend', (request, reply, payload, done) => {
     const state = requestState(request);
     if (state) {
-      if (state.onSendMs === undefined) {
-        const now = clock.monotonicMs();
-        state.onSendMs = now;
-        if (state.preHandlerMs !== undefined) hotPath?.observe('http.handler', Math.max(0, now - state.preHandlerMs) / 1000);
-        // 꼬리 표본 정책 ③(docs/observability.md §1): 서버 span이 아직 열려 있을 때, 그 경로의 SLO 지연을 넘었으면 단다(넘지 않으면 달지 않는다)
-        if (state.serverSpan && canonical.sloExceeded(state.policy, Math.max(0, now - state.startedMs))) {
-          state.sloExceeded = true;
-          state.serverSpan.setAttribute(SLO_EXCEEDED_ATTR, true);
-        }
-      }
+      if (state.onSendMs === undefined) markSendStart(state);
       state.sent = true;
       if (state.aborted) writeLine(state, reply, true);
     }

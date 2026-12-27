@@ -92,11 +92,23 @@ const SHUFFLE_KEYS = ['ON', 'OFF', 'NONE'] as const;
 const canonical = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
+type AddIssue = (path: (string | number)[], message: string) => void;
+
+/** 출시 첫 판의 강도·정렬 방식 한 칸: 적용 판은 BehaviorScore를 쓰지 않고 그림자 판은 쓰며, 나머지는 두 판이 같다(§10.1) */
+function checkLaunchProfile(i: (typeof INTENSITIES)[number], s: (typeof SHUFFLE_KEYS)[number], active: Profile, other: Profile, issue: AddIssue): void {
+  if (active.weights.BehaviorScore !== 0) issue(['intensities', i, s, 'weights', 'BehaviorScore'], '출시 첫 판의 적용 판 BehaviorScore 가중치는 0이다');
+  if (!(other.weights.BehaviorScore > 0)) issue(['shadow', 'intensities', i, s, 'weights', 'BehaviorScore'], '출시 첫 판의 그림자 판 BehaviorScore 가중치는 0보다 크다');
+  if (active.threshold !== other.threshold) issue(['shadow', 'intensities', i, s, 'threshold'], '출시 첫 판의 두 판 기준값이 다르다');
+  for (const n of SCORER_NAMES) {
+    if (n !== 'BehaviorScore' && active.weights[n] !== other.weights[n]) issue(['shadow', 'intensities', i, s, 'weights', n], '출시 첫 판의 두 판 가중치가 다르다');
+  }
+}
+
 const ruleSet = z
   .object({ ...core, shadow: shadowSet.optional(), stage: z.literal('LAUNCH').optional() })
   .strict()
   .superRefine((r, ctx) => {
-    const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
+    const issue: AddIssue = (path, message) => ctx.addIssue({ code: 'custom', path, message });
     if (r.shadow && r.shadow.version === r.version) issue(['shadow', 'version'], '그림자 판 번호가 적용 판과 같다');
     if (r.stage !== 'LAUNCH') return;
     const shadow = r.shadow;
@@ -105,14 +117,7 @@ const ruleSet = z
       return;
     }
     for (const i of INTENSITIES) {
-      for (const s of SHUFFLE_KEYS) {
-        const active = r.intensities[i][s];
-        const other = shadow.intensities[i][s];
-        if (active.weights.BehaviorScore !== 0) issue(['intensities', i, s, 'weights', 'BehaviorScore'], '출시 첫 판의 적용 판 BehaviorScore 가중치는 0이다');
-        if (!(other.weights.BehaviorScore > 0)) issue(['shadow', 'intensities', i, s, 'weights', 'BehaviorScore'], '출시 첫 판의 그림자 판 BehaviorScore 가중치는 0보다 크다');
-        if (active.threshold !== other.threshold) issue(['shadow', 'intensities', i, s, 'threshold'], '출시 첫 판의 두 판 기준값이 다르다');
-        for (const n of SCORER_NAMES) if (n !== 'BehaviorScore' && active.weights[n] !== other.weights[n]) issue(['shadow', 'intensities', i, s, 'weights', n], '출시 첫 판의 두 판 가중치가 다르다');
-      }
+      for (const s of SHUFFLE_KEYS) checkLaunchProfile(i, s, r.intensities[i][s], shadow.intensities[i][s], issue);
     }
     if (canonical(r.params) !== canonical(shadow.params)) issue(['shadow', 'params'], '출시 첫 판의 두 판 매개변수가 다르다');
   });

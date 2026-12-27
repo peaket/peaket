@@ -30,13 +30,9 @@ export class PlaceProductionImages {
         if (ids.length === 0) break;
         for (const id of ids) {
           if (q.signal?.aborted) break;
-          try {
-            const done = await this.placement.move(id, (to) => (to === 'PRIVATE' ? this.#hide(id) : showDisplayImage(this.objects, (paths) => this.cdn.invalidatePaths(paths), id)));
-            if (done) moved += 1;
-          } catch (e) {
-            failed.add(id);
-            this.logger?.warn({ event: 'production_image_place_failed', imageId: id, err: e instanceof Error ? e.message.slice(0, 80) : 'unknown' }, '공연 그림을 있어야 할 자리로 옮기지 못했다(정비 일이 다시 한다)');
-          }
+          const result = await this.#move(id);
+          if (result === 'moved') moved += 1;
+          if (result === 'failed') failed.add(id);
         }
       }
     } catch (e) {
@@ -44,6 +40,17 @@ export class PlaceProductionImages {
       return { moved, failed: failed.size + 1 };
     }
     return { moved, failed: failed.size };
+  }
+
+  /** 그림 하나를 옮긴다. 던지지 않고, 그사이 옮길 까닭이 없어졌으면 unchanged다 */
+  async #move(id: string): Promise<'moved' | 'unchanged' | 'failed'> {
+    try {
+      const done = await this.placement.move(id, (to) => (to === 'PRIVATE' ? this.#hide(id) : showDisplayImage(this.objects, (paths) => this.cdn.invalidatePaths(paths), id)));
+      return done ? 'moved' : 'unchanged';
+    } catch (e) {
+      this.logger?.warn({ event: 'production_image_place_failed', imageId: id, err: e instanceof Error ? e.message.slice(0, 80) : 'unknown' }, '공연 그림을 있어야 할 자리로 옮기지 못했다(정비 일이 다시 한다)');
+      return 'failed';
+    }
   }
 
   async #hide(imageId: string): Promise<void> {

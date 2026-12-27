@@ -38,6 +38,48 @@ export interface StartedService {
   close(): Promise<void>;
 }
 
+/** 허브가 부르는 지표 이름 → 받는 곳 */
+type MetricSinks = Map<string, (labels: Record<string, string>, value: number) => void>;
+type MetricsRegistry = Awaited<ReturnType<typeof createService>>['metrics']['registry'];
+
+/** realtime-gw 지표를 등록한다. initial은 서비스를 만들기 전에 이미 난 좌석 Redis 상태다 */
+function createGatewayMetrics(registry: MetricsRegistry, initial: { redisUp: boolean; mismatch: number }) {
+  const registers = [registry];
+  const connections = new Gauge({ name: 'realtime_gw_connections', help: '맺은 좌석 델타 WebSocket 연결 수', registers });
+  connections.set(0);
+  const rejects = new Counter({ name: 'realtime_gw_handshake_rejects_total', help: '거절한 핸드셰이크 수(상태 코드별)', labelNames: ['status'], registers });
+  const closes = new Counter({ name: 'realtime_gw_closes_total', help: '닫힌 연결 수(닫힘 코드별. 서버가 닫았으면 보낸 코드)', labelNames: ['code'], registers });
+  const batches = new Counter({ name: 'realtime_gw_batches_total', help: '보낸 SeatDeltaBatch 수', registers });
+  const batchBytes = new Counter({ name: 'realtime_gw_batch_bytes_total', help: '보낸 SeatDeltaBatch 바이트 합', registers });
+  const batchWait = new Histogram({ name: 'realtime_gw_batch_wait_ms', help: '보낸 묶음의 maxWaitMs(ms)', buckets: BATCH_WAIT_BUCKETS_MS, registers });
+  const messages = new Counter({ name: 'realtime_gw_pubsub_messages_total', help: '받은 좌석 채널 메시지 수(ok·bad·unrouted)', labelNames: ['result'], registers });
+  for (const result of ['ok', 'bad', 'unrouted']) messages.inc({ result }, 0);
+  const redisUpGauge = new Gauge({ name: 'realtime_gw_redis_up', help: '좌석 Redis 구독 연결이 붙어 있으면 1', registers });
+  redisUpGauge.set(initial.redisUp ? 1 : 0);
+  const mismatchGauge = new Gauge({ name: 'realtime_gw_subscribe_mismatch', help: '원하는 구독 상태와 실제가 어긋난 좌석 채널 수(ADR-0297 결정 1)', registers });
+  mismatchGauge.set(initial.mismatch);
+  // 전파 Degraded 게이지 둘(시작 때 0, 허브가 바뀔 때 값을 준다, ADR-0298 결정 7)
+  const degraded = new Gauge({ name: 'realtime_gw_degraded', help: '파드의 좌석 전파가 Degraded(1초 묶음)면 1(ADR-0298)', registers });
+  degraded.set(0);
+  const bufferSlow = new Gauge({ name: 'realtime_gw_buffer_slow_connections', help: '보내기 버퍼로 1초 묶음 간격이 된 연결 수(ADR-0298)', registers });
+  bufferSlow.set(0);
+  const sinks: MetricSinks = new Map();
+  sinks.set('realtime_gw_degraded', (_l, v) => degraded.set(v));
+  const tickLag = new Histogram({ name: 'realtime_gw_tick_lag_ms', help: '박자마다 시작 시각 − 예정 시각(지난 박자 시작 + 100ms)(ms, ADR-0298)', buckets: TICK_LAG_BUCKETS_MS, registers });
+  const pubsubLag = new Histogram({ name: 'realtime_gw_pubsub_lag_ms', help: '좌석 채널 메시지를 받은 벽시각 − changedAtMs(ms, 시계 차이가 든다, ADR-0298)', buckets: PUBSUB_LAG_BUCKETS_MS, registers });
+  sinks.set('realtime_gw_tick_lag_ms', (_l, v) => tickLag.observe(v));
+  sinks.set('realtime_gw_pubsub_lag_ms', (_l, v) => pubsubLag.observe(v));
+  sinks.set('realtime_gw_buffer_slow_connections', (_l, v) => bufferSlow.set(v));
+  sinks.set('realtime_gw_batches_total', (_l, v) => batches.inc(v));
+  sinks.set('realtime_gw_batch_bytes_total', (_l, v) => batchBytes.inc(v));
+  sinks.set('realtime_gw_batch_wait_ms', (_l, v) => batchWait.observe(v));
+  sinks.set('realtime_gw_pubsub_messages_total', (l, v) => {
+    const result = l.result;
+    if (result === 'ok' || result === 'bad' || result === 'unrouted') messages.inc({ result }, v);
+  });
+  return { connections, rejects, closes, redisUpGauge, mismatchGauge, sinks };
+}
+
 /**
  * 서비스를 조립해 띄운다. 돌려주는 close()는 내리기 전체를 10초 마감 안에 끝내거나 거절한다.
  * 시작에 실패하면 만든 것들을 이 함수 안에서 닫고 오류를 그대로 던진다.
@@ -78,7 +120,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     });
 
     // 지표 받는 곳(서비스를 만든 뒤 채운다)
-    const sinks = new Map<string, (labels: Record<string, string>, value: number) => void>();
+    let sinks: MetricSinks = new Map();
     let canonical: { info(obj: object, msg: string): void } | undefined;
     const hub = createStreamHub({
       clock,
@@ -131,38 +173,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     canonical = logger.child({}, { level: 'info' });
     accountRef = (accountId) => started.pseudonymizer.ref(accountId);
 
-    const registers = [started.metrics.registry];
-    connections = new Gauge({ name: 'realtime_gw_connections', help: '맺은 좌석 델타 WebSocket 연결 수', registers });
-    connections.set(0);
-    rejects = new Counter({ name: 'realtime_gw_handshake_rejects_total', help: '거절한 핸드셰이크 수(상태 코드별)', labelNames: ['status'], registers });
-    closes = new Counter({ name: 'realtime_gw_closes_total', help: '닫힌 연결 수(닫힘 코드별. 서버가 닫았으면 보낸 코드)', labelNames: ['code'], registers });
-    const batches = new Counter({ name: 'realtime_gw_batches_total', help: '보낸 SeatDeltaBatch 수', registers });
-    const batchBytes = new Counter({ name: 'realtime_gw_batch_bytes_total', help: '보낸 SeatDeltaBatch 바이트 합', registers });
-    const batchWait = new Histogram({ name: 'realtime_gw_batch_wait_ms', help: '보낸 묶음의 maxWaitMs(ms)', buckets: BATCH_WAIT_BUCKETS_MS, registers });
-    const messages = new Counter({ name: 'realtime_gw_pubsub_messages_total', help: '받은 좌석 채널 메시지 수(ok·bad·unrouted)', labelNames: ['result'], registers });
-    for (const result of ['ok', 'bad', 'unrouted']) messages.inc({ result }, 0);
-    redisUpGauge = new Gauge({ name: 'realtime_gw_redis_up', help: '좌석 Redis 구독 연결이 붙어 있으면 1', registers });
-    redisUpGauge.set(redisUp ? 1 : 0);
-    mismatchGauge = new Gauge({ name: 'realtime_gw_subscribe_mismatch', help: '원하는 구독 상태와 실제가 어긋난 좌석 채널 수(ADR-0297 결정 1)', registers });
-    mismatchGauge.set(mismatch);
-    // 전파 Degraded 게이지 둘(시작 때 0, 허브가 바뀔 때 값을 준다, ADR-0298 결정 7)
-    const degraded = new Gauge({ name: 'realtime_gw_degraded', help: '파드의 좌석 전파가 Degraded(1초 묶음)면 1(ADR-0298)', registers });
-    degraded.set(0);
-    const bufferSlow = new Gauge({ name: 'realtime_gw_buffer_slow_connections', help: '보내기 버퍼로 1초 묶음 간격이 된 연결 수(ADR-0298)', registers });
-    bufferSlow.set(0);
-    sinks.set('realtime_gw_degraded', (_l, v) => degraded.set(v));
-    const tickLag = new Histogram({ name: 'realtime_gw_tick_lag_ms', help: '박자마다 시작 시각 − 예정 시각(지난 박자 시작 + 100ms)(ms, ADR-0298)', buckets: TICK_LAG_BUCKETS_MS, registers });
-    const pubsubLag = new Histogram({ name: 'realtime_gw_pubsub_lag_ms', help: '좌석 채널 메시지를 받은 벽시각 − changedAtMs(ms, 시계 차이가 든다, ADR-0298)', buckets: PUBSUB_LAG_BUCKETS_MS, registers });
-    sinks.set('realtime_gw_tick_lag_ms', (_l, v) => tickLag.observe(v));
-    sinks.set('realtime_gw_pubsub_lag_ms', (_l, v) => pubsubLag.observe(v));
-    sinks.set('realtime_gw_buffer_slow_connections', (_l, v) => bufferSlow.set(v));
-    sinks.set('realtime_gw_batches_total', (_l, v) => batches.inc(v));
-    sinks.set('realtime_gw_batch_bytes_total', (_l, v) => batchBytes.inc(v));
-    sinks.set('realtime_gw_batch_wait_ms', (_l, v) => batchWait.observe(v));
-    sinks.set('realtime_gw_pubsub_messages_total', (l, v) => {
-      const result = l.result;
-      if (result === 'ok' || result === 'bad' || result === 'unrouted') messages.inc({ result }, v);
-    });
+    ({ connections, rejects, closes, redisUpGauge, mismatchGauge, sinks } = createGatewayMetrics(started.metrics.registry, { redisUp, mismatch }));
 
     // 제어 설정 토픽(로그 레벨·온세일 로그 표본, ADR-0334 결정 2): 듣기 전에 control.settings를 읽기 시작한다(다 읽어야 /ready 200).
     // 입장 토큰만 받고 sid가 없어 종료 세션 토픽은 읽지 않는다(ADR-0333 결정 1, docs/features/identity.md §3 '서비스에 잇기'). 브로커가 없으면 local·ci만

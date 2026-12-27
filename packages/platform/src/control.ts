@@ -278,28 +278,32 @@ export interface ControlSync {
 
 const LOG_LEVELS: Record<string, string> = { INFO: 'info', DEBUG: 'debug', TRACE: 'trace' };
 
-/**
- * 시작 작업을 준비 표시에 걸고(listen 전에 부른다) 백그라운드로 돈다. 세 작업(sessions: false면 종료 세션을 뺀 것)이 끝나면 /ready가 200이 된다.
- * 서비스 로그 수준 설정(`<범위>:LOG_LEVEL:<서비스 이름>`)과 정상 로그 줄 표본 설정(`PLATFORM:LOG_SAMPLING:*`·`PLATFORM:LOG_SAMPLING:<서비스 이름>`)은
- * 바로 적용하고 만료되면 시작 설정 값으로 돌린다
- */
-export function startControlSync(host: ControlSyncHost, o: ControlSyncOptions): ControlSync {
-  const t = { ...CONTROL_SYNC_DEFAULTS, ...pick(o) };
-  const abort = new AbortController();
-  const metrics = new ControlSyncMetrics(host.metrics.registry, host.name);
-  const settings = new SettingsStore(host.clock, metrics);
-  const control = o.controlState ? new ControlState() : undefined;
-  const timers: NodeJS.Timeout[] = [];
-  const sleep = (ms: number) => realSleep(ms, abort.signal);
-  const warn = (msg: string, err: unknown) => host.logger.warn({ kind: 'control-sync', err: err instanceof Error ? { type: err.name, message: err.message } : String(err) }, msg);
+/** startControlSync 한 번이 백그라운드 작업들과 나눠 쓰는 것 */
+interface ControlSyncRun {
+  host: ControlSyncHost;
+  source: BroadcastSource;
+  metrics: ControlSyncMetrics;
+  t: Record<keyof typeof CONTROL_SYNC_DEFAULTS, number>;
+  /** 멈출 때 지울 타이머 */
+  timers: NodeJS.Timeout[];
+  /** stop()이 끊는다 */
+  signal: AbortSignal;
+  /** signal이 끊으면 바로 돌아온다 */
+  sleep(ms: number): Promise<void>;
+  warn(msg: string, err: unknown): void;
+}
 
+/** 이 서비스의 로그 수준 설정을 바로 적용하고, 지워지거나 만료되면 시작 설정 값으로 돌린다 */
+function applyLogLevel(host: ControlSyncHost, settings: SettingsStore): void {
   settings.onChange((key, e) => {
     if (key.split(':')[1] !== 'LOG_LEVEL' || key.slice(key.lastIndexOf(':') + 1) !== host.name) return;
     const level = e ? LOG_LEVELS[String((e.value as { level?: unknown } | null)?.level)] : undefined;
     host.logger.level = level ?? host.config.logLevel;
   });
+}
 
-  // 정상 로그 줄 표본(ADR-0334 결정 2). 저장소에는 아래 acceptSetting을 지난 값만 든다
+/** 정상 로그 줄 표본(ADR-0334 결정 2). 저장소에는 logSamplingGate를 지난 값만 든다 */
+function applyLogSampling(host: ControlSyncHost, settings: SettingsStore): void {
   const samplingKeys = [`PLATFORM:${LOG_SAMPLING}:${host.name}`, LOG_SAMPLING_ALL];
   settings.onChange((key) => {
     if (!samplingKeys.includes(key)) return;
@@ -312,12 +316,24 @@ export function startControlSync(host: ControlSyncHost, o: ControlSyncOptions): 
     if (live) host.logger.info({ kind: 'control-sync', key: live.key, oneIn, expiresAt: live.expiresAt === null ? null : new Date(live.expiresAt).toISOString() }, 'LOG_SAMPLING 적용');
     else host.logger.info({ kind: 'control-sync', oneIn }, 'LOG_SAMPLING 만료, 시작 설정 값으로 돌림');
   });
+}
+
+/** 이 서비스 대상 LOG_SAMPLING 사건의 범위·갈래·값·만료 시각을 차례로 본다. 쓸 수 있으면 undefined */
+function logSamplingRejectReason(keyParts: readonly string[], s: SettingChanged): LogSamplingRejectReason | undefined {
+  const read = logSamplingValue(s.value);
+  if (keyParts.length !== 3 || keyParts[0] !== 'PLATFORM' || s.scope !== 'PLATFORM') return 'scope';
+  if (keyParts[1] !== LOG_SAMPLING || s.key !== LOG_SAMPLING || ('invalid' in read && read.invalid === 'branch')) return 'branch';
+  if ('invalid' in read) return 'range';
+  return s.expiresAt === null ? 'expires_at' : undefined;
+}
+
+/**
+ * 저장 전에 거른다(ADR-0334 결정 2). 이 서비스 대상 LOG_SAMPLING만 보고 나머지는 그대로 둔다. 거르면 false.
+ * 본 eventKey(ops-svc 복제 여럿·재시작이 같은 사건을 다시 낸 것)는 조용히 버리고, 틀린 값은 경고 줄 하나와 함께 버린다(지금 적용한 값은 그대로)
+ */
+function logSamplingGate(host: ControlSyncHost): (key: string, s: SettingChanged) => boolean {
   const seenSampling = new Set<string>();
-  /**
-   * 저장 전에 거른다(ADR-0334 결정 2). 이 서비스 대상 LOG_SAMPLING만 보고 나머지는 그대로 둔다. 거르면 false.
-   * 본 eventKey(ops-svc 복제 여럿·재시작이 같은 사건을 다시 낸 것)는 조용히 버리고, 틀린 값은 경고 줄 하나와 함께 버린다(지금 적용한 값은 그대로)
-   */
-  const acceptSetting = (key: string, s: SettingChanged): boolean => {
+  return (key, s) => {
     const parts = key.split(':');
     if (parts[1] !== LOG_SAMPLING && s.key !== LOG_SAMPLING) return true;
     const target = parts[parts.length - 1];
@@ -325,136 +341,163 @@ export function startControlSync(host: ControlSyncHost, o: ControlSyncOptions): 
     if (seenSampling.has(s.eventKey)) return false;
     seenSampling.add(s.eventKey);
     if (seenSampling.size > LOG_SAMPLING_SEEN_MAX) seenSampling.delete(seenSampling.values().next().value as string);
-    const read = logSamplingValue(s.value);
-    const reason: LogSamplingRejectReason | undefined =
-      parts.length !== 3 || parts[0] !== 'PLATFORM' || s.scope !== 'PLATFORM'
-        ? 'scope'
-        : parts[1] !== LOG_SAMPLING || s.key !== LOG_SAMPLING || ('invalid' in read && read.invalid === 'branch')
-          ? 'branch'
-          : 'invalid' in read
-            ? 'range'
-            : s.expiresAt === null
-              ? 'expires_at'
-              : undefined;
+    const reason = logSamplingRejectReason(parts, s);
     if (reason === undefined) return true;
     host.logger.warn({ kind: 'control-sync', key, reason, eventKey: s.eventKey }, 'LOG_SAMPLING 값 무시');
     return false;
   };
+}
+
+/** 제어 상태를 읽어 채우고 reconcileMs마다 다시 맞춘다. 처음 읽기에 성공하면 준비 상태의 그 작업을 끝낸다 */
+async function syncControlState({ host, t, signal, sleep, warn }: ControlSyncRun, source: ControlStateSource, control: ControlState): Promise<void> {
+  let first = true;
+  while (!signal.aborted) {
+    try {
+      for (const e of await source.read()) control.apply(e);
+      if (first) host.readiness.complete('control-state');
+      first = false;
+    } catch (err) {
+      warn(first ? '제어 상태를 읽지 못했다(준비 상태가 되지 않는다)' : '제어 상태 다시 맞춤 실패', err);
+      if (first) {
+        await sleep(t.retryMs);
+        continue;
+      }
+    }
+    await sleep(t.reconcileMs);
+  }
+}
+
+/** 모든 파티션에서 잰 끝 위치까지 읽었는가 */
+function reachedEnd(high: ReadonlyMap<number, bigint>, pos: ReadonlyMap<number, bigint>): boolean {
+  for (const [p, h] of high) if ((pos.get(p) ?? 0n) < h) return false;
+  return true;
+}
+
+/**
+ * 방송형 토픽 하나를 읽는 백그라운드 작업을 만든다. 시작 위치를 재고, 끝을 따라잡으면 준비 상태의 그 작업(kind)을 끝낸다.
+ * degradeAfterMs 안에 따라잡지 못하면(Kafka에 닿지 못할 때 등) 그 작업을 끝난 것으로 치고 control_sync_lagging을 1로 둔다(따라잡으면 0)
+ */
+function startTopicTask(
+  { host, source, metrics, t, timers, signal, sleep, warn }: ControlSyncRun,
+  kind: 'settings' | 'sessions',
+  topic: string,
+  startAt: () => Promise<Map<number, bigint>>,
+  onRecord: (r: BroadcastRecord) => void,
+): Promise<void> {
+  host.readiness.register(kind);
+  const labels = { service: host.name, kind };
+  const lagLabels = { service: host.name, topic };
+  metrics.lagging.set(labels, 0);
+  metrics.consumerLag.set(lagLabels, 0);
+  metrics.skipped.inc({ ...lagLabels, reason: 'unreadable' satisfies ControlSyncSkipReason }, 0);
+  let caughtUp = false;
+  let degraded = false;
+  timers.push(
+    setTimeout(() => {
+      if (caughtUp) return;
+      degraded = true;
+      metrics.lagging.set(labels, 1);
+      host.readiness.complete(kind);
+    }, t.degradeAfterMs),
+  );
+  return (async () => {
+    while (!signal.aborted) {
+      let high: Map<number, bigint>;
+      let pos: Map<number, bigint>;
+      try {
+        const marks = await source.watermarks(topic);
+        high = new Map([...marks].map(([p, w]) => [p, w.high]));
+        pos = await startAt();
+        for (const [p, w] of marks) if (!pos.has(p)) pos.set(p, w.low);
+      } catch (err) {
+        if (!degraded) warn(`${topic} 시작 위치를 재지 못했다`, err);
+        await sleep(t.retryMs);
+        continue;
+      }
+      let last = 0;
+      const reached = () => {
+        metrics.consumerLag.set(lagLabels, 0);
+        if (caughtUp) return;
+        caughtUp = true;
+        if (degraded) metrics.lagging.set(labels, 0);
+        host.readiness.complete(kind);
+      };
+      if (reachedEnd(high, pos)) reached();
+      const measure = setInterval(() => {
+        void source
+          .watermarks(topic)
+          .then((marks) => {
+            for (const [p, w] of marks) high.set(p, w.high);
+            if (reachedEnd(high, pos)) reached();
+            else if (last > 0) metrics.consumerLag.set(lagLabels, Math.max(0, host.clock.now() - last) / 1000);
+          })
+          .catch(() => {});
+      }, t.measureMs);
+      try {
+        const from = new Map(pos);
+        await source.read(
+          topic,
+          from,
+          (r) => {
+            pos.set(r.partition, r.offset + 1n);
+            last = r.timestamp;
+            try {
+              onRecord(r);
+            } catch (err) {
+              metrics.skipped.inc({ ...lagLabels, reason: 'unreadable' satisfies ControlSyncSkipReason });
+              warn(`${topic} 사건을 읽지 못해 건너뛴다(파티션 ${r.partition}, 오프셋 ${r.offset})`, err);
+            }
+            if (reachedEnd(high, pos)) reached();
+            else metrics.consumerLag.set(lagLabels, Math.max(0, host.clock.now() - r.timestamp) / 1000);
+          },
+          signal,
+        );
+      } catch (err) {
+        if (!signal.aborted) warn(`${topic} 읽기가 끊겼다(다시 시작한다)`, err);
+      } finally {
+        clearInterval(measure);
+      }
+      if (!signal.aborted) await sleep(t.retryMs);
+    }
+  })();
+}
+
+/**
+ * 시작 작업을 준비 표시에 걸고(listen 전에 부른다) 백그라운드로 돈다. 세 작업(sessions: false면 종료 세션을 뺀 것)이 끝나면 /ready가 200이 된다.
+ * 서비스 로그 수준 설정(`<범위>:LOG_LEVEL:<서비스 이름>`)과 정상 로그 줄 표본 설정(`PLATFORM:LOG_SAMPLING:*`·`PLATFORM:LOG_SAMPLING:<서비스 이름>`)은
+ * 바로 적용하고 만료되면 시작 설정 값으로 돌린다
+ */
+export function startControlSync(host: ControlSyncHost, o: ControlSyncOptions): ControlSync {
+  const t = { ...CONTROL_SYNC_DEFAULTS, ...pick(o) };
+  const abort = new AbortController();
+  const metrics = new ControlSyncMetrics(host.metrics.registry, host.name);
+  const settings = new SettingsStore(host.clock, metrics);
+  const control = o.controlState ? new ControlState() : undefined;
+  const timers: NodeJS.Timeout[] = [];
+  const run: ControlSyncRun = {
+    host,
+    source: o.source,
+    metrics,
+    t,
+    timers,
+    signal: abort.signal,
+    sleep: (ms) => realSleep(ms, abort.signal),
+    warn: (msg, err) => host.logger.warn({ kind: 'control-sync', err: err instanceof Error ? { type: err.name, message: err.message } : String(err) }, msg),
+  };
+
+  applyLogLevel(host, settings);
+  applyLogSampling(host, settings);
+  const acceptSetting = logSamplingGate(host);
 
   const tasks: Promise<void>[] = [];
   if (control && o.controlState) {
-    const source = o.controlState;
     host.readiness.register('control-state');
-    tasks.push(
-      (async () => {
-        let first = true;
-        while (!abort.signal.aborted) {
-          try {
-            for (const e of await source.read()) control.apply(e);
-            if (first) host.readiness.complete('control-state');
-            first = false;
-          } catch (err) {
-            warn(first ? '제어 상태를 읽지 못했다(준비 상태가 되지 않는다)' : '제어 상태 다시 맞춤 실패', err);
-            if (first) {
-              await sleep(t.retryMs);
-              continue;
-            }
-          }
-          await sleep(t.reconcileMs);
-        }
-      })(),
-    );
+    tasks.push(syncControlState(run, o.controlState, control));
   }
 
-  /**
-   * 방송형 토픽 하나를 읽는 백그라운드 작업을 만든다. 시작 위치를 재고, 끝을 따라잡으면 준비 상태의 그 작업(kind)을 끝낸다.
-   * degradeAfterMs 안에 따라잡지 못하면(Kafka에 닿지 못할 때 등) 그 작업을 끝난 것으로 치고 control_sync_lagging을 1로 둔다(따라잡으면 0)
-   */
-  const topicTask = (kind: 'settings' | 'sessions', topic: string, startAt: () => Promise<Map<number, bigint>>, onRecord: (r: BroadcastRecord) => void) => {
-    host.readiness.register(kind);
-    const labels = { service: host.name, kind };
-    const lagLabels = { service: host.name, topic };
-    metrics.lagging.set(labels, 0);
-    metrics.consumerLag.set(lagLabels, 0);
-    metrics.skipped.inc({ ...lagLabels, reason: 'unreadable' satisfies ControlSyncSkipReason }, 0);
-    let caughtUp = false;
-    let degraded = false;
-    timers.push(
-      setTimeout(() => {
-        if (caughtUp) return;
-        degraded = true;
-        metrics.lagging.set(labels, 1);
-        host.readiness.complete(kind);
-      }, t.degradeAfterMs),
-    );
-    return (async () => {
-      while (!abort.signal.aborted) {
-        let high: Map<number, bigint>;
-        let pos: Map<number, bigint>;
-        try {
-          const marks = await o.source.watermarks(topic);
-          high = new Map([...marks].map(([p, w]) => [p, w.high]));
-          pos = await startAt();
-          for (const [p, w] of marks) if (!pos.has(p)) pos.set(p, w.low);
-        } catch (err) {
-          if (!degraded) warn(`${topic} 시작 위치를 재지 못했다`, err);
-          await sleep(t.retryMs);
-          continue;
-        }
-        let last = 0;
-        const check = () => {
-          for (const [p, h] of high) if ((pos.get(p) ?? 0n) < h) return false;
-          return true;
-        };
-        const reached = () => {
-          metrics.consumerLag.set(lagLabels, 0);
-          if (caughtUp) return;
-          caughtUp = true;
-          if (degraded) metrics.lagging.set(labels, 0);
-          host.readiness.complete(kind);
-        };
-        if (check()) reached();
-        const measure = setInterval(() => {
-          void o.source
-            .watermarks(topic)
-            .then((marks) => {
-              for (const [p, w] of marks) high.set(p, w.high);
-              if (check()) reached();
-              else if (last > 0) metrics.consumerLag.set(lagLabels, Math.max(0, host.clock.now() - last) / 1000);
-            })
-            .catch(() => {});
-        }, t.measureMs);
-        try {
-          const from = new Map(pos);
-          await o.source.read(
-            topic,
-            from,
-            (r) => {
-              pos.set(r.partition, r.offset + 1n);
-              last = r.timestamp;
-              try {
-                onRecord(r);
-              } catch (err) {
-                metrics.skipped.inc({ ...lagLabels, reason: 'unreadable' satisfies ControlSyncSkipReason });
-                warn(`${topic} 사건을 읽지 못해 건너뛴다(파티션 ${r.partition}, 오프셋 ${r.offset})`, err);
-              }
-              if (check()) reached();
-              else metrics.consumerLag.set(lagLabels, Math.max(0, host.clock.now() - r.timestamp) / 1000);
-            },
-            abort.signal,
-          );
-        } catch (err) {
-          if (!abort.signal.aborted) warn(`${topic} 읽기가 끊겼다(다시 시작한다)`, err);
-        } finally {
-          clearInterval(measure);
-        }
-        if (!abort.signal.aborted) await sleep(t.retryMs);
-      }
-    })();
-  };
-
   tasks.push(
-    topicTask(
+    startTopicTask(
+      run,
       'settings',
       CONTROL_TOPICS.settings,
       async () => new Map(),
@@ -471,11 +514,12 @@ export function startControlSync(host: ControlSyncHost, o: ControlSyncOptions): 
   );
   const sessionsTopic = CONTROL_TOPICS.sessionsTerminated;
   const replacedLabels = { service: host.name, topic: sessionsTopic, reason: 'time_replaced' satisfies ControlSyncSkipReason };
-  // 세 줄(두 토픽의 unreadable, 종료 사건 토픽의 time_replaced)을 0으로 미리 낸다. unreadable은 topicTask가 낸다. 설정만 읽으면 한 줄이다
+  // 세 줄(두 토픽의 unreadable, 종료 사건 토픽의 time_replaced)을 0으로 미리 낸다. unreadable은 startTopicTask가 낸다. 설정만 읽으면 한 줄이다
   if (o.sessions !== false) {
     metrics.skipped.inc(replacedLabels, 0);
     tasks.push(
-      topicTask(
+      startTopicTask(
+        run,
         'sessions',
         sessionsTopic,
         // Kafka가 돌아올 때마다 '지금 − 15분'을 다시 잰다

@@ -19,6 +19,7 @@ import {
   type AdminLoginAccount,
   type AdminLoginSignals,
   type AdminLoginStore,
+  type AdminPasskeyRow,
   type AdminPasskeyStore,
   type AdminPasswords,
   type AdminSecondStepStore,
@@ -27,6 +28,7 @@ import {
   type AdminReauthSigner,
   LOGIN_COUNTERS,
   type LoginCounters,
+  type LoginFailureRecorded,
   PASSKEY_CHALLENGES,
   type PasskeyChallenges,
   ROLES_OF_AUD,
@@ -38,7 +40,7 @@ import {
   type WebAuthnCeremonies,
 } from '../domain/ports.js';
 import { matchTotp } from '../domain/totp.js';
-import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAddressOf } from './login-password-step.js';
+import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAddressOf, timedLockOf } from './login-password-step.js';
 import { ADMIN_AUTH_CONFIG } from './set-admin-password.js';
 import { recordLegalAccess } from '../../session/legal-access-log.js';
 
@@ -63,6 +65,7 @@ export type ReauthStartOutcome =
 export type ReauthFinishOutcome = ReauthDone | { kind: 'STEP_INVALID' } | { kind: 'ASSERTION_INVALID' } | { kind: 'SESSION_INVALID' } | { kind: 'LOCKED'; lock: 'PROTECT' };
 
 type Store = AdminSecondStepStore & AdminLoginStore & AdminSessionStore & AdminPasskeyStore;
+type StartInput = { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string; userAgent?: string };
 type Ctx = { aud: AdminAud; accountId: string; email: string; pair: string; ipHash: string; act: ReauthAct; ip: string; userAgent?: string };
 
 @Injectable()
@@ -82,7 +85,7 @@ export class ReauthenticateAdmin {
   ) {}
 
   /** @throws LoginCountersUnavailable·PepperUnavailable·TotpKeyUnavailable·PasskeyChallengesUnavailable(받는 층이 503으로) */
-  async start(i: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string; userAgent?: string }): Promise<ReauthStartOutcome> {
+  async start(i: StartInput): Promise<ReauthStartOutcome> {
     if (!REAUTH_ACTS_OF_AUD[i.aud].includes(i.act)) throw new Error(`${i.aud} 콘솔이 받지 않는 작업 묶음이다: ${i.act}`);
     const lease = await this.counters.acquire(i.accountId, this.clock.now(), BUSY_LEASE_MS);
     if (!lease) return { kind: 'BUSY' };
@@ -93,7 +96,7 @@ export class ReauthenticateAdmin {
     }
   }
 
-  async #start(i: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct; password: string; code: string; withPasskey: boolean; ip: string; userAgent?: string }): Promise<ReauthStartOutcome> {
+  async #start(i: StartInput): Promise<ReauthStartOutcome> {
     const now = this.clock.now();
     const account = await this.#account(i.aud, i.accountId);
     const session = account && (await this.#session(i.aud, i.accountId, i.sessionId, now));
@@ -102,46 +105,62 @@ export class ReauthenticateAdmin {
       return { kind: 'SESSION_INVALID' };
     }
     const c: Ctx = { aud: i.aud, accountId: account.id, email: account.email, pair: session.pairRef, ipHash: shortHash(sourceAddressOf(i.ip)), act: i.act, ip: i.ip, userAgent: i.userAgent };
-    // 잠김: 비밀번호를 보지 않고 거절하고 세지 않는다(보호 잠금이면 재인증 토큰을 주지 않는다, auth-controls §3.2)
-    const lock = activeLock(account.state, now);
-    if (lock?.kind === 'PROTECT') return this.#locked(i.aud, { kind: 'LOCKED', lock: 'PROTECT' }, { clientIp: i.ip, userAgent: i.userAgent });
-    const peek = await this.counters.peek({ subject: account.id, pair: c.pair, ipHash: c.ipHash, now });
-    const until = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, peek.pairLockedUntil !== null && peek.pairLockedUntil > now ? peek.pairLockedUntil : 0);
-    if (until > now) return this.#locked(i.aud, { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(until, now) }, { clientIp: i.ip, userAgent: i.userAgent });
+    const locked = await this.#lockedBefore(c, account.state, now);
+    if (locked) return locked;
     // 패스키를 요청했는데 없으면 비밀번호를 보기 전에 답한다(인증 앱 코드도 쓰지 않는다)
-    const passkeys = i.withPasskey ? await this.store.listPasskeys(account.id) : [];    if (i.withPasskey && passkeys.length === 0) {
+    const passkeys = i.withPasskey ? await this.store.listPasskeys(account.id) : [];
+    if (i.withPasskey && passkeys.length === 0) {
       recordLegalAccess({ event: 'REAUTH', result: 'FAILED', failure: 'passkey', act: i.act, accountId: account.id, clientIp: i.ip, userAgent: i.userAgent, isAdmin: true });
       return { kind: 'NO_PASSKEY' };
     }
     if (!account.passwordPhc || !(await this.passwords.verify(account.id, i.password, account.passwordPhc))) return this.#passwordFailed(c, now);
-    // 인증 앱 코드: TOTP 6자리만(복구 코드는 받지 않는다). 받은 시간 칸을 적어 다시 받지 않는다
-    const code = i.code.replace(/\s/g, '');
-    const t = /^\d{6}$/.test(code) ? await this.store.getTotp(account.id) : null;
-    if (!t?.seedEnc) return this.#codeFailed(c, now);
+    const checked = await this.#checkTotp(account.id, i.code, now);
+    // 그 계정으로 풀 수 없는 시드는 세지 않는다(로그인 2단계와 같다)
+    if (checked === 'SEED_UNREADABLE') return { kind: 'CODE_INVALID', remainingAttempts: remainingBeforeLock(account.state, this.cfg, true) };
+    if (checked === 'WRONG') return this.#codeFailed(c, now);
+    const factors: ReauthFactor[] = ['password', 'totp'];
+    if (!i.withPasskey) return this.#issue({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: i.act }, factors, null, now, { clientIp: i.ip, userAgent: i.userAgent });
+    return this.#askPasskey({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: i.act }, factors, passkeys, now);
+  }
+
+  /** 잠김: 비밀번호를 보지 않고 거절하고 세지 않는다(보호 잠금이면 재인증 토큰을 주지 않는다, auth-controls §3.2). 잠기지 않았으면 null */
+  async #lockedBefore(c: Ctx, state: AdminLoginAccount['state'], now: number): Promise<ReauthStartOutcome | null> {
+    const contact = { clientIp: c.ip, userAgent: c.userAgent };
+    const lock = activeLock(state, now);
+    if (lock?.kind === 'PROTECT') return this.#locked(c.aud, { kind: 'LOCKED', lock: 'PROTECT' }, contact);
+    const peek = await this.counters.peek({ subject: c.accountId, pair: c.pair, ipHash: c.ipHash, now });
+    const timed = timedLockOf(lock, peek.pairLockedUntil, now);
+    return timed && this.#locked(c.aud, { kind: 'LOCKED', lock: 'TIMED', ...timed }, contact);
+  }
+
+  /** 인증 앱 코드: TOTP 6자리만(복구 코드는 받지 않는다). 받은 시간 칸을 적어 다시 받지 않는다 */
+  async #checkTotp(accountId: string, rawCode: string, now: number): Promise<'OK' | 'WRONG' | 'SEED_UNREADABLE'> {
+    const code = rawCode.replace(/\s/g, '');
+    const t = /^\d{6}$/.test(code) ? await this.store.getTotp(accountId) : null;
+    if (!t?.seedEnc) return 'WRONG';
     let seed: Buffer;
     try {
-      seed = await this.cipher.decrypt(account.id, t.seedEnc);
+      seed = await this.cipher.decrypt(accountId, t.seedEnc);
     } catch (e) {
-      if (e instanceof TotpSeedUnreadable) {
-        // 그 계정으로 풀 수 없는 시드: 어떤 코드로도 통과하지 못한다. 보안 경보만 남기고 세지 않는다(로그인 2단계와 같다)
-        this.signals.alert('totp_seed_unreadable');
-        return { kind: 'CODE_INVALID', remainingAttempts: remainingBeforeLock(account.state, this.cfg, true) };
-      }
-      throw e;
+      if (!(e instanceof TotpSeedUnreadable)) throw e;
+      // 그 계정으로 풀 수 없는 시드: 어떤 코드로도 통과하지 못한다. 보안 경보만 남긴다
+      this.signals.alert('totp_seed_unreadable');
+      return 'SEED_UNREADABLE';
     }
     const step = matchTotp(seed, code, now, t.lastStep);
     seed.fill(0);
-    if (step === null || !(await this.store.recordTotpStep(account.id, step, now))) return this.#codeFailed(c, now);
-    const factors: ReauthFactor[] = ['password', 'totp'];
-    if (!i.withPasskey) return this.#issue({ aud: i.aud, accountId: account.id, sessionId: i.sessionId, act: i.act }, factors, null, now, { clientIp: i.ip, userAgent: i.userAgent });
-    // 패스키 단계: 챌린지(32바이트)와 그 계정 패스키만 허용한 확인 옵션
+    return step !== null && (await this.store.recordTotpStep(accountId, step, now)) ? 'OK' : 'WRONG';
+  }
+
+  /** 패스키 단계: 챌린지(32바이트)와 그 계정 패스키만 허용한 확인 옵션 */
+  async #askPasskey(c: { aud: AdminAud; accountId: string; sessionId: string; act: ReauthAct }, factors: ReauthFactor[], passkeys: readonly AdminPasskeyRow[], now: number): Promise<ReauthStartOutcome> {
     const challenge = randomBytes(WEBAUTHN_CHALLENGE_BYTES);
     const reauthStep = randomBytes(32).toString('base64url');
-    const publicKey = await this.webauthn.requestOptions({ rp: this.rps[i.aud], challenge, allow: passkeys.map((p) => ({ id: p.credentialId, transports: p.transports })), timeoutMs: WEBAUTHN_CHALLENGE_TTL_MS });
+    const publicKey = await this.webauthn.requestOptions({ rp: this.rps[c.aud], challenge, allow: passkeys.map((p) => ({ id: p.credentialId, transports: p.transports })), timeoutMs: WEBAUTHN_CHALLENGE_TTL_MS });
     await this.challenges.put(
       'REAUTH',
       handleHashOf(reauthStep),
-      { kind: 'REAUTH', accountId: account.id, sessionId: i.sessionId, aud: i.aud, challenge: challenge.toString('base64url'), expiresAt: now + WEBAUTHN_CHALLENGE_TTL_MS, act: i.act, factors, allow: passkeys.map((p) => p.id) },
+      { kind: 'REAUTH', accountId: c.accountId, sessionId: c.sessionId, aud: c.aud, challenge: challenge.toString('base64url'), expiresAt: now + WEBAUTHN_CHALLENGE_TTL_MS, act: c.act, factors, allow: passkeys.map((p) => p.id) },
       WEBAUTHN_CHALLENGE_TTL_MS,
     );
     return { kind: 'PASSKEY', reauthStep, publicKey, expiresInSeconds: WEBAUTHN_CHALLENGE_TTL_MS / 1000 };
@@ -219,20 +238,11 @@ export class ReauthenticateAdmin {
     if (!written) return { kind: 'SESSION_INVALID' };
     if (!box.d) return this.#lockedOf(c.aud, written, now, { clientIp: c.ip, userAgent: c.userAgent });
     const lock = activeLock(box.d.next, now);
-    const rec = await this.counters.recordFailure({
-      subject: c.accountId,
-      pair: c.pair,
-      ipHash: c.ipHash,
-      emailHash: shortHash(emailKeyOf(c.email)),
-      now,
-      accountLockedUntil: pairLockUntilOf(box.d.next, now, this.cfg),
-      pairLockMs: pairLockMsOf(box.d.next, now, this.cfg),
-      limits: failureLimitsOf(this.cfg),
-    });
+    const rec = await this.#recordFailure(c, box.d.next, now);
     await signalPasswordFailure(this.signals, this.store, { accountId: c.accountId, aud: c.aud, notices: box.d.notices, rec, now });
     if (lock?.kind === 'PROTECT') return { kind: 'LOCKED', lock: 'PROTECT' };
-    const lockedUntil = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, rec.pairLockedUntil ?? 0);
-    if (lockedUntil > now) return { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(lockedUntil, now) };
+    const timed = timedLockOf(lock, rec.pairLockedUntil, now);
+    if (timed) return { kind: 'LOCKED', lock: 'TIMED', ...timed };
     return { kind: 'PASSWORD_INVALID' };
   }
 
@@ -248,16 +258,7 @@ export class ReauthenticateAdmin {
     if (!written) return { kind: 'SESSION_INVALID' };
     if (!box.d) return this.#lockedOf(c.aud, written, now, { clientIp: c.ip, userAgent: c.userAgent });
     const lock = activeLock(box.d.next, now);
-    const rec = await this.counters.recordFailure({
-      subject: c.accountId,
-      pair: c.pair,
-      ipHash: c.ipHash,
-      emailHash: shortHash(emailKeyOf(c.email)),
-      now,
-      accountLockedUntil: pairLockUntilOf(box.d.next, now, this.cfg),
-      pairLockMs: pairLockMsOf(box.d.next, now, this.cfg),
-      limits: failureLimitsOf(this.cfg),
-    });
+    const rec = await this.#recordFailure(c, box.d.next, now);
     this.signals.failure(c.aud, 'second_factor');
     if (rec.newAccountAlert) {
       this.signals.alert('multi_source');
@@ -270,9 +271,23 @@ export class ReauthenticateAdmin {
       this.signals.alert('protect_lock');
       return { kind: 'LOCKED', lock: 'PROTECT' };
     }
-    const lockedUntil = Math.max(lock?.kind === 'TIMED' ? lock.until : 0, rec.pairLockedUntil ?? 0);
-    if (lockedUntil > now) return { kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: secondsUntil(lockedUntil, now) };
+    const timed = timedLockOf(lock, rec.pairLockedUntil, now);
+    if (timed) return { kind: 'LOCKED', lock: 'TIMED', ...timed };
     return { kind: 'CODE_INVALID', remainingAttempts: Math.max(0, Math.min(remainingBeforeLock(box.d.next, this.cfg, true), this.cfg.pairLockAfterFailures - rec.pairFailures)) };
+  }
+
+  /** 출발지가 든 실패 셈(비밀번호·인증 앱 코드가 같이 쓴다) */
+  #recordFailure(c: Ctx, next: AdminLoginAccount['state'], now: number): Promise<LoginFailureRecorded> {
+    return this.counters.recordFailure({
+      subject: c.accountId,
+      pair: c.pair,
+      ipHash: c.ipHash,
+      emailHash: shortHash(emailKeyOf(c.email)),
+      now,
+      accountLockedUntil: pairLockUntilOf(next, now, this.cfg),
+      pairLockMs: pairLockMsOf(next, now, this.cfg),
+      limits: failureLimitsOf(this.cfg),
+    });
   }
 
   /** 확인하는 사이 다른 시도가 잠갔다: 세지 않고 지금 잠금으로 답한다 */

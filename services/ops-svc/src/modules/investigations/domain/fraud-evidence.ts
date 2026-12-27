@@ -446,40 +446,50 @@ function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
   return null;
 }
 
+type CaptureMediaType = 'image/png' | 'image/jpeg' | 'application/pdf';
+
+const exceedsCaptureLimits = (size: { width: number; height: number }): boolean =>
+  size.width > EVIDENCE_CAPTURE_MAX_SIDE || size.height > EVIDENCE_CAPTURE_MAX_SIDE || size.width * size.height > EVIDENCE_CAPTURE_MAX_PIXELS;
+
+/** 헤더에서 읽은 화소. PDF이거나 읽지 못하면 null이고, 상한을 넘으면 422다 */
+function boundedCaptureSize(bytes: Uint8Array, mediaType: CaptureMediaType): { width: number; height: number } | null {
+  if (mediaType === 'application/pdf') return null;
+  const size = mediaType === 'image/png' ? pngSize(bytes) : jpegSize(bytes);
+  if (size && exceedsCaptureLimits(size)) throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처의 화소가 너무 많습니다');
+  return size;
+}
+
+/** 게시물 주소: 사용자 정보 없는 http·https, 2048자까지 */
+function parsePostUrl(url: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw problem('external-post-source-invalid', 422, '게시물 주소가 올바르지 않습니다');
+  }
+  const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  const hasCredentials = parsed.username !== '' || parsed.password !== '';
+  if (!isHttp || hasCredentials || parsed.hostname === '' || url.length > 2048) {
+    throw problem('external-post-source-invalid', 422, '게시물 주소는 http·https만 받습니다');
+  }
+  return parsed;
+}
+
 export function validateExternalPost(o: {
   url: string;
   source: ExternalPostSource;
   capture: { name: string; bytes: Uint8Array };
   maskRegions?: readonly MaskRegion[];
-}): { url: string; site: string; mediaType: 'image/png' | 'image/jpeg' | 'application/pdf'; extension: 'png' | 'jpg' | 'pdf'; width: number | null; height: number | null } {
-  let parsed: URL;
-  try {
-    parsed = new URL(o.url);
-  } catch {
-    throw problem('external-post-source-invalid', 422, '게시물 주소가 올바르지 않습니다');
-  }
-  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username !== '' || parsed.password !== '' || parsed.hostname === '' || o.url.length > 2048) {
-    throw problem('external-post-source-invalid', 422, '게시물 주소는 http·https만 받습니다');
-  }
+}): { url: string; site: string; mediaType: CaptureMediaType; extension: 'png' | 'jpg' | 'pdf'; width: number | null; height: number | null } {
+  const parsed = parsePostUrl(o.url);
   const ext = extensionOf(o.capture.name);
   if (ext === null || !(ext in MAGIC)) throw problem('external-post-capture-type-invalid', 415, 'PNG·JPEG·PDF 캡처만 받습니다');
   const mediaType = ext === 'png' ? 'image/png' : ext === 'jpg' ? 'image/jpeg' : 'application/pdf';
   if (o.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw problem('external-post-capture-too-large', 413, '화면 캡처는 10MB까지 올릴 수 있습니다');
   if (!startsWith(o.capture.bytes, MAGIC[ext]!)) throw problem('external-post-capture-type-invalid', 415, '확장자와 파일 내용이 맞지 않습니다');
-  let width: number | null = null;
-  let height: number | null = null;
-  if (ext === 'png' || ext === 'jpg') {
-    const size = ext === 'png' ? pngSize(o.capture.bytes) : jpegSize(o.capture.bytes);
-    if (size) {
-      width = size.width;
-      height = size.height;
-      if (width > EVIDENCE_CAPTURE_MAX_SIDE || height > EVIDENCE_CAPTURE_MAX_SIDE || width * height > EVIDENCE_CAPTURE_MAX_PIXELS) {
-        throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처의 화소가 너무 많습니다');
-      }
-    }
-  }
+  const size = boundedCaptureSize(o.capture.bytes, mediaType);
   if (o.maskRegions && !maskRegionsValid(o.maskRegions)) throw problem('invalid-body', 400, '가릴 자리가 올바르지 않습니다');
-  return { url: o.url, site: parsed.hostname, mediaType, extension: ext as 'png' | 'jpg' | 'pdf', width, height };
+  return { url: o.url, site: parsed.hostname, mediaType, extension: ext as 'png' | 'jpg' | 'pdf', width: size?.width ?? null, height: size?.height ?? null };
 }
 
 export function maskRegionsValid(regions: readonly MaskRegion[]): boolean {
@@ -491,49 +501,59 @@ export function maskRegionsValid(regions: readonly MaskRegion[]): boolean {
   });
 }
 
-/** 보기용 사본은 sharp로 다시 쓴 PNG다. 상자를 검게 칠하고 EXIF·XMP·ICC를 포함한 메타데이터를 버린다. PDF는 만들지 않는다. */
-export async function maskCapture(o: {
-  bytes: Uint8Array;
-  mediaType: 'image/png' | 'image/jpeg' | 'application/pdf';
-  regions: readonly MaskRegion[];
-}): Promise<Uint8Array | undefined> {
-  if (o.mediaType === 'application/pdf') return undefined;
-  if (!maskRegionsValid(o.regions)) throw problem('invalid-body', 400, '가릴 자리가 올바르지 않습니다');
-  const size = o.mediaType === 'image/png' ? pngSize(o.bytes) : jpegSize(o.bytes);
-  if (size && (size.width > EVIDENCE_CAPTURE_MAX_SIDE || size.height > EVIDENCE_CAPTURE_MAX_SIDE || size.width * size.height > EVIDENCE_CAPTURE_MAX_PIXELS)) {
-    throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처의 화소가 너무 많습니다');
-  }
-  let out: Buffer;
-  let info: { width: number; height: number; channels: number };
+interface RawCapture {
+  readonly data: Buffer;
+  readonly width: number;
+  readonly height: number;
+  readonly channels: number;
+}
+
+async function decodeCapture(bytes: Uint8Array): Promise<RawCapture> {
   try {
-    const decoded = await sharp(Buffer.from(o.bytes), { failOn: 'none', limitInputPixels: EVIDENCE_CAPTURE_MAX_PIXELS })
+    const { data, info } = await sharp(Buffer.from(bytes), { failOn: 'none', limitInputPixels: EVIDENCE_CAPTURE_MAX_PIXELS })
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
-    out = decoded.data;
-    info = decoded.info;
+    return { data, width: info.width, height: info.height, channels: info.channels };
   } catch {
     throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처를 읽을 수 없거나 화소가 너무 많습니다');
   }
-  const { width, height, channels } = info;
+}
+
+/** 가릴 상자를 해석한 화소 위에 바로 검게 칠한다. 한 줄씩 칠하고 PAINT_BYTES_PER_TURN마다 이벤트 루프에 차례를 넘긴다 */
+async function paintBlack({ data, width, height, channels }: RawCapture, regions: readonly MaskRegion[]): Promise<void> {
   const blackRow = Buffer.alloc(width * channels);
   for (let alpha = 3; alpha < blackRow.length; alpha += channels) blackRow[alpha] = 255;
   let painted = 0;
-  for (const r of o.regions) {
+  for (const r of regions) {
     const left = Math.max(0, Math.floor(r.x * width));
     const top = Math.max(0, Math.floor(r.y * height));
     const right = Math.min(width, Math.ceil((r.x + r.w) * width));
     const bottom = Math.min(height, Math.ceil((r.y + r.h) * height));
     const row = blackRow.subarray(0, Math.max(0, right - left) * channels);
     for (let y = top; y < bottom; y += 1) {
-      out.set(row, (y * width + left) * channels);
+      data.set(row, (y * width + left) * channels);
       painted += row.length;
       if (painted < PAINT_BYTES_PER_TURN) continue;
       painted = 0;
       await new Promise((resolve) => setImmediate(resolve));
     }
   }
-  return sharp(out, { raw: { width, height, channels: channels as 4 } }).png({ compressionLevel: 9 }).toBuffer();
+}
+
+/** 보기용 사본은 sharp로 다시 쓴 PNG다. 상자를 검게 칠하고 EXIF·XMP·ICC를 포함한 메타데이터를 버린다. PDF는 만들지 않는다. */
+export async function maskCapture(o: {
+  bytes: Uint8Array;
+  mediaType: CaptureMediaType;
+  regions: readonly MaskRegion[];
+}): Promise<Uint8Array | undefined> {
+  if (o.mediaType === 'application/pdf') return undefined;
+  if (!maskRegionsValid(o.regions)) throw problem('invalid-body', 400, '가릴 자리가 올바르지 않습니다');
+  boundedCaptureSize(o.bytes, o.mediaType);
+  const raw = await decodeCapture(o.bytes);
+  await paintBlack(raw, o.regions);
+  const { data, width, height, channels } = raw;
+  return sharp(data, { raw: { width, height, channels: channels as 4 } }).png({ compressionLevel: 9 }).toBuffer();
 }
 
 export function objectionCompensationOf(

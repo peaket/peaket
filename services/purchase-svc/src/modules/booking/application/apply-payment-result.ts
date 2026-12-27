@@ -160,21 +160,11 @@ export class ApplyPaymentResult {
     for (let retry = 0; ; retry += 1) {
       const d = decidePaymentResult(event, order);
       if (d.kind === 'SKIP') {
-        // 승인된 주문에 다시 온 사건: 커밋 뒤 구매 세션 끝내기가 한 번 실패했을 수 있어 그것만 다시 한다(Paying 풀기는 하지 않는다)
-        if (order && (d.reason === 'DUPLICATE' || d.reason === 'ALREADY_THERE') && PAYMENT_RESULT_SESSION_DONE_STATUSES.has(order.status)) {
-          const o = order;
-          await this.#bestEffort(o.orderId, 'complete_session', () => this.deps.sessions.complete(o.purchaseSessionId));
-        }
+        await this.#completeSessionAgain(d.reason, order);
         return { status: 'SKIPPED', reason: d.reason };
       }
       if (d.kind === 'HOLD') {
-        // 발권 중인 주문에 입금 되돌림이 왔다: 전이는 정본대로 CONFIRMED만 T21이라 보류하고, 돈이 없는 티켓이 새로 나가지 않게 발권 작업을 멈춘다(사람이 발권을 다시 켜 CONFIRMED가 된 뒤 RB-11 다시 처리가 T21로 간다).
-        // 멈추지 못하면 DB 오류를 그대로 던져 처리기가 일시 실패로 다시 한다(발권이 도는 채 보류하지 않는다, BUILD_ORDER HOT-152 코드 리뷰)
-        if (d.reason === 'DEPOSIT_REVERSED_NOT_CONFIRMED' && order?.status === 'APPROVED') await this.deps.writes.holdIssue(order.orderId);
-        // 닫힌 주문에 과금: CS 처리함 건(CHARGED_ON_CLOSED_ORDER) 후보를 한 번 남긴다(PRF-175). DB 오류는 그대로 던져 처리기가 일시 실패로 다시 한다
-        if (d.reason === 'CHARGED_ON_CLOSED_ORDER' && order && this.deps.chargedClosedCases && isChargedClosedEventType(event.type)) {
-          await this.deps.chargedClosedCases.mark({ orderId: order.orderId, eventType: event.type, nowMs: this.deps.clock.now() });
-        }
+        await this.#beforeHold(event, d.reason, order);
         throw this.#held(event, d.reason);
       }
       // APPLY는 주문이 있을 때만 나온다(결정 ①)
@@ -183,14 +173,7 @@ export class ApplyPaymentResult {
       const out = await timeHotPath(this.deps.hotPath, 'payment.result.write', () => this.#write(d, event, o));
       if (out.status === 'APPLIED') {
         await timeHotPath(this.deps.hotPath, 'payment.result.after_commit', () => this.#afterCommit(d, o));
-        // 바로 답할 상태로 갔으면(실패·입금 대기·UNKNOWN) 구매 세션 일(끝내기·Paying 풀기)을 마친 뒤 이 주문을 기다리는 long polling을 깨운다
-        // (브라우저가 결과를 받고 움직일 때 세션이 정리돼 있게). APPROVED(T9·T13·T16)는 기다리는 상태라 깨우지 않는다(PRF-166 리뷰 고침 L3)
-        const to = transitionById(d.transition)?.to;
-        if (to !== undefined && PAYMENT_STATUS_IMMEDIATE.has(to)) this.#orderChanged(o.orderId);
-        // 승인(T9·T13·T16)은 같은 트랜잭션에서 발권 재시도 큐 행을 넣었다: 커밋 뒤 일을 마친 뒤 발권 실행기를 곧바로 한 번 깨운다(1초 틱을 기다리지 않는다, PRF-170)
-        if (d.write === 'APPROVE') this.#approved(o.orderId);
-        // 되돌림(T21)은 같은 트랜잭션에서 티켓 무효 작업 행을 넣었다: 커밋 뒤 곧바로 무효 실행기를 깨운다(BUILD_ORDER HOT-152)
-        if (d.write === 'REVERSE') this.#depositReversed(o.orderId);
+        this.#wakeAfterCommit(d, o.orderId);
         return { status: 'APPLIED', transition: d.transition, write: d.write };
       }
       // 판매 행이 좌석 수만큼 SOLD가 되지 않았다(되돌렸다): 과금됐는데 좌석을 줄 수 없다
@@ -203,6 +186,35 @@ export class ApplyPaymentResult {
       if (retry >= PAYMENT_RESULT_STALE_RETRIES) throw new PaymentResultConflict(event.orderId);
       order = await timeHotPath(this.deps.hotPath, 'payment.result.read', () => this.deps.reads.read(event.orderId));
     }
+  }
+
+  /** 승인된 주문에 다시 온 사건: 커밋 뒤 구매 세션 끝내기가 한 번 실패했을 수 있어 그것만 다시 한다(Paying 풀기는 하지 않는다) */
+  async #completeSessionAgain(reason: PaymentResultSkipReason, order: PaymentResultOrder | undefined): Promise<void> {
+    if (!order || (reason !== 'DUPLICATE' && reason !== 'ALREADY_THERE') || !PAYMENT_RESULT_SESSION_DONE_STATUSES.has(order.status)) return;
+    await this.#bestEffort(order.orderId, 'complete_session', () => this.deps.sessions.complete(order.purchaseSessionId));
+  }
+
+  /** 보류 표지를 던지기 전에 적어 둘 것 */
+  async #beforeHold(event: PaymentResultEvent, reason: PaymentResultHoldReason, order: PaymentResultOrder | undefined): Promise<void> {
+    // 발권 중인 주문에 입금 되돌림이 왔다: 전이는 정본대로 CONFIRMED만 T21이라 보류하고, 돈이 없는 티켓이 새로 나가지 않게 발권 작업을 멈춘다(사람이 발권을 다시 켜 CONFIRMED가 된 뒤 RB-11 다시 처리가 T21로 간다).
+    // 멈추지 못하면 DB 오류를 그대로 던져 처리기가 일시 실패로 다시 한다(발권이 도는 채 보류하지 않는다, BUILD_ORDER HOT-152 코드 리뷰)
+    if (reason === 'DEPOSIT_REVERSED_NOT_CONFIRMED' && order?.status === 'APPROVED') await this.deps.writes.holdIssue(order.orderId);
+    // 닫힌 주문에 과금: CS 처리함 건(CHARGED_ON_CLOSED_ORDER) 후보를 한 번 남긴다(PRF-175). DB 오류는 그대로 던져 처리기가 일시 실패로 다시 한다
+    if (reason === 'CHARGED_ON_CLOSED_ORDER' && order && this.deps.chargedClosedCases && isChargedClosedEventType(event.type)) {
+      await this.deps.chargedClosedCases.mark({ orderId: order.orderId, eventType: event.type, nowMs: this.deps.clock.now() });
+    }
+  }
+
+  /** 커밋 뒤 일을 마친 뒤 이 주문을 기다리는 쪽(long polling·발권·티켓 무효 실행기)을 깨운다 */
+  #wakeAfterCommit(d: ApplyDecision, orderId: string): void {
+    // 바로 답할 상태로 갔으면(실패·입금 대기·UNKNOWN) 구매 세션 일(끝내기·Paying 풀기)을 마친 뒤 이 주문을 기다리는 long polling을 깨운다
+    // (브라우저가 결과를 받고 움직일 때 세션이 정리돼 있게). APPROVED(T9·T13·T16)는 기다리는 상태라 깨우지 않는다(PRF-166 리뷰 고침 L3)
+    const to = transitionById(d.transition)?.to;
+    if (to !== undefined && PAYMENT_STATUS_IMMEDIATE.has(to)) this.#orderChanged(orderId);
+    // 승인(T9·T13·T16)은 같은 트랜잭션에서 발권 재시도 큐 행을 넣었다: 커밋 뒤 일을 마친 뒤 발권 실행기를 곧바로 한 번 깨운다(1초 틱을 기다리지 않는다, PRF-170)
+    if (d.write === 'APPROVE') this.#approved(orderId);
+    // 되돌림(T21)은 같은 트랜잭션에서 티켓 무효 작업 행을 넣었다: 커밋 뒤 곧바로 무효 실행기를 깨운다(BUILD_ORDER HOT-152)
+    if (d.write === 'REVERSE') this.#depositReversed(orderId);
   }
 
   /** 결정의 쓰기 갈래 하나(한 트랜잭션). 회차·좌석·계정은 사건이 아니라 주문의 것이다(사건 eventId는 Kafka 키로 쓰는 회차다) */

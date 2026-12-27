@@ -10,6 +10,10 @@ type Row = AdminAccountRow &
 type SessionRow = { id: string; accountId: string; aud: AdminAud; refreshHash: string; prevRefreshHash: string | null; rotatedAt: number | null; refreshUsed: boolean; refreshFamily: string; pairRef: string; deviceLabel: string | null; createdAt: number; absoluteExpiresAt: number; idleExpiresAt: number; terminatedAt: number | null; terminationReason: string | null };
 /** 패스키 행 복사(structuredClone은 Buffer를 평범한 Uint8Array로 바꾸므로 쓰지 않는다) */
 const clonePasskey = (p: AdminPasskeyRow): AdminPasskeyRow => ({ ...p, credentialId: Buffer.from(p.credentialId), publicKey: Buffer.from(p.publicKey), transports: [...p.transports] });
+/** 초대와 수락 단계의 칸을 비운 값 */
+const INVITE_CLEARED = { inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null } satisfies Partial<Row>;
+/** 자격(비밀번호·인증 앱·초대)을 모두 지운 값. 로그인 상태는 FRESH_LOGIN_STATE를 따로 싣는다 */
+const CREDENTIALS_CLEARED = { passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, ...INVITE_CLEARED } satisfies Partial<Row>;
 type Step = { id: string; accountId: string; tokenHash: string; aud: AdminAud; pairRef: string; createdAt: number; expiresAt: number; usedAt: number | null; knownSource: boolean; passwordOnlyNoticedAt: number | null };
 
 export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginStore, AdminSecondStepStore, AdminUnlockStore, AdminSessionStore, AdminRefreshStore, AdminManagementStore, AdminPasskeyStore, AdminInvitationStore {
@@ -676,6 +680,17 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         for (const [k, x] of gone.reverse()) arr.splice(k, 0, x);
       });
     };
+    /** 세션 하나를 끝내고 종료 사건을 적는다 */
+    const terminate = (s: SessionRow, reason: string, now: number) => {
+      const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason };
+      Object.assign(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
+      const ev = { accountId: s.accountId, sessionId: s.id, reason };
+      this.#terminated.push(ev);
+      undo.push(() => {
+        Object.assign(s, before);
+        this.#terminated.splice(this.#terminated.indexOf(ev), 1);
+      });
+    };
     return {
       findRequest: async (id) => {
         const r = this.#requests.get(id);
@@ -705,41 +720,15 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         return true;
       },
       setRole: async (id, role, now) => patch(id, { role }, now),
-      resetInvite: async (id, now) => patch(id, { status: 'INVITED', inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null }, now),
+      resetInvite: async (id, now) => patch(id, { status: 'INVITED', ...INVITE_CLEARED }, now),
       wipeCredentials: async (id, now) => {
-        patch(id, { status: 'INVITED', passwordPhc: null, totpSeedEnc: null, totpPendingEnc: null, totpPendingSessionId: null, totpPendingFailures: 0, totpLastStep: null, passwordChangeRequired: false, breachCheckedAt: null, inviteTokenHash: null, inviteExpiresAt: null, inviteStepHash: null, inviteStepExpiresAt: null, inviteStepStage: null, inviteStepCodeFailures: 0, invitationAcceptedAt: null, ...structuredClone(FRESH_LOGIN_STATE) }, now);
+        patch(id, { status: 'INVITED', ...CREDENTIALS_CLEARED, ...structuredClone(FRESH_LOGIN_STATE) }, now);
         drop(this.#recovery, (c) => c.accountId !== id);
         // 패스키도 지운다(수락 때 새로 등록한다, ASVS 6.4.4, BOT-122)
         drop(this.#passkeys, (p) => p.accountId !== id);
       },
       markRemoved: async (id, now) => {
-        patch(
-          id,
-          {
-            status: 'REMOVED',
-            removedAt: now,
-            email: null as unknown as string,
-            displayName: null,
-            passwordPhc: null,
-            totpSeedEnc: null,
-            totpPendingEnc: null,
-            totpPendingSessionId: null,
-            totpPendingFailures: 0,
-            totpLastStep: null,
-            inviteTokenHash: null,
-            inviteExpiresAt: null,
-            inviteStepHash: null,
-            inviteStepExpiresAt: null,
-            inviteStepStage: null,
-            inviteStepCodeFailures: 0,
-            invitationAcceptedAt: null,
-            lastLoginAt: null,
-            breachCheckedAt: null,
-            passwordChangeRequired: false,
-            ...structuredClone(FRESH_LOGIN_STATE),
-          },
-          now,
-        );
+        patch(id, { status: 'REMOVED', removedAt: now, email: null as unknown as string, displayName: null, lastLoginAt: null, ...CREDENTIALS_CLEARED, ...structuredClone(FRESH_LOGIN_STATE) }, now);
         drop(this.#recovery, (c) => c.accountId !== id);
         drop(this.#passkeys, (p) => p.accountId !== id);
         drop(this.#links, (l) => l.accountId !== id);
@@ -754,14 +743,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         const ended: string[] = [];
         for (const s of this.#sessions) {
           if (s.accountId !== id || s.terminatedAt !== null) continue;
-          const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason };
-          Object.assign(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
-          const ev = { accountId: id, sessionId: s.id, reason };
-          this.#terminated.push(ev);
-          undo.push(() => {
-            Object.assign(s, before);
-            this.#terminated.splice(this.#terminated.indexOf(ev), 1);
-          });
+          terminate(s, reason, now);
           ended.push(s.id);
         }
         return ended.sort();
@@ -770,14 +752,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
         const s = this.#sessions.find((x) => x.id === sessionId && x.accountId === id);
         if (!s) return 'NOT_FOUND';
         if (s.terminatedAt !== null) return 'ALREADY';
-        const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason };
-        Object.assign(s, { terminatedAt: now, terminationReason: 'ADMIN_FORCE', deviceLabel: null });
-        const ev = { accountId: id, sessionId: s.id, reason: 'ADMIN_FORCE' };
-        this.#terminated.push(ev);
-        undo.push(() => {
-          Object.assign(s, before);
-          this.#terminated.splice(this.#terminated.indexOf(ev), 1);
-        });
+        terminate(s, 'ADMIN_FORCE', now);
         return 'OK';
       },
       addNotice: async (id, kind, now) => {

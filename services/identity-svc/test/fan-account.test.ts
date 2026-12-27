@@ -243,6 +243,17 @@ describe('가입 전 계정 치우기(I-T82)', () => {
     expect(await t.sessions.transaction((tx) => tx.providersOf(a.accountId))).toEqual([]);
   });
 
+  test('I-T82_⑦ 스태프 계정은 가입 표시가 없어도 지우지 않는다', async () => {
+    const t = await setup();
+    const staff = '01930000-0000-7000-8000-0000000000f7';
+    await t.sessions.transaction((tx) => tx.createStaffAccount({ id: staff, email: 'staff@example.test', emailVerified: true, nickname: '검표' }, t.k.clock.now()));
+    const fan = await t.login('s7');
+    t.k.clock.advance(INCOMPLETE_SIGNUP_PURGE_MS + SESSION_IDLE_MS);
+    expect(await t.purge.run()).toEqual({ purged: 1 });
+    expect(await t.sessions.transaction((tx) => tx.accountStatusOf(staff))).toBe('ACTIVE');
+    expect(await t.sessions.transaction((tx) => tx.accountStatusOf(fan.accountId))).toBe('DELETED');
+  });
+
   test('I-T82_④ 본인확인을 마친 가입 전 계정은 지우지 않는다(탈퇴 사건 없이 pid를 잃지 않게)', async () => {
     const t = await setup();
     const a = await t.login('s2');

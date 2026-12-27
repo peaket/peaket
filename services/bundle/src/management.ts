@@ -31,6 +31,12 @@ function sampleKey(line: string): string {
 
 const baseName = (key: string): string => key.split('{', 1)[0]!;
 
+/** 표본이 속하는 묶음 이름. 앞의 묶음 이름으로 시작하지 않는 표본은 제 이름의 묶음이다 */
+function familyNameOf(key: string, current: string | undefined): string {
+  const name = baseName(key);
+  return current && (name === current || name.startsWith(`${current}_`)) ? current : name;
+}
+
 /**
  * Prometheus 글(0.0.4) 여럿을 하나로 합친다. 묶음 차례는 처음 나온 차례이고, 묶음마다 HELP·TYPE 한 번 뒤에 표본을 둔다.
  * HELP·TYPE 없이 나온 표본은 그 이름을 묶음 이름으로 쓴다. 표본은 그 앞의 HELP·TYPE 묶음에 속한다(_bucket·_sum·_count도 그 묶음이다)
@@ -58,13 +64,14 @@ export function mergeExposition(texts: readonly string[]): string {
       }
       if (line.startsWith('#')) continue;
       const key = sampleKey(line);
-      const name = baseName(key);
-      // 앞의 묶음 이름으로 시작하지 않는 표본은 제 이름의 묶음이다
-      const owner = current && (name === current || name.startsWith(`${current}_`)) ? current : name;
-      const f = family(owner);
+      const f = family(familyNameOf(key, current));
       if (!f.samples.has(key)) f.samples.set(key, line);
     }
   }
+  return renderFamilies(families);
+}
+
+function renderFamilies(families: ReadonlyMap<string, Family>): string {
   const out: string[] = [];
   for (const [name, f] of families) {
     if (f.help !== undefined) out.push(`# HELP ${name} ${f.help}`);

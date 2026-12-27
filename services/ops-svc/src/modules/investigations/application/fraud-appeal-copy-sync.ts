@@ -2,8 +2,10 @@
 // core-svc는 앞 사본과 새 사본의 차이로 팬 알림을 정한다. 그래서 사본은 부르는 쪽이 조각조각 만든 값이 아니라 저장된 사건 하나에서 통째로 만든다.
 // 조치 코드가 사본을 쓰면(set) 그 사건을 '보낼 것'으로만 적고, 저장이 끝난 뒤 다시 읽어 보낸다. 저장이 되돌아가면 알림도 가지 않는다.
 import { appealRecipients, recordAppealNotices, requestedHolders, undeliveredAppealNotices, appealNoticeOf, type AppealNoticeReceipt } from '../domain/appeal-notice.js';
-import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord } from '../domain/investigation.js';
+import { objectionWindowEndMs } from '../domain/fraud-action.js';
+import { nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord, type FraudClusterMemberRecord } from '../domain/investigation.js';
 import type { FraudAppealCopies, FraudAppealCopy, FraudAppealCopySender, InvestigationStore } from '../domain/ports.js';
+import { appealStateOf, objectionStateOf } from './action-copies.js';
 import { allItems } from './list-pages.js';
 
 export interface FraudAppealCopySyncDeps {
@@ -20,7 +22,6 @@ export interface FraudAppealCopySyncDeps {
 const FLUSH_DELAY_MS = 500;
 /** 전달을 확인한 사건도 이 간격으로 다시 보낸다 [가정](core.proto SetFraudAppealView '10분마다 다시 보내기') */
 const RESEND_EVERY_MS = 10 * 60_000;
-const OBJECTION_WINDOW_MS = 30 * 86_400_000;
 /** 닫힌 사건의 마지막 사본을 놓치지 않게 닫은 뒤 하루 [가정]는 함께 다시 보낸다 */
 const CLOSED_RESEND_MS = 86_400_000;
 
@@ -51,8 +52,6 @@ export function lockActiveFor(c: FraudCaseRecord, m: FraudClusterMemberRecord, n
   return locked;
 }
 
-const stateOf = (r: string): NonNullable<FraudAppealCopy['state']> => (r === 'SUBMITTED' || r === 'ACCEPTED' || r === 'REJECTED' || r === 'EXPIRED' ? r : 'OPEN');
-
 /** 저장된 사건 하나에서 결제자·받은 사람 사본을 모두 만든다. 다른 계정·점수·근거 신호는 넣지 않는다 */
 export function appealCopiesOf(o: {
   readonly case: FraudCaseRecord;
@@ -75,10 +74,9 @@ export function appealCopiesOf(o: {
       const until = o.restrictions.filter((r) => r.accountId === accountId).map((r) => r.untilMs);
       const restrictedUntilMs = until.length > 0 ? Math.max(...until) : null;
       const decided = c.events.findLast((e) => e.kind === 'OBJECTION_DECIDED' && e.detail?.accountId === accountId);
-      const objection = m.objectionResult;
       return {
         ...common,
-        state: stateOf(m.appealResult),
+        state: appealStateOf(m.appealResult),
         reasonCategories: m.appealReasonCategories && m.appealReasonCategories.length > 0 ? [...m.appealReasonCategories] : [c.reasonCategory],
         dueAtMs: m.appealDueAtMs ?? c.appealDueAtMs ?? o.nowMs,
         lockedTicketIds: [...new Set([...o.tickets, ...everyTarget].filter((t) => t.payerAccountId === accountId).map((t) => t.ticketId))],
@@ -86,8 +84,8 @@ export function appealCopiesOf(o: {
         excludedTicketIds: [],
         lockActive: lockActiveFor(c, m, o.nowMs, o.entryOpensAtMs),
         lockExpiresAtMs: m.lockExpiresAtMs,
-        objectionDueAtMs: m.actionNotifiedAtMs === undefined || m.actionNotifiedAtMs === null ? null : m.actionNotifiedAtMs + OBJECTION_WINDOW_MS,
-        objectionState: objection === 'SUBMITTED' || objection === 'ACCEPTED' || objection === 'REJECTED' ? objection : 'NONE',
+        objectionDueAtMs: objectionWindowEndMs(m),
+        objectionState: objectionStateOf(m.objectionResult),
         objectionNote: typeof decided?.detail?.reason === 'string' ? decided.detail.reason : null,
         actionResult: cancelled.length > 0 || restrictedUntilMs !== null ? { cancelledTicketIds: cancelled } : null,
         cancelledTicketIds: cancelled,
@@ -132,7 +130,7 @@ function deadlineExclusion(c: FraudCaseRecord, nowMs: number): { next: FraudCase
   if (c.events.some((e) => e.kind === 'HOLDER_TICKETS_EXCLUDED' || (e.kind === 'ACTION_EXECUTED' && e.detail?.action === 'CANCEL_TICKETS'))) return null;
   const asked = c.events.findLast((e) => e.kind === 'ACTION_REQUESTED' && e.detail?.action === 'CANCEL_TICKETS');
   if (asked && !c.events.some((e) => (e.kind === 'ACTION_REJECTED' || e.kind === 'ACTION_EXPIRED') && e.detail?.approvalId === asked.detail?.approvalId)) return null;
-  const event: FraudCaseEventRecord = { seq: (c.events.at(-1)?.seq ?? 0) + 1, kind: 'HOLDER_TICKETS_EXCLUDED', actorId: null, note: null, detail: { reason: 'CANCEL_DEADLINE_PASSED' }, occurredAtMs: nowMs };
+  const event: FraudCaseEventRecord = { seq: nextSeqOf(c), kind: 'HOLDER_TICKETS_EXCLUDED', actorId: null, note: null, detail: { reason: 'CANCEL_DEADLINE_PASSED' }, occurredAtMs: nowMs };
   return { next: { ...c, version: c.version + 1, events: [...c.events, event] }, events: [event] };
 }
 

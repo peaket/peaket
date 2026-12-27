@@ -23,6 +23,7 @@ import {
   CONFIRMED_CANCEL_BUSY_WINDOW_MS,
   CONFIRMED_CANCEL_QUERY_AFTER_MS,
   type ConfirmedCancelAnswer,
+  type ConfirmedCancelBegin,
   type ConfirmedCancelInProgress,
   type ConfirmedCancelInput,
   type ConfirmedCancelKept,
@@ -35,7 +36,7 @@ import {
 } from '../domain/confirmed-cancel.js';
 import { PaymentCancelStateError } from '../domain/deposit-cancel.js';
 import { type CancelResult, type PaymentGatewayPort, portoneBankOf, type QueryResult, type RefundAccount, refundAccountOf } from '../domain/payment-gateway.js';
-import type { PgCallGuards } from '../domain/pg-call-guard.js';
+import type { PgCallGuard, PgCallGuards } from '../domain/pg-call-guard.js';
 import type { CallBudget, ConfirmedCancelLog, PaymentConfirmedCancels, PaymentGateways, RefundAccountSignals } from '../domain/ports.js';
 
 /** 결제사 취소·조회 호출 한 번을 기다리는 시간 10초 [가정](입금 전 취소와 같다) */
@@ -78,6 +79,33 @@ type PriorAttemptOutcome =
   | { readonly action: 'PROCEED'; readonly target?: ConfirmedCancelTarget; readonly seen?: SeenBalance }
   | { readonly action: 'RETURN'; readonly answer: ConfirmedCancelAnswer };
 
+/** 이번 부름이 하려는 취소 */
+interface CancelRequest {
+  readonly cancellationId: string;
+  readonly amount?: number;
+  readonly reason: string;
+  readonly attempt: number;
+  readonly idemKey: string;
+  /** 다른 취소 ID를 다른 환급으로 볼 수 있는가(ADR-0474 결정 8) */
+  readonly refundsById: boolean;
+}
+
+/** 결제사 하나를 부르는 데 필요한 어댑터와 호출 보호기 */
+interface PgChannel {
+  readonly gateway: PaymentGatewayPort;
+  readonly guard: PgCallGuard;
+}
+
+/** 저장한 취소 건 하나를 결제사와 맞추는 데 필요한 값 */
+interface BegunCancel extends PgChannel {
+  readonly target: ConfirmedCancelTarget;
+  readonly cancellationId: string;
+  readonly record: ConfirmedCancelRecord;
+  readonly refundsById: boolean;
+  readonly leftMs: () => number;
+  readonly budget: CallBudget | undefined;
+}
+
 export class CancelConfirmedPayment {
   constructor(readonly deps: CancelConfirmedPaymentDeps) {}
 
@@ -87,58 +115,34 @@ export class CancelConfirmedPayment {
    * @throws PaymentCancelStateError 승인·부분 취소 상태가 아니다·남은 금액이 없다(FAILED_PRECONDITION)
    */
   async execute(input: ConfirmedCancelInput, budget?: CallBudget): Promise<ConfirmedCancelAnswer> {
-    const { store, gateways, guards, clock } = this.deps;
+    const { store } = this.deps;
     const parsed = parseConfirmedCancel(input);
     const attempt = parsed.refundAttempt ?? 0;
     // 모양이 틀린 계좌는 없는 것과 같다(docs/features/payment.md §6 '구현에서 정한 것' ②). 값은 이 호출 안에서만 쓴다
-    let account = refundAccountOf(input.refundAccount);
+    const givenAccount = refundAccountOf(input.refundAccount);
     let target = await store.readConfirmedCancelTarget(parsed.paymentId, budget);
     if (target === undefined) throw new PaymentNotFoundError();
-    // 포트원 대응표 밖 은행 코드는 모양이 틀린 계좌와 같다(행을 만들기 전, 같은 취소 ID를 맞는 계좌로 다시 쓸 수 있다, RV-04)
-    if (account !== undefined && target.pg === 'PORTONE' && portoneBankOf(account.bankCode) === undefined) account = undefined;
+    const account = sendableAccountOf(target, givenAccount);
 
-    const newIdemKey = confirmedCancelIdemKey(parsed.cancellationId, attempt);
-    // 같은 시도의 행이 있는지 먼저 본다. 계좌를 실은 시도가 결과 모름(CANCEL_PENDING·UNKNOWN)으로 남은 뒤의 재시도는
-    // 계좌를 저장하지 않으므로 계좌 없이 온다. 그때는 거절하지 않고 같은 시도의 멱등키로 조회·정산한다(RV-01, ADR-0316 결정 4, B9)
-    const needsOwnLookup = target.virtualAccount === true || attempt > 0;
-    const own = needsOwnLookup ? await store.findCancelStatus?.(target.paymentId, newIdemKey, budget) : undefined;
-    // 이미 끝난 환급의 새 시도면 계좌 검사와 앞 행 정리보다 먼저 끝났다고 답한다(ADR-0474 결정 10). 맞추기로 끝낸 시도는 자기 행이 없어,
-    // 그 답을 잃은 부른 쪽이 계좌 없이 다시 부르면 여기서만 끝난 것을 알 수 있다
-    if (needsOwnLookup && own === undefined) {
-      const finished = await store.readFinishedRefund?.(target.paymentId, parsed.cancellationId, budget);
-      if (finished !== undefined) return { result: 'CANCELLED', cancelledAmount: finished.cancelledAmount };
-    }
+    const request: CancelRequest = {
+      cancellationId: parsed.cancellationId,
+      ...(parsed.amount === undefined ? {} : { amount: parsed.amount }),
+      reason: parsed.reason,
+      attempt,
+      idemKey: confirmedCancelIdemKey(parsed.cancellationId, attempt),
+      refundsById: target.orderKind !== 'MERCH' || parsed.distinctRefund === true,
+    };
+    const { hasOwnRow, finished } = await this.#lookupOwnAttempt(target, request, budget);
+    if (finished !== undefined) return { result: 'CANCELLED', cancelledAmount: finished.cancelledAmount };
     // 계좌 없이 온 새 시도(그 시도의 행도 없다)만 계좌가 필요하다. 계좌를 다시 받는 시도이므로 거절한다(ADR-0316)
-    if (attempt > 0 && account === undefined && own === undefined) throw new PaymentInputError('refund_account');
-
-    // 다른 취소 ID를 다른 환급으로 볼 수 있는가(ADR-0474 결정 8)
-    const refundsById = target.orderKind !== 'MERCH' || parsed.distinctRefund === true;
-    const newVirtualAccountAttempt = target.virtualAccount === true && account !== undefined && own === undefined;
+    if (attempt > 0 && account === undefined && !hasOwnRow) throw new PaymentInputError('refund_account');
 
     // 새 계좌 시도 전 앞 진행 중 행 정리(B1~B5, P-T76 ①③④). 가상계좌가 아니거나 계좌가 없거나 이미 있는 행의 재시도면 지금 그대로다
+    const newVirtualAccountAttempt = target.virtualAccount === true && account !== undefined && !hasOwnRow;
     if (newVirtualAccountAttempt) {
-      const prior = await this.#priorAttempts(target, newIdemKey, budget);
-      let seen: SeenBalance | undefined;
-      if (prior !== undefined) {
-        const otherRefund = refundsById && prior.length > 0 && !prior.some((row) => isSameRefund(parsed.cancellationId, row));
-        const outcome = otherRefund
-          ? await this.#settleOtherRefund(target, prior, budget)
-          : await this.#settlePrior(
-              target,
-              prior,
-              { cancellationId: parsed.cancellationId, attempt, ...(parsed.amount === undefined ? {} : { amount: parsed.amount }), reason: parsed.reason },
-              refundsById,
-              budget,
-            );
-        if (outcome.action === 'RETURN') return outcome.answer;
-        target = outcome.target ?? target;
-        seen = outcome.seen;
-      }
-      if (refundsById) {
-        const outcome = await this.#reconcileClosed(target, parsed.cancellationId, newIdemKey, seen, budget);
-        if (outcome.action === 'RETURN') return outcome.answer;
-        target = outcome.target ?? target;
-      }
+      const outcome = await this.#settleBeforeNewAttempt(target, request, budget);
+      if (outcome.action === 'RETURN') return outcome.answer;
+      target = outcome.target ?? target;
     }
 
     const begun = await store.beginConfirmedCancel(
@@ -152,89 +156,125 @@ export class CancelConfirmedPayment {
       },
       budget,
     );
-    switch (begun.status) {
-      case 'ACCOUNT_REQUIRED':
-        // 가상계좌인데 계좌가 없고 행도 없다: 결제사 0·행 0(V4). 계좌 거절로 끝낸 행의 다시 부름도 같은 답이다(RV-03)
-        return { result: 'REFUND_ACCOUNT_REQUIRED', cancelledAmount: target.cancelledAmount };
-      case 'NOT_CONFIRMED':
-        throw new PaymentCancelStateError('승인된 결제만 취소할 수 있다');
-      case 'NO_BALANCE':
-        throw new PaymentCancelStateError('남은 취소 가능 금액이 없다');
-      case 'OVER_REMAINING':
-      case 'AMOUNT_MISMATCH':
-        throw new PaymentInputError('amount');
-      case 'DONE':
-        return { result: 'CANCELLED', cancelledAmount: begun.cancelledAmount };
-      case 'REJECTED':
-        // 거절로 끝난 건의 재요청: 결제사를 부르지 않고 거절을 다시 준다(리뷰 B3. 다시 환급하려면 새 취소 ID로 한다)
-        return { result: 'REJECTED', cancelledAmount: target.cancelledAmount };
-      case 'BUSY':
-        // 같은 결제의 다른 취소가 10분 안에 진행 중이다: 보내지 않고 결과 모름(부른 쪽이 다시 시도한다).
-        // 계좌를 실은 새 시도는 받은 계좌를 버려 다시 시도할 수 없으므로 계좌를 다시 받는다(ADR-0474 결정 3)
-        return newVirtualAccountAttempt && refundsById ? accountRequiredOf(target) : unknownOf(target);
-      case 'BEGUN':
-        break;
-    }
+    // 계좌를 실은 새 시도는 받은 계좌를 버려 다시 시도할 수 없으므로 BUSY에도 계좌를 다시 받는다(ADR-0474 결정 3)
+    if (begun.status !== 'BEGUN') return answerWithoutSending(begun, target, newVirtualAccountAttempt && request.refundsById);
+
     const { record, replay } = begun;
     const virtualAccount = begun.virtualAccount === true;
     if (!virtualAccount && input.refundAccount !== undefined) this.deps.refundAccountSignals?.refundAccountIgnored(target.pg);
     const refundAccount = virtualAccount ? account : undefined;
 
-    const deadlineAtMs = budget === undefined ? Number.POSITIVE_INFINITY : clock.now() + budget.remainingMs;
-    const leftMs = (): number => deadlineAtMs - clock.now();
-    const gateway = gateways.of(target.pg);
-    const guard = gateway === undefined ? undefined : guards.of(target.pg);
-    if (gateway === undefined || guard === undefined || leftMs() < MIN_CALL_REMAINING_MS || !guard.circuitClosed() || !guard.tryTakeToken()) return unknownOf(target);
+    const leftMs = this.#leftMsOf(budget);
+    const channel = this.#channelOf(target);
+    if (channel === undefined || leftMs() < MIN_CALL_REMAINING_MS || !canCallNow(channel)) return unknownOf(target);
+    const cancel: BegunCancel = { ...channel, target, cancellationId: parsed.cancellationId, record, refundsById: request.refundsById, leftMs, budget };
 
     // 가상계좌의 다시 부름(앞서 계좌를 실어 보낸 행이 진행 중): 계좌가 있어도 같은 멱등키로 다른 본문을 보내지 않고 조회로만 끝을 본다(V5, RV-02 ⑥)
-    if (virtualAccount && (replay || refundAccount === undefined)) {
-      const query = await this.#query(gateway, target, leftMs());
-      if (query.kind !== 'FOUND') return unknownOf(target);
-      const settled = await store.settleConfirmedCancelByQuery(target, parsed.cancellationId, query.balanceAmount, budget, record.attempt ?? 0, refundsById);
-      if (settled.status === 'APPLIED') return { result: 'CANCELLED', cancelledAmount: settled.cancelledAmount };
-      this.#logUnexplained(target, settled);
-      // 같은 계좌 시도의 재시도(계좌 없음)가 아직 '반영 아님'이면 계좌 대기가 아니라 결과 모름이다(재시도 루프가 같은 시도를 계속 조회한다, RV-21·ADR-0316 결정 4).
-      // 같은 계좌 시도를 계좌를 실은 채 다시 부른 겹침·끊긴 창도 그 시도는 이미 계좌를 받았으므로 계좌를 다시 요구하지 않는다(RV-30).
-      // 첫 시도(attempt 0)의 계좌 없음은 지금처럼 계좌 대기다: 팬이 계좌 다시 받기 경로로 새 시도를 내야 한다
-      if (settled.status === 'RESEND') {
-        return (record.attempt ?? 0) > 0
-          ? { result: 'CANCEL_PENDING', cancelledAmount: target.cancelledAmount }
-          : { result: 'REFUND_ACCOUNT_REQUIRED', cancelledAmount: target.cancelledAmount };
-      }
-      return unknownOf(target);
-    }
-
+    if (virtualAccount && (replay || refundAccount === undefined)) return this.#settleByQueryOnly(cancel);
     // 만든 지 3시간 이상(정각 포함) 지난 취소 건의 재시도는 결제사 멱등키 보관이 끝났을 수 있어 먼저 조회한다(P-T21)
-    if (replay && clock.now() - record.createdAtMs >= CONFIRMED_CANCEL_QUERY_AFTER_MS) {
-      const query = await this.#query(gateway, target, leftMs());
-      if (query.kind !== 'FOUND') return unknownOf(target);
-      // 가르기는 결제 행 잠금 안의 저장소가 한다: 지금 원장 잔액 = 기대 잔액이고 다른 진행 중 행이 없을 때만(리뷰 B1)
-      const settled = await store.settleConfirmedCancelByQuery(target, parsed.cancellationId, query.balanceAmount, budget, record.attempt ?? 0);
-      if (settled.status === 'APPLIED') return { result: 'CANCELLED', cancelledAmount: settled.cancelledAmount };
-      if (settled.status === 'UNDECIDABLE') return unknownOf(target);
-      // RESEND(기대 잔액 그대로): 아직 반영되지 않았다. 같은 본문으로 다시 보낸다
-      if (leftMs() < MIN_CALL_REMAINING_MS || !guard.tryTakeToken()) return unknownOf(target);
+    if (replay && this.deps.clock.now() - record.createdAtMs >= CONFIRMED_CANCEL_QUERY_AFTER_MS) {
+      const answer = await this.#queryBeforeResend(cancel);
+      if (answer !== undefined) return answer;
     }
+    return this.#send(cancel, refundAccount);
+  }
 
-    const cancel = await this.#cancel(gateway, target, record, leftMs(), refundAccount);
-    switch (cancel.outcome) {
+  /**
+   * 같은 시도의 행이 있는지 먼저 본다. 계좌를 실은 시도가 결과 모름(CANCEL_PENDING·UNKNOWN)으로 남은 뒤의 재시도는
+   * 계좌를 저장하지 않으므로 계좌 없이 온다. 그때는 거절하지 않고 같은 시도의 멱등키로 조회·정산한다(RV-01, ADR-0316 결정 4, B9).
+   * 이미 끝난 환급의 새 시도면 계좌 검사와 앞 행 정리보다 먼저 끝났다고 답한다(finished, ADR-0474 결정 10). 맞추기로 끝낸 시도는 자기 행이 없어,
+   * 그 답을 잃은 부른 쪽이 계좌 없이 다시 부르면 여기서만 끝난 것을 알 수 있다
+   */
+  async #lookupOwnAttempt(target: ConfirmedCancelTarget, request: CancelRequest, budget: CallBudget | undefined): Promise<{ readonly hasOwnRow: boolean; readonly finished?: { readonly cancelledAmount: number } | undefined }> {
+    const { store } = this.deps;
+    const needsLookup = target.virtualAccount === true || request.attempt > 0;
+    if (!needsLookup) return { hasOwnRow: false };
+    const own = await store.findCancelStatus?.(target.paymentId, request.idemKey, budget);
+    if (own !== undefined) return { hasOwnRow: true };
+    return { hasOwnRow: false, finished: await store.readFinishedRefund?.(target.paymentId, request.cancellationId, budget) };
+  }
+
+  /** 새 계좌 시도의 행을 만들기 전에 앞 진행 중 행을 끝내고, 닫은 시도가 있으면 결제사 잔액과 원장을 맞춘다 */
+  async #settleBeforeNewAttempt(found: ConfirmedCancelTarget, request: CancelRequest, budget: CallBudget | undefined): Promise<PriorAttemptOutcome> {
+    let target = found;
+    let seen: SeenBalance | undefined;
+    const prior = await this.#priorAttempts(target, request.idemKey, budget);
+    if (prior !== undefined) {
+      const isOtherRefund = request.refundsById && prior.length > 0 && !prior.some((row) => isSameRefund(request.cancellationId, row));
+      const outcome = isOtherRefund ? await this.#settleOtherRefund(target, prior, budget) : await this.#settlePrior(target, prior, request, budget);
+      if (outcome.action === 'RETURN') return outcome;
+      target = outcome.target ?? target;
+      seen = outcome.seen;
+    }
+    if (!request.refundsById) return { action: 'PROCEED', target };
+    const outcome = await this.#reconcileClosed(target, request.cancellationId, request.idemKey, seen, budget);
+    return outcome.action === 'RETURN' ? outcome : { action: 'PROCEED', target: outcome.target ?? target };
+  }
+
+  /** 이미 계좌를 실어 보낸 가상계좌 취소의 끝을 조회로만 가른다 */
+  async #settleByQueryOnly(cancel: BegunCancel): Promise<ConfirmedCancelAnswer> {
+    const { target, record, budget } = cancel;
+    const attempt = record.attempt ?? 0;
+    const query = await this.#query(cancel.gateway, target, cancel.leftMs());
+    if (query.kind !== 'FOUND') return unknownOf(target);
+    const settled = await this.deps.store.settleConfirmedCancelByQuery(target, cancel.cancellationId, query.balanceAmount, budget, attempt, cancel.refundsById);
+    if (settled.status === 'APPLIED') return { result: 'CANCELLED', cancelledAmount: settled.cancelledAmount };
+    this.#logUnexplained(target, settled);
+    if (settled.status !== 'RESEND') return unknownOf(target);
+    // 같은 계좌 시도의 재시도(계좌 없음)가 아직 '반영 아님'이면 계좌 대기가 아니라 결과 모름이다(재시도 루프가 같은 시도를 계속 조회한다, RV-21·ADR-0316 결정 4).
+    // 같은 계좌 시도를 계좌를 실은 채 다시 부른 겹침·끊긴 창도 그 시도는 이미 계좌를 받았으므로 계좌를 다시 요구하지 않는다(RV-30).
+    // 첫 시도(attempt 0)의 계좌 없음은 지금처럼 계좌 대기다: 팬이 계좌 다시 받기 경로로 새 시도를 내야 한다
+    return attempt > 0 ? { result: 'CANCEL_PENDING', cancelledAmount: target.cancelledAmount } : accountRequiredOf(target);
+  }
+
+  /** 오래된 취소 건을 다시 보내기 전에 조회로 가른다. undefined면 아직 반영되지 않아 같은 본문으로 다시 보낸다 */
+  async #queryBeforeResend(cancel: BegunCancel): Promise<ConfirmedCancelAnswer | undefined> {
+    const { target, record, budget, leftMs } = cancel;
+    const query = await this.#query(cancel.gateway, target, leftMs());
+    if (query.kind !== 'FOUND') return unknownOf(target);
+    // 가르기는 결제 행 잠금 안의 저장소가 한다: 지금 원장 잔액 = 기대 잔액이고 다른 진행 중 행이 없을 때만(리뷰 B1)
+    const settled = await this.deps.store.settleConfirmedCancelByQuery(target, cancel.cancellationId, query.balanceAmount, budget, record.attempt ?? 0);
+    if (settled.status === 'APPLIED') return { result: 'CANCELLED', cancelledAmount: settled.cancelledAmount };
+    if (settled.status === 'UNDECIDABLE') return unknownOf(target);
+    // RESEND(기대 잔액 그대로): 아직 반영되지 않았다
+    return leftMs() < MIN_CALL_REMAINING_MS || !cancel.guard.tryTakeToken() ? unknownOf(target) : undefined;
+  }
+
+  /** 결제사 취소를 한 번 보내고 답을 행·원장에 적는다 */
+  async #send(cancel: BegunCancel, refundAccount: RefundAccount | undefined): Promise<ConfirmedCancelAnswer> {
+    const { store } = this.deps;
+    const { target, cancellationId, record, budget } = cancel;
+    const attempt = record.attempt ?? 0;
+    const sent = await this.#cancel(cancel.gateway, target, record, cancel.leftMs(), refundAccount);
+    switch (sent.outcome) {
       case 'CANCELLED':
-        return this.#finish(target, parsed.cancellationId, record.attempt ?? 0, refundsById ? cancel.balanceAmount : undefined, budget);
-      case 'REJECTED':
-      {
+        return this.#finish(target, cancellationId, attempt, cancel.refundsById ? sent.balanceAmount : undefined, budget);
+      case 'REJECTED': {
         // 결제사가 계좌를 거절했으면 행을 FAILED(fail_reason REFUND_ACCOUNT_INVALID)로 끝내고 계좌 대기로 답한다(V6, RV-03)
-        const accountInvalid = refundAccount !== undefined && cancel.reason === 'REFUND_ACCOUNT_INVALID';
-        const kept = await store.markConfirmedCancel(target, parsed.cancellationId, 'FAILED', budget, accountInvalid ? 'REFUND_ACCOUNT_INVALID' : undefined, record.attempt ?? 0);
+        const accountInvalid = refundAccount !== undefined && sent.reason === 'REFUND_ACCOUNT_INVALID';
+        const kept = await store.markConfirmedCancel(target, cancellationId, 'FAILED', budget, accountInvalid ? 'REFUND_ACCOUNT_INVALID' : undefined, attempt);
         return keptAnswerOf(target, kept) ?? { result: accountInvalid ? 'REFUND_ACCOUNT_REQUIRED' : 'REJECTED', cancelledAmount: target.cancelledAmount };
       }
-      case 'CANCEL_PENDING':
-      {
-        const kept = await store.markConfirmedCancel(target, parsed.cancellationId, 'CANCEL_PENDING', budget, undefined, record.attempt ?? 0);
+      case 'CANCEL_PENDING': {
+        const kept = await store.markConfirmedCancel(target, cancellationId, 'CANCEL_PENDING', budget, undefined, attempt);
         return keptAnswerOf(target, kept) ?? { result: 'CANCEL_PENDING', cancelledAmount: target.cancelledAmount };
       }
       case 'UNKNOWN':
         return unknownOf(target);
     }
+  }
+
+  /** 이 호출에 남은 시간을 그때그때 재는 함수. 한도가 없으면 끝이 없다 */
+  #leftMsOf(budget: CallBudget | undefined): () => number {
+    const { clock } = this.deps;
+    const deadlineAtMs = budget === undefined ? Number.POSITIVE_INFINITY : clock.now() + budget.remainingMs;
+    return () => deadlineAtMs - clock.now();
+  }
+
+  #channelOf(target: ConfirmedCancelTarget): PgChannel | undefined {
+    const gateway = this.deps.gateways.of(target.pg);
+    const guard = gateway === undefined ? undefined : this.deps.guards.of(target.pg);
+    return gateway === undefined || guard === undefined ? undefined : { gateway, guard };
   }
 
   /** 진행 중 행을 읽는다. 저장소가 옛 모양(메서드 없음)이면 undefined(지금 그대로)다 */
@@ -250,10 +290,7 @@ export class CancelConfirmedPayment {
    */
   async #settleOtherRefund(target: ConfirmedCancelTarget, prior: readonly ConfirmedCancelInProgress[], budget: CallBudget | undefined): Promise<PriorAttemptOutcome> {
     const { store, clock } = this.deps;
-    const undecidable = (): PriorAttemptOutcome => {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: accountRequiredOf(target) };
-    };
+    const undecidable = (): PriorAttemptOutcome => this.#undecidable(accountRequiredOf(target));
     const row = prior[0];
     if (row === undefined || prior.length > 1) return undecidable();
     const balanceAmount = await this.#observeBalance(target, budget);
@@ -300,12 +337,21 @@ export class CancelConfirmedPayment {
     }
   }
 
-  /** 호출 보호를 지나 결제사의 남은 금액을 한 번 조회한다. 부르지 못했거나 답을 모르면 undefined다 */
+  /** 앞 행을 가를 수 없어 새 시도를 보내지 않는다 */
+  #undecidable(answer: ConfirmedCancelAnswer): PriorAttemptOutcome {
+    this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
+    return { action: 'RETURN', answer };
+  }
+
+  /** 견주기용 잔액 조회. 예산이 없으면 시간 제한 없이, 있으면 남은 시간 그대로 쓴다(앞 시도 정리의 #leftMsOf와 셈이 다르다) */
   async #observeBalance(target: ConfirmedCancelTarget, budget: CallBudget | undefined): Promise<number | undefined> {
-    const gateway = this.deps.gateways.of(target.pg);
-    const guard = gateway === undefined ? undefined : this.deps.guards.of(target.pg);
-    if (gateway === undefined || guard === undefined || !guard.circuitClosed() || !guard.tryTakeToken()) return undefined;
-    const query = await this.#query(gateway, target, budget?.remainingMs ?? Number.POSITIVE_INFINITY);
+    return this.#queryBalance(this.#channelOf(target), target, () => budget?.remainingMs ?? Number.POSITIVE_INFINITY);
+  }
+
+  /** 호출 보호를 지나 결제사의 남은 금액을 한 번 조회한다. 부르지 못했거나 답을 모르면 undefined다 */
+  async #queryBalance(channel: PgChannel | undefined, target: ConfirmedCancelTarget, leftMs: () => number): Promise<number | undefined> {
+    if (channel === undefined || !canCallNow(channel)) return undefined;
+    const query = await this.#query(channel.gateway, target, leftMs());
     return query.kind === 'FOUND' ? query.balanceAmount : undefined;
   }
 
@@ -323,75 +369,35 @@ export class CancelConfirmedPayment {
    * CANCEL_PENDING은 결제사가 비동기로 받아들인 것이라 닫지 않는다. 진행 중 행이 둘 이상이면 잔액으로 가를 수 없다.
    * REQUESTED 하나는 결제사에 한 번 조회해, 반영이면 그 행을 CANCELED로 끝내고 새 전송 0, 아니면 FAILED(SUPERSEDED)로 닫고 진행한다.
    */
-  async #settlePrior(
-    target: ConfirmedCancelTarget,
-    prior: readonly ConfirmedCancelInProgress[],
-    q: { readonly cancellationId: string; readonly attempt: number; readonly amount?: number; readonly reason: string },
-    matchClosed: boolean,
-    budget: CallBudget | undefined,
-  ): Promise<PriorAttemptOutcome> {
-    const { store, gateways, guards, clock } = this.deps;
-    if (prior.length === 0) return { action: 'PROCEED' };
-    if (prior.length > 1) {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
-    const row = prior[0]!;
-    const gateway = gateways.of(target.pg);
-    const guard = gateway === undefined ? undefined : guards.of(target.pg);
-    const deadlineAtMs = budget === undefined ? Number.POSITIVE_INFINITY : clock.now() + budget.remainingMs;
-    const leftMs = (): number => deadlineAtMs - clock.now();
-    if (row.status === 'CANCEL_PENDING') {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
-    // 새 시도의 금액이 앞 행과 다르면 앞 행의 반영이 이 시도를 덮는다고 말할 수 없다(앞 행을 건드리지 않고 결과 모름).
-    // 금액을 비운 전액 취소도 앞 행이 남은 전부를 덮었을 때만 같은 답을 줄 수 있다
-    if ((q.amount !== undefined && q.amount !== row.amount) || (q.amount === undefined && row.amount !== row.expectedBalance)) {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
-    if (gateway === undefined || guard === undefined || !guard.circuitClosed() || !guard.tryTakeToken()) {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
+  async #settlePrior(target: ConfirmedCancelTarget, prior: readonly ConfirmedCancelInProgress[], request: CancelRequest, budget: CallBudget | undefined): Promise<PriorAttemptOutcome> {
+    const { store } = this.deps;
+    const undecidable = (): PriorAttemptOutcome => this.#undecidable(unknownOf(target));
+    const row = prior[0];
+    if (row === undefined) return { action: 'PROCEED' };
+    if (prior.length > 1) return undecidable();
+    const channel = this.#channelOf(target);
+    // 남은 시간은 여기서부터 센다. 아래 검사 뒤로 옮기면 조회에 줄 시간이 달라진다
+    const leftMs = this.#leftMsOf(budget);
+    if (row.status === 'CANCEL_PENDING' || !isCoveredByPrior(request, row)) return undecidable();
     // 조회 한 번. 실패·시간 초과는 반영 아님으로 읽지 않는다(새 전송 0, 결과 모름)
-    const query = await this.#query(gateway, target, leftMs());
-    if (query.kind !== 'FOUND') {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
-    const settled = await store.settlePriorConfirmedCancel?.(target, row.idemKey, query.balanceAmount, budget, matchClosed);
-    if (settled === undefined) {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
+    const balanceAmount = await this.#queryBalance(channel, target, leftMs);
+    if (balanceAmount === undefined) return undecidable();
+    const settled = await store.settlePriorConfirmedCancel?.(target, row.idemKey, balanceAmount, budget, request.refundsById);
+    if (settled === undefined) return undecidable();
     this.#logUnexplained(target, settled);
+    if (settled.status === 'UNDECIDABLE') return undecidable();
     if (settled.status === 'APPLIED') {
-      if (store.satisfyWithPriorCancel !== undefined) {
-        const marked = await store.satisfyWithPriorCancel(target, q, row, budget);
-        if (marked === undefined) {
-          this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-          return { action: 'RETURN', answer: unknownOf(target) };
-        }
-        this.deps.refundAccountSignals?.cancelSuperseded?.('applied');
-        return { action: 'RETURN', answer: { result: 'CANCELLED', cancelledAmount: marked.cancelledAmount } };
-      }
+      const { cancellationId, attempt, amount, reason } = request;
+      const applied = store.satisfyWithPriorCancel === undefined ? settled : await store.satisfyWithPriorCancel(target, { cancellationId, attempt, ...(amount === undefined ? {} : { amount }), reason }, row, budget);
+      if (applied === undefined) return undecidable();
       this.deps.refundAccountSignals?.cancelSuperseded?.('applied');
-      return { action: 'RETURN', answer: { result: 'CANCELLED', cancelledAmount: settled.cancelledAmount } };
-    }
-    if (settled.status === 'UNDECIDABLE') {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
+      return { action: 'RETURN', answer: { result: 'CANCELLED', cancelledAmount: applied.cancelledAmount } };
     }
     // 반영 아님: 그 행을 조건부로 닫는다(REQUESTED만). 0행이면 그사이 누가 닫았으므로 새 전송을 보내지 않는다
-    if (store.closeSupersededCancel === undefined || !(await store.closeSupersededCancel(target.paymentId, row.idemKey, budget))) {
-      this.deps.refundAccountSignals?.cancelSuperseded?.('undecidable');
-      return { action: 'RETURN', answer: unknownOf(target) };
-    }
+    if (store.closeSupersededCancel === undefined || !(await store.closeSupersededCancel(target.paymentId, row.idemKey, budget))) return undecidable();
     this.deps.refundAccountSignals?.cancelSuperseded?.('not_applied');
     // 잠금을 쥔 채 결제사를 부르지 않는다: 다음 begin이 잔액을 다시 계산하고 새 본문을 저장한다
-    return { action: 'PROCEED', seen: { balanceAmount: query.balanceAmount, cancelledAmount: target.cancelledAmount } };
+    return { action: 'PROCEED', seen: { balanceAmount, cancelledAmount: target.cancelledAmount } };
   }
 
   /** 성공을 원장에 적는다. balanceAmount는 결제사 답의 잔액이다(없거나 견주지 않으면 undefined) */
@@ -430,6 +436,51 @@ export class CancelConfirmedPayment {
     } catch {
       return QUERY_UNKNOWN;
     }
+  }
+}
+
+/** 포트원 대응표 밖 은행 코드는 모양이 틀린 계좌와 같다(행을 만들기 전, 같은 취소 ID를 맞는 계좌로 다시 쓸 수 있다, RV-04) */
+function sendableAccountOf(target: ConfirmedCancelTarget, account: RefundAccount | undefined): RefundAccount | undefined {
+  return account !== undefined && target.pg === 'PORTONE' && portoneBankOf(account.bankCode) === undefined ? undefined : account;
+}
+
+/** 서킷이 닫혀 있고 호출 토큰을 얻었는가. 참이면 토큰 하나를 쓴다 */
+function canCallNow({ guard }: PgChannel): boolean {
+  return guard.circuitClosed() && guard.tryTakeToken();
+}
+
+/**
+ * 앞 행의 반영이 이 시도를 덮는다고 말할 수 있는가. 새 시도의 금액이 앞 행과 다르면 말할 수 없다(앞 행을 건드리지 않고 결과 모름).
+ * 금액을 비운 전액 취소도 앞 행이 남은 전부를 덮었을 때만 같은 답을 줄 수 있다
+ */
+function isCoveredByPrior(request: Pick<CancelRequest, 'amount'>, prior: ConfirmedCancelInProgress): boolean {
+  return request.amount === undefined ? prior.amount === prior.expectedBalance : prior.amount === request.amount;
+}
+
+/**
+ * 결제사로 보낼 취소 건이 없을 때의 답. needsAccountWhenBusy면 BUSY에도 계좌를 다시 받는다
+ * @throws PaymentCancelStateError · PaymentInputError
+ */
+function answerWithoutSending(begun: Exclude<ConfirmedCancelBegin, { status: 'BEGUN' }>, target: ConfirmedCancelTarget, needsAccountWhenBusy: boolean): ConfirmedCancelAnswer {
+  switch (begun.status) {
+    case 'ACCOUNT_REQUIRED':
+      // 가상계좌인데 계좌가 없고 행도 없다: 결제사 0·행 0(V4). 계좌 거절로 끝낸 행의 다시 부름도 같은 답이다(RV-03)
+      return accountRequiredOf(target);
+    case 'NOT_CONFIRMED':
+      throw new PaymentCancelStateError('승인된 결제만 취소할 수 있다');
+    case 'NO_BALANCE':
+      throw new PaymentCancelStateError('남은 취소 가능 금액이 없다');
+    case 'OVER_REMAINING':
+    case 'AMOUNT_MISMATCH':
+      throw new PaymentInputError('amount');
+    case 'DONE':
+      return { result: 'CANCELLED', cancelledAmount: begun.cancelledAmount };
+    case 'REJECTED':
+      // 거절로 끝난 건의 재요청: 결제사를 부르지 않고 거절을 다시 준다(리뷰 B3. 다시 환급하려면 새 취소 ID로 한다)
+      return { result: 'REJECTED', cancelledAmount: target.cancelledAmount };
+    case 'BUSY':
+      // 같은 결제의 다른 취소가 10분 안에 진행 중이다: 보내지 않고 결과 모름(부른 쪽이 다시 시도한다)
+      return needsAccountWhenBusy ? accountRequiredOf(target) : unknownOf(target);
   }
 }
 

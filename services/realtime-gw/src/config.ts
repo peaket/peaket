@@ -57,21 +57,53 @@ function checkRedisUrl(raw: string, at: string, strict: boolean): void {
   if (user === 'default') throw new Error(`좌석 Redis 주소 ${at}의 사용자가 default다(구독 명령만 허용한 사용자로 붙는다)`);
 }
 
+type Env = Record<string, string | undefined>;
+
+/** 좌석 Redis 주소. 클러스터 주소가 하나라도 있으면 그쪽만 쓴다 */
+function readSeatRedis(env: Env, strict: boolean): Pick<RealtimeGwConfig, 'seatRedisUrl' | 'seatRedisClusterUrls'> {
+  const clusterUrls = (env.PEAKET_SEAT_REDIS_CLUSTER_URLS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (clusterUrls.length > 0) {
+    clusterUrls.forEach((u, n) => checkRedisUrl(u, `PEAKET_SEAT_REDIS_CLUSTER_URLS[${n}]`, strict));
+    return { seatRedisClusterUrls: clusterUrls };
+  }
+  const url = env.PEAKET_SEAT_REDIS_URL;
+  if (!url) throw new Error('PEAKET_SEAT_REDIS_URL이나 PEAKET_SEAT_REDIS_CLUSTER_URLS가 없다(비밀 관리에서 넣는다)');
+  checkRedisUrl(url, 'PEAKET_SEAT_REDIS_URL', strict);
+  return { seatRedisUrl: url, seatRedisClusterUrls: [] };
+}
+
+/** 구역 수를 읽을 곳: purchase-svc(내부 토큰과 함께)와 local·ci·demo의 판 파일 폴더 가운데 하나는 있어야 한다 */
+function readSectionSource(env: Env, filesAllowed: boolean): Pick<RealtimeGwConfig, 'seatMapDir' | 'purchaseHttpUrl' | 'internalToken'> {
+  const seatMapDir = env.PEAKET_SEATMAP_DIR || undefined;
+  const purchaseHttpUrl = env.PEAKET_PURCHASE_HTTP_URL || undefined;
+  const internalToken = env.PEAKET_INTERNAL_TOKEN || undefined;
+  if (seatMapDir && !filesAllowed) throw new Error('PEAKET_SEATMAP_DIR는 local·ci·demo에서만 쓴다(구역 수는 purchase-svc에 묻는다, ADR-0610)');
+  if (!purchaseHttpUrl && !seatMapDir) throw new Error('PEAKET_PURCHASE_HTTP_URL이 없다(지금 파는 좌석맵 판의 구역 수를 묻는 purchase-svc 주소. local·ci·demo는 PEAKET_SEATMAP_DIR도 된다)');
+  if (purchaseHttpUrl && !internalToken && !filesAllowed) throw new Error('PEAKET_INTERNAL_TOKEN이 없다(purchase-svc 내부 경로를 부르는 서비스 사이 토큰)');
+  return {
+    ...(seatMapDir ? { seatMapDir } : {}),
+    ...(purchaseHttpUrl ? { purchaseHttpUrl } : {}),
+    ...(internalToken ? { internalToken } : {}),
+  };
+}
+
+/** 파드 연결 상한. 비면 기본값이다 */
+function readMaxConnections(raw: string | undefined): number {
+  if (raw === undefined || raw === '') return DEFAULT_MAX_CONNECTIONS;
+  if (!/^[1-9][0-9]{0,6}$/.test(raw) || Number(raw) > MAX_CONNECTIONS_LIMIT) throw new Error(`PEAKET_REALTIME_MAX_CONNECTIONS는 1~${MAX_CONNECTIONS_LIMIT}의 정수여야 한다`);
+  return Number(raw);
+}
+
 /**
  * 환경 값을 읽는다. 필수 값이 없거나 규칙에 어긋나면 Error다(시작하지 않는다)
  * @throws Error 오류 글에 주소·비밀번호·키 값을 싣지 않는다
  */
 export function loadRealtimeGwConfig(env: Record<string, string | undefined>): RealtimeGwConfig {
   const platform = loadPlatformConfig(env);
-  const strict = !RELAXED_ENVS.includes(platform.env);
-  const clusterUrls = (env.PEAKET_SEAT_REDIS_CLUSTER_URLS ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const url = env.PEAKET_SEAT_REDIS_URL || undefined;
-  if (!url && clusterUrls.length === 0) throw new Error('PEAKET_SEAT_REDIS_URL이나 PEAKET_SEAT_REDIS_CLUSTER_URLS가 없다(비밀 관리에서 넣는다)');
-  if (clusterUrls.length > 0) clusterUrls.forEach((u, n) => checkRedisUrl(u, `PEAKET_SEAT_REDIS_CLUSTER_URLS[${n}]`, strict));
-  else checkRedisUrl(url!, 'PEAKET_SEAT_REDIS_URL', strict);
+  const seatRedis = readSeatRedis(env, !RELAXED_ENVS.includes(platform.env));
 
   const need = (name: string, what: string): string => {
     const v = env[name];
@@ -80,28 +112,8 @@ export function loadRealtimeGwConfig(env: Record<string, string | undefined>): R
   };
   const admissionKeys = parseAdmissionJwks(need('PEAKET_ADMISSION_JWKS', '입장 토큰 공개키 묶음 JWKS JSON'));
   const admissionIssuer = need('PEAKET_ADMISSION_ISSUER', '입장 토큰 발급자 iss');
-  const seatMapDir = env.PEAKET_SEATMAP_DIR || undefined;
-  const purchaseHttpUrl = env.PEAKET_PURCHASE_HTTP_URL || undefined;
-  const internalToken = env.PEAKET_INTERNAL_TOKEN || undefined;
-  if (seatMapDir && !FILE_ENVS.includes(platform.env)) throw new Error('PEAKET_SEATMAP_DIR는 local·ci·demo에서만 쓴다(구역 수는 purchase-svc에 묻는다, ADR-0610)');
-  if (!purchaseHttpUrl && !seatMapDir) throw new Error('PEAKET_PURCHASE_HTTP_URL이 없다(지금 파는 좌석맵 판의 구역 수를 묻는 purchase-svc 주소. local·ci·demo는 PEAKET_SEATMAP_DIR도 된다)');
-  if (purchaseHttpUrl && !internalToken && !FILE_ENVS.includes(platform.env)) throw new Error('PEAKET_INTERNAL_TOKEN이 없다(purchase-svc 내부 경로를 부르는 서비스 사이 토큰)');
+  const sectionSource = readSectionSource(env, FILE_ENVS.includes(platform.env));
   const webOrigin = publicAddressFromEnv(env, 'PEAKET_WEB_ORIGIN', DEFAULT_WEB_ORIGIN);
-  const rawMax = env.PEAKET_REALTIME_MAX_CONNECTIONS;
-  let maxConnections = DEFAULT_MAX_CONNECTIONS;
-  if (rawMax !== undefined && rawMax !== '') {
-    if (!/^[1-9][0-9]{0,6}$/.test(rawMax) || Number(rawMax) > MAX_CONNECTIONS_LIMIT) throw new Error(`PEAKET_REALTIME_MAX_CONNECTIONS는 1~${MAX_CONNECTIONS_LIMIT}의 정수여야 한다`);
-    maxConnections = Number(rawMax);
-  }
-  return {
-    ...(clusterUrls.length > 0 ? {} : { seatRedisUrl: url! }),
-    seatRedisClusterUrls: clusterUrls,
-    admissionKeys,
-    admissionIssuer,
-    ...(seatMapDir ? { seatMapDir } : {}),
-    ...(purchaseHttpUrl ? { purchaseHttpUrl } : {}),
-    ...(internalToken ? { internalToken } : {}),
-    webOrigin,
-    maxConnections,
-  };
+  const maxConnections = readMaxConnections(env.PEAKET_REALTIME_MAX_CONNECTIONS);
+  return { ...seatRedis, admissionKeys, admissionIssuer, ...sectionSource, webOrigin, maxConnections };
 }

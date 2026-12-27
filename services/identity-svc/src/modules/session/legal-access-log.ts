@@ -109,38 +109,48 @@ export interface LegalAccessLogOptions {
   statePath?: string;
 }
 
+/** 약속한 종류가 아니면 던진다(일련번호를 올리기 전이라 빈 번호가 생기지 않는다) */
+function checkInput(input: LegalAccessInput): void {
+  if (!EVENTS.has(input?.event)) throw new Error(`모르는 접속기록 이벤트다: ${input?.event}`);
+  if (!RESULTS.has(input?.result)) throw new Error(`모르는 접속기록 결과다: ${input?.result}`);
+  if (input.result === 'FAILED' && !FAILURES.has(input.failure ?? '')) throw new Error(`실패 줄에는 알려진 실패 종류가 필요하다: ${input.failure}`);
+  if (input.result === 'SUCCESS' && input.failure !== undefined) throw new Error('성공 줄에는 실패 종류를 싣지 않는다');
+  for (const f of input.factors ?? []) if (!FACTORS.has(f)) throw new Error(`모르는 인증 요소다: ${f}`);
+}
+
+/** 접속기록 한 줄의 칸. 받지 않은 칸은 싣지 않는다 */
+function lineOf(input: LegalAccessInput, at: { ts: string; serial: number; pod: string }): Record<string, unknown> {
+  const line: Record<string, unknown> = {
+    kind: 'legal-access',
+    service: 'identity-svc',
+    ts: at.ts,
+    event: input.event,
+    result: input.result,
+    is_admin: input.isAdmin === true ? 1 : 0,
+    seq: at.serial,
+    pod: at.pod,
+  };
+  if (input.provider !== undefined) line.provider = input.provider;
+  if (input.strength !== undefined) line.strength = input.strength;
+  if (input.factors !== undefined) Object.assign(line, { factors: [...input.factors] });
+  if (input.failure !== undefined) line.failure = input.failure;
+  if (input.act !== undefined) line.act = input.act;
+  if (input.clientIp !== undefined) line.client_ip = input.clientIp;
+  if (input.userAgent !== undefined && input.userAgent !== null) line.user_agent = input.userAgent.slice(0, USER_AGENT_MAX);
+  if (input.requestId !== undefined) line.request_id = input.requestId;
+  if (input.accountId !== undefined) line.account_id = input.accountId;
+  return line;
+}
+
 export function createLegalAccessLog(o: LegalAccessLogOptions): LegalAccessLog {
   if (typeof o.write !== 'function' || typeof o.now !== 'function') throw new Error('법정 접속기록 줄을 쓸 곳과 시계가 필요하다');
   let serial = readSerial(o.statePath);
   return {
     record(input) {
-      if (!EVENTS.has(input?.event)) throw new Error(`모르는 접속기록 이벤트다: ${input?.event}`);
-      if (!RESULTS.has(input?.result)) throw new Error(`모르는 접속기록 결과다: ${input?.result}`);
-      if (input.result === 'FAILED' && !FAILURES.has(input.failure ?? '')) throw new Error(`실패 줄에는 알려진 실패 종류가 필요하다: ${input.failure}`);
-      if (input.result === 'SUCCESS' && input.failure !== undefined) throw new Error('성공 줄에는 실패 종류를 싣지 않는다');
-      for (const f of input.factors ?? []) if (!FACTORS.has(f)) throw new Error(`모르는 인증 요소다: ${f}`);
+      checkInput(input);
       serial += 1;
       writeSerial(o.statePath, serial);
-      const line: Record<string, unknown> = {
-        kind: 'legal-access',
-        service: 'identity-svc',
-        ts: kstIso(o.now()),
-        event: input.event,
-        result: input.result,
-        is_admin: input.isAdmin === true ? 1 : 0,
-        seq: serial,
-        pod: o.pod,
-      };
-      if (input.provider !== undefined) line.provider = input.provider;
-      if (input.strength !== undefined) line.strength = input.strength;
-      if (input.factors !== undefined) Object.assign(line, { factors: [...input.factors] });
-      if (input.failure !== undefined) line.failure = input.failure;
-      if (input.act !== undefined) line.act = input.act;
-      if (input.clientIp !== undefined) line.client_ip = input.clientIp;
-      if (input.userAgent !== undefined && input.userAgent !== null) line.user_agent = input.userAgent.slice(0, USER_AGENT_MAX);
-      if (input.requestId !== undefined) line.request_id = input.requestId;
-      if (input.accountId !== undefined) line.account_id = input.accountId;
-      o.write(JSON.stringify(line));
+      o.write(JSON.stringify(lineOf(input, { ts: kstIso(o.now()), serial, pod: o.pod })));
     },
   };
 }

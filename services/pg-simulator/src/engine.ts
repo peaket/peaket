@@ -160,6 +160,49 @@ export interface SimInstrument {
 }
 const instrumentOf = (a: SimInstrument): Pick<Payment, 'method' | 'testCard'> => ({ ...(a.method === undefined ? {} : { method: a.method }), ...(a.card === undefined ? {} : { testCard: a.card }) });
 
+type LostFault = Extract<FaultKind, { applied: boolean }>;
+/** 결제사 오류·응답 유실: 실제로 처리됐든(applied) 아니든 부르는 쪽은 성공 답을 받지 못한다 */
+const losesResponse = (fault: FaultKind | undefined): fault is LostFault => fault?.kind === 'pg-error' || fault?.kind === 'drop';
+const lostResponse = (fault: LostFault): SimResponse => (fault.kind === 'drop' ? { status: 0, drop: true } : err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '결제사 내부 오류입니다'));
+const delayMsOf = (fault: FaultKind | undefined): number => (fault?.kind === 'delay' ? fault.ms : 0);
+
+interface ConfirmCommand {
+  paymentKey: string;
+  orderId: string;
+  amount: number;
+}
+
+interface CancelCommand {
+  cancelReason: string;
+  cancelAmount?: number;
+  refundAccount?: { bank: string; accountNumber: string; holderName: string };
+}
+
+/** 승인할 수 없는 결제의 답. 결제 상태 → 토큰·결제 시도 ID → 결제창 값 차례로 본다. 승인해도 되면 undefined */
+function confirmRefusal(p: Payment, c: ConfirmCommand, portone: PortoneCallOptions | undefined): SimResponse | undefined {
+  if (p.status === 'EXPIRED' || p.status === 'ABORTED') return err(400, 'NOT_FOUND_PAYMENT_SESSION', '결제 시간이 만료되어 결제 진행 데이터가 없습니다');
+  if (p.status === 'IN_PROGRESS') return err(400, 'ALREADY_PROCESSING_REQUEST', '이미 처리 중인 요청입니다');
+  if (APPROVED.has(p.status) || p.status === 'WAITING_FOR_DEPOSIT') return err(400, 'ALREADY_PROCESSED_PAYMENT', '이미 처리된 결제입니다');
+  if (portone?.token !== undefined && p.portoneToken !== portone.token) return err(400, 'INVALID_PAYMENT_TOKEN', '결제 토큰이 올바르지 않습니다');
+  if (portone?.txId !== undefined && p.txId !== portone.txId) return err(400, 'INVALID_REQUEST', '결제 시도 ID가 결제창 값과 다릅니다');
+  if (p.orderId !== c.orderId || p.amount !== c.amount) return err(400, 'INVALID_REQUEST', '주문 ID나 금액이 결제창 값과 다릅니다');
+  return undefined;
+}
+
+const canCancelAmount = (p: Payment, amount: number): boolean => Number.isSafeInteger(amount) && amount > 0 && amount <= p.balance;
+
+/** 승인된 결제를 환불할 수 없는 까닭의 답. 결제 상태 → 환불 계좌 → 취소 가능 금액 차례로 본다. 환불해도 되면 undefined */
+function refundRefusal(p: Payment, c: CancelCommand, portone: PortoneCallOptions | undefined): SimResponse | undefined {
+  if (p.status !== 'DONE' && p.status !== 'PARTIAL_CANCELED') return err(403, 'NOT_CANCELABLE_PAYMENT', '취소할 수 없는 결제입니다');
+  if (p.method === '가상계좌') {
+    if (c.refundAccount === undefined) return err(400, 'INVALID_REQUEST', '가상계좌 환불에는 환불 계좌가 필요합니다');
+    if (c.refundAccount.accountNumber.startsWith('000')) return err(400, 'INVALID_REFUND_ACCOUNT_NUMBER', '잘못된 환불 계좌번호입니다');
+  }
+  if (portone?.currentCancellableAmount !== undefined && portone.currentCancellableAmount !== p.balance) return err(409, 'CANCELLABLE_AMOUNT_CONSISTENCY_BROKEN', '취소 가능 금액이 맞지 않습니다');
+  if (!canCancelAmount(p, c.cancelAmount ?? p.balance)) return err(400, 'NOT_CANCELABLE_AMOUNT', '취소할 수 없는 금액입니다');
+  return undefined;
+}
+
 /** 다시 보내면 결과가 달라질 수 있어 멱등 기록에 남기지 않는 응답 */
 const transient = (r: SimResponse) => r.drop === true || r.status >= 500 || r.status === 409 || r.status === 429 || (r.body as { code?: string } | undefined)?.code === 'ALREADY_PROCESSING_REQUEST';
 
@@ -269,22 +312,18 @@ export class PgSimulatorEngine {
    * 승인. 같은 멱등키의 같은 요청은 보관한 답을 다시 주고, 다른 본문이면 422다.
    * 승인 전에 결제 상태·토큰·결제창 값·주문 ID 재사용을 차례로 확인하고, 기다리는 동안 같은 주문이 먼저 승인됐는지 한 번 더 본다.
    */
-  confirm(c: { paymentKey: string; orderId: string; amount: number }, idemKey?: string, portone?: PortoneCallOptions): Promise<SimResponse> {
+  confirm(c: ConfirmCommand, idemKey?: string, portone?: PortoneCallOptions): Promise<SimResponse> {
     const fp = JSON.stringify(['confirm', c.paymentKey, c.orderId, c.amount, portone?.token ?? null, portone?.txId ?? null]);
     return this.idempotent('confirm', idemKey, fp, c.orderId, portone?.retentionMs ?? IDEMPOTENCY_RETENTION_MS, async (fault) => {
       const p = this.payments.get(c.paymentKey);
       if (!p) return { response: err(404, 'NOT_FOUND_PAYMENT', '결제를 찾을 수 없습니다') };
       this.expireIfDue(p);
-      if (p.status === 'EXPIRED' || p.status === 'ABORTED') return { response: err(400, 'NOT_FOUND_PAYMENT_SESSION', '결제 시간이 만료되어 결제 진행 데이터가 없습니다') };
-      if (p.status === 'IN_PROGRESS') return { response: err(400, 'ALREADY_PROCESSING_REQUEST', '이미 처리 중인 요청입니다') };
-      if (APPROVED.has(p.status) || p.status === 'WAITING_FOR_DEPOSIT') return { response: err(400, 'ALREADY_PROCESSED_PAYMENT', '이미 처리된 결제입니다') };
-      if (portone?.token !== undefined && p.portoneToken !== portone.token) return { response: err(400, 'INVALID_PAYMENT_TOKEN', '결제 토큰이 올바르지 않습니다') };
-      if (portone?.txId !== undefined && p.txId !== portone.txId) return { response: err(400, 'INVALID_REQUEST', '결제 시도 ID가 결제창 값과 다릅니다') };
-      if (p.orderId !== c.orderId || p.amount !== c.amount) return { response: err(400, 'INVALID_REQUEST', '주문 ID나 금액이 결제창 값과 다릅니다') };
+      const refusal = confirmRefusal(p, c, portone);
+      if (refusal) return { response: refusal };
       if (this.approvedByOrder.has(c.orderId)) return { response: err(400, 'DUPLICATED_ORDER_ID', '이미 승인된 주문 ID입니다') };
 
       p.status = 'IN_PROGRESS';
-      await this.sleep(this.nextLatency() + (fault?.kind === 'delay' ? fault.ms : 0));
+      await this.sleep(this.nextLatency() + delayMsOf(fault));
       if (this.payments.get(c.paymentKey) !== p) return { response: err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '시뮬레이터가 초기화되었습니다') };
       // 기다리는 동안 같은 주문의 다른 결제가 먼저 승인됐을 수 있다(주문 ID 재사용 금지)
       if (this.approvedByOrder.has(c.orderId)) {
@@ -296,16 +335,14 @@ export class PgSimulatorEngine {
         this.setStatus(p, 'ABORTED');
         return { response: err(400, fault.code, fault.message ?? '결제사가 승인을 거절했습니다') };
       }
-      if ((fault?.kind === 'pg-error' || fault?.kind === 'drop') && !fault.applied) {
+      if (losesResponse(fault) && !fault.applied) {
         p.status = 'READY';
-        return { response: fault.kind === 'drop' ? { status: 0, drop: true } : err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '결제사 내부 오류입니다') };
+        return { response: lostResponse(fault) };
       }
       if (p.method === '가상계좌') this.issueVirtualAccount(p);
       else this.approve(p);
       const ok: SimResponse = { status: 200, body: this.view(p) };
-      if (fault?.kind === 'pg-error') return { response: err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '결제사 내부 오류입니다'), store: ok };
-      if (fault?.kind === 'drop') return { response: { status: 0, drop: true }, store: ok };
-      return { response: ok };
+      return losesResponse(fault) ? { response: lostResponse(fault), store: ok } : { response: ok };
     });
   }
 
@@ -316,7 +353,7 @@ export class PgSimulatorEngine {
    */
   cancel(
     paymentKey: string,
-    c: { cancelReason: string; cancelAmount?: number; refundAccount?: { bank: string; accountNumber: string; holderName: string } },
+    c: CancelCommand,
     idemKey?: string,
     portone?: PortoneCallOptions,
   ): Promise<SimResponse> {
@@ -331,36 +368,26 @@ export class PgSimulatorEngine {
       if (p.status === 'WAITING_FOR_DEPOSIT') {
         // 입금 전 취소: 받은 돈이 없어 환불 없이 끝난다(BUILD_ORDER HOT-152)
         p.balance = 0;
-        p.lastTransactionKey = this.transactionKey();
-        p.cancels.push({ cancelAmount: 0, cancelReason: c.cancelReason, canceledAt: this.clock.now(), transactionKey: p.lastTransactionKey });
+        this.recordCancel(p, 0, c.cancelReason);
         this.setStatus(p, 'CANCELED');
         return { response: { status: 200, body: this.view(p) } };
       }
-      if (p.status !== 'DONE' && p.status !== 'PARTIAL_CANCELED') return { response: err(403, 'NOT_CANCELABLE_PAYMENT', '취소할 수 없는 결제입니다') };
-      if (p.method === '가상계좌' && account === undefined) return { response: err(400, 'INVALID_REQUEST', '가상계좌 환불에는 환불 계좌가 필요합니다') };
-      if (p.method === '가상계좌' && account !== undefined && account.accountNumber.startsWith('000')) return { response: err(400, 'INVALID_REFUND_ACCOUNT_NUMBER', '잘못된 환불 계좌번호입니다') };
-      if (portone?.currentCancellableAmount !== undefined && portone.currentCancellableAmount !== p.balance) return { response: err(409, 'CANCELLABLE_AMOUNT_CONSISTENCY_BROKEN', '취소 가능 금액이 맞지 않습니다') };
-      const fits = (a: number) => Number.isSafeInteger(a) && a > 0 && a <= p.balance;
-      if (!fits(c.cancelAmount ?? p.balance)) return { response: err(400, 'NOT_CANCELABLE_AMOUNT', '취소할 수 없는 금액입니다') };
+      const refusal = refundRefusal(p, c, portone);
+      if (refusal) return { response: refusal };
 
-      await this.sleep(fault?.kind === 'delay' ? fault.ms : 0);
+      await this.sleep(delayMsOf(fault));
       if (this.payments.get(paymentKey) !== p) return { response: err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '시뮬레이터가 초기화되었습니다') };
       // 기다리는 동안 다른 취소가 남은 금액을 줄였을 수 있다. 금액을 생략한 전액 취소는 그때 남은 금액 전부다
       if ((p.status as PaymentStatus) === 'CANCELED') return { response: err(400, 'ALREADY_CANCELED_PAYMENT', '이미 취소된 결제입니다') };
       const amount = c.cancelAmount ?? p.balance;
-      if (!fits(amount)) return { response: err(400, 'NOT_CANCELABLE_AMOUNT', '취소할 수 없는 금액입니다') };
+      if (!canCancelAmount(p, amount)) return { response: err(400, 'NOT_CANCELABLE_AMOUNT', '취소할 수 없는 금액입니다') };
       if (fault?.kind === 'decline') return { response: err(400, fault.code, fault.message ?? '결제사가 취소를 거절했습니다') };
-      if ((fault?.kind === 'pg-error' || fault?.kind === 'drop') && !fault.applied) {
-        return { response: fault.kind === 'drop' ? { status: 0, drop: true } : err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '결제사 내부 오류입니다') };
-      }
+      if (losesResponse(fault) && !fault.applied) return { response: lostResponse(fault) };
       p.balance -= amount;
-      p.lastTransactionKey = this.transactionKey();
-      p.cancels.push({ cancelAmount: amount, cancelReason: c.cancelReason, canceledAt: this.clock.now(), transactionKey: p.lastTransactionKey });
+      this.recordCancel(p, amount, c.cancelReason);
       this.setStatus(p, p.balance === 0 ? 'CANCELED' : 'PARTIAL_CANCELED');
       const ok: SimResponse = { status: 200, body: this.view(p) };
-      if (fault?.kind === 'pg-error') return { response: err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '결제사 내부 오류입니다'), store: ok };
-      if (fault?.kind === 'drop') return { response: { status: 0, drop: true }, store: ok };
-      return { response: ok };
+      return losesResponse(fault) ? { response: lostResponse(fault), store: ok } : { response: ok };
     });
   }
 
@@ -494,10 +521,9 @@ export class PgSimulatorEngine {
 
   private read(p: Payment | undefined, orderId?: string): Promise<SimResponse> {
     return this.idempotent('query', undefined, '', p?.orderId ?? orderId, IDEMPOTENCY_RETENTION_MS, async (fault) => {
-      await this.sleep(fault?.kind === 'delay' ? fault.ms : 0);
+      await this.sleep(delayMsOf(fault));
       if (fault?.kind === 'decline') return { response: err(400, fault.code, fault.message ?? '결제사가 조회를 거절했습니다') };
-      if (fault?.kind === 'pg-error') return { response: err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '결제사 내부 오류입니다') };
-      if (fault?.kind === 'drop') return { response: { status: 0, drop: true } };
+      if (losesResponse(fault)) return { response: lostResponse(fault) };
       if (!p || this.payments.get(p.paymentKey) !== p) return { response: err(404, 'NOT_FOUND_PAYMENT', '결제를 찾을 수 없습니다') };
       this.expireIfDue(p);
       return { response: { status: 200, body: this.view(p) } };
@@ -575,6 +601,12 @@ export class PgSimulatorEngine {
     p.lastTransactionKey = this.transactionKey();
     this.approvedByOrder.set(p.orderId, p.paymentKey);
     this.setStatus(p, 'DONE');
+  }
+
+  /** 취소 한 건을 새 거래 키로 적는다. 남은 금액과 상태는 부르는 쪽이 바꾼다 */
+  private recordCancel(p: Payment, cancelAmount: number, cancelReason: string): void {
+    p.lastTransactionKey = this.transactionKey();
+    p.cancels.push({ cancelAmount, cancelReason, canceledAt: this.clock.now(), transactionKey: p.lastTransactionKey });
   }
 
   private setStatus(p: Payment, status: PaymentStatus): void {

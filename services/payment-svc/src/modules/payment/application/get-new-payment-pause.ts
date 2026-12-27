@@ -43,6 +43,13 @@ export class GetNewPaymentPause {
     const exclusions = this.deps.fallbackExclusions;
     // 기준 결제사마다 한 번 읽는다(같은 1초 캐시)
     const excludedOf = new Map<PgName, Promise<ReadonlySet<PayMethod>>>();
+    const readExcluded = (reader: FallbackExclusionReader, base: PgName): Promise<ReadonlySet<PayMethod>> => {
+      const known = excludedOf.get(base);
+      if (known !== undefined) return known;
+      const excluded = reader.read(base, budget === undefined ? undefined : { remainingMs: budget.remainingMs - (performance.now() - startedAt) });
+      excludedOf.set(base, excluded);
+      return excluded;
+    };
     const out: EventPaymentPause[] = [];
     for (const eventId of ids) {
       // 읽기 포트가 행이 없는 회차도 키를 넣어 돌려준다(PgSelectionBatchReader.readMany). 그래서 !가 안전하다
@@ -50,16 +57,10 @@ export class GetNewPaymentPause {
       let pausedSinceMs = eventPausedSinceMs(input);
       const target = basePgOf(input);
       const base = input.assignment?.primary ?? defaults.primary;
+      // 전환 대상은 열려 있어도 대체 후보에서 빠지면 기준 결제사로 되돌아가므로, 기준 결제사가 정지면 정지로 본다
       if (pausedSinceMs === undefined && exclusions !== undefined && target === exclusions.pg && target !== base) {
-        const basePaused = pgPausedSinceMs(base, channels, pauses);
-        if (basePaused !== undefined) {
-          let excluded = excludedOf.get(base);
-          if (excluded === undefined) {
-            excluded = exclusions.read(base, budget === undefined ? undefined : { remainingMs: budget.remainingMs - (performance.now() - startedAt) });
-            excludedOf.set(base, excluded);
-          }
-          if ((await excluded).size > 0) pausedSinceMs = basePaused;
-        }
+        const basePausedSinceMs = pgPausedSinceMs(base, channels, pauses);
+        if (basePausedSinceMs !== undefined && (await readExcluded(exclusions, base)).size > 0) pausedSinceMs = basePausedSinceMs;
       }
       if (pausedSinceMs !== undefined) out.push({ eventId, pausedSinceMs });
     }

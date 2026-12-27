@@ -61,26 +61,32 @@ export class QueueSaleEligibilityCopy implements SaleEligibilityCopy {
   constructor(private readonly redis: QueueRedis) {}
 
   async put(c: EligibilityCopyPut): Promise<void> {
+    for (const eventId of c.eventIds) await this.#putEvent(eventId, c);
+  }
+
+  async #putEvent(eventId: string, c: EligibilityCopyPut): Promise<void> {
     const expire = String(c.expiresAt.getTime());
-    for (const eventId of c.eventIds) {
-      const final = KEY(eventId, c.listKey);
-      const version = VKEY(eventId, c.listKey);
-      const temp = `${final}:tmp:${randomBytes(8).toString('hex')}`;
-      try {
-        if (c.accountIds.length === 0) {
-          await this.redis.command(['EVAL', EMPTY_IF_NEWER, '2', final, version, String(c.version), expire], { key: final, deadlineMs: DEADLINE_MS });
-          continue;
-        }
-        for (let i = 0; i < c.accountIds.length; i += BATCH) {
-          const ids = c.accountIds.slice(i, i + BATCH);
-          await this.redis.command(['SADD', temp, ...ids], { key: temp, deadlineMs: DEADLINE_MS });
-          if (i === 0) await this.redis.command(['PEXPIRE', temp, String(TEMP_TTL_MS)], { key: temp, deadlineMs: DEADLINE_MS });
-        }
-        await this.redis.command(['EVAL', RENAME_IF_NEWER, '3', temp, final, version, String(c.version), expire], { key: final, deadlineMs: DEADLINE_MS });
-      } catch (e) {
-        await this.redis.command(['DEL', temp], { key: temp, deadlineMs: DEADLINE_MS }).catch(() => undefined);
-        throw e;
+    const final = KEY(eventId, c.listKey);
+    const version = VKEY(eventId, c.listKey);
+    const temp = `${final}:tmp:${randomBytes(8).toString('hex')}`;
+    try {
+      if (c.accountIds.length === 0) {
+        await this.redis.command(['EVAL', EMPTY_IF_NEWER, '2', final, version, String(c.version), expire], { key: final, deadlineMs: DEADLINE_MS });
+        return;
       }
+      await this.#fillTemp(temp, c.accountIds);
+      await this.redis.command(['EVAL', RENAME_IF_NEWER, '3', temp, final, version, String(c.version), expire], { key: final, deadlineMs: DEADLINE_MS });
+    } catch (e) {
+      await this.redis.command(['DEL', temp], { key: temp, deadlineMs: DEADLINE_MS }).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  async #fillTemp(temp: string, accountIds: readonly string[]): Promise<void> {
+    for (let i = 0; i < accountIds.length; i += BATCH) {
+      const ids = accountIds.slice(i, i + BATCH);
+      await this.redis.command(['SADD', temp, ...ids], { key: temp, deadlineMs: DEADLINE_MS });
+      if (i === 0) await this.redis.command(['PEXPIRE', temp, String(TEMP_TTL_MS)], { key: temp, deadlineMs: DEADLINE_MS });
     }
   }
 

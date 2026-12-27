@@ -208,6 +208,8 @@ const PG_NAMES: readonly string[] = ['TOSS', 'PORTONE', 'SIMULATOR'] satisfies r
 
 const isPgName = (value: string): value is PgName => PG_NAMES.includes(value);
 
+const isIntegerIn = (value: number, min: number, max: number): boolean => Number.isInteger(value) && value >= min && value <= max;
+
 function uuidOf(value: string, field: string): string {
   if (!isLowerUuid(value)) throw new PaymentInputError(field);
   return value;
@@ -248,6 +250,26 @@ export function orderKindOf(value: string | undefined): PaymentOrderKind {
   throw new PaymentInputError('order_kind');
 }
 
+/** 굿즈는 회차가 없다(티켓 연동 부가 상품도 회차 정산서에 섞이지 않게 비운다, ADR-0299 결정 1·2). 티켓이면 소문자 UUID다 */
+function checkedEventId(orderKind: PaymentOrderKind, input: Pick<ConfirmPaymentInput, 'eventId' | 'entryOpensAtMs'>): string | null {
+  if (orderKind !== 'MERCH') return uuidOf(input.eventId, 'event_id');
+  if (input.eventId !== '') throw new PaymentInputError('event_id');
+  if (input.entryOpensAtMs !== undefined) throw new PaymentInputError('entry_opens_at');
+  return null;
+}
+
+function checkedAuthenticatedAt(authenticatedAtMs: number | undefined, nowMs: number): number {
+  if (authenticatedAtMs === undefined || !isIntegerIn(authenticatedAtMs, 1, nowMs + AUTHENTICATED_AT_MAX_FUTURE_MS)) throw new PaymentInputError('authenticated_at');
+  return authenticatedAtMs;
+}
+
+/** payment_store 이름 → 결제 상점. 칸 없음(UNSPECIFIED)은 STANDARD다 */
+function pgStoreOf(value: string | undefined): ConfirmPaymentCommand['pgStore'] {
+  if (value === undefined || value === '' || value === 'UNSPECIFIED' || value === 'STANDARD') return 'STANDARD';
+  if (value === 'ESCROW') return 'ESCROW';
+  throw new PaymentInputError('payment_store');
+}
+
 /**
  * 승인 명령 입력 검사(payment §2 '승인 명령 접수의 첫 구현' 입력 검사): order_id·attempt_id는 소문자 UUID, order_kind가 TICKET(UNSPECIFIED 포함)이면 event_id도 소문자 UUID,
  * MERCH면 event_id·entry_opens_at이 비어야 한다(ADR-0299 결정 2). 금액은 1 이상 PAYMENT_AMOUNT_MAX 이하 정수,
@@ -261,20 +283,15 @@ export function parseConfirmPaymentInput(input: ConfirmPaymentInput, nowMs: numb
   const orderId = uuidOf(input.orderId, 'order_id');
   const attemptId = uuidOf(input.attemptId, 'attempt_id');
   const orderKind = orderKindOf(input.orderKind);
-  // 굿즈는 회차가 없다(티켓 연동 부가 상품도 회차 정산서에 섞이지 않게 비운다, ADR-0299 결정 1·2)
-  if (orderKind === 'MERCH' && input.eventId !== '') throw new PaymentInputError('event_id');
-  if (orderKind === 'MERCH' && input.entryOpensAtMs !== undefined) throw new PaymentInputError('entry_opens_at');
-  const eventId = orderKind === 'MERCH' ? null : uuidOf(input.eventId, 'event_id');
-  if (!(Number.isInteger(input.amount) && input.amount >= 1 && input.amount <= PAYMENT_AMOUNT_MAX)) throw new PaymentInputError('amount');
-  if (!(Number.isInteger(input.attemptNo) && input.attemptNo >= 1)) throw new PaymentInputError('attempt_no');
-  const authenticatedAtMs = input.authenticatedAtMs;
-  if (authenticatedAtMs === undefined || !(Number.isInteger(authenticatedAtMs) && authenticatedAtMs > 0 && authenticatedAtMs <= nowMs + AUTHENTICATED_AT_MAX_FUTURE_MS)) throw new PaymentInputError('authenticated_at');
+  const eventId = checkedEventId(orderKind, input);
+  if (!isIntegerIn(input.amount, 1, PAYMENT_AMOUNT_MAX)) throw new PaymentInputError('amount');
+  if (!isIntegerIn(input.attemptNo, 1, Number.POSITIVE_INFINITY)) throw new PaymentInputError('attempt_no');
+  const authenticatedAtMs = checkedAuthenticatedAt(input.authenticatedAtMs, nowMs);
   if (!isPgName(input.pg)) throw new PaymentInputError('pg');
-  const pgStore = input.pgStore === undefined || input.pgStore === '' || input.pgStore === 'UNSPECIFIED' ? undefined : input.pgStore;
-  if (pgStore !== undefined && pgStore !== 'STANDARD' && pgStore !== 'ESCROW') throw new PaymentInputError('payment_store');
+  const pgStore = pgStoreOf(input.pgStore);
   const { entryOpensAtMs } = input;
   checkEntryOpensAt(entryOpensAtMs);
-  return { orderId, attemptId, attemptNo: input.attemptNo, orderKind, eventId, pg: input.pg, pgStore: pgStore ?? 'STANDARD', paymentRef: checkedRef(input.pg, orderId, input.paymentRef), amount: input.amount, authenticatedAtMs, ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }), ...(input.virtualAccountAllowed === undefined ? {} : { virtualAccountAllowed: input.virtualAccountAllowed }) };
+  return { orderId, attemptId, attemptNo: input.attemptNo, orderKind, eventId, pg: input.pg, pgStore, paymentRef: checkedRef(input.pg, orderId, input.paymentRef), amount: input.amount, authenticatedAtMs, ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }), ...(input.virtualAccountAllowed === undefined ? {} : { virtualAccountAllowed: input.virtualAccountAllowed }) };
 }
 
 /**

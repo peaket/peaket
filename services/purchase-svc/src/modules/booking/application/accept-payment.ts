@@ -191,17 +191,7 @@ export class AcceptPayment {
     );
     switch (outcome.status) {
       case 'ACCEPTED':
-        // 커밋 직후 Saga를 한 번 깨운다(PRF-165). 실패해도 202는 그대로다(폴링이 1초 [가정] 안에 줍는다)
-        try {
-          d.onAccepted?.(order.orderId);
-        } catch {
-          // 삼킨다(깨우기는 응답과 무관하다)
-        }
-        try {
-          d.funnel?.count(order.eventId, 'payment_accepted');
-        } catch {
-          // 삼킨다(셈은 응답과 무관하다)
-        }
+        this.#afterAccepted(order.orderId, order.eventId);
         return ACCEPTED;
       case 'REPLAYED':
         return REPLAYED;
@@ -213,6 +203,21 @@ export class AcceptPayment {
         }
         // 다른 탭·기기가 먼저 접수한 주문은 409 payment-already-accepted, 그사이 만료된 주문은 409 order-expired
         return rejected(outcome.current === 'EXPIRED' ? 'ORDER_EXPIRED' : 'ALREADY_ACCEPTED');
+    }
+  }
+
+  /** 이번에 접수를 커밋한 직후 할 일 둘. 던져도 202는 그대로다 */
+  #afterAccepted(orderId: string, eventId: string): void {
+    // 커밋 직후 Saga를 한 번 깨운다(PRF-165). 실패해도 202는 그대로다(폴링이 1초 [가정] 안에 줍는다)
+    try {
+      this.deps.onAccepted?.(orderId);
+    } catch {
+      // 삼킨다(깨우기는 응답과 무관하다)
+    }
+    try {
+      this.deps.funnel?.count(eventId, 'payment_accepted');
+    } catch {
+      // 삼킨다(셈은 응답과 무관하다)
     }
   }
 }

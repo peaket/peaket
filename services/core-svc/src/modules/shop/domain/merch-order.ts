@@ -516,6 +516,24 @@ export function nextDay2359KstMs(nowMs: number): number {
 
 // ---- 취소 자격·금액(ADR-0315, POL-016 §1.4, P-T59 ④·P-T61) ----
 
+/** 요청한 항목 ID 목록의 모양: 1~20개·중복 없음 */
+const isValidItemIdList = (itemIds: readonly string[]): boolean => itemIds.length >= 1 && itemIds.length <= 20 && new Set(itemIds).size === itemIds.length;
+
+/** 요청한 차례대로 주문의 항목을 고른다. 그 주문의 항목이 아닌 ID가 있으면 404다 */
+function itemsById(items: readonly ShopOrderItem[], itemIds: readonly string[]): ShopOrderItem[] {
+  const byId = new Map(items.map((i) => [i.itemId, i]));
+  return itemIds.map((id) => {
+    const item = byId.get(id);
+    if (!item) throw orderNotFound();
+    return item;
+  });
+}
+
+/** 구매 확정 전 에스크로 주문인가. 이때는 취소·반품을 주문 전체만 받는다(ADR-0315) */
+const isUnconfirmedEscrow = (order: Pick<ShopOrderDetail['order'], 'pgStore' | 'purchaseConfirmedAt'>): boolean => order.pgStore === 'ESCROW' && order.purchaseConfirmedAt === null;
+
+const isEntryStarted = (entryOpensAtMs: number | undefined, nowMs: number): boolean => entryOpensAtMs !== undefined && nowMs >= entryOpensAtMs;
+
 /** 취소할 항목 고르기 결과 */
 export interface CancelSelection {
   items: ShopOrderItem[];
@@ -533,28 +551,26 @@ export interface CancelSelection {
  */
 export function resolveCancelItems(d: Pick<ShopOrderDetail, 'order' | 'items'>, itemIds: readonly string[] | undefined, entryOpensAtMs: number | undefined, nowMs: number): CancelSelection {
   if (d.order.status !== 'PAID') throw merchCancelNotAllowed();
-  if (itemIds !== undefined && (itemIds.length < 1 || itemIds.length > 20 || new Set(itemIds).size !== itemIds.length)) throw badRequest('invalid-body');
-  const byId = new Map(d.items.map((i) => [i.itemId, i]));
-  let selected: ShopOrderItem[];
-  if (itemIds !== undefined) {
-    for (const id of itemIds) if (!byId.has(id)) throw orderNotFound();
-    selected = itemIds.map((id) => byId.get(id)!);
-  } else {
-    selected = d.items.filter((i) => i.status === 'READY');
-    if (selected.length === 0) throw merchCancelNotAllowed();
-  }
+  if (itemIds !== undefined && !isValidItemIdList(itemIds)) throw badRequest('invalid-body');
+  const selected = itemIds !== undefined ? itemsById(d.items, itemIds) : d.items.filter((i) => i.status === 'READY');
+  if (selected.length === 0) throw merchCancelNotAllowed();
   for (const item of selected) {
     if (item.status !== 'READY') throw merchCancelNotAllowed();
-    if (item.fulfillment === 'WALLET' && entryOpensAtMs !== undefined && nowMs >= entryOpensAtMs) throw entryStarted();
+    if (item.fulfillment === 'WALLET' && isEntryStarted(entryOpensAtMs, nowMs)) throw entryStarted();
   }
   const full = cancelCompletesOrder(d, selected);
-  if (d.order.pgStore === 'ESCROW' && d.order.purchaseConfirmedAt === null && !full) throw escrowPartialNotAllowed();
+  if (isUnconfirmedEscrow(d.order) && !full) throw escrowPartialNotAllowed();
   const goods = selected.reduce((s, i) => s + i.quantity * i.unitAmount, 0);
-  // 처음 취소가 주문 전체면 주문 금액(처음 배송비 포함)을 쓴다. 앞서 항목을 나눠 취소했으면 이미 환급한 금액을 다시 세지 않고
-  // 남은 항목 합 + 처음 배송비를 쓴다(RV-01).
+  return { items: selected, amount: full ? fullCancelAmount(d, goods) : goods, full };
+}
+
+/**
+ * 주문의 남은 항목을 모두 취소할 때의 환급 금액. 처음 취소가 주문 전체면 주문 금액(처음 배송비 포함)을 쓴다.
+ * 앞서 항목을 나눠 취소했으면 이미 환급한 금액을 다시 세지 않고 남은 항목 합 + 처음 배송비를 쓴다(RV-01).
+ */
+function fullCancelAmount(d: Pick<ShopOrderDetail, 'order' | 'items'>, goods: number): number {
   const anyAlreadyDone = d.items.some((i) => i.status === 'CANCELLED' || i.status === 'REFUNDED');
-  const amount = full ? (anyAlreadyDone ? goods + (d.order.shippingFee ?? 0) : d.order.amount) : goods;
-  return { items: selected, amount, full };
+  return anyAlreadyDone ? goods + (d.order.shippingFee ?? 0) : d.order.amount;
 }
 
 /** 이 요청이 주문의 남은 항목(이미 CANCELLED·REFUNDED가 아닌 항목)을 모두 덮는가(배송비 환급 판정, RV-01) */
@@ -619,6 +635,22 @@ export function returnableOf(item: ShopOrderItem, eventEndsAt: Date | null | und
   return due === null || nowMs <= due;
 }
 
+/** 그 항목의 수령 방식·상태에서 이 까닭의 반품을 받는가(기한은 따로 본다) */
+function isReturnAcceptedInStatus(item: Pick<ShopOrderItem, 'fulfillment' | 'status'>, reason: ReturnReason, entryOpensAtMs: number | undefined, nowMs: number): boolean {
+  if (item.fulfillment === 'WALLET') {
+    if (item.status !== 'READY' && item.status !== 'LOCKED') return false;
+    return reason === 'DEFECT_OR_MISMATCH' || !isEntryStarted(entryOpensAtMs, nowMs);
+  }
+  if (item.fulfillment === 'DELIVERY') return item.status === 'SHIPPED' || item.status === 'DELIVERED';
+  return item.status === 'PICKED_UP';
+}
+
+/** 그 까닭의 반품 기한이 지났는가. 받은 날 기록이 없으면 기한 안으로 본다 */
+function isReturnOverdue(item: Pick<ShopOrderItem, 'fulfillment' | 'deliveredAt' | 'pickedUpAt'>, reason: ReturnReason, nowMs: number): boolean {
+  const dueAtMs = reason === 'CHANGE_OF_MIND' ? returnDueAtMs(item) : defectReturnDueAtMs(item);
+  return dueAtMs !== null && nowMs > dueAtMs;
+}
+
 /**
  * 반품 요청의 항목·자격(ADR-0315). `itemIds`는 1~20개·중복 없음·그 주문의 항목이어야 한다.
  * DELIVERY는 SHIPPED(수취 거부)·DELIVERED, PICKUP은 PICKED_UP, WALLET은 READY·LOCKED이고 입장 시작 뒤에는 이상·다름만 받는다.
@@ -634,25 +666,14 @@ export function resolveReturnItems(
   nowMs: number,
 ): ShopOrderItem[] {
   if (d.order.status !== 'PAID') throw merchReturnNotAllowed();
-  if (itemIds.length < 1 || itemIds.length > 20 || new Set(itemIds).size !== itemIds.length) throw badRequest('invalid-body');
-  const byId = new Map(d.items.map((i) => [i.itemId, i]));
-  for (const id of itemIds) if (!byId.has(id)) throw orderNotFound();
-  const selected = itemIds.map((id) => byId.get(id)!);
+  if (!isValidItemIdList(itemIds)) throw badRequest('invalid-body');
+  const selected = itemsById(d.items, itemIds);
   for (const item of selected) {
-    if (item.fulfillment === 'WALLET') {
-      const started = entryOpensAtMs !== undefined && nowMs >= entryOpensAtMs;
-      if (item.status !== 'READY' && item.status !== 'LOCKED') throw merchReturnNotAllowed();
-      if (started && reason !== 'DEFECT_OR_MISMATCH') throw merchReturnNotAllowed();
-    } else if (item.fulfillment === 'DELIVERY') {
-      if (item.status !== 'SHIPPED' && item.status !== 'DELIVERED') throw merchReturnNotAllowed();
-    } else if (item.status !== 'PICKED_UP') throw merchReturnNotAllowed();
-    const base = returnBaseAtMs(item);
-    if (base === null) continue;
-    if (reason === 'CHANGE_OF_MIND' && nowMs > base + RETURN_CHANGE_OF_MIND_MS) throw merchReturnNotAllowed();
-    if (reason === 'DEFECT_OR_MISMATCH' && nowMs > addCalendarMonthsKst(base, RETURN_DEFECT_MONTHS)) throw merchReturnNotAllowed();
+    if (!isReturnAcceptedInStatus(item, reason, entryOpensAtMs, nowMs)) throw merchReturnNotAllowed();
+    if (isReturnOverdue(item, reason, nowMs)) throw merchReturnNotAllowed();
   }
   const full = selected.length === d.items.length;
-  if (d.order.pgStore === 'ESCROW' && d.order.purchaseConfirmedAt === null && !full) throw escrowPartialNotAllowed();
+  if (isUnconfirmedEscrow(d.order) && !full) throw escrowPartialNotAllowed();
   return selected;
 }
 

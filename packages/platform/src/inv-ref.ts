@@ -101,6 +101,21 @@ export function invRefSourcesFromEnv<L extends string>(
   return { sources, warnings, endpoint, needsKms, countUnconfigured: !values };
 }
 
+/** 라벨의 새 판과(이음 기간이면) 옛 판 */
+const keysOf = (s: LabelSource): KeySource[] => [s, ...(s.previous ? [s.previous] : [])];
+
+/** 라벨 하나의 키 설정이 맞는지 본다: 판·키 길이·KMS 키 꼴, 그다음 옛 판과 이음 기간 끝 */
+function assertLabelSource(s: LabelSource): void {
+  for (const k of keysOf(s)) {
+    if (!(Number.isInteger(k.version) && k.version > 0)) throw new Error(`${s.label} 라벨 키 판은 양의 정수다`);
+    if ('key' in k && k.key.length !== 32) throw new Error(`${s.label} 라벨 키는 32바이트다`);
+    if ('kmsKeyId' in k && (k.kmsKeyId.startsWith('alias/') || k.kmsKeyId.includes(':alias/'))) throw new Error('KMS 별칭은 받지 않는다(키 ID나 키 ARN)');
+  }
+  if (!s.previous) return;
+  if (s.previous.version >= s.version) throw new Error(`${s.label} 옛 판(${s.previous.version})은 새 판(${s.version})보다 작아야 한다`);
+  if (!(typeof s.bridgeUntil === 'number' && Number.isFinite(s.bridgeUntil))) throw new Error(`${s.label} 옛 판이 있으면 이음 기간 끝(BRIDGE_UNTIL)이 있어야 한다`);
+}
+
 export class InvRefKeyRing<L extends string = string> {
   readonly #sources: LabelSource<L>[];
   readonly #client: LabelMacClient | undefined;
@@ -120,15 +135,8 @@ export class InvRefKeyRing<L extends string = string> {
     if (new Set(labels).size !== labels.length) throw new Error('라벨마다 라벨 키 설정 하나다');
     const all: KeySource[] = [];
     for (const s of o.sources) {
-      const keys: KeySource[] = [s, ...(s.previous ? [s.previous] : [])];
-      for (const k of keys) {
-        if (!(Number.isInteger(k.version) && k.version > 0)) throw new Error(`${s.label} 라벨 키 판은 양의 정수다`);
-        if ('key' in k && k.key.length !== 32) throw new Error(`${s.label} 라벨 키는 32바이트다`);
-        if ('kmsKeyId' in k && (k.kmsKeyId.startsWith('alias/') || k.kmsKeyId.includes(':alias/'))) throw new Error('KMS 별칭은 받지 않는다(키 ID나 키 ARN)');
-      }
-      if (s.previous && s.previous.version >= s.version) throw new Error(`${s.label} 옛 판(${s.previous.version})은 새 판(${s.version})보다 작아야 한다`);
-      if (s.previous && !(typeof s.bridgeUntil === 'number' && Number.isFinite(s.bridgeUntil))) throw new Error(`${s.label} 옛 판이 있으면 이음 기간 끝(BRIDGE_UNTIL)이 있어야 한다`);
-      all.push(...keys);
+      assertLabelSource(s);
+      all.push(...keysOf(s));
     }
     if (all.some((k) => 'kmsKeyId' in k) && !o.client) throw new Error('KMS 라벨 키에는 GenerateMac 클라이언트가 있어야 한다');
     // 라벨끼리, 판끼리 다른 KMS 키다(같으면 값이 이어진다). 키 ID와 키 ARN을 섞어 줘도 알아보게 'key/' 뒤를 견준다
@@ -139,7 +147,7 @@ export class InvRefKeyRing<L extends string = string> {
     this.#clock = o.clock;
     this.#onMissing = o.onMissing ?? (() => {});
     this.#countUnconfigured = o.countUnconfigured === true;
-    for (const s of o.sources) for (const k of [s, ...(s.previous ? [s.previous] : [])]) if ('key' in k) this.#held.set(slot(s.label, k.version), { key: Buffer.from(k.key), until: Number.POSITIVE_INFINITY });
+    for (const s of o.sources) for (const k of keysOf(s)) if ('key' in k) this.#held.set(slot(s.label, k.version), { key: Buffer.from(k.key), until: Number.POSITIVE_INFINITY });
   }
 
   /** 비울 때 세는 곳을 단다(시작 파일이 지표에 잇는다) */
@@ -162,7 +170,7 @@ export class InvRefKeyRing<L extends string = string> {
     this.#onFingerprint = f;
     this.#fingerprints.clear();
     for (const s of this.#sources) {
-      for (const k of [s, ...(s.previous ? [s.previous] : [])]) {
+      for (const k of keysOf(s)) {
         const h = this.#held.get(slot(s.label, k.version));
         if (h && h.until > this.#clock.now()) this.#tellFingerprint(s.label, k.version, h.key);
       }

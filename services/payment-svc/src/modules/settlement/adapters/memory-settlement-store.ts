@@ -15,7 +15,9 @@ import type {
   PayoutFactSnapshot,
   PayoutOverlap,
   PayoutWrite,
+  PayoutRetrySpec,
   PayoutWriteResult,
+  ReverseOffset,
   StatementFilter,
   StatementNotification,
   StatementPage,
@@ -28,6 +30,7 @@ import type {
 import type { AdjustmentRecord } from '../domain/adjustment.js';
 import { nextBankBusinessDay, payoutRetryable } from '../domain/payout-failure.js';
 import { isLivePayout, isUnansweredPayout, PULLED_STATEMENT_STATUSES } from '../domain/payout-liveness.js';
+import { retriedPayoutRecord } from './payout-retry-record.js';
 import { decodeReceivableCursor, encodeReceivableCursor } from '../domain/receivable-cursor.js';
 import {
   ReceivableBalanceConflict,
@@ -86,6 +89,69 @@ interface TransitionPlan {
   batches: Map<string, PayoutBatchRecord>;
   receivableUpdates: Map<string, ReceivableRecord>;
   moves: ReceivableMoveRecord[];
+}
+
+const emptyTransitionPlan = (): TransitionPlan => ({
+  statements: new Map(),
+  disputes: new Map(),
+  adjustments: new Map(),
+  receivables: [],
+  audits: [],
+  events: [],
+  batches: new Map(),
+  receivableUpdates: new Map(),
+  moves: [],
+});
+
+/** 지금 정산서가 전이의 조건(출발 상태·expect·묶음 빼기)에 맞는가. Drizzle transitionConditions와 같은 의미다(noLivePayout은 따로 본다) */
+function matchesTransition(s: StatementRecord, t: StatementTransition): boolean {
+  const e = t.expect;
+  if (!t.from.includes(s.status)) return false;
+  if (e?.disputeDueAfter && !(s.disputeDueAt !== null && s.disputeDueAt.getTime() > e.disputeDueAfter.getTime())) return false;
+  if (e?.disputeDueAtOrBefore && !(s.disputeDueAt !== null && s.disputeDueAt.getTime() <= e.disputeDueAtOrBefore.getTime())) return false;
+  if (e?.adjustmentAmount !== undefined && (s.adjustmentAmount ?? 0) !== e.adjustmentAmount) return false;
+  if (e?.offsetAmount !== undefined && s.offsetAmount !== e.offsetAmount) return false;
+  if (e?.unbatched && s.payoutBatchId !== null) return false;
+  if (e?.payoutBatchId !== undefined && s.payoutBatchId !== e.payoutBatchId) return false;
+  return !(t.unbatch && s.payoutBatchId !== t.unbatch.batchId);
+}
+
+/** 전이 뒤의 정산서. 묶음 빼기(F-07-8)면 묶음 칸을 비운다 */
+function transitionedStatement(s: StatementRecord, t: StatementTransition): StatementRecord {
+  const next: StatementRecord = { ...s, status: t.to, updatedAt: t.updatedAt };
+  if (t.set?.holdReason !== undefined) next.holdReason = t.set.holdReason;
+  if (t.set?.disputeDueAt !== undefined) next.disputeDueAt = t.set.disputeDueAt;
+  if (t.set?.adjustmentAmount !== undefined) next.adjustmentAmount = t.set.adjustmentAmount;
+  if (t.set?.payoutAmount !== undefined) next.payoutAmount = t.set.payoutAmount;
+  if (t.set?.offsetAmount !== undefined) next.offsetAmount = t.set.offsetAmount;
+  if (t.set?.payoutDate !== undefined) next.payoutDate = t.set.payoutDate;
+  if (t.unbatch) next.payoutBatchId = null;
+  return next;
+}
+
+type PayoutUpdate = NonNullable<PayoutWrite['payoutUpdates']>[number];
+
+/** 지금 지급 건이 조건부 갱신의 조건에 맞는가 */
+function matchesPayoutUpdate(p: PayoutRecord, u: PayoutUpdate): boolean {
+  if (u.from && !u.from.includes(p.status)) return false;
+  if (u.expect?.unsent && !isUnansweredPayout(p)) return false;
+  if (u.expect?.sendKey !== undefined && (p.sendKey ?? null) !== u.expect.sendKey) return false;
+  return !(u.expect?.updatedAt && u.expect.updatedAt.getTime() !== p.updatedAt.getTime());
+}
+
+function updatedPayout(p: PayoutRecord, set: PayoutUpdate['set']): PayoutRecord {
+  const next: PayoutRecord = { ...p, updatedAt: set.updatedAt };
+  if (set.sendKey !== undefined) next.sendKey = set.sendKey;
+  if (set.sentAt !== undefined) next.sentAt = set.sentAt;
+  if (set.pgPayoutId !== undefined) next.pgPayoutId = set.pgPayoutId;
+  if (set.status !== undefined) next.status = set.status;
+  if (set.errorCode !== undefined) next.errorCode = set.errorCode;
+  if (set.failureClass !== undefined) next.failureClass = set.failureClass;
+  if (set.payoutDate !== undefined) next.payoutDate = set.payoutDate;
+  if (set.pgTransferId !== undefined) next.pgTransferId = set.pgTransferId;
+  if (set.transferCheck !== undefined) next.transferCheck = set.transferCheck;
+  if (set.transferCheckedAt !== undefined) next.transferCheckedAt = set.transferCheckedAt;
+  return next;
 }
 
 const cursorOf = (s: StatementRecord): string => Buffer.from(`${s.createdAt.getTime()}:${s.statementId}`).toString('base64url');
@@ -160,83 +226,76 @@ export class MemorySettlementStore implements SettlementStore {
 
   /** 전이 묶음을 검사하고 쓸 값을 만든다(쓰지는 않는다). 필수 전이가 맞지 않으면 undefined */
   #planTransitions(ts: readonly StatementTransition[], payouts: ReadonlyMap<string, PayoutRecord> = this.payouts): TransitionPlan | undefined {
-    const statements = new Map<string, StatementRecord>();
-    const disputes = new Map<string, DisputeRecord>();
-    const adjustments = new Map<string, AdjustmentRecord>();
-    const receivables: ReceivableRecord[] = [];
-    const audits: StatementAuditRecord[] = [];
-    const events: SettlementEventValue[] = [];
-    const batches = new Map<string, PayoutBatchRecord>();
-    const receivableUpdates = new Map<string, ReceivableRecord>();
-    const moves: ReceivableMoveRecord[] = [];
+    const plan = emptyTransitionPlan();
     for (const t of ts) {
-      const s = statements.get(t.statementId) ?? this.statements.get(t.statementId);
-      const e = t.expect;
-      const matches =
-        s !== undefined &&
-        t.from.includes(s.status) &&
-        !(e?.disputeDueAfter && !(s.disputeDueAt !== null && s.disputeDueAt.getTime() > e.disputeDueAfter.getTime())) &&
-        !(e?.disputeDueAtOrBefore && !(s.disputeDueAt !== null && s.disputeDueAt.getTime() <= e.disputeDueAtOrBefore.getTime())) &&
-        !(e?.adjustmentAmount !== undefined && (s.adjustmentAmount ?? 0) !== e.adjustmentAmount) &&
-        !(e?.offsetAmount !== undefined && s.offsetAmount !== e.offsetAmount) &&
-        !(e?.unbatched && s.payoutBatchId !== null) &&
-        !(e?.payoutBatchId !== undefined && s.payoutBatchId !== e.payoutBatchId) &&
-        !(t.unbatch && s.payoutBatchId !== t.unbatch.batchId);
-      if (!matches || s === undefined) {
+      const s = plan.statements.get(t.statementId) ?? this.statements.get(t.statementId);
+      if (s === undefined || !matchesTransition(s, t)) {
         if (t.optional) continue;
         return undefined;
       }
       // 살아 있는 지급 건이 있으면 optional이어도 쓰기 전체를 되돌린다(ADR-0466 결정 4). 같은 쓰기에서 닫은 것은 payouts에 이미 반영돼 있다
-      if (e?.noLivePayout && [...payouts.values()].some((p) => p.statementId === t.statementId && isLivePayout(p))) return undefined;
-      const next: StatementRecord = { ...s, status: t.to, updatedAt: t.updatedAt };
-      if (t.set?.holdReason !== undefined) next.holdReason = t.set.holdReason;
-      if (t.set?.disputeDueAt !== undefined) next.disputeDueAt = t.set.disputeDueAt;
-      if (t.set?.adjustmentAmount !== undefined) next.adjustmentAmount = t.set.adjustmentAmount;
-      if (t.set?.payoutAmount !== undefined) next.payoutAmount = t.set.payoutAmount;
-      if (t.set?.offsetAmount !== undefined) next.offsetAmount = t.set.offsetAmount;
-      if (t.set?.payoutDate !== undefined) next.payoutDate = t.set.payoutDate;
-      if (t.unbatch) {
-        // 묶음 빼기(F-07-8): 정산서 묶음 칸을 비우고 묶음 합계·건수에서 뺀다
-        next.payoutBatchId = null;
-        const b = batches.get(t.unbatch.batchId) ?? this.batches.get(t.unbatch.batchId);
-        if (!b) return undefined;
-        batches.set(b.batchId, { ...b, totalAmount: b.totalAmount - t.unbatch.amount, statementCount: b.statementCount - 1, updatedAt: t.updatedAt });
-      }
-      for (const r of t.reverseOffsets ?? []) {
-        // 상계 되돌림(F-07-8): 되돌리지 않은 그 정산서의 OFFSET이어야 하고, 미수금 남은 금액을 되살린다
-        const all = [...this.receivableMoves, ...moves];
-        const offset = all.find((m) => m.moveId === r.moveId);
-        if (!offset || (offset.kind ?? 'OFFSET') !== 'OFFSET' || offset.statementId !== t.statementId || offset.receivableId !== r.receivableId || offset.amount !== r.amount) return undefined;
-        if (all.some((m) => m.kind === 'REVERSAL' && m.reversesId === r.moveId)) return undefined;
-        const current = receivableUpdates.get(r.receivableId) ?? this.receivables.get(r.receivableId);
-        if (!current || current.remaining + r.amount > current.amount) return undefined;
-        receivableUpdates.set(r.receivableId, { ...current, remaining: current.remaining + r.amount, status: 'OPEN', updatedAt: r.at });
-        moves.push({ moveId: r.reversalId, receivableId: r.receivableId, statementId: t.statementId, amount: r.amount, kind: 'REVERSAL', reversesId: r.moveId, movedAt: r.at });
-      }
-      statements.set(t.statementId, next);
+      if (t.expect?.noLivePayout && [...payouts.values()].some((p) => p.statementId === t.statementId && isLivePayout(p))) return undefined;
+      if (!this.#planUnbatch(plan, t)) return undefined;
+      for (const r of t.reverseOffsets ?? []) if (!this.#planOffsetReversal(plan, t.statementId, r)) return undefined;
+      plan.statements.set(t.statementId, transitionedStatement(s, t));
       if (t.insertDispute?.idempotencyKey && this.#disputeByKey(t.insertDispute.submittedBy, t.insertDispute.idempotencyKey)) throw disputeKeyReused();
-      if (t.insertDispute) disputes.set(t.insertDispute.disputeId, { ...t.insertDispute, result: null, resolvedAt: null });
-      if (t.resolveDispute) {
-        const r = t.resolveDispute;
-        const d = disputes.get(r.disputeId) ?? this.disputes.get(r.disputeId);
-        if (!d || d.statementId !== t.statementId || d.result !== null) return undefined;
-        disputes.set(r.disputeId, { ...d, result: r.result, resolvedAt: r.resolvedAt, resolvedBy: r.resolvedBy, resolutionNote: r.resolutionNote });
-      }
-      if (t.applyAdjustment) {
-        const a = adjustments.get(t.applyAdjustment.approvalId) ?? this.adjustments.get(t.applyAdjustment.approvalId);
-        if (!a || a.statementId !== t.statementId || a.status !== 'PENDING') return undefined;
-        adjustments.set(a.approvalId, { ...a, status: 'APPLIED', appliedAt: t.applyAdjustment.appliedAt });
-      }
-      let receivableOpened = true;
-      if (t.insertReceivable) {
-        const ref = t.insertReceivable.sourceRef;
-        receivableOpened = !(ref && ([...this.receivables.values()].some((r) => r.sourceRef === ref) || receivables.some((r) => r.sourceRef === ref)));
-        if (receivableOpened) receivables.push({ ...t.insertReceivable });
-      }
-      audits.push(...t.audits);
-      events.push(...t.events.filter((ev) => receivableOpened || ev.type !== 'RECEIVABLE_OPENED'));
+      if (t.insertDispute) plan.disputes.set(t.insertDispute.disputeId, { ...t.insertDispute, result: null, resolvedAt: null });
+      if (!this.#planDisputeResolution(plan, t) || !this.#planAdjustment(plan, t)) return undefined;
+      const receivableOpened = this.#planReceivable(plan, t.insertReceivable);
+      plan.audits.push(...t.audits);
+      plan.events.push(...t.events.filter((ev) => receivableOpened || ev.type !== 'RECEIVABLE_OPENED'));
     }
-    return { statements, disputes, adjustments, receivables, audits, events, batches, receivableUpdates, moves };
+    return plan;
+  }
+
+  // 아래 #plan…은 계획에 딸린 행 하나를 더한다. 조건이 맞지 않으면 false이고 부르는 쪽이 계획 전체를 버린다
+
+  /** 묶음 빼기(F-07-8): 묶음 합계·건수에서 뺀다(정산서의 묶음 칸은 transitionedStatement가 비운다) */
+  #planUnbatch(plan: TransitionPlan, t: StatementTransition): boolean {
+    if (!t.unbatch) return true;
+    const b = plan.batches.get(t.unbatch.batchId) ?? this.batches.get(t.unbatch.batchId);
+    if (!b) return false;
+    plan.batches.set(b.batchId, { ...b, totalAmount: b.totalAmount - t.unbatch.amount, statementCount: b.statementCount - 1, updatedAt: t.updatedAt });
+    return true;
+  }
+
+  /** 상계 되돌림(F-07-8): 되돌리지 않은 그 정산서의 OFFSET이어야 하고, 미수금 남은 금액을 되살린다 */
+  #planOffsetReversal(plan: TransitionPlan, statementId: string, r: ReverseOffset): boolean {
+    const all = [...this.receivableMoves, ...plan.moves];
+    const offset = all.find((m) => m.moveId === r.moveId);
+    if (!offset || (offset.kind ?? 'OFFSET') !== 'OFFSET' || offset.statementId !== statementId || offset.receivableId !== r.receivableId || offset.amount !== r.amount) return false;
+    if (all.some((m) => m.kind === 'REVERSAL' && m.reversesId === r.moveId)) return false;
+    const current = plan.receivableUpdates.get(r.receivableId) ?? this.receivables.get(r.receivableId);
+    if (!current || current.remaining + r.amount > current.amount) return false;
+    plan.receivableUpdates.set(r.receivableId, { ...current, remaining: current.remaining + r.amount, status: 'OPEN', updatedAt: r.at });
+    plan.moves.push({ moveId: r.reversalId, receivableId: r.receivableId, statementId, amount: r.amount, kind: 'REVERSAL', reversesId: r.moveId, movedAt: r.at });
+    return true;
+  }
+
+  #planDisputeResolution(plan: TransitionPlan, t: StatementTransition): boolean {
+    const r = t.resolveDispute;
+    if (!r) return true;
+    const d = plan.disputes.get(r.disputeId) ?? this.disputes.get(r.disputeId);
+    if (!d || d.statementId !== t.statementId || d.result !== null) return false;
+    plan.disputes.set(r.disputeId, { ...d, result: r.result, resolvedAt: r.resolvedAt, resolvedBy: r.resolvedBy, resolutionNote: r.resolutionNote });
+    return true;
+  }
+
+  #planAdjustment(plan: TransitionPlan, t: StatementTransition): boolean {
+    if (!t.applyAdjustment) return true;
+    const a = plan.adjustments.get(t.applyAdjustment.approvalId) ?? this.adjustments.get(t.applyAdjustment.approvalId);
+    if (!a || a.statementId !== t.statementId || a.status !== 'PENDING') return false;
+    plan.adjustments.set(a.approvalId, { ...a, status: 'APPLIED', appliedAt: t.applyAdjustment.appliedAt });
+    return true;
+  }
+
+  /** 미수금 사건을 내도 되는가를 돌려준다: 같은 근거의 미수금이 이미 있어 넣지 않았을 때만 false다(계획을 버리지 않는다) */
+  #planReceivable(plan: TransitionPlan, receivable: ReceivableRecord | undefined): boolean {
+    if (!receivable) return true;
+    const ref = receivable.sourceRef;
+    if (ref && ([...this.receivables.values()].some((r) => r.sourceRef === ref) || plan.receivables.some((r) => r.sourceRef === ref))) return false;
+    plan.receivables.push({ ...receivable });
+    return true;
   }
 
   #commitTransitions(plan: TransitionPlan): void {
@@ -261,25 +320,12 @@ export class MemorySettlementStore implements SettlementStore {
       const get = (id: string) => working.get(id) ?? this.payouts.get(id);
       for (const u of w.payoutUpdates ?? []) {
         const p = get(u.payoutId);
-        if (!p || (u.from && !u.from.includes(p.status))) throw new WriteRejected();
-        if (u.expect?.unsent && !isUnansweredPayout(p)) throw new WriteRejected();
-        if (u.expect?.sendKey !== undefined && (p.sendKey ?? null) !== u.expect.sendKey) throw new WriteRejected();
-        if (u.expect?.updatedAt && u.expect.updatedAt.getTime() !== p.updatedAt.getTime()) throw new WriteRejected();
-        const next: PayoutRecord = { ...p, updatedAt: u.set.updatedAt };
-        if (u.set.sendKey !== undefined) next.sendKey = u.set.sendKey;
-        if (u.set.sentAt !== undefined) next.sentAt = u.set.sentAt;
-        if (u.set.pgPayoutId !== undefined) next.pgPayoutId = u.set.pgPayoutId;
-        if (u.set.status !== undefined) next.status = u.set.status;
-        if (u.set.errorCode !== undefined) next.errorCode = u.set.errorCode;
-        if (u.set.failureClass !== undefined) next.failureClass = u.set.failureClass;
-        if (u.set.payoutDate !== undefined) next.payoutDate = u.set.payoutDate;
-        if (u.set.pgTransferId !== undefined) next.pgTransferId = u.set.pgTransferId;
-        if (u.set.transferCheck !== undefined) next.transferCheck = u.set.transferCheck;
-        if (u.set.transferCheckedAt !== undefined) next.transferCheckedAt = u.set.transferCheckedAt;
+        if (!p || !matchesPayoutUpdate(p, u)) throw new WriteRejected();
+        const next = updatedPayout(p, u.set);
         working.set(next.payoutId, next);
       }
       for (const n of w.insertPayouts ?? []) {
-        const all = [...new Map([...this.payouts, ...working]).values()];
+        const all = this.#payoutsWith(working);
         // 기본 키·payout_ref_key·(batch, statement, seq) 유일과 같은 답
         if (all.some((p) => p.payoutId === n.payoutId || p.refPayoutId === n.refPayoutId || (p.batchId === n.batchId && p.statementId === n.statementId && p.seq === n.seq))) throw new WriteRejected();
         working.set(n.payoutId, { ...n });
@@ -295,35 +341,10 @@ export class MemorySettlementStore implements SettlementStore {
       const retried: PayoutRecord[] = [];
       const audits: PayoutRetryAuditRecord[] = [];
       for (const r of w.retries ?? []) {
-        const old = get(r.oldPayoutId);
-        const all = () => [...new Map([...this.payouts, ...working]).values()];
-        if (!old || old.status !== 'FAILED' || all().some((p) => p.retryOfPayoutId === old.payoutId)) throw new WriteRejected();
-        const statement = this.statements.get(old.statementId);
-        if (!statement || !payoutRetryable(statement, old.batchId)) throw new WriteRejected();
-        const seq = Math.max(0, ...all().filter((p) => p.statementId === old.statementId).map((p) => p.seq)) + 1;
-        const next: PayoutRecord = {
-          ...old,
-          payoutId: r.newPayoutId,
-          seq,
-          refPayoutId: `${old.statementId}-${seq}`,
-          pgPayoutId: null,
-          status: 'REQUESTED',
-          errorCode: null,
-          pgTransferId: null,
-          transferCheck: null,
-          transferCheckedAt: null,
-          payoutDate: r.payoutDate,
-          failureClass: null,
-          retryOfPayoutId: old.payoutId,
-          autoRetryCount: r.autoRetryCount,
-          sendKey: null,
-          sentAt: null,
-          createdAt: r.at,
-          updatedAt: r.at,
-        };
+        const { next, audit } = this.#planRetry(get(r.oldPayoutId), r, this.#payoutsWith(working));
         working.set(next.payoutId, next);
         retried.push(next);
-        audits.push({ auditId: r.auditId, payoutId: old.payoutId, newPayoutId: next.payoutId, oldSeq: old.seq, newSeq: seq, actor: r.actor, reason: r.reason, createdAt: r.at });
+        audits.push(audit);
       }
       const plan = this.#planTransitions(w.transitions ?? [], new Map([...this.payouts, ...working]));
       if (!plan) throw new WriteRejected();
@@ -349,6 +370,21 @@ export class MemorySettlementStore implements SettlementStore {
       if (e instanceof WriteRejected) return { ok: false, retried: [] };
       throw e;
     }
+  }
+
+  /** 저장된 지급 건에 이번 쓰기에서 바꾼 것을 덮은 목록 */
+  #payoutsWith(working: ReadonlyMap<string, PayoutRecord>): PayoutRecord[] {
+    return [...new Map([...this.payouts, ...working]).values()];
+  }
+
+  /** 실패한 지급 건을 대신할 새 건과 재요청 기록(ADR-0369 결정 8). 옛 건이 FAILED가 아니거나 이미 대신한 건이 있거나 정산서가 다시 보낼 수 없는 상태면 WriteRejected다 */
+  #planRetry(old: PayoutRecord | undefined, r: PayoutRetrySpec, all: readonly PayoutRecord[]): { next: PayoutRecord; audit: PayoutRetryAuditRecord } {
+    if (!old || old.status !== 'FAILED' || all.some((p) => p.retryOfPayoutId === old.payoutId)) throw new WriteRejected();
+    const statement = this.statements.get(old.statementId);
+    if (!statement || !payoutRetryable(statement, old.batchId)) throw new WriteRejected();
+    const seq = Math.max(0, ...all.filter((p) => p.statementId === old.statementId).map((p) => p.seq)) + 1;
+    const next = retriedPayoutRecord(old, r, seq);
+    return { next, audit: { auditId: r.auditId, payoutId: old.payoutId, newPayoutId: next.payoutId, oldSeq: old.seq, newSeq: seq, actor: r.actor, reason: r.reason, createdAt: r.at } };
   }
 
   async writePayoutChanges(w: PayoutWrite): Promise<PayoutWriteResult> {
@@ -493,7 +529,8 @@ export class MemorySettlementStore implements SettlementStore {
   async createPayoutBatchWithStatements(record: PayoutBatchRecord, statementIds: readonly string[]) {
     await this.createPayoutBatchAtomically({ batch: record, statementIds, statementUpdates: [], receivableUpdates: [], receivableMoves: [] });
   }
-  async createPayoutBatchAtomically(input: PayoutBatchAtomicInput) {
+  /** 묶음 만들기의 조건을 모두 본다(쓰지는 않는다). 차례가 곧 먼저 던지는 오류다: 묶음 → 바꿀 정산서 → 미수금 → 묶을 정산서 */
+  #assertPayoutBatchWritable(input: PayoutBatchAtomicInput): void {
     const { batch: record } = input;
     // 09시 PREPARED 묶음을 바꾸는 요청은 그 행이 아직 PREPARED일 때만(첫 조건, Drizzle은 트랜잭션 첫 문장, ADR-0369 결정 13)
     if (input.promotePrepared) {
@@ -520,6 +557,10 @@ export class MemorySettlementStore implements SettlementStore {
       const after = updated.get(id)?.status ?? s?.status;
       if (!s || after !== 'CONFIRMED' || s.payoutBatchId !== null) throw new SettlementProblem('payout-batch-statement-conflict', 409, '확정 정산서가 아닌 건이 지급 묶음에 섞였습니다');
     }
+  }
+  async createPayoutBatchAtomically(input: PayoutBatchAtomicInput) {
+    const { batch: record } = input;
+    this.#assertPayoutBatchWritable(input);
     for (const u of input.statementUpdates) {
       const s = this.statements.get(u.statementId)!;
       this.statements.set(u.statementId, { ...s, status: u.status, holdReason: u.holdReason, offsetAmount: u.offsetAmount, payoutAmount: u.payoutAmount, updatedAt: u.updatedAt });

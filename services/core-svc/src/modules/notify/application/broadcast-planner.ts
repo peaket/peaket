@@ -28,7 +28,7 @@ import {
 import type { Broadcast, BroadcastEvents, BroadcastSignals, BroadcastStore } from '../domain/broadcast-ports.js';
 import type { FanNotifyStore, RecipientDirectory } from '../domain/fan-notify-ports.js';
 import type { NotificationSubscription } from '../domain/fan-notify-records.js';
-import { DEFAULT_SUBSCRIPTION_CHANNELS } from '../domain/fan-notify.js';
+import { subscriptionChannelsOf } from '../domain/fan-notify.js';
 
 /** 늦은 신청을 한 번에 읽는 수. identity 묶음 조회 상한과 같다 */
 const LATE_BATCH = 500;
@@ -143,11 +143,9 @@ export class BroadcastPlanner {
   }
 }
 
-const channelsOf = (s: NotificationSubscription) => (s.channels && s.channels.length > 0 ? s.channels : DEFAULT_SUBSCRIPTION_CHANNELS);
-
 /** 신청 하나의 낱건 작업. 웹 푸시 단계는 웹 푸시 하나, 이메일 단계는 이메일과(sms를 켰고 휴대폰을 골랐으면) 문자다. 작업을 만들었거나 이미 있으면 true */
 export async function enqueueOne(ledger: Pick<FanNotifyStore, 'enqueue'>, b: Broadcast, s: NotificationSubscription, vars: ReturnType<typeof broadcastVars>, at: Date, now: Date, sms = false): Promise<boolean> {
-  const channels = channelsOf(s);
+  const channels = subscriptionChannelsOf(s);
   const wanted = isPushPhase(b.phase) ? (channels.includes('WEB_PUSH') ? (['WEB_PUSH'] as const) : []) : sms && channels.includes('PHONE') ? (['EMAIL', 'SMS'] as const) : (['EMAIL'] as const);
   for (const channel of wanted) {
     await ledger.enqueue(

@@ -480,6 +480,14 @@ export interface UpgradeResult {
   readonly errors: readonly string[];
 }
 
+/** 캘린더에서 비트코인 증명까지 이어진 경로를 받는다. 아직이면 undefined */
+async function completedStampOf(cal: OpenTimestampsCalendar, uri: string, msg: Buffer): Promise<OtsTimestamp | undefined> {
+  const bytes = await cal.upgrade(uri, msg);
+  if (!bytes) return undefined;
+  const got = parseTimestampBytes(bytes, msg);
+  return hasBitcoinAttestation(got) ? got : undefined;
+}
+
 /** 대기 증명을 캘린더에서 다시 받아 합친다. 설정한 캘린더 주소와 같은 URI만 부른다 */
 export async function upgradeProof(proof: Uint8Array, calendars: readonly OpenTimestampsCalendar[]): Promise<UpgradeResult> {
   const file = parseOtsFile(proof);
@@ -495,10 +503,8 @@ export async function upgradeProof(proof: Uint8Array, calendars: readonly OpenTi
       const cal = byUrl.get(normUrl(uri));
       if (!cal) continue;
       try {
-        const bytes = await cal.upgrade(uri, node.msg);
-        if (!bytes) continue;
-        const got = parseTimestampBytes(bytes, node.msg);
-        if (!hasBitcoinAttestation(got)) continue;
+        const got = await completedStampOf(cal, uri, node.msg);
+        if (!got) continue;
         mergeTimestamp(node, got);
         upgraded += 1;
       } catch (e) {

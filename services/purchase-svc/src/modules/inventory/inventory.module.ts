@@ -123,6 +123,141 @@ export type InventoryModuleOptions = (
   funnel?: HoldFunnel;
 };
 
+/** 서비스 로거는 없어도 된다(시험 조립) */
+const OPTIONAL_LOGGER = { token: PLATFORM_LOGGER, optional: true };
+
+type RedisStorageOptions = Extract<InventoryModuleOptions, { storage: 'redis' }>;
+type MemoryStorageOptions = Extract<InventoryModuleOptions, { storage: 'memory' }>;
+
+/** 운영 좌석 저장소·좌석맵 판·시도 기록과 만료 반복(ExpirySweeper) */
+function redisStorageProviders(o: RedisStorageOptions): Provider[] {
+  return [
+    { provide: SEAT_REDIS, useValue: o.redis },
+    // 저장소에 서비스 로거와 주입 Clock을 넘긴다(saleEvents가 거른 값의 수를 파드마다 60초에 한 줄까지 남긴다, L8·C3)
+    {
+      provide: SEAT_STORE,
+      useFactory: (redis: HotRedis, clock: Clock, logger?: PlatformLogger) => new RedisSeatStore(redis, logger, clock),
+      inject: [SEAT_REDIS, CLOCK, OPTIONAL_LOGGER],
+    },
+    { provide: SWEEP_LEASES, useClass: RedisSweepLeases },
+    { provide: SEAT_MAP, useValue: o.seatMap },
+    { provide: SEAT_MAP_AUTO, useExisting: SEAT_MAP },
+    { provide: HOLD_ATTEMPTS, useValue: o.attempts },
+    {
+      provide: ExpirySweeper,
+      useFactory: (store: RedisSeatStore, seatMap: SeatMap & SeatMapIndex, leases: SweepLeases, clock: Clock, s: SeatSignals, gate: LogGate, logger?: PlatformLogger) =>
+        new ExpirySweeper({
+          expiries: store,
+          seatMap,
+          leases,
+          clock,
+          podId: o.podId,
+          signals: s,
+          oomWarnGate: gate,
+          ...(logger ? { logger } : {}),
+          ...(o.onHoldsExpired ? { onHoldsExpired: o.onHoldsExpired } : {}),
+          ...(o.priorityExpiries ? { priorityExpiries: o.priorityExpiries } : {}),
+          ...(o.onPriorityGrantsExpired ? { onPriorityGrantsExpired: o.onPriorityGrantsExpired } : {}),
+          ...(o.holdFreeze ?? {}),
+        }),
+      inject: [SEAT_STORE, SEAT_MAP, SWEEP_LEASES, CLOCK, SEAT_SIGNALS, OOM_WARN_GATE, OPTIONAL_LOGGER],
+    },
+  ];
+}
+
+/** 시험 좌석 저장소·좌석맵 판·시도 기록. 넘기지 않은 것은 새로 만든다 */
+function memoryStorageProviders(o: MemoryStorageOptions): Provider[] {
+  return [
+    o.store
+      ? { provide: SEAT_STORE, useValue: o.store }
+      : { provide: SEAT_STORE, useFactory: (clock: Clock, logger?: PlatformLogger) => new MemorySeatStore(clock, logger), inject: [CLOCK, OPTIONAL_LOGGER] },
+    { provide: SEAT_MAP, useValue: o.seatMap ?? new MemorySeatMap() },
+    { provide: SEAT_MAP_AUTO, useExisting: SEAT_MAP },
+    { provide: HOLD_ATTEMPTS, useValue: o.attempts ?? new RecordingHoldAttempts() },
+  ];
+}
+
+/** 스냅샷 API와 구매 세션 열기·끝내기·접속 표시 */
+function admissionProviders(admission: AdmissionOptions): Provider[] {
+  const { endedLog } = admission;
+  return [
+    { provide: SEAT_SNAPSHOTS, useExisting: SEAT_STORE },
+    { provide: SEAT_MAP_SECTIONS, useExisting: SEAT_MAP },
+    {
+      provide: OpenPurchaseSession,
+      useFactory: (clock: Clock, logger?: PlatformLogger) =>
+        new OpenPurchaseSession({ store: admission.store, log: admission.startedLog, keys: admission.keys, issuer: admission.issuer, clock, ...(logger ? { logger } : {}) }),
+      inject: [CLOCK, OPTIONAL_LOGGER],
+    },
+    ...(endedLog
+      ? [
+          {
+            provide: EndPurchaseSession,
+            useFactory: (clock: Clock, signals: SeatSignals, logger?: PlatformLogger) =>
+              new EndPurchaseSession({ store: admission.store, ended: endedLog, clock, signals, ...(logger ? { logger } : {}), ...(admission.onSessionEnded ? { onEnded: admission.onSessionEnded } : {}), ...(admission.manageHolds ? { releaseHolds: admission.manageHolds } : {}) }),
+            inject: [CLOCK, SEAT_SIGNALS, OPTIONAL_LOGGER],
+          } satisfies Provider,
+        ]
+      : []),
+    {
+      provide: SetPurchasePresence,
+      useFactory: (logger?: PlatformLogger) =>
+        new SetPurchasePresence({
+          store: admission.store,
+          ...(admission.index ? { index: admission.index } : {}),
+          ...(logger ? { logger } : {}),
+        }),
+      inject: [OPTIONAL_LOGGER],
+    },
+    {
+      provide: ReadSeatSnapshot,
+      useFactory: (opener: OpenPurchaseSession, seatMap: SeatMap & SeatMapSections, snapshots: SeatSnapshots, clock: Clock) => {
+        // 메모리 시험에서 넘긴 SeatStore가 스냅샷 읽기를 하지 않으면 시작 때 알린다
+        if (typeof (snapshots as Partial<SeatSnapshots>).read !== 'function') throw new Error('스냅샷 API를 열려면 SeatSnapshots를 구현한 좌석 저장소가 필요하다');
+        return new ReadSeatSnapshot({ opener, seatMap, snapshots, clock });
+      },
+      inject: [OpenPurchaseSession, SEAT_MAP_SECTIONS, SEAT_SNAPSHOTS, CLOCK],
+    },
+  ];
+}
+
+/** 구매 세션 정리 반복(BUILD_ORDER PRF-138): 운영(redis)이고 종료 사건 길·정리 색인이 있을 때만 만든다. 켜고 끄는 것은 main.ts다 */
+function sessionSweeperProviders(o: InventoryModuleOptions): Provider[] {
+  if (o.storage !== 'redis' || !o.admission?.endedLog || !o.admission.index) return [];
+  const { admission, podId } = o;
+  const { index } = o.admission;
+  return [
+    {
+      provide: SessionSweeper,
+      useFactory: (store: RedisSeatStore, leases: SweepLeases, ending: EndPurchaseSession, clock: Clock, logger?: PlatformLogger) =>
+        new SessionSweeper({
+          store: admission.store,
+          index,
+          expiries: store,
+          leases,
+          ending,
+          clock,
+          podId,
+          ...(logger ? { logger: logger as never } : {}),
+        }),
+      inject: [SEAT_STORE, SWEEP_LEASES, EndPurchaseSession, CLOCK, OPTIONAL_LOGGER],
+    },
+  ];
+}
+
+/** 판매 열기(BAT-616): core-svc 승인이 부르는 내부 경로. 좌석 저장소·좌석맵 판·purchase DB 저장소를 함께 쓴다 */
+function saleOpenProvidersOf(saleOpen: NonNullable<InventoryModuleOptions['saleOpen']>): Provider[] {
+  return [
+    {
+      provide: OpenSale,
+      useFactory: (store: SeatStore, seatMap: SeatMap & SeatMapTiers, clock: Clock) => new OpenSale({ events: saleOpen.events, marks: saleOpen.marks, seats: store, seatMap, clock }),
+      inject: [SEAT_STORE, SEAT_MAP, CLOCK],
+    },
+    { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+    InternalTokenGuard,
+  ];
+}
+
 @Module({})
 export class InventoryModule {
   static register(o: InventoryModuleOptions): DynamicModule {
@@ -130,124 +265,10 @@ export class InventoryModule {
     const seatBehavior: Provider[] = o.seatBehavior ? [{ provide: SEAT_BEHAVIOR, useValue: o.seatBehavior }] : [];
     // 메모리 부족 경고 문: 받는 층과 만료 반복이 나눈다(파드마다 1초에 한 줄, L6)
     const oomGate: Provider = { provide: OOM_WARN_GATE, useFactory: (clock: Clock) => new LogGate(clock), inject: [CLOCK] };
-    const optionalLogger = { token: PLATFORM_LOGGER, optional: true };
-    const storage: Provider[] =
-      o.storage === 'redis'
-        ? [
-            { provide: SEAT_REDIS, useValue: o.redis },
-            // 저장소에 서비스 로거와 주입 Clock을 넘긴다(saleEvents가 거른 값의 수를 파드마다 60초에 한 줄까지 남긴다, L8·C3)
-            {
-              provide: SEAT_STORE,
-              useFactory: (redis: HotRedis, clock: Clock, logger?: PlatformLogger) => new RedisSeatStore(redis, logger, clock),
-              inject: [SEAT_REDIS, CLOCK, optionalLogger],
-            },
-            { provide: SWEEP_LEASES, useClass: RedisSweepLeases },
-            { provide: SEAT_MAP, useValue: o.seatMap },
-            { provide: SEAT_MAP_AUTO, useExisting: SEAT_MAP },
-            { provide: HOLD_ATTEMPTS, useValue: o.attempts },
-            {
-              provide: ExpirySweeper,
-              useFactory: (store: RedisSeatStore, seatMap: SeatMap & SeatMapIndex, leases: SweepLeases, clock: Clock, s: SeatSignals, gate: LogGate, logger?: PlatformLogger) =>
-                new ExpirySweeper({
-                  expiries: store,
-                  seatMap,
-                  leases,
-                  clock,
-                  podId: o.podId,
-                  signals: s,
-                  oomWarnGate: gate,
-                  ...(logger ? { logger } : {}),
-                  ...(o.onHoldsExpired ? { onHoldsExpired: o.onHoldsExpired } : {}),
-                  ...(o.priorityExpiries ? { priorityExpiries: o.priorityExpiries } : {}),
-                  ...(o.onPriorityGrantsExpired ? { onPriorityGrantsExpired: o.onPriorityGrantsExpired } : {}),
-                  ...(o.holdFreeze ?? {}),
-                }),
-              inject: [SEAT_STORE, SEAT_MAP, SWEEP_LEASES, CLOCK, SEAT_SIGNALS, OOM_WARN_GATE, optionalLogger],
-            },
-          ]
-        : [
-            o.store
-              ? { provide: SEAT_STORE, useValue: o.store }
-              : { provide: SEAT_STORE, useFactory: (clock: Clock, logger?: PlatformLogger) => new MemorySeatStore(clock, logger), inject: [CLOCK, optionalLogger] },
-            { provide: SEAT_MAP, useValue: o.seatMap ?? new MemorySeatMap() },
-            { provide: SEAT_MAP_AUTO, useExisting: SEAT_MAP },
-            { provide: HOLD_ATTEMPTS, useValue: o.attempts ?? new RecordingHoldAttempts() },
-          ];
-    const optionalLoggerToken = { token: PLATFORM_LOGGER, optional: true };
-    const snapshotProviders: Provider[] = o.admission
-      ? [
-          { provide: SEAT_SNAPSHOTS, useExisting: SEAT_STORE },
-          { provide: SEAT_MAP_SECTIONS, useExisting: SEAT_MAP },
-          {
-            provide: OpenPurchaseSession,
-            useFactory: (clock: Clock, logger?: PlatformLogger) =>
-              new OpenPurchaseSession({ store: o.admission!.store, log: o.admission!.startedLog, keys: o.admission!.keys, issuer: o.admission!.issuer, clock, ...(logger ? { logger } : {}) }),
-            inject: [CLOCK, optionalLoggerToken],
-          },
-          ...(o.admission.endedLog
-            ? [
-                {
-                  provide: EndPurchaseSession,
-                  useFactory: (clock: Clock, signals: SeatSignals, logger?: PlatformLogger) =>
-                    new EndPurchaseSession({ store: o.admission!.store, ended: o.admission!.endedLog!, clock, signals, ...(logger ? { logger } : {}), ...(o.admission!.onSessionEnded ? { onEnded: o.admission!.onSessionEnded } : {}), ...(o.admission!.manageHolds ? { releaseHolds: o.admission!.manageHolds } : {}) }),
-                  inject: [CLOCK, SEAT_SIGNALS, optionalLoggerToken],
-                } satisfies Provider,
-              ]
-            : []),
-          {
-            provide: SetPurchasePresence,
-            useFactory: (logger?: PlatformLogger) =>
-              new SetPurchasePresence({
-                store: o.admission!.store,
-                ...(o.admission!.index ? { index: o.admission!.index } : {}),
-                ...(logger ? { logger } : {}),
-              }),
-            inject: [optionalLoggerToken],
-          },
-          {
-            provide: ReadSeatSnapshot,
-            useFactory: (opener: OpenPurchaseSession, seatMap: SeatMap & SeatMapSections, snapshots: SeatSnapshots, clock: Clock) => {
-              // 메모리 시험에서 넘긴 SeatStore가 스냅샷 읽기를 하지 않으면 시작 때 알린다
-              if (typeof (snapshots as Partial<SeatSnapshots>).read !== 'function') throw new Error('스냅샷 API를 열려면 SeatSnapshots를 구현한 좌석 저장소가 필요하다');
-              return new ReadSeatSnapshot({ opener, seatMap, snapshots, clock });
-            },
-            inject: [OpenPurchaseSession, SEAT_MAP_SECTIONS, SEAT_SNAPSHOTS, CLOCK],
-          },
-        ]
-      : [];
-    // 구매 세션 정리 반복(BUILD_ORDER PRF-138): 운영(redis)이고 종료 사건 길·정리 색인이 있을 때만 만든다. 켜고 끄는 것은 main.ts다
-    const sessionSweeperProvider: Provider[] =
-      o.storage === 'redis' && o.admission?.endedLog && o.admission.index
-        ? [
-            {
-              provide: SessionSweeper,
-              useFactory: (store: RedisSeatStore, leases: SweepLeases, ending: EndPurchaseSession, clock: Clock, logger?: PlatformLogger) =>
-                new SessionSweeper({
-                  store: o.admission!.store,
-                  index: o.admission!.index!,
-                  expiries: store,
-                  leases,
-                  ending,
-                  clock,
-                  podId: o.podId,
-                  ...(logger ? { logger: logger as never } : {}),
-                }),
-              inject: [SEAT_STORE, SWEEP_LEASES, EndPurchaseSession, CLOCK, optionalLoggerToken],
-            },
-          ]
-        : [];
-    // 판매 열기(BAT-616): core-svc 승인이 부르는 내부 경로. 좌석 저장소·좌석맵 판·purchase DB 저장소를 함께 쓴다
-    const saleOpenProviders: Provider[] = o.saleOpen
-      ? [
-          {
-            provide: OpenSale,
-            useFactory: (store: SeatStore, seatMap: SeatMap & SeatMapTiers, clock: Clock) => new OpenSale({ events: o.saleOpen!.events, marks: o.saleOpen!.marks, seats: store, seatMap, clock }),
-            inject: [SEAT_STORE, SEAT_MAP, CLOCK],
-          },
-          { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
-          InternalTokenGuard,
-        ]
-      : [];
+    const storage = o.storage === 'redis' ? redisStorageProviders(o) : memoryStorageProviders(o);
+    const snapshotProviders = o.admission ? admissionProviders(o.admission) : [];
+    const sessionSweeperProvider = sessionSweeperProviders(o);
+    const saleOpenProviders = o.saleOpen ? saleOpenProvidersOf(o.saleOpen) : [];
     const saleOpenControllers = o.saleOpen ? [InternalSaleOpenController, InternalSeatSectionsController] : [];
     return {
       module: InventoryModule,
@@ -255,7 +276,21 @@ export class InventoryModule {
         ...(o.admission ? [HoldsController, SnapshotController, ...(o.admission.manageHolds ? [HoldLifecycleController] : []), ...(o.admission.endedLog ? [PurchaseSessionController] : [])] : [HoldsController]),
         ...saleOpenControllers,
       ],
-      providers: [HoldSeats, ...(o.admission?.manageHolds ? [{ provide: ManageHolds, useValue: o.admission.manageHolds }] : []), ...storage, ...seatBehavior, ...snapshotProviders, ...sessionSweeperProvider, ...saleOpenProviders, ...(o.seatSales ? [{ provide: SEAT_SALES, useValue: o.seatSales }] : []), signals, oomGate, ...(o.hotPath ? [{ provide: HOT_PATH_METRICS, useValue: o.hotPath }] : []), ...(o.funnel ? [{ provide: HOLD_FUNNEL, useValue: o.funnel }] : []), { provide: PURCHASE_SESSIONS, useValue: o.sessions }],
+      providers: [
+        HoldSeats,
+        ...(o.admission?.manageHolds ? [{ provide: ManageHolds, useValue: o.admission.manageHolds }] : []),
+        ...storage,
+        ...seatBehavior,
+        ...snapshotProviders,
+        ...sessionSweeperProvider,
+        ...saleOpenProviders,
+        ...(o.seatSales ? [{ provide: SEAT_SALES, useValue: o.seatSales }] : []),
+        signals,
+        oomGate,
+        ...(o.hotPath ? [{ provide: HOT_PATH_METRICS, useValue: o.hotPath }] : []),
+        ...(o.funnel ? [{ provide: HOLD_FUNNEL, useValue: o.funnel }] : []),
+        { provide: PURCHASE_SESSIONS, useValue: o.sessions },
+      ],
       exports: o.storage === 'redis' ? [HoldSeats, ExpirySweeper, ...(sessionSweeperProvider.length > 0 ? [SessionSweeper] : []), ...(o.saleOpen ? [OpenSale] : [])] : [HoldSeats, ...(o.saleOpen ? [OpenSale] : [])],
     };
   }

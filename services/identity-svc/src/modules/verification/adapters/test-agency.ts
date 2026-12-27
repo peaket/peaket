@@ -41,20 +41,18 @@ export function sealTestAgencyResult(secret: Uint8Array, r: TestAgencyResult): S
 
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
-/** 서명이 맞고 본문 모양이 맞으면 결과 본문, 아니면 null(건 ID·만든 시각이 그 건에 맞는지는 부르는 쪽이 본다) */
-export function openTestAgencyResult(secret: Uint8Array, fields: Record<string, string>): TestAgencyResult | null {
+/** 서명이 맞으면 결과 칸(base64url 글자), 아니면 null */
+function signedResult(secret: Uint8Array, fields: Record<string, string>): string | null {
   const result = fields.result;
   const mac = fields.mac;
   if (typeof result !== 'string' || result.length > MAX_RESULT || !B64U.test(result) || typeof mac !== 'string' || !MAC.test(mac)) return null;
   const want = macOf(secret, result);
   const got = Buffer.from(mac, 'base64url');
-  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
-  let body: unknown;
-  try {
-    body = JSON.parse(Buffer.from(result, 'base64url').toString('utf8'));
-  } catch {
-    return null;
-  }
+  return got.length === want.length && timingSafeEqual(got, want) ? result : null;
+}
+
+/** 본문 모양이 맞으면 약속한 칸만 담은 결과 본문, 아니면 null */
+function bodyOf(body: unknown): TestAgencyResult | null {
   if (typeof body !== 'object' || body === null) return null;
   const b = body as Record<string, unknown>;
   if (b.v !== 1 || !isText(b.tx, 64) || !(TEST_AGENCY_OUTCOMES as readonly unknown[]).includes(b.outcome)) return null;
@@ -63,8 +61,21 @@ export function openTestAgencyResult(secret: Uint8Array, fields: Record<string, 
   if (b.birth !== undefined && !(typeof b.birth === 'string' && BIRTH.test(b.birth))) return null;
   if (b.phone !== undefined && !isText(b.phone, 32)) return null;
   const out: TestAgencyResult = { v: 1, tx: b.tx, outcome: b.outcome as TestAgencyOutcome, iat: b.iat };
-  if (b.person !== undefined) out.person = b.person as string;
-  if (b.birth !== undefined) out.birth = b.birth as string;
-  if (b.phone !== undefined) out.phone = b.phone as string;
+  if (b.person !== undefined) out.person = b.person;
+  if (b.birth !== undefined) out.birth = b.birth;
+  if (b.phone !== undefined) out.phone = b.phone;
   return out;
+}
+
+/** 서명이 맞고 본문 모양이 맞으면 결과 본문, 아니면 null(건 ID·만든 시각이 그 건에 맞는지는 부르는 쪽이 본다) */
+export function openTestAgencyResult(secret: Uint8Array, fields: Record<string, string>): TestAgencyResult | null {
+  const result = signedResult(secret, fields);
+  if (result === null) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(Buffer.from(result, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  return bodyOf(body);
 }

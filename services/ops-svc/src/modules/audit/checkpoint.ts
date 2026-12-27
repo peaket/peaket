@@ -11,13 +11,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction, ProblemError } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, auditHash, canonicalAuditRecord, type AuditChain, type AuditEntry, type AuditRecord } from './audit.js';
-import { ADMIN_DATA_ACCESS_RECORD_TYPE, adminDataAccessRowOfRaw, adminDataAccessRowSha256, type AdminDataAccessRawRow } from './data-access.js';
-import { ADMIN_DATA_ACCESS_PURGE_RECORD_TYPE } from './data-access-purge.js';
 import { verificationBundleOf, type AuditVerificationBundle } from './bundle.js';
 import { canonicalCheckpointJson, checkpointHashOf, parseCheckpointJson } from './checkpoint-json.js';
 import { CHECKPOINT_SIGNATURE_ALG, spkiPem, verifyCheckpointSignature } from './checkpoint-signer.js';
 import { inclusionProofOfLeafHashes, leafHash, leafInput, merkleRootOfLeafHashes } from './merkle.js';
 import { parseOtsHeader } from './ots.js';
+import { recordSourceMatches } from './record-source-match.js';
 import { checkpointSignalSnapshotOf, type CheckpointSignalSnapshot } from './checkpoint-signals.js';
 
 export interface AuditChainEntry {
@@ -45,20 +44,6 @@ export interface AuditChainReader {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-/** 시스템 행위자의 가명 참조(운영 명령 모듈의 SYSTEM_ACTOR_REF와 같은 값, ADR-0340 결정 8) */
-const SYSTEM_REF = '00000000-0000-0000-0000-000000000000';
-
-const sortJson = (v: unknown): unknown => {
-  if (Array.isArray(v)) return v.map(sortJson);
-  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.keys(v as Record<string, unknown>).sort().map((k) => [k, sortJson((v as Record<string, unknown>)[k])]));
-  return v;
-};
-/** 키 차례에 흔들리지 않는 JSON의 SHA-256(16진). 운영 명령 모듈 recordDigest와 같은 규칙이다(dry-run 기록 지문 대조) */
-const digestOf = (raw: unknown): string => {
-  const v = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
-  return createHash('sha256').update(JSON.stringify(sortJson(v ?? null))).digest('hex');
-};
 
 /** record_json(정규화 기록)을 해시 재계산용 AuditRecord로 되돌린다. 모양이 깨졌으면 undefined */
 export function auditRecordFromJson(raw: unknown): AuditRecord | undefined {
@@ -298,6 +283,23 @@ function publicJsonMatches(c: AuditCheckpoint): boolean {
     body.createdAt === new Date(c.createdAtMs).toISOString() &&
     (body.accessLogDayAnchor ?? undefined) === c.accessLogDayAnchor
   );
+}
+
+/** 구간에서 다시 모은 루트가 저장된 루트와 같은가. 옛 행은 옛 루트 규칙, 새 행은 머클 루트와 건수로 본다 */
+function storedRootMatches(c: AuditCheckpoint, entries: readonly AuditChainEntry[]): boolean {
+  if (isLegacyCheckpoint(c)) return auditCheckpointRoot(entries) === c.rootHash;
+  return checkpointMerkleRoot(entries) === c.rootHash && (c.leafCount === undefined || c.leafCount === entries.length);
+}
+
+/** 옛 행은 앵커 참조가 있는가, 게시한 공개 행은 공개 타임스탬프 증명이 체크포인트 해시를 가리키는가. 그 밖은 볼 것이 없어 참이다 */
+function anchorMatches(c: AuditCheckpoint): boolean {
+  if (isLegacyCheckpoint(c)) return c.anchorRef !== undefined && c.anchorRef !== '';
+  if (!isPublicCheckpoint(c) || c.publishedAtMs === undefined) return true;
+  try {
+    return c.otsProof !== undefined && parseOtsHeader(c.otsProof).digest.toString('hex') === c.checkpointHash;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -572,53 +574,50 @@ export class AuditCheckpointService {
     return key ? spkiPem(key.publicKeySpki) : undefined;
   }
 
+  /** 구간의 기록이 체크포인트가 묶은 그대로인가: 루트·기록 해시·연쇄·원본 행·공개 JSON */
+  async #contentValid(checkpoint: AuditCheckpoint): Promise<boolean> {
+    const entries = await this.chain.entriesBetween(checkpoint.fromSeq, checkpoint.toSeq);
+    const rootMatches = entries.length === checkpoint.toSeq - checkpoint.fromSeq + 1 && storedRootMatches(checkpoint, entries);
+    // 저장된 해시만 모으는 것으로는 원본 행 변조를 잡지 못한다. record_json으로 해시를 다시 계산하고
+    // prev_hash 연쇄를 경계까지 확인하며, 가능하면 ops_command·command_event 원본과도 대조한다(B3-H03).
+    const recordsValid = entries.every((e) => e.record !== undefined && auditHash(e.prevHash ?? '', e.record) === e.hash);
+    // 구간 바로 앞 기록의 해시(첫 기록이면 빈 글자). 그 기록이 없으면 연쇄를 확인할 수 없어 틀린 것으로 본다
+    const boundaryHash = checkpoint.fromSeq > 1 ? await this.chain.hashAt(checkpoint.fromSeq - 1) : '';
+    const linksValid = boundaryHash !== undefined && entries.every((e, i) => e.prevHash === (i === 0 ? boundaryHash : entries[i - 1]!.hash));
+    const sourceValid = this.chain.sourceMatches ? (await Promise.all(entries.map((e) => this.chain.sourceMatches!(e)))).every(Boolean) : true;
+    const jsonValid = isPublicCheckpoint(checkpoint) ? publicJsonMatches(checkpoint) : true;
+    return rootMatches && recordsValid && linksValid && sourceValid && jsonValid;
+  }
+
+  /** 공개 행이 직전 번호에 이어지는가(첫 번호는 직전 해시가 비고 seq 1부터 덮는다) */
+  async #publicPrevValid(checkpoint: AuditCheckpoint): Promise<boolean> {
+    const no = checkpoint.no!;
+    const previous = no > 1 ? await this.store.findByNo(no - 1) : undefined;
+    if (no === 1) return checkpoint.prevCheckpointHash === '' && checkpoint.fromSeq === 1;
+    return previous !== undefined && checkpoint.prevCheckpointHash === previous.checkpointHash && previous.toSeq === checkpoint.fromSeq - 1;
+  }
+
+  /** 내부 행이 직전 내부 체크포인트의 루트에 이어지는가 */
+  async #internalPrevValid(checkpoint: AuditCheckpoint): Promise<boolean> {
+    const previous = await this.store.findPrevious(checkpoint.fromSeq);
+    return checkpoint.prevCheckpointHash === (previous?.rootHash ?? '');
+  }
+
+  /** 공개 행의 서명이 적힌 키로 확인되는가. 서명 전이면 참이다 */
+  async #signatureValid(checkpoint: AuditCheckpoint): Promise<boolean> {
+    if (checkpoint.signature === undefined) return true;
+    const key = checkpoint.keyId !== undefined ? await this.store.signingKey(checkpoint.keyId) : undefined;
+    return key !== undefined && checkpoint.checkpointJson !== undefined && verifyCheckpointSignature(key.publicKeySpki, Buffer.from(checkpoint.checkpointJson, 'utf8'), checkpoint.signature);
+  }
+
   async verify(checkpointId: string): Promise<AuditCheckpointVerification> {
     const checkpoint = await this.get(checkpointId);
     const legacy = isLegacyCheckpoint(checkpoint);
     const isPublic = isPublicCheckpoint(checkpoint);
-    const entries = await this.chain.entriesBetween(checkpoint.fromSeq, checkpoint.toSeq);
-    const lengthValid = entries.length === checkpoint.toSeq - checkpoint.fromSeq + 1;
-    const rootMatches =
-      lengthValid &&
-      (legacy
-        ? auditCheckpointRoot(entries) === checkpoint.rootHash
-        : checkpointMerkleRoot(entries) === checkpoint.rootHash && (checkpoint.leafCount === undefined || checkpoint.leafCount === entries.length));
-    // 저장된 해시만 모으는 것으로는 원본 행 변조를 잡지 못한다. record_json으로 해시를 다시 계산하고
-    // prev_hash 연쇄를 경계까지 확인하며, 가능하면 ops_command·command_event 원본과도 대조한다(B3-H03).
-    const recordsValid = entries.every((e) => e.record !== undefined && auditHash(e.prevHash ?? '', e.record) === e.hash);
-    const boundaryHash = checkpoint.fromSeq > 1 ? await this.chain.hashAt(checkpoint.fromSeq - 1) : '';
-    const boundaryValid = checkpoint.fromSeq === 1 ? true : boundaryHash !== undefined;
-    const linksValid =
-      boundaryValid && entries.every((e, i) => e.prevHash === (i === 0 ? (checkpoint.fromSeq === 1 ? '' : boundaryHash!) : entries[i - 1]!.hash));
-    const sourceValid = this.chain.sourceMatches ? (await Promise.all(entries.map((e) => this.chain.sourceMatches!(e)))).every(Boolean) : true;
-    const jsonValid = isPublic ? publicJsonMatches(checkpoint) : true;
-    const rootValid = rootMatches && recordsValid && linksValid && sourceValid && jsonValid;
-    let prevValid: boolean;
-    if (isPublic) {
-      const no = checkpoint.no!;
-      const previous = no > 1 ? await this.store.findByNo(no - 1) : undefined;
-      prevValid =
-        no === 1
-          ? checkpoint.prevCheckpointHash === '' && checkpoint.fromSeq === 1
-          : previous !== undefined && checkpoint.prevCheckpointHash === previous.checkpointHash && previous.toSeq === checkpoint.fromSeq - 1;
-    } else {
-      const previous = await this.store.findPrevious(checkpoint.fromSeq);
-      prevValid = checkpoint.prevCheckpointHash === (previous?.rootHash ?? '');
-    }
-    let signatureValid = true;
-    if (isPublic && checkpoint.signature !== undefined) {
-      const key = checkpoint.keyId !== undefined ? await this.store.signingKey(checkpoint.keyId) : undefined;
-      signatureValid = key !== undefined && checkpoint.checkpointJson !== undefined && verifyCheckpointSignature(key.publicKeySpki, Buffer.from(checkpoint.checkpointJson, 'utf8'), checkpoint.signature);
-    }
-    let anchorValid = true;
-    if (legacy) anchorValid = checkpoint.anchorRef !== undefined && checkpoint.anchorRef !== '';
-    else if (isPublic && checkpoint.publishedAtMs !== undefined) {
-      try {
-        anchorValid = checkpoint.otsProof !== undefined && parseOtsHeader(checkpoint.otsProof).digest.toString('hex') === checkpoint.checkpointHash;
-      } catch {
-        anchorValid = false;
-      }
-    }
+    const rootValid = await this.#contentValid(checkpoint);
+    const prevValid = isPublic ? await this.#publicPrevValid(checkpoint) : await this.#internalPrevValid(checkpoint);
+    const signatureValid = isPublic ? await this.#signatureValid(checkpoint) : true;
+    const anchorValid = anchorMatches(checkpoint);
     return {
       checkpointId: checkpoint.checkpointId,
       valid: rootValid && prevValid && signatureValid && anchorValid,
@@ -817,172 +816,7 @@ export class DrizzleAuditChain implements AuditChain, AuditChainReader {
    * 체크포인트 기록은 audit_checkpoint를 다시 읽는다. 그 밖의 기록 종류는 원본 대조 대상이 아니다.
    */
   async sourceMatches(entry: AuditChainEntry): Promise<boolean> {
-    const record = entry.record;
-    if (!record) return false;
-    const p = record.payload;
-    const id = record.recordId;
-    const exists = async (query: SQL): Promise<boolean> => (await this.database.db.execute(query)).rows.length > 0;
-    switch (record.recordType) {
-      case 'COMMAND_CREATED': {
-        const [row] = (await this.database.db.execute(sql`
-          select type, reason, requested_by, requested_role from ops_command where id = ${id}::uuid`)).rows as {
-          type: string;
-          reason: string;
-          requested_by: string;
-          requested_role: string;
-        }[];
-        if (!row || row.type !== p.type || row.reason !== p.reason || row.requested_by !== p.requestedBy) return false;
-        const by = sql`actor_ref = ${row.requested_by} and actor_role = ${row.requested_role} and reason = ${row.reason}`;
-        if (!(await exists(sql`select 1 from command_event where command_id = ${id}::uuid and seq = 1 and type = 'CREATED' and ${by}`))) return false;
-        // 0021 이전 기록은 dry-run 사건 없이 두 번째 사건이 첫 상태다
-        if (p.dryRunSha256 === undefined) return exists(sql`select 1 from command_event where command_id = ${id}::uuid and seq = 2 and type = ${String(p.state)} and ${by}`);
-        const [dry] = (await this.database.db.execute(sql`select dry_run from command_event where command_id = ${id}::uuid and seq = 2 and type = 'DRY_RUN' and ${by}`)).rows as { dry_run: unknown }[];
-        if (!dry || digestOf(dry.dry_run) !== p.dryRunSha256) return false;
-        return exists(sql`select 1 from command_event where command_id = ${id}::uuid and seq = 3 and type = ${String(p.state)} and ${by}`);
-      }
-      case 'COMMAND_AUTO_ACTION': {
-        const [row] = (await this.database.db.execute(sql`select type, reason, requested_by from ops_command where id = ${id}::uuid`)).rows as { type: string; reason: string; requested_by: string }[];
-        if (!row || row.type !== p.type || row.reason !== p.reason || row.requested_by !== SYSTEM_REF || p.requestedBy !== SYSTEM_REF) return false;
-        const [ev] = (await this.database.db.execute(sql`select dry_run from command_event where command_id = ${id}::uuid and seq = 1 and type = 'DISPATCHED' and actor_ref = ${SYSTEM_REF}`)).rows as { dry_run: unknown }[];
-        return ev !== undefined && digestOf(ev.dry_run) === p.dryRunSha256;
-      }
-      case 'COMMAND_APPROVED':
-      case 'COMMAND_REJECTED': {
-        const decision = record.recordType === 'COMMAND_APPROVED' ? 'APPROVED' : 'REJECTED';
-        // 승인 기한이 지나 시스템이 닫은 거부는 승인 행 없이 사건만 있다(ADR-0340 결정 4)
-        if (p.approverRef === SYSTEM_REF) {
-          return decision === 'REJECTED' && exists(sql`select 1 from command_event where command_id = ${id}::uuid and type = 'REJECTED' and actor_ref = ${SYSTEM_REF} and reason = 'approval-expired'`);
-        }
-        const [row] = (await this.database.db.execute(sql`
-          select decision, approver_role, reason from command_approval where command_id = ${id}::uuid and approver_ref = ${String(p.approverRef)}`)).rows as {
-          decision: string;
-          approver_role: string;
-          reason: string | null;
-        }[];
-        if (!row || row.decision !== decision || row.approver_role !== p.approverRole) return false;
-        if ((row.reason ?? undefined) !== p.reason) return false;
-        return exists(sql`
-          select 1 from command_event where command_id = ${id}::uuid and type = ${decision}
-            and actor_ref = ${String(p.approverRef)} and actor_role = ${String(p.approverRole)}`);
-      }
-      case 'COMMAND_EXECUTION_STARTED': {
-        const [row] = (await this.database.db.execute(sql`select attempts from ops_command where id = ${id}::uuid`)).rows as { attempts: number | string }[];
-        if (!row || Number(row.attempts) < Number(p.attempt)) return false;
-        // 행위자는 시스템(처음 실행) 또는 다시 한 사람의 가명 참조다. 0021 이전 기록은 'system'
-        const actor = typeof p.actorRef === 'string' ? p.actorRef : 'system';
-        return exists(sql`select 1 from command_event where command_id = ${id}::uuid and type = 'DISPATCHED' and actor_ref = ${actor}`);
-      }
-      case 'COMMAND_EXECUTION_FAILED':
-        return exists(sql`
-          select 1 from command_event where command_id = ${id}::uuid and type = 'FAILED' and actor_ref in ('system', ${SYSTEM_REF}) and reason = ${String(p.reason)}`);
-      case 'COMMAND_SUCCEEDED':
-        return exists(sql`
-          select 1 from command_event where command_id = ${id}::uuid and type = 'SUCCEEDED' and actor_ref in ('system', ${SYSTEM_REF}) and actor_role = 'system'`);
-      case 'COMMAND_ACKED':
-        return exists(sql`select 1 from command_event where command_id = ${id}::uuid and type = 'ACKED' and actor_ref = ${SYSTEM_REF}`);
-      case 'EVENT_CANCELLATION_REQUESTED':
-      case 'EVENT_CANCELLATION_JUDGED':
-      case 'EVENT_CANCELLATION_APPROVED':
-      case 'EVENT_CANCELLATION_REJECTED':
-      case 'EVENT_CANCELLATION_PAUSED':
-      case 'EVENT_CANCELLATION_RESUMED': {
-        const [row] = (await this.database.db.execute(sql`
-          select event_id, kind, reason, requested_by from event_cancellation_request where request_id = ${id}::uuid`)).rows as {
-          event_id: string;
-          kind: string;
-          reason: string;
-          requested_by: string;
-        }[];
-        if (!row) return false;
-        return row.event_id === p.eventId && row.kind === p.kind && row.reason === p.requestReason && row.requested_by === p.requestedBy;
-      }
-      case 'PAYOUT_APPROVAL_REQUESTED':
-      case 'PAYOUT_BATCH_EXECUTING':
-      case 'PAYOUT_BATCH_DONE':
-      case 'PAYOUT_BATCH_FAILED':
-      case 'PAYOUT_APPROVAL_REJECTED': {
-        // 앱이 실제로 읽는 공용 승인 표와 견준다. 지급일은 시간대로 하루가 밀리지 않게 글자로 읽는다(ADR-0465)
-        const [row] = (await this.database.db.execute(sql`
-          select r.target_ref, d.batch_id, d.pg, d.pg_store, d.payout_date::text as payout_date, r.amount, d.statement_count, r.requested_by
-            from approval_request r join payout_batch_approval d on d.approval_id = r.id
-           where r.id = ${id}::uuid and r.kind = 'PAYOUT_BATCH'`)).rows as {
-          target_ref: string;
-          batch_id: string;
-          pg: string;
-          pg_store: string;
-          payout_date: string;
-          amount: number | string;
-          statement_count: number | string;
-          requested_by: string;
-        }[];
-        if (!row) return false;
-        return (
-          row.target_ref === p.batchId &&
-          row.batch_id === p.batchId &&
-          row.pg === p.pg &&
-          row.pg_store === p.pgStore &&
-          row.payout_date === p.payoutDate &&
-          Number(row.amount) === Number(p.amount) &&
-          Number(row.statement_count) === Number(p.statementCount) &&
-          row.requested_by === p.requesterId
-        );
-      }
-      case 'PAYOUT_PORTONE_EXECUTION': {
-        const [row] = (await this.database.db.execute(sql`
-          select r.amount from payout_batch_approval d join approval_request r on r.id = d.approval_id
-           where d.batch_id = ${String(p.batchId)}::uuid and r.kind = 'PAYOUT_BATCH' order by r.created_at, r.id limit 1`)).rows as { amount: number | string }[];
-        return !row || Number(row.amount) === Number(p.amount);
-      }
-      case ADMIN_DATA_ACCESS_RECORD_TYPE: {
-        // 2026-12-03 이전 팬 열람 기록은 admin_data_access 행 없이 체인에만 있었다(과도기). 그 기록은 원본 대조 대상이 아니다
-        if (typeof p.rowSha256 !== 'string') return true;
-        const [row] = (await this.database.db.execute(sql`
-          select id::text as id, admin_account_id::text as admin_account_id, actor_role, promoter_id::text as promoter_id,
-                 action, target_kind, event_id::text as event_id, filter, occurred_at, reason, target_count, format,
-                 host(source_ip) as source_ip, source_service, recorded_at, retain_until
-          from admin_data_access where id = ${id}::uuid`)).rows as unknown as AdminDataAccessRawRow[];
-        // 보존 끝 파기로 지운 행은 파기 기록(0056, 같은 트랜잭션에 남긴 행 해시)으로 대조한다. 파기 기록 없이 사라진 행은 변조다
-        if (!row) return exists(sql`select 1 from admin_data_access_purge where id = ${id}::uuid and row_sha256 = ${p.rowSha256}`);
-        return adminDataAccessRowSha256(adminDataAccessRowOfRaw(row)) === p.rowSha256;
-      }
-      case ADMIN_DATA_ACCESS_PURGE_RECORD_TYPE: {
-        // 파기 증거: 같은 행 ID·행 해시·배치의 파기 기록이 있고, 원래 행은 더 없어야 한다
-        if (typeof p.rowSha256 !== 'string' || typeof p.purgeBatchId !== 'string') return false;
-        if (await exists(sql`select 1 from admin_data_access where id = ${id}::uuid`)) return false;
-        return exists(sql`select 1 from admin_data_access_purge where id = ${id}::uuid and row_sha256 = ${p.rowSha256} and batch_id = ${p.purgeBatchId}::uuid`);
-      }
-      case 'PROVISION_LEDGER_PURGED':
-        // 기관 제공 대장의 파기 증거(ops 0086): 원래 행은 더 없어야 한다
-        return !(await exists(sql`select 1 from provision_ledger where id = ${id}::uuid`));
-      case 'AUDIT_CHECKPOINT_CREATED': {
-        const [row] = (await this.database.db.execute(sql`
-          select from_seq, to_seq, encode(root_hash, 'hex') as root_hash, encode(prev_hash, 'hex') as prev_hash,
-                 anchor_ref, signature, no, kind, encode(checkpoint_hash, 'hex') as checkpoint_hash
-          from audit_checkpoint where id = ${id}::uuid`)).rows as {
-          from_seq: number | string;
-          to_seq: number | string;
-          root_hash: string;
-          prev_hash: string;
-          anchor_ref: string | null;
-          signature: string | null;
-          no: number | string | null;
-          kind: string | null;
-          checkpoint_hash: string | null;
-        }[];
-        if (!row) return false;
-        const base = Number(row.from_seq) === Number(p.fromSeq) && Number(row.to_seq) === Number(p.toSeq) && row.root_hash === p.rootHash && row.prev_hash === p.prevCheckpointHash;
-        if (!base) return false;
-        // 0023 뒤 기록(kind 있음)은 만들 때의 값만 대조한다(서명·게시 칸은 게시 작업이 나중에 채운다)
-        if (p.kind !== undefined) {
-          if (row.kind !== p.kind) return false;
-          if (p.kind === 'EXECUTION') return row.no === null;
-          return row.no !== null && Number(row.no) === Number(p.no) && row.checkpoint_hash === p.checkpointHash;
-        }
-        return (row.anchor_ref ?? undefined) === p.anchorRef && (row.signature ?? undefined) === p.signature;
-      }
-      default:
-        return true;
-    }
+    return entry.record !== undefined && recordSourceMatches(this.database, entry.record);
   }
 }
 

@@ -27,6 +27,15 @@ function resolver(root: JsonSchema) {
   };
 }
 
+/** 갈래를 담는 JSON Schema 칸 */
+const BRANCH_KEYS = ['anyOf', 'oneOf', 'allOf'] as const;
+
+/** const·enum 값 하나의 JSON Schema 형 이름 */
+function literalType(v: unknown): string {
+  if (v === null) return 'null';
+  return Number.isInteger(v) ? 'integer' : typeof v;
+}
+
 /** 한 칸이 받을 수 있는 형(anyOf·oneOf·allOf·형 목록·const·enum을 모은다) */
 function typesOf(s: JsonSchema | undefined, resolve: (s: unknown) => JsonSchema | undefined, seen = new Set<JsonSchema>()): Set<string> {
   const out = new Set<string>();
@@ -35,12 +44,12 @@ function typesOf(s: JsonSchema | undefined, resolve: (s: unknown) => JsonSchema 
   const t = s.type;
   if (typeof t === 'string') out.add(t);
   else if (Array.isArray(t)) for (const x of t) if (typeof x === 'string') out.add(x);
-  const literal = (v: unknown) => out.add(v === null ? 'null' : Number.isInteger(v) ? 'integer' : typeof v);
-  if ('const' in s) literal(s.const);
-  if (Array.isArray(s.enum)) for (const v of s.enum) literal(v);
-  for (const k of ['anyOf', 'oneOf', 'allOf'] as const) {
-    const list = s[k];
-    if (Array.isArray(list)) for (const sub of list) for (const x of typesOf(resolve(sub), resolve, seen)) out.add(x);
+  if ('const' in s) out.add(literalType(s.const));
+  if (Array.isArray(s.enum)) for (const v of s.enum) out.add(literalType(v));
+  for (const k of BRANCH_KEYS) {
+    const branches = s[k];
+    if (!Array.isArray(branches)) continue;
+    for (const sub of branches) for (const x of typesOf(resolve(sub), resolve, seen)) out.add(x);
   }
   return out;
 }
@@ -49,13 +58,12 @@ function typesOf(s: JsonSchema | undefined, resolve: (s: unknown) => JsonSchema 
 function itemsOf(s: JsonSchema | undefined, resolve: (s: unknown) => JsonSchema | undefined): JsonSchema | undefined {
   if (!s) return undefined;
   if (s.items !== undefined) return resolve(s.items);
-  for (const k of ['anyOf', 'oneOf', 'allOf'] as const) {
-    const list = s[k];
-    if (Array.isArray(list)) {
-      for (const sub of list) {
-        const r = resolve(sub);
-        if (r && typesOf(r, resolve).has('array')) return itemsOf(r, resolve);
-      }
+  for (const k of BRANCH_KEYS) {
+    const branches = s[k];
+    if (!Array.isArray(branches)) continue;
+    for (const sub of branches) {
+      const r = resolve(sub);
+      if (r && typesOf(r, resolve).has('array')) return itemsOf(r, resolve);
     }
   }
   return undefined;

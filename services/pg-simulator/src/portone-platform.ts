@@ -118,6 +118,41 @@ const partnerView = (p: Partner) => ({
 });
 const transferView = (t: Transfer) => ({ type: 'MANUAL', id: t.id, partnerId: t.partnerId, status: t.status, settlementDate: t.settlementDate, settlementCurrency: 'KRW', settlementAmount: t.settlementAmount });
 
+const ok = (body: unknown): PlatformResponse => ({ status: 200, body });
+const refuse = (status: number, type: string, message: string): PlatformResponse => ({ status, body: { type, message } });
+const invalidRequest = (): PlatformResponse => refuse(400, 'INVALID_REQUEST', '요청이 틀렸습니다');
+const partnerNotFound = (): PlatformResponse => refuse(404, 'PLATFORM_PARTNER_NOT_FOUND', '파트너를 찾을 수 없습니다');
+const transferNotFound = (): PlatformResponse => refuse(404, 'PLATFORM_TRANSFER_NOT_FOUND', '정산건을 찾을 수 없습니다');
+
+/** 경로 틀의 {…} 칸 둘(없으면 빈 글자). 퍼센트 부호화가 깨졌으면 undefined */
+function pathParams(match: RegExpExecArray): [string, string] | undefined {
+  try {
+    return [decodeURIComponent(match[1] ?? ''), decodeURIComponent(match[2] ?? '')];
+  } catch {
+    return undefined;
+  }
+}
+
+/** 파트너 등록 본문을 읽는다. 빠진 칸이 있거나 원화 계좌·10자리 사업자번호가 아니면 undefined */
+function newPartnerOf(body: unknown): Partner | undefined {
+  const b = body as { id?: unknown; name?: unknown; account?: { currency?: unknown }; defaultContractId?: unknown; contact?: { name?: unknown; email?: unknown; phoneNumber?: unknown }; type?: { business?: { companyName?: unknown; representativeName?: unknown; businessRegistrationNumber?: unknown } } } | null;
+  if (!b || !isText(b.id) || !isText(b.name) || !isText(b.defaultContractId)) return undefined;
+  const account = accountOf(b.account);
+  if (!account || b.account?.currency !== 'KRW') return undefined;
+  if (!isText(b.contact?.name) || !isText(b.contact?.email) || !isText(b.contact?.phoneNumber)) return undefined;
+  const business = b.type?.business;
+  if (!isText(business?.companyName) || !isText(business?.representativeName)) return undefined;
+  if (typeof business?.businessRegistrationNumber !== 'string' || !/^\d{10}$/.test(business.businessRegistrationNumber)) return undefined;
+  return { id: b.id, name: b.name, account, defaultContractId: b.defaultContractId, scheduled: null };
+}
+
+/** 정산건 등록 본문을 읽는다. 빠진 칸이 있거나 금액이 정수가 아니면 undefined */
+function newTransferOf(body: unknown): Transfer | undefined {
+  const b = body as { id?: unknown; partnerId?: unknown; settlementAmount?: unknown; settlementDate?: unknown } | null;
+  if (!b || !isText(b.id) || !isText(b.partnerId) || typeof b.settlementAmount !== 'number' || !Number.isSafeInteger(b.settlementAmount) || !isText(b.settlementDate)) return undefined;
+  return { id: b.id, partnerId: b.partnerId, settlementAmount: b.settlementAmount, settlementDate: b.settlementDate, status: 'SCHEDULED' };
+}
+
 export class PortonePlatformSim {
   /** `${bank}:${accountNumber}` → 예금주 이름 */
   readonly #holders = new Map<string, string>();
@@ -178,6 +213,14 @@ export class PortonePlatformSim {
     this.#seq = 0;
   }
 
+  /** 이 경로 틀에 걸린 장애 모양을 꺼내 남은 횟수를 하나 줄인다. 없거나 횟수를 다 썼으면 undefined */
+  #takeFault(template: PlatformTemplate): PlatformFaultMode | undefined {
+    const fault = this.#faults.get(template);
+    if (!fault || fault.remaining <= 0) return undefined;
+    fault.remaining -= 1;
+    return fault.mode;
+  }
+
   // ---- 플랫폼 경로 ----
   /**
    * 플랫폼 경로 하나를 처리한다. 경로 틀에 맞는 장애를 먼저 적용하고(응답 없음·503·칸 이름 바꿈),
@@ -185,61 +228,32 @@ export class PortonePlatformSim {
    */
   handle(method: string, pathname: string, query: Readonly<Record<string, string | undefined>>, body: unknown): PlatformResponse {
     const route = ROUTES.find((r) => r.method === method && r.re.test(pathname));
-    if (!route) return { status: 404, body: { type: 'NOT_FOUND', message: '없는 경로입니다' } };
+    if (!route) return refuse(404, 'NOT_FOUND', '없는 경로입니다');
     const match = route.re.exec(pathname)!;
-    const fault = this.#faults.get(route.template);
-    let shape = false;
-    if (fault && fault.remaining > 0) {
-      fault.remaining -= 1;
-      if (fault.mode === 'timeout') return { drop: true };
-      if (fault.mode === '5xx') return { status: 503, body: { type: 'INTERNAL_SERVER_ERROR', message: '시뮬레이터 장애 주입' } };
-      shape = true;
-    }
-    let p1: string;
-    let p2: string;
-    try {
-      p1 = decodeURIComponent(match[1] ?? '');
-      p2 = decodeURIComponent(match[2] ?? '');
-    } catch {
-      return { status: 400, body: { type: 'INVALID_REQUEST', message: '요청이 틀렸습니다' } };
-    }
-    const ok = (value: unknown) => ({ status: 200, body: value });
-    const bad = { status: 400, body: { type: 'INVALID_REQUEST', message: '요청이 틀렸습니다' } };
+    const fault = this.#takeFault(route.template);
+    if (fault === 'timeout') return { drop: true };
+    if (fault === '5xx') return refuse(503, 'INTERNAL_SERVER_ERROR', '시뮬레이터 장애 주입');
+    const shape = fault === 'shape';
+    const params = pathParams(match);
+    if (!params) return invalidRequest();
+    const [p1, p2] = params;
     switch (route.template) {
       case 'GET /platform/bank-accounts/{bank}/{accountNumber}/holder': {
         const name = this.#holders.get(`${p1}:${p2}`);
-        if (name === undefined) return { status: 404, body: { type: 'PLATFORM_ACCOUNT_HOLDER_NOT_FOUND', message: '예금주를 찾을 수 없습니다' } };
+        if (name === undefined) return refuse(404, 'PLATFORM_ACCOUNT_HOLDER_NOT_FOUND', '예금주를 찾을 수 없습니다');
         this.#seq += 1;
         return ok(shape ? { name, verificationId: `av-${this.#seq}` } : { holderName: name, accountVerificationId: `av-${this.#seq}` });
       }
       case 'POST /platform/partners': {
-        const b = body as { id?: unknown; name?: unknown; account?: { currency?: unknown }; defaultContractId?: unknown; contact?: { name?: unknown; email?: unknown; phoneNumber?: unknown }; type?: { business?: { companyName?: unknown; representativeName?: unknown; businessRegistrationNumber?: unknown } } } | null;
-        const account = accountOf(b?.account);
-        const business = b?.type?.business;
-        if (
-          !b ||
-          !isText(b.id) ||
-          !isText(b.name) ||
-          !isText(b.defaultContractId) ||
-          !account ||
-          b.account?.currency !== 'KRW' ||
-          !isText(b.contact?.name) ||
-          !isText(b.contact?.email) ||
-          !isText(b.contact?.phoneNumber) ||
-          !isText(business?.companyName) ||
-          !isText(business?.representativeName) ||
-          typeof business?.businessRegistrationNumber !== 'string' ||
-          !/^\d{10}$/.test(business.businessRegistrationNumber)
-        )
-          return bad;
-        if (this.#partners.has(b.id)) return { status: 409, body: { type: 'PLATFORM_PARTNER_ID_ALREADY_EXISTS', message: '이미 있는 파트너입니다' } };
-        const partner: Partner = { id: b.id, name: b.name, account, defaultContractId: b.defaultContractId, scheduled: null };
+        const partner = newPartnerOf(body);
+        if (!partner) return invalidRequest();
+        if (this.#partners.has(partner.id)) return refuse(409, 'PLATFORM_PARTNER_ID_ALREADY_EXISTS', '이미 있는 파트너입니다');
         this.#partners.set(partner.id, partner);
         return ok(shape ? { partnerInfo: partnerView(partner) } : { partner: partnerView(partner) });
       }
       case 'GET /platform/partners/{id}': {
         const partner = this.#partners.get(p1);
-        if (!partner) return { status: 404, body: { type: 'PLATFORM_PARTNER_NOT_FOUND', message: '파트너를 찾을 수 없습니다' } };
+        if (!partner) return partnerNotFound();
         const view = partnerView(partner);
         if (!shape) return ok(view);
         const { account, ...rest } = view;
@@ -247,32 +261,31 @@ export class PortonePlatformSim {
       }
       case 'PATCH /platform/partners/{id}': {
         const partner = this.#partners.get(p1);
-        if (!partner) return { status: 404, body: { type: 'PLATFORM_PARTNER_NOT_FOUND', message: '파트너를 찾을 수 없습니다' } };
+        if (!partner) return partnerNotFound();
         const account = accountOf((body as { account?: unknown } | null)?.account);
-        if (!account) return bad;
+        if (!account) return invalidRequest();
         partner.account = account;
         return ok({ partner: partnerView(partner) });
       }
       case 'GET /platform/partners/{id}/schedule': {
         const partner = this.#partners.get(p1);
-        if (!partner?.scheduled) return { status: 404, body: { type: 'PLATFORM_PARTNER_SCHEDULE_NOT_FOUND', message: '예약된 변경이 없습니다' } };
+        if (!partner?.scheduled) return refuse(404, 'PLATFORM_PARTNER_SCHEDULE_NOT_FOUND', '예약된 변경이 없습니다');
         return ok({ account: { bank: partner.scheduled.bank, currency: 'KRW', number: partner.scheduled.number, holder: partner.scheduled.holder } });
       }
       case 'POST /platform/transfers/manual': {
-        const b = body as { id?: unknown; partnerId?: unknown; settlementAmount?: unknown; settlementDate?: unknown } | null;
-        if (!b || !isText(b.id) || !isText(b.partnerId) || typeof b.settlementAmount !== 'number' || !Number.isSafeInteger(b.settlementAmount) || !isText(b.settlementDate)) return bad;
-        if (this.#transfers.has(b.id)) return { status: 409, body: { type: 'PLATFORM_TRANSFER_ALREADY_EXISTS', message: '이미 있는 정산건입니다' } };
-        const t: Transfer = { id: b.id, partnerId: b.partnerId, settlementAmount: b.settlementAmount, settlementDate: b.settlementDate, status: 'SCHEDULED' };
+        const t = newTransferOf(body);
+        if (!t) return invalidRequest();
+        if (this.#transfers.has(t.id)) return refuse(409, 'PLATFORM_TRANSFER_ALREADY_EXISTS', '이미 있는 정산건입니다');
         this.#transfers.set(t.id, t);
         return ok({ transfer: transferView(t) });
       }
       case 'GET /platform/transfers/{id}': {
         const t = this.#transfers.get(p1);
-        return t ? ok(transferView(t)) : { status: 404, body: { type: 'PLATFORM_TRANSFER_NOT_FOUND', message: '정산건을 찾을 수 없습니다' } };
+        return t ? ok(transferView(t)) : transferNotFound();
       }
       case 'DELETE /platform/transfers/{id}': {
         const t = this.#transfers.get(p1);
-        if (!t) return { status: 404, body: { type: 'PLATFORM_TRANSFER_NOT_FOUND', message: '정산건을 찾을 수 없습니다' } };
+        if (!t) return transferNotFound();
         t.status = 'CANCELLED';
         return ok({});
       }

@@ -150,6 +150,50 @@ function tossCancelSummaryOf(raw: Record<string, unknown>): PgRawCancelSummary {
   return unknown;
 }
 
+/**
+ * 거절로 읽을 수 있는 답의 결제사 코드. 결제사가 JSON code로 답한 4xx만이고, 나머지(200이 아닌 2xx·3xx·408·JSON code가 없는 4xx)는 중간 장비의 답일 수 있어
+ * undefined다(결과를 가정하지 않는다). 승인과 취소가 같은 규칙으로 읽는다(PRF-184 코드 리뷰)
+ */
+const rejectionCodeOf = (r: Exclude<PgReply, 'NO_ANSWER'>): string | undefined => {
+  const code = str(r.json?.code);
+  return r.status < 400 || r.status === 408 || !code ? undefined : code;
+};
+
+/** 거래 조회의 한 줄. 칸이 비었거나 모르는 상태면 undefined(못 읽는 줄)다 */
+function tossTransactionOf(raw: unknown): PgTransaction | undefined {
+  const row = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const status = STATUS.get(str(row.status) ?? '');
+  const amount = num(row.amount);
+  const paymentRef = str(row.paymentKey);
+  const orderRef = str(row.orderId);
+  const atMs = Date.parse(str(row.transactionAt) ?? '');
+  if (!status || amount === undefined || !paymentRef || !orderRef || Number.isNaN(atMs)) return undefined;
+  return { paymentRef, orderRef, status, amount, atMs };
+}
+
+interface TossWebhookBody {
+  readonly eventType?: unknown;
+  readonly data?: { readonly paymentKey?: unknown; readonly orderId?: unknown };
+  readonly secret?: unknown;
+  readonly orderId?: unknown;
+  readonly transactionKey?: unknown;
+  readonly status?: unknown;
+  readonly createdAt?: unknown;
+}
+
+/** 웹훅 본문의 참조 값. 글이 아니거나 모양(WEBHOOK_REF)이 틀리면 undefined다 */
+const webhookRefOf = (v: unknown): string | undefined => {
+  const ref = str(v);
+  return ref !== undefined && WEBHOOK_REF.test(ref) ? ref : undefined;
+};
+
+/** 웹훅 전송 ID 머리(이름의 대소문자를 가리지 않는다). 없거나 모양이 틀리면 undefined다 */
+function transmissionIdOf(headers: HeaderBag): string | undefined {
+  let id: string | undefined;
+  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === TRANSMISSION_ID) id = typeof v === 'string' ? v : undefined;
+  return id !== undefined && TRANSMISSION_ID_SHAPE.test(id) ? id : undefined;
+}
+
 export abstract class TossShapedGateway implements PaymentGatewayPort {
   abstract readonly pg: PgName;
   readonly #http: ExternalHttpClient;
@@ -190,41 +234,49 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     const startedMs = this.#clock.monotonicMs();
     const r = await this.#call('POST', '/v1/payments/confirm', {}, { paymentKey: c.paymentRef, orderId: c.orderId, amount: c.amount }, c.idemKey);
     const unknown: ConfirmResult = { outcome: 'UNKNOWN', paymentRef: c.paymentRef };
-    const outage: ConfirmResult = { ...unknown, outage: true };
-    if (r === 'NO_ANSWER' || r.status >= 500) return outage;
-    if (r.status === 200) {
-      // 다른 주문의 답을 이 주문의 결과로 쓰지 않는다
-      if (str(r.json?.orderId) !== c.orderId) return unknown;
-      const status = str(r.json?.status);
-      if (status === 'WAITING_FOR_DEPOSIT') {
-        const virtualAccount = tossVirtualAccountOf(r.json);
-        return { outcome: 'WAITING_FOR_DEPOSIT', paymentRef: c.paymentRef, amount: num(r.json?.totalAmount), ...(virtualAccount ? { virtualAccount } : {}) };
-      }
-      if (status !== 'DONE') return unknown;
-      return { outcome: 'APPROVED', ...this.#approvedFields(c.paymentRef, r.json!) };
-    }
-    const code = str(r.json?.code);
+    if (r === 'NO_ANSWER' || r.status >= 500) return { ...unknown, outage: true };
+    if (r.status === 200) return this.#confirmAnswerOf(c, r.json);
+    const answeredCode = str(r.json?.code);
     // 429는 어디서 왔든 결제사까지 처리되지 않은 요청이다. 재전송 다음 시도만 늦춘다(조회의 429와 같다)
-    if (r.status === 429) return { outcome: 'DECLINED', paymentRef: c.paymentRef, failureCategory: 'THROTTLED', ...(code ? { pgCode: code } : {}) };
-    // 결제사가 코드로 답한 4xx만 거절로 읽는다. 나머지(200이 아닌 2xx·3xx·408·JSON code가 없는 4xx)는 중간 장비의 답일 수 있어 결과를 가정하지 않는다
-    if (r.status < 400 || r.status === 408 || !code) return unknown;
+    if (r.status === 429) return { outcome: 'DECLINED', paymentRef: c.paymentRef, failureCategory: 'THROTTLED', ...(answeredCode ? { pgCode: answeredCode } : {}) };
+    const code = rejectionCodeOf(r);
+    if (code === undefined) return unknown;
     if (r.status === 409 || code === 'ALREADY_PROCESSING_REQUEST') return { outcome: 'IN_PROGRESS', paymentRef: c.paymentRef, pgCode: code };
-    if (code === 'ALREADY_PROCESSED_PAYMENT') {
-      // 승인 + 조회의 합이 임대를 넘지 않게 남은 몫만 기다리고, 몫을 다 썼으면 부르지 않는다
-      const leftMs = this.#confirmBudgetMs - (this.#clock.monotonicMs() - startedMs);
-      if (leftMs < 1) return unknown;
-      const q = await this.#call('GET', '/v1/payments/{paymentKey}', { paymentKey: c.paymentRef }, undefined, undefined, Math.min(leftMs, this.#readTimeoutMs));
-      if (q === 'NO_ANSWER' || q.status >= 500) return outage;
-      if (q.status !== 200) return unknown;
-      // 결제사가 이 주문을 승인한 것을 확인했을 때만 ALREADY_APPROVED다. 금액은 조회 값을 그대로 실어, 다르면 실행기가 UNKNOWN + SEV1을 쓴다(승인된 결제를 FAILED로 쓰지 않는다, payment §2.1 ALREADY_APPROVED)
-      const s = str(q.json?.status);
-      if ((s !== 'DONE' && s !== 'PARTIAL_CANCELED') || str(q.json?.orderId) !== c.orderId) return unknown;
-      return { outcome: 'ALREADY_APPROVED', ...this.#approvedFields(c.paymentRef, q.json!) };
-    }
+    if (code === 'ALREADY_PROCESSED_PAYMENT') return this.#confirmProcessed(c, startedMs);
     if (TRANSIENT_CODES.has(code)) return unknown;
     const failureCategory = this.failureCategoryOf(r.status, code);
     if (failureCategory === undefined) return unknown;
     return { outcome: 'DECLINED', paymentRef: c.paymentRef, failureCategory, pgCode: code };
+  }
+
+  /** 승인 요청의 200 답을 읽는다. 승인도 입금 대기도 아니면 결과 모름이다 */
+  #confirmAnswerOf(c: { orderId: string; paymentRef: string }, json: Record<string, unknown> | undefined): ConfirmResult {
+    const unknown: ConfirmResult = { outcome: 'UNKNOWN', paymentRef: c.paymentRef };
+    // 다른 주문의 답을 이 주문의 결과로 쓰지 않는다
+    if (json === undefined || str(json.orderId) !== c.orderId) return unknown;
+    const status = str(json.status);
+    if (status === 'WAITING_FOR_DEPOSIT') {
+      const virtualAccount = tossVirtualAccountOf(json);
+      return { outcome: 'WAITING_FOR_DEPOSIT', paymentRef: c.paymentRef, amount: num(json.totalAmount), ...(virtualAccount ? { virtualAccount } : {}) };
+    }
+    if (status !== 'DONE') return unknown;
+    return { outcome: 'APPROVED', ...this.#approvedFields(c.paymentRef, json) };
+  }
+
+  /** 결제사가 이미 처리한 결제라고 답했다. 단건 조회로 이 주문의 승인인지 확인한다 */
+  async #confirmProcessed(c: { orderId: string; paymentRef: string }, startedMs: number): Promise<ConfirmResult> {
+    const unknown: ConfirmResult = { outcome: 'UNKNOWN', paymentRef: c.paymentRef };
+    // 승인 + 조회의 합이 임대를 넘지 않게 남은 몫만 기다리고, 몫을 다 썼으면 부르지 않는다
+    const leftMs = this.#confirmBudgetMs - (this.#clock.monotonicMs() - startedMs);
+    if (leftMs < 1) return unknown;
+    const q = await this.#call('GET', '/v1/payments/{paymentKey}', { paymentKey: c.paymentRef }, undefined, undefined, Math.min(leftMs, this.#readTimeoutMs));
+    if (q === 'NO_ANSWER' || q.status >= 500) return { ...unknown, outage: true };
+    if (q.status !== 200 || q.json === undefined) return unknown;
+    // 결제사가 이 주문을 승인한 것을 확인했을 때만 ALREADY_APPROVED다. 금액은 조회 값을 그대로 실어, 다르면 실행기가 UNKNOWN + SEV1을 쓴다(승인된 결제를 FAILED로 쓰지 않는다, payment §2.1 ALREADY_APPROVED)
+    const status = str(q.json.status);
+    const isApproved = status === 'DONE' || status === 'PARTIAL_CANCELED';
+    if (!isApproved || str(q.json.orderId) !== c.orderId) return unknown;
+    return { outcome: 'ALREADY_APPROVED', ...this.#approvedFields(c.paymentRef, q.json) };
   }
 
   async query(paymentRef: string, options?: QueryOptions): Promise<QueryResult> {
@@ -291,15 +343,10 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     const items: PgTransaction[] = [];
     const unreadable: PgUnreadableRow[] = [];
     for (const raw of rows) {
-      const row = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-      const status = STATUS.get(str(row.status) ?? '');
-      const amount = num(row.amount);
-      const paymentRef = str(row.paymentKey);
-      const orderRef = str(row.orderId);
-      const atMs = Date.parse(str(row.transactionAt) ?? '');
+      const item = tossTransactionOf(raw);
       // 못 읽는 줄 하나 때문에 묶음 전체를 실패시키지 않는다(BUILD_ORDER HOT-153 코드 리뷰 M13)
-      if (!status || amount === undefined || !paymentRef || !orderRef || Number.isNaN(atMs)) unreadable.push(unreadableRowOf(raw, (x) => x.paymentKey, (x) => x.orderId));
-      else items.push({ paymentRef, orderRef, status, amount, atMs });
+      if (item === undefined) unreadable.push(unreadableRowOf(raw, (x) => x.paymentKey, (x) => x.orderId));
+      else items.push(item);
     }
     const full = rows.length === req.limit;
     const lastRow = rows[rows.length - 1] as Record<string, unknown> | null | undefined;
@@ -325,9 +372,9 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
       if (s !== 'CANCELED' && s !== 'PARTIAL_CANCELED') return { outcome: 'UNKNOWN' };
       return { outcome: 'CANCELLED', balanceAmount: num(r.json?.balanceAmount) };
     }
-    const code = str(r.json?.code);
-    // 승인과 같은 규칙이다(PRF-184 코드 리뷰): 결제사가 코드로 답한 4xx만 거절로 읽고, 일시 오류 코드는 취소가 됐는지 모른다
-    if (r.status < 400 || r.status === 408 || !code || TRANSIENT_CODES.has(code)) return { outcome: 'UNKNOWN' };
+    const code = rejectionCodeOf(r);
+    // 일시 오류 코드는 취소가 됐는지 모른다(승인과 같다)
+    if (code === undefined || TRANSIENT_CODES.has(code)) return { outcome: 'UNKNOWN' };
     if (code === CANCEL_IDEM_REUSED) return { outcome: 'UNKNOWN', pgCode: code };
     if (r.status === 409) return { outcome: 'CANCEL_PENDING', pgCode: code };
     // 이미 전액 취소된 결제를 전액 취소하면 바라는 상태와 같다
@@ -344,31 +391,42 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
       return { kind: 'INVALID', reason: 'BODY' };
     }
     if (msg === null || typeof msg !== 'object') return { kind: 'INVALID', reason: 'BODY' };
-    const m = msg as { eventType?: unknown; data?: { paymentKey?: unknown; orderId?: unknown }; secret?: unknown; orderId?: unknown; transactionKey?: unknown; status?: unknown; createdAt?: unknown };
-    // 입금 통보(DEPOSIT_CALLBACK)는 사건 이름 없이 본문 최상위에 secret·orderId가 있다. 주문 ID와 대조할 secret을 싣는다(대조는 저장소가 원장의 해시와 한다, BUILD_ORDER HOT-151).
-    // 중복 키는 거래 키·상태·통보 생성 시각(createdAt, 2026-11-09 공식 문서 확인)이다: 같은 거래가 두 번 되돌려져도 뒤 통보를 중복으로 버리지 않게 한다(BUILD_ORDER HOT-152 코드 리뷰).
-    // 문서가 이 사건의 머리를 따로 적지 않고 전송 ID는 보낼 때마다 새로 나오므로 머리에 기대지 않는다. createdAt이 없거나 모양이 틀리면 거래 키와 상태만 쓴다(통보를 버리지 않는다)
-    if (m.eventType === undefined && typeof m.secret === 'string') {
-      const depositOrderRef = str(m.orderId);
-      const transactionKey = str(m.transactionKey);
-      const depositStatus = str(m.status);
-      if (depositOrderRef === undefined || !WEBHOOK_REF.test(depositOrderRef) || transactionKey === undefined || !WEBHOOK_REF.test(transactionKey) || depositStatus === undefined || !WEBHOOK_REF.test(depositStatus) || !WEBHOOK_REF.test(m.secret)) return { kind: 'INVALID', reason: 'BODY' };
-      const createdAt = str(m.createdAt);
-      const notifiedAt = createdAt !== undefined && WEBHOOK_REF.test(createdAt) ? `:${createdAt}` : '';
-      return { kind: 'TRIGGER', dedupKey: `${this.pg}:deposit:${transactionKey}:${depositStatus}${notifiedAt}`, orderRef: depositOrderRef, depositSecret: m.secret, ...(depositStatus === 'DONE' ? { depositDone: true as const } : {}), ...(depositStatus === 'WAITING_FOR_DEPOSIT' ? { depositReversed: true as const } : {}) };
-    }
-    let id: string | undefined;
-    for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === TRANSMISSION_ID) id = typeof v === 'string' ? v : undefined;
-    if (id === undefined || !TRANSMISSION_ID_SHAPE.test(id)) return { kind: 'INVALID', reason: 'HEADER' };
+    const m = msg as TossWebhookBody;
+    // 입금 통보(DEPOSIT_CALLBACK)는 사건 이름 없이 본문 최상위에 secret이 있다
+    if (m.eventType === undefined && typeof m.secret === 'string') return this.#depositTrigger(m, m.secret);
+    const id = transmissionIdOf(headers);
+    if (id === undefined) return { kind: 'INVALID', reason: 'HEADER' };
     // 받지 않는 사건(지급대행 사건 등)은 거절이 아니라 무시다(P-T17)
     if (m.eventType !== 'PAYMENT_STATUS_CHANGED') return { kind: 'IGNORED' };
-    const paymentRef = str(m.data?.paymentKey);
-    if (paymentRef === undefined || !WEBHOOK_REF.test(paymentRef)) return { kind: 'INVALID', reason: 'BODY' };
+    const paymentRef = webhookRefOf(m.data?.paymentKey);
+    if (paymentRef === undefined) return { kind: 'INVALID', reason: 'BODY' };
     const rawOrderRef = m.data?.orderId;
     if (rawOrderRef === undefined) return { kind: 'TRIGGER', dedupKey: `${this.pg}:${id}`, paymentRef };
-    const orderRef = str(rawOrderRef);
-    if (orderRef === undefined || !WEBHOOK_REF.test(orderRef)) return { kind: 'INVALID', reason: 'BODY' };
+    const orderRef = webhookRefOf(rawOrderRef);
+    if (orderRef === undefined) return { kind: 'INVALID', reason: 'BODY' };
     return { kind: 'TRIGGER', dedupKey: `${this.pg}:${id}`, paymentRef, orderRef };
+  }
+
+  /**
+   * 입금 통보(DEPOSIT_CALLBACK). 주문 ID와 대조할 secret을 싣는다(대조는 저장소가 원장의 해시와 한다, BUILD_ORDER HOT-151).
+   * 중복 키는 거래 키·상태·통보 생성 시각(createdAt, 2026-11-09 공식 문서 확인)이다: 같은 거래가 두 번 되돌려져도 뒤 통보를 중복으로 버리지 않게 한다(BUILD_ORDER HOT-152 코드 리뷰).
+   * 문서가 이 사건의 머리를 따로 적지 않고 전송 ID는 보낼 때마다 새로 나오므로 머리에 기대지 않는다. createdAt이 없거나 모양이 틀리면 거래 키와 상태만 쓴다(통보를 버리지 않는다)
+   */
+  #depositTrigger(m: TossWebhookBody, secret: string): WebhookParseResult {
+    const orderRef = webhookRefOf(m.orderId);
+    const transactionKey = webhookRefOf(m.transactionKey);
+    const status = webhookRefOf(m.status);
+    if (orderRef === undefined || transactionKey === undefined || status === undefined || webhookRefOf(secret) === undefined) return { kind: 'INVALID', reason: 'BODY' };
+    const createdAt = webhookRefOf(m.createdAt);
+    const notifiedAt = createdAt === undefined ? '' : `:${createdAt}`;
+    return {
+      kind: 'TRIGGER',
+      dedupKey: `${this.pg}:deposit:${transactionKey}:${status}${notifiedAt}`,
+      orderRef,
+      depositSecret: secret,
+      ...(status === 'DONE' ? { depositDone: true as const } : {}),
+      ...(status === 'WAITING_FOR_DEPOSIT' ? { depositReversed: true as const } : {}),
+    };
   }
 
   #approvedFields(paymentRef: string, json: Record<string, unknown>): Omit<ConfirmResult, 'outcome'> {

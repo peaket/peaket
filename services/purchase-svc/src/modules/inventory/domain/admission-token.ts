@@ -178,37 +178,51 @@ export function verifyAdmissionToken(token: unknown, o: { keys: AdmissionKeys; i
   if (!hb || !pb || !sb) throw new AdmissionTokenRejected('format');
   const header = jsonObject(hb);
   if (!header) throw new AdmissionTokenRejected('format');
-  if (header.alg !== 'ES256') throw new AdmissionTokenRejected('alg');
-  if (typeof header.kid !== 'string' || !KID.test(header.kid)) throw new AdmissionTokenRejected('kid');
-  const key = o.keys.get(header.kid);
-  if (!key) throw new AdmissionTokenRejected('kid');
-  // 끝 시각이 지난 옛 키는 마지막 묶음에 남아 있어도 받지 않는다(지금 ≤ peaket_until × 1000까지 받는다)
-  const untilMs = admissionKeyUntilMs(o.keys, header.kid);
-  if (untilMs !== undefined && o.nowMs > untilMs) throw new AdmissionTokenRejected('kid');
+  const key = signingKeyOf(header, o.keys, o.nowMs);
   if (sb.length !== 64) throw new AdmissionTokenRejected('format');
-  let ok = false;
-  try {
-    ok = verify('sha256', Buffer.from(`${h}.${p}`, 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, sb);
-  } catch {
-    ok = false;
-  }
-  if (!ok) throw new AdmissionTokenRejected('signature');
+  if (!isSignedBy(key, `${h}.${p}`, sb)) throw new AdmissionTokenRejected('signature');
   if (header.typ !== 'admission+jwt') throw new AdmissionTokenRejected('typ');
   const c = jsonObject(pb);
   if (!c) throw new AdmissionTokenRejected('format');
   if (c.iss !== o.issuer) throw new AdmissionTokenRejected('iss');
   if (c.aud !== 'purchase') throw new AdmissionTokenRejected('aud');
-  const { iat, exp } = c;
-  if (typeof iat !== 'number' || typeof exp !== 'number' || !Number.isInteger(iat) || !Number.isInteger(exp) || iat < 0 || exp <= iat || !Number.isSafeInteger(exp * 1000)) {
-    throw new AdmissionTokenRejected('claims');
+  const claims = admissionClaimsOf(c);
+  if (!claims) throw new AdmissionTokenRejected('claims');
+  if (o.nowMs >= claims.expiresAtMs) throw new AdmissionTokenRejected('expired');
+  if (claims.issuedAtMs > o.nowMs + IAT_SKEW_MS) throw new AdmissionTokenRejected('not_yet');
+  return claims;
+}
+
+/** 머리의 alg·kid로 묶음에서 확인할 공개키를 고른다. @throws AdmissionTokenRejected alg·kid */
+function signingKeyOf(header: Record<string, unknown>, keys: AdmissionKeys, nowMs: number): KeyObject {
+  if (header.alg !== 'ES256') throw new AdmissionTokenRejected('alg');
+  if (typeof header.kid !== 'string' || !KID.test(header.kid)) throw new AdmissionTokenRejected('kid');
+  const key = keys.get(header.kid);
+  if (!key) throw new AdmissionTokenRejected('kid');
+  // 끝 시각이 지난 옛 키는 마지막 묶음에 남아 있어도 받지 않는다(지금 ≤ peaket_until × 1000까지 받는다)
+  const untilMs = admissionKeyUntilMs(keys, header.kid);
+  if (untilMs !== undefined && nowMs > untilMs) throw new AdmissionTokenRejected('kid');
+  return key;
+}
+
+function isSignedBy(key: KeyObject, signed: string, signature: Buffer): boolean {
+  try {
+    return verify('sha256', Buffer.from(signed, 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, signature);
+  } catch {
+    return false;
   }
-  if (!isKeyPart(c.jti) || !isKeyPart(c.sub) || !isKeyPart(c.sid) || !isKeyPart(c.event)) throw new AdmissionTokenRejected('claims');
-  if (typeof c.jny !== 'string' || !UUID_PATTERN.test(c.jny)) throw new AdmissionTokenRejected('claims');
-  if (c.prio !== undefined && !isKeyPart(c.prio)) throw new AdmissionTokenRejected('claims');
+}
+
+/** 서명을 확인한 본문의 클레임 모양을 보고 옮긴다. 하나라도 틀리면 undefined */
+function admissionClaimsOf(c: Record<string, unknown>): AdmissionClaims | undefined {
+  const { iat, exp } = c;
+  if (typeof iat !== 'number' || typeof exp !== 'number' || !Number.isInteger(iat) || !Number.isInteger(exp)) return undefined;
+  if (iat < 0 || exp <= iat || !Number.isSafeInteger(exp * 1000)) return undefined;
+  if (!isKeyPart(c.jti) || !isKeyPart(c.sub) || !isKeyPart(c.sid) || !isKeyPart(c.event)) return undefined;
+  if (typeof c.jny !== 'string' || !UUID_PATTERN.test(c.jny)) return undefined;
+  if (c.prio !== undefined && !isKeyPart(c.prio)) return undefined;
   const lists = admissionListsOfClaim(c.lst);
-  if (!lists) throw new AdmissionTokenRejected('claims');
-  if (o.nowMs >= exp * 1000) throw new AdmissionTokenRejected('expired');
-  if (iat * 1000 > o.nowMs + IAT_SKEW_MS) throw new AdmissionTokenRejected('not_yet');
+  if (!lists) return undefined;
   return {
     jti: c.jti,
     accountId: c.sub,

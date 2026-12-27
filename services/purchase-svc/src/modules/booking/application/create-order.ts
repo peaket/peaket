@@ -3,7 +3,7 @@
 // 이 층은 어댑터를 가져오지 않는다(포트로만 쓴다, architecture §3.1). 결과는 던지지 않고 이름 붙은 값으로 돌려주고, 받는 층이 HTTP로 바꾼다.
 import { type Clock, type Deadline, uuidv7 } from '@peaket/platform';
 import { formatBookingNo, kstDayOf } from '../domain/booking-number.js';
-import { buyerNameOk, buyerOf, buyerWithAccountPhone, consentVerdict, type OrderBuyer, type OrderBuyerInput, type OrderConsents, priceSeats, priceSeatsAt } from '../domain/order-request.js';
+import { buyerNameOk, buyerOf, buyerWithAccountPhone, consentVerdict, type OrderBuyer, type OrderBuyerInput, type OrderConsents, type OrderPricing, priceSeats, priceSeatsAt } from '../domain/order-request.js';
 import {
   type AccountContacts,
   type BookingNumbers,
@@ -12,6 +12,7 @@ import {
   type ContactRefs,
   type IdentityRecheck,
   type NewOrder,
+  type OrderHoldCheck,
   type OrderHoldMarks,
   type OrderHolds,
   type OrderLog,
@@ -24,6 +25,7 @@ import {
   type OrderWrites,
   type PriorityGrants,
   type PrioritySeatSales,
+  type SaleConfig,
   type SaleConfigs,
 } from '../domain/ports.js';
 import { judgeRecheck, type RecheckFailure, type RecheckToken } from '../domain/recheck.js';
@@ -143,6 +145,15 @@ export type CreateOrderResult =
   | { readonly status: 201; readonly order: OrderView; readonly replayed: boolean }
   | { readonly status: 'REJECTED'; readonly reason: CreateOrderRejection; readonly orderId?: string };
 
+type Rejected = Extract<CreateOrderResult, { status: 'REJECTED' }>;
+type PriorityGrant = NonNullable<Awaited<ReturnType<PriorityGrants['find']>>>;
+
+/** 확인을 마친 홀드. priority는 우선 구매 입장일 때만 있다 */
+interface ConfirmedHold {
+  readonly hold: Extract<OrderHoldCheck, { status: 'OK' }>;
+  readonly priority: { readonly grantId: string; readonly grant: PriorityGrant } | undefined;
+}
+
 /**
  * 주문 생성. 검사 차례(payment §2, 앞이 걸리면 뒤는 부르지 않는다):
  * 1. sessions.get(purchaseSessionId): 없음 → SESSION_NOT_FOUND
@@ -176,17 +187,9 @@ export class CreateOrder {
   async execute(c: CreateOrderCommand): Promise<CreateOrderResult> {
     const d = this.deps;
 
-    // 1. 구매 세션(없거나 끝났으면 401). 세션의 계정이 요청 계정과 다르면 없는 것과 같게 본다(플랫폼 가드가 이미 막지만 한 번 더 본다)
-    //    좌석 Redis를 부르기 전 남은 시간이 5ms [가정] 미만이면 부르지 않는다(504, 리뷰 고침 L4. 3·7도 같다)
-    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
-    let session: OrderSessionView | undefined;
-    try {
-      session = await d.sessions.get(c.purchaseSessionId);
-    } catch (e) {
-      if (e instanceof OrderSeatStoreUnavailable) return rejected('SEAT_STORE_UNAVAILABLE');
-      throw e;
-    }
-    if (!session || session.accountId !== c.accountId) return rejected('SESSION_NOT_FOUND');
+    // 1. 구매 세션(401)
+    const session = await this.#sessionOf(c);
+    if ('reason' in session) return session;
 
     // 2. 커밋된 멱등 기록(같은 키·같은 지문이면 처음 201 그대로, 홀드·동의 등을 다시 보지 않는다)
     const committed = await d.writes.findCommitted(c.idem);
@@ -196,56 +199,12 @@ export class CreateOrder {
     }
     if (committed.status === 'MISMATCH') return rejected('IDEM_REUSED');
 
-    // 3. 판매 설정과 홀드 확인. 판매 종료 뒤에는 판매 종료 전에 잡은 홀드만 받고 그 밖은 모두 410(있는지 새지 않게 같은 답).
-    //    우선 구매 입장(입장 토큰 prio)은 판매 종료 뒤에도 그 권리의 PRIORITY 홀드 하나를 주문한다(GAT-135, ADR-0171).
+    // 3. 판매 설정과 홀드 확인
     const sale = await d.saleConfigs.get(session.eventId);
     if (!sale) return rejected('SEAT_STORE_UNAVAILABLE');
-    const priorityGrantId = session.priorityGrantId;
-    let priorityGrant: Awaited<ReturnType<PriorityGrants['find']>>;
-    if (priorityGrantId !== undefined) {
-      if (!d.priorityGrants) return rejected('PRIORITY_GRANT_INVALID');
-      priorityGrant = await d.priorityGrants.find(priorityGrantId);
-      // 없음·남의 것·다른 회차·이미 쓴 것·기한 지남·진행 중 주문 있음은 모두 같은 409다(어느 것인지 새지 않는다)
-      if (
-        !priorityGrant ||
-        priorityGrant.eventId !== session.eventId ||
-        priorityGrant.accountId !== c.accountId ||
-        priorityGrant.status !== 'OFFERED' ||
-        d.clock.now() >= priorityGrant.expiresAtMs ||
-        priorityGrant.activeOrderId !== undefined ||
-        c.body.holdId !== priorityGrantId
-      ) {
-        return rejected('PRIORITY_GRANT_INVALID');
-      }
-      // 그 좌석이 이미 팔렸거나 결제 중이면 권리를 쓰지 못한다. 보류를 풀고 회수한다(팔린 좌석을 덮지 않게)
-      if (d.prioritySeatSales) {
-        const sold = await d.prioritySeatSales.active(session.eventId, [priorityGrant!.seatId]);
-        if (sold.has(priorityGrant!.seatId)) {
-          await d.priorityWithdraw?.(priorityGrantId).catch(() => undefined);
-          return rejected('PRIORITY_GRANT_INVALID');
-        }
-      }
-    }
-    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
-    const hold = await d.holds.check(
-      {
-        eventId: session.eventId,
-        purchaseSessionId: c.purchaseSessionId,
-        accountId: c.accountId,
-        holdId: c.body.holdId,
-        ...(priorityGrantId !== undefined ? { priorityGrantId, prioritySeatId: priorityGrant!.seatId } : {}),
-      },
-      seatCallOf(c.deadline),
-    );
-    if (hold.status === 'STORE_UNAVAILABLE') return rejected('SEAT_STORE_UNAVAILABLE');
-    if (priorityGrantId !== undefined) {
-      if (hold.status !== 'OK' || hold.kind !== 'PRIORITY' || hold.priorityGrantId !== priorityGrantId) return rejected('PRIORITY_GRANT_INVALID');
-      // prio 토큰은 그 권리의 좌석 하나만 주문한다(S-T37 ⑥). 다른 좌석이면 409 priority-seat-only
-      if (hold.seats.length !== 1 || hold.seats[0]!.seatId !== priorityGrant!.seatId) return rejected('PRIORITY_SEAT_ONLY');
-    } else {
-      if (d.clock.now() >= sale.saleEndsAtMs && (hold.status !== 'OK' || hold.heldAtMs >= sale.saleEndsAtMs)) return rejected('SALE_ENDED');
-      if (hold.status !== 'OK') return rejected('HOLD_NOT_FOUND');
-    }
+    const confirmed = await this.#confirmHold(c, session, sale.saleEndsAtMs);
+    if ('reason' in confirmed) return confirmed;
+    const { priority } = confirmed;
 
     // 4. 동의(422), 5. 예매자(400)
     const consent = consentVerdict(c.body.consents, d.consentVersion);
@@ -254,78 +213,28 @@ export class CreateOrder {
     const bodyBuyer = d.accountContacts ? undefined : buyerOf(c.body.buyer);
     if (d.accountContacts ? !buyerNameOk(c.body.buyer) : !bodyBuyer) return rejected('BUYER_INVALID');
 
-    // 6. 본인확인 재확인. 답이 없어 토큰 판정으로 갔으면(통과든 거부든) 지표·보안 로그를 한 번씩 남긴다(ADR-0055)
-    const answer = await d.identity.check({ accountId: c.accountId, sessionId: c.loginSessionId, deadlineMs: budgetOf(c.deadline, IDENTITY_RECHECK_DEADLINE_MS) });
-    const verdict = judgeRecheck(answer, c.token);
-    const fallbackReason = verdict.kind === 'PASS_FALLBACK' ? verdict.reason : verdict.kind === 'DENY' ? verdict.fallbackReason : undefined;
-    if (fallbackReason !== undefined) {
-      d.signals.identityFallback?.(fallbackReason);
-      d.log.identityFallback({ accountId: c.accountId, reason: fallbackReason, passed: verdict.kind === 'PASS_FALLBACK', idempotencyKey: c.idem.key });
-    }
-    if (verdict.kind === 'DENY') return rejected('IDENTITY_DENIED');
-    // 탈퇴를 미루는 중인 계정: 403 대신 409이고 주문 행·멱등 기록을 만들지 않는다. 홀드는 풀지 않는다(홀드 만료가 돌려준다, payment §2 '탈퇴 미룸 409')
-    if (verdict.kind === 'WITHDRAWAL_PENDING') return rejected('WITHDRAWAL_PENDING');
-    if (verdict.kind === 'MISCONFIGURED') {
-      d.log.configError({ what: 'identity_misconfigured', reason: verdict.reason });
-      return rejected('IDENTITY_MISCONFIGURED');
-    }
+    // 6. 본인확인 재확인, 6의2. 예매자 번호
+    const identity = await this.#recheckIdentity(c);
+    if ('reason' in identity) return identity;
+    const buyer = await this.#buyerFor(c, bodyBuyer);
+    if ('reason' in buyer) return buyer;
 
-    // 6의2. 예매자 번호는 계정에 등록한 휴대폰 번호다(ADR-0503). 화면이 보낸 번호는 쓰지 않는다
-    let buyer: OrderBuyer;
-    if (d.accountContacts) {
-      const contact = await d.accountContacts.phoneOf(c.accountId, budgetOf(c.deadline, ACCOUNT_PHONE_DEADLINE_MS));
-      if (contact.status !== 'OK') return rejected(contact.status === 'UNAVAILABLE' ? 'CONTACT_UNAVAILABLE' : 'CONTACT_REQUIRED');
-      const filled = buyerWithAccountPhone(c.body.buyer, contact.phone);
-      if (filled === 'NAME_INVALID') return rejected('BUYER_INVALID');
-      if (filled === 'PHONE_INVALID') return rejected('CONTACT_REQUIRED');
-      buyer = filled;
-    } else {
-      buyer = bodyBuyer!;
-    }
-
-    // 7. 예매 제한 사본(ACTIVE이고 끝 시각 전이면 403). 망가진 사본(Error)은 제한 없음으로 숨기지 않고 그대로 던진다
-    let restriction: BookingRestriction | undefined;
-    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
-    try {
-      restriction = await d.restrictions.read(c.accountId);
-    } catch (e) {
-      if (e instanceof OrderSeatStoreUnavailable) return rejected('SEAT_STORE_UNAVAILABLE');
-      throw e;
-    }
-    if (restriction?.st === 'ACTIVE' && (restriction.untilMs === undefined || d.clock.now() < restriction.untilMs)) {
-      // 같은 처리에서 그 구매 세션의 홀드를 푼다(payment §2 '예매 제한 확인', P-T49 ①). 던지지 않고, 실패한 홀드는 만료로 풀린다
-      await d.holdMarks?.releaseSession({ eventId: session.eventId, accountId: c.accountId, sessionId: c.purchaseSessionId });
-      return rejected('BOOKING_RESTRICTED');
-    }
+    // 7. 예매 제한
+    const restricted = await this.#enforceRestriction(c, session.eventId);
+    if (restricted) return restricted;
 
     // 8. 금액(홀드 좌석의 등급 가격 합. 클라이언트 값은 쓰지 않는다). 우선 구매는 권리의 원래 가격이다(GAT-135)
-    const pricing = priorityGrantId !== undefined ? priceSeatsAt(hold.seats, priorityGrant!.price) : priceSeats(hold.seats, sale.tierPrices);
-    if (pricing.status === 'PRICE_MISSING') {
-      d.log.configError({ what: 'tier_price_missing', eventId: session.eventId, tierId: pricing.tierId });
-      return rejected('PRICE_MISSING');
-    }
-    if (pricing.status === 'AMOUNT_OUT_OF_RANGE') {
-      // 합이 주문 금액 칸을 넘는 가격 표도 같은 설정 오류 길이다(저장소의 RangeError 500 전에 로그를 남긴다)
-      d.log.configError({ what: 'amount_out_of_range', eventId: session.eventId });
-      return rejected('PRICE_MISSING');
-    }
+    const pricing = this.#pricingOf(session.eventId, sale, confirmed);
+    if ('reason' in pricing) return pricing;
 
     // 9. 조사용 연락처 가명(E.164 번호로 한 번. 받지 못하면 비우고 refMissing 참).
     //    같은 identity-svc의 재확인이 방금 답하지 않았으면(차단기 열림·데드라인·연결 불가) 부르지 않는다(기다림만 늘고 받을 가능성이 낮다)
-    const identityDown = answer.status === 'FAILED' && SKIP_CONTACT_REF_AFTER.has(answer.reason);
-    const contactRef = identityDown ? undefined : await this.#contactRefOf(buyer.phoneE164, budgetOf(c.deadline, CONTACT_REF_DEADLINE_MS));
+    const contactRef = identity.down ? undefined : await this.#contactRefOf(buyer.phoneE164, budgetOf(c.deadline, CONTACT_REF_DEADLINE_MS));
 
-    // 9의2. 예매번호 일련번호(ADR-0388). 하루 99,999건을 넘으면 주문을 닫고 SEV2를 올린다
-    let bookingNo: string | undefined;
-    if (d.bookingNumbers) {
-      const nowMs = d.clock.now();
-      const allocation = await d.bookingNumbers.next(nowMs);
-      if ('exhausted' in allocation) {
-        d.signals.bookingNumberExhausted?.();
-        return rejected('BOOKING_NUMBER_EXHAUSTED');
-      }
-      bookingNo = formatBookingNo(kstDayOf(nowMs), allocation.seq);
-    }
+    // 9의2. 예매번호
+    const booking = await this.#nextBookingNo();
+    if ('reason' in booking) return booking;
+    const { bookingNo } = booking;
 
     // 10. 한 트랜잭션(멱등 기록 잡기 → 주문 만들기). ProblemError(409·422)·DB 오류는 그대로 던진다
     const order: NewOrder = {
@@ -350,33 +259,13 @@ export class CreateOrder {
       },
       holdId: c.body.holdId,
       purchaseSessionId: c.purchaseSessionId,
-      ...(priorityGrantId !== undefined ? { priorityGrantId } : {}),
+      ...(priority ? { priorityGrantId: priority.grantId } : {}),
     };
     // 남은 시간이 DB 문장 상한보다 짧으면 트랜잭션의 문장 시간 초과로 넘긴다(리뷰 고침 L4)
     const outcome = await d.writes.create(c.idem, order, transactionCallOf(c.deadline));
-    if (outcome.status === 'HOLD_ALREADY_ORDERED') {
-      // 같은 계정·같은 구매 세션의 주문이면 그 ID를 함께 준다(응답을 잃은 화면이 이어 간다, ADR-0255)
-      // 조회는 시간 제한 안에서 한 번이다. 실패하면 칸 없이 답한다(409는 그대로, L11)
-      const orderId = await Promise.race([
-        (d.writes.findOwnOrderId?.({ holdId: c.body.holdId, accountId: c.accountId, purchaseSessionId: c.purchaseSessionId }) ?? Promise.resolve(undefined)).catch(() => undefined),
-        new Promise<undefined>((resolve) => {
-          const t = setTimeout(() => resolve(undefined), OWN_ORDER_LOOKUP_MS);
-          (t as { unref?: () => void }).unref?.();
-        }),
-      ]);
-      return { status: 'REJECTED', reason: 'HOLD_ALREADY_ORDERED', ...(orderId ? { orderId } : {}) };
-    }
+    if (outcome.status === 'HOLD_ALREADY_ORDERED') return this.#holdAlreadyOrdered(c);
 
-    // 주문 뒤 표시(결제 정지 때 멈출 대상, seat-hold §5 '주문 표시'). 실패해도 201은 그대로다.
-    // 우선 구매 보류는 구매 세션이 없어 sessionId ''·권리 만료를 maxStay로 넘긴다(GAT-135)
-    if (outcome.status === 'CREATED' && d.holdMarks) {
-      const mark =
-        priorityGrantId !== undefined
-          ? () => d.holdMarks!.markOrdered({ eventId: session.eventId, accountId: c.accountId, sessionId: '', holdId: priorityGrantId, seatIds: hold.seats.map((s) => s.seatId), maxStayMs: priorityGrant!.expiresAtMs, ...(c.deadline ? { deadline: c.deadline } : {}) })
-          : () => d.holdMarks!.markOrdered({ eventId: session.eventId, accountId: c.accountId, sessionId: c.purchaseSessionId, holdId: c.body.holdId, seatIds: hold.seats.map((s) => s.seatId), ...(c.deadline ? { deadline: c.deadline } : {}) });
-      // 일시 실패면 한 번 더 한다. 그래도 실패하면 결제 시도 시작이 다시 표시한다(L4)
-      if (!(await mark()) && !(await mark())) d.signals.holdMarkFailed?.();
-    }
+    if (outcome.status === 'CREATED') await this.#markHoldOrdered(c, session.eventId, confirmed);
 
     // 11. 커밋 뒤 Paying 표시(실패해도 응답을 바꾸지 않는다), 12. 201
     await this.#markPaying(c.purchaseSessionId, outcome.order.orderId, c.deadline);
@@ -386,6 +275,198 @@ export class CreateOrder {
         ? ({ ...outcome.order, bookingNo, bookingNumber: bookingNo } as typeof outcome.order & { bookingNo: string; bookingNumber: string })
         : outcome.order;
     return { status: 201, order: view, replayed: outcome.status === 'REPLAYED' };
+  }
+
+  /**
+   * 1. 구매 세션(없거나 끝났으면 401). 세션의 계정이 요청 계정과 다르면 없는 것과 같게 본다(플랫폼 가드가 이미 막지만 한 번 더 본다).
+   * 좌석 Redis를 부르기 전 남은 시간이 5ms [가정] 미만이면 부르지 않는다(504, 리뷰 고침 L4. 3·7도 같다)
+   */
+  async #sessionOf(c: CreateOrderCommand): Promise<OrderSessionView | Rejected> {
+    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
+    let session: OrderSessionView | undefined;
+    try {
+      session = await this.deps.sessions.get(c.purchaseSessionId);
+    } catch (e) {
+      if (e instanceof OrderSeatStoreUnavailable) return rejected('SEAT_STORE_UNAVAILABLE');
+      throw e;
+    }
+    if (!session || session.accountId !== c.accountId) return rejected('SESSION_NOT_FOUND');
+    return session;
+  }
+
+  /**
+   * 3. 홀드 확인. 판매 종료 뒤에는 판매 종료 전에 잡은 홀드만 받고 그 밖은 모두 410(있는지 새지 않게 같은 답).
+   * 우선 구매 입장(입장 토큰 prio)은 판매 종료 뒤에도 그 권리의 PRIORITY 홀드 하나를 주문한다(GAT-135, ADR-0171).
+   */
+  async #confirmHold(c: CreateOrderCommand, session: OrderSessionView, saleEndsAtMs: number): Promise<ConfirmedHold | Rejected> {
+    const d = this.deps;
+    let priority: ConfirmedHold['priority'];
+    if (session.priorityGrantId !== undefined) {
+      const usable = await this.#enforcePriorityGrant(c, session.eventId, session.priorityGrantId);
+      if ('reason' in usable) return usable;
+      priority = { grantId: session.priorityGrantId, grant: usable };
+    }
+    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
+    const hold = await d.holds.check(
+      {
+        eventId: session.eventId,
+        purchaseSessionId: c.purchaseSessionId,
+        accountId: c.accountId,
+        holdId: c.body.holdId,
+        ...(priority ? { priorityGrantId: priority.grantId, prioritySeatId: priority.grant.seatId } : {}),
+      },
+      seatCallOf(c.deadline),
+    );
+    if (hold.status === 'STORE_UNAVAILABLE') return rejected('SEAT_STORE_UNAVAILABLE');
+    if (priority) {
+      if (hold.status !== 'OK' || hold.kind !== 'PRIORITY' || hold.priorityGrantId !== priority.grantId) return rejected('PRIORITY_GRANT_INVALID');
+      // prio 토큰은 그 권리의 좌석 하나만 주문한다(S-T37 ⑥). 다른 좌석이면 409 priority-seat-only
+      if (hold.seats.length !== 1 || hold.seats[0]!.seatId !== priority.grant.seatId) return rejected('PRIORITY_SEAT_ONLY');
+    } else {
+      if (d.clock.now() >= saleEndsAtMs && (hold.status !== 'OK' || hold.heldAtMs >= saleEndsAtMs)) return rejected('SALE_ENDED');
+      if (hold.status !== 'OK') return rejected('HOLD_NOT_FOUND');
+    }
+    return { hold, priority };
+  }
+
+  /** 8. 주문 금액과 항목. 가격 표가 틀렸으면 설정 오류 로그를 남기고 거절한다 */
+  #pricingOf(eventId: string, sale: SaleConfig, { hold, priority }: ConfirmedHold): Extract<OrderPricing, { status: 'OK' }> | Rejected {
+    const pricing = priority ? priceSeatsAt(hold.seats, priority.grant.price) : priceSeats(hold.seats, sale.tierPrices);
+    if (pricing.status === 'PRICE_MISSING') {
+      this.deps.log.configError({ what: 'tier_price_missing', eventId, tierId: pricing.tierId });
+      return rejected('PRICE_MISSING');
+    }
+    if (pricing.status === 'AMOUNT_OUT_OF_RANGE') {
+      // 합이 주문 금액 칸을 넘는 가격 표도 같은 설정 오류 길이다(저장소의 RangeError 500 전에 로그를 남긴다)
+      this.deps.log.configError({ what: 'amount_out_of_range', eventId });
+      return rejected('PRICE_MISSING');
+    }
+    return pricing;
+  }
+
+  /** 우선 구매 권리를 지금 쓸 수 있는지(GAT-135). 그 좌석이 이미 팔렸으면 거절하면서 권리를 회수한다 */
+  async #enforcePriorityGrant(c: CreateOrderCommand, eventId: string, grantId: string): Promise<PriorityGrant | Rejected> {
+    const d = this.deps;
+    if (!d.priorityGrants) return rejected('PRIORITY_GRANT_INVALID');
+    const grant = await d.priorityGrants.find(grantId);
+    // 없음·남의 것·다른 회차·이미 쓴 것·기한 지남·진행 중 주문 있음은 모두 같은 409다(어느 것인지 새지 않는다)
+    if (
+      !grant ||
+      grant.eventId !== eventId ||
+      grant.accountId !== c.accountId ||
+      grant.status !== 'OFFERED' ||
+      d.clock.now() >= grant.expiresAtMs ||
+      grant.activeOrderId !== undefined ||
+      c.body.holdId !== grantId
+    ) {
+      return rejected('PRIORITY_GRANT_INVALID');
+    }
+    // 그 좌석이 이미 팔렸거나 결제 중이면 권리를 쓰지 못한다. 보류를 풀고 회수한다(팔린 좌석을 덮지 않게)
+    if (d.prioritySeatSales) {
+      const sold = await d.prioritySeatSales.active(eventId, [grant.seatId]);
+      if (sold.has(grant.seatId)) {
+        await d.priorityWithdraw?.(grantId).catch(() => undefined);
+        return rejected('PRIORITY_GRANT_INVALID');
+      }
+    }
+    return grant;
+  }
+
+  /**
+   * 6. 본인확인 재확인. 답이 없어 토큰 판정으로 갔으면(통과든 거부든) 지표·보안 로그를 한 번씩 남긴다(ADR-0055).
+   * down: identity-svc가 지금 답하지 않아 가명 호출(9)을 건너뛸지
+   */
+  async #recheckIdentity(c: CreateOrderCommand): Promise<{ readonly down: boolean } | Rejected> {
+    const d = this.deps;
+    const answer = await d.identity.check({ accountId: c.accountId, sessionId: c.loginSessionId, deadlineMs: budgetOf(c.deadline, IDENTITY_RECHECK_DEADLINE_MS) });
+    const verdict = judgeRecheck(answer, c.token);
+    const fallbackReason = verdict.kind === 'PASS_FALLBACK' ? verdict.reason : verdict.kind === 'DENY' ? verdict.fallbackReason : undefined;
+    if (fallbackReason !== undefined) {
+      d.signals.identityFallback?.(fallbackReason);
+      d.log.identityFallback({ accountId: c.accountId, reason: fallbackReason, passed: verdict.kind === 'PASS_FALLBACK', idempotencyKey: c.idem.key });
+    }
+    if (verdict.kind === 'DENY') return rejected('IDENTITY_DENIED');
+    // 탈퇴를 미루는 중인 계정: 403 대신 409이고 주문 행·멱등 기록을 만들지 않는다. 홀드는 풀지 않는다(홀드 만료가 돌려준다, payment §2 '탈퇴 미룸 409')
+    if (verdict.kind === 'WITHDRAWAL_PENDING') return rejected('WITHDRAWAL_PENDING');
+    if (verdict.kind === 'MISCONFIGURED') {
+      d.log.configError({ what: 'identity_misconfigured', reason: verdict.reason });
+      return rejected('IDENTITY_MISCONFIGURED');
+    }
+    return { down: answer.status === 'FAILED' && SKIP_CONTACT_REF_AFTER.has(answer.reason) };
+  }
+
+  /** 6의2. 예매자 번호는 계정에 등록한 휴대폰 번호다(ADR-0503). 화면이 보낸 번호는 쓰지 않는다. 그 포트가 없는 조립은 본문 예매자 그대로 */
+  async #buyerFor(c: CreateOrderCommand, bodyBuyer: OrderBuyer | undefined): Promise<OrderBuyer | Rejected> {
+    const { accountContacts } = this.deps;
+    if (!accountContacts) return bodyBuyer!;
+    const contact = await accountContacts.phoneOf(c.accountId, budgetOf(c.deadline, ACCOUNT_PHONE_DEADLINE_MS));
+    if (contact.status !== 'OK') return rejected(contact.status === 'UNAVAILABLE' ? 'CONTACT_UNAVAILABLE' : 'CONTACT_REQUIRED');
+    const filled = buyerWithAccountPhone(c.body.buyer, contact.phone);
+    if (filled === 'NAME_INVALID') return rejected('BUYER_INVALID');
+    if (filled === 'PHONE_INVALID') return rejected('CONTACT_REQUIRED');
+    return filled;
+  }
+
+  /** 7. 예매 제한 사본(ACTIVE이고 끝 시각 전이면 403, 이때 그 구매 세션의 홀드를 푼다). 망가진 사본(Error)은 제한 없음으로 숨기지 않고 그대로 던진다 */
+  async #enforceRestriction(c: CreateOrderCommand, eventId: string): Promise<Rejected | undefined> {
+    const d = this.deps;
+    let restriction: BookingRestriction | undefined;
+    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
+    try {
+      restriction = await d.restrictions.read(c.accountId);
+    } catch (e) {
+      if (e instanceof OrderSeatStoreUnavailable) return rejected('SEAT_STORE_UNAVAILABLE');
+      throw e;
+    }
+    if (restriction?.st === 'ACTIVE' && (restriction.untilMs === undefined || d.clock.now() < restriction.untilMs)) {
+      // 같은 처리에서 그 구매 세션의 홀드를 푼다(payment §2 '예매 제한 확인', P-T49 ①). 던지지 않고, 실패한 홀드는 만료로 풀린다
+      await d.holdMarks?.releaseSession({ eventId, accountId: c.accountId, sessionId: c.purchaseSessionId });
+      return rejected('BOOKING_RESTRICTED');
+    }
+    return undefined;
+  }
+
+  /** 9의2. 예매번호 일련번호(ADR-0388). 하루 99,999건을 넘으면 주문을 닫고 SEV2를 올린다 */
+  async #nextBookingNo(): Promise<{ readonly bookingNo?: string } | Rejected> {
+    const d = this.deps;
+    if (!d.bookingNumbers) return {};
+    const nowMs = d.clock.now();
+    const allocation = await d.bookingNumbers.next(nowMs);
+    if ('exhausted' in allocation) {
+      d.signals.bookingNumberExhausted?.();
+      return rejected('BOOKING_NUMBER_EXHAUSTED');
+    }
+    return { bookingNo: formatBookingNo(kstDayOf(nowMs), allocation.seq) };
+  }
+
+  /**
+   * 같은 홀드의 주문이 이미 있다(409). 같은 계정·같은 구매 세션의 주문이면 그 ID를 함께 준다(응답을 잃은 화면이 이어 간다, ADR-0255).
+   * 조회는 시간 제한 안에서 한 번이다. 실패하면 칸 없이 답한다(409는 그대로, L11)
+   */
+  async #holdAlreadyOrdered(c: CreateOrderCommand): Promise<Rejected> {
+    const d = this.deps;
+    const orderId = await Promise.race([
+      (d.writes.findOwnOrderId?.({ holdId: c.body.holdId, accountId: c.accountId, purchaseSessionId: c.purchaseSessionId }) ?? Promise.resolve(undefined)).catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        const t = setTimeout(() => resolve(undefined), OWN_ORDER_LOOKUP_MS);
+        (t as { unref?: () => void }).unref?.();
+      }),
+    ]);
+    return { status: 'REJECTED', reason: 'HOLD_ALREADY_ORDERED', ...(orderId ? { orderId } : {}) };
+  }
+
+  /**
+   * 주문 뒤 표시(결제 정지 때 멈출 대상, seat-hold §5 '주문 표시'). 실패해도 201은 그대로다.
+   * 우선 구매 보류는 구매 세션이 없어 sessionId ''·권리 만료를 maxStay로 넘긴다(GAT-135)
+   */
+  async #markHoldOrdered(c: CreateOrderCommand, eventId: string, { hold, priority }: ConfirmedHold): Promise<void> {
+    const d = this.deps;
+    if (!d.holdMarks) return;
+    const mark = priority
+      ? () => d.holdMarks!.markOrdered({ eventId, accountId: c.accountId, sessionId: '', holdId: priority.grantId, seatIds: hold.seats.map((s) => s.seatId), maxStayMs: priority.grant.expiresAtMs, ...(c.deadline ? { deadline: c.deadline } : {}) })
+      : () => d.holdMarks!.markOrdered({ eventId, accountId: c.accountId, sessionId: c.purchaseSessionId, holdId: c.body.holdId, seatIds: hold.seats.map((s) => s.seatId), ...(c.deadline ? { deadline: c.deadline } : {}) });
+    // 일시 실패면 한 번 더 한다. 그래도 실패하면 결제 시도 시작이 다시 표시한다(L4)
+    if (!(await mark()) && !(await mark())) d.signals.holdMarkFailed?.();
   }
 
   /**
@@ -419,7 +500,7 @@ export class CreateOrder {
   }
 }
 
-const rejected = (reason: CreateOrderRejection): CreateOrderResult => ({ status: 'REJECTED', reason });
+const rejected = (reason: CreateOrderRejection): Rejected => ({ status: 'REJECTED', reason });
 
 /** 재확인이 이 까닭으로 답하지 않았으면 가명 호출을 건너뛴다(같은 identity-svc가 지금 답하지 않는다, 리뷰 고침 M4 2026-11-05) */
 const SKIP_CONTACT_REF_AFTER: ReadonlySet<RecheckFailure> = new Set<RecheckFailure>(['circuit_open', 'deadline', 'unavailable']);

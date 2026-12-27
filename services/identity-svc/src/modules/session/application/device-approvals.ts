@@ -2,7 +2,7 @@
 // 배정은 그 기기의 배정 파트너 회차의 것만 보인다. 파트너가 다르면 other-partner-device, 유효 시간 밖이면 outside-staff-hours다.
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
-import { normalizeUserCode, type ApprovedScannerSession } from '../domain/device-approval.js';
+import { normalizeUserCode, type ApprovedScannerSession, type DeviceAuthorizationRecord } from '../domain/device-approval.js';
 import { DEVICE_APPROVAL_LIMITS, DEVICE_AUTHORIZATIONS, type DeviceApprovalLimits, type DeviceAuthorizationStore } from '../domain/ports.js';
 import { STAFF_ASSIGNMENT_STORE, ScannerSessionConflict, StaffAccountInactive, type StaffAssignmentRecord, type StaffAssignmentStore, type StaffRole } from '../domain/staff.js';
 import { defaultScannerSessionId, NEW_SCANNER_SESSION_ID, type NewScannerSessionId } from './start-device-authorization.js';
@@ -56,6 +56,18 @@ const viewOf = (a: StaffAssignmentRecord): DeviceApprovalAssignmentView => ({
 
 const inWindow = (a: StaffAssignmentRecord, now: number): boolean => a.validFromMs <= now && a.validUntilMs >= now;
 
+/** 승인에 쓸 배정: 고른 것이 있으면 그것, 없으면 하나뿐일 때만 그 하나 */
+function chooseAssignment(active: readonly StaffAssignmentRecord[], assignmentId: string | undefined): StaffAssignmentRecord {
+  if (assignmentId !== undefined) {
+    const picked = active.find((a) => a.assignmentId === assignmentId);
+    if (!picked) throw new DeviceApprovalError('ASSIGNMENT_NOT_ALLOWED');
+    return picked;
+  }
+  const only = active.length === 1 ? active[0] : undefined;
+  if (!only) throw new DeviceApprovalError('ASSIGNMENT_REQUIRED');
+  return only;
+}
+
 @Injectable()
 export class DeviceApprovals {
   constructor(
@@ -69,19 +81,8 @@ export class DeviceApprovals {
   /** 승인 화면에 보일 기기 이름·확인 코드·이 기기 파트너 회차의 내 배정. 하나도 없으면 403이다 */
   async lookup(i: { userCode: unknown; accountId: string }): Promise<DeviceApprovalView> {
     const now = this.clock.now();
-    const allowed = await this.limits.allowApproval(i.accountId, now);
-    if (!allowed.allowed) throw new DeviceApprovalError('RATE_LIMITED', allowed.retryAfterMs);
-    const code = normalizeUserCode(i.userCode);
-    if (!code) throw new DeviceApprovalError('NOT_FOUND');
-    const auth = await this.store.findByUserCode(code);
-    if (!auth) throw new DeviceApprovalError('NOT_FOUND');
-
-    const assigned = await this.assignments.listAssignedByAccount({ accountId: i.accountId, nowMs: now });
-    const byPartner = assigned.filter((a) => a.promoterId !== undefined && a.promoterId === auth.promoterId);
-    if (assigned.length === 0) throw new DeviceApprovalError('STAFF_ASSIGNMENT_MISSING');
-    if (byPartner.length === 0) throw new DeviceApprovalError('OTHER_PARTNER_DEVICE');
-    const active = byPartner.filter((a) => inWindow(a, now));
-    if (active.length === 0) throw new DeviceApprovalError('OUTSIDE_STAFF_HOURS');
+    const auth = await this.#authorizationOf(i, now);
+    const active = await this.#activeAssignments(i.accountId, auth, now);
     return {
       deviceName: auth.deviceName,
       userCode: auth.userCode,
@@ -100,12 +101,7 @@ export class DeviceApprovals {
     proxy?: boolean;
   }): Promise<void> {
     const now = this.clock.now();
-    const allowed = await this.limits.allowApproval(i.accountId, now);
-    if (!allowed.allowed) throw new DeviceApprovalError('RATE_LIMITED', allowed.retryAfterMs);
-    const code = normalizeUserCode(i.userCode);
-    if (!code) throw new DeviceApprovalError('NOT_FOUND');
-    const auth = await this.store.findByUserCode(code);
-    if (!auth) throw new DeviceApprovalError('NOT_FOUND');
+    const auth = await this.#authorizationOf(i, now);
     if (auth.status !== 'PENDING') throw new DeviceApprovalError('ALREADY_HANDLED');
 
     if (i.decision === 'DENY') {
@@ -115,23 +111,8 @@ export class DeviceApprovals {
       return;
     }
 
-    const assigned = await this.assignments.listAssignedByAccount({ accountId: i.accountId, nowMs: now });
-    const byPartner = assigned.filter((a) => a.promoterId !== undefined && a.promoterId === auth.promoterId);
-    if (assigned.length === 0) throw new DeviceApprovalError('STAFF_ASSIGNMENT_MISSING');
-    if (byPartner.length === 0) throw new DeviceApprovalError('OTHER_PARTNER_DEVICE');
-    const active = byPartner.filter((a) => inWindow(a, now));
-    if (active.length === 0) throw new DeviceApprovalError('OUTSIDE_STAFF_HOURS');
-
-    let chosen: StaffAssignmentRecord | undefined;
-    if (i.assignmentId !== undefined) {
-      chosen = active.find((a) => a.assignmentId === i.assignmentId);
-      if (!chosen) throw new DeviceApprovalError('ASSIGNMENT_NOT_ALLOWED');
-    } else if (active.length === 1) {
-      chosen = active[0];
-    } else {
-      throw new DeviceApprovalError('ASSIGNMENT_REQUIRED');
-    }
-    if (!chosen) throw new DeviceApprovalError('ASSIGNMENT_REQUIRED');
+    const active = await this.#activeAssignments(i.accountId, auth, now);
+    const chosen = chooseAssignment(active, i.assignmentId);
 
     const proxy = i.proxy === true;
     if (proxy && chosen.role !== 'gate_lead') throw new DeviceApprovalError('PROXY_NOT_ALLOWED');
@@ -147,17 +128,50 @@ export class DeviceApprovals {
       validFromMs: chosen.validFromMs,
       expiresAtMs: chosen.validUntilMs,
     };
+    await this.#createScannerSession(approved, auth, now);
+    const ok = await this.store.approve({ deviceCodeHash: auth.deviceCodeHash, approved, nowMs: now });
+    if (!ok) {
+      // 승인을 적지 못했다(다른 사람이 먼저 처리했거나 그사이 만료). 방금 만든 스캐너 세션을 되돌려
+      // 승인되지 않은 세션이 남지 않게 한다(되돌리기도 실패하면 오류가 그대로 올라간다).
+      await this.assignments.endScannerSession(approved.scannerSessionId, now);
+      throw new DeviceApprovalError('ALREADY_HANDLED');
+    }
+  }
+
+  /** 시도 한도를 세고 확인 코드로 요청을 찾는다(없거나 만료면 NOT_FOUND) */
+  async #authorizationOf(i: { userCode: unknown; accountId: string }, now: number): Promise<DeviceAuthorizationRecord> {
+    const allowed = await this.limits.allowApproval(i.accountId, now);
+    if (!allowed.allowed) throw new DeviceApprovalError('RATE_LIMITED', allowed.retryAfterMs);
+    const code = normalizeUserCode(i.userCode);
+    if (!code) throw new DeviceApprovalError('NOT_FOUND');
+    const auth = await this.store.findByUserCode(code);
+    if (!auth) throw new DeviceApprovalError('NOT_FOUND');
+    return auth;
+  }
+
+  /** 이 기기 파트너 회차의 지금 유효한 배정. 하나도 없으면 까닭에 맞는 오류를 던진다 */
+  async #activeAssignments(accountId: string, auth: DeviceAuthorizationRecord, now: number): Promise<StaffAssignmentRecord[]> {
+    const assigned = await this.assignments.listAssignedByAccount({ accountId, nowMs: now });
+    const byPartner = assigned.filter((a) => a.promoterId !== undefined && a.promoterId === auth.promoterId);
+    if (assigned.length === 0) throw new DeviceApprovalError('STAFF_ASSIGNMENT_MISSING');
+    if (byPartner.length === 0) throw new DeviceApprovalError('OTHER_PARTNER_DEVICE');
+    const active = byPartner.filter((a) => inWindow(a, now));
+    if (active.length === 0) throw new DeviceApprovalError('OUTSIDE_STAFF_HOURS');
+    return active;
+  }
+
+  async #createScannerSession(approved: ApprovedScannerSession, auth: DeviceAuthorizationRecord, now: number): Promise<void> {
     try {
       await this.assignments.createScannerSession({
         scannerSessionId: approved.scannerSessionId,
-        assignmentId: chosen.assignmentId,
+        assignmentId: approved.assignmentId,
         deviceId: auth.deviceId,
-        accountId: i.accountId,
-        approvedBySession: i.sessionId,
-        role,
-        proxy,
+        accountId: approved.accountId,
+        approvedBySession: approved.approvedBySession,
+        role: approved.role,
+        proxy: approved.proxy,
         approvedAtMs: now,
-        expiresAtMs: chosen.validUntilMs,
+        expiresAtMs: approved.expiresAtMs,
         // 승인 요청에 든 기기 원장 이름을 세션에 복사한다(휴대폰의 스캐너 세션 줄·내 배정, ADR-0362 결정 6)
         deviceName: auth.deviceName,
       });
@@ -165,13 +179,6 @@ export class DeviceApprovals {
       if (e instanceof StaffAccountInactive) throw new DeviceApprovalError('ACCOUNT_INACTIVE');
       if (e instanceof ScannerSessionConflict) throw new DeviceApprovalError('APPROVAL_CONFLICT');
       throw e;
-    }
-    const ok = await this.store.approve({ deviceCodeHash: auth.deviceCodeHash, approved, nowMs: now });
-    if (!ok) {
-      // 승인을 적지 못했다(다른 사람이 먼저 처리했거나 그사이 만료). 방금 만든 스캐너 세션을 되돌려
-      // 승인되지 않은 세션이 남지 않게 한다(되돌리기도 실패하면 오류가 그대로 올라간다).
-      await this.assignments.endScannerSession(approved.scannerSessionId, now);
-      throw new DeviceApprovalError('ALREADY_HANDLED');
     }
   }
 }

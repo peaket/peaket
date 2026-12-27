@@ -99,6 +99,9 @@ const ACTIVE_BATCH = 20;
 /** 멈춘 몫을 다시 알리는 간격 1시간 [가정](transfer-refund §5) */
 const PAUSE_REMINDER_MS = 3_600_000;
 
+/** 진행률에 붙이는 결제사별 호출 수의 창 5분 */
+const RECENT_CALLS_MS = 300_000;
+
 /** 끝난 요청(COMPLETED·REJECTED)은 진행률을 다시 쓰지 않는다 */
 const ended = (request: EventCancellationRequest): boolean => request.status === 'COMPLETED' || request.status === 'REJECTED';
 
@@ -107,6 +110,20 @@ interface HeldClaim {
   readonly token: string;
   untilMs: number;
 }
+
+/** 일괄 환불 실행 한 번이 들고 있는 것. 작업자들이 함께 쓰며 멈춤은 도는 중에 늘어난다 */
+interface RefundRun {
+  readonly request: EventCancellationRequest;
+  readonly byTicket: ReadonlyMap<string, EventRefundTarget>;
+  /** 실행을 시작한 시각(자동 정지 판정의 기준) */
+  readonly nowMs: number;
+  readonly all: readonly EventRefundItem[];
+  readonly paused: Map<RefundPgProvider, RefundPauseReason>;
+  /** 이 실행이 새로 판정한 자동 정지. 끝에서 저장하고 알린다 */
+  readonly newlyPaused: { readonly pg: RefundPgProvider; readonly reason: RefundPauseReason; readonly detail: Record<string, unknown> }[];
+}
+
+type CancelResult = Awaited<ReturnType<EventRefundServiceDeps['canceller']['cancel']>>;
 
 const statusAfterRun = (
   _request: EventCancellationRequest,
@@ -139,6 +156,16 @@ function groupByOrder(items: readonly EventRefundItem[]): Map<string, EventRefun
   return groups;
 }
 
+/** 이번 실행에서 결제사로 보낼 수 있는 항목(저장된 차례로 limit개까지) */
+function sendableItems(all: readonly EventRefundItem[], paused: ReadonlyMap<RefundPgProvider, RefundPauseReason>, nowMs: number, limit: number): EventRefundItem[] {
+  // 같은 주문의 앞 표가 재시도를 기다리면(결과 모름, 다음 시도 시각 전) 그 주문의 나머지 표는 이번 실행에 넣지 않는다(리뷰 B4).
+  // 넣지 않은 표는 부르지도 시도로 기록하지도 않아 자동 정지의 실패율·연속 실패·실패 금액에 들지 않는다
+  const waitingOrders = new Set(all.filter((i) => i.status === 'UNKNOWN' && i.nextAttemptAtMs !== undefined && i.nextAttemptAtMs > nowMs).map((i) => i.orderId));
+  const isDue = (i: EventRefundItem): boolean =>
+    (i.status === 'PENDING' || i.status === 'UNKNOWN') && i.appliedAtMs !== undefined && (i.nextAttemptAtMs === undefined || i.nextAttemptAtMs <= nowMs);
+  return all.filter((i) => isDue(i) && !paused.has(i.pg) && !waitingOrders.has(i.orderId)).slice(0, Math.max(0, limit));
+}
+
 /** 대상 표 한 장의 일괄 환불 항목. 보류 취소가 있으면 그 행 ID를, 아니면 요청·표로 정해진 취소 ID를 쓴다(BAT-420 GAT-110 E1) */
 function itemOf(requestId: string, t: EventRefundTarget, kind: EventRefundKind, nowMs: number): EventRefundItem {
   return {
@@ -152,6 +179,14 @@ function itemOf(requestId: string, t: EventRefundTarget, kind: EventRefundKind, 
     ...(kind === 'CANCEL' ? { appliedAtMs: nowMs } : {}),
     ...(kind === 'CANCEL' ? { nextAttemptAtMs: nowMs } : {}),
   };
+}
+
+/** 확정 요청의 ID 모양과 두 사람 규칙(판정자 ≠ 확정자). @throws EventRefundError */
+function assertStartInput(i: EventRefundStartInput): void {
+  if (!UUID.test(i.requestId)) throw new EventRefundError('INVALID', 'requestId가 UUID가 아닙니다');
+  if (!UUID.test(i.eventId)) throw new EventRefundError('INVALID', 'eventId가 UUID가 아닙니다');
+  if (i.ruledBy.length === 0 || i.confirmedBy.length === 0) throw new EventRefundError('INVALID', '판정자와 확정자가 필요합니다');
+  if (i.ruledBy === i.confirmedBy) throw new EventRefundError('CONFLICT', '판정자와 확정자는 달라야 합니다');
 }
 
 type StopReason = { reason: RefundPauseReason; all: boolean; detail: Record<string, unknown> } | undefined;
@@ -222,10 +257,7 @@ export class EventRefundService {
   }
 
   async start(i: EventRefundStartInput): Promise<EventCancellationRequest> {
-    if (!UUID.test(i.requestId)) throw new EventRefundError('INVALID', 'requestId가 UUID가 아닙니다');
-    if (!UUID.test(i.eventId)) throw new EventRefundError('INVALID', 'eventId가 UUID가 아닙니다');
-    if (i.ruledBy.length === 0 || i.confirmedBy.length === 0) throw new EventRefundError('INVALID', '판정자와 확정자가 필요합니다');
-    if (i.ruledBy === i.confirmedBy) throw new EventRefundError('CONFLICT', '판정자와 확정자는 달라야 합니다');
+    assertStartInput(i);
     const kind: EventRefundKind = i.kind ?? 'CANCEL';
     const existing = await this.o.store.find(i.requestId);
     if (existing) {
@@ -253,14 +285,7 @@ export class EventRefundService {
     const progress = progressOf(items, [], kind === 'POSTPONE');
     // 입력 검증·대상 읽기가 끝난 뒤에만 ticket-svc의 진행 중 양도 요청을 철회한다(IR-09).
     // 실패하면 아무것도 쓰지 않고 503(UNAVAILABLE)이다. 같은 요청 ID의 다시 부르기는 위에서 돌아가 한 번만 부른다
-    if (kind === 'POSTPONE' && this.o.transfers) {
-      try {
-        await this.o.transfers.withdrawForEvent({ eventId: i.eventId, ...(window ? { postponedToMs: window.postponedToMs } : {}), nowMs });
-      } catch (err) {
-        this.o.log?.warn({ event: 'transfer-withdraw-failed', eventId: i.eventId, err: err instanceof Error ? err.name : 'unknown' }, '연기 확정의 양도 요청 철회가 실패했다(503, SEV2 후보)');
-        throw new EventRefundError('UNAVAILABLE', `양도 요청을 철회하지 못했습니다: ${err instanceof Error ? err.name : 'unknown'}`);
-      }
-    }
+    if (kind === 'POSTPONE') await this.#withdrawTransfers(i.eventId, window?.postponedToMs, nowMs);
     const request: EventCancellationRequest = {
       requestId: i.requestId,
       eventId: i.eventId,
@@ -282,17 +307,10 @@ export class EventRefundService {
     const confirmed = this.o.fanNotifier?.confirmed(request, targets, nowMs) ?? [];
     // 처음 만들 때만(다시 부르기는 위에서 돌아갔다) 남는 공제 차액 대상을 찾아 요청 행과 같은 트랜잭션에서 표시한다(BAT-420 몫 D, R-T38 ④, 웨이브 끝 리뷰 C2·S1)
     const gapRows = kind === 'CANCEL' ? await this.#findDeductionGaps(request) : [];
-    let created: EventCancellationRequest;
-    try {
-      created = await this.o.store.create(request, items, confirmed, {
-        ...(gapRows.length > 0 ? { deductionGaps: gapRows.map((r) => r.cancellationId) } : {}),
-        ...(compensationRows.length > 0 ? { compensations: compensationRows } : {}),
-      });
-    } catch (err) {
-      // 같은 회차의 진행 중 요청(0016 active key)과 부딪히면 500이 아니라 409다
-      if (err instanceof EventRefundActiveConflict) throw new EventRefundError('CONFLICT', `같은 회차에 진행 중인 회차 취소 요청이 있습니다: ${err.requestId}`);
-      throw err;
-    }
+    const created = await this.#createRequest(request, items, confirmed, {
+      ...(gapRows.length > 0 ? { deductionGaps: gapRows.map((r) => r.cancellationId) } : {}),
+      ...(compensationRows.length > 0 ? { compensations: compensationRows } : {}),
+    });
     if (kind === 'CANCEL') {
       // 차액 건은 결제사 호출이 아니다. 다시 열기 포트(csOutbox)가 있으면 일괄 환불 실행기 틱이 행마다 열고, 없으면(옛 조립) 여기서 행마다 따로 연다
       if (!this.o.csOutbox) for (const row of gapRows) await this.#openGapNow(request.requestId, row, nowMs);
@@ -306,6 +324,28 @@ export class EventRefundService {
     // 연기는 보류 열기만, 취소는 처리 뒤 COMPLETED면 완료도 같은 자리에서 알린다
     await this.#settlementNotice(await this.get(i.requestId));
     return this.get(i.requestId);
+  }
+
+  /** 연기 확정: ticket-svc의 진행 중 양도 요청을 철회한다(포트가 없는 조립은 하지 않는다). @throws EventRefundError UNAVAILABLE */
+  async #withdrawTransfers(eventId: string, postponedToMs: number | undefined, nowMs: number): Promise<void> {
+    if (!this.o.transfers) return;
+    try {
+      await this.o.transfers.withdrawForEvent({ eventId, ...(postponedToMs !== undefined ? { postponedToMs } : {}), nowMs });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : 'unknown';
+      this.o.log?.warn({ event: 'transfer-withdraw-failed', eventId, err: name }, '연기 확정의 양도 요청 철회가 실패했다(503, SEV2 후보)');
+      throw new EventRefundError('UNAVAILABLE', `양도 요청을 철회하지 못했습니다: ${name}`);
+    }
+  }
+
+  /** 요청·항목·알림·배상·차액 표시를 한 트랜잭션에 만든다. 같은 회차의 진행 중 요청(0016 active key)과 부딪히면 500이 아니라 409다 */
+  async #createRequest(...args: Parameters<EventRefundServiceDeps['store']['create']>): Promise<EventCancellationRequest> {
+    try {
+      return await this.o.store.create(...args);
+    } catch (err) {
+      if (err instanceof EventRefundActiveConflict) throw new EventRefundError('CONFLICT', `같은 회차에 진행 중인 회차 취소 요청이 있습니다: ${err.requestId}`);
+      throw err;
+    }
   }
 
   /**
@@ -503,28 +543,31 @@ export class EventRefundService {
     const request = await this.o.store.find(requestId);
     if (!request) throw new EventRefundError('NOT_FOUND', '회차 취소 요청을 찾을 수 없습니다');
     const items = await this.o.store.items(requestId);
-    const paused = pausedOf(request);
-    let progress: EventRefundProgress = progressOf(items, paused, this.#windowOpen(request));
-    if (this.o.attempts) {
-      try {
-        const recent = await this.o.attempts.recent(this.o.nowMs() - 300_000);
-        const counts = new Map<string, { calls: number; failures: number }>();
-        for (const a of recent) {
-          if (a.outcome === 'REJECT') continue;
-          const c = counts.get(a.pg) ?? { calls: 0, failures: 0 };
-          c.calls += 1;
-          if (a.outcome === 'FAILURE' || a.outcome === 'UNKNOWN') c.failures += 1;
-          counts.set(a.pg, c);
-        }
-        progress = {
-          ...progress,
-          perPg: progress.perPg.map((p) => ({ ...p, recentCalls: counts.get(p.pg)?.calls ?? 0, recentFailures: counts.get(p.pg)?.failures ?? 0 })),
-        };
-      } catch (err) {
-        this.o.log?.warn({ requestId, err: err instanceof Error ? err.message : 'unknown' }, 'event-refund-recent-attempts-failed');
-      }
-    }
+    const progress = await this.#withRecentCalls(requestId, progressOf(items, pausedOf(request), this.#windowOpen(request)));
     return { ...request, progress };
+  }
+
+  /** 결제사 몫마다 지난 5분의 호출 수·실패 수를 붙인다(업무 거절은 세지 않는다). 읽지 못하면 붙이지 않고 경고만 남긴다 */
+  async #withRecentCalls(requestId: string, progress: EventRefundProgress): Promise<EventRefundProgress> {
+    if (!this.o.attempts) return progress;
+    try {
+      const recent = await this.o.attempts.recent(this.o.nowMs() - RECENT_CALLS_MS);
+      const counts = new Map<string, { calls: number; failures: number }>();
+      for (const a of recent) {
+        if (a.outcome === 'REJECT') continue;
+        const c = counts.get(a.pg) ?? { calls: 0, failures: 0 };
+        c.calls += 1;
+        if (a.outcome === 'FAILURE' || a.outcome === 'UNKNOWN') c.failures += 1;
+        counts.set(a.pg, c);
+      }
+      return {
+        ...progress,
+        perPg: progress.perPg.map((p) => ({ ...p, recentCalls: counts.get(p.pg)?.calls ?? 0, recentFailures: counts.get(p.pg)?.failures ?? 0 })),
+      };
+    } catch (err) {
+      this.o.log?.warn({ requestId, err: err instanceof Error ? err.message : 'unknown' }, 'event-refund-recent-attempts-failed');
+      return progress;
+    }
   }
 
   async pause(i: EventRefundPauseInput): Promise<EventCancellationRequest> {
@@ -769,191 +812,15 @@ export class EventRefundService {
     const byTicket = new Map(targets.map((t) => [t.ticketId, t]));
     const nowMs = this.o.nowMs();
     const all = await this.o.store.items(request.requestId);
-    // 같은 주문의 앞 표가 재시도를 기다리면(결과 모름, 다음 시도 시각 전) 그 주문의 나머지 표는 이번 실행에 넣지 않는다(리뷰 B4).
-    // 넣지 않은 표는 부르지도 시도로 기록하지도 않아 자동 정지의 실패율·연속 실패·실패 금액에 들지 않는다
-    const waitingOrders = new Set(all.filter((i) => i.status === 'UNKNOWN' && i.nextAttemptAtMs !== undefined && i.nextAttemptAtMs > nowMs).map((i) => i.orderId));
-    const queue = all
-      .filter(
-        (i) =>
-          (i.status === 'PENDING' || i.status === 'UNKNOWN') &&
-          i.appliedAtMs !== undefined &&
-          (i.nextAttemptAtMs === undefined || i.nextAttemptAtMs <= nowMs) &&
-          !paused.has(i.pg) &&
-          !waitingOrders.has(i.orderId),
-      )
-      .slice(0, Math.max(0, limit));
+    const run: RefundRun = { request, byTicket, nowMs, all, paused, newlyPaused: [] };
     // 같은 주문의 표는 한 작업자가 큐 차례대로 처리한다. payment-svc가 같은 결제의 일반 취소를 한 번에 하나씩 보내므로(10분 안의 진행 중 건이 있으면 결과 모름),
     // 같은 주문의 표를 동시에 보내면 결과 모름이 자동 정지 실패율에 섞인다(docs/data.md §5 '같은 주문의 표 둘을 동시에 취소', BUILD_ORDER GAT-080).
     // 묶음 안에서는 재시도할 결과 모름을 처음 보내는 표보다 먼저 한다(앞 건이 끝나야 뒤 건을 보낼 수 있다)
-    const groups = groupByOrder(queue);
-    const newlyPaused: { pg: RefundPgProvider; reason: RefundPauseReason; detail: Record<string, unknown> }[] = [];
-    /**
-     * 항목 하나를 처리하고, 그 항목이 끝났는지(환급·실패) 돌려준다. 멈춤·자동 정지로 보내지 않았거나 재시도를 기다리거나 잡기를 잃었으면 false다.
-     * claim이 있으면 쓰기는 잡기 값을 조건으로 한 끝내기(claims.finish)다(웨이브 끝 리뷰 K2). 시도 기록·CS 건·차액 건은 쓰기가 된 뒤에만 남긴다.
-     * 표를 결제사로 보내기 직전에 남은 잡기 기한이 짧으면 늘리고, 늘리지 못하면 보내지 않는다(W9-fix1 N3)
-     */
-    const processItem = async (item: EventRefundItem, claim?: HeldClaim): Promise<boolean> => {
-      const claimToken = claim?.token;
-      // 실행 중에 사람이 멈췄을 수 있다. 항목마다 저장된 상태를 다시 보고 새 호출을 보내지 않는다
-      const current = await this.o.store.find(request.requestId);
-      if (current) {
-        for (const p of pausedOf(current)) paused.set(p.pg, p.reason);
-        if (current.status === 'PAUSED' && !paused.has(item.pg)) paused.set(item.pg, 'MANUAL');
-      }
-      if (paused.has(item.pg)) return false;
-      // 기준을 넘긴 뒤 새 호출을 한 건도 더 보내지 않게 항목마다 판정한다
-      const stop = await this.#stopReason(item.pg, nowMs);
-      if (stop) {
-        // 전체 정지는 실행 중 쓸어 담기로 처음 생긴 결제사 몫까지 멈추게 항목에서 고른다
-        const pgs = stop.all ? [...new Set(all.map((x) => x.pg))] : [item.pg];
-        for (const pg of pgs) {
-          if (!paused.has(pg)) {
-            paused.set(pg, stop.reason);
-            newlyPaused.push({ pg, reason: stop.reason, detail: stop.detail });
-          }
-        }
-        return false;
-      }
-      const target = byTicket.get(item.ticketId);
-      if (!target) return this.#finishItem(request, item, 'FAILED', 'target-not-found', undefined, { claimToken });
-      // 결제사별 토큰 버킷(R-T52): 보내기 직전에 그 결제사 몫의 토큰을 기다린다. 기다림은 시도 기록·자동 정지에 들지 않는다.
-      // 기다린 뒤 멈춤을 다시 보고(멈췄으면 보내지 않는다), 잡기 늘리기는 기다림 뒤에 본다
-      if (this.o.buckets) {
-        await this.o.buckets.take(item.pg);
-        const after = await this.o.store.find(request.requestId);
-        if (after) {
-          for (const p of pausedOf(after)) paused.set(p.pg, p.reason);
-          if (after.status === 'PAUSED' && !paused.has(item.pg)) paused.set(item.pg, 'MANUAL');
-        }
-        if (paused.has(item.pg)) return false;
-      }
-      if (claim && !(await this.#keepClaim(request, item, claim))) return false;
-      let result: Awaited<ReturnType<EventRefundServiceDeps['canceller']['cancel']>>;
-      try {
-        result = await this.o.canceller.cancel(target, {
-          requestId: request.requestId,
-          eventId: request.eventId,
-          cancellationId: item.cancellationId,
-          reason: request.kind === 'POSTPONE' ? 'EVENT_POSTPONED' : 'EVENT_CANCELLED',
-          nowMs: this.o.nowMs(),
-          deadlineMs: this.o.deadlineMs(),
-        });
-      } catch (err) {
-        // 취소기가 던지면 결과 모름이다. 항목 쓰기의 실패는 여기서 잡지 않는다(끝난 항목을 결과 모름으로 되돌리지 않는다, 웨이브 끝 리뷰 C2)
-        const message = err instanceof Error ? err.message : 'unknown';
-        const after = await this.#retryOrFail(request, item, 'UNKNOWN', message, target, claimToken);
-        if (after !== 'LOST') await this.#recordAttempt(request, item, target, 'UNKNOWN');
-        return after === 'FAILED';
-      }
-      // 결제사로 보내지 않은 실패(티켓 단계)는 결제사 호출로 세지 않고 재시도한다(GAT-110 E7)
-      if (result.status === 'NOT_SENT') return (await this.#retryOrFail(request, item, 'UNKNOWN', result.error, target, claimToken)) === 'FAILED';
-      // 결제사로 보내기 전에 끝난 즉시 실패는 기록하지 않고 바로 FAILED다(GAT-110 E1·E2)
-      if (result.status === 'FAILED' && result.error !== undefined && IMMEDIATE_FAILURES.has(result.error)) {
-        // 전환에서 진 항목: 마감 뒤 환급이 먼저 공제하고 보냈으면 일반 실패 알림 대신 그 행 공제액의 차액 건 하나만 연다(BAT-420 몫 D, GAT-110 D7).
-        // 확정과 겹쳐 팬 취소가 먼저 그 표를 끝냈으면(ticket-already-ended·cancellation-conflict) 그 표의 공제 > 0인 USER 취소로 차액 건을 연다(BAT-420 리뷰 D5).
-        // 차액 대상이 아니면(입장 시작 전 접수·공제 0·아직 보내지 않음) 전과 같이 일반 실패 알림이다.
-        // 차액 대상 표시는 항목을 끝내는 같은 트랜잭션이고, 건은 다시 열기 포트가 있으면 실행기 틱이, 없으면 여기서 연다(웨이브 끝 리뷰 C2·S1)
-        const gap = result.error === 'cancellation-in-progress' ? await this.#gapOf(request, item) : await this.#overlapGapOf(request, item, result.error);
-        const finished = await this.#finishItem(request, item, 'FAILED', result.error, target, {
-          claimToken,
-          failureNotice: gap === undefined,
-          ...(gap ? { deductionGap: { cancellationId: gap.cancellationId, requestId: request.requestId } } : {}),
-        });
-        if (finished && gap && !this.o.csOutbox) await this.#openGapNow(request.requestId, gap, this.o.nowMs());
-        return finished;
-      }
-      // 계좌 대기(BUILD_ORDER GAT-090, R-T40): 결제사로 돈이 나가지 않았다. 항목을 ACCOUNT_PENDING으로 끝내 다시 보내지 않고, 같은 트랜잭션에서 그 취소 행에
-      // 계좌 대기 표시를 쓴다. 자동 정지 기록(시도)에 넣지 않고(실패율·연속 실패·실패 금액 밖) 실패 알림·일괄 환불 실패 건도 열지 않는다.
-      // CS '환불 대기' 건은 마감 뒤 환급 실행기의 틱 끝 다시 열기가 연다
-      if (result.status === 'ACCOUNT_PENDING') return this.#finishItem(request, item, 'ACCOUNT_PENDING', 'refund-account-required', target, { claimToken });
-      const outcome = outcomeOf(result.status, result.error);
-      if (result.status === 'REFUNDED') {
-        const finished = await this.#finishItem(request, item, 'REFUNDED', undefined, target, { claimToken });
-        if (finished) await this.#recordAttempt(request, item, target, outcome);
-        return finished;
-      }
-      if (result.status === 'REFUND_PENDING') {
-        const after = await this.#retryOrFail(request, item, 'UNKNOWN', result.error ?? 'refund-pending', target, claimToken);
-        if (after !== 'LOST') await this.#recordAttempt(request, item, target, outcome);
-        return after === 'FAILED';
-      }
-      if (result.error !== undefined && FAILURE_ERRORS.has(result.error)) {
-        const finished = await this.#finishItem(request, item, 'FAILED', result.error, target, { claimToken });
-        if (finished) await this.#recordAttempt(request, item, target, outcome);
-        return finished;
-      }
-      const after = await this.#retryOrFail(request, item, 'FAILED', result.error ?? 'failed', target, claimToken);
-      if (after !== 'LOST') await this.#recordAttempt(request, item, target, outcome);
-      return after === 'FAILED';
-    };
-    /** 같은 주문의 표를 차례로: 재시도할 결과 모름을 처음 보내는 표보다 먼저 하고, 앞 항목이 끝나지 않으면(결과 모름·멈춤·잡기 잃음) 나머지는 이번 실행에서 부르지 않는다(리뷰 B4) */
-    const runGroup = async (group: readonly EventRefundItem[], claim?: HeldClaim): Promise<void> => {
-      for (const item of [...group.filter((i) => i.status === 'UNKNOWN'), ...group.filter((i) => i.status !== 'UNKNOWN')]) if (!(await processItem(item, claim))) break;
-    };
+    const groups = groupByOrder(sendableItems(all, paused, nowMs, limit));
     const workers = Math.max(1, Math.min(this.o.concurrency ?? 8, groups.size || 1));
-    const claims = this.o.claims;
-    let settled: PromiseSettledResult<void>[];
-    if (!claims) {
-      const orderQueue = [...groups.values()];
-      const worker = async (): Promise<void> => {
-        for (;;) {
-          const group = orderQueue.shift();
-          if (!group) return;
-          await runGroup(group);
-        }
-      };
-      settled = await Promise.allSettled(Array.from({ length: workers }, worker));
-    } else {
-      // 프로세스 사이의 겹침 막기(웨이브 끝 리뷰 K2): 작업자마다 주문 하나씩 잡은 뒤 처리한다. 잡은 쪽만 처리하고 같은 주문의 표는 그 작업자가 차례로 한다.
-      // 이번 실행이 잡는 주문 수는 위에서 본 처리할 주문 수(limit 안)까지다. 다른 쪽이 먼저 잡았으면 빈 잡기로 멈춘다.
-      // 처리하지 않고 남긴 항목(멈춤·결과 모름 뒤 나머지)의 잡기는 모든 작업자가 끝난 뒤 푼다(작업 중인 잡기를 먼저 풀지 않는다)
-      let budget = groups.size;
-      const tokens: string[] = [];
-      const worker = async (): Promise<void> => {
-        while (budget > 0) {
-          budget--;
-          const claimed = await claims.claimOrders(request.requestId, this.o.nowMs(), 1);
-          tokens.push(claimed.claimToken);
-          if (claimed.items.length === 0) {
-            budget = 0;
-            return;
-          }
-          // 그 잡기의 기한은 이 작업자만 알고, 늘리면 바뀐다(W9-fix1 N3)
-          const claim: HeldClaim = { token: claimed.claimToken, untilMs: claimed.claimedUntilMs };
-          for (const group of groupByOrder(claimed.items).values()) await runGroup(group, claim);
-        }
-      };
-      settled = await Promise.allSettled(Array.from({ length: workers }, worker));
-      for (const token of tokens) {
-        try {
-          await claims.release(request.requestId, token);
-        } catch (err) {
-          // 풀지 못한 잡기는 기한(60초 [가정])이 지나면 다른 쪽이 다시 잡는다
-          this.o.log?.warn({ event: 'event-refund-claim-release-failed', requestId: request.requestId, err: err instanceof Error ? err.name : 'unknown' }, 'event-refund-claim-release-failed');
-        }
-      }
-    }
-
-    const after = await this.o.store.items(request.requestId);
-    // 회차 취소는 그 회차에 끝나지 않은 주문이 있으면 항목이 다 끝나도 COMPLETED로 가지 않는다(늦게 끝난 주문을 쓸어 담는다, ADR-0280 결정 5).
-    // 잠근 쓰기의 next는 동기라 그 수는 잠그기 전에 센다(항목이 다 끝났을 때만)
-    const allEnded = after.every((i) => i.status === 'REFUNDED' || i.status === 'FAILED' || i.status === 'NOT_APPLIED' || i.status === 'ACCOUNT_PENDING');
-    const openOrders = allEnded && request.kind === 'CANCEL' && this.o.openOrders ? await this.o.openOrders.count(request.eventId) : 0;
-    const writtenAtMs = this.o.nowMs();
-    const added = newlyPaused.map(({ pg, reason }) => ({ pg, reason, pausedAtMs: writtenAtMs }));
-    // 진행률은 잠근 DB 값의 멈춤에 이 실행이 새로 판정한 자동 정지만 더해 쓴다(아무것도 빼지 않는다, W9-fix1 N8).
-    // 그사이 PAUSED가 됐으면 상태는 두고 멈춤만 더하며, 끝난 요청은 쓰지 않는다
-    await this.o.store.updateLocked(request.requestId, (current) => {
-      if (ended(current)) return undefined;
-      const merged = mergePauses(pausedOf(current), { add: added });
-      const windowOpen = this.#windowOpen(current);
-      const progress = progressOf(after, merged, windowOpen);
-      if (current.status === 'PAUSED') return { ...current, progress, updatedAtMs: writtenAtMs };
-      let status = statusAfterRun(current, progress, merged, windowOpen);
-      if (status === 'COMPLETED' && openOrders > 0) status = 'RUNNING';
-      return { ...current, status, progress, updatedAtMs: writtenAtMs };
-    });
-    for (const p of newlyPaused) {
+    const settled = this.o.claims ? await this.#runClaimed(run, this.o.claims, groups.size, workers) : await this.#runUnclaimed(run, [...groups.values()], workers);
+    await this.#writeRunProgress(run);
+    for (const p of run.newlyPaused) {
       if (p.reason === 'AUTO_CIRCUIT_OPEN') this.o.circuitPauses?.inc(p.pg);
       await this.o.alert?.raise({
         requestId: request.requestId,
@@ -968,6 +835,209 @@ export class EventRefundService {
     // 작업자 하나가 던졌으면(항목 쓰기 실패 등) 다른 작업자·진행률 쓰기를 마친 뒤 그 오류를 올린다(남은 항목은 다음 틱이 다시 잡는다)
     const failed = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
     if (failed) throw failed.reason;
+  }
+
+  /** 잡기 포트가 없는 조립: 작업자들이 주문 묶음을 하나씩 가져가 처리한다 */
+  async #runUnclaimed(run: RefundRun, orderQueue: EventRefundItem[][], workers: number): Promise<PromiseSettledResult<void>[]> {
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const group = orderQueue.shift();
+        if (!group) return;
+        await this.#runGroup(run, group);
+      }
+    };
+    return Promise.allSettled(Array.from({ length: workers }, worker));
+  }
+
+  /**
+   * 프로세스 사이의 겹침 막기(웨이브 끝 리뷰 K2): 작업자마다 주문 하나씩 잡은 뒤 처리한다. 잡은 쪽만 처리하고 같은 주문의 표는 그 작업자가 차례로 한다.
+   * 이번 실행이 잡는 주문 수(orders)는 처리할 주문 수(limit 안)까지다. 다른 쪽이 먼저 잡았으면 빈 잡기로 멈춘다.
+   * 처리하지 않고 남긴 항목(멈춤·결과 모름 뒤 나머지)의 잡기는 모든 작업자가 끝난 뒤 푼다(작업 중인 잡기를 먼저 풀지 않는다)
+   */
+  async #runClaimed(run: RefundRun, claims: NonNullable<EventRefundServiceDeps['claims']>, orders: number, workers: number): Promise<PromiseSettledResult<void>[]> {
+    const { requestId } = run.request;
+    let budget = orders;
+    const tokens: string[] = [];
+    const worker = async (): Promise<void> => {
+      while (budget > 0) {
+        budget--;
+        const claimed = await claims.claimOrders(requestId, this.o.nowMs(), 1);
+        tokens.push(claimed.claimToken);
+        if (claimed.items.length === 0) {
+          budget = 0;
+          return;
+        }
+        // 그 잡기의 기한은 이 작업자만 알고, 늘리면 바뀐다(W9-fix1 N3)
+        const claim: HeldClaim = { token: claimed.claimToken, untilMs: claimed.claimedUntilMs };
+        for (const group of groupByOrder(claimed.items).values()) await this.#runGroup(run, group, claim);
+      }
+    };
+    const settled = await Promise.allSettled(Array.from({ length: workers }, worker));
+    for (const token of tokens) {
+      try {
+        await claims.release(requestId, token);
+      } catch (err) {
+        // 풀지 못한 잡기는 기한(60초 [가정])이 지나면 다른 쪽이 다시 잡는다
+        this.o.log?.warn({ event: 'event-refund-claim-release-failed', requestId, err: err instanceof Error ? err.name : 'unknown' }, 'event-refund-claim-release-failed');
+      }
+    }
+    return settled;
+  }
+
+  /** 같은 주문의 표를 차례로: 재시도할 결과 모름을 처음 보내는 표보다 먼저 하고, 앞 항목이 끝나지 않으면(결과 모름·멈춤·잡기 잃음) 나머지는 이번 실행에서 부르지 않는다(리뷰 B4) */
+  async #runGroup(run: RefundRun, group: readonly EventRefundItem[], claim?: HeldClaim): Promise<void> {
+    const retriesFirst = [...group.filter((i) => i.status === 'UNKNOWN'), ...group.filter((i) => i.status !== 'UNKNOWN')];
+    for (const item of retriesFirst) if (!(await this.#processItem(run, item, claim))) break;
+  }
+
+  /** 실행이 끝난 뒤의 진행률과 요청 상태를 쓴다 */
+  async #writeRunProgress(run: RefundRun): Promise<void> {
+    const { request } = run;
+    const after = await this.o.store.items(request.requestId);
+    // 회차 취소는 그 회차에 끝나지 않은 주문이 있으면 항목이 다 끝나도 COMPLETED로 가지 않는다(늦게 끝난 주문을 쓸어 담는다, ADR-0280 결정 5).
+    // 잠근 쓰기의 next는 동기라 그 수는 잠그기 전에 센다(항목이 다 끝났을 때만)
+    const allEnded = after.every((i) => i.status === 'REFUNDED' || i.status === 'FAILED' || i.status === 'NOT_APPLIED' || i.status === 'ACCOUNT_PENDING');
+    const openOrders = allEnded && request.kind === 'CANCEL' && this.o.openOrders ? await this.o.openOrders.count(request.eventId) : 0;
+    const writtenAtMs = this.o.nowMs();
+    const added = run.newlyPaused.map(({ pg, reason }) => ({ pg, reason, pausedAtMs: writtenAtMs }));
+    // 진행률은 잠근 DB 값의 멈춤에 이 실행이 새로 판정한 자동 정지만 더해 쓴다(아무것도 빼지 않는다, W9-fix1 N8).
+    // 그사이 PAUSED가 됐으면 상태는 두고 멈춤만 더하며, 끝난 요청은 쓰지 않는다
+    await this.o.store.updateLocked(request.requestId, (current) => {
+      if (ended(current)) return undefined;
+      const merged = mergePauses(pausedOf(current), { add: added });
+      const windowOpen = this.#windowOpen(current);
+      const progress = progressOf(after, merged, windowOpen);
+      if (current.status === 'PAUSED') return { ...current, progress, updatedAtMs: writtenAtMs };
+      let status = statusAfterRun(current, progress, merged, windowOpen);
+      if (status === 'COMPLETED' && openOrders > 0) status = 'RUNNING';
+      return { ...current, status, progress, updatedAtMs: writtenAtMs };
+    });
+  }
+
+  /**
+   * 항목 하나를 처리하고, 그 항목이 끝났는지(환급·실패) 돌려준다. 멈춤·자동 정지로 보내지 않았거나 재시도를 기다리거나 잡기를 잃었으면 false다.
+   * claim이 있으면 쓰기는 잡기 값을 조건으로 한 끝내기(claims.finish)다(웨이브 끝 리뷰 K2). 시도 기록·CS 건·차액 건은 쓰기가 된 뒤에만 남긴다.
+   * 표를 결제사로 보내기 직전에 남은 잡기 기한이 짧으면 늘리고, 늘리지 못하면 보내지 않는다(W9-fix1 N3)
+   */
+  async #processItem(run: RefundRun, item: EventRefundItem, claim?: HeldClaim): Promise<boolean> {
+    const { request } = run;
+    const claimToken = claim?.token;
+    // 실행 중에 사람이 멈췄을 수 있다. 항목마다 저장된 상태를 다시 보고 새 호출을 보내지 않는다
+    await this.#refreshPaused(run, item.pg);
+    if (run.paused.has(item.pg)) return false;
+    // 기준을 넘긴 뒤 새 호출을 한 건도 더 보내지 않게 항목마다 판정한다
+    if (await this.#autoStopped(run, item.pg)) return false;
+    const target = run.byTicket.get(item.ticketId);
+    if (!target) return this.#finishItem(request, item, 'FAILED', 'target-not-found', undefined, { claimToken });
+    // 결제사별 토큰 버킷(R-T52): 보내기 직전에 그 결제사 몫의 토큰을 기다린다. 기다림은 시도 기록·자동 정지에 들지 않는다.
+    // 기다린 뒤 멈춤을 다시 보고(멈췄으면 보내지 않는다), 잡기 늘리기는 기다림 뒤에 본다
+    if (this.o.buckets) {
+      await this.o.buckets.take(item.pg);
+      await this.#refreshPaused(run, item.pg);
+      // 확인과 보내기 사이에 다른 작업자가 끼지 않게 여기서 바로 본다
+      if (run.paused.has(item.pg)) return false;
+    }
+    if (claim && !(await this.#keepClaim(request, item, claim))) return false;
+    let result: CancelResult;
+    try {
+      result = await this.o.canceller.cancel(target, {
+        requestId: request.requestId,
+        eventId: request.eventId,
+        cancellationId: item.cancellationId,
+        reason: request.kind === 'POSTPONE' ? 'EVENT_POSTPONED' : 'EVENT_CANCELLED',
+        nowMs: this.o.nowMs(),
+        deadlineMs: this.o.deadlineMs(),
+      });
+    } catch (err) {
+      // 취소기가 던지면 결과 모름이다. 항목 쓰기의 실패는 여기서 잡지 않는다(끝난 항목을 결과 모름으로 되돌리지 않는다, 웨이브 끝 리뷰 C2)
+      return this.#retrySent(request, item, target, { status: 'UNKNOWN', error: err instanceof Error ? err.message : 'unknown', outcome: 'UNKNOWN' }, claimToken);
+    }
+    return this.#applyCancelResult(request, item, target, result, claimToken);
+  }
+
+  /** 저장된 멈춤을 다시 읽어 이 실행에 더한다. 멈췄는지는 부른 쪽이 run.paused로 본다 */
+  async #refreshPaused(run: RefundRun, pg: RefundPgProvider): Promise<void> {
+    const { paused } = run;
+    const current = await this.o.store.find(run.request.requestId);
+    if (current) {
+      for (const p of pausedOf(current)) paused.set(p.pg, p.reason);
+      if (current.status === 'PAUSED' && !paused.has(pg)) paused.set(pg, 'MANUAL');
+    }
+  }
+
+  /** 자동 정지 기준을 넘겼으면 그 몫(전체 정지면 모든 결제사)을 이 실행의 멈춤에 더하고 참을 돌려준다 */
+  async #autoStopped(run: RefundRun, pg: RefundPgProvider): Promise<boolean> {
+    const stop = await this.#stopReason(pg, run.nowMs);
+    if (!stop) return false;
+    // 전체 정지는 실행 중 쓸어 담기로 처음 생긴 결제사 몫까지 멈추게 항목에서 고른다
+    const pgs = stop.all ? [...new Set(run.all.map((x) => x.pg))] : [pg];
+    for (const each of pgs) {
+      if (run.paused.has(each)) continue;
+      run.paused.set(each, stop.reason);
+      run.newlyPaused.push({ pg: each, reason: stop.reason, detail: stop.detail });
+    }
+    return true;
+  }
+
+  /** 취소기의 답을 항목에 쓴다. 돌려주는 값은 #processItem과 같다 */
+  async #applyCancelResult(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget, result: CancelResult, claimToken: string | undefined): Promise<boolean> {
+    // 결제사로 보내지 않은 실패(티켓 단계)는 결제사 호출로 세지 않고 재시도한다(GAT-110 E7)
+    if (result.status === 'NOT_SENT') return (await this.#retryOrFail(request, item, 'UNKNOWN', result.error, target, claimToken)) === 'FAILED';
+    // 결제사로 보내기 전에 끝난 즉시 실패는 기록하지 않고 바로 FAILED다(GAT-110 E1·E2)
+    if (result.status === 'FAILED' && result.error !== undefined && IMMEDIATE_FAILURES.has(result.error)) return this.#failImmediately(request, item, target, result.error, claimToken);
+    // 계좌 대기(BUILD_ORDER GAT-090, R-T40): 결제사로 돈이 나가지 않았다. 항목을 ACCOUNT_PENDING으로 끝내 다시 보내지 않고, 같은 트랜잭션에서 그 취소 행에
+    // 계좌 대기 표시를 쓴다. 자동 정지 기록(시도)에 넣지 않고(실패율·연속 실패·실패 금액 밖) 실패 알림·일괄 환불 실패 건도 열지 않는다.
+    // CS '환불 대기' 건은 마감 뒤 환급 실행기의 틱 끝 다시 열기가 연다
+    if (result.status === 'ACCOUNT_PENDING') return this.#finishItem(request, item, 'ACCOUNT_PENDING', 'refund-account-required', target, { claimToken });
+    const outcome = outcomeOf(result.status, result.error);
+    if (result.status === 'REFUNDED') return this.#finishSent(request, item, target, { status: 'REFUNDED', error: undefined, outcome }, claimToken);
+    if (result.status === 'REFUND_PENDING') return this.#retrySent(request, item, target, { status: 'UNKNOWN', error: result.error ?? 'refund-pending', outcome }, claimToken);
+    if (result.error !== undefined && FAILURE_ERRORS.has(result.error)) return this.#finishSent(request, item, target, { status: 'FAILED', error: result.error, outcome }, claimToken);
+    return this.#retrySent(request, item, target, { status: 'FAILED', error: result.error ?? 'failed', outcome }, claimToken);
+  }
+
+  /**
+   * 결제사로 보내기 전에 끝난 즉시 실패(IMMEDIATE_FAILURES)를 FAILED로 끝낸다.
+   * 전환에서 진 항목: 마감 뒤 환급이 먼저 공제하고 보냈으면 일반 실패 알림 대신 그 행 공제액의 차액 건 하나만 연다(BAT-420 몫 D, GAT-110 D7).
+   * 확정과 겹쳐 팬 취소가 먼저 그 표를 끝냈으면(ticket-already-ended·cancellation-conflict) 그 표의 공제 > 0인 USER 취소로 차액 건을 연다(BAT-420 리뷰 D5).
+   * 차액 대상이 아니면(입장 시작 전 접수·공제 0·아직 보내지 않음) 전과 같이 일반 실패 알림이다.
+   * 차액 대상 표시는 항목을 끝내는 같은 트랜잭션이고, 건은 다시 열기 포트가 있으면 실행기 틱이, 없으면 여기서 연다(웨이브 끝 리뷰 C2·S1)
+   */
+  async #failImmediately(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget, error: string, claimToken: string | undefined): Promise<boolean> {
+    const gap = error === 'cancellation-in-progress' ? await this.#gapOf(request, item) : await this.#overlapGapOf(request, item, error);
+    const finished = await this.#finishItem(request, item, 'FAILED', error, target, {
+      claimToken,
+      failureNotice: gap === undefined,
+      ...(gap ? { deductionGap: { cancellationId: gap.cancellationId, requestId: request.requestId } } : {}),
+    });
+    if (finished && gap && !this.o.csOutbox) await this.#openGapNow(request.requestId, gap, this.o.nowMs());
+    return finished;
+  }
+
+  /** 결제사로 보낸 항목을 끝내고, 쓰기가 된 뒤에만 시도를 기록한다 */
+  async #finishSent(
+    request: EventCancellationRequest,
+    item: EventRefundItem,
+    target: EventRefundTarget,
+    end: { readonly status: 'REFUNDED' | 'FAILED'; readonly error: string | undefined; readonly outcome: EventRefundAttemptOutcome },
+    claimToken: string | undefined,
+  ): Promise<boolean> {
+    const finished = await this.#finishItem(request, item, end.status, end.error, target, { claimToken });
+    if (finished) await this.#recordAttempt(request, item, target, end.outcome);
+    return finished;
+  }
+
+  /** 결제사로 보낸 항목의 재시도(상한이면 실패)를 적고, 쓰기가 된 뒤에만 시도를 기록한다. 실패로 끝났으면 참이다 */
+  async #retrySent(
+    request: EventCancellationRequest,
+    item: EventRefundItem,
+    target: EventRefundTarget,
+    retry: { readonly status: 'UNKNOWN' | 'FAILED'; readonly error: string; readonly outcome: EventRefundAttemptOutcome },
+    claimToken: string | undefined,
+  ): Promise<boolean> {
+    const after = await this.#retryOrFail(request, item, retry.status, retry.error, target, claimToken);
+    if (after !== 'LOST') await this.#recordAttempt(request, item, target, retry.outcome);
+    return after === 'FAILED';
   }
 
   async #recordAttempt(request: EventCancellationRequest, item: EventRefundItem, target: EventRefundTarget, outcome: EventRefundAttemptOutcome): Promise<void> {

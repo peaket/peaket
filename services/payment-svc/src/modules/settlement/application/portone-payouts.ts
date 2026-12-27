@@ -14,6 +14,9 @@ import { pgBalanceSeverity } from '../domain/pg-balance-reconciliation.js';
 import {
   payoutEvent,
   SettlementProblem,
+  type KycRecord,
+  type PayoutAccountRecord,
+  type PayoutBatchRecord,
   type PayoutRecord,
   type PgBalanceReconciliationRecord,
   type PortoneLedgerSyncName,
@@ -27,7 +30,7 @@ import {
 } from '../domain/settlement.js';
 import { alertRequest, overlapNotice } from './payout-overlap-check.js';
 import { closedPayoutUpdates, closePortoneTransfer } from './portone-transfer-closing.js';
-import type { SettlementDeps } from './settlements.js';
+import type { SettlementDeps } from './settlement-deps.js';
 
 type HoldReason = NonNullable<StatementRecord['holdReason']>;
 
@@ -60,6 +63,13 @@ type PartnerSettlementItem = Awaited<ReturnType<PortonePlatformTransport['listPa
 /** 수기 정산건이 살아 있어도 되는 정산서 상태 */
 const PAYABLE: ReadonlySet<StatementStatus> = new Set(['SCHEDULED', 'PAID', 'FAILED']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 포트원이 준 계좌가 PEAKET에 등록된 정산 계좌인가(은행·끝 4자리) */
+const isRegisteredAccount = (a: { bankCode: string | null; accountLast4: string | null }, account: PayoutAccountRecord | undefined): boolean =>
+  account !== undefined && a.bankCode === account.bankCode && a.accountLast4 === account.accountLast4;
+/** 예금주명이 KYC로 확인한 이름과 맞는가. 확인한 이름이 없으면 맞지 않는다 */
+const isVerifiedHolder = (holderName: string, kyc: KycRecord | undefined): boolean =>
+  kyc?.legalName ? holderMatches(holderName, { legalName: kyc.legalName, representative: kyc.representative ?? '' }) : false;
 
 /** 그 시각의 KST 날짜('YYYY-MM-DD') */
 export const kstDateOf = (at: Date | number): string => new Date((typeof at === 'number' ? at : at.getTime()) + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -100,9 +110,11 @@ export interface PortonePayoutsHooks {
   applyPayoutFact(fact: { pgPayoutId: string; status: PayoutRecord['status']; errorCode?: string; observedAt: Date }): Promise<{ applied: boolean }>;
 }
 
+export type PortonePayoutsDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'clock' | 'log' | 'signals' | 'pgLedger' | 'portone'>;
+
 export class PortonePayouts {
   constructor(
-    private readonly d: SettlementDeps,
+    private readonly d: PortonePayoutsDeps,
     private readonly hooks: PortonePayoutsHooks,
   ) {}
 
@@ -180,39 +192,53 @@ export class PortonePayouts {
     let cases = 0;
     let held = 0;
     for (const b of batches) {
-      const eventKey = `portone-execution:${b.batchId}`;
-      if (await this.d.store.findCaseRequest(eventKey)) continue;
-      const bound = (await this.d.store.listStatementsByBatch(b.batchId)).filter((s) => s.status === 'SCHEDULED' || s.status === 'CONFIRMED');
-      const excluded: { statementId: string; reason: string }[] = notPayable.map((statementId) => ({ statementId, reason: 'NOT_PAYABLE' }));
-      // 그 묶음 파트너의 계좌·정산 내역을 다시 대조한다(계획 I-14). 계좌가 다른 파트너의 정산서는 여기서 HELD ACCOUNT_MISMATCH가 된다
-      const check = await this.checkPortonePartnerAccounts({ promoterIds: [...new Set(bound.map((s) => s.promoterId))], settlementDate: payoutDate, settlements: items ?? null });
-      const boundIds = new Set(bound.map((s) => s.statementId));
-      const excludedByCheck = new Set(check.excludedStatements.filter((id) => boundIds.has(id)));
-      held += check.heldStatements.filter((id) => boundIds.has(id)).length;
-      for (const id of excludedByCheck) {
-        const s = await this.d.store.findStatementById(id);
-        excluded.push({ statementId: id, reason: s?.status === 'HELD' && s.holdReason ? s.holdReason : 'AMOUNT_MISMATCH' });
-      }
-      const rest = bound.filter((s) => !excludedByCheck.has(s.statementId));
-      const nine = kstHourOf(payoutDate, 9);
-      const suspended = await this.d.saleSuspensions.listSuspended(rest.map((s) => s.eventId).filter((id): id is string => id !== null));
-      for (const s0 of rest) {
-        const s = (await this.d.store.findStatementById(s0.statementId)) ?? s0;
-        const account = await this.d.store.findPayoutAccount(s.promoterId);
-        let reason: HoldReason | undefined;
-        if (s.eventId !== null && suspended.has(s.eventId)) reason = 'SALE_SUSPENDED';
-        else if (account && (account.holdUntil.getTime() > nine || account.agencySyncPending === true)) reason = 'ACCOUNT_CHANGE';
-        if (!reason) continue;
-        if (await this.#pullOut(s, reason, now)) {
-          held += 1;
-          excluded.push({ statementId: s.statementId, reason });
-        }
-      }
-      const detail = executionDetail({ excluded, flags });
-      const inserted = await this.d.store.insertCaseRequests([this.#case('PORTONE_PAYOUT_EXECUTION', b.batchId, eventKey, now, detail || undefined)]);
-      cases += inserted;
+      const opened = await this.#openExecutionCase(b, { payoutDate, items, notPayable, flags, now });
+      cases += opened.cases;
+      held += opened.held;
     }
     return { cases, held, halted: false, ...unread };
+  }
+
+  /** 묶음 하나의 실행 건을 연다. 지급하면 안 되는 정산서를 먼저 빼고, 이미 연 실행 건이면 아무것도 하지 않는다 */
+  async #openExecutionCase(
+    b: PayoutBatchRecord,
+    day: { payoutDate: string; items: readonly PartnerSettlementItem[] | undefined; notPayable: readonly string[]; flags: CaseDetailFlag[]; now: Date },
+  ): Promise<{ cases: number; held: number }> {
+    const { payoutDate, items, notPayable, flags, now } = day;
+    const eventKey = `portone-execution:${b.batchId}`;
+    if (await this.d.store.findCaseRequest(eventKey)) return { cases: 0, held: 0 };
+    const bound = (await this.d.store.listStatementsByBatch(b.batchId)).filter((s) => s.status === 'SCHEDULED' || s.status === 'CONFIRMED');
+    const excluded: { statementId: string; reason: string }[] = notPayable.map((statementId) => ({ statementId, reason: 'NOT_PAYABLE' }));
+    // 그 묶음 파트너의 계좌·정산 내역을 다시 대조한다(계획 I-14). 계좌가 다른 파트너의 정산서는 여기서 HELD ACCOUNT_MISMATCH가 된다
+    const check = await this.checkPortonePartnerAccounts({ promoterIds: [...new Set(bound.map((s) => s.promoterId))], settlementDate: payoutDate, settlements: items ?? null });
+    const boundIds = new Set(bound.map((s) => s.statementId));
+    const excludedByCheck = new Set(check.excludedStatements.filter((id) => boundIds.has(id)));
+    const heldByCheck = check.heldStatements.filter((id) => boundIds.has(id)).length;
+    for (const id of excludedByCheck) {
+      const s = await this.d.store.findStatementById(id);
+      excluded.push({ statementId: id, reason: s?.status === 'HELD' && s.holdReason ? s.holdReason : 'AMOUNT_MISMATCH' });
+    }
+    const pulled = await this.#pullOutBlocked(bound.filter((s) => !excludedByCheck.has(s.statementId)), payoutDate, now);
+    excluded.push(...pulled);
+    const detail = executionDetail({ excluded, flags });
+    const cases = await this.d.store.insertCaseRequests([this.#case('PORTONE_PAYOUT_EXECUTION', b.batchId, eventKey, now, detail || undefined)]);
+    return { cases, held: heldByCheck + pulled.length };
+  }
+
+  /** 판매 중지·계좌 변경 보류 중인 정산서를 그날 실행에서 뺀다. 빼낸 정산서와 사유를 돌려준다(취소하지 못한 것은 들어 있지 않다) */
+  async #pullOutBlocked(statements: readonly StatementRecord[], payoutDate: string, now: Date): Promise<{ statementId: string; reason: HoldReason }[]> {
+    const pulled: { statementId: string; reason: HoldReason }[] = [];
+    const executionAtMs = kstHourOf(payoutDate, 9);
+    const suspended = await this.d.saleSuspensions.listSuspended(statements.map((s) => s.eventId).filter((id): id is string => id !== null));
+    for (const s0 of statements) {
+      const s = (await this.d.store.findStatementById(s0.statementId)) ?? s0;
+      const account = await this.d.store.findPayoutAccount(s.promoterId);
+      let reason: HoldReason | undefined;
+      if (s.eventId !== null && suspended.has(s.eventId)) reason = 'SALE_SUSPENDED';
+      else if (account && (account.holdUntil.getTime() > executionAtMs || account.agencySyncPending === true)) reason = 'ACCOUNT_CHANGE';
+      if (reason && (await this.#pullOut(s, reason, now))) pulled.push({ statementId: s.statementId, reason });
+    }
+    return pulled;
   }
 
   async #readSettlements(transport: PortonePlatformTransport, date: string, now: Date): Promise<readonly PartnerSettlementItem[] | undefined> {
@@ -305,65 +331,27 @@ export class PortonePayouts {
     const now = this.#now();
     const sync = await this.d.store.findLedgerSync('WITHDRAWAL');
     const from = sync?.readThrough ?? new Date(now.getTime() - FIRST_READ_WINDOW_MS);
-    let transfers: readonly PortoneAccountTransfer[];
     const candidates = await this.d.store.listPortonePayoutsForTransferCheck(LIST_LIMIT);
-    // 포트원 지급 ID → 수기 정산건 ID(= 지급 건의 결제사 지급 ID). 대상 지급 건의 묶음 지급 내역으로 잇는다
-    const portonePayoutToTransfer = new Map<string, string>();
-    try {
-      transfers = (await transport.listAccountTransfers({ from, to: now })).filter((t) => t.type === 'WITHDRAWAL');
-      const bulkIds = new Set<string>();
-      for (const batchId of new Set(candidates.map((p) => p.batchId))) {
-        const b = await this.d.store.findPayoutBatch(batchId);
-        if (b?.portoneBulkPayoutId) bulkIds.add(b.portoneBulkPayoutId);
-      }
-      for (const bulkPayoutId of bulkIds) for (const item of await transport.listPayouts({ bulkPayoutId })) portonePayoutToTransfer.set(item.payoutId, item.transferId);
-    } catch (e) {
-      // 끝까지 읽지 못했다: 아무것도 쓰지 않고 성공 시각·읽은 시각을 옮기지 않는다(J-T22 ③)
-      this.d.log?.portoneReconciliationFailed?.({ name: 'WITHDRAWAL', kind: errorKind(e), at: now });
-      throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 이체 원장을 읽지 못했습니다');
-    }
+    const { withdrawals, manualTransferOf } = await this.#readWithdrawals(transport, candidates, from, now);
     const byPgPayoutId = new Map(candidates.filter((p) => p.pgPayoutId !== null).map((p) => [p.pgPayoutId!, p]));
     const matchedPayouts = new Set<string>();
     let haltedOn = sync?.haltedOn ?? null;
-    for (const t of [...transfers].sort((a, b) => a.transferredAt.getTime() - b.transferredAt.getTime())) {
-      const manualId = t.payoutId ? portonePayoutToTransfer.get(t.payoutId) : undefined;
+    for (const t of [...withdrawals].sort((a, b) => a.transferredAt.getTime() - b.transferredAt.getTime())) {
+      const manualId = t.payoutId ? manualTransferOf.get(t.payoutId) : undefined;
       const p = manualId ? byPgPayoutId.get(manualId) : undefined;
       if (p && !matchedPayouts.has(p.payoutId)) {
         matchedPayouts.add(p.payoutId);
-        const s = await this.d.store.findStatementById(p.statementId);
-        const account = s ? await this.d.store.findPayoutAccount(s.promoterId) : undefined;
-        const kyc = s ? await this.d.store.findKyc(s.promoterId) : undefined;
-        const holderOk = t.holderName === null ? null : kyc?.legalName ? holderMatches(t.holderName, { legalName: kyc.legalName, representative: kyc.representative ?? '' }) : false;
-        const accountOk = account !== undefined && t.bankCode === account.bankCode && t.accountLast4 === account.accountLast4;
-        const ok = t.amount === p.amount && accountOk && holderOk !== false;
-        const write: PayoutWrite = {
-          portoneTransfer: { transferId: t.transferId, withdrawalType: t.withdrawalType, payoutId: p.payoutId, amount: t.amount, bankCode: t.bankCode, accountLast4: t.accountLast4, holderMatched: holderOk, checkResult: ok ? 'MATCHED' : 'MISMATCH', transferredAt: t.transferredAt, checkedAt: now },
-          payoutUpdates: [{ payoutId: p.payoutId, set: { pgTransferId: t.transferId, transferCheck: ok ? 'MATCHED' : 'MISMATCH', transferCheckedAt: now, updatedAt: now } }],
-          ...(ok
-            ? {}
-            : {
-                caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', t.transferId, `portone-transfer:${t.transferId}`, now)],
-                alertRequests: [this.#alert(PORTONE_ALERT.withdrawalUnmatched, 'SEV2', t.transferId, `portone-transfer-alert:${t.transferId}`, now)],
-              }),
-        };
-        if (!(await this.d.store.writePayoutChanges(write)).ok) continue;
+        const checked = await this.#recordLinkedTransfer(t, p, now);
+        if (checked === undefined) continue;
         out.checked += 1;
-        if (!ok) {
-          out.mismatched += 1;
-          this.d.signals?.portoneWithdrawalUnmatched?.();
-        }
+        if (checked === 'MATCHED') continue;
+        out.mismatched += 1;
+        this.d.signals?.portoneWithdrawalUnmatched?.();
         continue;
       }
       // 지급 건과 이어지지 않는 출금: 이체 쪽 UNLINKED, 그날(KST) 남은 포트원 실행을 멈춘다(ADR-0370 결정 8 ①)
       const today = kstDateOf(now);
-      const halts = await this.#haltCases(today, t.transferId, now);
-      const write: PayoutWrite = {
-        portoneTransfer: { transferId: t.transferId, withdrawalType: t.withdrawalType, payoutId: null, amount: t.amount, bankCode: t.bankCode, accountLast4: t.accountLast4, holderMatched: null, checkResult: 'UNLINKED', transferredAt: t.transferredAt, checkedAt: now },
-        caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', t.transferId, `portone-transfer:${t.transferId}`, now), ...halts],
-        alertRequests: [this.#alert(PORTONE_ALERT.withdrawalUnmatched, 'SEV2', t.transferId, `portone-transfer-alert:${t.transferId}`, now)],
-        ledgerSync: { name: 'WITHDRAWAL', lastSuccessAt: sync?.lastSuccessAt ?? null, readThrough: sync?.readThrough ?? null, haltedOn: today, updatedAt: now },
-      };
-      if (!(await this.d.store.writePayoutChanges(write)).ok) continue;
+      if (!(await this.#recordUnlinkedTransfer(t, sync, today, now))) continue;
       haltedOn = today;
       out.checked += 1;
       out.unlinked += 1;
@@ -373,17 +361,77 @@ export class PortonePayouts {
     for (const p of candidates) {
       if (p.status !== 'COMPLETED' || matchedPayouts.has(p.payoutId) || p.transferCheck !== null) continue;
       if (now.getTime() - p.updatedAt.getTime() < MISSING_AFTER_MS) continue;
-      const write: PayoutWrite = {
-        payoutUpdates: [{ payoutId: p.payoutId, from: ['COMPLETED'], set: { transferCheck: 'MISSING', transferCheckedAt: now, updatedAt: now } }],
-        caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', p.payoutId, `portone-missing:${p.payoutId}`, now)],
-        alertRequests: [this.#alert(PORTONE_ALERT.withdrawalUnmatched, 'SEV2', p.payoutId, `portone-missing-alert:${p.payoutId}`, now)],
-      };
-      if (!(await this.d.store.writePayoutChanges(write)).ok) continue;
+      if (!(await this.#recordMissingTransfer(p, now))) continue;
       out.missing += 1;
       this.d.signals?.portoneWithdrawalUnmatched?.();
     }
     await this.d.store.saveLedgerSync({ name: 'WITHDRAWAL', lastSuccessAt: now, readThrough: new Date(now.getTime() - READ_OVERLAP_MS), haltedOn, updatedAt: now });
     return out;
+  }
+
+  /**
+   * 기간 안의 출금과, 포트원 지급 ID → 수기 정산건 ID(= 지급 건의 결제사 지급 ID) 표를 읽는다. 표는 대상 지급 건의 묶음 지급 내역으로 잇는다
+   * @throws SettlementProblem 끝까지 읽지 못했다: 부르는 쪽은 아무것도 쓰지 않고 성공 시각·읽은 시각을 옮기지 않는다(J-T22 ③)
+   */
+  async #readWithdrawals(transport: PortonePlatformTransport, candidates: readonly PayoutRecord[], from: Date, now: Date): Promise<{ withdrawals: readonly PortoneAccountTransfer[]; manualTransferOf: ReadonlyMap<string, string> }> {
+    const manualTransferOf = new Map<string, string>();
+    try {
+      const withdrawals = (await transport.listAccountTransfers({ from, to: now })).filter((t) => t.type === 'WITHDRAWAL');
+      const bulkIds = new Set<string>();
+      for (const batchId of new Set(candidates.map((p) => p.batchId))) {
+        const b = await this.d.store.findPayoutBatch(batchId);
+        if (b?.portoneBulkPayoutId) bulkIds.add(b.portoneBulkPayoutId);
+      }
+      for (const bulkPayoutId of bulkIds) for (const item of await transport.listPayouts({ bulkPayoutId })) manualTransferOf.set(item.payoutId, item.transferId);
+      return { withdrawals, manualTransferOf };
+    } catch (e) {
+      this.d.log?.portoneReconciliationFailed?.({ name: 'WITHDRAWAL', kind: errorKind(e), at: now });
+      throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 이체 원장을 읽지 못했습니다');
+    }
+  }
+
+  /** 지급 건과 이어진 출금의 금액·계좌·예금주를 견줘 적는다. 다른 처리가 먼저 써서 적지 못했으면 undefined다 */
+  async #recordLinkedTransfer(t: PortoneAccountTransfer, p: PayoutRecord, now: Date): Promise<'MATCHED' | 'MISMATCH' | undefined> {
+    const s = await this.d.store.findStatementById(p.statementId);
+    const account = s ? await this.d.store.findPayoutAccount(s.promoterId) : undefined;
+    const kyc = s ? await this.d.store.findKyc(s.promoterId) : undefined;
+    // 이체 원장에 예금주가 없으면 null(모름)이고, 모름은 불일치로 보지 않는다
+    const holderMatched = t.holderName === null ? null : isVerifiedHolder(t.holderName, kyc);
+    const matched = t.amount === p.amount && isRegisteredAccount(t, account) && holderMatched !== false;
+    const result = matched ? 'MATCHED' : 'MISMATCH';
+    const write: PayoutWrite = {
+      portoneTransfer: { transferId: t.transferId, withdrawalType: t.withdrawalType, payoutId: p.payoutId, amount: t.amount, bankCode: t.bankCode, accountLast4: t.accountLast4, holderMatched, checkResult: result, transferredAt: t.transferredAt, checkedAt: now },
+      payoutUpdates: [{ payoutId: p.payoutId, set: { pgTransferId: t.transferId, transferCheck: result, transferCheckedAt: now, updatedAt: now } }],
+      ...(matched
+        ? {}
+        : {
+            caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', t.transferId, `portone-transfer:${t.transferId}`, now)],
+            alertRequests: [this.#alert(PORTONE_ALERT.withdrawalUnmatched, 'SEV2', t.transferId, `portone-transfer-alert:${t.transferId}`, now)],
+          }),
+    };
+    return (await this.d.store.writePayoutChanges(write)).ok ? result : undefined;
+  }
+
+  /** 지급 건과 이어지지 않는 출금을 적고 그날(today) 실행을 멈춘다. 적지 못했으면 거짓이다 */
+  async #recordUnlinkedTransfer(t: PortoneAccountTransfer, sync: PortoneLedgerSyncRecord | undefined, today: string, now: Date): Promise<boolean> {
+    const halts = await this.#haltCases(today, t.transferId, now);
+    const write: PayoutWrite = {
+      portoneTransfer: { transferId: t.transferId, withdrawalType: t.withdrawalType, payoutId: null, amount: t.amount, bankCode: t.bankCode, accountLast4: t.accountLast4, holderMatched: null, checkResult: 'UNLINKED', transferredAt: t.transferredAt, checkedAt: now },
+      caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', t.transferId, `portone-transfer:${t.transferId}`, now), ...halts],
+      alertRequests: [this.#alert(PORTONE_ALERT.withdrawalUnmatched, 'SEV2', t.transferId, `portone-transfer-alert:${t.transferId}`, now)],
+      ledgerSync: { name: 'WITHDRAWAL', lastSuccessAt: sync?.lastSuccessAt ?? null, readThrough: sync?.readThrough ?? null, haltedOn: today, updatedAt: now },
+    };
+    return (await this.d.store.writePayoutChanges(write)).ok;
+  }
+
+  /** 맞는 출금이 없는 완료 지급 건을 MISSING으로 적는다. 적지 못했으면 거짓이다 */
+  async #recordMissingTransfer(p: PayoutRecord, now: Date): Promise<boolean> {
+    const write: PayoutWrite = {
+      payoutUpdates: [{ payoutId: p.payoutId, from: ['COMPLETED'], set: { transferCheck: 'MISSING', transferCheckedAt: now, updatedAt: now } }],
+      caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', p.payoutId, `portone-missing:${p.payoutId}`, now)],
+      alertRequests: [this.#alert(PORTONE_ALERT.withdrawalUnmatched, 'SEV2', p.payoutId, `portone-missing-alert:${p.payoutId}`, now)],
+    };
+    return (await this.d.store.writePayoutChanges(write)).ok;
   }
 
   /** 그날 이미 연 실행 건이 있는 포트원 묶음마다 '실행 멈춤' 건(새 사건 키 portone-execution-halt:{묶음}:{날짜}, 계획 I-13) */
@@ -409,14 +457,7 @@ export class PortonePayouts {
     const result = { checked: 0, mismatched: 0, excludedStatements: [] as string[], heldStatements: [] as string[] };
     if (!transport) return result;
     const now = this.#now();
-    const today = kstDateOf(now);
-    const partners: PortonePartnerRecord[] = [];
-    if (input.promoterIds) {
-      for (const id of input.promoterIds) {
-        const p = await this.d.store.findPortonePartner(id);
-        if (p) partners.push(p);
-      }
-    } else partners.push(...(await this.d.store.listPortonePartners(LIST_LIMIT)));
+    const partners = await this.#partnersToCheck(input.promoterIds);
     let failed = false;
     const matchedPromoters = new Set<string>();
     for (const partner of partners) {
@@ -431,8 +472,7 @@ export class PortonePayouts {
       result.checked += 1;
       const account = await this.d.store.findPayoutAccount(partner.promoterId);
       const kyc = await this.d.store.findKyc(partner.promoterId);
-      const same = (a: { bankCode: string; accountLast4: string; holderName: string }) =>
-        account !== undefined && a.bankCode === account.bankCode && a.accountLast4 === account.accountLast4 && Boolean(kyc?.legalName) && holderMatches(a.holderName, { legalName: kyc?.legalName ?? '', representative: kyc?.representative ?? '' });
+      const same = (a: { bankCode: string; accountLast4: string; holderName: string }) => isRegisteredAccount(a, account) && isVerifiedHolder(a.holderName, kyc);
       const matched = same(remote) && (remote.scheduled === null || same(remote.scheduled));
       await this.d.store.savePortonePartner({ ...partner, lastAccountCheck: matched ? 'MATCHED' : 'MISMATCH', lastAccountCheckedAt: now, updatedAt: now });
       if (matched) {
@@ -440,46 +480,14 @@ export class PortonePayouts {
         continue;
       }
       result.mismatched += 1;
-      const statements = await this.d.store.listStatementsOfPromoter(partner.promoterId, 'PORTONE', ['CONFIRMED', 'SCHEDULED']);
-      const caseRequests = [this.#case('PORTONE_LEDGER_MISMATCH', partner.promoterId, `portone-account:${partner.promoterId}:${today}`, now)];
-      const alertRequests = [this.#alert(PORTONE_ALERT.partnerAccountMismatch, 'SEV2', partner.promoterId, `portone-account-alert:${partner.promoterId}:${today}`, now)];
-      let attached = false;
-      for (const s of statements) {
-        const ok = await this.#pullOut(s, 'ACCOUNT_MISMATCH', now, attached ? {} : { caseRequests, alertRequests });
-        if (ok) {
-          attached = true;
-          result.heldStatements.push(s.statementId);
-          result.excludedStatements.push(s.statementId);
-        } else if (s.status === 'SCHEDULED' && s.payoutDate === input.settlementDate) {
-          // 수기 정산건을 취소하지 못했다: 그날 실행에서만 뺀다(사람이 본다)
-          result.excludedStatements.push(s.statementId);
-        }
-      }
-      if (!attached) {
-        await this.d.store.insertCaseRequests(caseRequests);
-        await this.d.store.insertAlertRequests(alertRequests);
-      }
+      const pulled = await this.#pullOutPartner(partner.promoterId, input.settlementDate, now);
+      result.heldStatements.push(...pulled.held);
+      result.excludedStatements.push(...pulled.excluded);
     }
     if (input.settlementDate && matchedPromoters.size > 0) {
       const items = input.settlements === undefined ? await this.#readSettlements(transport, input.settlementDate, now) : input.settlements;
       if (!items) failed = true;
-      else {
-        const byTransfer = new Map(items.map((i) => [i.transferId, i]));
-        for (const promoterId of matchedPromoters) {
-          const partner = partners.find((p) => p.promoterId === promoterId)!;
-          for (const s of await this.d.store.listStatementsOfPromoter(promoterId, 'PORTONE', ['SCHEDULED'])) {
-            if (s.payoutDate !== input.settlementDate) continue;
-            const item = byTransfer.get(s.statementId);
-            if (item && item.amount === s.payoutAmount && item.partnerId === partner.portonePartnerId) continue;
-            // 정산 내역 금액이 다르다: 그 정산서만 그날 실행에서 뺀다(상태는 SCHEDULED 그대로, 다음 영업일 실행 건이 다시 본다 [가정])
-            result.excludedStatements.push(s.statementId);
-            await this.d.store.writePayoutChanges({
-              caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', s.statementId, `portone-settlement:${s.statementId}:${input.settlementDate}`, now)],
-              alertRequests: [this.#alert(PORTONE_ALERT.partnerAccountMismatch, 'SEV2', s.statementId, `portone-settlement-alert:${s.statementId}:${input.settlementDate}`, now)],
-            });
-          }
-        }
-      }
+      else result.excludedStatements.push(...(await this.#checkSettlementItems([...matchedPromoters].map((id) => partners.find((p) => p.promoterId === id)!), items, input.settlementDate, now)));
     }
     const all = await this.d.store.listPortonePartners(LIST_LIMIT);
     this.d.signals?.portonePartnerAccountMismatch?.(all.filter((p) => p.lastAccountCheck === 'MISMATCH').length);
@@ -488,6 +496,62 @@ export class PortonePayouts {
       await this.d.store.saveLedgerSync({ name: 'PARTNER_ACCOUNT', lastSuccessAt: now, readThrough: prev?.readThrough ?? null, haltedOn: prev?.haltedOn ?? null, updatedAt: now });
     }
     return result;
+  }
+
+  /** 대조할 파트너. 고르지 않으면 모든 파트너이고, 고른 파트너 가운데 포트원에 등록되지 않은 파트너는 뺀다 */
+  async #partnersToCheck(promoterIds: readonly string[] | undefined): Promise<readonly PortonePartnerRecord[]> {
+    if (!promoterIds) return this.d.store.listPortonePartners(LIST_LIMIT);
+    const partners: PortonePartnerRecord[] = [];
+    for (const id of promoterIds) {
+      const p = await this.d.store.findPortonePartner(id);
+      if (p) partners.push(p);
+    }
+    return partners;
+  }
+
+  /** 계좌가 다른 파트너의 정산서를 HELD ACCOUNT_MISMATCH로 빼고 CS·SEV2를 한 번 남긴다. 첫 정산서와 한 쓰기에 넣고, 뺀 정산서가 없으면 따로 쓴다 */
+  async #pullOutPartner(promoterId: string, settlementDate: string | undefined, now: Date): Promise<{ held: string[]; excluded: string[] }> {
+    const today = kstDateOf(now);
+    const held: string[] = [];
+    const excluded: string[] = [];
+    const statements = await this.d.store.listStatementsOfPromoter(promoterId, 'PORTONE', ['CONFIRMED', 'SCHEDULED']);
+    const caseRequests = [this.#case('PORTONE_LEDGER_MISMATCH', promoterId, `portone-account:${promoterId}:${today}`, now)];
+    const alertRequests = [this.#alert(PORTONE_ALERT.partnerAccountMismatch, 'SEV2', promoterId, `portone-account-alert:${promoterId}:${today}`, now)];
+    for (const s of statements) {
+      const noticeAttached = held.length > 0;
+      if (await this.#pullOut(s, 'ACCOUNT_MISMATCH', now, noticeAttached ? {} : { caseRequests, alertRequests })) {
+        held.push(s.statementId);
+        excluded.push(s.statementId);
+      } else if (s.status === 'SCHEDULED' && s.payoutDate === settlementDate) {
+        // 수기 정산건을 취소하지 못했다: 그날 실행에서만 뺀다(사람이 본다)
+        excluded.push(s.statementId);
+      }
+    }
+    if (held.length === 0) {
+      await this.d.store.insertCaseRequests(caseRequests);
+      await this.d.store.insertAlertRequests(alertRequests);
+    }
+    return { held, excluded };
+  }
+
+  /** 계좌가 맞은 파트너의 그날 정산서를 포트원 정산 내역과 견준다. 내역이 없거나 금액·파트너가 다른 정산서 ID를 돌려준다 */
+  async #checkSettlementItems(partners: readonly PortonePartnerRecord[], items: readonly PartnerSettlementItem[], settlementDate: string, now: Date): Promise<string[]> {
+    const excluded: string[] = [];
+    const byTransfer = new Map(items.map((i) => [i.transferId, i]));
+    for (const partner of partners) {
+      for (const s of await this.d.store.listStatementsOfPromoter(partner.promoterId, 'PORTONE', ['SCHEDULED'])) {
+        if (s.payoutDate !== settlementDate) continue;
+        const item = byTransfer.get(s.statementId);
+        if (item && item.amount === s.payoutAmount && item.partnerId === partner.portonePartnerId) continue;
+        // 정산 내역 금액이 다르다: 그 정산서만 그날 실행에서 뺀다(상태는 SCHEDULED 그대로, 다음 영업일 실행 건이 다시 본다 [가정])
+        excluded.push(s.statementId);
+        await this.d.store.writePayoutChanges({
+          caseRequests: [this.#case('PORTONE_LEDGER_MISMATCH', s.statementId, `portone-settlement:${s.statementId}:${settlementDate}`, now)],
+          alertRequests: [this.#alert(PORTONE_ALERT.partnerAccountMismatch, 'SEV2', s.statementId, `portone-settlement-alert:${s.statementId}:${settlementDate}`, now)],
+        });
+      }
+    }
+    return excluded;
   }
 
   /** 08:00 KST 뒤 그날 첫 tick의 전체 계좌 대조(하루 한 번: 그날 08:00 뒤 성공이 있으면 건너뜀). 부르지 않았으면 undefined */

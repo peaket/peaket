@@ -106,23 +106,28 @@ export class EdgeFlagSync {
       if (this.#paused()) return;
       const now = this.clock.now();
       for (const eventId of [...this.#pending.keys()].slice(0, EDGE_FLAG_RESYNC_BATCH)) {
-        try {
-          await this.#resync(eventId, now);
-        } catch (err) {
-          // 한 회차의 예상 못 한 오류(깨진 일정 등)로 같은 주기의 뒤 회차를 멈추지 않는다. 이 회차는 다음 주기에 다시 본다
-          this.o.logger?.warn({ dep: 'edge-kvs', eventId, err: errorSummary(err) }, '엣지 매진 표시를 다시 맞추다 예상 못 한 오류가 났다(다음 회차로 간다)');
-        } finally {
-          // 본 회차는 뒤로 보낸다(안 풀리는 회차가 앞에 쌓여도 뒤 회차가 굶지 않게)
-          const p = this.#pending.get(eventId);
-          if (p) {
-            this.#pending.delete(eventId);
-            this.#pending.set(eventId, p);
-          }
-        }
+        await this.#resyncOne(eventId, now);
       }
     } finally {
       this.#ticking = false;
       this.#report();
+    }
+  }
+
+  /** 회차 하나를 다시 맞추고 줄의 뒤로 보낸다. 던지지 않는다 */
+  async #resyncOne(eventId: string, now: number): Promise<void> {
+    try {
+      await this.#resync(eventId, now);
+    } catch (err) {
+      // 한 회차의 예상 못 한 오류(깨진 일정 등)로 같은 주기의 뒤 회차를 멈추지 않는다. 이 회차는 다음 주기에 다시 본다
+      this.o.logger?.warn({ dep: 'edge-kvs', eventId, err: errorSummary(err) }, '엣지 매진 표시를 다시 맞추다 예상 못 한 오류가 났다(다음 회차로 간다)');
+    } finally {
+      // 본 회차는 뒤로 보낸다(안 풀리는 회차가 앞에 쌓여도 뒤 회차가 굶지 않게)
+      const p = this.#pending.get(eventId);
+      if (p) {
+        this.#pending.delete(eventId);
+        this.#pending.set(eventId, p);
+      }
     }
   }
 

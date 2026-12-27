@@ -5,7 +5,7 @@
 // 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고(ADR-0333 결정 2), 듣기 시작한 뒤 Kafka 소비자(구매 세션·탈퇴·회차 판매 상태, ADR-0214)를 켠다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock, publicAddressFromEnv } from '@peaket/platform';
+import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, type PlatformService, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock, publicAddressFromEnv } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
@@ -47,15 +47,127 @@ export interface StartedService {
 /** 사본 PUT 하나의 마감 [가정]. 다시 시도하지 않는다: 옛 초의 파일이 늦게 가서 새 파일을 덮지 않게 하고, 다음 주기가 새로 쓴다(ADR-0456 결정 9) */
 const MIRROR_PUT_DEADLINE_MS = 2_000;
 
+type Env = StartOptions['env'];
+
+/** 이 파드의 이름(지표·원장·Kafka 클라이언트 이름에 쓴다) */
+const podNameOf = (env: Env): string => (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
+
+/** 대기열 Redis 클러스터 시작 노드 주소들(쉼표로 나눔, 없으면 빈 배열) */
+const clusterUrlsOf = (env: Env): string[] =>
+  (env.PEAKET_QUEUE_REDIS_CLUSTER_URLS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** 서비스 지표 저장소가 생긴 뒤 차단기를 다는 자리 */
+interface BreakerHolder {
+  b?: CircuitBreaker;
+}
+/** 차단기를 달았으면 그것을 거쳐, 아직 없으면 바로 부른다 */
+const throughBreaker = (holder: BreakerHolder): Pick<CircuitBreaker, 'run'> => ({ run: (a) => (holder.b ? holder.b.run(a) : a()) });
+
+/** 서비스 로거가 생긴 뒤 다는 로그 함수 */
+interface CaseLog {
+  warn?: (fields: Record<string, unknown>, message: string) => void;
+}
+
+/**
+ * 이의 건 요청(support.cases-requested, 거래·제어 클러스터 = 소비자와 같은 PEAKET_KAFKA_BROKERS, ADR-0259 결정 6). queue-svc의 첫 Kafka 생산자다.
+ * 브로커가 없으면(local·ci만 허락) 이의만 503이다. Kafka를 띄우지 못하는 PC의 화면 연결은 '발행 성공' 대역(PEAKET_CASE_REQUESTS_STUB=accept, local·ci 전용)을 쓴다
+ */
+async function casePublisherOf(env: Env, serviceEnv: string, kafka: ReturnType<typeof kafkaConsumersFromEnv>, caseLog: CaseLog): Promise<{ cases: CaseRequestPublisher | undefined; kafkaCases: KafkaCaseRequests | undefined; caseWarnings: string[] }> {
+  const caseStub = env.PEAKET_CASE_REQUESTS_STUB;
+  if (caseStub !== undefined && (caseStub !== 'accept' || !['local', 'ci'].includes(serviceEnv))) throw new Error('PEAKET_CASE_REQUESTS_STUB는 local·ci에서 accept만 쓴다');
+  const caseWarnings: string[] = [];
+  let kafkaCases: KafkaCaseRequests | undefined;
+  let cases: CaseRequestPublisher | undefined;
+  if (kafka.enabled) {
+    try {
+      // 네이티브 모듈은 켤 때만 싣는다(시험과 Kafka 없는 환경은 모듈 없이 돈다). 싣지 못해도 시작은 막지 않는다(이의만 503)
+      const { createKafkaProducer, withTraceHeaders } = await import('@peaket/platform/stream-worker');
+      const pod = podNameOf(env);
+      const { brokers, auth, env: kafkaEnv } = kafka;
+      kafkaCases = new KafkaCaseRequests(() => createKafkaProducer({ kind: 'default', brokers, clientId: `queue-svc-${kafkaEnv}-${pod}`, auth }), () => withTraceHeaders());
+      cases = kafkaCases;
+    } catch {
+      caseWarnings.push('Kafka 클라이언트를 싣지 못해 이의 접수가 503이다');
+    }
+  } else if (caseStub === 'accept') {
+    cases = new LocalCaseRequests((c) => caseLog.warn?.({ dep: 'kafka', appealId: c.sourceId, eventKey: c.eventKey }, '건 요청 발행 대역(local·ci): 내지 않고 받은 것으로 친다'));
+    caseWarnings.push('이의 건 요청이 발행 대역이다(PEAKET_CASE_REQUESTS_STUB=accept, local·ci 전용)');
+  } else {
+    caseWarnings.push('PEAKET_KAFKA_BROKERS가 없어 이의 접수가 503이다(추가 검증 제출은 그대로다)');
+  }
+  return { cases, kafkaCases, caseWarnings };
+}
+
+/** 업무 gRPC 포트가 받는 서비스들. 처리 실패는 서비스 로그에 남긴다 */
+function businessGrpcServices(service: PlatformService, env: Env, reassessSignals: PromReassessSignals): Parameters<typeof startGrpcServer>[0]['services'] {
+  return [
+    {
+      definition: queuePackage().VerificationAppealService.service,
+      handlers: verificationAppealHandlers({ get: service.app.get(GetVerificationAppeal), resolve: service.app.get(ResolveVerificationAppeal) }, (method, err) =>
+        service.logger.error({ err: errorSummary(err), method }, 'VerificationAppealService 처리 실패'),
+      ),
+    },
+    {
+      definition: queuePackage().PriorityGrantService.service,
+      handlers: priorityGrantHandlers({ run: (i) => service.app.get(SetPriorityGrant).run(i) }, (method, err) =>
+        service.logger.error({ err: errorSummary(err), method }, 'PriorityGrantService 처리 실패'),
+      ),
+    },
+    {
+      definition: queuePackage().BookingRestrictionService.service,
+      handlers: bookingRestrictionHandlers(
+        { apply: (i) => service.app.get(BOOKING_RESTRICTIONS).apply(i) },
+        (method, err) => service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패'),
+        { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
+      ),
+    },
+    {
+      // 팬 조회의 대기 참여 이력(ops-svc만, SCR-066·F-06-5). 부르는 쪽·토큰은 처리기가 본다
+      definition: queuePackage().FanQueueQueryService.service,
+      handlers: fanQueueQueryHandlers(
+        { history: service.app.get(FAN_QUEUE_HISTORY) },
+        (method, err) => service.logger.error({ err: errorSummary(err), method }, 'FanQueueQueryService 처리 실패'),
+        { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
+      ),
+    },
+    {
+      // 재평가 대기 격리(trust-svc만, F-04-21-consume). 결과를 지표로 세고 상한 도달은 보안 로그로 남긴다
+      definition: queuePackage().QueueService.service,
+      handlers: isolateWaitingHandlers(
+        {
+          run: async (i) => {
+            const out = await service.app.get(IsolateWaiting).run(i);
+            reassessSignals.isolation(out.result);
+            if (out.result === 'CAP_REACHED') {
+              service.logger.warn({ kind: 'security', event: 'queue_reassess_cap_reached', eventId: i.eventId, pattern: i.pattern }, '재평가 격리 상한에 닿아 격리하지 않았다');
+            }
+            return out;
+          },
+        },
+        (message) => service.logger.error({ method: 'QueueService.IsolateWaiting', reason: message }, 'QueueService 처리 실패'),
+      ),
+    },
+  ];
+}
+
+/** 엣지 매진 표시 지표(docs/observability.md §5)를 만들어 붙인다 */
+function edgeFlagSignalsOn(registry: PlatformService['metrics']['registry']) {
+  const registers = [registry];
+  const edgeFailed = new Counter({ name: 'queue_edge_flag_failures_total', help: '엣지 매진 표시(키 값 저장소 sale:{회차}) 쓰기 실패', registers });
+  const edgeUnsynced = new Gauge({ name: 'queue_edge_flag_unsynced_events', help: '마지막 쓰기가 실패해 notice와 맞추지 못한 회차 수(want: 바라는 값 on·off)', labelNames: ['want'] as const, registers });
+  const edgeAhead = new Gauge({ name: 'queue_edge_flag_ahead_events', help: 'notice보다 큰 판의 엣지 매진 표시가 있어 바꾸지 못한 회차 수(꾸민 값이거나 notice를 잃었다)', registers });
+  return { failed: () => edgeFailed.inc(), unsynced: (want: 'on' | 'off', n: number) => edgeUnsynced.set({ want }, n), ahead: (n: number) => edgeAhead.set(n) };
+}
+
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   // 순수 선착순 시험 값(ADR-0459 결정 7): local·ci가 아니면 이름이 있기만 해도 여기서 던진다. 일정을 읽는 모든 자리에 같은 값을 넘긴다(하나라도 빠지면 진입은 되는데 상태 파일은 404다)
   const plainFifo = plainFifoFromEnv(env);
   // 대기열 Redis: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표)
-  const clusterUrls = (env.PEAKET_QUEUE_REDIS_CLUSTER_URLS ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const clusterUrls = clusterUrlsOf(env);
   const url = env.PEAKET_QUEUE_REDIS_URL;
   if (!url && clusterUrls.length === 0) throw new Error('PEAKET_QUEUE_REDIS_URL이나 PEAKET_QUEUE_REDIS_CLUSTER_URLS가 없다(비밀 관리에서 넣는다)');
 
@@ -75,11 +187,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 차단기는 서비스 지표 저장소가 생긴 뒤 진짜를 단다(그 전에는 요청을 받지 않아 부르지 않는다). 판정을 못 받을 때의 파드 메모리 한도(§11.2)에는 ASN 분류표 사본을 쓴다
   const SERVICE_ENV = env.PEAKET_ENV || 'prod';
   const trustGrpc = env.PEAKET_TRUST_GRPC_URL;
-  if (!trustGrpc && !['local', 'ci', 'demo'].includes(SERVICE_ENV)) throw new Error('PEAKET_TRUST_GRPC_URL이 없다(trust-svc host:port)');
-  const trustBreakerHolder: { b?: CircuitBreaker } = {};
+  /** 이웃 서비스 주소 없이 시작해도 되는 환경인가 */
+  const canRunAlone = ['local', 'ci', 'demo'].includes(SERVICE_ENV);
+  if (!trustGrpc && !canRunAlone) throw new Error('PEAKET_TRUST_GRPC_URL이 없다(trust-svc host:port)');
+  const trustBreakerHolder: BreakerHolder = {};
   const riskSignals = new PromRiskSignals();
   const trustRisk = trustGrpc
-    ? new GrpcTrustRisk(trustGrpc, loadPlatformConfig(env).grpcLbProfile, { run: (a) => (trustBreakerHolder.b ? trustBreakerHolder.b.run(a) : a()) }, riskSignals)
+    ? new GrpcTrustRisk(trustGrpc, loadPlatformConfig(env).grpcLbProfile, throughBreaker(trustBreakerHolder), riskSignals)
     : undefined;
   const asnFile = env.PEAKET_ASN_TABLE_FILE;
   const asnLog: { warn?: (reason: string) => void } = {};
@@ -87,48 +201,25 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const degradedLimits = new MemoryDegradedLimits(systemClock, asnTable);
   // 추가 검증 제출의 본인확인 재통과(BOT-090, identity.proto CheckReverification). 주소가 없으면 local·ci·demo만 늘 503으로 시작하고, 그 밖은 시작하지 않는다(trust-svc 주소와 같은 규칙)
   const identityGrpc = env.PEAKET_IDENTITY_GRPC_URL;
-  if (!identityGrpc && !['local', 'ci', 'demo'].includes(SERVICE_ENV)) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(identity-svc host:port)');
-  const identityBreakerHolder: { b?: CircuitBreaker } = {};
-  const reverification = identityGrpc ? new GrpcReverification(identityGrpc, loadPlatformConfig(env).grpcLbProfile, { run: (a) => (identityBreakerHolder.b ? identityBreakerHolder.b.run(a) : a()) }) : undefined;
+  if (!identityGrpc && !canRunAlone) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(identity-svc host:port)');
+  const identityBreakerHolder: BreakerHolder = {};
+  const reverification = identityGrpc ? new GrpcReverification(identityGrpc, loadPlatformConfig(env).grpcLbProfile, throughBreaker(identityBreakerHolder)) : undefined;
   // 입장 확정 전 1인 한도 확인(purchase-svc PurchaseQuotaService). 주소가 없으면 로컬·CI는 사전 검사를 끄고,
   // 운영은 경고만 남기고 fail-open한다(좌석 홀드·판매 확정이 최종 방어선을 지킨다)
   const purchaseGrpc = env.PEAKET_PURCHASE_GRPC_ADDR;
   const purchaseQuotas = purchaseGrpc
     ? new GrpcPurchaseQuotas(purchaseGrpc, loadPlatformConfig(env).grpcLbProfile, { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) })
     : undefined;
-  const purchaseQuotaMissing = !purchaseGrpc && !['local', 'ci', 'demo'].includes(SERVICE_ENV);
+  const purchaseQuotaMissing = !purchaseGrpc && !canRunAlone;
   const verificationSignals = new PromVerificationSignals();
   const reassessSignals = new PromReassessSignals();
   // 대기열 파일의 교차 출처 허용: 소비자 웹 하나(환경마다 주소가 다르다, 없으면 운영 주소)
   const webOrigin = publicAddressFromEnv(env, 'PEAKET_WEB_ORIGIN', DEFAULT_WEB_ORIGIN);
   // Kafka 소비자 설정은 듣기 전에 읽는다(브로커 주소가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다)
   const kafka = kafkaConsumersFromEnv(env);
-  // 이의 건 요청(support.cases-requested, 거래·제어 클러스터 = 소비자와 같은 PEAKET_KAFKA_BROKERS, ADR-0259 결정 6). queue-svc의 첫 Kafka 생산자다.
-  // 브로커가 없으면(local·ci만 허락) 이의만 503이다. Kafka를 띄우지 못하는 PC의 화면 연결은 '발행 성공' 대역(PEAKET_CASE_REQUESTS_STUB=accept, local·ci 전용)을 쓴다
-  const caseStub = env.PEAKET_CASE_REQUESTS_STUB;
-  if (caseStub !== undefined && (caseStub !== 'accept' || !['local', 'ci'].includes(SERVICE_ENV))) throw new Error('PEAKET_CASE_REQUESTS_STUB는 local·ci에서 accept만 쓴다');
-  const caseWarnings: string[] = [];
   /** 발행 대역의 로그는 서비스 로거가 생긴 뒤 단다 */
-  const caseLog: { warn?: (fields: Record<string, unknown>, message: string) => void } = {};
-  let kafkaCases: KafkaCaseRequests | undefined;
-  let cases: CaseRequestPublisher | undefined;
-  if (kafka.enabled) {
-    try {
-      // 네이티브 모듈은 켤 때만 싣는다(시험과 Kafka 없는 환경은 모듈 없이 돈다). 싣지 못해도 시작은 막지 않는다(이의만 503)
-      const { createKafkaProducer, withTraceHeaders } = await import('@peaket/platform/stream-worker');
-      const pod = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
-      const { brokers, auth, env: kafkaEnv } = kafka;
-      kafkaCases = new KafkaCaseRequests(() => createKafkaProducer({ kind: 'default', brokers, clientId: `queue-svc-${kafkaEnv}-${pod}`, auth }), () => withTraceHeaders());
-      cases = kafkaCases;
-    } catch {
-      caseWarnings.push('Kafka 클라이언트를 싣지 못해 이의 접수가 503이다');
-    }
-  } else if (caseStub === 'accept') {
-    cases = new LocalCaseRequests((c) => caseLog.warn?.({ dep: 'kafka', appealId: c.sourceId, eventKey: c.eventKey }, '건 요청 발행 대역(local·ci): 내지 않고 받은 것으로 친다'));
-    caseWarnings.push('이의 건 요청이 발행 대역이다(PEAKET_CASE_REQUESTS_STUB=accept, local·ci 전용)');
-  } else {
-    caseWarnings.push('PEAKET_KAFKA_BROKERS가 없어 이의 접수가 503이다(추가 검증 제출은 그대로다)');
-  }
+  const caseLog: CaseLog = {};
+  const { cases, kafkaCases, caseWarnings } = await casePublisherOf(env, SERVICE_ENV, kafka, caseLog);
   // 도착 시각 쿠키 키(ADR-0223): 없으면 쿠키를 읽지 않는다(그 환경은 쿠키 없는 일반 진입뿐이다, 시작에는 실패하지 않는다)
   const arrivals = HmacArrivalCookies.fromEnv(env);
   const arrivalSignals = new PromArrivalSignals();
@@ -150,7 +241,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ? { ops: createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 2_000 }), ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}) }
     : undefined;
   // 관제 1초 대기 집계(F-04-20): 세기 객체는 앱 모듈 전에, Kafka 버퍼는 서비스가 생긴 뒤 붙인다
-  const podName = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
+  const podName = podNameOf(env);
   const queueAggregate = queueAggregateWiring(SERVICE, env, podName);
   // OPS-190 사람별 대기 원장·기록기(ADR-0398). Kafka 버퍼는 queueAggregate.attach가 연 뒤에 쓴다
   const entryLedger = new RedisQueueEntryLedger(redis, podName);
@@ -256,10 +347,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   mirrorSignals.register(service.metrics.registry);
   // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 두 제어 토픽을 읽기 시작한다(다 읽어야 /ready 200). 브로커가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다
   let controlSync: ReturnType<typeof startServiceControlSync>;
-  try {
-    controlSync = startServiceControlSync(service, env);
-    await service.listen();
-  } catch (err) {
+  /** 시작하다 실패하면 이미 연 것을 닫는다(부른 쪽이 그 오류를 던진다) */
+  const closeAfterFailedStart = async (): Promise<void> => {
     asnTable.stop();
     await service.close().catch(() => undefined);
     await controlSync?.close();
@@ -272,6 +361,12 @@ export async function start(o: StartOptions): Promise<StartedService> {
     edge?.close();
     mirrorStore?.close();
     await Promise.allSettled([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
+  };
+  try {
+    controlSync = startServiceControlSync(service, env);
+    await service.listen();
+  } catch (err) {
+    await closeAfterFailedStart();
     throw err;
   }
 
@@ -285,68 +380,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
       port: service.config.grpcPort,
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
-      services: [
-        {
-          definition: queuePackage().VerificationAppealService.service,
-          handlers: verificationAppealHandlers({ get: service.app.get(GetVerificationAppeal), resolve: service.app.get(ResolveVerificationAppeal) }, (method, err) =>
-            service.logger.error({ err: errorSummary(err), method }, 'VerificationAppealService 처리 실패'),
-          ),
-        },
-        {
-          definition: queuePackage().PriorityGrantService.service,
-          handlers: priorityGrantHandlers({ run: (i) => service.app.get(SetPriorityGrant).run(i) }, (method, err) =>
-            service.logger.error({ err: errorSummary(err), method }, 'PriorityGrantService 처리 실패'),
-          ),
-        },
-        {
-          definition: queuePackage().BookingRestrictionService.service,
-          handlers: bookingRestrictionHandlers(
-            { apply: (i) => service.app.get(BOOKING_RESTRICTIONS).apply(i) },
-            (method, err) => service.logger.error({ err: errorSummary(err), method }, 'BookingRestrictionService 처리 실패'),
-            { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
-          ),
-        },
-        {
-          // 팬 조회의 대기 참여 이력(ops-svc만, SCR-066·F-06-5). 부르는 쪽·토큰은 처리기가 본다
-          definition: queuePackage().FanQueueQueryService.service,
-          handlers: fanQueueQueryHandlers(
-            { history: service.app.get(FAN_QUEUE_HISTORY) },
-            (method, err) => service.logger.error({ err: errorSummary(err), method }, 'FanQueueQueryService 처리 실패'),
-            { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) },
-          ),
-        },
-        {
-          // 재평가 대기 격리(trust-svc만, F-04-21-consume). 결과를 지표로 세고 상한 도달은 보안 로그로 남긴다
-          definition: queuePackage().QueueService.service,
-          handlers: isolateWaitingHandlers(
-            {
-              run: async (i) => {
-                const out = await service.app.get(IsolateWaiting).run(i);
-                reassessSignals.isolation(out.result);
-                if (out.result === 'CAP_REACHED') {
-                  service.logger.warn({ kind: 'security', event: 'queue_reassess_cap_reached', eventId: i.eventId, pattern: i.pattern }, '재평가 격리 상한에 닿아 격리하지 않았다');
-                }
-                return out;
-              },
-            },
-            (message) => service.logger.error({ method: 'QueueService.IsolateWaiting', reason: message }, 'QueueService 처리 실패'),
-          ),
-        },
-      ],
+      services: businessGrpcServices(service, env, reassessSignals),
     });
   } catch (err) {
-    asnTable.stop();
-    await service.close().catch(() => undefined);
-    await controlSync?.close();
-    trustBreakerHolder.b?.shutdown();
-    identityBreakerHolder.b?.shutdown();
-    trustRisk?.close();
-    reverification?.close();
-    await turnAlertWorker?.stop();
-    turnAlertSender?.close();
-    edge?.close();
-    mirrorStore?.close();
-    await Promise.allSettled([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
+    await closeAfterFailedStart();
     throw err;
   }
   service.logger.info({ port: grpc.port }, '업무 gRPC 포트를 열었다');
@@ -362,7 +399,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
             setSuspension: service.app.get(SetSaleSuspensionCopy),
             // 명령 3·7(F-02-1 OPS-300, ADR-0365 결정 6): q:{event:E}:notice·q:{event:PLATFORM}:notice
             setNotice: new SetQueueNotice(new RedisQueueNotices(redis)),
-            podName: (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64),
+            podName,
             nowMs: () => systemClock.now(),
             runbook: runbookGateConfigFromProcess(env, 'queue-svc', (e) => service.logger.warn({ runbookSecurity: e }, '런북 묶음을 거부했다')),
             preview: new PreviewWaiting({ reader: new RedisQueueWaitingReader(redis) }),
@@ -382,16 +419,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let edgeSync: EdgeFlagSync | undefined;
   if (!kafka.enabled) service.logger.warn({ dep: 'kafka' }, kafka.warning);
   else {
-    const pod = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
-    const registers = [service.metrics.registry];
     // 엣지 매진 표시(ADR-0219): 쓰기 함수의 환경 값(PEAKET_EDGE_WRITER_FUNCTION)이 없으면 엣지 410 없이 원본 410만 낸다.
     // 지표는 늘 만들어 둔다(엣지 포트가 없으면 늘 0, docs/observability.md §5). 멈춤 스위치 PEAKET_EDGE_SYNC(off·false·0이면 멈춤)는 엣지를 손으로 바꾸는 런북이 쓴다(바꾸면 다시 시작)
     const edgeSyncOff = edgeSyncPausedFromEnv(env);
     if (!edge) service.logger.warn({ dep: 'edge-kvs', paused: edgeSyncOff }, '엣지 매진 표시 저장소가 없어 엣지 410을 켜지 않는다(PEAKET_EDGE_WRITER_FUNCTION 없음, 원본 410만)');
-    const edgeFailed = new Counter({ name: 'queue_edge_flag_failures_total', help: '엣지 매진 표시(키 값 저장소 sale:{회차}) 쓰기 실패', registers });
-    const edgeUnsynced = new Gauge({ name: 'queue_edge_flag_unsynced_events', help: '마지막 쓰기가 실패해 notice와 맞추지 못한 회차 수(want: 바라는 값 on·off)', labelNames: ['want'] as const, registers });
-    const edgeAhead = new Gauge({ name: 'queue_edge_flag_ahead_events', help: 'notice보다 큰 판의 엣지 매진 표시가 있어 바꾸지 못한 회차 수(꾸민 값이거나 notice를 잃었다)', registers });
-    const edgeSignals = { failed: () => edgeFailed.inc(), unsynced: (want: 'on' | 'off', n: number) => edgeUnsynced.set({ want }, n), ahead: (n: number) => edgeAhead.set(n) };
+    const edgeSignals = edgeFlagSignalsOn(service.metrics.registry);
     const applySale = new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock, { plainFifo }), systemClock, {
       ...(edge ? { edge } : {}),
       logger: service.logger,
@@ -406,7 +438,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     consumers = startQueueConsumers({
       env: kafka.env,
       brokers: kafka.brokers,
-      clientId: `queue-svc-${kafka.env}-${pod}`,
+      clientId: `queue-svc-${kafka.env}-${podName}`,
       auth: kafka.auth,
       redis,
       handlers: {

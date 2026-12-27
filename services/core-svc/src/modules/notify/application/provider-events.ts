@@ -169,12 +169,7 @@ export class ProviderEvents {
       receivedAt,
       appliedAt: null,
     });
-    // 같은 보고의 재수신은 사건 표가 멱등이라 세지 않는다. 표에 있는 Solapi 코드만 템플릿 반려로 센다
-    if (created && event.provider === 'solapi' && event.resultCode && this.o.wiring?.sms?.templateRejectCodes?.has(event.resultCode)) {
-      this.o.notifySignals?.solapiReject?.('template');
-    } else if (created && event.provider === 'solapi' && event.resultCode && SOLAPI_BALANCE_CODES.has(event.resultCode)) {
-      this.o.notifySignals?.solapiReject?.('balance');
-    }
+    if (created) this.#countSolapiReject(event);
     if (!event.providerMessageId) return created ? 'accepted' : 'duplicate';
     const delivery = await this.o.store.findDeliveryByProviderMessageId(event.providerMessageId);
     if (!delivery) {
@@ -199,24 +194,36 @@ export class ProviderEvents {
     if (event.providerStatus === 'COMPLAINED' && subscriptionKind) {
       await this.o.subscriptions?.deleteSubscription(delivery.accountId, delivery.targetId, subscriptionKind);
     }
-    // 영구 반송·스팸 신고는 CS 건을 연다(notify §4.10.1). 같은 주소로 자동 재발송하지 않는다.
-    // 같은 사건이 다시 오거나(중복) 앞선 요청이 CS 건 sink에서 503을 받았으면 원장이 이미 BOUNCED·COMPLAINED이므로 여기서 다시 보장한다.
-    // 늦게 온 옛 사건(원장이 DELIVERED)은 건을 열지 않는다.
-    if (event.provider === 'ses' && delivery.deliveryId) {
-      const complained = event.providerStatus === 'COMPLAINED';
-      const bounced = event.providerStatus === 'BOUNCED' && isPermanentBounce(event.resultCode);
-      const alreadyUndelivered = delivery.providerStatus === 'BOUNCED' || delivery.providerStatus === 'COMPLAINED';
-      if ((complained || bounced) && (applied || alreadyUndelivered)) {
-        await this.o.csCases?.open({
-          deliveryId: delivery.resendOf ?? delivery.deliveryId,
-          reason: complained ? 'COMPLAINED' : 'BOUNCED',
-          provider: event.provider,
-          resultCode: event.resultCode,
-          occurredAt: event.occurredAt,
-        });
-      }
-    }
+    await this.#openUndeliveredCase(event, delivery, applied);
     return created ? 'accepted' : 'duplicate';
+  }
+
+  /** 새로 적은 Solapi 사건의 거절 코드를 센다. 같은 보고의 재수신은 사건 표가 멱등이라 세지 않는다. 표에 있는 Solapi 코드만 템플릿 반려로 센다 */
+  #countSolapiReject(event: ProviderResultEvent): void {
+    if (event.provider !== 'solapi' || !event.resultCode) return;
+    if (this.o.wiring?.sms?.templateRejectCodes?.has(event.resultCode)) this.o.notifySignals?.solapiReject?.('template');
+    else if (SOLAPI_BALANCE_CODES.has(event.resultCode)) this.o.notifySignals?.solapiReject?.('balance');
+  }
+
+  /**
+   * 영구 반송·스팸 신고는 CS 건을 연다(notify §4.10.1). 같은 주소로 자동 재발송하지 않는다.
+   * 같은 사건이 다시 오거나(중복) 앞선 요청이 CS 건 sink에서 503을 받았으면 원장이 이미 BOUNCED·COMPLAINED이므로 여기서 다시 보장한다.
+   * 늦게 온 옛 사건(원장이 DELIVERED)은 건을 열지 않는다.
+   */
+  async #openUndeliveredCase(event: ProviderResultEvent, delivery: NotificationDeliveryRecord, applied: boolean): Promise<void> {
+    if (event.provider !== 'ses' || !delivery.deliveryId) return;
+    const complained = event.providerStatus === 'COMPLAINED';
+    const bounced = event.providerStatus === 'BOUNCED' && isPermanentBounce(event.resultCode);
+    if (!complained && !bounced) return;
+    const alreadyUndelivered = delivery.providerStatus === 'BOUNCED' || delivery.providerStatus === 'COMPLAINED';
+    if (!applied && !alreadyUndelivered) return;
+    await this.o.csCases?.open({
+      deliveryId: delivery.resendOf ?? delivery.deliveryId,
+      reason: complained ? 'COMPLAINED' : 'BOUNCED',
+      provider: event.provider,
+      resultCode: event.resultCode,
+      occurredAt: event.occurredAt,
+    });
   }
 
   /**

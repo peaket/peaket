@@ -138,6 +138,14 @@ interface TickCounts extends SaleSeatCounts {
   tiers: SaleTierCounts[];
 }
 
+/** 활성 판매 행 수와 견준 결과. blocked가 있으면 매진 후보나 매진 풀림을 막았다 */
+interface ActiveSaleCheck {
+  /** 매진 후보로 볼 만큼 비었나 */
+  empty: boolean;
+  reopenBlocked: boolean;
+  blocked?: { activeSales: number; message: string };
+}
+
 /** 틱 하나가 회차를 돌며 모으는 값 */
 interface TickTally {
   /** 이 파드가 맡은 회차 가운데 ALL_HELD가 가장 오래 이어진 시간(ms, 없으면 0) */
@@ -323,23 +331,10 @@ export class SaleStateJudge {
       const payingByTier = await paying.payingByTier(eventId, nowMs);
       stage = 'counts';
       const seen = await this.#tierCounts(eventId, layout, read.bitmap, read.held, payingByTier, row);
-      const takenSeats = layout.sellableSeats - seen.available;
-      let empty = false;
-      let reopenBlocked = false;
-      if (seen.available === 0 && seen.held === 0 && seen.paying === 0 && row?.status !== 'SOLD_OUT') {
-        const activeSales = await store.activeSaleCount(eventId);
-        empty = activeSales === takenSeats;
-        if (!empty) {
-          guardBlocked = true;
-          this.#guardBlocked(eventId, activeSales, takenSeats, '활성 판매 행 수가 켜진 비트 수와 달라 매진 후보를 막았다');
-        }
-      } else if (row?.status === 'SOLD_OUT' && seen.available >= 1) {
-        const activeSales = await store.activeSaleCount(eventId);
-        reopenBlocked = activeSales >= layout.sellableSeats;
-        if (reopenBlocked) {
-          guardBlocked = true;
-          this.#guardBlocked(eventId, activeSales, takenSeats, '모든 좌석에 활성 판매 행이 있는데 비트가 꺼져 있어 매진 풀림을 막았다');
-        }
+      const { empty, reopenBlocked, blocked } = await this.#compareWithActiveSales(eventId, row, seen, layout.sellableSeats);
+      if (blocked) {
+        guardBlocked = true;
+        this.#guardBlocked(eventId, blocked.activeSales, layout.sellableSeats - seen.available, blocked.message);
       }
 
       const decision = decideSale({ row, counts: { ...seen, empty, reopenBlocked }, memo: this.#memos.get(eventId) ?? NEW_SALE_MEMO, nowMs, saleEndsAtMs: config.saleEndsAtMs });
@@ -361,14 +356,35 @@ export class SaleStateJudge {
       }
       return report('UNCHANGED', { status: row.status });
     } catch (err) {
-      const memo = this.#memos.get(eventId);
-      if (memo) this.#memos.set(eventId, { ...(memo.availableZeroSinceMs !== undefined ? { availableZeroSinceMs: memo.availableZeroSinceMs } : {}), emptyStreak: 0, tierEmptyStreak: new Map() });
+      this.#breakStreaks(eventId);
       this.#fail({ eventId, stage, code: errorCodeOf(err) });
       return report('FAILED', { failedStage: stage });
     } finally {
       // changed_at은 등급 매진만 바뀌어도 새로 쓰이므로, 그런 판이 끼면 이 값은 짧게 재진다(새는 비트는 등급이 한 번 든 뒤로 바뀌지 않아 경보에는 지장이 없다)
       if (current?.status === 'ALL_HELD') tally.allHeldMs = Math.max(tally.allHeldMs, clock.now() - current.changedAtMs);
     }
+  }
+
+  /** 매진 후보와 매진 풀림을 활성 판매 행 수와 견준다(거짓 매진 막기·매진 풀림 대조, tick 차례의 g). 그 밖의 틱은 활성 판매 행을 읽지 않는다 */
+  async #compareWithActiveSales(eventId: string, row: EventSaleRow | undefined, seen: SaleSeatCounts, sellableSeats: number): Promise<ActiveSaleCheck> {
+    const isSoldOut = row?.status === 'SOLD_OUT';
+    const nothingLeft = seen.available === 0 && seen.held === 0 && seen.paying === 0;
+    if (nothingLeft && !isSoldOut) {
+      const activeSales = await this.deps.store.activeSaleCount(eventId);
+      if (activeSales === sellableSeats - seen.available) return { empty: true, reopenBlocked: false };
+      return { empty: false, reopenBlocked: false, blocked: { activeSales, message: '활성 판매 행 수가 켜진 비트 수와 달라 매진 후보를 막았다' } };
+    }
+    if (isSoldOut && seen.available >= 1) {
+      const activeSales = await this.deps.store.activeSaleCount(eventId);
+      if (activeSales >= sellableSeats) return { empty: false, reopenBlocked: true, blocked: { activeSales, message: '모든 좌석에 활성 판매 행이 있는데 비트가 꺼져 있어 매진 풀림을 막았다' } };
+    }
+    return { empty: false, reopenBlocked: false };
+  }
+
+  /** 실패한 틱: 메모의 두 번 이어짐만 끊고 가용 0이 시작된 시각은 둔다(tick 차례의 j) */
+  #breakStreaks(eventId: string): void {
+    const memo = this.#memos.get(eventId);
+    if (memo) this.#memos.set(eventId, { ...(memo.availableZeroSinceMs !== undefined ? { availableZeroSinceMs: memo.availableZeroSinceMs } : {}), emptyStreak: 0, tierEmptyStreak: new Map() });
   }
 
   /** 판 번호를 올려 쓰고(상태가 바뀌었으면 지표) 쓴 행을 돌려준다. 다른 파드에 지면 undefined */

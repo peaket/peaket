@@ -275,20 +275,30 @@ export function isVersionVectorStale(vector: Pick<ScannerVersionVector, 'issuedA
   return nowMs - Date.parse(vector.issuedAt) > maxOfflineMs;
 }
 
+const isOneOf = (allowed: ReadonlySet<string>, v: unknown): boolean => typeof v === 'string' && allowed.has(v);
+const isOptionalText = (v: unknown, max = Number.POSITIVE_INFINITY): boolean => v === undefined || (typeof v === 'string' && v.length <= max);
+
+/** ID·시각·버전 벡터를 뺀 칸의 모양이 맞는가(그 셋은 normalizeScan이 값을 고치며 따로 본다) */
+function hasScanShape(s: Record<string, unknown>): boolean {
+  return (
+    isOneOf(DIRECTIONS, s.direction) &&
+    isOneOf(METHODS, s.method) &&
+    isOneOf(RESULTS, s.result) &&
+    (s.reason === undefined || isOneOf(REASONS, s.reason)) &&
+    isOptionalText(s.overrideNote, 100) &&
+    isOptionalText(s.gateZone) &&
+    isOptionalText(s.keyId) &&
+    (s.clockOffsetMs === undefined || Number.isSafeInteger(s.clockOffsetMs)) &&
+    VECTOR_INT(s.knownSeq) &&
+    VECTOR_INT(s.deviceSeq)
+  );
+}
+
 /** 업로드 한 건을 검사한다. 티켓·기기·세션 값은 서버가 정하는 값과 대조하므로 여기서는 모양만 본다. */
 export function normalizeScan(v: unknown): ScanEventInput {
   if (!v || typeof v !== 'object') throw new ScannerGateInputError('SCAN');
   const s = v as Record<string, unknown>;
-  if (typeof s.direction !== 'string' || !DIRECTIONS.has(s.direction)) throw new ScannerGateInputError('SCAN');
-  if (typeof s.method !== 'string' || !METHODS.has(s.method)) throw new ScannerGateInputError('SCAN');
-  if (typeof s.result !== 'string' || !RESULTS.has(s.result)) throw new ScannerGateInputError('SCAN');
-  if (s.reason !== undefined && (typeof s.reason !== 'string' || !REASONS.has(s.reason))) throw new ScannerGateInputError('SCAN');
-  if (s.overrideNote !== undefined && (typeof s.overrideNote !== 'string' || s.overrideNote.length > 100)) throw new ScannerGateInputError('SCAN');
-  if (s.gateZone !== undefined && typeof s.gateZone !== 'string') throw new ScannerGateInputError('SCAN');
-  if (s.keyId !== undefined && typeof s.keyId !== 'string') throw new ScannerGateInputError('SCAN');
-  if (s.clockOffsetMs !== undefined && !Number.isSafeInteger(s.clockOffsetMs)) throw new ScannerGateInputError('SCAN');
-  if (!Number.isSafeInteger(s.knownSeq) || (s.knownSeq as number) < 0) throw new ScannerGateInputError('SCAN');
-  if (!Number.isSafeInteger(s.deviceSeq) || (s.deviceSeq as number) < 0) throw new ScannerGateInputError('SCAN');
+  if (!hasScanShape(s)) throw new ScannerGateInputError('SCAN');
   return {
     id: assertUuid(s.id, 'SCAN'),
     eventId: assertEventId(s.eventId),
@@ -298,9 +308,9 @@ export function normalizeScan(v: unknown): ScanEventInput {
     method: s.method as ScanMethod,
     result: s.result as ScanResult,
     ...(s.reason !== undefined ? { reason: s.reason as ScanReason } : {}),
-    ...(s.overrideNote !== undefined ? { overrideNote: s.overrideNote } : {}),
-    ...(s.gateZone !== undefined ? { gateZone: s.gateZone } : {}),
-    ...(s.keyId !== undefined ? { keyId: s.keyId } : {}),
+    ...(s.overrideNote !== undefined ? { overrideNote: s.overrideNote as string } : {}),
+    ...(s.gateZone !== undefined ? { gateZone: s.gateZone as string } : {}),
+    ...(s.keyId !== undefined ? { keyId: s.keyId as string } : {}),
     ...(s.qrTimestamp !== undefined ? { qrTimestamp: requireDate('qrTimestamp', s.qrTimestamp) } : {}),
     scannedAtDevice: requireDate('scannedAtDevice', s.scannedAtDevice),
     ...(s.clockOffsetMs !== undefined ? { clockOffsetMs: s.clockOffsetMs as number } : {}),

@@ -688,25 +688,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
         result: { ...result },
         createdAt: new Date(q.nowMs),
       });
-      target.status = 'CANCELLED';
-      target.nextAtMs = null;
-      target.failReason = null;
-      target.resolvedAtMs = q.nowMs;
-      for (const id of target.itemIds) {
-        const item = this.items.get(id);
-        if (!item) continue;
-        if (target.kind === 'UNCLAIMED') {
-          if (item.status === 'CANCELLED') {
-            item.status = 'REFUNDED';
-            item.refundedAmount = item.quantity * item.unitAmount;
-          }
-        } else if (item.status === 'READY' || item.status === 'CANCELLED') {
-          item.status = 'REFUNDED';
-          item.cancelReason = 'USER_CANCEL';
-          item.refundedAmount = item.quantity * item.unitAmount;
-        }
-      }
-      for (const c of this.refundItems.values()) if (c.refundId === target.refundId) c.resolvedAtMs = q.nowMs;
+      this.#completeRefund(target, q.nowMs);
       this.writes++;
       return { status: 'OK', result } as const;
     });
@@ -744,53 +726,65 @@ export class MemoryShopOrderStore implements ShopOrderStore {
     if (o.alerted !== undefined) r.alerted = o.alerted;
     if (o.attempts !== undefined) r.attempts = o.attempts;
     if (outcome === 'CANCELLED') {
-      for (const id of r.itemIds) {
-        const i = this.items.get(id);
-        if (!i) continue;
-        if (r.kind === 'UNCLAIMED' && i.status === 'CANCELLED') {
-          i.status = 'REFUNDED';
-          i.refundedAmount = i.quantity * i.unitAmount;
-        } else if (r.kind !== 'UNCLAIMED' && (i.status === 'READY' || i.status === 'CANCELLED')) {
-          i.status = 'REFUNDED';
-          i.cancelReason = 'USER_CANCEL';
-          i.refundedAmount = i.quantity * i.unitAmount;
-        }
-      }
-      r.status = 'CANCELLED';
-      r.nextAtMs = null;
-      r.failReason = null;
-      r.resolvedAtMs = nowMs;
-      for (const c of this.refundItems.values()) if (c.refundId === refundId) c.resolvedAtMs = nowMs;
+      this.#completeRefund(r, nowMs);
     } else if (outcome === 'REJECTED' || outcome === 'REFUND_ACCOUNT_REQUIRED') {
-      // 성공 전 거절이면 취소 효력도 되돌린다(READY, 환급액 0). 새 키로 다시 취소할 수 있다(RV-30)
-      if (r.kind !== 'UNCLAIMED') {
-        for (const id of r.itemIds) {
-          const i = this.items.get(id);
-          if (i && i.status === 'CANCELLED') {
-            i.status = 'READY';
-            i.cancelReason = null;
-            i.refundedAmount = 0;
-          }
-        }
-      }
+      this.#restoreItems(r);
       r.status = 'REJECTED';
       r.nextAtMs = null;
       r.failReason = o.failReason ?? (outcome === 'REFUND_ACCOUNT_REQUIRED' ? 'REFUND_ACCOUNT_REQUIRED' : 'PG_REJECTED');
       if (outcome === 'REFUND_ACCOUNT_REQUIRED') r.accountRequiredAtMs = o.accountRequiredAtMs ?? nowMs;
-      r.resolvedAtMs = nowMs;
-      for (const c of this.refundItems.values()) if (c.refundId === refundId) c.resolvedAtMs = nowMs;
+      this.#resolveRefund(r, nowMs);
     } else {
-      if (r.kind !== 'UNCLAIMED') {
-        for (const id of r.itemIds) {
-          const i = this.items.get(id);
-          if (i && i.status === 'READY') {
-            i.status = 'CANCELLED';
-            i.cancelReason = 'USER_CANCEL';
-          }
-        }
-      }
+      this.#holdItemsCancelled(r);
       r.status = 'CANCEL_PENDING';
       r.nextAtMs = o.nextAtMs === undefined ? nowMs + REFUND_RETRY_MS : o.nextAtMs;
+    }
+  }
+
+  #itemsOf(r: RefundState): ShopOrderItem[] {
+    return r.itemIds.map((id) => this.items.get(id)).filter((i) => i !== undefined);
+  }
+
+  /** 환급이 끝난 때를 환급 행과 항목 자리에 적는다 */
+  #resolveRefund(r: RefundState, nowMs: number): void {
+    r.resolvedAtMs = nowMs;
+    for (const c of this.refundItems.values()) if (c.refundId === r.refundId) c.resolvedAtMs = nowMs;
+  }
+
+  /** 환급 성공(결제사 확정·운영 기록). 미수령 환급은 이미 취소된 항목만, 구매자 취소는 아직 READY인 항목까지 환급으로 바꾼다 */
+  #completeRefund(r: RefundState, nowMs: number): void {
+    for (const i of this.#itemsOf(r)) {
+      const userCancel = r.kind !== 'UNCLAIMED';
+      const refundable = i.status === 'CANCELLED' || (userCancel && i.status === 'READY');
+      if (!refundable) continue;
+      i.status = 'REFUNDED';
+      if (userCancel) i.cancelReason = 'USER_CANCEL';
+      i.refundedAmount = i.quantity * i.unitAmount;
+    }
+    r.status = 'CANCELLED';
+    r.nextAtMs = null;
+    r.failReason = null;
+    this.#resolveRefund(r, nowMs);
+  }
+
+  /** 성공 전 거절이면 취소 효력도 되돌린다(READY, 환급액 0). 새 키로 다시 취소할 수 있다(RV-30) */
+  #restoreItems(r: RefundState): void {
+    if (r.kind === 'UNCLAIMED') return;
+    for (const i of this.#itemsOf(r)) {
+      if (i.status !== 'CANCELLED') continue;
+      i.status = 'READY';
+      i.cancelReason = null;
+      i.refundedAmount = 0;
+    }
+  }
+
+  /** 결과를 기다리는 동안 항목을 취소로 둔다 */
+  #holdItemsCancelled(r: RefundState): void {
+    if (r.kind === 'UNCLAIMED') return;
+    for (const i of this.#itemsOf(r)) {
+      if (i.status !== 'READY') continue;
+      i.status = 'CANCELLED';
+      i.cancelReason = 'USER_CANCEL';
     }
   }
 

@@ -1,4 +1,5 @@
 // 운영 좌석맵 판(BUILD_ORDER PRF-137, docs/features/seat-hold.md §2 '운영 좌석맵 판'): 회차별 판 파일을 읽어 메모리에 두는 SeatMap·SeatMapIndex·SeatMapSections.
+import type { Dirent } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { type Clock, requestContext } from '@peaket/platform';
@@ -86,17 +87,21 @@ export class FileSeatMapSource implements SeatMapSource {
       if (!d.name.endsWith('.json')) continue;
       const id = d.name.slice(0, -'.json'.length);
       if (!KEY_PART.test(id)) continue;
-      if (d.isFile()) ids.push(id);
-      else if (d.isSymbolicLink()) {
-        try {
-          if ((await stat(join(this.dir, d.name))).isFile()) ids.push(id);
-        } catch {
-          // 끊긴 링크·읽지 못하는 대상은 뺀다(load도 그 회차를 읽지 못한다)
-        }
-      }
+      if (await this.#isFileOrLinkToFile(d)) ids.push(id);
     }
     // 문자 코드 순(KEY_PART는 ASCII뿐이라 UTF-16 단위 비교와 같다). localeCompare는 쓰지 않는다(환경마다 차례가 다르다)
     return ids.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  async #isFileOrLinkToFile(d: Dirent): Promise<boolean> {
+    if (d.isFile()) return true;
+    if (!d.isSymbolicLink()) return false;
+    try {
+      return (await stat(join(this.dir, d.name))).isFile();
+    } catch {
+      // 끊긴 링크·읽지 못하는 대상은 뺀다(load도 그 회차를 읽지 못한다)
+      return false;
+    }
   }
 }
 

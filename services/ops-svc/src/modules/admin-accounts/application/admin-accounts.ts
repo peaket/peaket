@@ -80,6 +80,21 @@ const actionOf: Record<string, AdminPermissionChangeView['action']> = {
   REMOVED: 'REMOVED',
 };
 
+/** 역할 바꾸기의 대상·역할 규칙(authz-matrix §6.1): 자기 계정, 파트너 ↔ 관제, commander가 아닌 계정이 관제 역할을 다루는 것을 막는다 */
+function assertRoleChangeAllowed(actor: OpsActor, target: AdminAccountDetail, role: AdminRole): void {
+  if (target.adminAccountId === actor.accountId) throw new ProblemError({ type: 'self-target-forbidden', status: 403, title: '자기 계정에는 할 수 없습니다', detail: '자기 역할은 바꿀 수 없습니다' });
+  if (isPartnerRole(target.role) !== isPartnerRole(role)) throw new ProblemError({ type: 'role-group-mismatch', status: 422, title: '파트너 역할과 관제 역할 사이는 바꿀 수 없습니다' });
+  if (actor.role !== 'commander' && (!isPartnerRole(target.role) || !isPartnerRole(role))) throw new ProblemError({ type: 'admin-role-not-allowed', status: 403, title: '이 역할로는 초대할 수 없습니다', detail: '그 역할의 계정을 다룰 수 없습니다' });
+}
+
+/** If-Match가 지금 계정의 판과 같은지 보고 그 판을 돌려준다 */
+function matchedVersionOf(ifMatch: string | undefined, target: AdminAccountDetail): number {
+  const version = parseIfMatch(ifMatch);
+  if (version === null) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
+  if (version !== target.version) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+  return version;
+}
+
 export class AdminAccounts {
   constructor(private readonly d: AdminAccountsDeps) {}
 
@@ -137,9 +152,7 @@ export class AdminAccounts {
 
   async changeRole(actor: OpsActor, accountId: string, body: { role: AdminRole; reason: string }, ifMatch: string | undefined, reauthToken: string | undefined, idempotencyKey: string | undefined): Promise<{ kind: 'changed'; account: AdminAccountView } | { kind: 'approval'; approval: RoleChangeApprovalView }> {
     const target = await this.get(accountId);
-    if (target.adminAccountId === actor.accountId) throw new ProblemError({ type: 'self-target-forbidden', status: 403, title: '자기 계정에는 할 수 없습니다', detail: '자기 역할은 바꿀 수 없습니다' });
-    if (isPartnerRole(target.role) !== isPartnerRole(body.role)) throw new ProblemError({ type: 'role-group-mismatch', status: 422, title: '파트너 역할과 관제 역할 사이는 바꿀 수 없습니다' });
-    if (actor.role !== 'commander' && (!isPartnerRole(target.role) || !isPartnerRole(body.role))) throw new ProblemError({ type: 'admin-role-not-allowed', status: 403, title: '이 역할로는 초대할 수 없습니다', detail: '그 역할의 계정을 다룰 수 없습니다' });
+    assertRoleChangeAllowed(actor, target, body.role);
     const reason = reasonOf(body.reason);
     await this.#reauth(reauthToken, actor);
     const key = idempotencyKey === undefined ? undefined : idempotencyKeyOf(idempotencyKey);
@@ -157,22 +170,22 @@ export class AdminAccounts {
       const { sessions: _sessions, ...view } = await this.get(accountId);
       return { kind: 'changed', account: view };
     }
-    const version = parseIfMatch(ifMatch);
-    if (version === null) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
-    if (version !== target.version) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+    const version = matchedVersionOf(ifMatch, target);
     if (target.status === 'REMOVED') throw new ProblemError({ type: 'admin-account-state-conflict', status: 409, title: '지금 계정 상태에서는 할 수 없습니다', detail: '삭제한 계정입니다' });
+    const change = { action: 'ROLE_CHANGED', fromRole: target.role, toRole: body.role, reason };
+    const payload = { ...change, ...(key ? { idempotencyKey: key, bodyHash, operation: 'admin-role' } : {}) };
     if (commanderChange) {
       const r = await this.d.approvals.create({ targetRef: accountId, targetVersion: target.version, fromRole: target.role, requestedRole: body.role, reason, requestedBy: actor.accountId });
-      await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { action: 'ROLE_CHANGED', fromRole: target.role, toRole: body.role, reason, ...(key ? { idempotencyKey: key, bodyHash, operation: 'admin-role' } : {}), requestId, approvalId: r.approvalId, status: 'REQUESTED' });
+      await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { ...payload, requestId, approvalId: r.approvalId, status: 'REQUESTED' });
       return { kind: 'approval', approval: roleChangeApprovalView(r, actor) };
     }
-    await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { action: 'ROLE_CHANGED', fromRole: target.role, toRole: body.role, reason, ...(key ? { idempotencyKey: key, bodyHash, operation: 'admin-role' } : {}), requestId, status: 'REQUESTED' });
+    await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { ...payload, requestId, status: 'REQUESTED' });
     try {
       const account = await this.d.identity.changeRole({ requestId, actedBy: actor.accountId, adminAccountId: accountId, role: body.role, expectedVersion: version });
-      await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { action: 'ROLE_CHANGED', fromRole: target.role, toRole: body.role, reason, ...(key ? { idempotencyKey: key, bodyHash, operation: 'admin-role' } : {}), requestId, accountVersion: account.version, status: 'SUCCEEDED' });
+      await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { ...payload, requestId, accountVersion: account.version, status: 'SUCCEEDED' });
       return { kind: 'changed', account };
     } catch (e) {
-      await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { action: 'ROLE_CHANGED', fromRole: target.role, toRole: body.role, reason, requestId, status: 'FAILED', error: typeOf(e) });
+      await this.#audit('ADMIN_ACCOUNT_ROLE_CHANGED', accountId, actor, { ...change, requestId, status: 'FAILED', error: typeOf(e) });
       throw e;
     }
   }

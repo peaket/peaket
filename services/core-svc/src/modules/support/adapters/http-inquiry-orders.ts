@@ -90,6 +90,25 @@ function summaryOf(b: ReturnType<typeof parsed>): string {
   return parts.join(' · ');
 }
 
+/** 대소문자를 가리지 않는 키 → 요청에 온 글자 그대로의 번호들 */
+function refsByKey(refs: readonly string[]): ReadonlyMap<string, readonly string[]> {
+  const byKey = new Map<string, string[]>();
+  for (const ref of refs) {
+    const key = ref.toLowerCase();
+    const list = byKey.get(key);
+    if (list) list.push(ref);
+    else byKey.set(key, [ref]);
+  }
+  return byKey;
+}
+
+/** 응답 한 줄이 가리키는 요청 번호들(예매번호와 주문 UUID 둘 다 본다) */
+function requestedRefsOf(row: ReturnType<typeof parsed>, wanted: ReadonlyMap<string, readonly string[]>): ReadonlySet<string> {
+  const byBookingNo = wanted.get(row.bookingNo.toLowerCase()) ?? [];
+  const byOrderId = row.orderId === undefined ? [] : (wanted.get(row.orderId.toLowerCase()) ?? []);
+  return new Set([...byBookingNo, ...byOrderId]);
+}
+
 export class HttpInquiryOrders implements InquiryOrders {
   constructor(
     private readonly client: Pick<ExternalHttpClient, 'request'>,
@@ -153,23 +172,12 @@ export class HttpInquiryOrders implements InquiryOrders {
     if (!Array.isArray(body.items)) throw unavailable();
     // 문의의 orderRef는 예매번호(13자리)와 주문 UUID 둘 다 올 수 있다. 응답의 bookingNo·orderId 가운데
     // 요청한 값과 같은 키에 표시를 붙여, 주문 UUID로 접수한 문의도 요약이 빠지지 않게 한다.
-    const wanted = new Map<string, string[]>();
-    for (const ref of refs) {
-      const key = ref.toLowerCase();
-      const list = wanted.get(key);
-      if (list) list.push(ref);
-      else wanted.set(key, [ref]);
-    }
+    const wanted = refsByKey(refs);
     const out = new Map<string, { summary: string }>();
     try {
       for (const raw of body.items) {
         const row = parsed(raw);
-        const keys = new Set<string>();
-        for (const ref of wanted.get(row.bookingNo.toLowerCase()) ?? []) keys.add(ref);
-        if (row.orderId !== undefined) {
-          for (const ref of wanted.get(row.orderId.toLowerCase()) ?? []) keys.add(ref);
-        }
-        for (const ref of keys) out.set(ref, { summary: summaryOf(row) });
+        for (const ref of requestedRefsOf(row, wanted)) out.set(ref, { summary: summaryOf(row) });
       }
     } catch {
       throw unavailable();

@@ -101,6 +101,28 @@ function publicKeyOf(jwk: { x: string; y: string }): KeyObject {
   return createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, format: 'jwk' });
 }
 
+/** 공개키 목록의 한 칸을 읽는다. seenKids는 앞에서 읽은 kid다. 규칙에 맞지 않으면 JwksError */
+function readFanJwk(raw: unknown, seenKids: ReadonlySet<string>): FanPublicJwk {
+  if (!isRecord(raw)) throw new JwksError('공개키가 객체가 아니다');
+  // 서명 개인키는 클러스터에 두지 않는다. 개인키 칸이 섞여 오면 시작하지 않는다
+  if ('d' in raw) throw new JwksError('공개키 목록에 개인키(d)가 있다');
+  if (raw.kty !== 'EC' || raw.crv !== 'P-256') throw new JwksError('공개키는 EC P-256만 받는다');
+  if (typeof raw.kid !== 'string' || raw.kid.length === 0) throw new JwksError('공개키에 kid가 없다');
+  if (seenKids.has(raw.kid)) throw new JwksError('공개키 kid가 겹친다');
+  if (raw.alg !== undefined && raw.alg !== 'ES256') throw new JwksError('공개키 alg는 ES256만 받는다');
+  if (raw.use !== undefined && raw.use !== 'sig') throw new JwksError('공개키 use는 sig만 받는다');
+  if (typeof raw.x !== 'string' || typeof raw.y !== 'string') throw new JwksError('공개키 좌표(x·y)가 없다');
+  const key: FanPublicJwk = { kty: 'EC', crv: 'P-256', x: raw.x, y: raw.y, kid: raw.kid };
+  try {
+    publicKeyOf(key);
+  } catch {
+    throw new JwksError('공개키를 읽지 못했다');
+  }
+  if (raw.alg === 'ES256') key.alg = 'ES256';
+  if (raw.use === 'sig') key.use = 'sig';
+  return key;
+}
+
 /**
  * 환경 값의 JWKS JSON을 읽는다. 키가 하나도 없거나, EC P-256이 아니거나, kid가 없거나 겹치거나, alg가 ES256이 아니거나,
  * 개인키 칸(d)이 있으면 JwksError를 던진다
@@ -116,23 +138,7 @@ export function parseFanJwks(json: string): FanJwks {
   const seen = new Set<string>();
   const keys: FanPublicJwk[] = [];
   for (const raw of parsed.keys as unknown[]) {
-    if (!isRecord(raw)) throw new JwksError('공개키가 객체가 아니다');
-    // 서명 개인키는 클러스터에 두지 않는다. 개인키 칸이 섞여 오면 시작하지 않는다
-    if ('d' in raw) throw new JwksError('공개키 목록에 개인키(d)가 있다');
-    if (raw.kty !== 'EC' || raw.crv !== 'P-256') throw new JwksError('공개키는 EC P-256만 받는다');
-    if (typeof raw.kid !== 'string' || raw.kid.length === 0) throw new JwksError('공개키에 kid가 없다');
-    if (seen.has(raw.kid)) throw new JwksError('공개키 kid가 겹친다');
-    if (raw.alg !== undefined && raw.alg !== 'ES256') throw new JwksError('공개키 alg는 ES256만 받는다');
-    if (raw.use !== undefined && raw.use !== 'sig') throw new JwksError('공개키 use는 sig만 받는다');
-    if (typeof raw.x !== 'string' || typeof raw.y !== 'string') throw new JwksError('공개키 좌표(x·y)가 없다');
-    const key: FanPublicJwk = { kty: 'EC', crv: 'P-256', x: raw.x, y: raw.y, kid: raw.kid };
-    try {
-      publicKeyOf(key);
-    } catch {
-      throw new JwksError('공개키를 읽지 못했다');
-    }
-    if (raw.alg === 'ES256') key.alg = 'ES256';
-    if (raw.use === 'sig') key.use = 'sig';
+    const key = readFanJwk(raw, seen);
     seen.add(key.kid);
     keys.push(key);
   }
@@ -154,6 +160,24 @@ export function accessTokenFromCookie(cookie: string | string[] | undefined): st
 }
 
 const claimText = (v: unknown, chars: RegExp, min: number): v is string => typeof v === 'string' && v.length >= min && v.length <= MAX_CLAIM_LENGTH && chars.test(v);
+
+const isFanAudience = (aud: unknown): boolean => aud === FAN_AUDIENCE || (Array.isArray(aud) && aud.length > 0 && aud.every((a) => a === FAN_AUDIENCE));
+
+/** exp가 없거나 숫자가 아니어도 끝난 것으로 본다 */
+const isExpired = (exp: unknown, nowMs: number): boolean => typeof exp !== 'number' || !Number.isFinite(exp) || exp * 1000 <= nowMs;
+
+/** nbf는 없어도 된다. 있는데 숫자가 아니면 아직 쓸 수 없는 것으로 본다 */
+const isNotYetValid = (nbf: unknown, nowMs: number): boolean => nbf !== undefined && (typeof nbf !== 'number' || !Number.isFinite(nbf) || nbf * 1000 > nowMs);
+
+/** 본문에서 내부 머리로 넘길 신원을 읽는다. 머리에 실을 수 없는 값이 있으면 undefined */
+function identityOf({ sub, sid, scope, pid }: Record<string, unknown>): FanIdentity | undefined {
+  if (!claimText(sub, TOKEN_CHARS, 1) || !claimText(sid, TOKEN_CHARS, 1)) return undefined;
+  if (scope !== undefined && !claimText(scope, SCOPE_CHARS, 0)) return undefined;
+  if (pid !== undefined && !claimText(pid, TOKEN_CHARS, 1)) return undefined;
+  const identity: FanIdentity = { sub, sid, scope: scope ?? '' };
+  if (pid !== undefined) identity.pid = pid;
+  return identity;
+}
 
 /**
  * 토큰 검증 함수를 만든다. 공개키는 만들 때 한 번만 읽어 둔다.
@@ -180,20 +204,12 @@ export function createTokenVerifier(options: TokenVerifierOptions): (token: stri
     if (signature.length !== ES256_SIGNATURE_BYTES) return no('signature');
     if (!verify('sha256', Buffer.from(`${h}.${p}`), { key, dsaEncoding: 'ieee-p1363' }, signature)) return no('signature');
     if (payload.iss !== issuer) return no('issuer');
-    const aud = payload.aud;
-    const audOk = aud === FAN_AUDIENCE || (Array.isArray(aud) && aud.length > 0 && aud.every((a) => a === FAN_AUDIENCE));
-    if (!audOk) return no('audience');
+    if (!isFanAudience(payload.aud)) return no('audience');
     const now = clock.now();
-    const exp = payload.exp;
-    if (typeof exp !== 'number' || !Number.isFinite(exp) || exp * 1000 <= now) return no('expired');
-    const nbf = payload.nbf;
-    if (nbf !== undefined && (typeof nbf !== 'number' || !Number.isFinite(nbf) || nbf * 1000 > now)) return no('not_yet_valid');
-    const { sub, sid, scope, pid } = payload;
-    if (!claimText(sub, TOKEN_CHARS, 1) || !claimText(sid, TOKEN_CHARS, 1)) return no('claims');
-    if (scope !== undefined && !claimText(scope, SCOPE_CHARS, 0)) return no('claims');
-    if (pid !== undefined && !claimText(pid, TOKEN_CHARS, 1)) return no('claims');
-    const identity: FanIdentity = { sub, sid, scope: typeof scope === 'string' ? scope : '' };
-    if (typeof pid === 'string') identity.pid = pid;
+    if (isExpired(payload.exp, now)) return no('expired');
+    if (isNotYetValid(payload.nbf, now)) return no('not_yet_valid');
+    const identity = identityOf(payload);
+    if (!identity) return no('claims');
     return { ok: true, identity };
   };
 }

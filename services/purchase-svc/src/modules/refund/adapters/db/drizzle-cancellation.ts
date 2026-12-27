@@ -64,6 +64,41 @@ async function syncApprovalStatus(tx: DbTransaction, q: { readonly cancellationI
        or (ar.order_id = ${q.orderId}::uuid and ar.cancellation_id = ${q.cancellationId}::uuid)`);
 }
 
+/** 남은 환급액 셈이 보는 주문 항목 칸 */
+interface RefundItemRow {
+  readonly orderId: string;
+  readonly status: string;
+  readonly lineNo: number;
+  readonly ticketId: string | null;
+  readonly unitPrice: number;
+}
+
+/**
+ * 항목마다 남은 환급액(ADR-0400 결정 4 '주문 항목 합계 − 이미 환급한 몫', ADR-0423 결정 2·8). rows는 한 주문의 항목 전부(줄 번호 차례), active는 VOIDED 아닌 취소 행이다:
+ * ① 항목 = 단가 − 그 항목 열쇠(티켓 ID, 티켓이 없으면 항목 열쇠)의 VOIDED 아닌 취소 행 금액(재량 면제 행 빼고). 0원 아래로 내려가지 않는다
+ * ② 주문이 보상으로 끝났으면(COMPENSATED) 모든 항목 0원(보상 취소가 결제를 전액 취소한 몫)
+ * ③ VOIDED 아닌 재량 면제 행 합을 (가) 이미 취소된 항목의 남은 공제에, (나) 남으면 취소되지 않은 항목에 줄 번호 차례로 깎는다.
+ *    0원 항목은 건너뛰고 한 항목을 넘는 몫은 다음 항목으로 넘어간다
+ */
+function remainingRefundsOf<R extends RefundItemRow>(rows: readonly R[], active: readonly { ticketId: string; refundAmount: number; approvalKind: string | null }[]): { readonly row: R; readonly left: number }[] {
+  if (rows[0]?.status === 'COMPENSATED') return rows.map((row) => ({ row, left: 0 }));
+  const itemRows = active.filter((c) => c.approvalKind !== WAIVER_KIND);
+  const items = rows.map((row) => {
+    const key = row.ticketId ?? orderItemRefundKey(row.orderId, row.lineNo);
+    const matched = itemRows.filter((c) => c.ticketId === key);
+    const left = Math.max(0, row.unitPrice - matched.reduce((sum, c) => sum + c.refundAmount, 0));
+    return { row, left, cancelled: matched.length > 0 };
+  });
+  let waiver = active.filter((c) => c.approvalKind === WAIVER_KIND).reduce((sum, c) => sum + c.refundAmount, 0);
+  for (const item of [...items.filter((x) => x.cancelled), ...items.filter((x) => !x.cancelled)]) {
+    if (waiver <= 0) break;
+    const take = Math.min(item.left, waiver);
+    item.left -= take;
+    waiver -= take;
+  }
+  return items;
+}
+
 /** 주문·항목·회차 설정을 읽는 어댑터. 티켓 ID로 주문 한 장을 찾는다 */
 @Injectable()
 export class DrizzleCancellationOrders implements CancellationOrders {
@@ -108,11 +143,7 @@ export class DrizzleCancellationOrders implements CancellationOrders {
 
   /**
    * 주문 ID의 항목 전부(F-06-3 승인 환불), 줄 번호 차례. 항목마다 회차 설정을 읽는다.
-   * 남은 환급액(ADR-0400 결정 4 '주문 항목 합계 − 이미 환급한 몫', ADR-0423 결정 2·8):
-   * ① 항목 = 단가 − 그 항목 열쇠(티켓 ID, 티켓이 없으면 항목 열쇠)의 VOIDED 아닌 취소 행 금액(재량 면제 행 빼고). 0원 아래로 내려가지 않는다
-   * ② 주문이 보상으로 끝났으면(COMPENSATED) 모든 항목 0원(보상 취소가 결제를 전액 취소한 몫)
-   * ③ VOIDED 아닌 재량 면제 행 합을 (가) 이미 취소된 항목의 남은 공제에, (나) 남으면 취소되지 않은 항목에 줄 번호 차례로 깎는다.
-   *    0원 항목은 건너뛰고 한 항목을 넘는 몫은 다음 항목으로 넘어간다
+   * 남은 환급액은 remainingRefundsOf가 셈한다
    */
   async byOrder(orderId: string): Promise<CancellationOrderView[]> {
     const rows = await this.database.db
@@ -150,28 +181,7 @@ export class DrizzleCancellationOrders implements CancellationOrders {
       .from(orderCancellation)
       .where(eq(orderCancellation.orderId, orderId));
     const active = cancelled.filter((c) => c.status !== 'VOIDED');
-    const waived = active.filter((c) => c.approvalKind === WAIVER_KIND).reduce((sum, c) => sum + c.refundAmount, 0);
-    const itemRows = active.filter((c) => c.approvalKind !== WAIVER_KIND);
-    const compensated = rows[0]!.status === 'COMPENSATED';
-    // 항목마다 열쇠·남은 값·취소 여부
-    const items = rows.map((row) => {
-      const key = row.ticketId ?? orderItemRefundKey(row.orderId, row.lineNo);
-      const matched = itemRows.filter((c) => c.ticketId === key);
-      const left = compensated ? 0 : Math.max(0, row.unitPrice - matched.reduce((sum, c) => sum + c.refundAmount, 0));
-      return { row, left, cancelled: matched.length > 0 };
-    });
-    if (!compensated) {
-      let waiver = waived;
-      for (const pass of [true, false]) {
-        for (const item of items) {
-          if (waiver <= 0) break;
-          if (item.cancelled !== pass || item.left <= 0) continue;
-          const take = Math.min(item.left, waiver);
-          item.left -= take;
-          waiver -= take;
-        }
-      }
-    }
+    const items = remainingRefundsOf(rows, active);
     const out: CancellationOrderView[] = [];
     for (const { row, left } of items) {
       const config = await this.configs.config(row.eventId);
@@ -192,10 +202,16 @@ export class DrizzleCancellationOrders implements CancellationOrders {
         ...(paid[0]?.occurredAt ? { paidAtMs: paid[0].occurredAt.getTime() } : {}),
         refundableAmount: left,
         lineNo: row.lineNo,
-        entryRecorded: row.ticketId === null ? false : (await this.entryRecords?.lookup([row.ticketId], Date.now() + 2_000).catch(() => undefined))?.get(row.ticketId)?.entered === true || active.some((c) => c.ticketId === row.ticketId && c.entryRecordedAt !== null),
+        entryRecorded: row.ticketId === null ? false : (await this.#enteredPerTicketService(row.ticketId)) || active.some((c) => c.ticketId === row.ticketId && c.entryRecordedAt !== null),
       });
     }
     return out;
+  }
+
+  /** ticket-svc의 입장 기록. 포트가 없거나 읽지 못하면 false(취소 행의 입장 기록으로 가른다) */
+  async #enteredPerTicketService(ticketId: string): Promise<boolean> {
+    const records = await this.entryRecords?.lookup([ticketId], Date.now() + 2_000).catch(() => undefined);
+    return records?.get(ticketId)?.entered === true;
   }
 
   /** 승인의 모든 취소 행(IR-21). 다중 티켓·다중 주문의 다시 오기를 한 번에 본다 */
@@ -965,6 +981,16 @@ interface RefundOpDbRow {
   result: unknown;
 }
 
+/** 재생 판정이 op 행과 견주는 요청 칸(요청자·승인자는 확인 실행만 견준다) */
+interface RefundOpRequest {
+  readonly cancellationId: string;
+  readonly orderId: string;
+  readonly amount: number;
+  readonly attempt: number;
+  readonly requestedBy?: string;
+  readonly approvedBy?: string;
+}
+
 const msOf = (v: unknown): number | null => (v === null || v === undefined ? null : v instanceof Date ? v.getTime() : Date.parse(String(v)));
 const nullableText = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
@@ -1024,12 +1050,9 @@ export class DrizzleRefundOps implements RefundOpsStore {
       return await this.database.transaction(async (tx) => {
         const existing = await this.#readOp(tx, q.approvalId);
         if (existing) return this.#replayOp(existing, kind, { cancellationId: q.cancellationId, orderId: q.orderId, amount: q.amount, attempt: q.attempt });
-        const probe = (await tx.execute(sql`select order_id from order_cancellation where id = ${q.cancellationId}::uuid limit 1`)).rows[0] as { order_id?: string } | undefined;
-        if (!probe?.order_id) return { status: 'INELIGIBLE', code: 'CANCELLATION_NOT_FOUND' } as const;
-        const order = (await tx.execute(sql`select id, status from purchase_order where id = ${probe.order_id}::uuid for no key update`)).rows[0] as { id: string; status: string } | undefined;
-        if (!order) return { status: 'INELIGIBLE', code: 'ORDER_NOT_FOUND' } as const;
-        const row = await this.#readRow(tx, q.cancellationId, true);
-        if (!row) return { status: 'INELIGIBLE', code: 'CANCELLATION_NOT_FOUND' } as const;
+        const target = await this.#lockTarget(tx, q.cancellationId);
+        if (target.status === 'INELIGIBLE') return target;
+        const { row } = target;
         const raced = await this.#readOp(tx, q.approvalId);
         if (raced) return this.#replayOp(raced, kind, { cancellationId: q.cancellationId, orderId: q.orderId, amount: q.amount, attempt: q.attempt });
         const verdict = evaluateTicketRefundOp(row, { action: 'REFUND_RESEND', targetId: q.cancellationId, orderId: q.orderId, cancellationId: q.cancellationId, attempt: q.attempt, amount: q.amount });
@@ -1045,9 +1068,7 @@ export class DrizzleRefundOps implements RefundOpsStore {
           requeuedAt: new Date(q.nowMs).toISOString(),
         };
         if (!(await this.#insertOp(tx, q.approvalId, kind, row.cancellationId, row.orderId, row.refundAmount, q.attempt, null, null, result, q.nowMs))) {
-          const winner = await this.#readOp(tx, q.approvalId);
-          if (!winner) throw new RefundOpConflict();
-          return this.#replayOp(winner, kind, { cancellationId: q.cancellationId, orderId: q.orderId, amount: q.amount, attempt: q.attempt });
+          return this.#replayWinner(tx, q.approvalId, kind, { cancellationId: q.cancellationId, orderId: q.orderId, amount: q.amount, attempt: q.attempt });
         }
         const updated = await tx.execute(sql`
           update order_cancellation
@@ -1075,65 +1096,29 @@ export class DrizzleRefundOps implements RefundOpsStore {
     readonly nowMs: number;
   }): Promise<RefundOpWriteResult> {
     const kind = 'REFUND_CONFIRM' as const;
+    const request = { cancellationId: q.cancellationId, orderId: q.orderId, amount: q.amount, attempt: q.attempt, requestedBy: q.requestedBy, approvedBy: q.approvedBy };
     try {
       return await this.database.transaction(async (tx) => {
         const existing = await this.#readOp(tx, q.approvalId);
-        if (existing) {
-          return this.#replayOp(existing, kind, {
-            cancellationId: q.cancellationId,
-            orderId: q.orderId,
-            amount: q.amount,
-            attempt: q.attempt,
-            requestedBy: q.requestedBy,
-            approvedBy: q.approvedBy,
-          });
-        }
-        const probe = (await tx.execute(sql`select order_id from order_cancellation where id = ${q.cancellationId}::uuid limit 1`)).rows[0] as { order_id?: string } | undefined;
-        if (!probe?.order_id) return { status: 'INELIGIBLE', code: 'CANCELLATION_NOT_FOUND' } as const;
-        const order = (await tx.execute(sql`select id, status from purchase_order where id = ${probe.order_id}::uuid for no key update`)).rows[0] as { id: string; status: string } | undefined;
-        if (!order) return { status: 'INELIGIBLE', code: 'ORDER_NOT_FOUND' } as const;
-        const row = await this.#readRow(tx, q.cancellationId, true);
-        if (!row) return { status: 'INELIGIBLE', code: 'CANCELLATION_NOT_FOUND' } as const;
+        if (existing) return this.#replayOp(existing, kind, request);
+        const target = await this.#lockTarget(tx, q.cancellationId);
+        if (target.status === 'INELIGIBLE') return target;
+        const { order, row } = target;
         const raced = await this.#readOp(tx, q.approvalId);
-        if (raced) {
-          return this.#replayOp(raced, kind, {
-            cancellationId: q.cancellationId,
-            orderId: q.orderId,
-            amount: q.amount,
-            attempt: q.attempt,
-            requestedBy: q.requestedBy,
-            approvedBy: q.approvedBy,
-          });
-        }
+        if (raced) return this.#replayOp(raced, kind, request);
         if (row.orderId.toLowerCase() !== q.orderId.toLowerCase()) return { status: 'INELIGIBLE', code: 'ORDER_MISMATCH' } as const;
         if (row.refundAmount !== q.amount) return { status: 'INELIGIBLE', code: 'AMOUNT_MISMATCH' } as const;
         if (row.status === 'REFUNDED') {
           const already: RefundOpConfirmResult = { outcome: 'ALREADY_REFUNDED', kind: 'REFUND_CONFIRM', cancellationId: row.cancellationId, orderId: row.orderId, amount: q.amount, attempt: q.attempt, orderStatus: order.status };
           if (!(await this.#insertOp(tx, q.approvalId, kind, row.cancellationId, row.orderId, q.amount, q.attempt, q.requestedBy, q.approvedBy, already, q.nowMs))) {
-            const winner = await this.#readOp(tx, q.approvalId);
-            if (!winner) throw new RefundOpConflict();
-            return this.#replayOp(winner, kind, {
-              cancellationId: q.cancellationId,
-              orderId: q.orderId,
-              amount: q.amount,
-              attempt: q.attempt,
-              requestedBy: q.requestedBy,
-              approvedBy: q.approvedBy,
-            });
+            return this.#replayWinner(tx, q.approvalId, kind, request);
           }
           return { status: 'OK', result: already } as const;
         }
         const verdict = evaluateTicketRefundOp(row, { action: 'RECORD_PG_REFUND', targetId: q.cancellationId, orderId: q.orderId, cancellationId: q.cancellationId, attempt: q.attempt, amount: q.amount });
         if (!verdict.eligible) return { status: 'INELIGIBLE', code: verdict.code } as const;
-        let transition: 'T22' | 'T23' | 'T24' | 'T25' | undefined;
-        if (row.approvalKind !== WAIVER_KIND) {
-          const counts = await tx.execute(cancelCountsOf(row.orderId));
-          const total = Number((counts.rows[0] as { total: number | string }).total);
-          const cancelled = Number((counts.rows[0] as { cancelled: number | string }).cancelled);
-          const refunded = Number((counts.rows[0] as { refunded: number | string }).refunded) + 1;
-          transition = orderTransitionAfterCancel(order.status, total, cancelled, refunded);
-        }
-        const nextOrderStatus = transition === 'T23' || transition === 'T24' ? 'REFUNDED' : transition === 'T22' || transition === 'T25' ? 'PARTIALLY_REFUNDED' : order.status;
+        const transition = await this.#transitionAfterRefund(tx, row, order.status);
+        const nextOrderStatus = transition === undefined ? order.status : endsRefunded(transition) ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
         const result: RefundOpConfirmResult = {
           outcome: 'REFUNDED',
           kind: 'REFUND_CONFIRM',
@@ -1144,16 +1129,7 @@ export class DrizzleRefundOps implements RefundOpsStore {
           orderStatus: nextOrderStatus,
         };
         if (!(await this.#insertOp(tx, q.approvalId, kind, row.cancellationId, row.orderId, q.amount, q.attempt, q.requestedBy, q.approvedBy, result, q.nowMs))) {
-          const winner = await this.#readOp(tx, q.approvalId);
-          if (!winner) throw new RefundOpConflict();
-          return this.#replayOp(winner, kind, {
-            cancellationId: q.cancellationId,
-            orderId: q.orderId,
-            amount: q.amount,
-            attempt: q.attempt,
-            requestedBy: q.requestedBy,
-            approvedBy: q.approvedBy,
-          });
+          return this.#replayWinner(tx, q.approvalId, kind, request);
         }
         const now = new Date(q.nowMs);
         const updated = await tx.execute(sql`
@@ -1182,6 +1158,27 @@ export class DrizzleRefundOps implements RefundOpsStore {
       if (e instanceof RefundOpConflict) return { status: 'CONFLICT' };
       throw e;
     }
+  }
+
+  /**
+   * 도구 대상 잠금: 주문 행 → order_cancellation 행 차례다. 취소 행이나 주문이 없으면 받지 않는 까닭을 준다.
+   * 잠금 없이 읽은 주문 ID로 주문을 먼저 잠그고, 취소 행은 잠근 뒤 다시 읽은 값을 준다
+   */
+  async #lockTarget(tx: DbTransaction, cancellationId: string) {
+    const probe = (await tx.execute(sql`select order_id from order_cancellation where id = ${cancellationId}::uuid limit 1`)).rows[0] as { order_id?: string } | undefined;
+    if (!probe?.order_id) return { status: 'INELIGIBLE', code: 'CANCELLATION_NOT_FOUND' } as const;
+    const order = (await tx.execute(sql`select id, status from purchase_order where id = ${probe.order_id}::uuid for no key update`)).rows[0] as { id: string; status: string } | undefined;
+    if (!order) return { status: 'INELIGIBLE', code: 'ORDER_NOT_FOUND' } as const;
+    const row = await this.#readRow(tx, cancellationId, true);
+    if (!row) return { status: 'INELIGIBLE', code: 'CANCELLATION_NOT_FOUND' } as const;
+    return { status: 'LOCKED', order, row } as const;
+  }
+
+  /** 이 취소가 환급으로 끝난 뒤의 주문 전이(아직 바꾸지 않은 이 행을 환급으로 센다). 재량 면제 행은 주문을 옮기지 않는다(ADR-0423 결정 8) */
+  async #transitionAfterRefund(tx: DbTransaction, row: RefundOpsCancellationRow, orderStatus: string): Promise<ReturnType<typeof orderTransitionAfterCancel>> {
+    if (row.approvalKind === WAIVER_KIND) return undefined;
+    const counts = (await tx.execute(cancelCountsOf(row.orderId))).rows[0] as { total: number | string; cancelled: number | string; refunded: number | string };
+    return orderTransitionAfterCancel(orderStatus, Number(counts.total), Number(counts.cancelled), Number(counts.refunded) + 1);
   }
 
   async #readRow(db: Database['db'] | DbTransaction, cancellationId: string, lock = false): Promise<RefundOpsCancellationRow | undefined> {
@@ -1221,11 +1218,14 @@ export class DrizzleRefundOps implements RefundOpsStore {
     return inserted.rows.length > 0;
   }
 
-  #replayOp(
-    existing: RefundOpDbRow,
-    kind: 'REFUND_RESEND' | 'REFUND_CONFIRM',
-    q: { cancellationId: string; orderId: string; amount: number; attempt: number; requestedBy?: string; approvedBy?: string },
-  ): RefundOpWriteResult {
+  /** op 행 넣기가 겹쳐 졌다: 이긴 행으로 답한다. 이긴 행이 보이지 않으면 트랜잭션째 되돌리고 CONFLICT다 */
+  async #replayWinner(tx: DbTransaction, approvalId: string, kind: 'REFUND_RESEND' | 'REFUND_CONFIRM', q: RefundOpRequest): Promise<RefundOpWriteResult> {
+    const winner = await this.#readOp(tx, approvalId);
+    if (!winner) throw new RefundOpConflict();
+    return this.#replayOp(winner, kind, q);
+  }
+
+  #replayOp(existing: RefundOpDbRow, kind: 'REFUND_RESEND' | 'REFUND_CONFIRM', q: RefundOpRequest): RefundOpWriteResult {
     const same =
       existing.kind === kind &&
       existing.cancellation_id.toLowerCase() === q.cancellationId.toLowerCase() &&

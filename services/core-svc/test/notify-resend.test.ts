@@ -91,8 +91,22 @@ describe('F-06-9 N-T30 CS 다시 보내기', () => {
     expect(Object.keys(job.vars).sort()).toEqual(['amount', 'bookingNoLast4', 'eventStartsAt', 'orderId', 'productionName', 'seatSummary', 'venueName']);
     expect(job.vars.seatSummary).toBe('R석 2매, S석 1매');
     expect(job.vars).not.toHaveProperty('seller');
-    expect(t.audit.at(-1)).toMatchObject({ kind: 'notify-resend-audit', actorId: 'ops-1', deliveryId: DELIVERY, reason: '고객 요청으로 다시 보냅니다', result: 'created', resendNo: 1 });
+    expect(t.audit.at(-1)).toMatchObject({ kind: 'notify-resend-audit', actorId: 'ops-1', deliveryId: DELIVERY, reasonLength: 15, result: 'created', resendNo: 1 });
     expect(t.results).toEqual(['created']);
+  });
+
+  test('N-T30 사유 원문은 접수·겹침·거절 로그 어디에도 없고 글자 수만 있다', async () => {
+    const t = setup();
+    const reason = '010-1234-5678 고객 요청';
+    const key = randomUUID();
+    await t.resends.run(input({ reason, idempotencyKey: key }));
+    await t.resends.run(input({ reason, idempotencyKey: key }));
+    await expect(t.resends.run(input({ reason, deliveryId: randomUUID() }))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(t.audit.map((a) => a.result)).toEqual(['created', 'duplicate', 'rejected']);
+    for (const line of t.audit) {
+      expect(line).toMatchObject({ reasonLength: reason.length });
+      expect(JSON.stringify(line)).not.toContain('010-1234-5678');
+    }
   });
 
   test('N-T30 접수된 뒤 잔액 부족으로 거절된 배송은 다시 보내고, 다른 거절과 보낸 배송은 409다', async () => {

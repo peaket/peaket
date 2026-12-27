@@ -127,150 +127,205 @@ function staleKindsOf(i: EventInputs, now: number): string[] {
   return kinds;
 }
 
-/** 지난 기억과 입력으로 이번 판단을 한다. 입력 없음·명령 11이면 증액도 자동 감축도 하지 않는다(ADR-0069 결정 1) */
-export function decideAimd(ctx: AimdContext): AimdResult {
-  const { nowMs: now, inputs, operator, upper, lower } = ctx;
-  const m: AimdMemory = { ...ctx.memory, budgetSeen: [...ctx.memory.budgetSeen], staleKinds: [...ctx.memory.staleKinds] };
-  const decreases: Decrease[] = [];
-  const ignored: Journey[] = [];
-  let suppressed = 0;
+/** 이번 판단에서 바꿔 가는 것: 기억의 복사본과 감축 기록 */
+interface Turn {
+  now: number;
+  lower: number;
+  memory: AimdMemory;
+  decreases: Decrease[];
+}
 
-  const record = (d: Decrease): void => {
-    decreases.push(d);
-    m.lastDecrease = JSON.stringify({ at: now, ...d });
-  };
-  /** 절반으로 줄인다(하한 아래로는 내리지 않는다). 줄었으면 참 */
-  const halve = (reason: Decrease['reason'], extra: Pick<Decrease, 'journey' | 'exposure'> = {}): boolean => {
-    const from = m.target;
-    const to = Math.max(lower, Math.floor(from / 2));
-    if (to >= from) return false;
-    m.target = to;
-    m.changeAt = now;
-    record({ reason, ...extra, from, to });
-    return true;
-  };
+function record(turn: Turn, d: Decrease): void {
+  turn.decreases.push(d);
+  turn.memory.lastDecrease = JSON.stringify({ at: turn.now, ...d });
+}
 
-  // 입력 없음 판정: 입력마다 매 주기 본다. 돌아오기 시작해서 10초 이어져야 입력 없음이 끝난다
-  const staleKinds = staleKindsOf(inputs, now);
+/** 절반으로 줄인다(하한 아래로는 내리지 않는다). 줄었으면 참 */
+function halve(turn: Turn, reason: Decrease['reason'], extra: Pick<Decrease, 'journey' | 'exposure'> = {}): boolean {
+  const m = turn.memory;
+  const from = m.target;
+  const to = Math.max(turn.lower, Math.floor(from / 2));
+  if (to >= from) return false;
+  m.target = to;
+  m.changeAt = turn.now;
+  record(turn, { reason, ...extra, from, to });
+  return true;
+}
+
+/** 입력 없음 판정: 입력마다 매 주기 본다. 돌아오기 시작해서 10초 이어져야 입력 없음이 끝난다 */
+function trackStaleness(m: AimdMemory, staleKinds: string[], now: number): void {
   if (staleKinds.length > 0) {
     if (m.staleSince === null) m.staleSince = now;
     m.freshSince = null;
     m.staleKinds = staleKinds;
-  } else if (m.staleSince !== null) {
-    if (m.freshSince === null) m.freshSince = now;
-    if (now - m.freshSince >= INPUT_RECOVER_MS) {
-      m.staleSince = null;
-      m.freshSince = null;
-      m.staleKinds = [];
-      m.recoveredAt = now;
-    }
+    return;
   }
-  const stale = m.staleSince !== null;
+  if (m.staleSince === null) return;
+  if (m.freshSince === null) m.freshSince = now;
+  if (now - m.freshSince >= INPUT_RECOVER_MS) {
+    m.staleSince = null;
+    m.freshSince = null;
+    m.staleKinds = [];
+    m.recoveredAt = now;
+  }
+}
 
-  // 안전 범위: 낮아진 상한(결제사 상한)은 입력 없음이어도 바로 따른다. 저장된 값이 범위를 벗어나도 여기서 깎는다
+/** 안전 범위: 낮아진 상한(결제사 상한)은 입력 없음이어도 바로 따른다. 저장된 값이 범위를 벗어나도 여기서 깎는다 */
+function keepWithinBounds(turn: Turn, upper: number, pgLimited: boolean): void {
+  const m = turn.memory;
   if (m.target > upper) {
     const from = m.target;
     m.target = upper;
-    m.changeAt = now;
-    if (ctx.pgLimited) record({ reason: 'pg_cap', from, to: upper });
+    m.changeAt = turn.now;
+    if (pgLimited) record(turn, { reason: 'pg_cap', from, to: upper });
   }
-  if (m.target < lower) m.target = lower;
+  if (m.target < turn.lower) m.target = turn.lower;
+}
 
-  // 운영자 고정: 입력 없음이어도 그대로 받는다(값은 안전 범위로 깎는다)
-  let fixed = isManualFixed(operator, m.manualEndedAt, now);
-  if (fixed && operator.value !== null) {
-    const v = clamp(operator.value, lower, upper);
-    if (v !== m.target) {
-      if (v < m.target) record({ reason: 'operator', from: m.target, to: v });
-      m.target = v;
-      m.changeAt = now;
+/** 운영자 고정: 입력 없음이어도 그대로 받는다(값은 안전 범위로 깎는다). 고정 중이면 참 */
+function applyOperatorFix(turn: Turn, operator: OperatorState, upper: number): boolean {
+  const m = turn.memory;
+  const fixed = isManualFixed(operator, m.manualEndedAt, turn.now);
+  if (!fixed || operator.value === null) return fixed;
+  const v = clamp(operator.value, turn.lower, upper);
+  if (v !== m.target) {
+    if (v < m.target) record(turn, { reason: 'operator', from: m.target, to: v });
+    m.target = v;
+    m.changeAt = turn.now;
+  }
+  return fixed;
+}
+
+/** 좌석 저장소 감축: 신호가 켜질 때 한 번(ADR-0121 결정 3). 홀드 여정 예산 감축 직후면 다시 줄이지 않는다. 감축 뒤에도 고정 중이면 참 */
+function cutForSeatStore(turn: Turn, seatStore: Reading, fixed: boolean): boolean {
+  if (!seatStore.ok) return fixed;
+  const m = turn.memory;
+  const down = seatStore.value >= 1;
+  if (!down) {
+    m.seatStoreDown = false;
+    return fixed;
+  }
+  if (m.seatStoreDown) return fixed;
+  m.seatStoreDown = true;
+  const recent = m.budgetHoldCutAt !== null && turn.now - m.budgetHoldCutAt < BUDGET_SEAT_OVERLAP_MS;
+  if (recent || !halve(turn, 'seat_store')) return fixed;
+  m.seatStoreCutAt = turn.now;
+  // 고정 중이면 고정을 끝낸다: 다음 주기에 운영자 값으로 되돌아가면 감축이 한 주기만 산다(ADR-0226 결정 12)
+  if (fixed) m.manualEndedAt = turn.now;
+  return false;
+}
+
+/** 연동 여정의 예산 신호가 새로 켜졌을 때의 감축. 감축 뒤에도 고정 중이면 참 */
+function cutForRaisedBudget(turn: Turn, journey: Journey, kind: BudgetKind, pgCause: boolean, fixed: boolean): boolean {
+  const m = turn.memory;
+  m.budgetHoldAt = turn.now;
+  // 좌석 저장소가 안 되는 동안 켜진 좌석 홀드 여정 신호는 같은 원인이라 더 줄이지 않는다(ADR-0121 결정 3)
+  const overlap = journey === 'hold' && m.seatStoreDown;
+  const exposure = pgCause && PAYMENT_JOURNEYS.has(journey) ? { exposure: true } : {};
+  const cut = !overlap && halve(turn, kind === 'alert' ? 'budget_alert' : 'budget_50', { journey, ...exposure });
+  if (cut && journey === 'hold') m.budgetHoldCutAt = turn.now;
+  // 고정 뒤 새로 울린 신호로 줄이면 고정이 끝난다(줄이지 않았으면 끝나지 않는다, ADR-0062 결정 43)
+  if (!cut || !fixed) return fixed;
+  m.manualEndedAt = turn.now;
+  return false;
+}
+
+/** 에러 버짓 연동 감축: 신호가 처음 켜진 때 한 번. 연동 여정만(ADR-0126) */
+function cutForBudget(turn: Turn, inputs: EventInputs, fixed: boolean): { fixed: boolean; ignored: Journey[] } {
+  const m = turn.memory;
+  const ignored: Journey[] = [];
+  let stillFixed = fixed;
+  for (const j of ALL_JOURNEYS) {
+    for (const k of ['alert', 'burn50'] as const) {
+      const key = `${j}:${k}`;
+      const r = inputs.budget.get(key);
+      if (!r?.ok) continue;
+      const on = r.value >= 1;
+      const known = m.budgetSeen.includes(key);
+      if (on && !known) {
+        m.budgetSeen.push(key);
+        if (!LINKED.has(j)) ignored.push(j);
+        else stillFixed = cutForRaisedBudget(turn, j, k, inputs.pgCause, stillFixed);
+      } else if (!on && known && k === 'alert') m.budgetSeen = m.budgetSeen.filter((x) => x !== key);
     }
   }
+  return { fixed: stillFixed, ignored };
+}
 
-  const automatic = !stale && !ctx.autoStopped;
+/** 고정 뒤 복귀 확인 전에는 AIMD가 움직이지 않는다(POL-021 C-2) */
+function isWaitingConfirm(operator: OperatorState, manualEndedAt: number | null, fixed: boolean): boolean {
+  if (operator.value === null || fixed) return false;
+  const endedBy = manualEndedAt !== null && (setAtOf(operator) === null || manualEndedAt >= setAtOf(operator)!) ? manualEndedAt : operator.untilMs;
+  const confirmed = operator.resumeAtMs !== null && endedBy !== null && operator.resumeAtMs > endedBy;
+  return !confirmed;
+}
 
-  // 좌석 저장소 감축: 신호가 켜질 때 한 번(ADR-0121 결정 3). 홀드 여정 예산 감축 직후면 다시 줄이지 않는다
-  if (automatic && inputs.seatStore.ok) {
-    const down = inputs.seatStore.value >= 1;
-    if (down && !m.seatStoreDown) {
-      m.seatStoreDown = true;
-      const recent = m.budgetHoldCutAt !== null && now - m.budgetHoldCutAt < BUDGET_SEAT_OVERLAP_MS;
-      if (!recent && halve('seat_store')) {
-        m.seatStoreCutAt = now;
-        // 고정 중이면 고정을 끝낸다: 다음 주기에 운영자 값으로 되돌아가면 감축이 한 주기만 산다(ADR-0226 결정 12)
-        if (fixed) {
-          m.manualEndedAt = now;
-          fixed = false;
-        }
-      }
-    } else if (!down && m.seatStoreDown) m.seatStoreDown = false;
+/** 감축 확인 시간: 인원이 새 목표 아래로 내려오고 35초가 지났거나 2분이 지날 때까지 AIMD 추가 감축을 막는다(ADR-0069 결정 2, 높음-12) */
+function isDecreaseHeld(m: AimdMemory, now: number, slotsUsed: number | undefined): boolean {
+  if (m.decAt === null) return false;
+  if (now - m.decAt >= HOLD_MAX_MS) return false;
+  const settled = now - m.decAt >= HOLD_MIN_MS && slotsUsed !== undefined && m.decTo !== null && slotsUsed < m.decTo;
+  return !settled;
+}
+
+function isIncreaseBlocked(ctx: AimdContext, m: AimdMemory): boolean {
+  const { operator } = ctx;
+  const needConfirm = m.recoveredAt !== null && !(operator.resumeAtMs !== null && operator.resumeAtMs > m.recoveredAt);
+  const setAt = setAtOf(operator);
+  const budgetHold = m.budgetHoldAt !== null && !(setAt !== null && setAt > m.budgetHoldAt);
+  // 좌석 저장소가 안 되는 동안에는 늘리지 않는다('회복 뒤에', ADR-0121 결정 3)
+  return ctx.paused || Boolean(ctx.gated) || needConfirm || budgetHold || m.seatStoreDown;
+}
+
+/** 새 표본이면 AIMD로 한 걸음 감축하거나 증액한다. 확인 시간에 막힌 감축의 수(0 또는 1)를 돌려준다 */
+function stepAimd(turn: Turn, ctx: AimdContext, latency: { value: number; atMs: number }, errors: { value: number; atMs: number }): number {
+  const m = turn.memory;
+  const at = Math.max(latency.atMs, errors.atMs);
+  if (m.sample !== null && at <= m.sample) return 0;
+  // 처음 판단이면 증액 창을 첫 표본 시각부터 센다(시작 때 '지금'으로 채운 값은 표본보다 뒤일 수 있다)
+  if (m.sample === null) m.changeAt = Math.min(m.changeAt, at);
+  m.sample = at;
+  const over = latency.value > P99_LIMIT_S || errors.value > ERROR_RATIO_LIMIT;
+  if (over) {
+    if (isDecreaseHeld(m, turn.now, ctx.slotsUsed)) return 1;
+    if (halve(turn, 'aimd')) {
+      m.decAt = turn.now;
+      m.decTo = m.target;
+      m.changeAt = at;
+    }
+  } else if (at - m.changeAt >= INCREASE_WINDOW_MS && m.target < ctx.upper && !isIncreaseBlocked(ctx, m)) {
+    m.target = Math.min(ctx.upper, m.target + INCREASE_STEP);
+    m.changeAt = at;
   }
+  return 0;
+}
 
-  // 에러 버짓 연동 감축: 신호가 처음 켜진 때 한 번. 연동 여정만(ADR-0126). 입력 없음·명령 11 동안에는 적지도 줄이지도 않는다
+/** 지난 기억과 입력으로 이번 판단을 한다. 입력 없음·명령 11이면 증액도 자동 감축도 하지 않는다(ADR-0069 결정 1) */
+export function decideAimd(ctx: AimdContext): AimdResult {
+  const { nowMs: now, inputs, operator, upper, lower } = ctx;
+  const m: AimdMemory = { ...ctx.memory, budgetSeen: [...ctx.memory.budgetSeen], staleKinds: [...ctx.memory.staleKinds] };
+  const turn: Turn = { now, lower, memory: m, decreases: [] };
+
+  const staleKinds = staleKindsOf(inputs, now);
+  trackStaleness(m, staleKinds, now);
+  keepWithinBounds(turn, upper, ctx.pgLimited);
+  let fixed = applyOperatorFix(turn, operator, upper);
+
+  // 입력 없음·명령 11 동안에는 신호를 적지도 줄이지도 않는다
+  const automatic = m.staleSince === null && !ctx.autoStopped;
+  let ignored: Journey[] = [];
   if (automatic) {
-    for (const j of ALL_JOURNEYS) {
-      for (const k of ['alert', 'burn50'] as const) {
-        const key = `${j}:${k}`;
-        const r = inputs.budget.get(key);
-        if (!r?.ok) continue;
-        const on = r.value >= 1;
-        const known = m.budgetSeen.includes(key);
-        if (on && !known) {
-          m.budgetSeen.push(key);
-          if (!LINKED.has(j)) ignored.push(j);
-          else {
-            m.budgetHoldAt = now;
-            // 좌석 저장소가 안 되는 동안 켜진 좌석 홀드 여정 신호는 같은 원인이라 더 줄이지 않는다(ADR-0121 결정 3)
-            const overlap = j === 'hold' && m.seatStoreDown;
-            const exposure = inputs.pgCause && PAYMENT_JOURNEYS.has(j) ? { exposure: true } : {};
-            const cut = !overlap && halve(k === 'alert' ? 'budget_alert' : 'budget_50', { journey: j, ...exposure });
-            if (cut && j === 'hold') m.budgetHoldCutAt = now;
-            // 고정 뒤 새로 울린 신호로 줄이면 고정이 끝난다(줄이지 않았으면 끝나지 않는다, ADR-0062 결정 43)
-            if (cut && fixed) {
-              m.manualEndedAt = now;
-              fixed = false;
-            }
-          }
-        } else if (!on && known && k === 'alert') m.budgetSeen = m.budgetSeen.filter((x) => x !== key);
-      }
-    }
+    fixed = cutForSeatStore(turn, inputs.seatStore, fixed);
+    ({ fixed, ignored } = cutForBudget(turn, inputs, fixed));
   }
 
-  // 고정 뒤 복귀 확인 전에는 AIMD가 움직이지 않는다(POL-021 C-2)
-  const manualSet = operator.value !== null;
-  const endedBy = m.manualEndedAt !== null && (setAtOf(operator) === null || m.manualEndedAt >= setAtOf(operator)!) ? m.manualEndedAt : operator.untilMs;
-  const waitingConfirm = manualSet && !fixed && !(operator.resumeAtMs !== null && endedBy !== null && operator.resumeAtMs > endedBy);
-
+  let suppressed = 0;
+  const waitingConfirm = isWaitingConfirm(operator, m.manualEndedAt, fixed);
   if (automatic && !fixed && !waitingConfirm && inputs.latency.ok && inputs.errors.ok) {
-    const at = Math.max(inputs.latency.atMs, inputs.errors.atMs);
-    if (m.sample === null || at > m.sample) {
-      // 처음 판단이면 증액 창을 첫 표본 시각부터 센다(시작 때 '지금'으로 채운 값은 표본보다 뒤일 수 있다)
-      if (m.sample === null) m.changeAt = Math.min(m.changeAt, at);
-      m.sample = at;
-      const over = inputs.latency.value > P99_LIMIT_S || inputs.errors.value > ERROR_RATIO_LIMIT;
-      if (over) {
-        // 감축 확인 시간: 인원이 새 목표 아래로 내려오고 35초가 지났거나 2분이 지날 때까지 AIMD 추가 감축을 막는다(ADR-0069 결정 2, 높음-12)
-        const holdActive = m.decAt !== null && !(now - m.decAt >= HOLD_MAX_MS || (now - m.decAt >= HOLD_MIN_MS && ctx.slotsUsed !== undefined && m.decTo !== null && ctx.slotsUsed < m.decTo));
-        if (holdActive) suppressed += 1;
-        else if (halve('aimd')) {
-          m.decAt = now;
-          m.decTo = m.target;
-          m.changeAt = at;
-        }
-      } else if (at - m.changeAt >= INCREASE_WINDOW_MS && m.target < upper) {
-        const needConfirm = m.recoveredAt !== null && !(operator.resumeAtMs !== null && operator.resumeAtMs > m.recoveredAt);
-        const setAt = setAtOf(operator);
-        const budgetHold = m.budgetHoldAt !== null && !(setAt !== null && setAt > m.budgetHoldAt);
-        // 좌석 저장소가 안 되는 동안에는 늘리지 않는다('회복 뒤에', ADR-0121 결정 3)
-        if (!ctx.paused && !ctx.gated && !needConfirm && !budgetHold && !m.seatStoreDown) {
-          m.target = Math.min(upper, m.target + INCREASE_STEP);
-          m.changeAt = at;
-        }
-      }
-    }
+    suppressed = stepAimd(turn, ctx, inputs.latency, inputs.errors);
   }
 
-  return { memory: m, target: m.target, decreases, suppressed, ignored, staleKinds };
+  return { memory: m, target: m.target, decreases: turn.decreases, suppressed, ignored, staleKinds };
 }
 
 /** 처음 기억: 목표만 정하고 표본·감축·입력 없음 기록은 비운다(증액 창은 nowMs부터 센다) */

@@ -63,6 +63,16 @@ export interface PurgeResult {
   tables: { table: InvTable; rows: number; result: 'DROPPED' | 'FAILED' }[];
 }
 
+/** 표 하나에서 그 회차 파티션을 지운다. 실패는 던지지 않고 결과로 돌려준다 */
+async function dropPartition(ch: PurgeExec, table: InvTable, eventId: string): Promise<'DROPPED' | 'FAILED'> {
+  try {
+    await ch.exec(`ALTER TABLE ${table} DROP PARTITION ${quote(eventId)}`);
+    return 'DROPPED';
+  } catch {
+    return 'FAILED';
+  }
+}
+
 /**
  * 보존이 지난 회차마다 표 넷의 파티션을 지운다. 한 표가 실패해도 나머지 표는 계속 지우고 표별 결과를 남긴다.
  * 결과 줄은 넘겨받은 log로 내보낸다.
@@ -83,13 +93,8 @@ export async function purgeExpired(o: {
     const recorded = await (o.record?.(d) ?? Promise.resolve()).then(() => true, () => false);
     for (const table of INV_TABLES) {
       const rows = d.counts[table] ?? 0;
-      let result: 'DROPPED' | 'FAILED' = 'DROPPED';
-      try {
-        if (!recorded) throw new Error('파기 기록을 적지 못했다');
-        await o.clickhouse.exec(`ALTER TABLE ${table} DROP PARTITION ${quote(d.eventId)}`);
-      } catch {
-        result = 'FAILED';
-      }
+      // 파기 기록을 적지 못한 회차는 지우지 않는다
+      const result = recorded ? await dropPartition(o.clickhouse, table, d.eventId) : 'FAILED';
       tables.push({ table, rows, result });
       o.log?.({ kind: 'ops_event', opsEvent: 'INV_PARTITION_PURGE', eventId: d.eventId, table, rows, result, at: iso(o.now) });
     }

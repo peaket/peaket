@@ -4,6 +4,7 @@
 // 시각은 주입 Clock, 반복은 주입 타이머다(시험은 tick()을 손으로 부른다). 운영 조립은 InventoryModule(redis)·main.ts가 한다(시작 때 start, SIGTERM 때 stop).
 import type { Clock, PlatformLogger } from '@peaket/platform';
 import {
+  type DueExpiry,
   EXPIRY_BACKOFF_MS,
   EXPIRY_BATCH_SIZE,
   EXPIRY_CONCURRENCY,
@@ -15,7 +16,7 @@ import {
   type SweepOutcome,
 } from '../domain/expiry.js';
 import { type EventPauseState, EXPIRY_MAX_OFFSET_PER_TICK, FREEZE_BATCH_SIZE, FREEZE_MAX_BATCHES_PER_TICK, type HoldFreezeResult, type HoldLifecycle } from '../domain/hold-lifecycle.js';
-import { KEEP_AFTER_SALE_END_MS, SeatStoreUnavailable } from '../domain/hold.js';
+import { KEEP_AFTER_SALE_END_MS, type SeatRef, SeatStoreUnavailable } from '../domain/hold.js';
 import { type SeatKeyKind, type SeatLuaErrorCode, seatLuaErrorOf } from '../domain/lua-errors.js';
 import { noSeatSignals, type SeatExpiries, type SeatMap, type SeatMapIndex, type SeatSignals, type SweepLeases } from '../domain/ports.js';
 import type { HoldPauseView } from './hold-pause-view.js';
@@ -286,24 +287,7 @@ export class ExpirySweeper {
       // 우선 구매 보류 만료 회수(GAT-135). 일반 만료와 별도 인덱스(prio)라 먼저 돌린다
       await this.#sweepPriority(eventId, keepUntilMs, config.seatCount, report);
       // 결제 정지 옮기기·되돌리기(BUILD_ORDER HOT-070). 만료보다 먼저 해 이번 틱의 회수에 반영한다
-      let pausedSinceMs: number | undefined;
-      if (pause && this.deps.lifecycle) {
-        // 옮기기·되돌리기의 실패가 이 회차의 만료 회수까지 멈추지 않게 따로 받는다(L5). 다음 틱이 다시 한다
-        try {
-          await this.#settleFrozen(eventId, pause, keepUntilMs);
-        } catch (err) {
-          this.#log('warn', { eventId, step: 'freeze', ...this.#codeOf(err) }, '결제 정지 옮기기·되돌리기가 이번 틱에 실패했다');
-        }
-        // 정지 중이거나 아직 판단하지 못한 틱은 주문 뒤 홀드를 건너뛴다(UNSETTLED는 정지 시작을 모르므로 0이다. 조회가 멈춘 동안 풀어 버리지 않게, L8)
-        if (pause.kind === 'PAUSED') pausedSinceMs = pause.sinceMs;
-        else if (pause.kind === 'UNSETTLED') pausedSinceMs = 0;
-        // 이 파드가 임대를 잡은 회차만 센다(§5 지표 뜻, L9)
-        try {
-          frozen.push(await this.deps.lifecycle.frozenCount(eventId));
-        } catch {
-          // 게이지만 비는다
-        }
-      }
+      const pausedSinceMs = await this.#settlePause(eventId, pause, keepUntilMs, frozen);
       let first = true;
       /** 이번 틱에서 풀지 못하고 앞줄에 남긴 좌석 수(ADR-0254 결정 6) */
       let offset = 0;
@@ -319,34 +303,11 @@ export class ExpirySweeper {
         if (due.length === 0) return done('DRAINED');
 
         // 1단계의 망가진 좌석(corrupt: true)과 회차 좌석 수 밖의 색인(L7)은 넘기지 않는다(M2)
-        let corrupt = 0;
-        const usable = due.filter((d) => {
-          if (d.corrupt || d.index >= config.seatCount) {
-            corrupt += 1;
-            return false;
-          }
-          return true;
-        });
+        const usable = due.filter((d) => !(d.corrupt || d.index >= config.seatCount));
+        let corrupt = due.length - usable.length;
 
-        // 좌석맵 판의 '색인 → 좌석'(고아는 묻지 않는다)
         step = 'seatmap';
-        const held = usable.filter((d) => d.hold !== null);
-        const refs = held.length > 0 ? await seatMap.byIndex(eventId, held.map((d) => d.index)) : [];
-        const seatOf = new Map(held.map((d, k) => [d.index, refs[k]]));
-        let unknown = 0;
-        const seats: ExpireSeat[] = usable.map((d) => {
-          if (!d.hold) return { index: d.index, expected: null };
-          const seat = seatOf.get(d.index);
-          if (!seat) {
-            unknown += 1;
-            return { index: d.index, expected: d.hold };
-          }
-          return { index: d.index, expected: d.hold, seat };
-        });
-        if (unknown > 0) {
-          report.unknownSeats += unknown;
-          this.#log('error', { eventId, step: 'seatmap', unknownSeats: unknown }, '좌석맵 판에 없는 색인의 홀드를 좌석 칸 없이 풀었다');
-        }
+        const seats = await this.#seatsToExpire(eventId, usable, report);
 
         let r: Extract<ExpireResult, { kind: 'OK' }> | undefined;
         if (seats.length > 0) {
@@ -379,18 +340,75 @@ export class ExpirySweeper {
       }
       return done('BATCH_LIMIT');
     } catch (err) {
-      if (err instanceof SeatStoreUnavailable) {
-        if (err.reason === 'oom') {
-          if (step === 'expire') signals.luaError('expire', 'OOM');
-          if (this.#oomGate.allow()) this.#log('warn', { eventId, step, seatStoreReason: 'oom' }, '좌석 Redis 메모리 부족으로 만료를 이번 틱에 멈췄다');
-        }
-        return done('UNAVAILABLE');
-      }
-      const info = this.#codeOf(err);
-      this.#log('error', { eventId, step, ...info }, '만료 반복이 그 회차를 이번 틱에서 멈췄다');
-      if (step === 'expire') signals.luaError('expire', info.code);
-      return done('ERROR');
+      return done(this.#recordFailure(eventId, step, err));
     }
+  }
+
+  /** 회차 하나를 이번 틱에서 멈춘 오류를 지표·로그로 남기고 그 결과 이름을 돌려준다 */
+  #recordFailure(eventId: string, step: SweepStep, err: unknown): 'UNAVAILABLE' | 'ERROR' {
+    const signals = this.deps.signals ?? noSeatSignals;
+    if (err instanceof SeatStoreUnavailable) {
+      if (err.reason === 'oom') {
+        if (step === 'expire') signals.luaError('expire', 'OOM');
+        if (this.#oomGate.allow()) this.#log('warn', { eventId, step, seatStoreReason: 'oom' }, '좌석 Redis 메모리 부족으로 만료를 이번 틱에 멈췄다');
+      }
+      return 'UNAVAILABLE';
+    }
+    const info = this.#codeOf(err);
+    this.#log('error', { eventId, step, ...info }, '만료 반복이 그 회차를 이번 틱에서 멈췄다');
+    if (step === 'expire') signals.luaError('expire', info.code);
+    return 'ERROR';
+  }
+
+  /**
+   * 결제 정지 옮기기·되돌리기와 멈춘 홀드 수 세기. 던지지 않는다.
+   * @returns 만료 Lua에 넘길 정지 시작 시각. 주문 뒤 홀드를 건너뛰지 않아도 되면 undefined
+   */
+  async #settlePause(eventId: string, pause: EventPauseState | undefined, keepUntilMs: number, frozen: number[]): Promise<number | undefined> {
+    const { lifecycle } = this.deps;
+    if (!pause || !lifecycle) return undefined;
+    // 옮기기·되돌리기의 실패가 이 회차의 만료 회수까지 멈추지 않게 따로 받는다(L5). 다음 틱이 다시 한다
+    try {
+      await this.#settleFrozen(eventId, pause, keepUntilMs);
+    } catch (err) {
+      this.#log('warn', { eventId, step: 'freeze', ...this.#codeOf(err) }, '결제 정지 옮기기·되돌리기가 이번 틱에 실패했다');
+    }
+    // 이 파드가 임대를 잡은 회차만 센다(§5 지표 뜻, L9)
+    try {
+      frozen.push(await lifecycle.frozenCount(eventId));
+    } catch {
+      // 게이지만 비는다
+    }
+    // 정지 중이거나 아직 판단하지 못한 틱은 주문 뒤 홀드를 건너뛴다(UNSETTLED는 정지 시작을 모르므로 0이다. 조회가 멈춘 동안 풀어 버리지 않게, L8)
+    if (pause.kind === 'PAUSED') return pause.sinceMs;
+    return pause.kind === 'UNSETTLED' ? 0 : undefined;
+  }
+
+  /** 좌석맵 판의 '색인 → 좌석'(고아는 묻지 않는다). 판에 없는 색인은 값이 undefined다 */
+  async #seatRefsByIndex(eventId: string, due: readonly { readonly index: number; readonly hold: unknown }[]): Promise<Map<number, SeatRef | undefined>> {
+    const held = due.filter((d) => d.hold !== null);
+    const refs = held.length > 0 ? await this.deps.seatMap.byIndex(eventId, held.map((d) => d.index)) : [];
+    return new Map(held.map((d, k) => [d.index, refs[k]]));
+  }
+
+  /** 1단계에서 읽은 홀드를 만료 Lua에 넘길 좌석으로 바꾼다. 좌석맵 판에 없는 색인은 좌석 칸 없이 넘기고 센다 */
+  async #seatsToExpire(eventId: string, usable: readonly DueExpiry[], report: SweepEventReport): Promise<ExpireSeat[]> {
+    const seatOf = await this.#seatRefsByIndex(eventId, usable);
+    let unknown = 0;
+    const seats = usable.map((d): ExpireSeat => {
+      if (!d.hold) return { index: d.index, expected: null };
+      const seat = seatOf.get(d.index);
+      if (!seat) {
+        unknown += 1;
+        return { index: d.index, expected: d.hold };
+      }
+      return { index: d.index, expected: d.hold, seat };
+    });
+    if (unknown > 0) {
+      report.unknownSeats += unknown;
+      this.#log('error', { eventId, step: 'seatmap', unknownSeats: unknown }, '좌석맵 판에 없는 색인의 홀드를 좌석 칸 없이 풀었다');
+    }
+    return seats;
   }
 
   /**
@@ -401,7 +419,7 @@ export class ExpirySweeper {
     const duePriorityExpiries = this.deps.priorityExpiries?.duePriorityExpiries?.bind(this.deps.priorityExpiries);
     const expirePriority = this.deps.priorityExpiries?.expirePriority?.bind(this.deps.priorityExpiries);
     if (!duePriorityExpiries || !expirePriority) return;
-    const { clock, seatMap } = this.deps;
+    const { clock } = this.deps;
     const signals = this.deps.signals ?? noSeatSignals;
     for (let batch = 0; batch < 5; batch++) {
       let due;
@@ -413,9 +431,7 @@ export class ExpirySweeper {
       }
       if (due.length === 0) return;
       const usable = due.filter((d) => !d.corrupt && d.index < seatCount);
-      const held = usable.filter((d) => d.hold !== null);
-      const refs = held.length > 0 ? await seatMap.byIndex(eventId, held.map((d) => d.index)) : [];
-      const seatOf = new Map(held.map((d, k) => [d.index, refs[k]]));
+      const seatOf = await this.#seatRefsByIndex(eventId, usable);
       let out;
       try {
         out = await expirePriority({

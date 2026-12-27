@@ -39,6 +39,7 @@ export function ticketPackage(): TicketPackage {
 
 type Req = Record<string, unknown>;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const textsOf = (v: unknown): string[] => (Array.isArray(v) ? v.map(text) : []);
 const childOf = (v: unknown): Req | undefined => (typeof v === 'object' && v !== null ? (v as Req) : undefined);
 const msOf = (v: unknown): number | undefined => {
   const t = childOf(v);
@@ -71,14 +72,15 @@ const OPERATOR_CANCEL_CALLER = 'purchase-svc';
  * 다른 메서드의 부르는 쪽 검사는 바꾸지 않는다. 토큰이 없는 local·ci 조립은 지금처럼 받는다
  */
 export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: TicketGrpcErrorLog, o?: { readonly internalToken?: string }): grpc.UntypedServiceImplementation {
-  /** 내부 토큰이 있으면 호출자 purchase-svc만 받는다. 거절했으면 cb로 PERMISSION_DENIED를 보내고 false */
-  const purchaseOnly = (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>): boolean => {
-    if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: OPERATOR_CANCEL_CALLER }).ok) {
+  /** 내부 토큰이 있으면 그 호출자만 받는다. 거절했으면 cb로 PERMISSION_DENIED를 보내고 false */
+  const allowOnly = (caller: string, call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>): boolean => {
+    if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller }).ok) {
       cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
       return false;
     }
     return true;
   };
+  const nowMs = (): number => useCases.nowMs?.() ?? Date.now();
   return {
     IssueTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
       const req = call.request;
@@ -88,7 +90,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           orderId,
           eventId: text(req.event_id),
           payerAccountId: text(req.payer_account_id),
-          seatIds: Array.isArray(req.seat_ids) ? req.seat_ids.map(text) : [],
+          seatIds: textsOf(req.seat_ids),
           ...(Array.isArray(req.seat_labels) && req.seat_labels.length > 0 ? { seatLabels: req.seat_labels.map(text) } : {}),
           ...(Array.isArray(req.gate_zones) && req.gate_zones.length > 0 ? { gateZones: req.gate_zones.map(text) } : {}),
           issueGeneration: typeof req.issue_generation === 'number' ? req.issue_generation : 0,
@@ -113,14 +115,14 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
     // 주문 단위 발권 막기(BAT-011 HOT-161, PRF-173의 compFence). 주문 ID로 멱등하고, 이미 만든 티켓을 무효로 한다.
     // 부르는 쪽은 purchase-svc만 받는다(내부 토큰·호출자 머리, ASVS v5.0.0-8.2.1)
     BlockTicketIssuance: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (!purchaseOnly(call, cb)) return;
+      if (!allowOnly(OPERATOR_CANCEL_CALLER, call, cb)) return;
       const req = call.request;
       const orderId = text(req.order_id);
       useCases.ticket
         .blockIssue({
           orderId,
           ...(text(req.reason) !== '' ? { reason: text(req.reason) } : {}),
-          nowMs: useCases.nowMs?.() ?? Date.now(),
+          nowMs: nowMs(),
         })
         .then((r) => {
           cb(null, { voided: r.voided, already_entered: r.alreadyEntered });
@@ -134,10 +136,10 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
       useCases.ticket
         .cancel({
           orderId,
-          ticketIds: Array.isArray(req.ticket_ids) ? req.ticket_ids.map(text) : [],
+          ticketIds: textsOf(req.ticket_ids),
           requestedByAccountId: text(req.requested_by_account_id),
           cancellationId: text(req.cancellation_id),
-          nowMs: useCases.nowMs?.() ?? Date.now(),
+          nowMs: nowMs(),
           // 공연 시작 뒤 다시 누른 팬 취소의 확인(행을 바꾸지 않는다, 리뷰 B2 보충)
           ...(req.replay_only === true ? { replayOnly: true } : {}),
           // 취소 사유(다시 보기 R1). 비우면 사유 없는 기록이다
@@ -160,7 +162,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
 
     // 부정 예매 운영자 취소(BAT-415 몫 F, docs/features/transfer-refund.md §7.4). 오류는 TicketInputError → INVALID_ARGUMENT. 답은 요청 차례다
     OperatorCancelTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (!purchaseOnly(call, cb)) return;
+      if (!allowOnly(OPERATOR_CANCEL_CALLER, call, cb)) return;
       const req = call.request;
       const targets = Array.isArray(req.targets) ? (req.targets as Req[]) : [];
       useCases.ticket
@@ -169,7 +171,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           fraudCaseId: text(req.fraud_case_id),
           eventId: text(req.event_id),
           targets: targets.map((t) => ({ ticketId: text(t.ticket_id), expectedHolderAccountId: text(t.expected_holder_account_id) })),
-          nowMs: useCases.nowMs?.() ?? Date.now(),
+          nowMs: nowMs(),
         })
         .then((outcomes) => {
           cb(null, {
@@ -187,7 +189,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
     // 회차 취소 일괄 환불의 티켓 단계(BAT-420 GAT-110 E, R-T24). 오류는 TicketInputError → INVALID_ARGUMENT. 답은 요청 차례다.
     // 결제자·보유자 검사를 건너뛰는 호출이라 호출자 purchase-svc만 받는다(BAT-420 리뷰 D4)
     EventCancelTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (!purchaseOnly(call, cb)) return;
+      if (!allowOnly(OPERATOR_CANCEL_CALLER, call, cb)) return;
       const req = call.request;
       const targets = Array.isArray(req.targets) ? (req.targets as Req[]) : [];
       useCases.ticket
@@ -195,7 +197,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
           cancellationRequestId: text(req.cancellation_request_id),
           eventId: text(req.event_id),
           targets: targets.map((t) => ({ ticketId: text(t.ticket_id), cancellationId: text(t.cancellation_id) })),
-          nowMs: useCases.nowMs?.() ?? Date.now(),
+          nowMs: nowMs(),
         })
         .then((outcomes) => {
           cb(null, {
@@ -213,10 +215,10 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
 
     // 입장 기록 대조(BAT-420 GAT-090 A, P-T19). 읽기만 한다. 답은 요청 차례이고 입장이 없으면 first_entered_at을 비운다. 호출자 purchase-svc만 받는다(BAT-420 리뷰 D4)
     GetEntryRecords: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (!purchaseOnly(call, cb)) return;
+      if (!allowOnly(OPERATOR_CANCEL_CALLER, call, cb)) return;
       const req = call.request;
       useCases.ticket
-        .entryRecords(Array.isArray(req.ticket_ids) ? req.ticket_ids.map(text) : [])
+        .entryRecords(textsOf(req.ticket_ids))
         .then((records) => {
           cb(null, {
             records: records.map((x) => ({
@@ -241,7 +243,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
         .reviewEligibility({
           accountId: text(req.account_id),
           eventId: text(req.event_id),
-          nowMs: useCases.nowMs?.() ?? Date.now(),
+          nowMs: nowMs(),
           eventEndsAtMs: endsAtMs,
         })
         .then((r) => {
@@ -267,10 +269,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
 
     // 월렛 열기 안내 예약 생산자의 후보 조회(core-svc만, ADR-0438 결정 8, F-06-1 T1). 읽기만 하고 이메일·전화번호·결제자·좌석은 싣지 않는다
     ListWalletReminderCandidates: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'core-svc' }).ok) {
-        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
-        return;
-      }
+      if (!allowOnly('core-svc', call, cb)) return;
       if (!useCases.walletReminderCandidates) {
         cb({ code: grpc.status.UNIMPLEMENTED, details: '월렛 안내 후보 조회가 조립되지 않았다' });
         return;
@@ -296,13 +295,10 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
     },
 
     ListFraudTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'ops-svc' }).ok) {
-        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
-        return;
-      }
+      if (!allowOnly('ops-svc', call, cb)) return;
       const req = call.request;
       useCases.ticket
-        .listFraudTickets({ eventId: text(req.event_id), payerAccountIds: Array.isArray(req.payer_account_ids) ? req.payer_account_ids.map(text) : [], seatLabels: Array.isArray(req.seat_labels) ? req.seat_labels.map(text) : [] })
+        .listFraudTickets({ eventId: text(req.event_id), payerAccountIds: textsOf(req.payer_account_ids), seatLabels: textsOf(req.seat_labels) })
         .then((rows) => {
           cb(null, {
             tickets: rows.map((t) => ({ ticket_id: t.ticketId, payer_account_id: t.payerAccountId, holder_account_id: t.holderAccountId, status: statusOf(t.status), entry_recorded: t.entryRecorded, seat_label: t.seatLabel ?? '' })),
@@ -348,21 +344,18 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
       const req = call.request;
       const orderId = text(req.order_id);
       const issueGeneration = typeof req.issue_generation === 'number' ? req.issue_generation : Number(req.issue_generation ?? 0);
-      const nowMs = useCases.nowMs?.() ?? Date.now();
+      const atMs = nowMs();
       const ticketIds = Array.isArray(req.ticket_ids) ? (req.ticket_ids as unknown[]).filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
       const work =
         caller === 'ops-svc'
-          ? useCases.ticket.voidOrderTickets({ orderId, ...(text(req.event_id) ? { eventId: text(req.event_id) } : {}), issueGeneration, ...(ticketIds.length > 0 ? { ticketIds } : {}), nowMs })
-          : useCases.ticket.blockIssue({ orderId, reason: 'FLAGGED_VOID', nowMs });
+          ? useCases.ticket.voidOrderTickets({ orderId, ...(text(req.event_id) ? { eventId: text(req.event_id) } : {}), issueGeneration, ...(ticketIds.length > 0 ? { ticketIds } : {}), nowMs: atMs })
+          : useCases.ticket.blockIssue({ orderId, reason: 'FLAGGED_VOID', nowMs: atMs });
       work.then((r) => cb(null, { voided: r.voided, already_entered: r.alreadyEntered })).catch((err: unknown) => fail('VoidTickets', err, orderId, cb, onError));
     },
 
     // 양도 회수 승인 전 대상 확인(F-06-3 IR-01·IR-08). 부르는 쪽은 ops-svc뿐이다.
     GetReclaimBasis: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'ops-svc' }).ok) {
-        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
-        return;
-      }
+      if (!allowOnly('ops-svc', call, cb)) return;
       useCases.ticket
         .reclaimBasis(text(call.request.ticket_id))
         .then((b) => {
@@ -386,10 +379,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
 
     // 양도 회수(F-06-3). 부르는 쪽은 ops-svc뿐이다. 티켓 행 잠금 안에서 조건을 다시 보고, 승인 ID로 멱등하다.
     ReclaimTransfer: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
-      if (o?.internalToken && !verifyInternalGrpcActor(call.metadata, o.internalToken, { caller: 'ops-svc' }).ok) {
-        cb({ code: grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
-        return;
-      }
+      if (!allowOnly('ops-svc', call, cb)) return;
       const req = call.request;
       useCases.ticket
         .reclaimTransfer({

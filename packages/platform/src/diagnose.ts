@@ -200,6 +200,31 @@ export function requestTimeOfFile(name: string): string | undefined {
   return undefined;
 }
 
+/** 기다리기와, 기다리던 것을 모두 바로 풀어 주는 release()(stop()이 부른다) */
+function releasableSleep(): { sleep: (ms: number) => Promise<void>; release: () => void } {
+  const waits = new Set<{ timer: NodeJS.Timeout; done: () => void }>();
+  return {
+    sleep: (ms) =>
+      new Promise<void>((resolve) => {
+        const w = {
+          timer: setTimeout(() => {
+            waits.delete(w);
+            resolve();
+          }, ms),
+          done: resolve,
+        };
+        waits.add(w);
+      }),
+    release: () => {
+      for (const w of waits) {
+        clearTimeout(w.timer);
+        w.done();
+      }
+      waits.clear();
+    },
+  };
+}
+
 /**
  * 진단 수집을 시작한다. 시작하자마자 /diag에 남은 파일을 올리고, 주석 파일을 pollMs마다 읽는다.
  * stop()은 읽기를 멈춘다(돌던 수집은 끝내기를 부르지 않고 멈춘다)
@@ -218,21 +243,8 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
   let stopped = false;
   let busy = false;
   let pollTimer: NodeJS.Timeout | undefined;
-  const waits = new Set<{ timer: NodeJS.Timeout; done: () => void }>();
-  /** stop()이 풀어 주는 기다리기 */
-  const sleep =
-    o.sleep ??
-    ((ms: number) =>
-      new Promise<void>((resolve) => {
-        const w = {
-          timer: setTimeout(() => {
-            waits.delete(w);
-            resolve();
-          }, ms),
-          done: resolve,
-        };
-        waits.add(w);
-      }));
+  const wait = o.sleep ? { sleep: o.sleep, release: () => {} } : releasableSleep();
+  const sleep = wait.sleep;
   let handled: string | null | undefined; // undefined: 아직 표시 파일을 읽지 않음, null: 표시 없음
   const warned = new Set<string>();
 
@@ -304,6 +316,52 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     return handled;
   };
 
+  /** 진단 보고서를 쓰고 씻는다. 쓰지 못하면 세고 undefined */
+  const collectReport = async (stamp: string): Promise<string | undefined> => {
+    const reportFile = join(o.diagDir, `report-${stamp}.json`);
+    try {
+      report(reportFile);
+      // 바꿔 끼운 report 콜백이 파일을 만들지 않았으면 성공으로 세지 않고 올리지도 않는다(BAT-080 RV-20)
+      if (!existsSync(reportFile)) throw new Error('report-not-written');
+      await scrubReport(reportFile); // JSON이 아니면(바꿔 끼운 쓰는 함수) 그대로 둔다
+      count('report');
+      return reportFile;
+    } catch (err) {
+      count('report_failed');
+      o.logger.error({ err, kind: 'diagnose' }, '진단 보고서를 쓰지 못했다');
+      return undefined;
+    }
+  };
+
+  /** 메모리 여유가 있을 때만 힙 스냅샷을 쓴다. 건너뛰거나 쓰지 못하면 까닭을 세고 undefined */
+  const collectHeap = async (stamp: string): Promise<string | undefined> => {
+    const used = heap.used();
+    const free = o.memoryLimitBytes === undefined ? undefined : o.memoryLimitBytes - heap.rss();
+    if (free === undefined) {
+      count('heap_skipped_no_limit');
+      o.logger.warn({ kind: 'diagnose', reason: 'no-memory-limit' }, '메모리 한도를 몰라 힙 스냅샷을 건너뛰었다');
+      return undefined;
+    }
+    if (!(free > 2 * used)) {
+      count('heap_skipped_low_memory');
+      o.logger.warn({ kind: 'diagnose', reason: 'low-memory', freeBytes: free, heapUsedBytes: used }, '메모리 여유가 힙의 두 배보다 적어 힙 스냅샷을 건너뛰었다');
+      return undefined;
+    }
+    const heapFile = join(o.diagDir, `heap-${stamp}.heapsnapshot`);
+    const partial = `${heapFile}${DIAGNOSE_PARTIAL_SUFFIX}`;
+    try {
+      // 끝까지 쓴 것만 .heapsnapshot 이름을 받는다(쓰다 죽으면 .partial로 남아 올리지 않는다)
+      await heap.snapshot(partial);
+      await rename(partial, heapFile);
+      count('heap');
+      return heapFile;
+    } catch (err) {
+      count('heap_failed');
+      o.logger.error({ err, kind: 'diagnose' }, '힙 스냅샷을 쓰지 못했다');
+      return undefined;
+    }
+  };
+
   /** 요청 하나를 처리한다: 준비 내림 → 새 일 멈춤 → 기다림 → 시작 표시 → 보고서·힙 → 올리기 → 표시 → 끝내기 */
   const collect = async (value: string, request: DiagnoseRequest): Promise<void> => {
     const started = o.clock.monotonicMs();
@@ -329,41 +387,11 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     }
     const stamp = fileStamp(request.at);
     const files: string[] = [];
-    const reportFile = join(o.diagDir, `report-${stamp}.json`);
-    try {
-      report(reportFile);
-      // 바꿔 끼운 report 콜백이 파일을 만들지 않았으면 성공으로 세지 않고 올리지도 않는다(BAT-080 RV-20)
-      if (!existsSync(reportFile)) throw new Error('report-not-written');
-      await scrubReport(reportFile); // JSON이 아니면(바꿔 끼운 쓰는 함수) 그대로 둔다
-      files.push(reportFile);
-      count('report');
-    } catch (err) {
-      count('report_failed');
-      o.logger.error({ err, kind: 'diagnose' }, '진단 보고서를 쓰지 못했다');
-    }
+    const reportFile = await collectReport(stamp);
+    if (reportFile !== undefined) files.push(reportFile);
     if (request.kind === 'heap') {
-      const used = heap.used();
-      const free = o.memoryLimitBytes === undefined ? undefined : o.memoryLimitBytes - heap.rss();
-      if (free === undefined) {
-        count('heap_skipped_no_limit');
-        o.logger.warn({ kind: 'diagnose', reason: 'no-memory-limit' }, '메모리 한도를 몰라 힙 스냅샷을 건너뛰었다');
-      } else if (!(free > 2 * used)) {
-        count('heap_skipped_low_memory');
-        o.logger.warn({ kind: 'diagnose', reason: 'low-memory', freeBytes: free, heapUsedBytes: used }, '메모리 여유가 힙의 두 배보다 적어 힙 스냅샷을 건너뛰었다');
-      } else {
-        const heapFile = join(o.diagDir, `heap-${stamp}.heapsnapshot`);
-        const partial = `${heapFile}${DIAGNOSE_PARTIAL_SUFFIX}`;
-        try {
-          // 끝까지 쓴 것만 .heapsnapshot 이름을 받는다(쓰다 죽으면 .partial로 남아 올리지 않는다)
-          await heap.snapshot(partial);
-          await rename(partial, heapFile);
-          files.push(heapFile);
-          count('heap');
-        } catch (err) {
-          count('heap_failed');
-          o.logger.error({ err, kind: 'diagnose' }, '힙 스냅샷을 쓰지 못했다');
-        }
-      }
+      const heapFile = await collectHeap(stamp);
+      if (heapFile !== undefined) files.push(heapFile);
     }
     let uploaded = 0;
     for (const f of files) if (await upload(keyOf(request.at, f), f)) uploaded += 1;
@@ -434,11 +462,7 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     stop() {
       stopped = true;
       if (pollTimer) clearTimeout(pollTimer);
-      for (const w of waits) {
-        clearTimeout(w.timer);
-        w.done();
-      }
-      waits.clear();
+      wait.release();
     },
   };
 }
@@ -468,6 +492,14 @@ export interface DiagnoseEnvConfig {
   memoryLimitBytes?: number;
 }
 
+/** 메모리 한도 환경 값. 없거나 비면 undefined */
+function memoryLimitBytesOf(env: Record<string, string | undefined>): number | undefined {
+  const raw = env[DIAGNOSE_ENV.memoryLimitBytes];
+  if (raw === undefined || raw === '') return undefined;
+  if (!/^[1-9]\d{0,15}$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new PlatformConfigError(`${DIAGNOSE_ENV.memoryLimitBytes}는 양의 정수(바이트)여야 한다: ${raw}`);
+  return Number(raw);
+}
+
 /**
  * 진단 수집 환경 값을 읽는다. 주석 파일 값이 없으면 undefined(수집 안 함).
  * 증거 저장소(버킷, local·ci는 moto 주소까지)가 없으면 local·ci는 missing에 빠진 이름을 담아 돌려주고(부르는 쪽이 경고 한 줄과 함께 끈다),
@@ -477,12 +509,7 @@ export interface DiagnoseEnvConfig {
 export function diagnoseConfigFromEnv(env: Record<string, string | undefined>, peaketEnv: PeaketEnv, o: { storeGiven?: boolean } = {}): (DiagnoseEnvConfig & { missing: string[] }) | undefined {
   const annotationsFile = env[DIAGNOSE_ENV.annotationsFile];
   if (!annotationsFile) return undefined;
-  const rawLimit = env[DIAGNOSE_ENV.memoryLimitBytes];
-  let memoryLimitBytes: number | undefined;
-  if (rawLimit !== undefined && rawLimit !== '') {
-    if (!/^[1-9]\d{0,15}$/.test(rawLimit) || !Number.isSafeInteger(Number(rawLimit))) throw new PlatformConfigError(`${DIAGNOSE_ENV.memoryLimitBytes}는 양의 정수(바이트)여야 한다: ${rawLimit}`);
-    memoryLimitBytes = Number(rawLimit);
-  }
+  const memoryLimitBytes = memoryLimitBytesOf(env);
   const bucket = env[DIAGNOSE_ENV.bucket] || undefined;
   const s3Endpoint = env[DIAGNOSE_ENV.s3Endpoint] || undefined;
   const optional = DIAGNOSE_STORE_OPTIONAL.includes(peaketEnv);

@@ -176,6 +176,34 @@ describe('운영자 후기 조치의 409', () => {
   });
 });
 
+describe('겹친 가림의 해제', () => {
+  test('OPS-02 [C-T22] 같은 내용 가림에 불법 촬영물 가림이 겹쳐도 RELEASE는 409이고 둘 다 남는다. 통보가 철회된 뒤에는 풀 수 있다', async () => {
+    const { eventId } = seed();
+    const [first, second] = [randomUUID(), randomUUID()];
+    for (const a of [first, second]) eligibility.set(a, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const body = '통보와 같은 내용이면서 신고도 받은 후기 본문입니다.';
+    const noticed = JSON.parse((await postReview(eventId, first, body)).payload);
+    const noticeId = randomUUID();
+    await reviews.applyNoticeTakedown({ reviewIds: [noticed.reviewId], noticeId, receivedAtMs: clock.now(), kind: 'GENERAL', reason: '법정 통보' });
+    const same = JSON.parse((await postReview(eventId, second, body)).payload);
+    expect(same.status).toBe('HIDDEN');
+    const [sameContent] = await store.takedownsByReview(same.reviewId);
+    await store.insertTakedown({ ...sameContent!, takedownId: randomUUID(), reason: 'FILMING_HOLD' });
+    const activeReasons = async () => (await store.takedownsByReview(same.reviewId)).filter((t) => t.restoredAtMs === undefined).map((t) => t.reason).sort();
+    expect(await activeReasons()).toEqual(['FILMING_HOLD', 'SAME_CONTENT']);
+
+    const release = await moderate(same.reviewId, { action: 'RELEASE', reason: '불법 촬영물이 아님' });
+    expect(release.statusCode).toBe(409);
+    expect(JSON.parse(release.payload).type).toBe('https://peaket.example/problems/review-not-moderation-target');
+    expect(await activeReasons()).toEqual(['FILMING_HOLD', 'SAME_CONTENT']);
+
+    expect((await withdrawNotice(noticeId)).statusCode).toBe(200);
+    expect(await activeReasons()).toEqual(['FILMING_HOLD']);
+    expect((await moderate(same.reviewId, { action: 'RELEASE', reason: '불법 촬영물이 아님' })).statusCode).toBe(200);
+    expect(await activeReasons()).toEqual([]);
+  });
+});
+
 describe('운영자 후기 조치의 효과와 경계', () => {
   test('OPS-03 [ASVS v5.0.0-2.3.2][ASVS v5.0.0-2.3.3] 임시조치는 위반 사유와 30일 이내 끝 시각이 필요하고, 상태·조치 기록·신고 완료를 한 번에 바꾼다', async () => {
     const { reviewId, reporter } = await createAndReport();

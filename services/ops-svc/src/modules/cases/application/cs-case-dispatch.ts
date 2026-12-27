@@ -124,23 +124,26 @@ export class CsCaseDispatch {
           continue;
         }
         const out = await this.#send(row, appeal, nowMs);
-        if (out.ok) {
-          if (row.call === 'APPEAL_COPY') appeal = (await this.d.store.appealOf(caseId)) ?? appeal;
-          await this.#applied(row, out.result, nowMs, tally);
-        } else {
-          if (row.call === 'APPEAL_COPY' && out.code === 'NOT_FOUND') {
-            // 옮기기 전에 queue-svc 보관이 끝났다(화면 '내용 없음')
-            await this.d.store.updateAppeal(caseId, { status: 'SKIPPED' }, nowMs);
-            appeal = { ...appeal, status: 'SKIPPED' };
-          }
-          await this.#failed(row, out.code, out.counted, nowMs, tally);
-        }
+        // 반영·실패를 적다가 던져도 다음 호출은 바뀐 이의 행을 봐야 하므로 먼저 바꿔 둔다
+        appeal = await this.#saveAppealAfterSend(caseId, row, out, appeal, nowMs);
+        if (out.ok) await this.#applied(row, out.result, nowMs, tally);
+        else await this.#failed(row, out.code, out.counted, nowMs, tally);
       } catch (err) {
         // 저장소 오류 등: 잡음은 30초 뒤 풀리고 다음 바퀴가 다시 한다
         this.d.log?.warn({ event: 'cs-case-dispatch-failed', caseId, call: row.call, err: err instanceof Error ? err.name : 'unknown' }, '보낼 호출 하나를 처리하지 못했다(다음 바퀴에 다시)');
       }
     }
     await this.#refreshStatus(caseId, nowMs);
+  }
+
+  /** 내용 옮기기(APPEAL_COPY)를 보낸 뒤의 이의 행. 다른 호출은 이의 행을 바꾸지 않는다 */
+  async #saveAppealAfterSend(caseId: string, row: CsCaseDispatchRow, out: Outcome, appeal: VerificationCase, nowMs: number): Promise<VerificationCase> {
+    if (row.call !== 'APPEAL_COPY') return appeal;
+    if (out.ok) return (await this.d.store.appealOf(caseId)) ?? appeal;
+    if (out.code !== 'NOT_FOUND') return appeal;
+    // 옮기기 전에 queue-svc 보관이 끝났다(화면 '내용 없음')
+    await this.d.store.updateAppeal(caseId, { status: 'SKIPPED' }, nowMs);
+    return { ...appeal, status: 'SKIPPED' };
   }
 
   /** 소명(APPEAL) 건의 병합 막기 OPEN·CLOSE(ADR-0415). 다른 호출은 이 건 종류에 없다 */

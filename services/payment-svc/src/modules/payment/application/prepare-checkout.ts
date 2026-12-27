@@ -8,7 +8,7 @@ import { admitsEntryTrial, entryTrialDraw } from '../domain/entry-pause-judge.js
 import { LogGate } from '../domain/log-gate.js';
 import type { CheckoutValues, PayMethod, PgName } from '../domain/payment-gateway.js';
 import { type EntryPauses, isEntryPaused, PaymentNewPausedError } from '../domain/entry-pause.js';
-import { allowedPayMethods, channelsForStore, checkoutReturnUrls, merchCheckoutReturnUrls, parsePrepareCheckoutInput, PaymentPgUnavailableError, type PgChannelTable, type PgPlatformDefaults, type PgSelectionState, type PgUnavailableReason, type PrepareCheckoutCommand, type PrepareCheckoutInput, selectPg } from '../domain/pg-selection.js';
+import { allowedPayMethods, channelsForStore, checkoutReturnUrls, merchCheckoutReturnUrls, parsePrepareCheckoutInput, PaymentPgUnavailableError, type PgChannelTable, type PgPlatformDefaults, type PgSelection, type PgSelectionState, type PgUnavailableReason, type PrepareCheckoutCommand, type PrepareCheckoutInput, selectPg } from '../domain/pg-selection.js';
 import type { CallBudget, EntryPauseReader, EntryTrialSignals, EntryTrialStore, FallbackExclusionReader, PaymentGateways, PgSelectionReader, PrepareCheckoutLog, PrepareCheckoutSignals } from '../domain/ports.js';
 import { checkoutDepositDueAtMs } from '../domain/virtual-account.js';
 
@@ -64,24 +64,13 @@ export class PrepareCheckout {
    * @throws PaymentInputError 입력이 틀림 · PaymentPgUnavailableError 고른 결제사가 수단을 받지 않거나 재생에서 쓸 수 없음 · PaymentNewPausedError 새 결제 일시 정지(채널 없음·비활성 포함) · PaymentDeadlineError·저장소 오류
    */
   async execute(input: PrepareCheckoutInput, budget?: CallBudget): Promise<PrepareCheckoutAnswer> {
-    const { signals, gateways, channels, defaults, webOrigin, virtualAccountReady, clock } = this.deps;
+    const { signals, gateways, virtualAccountReady, clock } = this.deps;
     const startedAtMs = clock.monotonicMs();
+    /** 앞의 읽기가 쓴 시간을 뺀 시한 */
+    const budgetLeft = (): CallBudget | undefined => (budget === undefined ? undefined : { remainingMs: budget.remainingMs - (clock.monotonicMs() - startedAtMs) });
     const command = this.#parse(input);
     const [state, pauses] = await this.#read(command, budget);
-    const store = command.paymentStore ?? 'STANDARD';
-    // 에스크로 상점은 간편결제·휴대폰을 채널에서 빼고 카드·계좌이체·가상계좌만 고른다(BAT-605)
-    const storeChannels = channelsForStore(channels, store);
-    const selectionInput = { ...state, defaults, channels: storeChannels, payMethod: command.payMethod, ...(command.pinnedPg === undefined ? {} : { pinnedPg: command.pinnedPg }) };
-    let selection = selectPg(selectionInput);
-    // 에스크로 상점은 토스로만 결제한다(openapi createShopOrderPayment). 지정·전환이 다른 결제사를 골랐으면 토스로 다시 고르고, 토스를 쓸 수 없으면 그 까닭으로 실패한다
-    if (store === 'ESCROW' && (selection.kind === 'UNAVAILABLE' || selection.pg !== 'TOSS')) selection = selectPg({ defaults: ESCROW_DEFAULTS, channels: storeChannels, payMethod: command.payMethod });
-    const exclusions = this.deps.fallbackExclusions;
-    // 빼기는 전환이 그 판단 결제사(포트원)를 고른 때만 읽는다(코드 리뷰 F1). 기준 결제사는 회차 지정 → 플랫폼 기본이다(selectPg와 같다)
-    if (selection.kind === 'SELECTED' && selection.switched && command.pinnedPg === undefined && exclusions !== undefined && selection.pg === exclusions.pg) {
-      const base = state.assignment?.primary ?? defaults.primary;
-      const excluded = await this.#exclusions(exclusions, base, budget === undefined ? undefined : { remainingMs: budget.remainingMs - (clock.monotonicMs() - startedAtMs) });
-      if (excluded.has(command.payMethod)) selection = selectPg({ ...selectionInput, fallbackExcluded: new Map([[exclusions.pg, excluded]]) });
-    }
+    const selection = await this.#select(command, state, budgetLeft);
     if (selection.kind === 'UNAVAILABLE') throw this.#unavailable(selection.pg, selection.reason, command);
     const gateway = gateways.of(selection.pg);
     // 채널 표는 같은 등록부에서 만들어 비지 않는다. 비었으면 고를 수 없는 것과 같게 다룬다
@@ -94,16 +83,41 @@ export class PrepareCheckout {
       throw new PaymentInputError('pay_method');
     }
     // 시험 행 읽기는 앞의 읽기가 쓴 시간을 뺀 시한으로 한다(BUILD_ORDER PRF-201 코드 리뷰)
-    if (pauses !== undefined) await this.#passPause(selection.pg, pauses, command, budget === undefined ? undefined : { remainingMs: budget.remainingMs - (clock.monotonicMs() - startedAtMs) });
-    // 굿즈는 회차가 있어도(티켓 연동 부가 상품) 굿즈 복귀 주소다(ADR-0299 결정 3)
-    const urls = command.orderKind === 'MERCH' || command.eventId === null ? merchCheckoutReturnUrls(webOrigin, command.orderId, selection.pg) : checkoutReturnUrls(webOrigin, command.eventId, command.orderId, selection.pg);
+    if (pauses !== undefined) await this.#passPause(selection.pg, pauses, command, budgetLeft());
     const checkout = gateway.checkout(
       { orderId: command.orderId, orderName: command.orderName, amount: command.amount, ...(command.customerKey === undefined ? {} : { customerKey: command.customerKey }), ...(command.escrowProducts === undefined ? {} : { escrowProducts: command.escrowProducts }) },
-      { attemptId: command.attemptId, ...urls },
+      { attemptId: command.attemptId, ...this.#returnUrls(command, selection.pg) },
       command.payMethod,
     );
     signals.prepared(selection.pg, selection.switched ? 'switched' : 'ok');
     return { pg: selection.pg, switched: selection.switched, checkout, allowedPayMethods: allowed, ...(allowed.includes('VIRTUAL_ACCOUNT') ? { depositDueAtMs } : {}) };
+  }
+
+  /**
+   * 결제사를 고른다: 선택 순서 → 에스크로 상점의 토스 고정 → 대체 후보에서 빠진 채널이면 기준 결제사로 다시.
+   * budgetLeft는 빼기 읽기를 부르는 순간의 남은 시한이다
+   */
+  async #select(command: PrepareCheckoutCommand, state: PgSelectionState, budgetLeft: () => CallBudget | undefined): Promise<PgSelection> {
+    const { channels, defaults, fallbackExclusions: exclusions } = this.deps;
+    const store = command.paymentStore ?? 'STANDARD';
+    // 에스크로 상점은 간편결제·휴대폰을 채널에서 빼고 카드·계좌이체·가상계좌만 고른다(BAT-605)
+    const storeChannels = channelsForStore(channels, store);
+    const selectionInput = { ...state, defaults, channels: storeChannels, payMethod: command.payMethod, ...(command.pinnedPg === undefined ? {} : { pinnedPg: command.pinnedPg }) };
+    let selection = selectPg(selectionInput);
+    // 에스크로 상점은 토스로만 결제한다(openapi createShopOrderPayment). 지정·전환이 다른 결제사를 골랐으면 토스로 다시 고르고, 토스를 쓸 수 없으면 그 까닭으로 실패한다
+    if (store === 'ESCROW' && (selection.kind === 'UNAVAILABLE' || selection.pg !== 'TOSS')) selection = selectPg({ defaults: ESCROW_DEFAULTS, channels: storeChannels, payMethod: command.payMethod });
+    // 빼기는 전환이 그 판단 결제사(포트원)를 고른 때만 읽는다(코드 리뷰 F1). 재생(pinnedPg)은 보지 않는다
+    const switchedTo = selection.kind === 'SELECTED' && selection.switched && command.pinnedPg === undefined ? selection.pg : undefined;
+    if (exclusions === undefined || switchedTo !== exclusions.pg) return selection;
+    // 기준 결제사는 회차 지정 → 플랫폼 기본이다(selectPg와 같다)
+    const excluded = await this.#exclusions(exclusions, state.assignment?.primary ?? defaults.primary, budgetLeft());
+    return excluded.has(command.payMethod) ? selectPg({ ...selectionInput, fallbackExcluded: new Map([[exclusions.pg, excluded]]) }) : selection;
+  }
+
+  /** 결제창 복귀 주소. 굿즈는 회차가 있어도(티켓 연동 부가 상품) 굿즈 복귀 주소다(ADR-0299 결정 3) */
+  #returnUrls({ orderKind, eventId, orderId }: PrepareCheckoutCommand, pg: PgName): ReturnType<typeof checkoutReturnUrls> {
+    const { webOrigin } = this.deps;
+    return orderKind === 'MERCH' || eventId === null ? merchCheckoutReturnUrls(webOrigin, orderId, pg) : checkoutReturnUrls(webOrigin, eventId, orderId, pg);
   }
 
   #parse(input: PrepareCheckoutInput): PrepareCheckoutCommand {

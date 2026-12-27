@@ -15,6 +15,58 @@ interface Record {
   broken: boolean;
 }
 
+/** 칸 하나. next는 칸을 끝낸 글자(쉼표·줄 끝) 또는 글의 끝 자리다 */
+interface Field {
+  value: string;
+  next: number;
+  /** 따옴표 안에서 지난 줄 수 */
+  lines: number;
+  broken: boolean;
+}
+
+/** 줄 끝(CRLF·LF)의 글자 수. 줄 끝이 아니면 0(홀로 있는 CR은 보통 글자다) */
+function lineEndLength(text: string, i: number): number {
+  if (text[i] === '\n') return 1;
+  return text[i] === '\r' && text[i + 1] === '\n' ? 2 : 0;
+}
+
+/** 여는 따옴표 다음(from)부터 닫는 따옴표까지. 겹따옴표 둘은 따옴표 한 글자다. 닫지 않고 글이 끝나면 FORMAT_MISMATCH */
+function readQuoted(text: string, from: number, recordLine: number): Omit<Field, 'broken'> {
+  let value = '';
+  let lines = 0;
+  let i = from;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch !== '"') {
+      if (ch === '\n') lines++;
+      value += ch;
+      i++;
+    } else if (text[i + 1] === '"') {
+      value += '"';
+      i += 2;
+    } else {
+      return { value, next: i + 1, lines };
+    }
+  }
+  throw new Rejected('FORMAT_MISMATCH', recordLine, 'csv');
+}
+
+function readField(text: string, from: number, recordLine: number): Field {
+  const opened = text[from] === '"' ? readQuoted(text, from + 1, recordLine) : undefined;
+  let value = opened?.value ?? '';
+  const plainFrom = opened?.next ?? from;
+  let broken = false;
+  let i = plainFrom;
+  while (i < text.length && text[i] !== ',' && lineEndLength(text, i) === 0) {
+    if (text[i] === '"') broken = true;
+    else value += text[i]!;
+    i++;
+  }
+  // 닫은 따옴표 다음은 쉼표·줄바꿈·끝이어야 한다
+  if (opened && i > plainFrom) broken = true;
+  return { value, next: i, lines: opened?.lines ?? 0, broken };
+}
+
 /** RFC 4180 칸 나누기. 줄 끝은 CRLF·LF. 닫지 않은 따옴표로 끝나면 FORMAT_MISMATCH */
 function* records(text: string): Generator<Record> {
   let i = 0;
@@ -23,68 +75,18 @@ function* records(text: string): Generator<Record> {
     const start = line;
     const fields: string[] = [];
     let broken = false;
-    let field = '';
-    let quoted = false;
-    /** 방금 따옴표 칸을 닫았다(다음 글자는 쉼표·줄바꿈·끝이어야 한다) */
-    let closed = false;
-    let atFieldStart = true;
     for (;;) {
-      if (i >= text.length) {
-        if (quoted) throw new Rejected('FORMAT_MISMATCH', start, 'csv');
-        fields.push(field);
-        break;
-      }
-      const ch = text[i]!;
-      if (quoted) {
-        if (ch === '"') {
-          if (text[i + 1] === '"') {
-            field += '"';
-            i += 2;
-            continue;
-          }
-          quoted = false;
-          closed = true;
-          i++;
-          continue;
-        }
-        if (ch === '\n') line++;
-        field += ch;
-        i++;
-        continue;
-      }
-      const ends = ch === ',' || ch === '\n' || (ch === '\r' && text[i + 1] === '\n');
-      if (closed && !ends) broken = true;
-      closed = false;
-      if (ch === '"') {
-        if (atFieldStart) quoted = true;
-        else broken = true;
-        atFieldStart = false;
-        i++;
-        continue;
-      }
-      if (ch === ',') {
-        fields.push(field);
-        field = '';
-        atFieldStart = true;
-        i++;
-        continue;
-      }
-      if (ch === '\r' && text[i + 1] === '\n') {
-        i += 2;
-        line++;
-        fields.push(field);
-        break;
-      }
-      if (ch === '\n') {
-        i++;
-        line++;
-        fields.push(field);
-        break;
-      }
-      field += ch;
-      atFieldStart = false;
+      const field = readField(text, i, start);
+      fields.push(field.value);
+      broken ||= field.broken;
+      line += field.lines;
+      i = field.next;
+      if (text[i] !== ',') break;
       i++;
     }
+    const lineEnd = lineEndLength(text, i);
+    if (lineEnd > 0) line++;
+    i += lineEnd;
     yield { line: start, fields, broken };
   }
 }
@@ -117,49 +119,63 @@ const BOOL = new Map([
  */
 export const unguardCell = (v: string): string => (v.length >= 2 && v[0] === "'" && /^[=+\-@\t\r]$/.test(v[1]!) ? v.slice(1) : v);
 
+/** 칸 단위로 견준다(따옴표 한 칸에 머리 전체를 넣은 줄은 머리가 아니다) */
+const isHeader = (r: Record): boolean => !r.broken && r.fields.length === CSV_HEADER.length && r.fields.every((f, i) => f === CSV_HEADER[i]);
+
+const isBlankLine = (r: Record): boolean => r.fields.length === 1 && r.fields[0] === '';
+
+/** 구역의 첫 행에 적은 꼭짓점으로 구역을 만든다. 없거나 틀리면 행 오류다 */
+function addSectionOf(b: LayoutBuilder, section: string, shape: string, line: number): void {
+  if (shape.trim() === '') {
+    b.issue(line, 'shape', 'SHAPE_MISSING');
+    return;
+  }
+  const points = shapePoints(shape, line);
+  if (points === 'invalid') b.issue(line, 'shape', 'SHAPE_INVALID');
+  else b.addSection(section, { kind: 'POLYGON', points }, line);
+}
+
+/** 좌석으로 만들지 못한 행. 개수는 세고 오류를 남긴다 */
+function rejectSeat(b: LayoutBuilder, line: number, field: string, code: string): void {
+  b.countSeat(line);
+  b.issue(line, field, code);
+}
+
 /** CSV 글 → 배치. 해석하지 않는 파일이면 Rejected를 던진다 */
 export function readCsv(text: string): { layout: ParsedLayout; builder: LayoutBuilder } {
   const b = new LayoutBuilder();
   const it = records(text);
   const head = it.next();
-  // 칸 단위로 견준다(따옴표 한 칸에 머리 전체를 넣은 줄은 머리가 아니다)
-  if (head.done || head.value.broken || head.value.fields.length !== CSV_HEADER.length || head.value.fields.some((f, i) => f !== CSV_HEADER[i])) throw new Rejected('FORMAT_MISMATCH', 1, 'header');
+  if (head.done || !isHeader(head.value)) throw new Rejected('FORMAT_MISMATCH', 1, 'header');
   /** 이미 본 구역(정리한 이름으로 가린다. 제어 문자만 다른 두 이름은 같은 구역이다) */
   const seen = new Set<string>();
   for (const r of it) {
-    if (r.fields.length === 1 && r.fields[0] === '') continue;
+    if (isBlankLine(r)) continue;
     if (r.broken) {
-      b.countSeat(r.line);
-      b.issue(r.line, 'csv', 'CSV_QUOTE');
+      rejectSeat(b, r.line, 'csv', 'CSV_QUOTE');
       continue;
     }
     if (r.fields.length !== CSV_HEADER.length) {
-      b.countSeat(r.line);
-      b.issue(r.line, 'csv', 'COLUMN_COUNT');
+      rejectSeat(b, r.line, 'csv', 'COLUMN_COUNT');
       continue;
     }
     const [section, row, number, xs, ys, tier, wheel, gate, shape] = r.fields.map(unguardCell) as [string, string, string, string, string, string, string, string, string];
     const key = cleanLabel(section);
     if (!seen.has(key)) {
       seen.add(key);
-      const pts = shape.trim() === '' ? 'missing' : shapePoints(shape, r.line);
-      if (pts === 'missing') b.issue(r.line, 'shape', 'SHAPE_MISSING');
-      else if (pts === 'invalid') b.issue(r.line, 'shape', 'SHAPE_INVALID');
-      else b.addSection(section, { kind: 'POLYGON', points: pts }, r.line);
+      addSectionOf(b, section, shape, r.line);
     } else if (shape.trim() !== '') b.issue(r.line, 'shape', 'SHAPE_REPEATED');
     const x = coord(xs);
     const y = coord(ys);
-    const wheelchair = BOOL.get(wheel.trim());
     if (x === undefined || y === undefined) {
-      b.countSeat(r.line);
-      b.issue(r.line, x === undefined ? 'x' : 'y', 'COORD_INVALID');
+      rejectSeat(b, r.line, x === undefined ? 'x' : 'y', 'COORD_INVALID');
       continue;
     }
     if (!BOOL.has(wheel.trim())) {
-      b.countSeat(r.line);
-      b.issue(r.line, 'wheelchair', 'WHEELCHAIR_INVALID');
+      rejectSeat(b, r.line, 'wheelchair', 'WHEELCHAIR_INVALID');
       continue;
     }
+    const wheelchair = BOOL.get(wheel.trim());
     b.addSeat({
       line: r.line,
       section,

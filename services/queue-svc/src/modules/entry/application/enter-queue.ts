@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, HOT_PATH_METRICS, type HotPathMetrics, type HotPathOutcome, PLATFORM_LOGGER, type PlatformLogger, timeHotPath } from '@peaket/platform';
 import { drandRoundTimeMs } from '@peaket/shuffle';
-import { ARRIVAL_COOKIES, ARRIVAL_SIGNALS, type ArrivalCookies, type ArrivalSignals, type BatchedEntry, ELIGIBILITY_SIGNALS, type EligibilitySignals, ENTRY_STORE, EVENT_SCHEDULES, type EntryStore, type EventSchedules, noEligibilitySignals, noQueueCounts, type PreemptResult, QUEUE_COUNTS, type QueueCounts, QUEUE_TOKENS, type QueueTokens } from '../domain/ports.js';
+import { ARRIVAL_COOKIES, ARRIVAL_SIGNALS, type ArrivalCookies, type ArrivalSignals, type BatchedEntry, ELIGIBILITY_SIGNALS, type EligibilitySignals, ENTRY_STORE, EVENT_SCHEDULES, type EntryStore, type EventSchedules, noEligibilitySignals, noQueueCounts, type NumberResult, type PreemptResult, QUEUE_COUNTS, type QueueCounts, QUEUE_TOKENS, type QueueTokens, type RecordResult } from '../domain/ports.js';
 import {
   ARRIVAL_COOKIE_TTL_MS,
   ARRIVAL_FUTURE_MS,
@@ -18,6 +18,7 @@ import {
   BATCH_SPREAD_SEC,
   batchCloseAtOf,
   eligibilityAt,
+  type EligibilityConfig,
   type EventSchedule,
   keepUntilOf,
   NUMBER_BATCH_MAX,
@@ -284,35 +285,9 @@ export class EnterQueue {
       ),
     );
     if (num.kind === 'NUMBERED' && num.arrival) this.signals?.number(num.arrival);
-    if (num.kind === 'ELIGIBILITY_REQUIRED') {
-      // 번호·묶음 자리를 쓰지 않았다. 선점을 풀어 같은 사람이 바로 다시 시도할 수 있게 한다(ADR-0265 결정 5·8)
-      await this.#release(c);
-      this.eligibilitySignals.check({ path: 'entry', result: num.cause });
-      if (num.cause === 'copy_missing') this.eligibilityLog?.warn('copy_missing', i.eventId, elig.kind === 'GATED' ? elig.lists : [], checkedAt);
-      throw new EntryError('SALE_ELIGIBILITY_REQUIRED', '이 판매 단계의 예매 대상이 아니다');
-    }
+    if (num.kind === 'ELIGIBILITY_REQUIRED') return this.#refuseIneligible(c, num.cause, elig, checkedAt);
     // 창 안 대조를 지나 번호·묶음·기다림으로 간 요청만 allowed다(회복 중·매진·판매 종료는 대조 전에 끝난다)
     if (elig.kind === 'GATED' && (num.kind === 'NUMBERED' || num.kind === 'BATCHING' || num.kind === 'WAIT')) this.eligibilitySignals.check({ path: 'entry', result: 'allowed' });
-    if (num.kind === 'RECOVERING') {
-      // 장애 전환 뒤 RB-05 전이라 번호를 받지 않았다(OPEN[13], ADR-0181). 선점을 풀고 RB-05를 돈 뒤 다시 오게 한다
-      await this.#release(c);
-      await this.#rb05(c);
-      throw new EntryError('QUEUE_RECOVERING', '대기열 장애 전환 뒤 건너뛸 번호를 적는 중이다', RECOVERING_RETRY_SEC);
-    }
-    if (num.kind === 'SOLD_OUT' || num.kind === 'ENDED') {
-      // 매진·판매 종료 판이 섰다(원본 410, 엣지 응답이 퍼지기 전에 온 진입, ADR-0122·0214). 번호를 받지 않았으니 선점을 푼다
-      await this.#release(c);
-      if (num.kind === 'SOLD_OUT') throw new EntryError('SOLD_OUT', '매진되었다');
-      throw new EntryError('SALE_ENDED', '판매가 끝났다(회차 판매 상태)');
-    }
-    if (num.kind === 'EARLY' || num.kind === 'WAIT') {
-      // 번호를 받지 않았으니 선점을 푼다. 남기면 새 요청 ID로 다시 온 같은 사람이 선점 수명(10초) 동안 409를 받는다
-      await this.#release(c);
-      // 서버 시각으로는 아직 오픈 전이다(파드 시계가 앞섬)
-      if (num.kind === 'EARLY') throw new EntryError('NOT_OPEN', '아직 오픈 전이다');
-      // 오픈 뒤 발급 토큰이 묶음 구간에 왔다: 구간이 닫힌 뒤 다시 오게 한다(중간-028)
-      throw new EntryError('BATCHING', '오픈 직후 묶음 구간이다', num.retryAfterSeconds);
-    }
     if (num.kind === 'BATCHING') {
       const br = await timeHotPath(this.hotPath, 'queue.entry.batch_record', () => this.store.batchRecord({ pid: c.pid, eventId: i.eventId, requestId, tokenHash, jny, ...(vr ? { vr } : {}), expireAtMs: saleEnd, enteredAtMs: this.clock.now() }));
       // 같은 요청이 다른 토큰으로 먼저 기록했으면 그 토큰의 결과 파일을 알려 준다(이 토큰의 자리는 아무도 갖지 않는 번호가 된다)
@@ -323,6 +298,7 @@ export class EnterQueue {
       if (br.kind === 'ADMITTED') throw new EntryError('ALREADY_ADMITTED', '선점과 묶음 기록 사이에 이 회차에 입장했다');
       throw new EntryError('ALREADY_WAITING', '선점 수명이 지난 사이 다른 요청이 대기를 차지했다');
     }
+    if (num.kind !== 'NUMBERED') return this.#refuseUnnumbered(c, num);
 
     const { seq, gen } = num;
     // 대기 취소에는 대기표가 없어, 대기표 해시를 사람 키의 번호 기록에 둔다(ADR-0233)
@@ -330,8 +306,42 @@ export class EnterQueue {
       this.store.record({ pid: c.pid, eventId: i.eventId, requestId, seq, gen, jny, ...(vr ? { vr } : {}), expireAtMs: saleEnd, ticketHash: this.tokens.hash(this.#ticket(c, seq, gen, jny, vr)), enteredAtMs: this.clock.now() }),
     );
     if (rec.kind === 'RECORDED') return this.#counted(c, await this.#issue(c, seq, gen, jny, vr));
-    // 기록하지 못한 번호는 아무도 갖지 않으므로 빠진 번호로 돌린다
-    await this.store.markRemoved({ eventId: i.eventId, seq, expireAtMs: keepUntil });
+    return this.#unrecorded(c, seq, rec);
+  }
+
+  /** 판매 자격이 없어 번호를 받지 못했다. 번호·묶음 자리를 쓰지 않았으니 선점을 풀어 같은 사람이 바로 다시 시도할 수 있게 한다(ADR-0265 결정 5·8) */
+  async #refuseIneligible(c: Ctx, cause: Extract<NumberResult, { kind: 'ELIGIBILITY_REQUIRED' }>['cause'], elig: EligibilityConfig, checkedAt: number): Promise<never> {
+    await this.#release(c);
+    this.eligibilitySignals.check({ path: 'entry', result: cause });
+    if (cause === 'copy_missing') this.eligibilityLog?.warn('copy_missing', c.i.eventId, elig.kind === 'GATED' ? elig.lists : [], checkedAt);
+    throw new EntryError('SALE_ELIGIBILITY_REQUIRED', '이 판매 단계의 예매 대상이 아니다');
+  }
+
+  /** ②가 번호도 묶음 자리도 주지 않은 결과를 거절한다. 선점을 남기면 새 요청 ID로 다시 온 같은 사람이 선점 수명(10초) 동안 409를 받으므로 먼저 푼다 */
+  async #refuseUnnumbered(c: Ctx, num: Extract<NumberResult, { kind: 'RECOVERING' | 'SOLD_OUT' | 'ENDED' | 'EARLY' | 'WAIT' }>): Promise<never> {
+    await this.#release(c);
+    switch (num.kind) {
+      case 'RECOVERING':
+        // 장애 전환 뒤 RB-05 전이라 번호를 받지 않았다(OPEN[13], ADR-0181). RB-05를 돈 뒤 다시 오게 한다
+        await this.#rb05(c);
+        throw new EntryError('QUEUE_RECOVERING', '대기열 장애 전환 뒤 건너뛸 번호를 적는 중이다', RECOVERING_RETRY_SEC);
+      // 매진·판매 종료 판이 섰다(원본 410, 엣지 응답이 퍼지기 전에 온 진입, ADR-0122·0214)
+      case 'SOLD_OUT':
+        throw new EntryError('SOLD_OUT', '매진되었다');
+      case 'ENDED':
+        throw new EntryError('SALE_ENDED', '판매가 끝났다(회차 판매 상태)');
+      case 'EARLY':
+        // 서버 시각으로는 아직 오픈 전이다(파드 시계가 앞섬)
+        throw new EntryError('NOT_OPEN', '아직 오픈 전이다');
+      case 'WAIT':
+        // 오픈 뒤 발급 토큰이 묶음 구간에 왔다: 구간이 닫힌 뒤 다시 오게 한다(중간-028)
+        throw new EntryError('BATCHING', '오픈 직후 묶음 구간이다', num.retryAfterSeconds);
+    }
+  }
+
+  /** 받은 번호를 사람 키에 기록하지 못했다. 아무도 갖지 않는 번호이므로 빠진 번호로 돌리고, 먼저 기록된 것이 이 요청의 것이면 그 결과를 준다 */
+  async #unrecorded(c: Ctx, seq: number, rec: Exclude<RecordResult, { kind: 'RECORDED' }>): Promise<EnterOutcome> {
+    await this.store.markRemoved({ eventId: c.i.eventId, seq, expireAtMs: c.keepUntil });
     if (rec.kind === 'SAME') return this.#issue(c, rec.seq, rec.gen, rec.jny, rec.vr);
     // 같은 요청이 구간 끝을 걸쳐 동시에 와서 먼저 묶음에 들었다: 묶음의 202를 준다
     if (rec.kind === 'BATCH') return this.#batching(c, rec.tokenHash);

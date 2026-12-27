@@ -3,7 +3,7 @@
 // 첫 시도(attempts 0)의 게시는 core-svc 요청 경로가 맡고, 재시도로 늦게 성공한 파생본만 워커가 공개 위치로 옮긴다.
 import type { Clock } from '@peaket/platform';
 import { type DisplayImageHolds, hiddenImageKey, hideDisplayImage } from '../domain/display-image-hold.js';
-import { type CdnInvalidation, type ImageObjectStore, type ImageProcessing, ImageProcessingUnavailable, type ProcessableImageKind } from '../domain/media-ports.js';
+import { type CdnInvalidation, type ImageObjectStore, type ImageProcessing, ImageProcessingUnavailable, type ProcessableImageKind, type ProcessOutcome } from '../domain/media-ports.js';
 import { bannerSpecViolation, DERIVATIVE_MAX_BYTES, derivativeFormatOk, derivativeNames, type DerivativeKind, LONG_SIDE_MAX, PIXELS_MAX, specViolation } from '../domain/production-image.js';
 import { IMAGE_JOB_MAX_ATTEMPTS, type ImageJobKind, type ImageJobRecord, type ImageJobStore, nextImageJobState } from '../domain/image-job.js';
 
@@ -37,6 +37,27 @@ const prefixOfJob = (kind: ImageJobKind): 'production' | 'banner' | 'review' => 
 const kindOfSource = (sourceKey: string): ImageJobKind => (sourceKey.includes('/banner/') ? 'HOME_BANNER' : sourceKey.includes('/review/') ? 'REVIEW_PHOTO' : 'PRODUCTION');
 const idOf = (sourceKey: string) => sourceKey.slice(sourceKey.lastIndexOf('/') + 1);
 const publicFromStaging = (key: string) => key.replace(/^staging\//, '');
+const stagingKeyOf = (job: Pick<ImageJobRecord, 'kind' | 'sourceKey'>, name: string) => `staging/${prefixOfJob(job.kind)}/${idOf(job.sourceKey)}/${name}`;
+
+type AcceptedOutcome = Extract<ProcessOutcome, { status: 'ACCEPTED' }>;
+
+/** 원본 폭·화소가 범위 안이고, 공연 작업이면 포스터(세로형)와 상세(가로형) 중 하나로 성립하는가. 어느 쪽도 아니면 공개하지 않는다. */
+function isTrustedSpec(kind: ImageJobKind, width: number, height: number): boolean {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return false;
+  if (Math.max(width, height) > LONG_SIDE_MAX || width * height > PIXELS_MAX) return false;
+  return !(kind === 'PRODUCTION' && specViolation('POSTER', width, height) && specViolation('DETAIL', width, height));
+}
+
+/** 결과의 크기와 준비 위치 키가 이 이미지의 것이 맞으면 공개할 파생본 이름을, 아니면 처리 실패를 던진다(IR-01) */
+function trustedDerivativeNames(job: ImageJobRecord, { width, height, derivativeKeys }: AcceptedOutcome): string[] {
+  if (!isTrustedSpec(job.kind, width, height)) throw new ImageProcessingUnavailable('untrusted-spec', true);
+  const kind = derivativeKind(job.kind);
+  const names = derivativeNames(kind === 'REVIEW_PHOTO' ? Math.max(width, height) : width, kind);
+  const want = names.map((n) => stagingKeyOf(job, n));
+  const sameKeys = derivativeKeys.length === want.length && new Set(derivativeKeys).size === want.length && want.every((k) => derivativeKeys.includes(k));
+  if (!sameKeys) throw new ImageProcessingUnavailable('untrusted-keys', true);
+  return names;
+}
 
 /** 작업 원장 한 바퀴. 시험은 `runOnce(now)`로 시계를 직접 준다. */
 export class ImageJobWorker {
@@ -73,61 +94,52 @@ export class ImageJobWorker {
   }
 
   async #one(job: ImageJobRecord, now: Date, out: ImageJobRunResult): Promise<void> {
-    if (job.kind === 'CLEANUP') {
-      // 지우기 실패를 DONE·DELETED로 적지 않는다. 다음 바퀴에 다시 지우고, 10회면 DEAD다(IR-07).
-      try {
-        await this.#cleanup(job, now);
-        out.done++;
-      } catch {
-        await this.#retry(job, now, 'UNAVAILABLE', out);
-      }
-      return;
-    }
+    if (job.kind === 'CLEANUP') return this.#runCleanup(job, now, out);
     try {
       // image-worker 기본 상한과 같은 30초. 이 시간을 넘기면 처리 실패로 보고 다시 맡긴다
       const outcome = await this.d.processing.process({ sourceKey: job.sourceKey, kind: processableKind(job.kind), timeoutMs: 30_000 });
-      if (outcome.status === 'ACCEPTED') {
-        // 홈 배너는 가로 1,240×400px 이상만 받는다. 첫 시도에서도 여기서 확정해, 요청 경로가 결과를 놓쳐도
-        // image_job에 DONE·ACCEPTED로 남아 게시에 쓰이지 않게 한다(SCR-068, ADR-0063).
-        if (job.kind === 'HOME_BANNER') {
-          const bad = bannerSpecViolation(outcome.width, outcome.height);
-          if (bad) {
-            // 결과를 먼저 적고 원본을 지운다. #save가 실패하면 원본이 남아 다음 시도가 다시 판정한다(#save 실패 경로).
-            const saved = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'REJECTED' }, { rejectReason: bad, derivativeKeys: [] });
-            if (saved) {
-              await this.#discardAfterSave(job, now);
-              out.done++;
-            }
-            return;
-          }
-        }
-        // 첫 시도는 요청 경로가 게시한다. 재시도로 늦게 성공하면 여기서 검증·게시하고 원본·준비 위치를 지운다.
-        if (job.attempts > 0) await this.#publish(job, outcome);
-        // 결과를 먼저 적는다. 저장이 실패하면 원본을 남겨 두어 다음 시도가 다시 처리할 수 있게 한다(#save 실패 경로).
-        // attempts는 '다시 맡긴 횟수'라 성공에는 더하지 않는다(IR-17).
-        const accepted = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'ACCEPTED' }, { width: outcome.width, height: outcome.height, derivativeKeys: outcome.derivativeKeys, rejectReason: null });
-        if (!accepted) return;
-        if (job.attempts > 0) await this.#discardAfterSave(job, now);
-        out.done++;
-        return;
-      }
-      if (outcome.status === 'REJECTED') {
-        // 늦게 악성·형식 불일치로 끝난 원본도 남기지 않는다(IR-02). 결과를 먼저 적고 지운다(#save 실패 경로).
-        const saved = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'REJECTED' }, { rejectReason: outcome.reason, derivativeKeys: [] });
-        if (!saved) return;
-        await this.#discardAfterSave(job, now);
-        out.done++;
-        return;
-      }
-      if (outcome.status === 'SCAN_PENDING') {
-        await this.#retry(job, now, 'SCAN_PENDING', out);
-        return;
-      }
-      await this.#retry(job, now, 'UNAVAILABLE', out);
+      if (outcome.status === 'ACCEPTED') await this.#accept(job, now, outcome, out);
+      // 늦게 악성·형식 불일치로 끝난 원본도 남기지 않는다(IR-02).
+      else if (outcome.status === 'REJECTED') await this.#reject(job, now, outcome.reason, out);
+      else await this.#retry(job, now, outcome.status === 'SCAN_PENDING' ? 'SCAN_PENDING' : 'UNAVAILABLE', out);
     } catch (e) {
-      const reason = e instanceof ImageProcessingUnavailable ? e.detail || 'UNAVAILABLE' : 'UNAVAILABLE';
-      await this.#retry(job, now, reason === 'SCAN_PENDING' ? 'SCAN_PENDING' : 'UNAVAILABLE', out);
+      const scanPending = e instanceof ImageProcessingUnavailable && e.detail === 'SCAN_PENDING';
+      await this.#retry(job, now, scanPending ? 'SCAN_PENDING' : 'UNAVAILABLE', out);
     }
+  }
+
+  /** 지우기 실패를 DONE·DELETED로 적지 않는다. 다음 바퀴에 다시 지우고, 10회면 DEAD다(IR-07). */
+  async #runCleanup(job: ImageJobRecord, now: Date, out: ImageJobRunResult): Promise<void> {
+    try {
+      await this.#cleanup(job, now);
+      out.done++;
+    } catch {
+      await this.#retry(job, now, 'UNAVAILABLE', out);
+    }
+  }
+
+  async #accept(job: ImageJobRecord, now: Date, outcome: AcceptedOutcome, out: ImageJobRunResult): Promise<void> {
+    // 홈 배너는 가로 1,240×400px 이상만 받는다. 첫 시도에서도 여기서 확정해, 요청 경로가 결과를 놓쳐도
+    // image_job에 DONE·ACCEPTED로 남아 게시에 쓰이지 않게 한다(SCR-068, ADR-0063).
+    const bad = job.kind === 'HOME_BANNER' ? bannerSpecViolation(outcome.width, outcome.height) : undefined;
+    if (bad) return this.#reject(job, now, bad, out);
+    // 첫 시도는 요청 경로가 게시한다. 재시도로 늦게 성공하면 여기서 검증·게시하고 원본·준비 위치를 지운다.
+    const isRetry = job.attempts > 0;
+    if (isRetry) await this.#publish(job, outcome);
+    // 결과를 먼저 적는다. 저장이 실패하면 원본을 남겨 두어 다음 시도가 다시 처리할 수 있게 한다(#save 실패 경로).
+    // attempts는 '다시 맡긴 횟수'라 성공에는 더하지 않는다(IR-17).
+    const saved = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'ACCEPTED' }, { width: outcome.width, height: outcome.height, derivativeKeys: outcome.derivativeKeys, rejectReason: null });
+    if (!saved) return;
+    if (isRetry) await this.#discardAfterSave(job, now);
+    out.done++;
+  }
+
+  /** 결과를 먼저 적고 원본을 지운다. #save가 실패하면 원본이 남아 다음 시도가 다시 판정한다(#save 실패 경로). */
+  async #reject(job: ImageJobRecord, now: Date, reason: NonNullable<ImageJobRecord['rejectReason']>, out: ImageJobRunResult): Promise<void> {
+    const saved = await this.#save(job, now, { status: 'DONE', attempts: job.attempts, resultStatus: 'REJECTED' }, { rejectReason: reason, derivativeKeys: [] });
+    if (!saved) return;
+    await this.#discardAfterSave(job, now);
+    out.done++;
   }
 
   async #retry(job: ImageJobRecord, now: Date, reason: 'SCAN_PENDING' | 'UNAVAILABLE', out: ImageJobRunResult): Promise<void> {
@@ -167,28 +179,13 @@ export class ImageJobWorker {
    * 원본 폭·화소가 범위 안인지, 준비 객체가 5MiB 이하이고 이름의 형식(매직 바이트)과 맞는지 확인한다.
    * 일부만 공개한 뒤 실패하면 이번에 새로 쓴 키를 되돌리고 재시도로 넘긴다(IR-07).
    */
-  async #publish(job: ImageJobRecord, outcome: { width: number; height: number; derivativeKeys: readonly string[] }): Promise<void> {
-    const id = idOf(job.sourceKey);
-    const kind = derivativeKind(job.kind);
-    const prefix = prefixOfJob(job.kind);
-    const { width, height } = outcome;
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new ImageProcessingUnavailable('untrusted-spec', true);
-    if (Math.max(width, height) > LONG_SIDE_MAX || width * height > PIXELS_MAX) throw new ImageProcessingUnavailable('untrusted-spec', true);
-    // 공연 작업은 포스터(세로형)와 상세(가로형) 중 하나로 성립해야 한다. 어느 쪽도 아니면 공개하지 않는다.
-    if (job.kind === 'PRODUCTION' && specViolation('POSTER', width, height) && specViolation('DETAIL', width, height)) throw new ImageProcessingUnavailable('untrusted-spec', true);
-    const names = derivativeNames(kind === 'REVIEW_PHOTO' ? Math.max(width, height) : width, kind);
-    const want = names.map((n) => `staging/${prefix}/${id}/${n}`);
-    if (outcome.derivativeKeys.length !== want.length || new Set(outcome.derivativeKeys).size !== want.length || !want.every((k) => outcome.derivativeKeys.includes(k))) {
-      throw new ImageProcessingUnavailable('untrusted-keys', true);
-    }
+  async #publish(job: ImageJobRecord, outcome: AcceptedOutcome): Promise<void> {
+    const names = trustedDerivativeNames(job, outcome);
     const published: string[] = [];
     try {
       for (const name of names) {
-        const staging = `staging/${prefix}/${id}/${name}`;
-        const size = await this.d.objects.stagingSize(staging);
-        if (size === undefined || size > DERIVATIVE_MAX_BYTES) throw new ImageProcessingUnavailable('untrusted-size', true);
-        const bytes = await this.d.objects.readStaging(staging);
-        if (!bytes || bytes.length > DERIVATIVE_MAX_BYTES || !derivativeFormatOk(name, bytes.subarray(0, 64))) throw new ImageProcessingUnavailable('untrusted-bytes', true);
+        const staging = stagingKeyOf(job, name);
+        const bytes = await this.#readTrustedStaging(staging, name);
         const key = publicFromStaging(staging);
         // 앞선 시도가 일부를 공개한 뒤 죽었어도 같은 키를 다시 쓰지 않고 넘어간다.
         if (this.d.objects.publicExists && (await this.d.objects.publicExists(key))) continue;
@@ -196,23 +193,33 @@ export class ImageJobWorker {
         published.push(key);
       }
     } catch (e) {
-      for (const key of published) {
-        try {
-          await this.d.objects.deletePublic(key);
-        } catch {
-          // 다음 시도가 publicExists로 건너뛴다.
-        }
-      }
+      await this.#unpublish(published);
       throw e;
+    }
+  }
+
+  async #readTrustedStaging(staging: string, name: string): Promise<Uint8Array> {
+    const size = await this.d.objects.stagingSize(staging);
+    if (size === undefined || size > DERIVATIVE_MAX_BYTES) throw new ImageProcessingUnavailable('untrusted-size', true);
+    const bytes = await this.d.objects.readStaging(staging);
+    if (!bytes || bytes.length > DERIVATIVE_MAX_BYTES || !derivativeFormatOk(name, bytes.subarray(0, 64))) throw new ImageProcessingUnavailable('untrusted-bytes', true);
+    return bytes;
+  }
+
+  async #unpublish(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      try {
+        await this.d.objects.deletePublic(key);
+      } catch {
+        // 다음 시도가 publicExists로 건너뛴다.
+      }
     }
   }
 
   /** 늦게 끝난 작업의 격리 원본과 준비 위치를 지운다(IR-02). 지우기 실패는 재시도로 넘긴다. */
   async #discard(job: ImageJobRecord): Promise<void> {
-    const prefix = prefixOfJob(job.kind);
-    const id = idOf(job.sourceKey);
-    for (const name of derivativeNames(LONG_SIDE_MAX, derivativeKind(job.kind))) await this.d.objects.deleteStaging(`staging/${prefix}/${id}/${name}`);
-    await this.d.objects.deleteQuarantine(`quarantine/${prefix}/${id}`);
+    for (const name of derivativeNames(LONG_SIDE_MAX, derivativeKind(job.kind))) await this.d.objects.deleteStaging(stagingKeyOf(job, name));
+    await this.d.objects.deleteQuarantine(`quarantine/${prefixOfJob(job.kind)}/${idOf(job.sourceKey)}`);
   }
 
   /**

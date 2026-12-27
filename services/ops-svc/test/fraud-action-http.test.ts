@@ -139,6 +139,10 @@ const cancellationClient = {
       throw new Error('purchase-svc CancelFraudTickets 실패');
     }
     const key = i.approvalId;
+    // 진짜 purchase-svc처럼 같은 승인 ID에 다른 대상이 오면 받지 않는다(fraud_cancellation.proto ALREADY_EXISTS)
+    const targetsOf = (c: any) => c.targets.map((t: any) => `${t.ticketId}:${t.expectedHolderAccountId}`).sort().join();
+    const firstCall = cancelCalls.find((c) => c.approvalId === key);
+    if (targetsOf(firstCall) !== targetsOf(i)) throw new Error('ALREADY_EXISTS: 같은 승인 ID에 다른 대상이 왔다');
     // 시험이 cancels에 심은 첫 결과는 그대로 돌려준다. 같은 승인 ID의 재시도에서만 FAILED를 ACCEPTED로 바꾼다.
     const attempt = cancelCalls.filter((c) => c.approvalId === key).length;
     if (cancels.has(key)) {
@@ -1105,7 +1109,7 @@ describe('F-04-13 표 취소·환급·마감', () => {
     expect(noticeCalls.some((n) => n.kind === 'actionNotice' && n.accountId === A(200))).toBe(true);
   });
 
-  test('R-T33 ② 표 취소 실행에서 실패한 표만 다시 실행하고 끝까지 실패하면 승인 업무가 FAILED다', async () => {
+  test('R-T33 ② 일부 표가 실패하면 승인 업무가 FAILED이고, 다시 승인하면 처음과 같은 대상을 보내 끝난다', async () => {
     const who = investigator();
     const approver = commander();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(201), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
@@ -1120,7 +1124,29 @@ describe('F-04-13 표 취소·환급·마감', () => {
     expect(cancelCalls.at(-1).targets.map((t: any) => t.ticketId)).toEqual([T(201), T(202)]);
     const retried = await approve(approvalId, approver, { reason: '근거' });
     expect(json(retried).status).toBe('DONE');
-    expect(cancelCalls.at(-1).targets).toEqual([{ ticketId: T(201), expectedHolderAccountId: A(201) }]);
+    expect(cancelCalls.at(-1).targets.map((t: any) => t.ticketId)).toEqual([T(201), T(202)]);
+  });
+
+  test('R-T33 ② 다시 승인해 끝나면 먼저 취소된 표도 알림과 기록에 들어간다', async () => {
+    const who = investigator();
+    const approver = commander();
+    const base = 0x690;
+    const [payerA, payerB] = [A(base), A(base + 1)];
+    const [holder, first, late] = [H(base), T(base), T(base + 1)];
+    const rejected = { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR } as const;
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, events: noticed([], [{ accountId: holder, ticketIds: [first] }]), members: [memberOf(payerA, rejected), memberOf(payerB, rejected)] });
+    seedTicket({ ticketId: first, payerAccountId: payerA, holderAccountId: holder });
+    seedTicket({ ticketId: late, payerAccountId: payerB });
+    const approvalId = String(json(await actionRequest(c.caseId, who, { fraudAction: 'CANCEL_TICKETS', accountIds: [payerA, payerB], ticketIds: [first, late], reason: '봇' })).approvalId);
+    await getApproval(approvalId, approver);
+    cancels.set(approvalId, [{ ticketId: first, outcome: 'ACCEPTED', cancellationId: randomUUID(), refundAmount: 100_000 }, { ticketId: late, outcome: 'FAILED', failureCode: 'TICKET_UNAVAILABLE' }]);
+    expect(json(await approve(approvalId, approver, { reason: '근거' })).status).toBe('FAILED');
+    expect(json(await approve(approvalId, approver, { reason: '근거' })).status).toBe('DONE');
+
+    expect(noticeCalls.filter((n) => n.kind === 'holderResult' && n.accountId === holder)).toMatchObject([{ result: 'CANCELED', ticketIds: [first] }]);
+    expect(noticeCalls.filter((n) => n.kind === 'actionNotice' && [payerA, payerB].includes(n.accountId)).map((n) => n.accountId).sort()).toEqual([payerA, payerB].sort());
+    const executed = json(await getCase(c.caseId, who)).events.find((e: any) => e.kind === 'ACTION_EXECUTED');
+    expect(executed.detail.results.map((x: any) => [x.ticketId, x.outcome])).toEqual([[first, 'ACCEPTED'], [late, 'ACCEPTED']]);
   });
 
   test('R-T33 ③ 승인 대기 중 취소 마감이 지나면 EXPIRED이고 표가 바뀌지 않는다', async () => {

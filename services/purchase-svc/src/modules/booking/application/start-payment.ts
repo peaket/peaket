@@ -102,7 +102,9 @@ export type StartPaymentResult =
   /** holdRemainingSeconds: NEW_PAYMENT_PAUSED이고 홀드 만료를 읽었을 때만 있다(ADR-0085) */
   | { readonly status: 'REJECTED'; readonly reason: StartPaymentRejection; readonly holdRemainingSeconds?: number };
 
-const rejected = (reason: StartPaymentRejection): StartPaymentResult => ({ status: 'REJECTED', reason });
+type Rejected = Extract<StartPaymentResult, { status: 'REJECTED' }>;
+
+const rejected = (reason: StartPaymentRejection): Rejected => ({ status: 'REJECTED', reason });
 
 /**
  * 결제 시도 시작. 검사 차례(payment §2 '결제 시도 시작의 첫 구현', 앞이 걸리면 뒤는 부르지 않는다):
@@ -123,15 +125,8 @@ export class StartPayment {
     const d = this.deps;
 
     // 1. 구매 세션
-    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
-    let session: OrderSessionView | undefined;
-    try {
-      session = await d.sessions.get(c.purchaseSessionId);
-    } catch (e) {
-      if (e instanceof OrderSeatStoreUnavailable) return rejected('SEAT_STORE_UNAVAILABLE');
-      throw e;
-    }
-    if (!session || session.accountId !== c.accountId) return rejected('SESSION_ENDED');
+    const session = await this.#sessionOf(c);
+    if ('reason' in session) return session;
 
     // 2. 커밋된 멱등 기록(같은 키·같은 지문이면 처음 시도로 값만 다시 만든다. 주문 상태·횟수·판매 정지를 다시 보지 않는다, guidelines §4)
     const committed = await d.reads.findCommitted(c.idem);
@@ -156,7 +151,7 @@ export class StartPayment {
     if (!sale) return rejected('SEAT_STORE_UNAVAILABLE');
     const holdExpiresAtMs = await this.#holdExpiry(order, c.deadline);
     // 주문 뒤 표시를 놓쳤어도 여기서 다시 한다(멱등, 실패는 응답을 막지 않는다, L4)
-    if (d.holdMarks && order.holdId && order.seatIds.length > 0) await d.holdMarks.markOrdered({ eventId: order.eventId, accountId: c.accountId, sessionId: c.purchaseSessionId, holdId: order.holdId, seatIds: order.seatIds, ...(c.deadline ? { deadline: c.deadline } : {}) }).catch(() => false);
+    await this.#remarkHoldOrdered(c, order);
 
     // 7. 결제창 준비(트랜잭션 밖) → 한 트랜잭션
     if (this.#prepareTooLate(c.deadline)) return this.#tooLate();
@@ -185,6 +180,35 @@ export class StartPayment {
       default:
         return rejected(outcome.current === 'EXPIRED' ? 'ORDER_EXPIRED' : 'ALREADY_ACCEPTED');
     }
+  }
+
+  /** 1. 구매 세션. 없거나 이 계정의 것이 아니면 SESSION_ENDED, 좌석 Redis를 부를 시간이 없으면 부르지 않는다 */
+  async #sessionOf(c: StartPaymentCommand): Promise<OrderSessionView | Rejected> {
+    if (seatCallTooLate(c.deadline)) return rejected('DEADLINE_EXCEEDED');
+    let session: OrderSessionView | undefined;
+    try {
+      session = await this.deps.sessions.get(c.purchaseSessionId);
+    } catch (e) {
+      if (e instanceof OrderSeatStoreUnavailable) return rejected('SEAT_STORE_UNAVAILABLE');
+      throw e;
+    }
+    if (!session || session.accountId !== c.accountId) return rejected('SESSION_ENDED');
+    return session;
+  }
+
+  async #remarkHoldOrdered(c: StartPaymentCommand, order: StartOrderView): Promise<void> {
+    const { holdMarks } = this.deps;
+    if (!holdMarks || !order.holdId || order.seatIds.length === 0) return;
+    await holdMarks
+      .markOrdered({
+        eventId: order.eventId,
+        accountId: c.accountId,
+        sessionId: c.purchaseSessionId,
+        holdId: order.holdId,
+        seatIds: order.seatIds,
+        ...(c.deadline ? { deadline: c.deadline } : {}),
+      })
+      .catch(() => false);
   }
 
   /**

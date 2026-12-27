@@ -26,6 +26,13 @@ export interface DbtVars {
   holidays?: readonly string[];
 }
 
+/** 빈 구간 실패의 지표 코드·수·위치 글을 검사한다 */
+function checkCoverage(c: CoverageFailure): void {
+  for (const code of c.affects) if (!CODE.test(code)) throw new Error('coverage_failed.affects에는 지표 코드만 넣는다');
+  if (!Number.isSafeInteger(c.count) || c.count < 1) throw new Error('coverage_failed.count는 1 이상 정수다');
+  if (!RANGES.test(c.ranges)) throw new Error('coverage_failed.ranges에는 토픽·파티션·위치만 넣는다');
+}
+
 /** dbt에 넘기기 전에 값을 검사한다(셸 없이 고정 인자로 넘기므로 형식 검사가 곧 안전 경계다) */
 export function checkVars(v: DbtVars): DbtVars {
   for (const [name, id] of [['event_id', v.event_id], ['run_id', v.run_id], ['onsale_run', v.onsale_run], ['carry_run', v.carry_run]] as const) {
@@ -33,15 +40,14 @@ export function checkVars(v: DbtVars): DbtVars {
   }
   if (!STAGES.includes(v.stage)) throw new Error('stage는 R0~R3이어야 한다');
   for (const c of v.quality_failed ?? []) if (!CODE.test(c)) throw new Error('quality_failed에는 지표 코드만 넣는다');
-  if (v.coverage_failed) {
-    for (const c of v.coverage_failed.affects) if (!CODE.test(c)) throw new Error('coverage_failed.affects에는 지표 코드만 넣는다');
-    if (!Number.isSafeInteger(v.coverage_failed.count) || v.coverage_failed.count < 1) throw new Error('coverage_failed.count는 1 이상 정수다');
-    if (!RANGES.test(v.coverage_failed.ranges)) throw new Error('coverage_failed.ranges에는 토픽·파티션·위치만 넣는다');
-  }
-  if (v.carry_before !== undefined && v.carry_before !== null && !DATE_KEY.test(v.carry_before)) throw new Error('carry_before는 YYYY-MM-DD여야 한다');
-  if ((v.carry_run ?? null) !== null && (v.carry_before ?? null) === null) throw new Error('carry_run에는 carry_before가 함께 있어야 한다');
-  if ((v.holidays?.length ?? 0) > 400) throw new Error('holidays는 400개 이하여야 한다');
-  for (const h of v.holidays ?? []) if (!DATE_KEY.test(h)) throw new Error('holidays는 YYYY-MM-DD여야 한다');
+  if (v.coverage_failed) checkCoverage(v.coverage_failed);
+  const carryRun = v.carry_run ?? null;
+  const carryBefore = v.carry_before ?? null;
+  if (carryBefore !== null && !DATE_KEY.test(carryBefore)) throw new Error('carry_before는 YYYY-MM-DD여야 한다');
+  if (carryRun !== null && carryBefore === null) throw new Error('carry_run에는 carry_before가 함께 있어야 한다');
+  const holidays = v.holidays ?? [];
+  if (holidays.length > 400) throw new Error('holidays는 400개 이하여야 한다');
+  for (const h of holidays) if (!DATE_KEY.test(h)) throw new Error('holidays는 YYYY-MM-DD여야 한다');
   return v;
 }
 

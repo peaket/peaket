@@ -293,7 +293,27 @@ export class ProductionImages {
     const source = quarantineKey(imageId);
     const staged = derivativeNames(20_000).map((n) => stagingKey(imageId, n));
     const discard = () => this.#cleanup(at, { quarantine: [source], staging: staged, public: [] });
-    let outcome: ProcessOutcome;
+    const outcome = await this.#processSource(source, q, at, discard);
+    const size = await this.#verifiedSize(imageId, q.kind, outcome, at, discard);
+    try {
+      await to.sized?.(size);
+    } catch (e) {
+      await discard();
+      throw e;
+    }
+    const why = await this.#placeDerivatives(imageId, size.width, to.place);
+    if (why) {
+      await discard();
+      await to.undo();
+      if (why !== 'publish_failed') this.#warn({ kind: 'security', event: 'image_worker_result_untrusted', ...at, why }, '준비 위치의 파생본을 믿을 수 없어 게시하지 않았다');
+      else this.#rejected({ ...at, status: 503, reason: why });
+      throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
+    }
+    return { ...size, discard };
+  }
+
+  /** 원본을 격리 자리에 두고 처리를 맡긴다. 남은 시간이 모자라면 504, 답을 받지 못하면 503이다 */
+  async #processSource(source: string, q: { kind: ImageKind; bytes: Uint8Array }, at: Record<string, unknown>, discard: () => Promise<void>): Promise<ProcessOutcome> {
     try {
       await this.store.putQuarantine(source, q.bytes);
       // 맡기기 직전에 남은 시간을 본다: 처리 데드라인 = min(30초, 남은 시간 − 2초), 10초보다 작으면 맡기지 않는다(504)
@@ -303,7 +323,7 @@ export class ProductionImages {
         this.#rejected({ ...at, status: 504 });
         throw deadlineExceeded();
       }
-      outcome = await this.processing.process({ sourceKey: source, kind: q.kind, timeoutMs: budget });
+      return await this.processing.process({ sourceKey: source, kind: q.kind, timeoutMs: budget });
     } catch (e) {
       if (e instanceof Error && e.name === 'ProblemError') throw e;
       // 작업 원장 어댑터의 실패는 작업이 남아 다시 맡기므로 원본을 지우지 않는다.
@@ -312,6 +332,10 @@ export class ProductionImages {
       this.#rejected({ ...at, status: 503, reason: e instanceof ImageProcessingUnavailable ? 'unavailable' : 'store' });
       throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
     }
+  }
+
+  /** 처리 결과를 다시 보고 크기를 준다. 받지 않는 결과면 원본·준비 위치를 지우고 던진다 */
+  async #verifiedSize(imageId: string, kind: ImageKind, outcome: ProcessOutcome, at: Record<string, unknown>, discard: () => Promise<void>): Promise<ImageSize> {
     if (outcome.status === 'SCAN_PENDING') {
       if (!outcome.keepSource) await discard();
       this.#rejected({ ...at, status: 503, reason: 'scan_pending' });
@@ -324,12 +348,12 @@ export class ProductionImages {
     }
     if (outcome.status === 'REJECTED') {
       await discard();
-      const reason = REJECT_REASON[outcome.reason]!(q.kind);
+      const reason = REJECT_REASON[outcome.reason]!(kind);
       if (reason === 'MALWARE') this.#warn({ kind: 'security', event: 'image_malware', ...at }, '악성 코드 검사에 걸린 이미지를 거절했다');
       this.#rejected({ ...at, status: reason === 'TYPE' ? 415 : 422, reason });
       throw reason === 'TYPE' ? imageTypeUnsupported() : imageSpecInvalid(reason);
     }
-    const spec = specViolation(q.kind, outcome.width, outcome.height);
+    const spec = specViolation(kind, outcome.width, outcome.height);
     if (spec) {
       await discard();
       this.#rejected({ ...at, status: 422, reason: spec });
@@ -341,39 +365,27 @@ export class ProductionImages {
       this.#warn({ kind: 'security', event: 'image_worker_result_untrusted', ...at, why: 'derivative_keys', keyCount: outcome.derivativeKeys.length }, 'image-worker의 파생본 키가 정한 여덟 개가 아니다');
       throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
     }
-    const size = { width: outcome.width, height: outcome.height };
+    return { width: outcome.width, height: outcome.height };
+  }
+
+  /** 준비 위치의 파생본을 하나씩 다시 보고 place로 넘긴다. 멈춘 까닭을 주고, 다 두었으면 undefined다 */
+  async #placeDerivatives(imageId: string, width: number, place: (name: string, data: Uint8Array) => Promise<void>): Promise<string | undefined> {
     try {
-      await to.sized?.(size);
-    } catch (e) {
-      await discard();
-      throw e;
-    }
-    // 준비 위치의 파생본을 다시 본다: 크기를 먼저 보고(5MiB를 넘으면 읽지 않는다) 읽은 뒤 파일 앞부분이 이름의 형식과 맞는지 본다
-    let why: string | undefined;
-    try {
-      for (const name of derivativeNames(outcome.width)) {
+      for (const name of derivativeNames(width)) {
         const key = stagingKey(imageId, name);
+        // 크기를 먼저 보고(5MiB를 넘으면 읽지 않는다) 읽은 뒤 파일 앞부분이 이름의 형식과 맞는지 본다
         const bytes = await this.store.stagingSize(key);
-        if (bytes === undefined) why = 'derivative_missing';
-        else if (bytes > DERIVATIVE_MAX_BYTES) why = 'derivative_too_large';
-        if (why) break;
+        if (bytes === undefined) return 'derivative_missing';
+        if (bytes > DERIVATIVE_MAX_BYTES) return 'derivative_too_large';
         const data = await this.store.readStaging(key);
-        if (data === undefined || data.length > DERIVATIVE_MAX_BYTES) why = 'derivative_missing';
-        else if (!derivativeFormatOk(name, data.subarray(0, 64))) why = 'derivative_type';
-        if (why || !data) break;
-        await to.place(name, data);
+        if (data === undefined || data.length > DERIVATIVE_MAX_BYTES) return 'derivative_missing';
+        if (!derivativeFormatOk(name, data.subarray(0, 64))) return 'derivative_type';
+        await place(name, data);
       }
+      return undefined;
     } catch {
-      why = 'publish_failed';
+      return 'publish_failed';
     }
-    if (why) {
-      await discard();
-      await to.undo();
-      if (why !== 'publish_failed') this.#warn({ kind: 'security', event: 'image_worker_result_untrusted', ...at, why }, '준비 위치의 파생본을 믿을 수 없어 게시하지 않았다');
-      else this.#rejected({ ...at, status: 503, reason: why });
-      throw imageProcessingUnavailable(RETRY_UNAVAILABLE_S);
-    }
-    return { ...size, discard };
   }
 
   /** 임시저장에 담을 이미지: 공연 이미지와 같은 검사와 다시 인코딩을 지나 비공개 자리에 둔다(ADR-0607 결정 6). reserve는 파일을 두기 전에 부른다 */

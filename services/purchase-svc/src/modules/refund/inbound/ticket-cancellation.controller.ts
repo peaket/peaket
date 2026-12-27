@@ -55,12 +55,35 @@ const reauthRequired = () => new ProblemError({ type: 'reauth-required', status:
 const reauthUnavailable = (cause: unknown) => new ProblemError({ type: 'reauth-unavailable', status: 503, title: '재인증 검증기를 쓸 수 없습니다', retryAfterSeconds: 5, cause });
 /** 회차 취소 일괄 환불이 확정된 회차(공제 없이 일괄 환불이 돌려준다, BAT-420 리뷰 D5, openapi 팬 취소·견적 409) */
 const eventCancelled = () => new ProblemError({ type: 'event-cancelled', status: 409, title: '취소가 확정된 회차입니다' });
-/** 가상계좌 결제이고 지금 환급할 취소인데 본문에 환불 계좌가 없다(openapi createTicketCancellation 422, BUILD_ORDER GAT-090) */
 /** 환불 계좌 모양이 틀렸다(400 invalid-body, 공용 규칙 @peaket/validation/refund-account, docs/features/payment.md §6 '구현에서 정한 것' ⑦, BAT-420-rest 리뷰 반영 RV-04) */
 const invalidBody = () => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+/** 가상계좌 결제이고 지금 환급할 취소인데 본문에 환불 계좌가 없다(openapi createTicketCancellation 422, BUILD_ORDER GAT-090) */
 const refundAccountRequired = () => new ProblemError({ type: 'refund-account-required', status: 422, title: '환불받을 계좌를 입력해 주세요' });
 /** 결제 수단(가상계좌였는지)을 payment-svc에서 읽지 못함. Retry-After 1초 [가정](openapi 견적·취소 503, BUILD_ORDER GAT-090) */
 const paymentMethodUnavailable = () => dependencyUnavailable(1);
+
+/** 견적·취소가 받아들이지 않은 결과를 응답 오류로 바꾼다. 여기 없는 상태(이미 끝남·취소 충돌·금액 이상)는 모두 409 cancellation-conflict다 */
+function problemOf(status: QuoteCancellationResult['status'] | CancelTicketResult['status']): ProblemError {
+  switch (status) {
+    case 'REFUND_ACCOUNT_REQUIRED':
+      return refundAccountRequired();
+    case 'DEPENDENCY_UNAVAILABLE':
+      return paymentMethodUnavailable();
+    case 'NOT_FOUND':
+      return notFound();
+    case 'NOT_PAYER':
+      return notPayer();
+    case 'EVENT_STARTED':
+      return entryStarted();
+    case 'TRANSFER_PENDING':
+    case 'TICKET_NOT_HELD':
+      return transferPending();
+    case 'EVENT_CANCELLED':
+      return eventCancelled();
+    default:
+      return conflict();
+  }
+}
 
 @Controller('v1/tickets')
 export class TicketCancellationController {
@@ -77,12 +100,7 @@ export class TicketCancellationController {
   async quoteOf(@ContractParams(TicketParams) params: z.output<typeof TicketParams>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof QuoteResponse>> {
     const r: QuoteCancellationResult = await this.quote.execute({ accountId: me.accountId, ticketId: params.ticketId, nowMs: this.clock.now() });
     if (r.status === 'OK') return r.quote;
-    if (r.status === 'NOT_FOUND') throw notFound();
-    if (r.status === 'NOT_PAYER') throw notPayer();
-    if (r.status === 'EVENT_STARTED') throw entryStarted();
-    if (r.status === 'EVENT_CANCELLED') throw eventCancelled();
-    if (r.status === 'DEPENDENCY_UNAVAILABLE') throw paymentMethodUnavailable();
-    throw conflict();
+    throw problemOf(r.status);
   }
 
   @Post(':ticketId/cancellation')
@@ -103,19 +121,7 @@ export class TicketCancellationController {
     const refundAccount = body.refundAccount;
     if (refundAccount !== undefined && !refundAccountShape(refundAccount).ok) throw invalidBody();
     const token = typeof request.headers['x-reauth-token'] === 'string' ? request.headers['x-reauth-token'] : undefined;
-    // 환급 계좌를 담은 취소는 '환급 계좌 입력'이라 FAN_HIGH_RISK만 받는다(docs/security/authz-matrix.md §6). 반대 묶음도 거절한다
-    // 받는 쪽 작업 op도 본문으로 정한다(토큰에서 읽지 않는다, authz-matrix §6 '받는 쪽 작업 op의 값', ADR-0293 결정 5)
-    const withAccount = body.refundAccount !== undefined;
-    const act: FanReauthAct = withAccount ? 'FAN_HIGH_RISK' : 'FAN_SENSITIVE';
-    const op: FanReauthOp = withAccount ? 'TICKET_CANCEL_REFUND_ACCOUNT' : 'TICKET_CANCEL';
-    let passed: boolean;
-    try {
-      passed = await this.reauth.verify(token, { accountId: me.accountId, sessionId: me.sessionId, act, op });
-    } catch (e) {
-      if (e instanceof ReauthUnavailable) throw reauthUnavailable(e);
-      throw e;
-    }
-    if (!passed) throw reauthRequired();
+    await this.#requireReauth(token, me, refundAccount !== undefined);
     const r: CancelTicketResult = await this.cancel.execute({
       accountId: me.accountId,
       ticketId: params.ticketId,
@@ -131,14 +137,23 @@ export class TicketCancellationController {
     if (r.status === 'REFUND_PENDING') {
       return { cancellationId: r.cancellationId, status: 'REFUND_PENDING', refundAmount: r.refundAmount, ...(r.refundAccountRequired ? { refundAccountRequired: true } : {}) };
     }
-    if (r.status === 'REFUND_ACCOUNT_REQUIRED') throw refundAccountRequired();
-    if (r.status === 'DEPENDENCY_UNAVAILABLE') throw paymentMethodUnavailable();
-    if (r.status === 'NOT_FOUND') throw notFound();
-    if (r.status === 'NOT_PAYER') throw notPayer();
-    if (r.status === 'EVENT_STARTED') throw entryStarted();
-    if (r.status === 'TRANSFER_PENDING' || r.status === 'TICKET_NOT_HELD') throw transferPending();
-    if (r.status === 'EVENT_CANCELLED') throw eventCancelled();
-    throw conflict();
+    throw problemOf(r.status);
+  }
+
+  /** 재인증 토큰을 이 취소의 작업 묶음·받는 쪽 작업으로 확인한다. 거절은 403 reauth-required, 확인 못 함은 503 reauth-unavailable */
+  async #requireReauth(token: string | undefined, me: Principal, withAccount: boolean): Promise<void> {
+    // 환급 계좌를 담은 취소는 '환급 계좌 입력'이라 FAN_HIGH_RISK만 받는다(docs/security/authz-matrix.md §6). 반대 묶음도 거절한다
+    // 받는 쪽 작업 op도 본문으로 정한다(토큰에서 읽지 않는다, authz-matrix §6 '받는 쪽 작업 op의 값', ADR-0293 결정 5)
+    const act: FanReauthAct = withAccount ? 'FAN_HIGH_RISK' : 'FAN_SENSITIVE';
+    const op: FanReauthOp = withAccount ? 'TICKET_CANCEL_REFUND_ACCOUNT' : 'TICKET_CANCEL';
+    let passed: boolean;
+    try {
+      passed = await this.reauth.verify(token, { accountId: me.accountId, sessionId: me.sessionId, act, op });
+    } catch (e) {
+      if (e instanceof ReauthUnavailable) throw reauthUnavailable(e);
+      throw e;
+    }
+    if (!passed) throw reauthRequired();
   }
 }
 
