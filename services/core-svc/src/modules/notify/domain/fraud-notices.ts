@@ -81,83 +81,132 @@ export const FRAUD_REQUEST_KINDS = { PAYER: 'FRAUD_APPEAL_REQUESTED', HOLDER: 'F
 
 export const fraudNoticeKey = (o: { kind: string; caseId: string; discriminator: string; accountId: string }): string => `${o.kind}:${o.caseId}:${o.discriminator}:${o.accountId}`;
 
+interface NoticeDraft {
+  readonly kind: FanNoticeKind;
+  readonly vars: Vars;
+  /** 없으면 사본의 판이다 */
+  readonly discriminator?: string;
+}
+
+interface PlanInput {
+  readonly prev: FraudNoticeState | undefined;
+  readonly view: FraudAppealSnapshot;
+  readonly event: FraudEventInfo | undefined;
+  readonly nowMs: number;
+}
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+const reasonsOf = (v: FraudAppealSnapshot): string => v.reasonCategories.map((c) => REASON[c]).filter((x): x is string => x !== undefined).join(', ');
+const cancelledCountOf = (v: FraudAppealSnapshot): number => v.actionResult?.cancelledTicketIds.length ?? 0;
+const restrictedUntilOf = (v: FraudAppealSnapshot): number | null => v.actionResult?.restrictedUntilMs ?? null;
+
+/** 소명 요청. 아직 요청하지 않았고 조치 없이 열려 있는 사건에만 한 번 보낸다 */
+function requestNoticeOf({ prev, view: v }: PlanInput): NoticeDraft | undefined {
+  const alreadyRequested = (prev?.requestVersion ?? null) !== null;
+  const closed = v.caseStatus === 'CLEARED' || v.caseStatus === 'REVERSED';
+  const actioned = cancelledCountOf(v) !== 0 || restrictedUntilOf(v) !== null;
+  if (alreadyRequested || v.state !== 'OPEN' || closed || actioned) return undefined;
+  if (v.party === 'PAYER') {
+    return {
+      kind: 'FRAUD_APPEAL_REQUESTED',
+      vars: { reasons: reasonsOf(v), dueAt: iso(v.dueAtMs), ticketCount: v.lockedTicketIds.length, ...(v.lockExpiresAtMs === null ? {} : { lockExpiresAt: iso(v.lockExpiresAtMs) }) },
+    };
+  }
+  if (v.heldTicketIds.length > 0 && v.excludedTicketIds.length === 0) return { kind: 'FRAUD_HOLDER_NOTICE', vars: { dueAt: iso(v.dueAtMs), ticketCount: v.heldTicketIds.length } };
+  return undefined;
+}
+
+/** 양도받은 사람: 받은 표가 새로 취소되거나 취소에서 빠진 것만 알린다 */
+function holderNoticesOf({ prev, view: v }: PlanInput): NoticeDraft[] {
+  const newlyCancelled = cancelledCountOf(v) - (prev?.notifiedCancelledCount ?? 0);
+  const newlyExcluded = v.excludedTicketIds.length - (prev?.notifiedExcludedCount ?? 0);
+  if (newlyCancelled <= 0 && newlyExcluded <= 0) return [];
+  return [{ kind: 'FRAUD_HOLDER_RESULT', vars: { cancelledCount: Math.max(0, newlyCancelled), excludedCount: Math.max(0, newlyExcluded) } }];
+}
+
+/** 결제자: 소명 결과 → 조치 → 이의 결과 → 제한 풀림 → 우선 구매 → 양도 잠금 풀림 차례다 */
+function payerNoticesOf(o: PlanInput): NoticeDraft[] {
+  const { prev, view: v, nowMs } = o;
+  const drafts: NoticeDraft[] = [];
+  const cancelled = cancelledCountOf(v);
+  const until = restrictedUntilOf(v);
+  const before = prev?.notifiedRestrictedUntil?.getTime() ?? null;
+
+  const appealDecided = v.state === 'ACCEPTED' || v.state === 'REJECTED' || v.state === 'EXPIRED';
+  if (appealDecided && v.state !== (prev?.appealState ?? 'OPEN')) drafts.push({ kind: 'FRAUD_APPEAL_DECIDED', vars: { result: v.state } });
+
+  const newlyCancelled = cancelled - (prev?.notifiedCancelledCount ?? 0);
+  const newlyRestricted = until !== null && (before === null || until > before);
+  if (newlyCancelled > 0 || newlyRestricted) {
+    drafts.push({
+      kind: 'FRAUD_ACTION_NOTICE',
+      vars: {
+        reasons: reasonsOf(v),
+        ...(newlyCancelled > 0 ? { cancelledCount: newlyCancelled } : {}),
+        ...(until === null ? {} : { restrictedUntil: iso(until) }),
+        ...(v.objectionDueAtMs === null ? {} : { objectionDueAt: iso(v.objectionDueAtMs) }),
+      },
+    });
+  }
+
+  const objectionDecided = v.objectionState === 'ACCEPTED' || v.objectionState === 'REJECTED';
+  if (objectionDecided && v.objectionState !== (prev?.objectionState ?? 'NONE')) {
+    drafts.push({ kind: 'FRAUD_OBJECTION_DECIDED', vars: { result: v.objectionState, wasRestricted: before !== null, hadCancelled: cancelled > 0 } });
+  }
+  // 끝 시각이 지나 저절로 끝난 제한은 '풀었다'고 알리지 않는다
+  if (before !== null && before > nowMs && until === null) drafts.push({ kind: 'FRAUD_RESTRICTION_LIFTED', vars: {} });
+  for (const p of v.priorityPurchases) {
+    if (p.status === 'OFFERED' && !(prev?.notifiedGrantIds ?? []).includes(p.grantId)) drafts.push({ kind: 'FRAUD_PRIORITY_PURCHASE', vars: { price: p.price, expiresAt: iso(p.expiresAtMs) }, discriminator: p.grantId });
+  }
+  if (isTransferLockReleased(o)) drafts.push({ kind: 'FRAUD_TRANSFER_LOCK_RELEASED', vars: {} });
+  return drafts;
+}
+
+/** 알린 양도 잠금이 풀렸고, 취소되지 않은 표가 남았으며, 아직 입장 전이다 */
+function isTransferLockReleased({ prev, view: v, event, nowMs }: PlanInput): boolean {
+  const cancelledIds = v.actionResult?.cancelledTicketIds ?? [];
+  const hasTicketLeft = v.lockedTicketIds.some((id) => !cancelledIds.includes(id));
+  const entryOpensAtMs = event?.entryOpensAtMs ?? null;
+  const entered = entryOpensAtMs !== null && nowMs >= entryOpensAtMs;
+  return prev?.notifiedLockActive === true && !v.lockActive && hasTicketLeft && !entered;
+}
+
+/** 다음에 견줄 상태. 알린 수는 줄이지 않는다 */
+function nextStateOf({ prev, view: v, nowMs }: PlanInput, requestVersion: number | null): FraudNoticeState {
+  const until = restrictedUntilOf(v);
+  return {
+    accountId: v.accountId,
+    caseId: v.caseId,
+    version: v.version,
+    party: v.party,
+    appealState: v.state,
+    objectionState: v.objectionState,
+    notifiedCancelledCount: Math.max(cancelledCountOf(v), prev?.notifiedCancelledCount ?? 0),
+    notifiedExcludedCount: Math.max(v.excludedTicketIds.length, prev?.notifiedExcludedCount ?? 0),
+    notifiedRestrictedUntil: until === null ? null : new Date(until),
+    notifiedGrantIds: [...new Set([...(prev?.notifiedGrantIds ?? []), ...v.priorityPurchases.filter((p) => p.status === 'OFFERED').map((p) => p.grantId)])],
+    notifiedLockActive: v.party === 'PAYER' && v.lockActive,
+    requestVersion,
+    firstViewedAt: prev?.firstViewedAt ?? null,
+    purgeAfter: new Date(Math.max(nowMs, v.dueAtMs, v.objectionDueAtMs ?? 0, v.lockExpiresAtMs ?? 0, until ?? 0) + PURGE_AFTER_MS),
+    caseEnded: v.caseStatus !== undefined && ENDED_CASES.has(v.caseStatus),
+    updatedAt: new Date(nowMs),
+  };
+}
+
 /** 무엇을 알릴지와 다음에 견줄 상태. 판이 크지 않으면 null이다 */
 export function planFraudNotices(o: { prev: FraudNoticeState | undefined; view: FraudAppealSnapshot; event: FraudEventInfo | undefined; nowMs: number }): { notices: FraudNoticePlan[]; next: FraudNoticeState } | null {
-  const { prev, view: v, nowMs } = o;
+  const { prev, view: v } = o;
   if (prev && v.version <= prev.version) return null;
-  const notices: FraudNoticePlan[] = [];
   const base: Vars = {
     ...(o.event ? { productionName: o.event.productionName, eventStartsAt: o.event.eventStartsAt } : {}),
     url: `/my/appeals/${v.caseId}`,
   };
-  const add = (kind: FanNoticeKind, vars: Vars, discriminator = String(v.version)): void => void notices.push({ kind, discriminator, vars: { ...base, ...vars } });
-  const iso = (ms: number): string => new Date(ms).toISOString();
-  const reasons = v.reasonCategories.map((c) => REASON[c]).filter((x): x is string => x !== undefined).join(', ');
-  const cancelled = v.actionResult?.cancelledTicketIds.length ?? 0;
-  const until = v.actionResult?.restrictedUntilMs ?? null;
-  const closed = v.caseStatus === 'CLEARED' || v.caseStatus === 'REVERSED';
-  let requestVersion = prev?.requestVersion ?? null;
-
-  if (requestVersion === null && v.state === 'OPEN' && !closed && cancelled === 0 && until === null) {
-    if (v.party === 'PAYER') {
-      requestVersion = v.version;
-      add('FRAUD_APPEAL_REQUESTED', { reasons, dueAt: iso(v.dueAtMs), ticketCount: v.lockedTicketIds.length, ...(v.lockExpiresAtMs === null ? {} : { lockExpiresAt: iso(v.lockExpiresAtMs) }) });
-    } else if (v.heldTicketIds.length > 0 && v.excludedTicketIds.length === 0) {
-      requestVersion = v.version;
-      add('FRAUD_HOLDER_NOTICE', { dueAt: iso(v.dueAtMs), ticketCount: v.heldTicketIds.length });
-    }
-  }
-
-  if (v.party === 'HOLDER') {
-    const newlyCancelled = cancelled - (prev?.notifiedCancelledCount ?? 0);
-    const newlyExcluded = v.excludedTicketIds.length - (prev?.notifiedExcludedCount ?? 0);
-    if (newlyCancelled > 0 || newlyExcluded > 0) add('FRAUD_HOLDER_RESULT', { cancelledCount: Math.max(0, newlyCancelled), excludedCount: Math.max(0, newlyExcluded) });
-  } else {
-    if (v.state !== (prev?.appealState ?? 'OPEN') && (v.state === 'ACCEPTED' || v.state === 'REJECTED' || v.state === 'EXPIRED')) add('FRAUD_APPEAL_DECIDED', { result: v.state });
-    const before = prev?.notifiedRestrictedUntil?.getTime() ?? null;
-    const newlyCancelled = cancelled - (prev?.notifiedCancelledCount ?? 0);
-    const newlyRestricted = until !== null && (before === null || until > before);
-    if (newlyCancelled > 0 || newlyRestricted) {
-      add('FRAUD_ACTION_NOTICE', {
-        reasons,
-        ...(newlyCancelled > 0 ? { cancelledCount: newlyCancelled } : {}),
-        ...(until === null ? {} : { restrictedUntil: iso(until) }),
-        ...(v.objectionDueAtMs === null ? {} : { objectionDueAt: iso(v.objectionDueAtMs) }),
-      });
-    }
-    if (v.objectionState !== (prev?.objectionState ?? 'NONE') && (v.objectionState === 'ACCEPTED' || v.objectionState === 'REJECTED')) {
-      add('FRAUD_OBJECTION_DECIDED', { result: v.objectionState, wasRestricted: before !== null, hadCancelled: cancelled > 0 });
-    }
-    // 끝 시각이 지나 저절로 끝난 제한은 '풀었다'고 알리지 않는다
-    if (before !== null && before > nowMs && until === null) add('FRAUD_RESTRICTION_LIFTED', {});
-    for (const p of v.priorityPurchases) {
-      if (p.status === 'OFFERED' && !(prev?.notifiedGrantIds ?? []).includes(p.grantId)) add('FRAUD_PRIORITY_PURCHASE', { price: p.price, expiresAt: iso(p.expiresAtMs) }, p.grantId);
-    }
-    const left = v.lockedTicketIds.filter((id) => !(v.actionResult?.cancelledTicketIds ?? []).includes(id));
-    const entered = o.event?.entryOpensAtMs !== undefined && o.event.entryOpensAtMs !== null && nowMs >= o.event.entryOpensAtMs;
-    if (prev?.notifiedLockActive === true && !v.lockActive && left.length > 0 && !entered) add('FRAUD_TRANSFER_LOCK_RELEASED', {});
-  }
-
+  const request = requestNoticeOf(o);
+  const drafts = [...(request ? [request] : []), ...(v.party === 'HOLDER' ? holderNoticesOf(o) : payerNoticesOf(o))];
   return {
-    notices,
-    next: {
-      accountId: v.accountId,
-      caseId: v.caseId,
-      version: v.version,
-      party: v.party,
-      appealState: v.state,
-      objectionState: v.objectionState,
-      notifiedCancelledCount: Math.max(cancelled, prev?.notifiedCancelledCount ?? 0),
-      notifiedExcludedCount: Math.max(v.excludedTicketIds.length, prev?.notifiedExcludedCount ?? 0),
-      notifiedRestrictedUntil: until === null ? null : new Date(until),
-      notifiedGrantIds: [...new Set([...(prev?.notifiedGrantIds ?? []), ...v.priorityPurchases.filter((p) => p.status === 'OFFERED').map((p) => p.grantId)])],
-      notifiedLockActive: v.party === 'PAYER' && v.lockActive,
-      requestVersion,
-      firstViewedAt: prev?.firstViewedAt ?? null,
-      purgeAfter: new Date(Math.max(nowMs, v.dueAtMs, v.objectionDueAtMs ?? 0, v.lockExpiresAtMs ?? 0, until ?? 0) + PURGE_AFTER_MS),
-      caseEnded: v.caseStatus !== undefined && ENDED_CASES.has(v.caseStatus),
-      updatedAt: new Date(nowMs),
-    },
+    notices: drafts.map((d) => ({ kind: d.kind, discriminator: d.discriminator ?? String(v.version), vars: { ...base, ...d.vars } })),
+    next: nextStateOf(o, request ? v.version : (prev?.requestVersion ?? null)),
   };
 }
 
@@ -195,6 +244,12 @@ const isFailed = (d: DeliveryView): boolean =>
 
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
+function appealDecisionLine(result: Vars[string] | undefined): string {
+  if (result === 'ACCEPTED') return '보내 주신 소명을 받아들였습니다. 이 확인으로 달라지는 것은 없습니다.';
+  if (result === 'REJECTED') return '보내 주신 소명을 검토했지만 받아들이지 않았습니다. 조치가 정해지면 결과와 이의 방법을 따로 알려 드립니다.';
+  return '기한까지 소명이 오지 않았습니다. 조치가 정해지면 결과와 이의 방법을 따로 알려 드립니다.';
+}
+
 /**
  * 이메일 본문. 웹 푸시와 알림함은 잠금 화면이나 옆 사람에게 보일 수 있어 짧은 글(messageOf)만 쓰고, 사유 범주·기한·결과는 여기에만 싣는다.
  * 조사 중에는 정해진 것이 없음을 먼저 적고, 어느 글에서도 받는 사람을 부정 예매자라고 부르지 않는다(소유자 결정 D24-20)
@@ -218,10 +273,7 @@ export function fraudEmailBodyOf(kind: FanNoticeKind, vars: Vars, origin: string
           '돈이 오가지 않은 가족·지인 대리 예매는 부정 예매가 아닙니다. 그런 경우라면 사정을 적어 주세요.',
         ];
       case 'FRAUD_APPEAL_DECIDED':
-        return [
-          vars.result === 'ACCEPTED' ? '보내 주신 소명을 받아들였습니다. 이 확인으로 달라지는 것은 없습니다.' : vars.result === 'REJECTED' ? '보내 주신 소명을 검토했지만 받아들이지 않았습니다. 조치가 정해지면 결과와 이의 방법을 따로 알려 드립니다.' : '기한까지 소명이 오지 않았습니다. 조치가 정해지면 결과와 이의 방법을 따로 알려 드립니다.',
-          show,
-        ];
+        return [appealDecisionLine(vars.result), show];
       case 'FRAUD_ACTION_NOTICE':
         return [
           '검토 결과에 따라 아래와 같이 조치했습니다.',

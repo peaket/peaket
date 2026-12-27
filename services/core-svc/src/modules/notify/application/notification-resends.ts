@@ -48,6 +48,35 @@ const MAX_RESENDS_PER_ORDER_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const RESEND_EXPIRES_MS = DAY_MS;
 
+type StoredDelivery = NonNullable<Awaited<ReturnType<FanNotifyStore['findDeliveryById']>>>;
+
+/** 다시 보내기를 거절하는 까닭 */
+interface Refusal {
+  readonly code: NotifyResendCode;
+  readonly message: string;
+}
+const notAllowed = (message: string): Refusal => ({ code: 'NOT_ALLOWED', message });
+
+const trimmedText = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+const isWithin200 = (text: string): boolean => text.length >= 1 && text.length <= 200;
+
+const inputRefusalOf = (input: ResendInput, reason: string, key: string): Refusal | undefined => {
+  if (input.actorRole !== 'cs_lead') return { code: 'FORBIDDEN', message: 'CS 책임자만 다시 보낼 수 있습니다' };
+  if (!isWithin200(reason)) return { code: 'INVALID', message: '다시 보내는 사유가 필요합니다' };
+  if (!UUID.test(input.deliveryId)) return { code: 'NOT_FOUND', message: '알림 배송을 찾을 수 없습니다' };
+  if (!isWithin200(key)) return { code: 'INVALID', message: '멱등 키가 필요합니다' };
+  return undefined;
+};
+
+/** 배송 자체의 종류·상태로 보아 다시 보낼 수 없는 까닭 */
+const deliveryRefusalOf = (delivery: StoredDelivery): Refusal | undefined => {
+  if (delivery.kind !== 'BOOKING_CONFIRMED') return notAllowed('예매 확정 알림만 다시 보낼 수 있습니다');
+  const isUndelivered = delivery.status === 'FAILED' || delivery.status === 'DEAD' || delivery.status === 'EXPIRED';
+  if (!isUndelivered && !isBalanceRejected(delivery)) return notAllowed('실패·기한 지남 배송만 다시 보낼 수 있습니다');
+  if (delivery.providerStatus === 'BOUNCED' || delivery.providerStatus === 'COMPLAINED') return notAllowed('반송·스팸 신고된 주소로는 다시 보내지 않습니다');
+  return undefined;
+};
+
 export class NotificationResends {
   readonly #idempotency = new Map<string, { deliveryId: string; at: number }>();
   readonly #calls = new Map<string, number[]>();
@@ -57,12 +86,10 @@ export class NotificationResends {
   /** 성공은 202 `{status:"PENDING"}` 하나다. 같은 Idempotency-Key는 작업을 더 만들지 않는다 */
   async run(input: ResendInput): Promise<{ status: 'PENDING' }> {
     const now = new Date(this.d.clock.now());
-    if (input.actorRole !== 'cs_lead') return this.#reject(input, now, 'FORBIDDEN', 'CS 책임자만 다시 보낼 수 있습니다');
-    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
-    if (reason.length < 1 || reason.length > 200) return this.#reject(input, now, 'INVALID', '다시 보내는 사유가 필요합니다');
-    if (!UUID.test(input.deliveryId)) return this.#reject(input, now, 'NOT_FOUND', '알림 배송을 찾을 수 없습니다');
-    const key = typeof input.idempotencyKey === 'string' ? input.idempotencyKey.trim() : '';
-    if (key.length < 1 || key.length > 200) return this.#reject(input, now, 'INVALID', '멱등 키가 필요합니다');
+    const reason = trimmedText(input.reason);
+    const key = trimmedText(input.idempotencyKey);
+    const inputRefusal = inputRefusalOf(input, reason, key);
+    if (inputRefusal) return this.#reject(input, now, inputRefusal.code, inputRefusal.message);
 
     // 같은 키는 같은 배송에만 쓸 수 있고, 두 번째부터는 작업을 만들지 않는다
     const seen = this.#idempotency.get(key);
@@ -72,30 +99,13 @@ export class NotificationResends {
       this.#audit(input, now, { result: 'duplicate', reason });
       return { status: 'PENDING' };
     }
-    if (!this.#take(input.actorId, now.getTime())) {
-      const problem = await this.#reject(input, now, 'RATE_LIMITED', '다시 보내기 한도를 넘었습니다', 60);
-      return problem;
-    }
+    if (!this.#take(input.actorId, now.getTime())) return this.#reject(input, now, 'RATE_LIMITED', '다시 보내기 한도를 넘었습니다', 60);
 
     const delivery = await this.d.store.findDeliveryById(input.deliveryId);
     if (!delivery || !delivery.deliveryId) return this.#reject(input, now, 'NOT_FOUND', '알림 배송을 찾을 수 없습니다');
-    if (delivery.kind !== 'BOOKING_CONFIRMED') return this.#reject(input, now, 'NOT_ALLOWED', '예매 확정 알림만 다시 보낼 수 있습니다');
-    if (delivery.status !== 'FAILED' && delivery.status !== 'DEAD' && delivery.status !== 'EXPIRED' && !isBalanceRejected(delivery)) {
-      return this.#reject(input, now, 'NOT_ALLOWED', '실패·기한 지남 배송만 다시 보낼 수 있습니다');
-    }
-    if (delivery.providerStatus === 'BOUNCED' || delivery.providerStatus === 'COMPLAINED') {
-      return this.#reject(input, now, 'NOT_ALLOWED', '반송·스팸 신고된 주소로는 다시 보내지 않습니다');
-    }
     const originalId = delivery.resendOf ?? delivery.deliveryId;
-    if ((await this.d.store.countResendsForDelivery(originalId)) >= MAX_RESENDS_PER_DELIVERY) {
-      return this.#reject(input, now, 'NOT_ALLOWED', '같은 배송은 3번까지만 다시 보낼 수 있습니다');
-    }
-    if ((await this.d.store.countResendsForOrderSince(delivery.targetId, new Date(now.getTime() - DAY_MS))) >= MAX_RESENDS_PER_ORDER_DAY) {
-      return this.#reject(input, now, 'NOT_ALLOWED', '같은 주문은 하루에 3번까지만 다시 보낼 수 있습니다');
-    }
-    if (await this.d.store.hasPendingResendForDelivery(originalId)) {
-      return this.#reject(input, now, 'NOT_ALLOWED', '이미 다시 보내는 중입니다');
-    }
+    const refusal = deliveryRefusalOf(delivery) ?? (await this.#limitRefusalOf(delivery, originalId, now));
+    if (refusal) return this.#reject(input, now, refusal.code, refusal.message);
 
     let job: NotificationJob;
     try {
@@ -117,7 +127,16 @@ export class NotificationResends {
     }
   }
 
-  async #jobOf(delivery: NonNullable<Awaited<ReturnType<FanNotifyStore['findDeliveryById']>>>, originalId: string, now: Date): Promise<NotificationJob> {
+  /** 배송·주문마다의 다시 보내기 상한과 진행 중인 다시 보내기(notify §4.10.1) */
+  async #limitRefusalOf(delivery: StoredDelivery, originalId: string, now: Date): Promise<Refusal | undefined> {
+    if ((await this.d.store.countResendsForDelivery(originalId)) >= MAX_RESENDS_PER_DELIVERY) return notAllowed('같은 배송은 3번까지만 다시 보낼 수 있습니다');
+    const resentToday = await this.d.store.countResendsForOrderSince(delivery.targetId, new Date(now.getTime() - DAY_MS));
+    if (resentToday >= MAX_RESENDS_PER_ORDER_DAY) return notAllowed('같은 주문은 하루에 3번까지만 다시 보낼 수 있습니다');
+    if (await this.d.store.hasPendingResendForDelivery(originalId)) return notAllowed('이미 다시 보내는 중입니다');
+    return undefined;
+  }
+
+  async #jobOf(delivery: StoredDelivery, originalId: string, now: Date): Promise<NotificationJob> {
     const count = await this.d.store.countResendsForDelivery(originalId);
     const resendNo = count + 1;
     const baseDedup = delivery.dedupKey.replace(/:resend:\d+$/, '');
@@ -171,9 +190,8 @@ export class NotificationResends {
     const requested = delivery.requestedChannel ?? delivery.channel;
     // 원장은 LMS를 실제 채널로 적지만 작업 채널에는 LMS가 없다(90바이트 초과는 보낼 때 SMS 작업으로 다시 나간다)
     const channel: NotificationChannel = requested === 'LMS' ? 'SMS' : requested;
-    const baseKey = delivery.dedupKey.replace(/:resend:\d+$/, '');
     return {
-      dedupKey: `${baseKey}:resend:${resendNo}`,
+      dedupKey: `${baseDedup}:resend:${resendNo}`,
       kind: 'BOOKING_CONFIRMED',
       targetId: delivery.targetId,
       accountId: delivery.accountId,

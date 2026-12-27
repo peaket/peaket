@@ -52,6 +52,24 @@ export interface BroadcastSenderDeps {
 }
 
 type Outcome = 'sent' | 'skipped' | 'failed';
+/** 기기 하나에 보낸 결과. gone은 구독이 끝난 기기다 */
+type DeviceResult = 'delivered' | 'gone' | 'retryable' | 'rejected';
+
+function deviceResultOf(status: number): DeviceResult {
+  if (status >= 200 && status < 300) return 'delivered';
+  if (status === 404 || status === 410 || status === 403) return 'gone';
+  if (status === 429 || status >= 500) return 'retryable';
+  return 'rejected';
+}
+
+/** 한 신청의 기기들에 똑같이 보내는 알림 */
+interface PushNotice {
+  readonly kind: ReturnType<typeof noticeKindOfPhase>;
+  readonly topic: string;
+  readonly plaintext: string;
+  readonly urgency: ReturnType<typeof pushTtlUrgency>['urgency'];
+  readonly ttl: string;
+}
 
 export class BroadcastSender {
   constructor(private readonly d: BroadcastSenderDeps) {}
@@ -140,42 +158,47 @@ export class BroadcastSender {
       return 'skipped';
     }
     if (devices.length === 0 || !this.d.vapid) return 'skipped';
+    const notice = this.#pushNotice(b, vars, now);
+    const seen = new Set<DeviceResult>();
+    for (const device of devices) {
+      const result = await this.#pushToDevice(this.d.vapid, notice, device, now);
+      seen.add(result);
+      if (result === 'gone') gone.push(device.id);
+    }
+    if (seen.has('delivered')) return 'sent';
+    if (seen.has('retryable')) {
+      // 한 기기에도 닿지 못하면 낱건으로 넘긴다. Retry-After와 다시 보내기는 발송 워커가 쓸모 기한 안에서 맡는다(notify §10)
+      await enqueueOne(this.d.ledger, b, s, vars, now, now);
+      return 'sent';
+    }
+    return seen.has('rejected') ? 'failed' : 'skipped';
+  }
+
+  #pushNotice(b: ChunkLease['broadcast'], vars: Vars, now: Date): PushNotice {
     const kind = noticeKindOfPhase(b.phase);
     const msg = messageOf(kind, vars);
     const topic = pushTopic(this.d.topicKey, kind, b.eventId);
     const plaintext = JSON.stringify({ v: 1, kind, title: msg.title, body: msg.body, ...(msg.url ? { url: msg.url } : {}), tag: topic });
     const { urgency } = pushTtlUrgency(kind);
     const ttl = String(Math.max(0, Math.floor((b.expiresAt.getTime() - now.getTime()) / 1_000)));
-    let success = 0;
-    let retryable = false;
-    let rejected = false;
-    for (const device of devices) {
-      try {
-        const r = await this.d.push.send({
-          endpoint: device.endpoint,
-          headers: { ttl, urgency, topic, authorization: vapidAuthorization(this.d.vapid, new URL(device.endpoint).origin, now.getTime()), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream' },
-          body: encryptWebPush(plaintext, device.p256dh, device.auth),
-          subscriptionKey: device.endpointHash,
-          service: device.service,
-        });
-        if (r.status >= 200 && r.status < 300) success += 1;
-        else if (r.status === 404 || r.status === 410 || r.status === 403) gone.push(device.id);
-        else if (r.status === 429 || r.status >= 500) retryable = true;
-        else {
-          rejected = true;
-          this.d.log?.({ level: 'error', kind: 'notify-push-rejected', service: device.service, status: r.status, noticeKind: kind });
-        }
-      } catch {
-        retryable = true;
-      }
+    return { kind, topic, plaintext, urgency, ttl };
+  }
+
+  async #pushToDevice(vapid: VapidConfig, { kind, topic, plaintext, urgency, ttl }: PushNotice, device: PushSubscriptionRecord, now: Date): Promise<DeviceResult> {
+    try {
+      const r = await this.d.push.send({
+        endpoint: device.endpoint,
+        headers: { ttl, urgency, topic, authorization: vapidAuthorization(vapid, new URL(device.endpoint).origin, now.getTime()), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream' },
+        body: encryptWebPush(plaintext, device.p256dh, device.auth),
+        subscriptionKey: device.endpointHash,
+        service: device.service,
+      });
+      const result = deviceResultOf(r.status);
+      if (result === 'rejected') this.d.log?.({ level: 'error', kind: 'notify-push-rejected', service: device.service, status: r.status, noticeKind: kind });
+      return result;
+    } catch {
+      return 'retryable';
     }
-    if (success > 0) return 'sent';
-    if (retryable) {
-      // 한 기기에도 닿지 못하면 낱건으로 넘긴다. Retry-After와 다시 보내기는 발송 워커가 쓸모 기한 안에서 맡는다(notify §10)
-      await enqueueOne(this.d.ledger, b, s, vars, now, now);
-      return 'sent';
-    }
-    return rejected ? 'failed' : 'skipped';
   }
 
   async #expire(lease: ChunkLease): Promise<void> {

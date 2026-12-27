@@ -159,51 +159,17 @@ export class SolapiSmsTransport implements SmsTransport {
 
   async send(input: SmsMessage): Promise<SmsSendResult> {
     if (this.#limiter && !this.#limiter.take()) throw new SmsLocalRateLimited();
-    const templateId = input.kind && this.o.alimtalk ? solapiTemplateIdOf(this.o.alimtalk.templates, input.kind, input.locale, input.templateVersion) : undefined;
-    if (input.kind && this.o.alimtalk && !templateId) {
-      throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400, undefined, 'template-missing');
-    }
-    const to = domesticPhoneOf(input.to);
-    if (!to) throw new SmsTransportError('PERMANENT', 'foreign-or-invalid-phone', 400);
-    if (this.o.testAllowlist && !this.o.testAllowlist.phones.has(to)) {
-      throw new SmsTransportError('PERMANENT', 'test-recipient-not-allowed', 400);
-    }
-    if (templateId && this.o.templateLinks) {
-      const ours = await this.o.templateLinks.allOurs(templateId).catch(() => {
-        throw new SmsTransportError('RETRYABLE', 'template-link-check-failed');
-      });
-      if (!ours) {
-        this.o.log?.({ level: 'error', kind: 'notify-template-link-foreign', provider: 'solapi', templateId });
-        throw new SmsTransportError('PERMANENT', 'template-link-foreign');
-      }
-    }
-    const message: SolapiMessage = {
-      to,
-      from: this.o.senderNumber,
-      country: '82',
-      ...(templateId && this.o.alimtalk
-        ? {
-            // text를 넣지 않는다. 문자로 대체되면 Solapi가 템플릿 내용과 버튼 이름·주소를 문자로 옮겨 보낸다
-            kakaoOptions: {
-              pfId: this.o.alimtalk.pfId,
-              templateId,
-              variables: solapiVariablesOf(input.templateVariables),
-              // F-06-9: 같은 요청에서 문자로 대체한다. 둘 다 보내지 않는다(notify §4.8)
-              disableSms: input.allowSmsFallback === false,
-            },
-          }
-        : { text: input.body }),
-    };
-    const nowMs = this.o.clock?.() ?? Date.now();
-    const date = new Date(nowMs).toISOString();
-    const salt = randomBytes(16).toString('hex');
-    const signature = createHmac('sha256', this.o.apiSecret).update(`${date}${salt}`, 'utf8').digest('hex');
+    const templateId = this.#templateIdOf(input);
+    const to = this.#recipientOf(input);
+    if (templateId) await this.#assertOwnLinks(templateId);
+    const message = this.#messageOf(input, to, templateId);
+    const authorization = this.#authorization();
     try {
       const res = await this.o.fetch(this.o.endpoint ?? DEFAULT_ENDPOINT, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `HMAC-SHA256 apiKey=${this.o.apiKey}, date=${date}, salt=${salt}, signature=${signature}`,
+          authorization,
         },
         body: JSON.stringify({ messages: [message], showMessageList: true } satisfies SolapiBody),
       });
@@ -225,6 +191,63 @@ export class SolapiSmsTransport implements SmsTransport {
       this.o.log?.({ provider: 'solapi', status: err.status, error: message });
       throw new SmsTransportError(err.kind, message, err.status, err.retryAfterMs, err.reason, err.providerReject);
     }
+  }
+
+  /** 알림톡이면 템플릿 ID, 문자면 undefined. 알림톡인데 설정에 없으면 던진다 */
+  #templateIdOf(input: SmsMessage): string | undefined {
+    if (!input.kind || !this.o.alimtalk) return undefined;
+    const templateId = solapiTemplateIdOf(this.o.alimtalk.templates, input.kind, input.locale, input.templateVersion);
+    if (!templateId) throw new SmsTransportError('PERMANENT', `template-missing: ${input.kind}`, 400, undefined, 'template-missing');
+    return templateId;
+  }
+
+  #recipientOf(input: SmsMessage): string {
+    const to = domesticPhoneOf(input.to);
+    if (!to) throw new SmsTransportError('PERMANENT', 'foreign-or-invalid-phone', 400);
+    if (this.o.testAllowlist && !this.o.testAllowlist.phones.has(to)) {
+      throw new SmsTransportError('PERMANENT', 'test-recipient-not-allowed', 400);
+    }
+    return to;
+  }
+
+  /** 템플릿의 주소가 모두 우리 팬 웹이 아니면 보내지 않는다(ADR-0553) */
+  async #assertOwnLinks(templateId: string): Promise<void> {
+    if (!this.o.templateLinks) return;
+    const ours = await this.o.templateLinks.allOurs(templateId).catch(() => {
+      throw new SmsTransportError('RETRYABLE', 'template-link-check-failed');
+    });
+    if (ours) return;
+    this.o.log?.({ level: 'error', kind: 'notify-template-link-foreign', provider: 'solapi', templateId });
+    throw new SmsTransportError('PERMANENT', 'template-link-foreign');
+  }
+
+  #messageOf(input: SmsMessage, to: string, templateId: string | undefined): SolapiMessage {
+    return {
+      to,
+      from: this.o.senderNumber,
+      country: '82',
+      ...(templateId && this.o.alimtalk
+        ? {
+            // text를 넣지 않는다. 문자로 대체되면 Solapi가 템플릿 내용과 버튼 이름·주소를 문자로 옮겨 보낸다
+            kakaoOptions: {
+              pfId: this.o.alimtalk.pfId,
+              templateId,
+              variables: solapiVariablesOf(input.templateVariables),
+              // F-06-9: 같은 요청에서 문자로 대체한다. 둘 다 보내지 않는다(notify §4.8)
+              disableSms: input.allowSmsFallback === false,
+            },
+          }
+        : { text: input.body }),
+    };
+  }
+
+  /** 요청마다 새 시각·salt로 만든 HMAC 인증 머리 값 */
+  #authorization(): string {
+    const nowMs = this.o.clock?.() ?? Date.now();
+    const date = new Date(nowMs).toISOString();
+    const salt = randomBytes(16).toString('hex');
+    const signature = createHmac('sha256', this.o.apiSecret).update(`${date}${salt}`, 'utf8').digest('hex');
+    return `HMAC-SHA256 apiKey=${this.o.apiKey}, date=${date}, salt=${salt}, signature=${signature}`;
   }
 }
 

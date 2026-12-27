@@ -5,6 +5,22 @@ import type { BookingNoticeReader, BookingNoticeView } from '../domain/fan-notif
 
 const TIMEOUT_MS = 300;
 
+const isStringOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
+
+const isItemCount = (i: { tierId?: unknown; count?: unknown } | null | undefined): boolean =>
+  typeof i?.tierId === 'string' && typeof i.count === 'number' && Number.isSafeInteger(i.count) && i.count >= 0;
+
+/** 금액·좌석 줄은 없어도 되고, 있으면 모양이 맞아야 한다 */
+const isNoticeView = (body: Partial<BookingNoticeView>): body is BookingNoticeView =>
+  typeof body.status === 'string' &&
+  typeof body.noticeAllowed === 'boolean' &&
+  typeof body.eventId === 'string' &&
+  Array.isArray(body.tierIds) &&
+  isStringOrNull(body.bookingNo) &&
+  isStringOrNull(body.phoneE164) &&
+  (body.amount === undefined || Number.isSafeInteger(body.amount)) &&
+  (body.items === undefined || (Array.isArray(body.items) && body.items.every(isItemCount)));
+
 export class HttpBookingNoticeReader implements BookingNoticeReader {
   constructor(
     private readonly client: Pick<ExternalHttpClient, 'request'>,
@@ -22,23 +38,12 @@ export class HttpBookingNoticeReader implements BookingNoticeReader {
     if (res.status === 404) return undefined;
     if (!res.ok) throw new Error(`purchase-svc notice-view ${res.status}`);
     const body = (await res.json()) as Partial<BookingNoticeView>;
-    if (
-      typeof body.status !== 'string' ||
-      typeof body.noticeAllowed !== 'boolean' ||
-      typeof body.eventId !== 'string' ||
-      !Array.isArray(body.tierIds) ||
-      !(body.bookingNo === null || typeof body.bookingNo === 'string') ||
-      !(body.phoneE164 === null || typeof body.phoneE164 === 'string') ||
-      !(body.amount === undefined || (typeof body.amount === 'number' && Number.isSafeInteger(body.amount))) ||
-      !(body.items === undefined || (Array.isArray(body.items) && body.items.every((i) => typeof i?.tierId === 'string' && Number.isSafeInteger(i?.count) && i.count >= 0)))
-    ) {
-      throw new Error('purchase-svc notice-view 모양이 다르다');
-    }
+    if (!isNoticeView(body)) throw new Error('purchase-svc notice-view 모양이 다르다');
     return {
-      bookingNo: body.bookingNo ?? null,
+      bookingNo: body.bookingNo,
       status: body.status,
       noticeAllowed: body.noticeAllowed,
-      phoneE164: body.phoneE164 ?? null,
+      phoneE164: body.phoneE164,
       eventId: body.eventId,
       tierIds: body.tierIds,
       ...(body.amount !== undefined ? { amount: body.amount } : {}),

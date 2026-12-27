@@ -35,6 +35,12 @@ export interface WalletOpenReminderRunResult {
   skipped: number;
 }
 
+/** 안내를 만들 수 있는 슬롯 시각의 범위: 유예 시작(포함)부터 창의 끝(제외)까지 */
+interface SlotWindow {
+  readonly floorMs: number;
+  readonly untilMs: number;
+}
+
 /** 슬롯의 문안. 허용 변수는 title·body·url뿐이다(fan-notify.ts) */
 const noticeVarsOf = (slot: WalletReminderSlot): Record<string, string> => {
   if (slot === '24H') {
@@ -81,7 +87,7 @@ export class WalletOpenReminderProducer {
 
   async runOnce(now: Date): Promise<WalletOpenReminderRunResult> {
     const until = new Date(now.getTime() + WALLET_REMINDER_WINDOW_MS);
-    const floor = now.getTime() - WALLET_REMINDER_GRACE_MS;
+    const floorMs = now.getTime() - WALLET_REMINDER_GRACE_MS;
     const events = await this.d.events.listStartingBetween(now, until);
     const out: WalletOpenReminderRunResult = { planned: 0, created: 0, duplicate: 0, skipped: 0 };
     let accounts = 0;
@@ -93,41 +99,41 @@ export class WalletOpenReminderProducer {
       const groups = groupByAccount(this.#validCandidates(event, read.candidates));
       accounts += groups.size;
 
-      for (const [accountId, tickets] of groups) {
-        for (const slot of WALLET_REMINDER_SLOTS) {
-          out.planned += 1;
-          const slotAt = walletReminderSlotAt(event, slot);
-          if (slotAt.getTime() < floor || slotAt.getTime() >= until.getTime()) {
-            out.skipped += 1;
-            continue;
-          }
-          // 24H 키 미등록 안내는 그 계정의 그 회차 묶음에 유효 키가 하나도 없을 때만 만든다
-          if (slot === '24H' && tickets.some((t) => t.keyRegistered)) {
-            out.skipped += 1;
-            continue;
-          }
-          for (const channel of ['EMAIL', 'SMS'] as const) {
-            const r = await this.d.intake.notice({
-              kind: 'WALLET_OPEN_REMINDER',
-              targetId: `${event.eventId}:${slot}`,
-              accountId,
-              channel,
-              vars: noticeVarsOf(slot),
-              nextAttemptAt: slotAt,
-              expiresAt: event.startsAt,
-              // 연기된 회차는 새 일정 시각을 중복 키에 더해 새 작업으로 만든다. 같은 일정의 SCHEDULED 작업 키는 그대로 둬
-              // 배포 때 모든 대기 작업이 다시 적재되지 않게 한다(ADR-0451, notify §4.15)
-              ...(event.status === 'POSTPONED' ? { dedupSuffix: String(slotAt.getTime()) } : {}),
-            });
-            if (r === 'created') out.created += 1;
-            else out.duplicate += 1;
-          }
-        }
-      }
+      for (const [accountId, tickets] of groups) await this.#remindAccount(event, accountId, tickets, { floorMs, untilMs: until.getTime() }, out);
     }
 
     this.d.log?.({ kind: 'wallet-reminder-run', events: events.length, accounts, ...out });
     return out;
+  }
+
+  /** 한 계정의 한 회차 표 묶음에서 때가 맞는 슬롯마다 안내를 만든다 */
+  async #remindAccount(event: NotifyEvent, accountId: string, tickets: readonly WalletReminderCandidate[], window: SlotWindow, out: WalletOpenReminderRunResult): Promise<void> {
+    for (const slot of WALLET_REMINDER_SLOTS) {
+      out.planned += 1;
+      const slotAt = walletReminderSlotAt(event, slot);
+      const outsideWindow = slotAt.getTime() < window.floorMs || slotAt.getTime() >= window.untilMs;
+      // 24H 키 미등록 안내는 그 계정의 그 회차 묶음에 유효 키가 하나도 없을 때만 만든다
+      if (outsideWindow || (slot === '24H' && tickets.some((t) => t.keyRegistered))) {
+        out.skipped += 1;
+        continue;
+      }
+      for (const channel of ['EMAIL', 'SMS'] as const) {
+        const r = await this.d.intake.notice({
+          kind: 'WALLET_OPEN_REMINDER',
+          targetId: `${event.eventId}:${slot}`,
+          accountId,
+          channel,
+          vars: noticeVarsOf(slot),
+          nextAttemptAt: slotAt,
+          expiresAt: event.startsAt,
+          // 연기된 회차는 새 일정 시각을 중복 키에 더해 새 작업으로 만든다. 같은 일정의 SCHEDULED 작업 키는 그대로 둬
+          // 배포 때 모든 대기 작업이 다시 적재되지 않게 한다(ADR-0451, notify §4.15)
+          ...(event.status === 'POSTPONED' ? { dedupSuffix: String(slotAt.getTime()) } : {}),
+        });
+        if (r === 'created') out.created += 1;
+        else out.duplicate += 1;
+      }
+    }
   }
 
   #eligible(event: NotifyEvent, now: Date): boolean {

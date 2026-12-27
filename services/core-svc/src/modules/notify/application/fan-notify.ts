@@ -15,7 +15,7 @@ import {
   type SubscriptionKind,
 } from '../domain/fan-notify.js';
 import { isPublicAddress } from '../domain/public-address.js';
-import type { AdConsentDirectory, NotificationEventDirectory, PushLookup, RecipientDirectory, FanNotifyStore, SubscriptionPage, SubscriptionStateView } from '../domain/fan-notify-ports.js';
+import type { AdConsentDirectory, NotificationEventDirectory, NotifyEvent, PushLookup, RecipientDirectory, FanNotifyStore, SubscriptionPage, SubscriptionStateView } from '../domain/fan-notify-ports.js';
 import type { NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { Clock } from '@peaket/platform';
 
@@ -59,6 +59,27 @@ const stateOf = (eventId: string, rows: readonly NotificationSubscription[]): Su
   };
 };
 
+interface AlertSettings {
+  readonly nightPush: boolean;
+  readonly channels: SubscriptionChannel[];
+}
+
+/** 팬에게 보이는 회차: 판매 승인을 받았고 초안·중지가 아니다 */
+const isVisibleToFans = (ev: NotifyEvent): boolean => ev.saleReview !== 'DRAFT' && ev.saleReview !== 'SUSPENDED' && ev.saleApprovedAt !== null;
+
+/** 오픈 알림은 오픈 전까지, 취소표 알림은 공연 24시간 전까지만 신청한다 */
+function assertKindOpen(kind: SubscriptionKind, ev: Pick<NotifyEvent, 'openAt' | 'startsAt'>, now: Date): void {
+  if (kind === 'OPEN' && now.getTime() >= ev.openAt.getTime()) throw new FanNotifyProblem('OPEN_PASSED', '오픈 시각이 지났습니다');
+  if (kind === 'CANCELLATION' && now.getTime() >= ev.startsAt.getTime() - DAY) throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
+}
+
+/** 있던 신청에 새 설정을 얹는다. 끝난 신청은 다시 살리되, 판매가 끝나 닫힌 것은 살리지 않는다 */
+function renewed(existing: NotificationSubscription, settings: AlertSettings, now: Date): NotificationSubscription {
+  if (existing.status !== 'ENDED') return { ...existing, ...settings, updatedAt: now };
+  if (existing.endReason === 'SALE_ENDED') throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
+  return { ...existing, status: 'ACTIVE', endReason: null, sentCount: 0, ...settings, updatedAt: now };
+}
+
 export class FanSubscriptions {
   constructor(private readonly d: FanSubscriptionsDeps) {}
 
@@ -66,6 +87,13 @@ export class FanSubscriptions {
     if (!channels.includes('PHONE') || !this.d.recipients) return;
     const [r] = await this.d.recipients.getMany([accountId], false, false);
     if (!r || r.status !== 'ACTIVE' || !r.verified) throw new FanNotifyProblem('PHONE_VERIFICATION_REQUIRED', '휴대폰 본인확인이 필요합니다');
+  }
+
+  /** 같은 회차의 다른 종류 신청에도 고친 알림 설정을 쓴다. 이미 같으면 쓰지 않는다(ADR-0618) */
+  async #syncOther(other: NotificationSubscription | undefined, settings: AlertSettings, now: Date): Promise<void> {
+    if (!other) return;
+    const same = other.nightPush === settings.nightPush && channelsOf(other).join(',') === settings.channels.join(',');
+    if (!same) await this.d.store.saveSubscription({ ...other, ...settings, updatedAt: now });
   }
 
   async create(
@@ -76,10 +104,9 @@ export class FanSubscriptions {
     const id = eventId.toLowerCase();
     if (!UUID.test(id)) throw new FanNotifyProblem('NOT_FOUND', '회차를 찾을 수 없습니다');
     const ev = await this.d.events.find(id);
-    if (!ev || ev.saleReview === 'DRAFT' || ev.saleReview === 'SUSPENDED' || ev.saleApprovedAt === null) throw new FanNotifyProblem('NOT_FOUND', '회차를 찾을 수 없습니다');
+    if (!ev || !isVisibleToFans(ev)) throw new FanNotifyProblem('NOT_FOUND', '회차를 찾을 수 없습니다');
     const now = new Date(this.d.clock.now());
-    if (input.kind === 'OPEN' && now.getTime() >= ev.openAt.getTime()) throw new FanNotifyProblem('OPEN_PASSED', '오픈 시각이 지났습니다');
-    if (input.kind === 'CANCELLATION' && now.getTime() >= ev.startsAt.getTime() - DAY) throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
+    assertKindOpen(input.kind, ev, now);
 
     const supplied = normalizeChannels(input.channels);
     const existing = await this.d.store.findSubscription(accountId, id, input.kind);
@@ -91,14 +118,9 @@ export class FanSubscriptions {
     const channels = supplied ?? channelsOf(before);
     await this.#assertPhoneVerified(accountId, channels);
     if (existing) {
-      const ended = existing.status === 'ENDED';
-      if (ended && existing.endReason === 'SALE_ENDED') throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
-      const next: NotificationSubscription = ended
-        ? { ...existing, status: 'ACTIVE', endReason: null, sentCount: 0, nightPush, channels, updatedAt: now }
-        : { ...existing, nightPush, channels, updatedAt: now };
+      const next = renewed(existing, { nightPush, channels }, now);
       await this.d.store.saveSubscription(next);
-      const same = other && other.nightPush === nightPush && channelsOf(other).join(',') === channels.join(',');
-      if (other && !same) await this.d.store.saveSubscription({ ...other, nightPush, channels, updatedAt: now });
+      await this.#syncOther(other, { nightPush, channels }, now);
       return { created: false, state: stateOf(id, [next, ...(other ? [{ ...other, nightPush, channels }] : [])]) };
     }
 
@@ -117,8 +139,7 @@ export class FanSubscriptions {
       updatedAt: now,
     };
     await this.d.store.insertSubscription(row);
-    const same = other && other.nightPush === nightPush && channelsOf(other).join(',') === channels.join(',');
-    if (other && !same) await this.d.store.saveSubscription({ ...other, nightPush, channels, updatedAt: now });
+    await this.#syncOther(other, { nightPush, channels }, now);
     return { created: true, state: stateOf(id, [row, ...(other ? [{ ...other, nightPush, channels }] : [])]) };
   }
 

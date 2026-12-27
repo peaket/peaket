@@ -9,6 +9,8 @@ export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
 export type SubscriptionChannel = 'WEB_PUSH' | 'INBOX' | 'PHONE';
 export const SUBSCRIPTION_CHANNELS: readonly SubscriptionChannel[] = ['WEB_PUSH', 'INBOX', 'PHONE'];
 export const DEFAULT_SUBSCRIPTION_CHANNELS: readonly SubscriptionChannel[] = ['WEB_PUSH', 'INBOX'];
+/** 신청에 고른 채널. 비었으면 기본 채널이다 */
+export const subscriptionChannelsOf = (s: { readonly channels?: readonly SubscriptionChannel[] | null | undefined }): readonly SubscriptionChannel[] => (s.channels && s.channels.length > 0 ? s.channels : DEFAULT_SUBSCRIPTION_CHANNELS);
 export type SubscriptionStatus = 'ACTIVE' | 'ENDED';
 export type SubscriptionEndReason = 'SENT_MAX' | 'BOOKED' | 'SALE_ENDED';
 export type NotificationChannel = 'EMAIL' | 'WEB_PUSH' | 'ALIMTALK' | 'SMS';
@@ -372,37 +374,47 @@ export class FanNotifyProblem extends Error {
 
 const bad = (message: string) => new FanNotifyProblem('INVALID', message);
 
+function assertVarValue(kind: FanNoticeKind, key: string, value: Vars[string]): void {
+  if (value === null || typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw bad('알림 문구 변수 숫자가 올바르지 않습니다');
+    return;
+  }
+  if (typeof value !== 'string') throw bad('알림 문구 변수는 문자열·숫자·불리언이어야 합니다');
+  if (!mayLookLikeContact(kind, key, value) && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) throw bad('알림 문구 변수에 이메일·전화번호 꼴 값이 있습니다');
+  if (/[\u0000-\u001f\u007f]/.test(value)) throw bad('알림 문구 변수에 제어 문자가 있습니다');
+}
+
+/** 이메일·전화번호 꼴 검사를 건너뛰는 값 */
+function mayLookLikeContact(kind: FanNoticeKind, key: string, value: string): boolean {
+  // 티켓 ID(UUID)는 숫자 자리가 우연히 전화번호 꼴과 겹칠 수 있어 UUID 꼴이면 그 검사를 건너뛴다(입장 키 알림의 ticketId, notify §4.7)
+  const uuidLike = (key === 'ticketId' || key === 'offerId' || key === 'orderId') && UUID_TEXT.test(value);
+  // 화면 링크는 서버가 만든 내부 경로다(예: /my/transfers/{uuid}). UUID의 숫자 열이 전화번호 꼴로 걸리지 않게 경로만 예외로 둔다
+  const internalPath = key === 'url' && value.startsWith('/');
+  const adContact = kind === 'AD' && AD_CONTACT_KEYS.has(key);
+  return uuidLike || internalPath || adContact;
+}
+
+/** 정보통신망법 §50④·시행령 별표 6: 제목이 시작되는 곳의 (광고) 표시, 전송자의 명칭·전자우편주소·전화번호·주소, 수신 거부 방법. https 수신 거부만 받는다 */
+function assertAdVars(v: Vars): void {
+  for (const key of ['sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'] as const) {
+    if (typeof v[key] !== 'string' || v[key].trim() === '') throw bad(`광고 문안에는 ${key}가 필요합니다`);
+  }
+  if (!(v.unsubscribeUrl as string).startsWith('https://')) throw bad('광고 수신 거부 주소는 https여야 합니다');
+  if (!EMAIL_LIKE.test(v.contactEmail as string)) throw bad('광고 전송자의 전자우편주소가 올바르지 않습니다');
+  if (!AD_PHONE.test(v.contactPhone as string)) throw bad('광고 전송자의 전화번호가 올바르지 않습니다');
+  if (typeof v.title !== 'string' || !v.title.startsWith(AD_MARK)) throw bad('광고 제목은 (광고)로 시작해야 합니다');
+}
+
 export function assertVars(kind: FanNoticeKind, vars: Vars | undefined): Vars {
   const v = vars ?? {};
   const allowed = new Set(VARS_ALLOWED[kind]);
   for (const [k, value] of Object.entries(v)) {
     if (FORBIDDEN_KEYS.has(k) || !allowed.has(k)) throw bad(`알림 문구 변수에 넣을 수 없는 키입니다: ${k}`);
-    if (value === null) continue;
-    if (typeof value === 'number') {
-      if (!Number.isFinite(value)) throw bad('알림 문구 변수 숫자가 올바르지 않습니다');
-      continue;
-    }
-    if (typeof value === 'boolean') continue;
-    if (typeof value !== 'string') throw bad('알림 문구 변수는 문자열·숫자·불리언이어야 합니다');
-    // 티켓 ID(UUID)는 숫자 자리가 우연히 전화번호 꼴과 겹칠 수 있어 UUID 꼴이면 그 검사를 건너뛴다(입장 키 알림의 ticketId, notify §4.7)
-    const uuidLike = (k === 'ticketId' || k === 'offerId' || k === 'orderId') && UUID_TEXT.test(value);
-    // 화면 링크는 서버가 만든 내부 경로다(예: /my/transfers/{uuid}). UUID의 숫자 열이 전화번호 꼴로 걸리지 않게 경로만 예외로 둔다
-    const internalPath = k === 'url' && value.startsWith('/');
-    const adContact = kind === 'AD' && AD_CONTACT_KEYS.has(k);
-    if (!uuidLike && !internalPath && !adContact && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) throw bad('알림 문구 변수에 이메일·전화번호 꼴 값이 있습니다');
-    if (/[\u0000-\u001f\u007f]/.test(value)) throw bad('알림 문구 변수에 제어 문자가 있습니다');
+    assertVarValue(kind, k, value);
   }
   if (Buffer.byteLength(JSON.stringify(v), 'utf8') > VARS_MAX_BYTES) throw bad('알림 문구 변수가 1KB를 넘습니다');
-  if (kind === 'AD') {
-    // 정보통신망법 §50④·시행령 별표 6: 제목이 시작되는 곳의 (광고) 표시, 전송자의 명칭·전자우편주소·전화번호·주소, 수신 거부 방법. https 수신 거부만 받는다
-    for (const key of ['sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'] as const) {
-      if (typeof v[key] !== 'string' || v[key].trim() === '') throw bad(`광고 문안에는 ${key}가 필요합니다`);
-    }
-    if (!(v.unsubscribeUrl as string).startsWith('https://')) throw bad('광고 수신 거부 주소는 https여야 합니다');
-    if (!EMAIL_LIKE.test(v.contactEmail as string)) throw bad('광고 전송자의 전자우편주소가 올바르지 않습니다');
-    if (!AD_PHONE.test(v.contactPhone as string)) throw bad('광고 전송자의 전화번호가 올바르지 않습니다');
-    if (typeof v.title !== 'string' || !v.title.startsWith(AD_MARK)) throw bad('광고 제목은 (광고)로 시작해야 합니다');
-  }
+  if (kind === 'AD') assertAdVars(v);
   return v;
 }
 
@@ -576,21 +588,40 @@ function fraudMessageOf(kind: FraudNoticeMessageKind, text: TextVar): NoticeMess
   }
 }
 
+function bookingConfirmedMessageOf(text: TextVar): NoticeMessage {
+  const production = text('productionName') ?? '공연';
+  const seat = text('seatSummary') ?? '좌석';
+  const starts = text('eventStartsAt');
+  const at = starts ? kstMinuteText(starts) : '';
+  return {
+    title: `${production} 예매가 확정되었습니다`,
+    body: `${at ? `${at} · ` : ''}${seat} · 티켓을 확인하세요`,
+    url: '/my/tickets',
+  };
+}
+
+function inquiryRepliedMessageOf(text: TextVar): NoticeMessage {
+  const progress = text('replyKind') === 'PROGRESS';
+  const number = text('number');
+  return {
+    title: progress ? '문의 진행 경과가 등록되었습니다' : '문의에 답변이 등록되었습니다',
+    body: `${number ? `접수 번호 ${number}. ` : ''}피켓 고객센터가 ${progress ? '진행 경과를' : '답변을'} 남겼습니다. 문의 상세에서 확인해 주세요.`,
+    url: safeUrl(text('url')) ?? '/help/inquiries',
+  };
+}
+
+function reviewModeratedMessageOf(text: TextVar): NoticeMessage {
+  return text('action') === 'RESTORED'
+    ? { title: '후기가 다시 보입니다', body: '가렸던 후기를 다시 보이게 했습니다.', url: '/help/inquiries' }
+    : { title: '쓰신 후기를 가렸습니다', body: '신고 처리나 관계 기관의 통보에 따른 조치입니다. 조치가 맞지 않으면 고객 문의의 "게시물 조치 이의"로 알려 주세요.', url: safeUrl(text('url')) ?? '/help/inquiries/new' };
+}
+
 /** 종류별 문안. 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */
 export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
   const text: TextVar = (k) => (typeof vars[k] === 'string' ? (vars[k] as string) : undefined);
   switch (kind) {
-    case 'BOOKING_CONFIRMED': {
-      const production = text('productionName') ?? '공연';
-      const seat = text('seatSummary') ?? '좌석';
-      const starts = text('eventStartsAt');
-      const at = starts ? kstMinuteText(starts) : '';
-      return {
-        title: `${production} 예매가 확정되었습니다`,
-        body: `${at ? `${at} · ` : ''}${seat} · 티켓을 확인하세요`,
-        url: '/my/tickets',
-      };
-    }
+    case 'BOOKING_CONFIRMED':
+      return bookingConfirmedMessageOf(text);
     case 'EVENT_CANCELLATION_CONFIRMED':
       return { title: '공연이 취소되었습니다', body: text('fanNoticeReason') ?? '회차가 취소되어 환급을 진행합니다.' };
     case 'EVENT_POSTPONED':
@@ -618,19 +649,10 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
     case 'TICKET_RETURNED':
     case 'TRANSFER_WEAK_REAUTH':
       return transferMessageOf(kind, text);
-    case 'INQUIRY_REPLIED': {
-      const progress = text('replyKind') === 'PROGRESS';
-      const number = text('number');
-      return {
-        title: progress ? '문의 진행 경과가 등록되었습니다' : '문의에 답변이 등록되었습니다',
-        body: `${number ? `접수 번호 ${number}. ` : ''}피켓 고객센터가 ${progress ? '진행 경과를' : '답변을'} 남겼습니다. 문의 상세에서 확인해 주세요.`,
-        url: safeUrl(text('url')) ?? '/help/inquiries',
-      };
-    }
+    case 'INQUIRY_REPLIED':
+      return inquiryRepliedMessageOf(text);
     case 'REVIEW_MODERATED':
-      return text('action') === 'RESTORED'
-        ? { title: '후기가 다시 보입니다', body: '가렸던 후기를 다시 보이게 했습니다.', url: '/help/inquiries' }
-        : { title: '쓰신 후기를 가렸습니다', body: '신고 처리나 관계 기관의 통보에 따른 조치입니다. 조치가 맞지 않으면 고객 문의의 "게시물 조치 이의"로 알려 주세요.', url: safeUrl(text('url')) ?? '/help/inquiries/new' };
+      return reviewModeratedMessageOf(text);
     case 'OPEN_LOBBY':
       return withLink(text('title') ?? '대기실이 열렸습니다', text('body') ?? '공연 상세에서 대기실에 들어가세요.', text('url'));
     case 'OPEN_VERIFY':

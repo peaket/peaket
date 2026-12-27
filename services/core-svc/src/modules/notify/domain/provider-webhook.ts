@@ -88,84 +88,114 @@ const canonical = (m: SnsShape, type: string): string => {
   return `${parts.join('\n')}\n`;
 };
 
+const parseJson = (text: string, message: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return bad('MALFORMED', message);
+  }
+};
+
+const snsShapeOf = (rawBody: string): SnsShape => {
+  const parsed = parseJson(rawBody, 'SNS 본문이 JSON이 아닙니다');
+  if (parsed === null || typeof parsed !== 'object') return bad('MALFORMED', 'SNS 본문이 객체가 아닙니다');
+  return parsed as SnsShape;
+};
+
+/** 인증서를 받으러 가도 되는 주소인가: https, 정한 호스트, 기본 포트, SNS 인증서 경로 */
+const allowedCertUrlOf = (raw: unknown, certHost: string): string => {
+  if (typeof raw !== 'string') return bad('CERT_HOST', 'SNS 인증서 주소가 없습니다');
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return bad('CERT_HOST', 'SNS 인증서 주소가 URL이 아닙니다');
+  }
+  const isDefaultPort = url.port === '' || url.port === '443';
+  const isSnsCertPath = /^\/SimpleNotificationService-[A-Za-z0-9_-]+\.pem$/.test(url.pathname);
+  if (url.protocol !== 'https:' || url.hostname !== certHost || !isDefaultPort || !isSnsCertPath) return bad('CERT_HOST', '허용하지 않은 SNS 인증서 주소입니다');
+  return raw;
+};
+
+const assertFreshTimestamp = (raw: unknown, o: Pick<SnsVerifyOptions, 'nowMs' | 'maxAgeMs'>): void => {
+  const ts = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
+  if (!Number.isFinite(ts)) bad('MALFORMED', 'SNS Timestamp가 올바르지 않습니다');
+  if (o.nowMs - ts > (o.maxAgeMs ?? MAX_AGE_MS)) bad('STALE', 'SNS 메시지가 너무 오래되었습니다');
+  if (ts - o.nowMs > MAX_FUTURE_MS) bad('STALE', 'SNS 메시지 시각이 미래입니다');
+};
+
+const snsSignatureOf = (m: SnsShape): { value: string; algo: 'RSA-SHA1' | 'RSA-SHA256' } => {
+  if (typeof m.Signature !== 'string' || m.Signature === '') return bad('SIGNATURE', 'SNS 서명이 없습니다');
+  if (m.SignatureVersion === '1') return { value: m.Signature, algo: 'RSA-SHA1' };
+  if (m.SignatureVersion === '2') return { value: m.Signature, algo: 'RSA-SHA256' };
+  return bad('MALFORMED', 'SNS SignatureVersion이 올바르지 않습니다');
+};
+
+const isSignedBy = (cert: string, signature: { value: string; algo: string }, m: SnsShape, type: string): boolean => {
+  try {
+    return createVerify(signature.algo).update(canonical(m, type), 'utf8').verify(cert, signature.value, 'base64');
+  } catch {
+    return false;
+  }
+};
+
 /**
  * SNS Notification 서명을 인증서까지 기다려 확인한다. SubscriptionConfirmation은 서명 확인 뒤에도 자동 승인하지 않고
  * (SubscribeURL을 부르지 않는다), 평문 Message를 풀기 전에 SUBSCRIPTION_CONFIRMATION으로 거절하며 토픽·토큰을 오류에 싣는다.
  */
 export async function verifySnsNotification(rawBody: string, o: SnsVerifyOptions): Promise<{ topicArn: string; message: unknown }> {
   if (Buffer.byteLength(rawBody, 'utf8') > (o.maxBytes ?? SNS_WEBHOOK_MAX_BYTES)) return bad('TOO_LARGE', 'SNS 본문이 너무 큽니다');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawBody);
-  } catch {
-    return bad('MALFORMED', 'SNS 본문이 JSON이 아닙니다');
-  }
-  if (parsed === null || typeof parsed !== 'object') return bad('MALFORMED', 'SNS 본문이 객체가 아닙니다');
-  const m = parsed as SnsShape;
+  const m = snsShapeOf(rawBody);
   const type = typeof m.Type === 'string' ? m.Type : '';
   if (!type) return bad('MALFORMED', 'SNS Type이 없습니다');
   if (typeof m.TopicArn !== 'string' || m.TopicArn !== o.allowedTopicArn) return bad('TOPIC', '허용하지 않은 SNS 토픽입니다');
-  if (typeof m.SigningCertURL !== 'string') return bad('CERT_HOST', 'SNS 인증서 주소가 없습니다');
-  let certUrl: URL;
-  try {
-    certUrl = new URL(m.SigningCertURL);
-  } catch {
-    return bad('CERT_HOST', 'SNS 인증서 주소가 URL이 아닙니다');
-  }
-  if (
-    certUrl.protocol !== 'https:' ||
-    certUrl.hostname !== o.certHost ||
-    (certUrl.port !== '' && certUrl.port !== '443') ||
-    !/^\/SimpleNotificationService-[A-Za-z0-9_-]+\.pem$/.test(certUrl.pathname)
-  ) {
-    return bad('CERT_HOST', '허용하지 않은 SNS 인증서 주소입니다');
-  }
-  const ts = typeof m.Timestamp === 'string' ? Date.parse(m.Timestamp) : Number.NaN;
-  if (!Number.isFinite(ts)) return bad('MALFORMED', 'SNS Timestamp가 올바르지 않습니다');
-  if (o.nowMs - ts > (o.maxAgeMs ?? MAX_AGE_MS)) return bad('STALE', 'SNS 메시지가 너무 오래되었습니다');
-  if (ts - o.nowMs > MAX_FUTURE_MS) return bad('STALE', 'SNS 메시지 시각이 미래입니다');
-  if (typeof m.Signature !== 'string' || m.Signature === '') return bad('SIGNATURE', 'SNS 서명이 없습니다');
-  const version = m.SignatureVersion === '1' ? '1' : m.SignatureVersion === '2' ? '2' : undefined;
-  if (!version) return bad('MALFORMED', 'SNS SignatureVersion이 올바르지 않습니다');
-  const algo = version === '1' ? 'RSA-SHA1' : 'RSA-SHA256';
+  const certUrl = allowedCertUrlOf(m.SigningCertURL, o.certHost);
+  assertFreshTimestamp(m.Timestamp, o);
+  const signature = snsSignatureOf(m);
   let cert: string;
   try {
-    cert = await o.certResolver(m.SigningCertURL);
+    cert = await o.certResolver(certUrl);
   } catch {
     return bad('CERT_HOST', 'SNS 인증서를 읽지 못했습니다');
   }
-  let ok = false;
-  try {
-    ok = createVerify(algo).update(canonical(m, type), 'utf8').verify(cert, m.Signature, 'base64');
-  } catch {
-    ok = false;
-  }
-  if (!ok) return bad('SIGNATURE', 'SNS 서명이 맞지 않습니다');
+  if (!isSignedBy(cert, signature, m, type)) return bad('SIGNATURE', 'SNS 서명이 맞지 않습니다');
   // 구독 확인의 Message는 평문이다. JSON으로 풀기 전에 가르고, 운영자 확인에 쓸 토큰은 여기까지 검증된 것만 싣는다
   if (type === 'SubscriptionConfirmation') {
     const token = typeof m.Token === 'string' && m.Token !== '' ? m.Token : undefined;
     throw new ProviderWebhookError('SUBSCRIPTION_CONFIRMATION', 'SNS 구독 확인은 자동 승인하지 않습니다', token ? { topicArn: m.TopicArn, token } : undefined);
   }
   if (typeof m.Message !== 'string') return bad('MALFORMED', 'SNS Message가 없습니다');
-  let message: unknown;
-  try {
-    message = JSON.parse(m.Message);
-  } catch {
-    return bad('MALFORMED', 'SNS Message가 JSON이 아닙니다');
-  }
+  const message = parseJson(m.Message, 'SNS Message가 JSON이 아닙니다');
   if (type !== 'Notification') return bad('MALFORMED', '지원하지 않는 SNS 메시지 종류입니다');
   return { topicArn: m.TopicArn, message };
 }
 
-/** SES configuration set 이벤트. eventType이 정본이고 notificationType은 옛 알림 호환이다 */
+interface SesMessage {
+  eventType?: unknown;
+  notificationType?: unknown;
+  mail?: { messageId?: unknown; timestamp?: unknown };
+  bounce?: { bounceType?: unknown; timestamp?: unknown };
+  complaint?: { complaintFeedbackType?: unknown; timestamp?: unknown };
+  reject?: { reason?: unknown };
+  deliveryDelay?: { delayType?: unknown; timestamp?: unknown };
+  delivery?: { timestamp?: unknown };
+}
+
+/** eventType이 정본이고 notificationType은 옛 알림 호환이다 */
+const sesEventTypeOf = (m: SesMessage): string => {
+  if (typeof m.eventType === 'string') return m.eventType;
+  return typeof m.notificationType === 'string' ? m.notificationType : '';
+};
+const sesMessageIdOf = (m: SesMessage): string | null => (typeof m.mail?.messageId === 'string' ? m.mail.messageId : null);
+
+/** SES configuration set 이벤트 */
 export function sesEventOf(message: unknown): ProviderEvent | null {
   if (message === null || typeof message !== 'object') return null;
-  const m = message as { eventType?: unknown; notificationType?: unknown; mail?: { messageId?: unknown } };
-  const type = typeof m.eventType === 'string' ? m.eventType : typeof m.notificationType === 'string' ? m.notificationType : '';
+  const m = message as SesMessage;
+  const type = sesEventTypeOf(m);
   const kind = type === 'Bounce' ? 'BOUNCE' : type === 'Complaint' ? 'COMPLAINT' : type === 'Delivery' ? 'DELIVERY' : null;
   if (!kind) return null;
-  const id = m.mail && typeof m.mail.messageId === 'string' ? m.mail.messageId : null;
-  return { kind, providerMessageId: id };
+  return { kind, providerMessageId: sesMessageIdOf(m) };
 }
 
 /**
@@ -237,43 +267,39 @@ export interface ProviderResultEvent {
   actualChannel?: 'ALIMTALK' | 'SMS' | 'LMS';
 }
 
+/** 사건이 일어난 시각. 사건별 상세의 시각이 먼저고, 없으면 메일을 보낸 시각이다 */
+const sesOccurredAtOf = (m: SesMessage): Date | null => {
+  const times = [m.bounce, m.complaint, m.deliveryDelay, m.delivery, m.mail].map((detail) => detail?.timestamp);
+  return dateOf(times.find((t) => typeof t === 'string'));
+};
+
+const sesResultCodeOf = (type: string, m: SesMessage): string | null => {
+  switch (type) {
+    case 'Bounce':
+      return textOf(m.bounce?.bounceType);
+    case 'Complaint':
+      return textOf(m.complaint?.complaintFeedbackType);
+    case 'Reject':
+      return textOf(m.reject?.reason);
+    case 'DeliveryDelay':
+      return textOf(m.deliveryDelay?.delayType);
+    default:
+      return null;
+  }
+};
+
 /**
  * SES configuration set 이벤트(SNS Message 안의 JSON)를 결과 사건으로 바꾼다.
  * 사건 ID는 SNS MessageId다. 본문·받는 주소는 결과에 싣지 않는다.
  */
 export function sesProviderEventOf(message: unknown, snsMessageId: string, receivedAt: Date): ProviderResultEvent | null {
   if (message === null || typeof message !== 'object') return null;
-  const m = message as {
-    eventType?: unknown;
-    notificationType?: unknown;
-    mail?: { messageId?: unknown; timestamp?: unknown };
-    bounce?: { bounceType?: unknown; timestamp?: unknown };
-    complaint?: { complaintFeedbackType?: unknown; timestamp?: unknown };
-    reject?: { reason?: unknown };
-    deliveryDelay?: { delayType?: unknown; timestamp?: unknown };
-    delivery?: { timestamp?: unknown };
-  };
-  const type = typeof m.eventType === 'string' ? m.eventType : typeof m.notificationType === 'string' ? m.notificationType : '';
+  const m = message as SesMessage;
+  const type = sesEventTypeOf(m);
   const found = PROVIDER_EMAIL_EVENTS.find((e) => e.ses === type);
   if (!found) return null;
-  const providerMessageId = m.mail && typeof m.mail.messageId === 'string' ? m.mail.messageId : null;
-  const detailTime =
-    (m.bounce && typeof m.bounce.timestamp === 'string' ? m.bounce.timestamp : undefined) ??
-    (m.complaint && typeof m.complaint.timestamp === 'string' ? m.complaint.timestamp : undefined) ??
-    (m.deliveryDelay && typeof m.deliveryDelay.timestamp === 'string' ? m.deliveryDelay.timestamp : undefined) ??
-    (m.delivery && typeof m.delivery.timestamp === 'string' ? m.delivery.timestamp : undefined);
-  const mailTime = m.mail && typeof m.mail.timestamp === 'string' ? m.mail.timestamp : undefined;
-  const occurredAt = dateOf(detailTime ?? mailTime) ?? receivedAt;
-  const resultCode =
-    type === 'Bounce'
-      ? textOf(m.bounce?.bounceType)
-      : type === 'Complaint'
-        ? textOf(m.complaint?.complaintFeedbackType)
-        : type === 'Reject'
-          ? textOf(m.reject?.reason)
-          : type === 'DeliveryDelay'
-            ? textOf(m.deliveryDelay?.delayType)
-            : null;
+  const providerMessageId = sesMessageIdOf(m);
+  const occurredAt = sesOccurredAtOf(m) ?? receivedAt;
   const id = snsMessageId.trim() !== '' ? snsMessageId : `${providerMessageId ?? 'unknown'}:${type}:${occurredAt.getTime()}`;
   return {
     provider: 'ses',
@@ -282,7 +308,7 @@ export function sesProviderEventOf(message: unknown, snsMessageId: string, recei
     eventType: type,
     kind: found.kind,
     providerStatus: found.status,
-    resultCode,
+    resultCode: sesResultCodeOf(type, m),
     occurredAt,
   };
 }
