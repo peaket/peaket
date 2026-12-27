@@ -2,10 +2,10 @@
 import { useState } from 'react';
 import { validateDataRequestDraft, validateNoticeDraft, type ComplianceTab } from './compliance';
 import { dataRequestDraftOf, incidentDraftOf, noticeDraftOf, type RegisterChecks, type RegisterForm } from './register-draft';
-import { type ComplianceDesk, idem, ops } from './use-compliance-desk';
+import { type ComplianceDesk, ops } from './use-compliance-desk';
 
 export function useRegistration({ tab, desk }: { tab: ComplianceTab; desk: ComplianceDesk }) {
-  const { run, refuse } = desk;
+  const { run, refuse, sendOnce } = desk;
   const [isOpen, setOpen] = useState(false);
   const [form, setForm] = useState<RegisterForm>({});
   const [checks, setChecks] = useState<RegisterChecks>({});
@@ -16,7 +16,7 @@ export function useRegistration({ tab, desk }: { tab: ComplianceTab; desk: Compl
     if (issue) return refuse(issue);
     void run(async () => {
       const { createOpsComplianceDataRequest } = await ops();
-      await createOpsComplianceDataRequest(draft as never, { headers: idem() });
+      await sendOnce(['data-request', draft], (key) => createOpsComplianceDataRequest(draft as never, { headers: { 'Idempotency-Key': key } }));
       setOpen(false);
     }, '자료 요청을 접수했습니다. 아직 자료를 뽑지 않습니다.');
   };
@@ -27,7 +27,7 @@ export function useRegistration({ tab, desk }: { tab: ComplianceTab; desk: Compl
     if (issue) return refuse(issue);
     void run(async () => {
       const { createOpsComplianceNotice } = await ops();
-      await createOpsComplianceNotice(draft as never, { headers: idem() });
+      await sendOnce(['notice', draft], (key) => createOpsComplianceNotice(draft as never, { headers: { 'Idempotency-Key': key } }));
       setOpen(false);
     }, '통보를 등록했습니다. 법정 처리 기한 타이머가 시작됐습니다.');
   };
@@ -37,7 +37,7 @@ export function useRegistration({ tab, desk }: { tab: ComplianceTab; desk: Compl
     if (!draft.awareAt) return refuse('인지 시각을 골라 주세요');
     void run(async () => {
       const { createOpsComplianceIncident } = await ops();
-      await createOpsComplianceIncident(draft as never, { headers: idem() });
+      await sendOnce(['incident', draft], (key) => createOpsComplianceIncident(draft as never, { headers: { 'Idempotency-Key': key } }));
       setOpen(false);
     }, '보안 사고를 등록했습니다. 의무별 기한과 SEV1이 생겼습니다.');
   };

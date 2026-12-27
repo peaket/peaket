@@ -12,8 +12,11 @@ const iso = (v: string | undefined): string => {
   return Number.isFinite(t) ? new Date(t).toISOString() : '';
 };
 
+/** 기관 종류를 손대지 않았을 때의 값. 창이 보이는 값과 보내는 값이 같아야 한다 */
+export const requesterOf = (form: RegisterForm): string => form.requester ?? 'AGENCY';
+
 export const dataRequestDraftOf = (form: RegisterForm, checks: RegisterChecks) => ({
-  requester: form.requester ?? 'POLICE',
+  requester: requesterOf(form),
   agencyName: form.agencyName ?? '',
   kind: form.kind ?? 'CDR',
   receivedAt: iso(form.receivedAt),
@@ -33,7 +36,7 @@ export const dataRequestDraftOf = (form: RegisterForm, checks: RegisterChecks) =
 });
 
 export const noticeDraftOf = (form: RegisterForm) => ({
-  requester: form.requester ?? 'AGENCY',
+  requester: requesterOf(form),
   agencyName: form.agencyName ?? '',
   receivedAt: iso(form.receivedAt),
   deadline: form.deadline ?? 'H24',

@@ -5,6 +5,11 @@ import { evidenceFieldsOf, type EvidenceLoad } from '../../model/access-evidence
 import { actionAvailability, FINDING_ACTION_LABELS, FINDING_ACTIONS, FINDING_RULE_LABELS, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+interface FindingDraft {
+  reason: string;
+  action: string;
+}
+const EMPTY_DRAFT: FindingDraft = { reason: '', action: 'NONE' };
 const NO_EVIDENCE: Readonly<Record<string, EvidenceLoad>> = {};
 
 /** 펼친 근거 한 건(읽는 중·오류·값) */
@@ -78,8 +83,8 @@ export function AccessReviewPanel({
   onEvidence: (findingId: string) => void;
 }) {
   const a = actionAvailability({ role, tab: 'access-reviews', layout, view: 'FULL', detail: review, demo });
-  const [reason, setReason] = useState('');
-  const [action, setAction] = useState('NONE');
+  // 사유와 조치는 이상 건마다 따로 적는다
+  const [drafts, setDrafts] = useState<Record<string, FindingDraft>>({});
   const phone = layout === 'phone';
   // 서버 AccessReviewView는 state가 아니라 completedAt을 준다(openapi·compliance-views.ts).
   const completed = text(review.completedAt) !== '';
@@ -107,6 +112,8 @@ export function AccessReviewPanel({
         {findings.length === 0 ? <p className="t-sm muted">이번 달 이상 건이 없습니다.</p> : null}
         {findings.map((f) => {
           const id = text(f.findingId);
+          const draft = drafts[id] ?? EMPTY_DRAFT;
+          const edit = (change: Partial<FindingDraft>) => setDrafts((prev) => ({ ...prev, [id]: { ...draft, ...change } }));
           const self = myAccountId !== undefined && text(f.subjectAccountId) === myAccountId;
           const closed = text(f.closedAt) !== '';
           const row = actionAvailability({ role, tab: 'access-reviews', layout, view: 'FULL', detail: { ...f, self }, demo });
@@ -134,19 +141,19 @@ export function AccessReviewPanel({
               <div className="row wrap" style={{ gap: 8 }}>
                 <label className="field" style={{ flex: 1 }}>
                   <span className="label">확인한 사유(소명)</span>
-                  <input className="input" value={reason} maxLength={2000} disabled={!(canResolve || canSelf) || busy} onChange={(e) => setReason(e.target.value)} />
+                  <input className="input" value={draft.reason} maxLength={2000} disabled={!(canResolve || canSelf) || busy} onChange={(e) => edit({ reason: e.target.value })} />
                 </label>
                 <label className="field" style={{ minWidth: 160 }}>
                   <span className="label">사후조치</span>
-                  <select className="input" value={action} disabled={!(canResolve || canSelf) || busy} onChange={(e) => setAction(e.target.value)}>
+                  <select className="input" value={draft.action} disabled={!(canResolve || canSelf) || busy} onChange={(e) => edit({ action: e.target.value })}>
                     {FINDING_ACTIONS.map((k) => <option key={k} value={k}>{FINDING_ACTION_LABELS[k]}</option>)}
                   </select>
                 </label>
-                <button className="btn btn-outline" type="button" disabled={!canResolve || busy} aria-disabled={!canResolve} title={a.resolveFinding.reason} onClick={() => onResolve(id, { reason, action })}>
+                <button className="btn btn-outline" type="button" disabled={!canResolve || busy} aria-disabled={!canResolve} title={a.resolveFinding.reason} onClick={() => onResolve(id, draft)}>
                   이상 건 종결
                 </button>
                 {demo && self ? (
-                  <button className="btn btn-primary" type="button" disabled={!canSelf || busy} aria-disabled={!canSelf} title={a.selfResolve.reason} onClick={() => onResolve(id, { reason, action })}>
+                  <button className="btn btn-primary" type="button" disabled={!canSelf || busy} aria-disabled={!canSelf} title={a.selfResolve.reason} onClick={() => onResolve(id, draft)}>
                     자기 점검(시연)으로 종결
                   </button>
                 ) : null}

@@ -2,13 +2,13 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@peaket/api-client';
+import { useSendOnce } from '@/shared/api/send-once';
 import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { complianceProblemMessage } from './compliance';
 import { complianceDetailChanged, complianceListsChanged } from './compliance-queries';
 import { obj } from './raw-values';
 
 export const ops = () => import('@peaket/api-client/endpoints/ops');
-export const idem = () => ({ 'Idempotency-Key': crypto.randomUUID() });
 
 function writeProblemText(e: unknown, status: number): string {
   if (status === 0) return OUTCOME_UNKNOWN_TEXT;
@@ -23,6 +23,7 @@ function writeProblemText(e: unknown, status: number): string {
 export function useComplianceDesk({ canWrite, onReload }: { canWrite: boolean; onReload(): void }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const sendOnce = useSendOnce();
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
   const loadList = () => complianceListsChanged(client);
@@ -59,6 +60,7 @@ export function useComplianceDesk({ canWrite, onReload }: { canWrite: boolean; o
     refuse: (why: string) => setNotice({ tone: 'bad', text: why }),
     loadList,
     run,
+    sendOnce,
   };
 }
 

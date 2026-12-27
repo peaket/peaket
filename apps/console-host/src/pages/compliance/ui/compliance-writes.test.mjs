@@ -1,7 +1,7 @@
 // SCR-032 법정 조치의 쓰기(F-03-7, control-tower §9, ASVS 3.3.4). 진짜 연결 화면에서 누르고 서버 대역이 받은 요청을 본다: 몇 번, 어떤 키와 토큰으로 나가는지, 실패한 뒤 무엇이 남는지.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { held, offline, ok, openConsolePage, serverOf, status } from '../../../shared/lib/test-render.mjs';
+import { held, offline, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 
 const BASE = '/v1/ops/compliance';
 const REAUTH = 'POST /v1/ops/auth/reauthentications';
@@ -190,4 +190,35 @@ test('F-03-7 T30-8 이상 건을 종결하면 펼친 근거를 접어, 근거를
   await s.until(() => s.text().includes('이상 건을 종결했습니다'), '성공');
   assert.equal(s.buttons('근거 보기').length, 1);
   assert.equal(s.server.count('GET', evidence), 1);
+});
+
+test('F-03-7 자료 요청 등록은 화면에 보이는 기관 종류를 그대로 보낸다. 손대지 않은 칸이 다른 기관으로 나가지 않는다', async (t) => {
+  const { dataRequestDraftOf, noticeDraftOf } = await import('../model/register-draft.ts');
+  const s = await openCompliance(t, { role: 'operator' });
+  await s.click(s.button(/등록/));
+  await s.change(field(s, '등록 종류'), 'data');
+  const shown = field(s, '기관 종류').value;
+  assert.equal(dataRequestDraftOf({}, {}).requester, shown);
+  assert.equal(noticeDraftOf({}).requester, shown);
+});
+
+test('F-03-7 보안 사고 종결의 답을 듣지 못해 다시 누르면 같은 멱등 키를 쓴다', async (t) => {
+  const CLOSE = `POST ${BASE}/incidents/i-1/closure`;
+  const s = await openCompliance(t, { tab: 'incidents', routes: { [`GET ${BASE}/incidents/i-1`]: ok({ ...incident, decidedAt: '2026-12-01T00:00:00.000Z', duties: [{ duty: 'KISA', doneAt: '2026-12-02T00:00:00.000Z' }] }), [CLOSE]: offline } });
+  await choose(s, /^INTRUSION/);
+  await s.click(s.button('보안 사고 종결하기'));
+  await s.until(() => s.alerts().includes(UNKNOWN), '모름');
+  const attempts = sent(s, CLOSE).length;
+  await s.click(s.button('보안 사고 종결하기'));
+  await s.until(() => sent(s, CLOSE).length > attempts, '다시 보냄');
+  assert.equal(keysOf(s, CLOSE).size, 1);
+});
+
+test('FR-064 이상 건마다 따로 적은 사유가 다른 건의 칸에 나타나지 않는다', async (t) => {
+  const two = { ...review, items: [review.items[0], { ...review.items[0], findingId: 'f-2', subjectAccountId: 'admin-8' }] };
+  const s = await openCompliance(t, { tab: 'access-reviews', routes: { [`GET ${BASE}/access-reviews`]: page([two]) } });
+  await choose(s, /2026-11/);
+  const reasons = () => s.all((n) => n.tag === 'label' && textOf(n).startsWith('확인한 사유')).map((n) => n.querySelector('input'));
+  await s.change(reasons()[0], '첫 건의 소명');
+  assert.deepEqual(reasons().map((n) => n.value), ['첫 건의 소명', '']);
 });
