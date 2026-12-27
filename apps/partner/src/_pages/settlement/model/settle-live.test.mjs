@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { disputeProblemMessage, settleStatementsView } from './settle-live.ts';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 // d5 §6.10 'KYC 예고' 행의 info 배너 글(정본 원문)
 const KYC_BANNER =
@@ -116,7 +117,7 @@ const liveDir = new URL('../ui/live/', import.meta.url);
 const liveFiles = existsSync(liveDir) ? readdirSync(liveDir).filter((f) => /Settle/.test(f) && /\.tsx?$/.test(f)) : [];
 const live = liveFiles.map((f) => readFileSync(new URL(f, liveDir), 'utf8')).join('\n');
 const tab = read('../ui/SettleTab.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 
 test('J-T42 ② 정산서 탭 실제 판이 회차 정산서 읽기와 이의 제기(Idempotency-Key) 계약 함수만 부른다', () => {
   assert.ok(liveFiles.length > 0, 'settlement/ui/live/ 아래 정산서 탭 실제 판(Settle*.tsx)이 없다');

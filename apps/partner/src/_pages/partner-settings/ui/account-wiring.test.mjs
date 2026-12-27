@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 // 큰 파일이라 나눌 수 있게, 내 계정의 실제 판은 ui/live/ 아래에서 다른 설정 화면(정산 계좌·판매자·프로필·팀)의 것을 뺀 모두로 본다(FEAT-partner-account-security-2026-12-23 I-06)
@@ -13,7 +14,7 @@ const live = readdirSync(liveDir)
   .map((f) => readFileSync(new URL(f, liveDir), 'utf8'))
   .join('\n');
 const page = read('./AccountPage.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 const queries = read('../../../shared/api/queries/account.ts');
 
 const needLive = () => assert.ok(live.length > 0, 'partner-settings/ui/live/AccountSecurityLive.tsx가 없다');

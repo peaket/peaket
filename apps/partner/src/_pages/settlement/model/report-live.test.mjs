@@ -6,13 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fraudReportErrorKind, kstDateTimeText, reportWonText, summaryReportErrorKind, summaryView } from './report-live.ts';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const live = ['SummaryLive', 'SummaryReport'].map((f) => read(`../ui/live/${f}.tsx`)).join('\n');
 const fraudLive = read('../ui/live/FraudLive.tsx');
 const fraudView = read('../ui/fraud-report-view.tsx');
 const fraudTab = read('../ui/FraudTab.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 
 const report = {
   eventId: 'perf-lumen-1025',

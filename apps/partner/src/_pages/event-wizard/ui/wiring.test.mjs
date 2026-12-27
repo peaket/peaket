@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 5단계 실제 화면을 이루는 원본 모두: 화면, 그 부품들, 입력과 전송의 훅 */
@@ -11,7 +12,7 @@ const page = ['./LiveSaleReview.tsx', ...PARTS, '../model/use-sale-review-form.t
 const readQuery = read('../model/sale-review-query.ts');
 const model = read('../model/sale-review-live.ts');
 const wizard = read('./EventWizardPage.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 
 test('S-T41 ⑫ 화면은 실제 판매 승인 현황·요청·변경 취소 API를 부르고 성공 뒤 다시 읽는다', () => {
   for (const name of ['getPartnerProductionSaleReview', 'createPartnerProductionSaleReview', 'deletePartnerProductionSaleReview']) {

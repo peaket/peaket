@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 // 실제 화면을 이루는 파일 모두. 미리보기만 쓰는 둘과, 그리지 않는 값을 주석으로 적은 값 해석(model/live.ts, live.test.mjs가 본다)은 뺀다
@@ -13,7 +14,7 @@ const live = ['./', '../model/']
   .flatMap((dir) => readdirSync(new URL(dir, import.meta.url)).filter((f) => /\.tsx?$/.test(f) && !NOT_LIVE_SCREEN.includes(f)).map((f) => read(dir + f)))
   .join('\n');
 const page = read('./CancellationRequestPage.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 const partner = read('../../../../../../packages/api-client/src/gen/endpoints/partner/partner.ts');
 
 const count = (src, re) => (src.match(re) ?? []).length;

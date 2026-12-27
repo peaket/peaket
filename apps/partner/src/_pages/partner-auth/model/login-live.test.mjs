@@ -6,6 +6,7 @@ import { register } from 'node:module';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
 
@@ -215,12 +216,16 @@ test('배선: LoginLive는 실제 생성 클라이언트를 쓰고, 연타를 �
   assert.match(live, /복구 코드로 로그인/);
   assert.match(live, /loginCodeValid\(/);
   assert.match(live, /s2-recovery/);
-  const api = readFileSync(new URL('../../../shared/api/partner-live.ts', import.meta.url), 'utf8');
+  const api = PARTNER_API_SOURCE;
   assert.match(api, /export async function createPartnerLoginSession/);
   assert.match(api, /OPERATIONS\.createPartnerAuthSession/);
   assert.match(api, /body, signal/);
   // 토큰·비밀번호·코드를 주소에 싣지 않는다(본문만)
-  assert.doesNotMatch(api.slice(api.indexOf('export async function createPartnerLoginSession'), api.indexOf('/* ---------- SCR-020 내 계정 보안')), /query:|params:/);
+  for (const name of ['login', 'invitation']) {
+    const src = readFileSync(new URL(`../../../shared/api/partner/${name}.ts`, import.meta.url), 'utf8');
+    assert.match(src, /timeoutMs/);
+    assert.doesNotMatch(src, /query:|params:/, name);
+  }
 });
 
 test('계약 대조: 화면이 읽는 오류 이름이 openapi에 있다(없는 이름을 지어내지 않는다)', () => {

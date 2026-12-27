@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { asBlob, newIdempotencyKey } from './partner-live.ts';
+import { PARTNER_API_SOURCE } from '../lib/test-partner-api-source.mjs';
 
-const src = readFileSync(new URL('./partner-live.ts', import.meta.url), 'utf8');
+const src = PARTNER_API_SOURCE;
 
 test('J-T26 CSV text 응답을 파일 Blob으로 바꾼다', async () => {
   const blob = asBlob('예매번호,이름\n1,김*민', new Headers({ 'content-type': 'text/csv; charset=utf-8' }));

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
 const load = async () => ({ ...(await import('./gate-view.ts')), ...(await import('./ops-flags.ts')), ...(await import('./ops-rounds.ts')) });
@@ -283,7 +284,7 @@ test('SCR-037 실제 경로 선택은 소문자 UUID+?state= 없음일 때만이
 });
 
 test('SCR-037 실제 경로는 계약 operationId와 eventId·cursor를 그대로 넘긴다', () => {
-  const src = readFileSync(new URL('../../../shared/api/partner-live.ts', import.meta.url), 'utf8');
+  const src = PARTNER_API_SOURCE;
   assert.match(src, /export async function getPartnerEventGateStatus\(eventId: string, signal\?: AbortSignal\)/);
   assert.match(src, /OPERATIONS\.getPartnerEventGateStatus[\s\S]{0,120}params: \{ eventId \}[\s\S]{0,40}signal/);
   assert.match(src, /export async function listPartnerEventFlags\(/);

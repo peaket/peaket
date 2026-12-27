@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 register('../../../shared/lib/render.test.resolve.mjs', import.meta.url);
 const { createElement } = await import('react');
@@ -15,7 +16,7 @@ const page = read('./EventWizardPage.tsx');
 /** 실제 화면을 이루는 원본: 읽기와 여닫기, 작업대와 그 조각, 입력과 저장의 훅. 폼(EditProductionForm)은 따로 본다 */
 const live = ['./LiveEditProduction.tsx', './live/EditWorkspace.tsx', './live/EditHeader.tsx', './live/EditSaveNotice.tsx', './live/UnreadProduction.tsx', '../model/use-edit-form.ts'].map(read).join('\n');
 const form = read('./live/EditProductionForm.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 
 test('SCR-021 수정 ⑤ 실제 UUID·?state= 없음이면 서버 GET으로 그리고, 목업·미리보기는 지금 보드를 남긴다', () => {
   assert.match(page, /editModeOf\(eventId, readParam\(searchParams, 'state'\)\) === 'live'/);

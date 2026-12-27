@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { checkAttendeeExportReason, downloadName, exportCount, exportResult, reauthErrorView } from './roster-live.ts';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 /** 내려받기의 입력과 전송은 화면 훅에 있다 */
 const exporting = readFileSync(new URL('./use-roster-export.ts', import.meta.url), 'utf8');
@@ -22,7 +23,7 @@ test('J-T26 ① 다운로드 사유는 비어 있거나 500자를 넘으면 막�
 
 test('J-T26 ② 내려받기는 Blob 스트림을 받고 60초 안에 끝내며 재인증 토큰을 머리에 싣는다', async () => {
   const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../../../shared/api/partner-live.ts', import.meta.url), 'utf8');
+  const src = PARTNER_API_SOURCE;
   assert.match(src, /send<Blob \| string>\(OPERATIONS\.createPartnerEventAttendeeExport/);
   assert.match(src, /asBlob\(r\.data, r\.headers\)/);
   assert.match(src, /'X-Reauth-Token': token/);
