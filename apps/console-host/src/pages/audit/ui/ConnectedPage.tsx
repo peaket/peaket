@@ -119,10 +119,6 @@ export function ConnectedPage() {
               isUnreadable={detailRead.isLoadingError}
               bundleTarget={bundleTarget}
               exportable={exportAvailability({ role, layout })}
-              onStartExport={() => {
-                bundle.clearError();
-                bundle.open();
-              }}
               onOpenExport={bundle.open}
             />
             {layout !== 'phone' ? (
@@ -143,6 +139,7 @@ export function ConnectedPage() {
       )}
 
       <ExportBundleDialog
+        key={bundle.sentCount}
         open={bundle.isOpen}
         role={role}
         layout={layout}

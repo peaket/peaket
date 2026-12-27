@@ -1,5 +1,4 @@
 // SCR-031 감사 화면의 읽기: 명령 원장과, 체크포인트 목록·최근 것들의 검증.
-import { useEffect, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { opsApiAvailable } from '@/shared/api';
 import { checkpointVerificationQuery, checkpointsQuery } from '@/shared/api/audit-checkpoints-query';
@@ -28,9 +27,8 @@ export function useAuditRead(eventId: string | null) {
   // 검증을 읽지 못하면 배지를 '대기'로 둔다(0으로 그리지 않는다)
   const verifiedById = Object.fromEntries(verifiedIds.map((id, i) => [id, verifications[i]?.data]));
 
-  /** 기록을 새로 받은 시각. '최근 24시간'과 앵커 지연을 이것으로 센다 */
-  const [readAtMs, setReadAtMs] = useState(() => Date.now());
-  useEffect(() => setReadAtMs(Date.now()), [rows]);
+  /** 마지막으로 받은 시각. '최근 24시간'과 앵커 지연을 이것으로 센다. 받은 내용이 앞과 같아도 바뀐다 */
+  const readAtMs = Math.max(commandsRead.dataUpdatedAt, checkpointsRead.dataUpdatedAt) || Date.now();
 
   const reads = [commandsRead, checkpointsRead];
   const failure = commandsRead.error ?? checkpointsRead.error;

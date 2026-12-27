@@ -99,6 +99,7 @@ export function ConnectedPage() {
               isLoaded={devices.data !== undefined}
               onRetry={() => void devices.refetch()}
               devices={filtered}
+              isFiltered={items.length > 0}
               selectedId={shownId}
               partnerName={partnerName}
               onSelect={(deviceId) => {
@@ -131,7 +132,7 @@ export function ConnectedPage() {
           setSelectedId(code.deviceId);
         }}
       />
-      <RevokeDeviceDialog open={isRevokeOpen} device={selected} desk={desk} onClose={() => setRevokeOpen(false)} onRevoked={enrollment.clear} />
+      <RevokeDeviceDialog key={selected?.deviceId} open={isRevokeOpen} device={selected} desk={desk} onClose={() => setRevokeOpen(false)} onRevoked={enrollment.clear} />
 
       <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[101] flex justify-center px-4" role="status" aria-live="polite">
         {desk.toast ? <div className="toast"><i className="ic ic-info" aria-hidden="true" /><span>{desk.toast}</span></div> : null}

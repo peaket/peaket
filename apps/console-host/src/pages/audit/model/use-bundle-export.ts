@@ -19,7 +19,14 @@ export function useBundleExport(target: BundleTarget | null) {
   const [isOpen, setOpen] = useState(false);
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 내보낸 횟수. 다음 창은 앞 사유를 비우고 연다 */
+  const [sentCount, setSentCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const open = () => {
+    setError(null);
+    setOpen(true);
+  };
 
   const send = async (reason: string) => {
     if (!target?.checkpointId) {
@@ -34,6 +41,7 @@ export function useBundleExport(target: BundleTarget | null) {
       const r = await createOpsAuditVerificationBundle(checkpointId, { reason, seq });
       downloadJson(`peaket-audit-bundle-${checkpointId}.json`, r.data);
       setOpen(false);
+      setSentCount((n) => n + 1);
       setNotice('검증 묶음을 내보냈습니다. 내보낸 사실은 감사 기록에 남습니다.');
     } catch (e) {
       setError(exportErrorOf(e));
@@ -42,5 +50,5 @@ export function useBundleExport(target: BundleTarget | null) {
     }
   };
 
-  return { isOpen, isBusy, error, notice, open: () => setOpen(true), close: () => setOpen(false), clearError: () => setError(null), send };
+  return { isOpen, isBusy, error, notice, sentCount, open, close: () => setOpen(false), send };
 }

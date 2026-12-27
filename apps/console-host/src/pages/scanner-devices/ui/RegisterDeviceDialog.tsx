@@ -34,7 +34,7 @@ export function RegisterDeviceDialog({ open, promoters, desk, onClose, onCode }:
     await reloadDevices();
   };
   return (
-    <Overlay onClose={onClose}>
+    <Overlay onClose={busy ? () => undefined : onClose}>
       <form
         className="card col"
         role="dialog"
@@ -55,7 +55,7 @@ export function RegisterDeviceDialog({ open, promoters, desk, onClose, onCode }:
           </select>
         </label>
         <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-          <button className="btn btn-ghost" type="button" onClick={onClose}>닫기</button>
+          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={busy}>닫기</button>
           <button className="btn btn-primary" type="submit" disabled={busy || !isFilled}>{busy ? '등록 중…' : '등록'}</button>
         </div>
       </form>

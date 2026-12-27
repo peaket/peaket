@@ -1,4 +1,4 @@
-// SCR-053 기기 즉시 폐기 대화상자: 사유 입력과 전송(FR-065, RB-22). 닫아도 쓴 사유가 남게, 부르는 쪽은 늘 그려 두고 open으로 연다.
+// SCR-053 기기 즉시 폐기 대화상자: 사유 입력과 전송(FR-065, RB-22). 닫아도 쓴 사유가 남게 늘 그려 두고 open으로 열되, 사유는 그 기기의 것이라 부르는 쪽이 key={기기 ID}로 기기마다 새로 연다.
 import { useState } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
 import type { DeviceRow } from '../model/devices';
@@ -28,7 +28,7 @@ export function RevokeDeviceDialog({ open, device, desk, onClose, onRevoked }: R
     await reloadDevices();
   };
   return (
-    <Overlay onClose={onClose}>
+    <Overlay onClose={busy ? () => undefined : onClose}>
       <form
         className="card col"
         role="alertdialog"
@@ -44,7 +44,7 @@ export function RevokeDeviceDialog({ open, device, desk, onClose, onRevoked }: R
         <p className="t-sm">폐기하면 이 기기의 다음 요청부터 막히고 로그인한 스태프 세션이 끝납니다. 되돌리려면 다시 등록해야 합니다.</p>
         <label className="col" style={{ gap: 4 }}><span className="t-sm fw-b">사유 (필수)</span><textarea className="input" autoFocus value={reason} onChange={(e) => setReason(e.currentTarget.value)} required maxLength={500} rows={3} /></label>
         <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-          <button className="btn btn-ghost" type="button" onClick={onClose}>그대로 두기</button>
+          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={busy}>그대로 두기</button>
           <button className="btn btn-danger" type="submit" disabled={busy || !hasReason}>{busy ? '폐기 중…' : '폐기합니다'}</button>
         </div>
       </form>

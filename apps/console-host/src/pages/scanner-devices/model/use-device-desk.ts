@@ -1,6 +1,7 @@
 // SCR-053 기기 쓰기(등록·등록 코드·폐기)의 공통 자리: 한 번에 하나만 보내고, 결과를 화면 아래 안내 한 줄로 알린다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
 import { scannerDevicesChanged } from './devices-query';
 
 const TOAST_MS = 5_000;
@@ -30,8 +31,11 @@ export function useDeviceDesk() {
       setBusy(true);
       try {
         await write();
-      } catch {
-        notify(failureText);
+      } catch (e) {
+        // 등록에는 멱등 키가 없다. 만들어졌을 수도 있는데 '하지 못했다'고 하면 같은 기기를 또 등록한다
+        const isUnheard = isOutcomeUnknown(e);
+        notify(isUnheard ? OUTCOME_UNKNOWN_TEXT : failureText);
+        if (isUnheard) await scannerDevicesChanged(client);
       } finally {
         setBusy(false);
       }

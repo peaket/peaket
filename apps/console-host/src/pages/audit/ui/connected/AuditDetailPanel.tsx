@@ -9,8 +9,6 @@ export interface AuditDetailPanelProps {
   isUnreadable: boolean;
   bundleTarget: BundleTarget | null;
   exportable: ExportAvailability;
-  /** 앞 시도의 오류 글을 지우고 연다 */
-  onStartExport(): void;
   onOpenExport(): void;
 }
 
@@ -41,14 +39,14 @@ function DetailBody({ detail, selectedId }: { detail: AuditDetail; selectedId: s
   );
 }
 
-export function AuditDetailPanel({ selectedId, canDetail, detail, isUnreadable, bundleTarget, exportable, onStartExport, onOpenExport }: AuditDetailPanelProps) {
+export function AuditDetailPanel({ selectedId, canDetail, detail, isUnreadable, bundleTarget, exportable, onOpenExport }: AuditDetailPanelProps) {
   const isExportBlocked = !exportable.bundle || bundleTarget === null;
   return (
     <section className="widget" aria-labelledby="audit-detail-h">
       <div className="widget-head">
         <h2 className="t-sm fw-b" id="audit-detail-h">기록 상세</h2>
         {exportable.bundle ? (
-          <button className="btn btn-outline btn-sm" type="button" onClick={onStartExport} aria-disabled={bundleTarget === null}>
+          <button className="btn btn-outline btn-sm" type="button" onClick={onOpenExport} aria-disabled={bundleTarget === null}>
             검증 묶음
           </button>
         ) : null}

@@ -162,3 +162,42 @@ test('SCR053_ 파트너 목록만 못 읽어도 기기는 보이고, 기기 목�
   await s.click(s.button('다시 불러오기'));
   await s.until(() => detail(s).includes('파트너 p-1'), '다시 읽기');
 });
+
+test('SCR053_ 한 기기의 폐기 창에 쓴 사유가 다른 기기의 폐기 창에 남지 않는다', async (t) => {
+  const s = await openDevices(t, deviceServer());
+  await s.click(s.button('즉시 폐기'));
+  await s.change(input(byRole(s, 'alertdialog'), 'textarea'), 'A 분실');
+  await s.key('Escape');
+  await s.click(s.button('기기 B'));
+  await s.click(s.button('즉시 폐기'));
+  assert.equal(input(byRole(s, 'alertdialog'), 'textarea').value, '');
+});
+
+test('SCR053_ 등록의 답을 기다리는 동안 창을 닫지 못해, 늦은 답이 새로 쓰던 등록을 지우지 않는다', async (t) => {
+  const answer = held(done(201, device('C')));
+  const s = await openDevices(t, deviceServer({ [`POST ${DEVICES}`]: answer }));
+  await s.click(s.button('기기 등록하기'));
+  await fillRegister(s, '남문-01', 'p-1');
+  await s.click(inside(byRole(s, 'dialog'), '등록'));
+  await s.key('Escape');
+  assert.ok(byRole(s, 'dialog'));
+  assert.ok(isOff(inside(byRole(s, 'dialog'), '닫기')));
+  answer.release();
+  await s.until(() => !byRole(s, 'dialog'), '등록');
+});
+
+test('SCR053_ 등록의 답을 듣지 못하면 하지 못했다고 적지 않고 목록을 다시 읽는다', async (t) => {
+  const s = await openDevices(t, deviceServer({ [`POST ${DEVICES}`]: status(502) }));
+  await s.click(s.button('기기 등록하기'));
+  await fillRegister(s, '남문-01', 'p-1');
+  await s.click(inside(byRole(s, 'dialog'), '등록'));
+  await s.until(() => s.server.count('GET', DEVICES) === 2, '다시 읽기');
+  assert.match(toast(s), /처리되었는지 알 수 없습니다/);
+});
+
+test('SCR053_ 거르기에 맞는 기기가 없으면 등록된 기기가 없다고 적지 않는다', async (t) => {
+  const s = await openDevices(t, deviceServer());
+  await s.change(s.all((n) => n.id === 'f-st')[0], 'RETIRED');
+  assert.ok(s.text().includes('조건에 맞는 기기가 없습니다'));
+  assert.ok(!s.text().includes('등록된 기기가 없습니다'));
+});

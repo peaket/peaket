@@ -3,12 +3,22 @@ import { formatKstDate, formatKstDateTime, lastSeenSummary, statusLabel, statusT
 
 export interface DeviceTableProps {
   devices: readonly DeviceRow[];
+  /** 등록된 기기는 있고 거르기로 줄인 목록인가 */
+  isFiltered: boolean;
   selectedId: string | null;
   partnerName(promoterId: string): string;
   onSelect(deviceId: string): void;
 }
 
-export function DeviceTable({ devices, selectedId, partnerName, onSelect }: DeviceTableProps) {
+export function DeviceTable({ devices, isFiltered, selectedId, partnerName, onSelect }: DeviceTableProps) {
+  if (devices.length === 0 && isFiltered) {
+    return (
+      <div className="state" style={{ padding: 24 }}>
+        <p className="t-lg">조건에 맞는 기기가 없습니다</p>
+        <p className="t-sm muted">파트너나 상태를 바꿔 다시 찾아보세요.</p>
+      </div>
+    );
+  }
   if (devices.length === 0) {
     return (
       <div className="state" style={{ padding: 24 }}>

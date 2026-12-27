@@ -159,3 +159,27 @@ test('F-03-7 T20-7 휴대폰 배치에는 리플레이가 없고 검증 묶음�
   assert.ok(isOff(s.button('검증 묶음 내보내기')));
   assert.match(s.button('검증 묶음 내보내기').getAttribute('title'), /태블릿이나 데스크톱/);
 });
+
+test('F-03-7 T20-8 내용이 같은 새로 고침도 받은 시각을 바꿔, 늦어진 공개 앵커를 검증됨으로 두지 않는다', async (t) => {
+  const s = await openAudit(t, auditServer());
+  t.mock.timers.setTime(NOW + 7 * HOUR);
+  await s.click(s.button('새로 고침'));
+  await s.until(() => s.text().includes('6시간 넘게'), '앵커 지연');
+});
+
+test('C-T39 T20-9 어느 단추로 다시 열어도 앞 시도의 오류가 없고, 내보낸 뒤의 창은 앞 사유를 비운다', async (t) => {
+  const s = await openAudit(t, auditServer('commander', { [`POST ${BUNDLE}`]: status(409) }));
+  await s.click(s.button('검증 묶음'));
+  await s.change(reasonOf(s), '분쟁 자료');
+  await s.click(inDialog(s, '검증 묶음 내보내기'));
+  await s.until(() => s.alerts() !== '', '오류');
+  await s.key('Escape');
+  await s.click(s.button('검증 묶음 내보내기'));
+  assert.equal(s.alerts(), '');
+  assert.equal(reasonOf(s).value, '분쟁 자료', '보내지 못한 사유는 남는다');
+  s.server.routes[`POST ${BUNDLE}`] = done(201, {});
+  await s.click(inDialog(s, '검증 묶음 내보내기'));
+  await s.until(() => !dialog(s), '내보냄');
+  await s.click(s.button('검증 묶음'));
+  assert.equal(reasonOf(s).value, '');
+});
