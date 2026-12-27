@@ -589,6 +589,19 @@ async function restoreMissingCoreSeedTables() {
   if (restored.length > 0) console.log(`스냅샷의 빈 시드 표를 복원했다: ${restored.join(', ')}`);
 }
 
+/**
+ * 좌석맵 템플릿을 다시 넣는다. 마이그레이션도 넣지만(ADR-0611), 새 DB에서는 그 뒤의 스냅샷 복원이 venue를 비워 템플릿이 사라진다.
+ * 여러 번 넣어도 결과가 같다. 템플릿이 없으면 [템플릿으로 시작]한 좌석맵 저장이 422다.
+ */
+function reseedSeatmapTemplates(url) {
+  execFileSync(process.execPath, ['dist/seed/seatmap-templates.cli.js'], {
+    cwd: join(ROOT, 'services', 'core-svc'),
+    env: { ...process.env, PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_DATABASE_URL: url },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
 function restoreValkeySnapshot() {
   const size = Number(docker(['exec', C.valkey, 'valkey-cli', 'DBSIZE']).trim());
   if (size > 0) return;
@@ -1274,6 +1287,7 @@ async function up(argv) {
   await ensureOpsRoles(pw, secretsMod.demoOpsRolesSql);
   await restoreDumpsIfEmpty();
   await restoreMissingCoreSeedTables();
+  reseedSeatmapTemplates(pgUrl('postgres', 'peaket_demo_core', pw));
   restoreValkeySnapshot();
   const redis = await connectValkey();
   const stale = await resetQueueRuntimeState(redis);

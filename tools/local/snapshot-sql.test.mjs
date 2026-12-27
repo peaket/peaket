@@ -1,6 +1,7 @@
 // 호스트 개발 스택의 스냅샷 복원 SQL 손질(snapshot-sql.mjs). 스냅샷을 뜬 날과 복원하는 날이 달라도 붓기가 멈추지 않는지 본다(2026-12-21).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { copyTables, dailyPartitions, kstDayStartMs, partitionSql, prepareSnapshotSql, uuidV7Floor } from './snapshot-sql.mjs';
 
 const DUMP = [
@@ -58,4 +59,18 @@ test('dev-stack 스냅샷 ⑤ 한 번 손질한 덤프를 다시 손질해도 �
   const once = prepareSnapshotSql(DUMP);
   assert.equal(copyTables(once).length, 2);
   assert.equal(dailyPartitions(copyTables(once)).length, 1);
+});
+
+// dev-stack.mjs는 가져오면 바로 돌아 부를 수 없다. 차례는 글로 본다
+test('dev-stack 스냅샷 ⑥ 좌석맵 템플릿은 스냅샷 복원 뒤에 다시 넣는다: 복원이 venue를 비워, 먼저 넣은 템플릿은 사라진다(ADR-0611)', () => {
+  const stack = readFileSync(new URL('./dev-stack.mjs', import.meta.url), 'utf8');
+  const up = stack.slice(stack.indexOf('async function up('));
+  const at = (call) => {
+    const i = up.indexOf(call);
+    assert.ok(i > 0, `up에 ${call} 호출이 없다`);
+    return i;
+  };
+  assert.ok(at("runMigration('core-svc'") < at('await restoreDumpsIfEmpty()'));
+  assert.ok(at('await restoreDumpsIfEmpty()') < at('await restoreMissingCoreSeedTables()'));
+  assert.ok(at('await restoreMissingCoreSeedTables()') < at('reseedSeatmapTemplates('));
 });
