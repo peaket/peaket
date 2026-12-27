@@ -1,17 +1,7 @@
-// 좌석맵 템플릿 넣기 CLI: PEAKET_DATABASE_URL·PEAKET_SEATMAP_TEMPLATE_DIR(선택)을 읽어 DB의 TEMPLATE 행을 덮는다.
-// 실행: node dist/seed/seatmap-templates.cli.js (배포 때 한 번, ADR-0066)
-import { createDatabase } from '@peaket/platform';
-import { fileURLToPath } from 'node:url';
-import { StaticTemplateCatalog } from '../modules/catalog/adapters/static-template-catalog.js';
-import { seedSeatmapTemplates } from './seatmap-templates.js';
+// 좌석맵 템플릿만 다시 넣는 CLI: PEAKET_DATABASE_URL·PEAKET_SEATMAP_TEMPLATE_DIR(선택)을 읽어 DB의 TEMPLATE 행을 덮는다.
+// 배포 때는 scripts/migrate.mjs가 같은 일을 한다(ADR-0611). 손으로 다시 넣을 때만 쓴다: node dist/seed/seatmap-templates.cli.js
+import { seedSeatmapTemplatesFromFiles } from './seatmap-templates.js';
 
 const url = process.env.PEAKET_DATABASE_URL;
 if (!url) throw new Error('PEAKET_DATABASE_URL이 없다');
-const dir = process.env.PEAKET_SEATMAP_TEMPLATE_DIR ?? fileURLToPath(new URL('../../seed/seatmap-templates/', import.meta.url));
-const db = createDatabase({ url, applicationName: 'core-svc-seed-templates' });
-try {
-  const n = await seedSeatmapTemplates(db, StaticTemplateCatalog.load(dir));
-  console.log(`좌석맵 템플릿 ${n}종을 넣었다`);
-} finally {
-  await db.close();
-}
+console.log(`좌석맵 템플릿 ${await seedSeatmapTemplatesFromFiles(url)}종을 넣었다`);

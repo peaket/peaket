@@ -1,7 +1,8 @@
-// 좌석맵 템플릿 10종을 DB의 TEMPLATE 행으로 넣는다(배포 때 한 번, ADR-0066).
+// 좌석맵 템플릿을 DB의 TEMPLATE 행으로 넣는다(배포 때 scripts/migrate.mjs가 부른다, ADR-0066·0611).
 // 정적 JSON 파일이 정본이고 DB 행은 templateOk·templateDraft가 읽는 사본이다. 여러 번 돌려도 같은 값으로 덮는다.
+import { fileURLToPath } from 'node:url';
+import { createDatabase, type Database } from '@peaket/platform';
 import { and, eq } from 'drizzle-orm';
-import type { Database } from '@peaket/platform';
 import { section, venue } from '../modules/catalog/adapters/db/schema.js';
 import { StaticTemplateCatalog } from '../modules/catalog/adapters/static-template-catalog.js';
 
@@ -53,4 +54,16 @@ export async function seedSeatmapTemplates(db: Database, catalog: StaticTemplate
     }
   });
   return defs.length;
+}
+
+/** 이미지에 든 템플릿 파일(PEAKET_SEATMAP_TEMPLATE_DIR로 바꿀 수 있다)을 읽어 그 주소의 DB에 넣는다. 넣은 템플릿 수를 돌려준다 */
+export async function seedSeatmapTemplatesFromFiles(url: string): Promise<number> {
+  const dir = process.env.PEAKET_SEATMAP_TEMPLATE_DIR ?? fileURLToPath(new URL('../../seed/seatmap-templates/', import.meta.url));
+  const catalog = StaticTemplateCatalog.load(dir);
+  const db = createDatabase({ url, applicationName: 'core-svc-seed-templates' });
+  try {
+    return await seedSeatmapTemplates(db, catalog);
+  } finally {
+    await db.close();
+  }
 }

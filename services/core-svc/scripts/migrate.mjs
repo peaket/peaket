@@ -1,6 +1,7 @@
 // core-svc DB 마이그레이션(BAS-060, F-09-2). 공용 실행기(@peaket/platform/migrations)를 부른다.
 // 운영 실행은 ArgoCD PreSync Job이 같은 이미지의 이 파일을 부른다. DDL 역할 주소는 PEAKET_MIGRATION_DATABASE_URL로만 받는다.
 // 마이그레이션 직후 훅(첫 파티션)과 역할 SQL(db/roles.sql, 매 실행 끝)은 정비 역할 주소로 따로 붙지 않고 이 DDL 역할로 돈다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+// 명령으로 부르면 이어서 좌석맵 템플릿을 DB에 넣는다(ADR-0611). 빌드한 dist/가 필요하다. migrateCore 함수는 스키마만 만든다.
 // 쓰는 법: PEAKET_MIGRATION_DATABASE_URL=postgres://... node scripts/migrate.mjs
 import { fileURLToPath } from 'node:url';
 import { ensureMonthlyPartitionsOnClient, ensureOutboxPartitionsOnClient, systemClock } from '@peaket/platform';
@@ -48,4 +49,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   assertDirectDatabaseUrl(url, { requireTls: !['local', 'ci'].includes(env) });
   const result = await migrateCore(url);
   console.log(`core-svc 마이그레이션 끝(${result.applied.length}개 적용, ${result.adopted.length}개 이관)`);
+  // 템플릿 코드는 빌드 산출물이라, 스키마만 쓰는 쪽(migrateCore를 가져오는 시험)이 dist 없이도 돌게 여기서만 가져온다
+  const { seedSeatmapTemplatesFromFiles } = await import('../dist/seed/seatmap-templates.js');
+  console.log(`좌석맵 템플릿 ${await seedSeatmapTemplatesFromFiles(url)}종을 넣었다`);
 }
