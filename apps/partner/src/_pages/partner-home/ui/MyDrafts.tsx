@@ -28,8 +28,9 @@ export function MyDrafts() {
   const [asked, setAsked] = useState<AccountDraftHead | null>(null);
   const remove = useMutation({
     mutationFn: deleteAccountDraft,
-    onSuccess: async () => {
-      setAsked(null);
+    onSuccess: async (_, draftId) => {
+      // 답을 기다리다 닫고 다른 초안의 창을 열었을 수 있다
+      setAsked((now) => (now?.draftId === draftId ? null : now));
       await queryClient.invalidateQueries({ queryKey: accountDraftsQuery.queryKey });
     },
   });
