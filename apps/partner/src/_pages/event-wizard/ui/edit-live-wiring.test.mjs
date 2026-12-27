@@ -57,14 +57,15 @@ test('SCR-021 수정 ⑦ 실제 화면은 바뀐 칸만 PATCH하고 GET의 ETag�
 
 test('SCR-021 수정 ⑫ 저장 성공·412·428·409·400·401·5xx를 화면이 구분해 보인다', () => {
   // 성공: 응답의 새 ETag와 본문으로 갱신하고 저장됨을 알린다
-  assert.match(live, /openedOf\(next\)/);
+  assert.match(live, /startFrom\(next\)/);
+  assert.match(live, /openedOf\(served\)/);
   assert.match(live, /openedOf = [^;]*\{ baseline: draftOf\(detail\), etag, version: detail\.version \}/);
   assert.match(live, /setOpened\(reopened\)/);
   assert.match(live, /setForm\(reopened\.baseline\)/);
   assert.match(live, /setSaved\(true\)/);
   assert.match(form, /저장됨/);
   // 실패: 모델이 가른 갈래와 안내 단추(다시 불러오기·다시 저장·로그인)
-  assert.match(live, /saveProblemOf\(e, changed\)/);
+  assert.match(live, /saveProblemOf\(e, changed, wasLost\)/);
   assert.match(live, /다시 불러오기/);
   assert.match(live, /다시 저장/);
   assert.match(live, /traceId/);
@@ -72,7 +73,7 @@ test('SCR-021 수정 ⑫ 저장 성공·412·428·409·400·401·5xx를 화면�
   // 저장 중 연타 금지와 입력 검사
   assert.match(form, /disabled=\{!dirty \|\| busy\}/);
   assert.match(live, /const placeLocked = detail\.hasApprovalHistory;/);
-  assert.match(live, /useEditForm\(\{ productionId, start, placeLocked \}\)/);
+  assert.match(live, /useEditForm\(\{ productionId, start, placeLocked, onReread \}\)/);
   assert.match(live, /validateEditDraft\(form, \{ placeLocked \}\)/);
 });
 

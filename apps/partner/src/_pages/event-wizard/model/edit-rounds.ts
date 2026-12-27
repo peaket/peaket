@@ -55,8 +55,8 @@ export interface RoundSaveProblem {
   login?: true;
 }
 
-/** 회차 저장 실패 → 화면 문구. 서버의 title·detail 원문은 보이지 않는다 */
-export function roundSaveProblemOf(e: unknown): RoundSaveProblem {
+/** 회차 저장 실패 → 화면 문구. 서버의 title·detail 원문은 보이지 않는다. wasLost는 앞서 보낸 저장의 답을 잃은 적이 있는가다 */
+export function roundSaveProblemOf(e: unknown, wasLost = false): RoundSaveProblem {
   const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: unknown; type?: unknown; extensions?: { suggestedOpenAt?: unknown } | null };
   const status = typeof p.status === 'number' ? p.status : 0;
   const problem = (text: string, o: Partial<RoundSaveProblem> = {}): RoundSaveProblem => ({ text, reload: false, field: null, ...o });
@@ -74,6 +74,7 @@ export function roundSaveProblemOf(e: unknown): RoundSaveProblem {
     case 'partner-admin-required':
       return problem('승인 기록이 있는 공연의 회차는 파트너 관리자만 고칠 수 있습니다');
   }
+  if (status === 412 && wasLost) return problem('앞서 보낸 저장이 들어갔거나 다른 사람이 먼저 고친 회차입니다. 적은 값은 그대로 있습니다. 다시 불러오면 적은 값은 사라집니다', { reload: true });
   if (status === 412 || status === 428) return problem('다른 사람이 먼저 고친 회차입니다. 다시 불러온 뒤 고쳐 주세요', { reload: true });
   if (status === 409) return problem('지금 상태에서는 회차 시각을 고칠 수 없습니다. 다시 불러와 주세요', { reload: true });
   if (status === 401) return problem('로그인이 끝났습니다. 다시 로그인한 뒤 저장해 주세요', { login: true });
@@ -81,5 +82,5 @@ export function roundSaveProblemOf(e: unknown): RoundSaveProblem {
   if (status === 404) return problem('회차를 찾지 못했습니다. 다시 불러와 주세요', { reload: true });
   if (status === 429) return problem('요청이 많습니다. 잠시 뒤 다시 저장해 주세요');
   if (status === 400 || status === 422) return problem('입력한 시각을 서버가 받아들이지 않았습니다. 시각을 다시 확인해 주세요');
-  return problem('저장되었는지 확인하지 못했습니다. 잠시 뒤 다시 저장해 주세요');
+  return problem('답을 받지 못했습니다. 이미 저장됐을 수 있습니다. 적은 값은 그대로 있으니 잠시 뒤 다시 저장해 주세요');
 }

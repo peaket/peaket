@@ -2,8 +2,8 @@
 // 확인 창의 여닫기와 거절의 까닭은 sale-review-screen.test.mjs가 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { done, flat, nameOf, offline, ok, status, textOf } from '../../../shared/lib/render.test.harness.mjs';
-import { consoleServer, openConsole } from '../../../shared/lib/render.test.console.mjs';
+import { done, flat, isOff, nameOf, offline, ok, status, textOf } from '../../../shared/lib/render.test.harness.mjs';
+import { consoleServer, MEMBER, openConsole, SESSION } from '../../../shared/lib/render.test.console.mjs';
 
 const ID = '3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b11';
 const PATH = `/v1/partner/productions/${ID}/sale-review`;
@@ -63,21 +63,48 @@ test('SCR-021 5단계 ① S-T41 ⑫ 요청하면 보이던 값을 다듬어 보�
   assert.equal(s.remembers('110-02-003000'), false, '보낸 계좌번호가 화면에 남았다');
 });
 
-test('SCR-021 5단계 ② S-T41 ⑫ 답을 받지 못하거나 서버가 실패하면 적은 값이 남고, 다시 보내면 같은 내용이 간다', async (t) => {
-  for (const [name, answer] of [['연결 끊김', offline], ['500', status(500)]]) {
-    await t.test(name, async (t2) => {
-      const s = await openReview(t2, { routes: () => ({ [SEND]: answer }) });
-      await fill(s);
-      const before = reads(s);
-      await send(s);
-      await s.until(() => s.focused()?.getAttribute('role') === 'alert', '까닭 알림');
-      assert.equal(byId(s, 'f-payout-bankCode').value, '020');
-      assert.equal(reads(s), before, '현황을 다시 읽어 적은 값을 버렸다');
-      await send(s);
-      const [first, second, ...rest] = sentBodies(s);
-      assert.deepEqual([second, rest], [first, []]);
-    });
-  }
+for (const [n, name, answer] of [['②-1', '연결이 끊기면', offline], ['②-2', '서버가 답하지 못하면(500)', status(500)]]) {
+  test(`SCR-021 5단계 ${n} S-T41 ⑫ ${name} 이미 접수됐을 수 있다고 알리고 현황을 다시 읽으며, 아직 고칠 수 있으면 계좌까지 적은 값이 남는다`, async (t) => {
+    const s = await openReview(t, { routes: () => ({ [SEND]: answer }) });
+    await fill(s);
+    const before = reads(s);
+    await send(s);
+    await s.until(() => reads(s) > before && s.focused()?.getAttribute('role') === 'alert', '까닭 알림과 다시 읽기');
+    assert.match(textOf(s.focused()), /이미 접수됐을 수 있습니다/);
+    assert.deepEqual(['f-payout-bankCode', 'f-payout-accountNumber'].map((id) => byId(s, id).value), ['020', ' 110-02-003000 ']);
+    await send(s);
+    const [first, second, ...rest] = sentBodies(s);
+    assert.deepEqual([second, rest], [first, []]);
+  });
+}
+
+test('SCR-021 5단계 ⑧ S-T41 ⑫ 답은 잃었지만 요청이 접수됐으면, 다시 읽은 승인 대기 상태가 읽기 전용으로 보이고 계좌번호가 남지 않는다', async (t) => {
+  const s = await openReview(t, { routes: (db) => ({ [SEND]: () => ((db.review = reviewOf({ saleReview: 'SUBMITTED', rejectionReason: null })), offline()) }) });
+  await fill(s);
+  await send(s);
+  await s.until(() => /재승인 대기/.test(s.text()), '승인 대기');
+  assert.match(s.alerts(), /이미 접수됐을 수 있습니다/);
+  assert.equal(byId(s, 'f-seller-legalName'), undefined);
+  assert.equal(s.remembers('110-02-003000'), false);
+});
+
+test('SCR-021 5단계 ⑨ S-T41 ⑫ 답을 잃은 뒤 현황도 읽지 못했으면, [다시 시도]로 읽은 뒤에도 적은 값이 남는다', async (t) => {
+  const s = await openReview(t, { routes: (db) => ({ [SEND]: () => ((db.read = status(403)), offline()) }) });
+  await fill(s);
+  await send(s);
+  await s.until(() => /현황을 불러오지 못했습니다/.test(s.text()), '읽지 못했다는 화면');
+  assert.match(s.text(), /이미 접수됐을 수 있습니다/);
+  s.db.read = null;
+  await s.click(s.button('다시 시도'));
+  await s.until(() => byId(s, 'f-payout-bankCode') !== undefined, '다시 읽은 폼');
+  assert.equal(byId(s, 'f-payout-bankCode').value, '020');
+});
+
+test('SCR-021 5단계 ⑩ S-T41 ⑫ 변경 취소의 답을 잃어도 이미 됐을 수 있다고 알리고 다시 읽은 상태를 보인다', async (t) => {
+  const s = await openReview(t, { routes: (db) => ({ [CANCEL]: () => ((db.review = reviewOf({ saleReview: 'APPROVED', rejectionReason: null })), offline()) }) });
+  await send(s, '변경 취소', '변경 취소');
+  await s.until(() => /판매 승인이 끝났습니다/.test(s.text()), '승인 상태');
+  assert.match(s.alerts(), /이미 취소됐을 수 있습니다/);
 });
 
 test('SCR-021 5단계 ③ S-T41 ⑫ 지금 상태에서 할 수 없다는 답(409)이면 현황을 다시 읽고, 까닭은 남고 적은 값은 버린다', async (t) => {
@@ -130,3 +157,101 @@ test('SCR-021 5단계 ⑦ ADR-0554 게이트가 빠진 구역은 열 개까지 �
   assert.doesNotMatch(s.text(), /11구역/);
   assert.match(s.text(), /외 2개 구역/);
 });
+
+for (const [n, open, confirm, route] of [['⑪-1', '판매 승인 요청', '판매 승인 요청 보내기', SEND], ['⑪-2', '변경 취소', '변경 취소', CANCEL]]) {
+  test(`SCR-021 5단계 ${n} S-T41 ⑫ 확인 창의 [${confirm}]을 같은 틱에 두 번 눌러도 한 번만 간다`, async (t) => {
+    const s = await openReview(t, { routes: () => ({ [route]: status(204) }) });
+    await fill(s);
+    await s.click(s.buttons(open).find((b) => !b.closest('[aria-modal]')));
+    const { onClick } = dialogs(s).flatMap(flat).find((n2) => n2.tag === 'button' && nameOf(n2) === confirm).props;
+    onClick();
+    onClick();
+    await s.settle();
+    assert.deepEqual(s.server.writes(), [route]);
+  });
+}
+
+test('SCR-021 5단계 ⑫ d5 §6.4 재승인 대기에서도 변경을 취소할 수 있고, 처음 승인을 기다리는 공연에는 그 버튼이 없다', async (t) => {
+  const waiting = async (t2, hasApprovalHistory) => {
+    const db = { review: reviewOf({ saleReview: 'SUBMITTED', rejectionReason: null, hasApprovalHistory }) };
+    const cancel = () => ((db.review = reviewOf({ saleReview: 'APPROVED', rejectionReason: null })), status(204)());
+    const s = await openConsole(t2, { pathname: `/events/${ID}/sale-review`, params: { id: ID }, module: '_pages/event-wizard/index.ts', pick: (m) => m.SaleReviewPage, server: consoleServer({ [READ]: () => ok(db.review)(), [CANCEL]: cancel }) });
+    await s.until(() => /확인하고 있습니다/.test(s.text()), '승인 대기');
+    return s;
+  };
+  await t.test('재승인 대기', async (t2) => {
+    const s = await waiting(t2, true);
+    await send(s, '변경 취소', '변경 취소');
+    await s.until(() => /판매 승인이 끝났습니다/.test(s.text()), '승인 상태');
+    assert.deepEqual(s.server.writes(), [CANCEL]);
+  });
+  await t.test('승인 대기', async (t2) => assert.equal((await waiting(t2, false)).buttons('변경 취소').length, 0));
+});
+
+test('SCR-021 5단계 ⑬ [ASVS v5.0.0-8.2.2] 실무자에게는 재승인 대기의 [변경 취소]가 까닭과 함께 꺼져 있다', async (t) => {
+  const review = reviewOf({ saleReview: 'SUBMITTED', rejectionReason: null });
+  const s = await openConsole(t, { pathname: `/events/${ID}/sale-review`, params: { id: ID }, module: '_pages/event-wizard/index.ts', pick: (m) => m.SaleReviewPage, server: consoleServer({ [READ]: ok(review), [SESSION]: ok(MEMBER) }) });
+  await s.until(() => s.buttons('변경 취소').length === 1 && isOff(s.button('변경 취소')), '꺼진 버튼');
+  assert.match(s.described(s.button('변경 취소')), /파트너 관리자만/);
+  await s.click(s.button('변경 취소'));
+  assert.equal(dialogs(s).length, 0);
+});
+
+test('SCR-021 5단계 ⑭ FR-023 기타의 이유를 적다가 다른 이유로 바꾸면, 보이지 않는 글은 보내지 않는다', async (t) => {
+  const s = await openReview(t, { routes: () => ({ [SEND]: done(202, { status: 'SUBMITTED' }) }) });
+  await fill(s);
+  await s.change(byId(s, 'f-wheelchair-shortfallReason'), 'OTHER');
+  await s.change(byId(s, 'f-wheelchair-note'), '적다 만 이유');
+  await s.change(byId(s, 'f-wheelchair-shortfallReason'), 'RELAXED_STANDARD');
+  await send(s);
+  assert.deepEqual(sentBodies(s)[0].accessibleSeating, { confirmed: true, shortfallReason: 'RELAXED_STANDARD' });
+});
+
+test('SCR-021 5단계 ⑮ [새로 고침]이 되면 적던 값과 오류 표시를 함께 버리고, 실패하면 둘 다 남긴다', async (t) => {
+  const wrong = (s) => s.all((n) => n.getAttribute('aria-invalid') === 'true').length;
+  const typed = async (t2) => {
+    const s = await openReview(t2);
+    await s.change(byId(s, 'f-seller-email'), 'help');
+    await s.click(s.button('판매 승인 요청'));
+    assert.equal(wrong(s), 5);
+    return s;
+  };
+  await t.test('성공', async (t2) => {
+    const s = await typed(t2);
+    await s.click(s.button('새로 고침'));
+    assert.deepEqual([byId(s, 'f-seller-email').value, wrong(s)], ['help@haeoreum.example', 0]);
+    assert.doesNotMatch(s.alerts(), /고칠 항목/);
+  });
+  await t.test('실패', async (t2) => {
+    const s = await typed(t2);
+    s.db.read = status(403);
+    await s.click(s.button('새로 고침'));
+    s.db.read = null;
+    await s.click(s.button('다시 시도'));
+    assert.deepEqual([byId(s, 'f-seller-email').value, wrong(s)], ['help', 5]);
+  });
+});
+
+test('SCR-021 5단계 ⑯ F-07-7 예금주가 판매자와 달라 거절되면(422) 무엇이 틀렸는지 알린다', async (t) => {
+  const s = await openReview(t, { routes: () => ({ [SEND]: status(422, 'payout-account-holder-mismatch') }) });
+  await fill(s);
+  await send(s);
+  await s.until(() => s.focused()?.getAttribute('role') === 'alert', '까닭 알림');
+  assert.match(textOf(s.focused()), /예금주가 판매자 상호나 대표자와/);
+  assert.equal(byId(s, 'f-payout-holderName').value, '한하늘');
+});
+
+for (const [n, code, type, words] of [
+  ['⑰-1', 502, 'payout-agency-update-failed', /결제사에 정산 계좌를 등록하지 못해/],
+  ['⑰-2', 503, 'payout-holder-lookup-unavailable', /예금주를 확인할 수 없어/],
+  ['⑰-3', 503, 'payout-gateway-unavailable', /지급대행 등록을 할 수 없어/],
+]) {
+  test(`SCR-021 5단계 ${n} J-T42 서버가 접수하지 않았다고 이름으로 알려 준 실패(${code} ${type})는 접수됐을 수 있다고 하지 않고 적은 값을 남긴다`, async (t) => {
+    const s = await openReview(t, { routes: () => ({ [SEND]: status(code, type) }) });
+    await fill(s);
+    await send(s);
+    await s.until(() => words.test(s.alerts()), '까닭');
+    assert.doesNotMatch(s.alerts(), /접수됐을 수 있습니다/);
+    assert.equal(byId(s, 'f-payout-bankCode').value, '020');
+  });
+}

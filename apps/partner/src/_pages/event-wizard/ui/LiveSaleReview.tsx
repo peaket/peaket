@@ -4,6 +4,7 @@
 // partner_admin이 POST로 요청하거나 DELETE로 변경을 취소한다. 계좌는 요청 본문에만 쓰고 저장하지 않는다.
 // partner_member에게는 요청·취소 단추를 이유 글과 함께 꺼 두고, 역할을 모를 때 서버가 403으로 거절하면 이 방문 동안 끈다(ADR-0508).
 // 이 파일은 현황을 읽어 무엇을 보일지만 정한다. 입력은 use-sale-review-form, 전송은 use-sale-review-request가 갖는다.
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { adminButtonProps, useAdminGate } from '@/features/admin-only';
@@ -52,10 +53,10 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
   const { busy, notice } = request;
   const noticeRef = useNoticeFocus(notice, screen.kind);
 
-  /** 새 현황을 받으면 적던 값을 버리고 그 값에서 다시 시작한다 */
-  const reread = async () => {
-    await review.refetch();
-    editor.discard();
+  /** 현황을 다시 읽는다. 읽지 못하면 적던 값을 버리지 않는다 */
+  const reread = async (o: { keepsTyped: boolean }) => {
+    const { isSuccess, data } = await review.refetch();
+    editor.settle(isSuccess ? data : undefined, o);
   };
 
   const result = notice ? <SaleReviewResult ref={noticeRef} productionId={productionId} notice={notice} /> : null;
@@ -89,7 +90,8 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
         <section className="card pad-lg col" style={{ gap: 10 }} role="alert">
           <h1 className="t-lg">판매 승인 현황을 불러오지 못했습니다</h1>
           <p className="t-sm">{screen.message}</p>
-          <button className="btn btn-outline" type="button" onClick={() => void reread()}>
+          {/* 폼이 가려진 채라 적던 값이 있는지 보이지 않는다. 읽은 뒤에도 고칠 수 있으면 남긴다 */}
+          <button className="btn btn-outline" type="button" onClick={() => void reread({ keepsTyped: true })}>
             다시 시도
           </button>
         </section>
@@ -117,7 +119,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-          <button className="btn btn-outline" type="button" onClick={() => void reread()} disabled={busy || review.isFetching} aria-busy={review.isFetching}>
+          <button className="btn btn-outline" type="button" onClick={() => void reread({ keepsTyped: false })} disabled={busy || review.isFetching} aria-busy={review.isFetching}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>
@@ -159,7 +161,9 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           <Actions productionId={productionId} view={view} isMember={isMember} request={request} />
         </div>
       ) : (
-        <ReadOnlyState productionId={productionId} saleReview={status.saleReview} label={view.label} isRereading={review.isFetching} busy={busy} onReread={() => void reread()} />
+        <ReadOnlyState productionId={productionId} saleReview={status.saleReview} label={view.label} isRereading={review.isFetching} busy={busy} onReread={() => void reread({ keepsTyped: false })}>
+          {view.canCancel ? <CancelButton isMember={isMember} request={request} /> : null}
+        </ReadOnlyState>
       )}
 
       <SaleReviewConfirm request={request} />
@@ -168,7 +172,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
 }
 
 function Actions({ productionId, view, isMember, request }: { productionId: string; view: SaleReviewView; isMember: boolean; request: SaleReviewRequest }) {
-  const { busy, askRequest, askCancel } = request;
+  const { busy, askRequest } = request;
   return (
     <div className="card row between wrap" style={{ padding: '12px 16px', gap: 8 }}>
       {/* 등록 정보 화면은 주소 검색 권한이 있는 문서로 새로 연다(ADR-0507 결정 5) */}
@@ -176,11 +180,7 @@ function Actions({ productionId, view, isMember, request }: { productionId: stri
         <i className="ic ic-chevron-left" aria-hidden="true" /> 이전(4단계 등록 정보)
       </a>
       <div className="row" style={{ gap: 8 }}>
-        {view.canCancel ? (
-          <button className="btn btn-outline" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: askCancel, disabled: busy })}>
-            변경 취소
-          </button>
-        ) : null}
+        {view.canCancel ? <CancelButton isMember={isMember} request={request} /> : null}
         {view.canRequest ? (
           <button className="btn btn-primary" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: askRequest, disabled: busy })}>
             <i className="ic ic-upload" aria-hidden="true" /> 판매 승인 요청
@@ -188,6 +188,15 @@ function Actions({ productionId, view, isMember, request }: { productionId: stri
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** 재승인 대기·변경 반려를 마지막 승인 내용으로 되돌린다(d5 §6.4, docs/planning/03 §2.14) */
+function CancelButton({ isMember, request }: { isMember: boolean; request: SaleReviewRequest }) {
+  return (
+    <button className="btn btn-outline" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: request.askCancel, disabled: request.busy })}>
+      변경 취소
+    </button>
   );
 }
 
@@ -204,10 +213,12 @@ interface ReadOnlyStateProps {
   isRereading: boolean;
   busy: boolean;
   onReread: () => void;
+  /** 이 상태에서 할 수 있는 일의 버튼 */
+  children?: ReactNode;
 }
 
-/** 요청할 것이 없는 상태: 지금 무엇을 기다리는지만 알린다 */
-function ReadOnlyState({ productionId, saleReview, label, isRereading, busy, onReread }: ReadOnlyStateProps) {
+/** 새로 요청할 수 없는 상태: 지금 무엇을 기다리는지 알린다 */
+function ReadOnlyState({ productionId, saleReview, label, isRereading, busy, onReread, children }: ReadOnlyStateProps) {
   const text = STATE_TEXT[saleReview];
   return (
     <section className="card pad-lg col" style={{ gap: 12 }} aria-labelledby="sr-state">
@@ -222,6 +233,7 @@ function ReadOnlyState({ productionId, saleReview, label, isRereading, busy, onR
         <button className="btn btn-outline" type="button" onClick={onReread} disabled={busy || isRereading} aria-busy={isRereading}>
           새로 고침
         </button>
+        {children}
       </div>
     </section>
   );

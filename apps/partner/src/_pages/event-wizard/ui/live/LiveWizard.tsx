@@ -4,7 +4,7 @@
 // 이미지는 등록이 성공한 바로 뒤에 포스터부터 한 장씩 올린다(올리기 코드는 그때 늦게 싣는다, ADR-0257 결정 4).
 // 입력 값은 use-wizard-input, 단계와 오류는 use-wizard-steps, 등록과 그 뒤의 일은 use-registration이 갖는다. 여기서는 셋을 잇는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccountSaveNotice, accountSaveText, autosaveText, useAccountSave, useAutosave, useDraftOwner, useNewDraft, type AccountSaveInput, type DraftSession } from '@/features/partner-draft';
+import { AccountSaveNotice, accountSaveText, autosaveText, useAccountSave, useAutosave, useDraftOwner, useNewDraft, type AccountSave, type AccountSaveInput, type DraftSession } from '@/features/partner-draft';
 import { routes } from '@/shared/config/routes';
 import { usePostcodeDocument } from '@/shared/lib/postcode-document';
 import { problemToErrors, validateStep, type FieldError, type WizardDraft } from '../../model/form';
@@ -37,6 +37,17 @@ const CONTROLS = 'input, select, textarea, button, a[href], [contenteditable]';
 function keepAboveBar(target: Element) {
   if (target.matches(CONTROLS) && target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest' });
 }
+
+/** 보내는 중인 [임시저장]이 끝날 때까지 기다린다 */
+const savingEnds = (account: AccountSave) =>
+  new Promise<void>((resolve) => {
+    if (account.getState().status !== 'saving') return resolve();
+    const stop = account.subscribe(() => {
+      if (account.getState().status === 'saving') return;
+      stop();
+      resolve();
+    });
+  });
 
 const isUnauthorized = (e: unknown) => typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 401;
 
@@ -151,7 +162,7 @@ function WizardForm({ session, shouldSave, onStartOver, onOpenTheirs, onSaveAsNe
       autosave,
       sourceOf: media.sourceOf,
       // 계정에 저장한 적이 있을 때만 거기에도 적는다. 적지 못해도 등록은 이어 간다
-      account: { sync: async () => (autosave.value().account ? account.save(accountInput()) : undefined), discard: () => account.discard() },
+      account: { sync: async () => (autosave.value().account ? account.save(accountInput()) : undefined), discard: () => account.discard(), settled: () => savingEnds(account) },
       onUnauthorized: leaveForLogin,
     },
     draft.images,

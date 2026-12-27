@@ -1,6 +1,7 @@
 // SCR-021 등록 정보 수정의 폼 값과 저장(1단계 칸, openapi PATCH /v1/partner/productions/{productionId} PartnerProductionUpdate).
 // 순수 함수만 둔다: 처음 폼 값, 바뀐 칸만 담은 본문, 저장 전 검사, If-Match, 저장 실패의 갈래.
 import type { PartnerProductionOverview, PartnerProductionUpdateBody, ProductionGenre } from '@/shared/api/partner-live';
+import { isAnswerLost } from '../../../shared/api/problem.ts';
 import { PLACE_INCOMPLETE_TEXT } from './form.ts';
 
 /** 계약 Genre 열거(openapi Genre). 위저드의 장르 목록과 같은 값이다 */
@@ -225,7 +226,7 @@ export type EditSaveProblemKind =
   | 'login'
   | 'forbidden'
   | 'notfound'
-  | 'server'
+  | 'lost'
   | 'unknown';
 
 export interface EditSaveProblem {
@@ -239,14 +240,18 @@ export interface EditSaveProblem {
   fields: EditField[];
 }
 
-/** 저장 실패를 화면 갈래로 바꾼다. 서버 title·detail 원문은 보이지 않는다 */
-export function saveProblemOf(value: unknown, changed: readonly EditField[] = []): EditSaveProblem {
+/** 답을 잃은 저장 뒤의 412. 남의 고침인지 내 저장인지 화면은 모른다 */
+export const MAYBE_MINE_TEXT = '앞서 보낸 저장이 들어갔거나 다른 사람이 먼저 저장했습니다. 적은 값은 그대로 있습니다. 저장된 내용을 다시 불러오면 적은 값은 사라집니다.';
+
+/** 저장 실패를 화면 갈래로 바꾼다. 서버 title·detail 원문은 보이지 않는다. wasLost는 앞서 보낸 저장의 답을 잃은 적이 있는가다 */
+export function saveProblemOf(value: unknown, changed: readonly EditField[] = [], wasLost = false): EditSaveProblem {
   const e = (typeof value === 'object' && value !== null ? value : {}) as { status?: unknown; type?: unknown; traceId?: unknown };
   const status = typeof e.status === 'number' ? e.status : 0;
   const type = typeof e.type === 'string' ? e.type : undefined;
   const traceId = status >= 500 && typeof e.traceId === 'string' && e.traceId ? e.traceId : undefined;
   const withTrace = (p: EditSaveProblem): EditSaveProblem => (traceId ? { ...p, traceId } : p);
-  if (status === 412) return withTrace({ kind: 'precondition', text: '다른 사람이 먼저 저장했습니다. 다시 불러온 뒤 저장해 주세요.', reload: true, fields: [] });
+  if (isAnswerLost(value)) return withTrace({ kind: 'lost', text: '답을 받지 못했습니다. 이미 저장됐을 수 있습니다. 적은 값은 그대로 있으니 잠시 뒤 다시 저장해 주세요.', reload: true, fields: [] });
+  if (status === 412) return withTrace({ kind: 'precondition', text: wasLost ? MAYBE_MINE_TEXT : '다른 사람이 먼저 저장했습니다. 다시 불러온 뒤 저장해 주세요.', reload: true, fields: [] });
   if (status === 428) return withTrace({ kind: 'reload', text: '지금 내용의 판(If-Match)을 보내지 못했습니다. 다시 불러온 뒤 저장해 주세요.', reload: true, fields: [] });
   if (status === 409) {
     if (type === 'sale-setting-locked') {
@@ -261,6 +266,5 @@ export function saveProblemOf(value: unknown, changed: readonly EditField[] = []
   if (status === 401) return withTrace({ kind: 'login', text: '로그인이 필요합니다. 다시 로그인한 뒤 저장해 주세요.', reload: false, fields: [] });
   if (status === 403) return withTrace({ kind: 'forbidden', text: '이 공연의 등록 정보를 고칠 권한이 없습니다.', reload: false, fields: [] });
   if (status === 404) return withTrace({ kind: 'notfound', text: '공연 또는 고른 공연장·아티스트를 찾지 못했습니다. 다시 불러온 뒤 시도해 주세요.', reload: true, fields: [] });
-  if (status >= 500) return withTrace({ kind: 'server', text: '서버가 응답하지 못해 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: true, fields: [] });
   return withTrace({ kind: 'unknown', text: '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false, fields: [] });
 }

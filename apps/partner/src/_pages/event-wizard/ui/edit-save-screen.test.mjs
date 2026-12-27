@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { held, offline } from '../../../shared/lib/render.test.harness.mjs';
-import { bodies, buttonIn, byId, buttonsIn, DETAIL, eventOf, isOff, ok, openEdit, press, SAVE, SAVE_ROUND, sent, status, type, valueOf } from './wizard.test.screen.mjs';
+import { bodies, buttonIn, byId, buttonsIn, describe, DETAIL, eventOf, group, hasRow, ID, imageOf, IMAGES, isOff, ok, openEdit, pick, png, press, readUpload, SAVE, SAVE_ROUND, sent, status, textOf, type, valueOf } from './wizard.test.screen.mjs';
 
 const json = (body, headers = {}) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', ...headers } });
 /** 저장 서버 흉내(openapi updatePartnerProduction): 판이 다르면 412, 같으면 바꾸고 새 판을 준다 */
@@ -81,7 +81,8 @@ test('SCR-021 수정 ⑱ 보내는 동안 두 번 눌러도 한 번만 가고 �
   assert.equal(sent(s, SAVE).length, 1);
   assert.deepEqual([isOff(saveButton(s)), isOff(byId(s, 'e-title'))], [true, true]);
   answer.release();
-  await s.until(() => /저장하지 못했습니다/.test(s.alerts()), '저장하지 못했다는 안내');
+  await s.until(() => /이미 저장됐을 수 있습니다/.test(s.alerts()), '저장됐는지 모른다는 안내');
+  assert.doesNotMatch(s.alerts(), /저장하지 못했습니다/);
   assert.equal(valueOf(s, 'e-title'), '고친 제목');
 });
 
@@ -114,4 +115,118 @@ test('SCR-021 수정 ⑳ 회차를 저장한 뒤 공연을 다시 읽지 못해�
   await press(s, '새 내용 불러오기');
   assert.equal(buttonsIn(s.tree(), '새 내용 불러오기').length, 0);
   assert.equal(valueOf(s, 'e-title'), '고치던 제목');
+});
+
+test('SCR-021 수정 ㉑ 400으로 거절되면 칸이 풀린 뒤 첫 틀린 칸으로 초점이 간다', async (t) => {
+  const s = await openEdit(t, { routes: { [SAVE]: status(400, 'invalid-body') } });
+  globalThis.document.getElementById = (id) => s.all((n) => n.id === id)[0] ?? null;
+  await type(s, 'e-runningMinutes', '90');
+  await press(s, '저장');
+  assert.equal(s.focused()?.id, 'e-runningMinutes');
+});
+
+/** 바꾸고 새 판까지 올렸는데 첫 답만 잃는 서버 */
+const losing = (db, change) => {
+  let isLost = false;
+  return (req) => {
+    const answer = change(db, req);
+    if (isLost || answer.status >= 400) return answer;
+    isLost = true;
+    return offline();
+  };
+};
+
+test('SCR-021 수정 ㉒ 저장의 답을 잃은 뒤의 412는 앞서 보낸 저장이 들어갔을 수도 있다고 말하고, 적은 값은 [다시 불러오기]를 누를 때까지 남는다', async (t) => {
+  const s = await openEdit(t, { routes: (db) => ({ [SAVE]: losing(db, (d, req) => saveServer(d)[SAVE](req)) }) });
+  await type(s, 'e-title', '고친 제목');
+  await press(s, '저장');
+  assert.match(s.alerts(), /이미 저장됐을 수 있습니다/);
+  await press(s, '다시 저장');
+  assert.match(s.alerts(), /앞서 보낸 저장이 들어갔거나 다른 사람이 먼저 저장했습니다/);
+  assert.equal(valueOf(s, 'e-title'), '고친 제목');
+  await press(s, '다시 불러오기');
+  assert.equal(valueOf(s, 'e-title'), '고친 제목');
+  assert.equal(isOff(saveButton(s)), true, '서버 값과 같아 바뀐 칸이 없다');
+  assert.equal(s.alerts(), '');
+});
+
+test('SCR-021 수정 ㉓ 회차 시각도 저장의 답을 잃은 뒤의 412를 남의 고침이라고 단정하지 않는다', async (t) => {
+  const { eventId } = eventOf();
+  const s = await openEdit(t, {
+    routes: (db) => ({
+      [SAVE_ROUND(eventId)]: losing(db, (d, req) => {
+        const [now] = d.detail.events;
+        if (req.headers['if-match'] !== `"${now.version}"`) return status(412, 'precondition-failed')();
+        d.detail = { ...d.detail, events: [{ ...now, version: now.version + 1, openAt: new Date(JSON.parse(req.body).openAt).toISOString() }] };
+        return json({ eventId, version: now.version + 1, pending: false, warnings: [] });
+      }),
+    }),
+  });
+  const openAt = () => s.all((n) => n.getAttribute('type') === 'datetime-local').at(-1);
+  await s.change(openAt(), '2099-12-11T20:00');
+  await press(s, '1회차 시각 저장');
+  assert.match(s.alerts(), /이미 저장됐을 수 있습니다/);
+  await press(s, '1회차 시각 저장');
+  assert.match(s.alerts(), /앞서 보낸 저장이 들어갔거나 다른 사람이 먼저/);
+  assert.equal(openAt().value, '2099-12-11T20:00');
+});
+
+test('SCR-021 수정 ㉔ 등록 정보를 다시 불러와도 따로 저장하는 회차 시각과 올리지 않은 이미지는 남는다', async (t) => {
+  const s = await openEdit(t, { routes: saveServer });
+  const openAt = () => s.all((n) => n.getAttribute('type') === 'datetime-local').at(-1);
+  await s.change(openAt(), '2099-12-12T20:00');
+  await pick(s, '상세 이미지', png('a.png', 800, 1000));
+  await describe(s, '상세 이미지', 'a.png', '글');
+  s.db.detail = { ...s.db.detail, version: 5, title: '남의 제목' };
+  await type(s, 'e-title', '내 제목');
+  await press(s, '저장');
+  await press(s, '다시 불러오기');
+  assert.equal(valueOf(s, 'e-title'), '남의 제목');
+  assert.equal(openAt().value, '2099-12-12T20:00');
+  assert.equal(hasRow(s, '상세 이미지', 'a.png'), true);
+});
+
+test('SCR-021 수정 ㉕ 다시 불러오지 못하면 적던 값과 [다시 불러오기]가 남고, 불러오는 동안에는 칸이 잠긴다', async (t) => {
+  const s = await openEdit(t, { routes: { [SAVE]: status(412, 'precondition-failed') } });
+  await type(s, 'e-title', '내 제목');
+  await press(s, '저장');
+  const answer = held(status(403));
+  s.server.routes[DETAIL] = answer;
+  await press(s, '다시 불러오기');
+  assert.deepEqual([valueOf(s, 'e-title'), isOff(byId(s, 'e-title'))], ['내 제목', true]);
+  answer.release();
+  await s.until(() => !isOff(byId(s, 'e-title')), '풀린 칸');
+  assert.equal(valueOf(s, 'e-title'), '내 제목');
+  assert.match(s.alerts(), /새 내용을 불러오지 못했습니다/);
+  assert.equal(buttonsIn(s.tree(), '다시 불러오기').length, 1);
+});
+
+/** 상세 이미지 서버 흉내. lost에 든 파일은 올려 두고 답만 잃는다 */
+const imageServer = (db, lost) => ({
+  [IMAGES]: async (req) => {
+    const { file, order } = await readUpload(req);
+    const images = [...db.detail.images];
+    images.splice(Math.min(order, images.length), 0, imageOf('DETAIL', order, file));
+    db.detail = { ...db.detail, images: images.map((x, i) => ({ ...x, order: i })) };
+    return lost.delete(file) ? offline() : json({}, {});
+  },
+});
+
+test('SCR-021 수정 ㉖ 이미지 올리기의 답을 잃으면 이미 올라갔을 수 있다고 알리고 공연을 다시 읽어 올라간 것을 보이며, 그 줄은 사람이 고를 때만 다시 보낸다', async (t) => {
+  const s = await openEdit(t, { routes: (db) => imageServer(db, new Set(['a.png'])) });
+  await pick(s, '상세 이미지', png('a.png', 800, 1000), png('b.png', 800, 1000));
+  for (const f of ['a.png', 'b.png']) await describe(s, '상세 이미지', f, f);
+  await press(s, '이미지 올리기');
+  await s.until(() => /올라간 상세 이미지 2장/.test(s.all((n) => n.tag === 'ul').map((n) => n.getAttribute('aria-label')).join()), '다시 읽은 이미지');
+  assert.match(textOf(group(s, '상세 이미지')), /이미 올라갔을 수 있습니다/);
+  assert.deepEqual(s.db.detail.images.map((x) => x.alt), ['a.png', 'b.png'], '답을 잃은 장 뒤에 놓인다');
+  // 한꺼번에 올리기는 이 줄을 말없이 다시 보내지 않는다
+  assert.equal(isOff(buttonIn(s.tree(), '이미지 올리기')), true);
+  assert.equal(buttonsIn(s.tree(), '다시 올리기').length, 1);
+  await s.click(buttonIn(group(s, '상세 이미지'), /빼기|지우기|삭제/));
+  await pick(s, '상세 이미지', png('c.png', 800, 1000));
+  await describe(s, '상세 이미지', 'c.png', 'c.png');
+  await press(s, '이미지 올리기');
+  await s.until(() => s.db.detail.images.length === 3, '새 장');
+  assert.deepEqual(s.db.detail.images.map((x) => x.alt), ['a.png', 'b.png', 'c.png']);
 });

@@ -16,7 +16,7 @@ export interface EditImagesProps {
   productionId: string;
   /** 서버에 올라간 이미지 */
   images: readonly PartnerHomeImage[];
-  /** 한 장이라도 올렸다. 공연 상세를 새로 읽는다 */
+  /** 한 장이라도 올렸거나 올라갔을 수 있다. 공연 상세를 새로 읽는다 */
   onUploaded: () => void;
 }
 
@@ -106,6 +106,7 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
       send: uploadProductionImage,
       only,
       done: [...batch.uploaded],
+      lost: [...failures.values()].flatMap((x) => (x.mayBeUploaded ? [x.key] : [])),
       detailBase,
       onEach: (r) => {
         if (r.status === 'done') {
@@ -117,16 +118,26 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
     inFlight.current = false;
     setSending(false);
     const count = outcomes.filter((r) => r.status === 'done').length;
-    if (count === 0) return;
-    setMessage(`이미지 ${count}장을 올렸습니다`);
-    onUploaded();
+    if (count > 0) setMessage(`이미지 ${count}장을 올렸습니다`);
+    // 답을 잃은 장이 올라갔는지 사람이 보고 정하게, 올라간 이미지를 새로 받는다
+    if (count > 0 || outcomes.some((r) => r.mayBeUploaded)) onUploaded();
   }
 
-  /** 다시 올리기 하한을 기다리는 줄은 빼고 보낸다 */
+  /** 다시 올리기 하한을 기다리는 줄과, 올라갔을 수 있는 줄은 빼고 보낸다. 뒤엣것은 두 장이 될 수 있어 그 줄의 [다시 올리기]로만 보낸다 */
   const sendable = waiting.filter((x) => {
     const failure = failures.get(x.key);
-    return !failure || canRetry(failure, now);
+    return !failure || (canRetry(failure, now) && !failure.mayBeUploaded);
   });
+
+  function remove(key: string) {
+    const isLastWaiting = waiting.length === 1;
+    // 올라간 것을 보고 뺐을 수 있으므로 자리는 남긴다. 기다리는 줄이 없으면 묶음이 끝난 것이다
+    if (failures.get(key)?.mayBeUploaded) setBatch((b) => (isLastWaiting ? EMPTY : { ...b, uploaded: new Set(b.uploaded).add(key) }));
+    else setRows((rows) => rows.filter((x) => x.key !== key));
+    media.drop(key);
+    forget(key);
+    setOverflow(null);
+  }
 
   const slot = (kind: ImageKind, current: PartnerHomeImage[], note: string) => (
     <ImageSlot
@@ -145,12 +156,7 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
       onPick={(picked) => pick(kind, picked)}
       onAltChange={(key, alt) => setRows((rows) => rows.map((x) => (x.key === key ? { ...x, alt } : x)))}
       onMove={move}
-      onRemove={(key) => {
-        setRows((rows) => rows.filter((x) => x.key !== key));
-        media.drop(key);
-        forget(key);
-        setOverflow(null);
-      }}
+      onRemove={remove}
       onRefill={(key, file) => {
         media.attach([[key, file]]);
         forget(key);

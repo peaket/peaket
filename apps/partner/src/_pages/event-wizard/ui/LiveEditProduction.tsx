@@ -26,16 +26,15 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
     if (start === null && served !== null) setStart(served);
   }, [start, served]);
 
-  /** 적던 값을 버리고 서버 값으로 다시 연다 */
-  const reload = () => {
-    void production.refetch();
-    setStart(null);
+  const reread = async () => {
+    const { isSuccess, data } = await production.refetch();
+    return isSuccess ? data : null;
   };
   /** 이미지·회차를 저장했다. 서버 값만 새로 읽고, 폼은 연 때의 판으로 저장해야 남의 고침을 말없이 덮지 않으므로 그대로 둔다 */
   const refresh = () => void productionChanged(queryClient, productionId);
 
   if (start === null || !production.data) {
-    if (production.isError && !production.isFetching) return <UnreadProduction productionId={productionId} error={production.error} onRetry={reload} />;
+    if (production.isError && !production.isFetching) return <UnreadProduction productionId={productionId} error={production.error} onRetry={() => void production.refetch()} />;
     return (
       <section className="card pad-lg col" style={{ gap: 10 }} role="status">
         <h1 className="t-lg">등록 정보</h1>
@@ -44,5 +43,5 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
     );
   }
 
-  return <EditWorkspace productionId={productionId} start={start} detail={production.data.detail} isShowingOld={production.isRefetchError} onReload={reload} onRefresh={refresh} />;
+  return <EditWorkspace productionId={productionId} start={start} detail={production.data.detail} isShowingOld={production.isRefetchError} onReread={reread} onRefresh={refresh} />;
 }

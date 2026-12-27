@@ -1,5 +1,5 @@
 'use client';
-// SCR-021 등록 정보 고치기의 작업대. 적던 값과 그 판이 모두 연 때의 것이라, 서버 값으로 다시 열면 부르는 쪽이 이 부품을 새로 만든다.
+// SCR-021 등록 정보 고치기의 작업대. 등록 정보를 다시 불러오면 그 폼만 새로 시작하고, 따로 저장하는 이미지와 회차에 적던 값은 남는다.
 // 이미지와 회차 시각은 EditImages·EditRoundTimes가 따로 저장하고, 그 뒤 공연 상세만 새로 읽는다. 등록 정보에 적던 값과 그 판은 그대로 둔다(ADR-0507 결정 4).
 import Link from 'next/link';
 import type { PartnerProductionOverview, PartnerProductionWithEtag } from '@/shared/api/partner-live';
@@ -19,27 +19,27 @@ export interface EditWorkspaceProps {
   detail: PartnerProductionOverview;
   /** 새 값을 받지 못해 앞서 받은 값을 보이는 중 */
   isShowingOld: boolean;
-  /** 적던 값을 버리고 서버 값으로 다시 연다 */
-  onReload: () => void;
+  /** 공연 상세를 새로 읽어 돌려준다. 읽지 못하면 null이다 */
+  onReread: () => Promise<PartnerProductionWithEtag | null>;
   /** 적던 값은 두고 공연 상세만 새로 읽는다 */
   onRefresh: () => void;
 }
 
-export function EditWorkspace({ productionId, start, detail, isShowingOld, onReload, onRefresh }: EditWorkspaceProps) {
+export function EditWorkspace({ productionId, start, detail, isShowingOld, onReread, onRefresh }: EditWorkspaceProps) {
   const placeLocked = detail.hasApprovalHistory;
-  const editor = useEditForm({ productionId, start, placeLocked });
+  const editor = useEditForm({ productionId, start, placeLocked, onReread });
 
   return (
     <>
       <EditHeader productionId={productionId} detail={detail} />
 
-      {editor.notice ? <EditSaveNotice productionId={productionId} notice={editor.notice} isBusy={editor.busy} onReload={onReload} onRetry={() => void editor.save()} /> : null}
+      {editor.notice ? <EditSaveNotice productionId={productionId} notice={editor.notice} isBusy={editor.busy} onReload={() => void editor.reload()} onRetry={() => void editor.save()} /> : null}
 
       {isShowingOld ? (
         <div className="banner banner-warning" role="alert" style={{ marginBottom: 16 }}>
           <i className="ic ic-alert" aria-hidden="true" />
           <div className="banner-body">
-            저장은 했지만 새 내용을 불러오지 못했습니다. 적던 값은 그대로 있습니다
+            새 내용을 불러오지 못했습니다. 적던 값은 그대로 있습니다
             <div className="row" style={{ marginTop: 8 }}>
               <button className="btn btn-outline btn-sm" type="button" onClick={onRefresh}>
                 새 내용 불러오기
@@ -52,6 +52,7 @@ export function EditWorkspace({ productionId, start, detail, isShowingOld, onRel
       <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-5" style={{ rowGap: 20, alignItems: 'start' }}>
         <div className="span-7">
           <EditProductionForm
+            key={editor.rereads}
             detail={detail}
             draft={editor.form}
             placeLocked={placeLocked}

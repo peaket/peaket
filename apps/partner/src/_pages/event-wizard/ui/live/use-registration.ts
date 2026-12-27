@@ -29,7 +29,12 @@ interface RegistrationInput {
   /** 이미지 줄 키 → 올릴 이미지가 있는 곳 */
   sourceOf: (key: string) => ImageSource | undefined;
   /** 계정 임시저장. 등록한 공연과 끝낸 일을 거기에도 적고, 다 끝나면 지운다 */
-  account: { sync: () => Promise<void>; discard: () => Promise<void> };
+  account: {
+    sync: () => Promise<void>;
+    discard: () => Promise<void>;
+    /** 보내는 중인 [임시저장]이 끝날 때까지 기다린다 */
+    settled: () => Promise<void>;
+  };
   onUnauthorized: () => void;
 }
 
@@ -69,6 +74,10 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
   accountDraft.current = account;
   /** 이어지는 비동기 일이 읽는 가장 새 값 */
   const latest = useRef(state);
+  /** 올리기는 한 번에 하나씩 한다. 나란히 보내면 앞 장이 올라갔는지 모른 채 순서를 정한다 */
+  const uploads = useRef<Promise<void>>(Promise.resolve());
+  /** 답을 잃어 올라갔을 수 있는 줄 키. 다음 장의 순서를 정할 때 자리를 센다 */
+  const lostKeys = useRef(new Set<string>());
 
   const update = useCallback((patch: (r: Registration) => Registration) => {
     if (!latest.current) return;
@@ -80,15 +89,21 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
   const keep = useCallback(async () => {
     const now = latest.current;
     if (!now) return;
-    const isSeatmapDone = now.seatmap.status === 'saved' || now.seatmap.status === 'none';
-    if (isSeatmapDone && now.images.every((x) => now.registered.imageKeys.includes(x.key))) {
+    autosave.change({ registered: now.registered });
+    await autosave.flush();
+    if (!hasSettled(now)) return;
+    // 하던 [임시저장]이 뒤늦게 끝나면 지웠어야 할 초안이 계정에 남는다
+    await accountDraft.current.settled();
+    const last = latest.current;
+    // 기다리는 사이 다시 하기 시작한 일이 있으면 그 일이 끝날 때 적는다
+    if (!last || !hasSettled(last)) return;
+    const isSeatmapDone = last.seatmap.status === 'saved' || last.seatmap.status === 'none';
+    if (isSeatmapDone && last.images.every((x) => last.registered.imageKeys.includes(x.key))) {
       await accountDraft.current.discard();
       return autosave.close();
     }
-    autosave.change({ registered: now.registered });
-    await autosave.flush();
-    // 다른 컴퓨터가 끝낸 일을 남은 일로 보지 않게 계정에도 적는다. 할 일이 아직 이어지면 끝에 한 번만 적는다
-    if (hasSettled(now)) await accountDraft.current.sync();
+    // 다른 컴퓨터가 끝낸 일을 남은 일로 보지 않게 계정에도 적는다
+    await accountDraft.current.sync();
   }, [autosave]);
 
   const saveSeatmap = useCallback(async () => {
@@ -103,14 +118,12 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
     await keep();
   }, [autosave, keep, update]);
 
-  /** 포스터부터 한 장씩 올린다. only를 주면 그 줄만 다시 올린다 */
-  const uploadImages = useCallback(
-    async (only?: readonly string[]) => {
+  /** 이 줄들을 한 장씩 올린다. 시작할 때의 가장 새 값으로 순서를 정한다 */
+  const upload = useCallback(
+    async (keys: readonly string[]) => {
       const now = latest.current;
-      if (!now || now.images.length === 0) return keep();
+      if (!now) return;
       const { productionId, imageKeys } = now.registered;
-      const targets = now.images.filter((x) => !imageKeys.includes(x.key) && (!only || only.includes(x.key)));
-      update((r) => ({ ...r, rows: new Map([...r.rows, ...targets.map((x) => [x.key, { key: x.key, status: 'uploading' }] as const)]) }));
       // 올리기 코드는 이때 늦게 싣는다. 덩어리를 받지 못하면 줄마다 오류(다시 올리기 가능)가 된다(runUploads)
       await runUploads({
         load: () => import('../../model/image-upload'),
@@ -119,8 +132,10 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
         fileOf: sourceOf,
         send: sendFrom(draftId),
         done: imageKeys,
-        only: targets.map((x) => x.key),
+        lost: [...lostKeys.current],
+        only: keys,
         onEach: (row) => {
+          if (row.mayBeUploaded) lostKeys.current.add(row.key);
           update((r) => ({ ...r, rows: new Map(r.rows).set(row.key, row), registered: row.status === 'done' ? { ...r.registered, imageKeys: [...r.registered.imageKeys, row.key] } : r.registered }));
           // 로그인이 끝났으면 등록 경로처럼 로그인으로 보낸다
           if (row.status === 'error' && row.unauthorized) onUnauthorized();
@@ -130,6 +145,20 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
       void productionChanged(queryClient, productionId);
     },
     [draftId, sourceOf, keep, onUnauthorized, queryClient, update],
+  );
+
+  /** 포스터부터 한 장씩 올린다. only를 주면 그 줄만 다시 올린다. 앞서 하던 올리기가 있으면 그 뒤에 한다 */
+  const uploadImages = useCallback(
+    async (only?: readonly string[]) => {
+      const now = latest.current;
+      if (!now || now.images.length === 0) return keep();
+      const keys = now.images.map((x) => x.key).filter((key) => !now.registered.imageKeys.includes(key) && now.rows.get(key)?.status !== 'uploading' && (!only || only.includes(key)));
+      update((r) => ({ ...r, rows: new Map([...r.rows, ...keys.map((key) => [key, { key, status: 'uploading' }] as const)]) }));
+      const turn = uploads.current.then(() => upload(keys));
+      uploads.current = turn.catch(() => {});
+      await turn;
+    },
+    [keep, update, upload],
   );
 
   const register = useCallback(

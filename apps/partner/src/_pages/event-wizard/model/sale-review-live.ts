@@ -1,6 +1,6 @@
 // SCR-021 5단계 판매 승인 요청의 폼·검사·본문·상태(BAT-617, LCH-080, d5 §6.4, ADR-0327).
 // React·브라우저를 모르는 순수 함수만 둔다. 계좌번호는 요청 본문에만 쓰고 어디에도 저장하지 않는다(지급대행 연동 전).
-import type { ProblemShape } from '../../../shared/api/problem.ts';
+import { isAnswerLost, type ProblemShape } from '../../../shared/api/problem.ts';
 
 export type SaleReviewStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 export type ReportKind = 'NUMBER' | 'EXEMPTION';
@@ -143,7 +143,7 @@ export function validateSaleReview(form: SaleReviewForm): SaleReviewIssue[] {
 
   if (!form.wheelchair.confirmed) out.push(issue('wheelchair.confirmed', '휠체어석의 수와 위치를 공연장 좌석 배치도와 대조해 확인해 주세요'));
   if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim() === '') out.push(issue('wheelchair.note', '기타를 골랐으면 이유를 적어 주세요'));
-  if (form.wheelchair.note.trim().length > 500) out.push(issue('wheelchair.note', '이유는 500자까지 적을 수 있습니다'));
+  if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim().length > 500) out.push(issue('wheelchair.note', '이유는 500자까지 적을 수 있습니다'));
   return out;
 }
 
@@ -168,7 +168,8 @@ export function toSaleReviewBody(form: SaleReviewForm) {
     accessibleSeating: {
       confirmed: true as const,
       ...(form.wheelchair.shortfallReason !== '' ? { shortfallReason: form.wheelchair.shortfallReason } : {}),
-      ...(form.wheelchair.note.trim() !== '' ? { note: form.wheelchair.note.trim() } : {}),
+      // 이유 칸은 '기타'일 때만 보인다. 적다가 다른 이유로 바꿨으면 보이지 않는 글을 보내지 않는다
+      ...(form.wheelchair.shortfallReason === 'OTHER' ? { note: form.wheelchair.note.trim() } : {}),
     },
   };
 }
@@ -218,6 +219,9 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
     const n = typeof p.extensions?.missingSeats === 'number' ? ` ${p.extensions.missingSeats.toLocaleString('ko-KR')}석` : '';
     return `입장 게이트가 정해지지 않은 좌석${n}이 있어 판매 승인을 요청할 수 없습니다. 좌석맵에서 입장 게이트를 채운 뒤 다시 요청해 주세요.`;
   }
+  if (p.type === 'payout-account-holder-mismatch') {
+    return '예금주가 판매자 상호나 대표자와 달라 판매 승인을 요청할 수 없습니다. 판매자 상호나 대표자와 같은 예금주의 계좌로 고친 뒤 다시 요청해 주세요.';
+  }
   return '입력한 값을 다시 확인해 주세요.';
 }
 
@@ -230,6 +234,18 @@ export interface SaleReviewProblem {
   /** 등록 정보 고치기에서 풀 수 있는 까닭이다 */
   fixInEdit?: true;
 }
+
+/** 5xx지만 접수하지 않았다고 서버가 이름으로 알려 준 것(openapi createPartnerProductionSaleReview 502·503) */
+const NOT_ACCEPTED_TEXT: Readonly<Record<string, string>> = {
+  'payout-agency-update-failed': '결제사에 정산 계좌를 등록하지 못해 판매 승인을 요청하지 못했습니다.',
+  'payout-holder-lookup-unavailable': '지금은 예금주를 확인할 수 없어 판매 승인을 요청하지 못했습니다.',
+  'payout-dependency-unavailable': '지금은 지급대행 등록을 할 수 없어 판매 승인을 요청하지 못했습니다.',
+  'payout-gateway-unavailable': '지금은 지급대행 등록을 할 수 없어 판매 승인을 요청하지 못했습니다.',
+  'authz-unavailable': '지금은 권한을 확인할 수 없어 처리하지 못했습니다.',
+};
+
+/** 서버가 받아들였는지 알 수 없는 실패인가 */
+export const isReviewOutcomeUnknown = (e: unknown): boolean => isAnswerLost(e) && !(((e as Partial<ProblemShape> | null)?.type ?? '') in NOT_ACCEPTED_TEXT);
 
 const FIX_IN_EDIT: readonly unknown[] = ['sale-review-images-missing', 'sale-review-open-passed'];
 
@@ -248,6 +264,8 @@ export function problemOf(e: unknown): SaleReviewProblem {
   if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}) };
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다.', reload: false };
+  const notAccepted = NOT_ACCEPTED_TEXT[p.type ?? ''];
+  if (notAccepted) return { kind: 'server', message: `${notAccepted} 적은 값은 그대로 있으니 잠시 뒤 다시 요청해 주세요.`, reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   return { kind: 'unknown', message: '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
 }

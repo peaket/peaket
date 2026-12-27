@@ -12,12 +12,14 @@ export interface EditSaveNoticeProps {
   onRetry: () => void;
 }
 
+const TITLE: Record<EditNotice['tone'], string> = { ok: '저장했습니다', bad: '저장하지 못했습니다', lost: '저장됐는지 확인하지 못했습니다' };
+
 export function EditSaveNotice({ productionId, notice, isBusy, onReload, onRetry }: EditSaveNoticeProps) {
   return (
     <div className={`banner ${notice.tone === 'ok' ? 'banner-info' : 'banner-danger'}`} role={notice.tone === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 16 }}>
       <i className={notice.tone === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
       <div className="banner-body">
-        <span className="banner-title">{notice.tone === 'ok' ? '저장했습니다' : '저장하지 못했습니다'}</span>
+        <span className="banner-title">{TITLE[notice.tone]}</span>
         {notice.text}
         {notice.traceId ? <span className="t-xs muted"> · 문의 번호 {notice.traceId}</span> : null}
         {notice.login || notice.reload || notice.retry ? (

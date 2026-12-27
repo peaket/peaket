@@ -4,6 +4,7 @@
 // 이미 정해진 시각이라 등록 화면과 달리 다른 칸을 자동으로 바꾸지 않는다.
 import { useEffect, useRef, useState } from 'react';
 import { updatePartnerEvent, type PartnerHomeEvent } from '@/shared/api/partner-live';
+import { isAnswerLost } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { roundRowsOf, type EditRoundRow } from '../../model/edit-live';
 import { changedTimes, roundDraftOf, roundLock, roundPatch, roundSaveProblemOf, validateRoundEdit, type RoundSaveProblem } from '../../model/edit-rounds';
@@ -108,6 +109,8 @@ function EditRound({ no, event, row, runningMinutes, onSaved }: { no: number; ev
   const [busy, setBusy] = useState(false);
   /** 같은 틱에 두 번 눌러도 한 번만 보낸다 */
   const inFlight = useRef(false);
+  /** 저장의 답을 잃은 적이 있는가. 새 판을 받을 때까지 기억한다 */
+  const wasLost = useRef(false);
 
   const latest = saved && saved.version > event.version ? saved : event;
   const base = editing?.base ?? latest;
@@ -154,12 +157,14 @@ function EditRound({ no, event, row, runningMinutes, onSaved }: { no: number; ev
     setBusy(true);
     try {
       const result = await updatePartnerEvent(event.eventId, patch, base.version);
+      wasLost.current = false;
       setSaved(savedEvent(base, patch, result.version));
       discard();
       setDone([`${no}회차 시각을 저장했습니다`, ...result.warnings.map(warningText)]);
       onSaved();
     } catch (e: unknown) {
-      setProblem(roundSaveProblemOf(e));
+      setProblem(roundSaveProblemOf(e, wasLost.current));
+      if (isAnswerLost(e)) wasLost.current = true;
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -184,6 +189,7 @@ function EditRound({ no, event, row, runningMinutes, onSaved }: { no: number; ev
               type="button"
               onClick={() => {
                 discard();
+                wasLost.current = false;
                 onSaved();
               }}
             >

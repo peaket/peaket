@@ -21,7 +21,7 @@ test('S-T41 ⑫ 화면은 실제 판매 승인 현황·요청·변경 취소 API
   assert.match(page, /import\('@\/shared\/api'\)/);
   assert.match(page, /partnerApi\(\)\.request/);
   assert.match(page, /await productionChanged\(queryClient, productionId\)/);
-  assert.match(page, /await rereadChanged\(\)/);
+  assert.match(page, /await rereadChanged\(\{ keepsTyped: (true|false) \}\)/);
   assert.match(page, /spinner|불러오는 중/);
 });
 

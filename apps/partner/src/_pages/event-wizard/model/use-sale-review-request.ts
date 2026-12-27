@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { productionChanged } from '@/shared/api/queries/productions';
-import { problemOf, toSaleReviewBody } from './sale-review-live';
+import { useSending } from '@/shared/lib/use-sending';
+import { isReviewOutcomeUnknown, problemOf, toSaleReviewBody } from './sale-review-live';
+import { saleReviewQuery } from './sale-review-query';
 import type { SaleReviewFormState } from './use-sale-review-form';
 
 /** 요청·변경 취소의 결과 */
@@ -21,37 +23,53 @@ export interface SaleReviewRequestOptions {
   onRefused: (error: unknown) => void;
 }
 
+/** 한 일의 결과 글. lost는 답을 받지 못해 됐는지 모를 때다 */
+const REQUEST_TEXT = {
+  done: '판매 승인을 요청했습니다. 운영자가 확인하면 상태가 바뀝니다.',
+  lost: '답을 받지 못했습니다. 판매 승인 요청이 이미 접수됐을 수 있습니다. 지금 상태를 확인하고, 아직 요청할 수 있으면 적은 값 그대로 다시 보내 주세요.',
+};
+const CANCEL_TEXT = {
+  done: '변경 요청을 취소했습니다. 마지막 승인 내용으로 돌아갔습니다.',
+  lost: '답을 받지 못했습니다. 변경이 이미 취소됐을 수 있습니다. 지금 상태를 확인하고, 그대로면 다시 취소해 주세요.',
+};
+
 const api = () => import('@/shared/api');
 
 export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleReviewRequestOptions) {
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState<'request' | 'cancel' | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { isSending: busy, send: exclusively } = useSending();
   const [notice, setNotice] = useState<SaleReviewNotice | null>(null);
 
-  /** 요청이나 취소로 공연이 바뀌었다. 이 현황과 함께 다른 화면의 공연도 다시 받는다 */
-  const rereadChanged = async () => {
+  /** 공연이 바뀌었거나 바뀌었을 수 있다. 이 현황과 함께 다른 화면의 공연도 다시 받는다 */
+  const rereadChanged = async (o: { keepsTyped: boolean }) => {
     await productionChanged(queryClient, productionId);
-    editor.discard();
+    const reread = queryClient.getQueryState(saleReviewQuery(productionId).queryKey);
+    editor.settle(reread?.status === 'success' ? reread.data : undefined, o);
   };
 
-  const send = async (request: () => Promise<unknown>, done: string) => {
-    setBusy(true);
+  const send = async (request: () => Promise<unknown>, text: { done: string; lost: string }) => {
     setNotice(null);
     try {
       await request();
-      setConfirm(null);
-      setNotice({ tone: 'ok', text: done });
-      await rereadChanged();
     } catch (e) {
+      setConfirm(null);
+      if (isReviewOutcomeUnknown(e)) {
+        setNotice({ tone: 'bad', text: text.lost });
+        await rereadChanged({ keepsTyped: true });
+        return;
+      }
       const p = problemOf(e);
       onRefused(e);
-      setConfirm(null);
       setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
-      if (p.reload) await rereadChanged();
-    } finally {
-      setBusy(false);
+      if (p.reload) await rereadChanged({ keepsTyped: false });
+      return;
     }
+    setConfirm(null);
+    setNotice({ tone: 'ok', text: text.done });
+    await productionChanged(queryClient, productionId);
+    // 받아들인 값이다. 현황을 다시 읽지 못했어도 계좌번호를 남기지 않는다
+    editor.discard();
   };
 
   return {
@@ -65,24 +83,24 @@ export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleRe
       if (editor.check()) setConfirm('request');
     },
     askCancel: () => setConfirm('cancel'),
-    sendRequest: async () => {
-      if (busy) return;
-      if (!editor.check()) {
-        setConfirm(null);
-        return;
-      }
-      await send(async () => {
-        const { partnerApi, OPERATIONS } = await api();
-        await partnerApi().request(OPERATIONS.createPartnerProductionSaleReview, { params: { productionId }, body: toSaleReviewBody(editor.form) });
-      }, '판매 승인을 요청했습니다. 운영자가 확인하면 상태가 바뀝니다.');
-    },
-    cancelChange: async () => {
-      if (busy) return;
-      await send(async () => {
-        const { partnerApi, OPERATIONS } = await api();
-        await partnerApi().request(OPERATIONS.deletePartnerProductionSaleReview, { params: { productionId } });
-      }, '변경 요청을 취소했습니다. 마지막 승인 내용으로 돌아갔습니다.');
-    },
+    sendRequest: () =>
+      exclusively(async () => {
+        if (!editor.check()) {
+          setConfirm(null);
+          return;
+        }
+        await send(async () => {
+          const { partnerApi, OPERATIONS } = await api();
+          await partnerApi().request(OPERATIONS.createPartnerProductionSaleReview, { params: { productionId }, body: toSaleReviewBody(editor.form) });
+        }, REQUEST_TEXT);
+      }),
+    cancelChange: () =>
+      exclusively(() =>
+        send(async () => {
+          const { partnerApi, OPERATIONS } = await api();
+          await partnerApi().request(OPERATIONS.deletePartnerProductionSaleReview, { params: { productionId } });
+        }, CANCEL_TEXT),
+      ),
   };
 }
 
