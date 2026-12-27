@@ -49,6 +49,7 @@ test('[ASVS v5.0.0-1.2.9] 값을 넣어 만드는 정규식은 정적인 틀이�
   const made = [...new Set(linesWith(/new RegExp\(\s*`[^`]*\$\{/).map((x) => x.path))].sort();
   // 새 자리가 생기면 넣는 값이 사용자 입력인지 보고, 이스케이프한 뒤 여기에 더한다
   assert.deepEqual(made, [
+    'apps/partner/src/_pages/partner-settings/model/use-payout-change.ts',
     'apps/partner/src/features/rich-text/paste.ts',
     'apps/web/src/_app/layouts/document-locale.tsx',
     'apps/web/src/_app/security/page-headers.ts',
