@@ -108,6 +108,11 @@ interface StaleCancels {
   readonly mismatched: number;
   readonly unchecked: { readonly count: number; readonly orderIds: readonly string[] };
 }
+/** 맞추기 묶음의 한 줄과 그 판단 */
+interface DecidedRow {
+  readonly row: ReconCompareRow;
+  readonly decision: ReconDecision;
+}
 const NO_STALE_CANCELS: StaleCancels = { mismatched: 0, unchecked: { count: 0, orderIds: [] } };
 
 const sleepDefault = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -324,42 +329,60 @@ export class PaymentReconciliation {
     return MATCH;
   }
 
-  /** 맞추기 묶음 하나. 다 읽으면 단계를 LEDGER로 넘긴다. 멈춤 신호가 오면 거짓이다(그 묶음은 커서를 쓰지 않아 다시 한다) */
-  async #compareBatch(c: RunContext): Promise<boolean> {
-    const { store, clock } = this.deps;
-    const { run } = c;
-    const rows = await store.readCompareBatch(run, RECON_BATCH);
-    const decided: { row: ReconCompareRow; decision: ReconDecision }[] = [];
+  /** 맞추기 묶음의 줄마다 판단한다. 멈춤 신호가 오면 undefined다 */
+  async #judgeRows(c: RunContext, rows: readonly ReconCompareRow[]): Promise<DecidedRow[] | undefined> {
+    const decided: DecidedRow[] = [];
     for (const row of rows) {
       const current = await this.#currentRow(c, row);
-      if (current === undefined) return false;
+      if (current === undefined) return undefined;
       if (current === null) {
         decided.push({ row, decision: MATCH });
         continue;
       }
-      let decision: ReconDecision | undefined = decideReconciliation(current, current.ledger, run.pg);
+      let decision: ReconDecision | undefined = decideReconciliation(current, current.ledger, c.run.pg);
       if (decision.kind === 'MATCH' && needsCancelBalance(current, current.ledger)) decision = await this.#listedCancelBalance(c, current.ledger);
-      if (decision === undefined) return false;
+      if (decision === undefined) return undefined;
       decided.push({ row: current, decision });
     }
-    const diffs = decided.flatMap(({ row, decision }) => (decision.kind === 'DIFF' ? [diffOf(run.pg, row, row.ledger, decision)] : []));
-    this.#report(c, decided, await store.insertDiffs(run, diffs));
-    const handOffs = decided.flatMap(({ row, decision }) => (decision.kind === 'DIFF' && decision.action === 'REQUERY' && row.ledger ? [row.ledger.paymentId] : []));
-    if (handOffs.length > 0) await store.handOff(handOffs, clock.now());
-    const approvedAfterClose: { row: ReconCompareRow; decision: ReconDecision }[] = [];
+    return decided;
+  }
+
+  /**
+   * 결제사가 취소한 결제 시도를 단독 조회로 다시 확인한 뒤 닫는다.
+   * @returns 닫는 사이 조회가 먼저 승인을 쓴 줄(코드 리뷰 M7). 멈춤 신호가 오면 undefined다
+   */
+  async #closeCanceled(c: RunContext, decided: readonly DecidedRow[]): Promise<DecidedRow[] | undefined> {
+    const { store, clock, closer } = this.deps;
+    const approvedAfterClose: DecidedRow[] = [];
     for (const { row, decision } of decided) {
       if (decision.kind !== 'DIFF' || decision.action !== 'CLOSE_CANCELED' || row.ledger === undefined) continue;
       const answer = await this.#query(c, row.ledger, { pinAttempt: true });
-      if (answer === undefined) return false;
+      if (answer === undefined) return undefined;
       // 목록의 취소가 이 결제 시도의 전액 취소일 때만 닫는다(포트원은 결제 ID 하나에 시도가 여럿이다, 코드 리뷰 H3). 아니면 단독 조회로 넘긴다
       if (answer.kind !== 'FOUND' || answer.status !== 'CANCELED' || answer.orderRef !== row.ledger.orderId) {
         await store.handOff([row.ledger.paymentId], clock.now());
         continue;
       }
-      const result = await this.deps.closer.resolve(jobOf(row.ledger), { status: 'CANCELED', result: 'DECLINED' });
-      if (result === 'APPLIED') await store.markClosed(run.pg, row.paymentRef, decision.diff);
+      const result = await closer.resolve(jobOf(row.ledger), { status: 'CANCELED', result: 'DECLINED' });
+      if (result === 'APPLIED') await store.markClosed(c.run.pg, row.paymentRef, decision.diff);
       else if ((await store.ledgerStatus(row.ledger.paymentId)) === 'APPROVED') approvedAfterClose.push({ row: { ...row, ledger: { ...row.ledger, status: 'APPROVED' } }, decision: CLOSED_BUT_APPROVED });
     }
+    return approvedAfterClose;
+  }
+
+  /** 맞추기 묶음 하나. 다 읽으면 단계를 LEDGER로 넘긴다. 멈춤 신호가 오면 거짓이다(그 묶음은 커서를 쓰지 않아 다시 한다) */
+  async #compareBatch(c: RunContext): Promise<boolean> {
+    const { store, clock } = this.deps;
+    const { run } = c;
+    const rows = await store.readCompareBatch(run, RECON_BATCH);
+    const decided = await this.#judgeRows(c, rows);
+    if (decided === undefined) return false;
+    const diffs = decided.flatMap(({ row, decision }) => (decision.kind === 'DIFF' ? [diffOf(run.pg, row, row.ledger, decision)] : []));
+    this.#report(c, decided, await store.insertDiffs(run, diffs));
+    const handOffs = decided.flatMap(({ row, decision }) => (decision.kind === 'DIFF' && decision.action === 'REQUERY' && row.ledger ? [row.ledger.paymentId] : []));
+    if (handOffs.length > 0) await store.handOff(handOffs, clock.now());
+    const approvedAfterClose = await this.#closeCanceled(c, decided);
+    if (approvedAfterClose === undefined) return false;
     const extraDiffs = approvedAfterClose.map(({ row, decision }) => diffOf(run.pg, row, row.ledger, decision as Extract<ReconDecision, { kind: 'DIFF' }>));
     if (extraDiffs.length > 0) this.#report(c, approvedAfterClose, await store.insertDiffs(run, extraDiffs));
     const after = rows.length < RECON_BATCH ? undefined : rows[rows.length - 1]!.paymentRef;
@@ -390,10 +413,12 @@ export class PaymentReconciliation {
       for (const row of page) {
         const decision = await this.#cancelBalance(c, row, { skipInProgress: false });
         if (decision === undefined) return undefined;
-        if (typeof decision === 'string') {
-          count += 1;
-          if (orderIds.length < RECON_UNCHECKED_ORDER_IDS) orderIds.push(row.orderId);
-        } else decided.push({ row, decision });
+        if (typeof decision !== 'string') {
+          decided.push({ row, decision });
+          continue;
+        }
+        count += 1;
+        if (orderIds.length < RECON_UNCHECKED_ORDER_IDS) orderIds.push(row.orderId);
       }
       const diffs = decided.flatMap(({ row, decision }) => (decision.kind === 'DIFF' ? [diffOfLedger(c.run.pg, row, decision)] : []));
       this.#report(c, decided, await store.insertDiffs(c.run, diffs));

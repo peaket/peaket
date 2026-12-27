@@ -255,6 +255,23 @@ async function inFlightCancels(tx: DbTransaction, paymentId: string, idemKey: st
     where payment_id = ${paymentId}::uuid and status in ('REQUESTED', 'CANCEL_PENDING') and idempotency_key <> ${idemKey}`);
   return Number((r.rows[0] as { n: number | string }).n);
 }
+/** 이 취소 ID의 어느 시도든 환급을 끝낸(CANCELED) 행이 있는가 */
+async function hasCanceledAttempt(tx: DbTransaction, paymentId: string, cancellationId: string): Promise<boolean> {
+  const base = confirmedCancelIdemKey(cancellationId);
+  const r = await tx.execute(sql`
+          select 1 from payment_cancel
+          where payment_id = ${paymentId}::uuid and status = 'CANCELED'
+            and (idempotency_key = ${base} or starts_with(idempotency_key, ${`${base}-a`}))
+          limit 1`);
+  return r.rows.length > 0;
+}
+/** 그 결제에서 진행 중인 다른 취소의 금액과 만든 시각. idemKey의 행은 뺀다 */
+async function readOtherPendingCancels(tx: DbTransaction, paymentId: string, idemKey: string): Promise<{ amount: number; createdAtMs: number }[]> {
+  const r = await tx.execute(sql`
+        select amount, created_at from payment_cancel
+        where payment_id = ${paymentId}::uuid and status in ('REQUESTED', 'CANCEL_PENDING') and idempotency_key <> ${idemKey}`);
+  return (r.rows as { amount: number | string; created_at: Date | string }[]).map((row) => ({ amount: Number(row.amount), createdAtMs: new Date(row.created_at).getTime() }));
+}
 /** 그 결제의 닫은 시도(FAILED(SUPERSEDED), 먼저 만든 차례)와 끝난 시도(CANCELED). payment 행 잠금을 쥔 뒤에 부른다 */
 async function closedAndFinishedCancels(tx: DbTransaction, paymentId: string): Promise<{ closed: CancelToApply[]; finished: CancelToApply[] }> {
   const r = await tx.execute(sql`
@@ -795,22 +812,11 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
         return { status: 'REJECTED' };
       }
       // 앞 시도가 이미 환급을 끝냈으면 새 시도는 만들지 않는다(같은 취소 ID의 새 시도 = CANCELLED, ADR-0316 B4)
-      if (attempt > 0) {
-        const base = confirmedCancelIdemKey(q.cancellationId);
-        const earlier = await tx.execute(sql`
-          select 1 from payment_cancel
-          where payment_id = ${target.paymentId}::uuid and status = 'CANCELED'
-            and (idempotency_key = ${base} or starts_with(idempotency_key, ${`${base}-a`}))
-          limit 1`);
-        if (earlier.rows.length > 0) return { status: 'DONE', cancelledAmount: ledger.cancelledAmount };
-      }
+      if (attempt > 0 && (await hasCanceledAttempt(tx, target.paymentId, q.cancellationId))) return { status: 'DONE', cancelledAmount: ledger.cancelledAmount };
       if (own !== undefined && q.amount !== undefined && q.amount !== own.amount) return { status: 'AMOUNT_MISMATCH' };
       if (!isConfirmedStatus(ledger.status)) return { status: 'NOT_CONFIRMED' };
       const now = this.o.clock.now();
-      const others = await tx.execute(sql`
-        select amount, created_at from payment_cancel
-        where payment_id = ${target.paymentId}::uuid and status in ('REQUESTED', 'CANCEL_PENDING') and idempotency_key <> ${idemKey}`);
-      const pending = (others.rows as { amount: number | string; created_at: Date | string }[]).map((r) => ({ amount: Number(r.amount), createdAtMs: new Date(r.created_at).getTime() }));
+      const pending = await readOtherPendingCancels(tx, target.paymentId, idemKey);
       // 10분 안의 진행 중 다른 취소가 있으면 금액과 관계없이 결과 모름이 먼저다(599,999ms는 막고 600,000ms는 막지 않는다)
       if (pending.some((p) => now - p.createdAtMs < CONFIRMED_CANCEL_BUSY_WINDOW_MS)) return { status: 'BUSY' };
       const remaining = ledger.amount - ledger.cancelledAmount;
@@ -834,16 +840,20 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
       await tx.execute(sql`
         insert into payment_cancel (id, payment_id, idempotency_key, attempt, amount, reason, full_cancel, expected_balance, status, created_at)
         values (${uuidv7(this.o.clock)}::uuid, ${target.paymentId}::uuid, ${idemKey}, ${attempt}, ${amount}, ${q.reason}, ${fullCancel}, ${remaining}, 'REQUESTED', ${new Date(now)}::timestamptz)`);
-      const key = confirmedCancelEventKey(target.paymentId, q.cancellationId);
-      const sent = await tx.execute(sql`select 1 from payment_event where payment_id = ${target.paymentId}::uuid and type = ${CONFIRMED_CANCEL_SENT_EVENT_TYPE} and event_key = ${key}::uuid limit 1`);
-      if (sent.rows.length === 0) {
-        const seq = await nextSeq(tx, target.paymentId);
-        await tx.execute(sql`
-          insert into payment_event (payment_id, seq, event_key, type, exported, occurred_at)
-          values (${target.paymentId}::uuid, ${seq}, ${key}::uuid, ${CONFIRMED_CANCEL_SENT_EVENT_TYPE}, false, ${new Date(now)}::timestamptz)`);
-      }
+      await this.#recordConfirmedCancelSent(tx, target.paymentId, q.cancellationId, now);
       return { status: 'BEGUN', record, replay: false, virtualAccount };
     }, budget);
+  }
+
+  /** 이 취소 ID를 결제사에 보내기 시작했다는 안쪽 사건을 한 번만 남긴다 */
+  async #recordConfirmedCancelSent(tx: DbTransaction, paymentId: string, cancellationId: string, nowMs: number): Promise<void> {
+    const key = confirmedCancelEventKey(paymentId, cancellationId);
+    const sent = await tx.execute(sql`select 1 from payment_event where payment_id = ${paymentId}::uuid and type = ${CONFIRMED_CANCEL_SENT_EVENT_TYPE} and event_key = ${key}::uuid limit 1`);
+    if (sent.rows.length > 0) return;
+    const seq = await nextSeq(tx, paymentId);
+    await tx.execute(sql`
+          insert into payment_event (payment_id, seq, event_key, type, exported, occurred_at)
+          values (${paymentId}::uuid, ${seq}, ${key}::uuid, ${CONFIRMED_CANCEL_SENT_EVENT_TYPE}, false, ${new Date(nowMs)}::timestamptz)`);
   }
 
   /** 같은 취소 ID의 더 뒤 시도 행이 있는가 */

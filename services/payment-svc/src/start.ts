@@ -14,7 +14,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
-import { type Clock, createDatabase, createHotRedis, createService, FunnelStageSignals, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { type Clock, createDatabase, createHotRedis, createService, type Database, FunnelStageSignals, HotPathMetrics, type HotRedis, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, type PlatformService, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
@@ -130,6 +130,7 @@ import {
   ManualPortonePayoutGateway,
   SETTLEMENT_DUE_LEASE_NAME,
   SettlementDueWorker,
+  type SettlementModuleDeps,
   Settlements,
   settlementApprovalLog,
   UnavailablePayoutApprovalVerifier,
@@ -246,6 +247,86 @@ export interface StartedService {
   ports: { appPort: number; managementPort: number; grpcPort: number; controlPort?: number };
 }
 
+/** 로거가 선 뒤에 잇는 정산 로그. 그 전에 온 줄은 버린다 */
+function lateSettlementApprovalLog(current: () => SettlementApprovalLog | undefined): SettlementApprovalLog {
+  return {
+    approved: (e) => current()?.approved(e),
+    rejected: (e) => current()?.rejected(e),
+    authzDenied: (e) => current()?.authzDenied?.(e),
+    statementExported: (e) => current()?.statementExported?.(e),
+    awaitingAmountUnavailable: (e) => current()?.awaitingAmountUnavailable?.(e),
+    productMarksDeferred: (e) => current()?.productMarksDeferred?.(e),
+    caseNoticeFailed: (e) => current()?.caseNoticeFailed?.(e),
+    payoutCaseNoticeFailed: (e) => current()?.payoutCaseNoticeFailed?.(e),
+    webhookSignatureInvalid: (e) => current()?.webhookSignatureInvalid?.(e),
+    webhookLate: (e) => current()?.webhookLate?.(e),
+    webhookUnconfigured: (e) => current()?.webhookUnconfigured?.(e),
+    tossJweInvalid: (e) => current()?.tossJweInvalid?.(e),
+    payoutJobFailed: (e) => current()?.payoutJobFailed?.(e),
+  };
+}
+
+/** 파트너 정산 경로의 관리자 인증. identity-svc 주소가 없으면 local·ci는 모두 거절하는 대역, 그 밖은 시작 실패다 */
+function adminAuthzOf(env: Record<string, string | undefined>): GrpcAdminAuthz | DenyAllAdminAuthz {
+  if (env.PEAKET_IDENTITY_GRPC_URL) return new GrpcAdminAuthz(env.PEAKET_IDENTITY_GRPC_URL);
+  if (env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci') return new DenyAllAdminAuthz();
+  throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(파트너 정산 경로의 관리자 인증)');
+}
+
+/** 정산 모듈의 의존 조립. core-svc·ops-svc 주소가 없으면 그 원천은 503 대역이거나 비어 있다 */
+function settlementModuleDeps(o: {
+  env: Record<string, string | undefined>;
+  database: Database;
+  store: SettlementStore;
+  holidays: ReadonlySet<string>;
+  log: SettlementApprovalLog;
+  signals: SettlementSignals;
+  tossPayout: Pick<ReturnType<typeof assembleTossPayout>, 'gateway' | 'pgBalance' | 'transport'>;
+  tossTerms: ReturnType<typeof tossPayoutTerms>;
+  portonePlatform: ReturnType<typeof assemblePortonePlatform>;
+  portonePayoutConfig: ReturnType<typeof portonePayoutConfigured>;
+  opsSinks: ReturnType<typeof assembleOpsSettlementSinks>;
+  reauthRedis: HotRedis | undefined;
+}): SettlementModuleDeps {
+  const { env, database, store, holidays, log, signals, tossPayout, tossTerms, portonePlatform, portonePayoutConfig, opsSinks, reauthRedis } = o;
+  const coreUrl = env.PEAKET_CORE_HTTP_URL;
+  const opsUrl = env.PEAKET_OPS_HTTP_URL;
+  const token = env.PEAKET_INTERNAL_TOKEN;
+  return {
+    // 정산서 전이는 상태·감사·trade.settlements Outbox를 한 트랜잭션에 쓴다(ADR-0368 결정 2). Outbox 릴레이가 그대로 보낸다
+    store,
+    payments: new DrizzleSettlementPaymentSource(database),
+    products: coreUrl ? new HttpProductSettlementSource(coreUrl, token) : new UnavailableProductSettlementSource(),
+    ...(coreUrl ? { events: new HttpDueEventSettlementSource(coreUrl, token), eventCommission: new HttpEventCommissionRateSource(coreUrl, token), eventLabels: new HttpEventLabelSource(coreUrl, token) } : {}),
+    approvals: opsUrl ? new HttpPayoutApprovalVerifier(opsUrl, token) : new UnavailablePayoutApprovalVerifier(),
+    // 수기 조정 적용은 ops 승인 기록과 대조하고(ADR-0368 결정 8), 이의는 ops CS 처리함 건을 연다(결정 5). ops 주소가 없으면 조정 적용은 503, 이의는 건 없이 남는다
+    adjustmentApprovals: opsUrl ? new HttpAdjustmentApprovalVerifier(opsUrl, token) : new UnavailableAdjustmentApprovalVerifier(),
+    ...(opsUrl ? { caseNotice: new HttpSettlementCaseNotice(opsUrl, token) } : {}),
+    holidays,
+    saleSuspensions: coreUrl ? new HttpSaleSuspensionSource(coreUrl, token) : new UnavailableSaleSuspensionSource(),
+    ...(coreUrl ? { promoterContracts: new HttpPromoterContractSource(coreUrl, token) } : {}),
+    // 토스 지급대행(F-07-6 ADR-0369): 설정이 있으면 JWE 전송·지급 어댑터·잔액 원천·셀러 등록·잔액 대사 장부를, 없으면 503 어댑터·잔액 확인 생략
+    pgBalance: tossPayout.pgBalance ?? new HttpPgBalanceSource(undefined),
+    log,
+    gateways: [portonePlatform.gateway, tossPayout.gateway],
+    ...(tossPayout.transport ? { tossTransport: tossPayout.transport } : {}),
+    ...(portonePlatform.transport && portonePayoutConfig ? { portone: portonePlatform.transport, portoneConfig: portonePayoutConfig } : {}),
+    payoutAccountAudit: opsSinks.audit,
+    alerts: opsSinks.alerts,
+    signals,
+    tossTerms,
+    pgLedger: new DrizzlePgLedgerSource(database),
+    reauth: env.PEAKET_IDENTITY_JWKS_URL
+      ? new JwksReauthVerifier({
+          jwksUrl: env.PEAKET_IDENTITY_JWKS_URL,
+          issuer: env.PEAKET_IDENTITY_ISSUER ?? 'https://identity.peaket.example',
+          clock: systemClock,
+          jti: reauthJtiStoreFromEnv(env, reauthRedis),
+        })
+      : new UnavailableReauthVerifier(),
+  };
+}
+
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   const config = loadPaymentServiceConfig(env);
@@ -360,24 +441,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
 
   // 로거는 서비스가 선 뒤에 생긴다. 쓰임새에는 늦게 잇는 로그를 넣는다(gRPC·앱 포트는 그 뒤에 열려 그 전에 불리지 않는다)
   let log: PaymentCommandLog | undefined;
-/** 서킷 등록부는 createService 뒤에 만들어 늦게 묶는다(내부 /internal/v1/circuits). */
-let circuitsRef: PgCircuits | undefined;
+  /** 서킷 등록부는 createService 뒤에 만들어 늦게 묶는다(내부 /internal/v1/circuits). */
+  let circuitsRef: PgCircuits | undefined;
   const lateLog: PaymentCommandLog = { mismatch: (e) => log?.mismatch(e) };
-  const lateApprovalLog: SettlementApprovalLog = {
-    approved: (e) => approvalLog?.approved(e),
-    rejected: (e) => approvalLog?.rejected(e),
-    authzDenied: (e) => approvalLog?.authzDenied?.(e),
-    statementExported: (e) => approvalLog?.statementExported?.(e),
-    awaitingAmountUnavailable: (e) => approvalLog?.awaitingAmountUnavailable?.(e),
-    productMarksDeferred: (e) => approvalLog?.productMarksDeferred?.(e),
-    caseNoticeFailed: (e) => approvalLog?.caseNoticeFailed?.(e),
-    payoutCaseNoticeFailed: (e) => approvalLog?.payoutCaseNoticeFailed?.(e),
-    webhookSignatureInvalid: (e) => approvalLog?.webhookSignatureInvalid?.(e),
-    webhookLate: (e) => approvalLog?.webhookLate?.(e),
-    webhookUnconfigured: (e) => approvalLog?.webhookUnconfigured?.(e),
-    tossJweInvalid: (e) => approvalLog?.tossJweInvalid?.(e),
-    payoutJobFailed: (e) => approvalLog?.payoutJobFailed?.(e),
-  };
+  const lateApprovalLog = lateSettlementApprovalLog(() => approvalLog);
   // 정산 웹훅 수신기는 Settlements가 선 뒤에 묶는다(createWebhook, 시험 리뷰 TR-16). 그 전에는 오지 않는다(포트가 열리기 전)
   let settlementReceiver: SettlementWebhookReceiver | undefined;
   const lateSettlementWebhook: SettlementWebhookReceiver = { receive: (headers, rawBody) => (settlementReceiver ? settlementReceiver.receive(headers, rawBody) : Promise.resolve('STORE_FAILED' as const)) };
@@ -397,13 +464,7 @@ let circuitsRef: PgCircuits | undefined;
     hotPath,
     // 파트너 테넌트당 600회/분 공용 가드(BAT-173, D-T50 ⑦). 재인증 Redis가 아니라 `PEAKET_TENANT_REDIS_URL`의 세션·캐시 Redis다(RV-01)
     ...(tenantRedis ? { tenantRateLimit: { redis: tenantRedis } } : {}),
-    adminAuthz: env.PEAKET_IDENTITY_GRPC_URL
-      ? new GrpcAdminAuthz(env.PEAKET_IDENTITY_GRPC_URL)
-      : env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci'
-        ? new DenyAllAdminAuthz()
-        : (() => {
-            throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(파트너 정산 경로의 관리자 인증)');
-          })(),
+    adminAuthz: adminAuthzOf(env),
     ...(o.logDestination ? { logDestination: o.logDestination } : {}),
     module: AppModule.register({
       store,
@@ -416,39 +477,7 @@ let circuitsRef: PgCircuits | undefined;
       paymentTools: paymentToolsPort,
       // 토스 지급·셀러 웹훅(payout.changed·seller.changed)은 늘 정산 수신기가 받는다. 설정이 없으면 400이고 결제 웹훅 처리로 넘기지 않는다(ADR-0369 결정 5)
       settlementWebhook: lateSettlementWebhook,
-      settlement: {
-        // 정산서 전이는 상태·감사·trade.settlements Outbox를 한 트랜잭션에 쓴다(ADR-0368 결정 2). Outbox 릴레이가 그대로 보낸다
-        store: settlementStore,
-        payments: new DrizzleSettlementPaymentSource(batchDatabase),
-        products: env.PEAKET_CORE_HTTP_URL ? new HttpProductSettlementSource(env.PEAKET_CORE_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) : new UnavailableProductSettlementSource(),
-        ...(env.PEAKET_CORE_HTTP_URL ? { events: new HttpDueEventSettlementSource(env.PEAKET_CORE_HTTP_URL, env.PEAKET_INTERNAL_TOKEN), eventCommission: new HttpEventCommissionRateSource(env.PEAKET_CORE_HTTP_URL, env.PEAKET_INTERNAL_TOKEN), eventLabels: new HttpEventLabelSource(env.PEAKET_CORE_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) } : {}),
-        approvals: env.PEAKET_OPS_HTTP_URL ? new HttpPayoutApprovalVerifier(env.PEAKET_OPS_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) : new UnavailablePayoutApprovalVerifier(),
-        // 수기 조정 적용은 ops 승인 기록과 대조하고(ADR-0368 결정 8), 이의는 ops CS 처리함 건을 연다(결정 5). ops 주소가 없으면 조정 적용은 503, 이의는 건 없이 남는다
-        adjustmentApprovals: env.PEAKET_OPS_HTTP_URL ? new HttpAdjustmentApprovalVerifier(env.PEAKET_OPS_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) : new UnavailableAdjustmentApprovalVerifier(),
-        ...(env.PEAKET_OPS_HTTP_URL ? { caseNotice: new HttpSettlementCaseNotice(env.PEAKET_OPS_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) } : {}),
-        holidays: settlementHolidays,
-        saleSuspensions: env.PEAKET_CORE_HTTP_URL ? new HttpSaleSuspensionSource(env.PEAKET_CORE_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) : new UnavailableSaleSuspensionSource(),
-        ...(env.PEAKET_CORE_HTTP_URL ? { promoterContracts: new HttpPromoterContractSource(env.PEAKET_CORE_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) } : {}),
-        // 토스 지급대행(F-07-6 ADR-0369): 설정이 있으면 JWE 전송·지급 어댑터·잔액 원천·셀러 등록·잔액 대사 장부를, 없으면 503 어댑터·잔액 확인 생략
-        pgBalance: tossPayout.pgBalance ?? new HttpPgBalanceSource(undefined),
-        log: lateApprovalLog,
-        gateways: [portonePlatform.gateway, tossPayout.gateway],
-        ...(tossPayout.transport ? { tossTransport: tossPayout.transport } : {}),
-        ...(portonePlatform.transport && portonePayoutConfig ? { portone: portonePlatform.transport, portoneConfig: portonePayoutConfig } : {}),
-        payoutAccountAudit: opsSinks.audit,
-        alerts: opsSinks.alerts,
-        signals: settlementSignals,
-        tossTerms,
-        pgLedger: new DrizzlePgLedgerSource(batchDatabase),
-        reauth: env.PEAKET_IDENTITY_JWKS_URL
-          ? new JwksReauthVerifier({
-              jwksUrl: env.PEAKET_IDENTITY_JWKS_URL,
-              issuer: env.PEAKET_IDENTITY_ISSUER ?? 'https://identity.peaket.example',
-              clock: systemClock,
-              jti: reauthJtiStoreFromEnv(env, reauthRedis),
-            })
-          : new UnavailableReauthVerifier(),
-      },
+      settlement: settlementModuleDeps({ env, database: batchDatabase, store: settlementStore, holidays: settlementHolidays, log: lateApprovalLog, signals: settlementSignals, tossPayout, tossTerms, portonePlatform, portonePayoutConfig, opsSinks, reauthRedis }),
     }),
     // 이 앱 포트의 HTTP 경로는 웹훅뿐이라 웹훅에 맞춘 시한을 서버 전체에 건다
     requestTimeoutMs: WEBHOOK_REQUEST_TIMEOUT_MS,
@@ -622,49 +651,7 @@ let circuitsRef: PgCircuits | undefined;
   entryPauseElector.start();
   entryPauseJudge.start();
 
-  // 회차 정산 스케줄러(A2-06): Lease로 뽑힌 파드 하나가 회차 종료 다음 영업일 06시(KST)에 끝난 회차를 계산한다.
-  // 첫 실행은 리더가 된 직후 onChange가 force로 부른다(A1V-07).
-  const settlementDueLeaseApi: LeaseApi = env.KUBERNETES_SERVICE_HOST ? inClusterLeaseApi(SETTLEMENT_DUE_LEASE_NAME, env) : memoryLeaseApi();
-  let settlementDueWorker: SettlementDueWorker | undefined;
-  const settlementDueElector = new LeaseElector({
-    api: settlementDueLeaseApi,
-    identity: podId,
-    clock: systemClock,
-    onChange: (leader) => {
-      if (leader) void settlementDueWorker?.tick(true);
-    },
-  });
-  settlementDueWorker = env.PEAKET_CORE_HTTP_URL
-    ? new SettlementDueWorker({
-        settlements: service.app.get(Settlements),
-        leader: settlementDueElector,
-        clock: systemClock,
-        log: {
-          ticked: ({ through, calculated }) => service.logger.info({ kind: 'settlement-due-ticked', through, calculated }, '회차 정산 스케줄러가 돌았다'),
-          failed: (err) => service.logger.error({ kind: 'settlement-due-failed', code: safeErrorCode(err) }, '회차 정산 스케줄러 실패'),
-          productSkipped: ({ periodStart, periodEnd }) => service.logger.warn({ kind: 'settlement-product-skipped', periodStart, periodEnd }, '상품 정산서 주 계산을 건너뛰었다(다음 점검에서 다시 본다)'),
-        },
-      })
-    : undefined;
-  // 토스 지급 전송 일꾼(ADR-0369 결정 7): 같은 리더가 1분 [가정]마다 다시 보낼 묶음을 보낸다. 토스 지급대행 설정이 있을 때만 뜬다
-  const payoutSubmitWorker = tossPayout.transport
-    ? new PayoutSubmitWorker({
-        settlements: service.app.get(Settlements),
-        leader: settlementDueElector,
-        clock: systemClock,
-        onError: (err) => service.logger.error({ kind: 'settlement-payout-submit-failed', code: safeErrorCode(err) }, '토스 지급 전송 일꾼 실패'),
-      })
-    : undefined;
-  // 배상 송금 결과 확정 바퀴(F-07-8 I-06, transfer-refund §6 '송금 결과 확정'): 같은 리더가 1분 [가정]마다 REQUESTED 송금을 PAID·FAILED로 확정한다
-  const compensationRefreshLoop = new CompensationRefreshLoop({
-    transfers: compensationTransfers,
-    leader: settlementDueElector,
-    onError: (err) => service.logger.error({ kind: 'compensation_transfer_refresh_failed', code: safeErrorCode(err) }, '배상 송금 결과 확정 바퀴 실패'),
-  });
-  settlementDueElector.start();
-  settlementDueWorker?.start();
-  payoutSubmitWorker?.start();
-  compensationRefreshLoop.start();
+  const settlementWorkers = startSettlementWorkers({ env, podId, service, sendsTossPayouts: tossPayout.transport !== undefined, compensationTransfers });
 
   let closing: Promise<void> | undefined;
   const shutdown = (): Promise<void> => {
@@ -680,7 +667,7 @@ let circuitsRef: PgCircuits | undefined;
         confirmRunner.stop(),
         unknownResolver.stop(),
         entryPauseJudge.stop().then(() => entryPauseElector.stop()),
-        Promise.all([settlementDueWorker?.stop() ?? Promise.resolve(), payoutSubmitWorker?.stop() ?? Promise.resolve(), compensationRefreshLoop.stop()]).then(() => settlementDueElector.stop()),
+        settlementWorkers.stop(),
       ],
       drain: () => [limitSync!.stop(), channelObserver?.whenIdle() ?? Promise.resolve(), pgAssignmentSettings.stop()],
       closeService: () => service.close(),
@@ -689,4 +676,62 @@ let circuitsRef: PgCircuits | undefined;
     });
   };
   return { close: () => (closing ??= shutdown()), ports: { appPort: httpPorts.port, managementPort: httpPorts.managementPort, grpcPort: grpc.port, ...(controlPort !== undefined ? { controlPort } : {}) } };
+}
+
+/**
+ * 정산 리더의 일꾼 셋. 회차 정산 스케줄러(A2-06): Lease로 뽑힌 파드 하나가 회차 종료 다음 영업일 06시(KST)에 끝난 회차를 계산한다.
+ * 첫 실행은 리더가 된 직후 onChange가 force로 부른다(A1V-07).
+ */
+function startSettlementWorkers(o: {
+  env: Record<string, string | undefined>;
+  podId: string;
+  service: Pick<PlatformService, 'app' | 'logger'>;
+  /** 토스 지급대행 설정이 있는가 */
+  sendsTossPayouts: boolean;
+  compensationTransfers: CompensationTransfers;
+}): { stop(): Promise<void> } {
+  const { service } = o;
+  const leaseApi: LeaseApi = o.env.KUBERNETES_SERVICE_HOST ? inClusterLeaseApi(SETTLEMENT_DUE_LEASE_NAME, o.env) : memoryLeaseApi();
+  let dueWorker: SettlementDueWorker | undefined;
+  const elector = new LeaseElector({
+    api: leaseApi,
+    identity: o.podId,
+    clock: systemClock,
+    onChange: (leader) => {
+      if (leader) void dueWorker?.tick(true);
+    },
+  });
+  dueWorker = o.env.PEAKET_CORE_HTTP_URL
+    ? new SettlementDueWorker({
+        settlements: service.app.get(Settlements),
+        leader: elector,
+        clock: systemClock,
+        log: {
+          ticked: ({ through, calculated }) => service.logger.info({ kind: 'settlement-due-ticked', through, calculated }, '회차 정산 스케줄러가 돌았다'),
+          failed: (err) => service.logger.error({ kind: 'settlement-due-failed', code: safeErrorCode(err) }, '회차 정산 스케줄러 실패'),
+          productSkipped: ({ periodStart, periodEnd }) => service.logger.warn({ kind: 'settlement-product-skipped', periodStart, periodEnd }, '상품 정산서 주 계산을 건너뛰었다(다음 점검에서 다시 본다)'),
+        },
+      })
+    : undefined;
+  // 토스 지급 전송 일꾼(ADR-0369 결정 7): 같은 리더가 1분 [가정]마다 다시 보낼 묶음을 보낸다. 토스 지급대행 설정이 있을 때만 뜬다
+  const submitWorker = o.sendsTossPayouts
+    ? new PayoutSubmitWorker({
+        settlements: service.app.get(Settlements),
+        leader: elector,
+        clock: systemClock,
+        onError: (err) => service.logger.error({ kind: 'settlement-payout-submit-failed', code: safeErrorCode(err) }, '토스 지급 전송 일꾼 실패'),
+      })
+    : undefined;
+  // 배상 송금 결과 확정 바퀴(F-07-8 I-06, transfer-refund §6 '송금 결과 확정'): 같은 리더가 1분 [가정]마다 REQUESTED 송금을 PAID·FAILED로 확정한다
+  const refreshLoop = new CompensationRefreshLoop({
+    transfers: o.compensationTransfers,
+    leader: elector,
+    onError: (err) => service.logger.error({ kind: 'compensation_transfer_refresh_failed', code: safeErrorCode(err) }, '배상 송금 결과 확정 바퀴 실패'),
+  });
+  elector.start();
+  dueWorker?.start();
+  submitWorker?.start();
+  refreshLoop.start();
+
+  return { stop: () => Promise.all([dueWorker?.stop() ?? Promise.resolve(), submitWorker?.stop() ?? Promise.resolve(), refreshLoop.stop()]).then(() => elector.stop()) };
 }

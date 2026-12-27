@@ -203,6 +203,21 @@ function uuidOf(value: string, field: string): string {
   return value;
 }
 
+/** 주문명: 1~ORDER_NAME_MAX_LENGTH자이고 빈칸만이 아니며 받지 않는 글자가 없다 */
+function isOrderName(value: string): boolean {
+  const length = [...value].length;
+  return length >= 1 && length <= ORDER_NAME_MAX_LENGTH && value.trim() !== '' && !ORDER_NAME_FORBIDDEN.test(value);
+}
+
+const isCustomerKey = (value: string): boolean => CUSTOMER_KEY.test(value) && value !== ANONYMOUS_CUSTOMER_KEY;
+
+/** 고정한 결제사. 비었거나 UNSPECIFIED면 undefined다 */
+function pinnedPgOf(value: string | undefined): PgName | undefined {
+  if (value === undefined || value === '' || value === 'UNSPECIFIED') return undefined;
+  if ((PG_NAMES as readonly string[]).includes(value)) return value as PgName;
+  throw new PaymentInputError('pinned_pg');
+}
+
 /**
  * 결제창 준비 입력 검사. order_kind는 TICKET·MERCH만 받는다(UNSPECIFIED 포함 그 밖은 INVALID_ARGUMENT). 굿즈(MERCH)는 event_id가 비어도 되고(있으면 소문자 UUID),
  * 가상계좌도 받는다(입금 대기 O2~O4, BAT-605). payment_store는 STANDARD·ESCROW이고 비면 STANDARD다.
@@ -216,16 +231,14 @@ export function parsePrepareCheckoutInput(input: PrepareCheckoutInput): PrepareC
   const attemptId = uuidOf(input.attemptId, 'attempt_id');
   const eventId = orderKind === 'MERCH' && input.eventId === '' ? null : uuidOf(input.eventId, 'event_id');
   if (!(Number.isInteger(input.amount) && input.amount >= 1 && input.amount <= PAYMENT_AMOUNT_MAX)) throw new PaymentInputError('amount');
-  const nameLength = [...input.orderName].length;
-  if (nameLength < 1 || nameLength > ORDER_NAME_MAX_LENGTH || input.orderName.trim() === '' || ORDER_NAME_FORBIDDEN.test(input.orderName)) throw new PaymentInputError('order_name');
+  if (!isOrderName(input.orderName)) throw new PaymentInputError('order_name');
   const payMethod = input.payMethod === '' ? 'CARD' : input.payMethod;
   if (!isPayMethod(payMethod)) throw new PaymentInputError('pay_method');
   const paymentStore = paymentStoreOf(input.paymentStore);
   const escrowProducts = paymentStore === 'ESCROW' ? escrowProductsOf(input.escrowProducts) : undefined;
   const { customerKey, entryOpensAtMs } = input;
-  const pinned = input.pinnedPg === undefined || input.pinnedPg === '' || input.pinnedPg === 'UNSPECIFIED' ? undefined : input.pinnedPg;
-  if (pinned !== undefined && !(PG_NAMES as readonly string[]).includes(pinned)) throw new PaymentInputError('pinned_pg');
-  if (customerKey !== undefined && (!CUSTOMER_KEY.test(customerKey) || customerKey === ANONYMOUS_CUSTOMER_KEY)) throw new PaymentInputError('customer_key');
+  const pinnedPg = pinnedPgOf(input.pinnedPg);
+  if (customerKey !== undefined && !isCustomerKey(customerKey)) throw new PaymentInputError('customer_key');
   checkEntryOpensAt(entryOpensAtMs);
   return {
     orderKind,
@@ -239,7 +252,7 @@ export function parsePrepareCheckoutInput(input: PrepareCheckoutInput): PrepareC
     // 티켓·굿즈 모두 가상계좌를 받는다(굿즈는 입금 대기 O2~O4, BAT-605)
     virtualAccountAllowed: input.virtualAccountAllowed ?? true,
     ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }),
-    ...(pinned === undefined ? {} : { pinnedPg: pinned as PgName }),
+    ...(pinnedPg === undefined ? {} : { pinnedPg }),
     ...(paymentStore === 'STANDARD' ? {} : { paymentStore }),
     ...(escrowProducts === undefined ? {} : { escrowProducts }),
   };

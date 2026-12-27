@@ -156,7 +156,60 @@ const unknownQuery: QueryResult = { kind: 'UNKNOWN' };
 const outageQuery: QueryResult = { kind: 'UNKNOWN', outage: true };
 /** 승인 뒤 조회가 일시 장애였다는 표시(#followUp) */
 const FOLLOW_UP_OUTAGE = Symbol('follow-up-outage');
+type ConfirmCall = Parameters<PaymentGatewayPort['confirm']>[0];
+const unknownConfirm = (paymentRef: string): ConfirmResult => ({ outcome: 'UNKNOWN', paymentRef });
+const outageConfirm = (paymentRef: string): ConfirmResult => ({ ...unknownConfirm(paymentRef), outage: true });
+/** 승인된 적이 있는 결제인가(승인 뒤 일부 취소된 것도 승인은 됐다) */
+const wasApproved = (status: QueryStatus): boolean => status === 'APPROVED' || status === 'PARTIAL_CANCELED';
 const unknownPage: ListTransactionsResult = { kind: 'UNKNOWN' };
+
+/** 취소 호출의 답을 읽는다 */
+function cancelResultOf(r: PgReply, amount: number | 'ALL'): CancelResult {
+  if (r === 'NO_ANSWER' || r.status >= 500) return { outcome: 'UNKNOWN' };
+  // 429는 결제사까지 처리되지 않은 요청이다(confirm과 같다)
+  if (r.status === 429) return { outcome: 'UNKNOWN', throttled: true };
+  if (r.status === 200) {
+    const s = str((r.json?.cancellation as Record<string, unknown> | undefined)?.status);
+    // 공식 스키마의 취소 답에는 남은 금액 칸이 없다. 다른 값으로 계산해 만들지 않는다(필요하면 단독 조회로 읽는다)
+    if (s === 'SUCCEEDED') return { outcome: 'CANCELLED' };
+    if (s === 'REQUESTED') return { outcome: 'CANCEL_PENDING' };
+    if (s === 'FAILED') return { outcome: 'REJECTED' };
+    return { outcome: 'UNKNOWN' };
+  }
+  const code = str(r.json?.type);
+  if (r.status < 400 || r.status === 408 || !code) return { outcome: 'UNKNOWN' };
+  // 멱등키 재사용(같은 키·다른 본문)은 거절 목록(CANCEL_REJECTED)에 없어 아래에서 UNKNOWN으로 읽는다. 포트원 공식 스키마에서 그 뜻의 오류 유형 이름을 찾지 못했다
+  // (2026-11-19 확인, [가정]. docs/features/payment.md §6 '구현에서 정한 것' ⑥, BAT-420-rest 리뷰 반영 RV-02)
+  if (code === OUTSTANDING) return { outcome: 'CANCEL_PENDING', pgCode: code };
+  // 이미 전액 취소된 결제를 전액 취소하면 바라는 상태와 같다
+  if (code === ALREADY_CANCELLED && amount === 'ALL') return { outcome: 'CANCELLED', pgCode: code };
+  return CANCEL_REJECTED.has(code) ? { outcome: 'REJECTED', pgCode: code } : { outcome: 'UNKNOWN' };
+}
+
+/** 서명이 맞은 웹훅 본문을 읽는다. id는 webhook-id 머리다 */
+function webhookResultOf(id: string, body: string): WebhookParseResult {
+  let msg: unknown;
+  try {
+    msg = JSON.parse(body);
+  } catch {
+    return { kind: 'INVALID', reason: 'BODY' };
+  }
+  if (msg === null || typeof msg !== 'object') return { kind: 'INVALID', reason: 'BODY' };
+  const m = msg as { type?: unknown; data?: { paymentId?: unknown } };
+  // 서명이 맞은 본문의 사건 종류만 모르는 것은 거절이 아니라 무시다(P-T17)
+  if (typeof m.type !== 'string' || !PAYMENT_EVENTS.has(m.type)) return { kind: 'IGNORED' };
+  const paymentRef = str(m.data?.paymentId);
+  if (paymentRef === undefined || !WEBHOOK_REF.test(paymentRef)) return { kind: 'INVALID', reason: 'BODY' };
+  return {
+    kind: 'TRIGGER',
+    dedupKey: `PORTONE:${id}`,
+    paymentRef,
+    ...(paymentRef.startsWith(PAYMENT_ID_PREFIX) ? { orderRef: paymentRef.slice(PAYMENT_ID_PREFIX.length) } : {}),
+    ...(m.type === 'Transaction.Paid' ? { depositDone: true as const } : {}),
+    // 입금 오류 동작은 포트원 문서에서 찾지 못해 토스와 같게 둔다(추정, payment §6 '결제사 동작'). 조회가 입금 대기일 때만 원장이 바뀐다(BUILD_ORDER HOT-152)
+    ...(m.type === 'Transaction.VirtualAccountIssued' ? { depositReversed: true as const } : {}),
+  };
+}
 
 /** 멱등키를 머리 값으로 바꾼다(구조화 필드 sf-string). 규격에 맞지 않으면 던져 보내지 않는다. 글에 값을 싣지 않는다 */
 function idempotencyHeader(key: string): string {
@@ -293,44 +346,48 @@ export class PortoneGateway implements PaymentGatewayPort {
     };
   }
 
-  async confirm(c: { orderId: string; paymentRef: string; amount: number; idemKey: string; confirmToken?: string; txId?: string }): Promise<ConfirmResult> {
+  async confirm(c: ConfirmCall): Promise<ConfirmResult> {
     if (c.idemKey !== confirmIdemKey(c.orderId)) throw new TypeError('승인 멱등키는 confirm-{주문 ID}여야 한다');
     const idem = idempotencyHeader(c.idemKey);
     if (!c.confirmToken) throw new TypeError('포트원 승인에는 결제 토큰이 필요하다');
     const startedMs = this.#clock.monotonicMs();
     const body = { storeId: this.#storeId, paymentToken: c.confirmToken, ...(c.txId === undefined ? {} : { txId: c.txId }), totalAmount: c.amount, currency: CURRENCY, isTest: this.#isTest };
     const r = await this.#post('/payments/{paymentId}/confirm', c.paymentRef, body, idem);
-    const unknown: ConfirmResult = { outcome: 'UNKNOWN', paymentRef: c.paymentRef };
-    const outage: ConfirmResult = { ...unknown, outage: true };
-    if (r === 'NO_ANSWER' || r.status >= 500) return outage;
-    if (r.status === 200) {
-      // 승인 답에는 결제 ID·금액이 없다. pgTxId가 없거나 시각이 시각 모양이 아니면 승인 모양이 아니라 조회도 하지 않는다
-      const paidAt = str(r.json?.paidAt);
-      if (!str(r.json?.pgTxId) || (paidAt !== undefined && Number.isNaN(Date.parse(paidAt)))) return unknown;
-      const q = await this.#followUp(c.paymentRef, startedMs, c.txId);
-      if (q === FOLLOW_UP_OUTAGE) return outage;
-      if (!q || q.orderRef !== c.orderId) return unknown;
-      // 입금 전이라 결제 시각이 없어도 입금 대기는 받는다(BUILD_ORDER HOT-151, 코드 리뷰). 승인은 시각이 있어야 한다
-      if (q.status === 'WAITING_FOR_DEPOSIT') return { outcome: 'WAITING_FOR_DEPOSIT', paymentRef: c.paymentRef, amount: q.amount, ...(q.virtualAccount ? { virtualAccount: q.virtualAccount } : {}) };
-      if (paidAt === undefined || (q.status !== 'APPROVED' && q.status !== 'PARTIAL_CANCELED')) return unknown;
-      return { outcome: 'APPROVED', ...this.#approvedFields(c.paymentRef, q) };
-    }
+    if (r === 'NO_ANSWER' || r.status >= 500) return outageConfirm(c.paymentRef);
+    if (r.status === 200) return this.#acceptedResult(c, r.json, startedMs);
     const code = str(r.json?.type);
     // 429는 어디서 왔든 결제사까지 처리되지 않은 요청이다. 재전송 다음 시도만 늦춘다
     if (r.status === 429) return { outcome: 'DECLINED', paymentRef: c.paymentRef, failureCategory: 'THROTTLED', ...(code ? { pgCode: code } : {}) };
     // 결제사가 정해진 type으로 답한 4xx만 거절로 읽는다. 나머지는 중간 장비의 답일 수 있어 결과를 가정하지 않는다
-    if (r.status < 400 || r.status === 408 || !code) return unknown;
+    if (r.status < 400 || r.status === 408 || !code) return unknownConfirm(c.paymentRef);
     if (code === OUTSTANDING) return { outcome: 'IN_PROGRESS', paymentRef: c.paymentRef, pgCode: code };
-    if (code === ALREADY_PAID) {
-      const q = await this.#followUp(c.paymentRef, startedMs, c.txId);
-      if (q === FOLLOW_UP_OUTAGE) return outage;
-      // 결제사가 이 결제를 승인한 것을 확인했을 때만 ALREADY_APPROVED다. 금액은 조회 값을 그대로 실어, 다르면 실행기가 UNKNOWN + SEV1을 쓴다
-      if (!q || q.orderRef !== c.orderId || (q.status !== 'APPROVED' && q.status !== 'PARTIAL_CANCELED')) return unknown;
-      return { outcome: 'ALREADY_APPROVED', ...this.#approvedFields(c.paymentRef, q) };
-    }
+    if (code === ALREADY_PAID) return this.#alreadyPaidResult(c, startedMs);
     const failureCategory = CONFIRM_DECLINE.get(code);
-    if (failureCategory === undefined) return unknown;
+    if (failureCategory === undefined) return unknownConfirm(c.paymentRef);
     return { outcome: 'DECLINED', paymentRef: c.paymentRef, failureCategory, pgCode: code };
+  }
+
+  /** 승인 200 뒤: 조회로 결제 ID·금액·수단을 읽어 답을 정한다 */
+  async #acceptedResult(c: ConfirmCall, json: Record<string, unknown> | undefined, startedMs: number): Promise<ConfirmResult> {
+    // 승인 답에는 결제 ID·금액이 없다. pgTxId가 없거나 시각이 시각 모양이 아니면 승인 모양이 아니라 조회도 하지 않는다
+    const paidAt = str(json?.paidAt);
+    if (!str(json?.pgTxId) || (paidAt !== undefined && Number.isNaN(Date.parse(paidAt)))) return unknownConfirm(c.paymentRef);
+    const q = await this.#followUp(c.paymentRef, startedMs, c.txId);
+    if (q === FOLLOW_UP_OUTAGE) return outageConfirm(c.paymentRef);
+    if (!q || q.orderRef !== c.orderId) return unknownConfirm(c.paymentRef);
+    // 입금 전이라 결제 시각이 없어도 입금 대기는 받는다(BUILD_ORDER HOT-151, 코드 리뷰). 승인은 시각이 있어야 한다
+    if (q.status === 'WAITING_FOR_DEPOSIT') return { outcome: 'WAITING_FOR_DEPOSIT', paymentRef: c.paymentRef, amount: q.amount, ...(q.virtualAccount ? { virtualAccount: q.virtualAccount } : {}) };
+    if (paidAt === undefined || !wasApproved(q.status)) return unknownConfirm(c.paymentRef);
+    return { outcome: 'APPROVED', ...this.#approvedFields(c.paymentRef, q) };
+  }
+
+  /** 이미 결제됨(ALREADY_PAID) 뒤: 조회로 승인을 확인한다 */
+  async #alreadyPaidResult(c: ConfirmCall, startedMs: number): Promise<ConfirmResult> {
+    const q = await this.#followUp(c.paymentRef, startedMs, c.txId);
+    if (q === FOLLOW_UP_OUTAGE) return outageConfirm(c.paymentRef);
+    // 결제사가 이 결제를 승인한 것을 확인했을 때만 ALREADY_APPROVED다. 금액은 조회 값을 그대로 실어, 다르면 실행기가 UNKNOWN + SEV1을 쓴다
+    if (!q || q.orderRef !== c.orderId || !wasApproved(q.status)) return unknownConfirm(c.paymentRef);
+    return { outcome: 'ALREADY_APPROVED', ...this.#approvedFields(c.paymentRef, q) };
   }
 
   async query(paymentRef: string, options?: QueryOptions): Promise<QueryResult> {
@@ -421,25 +478,7 @@ export class PortoneGateway implements PaymentGatewayPort {
       ...(c.refundAccount === undefined || bank === undefined ? {} : { refundAccount: { bank, number: c.refundAccount.accountNumber, holderName: c.refundAccount.holderName } }),
     };
     const r = await this.#post('/payments/{paymentId}/cancel', c.paymentRef, body, idem);
-    if (r === 'NO_ANSWER' || r.status >= 500) return { outcome: 'UNKNOWN' };
-    // 429는 결제사까지 처리되지 않은 요청이다(위 승인과 같다)
-    if (r.status === 429) return { outcome: 'UNKNOWN', throttled: true };
-    if (r.status === 200) {
-      const s = str((r.json?.cancellation as Record<string, unknown> | undefined)?.status);
-      // 공식 스키마의 취소 답에는 남은 금액 칸이 없다. 다른 값으로 계산해 만들지 않는다(필요하면 단독 조회로 읽는다)
-      if (s === 'SUCCEEDED') return { outcome: 'CANCELLED' };
-      if (s === 'REQUESTED') return { outcome: 'CANCEL_PENDING' };
-      if (s === 'FAILED') return { outcome: 'REJECTED' };
-      return { outcome: 'UNKNOWN' };
-    }
-    const code = str(r.json?.type);
-    if (r.status < 400 || r.status === 408 || !code) return { outcome: 'UNKNOWN' };
-    // 멱등키 재사용(같은 키·다른 본문)은 거절 목록(CANCEL_REJECTED)에 없어 아래에서 UNKNOWN으로 읽는다. 포트원 공식 스키마에서 그 뜻의 오류 유형 이름을 찾지 못했다
-    // (2026-11-19 확인, [가정]. docs/features/payment.md §6 '구현에서 정한 것' ⑥, BAT-420-rest 리뷰 반영 RV-02)
-    if (code === OUTSTANDING) return { outcome: 'CANCEL_PENDING', pgCode: code };
-    // 이미 전액 취소된 결제를 전액 취소하면 바라는 상태와 같다
-    if (code === ALREADY_CANCELLED && c.amount === 'ALL') return { outcome: 'CANCELLED', pgCode: code };
-    return CANCEL_REJECTED.has(code) ? { outcome: 'REJECTED', pgCode: code } : { outcome: 'UNKNOWN' };
+    return cancelResultOf(r, c.amount);
   }
 
   parseWebhook(headers: HeaderBag, body: string): WebhookParseResult {
@@ -452,27 +491,7 @@ export class PortoneGateway implements PaymentGatewayPort {
     if (!id || id.length > MAX_WEBHOOK_ID || !timestamp || !signature || !/^[0-9]{1,12}$/.test(timestamp)) return { kind: 'INVALID', reason: 'HEADER' };
     if (Math.abs(Math.floor(this.#clock.now() / 1000) - Number(timestamp)) > WEBHOOK_TOLERANCE_SECONDS) return { kind: 'INVALID', reason: 'TIMESTAMP' };
     if (!this.#signatureMatches(id, timestamp, body, signature)) return { kind: 'INVALID', reason: 'SIGNATURE' };
-    let msg: unknown;
-    try {
-      msg = JSON.parse(body);
-    } catch {
-      return { kind: 'INVALID', reason: 'BODY' };
-    }
-    if (msg === null || typeof msg !== 'object') return { kind: 'INVALID', reason: 'BODY' };
-    const m = msg as { type?: unknown; data?: { paymentId?: unknown } };
-    // 서명이 맞은 본문의 사건 종류만 모르는 것은 거절이 아니라 무시다(P-T17)
-    if (typeof m.type !== 'string' || !PAYMENT_EVENTS.has(m.type)) return { kind: 'IGNORED' };
-    const paymentRef = str(m.data?.paymentId);
-    if (paymentRef === undefined || !WEBHOOK_REF.test(paymentRef)) return { kind: 'INVALID', reason: 'BODY' };
-    return {
-      kind: 'TRIGGER',
-      dedupKey: `PORTONE:${id}`,
-      paymentRef,
-      ...(paymentRef.startsWith(PAYMENT_ID_PREFIX) ? { orderRef: paymentRef.slice(PAYMENT_ID_PREFIX.length) } : {}),
-      ...(m.type === 'Transaction.Paid' ? { depositDone: true as const } : {}),
-      // 입금 오류 동작은 포트원 문서에서 찾지 못해 토스와 같게 둔다(추정, payment §6 '결제사 동작'). 조회가 입금 대기일 때만 원장이 바뀐다(BUILD_ORDER HOT-152)
-      ...(m.type === 'Transaction.VirtualAccountIssued' ? { depositReversed: true as const } : {}),
-    };
+    return webhookResultOf(id, body);
   }
 
   /** v1 서명 가운데 하나가 시크릿 가운데 하나와 일정 시간 비교로 맞는가 */
