@@ -80,7 +80,9 @@ const config: NextConfig = {
   cacheComponents: true,
   // 링크는 경로마다 하나인 정적 셸(App Shell)만 미리 받는다(Cache Components 새 프로젝트 권장값, Next.js 'Adopting Partial Prefetching')
   partialPrefetching: true,
-  experimental: { globalNotFound: true, sri: { algorithm: 'sha256' } },
+  // instantInsights: '눌렀을 때 바로 뜨는지' 개발 서버 검사는 instant를 직접 적은 화면만 한다. 기본값('warning')은 레이아웃의 instant = false와
+  // 관계없이 모든 화면을 검사해, 주소 값을 기다렸다 그리기로 한 화면마다 오류를 띄운다. 바로 떠야 하는 화면은 instant = true를 적는다
+  experimental: { globalNotFound: true, sri: { algorithm: 'sha256' }, instantInsights: { validationLevel: 'manual-warning' } },
   // 숨김 소스 맵(docs/frontend.md §5.18, HOT-291): 맵을 만들되, 컴파일 직후(정적 화면을 만들기 전) static/의 JS·CSS 끝 링크를 지우고
   // 지운 JS의 새 해시로 SRI 표를 고치며 맵을 static/ 밖(<distDir>/browser-source-maps/)으로 옮긴다. 맵은 올리지 않는다(오류 도구 단계에서 올린다)
   productionBrowserSourceMaps: true,
