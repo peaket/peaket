@@ -6,6 +6,7 @@ import { useAdminGate } from '@/features/admin-only';
 import { createAttendeeExport } from '@/shared/api/partner-live';
 import { requestBookerExportReauth } from '@/shared/api/reauth';
 import { saveBlob } from '@/shared/lib/save-blob';
+import { useSending } from '@/shared/lib/use-sending';
 import { checkAttendeeExportReason, downloadName, reauthErrorView } from './roster-live';
 
 /** 계약에는 PDF도 있지만 서버가 아직 만들지 못한다(503 export-format-unavailable). 만들 수 있는 형식만 고르게 한다 */
@@ -15,18 +16,23 @@ export type RosterFormat = (typeof ROSTER_FORMATS)[number];
 /** 인증 앱의 6자리 코드. 가운데 한 칸은 띄워도 된다 */
 const TOTP_CODE = /^[0-9]{3} ?[0-9]{3}$/;
 
-/** 입력은 창을 닫아도 남고, 내려받은 뒤에 치운다 */
-export function useRosterExport({ eventId, eventName }: { eventId: string; eventName: string }) {
+/** 사유와 형식은 창을 닫아도 남는다. 비밀번호와 코드는 닫거나 보낸 뒤에 치운다(코드는 한 번만 쓰인다) */
+export function useRosterExport({ eventId, eventName, roundLabel }: { eventId: string; eventName: string; roundLabel: string }) {
   const { noteRefusal } = useAdminGate();
   const [isOpen, setIsOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [format, setFormat] = useState<RosterFormat>('XLSX');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const { isSending, send } = useSending();
   const [error, setError] = useState<string | null>(null);
-  /** 내려받은 뒤 명단 위에 보이는 글 */
-  const [doneText, setDoneText] = useState<string | null>(null);
+  /** 내려받은 뒤 명단 위에 보이는 글. 그 회차를 고른 동안에만 보인다 */
+  const [done, setDone] = useState<{ eventId: string; text: string } | null>(null);
+
+  function clearSecrets() {
+    setPassword('');
+    setCode('');
+  }
 
   async function doExport() {
     const reasonError = checkAttendeeExportReason(reason);
@@ -38,29 +44,31 @@ export function useRosterExport({ eventId, eventName }: { eventId: string; event
       setError('비밀번호와 인증 앱 6자리 코드를 적어 주세요.');
       return;
     }
-    setIsSending(true);
     setError(null);
+    setDone(null);
     try {
       const token = await requestBookerExportReauth({ password, code: code.trim() });
       const file = await createAttendeeExport(eventId, token, { reason: reason.trim(), format });
       saveBlob(file.blob, file.filename || downloadName(eventName, format));
       setIsOpen(false);
       setReason('');
-      setPassword('');
-      setCode('');
-      setDoneText('명단을 내려받았습니다. 사유와 건수는 다운로드 이력과 접속기록에 남았습니다.');
+      setDone({ eventId, text: `${roundLabel} 회차의 명단을 내려받았습니다. 사유와 건수는 다운로드 이력과 접속기록에 남았습니다.` });
     } catch (e) {
       // 역할 거절이면 이 판이 잠금 글로 바뀐다
       if (!noteRefusal(e)) setError(reauthErrorView(e).message);
     } finally {
-      setIsSending(false);
+      clearSecrets();
     }
   }
 
   return {
     isOpen,
     open: () => setIsOpen(true),
-    close: () => setIsOpen(false),
+    close: () => {
+      setIsOpen(false);
+      setError(null);
+      clearSecrets();
+    },
     reason,
     setReason,
     format,
@@ -71,8 +79,8 @@ export function useRosterExport({ eventId, eventName }: { eventId: string; event
     setCode,
     isSending,
     error,
-    doneText,
-    doExport,
+    doneText: done?.eventId === eventId ? done.text : null,
+    doExport: () => void send(doExport),
   };
 }
 

@@ -61,10 +61,10 @@ export function RosterExportDialog({ eventName, form }: { eventName: string; for
         <span className="hint">내려받기 전에 등록한 패스키로 한 번 더 확인합니다.</span>
       </div>
       <div className="dialog-actions">
-        <button className="btn btn-ghost" type="button" onClick={close}>
+        <button className="btn btn-ghost" type="button" disabled={isSending} onClick={close}>
           닫기
         </button>
-        <button className="btn btn-primary" type="button" disabled={isSending} onClick={() => void doExport()}>
+        <button className="btn btn-primary" type="button" disabled={isSending} onClick={doExport}>
           {isSending ? <span className="spinner" aria-hidden="true" /> : <i className="ic ic-download" aria-hidden="true" />}
           명단 내려받기
         </button>

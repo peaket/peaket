@@ -58,7 +58,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
     freshness: 'decision',
   });
   const roundLabelOf = (eventId: string): string => rounds.find((r) => r.eventId === eventId)?.label ?? '회차를 확인할 수 없음';
-  const rosterExport = useRosterExport({ eventId: selected, eventName });
+  const rosterExport = useRosterExport({ eventId: selected, eventName, roundLabel: roundLabelOf(selected) });
 
   const retention = list.status === 'failed' && isRetentionEnded(list.error);
   const forbidden = list.status === 'failed' && isProblem(list.error) && list.error.status === 403;

@@ -96,7 +96,7 @@ test('J-T26 화면 ② 고른 회차의 명단을 재인증 토큰과 다듬은 
   assert.deepEqual(calls(s, EXPORT(R2)).map((c) => [c.headers['x-reauth-token'], JSON.parse(c.body)]), [['reauth-for-test', { reason: '현장 명단 대조', format: 'CSV' }]]);
   assert.equal(calls(s, EXPORT(R1)).length, 0);
   assert.deepEqual(s.downloads.map((d) => d.name), ['roster.csv']);
-  assert.match(s.text(), /명단을 내려받았습니다/);
+  assert.match(s.text(), /12\/26\(토\) 14:00 KST 회차의 명단을 내려받았습니다/);
   for (const secret of ['test-password', '123 456', 'reauth-for-test']) assert.equal(s.remembers(secret), false, secret);
 });
 
@@ -109,6 +109,9 @@ test('J-T26 화면 ③ 재인증이 거절되면 내보내지 않고, 내보내�
   assert.equal(calls(s, EXPORT(R1)).length, 0);
   s.server.routes[REAUTH] = ok({ next: 'DONE', reauthToken: 'reauth-for-test', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 });
   s.server.routes[EXPORT(R1)] = status(410, 'retention-ended');
+  // 코드는 한 번만 쓰인다. 다른 재인증 창(정산 계좌·내 계정 보안)처럼 실패하면 비밀번호와 코드를 치우고 다시 받는다
+  assert.deepEqual([byId(s, 'dl-pw').value, byId(s, 'dl-code').value], ['', '']);
+  await fillExport(s);
   await go(s);
   await s.until(() => /1개월이 지나 명단을 내려받을 수 없/.test(textOf(dialog(s))), '보유 기간 끝');
   assert.equal(byId(s, 'dl-reason').value, ' 현장 명단 대조 ');
@@ -125,6 +128,37 @@ test('J-T26 화면 ④ 내보내기가 역할 거절이면 명단과 창이 사�
   assert.equal(dialog(s), null);
   assert.ok(!s.text().includes('1열 11번'));
   assert.equal(s.remembers('test-password'), false);
+});
+
+test('J-T26 화면 ⑥ 창을 닫으면 비밀번호·코드와 오류를 치우고, 적던 사유와 형식은 남긴다', async (t) => {
+  const s = await openRoster(t);
+  await openExport(s);
+  await fillExport(s);
+  await s.change(byId(s, 'dl-code'), '12');
+  await s.check(flat(dialog(s)).filter((n) => n.getAttribute('type') === 'radio')[1]);
+  await go(s);
+  await s.click(s.button('닫기'));
+  assert.equal(s.remembers('test-password'), false);
+  await openExport(s);
+  assert.deepEqual(['dl-reason', 'dl-pw', 'dl-code'].map((id) => byId(s, id).value), [' 현장 명단 대조 ', '', '']);
+  assert.equal(flat(dialog(s)).filter((n) => n.getAttribute('type') === 'radio')[1].props.checked, true);
+  assert.equal(flat(dialog(s)).filter((n) => n.getAttribute('role') === 'alert').length, 0);
+});
+
+test('J-T26 화면 ⑦ 내려받는 동안에는 창을 닫을 수 없고, 내려받았다는 글은 그 회차에만 보인다', async (t) => {
+  const answer = held(file);
+  const s = await openRoster(t, { [EXPORT(R1)]: answer });
+  await openExport(s);
+  await fillExport(s);
+  await go(s);
+  assert.ok(blocked(s.button('닫기')));
+  await s.click(s.button('닫기'));
+  assert.ok(dialog(s));
+  answer.release();
+  await s.until(() => dialog(s) === null, '끝');
+  assert.match(s.text(), /12\/25\(금\) 00:30 KST 회차의 명단을 내려받았습니다/);
+  await s.change(byId(s, 'roster-round'), R2);
+  assert.ok(!s.text().includes('내려받았습니다'));
 });
 
 test('J-T26 화면 ⑤ 회차를 바꾸면 앞 회차의 늦은 명단이 섞이지 않는다', async (t) => {
@@ -181,4 +215,22 @@ test('FR-062 화면 ② 이의가 역할 거절이면 창을 닫고 까닭을 �
   await s.until(() => dialog(s) === null, '창이 닫힘');
   assert.match(s.alerts(), /파트너 관리자만/);
   assert.ok(disputeButtons(s).every(blocked));
+});
+
+test('FR-062 화면 ③ 이의를 보내는 동안에는 창을 닫을 수 없고 한 번만 가며, 접수했다는 글은 그 회차에만 보인다', async (t) => {
+  const answer = held(status(204));
+  const s = await openStatements(t, { [DISPUTE(statementOf(1).statementId)]: answer });
+  await s.click(disputeButtons(s)[0]);
+  await s.check(radios(s)[0]);
+  await s.click(s.button('이의 제기하기'));
+  await s.click(s.button('이의 제기하기'));
+  assert.ok(blocked(s.button('닫기')));
+  await s.click(s.button('닫기'));
+  assert.ok(dialog(s));
+  answer.release();
+  await s.until(() => dialog(s) === null, '접수');
+  assert.equal(calls(s, DISPUTE(statementOf(1).statementId)).length, 1);
+  assert.match(s.text(), /이의를 접수했습니다/);
+  await s.change(byId(s, 'st-live-round'), R2);
+  assert.ok(!s.text().includes('이의를 접수했습니다'));
 });

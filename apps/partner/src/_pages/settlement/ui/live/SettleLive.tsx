@@ -28,7 +28,8 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
   const page = asyncReadOf(useQuery({ ...statements, enabled: selected !== '' }));
   const [dispute, setDispute] = useState<SettleItemView | null>(null);
   const disputeKeys = useAttemptKeys();
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  /** 방금 낸 이의의 결과. 그 회차를 고른 동안에만 보인다 */
+  const [message, setMessage] = useState<{ eventId: string; kind: 'ok' | 'error'; text: string } | null>(null);
 
   if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">정산서를 볼 회차가 아직 없습니다.</EmptyCard>;
   const view = page.status === 'ready' ? settleStatementsView(page.data) : null;
@@ -51,7 +52,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
         </div>
       </div>
 
-      {message ? (
+      {message?.eventId === selected ? (
         <div className={message.kind === 'ok' ? 'banner banner-success' : 'banner banner-danger'} role={message.kind === 'ok' ? 'status' : 'alert'}>
           <i className={message.kind === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
           <div className="banner-body">{message.text}</div>
@@ -98,11 +99,11 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
           onClose={() => setDispute(null)}
           onRefused={(text) => {
             setDispute(null);
-            setMessage({ kind: 'error', text });
+            setMessage({ eventId: selected, kind: 'error', text });
           }}
           onDone={() => {
             setDispute(null);
-            setMessage({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
+            setMessage({ eventId: selected, kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
             void queryClient.invalidateQueries({ queryKey: statements.queryKey });
             settlementDisputed(queryClient);
           }}

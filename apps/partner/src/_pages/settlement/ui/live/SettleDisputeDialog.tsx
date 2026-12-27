@@ -5,6 +5,7 @@ import { useAdminGate } from '@/features/admin-only';
 import { createSettlementDispute } from '@/shared/api/partner-live';
 import { isAnswerLost, isProblem } from '@/shared/api/problem';
 import type { AttemptKeys } from '@/shared/lib/use-attempt-keys';
+import { useSending } from '@/shared/lib/use-sending';
 import { Modal } from '@/shared/ui/Modal';
 import { DISPUTE_ANSWER_LOST, DISPUTE_REASONS, disputeProblemMessage, type DisputeReasonCode, type SettleItemView } from '../../model/settle-live';
 
@@ -22,7 +23,7 @@ export function SettleDisputeDialog({ item, keys, onClose, onDone, onRefused }: 
   const { noteRefusal } = useAdminGate();
   const [reasonCode, setReasonCode] = useState<DisputeReasonCode | null>(null);
   const [detail, setDetail] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { isSending: busy, send } = useSending();
   const [error, setError] = useState<string | null>(null);
   const needDetail = reasonCode === 'OTHER';
 
@@ -35,7 +36,6 @@ export function SettleDisputeDialog({ item, keys, onClose, onDone, onRefused }: 
       setError(disputeProblemMessage({ status: 422 }));
       return;
     }
-    setBusy(true);
     setError(null);
     try {
       const body = { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) };
@@ -45,8 +45,6 @@ export function SettleDisputeDialog({ item, keys, onClose, onDone, onRefused }: 
       const text = isAnswerLost(e) || !isProblem(e) ? DISPUTE_ANSWER_LOST : disputeProblemMessage(e);
       if (noteRefusal(e)) onRefused(text);
       else setError(text);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -86,10 +84,10 @@ export function SettleDisputeDialog({ item, keys, onClose, onDone, onRefused }: 
         <textarea className="textarea" id="sd-detail" style={{ minHeight: 96 }} value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={2000} />
       </div>
       <div className="dialog-actions">
-        <button className="btn btn-ghost" type="button" onClick={onClose}>
+        <button className="btn btn-ghost" type="button" disabled={busy} onClick={onClose}>
           닫기
         </button>
-        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void submit()}>
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void send(submit)}>
           {busy ? <span className="spinner" aria-hidden="true" /> : null}
           이의 제기하기
         </button>
