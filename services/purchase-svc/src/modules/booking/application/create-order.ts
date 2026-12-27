@@ -3,7 +3,7 @@
 // 이 층은 어댑터를 가져오지 않는다(포트로만 쓴다, architecture §3.1). 결과는 던지지 않고 이름 붙은 값으로 돌려주고, 받는 층이 HTTP로 바꾼다.
 import { type Clock, type Deadline, uuidv7 } from '@peaket/platform';
 import { formatBookingNo, kstDayOf } from '../domain/booking-number.js';
-import { buyerNameOk, buyerOf, buyerWithAccountPhone, consentVerdict, type OrderBuyer, type OrderBuyerInput, type OrderConsents, priceSeats, priceSeatsAt } from '../domain/order-request.js';
+import { buyerNameOk, buyerOf, buyerWithAccountPhone, consentVerdict, type OrderBuyer, type OrderBuyerInput, type OrderConsents, type OrderPricing, priceSeats, priceSeatsAt } from '../domain/order-request.js';
 import {
   type AccountContacts,
   type BookingNumbers,
@@ -25,6 +25,7 @@ import {
   type OrderWrites,
   type PriorityGrants,
   type PrioritySeatSales,
+  type SaleConfig,
   type SaleConfigs,
 } from '../domain/ports.js';
 import { judgeRecheck, type RecheckFailure, type RecheckToken } from '../domain/recheck.js';
@@ -203,7 +204,7 @@ export class CreateOrder {
     if (!sale) return rejected('SEAT_STORE_UNAVAILABLE');
     const confirmed = await this.#confirmHold(c, session, sale.saleEndsAtMs);
     if ('reason' in confirmed) return confirmed;
-    const { hold, priority } = confirmed;
+    const { priority } = confirmed;
 
     // 4. 동의(422), 5. 예매자(400)
     const consent = consentVerdict(c.body.consents, d.consentVersion);
@@ -223,16 +224,8 @@ export class CreateOrder {
     if (restricted) return restricted;
 
     // 8. 금액(홀드 좌석의 등급 가격 합. 클라이언트 값은 쓰지 않는다). 우선 구매는 권리의 원래 가격이다(GAT-135)
-    const pricing = priority ? priceSeatsAt(hold.seats, priority.grant.price) : priceSeats(hold.seats, sale.tierPrices);
-    if (pricing.status === 'PRICE_MISSING') {
-      d.log.configError({ what: 'tier_price_missing', eventId: session.eventId, tierId: pricing.tierId });
-      return rejected('PRICE_MISSING');
-    }
-    if (pricing.status === 'AMOUNT_OUT_OF_RANGE') {
-      // 합이 주문 금액 칸을 넘는 가격 표도 같은 설정 오류 길이다(저장소의 RangeError 500 전에 로그를 남긴다)
-      d.log.configError({ what: 'amount_out_of_range', eventId: session.eventId });
-      return rejected('PRICE_MISSING');
-    }
+    const pricing = this.#pricingOf(session.eventId, sale, confirmed);
+    if ('reason' in pricing) return pricing;
 
     // 9. 조사용 연락처 가명(E.164 번호로 한 번. 받지 못하면 비우고 refMissing 참).
     //    같은 identity-svc의 재확인이 방금 답하지 않았으면(차단기 열림·데드라인·연결 불가) 부르지 않는다(기다림만 늘고 받을 가능성이 낮다)
@@ -334,6 +327,21 @@ export class CreateOrder {
       if (hold.status !== 'OK') return rejected('HOLD_NOT_FOUND');
     }
     return { hold, priority };
+  }
+
+  /** 8. 주문 금액과 항목. 가격 표가 틀렸으면 설정 오류 로그를 남기고 거절한다 */
+  #pricingOf(eventId: string, sale: SaleConfig, { hold, priority }: ConfirmedHold): Extract<OrderPricing, { status: 'OK' }> | Rejected {
+    const pricing = priority ? priceSeatsAt(hold.seats, priority.grant.price) : priceSeats(hold.seats, sale.tierPrices);
+    if (pricing.status === 'PRICE_MISSING') {
+      this.deps.log.configError({ what: 'tier_price_missing', eventId, tierId: pricing.tierId });
+      return rejected('PRICE_MISSING');
+    }
+    if (pricing.status === 'AMOUNT_OUT_OF_RANGE') {
+      // 합이 주문 금액 칸을 넘는 가격 표도 같은 설정 오류 길이다(저장소의 RangeError 500 전에 로그를 남긴다)
+      this.deps.log.configError({ what: 'amount_out_of_range', eventId });
+      return rejected('PRICE_MISSING');
+    }
+    return pricing;
   }
 
   /** 우선 구매 권리를 지금 쓸 수 있는지(GAT-135). 그 좌석이 이미 팔렸으면 거절하면서 권리를 회수한다 */

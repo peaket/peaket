@@ -343,11 +343,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 운영은 반드시 넣는다: 없으면 승인한 판매 정책 규칙을 평가하지 못한다(services/README.md).
   const coreHttpUrl = env.PEAKET_CORE_HTTP_URL;
   const envName = env.PEAKET_ENV ?? 'local';
+  /** 서비스 주소가 빠지면 시작하지 않는 환경(local·ci·demo만 닫힌 대역으로 뜬다) */
+  const requiresAddresses = envName !== 'local' && envName !== 'ci' && envName !== 'demo';
   const internalGrpcToken = internalGrpcTokenFromEnv(env);
   // ops 주소가 있는데 내부 토큰이 없으면 운영은 시작하지 않는다(모든 CS 건이 401로 막힘, 웨이브 끝 리뷰 S1). local·ci는 경고(서비스 로거가 생기면 남긴다)
   const opsTokenWarnings: string[] = [];
   requireOpsInternalToken({ env, warn: (m) => void opsTokenWarnings.push(m) });
-  if (!coreHttpUrl && envName !== 'local' && envName !== 'ci' && envName !== 'demo') throw new Error('PEAKET_CORE_HTTP_URL이 없다(core-svc 판매 설정 사본 읽기, 운영 필수)');
+  if (!coreHttpUrl && requiresAddresses) throw new Error('PEAKET_CORE_HTTP_URL이 없다(core-svc 판매 설정 사본 읽기, 운영 필수)');
 
   // 만료 임대 값: {HOSTNAME 앞 57자}-{무작위 16진 6자리}. HOSTNAME이 없거나 키 조각 모양이 아니면 무작위 UUID(이 프로세스 안에서만 같다, L5)
   const podId = podIdFrom(env, (n) => randomBytes(n));
@@ -497,7 +499,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(fanReauth ? { reauth: fanReauth } : {}),
     };
   }
-  if (database && (!ticketGrpcAddr || !paymentGrpcAddr) && envName !== 'local' && envName !== 'ci' && envName !== 'demo') {
+  if (database && (!ticketGrpcAddr || !paymentGrpcAddr) && requiresAddresses) {
     throw new Error('PEAKET_TICKET_GRPC_ADDR·PEAKET_PAYMENT_GRPC_ADDR가 없다(예매 취소, 운영 필수)');
   }
   // BAT-425 GAT-120: 회차 취소 일괄 환불의 자동 정지가 payment-svc 내부 `GET /internal/v1/circuits`를 읽는다.
@@ -511,7 +513,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       log: { warn: (o: object, msg: string) => log?.warn(o, msg) },
     });
   }
-  if (database && !paymentHttpUrl && envName !== 'local' && envName !== 'ci' && envName !== 'demo') {
+  if (database && !paymentHttpUrl && requiresAddresses) {
     throw new Error('PEAKET_PAYMENT_HTTP_URL이 없다(회차 취소 서킷 읽기, 운영 필수)');
   }
   // F-07-8(ADR-0380 결정 1·2): Start 커밋 뒤 정산 보류 열기(payment-svc 내부 HTTP, 한도 3초 [가정]). 다시 하기·완료는 릴레이 리더 틱이 이어 간다.
@@ -544,6 +546,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   if (database && refund && refundTickets) {
     const opsUrl = env.PEAKET_OPS_HTTP_URL;
     const opsClient = opsUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsUrl, timeoutCapMs: 5_000 }) : undefined;
+    const opsLogOnly = logOnlyEventRefundNotices((obj, msg) => log?.warn(obj, msg));
     // 회차 취소(CANCEL)는 전용 취소기(견적·좌석 되돌림 없음, 보류 취소 전환), 연기(POSTPONE) 신청 환급은 예매 취소 Saga로 간다(BAT-420 GAT-110, ADR-0280 결정 3).
     // 확정 뒤 끝난 주문은 쓸어 담고, 끝나지 않은 주문이 있으면 COMPLETED로 가지 않는다(결정 4·5)
     eventRefundService = new EventRefundService({
@@ -574,11 +577,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       gaps: new DrizzleDeductionGapCancellations(database),
       gapNotice: opsClient
         ? new HttpDeductionGapNotice(opsClient, env.PEAKET_INTERNAL_TOKEN)
-        : {
-            open: async (q) => {
-              log?.warn({ event: 'event_refund_deduction_gap', cancellationId: q.cancellationId, requestId: q.requestId }, '회차 취소 확정 때 남는 공제 차액(CS 처리함 주소 없음)');
-            },
-          },
+        : opsLogOnly.gapNotice,
       configs: new SeatMapSaleConfigs(seatMap),
       ...(refundTransfers ? { transfers: refundTransfers } : {}),
       log: { warn: (obj: object, msg: string) => log?.warn(obj, msg) },
@@ -588,21 +587,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
       // 다시 열기 포트가 꽂히면 Start·Resume·Apply·CloseWindow는 표시만 하고 건은 릴레이 리더 틱 끝이 연다(다시 보기 2 N1). 내부 토큰은 생성자로 넘긴다(N2)
       notice: opsClient
         ? new HttpRefundFailureNotice(opsClient, env.PEAKET_INTERNAL_TOKEN)
-        : {
-            open: async (q) => {
-              log?.warn(
-                { event: 'event_refund_failed', requestId: q.requestId, orderId: q.orderId, ticketId: q.ticketId, cancellationId: q.cancellationId, attempts: q.attempts, error: q.lastError },
-                '회차 취소 환불 실패(CS 처리함 주소 없음)',
-              );
-            },
-          },
+        : opsLogOnly.notice,
       alert: opsClient
         ? new HttpEventRefundAlert(opsClient)
-        : {
-            raise: async (q) => {
-              log?.warn({ event: 'event_refund_alert', ...q }, '회차 취소 환불 경보(ops-svc 주소 없음)');
-            },
-          },
+        : opsLogOnly.alert,
       nowMs: () => systemClock.now(),
       deadlineMs: () => systemClock.now() + EVENT_REFUND_TICKET_DEADLINE_MS,
       concurrency: 8,
@@ -966,22 +954,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       log: new LoggerTicketIssueLog(service.logger),
       signals: new PromTicketIssueSignals().register(service.metrics.registry),
       clock: systemClock,
-      eventStart: {
-        of: async (eventId) => {
-          const c = await seatMap.config(eventId);
-          return c && (c.eventStartsAtMs ?? eventStartsAtOf(c.saleEndsAtMs));
-        },
-      },
-      seatInfo: {
-        of: async (eventId, seatIds) => {
-          // resolve는 판이 없을 때와 좌석만 없을 때를 가르지 않는다
-          if ((await seatMap.sections(eventId)) === undefined) throw new Error('좌석맵 판을 읽지 못해 발권을 미룬다');
-          const seats = await soldSeatMap.resolve(eventId, seatIds);
-          const noGate = seatIds.filter((_, i) => seats[i]?.gateZone === undefined);
-          if (noGate.length > 0) service.logger.warn({ eventId, seatIds: noGate }, '게이트 구역이 없는 좌석을 발권한다. 이 티켓은 모든 게이트에서 거절된다');
-          return seats.map((s) => s ?? {});
-        },
-      },
+      ...ticketIssueSeatReads(seatMap, soldSeatMap, service.logger),
       ...(ticketOpsClient
         ? {
             csCases: new HttpTicketNotIssuedNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN),
@@ -1375,6 +1348,14 @@ export async function start(o: StartOptions): Promise<StartedService> {
     o.onFatal?.(err);
   });
 
+  /** 외부 서비스 클라이언트와 차단기 한 묶음을 닫는다. 실패해도 다음 묶음과 연결 닫기를 이어 간다 */
+  const closeClients = (failureMessage: string, close: () => void): void => {
+    try {
+      close();
+    } catch (err) {
+      service.logger.error({ err: errorSummary(err) }, failureMessage);
+    }
+  };
   let closing: Promise<void> | undefined;
   function shutdown(): Promise<void> {
     if (closing) return closing;
@@ -1405,13 +1386,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
       .catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, '주문 만료 판정기 멈추기 실패'))
       .finally(() => {
         // 서비스를 닫은 뒤(새 요청이 없다) identity-svc·payment-svc·ticket-svc 클라이언트와 차단기를 닫는다
-        try {
+        closeClients('identity-svc 클라이언트 닫기 실패', () => {
           identity?.close();
           for (const b of identityBreakers) b.shutdown();
-        } catch (err) {
-          service.logger.error({ err: errorSummary(err) }, 'identity-svc 클라이언트 닫기 실패');
-        }
-        try {
+        });
+        closeClients('payment-svc 클라이언트 닫기 실패', () => {
           pauseClient.close();
           pauseBreaker.shutdown();
           payment?.close();
@@ -1420,36 +1399,26 @@ export async function start(o: StartOptions): Promise<StartedService> {
           depositBreaker?.shutdown();
           paymentCheckouts?.close();
           checkoutBreaker?.shutdown();
-        } catch (err) {
-          service.logger.error({ err: errorSummary(err) }, 'payment-svc 클라이언트 닫기 실패');
-        }
-        try {
+        });
+        closeClients('ticket-svc 클라이언트 닫기 실패', () => {
           ticketIssuer?.close();
           ticketBreaker?.shutdown();
           compensationFenceClient?.close();
-        } catch (err) {
-          service.logger.error({ err: errorSummary(err) }, 'ticket-svc 클라이언트 닫기 실패');
-        }
-        try {
+        });
+        closeClients('payment-svc 보상 취소 클라이언트 닫기 실패', () => {
           compensationPaymentClient?.close();
           compensationPaymentBreaker?.shutdown();
-        } catch (err) {
-          service.logger.error({ err: errorSummary(err) }, 'payment-svc 보상 취소 클라이언트 닫기 실패');
-        }
-        try {
+        });
+        closeClients('payment-svc 결과 당기기 클라이언트 닫기 실패', () => {
           paymentPull?.close();
           paymentPullBreaker?.shutdown();
-        } catch (err) {
-          service.logger.error({ err: errorSummary(err) }, 'payment-svc 결과 당기기 클라이언트 닫기 실패');
-        }
-        try {
+        });
+        closeClients('취소 gRPC 클라이언트 닫기 실패', () => {
           refundTickets?.close();
           refundPayments?.close();
           compensationTransfers?.close();
           withdrawalPayments?.close();
-        } catch (err) {
-          service.logger.error({ err: errorSummary(err) }, '취소 gRPC 클라이언트 닫기 실패');
-        }
+        });
         // 소비자 전용 풀(결제 결과 반영도 쓴다)은 소비자와 당기기를 멈춘 뒤라, 발권·당기기 실행기 전용 풀은 실행기를 멈춘 뒤라 쓰는 연결이 없다.
         // 종료 세션 목록 소비는 서비스를 닫은 뒤(처리 중인 요청이 끝난 뒤) 끈다(ADR-0333 결정 2)
         return Promise.all([controlSync?.close(), redis.close(), database?.close(), consumerDatabase?.close(), paymentConsumerDatabase?.close(), paymentStatusWaitDatabase?.close(), sagaDatabase?.close(), ticketIssueDatabase?.close(), paymentPullDatabase?.close(), orderExpiryDatabase?.close(), saleStateDatabase?.close()]);
@@ -1464,4 +1433,56 @@ export async function start(o: StartOptions): Promise<StartedService> {
 function pauseAwareSlots(inner: SeatSlotReads, memory: { stopped(eventId: string): boolean } | undefined): SeatSlotReads {
   if (!memory) return inner;
   return { read: (eventId, o) => (memory.stopped(eventId) ? Promise.resolve({ status: 'PAUSED' as const }) : inner.read(eventId, o)) };
+}
+
+type EventRefundDeps = ConstructorParameters<typeof EventRefundService>[0];
+
+/** ops-svc 주소가 없을 때 회차 취소 환불의 CS 건·경보를 로그로만 남기는 대역 */
+function logOnlyEventRefundNotices(warn: (obj: object, msg: string) => void): Required<Pick<EventRefundDeps, 'gapNotice' | 'notice' | 'alert'>> {
+  return {
+    gapNotice: {
+      open: async (q) => {
+        warn({ event: 'event_refund_deduction_gap', cancellationId: q.cancellationId, requestId: q.requestId }, '회차 취소 확정 때 남는 공제 차액(CS 처리함 주소 없음)');
+      },
+    },
+    notice: {
+      open: async (q) => {
+        warn(
+          { event: 'event_refund_failed', requestId: q.requestId, orderId: q.orderId, ticketId: q.ticketId, cancellationId: q.cancellationId, attempts: q.attempts, error: q.lastError },
+          '회차 취소 환불 실패(CS 처리함 주소 없음)',
+        );
+      },
+    },
+    alert: {
+      raise: async (q) => {
+        warn({ event: 'event_refund_alert', ...q }, '회차 취소 환불 경보(ops-svc 주소 없음)');
+      },
+    },
+  };
+}
+
+/** 발권 실행기가 좌석맵 판에서 읽는 공연 시작과 좌석 이름·게이트 구역. 이미 판 좌석이라 좌석은 soldSeatMap에서 찾는다 */
+function ticketIssueSeatReads(
+  seatMap: Pick<LayoutSeatMap, 'config' | 'sections'>,
+  soldSeatMap: Pick<ReturnType<LayoutSeatMap['forSold']>, 'resolve'>,
+  logger: { warn(obj: object, msg: string): void },
+): Required<Pick<ConstructorParameters<typeof TicketIssueRunner>[0], 'eventStart' | 'seatInfo'>> {
+  return {
+    eventStart: {
+      of: async (eventId) => {
+        const c = await seatMap.config(eventId);
+        return c && (c.eventStartsAtMs ?? eventStartsAtOf(c.saleEndsAtMs));
+      },
+    },
+    seatInfo: {
+      of: async (eventId, seatIds) => {
+        // resolve는 판이 없을 때와 좌석만 없을 때를 가르지 않는다
+        if ((await seatMap.sections(eventId)) === undefined) throw new Error('좌석맵 판을 읽지 못해 발권을 미룬다');
+        const seats = await soldSeatMap.resolve(eventId, seatIds);
+        const noGate = seatIds.filter((_, i) => seats[i]?.gateZone === undefined);
+        if (noGate.length > 0) logger.warn({ eventId, seatIds: noGate }, '게이트 구역이 없는 좌석을 발권한다. 이 티켓은 모든 게이트에서 거절된다');
+        return seats.map((s) => s ?? {});
+      },
+    },
+  };
 }

@@ -253,14 +253,7 @@ export class PaymentResultPuller {
       );
       return { failed: true, applied: 0, deferred };
     }
-    // 주문마다 답 하나(묻지 않은 주문의 답은 버리고, 같은 주문이 둘 이상이면 eventSeq가 가장 큰 것)
-    const asked = new Set(targets.map((t) => t.orderId));
-    const answers = new Map<string, OrderPaymentState>();
-    for (const s of Array.isArray(c.states) ? c.states : []) {
-      if (typeof s !== 'object' || s === null || !asked.has(s.orderId)) continue;
-      const seen = answers.get(s.orderId);
-      if (seen === undefined || s.eventSeq > seen.eventSeq) answers.set(s.orderId, s);
-    }
+    const answers = latestAnswersOf(targets, c.states);
     // ③ 대상마다 차례로(같은 묶음의 반영은 한 번에 하나). 미룰 주문은 간격마다 모은다(넣은 차례 그대로)
     let applied = 0;
     const later = new Map<number, string[]>();
@@ -270,48 +263,49 @@ export class PaymentResultPuller {
       else later.set(gapMs, [orderId]);
     };
     for (const t of targets) {
-      const now = this.deps.clock.now();
-      const state = answers.get(t.orderId);
-      if (state === undefined) {
-        // 기록 없음: 오래되면 SEV2 한 줄(창 안에서 한 번)과 10분 미루기(파드가 많아도 주문마다 10분에 한 줄, 리뷰 고침 M3). 주문을 실패로 단정하지 않는다(PRF-180)
-        if (isPaymentResultMissingLong(t.confirmSentAtMs, now)) {
-          this.#missing(t.orderId, now);
-          putOff(t.orderId, PAYMENT_PULL_LONG_REPEAT_MS);
-        }
-        continue;
-      }
-      const d = paymentStateToResultEvent(state, { eventId: t.eventId, attemptNo: t.attemptNo, confirmSentAtMs: t.confirmSentAtMs, pulledAtMs: now });
-      if (d.kind === 'WAIT') continue;
-      if (d.kind === 'IGNORE') {
-        this.#safe(() => this.deps.log.ignored({ orderId: t.orderId, reason: d.reason, status: state.status }));
-        putOff(t.orderId, PAYMENT_PULL_SLOW_REPEAT_MS);
-        continue;
-      }
-      try {
-        const out = await this.deps.apply.execute(d.event);
-        if (out.status === 'APPLIED') {
-          applied += 1;
-          this.#safe(() => this.deps.signals.pulled(d.event.type as AppliedPaymentEventType));
-        }
-      } catch (err) {
-        // 보류: 보류 로그는 execute가 창 안에 한 번 남겼다. 당기기 길에는 Kafka 오프셋이 없어 held_event에 넣지 않고 10분 미룬다
-        // (같은 답은 다시 보류된다. 사건 길이 보류 표로 옮긴다, 리뷰 고침 M3)
-        if (err instanceof PaymentResultHeld) {
-          putOff(t.orderId, PAYMENT_PULL_LONG_REPEAT_MS);
-          continue;
-        }
-        // 경합·purchase DB 오류: 오류 한 줄. 같은 묶음의 다른 주문은 이어 반영한다
-        this.#runError('apply', err, t.orderId);
-      }
-      // 중간 결과는 답의 상태로 다음 점검을 정한다(반영 결과가 건너뜀·오류여도: 같은 순번의 답을 5초마다 다시 묻지 않게, 리뷰 고침 H1).
-      // 최종 결과는 반영이 작업 행을 지우거나 RELEASE로 바꾼다(오류였으면 다음 점검 5초 뒤)
-      if (d.event.type === 'UNKNOWN') putOff(t.orderId, PAYMENT_PULL_AFTER_UNKNOWN_MS);
-      else if (d.event.type === 'AWAITING_DEPOSIT') putOff(t.orderId, PAYMENT_PULL_AFTER_DEPOSIT_MS);
+      const r = await this.#settleOne(t, answers.get(t.orderId), this.deps.clock.now());
+      if (r.applied) applied += 1;
+      if (r.retryInMs !== undefined) putOff(t.orderId, r.retryInMs);
     }
     // ④ 간격마다 defer 한 번
     let deferred = 0;
     for (const [gapMs, ids] of later) deferred += await this.#defer(ids, gapMs);
     return { failed: false, applied, deferred };
+  }
+
+  /** 대상 하나의 반영(머리 주석 ③). retryInMs가 있으면 부른 쪽이 다음 점검을 그만큼 미룬다(없으면 잡기가 쓴 5초 뒤) */
+  async #settleOne(t: PaymentPullTarget, state: OrderPaymentState | undefined, now: number): Promise<{ applied: boolean; retryInMs?: number }> {
+    if (state === undefined) {
+      if (!isPaymentResultMissingLong(t.confirmSentAtMs, now)) return { applied: false };
+      // 기록 없음: 오래되면 SEV2 한 줄(창 안에서 한 번)과 10분 미루기(파드가 많아도 주문마다 10분에 한 줄, 리뷰 고침 M3). 주문을 실패로 단정하지 않는다(PRF-180)
+      this.#missing(t.orderId, now);
+      return { applied: false, retryInMs: PAYMENT_PULL_LONG_REPEAT_MS };
+    }
+    const d = paymentStateToResultEvent(state, { eventId: t.eventId, attemptNo: t.attemptNo, confirmSentAtMs: t.confirmSentAtMs, pulledAtMs: now });
+    if (d.kind === 'WAIT') return { applied: false };
+    if (d.kind === 'IGNORE') {
+      this.#safe(() => this.deps.log.ignored({ orderId: t.orderId, reason: d.reason, status: state.status }));
+      return { applied: false, retryInMs: PAYMENT_PULL_SLOW_REPEAT_MS };
+    }
+    let applied = false;
+    try {
+      const out = await this.deps.apply.execute(d.event);
+      if (out.status === 'APPLIED') {
+        applied = true;
+        this.#safe(() => this.deps.signals.pulled(d.event.type as AppliedPaymentEventType));
+      }
+    } catch (err) {
+      // 보류: 보류 로그는 execute가 창 안에 한 번 남겼다. 당기기 길에는 Kafka 오프셋이 없어 held_event에 넣지 않고 10분 미룬다
+      // (같은 답은 다시 보류된다. 사건 길이 보류 표로 옮긴다, 리뷰 고침 M3)
+      if (err instanceof PaymentResultHeld) return { applied: false, retryInMs: PAYMENT_PULL_LONG_REPEAT_MS };
+      // 경합·purchase DB 오류: 오류 한 줄. 같은 묶음의 다른 주문은 이어 반영한다
+      this.#runError('apply', err, t.orderId);
+    }
+    // 중간 결과는 답의 상태로 다음 점검을 정한다(반영 결과가 건너뜀·오류여도: 같은 순번의 답을 5초마다 다시 묻지 않게, 리뷰 고침 H1).
+    // 최종 결과는 반영이 작업 행을 지우거나 RELEASE로 바꾼다(오류였으면 다음 점검 5초 뒤)
+    if (d.event.type === 'UNKNOWN') return { applied, retryInMs: PAYMENT_PULL_AFTER_UNKNOWN_MS };
+    if (d.event.type === 'AWAITING_DEPOSIT') return { applied, retryInMs: PAYMENT_PULL_AFTER_DEPOSIT_MS };
+    return { applied };
   }
 
   /** 그 주문들의 다음 점검을 지금 + gapMs로 미룬다. 미룬 수(넘긴 주문 수)이고, 던지면 log.runError(defer) 뒤 0(다음 점검 = 잡기가 쓴 5초 뒤) */
@@ -394,3 +388,15 @@ const DEFAULT_TIMER: PaymentPullTimer = {
   },
   clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
 };
+
+/** 주문마다 답 하나(묻지 않은 주문의 답은 버리고, 같은 주문이 둘 이상이면 eventSeq가 가장 큰 것) */
+function latestAnswersOf(targets: readonly PaymentPullTarget[], states: unknown): Map<string, OrderPaymentState> {
+  const asked = new Set(targets.map((t) => t.orderId));
+  const answers = new Map<string, OrderPaymentState>();
+  for (const s of Array.isArray(states) ? (states as OrderPaymentState[]) : []) {
+    if (typeof s !== 'object' || s === null || !asked.has(s.orderId)) continue;
+    const seen = answers.get(s.orderId);
+    if (seen === undefined || s.eventSeq > seen.eventSeq) answers.set(s.orderId, s);
+  }
+  return answers;
+}

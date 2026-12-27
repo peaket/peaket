@@ -68,6 +68,20 @@ import {
   type SagaStepOutcome,
 } from '../domain/saga.js';
 
+type PinRefusal = Exclude<Awaited<ReturnType<OrderSeatPins['pin']>>['status'], 'OK'>;
+
+const SEAT_STORE_DOWN = Symbol('seat-store-down');
+
+/** 좌석 Redis를 부른다. 일시 장애만 SEAT_STORE_DOWN으로 바꾸고 그 밖의 오류는 그대로 던진다 */
+async function unlessSeatStoreDown<T>(call: () => Promise<T>): Promise<T | typeof SEAT_STORE_DOWN> {
+  try {
+    return await call();
+  } catch (err) {
+    if (err instanceof OrderSeatStoreUnavailable) return SEAT_STORE_DOWN;
+    throw err;
+  }
+}
+
 /** Saga 행위자(order_event.actor, ACTOR_PATTERN의 system:<작업 이름>) */
 export const ORDER_SAGA_ACTOR = 'system:order-saga';
 
@@ -244,14 +258,11 @@ export class OrderSagaRunner {
     const config = await this.#configOf(order);
     // 홀드 때 판매 정책 규칙이 정한 1인 한도를 예약의 purchase_quota 한도로 쓴다(BAT-051, HOT-252).
     // 홀드 Hash의 lim 칸이 없으면(옛 홀드·다시 만든 홀드) 회차 설정 한도로 본다. 홀드 확인의 일시 장애는 다시 한다
-    let limit = config.perAccountLimit;
-    try {
-      const held = await this.deps.holds?.limit({ eventId: order.eventId, purchaseSessionId: order.purchaseSessionId, accountId: order.accountId, holdId: order.holdId, seatIds: order.seats.map((s) => s.seatId) });
-      if (held !== undefined) limit = held;
-    } catch (err) {
-      if (err instanceof OrderSeatStoreUnavailable) return this.#retry(job, 'seat_store_unavailable');
-      throw err;
-    }
+    const heldLimit = await unlessSeatStoreDown(async () =>
+      this.deps.holds?.limit({ eventId: order.eventId, purchaseSessionId: order.purchaseSessionId, accountId: order.accountId, holdId: order.holdId, seatIds: order.seats.map((s) => s.seatId) }),
+    );
+    if (heldLimit === SEAT_STORE_DOWN) return this.#retry(job, 'seat_store_unavailable');
+    const limit = heldLimit === undefined ? config.perAccountLimit : heldLimit;
     // ① 승인 기한(인증 + 10분)을 넘겼으면 묶지 않는다(승인을 보내지 않으므로 과금이 없다)
     if (isPastConfirmDeadline(order.attempt?.authenticatedAtMs, this.deps.clock.now())) return this.#fail(job, order, config, 'T8', 'EXPIRED');
     if (order.seatGen === undefined) throw new Error('접수된 주문에 판 번호(seat_gen)가 없다');
@@ -261,9 +272,8 @@ export class OrderSagaRunner {
     let orderGen = order.seatGen;
     for (let restarts = 0; ; restarts += 1) {
       // ② 좌석 묶기
-      let pinned;
-      try {
-        pinned = await timeHotPath(this.deps.hotPath, 'saga.pin', () =>
+      const pinned = await unlessSeatStoreDown(() =>
+        timeHotPath(this.deps.hotPath, 'saga.pin', () =>
           this.deps.pins.pin({
             eventId: order.eventId,
             accountId: order.accountId,
@@ -274,29 +284,11 @@ export class OrderSagaRunner {
             orderGen,
             keepUntilMs,
           }),
-        );
-      } catch (err) {
-        // 좌석 Redis 일시 장애는 다시 한다(쓰였는지 몰라도 같은 입력으로 다시 부르면 모두 내 홀드라 OK다). 그 밖(설정 오류·망가진 키)은 runJob이 받는다
-        if (err instanceof OrderSeatStoreUnavailable) return this.#retry(job, 'seat_store_unavailable');
-        throw err;
-      }
-      switch (pinned.status) {
-        case 'OK':
-          break;
-        case 'NOT_READY':
-          // 회차 키가 수명(판매 종료 + 1일)으로 지워진 뒤면 끝없이 다시 하지 않는다
-          if (isSeatStoreGone(config.saleEndsAtMs, this.deps.clock.now())) return this.#fail(job, order, config, 'T8', 'STORE_GONE');
-          return this.#retry(job, 'not_ready');
-        case 'TAKEN':
-          return this.#fail(job, order, config, 'T8', 'SEAT_TAKEN');
-        case 'QUOTA_EXCEEDED':
-          return this.#fail(job, order, config, 'T8', 'QUOTA_EXCEEDED');
-        case 'STALE_GEN':
-          return this.#fail(job, order, config, 'T8', 'STALE_GEN');
-        case 'FAILED_HOLD':
-          // 이미 실패 해제한 홀드다(다른 실행이 실패로 끝냈다. 늦은 묶기). 아무것도 하지 않는다
-          return { kind: 'SKIPPED', reason: 'FAILED_HOLD' };
-      }
+        ),
+      );
+      // 좌석 Redis 일시 장애는 다시 한다(쓰였는지 몰라도 같은 입력으로 다시 부르면 모두 내 홀드라 OK다). 그 밖(설정 오류·망가진 키)은 runJob이 받는다
+      if (pinned === SEAT_STORE_DOWN) return this.#retry(job, 'seat_store_unavailable');
+      if (pinned.status !== 'OK') return this.#pinRefused(job, order, config, pinned.status);
       // 묶었다고 주문에 적는다(한 UPDATE, 리뷰 고침 L5): 모두 내 홀드라 판 번호가 달라도 묶였으니 그 판 번호를 주문 seat_gen에(리뷰 M1), 그리고 pinned_at을
       // (BUILD_ORDER PRF-167 K1: 다시 만들기가 결제 접수했고 묶인 주문의 좌석을 원장 만료 시각과 상관없이 되살리는 근거다). 판 번호가 같아도 부른다.
       // ACCEPTED가 아니거나 seat_gen이 바뀌었으면(다른 실행이 주문을 옮겼다) 건너뛴다
@@ -331,6 +323,25 @@ export class OrderSagaRunner {
           // 다른 실행이 먼저 T7을 했거나 주문이 그 사이 다른 상태로 갔다
           return this.#skipOrderState(job);
       }
+    }
+  }
+
+  /** ②에서 묶지 못한 답마다의 끝(실패 기록·다시 하기·건너뛰기) */
+  async #pinRefused(job: SagaJob, order: SagaOrderView, config: SagaEventConfig, status: PinRefusal): Promise<SagaStepOutcome> {
+    switch (status) {
+      case 'NOT_READY':
+        // 회차 키가 수명(판매 종료 + 1일)으로 지워진 뒤면 끝없이 다시 하지 않는다
+        if (isSeatStoreGone(config.saleEndsAtMs, this.deps.clock.now())) return this.#fail(job, order, config, 'T8', 'STORE_GONE');
+        return this.#retry(job, 'not_ready');
+      case 'TAKEN':
+        return this.#fail(job, order, config, 'T8', 'SEAT_TAKEN');
+      case 'QUOTA_EXCEEDED':
+        return this.#fail(job, order, config, 'T8', 'QUOTA_EXCEEDED');
+      case 'STALE_GEN':
+        return this.#fail(job, order, config, 'T8', 'STALE_GEN');
+      case 'FAILED_HOLD':
+        // 이미 실패 해제한 홀드다(다른 실행이 실패로 끝냈다. 늦은 묶기). 아무것도 하지 않는다
+        return { kind: 'SKIPPED', reason: 'FAILED_HOLD' };
     }
   }
 

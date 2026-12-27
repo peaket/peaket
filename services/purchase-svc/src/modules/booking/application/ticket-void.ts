@@ -88,35 +88,44 @@ export class TicketVoidRunner {
 
   /** 행 하나: 부르고, 답에 맞는 쓰기 하나. 쓰기가 던지면 임대가 끝난 뒤 다시 잡힌다(세대로 멱등이다). 던지지 않는다 */
   async #run(job: TicketVoidJob): Promise<void> {
-    let code: TicketIssueFailureCode | undefined;
-    let alreadyEntered = 0;
+    const answer = await this.#call(job);
     try {
-      ({ alreadyEntered } = await this.deps.voider.voidTickets({ orderId: job.orderId, eventId: job.eventId, issueGeneration: job.issueGeneration, deadlineMs: TICKET_ISSUE_CALL_DEADLINE_MS }));
-    } catch (err) {
-      if (err instanceof TicketIssueCallError) code = err.code;
-      else {
-        this.#runError('call', err, job.orderId);
-        code = 'UNKNOWN';
-      }
-    }
-    try {
-      if (code === undefined) {
-        if (await this.deps.jobs.done(job.orderId, job.leaseUntilMs)) {
-          this.#attempt('voided');
-          // 행을 끝낸 파드만 낸다(임대를 잃었으면 이어 받은 실행이 같은 값을 받아 낸다)
-          if (alreadyEntered > 0) this.#safe(() => this.deps.log.alreadyEntered({ orderId: job.orderId, count: alreadyEntered }));
-        }
-      } else if (ticketIssueFailureKind(code) === 'RETRY') {
-        const nextAtMs = this.deps.clock.now() + ticketIssueRetryDelayMs(job.attempts + 1, this.#unit());
-        if (await this.deps.jobs.retry({ orderId: job.orderId, nextAtMs, code, leaseUntilMs: job.leaseUntilMs })) this.#attempt('retry');
-      } else if (await this.deps.jobs.stop({ orderId: job.orderId, code, leaseUntilMs: job.leaseUntilMs })) {
-        const stopped = code;
-        this.#safe(() => this.deps.log.stopped({ orderId: job.orderId, code: stopped }));
-        this.#attempt('stopped');
-      }
+      if (answer.code === undefined) await this.#finish(job, answer.alreadyEntered);
+      else await this.#recordFailure(job, answer.code);
     } catch (err) {
       this.#runError('write', err, job.orderId);
     }
+  }
+
+  /** ticket-svc 무효 호출. 실패는 코드로 바꾼다(예상 밖 예외는 오류 한 줄 뒤 UNKNOWN). 던지지 않는다 */
+  async #call(job: TicketVoidJob): Promise<{ code: undefined; alreadyEntered: number } | { code: TicketIssueFailureCode }> {
+    try {
+      const { alreadyEntered } = await this.deps.voider.voidTickets({ orderId: job.orderId, eventId: job.eventId, issueGeneration: job.issueGeneration, deadlineMs: TICKET_ISSUE_CALL_DEADLINE_MS });
+      return { code: undefined, alreadyEntered };
+    } catch (err) {
+      if (err instanceof TicketIssueCallError) return { code: err.code };
+      this.#runError('call', err, job.orderId);
+      return { code: 'UNKNOWN' };
+    }
+  }
+
+  /** 무효로 끝났다. 행을 끝낸 파드만 셈·로그를 낸다(임대를 잃었으면 이어 받은 실행이 같은 값을 받아 낸다) */
+  async #finish(job: TicketVoidJob, alreadyEntered: number): Promise<void> {
+    if (!(await this.deps.jobs.done(job.orderId, job.leaseUntilMs))) return;
+    this.#attempt('voided');
+    if (alreadyEntered > 0) this.#safe(() => this.deps.log.alreadyEntered({ orderId: job.orderId, count: alreadyEntered }));
+  }
+
+  /** 일시 실패는 간격을 두고 다시, 그 밖은 멈추고 SEV1이다 */
+  async #recordFailure(job: TicketVoidJob, code: TicketIssueFailureCode): Promise<void> {
+    if (ticketIssueFailureKind(code) === 'RETRY') {
+      const nextAtMs = this.deps.clock.now() + ticketIssueRetryDelayMs(job.attempts + 1, this.#unit());
+      if (await this.deps.jobs.retry({ orderId: job.orderId, nextAtMs, code, leaseUntilMs: job.leaseUntilMs })) this.#attempt('retry');
+      return;
+    }
+    if (!(await this.deps.jobs.stop({ orderId: job.orderId, code, leaseUntilMs: job.leaseUntilMs }))) return;
+    this.#safe(() => this.deps.log.stopped({ orderId: job.orderId, code }));
+    this.#attempt('stopped');
   }
 
   /** 흔들기 난수([0, 1) 밖이면 0.5) */
