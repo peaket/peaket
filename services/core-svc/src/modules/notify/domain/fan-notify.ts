@@ -438,30 +438,26 @@ export function adMessageOf(channel: 'EMAIL' | 'WEB_PUSH', vars: Vars): NoticeMe
   return { ...base, body };
 }
 
-/** 종류별 문안. 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */
-export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
-  const text = (k: string): string | undefined => (typeof vars[k] === 'string' ? (vars[k] as string) : undefined);
-  const safeUrl = (raw: string | undefined): string | undefined => (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : undefined);
+/** 문안 변수 하나를 글자일 때만 읽는다 */
+type TextVar = (key: string) => string | undefined;
+
+/** 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */
+const safeUrl = (raw: string | undefined): string | undefined => (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : undefined);
+
+/** 받을 수 있는 링크일 때만 url 칸을 싣는다 */
+function withLink(title: string, body: string, rawUrl: string | undefined): NoticeMessage {
+  const url = safeUrl(rawUrl);
+  return { title, body, ...(url ? { url } : {}) };
+}
+
+type AccountNoticeKind = Extract<FanNoticeKind, 'LOGIN_METHOD_LINKED' | 'LOGIN_METHOD_UNLINKED' | 'NEW_DEVICE_LOGIN' | 'AD_CONSENT_RESULT' | 'AD_CONSENT_RECONFIRM' | 'ACCOUNT_MERGED' | 'ACCOUNT_MERGED_ABSORBED'>;
+type DeviceKeyNoticeKind = Extract<FanNoticeKind, 'DEVICE_KEY_REISSUED' | 'DEVICE_KEY_LATE_ISSUE'>;
+type TransferNoticeKind = Exclude<Extract<FanNoticeKind, `TRANSFER_${string}` | 'TICKET_RETURNED'>, 'TRANSFER_RECLAIM_NOTICE' | 'TRANSFER_RECLAIM_RESULT'>;
+type FraudNoticeMessageKind = Extract<FanNoticeKind, `FRAUD_${string}`>;
+
+/** 로그인 수단·새 기기·광고 동의·계정 병합 문안 */
+function accountMessageOf(kind: AccountNoticeKind, text: TextVar): NoticeMessage {
   switch (kind) {
-    case 'BOOKING_CONFIRMED': {
-      const production = text('productionName') ?? '공연';
-      const seat = text('seatSummary') ?? '좌석';
-      const starts = text('eventStartsAt');
-      const at = starts ? kstMinuteText(starts) : '';
-      return {
-        title: `${production} 예매가 확정되었습니다`,
-        body: `${at ? `${at} · ` : ''}${seat} · 티켓을 확인하세요`,
-        url: '/my/tickets',
-      };
-    }
-    case 'EVENT_CANCELLATION_CONFIRMED':
-      return { title: '공연이 취소되었습니다', body: text('fanNoticeReason') ?? '회차가 취소되어 환급을 진행합니다.' };
-    case 'EVENT_POSTPONED':
-      return { title: '공연 일정이 바뀌었습니다', body: text('fanNoticeReason') ?? '새 일정과 환급 신청 기간을 확인해 주세요.' };
-    case 'REFUNDED':
-      return { title: '환급이 완료되었습니다', body: `환급 금액 ${typeof vars.refundAmount === 'number' ? vars.refundAmount : 0}원이 결제 수단으로 돌아갑니다.` };
-    case 'REFUND_FAILED':
-      return { title: '환급을 마치지 못했습니다', body: text('fanNoticeReason') ?? '고객센터에서 처리 상황을 확인해 주세요.' };
     case 'LOGIN_METHOD_LINKED': {
       const p = PROVIDER[text('provider') ?? ''] ?? text('provider') ?? '로그인';
       return { title: '로그인 수단을 연결했습니다', body: `${p} 로그인 수단을 연결했습니다. 본인이 아니라면 고객센터에 알려 주세요.`, url: '/my/settings' };
@@ -495,18 +491,24 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':
       return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my/settings' };
-    case 'DEVICE_KEY_REISSUED':
-    case 'DEVICE_KEY_LATE_ISSUE': {
-      // 문안은 notify §4.7. 링크는 허용한 앞부분 `/my/`의 티켓 펼침(§3.5)
-      const at = kstMinuteText(text('registeredAt'));
-      const ticketId = text('ticketId');
-      const url = ticketId && UUID_TEXT.test(ticketId) ? `/my/tickets/${ticketId}` : '/my/tickets';
-      const body =
-        kind === 'DEVICE_KEY_REISSUED'
-          ? `티켓 한 장의 입장 키를 ${at}에 새 휴대폰으로 옮겼습니다. 이전 휴대폰의 QR은 더 쓸 수 없습니다. 직접 하신 일이 아니면 고객센터로 알려 주세요`
-          : `입장이 시작된 뒤 티켓 한 장을 ${at}에 이 계정의 휴대폰에 등록했습니다. 직접 하신 일이 아니면 고객센터로 알려 주세요`;
-      return { title: '티켓 입장 키를 새 휴대폰에 등록했습니다', body, url };
-    }
+  }
+}
+
+function deviceKeyMessageOf(kind: DeviceKeyNoticeKind, text: TextVar): NoticeMessage {
+  // 문안은 notify §4.7. 링크는 허용한 앞부분 `/my/`의 티켓 펼침(§3.5)
+  const at = kstMinuteText(text('registeredAt'));
+  const ticketId = text('ticketId');
+  const url = ticketId && UUID_TEXT.test(ticketId) ? `/my/tickets/${ticketId}` : '/my/tickets';
+  const body =
+    kind === 'DEVICE_KEY_REISSUED'
+      ? `티켓 한 장의 입장 키를 ${at}에 새 휴대폰으로 옮겼습니다. 이전 휴대폰의 QR은 더 쓸 수 없습니다. 직접 하신 일이 아니면 고객센터로 알려 주세요`
+      : `입장이 시작된 뒤 티켓 한 장을 ${at}에 이 계정의 휴대폰에 등록했습니다. 직접 하신 일이 아니면 고객센터로 알려 주세요`;
+  return { title: '티켓 입장 키를 새 휴대폰에 등록했습니다', body, url };
+}
+
+/** 양도 요청의 상태 변화와 결제자 반환 문안 */
+function transferMessageOf(kind: TransferNoticeKind, text: TextVar): NoticeMessage {
+  switch (kind) {
     case 'TRANSFER_OFFERED': {
       const offerId = text('offerId');
       const url = offerId && UUID_TEXT.test(offerId) ? `/my/transfers/${offerId}` : '/my/tickets';
@@ -547,6 +549,75 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
         : { title: '티켓을 결제자에게 돌려주었습니다', body: '—', url: '/my/tickets' };
     case 'TRANSFER_WEAK_REAUTH':
       return { title: '양도 요청을 보냈습니다', body: '간편 재인증으로 양도 요청을 보냈습니다. 본인이 아니라면 고객센터에 알려 주세요.', url: '/my/tickets' };
+  }
+}
+
+/** 부정 예매 소명·조치 문안. 잠금 화면에 보일 수 있어 까닭과 결과를 풀어 쓰지 않는다. 자세한 내용은 이메일과 소명 화면에 있다(fraud-notices.ts fraudEmailBodyOf) */
+function fraudMessageOf(kind: FraudNoticeMessageKind, text: TextVar): NoticeMessage {
+  switch (kind) {
+    case 'FRAUD_APPEAL_REQUESTED':
+      return withLink('예매 확인 요청이 도착했습니다', `${kstMinuteText(text('dueAt'))}까지 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, text('url'));
+    case 'FRAUD_APPEAL_DECIDED':
+      return withLink('보내 주신 소명의 검토가 끝났습니다', '소명 화면에서 결과를 확인해 주세요.', text('url'));
+    case 'FRAUD_ACTION_NOTICE':
+      return withLink('예매 확인 결과를 알려 드립니다', '소명 화면에서 결과와 이의 방법을 확인해 주세요.', text('url'));
+    case 'FRAUD_OBJECTION_DECIDED':
+      return withLink('내신 이의의 검토가 끝났습니다', '소명 화면에서 결과와 이유를 확인해 주세요.', text('url'));
+    case 'FRAUD_RESTRICTION_LIFTED':
+      return withLink('예매 제한을 풀었습니다', '이제 예매할 수 있습니다.', text('url'));
+    case 'FRAUD_PRIORITY_PURCHASE':
+      return withLink('표를 먼저 살 수 있는 권리가 생겼습니다', `${kstMinuteText(text('expiresAt'))}까지 원래 가격으로 살 수 있습니다.`, text('url'));
+    case 'FRAUD_TRANSFER_LOCK_RELEASED':
+      return withLink('티켓 양도 잠금이 풀렸습니다', '이 회차 표를 다시 양도할 수 있습니다.', text('url'));
+    case 'FRAUD_HOLDER_NOTICE':
+      return withLink('받으신 표의 확인 요청이 도착했습니다', `${kstMinuteText(text('dueAt'))}까지 표를 받은 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, text('url'));
+    case 'FRAUD_HOLDER_RESULT':
+      return withLink('받으신 표의 확인 결과를 알려 드립니다', '소명 화면에서 표마다의 결과를 확인해 주세요.', text('url'));
+  }
+}
+
+/** 종류별 문안. 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */
+export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
+  const text: TextVar = (k) => (typeof vars[k] === 'string' ? (vars[k] as string) : undefined);
+  switch (kind) {
+    case 'BOOKING_CONFIRMED': {
+      const production = text('productionName') ?? '공연';
+      const seat = text('seatSummary') ?? '좌석';
+      const starts = text('eventStartsAt');
+      const at = starts ? kstMinuteText(starts) : '';
+      return {
+        title: `${production} 예매가 확정되었습니다`,
+        body: `${at ? `${at} · ` : ''}${seat} · 티켓을 확인하세요`,
+        url: '/my/tickets',
+      };
+    }
+    case 'EVENT_CANCELLATION_CONFIRMED':
+      return { title: '공연이 취소되었습니다', body: text('fanNoticeReason') ?? '회차가 취소되어 환급을 진행합니다.' };
+    case 'EVENT_POSTPONED':
+      return { title: '공연 일정이 바뀌었습니다', body: text('fanNoticeReason') ?? '새 일정과 환급 신청 기간을 확인해 주세요.' };
+    case 'REFUNDED':
+      return { title: '환급이 완료되었습니다', body: `환급 금액 ${typeof vars.refundAmount === 'number' ? vars.refundAmount : 0}원이 결제 수단으로 돌아갑니다.` };
+    case 'REFUND_FAILED':
+      return { title: '환급을 마치지 못했습니다', body: text('fanNoticeReason') ?? '고객센터에서 처리 상황을 확인해 주세요.' };
+    case 'LOGIN_METHOD_LINKED':
+    case 'LOGIN_METHOD_UNLINKED':
+    case 'NEW_DEVICE_LOGIN':
+    case 'AD_CONSENT_RESULT':
+    case 'AD_CONSENT_RECONFIRM':
+    case 'ACCOUNT_MERGED':
+    case 'ACCOUNT_MERGED_ABSORBED':
+      return accountMessageOf(kind, text);
+    case 'DEVICE_KEY_REISSUED':
+    case 'DEVICE_KEY_LATE_ISSUE':
+      return deviceKeyMessageOf(kind, text);
+    case 'TRANSFER_OFFERED':
+    case 'TRANSFER_ACCEPTED':
+    case 'TRANSFER_REJECTED':
+    case 'TRANSFER_WITHDRAWN':
+    case 'TRANSFER_EXPIRED':
+    case 'TICKET_RETURNED':
+    case 'TRANSFER_WEAK_REAUTH':
+      return transferMessageOf(kind, text);
     case 'INQUIRY_REPLIED': {
       const progress = text('replyKind') === 'PROGRESS';
       const number = text('number');
@@ -561,44 +632,35 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
         ? { title: '후기가 다시 보입니다', body: '가렸던 후기를 다시 보이게 했습니다.', url: '/help/inquiries' }
         : { title: '쓰신 후기를 가렸습니다', body: '신고 처리나 관계 기관의 통보에 따른 조치입니다. 조치가 맞지 않으면 고객 문의의 "게시물 조치 이의"로 알려 주세요.', url: safeUrl(text('url')) ?? '/help/inquiries/new' };
     case 'OPEN_LOBBY':
-      return { title: text('title') ?? '대기실이 열렸습니다', body: text('body') ?? '공연 상세에서 대기실에 들어가세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink(text('title') ?? '대기실이 열렸습니다', text('body') ?? '공연 상세에서 대기실에 들어가세요.', text('url'));
     case 'OPEN_VERIFY':
-      return { title: text('title') ?? '본인확인을 마쳐 주세요', body: text('body') ?? '대기실에 들어가려면 휴대폰 본인확인이 필요합니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink(text('title') ?? '본인확인을 마쳐 주세요', text('body') ?? '대기실에 들어가려면 휴대폰 본인확인이 필요합니다.', text('url'));
     case 'CANCELLATION_ALERT':
-      return { title: text('title') ?? '취소표가 나왔습니다', body: text('body') ?? '좌석이 돌아왔습니다. 공연 상세에서 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink(text('title') ?? '취소표가 나왔습니다', text('body') ?? '좌석이 돌아왔습니다. 공연 상세에서 확인해 주세요.', text('url'));
     case 'WALLET_OPEN_REMINDER':
-      return { title: text('title') ?? '월렛 안내', body: text('body') ?? '공연 전날과 당일 아침에 월렛에서 티켓을 열어 두세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink(text('title') ?? '월렛 안내', text('body') ?? '공연 전날과 당일 아침에 월렛에서 티켓을 열어 두세요.', text('url'));
     case 'QUEUE_TURN_SOON':
-      return { title: '차례가 가까워졌습니다', body: '대기실로 돌아와 주세요. 차례가 온 뒤 15분 안에 입장해야 합니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
-    // 잠금 화면에 보일 수 있어 까닭과 결과를 풀어 쓰지 않는다. 자세한 내용은 이메일과 소명 화면에 있다(fraud-notices.ts fraudEmailBodyOf)
+      return withLink('차례가 가까워졌습니다', '대기실로 돌아와 주세요. 차례가 온 뒤 15분 안에 입장해야 합니다.', text('url'));
     case 'FRAUD_APPEAL_REQUESTED':
-      return { title: '예매 확인 요청이 도착했습니다', body: `${kstMinuteText(text('dueAt'))}까지 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_APPEAL_DECIDED':
-      return { title: '보내 주신 소명의 검토가 끝났습니다', body: '소명 화면에서 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_ACTION_NOTICE':
-      return { title: '예매 확인 결과를 알려 드립니다', body: '소명 화면에서 결과와 이의 방법을 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_OBJECTION_DECIDED':
-      return { title: '내신 이의의 검토가 끝났습니다', body: '소명 화면에서 결과와 이유를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_RESTRICTION_LIFTED':
-      return { title: '예매 제한을 풀었습니다', body: '이제 예매할 수 있습니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_PRIORITY_PURCHASE':
-      return { title: '표를 먼저 살 수 있는 권리가 생겼습니다', body: `${kstMinuteText(text('expiresAt'))}까지 원래 가격으로 살 수 있습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_TRANSFER_LOCK_RELEASED':
-      return { title: '티켓 양도 잠금이 풀렸습니다', body: '이 회차 표를 다시 양도할 수 있습니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_HOLDER_NOTICE':
-      return { title: '받으신 표의 확인 요청이 도착했습니다', body: `${kstMinuteText(text('dueAt'))}까지 표를 받은 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'FRAUD_HOLDER_RESULT':
-      return { title: '받으신 표의 확인 결과를 알려 드립니다', body: '소명 화면에서 표마다의 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return fraudMessageOf(kind, text);
     case 'TRANSFER_RECLAIM_NOTICE':
-      return { title: '받으신 표의 확인 요청이 도착했습니다', body: `${kstMinuteText(text('dueAt'))}까지 표를 받은 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink('받으신 표의 확인 요청이 도착했습니다', `${kstMinuteText(text('dueAt'))}까지 표를 받은 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, text('url'));
     case 'TRANSFER_RECLAIM_RESULT':
-      return { title: '받으신 표의 확인 결과를 알려 드립니다', body: '소명 화면에서 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink('받으신 표의 확인 결과를 알려 드립니다', '소명 화면에서 결과를 확인해 주세요.', text('url'));
     case 'BOOKING_RESTRICTED':
-      return { title: '예매 이용 안내가 도착했습니다', body: `소명 화면에서 내용을 확인해 주세요. ${kstMinuteText(text('dueAt'))}까지 사정을 알려 주실 수 있습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink('예매 이용 안내가 도착했습니다', `소명 화면에서 내용을 확인해 주세요. ${kstMinuteText(text('dueAt'))}까지 사정을 알려 주실 수 있습니다.`, text('url'));
     case 'RESTRICTION_APPEAL_DECIDED':
-      return { title: '보내 주신 소명의 검토가 끝났습니다', body: '소명 화면에서 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink('보내 주신 소명의 검토가 끝났습니다', '소명 화면에서 결과를 확인해 주세요.', text('url'));
     case 'AD':
-      return { title: text('title') ?? '피켓 소식', body: text('body') ?? '', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+      return withLink(text('title') ?? '피켓 소식', text('body') ?? '', text('url'));
   }
 }
 
