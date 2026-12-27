@@ -220,21 +220,23 @@ export class RedisBatchStore implements BatchStore {
   }
 
   async writeResults(group: ShuffleGroup, entries: Iterable<BatchEntry>, gen: number, expireAtMs: number): Promise<void> {
-    for (const chunk of chunksOf(entries, CHUNK)) {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await Promise.all(
-            chunk.map((e) => {
-              const k = resultKey(group, e.tokenHash);
-              return this.redis.command(['SET', k, `${e.seq}:${gen}`, 'PXAT', String(expireAtMs)], { key: k });
-            }),
-          );
-          break;
-        } catch (err) {
-          // 앞 덩어리는 이미 썼으니 이 덩어리만 다시 보낸다(같은 값이라 겹쳐 써도 된다). 그래도 안 되면 게시를 처음부터 다시 부른다
-          if (!isRedisUnavailable(err) || attempt >= WRITE_ATTEMPTS) throw err;
-          await sleep(WRITE_RETRY_MS * attempt);
-        }
+    for (const chunk of chunksOf(entries, CHUNK)) await this.#writeChunk(group, chunk, gen, expireAtMs);
+  }
+
+  /** 앞 덩어리는 이미 썼으니 이 덩어리만 다시 보낸다(같은 값이라 겹쳐 써도 된다). 그래도 안 되면 게시를 처음부터 다시 부른다 */
+  async #writeChunk(group: ShuffleGroup, chunk: readonly BatchEntry[], gen: number, expireAtMs: number): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await Promise.all(
+          chunk.map((e) => {
+            const k = resultKey(group, e.tokenHash);
+            return this.redis.command(['SET', k, `${e.seq}:${gen}`, 'PXAT', String(expireAtMs)], { key: k });
+          }),
+        );
+        return;
+      } catch (err) {
+        if (!isRedisUnavailable(err) || attempt >= WRITE_ATTEMPTS) throw err;
+        await sleep(WRITE_RETRY_MS * attempt);
       }
     }
   }

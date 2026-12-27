@@ -36,16 +36,19 @@ export class Rb35Worker {
     if (this.#busy || !this.d.isLeader()) return;
     this.#busy = true;
     try {
-      for (const eventId of await this.d.listEvents(this.d.clock.now())) {
-        for (const { group, raw } of await this.d.store.pending(eventId)) {
-          const r = await this.d.apply.run(eventId, group, raw);
-          if (r.status === 'rejected') this.d.logger?.warn({ eventId, group, commandId: r.commandId, reason: r.reason }, 'RB-35 묶음을 거절했다');
-        }
-      }
+      for (const eventId of await this.d.listEvents(this.d.clock.now())) await this.#applyPending(eventId);
     } catch (err) {
       this.d.logger?.error({ err }, 'RB-35 일꾼 주기 실패(다음 주기에 다시)');
     } finally {
       this.#busy = false;
+    }
+  }
+
+  /** 회차에 전달된 묶음을 하나씩 차례로 적용한다 */
+  async #applyPending(eventId: string): Promise<void> {
+    for (const { group, raw } of await this.d.store.pending(eventId)) {
+      const r = await this.d.apply.run(eventId, group, raw);
+      if (r.status === 'rejected') this.d.logger?.warn({ eventId, group, commandId: r.commandId, reason: r.reason }, 'RB-35 묶음을 거절했다');
     }
   }
 }

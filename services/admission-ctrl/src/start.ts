@@ -15,9 +15,11 @@ const SERVICE = 'admission-ctrl';
 /** 종료 때 남은 자동 감축 기록을 더 보내 보는 시간 [가정] */
 const AUTO_ACTION_CLOSE_MS = 3_000;
 
+type Env = Record<string, string | undefined>;
+
 export interface StartOptions {
   /** 이 서비스의 환경 값(시작 파일은 process.env, 합본은 공통 값과 이 서비스의 환경 파일을 합친 값) */
-  env: Record<string, string | undefined>;
+  env: Env;
   /** 로그 목적지(기본 표준 출력, 시험에서 바꿔 끼운다) */
   logDestination?: Writable;
 }
@@ -54,41 +56,19 @@ async function commandEventsProducer(env: Record<string, string | undefined>): P
   return () => createKafkaProducer({ kind: 'default', brokers: kafka.brokers, clientId: `${SERVICE}-${kafka.env}-${kafka.pod}`, ...(kafka.auth ? { auth: kafka.auth } : {}) });
 }
 
-export async function start(o: StartOptions): Promise<StartedService> {
-  const { env } = o;
-  // 순수 선착순 시험 값(ADR-0459 결정 7): local·ci가 아니면 이름이 있기만 해도 여기서 던진다. 다른 설정이나 Redis보다 먼저 본다
-  const plainFifo = plainFifoFromEnv(env);
-  const plan = startPlanOf(env);
-  // 대기열 Redis: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표)
+/** 대기열 Redis 연결 주소: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표) */
+function queueRedisOf(env: Env): { clusterUrls: string[]; options: { clusterUrls: string[] } | { url: string | undefined } } {
   const clusterUrls = (env.PEAKET_QUEUE_REDIS_CLUSTER_URLS ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
   const url = env.PEAKET_QUEUE_REDIS_URL;
   if (!url && clusterUrls.length === 0) throw new Error('PEAKET_QUEUE_REDIS_URL이나 PEAKET_QUEUE_REDIS_CLUSTER_URLS가 없다(비밀 관리에서 넣는다)');
-  // 게시 전 복제 확인의 최소 복제본 수(운영 1, 로컬·CI 0 [가정], ADR-0182 결정 7)
-  const minReplicas = minReplicasOf(env.PEAKET_QUEUE_REDIS_MIN_REPLICAS, clusterUrls.length > 0);
-  // 시드·비콘(ADR-0239 결정 5): 운영은 KMS Decrypt와 drand 비콘(BLS 검증)이고 설정이 없으면 시작하지 않는다. local·ci·demo는 시험 값이다.
-  // 시드는 queue-svc 공시 일꾼이 쓴 봉인을 풀어 받는다(ADR-0231 결정 6). 그림자는 셔플을 하지 않아 만들지 않는다
-  const shuffleRuntime = plan.batch ? shuffleRuntimeFromEnv(env, { kms: (endpoint, region) => kmsSeedClient({ region, ...(endpoint ? { endpoint } : {}) }), clock: systemClock }) : undefined;
-  // RB-35 commander 공개키(ADR-0239 결정 7): 운영은 없으면 시작하지 않는다. local·ci·demo는 없으면 RB-35 일꾼을 켜지 않는다
-  const commanderKeys = commanderKeysFromProcess(env);
-  // 묶음 결과 파일을 쓸 곳(ADR-0456 결정 9): 운영은 대기열 공개 파일 버킷, local·ci·demo는 폴더다. 환경 값이 틀리면 Redis에 잇기 전에 던진다.
-  // 로거가 아직 없어 경고는 모아 두었다가 서비스가 생긴 뒤 남긴다
-  const resultFileWarnings: string[] = [];
-  const resultFiles = resultFilesFromEnv(env, (message) => void resultFileWarnings.push(message));
+  return { clusterUrls, options: clusterUrls.length > 0 ? { clusterUrls } : { url } };
+}
 
-  // 자동 제어 입력(클러스터 안 Prometheus, ADR-0226 결정 13). 운영에서 빠지면 조용히 자동 제어가 꺼지지 않게 시작을 실패시키고, 로컬·CI는 꺼진 채 돈다. 주소가 http(s)가 아니거나 사용자 정보가 있으면 여기서 던져 시작이 실패한다
-  const promUrl = env.PEAKET_PROMETHEUS_URL;
-  if (!promUrl && clusterUrls.length > 0) throw new Error('PEAKET_PROMETHEUS_URL이 없다(자동 제어 입력을 읽을 클러스터 Prometheus 주소)');
-  const controlInputs = promUrl ? new PrometheusControlInputs({ baseUrl: promUrl }) : undefined;
-
-  const redisOptions = clusterUrls.length > 0 ? { clusterUrls } : { url };
-  const redis = await createHotRedis(redisOptions);
-  // WAIT는 그 연결을 막으므로 복제 확인(묶음 게시 전, RB-05 뒤 ADR-0186)은 따로 연결한다. 단일 노드에서 최소 복제본 수가 0이면 기다리지 않아 필요 없다
-  const waitRedis = minReplicas > 0 || clusterUrls.length > 0 ? await createHotRedis(redisOptions) : undefined;
-  const metrics = new LeaderMetrics();
-  const shuffleRecords = new RedisShuffleRecords(redis);
+/** 리더 선출과 리더 파드 표시. Lease 호출 실패는 지표로 센다 */
+function leaderElectionOf(env: Env, metrics: LeaderMetrics): { elector: LeaseElector; podMark: LeaderPodMark } {
   // 파드 안이면 쿠버네티스 Lease, 밖(로컬)이면 이 프로세스 하나만 리더다
   const baseApi: LeaseApi = env.KUBERNETES_SERVICE_HOST ? inClusterLeaseApi(SERVICE, env) : memoryLeaseApi();
   const counted = <T>(p: Promise<T>): Promise<T> => p.catch((err: unknown) => (metrics.leaseFailure(), Promise.reject(err)));
@@ -113,6 +93,65 @@ export async function start(o: StartOptions): Promise<StartedService> {
         }
       : {}),
   });
+  return { elector, podMark };
+}
+
+/** 그림자의 묶음 설정: 셔플 게시·시드 공개를 하지 않는다. 쓰이지 않는 자리만 채운다 */
+function shadowBatchOf(records: RedisShuffleRecords, files: ReturnType<typeof resultFilesFromEnv>) {
+  return {
+    seeds: new CommittedSeedSource(records, {
+      open: async () => {
+        throw new Error('그림자는 셔플 시드를 풀지 않는다');
+      },
+    }),
+    beacon: (() => {
+      throw new Error('그림자는 셔플 비콘을 쓰지 않는다');
+    }) as never,
+    files,
+    minReplicas: 0,
+  };
+}
+
+/** 제어 gRPC 포트. 값이 없거나 빈 글자, 0 이상 정수가 아니면 켜지 않고(undefined), 0이면 OS가 빈 포트를 고른다 */
+function controlPortOf(env: Env): number | undefined {
+  const configured = env.PEAKET_ADMISSION_CONTROL_GRPC_PORT;
+  if (configured === undefined || configured.trim() === '') return undefined;
+  const port = Number(configured);
+  return Number.isInteger(port) && port >= 0 ? port : undefined;
+}
+
+/** 로그에 싣는 오류 꼴 */
+const errorFields = (err: unknown): { type: string; message: string } | string => (err instanceof Error ? { type: err.name, message: err.message } : String(err));
+
+export async function start(o: StartOptions): Promise<StartedService> {
+  const { env } = o;
+  // 순수 선착순 시험 값(ADR-0459 결정 7): local·ci가 아니면 이름이 있기만 해도 여기서 던진다. 다른 설정이나 Redis보다 먼저 본다
+  const plainFifo = plainFifoFromEnv(env);
+  const plan = startPlanOf(env);
+  const { clusterUrls, options: redisOptions } = queueRedisOf(env);
+  // 게시 전 복제 확인의 최소 복제본 수(운영 1, 로컬·CI 0 [가정], ADR-0182 결정 7)
+  const minReplicas = minReplicasOf(env.PEAKET_QUEUE_REDIS_MIN_REPLICAS, clusterUrls.length > 0);
+  // 시드·비콘(ADR-0239 결정 5): 운영은 KMS Decrypt와 drand 비콘(BLS 검증)이고 설정이 없으면 시작하지 않는다. local·ci·demo는 시험 값이다.
+  // 시드는 queue-svc 공시 일꾼이 쓴 봉인을 풀어 받는다(ADR-0231 결정 6). 그림자는 셔플을 하지 않아 만들지 않는다
+  const shuffleRuntime = plan.batch ? shuffleRuntimeFromEnv(env, { kms: (endpoint, region) => kmsSeedClient({ region, ...(endpoint ? { endpoint } : {}) }), clock: systemClock }) : undefined;
+  // RB-35 commander 공개키(ADR-0239 결정 7): 운영은 없으면 시작하지 않는다. local·ci·demo는 없으면 RB-35 일꾼을 켜지 않는다
+  const commanderKeys = commanderKeysFromProcess(env);
+  // 묶음 결과 파일을 쓸 곳(ADR-0456 결정 9): 운영은 대기열 공개 파일 버킷, local·ci·demo는 폴더다. 환경 값이 틀리면 Redis에 잇기 전에 던진다.
+  // 로거가 아직 없어 경고는 모아 두었다가 서비스가 생긴 뒤 남긴다
+  const resultFileWarnings: string[] = [];
+  const resultFiles = resultFilesFromEnv(env, (message) => void resultFileWarnings.push(message));
+
+  // 자동 제어 입력(클러스터 안 Prometheus, ADR-0226 결정 13). 운영에서 빠지면 조용히 자동 제어가 꺼지지 않게 시작을 실패시키고, 로컬·CI는 꺼진 채 돈다. 주소가 http(s)가 아니거나 사용자 정보가 있으면 여기서 던져 시작이 실패한다
+  const promUrl = env.PEAKET_PROMETHEUS_URL;
+  if (!promUrl && clusterUrls.length > 0) throw new Error('PEAKET_PROMETHEUS_URL이 없다(자동 제어 입력을 읽을 클러스터 Prometheus 주소)');
+  const controlInputs = promUrl ? new PrometheusControlInputs({ baseUrl: promUrl }) : undefined;
+
+  const redis = await createHotRedis(redisOptions);
+  // WAIT는 그 연결을 막으므로 복제 확인(묶음 게시 전, RB-05 뒤 ADR-0186)은 따로 연결한다. 단일 노드에서 최소 복제본 수가 0이면 기다리지 않아 필요 없다
+  const waitRedis = minReplicas > 0 || clusterUrls.length > 0 ? await createHotRedis(redisOptions) : undefined;
+  const metrics = new LeaderMetrics();
+  const shuffleRecords = new RedisShuffleRecords(redis);
+  const { elector, podMark } = leaderElectionOf(env, metrics);
 
   const batch = plan.batch
     ? {
@@ -134,19 +173,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         minReplicas,
         ...(waitRedis ? { waitRedis } : {}),
       }
-    : {
-        // 그림자는 셔플 게시·시드 공개를 하지 않는다. 쓰이지 않는 자리만 채운다
-        seeds: new CommittedSeedSource(shuffleRecords, {
-          open: async () => {
-            throw new Error('그림자는 셔플 시드를 풀지 않는다');
-          },
-        }),
-        beacon: (() => {
-          throw new Error('그림자는 셔플 비콘을 쓰지 않는다');
-        }) as never,
-        files: resultFiles,
-        minReplicas: 0,
-      };
+    : shadowBatchOf(shuffleRecords, resultFiles);
 
   // 자동 감축의 운영 명령 기록(ops.command-events, 거래·제어 클러스터, ADR-0572). 리더만 보낸다. 브로커가 없으면(local·ci만 허락, 아래 제어 설정 읽기가 가른다)
   // 보내지 못한 것으로 세기만 한다. 감축 자체는 이 길과 상관없이 돈다
@@ -168,7 +195,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ...(o.logDestination ? { logDestination: o.logDestination } : {}),
     module: AppModule.register({ redis, elector, metrics, snapshots, plainFifo, ...(controlInputs ? { controlInputs } : {}), ...(autoActions ? { autoActions } : {}), batch }),
   });
-  autoActionLog.warn = (err, waiting) => service.logger.warn({ dep: 'kafka', waiting, err: err instanceof Error ? { type: err.name, message: err.message } : String(err) }, '자동 감축 기록을 운영 명령 토픽에 보내지 못했다(감축은 이미 적용됐다, 다시 보낸다)');
+  autoActionLog.warn = (err, waiting) => service.logger.warn({ dep: 'kafka', waiting, err: errorFields(err) }, '자동 감축 기록을 운영 명령 토픽에 보내지 못했다(감축은 이미 적용됐다, 다시 보낸다)');
   metrics.register(service.metrics.registry);
   for (const message of resultFileWarnings) service.logger.warn({ dep: 'queue-files' }, message);
   if (plainFifo) service.logger.warn({}, '순수 선착순 시험 값이 켜져 있다(운영 구성이 아니다, ADR-0459)');
@@ -184,11 +211,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
   if (plan.leader) leader.start();
   else leader.startShadow();
   // 제어 gRPC 받는 쪽(F-02-1 OPS-300, ADR-0365 결정 5): 제어 전용 포트가 있을 때만 연다. 리더만 쓰고(아니면 UNAVAILABLE not-leader), 세대 확인 Lua로 쓴다.
-  // 값이 없거나 빈 글자면 끄고, 0이면 OS가 빈 포트를 고르게 한 뒤 실제 포트를 controlPort로 돌려준다(시험 병렬 실행의 포트 경쟁 회피)
-  const configuredControlPort = env.PEAKET_ADMISSION_CONTROL_GRPC_PORT;
-  const controlPort = configuredControlPort === undefined || configuredControlPort.trim() === '' ? undefined : Number(configuredControlPort);
+  // 포트 0이면 OS가 고른 실제 포트를 controlPort로 돌려준다(시험 병렬 실행의 포트 경쟁 회피)
+  const controlPort = controlPortOf(env);
   const control =
-    plan.control && controlPort !== undefined && Number.isInteger(controlPort) && controlPort >= 0
+    plan.control && controlPort !== undefined
       ? await startAdmissionControlServer({
           host: env.PEAKET_CONTROL_GRPC_HOST ?? '0.0.0.0',
           port: controlPort,
@@ -200,7 +226,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
             nowMs: () => systemClock.now(),
             runbook: runbookGateConfigFromProcess(env, 'admission-ctrl', (e) => service.logger.warn({ runbookSecurity: e }, '런북 묶음을 거부했다')),
             preview: new PreviewLeader({ elector: { isLeader: () => elector.generation() !== undefined && !leader.isFenced(elector.generation()!) }, snapshots }),
-            onError: (method, err) => service.logger.error({ method, err: err instanceof Error ? { type: err.name, message: err.message } : String(err) }, 'ControlReceiver 처리 실패'),
+            onError: (method, err) => service.logger.error({ method, err: errorFields(err) }, 'ControlReceiver 처리 실패'),
           },
         })
       : undefined;

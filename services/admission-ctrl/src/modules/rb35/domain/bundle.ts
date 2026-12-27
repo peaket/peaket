@@ -90,22 +90,26 @@ const hasControl = (t: string): boolean => {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+const isMatching = (v: unknown, shape: RegExp): v is string => typeof v === 'string' && shape.test(v);
+const isCommand = (v: unknown): v is Rb35Command => typeof v === 'string' && (RB35_COMMANDS as readonly string[]).includes(v);
+const isReason = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= REASON_MAX && !hasControl(v);
+const isStop = (v: unknown): v is string | null => v === null || isMatching(v, STOP);
+const isRound = (v: unknown): v is number => isInt(v) && v >= 1;
+const isExtendSec = (v: unknown): v is number => isInt(v) && v >= EXTEND_MIN_SEC && v <= EXTEND_MAX_SEC;
 
+/** 명령마다 다른 칸(기다릴 길이·새 라운드)은 그 명령의 것만 받는다. 틀리면 null */
 function parseParams(command: Rb35Command, v: unknown): Rb35Params | null {
   if (!isObject(v)) return null;
   const { reason, stop, commit, round, extendSec, newRound, ...rest } = v;
   if (Object.keys(rest).length > 0) return null;
-  if (typeof reason !== 'string' || reason.length === 0 || reason.length > REASON_MAX || hasControl(reason)) return null;
-  if (stop !== null && (typeof stop !== 'string' || !STOP.test(stop))) return null;
-  if (typeof commit !== 'string' || !COMMIT.test(commit)) return null;
-  if (!isInt(round) || round < 1) return null;
-  const out: Rb35Params = { reason, stop: stop as string | null, commit, round };
+  if (!isReason(reason) || !isStop(stop) || !isMatching(commit, COMMIT) || !isRound(round)) return null;
+  const out: Rb35Params = { reason, stop, commit, round };
   if (command === 'rb35.wait') {
-    if (!isInt(extendSec) || extendSec < EXTEND_MIN_SEC || extendSec > EXTEND_MAX_SEC || newRound !== undefined) return null;
+    if (!isExtendSec(extendSec) || newRound !== undefined) return null;
     return { ...out, extendSec };
   }
   if (command === 'rb35.recommit') {
-    if (!isInt(newRound) || newRound < 1 || extendSec !== undefined) return null;
+    if (!isRound(newRound) || extendSec !== undefined) return null;
     return { ...out, newRound };
   }
   if (extendSec !== undefined || newRound !== undefined) return null;
@@ -115,24 +119,31 @@ function parseParams(command: Rb35Command, v: unknown): Rb35Params | null {
 /** 정해진 칸만 있는가(모르는 칸은 서명 대상이 아니거나 해석이 갈릴 수 있어 받지 않는다) */
 const onlyKeys = (o: Record<string, unknown>, ...allowed: string[]): boolean => Object.keys(o).every((k) => allowed.includes(k));
 
+function parseTarget(v: unknown): Rb35Bundle['target'] | null {
+  if (!isObject(v) || !onlyKeys(v, 'eventId', 'group') || !isMatching(v.eventId, EVENT_ID)) return null;
+  const { eventId, group } = v;
+  return group === 'lobby' || group === 1 ? { eventId, group } : null;
+}
+
+function parseSignatures(list: readonly unknown[]): SignatureEntry[] | null {
+  const out: SignatureEntry[] = [];
+  for (const s of list) {
+    if (!isObject(s) || !onlyKeys(s, 'signer', 'sig') || !isMatching(s.signer, SIGNER) || typeof s.sig !== 'string') return null;
+    out.push({ signer: s.signer, sig: s.sig });
+  }
+  return out;
+}
+
 /** 전달받은 값의 모양을 본다. 틀리면 null */
 export function parseSigned(v: unknown): SignedBundle | null {
   if (!isObject(v) || !onlyKeys(v, 'bundle', 'signatures') || !isObject(v.bundle) || !Array.isArray(v.signatures)) return null;
   const b = v.bundle;
   if (!onlyKeys(b, 'v', 'commandId', 'command', 'params', 'target', 'issuedAt', 'expiresAt')) return null;
-  if (b.v !== 1 || typeof b.commandId !== 'string' || !UUID7.test(b.commandId)) return null;
-  if (typeof b.command !== 'string' || !(RB35_COMMANDS as readonly string[]).includes(b.command)) return null;
-  const command = b.command as Rb35Command;
+  const { commandId, command, issuedAt, expiresAt } = b;
+  if (b.v !== 1 || !isMatching(commandId, UUID7) || !isCommand(command) || !isInt(issuedAt) || !isInt(expiresAt)) return null;
   const params = parseParams(command, b.params);
-  if (!params) return null;
-  if (!isObject(b.target) || !onlyKeys(b.target, 'eventId', 'group') || typeof b.target.eventId !== 'string' || !EVENT_ID.test(b.target.eventId)) return null;
-  const group = b.target.group;
-  if (group !== 'lobby' && group !== 1) return null;
-  if (!isInt(b.issuedAt) || !isInt(b.expiresAt)) return null;
-  const signatures: SignatureEntry[] = [];
-  for (const s of v.signatures as unknown[]) {
-    if (!isObject(s) || !onlyKeys(s, 'signer', 'sig') || typeof s.signer !== 'string' || !SIGNER.test(s.signer) || typeof s.sig !== 'string') return null;
-    signatures.push({ signer: s.signer, sig: s.sig });
-  }
-  return { bundle: { v: 1, commandId: b.commandId, command, params, target: { eventId: b.target.eventId, group }, issuedAt: b.issuedAt, expiresAt: b.expiresAt }, signatures };
+  const target = parseTarget(b.target);
+  const signatures = parseSignatures(v.signatures);
+  if (!params || !target || !signatures) return null;
+  return { bundle: { v: 1, commandId, command, params, target, issuedAt, expiresAt }, signatures };
 }

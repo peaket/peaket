@@ -32,7 +32,7 @@ import {
   TICK_MS,
 } from '../domain/plan.js';
 import { pgGroupOf, pgWithRatio, type PgFields } from '../domain/pg-ratio.js';
-import { AUTO_ACTION_SINK, type AutoActionSink, CONTROL_INPUTS, LEADER_CYCLE_SNAPSHOTS, type Control, type ControlInputsReader, type ControlSnapshot, ELECTOR, type Elector, type EventPlan, LEADER_STORE, type LeaderStore, PUBLISHER, type Publisher, SEED_REVEALER, type SeedRevealer } from '../domain/ports.js';
+import { AUTO_ACTION_SINK, type AutoActionSink, CONTROL_INPUTS, LEADER_CYCLE_SNAPSHOTS, type Control, type ControlInputsReader, type ControlSnapshot, ELECTOR, type Elector, type EventPlan, LEADER_STORE, type LeaderStore, PUBLISHER, type Publisher, SEED_REVEALER, type SeedRevealer, type TickInput, type TickResult } from '../domain/ports.js';
 import type { LeaderCycleSnapshots } from './preview-leader.js';
 import { SERVING_RATE_WINDOW_MS, servingRateOf, type ServingSample } from './preview-leader.js';
 import { drandRoundTimeMs, SEED_REVEAL_AFTER_MS } from '@peaket/shuffle';
@@ -64,6 +64,24 @@ interface Failed {
 }
 
 const NO_CONTROL = { decreases: [], suppressed: 0, ignored: [], staleKinds: [] } satisfies Omit<ControlEvent, 'target'>;
+
+/** 그림자 한 주기에서 회차마다 같은 값 */
+interface ShadowShared {
+  snapshot: ControlSnapshot;
+  platformPg: PgFields | undefined;
+  allPaused: boolean;
+  autoStopped: boolean;
+}
+/** 저장소가 적용한 전진의 답(FENCED가 아닌 것) */
+type AppliedTick = Exclude<TickResult, { kind: 'FENCED' }>;
+/** 회차 하나가 나눠 받은 이번 주기의 목표와 전진 속도 */
+interface Share {
+  target: number;
+  rate: number;
+}
+
+/** 운영자 고정값. 저장소가 고정 칸을 따로 주지 않으면 목표만 있는 고정으로 본다 */
+const operatorOf = (ctl: Control): NonNullable<Control['operator']> => ctl.operator ?? { value: ctl.target ?? null, untilMs: null, resumeAtMs: null };
 
 @Injectable()
 export class AdmissionLeader {
@@ -170,38 +188,11 @@ export class AdmissionLeader {
       const snapshot = await this.inputs.read();
       const platform = await this.store.platformControl();
       const platformPg = platform.pgKey !== undefined && platform.pgTps !== undefined ? { pgKey: platform.pgKey, pgTps: platform.pgTps } : undefined;
+      const shared: ShadowShared = { snapshot, platformPg, allPaused: platform.allPaused === true, autoStopped: platform.autoStopped };
       const ids = await this.store.activeEvents(now);
       for (const eventId of ids) {
         try {
-          const plan = await this.store.schedule(eventId);
-          if (!plan || now < plan.opensAtMs) continue;
-          const ctl = await this.store.control(eventId, now);
-          const stored = storedTarget(ctl.memory ?? {});
-          // 리더가 아직 AIMD 목표를 남기지 않았으면 비교하지 않는다
-          if (stored === null) continue;
-          const group = pgGroupOf(ctl, platformPg, plan);
-          // 그림자는 결제사 비율 입력을 따로 읽지 않는다. 첫 구현은 100%로 계산하고 차이는 후속이다
-          const pg = group ? pgWithRatio(group, new Map()) : undefined;
-          const { upper, lower } = boundsOf(pg?.tps);
-          const memory = memoryFromFields(ctl.memory ?? {}, DEFAULT_TARGET, now);
-          // 그림자의 다음 목표는 리더의 aimdTarget이 아니라 그림자가 직전에 계산한 목표에서 이어 간다
-          const previous = this.#shadowTargets.get(eventId);
-          if (previous !== undefined) memory.target = previous;
-          const result = decideAimd({
-            nowMs: now,
-            memory,
-            inputs: snapshot.forEvent(eventId),
-            slotsUsed: undefined,
-            gated: false,
-            paused: ctl.paused || platform.allPaused === true,
-            autoStopped: platform.autoStopped,
-            operator: ctl.operator ?? { value: ctl.target ?? null, untilMs: null, resumeAtMs: null },
-            upper,
-            lower,
-            pgLimited: pg !== undefined,
-          });
-          this.#shadowTargets.set(eventId, result.target);
-          this.metrics?.shadow(eventId, result.target - stored, result.target);
+          await this.#shadowEvent(eventId, now, shared);
         } catch (err) {
           this.#logError(`${eventId}:shadow`, now, err, 'admission-ctrl 그림자: 회차 계산 실패');
         }
@@ -211,6 +202,39 @@ export class AdmissionLeader {
     } finally {
       this.#shadowBusy = false;
     }
+  }
+
+  /** 회차 하나의 목표를 계산해 리더의 aimdTarget과 비교한다. 오픈 전이거나 비교할 목표가 없으면 아무것도 남기지 않는다 */
+  async #shadowEvent(eventId: string, now: number, shared: ShadowShared): Promise<void> {
+    const plan = await this.store.schedule(eventId);
+    if (!plan || now < plan.opensAtMs) return;
+    const ctl = await this.store.control(eventId, now);
+    const stored = storedTarget(ctl.memory ?? {});
+    // 리더가 아직 AIMD 목표를 남기지 않았으면 비교하지 않는다
+    if (stored === null) return;
+    const group = pgGroupOf(ctl, shared.platformPg, plan);
+    // 그림자는 결제사 비율 입력을 따로 읽지 않는다. 첫 구현은 100%로 계산하고 차이는 후속이다
+    const pg = group ? pgWithRatio(group, new Map()) : undefined;
+    const { upper, lower } = boundsOf(pg?.tps);
+    const memory = memoryFromFields(ctl.memory ?? {}, DEFAULT_TARGET, now);
+    // 그림자의 다음 목표는 리더의 aimdTarget이 아니라 그림자가 직전에 계산한 목표에서 이어 간다
+    const previous = this.#shadowTargets.get(eventId);
+    if (previous !== undefined) memory.target = previous;
+    const result = decideAimd({
+      nowMs: now,
+      memory,
+      inputs: shared.snapshot.forEvent(eventId),
+      slotsUsed: undefined,
+      gated: false,
+      paused: ctl.paused || shared.allPaused,
+      autoStopped: shared.autoStopped,
+      operator: operatorOf(ctl),
+      upper,
+      lower,
+      pgLimited: pg !== undefined,
+    });
+    this.#shadowTargets.set(eventId, result.target);
+    this.metrics?.shadow(eventId, result.target - stored, result.target);
   }
 
   /** 한 주기. 앞 주기가 아직 돌면 건너뛴다 */
@@ -310,7 +334,7 @@ export class AdmissionLeader {
       }
       // 시작 값은 범위로 깎지 않고 넘긴다: 판단이 깎아야 결제사 상한 감축으로 세어진다. targetNow는 시작 값으로 쓰지 않는다(나눈 값이 자기 목표로 굳는다, ADR-0226 결정 3)
       const memory = memoryFromFields(raw, DEFAULT_TARGET, now);
-      const result = decideAimd({ nowMs: now, memory, inputs: this.#snapshot.forEvent(eventId), slotsUsed: this.#last.get(eventId)?.slots, gated: this.#last.get(eventId)?.gated ?? false, paused: ctl.paused, autoStopped, operator: ctl.operator ?? { value: ctl.target ?? null, untilMs: null, resumeAtMs: null }, upper, lower, pgLimited: pg !== undefined });
+      const result = decideAimd({ nowMs: now, memory, inputs: this.#snapshot.forEvent(eventId), slotsUsed: this.#last.get(eventId)?.slots, gated: this.#last.get(eventId)?.gated ?? false, paused: ctl.paused, autoStopped, operator: operatorOf(ctl), upper, lower, pgLimited: pg !== undefined });
       for (const d of result.decreases) this.logger?.warn({ eventId, reason: d.reason, journey: d.journey, exposure: d.exposure, from: d.from, to: d.to }, 'admission-ctrl 리더: 동시 입장 목표를 줄였다');
       // 저장된 칸 원문과 견준다: 칸이 없는 새 회차는 처음에 모두 쓰고, 그래야 '시작 때 지금으로 채운 값'이 다음 주기에 그대로 읽힌다
       return { eventId, plan, ctl, want: result.target, fields: changedFields(raw, memoryToFields(result.memory)), control: { decreases: result.decreases, suppressed: result.suppressed, ignored: result.ignored, staleKinds: result.staleKinds }, ...(pg ? { pg } : {}) };
@@ -321,8 +345,8 @@ export class AdmissionLeader {
   }
 
   /** 회차끼리 상한을 나눈다: 결제사 묶음(목표·전진 속도) → 플랫폼 합산 상한(ADR-0226 결정 9·10). 준비가 실패한 회차는 저장소에 남은 목표로 계속 사람을 받으므로 마지막 몫을 합산에 넣는다 */
-  #allocate(preps: readonly Prep[], failed: readonly string[]): Map<string, { target: number; rate: number }> {
-    const out = new Map<string, { target: number; rate: number }>();
+  #allocate(preps: readonly Prep[], failed: readonly string[]): Map<string, Share> {
+    const out = new Map<string, Share>();
     const rows: ShareRow[] = preps.map((p) => ({ id: p.eventId, want: p.want, demand: demandOf(p.want, this.#last.get(p.eventId)) }));
     const byId = new Map(rows.map((r) => [r.id, r]));
     const targets = new Map(rows.map((r) => [r.id, r.want]));
@@ -346,39 +370,18 @@ export class AdmissionLeader {
     return out;
   }
 
-  async #advance(p: Prep, gen: number, now: number, shares: Map<string, { target: number; rate: number }>): Promise<void> {
-    const { eventId, plan, ctl } = p;
+  /** 나눈 몫으로 전진하고, 이어서 구간 닫기 → RB-05 → 도착 시각 칸 → 게시 → 시드 공개를 본다. FENCED를 받으면 거기서 멈춘다 */
+  async #advance(p: Prep, gen: number, now: number, shares: ReadonlyMap<string, Share>): Promise<void> {
+    const { eventId, plan } = p;
     try {
       const keepUntilMs = keepUntilOf(plan);
       const closeAtMs = closeAtOf(plan);
       const share = shares.get(eventId)!;
-      const r = await this.store.tick({
-        eventId,
-        gen,
-        target: share.target,
-        ratioFloor: RATIO_FLOOR,
-        saleStateFallback: this.#saleStates.get(eventId) ?? INITIAL_SALE_STATE,
-        windowMs: ARRIVAL_WINDOW_MS,
-        maxAdvance: ctl.paused ? 0 : this.#advanceAllowance(eventId, share.rate),
-        keepUntilMs,
-        saleEndMs: saleEndOf(plan),
-        lobbyShuffle: plan.lobbyShuffle,
-        openBatch: plan.openBatch,
-        closeAtMs,
-        ...(plan.batchRound !== undefined ? { batchResultDelayMs: Math.max(0, drandRoundTimeMs(plan.batchRound) + SHUFFLE_PUBLISH_MS - closeAtMs) } : {}),
-        ...(plan.lobbyRound !== undefined ? { lobbyResultAtMs: drandRoundTimeMs(plan.lobbyRound) + SHUFFLE_PUBLISH_MS } : {}),
-        fields: p.fields,
-      });
+      const r = await this.store.tick(this.#takeTickInput(p, gen, share));
       if (r.kind === 'FENCED') return this.#fence(gen, eventId);
       // 저장소에 적용된 뒤에만 남긴다(FENCED면 옛 리더의 판단이라 버린다, ADR-0572)
       for (const decrease of p.control.decreases) this.autoActions?.offer({ eventId, generation: gen, atMs: now, decrease });
-      this.#last.set(eventId, { waiting: r.waiting, slots: r.slots, soon: r.soon, inFlight: r.inFlight, ratio: r.ratio, saleState: r.saleState, gated: r.gated === 1 });
-      // 실제 최근 10초 serving 증가 속도를 위해 이번 주기 표본을 남긴다(IR-07)
-      const samples = (this.#servingSamples.get(eventId) ?? []).filter((s) => s.atMs >= now - SERVING_RATE_WINDOW_MS);
-      samples.push({ atMs: now, serving: r.serving });
-      this.#servingSamples.set(eventId, samples);
-      this.#lastTargets.set(eventId, share.target);
-      this.#saleStates.set(eventId, r.saleState);
+      this.#remember(eventId, share.target, r, now);
       // 모르는 판매 상태는 전진 0이 된다. 조용히 멈추지 않게 남긴다
       if (!KNOWN_SALE_STATES.has(r.saleState)) this.#logError(`${eventId}:state`, now, undefined, `모르는 판매 상태(${r.saleState})라 전진하지 않는다`);
       this.metrics?.event(eventId, r);
@@ -387,15 +390,8 @@ export class AdmissionLeader {
       const closeLobby = plan.lobbyShuffle && r.lobbyMarked === 0;
       const closeBatch = plan.openBatch && r.batchMarked === 0 && now >= closeAtMs;
       if (closeLobby || closeBatch) {
-        const c = await this.store.close({ eventId, gen, keepUntilMs, opensAtMs: plan.opensAtMs, closeAtMs, lobbyShuffle: plan.lobbyShuffle, openBatch: plan.openBatch });
-        if (c === 'FENCED') return this.#fence(gen, eventId);
-        // 장애 전환 뒤 RB-05 전이다: 진입 파드가 오지 않아도 리더가 RB-05를 돌고 다음 주기에 닫는다(ADR-0182 결정 6)
-        if (c === 'RB05') await this.#rb05(eventId, plan, keepUntilMs, closeAtMs, now);
-        // 루트를 라운드 전에 공시해야 하므로 다음 주기를 기다리지 않고 이번에 닫은 구간의 게시를 부른다(ADR-0459 결정 4). NONE은 표시가 이미 있던 것이다
-        if (c === 'OK' || c === 'NONE') {
-          if (closeLobby) this.#startPublish(eventId, 'lobby', gen, plan);
-          if (closeBatch) this.#startPublish(eventId, 1, gen, plan);
-        }
+        const closed = await this.#closeSections(eventId, plan, gen, now, { lobby: closeLobby, batch: closeBatch });
+        if (!closed) return;
       }
       // 장애 전환 뒤 새 진입이 오지 않으면(조용한 회차) RB-05가 돌지 않아, 잃은 번호를 든 대기자는 카운터가 그 번호에 닿지 못해 차례가 오지 않는다.
       // 그래서 리더가 회차마다 1초에 한 번 RB-05를 부른다(세대 키가 같으면 Lua가 바로 끝난다, 명세 rb05의 공정성, ADR-0184)
@@ -414,6 +410,59 @@ export class AdmissionLeader {
     } catch (err) {
       this.#logError(eventId, now, err, 'admission-ctrl 리더: 회차 주기 실패(같은 회차는 10초에 한 번 남긴다)');
     }
+  }
+
+  /** 이번 주기의 전진 입력을 만든다. 일시정지가 아니면 쌓아 둔 전진 몫을 쓴다 */
+  #takeTickInput(p: Prep, gen: number, share: Share): TickInput {
+    const { eventId, plan } = p;
+    const closeAtMs = closeAtOf(plan);
+    return {
+      eventId,
+      gen,
+      target: share.target,
+      ratioFloor: RATIO_FLOOR,
+      saleStateFallback: this.#saleStates.get(eventId) ?? INITIAL_SALE_STATE,
+      windowMs: ARRIVAL_WINDOW_MS,
+      maxAdvance: p.ctl.paused ? 0 : this.#advanceAllowance(eventId, share.rate),
+      keepUntilMs: keepUntilOf(plan),
+      saleEndMs: saleEndOf(plan),
+      lobbyShuffle: plan.lobbyShuffle,
+      openBatch: plan.openBatch,
+      closeAtMs,
+      ...(plan.batchRound !== undefined ? { batchResultDelayMs: Math.max(0, drandRoundTimeMs(plan.batchRound) + SHUFFLE_PUBLISH_MS - closeAtMs) } : {}),
+      ...(plan.lobbyRound !== undefined ? { lobbyResultAtMs: drandRoundTimeMs(plan.lobbyRound) + SHUFFLE_PUBLISH_MS } : {}),
+      fields: p.fields,
+    };
+  }
+
+  /** 저장소에 적용된 이번 주기의 값을 다음 주기의 판단에 쓰게 남긴다 */
+  #remember(eventId: string, target: number, r: AppliedTick, now: number): void {
+    this.#last.set(eventId, { waiting: r.waiting, slots: r.slots, soon: r.soon, inFlight: r.inFlight, ratio: r.ratio, saleState: r.saleState, gated: r.gated === 1 });
+    // 실제 최근 10초 serving 증가 속도를 위해 이번 주기 표본을 남긴다(IR-07)
+    const samples = (this.#servingSamples.get(eventId) ?? []).filter((s) => s.atMs >= now - SERVING_RATE_WINDOW_MS);
+    samples.push({ atMs: now, serving: r.serving });
+    this.#servingSamples.set(eventId, samples);
+    this.#lastTargets.set(eventId, target);
+    this.#saleStates.set(eventId, r.saleState);
+  }
+
+  /** 닫을 때가 된 구간을 닫고, 닫았으면 그 구간의 게시를 부른다. FENCED면 이 세대의 쓰기를 멈추고 false */
+  async #closeSections(eventId: string, plan: EventPlan, gen: number, now: number, due: { lobby: boolean; batch: boolean }): Promise<boolean> {
+    const keepUntilMs = keepUntilOf(plan);
+    const closeAtMs = closeAtOf(plan);
+    const c = await this.store.close({ eventId, gen, keepUntilMs, opensAtMs: plan.opensAtMs, closeAtMs, lobbyShuffle: plan.lobbyShuffle, openBatch: plan.openBatch });
+    if (c === 'FENCED') {
+      this.#fence(gen, eventId);
+      return false;
+    }
+    // 장애 전환 뒤 RB-05 전이다: 진입 파드가 오지 않아도 리더가 RB-05를 돌고 다음 주기에 닫는다(ADR-0182 결정 6)
+    if (c === 'RB05') await this.#rb05(eventId, plan, keepUntilMs, closeAtMs, now);
+    // 루트를 라운드 전에 공시해야 하므로 다음 주기를 기다리지 않고 이번에 닫은 구간의 게시를 부른다(ADR-0459 결정 4). NONE은 표시가 이미 있던 것이다
+    if (c === 'OK' || c === 'NONE') {
+      if (due.lobby) this.#startPublish(eventId, 'lobby', gen, plan);
+      if (due.batch) this.#startPublish(eventId, 1, gen, plan);
+    }
+    return true;
   }
 
   /** 초당 몫을 이번 주기의 전진 폭으로 바꾼다. 소수 몫은 쌓아 다음 주기에 쓴다(합이 초당 상한을 넘지 않게) */

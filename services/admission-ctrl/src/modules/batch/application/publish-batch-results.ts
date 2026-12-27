@@ -53,6 +53,30 @@ interface CountedRoot {
   counted: Omit<RootDisclosure, 'sinceFixMs' | 'leadMs'>;
 }
 
+/** 한 번 부르기에서 정해진 입력. 단계마다 같은 값을 본다 */
+interface PublishAttempt {
+  readonly eventId: string;
+  readonly group: ShuffleGroup;
+  /** 구간마다 들고 있는 값(#fixed·#pending·#unanswered)의 열쇠 */
+  readonly key: string;
+  /** 시작할 때의 #epoch */
+  readonly epoch: number;
+  readonly closed: ClosedBatch;
+  /** 닫힌 구간 표시 {첫 번호}:{크기}:{세대} */
+  readonly marker: string;
+  readonly schedule: BatchSchedule;
+  readonly rec: ShuffleRecord;
+  /** RB-35 비상 셔플인가 */
+  readonly emergency: boolean;
+  /** 이미 게시한 구간의 다시 쓰기(게시한 루트와 표시 시각). 첫 게시면 null */
+  readonly repair: { readonly root: string | null; readonly atMs: number } | null;
+}
+
+/** 이번 부르기를 여기서 끝내는 답 */
+interface Halted {
+  readonly halted: PublishResult;
+}
+
 interface PendingFiles {
   /** 이 결과를 만든 닫힌 구간 표시와 공시 라운드. 다르면 쓰지 않는다 */
   marker: string;
@@ -100,146 +124,182 @@ export class PublishBatchResults {
   }
 
   async #run(i: { eventId: string; group: ShuffleGroup }, progress: RunProgress): Promise<PublishResult> {
-    const n = i.group;
-    const pub = await this.store.published(i.eventId, n);
+    const { eventId, group: n } = i;
+    const pub = await this.store.published(eventId, n);
     if (pub !== null) progress.rootSettled = true;
     const repairAt = pub?.repairAtMs ?? null;
     if (pub !== null && repairAt === null) return { status: 'ALREADY' };
-    const key = `${i.eventId}|${n}`;
+    const repair = pub !== null && repairAt !== null ? { root: pub.root, atMs: repairAt } : null;
+    const key = `${eventId}|${n}`;
     const epoch = this.#epoch;
-    const closed = await this.store.closed(i.eventId, n);
+    const closed = await this.store.closed(eventId, n);
     if (!closed) return { status: 'NOT_CLOSED' };
-    const schedule = await this.store.scheduleOf(i.eventId);
+    const schedule = await this.store.scheduleOf(eventId);
     if (schedule === null) return { status: 'NO_SCHEDULE' };
     const startsAt = schedule.startsAtMs;
     // 참가자가 0명이면 공개할 결과가 없어 공시 기록·비콘과 상관없이 빈 게시를 한다(늦은 커밋이어도 회차 전체를 멈추지 않는다, ADR-0231 결정 12)
-    if (closed.size === 0 && pub === null) {
+    if (closed.size === 0 && repair === null) {
       progress.rootSettled = true;
-      return this.#publishEmpty(i.eventId, n, closed);
+      return this.#publishEmpty(eventId, n, closed);
     }
-    const rec = await this.records.read(i.eventId, n);
-    if (rec === null) return this.#stop(i.eventId, n, 'no_commit', startsAt);
-    // RB-35 표시는 서명을 다시 확인한다. Redis에 쓸 수 있어도 commander 두 명의 서명 없이는 비상 셔플도 라운드 변경도 일어나지 않는다(ADR-0239 결정 15). 다시 쓰기도 같다
-    if ((rec.runbookInvalid || rec.emergency || rec.recommits) && (rec.runbookInvalid === true || !this.runbookAuth.authorized(i.eventId, n, rec))) {
-      this.#pending.delete(key);
-      return this.#stop(i.eventId, n, 'unauthorized', startsAt);
-    }
-    const emergency = rec.emergency !== undefined;
-    // 비상 표시가 있어도 뒤에 선 멈춤은 게시를 막는다
-    if (pub === null && emergency && rec.stopped) return { status: 'BEACON_STOPPED', reason: rec.stopped.reason, first: false };
-    // 다시 쓰기(이미 공개한 결과를 같은 입력으로 다시 씀)와 비상 셔플(RB-35, commander 두 명이 허가, ADR-0239 결정 11)은 라운드 검사를 하지 않는다
-    if (pub === null && !emergency) {
-      const blocked = await this.#check(i.eventId, n, rec, schedule);
-      if (blocked) {
-        this.#fixed.delete(key);
-        this.#pending.delete(key);
-        return blocked;
-      }
-    }
+    const rec = await this.records.read(eventId, n);
+    if (rec === null) return this.#stop(eventId, n, 'no_commit', startsAt);
     const marker = `${closed.first}:${closed.size}:${closed.gen}`;
-    const pending = pub === null ? this.#pending.get(key) : undefined;
+    const a: PublishAttempt = { eventId, group: n, key, epoch, closed, marker, schedule, rec, emergency: rec.emergency !== undefined, repair };
+    const blocked = await this.#blockedByRecord(a);
+    if (blocked) return blocked;
+
+    const pending = repair === null ? this.#pending.get(key) : undefined;
     if (pending?.marker === marker && pending.round === rec.round) {
       // 사람별 결과까지 썼으니 루트는 이미 공시했다. 여기서 실패하면 객체 저장소를 서둘러 두드리지 않는다
       progress.rootSettled = true;
-      return this.#finish(i.eventId, n, key, pending);
+      return this.#finish(eventId, n, key, pending);
     }
     // 닫힌 구간 표시나 공시 라운드가 바뀌었으면(장애 전환, RB-35 다시 공시) 들고 있던 결과는 옛 입력의 것이다. 처음부터 다시 만든다
     if (pending) this.#pending.delete(key);
-    // 머클 루트를 비콘보다 먼저 공시한다(POL-005, ADR-0232 결정 5). 복제 확인 뒤라 장애 전환으로 잃을 값이 섞이지 않는다
-    let early = pub === null ? await this.store.earlyRootOf(i.eventId, n) : null;
-    if (early !== null) {
-      progress.rootSettled = true;
-      const unanswered = this.#unanswered.get(key);
-      this.#unanswered.delete(key);
-      if (unanswered) this.#signalDisclosed(unanswered, early, schedule, rec);
-    }
-    if (pub === null && early === null) {
-      if (!(await this.store.confirmReplicated(i.eventId, n, marker))) return { status: 'WAITING_REPLICA' };
-      const { sorted, readMs, sortMs } = await this.#sortedMembers(i.eventId, n, closed);
-      const countFrom = this.clock.monotonicMs();
-      const { root, ...how } = await this.roots.root(sorted);
-      const rootMs = this.clock.monotonicMs() - countFrom;
-      // 세는 동안 리더를 잃었으면 공시하지 않는다. 새 리더가 자기가 확인한 목록으로 공시한다
-      if (epoch !== this.#epoch) return { status: 'ABANDONED' };
-      const own: CountedRoot = { rootHex: root.toString('hex'), counted: { eventId: i.eventId, group: n, members: sorted.byteLength / HASH_BYTES, readMs, sortMs, rootMs, ...how } };
-      this.#unanswered.set(key, own);
-      early = await this.store.markRoot(i.eventId, n, own.rootHex, startsAt);
-      this.#unanswered.delete(key);
-      progress.rootSettled = true;
-      this.#signalDisclosed(own, early, schedule, rec);
-      if (epoch === this.#epoch) this.#fixed.set(key, { sorted, root, marker });
-    }
-    // 비콘이 나온 뒤에 쓴 루트는 '목록을 비콘 전에 고정했다'는 증거가 되지 못한다(리더가 죽었다가 라운드 뒤에 처음 돈 경우). 저장소 시각으로 견주어 멈춘다
-    if (pub === null && !emergency && early !== null && early.atMs > drandRoundTimeMs(rec.round)) return this.#stop(i.eventId, n, 'late_root', startsAt);
-    let beacon: BeaconRound | null;
-    if (emergency) {
-      // 비상 셔플은 비콘을 받지 않는다. 비콘 값 자리에 고정값을 넣어 재현 규격을 그대로 쓴다(서명은 없다)
-      beacon = { value: EMERGENCY_BEACON, signature: '' };
-    } else if (rec.beacon !== undefined || rec.signature !== undefined) {
-      // 이미 기록한 비콘은 중계를 다시 부르지 않고 그 값을 쓴다. 이 값으로 결과를 쓰기 시작했을 수 있으므로 같은 입력을 지킨다. 서명은 공시 라운드로 다시 검증한다(ADR-0239 결정 12)
-      if (rec.beacon === undefined || rec.signature === undefined || !this.beacons.verifyStored(i.eventId, n, rec.round, rec.beacon, rec.signature)) {
-        this.#pending.delete(key);
-        return this.#stop(i.eventId, n, 'unauthorized', startsAt);
-      }
-      beacon = { value: Buffer.from(rec.beacon, 'hex'), signature: rec.signature };
-    } else {
-      beacon = await this.beacons.round(i.eventId, n);
-    }
-    if (!beacon) {
-      // 더 기다리기(RB-35)가 있으면 그때까지 기다린다. 직전 공개 라운드로 대신하지 않는다
-      if (pub === null && this.clock.now() >= this.#limitMs(rec)) return this.#stop(i.eventId, n, 'beacon', startsAt);
-      return { status: 'WAITING_BEACON' };
-    }
-    // 장애 전환으로 묶음 표시를 잃은 뒤 이미 공개한 결과를 새 번호로 덮어쓰지 않게, 표시까지의 쓰기가 복제됐는지 먼저 본다(ADR-0181 결정 5)
-    if (!(await this.store.confirmReplicated(i.eventId, n, marker))) return { status: 'WAITING_REPLICA' };
 
-    const held = this.#fixed.get(key);
-    const fixed = held?.marker === marker ? held : undefined;
-    // 새 리더와 다시 쓰기는 다시 읽는다. 덜 읽은 목록은 루트를 견주기 전에 여기서 던진다(견준 뒤면 members_changed로 영영 멈춘다)
-    const list = fixed ?? (await this.#sortedMembers(i.eventId, n, closed));
-    let seed: Buffer;
-    try {
-      seed = await this.seeds.seed(i.eventId, n);
-    } catch (err) {
-      // 비콘이 있어도 시드를 풀지 못하면(KMS 장애) 같은 상한까지 다시 하고, 넘기면 멈춰 경보를 단다(ADR-0239 결정 2). 게시한 구간의 다시 쓰기는 멈추지 않는다
-      if (pub === null && this.clock.now() >= this.#limitMs(rec)) return this.#stop(i.eventId, n, 'seed_unavailable', startsAt);
-      throw err;
-    }
-    const { sorted, root } = 'root' in list ? list : { sorted: list.sorted, root: (await this.roots.root(list.sorted)).root };
+    // 머클 루트를 비콘보다 먼저 공시한다(POL-005, ADR-0232 결정 5). 다시 쓰기는 이미 공시한 루트를 게시 표시에서 읽었다
+    const early = repair === null ? await this.#discloseRoot(a, progress) : null;
+    if (early !== null && 'halted' in early) return early.halted;
+    // 비콘이 나온 뒤에 쓴 루트는 '목록을 비콘 전에 고정했다'는 증거가 되지 못한다(리더가 죽었다가 라운드 뒤에 처음 돈 경우). 저장소 시각으로 견주어 멈춘다
+    if (early !== null && !a.emergency && early.atMs > drandRoundTimeMs(rec.round)) return this.#stop(eventId, n, 'late_root', startsAt);
+
+    const beacon = await this.#beaconFor(a);
+    if ('halted' in beacon) return beacon.halted;
+    // 장애 전환으로 묶음 표시를 잃은 뒤 이미 공개한 결과를 새 번호로 덮어쓰지 않게, 표시까지의 쓰기가 복제됐는지 먼저 본다(ADR-0181 결정 5)
+    if (!(await this.store.confirmReplicated(eventId, n, marker))) return { status: 'WAITING_REPLICA' };
+
+    const input = await this.#shuffleInput(a);
+    if ('halted' in input) return input.halted;
     // 리더를 잃었으면 여기서 그만둔다. 사람별 결과(같은 입력이면 같은 값)도 게시 표시도 다음 리더가 쓴다
     if (epoch !== this.#epoch) return { status: 'ABANDONED' };
+    const { sorted, root, seed } = input;
     const rootHex = root.toString('hex');
-    if (pub !== null && pub.root !== rootHex) throw new BatchMembersChanged(i.eventId, n);
+    if (repair !== null && repair.root !== rootHex) throw new BatchMembersChanged(eventId, n);
     // 공시한 루트와 다르면 약속한 목록이 아니다. 이 구간만 멈춘다(SEV1, RB-35, ADR-0232 결정 5)
-    if (pub === null && early !== null && early.root !== rootHex) return this.#stop(i.eventId, n, 'members_changed', startsAt);
-    const order = await this.orders.order(sorted.byteLength / HASH_BYTES, combinedKey(seed, beacon.value, root, i.eventId));
+    if (early !== null && early.root !== rootHex) return this.#stop(eventId, n, 'members_changed', startsAt);
+    const order = await this.orders.order(sorted.byteLength / HASH_BYTES, combinedKey(seed, beacon.value, root, eventId));
     // 순번을 정하는 동안 리더를 잃었으면 비콘도 결과도 쓰지 않는다
     if (epoch !== this.#epoch) return { status: 'ABANDONED' };
     const placed = new PlacedMembers(sorted, order, closed.first);
 
     // 비콘을 사람별 결과보다 먼저 기록한다: 기록이 있으면 RB-35 적용 Lua가 다시 공시·비상 셔플을 받지 않는다. 그 사이 라운드가 바뀌었으면(적용이 먼저) 쓰지 않고 그만둔다(ADR-0239 결정 12, M1)
-    if (pub === null && !emergency && !(await this.records.recordBeacon(i.eventId, n, beacon.value.toString('hex'), beacon.signature, startsAt, rec.round))) return { status: 'ABANDONED' };
-    const saleEnd = startsAt - DAY_MS;
-    await this.store.writeResults(n, placed.entries(), closed.gen, saleEnd);
-    // 장애 전환으로 SADD를 잃으면 닫힌 크기보다 참가자가 적다. 남는 자리는 아무도 갖지 않으므로 빠진 번호로 돌린다
-    const orphans = Array.from({ length: closed.size - placed.size }, (_, k) => closed.first + placed.size + k);
-    if (orphans.length > 0) await this.store.markRemoved(i.eventId, orphans, saleEnd + DAY_MS);
-    // 게시 때 추가 검증 중(VERIFYING)·차단(BLOCKED)인 참가자와 주인 없는 자리(ORPHAN)의 번호를 빠진 번호로 돌린다(§7, ADR-0231 결정 3, ADR-0233). 셔플 전에 통과한 사람은 돌리지 않는다.
-    // 묶음 참가자의 사전 검증 토큰 해시에는 VERIFYING이 없고 취소가 남긴 ORPHAN만 있다. 결과 키를 쓴 뒤에 읽으므로 겹친 취소와 둘 중 하나는 번호를 돌린다
-    const removed = await this.store.toRemoveAmong(i.eventId, n, placed.hashes());
-    const seqs = removed.map((h) => placed.seqOf(h)!);
-    if (seqs.length > 0) await this.store.markRemoved(i.eventId, seqs, saleEnd + DAY_MS);
-    if (pub !== null && repairAt !== null) {
+    if (repair === null && !a.emergency && !(await this.records.recordBeacon(eventId, n, beacon.value.toString('hex'), beacon.signature, startsAt, rec.round))) return { status: 'ABANDONED' };
+    await this.#writeNumbers(a, placed);
+    if (repair !== null) {
       // 다시 쓰기: 결과 파일은 대기열 Redis 밖이라 그대로 두고, 게시 시각도 처음 값을 둔다
-      await this.store.clearRepair(i.eventId, n, repairAt);
+      await this.store.clearRepair(eventId, n, repair.atMs);
       return { status: 'REPAIRED', count: placed.size };
     }
     this.#fixed.delete(key);
     // 사람별 결과를 쓰는 사이에 리더를 잃었으면 결과를 들고 남지 않는다(forget 뒤에 다시 채우지 않게)
     if (epoch !== this.#epoch) return { status: 'ABANDONED' };
-    const done: PendingFiles = { marker, round: rec.round, placed, rootHex, commitmentHex: commitment(i.eventId, seed).toString('hex'), expireAtMs: startsAt };
+    const done: PendingFiles = { marker, round: rec.round, placed, rootHex, commitmentHex: commitment(eventId, seed).toString('hex'), expireAtMs: startsAt };
     this.#pending.set(key, done);
-    return this.#finish(i.eventId, n, key, done);
+    return this.#finish(eventId, n, key, done);
+  }
+
+  /** 공시 기록 때문에 게시하면 안 되는가: RB-35 표시의 서명 → 선 멈춤 → 커밋·라운드. 해도 되면 null */
+  async #blockedByRecord(a: PublishAttempt): Promise<PublishResult | null> {
+    const { eventId, group: n, key, rec, emergency } = a;
+    // RB-35 표시는 서명을 다시 확인한다. Redis에 쓸 수 있어도 commander 두 명의 서명 없이는 비상 셔플도 라운드 변경도 일어나지 않는다(ADR-0239 결정 15). 다시 쓰기도 같다
+    const hasRunbookMark = rec.runbookInvalid || rec.emergency || rec.recommits;
+    if (hasRunbookMark && (rec.runbookInvalid === true || !this.runbookAuth.authorized(eventId, n, rec))) {
+      this.#pending.delete(key);
+      return this.#stop(eventId, n, 'unauthorized', a.schedule.startsAtMs);
+    }
+    // 다시 쓰기(이미 공개한 결과를 같은 입력으로 다시 씀)와 비상 셔플(RB-35, commander 두 명이 허가, ADR-0239 결정 11)은 라운드 검사를 하지 않는다
+    if (a.repair !== null) return null;
+    // 비상 표시가 있어도 뒤에 선 멈춤은 게시를 막는다
+    if (emergency) return rec.stopped ? { status: 'BEACON_STOPPED', reason: rec.stopped.reason, first: false } : null;
+    const blocked = await this.#check(eventId, n, rec, a.schedule);
+    if (blocked) {
+      this.#fixed.delete(key);
+      this.#pending.delete(key);
+    }
+    return blocked;
+  }
+
+  /** 먼저 공시한 루트가 있으면 그것을, 없으면 참가자를 읽어 세고 공시한다. 복제 확인 뒤라 장애 전환으로 잃을 값이 섞이지 않는다 */
+  async #discloseRoot(a: PublishAttempt, progress: RunProgress): Promise<EarlyRoot | Halted> {
+    const { eventId, group: n, key, epoch, marker, schedule, rec } = a;
+    const earlier = await this.store.earlyRootOf(eventId, n);
+    if (earlier !== null) {
+      progress.rootSettled = true;
+      const unanswered = this.#unanswered.get(key);
+      this.#unanswered.delete(key);
+      if (unanswered) this.#signalDisclosed(unanswered, earlier, schedule, rec);
+      return earlier;
+    }
+    if (!(await this.store.confirmReplicated(eventId, n, marker))) return { halted: { status: 'WAITING_REPLICA' } };
+    const { sorted, readMs, sortMs } = await this.#sortedMembers(eventId, n, a.closed);
+    const countFrom = this.clock.monotonicMs();
+    const { root, ...how } = await this.roots.root(sorted);
+    const rootMs = this.clock.monotonicMs() - countFrom;
+    // 세는 동안 리더를 잃었으면 공시하지 않는다. 새 리더가 자기가 확인한 목록으로 공시한다
+    if (epoch !== this.#epoch) return { halted: { status: 'ABANDONED' } };
+    const own: CountedRoot = { rootHex: root.toString('hex'), counted: { eventId, group: n, members: sorted.byteLength / HASH_BYTES, readMs, sortMs, rootMs, ...how } };
+    this.#unanswered.set(key, own);
+    const early = await this.store.markRoot(eventId, n, own.rootHex, schedule.startsAtMs);
+    this.#unanswered.delete(key);
+    progress.rootSettled = true;
+    this.#signalDisclosed(own, early, schedule, rec);
+    if (epoch === this.#epoch) this.#fixed.set(key, { sorted, root, marker });
+    return early;
+  }
+
+  /** 섞는 데 쓸 비콘: 비상 셔플은 고정값, 이미 기록했으면 그 값, 아니면 공시한 라운드 */
+  async #beaconFor(a: PublishAttempt): Promise<BeaconRound | Halted> {
+    const { eventId, group: n, rec, schedule } = a;
+    // 비상 셔플은 비콘을 받지 않는다. 비콘 값 자리에 고정값을 넣어 재현 규격을 그대로 쓴다(서명은 없다)
+    if (a.emergency) return { value: EMERGENCY_BEACON, signature: '' };
+    if (rec.beacon !== undefined || rec.signature !== undefined) {
+      // 이미 기록한 비콘은 중계를 다시 부르지 않고 그 값을 쓴다. 이 값으로 결과를 쓰기 시작했을 수 있으므로 같은 입력을 지킨다. 서명은 공시 라운드로 다시 검증한다(ADR-0239 결정 12)
+      if (rec.beacon === undefined || rec.signature === undefined || !this.beacons.verifyStored(eventId, n, rec.round, rec.beacon, rec.signature)) {
+        this.#pending.delete(a.key);
+        return { halted: await this.#stop(eventId, n, 'unauthorized', schedule.startsAtMs) };
+      }
+      return { value: Buffer.from(rec.beacon, 'hex'), signature: rec.signature };
+    }
+    const beacon = await this.beacons.round(eventId, n);
+    if (beacon) return beacon;
+    // 더 기다리기(RB-35)가 있으면 그때까지 기다린다. 직전 공개 라운드로 대신하지 않는다
+    if (this.#isWaitOver(a)) return { halted: await this.#stop(eventId, n, 'beacon', schedule.startsAtMs) };
+    return { halted: { status: 'WAITING_BEACON' } };
+  }
+
+  /** 섞을 참가자 목록과 그 루트, 시드 */
+  async #shuffleInput(a: PublishAttempt): Promise<{ sorted: Uint8Array; root: Buffer; seed: Buffer } | Halted> {
+    const { eventId, group: n } = a;
+    const held = this.#fixed.get(a.key);
+    const fixed = held?.marker === a.marker ? held : undefined;
+    // 새 리더와 다시 쓰기는 다시 읽는다. 덜 읽은 목록은 루트를 견주기 전에 여기서 던진다(견준 뒤면 members_changed로 영영 멈춘다)
+    const list = fixed ?? (await this.#sortedMembers(eventId, n, a.closed));
+    let seed: Buffer;
+    try {
+      seed = await this.seeds.seed(eventId, n);
+    } catch (err) {
+      // 비콘이 있어도 시드를 풀지 못하면(KMS 장애) 같은 상한까지 다시 하고, 넘기면 멈춰 경보를 단다(ADR-0239 결정 2). 게시한 구간의 다시 쓰기는 멈추지 않는다
+      if (this.#isWaitOver(a)) return { halted: await this.#stop(eventId, n, 'seed_unavailable', a.schedule.startsAtMs) };
+      throw err;
+    }
+    if ('root' in list) return { sorted: list.sorted, root: list.root, seed };
+    return { sorted: list.sorted, root: (await this.roots.root(list.sorted)).root, seed };
+  }
+
+  /** 사람별 결과를 쓰고, 가질 사람이 없는 번호를 빠진 번호로 돌린다 */
+  async #writeNumbers(a: PublishAttempt, placed: PlacedMembers): Promise<void> {
+    const { eventId, group: n, closed } = a;
+    const saleEnd = a.schedule.startsAtMs - DAY_MS;
+    await this.store.writeResults(n, placed.entries(), closed.gen, saleEnd);
+    // 장애 전환으로 SADD를 잃으면 닫힌 크기보다 참가자가 적다. 남는 자리는 아무도 갖지 않으므로 빠진 번호로 돌린다
+    const orphans = Array.from({ length: closed.size - placed.size }, (_, k) => closed.first + placed.size + k);
+    if (orphans.length > 0) await this.store.markRemoved(eventId, orphans, saleEnd + DAY_MS);
+    // 게시 때 추가 검증 중(VERIFYING)·차단(BLOCKED)인 참가자와 주인 없는 자리(ORPHAN)의 번호를 빠진 번호로 돌린다(§7, ADR-0231 결정 3, ADR-0233). 셔플 전에 통과한 사람은 돌리지 않는다.
+    // 묶음 참가자의 사전 검증 토큰 해시에는 VERIFYING이 없고 취소가 남긴 ORPHAN만 있다. 결과 키를 쓴 뒤에 읽으므로 겹친 취소와 둘 중 하나는 번호를 돌린다
+    const removed = await this.store.toRemoveAmong(eventId, n, placed.hashes());
+    const seqs = removed.map((h) => placed.seqOf(h)!);
+    if (seqs.length > 0) await this.store.markRemoved(eventId, seqs, saleEnd + DAY_MS);
   }
 
   /** 리더를 잃으면 들고 있던 참가자 목록과 결과 파일을 비운다(100만 명이면 약 40MB). 새 리더는 저장소에서 다시 읽는다 */
@@ -298,6 +358,11 @@ export class PublishBatchResults {
   #limitMs(rec: ShuffleRecord): number {
     const base = (rec.emergency ? rec.emergency.atMs : drandRoundTimeMs(rec.round)) + BEACON_WAIT_LIMIT_MS;
     return Math.max(base, rec.waitUntilMs ?? 0);
+  }
+
+  /** 첫 게시가 비콘·시드를 기다리는 상한을 넘겼는가(다시 쓰기는 멈추지 않는다) */
+  #isWaitOver(a: PublishAttempt): boolean {
+    return a.repair === null && this.clock.now() >= this.#limitMs(a.rec);
   }
 
   /** expireAtMs: 회차 키 수명(판매 종료 + 1일 = 공연 시작) */

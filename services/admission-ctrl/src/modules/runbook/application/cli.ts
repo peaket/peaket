@@ -63,17 +63,18 @@ function failureReasonOf(err: unknown): string {
   const message = err instanceof Error ? err.message : '';
   const details = (err as { details?: unknown }).details;
   const text = typeof details === 'string' && details !== '' ? details : message;
-  return code === 4
-    ? 'send-deadline'
-    : code === 16
-      ? `rejected:${text || 'rejected'}`
-      : code === 6
-        ? text === 'conflict' || message.endsWith('conflict')
-          ? 'conflict'
-          : 'replayed'
-        : code === 14
-          ? `unavailable:${text || 'unavailable'}`
-          : 'send-failed';
+  switch (code) {
+    case 4:
+      return 'send-deadline';
+    case 16:
+      return `rejected:${text || 'rejected'}`;
+    case 6:
+      return text === 'conflict' || message.endsWith('conflict') ? 'conflict' : 'replayed';
+    case 14:
+      return `unavailable:${text || 'unavailable'}`;
+    default:
+      return 'send-failed';
+  }
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -220,24 +221,28 @@ function expectedServicesOf(kind: string): readonly RunbookService[] | null {
 /** 순서와 겹침을 무시하고 두 서비스 목록이 같은 집합인가 */
 const sameServiceSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...b].sort().every((v, i) => [...a].sort()[i] === v);
 
-/**
- * 서명 확인 → 받는 서비스 집합 확인 → 이전 감사 결과 확인 → intent 기록 → 주소마다 전송 → result 기록 순서로 돈다.
- * 이전 결과가 PARTIAL·FAILED면 앞서 적용된 줄은 그대로 두고 실패한 주소에만 같은 명령 ID·판·서명으로 다시 보낸다(계획 §3.3).
- * 전송 실패는 PARTIAL·FAILED 결과를 남기고 4로, 모두 받는 쪽 거부면 REJECTED를 남기고 5로 끝난다.
- * 감사 sink·전송 포트·받는 쪽 주소가 없거나 감사 읽기·쓰기에 실패하면 6이다(intent를 못 쓰면 보내지 않는다).
- */
-async function run(args: string[], deps: ControlCliDeps): Promise<number> {
-  const { values } = parseArgs({ args, options: { in: { type: 'string' } } });
-  if (!values.in) throw new ControlCliError('--in이 필요하다');
-  const { bundle, signatures } = readControlFile(deps, values.in);
+/** 보낼 묶음과 서명한 바이트 */
+interface SignedControl {
+  readonly bundle: RunbookControlBundle;
+  readonly bytes: Buffer;
+  readonly signatures: RunbookSignature[];
+}
+
+/** 주소마다 보낸 결과를 모으는 줄 */
+interface SendTally {
+  readonly applied: AuditApplied[];
+  readonly failed: AuditFailed[];
+}
+
+/** 받는 서비스 집합과 서명을 확인한다. 맞으면 묶음 바이트의 해시, 틀리면 까닭을 출력하고 null */
+function verifiedDigestOf(signed: SignedControl, services: readonly RunbookService[], deps: ControlCliDeps): string | null {
+  const { bundle, bytes, signatures } = signed;
   const keys = operatorKeysOf(deps.keys);
   if (!keys) throw new ControlCliError('공개키 목록이 없다(PEAKET_RUNBOOK_COMMANDER_KEYS)', EXIT.verify);
-  const bytes = Buffer.from(canonicalizeRunbook(bundle), 'utf8');
-  const services = Object.keys(bundle.requests) as RunbookService[];
   const expected = expectedServicesOf(bundle.kind);
   if (!expected || !sameServiceSet(services, expected)) {
     deps.print('서명 확인 실패: mismatch');
-    return EXIT.verify;
+    return null;
   }
   const first = services[0];
   if (!first) throw new ControlCliError('묶음에 받는 서비스가 없다', EXIT.verify);
@@ -250,22 +255,121 @@ async function run(args: string[], deps: ControlCliDeps): Promise<number> {
     request: { commandId: bundle.commandId, kind: bundle.kind, scope: bundle.scope, version: bundle.version, desiredStateJson: JSON.stringify(bundle.requests[first]) },
     nowMs: deps.clock.now(),
   });
-  if (!verified.ok) {
-    deps.print(`서명 확인 실패: ${verified.reason}`);
-    if (verified.reason === 'expired') deps.print('묶음이 만료됐다. 새 명령 ID로 다시 만들어야 한다.');
-    return EXIT.verify;
-  }
-  if (!deps.audit) throw new ControlCliError('감사 sink가 없다', EXIT.external);
+  if (verified.ok) return verified.digest;
+  deps.print(`서명 확인 실패: ${verified.reason}`);
+  if (verified.reason === 'expired') deps.print('묶음이 만료됐다. 새 명령 ID로 다시 만들어야 한다.');
+  return null;
+}
+
+/** 같은 명령 ID의 앞 실행 결과. 다른 묶음의 결과면 던진다 */
+async function readEarlierResult(audit: RunbookAuditSink, commandId: string, digest: string): Promise<RunbookAuditResult | null> {
   let earlier: RunbookAuditResult | null;
   try {
-    earlier = await deps.audit.readResult(bundle.commandId);
+    earlier = await audit.readResult(commandId);
   } catch {
     throw new ControlCliError('감사 sink를 읽지 못했다', EXIT.external);
   }
-  if (earlier?.bundleSha256 !== undefined && earlier.bundleSha256 !== verified.digest) {
+  if (earlier?.bundleSha256 !== undefined && earlier.bundleSha256 !== digest) {
     // 앞 결과의 적용 줄을 다른 묶음의 결과에 합치지 않는다
-    throw new ControlCliError(`같은 명령 ID의 다른 묶음이 이미 실행됐다. 새 명령 ID로 다시 만든다 (명령 ID ${bundle.commandId})`, EXIT.verify);
+    throw new ControlCliError(`같은 명령 ID의 다른 묶음이 이미 실행됐다. 새 명령 ID로 다시 만든다 (명령 ID ${commandId})`, EXIT.verify);
   }
+  return earlier;
+}
+
+/** 주소 하나에 보내고 결과를 tally에 더한다(전송 실패는 던지지 않고 실패 줄로 남긴다) */
+async function sendOne(control: RunbookControlTransport, signed: SignedControl, service: string, address: string, tally: SendTally): Promise<void> {
+  const { bundle, bytes, signatures } = signed;
+  const desired = bundle.requests[service];
+  if (desired === undefined) {
+    tally.failed.push({ service, address, reason: 'mismatch' });
+    return;
+  }
+  try {
+    const ack = await control.send(address, {
+      commandId: bundle.commandId,
+      scope: bundle.scope,
+      kind: bundle.kind,
+      version: bundle.version,
+      desiredStateJson: JSON.stringify(desired),
+      canonicalBundle: bytes,
+      signatures,
+    });
+    tally.applied.push({ service, address, podName: ack.podName, appliedVersion: ack.appliedVersion, appliedAtMs: ack.appliedAtMs });
+  } catch (err) {
+    const reason = failureReasonOf(err);
+    if (reason === 'replayed') {
+      // 받는 쪽이 '이미 적용됨'으로 답한 주소는 적용으로 센다(계획 §3.3). 판은 묶음 version이다
+      tally.applied.push({ service, address, podName: '', appliedVersion: bundle.version, appliedAtMs: 0, replayed: true });
+    } else {
+      tally.failed.push({ service, address, reason });
+    }
+  }
+}
+
+/** 처음 실행: 주소가 다 있는지 보고 intent를 남긴 뒤 모든 주소에 보낸다. intent를 못 남기면 보내지 않고 false */
+async function sendToAll(control: RunbookControlTransport, audit: RunbookAuditSink, signed: SignedControl, services: readonly RunbookService[], deps: ControlCliDeps, tally: SendTally): Promise<boolean> {
+  const { bundle, bytes, signatures } = signed;
+  for (const service of services) {
+    if (!deps.controlAddresses?.[service]?.length) throw new ControlCliError(`받는 쪽 주소가 없다: ${service}`, EXIT.external);
+  }
+  try {
+    await audit.writeIntent({
+      v: 1,
+      type: 'intent',
+      commandId: bundle.commandId,
+      services: [...services].sort(),
+      canonicalBundle: bytes.toString('base64'),
+      signatures: signatures.map((s) => ({ keyId: s.keyId, signature: s.signature.toString('base64') })),
+      issuedAt: bundle.issuedAt,
+      expiresAt: bundle.expiresAt,
+      writtenAtMs: deps.clock.now(),
+    });
+  } catch {
+    deps.print('감사 기록을 남기지 못해 보내지 않았다');
+    return false;
+  }
+  for (const service of services) {
+    for (const address of deps.controlAddresses![service]!) await sendOne(control, signed, service, address, tally);
+  }
+  return true;
+}
+
+/** PARTIAL·FAILED 뒤: 앞 applied는 그대로 두고 이전 failed 주소에만 같은 ID·판·서명으로 다시 보낸다(계획 §3.3). 다시 보낼 주소가 없으면 false */
+async function resendFailed(control: RunbookControlTransport, signed: SignedControl, earlier: RunbookAuditResult, deps: ControlCliDeps, tally: SendTally): Promise<boolean> {
+  const { commandId } = signed.bundle;
+  if (earlier.failed.length === 0) {
+    deps.print(`이전 결과: ${earlier.outcome}. 다시 보낼 실패 주소가 없어 보내지 않았다 (명령 ID ${commandId})`);
+    return false;
+  }
+  tally.applied.push(...earlier.applied);
+  deps.print(`이전 결과: ${earlier.outcome}. 실패한 주소 ${earlier.failed.length}곳에만 다시 보낸다 (명령 ID ${commandId}).`);
+  for (const target of earlier.failed) await sendOne(control, signed, target.service, target.address, tally);
+  return true;
+}
+
+/** 모두 적용이면 APPLIED, 일부면 PARTIAL, 하나도 없으면 모두 받는 쪽 거부일 때만 REJECTED이고 나머지는 FAILED */
+function outcomeOf({ applied, failed }: SendTally): RunbookAuditResult['outcome'] {
+  if (failed.length === 0) return 'APPLIED';
+  if (applied.length > 0) return 'PARTIAL';
+  return failed.every((f) => f.reason.startsWith('rejected:') || f.reason === 'conflict') ? 'REJECTED' : 'FAILED';
+}
+
+/**
+ * 서명 확인 → 받는 서비스 집합 확인 → 이전 감사 결과 확인 → intent 기록 → 주소마다 전송 → result 기록 순서로 돈다.
+ * 이전 결과가 PARTIAL·FAILED면 앞서 적용된 줄은 그대로 두고 실패한 주소에만 같은 명령 ID·판·서명으로 다시 보낸다(계획 §3.3).
+ * 전송 실패는 PARTIAL·FAILED 결과를 남기고 4로, 모두 받는 쪽 거부면 REJECTED를 남기고 5로 끝난다.
+ * 감사 sink·전송 포트·받는 쪽 주소가 없거나 감사 읽기·쓰기에 실패하면 6이다(intent를 못 쓰면 보내지 않는다).
+ */
+async function run(args: string[], deps: ControlCliDeps): Promise<number> {
+  const { values } = parseArgs({ args, options: { in: { type: 'string' } } });
+  if (!values.in) throw new ControlCliError('--in이 필요하다');
+  const { bundle, signatures } = readControlFile(deps, values.in);
+  const signed: SignedControl = { bundle, bytes: Buffer.from(canonicalizeRunbook(bundle), 'utf8'), signatures };
+  const services = Object.keys(bundle.requests) as RunbookService[];
+  const digest = verifiedDigestOf(signed, services, deps);
+  if (digest === null) return EXIT.verify;
+  if (!deps.audit) throw new ControlCliError('감사 sink가 없다', EXIT.external);
+  const earlier = await readEarlierResult(deps.audit, bundle.commandId, digest);
   if (earlier?.outcome === 'APPLIED') {
     deps.print(`이미 적용됐다: APPLIED (명령 ID ${bundle.commandId})`);
     return EXIT.ok;
@@ -276,79 +380,19 @@ async function run(args: string[], deps: ControlCliDeps): Promise<number> {
   }
   if (!deps.control) throw new ControlCliError('제어 전송 포트가 없다', EXIT.external);
 
-  const applied: AuditApplied[] = [];
-  const failed: AuditFailed[] = [];
-  const sendOne = async (service: string, address: string): Promise<void> => {
-    const desired = bundle.requests[service];
-    if (desired === undefined) {
-      failed.push({ service, address, reason: 'mismatch' });
-      return;
-    }
-    try {
-      const ack = await deps.control!.send(address, {
-        commandId: bundle.commandId,
-        scope: bundle.scope,
-        kind: bundle.kind,
-        version: bundle.version,
-        desiredStateJson: JSON.stringify(desired),
-        canonicalBundle: bytes,
-        signatures,
-      });
-      applied.push({ service, address, podName: ack.podName, appliedVersion: ack.appliedVersion, appliedAtMs: ack.appliedAtMs });
-    } catch (err) {
-      const reason = failureReasonOf(err);
-      if (reason === 'replayed') {
-        // 받는 쪽이 '이미 적용됨'으로 답한 주소는 적용으로 센다(계획 §3.3). 판은 묶음 version이다
-        applied.push({ service, address, podName: '', appliedVersion: bundle.version, appliedAtMs: 0, replayed: true });
-      } else {
-        failed.push({ service, address, reason });
-      }
-    }
-  };
+  const tally: SendTally = { applied: [], failed: [] };
+  const sent = earlier ? await resendFailed(deps.control, signed, earlier, deps, tally) : await sendToAll(deps.control, deps.audit, signed, services, deps, tally);
+  if (!sent) return EXIT.external;
 
-  if (earlier) {
-    // PARTIAL·FAILED: 앞 applied는 그대로 두고 이전 failed 주소에만 같은 ID·판·서명으로 다시 보낸다(계획 §3.3)
-    if (earlier.failed.length === 0) {
-      deps.print(`이전 결과: ${earlier.outcome}. 다시 보낼 실패 주소가 없어 보내지 않았다 (명령 ID ${bundle.commandId})`);
-      return EXIT.external;
-    }
-    applied.push(...earlier.applied);
-    deps.print(`이전 결과: ${earlier.outcome}. 실패한 주소 ${earlier.failed.length}곳에만 다시 보낸다 (명령 ID ${bundle.commandId}).`);
-    for (const target of earlier.failed) await sendOne(target.service, target.address);
-  } else {
-    for (const service of services) {
-      if (!deps.controlAddresses?.[service]?.length) throw new ControlCliError(`받는 쪽 주소가 없다: ${service}`, EXIT.external);
-    }
-    try {
-      await deps.audit.writeIntent({
-        v: 1,
-        type: 'intent',
-        commandId: bundle.commandId,
-        services: [...services].sort(),
-        canonicalBundle: bytes.toString('base64'),
-        signatures: signatures.map((s) => ({ keyId: s.keyId, signature: s.signature.toString('base64') })),
-        issuedAt: bundle.issuedAt,
-        expiresAt: bundle.expiresAt,
-        writtenAtMs: deps.clock.now(),
-      });
-    } catch {
-      deps.print('감사 기록을 남기지 못해 보내지 않았다');
-      return EXIT.external;
-    }
-    for (const service of services) {
-      for (const address of deps.controlAddresses![service]!) await sendOne(service, address);
-    }
-  }
-
-  const rejectedOnly = failed.length > 0 && failed.every((f) => f.reason.startsWith('rejected:') || f.reason === 'conflict');
-  const outcome = failed.length === 0 ? 'APPLIED' : applied.length === 0 ? (rejectedOnly ? 'REJECTED' : 'FAILED') : 'PARTIAL';
+  const { applied, failed } = tally;
+  const outcome = outcomeOf(tally);
   const postReviewRequired = runbookApprovalOf(bundle) === 'ONE_COMMANDER';
   try {
     await deps.audit.writeResult({
       v: 1,
       type: 'result',
       commandId: bundle.commandId,
-      bundleSha256: verified.digest,
+      bundleSha256: digest,
       outcome,
       applied,
       failed,

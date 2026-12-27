@@ -39,7 +39,18 @@ const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const reject = (why: string): never => {
   throw new LeaderControlRejected(why);
 };
-const positiveInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+/** 1 이상 정수 칸을 글자로. 아니면 그 칸 이름으로 거절한다 */
+const positiveIntField = (v: Record<string, unknown>, name: string): string => {
+  const n = v[name];
+  return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? String(n) : reject(name);
+};
+/** 참거짓 칸. 아니면 그 칸 이름으로 거절한다 */
+const booleanField = (v: Record<string, unknown>, name: string): boolean => {
+  const b = v[name];
+  return typeof b === 'boolean' ? b : reject(name);
+};
+/** 리더 상태 칸에 쓰는 참거짓 글자 */
+const flagOf = (on: boolean): string => (on ? '1' : '0');
 
 function objectOf(json: string): Record<string, unknown> {
   let v: unknown;
@@ -78,27 +89,22 @@ export function leaderControlOf(kind: LeaderControlKind, scope: string, desiredS
       if (platform) reject('scope');
       if (v.target === null) {
         exactKeys(v, ['target', 'resumeAtMs']);
-        if (!positiveInt(v.resumeAtMs)) reject('resumeAtMs');
-        return { ...eventScope, kind, revField: 'targetRev', cmdField: 'targetCmd', set: { aimdResumeAt: String(v.resumeAtMs) }, del: ['target', 'targetUntil'] };
+        return { ...eventScope, kind, revField: 'targetRev', cmdField: 'targetCmd', set: { aimdResumeAt: positiveIntField(v, 'resumeAtMs') }, del: ['target', 'targetUntil'] };
       }
       exactKeys(v, ['target', 'untilMs']);
-      if (!positiveInt(v.target)) reject('target');
-      if (!positiveInt(v.untilMs)) reject('untilMs');
-      return { ...eventScope, kind, revField: 'targetRev', cmdField: 'targetCmd', set: { target: String(v.target), targetUntil: String(v.untilMs) }, del: [] };
+      return { ...eventScope, kind, revField: 'targetRev', cmdField: 'targetCmd', set: { target: positiveIntField(v, 'target'), targetUntil: positiveIntField(v, 'untilMs') }, del: [] };
     }
     case 'CONTROL_KIND_ADMISSION_PAUSE': {
       if (platform) reject('scope');
       exactKeys(v, ['paused', 'expiresAtMs']);
-      if (typeof v.paused !== 'boolean') reject('paused');
-      if (v.expiresAtMs !== null && !positiveInt(v.expiresAtMs)) reject('expiresAtMs');
-      const set: Record<string, string> = { admitPaused: v.paused ? '1' : '0' };
-      if (v.expiresAtMs !== null) set.admitPausedUntil = String(v.expiresAtMs);
-      return { ...eventScope, kind, revField: 'admitRev', cmdField: 'admitCmd', set, del: v.expiresAtMs === null ? ['admitPausedUntil'] : [] };
+      const fields = { ...eventScope, kind, revField: 'admitRev', cmdField: 'admitCmd' } as const;
+      const admitPaused = flagOf(booleanField(v, 'paused'));
+      if (v.expiresAtMs === null) return { ...fields, set: { admitPaused }, del: ['admitPausedUntil'] };
+      return { ...fields, set: { admitPaused, admitPausedUntil: positiveIntField(v, 'expiresAtMs') }, del: [] };
     }
     case 'CONTROL_KIND_SALE_PAUSE': {
       exactKeys(v, ['paused']);
-      if (typeof v.paused !== 'boolean') reject('paused');
-      const value = v.paused ? '1' : '0';
+      const value = flagOf(booleanField(v, 'paused'));
       return platform
         ? { kind, revField: 'allPausedRev', cmdField: 'allPausedCmd', set: { allPaused: value }, del: [] }
         : { ...eventScope, kind, revField: 'pausedRev', cmdField: 'pausedCmd', set: { paused: value }, del: [] };
@@ -106,21 +112,19 @@ export function leaderControlOf(kind: LeaderControlKind, scope: string, desiredS
     case 'CONTROL_KIND_AUTOMATION_STOP': {
       if (!platform) reject('scope');
       exactKeys(v, ['stopped']);
-      if (typeof v.stopped !== 'boolean') reject('stopped');
-      return { kind, revField: 'autoStoppedRev', cmdField: 'autoStoppedCmd', set: { autoStopped: v.stopped ? '1' : '0' }, del: [] };
+      return { kind, revField: 'autoStoppedRev', cmdField: 'autoStoppedCmd', set: { autoStopped: flagOf(booleanField(v, 'stopped')) }, del: [] };
     }
     case 'CONTROL_KIND_PG_SWITCH': {
       exactKeys(v, ['switched', 'pgKey', 'pgTps']);
-      if (typeof v.switched !== 'boolean') reject('switched');
+      const switched = booleanField(v, 'switched');
       const fields = { ...eventScope, kind, revField: 'pgRev', cmdField: 'pgCmd' } as const;
-      if (!v.switched) {
+      if (!switched) {
         if (v.pgKey !== null) reject('pgKey');
         if (v.pgTps !== null) reject('pgTps');
         return { ...fields, set: {}, del: ['pgKey', 'pgTps'] };
       }
-      if (typeof v.pgKey !== 'string' || !PG_GROUP_KEY.test(v.pgKey)) reject('pgKey');
-      if (!positiveInt(v.pgTps)) reject('pgTps');
-      return { ...fields, set: { pgKey: v.pgKey as string, pgTps: String(v.pgTps) }, del: [] };
+      if (typeof v.pgKey !== 'string' || !PG_GROUP_KEY.test(v.pgKey)) return reject('pgKey');
+      return { ...fields, set: { pgKey: v.pgKey, pgTps: positiveIntField(v, 'pgTps') }, del: [] };
     }
   }
 }
