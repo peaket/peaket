@@ -3463,7 +3463,6 @@
  "회원": "Member",
  "회원 코드": "Member code",
  "회원 코드 {0} 복사": "Copy member code {0}",
- "회원 코드는 받는 분의 계정 설정(SCR-{0})에 있습니다": "The member code is in the recipient's account settings (SCR-{0})",
  "회원 코드는 받는 분의 계정 설정에 있습니다": "The member code is in the recipient's account settings",
  "회원 코드를 복사했습니다": "Member code copied",
  "회원 탈퇴": "Delete account",

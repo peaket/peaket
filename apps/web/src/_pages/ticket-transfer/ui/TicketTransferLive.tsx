@@ -334,7 +334,7 @@ export function TicketTransferLive({ ticketId }: { ticketId: string }) {
                   회원 확인
                 </button>
               </div>
-              <span className="hint">{mode === 'PHONE' ? '번호는 저장하지 않고 확인에만 씁니다' : '회원 코드는 받는 분의 계정 설정(SCR-017)에 있습니다'}</span>
+              <span className="hint">{mode === 'PHONE' ? '번호는 저장하지 않고 확인에만 씁니다' : '회원 코드는 받는 분의 계정 설정에 있습니다'}</span>
             </div>
             {recipientRef !== null && !canSend ? (
               <div className="card-flat row gap-3 px-3.5 py-3" role="status">
