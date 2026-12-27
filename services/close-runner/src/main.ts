@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clickHouseHttp } from './clickhouse.js';
+import { type ClickHouse, clickHouseHttp } from './clickhouse.js';
 import { spawnDbt } from './dbt.js';
 import { loadIntakeDir } from './intake.js';
 import { intakeFromEnv, runIntake } from './intake-step.js';
@@ -22,30 +22,17 @@ function arg(argv: readonly string[], name: string): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
-  const [cmd] = argv;
-  const missing = ['PEAKET_ANALYTICS_CLICKHOUSE_HOST', 'PEAKET_ANALYTICS_CLICKHOUSE_USER', 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD'].filter((k) => !env[k]);
-  if (missing.length) {
-    log({ kind: 'config-error', missing });
-    return 2;
-  }
-  const scheme = env.PEAKET_ANALYTICS_CLICKHOUSE_SECURE === 'true' ? 'https' : 'http';
-  const ch = clickHouseHttp({
-    url: `${scheme}://${env.PEAKET_ANALYTICS_CLICKHOUSE_HOST}:${env.PEAKET_ANALYTICS_CLICKHOUSE_PORT ?? '8123'}`,
-    user: env.PEAKET_ANALYTICS_CLICKHOUSE_USER!,
-    password: env.PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD!,
-  });
-  if (cmd === 'load-ref') {
-    const dir = arg(argv, '--dir');
-    if (!dir) return 2;
-    const out = await loadIntakeDir(ch, dir);
-    for (const o of out) log({ kind: 'intake', ...o });
-    return out.some((o) => o.result === 'REJECTED') ? 1 : 0;
-  }
-  if (cmd !== 'run-once') {
-    log({ kind: 'usage', message: 'run-once [--now ISO] | load-ref --dir <폴더>' });
-    return 2;
-  }
+/** load-ref: 회차 기준 자료 폴더 하나만 싣는다 */
+async function loadRef(ch: ClickHouse, argv: readonly string[]): Promise<number> {
+  const dir = arg(argv, '--dir');
+  if (!dir) return 2;
+  const out = await loadIntakeDir(ch, dir);
+  for (const o of out) log({ kind: 'intake', ...o });
+  return out.some((o) => o.result === 'REJECTED') ? 1 : 0;
+}
+
+/** run-once: 수집 자리가 있으면 먼저 싣고, 마감 단계·매일 쌓기를 처리한다. 설정이 모자라면 아무것도 하지 않고 2를 돌려준다 */
+async function runClose(ch: ClickHouse, argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const nowArg = arg(argv, '--now');
   const fixed = nowArg ? new Date(nowArg) : null;
   if (fixed && Number.isNaN(fixed.getTime())) return 2;
@@ -83,6 +70,27 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
   });
   log({ kind: 'close-run-summary', tasks: outcomes.length, failed: outcomes.filter((o) => o.result !== 'DONE').length });
   return loaded === 'REJECTED' || outcomes.some((o) => o.result !== 'DONE') ? 1 : 0;
+}
+
+async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
+  const [cmd] = argv;
+  const missing = ['PEAKET_ANALYTICS_CLICKHOUSE_HOST', 'PEAKET_ANALYTICS_CLICKHOUSE_USER', 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD'].filter((k) => !env[k]);
+  if (missing.length) {
+    log({ kind: 'config-error', missing });
+    return 2;
+  }
+  const scheme = env.PEAKET_ANALYTICS_CLICKHOUSE_SECURE === 'true' ? 'https' : 'http';
+  const ch = clickHouseHttp({
+    url: `${scheme}://${env.PEAKET_ANALYTICS_CLICKHOUSE_HOST}:${env.PEAKET_ANALYTICS_CLICKHOUSE_PORT ?? '8123'}`,
+    user: env.PEAKET_ANALYTICS_CLICKHOUSE_USER!,
+    password: env.PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD!,
+  });
+  if (cmd === 'load-ref') return loadRef(ch, argv);
+  if (cmd !== 'run-once') {
+    log({ kind: 'usage', message: 'run-once [--now ISO] | load-ref --dir <폴더>' });
+    return 2;
+  }
+  return runClose(ch, argv, env);
 }
 
 main(process.argv.slice(2), process.env).then(
