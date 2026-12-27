@@ -664,6 +664,9 @@ message GetReclaimBasisResponse {
   google.protobuf.Timestamp entry_starts_at = 4;
   bool entry_recorded = 5;
   string status = 6;
+  // 받은 사람에게 보내는 회수 예고가 쓰는 회차와 좌석 이름(ADR-0623). 좌석 이름이 없는 표면 seat_label이 빈 글이다.
+  string event_id = 7;
+  string seat_label = 8;
 }
 
 // 부르는 쪽: identity-svc만. 스캐너 기기 승인 로그인(RFC 8628)의 승인 요청(POST /v1/scanner/device-authorizations)과

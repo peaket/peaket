@@ -3,7 +3,7 @@
 // 실행 결과가 실제로 끝나지 않았으면(SKIPPED·REFUND_PENDING·REQUESTED) DONE으로 두지 않고 FAILED·CS 건으로 남긴다.
 // 입력: OpsActor(관리 계정·역할·세션)와 요청 값. 출력: ApprovalLifecycleView(화면이 쓰는 승인 업무 보기).
 // 저장·실행·알림은 포트(ApprovalLifecycleStore·Executors·Notifier·Alerts)가 맡고, 이 파일은 차례와 조건만 정한다.
-import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import { ProblemError, uuidv7, type Clock, type PlatformLogger } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
 import type { ApprovalReauthVerifier, OpsActor } from '../../payouts/index.js';
 import {
@@ -18,6 +18,7 @@ import {
   type LifecycleKind,
   type LifecycleRequestOrigin,
 } from '../domain/approval-lifecycle.js';
+import { ReclaimAppeals, type ReclaimAppealReceipt } from './reclaim-appeals.js';
 import type {
   ApprovalEscalationAlerts,
   ApprovalLifecycleExecutors,
@@ -26,6 +27,8 @@ import type {
   ApprovalLifecycleTargets,
   ApprovalNotifier,
   ApprovalRefundBasis,
+  ReclaimAppealCases,
+  ReclaimNoticeSender,
 } from '../domain/lifecycle-ports.js';
 
 export interface ApprovalLifecycleDeps {
@@ -38,6 +41,10 @@ export interface ApprovalLifecycleDeps {
   readonly notifier?: ApprovalNotifier;
   readonly alerts?: ApprovalEscalationAlerts;
   readonly failureCases?: ApprovalLifecycleFailureCases;
+  /** 양도 회수의 예고·결과를 받은 사람에게 보내는 곳(ADR-0623). 없으면(local·ci의 옛 조립) 예고 없이 요청 + 1일만 본다 */
+  readonly reclaimNotices?: ReclaimNoticeSender;
+  readonly reclaimCases?: ReclaimAppealCases;
+  readonly log?: Pick<PlatformLogger, 'warn'>;
   /** tick이 지급 묶음 15시 만료도 함께 본다. 없으면 지급 만료는 건너뛴다. */
   readonly payoutExpiry?: { expireDue(nowMs: number, ports: { notifier?: ApprovalNotifier; alerts?: ApprovalEscalationAlerts }): Promise<{ expired: number; failed: number }> };
 }
@@ -90,8 +97,23 @@ export class ApprovalLifecycle {
   constructor(private d: ApprovalLifecycleDeps) {}
 
   /** 시작 조립이 서비스 어댑터를 늦게 꽂는다(IR-01). 이미 꽂힌 값은 덮지 않는다. */
-  configure(ports: Partial<Pick<ApprovalLifecycleDeps, 'targets' | 'executors' | 'notifier' | 'alerts' | 'failureCases'>>): void {
+  configure(ports: Partial<Pick<ApprovalLifecycleDeps, 'targets' | 'executors' | 'notifier' | 'alerts' | 'failureCases' | 'reclaimNotices' | 'log'>>): void {
     this.d = { ...this.d, ...ports };
+  }
+
+  get #reclaim(): ReclaimAppeals | undefined {
+    const { store, clock, audit, log, reclaimNotices: sender, reclaimCases: cases } = this.d;
+    return sender && new ReclaimAppeals({ store, sender, clock, ...(cases ? { cases } : {}), ...(audit ? { audit } : {}), ...(log ? { log } : {}) });
+  }
+
+  /** core-svc가 넘긴 양도 회수 소명(ADR-0623) */
+  async receiveReclaimAppeal(approvalId: string, i: { appealId: string; accountId: string; submittedAt: string }): Promise<ReclaimAppealReceipt> {
+    return this.#reclaim ? this.#reclaim.receive(approvalId, i) : unavailable();
+  }
+
+  /** 양도 회수의 새 상태를 받은 사람에게 알린다. 다른 종류는 아무것도 하지 않는다 */
+  async #tellHolder(r: Pick<ApprovalLifecycleRecord, 'kind' | 'approvalId'>): Promise<void> {
+    if (r.kind === 'TRANSFER_RECLAIM') await this.#reclaim?.sync(r.approvalId);
   }
 
   /**
@@ -152,6 +174,7 @@ export class ApprovalLifecycle {
         createdAt: now,
         updatedAt: now,
         version: 1,
+        ...(kind === 'TRANSFER_RECLAIM' && basis.eventId ? { reclaim: { eventId: basis.eventId, seatLabel: basis.seatLabel ?? null, state: 'NONE' as const, appealId: null, appealSubmittedAt: null } } : {}),
       };
       try {
         await this.d.store.insert(record, auditRecord('APPROVAL_REQUESTED', record.approvalId, { kind, targetRef: record.targetRef, amount: record.amount, requiredApprovals, status: record.status }, nowMs));
@@ -159,7 +182,8 @@ export class ApprovalLifecycle {
         if (isApprovalIdConflict(e)) throw new ApprovalLifecycleProblem('approval-conflict', 409, '다른 사람이 먼저 처리했습니다');
         throw e;
       }
-      return lifecycleView(record, actor);
+      await this.#tellHolder(record);
+      return lifecycleView((await this.d.store.find(record.approvalId)) ?? record, actor);
     });
   }
 
@@ -167,7 +191,9 @@ export class ApprovalLifecycle {
     this.d.store.resetForClock?.(this.d.clock.now());
     const r = await this.d.store.find(approvalId);
     if (!r) throw notFound();
-    return lifecycleView(r, actor);
+    const view = lifecycleView(r, actor);
+    if (!view.reclaimAppeal || !this.#reclaim) return view;
+    return { ...view, reclaimAppeal: await this.#reclaim.brief(approvalId, view.reclaimAppeal, actor) };
   }
 
   async find(approvalId: string): Promise<ApprovalLifecycleRecord | undefined> {
@@ -205,6 +231,8 @@ export class ApprovalLifecycle {
           await this.#expire(r, 'DEADLINE_PASSED', nowMs);
           throw new ApprovalLifecycleProblem('approval-expired', 409, '기한이 지난 승인 업무입니다');
         }
+        // 받은 사람에게 예고가 닿기 전에는 소명 기한이 흐르지 않는다(ADR-0623)
+        if (this.#reclaim && r.reclaim && r.reclaim.state !== 'OPEN') throw new ApprovalLifecycleProblem('reclaim-appeal-window', 409, '소명 기한 전에는 승인할 수 없습니다');
         if (r.kind === 'TRANSFER_RECLAIM' && r.appealNotBefore && nowMs < r.appealNotBefore.getTime()) throw new ApprovalLifecycleProblem('reclaim-appeal-window', 409, '소명 기한 전에는 승인할 수 없습니다');
       } else if (r.status !== 'FAILED') {
         throw new ApprovalLifecycleProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
@@ -255,6 +283,7 @@ export class ApprovalLifecycle {
       const nowMs = this.d.clock.now();
       const next: ApprovalLifecycleRecord = { ...r, status: 'REJECTED', closeReason: reason.trim(), approverId: actor.accountId, updatedAt: new Date(nowMs), version: r.version + 1 };
       await this.#save(next, 'APPROVAL_REJECTED', { kind: r.kind, targetRef: r.targetRef, reason: next.closeReason, approverId: actor.accountId, status: next.status }, nowMs);
+      await this.#tellHolder(r);
       return lifecycleView(next, actor);
     });
   }
@@ -272,6 +301,7 @@ export class ApprovalLifecycle {
       const next: ApprovalLifecycleRecord = { ...r, status: 'WITHDRAWN', closeReason: reason.trim(), updatedAt: new Date(nowMs), version: r.version + 1 };
       await this.#save(next, 'APPROVAL_WITHDRAWN', { kind: r.kind, targetRef: r.targetRef, reason: next.closeReason, status: next.status }, nowMs);
       await this.#notify(r, 'WITHDRAWN');
+      await this.#tellHolder(r);
       return lifecycleView(next, actor);
     });
   }
@@ -343,6 +373,7 @@ export class ApprovalLifecycle {
       }
     }
     await this.#syncEscalationAlerts();
+    failed += (await this.#reclaim?.sweep()) ?? 0;
     return { escalated, expired, failed };
   }
 
@@ -409,6 +440,7 @@ export class ApprovalLifecycle {
       } catch {
         // 건 열기 실패는 FAILED를 되돌리지 않는다
       }
+      await this.#tellHolder(executing);
       return lifecycleView(failed, actor);
     }
     const doneMs = this.d.clock.now();
@@ -419,6 +451,7 @@ export class ApprovalLifecycle {
     } catch {
       // 닫기 실패는 승인 성공을 바꾸지 않는다
     }
+    await this.#tellHolder(executing);
     return lifecycleView(done, actor);
   }
 
@@ -477,6 +510,7 @@ export class ApprovalLifecycle {
     const next: ApprovalLifecycleRecord = { ...r, status: 'EXPIRED', closeReason, updatedAt: new Date(nowMs), version: r.version + 1 };
     if (!(await this.#save(next, 'APPROVAL_EXPIRED', { kind: r.kind, targetRef: r.targetRef, closeReason, status: next.status }, nowMs))) return false;
     await this.#notify(r, 'EXPIRED');
+    await this.#tellHolder(r);
     return true;
   }
 

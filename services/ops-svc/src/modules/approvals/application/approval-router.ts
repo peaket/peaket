@@ -122,6 +122,12 @@ export class ApprovalRouter {
     throw notFound();
   }
 
+  /** core-svc가 넘긴 양도 회수 소명(ADR-0623) */
+  async receiveReclaimAppeal(approvalId: string, i: { appealId: string; accountId: string; submittedAt: string }): Promise<{ result: string }> {
+    if (!this.lifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    return this.lifecycle.receiveReclaimAppeal(approvalId, i);
+  }
+
   /** 내부 tick. 일반 수명주기와 지급 묶음 15시 만료를 함께 본다. */
   async tick(): Promise<{ escalated: number; expired: number; failed: number }> {
     if (!this.lifecycle) return { escalated: 0, expired: 0, failed: 0 };

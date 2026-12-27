@@ -1,6 +1,6 @@
-// F-06-4 support → ops-svc 내부 제한 ID 소명 접수 HTTP(R-T32 ⑥).
+// F-06-4 support → ops-svc 내부 소명 접수 HTTP(R-T32 ⑥, ADR-0623).
 // kind RESTRICTION의 targetId는 사유 FRAUD 예매 제한 ID이고, ops가 그 제한의 사건·계정을 읽어 사건 소명으로 잇는다.
-// kind FRAUD_CASE는 targetId가 사건 ID라 FraudCaseAppeals(사건 ID 경로)가 맡고, RECLAIM은 승인 업무(F-06-3)가 맡는다.
+// kind FRAUD_CASE는 targetId가 사건 ID라 FraudCaseAppeals(사건 ID 경로)가 맡는다. kind RECLAIM의 targetId는 양도 회수 승인 업무 ID다.
 // 공용 외부 HTTP 클라이언트로 시간 상한·리디렉션 거부·정규 로그를 다른 내부 호출과 맞춘다.
 import { type ExternalHttpClient, ProblemError } from '@peaket/platform';
 import type { AppealTargetResult, AppealTargets } from '../domain/ports.js';
@@ -17,14 +17,16 @@ export class HttpAppealTargets implements AppealTargets {
   ) {}
 
   async submit(i: { appealId: string; kind: 'RESTRICTION' | 'RECLAIM' | 'FRAUD_CASE'; targetId: string; accountId: string; submittedAt: string }): Promise<AppealTargetResult> {
-    // 양도 회수(RECLAIM)는 ops 승인 업무 경로다. 여기서 잇는 대상이 아니다
-    if (i.kind !== 'RESTRICTION') return { result: 'UNAVAILABLE' };
+    if (i.kind === 'FRAUD_CASE') return { result: 'UNAVAILABLE' };
+    const target: { path: string; params: Record<string, string> } =
+      i.kind === 'RECLAIM'
+        ? { path: '/internal/v1/approval-requests/{approvalId}/appeals', params: { approvalId: i.targetId } }
+        : { path: '/internal/v1/fraud-cases/by-restriction/{restrictionId}/appeals', params: { restrictionId: i.targetId } };
     let res: Response;
     try {
       res = await this.client.request({
         method: 'POST',
-        path: '/internal/v1/fraud-cases/by-restriction/{restrictionId}/appeals',
-        params: { restrictionId: i.targetId },
+        ...target,
         headers: { 'content-type': 'application/json', ...(this.token ? { 'x-peaket-internal-token': this.token } : {}) },
         body: JSON.stringify({ appealId: i.appealId, accountId: i.accountId, submittedAt: i.submittedAt }),
         timeoutCapMs: TIMEOUT_MS,

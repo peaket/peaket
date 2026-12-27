@@ -1,9 +1,9 @@
 // 승인 업무 수명주기 Drizzle 저장소(F-06-3, ops 0038·0039). approval_request·approval_vote를 쓴다.
 // 상태·감사·투표는 같은 트랜잭션에 쓰고, 판은 직전 판 조건으로만 올린다(동시 승인 CAS).
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
 import { appendAuditIn, type AuditRecord } from '../../../audit/audit.js';
-import { LIFECYCLE_KINDS, approverRolesOf, type ApprovalLifecycleRecord, type LifecycleKind } from '../../domain/approval-lifecycle.js';
+import { LIFECYCLE_KINDS, approverRolesOf, type ApprovalLifecycleRecord, type LifecycleKind, type ReclaimNoticeState } from '../../domain/approval-lifecycle.js';
 import type { ApprovalLifecycleStore } from '../../domain/lifecycle-ports.js';
 import { approvalRequest, approvalVote } from './schema.js';
 
@@ -33,6 +33,9 @@ const recordOf = (r: typeof approvalRequest.$inferSelect, votes: readonly (typeo
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
   version: r.version,
+  ...(r.reclaimEventId && r.reclaimNoticeState
+    ? { reclaim: { eventId: r.reclaimEventId, seatLabel: r.reclaimSeatLabel, state: r.reclaimNoticeState as ReclaimNoticeState, appealId: r.reclaimAppealId, appealSubmittedAt: r.reclaimAppealSubmittedAt } }
+    : {}),
 });
 
 const kindOf = (r: typeof approvalRequest.$inferSelect): LifecycleKind => r.kind as LifecycleKind;
@@ -66,6 +69,7 @@ export class DrizzleApprovalLifecycleStore implements ApprovalLifecycleStore {
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
         version: record.version,
+        ...(record.reclaim ? { reclaimEventId: record.reclaim.eventId, reclaimSeatLabel: record.reclaim.seatLabel, reclaimNoticeState: record.reclaim.state } : {}),
       });
       if (audit) await appendAuditIn(tx, audit);
     });
@@ -110,6 +114,49 @@ export class DrizzleApprovalLifecycleStore implements ApprovalLifecycleStore {
       if (audit) for (const a of Array.isArray(audit) ? audit : [audit]) await appendAuditIn(tx, a);
       return true;
     });
+  }
+
+  async startReclaimNotice(approvalId: string, appealNotBefore: Date): Promise<boolean> {
+    const rows = await this.database.db
+      .update(approvalRequest)
+      .set({ reclaimNoticeState: 'SENDING', appealNotBefore: sql`greatest(${approvalRequest.appealNotBefore}, ${appealNotBefore.toISOString()}::timestamptz)` })
+      .where(and(eq(approvalRequest.id, approvalId), inArray(approvalRequest.reclaimNoticeState, ['NONE', 'SENDING'])))
+      .returning({ id: approvalRequest.id });
+    return rows.length > 0;
+  }
+
+  async finishReclaimNotice(approvalId: string, state: 'OPEN' | 'CLOSED'): Promise<void> {
+    const from: ReclaimNoticeState[] = state === 'OPEN' ? ['SENDING'] : ['NONE', 'SENDING', 'OPEN'];
+    await this.database.db
+      .update(approvalRequest)
+      .set({ reclaimNoticeState: state })
+      .where(and(eq(approvalRequest.id, approvalId), inArray(approvalRequest.reclaimNoticeState, from)));
+  }
+
+  async attachReclaimAppeal(i: { approvalId: string; appealId: string; submittedAt: Date }): Promise<boolean> {
+    // 같은 소명을 다시 이으면 낸 때를 바꾸지 않는다. 승인과 겹치면 행 잠금으로 줄을 서고 상태 조건을 다시 본다
+    const rows = await this.database.db
+      .update(approvalRequest)
+      .set({ reclaimAppealId: i.appealId, reclaimAppealSubmittedAt: sql`coalesce(${approvalRequest.reclaimAppealSubmittedAt}, ${i.submittedAt.toISOString()}::timestamptz)` })
+      .where(
+        and(
+          eq(approvalRequest.id, i.approvalId),
+          or(eq(approvalRequest.reclaimAppealId, i.appealId), and(isNull(approvalRequest.reclaimAppealId), inArray(approvalRequest.status, ['PENDING_APPROVAL', 'ESCALATED']))),
+        ),
+      )
+      .returning({ id: approvalRequest.id });
+    return rows.length > 0;
+  }
+
+  /** 투표는 읽지 않는다(예고와 결과를 보내는 데 쓰지 않는다) */
+  async openReclaimNotices(limit: number): Promise<ApprovalLifecycleRecord[]> {
+    const rows = await this.database.db
+      .select()
+      .from(approvalRequest)
+      .where(sql`${approvalRequest.reclaimNoticeState} in ('NONE', 'SENDING', 'OPEN')`)
+      .orderBy(asc(approvalRequest.createdAt))
+      .limit(limit);
+    return rows.map((r) => recordOf(r, []));
   }
 
   async list(filter: { status?: readonly string[] | undefined; kind?: LifecycleKind | undefined; targetAccountId?: string | undefined; limit: number }): Promise<ApprovalLifecycleRecord[]> {

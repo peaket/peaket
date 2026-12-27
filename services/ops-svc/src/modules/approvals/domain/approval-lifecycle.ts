@@ -38,6 +38,19 @@ export interface LifecycleVote {
   reason: string | null;
 }
 
+/** 양도 회수의 예고와 소명(ADR-0623). SENDING은 보내기 시작했지만 닿았는지 모르는 상태다 */
+export type ReclaimNoticeState = 'NONE' | 'SENDING' | 'OPEN' | 'CLOSED';
+export interface ReclaimNotice {
+  eventId: string;
+  seatLabel: string | null;
+  state: ReclaimNoticeState;
+  appealId: string | null;
+  appealSubmittedAt: Date | null;
+}
+
+/** 받은 사람에게 알릴 결과. 아직 정해지지 않았으면 null */
+export type ReclaimOutcome = 'NOT_RECLAIMED' | 'RECLAIMED';
+
 export interface ApprovalLifecycleRecord {
   approvalId: string;
   kind: LifecycleKind;
@@ -68,6 +81,17 @@ export interface ApprovalLifecycleRecord {
   createdAt: Date;
   updatedAt: Date;
   version: number;
+  /** 양도 회수에만. 예고가 생기기 전에 만든 업무에는 없다 */
+  reclaim?: ReclaimNotice;
+}
+
+/** 승인 화면의 '받은 분 소명'(openapi ReclaimAppealBrief) */
+export interface ReclaimAppealBrief {
+  noticeSent: boolean;
+  dueAt: string | null;
+  submittedAt: string | null;
+  body: string | null;
+  bodyUnavailable: boolean;
 }
 
 export interface ApprovalLifecycleView {
@@ -87,7 +111,15 @@ export interface ApprovalLifecycleView {
   dueAt: string;
   closeReason: string | null;
   version: number;
+  reclaimAppeal?: ReclaimAppealBrief;
 }
+
+/** 회수가 실제로 끝난 업무인가. SKIPPED_*는 ticket-svc가 영영 건너뛰기로 남긴 결과라 다시 실행해도 같다. 연결 실패의 FAILED는 아직 모른다 */
+export const reclaimOutcomeOf = (r: Pick<ApprovalLifecycleRecord, 'status' | 'closeReason'>): ReclaimOutcome | null => {
+  if (r.status === 'DONE') return 'RECLAIMED';
+  if (r.status === 'REJECTED' || r.status === 'WITHDRAWN' || r.status === 'EXPIRED') return 'NOT_RECLAIMED';
+  return r.status === 'FAILED' && (r.closeReason ?? '').startsWith('SKIPPED_') ? 'NOT_RECLAIMED' : null;
+};
 
 const ALLOWED_APPROVER_ROLES: Record<LifecycleKind, readonly string[]> = {
   SYSTEM_FAULT_REFUND: ['cs_lead'],
@@ -172,5 +204,16 @@ export const lifecycleView = (r: ApprovalLifecycleRecord, actor: OpsActor): Appr
     dueAt: r.dueAt.toISOString(),
     closeReason: r.closeReason,
     version: r.version,
+    ...(r.reclaim
+      ? {
+          reclaimAppeal: {
+            noticeSent: r.reclaim.state === 'OPEN' || r.reclaim.state === 'CLOSED',
+            dueAt: r.appealNotBefore?.toISOString() ?? null,
+            submittedAt: r.reclaim.appealSubmittedAt?.toISOString() ?? null,
+            body: null,
+            bodyUnavailable: false,
+          },
+        }
+      : {}),
   };
 };

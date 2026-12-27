@@ -42,7 +42,7 @@ import { RetentionHoldSyncJob } from './jobs/retention-hold-sync.js';
 import { GrpcRetentionTargets, RetentionHolds } from './modules/retention-holds/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
-import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, HttpPaymentToolsClient, HttpRefundOpsClient, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
+import { ApprovalLifecycle, GrpcReclaimNotices, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, HttpPaymentToolsClient, HttpRefundOpsClient, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
@@ -697,6 +697,9 @@ const fraudClusterSweep = fraudClusterScheduler
 // 승인 수명주기 실제 포트와 5분 tick(IR-01·IR-02): 시작 조립이 끝난 뒤 로거·알림을 꽂는다.
 // F-06-3-notice: 판매자 지급 연기는 core-svc 내부 입구로 넘기고, 관제 경보는 ops_alert에 연다.
 const approvalLifecycle = service.app.get(ApprovalLifecycle);
+// 양도 회수 예고·소명·결과(ADR-0623). 주소가 없으면(local·ci) 예고 없이 요청 + 1일만 본다
+const reclaimNotices = coreGrpcUrl ? new GrpcReclaimNotices({ address: coreGrpcUrl, ...(internalToken ? { internalToken } : {}) }) : undefined;
+if (!reclaimNotices) service.logger.warn({ kind: 'reclaim-notice-wiring' }, 'PEAKET_CORE_GRPC_URL이 없어 양도 회수 예고와 소명이 꺼져 있다');
 approvalLifecycle.configure({
   notifier: new HttpPartnerNoticeNotifier(
     coreUrl ? createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 3_000 }) : undefined,
@@ -705,6 +708,8 @@ approvalLifecycle.configure({
     service.logger,
   ),
   alerts: new OpsAlertEscalations(new DrizzleOpsAlertStore(database)),
+  ...(reclaimNotices ? { reclaimNotices } : {}),
+  log: service.logger,
 });
 const approvalTick = new ApprovalTickJob(approvalLifecycle, service.logger);
 approvalTick.start();
@@ -814,6 +819,7 @@ process.once('SIGTERM', () => {
         service.logger.error({ err }, '제어 gRPC 클라이언트 닫기 실패');
       }
       scannerDevices?.close();
+      reclaimNotices?.close();
       fraudTickets?.close();
       fraudCancellations?.close();
       fraudRestrictions?.close();

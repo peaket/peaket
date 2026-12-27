@@ -1106,3 +1106,46 @@ message SetFraudAppealViewResponse {
   // DELIVERED일 때 전달된 때
   google.protobuf.Timestamp notice_delivered_at = 3;
 }
+
+// 부르는 쪽: ops-svc만. 양도 회수(계정 탈취로 넘어간 표를 결제자에게 되돌리는 승인 업무)의 예고·소명·결과(ADR-0623, POL-038 ③, docs/features/transfer-refund.md §7.1).
+// 사본은 세션·캐시 Redis sup:rcl:{account}(필드 = 승인 업무 ID)에 두고 팬의 GET /v1/reclaim-appeal-requests에 답한다. 화면용이고 기한·대상 확인은 ops-svc가 한다.
+service ReclaimAppealService {
+  // 예고를 보낼 때와 승인 업무가 끝났을 때 부른다. 같은 값을 다시 보내도 알림은 한 번이다. 끝난 사본은 열린 사본으로 되돌아가지 않는다.
+  rpc SetReclaimAppealView(SetReclaimAppealViewRequest) returns (SetReclaimAppealViewResponse);
+  // 승인 화면(SCR-046)이 받은 사람의 소명 글을 읽는다. 낸 소명이 없으면 NOT_FOUND다.
+  rpc GetReclaimAppeal(GetReclaimAppealRequest) returns (GetReclaimAppealResponse);
+}
+
+enum ReclaimAppealOutcome {
+  // 아직 정해지지 않음(소명을 받거나 승인을 기다리는 중)
+  RECLAIM_APPEAL_OUTCOME_UNSPECIFIED = 0;
+  // 회수하지 않음(반려·철회·만료, 입장 시작 등으로 회수를 건너뜀)
+  RECLAIM_APPEAL_OUTCOME_NOT_RECLAIMED = 1;
+  // 회수됨
+  RECLAIM_APPEAL_OUTCOME_RECLAIMED = 2;
+}
+
+message SetReclaimAppealViewRequest {
+  // ops DB approval_request.id. 소명 제출(POST /v1/appeals, kind RECLAIM)의 targetId다.
+  string approval_id = 1;
+  // 지금 그 표를 가진 사람(받은 사람)
+  string account_id = 2;
+  string event_id = 3;
+  string ticket_id = 4;
+  // 화면 표시용 좌석 이름. 없으면 빈 글
+  string seat_label = 5;
+  // 소명 기한
+  google.protobuf.Timestamp due_at = 6;
+  ReclaimAppealOutcome outcome = 7;
+}
+
+message SetReclaimAppealViewResponse {}
+
+message GetReclaimAppealRequest {
+  string approval_id = 1;
+}
+
+message GetReclaimAppealResponse {
+  string body = 1;
+  google.protobuf.Timestamp submitted_at = 2;
+}

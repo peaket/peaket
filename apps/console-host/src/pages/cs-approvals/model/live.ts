@@ -59,6 +59,16 @@ export interface ApprovalView {
   contractTerms: ContractTermsView | null;
   /** PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 안전한 칸만 남긴다(다른 종류는 null) */
   paymentOps: PaymentOpsDetailsView | null;
+  /** TRANSFER_RECLAIM에만. 받은 사람의 소명(ADR-0623). 예고가 생기기 전에 만든 업무는 null */
+  reclaimAppeal: ReclaimAppealView | null;
+}
+
+export interface ReclaimAppealView {
+  noticeSent: boolean;
+  dueAt: string | null;
+  submittedAt: string | null;
+  body: string | null;
+  bodyUnavailable: boolean;
 }
 
 const KINDS: readonly string[] = [
@@ -154,6 +164,22 @@ function paymentOpsDetailsOf(raw: unknown): PaymentOpsDetailsView | null {
   };
 }
 
+function reclaimAppealOf(raw: unknown): ReclaimAppealView | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const v = rec(raw);
+  return { noticeSent: v.noticeSent === true, dueAt: strOrNull(v.dueAt), submittedAt: strOrNull(v.submittedAt), body: strOrNull(v.body), bodyUnavailable: v.bodyUnavailable === true };
+}
+
+/** 소명을 읽지 못한 채 되돌릴 수 없는 회수를 승인하지 않게 한다 */
+export const reclaimApprovalBlocked = (view: Pick<ApprovalView, 'reclaimAppeal'>): boolean => view.reclaimAppeal?.bodyUnavailable === true;
+
+/** 양도 회수 카드의 '받은 분 소명' 한 줄 */
+export function reclaimAppealStatus(a: ReclaimAppealView): string {
+  if (!a.noticeSent) return '받은 분에게 아직 알리지 못했습니다. 알린 뒤부터 소명 기한이 흐릅니다';
+  if (a.submittedAt) return '소명을 냈습니다';
+  return '아직 내지 않았습니다';
+}
+
 export function approvalViewOf(raw: unknown): ApprovalView | null {
   const r = rec(raw);
   const approvalId = str(r.approvalId);
@@ -185,6 +211,7 @@ export function approvalViewOf(raw: unknown): ApprovalView | null {
     version: typeof r.version === 'number' && Number.isInteger(r.version) && r.version > 0 ? r.version : 1,
     contractTerms: kind === 'CONTRACT_TERMS_CHANGE' ? contractTermsOf(r.contractTerms) : null,
     paymentOps: PAYMENT_OPS_KINDS.includes(kind) ? paymentOpsDetailsOf(r.paymentOps) : null,
+    reclaimAppeal: kind === 'TRANSFER_RECLAIM' ? reclaimAppealOf(r.reclaimAppeal) : null,
   };
 }
 

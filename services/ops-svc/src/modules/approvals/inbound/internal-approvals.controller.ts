@@ -35,6 +35,8 @@ const CreateBody = z
       .strict(),
   })
   .strict();
+const ReclaimAppealBody = z.object({ appealId: z.uuid(), accountId: z.uuid(), submittedAt: z.iso.datetime({ offset: true }) }).strict();
+const ReclaimAppealParams = z.object({ approvalId: z.uuid() });
 const ApprovalView = z.record(z.string(), z.unknown());
 const AdjustmentFacts = z
   .object({
@@ -67,6 +69,15 @@ export class InternalApprovalsController {
   @ContractRouteSchema({ responses: { 200: z.object({ escalated: z.number().int(), expired: z.number().int(), failed: z.number().int() }) } })
   async tick() {
     return this.router.tick();
+  }
+
+  /** 받은 사람의 양도 회수 소명(core-svc support → ops, ADR-0623). 소명 글은 받지 않는다 */
+  @Post(':approvalId/appeals')
+  @HttpCode(200)
+  @Roles(['public'])
+  @ContractRouteSchema({ params: ReclaimAppealParams, body: ReclaimAppealBody, responses: { 200: z.object({ result: z.string() }) } })
+  async reclaimAppeal(@ContractParams(ReclaimAppealParams) params: z.output<typeof ReclaimAppealParams>, @ContractBody(ReclaimAppealBody) body: z.output<typeof ReclaimAppealBody>) {
+    return this.router.receiveReclaimAppeal(params.approvalId, body);
   }
 
   @Get(':approvalId')

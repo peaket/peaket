@@ -2,6 +2,7 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ContractBody, ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, Roles, type IdempotencyRequest as Idem, type Principal } from '@peaket/platform';
 import { z } from 'zod';
+import { SupportReclaims } from '../application/reclaim-appeals.js';
 import { SupportAppeals } from '../application/support-appeals.js';
 
 const AppealBody = z
@@ -28,9 +29,14 @@ const ListView = z.object({ items: z.array(AppealView), nextCursor: z.string().n
 const NoBody = z.object({}).strict();
 const FraudView = z.object({ items: z.array(z.record(z.string(), z.unknown())), nextCursor: z.null() });
 
+const ReclaimView = z.object({ items: z.array(z.record(z.string(), z.unknown())), nextCursor: z.null() });
+
 @Controller('v1')
 export class SupportAppealsController {
-  constructor(private readonly support: SupportAppeals) {}
+  constructor(
+    private readonly support: SupportAppeals,
+    private readonly reclaims: SupportReclaims,
+  ) {}
 
   @Post('appeals')
   @HttpCode(201)
@@ -66,6 +72,15 @@ export class SupportAppealsController {
   @ContractRouteSchema({ responses: { 200: FraudView } })
   async fraudViews(@CurrentPrincipal() me: Principal): Promise<{ items: Record<string, unknown>[]; nextCursor: null }> {
     return this.support.fraudViews(me);
+  }
+
+  /** 내가 받은 표의 회수 예고(ADR-0623) */
+  @Get('reclaim-appeal-requests')
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(['fan'])
+  @ContractRouteSchema({ responses: { 200: ReclaimView } })
+  async reclaimRequests(@CurrentPrincipal() me: Principal) {
+    return this.reclaims.list(me.accountId);
   }
 
   @Post('fraud-appeal-requests/:caseId/receipts')

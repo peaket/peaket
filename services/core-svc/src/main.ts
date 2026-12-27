@@ -104,6 +104,7 @@ import {
   turnAlertHandlers,
   turnAlertServiceDefinition,
   FraudAppealNotices,
+  ReclaimNotices,
   NotificationIntake,
   NotificationTemplateSubmissions,
   NotifyBudgetGuard,
@@ -142,6 +143,9 @@ import {
   RedisBookingRestrictionViews,
   RedisFraudAppealViews,
   SupportAppeals,
+  SupportReclaims,
+  RedisReclaimAppealViews,
+  reclaimAppealService,
   SupportCases,
   startSupportGrpc,
   retentionHoldServiceDefinition,
@@ -285,6 +289,7 @@ if (!saleSuspensions) console.warn(JSON.stringify({ level: 'warn', kind: 'sale-s
 // F-04-15 support. 화면용 사본은 PEAKET_REDIS_URL이 있으면 세션·캐시 Redis, 없으면 local·ci 메모리다. FRAUD_CASE는 ops 내부 경로로 잇는다.
 const supportRedis = process.env.PEAKET_REDIS_URL ? await createHotRedis({ url: process.env.PEAKET_REDIS_URL }) : undefined;
 const supportViews = supportRedis ? new RedisFraudAppealViews(supportRedis) : new MemoryFraudAppealViews();
+const supportReclaimViews = supportRedis ? new RedisReclaimAppealViews(supportRedis) : undefined;
 const supportRestrictions = supportRedis ? new RedisBookingRestrictionViews(supportRedis) : new MemoryBookingRestrictionViews();
 // 같은 ops 주소·같은 내부 토큰으로 소명 세 길을 잇는다: 사건 ID 소명(FRAUD_CASE), 제한 ID 소명(RESTRICTION), CS 처리함 APPEAL 건(조사관 assignee 포함).
 const supportOpsHttp = opsHttpUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsHttpUrl, timeoutCapMs: 3_000 }) : undefined;
@@ -482,6 +487,7 @@ const service = await createService({
     support: {
       views: supportViews,
       restrictions: supportRestrictions,
+      ...(supportReclaimViews ? { reclaims: supportReclaimViews } : {}),
       ...(supportCases ? { fraudCases: supportCases } : {}),
       ...(supportTargets ? { targets: supportTargets } : {}),
       ...(supportCaseRequests ? { caseRequests: supportCaseRequests } : {}),
@@ -498,6 +504,8 @@ service.app.get(SupportCases).attachNotifier(new IntakeInquiryReplyNotifier(serv
 // 부정 예매 소명·조치 알림(notify §4.5, ADR-0558): 사본을 받을 때 적고, 소명 화면을 연 것을 전달로 남긴다
 const fraudAppealNotices = service.app.get(FraudAppealNotices);
 service.app.get(SupportAppeals).attachFraudNotices(fraudAppealNotices);
+const supportReclaims = service.app.get(SupportReclaims);
+supportReclaims.attachNotices(service.app.get(ReclaimNotices));
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
 const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions, notices: fraudAppealNotices };
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...supportViewOptions }) : undefined;
@@ -603,6 +611,11 @@ const businessGrpcServices: GrpcServiceBinding[] = [
   },
   // 팬에게 보이는 예매 제한·부정 예매 소명 사본. ops-svc는 업무 포트 하나(PEAKET_CORE_GRPC_URL)로만 부른다
   ...supportViewServices(supportViewOptions),
+  reclaimAppealService({
+    reclaims: supportReclaims,
+    ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+    onError: (method, err) => service.logger.error({ method, err }, 'ReclaimAppealService 처리 실패'),
+  }),
 ];
 // 실제로 싣는 정의의 이름이 목록(src/grpc-services.ts)과 다르면 포트를 열기 전에 시작을 멈춘다
 assertCoreGrpcServices(businessGrpcServices.map((s) => grpcServiceNameOf(s.definition)));

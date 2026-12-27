@@ -449,6 +449,7 @@ export type OperationId =
   | 'listPartnerTeamAccounts'
   | 'listPartnerWebhookDeliveries'
   | 'listPartnerWebhooks'
+  | 'listReclaimAppealRequests'
   | 'listReviews'
   | 'listScannerEventFlags'
   | 'listSearchResults'
@@ -946,6 +947,7 @@ export const OPERATIONS = {
   listPartnerTeamAccounts: {operationId: "listPartnerTeamAccounts",method: "GET",path: "/v1/partner/team-accounts",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerWebhookDeliveries: {operationId: "listPartnerWebhookDeliveries",method: "GET",path: "/v1/partner/webhooks/{endpointId}/deliveries",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listPartnerWebhooks: {operationId: "listPartnerWebhooks",method: "GET",path: "/v1/partner/webhooks",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listReclaimAppealRequests: {operationId: "listReclaimAppealRequests",method: "GET",path: "/v1/reclaim-appeal-requests",host: "api",kind: "read",cookie: true},
   listReviews: {operationId: "listReviews",method: "GET",path: "/v1/reviews",host: "api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listScannerEventFlags: {operationId: "listScannerEventFlags",method: "GET",path: "/v1/scanner/events/{eventId}/flags",host: "scanner-api",kind: "read",cookie: false,query: ["cursor","limit"]},
   listSearchResults: {operationId: "listSearchResults",method: "GET",path: "/v1/search",host: "api",kind: "read",cookie: false,query: ["artistId","dateFrom","dateTo","genre","includePast","limit","noConvert","page","placeId","q","sort","status"]},

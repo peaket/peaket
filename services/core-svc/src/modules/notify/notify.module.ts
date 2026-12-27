@@ -15,6 +15,7 @@ import { FakeNotificationTransport, NotificationSender, type NotificationTranspo
 import { InternalNotifyController } from './inbound/internal-notify.controller.js';
 import { type SecurityLog, FanSubscriptions, PushSubscriptions, SubscriptionOptOuts, unavailableAdConsents } from './application/fan-notify.js';
 import { FraudAppealNotices } from './application/fraud-appeal-notices.js';
+import { ReclaimNotices } from './application/reclaim-notices.js';
 import type { FraudNoticeStore } from './domain/fraud-notice-ports.js';
 import { DrizzleFraudNoticeStore } from './adapters/db/drizzle-fraud-notice-store.js';
 import { MemoryFraudNoticeStore } from './adapters/memory-fraud-notice-store.js';
@@ -282,6 +283,11 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       provide: FraudAppealNotices,
       useFactory: (c: Clock) => new FraudAppealNotices({ store: fraudNoticeStore, deliveries: senderStore, events, ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}), clock: c, sms: fraudSmsFromEnv(env) }),
       inject: [CLOCK],
+    },
+    {
+      provide: ReclaimNotices,
+      useFactory: (w: NotificationIntakeWriter, c: Clock) => new ReclaimNotices({ writer: w, clock: c, ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}) }),
+      inject: [NOTIFICATION_INTAKE_WRITER, CLOCK],
     },
     {
       provide: NotificationResends,

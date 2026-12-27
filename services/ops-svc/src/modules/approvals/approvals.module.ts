@@ -23,7 +23,7 @@ import {
   type RefundOpsClient,
   type SettlementAdjustmentApprovalStore,
 } from './domain/ports.js';
-import { APPROVAL_LIFECYCLE_STORE, type ApprovalLifecycleStore } from './domain/lifecycle-ports.js';
+import { APPROVAL_LIFECYCLE_STORE, type ApprovalLifecycleStore, type ReclaimAppealCases } from './domain/lifecycle-ports.js';
 import type { ApprovalLifecycleDeps } from './application/approval-lifecycle.js';
 import { DrizzleContractApprovalStore, DrizzlePaymentOpsApprovalStore, DrizzleSettlementAdjustmentApprovalStore } from './adapters/db/drizzle-store.js';
 import { DrizzleApprovalLifecycleStore } from './adapters/db/drizzle-lifecycle-store.js';
@@ -57,6 +57,8 @@ export interface ApprovalsModuleDeps {
   readonly lifecycle?: Omit<ApprovalLifecycleDeps, 'store' | 'reauth' | 'clock' | 'audit' | 'payoutExpiry'>;
   /** CS '승인 업무 실행 실패' 건(F-06-2 ADR-0364 결정 6). 계약 조건 변경·관리 역할 변경 승인이 부른다 */
   readonly failureCases?: ApprovalFailureCases;
+  /** 양도 회수 소명의 CS 건(ADR-0623). 없으면 건을 열지 않는다 */
+  readonly reclaimCases?: ReclaimAppealCases;
   /** F-04-13 부정 예매 조치 승인. 없으면 FRAUD_ACTION 경로를 열지 않는다 */
   readonly fraud?: FraudActions;
   /** 남용 제한 확인·소명 풀기 승인(BOOKING_RESTRICTION, F-06-4, ADR-0422 결정 4). 없으면 그 종류를 다루지 않는다 */
@@ -129,6 +131,8 @@ export class ApprovalsModule {
             ...(deps.lifecycle?.notifier ? { notifier: deps.lifecycle.notifier } : {}),
             ...(deps.lifecycle?.alerts ? { alerts: deps.lifecycle.alerts } : {}),
             ...(failureCases ? { failureCases } : {}),
+            ...(deps.lifecycle?.reclaimNotices ? { reclaimNotices: deps.lifecycle.reclaimNotices } : {}),
+            ...(deps.reclaimCases ? { reclaimCases: deps.reclaimCases } : {}),
           });
         },
         inject: [APPROVAL_LIFECYCLE_STORE, APPROVAL_REAUTH, CLOCK, PayoutApprovals],

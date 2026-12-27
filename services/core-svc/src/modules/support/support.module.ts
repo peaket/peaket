@@ -10,15 +10,17 @@ import { DrizzleSupportAppealStore } from './adapters/db/drizzle-support-appeal-
 import { MemoryBookingRestrictionViews } from './adapters/memory-booking-restriction-views.js';
 import { MemoryFraudAppealViews } from './adapters/memory-fraud-appeal-views.js';
 import { MemoryInquiryStore } from './adapters/memory-inquiry-store.js';
+import { MemoryReclaimAppealViews } from './adapters/memory-reclaim-appeal-views.js';
 import { MemorySupportAppealStore } from './adapters/memory-support-appeal-store.js';
 import { UnavailableAppealTargets, UnavailableCaseRequests, UnavailableFraudCaseAppeals, UnavailableInquiryOrders, UnavailableInquiryReplyNotifier, UnavailableMerchInquiryOrders } from './adapters/unavailable-ports.js';
 import { SupportBookingRestrictions } from './application/booking-restrictions.js';
 import { CompositeInquiryOrders } from './application/composite-inquiry-orders.js';
 import { InquiryAutoClose, NoopInquiryAutoCloseSignals, type InquiryAutoCloseSignals } from './application/inquiry-auto-close.js';
+import { SupportReclaims } from './application/reclaim-appeals.js';
 import { SupportAppeals } from './application/support-appeals.js';
 import { SupportCases } from './application/support-cases.js';
 import { SupportInquiries } from './application/support-inquiries.js';
-import type { AppealTargets, BookingRestrictionViews, CaseRequests, FraudAppealViews, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, SupportAppealStore } from './domain/ports.js';
+import type { AppealTargets, BookingRestrictionViews, CaseRequests, FraudAppealViews, FraudCaseAppeals, InquiryOrders, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, ReclaimAppealViews, SupportAppealStore } from './domain/ports.js';
 import { BookingRestrictionsController } from './inbound/booking-restrictions.controller.js';
 import { SupportAppealsController } from './inbound/appeals.controller.js';
 import { SupportInquiriesController } from './inbound/inquiries.controller.js';
@@ -28,6 +30,7 @@ import { INQUIRY_AUTO_CLOSE_SIGNALS, INQUIRY_ORDERS, INQUIRY_REPLY_NOTIFIER, INQ
 export const SUPPORT_APPEAL_STORE = Symbol('support.appeal-store');
 export const FRAUD_APPEAL_VIEWS = Symbol('support.fraud-appeal-views');
 export const BOOKING_RESTRICTION_VIEWS = Symbol('support.booking-restriction-views');
+export const RECLAIM_APPEAL_VIEWS = Symbol('support.reclaim-appeal-views');
 export const FRAUD_CASE_APPEALS = Symbol('support.fraud-case-appeals');
 export const APPEAL_TARGETS = Symbol('support.appeal-targets');
 export const CASE_REQUESTS = Symbol('support.case-requests');
@@ -37,6 +40,8 @@ export interface SupportWiring {
   readonly appeals: SupportAppealStore;
   readonly views: FraudAppealViews;
   readonly restrictions: BookingRestrictionViews;
+  /** 양도 회수 예고의 화면용 사본(ADR-0623). 없으면 메모리다 */
+  readonly reclaims?: ReclaimAppealViews;
   readonly fraudCases?: FraudCaseAppeals;
   readonly targets?: AppealTargets;
   /** CS 처리함 APPEAL 건 생산자(ops 내부 HTTP). 없으면 소명만 저장하고 건은 만들지 않는다 */
@@ -88,6 +93,7 @@ export class SupportModule {
       provide: BOOKING_RESTRICTION_VIEWS,
       useValue: (o.storage === 'memory' ? o.wiring?.restrictions : o.restrictions) ?? new MemoryBookingRestrictionViews(),
     };
+    const reclaimViews: Provider = { provide: RECLAIM_APPEAL_VIEWS, useValue: (o.storage === 'memory' ? o.wiring?.reclaims : o.reclaims) ?? new MemoryReclaimAppealViews() };
     const fraudCases: Provider = { provide: FRAUD_CASE_APPEALS, useValue: (o.storage === 'memory' ? o.wiring?.fraudCases : o.fraudCases) ?? new UnavailableFraudCaseAppeals() };
     const targets: Provider = { provide: APPEAL_TARGETS, useValue: (o.storage === 'memory' ? o.wiring?.targets : o.targets) ?? new UnavailableAppealTargets() };
     const caseRequests: Provider = { provide: CASE_REQUESTS, useValue: (o.storage === 'memory' ? o.wiring?.caseRequests : o.caseRequests) ?? new UnavailableCaseRequests() };
@@ -105,6 +111,11 @@ export class SupportModule {
           ...(logger ? { log: (line: Record<string, unknown>, msg?: string) => logger.warn(line, msg ?? 'support CS 처리함 건') } : {}),
           now: nowOf(clock),
         }),
+    };
+    const reclaimService: Provider = {
+      provide: SupportReclaims,
+      inject: [RECLAIM_APPEAL_VIEWS, SUPPORT_APPEAL_STORE, CLOCK],
+      useFactory: (v: ReclaimAppealViews, s: SupportAppealStore, clock: Clock) => new SupportReclaims({ views: v, store: s, now: nowOf(clock) }),
     };
     const restrictionService: Provider = {
       provide: SupportBookingRestrictions,
@@ -145,6 +156,8 @@ export class SupportModule {
         inquirySignals,
         views,
         restrictions,
+        reclaimViews,
+        reclaimService,
         fraudCases,
         targets,
         caseRequests,

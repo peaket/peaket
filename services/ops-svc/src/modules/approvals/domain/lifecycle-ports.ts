@@ -1,6 +1,6 @@
 // 승인 업무 수명주기 포트(F-06-3). 시험은 HTTP 바깥 경계만 보고, 이 포트는 서비스 사이 어댑터가 채운다.
 import type { AuditRecord } from '../../audit/audit.js';
-import type { ApprovalLifecycleRecord, LifecycleKind } from './approval-lifecycle.js';
+import type { ApprovalLifecycleRecord, LifecycleKind, ReclaimOutcome } from './approval-lifecycle.js';
 
 export interface ApprovalTargetBasis {
   targetAccountId: string | null;
@@ -20,6 +20,8 @@ export interface ApprovalTargetBasis {
   eventId?: string;
   /** 이 승인 대상의 티켓들(FLAGGED는 취소된 티켓 하나, IR-30) */
   ticketIds?: readonly string[];
+  /** 양도 회수 표의 좌석 이름(예고에 쓴다, ADR-0623) */
+  seatLabel?: string;
   /** FLAGGED 취소 행의 지금 상태(REFUNDED·VOIDED면 무효로 덮지 않는다, IR-30) */
   cancellationState?: string;
 }
@@ -100,10 +102,31 @@ export interface ApprovalLifecycleStore {
   /** version 조건부 갱신과 감사·투표를 같은 트랜잭션에 쓴다 */
   save(record: ApprovalLifecycleRecord, audit?: AuditRecord | readonly AuditRecord[]): Promise<boolean>;
   list(filter: { status?: readonly string[] | undefined; kind?: LifecycleKind | undefined; targetAccountId?: string | undefined; limit: number }): Promise<ApprovalLifecycleRecord[]>;
+  /** 회수 예고를 보내기 시작한다. 소명 기한은 늦추기만 한다. 이미 보냈거나 끝난 예고면 false */
+  startReclaimNotice(approvalId: string, appealNotBefore: Date): Promise<boolean>;
+  /** 예고가 닿았다(OPEN)·결과까지 닿았다(CLOSED). 뒤 상태에서 앞으로 돌아가지 않는다 */
+  finishReclaimNotice(approvalId: string, state: 'OPEN' | 'CLOSED'): Promise<void>;
+  /** 소명을 잇는다. 승인을 기다리는 업무이고 다른 소명이 없을 때만 참. 같은 소명을 다시 이어도 참이다 */
+  attachReclaimAppeal(i: { approvalId: string; appealId: string; submittedAt: Date }): Promise<boolean>;
+  /** 결과까지 닿지 않은 회수 예고. 오래된 것부터 준다 */
+  openReclaimNotices(limit: number): Promise<ApprovalLifecycleRecord[]>;
   /** 메모리 저장소만: 단위 시험이 시계를 되돌리면 앞선 시험의 행을 버린다(운영 DB 저장소는 구현하지 않는다). */
   resetForClock?(nowMs: number): void;
   /** 5분 tick 한 번에 한 파드만 실행하는 임차(IR-29). 다른 파드가 잡았으면 undefined */
   withTickLease?<T>(fn: () => Promise<T>): Promise<T | undefined>;
+}
+
+/** 받은 사람에게 보내는 회수 예고와 결과, 그 사람의 소명 글(core-svc ReclaimAppealService, ADR-0623) */
+export interface ReclaimNoticeSender {
+  set(i: { approvalId: string; accountId: string; eventId: string; ticketId: string; seatLabel: string | null; dueAtMs: number; outcome: ReclaimOutcome | null }): Promise<void>;
+  /** 낸 소명이 없으면 null */
+  appeal(approvalId: string): Promise<{ body: string } | null>;
+}
+
+/** 소명을 받으면 여는 CS 처리함 건(APPEAL). 계정 병합을 막고 처리 기한을 보인다 */
+export interface ReclaimAppealCases {
+  open(i: { appealId: string; accountId: string; submittedAtMs: number; dueAtMs: number; nowMs: number }): Promise<void>;
+  close(i: { appealId: string; outcome: ReclaimOutcome; nowMs: number }): Promise<void>;
 }
 
 export const APPROVAL_LIFECYCLE_STORE = Symbol('APPROVAL_LIFECYCLE_STORE');

@@ -11,7 +11,7 @@ import type { ServiceDefinition } from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { corePackage } from '../src/modules/catalog/index.js';
 import { mergeNoticeServiceDefinition, notificationTemplateServiceDefinition, turnAlertServiceDefinition } from '../src/modules/notify/index.js';
-import { retentionHoldServiceDefinition, supportCaseServiceDefinition, supportViewServices } from '../src/modules/support/index.js';
+import { reclaimAppealService, retentionHoldServiceDefinition, supportCaseServiceDefinition, supportViewServices } from '../src/modules/support/index.js';
 
 /** 기준 트리에는 아직 없는 이음매(계획 §12.5). 시험마다 불러 없으면 그 시험이 그 까닭으로 실패한다 */
 const loadGrpcServices = () => import('../src/grpc-services.js');
@@ -42,6 +42,7 @@ const businessDefinitions = async (): Promise<ServiceDefinition[]> => [
   retentionHoldServiceDefinition(),
   (await loadAuthority()).coreAuthorityPackage().AuthorityDataService.service,
   ...supportViewServices({ views: {} as never, restrictions: {} as never }).map((s) => s.definition),
+  reclaimAppealService({ reclaims: {} as never }).definition,
 ];
 
 /** 주석을 뺀 시작 파일(주석 속 이름에 속지 않게). 줄 주석은 공백 뒤 // 부터 줄 끝까지 지운다(주소 글 'http://'는 남는다) */

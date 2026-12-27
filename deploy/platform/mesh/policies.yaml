@@ -200,6 +200,14 @@ spec:
       to:
         - operation:
             paths:
+              - /peaket.core.v1.ReclaimAppealService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
               - /peaket.core.v1.RetentionHoldService/*
     - from:
         - source:

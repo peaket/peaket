@@ -51,9 +51,40 @@ export class MemoryApprovalLifecycleStore implements ApprovalLifecycleStore {
     // 실행 중→실패만 같은 판에서 끝나고, 그 밖의 전이는 직전 판에서만 나아간다(동시 승인 두 개가 같은 새 판을 쓰지 못한다).
     const expected = record.status === 'FAILED' ? record.version : record.version - 1;
     if (!current || current.version !== expected) return false;
-    this.rows.set(record.approvalId, { ...record, approvals: [...record.approvals] });
+    // 예고와 소명은 따로 고친다(운영 저장소의 save도 그 칸을 쓰지 않는다)
+    this.rows.set(record.approvalId, { ...record, approvals: [...record.approvals], appealNotBefore: current.appealNotBefore, ...(current.reclaim ? { reclaim: current.reclaim } : {}) });
     if (audit) for (const a of Array.isArray(audit) ? audit : [audit]) await this.audit?.append(a);
     return true;
+  }
+
+  async startReclaimNotice(approvalId: string, appealNotBefore: Date): Promise<boolean> {
+    const r = this.rows.get(approvalId);
+    if (!r?.reclaim || (r.reclaim.state !== 'NONE' && r.reclaim.state !== 'SENDING')) return false;
+    const due = Math.max(r.appealNotBefore?.getTime() ?? 0, appealNotBefore.getTime());
+    this.rows.set(approvalId, { ...r, appealNotBefore: new Date(due), reclaim: { ...r.reclaim, state: 'SENDING' } });
+    return true;
+  }
+
+  async finishReclaimNotice(approvalId: string, state: 'OPEN' | 'CLOSED'): Promise<void> {
+    const r = this.rows.get(approvalId);
+    if (!r?.reclaim || r.reclaim.state === 'CLOSED' || (state === 'OPEN' && r.reclaim.state !== 'SENDING')) return;
+    this.rows.set(approvalId, { ...r, reclaim: { ...r.reclaim, state } });
+  }
+
+  async attachReclaimAppeal(i: { approvalId: string; appealId: string; submittedAt: Date }): Promise<boolean> {
+    const r = this.rows.get(i.approvalId);
+    if (!r?.reclaim) return false;
+    if (r.reclaim.appealId !== null) return r.reclaim.appealId === i.appealId;
+    if (r.status !== 'PENDING_APPROVAL' && r.status !== 'ESCALATED') return false;
+    this.rows.set(i.approvalId, { ...r, reclaim: { ...r.reclaim, appealId: i.appealId, appealSubmittedAt: i.submittedAt } });
+    return true;
+  }
+
+  async openReclaimNotices(limit: number): Promise<ApprovalLifecycleRecord[]> {
+    return [...this.rows.values()]
+      .filter((r) => r.reclaim && r.reclaim.state !== 'CLOSED')
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit);
   }
 
   async list(filter: { status?: readonly string[] | undefined; kind?: LifecycleKind | undefined; targetAccountId?: string | undefined; limit: number }): Promise<ApprovalLifecycleRecord[]> {

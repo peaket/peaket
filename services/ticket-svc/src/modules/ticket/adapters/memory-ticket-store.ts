@@ -284,7 +284,7 @@ export class MemoryTicketStore implements TicketStore {
     if (!t) return undefined;
     const entered = this.entries.has(input.ticketId) || (this.scans.get(input.ticketId) ?? []).some((s) => s.direction === 'IN' && s.result === 'PASS');
     const freezeAt = ownershipFreezeAtMs(t);
-    return { ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: entered, status: t.status };
+    return { ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: entered, status: t.status, eventId: t.eventId, ...(t.seatLabel ? { seatLabel: t.seatLabel } : {}) };
   }
 
   /** 양도 회수(F-06-3). 승인 ID로 멱등하고, 표의 보유자·입장·결제자를 다시 본다. */

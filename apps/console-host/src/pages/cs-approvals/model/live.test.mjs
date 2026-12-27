@@ -3,7 +3,7 @@
 // docs/api/openapi.yaml ApprovalRequest·PayoutBatch.payeeDigest, docs/api/guidelines.md '판·ETag'.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalPageOf, approvalReauthText, approvalViewOf, canAct, digestMatches, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
+import { approvalPageOf, approvalReauthText, approvalViewOf, canAct, reclaimAppealStatus, reclaimApprovalBlocked, digestMatches, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
 
 const BASE = {
   approvalId: '0194f063-0000-7000-8000-000000000001',
@@ -231,4 +231,18 @@ test('F-06-3 S3 ④ 상태·사유 코드 라벨이 열 상태·여덟 코드를
   }
   assert.equal(adjustmentReasonLabel('UNKNOWN'), '기타');
   assert.equal(adjustmentReasonLabel(null), '기타');
+});
+
+test('양도 회수의 받은 분 소명을 읽고, 글을 읽지 못하면 승인을 막는다(ADR-0623)', () => {
+  const raw = { approvalId: 'a', kind: 'TRANSFER_RECLAIM', targetRef: 't', status: 'PENDING_APPROVAL', requiredApprovals: 2, requestedBy: { adminAccountId: 'x', role: 'cs_lead' } };
+  const appeal = { noticeSent: true, dueAt: '2026-12-29T01:00:00.000Z', submittedAt: '2026-12-28T02:00:00.000Z', body: '친구에게 받았습니다', bodyUnavailable: false };
+  const of = (over) => approvalViewOf({ ...raw, reclaimAppeal: { ...appeal, ...over } });
+  assert.deepEqual(of({}).reclaimAppeal, appeal);
+  assert.equal(reclaimApprovalBlocked(of({})), false);
+  assert.equal(reclaimApprovalBlocked(of({ body: null, bodyUnavailable: true })), true);
+  assert.equal(reclaimAppealStatus(of({}).reclaimAppeal), '소명을 냈습니다');
+  assert.equal(reclaimAppealStatus(of({ submittedAt: null }).reclaimAppeal), '아직 내지 않았습니다');
+  assert.match(reclaimAppealStatus(of({ noticeSent: false }).reclaimAppeal), /아직 알리지 못했습니다/);
+  assert.equal(approvalViewOf(raw).reclaimAppeal, null);
+  assert.equal(approvalViewOf({ ...raw, kind: 'DISCRETIONARY_WAIVER', reclaimAppeal: appeal }).reclaimAppeal, null);
 });

@@ -38,13 +38,16 @@ import type {
   InquiryCreate,
   InquiryCreated,
   InquiryMessage,
-  InquiryPage
+  InquiryPage,
+  ReclaimAppealRequestPage
 } from '../../model';
 
 
 export const getGetMyBookingRestrictionResponseMock = (overrideResponse: Partial<Extract<BookingRestrictionStatus, object>> = {}): BookingRestrictionStatus => ({status: faker.helpers.arrayElement(['NONE','ACTIVE'] as const), restrictionId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), reasonCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), startsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), endsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), appealDueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 
 export const getListFraudAppealRequestsResponseMock = (overrideResponse: Partial<Extract<FraudAppealViewPage, object>> = {}): FraudAppealViewPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({caseId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), eventId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), party: faker.helpers.arrayElement(['PAYER','HOLDER'] as const), heldTicketIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), excludedTicketIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), reasonCategories: faker.helpers.arrayElement([faker.helpers.arrayElements(Object.values(FraudReasonCategory)), undefined]), dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), objectionDueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), objectionStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','SUBMITTED','ACCEPTED','REJECTED'] as const), undefined]), objectionNote: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 1000}}), null]), actionResult: faker.helpers.arrayElement([{cancelledTicketIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), restrictedUntil: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])},null,]), lockedTicketIds: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), lockActive: faker.datatype.boolean(), lockExpiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['OPEN','SUBMITTED','ACCEPTED','REJECTED','EXPIRED'] as const), undefined]), priorityPurchases: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({grantId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), seatLabel: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), price: faker.helpers.arrayElement([faker.number.int(), undefined]), expiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['OFFERED','USED','EXPIRED','WITHDRAWN'] as const), undefined])})), undefined]), version: faker.helpers.arrayElement([faker.number.int(), undefined])})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
+
+export const getListReclaimAppealRequestsResponseMock = (overrideResponse: Partial<Extract<ReclaimAppealRequestPage, object>> = {}): ReclaimAppealRequestPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({requestId: faker.string.uuid(), eventId: faker.string.uuid(), ticketId: faker.string.uuid(), seatLabel: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), dueAt: faker.date.past().toISOString().slice(0, 19) + 'Z', status: faker.helpers.arrayElement(['OPEN','NOT_RECLAIMED','RECLAIMED'] as const)})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
 export const getCreateAppealResponseMock = (overrideResponse: Partial<Extract<Appeal, object>> = {}): Appeal => ({appealId: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.helpers.arrayElement(['RESTRICTION','RECLAIM','FRAUD_CASE'] as const), targetId: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['SUBMITTED','DECIDED','INVALID'] as const), result: faker.helpers.arrayElement([faker.helpers.arrayElement(['LIFTED','KEPT','NOT_RECLAIMED','RECLAIMED','ACCEPTED','REJECTED'] as const), null]), resultNote: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 1000}}), null]), reasonCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), resultDueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), submittedAt: faker.date.past().toISOString().slice(0, 19) + 'Z', decidedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 
@@ -91,6 +94,18 @@ export const getCreateFraudAppealRequestReceiptMockHandler = (overrideResponse?:
 
     return new HttpResponse(null,
       { status: 204
+      })
+  }, options)
+}
+
+export const getListReclaimAppealRequestsMockHandler = (overrideResponse?: ReclaimAppealRequestPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ReclaimAppealRequestPage> | ReclaimAppealRequestPage), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/reclaim-appeal-requests', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListReclaimAppealRequestsResponseMock(),
+      { status: 200
       })
   }, options)
 }
@@ -182,6 +197,7 @@ export const getSupportMock = () => [
   getGetMyBookingRestrictionMockHandler(),
   getListFraudAppealRequestsMockHandler(),
   getCreateFraudAppealRequestReceiptMockHandler(),
+  getListReclaimAppealRequestsMockHandler(),
   getCreateAppealMockHandler(),
   getListAppealsMockHandler(),
   getCreateInquiryMockHandler(),

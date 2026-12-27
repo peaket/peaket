@@ -69,12 +69,14 @@ test('UI-05 SCR-042 실제 경로는 제한·소명 API로 잇고, 목업 보드
   }
   assert.match(api, /@peaket\/api-client\/endpoints\/support/);
   assert.match(api, /readFan\(/);
-  assert.match(api, /createRestrictionAppealBody\(/);
-  assert.match(restriction, /submitRestrictionAppeal\(/);
+  assert.match(api, /createAppealBody\(/);
+  const submit = read('./use-appeal-submit.ts');
+  assert.match(restriction, /useAppealSubmit\(/);
+  assert.match(submit, /submitAppeal\(/);
   assert.match(restriction, /resolveRestrictionScreen\(/);
   assert.match(restriction, /restrictionScheduleText\(/);
   // 기한이 지난 뒤 제출을 막는다(화면을 오래 열어 둔 경우)
-  assert.match(restriction, /Date\.now\(\) > restriction\.dueAtMs/);
+  assert.match(submit, /Date\.now\(\) > target\.dueAtMs/);
   // 실제 화면은 목업 자료를 가져오지 않는다
   assert.doesNotMatch(live + restriction, /APPEALS|findAppealByKind|getAppeal\(id\)/);
   assert.doesNotMatch(live + restriction + api, /entities\/appeal\/model/);

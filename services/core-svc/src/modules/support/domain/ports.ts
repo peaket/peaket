@@ -1,5 +1,6 @@
 // F-04-15 support 포트. core DB appeal·문의·화면용 사본·ops 내부 연결의 경계다.
 import type { AppealKind, AppealRecord, FraudAppealViewRecord } from './appeal.js';
+import type { ReclaimAppealViewRecord } from './reclaim-appeal.js';
 import type { BookingRestrictionViewRecord } from './booking-restriction.js';
 import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, NewInquiry } from './inquiry.js';
 
@@ -65,7 +66,7 @@ export interface CaseRequestInput {
   readonly eventKey: string;
   readonly kind: 'APPEAL';
   readonly sourceId: string;
-  /** 소명 종류(RESTRICTION·FRAUD_CASE). RECLAIM은 승인 업무 경로가 맡는다 */
+  /** 소명 종류(RESTRICTION·FRAUD_CASE). RECLAIM의 건은 ops-svc가 소명을 받을 때 연다(ADR-0623) */
   readonly category: AppealKind;
   readonly createdAtMs: number;
   /** 그 사건의 조사관. FRAUD_CASE 건은 이 사람에게만 보인다 */
@@ -91,6 +92,18 @@ export interface FraudAppealNoticePort {
 export interface FraudAppealViews {
   set(v: FraudAppealViewRecord): Promise<void>;
   list(accountId: string): Promise<readonly FraudAppealViewRecord[]>;
+}
+
+/** 양도 회수 예고의 화면용 사본(docs/data.md §3 sup:rcl:{account}, ADR-0623) */
+export interface ReclaimAppealViews {
+  /** 결과가 정해진 사본은 열린 사본으로 되돌아가지 않는다 */
+  set(v: ReclaimAppealViewRecord): Promise<void>;
+  list(accountId: string): Promise<readonly ReclaimAppealViewRecord[]>;
+}
+
+/** 회수 예고와 결과 알림(notify 모듈 ReclaimNotices). 같은 예고·결과는 한 번만 알린다 */
+export interface ReclaimNoticePort {
+  apply(v: ReclaimAppealViewRecord): Promise<void>;
 }
 
 /** 예매 제한의 화면용 사본(docs/data.md §3 sup:rst:{account}). 집행에는 쓰지 않는다. */

@@ -1,5 +1,6 @@
 // SCR-046 승인 업무 종류별 카드(F-06-3 GAT-290·GAT-300, d5 §7.7, settlement §9).
 // 서버 글은 글자 노드로만 그리고, 결제사·계좌·요청자 개인정보는 그리지 않는다.
+import { kstText } from '../model/fraud-summary';
 import { restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalMetaOf, contractRowsOf } from '../model/contract-approval';
 import {
@@ -9,9 +10,11 @@ import {
   kindLabel,
   payeeDigestOf,
   quorumLabel,
+  reclaimAppealStatus,
   statementStatusLabel,
   statusOf,
   type ApprovalView,
+  type ReclaimAppealView,
   type SettlementBrief,
   type SettlementBriefState,
 } from '../model/live';
@@ -64,12 +67,26 @@ export function DiscretionaryWaiverCard({ view }: { view: ApprovalView }) {
   );
 }
 
+function ReclaimAppealSummary({ appeal }: { appeal: ReclaimAppealView }) {
+  return (
+    <section aria-label="받은 분 소명">
+      <h4>받은 분 소명</h4>
+      <p>{reclaimAppealStatus(appeal)}</p>
+      {appeal.noticeSent && appeal.dueAt ? <p>소명 기한 {kstText(appeal.dueAt)}</p> : null}
+      {appeal.submittedAt ? <p>낸 때 {kstText(appeal.submittedAt)}</p> : null}
+      {appeal.body ? <blockquote style={{ whiteSpace: 'pre-wrap' }}>{appeal.body}</blockquote> : null}
+      {appeal.bodyUnavailable ? <p role="alert">소명 글을 지금 읽지 못했습니다. 다시 불러와 읽은 뒤 승인해 주세요</p> : null}
+    </section>
+  );
+}
+
 export function TransferReclaimCard({ view }: { view: ApprovalView }) {
   return (
     <section data-kind="TRANSFER_RECLAIM">
       <h3>양도 회수</h3>
       <p>소명 기한이 지난 뒤 입장 시작 전까지만 승인할 수 있습니다.</p>
       <ApprovalSummary view={view} />
+      {view.reclaimAppeal ? <ReclaimAppealSummary appeal={view.reclaimAppeal} /> : null}
     </section>
   );
 }

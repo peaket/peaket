@@ -1080,6 +1080,14 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "status": {
                       "type": "string",
                       "id": 6
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "seat_label": {
+                      "type": "string",
+                      "id": 8
                     }
                   }
                 },

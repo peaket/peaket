@@ -10,7 +10,7 @@ import {
   appealReviewText,
   appealScheduleText,
   appealStatusText,
-  createRestrictionAppealBody,
+  createAppealBody,
   findRestrictionAppeal,
   mapAppeal,
   mapRestriction,
@@ -73,7 +73,7 @@ test('UI-05 ① 예매 제한 상태를 사유·기한·남은 시간으로 읽�
 });
 
 test('UI-05 ② 제출 본문은 kind RESTRICTION·targetId=restrictionId이고, 성공하면 접수됨·처리 중을 보인다', () => {
-  assert.deepEqual(createRestrictionAppealBody(RID, '  회사 일정이 바뀌어 한꺼번에 취소했습니다.  '), {
+  assert.deepEqual(createAppealBody({ kind: 'RESTRICTION', targetId: RID }, '  회사 일정이 바뀌어 한꺼번에 취소했습니다.  '), {
     kind: 'RESTRICTION',
     targetId: RID,
     body: '회사 일정이 바뀌어 한꺼번에 취소했습니다.',

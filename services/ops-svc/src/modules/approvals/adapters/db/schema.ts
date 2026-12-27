@@ -39,12 +39,21 @@ export const approvalRequest = pgTable(
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
     version: integer('version').notNull().default(1),
+    /** 양도 회수의 예고와 소명(ops 0126, ADR-0623). 다른 종류와 옛 업무는 비어 있다 */
+    reclaimEventId: uuid('reclaim_event_id'),
+    reclaimSeatLabel: text('reclaim_seat_label'),
+    reclaimNoticeState: text('reclaim_notice_state'),
+    reclaimAppealId: uuid('reclaim_appeal_id'),
+    reclaimAppealSubmittedAt: at('reclaim_appeal_submitted_at'),
   },
   (t) => [
     check('approval_request_status_check', sql`${t.status} in ('REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED')`),
     check('approval_request_required_approvals_check', sql`${t.requiredApprovals} between 1 and 3`),
     index('approval_request_status_idx').on(t.status, t.createdAt),
     index('approval_request_target_account_idx').on(t.kind, t.targetAccountId, t.createdAt),
+    check('approval_request_reclaim_notice_state_check', sql`${t.reclaimNoticeState} is null or ${t.reclaimNoticeState} in ('NONE', 'SENDING', 'OPEN', 'CLOSED')`),
+    check('approval_request_reclaim_appeal_check', sql`(${t.reclaimAppealId} is null) = (${t.reclaimAppealSubmittedAt} is null)`),
+    index('approval_request_reclaim_notice_idx').on(t.createdAt).where(sql`${t.reclaimNoticeState} in ('NONE', 'SENDING', 'OPEN')`),
   ],
 );
 

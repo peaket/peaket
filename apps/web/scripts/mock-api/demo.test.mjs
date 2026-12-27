@@ -454,7 +454,7 @@ demoTest('DEMO-API ⑭ 로그인 뒤 화면: 찜·알림 신청·티켓·주문�
   conforms(GetIdentityProfileResponse, await get('/v1/identity/profile'));
   conforms(GetIdentityProvidersResponse, await get('/v1/identity/providers'));
   conforms(GetIdentitySessionsResponse, await get('/v1/identity/sessions'));
-  for (const name of ['transfers', 'compensations', 'appeals', 'fraud-appeal-requests', 'staff-assignments']) assert.deepEqual((await get(`/v1/${name}`)).items, [], name);
+  for (const name of ['transfers', 'compensations', 'appeals', 'fraud-appeal-requests', 'reclaim-appeal-requests', 'staff-assignments']) assert.deepEqual((await get(`/v1/${name}`)).items, [], name);
 
   await fetch(`${base}/__mock/state?fan=guest`);
   const personal = ['/v1/wishes', '/v1/subscriptions', '/v1/tickets', '/v1/orders', '/v1/shop/orders', '/v1/notifications', '/v1/inquiries', '/v1/identity/profile', `/v1/events/${other.eventId}/review-eligibility`];

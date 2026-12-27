@@ -78,6 +78,9 @@ export interface ReclaimBasis {
   readonly entryStartsAtMs?: number;
   readonly entryRecorded: boolean;
   readonly status: string;
+  /** 받은 사람에게 보내는 회수 예고가 쓴다(ADR-0623) */
+  readonly eventId: string;
+  readonly seatLabel?: string;
 }
 
 export type TicketReclaimErrorCode = 'ALREADY_EXISTS' | 'FAILED_PRECONDITION' | 'INVALID_ARGUMENT' | 'NOT_FOUND';

@@ -14,6 +14,7 @@ import { InquiryHold } from './application/inquiry-hold.js';
 import { CS_CASE_DEADLINE_TICK_MS, CsCaseDeadlineTick } from './application/cs-case-deadline-tick.js';
 import { CsCaseDispatch } from './application/cs-case-dispatch.js';
 import { CsCases } from './application/cs-cases.js';
+import { ReclaimAppealCsCases } from './application/reclaim-appeal-cases.js';
 import { InquiryRecordDetail } from './application/inquiry-record-detail.js';
 import { ReceiveCaseRequested } from './application/receive-case-requested.js';
 import { VerificationAppealDecision } from './application/verification-appeal-decision.js';
@@ -52,6 +53,8 @@ export interface CsCaseKit {
   readonly dispatch: CsCaseDispatch;
   /** 시스템이 건을 해결로 닫는다(다른 모듈의 자동 해결, 예: 남용 제한 Done·반려, ADR-0422 결정 4) */
   readonly system: Pick<CsCases, 'resolveAsSystem'>;
+  /** 양도 회수 소명의 건(ADR-0623) */
+  readonly reclaimAppeals: ReclaimAppealCsCases;
   readonly signals?: CsCaseSignals;
   /** 남용 표시의 확인 승인 업무 쪽(다른 모듈의 부품이라 시작 조립이 늦게 꽂는다). 비면 넘기기가 503이다(GAT-310) */
   readonly abuse: { confirmations?: AbuseConfirmations };
@@ -68,7 +71,7 @@ export function csCaseKit(o: CsCaseKitOptions): CsCaseKit {
   const appealPorts = o.appeals ?? {};
   // 반영 실패 경보 시각은 부르는 쪽 시각(앱 시계)으로 적는다
   const dispatch = new CsCaseDispatch({ store: o.store, ports: appealPorts, alerts: new RecordOpsAlert(o.alerts, () => Date.now()) });
-  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, abuse: {}, ...(o.signals ? { signals: o.signals } : {}), ...(o.audit ? { audit: o.audit } : {}) };
+  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, reclaimAppeals: new ReclaimAppealCsCases(receive, o.store, systemCases), abuse: {}, ...(o.signals ? { signals: o.signals } : {}), ...(o.audit ? { audit: o.audit } : {}) };
 }
 
 export interface CasesModuleOptions {

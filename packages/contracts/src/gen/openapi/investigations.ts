@@ -617,6 +617,8 @@ export const CreateOpsFraudCaseActionRequestBody = zod.object({
   "reason": zod.string().min(1).max(createOpsFraudCaseActionRequestBodyReasonMax)
 }).strict().describe('조치 요청(SCR-071 ⑥, POL-038 ⑪). 승인 업무 FRAUD_ACTION을 만들고, 승인·반려·철회는 /v1/ops/approval-requests/{approvalId} 아래 경로로 한다')
 
+export const createOpsFraudCaseActionRequestResponseReclaimAppealOneBodyMax = 2000;
+
 export const createOpsFraudCaseActionRequestResponsePaymentOpsOneAttemptMin = 0;
 export const createOpsFraudCaseActionRequestResponsePaymentOpsOneAttemptMax = 3;
 
@@ -647,6 +649,13 @@ export const createOpsFraudCaseActionRequestResponsePayeeDigestRegExp = new RegE
 
 export const CreateOpsFraudCaseActionRequestResponse = zod.object({
   "approvalId": zod.string().optional(),
+  "reclaimAppeal": zod.union([zod.object({
+  "noticeSent": zod.boolean().describe('받은 사람에게 예고를 보냈다. 거짓이면 아직 승인할 수 없다(409 reclaim-appeal-window)'),
+  "dueAt": zod.iso.datetime({"offset":true}).nullable().describe('소명 기한. 이 시각부터 승인할 수 있다'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable().describe('소명을 낸 때. 내지 않았으면 null'),
+  "body": zod.string().max(createOpsFraudCaseActionRequestResponseReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
+}).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),

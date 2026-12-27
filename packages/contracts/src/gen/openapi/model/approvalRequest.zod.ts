@@ -11,6 +11,8 @@
  */
 import * as zod from 'zod';
 
+export const approvalRequestReclaimAppealOneBodyMax = 2000;
+
 export const approvalRequestPaymentOpsOneAttemptMin = 0;
 export const approvalRequestPaymentOpsOneAttemptMax = 3;
 
@@ -40,6 +42,13 @@ export const approvalRequestPayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
 
 export const ApprovalRequest = zod.object({
   "approvalId": zod.string().optional(),
+  "reclaimAppeal": zod.union([zod.object({
+  "noticeSent": zod.boolean().describe('받은 사람에게 예고를 보냈다. 거짓이면 아직 승인할 수 없다(409 reclaim-appeal-window)'),
+  "dueAt": zod.iso.datetime({"offset":true}).nullable().describe('소명 기한. 이 시각부터 승인할 수 있다'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable().describe('소명을 낸 때. 내지 않았으면 null'),
+  "body": zod.string().max(approvalRequestReclaimAppealOneBodyMax).nullable().describe('소명 글. 상세(GET …/{approvalId})에서 cs_lead·commander에게만 준다. 목록과 다른 역할은 null이다'),
+  "bodyUnavailable": zod.boolean().describe('낸 소명이 있는데 글을 지금 읽지 못했다. 화면은 승인 전에 다시 읽게 한다')
+}).describe('양도 회수 승인 업무에 붙은 받은 사람의 소명(SCR-046 \'받은 분 소명\', ADR-0623)'),zod.null()]).optional().describe('TRANSFER_RECLAIM에만, 읽기 전용. 다른 종류와 예고가 생기기 전에 만든 업무는 null이거나 없다(ADR-0623)'),
   "paymentOps": zod.union([zod.object({
   "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
   "domain": zod.enum(['TICKET', 'GOODS']).optional(),

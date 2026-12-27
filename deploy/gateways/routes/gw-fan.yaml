@@ -332,6 +332,10 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/fraud-appeal-requests
+        # 받은 표의 회수 예고(SCR-042, ADR-0623)
+        - path:
+            type: PathPrefix
+            value: /v1/reclaim-appeal-requests
         - path:
             type: PathPrefix
             value: /v1/inquiries

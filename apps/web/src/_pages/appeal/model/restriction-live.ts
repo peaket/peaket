@@ -1,8 +1,8 @@
 // SCR-042 예매 제한 소명의 실제 API 화면 모델(ADR-0213 결정 3, openapi getMyBookingRestriction·createAppeal·listAppeals·getAppeal).
 // 주소의 id는 제한 ID(restrictionId)이고, 제한 하나에 소명 하나다(ADR-0213 결정 3). 이미 낸 소명이 있으면 다시 쓰지 않고 상태를 보인다.
-// 부정 예매 소명(FRAUD_CASE)은 FraudAppealLive가, 양도 회수(RECLAIM)는 공개 원천이 없어 목업 보드가 맡는다(d5 §5.24).
+// 부정 예매 소명(FRAUD_CASE)은 FraudAppealLive가 맡는다. 양도 회수(RECLAIM)의 id는 회수 예고 ID이고 listReclaimAppealRequests로 찾는다(ADR-0623).
 // 이 파일은 node --test가 타입 지우기로 그대로 읽는다(타입 import만 쓴다). 값은 서버가 주고 여기서는 판정·글 모양만 만든다.
-import type { Appeal, BookingRestrictionStatus } from '@peaket/api-client/model';
+import type { Appeal, BookingRestrictionStatus, ReclaimAppealRequest } from '@peaket/api-client/model';
 import { dateTimeText, kstParts, parseTime } from '../../../shared/lib/kst.ts';
 
 const HOUR = 3_600_000;
@@ -43,6 +43,34 @@ export function mapRestriction(raw: BookingRestrictionStatus, nowMs: number): Bo
     dueText: dueAtMs === null ? '안내 없음' : dateTimeText(dueAtMs),
     remainingHours: dueAtMs === null ? null : Math.max(0, Math.floor((dueAtMs - nowMs) / HOUR)),
   };
+}
+
+/** GET /v1/reclaim-appeal-requests의 한 건(ADR-0623) */
+export interface ReclaimRequestLive {
+  requestId: string;
+  seatLabel: string | null;
+  dueAtMs: number | null;
+  dueText: string;
+  remainingHours: number | null;
+  outcome: 'NOT_RECLAIMED' | 'RECLAIMED' | null;
+}
+
+export function mapReclaimRequest(raw: ReclaimAppealRequest, nowMs: number): ReclaimRequestLive {
+  const dueAtMs = parseTime(raw.dueAt) ?? null;
+  return {
+    requestId: raw.requestId,
+    seatLabel: raw.seatLabel || null,
+    dueAtMs,
+    dueText: dueAtMs === null ? '' : dateTimeText(dueAtMs),
+    remainingHours: dueAtMs === null ? null : Math.max(0, Math.floor((dueAtMs - nowMs) / HOUR)),
+    outcome: raw.status === 'OPEN' ? null : raw.status,
+  };
+}
+
+/** 소명을 내지 않은 회수 예고의 화면: 작성 · 기한 지남 · 결과 */
+export function reclaimScreenMode(r: ReclaimRequestLive, nowMs: number): 'form' | 'overdue' | 'result' {
+  if (r.outcome) return 'result';
+  return r.dueAtMs !== null && nowMs >= r.dueAtMs ? 'overdue' : 'form';
 }
 
 /** '남은 시간 51시간' · 기한이 1시간 안이면 '남은 시간 1시간 미만' · 기한을 모르면 없다 */
@@ -153,9 +181,16 @@ export function resolveRestrictionScreen(
   return { mode: 'empty' };
 }
 
-/** POST /v1/appeals 본문(kind RESTRICTION, targetId = restrictionId) */
-export function createRestrictionAppealBody(targetId: string, text: string): { kind: 'RESTRICTION'; targetId: string; body: string } {
-  return { kind: 'RESTRICTION', targetId, body: text.trim() };
+/** 이 화면이 내는 소명. targetId는 예매 제한 ID이거나 회수 예고 ID다 */
+export interface AppealTarget {
+  kind: 'RESTRICTION' | 'RECLAIM';
+  targetId: string;
+  dueAtMs: number | null;
+}
+
+/** POST /v1/appeals 본문 */
+export function createAppealBody(target: Pick<AppealTarget, 'kind' | 'targetId'>, text: string): { kind: AppealTarget['kind']; targetId: string; body: string } {
+  return { kind: target.kind, targetId: target.targetId, body: text.trim() };
 }
 
 const REVIEW = '기한 안에 소명하면 담당자가 검토합니다';
@@ -164,6 +199,8 @@ const REVIEW = '기한 안에 소명하면 담당자가 검토합니다';
 export function restrictionScheduleText(): string {
   return `${REVIEW}. 결과는 3영업일 안에 알려 드립니다`;
 }
+
+export const RECLAIM_SCHEDULE_TEXT = `${REVIEW}. 소명이 합리적이면 회수하지 않습니다`;
 
 /** 제출 뒤 처리 일정. 예매 제한은 결과 3영업일 [가정], 양도 회수는 그 승인 업무의 기한(입장 시작 전)이다(d5 §5.24) */
 export function appealScheduleText(a: AppealLiveView): string {
@@ -204,7 +241,7 @@ export interface AppealResultBadge {
 }
 
 /** 결과 배지(d5 §5.24 <제한 해제>·<제한 유지>·<회수하지 않음>·<회수됨>) */
-export function appealResultBadge(a: AppealLiveView): AppealResultBadge | null {
+export function appealResultBadge(a: Pick<AppealLiveView, 'status' | 'result'>): AppealResultBadge | null {
   if (a.status !== 'DECIDED') return null;
   switch (a.result) {
     case 'LIFTED':
@@ -225,7 +262,7 @@ export function appealResultBadge(a: AppealLiveView): AppealResultBadge | null {
 }
 
 /** 결과 카드의 설명. 검토 사유(resultNote)는 따로 보인다 */
-export function appealResultText(a: AppealLiveView): string | null {
+export function appealResultText(a: Pick<AppealLiveView, 'status' | 'result'>): string | null {
   if (a.status !== 'DECIDED') return null;
   switch (a.result) {
     case 'LIFTED':
@@ -233,7 +270,7 @@ export function appealResultText(a: AppealLiveView): string | null {
     case 'KEPT':
       return '담당자가 검토한 결과 예매 제한을 그대로 둡니다';
     case 'NOT_RECLAIMED':
-      return '소명을 받아들여 표를 회수하지 않습니다';
+      return '표를 회수하지 않습니다. 그대로 쓰실 수 있습니다';
     case 'RECLAIMED':
       return '계정 보호 절차로 결제한 분에게 표가 돌아갔습니다';
     case 'ACCEPTED':

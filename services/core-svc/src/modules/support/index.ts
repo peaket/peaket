@@ -32,7 +32,7 @@ export {
 } from './domain/inquiry.js';
 export type { InquiryCaseKind, InquiryCaseRequest, InquiryCategory, InquiryListPage, InquiryListQuery, InquiryMessageAuthor, InquiryMessageKind, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, InquiryStatus, NewInquiry } from './domain/inquiry.js';
 export { InquiryClosedError, InquiryRequestConflictError } from './domain/ports.js';
-export type { AgentReplyInput, AgentReplyResult, AppealTargetResult, AppealTargets, BookingRestrictionViews, CaseRequestInput, CaseRequests, CloseInquiryInput, FraudAppealViews, FraudCaseAppealResult, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, SupportAppealStore } from './domain/ports.js';
+export type { AgentReplyInput, AgentReplyResult, AppealTargetResult, AppealTargets, BookingRestrictionViews, CaseRequestInput, CaseRequests, CloseInquiryInput, FraudAppealViews, FraudCaseAppealResult, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, ReclaimAppealViews, ReclaimNoticePort, SupportAppealStore } from './domain/ports.js';
 export { CompositeInquiryOrders } from './application/composite-inquiry-orders.js';
 export { DrizzleMerchInquiryOrders } from './adapters/db/drizzle-merch-inquiry-orders.js';
 export { UnavailableMerchInquiryOrders } from './adapters/unavailable-ports.js';
@@ -50,6 +50,11 @@ export {
 export { INQUIRY_RETENTION_TASK, inquiryRetentionTask } from './application/inquiry-retention.js';
 export { DrizzleInquiryRetentionStore, type RecordInquiryErasure } from './adapters/db/drizzle-inquiry-retention-store.js';
 export { SupportCases, SupportCaseInvalidRequest, SupportCaseNotFound, type InquiryReplyKind, type SupportCaseInquiry, type SupportCaseReplyResult } from './application/support-cases.js';
+export { SupportReclaims, type SupportReclaimsDeps } from './application/reclaim-appeals.js';
+export { reclaimAppealId, reclaimAppealRequestResponse, type ReclaimAppealViewRecord, type ReclaimOutcome } from './domain/reclaim-appeal.js';
+export { MemoryReclaimAppealViews } from './adapters/memory-reclaim-appeal-views.js';
+export { RedisReclaimAppealViews } from './adapters/redis-reclaim-appeal-views.js';
+export { reclaimAppealService, type ReclaimAppealGrpcOptions } from './inbound/reclaim-appeals.grpc.js';
 export { SupportInquiries } from './application/support-inquiries.js';
 export { MemorySupportAppealStore } from './adapters/memory-support-appeal-store.js';
 export { MemoryInquiryStore } from './adapters/memory-inquiry-store.js';

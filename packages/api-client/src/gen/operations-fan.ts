@@ -126,6 +126,7 @@ export const FAN_OPERATIONS = {
   listInquiries: {operationId: "listInquiries",method: "GET",path: "/v1/inquiries",host: "api",kind: "read",cookie: true,query: ["limit","page","status"]},
   listNotifications: {operationId: "listNotifications",method: "GET",path: "/v1/notifications",host: "api",kind: "read",cookie: true,query: ["category","cursor","limit","unreadOnly"]},
   listOrders: {operationId: "listOrders",method: "GET",path: "/v1/orders",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
+  listReclaimAppealRequests: {operationId: "listReclaimAppealRequests",method: "GET",path: "/v1/reclaim-appeal-requests",host: "api",kind: "read",cookie: true},
   listReviews: {operationId: "listReviews",method: "GET",path: "/v1/reviews",host: "api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listSearchResults: {operationId: "listSearchResults",method: "GET",path: "/v1/search",host: "api",kind: "read",cookie: false,query: ["artistId","dateFrom","dateTo","genre","includePast","limit","noConvert","page","placeId","q","sort","status"]},
   listShopOrders: {operationId: "listShopOrders",method: "GET",path: "/v1/shop/orders",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},

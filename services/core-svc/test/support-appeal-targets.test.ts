@@ -66,12 +66,13 @@ describe('R-T32 ⑥ 제한 ID 소명 접수 어댑터', () => {
     expect(await new HttpAppealTargets(clientOf(200, { result: 'SOMETHING_NEW' }) as never).submit(target())).toEqual({ result: 'SUBMITTED' });
   });
 
-  test('RECLAIM·FRAUD_CASE는 제한 ID 경로로 보내지 않는다(사건 ID 경로·승인 업무가 맡는다)', async () => {
+  test('RECLAIM은 승인 업무 경로로 보내고, FRAUD_CASE는 보내지 않는다(사건 ID 경로가 맡는다, ADR-0623)', async () => {
     const sent: Sent[] = [];
     const targets = new HttpAppealTargets(clientOf(200, { result: 'SUBMITTED' }, sent) as never);
-    expect(await targets.submit(target({ kind: 'RECLAIM' }))).toEqual({ result: 'UNAVAILABLE' });
     expect(await targets.submit(target({ kind: 'FRAUD_CASE' }))).toEqual({ result: 'UNAVAILABLE' });
     expect(sent).toHaveLength(0);
+    expect(await targets.submit(target({ kind: 'RECLAIM' }))).toEqual({ result: 'SUBMITTED' });
+    expect(sent[0]).toMatchObject({ path: '/internal/v1/approval-requests/{approvalId}/appeals', params: { approvalId: target().targetId } });
   });
 
   test('닫힌 대역은 503이 아니라 UNAVAILABLE로 답해 소명 저장을 유지한다', async () => {

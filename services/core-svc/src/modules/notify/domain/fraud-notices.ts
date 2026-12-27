@@ -260,6 +260,17 @@ export function fraudEmailBodyOf(kind: FanNoticeKind, vars: Vars, origin: string
           num('excludedCount') > 0 ? `받으신 표 ${num('excludedCount')}장은 취소하지 않습니다. 그대로 입장할 수 있습니다.` : '',
           '궁금한 점은 고객 문의로 물어보실 수 있습니다.',
         ];
+      case 'TRANSFER_RECLAIM_NOTICE':
+        return [
+          '양도로 받으신 표가 다른 사람의 계정에서 허락 없이 넘어왔다는 신고를 확인하고 있습니다. 아직 정해진 것은 없습니다.',
+          show,
+          `알려 주실 기한: ${at('dueAt')}까지`,
+          '표를 정당하게 받으셨다면 언제, 누구에게서, 어떻게 받았는지 알려 주세요. 신고가 사실로 확인되면 표는 결제한 분에게 돌아갑니다.',
+        ];
+      case 'TRANSFER_RECLAIM_RESULT':
+        return vars.result === 'RECLAIMED'
+          ? ['계정 보호 절차로 표가 결제한 분에게 돌아갔습니다. 이 표로는 입장할 수 없습니다.', show, '궁금한 점은 고객 문의로 물어보실 수 있습니다.']
+          : ['받으신 표를 회수하지 않습니다. 그대로 쓰실 수 있습니다.', show];
       default:
         return null;
     }

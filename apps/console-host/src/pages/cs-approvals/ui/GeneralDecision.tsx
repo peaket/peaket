@@ -1,7 +1,7 @@
 // SCR-046 전용 판단 판이 없는 종류(시스템 잘못 환불·재량 면제·양도 회수·미성년자 계약 취소·지급 묶음 등)의 카드와 승인·반려·철회(transfer-refund §7.2).
 import { useState } from 'react';
 import { generalFailureOf } from '../model/decision-failure';
-import { canAct, type Actor, type ApprovalView } from '../model/live';
+import { canAct, reclaimApprovalBlocked, type Actor, type ApprovalView } from '../model/live';
 import type { ApprovalDesk } from '../model/use-approval-desk';
 import { ApprovalReauth } from './ApprovalReauth';
 import { ApprovalCard } from './cards';
@@ -17,7 +17,8 @@ const REASON_MAX = 2000;
 export function GeneralDecision({ view, actor, desk }: GeneralDecisionProps) {
   const [reason, setReason] = useState('');
   const { busy } = desk;
-  const permissions = actor ? canAct(view, actor) : { approve: false, reject: false, withdraw: false };
+  const allowed = actor ? canAct(view, actor) : { approve: false, reject: false, withdraw: false };
+  const permissions = { ...allowed, approve: allowed.approve && !reclaimApprovalBlocked(view) };
 
   const approve = (reauthToken?: string) => {
     if (!permissions.approve) return;

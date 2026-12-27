@@ -15,4 +15,6 @@ export type { ContractApprovalStore, CoreContractClient, PaymentOpsApprovalStore
 export { ApprovalLifecycle, type ApprovalLifecycleDeps } from './application/approval-lifecycle.js';
 export { HttpApprovalLifecyclePorts, TicketReclaimClient, LogApprovalNotifier } from './adapters/service-ports.js';
 export { HttpPartnerNoticeNotifier, PARTNER_NOTICE_TIMEOUT_MS } from './adapters/partner-notice-http.js';
+export { GrpcReclaimNotices } from './adapters/grpc-reclaim-notices.js';
+export type { ReclaimAppealCases, ReclaimNoticeSender } from './domain/lifecycle-ports.js';
 export { OpsAlertEscalations } from './adapters/ops-alert-escalations.js';

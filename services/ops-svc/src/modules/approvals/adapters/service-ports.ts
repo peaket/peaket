@@ -30,8 +30,8 @@ export class TicketReclaimClient {
     this.#client = createGrpcClient(ticketPackageLocal(), { host: address.slice(0, at), port, dependency: 'ticket-svc', caller: 'ops-svc', ...(internalToken ? { internalToken } : {}), profile: 'service', timeoutCapMs: 10_000 }) as unknown as { GetReclaimBasis: Unary; ReclaimTransfer: Unary; VoidTickets: Unary };
   }
 
-  async getBasis(ticketId: string): Promise<{ ticketId: string; payerAccountId: string; holderAccountId: string; entryStartsAtMs?: number; entryRecorded: boolean; status: string } | undefined> {
-    const r = await this.#call(this.#client.GetReclaimBasis, { ticket_id: ticketId });
+  async getBasis(ticketId: string): Promise<{ ticketId: string; payerAccountId: string; holderAccountId: string; entryStartsAtMs?: number; entryRecorded: boolean; status: string; eventId?: string; seatLabel?: string } | undefined> {
+    const r = await this.#call('GetReclaimBasis', { ticket_id: ticketId });
     return {
       ticketId: String(r.ticket_id ?? ticketId),
       payerAccountId: String(r.payer_account_id ?? ''),
@@ -39,11 +39,13 @@ export class TicketReclaimClient {
       ...(atOf(r.entry_starts_at) !== undefined ? { entryStartsAtMs: atOf(r.entry_starts_at)! } : {}),
       entryRecorded: r.entry_recorded === true,
       status: String(r.status ?? ''),
+      ...(typeof r.event_id === 'string' && r.event_id ? { eventId: r.event_id } : {}),
+      ...(typeof r.seat_label === 'string' && r.seat_label ? { seatLabel: r.seat_label } : {}),
     };
   }
 
   async voidOrder(orderId: string, reason: string, o: { issueGeneration?: number; eventId?: string; ticketIds?: readonly string[] } = {}): Promise<{ voided: number; alreadyEntered: number }> {
-    const r = await this.#call(this.#client.VoidTickets, {
+    const r = await this.#call('VoidTickets', {
       order_id: orderId,
       event_id: o.eventId ?? '',
       issue_generation: o.issueGeneration ?? 0,
@@ -54,7 +56,7 @@ export class TicketReclaimClient {
   }
 
   async reclaim(i: { approvalId: string; ticketId: string; expectedPayerAccountId: string | null; expectedHolderAccountId: string | null; deadlineMs: number }) {
-    const r = await this.#call(this.#client.ReclaimTransfer, {
+    const r = await this.#call('ReclaimTransfer', {
       approval_id: i.approvalId,
       ticket_id: i.ticketId,
       expected_payer_account_id: i.expectedPayerAccountId ?? '',
@@ -64,9 +66,9 @@ export class TicketReclaimClient {
     return { result: String(r.result ?? 'SKIPPED_HOLDER_CHANGED'), ticketId: i.ticketId, ...(typeof r.previous_holder_account_id === 'string' && r.previous_holder_account_id ? { previousHolderAccountId: r.previous_holder_account_id } : {}) };
   }
 
-  #call(fn: Unary, req: object): Promise<Record<string, unknown>> {
+  #call(method: 'GetReclaimBasis' | 'ReclaimTransfer' | 'VoidTickets', req: object): Promise<Record<string, unknown>> {
     // 토큰·호출자 머리는 createGrpcClient의 인터셉터가 붙인다(내부 gRPC 머리 이름과 토큰을 섞지 않는다)
-    return new Promise((resolve, reject) => fn(req, new grpc.Metadata(), { deadline: Date.now() + 10_000 }, (e, v) => (e ? reject(e) : resolve(v ?? {}))));
+    return new Promise((resolve, reject) => this.#client[method](req, new grpc.Metadata(), { deadline: Date.now() + 10_000 }, (e, v) => (e ? reject(e) : resolve(v ?? {}))));
   }
 }
 
@@ -94,7 +96,7 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
     if (kind === 'TRANSFER_RECLAIM') {
       const b = await this.ticket?.getBasis(targetRef);
       if (!b) return undefined;
-      return { targetAccountId: b.payerAccountId, expectedHolderAccountId: b.holderAccountId, ...(b.entryStartsAtMs !== undefined ? { entryStartsAtMs: b.entryStartsAtMs } : {}), ...(b.entryRecorded ? { entryRecorded: true } : {}) };
+      return { targetAccountId: b.payerAccountId, expectedHolderAccountId: b.holderAccountId, ...(b.entryStartsAtMs !== undefined ? { entryStartsAtMs: b.entryStartsAtMs } : {}), ...(b.entryRecorded ? { entryRecorded: true } : {}), ...(b.eventId ? { eventId: b.eventId } : {}), ...(b.seatLabel ? { seatLabel: b.seatLabel } : {}) };
     }
     const body = await this.#get(`/internal/v1/orders/${targetRef}/approval-basis`);
     if (!body) return undefined;

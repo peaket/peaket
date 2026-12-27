@@ -80,8 +80,8 @@ export function validateAppealBody(input: string): { body: string } | { status: 
   return { body };
 }
 
-export function newAppeal(o: { accountId: string; kind: AppealKind; targetId: string; body: string; nowMs: number }): AppealRecord {
-  return { id: randomUUID(), accountId: o.accountId, kind: o.kind, targetId: o.targetId, body: o.body, status: 'SUBMITTED', result: null, caseId: null, submittedAtMs: o.nowMs, decidedAtMs: null };
+export function newAppeal(o: { accountId: string; kind: AppealKind; targetId: string; body: string; nowMs: number; id?: string }): AppealRecord {
+  return { id: o.id ?? randomUUID(), accountId: o.accountId, kind: o.kind, targetId: o.targetId, body: o.body, status: 'SUBMITTED', result: null, caseId: null, submittedAtMs: o.nowMs, decidedAtMs: null };
 }
 
 export function appealResponse(a: AppealRecord): Record<string, unknown> {

@@ -444,7 +444,7 @@ export class DrizzleTicketStore implements TicketStore {
     const row = rows[0];
     if (!row) return undefined;
     const freezeAt = ownershipFreezeAtMs(await eventTimes(this.o.database.db, row.eventId, row.eventStartsAt));
-    return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status) };
+    return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status), eventId: row.eventId, ...(row.seatLabel ? { seatLabel: row.seatLabel } : {}) };
   }
 
   /**

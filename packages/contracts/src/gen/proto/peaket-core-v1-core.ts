@@ -1798,6 +1798,80 @@ export const coreV1Core: Record<string, unknown> = {
                       "id": 3
                     }
                   }
+                },
+                "ReclaimAppealService": {
+                  "methods": {
+                    "SetReclaimAppealView": {
+                      "requestType": "SetReclaimAppealViewRequest",
+                      "responseType": "SetReclaimAppealViewResponse"
+                    },
+                    "GetReclaimAppeal": {
+                      "requestType": "GetReclaimAppealRequest",
+                      "responseType": "GetReclaimAppealResponse"
+                    }
+                  }
+                },
+                "ReclaimAppealOutcome": {
+                  "values": {
+                    "RECLAIM_APPEAL_OUTCOME_UNSPECIFIED": 0,
+                    "RECLAIM_APPEAL_OUTCOME_NOT_RECLAIMED": 1,
+                    "RECLAIM_APPEAL_OUTCOME_RECLAIMED": 2
+                  }
+                },
+                "SetReclaimAppealViewRequest": {
+                  "fields": {
+                    "approval_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "seat_label": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "due_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 6
+                    },
+                    "outcome": {
+                      "type": "ReclaimAppealOutcome",
+                      "id": 7
+                    }
+                  }
+                },
+                "SetReclaimAppealViewResponse": {
+                  "fields": {}
+                },
+                "GetReclaimAppealRequest": {
+                  "fields": {
+                    "approval_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetReclaimAppealResponse": {
+                  "fields": {
+                    "body": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "submitted_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 2
+                    }
+                  }
                 }
               }
             }

@@ -377,6 +377,8 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
             ...(b.entryStartsAtMs !== undefined ? { entry_starts_at: timestampOf(b.entryStartsAtMs) } : {}),
             entry_recorded: b.entryRecorded,
             status: b.status,
+            event_id: b.eventId,
+            seat_label: b.seatLabel ?? '',
           });
         })
         .catch((err: unknown) => fail('GetReclaimBasis', err, undefined, cb, onError));

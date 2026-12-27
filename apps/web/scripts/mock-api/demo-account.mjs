@@ -264,7 +264,7 @@ function createProfile({ model, now, state }) {
 }
 
 /** 자료가 없는 것이 자연스러운 목록(빈 목록 200) */
-const EMPTY_LISTS = ['transfers', 'compensations', 'appeals', 'fraud-appeal-requests', 'staff-assignments'].map((name) => ['GET', new RegExp(`^/v1/${name}$`), ({ send }) => send(200, { items: [], nextCursor: null }), 'fan']);
+const EMPTY_LISTS = ['transfers', 'compensations', 'appeals', 'fraud-appeal-requests', 'reclaim-appeal-requests', 'staff-assignments'].map((name) => ['GET', new RegExp(`^/v1/${name}$`), ({ send }) => send(200, { items: [], nextCursor: null }), 'fan']);
 
 /**
  * @param {{ model: ReturnType<typeof import('./demo-model.mjs').createDemoModel>, now: () => number, state: Record<string, any>, seller: object, purchased: () => { orderId: string, eventId: string, at: number, seats: { label: string, tierId: string, price: number }[] }[] }} o
