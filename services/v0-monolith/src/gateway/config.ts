@@ -75,13 +75,14 @@ function port(env: Env, name: string, fallback: number): number {
   return integer(env, name, fallback, 0, 65_535);
 }
 
-/** 환경 값을 읽는다. 없거나 틀린 값이면 GatewayConfigError(값 자체는 문구에 싣지 않는다: 키·주소가 로그에 남지 않게) */
-export function loadGatewayConfig(env: Env): GatewayConfig {
+function readGatewayEnv(env: Env): GatewayConfig['env'] {
   const peaketEnv = env.PEAKET_ENV;
-  const gatewayEnv = (GATEWAY_ENVS as readonly string[]).includes(peaketEnv ?? '')
+  return (GATEWAY_ENVS as readonly string[]).includes(peaketEnv ?? '')
     ? (peaketEnv as GatewayConfig['env'])
     : fail(`PEAKET_ENV가 ${GATEWAY_ENVS.join('·')}일 때만 시작한다(v0는 로컬 kind에서만 돈다)`);
+}
 
+function readUpstream(env: Env): URL {
   let upstream: URL;
   try {
     upstream = new URL(required(env, 'PEAKET_V0_UPSTREAM'));
@@ -92,46 +93,69 @@ export function loadGatewayConfig(env: Env): GatewayConfig {
   if (upstream.protocol !== 'http:' || upstream.hostname === '' || upstream.username !== '' || upstream.password !== '') {
     fail('PEAKET_V0_UPSTREAM은 사용자 정보 없는 http:// 주소여야 한다(클러스터 안 앱)');
   }
+  return upstream;
+}
 
+function readTls(env: Env): Pick<GatewayConfig, 'tlsCert' | 'tlsKey'> {
   const tlsCert = required(env, 'PEAKET_V0_TLS_CERT');
   const tlsKey = required(env, 'PEAKET_V0_TLS_KEY');
   if (!tlsCert.includes('-----BEGIN CERTIFICATE-----')) fail('PEAKET_V0_TLS_CERT가 PEM 인증서가 아니다');
   if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(tlsKey)) fail('PEAKET_V0_TLS_KEY가 PEM 개인키가 아니다');
+  return { tlsCert, tlsKey };
+}
 
-  let jwks: FanJwks;
+function readJwks(env: Env): FanJwks {
   try {
-    jwks = parseFanJwks(required(env, 'PEAKET_V0_GATEWAY_JWKS'));
+    return parseFanJwks(required(env, 'PEAKET_V0_GATEWAY_JWKS'));
   } catch (err) {
     if (err instanceof GatewayConfigError) throw err;
     return fail(`PEAKET_V0_GATEWAY_JWKS가 틀렸다(${err instanceof Error ? err.message : '알 수 없음'})`);
   }
+}
 
-  const issuer = required(env, 'PEAKET_V0_TOKEN_ISSUER');
+/** 출처는 스킴·호스트·포트뿐이다(경로·끝 빗금이 붙으면 브라우저의 Origin과 같아질 수 없다) */
+function isOrigin(value: string): boolean {
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+}
+
+function readAllowedOrigins(env: Env): string[] {
   const allowedOrigins = required(env, 'PEAKET_V0_ALLOWED_ORIGINS')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
   if (allowedOrigins.length === 0) fail('PEAKET_V0_ALLOWED_ORIGINS에 허용 출처가 없다');
-  for (const origin of allowedOrigins) {
-    let u: URL | undefined;
-    try {
-      u = new URL(origin);
-    } catch {
-      u = undefined;
-    }
-    // 출처는 스킴·호스트·포트뿐이다(경로·끝 빗금이 붙으면 브라우저의 Origin과 같아질 수 없다)
-    if (!u || u.origin !== origin) fail('PEAKET_V0_ALLOWED_ORIGINS의 값이 출처(스킴://호스트[:포트])가 아니다');
-  }
+  if (!allowedOrigins.every(isOrigin)) fail('PEAKET_V0_ALLOWED_ORIGINS의 값이 출처(스킴://호스트[:포트])가 아니다');
+  return allowedOrigins;
+}
 
-  const rateRaw = env.PEAKET_V0_RATE_PER_SECOND;
-  let ratePerSecond: number = GATEWAY_DEFAULTS.ratePerSecond;
-  if (rateRaw !== undefined) {
-    ratePerSecond = /^\d+(\.\d+)?$/.test(rateRaw) ? Number(rateRaw) : NaN;
-    if (!(Number.isFinite(ratePerSecond) && ratePerSecond > 0)) fail('PEAKET_V0_RATE_PER_SECOND는 양수여야 한다');
-  }
+function readRatePerSecond(env: Env): number {
+  const raw = env.PEAKET_V0_RATE_PER_SECOND;
+  if (raw === undefined) return GATEWAY_DEFAULTS.ratePerSecond;
+  const rate = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+  return Number.isFinite(rate) && rate > 0 ? rate : fail('PEAKET_V0_RATE_PER_SECOND는 양수여야 한다');
+}
+
+function readUpstreamTimeoutMs(env: Env): number {
   const upstreamTimeoutMs = integer(env, 'PEAKET_V0_UPSTREAM_TIMEOUT_MS', GATEWAY_DEFAULTS.upstreamTimeoutMs, 1, 600_000);
   // 요청 마감(기본 15초)보다 길어야 동기 결제 체인이 입구에서 먼저 끊기지 않는다(docs/features/payment.md §13)
   if (upstreamTimeoutMs <= DEFAULT_MAX_DEADLINE_MS) fail(`PEAKET_V0_UPSTREAM_TIMEOUT_MS는 요청 마감 ${DEFAULT_MAX_DEADLINE_MS}ms보다 길어야 한다`);
+  return upstreamTimeoutMs;
+}
+
+/** 환경 값을 읽는다. 없거나 틀린 값이면 GatewayConfigError(값 자체는 문구에 싣지 않는다: 키·주소가 로그에 남지 않게) */
+export function loadGatewayConfig(env: Env): GatewayConfig {
+  const gatewayEnv = readGatewayEnv(env);
+  const upstream = readUpstream(env);
+  const { tlsCert, tlsKey } = readTls(env);
+  const jwks = readJwks(env);
+  const issuer = required(env, 'PEAKET_V0_TOKEN_ISSUER');
+  const allowedOrigins = readAllowedOrigins(env);
+  const ratePerSecond = readRatePerSecond(env);
+  const upstreamTimeoutMs = readUpstreamTimeoutMs(env);
 
   return {
     env: gatewayEnv,

@@ -61,6 +61,118 @@ function rawHead(status: number, headers: OutgoingHttpHeaders): string {
   return `${lines.join('\r\n')}\r\n\r\n`;
 }
 
+/** 입구가 직접 내는 오류를 응답한다. 머리를 이미 보냈다면 더 쓸 수 없으니 연결만 끊는다 */
+function sendProblem(res: ServerResponse, problem: GatewayProblem): void {
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  res.writeHead(problem.status, problem.headers);
+  res.end(problem.body);
+}
+
+function writeRaw(socket: Duplex, problem: GatewayProblem): void {
+  socket.end(rawHead(problem.status, { ...problem.headers, connection: 'close' }) + problem.body);
+}
+
+/** 앱이 준 상태를 손님에게 그대로 넘겨도 되는가. 최종 응답이 아닌 상태(1xx)와 HTTP 밖의 상태는 넘기지 않는다 */
+const isFinalStatus = (status: number): boolean => status >= 200 && status <= 599;
+
+/** 업그레이드 요청에 본문이 실렸는가 */
+function carriesBody(req: IncomingMessage): boolean {
+  const contentLength = req.headers['content-length'];
+  return req.headers['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength.trim() !== '0');
+}
+
+/** 앱이 업그레이드를 거절한 응답을 상한까지 모아 보안 머리와 함께 넘기고 끊는다 */
+function relayRefusal(socket: Duplex, upRes: IncomingMessage, status: number): void {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  upRes.on('data', (c: Buffer) => {
+    size += c.length;
+    if (size <= MAX_REFUSAL_BODY_BYTES) chunks.push(c);
+  });
+  upRes.on('end', () => {
+    const body = Buffer.concat(chunks);
+    const headers: OutgoingHttpHeaders = { ...downstreamResponseHeaders(upRes.headers), 'content-length': String(body.length), connection: 'close' };
+    socket.end(Buffer.concat([Buffer.from(rawHead(status, headers)), body]));
+  });
+  upRes.on('error', () => socket.destroy());
+}
+
+/** 앱의 101 응답을 손님에게 쓰고 두 소켓을 잇는다. 머리와 함께 먼저 온 바이트(head·upHead)를 잃지 않게 앞에 쓴다 */
+function openTunnel(client: { socket: Duplex; head: Buffer }, up: { response: IncomingMessage; socket: Duplex; head: Buffer }): void {
+  const headers: OutgoingHttpHeaders = { ...downstreamResponseHeaders(up.response.headers), connection: 'Upgrade' };
+  if (up.response.headers.upgrade !== undefined) headers.upgrade = up.response.headers.upgrade;
+  // 101 응답에는 본문이 없으므로 no-store를 붙이지 않는다
+  if (up.response.headers['cache-control'] === undefined) delete headers['cache-control'];
+  client.socket.write(rawHead(up.response.statusCode ?? 101, headers));
+  if (up.head.length > 0) client.socket.write(up.head);
+  if (client.head.length > 0) up.socket.write(client.head);
+  up.socket.on('error', () => client.socket.destroy());
+  up.socket.on('close', () => client.socket.destroy());
+  client.socket.on('close', () => up.socket.destroy());
+  up.socket.pipe(client.socket);
+  client.socket.pipe(up.socket);
+}
+
+/** 누적 수를 Prometheus 글 형식으로 쓴다 */
+function renderMetrics(counters: V0GatewayCounters): string {
+  const lines = [
+    '# HELP v0_gateway_requests_total v0 입구 요청 결과(앱에 넘김·레이트 리밋·출처 거절·앱 오류·앱 시간 초과)',
+    '# TYPE v0_gateway_requests_total counter',
+    ...GATEWAY_OUTCOMES.map((o) => `v0_gateway_requests_total{outcome="${o}"} ${counters.requests[o]}`),
+    '# HELP v0_gateway_token_rejections_total v0 입구가 거절한 액세스 토큰 수(까닭별)',
+    '# TYPE v0_gateway_token_rejections_total counter',
+    ...TOKEN_REJECTIONS.map((r) => `v0_gateway_token_rejections_total{reason="${r}"} ${counters.tokenRejections[r]}`),
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+/** 관리 포트의 서버. /metrics·/ready·/livez만 답한다 */
+function createManagementServer(metricsText: () => string): http.Server {
+  return http.createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    if (req.method === 'GET' && path === '/metrics') {
+      res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });
+      res.end(metricsText());
+      return;
+    }
+    // 준비·생존: 입구는 시작 작업이 없다. 떠서 관리 포트가 열렸으면 준비다(공유 의존성을 보지 않는다)
+    if (req.method === 'GET' && path === '/ready') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end('{"status":"ready"}');
+      return;
+    }
+    if (req.method === 'GET' && path === '/livez') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end('{"status":"live"}');
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('not found');
+  });
+}
+
+const listenOn = (srv: http.Server | https.Server, port: number, host: string) =>
+  new Promise<number>((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(port, host, () => {
+      srv.off('error', reject);
+      resolve((srv.address() as AddressInfo).port);
+    });
+  });
+
+/** 듣기를 멈추고, 열린 연결이 다 닫히면 끝난다. 듣고 있지 않으면 바로 끝난다 */
+const stopListening = (srv: http.Server | https.Server) =>
+  new Promise<void>((resolve) => {
+    if (!srv.listening) {
+      resolve();
+      return;
+    }
+    srv.close(() => resolve());
+  });
+
 /**
  * 입구 서버를 만든다. 일반 요청과 WebSocket 업그레이드를 같은 순서의 판정으로 넘기고, HTTPS·관리 포트는 listen이 연다.
  * 닫기는 처리 중인 요청을 유예까지 기다린 뒤 소켓을 정리한다.
@@ -90,6 +202,16 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
     s.once('close', () => sockets.delete(s));
   };
 
+  /** 처리 중인 요청이 모두 끝나거나 graceMs가 지날 때까지 기다린다 */
+  const waitForDrain = (graceMs: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, graceMs);
+      drainWaiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+
   type Admission = { ok: true; identity: FanIdentity | undefined; ip: string } | { ok: false; problem: GatewayProblem };
 
   /** 레이트 리밋 → 출처 → 토큰 순서로 본다. 거절한 요청은 서명 검증(비싼 일)을 하지 않는다 */
@@ -115,17 +237,8 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
     return { ok: true, identity, ip };
   }
 
-  /** 입구가 직접 내는 오류를 응답한다. 머리를 이미 보냈다면 더 쓸 수 없으니 연결만 끊는다 */
-  function sendProblem(res: ServerResponse, problem: GatewayProblem): void {
-    if (res.headersSent) {
-      res.destroy();
-      return;
-    }
-    res.writeHead(problem.status, problem.headers);
-    res.end(problem.body);
-  }
-
-  function onRequest(req: IncomingMessage, res: ServerResponse): void {
+  /** 이 요청이 끝날 때까지 처리 중인 수와 그 연결의 답하지 않은 수에 넣는다 */
+  function countUntilClosed(req: IncomingMessage, res: ServerResponse): void {
     inFlight += 1;
     const clientSocket = req.socket;
     pendingOnSocket.set(clientSocket, (pendingOnSocket.get(clientSocket) ?? 0) + 1);
@@ -134,6 +247,10 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
       pendingOnSocket.set(clientSocket, Math.max(0, (pendingOnSocket.get(clientSocket) ?? 1) - 1));
       if (inFlight === 0) for (const done of drainWaiters.splice(0)) done();
     });
+  }
+
+  function onRequest(req: IncomingMessage, res: ServerResponse): void {
+    countUntilClosed(req, res);
     const a = admit(req);
     if (!a.ok) {
       // 받지 않은 요청의 본문은 읽어 버린다(앱으로 넘기지 않는다)
@@ -167,7 +284,7 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
       clearTimeout(timer);
       // 앱이 최종 응답이 아닌 상태(1xx)나 HTTP 밖의 상태를 주면 넘기지 않는다(writeHead가 던져 입구가 죽었다, 2026-11-03 코드 리뷰 2차)
       const status = upRes.statusCode ?? 0;
-      if (status < 200 || status > 599) {
+      if (!isFinalStatus(status)) {
         counters.requests.upstream_error += 1;
         upRes.resume();
         up.destroy();
@@ -207,10 +324,6 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
     req.pipe(up);
   }
 
-  function writeRaw(socket: Duplex, problem: GatewayProblem): void {
-    socket.end(rawHead(problem.status, { ...problem.headers, connection: 'close' }) + problem.body);
-  }
-
   function onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
     socket.on('error', () => socket.destroy());
     // 같은 연결에 아직 답하지 않은 요청이 있는데 업그레이드가 이어 오면 응답 차례가 깨진다. 받지 않고 연결을 끊는다(2026-11-03 코드 리뷰 2차)
@@ -224,8 +337,7 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
       return;
     }
     // 업그레이드 요청은 본문이 없어야 한다. 실린 본문은 101 뒤 터널로 새어 앱 쪽과 어긋나므로 400으로 받지 않는다(2026-11-03 코드 리뷰 2차)
-    const contentLength = req.headers['content-length'];
-    if (req.headers['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength.trim() !== '0')) {
+    if (carriesBody(req)) {
       writeRaw(socket, gatewayProblem(400, traceId()));
       return;
     }
@@ -256,18 +368,7 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
       clearTimeout(timer);
       counters.requests.forwarded += 1;
       track(upSocket);
-      const headers: OutgoingHttpHeaders = { ...downstreamResponseHeaders(upRes.headers), connection: 'Upgrade' };
-      if (upRes.headers.upgrade !== undefined) headers.upgrade = upRes.headers.upgrade;
-      // 101 응답에는 본문이 없으므로 no-store를 붙이지 않는다
-      if (upRes.headers['cache-control'] === undefined) delete headers['cache-control'];
-      socket.write(rawHead(upRes.statusCode ?? 101, headers));
-      if (upHead.length > 0) socket.write(upHead);
-      if (head.length > 0) upSocket.write(head);
-      upSocket.on('error', () => socket.destroy());
-      upSocket.on('close', () => socket.destroy());
-      socket.on('close', () => upSocket.destroy());
-      upSocket.pipe(socket);
-      socket.pipe(upSocket);
+      openTunnel({ socket, head }, { response: upRes, socket: upSocket, head: upHead });
     });
     // 앱이 업그레이드를 거절했다(401·403 등): 그 응답을 보안 머리와 함께 넘기고 끊는다
     up.on('response', (upRes) => {
@@ -278,7 +379,7 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
       settled = true;
       clearTimeout(timer);
       const refusal = upRes.statusCode ?? 0;
-      if (refusal < 200 || refusal > 599) {
+      if (!isFinalStatus(refusal)) {
         counters.requests.upstream_error += 1;
         upRes.resume();
         up.destroy();
@@ -286,18 +387,7 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
         return;
       }
       counters.requests.forwarded += 1;
-      const chunks: Buffer[] = [];
-      let size = 0;
-      upRes.on('data', (c: Buffer) => {
-        size += c.length;
-        if (size <= MAX_REFUSAL_BODY_BYTES) chunks.push(c);
-      });
-      upRes.on('end', () => {
-        const body = Buffer.concat(chunks);
-        const headers: OutgoingHttpHeaders = { ...downstreamResponseHeaders(upRes.headers), 'content-length': String(body.length), connection: 'close' };
-        socket.end(Buffer.concat([Buffer.from(rawHead(refusal, headers)), body]));
-      });
-      upRes.on('error', () => socket.destroy());
+      relayRefusal(socket, upRes, refusal);
     });
     up.on('error', () => {
       if (settled) {
@@ -337,49 +427,9 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
   // TLS 손잡기 실패(평문 HTTP, 낮은 TLS 판)는 그 연결만 닫는다
   server.on('tlsClientError', (_err, s) => s.destroy());
 
-  function metricsText(): string {
-    const lines = [
-      '# HELP v0_gateway_requests_total v0 입구 요청 결과(앱에 넘김·레이트 리밋·출처 거절·앱 오류·앱 시간 초과)',
-      '# TYPE v0_gateway_requests_total counter',
-      ...GATEWAY_OUTCOMES.map((o) => `v0_gateway_requests_total{outcome="${o}"} ${counters.requests[o]}`),
-      '# HELP v0_gateway_token_rejections_total v0 입구가 거절한 액세스 토큰 수(까닭별)',
-      '# TYPE v0_gateway_token_rejections_total counter',
-      ...TOKEN_REJECTIONS.map((r) => `v0_gateway_token_rejections_total{reason="${r}"} ${counters.tokenRejections[r]}`),
-    ];
-    return `${lines.join('\n')}\n`;
-  }
-
-  const management = http.createServer((req, res) => {
-    const path = (req.url ?? '/').split('?')[0];
-    if (req.method === 'GET' && path === '/metrics') {
-      res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });
-      res.end(metricsText());
-      return;
-    }
-    // 준비·생존: 입구는 시작 작업이 없다. 떠서 관리 포트가 열렸으면 준비다(공유 의존성을 보지 않는다)
-    if (req.method === 'GET' && path === '/ready') {
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-      res.end('{"status":"ready"}');
-      return;
-    }
-    if (req.method === 'GET' && path === '/livez') {
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-      res.end('{"status":"live"}');
-      return;
-    }
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end('not found');
-  });
+  const metricsText = () => renderMetrics(counters);
+  const management = createManagementServer(metricsText);
   management.on('connection', (s: Socket) => track(s));
-
-  const listenOn = (srv: http.Server | https.Server, port: number, host: string) =>
-    new Promise<number>((resolve, reject) => {
-      srv.once('error', reject);
-      srv.listen(port, host, () => {
-        srv.off('error', reject);
-        resolve((srv.address() as AddressInfo).port);
-      });
-    });
 
   return {
     async listen(host = '0.0.0.0') {
@@ -389,28 +439,11 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
     },
     async close(graceMs = 0) {
       shuttingDown = true;
-      const closing = [server, management].map(
-        (srv) =>
-          new Promise<void>((resolve) => {
-            if (!srv.listening) {
-              resolve();
-              return;
-            }
-            srv.close(() => resolve());
-          }),
-      );
+      const closing = [server, management].map(stopListening);
       // 노는 연결은 바로 닫고, 처리 중인 요청(동기 결제 체인 등)은 유예 안에서 끝나기를 기다린다(2026-11-03 코드 리뷰)
       server.closeIdleConnections();
       management.closeIdleConnections();
-      if (graceMs > 0 && inFlight > 0) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, graceMs);
-          drainWaiters.push(() => {
-            clearTimeout(timer);
-            resolve();
-          });
-        });
-      }
+      if (graceMs > 0 && inFlight > 0) await waitForDrain(graceMs);
       for (const s of sockets) s.destroy();
       sockets.clear();
       server.closeAllConnections();
