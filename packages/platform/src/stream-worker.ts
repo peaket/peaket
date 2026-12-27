@@ -189,6 +189,36 @@ const headersOf = (h: Record<string, unknown> | undefined): Record<string, strin
   return out;
 };
 
+/** 파티션마다의 상태를 찾는 열쇠. 토픽 이름에 올 수 없는 NUL로 잇는다 */
+const partitionKey = (topic: string, partition: number) => `${topic}\u0000${partition}`;
+
+const consumedMessage = (topic: string, partition: number, offset: bigint, message: KafkaJS.KafkaMessage): ConsumedMessage => ({
+  topic,
+  partition,
+  offset,
+  key: message.key ? message.key.toString('utf8') : null,
+  value: message.value,
+  headers: headersOf(message.headers as Record<string, unknown> | undefined),
+  timestamp: Number(message.timestamp),
+});
+
+/** 파티션 하나의 가져오기를 멈추고 여는 문. 열 때 이어 읽을 위치로 맞춘다. 소비자는 이 문보다 늦게 만들어질 수 있어 부를 때 찾는다 */
+function partitionGate(o: { topic: string; partition: number; consumer: () => KafkaConsumer; guard: (what: string, fn: () => void) => void; next: () => bigint | undefined }): PauseGate {
+  const { topic, partition, guard, next } = o;
+  return new PauseGate({
+    pause: () => guard('pause', () => o.consumer().pause([{ topic, partitions: [partition] }])),
+    resume: (at) =>
+      guard('resume', () => {
+        o.consumer().resume([{ topic, partitions: [partition] }]);
+        if (at !== undefined) o.consumer().seek({ topic, partition, offset: at.toString() });
+      }),
+    next,
+  });
+}
+
+/** 처리 중인 키를 REVOKE_DRAIN_MS 안에서 기다린다. 한도를 넘으면 false */
+const drainWithinLimit = <T>(p: KeyedPartition<T>): Promise<boolean> => Promise.race([p.drain().then(() => true), drainLimit()]);
+
 export interface KeyedConsumerRunOptions<T> extends KafkaClientBase {
   service: string;
   groupId: string;
@@ -228,16 +258,15 @@ export function runKeyedConsumer<T>(o: KeyedConsumerRunOptions<T>): KeyedConsume
   const slots = new Map<string, Slot>();
   const parts = new Map<string, KeyedPartition<T>>();
   const committed = new Map<string, bigint>();
-  const id = (topic: string, partition: number) => `${topic}\u0000${partition}`;
   const stopping = new AbortController();
   let consumer: KafkaConsumer;
 
   const commitOne = async (topic: string, partition: number): Promise<void> => {
-    const p = parts.get(id(topic, partition));
+    const p = parts.get(partitionKey(topic, partition));
     const at = p?.committable();
-    if (at === undefined || committed.get(id(topic, partition)) === at) return;
+    if (at === undefined || committed.get(partitionKey(topic, partition)) === at) return;
     await consumer.commitOffsets([{ topic, partition, offset: at.toString() }]);
-    committed.set(id(topic, partition), at);
+    committed.set(partitionKey(topic, partition), at);
   };
   const commitAll = async () => {
     for (const k of parts.keys()) {
@@ -259,19 +288,11 @@ export function runKeyedConsumer<T>(o: KeyedConsumerRunOptions<T>): KeyedConsume
     }
   };
   const slotOf = (topic: string, partition: number): Slot => {
-    const k = id(topic, partition);
+    const k = partitionKey(topic, partition);
     let slot = slots.get(k);
     if (!slot) {
       // 멈춤·다시 시작은 이 문 하나로만 한다(이유가 하나라도 남으면 열지 않고, 열 때 이어 읽을 위치로 맞춘다, 코드 리뷰 2026-11-01)
-      const gate: PauseGate = new PauseGate({
-        pause: () => guard('pause', () => consumer.pause([{ topic, partitions: [partition] }])),
-        resume: (next) =>
-          guard('resume', () => {
-            consumer.resume([{ topic, partitions: [partition] }]);
-            if (next !== undefined) consumer.seek({ topic, partition, offset: next.toString() });
-          }),
-        next: () => p.nextOffset,
-      });
+      const gate: PauseGate = partitionGate({ topic, partition, consumer: () => consumer, guard, next: () => p.nextOffset });
       const p: KeyedPartition<T> = new KeyedPartition<T>({
         topic,
         partition,
@@ -319,6 +340,22 @@ export function runKeyedConsumer<T>(o: KeyedConsumerRunOptions<T>): KeyedConsume
     }, ms);
   };
 
+  /** 넘기는 파티션 하나: 처리 중인 키를 마치고, 배정을 잃지 않았으면 끝난 위치를 커밋한다. 잃었는지는 기다린 뒤에 묻는다 */
+  const handOver = async (topic: string, partition: number, lost: () => boolean) => {
+    const k = partitionKey(topic, partition);
+    const slot = slots.get(k);
+    if (!slot) return;
+    slot.gate.close();
+    // 재조정 콜백 동안은 이 소비자의 어느 파티션도 받지 않으므로 기다림에 한도를 둔다(코드 리뷰 2026-11-01)
+    const drained = await drainWithinLimit(slot.p);
+    if (!drained) {
+      slot.p.abandon();
+      o.logger?.warn({ kind: 'consumer', topic, partition }, '넘기기 기다림이 한도를 넘어 끝난 위치까지만 커밋한다');
+    }
+    if (!lost()) await commitOne(topic, partition).catch(() => {});
+    dropSlot(k);
+  };
+
   consumer = createKafkaConsumer({
     brokers: o.brokers,
     clientId: o.clientId,
@@ -337,22 +374,7 @@ export function runKeyedConsumer<T>(o: KeyedConsumerRunOptions<T>): KeyedConsume
           return;
         }
         if (err.code !== REVOKE) return;
-        await Promise.all(
-          assignment.map(async (tp) => {
-            const k = id(tp.topic, tp.partition);
-            const slot = slots.get(k);
-            if (!slot) return;
-            slot.gate.close();
-            // 재조정 콜백 동안은 이 소비자의 어느 파티션도 받지 않으므로 기다림에 한도를 둔다(코드 리뷰 2026-11-01)
-            const drained = await Promise.race([slot.p.drain().then(() => true), drainLimit()]);
-            if (!drained) {
-              slot.p.abandon();
-              o.logger?.warn({ kind: 'consumer', topic: tp.topic, partition: tp.partition }, '넘기기 기다림이 한도를 넘어 끝난 위치까지만 커밋한다');
-            }
-            if (!fns.assignmentLost()) await commitOne(tp.topic, tp.partition).catch(() => {});
-            dropSlot(k);
-          }),
-        );
+        await Promise.all(assignment.map((tp) => handOver(tp.topic, tp.partition, () => fns.assignmentLost())));
       },
     },
   });
@@ -368,15 +390,7 @@ export function runKeyedConsumer<T>(o: KeyedConsumerRunOptions<T>): KeyedConsume
         const p = slot.p;
         try {
           if (!p.initialized) await withTimeout(p.init(), INIT_TIMEOUT_MS, '보류 키 읽기');
-          await p.push({
-          topic,
-          partition,
-          offset: BigInt(message.offset),
-          key: message.key ? message.key.toString('utf8') : null,
-          value: message.value,
-          headers: headersOf(message.headers as Record<string, unknown> | undefined),
-          timestamp: Number(message.timestamp),
-          });
+          await p.push(consumedMessage(topic, partition, BigInt(message.offset), message));
           slot.retries = 0;
         } catch (err) {
           o.logger?.warn({ kind: 'consumer', topic, partition, err: errorSummary(err) }, '일시 실패로 그 파티션을 멈추고 다시 받는다');
@@ -413,7 +427,7 @@ export function runKeyedConsumer<T>(o: KeyedConsumerRunOptions<T>): KeyedConsume
       // 끝내기도 한도 안에서 기다리고, 넘으면 버린 뒤 끝난 위치까지만 커밋한다(저장소가 멈춘 채 종료할 때 끝없이 매달리지 않게)
       await Promise.all(
         [...parts.values()].map(async (p) => {
-          const drained = await Promise.race([p.drain().then(() => true), drainLimit()]);
+          const drained = await drainWithinLimit(p);
           if (!drained) p.abandon();
         }),
       );
@@ -460,6 +474,46 @@ export interface BatchWorkerRun {
 /** 위치 로그에 남길 값(원문·값 없음) */
 const positionLog = (worker: string, r: RejectedPosition) => ({ kind: 'stream-rejected', worker, topic: r.topic, partition: r.partition, offset: r.offset, kafkaTs: r.kafkaTs, schemaId: r.schemaId, reason: r.reason });
 
+/** 묶음 실행기가 받은 파티션 하나의 상태 */
+interface BatchSlot<T> {
+  topic: string;
+  partition: number;
+  batch: BatchPartition<T>;
+  gate: PauseGate;
+  /** 닫힌 묶음. 맨 앞이 쓰는 중이거나 다음에 쓸 것 */
+  queue: ClosedBatch<T>[];
+  writing: boolean;
+  ready: boolean;
+  /** 넘기며 버렸다: 다시 보내지 않고 커밋하지 않는다 */
+  dropped: boolean;
+  /** 넘기는 중(release 시작): 새 레코드를 묶음에 싣지 않고 새 묶음을 닫거나 쓰지 않는다 */
+  releasing: boolean;
+  abort: AbortController;
+  /** 받기로 한 가장 큰 오프셋(다시 배달된 레코드 거르기) */
+  maxReceived: bigint | undefined;
+  /** 다시 열 때 맞출 위치 */
+  nextOffset: bigint | undefined;
+  timer?: NodeJS.Timeout;
+  decodeTimer?: NodeJS.Timeout;
+  decodeRetries: number;
+  decodeBlocked: boolean;
+  writeRetrying: boolean;
+  pausedCounted: boolean;
+  toCommit: string | undefined;
+  committed: string | undefined;
+  idle: (() => void)[];
+}
+
+/** 배정받은 파티션(레코드를 아직 받지 못한 것도 든다) */
+interface AssignedPartition {
+  topic: string;
+  partition: number;
+  /** 배정받을 때 알려진 다음에 읽을 오프셋(커밋 위치). 없으면 auto.offset.reset을 따른다 */
+  committed?: bigint;
+  /** startAt latest이고 커밋 위치가 없을 때 첫 조회에서 잡은 기준(높은 물표) */
+  latestBaseline?: bigint;
+}
+
 /**
  * 스트림 작업자의 소비 실행기. 파티션마다 BatchPartition으로 묶음을 닫고, 파티션마다 쓰기 하나·작업자 전체 maxInFlight까지 싱크에 쓴다.
  * 쓰기가 성공해야 그 파티션을 '끝 오프셋 + 1'로 커밋한다(자동 커밋은 필수 설정으로 꺼져 있다). 쓰기가 실패하면 같은 묶음을 0.2초부터
@@ -473,49 +527,12 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
   if (!Number.isInteger(maxInFlight) || maxInFlight < 1) throw new RangeError(`maxInFlight는 1 이상의 정수여야 한다: ${maxInFlight}`);
   const clientId = `${o.worker}-${o.env}-${o.pod}`;
 
-  interface Slot {
-    topic: string;
-    partition: number;
-    batch: BatchPartition<T>;
-    gate: PauseGate;
-    /** 닫힌 묶음. 맨 앞이 쓰는 중이거나 다음에 쓸 것 */
-    queue: ClosedBatch<T>[];
-    writing: boolean;
-    ready: boolean;
-    /** 넘기며 버렸다: 다시 보내지 않고 커밋하지 않는다 */
-    dropped: boolean;
-    /** 넘기는 중(release 시작): 새 레코드를 묶음에 싣지 않고 새 묶음을 닫거나 쓰지 않는다 */
-    releasing: boolean;
-    abort: AbortController;
-    /** 받기로 한 가장 큰 오프셋(다시 배달된 레코드 거르기) */
-    maxReceived: bigint | undefined;
-    /** 다시 열 때 맞출 위치 */
-    nextOffset: bigint | undefined;
-    timer?: NodeJS.Timeout;
-    decodeTimer?: NodeJS.Timeout;
-    decodeRetries: number;
-    decodeBlocked: boolean;
-    writeRetrying: boolean;
-    pausedCounted: boolean;
-    toCommit: string | undefined;
-    committed: string | undefined;
-    idle: (() => void)[];
-  }
-  interface AssignedPartition {
-    topic: string;
-    partition: number;
-    /** 배정받을 때 알려진 다음에 읽을 오프셋(커밋 위치). 없으면 auto.offset.reset을 따른다 */
-    committed?: bigint;
-    /** startAt latest이고 커밋 위치가 없을 때 첫 조회에서 잡은 기준(높은 물표) */
-    latestBaseline?: bigint;
-  }
-  const slots = new Map<string, Slot>();
+  const slots = new Map<string, BatchSlot<T>>();
   /** 맡은 파티션. 첫 레코드를 받기 전에도 밀림을 재려면 배정 때부터 알아야 한다(docs/streaming.md §2.7) */
   const assignedPartitions = new Map<string, AssignedPartition>();
-  const ready: Slot[] = [];
+  const ready: BatchSlot<T>[] = [];
   let inflight = 0;
   let globalHeld = false;
-  const id = (topic: string, partition: number) => `${topic}\u0000${partition}`;
   const stopping = new AbortController();
   let consumer: KafkaConsumer;
 
@@ -527,7 +544,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
       o.logger?.warn({ kind: 'stream-worker', worker: o.worker, err: err instanceof Error ? err.message : String(err) }, `가져오기 ${what} 실패`);
     }
   };
-  const updatePaused = (slot: Slot) => {
+  const updatePaused = (slot: BatchSlot<T>) => {
     const paused = !slot.dropped && (slot.decodeBlocked || slot.writeRetrying);
     if (paused === slot.pausedCounted) return;
     slot.pausedCounted = paused;
@@ -545,20 +562,12 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     for (const s of slots.values()) s.gate.release('global');
   };
 
-  const slotOf = (topic: string, partition: number): Slot => {
-    const k = id(topic, partition);
+  const slotOf = (topic: string, partition: number): BatchSlot<T> => {
+    const k = partitionKey(topic, partition);
     let slot = slots.get(k);
     if (slot) return slot;
-    const gate: PauseGate = new PauseGate({
-      pause: () => guard('pause', () => consumer.pause([{ topic, partitions: [partition] }])),
-      resume: (next) =>
-        guard('resume', () => {
-          consumer.resume([{ topic, partitions: [partition] }]);
-          if (next !== undefined) consumer.seek({ topic, partition, offset: next.toString() });
-        }),
-      next: () => s.nextOffset,
-    });
-    const s: Slot = {
+    const gate: PauseGate = partitionGate({ topic, partition, consumer: () => consumer, guard, next: () => s.nextOffset });
+    const s: BatchSlot<T> = {
       topic,
       partition,
       batch: new BatchPartition<T>({ topic, partition, maxRecords: o.maxRecords, maxWaitMs: o.maxWaitMs }),
@@ -584,7 +593,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     return s;
   };
 
-  const commitSlot = async (slot: Slot) => {
+  const commitSlot = async (slot: BatchSlot<T>) => {
     const at = slot.toCommit;
     if (at === undefined || at === slot.committed) return;
     try {
@@ -595,7 +604,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     }
   };
 
-  const sleepUnlessDropped = (slot: Slot, ms: number) =>
+  const sleepUnlessDropped = (slot: BatchSlot<T>, ms: number) =>
     new Promise<void>((resolve) => {
       if (slot.abort.signal.aborted) return resolve();
       const t = setTimeout(resolve, ms);
@@ -609,7 +618,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
       );
     });
 
-  const writeOne = async (slot: Slot, b: ClosedBatch<T>) => {
+  const writeOne = async (slot: BatchSlot<T>, b: ClosedBatch<T>) => {
     for (let attempt = 0; ; attempt += 1) {
       if (slot.dropped) return;
       const end = metrics?.insertSeconds.startTimer({ worker: o.worker, table: o.sink.table });
@@ -675,7 +684,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     if (inflight >= maxInFlight) holdGlobal();
   };
 
-  const enqueue = (slot: Slot, b: ClosedBatch<T>) => {
+  const enqueue = (slot: BatchSlot<T>, b: ClosedBatch<T>) => {
     if (slot.timer) clearTimeout(slot.timer);
     slot.timer = undefined;
     // 넘기는 중에 닫힌 묶음은 버린 열린 묶음 뒤의 레코드라 쓰거나 커밋하지 않는다(RV220-2)
@@ -690,7 +699,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     pump();
   };
 
-  const armTimer = (slot: Slot) => {
+  const armTimer = (slot: BatchSlot<T>) => {
     if (slot.timer || slot.releasing || slot.dropped) return;
     const ms = slot.batch.msUntilDue();
     if (ms === undefined) return;
@@ -704,7 +713,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     slot.timer.unref();
   };
 
-  const blockDecode = (slot: Slot, offset: bigint) => {
+  const blockDecode = (slot: BatchSlot<T>, offset: bigint) => {
     slot.nextOffset = offset;
     if (slot.decodeBlocked) return;
     slot.decodeBlocked = true;
@@ -722,7 +731,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
   };
 
   /** 쓰는 중·기다리는 닫힌 묶음이 끝날 때까지(한도 안에서) 기다린다. 끝나면 true */
-  const drainSlot = async (slot: Slot): Promise<boolean> => {
+  const drainSlot = async (slot: BatchSlot<T>): Promise<boolean> => {
     const idle = () => !slot.writing && slot.queue.length === 0;
     if (idle()) return true;
     let t: NodeJS.Timeout | undefined;
@@ -741,7 +750,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
   };
 
   /** 파티션을 내놓는다: 열린 묶음은 버리고, 닫힌 묶음은 한도 안에서 마쳐 커밋한다. 한도를 넘기면 마치지 못한 묶음은 커밋하지 않는다 */
-  const release = async (slot: Slot, commit: boolean) => {
+  const release = async (slot: BatchSlot<T>, commit: boolean) => {
     slot.releasing = true;
     slot.gate.close();
     if (slot.timer) clearTimeout(slot.timer);
@@ -758,7 +767,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     updatePaused(slot);
     slot.queue.length = 0;
     if (commit) await commitSlot(slot);
-    slots.delete(id(slot.topic, slot.partition));
+    slots.delete(partitionKey(slot.topic, slot.partition));
   };
 
   const parseOffset = (value: string): bigint | undefined => (/^\d+$/.test(value) ? BigInt(value) : undefined);
@@ -767,7 +776,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     const lag = high - next;
     metrics.consumerLag.set({ worker: o.worker, topic, partition: String(partition) }, Number(lag > 0n ? lag : 0n));
   };
-  const setLag = (slot: Slot, highWatermark: string) => {
+  const setLag = (slot: BatchSlot<T>, highWatermark: string) => {
     const high = parseOffset(highWatermark);
     if (slot.nextOffset === undefined || high === undefined) return;
     setLagValue(slot.topic, slot.partition, high, slot.nextOffset);
@@ -782,44 +791,47 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
   let lagFailing = false;
   let lagRun: Promise<void> | undefined;
   const lagTimeoutMs = Math.min(LAG_REFRESH_MS, 5_000);
+  const connectLagAdmin = async (): Promise<KafkaAdmin> => {
+    const a = createKafkaAdmin({ brokers: o.brokers, clientId, auth: o.auth, warmupTimeoutMs: Math.max(200, lagTimeoutMs - 200) });
+    try {
+      await withTimeout(a.connect(), lagTimeoutMs, 'Kafka 관리 연결');
+    } catch (err) {
+      await a.disconnect().catch(() => {});
+      throw err;
+    }
+    return a;
+  };
+  /** 받은 레코드가 없는 파티션의 다음에 읽을 오프셋: 커밋 위치, 없으면 startAt을 따른다. latest는 처음 본 높은 물표를 기준으로 잡아 둔다 */
+  const unreadOffset = (owned: AssignedPartition, high: bigint, low: string): bigint | undefined => {
+    if (owned.committed !== undefined) return owned.committed;
+    if (o.startAt !== 'latest') return parseOffset(low);
+    owned.latestBaseline ??= high;
+    return owned.latestBaseline;
+  };
+  const refreshPartitionLag = (topic: string, r: { partition: number; high: string; low: string }) => {
+    const key = partitionKey(topic, r.partition);
+    const slot = slots.get(key);
+    // 묻는 동안 넘긴 파티션은 고치지 않는다(지운 값을 되살리지 않게)
+    if (slot && (slot.releasing || slot.dropped)) return;
+    const owned = assignedPartitions.get(key);
+    if (!slot && !owned) return;
+    const high = parseOffset(r.high);
+    if (high === undefined) return;
+    const next = slot?.nextOffset ?? (owned && unreadOffset(owned, high, r.low));
+    if (next !== undefined) setLagValue(topic, r.partition, high, next);
+  };
   const refreshLag = async () => {
     const topics = new Set<string>();
     for (const a of assignedPartitions.values()) topics.add(a.topic);
     for (const s of slots.values()) topics.add(s.topic);
     if (!metrics || topics.size === 0 || stopping.signal.aborted) return;
     try {
-      if (!lagAdmin) {
-        const a = createKafkaAdmin({ brokers: o.brokers, clientId, auth: o.auth, warmupTimeoutMs: Math.max(200, lagTimeoutMs - 200) });
-        try {
-          await withTimeout(a.connect(), lagTimeoutMs, 'Kafka 관리 연결');
-        } catch (err) {
-          await a.disconnect().catch(() => {});
-          throw err;
-        }
-        lagAdmin = a;
-      }
-      const admin = lagAdmin;
+      const admin = (lagAdmin ??= await connectLagAdmin());
       for (const topic of topics) {
         const rows = await withTimeout(admin.fetchTopicOffsets(topic, { timeout: lagTimeoutMs } as never), lagTimeoutMs + 1_000, '높은 물표 조회');
         for (const r of rows) {
           if (stopping.signal.aborted) return;
-          const key = id(topic, r.partition);
-          const slot = slots.get(key);
-          // 묻는 동안 넘긴 파티션은 고치지 않는다(지운 값을 되살리지 않게)
-          if (slot && (slot.releasing || slot.dropped)) continue;
-          const owned = assignedPartitions.get(key);
-          if (!slot && !owned) continue;
-          const high = parseOffset(r.high);
-          if (high === undefined) continue;
-          let next = slot?.nextOffset;
-          if (next === undefined && owned) {
-            if (owned.committed !== undefined) next = owned.committed;
-            else if (o.startAt === 'latest') {
-              if (owned.latestBaseline === undefined) owned.latestBaseline = high;
-              next = owned.latestBaseline;
-            } else next = parseOffset(r.low);
-          }
-          if (next !== undefined) setLagValue(topic, r.partition, high, next);
+          refreshPartitionLag(topic, r);
         }
       }
       lagFailing = false;
@@ -837,6 +849,19 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
   }, LAG_REFRESH_MS);
   lagTimer.unref();
 
+  /** 배정받은 파티션을 적는다. 다시 배정받으면 앞서 알던 커밋 위치와 기준을 잇는다 */
+  const rememberAssigned = (tp: { topic: string; partition: number; offset?: number }) => {
+    const key = partitionKey(tp.topic, tp.partition);
+    const prev = assignedPartitions.get(key);
+    const entry: AssignedPartition = {
+      topic: tp.topic,
+      partition: tp.partition,
+      committed: assignedOffsetOf(tp.offset) ?? prev?.committed,
+    };
+    if (prev?.latestBaseline !== undefined) entry.latestBaseline = prev.latestBaseline;
+    assignedPartitions.set(key, entry);
+  };
+
   consumer = createKafkaConsumer({
     brokers: o.brokers,
     clientId,
@@ -851,17 +876,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
         fns: { assignmentLost(): boolean },
       ) => {
         if (err.code === ASSIGN) {
-          for (const tp of assignment) {
-            const key = id(tp.topic, tp.partition);
-            const prev = assignedPartitions.get(key);
-            const entry: AssignedPartition = {
-              topic: tp.topic,
-              partition: tp.partition,
-              committed: assignedOffsetOf(tp.offset) ?? prev?.committed,
-            };
-            if (prev?.latestBaseline !== undefined) entry.latestBaseline = prev.latestBaseline;
-            assignedPartitions.set(key, entry);
-          }
+          for (const tp of assignment) rememberAssigned(tp);
           // 앱이 건 멈춤은 파티션을 내놓아도 남는다. 받을 때마다 푼다(runKeyedConsumer와 같은 까닭)
           guard('resume', () => consumer.resume(assignment.map((tp) => ({ topic: tp.topic, partitions: [tp.partition] }))));
           return;
@@ -870,7 +885,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
         const lost = fns.assignmentLost();
         await Promise.all(
           assignment.map(async (tp) => {
-            const key = id(tp.topic, tp.partition);
+            const key = partitionKey(tp.topic, tp.partition);
             assignedPartitions.delete(key);
             const slot = slots.get(key);
             if (slot) await release(slot, !lost);
@@ -881,6 +896,26 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
       },
     },
   });
+
+  /** 읽은(또는 거절한) 레코드를 받기로 한다: 위치를 표시하고 열린 묶음에 싣는다 */
+  const accept = (slot: BatchSlot<T>, message: KafkaJS.KafkaMessage, offset: bigint, out: DecodeOutcome, resolveOffset: (offset: string) => void) => {
+    slot.decodeRetries = 0;
+    const kafkaTs = message.timestamp || '0';
+    const { topic, partition } = slot;
+    let item: BatchRecord<T> | RejectedPosition;
+    if (out.kind === 'record') {
+      item = { topic, partition, offset: message.offset, timestamp: kafkaTs, value: out.value as T };
+      for (const u of out.unrecognized) metrics?.unrecognizedSymbols.inc({ worker: o.worker, topic, record: out.recordName, field: u.field });
+    } else {
+      item = { topic, partition, offset: message.offset, kafkaTs, schemaId: out.schemaId, reason: out.reason };
+    }
+    slot.maxReceived = offset;
+    slot.nextOffset = offset + 1n;
+    resolveOffset(message.offset);
+    const closed = slot.batch.push(item);
+    if (closed) enqueue(slot, closed);
+    else armTimer(slot);
+  };
 
   const started = (async () => {
     await consumer.connect();
@@ -903,15 +938,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
           }
           // 레지스트리를 기다리며 멈춘 동안 온 것은 받지 않는다(다시 열 때 막힌 레코드부터 다시 온다)
           if (slot.decodeBlocked) return;
-          const m: ConsumedMessage = {
-            topic,
-            partition,
-            offset,
-            key: message.key ? message.key.toString('utf8') : null,
-            value: message.value,
-            headers: headersOf(message.headers as Record<string, unknown> | undefined),
-            timestamp: Number(message.timestamp),
-          };
+          const m = consumedMessage(topic, partition, offset, message);
           let out: DecodeOutcome | undefined;
           let failure: { err: unknown } | undefined;
           try {
@@ -931,21 +958,7 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
             out = { kind: 'rejected', schemaId: null, reason: 'DESERIALIZE' };
           }
           if (!out) return;
-          slot.decodeRetries = 0;
-          const kafkaTs = message.timestamp || '0';
-          let item: BatchRecord<T> | RejectedPosition;
-          if (out.kind === 'record') {
-            item = { topic, partition, offset: message.offset, timestamp: kafkaTs, value: out.value as T };
-            for (const u of out.unrecognized) metrics?.unrecognizedSymbols.inc({ worker: o.worker, topic, record: out.recordName, field: u.field });
-          } else {
-            item = { topic, partition, offset: message.offset, kafkaTs, schemaId: out.schemaId, reason: out.reason };
-          }
-          slot.maxReceived = offset;
-          slot.nextOffset = offset + 1n;
-          resolveOffset(message.offset);
-          const closed = slot.batch.push(item);
-          if (closed) enqueue(slot, closed);
-          else armTimer(slot);
+          accept(slot, message, offset, out, resolveOffset);
         }
         // 소비 밀림 = 높은 물표 − 다음에 읽을 오프셋(받은 묶음마다 고치고, 멈춘 파티션은 refreshLag가 주기마다 고친다)
         if (!gone()) setLag(slot, batch.highWatermark);

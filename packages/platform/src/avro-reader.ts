@@ -117,6 +117,12 @@ interface WalkState {
 
 const join = (path: string, name: string) => (path ? `${path}.${name}` : name);
 
+/** 쓴 쪽 레코드에 읽는 쪽(빌드된 계약 판)의 필수 필드가 빠졌는가. 필수 = 기본값이 없는 필드이고, 별칭도 같은 필드로 본다 */
+function lacksRequiredField(reader: types.RecordType, writer: types.RecordType): boolean {
+  const have = new Set(writer.fields.flatMap((f) => [f.name, ...(f.aliases ?? [])]));
+  return reader.fields.some((rf) => rf.defaultValue() === undefined && !have.has(rf.name) && !(rf.aliases ?? []).some((a) => have.has(a)));
+}
+
 /**
  * 쓴 쪽 형을 따라 값을 내려가며 모르는 열거 기호를 바꾸고(또는 세기만 하고) 빌드된 계약 판의 필수 필드가 있는지 본다.
  * field 경로는 점으로 이은 필드 이름이고 배열·맵·null 갈래는 번호 없이 적는다(BAT-220 계획 §11 2). 바꾼 값을 돌려준다
@@ -127,12 +133,7 @@ function walk(t: Type, v: unknown, path: string, s: WalkState): unknown {
     case 'error': {
       const rec = t as types.RecordType;
       const reader = t.name ? s.readerTypes.records.get(t.name) : undefined;
-      if (reader) {
-        const have = new Set(rec.fields.flatMap((f) => [f.name, ...(f.aliases ?? [])]));
-        for (const rf of reader.fields) {
-          if (rf.defaultValue() === undefined && !have.has(rf.name) && !(rf.aliases ?? []).some((a) => have.has(a))) s.missing = true;
-        }
-      }
+      if (reader && lacksRequiredField(reader, rec)) s.missing = true;
       if (v === null || typeof v !== 'object') return v;
       const obj = v as Record<string, unknown>;
       for (const f of rec.fields) obj[f.name] = walk(f.type, obj[f.name], join(path, f.name), s);

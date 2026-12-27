@@ -6,6 +6,7 @@
 // 새 파기를 더하면 여기에 대상을 더하고, 지우는 자리에서 erasureMessages를 부르고, tools/ci/erasure-coverage.json에 적는다.
 import { createHash } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
+import type { PoolClient } from 'pg';
 import type { Clock } from './clock.js';
 import type { Database, DbTransaction } from './database.js';
 import { type OutboxMessage, outboxTrace, writeOutbox } from './outbox.js';
@@ -412,6 +413,21 @@ export async function countUnerased(database: Database, r: ErasureRecord): Promi
   return n;
 }
 
+/** 파티션 하나를 떼고 지운다. 이미 없으면 아무것도 바꾸지 않고 false. 이름은 checkErasure가 '부모_pYYYYMM' 꼴만 통과시킨다 */
+async function dropErasedPartition(client: PoolClient, table: string, name: string): Promise<boolean> {
+  const { rows } = await client.query<{ attached: boolean; parent: boolean }>(
+    `select c.relispartition as attached, exists (select 1 from pg_inherits i where i.inhrelid = c.oid and i.inhparent = $2::regclass) as parent
+           from pg_class c where c.oid = to_regclass($1) and c.relkind = 'r'`,
+    [name, table],
+  );
+  const found = rows[0];
+  if (!found) return false;
+  if (found.attached && !found.parent) throw new Error(`${name}은 ${table}의 파티션이 아니다`);
+  if (found.attached) await client.query(`alter table ${table} detach partition ${name}`);
+  await client.query(`drop table ${name}`);
+  return true;
+}
+
 /**
  * 기록 하나를 다시 적용하고 바꾼 행(또는 파티션) 수를 돌려준다. 이미 지워졌으면 0이다(여러 번 돌려도 같다).
  * 한 기록이 한 트랜잭션이라 중간에 실패하면 그 기록은 통째로 되돌아간다.
@@ -428,18 +444,7 @@ export async function reapplyErasure(database: Database, r: ErasureRecord): Prom
         continue;
       }
       for (const name of r.refs) {
-        const { rows } = await client.query<{ attached: boolean; parent: boolean }>(
-          `select c.relispartition as attached, exists (select 1 from pg_inherits i where i.inhrelid = c.oid and i.inhparent = $2::regclass) as parent
-           from pg_class c where c.oid = to_regclass($1) and c.relkind = 'r'`,
-          [name, s.table],
-        );
-        const found = rows[0];
-        if (!found) continue;
-        if (found.attached && !found.parent) throw new Error(`${name}은 ${s.table}의 파티션이 아니다`);
-        // 이름은 checkErasure가 '부모_pYYYYMM' 꼴만 통과시킨다
-        if (found.attached) await client.query(`alter table ${s.table} detach partition ${name}`);
-        await client.query(`drop table ${name}`);
-        changed += 1;
+        if (await dropErasedPartition(client, s.table, name)) changed += 1;
       }
     }
     await client.query('commit');

@@ -103,6 +103,36 @@ function conditionHolds(cond: Record<string, unknown>, obj: Record<string, unkno
 
 const isEmpty = (v: unknown): boolean => v === undefined || v === null;
 
+/** x-present-when 조건 가운데 하나라도 맞아 값이 꼭 있어야 하는가 */
+const isPresenceRequired = (when: unknown, obj: Record<string, unknown>, defaults: Map<string, unknown>): boolean =>
+  Array.isArray(when) && when.some((c) => c !== null && typeof c === 'object' && conditionHolds(c as Record<string, unknown>, obj, defaults));
+
+/** 레코드 하나를 스키마의 칸 차례대로 옮긴다 */
+function convertRecord(node: { [k: string]: unknown }, v: unknown, path: string, ns: string | undefined, s: Walk): unknown {
+  const full = fullNameOf(String(node.name), typeof node.namespace === 'string' ? node.namespace : ns);
+  const inner = full.includes('.') ? full.slice(0, full.lastIndexOf('.')) : undefined;
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) {
+    s.bad.add(path || full);
+    return undefined;
+  }
+  const obj = v as Record<string, unknown>;
+  const fields = (node.fields ?? []) as { name: string; type: Node; default?: unknown; 'x-present-when'?: unknown }[];
+  const defaults = new Map<string, unknown>(fields.filter((f) => 'default' in f).map((f) => [f.name, f.default]));
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    const p = join(path, f.name);
+    const raw = obj[f.name];
+    if (isEmpty(raw)) {
+      // 기본값 없는 칸은 필수다(ADR-0150). null 갈래가 있어도 기본값이 없으면 비울 수 없다
+      if (!('default' in f) || isPresenceRequired(f['x-present-when'], obj, defaults)) s.bad.add(p);
+      else out[f.name] = f.default;
+      continue;
+    }
+    out[f.name] = convert(f.type, raw, p, inner, s);
+  }
+  return out;
+}
+
 /** 사건 값(asyncapi 모양)을 스키마 형으로 옮긴다. 옮기지 못한 칸은 s.bad에 경로만 남기고 undefined를 돌려준다 */
 function convert(node: Node, v: unknown, path: string, ns: string | undefined, s: Walk): unknown {
   if (typeof node === 'string') {
@@ -119,38 +149,8 @@ function convert(node: Node, v: unknown, path: string, ns: string | undefined, s
   if (typeof t === 'object' && t !== null) return convert(t as Node, v, path, ns, s);
   switch (t) {
     case 'record':
-    case 'error': {
-      const full = fullNameOf(String(node.name), typeof node.namespace === 'string' ? node.namespace : ns);
-      const inner = full.includes('.') ? full.slice(0, full.lastIndexOf('.')) : undefined;
-      if (v === null || typeof v !== 'object' || Array.isArray(v)) {
-        s.bad.add(path || full);
-        return undefined;
-      }
-      const obj = v as Record<string, unknown>;
-      const fields = (node.fields ?? []) as { name: string; type: Node; default?: unknown; 'x-present-when'?: unknown }[];
-      const defaults = new Map<string, unknown>(fields.filter((f) => 'default' in f).map((f) => [f.name, f.default]));
-      const out: Record<string, unknown> = {};
-      for (const f of fields) {
-        const p = join(path, f.name);
-        const raw = obj[f.name];
-        const when = f['x-present-when'];
-        if (isEmpty(raw)) {
-          if (Array.isArray(when) && when.some((c) => c !== null && typeof c === 'object' && conditionHolds(c as Record<string, unknown>, obj, defaults))) {
-            s.bad.add(p);
-            continue;
-          }
-          if ('default' in f) {
-            out[f.name] = f.default;
-            continue;
-          }
-          // 기본값 없는 칸은 필수다(ADR-0150). null 갈래가 있어도 기본값이 없으면 비울 수 없다
-          s.bad.add(p);
-          continue;
-        }
-        out[f.name] = convert(f.type, raw, p, inner, s);
-      }
-      return out;
-    }
+    case 'error':
+      return convertRecord(node, v, path, ns, s);
     case 'enum': {
       const symbols = (node.symbols ?? []) as string[];
       if (typeof v !== 'string' || v === UNRECOGNIZED || !symbols.includes(v)) {
@@ -207,6 +207,27 @@ function union(branches: Node[], v: unknown, path: string, ns: string | undefine
   return undefined;
 }
 
+/** 시각 칸: Date·RFC 3339 글·밀리초 수를 밀리초로 */
+function timestampMillis(v: unknown, fail: () => undefined): number | undefined {
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.getTime() : fail();
+  if (typeof v === 'string') {
+    if (!DATE_TIME.test(v)) return fail();
+    const ms = Date.parse(v);
+    return Number.isSafeInteger(ms) ? ms : fail();
+  }
+  return typeof v === 'number' && Number.isSafeInteger(v) ? v : fail();
+}
+
+/** 날짜 칸: YYYY-MM-DD 글을 1970-01-01부터의 날 수로 */
+function epochDay(v: string, fail: () => undefined): number | undefined {
+  const m = DATE.exec(v);
+  if (!m) return fail();
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  // 2026-02-30 같은 없는 날을 막는다
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== v) return fail();
+  return ms / DAY_MS;
+}
+
 /** Avro 기본 형 하나를 받아 칸 값을 옮긴다. 형에 맞지 않으면 s.bad에 경로를 남기고 undefined를 돌려준다 */
 function primitive(type: string, logical: string | undefined, v: unknown, path: string, s: Walk): unknown {
   const fail = (): undefined => {
@@ -221,21 +242,10 @@ function primitive(type: string, logical: string | undefined, v: unknown, path: 
     case 'int':
     case 'long': {
       if (logical === 'timestamp-millis' || logical === 'local-timestamp-millis') {
-        if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.getTime() : fail();
-        if (typeof v === 'string') {
-          if (!DATE_TIME.test(v)) return fail();
-          const ms = Date.parse(v);
-          return Number.isSafeInteger(ms) ? ms : fail();
-        }
-        return typeof v === 'number' && Number.isSafeInteger(v) ? v : fail();
+        return timestampMillis(v, fail);
       }
       if (logical === 'date' && typeof v === 'string') {
-        const m = DATE.exec(v);
-        if (!m) return fail();
-        const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-        // 2026-02-30 같은 없는 날을 막는다
-        if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== v) return fail();
-        return ms / DAY_MS;
+        return epochDay(v, fail);
       }
       if (typeof v !== 'number' || !Number.isSafeInteger(v)) return fail();
       if (type === 'int' && (v < -(2 ** 31) || v > 2 ** 31 - 1)) return fail();

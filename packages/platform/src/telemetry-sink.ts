@@ -41,6 +41,17 @@ interface Entry extends TelemetryMessage {
   topic: string;
 }
 
+/** 토픽이 번갈아 와도 한 묶음 안에서 토픽별로 모은다(토픽 안의 차례는 그대로다) */
+function groupByTopic(entries: readonly Entry[]): Entry[][] {
+  const byTopic = new Map<string, Entry[]>();
+  for (const e of entries) {
+    const group = byTopic.get(e.topic);
+    if (group) group.push(e);
+    else byTopic.set(e.topic, [e]);
+  }
+  return [...byTopic.values()];
+}
+
 /** 묶어 보내고, 버퍼가 차면 새 기록을 버리는 버퍼. 요청 처리와 떼어 두려고 파드마다 하나만 만든다 */
 export class TelemetrySink {
   readonly #send: TelemetrySend;
@@ -95,14 +106,7 @@ export class TelemetrySink {
 
   async #drain(): Promise<void> {
     while (this.#queue.length > 0 && !this.#abandoned) {
-      // 토픽이 번갈아 와도 한 묶음 안에서 토픽별로 모은다(토픽 안의 차례는 그대로다)
-      const byTopic = new Map<string, Entry[]>();
-      for (const e of this.#queue.splice(0, this.#batchSize)) {
-        const group = byTopic.get(e.topic);
-        if (group) group.push(e);
-        else byTopic.set(e.topic, [e]);
-      }
-      this.#inFlight = [...byTopic.values()];
+      this.#inFlight = groupByTopic(this.#queue.splice(0, this.#batchSize));
       while (this.#inFlight.length > 0) {
         const group = this.#inFlight[0]!;
         try {
