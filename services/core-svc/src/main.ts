@@ -62,6 +62,7 @@ import {
   SearchReadModelTimers,
   ZeroQueryRecorder,
   StaticTemplateCatalog,
+  ThreadCpuTasks,
   UnwiredSaleEligibilityCopy,
   type PgDefaults,
   loadSaleEligibilityFileMac,
@@ -439,7 +440,7 @@ const service = await createService({
     opsDatabase,
     searchDatabase,
     ...(partnerTodo.sources ? { partnerTodoSources: partnerTodo.sources } : {}),
-    media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles, memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
+    media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, cpuTasks: new ThreadCpuTasks(), publicFiles, memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
     review: {
       notifier: reviewNotifier,
       eligibility: reviewEligibility,

@@ -24,21 +24,24 @@ import {
   LOOKUP_RETRY_AFTER_S,
   MAX_LISTS_PER_PRODUCTION,
   MAX_REPORTED_LINES,
-  readMemberLines,
+  linesWithout,
   UPLOAD_MAX_BYTES,
   UPLOAD_TX_MIN_REMAINING_MS,
   UPLOAD_WINDOW_MS,
   UPLOADS_PER_WINDOW,
 } from '../domain/sale-eligibility.js';
+import { CPU_TASKS, CpuTaskBusy, CpuTaskFailed, type CpuTasks } from '../domain/cpu-tasks.js';
 import { SALE_STORE, type SaleState, type SaleStore, type StoredList } from '../domain/sale-ports.js';
 import type { Caller } from './import-seatmap.js';
 import {
+  cpuTaskBusy,
   memberCodeLookupUnavailable,
   notFound,
   partnerAdminRequired,
   productionSuspended,
   saleEligibilityListLimit,
   saleEligibilityListLocked,
+  saleEligibilityReadFailed,
   saleEligibilityUploadLimited,
   saleEligibilityUploadRejected,
   saleEligibilityUploadTooLarge,
@@ -101,6 +104,7 @@ export class SaleEligibilityLists {
     @Inject(LOG_PSEUDONYM) private readonly pseudonym: LogPseudonym,
     @Inject(SALE_ELIGIBILITY_FILE_MAC) private readonly fileMac: SaleEligibilityFileMac,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(CPU_TASKS) private readonly cpu: CpuTasks,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
     @Optional() @Inject(SALE_ELIGIBILITY_METRICS) private readonly metrics: SaleEligibilityMetrics = new SaleEligibilityMetrics(),
   ) {}
@@ -147,7 +151,7 @@ export class SaleEligibilityLists {
     if (!LIST_KEY.test(key)) throw new RequestValidationError('key 모양');
     if (!listNameOk(name)) throw new RequestValidationError('name 1~40자, 제어 문자·양방향 제어 문자·줄바꿈 없음');
     const bytes = await file.bytes();
-    const lines = readMemberLines(bytes);
+    const lines = await this.#readLines(bytes, { ...at, listKey: key });
     if (typeof lines === 'string') throw this.#rejected({ ...at, listKey: key, bytes: bytes.length }, 422, lines, saleEligibilityUploadRejected(UPLOAD_REJECT_DETAIL[lines]));
 
     // 잠금 앞 확인(잠금 밖): 잠긴 명단이면 회원 코드를 바꾸지 않고 거절한다. 트랜잭션 안에서 다시 본다
@@ -166,11 +170,11 @@ export class SaleEligibilityLists {
     const timer = Number.isFinite(left) ? setTimeout(() => ctl.abort(), left) : undefined;
     timer?.unref?.();
     try {
-      resolved = await this.directory.resolve([...lines.codes.keys()], { signal: ctl.signal });
+      resolved = await this.directory.resolve(lines.codes, { signal: ctl.signal });
     } catch (e) {
       if (!(e instanceof MemberCodeLookupFailed)) throw e;
       if (ctl.signal.aborted) throw this.#rejected(at, 504, 'deadline-exceeded', deadlineExceeded());
-      this.#warn({ event: 'member_code_lookup_failed', ...at, listKey: key, reason: e.reason, codes: lines.codes.size }, '회원 코드를 바꾸지 못해 명단을 반영하지 않았다');
+      this.#warn({ event: 'member_code_lookup_failed', ...at, listKey: key, reason: e.reason, codes: lines.codes.length }, '회원 코드를 바꾸지 못해 명단을 반영하지 않았다');
       throw this.#rejected(at, 503, 'member-code-lookup-unavailable', memberCodeLookupUnavailable(LOOKUP_RETRY_AFTER_S));
     } finally {
       if (timer) clearTimeout(timer);
@@ -178,7 +182,7 @@ export class SaleEligibilityLists {
     // 구성원 넣기를 시작하기 전에 남은 시간을 본다(모자라면 아무것도 저장하지 않고 504, 리뷰 C6)
     if (remainingMs() < UPLOAD_TX_MIN_REMAINING_MS) throw this.#rejected(at, 504, 'deadline-exceeded', deadlineExceeded());
     const accountIds = [...new Set(resolved.values())];
-    const unknown = [...lines.codes].filter(([code]) => !resolved.has(code)).flatMap(([, ns]) => ns).sort((a, b) => a - b);
+    const unknown = linesWithout(lines, resolved);
     const fileHmac = this.fileMac.mac(q.productionId, bytes);
 
     const out = await this.store.withLockedProduction(q.productionId, q.who.tenantId, async (tx) => {
@@ -200,7 +204,7 @@ export class SaleEligibilityLists {
       version: out.version,
       applied: accountIds.length,
       invalidLineCount: lines.invalidLines.length,
-      invalidLines: lines.invalidLines.slice(0, MAX_REPORTED_LINES),
+      invalidLines: Array.from(lines.invalidLines.subarray(0, MAX_REPORTED_LINES)),
       unknownLineCount: unknown.length,
       unknownLines: unknown.slice(0, MAX_REPORTED_LINES),
       fileSha256: createHash('sha256').update(bytes).digest('hex'),
@@ -225,6 +229,18 @@ export class SaleEligibilityLists {
       this.#warn({ event: 'sale_eligibility_copy_failed', productionId: q.productionId, listKey: key, copySeq: out.copySeq, err: (e as Error).name }, '판매 자격 명단 사본을 넘기지 못했다(정비 일이 다시 넘긴다)');
     }
     return result;
+  }
+
+  /** 큰 파일의 줄 읽기는 작업 스레드가 한다(ADR-0622) */
+  async #readLines(bytes: Uint8Array, at: Record<string, unknown>) {
+    try {
+      return await this.cpu.memberLines(bytes);
+    } catch (e) {
+      if (e instanceof CpuTaskBusy) throw this.#rejected(at, 429, 'server-busy', cpuTaskBusy());
+      if (!(e instanceof CpuTaskFailed)) throw e;
+      this.#warn({ event: 'sale_eligibility_read_failed', ...at, reason: e.reason, bytes: bytes.length }, '판매 자격 명단 파일을 끝까지 읽지 못했다');
+      throw this.#rejected(at, 503, 'dependency-unavailable', saleEligibilityReadFailed());
+    }
   }
 
   async remove(q: { productionId: string; listKey: string; who: Caller; role: string }): Promise<void> {

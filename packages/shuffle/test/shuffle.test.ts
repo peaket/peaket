@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { ALGORITHM, combinedKey, commitment, merkleRoot, shuffle, shuffleWith, sortHashes, wordStream } from '../src/index.js';
+import { ALGORITHM, combinedKey, commitment, merkleRoot, shuffle, shuffleOrder, shuffleWith, sortHashes, wordStream } from '../src/index.js';
 
 const v = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8')) as {
   event: string;
@@ -40,6 +40,9 @@ describe('재현 규격(참조 구현과 같은 값)', () => {
     expect(key.toString('hex')).toBe(v.key);
     expect(shuffle(v.tokens, key)).toEqual(v.shuffled);
     expect(shuffle([0, 1, 2, 3, 4], key)).toEqual(v.small);
+    // 자리만 섞은 값도 같은 차례다(워커 스레드가 쓴다, ADR-0624)
+    expect([...shuffleOrder(v.tokens.length, key)].map((at) => v.tokens[at])).toEqual(v.shuffled);
+    expect([...shuffleOrder(5, key)]).toEqual(v.small);
   });
 
   test('단어흐름은_블록번호0부터세고_블록마다큰끝32비트여덟개다', () => {

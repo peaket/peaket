@@ -52,16 +52,16 @@ export class MemoryBatchStore implements BatchStore {
     const e = this.#of(eventId, group);
     return e && e.publishedAt !== null ? { atMs: e.publishedAt, root: e.root, repairAtMs: e.repairAt } : null;
   }
-  async writeResults(group: ShuffleGroup, entries: readonly BatchEntry[], gen: number, expireAtMs: number): Promise<void> {
+  async writeResults(group: ShuffleGroup, entries: Iterable<BatchEntry>, gen: number, expireAtMs: number): Promise<void> {
     this.#writeCalls += 1;
     for (const e of entries) this.#results.set(this.#resultKey(group, e.tokenHash), { value: `${e.seq}:${gen}`, expireAtMs });
   }
   async markRemoved(eventId: string, seqs: readonly number[]): Promise<void> {
     this.#removed.set(eventId, [...(this.#removed.get(eventId) ?? []), ...seqs]);
   }
-  async toRemoveAmong(eventId: string, _group: ShuffleGroup, hashes: readonly string[]): Promise<string[]> {
+  async toRemoveAmong(eventId: string, _group: ShuffleGroup, hashes: Iterable<string>): Promise<string[]> {
     const verify = this.#verify.get(eventId);
-    return hashes.filter((h) => removedAtPublish(verify?.get(h)));
+    return [...hashes].filter((h) => removedAtPublish(verify?.get(h)));
   }
   /** q:{event:E}:verify 칸을 쓴다(VERIFYING:{ms}:{사유}·PASSED:{ms}:{사유}·BLOCKED:{ms}:{사유}·ORPHAN:{ms}) */
   verifyForTest(eventId: string, hash: string, value: string): void {
@@ -210,7 +210,7 @@ export class MemoryResultFiles implements ResultFiles {
   readonly #files = new Map<string, Map<string, Record<string, number>>>();
   readonly #writes = new Map<string, number>();
 
-  async write(eventId: string, group: ShuffleGroup, files: ReadonlyMap<string, Record<string, number>>): Promise<void> {
+  async write(eventId: string, group: ShuffleGroup, files: Iterable<readonly [string, Record<string, number>]>): Promise<void> {
     this.#files.set(`${eventId}|${group}`, new Map(files));
     this.#writes.set(eventId, (this.#writes.get(eventId) ?? 0) + 1);
   }

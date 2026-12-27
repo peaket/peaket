@@ -52,10 +52,20 @@ const MEMBER_CODE = /^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{4}$/;
 export type UploadRejection = 'COMPRESSED' | 'NOT_UTF8' | 'TOO_MANY_LINES';
 
 export interface MemberLines {
-  /** 회원 코드 → 그 코드가 나온 행 번호(1부터) */
-  codes: Map<string, number[]>;
+  /** 서로 다른 회원 코드(처음 나온 차례) */
+  codes: readonly string[];
+  /** 모양이 맞는 줄의 행 번호(1부터) */
+  codeLines: Uint32Array;
+  /** codeLines와 같은 자리의 줄이 적은 코드의 codes 안 자리 */
+  codeAt: Uint32Array;
   /** 형식 오류 줄의 행 번호(전부) */
-  invalidLines: number[];
+  invalidLines: Uint32Array;
+}
+
+/** 찾지 못한 코드가 적힌 행 번호(행 차례) */
+export function linesWithout(l: MemberLines, found: { has(code: string): boolean }): number[] {
+  const missing = l.codes.map((c) => !found.has(c));
+  return Array.from(l.codeLines.filter((_, i) => missing[l.codeAt[i]!]!));
 }
 
 /** 앞부분이 gzip(1F 8B)·zip(50 4B 03 04, 빈 zip 50 4B 05 06, 나눈 zip 50 4B 07 08)인가 */
@@ -84,8 +94,12 @@ export function readMemberLines(bytes: Uint8Array): MemberLines | UploadRejectio
   const lines = text.split('\n');
   if (lines.length > 0 && lines.at(-1) === '') lines.pop();
   if (lines.length > MAX_LINES) return 'TOO_MANY_LINES';
-  const codes = new Map<string, number[]>();
-  const invalidLines: number[] = [];
+  const placeOf = new Map<string, number>();
+  const codeLines = new Uint32Array(lines.length);
+  const codeAt = new Uint32Array(lines.length);
+  const invalidLines = new Uint32Array(lines.length);
+  let valid = 0;
+  let invalid = 0;
   lines.forEach((raw, i) => {
     const n = i + 1;
     let s = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
@@ -94,14 +108,16 @@ export function readMemberLines(bytes: Uint8Array): MemberLines | UploadRejectio
     if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) s = s.slice(1, -1).replace(/^[ \t]+|[ \t]+$/g, '');
     const code = s.toUpperCase();
     if (!MEMBER_CODE.test(code)) {
-      invalidLines.push(n);
+      invalidLines[invalid++] = n;
       return;
     }
-    const seen = codes.get(code);
-    if (seen) seen.push(n);
-    else codes.set(code, [n]);
+    let place = placeOf.get(code);
+    if (place === undefined) placeOf.set(code, (place = placeOf.size));
+    codeLines[valid] = n;
+    codeAt[valid++] = place;
   });
-  return { codes, invalidLines };
+  // slice로 쓴 만큼만 남긴다(스레드 밖으로 넘길 때 빈 자리까지 넘기지 않게)
+  return { codes: [...placeOf.keys()], codeLines: codeLines.slice(0, valid), codeAt: codeAt.slice(0, valid), invalidLines: invalidLines.slice(0, invalid) };
 }
 
 /** 조건이 그 명단 키를 buyer.lists로 쓰는가 */

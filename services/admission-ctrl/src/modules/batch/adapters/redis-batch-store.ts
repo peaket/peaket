@@ -212,9 +212,8 @@ export class RedisBatchStore implements BatchStore {
     return { atMs: Number(at), root: root ?? null, repairAtMs: repair === null || repair === undefined ? null : Number(repair) };
   }
 
-  async writeResults(group: ShuffleGroup, entries: readonly BatchEntry[], gen: number, expireAtMs: number): Promise<void> {
-    for (let i = 0; i < entries.length; i += CHUNK) {
-      const chunk = entries.slice(i, i + CHUNK);
+  async writeResults(group: ShuffleGroup, entries: Iterable<BatchEntry>, gen: number, expireAtMs: number): Promise<void> {
+    for (const chunk of chunksOf(entries, CHUNK)) {
       for (let attempt = 1; ; attempt++) {
         try {
           await Promise.all(
@@ -261,15 +260,14 @@ export class RedisBatchStore implements BatchStore {
     await this.redis.evalScript(CLEAR_REPAIR, [keys.batchDone(eventId)], [`repair:${batchNo}`, String(repairAtMs)]);
   }
 
-  async toRemoveAmong(eventId: string, group: ShuffleGroup, hashes: readonly string[]): Promise<string[]> {
+  async toRemoveAmong(eventId: string, group: ShuffleGroup, hashes: Iterable<string>): Promise<string[]> {
     const k = keys.verify(eventId);
     // 100만 명이면 해시를 읽는 왕복이 1,000번이다. 돌릴 것이 없다는 것을 한 번에 알면 읽지 않는다: 묶음은 취소가 남긴 표시, 로비는 verify가 빈지(ADR-0233)
     const d = keys.batchDone(eventId);
     const any = group === 'lobby' ? await this.redis.command(['HLEN', k], { key: k }) : await this.redis.command(['HEXISTS', d, `orphan:${group}`], { key: d });
     if (Number(any) === 0) return [];
     const out: string[] = [];
-    for (let i = 0; i < hashes.length; i += CHUNK) {
-      const chunk = hashes.slice(i, i + CHUNK);
+    for (const chunk of chunksOf(hashes, CHUNK)) {
       const vals = (await this.redis.command(['HMGET', k, ...chunk], { key: k })) as unknown[];
       chunk.forEach((h, j) => {
         if (removedAtPublish(str(vals[j]))) out.push(h);
@@ -277,6 +275,18 @@ export class RedisBatchStore implements BatchStore {
     }
     return out;
   }
+}
+
+/** size개씩 묶는다. 묶음을 달라고 할 때 비로소 꺼낸다 */
+function* chunksOf<T>(items: Iterable<T>, size: number): Generator<T[]> {
+  let chunk: T[] = [];
+  for (const item of items) {
+    chunk.push(item);
+    if (chunk.length < size) continue;
+    yield chunk;
+    chunk = [];
+  }
+  if (chunk.length > 0) yield chunk;
 }
 
 const STOP_REASONS: readonly string[] = ['beacon', 'stale_round', 'late_commit', 'no_commit', 'late_root', 'members_changed', 'unauthorized', 'seed_unavailable'];

@@ -58,7 +58,7 @@ const overlapLayout: CheckedLayout = {
 };
 /** 가져오기가 돌려줄 배치. 저장이 매긴 좌석 ID를 넣어 두 경로의 경고 좌석을 견준다 */
 let parsed: CheckedLayout = overlapLayout;
-const parser = { parse: async () => ({ status: 'PARSED' as const, layout: parsed, errors: [], ignored: [] }) };
+const parser = { parse: async () => ({ status: 'PARSED' as const, layoutJson: new TextEncoder().encode(JSON.stringify(parsed)), errors: [], ignored: [] }) };
 
 beforeAll(async () => {
   pg = await startPostgres();

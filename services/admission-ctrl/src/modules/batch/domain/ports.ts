@@ -1,5 +1,5 @@
 // 묶음 게시 컨텍스트의 포트: 대기열 Redis의 묶음 기록, 시드·비콘, 결과 파일(docs/features/queue-admission.md §3 '묶음의 첫 구현'). 구간은 동시 도착 묶음(1)과 로비(lobby)다(HOT-040, ADR-0231).
-import { merkleRoot, type ShuffleGroup } from '@peaket/shuffle';
+import { merkleRoot, type ShuffleGroup, shuffleOrder } from '@peaket/shuffle';
 
 export type { ShuffleGroup };
 
@@ -46,7 +46,7 @@ export interface BatchStore {
   /** 게시 표시. 게시 전이면 null */
   published(eventId: string, group: ShuffleGroup): Promise<PublishedBatch | null>;
   /** 사람별 결과 q:batch:{토큰 해시} = {번호}:{세대}(수명 판매 종료). 같은 값을 다시 써도 되므로 잠시 안 되면 그 덩어리를 다시 보낸다 */
-  writeResults(group: ShuffleGroup, entries: readonly BatchEntry[], gen: number, expireAtMs: number): Promise<void>;
+  writeResults(group: ShuffleGroup, entries: Iterable<BatchEntry>, gen: number, expireAtMs: number): Promise<void>;
   /** 아무도 갖지 않는 번호(잃은 SADD의 자리)를 빠진 번호 비트맵에 켠다 */
   markRemoved(eventId: string, seqs: readonly number[], expireAtMs: number): Promise<void>;
   /** 게시 시각과 머클 루트를 비어 있을 때만 쓴다(두 번째 게시가 게시 시각을 늦춰 분산 창을 다시 닫지 않게) */
@@ -63,7 +63,7 @@ export interface BatchStore {
   /** 다시 쓰기 표시를 본 값일 때만 지운다 */
   clearRepair(eventId: string, group: ShuffleGroup, repairAtMs: number): Promise<void>;
   /** q:{event:E}:verify에서 값이 VERIFYING·BLOCKED(§7)이거나 ORPHAN(목록 고정 뒤 되돌리기·취소가 남긴 주인 없는 자리)인 해시들. 게시 때 그 번호를 빠진 번호로 돌린다. 돌릴 것이 없다는 것을 한 번에 알면 해시를 읽지 않는다(ADR-0233) */
-  toRemoveAmong(eventId: string, group: ShuffleGroup, hashes: readonly string[]): Promise<string[]>;
+  toRemoveAmong(eventId: string, group: ShuffleGroup, hashes: Iterable<string>): Promise<string[]>;
 }
 
 /** 일정에서 게시가 쓰는 값 */
@@ -99,6 +99,14 @@ export interface RootCalculator {
 export const inlineRoots: RootCalculator = {
   root: async (sorted) => ({ root: merkleRoot(Array.from({ length: sorted.byteLength / HASH_BYTES }, (_, i) => sorted.subarray(i * HASH_BYTES, (i + 1) * HASH_BYTES))), threads: 0 }),
 };
+
+export const ORDER_MAKER = Symbol('admission.OrderMaker');
+/** 결합 키로 섞은 순번(순위 → 정렬한 목록의 자리). 어떤 길로 정해도 값은 같다(ADR-0624) */
+export interface OrderMaker {
+  order(count: number, key: Uint8Array): Promise<Uint32Array>;
+}
+/** 주 스레드에서 정한다 */
+export const inlineOrder: OrderMaker = { order: async (count, key) => shuffleOrder(count, key) };
 
 export const ROOT_SIGNALS = Symbol('admission.RootSignals');
 /** 루트를 공시한 때의 시간 기록(ADR-0459 결정 5). sinceFixMs·leadMs는 저장소 시각, 단계별 시간은 단조 시계로 잰다 */
@@ -198,9 +206,12 @@ export interface Beacon {
 }
 
 export const RESULT_FILES = Symbol('admission.ResultFiles');
+/** 결과 파일을 고르는 토큰 해시 앞자리 수(queue-svc의 202 resultPath와 같다). 파일 수 = 16진 앞 세 자리(4,096개 [가정], ADR-0232 결정 2) */
+export const RESULT_PREFIX_LEN = 3;
 /** 결과 파일 {shuffle-results|batch-results}/{토큰 해시 앞 세 자리}.json({해시: 번호}). 운영은 객체 저장소(ObjectStoreResultFiles, ADR-0232 결정 1) */
 export interface ResultFiles {
-  write(eventId: string, group: ShuffleGroup, files: ReadonlyMap<string, Record<string, number>>): Promise<void>;
+  /** 파일은 쓸 차례에 하나씩 꺼낸다. 한꺼번에 펼치면 100만 명에서 이벤트 루프가 1초 넘게 멈춘다(ADR-0624) */
+  write(eventId: string, group: ShuffleGroup, files: Iterable<readonly [string, Record<string, number>]>): Promise<void>;
 }
 
 /** 객체 저장소 쓰기(실제 S3 어댑터는 BUILD_ORDER HOT-012). 실패하면 던진다. 구현은 호출마다 짧은 마감(5초 [가정])을 둬야 한다. 마감이 없어 PUT이 멈추면 그 구간의 게시가 영영 끝나지 않는다 */

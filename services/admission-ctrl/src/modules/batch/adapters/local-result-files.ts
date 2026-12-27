@@ -11,7 +11,7 @@ export class LocalResultFiles implements ResultFiles {
   constructor(private readonly dir: string) {}
 
   /** 파일마다 임시 파일에 쓴 뒤 이름을 바꾼다(받는 쪽이 반쯤 쓴 파일을 읽지 않게) */
-  async write(eventId: string, group: ShuffleGroup, files: ReadonlyMap<string, Record<string, number>>): Promise<void> {
+  async write(eventId: string, group: ShuffleGroup, files: Iterable<readonly [string, Record<string, number>]>): Promise<void> {
     if (!EVENT_ID.test(eventId)) throw new Error(`회차 ID 모양이 틀렸다: ${eventId}`);
     const dir = join(this.dir, eventId, group === 'lobby' ? 'shuffle-results' : 'batch-results');
     mkdirSync(dir, { recursive: true });

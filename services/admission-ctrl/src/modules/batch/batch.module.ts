@@ -4,7 +4,7 @@ import type { HotRedis } from '@peaket/platform';
 import { ADMISSION_REDIS, MIN_REPLICAS, RedisBatchStore, RedisShuffleRecords, WAIT_REDIS } from './adapters/redis-batch-store.js';
 import { PublishBatchResults } from './application/publish-batch-results.js';
 import { RevealShuffleSeeds } from './application/reveal-shuffle-seeds.js';
-import { BATCH_STORE, BEACON, type Beacon, denyRunbookAuth, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleRecords } from './domain/ports.js';
+import { BATCH_STORE, BEACON, type Beacon, denyRunbookAuth, ORDER_MAKER, type OrderMaker, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleRecords } from './domain/ports.js';
 
 export interface BatchModuleOptions {
   redis: HotRedis;
@@ -22,6 +22,8 @@ export interface BatchModuleOptions {
   /** 머클 루트 계산기(없으면 주 스레드가 센다)와 공시 시간 기록(ADR-0459 결정 3·5) */
   roots?: RootCalculator;
   rootSignals?: RootSignals;
+  /** 셔플 순번 계산(없으면 주 스레드가 한다, ADR-0624) */
+  orders?: OrderMaker;
 }
 
 @Module({})
@@ -43,6 +45,7 @@ export class BatchModule {
         { provide: RESULT_FILES, useValue: o.files },
         ...(o.roots ? [{ provide: ROOT_CALCULATOR, useValue: o.roots }] : []),
         ...(o.rootSignals ? [{ provide: ROOT_SIGNALS, useValue: o.rootSignals }] : []),
+        ...(o.orders ? [{ provide: ORDER_MAKER, useValue: o.orders }] : []),
       ],
       exports: [PublishBatchResults, RevealShuffleSeeds],
     };

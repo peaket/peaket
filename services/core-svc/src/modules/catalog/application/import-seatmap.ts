@@ -2,12 +2,13 @@
 // 차례(먼저 걸린 것으로 답한다): 소속 확인(404) → X-Requested-With(400, 받는 층) → 파일 10MB(413, 작업을 부르지 않는다) → multipart 칸(400)
 // → 압축 파일(413) → seatmap-worker 해석(데드라인 10초, 답이 없으면 503) → REJECTED면 422 → PARSED면 다시 보기 → 200.
 // 원본 파일은 어디에도 저장하지 않는다(seat-hold ASVS 5.3.1). 기록에는 형식·크기·좌석·구역 수·결과 코드만 싣고 파트너 글자는 넣지 않는다(16.1.1·16.4.1).
-import { checkSeatmap, type SeatMapWarning } from '@peaket/validation/seatmap-checks';
+import type { SeatMapWarning } from '@peaket/validation/seatmap-checks';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError, RequestValidationError } from '@peaket/platform';
+import { CPU_TASKS, CpuTaskBusy, CpuTaskFailed, type CpuTasks, type LayoutReview } from '../domain/cpu-tasks.js';
 import { PARTNER_PRODUCTION_MEDIA, type PartnerProductionMedia, SEATMAP_PARSER, type SeatmapParser, SeatmapWorkerUnavailable } from '../domain/media-ports.js';
-import { type CheckedLayout, isCompressed, layoutCounts, recheckLayout, SEATMAP_FILE_MAX_BYTES, SEATMAP_MAX_ISSUES, type SeatmapFormat, type SeatmapIssue, tooMany } from '../domain/seatmap-import.js';
-import { featureOff, notFound, seatmapImportRejected, seatmapImportTooLarge, seatmapWorkerUnavailable } from './problems.js';
+import { isCompressed, SEATMAP_FILE_MAX_BYTES, SEATMAP_MAX_ISSUES, type SeatmapFormat, type SeatmapIssue } from '../domain/seatmap-import.js';
+import { cpuTaskBusy, featureOff, notFound, seatmapImportRejected, seatmapImportTooLarge, seatmapWorkerUnavailable } from './problems.js';
 import { strictFields, type UploadForm } from './upload-form.js';
 
 /** 등록 전 가져오기: 계정마다 분당 10번 [가정](ADR-0607 결정 7) */
@@ -20,7 +21,8 @@ const FORMATS: readonly SeatmapFormat[] = ['SVG', 'JSON', 'CSV'];
 
 export interface SeatMapImportResult {
   ok: boolean;
-  layout?: CheckedLayout;
+  /** 받은 쪽이 그대로 보내는 배치 JSON(ok일 때만) */
+  layoutJson?: Uint8Array;
   errors: SeatmapIssue[];
   warnings: SeatMapWarning[];
 }
@@ -38,6 +40,7 @@ export class ImportSeatmap {
     @Inject(PARTNER_PRODUCTION_MEDIA) private readonly media: PartnerProductionMedia,
     @Inject(SEATMAP_PARSER) private readonly parser: SeatmapParser,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(CPU_TASKS) private readonly cpu: CpuTasks,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
   ) {}
 
@@ -94,26 +97,39 @@ export class ImportSeatmap {
       throw seatmapImportRejected(code);
     }
     const svgWarnings: SeatMapWarning[] = parsed.ignored.length > 0 ? [{ code: 'SVG_IGNORED' as const, ignored: parsed.ignored }] : [];
-    // 개수 상한은 스키마 검사보다 먼저 본다(ADR-0257 결정 8)
-    const over = parsed.tooMany ?? (parsed.layout === 'invalid' ? undefined : tooMany(parsed.layout));
-    if (over) {
-      this.#warn({ kind: 'security', event: 'seatmap_worker_result_invalid', ...at, code: over }, 'seatmap-worker의 배치가 개수 상한을 넘었다');
-      this.#info({ ...at, result: 'rejected', code: over });
-      throw seatmapImportRejected(over);
+    const review = await this.#review(parsed.layoutJson, at);
+    if (review.kind === 'too-many') {
+      this.#warn({ kind: 'security', event: 'seatmap_worker_result_invalid', ...at, code: review.code }, 'seatmap-worker의 배치가 개수 상한을 넘었다');
+      this.#info({ ...at, result: 'rejected', code: review.code });
+      throw seatmapImportRejected(review.code);
     }
-    if (parsed.layout === 'invalid') {
+    if (review.kind === 'invalid') {
       // 작업이 계약 모양이 아닌 배치를 돌려줬다(작업 결과가 바뀐 것으로 본다)
       this.#warn({ kind: 'security', event: 'seatmap_worker_result_invalid', ...at }, 'seatmap-worker의 배치가 계약 모양이 아니다');
       this.#info({ ...at, result: 'invalid', code: 'LAYOUT_INVALID' });
       return { ok: false, errors: [{ line: 0, field: 'layout', code: 'LAYOUT_INVALID' }], warnings: svgWarnings };
     }
     // 작업의 행 오류와 다시 보기 오류를 합쳐 1,000개까지 싣는다
-    const errors = [...parsed.errors, ...recheckLayout(parsed.layout)].slice(0, SEATMAP_MAX_ISSUES);
+    const errors = [...parsed.errors, ...review.errors].slice(0, SEATMAP_MAX_ISSUES);
     // 업무 경고는 행 오류와 별개다. 같은 검사기를 저장·에디터도 부른다(ADR-0264 결정 15)
-    const warnings = [...svgWarnings, ...checkSeatmap(parsed.layout)];
-    const counts = layoutCounts(parsed.layout);
-    this.#info({ ...at, ...counts, result: errors.length === 0 ? 'ok' : 'invalid', ...(errors[0] ? { code: errors[0].code } : {}), errorCount: errors.length, ignoredCount: parsed.ignored.length, warningCount: warnings.length });
-    return errors.length === 0 ? { ok: true, layout: parsed.layout, errors, warnings } : { ok: false, errors, warnings };
+    const warnings = [...svgWarnings, ...review.warnings];
+    this.#info({ ...at, seats: review.seats, sections: review.sections, result: errors.length === 0 ? 'ok' : 'invalid', ...(errors[0] ? { code: errors[0].code } : {}), errorCount: errors.length, ignoredCount: parsed.ignored.length, warningCount: warnings.length });
+    return errors.length === 0 ? { ok: true, layoutJson: review.layoutJson, errors, warnings } : { ok: false, errors, warnings };
+  }
+
+  /** 배치 다시 보기는 작업 스레드가 한다(ADR-0622) */
+  async #review(layoutJson: Uint8Array, at: Record<string, unknown>): Promise<LayoutReview> {
+    try {
+      return await this.cpu.reviewLayout(layoutJson);
+    } catch (e) {
+      if (e instanceof CpuTaskBusy) {
+        this.#info({ ...at, result: 'busy' });
+        throw cpuTaskBusy();
+      }
+      if (!(e instanceof CpuTaskFailed)) throw e;
+      this.#info({ ...at, result: 'unavailable', code: e.reason });
+      throw seatmapWorkerUnavailable();
+    }
   }
 
   #info(line: Record<string, unknown>): void {

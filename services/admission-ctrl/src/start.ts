@@ -6,7 +6,7 @@ import type { Writable } from 'node:stream';
 import { createHotRedis, createService, inClusterLeaseApi, LeaseElector, type LeaseApi, memoryLeaseApi, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
 import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
-import { CommittedSeedSource, kmsSeedClient, minReplicasOf, type RootDisclosure, RedisBatchStore, RedisShuffleRecords, resultFilesFromEnv, shuffleRuntimeFromEnv, ThreadRootCalculator } from './modules/batch/index.js';
+import { CommittedSeedSource, kmsSeedClient, minReplicasOf, type RootDisclosure, RedisBatchStore, RedisShuffleRecords, resultFilesFromEnv, shuffleRuntimeFromEnv, ThreadOrderMaker, ThreadRootCalculator } from './modules/batch/index.js';
 import { AdmissionLeader, ApplyLeaderControl, AutoActionEvents, type AutoActionProducer, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, LeaderPodMark, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
 import { startAdmissionControlServer } from './control/control-server.js';
 import { ApplyRb35, commanderKeysFromProcess, RedisRb35Store, Rb35Worker, SignedMarkAuth } from './modules/rb35/index.js';
@@ -120,6 +120,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         beacon: shuffleRuntime!.beacon(shuffleRecords),
         files: resultFiles,
         roots: new ThreadRootCalculator(),
+        orders: new ThreadOrderMaker({ onFallback: (f) => service.logger.warn({ event: 'shuffle_order_fallback', ...f }, '셔플 순번을 정했다(워커 스레드가 실패해 주 스레드가 정했다)') }),
         rootSignals: {
           disclosed: (d: RootDisclosure) => {
             metrics.rootDisclosed(d.sinceFixMs);

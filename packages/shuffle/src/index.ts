@@ -142,13 +142,29 @@ export function* wordStream(key: Uint8Array): Generator<number> {
 
 /** 편향 없는 Fisher–Yates. 입력은 바꾸지 않고 섞은 사본을 돌려준다 */
 export function shuffle<T>(items: readonly T[], key: Uint8Array): T[] {
-  const w = wordStream(key);
-  return shuffleWith(items, () => w.next().value as number);
+  return shuffleWith(items, wordsOf(key));
 }
+
+/** 0부터 count - 1까지의 자리를 섞은 값: 순위 → 정렬한 목록의 자리. 같은 키면 shuffle과 같은 차례다. 스레드 사이를 복사 없이 옮기게 형식 배열로 준다(ADR-0624) */
+export function shuffleOrder(count: number, key: Uint8Array): Uint32Array<ArrayBuffer> {
+  const order = Uint32Array.from({ length: count }, (_, i) => i);
+  swapInPlace(order, wordsOf(key));
+  return order;
+}
+
+const wordsOf = (key: Uint8Array): (() => number) => {
+  const w = wordStream(key);
+  return () => w.next().value as number;
+};
 
 /** 단어를 주는 함수로 섞는다. 거부 표본추출은 2^32분의 몇 확률이라 시험은 이 함수에 고른 단어를 넣어 일으킨다 */
 export function shuffleWith<T>(items: readonly T[], next: () => number): T[] {
   const a = [...items];
+  swapInPlace(a, next);
+  return a;
+}
+
+function swapInPlace<T>(a: { readonly length: number; [i: number]: T }, next: () => number): void {
   for (let i = a.length - 1; i > 0; i--) {
     const bound = i + 1;
     const limit = Math.floor(TWO32 / bound) * bound;
@@ -159,7 +175,6 @@ export function shuffleWith<T>(items: readonly T[], next: () => number): T[] {
     a[i] = a[j]!;
     a[j] = t;
   }
-  return a;
 }
 
 /** 셔플 전 배열: 토큰 해시(16진 소문자)의 오름차순. 바이트 순서와 같다 */
