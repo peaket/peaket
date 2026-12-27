@@ -1,7 +1,7 @@
 // SCR-065 계약 변경·판매자 검토를 실제로 누르고, 다른 파트너를 골랐을 때 남는 것을 본다(F-07-9 T2-12, J-T45 ⑧, RV-03, ADR-0606).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { done, held, nameOf, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
+import { done, held, nameOf, offline, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 
 const PATH = '/v1/ops/promoters';
 const A = `${PATH}/promoter-a`;
@@ -169,4 +169,30 @@ test('SCR065 다른 파트너를 고르면 쓰던 계약 변경을 버리고, �
   late.release();
   await s.settle();
   assert.equal(s.field('변경 사유').value, '나 파트너 재계약');
+});
+
+test('SCR065_RV-03 등록과 계약 변경의 답을 듣지 못해 다시 누르면 같은 멱등 키로 보낸다', async (t) => {
+  const s = await openPartners(t, { [`POST ${PATH}`]: offline, [`POST ${CHANGE}`]: offline });
+  const keys = (path) => s.posts(path).map((c) => c.headers['idempotency-key']);
+  await s.press('파트너사 등록');
+  await s.change(s.field('상호'), '다 파트너');
+  const idle = () => s.until(() => !s.all((n) => n.tag === 'button' && n.props.disabled).length, '실패');
+  const press = async (label) => { await s.press(label); await idle(); };
+  await press('등록');
+  const attempts = keys(PATH).length;
+  await press('등록');
+  assert.ok(keys(PATH).length > attempts);
+  assert.equal(new Set(keys(PATH)).size, 1, '같은 파트너사가 두 번 등록될 수 있다');
+  await s.change(s.field('상호'), '라 파트너');
+  await press('등록');
+  assert.equal(new Set(keys(PATH)).size, 2, '바뀐 내용은 새 요청이다');
+
+  await s.press('변경 요청');
+  await s.change(s.field('수수료율(%) — '), '8.75');
+  await s.change(s.field('변경 사유'), '재계약');
+  await press('변경 요청 보내기');
+  const changes = keys(CHANGE).length;
+  await press('변경 요청 보내기');
+  assert.ok(keys(CHANGE).length > changes);
+  assert.equal(new Set(keys(CHANGE)).size, 1);
 });

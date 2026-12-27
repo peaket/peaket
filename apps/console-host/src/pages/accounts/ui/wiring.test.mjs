@@ -37,9 +37,9 @@ test('SCR064_ 쓰기 경로는 역할 변경 If-Match·권한 변경 재인증·
   }
   assert.match(src, /'If-Match': match/);
   assert.match(src, /'X-Reauth-Token': token/);
-  assert.match(src, /'Idempotency-Key': key/);
+  assert.match(src, /'Idempotency-Key': intent\.idempotencyKey/);
   assert.match(src, /askReauth\('PERMISSION_CHANGE'\)/);
-  assert.match(src, /crypto\.randomUUID\(\)/);
+  assert.match(src, /writeIntent<unknown>\(body, unheardInvite\)/);
 });
 
 test('SCR064_ 재인증은 act PERMISSION_CHANGE로 요청하고 공용 대화상자를 쓰지 않는다', () => {

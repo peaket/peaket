@@ -6,7 +6,7 @@ import { promoterChanged } from './promoter-queries';
 import type { PromoterDesk } from './use-promoter-desk';
 
 export function useContractChange(promoterId: string, desk: PromoterDesk) {
-  const { client, setNotice, setBusy } = desk;
+  const { client, setNotice, setBusy, sendOnce } = desk;
   const [isOpen, setOpen] = useState(false);
   const [draft, setDraft] = useState<ContractChangeDraft>(EMPTY_CONTRACT_CHANGE);
 
@@ -19,7 +19,7 @@ export function useContractChange(promoterId: string, desk: PromoterDesk) {
     setBusy(true);
     try {
       const { createOpsPromoterContractTermChange } = await import('@peaket/api-client/endpoints/ops');
-      await createOpsPromoterContractTermChange(promoterId, checked.body, { headers: { 'idempotency-key': crypto.randomUUID() } });
+      await sendOnce(['contract-term-change', promoterId, checked.body], (key) => createOpsPromoterContractTermChange(promoterId, checked.body, { headers: { 'idempotency-key': key } }));
       setOpen(false);
       setDraft(EMPTY_CONTRACT_CHANGE);
       setNotice({ tone: 'ok', text: '변경 요청을 보냈습니다. 요청자가 아닌 commander가 승인해야 적용됩니다.' });

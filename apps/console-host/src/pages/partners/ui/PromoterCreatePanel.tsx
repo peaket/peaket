@@ -20,7 +20,7 @@ export function PromoterCreatePanel({ isOpen, desk, onClose, onCreated }: Promot
   const [kind, setKind] = useState<GuaranteeKind>('DEPOSIT');
 
   const create = async () => {
-    const { client, setNotice, setBusy, keepNoticeUntil } = desk;
+    const { client, setNotice, setBusy, keepNoticeUntil, sendOnce } = desk;
     const legalName = name.trim();
     const commissionRateBp = parseBp(rate);
     const guaranteeRateBp = parseBp(guarantee);
@@ -31,7 +31,8 @@ export function PromoterCreatePanel({ isOpen, desk, onClose, onCreated }: Promot
     setBusy(true);
     try {
       const { createOpsPromoter } = await import('@peaket/api-client/endpoints/ops');
-      const created = await createOpsPromoter({ legalName, commissionRateBp, guaranteeRateBp, guaranteeKind: kind }, { headers: { 'idempotency-key': crypto.randomUUID() } });
+      const body = { legalName, commissionRateBp, guaranteeRateBp, guaranteeKind: kind };
+      const created = await sendOnce(['promoter', body], (key) => createOpsPromoter(body, { headers: { 'idempotency-key': key } }));
       onClose();
       setName('');
       const { promoterId } = created.data as unknown as { promoterId: string };

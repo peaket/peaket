@@ -118,12 +118,12 @@ test('SCR065_오류_문구는_409·422·503을_구분하고_서버_원문을_그
 
 test('SCR065_RV-03_계약_변경_요청은_멱등_키를_보낸다', () => {
   const src = pageSource(new URL('../', import.meta.url));
-  assert.match(src, /crypto\.randomUUID\(\)/, '멱등 키를 만들지 않는다');
+  assert.match(src, /sendOnce\(\['contract-term-change', promoterId, checked\.body\], \(key\) =>/, '파트너와 바꿀 내용으로 멱등 키를 정하지 않는다');
   const at = src.indexOf('createOpsPromoterContractTermChange(');
   assert.ok(at >= 0, 'createOpsPromoterContractTermChange 호출이 없다');
   const call = src.slice(at, at + 900);
   assert.match(call, /headers\s*:/, '생성 호출에 머리(options)를 넘기지 않는다');
-  assert.match(call, /['"]idempotency-key['"]\s*:/i, '생성 호출이 Idempotency-Key를 싣지 않는다');
+  assert.match(call, /['"]idempotency-key['"]\s*:\s*key\b/i, '생성 호출이 Idempotency-Key를 싣지 않는다');
 });
 
 test('F-07-9 T2-12_파트너를_바꾸면_이전_상세·검토를_버리고_늦게_온_응답으로_덮지_않는다', () => {

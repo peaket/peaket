@@ -1,7 +1,7 @@
 // SCR-064 초대·역할 변경·지정·세션 끊기를 실제로 누른다(SCR-064, ADR-0606). 재인증 뒤 이어지는 요청의 머리와, 다른 계정을 골랐을 때 남는 것을 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { done, held, nameOf, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
+import { done, held, nameOf, offline, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 import { hideTab, showTab } from '../../../shared/lib/test-focus.mjs';
 import { ACC1, ACC2, ACC3, APPROVAL, PROMOTER, SESSION1, account, accountDetail } from '../model/accounts.test.fakes.mjs';
 
@@ -201,4 +201,22 @@ test('SCR064 쓰기 ⑧ 재인증하는 사이 고른 계정이 목록에서 사
   await s.reauth();
   assert.deepEqual(s.server.writes(), [`POST ${REAUTH}`, `PUT ${ONE}/role`]);
   assert.ok(s.text().includes('파트너사의 마지막 관리자는 낮추거나 지울 수 없습니다'));
+});
+
+test('SCR064 쓰기 초대의 답을 듣지 못해 다시 보내면 같은 멱등 키를 써 초대가 두 번 가지 않는다', async (t) => {
+  const s = await openAccounts(t, { [`POST ${LIST}`]: offline });
+  await s.click(s.button('초대 보내기'));
+  const box = () => s.dialog('관리 계정 초대');
+  await s.change(s.field(box(), '업무 이메일'), 'new@peaket.example');
+  await s.change(s.field(box(), '표시 이름'), '새 사람');
+  const submit = async () => {
+    await s.press(box(), '초대 링크 보내기');
+    await s.reauth();
+    await s.until(() => s.alerts() !== '' && !s.text().includes('보내는 중'), '실패');
+  };
+  await submit();
+  await submit();
+  const keys = s.writes('POST', LIST).map((c) => c.headers['idempotency-key']);
+  assert.ok(keys.length >= 2);
+  assert.equal(new Set(keys).size, 1);
 });

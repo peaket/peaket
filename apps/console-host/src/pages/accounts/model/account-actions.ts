@@ -3,6 +3,7 @@
 // commander 역할 변경은 202 승인 업무)·deleteOpsAdminAccountSessions(재인증 없음), docs/security/authz-matrix.md §6.1.
 // 재인증은 act PERMISSION_CHANGE(패스키까지)이고 토큰은 그 요청의 X-Reauth-Token 머리로만 간다.
 // 화면 검사는 편의이고, 서버가 역할·대상 조건·If-Match를 다시 본다.
+import { isOutcomeUnknown, writeIntent, type WriteIntent } from '@peaket/api-client/query';
 import { ensureConsoleApi } from '@/shared/api';
 import {
   accountProblem,
@@ -63,8 +64,6 @@ const isReauthRequired = (e: unknown): boolean => {
   return p.status === 403 && p.type === 'reauth-required';
 };
 
-const uuid = (): string => crypto.randomUUID();
-
 export interface AccountActions {
   /** 초대 링크 보내기(24시간 1회). 응답은 INVITED 계정이다 */
   invite(draft: InviteDraft): Promise<ActionResult<AccountRow>>;
@@ -92,6 +91,8 @@ export function createAccountActions({
   askReauth: (act: 'PERMISSION_CHANGE') => Promise<string | null>;
 }): AccountActions {
   const inFlight = new Set<string>();
+  /** 답을 듣지 못한 초대. 같은 내용으로 다시 보내면 이 키를 써 초대가 두 번 가지 않는다 */
+  let unheardInvite: WriteIntent<unknown> | null = null;
   const once = async <T>(key: string, run: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> => {
     if (inFlight.has(key)) return { kind: 'busy' };
     inFlight.add(key);
@@ -142,12 +143,16 @@ export function createAccountActions({
       const body = inviteBodyOf(draft);
       if (!body) return Promise.resolve({ kind: 'invalid', message: '초대 값을 다시 확인해 주세요' });
       return once('invite', async () => {
-        const key = uuid();
+        const intent = writeIntent<unknown>(body, unheardInvite);
+        unheardInvite = intent;
         const out = await withReauth(async (token) => {
           const { createOpsAdminAccount } = await import('@peaket/api-client/endpoints/ops');
-          const r = await createOpsAdminAccount(body, { headers: { 'X-Reauth-Token': token, 'Idempotency-Key': key } });
+          const r = await createOpsAdminAccount(body, { headers: { 'X-Reauth-Token': token, 'Idempotency-Key': intent.idempotencyKey } });
           return r.data;
         });
+        // status 0은 답이 없다는 뜻이다(problemOf)
+        const isUnheard = out.kind === 'cancelled' || (out.kind === 'problem' && (out.status === 0 || isOutcomeUnknown(out)));
+        if (!isUnheard) unheardInvite = null;
         if (out.kind !== 'done') return out;
         const account = mapAccount(out.value);
         if (!account) return { kind: 'problem', status: 0, message: '초대는 보냈지만 응답에서 계정을 읽지 못했습니다. 목록을 새로 고쳐 주세요' };
