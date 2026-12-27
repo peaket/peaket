@@ -497,7 +497,7 @@ export async function applyManualFixtures(o = {}) {
     );
     if (![200, 201].includes(seatmap.status)) throw new Error(`수동 공연 좌석맵 등록 실패: ${seatmap.status} ${tail(seatmap.text)}`);
     psql('peaket_demo_core', demoReviewImagesSql({ productionId, title: MANUAL_SALE_REVIEW_TITLE, ...MANUAL_SALE_REVIEW_IMAGES }));
-    const submitted = await apiCall('partner-api', 'POST', `/v1/partner/productions/${productionId}/sale-review`, saleReviewPayload(), partnerCookie);
+    const submitted = await apiCall('partner-api', 'POST', `/v1/partner/productions/${productionId}/sale-review`, saleReviewPayload(), partnerCookie, { 'idempotency-key': randomUUID() });
     if (![200, 202, 409].includes(submitted.status)) throw new Error(`수동 공연 판매 검사 제출 실패: ${submitted.status} ${tail(submitted.text)}`);
     saleReviewCreated = 1;
   }
@@ -577,7 +577,7 @@ export async function applyManualFixtures(o = {}) {
       if (eventIds.length === 0) throw new Error(`오픈 예정 공연 ${spec.title}의 회차를 찾지 못했습니다.`);
       await putShowcaseSeatmap(productionId, spec.prices);
       psql('peaket_demo_core', demoReviewImagesSql({ productionId, title: spec.title, posterId: spec.posterId, detailId: spec.detailId }));
-      const submitted = await apiCall('partner-api', 'POST', `/v1/partner/productions/${productionId}/sale-review`, saleReviewPayload(), partnerCookie);
+      const submitted = await apiCall('partner-api', 'POST', `/v1/partner/productions/${productionId}/sale-review`, saleReviewPayload(), partnerCookie, { 'idempotency-key': randomUUID() });
       if (![200, 202, 409].includes(submitted.status)) throw new Error(`오픈 예정 공연 판매 심사 제출 실패(${spec.title}): ${submitted.status} ${tail(submitted.text)}`);
       const approved = await apiCall(
         'ops-api',

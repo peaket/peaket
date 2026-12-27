@@ -178,4 +178,7 @@ export function parseIfMatch(value: string | undefined): number {
   return Number(m[1]);
 }
 
+/** 비밀 재발급의 결과 참조. 비밀은 적지 않고 발급 시각만 적어, 그 뒤 또 바뀌었는지 본다(ADR-0616 결정 3) */
+export const rotationRef = (record: Pick<WebhookEndpointRecord, 'secretIssuedAt'>): string => record.secretIssuedAt.toISOString();
+
 export { bad, preconditionFailed, rotationTooSoon, redeliveryConflict };

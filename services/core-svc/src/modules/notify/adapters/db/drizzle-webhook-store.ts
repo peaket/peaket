@@ -3,10 +3,10 @@
 // 파트너 역할은 끝점의 아홉 칸만 고친다(끝점 ID·판매자 칸은 못 고친다). 발송기 연결은 core_notify이고(ADR-0351), 이 표에서는 모든 끝점을 읽되
 // 켜진 끝점을 FAILING으로 끄는 세 칸(status·disabled_reason·version)만 고친다(ADR-0338 결정 1·2). 칸을 더 SET하거나 꺼진 끝점을 고치면 DB가 거절한다.
 import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import type { Database } from '@peaket/platform';
+import { type Database, type DbTransaction, IdempotencyStore, systemClock } from '@peaket/platform';
 import type { PartnerInboxEntry, PartnerInboxSignals } from '../../domain/partner-inbox.js';
-import type { WebhookStore } from '../../domain/ports.js';
-import type { DeliveryStatus, WebhookDeliveryRecord, WebhookEndpointRecord } from '../../domain/webhook.js';
+import type { WebhookRequestOnce, WebhookStore } from '../../domain/ports.js';
+import { type DeliveryStatus, rotationRef, type WebhookDeliveryRecord, type WebhookEndpointRecord } from '../../domain/webhook.js';
 import { insertPartnerInbox } from './partner-inbox-insert.js';
 import { webhookDelivery, webhookEndpoint } from './schema.js';
 
@@ -43,7 +43,13 @@ export class DrizzleWebhookStore implements WebhookStore {
     private readonly db: Database,
     /** 발송기 조립만 넘긴다. 없으면 새 알림을 세지 않는다 */
     private readonly inboxSignals?: PartnerInboxSignals,
+    /** 파트너 경로만 쓴다 */
+    private readonly idempotency: IdempotencyStore = new IdempotencyStore({ clock: systemClock }),
   ) {}
+
+  async findOnce(promoterId: string, once: WebhookRequestOnce) {
+    return this.db.transaction((tx) => this.idempotency.find(tx, once), { tenantId: promoterId, accessMode: 'read only' });
+  }
 
   async listEndpoints(promoterId: string) {
     return this.db.transaction(
@@ -65,51 +71,81 @@ export class DrizzleWebhookStore implements WebhookStore {
     );
   }
 
-  async insertEndpoint(record: WebhookEndpointRecord) {
-    await this.db.transaction(
-      async (tx) => {
-        await tx.insert(webhookEndpoint).values({
-          id: record.endpointId,
-          promoterId: record.promoterId,
-          url: record.url,
-          eventTypes: record.eventTypes,
-          status: record.status,
-          disabledReason: record.disabledReason,
-          secret: record.secret,
-          previousSecret: record.previousSecret,
-          secretIssuedAt: record.secretIssuedAt,
-          previousSecretValidUntil: record.previousSecretValidUntil,
-          version: record.version,
-        });
-      },
+  async insertEndpoint(record: WebhookEndpointRecord, once: WebhookRequestOnce) {
+    return this.db.transaction(
+      (tx) =>
+        this.idempotency.run(tx, once, {
+          execute: async () => {
+            await this.#insertIn(tx, record);
+            return { resultRef: record.endpointId, value: record.endpointId };
+          },
+          replay: async (endpointId) => endpointId,
+        }),
       { tenantId: record.promoterId },
     );
+  }
+
+  async #insertIn(tx: DbTransaction, record: WebhookEndpointRecord) {
+    await tx.insert(webhookEndpoint).values({
+      id: record.endpointId,
+      promoterId: record.promoterId,
+      url: record.url,
+      eventTypes: record.eventTypes,
+      status: record.status,
+      disabledReason: record.disabledReason,
+      secret: record.secret,
+      previousSecret: record.previousSecret,
+      secretIssuedAt: record.secretIssuedAt,
+      previousSecretValidUntil: record.previousSecretValidUntil,
+      version: record.version,
+    });
   }
 
   // 판 번호가 다르면 아무 행도 고치지 않고 conflict를 돌려준다(낙관적 잠금).
   // version은 앱이 보낸 값이 아니라 DB에서 1 올린다(두 요청이 같은 판을 보내도 한 번만 이긴다).
   async saveEndpoint(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number) {
-    return this.db.transaction(
-      async (tx) => {
-        const rows = await tx
-          .update(webhookEndpoint)
-          .set({
-            url: record.url,
-            eventTypes: record.eventTypes,
-            status: record.status,
-            disabledReason: record.disabledReason,
-            secret: record.secret,
-            previousSecret: record.previousSecret,
-            secretIssuedAt: record.secretIssuedAt,
-            previousSecretValidUntil: record.previousSecretValidUntil,
-            version: sql`${webhookEndpoint.version} + 1`,
-          })
-          .where(and(eq(webhookEndpoint.id, record.endpointId), eq(webhookEndpoint.promoterId, promoterId), eq(webhookEndpoint.version, expectedVersion)))
-          .returning();
-        return rows[0] ? endpointRecord(rows[0]) : 'conflict';
-      },
-      { tenantId: promoterId },
-    );
+    return this.db.transaction((tx) => this.#saveIn(tx, promoterId, record, expectedVersion), { tenantId: promoterId });
+  }
+
+  async rotateSecret(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number, once: WebhookRequestOnce) {
+    // 판이 어긋나면 던져 멱등 기록도 되돌린다. 남기면 다음 재전송이 바뀐 것으로 안다
+    class Conflict extends Error {}
+    try {
+      return await this.db.transaction(
+        (tx) =>
+          this.idempotency.run(tx, once, {
+            execute: async () => {
+              const saved = await this.#saveIn(tx, promoterId, record, expectedVersion);
+              if (saved === 'conflict') throw new Conflict();
+              return { resultRef: rotationRef(saved), value: rotationRef(saved) };
+            },
+            replay: async (ref) => ref,
+          }),
+        { tenantId: promoterId },
+      );
+    } catch (e) {
+      if (e instanceof Conflict) return 'conflict' as const;
+      throw e;
+    }
+  }
+
+  async #saveIn(tx: DbTransaction, promoterId: string, record: WebhookEndpointRecord, expectedVersion: number): Promise<WebhookEndpointRecord | 'conflict'> {
+    const rows = await tx
+      .update(webhookEndpoint)
+      .set({
+        url: record.url,
+        eventTypes: record.eventTypes,
+        status: record.status,
+        disabledReason: record.disabledReason,
+        secret: record.secret,
+        previousSecret: record.previousSecret,
+        secretIssuedAt: record.secretIssuedAt,
+        previousSecretValidUntil: record.previousSecretValidUntil,
+        version: sql`${webhookEndpoint.version} + 1`,
+      })
+      .where(and(eq(webhookEndpoint.id, record.endpointId), eq(webhookEndpoint.promoterId, promoterId), eq(webhookEndpoint.version, expectedVersion)))
+      .returning();
+    return rows[0] ? endpointRecord(rows[0]) : 'conflict';
   }
 
   async listDeliveries(promoterId: string, endpointId: string, status: readonly DeliveryStatus[] | undefined, limit: number) {

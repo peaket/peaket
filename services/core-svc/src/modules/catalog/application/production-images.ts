@@ -4,8 +4,9 @@
 // → 파일 앞부분과 Content-Type·확장자(415) → 상세 10장(409) → 격리 원본 쓰기 → 남은 시간(504) → 처리(image-worker, min(30초, 남은 시간 − 2초)) → 결과 다시 검사
 // → 파생본 게시 → 공연 행 잠금 안에서 장수·순서 다시 보고 행 넣기(포스터는 옛 행을 지운다) → 커밋 뒤 원본·준비 위치·옛 포스터 파생본 지우기와 무효화.
 // 어떤 거절이든 원본을 지우고 행을 남기지 않는다(catalog-review 5.1.1). 원본·파생본 키는 서버가 만든 이미지 ID로만 만든다(5.3.2).
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock, deadlineExceeded, PLATFORM_LOGGER, type PlatformLogger, requestContext, RequestValidationError, uuidv7 } from '@peaket/platform';
+import { CLOCK, type Clock, deadlineExceeded, idempotentResultSuperseded, PLATFORM_LOGGER, type PlatformLogger, requestContext, RequestValidationError, uuidv7 } from '@peaket/platform';
 import { DISPLAY_IMAGE_HOLDS, type DisplayImageHolds, hiddenImageKey, hideDisplayImage } from '../domain/display-image-hold.js';
 import {
   CDN_INVALIDATION,
@@ -19,6 +20,7 @@ import {
   PARTNER_PRODUCTION_MEDIA,
   type PartnerProductionMedia,
   type ProcessOutcome,
+  type ProductionImageTx,
 } from '../domain/media-ports.js';
 import {
   agreedFormat,
@@ -43,6 +45,7 @@ import {
   stagingKey,
 } from '../domain/production-image.js';
 import { draftImageFiles, draftImageKey, type PartnerDraftImage } from '../domain/partner-draft.js';
+import type { RequestOnce } from '../domain/ports.js';
 import type { Caller } from './import-seatmap.js';
 import {
   featureOff,
@@ -100,6 +103,13 @@ const REJECT_REASON: Record<string, (kind: ImageKind) => SpecReason | 'TYPE'> = 
   MALWARE: () => 'MALWARE',
 };
 
+/** 올리기의 지문. multipart는 보낼 때마다 구분 글자가 달라 본문 바이트로는 같은 요청을 알아보지 못한다(ADR-0616 결정 2) */
+const uploadFingerprint = (productionId: string, kind: ImageKind, alt: string, bytes: Uint8Array): Uint8Array =>
+  new Uint8Array(createHash('sha256').update(`${JSON.stringify([productionId, kind, alt])}\n`).update(bytes).digest());
+
+/** 잠금 안에서 상세 이미지가 이미 10장이다. 던져서 멱등 기록까지 되돌린다 */
+class DetailLimit extends Error {}
+
 @Injectable()
 export class ProductionImages {
   constructor(
@@ -124,7 +134,11 @@ export class ProductionImages {
     throw notFound();
   }
 
-  async upload(q: { productionId: string; who: Caller; form: UploadForm }): Promise<ProductionImageView> {
+  /**
+   * 한 장을 올린다. 같은 요청(once의 키와 같은 종류·대체 텍스트·파일)을 다시 받으면 처리하지 않고 처음 올린 이미지를 준다.
+   * order는 지문에 넣지 않는다: 화면이 둘레의 장수로 다시 세는 값이라 다시 보낼 때 달라질 수 있다(ADR-0616 결정 2)
+   */
+  async upload(q: { productionId: string; who: Caller; form: UploadForm; once: RequestOnce }): Promise<ProductionImageView> {
     const base = { productionId: q.productionId, accountId: q.who.accountId };
     if (this.processing.off) {
       this.#rejected({ ...base, status: 409, reason: 'off' });
@@ -146,15 +160,25 @@ export class ProductionImages {
       throw imageSpecInvalid('ALT_INVALID');
     }
     const bytes = await this.#checkedBytes(file, kind, base);
+    const once = { ...q.once, requestHash: uploadFingerprint(q.productionId, kind, alt, bytes) };
+    const before = await this.media.findOnce(once, q.who.tenantId);
+    if (before !== undefined) return this.view(await this.#firstUploaded(q.productionId, q.who.tenantId, before));
     if (kind === 'DETAIL' && (await this.media.detailCount(q.productionId, q.who.tenantId)) >= DETAIL_MAX) {
       this.#rejected({ ...base, imageKind: kind, status: 409 });
       throw imageLimitExceeded();
     }
     // 동시 처리 수는 받는 층의 칸막이(파트너 multipart, 파드마다 4)가 본문을 읽기 전에 묶는다
-    return this.#process({ ...q, kind, alt, order: rawOrder === undefined ? undefined : Number(rawOrder), bytes });
+    return this.#process({ ...q, once, kind, alt, order: rawOrder === undefined ? undefined : Number(rawOrder), bytes });
   }
 
-  async #process(q: { productionId: string; who: Caller; kind: ImageKind; alt: string; order: number | undefined; bytes: Uint8Array }): Promise<ProductionImageView> {
+  /** 앞에서 끝난 같은 올리기의 이미지(지금 값). 그 뒤에 지웠거나 다른 포스터로 바꿨으면 올라가 있는 것처럼 답하지 않는다 */
+  async #firstUploaded(productionId: string, tenantId: string, imageId: string): Promise<ProductionImageRow> {
+    const found = await this.media.withLockedProduction(productionId, tenantId, async (tx) => (await tx.images()).find((i) => i.id === imageId));
+    if (found === undefined || found === 'not-found') throw idempotentResultSuperseded();
+    return found;
+  }
+
+  async #process(q: { productionId: string; who: Caller; once: RequestOnce; kind: ImageKind; alt: string; order: number | undefined; bytes: Uint8Array }): Promise<ProductionImageView> {
     const imageId = uuidv7(this.clock);
     const at = { productionId: q.productionId, accountId: q.who.accountId, imageKind: q.kind, imageId };
     const target = this.#publicTarget(imageId, at);
@@ -178,7 +202,7 @@ export class ProductionImages {
 
   /** 게시한 이미지를 공연에 단다. 실패하면 게시한 것을 지운다. 끝나면 원본·준비 위치를 치운다(discard) */
   async #attach(
-    q: { productionId: string; who: Caller; imageId: string; kind: ImageKind; alt: string; order: number | undefined; width: number; height: number },
+    q: { productionId: string; who: Caller; once?: RequestOnce; imageId: string; kind: ImageKind; alt: string; order: number | undefined; width: number; height: number },
     at: Record<string, unknown>,
     { published, undo }: { published: readonly string[]; undo: () => Promise<void> },
     discard: () => Promise<void>,
@@ -186,9 +210,9 @@ export class ProductionImages {
     const { imageId } = q;
     const now = new Date(this.clock.now());
     const row: ProductionImageRow = { id: imageId, productionId: q.productionId, promoterId: q.who.tenantId, kind: q.kind, alt: q.alt, order: 0, width: q.width, height: q.height, version: 1, createdAt: now, updatedAt: now };
-    let saved: { row: ProductionImageRow; replaced?: string } | 'limit' | 'not-found';
+    let saved: { row: ProductionImageRow; replaced?: string } | { first: string } | 'not-found';
     try {
-      saved = await this.media.withLockedProduction(q.productionId, q.who.tenantId, async (tx) => {
+      const attach = async (tx: ProductionImageTx) => {
         const images = await tx.images();
         if (q.kind === 'POSTER') {
           const old = images.find((i) => i.kind === 'POSTER');
@@ -197,14 +221,28 @@ export class ProductionImages {
           return old ? { row, replaced: old.id } : { row };
         }
         const details = images.filter((i) => i.kind === 'DETAIL');
-        if (details.length >= DETAIL_MAX) return 'limit' as const;
+        if (details.length >= DETAIL_MAX) throw new DetailLimit();
         const next = reorderDetails([...details, { id: imageId, order: Number.MAX_SAFE_INTEGER }], imageId, q.order ?? details.length);
         await this.#applyOrders(tx, details, next, now);
         const placed = { ...row, order: next.find((d) => d.id === imageId)!.order };
         await tx.insert(placed);
         return { row: placed };
-      });
+      };
+      saved = await this.media.withLockedProduction(q.productionId, q.who.tenantId, (tx) =>
+        q.once
+          ? tx.once<{ row: ProductionImageRow; replaced?: string } | { first: string }>(q.once, {
+              execute: async () => ({ resultRef: imageId, value: await attach(tx) }),
+              replay: async (first) => ({ first }),
+            })
+          : attach(tx),
+      );
     } catch (e) {
+      if (e instanceof DetailLimit) {
+        await discard();
+        await undo();
+        this.#rejected({ ...at, status: 409 });
+        throw imageLimitExceeded();
+      }
       // 커밋 답만 잃었을 수 있다. 행이 있는지 다시 보고, 있으면 저장된 것으로 잇는다. 없을 때만 게시본을 지운다
       const kept = await this.#findSaved(q.productionId, q.who.tenantId, imageId);
       if (kept === 'unknown') {
@@ -219,11 +257,17 @@ export class ProductionImages {
       }
       saved = { row: kept };
     }
-    if (saved === 'not-found' || saved === 'limit') {
+    if (saved === 'not-found') {
       await discard();
       await undo();
-      this.#rejected({ ...at, status: saved === 'limit' ? 409 : 404 });
-      throw saved === 'limit' ? imageLimitExceeded() : notFound();
+      this.#rejected({ ...at, status: 404 });
+      throw notFound();
+    }
+    if ('first' in saved) {
+      // 함께 처리하던 같은 요청이 먼저 끝났다. 이번에 만든 것은 쓰이지 않으니 치운다
+      await discard();
+      await undo();
+      return this.view(await this.#firstUploaded(q.productionId, q.who.tenantId, saved.first));
     }
     // 커밋 뒤: 원본·준비 위치·옛 포스터 파생본 지우기와 무효화는 뒤에서 한다(응답을 기다리게 하지 않는다. 실패는 기록으로 남긴다)
     const replaced = saved.replaced;

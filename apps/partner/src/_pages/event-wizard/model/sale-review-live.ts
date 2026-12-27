@@ -259,6 +259,8 @@ export function problemOf(e: unknown): SaleReviewProblem {
   }
   if (p.status === 409) {
     if (p.type === 'production-suspended' || p.type === 'sale-review-suspended') return { kind: 'conflict', message: '판매 중지된 공연은 판매 승인을 요청할 수 없습니다.', reload: true };
+    if (p.type === 'sale-review-already-submitted') return { kind: 'conflict', message: '이미 심사 중인 공연이라 이번에 보낸 내용은 반영되지 않았습니다. 지금 심사 중인 내용을 확인해 주세요.', reload: true };
+    if (p.type === 'idempotent-result-superseded') return { kind: 'conflict', message: '앞서 보낸 요청은 이미 접수됐고 그 뒤 심사 상태가 바뀌었습니다. 지금 상태를 확인해 주세요.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }
   if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}) };

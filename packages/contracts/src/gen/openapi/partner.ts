@@ -900,11 +900,15 @@ export const GetPartnerEventCancellationResponse = zod.object({
 }).describe('파트너가 보는 회차 취소·연기 요청 상태(SCR-044 ④). 운영자용 EventCancellationRequest의 미리보기·결제사별 몫을 빼고, 파트너가 낸 값과 합계만 싣는다')
 
 /**
- * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연은 다시 보지 않고 같은 202다(ADR-0507 결정 3·4). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연에 온 다른 요청은 반영하지 않고 409 sale-review-already-submitted다. 답을 받지 못했으면 같은 키로 다시 보낸다. 아직 승인 대기면 같은 202다. 같은 요청인지는 계좌번호를 뺀 본문으로 본다(ADR-0616). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
  */
 export const CreatePartnerProductionSaleReviewParams = zod.object({
   "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
+})
+
+export const CreatePartnerProductionSaleReviewHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
 export const createPartnerProductionSaleReviewBodyPayoutAccountBankCodeRegExp = new RegExp('^[0-9]{2}$');
@@ -3481,7 +3485,7 @@ export const GetPartnerSeatmapTemplateResponse = zod.object({
 })).describe('좌석맵 템플릿 하나(도형·구역별 채우기 규칙·등급 기본값, ADR-0066). 좌석 좌표는 없다(에디터가 채우기 규칙으로 계산)')
 
 /**
- * FR-022, SCR-021 1단계 CMP-069, ADR-0062 결정 38(추천 적용 2026-10-14, ADR-0063). JPEG·PNG·WebP만, 한 장 10MB, 포스터 1장(가로 800·세로 1,000px 이상 세로형), 상세 0~10장(가로 800px 이상), 긴 변 20,000px·4,000만 화소 상한(수치는 [가정]). 서버가 확장자와 파일 앞부분(매직 바이트)을 함께 보고 디코딩해 화소 수를 확인한 뒤 다시 인코딩해 메타데이터(EXIF·GPS 등)를 지운 파생본만 S3 공개 정적 객체로 낸다. 원본은 공개하지 않는다. 원본 파일 이름은 버리고 서버가 만든 ID로 저장한다. 출연자 사진의 처리 근거는 docs/security/data-classification.md 법률 질문 23번(확인 필요)이다. 포스터를 다시 올리면 이전 포스터를 바꾼다. 판매 승인 뒤 바꿔도 재승인 대상이 아니다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, docs/planning/03 §2.14). 파트너 소속 공연만(공연 이미지는 공연에 딸린다, ADR-0093). 디코딩·다시 인코딩은 core-svc가 하지 않고 image-worker(ImageService.ProcessImage)에 맡기며, 처리가 끝난 뒤 응답한다(검사 차례·결과 다시 검사·파생본 게시는 ADR-0257 결정 1~3). 원본은 받지 않으면 바로 지운다
+ * FR-022, SCR-021 1단계 CMP-069, ADR-0062 결정 38(추천 적용 2026-10-14, ADR-0063). JPEG·PNG·WebP만, 한 장 10MB, 포스터 1장(가로 800·세로 1,000px 이상 세로형), 상세 0~10장(가로 800px 이상), 긴 변 20,000px·4,000만 화소 상한(수치는 [가정]). 서버가 확장자와 파일 앞부분(매직 바이트)을 함께 보고 디코딩해 화소 수를 확인한 뒤 다시 인코딩해 메타데이터(EXIF·GPS 등)를 지운 파생본만 S3 공개 정적 객체로 낸다. 원본은 공개하지 않는다. 원본 파일 이름은 버리고 서버가 만든 ID로 저장한다. 출연자 사진의 처리 근거는 docs/security/data-classification.md 법률 질문 23번(확인 필요)이다. 포스터를 다시 올리면 이전 포스터를 바꾼다. 판매 승인 뒤 바꿔도 재승인 대상이 아니다(재승인 대상은 가격·회차·좌석 등급·좌석맵·판매 정책, docs/planning/03 §2.14). 파트너 소속 공연만(공연 이미지는 공연에 딸린다, ADR-0093). 디코딩·다시 인코딩은 core-svc가 하지 않고 image-worker(ImageService.ProcessImage)에 맡기며, 처리가 끝난 뒤 응답한다(검사 차례·결과 다시 검사·파생본 게시는 ADR-0257 결정 1~3). 원본은 받지 않으면 바로 지운다. 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 올리지 않고 처음 이미지의 지금 값을 준다. 같은 요청인지는 본문 바이트가 아니라 공연·kind·alt·파일 내용으로 본다(order는 빼고 본다, ADR-0616)
  * @summary 공연 이미지 올리기(포스터·상세 이미지, 한 장씩)
  */
 export const CreatePartnerProductionImageParams = zod.object({
@@ -3489,7 +3493,8 @@ export const CreatePartnerProductionImageParams = zod.object({
 })
 
 export const CreatePartnerProductionImageHeader = zod.object({
-  "X-Requested-With": zod.string()
+  "X-Requested-With": zod.string(),
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
 export const createPartnerProductionImageBodyAltMax = 300;
@@ -3810,9 +3815,13 @@ export const UpdatePartnerProductResponse = zod.object({
 }))
 
 /**
- * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(비밀, id.timestamp.본문))다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(비밀, id.timestamp.본문))다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 등록하지 않고 처음 끝점과 그 비밀을 준다(ADR-0616)
  * @summary 웹훅 등록(https만, 엔드포인트마다 서명 비밀 발급)
  */
+export const CreatePartnerWebhookHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
 export const createPartnerWebhookBodyEventTypesMin = 0;
 
 
@@ -3892,11 +3901,15 @@ export const UpdatePartnerWebhookResponse = zod.object({
 }).describe('파트너 웹훅 엔드포인트(추천 적용 2026-10-30, docs/features/notify.md §9). 서명 비밀 원문은 싣지 않는다')
 
 /**
- * FR-025, ADR-0053 결정 4(추천 적용 2026-10-30, docs/features/notify.md §9). 파트너 관리자만. 새 whsec_ 비밀(32바이트)을 응답에 한 번만 보이고 Secrets Manager에 둔다. 그 뒤 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 24시간 안에 다시 재발급하면 가장 오래된 비밀을 버린다. 같은 엔드포인트의 재발급은 1분 [가정]에 한 번이다(두 번 누름으로 방금 받은 비밀을 잃지 않게, 409 rotation-too-soon). 다른 파트너사의 엔드포인트는 404다
+ * FR-025, ADR-0053 결정 4(추천 적용 2026-10-30, docs/features/notify.md §9). 파트너 관리자만. 새 whsec_ 비밀(32바이트)을 응답에 한 번만 보이고 Secrets Manager에 둔다. 그 뒤 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 24시간 안에 다시 재발급하면 가장 오래된 비밀을 버린다. 같은 엔드포인트의 재발급은 1분 [가정]에 한 번이다(두 번 누름으로 방금 받은 비밀을 잃지 않게, 409 rotation-too-soon). 답을 받지 못했으면 같은 키로 다시 보낸다. 다시 바꾸지 않고 처음 만든 비밀을 준다(ADR-0616). 다른 파트너사의 엔드포인트는 404다
  * @summary 웹훅 서명 비밀 재발급(새 비밀은 한 번만, 24시간 두 서명)
  */
 export const CreatePartnerWebhookSecretRotationParams = zod.object({
   "endpointId": zod.string()
+})
+
+export const CreatePartnerWebhookSecretRotationHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
 export const CreatePartnerWebhookSecretRotationResponse = zod.object({

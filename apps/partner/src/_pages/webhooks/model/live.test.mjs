@@ -70,7 +70,7 @@ test('N-T15 구독: 이벤트를 켜고 끄며 8종 이름을 쓴다', () => {
 
 test('N-T15 서명 비밀 원문은 등록·재발급 응답의 newSecret으로만 보인다', () => {
   // 비밀은 떼어 내고 나머지만 목록의 캐시에 넣는다
-  assert.match(ui, /const \{ secret, \.\.\.created \} = await createWebhook\(/);
+  assert.match(ui, /const \{ secret, \.\.\.created \} = await attempts\.send\(/);
   assert.match(ui, /webhookCreated\(queryClient, created\)/);
   assert.match(ui, /showNewSecret\(created\.endpointId, \{ secret \}\)/);
   assert.match(ui, /showNewSecret\(endpointId, \{ secret: r\.secret, previousValidUntil: r\.previousSecretValidUntil \}\)/);

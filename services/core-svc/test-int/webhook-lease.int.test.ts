@@ -8,6 +8,7 @@ import { migrateCore } from '../scripts/migrate.mjs';
 import { DrizzleWebhookStore } from '../src/modules/notify/adapters/db/drizzle-webhook-store.js';
 import { webhookDelivery } from '../src/modules/notify/adapters/db/schema.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
+import { onceOf } from '../test/support.js';
 
 const NOW = new Date('2026-11-15T00:00:00.000Z');
 const PROMOTER = randomUUID();
@@ -37,7 +38,7 @@ beforeAll(async () => {
     secretIssuedAt: NOW,
     previousSecretValidUntil: null,
     version: 1,
-  });
+  }, onceOf('CREATE_PARTNER_WEBHOOK'));
   await first.insertDeliveries([
     {
       deliveryId: DELIVERY,

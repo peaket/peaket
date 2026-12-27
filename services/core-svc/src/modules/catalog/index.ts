@@ -4,6 +4,7 @@ export { tenantOf } from './inbound/partner-production.controller.js';
 export { DRAFT_RETENTION_MS } from './domain/partner-draft.js';
 export { DrizzlePartnerDraftImageLeftovers } from './adapters/db/drizzle-partner-draft-store.js';
 export { sweepDraftImages } from './application/sweep-draft-images.js';
+export { MemoryIdempotency } from './adapters/memory-idempotency.js';
 export { MemoryCatalogRepository } from './adapters/memory-catalog-repository.js';
 export { DrizzleCatalogRepository } from './adapters/db/drizzle-catalog-repository.js';
 export { WishLifecycle } from './application/wish-lifecycle.js';

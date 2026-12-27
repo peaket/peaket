@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { rotateWebhookSecret, type WebhookEndpoint } from '@/shared/api/partner-live';
 import { isAnswerLost, problemMessage, problemName } from '@/shared/api/problem';
+import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import type { SetWebhookNotice } from './notice';
 import { webhooksChanged } from './queries';
@@ -32,7 +33,8 @@ export function useSigningSecret({ endpoint, setNotice }: { endpoint: WebhookEnd
   const { isSending: isRotating, send } = useSending();
   /** 묻는 창 안에 보일 실패의 글 */
   const [rotationError, setRotationError] = useState<string | null>(null);
-  /** 재발급의 답을 잃은 주소들. 다시 재발급하면 받는 서버가 쓰는 비밀이 무효가 될 수 있어, 성공할 때까지 창에 알린다 */
+  const attempts = useAttemptKeys();
+  /** 재발급의 답을 잃은 주소들. 처음 만든 비밀을 받을 때까지 창에 알린다 */
   const [lostIds, setLostIds] = useState<readonly string[]>([]);
 
   const showNewSecret = (endpointId: string, secret: NewSecret) => setNewSecrets((prev) => ({ ...prev, [endpointId]: secret }));
@@ -43,7 +45,7 @@ export function useSigningSecret({ endpoint, setNotice }: { endpoint: WebhookEnd
     setNotice(null);
     setRotationError(null);
     try {
-      const r = await rotateWebhookSecret(endpointId);
+      const r = await attempts.send(endpointId, '', (key) => rotateWebhookSecret(endpointId, key));
       showNewSecret(endpointId, { secret: r.secret, previousValidUntil: r.previousSecretValidUntil });
       setLostIds((prev) => prev.filter((id) => id !== endpointId));
       setIsConfirming(false);

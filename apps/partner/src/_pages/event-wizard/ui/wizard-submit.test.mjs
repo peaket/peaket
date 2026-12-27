@@ -103,7 +103,8 @@ test('SCR-021 등록 ⑤ ADR-0257 결정 4 실패한 두 장을 잇달아 다시
 
 test('SCR-021 등록 ⑥ ADR-0257 결정 4 답을 잃은 장은 이미 올라갔을 수 있다고 알리고 확인할 곳을 주며, 다음 장은 그 뒤에 놓는다', async (t) => {
   const s = await registerTwo(t, offline);
-  assert.deepEqual((await uploads(s)).map((x) => [x.file, x.order]), [['a.png', 0], ['b.png', 1]]);
+  // 답을 잃은 장은 같은 멱등 키로 저절로 몇 번 더 보낸다(ADR-0616)
+  assert.deepEqual([...new Set((await uploads(s)).map((x) => `${x.file} ${x.order}`))], ['a.png 0', 'b.png 1']);
   assert.match(s.alerts(), /이미 올라갔을 수 있습니다/);
   const links = s.all((n) => n.tag === 'a' && nameOf(n) === '올라간 이미지 확인하기(새 탭)').map((n) => n.getAttribute('href'));
   assert.deepEqual(links, [`/events/${ID}/edit`]);

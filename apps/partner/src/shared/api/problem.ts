@@ -60,6 +60,11 @@ export function isStillProcessing(e: unknown): boolean {
   return isConflict(e) && problemName(e) === 'idempotency-request-in-progress';
 }
 
+/** 같은 멱등 키의 앞 요청은 처리됐지만 그 결과가 뒤에 바뀌었다는 답인가(ADR-0616 결정 3) */
+export function isResultSuperseded(e: unknown): boolean {
+  return isConflict(e) && problemName(e) === 'idempotent-result-superseded';
+}
+
 /**
  * 쓰기의 결과를 듣지 못했는가. 서버가 이미 처리했을 수 있으므로 '안 됐다'고 하지 않고, 다시 보낼 때는 처음 멱등 키를 쓴다.
  * 문제 응답이 아닌 것(연결 실패, 시간 초과)은 모두 듣지 못한 것이다. 오류의 종류로 가르면 시간 초과(DOMException)를 빠뜨린다.

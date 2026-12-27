@@ -220,6 +220,7 @@ export type ProblemType =
   | 'idempotency-key-invalid'
   | 'idempotency-key-reused'
   | 'idempotency-request-in-progress'
+  | 'idempotent-result-superseded'
   | 'identity-required'
   | 'identity-verification-required'
   | 'image-limit-exceeded'
@@ -495,6 +496,7 @@ export type ProblemType =
   | 'sale-paused'
   | 'sale-policy-denied'
   | 'sale-policy-invalid'
+  | 'sale-review-already-submitted'
   | 'sale-review-artists-missing'
   | 'sale-review-gate-zone-missing'
   | 'sale-review-images-missing'
@@ -820,6 +822,7 @@ export const PROBLEM_TYPES = {
   'idempotency-key-invalid': { status: 400, title: "멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다" },
   'idempotency-key-reused': { status: 422, title: "같은 멱등 키를 다른 요청에 썼습니다" },
   'idempotency-request-in-progress': { status: 409, title: "같은 요청을 아직 처리하고 있습니다" },
+  'idempotent-result-superseded': { status: 409, title: "이 요청은 이미 처리됐고 그 결과가 뒤에 바뀌었습니다" },
   'identity-required': { status: 403, title: "휴대폰 본인확인을 먼저 해 주세요" },
   'identity-verification-required': { status: 403, title: "휴대폰 본인확인을 먼저 해 주세요" },
   'image-limit-exceeded': { status: 409, title: "포스터 1장과 상세 이미지 10장까지 올릴 수 있습니다" },
@@ -1095,6 +1098,7 @@ export const PROBLEM_TYPES = {
   'sale-paused': { status: 423, title: "판매가 잠시 멈췄습니다" },
   'sale-policy-denied': { status: 403, title: "판매 정책에 따라 지금은 예매할 수 없습니다" },
   'sale-policy-invalid': { status: 422, title: "판매 정책 규칙에 고칠 곳이 있습니다" },
+  'sale-review-already-submitted': { status: 409, title: "이미 심사 중이라 이번에 보낸 내용은 반영되지 않았습니다" },
   'sale-review-artists-missing': { status: 422, title: "새 이름 아티스트마다 연결할 아티스트를 골라 주세요" },
   'sale-review-gate-zone-missing': { status: 422, title: "입장 게이트가 정해지지 않은 좌석이 있습니다" },
   'sale-review-images-missing': { status: 422, title: "판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다" },

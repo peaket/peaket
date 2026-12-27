@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { CoreEventSaleChangedHandler } from '../src/modules/catalog/index.js';
 import { HttpOrderCancellations, MemoryWebhookStore, NotifyEventHandler, SettlementNoticeHandler, WEBHOOK_EVENT_TYPES, WebhookDispatcher, WebhookSources } from '../src/modules/notify/index.js';
+import { onceOf } from './support.js';
 
 const NOW = Date.parse('2026-12-25T03:00:00.000Z');
 const AT = '2026-12-25T02:59:00.000Z';
@@ -13,7 +14,7 @@ const [PROMOTER, OTHER, EVENT, ORDER, C1, C2] = Array.from({ length: 6 }, () => 
 async function setup(o: { eventTypes?: readonly string[] } = {}) {
   const store = new MemoryWebhookStore();
   const add = (promoterId: string, eventTypes: readonly string[]) =>
-    store.insertEndpoint({ endpointId: randomUUID(), promoterId, url: 'https://partner.example.com/h', eventTypes: [...eventTypes] as never, status: 'ACTIVE', disabledReason: null, secret: 'whsec_x', previousSecret: null, secretIssuedAt: new Date(NOW), previousSecretValidUntil: null, version: 1 });
+    store.insertEndpoint({ endpointId: randomUUID(), promoterId, url: 'https://partner.example.com/h', eventTypes: [...eventTypes] as never, status: 'ACTIVE', disabledReason: null, secret: 'whsec_x', previousSecret: null, secretIssuedAt: new Date(NOW), previousSecretValidUntil: null, version: 1 }, onceOf('CREATE_PARTNER_WEBHOOK'));
   await add(PROMOTER, o.eventTypes ?? WEBHOOK_EVENT_TYPES);
   await add(OTHER, WEBHOOK_EVENT_TYPES);
   const asked: string[] = [];

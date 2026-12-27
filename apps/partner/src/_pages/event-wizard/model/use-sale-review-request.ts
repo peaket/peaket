@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { productionChanged } from '@/shared/api/queries/productions';
+import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
-import { isReviewOutcomeUnknown, problemOf, toSaleReviewBody } from './sale-review-live';
+import { isReviewOutcomeUnknown, problemOf, saleReviewView, toSaleReviewBody } from './sale-review-live';
 import { saleReviewQuery } from './sale-review-query';
 import type { SaleReviewFormState } from './use-sale-review-form';
 
@@ -33,18 +34,24 @@ const CANCEL_TEXT = {
   lost: '답을 받지 못했습니다. 변경이 이미 취소됐을 수 있습니다. 지금 상태를 확인하고, 그대로면 다시 취소해 주세요.',
 };
 
+/** 멱등 키를 기억하는 이름 */
+const REQUEST = 'request';
+
 const api = () => import('@/shared/api');
 
 export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleReviewRequestOptions) {
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState<'request' | 'cancel' | null>(null);
   const { isSending: busy, send: exclusively } = useSending();
+  const attempts = useAttemptKeys();
   const [notice, setNotice] = useState<SaleReviewNotice | null>(null);
 
   /** 공연이 바뀌었거나 바뀌었을 수 있다. 이 현황과 함께 다른 화면의 공연도 다시 받는다 */
   const rereadChanged = async (o: { keepsTyped: boolean }) => {
     await productionChanged(queryClient, productionId);
     const reread = queryClient.getQueryState(saleReviewQuery(productionId).queryKey);
+    // 이미 접수돼 다시 보낼 수 없으면, 다시 보내려고 기억한 계좌번호도 치운다
+    if (reread?.status === 'success' && !(reread.data && saleReviewView(reread.data).canRequest)) attempts.forget(REQUEST);
     editor.settle(reread?.status === 'success' ? reread.data : undefined, o);
   };
 
@@ -91,7 +98,10 @@ export function useSaleReviewRequest({ productionId, editor, onRefused }: SaleRe
         }
         await send(async () => {
           const { partnerApi, OPERATIONS } = await api();
-          await partnerApi().request(OPERATIONS.createPartnerProductionSaleReview, { params: { productionId }, body: toSaleReviewBody(editor.form) });
+          const body = toSaleReviewBody(editor.form);
+          await attempts.send(REQUEST, JSON.stringify(body), (idempotencyKey) =>
+            partnerApi().request(OPERATIONS.createPartnerProductionSaleReview, { params: { productionId }, body, idempotencyKey }),
+          );
         }, REQUEST_TEXT);
       }),
     cancelChange: () =>

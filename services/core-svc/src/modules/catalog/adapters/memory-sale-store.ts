@@ -8,10 +8,13 @@ import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.j
 import { sellerInfoOf } from '../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../domain/sale-review.js';
 import type { ImageKind } from '../domain/production-image.js';
+import type { RequestOnce } from '../domain/ports.js';
 import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
+import { MemoryIdempotency } from './memory-idempotency.js';
 
 export class MemorySaleStore implements SaleStore {
   readonly #locks = new Map<string, Promise<unknown>>();
+  readonly #idempotency = new MemoryIdempotency();
   /** 규모 올리기·판매 승인의 오픈 간격 검사를 한 줄로 세운다(프로세스 밖 잠금의 대역) */
   #scaleLock: Promise<unknown> = Promise.resolve();
 
@@ -19,6 +22,10 @@ export class MemorySaleStore implements SaleStore {
     private readonly repo: MemoryCatalogRepository,
     private readonly inbox: MemoryPartnerInboxStore = new MemoryPartnerInboxStore(),
   ) {}
+
+  async wasSent(once: RequestOnce): Promise<boolean> {
+    return this.#idempotency.find(once) !== undefined;
+  }
 
   async promoterOf(productionId: string): Promise<string | undefined> {
     return this.repo.productions.get(productionId)?.promoterId;
@@ -65,6 +72,7 @@ export class MemorySaleStore implements SaleStore {
       if (!(await this.owner(productionId, tenantId))) return 'not-found' as const;
       const writes: (() => void)[] = [];
       const tx: SaleTx = {
+        once: (once, steps) => this.#idempotency.run(once, steps, (write) => void writes.push(write)),
         state: async () => this.#state(productionId),
         imageKinds: () => this.imageKinds(productionId, tenantId),
         // 그림 내리기는 DB 조립에만 있다

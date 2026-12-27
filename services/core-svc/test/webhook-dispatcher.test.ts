@@ -6,6 +6,7 @@ import { MemoryWebhookStore, WebhookDispatcher, WebhookWorker, retryDelayMs } fr
 import { WEBHOOK_DUE_BATCH, WEBHOOK_ENDPOINT_CONCURRENCY } from '../src/modules/notify/application/dispatcher.js';
 import type { WebhookEndpointRecord } from '../src/modules/notify/domain/webhook.js';
 import type { WebhookTransport } from '../src/modules/notify/domain/ports.js';
+import { onceOf } from './support.js';
 
 const NOW = new Date('2026-11-15T00:00:00.000Z');
 const PROMOTER = randomUUID();
@@ -40,7 +41,7 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
   test('Standard Webhooks 서명은 id.timestamp.body HMAC이고 옛 비밀을 24시간 함께 보낸다 [ASVS v5.0.0-11.4.1] [ASVS v5.0.0-11.4.3]', async () => {
     const store = new MemoryWebhookStore();
     const e = endpoint({ previousSecret: 'whsec_old', previousSecretValidUntil: new Date(NOW.getTime() + 60_000) });
-    await store.insertEndpoint(e);
+    await store.insertEndpoint(e, onceOf('CREATE_PARTNER_WEBHOOK'));
     const receiver = new Receiver([200]);
     const d = dispatcher(store, receiver);
     const [delivery] = await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: { orderId: 'o1' }, occurredAt: NOW });
@@ -61,7 +62,7 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
     expect([1, 2, 3, 4, 5, 6].map(retryDelayMs)).toEqual([60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000]);
     expect(retryDelayMs(7)).toBeNull();
     const store = new MemoryWebhookStore();
-    await store.insertEndpoint(endpoint());
+    await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));
     const receiver = new Receiver([500, 500, 500, 500, 500, 500, 500]);
     const d = dispatcher(store, receiver);
     const [delivery] = await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {}, occurredAt: NOW });
@@ -81,7 +82,7 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
   test('N-T15 5일 성공 없이 DEAD 50건이면 DISABLED(FAILING)가 되고 알림 훅이 불린다', async () => {
     const store = new MemoryWebhookStore();
     const e = endpoint();
-    await store.insertEndpoint(e);
+    await store.insertEndpoint(e, onceOf('CREATE_PARTNER_WEBHOOK'));
     // 이미 49건이 DEAD인 상태를 만든다(상수와 다른 시험 값).
     for (let i = 0; i < 49; i += 1) {
       const id = randomUUID();
@@ -116,7 +117,7 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
 
   test('N-T15 다시 보낸 것은 같은 webhook-id이고 새 webhook-timestamp다', async () => {
     const store = new MemoryWebhookStore();
-    await store.insertEndpoint(endpoint());
+    await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));
     const receiver = new Receiver([200, 200]);
     const d = dispatcher(store, receiver);
     const [delivery] = await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: { a: 1 }, occurredAt: NOW });
@@ -133,7 +134,7 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
 
   test('N-T5 3xx는 성공이 아니라 재시도다', async () => {
     const store = new MemoryWebhookStore();
-    await store.insertEndpoint(endpoint());
+    await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));
     const receiver = new Receiver([302, 200]);
     const d = dispatcher(store, receiver);
     const [delivery] = await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {}, occurredAt: NOW });
@@ -144,8 +145,8 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
 
   test('구독하지 않은 이벤트·꺼진 엔드포인트에는 발송 행을 만들지 않는다', async () => {
     const store = new MemoryWebhookStore();
-    await store.insertEndpoint(endpoint({ eventTypes: ['event.sold_out'] }));
-    await store.insertEndpoint(endpoint({ status: 'DISABLED', disabledReason: 'PARTNER' }));
+    await store.insertEndpoint(endpoint({ eventTypes: ['event.sold_out'] }), onceOf('CREATE_PARTNER_WEBHOOK'));
+    await store.insertEndpoint(endpoint({ status: 'DISABLED', disabledReason: 'PARTNER' }), onceOf('CREATE_PARTNER_WEBHOOK'));
     const d = dispatcher(store, new Receiver());
     expect(await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {} })).toHaveLength(0);
     expect(await d.enqueue({ promoterId: PROMOTER, eventType: 'nope' as never, data: {} }).catch((e) => e)).toMatchObject({ status: 400 });
@@ -155,8 +156,8 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
 describe('V-T24 발송 원장의 임대·중복·동시 발송', () => {
   test('V-T24 같은 사건을 두 번 받아도 끝점마다 발송 행은 하나이고 webhook-id는 사건 키다', async () => {
     const store = new MemoryWebhookStore();
-    await store.insertEndpoint(endpoint());
-    await store.insertEndpoint(endpoint({ url: 'https://other.example.com/hook' }));
+    await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));
+    await store.insertEndpoint(endpoint({ url: 'https://other.example.com/hook' }), onceOf('CREATE_PARTNER_WEBHOOK'));
     const receiver = new Receiver([200, 200]);
     const d = dispatcher(store, receiver);
     const event = { promoterId: PROMOTER, eventType: 'order.confirmed' as const, data: { orderId: 'o1' }, occurredAt: NOW, eventKey: 'order-confirmed:o1:3' };
@@ -172,8 +173,8 @@ describe('V-T24 발송 원장의 임대·중복·동시 발송', () => {
     const store = new MemoryWebhookStore();
     const slow = endpoint();
     const fast = endpoint({ url: 'https://fast.example.com/hook' });
-    await store.insertEndpoint(slow);
-    await store.insertEndpoint(fast);
+    await store.insertEndpoint(slow, onceOf('CREATE_PARTNER_WEBHOOK'));
+    await store.insertEndpoint(fast, onceOf('CREATE_PARTNER_WEBHOOK'));
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     let open = 0;
@@ -202,7 +203,7 @@ describe('V-T24 발송 원장의 임대·중복·동시 발송', () => {
   test('V-T24 재시도를 다 쓴 DEAD만 세고, 파트너가 끈 끝점의 남은 행은 세지 않는다', async () => {
     const store = new MemoryWebhookStore();
     const e = endpoint();
-    await store.insertEndpoint(e);
+    await store.insertEndpoint(e, onceOf('CREATE_PARTNER_WEBHOOK'));
     let dead = 0;
     const d = new WebhookDispatcher({ store, transport: new Receiver([]), clock: fakeClock({ now: NOW.getTime() }), onDead: () => (dead += 1) });
     await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {}, occurredAt: NOW });
@@ -217,7 +218,7 @@ describe('V-T24 발송 원장의 임대·중복·동시 발송', () => {
 
   test('V-T24 워커는 한 묶음이 가득 차면 다음 틱을 기다리지 않고 이어서 보낸다', async () => {
     const store = new MemoryWebhookStore();
-    await store.insertEndpoint(endpoint());
+    await store.insertEndpoint(endpoint(), onceOf('CREATE_PARTNER_WEBHOOK'));
     const n = WEBHOOK_DUE_BATCH * 2 + 1;
     const receiver = new Receiver(Array(n).fill(200));
     const d = dispatcher(store, receiver);

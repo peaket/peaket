@@ -72,9 +72,14 @@ for (const [n, name, answer] of [['②-1', '연결이 끊기면', offline], ['�
     await s.until(() => reads(s) > before && s.focused()?.getAttribute('role') === 'alert', '까닭 알림과 다시 읽기');
     assert.match(textOf(s.focused()), /이미 접수됐을 수 있습니다/);
     assert.deepEqual(['f-payout-bankCode', 'f-payout-accountNumber'].map((id) => byId(s, id).value), ['020', ' 110-02-003000 ']);
+    const reread = reads(s);
     await send(s);
-    const [first, second, ...rest] = sentBodies(s);
-    assert.deepEqual([second, rest], [first, []]);
+    // 저절로 다시 보내는 것까지 끝난 뒤 센다
+    await s.until(() => reads(s) > reread, '다시 보낸 뒤의 읽기');
+    const bodies = sentBodies(s);
+    assert.ok(bodies.length >= 2);
+    assert.equal(new Set(bodies.map((b) => JSON.stringify(b))).size, 1);
+    assert.equal(new Set(s.server.calls.filter((c) => c.method === 'POST' && c.path === PATH).map((c) => c.headers['idempotency-key'])).size, 1, '다시 보낼 때 새 키를 썼다(ADR-0616)');
   });
 }
 
@@ -115,6 +120,20 @@ test('SCR-021 5단계 ③ S-T41 ⑫ 지금 상태에서 할 수 없다는 답(40
   assert.match(s.alerts(), /지금 상태에서는 할 수 없습니다/);
   assert.equal(byId(s, 'f-payout-bankCode').value, '');
 });
+
+for (const [n, type, words] of [
+  ['⑰', 'sale-review-already-submitted', /이번에 보낸 내용은 반영되지 않았습니다/],
+  ['⑱', 'idempotent-result-superseded', /이미 접수됐고 그 뒤 심사 상태가 바뀌었습니다/],
+]) {
+  test(`SCR-021 5단계 ${n} ADR-0616 서버가 ${type}로 답하면 무엇이 된 것인지 알리고 현황을 다시 읽는다`, async (t) => {
+    const s = await openReview(t, { routes: (db) => ({ [SEND]: () => ((db.review = reviewOf({ saleReview: 'SUBMITTED', rejectionReason: null })), status(409, type)()) }) });
+    await fill(s);
+    await send(s);
+    await s.until(() => /재승인 대기/.test(s.text()), '승인 대기');
+    assert.match(s.alerts(), words);
+    assert.equal(s.remembers('110-02-003000'), false);
+  });
+}
 
 test('SCR-021 5단계 ④ S-T41 ⑫ 빈 칸이 있으면 창을 열지 않고 고칠 칸을 모아 알리며 첫 칸으로 초점을 옮긴다', async (t) => {
   const s = await openReview(t);

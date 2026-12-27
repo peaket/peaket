@@ -20,7 +20,7 @@
 ## 결정
 
 1. **판매 승인 요청은 파트너 관리자만 하고, 요청 자체가 판매자 정보를 쓴다.**
-   - `POST /v1/partner/productions/{productionId}/sale-review`는 `partner_admin`만 부른다(`partner_member` 403). DRAFT·REJECTED·APPROVED에서 SUBMITTED로 가고, 이미 SUBMITTED면 같은 202다. SUSPENDED는 409다.
+   - `POST /v1/partner/productions/{productionId}/sale-review`는 `partner_admin`만 부른다(`partner_member` 403). DRAFT·REJECTED·APPROVED에서 SUBMITTED로 가고, 이미 SUBMITTED면 같은 202다(2026-12-27에 바꿨다: 같은 멱등 키로 다시 온 요청만 202이고, 다른 요청은 409 `sale-review-already-submitted`다, ADR-0616 결정 4). SUSPENDED는 409다.
    - 본문은 닫힌 객체다. 판매자 6칸(상호·대표자·주소·전화·이메일·사업자등록번호)과 통신판매업 신고번호 또는 면제 근거 가운데 하나, 정산 계좌 모양, 휠체어석 확인 참을 받는다. 회차가 0개이거나 등록 공연장·새 공연장 요청이 없으면 422다.
    - 요청 트랜잭션은 `promoter`에 판매자 정보를 쓰고, `production`을 SUBMITTED·`sale_submitted_at`=지금·`rejection_reason` NULL·`accessible_seating_check`=참으로 쓴다. `promoter.verified_at`(운영자 확인 시각)은 바꾸지 않는다.
    - 정산 계좌는 모양만 보고 **저장하지 않는다**. 계좌번호 전체·은행·끝 4자리를 이 묶음의 표에 남기지 않는다(LCH-110 전).

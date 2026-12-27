@@ -4,16 +4,18 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { createWebhook, updateWebhook, type WebhookEndpoint, type WebhookEventType } from '@/shared/api/partner-live';
-import { isAnswerLost, problemMessage } from '@/shared/api/problem';
+import { isAnswerLost, isResultSuperseded, problemMessage } from '@/shared/api/problem';
+import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import { checkWebhookUrl } from './live';
 import type { SetWebhookNotice } from './notice';
 import { webhookCreated, webhooksChanged } from './queries';
 import type { NewSecret } from './use-signing-secret';
 
-/** 등록에는 멱등 키가 없어 같은 등록을 다시 보내면 하나 더 생긴다. 비밀은 답에만 오므로, 이미 등록됐다면 재발급해야 볼 수 있다 */
 const CREATE_LOST =
-  '답을 받지 못했습니다. 이미 등록됐을 수 있습니다. [등록 취소]를 눌러 목록에 이 주소가 있는지 먼저 확인해 주세요. 있으면 그 주소에서 서명 비밀을 재발급해 쓰면 됩니다. 그대로 다시 누르면 같은 주소가 둘 등록될 수 있습니다.';
+  '답을 받지 못했습니다. 이미 등록됐을 수 있습니다. 적은 값 그대로 [웹훅 등록]을 다시 눌러 주세요. 이미 등록됐으면 하나 더 만들지 않고 서명 비밀을 보여 드립니다.';
+/** 앞서 보낸 등록은 됐는데 그 뒤 비밀이 바뀌었다 */
+const CREATED_THEN_ROTATED = '이 웹훅은 이미 등록됐고 서명 비밀이 그 뒤에 바뀌었습니다. [등록 취소]를 누르고 목록에서 확인해 주세요.';
 
 const NO_EVENTS: WebhookEventType[] = [];
 
@@ -35,6 +37,7 @@ export function useEndpointEditor({ endpoint, setNotice, showNewSecret, onCreate
   const [eventTypes, setEventTypes] = useState<WebhookEventType[]>([]);
   const [urlError, setUrlError] = useState<string | null>(null);
   const { isSending: saving, send } = useSending();
+  const attempts = useAttemptKeys();
   const endpointId = endpoint?.endpointId ?? null;
   const savedUrl = endpoint?.url ?? '';
   const savedEventTypes = endpoint?.eventTypes ?? NO_EVENTS;
@@ -60,7 +63,8 @@ export function useEndpointEditor({ endpoint, setNotice, showNewSecret, onCreate
         await updateWebhook(endpoint.endpointId, { url: url.trim(), eventTypes }, endpoint.version);
         setNotice({ endpointId, kind: 'ok', text: '웹훅 주소와 구독을 저장했습니다.' });
       } else {
-        const { secret, ...created } = await createWebhook({ url: url.trim(), eventTypes });
+        const body = { url: url.trim(), eventTypes };
+        const { secret, ...created } = await attempts.send('create', JSON.stringify(body), (key) => createWebhook(body, key));
         webhookCreated(queryClient, created);
         showNewSecret(created.endpointId, { secret });
         onCreated(created.endpointId);
@@ -75,7 +79,9 @@ export function useEndpointEditor({ endpoint, setNotice, showNewSecret, onCreate
         webhooksChanged(queryClient);
         return;
       }
-      setNotice({ endpointId, kind: 'error', text: problemMessage(e, '웹훅을 저장하지 못했습니다.') });
+      const isAlreadyCreated = !endpoint && isResultSuperseded(e);
+      if (isAlreadyCreated) webhooksChanged(queryClient);
+      setNotice({ endpointId, kind: 'error', text: isAlreadyCreated ? CREATED_THEN_ROTATED : problemMessage(e, '웹훅을 저장하지 못했습니다.') });
     }
   }
 

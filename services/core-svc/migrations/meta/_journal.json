@@ -869,6 +869,20 @@
       "when": 1796000000151,
       "tag": "0151_ops_publish_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796000000152,
+      "tag": "0152_partner_write_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796000000153,
+      "tag": "0153_partner_write_idempotency_validate",
+      "breakpoints": true
     }
   ]
 }

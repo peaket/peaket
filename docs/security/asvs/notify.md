@@ -8,6 +8,11 @@
 
 **구현 상태(2026-11-14, R-567)**: core-svc notify 모듈이 웹훅 관리 API(등록·조회·고치기·비밀 재발급·발송 기록·다시 보내기)와 `webhook_endpoint`·`webhook_delivery` 표(0015, 테넌트 RLS)를 넣었다. 관리 API의 권한·If-Match·주소 검사·1분 재발급 제한·DEAD/SUCCEEDED 다시 보내기는 `services/core-svc/test/notify-webhook.http.test.ts`가 본다. 발송기·SSRF 연결 검사·재시도·DLQ·FAILING 자동 전환은 R-588이 넣었다.
 
+**구현 상태(2026-12-27, [ADR-0616](../../adr/0616-partner-write-idempotency.md))**: 웹훅 등록과 비밀 재발급이 멱등 키를 꼭 받는다. 시험은 `services/core-svc/test/partner-write-idempotency.http.test.ts`다.
+- V2.3.3: 등록·재발급과 멱등 기록을 한 트랜잭션에 쓴다. 답을 잃고 다시 보내도 주소가 둘 생기거나 비밀이 두 번 바뀌지 않는다.
+- V8.2.2: 처음 비밀은 같은 계정·같은 키·같은 내용의 요청에만 다시 준다. 멱등 기록은 그 판매자의 것만 보인다(행 보안).
+- V14.2.4: 비밀은 멱등 기록에 적지 않는다. 끝점 ID나 발급 시각만 적고 비밀은 웹훅 표에서 읽는다. 그 뒤 비밀이 바뀌었으면 주지 않고 409다.
+
 **광고 수신 거부 토큰(2026-12-24, LEGAL-fix, GAT-250 D1-4~D1-7)**: 광고 알림에는 계정 ID를 서명한 토큰이 든다(docs/features/notify.md §7.4). 힘은 그 계정의 광고성 정보 수신 동의를 지우는 것뿐이고 조회나 로그인은 하지 못한다. 신청 토큰과 말머리·길이가 달라 섞이지 않고, 서명이 틀리면 아무 일도 하지 않는다. 서비스 워커는 정한 경로 꼴일 때만 버튼을 달고 팬 API 출처로만 쿠키 없이 보낸다.
 
 **구현 상태(2026-11-22, BAT-455 GAT-250)**: 팬 알림 신청·웹 푸시 구독·한 번 누름 수신 거부 API와 `notification_subscription`·`push_subscription`·`notification_dedup`·`notification_job`·`notification_delivery`(0046)를 넣었다. 발송기는 이메일 파일 대역·RFC 8291 암호화·RFC 8292 VAPID JWT·404/410/403 구독 삭제·429/5xx 재시도·DEAD·EXPIRED를 시험한다. `BatchGetRecipients`(identity-svc)와 로그인 수단 변경·계정 병합 원장(I-T34·POL-034)도 넣었다. 아래 행의 `테스트 결과`는 자동 리포트가 채우고, 1.1.1·1.3.6·2.1.3·2.2.1·8.4.1·13.2.1·14.2.1·14.3.2·15.3.4·16.2.5 태그를 새 시험에 달았다. 13.2.1은 운영 이메일 대행사가 정해지지 않아 계속 부분 적용이다(메일은 IAM 역할 인증 조건, 대행사 계약 뒤 다시 판정).

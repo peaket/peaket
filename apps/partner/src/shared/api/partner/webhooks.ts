@@ -41,9 +41,10 @@ export async function listWebhooks(signal?: AbortSignal): Promise<WebhookEndpoin
   return r.items;
 }
 
-export async function createWebhook(body: { url: string; eventTypes: WebhookEventType[] }): Promise<WebhookEndpoint & { secret: string }> {
+/** 답을 잃었으면 같은 키로 다시 보낸다. 서버가 하나 더 만들지 않고 처음 주소와 비밀을 준다(ADR-0616) */
+export async function createWebhook(body: { url: string; eventTypes: WebhookEventType[] }, idempotencyKey: string): Promise<WebhookEndpoint & { secret: string }> {
   const { partnerApi, OPERATIONS } = await load();
-  return partnerApi().request<WebhookEndpoint & { secret: string }>(OPERATIONS.createPartnerWebhook, { body });
+  return partnerApi().request<WebhookEndpoint & { secret: string }>(OPERATIONS.createPartnerWebhook, { body, idempotencyKey });
 }
 
 export async function updateWebhook(
@@ -55,10 +56,12 @@ export async function updateWebhook(
   return partnerApi().request<WebhookEndpoint>(OPERATIONS.updatePartnerWebhook, { params: { endpointId }, body, ifMatch: `"${version}"` });
 }
 
-export async function rotateWebhookSecret(endpointId: string): Promise<{ secret: string; previousSecretValidUntil: string }> {
+/** 답을 잃었으면 같은 키로 다시 보낸다. 서버가 또 바꾸지 않고 처음 만든 비밀을 준다(ADR-0616) */
+export async function rotateWebhookSecret(endpointId: string, idempotencyKey: string): Promise<{ secret: string; previousSecretValidUntil: string }> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<{ secret: string; previousSecretValidUntil: string }>(OPERATIONS.createPartnerWebhookSecretRotation, {
     params: { endpointId },
+    idempotencyKey,
     timeoutMs: 20_000,
   });
 }

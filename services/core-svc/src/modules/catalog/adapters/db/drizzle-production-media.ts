@@ -4,9 +4,10 @@
 // (공연 행끼리는 FOR UPDATE처럼 줄을 세우고, 찜·회차 넣기의 외래키 잠금(KEY SHARE)은 막지 않는다).
 // 포스터를 게시·지우거나 고친 트랜잭션은 같은 트랜잭션에서 검색 읽기 모델의 포스터 칸을 고친다(ADR-0271 결정 2·17, search_sync_poster). 공개 전 공연이면 바꿀 것이 없다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock, type Database, type DbTransaction } from '@peaket/platform';
+import { CLOCK, type Clock, type Database, type DbTransaction, IdempotencyStore, systemClock } from '@peaket/platform';
 import { and, eq, sql } from 'drizzle-orm';
 import type { PartnerProductionMedia, ProductionImageTx } from '../../domain/media-ports.js';
+import type { RequestOnce } from '../../domain/ports.js';
 import type { ImageKind, ProductionImageRow } from '../../domain/production-image.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/search.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
@@ -32,11 +33,19 @@ const toRow = (r: typeof productionImage.$inferSelect): ProductionImageRow => ({
 
 @Injectable()
 export class DrizzleProductionMedia implements PartnerProductionMedia {
+  readonly #idempotency: IdempotencyStore;
+
   constructor(
     @Inject(PARTNER_DATABASE) private readonly db: Database,
     @Optional() @Inject(SEARCH_READ_MODEL_SYNC) private readonly search?: SearchReadModelSync,
-    @Optional() @Inject(CLOCK) private readonly clock?: Clock,
-  ) {}
+    @Optional() @Inject(CLOCK) clock?: Clock,
+  ) {
+    this.#idempotency = new IdempotencyStore({ clock: clock ?? systemClock });
+  }
+
+  async findOnce(once: RequestOnce, tenantId: string): Promise<string | undefined> {
+    return this.db.transaction((tx) => this.#idempotency.find(tx, once), { tenantId, accessMode: 'read only' });
+  }
 
   async owns(productionId: string, tenantId: string): Promise<boolean> {
     if (!UUID.test(productionId)) return false;
@@ -75,6 +84,7 @@ export class DrizzleProductionMedia implements PartnerProductionMedia {
     const mine = (id: string) => and(eq(productionImage.id, id), eq(productionImage.productionId, productionId), eq(productionImage.promoterId, tenantId));
     const kindOf = async (id: string) => (await tx.select({ kind: productionImage.kind }).from(productionImage).where(mine(id)))[0]?.kind;
     return {
+      once: (once, steps) => this.#idempotency.run(tx, once, steps),
       images: async () =>
         (await tx.select().from(productionImage).where(and(eq(productionImage.productionId, productionId), eq(productionImage.promoterId, tenantId))).orderBy(productionImage.kind, productionImage.displayOrder)).map(toRow),
       insert: async (r) => {

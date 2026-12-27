@@ -44,6 +44,8 @@ function hookServer(routes = {}) {
   };
   return Object.assign(consoleServer({ ...real, ...routes }), { db, real });
 }
+/** 그 요청들에 쓴 멱등 키 */
+const keysOf = (s, route) => new Set(calls(s, route).map((c) => c.headers['idempotency-key']));
 async function openHooks(t, routes = {}) {
   const s = await openConsole(t, { server: hookServer(routes), pathname: '/settings/webhooks', module: '_pages/webhooks/ui/WebhooksPage.tsx' });
   await s.until(() => s.buttons('새 웹훅 추가').length > 0, '웹훅 설정');
@@ -253,10 +255,10 @@ test('N-T15 화면 ⑪ 비밀을 만드는 동안에는 창을 닫을 수 없어
 });
 
 for (const [what, code] of [['연결이 끊기면', null], ['502면', 502]]) {
-  test(`N-T15 화면 ⑫ 재발급의 답을 잃으면(${what}) 이미 바뀌었을 수 있고 다시 만들면 지금 비밀이 바로 무효가 된다고 창 안에서 알린다. 다시 열어도 남고, 성공하면 사라진다`, async (t) => {
+  test(`N-T15 화면 ⑫ 재발급의 답을 잃으면(${what}) 이미 바뀌었을 수 있다고 창 안에서 알리고, 다시 열어 눌러도 같은 멱등 키로 가 비밀을 또 바꾸지 않는다. 성공하면 알림이 사라진다(ADR-0616)`, async (t) => {
     const s = await openHooks(t, { [ROTATE(A)]: code === null ? offline : status(code) });
     await rotateNow(s);
-    const WARN = /이미 바뀌었을 수 있습니다.*바로 무효/;
+    const WARN = /이미 바뀌었을 수 있습니다.*또 바꾸지 않고/;
     await s.until(() => WARN.test(textOf(dialog(s))), '알림');
     await s.click(s.button('지금 비밀 그대로 두기'));
     await s.click(s.button('서명 비밀 재발급'));
@@ -264,19 +266,24 @@ for (const [what, code] of [['연결이 끊기면', null], ['502면', 502]]) {
     s.server.routes[ROTATE(A)] = s.server.real[ROTATE(A)];
     await s.click(s.button('새 비밀 만들기'));
     await s.until(() => s.text().includes(SECRET), '새 비밀');
+    assert.equal(keysOf(s, ROTATE(A)).size, 1, '다시 보낼 때 새 키를 썼다');
     await s.click(s.button('비밀을 확인했습니다'));
     await s.click(s.button('서명 비밀 재발급'));
     assert.doesNotMatch(textOf(dialog(s)), WARN);
+    // 비밀을 받았으니 다음 재발급은 새 요청이다
+    await s.click(s.button('새 비밀 만들기'));
+    await s.until(() => dialog(s) === null, '끝');
+    assert.equal(keysOf(s, ROTATE(A)).size, 2);
   });
 }
 
-test('N-T15 화면 ⑬ 등록의 답을 잃으면 이미 등록됐을 수 있고 그대로 다시 누르면 둘이 될 수 있다고 알리며, 목록을 다시 읽어 확인할 수 있다', async (t) => {
+test('N-T15 화면 ⑬ 등록의 답을 잃으면 이미 등록됐을 수 있다고 알리고, 그대로 다시 누르면 같은 멱등 키로 가 하나 더 등록되지 않고 비밀을 보인다(ADR-0616)', async (t) => {
   for (const isEmpty of [false, true]) {
     await t.test(isEmpty ? '첫 웹훅' : '둘째부터', async (inner) => {
       const s = await openHooks(inner, isEmpty ? { [LIST]: ok({ items: [], nextCursor: null }) } : {});
       s.server.routes[CREATE] = async (req) => {
         await s.server.real[CREATE](req);
-        if (isEmpty) s.server.db.splice(0, 2);
+        if (isEmpty) s.server.db.splice(0, s.server.db.length, endpointOf(C, 'https://c.example/hook', { version: 1 }));
         s.server.routes[LIST] = s.server.real[LIST];
         throw new TypeError('Failed to fetch');
       };
@@ -285,16 +292,32 @@ test('N-T15 화면 ⑬ 등록의 답을 잃으면 이미 등록됐을 수 있고
       const reads = calls(s, LIST).length;
       await s.click(s.button('웹훅 등록'));
       await s.until(() => /이미 등록됐을 수 있습니다/.test(s.alerts()), '알림');
-      assert.match(s.alerts(), /둘 등록될 수 있습니다/);
+      assert.match(s.alerts(), /하나 더 만들지 않고/);
       assert.equal(calls(s, LIST).length, reads + 1, '목록을 다시 읽지 않았다');
       assert.equal(url(s), 'https://c.example/hook', '적은 주소를 지웠다');
-      await s.click(s.button('등록 취소'));
-      if (!isEmpty) await choose(s, C);
+      s.server.routes[DELIVERIES(C)] = ok({ items: [], nextCursor: null });
+      const made = s.server.db.find((e) => e.endpointId === C);
+      s.server.routes[CREATE] = done(201, { ...made, secret: SECRET });
+      await s.click(s.button('웹훅 등록'));
+      await s.until(() => s.text().includes(SECRET), '비밀');
+      assert.equal(keysOf(s, CREATE).size, 1, '다시 보낼 때 새 키를 썼다');
       assert.equal(url(s), 'https://c.example/hook');
-      assert.equal(s.alerts(), '');
       assert.ok(s.button('주소 저장'));
     });
   }
+});
+
+test('N-T15 화면 ⑱ 답을 잃은 뒤 주소를 바꾸면 새 키로 보내고, 앞 등록의 비밀이 그 뒤 바뀌었다는 답(409)이면 목록에서 확인하라고 한다(ADR-0616)', async (t) => {
+  const s = await openHooks(t, { [CREATE]: offline });
+  await s.click(s.button('새 웹훅 추가'));
+  await typeUrl(s, 'https://c.example/hook');
+  await s.click(s.button('웹훅 등록'));
+  await s.until(() => /이미 등록됐을 수 있습니다/.test(s.alerts()), '알림');
+  await typeUrl(s, 'https://d.example/hook');
+  s.server.routes[CREATE] = status(409, 'idempotent-result-superseded');
+  await s.click(s.button('웹훅 등록'));
+  await s.until(() => /서명 비밀이 그 뒤에 바뀌었습니다/.test(s.alerts()), '까닭');
+  assert.equal(keysOf(s, CREATE).size, 2);
 });
 
 test('N-T15 화면 ⑭ 켜고 끄거나 비밀을 다시 만들어도 적던 주소와 고르던 이벤트가 남고, 저장은 새 판으로 간다', async (t) => {

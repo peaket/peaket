@@ -138,7 +138,7 @@ const body = {
   accessibleSeating: { confirmed: true },
 };
 const post = (url: string, headers: Record<string, string>, payload: unknown) => svc.http.inject({ method: 'POST', url, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
-const request = (p: Seeded) => post(`/v1/partner/productions/${p.id}/sale-review`, identity.partner(TENANT, 'partner_admin'), body);
+const request = (p: Seeded) => post(`/v1/partner/productions/${p.id}/sale-review`, { ...identity.partner(TENANT, 'partner_admin'), 'idempotency-key': randomUUID() }, body);
 const approve = (p: Seeded, added: string[]) =>
   post(`/v1/ops/sale-reviews/${p.id}/approvals`, identity.ops('operator'), { scales: [...p.eventIds, ...added].map((eventId) => ({ eventId, scale: 'SMALL' })) });
 const patchEvent = (eventId: string, patch: unknown, version = 1) =>
@@ -209,10 +209,11 @@ describe('판매 승인 요청의 이미지 조건(WI-11)', () => {
     }
   });
 
-  test('WI-11 ⑥ 승인 이력이 있는 공연의 다시 요청도 이미지가 있어야 하고, 이미 요청한 공연은 이미지와 무관하게 같은 202다', async () => {
+  test('WI-11 ⑥ 승인 이력이 있는 공연의 다시 요청도 이미지가 있어야 하고, 이미 심사 중인 공연은 이미지와 무관하게 409이고 제출 시각이 그대로다', async () => {
     await requestBlocked(seed({ saleReview: 'REJECTED', approvedBefore: true, images: { poster: 0, detail: 0 } }), '재승인', imagesMissing(['POSTER', 'DETAIL']));
     const submitted = seed({ saleReview: 'SUBMITTED', images: { poster: 0, detail: 0 } });
-    expect((await request(submitted)).statusCode).toBe(202);
+    const again = await request(submitted);
+    expect([again.statusCode, (JSON.parse(again.payload) as { type: string }).type]).toEqual([409, 'https://peaket.example/problems/sale-review-already-submitted']);
     expect(repo.productions.get(submitted.id)?.saleSubmittedAt).toEqual(new Date(NOW_MS - HOUR));
     expect(payout.registers).toHaveLength(0);
   });

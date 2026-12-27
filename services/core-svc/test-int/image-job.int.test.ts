@@ -126,7 +126,7 @@ async function upload(o: { kind?: string; bytes?: Uint8Array; name?: string } = 
     { kind: o.kind ?? 'DETAIL', alt: '작업 원장 시험' },
     [{ name: o.name ?? 'a.png', type: 'image/png', bytes: o.bytes ?? png(1200, 1600) }],
   );
-  return svc.http.inject({ method: 'POST', url: `/v1/partner/productions/${PA}/images`, headers: { ...partner(), 'content-type': body.contentType, 'x-requested-with': 'peaket-partner' }, payload: body.payload });
+  return svc.http.inject({ method: 'POST', url: `/v1/partner/productions/${PA}/images`, headers: { ...partner(), 'idempotency-key': randomUUID(), 'content-type': body.contentType, 'x-requested-with': 'peaket-partner' }, payload: body.payload });
 }
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
 const publicFiles = (id: string) => (existsSync(join(dir, 'public', 'production', id)) ? readdirSync(join(dir, 'public', 'production', id)).sort() : []);

@@ -3,9 +3,9 @@
 import { Modal } from '@/shared/ui/Modal';
 import type { SigningSecret } from '../../model/use-signing-secret';
 
-/** 서버는 바로 앞의 비밀 하나만 함께 인정한다(core-svc notify의 previousSecret). 답을 잃은 재발급이 그 자리를 이미 썼을 수 있다 */
+/** 다시 누르면 앞 요청의 멱등 키로 간다. 키는 이 화면에만 있어, 떠난 뒤의 재발급은 새로 하는 것이 된다 */
 const ROTATION_LOST =
-  '앞서 보낸 재발급의 답을 받지 못했습니다. 비밀이 이미 바뀌었을 수 있습니다. 바뀌었다면 다시 만드는 순간 받는 서버가 지금 쓰는 비밀은 바로 무효가 됩니다. 새 비밀을 받는 서버에 곧바로 넣을 수 있을 때 만들어 주세요.';
+  '앞서 보낸 재발급의 답을 받지 못했습니다. 비밀이 이미 바뀌었을 수 있습니다. 이 화면을 떠나지 말고 [새 비밀 만들기]를 다시 눌러 주세요. 이미 바뀌었으면 또 바꾸지 않고 그때 만든 비밀을 보여 드립니다.';
 
 function DialogError({ children }: { children: string }) {
   return (

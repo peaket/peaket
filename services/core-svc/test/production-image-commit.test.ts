@@ -5,6 +5,7 @@ import { MemoryCatalogRepository, MemoryProductionMedia } from '../src/modules/c
 import { ProductionImages } from '../src/modules/catalog/application/production-images.js';
 import type { ImageObjectStore, PartnerProductionMedia } from '../src/modules/catalog/domain/media-ports.js';
 import { derivativeNames, stagingKey } from '../src/modules/catalog/domain/production-image.js';
+import { onceOf } from './support.js';
 
 const NOW = Date.parse('2026-12-24T03:00:00.000Z');
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -18,6 +19,7 @@ function world(o: { lose: 'before' | 'after'; rereadFails?: boolean }) {
   const inner = new MemoryProductionMedia(repo);
   let calls = 0;
   const media: PartnerProductionMedia = {
+    findOnce: (once) => inner.findOnce(once),
     owns: (p, t) => inner.owns(p, t),
     detailCount: (p, t) => inner.detailCount(p, t),
     withLockedProduction: async (p, t, fn) => {
@@ -59,6 +61,7 @@ function world(o: { lose: 'before' | 'after'; rereadFails?: boolean }) {
     images.upload({
       productionId: 'prod-1',
       who: { accountId: 'acc-1', tenantId: 'prom-1' } as never,
+      once: onceOf('UPLOAD_PRODUCTION_IMAGE'),
       form: { files: [{ field: 'file', name: 'poster.png', type: 'image/png', size: PNG.length, bytes: async () => PNG }], fields: [{ name: 'kind', value: 'POSTER' }, { name: 'alt', value: '포스터' }] },
     });
   return { repo, published, warnings, upload };

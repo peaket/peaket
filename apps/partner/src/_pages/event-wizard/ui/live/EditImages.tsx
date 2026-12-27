@@ -119,14 +119,14 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
     setSending(false);
     const count = outcomes.filter((r) => r.status === 'done').length;
     if (count > 0) setMessage(`이미지 ${count}장을 올렸습니다`);
-    // 답을 잃은 장이 올라갔는지 사람이 보고 정하게, 올라간 이미지를 새로 받는다
+    // 답을 잃은 장이 올라갔는지 보이게, 올라간 이미지를 새로 받는다
     if (count > 0 || outcomes.some((r) => r.mayBeUploaded)) onUploaded();
   }
 
-  /** 다시 올리기 하한을 기다리는 줄과, 올라갔을 수 있는 줄은 빼고 보낸다. 뒤엣것은 두 장이 될 수 있어 그 줄의 [다시 올리기]로만 보낸다 */
+  /** 다시 올리기 하한을 기다리는 줄은 빼고 보낸다. 답을 잃은 줄은 같은 멱등 키로 가므로 함께 보내도 두 장이 되지 않는다 */
   const sendable = waiting.filter((x) => {
     const failure = failures.get(x.key);
-    return !failure || (canRetry(failure, now) && !failure.mayBeUploaded);
+    return !failure || canRetry(failure, now);
   });
 
   function remove(key: string) {

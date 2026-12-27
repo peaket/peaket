@@ -43,7 +43,7 @@ const SEATMAP_UNAVAILABLE = '좌석맵을 저장하지 못했습니다. 잠시 �
 const sendFrom =
   (draftId: string): SendImage<ImageSource> =>
   (productionId, { key, alt, kind, order }, source) =>
-    source === 'account' ? moveDraftImage(productionId, { draftId, imageKey: key, alt, order }) : uploadProductionImage(productionId, { kind, alt, order }, source);
+    source === 'account' ? moveDraftImage(productionId, { draftId, imageKey: key, alt, order }) : uploadProductionImage(productionId, { key, kind, alt, order }, source);
 
 /** 좌석맵과 이미지가 저마다 끝났거나 실패했다. 이어서 할 요청이 없다 */
 const hasSettled = ({ seatmap, images, rows }: Registration): boolean =>

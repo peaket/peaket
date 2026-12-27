@@ -202,28 +202,39 @@ test('SCR-021 수정 ㉕ 다시 불러오지 못하면 적던 값과 [다시 불
 });
 
 /** 상세 이미지 서버 흉내. lost에 든 파일은 올려 두고 답만 잃는다 */
-const imageServer = (db, lost) => ({
+/** 진짜 서버처럼 같은 멱등 키로 다시 온 이미지는 하나 더 만들지 않는다. lost에 있는 파일은 만들고도 답을 보내지 않는다 */
+const imageServer = (db, lost, made = new Set()) => ({
   [IMAGES]: async (req) => {
+    const key = req.headers['idempotency-key'];
     const { file, order } = await readUpload(req);
-    const images = [...db.detail.images];
-    images.splice(Math.min(order, images.length), 0, imageOf('DETAIL', order, file));
-    db.detail = { ...db.detail, images: images.map((x, i) => ({ ...x, order: i })) };
-    return lost.delete(file) ? offline() : json({}, {});
+    if (!made.has(key)) {
+      const images = [...db.detail.images];
+      images.splice(Math.min(order, images.length), 0, imageOf('DETAIL', order, file));
+      db.detail = { ...db.detail, images: images.map((x, i) => ({ ...x, order: i })) };
+      made.add(key);
+    }
+    return lost.has(file) ? offline() : json({}, {});
   },
 });
 
-test('SCR-021 수정 ㉖ 이미지 올리기의 답을 잃으면 이미 올라갔을 수 있다고 알리고 공연을 다시 읽어 올라간 것을 보이며, 그 줄은 사람이 고를 때만 다시 보낸다', async (t) => {
-  const s = await openEdit(t, { routes: (db) => imageServer(db, new Set(['a.png'])) });
+test('SCR-021 수정 ㉖ 이미지 올리기의 답을 잃으면 이미 올라갔을 수 있다고 알리고 공연을 다시 읽어 올라간 것을 보이며, 다시 보내도 같은 멱등 키다(ADR-0616)', async (t) => {
+  const lost = new Set(['a.png']);
+  const s = await openEdit(t, { routes: (db) => imageServer(db, lost) });
   await pick(s, '상세 이미지', png('a.png', 800, 1000), png('b.png', 800, 1000));
   for (const f of ['a.png', 'b.png']) await describe(s, '상세 이미지', f, f);
   await press(s, '이미지 올리기');
   await s.until(() => /올라간 상세 이미지 2장/.test(s.all((n) => n.tag === 'ul').map((n) => n.getAttribute('aria-label')).join()), '다시 읽은 이미지');
   assert.match(textOf(group(s, '상세 이미지')), /이미 올라갔을 수 있습니다/);
   assert.deepEqual(s.db.detail.images.map((x) => x.alt), ['a.png', 'b.png'], '답을 잃은 장 뒤에 놓인다');
-  // 한꺼번에 올리기는 이 줄을 말없이 다시 보내지 않는다
-  assert.equal(isOff(buttonIn(s.tree(), '이미지 올리기')), true);
+  assert.match(textOf(group(s, '상세 이미지')), /두 장이 되지 않습니다/);
+  assert.equal(isOff(buttonIn(s.tree(), '이미지 올리기')), false);
   assert.equal(buttonsIn(s.tree(), '다시 올리기').length, 1);
-  await s.click(buttonIn(group(s, '상세 이미지'), /빼기|지우기|삭제/));
+  lost.clear();
+  await press(s, '이미지 올리기');
+  await s.until(() => /이미지 1장을 올렸습니다/.test(s.text()), '다시 올림');
+  assert.equal(s.db.detail.images.length, 2, '두 장이 됐다');
+  const keys = s.server.calls.filter((c) => `${c.method} ${c.path}` === IMAGES).map((c) => c.headers['idempotency-key']);
+  assert.equal(new Set(keys).size, 2, '한 장에 키 하나');
   await pick(s, '상세 이미지', png('c.png', 800, 1000));
   await describe(s, '상세 이미지', 'c.png', 'c.png');
   await press(s, '이미지 올리기');

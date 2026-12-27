@@ -8,6 +8,8 @@ import { isAnswerLost } from '@/shared/api/problem';
 export interface AttemptKeys {
   /** target은 무엇에 하는 일인가(주문 항목 등), content는 보내는 내용이다. 내용이 바뀌면 새 요청이라 새 키를 쓴다 */
   send: <T>(target: string, content: string, request: (idempotencyKey: string) => Promise<T>) => Promise<T>;
+  /** 이 일을 다시 보낼 까닭이 없어졌다. 기억한 내용도 함께 치운다 */
+  forget: (target: string) => void;
 }
 
 /** 답을 잃은 요청은 이 부품이 사라질 때까지 기억한다. 비밀인 값을 content로 넘기면 그 부품을 닫을 때 치운다 */
@@ -28,6 +30,7 @@ export function useAttemptKeys(): AttemptKeys {
           throw e;
         }
       },
+      forget: (target) => void unanswered.current.delete(target),
     }),
     [],
   );

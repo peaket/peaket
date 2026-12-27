@@ -114,7 +114,7 @@ export function driverOf(s: Stage) {
 
     // ---- 웹훅 ----
     async endpoint(sellerId: string): Promise<string> {
-      const r = await call('POST', '/v1/partner/webhooks', identity.partner(sellerId), { url: 'https://hook.haeoreum.example/peaket', eventTypes: ['order.confirmed'] });
+      const r = await call('POST', '/v1/partner/webhooks', { ...identity.partner(sellerId), 'idempotency-key': randomUUID() }, { url: 'https://hook.haeoreum.example/peaket', eventTypes: ['order.confirmed'] });
       expect(r.statusCode, r.payload).toBe(201);
       return bodyOf<{ endpointId: string }>(r).endpointId;
     },
