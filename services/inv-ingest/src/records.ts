@@ -281,6 +281,235 @@ export function accountIdsOf(record: string, value: Readonly<Record<string, unkn
   return [];
 }
 
+/** 공연일로 정한 파기 시각. 모르는 회차·틀린 공연일이면 null */
+const retainFor = (eventId: string, ctx: InvContext): string | null => {
+  const perf = ctx.eventDates.get(eventId);
+  return perf ? retainUntilOf(perf) : null;
+};
+
+/** 회차와 파기 시각이 정해진 Avro 사건의 공통 입력 */
+interface EventScope {
+  eventId: string;
+  retain: string;
+  ctx: InvContext;
+}
+
+const baseIn = ({ eventId, ctx, retain }: EventScope, ts: number): Base => baseOf(eventId, ts, ctx, retain);
+
+function mapQueueEntry(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const enteredAt = msOf(v.enteredAt);
+  const eventKey = uuidOf(v.eventKey);
+  if (enteredAt === undefined || !eventKey) return reject('MISSING_FIELD');
+  const journey = uuidOf(v.journeyId);
+  const pid = str(v.pid, 128);
+  const qe = str(v.queueEntryId, 128);
+  const verify = VERIFY_ROUTES.includes(v.verifyRoute as never) ? String(v.verifyRoute) : '';
+  const b = baseIn(scope, enteredAt);
+  const out: InvRow[] = [stepRow(b, { source_key: stepOf(eventKey, 'QUEUE_ENTER'), ts: iso(enteredAt), journey_id: journey, step: 'QUEUE_ENTER', pid, queue_entry_id: qe, verify_route: verify })];
+  const admittedAt = msOf(v.admittedAt);
+  if (admittedAt !== undefined) out.push(stepRow({ ...b, ts: admittedAt }, { source_key: stepOf(eventKey, 'ADMIT'), ts: iso(admittedAt), journey_id: journey, step: 'ADMIT', pid, queue_entry_id: qe }));
+  if (pid) out.push(linkOf(b, 'PID', pid, '', pid, journey, 'telemetry.queue'));
+  return { rows: out, outcome: 'LOADED' };
+}
+
+function mapHoldAttempt(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const at = msOf(v.occurredAt);
+  const eventKey = uuidOf(v.eventKey);
+  const latency = int(v.latencyMs);
+  const seats = arrayOfStrings(v.seatIds, 64, 64);
+  if (at === undefined || !eventKey || latency === undefined) return reject('MISSING_FIELD');
+  if (latency < 0 || latency > 65_535) return reject('BAD_LATENCY');
+  if (seats === null) return reject('BAD_SEAT_IDS');
+  const heldAt = msOf(v.heldAt);
+  const b = baseIn(scope, at);
+  return {
+    rows: [stepRow(b, { source_key: stepOf(eventKey, 'HOLD_TRY'), ts: iso(at), journey_id: uuidOf(v.journeyId), step: 'HOLD_TRY', purchase_session_id: str(v.purchaseSessionId, 128), seat_ids: seats, held_at: heldAt === undefined ? '' : iso(heldAt), result: str(v.result, 64) })],
+    outcome: 'LOADED',
+  };
+}
+
+function mapSeatEvent(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const at = msOf(v.occurredAt);
+  const eventKey = uuidOf(v.eventKey);
+  const type = str(v.type, 64);
+  const seat = str(v.seatId, 64);
+  if (at === undefined || !eventKey || !seat) return reject('MISSING_FIELD');
+  if (type !== 'RELEASED' && type !== 'EXPIRED') return skip('SEAT_EVENT_TYPE');
+  const b = baseIn(scope, at);
+  return {
+    rows: [stepRow(b, { source_key: stepOf(eventKey, 'HOLD_END'), ts: iso(at), journey_id: '', step: 'HOLD_END', account_id: str(v.accountId, 128), purchase_session_id: str(v.purchaseSessionId, 128), seat_ids: [seat], result: type })],
+    outcome: 'LOADED',
+  };
+}
+
+function mapOrderEvent(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const at = msOf(v.occurredAt);
+  const eventKey = uuidOf(v.eventKey);
+  const type = str(v.type, 64);
+  const step = orderStep(type);
+  const seats = arrayOfStrings(v.seatIds, 64, 64);
+  if (at === undefined || !eventKey) return reject('MISSING_FIELD');
+  if (seats === null) return reject('BAD_SEAT_IDS');
+  if (!step) return skip('ORDER_EVENT_TYPE');
+  const { ctx } = scope;
+  const b = baseIn(scope, at);
+  const account = str(v.accountId, 128);
+  const journey = uuidOf(v.journeyId);
+  const refMissing = v.refMissing === true;
+  const out: InvRow[] = [
+    stepRow(b, {
+      source_key: stepOf(eventKey, step),
+      ts: iso(at),
+      journey_id: journey,
+      step,
+      account_id: account,
+      purchase_session_id: str(v.purchaseSessionId, 128),
+      order_id: str(v.orderId, 128),
+      seat_ids: seats,
+      result: type,
+      ref_missing: bool01(refMissing),
+    }),
+  ];
+  if (step === 'ORDER') {
+    if (account) out.push(linkOf(b, 'ACCOUNT', account, account, '', journey, 'trade.orders'));
+    const contact = str(v.contactRef, 256);
+    if (!refMissing && contact) out.push(linkOf(b, 'CONTACT', contact, account, '', journey, 'trade.orders'));
+    refLinks(b, account, journey, ctx, out);
+  }
+  return { rows: out, outcome: 'LOADED' };
+}
+
+function mapPaymentEvent(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const at = msOf(v.occurredAt);
+  const eventKey = uuidOf(v.eventKey);
+  if (at === undefined || !eventKey) return reject('MISSING_FIELD');
+  const b = baseIn(scope, at);
+  return {
+    rows: [
+      stepRow(b, {
+        source_key: stepOf(eventKey, 'PAY_TRY'),
+        ts: iso(at),
+        step: 'PAY_TRY',
+        order_id: str(v.orderId, 128),
+        purchase_session_id: '',
+        payment_method_ref: str(v.paymentMethodRef, 256),
+        card_bin: str(v.cardBin, 8),
+        result: str(v.result, 64),
+        ref_missing: bool01(v.refMissing === true),
+      }),
+    ],
+    outcome: 'LOADED',
+  };
+}
+
+function mapTicketEvent(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const at = msOf(v.occurredAt);
+  const eventKey = uuidOf(v.eventKey);
+  const type = str(v.type, 64);
+  const step = ticketStep(type);
+  if (at === undefined || !eventKey) return reject('MISSING_FIELD');
+  if (!step) return skip('TICKET_EVENT_TYPE');
+  const b = baseIn(scope, at);
+  return {
+    rows: [stepRow(b, { source_key: stepOf(eventKey, step), ts: iso(at), step, account_id: str(v.accountId, 128), order_id: str(v.orderId, 128), ticket_id: str(v.ticketId, 128), result: type })],
+    outcome: 'LOADED',
+  };
+}
+
+/** 없는 칸은 0, 있으면 0 이상 max 이하 정수. 틀리면 undefined */
+const optionalUint = (v: unknown, max: number): number | undefined => (v === null || v === undefined ? 0 : uintIn(v, max));
+const isFloat32 = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= FLOAT32_MAX;
+/** 없는 칸은 0, 있으면 Float32에 담기는 수. 틀리면 undefined */
+const optionalFloat32 = (v: unknown): number | undefined => (v === null || v === undefined ? 0 : isFloat32(v) ? v : undefined);
+
+/** 행동 요약의 특징 칸(열 순서대로). 틀린 칸이 하나라도 있으면 null */
+function behaviorFeatures(f: Record<string, unknown>): Record<string, number | null> | null {
+  const entropy = isFloat32(f.pointerEntropy) ? f.pointerEntropy : null;
+  // 표의 UInt16·UInt32 칸에 음수·범위 밖 값이 들어가면 ClickHouse가 묶음 전체를 거절해 파티션이 멈춘다.
+  // 사건 하나만 버리도록 여기서 확인한다(ASVS 1.4.2). 없는 칸은 0, 있는데 틀린 칸은 사건 거절이다.
+  const vNum = optionalUint(f.v, UINT16_MAX);
+  const windowMs = optionalUint(f.windowMs, UINT32_MAX);
+  const pointerMoves = optionalUint(f.pointerMoves, UINT32_MAX);
+  const scrollEvents = optionalUint(f.scrollEvents, UINT32_MAX);
+  const scrollDistancePx = optionalUint(f.scrollDistancePx, UINT32_MAX);
+  const intervalMean = optionalFloat32(f.inputIntervalMeanMs);
+  const intervalStd = optionalFloat32(f.inputIntervalStdMs);
+  if (
+    vNum === undefined ||
+    windowMs === undefined ||
+    pointerMoves === undefined ||
+    scrollEvents === undefined ||
+    scrollDistancePx === undefined ||
+    intervalMean === undefined ||
+    intervalStd === undefined
+  ) {
+    return null;
+  }
+  return {
+    v: vNum,
+    window_ms: windowMs,
+    pointer_moves: pointerMoves,
+    pointer_entropy: entropy,
+    input_interval_mean_ms: intervalMean,
+    input_interval_std_ms: intervalStd,
+    scroll_events: scrollEvents,
+    scroll_distance_px: scrollDistancePx,
+  };
+}
+
+function mapBehaviorSignal(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const { eventId, retain, ctx } = scope;
+  const at = msOf(v.ts);
+  const eventKey = uuidOf(v.eventKey);
+  if (at === undefined || !eventKey) return reject('MISSING_FIELD');
+  const f = isObj(v.features) ? v.features : {};
+  const asn = int(v.asn) ?? 0;
+  if (asn < 0 || asn > UINT32_MAX) return reject('BAD_ASN');
+  const net = NET_CLASSES.includes(v.netClass as never) ? String(v.netClass) : asnClassOf(asn, ctx.asnTable);
+  const features = behaviorFeatures(f);
+  if (!features) return reject('BAD_FEATURES');
+  const b = baseIn(scope, at);
+  return {
+    rows: [
+      {
+        table: 'inv.inv_behavior',
+        row: {
+          event_id: eventId,
+          event_key: eventKey,
+          ts: iso(at),
+          ingested_at: iso(b.ingestedAt),
+          journey_id: uuidOf(v.journeyId),
+          pid: str(v.pid, 128),
+          screen: SCREENS.includes(v.screen as never) ? String(v.screen) : '',
+          device_ref: str(v.deviceRef, 256),
+          ref_missing: bool01(v.refMissing === true),
+          net_class: net,
+          asn,
+          ...features,
+          retain_until: retain,
+          ingest_rank: b.rank,
+        },
+      },
+    ],
+    outcome: 'LOADED',
+  };
+}
+
+function mapTrustVerdict(v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  const at = msOf(v.occurredAt);
+  const eventKey = uuidOf(v.eventKey);
+  if (at === undefined || !eventKey) return reject('MISSING_FIELD');
+  const b = baseIn(scope, at);
+  const out: InvRow[] = [];
+  const pid = str(v.pid, 128);
+  const journey = uuidOf(v.journeyId);
+  const account = '';
+  if (pid) out.push(linkOf(b, 'PID', pid, account, pid, journey, 'telemetry.trust-verdicts'));
+  const device = str(v.deviceRef, 256);
+  if (!v.refMissing && device) out.push(linkOf(b, 'DEVICE', device, account, pid, journey, 'telemetry.trust-verdicts'));
+  return { rows: out, outcome: out.length ? 'LOADED' : 'SKIPPED', ...(out.length ? {} : { reason: 'NO_LINK' }) };
+}
+
 export function mapEvent(record: string, rawValue: Readonly<Record<string, unknown>>, ctx: InvContext): MappedEvent {
   if (SKIPPED_RECORDS.has(record)) return skip(record);
   if (!RECORD_TARGET[record]) return skip(`UNLOADED_RECORD:${record}`);
@@ -288,221 +517,34 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
   if (record === 'InvestigationRequest') return mapRequest(v, ctx);
   const eventId = str(v.eventId, 64);
   if (!eventId) return skip('NO_EVENT');
-  const perf = ctx.eventDates.get(eventId);
-  const retain = perf ? retainUntilOf(perf) : null;
+  const retain = retainFor(eventId, ctx);
   if (!retain) return reject('EVENT_DATE_MISSING');
+  return mapScoped(record, v, { eventId, retain, ctx });
+}
 
-  if (record === 'QueueEntryRecord') {
-    const enteredAt = msOf(v.enteredAt);
-    const eventKey = uuidOf(v.eventKey);
-    if (enteredAt === undefined || !eventKey) return reject('MISSING_FIELD');
-    const journey = uuidOf(v.journeyId);
-    const pid = str(v.pid, 128);
-    const qe = str(v.queueEntryId, 128);
-    const verify = VERIFY_ROUTES.includes(v.verifyRoute as never) ? String(v.verifyRoute) : '';
-    const b = baseOf(eventId, enteredAt, ctx, retain);
-    const out: InvRow[] = [stepRow(b, { source_key: stepOf(eventKey, 'QUEUE_ENTER'), ts: iso(enteredAt), journey_id: journey, step: 'QUEUE_ENTER', pid, queue_entry_id: qe, verify_route: verify })];
-    const admittedAt = msOf(v.admittedAt);
-    if (admittedAt !== undefined) out.push(stepRow({ ...b, ts: admittedAt }, { source_key: stepOf(eventKey, 'ADMIT'), ts: iso(admittedAt), journey_id: journey, step: 'ADMIT', pid, queue_entry_id: qe }));
-    if (pid) out.push(linkOf(b, 'PID', pid, '', pid, journey, 'telemetry.queue'));
-    return { rows: out, outcome: 'LOADED' };
+function mapScoped(record: string, v: Record<string, unknown>, scope: EventScope): MappedEvent {
+  switch (record) {
+    case 'QueueEntryRecord':
+      return mapQueueEntry(v, scope);
+    case 'PurchaseSessionStarted':
+      return skip('NO_LINK_KIND');
+    case 'HoldAttempt':
+      return mapHoldAttempt(v, scope);
+    case 'SeatEvent':
+      return mapSeatEvent(v, scope);
+    case 'OrderEvent':
+      return mapOrderEvent(v, scope);
+    case 'PaymentEvent':
+      return mapPaymentEvent(v, scope);
+    case 'TicketEvent':
+      return mapTicketEvent(v, scope);
+    case 'BehaviorSignal':
+      return mapBehaviorSignal(v, scope);
+    case 'TrustVerdict':
+      return mapTrustVerdict(v, scope);
+    default:
+      return skip(`UNLOADED_RECORD:${record}`);
   }
-
-  if (record === 'PurchaseSessionStarted') return skip('NO_LINK_KIND');
-
-  if (record === 'HoldAttempt') {
-    const at = msOf(v.occurredAt);
-    const eventKey = uuidOf(v.eventKey);
-    const latency = int(v.latencyMs);
-    const seats = arrayOfStrings(v.seatIds, 64, 64);
-    if (at === undefined || !eventKey || latency === undefined) return reject('MISSING_FIELD');
-    if (latency < 0 || latency > 65_535) return reject('BAD_LATENCY');
-    if (seats === null) return reject('BAD_SEAT_IDS');
-    const heldAt = msOf(v.heldAt);
-    const b = baseOf(eventId, at, ctx, retain);
-    return {
-      rows: [stepRow(b, { source_key: stepOf(eventKey, 'HOLD_TRY'), ts: iso(at), journey_id: uuidOf(v.journeyId), step: 'HOLD_TRY', purchase_session_id: str(v.purchaseSessionId, 128), seat_ids: seats, held_at: heldAt === undefined ? '' : iso(heldAt), result: str(v.result, 64) })],
-      outcome: 'LOADED',
-    };
-  }
-
-  if (record === 'SeatEvent') {
-    const at = msOf(v.occurredAt);
-    const eventKey = uuidOf(v.eventKey);
-    const type = str(v.type, 64);
-    const seat = str(v.seatId, 64);
-    if (at === undefined || !eventKey || !seat) return reject('MISSING_FIELD');
-    if (type !== 'RELEASED' && type !== 'EXPIRED') return skip('SEAT_EVENT_TYPE');
-    const b = baseOf(eventId, at, ctx, retain);
-    return {
-      rows: [stepRow(b, { source_key: stepOf(eventKey, 'HOLD_END'), ts: iso(at), journey_id: '', step: 'HOLD_END', account_id: str(v.accountId, 128), purchase_session_id: str(v.purchaseSessionId, 128), seat_ids: [seat], result: type })],
-      outcome: 'LOADED',
-    };
-  }
-
-  if (record === 'OrderEvent') {
-    const at = msOf(v.occurredAt);
-    const eventKey = uuidOf(v.eventKey);
-    const type = str(v.type, 64);
-    const step = orderStep(type);
-    const seats = arrayOfStrings(v.seatIds, 64, 64);
-    if (at === undefined || !eventKey) return reject('MISSING_FIELD');
-    if (seats === null) return reject('BAD_SEAT_IDS');
-    if (!step) return skip('ORDER_EVENT_TYPE');
-    const b = baseOf(eventId, at, ctx, retain);
-    const account = str(v.accountId, 128);
-    const journey = uuidOf(v.journeyId);
-    const refMissing = v.refMissing === true;
-    const out: InvRow[] = [
-      stepRow(b, {
-        source_key: stepOf(eventKey, step),
-        ts: iso(at),
-        journey_id: journey,
-        step,
-        account_id: account,
-        purchase_session_id: str(v.purchaseSessionId, 128),
-        order_id: str(v.orderId, 128),
-        seat_ids: seats,
-        result: type,
-        ref_missing: bool01(refMissing),
-      }),
-    ];
-    if (step === 'ORDER') {
-      if (account) out.push(linkOf(b, 'ACCOUNT', account, account, '', journey, 'trade.orders'));
-      const contact = str(v.contactRef, 256);
-      if (!refMissing && contact) out.push(linkOf(b, 'CONTACT', contact, account, '', journey, 'trade.orders'));
-      refLinks(b, account, journey, ctx, out);
-    }
-    return { rows: out, outcome: 'LOADED' };
-  }
-
-  if (record === 'PaymentEvent') {
-    const at = msOf(v.occurredAt);
-    const eventKey = uuidOf(v.eventKey);
-    if (at === undefined || !eventKey) return reject('MISSING_FIELD');
-    const b = baseOf(eventId, at, ctx, retain);
-    return {
-      rows: [
-        stepRow(b, {
-          source_key: stepOf(eventKey, 'PAY_TRY'),
-          ts: iso(at),
-          step: 'PAY_TRY',
-          order_id: str(v.orderId, 128),
-          purchase_session_id: '',
-          payment_method_ref: str(v.paymentMethodRef, 256),
-          card_bin: str(v.cardBin, 8),
-          result: str(v.result, 64),
-          ref_missing: bool01(v.refMissing === true),
-        }),
-      ],
-      outcome: 'LOADED',
-    };
-  }
-
-  if (record === 'TicketEvent') {
-    const at = msOf(v.occurredAt);
-    const eventKey = uuidOf(v.eventKey);
-    const type = str(v.type, 64);
-    const step = ticketStep(type);
-    if (at === undefined || !eventKey) return reject('MISSING_FIELD');
-    if (!step) return skip('TICKET_EVENT_TYPE');
-    const b = baseOf(eventId, at, ctx, retain);
-    return {
-      rows: [stepRow(b, { source_key: stepOf(eventKey, step), ts: iso(at), step, account_id: str(v.accountId, 128), order_id: str(v.orderId, 128), ticket_id: str(v.ticketId, 128), result: type })],
-      outcome: 'LOADED',
-    };
-  }
-
-  if (record === 'BehaviorSignal') {
-    const at = msOf(v.ts);
-    const eventKey = uuidOf(v.eventKey);
-    if (at === undefined || !eventKey) return reject('MISSING_FIELD');
-    const f = isObj(v.features) ? v.features : {};
-    const asn = int(v.asn) ?? 0;
-    if (asn < 0 || asn > UINT32_MAX) return reject('BAD_ASN');
-    const net = NET_CLASSES.includes(v.netClass as never) ? String(v.netClass) : asnClassOf(asn, ctx.asnTable);
-    const entropy =
-      typeof f.pointerEntropy === 'number' && Number.isFinite(f.pointerEntropy) && Math.abs(f.pointerEntropy) <= FLOAT32_MAX ? f.pointerEntropy : null;
-    // 표의 UInt16·UInt32 칸에 음수·범위 밖 값이 들어가면 ClickHouse가 묶음 전체를 거절해 파티션이 멈춘다.
-    // 사건 하나만 버리도록 여기서 확인한다(ASVS 1.4.2). 없는 칸은 0, 있는데 틀린 칸은 사건 거절이다.
-    const vNum = f.v === null || f.v === undefined ? 0 : uintIn(f.v, UINT16_MAX);
-    const windowMs = f.windowMs === null || f.windowMs === undefined ? 0 : uintIn(f.windowMs, UINT32_MAX);
-    const pointerMoves = f.pointerMoves === null || f.pointerMoves === undefined ? 0 : uintIn(f.pointerMoves, UINT32_MAX);
-    const scrollEvents = f.scrollEvents === null || f.scrollEvents === undefined ? 0 : uintIn(f.scrollEvents, UINT32_MAX);
-    const scrollDistancePx = f.scrollDistancePx === null || f.scrollDistancePx === undefined ? 0 : uintIn(f.scrollDistancePx, UINT32_MAX);
-    const intervalMean =
-      f.inputIntervalMeanMs === null || f.inputIntervalMeanMs === undefined
-        ? 0
-        : typeof f.inputIntervalMeanMs === 'number' && Number.isFinite(f.inputIntervalMeanMs) && Math.abs(f.inputIntervalMeanMs) <= FLOAT32_MAX
-          ? f.inputIntervalMeanMs
-          : undefined;
-    const intervalStd =
-      f.inputIntervalStdMs === null || f.inputIntervalStdMs === undefined
-        ? 0
-        : typeof f.inputIntervalStdMs === 'number' && Number.isFinite(f.inputIntervalStdMs) && Math.abs(f.inputIntervalStdMs) <= FLOAT32_MAX
-          ? f.inputIntervalStdMs
-          : undefined;
-    if (
-      vNum === undefined ||
-      windowMs === undefined ||
-      pointerMoves === undefined ||
-      scrollEvents === undefined ||
-      scrollDistancePx === undefined ||
-      intervalMean === undefined ||
-      intervalStd === undefined
-    ) {
-      return reject('BAD_FEATURES');
-    }
-    const b = baseOf(eventId, at, ctx, retain);
-    return {
-      rows: [
-        {
-          table: 'inv.inv_behavior',
-          row: {
-            event_id: eventId,
-            event_key: eventKey,
-            ts: iso(at),
-            ingested_at: iso(b.ingestedAt),
-            journey_id: uuidOf(v.journeyId),
-            pid: str(v.pid, 128),
-            screen: SCREENS.includes(v.screen as never) ? String(v.screen) : '',
-            device_ref: str(v.deviceRef, 256),
-            ref_missing: bool01(v.refMissing === true),
-            net_class: net,
-            asn,
-            v: vNum,
-            window_ms: windowMs,
-            pointer_moves: pointerMoves,
-            pointer_entropy: entropy,
-            input_interval_mean_ms: intervalMean,
-            input_interval_std_ms: intervalStd,
-            scroll_events: scrollEvents,
-            scroll_distance_px: scrollDistancePx,
-            retain_until: retain,
-            ingest_rank: b.rank,
-          },
-        },
-      ],
-      outcome: 'LOADED',
-    };
-  }
-
-  if (record === 'TrustVerdict') {
-    const at = msOf(v.occurredAt);
-    const eventKey = uuidOf(v.eventKey);
-    if (at === undefined || !eventKey) return reject('MISSING_FIELD');
-    const b = baseOf(eventId, at, ctx, retain);
-    const out: InvRow[] = [];
-    const pid = str(v.pid, 128);
-    const journey = uuidOf(v.journeyId);
-    const account = '';
-    if (pid) out.push(linkOf(b, 'PID', pid, account, pid, journey, 'telemetry.trust-verdicts'));
-    const device = str(v.deviceRef, 256);
-    if (!v.refMissing && device) out.push(linkOf(b, 'DEVICE', device, account, pid, journey, 'telemetry.trust-verdicts'));
-    return { rows: out, outcome: out.length ? 'LOADED' : 'SKIPPED', ...(out.length ? {} : { reason: 'NO_LINK' }) };
-  }
-
-  return skip(`UNLOADED_RECORD:${record}`);
 }
 
 /**
@@ -517,28 +559,46 @@ function mapRequest(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
   return { ...mapRequestFields(v, ctx), unknownFields: unknownFieldsOf(v) };
 }
 
-function mapRequestFields(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
+interface RequestFields {
+  at: number;
+  requestId: string;
+  status: number;
+  asn: number;
+  ip: string;
+  labels: string[];
+  eventId: string;
+  retain: string;
+}
+
+/** 요청 칸을 확인해 값을 읽는다. 처음 어긋난 칸에서 거절·건너뜀을 돌려준다 */
+function readRequest(v: Record<string, unknown>, ctx: InvContext): { refused: MappedEvent } | RequestFields {
   const required = ['ts', 'requestId', 'gateway', 'routeKind', 'status', 'ip'];
-  for (const k of required) if (v[k] === undefined || v[k] === null || v[k] === '') return reject('MISSING_FIELD');
+  for (const k of required) if (v[k] === undefined || v[k] === null || v[k] === '') return { refused: reject('MISSING_FIELD') };
   const requestId = str(v.requestId, 128);
-  if (!requestId) return reject('MISSING_FIELD');
+  if (!requestId) return { refused: reject('MISSING_FIELD') };
   const at = typeof v.ts === 'string' ? Date.parse(v.ts) : undefined;
-  if (at === undefined || !Number.isFinite(at)) return reject('MISSING_FIELD');
+  if (at === undefined || !Number.isFinite(at)) return { refused: reject('MISSING_FIELD') };
   const status = int(v.status);
-  if (status === undefined || status < 100 || status > 599) return reject('BAD_STATUS');
+  if (status === undefined || status < 100 || status > 599) return { refused: reject('BAD_STATUS') };
   const asn = v.asn === undefined ? 0 : int(v.asn);
-  if (asn === undefined || asn < 0 || asn > UINT32_MAX) return reject('BAD_ASN');
+  if (asn === undefined || asn < 0 || asn > UINT32_MAX) return { refused: reject('BAD_ASN') };
   const ip = ipv6Of(v.ip);
-  if (!ip) return reject('BAD_IP');
-  if (!GATEWAYS.includes(v.gateway as never)) return reject('BAD_GATEWAY');
-  if (!ROUTE_KINDS.includes(v.routeKind as never)) return reject('BAD_ROUTE');
+  if (!ip) return { refused: reject('BAD_IP') };
+  if (!GATEWAYS.includes(v.gateway as never)) return { refused: reject('BAD_GATEWAY') };
+  if (!ROUTE_KINDS.includes(v.routeKind as never)) return { refused: reject('BAD_ROUTE') };
   const labels = arrayOfStrings(v.edgeBotLabels, MAX_LABELS);
-  if (labels === null) return reject('BAD_LABELS');
+  if (labels === null) return { refused: reject('BAD_LABELS') };
   const eventId = str(v.eventId, 64);
-  if (!eventId) return skip('NO_EVENT');
-  const perf = ctx.eventDates.get(eventId);
-  const retain = perf ? retainUntilOf(perf) : null;
-  if (!retain) return reject('EVENT_DATE_MISSING');
+  if (!eventId) return { refused: skip('NO_EVENT') };
+  const retain = retainFor(eventId, ctx);
+  if (!retain) return { refused: reject('EVENT_DATE_MISSING') };
+  return { at, requestId, status, asn, ip, labels, eventId, retain };
+}
+
+function mapRequestFields(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
+  const read = readRequest(v, ctx);
+  if ('refused' in read) return read.refused;
+  const { at, requestId, status, asn, ip, labels, eventId, retain } = read;
   const b = baseOf(eventId, at, ctx, retain);
   const pid = str(v.pid, 128);
   const account = str(v.accountId, 128);
