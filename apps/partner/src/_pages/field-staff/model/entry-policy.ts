@@ -1,6 +1,6 @@
 // SCR-037 회차 입장 정책(재입장)을 지금 바꿀 수 있는지와 거절된 까닭의 글(POL-018, ADR-0536). 마지막 판정은 서버가 한다.
 import { isConflict, isProblem, problemMessage, problemName } from '../../../shared/api/problem.ts';
-import type { OpsRound } from './ops-view.ts';
+import type { OpsRound } from './ops-rounds.ts';
 
 const LOCK_TEXT = {
   ENTRY_STARTED: '입장이 시작된 회차의 재입장 정책은 바꿀 수 없습니다',

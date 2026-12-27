@@ -9,8 +9,9 @@ import { problemMessage } from '@/shared/api/problem';
 import { gateStatusQuery } from '@/shared/api/queries/events';
 import { usePageVisible } from '@/shared/lib/use-page-visible';
 import { usePollFailures } from '@/shared/lib/use-poll-failures';
+import { flagPageOf, mergeFlagRows } from '../model/ops-flags';
 import { opsFlagsPoll, opsStatusPoll, type OpsStatusState } from '../model/ops-poll';
-import { flagPageOf, mergeFlagRows, type OpsFlagRow } from '../model/ops-view';
+import type { OpsFlagRow } from '../model/ops-view';
 
 /** flags 목록의 최대 장 크기(계약 limit 최대 100, 한 화면에 50줄이면 충분하다) */
 const FLAGS_PAGE_SIZE = 50;

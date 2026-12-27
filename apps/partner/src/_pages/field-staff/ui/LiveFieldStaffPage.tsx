@@ -12,7 +12,8 @@ import { isNotFound, problemMessage } from '@/shared/api/problem';
 import { rereadProduction } from '@/shared/api/queries/productions';
 import { routes } from '@/shared/config/routes';
 import { EventTabs, useProductionDetail } from '@/widgets/event-context';
-import { defaultOpsRoundOf, kstTimeOf, opsRoundsOf, type OpsRound } from '../model/ops-view';
+import { kstTimeOf } from '../model/ops-read';
+import { defaultOpsRoundOf, opsRoundsOf, type OpsRound } from '../model/ops-rounds';
 import { EntryPolicyLive } from './EntryPolicyLive';
 import { LiveOpsPanel } from './LiveOpsPanel';
 import { LiveStaffPanel } from './LiveStaffPanel';
@@ -174,14 +175,18 @@ function LiveHeader({ productionId, title, saleReview, keep }: { productionId: s
   );
 }
 
+function entryPhaseOf(round: OpsRound, nowMs: number): string {
+  const opens = round.entryOpensAt === null ? Number.NaN : Date.parse(round.entryOpensAt);
+  if (!Number.isFinite(opens)) return '입장 일정 원천 없음';
+  return nowMs < opens ? '입장 전' : '입장 중';
+}
+
 /** 회차 줄: 입장 전·입장 중·마감 뒤를 일정으로 가르고, 응답에 없는 스태프 권한 시각은 적지 않는다 */
 function headLineOf(round: OpsRound, nowMs: number): string {
   const closes = round.entryClosedAt === null ? null : Date.parse(round.entryClosedAt);
   if (closes !== null && Number.isFinite(closes) && closes <= nowMs) {
     return `공연 종료 · 입장 기록 마감 ${kstTimeOf(round.entryClosedAt) ?? '시각 원천 없음'}`;
   }
-  const opens = round.entryOpensAt === null ? null : Date.parse(round.entryOpensAt);
-  const phase = opens === null || !Number.isFinite(opens) ? '입장 일정 원천 없음' : nowMs < opens ? '입장 전' : '입장 중';
   const entryOpens = round.entryOpensAt === null ? '원천 없음' : kstStamp(round.entryOpensAt);
-  return `${phase} · 입장 시작 ${entryOpens} · 공연 시작 ${kstTimeOf(round.startsAt) ?? '원천 없음'}`;
+  return `${entryPhaseOf(round, nowMs)} · 입장 시작 ${entryOpens} · 공연 시작 ${kstTimeOf(round.startsAt) ?? '원천 없음'}`;
 }

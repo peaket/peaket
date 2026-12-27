@@ -1,7 +1,7 @@
 // SCR-037 실제 API 배선. UUID 공연+?state= 없음에서만 라이브를 고르고, ?state= 미리보기 보드는 그대로 남는지 본다.
 // 값 매핑은 model/ops-view.test.mjs, 주기 조회는 model/ops-poll.test.mjs가 순수 함수로 보고, 여기서는 파일 사이 연결만 본다.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const pageUrl = new URL('./FieldStaffPage.tsx', import.meta.url);
@@ -10,6 +10,11 @@ const opsUrl = new URL('./LiveOpsPanel.tsx', import.meta.url);
 const hooksUrl = new URL('./use-live-ops.ts', import.meta.url);
 const panelUrl = new URL('./OpsPanel.tsx', import.meta.url);
 const read = (url) => readFileSync(url, 'utf8');
+/** 미리보기만 쓰는 화면 파일. 이 밖의 ui 파일은 모두 실제 경로다 */
+const PREVIEW_ONLY = ['FieldStaffPage.tsx', 'StaffPanel.tsx', 'Dialogs.tsx'];
+const liveScreenUrls = readdirSync(new URL('./', import.meta.url))
+  .filter((f) => /\.tsx?$/.test(f) && !PREVIEW_ONLY.includes(f))
+  .map((f) => new URL(f, import.meta.url));
 
 test('SCR-037 ④ UUID+?state= 없음이면 실제 경로, ?state= 미리보기 보드는 그대로다', () => {
   assert.equal(existsSync(liveUrl), true, 'LiveFieldStaffPage.tsx가 없다');
@@ -29,7 +34,7 @@ test('SCR-037 ④ UUID+?state= 없음이면 실제 경로, ?state= 미리보기 
 });
 
 test('SCR-037 실제 경로는 목업 회차·목업 값을 쓰지 않는다', () => {
-  for (const url of [liveUrl, opsUrl, hooksUrl, panelUrl]) {
+  for (const url of liveScreenUrls) {
     const src = read(url);
     for (const mock of ['opsData', 'staffRows', 'requireProduction', 'perf-lumen', "from '../model/fixtures'"]) {
       assert.equal(src.includes(mock), false, `${url.pathname.split('/').at(-1)}에 목업 ${mock}이 남았다`);
@@ -45,7 +50,7 @@ test('SCR-037 ①⑦ 실제 화면이 gate-status·flags와 회차 UUID를 잇�
   assert.match(live, /<LiveStaffPanel eventId=\{selected\.eventId\}/, '스태프 명단도 고른 회차로 부른다');
   assert.match(live, /<LiveOpsPanel eventId=\{selected\.eventId\}/);
 
-  const ops = read(opsUrl);
+  const ops = liveScreenUrls.map(read).join('\n');
   assert.match(ops, /useGateStatus/);
   assert.match(ops, /gateViewOf/);
   assert.match(ops, /flags\.rows/);

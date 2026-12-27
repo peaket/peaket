@@ -6,7 +6,7 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
-const load = () => import('./ops-view.ts');
+const load = async () => ({ ...(await import('./gate-view.ts')), ...(await import('./ops-flags.ts')), ...(await import('./ops-rounds.ts')) });
 
 /** 2026-10-25 17:12:10 KST */
 const NOW = Date.parse('2026-10-25T08:12:10Z');
@@ -112,7 +112,7 @@ test('SCR-037 ① gate-status를 기기·구역·거부·이상 표시·부스/�
 });
 
 test('SCR-037 ⑥ 배치하지 않은 기기는 배치 표에만 나오고 준비·미보고 수에는 세지 않는다. 구역은 티켓이 있거나 기기를 둔 곳이다', async () => {
-  const { gateViewOf } = await import('./ops-view.ts');
+  const { gateViewOf } = await load();
   const v = gateViewOf({ ...RAW, devices: [...RAW.devices, { deviceId: 'd4', name: '예비-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 북문: 30, 동문: 1200 } }, ROUND, NOW);
   assert.deepEqual(v.placements.map((p) => [p.key, p.zone, p.version]), [['d1', '동문', 2], ['d2', '동문', 2], ['d3', '서문', 1], ['d4', null, 0]]);
   assert.equal(v.readiness.deviceCount, 3);

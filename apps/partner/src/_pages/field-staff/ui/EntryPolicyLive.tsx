@@ -7,7 +7,7 @@ import { isAnswerLost, isPreconditionFailed } from '@/shared/api/problem';
 import { useSending } from '@/shared/lib/use-sending';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { entryPolicyLockText, entryPolicyRefusalText } from '../model/entry-policy';
-import type { OpsRound } from '../model/ops-view';
+import type { OpsRound } from '../model/ops-rounds';
 
 export interface EntryPolicyLiveProps {
   round: OpsRound;
