@@ -79,66 +79,29 @@ export class MerchCancel {
     // WALLET인데 연결 회차 입장 시각을 읽지 못하면(eventId 없음·event 행 없음) 닫힌 쪽으로 답한다(RV-04)
     if (detail.order.fulfillment === 'WALLET' && entryOpensAtMs === undefined) throw entryStarted();
     const selection = resolveCancelItems(detail, body.itemIds, entryOpensAtMs, nowMs);
-    // 결제 수단(가상계좌였는지)을 읽는다. 읽지 못하면 아무것도 쓰지 않고 503이다
-    let payment;
-    try {
-      const getPayment = this.d.payments.getPayment;
-      if (getPayment === undefined) throw new Error('결제 원장 읽기 포트가 없다');
-      payment = await getPayment.call(this.d.payments, detail.order.orderId, GET_PAYMENT_DEADLINE_MS);
-    } catch {
-      this.d.signals?.cancellation('invalid');
-      throw dependencyUnavailable();
-    }
-    if (payment === undefined) throw dependencyUnavailable();
-    // 다른 주문의 결제 상세면 계좌 필요 판정에 쓰지 않는다(다른 주문 계좌 사용 금지, RV-34)
-    if (payment.orderId !== undefined && payment.orderId.toLowerCase() !== detail.order.orderId.toLowerCase()) {
-      this.d.signals?.cancellation('invalid');
-      throw dependencyUnavailable();
-    }
-    if (payment.virtualAccountPaid === true && account === undefined) {
+    const virtualAccountPaid = await this.#virtualAccountPaidOf(detail.order.orderId);
+    if (virtualAccountPaid && account === undefined) {
       this.d.signals?.cancellation('invalid');
       throw refundAccountRequired();
     }
     // 카드 결제에 온 계좌는 버린다(지표 1). 결제사로 보내지 않는다
-    if (account !== undefined && payment.virtualAccountPaid !== true) this.d.signals?.refundAccountIgnored.inc();
+    if (account !== undefined && !virtualAccountPaid) this.d.signals?.refundAccountIgnored.inc();
     // 계좌를 보낸 요청은 재인증 필수(op = SHOP_CANCEL_REFUND_ACCOUNT, act = FAN_HIGH_RISK, ADR-0293)
-    if (account !== undefined) {
-      let passed: boolean;
-      try {
-        passed = await this.d.reauth.verify(reauthToken, { accountId, sessionId, act: 'FAN_HIGH_RISK', op: 'SHOP_CANCEL_REFUND_ACCOUNT' });
-      } catch (e) {
-        if (e instanceof ReauthUnavailable) {
-          this.d.signals?.reauth('unavailable', 'store');
-          throw reauthUnavailable();
-        }
-        throw e;
-      }
-      if (!passed) {
-        this.d.signals?.reauth('rejected', 'token');
-        throw reauthRequired();
-      }
-      this.d.signals?.reauth('accepted', 'ok');
-    }
-    let created;
-    try {
-      created = await this.d.store.createCancellation(once, {
-        refundId: uuidv7(this.d.clock),
-        orderId: detail.order.orderId,
-        accountId,
-        itemIds: selection.items.map((i) => i.itemId),
-        nowMs,
-        virtualAccount: payment.virtualAccountPaid === true,
-        ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }),
-      });
-    } catch (e) {
-      if (e instanceof RefundUnresolved) this.#log.error({ kind: 'merch-refund-unresolved', severity: 'SEV2', orderId: detail.order.orderId, reason: e.reason }, '결과를 모른 앞 환급과 이을 수 없어 굿즈 취소를 받지 않았다(사람이 본다, RB-19)');
-      throw e;
-    }
+    if (account !== undefined) await this.#requireReauth(accountId, sessionId, reauthToken);
+    const created = await this.#create(once, {
+      refundId: uuidv7(this.d.clock),
+      orderId: detail.order.orderId,
+      accountId,
+      itemIds: selection.items.map((i) => i.itemId),
+      nowMs,
+      virtualAccount: virtualAccountPaid,
+      ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }),
+    });
     if (created.kind === 'replay') return this.#replay(accountId, orderId, created.resultRef, once.operation);
     // 되살린 앞 행이면 새로 만든 ID가 아니다
     const { refundId, amount } = created.refund;
     // 카드 결제에 온 계좌는 결제사로 보내지 않는다(P-T63 ④)
-    const sendAccount = payment.virtualAccountPaid === true ? account : undefined;
+    const sendAccount = virtualAccountPaid ? account : undefined;
     const paymentId = detail.order.paymentId ?? created.refund.paymentId;
     if (paymentId === null) throw dependencyUnavailable();
     const outcome = await this.d.payments.cancel({
@@ -149,6 +112,60 @@ export class MerchCancel {
       ...(created.refund.refundAttempt ? { refundAttempt: created.refund.refundAttempt } : {}),
       ...(sendAccount === undefined ? {} : { refundAccount: sendAccount }),
     });
+    return this.#settle(refundId, amount, outcome);
+  }
+
+  /** 가상계좌로 낸 주문인지 결제 원장에서 읽는다. 읽지 못하면 아무것도 쓰지 않고 503이다 */
+  async #virtualAccountPaidOf(orderId: string): Promise<boolean> {
+    let payment;
+    try {
+      const getPayment = this.d.payments.getPayment;
+      if (getPayment === undefined) throw new Error('결제 원장 읽기 포트가 없다');
+      payment = await getPayment.call(this.d.payments, orderId, GET_PAYMENT_DEADLINE_MS);
+    } catch {
+      this.d.signals?.cancellation('invalid');
+      throw dependencyUnavailable();
+    }
+    if (payment === undefined) throw dependencyUnavailable();
+    // 다른 주문의 결제 상세면 계좌 필요 판정에 쓰지 않는다(다른 주문 계좌 사용 금지, RV-34)
+    if (payment.orderId !== undefined && payment.orderId.toLowerCase() !== orderId.toLowerCase()) {
+      this.d.signals?.cancellation('invalid');
+      throw dependencyUnavailable();
+    }
+    return payment.virtualAccountPaid === true;
+  }
+
+  /** @throws ShopProblem 403 reauth-required · 503 */
+  async #requireReauth(accountId: string, sessionId: string, reauthToken: string | undefined): Promise<void> {
+    let passed: boolean;
+    try {
+      passed = await this.d.reauth.verify(reauthToken, { accountId, sessionId, act: 'FAN_HIGH_RISK', op: 'SHOP_CANCEL_REFUND_ACCOUNT' });
+    } catch (e) {
+      if (e instanceof ReauthUnavailable) {
+        this.d.signals?.reauth('unavailable', 'store');
+        throw reauthUnavailable();
+      }
+      throw e;
+    }
+    if (!passed) {
+      this.d.signals?.reauth('rejected', 'token');
+      throw reauthRequired();
+    }
+    this.d.signals?.reauth('accepted', 'ok');
+  }
+
+  /** 환급 행·항목 자리·멱등 기록을 한 트랜잭션으로 만든다. 결과를 모른 앞 환급과 이을 수 없으면 사람이 볼 기록을 남기고 던진다 */
+  async #create(once: IdempotencyRequest, cancellation: Parameters<ShopOrderStore['createCancellation']>[1]): ReturnType<ShopOrderStore['createCancellation']> {
+    try {
+      return await this.d.store.createCancellation(once, cancellation);
+    } catch (e) {
+      if (e instanceof RefundUnresolved) this.#log.error({ kind: 'merch-refund-unresolved', severity: 'SEV2', orderId: cancellation.orderId, reason: e.reason }, '결과를 모른 앞 환급과 이을 수 없어 굿즈 취소를 받지 않았다(사람이 본다, RB-19)');
+      throw e;
+    }
+  }
+
+  /** 결제사 취소의 답을 적고 응답으로 바꾼다. @throws ShopProblem 422 refund-account-required */
+  async #settle(refundId: string, amount: number, outcome: CancelOutcome): Promise<CancellationView> {
     const settledAt = this.d.clock.now();
     if (outcome === 'CANCELLED') {
       await this.#record(refundId, amount, outcome, settledAt, { attempts: 0 });

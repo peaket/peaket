@@ -132,158 +132,165 @@ export interface DatabaseShopWiring {
 /** 메모리 조립의 기본 동의 문안 판 [시험값] */
 export const MEMORY_MERCH_CONSENT_VERSION = '2026-10-30';
 
+type ShopModuleOptions = { storage: 'memory'; wiring?: MemoryShopWiring } | ({ storage: 'database' } & DatabaseShopWiring);
+
+/** 저장소 종류와 상관없는 유스케이스·지표·기록 */
+function useCaseProviders(o: ShopModuleOptions): Provider[] {
+  const signals = (o.storage === 'memory' ? o.wiring?.signals : o.signals) ?? new ShopSignals();
+  const accountPhones = o.storage === 'memory' ? o.wiring?.accountPhones : o.accountPhones;
+  return [
+    {
+      provide: Products,
+      useFactory: (store: ProductStore, directory: ProductEventDirectory, commission: CommissionRateSource, clock: Clock, types: ProductTypeDirectory, stock: MerchStock, logger: ShopLogger) =>
+        new Products({ store, directory, commission, clock, types, stock, logger }),
+      inject: [PRODUCT_STORE, PRODUCT_EVENT_DIRECTORY, COMMISSION_RATE_SOURCE, CLOCK, PRODUCT_TYPE_DIRECTORY, MERCH_STOCK, SHOP_LOGGER],
+    },
+    {
+      provide: ShopProducts,
+      useFactory: (store: PublicProductStore, pickup: ShopOrderStore, clock: Clock) => new ShopProducts({ store, pickup, clock }),
+      inject: [PUBLIC_PRODUCT_STORE, SHOP_ORDER_STORE, CLOCK],
+    },
+    { provide: COMMISSION_RATE_SOURCE, useValue: (o.storage === 'memory' ? o.wiring?.commission : o.commission) ?? new FixedCommissionRate() },
+    { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
+    { provide: ShopSignals, useValue: signals },
+    { provide: SHOP_LOGGER, useValue: (o.storage === 'database' ? o.logger : undefined) ?? silentShopLogger },
+    {
+      provide: MerchSettlements,
+      useFactory: (store: MerchOrderStore) => new MerchSettlements(store),
+      inject: [MERCH_ORDER_STORE],
+    },
+    {
+      provide: CreateMerchOrder,
+      useFactory: (store: ShopOrderStore, stock: MerchStock, held: HeldTicketsPort, clock: Clock, consentVersion: string | undefined, logger: ShopLogger) =>
+        new CreateMerchOrder({ store, stock, held, clock, consentVersion, signals, logger, ...(accountPhones ? { accountPhones } : {}) }),
+      inject: [SHOP_ORDER_STORE, MERCH_STOCK, HELD_TICKETS, CLOCK, MERCH_CONSENT_VERSION, SHOP_LOGGER],
+    },
+    {
+      provide: MerchPayment,
+      useFactory: (store: ShopOrderStore, stock: MerchStock, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchPayment({ store, stock, payments, clock, signals, logger }),
+      inject: [SHOP_ORDER_STORE, MERCH_STOCK, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
+    },
+    {
+      provide: MerchOrdersRead,
+      useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, sleep: Sleep | undefined, voucherKey: string | undefined) =>
+        new MerchOrdersRead({
+          store,
+          payments,
+          clock,
+          ...(sleep ? { sleep } : {}),
+          ...(voucherKey === undefined || voucherKey === '' ? {} : { voucher: { codeOf: (orderId: string) => merchVoucherToken(orderId, voucherKey) } }),
+        }),
+      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP, MERCH_VOUCHER_KEY],
+    },
+    {
+      provide: MerchFansRead,
+      useFactory: (store: ShopOrderStore) => new MerchFansRead(store),
+      inject: [SHOP_ORDER_STORE],
+    },
+    {
+      provide: MerchPartner,
+      useFactory: (store: MerchPartnerStore, clock: Clock, logger: ShopLogger, voucherKey: string | undefined, reauth: MerchPartnerExportReauth) =>
+        new MerchPartner({
+          store,
+          clock,
+          logger,
+          ...(voucherKey === undefined || voucherKey === '' ? {} : { voucherKey }),
+          reauth,
+        }),
+      inject: [MERCH_PARTNER_STORE, CLOCK, SHOP_LOGGER, MERCH_VOUCHER_KEY, MERCH_PARTNER_EXPORT_REAUTH],
+    },
+    {
+      provide: MerchCancel,
+      useFactory: (store: ShopOrderStore, payments: MerchPayments, reauth: ShopReauthGate, clock: Clock, logger: ShopLogger) => new MerchCancel({ store, payments, reauth, clock, signals, logger }),
+      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, SHOP_REAUTH_GATE, CLOCK, SHOP_LOGGER],
+    },
+    {
+      provide: MerchRefundAccount,
+      useFactory: (store: ShopOrderStore, payments: MerchPayments, reauth: ShopReauthGate, clock: Clock, logger: ShopLogger) =>
+        new MerchRefundAccount({ store, payments, reauth, clock, signals, logger }),
+      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, SHOP_REAUTH_GATE, CLOCK, SHOP_LOGGER],
+    },
+    {
+      provide: MerchReturn,
+      useFactory: (store: ShopOrderStore, read: MerchOrdersRead, clock: Clock, logger: ShopLogger) => new MerchReturn({ store, read, clock, signals, logger }),
+      inject: [SHOP_ORDER_STORE, MerchOrdersRead, CLOCK, SHOP_LOGGER],
+    },
+    {
+      provide: MerchRefundRetry,
+      useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchRefundRetry({ store, payments, clock, signals, logger }),
+      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
+    },
+    {
+      provide: ShopRefundOps,
+      useFactory: (store: ShopOrderStore, clock: Clock) => new ShopRefundOps({ store, clock }),
+      inject: [SHOP_ORDER_STORE, CLOCK],
+    },
+    {
+      provide: TicketAddons,
+      useFactory: (store: ShopOrderStore, held: HeldTicketsPort, orders: CreateMerchOrder) => new TicketAddons({ store, held, orders }),
+      inject: [SHOP_ORDER_STORE, HELD_TICKETS, CreateMerchOrder],
+    },
+  ];
+}
+
+/** 운영 저장소와 main.ts가 넣는 포트 */
+function databaseProviders(o: DatabaseShopWiring): Provider[] {
+  return [
+    { provide: SHOP_PARTNER_DATABASE, useValue: o.partnerDatabase },
+    { provide: PRODUCT_STORE, useFactory: (db: Database, clock: Clock) => new DrizzleProductStore(db, clock), inject: [SHOP_PARTNER_DATABASE, CLOCK] },
+    { provide: PUBLIC_PRODUCT_STORE, useFactory: (db: Database) => new DrizzlePublicProductStore(db), inject: [DATABASE] },
+    { provide: PRODUCT_EVENT_DIRECTORY, useFactory: (db: Database) => new DrizzleProductEventDirectory(db), inject: [DATABASE] },
+    { provide: MERCH_ORDER_STORE, useFactory: (app: Database) => new DrizzleMerchOrderStore(app), inject: [DATABASE] },
+    { provide: SHOP_ORDER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleShopOrderStore(app, clock), inject: [DATABASE, CLOCK] },
+    { provide: PRODUCT_TYPE_DIRECTORY, useFactory: (app: Database) => new DrizzleProductTypeDirectory(app), inject: [DATABASE] },
+    { provide: MERCH_STOCK, useValue: o.stock },
+    { provide: MERCH_PAYMENTS, useValue: o.payments },
+    { provide: HELD_TICKETS, useValue: o.held },
+    { provide: SHOP_REAUTH_GATE, useValue: o.reauth ?? closedShopReauthGate },
+    { provide: MERCH_CONSENT_VERSION, useFactory: () => o.consentVersion },
+    { provide: MERCH_PARTNER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleMerchPartnerStore(app, clock), inject: [DATABASE, CLOCK] },
+    { provide: MERCH_VOUCHER_KEY, useFactory: () => o.voucherKey ?? process.env.PEAKET_MERCH_VOUCHER_KEY },
+    { provide: MERCH_PARTNER_EXPORT_REAUTH, useValue: o.exportReauth ?? closedMerchPartnerExportReauth },
+    { provide: SHOP_SLEEP, useFactory: () => undefined },
+  ];
+}
+
+/** 메모리 대역(단위 시험·개발). 넘기지 않은 것은 기본 대역을 만든다 */
+function memoryProviders(w: MemoryShopWiring): Provider[] {
+  const store = w.store ?? new MemoryProductStore();
+  const orders = w.orders ?? new MemoryShopOrderStore(store instanceof MemoryProductStore ? store : new MemoryProductStore());
+  const partnerStore = w.merchPartner ?? (orders instanceof MemoryShopOrderStore ? new MemoryMerchPartnerStore(orders) : undefined);
+  if (partnerStore === undefined) throw new Error('메모리 조립의 파트너 저장소는 orders가 MemoryShopOrderStore일 때만 자동으로 만든다(merchPartner를 넘겨라)');
+  const publicStore = w.publicStore ?? (store instanceof MemoryProductStore ? new MemoryPublicProductStore(store) : undefined);
+  if (publicStore === undefined) throw new Error('메모리 조립의 공개 상품 저장소는 store가 MemoryProductStore일 때만 자동으로 만든다(publicStore를 넘겨라)');
+  return [
+    { provide: PRODUCT_STORE, useValue: store },
+    { provide: PUBLIC_PRODUCT_STORE, useValue: publicStore },
+    { provide: PRODUCT_EVENT_DIRECTORY, useValue: w.directory ?? new MemoryProductEventDirectory() },
+    { provide: MERCH_ORDER_STORE, useValue: w.merch ?? new MemoryMerchOrderStore() },
+    { provide: SHOP_ORDER_STORE, useValue: orders },
+    { provide: PRODUCT_TYPE_DIRECTORY, useValue: w.types ?? new MemoryProductTypeDirectory() },
+    { provide: MERCH_STOCK, useValue: w.stock ?? new MemoryMerchStock() },
+    { provide: MERCH_PAYMENTS, useValue: w.payments ?? new MemoryMerchPayments() },
+    { provide: HELD_TICKETS, useValue: w.held ?? new MemoryHeldTickets() },
+    { provide: SHOP_REAUTH_GATE, useValue: w.reauth ?? closedShopReauthGate },
+    { provide: MERCH_CONSENT_VERSION, useValue: w.consentVersion ?? MEMORY_MERCH_CONSENT_VERSION },
+    { provide: MERCH_PARTNER_STORE, useValue: partnerStore },
+    { provide: MERCH_VOUCHER_KEY, useValue: w.voucherKey ?? MEMORY_MERCH_VOUCHER_KEY },
+    { provide: MERCH_PARTNER_EXPORT_REAUTH, useValue: w.exportReauth ?? closedMerchPartnerExportReauth },
+    { provide: SHOP_SLEEP, useFactory: () => w.sleep },
+  ];
+}
+
 @Module({})
 export class ShopModule {
-  static register(o: { storage: 'memory'; wiring?: MemoryShopWiring } | ({ storage: 'database' } & DatabaseShopWiring)): DynamicModule {
-    const signals = (o.storage === 'memory' ? o.wiring?.signals : o.signals) ?? new ShopSignals();
-    const accountPhones = o.storage === 'memory' ? o.wiring?.accountPhones : o.accountPhones;
-    const providers: Provider[] = [
-      {
-        provide: Products,
-        useFactory: (store: ProductStore, directory: ProductEventDirectory, commission: CommissionRateSource, clock: Clock, types: ProductTypeDirectory, stock: MerchStock, logger: ShopLogger) =>
-          new Products({ store, directory, commission, clock, types, stock, logger }),
-        inject: [PRODUCT_STORE, PRODUCT_EVENT_DIRECTORY, COMMISSION_RATE_SOURCE, CLOCK, PRODUCT_TYPE_DIRECTORY, MERCH_STOCK, SHOP_LOGGER],
-      },
-      {
-        provide: ShopProducts,
-        useFactory: (store: PublicProductStore, pickup: ShopOrderStore, clock: Clock) => new ShopProducts({ store, pickup, clock }),
-        inject: [PUBLIC_PRODUCT_STORE, SHOP_ORDER_STORE, CLOCK],
-      },
-      { provide: COMMISSION_RATE_SOURCE, useValue: (o.storage === 'memory' ? o.wiring?.commission : o.commission) ?? new FixedCommissionRate() },
-      { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
-      { provide: ShopSignals, useValue: signals },
-      { provide: SHOP_LOGGER, useValue: (o.storage === 'database' ? o.logger : undefined) ?? silentShopLogger },
-      {
-        provide: MerchSettlements,
-        useFactory: (store: MerchOrderStore) => new MerchSettlements(store),
-        inject: [MERCH_ORDER_STORE],
-      },
-      {
-        provide: CreateMerchOrder,
-        useFactory: (store: ShopOrderStore, stock: MerchStock, held: HeldTicketsPort, clock: Clock, consentVersion: string | undefined, logger: ShopLogger) =>
-          new CreateMerchOrder({ store, stock, held, clock, consentVersion, signals, logger, ...(accountPhones ? { accountPhones } : {}) }),
-        inject: [SHOP_ORDER_STORE, MERCH_STOCK, HELD_TICKETS, CLOCK, MERCH_CONSENT_VERSION, SHOP_LOGGER],
-      },
-      {
-        provide: MerchPayment,
-        useFactory: (store: ShopOrderStore, stock: MerchStock, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchPayment({ store, stock, payments, clock, signals, logger }),
-        inject: [SHOP_ORDER_STORE, MERCH_STOCK, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
-      },
-      {
-        provide: MerchOrdersRead,
-        useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, sleep: Sleep | undefined, voucherKey: string | undefined) =>
-          new MerchOrdersRead({
-            store,
-            payments,
-            clock,
-            ...(sleep ? { sleep } : {}),
-            ...(voucherKey === undefined || voucherKey === '' ? {} : { voucher: { codeOf: (orderId: string) => merchVoucherToken(orderId, voucherKey) } }),
-          }),
-        inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP, MERCH_VOUCHER_KEY],
-      },
-      {
-        provide: MerchFansRead,
-        useFactory: (store: ShopOrderStore) => new MerchFansRead(store),
-        inject: [SHOP_ORDER_STORE],
-      },
-      {
-        provide: MerchPartner,
-        useFactory: (store: MerchPartnerStore, clock: Clock, logger: ShopLogger, voucherKey: string | undefined, reauth: MerchPartnerExportReauth) =>
-          new MerchPartner({
-            store,
-            clock,
-            logger,
-            ...(voucherKey === undefined || voucherKey === '' ? {} : { voucherKey }),
-            reauth,
-          }),
-        inject: [MERCH_PARTNER_STORE, CLOCK, SHOP_LOGGER, MERCH_VOUCHER_KEY, MERCH_PARTNER_EXPORT_REAUTH],
-      },
-      {
-        provide: MerchCancel,
-        useFactory: (store: ShopOrderStore, payments: MerchPayments, reauth: ShopReauthGate, clock: Clock, logger: ShopLogger) => new MerchCancel({ store, payments, reauth, clock, signals, logger }),
-        inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, SHOP_REAUTH_GATE, CLOCK, SHOP_LOGGER],
-      },
-      {
-        provide: MerchRefundAccount,
-        useFactory: (store: ShopOrderStore, payments: MerchPayments, reauth: ShopReauthGate, clock: Clock, logger: ShopLogger) =>
-          new MerchRefundAccount({ store, payments, reauth, clock, signals, logger }),
-        inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, SHOP_REAUTH_GATE, CLOCK, SHOP_LOGGER],
-      },
-      {
-        provide: MerchReturn,
-        useFactory: (store: ShopOrderStore, read: MerchOrdersRead, clock: Clock, logger: ShopLogger) => new MerchReturn({ store, read, clock, signals, logger }),
-        inject: [SHOP_ORDER_STORE, MerchOrdersRead, CLOCK, SHOP_LOGGER],
-      },
-      {
-        provide: MerchRefundRetry,
-        useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchRefundRetry({ store, payments, clock, signals, logger }),
-        inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
-      },
-      {
-        provide: ShopRefundOps,
-        useFactory: (store: ShopOrderStore, clock: Clock) => new ShopRefundOps({ store, clock }),
-        inject: [SHOP_ORDER_STORE, CLOCK],
-      },
-      {
-        provide: TicketAddons,
-        useFactory: (store: ShopOrderStore, held: HeldTicketsPort, orders: CreateMerchOrder) => new TicketAddons({ store, held, orders }),
-        inject: [SHOP_ORDER_STORE, HELD_TICKETS, CreateMerchOrder],
-      },
-    ];
+  static register(o: ShopModuleOptions): DynamicModule {
+    const providers = useCaseProviders(o);
     const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, InternalMerchFansController, InternalMerchRefundOpsController, ShopOrderController, TicketAddonController];
-    if (o.storage === 'database') {
-      return {
-        module: ShopModule,
-        controllers,
-        providers: [
-          ...providers,
-          { provide: SHOP_PARTNER_DATABASE, useValue: o.partnerDatabase },
-          { provide: PRODUCT_STORE, useFactory: (db: Database, clock: Clock) => new DrizzleProductStore(db, clock), inject: [SHOP_PARTNER_DATABASE, CLOCK] },
-          { provide: PUBLIC_PRODUCT_STORE, useFactory: (db: Database) => new DrizzlePublicProductStore(db), inject: [DATABASE] },
-          { provide: PRODUCT_EVENT_DIRECTORY, useFactory: (db: Database) => new DrizzleProductEventDirectory(db), inject: [DATABASE] },
-          { provide: MERCH_ORDER_STORE, useFactory: (app: Database) => new DrizzleMerchOrderStore(app), inject: [DATABASE] },
-          { provide: SHOP_ORDER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleShopOrderStore(app, clock), inject: [DATABASE, CLOCK] },
-          { provide: PRODUCT_TYPE_DIRECTORY, useFactory: (app: Database) => new DrizzleProductTypeDirectory(app), inject: [DATABASE] },
-          { provide: MERCH_STOCK, useValue: o.stock },
-          { provide: MERCH_PAYMENTS, useValue: o.payments },
-          { provide: HELD_TICKETS, useValue: o.held },
-          { provide: SHOP_REAUTH_GATE, useValue: o.reauth ?? closedShopReauthGate },
-          { provide: MERCH_CONSENT_VERSION, useFactory: () => o.consentVersion },
-          { provide: MERCH_PARTNER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleMerchPartnerStore(app, clock), inject: [DATABASE, CLOCK] },
-          { provide: MERCH_VOUCHER_KEY, useFactory: () => o.voucherKey ?? process.env.PEAKET_MERCH_VOUCHER_KEY },
-          { provide: MERCH_PARTNER_EXPORT_REAUTH, useValue: o.exportReauth ?? closedMerchPartnerExportReauth },
-          { provide: SHOP_SLEEP, useFactory: () => undefined },
-        ],
-      };
-    }
-    const w = o.wiring ?? {};
-    const store = w.store ?? new MemoryProductStore();
-    const orders = w.orders ?? new MemoryShopOrderStore(store instanceof MemoryProductStore ? store : new MemoryProductStore());
-    const partnerStore = w.merchPartner ?? (orders instanceof MemoryShopOrderStore ? new MemoryMerchPartnerStore(orders) : undefined);
-    if (partnerStore === undefined) throw new Error('메모리 조립의 파트너 저장소는 orders가 MemoryShopOrderStore일 때만 자동으로 만든다(merchPartner를 넘겨라)');
-    const publicStore = w.publicStore ?? (store instanceof MemoryProductStore ? new MemoryPublicProductStore(store) : undefined);
-    if (publicStore === undefined) throw new Error('메모리 조립의 공개 상품 저장소는 store가 MemoryProductStore일 때만 자동으로 만든다(publicStore를 넘겨라)');
     return {
       module: ShopModule,
       controllers,
-      providers: [
-        ...providers,
-        { provide: PRODUCT_STORE, useValue: store },
-        { provide: PUBLIC_PRODUCT_STORE, useValue: publicStore },
-        { provide: PRODUCT_EVENT_DIRECTORY, useValue: w.directory ?? new MemoryProductEventDirectory() },
-        { provide: MERCH_ORDER_STORE, useValue: w.merch ?? new MemoryMerchOrderStore() },
-        { provide: SHOP_ORDER_STORE, useValue: orders },
-        { provide: PRODUCT_TYPE_DIRECTORY, useValue: w.types ?? new MemoryProductTypeDirectory() },
-        { provide: MERCH_STOCK, useValue: w.stock ?? new MemoryMerchStock() },
-        { provide: MERCH_PAYMENTS, useValue: w.payments ?? new MemoryMerchPayments() },
-        { provide: HELD_TICKETS, useValue: w.held ?? new MemoryHeldTickets() },
-        { provide: SHOP_REAUTH_GATE, useValue: w.reauth ?? closedShopReauthGate },
-        { provide: MERCH_CONSENT_VERSION, useValue: w.consentVersion ?? MEMORY_MERCH_CONSENT_VERSION },
-        { provide: MERCH_PARTNER_STORE, useValue: partnerStore },
-        { provide: MERCH_VOUCHER_KEY, useValue: w.voucherKey ?? MEMORY_MERCH_VOUCHER_KEY },
-        { provide: MERCH_PARTNER_EXPORT_REAUTH, useValue: w.exportReauth ?? closedMerchPartnerExportReauth },
-        { provide: SHOP_SLEEP, useFactory: () => w.sleep },
-      ],
+      providers: [...providers, ...(o.storage === 'database' ? databaseProviders(o) : memoryProviders(o.wiring ?? {}))],
     };
   }
 }

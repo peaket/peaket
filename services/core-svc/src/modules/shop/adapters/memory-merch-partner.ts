@@ -49,6 +49,39 @@ const decodeStatsCursor = (c: string): { count: number; id: string } | undefined
   }
 };
 
+type StoredItem = PartnerItemRow['item'];
+type StoredOrder = MemoryShopOrderStore['orders'] extends Map<string, infer O> ? O : never;
+
+const partnerRowOf = (item: StoredItem, order: StoredOrder): PartnerItemRow => ({
+  item,
+  orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
+  version: versionOf(item),
+  orderedAt: order.orderedAt,
+  escrow: order.escrow,
+  recipientName: order.recipientName,
+  recipientPhone: order.recipientPhone,
+  deliveryAddress: order.deliveryAddress,
+});
+
+/** 이 판매자의 결제된 주문 항목이면서 고른 조건에 맞는가(커서는 따로 본다) */
+function matchesFilter(item: StoredItem, order: StoredOrder, q: PartnerItemFilter): boolean {
+  if (order.promoterId !== q.promoterId || order.status !== 'PAID') return false;
+  if (item.promoterId !== q.promoterId) return false;
+  if (q.status !== undefined && !q.status.includes(item.status)) return false;
+  if (q.fulfillment !== undefined && item.fulfillment !== q.fulfillment) return false;
+  if (q.productId !== undefined && item.productId !== q.productId) return false;
+  const at = order.orderedAt.getTime();
+  if (q.fromMs !== undefined && at < q.fromMs) return false;
+  if (q.toMsExclusive !== undefined && at >= q.toMsExclusive) return false;
+  return true;
+}
+
+/** 주문 시각·항목 ID 내림차순에서 커서 다음에 오는가 */
+const isAfterCursor = (row: PartnerItemRow, after: { at: number; id: string }): boolean => {
+  const at = row.orderedAt.getTime();
+  return at < after.at || (at === after.at && row.item.itemId < after.id);
+};
+
 const hashOf = (bytes: Uint8Array): Buffer => Buffer.from(bytes);
 
 export class MemoryMerchPartnerStore implements MerchPartnerStore {
@@ -70,16 +103,15 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     if (!item) return undefined;
     const order = this.orders.orders.get(item.orderId);
     if (!order || order.status !== 'PAID') return undefined;
-    return {
-      item,
-      orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
-      version: versionOf(item),
-      orderedAt: order.orderedAt,
-      escrow: order.escrow,
-      recipientName: order.recipientName,
-      recipientPhone: order.recipientPhone,
-      deliveryAddress: order.deliveryAddress,
-    };
+    return partnerRowOf(item, order);
+  }
+
+  /** 이 판매자의 결제된 주문에 든 항목 */
+  #paidItemOf(itemId: string, promoterId: string) {
+    const item = this.orders.items.get(itemId);
+    if (!item || item.promoterId !== promoterId) return undefined;
+    const order = this.orders.orders.get(item.orderId);
+    return order && order.promoterId === promoterId && order.status === 'PAID' ? item : undefined;
   }
 
   #state(itemId: string): PartnerItemState {
@@ -118,27 +150,9 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     const rows = [...this.orders.items.values()]
       .flatMap((item) => {
         const order = this.orders.orders.get(item.orderId);
-        if (!order || order.promoterId !== q.promoterId || order.status !== 'PAID') return [];
-        if (item.promoterId !== q.promoterId) return [];
-        if (q.status !== undefined && !q.status.includes(item.status)) return [];
-        if (q.fulfillment !== undefined && item.fulfillment !== q.fulfillment) return [];
-        if (q.productId !== undefined && item.productId !== q.productId) return [];
-        const at = order.orderedAt.getTime();
-        if (q.fromMs !== undefined && at < q.fromMs) return [];
-        if (q.toMsExclusive !== undefined && at >= q.toMsExclusive) return [];
-        if (after !== undefined && !(at < after.at || (at === after.at && item.itemId < after.id))) return [];
-        return [
-          {
-            item,
-            orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
-            version: versionOf(item),
-            orderedAt: order.orderedAt,
-            escrow: order.escrow,
-            recipientName: order.recipientName,
-            recipientPhone: order.recipientPhone,
-            deliveryAddress: order.deliveryAddress,
-          },
-        ];
+        if (!order || !matchesFilter(item, order, q)) return [];
+        const row = partnerRowOf(item, order);
+        return after === undefined || isAfterCursor(row, after) ? [row] : [];
       })
       // 커서와 같은 차례(DB 저장소와 같다): 주문 시각도 항목 ID도 내림차순
       .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime() || (a.item.itemId < b.item.itemId ? 1 : -1));
@@ -242,10 +256,8 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
   }
 
   async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {
-    const item = this.orders.items.get(i.itemId);
-    if (!item || item.promoterId !== i.promoterId) return { kind: 'not-found' };
-    const order = this.orders.orders.get(item.orderId);
-    if (!order || order.promoterId !== i.promoterId || order.status !== 'PAID') return { kind: 'not-found' };
+    const item = this.#paidItemOf(i.itemId, i.promoterId);
+    if (!item) return { kind: 'not-found' };
     try {
       assertShipmentAllowed(item);
     } catch {
@@ -263,10 +275,8 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
   async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState> {
     const replay = this.#replay<PartnerItemState>(once);
     if (replay !== undefined) return replay;
-    const item = this.orders.items.get(i.itemId);
-    if (!item || item.promoterId !== i.promoterId) throw orderNotFound();
-    const order = this.orders.orders.get(item.orderId);
-    if (!order || order.promoterId !== i.promoterId || order.status !== 'PAID') throw orderNotFound();
+    const item = this.#paidItemOf(i.itemId, i.promoterId);
+    if (!item) throw orderNotFound();
     assertArrivalConfirmationAllowed(item);
     item.status = 'RETURN_RECEIVED';
     item.returnReceivedAt = new Date(i.nowMs);
@@ -283,10 +293,8 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
   ): Promise<PartnerItemState> {
     const replay = this.#replay<PartnerItemState>(once);
     if (replay !== undefined) return replay;
-    const item = this.orders.items.get(i.itemId);
-    if (!item || item.promoterId !== i.promoterId) throw orderNotFound();
-    const order = this.orders.orders.get(item.orderId);
-    if (!order || order.promoterId !== i.promoterId || order.status !== 'PAID') throw orderNotFound();
+    const item = this.#paidItemOf(i.itemId, i.promoterId);
+    if (!item) throw orderNotFound();
     const refundStarted = [...this.orders.refundItems.values()].some((r) => r.itemId === i.itemId && r.resolvedAtMs === null);
     assertArrivalRejectionAllowed(item, refundStarted);
     item.status = 'DISPUTED';
@@ -339,9 +347,8 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
         failedRows.push({ row: row.row, itemId: row.itemId, reason: row.preFailed ?? 'INVALID_FORMAT' });
         continue;
       }
-      const item = this.orders.items.get(row.itemId);
-      const order = item === undefined ? undefined : this.orders.orders.get(item.orderId);
-      if (!item || !order || item.promoterId !== i.promoterId || order.promoterId !== i.promoterId || order.status !== 'PAID') {
+      const item = this.#paidItemOf(row.itemId, i.promoterId);
+      if (!item) {
         failedRows.push({ row: row.row, itemId: row.itemId, reason: 'NOT_FOUND' });
         continue;
       }

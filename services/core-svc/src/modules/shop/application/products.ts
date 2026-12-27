@@ -64,6 +64,27 @@ function parseIfMatch(value: string | undefined): number {
 
 const dateOrNull = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
 
+/** 보낸 칸만 덮어쓴다. null은 값을 비우라는 뜻이라 undefined와 가린다 */
+const applyPatch = (current: ProductRecord, patch: ProductPatch, now: Date): ProductRecord => ({
+  ...current,
+  ...(patch.type !== undefined ? { type: patch.type } : {}),
+  ...(patch.name !== undefined ? { name: patch.name } : {}),
+  ...(patch.price !== undefined ? { price: patch.price } : {}),
+  ...(patch.shippingFee !== undefined ? { shippingFee: patch.shippingFee } : {}),
+  ...(patch.returnShippingFee !== undefined ? { returnShippingFee: patch.returnShippingFee } : {}),
+  ...(patch.returnAddress !== undefined ? { returnAddress: patch.returnAddress } : {}),
+  ...(patch.ticketLinked !== undefined ? { ticketLinked: patch.ticketLinked } : {}),
+  ...(patch.linkedEventId !== undefined ? { linkedEventId: patch.linkedEventId } : {}),
+  ...(patch.limitedQty !== undefined ? { limitedQty: patch.limitedQty } : {}),
+  ...(patch.fulfillments !== undefined ? { fulfillments: patch.fulfillments } : {}),
+  ...(patch.transferable !== undefined ? { transferable: patch.transferable } : {}),
+  ...(patch.status !== undefined ? { status: patch.status } : {}),
+  ...(patch.saleStartsAt !== undefined ? { saleStartsAt: dateOrNull(patch.saleStartsAt) } : {}),
+  ...(patch.saleEndsAt !== undefined ? { saleEndsAt: dateOrNull(patch.saleEndsAt) } : {}),
+  ...(patch.attributes !== undefined ? { attributes: patch.attributes } : {}),
+  updatedAt: now,
+});
+
 export class Products {
   constructor(private readonly d: ShopDeps) {}
 
@@ -135,25 +156,7 @@ export class Products {
       if (!current) throw notFound();
       if (current.version !== expected) throw preconditionFailed();
       const now = new Date(this.d.clock.now());
-      const merged: ProductRecord = {
-        ...current,
-        ...(patch.type !== undefined ? { type: patch.type } : {}),
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.price !== undefined ? { price: patch.price } : {}),
-        ...(patch.shippingFee !== undefined ? { shippingFee: patch.shippingFee } : {}),
-        ...(patch.returnShippingFee !== undefined ? { returnShippingFee: patch.returnShippingFee } : {}),
-        ...(patch.returnAddress !== undefined ? { returnAddress: patch.returnAddress } : {}),
-        ...(patch.ticketLinked !== undefined ? { ticketLinked: patch.ticketLinked } : {}),
-        ...(patch.linkedEventId !== undefined ? { linkedEventId: patch.linkedEventId } : {}),
-        ...(patch.limitedQty !== undefined ? { limitedQty: patch.limitedQty } : {}),
-        ...(patch.fulfillments !== undefined ? { fulfillments: patch.fulfillments } : {}),
-        ...(patch.transferable !== undefined ? { transferable: patch.transferable } : {}),
-        ...(patch.status !== undefined ? { status: patch.status } : {}),
-        ...(patch.saleStartsAt !== undefined ? { saleStartsAt: dateOrNull(patch.saleStartsAt) } : {}),
-        ...(patch.saleEndsAt !== undefined ? { saleEndsAt: dateOrNull(patch.saleEndsAt) } : {}),
-        ...(patch.attributes !== undefined ? { attributes: patch.attributes } : {}),
-        updatedAt: now,
-      };
+      const merged = applyPatch(current, patch, now);
       validatePatch(merged);
       merged.schemaVersion = await this.#checkTyped(merged.type, merged.attributes);
       const change = stockChangeOf(current, merged.limitedQty);
