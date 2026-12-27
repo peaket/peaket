@@ -79,6 +79,9 @@ export interface RefundAfterEntryResult {
   readonly accountPending?: number;
 }
 
+/** 취소 하나의 결과. RefundAfterEntryResult의 칸 이름이고, 다른 길이 먼저 바꿔 세지 않는 것은 skipped */
+type RefundOutcome = keyof RefundAfterEntryResult | 'skipped';
+
 export class RefundAfterEntry {
   readonly #entries: EntryRecords;
   readonly #claims: CancellationClaims;
@@ -101,80 +104,77 @@ export class RefundAfterEntry {
   async #runRefunds(limit: number): Promise<RefundAfterEntryResult> {
     await this.#releaseExpiredHolds();
     const due = await this.deps.writes.dueRefunds(this.deps.nowMs(), limit);
-    let refunded = 0;
-    let pending = 0;
-    let failed = 0;
-    let entryRecorded = 0;
-    let unverified = 0;
-    let held = 0;
-    let accountPending = 0;
     const records = await this.#lookup(due.filter((c) => c.status === 'REQUESTED' && c.held !== true));
-    for (const c of due) {
-      if (c.held === true) {
-        // 미룸이 걸린 회차의 보류 취소는 입장 기록도 묻지 않고 결제사도 부르지 않는다(판정이 끝나면 풀리거나 확정이 전환한다)
-        held++;
-        continue;
-      }
-      if (c.status === 'REQUESTED') {
-        if (!records) {
-          unverified++;
-          continue;
-        }
-        const record = c.ticketId !== undefined ? records.get(c.ticketId) : undefined;
-        if (!record || !record.found) {
-          // 표를 모르면 입장한 것과 같게 다룬다(환급하지 않고 다음 틱에 다시 묻는다)
-          this.deps.log?.warn({ event: 'cancellation-entry-ticket-unknown', cancellationId: c.cancellationId }, 'cancellation-entry-ticket-unknown: ticket-svc가 그 표를 모른다(환급하지 않음)');
-          unverified++;
-          continue;
-        }
-        if (record.entered) {
-          if (await this.#recordEntry(c, record)) entryRecorded++;
-          continue;
-        }
-        // 다른 실행기가 먼저 집었거나 그사이 상태가 바뀌었으면 결제사를 부르지 않는다
-        if (!(await this.#claims.claimDue(c.cancellationId, this.deps.nowMs()))) continue;
-      }
-      const r = await this.deps.payments.cancel({ cancellationId: c.cancellationId, orderId: c.orderId, amount: c.amount, reason: c.reason, refundAttempt: c.refundAttempt ?? 0, deadlineMs: 5_000 });
-      if (r === 'CANCELLED') {
-        const applied = await this.deps.writes.updateStatus({ cancellationId: c.cancellationId, status: 'REFUNDED', nowMs: this.deps.nowMs() });
-        if (applied === false) {
-          if (await this.#refundedElsewhere(c)) refunded++;
-          continue;
-        }
-        refunded++;
-        continue;
-      }
-      if (r === 'REFUND_ACCOUNT_REQUIRED') {
-        // 계좌 대기: 재시도 횟수·실패 표시에 넣지 않고 next_refund_at을 비워 다시 집지 않는다(건은 틱 끝이 연다)
-        const nowMs = this.deps.nowMs();
-        const marked = this.deps.writes.markRefundAccountRequired
-          ? await this.deps.writes.markRefundAccountRequired({ cancellationId: c.cancellationId, nowMs })
-          : await this.deps.writes.markRefundFailed({ cancellationId: c.cancellationId, attempts: c.attempts, lastError: r, nowMs });
-        if (marked !== false) accountPending++;
-        continue;
-      }
-      const attempts = c.attempts + 1;
-      if (r === 'REJECTED' || attempts >= REFUND_RETRY_MAX_ATTEMPTS) {
-        const marked = await this.deps.writes.markRefundFailed({ cancellationId: c.cancellationId, attempts, lastError: r, nowMs: this.deps.nowMs() });
-        if (marked === false) continue;
-        // 행에는 실패 표시가 남았으므로 건 열기가 실패해도 실패로 센다(다시 보기 2 N2).
-        // 회차 취소 항목은 일반 '환급 실패' 알림을 부르지 않는다: 일괄 환불 실행기 틱 끝 다시 열기가 '일괄 환불 실패' 건 하나만 연다(FIX-ticket-cancel-refund-2026-12-17)
-        if (c.eventOwned !== true) await this.#openRefundFailureNow({ cancellationId: c.cancellationId, orderId: c.orderId, attempts, lastError: r });
-        failed++;
-        continue;
-      }
-      const scheduled = await this.deps.writes.scheduleRefundRetry({
-        cancellationId: c.cancellationId,
-        attempts,
-        // 계좌를 다시 받은 시도는 1분 사다리를 처음부터 다시 시작하지 않는다. 결제사가 비동기로 받아들인 취소는 15분 [가정] 뒤에 다시 본다
-        nextRetryAtMs: this.deps.nowMs() + ((c.refundAttempt ?? 0) > 0 ? REFUND_ACCOUNT_ATTEMPT_RETRY_DELAY_MS : refundRetryDelayMs(attempts)),
-        lastError: r,
-        nowMs: this.deps.nowMs(),
-      });
-      if (scheduled === false) continue;
-      pending++;
-    }
+    const count: Record<RefundOutcome, number> = { refunded: 0, pending: 0, failed: 0, entryRecorded: 0, unverified: 0, held: 0, accountPending: 0, skipped: 0 };
+    for (const c of due) count[await this.#refundOne(c, records)]++;
+    const { refunded, pending, failed, entryRecorded, unverified, held, accountPending } = count;
     return { refunded, pending, failed, entryRecorded, unverified, held, ...(accountPending > 0 ? { accountPending } : {}) };
+  }
+
+  /** 취소 하나: 미룸·입장 기록을 지난 것만 결제사 취소를 부르고, 답을 행에 쓴다 */
+  async #refundOne(c: DueRefund, records: ReadonlyMap<string, EntryRecordView> | undefined): Promise<RefundOutcome> {
+    // 미룸이 걸린 회차의 보류 취소는 입장 기록도 묻지 않고 결제사도 부르지 않는다(판정이 끝나면 풀리거나 확정이 전환한다)
+    if (c.held === true) return 'held';
+    if (c.status === 'REQUESTED') {
+      const stopped = await this.#stopBeforeRefund(c, records);
+      if (stopped !== undefined) return stopped;
+    }
+    const r = await this.deps.payments.cancel({ cancellationId: c.cancellationId, orderId: c.orderId, amount: c.amount, reason: c.reason, refundAttempt: c.refundAttempt ?? 0, deadlineMs: 5_000 });
+    if (r === 'CANCELLED') return this.#markRefunded(c);
+    if (r === 'REFUND_ACCOUNT_REQUIRED') return this.#waitForRefundAccount(c, r);
+    const attempts = c.attempts + 1;
+    if (r === 'REJECTED' || attempts >= REFUND_RETRY_MAX_ATTEMPTS) return this.#markFailed(c, attempts, r);
+    return this.#scheduleRetry(c, attempts, r);
+  }
+
+  /** 보류 취소를 결제사로 보내기 전에 입장 기록을 보고 조건부로 집는다. 결제사를 부르지 않을 것이면 그 결과를, 집었으면 undefined를 돌려준다 */
+  async #stopBeforeRefund(c: DueRefund, records: ReadonlyMap<string, EntryRecordView> | undefined): Promise<RefundOutcome | undefined> {
+    if (!records) return 'unverified';
+    const record = c.ticketId !== undefined ? records.get(c.ticketId) : undefined;
+    if (!record || !record.found) {
+      // 표를 모르면 입장한 것과 같게 다룬다(환급하지 않고 다음 틱에 다시 묻는다)
+      this.deps.log?.warn({ event: 'cancellation-entry-ticket-unknown', cancellationId: c.cancellationId }, 'cancellation-entry-ticket-unknown: ticket-svc가 그 표를 모른다(환급하지 않음)');
+      return 'unverified';
+    }
+    if (record.entered) return (await this.#recordEntry(c, record)) ? 'entryRecorded' : 'skipped';
+    // 다른 실행기가 먼저 집었거나 그사이 상태가 바뀌었으면 결제사를 부르지 않는다
+    return (await this.#claims.claimDue(c.cancellationId, this.deps.nowMs())) ? undefined : 'skipped';
+  }
+
+  async #markRefunded(c: DueRefund): Promise<RefundOutcome> {
+    const applied = await this.deps.writes.updateStatus({ cancellationId: c.cancellationId, status: 'REFUNDED', nowMs: this.deps.nowMs() });
+    if (applied === false && !(await this.#refundedElsewhere(c))) return 'skipped';
+    return 'refunded';
+  }
+
+  /** 계좌 대기: 재시도 횟수·실패 표시에 넣지 않고 next_refund_at을 비워 다시 집지 않는다(건은 틱 끝이 연다) */
+  async #waitForRefundAccount(c: DueRefund, lastError: string): Promise<RefundOutcome> {
+    const nowMs = this.deps.nowMs();
+    const marked = this.deps.writes.markRefundAccountRequired
+      ? await this.deps.writes.markRefundAccountRequired({ cancellationId: c.cancellationId, nowMs })
+      : await this.deps.writes.markRefundFailed({ cancellationId: c.cancellationId, attempts: c.attempts, lastError, nowMs });
+    return marked === false ? 'skipped' : 'accountPending';
+  }
+
+  async #markFailed(c: DueRefund, attempts: number, lastError: string): Promise<RefundOutcome> {
+    const marked = await this.deps.writes.markRefundFailed({ cancellationId: c.cancellationId, attempts, lastError, nowMs: this.deps.nowMs() });
+    if (marked === false) return 'skipped';
+    // 행에는 실패 표시가 남았으므로 건 열기가 실패해도 실패로 센다(다시 보기 2 N2).
+    // 회차 취소 항목은 일반 '환급 실패' 알림을 부르지 않는다: 일괄 환불 실행기 틱 끝 다시 열기가 '일괄 환불 실패' 건 하나만 연다(FIX-ticket-cancel-refund-2026-12-17)
+    if (c.eventOwned !== true) await this.#openRefundFailureNow({ cancellationId: c.cancellationId, orderId: c.orderId, attempts, lastError });
+    return 'failed';
+  }
+
+  async #scheduleRetry(c: DueRefund, attempts: number, lastError: string): Promise<RefundOutcome> {
+    const scheduled = await this.deps.writes.scheduleRefundRetry({
+      cancellationId: c.cancellationId,
+      attempts,
+      // 계좌를 다시 받은 시도는 1분 사다리를 처음부터 다시 시작하지 않는다. 결제사가 비동기로 받아들인 취소는 15분 [가정] 뒤에 다시 본다
+      nextRetryAtMs: this.deps.nowMs() + ((c.refundAttempt ?? 0) > 0 ? REFUND_ACCOUNT_ATTEMPT_RETRY_DELAY_MS : refundRetryDelayMs(attempts)),
+      lastError,
+      nowMs: this.deps.nowMs(),
+    });
+    return scheduled === false ? 'skipped' : 'pending';
   }
 
   /** 기한이 지난 미룸을 풀고 풀린 줄마다 SEV2를 한 번 남긴다(조건부 갱신이라 같은 줄은 한 번만 나온다). 실패는 경고만 남기고 틱을 이어 간다 */

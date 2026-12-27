@@ -44,18 +44,22 @@ export class AccountRequestNotices {
       }
       for (const row of rows) {
         if (row.nextAtMs !== undefined && row.nextAtMs > nowMs) continue;
-        const nextAtMs = nextAccountNoticeAt({ requiredAtMs: row.requiredAtMs, sentCount: row.sentCount + 1, calendar: this.d.calendar });
-        const outbox = this.#message(kind, row, nextAtMs, nowMs);
-        try {
-          const claimed = await source.claim({ id: row.id, expectedCount: row.sentCount, nextAtMs, outbox, nowMs });
-          if (claimed) sent++;
-          else skipped++;
-        } catch {
-          skipped++;
-        }
+        if (await this.#claimNotice(kind, source, row, nowMs)) sent++;
+        else skipped++;
       }
     }
     return { sent, skipped };
+  }
+
+  /** 행 하나를 잡으며 알림 한 건을 남긴다. 다른 파드가 먼저 보냈거나 잡기가 실패했으면 false */
+  async #claimNotice(kind: 'REFUND' | 'COMPENSATION', source: AccountNoticeSource, row: AccountNoticeRow, nowMs: number): Promise<boolean> {
+    const nextAtMs = nextAccountNoticeAt({ requiredAtMs: row.requiredAtMs, sentCount: row.sentCount + 1, calendar: this.d.calendar });
+    const outbox = this.#message(kind, row, nextAtMs, nowMs);
+    try {
+      return await source.claim({ id: row.id, expectedCount: row.sentCount, nextAtMs, outbox, nowMs });
+    } catch {
+      return false;
+    }
   }
 
   /**

@@ -45,8 +45,13 @@ export interface MemoryEventRefundItem {
 const WAIVER_KIND = 'DISCRETIONARY_WAIVER';
 const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+type OrderTransition = 'T22' | 'T23' | 'T24' | 'T25';
+
+/** 도착이 REFUNDED인 취소 뒤 전이(T23·T24) */
+const endsRefunded = (t: OrderTransition): boolean => t === 'T23' || t === 'T24';
+
 /** 취소 뒤 주문 상태 전이(T22~T25). drizzle-cancellation의 orderTransitionAfterCancel과 같은 규칙이다 */
-function transitionAfterCancel(status: string, total: number, cancelled: number, refunded: number): 'T22' | 'T23' | 'T24' | 'T25' | undefined {
+function transitionAfterCancel(status: string, total: number, cancelled: number, refunded: number): OrderTransition | undefined {
   if (total <= 0) return undefined;
   const all = cancelled >= total;
   const allRefunded = all && refunded >= total;
@@ -97,18 +102,7 @@ export class MemoryRefundOpsStore implements RefundOpsStore {
       refundAttempt: row.refundAttempt,
       requeuedAt: new Date(q.nowMs).toISOString(),
     };
-    this.ops.set(q.approvalId, {
-      approvalId: q.approvalId,
-      kind: 'REFUND_RESEND',
-      cancellationId: row.cancellationId,
-      orderId: row.orderId,
-      amount: row.refundAmount,
-      attempt: q.attempt,
-      requestedBy: null,
-      approvedBy: null,
-      result: { ...result },
-      createdAt: new Date(q.nowMs),
-    });
+    this.#recordOp({ approvalId: q.approvalId, attempt: q.attempt, requestedBy: null, approvedBy: null, nowMs: q.nowMs }, row.refundAmount, result);
     this.cancellations.set(row.cancellationId, {
       ...row,
       status: 'REFUND_PENDING',
@@ -157,18 +151,7 @@ export class MemoryRefundOpsStore implements RefundOpsStore {
         attempt: q.attempt,
         ...(order ? { orderStatus: order.status } : {}),
       };
-      this.ops.set(q.approvalId, {
-        approvalId: q.approvalId,
-        kind: 'REFUND_CONFIRM',
-        cancellationId: row.cancellationId,
-        orderId: row.orderId,
-        amount: q.amount,
-        attempt: q.attempt,
-        requestedBy: q.requestedBy,
-        approvedBy: q.approvedBy,
-        result: { ...already },
-        createdAt: new Date(q.nowMs),
-      });
+      this.#recordOp(q, q.amount, already);
       return { status: 'OK', result: already };
     }
     const verdict = evaluateTicketRefundOp(row, {
@@ -181,18 +164,8 @@ export class MemoryRefundOpsStore implements RefundOpsStore {
     });
     if (!verdict.eligible) return { status: 'INELIGIBLE', code: verdict.code };
     if (!order) return { status: 'INELIGIBLE', code: 'ORDER_NOT_FOUND' };
-    let transition: 'T22' | 'T23' | 'T24' | 'T25' | undefined;
-    if (row.approvalKind !== WAIVER_KIND) {
-      let cancelled = 0;
-      let refunded = 0;
-      for (const c of this.cancellations.values()) {
-        if (!sameId(c.orderId, row.orderId) || c.status === 'VOIDED' || c.approvalKind === WAIVER_KIND) continue;
-        cancelled++;
-        if (c.cancellationId === row.cancellationId || c.status === 'REFUNDED') refunded++;
-      }
-      transition = transitionAfterCancel(order.status, order.ticketCount, cancelled, refunded);
-    }
-    const nextOrderStatus = transition === 'T23' || transition === 'T24' ? 'REFUNDED' : transition === 'T22' || transition === 'T25' ? 'PARTIALLY_REFUNDED' : order.status;
+    const transition = this.#transitionAfterRefund(row, order);
+    const nextOrderStatus = transition === undefined ? order.status : endsRefunded(transition) ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
     const result: RefundOpConfirmResult = {
       outcome: 'REFUNDED',
       kind: 'REFUND_CONFIRM',
@@ -202,18 +175,7 @@ export class MemoryRefundOpsStore implements RefundOpsStore {
       attempt: q.attempt,
       orderStatus: nextOrderStatus,
     };
-    this.ops.set(q.approvalId, {
-      approvalId: q.approvalId,
-      kind: 'REFUND_CONFIRM',
-      cancellationId: row.cancellationId,
-      orderId: row.orderId,
-      amount: q.amount,
-      attempt: q.attempt,
-      requestedBy: q.requestedBy,
-      approvedBy: q.approvedBy,
-      result: { ...result },
-      createdAt: new Date(q.nowMs),
-    });
+    this.#recordOp(q, q.amount, result);
     const updated: RefundOpsCancellationRow = { ...row, status: 'REFUNDED', refundFailedAt: null, refundFailedOpenedAt: null, nextRefundAt: null };
     this.cancellations.set(row.cancellationId, updated);
     this.#syncApprovalStatus(updated);
@@ -224,13 +186,33 @@ export class MemoryRefundOpsStore implements RefundOpsStore {
     }
     if (transition !== undefined) {
       this.orders.set(order.orderId, { ...order, status: nextOrderStatus });
-      if (transition === 'T23' || transition === 'T24') {
-        this.outbox.push({ type: 'REFUNDED', orderId: row.orderId, refundAmount: row.refundAmount });
-      } else {
-        this.outbox.push({ type: 'PARTIALLY_REFUNDED', orderId: row.orderId });
-      }
+      this.outbox.push(endsRefunded(transition) ? { type: 'REFUNDED', orderId: row.orderId, refundAmount: row.refundAmount } : { type: 'PARTIALLY_REFUNDED', orderId: row.orderId });
     }
     return { status: 'OK', result };
+  }
+
+  /** 도구 실행 기록 한 행. 종류와 대상은 결과의 것이다 */
+  #recordOp(q: { readonly approvalId: string; readonly attempt: number; readonly requestedBy: string | null; readonly approvedBy: string | null; readonly nowMs: number }, amount: number, result: RefundOpRearmResult | RefundOpConfirmResult): void {
+    this.ops.set(q.approvalId, {
+      approvalId: q.approvalId,
+      kind: result.kind,
+      cancellationId: result.cancellationId,
+      orderId: result.orderId,
+      amount,
+      attempt: q.attempt,
+      requestedBy: q.requestedBy,
+      approvedBy: q.approvedBy,
+      result: { ...result },
+      createdAt: new Date(q.nowMs),
+    });
+  }
+
+  /** 이 취소가 환급으로 끝난 뒤의 주문 전이(아직 바꾸지 않은 이 행을 환급으로 센다). 재량 면제 행은 주문을 옮기지 않고 세지도 않는다 */
+  #transitionAfterRefund(row: RefundOpsCancellationRow, order: MemoryRefundOpsOrder): OrderTransition | undefined {
+    if (row.approvalKind === WAIVER_KIND) return undefined;
+    const counted = [...this.cancellations.values()].filter((c) => sameId(c.orderId, row.orderId) && c.status !== 'VOIDED' && c.approvalKind !== WAIVER_KIND);
+    const refunded = counted.filter((c) => c.cancellationId === row.cancellationId || c.status === 'REFUNDED');
+    return transitionAfterCancel(order.status, order.ticketCount, counted.length, refunded.length);
   }
 
   #replay(
