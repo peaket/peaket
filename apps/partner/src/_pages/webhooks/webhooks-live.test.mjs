@@ -2,7 +2,7 @@
 // 서버 대역은 core-svc modules/notify(application/webhooks.ts)처럼 판이 다르면 412, 역할이 모자라면 이름 없는 403으로 답한다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { done, flat, held, nameOf, ok, status, textOf } from '../../shared/lib/render.test.harness.mjs';
+import { done, flat, held, nameOf, offline, ok, status, textOf } from '../../shared/lib/render.test.harness.mjs';
 import { blocked, consoleServer, openConsole } from '../../shared/lib/render.test.console.mjs';
 
 const [A, B, C, D1, D2] = [1, 2, 3, 4, 5].map((n) => `0190f3a1-7c2e-7a00-8000-0000000025${String(n).padStart(2, '0')}`);
@@ -168,9 +168,8 @@ test('N-T15 화면 ⑥ 비밀 재발급은 창에서 다시 묻고, 보내는 �
   await s.until(() => s.text().includes(SECRET), '새 비밀');
   assert.equal(dialog(s), null);
   assert.equal(calls(s, ROTATE(A)).length, 1);
-  assert.match(s.text(), /이전 비밀은 2026-12-28T00:00:00.000Z까지/);
-  // 새 주소를 적기 시작하면 앞 비밀을 치운다
-  await s.click(s.button('새 웹훅 추가'));
+  assert.match(s.text(), /이전 비밀은 12\/28\(월\) 09:00 KST까지/);
+  await s.click(s.button('비밀을 확인했습니다'));
   assert.equal(s.remembers(SECRET), false);
 });
 
@@ -178,7 +177,8 @@ test('N-T15 화면 ⑦ 재발급이 실패하면 창이 남아 다시 누를 수
   const s = await openHooks(t, { [ROTATE(A)]: status(409, 'rotation-too-soon') });
   await s.click(s.button('서명 비밀 재발급'));
   await s.click(s.button('새 비밀 만들기'));
-  await s.until(() => /지금 상태에서는 할 수 없습니다/.test(s.alerts()), '실패');
+  await s.until(() => /지금 상태에서는 할 수 없습니다/.test(textOf(dialog(s))), '창 안의 실패 글');
+  assert.equal(s.shown((n) => n.getAttribute('role') === 'alert').length, 1, '창 밖에도 같은 글이 있다');
   assert.ok(dialog(s) && !blocked(s.button('새 비밀 만들기')));
   s.server.routes[ROTATE(A)] = status(403);
   await s.click(s.button('새 비밀 만들기'));
@@ -213,4 +213,128 @@ test('N-T15 화면 ⑨ 웹훅이 하나도 없으면 고르기 칸 없이 바로
   assert.equal(url(s), '');
   assert.ok(s.button('웹훅 등록'));
   assert.ok(!s.text().includes('보낸 이벤트와 재시도'));
+});
+
+/** 고르기 칸에서 주소를 바꾼다 */
+const choose = (s, id) => s.change(byId(s, 'wh-endpoint'), id);
+async function rotateNow(s) {
+  await s.click(s.button('서명 비밀 재발급'));
+  await s.click(s.button('새 비밀 만들기'));
+}
+
+test('N-T15 화면 ⑩ 새 비밀은 제 주소를 고른 동안에만 보이고, 확인하기 전에는 다른 주소를 보거나 새로 등록하려다 돌아와도 잃지 않는다', async (t) => {
+  const s = await openHooks(t, { [ROTATE(B)]: done(201, { secret: 'whsec_OF_B', previousSecretValidUntil: '2026-12-28T00:00:00.000Z' }) });
+  await rotateNow(s);
+  await s.until(() => s.text().includes(SECRET), '비밀');
+  await choose(s, B);
+  assert.ok(!s.text().includes(SECRET), 'A의 비밀이 B 아래에 보인다');
+  await rotateNow(s);
+  await s.until(() => s.text().includes('whsec_OF_B'), 'B의 비밀');
+  await s.click(s.button('새 웹훅 추가'));
+  assert.ok(!/whsec_(FRESH|OF_B)/.test(s.text()));
+  await s.click(s.button('등록 취소'));
+  assert.ok(s.text().includes(SECRET) && !s.text().includes('whsec_OF_B'));
+  await s.click(s.button('비밀을 확인했습니다'));
+  await choose(s, B);
+  assert.ok(s.text().includes('whsec_OF_B'), 'A를 확인했는데 B의 비밀까지 지웠다');
+});
+
+test('N-T15 화면 ⑪ 비밀을 만드는 동안에는 창을 닫을 수 없어 늦은 비밀이 다른 주소에 나오지 않는다', async (t) => {
+  const s = await openHooks(t);
+  const answer = held(s.server.real[ROTATE(A)]);
+  s.server.routes[ROTATE(A)] = answer;
+  await rotateNow(s);
+  assert.ok(blocked(s.button('지금 비밀 그대로 두기')));
+  await s.click(s.button('지금 비밀 그대로 두기'));
+  assert.ok(dialog(s));
+  answer.release();
+  await s.until(() => dialog(s) === null, '끝');
+  assert.ok(s.text().includes(SECRET));
+});
+
+for (const [what, code] of [['연결이 끊기면', null], ['502면', 502]]) {
+  test(`N-T15 화면 ⑫ 재발급의 답을 잃으면(${what}) 이미 바뀌었을 수 있고 다시 만들면 지금 비밀이 바로 무효가 된다고 창 안에서 알린다. 다시 열어도 남고, 성공하면 사라진다`, async (t) => {
+    const s = await openHooks(t, { [ROTATE(A)]: code === null ? offline : status(code) });
+    await rotateNow(s);
+    const WARN = /이미 바뀌었을 수 있습니다.*바로 무효/;
+    await s.until(() => WARN.test(textOf(dialog(s))), '알림');
+    await s.click(s.button('지금 비밀 그대로 두기'));
+    await s.click(s.button('서명 비밀 재발급'));
+    assert.match(textOf(dialog(s)), WARN);
+    s.server.routes[ROTATE(A)] = s.server.real[ROTATE(A)];
+    await s.click(s.button('새 비밀 만들기'));
+    await s.until(() => s.text().includes(SECRET), '새 비밀');
+    await s.click(s.button('비밀을 확인했습니다'));
+    await s.click(s.button('서명 비밀 재발급'));
+    assert.doesNotMatch(textOf(dialog(s)), WARN);
+  });
+}
+
+test('N-T15 화면 ⑬ 등록의 답을 잃으면 이미 등록됐을 수 있고 그대로 다시 누르면 둘이 될 수 있다고 알리며, 목록을 다시 읽어 확인할 수 있다', async (t) => {
+  for (const isEmpty of [false, true]) {
+    await t.test(isEmpty ? '첫 웹훅' : '둘째부터', async (inner) => {
+      const s = await openHooks(inner, isEmpty ? { [LIST]: ok({ items: [], nextCursor: null }) } : {});
+      s.server.routes[CREATE] = async (req) => {
+        await s.server.real[CREATE](req);
+        if (isEmpty) s.server.db.splice(0, 2);
+        s.server.routes[LIST] = s.server.real[LIST];
+        throw new TypeError('Failed to fetch');
+      };
+      if (!isEmpty) await s.click(s.button('새 웹훅 추가'));
+      await typeUrl(s, 'https://c.example/hook');
+      const reads = calls(s, LIST).length;
+      await s.click(s.button('웹훅 등록'));
+      await s.until(() => /이미 등록됐을 수 있습니다/.test(s.alerts()), '알림');
+      assert.match(s.alerts(), /둘 등록될 수 있습니다/);
+      assert.equal(calls(s, LIST).length, reads + 1, '목록을 다시 읽지 않았다');
+      assert.equal(url(s), 'https://c.example/hook', '적은 주소를 지웠다');
+      await s.click(s.button('등록 취소'));
+      if (!isEmpty) await choose(s, C);
+      assert.equal(url(s), 'https://c.example/hook');
+      assert.equal(s.alerts(), '');
+      assert.ok(s.button('주소 저장'));
+    });
+  }
+});
+
+test('N-T15 화면 ⑭ 켜고 끄거나 비밀을 다시 만들어도 적던 주소와 고르던 이벤트가 남고, 저장은 새 판으로 간다', async (t) => {
+  const s = await openHooks(t);
+  await typeUrl(s, 'https://draft.example/hook');
+  await pick(s, 'payout.failed');
+  await s.click(s.button('웹훅 끄기'));
+  await s.until(() => s.buttons('다시 켜기').length > 0, '꺼짐');
+  await rotateNow(s);
+  await s.until(() => s.text().includes(SECRET), '비밀');
+  await s.settle();
+  assert.deepEqual([url(s), picked(s)], ['https://draft.example/hook', ['order.confirmed', 'payout.failed']]);
+  await s.click(s.button('주소 저장'));
+  assert.deepEqual(sentTo(s, PATCH(A)).at(-1), { ifMatch: '"4"', url: 'https://draft.example/hook', eventTypes: ['order.confirmed', 'payout.failed'] });
+});
+
+test('N-T15 화면 ⑮ 결과 글과 주소 오류는 그 주소에만 보인다', async (t) => {
+  const s = await openHooks(t);
+  const answer = held(s.server.real[PATCH(A)]);
+  s.server.routes[PATCH(A)] = answer;
+  await s.click(s.button('웹훅 끄기'));
+  await choose(s, B);
+  answer.release();
+  await s.settle();
+  assert.doesNotMatch(statuses(s), /웹훅을 껐습니다/);
+  await choose(s, A);
+  assert.match(statuses(s), /웹훅을 껐습니다/);
+  await typeUrl(s, 'http://a.example');
+  await s.click(s.button('주소 저장'));
+  assert.match(s.alerts(), /https 주소만/);
+  await choose(s, B);
+  assert.equal(s.alerts(), '');
+  assert.equal(byId(s, 'wh-url').getAttribute('aria-invalid'), null);
+});
+
+test('N-T15 화면 ⑯ 처음 등록한 비밀에는 이전 비밀 이야기를 하지 않는다', async (t) => {
+  const s = await openHooks(t);
+  await s.click(s.button('새 웹훅 추가'));
+  await typeUrl(s, 'https://c.example/hook');
+  await s.click(s.button('웹훅 등록'));
+  await s.until(() => s.text().includes(SECRET), '비밀');
+  assert.ok(!s.text().includes('이전 비밀은'));
 });

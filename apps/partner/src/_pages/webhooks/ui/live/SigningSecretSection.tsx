@@ -2,6 +2,7 @@
 // SCR-025 서명 비밀. 발급하거나 재발급한 직후에만 원문을 한 번 보이고, 그 밖에는 가린 값만 보인다.
 import { useAdminGate } from '@/features/admin-only';
 import type { WebhookEndpoint } from '@/shared/api/partner-live';
+import { kstStamp } from '@/shared/lib/kst';
 import { secretMasked } from '../../model/live';
 import type { NewSecret, SigningSecret } from '../../model/use-signing-secret';
 import { adminButton } from './member-gate';
@@ -24,7 +25,7 @@ export function SigningSecretSection({ endpoint, signing }: SigningSecretSection
           </span>
         ) : null}
       </div>
-      {newSecret ? <SecretOnce {...newSecret} onSeen={forgetNewSecret} /> : <SecretMasked endpoint={endpoint} onRotate={askRotation} />}
+      {endpoint && newSecret ? <SecretOnce {...newSecret} onSeen={() => forgetNewSecret(endpoint.endpointId)} /> : <SecretMasked endpoint={endpoint} onRotate={askRotation} />}
     </div>
   );
 }
@@ -46,11 +47,7 @@ function SecretOnce({ secret, previousValidUntil, onSeen }: NewSecret & { onSeen
           복사
         </button>
       </div>
-      <p className="t-xs muted">
-        {previousValidUntil
-          ? `이전 비밀은 ${previousValidUntil}까지 함께 유효합니다.`
-          : '이전 비밀은 24시간 동안 함께 유효합니다.'}
-      </p>
+      {previousValidUntil ? <p className="t-xs muted">이전 비밀은 {kstStamp(previousValidUntil)}까지 함께 유효합니다.</p> : null}
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button className="btn btn-ghost btn-sm" type="button" onClick={onSeen}>
           비밀을 확인했습니다

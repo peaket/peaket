@@ -28,6 +28,7 @@ export function EndpointAddress({ endpoint, editor }: EndpointAddressProps) {
             type="url"
             inputMode="url"
             value={url}
+            readOnly={saving}
             onChange={(e) => setUrl(e.target.value)}
             aria-invalid={urlError ? 'true' : undefined}
             aria-describedby="wh-url-h wh-url-e"
@@ -42,7 +43,7 @@ export function EndpointAddress({ endpoint, editor }: EndpointAddressProps) {
             </span>
           ) : null}
         </div>
-        <button className="btn btn-primary" type="button" style={{ height: 48 }} {...adminButton(isMember, () => void save(), saving)}>
+        <button className="btn btn-primary" type="button" style={{ height: 48 }} {...adminButton(isMember, save, saving)}>
           {saving ? <span className="spinner" aria-hidden="true" /> : null}
           {endpoint ? '주소 저장' : '웹훅 등록'}
         </button>
@@ -53,7 +54,7 @@ export function EndpointAddress({ endpoint, editor }: EndpointAddressProps) {
             <i className="ic ic-check-circle ic-16 tx-success" aria-hidden="true" />
             저장됨 · 발급 {secretMasked(endpoint.secretIssuedAt)}
           </p>
-          <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, () => void toggleStatus(), saving)}>
+          <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, toggleStatus, saving)}>
             {endpoint.status === 'ACTIVE' ? '웹훅 끄기' : '다시 켜기'}
           </button>
         </div>

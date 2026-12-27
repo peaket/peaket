@@ -42,11 +42,11 @@ export function DeliverySection({ endpointId, setNotice }: DeliverySectionProps)
     setNotice(null);
     try {
       await redeliverWebhook(d.deliveryId);
-      setNotice({ kind: 'ok', text: '같은 webhook-id로 다시 보냅니다.' });
+      setNotice({ endpointId, kind: 'ok', text: '같은 webhook-id로 다시 보냅니다.' });
       void queryClient.invalidateQueries({ queryKey: ofThisEndpoint.queryKey.slice(0, 1) });
     } catch (e) {
       noteRefusal(e);
-      setNotice({ kind: 'error', text: problemMessage(e, '다시 보내지 못했습니다.') });
+      setNotice({ endpointId, kind: 'error', text: problemMessage(e, '다시 보내지 못했습니다.') });
     } finally {
       setRedelivering(null);
     }

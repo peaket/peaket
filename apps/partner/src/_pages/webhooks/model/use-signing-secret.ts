@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { rotateWebhookSecret, type WebhookEndpoint } from '@/shared/api/partner-live';
-import { problemMessage } from '@/shared/api/problem';
+import { isAnswerLost, problemMessage } from '@/shared/api/problem';
+import { useSending } from '@/shared/lib/use-sending';
 import type { SetWebhookNotice } from './notice';
 import { webhooksChanged } from './queries';
 
@@ -18,37 +19,62 @@ export interface NewSecret {
 export function useSigningSecret({ endpoint, setNotice }: { endpoint: WebhookEndpoint | null; setNotice: SetWebhookNotice }) {
   const { noteRefusal } = useAdminGate();
   const queryClient = useQueryClient();
-  const [newSecret, setNewSecret] = useState<NewSecret | null>(null);
+  /**
+   * 아직 확인하지 않은 새 비밀(주소마다). 제 주소를 고른 동안에만 보이고, 다른 주소를 보다 돌아오면 다시 보인다.
+   * 주소를 바꿀 때 지우거나 막지 않는다: 지우면 다시 볼 길이 없고, 묻는 창을 하나 더 두지 않아도 된다
+   */
+  const [newSecrets, setNewSecrets] = useState<Readonly<Record<string, NewSecret>>>({});
   /** 재발급할지 묻는 창이 열려 있는가 */
   const [isConfirming, setIsConfirming] = useState(false);
-  const [isRotating, setIsRotating] = useState(false);
+  const { isSending: isRotating, send } = useSending();
+  /** 묻는 창 안에 보일 실패의 글 */
+  const [rotationError, setRotationError] = useState<string | null>(null);
+  /** 재발급의 답을 잃은 주소들. 다시 재발급하면 받는 서버가 쓰는 비밀이 무효가 될 수 있어, 성공할 때까지 창에 알린다 */
+  const [lostIds, setLostIds] = useState<readonly string[]>([]);
+
+  const showNewSecret = (endpointId: string, secret: NewSecret) => setNewSecrets((prev) => ({ ...prev, [endpointId]: secret }));
 
   async function rotate() {
     if (!endpoint) return;
-    setIsRotating(true);
+    const { endpointId } = endpoint;
     setNotice(null);
+    setRotationError(null);
     try {
-      const r = await rotateWebhookSecret(endpoint.endpointId);
-      setNewSecret({ secret: r.secret, previousValidUntil: r.previousSecretValidUntil });
+      const r = await rotateWebhookSecret(endpointId);
+      showNewSecret(endpointId, { secret: r.secret, previousValidUntil: r.previousSecretValidUntil });
+      setLostIds((prev) => prev.filter((id) => id !== endpointId));
       setIsConfirming(false);
       webhooksChanged(queryClient);
     } catch (e) {
-      if (noteRefusal(e)) setIsConfirming(false);
-      setNotice({ kind: 'error', text: problemMessage(e, '서명 비밀을 재발급하지 못했습니다.') });
-    } finally {
-      setIsRotating(false);
+      const text = problemMessage(e, '서명 비밀을 재발급하지 못했습니다.');
+      if (noteRefusal(e)) {
+        setIsConfirming(false);
+        setNotice({ endpointId, kind: 'error', text });
+      } else if (isAnswerLost(e)) {
+        setLostIds((prev) => [...prev.filter((id) => id !== endpointId), endpointId]);
+        webhooksChanged(queryClient);
+      } else {
+        setRotationError(text);
+      }
     }
   }
 
   return {
-    newSecret,
-    setNewSecret,
-    forgetNewSecret: () => setNewSecret(null),
+    /** 고른 주소의 새 비밀 */
+    newSecret: endpoint ? (newSecrets[endpoint.endpointId] ?? null) : null,
+    showNewSecret,
+    /** 사람이 확인했다 */
+    forgetNewSecret: (endpointId: string) => setNewSecrets(({ [endpointId]: _seen, ...rest }) => rest),
     isConfirming,
-    askRotation: () => setIsConfirming(true),
+    askRotation: () => {
+      setRotationError(null);
+      setIsConfirming(true);
+    },
     cancelRotation: () => setIsConfirming(false),
     isRotating,
-    rotate,
+    rotationError,
+    isRotationLost: endpoint !== null && lostIds.includes(endpoint.endpointId),
+    rotate: () => void send(rotate),
   };
 }
 

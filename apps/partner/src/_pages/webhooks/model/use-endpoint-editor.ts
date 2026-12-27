@@ -4,39 +4,48 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { createWebhook, updateWebhook, type WebhookEndpoint, type WebhookEventType } from '@/shared/api/partner-live';
-import { problemMessage } from '@/shared/api/problem';
+import { isAnswerLost, problemMessage } from '@/shared/api/problem';
+import { useSending } from '@/shared/lib/use-sending';
 import { checkWebhookUrl } from './live';
 import type { SetWebhookNotice } from './notice';
 import { webhookCreated, webhooksChanged } from './queries';
 import type { NewSecret } from './use-signing-secret';
+
+/** 등록에는 멱등 키가 없어 같은 등록을 다시 보내면 하나 더 생긴다. 비밀은 답에만 오므로, 이미 등록됐다면 재발급해야 볼 수 있다 */
+const CREATE_LOST =
+  '답을 받지 못했습니다. 이미 등록됐을 수 있습니다. [등록 취소]를 눌러 목록에 이 주소가 있는지 먼저 확인해 주세요. 있으면 그 주소에서 서명 비밀을 재발급해 쓰면 됩니다. 그대로 다시 누르면 같은 주소가 둘 등록될 수 있습니다.';
+
+const NO_EVENTS: WebhookEventType[] = [];
 
 export interface EndpointEditorOptions {
   /** 고치는 주소. null이면 저장이 등록이다 */
   endpoint: WebhookEndpoint | null;
   setNotice: SetWebhookNotice;
   /** 등록 응답에만 오는 비밀 원문을 보인다 */
-  setNewSecret: (secret: NewSecret) => void;
+  showNewSecret: (endpointId: string, secret: NewSecret) => void;
   onCreated: (endpointId: string) => void;
+  /** 등록됐는지 모른다. 다시 읽은 목록이 적은 주소와 알림을 밀어내지 않게 등록하던 자리에 머문다 */
+  onCreateLost: () => void;
 }
 
-export function useEndpointEditor({ endpoint, setNotice, setNewSecret, onCreated }: EndpointEditorOptions) {
+export function useEndpointEditor({ endpoint, setNotice, showNewSecret, onCreated, onCreateLost }: EndpointEditorOptions) {
   const { noteRefusal } = useAdminGate();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState('');
   const [eventTypes, setEventTypes] = useState<WebhookEventType[]>([]);
   const [urlError, setUrlError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { isSending: saving, send } = useSending();
+  const endpointId = endpoint?.endpointId ?? null;
+  const savedUrl = endpoint?.url ?? '';
+  const savedEventTypes = endpoint?.eventTypes ?? NO_EVENTS;
 
-  // 다른 주소를 고를 때뿐 아니라 같은 주소의 새 판을 받을 때도 서버 값으로 맞춘다. key로 새로 열면 저장할 때마다 누른 버튼의 초점을 잃는다
+  // 다른 주소를 고르거나 저장된 주소·구독이 바뀌면 서버 값으로 맞춘다. 켜고 끄기나 비밀 재발급으로 판만 바뀌면 적던 것을 둔다.
+  // key로 새로 열면 고르기 칸과 저장 버튼의 초점을 잃는다
   useEffect(() => {
-    if (!endpoint) {
-      setUrl('');
-      setEventTypes([]);
-      return;
-    }
-    setUrl(endpoint.url);
-    setEventTypes(endpoint.eventTypes);
-  }, [endpoint]);
+    setUrl(savedUrl);
+    setEventTypes(savedEventTypes);
+    setUrlError(null);
+  }, [endpointId, savedUrl, savedEventTypes]);
 
   async function save() {
     const check = checkWebhookUrl(url);
@@ -45,45 +54,45 @@ export function useEndpointEditor({ endpoint, setNotice, setNewSecret, onCreated
       return;
     }
     setUrlError(null);
-    setSaving(true);
     setNotice(null);
     try {
       if (endpoint) {
         await updateWebhook(endpoint.endpointId, { url: url.trim(), eventTypes }, endpoint.version);
-        setNotice({ kind: 'ok', text: '웹훅 주소와 구독을 저장했습니다.' });
+        setNotice({ endpointId, kind: 'ok', text: '웹훅 주소와 구독을 저장했습니다.' });
       } else {
         const { secret, ...created } = await createWebhook({ url: url.trim(), eventTypes });
         webhookCreated(queryClient, created);
-        setNewSecret({ secret });
+        showNewSecret(created.endpointId, { secret });
         onCreated(created.endpointId);
-        setNotice({ kind: 'ok', text: '웹훅을 등록했습니다. 서명 비밀은 지금 한 번만 보입니다.' });
+        setNotice({ endpointId: created.endpointId, kind: 'ok', text: '웹훅을 등록했습니다. 서명 비밀은 지금 한 번만 보입니다.' });
       }
       webhooksChanged(queryClient);
     } catch (e) {
       noteRefusal(e);
-      setNotice({ kind: 'error', text: problemMessage(e, '웹훅을 저장하지 못했습니다.') });
-    } finally {
-      setSaving(false);
+      if (!endpoint && isAnswerLost(e)) {
+        onCreateLost();
+        setNotice({ endpointId: null, kind: 'error', text: CREATE_LOST });
+        webhooksChanged(queryClient);
+        return;
+      }
+      setNotice({ endpointId, kind: 'error', text: problemMessage(e, '웹훅을 저장하지 못했습니다.') });
     }
   }
 
   async function toggleStatus() {
     if (!endpoint) return;
-    setSaving(true);
     setNotice(null);
     try {
       await updateWebhook(endpoint.endpointId, { status: endpoint.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' }, endpoint.version);
-      setNotice({ kind: 'ok', text: endpoint.status === 'ACTIVE' ? '웹훅을 껐습니다.' : '웹훅을 다시 켰습니다.' });
+      setNotice({ endpointId, kind: 'ok', text: endpoint.status === 'ACTIVE' ? '웹훅을 껐습니다.' : '웹훅을 다시 켰습니다.' });
       webhooksChanged(queryClient);
     } catch (e) {
       noteRefusal(e);
-      setNotice({ kind: 'error', text: problemMessage(e, '웹훅 상태를 바꾸지 못했습니다.') });
-    } finally {
-      setSaving(false);
+      setNotice({ endpointId, kind: 'error', text: problemMessage(e, '웹훅 상태를 바꾸지 못했습니다.') });
     }
   }
 
-  return { url, setUrl, urlError, eventTypes, setEventTypes, saving, save, toggleStatus };
+  return { url, setUrl, urlError, eventTypes, setEventTypes, saving, save: () => void send(save), toggleStatus: () => void send(toggleStatus) };
 }
 
 export type EndpointEditor = ReturnType<typeof useEndpointEditor>;

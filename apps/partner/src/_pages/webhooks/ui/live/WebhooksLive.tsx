@@ -28,13 +28,8 @@ export function LiveWebhooksPage() {
   const { endpoint, isCreating, choose, startCreating, cancelCreating, chooseCreated } = useEndpointChoice(list);
   const [notice, setNotice] = useState<WebhookNotice | null>(null);
   const signing = useSigningSecret({ endpoint, setNotice });
-  const editor = useEndpointEditor({ endpoint, setNotice, setNewSecret: signing.setNewSecret, onCreated: chooseCreated });
+  const editor = useEndpointEditor({ endpoint, setNotice, showNewSecret: signing.showNewSecret, onCreated: chooseCreated, onCreateLost: startCreating });
   const view = endpoint ? endpointView(endpoint) : null;
-
-  function startNewEndpoint() {
-    startCreating();
-    signing.forgetNewSecret();
-  }
 
   return (
     <>
@@ -56,7 +51,7 @@ export function LiveWebhooksPage() {
           <div className="banner-body">웹훅 등록·서명 비밀 재발급·다시 보내기는 파트너 관리자만 할 수 있습니다</div>
         </div>
       ) : null}
-      {notice ? (
+      {notice && notice.endpointId === (endpoint?.endpointId ?? null) ? (
         <div className={notice.kind === 'ok' ? 'banner banner-success' : 'banner banner-danger'} role={notice.kind === 'ok' ? 'status' : 'alert'}>
           <i className={notice.kind === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
           <div className="banner-body">{notice.text}</div>
@@ -95,11 +90,11 @@ export function LiveWebhooksPage() {
             ) : null}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               {isCreating ? (
-                <button className="btn btn-ghost btn-sm" type="button" onClick={cancelCreating}>
+                <button className="btn btn-ghost btn-sm" type="button" disabled={editor.saving} onClick={cancelCreating}>
                   등록 취소
                 </button>
               ) : (
-                <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, startNewEndpoint)}>
+                <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, startCreating)}>
                   <i className="ic ic-plus" aria-hidden="true" />
                   새 웹훅 추가
                 </button>
