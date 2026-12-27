@@ -9,7 +9,7 @@ import { expect, test } from 'vitest';
 import { MemoryBatchStore, MemoryResultFiles, MemoryShuffleRecords } from '../src/modules/batch/adapters/memory-batch-store.js';
 import { RedisBatchStore } from '../src/modules/batch/adapters/redis-batch-store.js';
 import { TestRandomness } from '../src/modules/batch/adapters/test-randomness.js';
-import { type BeaconStopReason, type ClosedBatch, denyRunbookAuth, type ResultFiles, type RootCalculator, type RootDisclosure, type SeedSource, type ShuffleGroup, type ShuffleRecord } from '../src/modules/batch/domain/ports.js';
+import { type BeaconStopReason, type ClosedBatch, denyRunbookAuth, inlineOrder, type OrderMaker, type ResultFiles, type RootCalculator, type RootDisclosure, type SeedSource, type ShuffleGroup, type ShuffleRecord } from '../src/modules/batch/domain/ports.js';
 import { PublishBatchResults, RootNotDisclosedError, ThreadRootCalculator } from '../src/modules/batch/index.js';
 
 const E = 'evt-root';
@@ -117,6 +117,7 @@ interface Options {
   storeNow?: number;
   podNow?: number;
   roots?: RootCalculator;
+  orders?: OrderMaker;
   seeds?: SeedSource;
   files?: ResultFiles;
   beaconReady?: boolean;
@@ -141,7 +142,7 @@ function world(o: Options = {}) {
   const disclosed: RootDisclosure[] = [];
   /** 같은 저장소를 보는 리더 하나(새로 부르면 새 리더다) */
   const leader = (p: { roots?: RootCalculator; seeds?: SeedSource; files?: ResultFiles } = {}) =>
-    new PublishBatchResults(store, records, p.seeds ?? o.seeds ?? randomness, beacons, p.files ?? o.files ?? files, pod, denyRunbookAuth, p.roots ?? o.roots ?? new GatedRoots(), { disclosed: (d) => void disclosed.push(d) });
+    new PublishBatchResults(store, records, p.seeds ?? o.seeds ?? randomness, beacons, p.files ?? o.files ?? files, pod, denyRunbookAuth, p.roots ?? o.roots ?? new GatedRoots(), { disclosed: (d) => void disclosed.push(d) }, o.orders);
   /** 게시가 남긴 것이 하나도 없다 */
   const expectNothingPublished = async () => {
     for (const h of members) expect(store.resultOf(h, group)).toBeNull();
@@ -178,6 +179,17 @@ test('Q-T6 5천 명 게시의 루트와 순서는 참조 계산과 같다', { ti
   expect(w.disclosed).toHaveLength(1);
   expect(w.disclosed[0]!.threads).toBeGreaterThan(0);
   expect(w.disclosed[0]!.fallback).toBeUndefined();
+});
+
+test('Q-T6 5천 명의 사람별 번호와 결과 파일은 글자 차례까지 고정한 값과 같다', { timeout: 120_000 }, async () => {
+  // 순번을 워커 스레드로 옮기기 전(2026-12-28)의 코드가 낸 값이다. 셔플 식·번호·파일 안의 차례 가운데 하나라도 바뀌면 깨진다
+  const members = Array.from({ length: 5_000 }, (_, i) => hash(`member-${i}`));
+  const w = world({ members });
+  await w.publish.run({ eventId: E, group: 'lobby' });
+  expect(hash(members.map((h) => w.store.resultOf(h, 'lobby')?.value).join())).toBe('2ae87184edbf87b37e2bf5a08f3be87b5a6de0e055790d488c8701141db1f765');
+  const written = w.files.written(E, 'lobby');
+  expect(written.size).toBe(4_096);
+  expect(hash(JSON.stringify([...written]))).toBe('bc6110001279a6d97cef5742426c855cf388c2b96cfbcb91d36e95712d20a542');
 });
 
 test('POL-005 라운드 시각에 쓴 루트는 받고 1밀리초라도 늦으면 late_root로 멈춘다', async () => {
@@ -464,6 +476,18 @@ test('Q-T6 결과 파일만 다시 쓰다 실패한 것도 공시 뒤의 실패�
   // 둘째부터는 정말로 파일만 다시 쓴 부르기다
   expect(w.store.writeCallsForTest()).toBe(1);
   expect(w.store.membersCallsForTest()).toBe(1);
+});
+
+test('Q-T6 순번을 정하는 동안 리더를 잃으면 비콘도 결과도 쓰지 않는다', async () => {
+  const orders: OrderMaker = {
+    order: async (count, key) => {
+      w.publish.forget();
+      return inlineOrder.order(count, key);
+    },
+  };
+  const w = world({ orders });
+  expect(await w.publish.run({ eventId: E, group: 'lobby' })).toEqual({ status: 'ABANDONED' });
+  await w.expectNothingPublished();
 });
 
 test('Q-T6 작업 스레드가 실패한 까닭을 공시와 함께 알린다', { timeout: 120_000 }, async () => {

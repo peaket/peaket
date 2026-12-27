@@ -5,13 +5,10 @@
 // 리더(Lease, BUILD_ORDER PRF-090)가 구간이 닫히고 비콘 라운드가 나온 뒤, 그리고 다시 쓰기 표시를 보면 부른다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
-import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot, shuffle, sortPacked, unpackHashes } from '@peaket/shuffle';
-import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, type EarlyRoot, fixAtOf, HASH_BYTES, inlineRoots, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootDisclosure, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
+import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot, sortPacked } from '@peaket/shuffle';
+import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, type EarlyRoot, fixAtOf, HASH_BYTES, inlineOrder, inlineRoots, ORDER_MAKER, type OrderMaker, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootDisclosure, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
+import { PlacedMembers } from '../domain/placed-members.js';
 
-/** 결과 파일을 고르는 토큰 해시 앞자리 수(queue-svc의 202 resultPath와 같다) */
-export const RESULT_PREFIX_LEN = 3;
-/** 결과 파일 수 = 16진 앞 세 자리(4,096개 [가정], ADR-0232 결정 2) */
-export const RESULT_FILE_COUNT = 16 ** RESULT_PREFIX_LEN;
 /** 판매 종료는 공연 시작 24시간 전, 회차 키는 그 뒤 1일 더 남긴다(docs/data.md §3) */
 const DAY_MS = 24 * 3600_000;
 /** 비콘 대기 상한 60초 [가정, Phase 2 2.4.1에서 확정](ADR-0050 결정 7, ADR-0231 결정 12) */
@@ -60,9 +57,8 @@ interface PendingFiles {
   /** 이 결과를 만든 닫힌 구간 표시와 공시 라운드. 다르면 쓰지 않는다 */
   marker: string;
   round: number;
-  files: Map<string, Record<string, number>>;
+  placed: PlacedMembers;
   rootHex: string;
-  count: number;
   commitmentHex: string;
   expireAtMs: number;
 }
@@ -72,7 +68,7 @@ export class PublishBatchResults {
   /** forget을 부를 때마다 오른다. 돌던 게시는 시작할 때의 값과 달라졌으면 결과를 들고 남지도, 게시 표시를 쓰지도 않는다 */
   #epoch = 0;
   /** 머클 루트를 공시할 때 읽은 참가자(오름차순)와 그 루트, 그때의 닫힌 구간 표시. 비콘을 받은 뒤 큰 묶음의 SSCAN과 해시 계산을 또 하지 않게 게시까지 둔다. 리더를 잃으면 forget으로 비운다 */
-  readonly #fixed = new Map<string, { members: string[]; root: Buffer; marker: string }>();
+  readonly #fixed = new Map<string, { sorted: Uint8Array; root: Buffer; marker: string }>();
   /** 사람별 결과까지 쓰고 결과 파일을 아직 못 쓴 게시. 객체 저장소가 멈췄을 때 다시 부르면 파일만 다시 쓴다(ADR-0232 결정 12) */
   readonly #pending = new Map<string, PendingFiles>();
 
@@ -89,6 +85,7 @@ export class PublishBatchResults {
     @Optional() @Inject(RUNBOOK_AUTH) private readonly runbookAuth: RunbookAuth = denyRunbookAuth,
     @Optional() @Inject(ROOT_CALCULATOR) private readonly roots: RootCalculator = inlineRoots,
     @Optional() @Inject(ROOT_SIGNALS) private readonly rootSignals?: RootSignals,
+    @Optional() @Inject(ORDER_MAKER) private readonly orders: OrderMaker = inlineOrder,
   ) {}
 
   /** group: 동시 도착 묶음(1, 기본)이나 로비('lobby'). 구간마다 시드·라운드·결과 키가 따로다(ADR-0231 결정 9) */
@@ -170,8 +167,7 @@ export class PublishBatchResults {
       this.#unanswered.delete(key);
       progress.rootSettled = true;
       this.#signalDisclosed(own, early, schedule, rec);
-      // 16진으로 푸는 일은 공시를 늦추지 않게 여기서 한다
-      if (epoch === this.#epoch) this.#fixed.set(key, { members: unpackHashes(sorted), root, marker });
+      if (epoch === this.#epoch) this.#fixed.set(key, { sorted, root, marker });
     }
     // 비콘이 나온 뒤에 쓴 루트는 '목록을 비콘 전에 고정했다'는 증거가 되지 못한다(리더가 죽었다가 라운드 뒤에 처음 돈 경우). 저장소 시각으로 견주어 멈춘다
     if (pub === null && !emergency && early !== null && early.atMs > drandRoundTimeMs(rec.round)) return this.#stop(i.eventId, n, 'late_root', startsAt);
@@ -209,46 +205,44 @@ export class PublishBatchResults {
       if (pub === null && this.clock.now() >= this.#limitMs(rec)) return this.#stop(i.eventId, n, 'seed_unavailable', startsAt);
       throw err;
     }
-    const { members, root } = 'root' in list ? list : { members: unpackHashes(list.sorted), root: (await this.roots.root(list.sorted)).root };
+    const { sorted, root } = 'root' in list ? list : { sorted: list.sorted, root: (await this.roots.root(list.sorted)).root };
     // 리더를 잃었으면 여기서 그만둔다. 사람별 결과(같은 입력이면 같은 값)도 게시 표시도 다음 리더가 쓴다
     if (epoch !== this.#epoch) return { status: 'ABANDONED' };
     const rootHex = root.toString('hex');
     if (pub !== null && pub.root !== rootHex) throw new BatchMembersChanged(i.eventId, n);
     // 공시한 루트와 다르면 약속한 목록이 아니다. 이 구간만 멈춘다(SEV1, RB-35, ADR-0232 결정 5)
     if (pub === null && early !== null && early.root !== rootHex) return this.#stop(i.eventId, n, 'members_changed', startsAt);
-    const order = shuffle(members, combinedKey(seed, beacon.value, root, i.eventId));
-    const entries = order.map((tokenHash, rank) => ({ tokenHash, seq: closed.first + rank }));
+    const order = await this.orders.order(sorted.byteLength / HASH_BYTES, combinedKey(seed, beacon.value, root, i.eventId));
+    // 순번을 정하는 동안 리더를 잃었으면 비콘도 결과도 쓰지 않는다
+    if (epoch !== this.#epoch) return { status: 'ABANDONED' };
+    const placed = new PlacedMembers(sorted, order, closed.first);
 
     // 비콘을 사람별 결과보다 먼저 기록한다: 기록이 있으면 RB-35 적용 Lua가 다시 공시·비상 셔플을 받지 않는다. 그 사이 라운드가 바뀌었으면(적용이 먼저) 쓰지 않고 그만둔다(ADR-0239 결정 12, M1)
     if (pub === null && !emergency && !(await this.records.recordBeacon(i.eventId, n, beacon.value.toString('hex'), beacon.signature, startsAt, rec.round))) return { status: 'ABANDONED' };
     const saleEnd = startsAt - DAY_MS;
-    await this.store.writeResults(n, entries, closed.gen, saleEnd);
+    await this.store.writeResults(n, placed.entries(), closed.gen, saleEnd);
     // 장애 전환으로 SADD를 잃으면 닫힌 크기보다 참가자가 적다. 남는 자리는 아무도 갖지 않으므로 빠진 번호로 돌린다
-    const orphans = Array.from({ length: closed.size - members.length }, (_, k) => closed.first + members.length + k);
+    const orphans = Array.from({ length: closed.size - placed.size }, (_, k) => closed.first + placed.size + k);
     if (orphans.length > 0) await this.store.markRemoved(i.eventId, orphans, saleEnd + DAY_MS);
     // 게시 때 추가 검증 중(VERIFYING)·차단(BLOCKED)인 참가자와 주인 없는 자리(ORPHAN)의 번호를 빠진 번호로 돌린다(§7, ADR-0231 결정 3, ADR-0233). 셔플 전에 통과한 사람은 돌리지 않는다.
     // 묶음 참가자의 사전 검증 토큰 해시에는 VERIFYING이 없고 취소가 남긴 ORPHAN만 있다. 결과 키를 쓴 뒤에 읽으므로 겹친 취소와 둘 중 하나는 번호를 돌린다
-    const removed = new Set(await this.store.toRemoveAmong(i.eventId, n, members));
-    const seqs = entries.filter((e) => removed.has(e.tokenHash)).map((e) => e.seq);
+    const removed = await this.store.toRemoveAmong(i.eventId, n, placed.hashes());
+    const seqs = removed.map((h) => placed.seqOf(h)!);
     if (seqs.length > 0) await this.store.markRemoved(i.eventId, seqs, saleEnd + DAY_MS);
     if (pub !== null && repairAt !== null) {
       // 다시 쓰기: 결과 파일은 대기열 Redis 밖이라 그대로 두고, 게시 시각도 처음 값을 둔다
       await this.store.clearRepair(i.eventId, n, repairAt);
-      return { status: 'REPAIRED', count: entries.length };
+      return { status: 'REPAIRED', count: placed.size };
     }
-    // 앞자리 4,096개를 모두 쓴다(빈 앞자리는 빈 표). 그래서 404는 언제나 '셔플 전'이다(ADR-0232 결정 3)
-    const byPrefix = new Map<string, Record<string, number>>();
-    for (let p = 0; p < RESULT_FILE_COUNT; p++) byPrefix.set(p.toString(16).padStart(RESULT_PREFIX_LEN, '0'), {});
-    for (const e of entries) byPrefix.get(e.tokenHash.slice(0, RESULT_PREFIX_LEN))![e.tokenHash] = e.seq;
     this.#fixed.delete(key);
     // 사람별 결과를 쓰는 사이에 리더를 잃었으면 결과를 들고 남지 않는다(forget 뒤에 다시 채우지 않게)
     if (epoch !== this.#epoch) return { status: 'ABANDONED' };
-    const done: PendingFiles = { marker, round: rec.round, files: byPrefix, rootHex, count: entries.length, commitmentHex: commitment(i.eventId, seed).toString('hex'), expireAtMs: startsAt };
+    const done: PendingFiles = { marker, round: rec.round, placed, rootHex, commitmentHex: commitment(i.eventId, seed).toString('hex'), expireAtMs: startsAt };
     this.#pending.set(key, done);
     return this.#finish(i.eventId, n, key, done);
   }
 
-  /** 리더를 잃으면 들고 있던 참가자 목록과 결과 파일을 비운다(100만 명이면 약 100MB). 새 리더는 저장소에서 다시 읽는다 */
+  /** 리더를 잃으면 들고 있던 참가자 목록과 결과 파일을 비운다(100만 명이면 약 40MB). 새 리더는 저장소에서 다시 읽는다 */
   forget(): void {
     this.#epoch += 1;
     this.#fixed.clear();
@@ -278,10 +272,11 @@ export class PublishBatchResults {
 
   /** 사람별 결과를 쓴 뒤의 마무리: 결과 파일 → 게시 표시. 실패하면 #pending이 남아 다시 부를 때 여기부터 한다 */
   async #finish(eventId: string, n: ShuffleGroup, key: string, p: PendingFiles): Promise<PublishResult> {
-    await this.files.write(eventId, n, p.files);
+    // 앞자리 4,096개를 모두 쓴다(빈 앞자리는 빈 표). 그래서 404는 언제나 '셔플 전'이다(ADR-0232 결정 3)
+    await this.files.write(eventId, n, p.placed.files);
     await this.store.markPublished(eventId, n, this.clock.now(), p.rootHex);
     this.#pending.delete(key);
-    return { status: 'PUBLISHED', count: p.count, merkleRoot: p.rootHex, commitment: p.commitmentHex };
+    return { status: 'PUBLISHED', count: p.placed.size, merkleRoot: p.rootHex, commitment: p.commitmentHex };
   }
 
   /** 이미 멈췄거나, 공시 기록을 믿을 수 없으면(목록 고정 뒤에 쓴 커밋, 고정 시각 + 3초보다 앞선 라운드) 멈춘다 */

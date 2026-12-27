@@ -19,21 +19,23 @@ export class ObjectStoreResultFiles implements ResultFiles {
   constructor(private readonly objects: ResultObjectStore) {}
 
   /**
-   * 파일 4,096개를 최대 64개씩 동시에 쓴다. 하나라도 실패하면 새 PUT을 시작하지 않고,
+   * 파일 4,096개를 하나씩 꺼내 최대 64개씩 동시에 쓴다. 하나라도 실패하면 새 PUT을 시작하지 않고,
    * 진행 중인 PUT이 끝난 뒤 첫 오류를 던진다. 그래서 게시 표시를 쓰지 않고 다음 주기에 다시 시도할 수 있다(ADR-0232 결정 12).
    */
-  async write(eventId: string, group: ShuffleGroup, files: ReadonlyMap<string, Record<string, number>>): Promise<void> {
+  async write(eventId: string, group: ShuffleGroup, files: Iterable<readonly [string, Record<string, number>]>): Promise<void> {
     if (!EVENT_ID.test(eventId)) throw new Error(`회차 ID 모양이 틀렸다: ${eventId}`);
-    for (const prefix of files.keys()) if (!PREFIX.test(prefix)) throw new Error(`결과 파일 앞자리 모양이 틀렸다: ${prefix}`);
-    const entries = [...files.entries()];
-    let next = 0;
+    // 일꾼들이 이 하나에서 다음 파일을 꺼내 간다
+    const remaining = files[Symbol.iterator]();
     let failed = false;
     let cause: unknown;
     const worker = async (): Promise<void> => {
       // 하나가 실패하면 새 PUT을 시작하지 않는다. 진행 중인 PUT이 끝난 뒤에 던져야 다음 재시도와 겹치지 않는다
-      while (!failed && next < entries.length) {
-        const [prefix, body] = entries[next++]!;
+      while (!failed) {
         try {
+          const next = remaining.next();
+          if (next.done) return;
+          const [prefix, body] = next.value;
+          if (!PREFIX.test(prefix)) throw new Error(`결과 파일 앞자리 모양이 틀렸다: ${prefix}`);
           await this.objects.put({ key: resultObjectKey(eventId, group, prefix), body: JSON.stringify(body), contentType: CONTENT_TYPE, cacheControl: RESULT_CACHE_CONTROL });
         } catch (err) {
           if (!failed) cause = err;
@@ -41,7 +43,7 @@ export class ObjectStoreResultFiles implements ResultFiles {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_PUTS, entries.length) }, worker));
+    await Promise.all(Array.from({ length: MAX_CONCURRENT_PUTS }, worker));
     if (failed) throw cause;
   }
 }
