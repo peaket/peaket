@@ -12,7 +12,8 @@ const { EditProductionForm } = await import('./live/EditProductionForm.tsx');
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./EventWizardPage.tsx');
-const live = read('./LiveEditProduction.tsx');
+/** 실제 화면을 이루는 원본: 읽기와 여닫기, 작업대와 그 조각, 입력과 저장의 훅. 폼(EditProductionForm)은 따로 본다 */
+const live = ['./LiveEditProduction.tsx', './live/EditWorkspace.tsx', './live/EditHeader.tsx', './live/EditSaveNotice.tsx', './live/UnreadProduction.tsx', '../model/use-edit-form.ts'].map(read).join('\n');
 const form = read('./live/EditProductionForm.tsx');
 const api = read('../../../shared/api/partner-live.ts');
 
@@ -56,8 +57,10 @@ test('SCR-021 수정 ⑦ 실제 화면은 바뀐 칸만 PATCH하고 GET의 ETag�
 
 test('SCR-021 수정 ⑫ 저장 성공·412·428·409·400·401·5xx를 화면이 구분해 보인다', () => {
   // 성공: 응답의 새 ETag와 본문으로 갱신하고 저장됨을 알린다
-  assert.match(live, /startFrom\(next\)/);
-  assert.match(live, /setOpened\(\{ baseline: fresh, etag, version: detail\.version \}\)/);
+  assert.match(live, /openedOf\(next\)/);
+  assert.match(live, /openedOf = [^;]*\{ baseline: draftOf\(detail\), etag, version: detail\.version \}/);
+  assert.match(live, /setOpened\(reopened\)/);
+  assert.match(live, /setForm\(reopened\.baseline\)/);
   assert.match(live, /setSaved\(true\)/);
   assert.match(form, /저장됨/);
   // 실패: 모델이 가른 갈래와 안내 단추(다시 불러오기·다시 저장·로그인)
@@ -68,7 +71,9 @@ test('SCR-021 수정 ⑫ 저장 성공·412·428·409·400·401·5xx를 화면�
   assert.match(live, /로그인하기/);
   // 저장 중 연타 금지와 입력 검사
   assert.match(form, /disabled=\{!dirty \|\| busy\}/);
-  assert.match(live, /validateEditDraft\(form, \{ placeLocked: production\.data\.detail\.hasApprovalHistory \}\)/);
+  assert.match(live, /const placeLocked = detail\.hasApprovalHistory;/);
+  assert.match(live, /useEditForm\(\{ productionId, start, placeLocked \}\)/);
+  assert.match(live, /validateEditDraft\(form, \{ placeLocked \}\)/);
 });
 
 test('SCR-021 수정 ⑬ 편집 폼은 등록 정보 일곱 칸만 다루고, 승인 이력이 있으면 공연장을 잠근다', () => {
@@ -81,7 +86,7 @@ test('SCR-021 수정 ⑬ 편집 폼은 등록 정보 일곱 칸만 다루고, �
   for (const label of ['공연명', '장르', '관람 연령', '러닝타임', '공연장', '아티스트', '다른 이름']) {
     assert.ok(labels.some((l) => l.startsWith(label)), `${label} 칸이 없다: ${labels}`);
   }
-  assert.match(live, /placeLocked=\{detail\.hasApprovalHistory\}/);
+  assert.match(live, /placeLocked=\{placeLocked\}/);
   assert.match(html(true), /공연장을 바꿀 수 없습니다/);
   assert.doesNotMatch(html(false), /공연장을 바꿀 수 없습니다/);
   // 이미지와 회차 시각은 이 화면의 다른 부품이 저장한다(ADR-0507 결정 4, WI-18·WI-19). 이 폼은 좌석맵·판매 정책만 다른 화면으로 넘긴다

@@ -2,7 +2,8 @@
 // 실제 값 → 화면 줄, 목업/미리보기 갈래, 오류 갈래를 순수 함수로 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changedFields, draftOf, editModeOf, headerOf, ifMatchOf, pendingFieldsText, problemOf, reviewOf, roundRowsOf, saveProblemOf, validateEditDraft } from './edit-live.ts';
+import { changedFields, draftOf, ifMatchOf, saveProblemOf, validateEditDraft } from './edit-draft.ts';
+import { editModeOf, headerOf, pendingFieldsText, problemOf, reviewOf, roundRowsOf } from './edit-live.ts';
 
 const event = (over = {}) => ({
   eventId: '0190f3a1-7c2e-7a00-8000-0000000000e1',

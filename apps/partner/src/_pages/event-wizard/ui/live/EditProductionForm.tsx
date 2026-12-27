@@ -4,7 +4,8 @@
 // 승인 이력이 있는 공연의 공연장은 읽기 전용이다(같은 공연장·배치본, ADR-0093).
 import { useState, type KeyboardEvent } from 'react';
 import type { PartnerProductionOverview } from '@/shared/api/partner-live';
-import { EDIT_LIMITS, editFieldId, GENRE_OPTIONS, placeText, type EditDraft, type EditField, type EditFieldError } from '../../model/edit-live';
+import { EDIT_LIMITS, editFieldId, GENRE_OPTIONS, type EditDraft, type EditField, type EditFieldError } from '../../model/edit-draft';
+import { placeText } from '../../model/edit-live';
 import { ArtistField } from './ArtistField';
 import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, SHORT_FIELDS, TextField } from './fields';
 import { PlaceField } from './PlaceField';

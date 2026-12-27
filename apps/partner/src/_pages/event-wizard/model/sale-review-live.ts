@@ -25,6 +25,9 @@ export interface SaleReviewIssue {
   message: string;
 }
 
+/** 칸 요소의 id. 오류 요약의 링크와 초점이 이 id로 칸을 찾는다 */
+export const saleReviewFieldId = (field: string): string => `f-${field.replaceAll('.', '-')}`;
+
 /** 현황 응답에서 화면이 쓰는 값만(openapi PartnerSaleReviewStatus) */
 export interface SaleReviewStatusLike {
   title: string;
@@ -170,27 +173,27 @@ export function toSaleReviewBody(form: SaleReviewForm) {
   };
 }
 
+/** 상태의 이름과 빛깔. 승인 이력이 있으면 재승인 대기·변경 반려로 가른다 */
+function badgeOf(saleReview: SaleReviewStatus, hasApprovalHistory: boolean): Pick<SaleReviewView, 'label' | 'tone'> {
+  switch (saleReview) {
+    case 'DRAFT':
+      return { label: '초안', tone: 'default' };
+    case 'SUBMITTED':
+      return hasApprovalHistory ? { label: '재승인 대기', tone: 'warning' } : { label: '승인 대기', tone: 'primary' };
+    case 'APPROVED':
+      return { label: '승인', tone: 'success' };
+    case 'REJECTED':
+      return { label: hasApprovalHistory ? '변경 반려' : '반려', tone: 'danger' };
+    default:
+      return { label: '판매 중지', tone: 'danger' };
+  }
+}
+
 export function saleReviewView(status: Pick<SaleReviewStatusLike, 'saleReview' | 'hasApprovalHistory' | 'rejectionReason'>): SaleReviewView {
   const { saleReview, hasApprovalHistory } = status;
-  const label =
-    saleReview === 'DRAFT'
-      ? '초안'
-      : saleReview === 'SUBMITTED'
-        ? hasApprovalHistory
-          ? '재승인 대기'
-          : '승인 대기'
-        : saleReview === 'APPROVED'
-          ? '승인'
-          : saleReview === 'REJECTED'
-            ? hasApprovalHistory
-              ? '변경 반려'
-              : '반려'
-            : '판매 중지';
-  const tone = saleReview === 'APPROVED' ? 'success' : saleReview === 'REJECTED' || saleReview === 'SUSPENDED' ? 'danger' : saleReview === 'SUBMITTED' && hasApprovalHistory ? 'warning' : saleReview === 'SUBMITTED' ? 'primary' : 'default';
   const editable = saleReview === 'DRAFT' || saleReview === 'REJECTED';
   return {
-    label,
-    tone,
+    ...badgeOf(saleReview, hasApprovalHistory),
     editable,
     canRequest: editable,
     canCancel: hasApprovalHistory && (saleReview === 'SUBMITTED' || saleReview === 'REJECTED'),
