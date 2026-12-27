@@ -5181,6 +5181,11 @@ export type createPartnerEventAttendeeExportResponse410 = {
   status: 410
 }
 
+export type createPartnerEventAttendeeExportResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createPartnerEventAttendeeExportResponse503 = {
   data: ServiceUnavailableResponse
   status: 503
@@ -5189,7 +5194,7 @@ export type createPartnerEventAttendeeExportResponse503 = {
 export type createPartnerEventAttendeeExportResponseSuccess = (createPartnerEventAttendeeExportResponse200) & {
   headers: Headers;
 };
-export type createPartnerEventAttendeeExportResponseError = (createPartnerEventAttendeeExportResponse403 | createPartnerEventAttendeeExportResponse410 | createPartnerEventAttendeeExportResponse503) & {
+export type createPartnerEventAttendeeExportResponseError = (createPartnerEventAttendeeExportResponse403 | createPartnerEventAttendeeExportResponse410 | createPartnerEventAttendeeExportResponse422 | createPartnerEventAttendeeExportResponse503) & {
   headers: Headers;
 };
 
@@ -6054,10 +6059,15 @@ export type createPartnerMerchDeliveryExportResponse403 = {
   status: 403
 }
 
+export type createPartnerMerchDeliveryExportResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createPartnerMerchDeliveryExportResponseSuccess = (createPartnerMerchDeliveryExportResponse200) & {
   headers: Headers;
 };
-export type createPartnerMerchDeliveryExportResponseError = (createPartnerMerchDeliveryExportResponse401 | createPartnerMerchDeliveryExportResponse403) & {
+export type createPartnerMerchDeliveryExportResponseError = (createPartnerMerchDeliveryExportResponse401 | createPartnerMerchDeliveryExportResponse403 | createPartnerMerchDeliveryExportResponse422) & {
   headers: Headers;
 };
 

@@ -15,6 +15,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AttendeeExports } from '../application/attendee-exports.js';
 import { tenantOf } from '../../catalog/index.js';
+import { sendExportFile } from '../../shop/index.js';
 import { clientIpOf } from './client-ip.js';
 
 /** 파일 스트림 응답(본문은 처리기가 직접 보낸다). */
@@ -64,9 +65,7 @@ export class PartnerAttendeeExportController {
       body,
     );
     void reply.header('cache-control', 'no-store');
-    void reply.header('content-type', file.contentType);
-    void reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
-    void reply.send(Buffer.from(file.body));
+    sendExportFile(reply, file);
   }
 
   @Get('events/:eventId/attendee-exports')

@@ -455,6 +455,23 @@ describe('SCR-023 파트너 굿즈 주문', () => {
     expect(Buffer.from(pdf.rawPayload).subarray(0, 4).toString('latin1')).toBe('%PDF');
   });
 
+  test('⑥ 배송 명단은 1,000건씩 끝까지 읽어 빠짐없이 싣고, 접속기록의 건수와 같다', async () => {
+    const t = tenant();
+    const items = seed({ promoterId: t.id, fulfillment: 'DELIVERY' }, Array.from({ length: 2_001 }, () => ({}))).items;
+    const res = await svc.http.inject({
+      method: 'POST',
+      url: '/v1/partner/merch-delivery-exports',
+      headers: headers(t.h, { 'x-reauth-token': 'reauth-ok' }),
+      payload: JSON.stringify({ reason: '배송 준비', format: 'CSV' }),
+    });
+    expect(res.statusCode, res.payload.slice(0, 300)).toBe(200);
+    expect(Number(res.headers['content-length'])).toBe(res.rawPayload.length);
+    const lines = res.payload.trimEnd().split('\r\n').slice(1);
+    expect(lines).toHaveLength(2_001);
+    expect(new Set(lines.map((l) => l.split(',').at(-1)))).toEqual(new Set(items.map((i) => `"${i.itemId}"`)));
+    expect(partnerStore.accesses.filter((e) => e.promoterId === t.id)).toEqual([expect.objectContaining({ targetCount: 2_001 })]);
+  });
+
   const deliveryOf = (h: Record<string, string>, orderId: string) => svc.http.inject({ method: 'GET', url: `/v1/partner/merch-orders/${orderId}/delivery`, headers: h });
   const accessesOf = (t: ReturnType<typeof tenant>) => partnerStore.accesses.filter((e) => e.promoterId === t.id);
 

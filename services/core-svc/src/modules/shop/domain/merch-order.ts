@@ -290,6 +290,7 @@ export const preconditionRequired = () => new ShopProblem('precondition-required
 export const preconditionFailed = () => new ShopProblem('precondition-failed', 412, '다른 사람이 먼저 고쳤습니다');
 /** 교환권 값을 확인할 열쇠가 조립되지 않았다(503). 운영에서 PEAKET_MERCH_VOUCHER_KEY가 없을 때다 */
 export const voucherUnavailable = () => new ShopProblem('voucher-unavailable', 503, '교환권을 확인할 수 없습니다', 1);
+export const deliveryExportTooLarge = () => new ShopProblem('invalid-query', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
 /** 송장 묶음 파일 자체를 읽지 못했다(422). 까닭은 detail에 적는다 */
 export const shipmentImportInvalid = (detail: string) => new ShopProblem('merch-shipment-import-invalid', 422, '송장 파일을 읽지 못했습니다', undefined, detail);
 

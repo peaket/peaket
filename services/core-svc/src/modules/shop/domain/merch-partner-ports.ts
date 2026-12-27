@@ -9,8 +9,6 @@ export interface MerchPartnerStore {
   itemPage(q: PartnerItemFilter): Promise<PartnerItemPage>;
   /** 기간·상품·수령 방식별 집계. 개인정보 없음 */
   stats(q: PartnerStatsQuery): Promise<PartnerStats>;
-  /** 배송 명단 내려받기의 원천(필터에 맞는 전부, 페이지 없음) */
-  listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]>;
   /**
    * 주문 하나의 배송지. 다른 파트너의 주문은 없는 주문과 같다. 볼 수 있을 때만 접속기록(Outbox)을 같은 트랜잭션에 쓰고,
    * 쓰지 못하면 던진다. 답을 받았으면 기록이 이미 커밋된 것이다.

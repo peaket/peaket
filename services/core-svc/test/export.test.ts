@@ -337,12 +337,14 @@ describe('J-T18 상품 정산 기준일', () => {
   });
 
   test('J-T26 CSV는 수식으로 읽힐 첫 글자를 막는다', async () => {
-    const { csvFile } = await import('../src/modules/export/index.js');
-    const body = new TextDecoder().decode(csvFile([{ orderId: randomUUID(), eventId: EVENT, buyerName: '=cmd|calc', buyerPhone: '+821012345678', seatLabel: '@A1', quantity: 1 }], 't').body);
-    expect(body).toContain(`"'=cmd|calc"`);
+    const { attendeeFileWriter } = await import('../src/modules/export/index.js');
+    const writer = attendeeFileWriter('CSV', 't');
+    await writer.add([{ orderId: randomUUID(), eventId: EVENT, buyerName: '=cmd|calc', buyerPhone: '+821012345678', seatLabel: '@A1', quantity: 1 }]);
     // 널 문자 뒤의 수식도 표 계산 프로그램이 실행하지 못하게 한다
-    const hidden = new TextDecoder().decode(csvFile([{ orderId: randomUUID(), eventId: EVENT, buyerName: '\0=cmd|calc', buyerPhone: '+821012345678', seatLabel: 'A', quantity: 1 }], 't').body);
-    expect(hidden).toContain(`"'\0=cmd|calc"`);
+    await writer.add([{ orderId: randomUUID(), eventId: EVENT, buyerName: '\0=cmd|calc', buyerPhone: '+821012345678', seatLabel: 'A', quantity: 1 }]);
+    const body = Buffer.concat((await writer.finish()).chunks).toString('utf8');
+    expect(body).toContain(`"'=cmd|calc"`);
+    expect(body).toContain(`"'\0=cmd|calc"`);
     expect(body).toContain(`"'+821012345678"`);
     expect(body).toContain(`"'@A1"`);
   });

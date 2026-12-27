@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { AttendeeExports } from '../src/modules/export/application/attendee-exports.js';
 import { MemoryActorNames, MemoryAttendeeExportStore, MemoryPartnerEventLookup } from '../src/modules/export/index.js';
 import type { AttendeeSource, AttendeeSourcePage, BookersReauth } from '../src/modules/export/domain/ports.js';
-import type { AttendeeRecord } from '../src/modules/shop/index.js';
+import type { AttendeeRecord, ExportFile } from '../src/modules/shop/index.js';
 
 const TENANT = randomUUID();
 const EVENT = randomUUID();
@@ -75,7 +75,7 @@ const app = (s: AttendeeSource, store = new MemoryAttendeeExportStore()): Attend
 };
 
 const actor = { accountId: ACCOUNT, sessionId: 's-1', role: 'partner_admin', clientIp: '198.51.100.20' };
-const csvText = (body: Uint8Array): string => new TextDecoder().decode(body);
+const csvText = (file: ExportFile): string => Buffer.concat(file.chunks).toString('utf8');
 
 describe('A2-17 내보내기 페이지 상한', () => {
   test('2,500행도 1,000행 이하 페이지로만 읽고 건수를 잃지 않는다', async () => {
@@ -92,7 +92,7 @@ describe('A2-17 내보내기 페이지 상한', () => {
     const out = await app(s).create(TENANT, EVENT, actor, 'token', { reason: '경계', format: 'CSV' });
     expect(s.limits).toEqual([1_000]);
     expect(out.record.count).toBe(1_000);
-    expect(csvText(out.file.body).match(/order-/g)).toHaveLength(1_000);
+    expect(csvText(out.file).match(/order-/g)).toHaveLength(1_000);
 
     // 경계 반대쪽: 1,000건에 다음 커서가 있으면 그 커서로 한 번 더 부르고, 0건과 null에서 멈춘다
     const more = scriptedSource([
@@ -118,11 +118,24 @@ describe('A2-17 내보내기 페이지 상한', () => {
     expect(out.record.count).toBe(2_000);
     expect(s.calls.map((c) => c.cursor)).toEqual([undefined, 'c1', 'c2']);
     expect(s.calls.map((c) => c.limit)).toEqual([1_000, 1_000, 1_000]);
-    const text = csvText(out.file.body);
+    const text = csvText(out.file);
     expect(text).toContain('order-0000998');
     expect(text).toContain('order-0000999');
     expect(text).toContain('order-0001999');
     expect(text.match(/order-/g)).toHaveLength(2_000);
+  });
+
+  test('J-T26 ② 내려받기는 50만 행까지고, 넘으면 422이며 이력도 접속기록도 남지 않는다', async () => {
+    const full = makeRowsFrom(0, 1_000);
+    const pages = Array.from({ length: 500 }, (_, i): AttendeeSourcePage => ({ items: full, nextCursor: i === 499 ? null : `c${i}` }));
+    const atLimit = await app(scriptedSource(pages)).create(TENANT, EVENT, actor, 'token', { reason: '상한', format: 'CSV' });
+    expect(atLimit.record.count).toBe(500_000);
+
+    const store = new MemoryAttendeeExportStore();
+    const over = [...pages.slice(0, 499), { items: full, nextCursor: 'last' }, { items: makeRowsFrom(0, 1), nextCursor: null }];
+    await expect(app(scriptedSource(over), store).create(TENANT, EVENT, actor, 'token', { reason: '상한 넘음', format: 'CSV' })).rejects.toMatchObject({ status: 422, slug: 'invalid-query' });
+    expect(store.rows).toHaveLength(0);
+    expect(store.events).toHaveLength(0);
   });
 
   test('A2-17 J-T26 ④ 0건 페이지와 다음 커서가 와도 멈추지 않는다', async () => {

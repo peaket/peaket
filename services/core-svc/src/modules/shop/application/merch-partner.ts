@@ -3,7 +3,7 @@
 // 금액은 세지 않고 주문 행의 수량·상태만 센다(화면 계약 PartnerMerchOrderStatsPage에 금액 칸이 없다).
 import { type Clock, type IdempotencyRequest, uuidv7 } from '@peaket/platform';
 import type { MerchItemStatus } from '../domain/merch.js';
-import { deliveryRetentionEnded, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
+import { deliveryExportTooLarge, deliveryRetentionEnded, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
 import { deliveryExportedEvent, deliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import {
   deliveryRetentionOf,
@@ -21,7 +21,8 @@ import {
   type PartnerStats,
   type ShipmentImportResult,
 } from '../domain/merch-partner.js';
-import { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from '../domain/merch-partner-export.js';
+import { EXPORT_PAGE_ROWS, type ExportFile, MAX_EXPORT_ROWS } from '../domain/export-file.js';
+import { type DeliveryExportFormat, deliveryExportWriter } from '../domain/merch-partner-export.js';
 import type { MerchPartnerExportReauth, MerchPartnerStore } from '../domain/merch-partner-ports.js';
 import { ReauthUnavailable } from '../domain/merch-ports.js';
 import type { ShopLogger } from './shop-signals.js';
@@ -174,9 +175,9 @@ export class MerchPartner {
   /**
    * 배송 명단 내려받기(파트너 관리자, 재인증). 배송 완료 뒤 3개월이 지난 건은 빼고, 사유·건수·거른 조건을 접속기록에
    * 남긴다. 기록하지 못하면 파일을 주지 않는다.
-   * @throws ShopProblem 403 reauth-required · 503 reauth-unavailable
+   * @throws ShopProblem 403 reauth-required · 422 invalid-query(행 상한) · 503 reauth-unavailable
    */
-  async deliveryExport(promoterId: string, actor: MerchPartnerActor, token: string | undefined, body: DeliveryExportInput): Promise<DeliveryExportFile> {
+  async deliveryExport(promoterId: string, actor: MerchPartnerActor, token: string | undefined, body: DeliveryExportInput): Promise<ExportFile> {
     if (this.d.reauth === undefined) throw reauthRequired();
     let ok: boolean;
     try {
@@ -190,34 +191,44 @@ export class MerchPartner {
     const range = itemRangeOf({ ...(body.from === undefined ? {} : { from: body.from }), ...(body.to === undefined ? {} : { to: body.to }) });
     const statuses = (body.status === undefined || body.status.length === 0 ? ['READY'] : body.status) as MerchItemStatus[];
     const productId = body.productId?.toLowerCase();
-    const rows = await this.d.store.listForExport({
-      promoterId,
-      fulfillment: 'DELIVERY',
-      status: statuses,
-      ...(productId === undefined ? {} : { productId }),
-      ...range,
-      limit: Number.MAX_SAFE_INTEGER,
-    });
-    const exportRows: DeliveryExportRow[] = rows
-      .filter((r) => deliveryRetentionOf([r.item], nowMs).kind === 'open')
-      .map((r) => ({
-        orderNumber: r.orderNumber,
-        productName: r.item.productName,
-        recipientName: r.recipientName ?? '',
-        recipientPhone: r.recipientPhone ?? '',
-        address: r.deliveryAddress ?? '',
-        itemId: r.item.itemId,
-      }));
-    const file = deliveryExportFile(body.format, exportRows, nowMs);
+    const file = deliveryExportWriter(body.format, nowMs);
+    let count = 0;
+    let cursor: string | undefined;
+    do {
+      const page = await this.d.store.itemPage({
+        promoterId,
+        fulfillment: 'DELIVERY',
+        status: statuses,
+        ...(productId === undefined ? {} : { productId }),
+        ...range,
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: EXPORT_PAGE_ROWS,
+      });
+      const open = page.items.filter((r) => deliveryRetentionOf([r.item], nowMs).kind === 'open');
+      count += open.length;
+      if (count > MAX_EXPORT_ROWS) throw deliveryExportTooLarge();
+      await file.add(
+        open.map((r) => ({
+          orderNumber: r.orderNumber,
+          productName: r.item.productName,
+          recipientName: r.recipientName ?? '',
+          recipientPhone: r.recipientPhone ?? '',
+          address: r.deliveryAddress ?? '',
+          itemId: r.item.itemId,
+        })),
+      );
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    const done = await file.finish();
     await this.d.store.recordExport(
       deliveryExportedEvent(
         { eventKey: uuidv7(this.d.clock), promoterId, accessor: actor, nowMs },
-        { reason: body.reason, format: body.format, count: exportRows.length, statuses, productId, from: body.from, to: body.to },
+        { reason: body.reason, format: body.format, count, statuses, productId, from: body.from, to: body.to },
       ),
     );
     // 사유와 접속지는 접속기록에만 둔다
-    this.#log.info({ kind: 'partner-merch-delivery-export', promoterId, count: exportRows.length, format: body.format }, '파트너가 굿즈 배송 명단을 내려받았다');
-    return file;
+    this.#log.info({ kind: 'partner-merch-delivery-export', promoterId, count, format: body.format }, '파트너가 굿즈 배송 명단을 내려받았다');
+    return done;
   }
 }
 
