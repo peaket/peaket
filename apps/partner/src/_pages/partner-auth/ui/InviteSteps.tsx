@@ -1,5 +1,5 @@
 'use client';
-// SCR-020 ④ 초대 수락의 네 단계 화면(d5 §6.1 ④, 보드 SCR-020). 서버 호출과 차례는 InviteLive가 맡고, 여기는 입력과 모양만 둔다.
+// SCR-020 ④ 초대 수락의 네 단계 화면(d5 §6.1 ④, 보드 SCR-020). 서버 호출과 차례는 model/use-invite-acceptance.ts가 맡고, 여기는 입력과 모양만 둔다.
 // 단계가 넘어가면 부품이 사라지므로 비밀번호·코드 입력값도 함께 사라진다.
 import { OTPInput } from '@peaket/ds/OTPField';
 import { useState, type FormEvent, type ReactNode, type Ref } from 'react';
@@ -44,9 +44,11 @@ function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }
   );
 }
 
+const COPY_RESULT_TEXT = { copied: '복사했습니다', failed: '복사하지 못했습니다. 글자를 직접 골라 복사해 주세요' } as const;
+
 /** 값을 클립보드에만 복사한다. 권한이 없거나 막히면 직접 고르게 안내한다 */
 function CopyButton({ text, label, describedBy }: { text: string; label: string; describedBy?: string }) {
-  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
+  const [result, setResult] = useState<keyof typeof COPY_RESULT_TEXT | null>(null);
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -63,7 +65,7 @@ function CopyButton({ text, label, describedBy }: { text: string; label: string;
       </button>
       {/* 화면 낭독기가 바뀐 글을 읽도록 빈 채로 먼저 둔다 */}
       <span className="hint" role="status" style={result ? { marginTop: 6 } : undefined}>
-        {result === 'copied' ? '복사했습니다' : result === 'failed' ? '복사하지 못했습니다. 글자를 직접 골라 복사해 주세요' : null}
+        {result ? COPY_RESULT_TEXT[result] : null}
       </span>
     </div>
   );

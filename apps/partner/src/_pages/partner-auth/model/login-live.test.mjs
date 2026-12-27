@@ -198,13 +198,17 @@ test('배선: LoginPage는 ?state=가 없을 때 LoginLive를, 있을 때 기존
 });
 
 test('배선: LoginLive는 실제 생성 클라이언트를 쓰고, 연타를 막고, 성공하면 /events로 이동하며 목업 값을 두지 않는다', () => {
-  const live = readFileSync(new URL('../ui/LoginLive.tsx', import.meta.url), 'utf8');
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const steps = ['../ui/LoginPasswordStep.tsx', '../ui/LoginCodeStep.tsx'].map(read);
+  const live = [read('../ui/LoginLive.tsx'), ...steps, ...['../ui/LoginLocked.tsx', '../ui/LoginStepFrame.tsx', '../api/login.ts'].map(read)].join('\n');
   assert.match(live, /^'use client';/);
   assert.match(live, /createPartnerLoginSession/);
   assert.match(live, /router\.replace\(loginDestination\(next\)\)/);
-  assert.match(live, /inFlight\.current\) return/);
-  assert.match(live, /disabled=\{busy\}/);
-  assert.match(live, /aria-busy=\{busy \|\| undefined\}/);
+  for (const step of steps) {
+    assert.match(step, /inFlight\.current\) return/);
+    assert.match(step, /disabled=\{busy\}/);
+    assert.match(step, /aria-busy=\{busy \|\| undefined\}/);
+  }
   assert.equal(/ops@stella\.example|0000000000000000/.test(live), false, '목업 이메일·비밀번호를 남기면 안 된다');
   // F-07-13 T2: d5 §6.1의 '복구 코드로 로그인'을 실제 2단계에 잇는다(코드는 서버 본문 code 하나)
   assert.match(live, /codeMode/);
