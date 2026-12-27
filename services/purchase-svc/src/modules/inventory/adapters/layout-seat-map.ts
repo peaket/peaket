@@ -7,7 +7,7 @@ import { type AutoCandidateList, type AutoCondition, autoCandidatesOf, autoFinge
 import type { EventSeatConfig, SeatMap, SeatMapAuto, SeatMapForSold, SeatMapIndex, SeatMapReload, SeatMapSections, SeatMapTiers, SeatMapVersion, SeatMapVersions } from '../domain/ports.js';
 import type { EventSaleConfigOverlay } from '../domain/sale-config.js';
 import type { SaleLayout } from '../domain/sale-state.js';
-import { type ParsedSeatMap, parseEventSeatMapFile, sameSeatsOnSale, SeatMapFileError, type SectionRange } from '../domain/seat-layout.js';
+import { type ParsedSeatMap, parseEventSeatMapFileInTurns, sameSeatsOnSale, SeatMapFileError, type SectionRange } from '../domain/seat-layout.js';
 
 /** 판 문서의 출처: core-svc의 승인된 판(CoreSeatMapSource)이나 폴더의 {eventId}.json(FileSeatMapSource) */
 export interface SeatMapSource {
@@ -306,8 +306,9 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
         this.#entries.set(eventId, { ...old, stamp });
         return 'ok';
       }
-      const parsed = parseEventSeatMapFile(eventId, raw);
-      if (this.#refused(eventId, old.parsed, parsed)) return 'failed';
+      const parsed = await parseEventSeatMapFileInTurns(eventId, raw);
+      // 나눠 해석하는 사이 다른 다시 읽기가 판을 바꿨을 수 있어 지금 판과 견준다
+      if (this.#refused(eventId, (this.#entries.get(eventId) ?? old).parsed, parsed)) return 'failed';
       this.#entries.set(eventId, { parsed, stamp, signature: signature ?? '' });
       return 'ok';
     } catch (err) {
@@ -368,7 +369,7 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
         this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null }, '좌석맵 판이 없다');
         return remember(false);
       }
-      const entry: Entry = { parsed: parseEventSeatMapFile(eventId, raw), stamp, signature: signatureOf(raw) ?? '' };
+      const entry: Entry = { parsed: await parseEventSeatMapFileInTurns(eventId, raw), stamp, signature: signatureOf(raw) ?? '' };
       this.#entries.set(eventId, entry);
       this.#failed.delete(eventId);
       return entry;

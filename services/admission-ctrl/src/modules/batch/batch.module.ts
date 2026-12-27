@@ -22,7 +22,7 @@ export interface BatchModuleOptions {
   /** 머클 루트 계산기(없으면 주 스레드가 센다)와 공시 시간 기록(ADR-0459 결정 3·5) */
   roots?: RootCalculator;
   rootSignals?: RootSignals;
-  /** 셔플 순번 계산(없으면 주 스레드가 한다, ADR-0624) */
+  /** 참가자 정렬과 셔플 순번(없으면 주 스레드가 한다, ADR-0624·0626) */
   orders?: OrderMaker;
 }
 

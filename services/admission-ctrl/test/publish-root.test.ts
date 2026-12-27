@@ -480,6 +480,7 @@ test('Q-T6 결과 파일만 다시 쓰다 실패한 것도 공시 뒤의 실패�
 
 test('Q-T6 순번을 정하는 동안 리더를 잃으면 비콘도 결과도 쓰지 않는다', async () => {
   const orders: OrderMaker = {
+    ...inlineOrder,
     order: async (count, key) => {
       w.publish.forget();
       return inlineOrder.order(count, key);

@@ -120,7 +120,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         beacon: shuffleRuntime!.beacon(shuffleRecords),
         files: resultFiles,
         roots: new ThreadRootCalculator(),
-        orders: new ThreadOrderMaker({ onFallback: (f) => service.logger.warn({ event: 'shuffle_order_fallback', ...f }, '셔플 순번을 정했다(워커 스레드가 실패해 주 스레드가 정했다)') }),
+        orders: new ThreadOrderMaker({ onFallback: (f) => service.logger.warn({ event: 'shuffle_order_fallback', ...f }, '참가자 정렬이나 셔플 순번을 주 스레드가 했다(워커 스레드가 실패했다)') }),
         rootSignals: {
           disclosed: (d: RootDisclosure) => {
             metrics.rootDisclosed(d.sinceFixMs);

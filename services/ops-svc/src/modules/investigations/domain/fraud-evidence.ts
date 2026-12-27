@@ -23,6 +23,8 @@ export const EVIDENCE_CAPTURE_MAX_BYTES = 10 * 1024 * 1024;
 export const EVIDENCE_CAPTURE_MAX_SIDE = 20_000;
 export const EVIDENCE_CAPTURE_MAX_PIXELS = 40_000_000;
 export const EVIDENCE_MASK_MAX_REGIONS = 20;
+/** 이만큼 칠할 때마다 이벤트 루프에 차례를 넘긴다 [가정]. 가장 큰 캡처(160MB)를 상자 20개가 덮어도 다른 요청이 멈추지 않는다(ADR-0626) */
+const PAINT_BYTES_PER_TURN = 16 * 1024 * 1024;
 export const EXPORT_DAILY_LIMIT = 20;
 export const EXPORT_VOLUME_CHECK = 5;
 export const BULK_EXPORT_ROWS = 10_000;
@@ -501,35 +503,34 @@ export async function maskCapture(o: {
   if (size && (size.width > EVIDENCE_CAPTURE_MAX_SIDE || size.height > EVIDENCE_CAPTURE_MAX_SIDE || size.width * size.height > EVIDENCE_CAPTURE_MAX_PIXELS)) {
     throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처의 화소가 너무 많습니다');
   }
-  let data: Buffer;
+  let out: Buffer;
   let info: { width: number; height: number; channels: number };
   try {
-    const out = await sharp(Buffer.from(o.bytes), { failOn: 'none', limitInputPixels: EVIDENCE_CAPTURE_MAX_PIXELS })
+    const decoded = await sharp(Buffer.from(o.bytes), { failOn: 'none', limitInputPixels: EVIDENCE_CAPTURE_MAX_PIXELS })
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
-    data = out.data;
-    info = out.info;
+    out = decoded.data;
+    info = decoded.info;
   } catch {
     throw problem('external-post-capture-pixel-too-large', 422, '화면 캡처를 읽을 수 없거나 화소가 너무 많습니다');
   }
-  const width = info.width;
-  const height = info.height;
-  const channels = info.channels;
-  const out = Buffer.from(data);
+  const { width, height, channels } = info;
+  const blackRow = Buffer.alloc(width * channels);
+  for (let alpha = 3; alpha < blackRow.length; alpha += channels) blackRow[alpha] = 255;
+  let painted = 0;
   for (const r of o.regions) {
     const left = Math.max(0, Math.floor(r.x * width));
     const top = Math.max(0, Math.floor(r.y * height));
     const right = Math.min(width, Math.ceil((r.x + r.w) * width));
     const bottom = Math.min(height, Math.ceil((r.y + r.h) * height));
+    const row = blackRow.subarray(0, Math.max(0, right - left) * channels);
     for (let y = top; y < bottom; y += 1) {
-      for (let x = left; x < right; x += 1) {
-        const i = (y * width + x) * channels;
-        out[i] = 0;
-        out[i + 1] = 0;
-        out[i + 2] = 0;
-        if (channels > 3) out[i + 3] = 255;
-      }
+      out.set(row, (y * width + left) * channels);
+      painted += row.length;
+      if (painted < PAINT_BYTES_PER_TURN) continue;
+      painted = 0;
+      await new Promise((resolve) => setImmediate(resolve));
     }
   }
   return sharp(out, { raw: { width, height, channels: channels as 4 } }).png({ compressionLevel: 9 }).toBuffer();

@@ -1,5 +1,5 @@
 // 묶음 게시 컨텍스트의 포트: 대기열 Redis의 묶음 기록, 시드·비콘, 결과 파일(docs/features/queue-admission.md §3 '묶음의 첫 구현'). 구간은 동시 도착 묶음(1)과 로비(lobby)다(HOT-040, ADR-0231).
-import { merkleRoot, type ShuffleGroup, shuffleOrder } from '@peaket/shuffle';
+import { merkleRoot, type ShuffleGroup, shuffleOrder, sortPacked } from '@peaket/shuffle';
 
 export type { ShuffleGroup };
 
@@ -101,12 +101,15 @@ export const inlineRoots: RootCalculator = {
 };
 
 export const ORDER_MAKER = Symbol('admission.OrderMaker');
-/** 결합 키로 섞은 순번(순위 → 정렬한 목록의 자리). 어떤 길로 정해도 값은 같다(ADR-0624) */
+/** 셔플 앞뒤의 차례 계산. 어떤 길로 해도 값은 같다(ADR-0624·0626) */
 export interface OrderMaker {
+  /** 32바이트씩 이어 붙인 참가자 해시를 오름차순으로 세우고 겹침을 뺀다(셔플 전 배열) */
+  sort(packed: Uint8Array): Promise<Uint8Array>;
+  /** 결합 키로 섞은 순번(순위 → 정렬한 목록의 자리) */
   order(count: number, key: Uint8Array): Promise<Uint32Array>;
 }
-/** 주 스레드에서 정한다 */
-export const inlineOrder: OrderMaker = { order: async (count, key) => shuffleOrder(count, key) };
+/** 주 스레드에서 한다 */
+export const inlineOrder: OrderMaker = { sort: async (packed) => sortPacked(packed), order: async (count, key) => shuffleOrder(count, key) };
 
 export const ROOT_SIGNALS = Symbol('admission.RootSignals');
 /** 루트를 공시한 때의 시간 기록(ADR-0459 결정 5). sinceFixMs·leadMs는 저장소 시각, 단계별 시간은 단조 시계로 잰다 */

@@ -202,7 +202,14 @@ export class RedisBatchStore implements BatchStore {
       cursor = page.next;
     } while (cursor !== '0');
     // 크기는 마지막 쪽의 값이다: 읽는 사이 노드가 바뀌었으면 다 읽은 때의 노드와 견주어야 한다
-    return { packed: new Uint8Array(Buffer.concat(pages)), size: page.size };
+    // 정렬하는 워커 스레드가 복사하지 않고 읽게 나눠 쓰는 메모리에 둔다(ADR-0626)
+    const packed = new Uint8Array(new SharedArrayBuffer(pages.reduce((n, p) => n + p.byteLength, 0)));
+    let at = 0;
+    for (const p of pages) {
+      packed.set(p, at);
+      at += p.byteLength;
+    }
+    return { packed, size: page.size };
   }
 
   async published(eventId: string, batchNo: ShuffleGroup): Promise<PublishedBatch | null> {

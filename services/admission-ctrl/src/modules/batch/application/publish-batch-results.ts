@@ -5,7 +5,7 @@
 // 리더(Lease, BUILD_ORDER PRF-090)가 구간이 닫히고 비콘 라운드가 나온 뒤, 그리고 다시 쓰기 표시를 보면 부른다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
-import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot, sortPacked } from '@peaket/shuffle';
+import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot } from '@peaket/shuffle';
 import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, type EarlyRoot, fixAtOf, HASH_BYTES, inlineOrder, inlineRoots, ORDER_MAKER, type OrderMaker, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootDisclosure, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
 import { PlacedMembers } from '../domain/placed-members.js';
 
@@ -262,7 +262,7 @@ export class PublishBatchResults {
     const from = this.clock.monotonicMs();
     const { packed, size } = await this.store.memberBytes(eventId, n);
     const readAt = this.clock.monotonicMs();
-    const sorted = sortPacked(packed);
+    const sorted = await this.orders.sort(packed);
     const sortedAt = this.clock.monotonicMs();
     const count = sorted.byteLength / HASH_BYTES;
     if (count !== size) throw new Error(`묶음 참가자를 덜 읽었다: 읽은 사람 ${count}명, 집합 크기 ${size}명`);

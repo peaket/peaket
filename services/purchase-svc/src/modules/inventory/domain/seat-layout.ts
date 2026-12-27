@@ -192,6 +192,32 @@ function scoreSeats(focusValue: unknown, seats: readonly { ref: SeatRef; point: 
  * @throws SeatMapFileError 위 규칙을 어김
  */
 export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeatMap {
+  const steps = parseSteps(eventId, raw);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * parseEventSeatMapFile과 같은 해석을 좌석 SEATS_PER_TURN개마다 이벤트 루프에 차례를 넘기며 한다(ADR-0626).
+ * 워커 스레드에 맡기지 않는다: 결과(좌석 객체 5만 개)를 넘겨받는 복사가 해석보다 오래 막는다
+ * @throws SeatMapFileError parseEventSeatMapFile과 같다
+ */
+export async function parseEventSeatMapFileInTurns(eventId: string, raw: unknown): Promise<ParsedSeatMap> {
+  const steps = parseSteps(eventId, raw);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** 한 차례에 해석하는 좌석 수 [가정] */
+const SEATS_PER_TURN = 5_000;
+
+/** 쉬어도 되는 자리마다 yield한다 */
+function* parseSteps(eventId: string, raw: unknown): Generator<void, ParsedSeatMap> {
   if (!isObject(raw)) throw new SeatMapFileError('NOT_OBJECT');
   const limit = raw.perAccountLimit;
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 4) throw new SeatMapFileError('BAD_LIMIT');
@@ -223,11 +249,11 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
   /** 좌석 ID 겹침은 판매 제외석까지 센다(판매 제외석은 byId에 넣지 않는다) */
   const seenIds = new Set<string>();
   const placed: { ref: SeatRef; point: OrderPoint | undefined }[] = [];
-  rawSections.forEach((sec: unknown, sectionIndex: number) => {
+  for (const [sectionIndex, sec] of (rawSections as unknown[]).entries()) {
     if (!isObject(sec)) throw new SeatMapFileError('NOT_OBJECT');
     if (!isId(sec.sectionId)) throw new SeatMapFileError('BAD_SECTION_ID');
     const range = sec.seatIndexRange;
-    if (range === undefined) return;
+    if (range === undefined) continue;
     if (!isObject(range) || !isNonNegInt(range.from) || !isNonNegInt(range.to) || range.from > range.to) throw new SeatMapFileError('BAD_SECTION_RANGE');
     const { from, to } = range;
     if (to + 1 > MAX_SEAT_COUNT) throw new SeatMapFileError('BAD_SECTION_RANGE');
@@ -254,10 +280,11 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
       refs.push(ref);
       placed.push({ ref, point: pointOf(seat) });
       places.push({ seatOffset: ref.seatOffset, row: seat.row, x: seat.x, y: seat.y });
+      if (placed.length % SEATS_PER_TURN === 0) yield;
     }
     const gaps = seatGapsOf(places);
     for (const ref of refs) if (gaps.has(ref.seatOffset)) ref.gapBefore = true;
-  });
+  }
   if (sections.length === 0) throw new SeatMapFileError('NO_SECTIONS');
   scoreSeats(layout.autoAssignFocus, placed);
 

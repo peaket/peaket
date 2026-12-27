@@ -1,6 +1,6 @@
-// 셔플 순번을 정하는 워커 스레드(ADR-0624, docs/features/queue-admission.md §2 '순번 섞기'). 스레드는 진짜로 띄운다.
+// 셔플 순번을 정하는 워커 스레드과 참가자를 세우는 정렬(ADR-0624·0626, docs/features/queue-admission.md §2 '순번 섞기'). 스레드는 진짜로 띄운다.
 import { createHash } from 'node:crypto';
-import { shuffle } from '@peaket/shuffle';
+import { shuffle, sortPacked } from '@peaket/shuffle';
 import { describe, expect, test } from 'vitest';
 import { PlacedMembers } from '../src/modules/batch/domain/placed-members.js';
 import { ThreadOrderMaker } from '../src/modules/batch/index.js';
@@ -14,7 +14,7 @@ const code = (js: string): URL => new URL(`data:text/javascript,${encodeURICompo
 const replying = (expr: string): URL => code(`import { parentPort } from 'node:worker_threads'; parentPort.once('message', (t) => parentPort.postMessage(${expr}));`);
 
 function maker(o: { threadUrl?: URL; timeoutMs?: number } = {}) {
-  const fallbacks: { members: number; reason: string }[] = [];
+  const fallbacks: { task: string; members: number; reason: string }[] = [];
   return { fallbacks, orders: new ThreadOrderMaker({ timeoutMs: PATIENT_MS, ...o, onFallback: (f) => fallbacks.push(f) }) };
 }
 
@@ -32,7 +32,7 @@ describe('Q-T6 순번을 정하는 워커 스레드', () => {
     await orders.order(4_095, KEY);
     expect(fallbacks).toEqual([]);
     await orders.order(4_096, KEY);
-    expect(fallbacks).toEqual([{ members: 4_096, reason: 'boom' }]);
+    expect(fallbacks).toEqual([{ task: 'order', members: 4_096, reason: 'boom' }]);
   });
 
   test('Q-T6 스레드를 믿을 수 없으면 까닭을 알리고 주 스레드가 같은 순번을 정한다', SLOW, async () => {
@@ -51,7 +51,43 @@ describe('Q-T6 순번을 정하는 워커 스레드', () => {
     for (const { name, why, ...o } of cases) {
       const { orders, fallbacks } = maker(o);
       expect([...(await orders.order(n, KEY))], name).toEqual(want);
-      expect(fallbacks, name).toEqual([{ members: n, reason: expect.stringMatching(why) as string }]);
+      expect(fallbacks, name).toEqual([{ task: 'order', members: n, reason: expect.stringMatching(why) as string }]);
+    }
+  });
+});
+
+describe('Q-T6 참가자를 세우는 워커 스레드', () => {
+  /** 차례가 없고 겹친 값이 셋 있는 참가자 n명 */
+  const packedOf = (n: number): Uint8Array => {
+    const packed = new Uint8Array(new SharedArrayBuffer((n + 3) * 32));
+    for (let i = 0; i < n + 3; i++) packed.set(createHash('sha256').update(`member-${i % n}`).digest(), i * 32);
+    return packed;
+  };
+  const same = (a: Uint8Array, b: Uint8Array): boolean => Buffer.compare(a, b) === 0;
+
+  test('Q-T6 스레드가 세운 목록은 한 번에 세운 목록과 같고 입력을 바꾸지 않는다', SLOW, async () => {
+    for (const n of [1_000, 70_000]) {
+      const { orders, fallbacks } = maker();
+      const packed = packedOf(n);
+      const before = packed.slice();
+      const sorted = await orders.sort(packed);
+      expect(sorted.byteLength, `${n}명`).toBe(n * 32);
+      expect(same(sorted, sortPacked(packed)), `${n}명`).toBe(true);
+      expect(sorted.buffer, `${n}명: 루트를 세는 스레드가 함께 읽는다`).toBeInstanceOf(SharedArrayBuffer);
+      expect(same(packed, before), `${n}명`).toBe(true);
+      expect(fallbacks, `${n}명`).toEqual([]);
+    }
+  });
+
+  test('Q-T6 65,536명부터 띄우고, 믿을 수 없으면 까닭을 알리고 주 스레드가 세운다', SLOW, async () => {
+    const few = maker({ threadUrl: code('throw new Error("boom")') });
+    await few.orders.sort(packedOf(65_532));
+    expect(few.fallbacks).toEqual([]);
+    const packed = packedOf(65_533);
+    for (const [threadUrl, why] of [[code('throw new Error("boom")'), /boom/], [replying('new Uint8Array(33)'), /이어 붙인/], [replying('"x"'), /이어 붙인/]] as const) {
+      const { orders, fallbacks } = maker({ threadUrl });
+      expect(same(await orders.sort(packed), sortPacked(packed))).toBe(true);
+      expect(fallbacks).toEqual([{ task: 'sort', members: 65_536, reason: expect.stringMatching(why) as string }]);
     }
   });
 });

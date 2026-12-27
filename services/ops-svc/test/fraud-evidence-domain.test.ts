@@ -109,6 +109,16 @@ describe('F-04-14 도메인', () => {
     expect(many).toBeInstanceOf(Uint8Array);
   });
 
+  test('FX-T19 ② 겹치거나 끝에 닿은 상자도 덮은 점만 불투명한 검정으로 바꾸고 나머지는 그대로 둔다 [ASVS v5.0.0-14.2.8]', async () => {
+    const [width, height] = [23, 17];
+    const src = makePng({ width, height });
+    const regions = [{ x: 0, y: 0, w: 0.3, h: 0.2 }, { x: 0.2, y: 0.1, w: 0.5, h: 0.5 }, { x: 0.61, y: 0.83, w: 0.39, h: 0.17 }];
+    const plain = readPng(await ev.maskCapture({ bytes: src, mediaType: 'image/png', regions: [] }));
+    const masked = readPng(await ev.maskCapture({ bytes: src, mediaType: 'image/png', regions }));
+    const covered = (x: number, y: number) => regions.some((r) => x >= Math.floor(r.x * width) && x < Math.ceil((r.x + r.w) * width) && y >= Math.floor(r.y * height) && y < Math.ceil((r.y + r.h) * height));
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) expect(pixelAt(masked, x, y), `${x},${y}`).toEqual(covered(x, y) ? [0, 0, 0, 255] : pixelAt(plain, x, y));
+  });
+
   test('FX-T19 ③ PDF는 보기용 사본을 만들지 않는다', async () => {
     expect(await ev.maskCapture({ bytes: makePdf(), mediaType: 'application/pdf', regions: [] })).toBeUndefined();
     expect(await ev.maskCapture({ bytes: makePdf(), mediaType: 'application/pdf', regions: [{ x: 0, y: 0, w: 0.5, h: 0.5 }] })).toBeUndefined();
