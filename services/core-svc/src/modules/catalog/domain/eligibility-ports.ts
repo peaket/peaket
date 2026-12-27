@@ -30,8 +30,8 @@ export interface EligibilityCopyPut {
 }
 
 /**
- * 판매 자격 명단의 대기열 사본 넘기기(q:{event:E}:elig:{listKey}). 누가 대기열 Redis에 쓰는지는 소유자 결정 대기다(ADR-0261 결정 9, BAT-157 계획 OPEN 초안).
- * 그때까지 운영 조립은 늘 실패하는 어댑터다(조용히 넘어간 것으로 보이지 않게 경고 지표를 올린다)
+ * 판매 자격 명단의 대기열 사본 넘기기(q:{event:E}:elig:{listKey}). core-svc가 대기열 Redis에 직접 쓴다(ADR-0261 결정 9).
+ * 대기열 Redis 주소가 없는 조립은 늘 실패하는 어댑터를 쓴다(조용히 넘어간 것으로 보이지 않게 경고 지표를 올린다)
  */
 export interface SaleEligibilityCopy {
   /** 쓰는 쪽이 이어져 있는가. false면 정비 일은 구성원을 읽지 않고 넘길 명단 수만 지표로 낸다(리뷰 C1) */
@@ -39,6 +39,8 @@ export interface SaleEligibilityCopy {
   put(c: EligibilityCopyPut): Promise<void>;
   /** 받는 쪽은 지금 판이 version 이하일 때만 지운다(지운 뒤 다시 올린 더 큰 판은 남는다, 리뷰 S1) */
   drop(c: EligibilityCopyDrop): Promise<void>;
+  /** 회차 가운데 하나라도 사본이 없는가(대기열 Redis 장애 전환으로 잃은 사본을 찾는다, ADR-0265 결정 4) */
+  isMissing(c: { eventIds: string[]; listKey: string }): Promise<boolean>;
 }
 
 export interface EligibilityCopyDrop {

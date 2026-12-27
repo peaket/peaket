@@ -21,14 +21,17 @@ import {
   CompositeSaleConfigStore,
   DrizzlePromoterStore,
   DrizzleSaleConfigStore,
+  ELIGIBILITY_COPY_EVERY_MS,
   HttpPurchaseSaleOpen,
   QueueSaleConfigStore,
+  QueueSaleEligibilityCopy,
   SaleConfigMetrics,
   SELLER_CHANGE_AUDIT_RETRY_EVERY_MS,
   SellerChangeAudits,
   ScaleChangeAudits,
   DrizzleScaleChangeAuditStore,
   sellerChangeAuditSinkFromEnv,
+  UnwiredSaleEligibilityCopy,
   UnwiredSaleOpen,
 } from './modules/catalog/index.js';
 import { coreMaintenanceTasks } from './maintenance-tasks.js';
@@ -69,6 +72,8 @@ if (opsDatabase) await assertDatabaseRole(opsDatabase, 'core_ops');
 // 대기열 Redis의 회차 판매 설정 사본(판매 승인 LCH-080). 주소가 없으면 core DB 사본만 쓴다
 const queueRedisUrl = process.env.PEAKET_QUEUE_REDIS_URL;
 const queueRedis = queueRedisUrl ? await createHotRedis({ url: queueRedisUrl }) : undefined;
+// 판매 자격 명단 사본도 같은 연결로 쓴다(ADR-0261 결정 9). 주소가 없으면 넘기지 못한 수만 센다
+const eligibilityCopy = queueRedis ? new QueueSaleEligibilityCopy(queueRedis) : new UnwiredSaleEligibilityCopy();
 const saleConfigStore = opsDatabase
   ? queueRedis
     ? new CompositeSaleConfigStore(new DrizzleSaleConfigStore(opsDatabase), new QueueSaleConfigStore(queueRedis))
@@ -123,6 +128,7 @@ const relay = await startOutboxRelayProcess({
   leaseApi: inClusterLeaseApi(config.leaseName),
   maintenanceTasks: (metrics) => {
     core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env, {
+      eligibilityCopy,
       ...(saleConfigStore ? { saleConfigStore } : {}),
       ...(opsDatabase ? { opsDatabase } : {}),
       saleOpen,
@@ -140,7 +146,10 @@ const relay = await startOutboxRelayProcess({
           ...(scaleChangeAudits ? [intervalLoop({ name: 'scale-change-audit-send', everyMs: SELLER_CHANGE_AUDIT_RETRY_EVERY_MS, leader, logger, tick: async () => void (await scaleChangeAudits.tick()) })] : []),
         ]
       : [];
-    if (!shopDatabase) return auditLoops;
+    // 하루 한 번 도는 정비 일만으로는 잃은 사본이 하루까지 남아 명단에 든 팬도 막힌다. 같은 일을 10분마다 부른다(ADR-0265 결정 4)
+    const copyTask = core?.tasks.find((t) => t.name === 'sale-eligibility-copy');
+    const eligibilityLoops = copyTask && eligibilityCopy.connected ? [intervalLoop({ name: 'sale-eligibility-copy', everyMs: ELIGIBILITY_COPY_EVERY_MS, leader, logger, tick: () => copyTask.run() })] : [];
+    if (!shopDatabase) return [...auditLoops, ...eligibilityLoops];
     const store = new DrizzleShopOrderStore(shopDatabase, systemClock);
     const deps = { store, stock: merchStock, payments: merchPayments, clock: systemClock, signals: shopSignals, logger };
     const expiry = new MerchStockExpiry(deps);
@@ -153,11 +162,12 @@ const relay = await startOutboxRelayProcess({
       intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => unclaimed.retry() }),
       intervalLoop({ name: 'merch-user-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => refundRetry.tick() }),
       ...auditLoops,
+      ...eligibilityLoops,
     ];
   },
 });
 if (!core) throw new Error('core-svc 정비 일 공장이 불리지 않았다(설정 실수)');
-core.copy.register(relay.registry);
+if (eligibilityCopy instanceof UnwiredSaleEligibilityCopy) eligibilityCopy.register(relay.registry);
 core.metrics.register(relay.registry);
 saleConfigMetrics.register(relay.registry);
 shopSignals.register(relay.registry);

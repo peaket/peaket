@@ -26,6 +26,7 @@ import {
   PublishSaleConfigs,
   S3ImageObjectStore,
   SaleConfigMetrics,
+  type SaleEligibilityCopy,
   SaleEligibilityMetrics,
   assemblePgAssignmentPublisher,
   saleConfigMaintenanceTasks,
@@ -102,20 +103,19 @@ async function purgePartnerDrafts(database: Database, clock: Clock, limit: numbe
  * relay 프로세스가 돌릴 정비 일 목록을 만든다. 정비 역할 연결(core_maintenance)로 명단을 파기·복사하고,
  * 후기·알림 정비는 늘 넣는다. 선택 연결(o)이 있으면 판매 설정 다시 쓰기·굿즈·공연예술통합전산망 일을 더한다.
  * 선택 연결이 없으면 그 일은 목록에 넣지 않는다. 공연예술통합전산망(o.kopis)이 없을 때는 경고 한 줄도 남긴다.
- * 돌려준 copy는 사본 어댑터(지금은 늘 실패하는 대역)이고, metrics는 relay가 등록부에 단다.
+ * 명단 사본 어댑터(o.eligibilityCopy)가 없으면 넘길 수만 센다. metrics는 relay가 등록부에 단다.
  */
 export function coreMaintenanceTasks(
   database: Database,
   clock: Clock,
   env: NodeJS.ProcessEnv = process.env,
-  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals }; kopis?: KopisWiring; maintenanceMetrics?: MaintenanceMetrics } = {},
-): { tasks: MaintenanceTask[]; copy: UnwiredSaleEligibilityCopy; metrics: SaleEligibilityMetrics } {
+  o: { eligibilityCopy?: SaleEligibilityCopy; saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals }; kopis?: KopisWiring; maintenanceMetrics?: MaintenanceMetrics } = {},
+): { tasks: MaintenanceTask[]; metrics: SaleEligibilityMetrics } {
   const config = loadPlatformConfig(env);
   const logger = createPlatformLogger({ service: 'core-svc', env: config.env, version: config.version, clock, level: config.logLevel });
-  const copy = new UnwiredSaleEligibilityCopy();
   // 넘기지 못한 명단 수 sale_eligibility_copy_pending과 사본 넘기기 결과(리뷰 C2). 등록부에 다는 것은 relay.ts
   const metrics = new SaleEligibilityMetrics();
-  const tasks = saleEligibilityMaintenanceTasks(new DrizzleSaleMaintenanceStore(database), copy, clock, logger, metrics);
+  const tasks = saleEligibilityMaintenanceTasks(new DrizzleSaleMaintenanceStore(database), o.eligibilityCopy ?? new UnwiredSaleEligibilityCopy(), clock, logger, metrics);
   if (o.opsDatabase) {
     const store = o.saleConfigStore ?? new DrizzleSaleConfigStore(o.opsDatabase);
     // 정비 일도 승인과 같은 경로로 회차 결제사 지정을 payment에 다시 보낸다(F-07-4). 주소가 없으면 경고만 남는다
@@ -300,5 +300,5 @@ export function coreMaintenanceTasks(
     const missing = ['PEAKET_KOPIS_URL', 'PEAKET_PAYMENT_GRPC_ADDR', 'PEAKET_PURCHASE_GRPC_ADDR'].filter((k) => !env[k]);
     logger.warn({ kind: 'kopis-report-unwired', missing }, '대사가 끝난 원장 읽기 연결이 없어 공연예술통합전산망 1일 전송 일(kopis-report)을 등록하지 않는다');
   }
-  return { tasks, copy, metrics };
+  return { tasks, metrics };
 }

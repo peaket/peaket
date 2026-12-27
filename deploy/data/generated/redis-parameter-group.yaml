@@ -17,6 +17,7 @@ aclUsers:
     cluster: queue
     keys:
       - ~q:{event:*}:elig:*
+      - ~q:{event:*}:eligv:*
     commands:
       - +sadd
       - +srem
@@ -25,6 +26,11 @@ aclUsers:
       - +rename
       - +expire
       - +pexpire
+      - +pexpireat
+      - +eval
+      - +get
+      - +set
+      - +exists
   - name: ops-reader
     cluster: queue
     keys:

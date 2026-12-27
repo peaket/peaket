@@ -840,6 +840,21 @@ export class DrizzleSaleMaintenanceStore implements SaleMaintenanceStore {
     return and(gt(saleEligibilityList.destroyDueAt, now), or(isNull(saleEligibilityList.copiedSeq), lt(saleEligibilityList.copiedSeq, saleEligibilityList.copySeq)));
   }
 
+  async copiedLists(now: Date, limit: number, afterId?: string): Promise<MaintenanceList[]> {
+    const rows = await this.db.db
+      .select(maintenanceList)
+      .from(saleEligibilityList)
+      .where(and(gt(saleEligibilityList.destroyDueAt, now), gte(saleEligibilityList.copiedSeq, saleEligibilityList.copySeq), afterId === undefined ? undefined : gt(saleEligibilityList.id, afterId)))
+      .orderBy(asc(saleEligibilityList.id))
+      .limit(limit);
+    return rows.map(asMaintenance);
+  }
+
+  async copyEventIds(list: MaintenanceList): Promise<string[]> {
+    const [p] = await this.db.db.select({ salePolicy: production.salePolicy }).from(production).where(eq(production.id, list.productionId));
+    return listEventIds(rulesOf(p?.salePolicy), list.key, await this.#events(this.db.db, list.productionId));
+  }
+
   async copyData(list: MaintenanceList): Promise<{ eventIds: string[]; accountIds: string[]; expiresAt: Date } | undefined> {
     // 한 스냅숏에서 명단 판·구성원·규칙·회차를 읽는다. 회차·수명은 넘기는 지금의 규칙·회차로 계산한다(올리기 때 고정하지 않는다, 리뷰 H1)
     return this.db.transaction(

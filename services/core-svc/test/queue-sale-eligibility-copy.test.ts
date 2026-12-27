@@ -8,6 +8,7 @@ class FakeRedis implements QueueRedis {
   sets = new Map<string, Set<string>>();
   versions = new Map<string, number>();
   ttl = new Map<string, number>();
+  tempTtl = new Map<string, number>();
   batches: number[] = [];
   deadlines: number[] = [];
   closed = false;
@@ -25,6 +26,11 @@ class FakeRedis implements QueueRedis {
     if (op === 'DEL') {
       this.sets.delete(key!);
       this.versions.delete(key!);
+      return 1;
+    }
+    if (op === 'EXISTS') return this.versions.has(key!) || this.sets.has(key!) ? 1 : 0;
+    if (op === 'PEXPIRE') {
+      this.tempTtl.set(key!, Number(rest[0]));
       return 1;
     }
     if (op === 'PEXPIREAT') {
@@ -92,16 +98,16 @@ describe('대기열 Redis 사본', () => {
     expect(r.batches).toEqual([10_000, 10_000, 5_000]);
     expect(r.deadlines.length).toBeGreaterThan(0);
     expect(r.deadlines.every((x) => x >= 5_000)).toBe(true);
-    expect(r.sets.get('q:e1:elig:fanclub')?.size).toBe(25_000);
-    expect(r.versions.get('q:e1:elig:fanclub')).toBe(5);
-    expect(r.ttl.get('q:e1:elig:fanclub')).toBe(new Date('2027-01-01T00:00:00Z').getTime());
+    expect(r.sets.get('q:{event:e1}:elig:fanclub')?.size).toBe(25_000);
+    expect(r.versions.get('q:{event:e1}:elig:fanclub')).toBe(5);
+    expect(r.ttl.get('q:{event:e1}:elig:fanclub')).toBe(new Date('2027-01-01T00:00:00Z').getTime());
     // 옛 판은 덮지 않는다
     await c.put(put(4, ['old']));
-    expect(r.sets.get('q:e1:elig:fanclub')?.has('old')).toBe(false);
-    expect(r.sets.get('q:e1:elig:fanclub')?.size).toBe(25_000);
+    expect(r.sets.get('q:{event:e1}:elig:fanclub')?.has('old')).toBe(false);
+    expect(r.sets.get('q:{event:e1}:elig:fanclub')?.size).toBe(25_000);
     // 새 판은 덮는다
     await c.put(put(6, ['new']));
-    expect([...(r.sets.get('q:e1:elig:fanclub') ?? [])]).toEqual(['new']);
+    expect([...(r.sets.get('q:{event:e1}:elig:fanclub') ?? [])]).toEqual(['new']);
   });
 
   test('빈 명단은 본 키를 지우고 판을 올린다', async () => {
@@ -109,8 +115,8 @@ describe('대기열 Redis 사본', () => {
     const c = new QueueSaleEligibilityCopy(r);
     await c.put(put(3, ['a']));
     await c.put(put(4, []));
-    expect(r.sets.get('q:e1:elig:fanclub')).toBeUndefined();
-    expect(r.versions.get('q:e1:elig:fanclub:v')).toBe(4);
+    expect(r.sets.get('q:{event:e1}:elig:fanclub')).toBeUndefined();
+    expect(r.versions.get('q:{event:e1}:eligv:fanclub')).toBe(4);
   });
 
   test('지우기는 그 판 이하일 때만 한다', async () => {
@@ -118,9 +124,9 @@ describe('대기열 Redis 사본', () => {
     const c = new QueueSaleEligibilityCopy(r);
     await c.put(put(7, ['a']));
     await c.drop({ eventIds: ['E1'], listKey: 'fanclub', version: 6 });
-    expect(r.sets.has('q:e1:elig:fanclub')).toBe(true);
+    expect(r.sets.has('q:{event:e1}:elig:fanclub')).toBe(true);
     await c.drop({ eventIds: ['E1'], listKey: 'fanclub', version: 7 });
-    expect(r.sets.has('q:e1:elig:fanclub')).toBe(false);
+    expect(r.sets.has('q:{event:e1}:elig:fanclub')).toBe(false);
   });
 
   test('같은 판은 덮지 않고, 지우기는 판 키도 지운다', async () => {
@@ -128,11 +134,24 @@ describe('대기열 Redis 사본', () => {
     const c = new QueueSaleEligibilityCopy(r);
     await c.put(put(5, ['a']));
     await c.put(put(5, ['b']));
-    expect([...(r.sets.get('q:e1:elig:fanclub') ?? [])]).toEqual(['a']);
-    expect(r.versions.get('q:e1:elig:fanclub:v')).toBe(5);
+    expect([...(r.sets.get('q:{event:e1}:elig:fanclub') ?? [])]).toEqual(['a']);
+    expect(r.versions.get('q:{event:e1}:eligv:fanclub')).toBe(5);
     await c.drop({ eventIds: ['E1'], listKey: 'fanclub', version: 5 });
-    expect(r.sets.has('q:e1:elig:fanclub')).toBe(false);
-    expect(r.versions.has('q:e1:elig:fanclub:v')).toBe(false);
+    expect(r.sets.has('q:{event:e1}:elig:fanclub')).toBe(false);
+    expect(r.versions.has('q:{event:e1}:eligv:fanclub')).toBe(false);
+  });
+
+  test('회차 가운데 하나라도 표지가 없으면 사본이 없다고 답하고, 구성원 0명인 명단은 있다고 본다', async () => {
+    const c = new QueueSaleEligibilityCopy(new FakeRedis());
+    await c.put({ ...put(3, []), eventIds: ['E1'] });
+    expect(await c.isMissing({ eventIds: ['E1'], listKey: 'fanclub' })).toBe(false);
+    expect(await c.isMissing({ eventIds: ['E1', 'E2'], listKey: 'fanclub' })).toBe(true);
+  });
+
+  test('넣다가 멈춰도 계정 목록이 남지 않게 임시 키에 수명을 건다', async () => {
+    const r = new FakeRedis();
+    await new QueueSaleEligibilityCopy(r).put(put(1, ['a']));
+    expect([...r.tempTtl]).toEqual([[expect.stringMatching(/^q:\{event:e1\}:elig:fanclub:tmp:/), 600_000]]);
   });
 
   test('닫기는 Redis 연결을 닫는다', async () => {

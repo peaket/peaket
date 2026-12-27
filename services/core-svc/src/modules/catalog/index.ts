@@ -39,7 +39,7 @@ export { DrizzleScaleChangeAuditStore } from './adapters/db/drizzle-scale-change
 export { HttpSellerChangeAuditSink, sellerChangeAuditSinkFromEnv, UnconfiguredSellerChangeAuditSink } from './adapters/http-seller-change-audit.js';
 export { SELLER_CHANGE_AUDIT_RETRY_EVERY_MS } from './domain/seller-change-audit.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';
-export { saleEligibilityMaintenanceTasks } from './application/eligibility-maintenance.js';
+export { ELIGIBILITY_COPY_EVERY_MS, saleEligibilityMaintenanceTasks } from './application/eligibility-maintenance.js';
 export type { EligibilityCopyPut, MemberCodeDirectory, SaleEligibilityCopy, SaleEligibilityFileMac } from './domain/eligibility-ports.js';
 export { MemberCodeLookupFailed } from './domain/eligibility-ports.js';
 export { GrpcImageProcessing } from './adapters/image-processing-client.js';

@@ -1,8 +1,9 @@
 // 판매 자격 명단의 대기열 Redis 사본 통합 시험(ADR-0261 결정 9·12, BUILD_ORDER BAT-158, Q-T36 ⑦).
-// 실제 Valkey 8.1 컨테이너에 임시 키·판 비교 Lua·수명·지우기 판을 잇는다.
+// 실제 Valkey 8.1 컨테이너에 임시 키·판 비교 Lua·수명·지우기 판을 잇고, 쓴 사본을 queue-svc의 진입 저장소가 그대로 읽는지 본다.
 import { createHotRedis, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { QueueSaleEligibilityCopy } from '../src/modules/catalog/adapters/queue-sale-eligibility-copy.js';
+import { RedisEntryStore } from '../../queue-svc/src/modules/entry/adapters/redis-entry-store.js';
 import { startValkey, type ValkeyContainer } from '../../queue-svc/test-int/valkey.js';
 
 let valkey: ValkeyContainer;
@@ -11,8 +12,8 @@ let copy: QueueSaleEligibilityCopy;
 const cmd = (args: string[]) => redis.command(args, { deadlineMs: 5_000 });
 const EVENT = 'e-1';
 const LIST = 'fanclub';
-const KEY = `q:${EVENT}:elig:${LIST}`;
-const VKEY = `${KEY}:v`;
+const KEY = `q:{event:${EVENT}}:elig:${LIST}`;
+const VKEY = `q:{event:${EVENT}}:eligv:${LIST}`;
 
 beforeAll(async () => {
   valkey = await startValkey();
@@ -76,5 +77,23 @@ describe('대기열 Redis 사본(실제 Valkey)', () => {
     await copy.drop({ eventIds: [EVENT], listKey: LIST, version: 10 });
     expect(await cmd(['EXISTS', KEY])).toBe(0);
     expect(await cmd(['EXISTS', VKEY])).toBe(0);
+  });
+
+  test('queue-svc 로비가 이 사본으로 명단에 든 사람만 들이고, 사본이 없으면 막는다', async () => {
+    const entry = new RedisEntryStore(redis);
+    const opensAtMs = Date.now() + 60_000;
+    const lobbyFor = async (accountId: string) => (await entry.lobbyWindow({ eventId: EVENT, opensAtMs, lobbyOpensAtMs: opensAtMs - 600_000, eligibility: { accountId, listKeys: [LIST] } })).kind;
+
+    await copy.put(put(11, ['member']));
+    expect(await copy.isMissing({ eventIds: [EVENT], listKey: LIST })).toBe(false);
+    expect(await lobbyFor('member')).toBe('OPEN');
+    expect(await lobbyFor('stranger')).toBe('DENIED');
+
+    await cmd(['DEL', KEY, VKEY]);
+    expect(await copy.isMissing({ eventIds: [EVENT], listKey: LIST })).toBe(true);
+    expect(await lobbyFor('member')).toBe('COPY_MISSING');
+    // 같은 판을 다시 넣어 되살린다
+    await copy.put(put(11, ['member']));
+    expect(await lobbyFor('member')).toBe('OPEN');
   });
 });

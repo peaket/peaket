@@ -64,7 +64,7 @@
 
 ### BAT-158 구현 중 더한 결정(추천 적용, 2026-11-12, 웨이브)
 
-12. **대기열 Redis 사본 어댑터**: `PEAKET_QUEUE_REDIS_URL`이 있으면 core-svc가 `QueueSaleEligibilityCopy`로 명단 사본을 직접 쓴다. 키는 `q:{event:E}:elig:{listKey}`(SET)와 같은 이름 뒤 `:v`(판), 임시 키에 1만 개씩 넣은 뒤 Lua로 판이 클 때만 RENAME하고, 수명은 `destroy_due_at`이다. 지우기는 지금 판이 요청 판 이하일 때만 한다. 주소가 없으면 지금처럼 `UnwiredSaleEligibilityCopy`로 시작하고 `sale_eligibility_copy_unwired_total`을 올린다(운영 값은 배포 때 넣는다).
+12. **대기열 Redis 사본 어댑터**: `PEAKET_QUEUE_REDIS_URL`이 있으면 core-svc가 `QueueSaleEligibilityCopy`로 명단 사본을 직접 쓴다. 키는 `q:{event:E}:elig:{listKey}`(SET)와 표지 `q:{event:E}:eligv:{listKey}`(판, ADR-0265 결정 4)이고, 임시 키에 1만 개씩 넣은 뒤 Lua로 판이 클 때만 RENAME하고, 수명은 `destroy_due_at`이다. 지우기는 지금 판이 요청 판 이하일 때만 한다. 주소가 없으면 지금처럼 `UnwiredSaleEligibilityCopy`로 시작하고 `sale_eligibility_copy_unwired_total`을 올린다(운영 값은 배포 때 넣는다). (고침 2026-12-27: 처음 구현은 `{event:}`가 없는 키와 `:v`에 써서 queue-svc가 사본을 읽지 못했고, relay의 정비 일은 이 어댑터에 이어지지 않았다. 둘을 고치고, relay가 하루 한 번에 더해 10분 [가정]마다 못 넘긴 명단과 대기열에서 사라진 사본을 다시 넣게 했다.)
 13. **SCR-024 라이브 모드**: 소문자 UUID 공연이고 `?state=`가 없으면 실제 `GET`·`PUT /sale-policy`와 판매 자격 명단 세 경로에 잇는다. 규칙은 종류별 폼(선예매·등급 판매 여부·취소 공제율)으로만 고치고 JSON은 읽기 전용으로 보여 준다. 시뮬레이션은 서버와 같은 `@peaket/validation/sale-policy` 평가 함수를 쓴다. 저장은 `If-Match` 판을 쓰고 412·403·409·422를 화면 문구로 나눈다. 명단 올리기는 `X-Requested-With`와 8MB 상한을 지킨다. 목업 공연(`evt-…`)과 `?state=`는 지금 퍼블리싱 화면 그대로다.
 
 ## 결과

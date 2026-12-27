@@ -40,7 +40,7 @@ function fakeStore(outside: SaleState, inside: SaleState, onTx?: () => void): Sa
   } as unknown as SaleStore & { deleted: string[] };
 }
 const clock: Clock = { now: () => Date.parse('2026-11-05T00:00:00Z'), monotonicMs: () => 0 };
-const noCopy: SaleEligibilityCopy = { connected: true, put: async () => undefined, drop: async () => undefined };
+const noCopy: SaleEligibilityCopy = { connected: true, put: async () => undefined, drop: async () => undefined, isMissing: async () => false };
 const noCodes: MemberCodeDirectory = { resolve: async () => new Map() };
 /** 명단 파일 확인 값(ADR-0471). 여기서는 값을 보지 않는다. 값은 sale-eligibility.http·int 시험이 진짜 구현으로 본다 */
 const fileMac: SaleEligibilityFileMac = { mac: () => Buffer.alloc(32, 0x11) };
@@ -64,7 +64,7 @@ describe('올리기의 남은 시간(리뷰 C6)', () => {
     let mono = 0;
     const timed: Clock = { now: clock.now, monotonicMs: () => mono };
     const puts: unknown[] = [];
-    const copy: SaleEligibilityCopy = { connected: true, put: async (c) => void puts.push(c), drop: async () => undefined };
+    const copy: SaleEligibilityCopy = { connected: true, put: async (c) => void puts.push(c), drop: async () => undefined, isMissing: async () => false };
     // 트랜잭션 안에서 91초가 지나 남은 시간(4초)이 사본 넘기기 하한(5초 [가정]) 밑이다
     const store = fakeStore(state([]), state([]), () => {
       mono += 91_000;

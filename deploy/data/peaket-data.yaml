@@ -27,8 +27,8 @@ redis:
       commands: ['+get', '+set', '+mget']
     - name: core-eligibility
       cluster: queue
-      keys: ['~q:{event:*}:elig:*']
-      commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire']
+      keys: ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*']
+      commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists']
     - name: ops-reader
       cluster: queue
       keys: ['~q:*']

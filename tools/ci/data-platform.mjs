@@ -39,8 +39,8 @@ const ACL_USERS = {
   web: { cluster: 'session-cache', keys: ['~web:*'], commands: ['+get', '+set', '+mget'] },
   'core-eligibility': {
     cluster: 'queue',
-    keys: ['~q:{event:*}:elig:*'],
-    commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire'],
+    keys: ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*'],
+    commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists'],
   },
   'ops-reader': { cluster: 'queue', keys: ['~q:*'], commands: ['-@all', '+@read', '+@connection'] },
   // 진단 증거 수집기(INF-020 ⑪, F-01-1): 세 명령(INFO·SLOWLOG GET·CLIENT LIST)만, 키 패턴 없음, 세 클러스터 모두

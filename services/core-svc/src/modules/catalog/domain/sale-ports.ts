@@ -270,6 +270,10 @@ export interface SaleMaintenanceStore {
   /** 사본에 넘길 데이터(구성원 계정 ID·지금 규칙과 회차로 계산한 회차·수명). 명단이 그 판이 아니면 undefined */
   copyData(list: MaintenanceList): Promise<{ eventIds: string[]; accountIds: string[]; expiresAt: Date } | undefined>;
   markCopied(listId: string, copySeq: number): Promise<void>;
+  /** 지금 판까지 넘긴 명단(파기 시각 전)을 ID 차례로 limit개까지. afterId 다음부터 읽는다. 사본이 대기열에 남아 있는지 볼 때 쓴다 */
+  copiedLists(now: Date, limit: number, afterId?: string): Promise<MaintenanceList[]>;
+  /** 사본이 있어야 할 회차(지금 규칙과 회차로 계산한다). 구성원은 읽지 않는다 */
+  copyEventIds(list: MaintenanceList): Promise<string[]>;
   /** 사본 지우기를 다시 할 지운 기록(오래된 차례, limit개까지)과 그 수 */
   pendingDrops(limit: number): Promise<PendingDrop[]>;
   countPendingDrops(): Promise<number>;

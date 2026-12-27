@@ -277,7 +277,7 @@ test('[ASVS v5.0.0-13.2.2] DB·Redis·MSK 계정이 워크로드와 역할별로
   const acl = new Map((redisParams.aclUsers ?? []).map((user) => [user.name, user]));
   for (const [name, keys, commands] of [
     ['web', ['~web:*'], ['+get', '+set', '+mget']],
-    ['core-eligibility', ['~q:{event:*}:elig:*'], ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire']],
+    ['core-eligibility', ['~q:{event:*}:elig:*', '~q:{event:*}:eligv:*'], ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire', '+pexpireat', '+eval', '+get', '+set', '+exists']],
     ['ops-reader', ['~q:*'], ['-@all', '+@read', '+@connection']],
   ]) {
     const user = acl.get(name);
