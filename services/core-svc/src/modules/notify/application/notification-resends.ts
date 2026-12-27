@@ -96,7 +96,7 @@ export class NotificationResends {
     if (seen) {
       if (seen.deliveryId !== input.deliveryId) return this.#reject(input, now, 'NOT_ALLOWED', '멱등 키가 다른 배송에 쓰였습니다');
       this.d.signals?.resend?.('duplicate');
-      this.#audit(input, now, { result: 'duplicate', reason });
+      this.#audit(input, now, { result: 'duplicate' });
       return { status: 'PENDING' };
     }
     if (!this.#take(input.actorId, now.getTime())) return this.#reject(input, now, 'RATE_LIMITED', '다시 보내기 한도를 넘었습니다', 60);
@@ -119,7 +119,7 @@ export class NotificationResends {
       // 같은 중복 키가 이미 있으면(동시 요청) 새 작업은 없고 202다
       this.#idempotency.set(key, { deliveryId: input.deliveryId, at: now.getTime() });
       this.d.signals?.resend?.(made.created ? 'created' : 'duplicate');
-      this.#audit(input, now, { result: made.created ? 'created' : 'duplicate', reason, resendNo: job.resendNo ?? 0, resendOf: originalId });
+      this.#audit(input, now, { result: made.created ? 'created' : 'duplicate', resendNo: job.resendNo ?? 0, resendOf: originalId });
       return { status: 'PENDING' };
     } catch (e) {
       this.d.log?.({ kind: 'notify-resend-unavailable', deliveryId: input.deliveryId, error: e instanceof Error ? e.name : 'unknown' });
@@ -225,13 +225,13 @@ export class NotificationResends {
   }
 
   #audit(input: ResendInput, now: Date, extra: Record<string, unknown>): void {
-    // 사유는 CS가 적은 글이지만 전화번호·이메일이 섞일 수 있어 그대로 남기지 않는다(운영 로그 규칙)
+    // 사유에는 전화번호·이메일이 섞일 수 있어 글자 수만 남긴다. 원문은 ops-svc 감사 기록에 있다(notify §4.10.1)
     this.d.log?.({
       kind: 'notify-resend-audit',
       actorId: input.actorId.slice(0, 64),
       actorRole: input.actorRole,
       deliveryId: input.deliveryId,
-      reason: input.reason.trim().slice(0, 200),
+      reasonLength: trimmedText(input.reason).length,
       at: now.toISOString(),
       ...extra,
     });
