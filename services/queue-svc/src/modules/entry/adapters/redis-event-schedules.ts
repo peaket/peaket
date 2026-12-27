@@ -29,6 +29,23 @@ const U32_MAX = 4_294_967_295;
 const int = (v: string | undefined): number | null => (v !== undefined && /^\d{1,16}$/.test(v) ? Number(v) : null);
 const flag = (v: string | undefined): boolean | null => (v === '1' ? true : v === '0' ? false : null);
 
+/** 묶음 구간 길이는 선택 칸이다(없으면 2초 [가정], 있으면 1~60초만 받는다). 없으면 undefined, 틀리면 null */
+function batchWindowMsOf(v: string | undefined): number | null | undefined {
+  if (v === undefined) return undefined;
+  const ms = int(v);
+  return ms !== null && ms >= 1 && ms <= 60_000 ? ms : null;
+}
+
+/**
+ * 좌석맵 판 번호는 선택 칸이다. 게시한 판은 1부터다(openapi SeatMapLayout.layoutVersion, 0은 게시하지 않는 초안).
+ * 모양이 틀리면 그 칸만 버린다(좌석맵 미리 받기만 쉬고 대기열은 연다, ADR-0219 결정 7)
+ */
+function layoutVersionOf(v: string | undefined): number | undefined {
+  if (v === undefined || !/^[1-9][0-9]{0,9}$/.test(v)) return undefined;
+  const version = Number(v);
+  return version <= U32_MAX ? version : undefined;
+}
+
 export interface ScheduleOptions {
   /** 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6): 로비 셔플도 묶음도 끈 회차를 읽는다 */
   plainFifo?: boolean;
@@ -44,13 +61,9 @@ export function parseSchedule(raw: unknown, o: ScheduleOptions = {}): EventSched
   if (opensAtMs === null || startsAtMs === null || lobbyShuffle === null || openBatch === null) return null;
   // 둘 다 끈 조합은 받지 않는다(ADR-0118, 공연 등록 422·DB CHECK)
   if (!lobbyShuffle && !openBatch && !o.plainFifo) return null;
-  // 묶음 구간 길이는 선택 칸이다(없으면 2초 [가정], 있으면 1~60초만 받는다)
-  const windowMs = f.batchWindowMs === undefined ? undefined : int(f.batchWindowMs);
-  if (windowMs === null || (windowMs !== undefined && (windowMs < 1 || windowMs > 60_000))) return null;
-  // 좌석맵 판 번호는 선택 칸이다. 게시한 판은 1부터다(openapi SeatMapLayout.layoutVersion, 0은 게시하지 않는 초안).
-  // 모양이 틀리면 그 칸만 버린다(좌석맵 미리 받기만 쉬고 대기열은 연다, ADR-0219 결정 7)
-  const layout = f.layoutVersion !== undefined && /^[1-9][0-9]{0,9}$/.test(f.layoutVersion) ? Number(f.layoutVersion) : undefined;
-  const layoutVersion = layout !== undefined && layout <= U32_MAX ? layout : undefined;
+  const windowMs = batchWindowMsOf(f.batchWindowMs);
+  if (windowMs === null) return null;
+  const layoutVersion = layoutVersionOf(f.layoutVersion);
   // 로비 분은 선택 칸이다(없으면 10분 [가정]). 0~60만 받고 틀리면 그 칸을 버린다(ADR-0231 결정 4, core-svc의 lobby_minutes 범위)
   const lobbyMinutes = int(f.lobbyMinutes);
   // 판매 자격 창·후보 명단은 선택 칸이다. 모양이 틀리면 그 칸만 버리지 않고 INVALID로 두어 로비·진입을 막는다(열린 쪽으로 열지 않는다, ADR-0265 결정 5·6)

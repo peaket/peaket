@@ -38,6 +38,19 @@ interface ArrivalState {
   slots: Map<number, { base: number; size: number; used: number }>;
 }
 
+/** k칸에서 번호를 받을 수 있는 때인가(닫혔거나 잃은 칸, 너무 앞선 칸, 닫는 시각이 지난 칸이 아니다) */
+function isSlotOpen(st: ArrivalState, k: number, now: number): boolean {
+  if (k <= st.closed || k <= st.lost) return false;
+  return k * ARRIVAL_SLOT_MS <= now + ARRIVAL_FUTURE_MS && (k + 1) * ARRIVAL_SLOT_MS + ARRIVAL_CLOSE_AFTER_MS > now;
+}
+
+/** j칸 바로 앞 ARRIVAL_WINDOW_SLOTS칸이 쓴 번호의 최댓값 */
+function usedPeakBefore(st: ArrivalState, j: number): number {
+  let peak = 0;
+  for (let m = j - ARRIVAL_WINDOW_SLOTS; m < j; m++) peak = Math.max(peak, st.slots.get(m)?.used ?? 0);
+  return peak;
+}
+
 export class MemoryEntryStore implements EntryStore {
   readonly #arr = new Map<string, ArrivalState>();
   readonly #arrClaims = new Map<string, string>();
@@ -118,70 +131,95 @@ export class MemoryEntryStore implements EntryStore {
   }
 
   async numberBatch(i: NumberBatchInput): Promise<NumberResult[]> {
+    const now = this.clock.now();
+    const refusal = this.#refusalOfAll(i, now);
+    if (refusal) return i.items.map(() => ({ ...refusal }));
+    const gen = (this.#skipped.get(i.eventId)?.length ?? 0) + 1;
+    const denied = this.#eligibilityDenials(i);
+    if (i.lobbyShuffle) this.#closeLobby(i.eventId, gen);
+    if (i.openBatch) {
+      const joined = this.#joinOpenBatch(i, now, gen, denied);
+      if (joined) return joined;
+    }
+    if (i.items.some((it) => it.arrivalSlot !== undefined)) return this.#numberByArrival(i, now, gen, denied);
+    return i.items.map((_, k): NumberResult => {
+      const why = denied.get(k);
+      if (why) return { kind: 'ELIGIBILITY_REQUIRED', cause: why };
+      return { kind: 'NUMBERED', seq: this.#nextSeq(i.eventId), gen };
+    });
+  }
+
+  /** 번호를 하나도 내지 않을 까닭(장애 전환 뒤 RB-05 전, 오픈 전, 매진·판매 종료). 없으면 undefined. 세대 키가 없으면 지금 노드로 쓴다 */
+  #refusalOfAll(i: NumberBatchInput, now: number): NumberResult | undefined {
     const held = this.#epoch.get(i.eventId);
     if (held === undefined) this.#epoch.set(i.eventId, this.#node);
-    else if (held !== this.#node) return i.items.map(() => ({ kind: 'RECOVERING' }));
-    if (this.#pend.has(i.eventId)) return i.items.map(() => ({ kind: 'RECOVERING' }));
-    const now = this.clock.now();
-    if (i.opensAtMs !== undefined && now < i.opensAtMs) return i.items.map(() => ({ kind: 'EARLY' }));
+    else if (held !== this.#node) return { kind: 'RECOVERING' };
+    if (this.#pend.has(i.eventId)) return { kind: 'RECOVERING' };
+    if (i.opensAtMs !== undefined && now < i.opensAtMs) return { kind: 'EARLY' };
     const sale = this.#saleState.get(i.eventId);
-    if (sale === 'SOLD_OUT' || sale === 'ENDED') return i.items.map(() => ({ kind: sale }));
-    const gen = (this.#skipped.get(i.eventId)?.length ?? 0) + 1;
-    // 판매 자격(ADR-0265 결정 2·5): 창 안이면 계정 ID로 사본을 보고, 표지가 없는 명단이 있으면 copy_missing이다
-    const lists = i.eligibility?.listKeys;
+    return sale === 'SOLD_OUT' || sale === 'ENDED' ? { kind: sale } : undefined;
+  }
+
+  /** 판매 자격(ADR-0265 결정 2·5): 창 안이면 계정 ID로 사본을 보고, 표지가 없는 명단이 있으면 copy_missing이다. 막힌 항목의 자리 → 까닭 */
+  #eligibilityDenials(i: NumberBatchInput): Map<number, 'denied' | 'copy_missing'> {
     const denied = new Map<number, 'denied' | 'copy_missing'>();
-    if (lists) {
-      i.items.forEach((it, k) => {
-        let allowed = false;
-        let missing = false;
-        for (const listKey of lists) {
-          if (!this.#eligMarker.get(i.eventId)?.has(listKey)) missing = true;
-          else if (this.#elig.get(i.eventId)?.get(listKey)?.has(it.accountId ?? '')) {
-            allowed = true;
-            break;
-          }
-        }
-        if (!allowed) denied.set(k, missing ? 'copy_missing' : 'denied');
-      });
+    const lists = i.eligibility?.listKeys;
+    if (!lists) return denied;
+    const markers = this.#eligMarker.get(i.eventId);
+    const copies = this.#elig.get(i.eventId);
+    // 명단마다 표지를 먼저 본다(표지가 없는 명단의 사본은 믿지 않는다)
+    const known = lists.filter((listKey) => markers?.has(listKey));
+    const why = known.length < lists.length ? 'copy_missing' : 'denied';
+    i.items.forEach((it, k) => {
+      if (!known.some((listKey) => copies?.get(listKey)?.has(it.accountId ?? ''))) denied.set(k, why);
+    });
+    return denied;
+  }
+
+  #seqOf(eventId: string): number {
+    return this.#seq.get(eventId) ?? 0;
+  }
+
+  #nextSeq(eventId: string): number {
+    const seq = this.#seqOf(eventId) + 1;
+    this.#seq.set(eventId, seq);
+    return seq;
+  }
+
+  /** 구간의 인원만큼 번호를 떼어 {처음 번호}:{인원}:{세대}로 고정한다. Lua처럼 인원이 0이면 카운터 키를 만들지 않는다(RB-05·일정 읽기의 '카운터가 없으면'과 맞춘다) */
+  #closeGroup(eventId: string, field: string, size: number, gen: number): void {
+    const last = this.#seqOf(eventId);
+    this.#doneOf(eventId).set(field, `${last + 1}:${size}:${gen}`);
+    if (size > 0) this.#seq.set(eventId, last + size);
+  }
+
+  /** 오픈 뒤 첫 묶음이 로비 참가자의 번호를 고정한다(한 번만) */
+  #closeLobby(eventId: string, gen: number): void {
+    if (this.#doneOf(eventId).has('lobby')) return;
+    this.#closeGroup(eventId, 'lobby', this.#lobby.get(eventId)?.size ?? 0, gen);
+  }
+
+  /** 오픈 직후 묶음 구간 안이면 묶음에 넣은 결과. 구간이 끝났으면 (처음이면 묶음을 닫고) undefined */
+  #joinOpenBatch(i: NumberBatchInput, now: number, gen: number, denied: ReadonlyMap<number, 'denied' | 'copy_missing'>): NumberResult[] | undefined {
+    const members = this.#members.get(i.eventId) ?? new Set<string>();
+    this.#members.set(i.eventId, members);
+    if (this.#doneOf(i.eventId).has(String(BATCH_NO))) return undefined;
+    const closeAtMs = i.closeAtMs ?? 0;
+    if (now >= closeAtMs) {
+      this.#closeGroup(i.eventId, String(BATCH_NO), members.size, gen);
+      return undefined;
     }
-    const done = this.#doneOf(i.eventId);
-    const seqOf = () => this.#seq.get(i.eventId) ?? 0;
-    if (i.lobbyShuffle && !done.has('lobby')) {
-      const n = this.#lobby.get(i.eventId)?.size ?? 0;
-      done.set('lobby', `${seqOf() + 1}:${n}:${gen}`);
-      // Lua처럼 인원이 0이면 카운터 키를 만들지 않는다(RB-05·일정 읽기의 '카운터가 없으면'과 맞춘다)
-      if (n > 0) this.#seq.set(i.eventId, seqOf() + n);
-    }
-    if (i.openBatch) {
-      const closed = done.has(String(BATCH_NO));
-      const members = this.#members.get(i.eventId) ?? new Set<string>();
-      this.#members.set(i.eventId, members);
-      if (!closed && now < (i.closeAtMs ?? 0)) {
-        return i.items.map((it, k): NumberResult => {
-          const why = denied.get(k);
-          if (why) return { kind: 'ELIGIBILITY_REQUIRED', cause: why };
-          if (!it.eligible) return { kind: 'WAIT', retryAfterSeconds: Math.ceil(((i.closeAtMs ?? 0) - now) / 1000) };
-          members.add(it.tokenHash ?? '');
-          return { kind: 'BATCHING' };
-        });
-      }
-      if (!closed) {
-        done.set(String(BATCH_NO), `${seqOf() + 1}:${members.size}:${gen}`);
-        if (members.size > 0) this.#seq.set(i.eventId, seqOf() + members.size);
-      }
-    }
-    const arrival = i.items.some((it) => it.arrivalSlot !== undefined);
-    if (!arrival) {
-      const out = i.items.map((_, k): NumberResult => {
-        const why = denied.get(k);
-        if (why) return { kind: 'ELIGIBILITY_REQUIRED', cause: why };
-        const seq = seqOf() + 1;
-        this.#seq.set(i.eventId, seq);
-        return { kind: 'NUMBERED', seq, gen };
-      });
-      return out;
-    }
-    // 진입 Degraded의 도착 시각 칸(Lua NUMBER_BATCH_LUA와 같은 규칙, ADR-0223 결정 6)
+    return i.items.map((it, k): NumberResult => {
+      const why = denied.get(k);
+      if (why) return { kind: 'ELIGIBILITY_REQUIRED', cause: why };
+      if (!it.eligible) return { kind: 'WAIT', retryAfterSeconds: Math.ceil((closeAtMs - now) / 1000) };
+      members.add(it.tokenHash ?? '');
+      return { kind: 'BATCHING' };
+    });
+  }
+
+  /** 진입 Degraded의 도착 시각 칸(Lua NUMBER_BATCH_LUA와 같은 규칙, ADR-0223 결정 6). 칸 번호를 모두 정한 뒤, 칸에서 받지 못한 항목에 맨 뒤 번호를 준다 */
+  #numberByArrival(i: NumberBatchInput, now: number, gen: number, denied: ReadonlyMap<number, 'denied' | 'copy_missing'>): NumberResult[] {
     const initial = i.arrivalInitial ?? ARRIVAL_SLOT_INITIAL;
     const st = this.#arrOf(i.eventId);
     if (st.gen !== undefined && st.gen !== gen) {
@@ -199,7 +237,7 @@ export class MemoryEntryStore implements EntryStore {
       if (why) return { kind: 'ELIGIBILITY_REQUIRED', cause: why };
       const k = it.arrivalSlot;
       if (k === undefined) return null;
-      if (k <= st.closed || k <= st.lost || k * ARRIVAL_SLOT_MS > now + ARRIVAL_FUTURE_MS || (k + 1) * ARRIVAL_SLOT_MS + ARRIVAL_CLOSE_AFTER_MS <= now) return { kind: 'NUMBERED', seq: 0, gen, arrival: 'late' };
+      if (!isSlotOpen(st, k, now)) return { kind: 'NUMBERED', seq: 0, gen, arrival: 'late' };
       this.#carve(i.eventId, st, k, gen, initial, carved);
       const s = st.slots.get(k);
       if (!s) return { kind: 'NUMBERED', seq: 0, gen, arrival: 'late' };
@@ -211,8 +249,7 @@ export class MemoryEntryStore implements EntryStore {
     return out.map((r) => {
       if (r && r.kind === 'ELIGIBILITY_REQUIRED') return r;
       if (r && r.kind === 'NUMBERED' && r.arrival === 'slot') return r;
-      const seq = seqOf() + 1;
-      this.#seq.set(i.eventId, seq);
+      const seq = this.#nextSeq(i.eventId);
       return r && r.kind === 'NUMBERED' ? { ...r, seq } : { kind: 'NUMBERED', seq, gen };
     });
   }
@@ -235,9 +272,7 @@ export class MemoryEntryStore implements EntryStore {
     while (j <= k && carved.n < ARRIVAL_CARVE_MAX && st.cn < ARRIVAL_CARVE_WINDOW_MAX) {
       let desired = initial;
       if (j - st.first! >= ARRIVAL_WINDOW_SLOTS) {
-        let mx = 0;
-        for (let m = j - ARRIVAL_WINDOW_SLOTS; m < j; m++) mx = Math.max(mx, st.slots.get(m)?.used ?? 0);
-        desired = Math.ceil(mx * 1.5);
+        desired = Math.ceil(usedPeakBefore(st, j) * 1.5);
         if (desired === 0) {
           // 첫 칸을 옮기기 전에 닫힘 표시가 없으면 옛 첫 칸 앞으로 적는다(Lua의 HSETNX closed_upto와 같다)
           if (st.closed === -1) st.closed = st.first! - 1;
