@@ -1557,59 +1557,76 @@ export class Settlements {
     const suspended = await this.#suspendedEventIds(confirmed);
     const included: StatementRecord[] = [];
     const holdUpdates: StatementUpdate[] = [];
-    let heldKyc = 0;
-    let heldAccount = 0;
-    let heldMismatch = 0;
-    let heldSuspended = 0;
-    let heldRecalculation = 0;
+    const heldReasons: HoldReason[] = [];
     for (const s of confirmed) {
-      // 회차 취소·연기 다시 계산 대기(PENDING) 회차의 확정 정산서는 묶지 않고 HELD(RECALCULATION)로 둔다(ADR-0380 결정 4)
-      if (await this.#recalculations().pendingFor(s)) {
-        heldRecalculation += 1;
-        holdUpdates.push(this.#holdUpdate(s, 'RECALCULATION', now));
-        continue;
-      }
-      if (s.eventId !== null && suspended.has(s.eventId)) {
-        heldSuspended += 1;
-        holdUpdates.push(this.#holdUpdate(s, 'SALE_SUSPENDED', now));
-        continue;
-      }
-      const kyc = await this.d.store.findKyc(s.promoterId);
-      // 토스 정산서는 PEAKET 판매자 확인에 더해 그 상점 토스 셀러가 묶을 수 있는 상태여야 한다(셀러 없음도 보류). 포트원은 토스 셀러와 무관하다(ADR-0369 결정 4)
-      const sellerOk = input.pg === 'PORTONE' || isBatchableTossSeller((await this.d.store.findTossSeller(s.promoterId, input.pgStore))?.status);
-      if (kyc?.status === 'VERIFIED' && kyc.businessVerified && kyc.representativeVerified && sellerOk) {
-        const account = await this.d.store.findPayoutAccount(s.promoterId);
-        // 결제사 수정 대기(agency_sync_pending)는 보류가 끝나도 지급하지 않는다(F-07-7 ADR-0370 결정 5)
-        if (account && (account.holdUntil.getTime() > now.getTime() || account.agencySyncPending === true)) {
-          heldAccount += 1;
-          holdUpdates.push(this.#holdUpdate(s, 'ACCOUNT_CHANGE', now));
-          continue;
-        }
-        if (account && !account.holderVerified) {
-          heldMismatch += 1;
-          holdUpdates.push(this.#holdUpdate(s, 'ACCOUNT_MISMATCH', now));
-          continue;
-        }
+      const reason = await this.#batchHoldReason(s, input, suspended, now);
+      if (reason === undefined) {
         included.push(s);
       } else {
-        heldKyc += 1;
-        holdUpdates.push(this.#holdUpdate(s, 'KYC', now));
+        heldReasons.push(reason);
+        holdUpdates.push(this.#holdUpdate(s, reason, now));
       }
     }
     if (included.length === 0) {
       // 모두 보류됐어도 보류를 조건부로 저장한 뒤 409다(BAT-625 RV-04, ADR-0368 결정 11). 다른 전이가 먼저 썼으면 409 settlement-state-conflict
       if (holdUpdates.length > 0 && !(await this.d.store.transitionStatements(holdUpdates.map((u) => Settlements.#holdTransition(u))))) throw stateConflict();
       if (mode === 'prepare') return undefined;
-      if (heldRecalculation > 0 && heldRecalculation === holdUpdates.length) throw new SettlementProblem('statement-recalculation-pending', 409, '회차 취소 다시 계산을 기다리는 정산서입니다');
-      if (heldSuspended > 0) throw new SettlementProblem('payout-sale-suspended', 409, '판매 중지된 공연의 정산서라 지급할 수 없습니다');
-      if (heldKyc > 0) throw new SettlementProblem('payout-kyc-required', 409, 'KYC 확인이 끝나지 않아 지급할 수 없습니다');
-      if (heldAccount > 0) throw new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 지급할 수 없습니다');
-      if (heldMismatch > 0) throw new SettlementProblem('payout-account-mismatch', 409, '예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다');
-      throw new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
+      throw Settlements.#nothingToBatchProblem(heldReasons);
     }
     // 미수금 상계(settlement §7): 같은 파트너의 열린 미수금을 지급액에서 먼저 뺀다.
     // 지급 뒤 환불·이의·감액은 그 결제사 정산서에서, 배상금 미리 지급(COMPENSATION_ADVANCE)은 결제사와 무관하게 상계한다(M1-F2).
     // 한 배치 안에서는 미수금 잔액을 로컬 맵으로 차감해 같은 미수금이 두 정산서에서 두 번 소진되지 않게 한다(A1V-01).
+    const { includedAfterOffset, offsetUpdates, receivableUpdates, receivableMoves, closedEvents } = await this.#offsetReceivables(included, input.pg, now);
+    if (includedAfterOffset.length === 0) {
+      if (mode === 'prepare') return undefined;
+      throw new SettlementProblem('payout-batch-empty', 409, '상계 뒤 지급할 정산서가 없습니다');
+    }
+    const totalAmount = includedAfterOffset.reduce((total, s) => total + s.payoutAmount, 0);
+    if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('invalid-query', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
+    const { available, portoneLedger } = await this.#availableBalance(input, now);
+    if (available !== undefined && available < totalAmount) {
+      // 잔액이 모자라면 묶음을 만들지 않고 그 정산서를 HELD·BALANCE로 남긴다(settlement §6, J-T13). 상계는 아직 적용하지 않는다. 미수금은 다음 묶음에서 다시 본다.
+      // 같은 요청에서 다른 사유로 빠진 정산서의 보류도 함께 저장한다(모두 보류된 묶음과 같은 규칙, ADR-0368 결정 11)
+      const holds = [...holdUpdates.map((u) => Settlements.#holdTransition(u)), ...included.map((s) => Settlements.#holdTransition(this.#holdUpdate(s, 'BALANCE', now)))];
+      if (!(await this.d.store.transitionStatements(holds))) throw stateConflict();
+      if (mode === 'prepare') return undefined;
+      throw new SettlementProblem('payout-balance-insufficient', 409, '결제사 잔액이 모자라 지급일을 미룹니다');
+    }
+    return { included: includedAfterOffset, holdUpdates, offsetUpdates, receivableUpdates, receivableMoves, closedEvents, totalAmount, ...(portoneLedger === undefined ? {} : { portoneLedger }) };
+  }
+
+  /** 확정 정산서 하나를 이번 지급 묶음에서 빼야 하는 보류 사유. 묶을 수 있으면 undefined */
+  async #batchHoldReason(s: StatementRecord, input: { pg: Pg; pgStore: PgStore }, suspended: { has(eventId: string): boolean }, now: Date): Promise<HoldReason | undefined> {
+    // 회차 취소·연기 다시 계산 대기(PENDING) 회차의 확정 정산서는 묶지 않고 HELD(RECALCULATION)로 둔다(ADR-0380 결정 4)
+    if (await this.#recalculations().pendingFor(s)) return 'RECALCULATION';
+    if (s.eventId !== null && suspended.has(s.eventId)) return 'SALE_SUSPENDED';
+    const kyc = await this.d.store.findKyc(s.promoterId);
+    // 토스 정산서는 PEAKET 판매자 확인에 더해 그 상점 토스 셀러가 묶을 수 있는 상태여야 한다(셀러 없음도 보류). 포트원은 토스 셀러와 무관하다(ADR-0369 결정 4)
+    const sellerOk = input.pg === 'PORTONE' || isBatchableTossSeller((await this.d.store.findTossSeller(s.promoterId, input.pgStore))?.status);
+    if (!(kyc?.status === 'VERIFIED' && kyc.businessVerified && kyc.representativeVerified && sellerOk)) return 'KYC';
+    const account = await this.d.store.findPayoutAccount(s.promoterId);
+    // 결제사 수정 대기(agency_sync_pending)는 보류가 끝나도 지급하지 않는다(F-07-7 ADR-0370 결정 5)
+    if (account && (account.holdUntil.getTime() > now.getTime() || account.agencySyncPending === true)) return 'ACCOUNT_CHANGE';
+    if (account && !account.holderVerified) return 'ACCOUNT_MISMATCH';
+    return undefined;
+  }
+
+  /** 모두 보류됐거나 확정 정산서가 없을 때의 409. 사유가 섞이면 아래 차례가 먼저다(다시 계산 대기는 모두 그 사유일 때만) */
+  static #nothingToBatchProblem(heldReasons: HoldReason[]): SettlementProblem {
+    if (heldReasons.length > 0 && heldReasons.every((r) => r === 'RECALCULATION')) return new SettlementProblem('statement-recalculation-pending', 409, '회차 취소 다시 계산을 기다리는 정산서입니다');
+    if (heldReasons.includes('SALE_SUSPENDED')) return new SettlementProblem('payout-sale-suspended', 409, '판매 중지된 공연의 정산서라 지급할 수 없습니다');
+    if (heldReasons.includes('KYC')) return new SettlementProblem('payout-kyc-required', 409, 'KYC 확인이 끝나지 않아 지급할 수 없습니다');
+    if (heldReasons.includes('ACCOUNT_CHANGE')) return new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 지급할 수 없습니다');
+    if (heldReasons.includes('ACCOUNT_MISMATCH')) return new SettlementProblem('payout-account-mismatch', 409, '예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다');
+    return new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
+  }
+
+  /** 열린 미수금을 정산서 지급액에서 빼는 셈(저장하지 않는다). 지급액이 0이 된 정산서는 CARRIED_OVER가 되어 includedAfterOffset에서 빠진다 */
+  async #offsetReceivables(
+    included: StatementRecord[],
+    pg: Pg,
+    now: Date,
+  ): Promise<{ includedAfterOffset: StatementRecord[]; offsetUpdates: StatementUpdate[]; receivableUpdates: ReceivableUpdate[]; receivableMoves: ReceivableMoveRecord[]; closedEvents: SettlementEventValue[] }> {
     const includedAfterOffset: StatementRecord[] = [];
     const offsetUpdates: StatementUpdate[] = [];
     const receivableMoves: ReceivableMoveRecord[] = [];
@@ -1617,7 +1634,7 @@ export class Settlements {
     for (const s of included) {
       let remaining = s.payoutAmount;
       let offset = 0;
-      for (const r of await this.d.store.listOpenReceivables(s.promoterId, input.pg)) {
+      for (const r of await this.d.store.listOpenReceivables(s.promoterId, pg)) {
         if (remaining <= 0) break;
         const tracked = receivableRemaining.get(r.receivableId);
         const available = tracked?.remaining ?? r.remaining;
@@ -1659,12 +1676,14 @@ export class Settlements {
       // 상계로 남은 금액이 0이 된 미수금마다 RECEIVABLE_CLOSED(금액 = 그 미수금 금액, ADR-0369 결정 6)
       if (u.status === 'CLOSED' && u.closedBy) closedEvents.push(receivableClosedEvent(u.closedBy, { receivableId, amount: u.amount }, now));
     }
-    if (includedAfterOffset.length === 0) {
-      if (mode === 'prepare') return undefined;
-      throw new SettlementProblem('payout-batch-empty', 409, '상계 뒤 지급할 정산서가 없습니다');
-    }
-    const totalAmount = includedAfterOffset.reduce((total, s) => total + s.payoutAmount, 0);
-    if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('invalid-query', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
+    return { includedAfterOffset, offsetUpdates, receivableUpdates, receivableMoves, closedEvents };
+  }
+
+  /** 지급 묶음 총액과 견줄 결제사 잔액. 견줄 원천이 없으면 available은 undefined. 잔액 원천이 답하지 않으면 503을 던진다 */
+  async #availableBalance(
+    input: { pg: Pg; pgStore: PgStore; portoneBalance?: { amount: number; observedAt: string } | undefined },
+    now: Date,
+  ): Promise<{ available: number | undefined; portoneLedger: number | undefined }> {
     let tossBalance: { availableAmount: number; pendingAmount: number } | undefined;
     if (input.pg === 'TOSS' && this.d.pgBalance) {
       try {
@@ -1688,15 +1707,7 @@ export class Settlements {
     const operatorBalance = input.portoneBalance?.amount;
     const portoneAvailable = operatorBalance === undefined ? undefined : portoneLedger === undefined ? operatorBalance : Math.min(operatorBalance, portoneLedger);
     const available = input.pg === 'PORTONE' ? portoneAvailable : tossBalance === undefined ? undefined : tossBalance.availableAmount - reserved;
-    if (available !== undefined && available < totalAmount) {
-      // 잔액이 모자라면 묶음을 만들지 않고 그 정산서를 HELD·BALANCE로 남긴다(settlement §6, J-T13). 상계는 아직 적용하지 않는다. 미수금은 다음 묶음에서 다시 본다.
-      // 같은 요청에서 다른 사유로 빠진 정산서의 보류도 함께 저장한다(모두 보류된 묶음과 같은 규칙, ADR-0368 결정 11)
-      const holds = [...holdUpdates.map((u) => Settlements.#holdTransition(u)), ...included.map((s) => Settlements.#holdTransition(this.#holdUpdate(s, 'BALANCE', now)))];
-      if (!(await this.d.store.transitionStatements(holds))) throw stateConflict();
-      if (mode === 'prepare') return undefined;
-      throw new SettlementProblem('payout-balance-insufficient', 409, '결제사 잔액이 모자라 지급일을 미룹니다');
-    }
-    return { included: includedAfterOffset, holdUpdates, offsetUpdates, receivableUpdates, receivableMoves, closedEvents, totalAmount, ...(portoneLedger === undefined ? {} : { portoneLedger }) };
+    return { available, portoneLedger };
   }
 
   #newBatch(input: { pg: Pg; pgStore: PgStore; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }, o: { totalAmount: number; statementCount: number; status: PayoutBatchRecord['status'] }, now: Date): PayoutBatchRecord {
