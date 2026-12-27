@@ -234,6 +234,64 @@ export function chainViewOf(
   return { kind, lastNo: no, lastPublishedAt: publishedAt || null, anchor, message };
 }
 
+/** 명령 상세에서 화면이 쓰는 칸. 값이 없으면 빈 글로 둔다 */
+export interface AuditDetail {
+  commandId: string;
+  type: string;
+  state: string;
+  reason: string;
+  createdAt: string;
+  ackedAt: string;
+  approvals: readonly unknown[];
+  /** 감사 원장에서의 차례. 실리지 않으면 null */
+  seq: number | null;
+  params: unknown;
+  dryRun: unknown;
+  delivery: unknown;
+}
+
+export function auditDetailOf(answer: unknown): AuditDetail {
+  const raw = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+  const seq = Number(raw.seq);
+  return {
+    commandId: text(raw.commandId),
+    type: text(raw.type),
+    state: text(raw.state),
+    reason: text(raw.reason),
+    createdAt: text(raw.createdAt),
+    ackedAt: text(raw.ackedAt),
+    approvals: Array.isArray(raw.approvals) ? raw.approvals : [],
+    seq: Number.isFinite(seq) ? seq : null,
+    params: raw.params ?? null,
+    dryRun: raw.dryRun ?? null,
+    delivery: raw.delivery ?? null,
+  };
+}
+
+/** 검증 묶음으로 낼 기록(seq)과 그것을 덮는 체크포인트 */
+export interface BundleTarget {
+  checkpointId: string;
+  fromSeq: number;
+  toSeq: number;
+  reason: string;
+  seq: number;
+}
+
+/** 고른 기록의 seq를 덮는 체크포인트. seq를 모르거나 덮는 것을 받지 못했으면 가장 최근 체크포인트다 */
+export function bundleTargetOf(detail: AuditDetail | null, checkpoints: readonly RawCheckpoint[]): BundleTarget | null {
+  const seq = detail?.seq ?? null;
+  const covering = seq === null ? undefined : checkpoints.find((c) => typeof c.fromSeq === 'number' && typeof c.toSeq === 'number' && c.fromSeq <= seq && seq <= c.toSeq);
+  const cp = covering ?? checkpoints[0];
+  if (!cp) return null;
+  return {
+    checkpointId: text(cp.checkpointId),
+    fromSeq: typeof cp.fromSeq === 'number' ? cp.fromSeq : 0,
+    toSeq: typeof cp.toSeq === 'number' ? cp.toSeq : 0,
+    reason: text(cp.reason),
+    seq: seq !== null && seq > 0 ? seq : Number(cp.fromSeq ?? 1),
+  };
+}
+
 export type ReplayKind = 'CHECKPOINT' | 'REQUEST' | 'APPROVAL' | 'DISPATCH' | 'ACK' | 'REVERT' | 'EXPIRE';
 
 export interface ReplayEvent {

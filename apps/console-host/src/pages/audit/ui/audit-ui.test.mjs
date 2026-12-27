@@ -2,9 +2,10 @@
 // 부품은 props만으로 그리는 서버 그리기(renderToString)로 보고, 배선은 원본 글에서 가져오기·주소 규칙을 확인한다.
 // 구현 전 트리에는 ui/connected 부품과 ConnectedPage가 없어 시험마다 가져오기부터 실패한다.
 import { register } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 import { textOf } from '../../dashboard/ui/live/live.test.html.mjs';
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
@@ -20,6 +21,8 @@ const { MemoryRouter } = await import('react-router');
 const noop = () => undefined;
 const AT = '2026-11-23T11:00:00.000Z';
 const READ = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+/** 연결 화면을 이루는 파일 전부(화면·훅과 ui/connected의 부품) */
+const SCREEN = [pageSource(new URL('../', import.meta.url)), ...readdirSync(new URL('./connected/', import.meta.url)).map((f) => READ(`./connected/${f}`))].join('\n');
 
 function render(mod, name, props) {
   return renderToString(createElement(MemoryRouter, { initialEntries: ['/audit'] }, createElement(mod[name], props)));
@@ -92,16 +95,13 @@ test('F-03-7 T4 C-T39-2 검증 묶음 대화상자는 commander·데스크톱에
 });
 
 test('F-03-7 T13 ASVS-14.2.1-1 감사 화면 주소에는 tab·event·state 말고 사유·검색어·토큰을 싣지 않는다', () => {
-  const page = READ('../ui/ConnectedPage.tsx');
   for (const bad of ["set('reason'", "set('q'", "set('query'", "set('token'", "set('subject'", "set('sha'", 'X-Reauth-Token=']) {
-    assert.equal(page.includes(bad), false, `주소에 ${bad}를 싣는다`);
+    assert.equal(SCREEN.includes(bad), false, `주소에 ${bad}를 싣는다`);
   }
 });
 
 test('F-03-7 T14 ASVS-1.2.1-2 감사 화면 파일에는 dangerouslySetInnerHTML이 없고, 표는 사유를 텍스트로만 그린다', async () => {
-  for (const rel of ['../ui/ConnectedPage.tsx', '../ui/connected/AuditTable.tsx', '../ui/connected/ReplayPlayer.tsx', '../ui/connected/ChainBanner.tsx', '../ui/connected/ExportBundleDialog.tsx']) {
-    assert.equal(READ(rel).includes('dangerouslySetInnerHTML'), false, `${rel}에 dangerouslySetInnerHTML이 있다`);
-  }
+  assert.equal(SCREEN.includes('dangerouslySetInnerHTML'), false);
   const { AuditTable } = await import('./connected/AuditTable.tsx');
   const rows = [
     {
@@ -140,7 +140,7 @@ test('F-03-7 T19-1 실제 경로는 연결 화면을, 미리보기 ?state=는 �
 });
 
 test('F-03-7 T19-2 감사 연결 화면은 명령 원장·체크포인트·검증 묶음 API를 실제로 가져온다', () => {
-  const page = READ('../ui/ConnectedPage.tsx') + READ('../model/audit-queries.ts') + READ('../../../shared/api/audit-checkpoints-query.ts');
+  const page = SCREEN + READ('../model/audit-queries.ts') + READ('../../../shared/api/audit-checkpoints-query.ts');
   for (const name of ['auditCommandsQuery(eventId)', 'checkpointsQuery(20)', 'checkpointVerificationQuery(', 'auditCommandQuery(', 'listOpsCommands', 'listOpsAuditCheckpoints', 'getOpsAuditCheckpointVerification', 'createOpsAuditVerificationBundle', 'getOpsCommand']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
