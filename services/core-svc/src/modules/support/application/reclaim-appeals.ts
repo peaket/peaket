@@ -30,7 +30,7 @@ export class SupportReclaims {
       const items = [...(await this.d.views.list(accountId))].sort((a, b) => b.dueAtMs - a.dueAtMs);
       return { items: items.map(reclaimAppealRequestResponse), nextCursor: null };
     } catch {
-      throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '지금은 처리할 수 없습니다' });
+      throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
     }
   }
 
