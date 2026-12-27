@@ -1,6 +1,7 @@
 # ADR-0453: develop 푸시를 하루 한두 번으로 묶고 긴 CI 잡 셋을 나눈다
 
 - **상태**: 채택(2026-12-12, 소유자 결정 "네 제안대로 해주세요"). [ADR-0222](0222-push-develop-each-step-no-ci-wait.md) 결정 1의 '단계마다 푸시'와 [ADR-0267](0267-wave-delivery-group-batches-expensive-gates-at-end.md)의 '웨이브 끝에 한 번'을 이 결정이 바꾼다. ADR-0222의 나머지(CI를 기다리지 않는다, 여전히 묻는 것)는 그대로다.
+- **잠시 멈춤(2026-12-27)**: 결정 1의 푸시 전 통합 시험은 로컬 단계 동안 [ADR-0614](0614-develop-local-then-docker-then-kubernetes.md) 결정 3을 따른다. Docker 단계부터 다시 이 결정대로 한다.
 - **관련**: [docs/architecture.md](../architecture.md) §8.5·§8.6, [docs/devops.md](../devops.md) §3.1, [ADR-0331](0331-trim-per-batch-checks-defer-kind.md) 결정 9·10, [계획](../review/plans/FIX-ci-split.md)
 - **관련 ID**: INF-010
 

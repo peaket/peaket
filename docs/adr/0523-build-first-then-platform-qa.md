@@ -1,6 +1,7 @@
 # ADR-0523: 구현 중에는 필요한 곳만 시험하고, 넓은 시험은 플랫폼 단위 QA에서 한다 (2026-12-23)
 
 - **상태**: 채택(2026-12-23, 소유자 결정). 이 결정 뒤에 새로 시작하는 작업에서 [ADR-0270](0270-independent-agents-per-role-test-first.md)(역할 나누기), [ADR-0372](0372-tdd-frozen-tests-no-post-impl-review.md)(시험 먼저와 시험 고정), [ADR-0381](0381-agrade-post-impl-review.md)(A등급 구현 리뷰), [ADR-0516](0516-run-roles-check-in-agent-hook.md) 결정 1(역할별 커밋)을 대신한다. 이미 진행 중인 작업에는 그 결정들이 그대로 유효하다(결정 6).
+- **바꿈(2026-12-27)**: 플랫폼 QA는 플랫폼의 구현이 끝날 때가 아니라 쿠버네티스 단계가 끝난 뒤에 하고, 출시 QA로 마친다([ADR-0614](0614-develop-local-then-docker-then-kubernetes.md)).
 - **관련**: [docs/architecture.md](../architecture.md) §8.6, [docs/BUILD_ORDER.md](../BUILD_ORDER.md) '플랫폼 QA', [CLAUDE.md](../../CLAUDE.md), `tools/ci/roles-check.mjs`, 계획 [CHORE-dev-process-qa-2026-12-23](../review/plans/CHORE-dev-process-qa-2026-12-23.md)
 - **관련 ID**: 시험 RB-01~RB-12
 
