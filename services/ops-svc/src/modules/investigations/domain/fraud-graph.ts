@@ -193,20 +193,8 @@ const finiteOf = (value: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/**
- * 사건 범위의 조회 행에서 점·선 후보를 만들고 2,000점·10,000선에서 자른다.
- * 기존 `(kind, refValue)`와 `(nodeId → 원문 IP)` 대응으로 ID를 재사용하고 새 점만 newId()를 부른다.
- * 입력을 바꾸지 않고, 행이 비었거나 범위 밖·빈 값·잘못된 IP/ASN 행은 버리며 전체를 실패시키지 않는다.
- */
-export function planFraudGraph(i: {
-  readonly scope: FraudGraphScope;
-  readonly requests: readonly GraphRequestRow[];
-  readonly links: readonly GraphLinkRow[];
-  readonly existing: readonly GraphNodeRecord[];
-  readonly existingIpByNode: ReadonlyMap<string, string>;
-  readonly newId: () => string;
-}): FraudGraphPlan {
-  const scopeAccounts = new Set(i.scope.accountIds.filter((a) => a !== ''));
+/** 행에서 모은 점·선 후보. 같은 키는 하나로 합친다 */
+function createCandidates(scopeAccounts: ReadonlySet<string>) {
   const candidates = new Map<string, NodeCandidate>();
   const edgeCandidates = new Map<string, PlannedGraphEdge>();
 
@@ -238,76 +226,112 @@ export function planFraudGraph(i: {
     });
   };
 
-  // A. 요청에서 ACCOUNT·IP·ASN 점과 계정→IP·계정→ASN 선
-  for (const row of i.requests) {
-    const accountId = typeof row.account_id === 'string' ? row.account_id : '';
-    if (accountId === '' || !scopeAccounts.has(accountId)) continue;
-    const rawIp = typeof row.ip === 'string' ? row.ip : '';
-    if (rawIp === '' || maskGraphIp(rawIp) === 'unknown') continue;
-    const asn = Number(row.asn);
-    if (!Number.isInteger(asn) || asn < 0 || asn > ASN_MAX) continue;
-    const firstSeenAtMs = finiteOf(row.first_seen_at_ms);
-    const lastSeenAtMs = finiteOf(row.last_seen_at_ms);
-    if (firstSeenAtMs === null || lastSeenAtMs === null) continue;
-    const sourceRequestId = typeof row.source_request_id === 'string' ? row.source_request_id : '';
-    if (sourceRequestId === '') continue;
-    const count = countOf(row.n);
-    const accountKey = `ACCOUNT:${accountId}`;
-    const ipKey = `IP:${rawIp}`;
-    addNode('ACCOUNT', accountId, accountId, accountId, null);
-    addNode('IP', rawIp, maskGraphIp(rawIp), '', sourceRequestId);
-    addEdge('IP', accountKey, ipKey, firstSeenAtMs, lastSeenAtMs, count);
-    if (asn > 0) {
-      addNode('ASN', String(asn), String(asn), String(asn), null);
-      addEdge('ASN', accountKey, `ASN:${asn}`, firstSeenAtMs, lastSeenAtMs, count);
-    }
-  }
+  return { scopeAccounts, candidates, edgeCandidates, addNode, addEdge };
+}
 
-  // B. 연결에서 DEVICE·CONTACT·PAYMENT_METHOD 점과 계정 충돌 선. PID·ACCOUNT는 점·선으로 내지 않는다
-  for (const row of i.links) {
-    const accountId = typeof row.account_id === 'string' ? row.account_id : '';
-    if (accountId === '' || !scopeAccounts.has(accountId)) continue;
-    const firstSeenAtMs = finiteOf(row.first_seen_at_ms);
-    const lastSeenAtMs = finiteOf(row.last_seen_at_ms);
-    if (firstSeenAtMs === null || lastSeenAtMs === null) continue;
-    const count = countOf(row.n);
-    const value = typeof row.value === 'string' ? row.value : '';
-    const kind = typeof row.kind === 'string' ? row.kind : '';
-    // ACCOUNT·PID 행도 그 계정이 연결에 등장했다는 것만 확인한다(값은 점이 아니다)
-    addNode('ACCOUNT', accountId, accountId, accountId, null);
-    if (kind === 'DEVICE' || kind === 'CONTACT' || kind === 'PAYMENT_METHOD') {
-      if (value === '') continue;
-      addNode(kind, value, graphPseudonym(value), value, null);
-      addEdge(kind, `ACCOUNT:${accountId}`, `${kind}:${value}`, firstSeenAtMs, lastSeenAtMs, count);
-      continue;
-    }
-    if (kind !== 'IDENTITY_CONFLICT') continue;
-    // 값은 `계정A:계정B`다. 빈 쪽·콜론이 더 있는 값·같은 계정은 버린다
-    const parts = value.split(':');
-    if (parts.length !== 2) continue;
-    const [first, second] = parts;
-    if (!first || !second || first === second) continue;
-    addNode('ACCOUNT', first, first, first, null);
-    addNode('ACCOUNT', second, second, second, null);
-    const [fromKey, toKey] = first < second ? [`ACCOUNT:${first}`, `ACCOUNT:${second}`] : [`ACCOUNT:${second}`, `ACCOUNT:${first}`];
-    addEdge('IDENTITY_CONFLICT', fromKey, toKey, firstSeenAtMs, lastSeenAtMs, count);
-  }
+type CandidateGraph = ReturnType<typeof createCandidates>;
 
-  const sorted = [...candidates.values()].sort(compareNodes);
+/** 요청 행 하나에서 ACCOUNT·IP·ASN 점과 계정→IP·계정→ASN 선 */
+function addRequestRow(graph: CandidateGraph, row: GraphRequestRow): void {
+  const accountId = typeof row.account_id === 'string' ? row.account_id : '';
+  if (accountId === '' || !graph.scopeAccounts.has(accountId)) return;
+  const rawIp = typeof row.ip === 'string' ? row.ip : '';
+  if (rawIp === '' || maskGraphIp(rawIp) === 'unknown') return;
+  const asn = Number(row.asn);
+  if (!Number.isInteger(asn) || asn < 0 || asn > ASN_MAX) return;
+  const firstSeenAtMs = finiteOf(row.first_seen_at_ms);
+  const lastSeenAtMs = finiteOf(row.last_seen_at_ms);
+  if (firstSeenAtMs === null || lastSeenAtMs === null) return;
+  const sourceRequestId = typeof row.source_request_id === 'string' ? row.source_request_id : '';
+  if (sourceRequestId === '') return;
+  const count = countOf(row.n);
+  const accountKey = `ACCOUNT:${accountId}`;
+  const ipKey = `IP:${rawIp}`;
+  graph.addNode('ACCOUNT', accountId, accountId, accountId, null);
+  graph.addNode('IP', rawIp, maskGraphIp(rawIp), '', sourceRequestId);
+  graph.addEdge('IP', accountKey, ipKey, firstSeenAtMs, lastSeenAtMs, count);
+  if (asn > 0) {
+    graph.addNode('ASN', String(asn), String(asn), String(asn), null);
+    graph.addEdge('ASN', accountKey, `ASN:${asn}`, firstSeenAtMs, lastSeenAtMs, count);
+  }
+}
+
+/** 연결 행 하나에서 DEVICE·CONTACT·PAYMENT_METHOD 점과 계정 충돌 선. PID·ACCOUNT는 점·선으로 내지 않는다 */
+function addLinkRow(graph: CandidateGraph, row: GraphLinkRow): void {
+  const accountId = typeof row.account_id === 'string' ? row.account_id : '';
+  if (accountId === '' || !graph.scopeAccounts.has(accountId)) return;
+  const firstSeenAtMs = finiteOf(row.first_seen_at_ms);
+  const lastSeenAtMs = finiteOf(row.last_seen_at_ms);
+  if (firstSeenAtMs === null || lastSeenAtMs === null) return;
+  const count = countOf(row.n);
+  const value = typeof row.value === 'string' ? row.value : '';
+  const kind = typeof row.kind === 'string' ? row.kind : '';
+  // ACCOUNT·PID 행도 그 계정이 연결에 등장했다는 것만 확인한다(값은 점이 아니다)
+  graph.addNode('ACCOUNT', accountId, accountId, accountId, null);
+  if (kind === 'DEVICE' || kind === 'CONTACT' || kind === 'PAYMENT_METHOD') {
+    if (value === '') return;
+    graph.addNode(kind, value, graphPseudonym(value), value, null);
+    graph.addEdge(kind, `ACCOUNT:${accountId}`, `${kind}:${value}`, firstSeenAtMs, lastSeenAtMs, count);
+    return;
+  }
+  if (kind === 'IDENTITY_CONFLICT') addIdentityConflict(graph, value, firstSeenAtMs, lastSeenAtMs, count);
+}
+
+function addIdentityConflict(graph: CandidateGraph, value: string, firstSeenAtMs: number, lastSeenAtMs: number, count: number): void {
+  // 값은 `계정A:계정B`다. 빈 쪽·콜론이 더 있는 값·같은 계정은 버린다
+  const parts = value.split(':');
+  if (parts.length !== 2) return;
+  const [first, second] = parts;
+  if (!first || !second || first === second) return;
+  graph.addNode('ACCOUNT', first, first, first, null);
+  graph.addNode('ACCOUNT', second, second, second, null);
+  const [fromKey, toKey] = first < second ? [`ACCOUNT:${first}`, `ACCOUNT:${second}`] : [`ACCOUNT:${second}`, `ACCOUNT:${first}`];
+  graph.addEdge('IDENTITY_CONFLICT', fromKey, toKey, firstSeenAtMs, lastSeenAtMs, count);
+}
+
+/** 점을 먼저 자르고, 남은 점끼리의 선만 다시 자른다 */
+function cutToLimits(graph: CandidateGraph) {
+  const sorted = [...graph.candidates.values()].sort(compareNodes);
   const kept = sorted.slice(0, GRAPH_NODE_LIMIT);
   const truncatedByNodes = sorted.length > GRAPH_NODE_LIMIT;
   const keptKeys = new Set(kept.map((n) => n.key));
-  const sortedEdges = [...edgeCandidates.values()].filter((e) => keptKeys.has(e.fromKey) && keptKeys.has(e.toKey)).sort(compareEdges);
+  const sortedEdges = [...graph.edgeCandidates.values()].filter((e) => keptKeys.has(e.fromKey) && keptKeys.has(e.toKey)).sort(compareEdges);
   const keptEdges = sortedEdges.slice(0, GRAPH_EDGE_LIMIT);
   const truncated = truncatedByNodes || sortedEdges.length > GRAPH_EDGE_LIMIT;
+  return { kept, keptEdges, truncated };
+}
 
+/** 기존 대응에서 내부 키→저장된 nodeId를 만든다. IP는 refValue가 비어 원문 IP 대응을 따로 본다 */
+function storedNodeIds(existing: readonly GraphNodeRecord[], existingIpByNode: ReadonlyMap<string, string>) {
   const existingByKey = new Map<string, string>();
-  for (const record of i.existing) {
+  for (const record of existing) {
     if (record.kind === 'IP') continue;
     existingByKey.set(`${record.kind}:${record.refValue}`, record.nodeId);
   }
   const ipNodeByKey = new Map<string, string>();
-  for (const [nodeId, ip] of i.existingIpByNode) ipNodeByKey.set(`IP:${ip}`, nodeId);
+  for (const [nodeId, ip] of existingIpByNode) ipNodeByKey.set(`IP:${ip}`, nodeId);
+  return { existingByKey, ipNodeByKey };
+}
+
+/**
+ * 사건 범위의 조회 행에서 점·선 후보를 만들고 2,000점·10,000선에서 자른다.
+ * 기존 `(kind, refValue)`와 `(nodeId → 원문 IP)` 대응으로 ID를 재사용하고 새 점만 newId()를 부른다.
+ * 입력을 바꾸지 않고, 행이 비었거나 범위 밖·빈 값·잘못된 IP/ASN 행은 버리며 전체를 실패시키지 않는다.
+ */
+export function planFraudGraph(i: {
+  readonly scope: FraudGraphScope;
+  readonly requests: readonly GraphRequestRow[];
+  readonly links: readonly GraphLinkRow[];
+  readonly existing: readonly GraphNodeRecord[];
+  readonly existingIpByNode: ReadonlyMap<string, string>;
+  readonly newId: () => string;
+}): FraudGraphPlan {
+  const graph = createCandidates(new Set(i.scope.accountIds.filter((a) => a !== '')));
+  for (const row of i.requests) addRequestRow(graph, row);
+  for (const row of i.links) addLinkRow(graph, row);
+
+  const { kept, keptEdges, truncated } = cutToLimits(graph);
+  const { existingByKey, ipNodeByKey } = storedNodeIds(i.existing, i.existingIpByNode);
 
   const nodes = kept.map((candidate): PlannedGraphNode => {
     const nodeId = existingByKey.get(candidate.key) ?? ipNodeByKey.get(candidate.key) ?? i.newId();
