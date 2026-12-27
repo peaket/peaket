@@ -16,6 +16,11 @@ export function webhookCreated(client: QueryClient, created: WebhookEndpoint): v
   client.setQueryData(webhooksQuery.queryKey, (old) => old && [...old, created]);
 }
 
+/** 주소·구독·상태·비밀을 바꿨다. 새 판을 다시 받는다 */
+export function webhooksChanged(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: webhooksQuery.queryKey });
+}
+
 /** 한 주소의 발송 기록 최근 50건 */
 export const deliveriesQuery = (endpointId: string, status: 'all' | WebhookDelivery['status']) => {
   const query = { ...(status === 'all' ? {} : { status: [status] }), limit: 50 };

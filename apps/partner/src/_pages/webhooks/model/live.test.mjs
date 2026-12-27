@@ -1,10 +1,15 @@
 // N-T15 파트너 웹훅 관리 화면의 주소 검사·상태 말·구독 토글(SCR-025, docs/features/notify.md §9).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { checkWebhookUrl, deliveryResult, deliveryView, endpointView, eventTypeLabel, subscriptionText, toggleEvent } from './live.ts';
 
-const ui = readFileSync(new URL('../ui/live/WebhooksLive.tsx', import.meta.url), 'utf8');
+/** 이 화면의 원본(시험 제외) 모두. 비밀을 다루는 곳이 어느 파일로 옮겨 가도 같은 규칙을 본다 */
+const sources = readdirSync(new URL('../', import.meta.url), { recursive: true })
+  .map((f) => String(f).replaceAll('\\', '/'))
+  .filter((f) => /\.tsx?$/.test(f))
+  .map((f) => ({ file: f, text: readFileSync(new URL(`../${f}`, import.meta.url), 'utf8') }));
+const ui = sources.map((x) => x.text).join('\n');
 
 test('N-T15 웹훅 주소: https 443만 받는다', () => {
   assert.equal(checkWebhookUrl('https://partner.example.com/hook').ok, true);
@@ -70,4 +75,6 @@ test('N-T15 서명 비밀 원문은 등록·재발급 응답의 newSecret으로�
   assert.match(ui, /setNewSecret\(\{ secret \}\)/);
   assert.match(ui, /setNewSecret\(\{ secret: r\.secret, previousValidUntil: r\.previousSecretValidUntil \}\)/);
   assert.doesNotMatch(ui, /secret: endpoint\./);
+  assert.equal([...ui.matchAll(/setNewSecret\(\{/g)].length, 2, '등록·재발급 말고 비밀을 넣는 곳이 있다');
+  assert.doesNotMatch(ui, /(localStorage|sessionStorage|setQueryData\([^)]*secret)/i);
 });
