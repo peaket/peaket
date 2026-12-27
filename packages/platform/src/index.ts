@@ -99,6 +99,7 @@ export {
   Idempotent,
   deleteExpiredIdempotencyRecords,
   idempotencyKeyInvalid,
+  idempotentResultSuperseded,
   idempotencyKeyReused,
   idempotencyRecordTable,
   idempotencyRequestInProgress,
