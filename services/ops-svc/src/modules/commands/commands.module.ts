@@ -183,7 +183,7 @@ export class CommandsModule {
       { provide: PreviewCommand, useValue: new PreviewCommand(createCommand) },
       { provide: MaintainCommands, useValue: maintain },
       { provide: ListCommands, useFactory: () => new ListCommands(store) },
-      { provide: GetCommand, useFactory: () => new GetCommand(store, extras.control?.deliveries, applyCheckStore) },
+      { provide: GetCommand, useFactory: () => new GetCommand(store, extras.control?.deliveries, applyCheckStore, checkpoints) },
       // 승인 뒤 실행과 되돌리기 승인 뒤 되돌림 보내기에 실행기를 쓴다(실행기가 없으면 실행 없이 상태만 바뀐다)
       { provide: DecideCommand, useFactory: () => new DecideCommand(store, wired, settingsOnly) },
       { provide: RetryCommand, useFactory: () => new RetryCommand(store, execution) },

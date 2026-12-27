@@ -5,12 +5,14 @@
 // 서비스 코드에 시험용 분기를 넣지 않는다.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { signIn } from './accounts.mjs';
 import { stageStatus } from './stage-client.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-7/', import.meta.url));
+const OPS_DIR = fileURLToPath(new URL('../../../services/ops-svc/', import.meta.url));
 const API_TIMEOUT = 30_000;
 
 let status;
@@ -396,5 +398,40 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     expect(operatorRequests.filter((u) => u.includes('/v1/ops/compliance/access-reviews'))).toEqual([]);
     expect(errorsOf('viewer'), JSON.stringify(errorsOf('viewer'))).toEqual([]);
     expect(errorsOf('operator'), JSON.stringify(errorsOf('operator'))).toEqual([]);
+  });
+
+  test('C-T39 T2-14 /audit: 고른 명령의 고른 기록마다 그 기록의 증명을 내려받고, 다른 기록이 대신 나가지 않는다', async () => {
+    resetErrors('commander');
+    const psql = (text) => execFileSync('docker', ['exec', status.postgres.containerId, 'psql', '-U', 'postgres', '-d', 'ops', '-tAc', text], { encoding: 'utf8' }).trim();
+    // 서명은 실제 게시 작업이 한다(local이라 임시 키·메모리 캘린더)
+    const [, password] = execFileSync('docker', ['exec', status.postgres.containerId, 'printenv'], { encoding: 'utf8' }).match(/^POSTGRES_PASSWORD=(.+)$/m);
+    execFileSync(process.execPath, ['dist/jobs/audit-anchor.js'], {
+      cwd: OPS_DIR,
+      env: { ...process.env, PEAKET_ENV: 'local', PEAKET_DATABASE_URL: `postgres://postgres:${password.trim()}@127.0.0.1:${status.postgres.port}/ops` },
+    });
+
+    await commanderPage.goto(`${status.previewUrl}/audit`);
+    await commanderPage.locator('div[aria-label="감사 기록"] [role="listitem"]').filter({ hasText: fixtures.commandReason }).click();
+    const detail = commanderPage.locator('section[aria-labelledby="audit-detail-h"]');
+    const send = detail.getByRole('button', { name: '검증 묶음 내보내기' });
+    await expect(detail.getByRole('status')).toHaveText('내보낼 감사 기록을 고르세요');
+    await expect(send).toBeDisabled();
+
+    const expected = psql(`select seq || '|' || record_type from audit_chain where record_id = '${fixtures.commandId}' order by seq`).split(/\r?\n/).map((line) => line.split('|'));
+    expect(expected.length).toBeGreaterThan(1);
+    await expect(detail.getByRole('radio')).toHaveCount(expected.length);
+    for (const [seq, recordType] of expected) {
+      await detail.getByRole('radio', { name: `#${seq} ` }).check();
+      await send.click();
+      const dialog = commanderPage.getByRole('dialog', { name: '검증 묶음 내보내기' });
+      await expect(dialog).toContainText(`#${seq} `);
+      await dialog.getByRole('textbox').fill('C-T39 분쟁 자료');
+      const [download] = await Promise.all([commanderPage.waitForEvent('download'), dialog.getByRole('button', { name: '검증 묶음 내보내기' }).click()]);
+      const { record } = JSON.parse(readFileSync(await download.path(), 'utf8'));
+      expect(record.seq).toBe(Number(seq));
+      expect(JSON.parse(record.recordJson)).toMatchObject({ recordId: fixtures.commandId, recordType });
+      await expect(dialog).toHaveCount(0);
+    }
+    expect(errorsOf('commander'), JSON.stringify(errorsOf('commander'))).toEqual([]);
   });
 });

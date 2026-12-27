@@ -2,6 +2,7 @@
 // requestedBy·approvals·canApprove는 대응 표(command_actor)로 푼 관리 계정으로 만든다. 대응이 지워졌으면 역할만 보인다(ADR-0149 결정 4).
 import type { Principal } from '@peaket/platform';
 import { z } from 'zod';
+import type { AuditRecordRef } from '../../audit/index.js';
 import { COMMAND_STATES, COMMAND_TYPES, REVERT_APPROVER_ROLES, approverRolesOf, type Command } from '../domain/command.js';
 import { runbookCommandLine } from '../domain/runbook-command-line.js';
 
@@ -63,8 +64,19 @@ export const CommandView = z.object({
     .optional(),
   /** ack 시간 초과 FAILED 명령의 런북 CLI 한 줄(C-T7 ③, 상세에만) */
   runbookCommand: z.string().optional(),
+  /** 이 명령이 남긴 감사 기록과 저마다 덮는 공개 체크포인트(openapi CommandAuditRecord, 상세 조회에만, ADR-0612) */
+  auditRecords: z
+    .array(
+      z.object({
+        seq: z.number(),
+        recordType: z.string(),
+        createdAt: z.string(),
+        checkpoint: z.object({ checkpointId: z.string(), no: z.number(), fromSeq: z.number(), toSeq: z.number(), signed: z.boolean() }).nullable(),
+      }),
+    )
+    .optional(),
 });
-export const CommandBaseView = CommandView.omit({ params: true, dryRun: true, delivery: true, runbookCommand: true });
+export const CommandBaseView = CommandView.omit({ params: true, dryRun: true, delivery: true, runbookCommand: true, auditRecords: true });
 export const CommandPageView = z.object({ items: z.array(CommandBaseView), nextCursor: z.string().nullable() });
 
 /** 부른 계정이 지금 승인·거부할 수 있는가(요청자·이미 결정한 사람 제외, 서버 판정) */
@@ -96,6 +108,8 @@ export const baseViewOf = (c: Command, me?: Principal): z.output<typeof CommandB
   canApprove: canApproveOf(c, me),
   ...(c.postReviewDueAtMs !== undefined ? { postReviewDueAt: new Date(c.postReviewDueAtMs).toISOString() } : {}),
 });
+export const auditRecordsViewOf = (records: readonly AuditRecordRef[] | undefined): Pick<z.output<typeof CommandView>, 'auditRecords'> =>
+  records === undefined ? {} : { auditRecords: records.map(({ createdAtMs, ...r }) => ({ ...r, createdAt: new Date(createdAtMs).toISOString() })) };
 export const viewOf = (c: Command, me?: Principal): z.output<typeof CommandView> => {
   const runbookCommand = runbookCommandLine(c);
   return {

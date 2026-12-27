@@ -186,8 +186,20 @@ export interface AuditCheckpointStore {
   /** to_seq가 가장 큰 내부 행(EXECUTION·옛 행) */
   lastInternal(): Promise<AuditCheckpoint | undefined>;
   findByNo(no: number): Promise<AuditCheckpoint | undefined>;
+  /** 주어진 seq 가운데 하나라도 덮는 공개 행(번호 차례). 최근 몇 개로 자르지 않는다 */
+  publicCovering(seqs: readonly number[]): Promise<readonly AuditCheckpoint[]>;
   signingKey(keyId: string): Promise<AuditSigningKey | undefined>;
 }
+
+/** 한 대상의 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(아직 없으면 null). 검증 묶음으로 낼 기록을 고르는 데 쓴다(ADR-0612) */
+export interface AuditRecordRef {
+  readonly seq: number;
+  readonly recordType: string;
+  readonly createdAtMs: number;
+  readonly checkpoint: { readonly checkpointId: string; readonly no: number; readonly fromSeq: number; readonly toSeq: number; readonly signed: boolean } | null;
+}
+
+const RECORDS_PAGE = 100;
 
 export interface AuditCheckpointVerification {
   readonly checkpointId: string;
@@ -381,6 +393,10 @@ export class MemoryAuditCheckpointStore implements AuditCheckpointStore {
     return this.entries.find((c) => c.no === no);
   }
 
+  async publicCovering(seqs: readonly number[]): Promise<readonly AuditCheckpoint[]> {
+    return this.entries.filter((c) => c.no !== undefined && seqs.some((s) => c.fromSeq <= s && s <= c.toSeq)).sort((a, b) => a.no! - b.no!);
+  }
+
   async signingKey(keyId: string): Promise<AuditSigningKey | undefined> {
     return this.keys.get(keyId);
   }
@@ -524,6 +540,29 @@ export class AuditCheckpointService {
     const checkpoint = await this.store.find(checkpointId);
     if (!checkpoint) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
     return checkpoint;
+  }
+
+  /** 한 대상(record_id)의 감사 기록 모두를 seq 차례로, 저마다 덮는 공개 체크포인트와 함께 준다(ADR-0612) */
+  async recordsOf(recordId: string): Promise<readonly AuditRecordRef[]> {
+    if (!this.chain.entriesOfRecord) throw new Error('감사 체인이 대상별 읽기를 하지 못한다');
+    const entries: AuditEntry[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { entries: AuditEntry[]; nextCursor: string | null } = await this.chain.entriesOfRecord(recordId, { ...(cursor !== null ? { cursor } : {}), limit: RECORDS_PAGE });
+      entries.push(...page.entries);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    if (entries.length === 0) return [];
+    const checkpoints = await this.store.publicCovering(entries.map((e) => e.seq));
+    return entries.reverse().map((e) => {
+      const c = checkpoints.find((x) => x.fromSeq <= e.seq && e.seq <= x.toSeq);
+      return {
+        seq: e.seq,
+        recordType: e.recordType,
+        createdAtMs: e.createdAtMs,
+        checkpoint: c?.no !== undefined ? { checkpointId: c.checkpointId, no: c.no, fromSeq: c.fromSeq, toSeq: c.toSeq, signed: c.signature !== undefined } : null,
+      };
+    });
   }
 
   /** 공개 행의 서명 키 PEM(서명 전·옛 행이면 undefined) */
@@ -1048,6 +1087,14 @@ export class DrizzleAuditCheckpointStore implements AuditCheckpointStore {
 
   async findByNo(no: number): Promise<AuditCheckpoint | undefined> {
     return selectOne(this.database.db, sql`where no = ${no}::bigint`);
+  }
+
+  async publicCovering(seqs: readonly number[]): Promise<readonly AuditCheckpoint[]> {
+    const rows = (await this.database.db.execute(sql`
+      select ${CHECKPOINT_COLUMNS} from audit_checkpoint
+      where no is not null and exists (select 1 from unnest(${`{${seqs.join(',')}}`}::bigint[]) as s(seq) where s.seq between from_seq and to_seq)
+      order by no`)).rows as unknown as CheckpointRow[];
+    return rows.map(toCheckpoint);
   }
 
   /** 서명 전 공개 행(번호 차례) */

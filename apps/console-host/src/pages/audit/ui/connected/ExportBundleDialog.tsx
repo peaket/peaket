@@ -2,13 +2,13 @@
 // commander가 사유를 적어 내보낸다. 응답은 화면에 렌더하지 않고 파일로만 내려받는다. 원본 로그 내보내기는 원천이 없어 막힌다.
 import { useState } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
-import { exportAvailability, type AuditLayout, type AuditRole } from '../../model/audit';
+import { exportAvailability, type AuditLayout, type AuditRole, type BundleTarget } from '../../model/audit';
 
 export function ExportBundleDialog({
   open,
   role,
   layout,
-  checkpoint,
+  target,
   busy,
   error,
   onConfirm,
@@ -17,7 +17,7 @@ export function ExportBundleDialog({
   open: boolean;
   role: AuditRole;
   layout: AuditLayout;
-  checkpoint: { checkpointId: string; fromSeq: number; toSeq: number; reason: string } | null;
+  target: BundleTarget | null;
   busy: boolean;
   error: string | null;
   onConfirm: (reason: string) => void;
@@ -36,17 +36,23 @@ export function ExportBundleDialog({
         <p className="t-sm" id="audit-export-d">
           분쟁 당사자에게 주는 자료입니다. 기록 정규화 값·잎 솔트·포함 증명·체크포인트 서명·공개 타임스탬프 증명이 들어가고, 내보낸 사실은 감사 기록에 남습니다.
         </p>
-        {checkpoint ? (
+        {target ? (
           <dl className="kv card-flat pad">
+            <dt>감사 기록</dt>
+            <dd>
+              #{target.record.seq} {target.record.label}
+            </dd>
             <dt>체크포인트</dt>
-            <dd>{checkpoint.checkpointId}</dd>
+            <dd>
+              #{target.checkpoint.no} ({target.checkpoint.checkpointId})
+            </dd>
             <dt>구간</dt>
             <dd>
-              {checkpoint.fromSeq}~{checkpoint.toSeq}
+              {target.checkpoint.fromSeq}~{target.checkpoint.toSeq}
             </dd>
           </dl>
         ) : (
-          <p className="t-sm muted">왼쪽에서 체크포인트를 고르세요.</p>
+          <p className="t-sm muted">내보낼 감사 기록을 고르세요.</p>
         )}
         <div className="field">
           <label className="label" htmlFor="audit-export-reason">
@@ -71,7 +77,7 @@ export function ExportBundleDialog({
           <button
             className="btn btn-primary"
             type="button"
-            disabled={!can.bundle || busy || issue !== null || checkpoint === null}
+            disabled={!can.bundle || busy || issue !== null || target === null}
             aria-disabled={!can.bundle || issue !== null}
             title={issue ?? undefined}
             onClick={() => onConfirm(reason.trim())}

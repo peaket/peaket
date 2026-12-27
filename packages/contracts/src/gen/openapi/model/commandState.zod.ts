@@ -11,6 +11,8 @@
  */
 import * as zod from 'zod';
 
+
+
 export const CommandState = zod.object({
   "commandId": zod.string().optional(),
   "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
@@ -76,7 +78,19 @@ export const CommandState = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 export type CommandState = zod.input<typeof CommandState>;

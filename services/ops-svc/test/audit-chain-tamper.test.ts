@@ -92,6 +92,7 @@ describe('OPS-04 체크포인트 원자성 포트', () => {
       lastPublic: () => base.lastPublic(),
       lastInternal: () => base.lastInternal(),
       findByNo: (no) => base.findByNo(no),
+      publicCovering: (seqs) => base.publicCovering(seqs),
       signingKey: (keyId) => base.signingKey(keyId),
       ...(over.createWithAudit ? { createWithAudit: over.createWithAudit } : {}),
     };

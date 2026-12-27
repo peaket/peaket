@@ -842,6 +842,9 @@ export const CreateOpsCommandBody = zod.object({
 }).optional().describe('명령 유형별 값. 유형마다 oneOf 스키마로 칸과 범위를 정한다(구현 전에 더한다, 추천 적용 2026-10-30): 설정 사건으로 퍼지는 명령(5·8·9·12, 6의 설정 갈래, 7의 purchase-svc 쪽)은 SettingChanged.avsc의 value 갈래와 같은 칸, 제어 gRPC 명령(1·2·3·6 진입·6 대체 결제사 전환·7·11)은 control.proto desired_state_json과 같은 칸, 명령 4는 대역·ASN 목록과 만료 시각(24시간 이하), 명령 10은 통보 ID다(control-tower §3 안전 허용 범위). KILL_SWITCH는 {scope: EVENT|PLATFORM, eventIds: [...]}이고 EVENT면 회차 1개 이상(추천 적용 2026-10-14, ADR-0062). BOT_LEVEL은 {level: RELAXED|STANDARD|AGGRESSIVE, reassessMode: OFF|SHADOW|ENFORCE}이고 강도와 대기 중 재평가 모드를 따로 고른다(asyncapi SettingChanged, 추천 적용 2026-10-20, ADR-0073). 명령 1·2·3·4·5·8·9는 ops-svc가 아래 칸만 받고 모르는 칸은 422 invalid-command로 거른다(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 9): ADMISSION_TARGET {eventId, target(정수, 1,000 이상 8,000 이하. 밖이면 422 command-out-of-range), fromTarget(선택, 자동 조치가 본 지금 목표)}, ADMISSION_PAUSE {eventId}(만료는 첫 ack + 10분이라 받지 않는다), KILL_SWITCH {scope, eventIds}(EVENT면 회차 1개 이상·겹침 없음, PLATFORM이면 회차 없음), BLOCK_ASN_IP {cidrs: [CIDR 글자], asns: [1~4294967295], expiresAt(필수, 지금보다 늦고 지금 + 24시간 이하)}(호스트 비트·/0·빈 목록 둘·같은 항목 두 번은 invalid-command, 항목 합계 100개 [가정] 초과·만료 없음·범위 밖은 command-out-of-range, ADR-0339 결정 2), BOT_LEVEL {level, reassessMode(선택)}, LOG_LEVEL {service, level}(service는 core-svc·identity-svc·ops-svc·payment-svc·purchase-svc·queue-svc·ticket-svc 중 하나, level은 DEBUG·TRACE만. 어긋나면 422 invalid-command detail service·level), FEATURE_OFF {flag}(지금 reviews·kopis-report. 어긋나면 422 invalid-command detail flag). 명령 12와 명령 6의 결제 갈래도 칸을 닫는다(추천 적용 2026-11-22, BUILD_ORDER BAT-360, ADR-0349 결정 1·6): PG_ASSIGN {eventId(소문자 UUID), primaryPg(TOSS|PORTONE), fallbackPg(선택, TOSS|PORTONE, 기본과 같으면 invalid-command)}(온세일 윈도우 안이면 command-out-of-range, 하위 결제사 규칙에 걸리면 pg-fallback-same-provider, 확인하지 못하면 503. 실행하면 control.settings 사건 PG_ASSIGNMENT 하나를 내고 ACKED다), DEGRADED_MODE의 결제 갈래 {mode: PAYMENT_PG_FALLBACK, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range, PLATFORM이면 없음), toPg(선택, TOSS|PORTONE)}(승인은 요청자 아닌 operator 이상, 둘 다 재인증. 실행하면 제어 gRPC로 payment-svc 준비된 모든 파드와 admission-ctrl 리더가 ack해야 ACKED이고, 보내기 전에 회차마다 갈 결제사·승인 상한을 확인하지 못하면 503 pg-check-unavailable이다. 되돌리기는 commander만·재인증이고 전환을 끈 뒤 TOSS·PORTONE의 새 결제 진입 정지를 함께 연다, ADR-0366 결정 1·5·7), DEGRADED_MODE의 해제 갈래 {mode: PAYMENT_ENTRY_RELEASE, pg: TOSS|PORTONE|SIMULATOR(local·ci만)}(결제사 장애로 payment-svc가 스스로 건 새 결제 진입 정지를 연다. commander만 요청하고 승인 대기 없이 재인증 뒤 바로 보낸다. 모르는 칸은 invalid-command, operator는 403, 되돌리기는 409 command-not-revertible, ADR-0366 결정 8). 명령 6의 다른 모드는 F-02-6이 네 갈래를 닫는다(추천 적용 2026-11-28, ADR-0340 결정 6 보충): ENTRY_DEGRADED {mode: ENTRY_DEGRADED, expiresAt(필수 ISO-8601, 지금보다 늦고 지금 + 24시간 [가정] 이하. 없거나 밖이면 command-out-of-range detail degradedExpiresAt)}, STATE_DEGRADED {mode: STATE_DEGRADED, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range detail stateDegradedMaxEvents, PLATFORM이면 없음)}(제어 gRPC CONTROL_KIND_STATE_DEGRADED로 queue-svc notice의 stateDegraded를 1·0으로 쓴다), STATE_MIRROR_FIXED {mode}·SOLD_OUT_STATIC {mode}(CloudFront 설정으로 queue-files 원본을 S3 사본으로 고정하거나 queue 진입을 매진 정적 응답으로 바꾼다. 두 스위치는 독립). 네 갈래 모두 commander가 요청하고 2인 승인·재인증이며, 모르는 칸은 invalid-command다')
 }).strict()
 
+
+
+
 export const CreateOpsCommandResponse = zod.object({
   "commandId": zod.string().optional(),
   "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
@@ -907,7 +910,19 @@ export const CreateOpsCommandResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**
@@ -926,6 +941,9 @@ export const ListOpsCommandsQueryParams = zod.object({
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsCommandsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
+
+
+
 
 export const ListOpsCommandsResponse = zod.object({
   "items": zod.array(zod.object({
@@ -993,7 +1011,19 @@ export const ListOpsCommandsResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })).optional(),
   "nextCursor": zod.string().nullish()
 })
@@ -1057,6 +1087,9 @@ export const CreateOpsCommandApprovalParams = zod.object({
 export const CreateOpsCommandApprovalHeader = zod.object({
   "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
+
+
+
 
 export const CreateOpsCommandApprovalResponse = zod.object({
   "commandId": zod.string().optional(),
@@ -1123,7 +1156,19 @@ export const CreateOpsCommandApprovalResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**
@@ -1137,6 +1182,9 @@ export const CreateOpsCommandRejectionParams = zod.object({
 export const CreateOpsCommandRejectionBody = zod.object({
   "reason": zod.string()
 }).strict()
+
+
+
 
 export const CreateOpsCommandRejectionResponse = zod.object({
   "commandId": zod.string().optional(),
@@ -1203,7 +1251,19 @@ export const CreateOpsCommandRejectionResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**
@@ -1217,6 +1277,9 @@ export const CreateOpsCommandRetryParams = zod.object({
 export const CreateOpsCommandRetryHeader = zod.object({
   "X-Reauth-Token": zod.string().optional().describe('재인증이 필요한 명령(dry-run reauthRequired가 참인 명령)의 다시 시도일 때 필수(guidelines §7, control-tower §3). 그 밖의 명령은 보내지 않는다')
 })
+
+
+
 
 export const CreateOpsCommandRetryResponse = zod.object({
   "commandId": zod.string().optional(),
@@ -1283,7 +1346,19 @@ export const CreateOpsCommandRetryResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**
@@ -1304,6 +1379,9 @@ export const CreateOpsCommandReversionHeader = zod.object({
 export const CreateOpsCommandReversionBody = zod.object({
   "reason": zod.string().min(1).describe('되돌리는 사유(감사 로그). 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
 }).strict()
+
+
+
 
 export const CreateOpsCommandReversionResponse = zod.object({
   "commandId": zod.string().optional(),
@@ -1370,7 +1448,19 @@ export const CreateOpsCommandReversionResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**
@@ -1387,6 +1477,9 @@ export const CreateOpsCommandExtensionParams = zod.object({
 export const CreateOpsCommandExtensionBody = zod.object({
   "reason": zod.string().min(1).describe('연장 사유. 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
 }).strict()
+
+
+
 
 export const CreateOpsCommandExtensionResponse = zod.object({
   "commandId": zod.string().optional(),
@@ -1453,7 +1546,19 @@ export const CreateOpsCommandExtensionResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**
@@ -7496,6 +7601,9 @@ export const GetOpsCommandParams = zod.object({
   "commandId": zod.string()
 })
 
+
+
+
 export const GetOpsCommandResponse = zod.object({
   "commandId": zod.string().optional(),
   "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
@@ -7561,7 +7669,19 @@ export const GetOpsCommandResponse = zod.object({
   "targetCount": zod.int().optional(),
   "unackedTargets": zod.array(zod.string()).optional(),
   "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
-}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다'),
+  "auditRecords": zod.array(zod.object({
+  "seq": zod.int().min(1).describe('감사 체인의 차례 번호'),
+  "recordType": zod.string().describe('기록 종류(COMMAND_CREATED, COMMAND_APPROVED 등)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "checkpoint": zod.object({
+  "checkpointId": zod.uuid(),
+  "no": zod.int(),
+  "fromSeq": zod.int(),
+  "toSeq": zod.int(),
+  "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
+}).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
+}).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
 })
 
 /**

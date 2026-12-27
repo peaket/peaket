@@ -80,17 +80,17 @@ test('F-03-7 T3-1 리플레이 플레이어는 사건·재생 위치를 보이�
 
 test('F-03-7 T4 C-T39-2 검증 묶음 대화상자는 commander·데스크톱에서 사유를 받고, operator는 막힌 이유를 보인다', async () => {
   const { ExportBundleDialog } = await import('./connected/ExportBundleDialog.tsx');
-  const cp = { checkpointId: '8d1b2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', fromSeq: 1, toSeq: 100, reason: '일 체크포인트' };
-  const allowed = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'commander', layout: 'desktop', checkpoint: cp, busy: false, error: null, onConfirm: noop, onClose: noop });
+  const target = { record: { seq: 7, label: '접수', createdAt: '', checkpoint: null }, checkpoint: { checkpointId: '8d1b2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', no: 1, fromSeq: 1, toSeq: 100, signed: true } };
+  const allowed = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'commander', layout: 'desktop', target, busy: false, error: null, onConfirm: noop, onClose: noop });
   assert.ok(textOf(allowed).includes('검증 묶음'));
   assert.ok(buttons(allowed).some((b) => b.text.includes('내보내기') && b.disabled !== 'true'));
-  const denied = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'operator', layout: 'desktop', checkpoint: cp, busy: false, error: null, onConfirm: noop, onClose: noop });
+  const denied = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'operator', layout: 'desktop', target, busy: false, error: null, onConfirm: noop, onClose: noop });
   const why = textOf(denied);
   assert.ok(why.includes('commander'), '막힌 이유');
   const exportBtn = buttons(denied).find((b) => b.text.includes('내보내기'));
   assert.ok('disabled' in exportBtn, 'operator에게는 내보내기가 막힌다');
   assert.equal(exportBtn['aria-disabled'], 'true');
-  const phone = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'commander', layout: 'phone', checkpoint: cp, busy: false, error: null, onConfirm: noop, onClose: noop });
+  const phone = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'commander', layout: 'phone', target, busy: false, error: null, onConfirm: noop, onClose: noop });
   assert.ok(textOf(phone).includes('태블릿이나 데스크톱'));
 });
 

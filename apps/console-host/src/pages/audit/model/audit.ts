@@ -3,6 +3,8 @@
 // openapi CommandState·AuditCheckpoint·AuditCheckpointVerification. 감사 원장 행 조회 경로가 아직 없어
 // 명령 원장(GET /v1/ops/commands)을 행의 원천으로 쓴다(계획 1-1, 남은 위험 1). 정본 값은 옮겨 적지 않고 자리만 가리킨다.
 
+import type { CommandAuditRecord } from '@peaket/api-client/model';
+
 export type AuditRole = 'viewer' | 'operator' | 'commander' | (string & {});
 export type AuditLayout = 'phone' | 'tablet' | 'desktop';
 export type AuditActorFilter = 'ALL' | 'HUMAN' | 'SYSTEM' | 'RUNBOOK';
@@ -234,6 +236,58 @@ export function chainViewOf(
   return { kind, lastNo: no, lastPublishedAt: publishedAt || null, anchor, message };
 }
 
+/** 기록 종류의 이름. 여기 없는 종류는 서버가 준 이름 그대로 보인다 */
+const RECORD_LABELS: Record<string, string> = {
+  COMMAND_CREATED: '접수',
+  COMMAND_AUTO_ACTION: '시스템 자동 조치',
+  COMMAND_APPROVED: '승인',
+  COMMAND_REJECTED: '반려',
+  COMMAND_EXECUTION_STARTED: '실행 시작',
+  COMMAND_ACKED: '적용 확인',
+  COMMAND_SUCCEEDED: '실행 완료',
+  COMMAND_EXECUTION_FAILED: '실행 실패',
+  COMMAND_REVERT_REQUESTED: '되돌리기 요청',
+  COMMAND_REVERT_APPROVED: '되돌리기 승인',
+  COMMAND_REVERT_REJECTED: '되돌리기 반려',
+  COMMAND_REVERT_EXPIRED: '되돌리기 승인 기한 지남',
+  COMMAND_REVERT_STARTED: '되돌리기 시작',
+  COMMAND_REVERTED: '되돌림',
+  COMMAND_REVERT_FAILED: '되돌리기 실패',
+  COMMAND_EXTENDED: '연장',
+  COMMAND_EXTEND_ACKED: '연장 적용 확인',
+  COMMAND_EXTEND_FAILED: '연장 실패',
+  COMMAND_AUTO_EXPIRED: '자동 만료',
+  COMMAND_DRY_RUN_COMPARED: 'dry-run 비교',
+  POST_REVIEW_OPENED: '사후 검토 시작',
+};
+
+/** 기록을 덮는 공개 체크포인트(openapi CommandAuditRecord.checkpoint) */
+export interface RecordCheckpoint {
+  checkpointId: string;
+  no: number;
+  fromSeq: number;
+  toSeq: number;
+  signed: boolean;
+}
+
+/** 명령이 감사 체인에 남긴 기록 한 줄(openapi CommandAuditRecord) */
+export interface AuditRecordRef {
+  seq: number;
+  label: string;
+  createdAt: string;
+  checkpoint: RecordCheckpoint | null;
+}
+
+/** 번호를 모르는 줄은 버린다(다른 번호로 대신하지 않는다) */
+function auditRecordsOf(raw: unknown): AuditRecordRef[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as (Partial<CommandAuditRecord> | null)[]).flatMap((r) => {
+    if (!r || typeof r.seq !== 'number') return [];
+    const recordType = text(r.recordType);
+    return [{ seq: r.seq, label: RECORD_LABELS[recordType] ?? recordType, createdAt: text(r.createdAt), checkpoint: r.checkpoint ?? null }];
+  });
+}
+
 /** 명령 상세에서 화면이 쓰는 칸. 값이 없으면 빈 글로 둔다 */
 export interface AuditDetail {
   commandId: string;
@@ -243,8 +297,8 @@ export interface AuditDetail {
   createdAt: string;
   ackedAt: string;
   approvals: readonly unknown[];
-  /** 감사 원장에서의 차례. 실리지 않으면 null */
-  seq: number | null;
+  /** 이 명령이 남긴 감사 기록(차례대로). 실리지 않으면 비었다 */
+  auditRecords: readonly AuditRecordRef[];
   params: unknown;
   dryRun: unknown;
   delivery: unknown;
@@ -252,7 +306,6 @@ export interface AuditDetail {
 
 export function auditDetailOf(answer: unknown): AuditDetail {
   const raw = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
-  const seq = Number(raw.seq);
   return {
     commandId: text(raw.commandId),
     type: text(raw.type),
@@ -261,35 +314,34 @@ export function auditDetailOf(answer: unknown): AuditDetail {
     createdAt: text(raw.createdAt),
     ackedAt: text(raw.ackedAt),
     approvals: Array.isArray(raw.approvals) ? raw.approvals : [],
-    seq: Number.isFinite(seq) ? seq : null,
+    auditRecords: auditRecordsOf(raw.auditRecords),
     params: raw.params ?? null,
     dryRun: raw.dryRun ?? null,
     delivery: raw.delivery ?? null,
   };
 }
 
-/** 검증 묶음으로 낼 기록(seq)과 그것을 덮는 체크포인트 */
+/** 검증 묶음으로 낼 기록과, 그 기록을 덮는 서명된 체크포인트 */
 export interface BundleTarget {
-  checkpointId: string;
-  fromSeq: number;
-  toSeq: number;
-  reason: string;
-  seq: number;
+  record: AuditRecordRef;
+  checkpoint: RecordCheckpoint;
 }
 
-/** 고른 기록의 seq를 덮는 체크포인트. seq를 모르거나 덮는 것을 받지 못했으면 가장 최근 체크포인트다 */
-export function bundleTargetOf(detail: AuditDetail | null, checkpoints: readonly RawCheckpoint[]): BundleTarget | null {
-  const seq = detail?.seq ?? null;
-  const covering = seq === null ? undefined : checkpoints.find((c) => typeof c.fromSeq === 'number' && typeof c.toSeq === 'number' && c.fromSeq <= seq && seq <= c.toSeq);
-  const cp = covering ?? checkpoints[0];
-  if (!cp) return null;
-  return {
-    checkpointId: text(cp.checkpointId),
-    fromSeq: typeof cp.fromSeq === 'number' ? cp.fromSeq : 0,
-    toSeq: typeof cp.toSeq === 'number' ? cp.toSeq : 0,
-    reason: text(cp.reason),
-    seq: seq !== null && seq > 0 ? seq : Number(cp.fromSeq ?? 1),
-  };
+/** 낼 수 있는 기록이거나, 낼 수 없는 까닭이다. 다른 기록으로 대신하지 않는다(ADR-0612) */
+export type BundleChoice = { ok: true; target: BundleTarget } | { ok: false; reason: string };
+
+const blocked = (reason: string): BundleChoice => ({ ok: false, reason });
+
+/** 고른 명령의 상세와 그 안에서 고른 기록(seq) → 낼 묶음. detail이 null이면 고르지 않았거나 아직 받지 못했다 */
+export function bundleChoiceOf(detail: AuditDetail | null, pickedSeq: number | null): BundleChoice {
+  if (!detail) return blocked('왼쪽에서 기록을 고르세요');
+  if (detail.auditRecords.length === 0) return blocked('이 명령의 감사 기록 번호를 받지 못해 검증 묶음을 낼 수 없습니다');
+  const record = detail.auditRecords.find((r) => r.seq === pickedSeq);
+  if (!record) return blocked('내보낼 감사 기록을 고르세요');
+  const { checkpoint } = record;
+  if (!checkpoint) return blocked('이 기록을 묶은 공개 체크포인트가 아직 없습니다. 다음 체크포인트가 만들어진 뒤 새로 고침 해 주세요');
+  if (!checkpoint.signed) return blocked('이 기록을 묶은 체크포인트가 아직 서명되지 않았습니다. 서명된 뒤 새로 고침 해 주세요');
+  return { ok: true, target: { record, checkpoint } };
 }
 
 export type ReplayKind = 'CHECKPOINT' | 'REQUEST' | 'APPROVAL' | 'DISPATCH' | 'ACK' | 'REVERT' | 'EXPIRE';

@@ -3,6 +3,7 @@ import { ProblemError } from '@peaket/platform';
 import type { Command } from '../domain/command.js';
 import { applyCheckViewOf } from '../domain/apply-check.js';
 import { isSettingCommand } from '../domain/setting-commands.js';
+import type { AuditCheckpointService, AuditRecordRef } from '../../audit/index.js';
 import type { ApplyCheckStore, CommandStore, ControlDeliveries } from '../domain/ports.js';
 
 export class GetCommand {
@@ -12,7 +13,14 @@ export class GetCommand {
     private readonly deliveries?: Pick<ControlDeliveries, 'summary'>,
     /** 설정형 명령의 적용 확인 행(F-02-5). 있으면 delivery가 APPLY_CHECK다 */
     private readonly applyChecks?: Pick<ApplyCheckStore, 'latestOf'>,
+    /** 감사 체인 읽기. 없으면 상세에 감사 기록 칸이 없다 */
+    private readonly audit?: Pick<AuditCheckpointService, 'recordsOf'>,
   ) {}
+
+  /** 이 명령이 남긴 감사 기록(요청·승인·실행 등, 차례대로). 검증 묶음으로 낼 하나를 화면이 고른다(ADR-0612) */
+  async auditRecords(commandId: string): Promise<readonly AuditRecordRef[] | undefined> {
+    return this.audit?.recordsOf(commandId);
+  }
 
   async execute(commandId: string): Promise<Command> {
     const command = await this.store.find(commandId);

@@ -142,6 +142,8 @@ export * from './caseReply';
 export * from './caseReplyKind';
 export * from './clientEphemeralKeyParameter';
 export * from './command';
+export * from './commandAuditRecord';
+export * from './commandAuditRecordCheckpoint';
 export * from './commandDryRun';
 export * from './commandDryRunApprovalMode';
 export * from './commandDryRunCountedItem';

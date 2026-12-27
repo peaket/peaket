@@ -134,6 +134,7 @@ export {
   type AuditCheckpointKind,
   type AuditCheckpointStore,
   type AuditCheckpointVerification,
+  type AuditRecordRef,
   type AuditSigningKey,
   type BuiltPublicCheckpoint,
   type ClosedEvent,

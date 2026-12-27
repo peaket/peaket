@@ -12,7 +12,7 @@ import { failureOf } from '@/shared/api/ops-read';
 import { useOpsSession } from '@/shared/api/session-query';
 import { countText } from '@/shared/lib/count';
 import { useLayout } from '@/shared/lib/layout';
-import { auditDetailOf, bundleTargetOf, exportAvailability, replayTimelineOf } from '../model/audit';
+import { auditDetailOf, bundleChoiceOf, exportAvailability, replayTimelineOf } from '../model/audit';
 import { auditRowsIn, INITIAL_FILTER } from '../model/audit-filter';
 import { auditCommandQuery } from '../model/audit-queries';
 import { useAuditRead } from '../model/use-audit-read';
@@ -43,6 +43,12 @@ export function ConnectedPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('log');
   const [filter, setFilter] = useState(INITIAL_FILTER);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** 고른 명령의 감사 기록 가운데 검증 묶음으로 낼 하나. 명령을 바꾸면 비운다 */
+  const [recordSeq, setRecordSeq] = useState<number | null>(null);
+  const selectCommand = (commandId: string) => {
+    setSelectedId(commandId);
+    setRecordSeq(null);
+  };
   const detailRead = useQuery({ ...auditCommandQuery(selectedId ?? ''), enabled: canDetail && selectedId !== null, select: auditDetailOf });
   const detail = detailRead.data ?? null;
 
@@ -50,8 +56,13 @@ export function ConnectedPage() {
   const timeline = useMemo(() => replayTimelineOf(filtered, read.checkpoints), [filtered, read.checkpoints]);
   const replay = useReplay(timeline);
 
-  const bundleTarget = bundleTargetOf(detail, read.checkpoints);
-  const bundle = useBundleExport(bundleTarget);
+  const bundleChoice = bundleChoiceOf(detail, recordSeq);
+  const bundle = useBundleExport(bundleChoice);
+
+  const reload = () => {
+    void read.reload();
+    if (canDetail && selectedId !== null) void detailRead.refetch();
+  };
 
   if (!opsApiAvailable()) {
     return (
@@ -68,7 +79,7 @@ export function ConnectedPage() {
           <h1>감사 로그·인시던트 리플레이</h1>
           <p className="t-sm muted">명령 원장과 감사 체크포인트를 읽습니다. 원본 로그·명단 다운로드 기록은 원천 연결 전입니다.</p>
         </div>
-        <button className="btn btn-outline" type="button" onClick={() => void read.reload()} disabled={read.isRefreshing}>
+        <button className="btn btn-outline" type="button" onClick={reload} disabled={read.isRefreshing}>
           <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
         </button>
       </div>
@@ -107,7 +118,7 @@ export function ConnectedPage() {
             <div className="widget-body col" style={{ padding: 12, gap: 10 }}>
               <AuditFilterBar filter={filter} onFilter={setFilter} />
               {read.isRowsPending ? <p className="t-sm muted" role="status">감사 기록을 불러오는 중…</p> : null}
-              {read.hasRows ? <AuditTable rows={filtered} selectedId={selectedId} onSelect={setSelectedId} /> : null}
+              {read.hasRows ? <AuditTable rows={filtered} selectedId={selectedId} onSelect={selectCommand} /> : null}
             </div>
           </section>
 
@@ -117,7 +128,9 @@ export function ConnectedPage() {
               canDetail={canDetail}
               detail={detail}
               isUnreadable={detailRead.isLoadingError}
-              bundleTarget={bundleTarget}
+              recordSeq={recordSeq}
+              onPickRecord={setRecordSeq}
+              bundleChoice={bundleChoice}
               exportable={exportAvailability({ role, layout })}
               onOpenExport={bundle.open}
             />
@@ -143,7 +156,7 @@ export function ConnectedPage() {
         open={bundle.isOpen}
         role={role}
         layout={layout}
-        checkpoint={bundleTarget}
+        target={bundleChoice.ok ? bundleChoice.target : null}
         busy={bundle.isBusy}
         error={bundle.error}
         onConfirm={(reason) => void bundle.send(reason)}

@@ -48,6 +48,7 @@ pnpm run console-audit
 `audit-compliance.spec.mjs`가 같은 무대에 실제 REST(commander의 명령 1·체크포인트, operator의 통보·자료 요청·보안 사고)와
 무대 PostgreSQL의 `access_review`·`access_finding`(생성 REST 없음, `psql`로 마이그레이션 스키마대로) 픽스처를 넣고,
 Chromium·Firefox에서 목록·상세·판단·접속기록 종결을 누른다. 무대 계정에 viewer를 더해 역할 막힘도 본다.
+마지막 시험(T2-14)은 실제 게시 작업(`services/ops-svc/dist/jobs/audit-anchor.js`)으로 체크포인트에 서명한 뒤, 고른 감사 기록마다 내려받은 검증 묶음이 그 기록의 것인지 무대 DB와 견준다(C-T39, ADR-0612).
 `stage.mjs`의 `/stage/status`가 이 시험 도구에만 postgres 컨테이너 ID를 알려 준다(호스트 DB URL은 싣지 않는다).
 
 ## core 켜기와 공지·홈 구성 실제 서버 확인(F-03-5-close T17)
