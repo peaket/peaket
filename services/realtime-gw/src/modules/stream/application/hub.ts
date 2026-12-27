@@ -360,6 +360,93 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
     }
   };
 
+  /** 파드 창을 판정하고 바뀌었으면 지표와 알림을 낸다 */
+  const judgePod = (mono: number): void => {
+    const changes: DegradedChange[] = judge.tick(mono);
+    for (const e of changes) {
+      metric('realtime_gw_degraded', {}, e.degraded ? 1 : 0);
+      d.onDegradedChange?.({ degraded: e.degraded, batches: e.batches, overEnter: e.overEnter, overExit: e.overExit, ticks: e.ticks });
+    }
+  };
+
+  /** 버퍼 1초 연결을 뒤 고리 줄 끝에 세운다 */
+  const queueForBackLoop = (conn: Conn, why: 'turn' | 'switch'): void => {
+    conn.turnOpen = why;
+    openTurns.push(conn);
+  };
+
+  /** 버퍼로 1초가 되지 않은 연결의 박자: 간격을 맞추고, 보낼 때가 됐으면 쌓인 것을 보낸다 */
+  const tickConn = (conn: Conn, mono: number, buffered: number): void => {
+    // 1초 간격 연결(파드가 Degraded)의 차례 박자인가(고정 격자)
+    const turn = conn.intervalMs !== BATCH_INTERVAL_MS && mono >= conn.nextTurnMs;
+    // 보내기 버퍼로 그 연결만 바꾼다(ADR-0298 결정 3): 100ms 간격이면 박자마다 보고 256KiB 이상이면 1초
+    if (conn.intervalMs === BATCH_INTERVAL_MS && buffered >= SLOW_BUFFER_ENTER_BYTES) setBufferSlow(conn, true);
+    // 간격이 바뀐 박자에 BatchInterval을 한 번 보내고, 쌓인 것도 그 박자에 보낸다(같으면 다시 보내지 않는다, 결정 4)
+    const wanted = wantedInterval(conn);
+    if (wanted !== conn.intervalMs) {
+      conn.intervalMs = wanted;
+      // 1초가 된 박자 t에서 첫 차례는 t + 100 × ((연결 번호 mod 10) + 1)(전환 때 모든 연결이 한 박자에 몰리지 않게, 결정 5)
+      if (wanted === DEGRADED_BATCH_INTERVAL_MS) conn.nextTurnMs = firstTurn(conn, mono);
+      if (!sendTo(conn, encodeBatchInterval(wanted))) return;
+      // 버퍼로 1초가 된 박자에 쌓인 것은 뒤 고리에서 보낸다(같은 박자 남의 표본을 늦추지 않게, SEC-06)
+      if (conn.bufferSlow) queueForBackLoop(conn, 'switch');
+      else flush(conn, true);
+      return;
+    }
+    if (conn.intervalMs === BATCH_INTERVAL_MS) {
+      flush(conn, true);
+      return;
+    }
+    if (!turn) return;
+    // 1초 간격: 차례가 된 뒤 첫 박자에 보낸다. 쌓인 것이 없어도 차례는 넘어간다(결정 5)
+    advanceTurn(conn, mono);
+    flush(conn, true);
+  };
+
+  /** 버퍼 1초 연결의 차례 하나를 보낸다(뒤 고리). 버퍼가 풀렸으면 그 차례에 간격을 되돌린다 */
+  const sendBufferSlowTurn = (conn: Conn, mono: number): void => {
+    // 보내기 바로 전 버퍼를 본다: 1MiB를 넘었으면 1013, 64KiB 이하인 차례가 30번 이어지면 되돌린다(넘는 차례가 끼면 처음부터, 결정 3)
+    const buffered = conn.c.bufferedAmount;
+    if (buffered > MAX_BUFFERED_BYTES) {
+      closeConn(conn, CLOSE.TRY_AGAIN_LATER, CLOSE_REASON.slowConsumer);
+      return;
+    }
+    conn.lowTurns = buffered <= SLOW_BUFFER_EXIT_BYTES ? conn.lowTurns + 1 : 0;
+    if (conn.lowTurns >= SLOW_BUFFER_EXIT_TURNS) setBufferSlow(conn, false);
+    advanceTurn(conn, mono);
+    const wanted = wantedInterval(conn);
+    if (wanted !== conn.intervalMs) {
+      // 버퍼에서 풀리고 파드도 평시면 그 차례에 100으로 되돌린다(파드가 Degraded면 1초 그대로라 알림 없음)
+      conn.intervalMs = wanted;
+      if (!sendTo(conn, encodeBatchInterval(wanted))) return;
+    }
+    flush(conn);
+  };
+
+  /**
+   * 뒤 고리: 버퍼 1초 연결의 차례 보내기. 뒤 고리를 시작한 때부터 20ms 몫 안에서만 보내고, 넘으면 남은 연결은
+   * 차례를 연 채 다음 박자 뒤 고리의 맨 앞에 둔다(다음 차례 격자는 그대로, ADR-0298 결정 5, SEC-06).
+   * 이 묶음은 박자 늦음 표본으로 세지 않는다(결정 1)
+   */
+  const runBackLoop = (mono: number): void => {
+    const backStartMs = d.clock.monotonicMs();
+    let done = 0;
+    for (; done < openTurns.length; done += 1) {
+      const conn = openTurns[done]!;
+      const why = conn.turnOpen;
+      if (conn.closed || !conn.bufferSlow || why === undefined) {
+        conn.turnOpen = undefined;
+        continue;
+      }
+      if (d.clock.monotonicMs() - backStartMs >= BUFFER_SLOW_SEND_BUDGET_MS) break;
+      conn.turnOpen = undefined;
+      // switch는 1초로 바뀐 박자에 쌓인 것이다(BatchInterval 1000은 앞 고리에서 보냈다)
+      if (why === 'switch') flush(conn);
+      else sendBufferSlowTurn(conn, mono);
+    }
+    openTurns.splice(0, done);
+  };
+
   return {
     open(c, s) {
       if (conns.has(c)) return;
@@ -455,11 +542,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
       lastTickStartMs = mono;
       metric('realtime_gw_tick_lag_ms', {}, Math.max(0, mono - tickDueMs));
       // 파드 창 판정은 박자 앞에서 한다(이 박자와 이 박자에 보내는 묶음은 새 창에 센다)
-      const changes: DegradedChange[] = judge.tick(mono);
-      for (const e of changes) {
-        metric('realtime_gw_degraded', {}, e.degraded ? 1 : 0);
-        d.onDegradedChange?.({ degraded: e.degraded, batches: e.batches, overEnter: e.overEnter, overExit: e.overExit, ticks: e.ticks });
-      }
+      judgePod(mono);
       for (const conn of [...conns.values()]) {
         if (conn.closed) continue;
         // 토큰 exp 이상이 된 첫 박자에 4401(늦어도 박자 하나)
@@ -473,38 +556,11 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
           closeConn(conn, CLOSE.TRY_AGAIN_LATER, CLOSE_REASON.slowConsumer);
           continue;
         }
-        if (conn.bufferSlow) {
+        if (!conn.bufferSlow) {
+          tickConn(conn, mono, buffered);
+        } else if (conn.turnOpen === undefined && mono >= conn.nextTurnMs) {
           // 버퍼로 1초가 된 연결: 차례가 되면 열어 뒤 고리 줄 끝에 세운다(보내기는 다른 연결을 모두 돈 뒤, SEC-06)
-          if (conn.turnOpen === undefined && mono >= conn.nextTurnMs) {
-            conn.turnOpen = 'turn';
-            openTurns.push(conn);
-          }
-        } else {
-          // 1초 간격 연결(파드가 Degraded)의 차례 박자인가(고정 격자)
-          const turn = conn.intervalMs !== BATCH_INTERVAL_MS && mono >= conn.nextTurnMs;
-          // 보내기 버퍼로 그 연결만 바꾼다(ADR-0298 결정 3): 100ms 간격이면 박자마다 보고 256KiB 이상이면 1초
-          if (conn.intervalMs === BATCH_INTERVAL_MS && buffered >= SLOW_BUFFER_ENTER_BYTES) setBufferSlow(conn, true);
-          // 간격이 바뀐 박자에 BatchInterval을 한 번 보내고, 쌓인 것도 그 박자에 보낸다(같으면 다시 보내지 않는다, 결정 4)
-          const wanted = wantedInterval(conn);
-          if (wanted !== conn.intervalMs) {
-            conn.intervalMs = wanted;
-            // 1초가 된 박자 t에서 첫 차례는 t + 100 × ((연결 번호 mod 10) + 1)(전환 때 모든 연결이 한 박자에 몰리지 않게, 결정 5)
-            if (wanted === DEGRADED_BATCH_INTERVAL_MS) conn.nextTurnMs = firstTurn(conn, mono);
-            if (!sendTo(conn, encodeBatchInterval(wanted))) continue;
-            if (conn.bufferSlow) {
-              // 버퍼로 1초가 된 박자에 쌓인 것은 뒤 고리에서 보낸다(같은 박자 남의 표본을 늦추지 않게, SEC-06)
-              conn.turnOpen = 'switch';
-              openTurns.push(conn);
-            } else {
-              flush(conn, true);
-            }
-          } else if (conn.intervalMs === BATCH_INTERVAL_MS) {
-            flush(conn, true);
-          } else if (turn) {
-            // 1초 간격: 차례가 된 뒤 첫 박자에 보낸다. 쌓인 것이 없어도 차례는 넘어간다(결정 5)
-            advanceTurn(conn, mono);
-            flush(conn, true);
-          }
+          queueForBackLoop(conn, 'turn');
         }
         if (conn.closed) continue;
         // 마지막 주기 하트비트(처음에는 맺은 때)에서 15초가 지난 첫 박자(TimeSync 답은 이 주기를 옮기지 않는다)
@@ -513,44 +569,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
           sendTo(conn, encodeHeartbeat(now, 0n));
         }
       }
-
-      // 뒤 고리: 버퍼 1초 연결의 차례 보내기. 뒤 고리를 시작한 때부터 20ms 몫 안에서만 보내고, 넘으면 남은 연결은
-      // 차례를 연 채 다음 박자 뒤 고리의 맨 앞에 둔다(다음 차례 격자는 그대로, ADR-0298 결정 5, SEC-06).
-      // 이 묶음은 박자 늦음 표본으로 세지 않는다(결정 1)
-      const backStartMs = d.clock.monotonicMs();
-      let done = 0;
-      for (; done < openTurns.length; done += 1) {
-        const conn = openTurns[done]!;
-        const why = conn.turnOpen;
-        if (conn.closed || !conn.bufferSlow || why === undefined) {
-          conn.turnOpen = undefined;
-          continue;
-        }
-        if (d.clock.monotonicMs() - backStartMs >= BUFFER_SLOW_SEND_BUDGET_MS) break;
-        conn.turnOpen = undefined;
-        if (why === 'switch') {
-          // 1초로 바뀐 박자에 쌓인 것(BatchInterval 1000은 앞 고리에서 보냈다)
-          flush(conn);
-          continue;
-        }
-        // 보내기 바로 전 버퍼를 본다: 1MiB를 넘었으면 1013, 64KiB 이하인 차례가 30번 이어지면 되돌린다(넘는 차례가 끼면 처음부터, 결정 3)
-        const buffered = conn.c.bufferedAmount;
-        if (buffered > MAX_BUFFERED_BYTES) {
-          closeConn(conn, CLOSE.TRY_AGAIN_LATER, CLOSE_REASON.slowConsumer);
-          continue;
-        }
-        conn.lowTurns = buffered <= SLOW_BUFFER_EXIT_BYTES ? conn.lowTurns + 1 : 0;
-        if (conn.lowTurns >= SLOW_BUFFER_EXIT_TURNS) setBufferSlow(conn, false);
-        advanceTurn(conn, mono);
-        const wanted = wantedInterval(conn);
-        if (wanted !== conn.intervalMs) {
-          // 버퍼에서 풀리고 파드도 평시면 그 차례에 100으로 되돌린다(파드가 Degraded면 1초 그대로라 알림 없음)
-          conn.intervalMs = wanted;
-          if (!sendTo(conn, encodeBatchInterval(wanted))) continue;
-        }
-        flush(conn);
-      }
-      openTurns.splice(0, done);
+      runBackLoop(mono);
     },
 
     async shutdown() {
