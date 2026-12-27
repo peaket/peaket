@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { approvalsChanged } from '@/shared/api/approvals-query';
 import { failureOf } from '@/shared/api/ops-read';
+import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { problemOf } from './decision-failure';
 import { paymentToolDraftKey, paymentToolDraftOf, paymentToolProblemOf, type PaymentToolDraft } from './payment-tools';
 import { submissionKeyOf, type SubmissionKey } from './settlement-adjustment';
@@ -87,8 +88,11 @@ export function usePaymentRequest() {
       void approvalsChanged(client);
       setNotice({ tone: 'ok', text: TOOLS[tool].doneText });
     } catch (e) {
+      const { status } = failureOf(e);
+      const isUnheard = status === 0;
+      if (isUnheard) void approvalsChanged(client);
       if (generation !== submitGeneration.current) return;
-      setNotice({ tone: 'bad', text: paymentToolProblemOf(problemOf(e), failureOf(e).status).text });
+      setNotice({ tone: 'bad', text: isUnheard ? OUTCOME_UNKNOWN_TEXT : paymentToolProblemOf(problemOf(e), status).text });
     } finally {
       setBusy(false);
     }

@@ -2,7 +2,7 @@
 // 읽은 정산서의 금액으로만 보내는지, 정산서를 바꿨을 때 지우는 것과 남기는 것, 초점, 멱등 키를 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { done, held, ok, openConsolePage, serverOf, status } from '../../../shared/lib/test-render.mjs';
+import { done, held, offline, ok, openConsolePage, serverOf, status } from '../../../shared/lib/test-render.mjs';
 
 const LIST = '/v1/ops/approval-requests';
 const briefPath = (id) => `/v1/ops/settlements/${id}/approval-brief`;
@@ -179,4 +179,43 @@ test('GAT-290 ① 휴대폰에는 양식 대신 안내만 있다', async (t) => 
   const s = await openForm(t, {}, false);
   assert.ok(s.text().includes('정산서 수기 조정 요청은 태블릿이나 데스크톱에서 합니다'));
   assert.equal(s.buttons('불러오기').length, 0);
+});
+
+/** st-1의 조정을 보내 놓고 답이 오기 전에 st-2를 읽은 화면 */
+async function moveWhileSending(t, answer) {
+  const late = held(answer);
+  const s = await openForm(t, { [`POST ${adjustPath('st-1')}`]: late });
+  await s.read('st-1');
+  await s.write();
+  await s.click(s.button('조정 요청'));
+  await s.read('st-2');
+  late.release();
+  await s.until(() => s.canSend(), '늦은 답');
+  return s;
+}
+
+for (const [name, answer] of [['성공', accepted], ['거절', status(409, 'settlement-adjustment-pending')]]) {
+  test(`F-06-3 S3 ⑪ 보내는 동안 정산서를 바꾸면, 늦은 ${name}을 새 정산서의 결과로 알리지 않고 금액을 지우지 않는다`, async (t) => {
+    const s = await moveWhileSending(t, answer);
+    assert.deepEqual([s.text().includes('조정 요청을 만들었습니다'), s.buttons('상세 열기').length, s.alerts(), s.text().includes('70,000원')], [false, 0, '', true]);
+  });
+}
+
+test('F-06-3 S3 ⑫ 처리 중인 조정이 있다는 거절(409)의 까닭은 정산서를 다시 읽은 뒤에도 남는다', async (t) => {
+  const s = await openForm(t, { [`POST ${adjustPath('st-1')}`]: status(409, 'settlement-adjustment-pending') });
+  await s.read('st-1');
+  await s.write();
+  await s.click(s.button('조정 요청'));
+  await s.until(() => s.server.count('GET', briefPath('st-1')) === 2 && s.canSend(), '다시 읽기');
+  assert.ok(s.alerts().includes('이미 처리 중인 조정이 있습니다'));
+});
+
+test('F-06-3 S3 ⑬ 답을 듣지 못하면 처리하지 못했다고 적지 않고 정산서와 승인 목록을 다시 읽는다', async (t) => {
+  const s = await openForm(t, { [`POST ${adjustPath('st-1')}`]: offline });
+  const lists = s.server.count('GET', LIST);
+  await s.read('st-1');
+  await s.write();
+  await s.click(s.button('조정 요청'));
+  await s.until(() => s.alerts().includes('처리되었는지 알 수 없습니다') && s.server.count('GET', briefPath('st-1')) === 2, '모름');
+  assert.ok(s.server.count('GET', LIST) > lists);
 });
