@@ -12,7 +12,7 @@ import {
   MemoryRecipientDirectory,
   type FanNotifyWiring,
 } from '../src/modules/notify/index.js';
-import { isSubscriptionNotice, messageOf, WEB_PUSH_PRIMARY_KINDS } from '../src/modules/notify/domain/fan-notify.js';
+import { daytimeKst, isSubscriptionNotice, messageOf, WEB_PUSH_PRIMARY_KINDS } from '../src/modules/notify/domain/fan-notify.js';
 import { notificationInboxCategoryOf } from '../src/modules/notify/domain/notification-inbox.js';
 import { NotificationIntake } from '../src/modules/notify/application/notification-intake.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
@@ -163,5 +163,29 @@ describe('N-T23 로그인 수단 변경·계정 병합', () => {
     expect(notificationInboxCategoryOf('AD_CONSENT_RESULT')).toBe('SECURITY');
     expect(isSubscriptionNotice('AD_CONSENT_RESULT')).toBe(false);
     await expect(intake.adConsentChanged({ eventKey: randomUUID(), accountId, change: 'GRANTED', occurredAt: '어제' })).rejects.toThrow();
+  });
+
+  test('N-T43 2년마다 하는 동의 확인은 동의한 날과 끄는 방법을 실어 한 번 보내고, 메일에서 로그인 없이 거부할 수 있으며, 밤이면 아침 8시로 미룬다', async () => {
+    const accountId = randomUUID();
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'two-years@example.com', adConsent: true });
+    const intake = svc.app.get(NotificationIntake);
+    const e = { eventKey: randomUUID(), accountId, change: 'RECONFIRM_DUE' as const, agreedAt: '2024-12-04T16:00:00.000Z', occurredAt: '2026-11-05T00:00:00.000Z' };
+    expect(await intake.adConsentChanged(e)).toEqual({ created: 2, duplicate: 0 });
+    expect(await intake.adConsentChanged(e)).toEqual({ created: 0, duplicate: 2 });
+    await svc.app.get(FanNotificationWorker).processDue(new Date(NOW_MS));
+    const [sent, ...more] = mail.sent.filter((m) => m.to === 'two-years@example.com');
+    expect(more).toEqual([]);
+    expect(sent!.subject).toBe('광고성 정보 수신 동의를 확인해 주세요');
+    expect(sent!.body).toMatch(/피켓\(PEAKET\)이 2024년 12월 5일에 받은 광고성 정보 수신 동의가 곧 2년이 됩니다/);
+    expect(sent!.headers['list-unsubscribe']).toMatch(/\/v1\/subscription-opt-outs\/[A-Za-z0-9_-]+>$/);
+    expect(sent!.headers['list-unsubscribe-post']).toBe('List-Unsubscribe=One-Click');
+    expect(notificationInboxCategoryOf('AD_CONSENT_RECONFIRM')).toBe('SECURITY');
+    // 동의한 날이 없으면 알릴 수 없다
+    await expect(intake.adConsentChanged({ ...e, eventKey: randomUUID(), agreedAt: undefined })).rejects.toThrow();
+
+    const kst = (iso: string) => Date.parse(`${iso}+09:00`);
+    expect(daytimeKst(kst('2026-11-05T09:00:00'))).toBe(kst('2026-11-05T09:00:00'));
+    expect(daytimeKst(kst('2026-11-05T21:00:00'))).toBe(kst('2026-11-06T08:00:00'));
+    expect(daytimeKst(kst('2026-11-06T04:30:00'))).toBe(kst('2026-11-06T08:00:00'));
   });
 });

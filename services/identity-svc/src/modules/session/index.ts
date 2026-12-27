@@ -33,6 +33,7 @@ export { SetAccountHold } from './application/set-account-hold.js';
 export { RedisMergeProposals } from './adapters/redis-merge-proposals.js';
 export { RedisNicknameCheckLimits } from './adapters/redis-nickname-check-limits.js';
 export { PurgeIncompleteSignups } from './application/purge-incomplete-signups.js';
+export { ReconfirmAdConsents } from './application/reconfirm-ad-consents.js';
 export { MERGE_CHECK_BREAKER, mergeCheckersFromEnv } from './adapters/grpc-merge-checkers.js';
 export { GrpcMergeNotice } from './adapters/grpc-merge-notice.js';
 export { MergeNoticeSignals } from './adapters/prom-merge-notice-signals.js';

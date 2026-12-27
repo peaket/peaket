@@ -37,6 +37,7 @@ export type FanNoticeKind =
   | 'LOGIN_METHOD_UNLINKED'
   | 'NEW_DEVICE_LOGIN'
   | 'AD_CONSENT_RESULT'
+  | 'AD_CONSENT_RECONFIRM'
   | 'ACCOUNT_MERGED'
   | 'DEVICE_KEY_REISSUED'
   | 'DEVICE_KEY_LATE_ISSUE'
@@ -114,8 +115,9 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'WALLET_OPEN_REMINDER',
   // 본인이 하지 않았으면 알아채야 하는 계정 보안 통지
   'NEW_DEVICE_LOGIN',
-  // 14일 안에 닿아야 하는 법정 통지(정보통신망법 §50⑦)
+  // 기한 안에 닿아야 하는 법정 통지(정보통신망법 §50⑦·⑧)
   'AD_CONSENT_RESULT',
+  'AD_CONSENT_RECONFIRM',
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
   'ACCOUNT_MERGED',
@@ -211,6 +213,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'LOGIN_METHOD_UNLINKED',
   'NEW_DEVICE_LOGIN',
   'AD_CONSENT_RESULT',
+  'AD_CONSENT_RECONFIRM',
   'ACCOUNT_MERGED',
   'DEVICE_KEY_REISSUED',
   'DEVICE_KEY_LATE_ISSUE',
@@ -281,6 +284,7 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   LOGIN_METHOD_UNLINKED: ['provider'],
   NEW_DEVICE_LOGIN: ['deviceLabel', 'loggedInAt'],
   AD_CONSENT_RESULT: ['change', 'decidedAt'],
+  AD_CONSENT_RECONFIRM: ['agreedAt'],
   ACCOUNT_MERGED: [],
   DEVICE_KEY_REISSUED: ['type', 'registeredAt', 'ticketId'],
   DEVICE_KEY_LATE_ISSUE: ['type', 'registeredAt', 'ticketId'],
@@ -461,6 +465,13 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
         ? { title: '광고성 정보 수신 동의를 철회했습니다', body: `피켓(PEAKET)이 ${at}에 하신 광고성 정보 수신 동의 철회를 처리했습니다. 이제 광고성 정보를 보내지 않습니다. 예매와 환급처럼 거래에 필요한 안내는 계속 보냅니다.`, url: '/my/settings' }
         : { title: '광고성 정보 수신 동의를 처리했습니다', body: `피켓(PEAKET)이 ${at}에 하신 광고성 정보 수신 동의를 처리했습니다. 개인정보의 홍보 이용 동의까지 켜져 있을 때만 이메일과 웹 푸시로 보냅니다. 계정 설정에서 언제든지 철회할 수 있습니다.`, url: '/my/settings' };
     }
+    case 'AD_CONSENT_RECONFIRM':
+      // 전송자의 명칭, 동의한 사실과 날짜, 유지·철회하는 방법을 싣는다(정보통신망법 §50⑧, 시행령 §62의3)
+      return {
+        title: '광고성 정보 수신 동의를 확인해 주세요',
+        body: `피켓(PEAKET)이 ${kstDateText(text('agreedAt'))}에 받은 광고성 정보 수신 동의가 곧 2년이 됩니다. 계속 유지하려면 따로 하실 일이 없습니다. 더 받지 않으려면 계정 설정의 '알림 수신'에서 동의를 꺼 주세요.`,
+        url: '/my/settings',
+      };
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':
       return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my/settings' };
@@ -636,6 +647,15 @@ function kstText(iso: string | undefined): string {
 export function isNightKst(nowMs: number): boolean {
   const kstHour = new Date(nowMs + 9 * 60 * 60 * 1000).getUTCHours();
   return kstHour >= 21 || kstHour < 8;
+}
+
+/** 지금이 밤이면 다음 아침 8시(KST), 낮이면 지금. 시각을 미리 잡을 수 있는 안내에 쓴다(notify §7.2) */
+export function daytimeKst(nowMs: number): number {
+  if (!isNightKst(nowMs)) return nowMs;
+  const HOUR = 3_600_000;
+  const kst = nowMs + 9 * HOUR;
+  const today8 = Math.floor(kst / (24 * HOUR)) * 24 * HOUR + 8 * HOUR;
+  return (kst < today8 ? today8 : today8 + 24 * HOUR) - 9 * HOUR;
 }
 
 /** 광고는 08:00~20:59:59 KST에만 보낸다. 비광고는 밤에도 보낸다(notify §7.2·§7.3) */

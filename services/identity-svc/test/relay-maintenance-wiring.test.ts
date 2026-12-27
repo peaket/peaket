@@ -54,10 +54,11 @@ const ENV = {
   PEAKET_INV_REF_CONTACT_BRIDGE_UNTIL: '2026-01-01T00:00:00Z',
 };
 const OUTBOX_TASKS = ['outbox-partitions-drop', 'outbox-partitions-ensure'];
-/** relay.ts는 라벨 키 링과 이음 설정을 늘 넘기므로 조사용 가명 일 셋까지 스물이다 */
+/** relay.ts는 라벨 키 링과 이음 설정을 늘 넘기므로 조사용 가명 일 셋까지 스물하나다 */
 const IDENTITY_TASKS = [
   'withdrawal-finish',
   'signup-incomplete-purge',
+  'ad-consent-reconfirm',
   'refresh-hash-expired',
   'reauth-use-expired',
   'session-label-expired',

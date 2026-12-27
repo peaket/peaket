@@ -490,7 +490,8 @@ export class FanNotificationWorker {
       // 머리를 읽지 않는 메일 프로그램에서도 끌 수 있게 본문에 알림 신청 관리(SCR-054) 주소를 보인다(notify §7.4)
       body = `${body}\n\n알림을 그만 받으려면 알림 신청 관리에서 지워 주세요.\n${(this.d.publicOrigin ?? 'https://peaket.example').replace(/\/+$/, '')}/my/likes`;
     }
-    if (job.kind === 'AD') {
+    // 동의 확인 메일에서도 로그인 없이 바로 거부할 수 있게 한다(ADR-0621)
+    if (job.kind === 'AD' || job.kind === 'AD_CONSENT_RECONFIRM') {
       const base = (this.d.publicApiOrigin ?? 'https://api.peaket.example').replace(/\/+$/, '');
       headers['list-unsubscribe'] = `<${base}/v1/subscription-opt-outs/${adOptOutTokenFor(job.accountId, this.d.optOutKey)}>`;
       headers['list-unsubscribe-post'] = 'List-Unsubscribe=One-Click';

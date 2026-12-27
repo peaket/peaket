@@ -30,7 +30,8 @@ GRANT SELECT, INSERT, UPDATE ON "admin_security_notice" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE ON "admin_session" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_unlock_link" TO "identity_app";
 GRANT SELECT, INSERT ON "booth_reverification" TO "identity_app";
-GRANT SELECT, INSERT, DELETE ON "consent" TO "identity_app";
+-- 동의한 때(agreed_at)는 앱도 고치지 못한다. 2년마다 확인한 때만 고친다(ADR-0621)
+GRANT SELECT, INSERT, DELETE, UPDATE ("reconfirmed_at") ON "consent" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "device" TO "identity_app";
 GRANT SELECT, INSERT, DELETE ON "identity_conflict_attempt" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "identity_verification" TO "identity_app";

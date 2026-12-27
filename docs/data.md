@@ -177,6 +177,7 @@ erDiagram
         text notice_version "동의한 고지 문안의 판. 그 문안이 있는 문서의 시행일이다(TERMS는 이용약관, PRIVACY_REQUIRED·PRIVACY_PHONE은 개인정보 처리방침, MARKETING·MARKETING_USE·CI_LINKAGE·HUMAN_CHECK는 화면 문구를 바꾼 날, ADR-0235 결정 4). 새 판에 다시 동의하면 행을 더한다"
         text channels "MARKETING만. 수신 채널(docs/planning/03 §1.2)"
         timestamptz agreed_at "선택 동의(PRIVACY_PHONE·MARKETING·MARKETING_USE)를 철회하면 그 종류의 행을 지운다. 탈퇴하면 모두 지우고, 병합되면 흡수 계정의 행을 지운다(POL-034)"
+        timestamptz reconfirmed_at "MARKETING만. 2년마다 하는 동의 확인을 마지막으로 보낸 때. null이면 아직 보내지 않았다(정보통신망법 §50⑧, ADR-0621)"
     }
     session {
         uuid id PK

@@ -33,7 +33,14 @@ interface State {
   /** 조사용 연락처 가명(account_contact_ref, BOT-045). 키는 계정 ID|종류 */
   contacts: Map<string, { accountId: string; kind: ContactKind; ref: string; refPrev?: string | null; updatedAt: number }>;
   /** 동의 행(consent, BOT-047). 키는 계정 ID|종류|판 */
-  consents: Map<string, { accountId: string; kind: string; noticeVersion: string; channels: string | null; agreedAt: number }>;
+  consents: Map<string, { accountId: string; kind: string; noticeVersion: string; channels: string | null; agreedAt: number; reconfirmedAt?: number }>;
+}
+
+/** 확인할 때가 된 광고성 정보 수신 동의의 행. 하나라도 before보다 늦게 동의·확인했으면 빈 목록이다(PostgreSQL 저장소와 같은 규칙) */
+function adConsentsDue(s: State, accountId: string, before: number) {
+  if (s.accounts.get(accountId)?.status !== 'ACTIVE') return [];
+  const rows = [...s.consents].filter(([, c]) => c.accountId === accountId && c.kind === 'MARKETING');
+  return rows.every(([, c]) => Math.max(c.agreedAt, c.reconfirmedAt ?? 0) <= before) ? rows : [];
 }
 
 const empty = (): State => ({ accounts: new Map(), providers: new Map(), staffProviders: new Map(), devices: new Map(), sessions: new Map(), keys: new Map(), hashes: new Map(), events: [], reauthUses: new Map(), outbox: [], holds: new Map(), merges: new Map(), contacts: new Map(), consents: new Map() });
@@ -321,6 +328,10 @@ export class MemorySessionStore implements SessionStore {
     );
   }
 
+  async adConsentsToReconfirm(before: number, after: string, limit: number): Promise<string[]> {
+    return this.#serial(() => [...this.#state.accounts.values()].filter((a) => a.id > after && adConsentsDue(this.#state, a.id, before).length > 0).map((a) => a.id).sort().slice(0, limit));
+  }
+
   async clearEndedDeviceLabels(now: number): Promise<number> {
     return this.#serial(() => {
       let n = 0;
@@ -540,6 +551,12 @@ export class MemorySessionStore implements SessionStore {
       },
       recordNewDeviceLogin: async (i) => {
         s.outbox.push(newDeviceLoginMessage({ eventKey: randomUUID(), ...i }));
+      },
+      markAdConsentReconfirmed: async (accountId, before, now) => {
+        const due = adConsentsDue(s, accountId, before);
+        if (due.length === 0) return null;
+        for (const [k, c] of due) s.consents.set(k, { ...c, reconfirmedAt: now });
+        return { agreedAt: Math.max(...due.map(([, c]) => c.agreedAt)) };
       },
       recordAdConsentChanged: async (i) => {
         s.outbox.push(adConsentChangedMessage({ eventKey: randomUUID(), ...i }));

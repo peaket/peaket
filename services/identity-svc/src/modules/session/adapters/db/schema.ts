@@ -60,6 +60,7 @@ export const consent = pgTable(
     noticeVersion: text('notice_version').notNull(),
     channels: text('channels'),
     agreedAt: at('agreed_at').notNull(),
+    reconfirmedAt: at('reconfirmed_at'),
   },
   (t) => [
     unique('consent_account_kind_version_key').on(t.accountId, t.kind, t.noticeVersion),

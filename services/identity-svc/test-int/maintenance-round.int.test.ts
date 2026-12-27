@@ -16,6 +16,7 @@ const OUTBOX_TASKS = ['outbox-partitions-ensure', 'outbox-partitions-drop'];
 const IDENTITY_TASKS = [
   'withdrawal-finish',
   'signup-incomplete-purge',
+  'ad-consent-reconfirm',
   'refresh-hash-expired',
   'reauth-use-expired',
   'session-label-expired',

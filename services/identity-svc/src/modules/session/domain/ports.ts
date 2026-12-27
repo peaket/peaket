@@ -4,6 +4,9 @@ import type { ProfileConsent } from './profile.js';
 import type { ConsentKind } from './signup.js';
 import type { ActiveSession, LiveSession, LoginVerdict, Provider, ReauthOperation, ReauthStrength, TerminationReason } from './session.js';
 
+/** 광고 수신 동의 사건(asyncapi AdConsentChanged). RECONFIRM_DUE만 확인할 동의의 시각을 싣는다 */
+export type AdConsentEvent = { accountId: string; occurredAt: number } & ({ change: 'GRANTED' | 'WITHDRAWN' } | { change: 'RECONFIRM_DUE'; agreedAt: number });
+
 export interface CreateKeyRecord {
   provider: Provider;
   providerUserId: string;
@@ -168,7 +171,12 @@ export interface SessionTx {
   /** 새 기기 로그인 사건을 Outbox에 적는다(POL-019). 트랜잭션의 마지막 쓰기들 가운데 하나다 */
   recordNewDeviceLogin(i: { accountId: string; deviceLabel: string | null; occurredAt: number }): Promise<void>;
   /** 광고성 정보 수신 동의를 하거나 철회한 사건을 Outbox에 적는다(정보통신망법 §50⑦, ADR-0618). 트랜잭션의 마지막 쓰기다 */
-  recordAdConsentChanged(i: { accountId: string; change: 'GRANTED' | 'WITHDRAWN'; occurredAt: number }): Promise<void>;
+  recordAdConsentChanged(i: AdConsentEvent): Promise<void>;
+  /**
+   * 광고성 정보 수신 동의를 확인할 때가 된 계정이면 확인한 때를 now로 적고 가장 늦은 동의 시각을 준다(ADR-0621).
+   * 이용 중인 계정이 아니거나, 동의가 없거나, 동의·확인한 때가 before보다 늦으면 쓰지 않고 null이다
+   */
+  markAdConsentReconfirmed(accountId: string, before: number, now: number): Promise<{ agreedAt: number } | null>;
   /** 끝나지 않았고 만료 전인 그 계정의 세션 */
   activeSessions(accountId: string, now: number): Promise<ActiveSession[]>;
   /** 끝나지 않은 그 계정의 세션 ID(만료와 상관없이, 쓰기 잠금). 탈퇴가 모두 끝낸다(만료 경계에서 갱신과 겹쳐도 남지 않게) */
@@ -306,6 +314,8 @@ export interface SessionStore {
   investigationRefsOf(accountIds: readonly string[], since: number): Promise<InvestigationRefsRow[]>;
   /** 받는 사람 묶음(최대 500, 요청 순서). 이메일은 includeEmail일 때만 채운다(identity.proto RecipientQueryService, notify §2.1 E6) */
   recipientsOf(accountIds: readonly string[], includeEmail: boolean, includePhone?: boolean): Promise<RecipientRow[]>;
+  /** 광고성 정보 수신 동의를 확인할 때가 된 ACTIVE 계정을 ID 순으로 after 뒤부터 최대 limit개(정비 ad-consent-reconfirm, ADR-0621) */
+  adConsentsToReconfirm(before: number, after: string, limit: number): Promise<string[]>;
   /** 이메일은 있는데 EMAIL 연락처 가명 행이 없는 ACTIVE 계정을 ID 순으로 after 뒤부터 최대 limit개(정비 contact-ref-backfill) */
   accountsMissingEmailRef(after: string, limit: number): Promise<{ accountId: string; email: string }[]>;
   /** 새 판(writePrefix, 예 'k2.')이 아닌 EMAIL 행을 가진 ACTIVE 계정과 그 이메일·지금 값을 ID 순으로 after 뒤부터 최대 limit개(정비 contact-ref-rotate, BOT-046) */

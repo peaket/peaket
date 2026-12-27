@@ -379,6 +379,13 @@
       "when": 1795791605503,
       "tag": "0061_consent_human_check_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795791606503,
+      "tag": "0062_consent_reconfirmed_at",
+      "breakpoints": true
     }
   ]
 }

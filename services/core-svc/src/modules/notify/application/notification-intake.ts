@@ -15,6 +15,7 @@ import {
   ticketKeyNoticeDedupKey,
   TURN_ALERT_BATCH_MAX,
   TURN_ALERT_SEND_WITHIN_MS,
+  daytimeKst,
   WEB_PUSH_PRIMARY_KINDS,
   type FanNoticeKind,
   type NotificationChannel,
@@ -69,7 +70,9 @@ export interface NewDeviceLoginInput {
 export interface AdConsentChangedInput {
   eventKey: string;
   accountId: string;
-  change: 'GRANTED' | 'WITHDRAWN';
+  change: 'GRANTED' | 'WITHDRAWN' | 'RECONFIRM_DUE';
+  /** ISO 8601. RECONFIRM_DUE일 때 확인할 동의를 받은 시각 */
+  agreedAt?: string | undefined;
   /** ISO 8601. 그 의사를 밝힌 시각 */
   occurredAt: string;
 }
@@ -282,16 +285,25 @@ export class NotificationIntake {
     return out;
   }
 
-  /** 광고성 정보 수신 동의·철회의 처리 결과(정보통신망법 §50⑦, ADR-0618). 법정 통지라 광고 동의·밤 규칙과 상관없이 보내고 끌 수 없다 */
+  /**
+   * 광고성 정보 수신 동의·철회의 처리 결과(정보통신망법 §50⑦, ADR-0618)와 2년마다 하는 동의 확인(§50⑧, ADR-0621).
+   * 법정 통지라 광고 동의와 상관없이 보내고 끌 수 없다. 처리 결과는 밤에도 바로, 확인은 낮에 보낸다
+   */
   async adConsentChanged(i: AdConsentChangedInput): Promise<{ created: number; duplicate: number }> {
-    if (!isUuid(i.accountId) || !i.eventKey || !['GRANTED', 'WITHDRAWN'].includes(i.change) || !Number.isFinite(Date.parse(i.occurredAt))) throw new FanNotifyProblem('INVALID', '광고 수신 동의 사건 모양이 올바르지 않습니다');
-    const kind = 'AD_CONSENT_RESULT';
-    const vars = assertVars(kind, { change: i.change, decidedAt: i.occurredAt });
-    // 하루 넘게 발송이 막혀도 버리지 않는다. 법의 기한이 14일이다
-    const expiresAt = new Date(this.d.clock.now() + 14 * DAY);
+    const due = i.change === 'RECONFIRM_DUE';
+    const at = due ? i.agreedAt : i.occurredAt;
+    if (!isUuid(i.accountId) || !i.eventKey || !['GRANTED', 'WITHDRAWN', 'RECONFIRM_DUE'].includes(i.change) || at === undefined || !Number.isFinite(Date.parse(at))) {
+      throw new FanNotifyProblem('INVALID', '광고 수신 동의 사건 모양이 올바르지 않습니다');
+    }
+    const kind = due ? 'AD_CONSENT_RECONFIRM' : 'AD_CONSENT_RESULT';
+    const vars = assertVars(kind, due ? { agreedAt: at } : { change: i.change, decidedAt: at });
+    const now = this.d.clock.now();
+    const nextAttemptAt = new Date(due ? daytimeKst(now) : now);
+    // 하루 넘게 발송이 막혀도 버리지 않는다. 처리 결과의 법정 기한이 14일이다
+    const expiresAt = new Date(now + 14 * DAY);
     const out = { created: 0, duplicate: 0 };
     for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
-      const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, expiresAt, dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });
+      const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, nextAttemptAt, expiresAt, dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });
       out[r] += 1;
     }
     return out;

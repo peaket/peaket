@@ -21,7 +21,7 @@
     },
     {
       "name": "change",
-      "doc": "GRANTED는 광고성 정보 수신에 동의했다. WITHDRAWN은 동의를 철회했거나 수신을 거부했다",
+      "doc": "GRANTED는 광고성 정보 수신에 동의했다. WITHDRAWN은 동의를 철회했거나 수신을 거부했다. RECONFIRM_DUE는 2년마다 하는 동의 확인의 때가 됐다(ADR-0621)",
       "type": {
         "type": "enum",
         "name": "AdConsentChange",
@@ -29,9 +29,29 @@
         "symbols": [
           "UNRECOGNIZED",
           "GRANTED",
-          "WITHDRAWN"
+          "WITHDRAWN",
+          "RECONFIRM_DUE"
         ]
       }
+    },
+    {
+      "name": "agreedAt",
+      "doc": "확인할 동의를 받은 시각",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "change": [
+            "RECONFIRM_DUE"
+          ]
+        }
+      ]
     },
     {
       "name": "occurredAt",

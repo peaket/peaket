@@ -9,8 +9,9 @@ import * as zod from 'zod';
 export const AdConsentChanged = zod.object({
   "eventKey": zod.uuid().describe('중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값'),
   "accountId": zod.uuid(),
-  "change": zod.enum(['GRANTED', 'WITHDRAWN']).describe('GRANTED는 광고성 정보 수신에 동의했다. WITHDRAWN은 동의를 철회했거나 수신을 거부했다'),
-  "occurredAt": zod.iso.datetime({"offset":true}).describe('그 의사를 밝힌 시각. 알림에 날짜로 적는다')
+  "change": zod.enum(['GRANTED', 'WITHDRAWN', 'RECONFIRM_DUE']).describe('GRANTED는 광고성 정보 수신에 동의했다. WITHDRAWN은 동의를 철회했거나 수신을 거부했다. RECONFIRM_DUE는 바뀐 것은 없고 2년마다 하는 동의 확인의 때가 됐다(ADR-0621)'),
+  "agreedAt": zod.iso.datetime({"offset":true}).optional().describe('확인할 동의를 받은 시각. 알림에 날짜로 적는다'),
+  "occurredAt": zod.iso.datetime({"offset":true}).describe('그 의사를 밝힌 시각. RECONFIRM_DUE면 확인을 시작한 시각이다')
 })
 
 export type AdConsentChanged = zod.input<typeof AdConsentChanged>;

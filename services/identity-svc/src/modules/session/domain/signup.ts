@@ -54,6 +54,14 @@ export const CONSENT_NOTICE_VERSIONS: Readonly<Record<ConsentKind, string>> = Ob
 /** 마케팅 수신 채널 기본값 [가정](docs/planning/03 §1.2, ADR-0203 결정 1) */
 export const MARKETING_CHANNELS = 'EMAIL,PUSH';
 
+/** 2년이 되기 전에 미리 확인하는 날 수 [가정](ADR-0621) */
+const AD_CONSENT_RECONFIRM_LEAD_MS = 30 * 86_400_000;
+/** 동의한 때나 마지막으로 확인한 때가 이 시각이거나 더 이르면 다시 확인할 때다(정보통신망법 §50⑧: 동의받은 날부터 2년마다) */
+export function adConsentReconfirmBefore(now: number): number {
+  const d = new Date(now + AD_CONSENT_RECONFIRM_LEAD_MS);
+  return d.setUTCFullYear(d.getUTCFullYear() - 2);
+}
+
 /** 닉네임 확인의 세션별 요청 한도와 창 [가정](ADR-0235 결정 5) */
 export const NICKNAME_CHECK_LIMIT = 30;
 export const NICKNAME_CHECK_WINDOW_MS = 60_000;

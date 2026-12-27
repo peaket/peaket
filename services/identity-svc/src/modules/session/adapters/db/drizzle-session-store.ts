@@ -157,6 +157,16 @@ export class DrizzleSessionStore implements SessionStore {
     }
   }
 
+  async adConsentsToReconfirm(before: number, after: string, limit: number): Promise<string[]> {
+    // 유일 제약의 인덱스(계정, 종류, 판)를 계정 ID 순으로 앞에서부터 한 번 읽는다
+    const r = await this.database.db.execute<{ account_id: string }>(sql`
+      select c.account_id::text as account_id from consent c join account a on a.id = c.account_id and a.status = 'ACTIVE'
+      where c.kind = 'MARKETING' and c.account_id > ${after}::uuid
+      group by c.account_id having max(greatest(c.agreed_at, c.reconfirmed_at)) <= ${date(before)}
+      order by c.account_id limit ${limit}`);
+    return r.rows.map((x) => x.account_id);
+  }
+
   async purgeReauthUses(now: number): Promise<number> {
     const gone = await this.database.db.delete(reauthTokenUse).where(lte(reauthTokenUse.expiresAt, date(now))).returning({ jti: reauthTokenUse.jti });
     return gone.length;
@@ -493,6 +503,17 @@ export class DrizzleSessionStore implements SessionStore {
       },
       recordAdConsentChanged: async (i) => {
         await writeOutbox(tx, this.clock, [adConsentChangedMessage({ eventKey: uuidv7(this.clock), ...i })]);
+      },
+      markAdConsentReconfirmed: async (accountId, before, now) => {
+        // 잠근 행의 조건을 다시 보므로 같은 순간 철회했거나 다른 정비가 먼저 적었으면 0줄이다. 새 판에 다시 동의한 행이 있으면 그 동의가 기준이다
+        const r = await tx.execute<{ agreed_at: Date | string }>(sql`
+          update consent c set reconfirmed_at = ${date(now)}
+          where c.account_id = ${accountId}::uuid and c.kind = 'MARKETING' and greatest(c.agreed_at, c.reconfirmed_at) <= ${date(before)}
+            and exists (select 1 from account a where a.id = c.account_id and a.status = 'ACTIVE')
+            and not exists (select 1 from consent n where n.account_id = c.account_id and n.kind = 'MARKETING' and greatest(n.agreed_at, n.reconfirmed_at) > ${date(before)})
+          returning c.agreed_at`);
+        if (r.rows.length === 0) return null;
+        return { agreedAt: Math.max(...r.rows.map((x) => new Date(x.agreed_at).getTime())) };
       },
       bindDevice: async (accountId, deviceRef, now, prevRef) => {
         // 키 회전의 이음: 새 판 값의 행이 없고 옛 판 값의 행이 있으면 그 행을 새 판 값으로 바꾼다(새 기기로 세지 않는다, BOT-046)

@@ -2,6 +2,7 @@
 import 'reflect-metadata';
 import { createDatabase, type Database, systemClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
+import pgDriver from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateIdentity } from '../scripts/migrate.mjs';
 import { DrizzleSessionStore } from '../src/modules/session/adapters/db/drizzle-session-store.js';
@@ -67,7 +68,11 @@ describe('BAT-455 받는 사람 묶음 조회', () => {
     expect(await consentOf()).toEqual([false, true]);
     expect((await db.pool.query('select 1 from consent where account_id = $1', [a])).rows).toHaveLength(0);
     // 처리 결과를 알릴 사건은 두 번 눌러도 하나다(I-T96 ④)
-    const events = await db.pool.query<{ payload: Buffer }>("select payload from outbox where topic = 'identity.ad-consents-changed' and msg_key = $1", [a]);
+    // 앱 역할은 Outbox를 읽지 못하므로 표 주인 연결로 본다
+    const owner = new pgDriver.Client({ connectionString: pg.url });
+    await owner.connect();
+    const events = await owner.query<{ payload: Buffer }>("select payload from outbox where topic = 'identity.ad-consents-changed' and msg_key = $1", [a]);
+    await owner.end();
     expect(events.rows.map((e) => JSON.parse(e.payload.toString()))).toEqual([{ eventKey: expect.any(String), accountId: a, change: 'WITHDRAWN', occurredAt: expect.any(String) }]);
   });
 });
