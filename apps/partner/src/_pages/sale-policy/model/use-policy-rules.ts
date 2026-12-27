@@ -3,6 +3,7 @@
 // 규칙은 이름이 겹칠 수 있고 지우면 차례가 밀리므로, 읽을 때 붙인 번호(id)로만 가리킨다. 보낼 때는 서버가 준 규칙을 고쳐 적지 않는다.
 import { useEffect, useRef, useState } from 'react';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
+import { isAnswerLost } from '@/shared/api/problem';
 import { readPolicy, savePolicy } from './api';
 import { saveFailureOf, type SaveFailure } from './failures';
 import { isSameRule } from './form';
@@ -35,10 +36,13 @@ export function usePolicyRules(productionId: string, { onSaved, onSaveFailed }: 
   // 같은 틱에 두 번 눌러도 한 번만 간다
   const isWorking = useRef(false);
   const lastId = useRef(0);
+  /** 저장의 답을 잃은 적이 있는가. 새 판을 받을 때까지 기억한다 */
+  const wasLost = useRef(false);
   const reading = useRef<AbortController | null>(null);
 
   async function read(signal: AbortSignal): Promise<Policy> {
     const { rules, version, pending } = await readPolicy(productionId, signal);
+    wasLost.current = false;
     const saved = rules.map((rule) => ({ id: (lastId.current += 1), rule }));
     return { status: 'ready', saved, items: saved, version, pending };
   }
@@ -100,10 +104,12 @@ export function usePolicyRules(productionId: string, { onSaved, onSaveFailed }: 
         const answer = await savePolicy(productionId, version, rules);
         // 저장하는 사이 넣거나 지운 것은 저장된 것이 아니다. 보낸 목록만 저장된 것으로 둔다
         setPolicy((now) => (now.status === 'ready' ? { ...now, saved: sent, version: answer.version, pending: answer.pending } : now));
+        wasLost.current = false;
         setOutcome({ kind: 'saved' });
         onSaved(answer.pending);
       } catch (error) {
-        setOutcome({ kind: 'failed', ...saveFailureOf(error, rules) });
+        setOutcome({ kind: 'failed', ...saveFailureOf(error, rules, wasLost.current) });
+        if (isAnswerLost(error)) wasLost.current = true;
         onSaveFailed(error);
       }
     });
