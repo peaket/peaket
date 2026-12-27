@@ -16,13 +16,12 @@ export function useDeliveryResend({ load, setNotice }: { load: () => Promise<voi
   const [draft, setDraft] = useState<ResendDraft | null>(null);
   const [isReauthOpen, setReauthOpen] = useState(false);
   const token = useRef<string | null>(null);
-  const key = useRef<string | null>(null);
+  /** 다시 써야 하는 멱등 키(대상·사유별). 창을 닫았다 열어 같은 내용을 보내도 고객에게 두 번 가지 않는다 */
+  const keptKeys = useRef(new Map<string, string>());
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const focusReason = () => requestAnimationFrame(() => reasonRef.current?.focus());
 
-  /** 대화상자를 열 때마다 새 멱등 키다 */
   const open = (delivery: DeliveryView) => {
-    key.current = crypto.randomUUID();
     setNotice(null);
     setDraft({ delivery, reason: '', error: null, busy: false });
     focusReason();
@@ -31,7 +30,6 @@ export function useDeliveryResend({ load, setNotice }: { load: () => Promise<voi
   const close = () => {
     if (draft?.busy) return;
     setDraft(null);
-    key.current = null;
   };
 
   const send = async (delivery: DeliveryView, reason: string, requestKey: string, reauthToken: string) => {
@@ -52,13 +50,18 @@ export function useDeliveryResend({ load, setNotice }: { load: () => Promise<voi
       setReauthOpen(true);
       return;
     }
-    const requestKey = key.current ?? crypto.randomUUID();
-    key.current = requestKey;
+    const content = JSON.stringify([draft.delivery.deliveryId, reason]);
+    const requestKey = keptKeys.current.get(content) ?? crypto.randomUUID();
+    const keepKey = (attempt: { status: number; type?: string }) => {
+      const kept = resendKeyAfter(requestKey, attempt);
+      if (kept === null) keptKeys.current.delete(content);
+      else keptKeys.current.set(content, kept);
+    };
     setDraft({ ...draft, reason, busy: true, error: null });
     setNotice(null);
     try {
       await send(draft.delivery, reason, requestKey, reauthToken);
-      key.current = resendKeyAfter(requestKey, { status: 202 });
+      keepKey({ status: 202 });
       token.current = null;
       setDraft(null);
       setNotice({ tone: 'ok', text: '다시 보내기를 요청했습니다. 결과는 목록의 상태로 확인해 주세요' });
@@ -68,7 +71,7 @@ export function useDeliveryResend({ load, setNotice }: { load: () => Promise<voi
       const problemOf = (e ?? {}) as ProblemLike;
       const status = typeof problemOf.status === 'number' ? problemOf.status : 0;
       const type = typeof problemOf.type === 'string' ? problemOf.type.split('/').pop() : undefined;
-      key.current = resendKeyAfter(requestKey, { status, ...(type ? { type } : {}) });
+      keepKey({ status, ...(type ? { type } : {}) });
       // 재인증 토큰은 한 번 쓰면 끝난다. 다음 시도는 새로 인증한다
       token.current = null;
       setDraft({ ...draft, reason, busy: false, error: mapped.text });

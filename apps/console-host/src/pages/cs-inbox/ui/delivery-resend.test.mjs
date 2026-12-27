@@ -191,3 +191,15 @@ test('N-T30 ⑬-d CS 건 다시 열기는 한 번에 하나만 보내고, 된 �
   const [call] = s.server.calls.filter((c) => c.method === 'POST');
   assert.deepEqual([call.body, call.headers['x-requested-with'], call.headers['idempotency-key'], call.headers['x-reauth-token']], [undefined, 'XMLHttpRequest', undefined, undefined]);
 });
+
+test('N-T30 ⑩ 답을 듣지 못한 다시 보내기는 창을 닫았다 열어 같은 사유로 보내도 같은 멱등 키다', async (t) => {
+  const s = await openPanel(t, deliveryServer({ [resendOf('d1')]: offline }));
+  const once = async () => { await openResend(s, 'd1'); await s.change(reasonOf(s), '사유'); await press(s); await reauth(s); };
+  await once();
+  await s.until(() => s.alerts() !== '', '끊김');
+  await s.click(inside(s, dialog(s), '취소'));
+  s.server.routes[resendOf('d1')] = done(202, { deliveryId: 'd1' });
+  await once();
+  await s.until(() => dialog(s) === undefined, '보냄');
+  assert.equal(new Set(resends(s).map((x) => x.headers['idempotency-key'])).size, 1);
+});

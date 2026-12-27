@@ -1,6 +1,6 @@
 // SCR-067 표본 판정 보내기(createOpsBotReviewSampleJudgement, FR-049). 표본마다 한 번만 기록한다.
 // 입력과 멱등 키는 표본을 그리는 칸(ui/JudgementPanel.tsx)이 갖는다. 보내는 중·알림은 기록한 표본이 목록에서 빠진 뒤에도 이어져야 해 여기에 둔다.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@peaket/api-client';
 import { recordedNotice, type EvidenceKind, type ReviewKind, type Verdict } from './review';
@@ -20,10 +20,9 @@ export function useSampleJudgement(eventId: string, reviewKind: ReviewKind) {
   const client = useQueryClient();
   const [isBusy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  /** 판정을 보내다 안 것(기한 지남·권한 없음). 회차나 종류를 바꾸면 지운다 */
-  const [refused, setRefused] = useState<Extract<Load, { kind: 'expired' | 'no-access' }> | null>(null);
-
-  useEffect(() => setRefused(null), [eventId, reviewKind]);
+  /** 판정을 보내다 안 것(기한 지남·권한 없음). 보낸 회차와 종류의 것이라, 답이 오기 전에 옮겨 갔으면 옮겨 간 쪽을 막지 않는다 */
+  const [refusal, setRefusal] = useState<{ eventId: string; reviewKind: ReviewKind; load: Extract<Load, { kind: 'expired' | 'no-access' }> } | null>(null);
+  const refused = refusal?.eventId === eventId && refusal.reviewKind === reviewKind ? refusal.load : null;
 
   const judge = async ({ sampleId, verdict, evidence }: Judgement, key: string): Promise<JudgementOutcome> => {
     setBusy(true);
@@ -41,7 +40,7 @@ export function useSampleJudgement(eventId: string, reviewKind: ReviewKind) {
     } catch (e) {
       const failure = judgementFailure(e);
       if (failure.kind === 'notice') setNotice(failure.message);
-      else setRefused({ kind: failure.kind });
+      else setRefusal({ eventId, reviewKind, load: { kind: failure.kind } });
       if (failure.refresh) await botReviewChanged(client, eventId, reviewKind);
       return failure.clearKey ? 'rejected' : 'retry-same-key';
     } finally {

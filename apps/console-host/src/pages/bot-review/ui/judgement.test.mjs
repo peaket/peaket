@@ -148,3 +148,15 @@ test('FR-049 표본을 읽지 못하면 까닭을 알리고 [다시 시도]로 �
   await s.click(s.button('다시 시도'));
   await s.until(() => s.text().includes('세션-s1'), '다시 읽기');
 });
+
+test('BOT-080 앞 종류에 보낸 판정의 늦은 410이 옮겨 간 종류를 기한 지남으로 만들지 않는다', async (t) => {
+  const answer = held(status(410, 'gone'));
+  const s = await openReview(t, reviewServer({ [judgeOf('s1')]: answer }));
+  await choose(s, 's1', 'HUMAN');
+  await s.click(submit(s));
+  await s.click(s.button('출시 뒤 사람 기준'));
+  await s.until(() => s.text().includes('세션-s1'), '다른 종류');
+  answer.release();
+  await s.settle();
+  assert.ok(!s.alerts().includes('검토 기한이 지났습니다'));
+});
