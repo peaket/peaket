@@ -1,6 +1,6 @@
 // shop 상품 상태·검증 단위 시험(BUILD_ORDER BAT-610 서버 잔여, FR-024).
 import { describe, expect, test } from 'vitest';
-import { ProductProblem, productEtag, statusOf, validateInput, validatePatch } from '../src/modules/shop/domain/product.js';
+import { ProductProblem, productEtag, statusOf, toView, validateInput, validatePatch } from '../src/modules/shop/domain/product.js';
 import { MemoryProductStore } from '../src/modules/shop/index.js';
 import type { ProductRecord } from '../src/modules/shop/index.js';
 
@@ -31,6 +31,15 @@ describe('shop 상품 상태', () => {
 
   test('ETag는 판을 큰따옴표로 감싼다', () => {
     expect(productEtag(3)).toBe('"3"');
+  });
+});
+
+describe('파트너 상품의 대표 사진(ADR-0609 결정 4)', () => {
+  const record = (attributes: Record<string, unknown>) => ({ ...base, productId: 'p1', name: '응원봉', type: 'MERCH', price: 1000, fulfillments: ['PICKUP'], attributes }) as unknown as ProductRecord;
+
+  test('PI-01 팬 상점과 같은 주소를 주고, 없거나 http가 아니면 null이다', () => {
+    expect(toView(record({ imageUrl: 'https://img.peaket.example/goods/1' }), now, undefined).imageUrl).toBe('https://img.peaket.example/goods/1');
+    for (const imageUrl of [undefined, null, 3, 'javascript:alert(1)', '주소 아님']) expect(toView(record({ imageUrl }), now, undefined).imageUrl).toBeNull();
   });
 });
 

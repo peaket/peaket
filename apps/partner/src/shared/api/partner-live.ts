@@ -27,6 +27,8 @@ export interface PartnerProductSummary {
   productId: string;
   name: string;
   type: string;
+  /** 대표 사진 파생본의 기준 주소. 사진이 없으면 null */
+  imageUrl?: string | null;
   ticketLinked: boolean;
   status: ProductStatus;
   price: number;

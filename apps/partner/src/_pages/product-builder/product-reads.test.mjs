@@ -465,3 +465,12 @@ test('MS-18 ④ 이의 제기가 403이면 할 수 없는 까닭을 알린다', 
   await waitAlert(s, /관리자|권한/, '403');
   assert.equal(doneSaid(s), '');
 });
+
+test('ADR-0609 PI-02 상품 목록은 사진이 있으면 가장 작은 파생본을, 없으면 상자 그림을 보인다. 사진은 이름 옆 장식이라 낭독하지 않는다', async (t) => {
+  const s = await openMerch(t, 'list', { products: [productOf(1, { imageUrl: 'https://img.peaket.example/goods/1/' }), productOf(2, { imageUrl: null })] });
+  await s.until(() => listed(s).length === 2, '상품 두 줄');
+  const images = inMainAnyWidth(s, (n) => n.tag === 'img');
+  assert.ok(images.length > 0);
+  for (const img of images) assert.deepEqual([img.getAttribute('src'), img.getAttribute('alt')], ['https://img.peaket.example/goods/1/320.webp', '']);
+  assert.equal(inMainAnyWidth(s, (n) => (n.getAttribute('class') ?? '').split(' ').includes('ic-box')).length, images.length);
+});

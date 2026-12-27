@@ -2,7 +2,7 @@
 // 저장 상태(DRAFT·HIDDEN)는 내보내지 않고 판매 기간·재고로 UPCOMING·ON_SALE·SOLD_OUT·ENDED를 계산한다.
 // 판매자 내부 값(수수료율·반품 주소·재고 원장)·개인 값은 싣지 않는다. 유형 속성은 공개 키만 골라 낸다.
 import { commonAttributesOf } from '@peaket/validation/product-types';
-import { statusOf, type Fulfillment, type ProductRecord } from './product.js';
+import { httpUrl, statusOf, type Fulfillment, type ProductRecord } from './product.js';
 
 /** 계약 ShopProductSummary.saleStatus */
 export type SaleStatus = 'UPCOMING' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED';
@@ -207,15 +207,4 @@ function integerOrNull(value: unknown): number | null {
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
-}
-
-/** 사진 주소는 http(s)만 공개한다. 형식이 틀리면 null이다 */
-function httpUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? value : null;
-  } catch {
-    return null;
-  }
 }

@@ -47,6 +47,8 @@ export interface ProductView {
   productId: string;
   name: string;
   type: string;
+  /** 대표 사진 파생본의 기준 주소. 팬 상점의 목록과 같은 값이다 */
+  imageUrl: string | null;
   ticketLinked: boolean;
   status: ProductStatus;
   price: number;
@@ -124,11 +126,23 @@ export function statusOf(p: Pick<ProductRecord, 'status' | 'limitedQty' | 'stock
   return 'ON_SALE';
 }
 
+/** 사진 주소는 http(s)만 공개한다. 형식이 틀리면 null이다 */
+export function httpUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function toView(p: ProductRecord, now: Date, linked: { productionId: string; title: string } | undefined): ProductView {
   return {
     productId: p.productId,
     name: p.name,
     type: p.type,
+    imageUrl: httpUrl(p.attributes.imageUrl),
     ticketLinked: p.ticketLinked,
     status: statusOf(p, now),
     price: p.price,

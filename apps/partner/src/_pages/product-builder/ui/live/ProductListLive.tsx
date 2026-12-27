@@ -23,10 +23,20 @@ const STATUS_OPTIONS: readonly { value: '' | ProductStatus; label: string }[] = 
   { value: 'ENDED', label: '판매 끝' },
 ];
 
-function Thumb() {
+/** 40px 자리의 두 배 화면까지 선명한 가장 작은 파생본(docs/frontend.md §5.14.1) */
+const THUMB_FILE = '320.webp';
+
+/** 상품 사진. 이름이 바로 옆에 있어 장식으로 둔다. 사진이 없거나 받지 못하면 상자 그림이다 */
+function Thumb({ imageUrl }: { imageUrl: string | null | undefined }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const isShown = Boolean(imageUrl) && failedUrl !== imageUrl;
   return (
-    <span className="card-flat center muted" style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r-md)' }} aria-hidden="true">
-      <i className="ic ic-box" />
+    <span className="card-flat center muted" style={{ width: 40, height: 40, flex: 'none', padding: 0, overflow: 'hidden', borderRadius: 'var(--r-md)' }} aria-hidden="true">
+      {isShown ? (
+        <img src={`${imageUrl!.replace(/\/+$/, '')}/${THUMB_FILE}`} alt="" width={40} height={40} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setFailedUrl(imageUrl!)} />
+      ) : (
+        <i className="ic ic-box" />
+      )}
     </span>
   );
 }
@@ -37,7 +47,7 @@ function Row({ p }: { p: PartnerProductSummary }) {
     <tr>
       <td>
         <div className="row" style={{ gap: 10 }}>
-          <Thumb />
+          <Thumb imageUrl={p.imageUrl} />
           <span className="fw-b">{p.name}</span>
         </div>
       </td>
@@ -205,7 +215,7 @@ export function LiveProductListSection({ newHref }: { newHref: string }) {
                 <li key={p.productId}>
                   <article className="card col" style={{ padding: '14px 16px', gap: 10 }} aria-labelledby={`pl-${p.productId}`}>
                     <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
-                      <Thumb />
+                      <Thumb imageUrl={p.imageUrl} />
                       <div className="col grow" style={{ gap: 2 }}>
                         <h3 className="t-md fw-b" id={`pl-${p.productId}`}>
                           {p.name}
