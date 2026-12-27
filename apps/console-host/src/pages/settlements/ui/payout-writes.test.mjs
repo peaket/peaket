@@ -213,3 +213,47 @@ test('LCH-110 ④ 사유가 비면 재인증을 열지 않고 그 칸을 짚으�
   assert.equal(s.focused().tag, 'textarea');
   assert.equal(textOf(s.all((n) => n.id === 'receivable-action-title')[0]), '미수금을 청구합니다');
 });
+
+test('LCH-110 ① 포트원 잔액을 비워 두면 0원으로 보내지 않고 적으라고 알린다. 0은 적은 값이라 보낸다', async (t) => {
+  const s = await openPayouts(t, { [`POST ${BATCHES}`]: ok({ batchId: 'b-3' }) }, 'operator');
+  await s.click(s.button('확인 요청'));
+  await s.change(byId(s, 'request-pg'), 'PORTONE');
+  await s.change(byId(s, 'request-balance'), '  ');
+  await s.click(s.button('확인을 요청합니다'));
+  assert.deepEqual(s.server.writes(), []);
+  assert.ok(s.alerts().includes('포트원 지급대행 계좌 잔액을 적어 주세요'));
+  await s.change(byId(s, 'request-balance'), '0');
+  await s.click(s.button('확인을 요청합니다'));
+  assert.equal(bodyOf(sent(s, `POST ${BATCHES}`)[0]).portoneBalance.amount, 0);
+});
+
+test('LCH-110 ① 확인 요청의 답을 듣지 못해 다시 누르면 같은 멱등 키를 쓰고, 거절된 뒤에는 새 키를 쓴다', async (t) => {
+  const s = await openPayouts(t, { [`POST ${BATCHES}`]: status(503) }, 'operator');
+  await s.click(s.button('확인 요청'));
+  const send = async () => {
+    await s.click(s.button('확인을 요청합니다'));
+    await s.until(() => !s.button('확인을 요청합니다').props.disabled, '답');
+  };
+  await send();
+  assert.notEqual(s.alerts(), '');
+  s.server.routes[`POST ${BATCHES}`] = status(422, 'invalid-payout-batch');
+  await send();
+  await send();
+  const keys = sent(s, `POST ${BATCHES}`).map(keyOf);
+  assert.equal(keys.length, 3);
+  assert.equal(keys[0], keys[1], '답을 듣지 못한 요청이 새 요청으로 나갔다');
+  assert.notEqual(keys[1], keys[2]);
+});
+
+test('LCH-110 포트원 일괄 지급 ID는 적은 묶음에만 남고, 다른 묶음의 칸에 따라가지 않는다', async (t) => {
+  const B4 = batch('b-4', { pg: 'PORTONE' });
+  const s = await openPayouts(t, { [`GET ${BATCHES}`]: page([B2, B4]), [`GET ${BATCHES}/b-4`]: ok(detail(B4)) }, 'operator');
+  const bulkId = () => s.all((n) => n.getAttribute('aria-label') === '포트원 일괄 지급 ID')[0];
+  await s.until(() => bulkId(), '첫 묶음');
+  await s.change(bulkId(), 'bulk-b-2');
+  const rows = s.all((n) => n.tag === 'article' && n.closest('[aria-labelledby="h-batches"]'));
+  assert.equal(rows.length, 2);
+  await s.click(rows[1]);
+  await s.until(() => s.server.count('GET', `${BATCHES}/b-4`) === 1 && bulkId(), '둘째 묶음');
+  assert.equal(bulkId().value, '');
+});

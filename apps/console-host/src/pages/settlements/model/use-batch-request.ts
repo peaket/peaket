@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { ApiError } from '@peaket/api-client';
 import { InputError } from './payout-problem';
-import { newKey, type PayoutDesk } from './use-payout-desk';
+import type { PayoutDesk } from './use-payout-desk';
 
 type Pg = 'TOSS' | 'PORTONE';
 type PgStore = 'STANDARD' | 'ESCROW';
@@ -17,8 +17,16 @@ export interface BatchRequestForm {
 /** 'YYYY-MM-DDTHH:mm'. datetime-local 칸이 받는 길이다 */
 const DATETIME_LOCAL_LENGTH = 16;
 
+/** 적은 잔액. 비었거나 0 이상의 정수가 아니면 null이다(빈칸을 0원으로 읽지 않는다) */
+function balanceOf(typed: string): number | null {
+  const digits = typed.replaceAll(',', '').trim();
+  if (digits === '') return null;
+  const amount = Number(digits);
+  return Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
+}
+
 export function useBatchRequest({ desk, payoutDate, write }: { desk: PayoutDesk; payoutDate: string; write: boolean }) {
-  const { busy, setBusy, setNotice, load, tellWriteProblem } = desk;
+  const { busy, setBusy, setNotice, load, sendOnce, tellWriteProblem } = desk;
   const [requestOpen, setRequestOpen] = useState(false);
   const [form, setForm] = useState<BatchRequestForm>({
     pg: 'TOSS',
@@ -39,11 +47,11 @@ export function useBatchRequest({ desk, payoutDate, write }: { desk: PayoutDesk;
         payoutDate,
       };
       if (form.pg === 'PORTONE') {
-        const amount = Number(form.portoneAmount.replaceAll(',', ''));
-        if (!Number.isSafeInteger(amount) || amount < 0) throw new InputError('포트원 지급대행 계좌 잔액을 적어 주세요');
+        const amount = balanceOf(form.portoneAmount);
+        if (amount === null) throw new InputError('포트원 지급대행 계좌 잔액을 적어 주세요');
         body.portoneBalance = { amount, observedAt: new Date(form.observedAt).toISOString() };
       }
-      await ops.createOpsPayoutBatch(body, { headers: { 'Idempotency-Key': newKey() } });
+      await sendOnce(['batch', body], (key) => ops.createOpsPayoutBatch(body, { headers: { 'Idempotency-Key': key } }));
       setRequestOpen(false);
       setNotice({ tone: 'ok', text: '지급 묶음 확인을 요청했습니다. commander가 승인하면 결제사에 지급을 요청합니다.' });
       await load();
