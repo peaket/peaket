@@ -103,6 +103,33 @@ function withNextCustody(rows: readonly CustodyRecord[], input: Omit<CustodyReco
   return [...rows, { ...input, seq: (rows.at(-1)?.seq ?? 0) + 1, prevHash: '', rowHash: '' } as CustodyRecord];
 }
 
+/** 멱등 키를 본다. 끝난 같은 요청이면 그 결과를, 처음이면 undefined를 준다. 다른 요청에 쓴 키이거나 처리 중이면 던진다 */
+async function replayOf(store: Pick<FraudEvidenceStore, 'findByIdempotent'>, idem: IdempotentWrite): Promise<{ readonly result: unknown } | undefined> {
+  const found = await store.findByIdempotent(idem);
+  if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+  if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
+  return found.kind === 'replay' ? { result: found.result } : undefined;
+}
+
+interface EvidenceExportBody {
+  readonly kind: EvidenceExportKind;
+  readonly dataRequestId?: string;
+  readonly reason: string;
+}
+
+/** 양식과 상관없는 확인을 모두 지난 내보내기 한 건. 양식마다의 내보내기가 받는다 */
+interface EvidenceExportJob {
+  readonly actor: { accountId: string; role: string };
+  readonly bundleId: string;
+  readonly bundle: EvidenceBundleRecord;
+  readonly idem: IdempotentWrite;
+  readonly body: EvidenceExportBody;
+  readonly nowMs: number;
+  readonly posts: readonly ExternalPostRecord[];
+  /** 접속기록에 실을 표시(하루 건수 확인) */
+  readonly detail: Readonly<Record<string, unknown>>;
+}
+
 export class EvidenceBundles {
   // #known: 자동 생성이 이미 처리한 사건 ID와 만들거나 연 묶음 ID(같은 일을 되풀이하지 않는다).
   // #autoRetry: 자동 생성이 실패한 사건(다음 정비에서 다시 시도한다).
@@ -121,10 +148,8 @@ export class EvidenceBundles {
   }
 
   async create(actor: { accountId: string; role: string }, caseId: string, idem: IdempotentWrite, body: { reason: string }): Promise<Record<string, unknown>> {
-    const found = await this.d.store.findByIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') return found.result as Record<string, unknown>;
+    const replay = await replayOf(this.d.store, idem);
+    if (replay) return replay.result as Record<string, unknown>;
     const c = await this.d.cases.getCase(caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
     if (c.status !== 'ACTIONED' && c.status !== 'OBJECTED' && c.status !== 'REVERSED') throw bareProblem('case-not-actioned', 409, '조치한 사건만 증거 묶음을 만들 수 있습니다');
@@ -180,10 +205,8 @@ export class EvidenceBundles {
   }
 
   async holdChange(actor: { accountId: string; role: string }, bundleId: string, idem: IdempotentWrite, body: { holdReason: EvidenceHoldReason; basis: string }): Promise<Record<string, unknown>> {
-    const found = await this.d.store.findByIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') return found.result as Record<string, unknown>;
+    const replay = await replayOf(this.d.store, idem);
+    if (replay) return replay.result as Record<string, unknown>;
     const bundle = await this.d.store.getBundle(bundleId);
     if (!bundle) throw bareProblem('not-found', 404, '증거 묶음을 찾을 수 없습니다');
     if (!body || typeof body.basis !== 'string') throw bareProblem('invalid-body', 400, '보존 이유와 근거가 필요합니다');
@@ -202,10 +225,8 @@ export class EvidenceBundles {
   }
 
   async holdEndRequest(actor: { accountId: string; role: string }, bundleId: string, idem: IdempotentWrite, body: { basis: string }): Promise<Record<string, unknown>> {
-    const found = await this.d.store.findByIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') return found.result as Record<string, unknown>;
+    const replay = await replayOf(this.d.store, idem);
+    if (replay) return replay.result as Record<string, unknown>;
     const bundle = await this.d.store.getBundle(bundleId);
     if (!bundle) throw bareProblem('not-found', 404, '증거 묶음을 찾을 수 없습니다');
     if (!body || typeof body.basis !== 'string') throw bareProblem('invalid-body', 400, '근거가 필요합니다');
@@ -229,10 +250,8 @@ export class EvidenceBundles {
     idem: IdempotentWrite,
     reauthToken: string | undefined,
   ): Promise<{ bundleId: string; caseId: string; holdEndedAt: string; disposeAfter: string }> {
-    const found = await this.d.store.findByIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') return found.result as { bundleId: string; caseId: string; holdEndedAt: string; disposeAfter: string };
+    const replay = await replayOf(this.d.store, idem);
+    if (replay) return replay.result as { bundleId: string; caseId: string; holdEndedAt: string; disposeAfter: string };
     const bundle = await this.d.store.getBundle(bundleId);
     if (!bundle) throw bareProblem('not-found', 404, '증거 묶음을 찾을 수 없습니다');
     try {
@@ -262,17 +281,29 @@ export class EvidenceBundles {
   }
 
   async export(actor: { accountId: string; role: string }, bundleId: string, idem: IdempotentWrite, body: { kind: EvidenceExportKind; dataRequestId?: string; reason: string }): Promise<Record<string, unknown>> {
-    const found = await this.d.store.findByIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') {
-      const again = found.result as Record<string, unknown>;
+    const replay = await replayOf(this.d.store, idem);
+    if (replay) {
+      const again = replay.result as Record<string, unknown>;
       const b = await this.d.store.getBundle(bundleId);
       if (b) await this.#recordExport(actor, b, Number(again.rows ?? 1), body, { replayed: true });
       return again;
     }
     if (!body || (body.kind !== 'AUTHORITY' && body.kind !== 'PROMOTER' && body.kind !== 'COMPLAINT')) throw bareProblem('invalid-body', 400, '내보내기 양식이 올바르지 않습니다');
     if (typeof body.reason !== 'string' || body.reason.trim() === '') throw bareProblem('invalid-body', 400, '사유가 필요합니다');
+    const bundle = await this.#exportableBundle(bundleId);
+    const count = await this.#exportsTodayWithinLimit(actor, bundle);
+    const nowMs = this.d.now();
+    // count는 이번 내보내기 앞의 수다. 이번 것까지 세어 하루 5건을 넘으면 표시한다(internal-management-plan §4.2)
+    const detail = count + 1 > EXPORT_VOLUME_CHECK ? { volumeCheck: 'INV_EXPORT_VOLUME' } : {};
+    const posts = await postsOf(this.d.store, bundle.eventId);
+    const job: EvidenceExportJob = { actor, bundleId, bundle, idem, body, nowMs, posts, detail };
+    if (body.kind === 'AUTHORITY') return this.#exportToAuthority(job);
+    if (body.kind === 'PROMOTER') return this.#exportToPromoter(job);
+    return this.#exportComplaint(job);
+  }
+
+  /** 내보낼 수 있는 묶음: 봉인했고, 해시가 맞고, 쓴 기록 고정 판도 어긋나지 않았다 */
+  async #exportableBundle(bundleId: string): Promise<EvidenceBundleRecord> {
     const bundle = await this.d.store.getBundle(bundleId);
     if (!bundle) throw bareProblem('not-found', 404, '증거 묶음을 찾을 수 없습니다');
     if (bundle.status === 'DISPOSED') throw bareProblem('evidence-disposed', 410, '파기된 증거 묶음입니다');
@@ -280,97 +311,111 @@ export class EvidenceBundles {
     if (!(await this.#verifyBundle(bundle))) throw bareProblem('evidence-integrity-mismatch', 409, '증거 묶음의 해시가 맞지 않습니다');
     // 묶음이 쓴 기록 고정 판이 하루 검증에서 어긋났으면 양식과 상관없이 막는다(forensic-replay §6.7.2 '검증')
     await this.#assertSnapshotsExportable(bundle.eventId, await this.#snapshotVersionsOf(bundle));
+    return bundle;
+  }
+
+  /** 오늘(UTC) 이 계정이 이미 내보낸 수. 하루 한도에 닿았으면 거절을 접속기록에 남기고 429다 */
+  async #exportsTodayWithinLimit(actor: { accountId: string; role: string }, bundle: EvidenceBundleRecord): Promise<number> {
     const since = this.d.now() - (this.d.now() % DAY);
     const count = await this.d.store.exportCountSince(actor.accountId, since);
     if (count >= EXPORT_DAILY_LIMIT) {
       await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EVIDENCE_EXPORT', eventId: bundle.eventId, caseId: bundle.caseId, rows: 0, detail: { reason: 'export-rate-limited' }, outcome: 'DENIED' });
       throw bareProblem('export-rate-limited', 429, '내보내기 하루 한도를 넘었습니다');
     }
-    const nowMs = this.d.now();
-    const detail: Record<string, unknown> = {};
-    // count는 이번 내보내기 앞의 수다. 이번 것까지 세어 하루 5건을 넘으면 표시한다(internal-management-plan §4.2)
-    if (count + 1 > EXPORT_VOLUME_CHECK) detail.volumeCheck = 'INV_EXPORT_VOLUME';
-    const posts = await postsOf(this.d.store, bundle.eventId);
+    return count;
+  }
 
-    // AUTHORITY: 승인된 기관 요청 범위 안의 행만 골라 제출 파일을 만들고, 그 요청에 첨부한다.
-    if (body.kind === 'AUTHORITY') {
-      if (!body.dataRequestId) throw bareProblem('data-request-required', 422, '접수된 기관 요청 번호가 필요합니다');
-      const scope = await this.d.dataRequests.approvedScope({ dataRequestId: body.dataRequestId, eventId: bundle.eventId });
-      if (!scope) throw bareProblem('data-request-not-found', 404, '기관 요청을 찾을 수 없습니다');
-      if (scope.eventId !== bundle.eventId) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 회차가 다릅니다');
-      if (scope.status !== 'APPROVED') throw bareProblem('data-request-not-approved', 409, '승인된 기관 요청이 아닙니다');
-      const c = await this.d.cases.getCase(bundle.caseId);
-      // 요청 대상자와 이 사건의 계정이 겹치는 부분만 낸다(forensic-replay §6.7.7). 겹치는 계정이 없으면 다른 사건·회차의 요청이다
-      const members = c ? active(c).map((m) => m.accountId) : [];
-      const targets = scope.accountIds ? new Set(scope.accountIds) : null;
-      const accountIds = targets ? members.filter((a) => targets.has(a)) : members;
-      if (accountIds.length === 0) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 대상자가 이 사건에 없습니다');
-      const snapshot = c ? await this.d.cases.latestSnapshot(c.eventId) : null;
-      // AUTHORITY는 묶음의 파일이 아니라 마지막 판의 기록을 다시 읽으므로, 읽기 전에 그 판도 본다
-      if (snapshot) await this.#assertSnapshotsExportable(bundle.eventId, [snapshot.version]);
-      const inventory = await this.d.inventory.read({
-        eventId: bundle.eventId,
-        accountIds,
-        fromMs: scope.fromMs,
-        toMs: scope.toMs,
-        snapshotVersions: snapshot ? [snapshot.version] : [],
-        need: 'ROWS',
-      });
-      const rows = inventory.files.flatMap((f) => f.rows);
-      const selection = authoritySelection({ rows, scope: { ...scope, accountIds } });
-      const built = await this.d.submission.build({ scope, rows: selection.selected, posts: authorityPosts({ posts, rows, scope, accountIds }) });
-      if (built.sha256 !== sha256Hex(built.bytes) || built.rows !== selection.selected.length) throw bareProblem('dependency-unavailable', 503, '제출 파일을 확인하지 못했습니다');
-      detail.dataRequestId = scope.dataRequestId;
-      if (built.rows > BULK_EXPORT_ROWS) detail.bulk = true;
-      // 접속기록을 남기지 못하면 제출 파일을 붙이지 않는다(붙이면 요청이 EXTRACTED로 넘어가 되돌릴 수 없다)
-      await this.#recordExport(actor, bundle, built.rows, body, detail);
-      const attached = await this.d.dataRequests.attachSubmission({
-        dataRequestId: scope.dataRequestId,
-        document: { mediaType: built.mediaType, bytes: built.bytes, sha256: built.sha256, rows: built.rows },
-      });
-      const exportId = randomUUID();
-      const record: EvidenceExportRecord = {
-        exportId,
-        bundleId,
-        kind: 'AUTHORITY',
-        dataRequestId: scope.dataRequestId,
-        documentId: attached.documentId,
-        sha256: built.sha256,
-        rows: built.rows,
-        reason: body.reason,
-        actorId: actor.accountId,
-        createdAtMs: nowMs,
-      };
-      await this.d.store.putExport(record, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'AUTHORITY', undefined, scope.dataRequestId), { idem, result: this.#exportView(record) });
-      await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'AUTHORITY', undefined, scope.dataRequestId));
-      await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'AUTHORITY', rows: built.rows }, nowMs);
-      return this.#exportView(record);
-    }
+  /** 내보내기 기록과 관리 연속성 기록을 남기고 감사에 적는다. result는 같은 멱등 키의 재생이 돌려줄 값이다 */
+  async #saveExport(job: EvidenceExportJob, made: Pick<EvidenceExportRecord, 'exportId' | 'kind' | 'dataRequestId' | 'documentId' | 'sha256' | 'rows'>, resultOf: (record: EvidenceExportRecord) => Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { actor, bundleId, bundle, body, nowMs } = job;
+    const record: EvidenceExportRecord = {
+      exportId: made.exportId,
+      bundleId,
+      kind: made.kind,
+      dataRequestId: made.dataRequestId,
+      documentId: made.documentId,
+      sha256: made.sha256,
+      rows: made.rows,
+      reason: body.reason,
+      actorId: actor.accountId,
+      createdAtMs: nowMs,
+    };
+    const result = resultOf(record);
+    const custody = this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', made.kind, undefined, made.dataRequestId);
+    await this.d.store.putExport(record, custody, { idem: job.idem, result });
+    await this.#ensureExportCustody(bundleId, custody);
+    await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: made.kind, rows: made.rows }, nowMs);
+    return result;
+  }
 
-    // PROMOTER: 그 회차에서 끝난 사건을 요약한 CSV다. 건수만 담고 개인정보 원문은 넣지 않는다.
-    if (body.kind === 'PROMOTER') {
-      const closed = await this.d.store.listClosedCases(bundle.eventId);
-      const event = await this.d.eventInfo.get(bundle.eventId);
-      if (!event) throw bareProblem('not-found', 404, '회차를 찾을 수 없습니다');
-      const csv = promoterCsv({ eventName: event.eventName, cases: closed as unknown as PromoterCase[] });
-      const bytes = Buffer.from(csv, 'utf8');
-      const sha = sha256Hex(bytes);
-      const rows = closed.length;
-      const exportId = randomUUID();
-      const result = { kind: 'PROMOTER', exportId, rows, sha256: sha, csv };
-      if (rows > BULK_EXPORT_ROWS) detail.bulk = true;
-      await this.#recordExport(actor, bundle, rows, body, detail);
-      await this.d.store.putExport(
-        { exportId, bundleId, kind: 'PROMOTER', dataRequestId: null, documentId: null, sha256: sha, rows, reason: body.reason, actorId: actor.accountId, createdAtMs: nowMs },
-        this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'PROMOTER'),
-        { idem, result },
-      );
-      await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'PROMOTER'));
-      await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'PROMOTER', rows }, nowMs);
-      return result;
-    }
+  /** 접수된 기관 요청 가운데 이 회차를 승인받은 것의 범위 */
+  async #approvedScopeOf(bundle: EvidenceBundleRecord, dataRequestId: string | undefined): Promise<DataRequestScope> {
+    if (!dataRequestId) throw bareProblem('data-request-required', 422, '접수된 기관 요청 번호가 필요합니다');
+    const scope = await this.d.dataRequests.approvedScope({ dataRequestId, eventId: bundle.eventId });
+    if (!scope) throw bareProblem('data-request-not-found', 404, '기관 요청을 찾을 수 없습니다');
+    if (scope.eventId !== bundle.eventId) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 회차가 다릅니다');
+    if (scope.status !== 'APPROVED') throw bareProblem('data-request-not-approved', 409, '승인된 기관 요청이 아닙니다');
+    return scope;
+  }
 
-    // COMPLAINT: 수사기관 제출용 사건 요약 JSON이다. 묶음 manifest 해시로 증거 파일과 연결한다.
+  /** AUTHORITY: 승인된 기관 요청 범위 안의 행만 골라 제출 파일을 만들고, 그 요청에 첨부한다. */
+  async #exportToAuthority(job: EvidenceExportJob): Promise<Record<string, unknown>> {
+    const { actor, bundle, body, posts } = job;
+    const scope = await this.#approvedScopeOf(bundle, body.dataRequestId);
+    const c = await this.d.cases.getCase(bundle.caseId);
+    // 요청 대상자와 이 사건의 계정이 겹치는 부분만 낸다(forensic-replay §6.7.7). 겹치는 계정이 없으면 다른 사건·회차의 요청이다
+    const members = c ? active(c).map((m) => m.accountId) : [];
+    const targets = scope.accountIds ? new Set(scope.accountIds) : null;
+    const accountIds = targets ? members.filter((a) => targets.has(a)) : members;
+    if (accountIds.length === 0) throw bareProblem('data-request-event-mismatch', 409, '기관 요청의 대상자가 이 사건에 없습니다');
+    const snapshot = c ? await this.d.cases.latestSnapshot(c.eventId) : null;
+    // AUTHORITY는 묶음의 파일이 아니라 마지막 판의 기록을 다시 읽으므로, 읽기 전에 그 판도 본다
+    if (snapshot) await this.#assertSnapshotsExportable(bundle.eventId, [snapshot.version]);
+    const inventory = await this.d.inventory.read({
+      eventId: bundle.eventId,
+      accountIds,
+      fromMs: scope.fromMs,
+      toMs: scope.toMs,
+      snapshotVersions: snapshot ? [snapshot.version] : [],
+      need: 'ROWS',
+    });
+    const rows = inventory.files.flatMap((f) => f.rows);
+    const selection = authoritySelection({ rows, scope: { ...scope, accountIds } });
+    const built = await this.d.submission.build({ scope, rows: selection.selected, posts: authorityPosts({ posts, rows, scope, accountIds }) });
+    if (built.sha256 !== sha256Hex(built.bytes) || built.rows !== selection.selected.length) throw bareProblem('dependency-unavailable', 503, '제출 파일을 확인하지 못했습니다');
+    const detail = { ...job.detail, dataRequestId: scope.dataRequestId, ...(built.rows > BULK_EXPORT_ROWS ? { bulk: true } : {}) };
+    // 접속기록을 남기지 못하면 제출 파일을 붙이지 않는다(붙이면 요청이 EXTRACTED로 넘어가 되돌릴 수 없다)
+    await this.#recordExport(actor, bundle, built.rows, body, detail);
+    const attached = await this.d.dataRequests.attachSubmission({
+      dataRequestId: scope.dataRequestId,
+      document: { mediaType: built.mediaType, bytes: built.bytes, sha256: built.sha256, rows: built.rows },
+    });
+    return this.#saveExport(
+      job,
+      { exportId: randomUUID(), kind: 'AUTHORITY', dataRequestId: scope.dataRequestId, documentId: attached.documentId, sha256: built.sha256, rows: built.rows },
+      (record) => this.#exportView(record),
+    );
+  }
+
+  /** PROMOTER: 그 회차에서 끝난 사건을 요약한 CSV다. 건수만 담고 개인정보 원문은 넣지 않는다. */
+  async #exportToPromoter(job: EvidenceExportJob): Promise<Record<string, unknown>> {
+    const { actor, bundle, body } = job;
+    const closed = await this.d.store.listClosedCases(bundle.eventId);
+    const event = await this.d.eventInfo.get(bundle.eventId);
+    if (!event) throw bareProblem('not-found', 404, '회차를 찾을 수 없습니다');
+    const csv = promoterCsv({ eventName: event.eventName, cases: closed as unknown as PromoterCase[] });
+    const bytes = Buffer.from(csv, 'utf8');
+    const sha = sha256Hex(bytes);
+    const rows = closed.length;
+    const exportId = randomUUID();
+    const detail = { ...job.detail, ...(rows > BULK_EXPORT_ROWS ? { bulk: true } : {}) };
+    await this.#recordExport(actor, bundle, rows, body, detail);
+    return this.#saveExport(job, { exportId, kind: 'PROMOTER', dataRequestId: null, documentId: null, sha256: sha, rows }, () => ({ kind: 'PROMOTER', exportId, rows, sha256: sha, csv }));
+  }
+
+  /** COMPLAINT: 수사기관 제출용 사건 요약 JSON이다. 묶음 manifest 해시로 증거 파일과 연결한다. */
+  async #exportComplaint(job: EvidenceExportJob): Promise<Record<string, unknown>> {
+    const { actor, bundle, body, posts } = job;
     const c = await this.d.cases.getCase(bundle.caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
     const cluster = (await this.d.cases.getCluster(c.clusterId)) ?? ({
@@ -393,15 +438,8 @@ export class EvidenceBundles {
     const bytes = Buffer.from(canonicalJson(packet), 'utf8');
     const sha = sha256Hex(bytes);
     const exportId = randomUUID();
-    await this.#recordExport(actor, bundle, 1, body, detail);
-    await this.d.store.putExport(
-      { exportId, bundleId, kind: 'COMPLAINT', dataRequestId: null, documentId: null, sha256: sha, rows: 1, reason: body.reason, actorId: actor.accountId, createdAtMs: nowMs },
-      this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'COMPLAINT'),
-      { idem, result: packet },
-    );
-    await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'COMPLAINT'));
-    await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'COMPLAINT', rows: 1 }, nowMs);
-    return packet;
+    await this.#recordExport(actor, bundle, 1, body, job.detail);
+    return this.#saveExport(job, { exportId, kind: 'COMPLAINT', dataRequestId: null, documentId: null, sha256: sha, rows: 1 }, () => packet);
   }
 
   /** 봉인된 묶음의 관리 연속성 기록 사슬과 파일 해시를 다시 확인한다. 정비 타이머가 주기적으로 부른다. */
@@ -747,10 +785,8 @@ export class ExternalPosts {
   constructor(private readonly d: EvidenceBundlesDeps) {}
 
   async register(actor: { accountId: string; role: string }, idem: IdempotentWrite, form: ExternalPostForm): Promise<Record<string, unknown>> {
-    const found = await this.d.store.findByIdempotent(idem);
-    if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-    if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') return found.result as Record<string, unknown>;
+    const replay = await replayOf(this.d.store, idem);
+    if (replay) return replay.result as Record<string, unknown>;
     if (!Number.isFinite(form.capturedAtMs)) throw bareProblem('invalid-body', 400, '수집 시각이 올바르지 않습니다');
     if (form.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw bareProblem('external-post-capture-too-large', 413, '화면 캡처는 10MB까지 올릴 수 있습니다');
     const valid = (() => {

@@ -35,30 +35,74 @@ export interface FraudSummaryCase {
 
 const ORDER: readonly FraudReasonCategory[] = ['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION'];
 
+interface AccountTally {
+  ticketCount: number;
+  appealRequested: boolean;
+  appealAccepted: boolean;
+  objectionAccepted: boolean;
+  actioned: boolean;
+}
+
 interface Group {
   eventId: string;
   reasonCategory: FraudSummaryReason;
   caseCount: number;
-  accounts: Map<string, { ticketCount: number; appealRequested: boolean; appealAccepted: boolean; objectionAccepted: boolean; actioned: boolean }>;
+  accounts: Map<string, AccountTally>;
 }
 
 function activeMembers(c: FraudSummaryCase) {
   return c.members.filter((m) => m.removedAtMs === null || m.removedAtMs === undefined);
 }
 
+/** 한 계정이 여러 번 나오면 한 명으로 합친다: 표 수는 가장 큰 값, 나머지는 한 번이라도 있었는지 */
+function mergeAccount(accounts: Map<string, AccountTally>, accountId: string, tally: AccountTally): void {
+  const prev = accounts.get(accountId);
+  accounts.set(accountId, {
+    ticketCount: Math.max(prev?.ticketCount ?? 0, tally.ticketCount),
+    appealRequested: (prev?.appealRequested ?? false) || tally.appealRequested,
+    appealAccepted: (prev?.appealAccepted ?? false) || tally.appealAccepted,
+    objectionAccepted: (prev?.objectionAccepted ?? false) || tally.objectionAccepted,
+    actioned: (prev?.actioned ?? false) || tally.actioned,
+  });
+}
+
 function addToGroup(g: Group, c: FraudSummaryCase): void {
   g.caseCount += 1;
   for (const m of activeMembers(c)) {
-    const prev = g.accounts.get(m.accountId);
-    const next = {
-      ticketCount: Math.max(prev?.ticketCount ?? 0, m.ticketCount),
-      appealRequested: (prev?.appealRequested ?? false) || m.appealRequestedAtMs !== null && m.appealRequestedAtMs !== undefined,
-      appealAccepted: (prev?.appealAccepted ?? false) || m.appealResult === 'ACCEPTED',
-      objectionAccepted: (prev?.objectionAccepted ?? false) || m.objectionResult === 'ACCEPTED',
-      actioned: (prev?.actioned ?? false) || (m.actionNotifiedAtMs !== null && m.actionNotifiedAtMs !== undefined),
-    };
-    g.accounts.set(m.accountId, next);
+    mergeAccount(g.accounts, m.accountId, {
+      ticketCount: m.ticketCount,
+      appealRequested: m.appealRequestedAtMs !== null && m.appealRequestedAtMs !== undefined,
+      appealAccepted: m.appealResult === 'ACCEPTED',
+      objectionAccepted: m.objectionResult === 'ACCEPTED',
+      actioned: m.actionNotifiedAtMs !== null && m.actionNotifiedAtMs !== undefined,
+    });
   }
+}
+
+/** 회차 × 사유 묶음. 회차 차례는 사건에 처음 나온 순서다 */
+function groupCases(cases: readonly FraudSummaryCase[]): { groups: Group[]; eventOrder: string[] } {
+  const groups = new Map<string, Group>();
+  const eventOrder: string[] = [];
+  for (const c of cases) {
+    const key = `${c.eventId}\u0000${c.reasonCategory}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { eventId: c.eventId, reasonCategory: c.reasonCategory, caseCount: 0, accounts: new Map() };
+      groups.set(key, g);
+      if (!eventOrder.includes(c.eventId)) eventOrder.push(c.eventId);
+    }
+    addToGroup(g, c);
+  }
+  return { groups: [...groups.values()], eventOrder };
+}
+
+function mergeAsOther(eventId: string, small: readonly Group[]): Group {
+  const merged: Group = { eventId, reasonCategory: FRAUD_SUMMARY_OTHER, caseCount: 0, accounts: new Map() };
+  for (const g of small) {
+    merged.caseCount += g.caseCount;
+    for (const [accountId, tally] of g.accounts) mergeAccount(merged.accounts, accountId, tally);
+  }
+  return merged;
 }
 
 function rowOf(g: Group): FraudSummaryRow {
@@ -91,44 +135,17 @@ function rowOf(g: Group): FraudSummaryRow {
 export function fraudSummaryRows(cases: readonly FraudSummaryCase[], o: { minCell?: number } = {}): FraudSummaryRow[] {
   const minCell = o.minCell ?? FRAUD_SUMMARY_MIN_CELL;
   if (!Number.isFinite(minCell) || minCell <= 0) throw new RangeError('minCell은 0보다 큰 수여야 합니다');
-  const groups = new Map<string, Group>();
-  const eventOrder: string[] = [];
-  for (const c of cases) {
-    const key = `${c.eventId}\u0000${c.reasonCategory}`;
-    let g = groups.get(key);
-    if (!g) {
-      g = { eventId: c.eventId, reasonCategory: c.reasonCategory, caseCount: 0, accounts: new Map() };
-      groups.set(key, g);
-      if (!eventOrder.includes(c.eventId)) eventOrder.push(c.eventId);
-    }
-    addToGroup(g, c);
-  }
+  const { groups, eventOrder } = groupCases(cases);
 
   const out: FraudSummaryRow[] = [];
   for (const eventId of eventOrder) {
-    const own = [...groups.values()].filter((g) => g.eventId === eventId);
+    const own = groups.filter((g) => g.eventId === eventId);
     const kept = own.filter((g) => g.accounts.size >= minCell);
     const small = own.filter((g) => g.accounts.size < minCell);
     kept.sort((a, b) => ORDER.indexOf(a.reasonCategory as FraudReasonCategory) - ORDER.indexOf(b.reasonCategory as FraudReasonCategory));
     for (const g of kept) out.push(rowOf(g));
     // 작은 칸(계정 minCell명 미만)은 OTHER 한 줄로 묶는다. 몇 명인지로 개인을 알아보지 못하게 하려는 것이다(작은 칸 억제).
-    if (small.length > 0) {
-      const merged: Group = { eventId, reasonCategory: FRAUD_SUMMARY_OTHER, caseCount: 0, accounts: new Map() };
-      for (const g of small) {
-        merged.caseCount += g.caseCount;
-        for (const [accountId, a] of g.accounts) {
-          const prev = merged.accounts.get(accountId);
-          merged.accounts.set(accountId, {
-            ticketCount: Math.max(prev?.ticketCount ?? 0, a.ticketCount),
-            appealRequested: (prev?.appealRequested ?? false) || a.appealRequested,
-            appealAccepted: (prev?.appealAccepted ?? false) || a.appealAccepted,
-            objectionAccepted: (prev?.objectionAccepted ?? false) || a.objectionAccepted,
-            actioned: (prev?.actioned ?? false) || a.actioned,
-          });
-        }
-      }
-      out.push(rowOf(merged));
-    }
+    if (small.length > 0) out.push(rowOf(mergeAsOther(eventId, small)));
   }
   return out;
 }
