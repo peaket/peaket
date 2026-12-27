@@ -5,6 +5,9 @@ import type { LateSource } from './late-source';
 
 export type LateRead<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; error: unknown; retry: () => void };
 
+/** 기다리는 동안 늘 같은 객체다. 그릴 때마다 새로 만들면 이 값을 의존성으로 쓰는 효과와 useMemo가 매번 다시 돌아, 값을 부모에 올리는 화면이 끝없이 다시 그려진다 */
+const LOADING = { status: 'loading' } as const;
+
 /**
  * key가 바뀌면 새 질의를 듣는다. 그 순간부터 loading이라 앞 key의 값을 새 key의 것처럼 보이지 않는다.
  * load가 null이면 묻지 않고 loading에 머문다(물을 것이 아직 없을 때)
@@ -30,5 +33,5 @@ export function useLateQuery<T>(key: string, load: ((key: string) => Promise<Lat
       stop?.();
     };
   }, [key, load, attempt]);
-  return seen?.key === key ? seen.read : { status: 'loading' };
+  return seen?.key === key ? seen.read : LOADING;
 }

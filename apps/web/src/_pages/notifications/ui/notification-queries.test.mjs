@@ -107,3 +107,32 @@ test('FE-T50 웹 ㉖ 서버가 같은 커서를 되풀이하면 [더 보기]를 
   await s.until(() => s.buttons('더 보기').length === 0, '끝난 목록');
   assert.equal(rows(s), 1, '겹친 알림은 한 번만 보인다');
 });
+
+test('FE-T50 웹 ㊷ 머리 알림의 값을 셸에 올려도, 답을 기다리는 동안과 받은 뒤에 셸을 끝없이 다시 그리지 않는다', async (t) => {
+  const answer = held(ok({ count: 2 }));
+  const LIMIT = 20;
+  let draws = 0;
+  const s = await open(t, {
+    pathname: '/my/tickets',
+    server: fanServer({ [`GET ${COUNT}`]: answer }),
+    screen: async () => {
+      const { HeaderNotificationsSource } = await import('../../../widgets/app-shell/header-notifications.tsx');
+      const { useState } = await import('react');
+      /** AppShell처럼 올라온 값을 상태로 든다. 고장 나면 시험이 멈추지 않게 그리기를 끊는다 */
+      function Shell() {
+        const [value, setValue] = useState(null);
+        draws += 1;
+        return createElement('div', null, createElement('output', null, `배지 ${value?.unreadCount ?? '없음'}`), draws < LIMIT ? createElement(HeaderNotificationsSource, { onChange: setValue }) : null);
+      }
+      return createElement(Shell);
+    },
+  });
+  await s.settle();
+  const waiting = draws;
+  await s.settle();
+  assert.ok(waiting < LIMIT, '답을 기다리는 동안 끝없이 다시 그린다');
+  assert.equal(draws, waiting);
+  answer.release();
+  await s.until(() => badge(s) === '배지 2', '안 읽은 수');
+  assert.ok(draws < LIMIT);
+});
