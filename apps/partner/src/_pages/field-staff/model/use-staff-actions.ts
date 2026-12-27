@@ -39,7 +39,10 @@ export function useStaffActions(eventId: string) {
       setNotice({ tone: 'ok', text: `${invitations.length}명을 초대했습니다` });
       await loadRows();
     } catch (e) {
-      setNotice({ tone: 'bad', text: problemMessage(e, '초대하지 못했습니다. 잠시 뒤 다시 시도해 주세요') });
+      if (isAnswerLost(e)) {
+        setNotice({ tone: 'bad', text: '답을 받지 못했습니다. 이미 초대됐을 수 있으니 아래 명단을 확인하고, 없는 사람만 다시 초대해 주세요.' });
+        await loadRows();
+      } else setNotice({ tone: 'bad', text: problemMessage(e, '초대하지 못했습니다. 잠시 뒤 다시 시도해 주세요') });
     } finally {
       setBusy(null);
     }
@@ -53,7 +56,10 @@ export function useStaffActions(eventId: string) {
       setNotice({ tone: 'ok', text: '초대를 다시 보냈습니다' });
       await loadRows();
     } catch (e) {
-      setNotice({ tone: 'bad', text: problemMessage(e, '초대를 다시 보내지 못했습니다') });
+      if (isAnswerLost(e)) {
+        setNotice({ tone: 'bad', text: '답을 받지 못했습니다. 메일이 이미 갔을 수 있으니 받는 사람에게 확인한 뒤 다시 보내 주세요.' });
+        await loadRows();
+      } else setNotice({ tone: 'bad', text: problemMessage(e, '초대를 다시 보내지 못했습니다') });
     } finally {
       setBusy(null);
     }

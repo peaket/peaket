@@ -43,9 +43,10 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
   useEffect(() => setPicked(round), [round]);
 
   useEffect(() => {
-    // 주소에 회차가 없으면 지금 입장 창 안인 회차(없으면 다음·마지막)를 한 번만 골라 둔다. 보는 동안 시각이 지나도 다른 회차로 넘어가지 않는다
-    setPicked((prev) => prev ?? defaultOpsRoundOf(rounds, Date.now())?.eventId ?? null);
-  }, [rounds]);
+    // 주소에 회차가 없거나 이 공연의 회차가 아니면 지금 입장 창 안인 회차(없으면 다음·마지막)를 한 번만 골라 둔다. 보는 동안 시각이 지나도 다른 회차로 넘어가지 않는다
+    if (rounds.length === 0) return;
+    setPicked((prev) => (rounds.some((r) => r.eventId === prev) ? prev : (defaultOpsRoundOf(rounds, Date.now())?.eventId ?? null)));
+  }, [round, rounds]);
 
   if (production.status === 'loading') {
     return (

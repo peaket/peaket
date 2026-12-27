@@ -57,6 +57,8 @@ export interface LiveFlags {
   loading: boolean;
   loadingMore: boolean;
   fetchedAt: number | null;
+  /** 여러 장을 펴서 자동 갱신이 멈췄다(opsFlagsPoll) */
+  isPollPaused: boolean;
   more: () => void;
   retry: () => void;
 }
@@ -94,6 +96,7 @@ export function useFlags(eventId: string): LiveFlags {
     loading: query.isPending || (query.isFetching && rows.length === 0),
     loadingMore: query.isFetchingNextPage,
     fetchedAt: data ? query.dataUpdatedAt : null,
+    isPollPaused: (data?.pages.length ?? 0) > 1,
     more: () => {
       if (query.hasNextPage && !query.isFetching) void query.fetchNextPage();
     },

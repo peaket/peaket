@@ -42,7 +42,7 @@ export function LiveOpsPanel({ eventId, round }: LiveOpsPanelProps) {
 
   const updatedText =
     state.updatedAt === null || fresh.ageSeconds === null ? '아직' : `${kstClockOf(state.updatedAt) ?? '—'} · ${ageTextOf(fresh.ageSeconds)}`;
-  const flagsSub = `30초마다 갱신 · ${flags.fetchedAt === null ? '아직 읽지 못함' : `마지막 ${kstClockOf(flags.fetchedAt) ?? '—'}`}`;
+  const flagsSub = `${flags.isPollPaused ? '더 보기를 편 동안 자동 갱신 멈춤' : '30초마다 갱신'} · ${flags.fetchedAt === null ? '아직 읽지 못함' : `마지막 ${kstClockOf(flags.fetchedAt) ?? '—'}`}`;
 
   function closePlacement(text: string | null) {
     setEditing(null);

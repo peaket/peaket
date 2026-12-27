@@ -129,3 +129,19 @@ test('SCR-037 ⑨ 이상 표시만 읽지 못하면 그 자리에만 알리고 �
   await says(s, '이상 표시가 없습니다');
   assert.equal(asked(s, GATE), before);
 });
+
+test('SCR-037 초대 ⑤ 초대의 답을 잃으면 실패라고 하지 않고 명단을 다시 읽어 지금 상태를 보인다', async (t) => {
+  const s = await openRoster(t, { [INVITE]: offline });
+  await s.change(emails(s), 'a@example.com');
+  await press(s, '초대 보내기');
+  await says(s, '이미 초대됐을 수 있으니');
+  assert.equal(asked(s, STAFF), 2);
+  assert.equal(emails(s).value, 'a@example.com');
+});
+
+test('SCR-037 초대 ⑥ 재발송의 답을 잃으면 메일이 갔을 수 있다고 알리고 명단을 다시 읽는다', async (t) => {
+  const s = await openRoster(t, { [RESEND]: offline });
+  await press(s, '재발송', rowWith(s, '수락 전', '재발송'));
+  await says(s, '메일이 이미 갔을 수 있으니');
+  assert.equal(asked(s, STAFF), 2);
+});
