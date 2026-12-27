@@ -5,7 +5,7 @@ import { investigations, type CaseDesk } from './use-case-desk';
 
 export type Decision = 'ACCEPTED' | 'REJECTED';
 
-export function useCaseEdit({ caseId, setMessage, load, tellWriteProblem }: CaseDesk, detail: CaseDetail | null, detailReadAt: number) {
+export function useCaseEdit({ caseId, setMessage, busy, sendOnce, act }: CaseDesk, detail: CaseDetail | null, detailReadAt: number) {
   const [note, setNote] = useState('');
   const [opinion, setOpinion] = useState('');
   const [removal, setRemoval] = useState<string[]>([]);
@@ -38,17 +38,14 @@ export function useCaseEdit({ caseId, setMessage, load, tellWriteProblem }: Case
       setMessage('바꿀 내용을 적어 주세요');
       return;
     }
-    try {
+    await act(async () => {
       const { updateOpsFraudCase } = await investigations();
-      await updateOpsFraudCase(caseId, body as never, { headers: { 'if-match': `"${detail.version}"`, 'idempotency-key': crypto.randomUUID() } } as never);
+      await sendOnce(['edit', detail.version, body], (key) => updateOpsFraudCase(caseId, body as never, { headers: { 'if-match': `"${detail.version}"`, 'idempotency-key': key } } as never));
       setRemoval([]);
       setAppealDecision({});
       setObjectionDecision({});
       setNote('');
-      await load();
-    } catch (e) {
-      await tellWriteProblem(e);
-    }
+    });
   };
 
   return {
@@ -62,6 +59,7 @@ export function useCaseEdit({ caseId, setMessage, load, tellWriteProblem }: Case
     decideAppeal: (accountId: string, decision: Decision) => setAppealDecision((xs) => ({ ...xs, [accountId]: decision })),
     objectionDecision,
     decideObjection: (accountId: string, decision: Decision) => setObjectionDecision((xs) => ({ ...xs, [accountId]: decision })),
+    isBusy: busy,
     save,
   };
 }

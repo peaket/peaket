@@ -9,7 +9,7 @@ const ENTRY_OPENS_UNKNOWN = null;
 
 export type AppealDraft = AppealRequestInput & { lockExpiresAt: string; cancelUnavailable: boolean };
 
-export function useAppealRequest({ caseId, act }: CaseDesk, detail: CaseDetail | null) {
+export function useAppealRequest({ caseId, sendOnce, act }: CaseDesk, detail: CaseDetail | null) {
   /** null이면 대화상자가 닫혀 있다 */
   const [draft, setDraft] = useState<AppealDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +30,8 @@ export function useAppealRequest({ caseId, act }: CaseDesk, detail: CaseDetail |
     }
     const sent = await act(async () => {
       const { createOpsFraudCaseAppealRequest } = await investigations();
-      await createOpsFraudCaseAppealRequest(caseId, { accountIds: [...draft.accountIds], reasonCategories: [...draft.reasonCategories], dueAt: draft.dueAt } as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      const body = { accountIds: [...draft.accountIds], reasonCategories: [...draft.reasonCategories], dueAt: draft.dueAt };
+      await sendOnce(['appeal-request', body], (key) => createOpsFraudCaseAppealRequest(caseId, body as never, { headers: { 'idempotency-key': key } } as never));
     }, '소명을 요청하고 양도를 잠갔습니다.');
     if (sent) setDraft(null);
     else setError('소명을 요청하지 못했습니다. 화면 위 안내를 확인해 주세요');

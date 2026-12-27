@@ -5,7 +5,7 @@ import { investigations, type CaseDesk } from './use-case-desk';
 
 export type FraudAction = ActionRequestInput['fraudAction'];
 
-export function useCaseAction({ caseId, setMessage, load, tellWriteProblem, act }: CaseDesk, detail: CaseDetail | null) {
+export function useCaseAction({ caseId, setMessage, sendOnce, act }: CaseDesk, detail: CaseDetail | null) {
   const [reason, setReason] = useState('');
   const [fraudAction, setFraudAction] = useState<FraudAction>('CANCEL_TICKETS');
   /** 손으로 고른 계정. null이면 그 조치를 할 수 있는 계정 모두다 */
@@ -33,7 +33,8 @@ export function useCaseAction({ caseId, setMessage, load, tellWriteProblem, act 
     }
     await act(async () => {
       const { createOpsFraudCaseActionRequest } = await investigations();
-      await createOpsFraudCaseActionRequest(caseId, actionRequestBody(input) as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      const body = actionRequestBody(input);
+      await sendOnce(['action-request', body], (key) => createOpsFraudCaseActionRequest(caseId, body as never, { headers: { 'idempotency-key': key } } as never));
     }, '조치를 요청했습니다. 다른 승인자가 승인 업무에서 확인해야 실행됩니다.');
   };
 
@@ -43,13 +44,12 @@ export function useCaseAction({ caseId, setMessage, load, tellWriteProblem, act 
       setMessage(issue);
       return;
     }
-    try {
+    const version = detail?.version ?? 1;
+    await act(async () => {
       const { createOpsFraudCaseClearance } = await investigations();
-      await createOpsFraudCaseClearance(caseId, clearanceBody({ reason, outcomeLabel: 'HUMAN' }) as never, { headers: { 'if-match': `"${detail?.version ?? 1}"`, 'idempotency-key': crypto.randomUUID() } } as never);
-      await load();
-    } catch (e) {
-      await tellWriteProblem(e);
-    }
+      const body = clearanceBody({ reason, outcomeLabel: 'HUMAN' });
+      await sendOnce(['clearance', version, body], (key) => createOpsFraudCaseClearance(caseId, body as never, { headers: { 'if-match': `"${version}"`, 'idempotency-key': key } } as never));
+    });
   };
 
   return {

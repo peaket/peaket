@@ -7,7 +7,7 @@ import { investigations, type InvestigationDesk } from './use-investigation-desk
 export type PostSource = ExternalPostFormInput['source'];
 const NO_CHECKS = [false, false, false];
 
-export function useExternalPostForm(eventId: string, { busy, setBusy, setMessage, load, tellWriteProblem }: InvestigationDesk) {
+export function useExternalPostForm(eventId: string, { busy, setBusy, setMessage, load, sendOnce, tellWriteProblem }: InvestigationDesk) {
   const [url, setUrl] = useState('');
   const [capturedAt, setCapturedAt] = useState('');
   const [source, setSource] = useState<PostSource>('MANUAL');
@@ -42,7 +42,10 @@ export function useExternalPostForm(eventId: string, { busy, setBusy, setMessage
     try {
       const { createOpsExternalPost } = await investigations();
       // 쿠키 인증 multipart 쓰기라 서버가 X-Requested-With를 요구한다(없으면 400)
-      await createOpsExternalPost(externalPostBody(input), { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const { name, type, sizeBytes } = picked.capture;
+      await sendOnce(['external-post', { ...input, capture: { name, type, sizeBytes } }], (key) =>
+        createOpsExternalPost(externalPostBody(input), { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Idempotency-Key': key } }),
+      );
       setUrl('');
       setChecks(NO_CHECKS);
       picked.clear();

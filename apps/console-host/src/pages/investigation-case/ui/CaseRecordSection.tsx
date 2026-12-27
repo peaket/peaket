@@ -46,7 +46,7 @@ export function CaseRecordSection({ detail, edit }: CaseRecordSectionProps) {
       <div className="col" style={{ gap: 8 }}>
         <textarea className="textarea" value={edit.opinion} onChange={(e) => edit.setOpinion(e.target.value)} aria-label="조사관 의견" />
         <input className="input" value={edit.note} onChange={(e) => edit.setNote(e.target.value)} placeholder="메모·판단 이유" aria-label="사건 메모" />
-        <button className="btn btn-primary" type="button" onClick={() => void edit.save()}>사건 고치기</button>
+        <button className="btn btn-primary" type="button" disabled={edit.isBusy} onClick={() => void edit.save()}>사건 고치기</button>
       </div>
       <ul className="col" style={{ gap: 4 }}>
         {detail.events.map((e) => (

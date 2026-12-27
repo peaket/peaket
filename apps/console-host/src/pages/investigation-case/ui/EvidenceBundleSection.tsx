@@ -18,15 +18,15 @@ function BundleCard({ bundle: b, busy, evidence }: { bundle: Bundle; busy: boole
       <span className="mono t-xs">{bundleId} · {String(b.status)} · {String(b.holdReason)}</span>
       <button className="btn btn-ghost btn-sm" type="button" onClick={() => void evidence.open(bundleId)}>묶음 열기</button>
       <div className="row wrap" style={{ gap: 6 }}>
-        <button className="btn btn-ghost btn-sm" type="button" onClick={() => void evidence.exportAs(bundleId, 'COMPLAINT')}>고소·고발용 요약</button>
-        <button className="btn btn-ghost btn-sm" type="button" onClick={() => void evidence.exportAs(bundleId, 'PROMOTER')}>기획사 보고(회차 집계)</button>
+        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void evidence.exportAs(bundleId, 'COMPLAINT')}>고소·고발용 요약</button>
+        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void evidence.exportAs(bundleId, 'PROMOTER')}>기획사 보고(회차 집계)</button>
       </div>
       <div className="row wrap" style={{ gap: 6, alignItems: 'flex-end' }}>
         <label className="field grow">
           <span className="label">자료 요청 번호(기관 제출에 필수)</span>
           <input className="input input-sm" value={input?.dataRequestId ?? ''} onChange={(e) => evidence.edit(bundleId, { dataRequestId: e.target.value })} />
         </label>
-        <button className="btn btn-ghost btn-sm" type="button" onClick={() => void evidence.exportAs(bundleId, 'AUTHORITY')}>기관 제출</button>
+        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void evidence.exportAs(bundleId, 'AUTHORITY')}>기관 제출</button>
       </div>
       <label className="field">
         <span className="label">보존 근거(5~500자, 개인정보를 적지 마세요)</span>
@@ -69,7 +69,7 @@ export function EvidenceBundleSection({ bundles, busy, evidence }: EvidenceBundl
   return (
     <section className="widget">
       <h2 className="t-sm fw-b">증거 묶음</h2>
-      <button className="btn btn-secondary btn-sm" type="button" onClick={() => void evidence.make()}>증거 묶음 만들기</button>
+      <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={() => void evidence.make()}>증거 묶음 만들기</button>
       {bundles.length > 0 ? (
         <label className="field">
           <span className="label">내보내기 사유(필수)</span>

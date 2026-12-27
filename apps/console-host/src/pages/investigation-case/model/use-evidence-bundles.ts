@@ -29,7 +29,7 @@ function startDownload(data: unknown, type: string, filename: string) {
 }
 
 /** caseReason: '소명·조치'의 사유 칸. 묶음을 만드는 까닭으로 함께 쓴다 */
-export function useEvidenceBundles({ caseId, setMessage, load, tellWriteProblem, act }: CaseDesk, caseReason: string) {
+export function useEvidenceBundles({ caseId, setMessage, busy, setBusy, sendOnce, act }: CaseDesk, caseReason: string) {
   const [bundleDetail, setBundleDetail] = useState<BundleDetail | null>(null);
   const [inputs, setInputs] = useState<Record<string, BundleInput>>({});
   const [exportReason, setExportReason] = useState('');
@@ -37,13 +37,11 @@ export function useEvidenceBundles({ caseId, setMessage, load, tellWriteProblem,
   const edit = (bundleId: string, patch: BundleInput) => setInputs((prev) => ({ ...prev, [bundleId]: { ...prev[bundleId], ...patch } }));
 
   const make = async () => {
-    try {
+    await act(async () => {
       const { createOpsFraudCaseEvidenceBundle } = await investigations();
-      await createOpsFraudCaseEvidenceBundle(caseId, { reason: caseReason || '사건 조치 근거' } as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
-      await load();
-    } catch (e) {
-      await tellWriteProblem(e);
-    }
+      const body = { reason: caseReason || '사건 조치 근거' };
+      await sendOnce(['bundle', body], (key) => createOpsFraudCaseEvidenceBundle(caseId, body as never, { headers: { 'idempotency-key': key } } as never));
+    });
   };
 
   const open = async (bundleId: string) => {
@@ -67,9 +65,12 @@ export function useEvidenceBundles({ caseId, setMessage, load, tellWriteProblem,
       setMessage(issue);
       return;
     }
+    if (busy) return;
+    setBusy(true);
     try {
       const { createOpsEvidenceBundleExport } = await investigations();
-      const r = await createOpsEvidenceBundleExport(bundleId, exportBody(kind, exportReason, dataRequestId) as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      const body = exportBody(kind, exportReason, dataRequestId);
+      const r = await sendOnce(['export', bundleId, body], (key) => createOpsEvidenceBundleExport(bundleId, body as never, { headers: { 'idempotency-key': key } } as never));
       const disposition = (r.headers as Headers).get('content-disposition');
       const data = r.data as unknown;
       const documentId = typeof data === 'object' && data !== null ? String((data as Record<string, unknown>).documentId ?? '') : '';
@@ -78,6 +79,8 @@ export function useEvidenceBundles({ caseId, setMessage, load, tellWriteProblem,
       setMessage(`${filename} 내려받기를 시작했습니다`);
     } catch (e) {
       setMessage(investigationsProblem(e).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -92,7 +95,8 @@ export function useEvidenceBundles({ caseId, setMessage, load, tellWriteProblem,
     }
     const isDone = await act(async () => {
       const { createOpsEvidenceBundleHoldChange } = await investigations();
-      await createOpsEvidenceBundleHoldChange(bundleId, holdChangeBody(holdReason, basis) as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      const body = holdChangeBody(holdReason, basis);
+      await sendOnce(['hold-change', bundleId, body], (key) => createOpsEvidenceBundleHoldChange(bundleId, body as never, { headers: { 'idempotency-key': key } } as never));
     }, '보존 이유를 바꿨습니다.');
     if (isDone) edit(bundleId, { basis: '' });
   };
@@ -107,7 +111,8 @@ export function useEvidenceBundles({ caseId, setMessage, load, tellWriteProblem,
     }
     const isDone = await act(async () => {
       const { createOpsEvidenceBundleHoldEndRequest } = await investigations();
-      await createOpsEvidenceBundleHoldEndRequest(bundleId, holdEndRequestBody(basis) as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      const body = holdEndRequestBody(basis);
+      await sendOnce(['hold-end', bundleId, body], (key) => createOpsEvidenceBundleHoldEndRequest(bundleId, body as never, { headers: { 'idempotency-key': key } } as never));
     }, '보존 끝을 요청했습니다. 다른 사람이 확인해야 끝납니다.');
     if (isDone) edit(bundleId, { basis: '' });
   };

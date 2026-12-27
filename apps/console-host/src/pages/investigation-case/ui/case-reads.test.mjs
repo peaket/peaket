@@ -216,3 +216,21 @@ test('LCH-310 조사관 지정이 없으면(403) 안내만 보인다', async (t)
   assert.ok(s.alerts().includes('이 화면을 볼 권한이 없습니다'));
   assert.equal(s.buttons('사건 고치기').length, 0);
 });
+
+test('LCH-310 증거 묶음 만들기는 답을 기다리는 동안 한 번만 나가고, 답을 듣지 못해 다시 누르면 같은 멱등 키를 쓴다', async (t) => {
+  const bundles = `POST ${ONE}/evidence-bundles`;
+  const answer = held(status(503));
+  const s = await openCase(t, { [bundles]: answer });
+  const make = () => s.button(/증거 묶음 만들기/);
+  await s.click(make());
+  await s.click(make());
+  answer.release();
+  await s.until(() => !make().props.disabled, '실패');
+  const keys = () => s.server.calls.filter((c) => `${c.method} ${c.path}` === bundles).map((c) => c.headers['idempotency-key']);
+  assert.equal(keys().length, 1, '묶음이 두 번 만들어진다');
+  s.server.routes[bundles] = ok({ bundleId: 'b-9' });
+  await s.click(make());
+  await s.settle();
+  await s.until(() => keys().length === 2, '다시 보냄');
+  assert.equal(new Set(keys()).size, 1);
+});

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { failureOf } from '@/shared/api/ops-read';
+import { useSendOnce } from '@/shared/api/send-once';
 import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { investigationsChanged } from './investigation-queries';
 import { investigationsProblem } from './investigations';
@@ -12,6 +13,7 @@ export function useInvestigationDesk() {
   const client = useQueryClient();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const sendOnce = useSendOnce();
   const load = () => investigationsChanged(client);
 
   /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
@@ -21,7 +23,7 @@ export function useInvestigationDesk() {
     if (isUnheard) await load();
   };
 
-  return { message, setMessage, busy, setBusy, load, tellWriteProblem };
+  return { message, setMessage, busy, setBusy, load, sendOnce, tellWriteProblem };
 }
 
 export type InvestigationDesk = ReturnType<typeof useInvestigationDesk>;

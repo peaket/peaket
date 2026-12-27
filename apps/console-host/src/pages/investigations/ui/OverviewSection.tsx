@@ -14,12 +14,16 @@ export function OverviewSection({ overview, eventId, desk }: OverviewSectionProp
   const { snapshot, latestRun, summary } = overview;
 
   const rerun = async () => {
+    if (desk.busy) return;
+    desk.setBusy(true);
     const { createOpsEventFraudClusterRun } = await investigations();
     try {
-      await createOpsEventFraudClusterRun(eventId, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      await desk.sendOnce(['cluster-run', eventId], (key) => createOpsEventFraudClusterRun(eventId, { headers: { 'idempotency-key': key } } as never));
       await desk.load();
     } catch (e) {
       await desk.tellWriteProblem(e);
+    } finally {
+      desk.setBusy(false);
     }
   };
 
@@ -29,7 +33,7 @@ export function OverviewSection({ overview, eventId, desk }: OverviewSectionProp
         <div className="row wrap" style={{ gap: 12 }}>
           <span>기록 고정 {snapshot ? `판 ${snapshot.version}` : '전'}{snapshot?.late ? ' · 늦은 적재' : ''}</span>
           <span>실행 {latestRun?.status ?? '없음'}{latestRun?.autoRetriesLeft ? ` · ${candidateRetryText(latestRun.autoRetriesLeft)}` : ''}</span>
-          {canRerun(overview) ? <button className="btn btn-secondary btn-sm" type="button" onClick={() => void rerun()}>다시 돌리기</button> : null}
+          {canRerun(overview) ? <button className="btn btn-secondary btn-sm" type="button" disabled={desk.busy} onClick={() => void rerun()}>다시 돌리기</button> : null}
         </div>
         <div className="row wrap" style={{ gap: 12 }}>
           <span className="card-flat pad">후보 묶음 <strong>{summary.clusterCount}</strong></span>
