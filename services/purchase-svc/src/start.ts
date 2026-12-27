@@ -19,7 +19,8 @@
 // 지표 purchase_order_expir*·purchase_order_open_stale을 /metrics에 붙인다. 안전망 반복(OrderExpirySweep)은 릴레이 프로세스가 돈다.
 // 구매 세션은 좌석 Redis의 s:jti·s:session과 서버 고정 ECDH 개인키(PEAKET_PURCHASE_ECDH_KEY)로 확인한다(BUILD_ORDER PRF-136). 입장 토큰은 공개키 묶음
 // (운영은 PEAKET_ADMISSION_JWKS_URL 주기 읽기, local·ci는 정적 PEAKET_ADMISSION_JWKS도, BAT-057)과 발급자(PEAKET_ADMISSION_ISSUER)로 확인하고, 스냅샷 API가 입장 토큰의 첫 사용에 구매 세션을 연다(PRF-137).
-// 좌석맵 판은 환경 값 PEAKET_SEATMAP_DIR 폴더의 {eventId}.json이다(docs/features/seat-hold.md §2 '운영 좌석맵 판'). 30초 [가정]마다 읽은 회차를 다시 읽는다.
+// 좌석맵 판은 core-svc의 승인된 판이다(PEAKET_CORE_HTTP_URL. local·ci·demo는 PEAKET_SEATMAP_DIR 폴더의 {eventId}.json이 있으면 먼저, docs/features/seat-hold.md §2
+// '운영 좌석맵 판', ADR-0610). 30초 [가정]마다 읽은 회차를 다시 읽고, 판매를 연 회차를 미리 읽는다.
 // purchase DB가 있으면 Kafka 소비자 셋(결제 결과 반영 trade.payments·홀드 원장 적재 trade.seats·계정 병합 identity.accounts-merged, BUILD_ORDER PRF-164, src/consumers.ts)을 듣기 시작한 뒤 켠다.
 // 세 소비자는 핫패스 풀과 따로 소비자 전용 일반 풀을 쓴다(밀린 사건을 한꺼번에 처리해도 홀드·주문 요청이 풀 대기 초과를 받지 않게): 원장·계정 병합은 연결 4개 [가정] purchase-svc-consumers,
 // 결제 결과 반영은 연결 48개 [가정] purchase-svc-payment-results(BAT-029·BAT-031).
@@ -249,8 +250,8 @@ import {
   purchaseQuotaPackage,
   EndPurchaseSession,
   ExpirySweeper,
-  FileSeatMapSource,
   LayoutSeatMap,
+  seatMapSourceFromEnv,
   PromSaleStateSignals,
   PromSeatAvailability,
   PromSeatSignals,
@@ -337,7 +338,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 주기 읽기의 로거·지표는 서비스가 생긴 뒤 붙이고 그때 첫 읽기를 시작한다(준비 상태는 막지 않는다)
   const { keys: admissionKeys, loader: admissionLoader } = admissionKeysFromEnv(env, { logger: { warn: (obj: object, msg: string) => log?.warn(obj, msg) } });
   const admissionIssuer = need('PEAKET_ADMISSION_ISSUER', '입장 토큰 발급자 iss');
-  const seatMapDir = need('PEAKET_SEATMAP_DIR', '회차별 좌석맵 판 파일 {eventId}.json이 있는 폴더');
+  const { source: seatMapSource } = seatMapSourceFromEnv(env, systemClock);
   // 판매 설정 사본(event_sale_config)을 core-svc 내부 HTTP 경로에서 읽는다(BAT-051). 주소가 없으면 파일 설정만 쓴다(로컬·CI).
   // 운영은 반드시 넣는다: 없으면 승인한 판매 정책 규칙을 평가하지 못한다(services/README.md).
   const coreHttpUrl = env.PEAKET_CORE_HTTP_URL;
@@ -417,11 +418,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ? new CoreSaleConfigs({ client: createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttpUrl, timeoutCapMs: 200, clock: systemClock }), clock: systemClock, ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}) })
     : undefined;
   const seatMap = new LayoutSeatMap({
-    source: new FileSeatMapSource(seatMapDir),
+    source: seatMapSource,
     clock: systemClock,
     logger: { warn: (o, m) => log?.warn(o, m) },
     ...(coreSaleConfigs ? { overlay: coreSaleConfigs } : {}),
   });
+  /** 이미 잡았거나 판 좌석을 다루는 쪽이 쓰는 좌석맵(판매 제외로 바뀐 좌석도 찾는다) */
+  const soldSeatMap = seatMap.forSold();
   // 예매 취소 견적·취소(GAT-070·GAT-080). purchase DB가 있을 때만 연다.
   // 팬 취소의 재인증 토큰은 팬 공개키 묶음(PEAKET_IDENTITY_FAN_JWKS_URL)과 좌석 Redis의 jti 한 번 쓰기로 본다(docs/features/transfer-refund.md §3.1
   // '팬 취소의 재인증 확인'). 주소가 없으면 local·ci는 닫힌 대역(늘 403)과 시작 경고, 그 밖 환경은 시작하지 않는다(fanReauthGateFromEnv가 던짐).
@@ -472,7 +475,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       accounts: new DrizzleMergedAccounts({ database }),
       writes: cancellationWrites,
       approvalWrites: cancellationWrites,
-      seats: new DrizzleSeatReturns(new DrizzleSeatSales(database), seatMap, new RedisSeatReturnNotices(redis)),
+      seats: new DrizzleSeatReturns(new DrizzleSeatSales(database), soldSeatMap, new RedisSeatReturnNotices(redis)),
       tickets: refundTickets,
       payments: refundPayments,
       calendar,
@@ -713,7 +716,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const pauseLate: { source?: PaymentPauseSource } = {};
   const holdPauseView = new HoldPauseView({ read: (ids, o) => (pauseLate.source ? pauseLate.source.read(ids, o) : Promise.resolve({ status: 'OK' as const, pauses: [] })) }, systemClock, (r) => signals.pauseRead(r));
   // 주문 생성의 홀드 확인과 Saga 예약의 1인 한도 읽기가 같은 어댑터를 쓴다(BAT-051)
-  const orderHolds = new RedisOrderHolds(redis, seatMap);
+  const orderHolds = new RedisOrderHolds(redis, soldSeatMap);
   const booking: BookingModuleDeps | undefined = database
     ? {
         ...(refund ? { approvalBasis: { orders: refund.orders } } : {}),
@@ -731,7 +734,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         // 계정 묶음(대표+흡수)은 purchase DB의 merged_account에서 읽는다(IR-02)
         orderHistory: {
           reads: new DrizzleOrderHistory({ database }),
-          seats: new LayoutOrderSeatLabels(seatMap),
+          seats: new LayoutOrderSeatLabels(soldSeatMap),
           configs: new SeatMapSaleConfigs(seatMap),
           accounts: new DrizzleMergedAccounts({ database }),
         },
@@ -794,7 +797,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           }
         : {}),
       ...(saleControl ? { saleControl } : {}),
-      ...(database ? { attendeeExport: { database, labels: { resolve: async (eventId: string, seatIds: readonly string[]) => (await seatMap.resolve(eventId, [...seatIds])).map((s) => s?.label) } } } : {}),
+      ...(database ? { attendeeExport: { database, labels: { resolve: async (eventId: string, seatIds: readonly string[]) => (await soldSeatMap.resolve(eventId, [...seatIds])).map((s) => s?.label) } } } : {}),
       ...(database ? { fanRead: { database } } : {}),
       hotPath,
       funnel,
@@ -871,7 +874,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     orderExpiryDatabase = expiryDb;
     orderExpiry = new OrderExpiry({
       store: new DrizzleOrderExpiry({ database: expiryDb, store: orderStore, clock: systemClock }),
-      inventory: new InventoryOrderExpiry({ sessions: sessionStore, holds: new RedisOrderHolds(redis, seatMap), clock: systemClock }),
+      inventory: new InventoryOrderExpiry({ sessions: sessionStore, holds: new RedisOrderHolds(redis, soldSeatMap), clock: systemClock }),
       signals: new PromOrderExpirySignals().register(service.metrics.registry),
       clock: systemClock,
       logger: service.logger,
@@ -919,7 +922,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       reserve: saga,
       failures: saga,
       confirmSent: saga,
-      pins: new InventoryOrderSeatPins({ pins: new RedisSeatStore(redis, service.logger), seatMap }),
+      pins: new InventoryOrderSeatPins({ pins: new RedisSeatStore(redis, service.logger), seatMap: soldSeatMap }),
       holds: orderHolds,
       confirms: payment.confirms,
       configs: new SeatMapSagaConfigs(seatMap),
@@ -973,7 +976,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         of: async (eventId, seatIds) => {
           // resolve는 판이 없을 때와 좌석만 없을 때를 가르지 않는다
           if ((await seatMap.sections(eventId)) === undefined) throw new Error('좌석맵 판을 읽지 못해 발권을 미룬다');
-          const seats = await seatMap.resolve(eventId, seatIds);
+          const seats = await soldSeatMap.resolve(eventId, seatIds);
           const noGate = seatIds.filter((_, i) => seats[i]?.gateZone === undefined);
           if (noGate.length > 0) service.logger.warn({ eventId, seatIds: noGate }, '게이트 구역이 없는 좌석을 발권한다. 이 티켓은 모든 게이트에서 거절된다');
           return seats.map((s) => s ?? {});
@@ -1350,7 +1353,18 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 구매 세션 정리 반복(유휴·최대 체류, BUILD_ORDER PRF-138). 만료 반복과 같이 켜고 끈다
   const sessionSweeper = service.app.get(SessionSweeper);
   sessionSweeper.start();
-  const seatMapRefresh = setInterval(() => void seatMap.refresh(), SEATMAP_REFRESH_MS);
+  const saleMarks = database ? new DrizzleSeatRebuildSource(database) : undefined;
+  /** 읽은 판을 다시 읽고, 판매를 연 회차 가운데 아직 읽지 않은 판을 미리 읽는다(ADR-0610 결정 6) */
+  const syncSeatMaps = async (): Promise<void> => {
+    await seatMap.refresh();
+    try {
+      if (saleMarks) await seatMap.warm(await saleMarks.onSale());
+    } catch (err) {
+      service.logger.warn({ err: errorSummary(err) }, '판매를 연 회차 목록을 읽지 못해 좌석맵 판을 미리 읽지 않았다(요청이 올 때 읽는다)');
+    }
+  };
+  void syncSeatMaps();
+  const seatMapRefresh = setInterval(() => void syncSeatMaps(), SEATMAP_REFRESH_MS);
   seatMapRefresh.unref();
   // Kafka 소비자 셋(PRF-164)을 듣기 시작한 뒤 켠다. 연결·구독이 실패하면 오류 한 줄 뒤 SIGTERM과 같은 차례로 끝내고 종료 코드 1로 나간다
   // (구현에서 정한 것: 소비자 없이 준비 상태로 남지 않게. 쿠버네티스가 다시 띄운다)

@@ -1,15 +1,15 @@
 // 운영 좌석맵 판(BUILD_ORDER PRF-137, docs/features/seat-hold.md §2 '운영 좌석맵 판'): 회차별 판 파일을 읽어 메모리에 두는 SeatMap·SeatMapIndex·SeatMapSections.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { Clock } from '@peaket/platform';
+import { type Clock, requestContext } from '@peaket/platform';
 import { KEY_PART, type SeatRef } from '../domain/hold.js';
 import { type AutoCandidateList, type AutoCondition, autoCandidatesOf, autoFingerprint } from '../domain/auto.js';
-import type { EventSeatConfig, SeatMap, SeatMapAuto, SeatMapIndex, SeatMapSections, SeatMapTiers } from '../domain/ports.js';
+import type { EventSeatConfig, SeatMap, SeatMapAuto, SeatMapForSold, SeatMapIndex, SeatMapReload, SeatMapSections, SeatMapTiers, SeatMapVersion, SeatMapVersions } from '../domain/ports.js';
 import type { EventSaleConfigOverlay } from '../domain/sale-config.js';
 import type { SaleLayout } from '../domain/sale-state.js';
-import { type ParsedSeatMap, parseEventSeatMapFile, SeatMapFileError, type SectionRange } from '../domain/seat-layout.js';
+import { type ParsedSeatMap, parseEventSeatMapFile, sameSeatsOnSale, SeatMapFileError, type SectionRange } from '../domain/seat-layout.js';
 
-/** 판 파일의 출처(지금은 폴더의 {eventId}.json. 회차 설정을 core에서 받는 길은 LCH-080) */
+/** 판 문서의 출처: core-svc의 승인된 판(CoreSeatMapSource)이나 폴더의 {eventId}.json(FileSeatMapSource) */
 export interface SeatMapSource {
   /** 회차의 판 파일을 읽은 값(JSON.parse 결과). 파일이 없으면 undefined. 읽지 못하면(입출력 오류·JSON 아님) 던진다 */
   load(eventId: string): Promise<unknown | undefined>;
@@ -143,8 +143,17 @@ function signatureOf(raw: unknown): string | undefined {
   // 가격 칸이 없으면 빈 글. 있으면 JSON 글 그대로(칸 차례만 바뀐 파일은 다시 해석될 뿐이다)
   const prices = o.tierPrices === undefined ? '' : JSON.stringify(o.tierPrices);
   // 결제 시도의 선택 칸 셋도 같은 방식이다(BUILD_ORDER PRF-191). 없는 칸은 null로 든다
-  const checkout = JSON.stringify([o.orderName ?? null, o.entryOpensAt ?? null, o.virtualAccountAllowed ?? null, (raw as { tierNames?: unknown }).tierNames ?? null]);
+  const checkout = JSON.stringify([o.orderName ?? null, o.entryOpensAt ?? null, o.virtualAccountAllowed ?? null, (raw as { tierNames?: unknown }).tierNames ?? null, (raw as { saleOpensAt?: unknown }).saleOpensAt ?? null]);
   return `${v}|${o.perAccountLimit}|${o.saleEndsAt}|${prices}|${checkout}`;
+}
+
+/** 요청 안이면 그 요청의 남은 시간까지만 기다린다. 넘으면 판이 없는 것으로 답하고(503), 읽기는 끝까지 돌아 다음 요청이 쓴다 */
+async function withinRequest(loading: Promise<Entry | undefined>): Promise<Entry | undefined> {
+  const remaining = requestContext()?.deadline.remainingMs();
+  if (remaining === undefined) return loading;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), Math.max(0, remaining))));
+  return Promise.race([loading, late]).finally(() => clearTimeout(timer));
 }
 
 /** 판의 판매 대상 좌석(byId, 판매 제외석 없음)을 등급별로 모은다. 등급은 등급 ID 문자 코드 순, 색인은 오름차순이다 */
@@ -165,11 +174,14 @@ function saleLayoutOf(parsed: ParsedSeatMap): SaleLayout {
  * SeatMap·SeatMapIndex·SeatMapSections·SeatMapTiers의 운영 구현. 처음 부를 때만 파일을 읽고(같은 회차의 동시 요청은 한 번만 읽는다), 없음/틀림은 missingTtlMs 동안 기억한다.
  * refresh()가 읽은 회차를 다시 읽어 바꾼다(실패하면 이전 판을 그대로 둔다. 판 번호와 설정이 같으면 좌석 표를 다시 만들지 않는다).
  */
-export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, SeatMapTiers, SeatMapAuto {
+export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, SeatMapTiers, SeatMapAuto, SeatMapVersions, SeatMapReload, SeatMapForSold {
   readonly #entries = new Map<string, Entry>();
   /** 없음/틀림을 기억하는 회차 → 기억이 끝나는 시각(주입 Clock) */
   readonly #missing = new Map<string, number>();
+  /** 마지막 읽기가 '없음'이 아니라 실패로 끝난 회차(#missing과 함께 넣고 뺀다) */
+  readonly #failed = new Set<string>();
   readonly #loading = new Map<string, Promise<Entry | undefined>>();
+  #refreshing: Promise<void> | undefined;
 
   constructor(private readonly o: LayoutSeatMapOptions) {}
 
@@ -202,6 +214,16 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
     return seatIds.map((id) => e?.parsed.byId.get(id));
   }
 
+  forSold(): SeatMap {
+    return {
+      config: (eventId) => this.config(eventId),
+      resolve: async (eventId, seatIds) => {
+        const parsed = (await this.#get(eventId))?.parsed;
+        return seatIds.map((id) => parsed?.byId.get(id) ?? parsed?.excludedById.get(id));
+      },
+    };
+  }
+
   async byIndex(eventId: string, indexes: readonly number[]): Promise<(SeatRef | undefined)[]> {
     const e = await this.#get(eventId);
     return indexes.map((i) => e?.parsed.byIndex.get(i));
@@ -209,6 +231,11 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
 
   async sections(eventId: string): Promise<readonly SectionRange[] | undefined> {
     return (await this.#get(eventId))?.parsed.sections;
+  }
+
+  async version(eventId: string): Promise<SeatMapVersion | undefined> {
+    const parsed = (await this.#get(eventId))?.parsed;
+    return parsed && { layoutVersion: Number(parsed.config.layoutVersion), sectionCount: parsed.sectionCount };
   }
 
   async saleLayout(eventId: string): Promise<SaleLayout | undefined> {
@@ -240,29 +267,67 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
     return list;
   }
 
-  /** 읽은 회차를 모두 다시 읽어 바꾼다. 던지지 않는다(실패는 로그 한 줄이고 이전 판을 그대로 둔다) */
-  async refresh(): Promise<void> {
-    for (const [eventId, old] of [...this.#entries]) {
-      try {
-        const stamp = await this.o.source.stamp?.(eventId);
-        if (stamp !== undefined && stamp === old.stamp) continue;
-        const raw = await this.o.source.load(eventId);
-        if (raw === undefined) {
-          // 읽은 뒤 파일이 사라졌다: 이전 판을 그대로 둔다
-          this.o.logger?.warn({ eventId, code: 'FILE_GONE' }, '좌석맵 판 파일이 사라져 이전 판을 그대로 둔다');
-          continue;
-        }
-        const signature = signatureOf(raw);
-        if (signature !== undefined && signature === old.signature) {
-          this.#entries.set(eventId, { ...old, stamp });
-          continue;
-        }
-        const parsed = parseEventSeatMapFile(eventId, raw);
-        this.#entries.set(eventId, { parsed, stamp, signature: signature ?? '' });
-      } catch (err) {
-        this.o.logger?.warn({ eventId, code: err instanceof SeatMapFileError ? err.code : 'LOAD_FAILED' }, '좌석맵 판 파일을 다시 받지 못해 이전 판을 그대로 둔다');
+  /** 읽은 회차를 모두 다시 읽어 바꾼다. 던지지 않는다(실패는 로그 한 줄이고 이전 판을 그대로 둔다). 앞 다시 읽기가 돌고 있으면 그것을 기다린다 */
+  refresh(): Promise<void> {
+    this.#refreshing ??= (async () => {
+      for (const eventId of [...this.#entries.keys()]) await this.#update(eventId);
+    })().finally(() => (this.#refreshing = undefined));
+    return this.#refreshing;
+  }
+
+  /** 아직 읽지 않은 회차의 판을 미리 읽는다(하나씩). 던지지 않는다 */
+  async warm(eventIds: readonly string[]): Promise<void> {
+    for (const eventId of eventIds) await this.#get(eventId);
+  }
+
+  async reload(eventId: string): Promise<'ok' | 'missing' | 'failed'> {
+    if (this.#entries.has(eventId)) return this.#update(eventId);
+    this.#missing.delete(eventId);
+    if (await this.#get(eventId)) return 'ok';
+    // 아직 돌고 있으면 이 요청의 시한이 먼저 끝난 것이다
+    return this.#failed.has(eventId) || this.#loading.has(eventId) ? 'failed' : 'missing';
+  }
+
+  /** 읽은 회차 하나를 다시 읽는다. 받지 못하면 이전 판을 그대로 둔다 */
+  async #update(eventId: string): Promise<'ok' | 'missing' | 'failed'> {
+    try {
+      const stamp = await this.o.source.stamp?.(eventId);
+      const old = this.#entries.get(eventId);
+      if (!old) return 'failed';
+      if (stamp !== undefined && stamp === old.stamp) return 'ok';
+      const raw = await this.o.source.load(eventId);
+      if (raw === undefined) {
+        // 읽은 뒤 판이 사라졌다: 이전 판을 그대로 둔다
+        this.o.logger?.warn({ eventId, code: 'FILE_GONE' }, '좌석맵 판이 사라져 이전 판을 그대로 둔다');
+        return 'missing';
       }
+      const signature = signatureOf(raw);
+      if (signature !== undefined && signature === old.signature) {
+        this.#entries.set(eventId, { ...old, stamp });
+        return 'ok';
+      }
+      const parsed = parseEventSeatMapFile(eventId, raw);
+      if (this.#refused(eventId, old.parsed, parsed)) return 'failed';
+      this.#entries.set(eventId, { parsed, stamp, signature: signature ?? '' });
+      return 'ok';
+    } catch (err) {
+      this.o.logger?.warn({ eventId, code: err instanceof SeatMapFileError ? err.code : 'LOAD_FAILED' }, '좌석맵 판을 다시 받지 못해 이전 판을 그대로 둔다');
+      return 'failed';
     }
+  }
+
+  /**
+   * 받지 않을 판인가(ADR-0610 결정 6): 낮은 판이거나, 오픈이 지난 회차의 좌석·색인·가격이 달라졌다. core-svc가 먼저 막지만 팔린 좌석이 어긋나면
+   * 되돌릴 수 없어 여기서도 본다. 오픈 시각을 모르는 판 파일에는 걸지 않는다
+   */
+  #refused(eventId: string, old: ParsedSeatMap, next: ParsedSeatMap): boolean {
+    if (old.saleOpensAtMs === undefined || next.saleOpensAtMs === undefined) return false;
+    const from = Number(old.config.layoutVersion);
+    const to = Number(next.config.layoutVersion);
+    const opened = this.o.clock.now() >= Math.max(old.saleOpensAtMs, next.saleOpensAtMs);
+    if (to >= from && (!opened || sameSeatsOnSale(old, next))) return false;
+    this.o.logger?.warn({ kind: 'security', event: 'seatmap_locked_change_refused', eventId, from, to }, '파는 중인 회차의 좌석 배치가 달라진 판을 받지 않고 이전 판을 그대로 둔다');
+    return true;
   }
 
   async #get(eventId: string): Promise<Entry | undefined> {
@@ -279,17 +344,20 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
       p = this.#load(eventId).finally(() => this.#loading.delete(eventId));
       this.#loading.set(eventId, p);
     }
-    return p;
+    return withinRequest(p);
   }
 
   async #load(eventId: string): Promise<Entry | undefined> {
-    const remember = (): undefined => {
+    const remember = (failed: boolean): undefined => {
+      if (failed) this.#failed.add(eventId);
+      else this.#failed.delete(eventId);
       this.#missing.delete(eventId);
       this.#missing.set(eventId, this.o.clock.now() + (this.o.missingTtlMs ?? MISSING_TTL_MS));
       while (this.#missing.size > MISSING_MAX) {
         const oldest = this.#missing.keys().next().value;
         if (oldest === undefined) break;
         this.#missing.delete(oldest);
+        this.#failed.delete(oldest);
       }
       return undefined;
     };
@@ -297,15 +365,16 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
       const stamp = await this.o.source.stamp?.(eventId);
       const raw = await this.o.source.load(eventId);
       if (raw === undefined) {
-        this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null }, '좌석맵 판 파일이 없다');
-        return remember();
+        this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null }, '좌석맵 판이 없다');
+        return remember(false);
       }
       const entry: Entry = { parsed: parseEventSeatMapFile(eventId, raw), stamp, signature: signatureOf(raw) ?? '' };
       this.#entries.set(eventId, entry);
+      this.#failed.delete(eventId);
       return entry;
     } catch (err) {
-      this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null, code: err instanceof SeatMapFileError ? err.code : 'LOAD_FAILED' }, '좌석맵 판 파일을 받지 못했다');
-      return remember();
+      this.o.logger?.warn({ eventId, file: this.o.source.pathOf?.(eventId) ?? null, code: err instanceof SeatMapFileError ? err.code : 'LOAD_FAILED' }, '좌석맵 판을 받지 못했다');
+      return remember(true);
     }
   }
 }

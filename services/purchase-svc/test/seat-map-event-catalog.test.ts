@@ -15,7 +15,7 @@ const config = (eventId: string, saleEndsAtMs: number): EventSeatConfig => ({ ev
 function catalogOf(ids: string[] | Error, configs: Record<string, EventSeatConfig | undefined | Error>) {
   const calls = { list: 0, config: [] as string[] };
   const catalog = new SeatMapEventCatalog({
-    files: {
+    events: {
       list: async () => {
         calls.list += 1;
         if (ids instanceof Error) throw ids;
@@ -115,7 +115,7 @@ describe('SeatMapEventCatalog + FileSeatMapSource + LayoutSeatMap(임시 폴더�
     // 시험 준비 확인: 판 파일이 맞는 모양이다(LayoutSeatMap이 읽는다)
     expect(await seatMap.config('ev-1')).toMatchObject({ saleEndsAtMs: Date.parse('2026-12-01T18:00:00+09:00') });
     expect(await seatMap.config('ev-3')).toBeUndefined();
-    const catalog = new SeatMapEventCatalog({ files: source, seatMap });
+    const catalog = new SeatMapEventCatalog({ events: source, seatMap });
     expect(await catalog.list()).toEqual([
       { eventId: 'ev-1', saleEndsAtMs: Date.parse('2026-12-01T18:00:00+09:00') },
       { eventId: 'ev-2', saleEndsAtMs: Date.parse('2026-12-02T09:00:00.000Z') },

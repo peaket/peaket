@@ -38,7 +38,7 @@ export {
 export { KEY_PART, parseSeatDeltaMessage, parseSectionChannel, sectionChannel, type SeatDeltaMessage } from './application/message.js';
 export { MAX_INBOUND_FRAME_BYTES, decodeInbound, encodeBatchInterval, encodeHeartbeat, encodeSeatDeltaBatch, type BatchEntry, type InboundFrame } from './application/frames.js';
 export { AUTH_PROTOCOL_PREFIX, SEATS_PROTOCOL, StreamGateway, type HandshakeRejectReason, type HandshakeRejectStatus, type StreamGatewayDeps } from './inbound/handshake.js';
-export { LAYOUT_MISSING_MAX, LAYOUT_MISSING_TTL_MS, LAYOUT_REFRESH_MS, LayoutSectionsFile, layoutSectionsOf, type LayoutSections, type LayoutSectionsOptions } from './adapters/layout-sections.js';
+export { LAYOUT_MISSING_MAX, LAYOUT_MISSING_TTL_MS, LAYOUT_REFRESH_MS, LayoutSectionsFile, layoutSectionsOf, purchaseSections, type LayoutSections, type LayoutSectionsOptions } from './adapters/layout-sections.js';
 export {
   RedisChannelSubscriber,
   RedisChannelSubscriberStartError,

@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
-import { LayoutSectionsFile } from '../src/modules/stream/index.js';
+import { LayoutSectionsFile, purchaseSections } from '../src/modules/stream/index.js';
 
 const SPEC = { missingTtlMs: 1_000, missingMax: 1_024, maxSections: 65_535 } as const;
 const DIR = join('seatmaps-test');
@@ -150,5 +150,45 @@ describe('S-T42 ⑳ 판 파일 읽는 때와 기억', () => {
       expect(layout.count('ev-k'), String(bad).slice(0, 20)).toBe(9);
       expect(await layout.get('ev-k')).toEqual({ layoutVersion: 3, sectionCount: 9 });
     }
+  });
+});
+
+describe('LCH-080 purchase-svc에 묻는 구역 수(ADR-0610 결정 8)', () => {
+  /** 회차마다 정한 답을 주는 purchase-svc. 부른 회차와 토큰을 모은다 */
+  function purchase(answers: Record<string, () => Response>) {
+    const calls: { eventId: unknown; token: string | undefined }[] = [];
+    const client = {
+      request: async (r: { params?: Readonly<Record<string, string | number>>; headers?: Readonly<Record<string, string>> }) => {
+        calls.push({ eventId: r.params?.eventId, token: r.headers?.['x-peaket-internal-token'] });
+        return answers[String(r.params?.eventId)]?.() ?? new Response(null, { status: 404 });
+      },
+    };
+    return { calls, remote: purchaseSections(client, 'internal-token') };
+  }
+
+  test('LCH-080 파일이 있는 회차는 파일을, 없는 회차는 purchase-svc의 판을 쓴다', async () => {
+    const f = files();
+    f.content.set('ev-file', layoutText(3, 7));
+    const p = purchase({ 'ev-new': () => Response.json({ layoutVersion: 5, sectionCount: 12 }) });
+    const layout = new LayoutSectionsFile({ dir: DIR, clock: fakeClock({ now: WALL0 }), read: f.read, remote: p.remote });
+    expect(await layout.get('ev-file')).toEqual({ layoutVersion: 3, sectionCount: 7 });
+    expect(await layout.get('ev-new')).toEqual({ layoutVersion: 5, sectionCount: 12 });
+    expect(await layout.get('ev-none')).toBeUndefined();
+    expect(p.calls).toEqual([{ eventId: 'ev-new', token: 'internal-token' }, { eventId: 'ev-none', token: 'internal-token' }]);
+  });
+
+  test('LCH-080 묻지 못하거나 틀린 답이면 이미 읽은 판을 그대로 두고, 높은 판만 받는다', async () => {
+    let answer = (): Response => Response.json({ layoutVersion: 5, sectionCount: 12 });
+    const p = purchase({ 'ev-1': () => answer() });
+    const layout = new LayoutSectionsFile({ clock: fakeClock({ now: WALL0 }), remote: p.remote });
+    await layout.get('ev-1');
+    for (const bad of [new Response(null, { status: 503 }), new Response(null, { status: 404 }), Response.json({ layoutVersion: 6, sectionCount: 0 }), Response.json({ layoutVersion: 4, sectionCount: 3 })]) {
+      answer = () => bad;
+      await layout.refresh();
+      expect(layout.count('ev-1')).toBe(12);
+    }
+    answer = () => Response.json({ layoutVersion: 6, sectionCount: 13 });
+    await layout.refresh();
+    expect(layout.count('ev-1')).toBe(13);
   });
 });

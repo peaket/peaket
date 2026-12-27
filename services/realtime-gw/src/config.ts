@@ -1,5 +1,6 @@
 // realtime-gw 환경 값(docs/features/seat-hold.md §7 'realtime-gw의 첫 구현' '틀과 설정', ADR-0296 결정 1, BUILD_ORDER HOT-090).
-// 필수: PEAKET_SEAT_REDIS_URL 또는 PEAKET_SEAT_REDIS_CLUSTER_URLS, PEAKET_ADMISSION_JWKS, PEAKET_ADMISSION_ISSUER, PEAKET_SEATMAP_DIR(purchase-svc와 같은 이름과 뜻).
+// 필수: PEAKET_SEAT_REDIS_URL 또는 PEAKET_SEAT_REDIS_CLUSTER_URLS, PEAKET_ADMISSION_JWKS, PEAKET_ADMISSION_ISSUER, PEAKET_PURCHASE_HTTP_URL(지금 파는 좌석맵 판의 구역 수를 묻는 purchase-svc 주소)과
+// PEAKET_INTERNAL_TOKEN(ADR-0610 결정 8). local·ci·demo는 PEAKET_SEATMAP_DIR(purchase-svc와 같은 뜻)를 대신 또는 함께 둘 수 있고 토큰이 없어도 된다.
 // 선택: PEAKET_WEB_ORIGIN(허용 출처 하나), PEAKET_REALTIME_MAX_CONNECTIONS(파드 연결 상한, 1~1,000,000, 기본 5,000 [가정], ADR-0297 결정 3)과
 // 플랫폼 공통 값(PORT·PEAKET_MANAGEMENT_PORT·PEAKET_ENV·로그 값).
 // PEAKET_ENV가 local·ci가 아니면(없으면 운영으로 본다) 좌석 Redis 주소가 모두 rediss://이고 사용자 이름이 있으며 default가 아니어야 한다
@@ -19,7 +20,11 @@ export interface RealtimeGwConfig {
   seatRedisClusterUrls: string[];
   admissionKeys: AdmissionKeys;
   admissionIssuer: string;
-  seatMapDir: string;
+  /** 판 파일 폴더(local·ci·demo만) */
+  seatMapDir?: string;
+  /** purchase-svc 주소와 내부 토큰 */
+  purchaseHttpUrl?: string;
+  internalToken?: string;
   /** 허용 출처(글자 그대로 비교한다) */
   webOrigin: string;
   /** 파드 연결 상한. 닿으면 핸드셰이크를 503으로 거절한다 */
@@ -28,6 +33,8 @@ export interface RealtimeGwConfig {
 
 /** local·ci만 평문·사용자 없는 Redis 주소를 받는다 */
 const RELAXED_ENVS: readonly string[] = ['local', 'ci'];
+/** 좌석맵 판 파일을 받는 환경(purchase-svc와 같다, ADR-0610 결정 9) */
+const FILE_ENVS: readonly string[] = ['local', 'ci', 'demo'];
 
 /** 주소 하나의 규칙을 본다. 던지는 글에는 몇 번째 주소인지만 싣는다(주소에 비밀번호가 들어 있다) */
 function checkRedisUrl(raw: string, at: string, strict: boolean): void {
@@ -73,7 +80,12 @@ export function loadRealtimeGwConfig(env: Record<string, string | undefined>): R
   };
   const admissionKeys = parseAdmissionJwks(need('PEAKET_ADMISSION_JWKS', '입장 토큰 공개키 묶음 JWKS JSON'));
   const admissionIssuer = need('PEAKET_ADMISSION_ISSUER', '입장 토큰 발급자 iss');
-  const seatMapDir = need('PEAKET_SEATMAP_DIR', '회차별 좌석맵 판 파일 {eventId}.json이 있는 폴더');
+  const seatMapDir = env.PEAKET_SEATMAP_DIR || undefined;
+  const purchaseHttpUrl = env.PEAKET_PURCHASE_HTTP_URL || undefined;
+  const internalToken = env.PEAKET_INTERNAL_TOKEN || undefined;
+  if (seatMapDir && !FILE_ENVS.includes(platform.env)) throw new Error('PEAKET_SEATMAP_DIR는 local·ci·demo에서만 쓴다(구역 수는 purchase-svc에 묻는다, ADR-0610)');
+  if (!purchaseHttpUrl && !seatMapDir) throw new Error('PEAKET_PURCHASE_HTTP_URL이 없다(지금 파는 좌석맵 판의 구역 수를 묻는 purchase-svc 주소. local·ci·demo는 PEAKET_SEATMAP_DIR도 된다)');
+  if (purchaseHttpUrl && !internalToken && !FILE_ENVS.includes(platform.env)) throw new Error('PEAKET_INTERNAL_TOKEN이 없다(purchase-svc 내부 경로를 부르는 서비스 사이 토큰)');
   const webOrigin = publicAddressFromEnv(env, 'PEAKET_WEB_ORIGIN', DEFAULT_WEB_ORIGIN);
   const rawMax = env.PEAKET_REALTIME_MAX_CONNECTIONS;
   let maxConnections = DEFAULT_MAX_CONNECTIONS;
@@ -86,7 +98,9 @@ export function loadRealtimeGwConfig(env: Record<string, string | undefined>): R
     seatRedisClusterUrls: clusterUrls,
     admissionKeys,
     admissionIssuer,
-    seatMapDir,
+    ...(seatMapDir ? { seatMapDir } : {}),
+    ...(purchaseHttpUrl ? { purchaseHttpUrl } : {}),
+    ...(internalToken ? { internalToken } : {}),
     webOrigin,
     maxConnections,
   };

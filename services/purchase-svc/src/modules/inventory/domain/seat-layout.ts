@@ -12,6 +12,8 @@ export type SeatMapFileErrorCode =
   | 'NOT_OBJECT'
   | 'BAD_LIMIT'
   | 'BAD_SALE_END'
+  /** 선택 칸 saleOpensAt이 ISO 8601이 아니다(ADR-0610) */
+  | 'BAD_SALE_OPEN'
   | 'BAD_LAYOUT_VERSION'
   | 'NO_SECTIONS'
   | 'BAD_SECTION_RANGE'
@@ -45,10 +47,16 @@ export interface SectionRange {
 /** 해석한 판 */
 export interface ParsedSeatMap {
   config: EventSeatConfig;
+  /** 오픈 시각(core-svc 문서의 saleOpensAt, ADR-0610). 판 파일에는 없다 */
+  saleOpensAtMs?: number;
+  /** 판의 모든 구역 수(좌석이 없는 구역 포함) */
+  sectionCount: number;
   /** 구역(seatIndexRange가 있는 구역만, 구역 색인 오름차순) */
   sections: readonly SectionRange[];
   /** 좌석 ID → 고를 수 있는 좌석(판매 제외석은 없다) */
   byId: ReadonlyMap<string, SeatRef>;
+  /** 좌석 ID → 판매 제외석 */
+  excludedById: ReadonlyMap<string, SeatRef>;
   /** 색인 → 판의 좌석(판매 제외석 포함, 판매 제외 표시 없이) */
   byIndex: ReadonlyMap<number, SeatRef>;
 }
@@ -190,6 +198,9 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
   const saleEnd = raw.saleEndsAt;
   const saleEndsAtMs = typeof saleEnd === 'string' && ISO_DATE_TIME.test(saleEnd) ? Date.parse(saleEnd) : Number.NaN;
   if (!Number.isFinite(saleEndsAtMs)) throw new SeatMapFileError('BAD_SALE_END');
+  const saleOpen = raw.saleOpensAt;
+  const saleOpensAtMs = saleOpen === undefined ? undefined : typeof saleOpen === 'string' && ISO_DATE_TIME.test(saleOpen) ? Date.parse(saleOpen) : Number.NaN;
+  if (saleOpensAtMs !== undefined && !Number.isFinite(saleOpensAtMs)) throw new SeatMapFileError('BAD_SALE_OPEN');
   // 선택 칸 등급 가격(주문 생성의 금액, BUILD_ORDER PRF-161). 틀리면 그 파일 전체를 받지 않는다
   const tierPrices = parseTierPrices(raw.tierPrices);
   // 선택 칸 등급 이름(홀드 응답의 tierName, BUILD_ORDER HOT-070). 모양이 틀린 값은 뺀다(표시 값이라 판을 막지 않는다)
@@ -207,6 +218,7 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
 
   const sections: SectionRange[] = [];
   const byId = new Map<string, SeatRef>();
+  const excludedById = new Map<string, SeatRef>();
   const byIndex = new Map<number, SeatRef>();
   /** 좌석 ID 겹침은 판매 제외석까지 센다(판매 제외석은 byId에 넣지 않는다) */
   const seenIds = new Set<string>();
@@ -238,7 +250,7 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
       if (seenIds.has(ref.seatId)) throw new SeatMapFileError('SEAT_ID_DUPLICATE');
       seenIds.add(ref.seatId);
       byIndex.set(seat.index, ref);
-      if (seat.unavailable !== true) byId.set(ref.seatId, ref);
+      (seat.unavailable === true ? excludedById : byId).set(ref.seatId, ref);
       refs.push(ref);
       placed.push({ ref, point: pointOf(seat) });
       places.push({ seatOffset: ref.seatOffset, row: seat.row, x: seat.x, y: seat.y });
@@ -256,8 +268,26 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
   const seatCount = sorted[sorted.length - 1]!.to + 1;
   return {
     config: { eventId, layoutVersion: String(version), seatCount, perAccountLimit: limit, saleEndsAtMs, ...(tierPrices !== undefined ? { tierPrices } : {}), ...(tierNames !== undefined ? { tierNames } : {}), ...checkoutFields },
+    ...(saleOpensAtMs !== undefined ? { saleOpensAtMs } : {}),
+    sectionCount: rawSections.length,
     sections,
     byId,
+    excludedById,
     byIndex,
   };
+}
+
+/**
+ * 파는 중에 바뀌면 안 되는 것이 같은가(ADR-0610 결정 6): 구역 범위, 좌석 ID·색인·구역·등급·자동 배정 차례, 등급 가격.
+ * 판매 제외·휠체어석·게이트·좌석 이름은 오픈 뒤에도 바꿀 수 있어 견주지 않는다
+ */
+export function sameSeatsOnSale(a: ParsedSeatMap, b: ParsedSeatMap): boolean {
+  const ranges = (m: ParsedSeatMap) => JSON.stringify(m.sections);
+  const prices = (m: ParsedSeatMap) => JSON.stringify(Object.entries(m.config.tierPrices ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)));
+  if (a.byIndex.size !== b.byIndex.size || ranges(a) !== ranges(b) || prices(a) !== prices(b)) return false;
+  for (const [index, seat] of a.byIndex) {
+    const next = b.byIndex.get(index);
+    if (!next || next.seatId !== seat.seatId || next.sectionId !== seat.sectionId || next.tierId !== seat.tierId || next.autoScore !== seat.autoScore) return false;
+  }
+  return true;
 }

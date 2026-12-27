@@ -139,6 +139,8 @@ const INTERNAL_HTTP = [
   ['queue-svc', 'ops-svc'],
   // ADR-0560(소유자 결정 2026-12-25 나5): 배너·공지를 고친 뒤 소비자 웹의 홈 캐시 비우기
   ['core-svc', 'web'],
+  // ADR-0610 결정 8: realtime-gw가 지금 파는 좌석맵 판의 구역 수를 묻는다(GET /internal/v1/events/{eventId}/seat-sections)
+  ['realtime-gw', 'purchase-svc'],
 ];
 /** 릴레이 파드가 REST 포트를 부르는 쌍(ADR-0560). 코드가 부르는 곳은 tools/ci/mesh-callers.test.mjs가 원본에서 뽑아 견준다 */
 const RELAY_HTTP = [
@@ -151,7 +153,7 @@ const RELAY_HTTP = [
 ];
 const RELAY_CALLERS = ['core-svc-outbox-relay', 'payment-svc-outbox-relay', 'purchase-svc-outbox-relay'];
 /** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
- * 표와 섞지 않아 INTERNAL_HTTP.length === 25 단언(MS-19)을 지킨다. */
+ * 표와 섞지 않아 INTERNAL_HTTP.length === 26 단언(MS-19)을 지킨다. */
 const REST_JOB_CALLERS = { 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
@@ -1284,10 +1286,10 @@ test('MS-18 메시 없는 출처 칸의 꼴: 다른 네임스페이스의 부르
   assert.ok(peers > 50, `출처 칸이 너무 적다(${peers})`);
 });
 
-test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍, ADR-0560의 core-svc → web(25쌍)과 릴레이 여섯 쌍마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
+test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍, ADR-0560의 core-svc → web, ADR-0610의 realtime-gw → purchase-svc(26쌍)과 릴레이 여섯 쌍마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
-  assert.equal(INTERNAL_HTTP.length, 25);
+  assert.equal(INTERNAL_HTTP.length, 26);
   assert.equal(RELAY_HTTP.length, 6);
   for (const [from, to] of [...INTERNAL_HTTP, ...RELAY_HTTP]) {
     assert.ok(allowedOn(meshNodeAllow(mesh, to), REST_PORT(to)).has(principalOf(from)), `policies.yaml ${to} REST에 ${from}가 없다`);

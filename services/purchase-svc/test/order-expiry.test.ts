@@ -803,7 +803,7 @@ describe('운영 조립(main.ts·relay-app.ts): 고리와 반복은 선택 인�
     expect(sweep).toMatch(/\bleader: ctx\.leader\b/);
     expect(sweep).toMatch(/\bclock: ctx\.clock\b/);
     expect(relay).toMatch(/\borderExpiry = new OrderExpiry\(\{/);
-    expect(relay).toMatch(/new InventoryOrderExpiry\(\{[^}]*\bholds: new RedisOrderHolds\(o\.redis, o\.seatMap\)/);
+    expect(relay).toMatch(/new InventoryOrderExpiry\(\{[^}]*\bholds: new RedisOrderHolds\(o\.redis, soldSeatMap\)/);
     expect(relay).toMatch(/\borderExpiryStore = new DrizzleOrderExpiry\(\{ database: o\.serviceDatabase\b/);
   });
 

@@ -973,6 +973,7 @@ spec:
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
               - cluster.local/ns/core/sa/identity-svc
               - cluster.local/ns/core/sa/ops-svc
+              - cluster.local/ns/purchase/sa/realtime-gw
       to:
         - operation:
             ports:

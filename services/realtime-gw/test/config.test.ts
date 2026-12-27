@@ -15,13 +15,16 @@ const jwk = (kid: string) => {
 };
 const JWKS = JSON.stringify({ keys: [jwk('k1')] });
 
+const PURCHASE = { PEAKET_PURCHASE_HTTP_URL: 'http://purchase-svc:8080', PEAKET_INTERNAL_TOKEN: 'internal-token' };
+
 /** 필수 값이 모두 찬 환경. over로 한 칸씩 바꾸거나 뺀다 */
 const base = (over: Record<string, string | undefined> = {}): Record<string, string | undefined> => ({
   PEAKET_ENV: 'local',
   PEAKET_SEAT_REDIS_URL: `redis://127.0.0.1:6379`,
   PEAKET_ADMISSION_JWKS: JWKS,
   PEAKET_ADMISSION_ISSUER: 'https://queue.peaket.example',
-  PEAKET_SEATMAP_DIR: '/srv/seatmaps',
+  // 판 파일은 local·ci·demo에서만 받고, 그 밖은 purchase-svc에 묻는다(ADR-0610)
+  ...('PEAKET_ENV' in over && !['local', 'ci', 'demo'].includes(over.PEAKET_ENV ?? '') ? PURCHASE : { PEAKET_SEATMAP_DIR: '/srv/seatmaps' }),
   // 운영 꼴에서는 자리 표시가 아닌 팬 웹 출처가 있어야 한다
   ...(over.PEAKET_ENV && over.PEAKET_ENV !== 'local' ? { PEAKET_WEB_ORIGIN: 'https://www.peaket.site' } : {}),
   ...over,
@@ -102,8 +105,23 @@ describe('S-T42 ⑬ 환경 값', () => {
 
   test('S-T42 ⑬ 설정에는 Redis 서버 인증서 확인을 끄는 칸이 없다(읽은 설정의 칸은 정본 값뿐이다) [ASVS v5.0.0-12.3.2]', () => {
     const c = loadRealtimeGwConfig(base({ PEAKET_ENV: 'prod', PEAKET_SEAT_REDIS_URL: GOOD_TLS, NODE_TLS_REJECT_UNAUTHORIZED: '0', PEAKET_SEAT_REDIS_TLS_INSECURE: 'true' }));
-    expect(Object.keys(c).sort()).toEqual(['admissionIssuer', 'admissionKeys', 'maxConnections', 'seatMapDir', 'seatRedisClusterUrls', 'seatRedisUrl', 'webOrigin']);
+    expect(Object.keys(c).sort()).toEqual(['admissionIssuer', 'admissionKeys', 'internalToken', 'maxConnections', 'purchaseHttpUrl', 'seatRedisClusterUrls', 'seatRedisUrl', 'webOrigin']);
     expect(c.seatRedisUrl).toBe(GOOD_TLS);
+  });
+});
+
+describe('좌석맵 판의 출처(LCH-080, ADR-0610 결정 8·9)', () => {
+  test('LCH-080 운영은 purchase-svc 주소와 내부 토큰이 있어야 하고 판 파일 폴더가 있으면 시작하지 않는다 [ASVS v5.0.0-13.2.4]', () => {
+    const prod = (over: Record<string, string | undefined>) => base({ PEAKET_ENV: 'prod', PEAKET_SEAT_REDIS_URL: GOOD_TLS, ...over });
+    expect(loadRealtimeGwConfig(prod({}))).toMatchObject({ purchaseHttpUrl: 'http://purchase-svc:8080', internalToken: 'internal-token' });
+    expect(errorOf(prod({ PEAKET_PURCHASE_HTTP_URL: undefined }))).toContain('PEAKET_PURCHASE_HTTP_URL');
+    expect(errorOf(prod({ PEAKET_INTERNAL_TOKEN: undefined }))).toContain('PEAKET_INTERNAL_TOKEN');
+    expect(errorOf(prod({ PEAKET_SEATMAP_DIR: '/srv/seatmaps' }))).toContain('PEAKET_SEATMAP_DIR');
+  });
+
+  test('LCH-080 local은 폴더 없이 purchase-svc 주소만으로도, 둘 다로도 시작한다', () => {
+    expect(loadRealtimeGwConfig(base({ PEAKET_SEATMAP_DIR: undefined, PEAKET_PURCHASE_HTTP_URL: 'http://127.0.0.1:28083' })).seatMapDir).toBeUndefined();
+    expect(loadRealtimeGwConfig(base({ PEAKET_PURCHASE_HTTP_URL: 'http://127.0.0.1:28083' }))).toMatchObject({ seatMapDir: '/srv/seatmaps', purchaseHttpUrl: 'http://127.0.0.1:28083' });
   });
 });
 

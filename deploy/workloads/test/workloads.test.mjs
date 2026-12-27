@@ -138,16 +138,12 @@ test('PRF-137 Q-T69 ④ purchase-svc 배포 단위: PEAKET_ADMISSION_JWKS_URL은
   for (const o of overlays('purchase-svc')) assert.equal(envOf(o.v, o.file).PEAKET_ADMISSION_JWKS, undefined, `${o.file}: 정적 묶음`);
 });
 
-test('PRF-137 purchase-svc 배포 단위: PEAKET_SEATMAP_DIR은 서비스 파드에 붙인 볼륨의 자리와 같고(읽기 전용), 비밀(ECDH 개인키·좌석 Redis·DB 주소·내부 토큰)은 env에 없다', () => {
+test('PRF-137 LCH-080 purchase-svc·realtime-gw 배포 단위: 좌석맵은 승인된 판만 서버에서 읽고 판 파일 폴더를 두지 않는다. 비밀(ECDH 개인키·좌석 Redis·DB 주소·내부 토큰)은 env에 없다', () => {
   const v = load('purchase-svc');
   const env = envOf(v, 'purchase-svc');
-  const dir = env.PEAKET_SEATMAP_DIR;
-  assert.equal(typeof dir, 'string', 'PEAKET_SEATMAP_DIR이 없다');
-  const mounts = (v.service?.volumeMounts ?? []).filter((m) => m.mountPath === dir);
-  assert.equal(mounts.length, 1, `${dir}에 붙인 volumeMount가 하나여야 한다(${mounts.length})`);
-  assert.equal(mounts[0].readOnly, true, '좌석맵 판 볼륨은 읽기 전용');
-  const vol = (v.service?.volumes ?? []).find((x) => x.name === mounts[0].name);
-  assert.ok(vol, `volumeMount ${mounts[0].name}의 볼륨이 service.volumes에 없다`);
+  assert.equal(env.PEAKET_CORE_HTTP_URL, 'http://core-svc.core.svc.cluster.local:8080');
+  assert.equal(envOf(load('realtime-gw'), 'realtime-gw').PEAKET_PURCHASE_HTTP_URL, 'http://purchase-svc.purchase.svc.cluster.local:8080');
+  for (const name of ['purchase-svc', 'realtime-gw']) assert.doesNotMatch(JSON.stringify(load(name)), /SEATMAP_DIR|seatmaps/, `${name}: 판 파일 폴더`);
   assertNoSecrets(v, PURCHASE_SECRETS, 'purchase-svc');
 });
 

@@ -5,8 +5,8 @@
 # - PEAKET_ADMISSION_JWKS_URL: queue-svc 앱 포트의 입장 토큰 공개키 묶음. 5분마다 다시 읽는다(키를 바꿔도 다시 시작하지 않는다).
 #   정적 묶음 PEAKET_ADMISSION_JWKS는 local·ci만 받으므로 여기에 두지 않는다(두 값이 함께 있으면 시작하지 않는다). 메시는 purchase-svc → queue-svc rest를 허용한다
 # - PEAKET_ADMISSION_ISSUER: 입장 토큰 발급자 [가정]. queue-svc PEAKET_ADMISSION_TOKEN_ISSUER, gw-fan admissionIssuer와 같은 값이다
-# - PEAKET_SEATMAP_DIR: 회차별 좌석맵 판 {eventId}.json 폴더(seat-hold §2 '운영 좌석맵 판'). 아래 볼륨을 붙인 자리와 같다.
-#   판 파일을 넣는 길은 회차 설정을 core에서 받는 단계(LCH-080)가 정한다. 그 전에는 ConfigMap purchase-svc-seatmaps [가정]이고 없어도 뜬다(빈 폴더: 회차마다 판이 없다)
+# - PEAKET_CORE_HTTP_URL: 판매 설정과 승인된 좌석맵 판을 읽는 core-svc 주소(seat-hold §2 '운영 좌석맵 판', ADR-0610).
+#   판 파일 폴더 PEAKET_SEATMAP_DIR는 local·ci·demo만 쓴다. 여기에 두면 시작하지 않는다
 # 비밀(좌석 Redis 주소, 서버 ECDH 개인키 PEAKET_PURCHASE_ECDH_KEY, DB 주소, 내부 토큰)은 env에 두지 않고 Secret(secretEnvFrom)으로만 받는다.
 name: purchase-svc
 
@@ -15,7 +15,7 @@ secretEnvFrom: purchase-svc-secrets
 managementPort: 9464
 
 # 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
-# 판매 설정 사본, 결제 승인·취소, 발권·표 취소(셋은 local·ci·demo 밖에서 없으면 시작하지 않는다), 본인확인 재확인, CS 처리함
+# 판매 설정 사본과 승인된 좌석맵, 결제 승인·취소, 발권·표 취소(셋은 local·ci·demo 밖에서 없으면 시작하지 않는다), 본인확인 재확인, CS 처리함
 env:
   PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
   PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc:50051
@@ -57,17 +57,9 @@ service:
     PEAKET_GRPC_PORT: "50051"
     PEAKET_ADMISSION_JWKS_URL: http://queue-svc.queue.svc.cluster.local:8080/internal/jwks/admission.json
     PEAKET_ADMISSION_ISSUER: https://queue.peaket.example
-    PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps
     # F-05-3 IR-01: 우선 구매 권리 상태 대조가 부르는 queue-svc 업무 gRPC(웨이포인트 Service queue-svc-grpc, ADR-0285 결정 5, ADR-0385).
     # 값이 없으면 local·ci·demo는 대조를 끄고 그 밖의 환경은 시작하지 않는다.
     PEAKET_QUEUE_GRPC_ADDR: queue-svc-grpc.queue.svc.cluster.local:50051
-  volumes:
-    - name: seatmaps
-      configMap:
-        name: purchase-svc-seatmaps
-        optional: true
-  volumeMounts:
-    - { name: seatmaps, mountPath: /etc/peaket/seatmaps, readOnly: true }
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
@@ -85,17 +77,9 @@ outboxRelay:
     PEAKET_KAFKA_AUTH: msk-iam
     PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-purchase-svc-outbox-relay"
     AWS_REGION: ap-northeast-2
-    PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
-  volumes:
-    - name: seatmaps
-      configMap:
-        name: purchase-svc-seatmaps
-        optional: true
-  volumeMounts:
-    - { name: seatmaps, mountPath: /etc/peaket/seatmaps, readOnly: true }
 
 # DB 마이그레이션 PreSync Job(BAS-060, F-09-2). 이 서비스만 켠다. Secret 키는 ddl-url·maintenance-url이다.
 migration:

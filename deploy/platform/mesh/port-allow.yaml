@@ -293,8 +293,8 @@ workloads:
     namespace: purchase
     podLabels: { app.kubernetes.io/name: purchase-svc, app.kubernetes.io/component: service }
     ports:
-      # core-svc 릴레이는 판매 설정을 다시 맞출 때 판매 열기·다시 열기를 부른다(ADR-0560)
-      rest: { port: 8080, callers: [core-svc, core-svc-outbox-relay, identity-svc, ops-svc] }
+      # core-svc 릴레이는 판매 설정을 다시 맞출 때 판매 열기·다시 열기를 부른다(ADR-0560). realtime-gw는 지금 파는 판의 구역 수를 읽는다(ADR-0610)
+      rest: { port: 8080, callers: [core-svc, core-svc-outbox-relay, identity-svc, ops-svc, realtime-gw] }
       grpc:
         port: 50051
         services:

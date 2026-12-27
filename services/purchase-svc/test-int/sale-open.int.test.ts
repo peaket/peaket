@@ -208,6 +208,44 @@ describe('purchase 판매 열기(실제 PostgreSQL·Valkey, S-T41 ⑦⑨)', () =
     expect(await q(`select count(*)::int as n from seat_rebuild where event_id = $1`, [noLayout.eventId])).toEqual([{ n: 0 }]);
   });
 
+  test('LCH-080 오픈 전 재승인으로 좌석 수가 바뀌면 UPCOMING 행의 수와 비트맵 길이만 맞추고, 오픈 뒤에는 행을 바꾸지 않는다. 판매 제외석은 세지 않는다(ADR-0610 결정 6)', async () => {
+    const openAt = BASE + 5 * DAY;
+    const w = world({ openAt, startsAt: openAt + 3 * DAY });
+    const call = { eventId: w.eventId, openAtMs: w.openAt, startsAtMs: w.startsAt };
+    const put = (seatCount: number, unavailable = 0) =>
+      w.seatMap.put(
+        { eventId: w.eventId, layoutVersion: String(seatCount), seatCount, perAccountLimit: 4, saleEndsAtMs: w.startsAt - DAY },
+        Array.from({ length: seatCount }, (_, i) => ({ seatId: `N${i}`, index: i, sectionIndex: 0, sectionId: 'SEC-A', seatOffset: i, tierId: 'R', ...(i < unavailable ? { saleExcluded: true } : {}) })),
+      );
+    const first = await w.open.run(call);
+    const more = SEAT_COUNT + 800;
+    put(more, 3);
+    expect(await w.open.run(call)).toEqual({ opened: false, upcomingCreated: false, seatEpoch: first.seatEpoch });
+    expect(await rowOf(w.eventId)).toMatchObject({ status: 'UPCOMING', version: '2', sellable_seats: more - 3, available: more - 3 });
+    expect((await saleMsgs(w.eventId)).at(-1)).toMatchObject({ status: 'UPCOMING', version: 2 });
+    const bitmap = `s:{event:${w.eventId}}:bitmap`;
+    expect(Number(await cmd(bitmap, ['STRLEN', bitmap])) * 8).toBeGreaterThanOrEqual(more);
+
+    w.clock.advance(1);
+    expect(await tickOf(w)).toMatchObject({ status: 'ON_SALE' });
+    put(SEAT_COUNT);
+    await w.open.run(call);
+    expect(await rowOf(w.eventId)).toMatchObject({ status: 'ON_SALE', version: '3', sellable_seats: more - 3 });
+  });
+
+  test('LCH-080 판매를 연 회차 목록은 판매 종료 뒤 2시간까지 준다(ADR-0610 결정 7)', async () => {
+    const openAt = BASE + 6 * DAY;
+    const w = world({ openAt, startsAt: openAt + 3 * DAY });
+    expect(await rebuild.onSale()).not.toContain(w.eventId);
+    await w.open.run({ eventId: w.eventId, openAtMs: w.openAt, startsAtMs: w.startsAt });
+    expect(await rebuild.onSale()).toContain(w.eventId);
+    const endedAgo = (minutes: number) => q(`update event_sale set status = 'ENDED', changed_at = now() - $2 * interval '1 minute' where event_id = $1`, [w.eventId, minutes]);
+    await endedAgo(119);
+    expect(await rebuild.onSale()).toContain(w.eventId);
+    await endedAgo(121);
+    expect(await rebuild.onSale()).not.toContain(w.eventId);
+  });
+
   test('S-T41 ⑨_ 좌석 Redis 장애는 503 seat-store-unavailable이고 UPCOMING·seat_rebuild는 남으며, 회복한 뒤 다시 부르면 이어서 연다', async () => {
     const openAt = BASE + 4 * DAY;
     const startsAt = openAt + 3 * DAY;

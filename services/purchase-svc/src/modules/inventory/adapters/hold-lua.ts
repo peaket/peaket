@@ -386,13 +386,20 @@ return {'OK', tokText, nowText, expText, list[2] and '0' or '1'}
  */
 export const OPEN_SALE_LUA = `#!lua
 ${INT_TEXT}${EXTEND}${NODE_ID}
-local have = redis.call('HGET', KEYS[2], 'epoch')
-if have then return {0, have} end
--- 표지를 먼저 구한다(CLUSTER 명령이 막히면 비트맵도 쓰지 않고 끝난다)
-local node = nodeId()
 local count = tonumber(ARGV[1])
 -- 길이가 모자랄 때만 마지막 비트를 0으로 써서 늘린다(늘어난 자리는 원래 0이라 있던 홀드 비트를 건드리지 않는다)
-if redis.call('STRLEN', KEYS[1]) * 8 < count then redis.call('SETBIT', KEYS[1], int(count - 1), 0) end
+local function grow()
+  if redis.call('STRLEN', KEYS[1]) * 8 < count then redis.call('SETBIT', KEYS[1], int(count - 1), 0) end
+end
+local have = redis.call('HGET', KEYS[2], 'epoch')
+if have then
+  -- 오픈 전 재승인으로 좌석이 늘었으면 길이만 맞춘다(ADR-0610 결정 6)
+  grow()
+  return {0, have}
+end
+-- 표지를 먼저 구한다(CLUSTER 명령이 막히면 비트맵도 쓰지 않고 끝난다)
+local node = nodeId()
+grow()
 local sec = redis.call('TIME')[1]
 -- chk = 표지를 견준 초(이 초에는 쓰는 Lua가 설정 세대까지 다시 견주지 않는다, ADR-0210 결정 2)
 redis.call('HSET', KEYS[2], 'epoch', sec, 'node', node, 'gen', '1', 'chk', sec)

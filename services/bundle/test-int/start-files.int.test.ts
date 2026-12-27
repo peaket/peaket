@@ -166,6 +166,8 @@ describe('purchase-svc 시작 파일의 BAT-425 조립(M46, 시작 파일)', () 
   function stageEnv(p: Awaited<ReturnType<typeof ports>>, tag: string): Record<string, string> {
     const out: Record<string, string> = { ...envFiles(p, tag)['purchase-svc'] };
     delete out.PEAKET_ADMISSION_JWKS;
+    // 운영은 판 파일을 받지 않는다(ADR-0610 결정 9)
+    delete out.PEAKET_SEATMAP_DIR;
     return {
       ...out,
       PEAKET_ADMISSION_JWKS_URL: 'https://queue.peaket.test/internal/jwks/admission.json',

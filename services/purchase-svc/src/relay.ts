@@ -4,7 +4,7 @@
 // 다시 만들기 반복·세대 올리기 감시(PRF-168)·주문 만료 안전망(PRF-172)·정비 일(공용 일, 주문 이력 검사, 회차 목록 빼기)을 함께 돈다. 조립은 relay-app.ts의 startPurchaseRelay이고, 이 파일은 연결을 만들고 닫는다.
 // - DB 셋: 릴레이 역할(PEAKET_OUTBOX_DATABASE_URL)·정비 역할(PEAKET_MAINTENANCE_DATABASE_URL) 각 연결 2개, 서비스 역할(PEAKET_DATABASE_URL, 다시 만들기·주문 만료 안전망)은
 //   relay-app.ts relayServiceDatabaseOptions(일반 풀 모양·연결 4개 [가정], 다시 만들기가 세 읽기를 함께 보낸다, 리뷰 고침 H1)
-// - 좌석 Redis·좌석맵 판 폴더는 API(main.ts)와 같은 환경 값(PEAKET_SEAT_REDIS_URL 또는 PEAKET_SEAT_REDIS_CLUSTER_URLS, PEAKET_SEATMAP_DIR)
+// - 좌석 Redis·좌석맵 판 출처는 API(main.ts)와 같은 환경 값(PEAKET_SEAT_REDIS_URL 또는 PEAKET_SEAT_REDIS_CLUSTER_URLS, PEAKET_CORE_HTTP_URL, local·ci·demo는 PEAKET_SEATMAP_DIR도)
 // - Kafka 생산자 하나를 Outbox 보내기와 좌석 Stream 릴레이(거래 토픽)가 함께 쓴다(MSK IAM 세션 이름 purchase-svc-outbox-relay-<환경>)
 // 구현에서 정한 것: 좌석맵 판의 경고(판 파일을 읽지 못함)는 이 파일이 만든 로거(service·pod가 붙은 같은 모양)로 남긴다(프로세스 로거는 startPurchaseRelay 안에 있다).
 import {
@@ -20,7 +20,7 @@ import {
   systemClock,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
-import { CoreSaleConfigs, FileSeatMapSource, KafkaTradeEventPublisher, LayoutSeatMap, SeatMapEventCatalog } from './modules/inventory/index.js';
+import { CoreSaleConfigs, DrizzleSeatRebuildSource, KafkaTradeEventPublisher, LayoutSeatMap, SeatMapEventCatalog, seatMapSourceFromEnv } from './modules/inventory/index.js';
 import { relayServiceDatabaseOptions, startPurchaseRelay } from './relay-app.js';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -36,9 +36,9 @@ const need = (name: string, what: string): string => {
   if (!v) throw new Error(`${name}가 없다(${what})`);
   return v;
 };
-// 다시 만들기·주문 만료 안전망의 서비스 역할 주소와 좌석맵 판 폴더(듣기 전에 본다. 빠지면 시작하지 않는다)
+// 다시 만들기·주문 만료 안전망의 서비스 역할 주소와 좌석맵 판의 출처(듣기 전에 본다. 빠지면 시작하지 않는다)
 const serviceDatabaseUrl = need('PEAKET_DATABASE_URL', '다시 만들기와 주문 만료 안전망이 쓰는 purchase DB 서비스 역할 주소');
-const seatMapDir = need('PEAKET_SEATMAP_DIR', '회차별 좌석맵 판 파일 {eventId}.json이 있는 폴더');
+const { source, files } = seatMapSourceFromEnv(process.env, systemClock);
 // 좌석 Redis: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표). main.ts와 같은 규칙
 const clusterUrls = (process.env.PEAKET_SEAT_REDIS_CLUSTER_URLS ?? '')
   .split(',')
@@ -63,7 +63,6 @@ const database = createDatabase({ url: config.outboxDatabaseUrl, applicationName
 const maintenanceDatabase = createDatabase({ url: config.maintenanceDatabaseUrl, applicationName: `${SERVICE}-maintenance`, max: 2 });
 const serviceDatabase = createDatabase(relayServiceDatabaseOptions(serviceDatabaseUrl));
 const redis = await createHotRedis(clusterUrls.length > 0 ? { clusterUrls } : { url: seatRedisUrl });
-const source = new FileSeatMapSource(seatMapDir);
 // 판매 설정 사본도 API와 같은 core-svc 내부 HTTP 경로에서 읽는다(BAT-051). 주소가 없으면 파일 설정만 쓴다(로컬·CI)
 const coreHttpUrl = process.env.PEAKET_CORE_HTTP_URL;
 if (!coreHttpUrl && env !== 'local' && env !== 'ci' && env !== 'demo') throw new Error('PEAKET_CORE_HTTP_URL이 없다(core-svc 판매 설정 사본 읽기, 운영 필수)');
@@ -79,13 +78,18 @@ await producer.connect();
 // 시작 확인(결정 5)은 프로세스 레지스트리가 생긴 뒤 관리 포트를 열기 전에 한다(아래). 다름·404면 끝낸다
 const avroEncoder = createAvroEncoder({ schemaIds: readSchemaIdsFile(process.env), schemas: avroSchemas, produces: [{ topic: TRADE_ORDERS_TOPIC, record: ORDER_EVENT_RECORD }] });
 
+const saleMarks = new DrizzleSeatRebuildSource(serviceDatabase);
 const relay = await startPurchaseRelay({
   database,
   maintenanceDatabase,
   serviceDatabase,
   redis,
   seatMap,
-  catalog: new SeatMapEventCatalog({ files: source, seatMap }),
+  // 판매를 연 회차(purchase DB)와, 폴더가 있으면 그 판 파일의 회차(ADR-0610 결정 7)
+  catalog: new SeatMapEventCatalog({
+    events: { list: async () => [...new Set([...(await saleMarks.onSale()), ...((await files?.list()) ?? [])])] },
+    seatMap,
+  }),
   outboxPublisher: kafkaOutboxPublisher(producer),
   tradePublisher: new KafkaTradeEventPublisher(producer),
   // 로컬 호스트 실행에는 쿠버네티스 API가 없으므로 프로세스 안 Lease를 쓴다(운영·파드 안은 inClusterLeaseApi)

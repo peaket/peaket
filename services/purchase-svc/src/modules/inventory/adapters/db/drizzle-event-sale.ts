@@ -113,13 +113,15 @@ export class DrizzleEventSale implements EventSaleStore {
     );
   }
 
-  /** 판매 열기 전에 UPCOMING 행을 만든다(BAT-616, ADR-0327). 오픈 전에는 판정이 상태·판을 바꾸지 않는다 */
+  /** 판매 열기 전에 UPCOMING 행을 만든다(BAT-616, ADR-0327). 오픈 전 재승인으로 좌석 수가 바뀌었으면 그 수만 고친다(ADR-0610) */
   async createUpcoming(input: EventSaleUpcoming): Promise<EventSaleRow | undefined> {
     const at = new Date(input.nowMs);
     return this.#writeAndPublish(
       sql`insert into event_sale (event_id, status, previous_status, version, sellable_seats, available, held, paying, sold_out_tiers, open_at, changed_at, counted_at)
           values (${input.eventId}::uuid, 'UPCOMING', null, 1, ${input.sellableSeats}::int, ${input.sellableSeats}::int, 0, 0, '{}'::text[], ${new Date(input.openAtMs)}::timestamptz, ${at}::timestamptz, ${at}::timestamptz)
-          on conflict (event_id) do nothing
+          on conflict (event_id) do update
+            set sellable_seats = excluded.sellable_seats, available = excluded.available, version = event_sale.version + 1, changed_at = excluded.changed_at, counted_at = excluded.counted_at
+            where event_sale.status = 'UPCOMING' and event_sale.sellable_seats <> excluded.sellable_seats
           returning ${COLUMNS}`,
       undefined,
     );

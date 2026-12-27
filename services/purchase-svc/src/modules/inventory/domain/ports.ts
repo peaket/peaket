@@ -380,6 +380,31 @@ export interface SeatMap {
   resolve(eventId: string, seatIds: readonly string[]): Promise<(SeatRef | undefined)[]>;
 }
 
+/** 지금 파는 판의 번호와 구역 수(realtime-gw의 구역 검사, ADR-0610 결정 8) */
+export interface SeatMapVersion {
+  layoutVersion: number;
+  sectionCount: number;
+}
+
+/**
+ * 이미 잡았거나 판 좌석을 다루는 쪽(환불, 발권, 주문 이름, 결제 중 좌석)의 좌석맵. 오픈 뒤 재승인이 팔린 좌석을 판매 제외로 바꿔도(ADR-0610)
+ * 그 좌석을 찾아야 하므로, resolve가 판매 제외석도 준다. 새로 파는 쪽(홀드, 우선 구매 재배정)은 SeatMap을 그대로 쓴다
+ */
+export interface SeatMapForSold {
+  forSold(): SeatMap;
+}
+
+export interface SeatMapVersions {
+  /** 그 회차의 판이 없으면 undefined */
+  version(eventId: string): Promise<SeatMapVersion | undefined>;
+}
+
+/** 판을 지금 새로 읽는다(ADR-0610 결정 6). 판매 열기가 메모리에 남은 옛 판으로 열지 않게 한다 */
+export interface SeatMapReload {
+  /** ok: 새로 읽었거나 이미 같은 판. missing: 승인된 판이 없음. failed: 읽지 못했거나 받을 수 없는 판 */
+  reload(eventId: string): Promise<'ok' | 'missing' | 'failed'>;
+}
+
 /**
  * 좌석맵 판의 '색인 → 좌석'(BUILD_ORDER PRF-135, 만료 반복이 EXPIRED 사건·델타에 좌석 정보를 붙일 때 쓴다).
  * SeatMap과 같은 객체가 맡는다(MemorySeatMap이 둘 다 구현한다). SeatMap에 넣지 않은 것은 홀드만 쓰는 쪽의 대역이 이 메서드를 갖지 않아도 되게 하려는 것이다
@@ -553,6 +578,7 @@ export interface EventSaleStore {
   /**
    * 판매 열기 전에 UPCOMING 행을 만든다(BAT-616, ADR-0327): `INSERT … ON CONFLICT DO NOTHING RETURNING` + Outbox `EventSaleChanged(UPCOMING)`.
    * 오픈 전에 행이 없으면 판정 첫 틱이 ON_SALE 행을 만들어 판매 중으로 보인다. 이미 있으면 undefined(Outbox도 쓰지 않는다).
+   * 아직 UPCOMING인데 좌석 수가 다르면(오픈 전 재승인, ADR-0610 결정 6) 좌석 수와 판 번호만 고쳐 쓰고 그 행을 돌려준다.
    * 손으로 만든 시험 대역은 이 메서드를 갖지 않아도 된다(판매 열기 유스케이스는 없으면 잘못된 조립으로 본다).
    * @throws purchase DB 오류
    */
@@ -1069,7 +1095,7 @@ export interface SaleEvent {
 
 /**
  * 다시 만들기 반복(SeatRebuildLoop)이 볼 회차 목록(BUILD_ORDER PRF-164, docs/features/seat-hold.md §6 '릴레이 프로세스와 조립의 첫 구현' 다시 만들기 반복).
- * 운영 구현은 SeatMapEventCatalog(좌석맵 판 폴더 PEAKET_SEATMAP_DIR의 회차와 그 판의 판매 종료)다. 판매 시작 시각은 아직 모른다(회차 설정은 LCH-080).
+ * 운영 구현은 SeatMapEventCatalog(판매를 연 회차와 그 판의 판매 종료)다. 판매 시작 시각은 모른다.
  * 전체 유실 뒤에는 좌석 Redis의 회차 목록 s:ctl:events도 사라지므로 좌석 Redis가 아닌 곳에서 읽는다
  */
 export interface SaleEventCatalog {
@@ -1097,6 +1123,8 @@ export interface SeatRebuildMarks {
    * @throws RangeError 회차 ID가 소문자 UUID가 아님(DB를 부르기 전) · Error purchase DB 오류
    */
   markOpened(eventId: string): Promise<void>;
+  /** 기록이 있고 판매가 끝나지 않은 회차(끝난 지 2시간 [가정]까지는 넣는다), 회차 ID 차례(ADR-0610 결정 6·7) */
+  onSale(): Promise<string[]>;
 }
 
 /** 다시 만들기의 purchase DB 쪽(BUILD_ORDER PRF-143). 운영 구현은 DrizzleSeatRebuildSource다 */

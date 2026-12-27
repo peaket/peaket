@@ -143,6 +143,16 @@ export class DrizzleSeatRebuildSource implements SeatRebuildSource, SeatRebuildM
     return new Set(r.rows.map((x) => (x as { event_id: string }).event_id));
   }
 
+  async onSale(): Promise<string[]> {
+    const r = await this.database.db.execute(sql`
+      select r.event_id::text as event_id
+        from seat_rebuild r
+        left join event_sale s on s.event_id = r.event_id
+       where s.status is distinct from 'ENDED' or s.changed_at > now() - interval '2 hours'
+       order by r.event_id`);
+    return r.rows.map((x) => (x as { event_id: string }).event_id);
+  }
+
   async markOpened(eventId: string): Promise<void> {
     assertEvent(eventId);
     await this.database.db.execute(sql`

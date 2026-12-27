@@ -60,6 +60,7 @@ export { MemoryPurchaseSessions, type MemoryPurchaseSession, type PurchaseSessio
 export { DrizzleSeatHoldLedger } from './adapters/db/drizzle-seat-hold-ledger.js';
 export { DrizzleSeatSales } from './adapters/db/drizzle-seat-sales.js';
 export { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale } from './adapters/db/schema.js';
+export { CoreSeatMapSource, type CoreSeatMapSourceOptions, FileFirstSeatMapSource, seatMapSourceFromEnv } from './adapters/core-seat-map-source.js';
 export { CoreSaleConfigs, overlayOf, type CoreSaleConfigsOptions } from './adapters/core-sale-configs.js';
 export { FileSeatMapSource, LayoutSeatMap, type LayoutSeatMapOptions, type SeatMapSource } from './adapters/layout-seat-map.js';
 export { SaleConfigUnavailable, type EventSaleConfigOverlay } from './domain/sale-config.js';
@@ -454,6 +455,7 @@ export {
   type SeatCallOptions,
   type SeatExpiries,
   type SeatMap,
+  type SeatMapForSold,
   type SeatMapAuto,
   type SeatMapIndex,
   type SeatMapSections,

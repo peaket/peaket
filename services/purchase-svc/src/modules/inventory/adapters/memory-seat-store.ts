@@ -1169,9 +1169,9 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (!Number.isSafeInteger(i.seatCount) || i.seatCount < 1) throw new RangeError(`좌석 수는 1 이상의 정수다: ${i.seatCount}`);
     const ev = this.db.event(i.eventId);
     this.db.ctlEvents.add(i.eventId);
-    if (ev.epoch) return { created: false, seatEpoch: ev.epoch.epoch };
     // 비트맵은 모자랄 때만 늘린다(있는 비트는 그대로). 세대 키는 마지막에
     ev.seatCount = Math.max(ev.seatCount ?? 0, i.seatCount);
+    if (ev.epoch) return { created: false, seatEpoch: ev.epoch.epoch };
     // chk = 표지를 견준 초(판매 열기 Lua와 같다, ADR-0210)
     const sec = Math.floor(this.clock.now() / 1000);
     ev.epoch = { epoch: sec, node: this.#nodeId, gen: INITIAL_SEAT_GEN, chk: sec };

@@ -4,10 +4,10 @@
 // 전파 Degraded 자동 전환(ADR-0298, HOT-091)은 허브가 그 박자 안에서 판정하고, 여기서는 게이지 둘과 로그 줄만 잇는다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type Clock, Counter, createService, Gauge, Histogram, systemClock } from '@peaket/platform';
+import { type Clock, Counter, createExternalHttpClient, createService, Gauge, Histogram, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { loadRealtimeGwConfig } from './config.js';
-import { BATCH_INTERVAL_MS, createStreamHub, LAYOUT_REFRESH_MS, LayoutSectionsFile, RedisChannelSubscriber, StreamGateway } from './modules/stream/index.js';
+import { BATCH_INTERVAL_MS, createStreamHub, LAYOUT_REFRESH_MS, LayoutSectionsFile, purchaseSections, RedisChannelSubscriber, StreamGateway } from './modules/stream/index.js';
 
 const SERVICE = 'realtime-gw';
 /** 내리기 전체 마감(ms, [가정], ADR-0297 결정 5). 넘으면 close()가 거절되고 main.ts가 종료 코드 1로 끝낸다 */
@@ -58,7 +58,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let tickTimer: ReturnType<typeof setInterval> | undefined;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   try {
-    const layout = new LayoutSectionsFile({ dir: config.seatMapDir, clock, logger: { warn: (obj, msg) => warn(obj, msg) } });
+    const layout = new LayoutSectionsFile({
+      ...(config.seatMapDir !== undefined ? { dir: config.seatMapDir } : {}),
+      ...(config.purchaseHttpUrl !== undefined ? { remote: purchaseSections(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: config.purchaseHttpUrl, timeoutCapMs: 1_000, clock }), config.internalToken) } : {}),
+      clock, logger: { warn: (obj, msg) => warn(obj, msg) },
+    });
     subscriber = await RedisChannelSubscriber.connect({
       ...(config.seatRedisUrl ? { url: config.seatRedisUrl } : { clusterUrls: config.seatRedisClusterUrls }),
       onUp: (up) => {

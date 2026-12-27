@@ -44,6 +44,7 @@ import {
   type SeatMap,
   type SeatMapAuto,
   type SeatMapIndex,
+  type SeatMapTiers,
   type SeatRebuildMarks,
   type SeatSignals,
   type SeatStore,
@@ -53,6 +54,7 @@ import {
 import { HoldLifecycleController } from './inbound/hold-lifecycle.controller.js';
 import { HoldsController } from './inbound/holds.controller.js';
 import { InternalSaleOpenController } from './inbound/internal-sale-open.controller.js';
+import { InternalSeatSectionsController } from './inbound/internal-seat-sections.controller.js';
 import { PurchaseSessionController } from './inbound/purchase-session.controller.js';
 import { SnapshotController } from './inbound/snapshot.controller.js';
 
@@ -239,14 +241,14 @@ export class InventoryModule {
       ? [
           {
             provide: OpenSale,
-            useFactory: (store: SeatStore, seatMap: SeatMap, clock: Clock) => new OpenSale({ events: o.saleOpen!.events, marks: o.saleOpen!.marks, seats: store, seatMap, clock }),
+            useFactory: (store: SeatStore, seatMap: SeatMap & SeatMapTiers, clock: Clock) => new OpenSale({ events: o.saleOpen!.events, marks: o.saleOpen!.marks, seats: store, seatMap, clock }),
             inject: [SEAT_STORE, SEAT_MAP, CLOCK],
           },
           { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
           InternalTokenGuard,
         ]
       : [];
-    const saleOpenControllers = o.saleOpen ? [InternalSaleOpenController] : [];
+    const saleOpenControllers = o.saleOpen ? [InternalSaleOpenController, InternalSeatSectionsController] : [];
     return {
       module: InventoryModule,
       controllers: [

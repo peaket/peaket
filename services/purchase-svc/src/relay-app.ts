@@ -123,6 +123,7 @@ import {
   type SaleEventCatalog,
   SeatEpochWatch,
   type SeatMap,
+  type SeatMapForSold,
   SeatRebuilder,
   SeatRebuildLoop,
   SeatStreamRelay,
@@ -168,8 +169,8 @@ export interface PurchaseRelayOptions {
   /** 좌석 Redis(API와 같은 환경 값). Stream 읽기·다시 만들기·회차 목록 빼기·주문 만료 안전망이 쓴다 */
   redis: HotRedis;
   /** 운영 좌석맵 판(LayoutSeatMap). 다시 만들기의 좌석 색인·회차 목록 빼기의 판매 종료. refresh()를 RELAY_SEATMAP_REFRESH_MS마다 부른다(멈출 때 끈다) */
-  seatMap: SeatMap & { refresh(): Promise<void> };
-  /** 다시 만들기 반복이 볼 회차 목록(운영은 SeatMapEventCatalog(FileSeatMapSource(PEAKET_SEATMAP_DIR), seatMap)) */
+  seatMap: SeatMap & { refresh(): Promise<void> } & Partial<SeatMapForSold>;
+  /** 다시 만들기 반복이 볼 회차 목록(운영은 SeatMapEventCatalog(판매를 연 기록 + 판 파일, seatMap)) */
   catalog: SaleEventCatalog;
   /** Outbox 보내기(kafkaOutboxPublisher(producer)) */
   outboxPublisher: OutboxPublisher;
@@ -220,6 +221,8 @@ export interface PurchaseRelayOptions {
  */
 export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<OutboxRelayProcess> {
   const clock = o.clock ?? systemClock;
+  /** 이미 잡았거나 판 좌석을 다루는 일이 쓰는 좌석맵(판매 제외로 바뀐 좌석도 찾는다) */
+  const soldSeatMap = o.seatMap.forSold?.() ?? o.seatMap;
   const seatSignals = new PromSeatSignals();
   const orderSignals = new PromOrderSignals();
   const orderExpirySignals = new PromOrderExpirySignals();
@@ -395,7 +398,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
                 writes: refundWrites,
                 tickets: refundTicketCancels,
                 payments: paymentCancels,
-                seats: new DrizzleSeatReturns(new DrizzleSeatSales(o.serviceDatabase), o.seatMap, new RedisSeatReturnNotices(o.redis)),
+                seats: new DrizzleSeatReturns(new DrizzleSeatSales(o.serviceDatabase), soldSeatMap, new RedisSeatReturnNotices(o.redis)),
                 calendar: new WeekendBusinessCalendar(),
               }),
             ),
@@ -490,7 +493,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       const orderExpiryStore = new DrizzleOrderExpiry({ database: o.serviceDatabase, store: new DrizzleOrderStore({ clock: ctx.clock, ...(o.orderEventCodec ? { codec: o.orderEventCodec } : {}) }), clock: ctx.clock });
       const orderExpiry = new OrderExpiry({
         store: orderExpiryStore,
-        inventory: new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(o.redis), holds: new RedisOrderHolds(o.redis, o.seatMap), clock: ctx.clock }),
+        inventory: new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(o.redis), holds: new RedisOrderHolds(o.redis, soldSeatMap), clock: ctx.clock }),
         signals: orderExpirySignals,
         clock: ctx.clock,
         logger: ctx.logger,
@@ -543,7 +546,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
             source: rebuildSource,
             target: store,
             orders: new DrizzleRebuildOrders(o.serviceDatabase),
-            seatMap: o.seatMap,
+            seatMap: soldSeatMap,
             holder: o.holder,
             clock: ctx.clock,
             signals: seatSignals,
