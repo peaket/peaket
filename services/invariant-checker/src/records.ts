@@ -65,66 +65,101 @@ const FIELDS: Record<keyof TestRecords, readonly string[]> = {
   pg_charge: ['pg', 'payment_ref', 'order_ref', 'amount', 'status', 'approved_at', 'canceled_amount'],
 };
 
+type Fail = (message: string) => never;
+
+/** 한 줄의 칸을 꼴에 맞게 읽는다. 꼴이 틀리면 fail로 던진다 */
+function fieldReader(o: Readonly<Record<string, unknown>>, fail: Fail) {
+  const text = (k: string, matches: (v: string) => boolean, rule: string): string => {
+    const v = o[k];
+    return typeof v === 'string' && matches(v) ? v : fail(`${k}가 ${rule}`);
+  };
+  const int = (k: string, min: number): number => (Number.isSafeInteger(o[k]) && (o[k] as number) >= min ? (o[k] as number) : fail(`${k}가 ${min} 이상 정수가 아니다`));
+  return {
+    uuid: (k: string) => text(k, (v) => UUID.test(v), 'UUID가 아니다').toLowerCase(),
+    ref: (k: string) => text(k, (v) => REF.test(v), '1~200자 출력 가능 ASCII가 아니다'),
+    iso: (k: string) => text(k, (v) => ISO.test(v) && !Number.isNaN(Date.parse(v)), '오프셋 있는 ISO 8601 시각이 아니다'),
+    int,
+    optInt: (k: string) => (o[k] === undefined || o[k] === null ? null : int(k, 0)),
+  };
+}
+type FieldReader = ReturnType<typeof fieldReader>;
+
+function parseObject(raw: string, fail: Fail): Record<string, unknown> {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return fail('JSON으로 읽을 수 없다');
+  }
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : fail('JSON 객체가 아니다');
+}
+
+/** 사건 종류. 모르는 종류이거나 그 종류에 없는 칸이 있으면 던진다 */
+function kindOf(o: Readonly<Record<string, unknown>>, fail: Fail): keyof TestRecords {
+  const kind = o.kind as keyof TestRecords;
+  // in은 객체가 원래 가진 이름(toString·__proto__)도 통과시킨다. 자기 칸인지로 본다
+  if (typeof kind !== 'string' || !Object.hasOwn(FIELDS, kind)) fail(`모르는 종류: ${String(o.kind)}`);
+  for (const k of Object.keys(o)) if (k !== 'kind' && !FIELDS[kind].includes(k)) fail(`${kind}에 없는 칸: ${k}`);
+  return kind;
+}
+
+function queueOpOf(o: Readonly<Record<string, unknown>>, read: FieldReader, fail: Fail): QueueOpRecord {
+  const result = RESULTS.has(o.result as string) ? (o.result as OpResult) : fail(`result는 ok·fail·unknown 가운데 하나다: ${String(o.result)}`);
+  const seq = read.optInt('seq');
+  const generation = read.optInt('generation');
+  if (result === 'ok' && (seq === null || generation === null)) fail('result가 ok면 seq와 generation이 있어야 한다');
+  const started_at = read.iso('started_at');
+  const ended_at = read.iso('ended_at');
+  if (Date.parse(ended_at) < Date.parse(started_at)) fail('ended_at이 started_at보다 앞이다');
+  return { event_id: read.uuid('event_id'), account_ref: read.ref('account_ref'), request_id: read.ref('request_id'), result, seq, generation, started_at, ended_at };
+}
+
+function pgChargeOf(o: Readonly<Record<string, unknown>>, read: FieldReader, fail: Fail): PgChargeRecord {
+  const pg = PGS.has(o.pg as string) ? (o.pg as PgChargeRecord['pg']) : fail(`pg는 TOSS·PORTONE·SIMULATOR 가운데 하나다: ${String(o.pg)}`);
+  const amount = read.int('amount', 1);
+  const canceled = read.int('canceled_amount', 0);
+  if (canceled > amount) fail('canceled_amount가 amount보다 크다');
+  return {
+    pg,
+    payment_ref: read.ref('payment_ref'),
+    order_ref: read.ref('order_ref'),
+    amount,
+    status: read.ref('status'),
+    approved_at: o.approved_at === null ? null : read.iso('approved_at'),
+    canceled_amount: canceled,
+  };
+}
+
+/** 한 줄을 읽어 그 종류의 목록에 더한다 */
+function addRecord(out: TestRecords, raw: string, fail: Fail): void {
+  const o = parseObject(raw, fail);
+  const kind = kindOf(o, fail);
+  const read = fieldReader(o, fail);
+  switch (kind) {
+    case 'queue_entry':
+    case 'queue_admit':
+      out[kind].push(queueOpOf(o, read, fail));
+      return;
+    case 'queue_serving':
+      out.queue_serving.push({ event_id: read.uuid('event_id'), serving: read.int('serving', 0), observed_at: read.iso('observed_at') });
+      return;
+    case 'pg_charge':
+      out.pg_charge.push(pgChargeOf(o, read, fail));
+  }
+}
+
 /**
  * NDJSON 글을 종류별 목록으로 나눈다. 빈 줄은 건너뛴다.
  * 모르는 종류·칸·값이나 꼴이 틀린 값은 그 줄 번호와 함께 RecordFormatError로 던진다(한 줄이 틀리면 파일 전체를 읽지 않는다).
  */
 export function parseRecords(text: string): TestRecords {
   const out = emptyRecords();
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]!.trim();
-    if (!raw) continue;
-    const n = i + 1;
-    const fail = (m: string): never => {
-      throw new RecordFormatError(n, m);
-    };
-    let o: Record<string, unknown>;
-    try {
-      const v: unknown = JSON.parse(raw);
-      if (typeof v !== 'object' || v === null || Array.isArray(v)) fail('JSON 객체가 아니다');
-      o = v as Record<string, unknown>;
-    } catch (e) {
-      if (e instanceof RecordFormatError) throw e;
-      return fail('JSON으로 읽을 수 없다');
-    }
-    const kind = o.kind as keyof TestRecords;
-    // in은 객체가 원래 가진 이름(toString·__proto__)도 통과시킨다. 자기 칸인지로 본다
-    if (typeof kind !== 'string' || !Object.hasOwn(FIELDS, kind)) fail(`모르는 종류: ${String(o.kind)}`);
-    for (const k of Object.keys(o)) if (k !== 'kind' && !FIELDS[kind].includes(k)) fail(`${kind}에 없는 칸: ${k}`);
-
-    const uuid = (k: string) => (typeof o[k] === 'string' && UUID.test(o[k] as string) ? (o[k] as string).toLowerCase() : fail(`${k}가 UUID가 아니다`));
-    const ref = (k: string) => (typeof o[k] === 'string' && REF.test(o[k] as string) ? (o[k] as string) : fail(`${k}가 1~200자 출력 가능 ASCII가 아니다`));
-    const iso = (k: string) => (typeof o[k] === 'string' && ISO.test(o[k] as string) && !Number.isNaN(Date.parse(o[k] as string)) ? (o[k] as string) : fail(`${k}가 오프셋 있는 ISO 8601 시각이 아니다`));
-    const int = (k: string, min: number) => (Number.isSafeInteger(o[k]) && (o[k] as number) >= min ? (o[k] as number) : fail(`${k}가 ${min} 이상 정수가 아니다`));
-    const optInt = (k: string) => (o[k] === undefined || o[k] === null ? null : int(k, 0));
-
-    if (kind === 'queue_entry' || kind === 'queue_admit') {
-      const result = RESULTS.has(o.result as string) ? (o.result as OpResult) : fail(`result는 ok·fail·unknown 가운데 하나다: ${String(o.result)}`);
-      const seq = optInt('seq');
-      const generation = optInt('generation');
-      if (result === 'ok' && (seq === null || generation === null)) fail('result가 ok면 seq와 generation이 있어야 한다');
-      const started_at = iso('started_at');
-      const ended_at = iso('ended_at');
-      if (Date.parse(ended_at) < Date.parse(started_at)) fail('ended_at이 started_at보다 앞이다');
-      out[kind].push({ event_id: uuid('event_id'), account_ref: ref('account_ref'), request_id: ref('request_id'), result, seq, generation, started_at, ended_at });
-    } else if (kind === 'queue_serving') {
-      out.queue_serving.push({ event_id: uuid('event_id'), serving: int('serving', 0), observed_at: iso('observed_at') });
-    } else {
-      const pg = PGS.has(o.pg as string) ? (o.pg as PgChargeRecord['pg']) : fail(`pg는 TOSS·PORTONE·SIMULATOR 가운데 하나다: ${String(o.pg)}`);
-      const amount = int('amount', 1);
-      const canceled = int('canceled_amount', 0);
-      if (canceled > amount) fail('canceled_amount가 amount보다 크다');
-      out.pg_charge.push({
-        pg,
-        payment_ref: ref('payment_ref'),
-        order_ref: ref('order_ref'),
-        amount,
-        status: ref('status'),
-        approved_at: o.approved_at === null ? null : iso('approved_at'),
-        canceled_amount: canceled,
-      });
-    }
-  }
+  text.split(/\r?\n/).forEach((line, i) => {
+    const raw = line.trim();
+    if (!raw) return;
+    addRecord(out, raw, (message) => {
+      throw new RecordFormatError(i + 1, message);
+    });
+  });
   return out;
 }
