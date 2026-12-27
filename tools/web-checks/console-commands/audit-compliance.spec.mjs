@@ -303,7 +303,8 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     let found = false;
     for (let i = 0; i < count; i += 1) {
       await rows.nth(i).click();
-      await expect(detail).not.toContainText('왼쪽 목록에서 건을 고르세요.', { timeout: API_TIMEOUT });
+      // 상세를 읽는 동안의 글까지 사라져야 고른 건의 내용이다
+      await expect(detail).not.toContainText(/왼쪽 목록에서 건을 고르세요|상세를 불러오는 중/, { timeout: API_TIMEOUT });
       if ((await detail.textContent())?.includes(fixtures.incidentSummary)) {
         found = true;
         break;
