@@ -2,7 +2,7 @@
 // 다음 집계 시각에 0~5초 [가정]를 더한 때 묻는다. 숨긴 탭은 5분 [가정]마다 묻는다(다시 보이면 바로 묻는 것은 캐시가 한다).
 // 조회가 실패해도 마지막 값을 그대로 두고, 두 번 잇달아 실패하거나 asOf가 3분 [가정]보다 오래되면 '갱신 늦음'이다.
 import { pollEvery } from '@peaket/api-client/query';
-import type { PartnerLiveSnapshot } from '@/shared/api/partner-live';
+import type { PartnerHomeEvent, PartnerLiveSnapshot } from '@/shared/api/partner-live';
 import { problemMessage } from '@/shared/api/problem';
 
 /** 집계 간격. 다음 집계 시각을 모르거나 믿을 수 없을 때(실패, 이미 지난 시각, 시계가 어긋난 기기)의 조회 간격이다 */
@@ -62,6 +62,22 @@ export const livePollDelay =
   (query: PolledQuery): number => {
     const wait = isVisible ? untilNextTally(query.state) : LIVE_HIDDEN_INTERVAL_MS;
     return Math.round(Math.max(wait + spreadMs, retryFloorOf(query)));
+  };
+
+/** 오픈을 기다리는 동안 공연을 다시 묻는 가장 긴 간격. 브라우저 타이머는 25일보다 긴 시간을 세지 못한다 [가정] */
+const OPEN_WAIT_MAX_MS = 60 * 60_000;
+
+/**
+ * 공연 상세 질의의 refetchInterval. 회차의 판매 상태는 집계가 아니라 공연 상세에 있어, 오픈 시각이 지나면 다시 읽는다.
+ * 오픈 시각이 지나도 서버가 아직 오픈 전이라고 하면 집계 간격으로 다시 묻고, 오픈을 기다리는 회차가 없으면 묻지 않는다
+ */
+export const saleOpenPoll =
+  (nowMs: () => number = Date.now, spreadMs = TAB_SPREAD_MS) =>
+  (query: { state: { data?: { detail: { events: readonly Pick<PartnerHomeEvent, 'openAt' | 'saleStatus'>[] } } | undefined } }): number | false => {
+    const waits = (query.state.data?.detail.events ?? []).filter((e) => e.saleStatus === 'UPCOMING').map((e) => Date.parse(e.openAt) - nowMs());
+    if (waits.length === 0) return false;
+    const wait = Math.min(...waits);
+    return Math.round((wait > 0 ? Math.min(wait, OPEN_WAIT_MAX_MS) : LIVE_POLL_INTERVAL_MS) + spreadMs);
   };
 
 /** 마지막 값이 3분 넘게 오래됐거나 두 번 잇달아 실패했으면 '갱신 늦음'이다 */

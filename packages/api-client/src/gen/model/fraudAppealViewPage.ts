@@ -12,7 +12,7 @@
 import type { FraudAppealView } from './fraudAppealView';
 
 export interface FraudAppealViewPage {
-  items?: FraudAppealView[];
+  items: FraudAppealView[];
   /** @nullable */
   nextCursor?: string | null;
 }

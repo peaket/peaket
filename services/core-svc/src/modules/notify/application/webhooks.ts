@@ -2,8 +2,8 @@
 // 입력: 파트너 관리자 요청(주소·이벤트 종류·상태·If-Match)과 테넌트(promoterId). 출력: 웹훅 엔드포인트·발송 기록의 응답 모양.
 // 부르는 곳: PartnerWebhookController(openapi partner webhooks). 정본은 docs/features/notify.md §9와 openapi 문서다.
 // 비밀은 만들 때와 바꿀 때만 응답에 원문으로 싣고, 목록·수정 응답에는 다시 싣지 않는다.
-import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
-import type { WebhookStore } from '../domain/ports.js';
+import { idempotentResultSuperseded, ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import type { WebhookRequestOnce, WebhookStore } from '../domain/ports.js';
 import { isPublicAddress } from '../domain/public-address.js';
 import {
   checkWebhookUrl,
@@ -12,6 +12,7 @@ import {
   newWebhookSecret,
   parseIfMatch,
   redeliveryConflict,
+  rotationRef,
   rotationTooSoon,
   webhookUrlNotAllowed,
   type DeliveryStatus,
@@ -77,8 +78,11 @@ export class Webhooks {
     return (await this.d.store.listEndpoints(promoterId)).map(endpointView);
   }
 
-  async create(promoterId: string, body: { url: string; eventTypes?: WebhookEventType[] }): Promise<WebhookEndpointView & { secret: string }> {
+  /** 같은 요청(once)을 다시 받으면 하나 더 만들지 않고 처음 끝점과 그 비밀을 준다. 주소 검사보다 먼저 본다(그 사이 이름이 풀리지 않아도 등록은 끝나 있다) */
+  async create(promoterId: string, body: { url: string; eventTypes?: WebhookEventType[] }, once: WebhookRequestOnce): Promise<WebhookEndpointView & { secret: string }> {
     return guard(async () => {
+      const before = await this.d.store.findOnce(promoterId, once);
+      if (before !== undefined) return this.#firstCreated(promoterId, before);
       await this.#checkUrl(body.url);
       const now = new Date(this.d.clock.now());
       const secret = newWebhookSecret();
@@ -95,9 +99,16 @@ export class Webhooks {
         previousSecretValidUntil: null,
         version: 1,
       };
-      await this.d.store.insertEndpoint(record);
-      return { ...endpointView(record), secret };
+      const endpointId = await this.d.store.insertEndpoint(record, once);
+      return endpointId === record.endpointId ? { ...endpointView(record), secret } : this.#firstCreated(promoterId, endpointId);
     });
+  }
+
+  /** 앞에서 끝난 등록의 결과. 비밀을 그 뒤에 바꿨으면 처음 비밀은 더 줄 수 없다 */
+  async #firstCreated(promoterId: string, endpointId: string): Promise<WebhookEndpointView & { secret: string }> {
+    const record = await this.d.store.findEndpoint(promoterId, endpointId);
+    if (!record || record.previousSecret !== null) throw idempotentResultSuperseded();
+    return { ...endpointView(record), secret: record.secret };
   }
 
   /** 주소·이벤트 종류·상태를 고친다. 판(version)이 다르면 412이고, 주소를 보냈으면 등록 때와 같은 주소 규칙을 다시 본다 */
@@ -127,12 +138,14 @@ export class Webhooks {
 
   /**
    * 서명 비밀을 새로 만든다. 24시간 동안은 옛 비밀로도 함께 서명한다(교체 중 공백 방지).
-   * 1분 안에 다시 바꾸려 하면 409 rotation-too-soon이다.
+   * 1분 안에 다시 바꾸려 하면 409 rotation-too-soon이다. 같은 요청(once)을 다시 받으면 바꾸지 않고 처음 받은 비밀을 준다.
    */
-  async rotate(promoterId: string, endpointId: string): Promise<{ secret: string; previousSecretValidUntil: string }> {
+  async rotate(promoterId: string, endpointId: string, once: WebhookRequestOnce): Promise<{ secret: string; previousSecretValidUntil: string }> {
     return guard(async () => {
       const current = await this.d.store.findEndpoint(promoterId, endpointId);
       if (!current) throw this.#denied('endpoint');
+      const before = await this.d.store.findOnce(promoterId, once);
+      if (before !== undefined) return this.#firstRotated(promoterId, endpointId, before);
       const now = new Date(this.d.clock.now());
       if (now.getTime() - current.secretIssuedAt.getTime() < MIN_ROTATION_MS) throw rotationTooSoon();
       const secret = newWebhookSecret();
@@ -143,11 +156,19 @@ export class Webhooks {
         secret,
         secretIssuedAt: now,
       };
-      const saved = await this.d.store.saveEndpoint(promoterId, next, current.version);
-      if (saved === 'conflict') throw preconditionFailed();
-      this.d.securityLog?.({ security: 'notify_webhook_secret_rotated', endpointId });
-      return { secret, previousSecretValidUntil: saved.previousSecretValidUntil!.toISOString() };
+      const ref = await this.d.store.rotateSecret(promoterId, next, current.version, once);
+      if (ref === 'conflict') throw preconditionFailed();
+      const rotated = await this.#firstRotated(promoterId, endpointId, ref);
+      if (rotated.secret === secret) this.d.securityLog?.({ security: 'notify_webhook_secret_rotated', endpointId });
+      return rotated;
     });
+  }
+
+  /** 앞에서 끝난 재발급의 결과. 그 뒤 또 바꿨으면 그때의 비밀은 더 줄 수 없다 */
+  async #firstRotated(promoterId: string, endpointId: string, ref: string): Promise<{ secret: string; previousSecretValidUntil: string }> {
+    const record = await this.d.store.findEndpoint(promoterId, endpointId);
+    if (!record?.previousSecretValidUntil || rotationRef(record) !== ref) throw idempotentResultSuperseded();
+    return { secret: record.secret, previousSecretValidUntil: record.previousSecretValidUntil.toISOString() };
   }
 
   /** 발송 기록 목록. 남의 엔드포인트·없는 엔드포인트는 같은 404다(목록 모양만 보여 주고 존재를 흘리지 않는다) */

@@ -48,6 +48,7 @@ import { z } from 'zod';
 import { MerchPartner, type MerchPartnerActor } from '../application/merch-partner.js';
 import { shopGuard } from '../application/shop-problems.js';
 import { SHIPMENT_IMPORT_MAX_BYTES } from '../domain/merch-partner.js';
+import { sendExportFile } from './send-export-file.js';
 import { tenantOf } from '../../catalog/index.js';
 
 /** 파일 스트림 응답(본문은 처리기가 직접 보낸다). */
@@ -245,8 +246,6 @@ export class PartnerMerchController {
       ),
     );
     void reply.header('cache-control', 'no-store');
-    void reply.header('content-type', file.contentType);
-    void reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
-    void reply.send(Buffer.from(file.body));
+    sendExportFile(reply, file);
   }
 }

@@ -12,7 +12,7 @@
 import type { ProductionCard } from './productionCard';
 
 export type ListWishes200 = {
-  items?: ProductionCard[];
+  items: ProductionCard[];
   /** @nullable */
   nextCursor?: string | null;
 };

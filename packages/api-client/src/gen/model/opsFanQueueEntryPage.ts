@@ -12,7 +12,7 @@
 import type { OpsFanQueueEntry } from './opsFanQueueEntry';
 
 export interface OpsFanQueueEntryPage {
-  items?: OpsFanQueueEntry[];
+  items: OpsFanQueueEntry[];
   /** @nullable */
   nextCursor?: string | null;
 }

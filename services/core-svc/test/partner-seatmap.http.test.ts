@@ -62,7 +62,13 @@ const get = (q = '') => svc.http.inject({ method: 'GET', url: `/v1/partner/produ
 
 describe('좌석맵 불러오기·저장(메모리)', () => {
   test('S-T38 ⑨ 배치본이 없으면 공개된 틀의 판 0 초안을 계약 모양으로 주고 ETag는 "0"이다', async () => {
-    expect((await get()).statusCode).toBe(404);
+    const none = await get();
+    expect([none.statusCode, JSON.parse(none.payload).type]).toEqual([404, 'https://peaket.example/problems/seatmap-not-created']);
+    // 없는 틀과 없는 공연은 not-found다(ADR-0617)
+    const noTemplate = await get('?fromTemplate=0194b200-0000-7000-8000-00000000dead');
+    expect([noTemplate.statusCode, JSON.parse(noTemplate.payload).type]).toEqual([404, 'https://peaket.example/problems/not-found']);
+    const noProduction = await svc.http.inject({ method: 'GET', url: '/v1/partner/productions/0194b200-0000-7000-8000-00000000beef/seatmap', headers: h() });
+    expect([noProduction.statusCode, JSON.parse(noProduction.payload).type]).toEqual([404, 'https://peaket.example/problems/not-found']);
     const r = await get(`?fromTemplate=${TEMPLATE}`);
     expect([r.statusCode, r.headers.etag, r.headers['cache-control']]).toEqual([200, '"0"', 'no-store']);
     const out = GetPartnerProductionSeatmapResponse.parse(JSON.parse(r.payload));

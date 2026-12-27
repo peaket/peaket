@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryWebhookStore, WebhookDispatcher, checkWebhookUrl, newWebhookSecret } from '../src/modules/notify/index.js';
 import type { WebhookEndpointRecord } from '../src/modules/notify/domain/webhook.js';
-import { FakeIdentity, NOW_MS, quiet } from './support.js';
+import { FakeIdentity, NOW_MS, quiet, onceOf } from './support.js';
 
 const TENANT = randomUUID();
 const OTHER = randomUUID();
@@ -34,11 +34,11 @@ afterAll(async () => {
 const headers = (tenant = TENANT) => ({ ...identity.partner(tenant), 'content-type': 'application/json' });
 const noBody = (tenant = TENANT) => identity.partner(tenant);
 const create = (tenant = TENANT, body: Record<string, unknown> = { url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'] }) =>
-  svc.http.inject({ method: 'POST', url: '/v1/partner/webhooks', headers: headers(tenant), payload: JSON.stringify(body) });
+  svc.http.inject({ method: 'POST', url: '/v1/partner/webhooks', headers: { ...headers(tenant), 'idempotency-key': randomUUID() }, payload: JSON.stringify(body) });
 const list = (tenant = TENANT) => svc.http.inject({ method: 'GET', url: '/v1/partner/webhooks', headers: headers(tenant) });
 const update = (id: string, body: Record<string, unknown>, ifMatch?: string, tenant = TENANT) =>
   svc.http.inject({ method: 'PATCH', url: `/v1/partner/webhooks/${id}`, headers: { ...headers(tenant), ...(ifMatch ? { 'if-match': ifMatch } : {}) }, payload: JSON.stringify(body) });
-const rotate = (id: string, tenant = TENANT) => svc.http.inject({ method: 'POST', url: `/v1/partner/webhooks/${id}/secret-rotations`, headers: noBody(tenant) });
+const rotate = (id: string, tenant = TENANT) => svc.http.inject({ method: 'POST', url: `/v1/partner/webhooks/${id}/secret-rotations`, headers: { ...noBody(tenant), 'idempotency-key': randomUUID() } });
 
 describe('파트너 웹훅 관리', () => {
   test('N-T15 등록은 비밀을 한 번 주고 목록은 비밀 원문을 싣지 않는다 [ASVS v5.0.0-8.1.2] [ASVS v5.0.0-15.3.1]', async () => {
@@ -190,7 +190,7 @@ describe('파트너 웹훅 관리', () => {
       previousSecretValidUntil: null,
       version: 1,
     };
-    await s.insertEndpoint(endpoint);
+    await s.insertEndpoint(endpoint, onceOf('CREATE_PARTNER_WEBHOOK'));
     expect(await s.saveEndpoint(TENANT, { ...endpoint, status: 'DISABLED' }, 9)).toBe('conflict');
     expect(await s.saveEndpoint(TENANT, { ...endpoint, status: 'DISABLED' }, 1)).toMatchObject({ status: 'DISABLED', version: 2 });
   });

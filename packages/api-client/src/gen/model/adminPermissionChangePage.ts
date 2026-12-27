@@ -12,7 +12,7 @@
 import type { AdminPermissionChange } from './adminPermissionChange';
 
 export interface AdminPermissionChangePage {
-  items?: AdminPermissionChange[];
+  items: AdminPermissionChange[];
   /** @nullable */
   nextCursor?: string | null;
 }

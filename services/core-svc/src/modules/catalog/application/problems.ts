@@ -3,6 +3,8 @@ import { ProblemError } from '@peaket/platform';
 import { SaleReviewProblem } from '../domain/sale-review.js';
 
 export const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+/** 공연은 있는데 좌석맵을 아직 만들지 않았다. 없는 공연과 이름으로 가른다(ADR-0617) */
+export const seatmapNotCreated = () => new ProblemError({ type: 'seatmap-not-created', status: 404, title: '아직 만든 좌석맵이 없습니다' });
 export const eventSuspended = () => new ProblemError({ type: 'event-suspended', status: 410, title: '판매가 중지된 공연입니다' });
 export const eventScheduleInvalid = (eventIndex: number) =>
   new ProblemError({ type: 'event-schedule-invalid', status: 422, title: '회차 일정이 맞지 않습니다', extensions: { eventIndex } });

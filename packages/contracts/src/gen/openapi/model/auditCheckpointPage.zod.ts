@@ -34,7 +34,7 @@ export const AuditCheckpointPage = zod.object({
   "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish().describe('공개 타임스탬프 상태. 캘린더가 모두 실패했거나 서명 전이면 null'),
   "publishedAt": zod.iso.datetime({"offset":true}).nullish().describe('두 버킷에 모두 게시한 시각'),
   "legacy": zod.boolean().optional().describe('0023 이전 옛 행(공개 사슬 밖)인가')
-}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')).optional(),
+}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')),
   "nextCursor": zod.string().nullish()
 })
 

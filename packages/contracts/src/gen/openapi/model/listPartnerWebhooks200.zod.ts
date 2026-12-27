@@ -21,7 +21,7 @@ export const ListPartnerWebhooks200 = zod.object({
   "secretIssuedAt": zod.iso.datetime({"offset":true}).optional(),
   "previousSecretValidUntil": zod.iso.datetime({"offset":true}).nullish().describe('비밀을 바꾼 뒤 옛 비밀 서명도 붙이는 끝 시각(24시간)'),
   "version": zod.int().optional()
-}).describe('파트너 웹훅 엔드포인트(추천 적용 2026-10-30, docs/features/notify.md §9). 서명 비밀 원문은 싣지 않는다')).optional(),
+}).describe('파트너 웹훅 엔드포인트(추천 적용 2026-10-30, docs/features/notify.md §9). 서명 비밀 원문은 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

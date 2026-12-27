@@ -15,7 +15,7 @@ import {
   UpdatePartnerWebhookParams,
   UpdatePartnerWebhookResponse,
 } from '@peaket/contracts/openapi/partner';
-import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, type Principal, Roles } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { Webhooks } from '../application/webhooks.js';
@@ -29,13 +29,15 @@ export class PartnerWebhookController {
   @HttpCode(201)
   @ContractRouteSchema({ responses: { 201: CreatePartnerWebhookResponse } })
   @Roles(['partner_admin'])
+  @Idempotent({ operation: 'CREATE_PARTNER_WEBHOOK' })
   async create(
     @ContractBody(CreatePartnerWebhookBody) body: z.output<typeof CreatePartnerWebhookBody>,
     @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() once: IdempotencyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     void reply.header('cache-control', 'no-store');
-    return this.webhooks.create(tenantOf(me), body);
+    return this.webhooks.create(tenantOf(me), body, once);
   }
 
   @Get('webhooks')
@@ -66,13 +68,15 @@ export class PartnerWebhookController {
   @HttpCode(201)
   @ContractRouteSchema({ responses: { 201: CreatePartnerWebhookSecretRotationResponse } })
   @Roles(['partner_admin'])
+  @Idempotent({ operation: 'ROTATE_PARTNER_WEBHOOK_SECRET' })
   async rotate(
     @ContractParams(CreatePartnerWebhookSecretRotationParams) params: z.output<typeof CreatePartnerWebhookSecretRotationParams>,
     @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() once: IdempotencyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     void reply.header('cache-control', 'no-store');
-    return this.webhooks.rotate(tenantOf(me), params.endpointId);
+    return this.webhooks.rotate(tenantOf(me), params.endpointId, once);
   }
 
   @Get('webhooks/:endpointId/deliveries')

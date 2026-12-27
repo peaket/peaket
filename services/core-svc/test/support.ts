@@ -36,6 +36,9 @@ export class FakeIdentity implements AdminAuthzPort {
 
 export const fan = (accountId: string = randomUUID()): Record<string, string> => ({ 'x-user-id': accountId, 'x-session-id': randomUUID(), 'x-user-aud': 'fan', 'x-user-scope': 'openid' });
 
+/** 한 번만 하는 쓰기의 요청 값. 저장소에 행을 심을 때처럼 다시 보낼 일이 없는 요청에 쓴다 */
+export const onceOf = (operation: string) => ({ accountRef: randomUUID(), operation, key: randomUUID(), requestHash: new Uint8Array(32) });
+
 export const quiet = () => new Writable({ write: (_c, _e, cb) => cb() });
 
 /** 서비스 로거 목적지: 줄을 모아 JSON으로 읽는다(단위 시험용) */

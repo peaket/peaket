@@ -63,6 +63,12 @@ export interface RequestOnce {
   readonly requestHash: Uint8Array;
 }
 
+/** 한 번만 하는 쓰기의 두 갈래. execute가 던지면 기록도 남지 않는다. replay는 앞에서 끝난 같은 요청의 결과 참조를 받는다 */
+export interface OnceSteps<T> {
+  execute(): Promise<{ resultRef: string; value: T }>;
+  replay(resultRef: string): Promise<T>;
+}
+
 /** 공연 등록으로 넣을 것(ADR-0198 결정 1·4). 공연장은 placeId와 requestedPlace 가운데 하나다 */
 export interface NewProduction {
   id: string;

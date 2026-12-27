@@ -70,7 +70,9 @@ export {
   type ShipmentImportRow,
 } from './domain/merch-partner.js';
 export { DATA_ACCESSED_TOPIC as MERCH_DATA_ACCESSED_TOPIC, deliveryExportedEvent, deliveryViewedEvent, type DeliveryAccessEvent } from './domain/merch-delivery-access.js';
-export { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from './application/merch-partner-export.js';
+export { deliveryExportWriter, type DeliveryExportFormat, type DeliveryExportRow } from './application/merch-partner-export.js';
+export { sendExportFile } from './inbound/send-export-file.js';
+export { CSV_CONTENT_TYPE, csvWriter, EXPORT_PAGE_ROWS, type ExportFile, MAX_EXPORT_ROWS, XLSX_CONTENT_TYPE, xlsxWriter } from './domain/export-file.js';
 export {
   MERCH_PARTNER_EXPORT_REAUTH,
   MERCH_PARTNER_STORE,

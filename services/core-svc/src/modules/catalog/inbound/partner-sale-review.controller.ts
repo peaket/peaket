@@ -3,7 +3,7 @@
 // 본문은 닫힌 객체이고(모르는 칸 400), 정산 계좌는 저장하지 않고 payment-svc 지급대행 등록에 바로 넘긴다(F-07-7, ADR-0370 결정 1·3). 응답은 no-store다.
 // 은행 코드는 두 자리 표(packages/validation REFUND_BANK_CODES) 하나이고 표 밖이면 400이다(계획 §5.1 (파) (라)).
 import { Controller, Delete, Get, Header, HttpCode, Post } from '@nestjs/common';
-import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, type Principal, Roles } from '@peaket/platform';
 import { REFUND_BANK_CODES } from '@peaket/validation/refund-account';
 import { z } from 'zod';
 import { RequestSaleReview } from '../application/request-sale-review.js';
@@ -68,9 +68,10 @@ export class PartnerSaleReviewController {
   @Post(':productionId/sale-review')
   @HttpCode(202)
   @Roles(['partner_admin'])
+  @Idempotent({ operation: 'REQUEST_SALE_REVIEW' })
   @ContractRouteSchema({ params: ProductionParams, body: PartnerSaleReviewBody, responses: { 202: RequestAccepted } })
-  async request(@ContractParams(ProductionParams) params: z.output<typeof ProductionParams>, @ContractBody(PartnerSaleReviewBody) body: z.output<typeof PartnerSaleReviewBody>, @CurrentPrincipal() me: Principal) {
-    return this.reviews.request({ productionId: params.productionId.toLowerCase(), tenantId: tenantOf(me), body: body as SaleReviewRequestBody });
+  async request(@ContractParams(ProductionParams) params: z.output<typeof ProductionParams>, @ContractBody(PartnerSaleReviewBody) body: z.output<typeof PartnerSaleReviewBody>, @CurrentPrincipal() me: Principal, @IdempotencyRequest() once: IdempotencyRequest) {
+    return this.reviews.request({ productionId: params.productionId.toLowerCase(), tenantId: tenantOf(me), body: body as SaleReviewRequestBody, once });
   }
 
   @Delete(':productionId/sale-review')

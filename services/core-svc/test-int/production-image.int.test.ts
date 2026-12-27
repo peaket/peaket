@@ -243,7 +243,7 @@ async function upload(o: { productionId?: string; kind?: string; alt?: string; n
   return svc.http.inject({
     method: 'POST',
     url: `/v1/partner/productions/${o.productionId ?? PA}/images`,
-    headers: { ...(o.headers ?? partner()), 'content-type': body.contentType, ...(o.xrw === false ? {} : { 'x-requested-with': 'peaket-partner' }) },
+    headers: { 'idempotency-key': randomUUID(), ...(o.headers ?? partner()), 'content-type': body.contentType, ...(o.xrw === false ? {} : { 'x-requested-with': 'peaket-partner' }) },
     payload: body.payload,
   });
 }
@@ -702,7 +702,7 @@ describe('공연 상세의 이미지 칸', () => {
 function slowUpload(payload: Buffer, contentType: string, headers: Record<string, string>, url = `/v1/partner/productions/${PA}/images`) {
   let res!: (r: { status: number; body: string }) => void;
   const done = new Promise<{ status: number; body: string }>((r) => (res = r));
-  const req: ClientRequest = httpRequest({ host: '127.0.0.1', port: httpPort, method: 'POST', path: url, headers: { ...headers, 'content-type': contentType, 'content-length': String(payload.length), 'x-requested-with': 'x' } }, (m: IncomingMessage) => {
+  const req: ClientRequest = httpRequest({ host: '127.0.0.1', port: httpPort, method: 'POST', path: url, headers: { 'idempotency-key': randomUUID(), ...headers, 'content-type': contentType, 'content-length': String(payload.length), 'x-requested-with': 'x' } }, (m: IncomingMessage) => {
     let body = '';
     m.on('data', (c) => (body += String(c)));
     m.on('end', () => res({ status: m.statusCode ?? 0, body }));

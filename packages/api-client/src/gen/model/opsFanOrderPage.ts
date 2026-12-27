@@ -12,7 +12,7 @@
 import type { OpsFanOrder } from './opsFanOrder';
 
 export interface OpsFanOrderPage {
-  items?: OpsFanOrder[];
+  items: OpsFanOrder[];
   /** @nullable */
   nextCursor?: string | null;
 }

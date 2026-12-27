@@ -18,7 +18,7 @@ export const OpsPromoterPage = zod.object({
   "commissionRateBp": zod.int().optional(),
   "guaranteeRateBp": zod.int().optional(),
   "contractChangePending": zod.boolean().optional().describe('승인 대기 중인 CONTRACT_TERMS_CHANGE가 있는지')
-}).describe('파트너사 표의 한 줄')).optional(),
+}).describe('파트너사 표의 한 줄')),
   "nextCursor": zod.string().nullish()
 })
 

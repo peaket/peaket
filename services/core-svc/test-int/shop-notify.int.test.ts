@@ -91,11 +91,11 @@ const patchProduct = (id: string, body: Record<string, unknown>, ifMatch?: strin
 
 const webhookBody = (over: Record<string, unknown> = {}) => ({ url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'], ...over });
 const createWebhook = (tenant = A, over: Record<string, unknown> = {}) =>
-  svc.http.inject({ method: 'POST', url: '/v1/partner/webhooks', headers: headers(tenant), payload: JSON.stringify(webhookBody(over)) });
+  svc.http.inject({ method: 'POST', url: '/v1/partner/webhooks', headers: { ...headers(tenant), 'idempotency-key': randomUUID() }, payload: JSON.stringify(webhookBody(over)) });
 const listWebhooks = (tenant = A) => svc.http.inject({ method: 'GET', url: '/v1/partner/webhooks', headers: headers(tenant) });
 const patchWebhook = (id: string, body: Record<string, unknown>, ifMatch?: string, tenant = A) =>
   svc.http.inject({ method: 'PATCH', url: `/v1/partner/webhooks/${id}`, headers: { ...headers(tenant), ...(ifMatch ? { 'if-match': ifMatch } : {}) }, payload: JSON.stringify(body) });
-const rotateWebhook = (id: string, tenant = A) => svc.http.inject({ method: 'POST', url: `/v1/partner/webhooks/${id}/secret-rotations`, headers: identity.partner(tenant) });
+const rotateWebhook = (id: string, tenant = A) => svc.http.inject({ method: 'POST', url: `/v1/partner/webhooks/${id}/secret-rotations`, headers: { ...identity.partner(tenant), 'idempotency-key': randomUUID() } });
 
 describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
   test('0014·0015가 표·RLS·권한을 만들고 다시 적용해도 같다', async () => {

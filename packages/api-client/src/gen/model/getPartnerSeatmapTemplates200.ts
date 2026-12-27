@@ -12,5 +12,5 @@
 import type { SeatmapTemplateSummary } from './seatmapTemplateSummary';
 
 export type GetPartnerSeatmapTemplates200 = {
-  items?: SeatmapTemplateSummary[];
+  items: SeatmapTemplateSummary[];
 };

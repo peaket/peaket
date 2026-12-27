@@ -1,5 +1,5 @@
-// SCR-037 ?state= 미리보기 보드의 값. 목업(model/fixtures)은 이 파일에만 있고, 실제 경로(model/ops-view)와
-// client 묶음(ui/use-live-ops → ops-view)에는 싣지 않는다. 화면 모양은 양쪽이 같은 OpsView를 쓴다.
+// SCR-037 ?state= 미리보기 보드의 값. 목업(model/fixtures)은 이 파일에만 있고, 실제 경로(model/gate-view)와
+// client 묶음(ui/use-live-ops → gate-view)에는 싣지 않는다. 화면 모양은 양쪽이 같은 OpsView를 쓴다.
 import { FLAG_BADGE, REJECT_REASONS, opsData, placements, zoneSummary, type OpsMode } from './fixtures';
 import type { OpsDeviceView, OpsView } from './ops-view';
 

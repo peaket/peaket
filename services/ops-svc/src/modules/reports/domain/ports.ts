@@ -46,7 +46,7 @@ export interface ReportStore {
   put(report: StoredReport): Promise<void>;
 }
 
-export type ReportProblemType = 'not-found' | 'dependency-unavailable';
+export type ReportProblemType = 'not-found' | 'event-report-not-ready' | 'dependency-unavailable';
 
 /** 받는 층이 Problem으로 옮기는 오류. 원천·저장소를 읽지 못하면 503, 완료되지 않은 판은 404다 */
 export class ReportProblem extends Error {

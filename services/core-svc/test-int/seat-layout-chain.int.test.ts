@@ -176,7 +176,7 @@ async function saveSeatmap(show: Show, body: Record<string, unknown>, ifMatch: n
 }
 
 const SELLER = { legalName: '(주)피켓공연', representative: '홍길동', address: '서울 어딘가 1', phone: '02-123-4567', email: 'partner@example.com', businessRegNo: '123-45-67890', mailOrderReportNo: '2026-서울-0001' };
-const requestReview = (show: Show) => send('POST', `/v1/partner/productions/${show.productionId}/sale-review`, partner(), { seller: SELLER, payoutAccount: { bankCode: '88', accountNumber: '1002-345-678901', holderName: '홍길동' }, accessibleSeating: { confirmed: true } });
+const requestReview = (show: Show) => send('POST', `/v1/partner/productions/${show.productionId}/sale-review`, { ...partner(), 'idempotency-key': randomUUID() }, { seller: SELLER, payoutAccount: { bankCode: '88', accountNumber: '1002-345-678901', holderName: '홍길동' }, accessibleSeating: { confirmed: true } });
 const approve = (show: Show) => send('POST', `/v1/ops/sale-reviews/${show.productionId}/approvals`, identity.ops('operator'), { scales: [{ eventId: show.eventId, scale: 'SMALL' }], placeId: PLACE });
 
 async function approved(rowSeats: number): Promise<Show & { seats: { seatId: string; row: string; number: number }[] }> {

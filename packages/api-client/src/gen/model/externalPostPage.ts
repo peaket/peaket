@@ -12,7 +12,7 @@
 import type { ExternalPost } from './externalPost';
 
 export interface ExternalPostPage {
-  items?: ExternalPost[];
+  items: ExternalPost[];
   /** @nullable */
   nextCursor?: string | null;
 }

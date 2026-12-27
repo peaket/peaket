@@ -76,6 +76,13 @@ test('F-05-11 T13 ④ 실제 실행부에 회원 코드/휴대폰 번호 갈래�
   assert.ok(/lookupRecipient\(/.test(src), '받는 사람 찾기를 부르지 않는다');
 });
 
+test('F-05-11 T17 양도 화면 안내문에 내부 화면 번호(SCR-…)가 보이지 않는다', () => {
+  // 주석의 화면 번호는 개발자용이라 빼고, 화면에 나가는 글만 본다
+  const src = readAll('../ui/TicketTransferLive.tsx', '../ui/TicketTransferPage.tsx').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(src.includes('회원 코드는 받는 분의 계정 설정에 있습니다'), '회원 코드 위치 안내가 없다');
+  assert.doesNotMatch(src, /[가-힣][^\n]*\(SCR-\d+\)/);
+});
+
 test('F-05-11 T15 받은 표 카드가 receivedFromNickname을 보이고, 없으면 회원이다', () => {
   const src = readAll('../../../widgets/ticket-wallet/ui/WalletTicketCard.tsx', '../../../widgets/ticket-wallet/model/transfer-actions.ts', '../../../widgets/ticket-wallet/model/wallet.ts');
   assert.ok(src.includes('receivedFromNickname'), '받은 분 닉네임을 읽지 않는다');

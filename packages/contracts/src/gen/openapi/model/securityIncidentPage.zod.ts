@@ -37,7 +37,7 @@ export const SecurityIncidentPage = zod.object({
   "doneAt": zod.iso.datetime({"offset":true}).optional(),
   "summary": zod.string().optional()
 })).optional().describe('FULL만. 신고·통지 수행 기록(IncidentFilingCreate의 칸)')
-}).describe('보안 사고 한 건(GET /v1/ops/compliance/incidents·/v1/ops/compliance/incidents/{incidentId}). viewer와 CS 담당자는 view SUMMARY로 건 요약(ID, 종류, 가장 가까운 기한, 상태)만 받고, operator·commander는 view FULL이다. 통지 대상 목록과 대상자 식별값은 어느 역할에도 싣지 않는다(docs/security/authz-matrix.md §4.1 \'보안 사고와 이용자 통지\' 행, 추천 적용 2026-10-30, open-items 74번)')).optional(),
+}).describe('보안 사고 한 건(GET /v1/ops/compliance/incidents·/v1/ops/compliance/incidents/{incidentId}). viewer와 CS 담당자는 view SUMMARY로 건 요약(ID, 종류, 가장 가까운 기한, 상태)만 받고, operator·commander는 view FULL이다. 통지 대상 목록과 대상자 식별값은 어느 역할에도 싣지 않는다(docs/security/authz-matrix.md §4.1 \'보안 사고와 이용자 통지\' 행, 추천 적용 2026-10-30, open-items 74번)')),
   "nextCursor": zod.string().nullish()
 })
 

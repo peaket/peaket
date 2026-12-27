@@ -11,6 +11,7 @@ import { webhookDelivery } from '../src/modules/notify/adapters/db/schema.js';
 import { WebhookDispatcher } from '../src/modules/notify/application/dispatcher.js';
 import type { WebhookTransport } from '../src/modules/notify/domain/ports.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
+import { onceOf } from '../test/support.js';
 
 const NOW = new Date('2026-11-15T00:00:00.000Z');
 const PROMOTER = randomUUID();
@@ -54,7 +55,7 @@ beforeAll(async () => {
     secretIssuedAt: NOW,
     previousSecretValidUntil: null,
     version: 1,
-  });
+  }, onceOf('CREATE_PARTNER_WEBHOOK'));
 });
 
 afterAll(async () => {
@@ -92,7 +93,7 @@ describe('OPS-02 웹훅 임대 동시성', () => {
     const target = randomUUID();
     // 끝내 실패한 웹훅은 그 파트너의 알림함에 남으므로 판매자 행이 있어야 한다
     await db.pool.query('insert into promoter (id, legal_name) values ($1, $2)', [promoter, '웹훅 시험 기획사']);
-    await first.insertEndpoint({ endpointId: target, promoterId: promoter, url: 'https://v-t24.example.com/hook', eventTypes: ['order.confirmed'], status: 'ACTIVE', disabledReason: null, secret: 'whsec_test', previousSecret: null, secretIssuedAt: NOW, previousSecretValidUntil: null, version: 1 });
+    await first.insertEndpoint({ endpointId: target, promoterId: promoter, url: 'https://v-t24.example.com/hook', eventTypes: ['order.confirmed'], status: 'ACTIVE', disabledReason: null, secret: 'whsec_test', previousSecret: null, secretIssuedAt: NOW, previousSecretValidUntil: null, version: 1 }, onceOf('CREATE_PARTNER_WEBHOOK'));
     const clock = fakeClock({ now: NOW.getTime() });
     const sent: string[] = [];
     const flying = new Set<string>();

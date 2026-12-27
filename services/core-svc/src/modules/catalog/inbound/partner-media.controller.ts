@@ -5,7 +5,7 @@
 // 응답은 프레임워크의 JSON 직렬화기로만 만든다(seat-hold ASVS 1.2.3).
 import { Controller, Delete, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
 import { CreatePartnerSeatmapImportResponse } from '@peaket/contracts/openapi/partner';
-import { AcceptMultipart, ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, type Principal, Roles, RouteDeadline } from '@peaket/platform';
+import { AcceptMultipart, ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, type Principal, Roles, RouteDeadline } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { type Caller, ImportSeatmap, type SeatMapImportResult } from '../application/import-seatmap.js';
@@ -51,11 +51,13 @@ export class PartnerMediaController {
 
   @Post(':productionId/images')
   @Roles(['partner_admin', 'partner_member'])
+  @Idempotent({ operation: 'UPLOAD_PRODUCTION_IMAGE' })
   @RouteDeadline(UPLOAD_ROUTE_DEADLINE_MS)
   @AcceptMultipart({ maxBytes: IMAGE_MAX_BYTES + IMAGE_ENVELOPE_BYTES, tooLarge: imageTooLarge, bulkhead: PARTNER_MULTIPART_BULKHEAD })
   async upload(
     @ContractParams(ProductionParams) params: z.output<typeof ProductionParams>,
     @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() once: IdempotencyRequest,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<ProductionImageView> {
@@ -63,7 +65,7 @@ export class PartnerMediaController {
     const productionId = params.productionId.toLowerCase();
     await this.images.authorize(productionId, who, 'upload');
     requireXRequestedWith(request);
-    const out = await this.images.upload({ productionId, who, form: await readUploadForm(request) });
+    const out = await this.images.upload({ productionId, who, form: await readUploadForm(request), once });
     void reply.header('etag', etagOf(out.version));
     return out;
   }

@@ -12,7 +12,7 @@
 import type { WebhookEndpoint } from './webhookEndpoint';
 
 export type ListPartnerWebhooks200 = {
-  items?: WebhookEndpoint[];
+  items: WebhookEndpoint[];
   /** @nullable */
   nextCursor?: string | null;
 };

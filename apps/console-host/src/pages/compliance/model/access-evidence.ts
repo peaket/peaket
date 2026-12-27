@@ -86,6 +86,7 @@ export function evidenceFieldsOf(view: FindingEvidenceView): { label: string; va
 /** 근거 읽기 오류 → 화면 글. 403·404는 근거 전용 글, 그 밖은 법정 조치 공용 글(서버 title·detail은 쓰지 않는다) */
 export function evidenceProblemMessage(e: { status?: number; type?: string }): string {
   if (e.status === 403) return '이상 건 근거는 commander만 봅니다';
-  if (e.status === 404) return '이 이상 건에는 자동 탐지 근거가 없습니다(수동 검토 건 등)';
+  if (e.status === 404 && e.type === 'access-finding-evidence-not-recorded') return '이 이상 건에는 자동 탐지 근거가 없습니다(수동 검토 건 등)';
+  if (e.status === 404) return '이상 건을 찾을 수 없습니다. 목록을 새로 고쳐 주세요';
   return complianceProblemMessage(e);
 }

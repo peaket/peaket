@@ -6,7 +6,7 @@ import { parseSalePolicy } from '@peaket/validation/sale-policy';
 import { flat, isOff, nameOf, ok, optionsOf, status, textOf } from './render.test.harness.mjs';
 import { MEMBER, SESSION } from './render.test.console.mjs';
 import { alertsShown, bodyOf, button, buttons, field, fieldName, fill, says, squash } from './render.test.auth.mjs';
-import { area, asked, badgesIn, choose, DETAIL, detailOf, draftOf, inMain, layoutOf, LISTS, NOT_FOUND, openEvent, POLICY, buttonIn, SAVE, SEATMAP, select, selects } from './render.test.event.mjs';
+import { area, asked, badgesIn, choose, DETAIL, detailOf, draftOf, inMain, layoutOf, LISTS, openEvent, POLICY, buttonIn, SAVE, SEATMAP, select, selects, SEATMAP_NOT_CREATED } from './render.test.event.mjs';
 
 /* ---------- 규칙과 명단 ---------- */
 
@@ -52,7 +52,7 @@ export function policyServer({ rules = [], version = 7, pending = false, detail 
     routes: {
       ...(member ? { [SESSION]: ok(MEMBER) } : {}),
       [DETAIL]: () => ok(db.detail)(),
-      [SEATMAP]: layout ? ok(layout) : NOT_FOUND,
+      [SEATMAP]: layout ? ok(layout) : SEATMAP_NOT_CREATED,
       [POLICY]: () => ok({ rules: db.rules.map(jsonb), version: db.version, pending: db.pending })(),
       [LISTS]: listsOf(...lists),
       [SAVE]: save,

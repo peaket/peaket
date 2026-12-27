@@ -24,6 +24,9 @@ export const CANCELLATION = (eventId) => `GET /v1/partner/events/${eventId}/canc
 export const asked = (s, route) => s.server.count(...route.split(' '));
 
 export const NOT_FOUND = status(404, 'not-found');
+/** 대상은 있는데 아직 없는 것(ADR-0617) */
+export const NOT_REQUESTED = status(404, 'event-cancellation-not-requested');
+export const SEATMAP_NOT_CREATED = status(404, 'seatmap-not-created');
 
 export const eventOf = (eventId, startsAt, over = {}) => ({
   eventId, version: 1, pending: false, openAt: '2027-01-10T11:00:00.000Z', lobbyMinutes: 30, entryOpensAt: null, startsAt,

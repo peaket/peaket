@@ -1,17 +1,20 @@
 // 유스케이스: 파트너 판매 승인 요청·변경 취소(BAT-616 LCH-080, openapi POST/DELETE /v1/partner/productions/{productionId}/sale-review, ADR-0327).
-// 공연 행 잠금 안에서 판매자 정보를 promoter에 쓰고 production을 SUBMITTED로 바꾼다. 같은 요청을 다시 보내도 행·시각을 새로 만들지 않는다.
+// 공연 행 잠금 안에서 판매자 정보를 promoter에 쓰고 production을 SUBMITTED로 바꾼다. 같은 요청(같은 멱등 키)을 다시 보내면 같은 202다.
+// 이미 심사 중인 공연에 온 다른 요청은 읽지 않고 버리는 대신 409 sale-review-already-submitted로 답한다(ADR-0616 결정 4).
 // 변경 취소는 승인 이력이 있으면서 SUBMITTED·REJECTED일 때만 허용하고 마지막 승인 내용(APPROVED)으로 돌아간다.
 // 포스터·상세 이미지가 없거나(422 sale-review-images-missing) 아직 공개되지 않은 오픈 시각이 지났으면(422 sale-review-open-passed) 받지 않는다.
 // 지급대행 등록을 부르기 전과 잠금 안에서 두 번 보고, 함께 걸리면 이미지, 오픈 시각, 입장 게이트 구역(422 sale-review-gate-zone-missing, ADR-0554) 차례로 알린다(ADR-0507 결정 3·4).
 // 공연 상태를 바꾸기 전에 payment-svc 지급대행 등록을 부른다(F-07-7, settlement §3, ADR-0370 결정 1·3). 422·502·503은 그대로 파트너에게 주고
 // 공연은 SUBMITTED가 되지 않는다. 계좌번호 원문은 이 요청 안에서 payment로만 넘기고 core의 저장 행·감사·로그·Outbox에 넣지 않는다.
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
+import { CLOCK, type Clock, idempotentResultSuperseded, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
 import { wheelchairSummaryOf } from '@peaket/validation/seatmap-checks';
 import { OPS_SALE_STORE, SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import { SEATMAP_LAYOUT_STORE, type SeatmapLayoutStore } from '../domain/seatmap-ports.js';
 import { SALE_SUSPENSION_PENDING, type SaleSuspensionPendingLookup } from '../domain/sale-suspension-port.js';
-import type { AccessibleSeatingRecord } from '../domain/production.js';
+import type { RequestOnce } from '../domain/ports.js';
+import type { AccessibleSeatingRecord, SaleReview } from '../domain/production.js';
 import { businessTypeOf, PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { assertGateZones, assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
@@ -22,10 +25,19 @@ export interface RequestSaleReviewInput {
   productionId: string;
   tenantId: string;
   body: Parameters<typeof validateSaleReviewRequest>[0];
+  once: RequestOnce;
+}
+
+/** 요청의 지문. 계좌번호는 넣지 않는다: 자릿수가 적어 지문만 보고도 되찾을 수 있고, core에는 계좌번호를 남기지 않는다(ADR-0370 결정 1, ADR-0616 결정 2) */
+function requestFingerprintOf(q: RequestSaleReviewInput): Uint8Array {
+  const { seller, payoutAccount, accessibleSeating } = q.body;
+  const content = [q.productionId, seller, { bankCode: payoutAccount.bankCode, holderName: payoutAccount.holderName }, accessibleSeating];
+  return new Uint8Array(createHash('sha256').update(JSON.stringify(content)).digest());
 }
 
 const digitsOf = (s: string): string => s.replaceAll(/\D/g, '');
 
+const alreadySubmitted = () => new ProblemError({ type: 'sale-review-already-submitted', status: 409, title: '이미 심사 중이라 이번에 보낸 내용은 반영되지 않았습니다' });
 const notCancellable = () => new ProblemError({ type: 'sale-review-not-cancellable', status: 409, title: '거둘 판매 승인 변경 요청이 없습니다' });
 
 @Injectable()
@@ -40,13 +52,18 @@ export class RequestSaleReview {
     @Optional() private readonly approvedLayouts?: PublishApprovedLayout,
   ) {}
 
-  /** 잠금 밖·안에서 같은 차례로 보는 요청 가능 검사. 이미 SUBMITTED면 true(같은 답) */
-  private static check(st: { production: { saleReview: string; hasPlace?: boolean }; events: { status: string }[] }): boolean {
+  /** 잠금 밖·안에서 같은 차례로 보는 요청 가능 검사 */
+  private static check(st: { production: { saleReview: string; hasPlace?: boolean }; events: { status: string }[] }): void {
     if (st.production.saleReview === 'SUSPENDED') throw productionSuspended();
-    if (st.production.saleReview === 'SUBMITTED') return true;
+    if (st.production.saleReview === 'SUBMITTED') throw alreadySubmitted();
     if (!st.production.hasPlace) throw new SaleReviewProblem('sale-review-request-invalid', 422, '등록 공연장이나 새 공연장 요청이 필요합니다');
     if (!st.events.some((e) => e.status !== 'CANCELLED')) throw new SaleReviewProblem('sale-review-request-invalid', 422, '판매 승인을 요청하려면 회차가 하나 이상 필요합니다');
-    return false;
+  }
+
+  /** 앞에서 접수한 같은 요청의 답. 그 뒤 승인·반려·취소됐으면 아직 심사 중인 것처럼 답하지 않는다 */
+  private static firstAnswer(saleReview: SaleReview): { status: 'SUBMITTED' } {
+    if (saleReview !== 'SUBMITTED') throw idempotentResultSuperseded();
+    return { status: 'SUBMITTED' };
   }
 
   /**
@@ -87,14 +104,16 @@ export class RequestSaleReview {
     });
   }
 
-  /** 요청(202). DRAFT·REJECTED·APPROVED에서 SUBMITTED로 가고, 이미 SUBMITTED면 같은 답이다(B1) */
+  /** 요청(202). DRAFT·REJECTED·APPROVED에서 SUBMITTED로 간다. 같은 요청을 다시 받으면 같은 답이고, 심사 중에 온 다른 요청은 409다 */
   async request(q: RequestSaleReviewInput): Promise<{ status: 'SUBMITTED' }> {
     try {
       validateSaleReviewRequest(q.body);
+      const once = { ...q.once, requestHash: requestFingerprintOf(q) };
       // 잠금 밖에서 먼저 보고(없는 공연·판매 중지·이미 요청함은 등록을 부르지 않는다), 등록이 끝난 뒤 잠금 안에서 다시 본다
       const before = await this.store.read(q.productionId, q.tenantId);
       if (!before) throw notFound();
-      if (RequestSaleReview.check(before)) return { status: 'SUBMITTED' };
+      if (await this.store.wasSent(once, q.tenantId)) return RequestSaleReview.firstAnswer(before.production.saleReview);
+      RequestSaleReview.check(before);
       assertSaleReviewImages(await this.store.imageKinds(q.productionId, q.tenantId));
       assertOpensAhead(before, new Date(this.clock.now()));
       assertGateZones(await this.store.gateZoneGaps(q.productionId, q.tenantId));
@@ -102,14 +121,19 @@ export class RequestSaleReview {
       await this.register(q);
       const out = await this.store.withLockedProduction(q.productionId, q.tenantId, async (tx) => {
         const st = await tx.state();
-        if (RequestSaleReview.check(st)) return { status: 'SUBMITTED' as const };
-        // 등록을 기다리는 사이 이미지가 지워지거나 오픈 시각이 될 수 있다. 시계도 여기서 다시 읽는다
-        assertSaleReviewImages(await tx.imageKinds());
-        const now = new Date(this.clock.now());
-        assertOpensAhead(st, now);
-        assertGateZones(await tx.gateZoneGaps());
-        await tx.requestReview(q.body, now, accessible);
-        return { status: 'SUBMITTED' as const };
+        return tx.once<{ status: 'SUBMITTED' }>(once, {
+          execute: async () => {
+            RequestSaleReview.check(st);
+            // 등록을 기다리는 사이 이미지가 지워지거나 오픈 시각이 될 수 있다. 시계도 여기서 다시 읽는다
+            assertSaleReviewImages(await tx.imageKinds());
+            const now = new Date(this.clock.now());
+            assertOpensAhead(st, now);
+            assertGateZones(await tx.gateZoneGaps());
+            await tx.requestReview(q.body, now, accessible);
+            return { resultRef: q.productionId, value: { status: 'SUBMITTED' } };
+          },
+          replay: async () => RequestSaleReview.firstAnswer(st.production.saleReview),
+        });
       });
       if (out === 'not-found') throw notFound();
       this.logger?.info({ event: 'sale_review_requested', productionId: q.productionId }, '파트너가 판매 승인을 요청했다');

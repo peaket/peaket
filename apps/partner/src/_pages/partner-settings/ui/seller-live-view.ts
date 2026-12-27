@@ -15,14 +15,10 @@ import {
   sellerProfileRows,
   sellerRejectionRetryable,
   verifiedAtText,
+  type SellerLiveMessage,
 } from '../model/seller-live';
 
 const h = createElement;
-
-export interface SellerLiveMessage {
-  kind: 'success' | 'error';
-  text: string;
-}
 
 export interface SellerLiveViewProps {
   mode: 'loading' | 'error' | 'ready';

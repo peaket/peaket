@@ -30,7 +30,7 @@ export const FraudClusterPage = zod.object({
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "caseId": zod.string().nullish().describe('이 묶음으로 만든 사건. 없으면 null'),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('부정 예매 후보 묶음(이름은 달라도 한 사람이나 한 조직이 쓰는 것으로 보이는 계정 모음, SCR-070 ②, FR-072). 후보는 조치가 아니다. 이 응답을 만들었다고 팬 계정·티켓이 바뀌지 않는다(POL-046 ②, 추천 적용 2026-10-31, ADR-0171)')).optional(),
+}).describe('부정 예매 후보 묶음(이름은 달라도 한 사람이나 한 조직이 쓰는 것으로 보이는 계정 모음, SCR-070 ②, FR-072). 후보는 조치가 아니다. 이 응답을 만들었다고 팬 계정·티켓이 바뀌지 않는다(POL-046 ②, 추천 적용 2026-10-31, ADR-0171)')),
   "nextCursor": zod.string().nullish()
 })
 

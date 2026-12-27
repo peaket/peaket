@@ -626,6 +626,11 @@ export const idempotencyRecord = idempotencyRecordTable([
   'CREATE_REVIEW_REPORT',
   // 상품 만들기(파트너). 0093이 CHECK와 core_partner 정책의 작업 목록을 함께 고친다(ADR-0525 결정 5).
   'CREATE_PARTNER_PRODUCT',
+  // 파트너의 웹훅 등록·비밀 재발급, 공연 이미지 올리기, 판매 승인 요청(ADR-0616). 0152가 CHECK와 core_partner 정책의 작업 목록을 함께 고친다.
+  'CREATE_PARTNER_WEBHOOK',
+  'ROTATE_PARTNER_WEBHOOK_SECRET',
+  'UPLOAD_PRODUCTION_IMAGE',
+  'REQUEST_SALE_REVIEW',
 ]);
 
 /** 서비스 소비자의 보류 표(ADR-0142 결정 2). 소비자가 없는 서비스도 같은 표를 둔다(정비 잡이 지운다) */

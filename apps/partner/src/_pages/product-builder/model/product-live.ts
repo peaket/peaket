@@ -161,6 +161,9 @@ export interface ProductFormResult {
   errors: Partial<Record<keyof ProductFormValues | 'fulfillments', string>>;
 }
 
+/** 칸마다의 오류 글 */
+export type ProductFormErrors = ProductFormResult['errors'];
+
 /** 화면 입력 → 저장 본문. 서버 검사 전에 빈 칸·범위만 본다. */
 export function buildProductBody(v: ProductFormValues): ProductFormResult {
   const errors: ProductFormResult['errors'] = {};

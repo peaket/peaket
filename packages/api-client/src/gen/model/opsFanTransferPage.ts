@@ -12,7 +12,7 @@
 import type { OpsFanTransfer } from './opsFanTransfer';
 
 export interface OpsFanTransferPage {
-  items?: OpsFanTransfer[];
+  items: OpsFanTransfer[];
   /** @nullable */
   nextCursor?: string | null;
 }

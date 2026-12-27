@@ -30,7 +30,7 @@ export const SuggestResult = zod.object({
   "saleStatus": zod.enum(['UPCOMING', 'ON_SALE', 'SOLD_OUT']).optional().describe('kind=PRODUCTION일 때'),
   "artistId": zod.string().optional().describe('kind=ARTIST일 때. 고르면 /search?artistId='),
   "placeId": zod.string().optional().describe('kind=PLACE일 때. 고르면 /search?placeId=')
-})).max(suggestResultItemsMax).optional()
+})).max(suggestResultItemsMax)
 }).describe('자동완성 창의 응답(소유자 결정 2026-10-14, ADR-0063. 이름 \'자동완성\'은 소유자 결정 2026-10-27, ADR-0094). 최대 8개 [가정]이고 종류별 몫은 공연 5·아티스트 2·공연장 1 [가정], 빈 몫은 다른 종류로 채운다(docs/features/search.md §4)')
 
 export type SuggestResult = zod.input<typeof SuggestResult>;

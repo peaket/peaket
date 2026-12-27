@@ -9,7 +9,8 @@ import { isAnswerLost, isPreconditionFailed } from '@/shared/api/problem';
 import { gateStatusQuery } from '@/shared/api/queries/events';
 import { useSending } from '@/shared/lib/use-sending';
 import { Modal } from '@/shared/ui/Modal';
-import { placementOf, type OpsPlacementView } from '../model/ops-view';
+import { placementOf } from '../model/gate-view';
+import type { OpsPlacementView } from '../model/ops-view';
 import { placementRefusalText } from '../model/placement';
 
 type Mode = 'IN' | 'OUT';

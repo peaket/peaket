@@ -368,3 +368,18 @@ test("ADR-0607 PD-62 '작성 중'을 읽지 못해도 공연 목록은 보이고
   await s.until(() => /임시저장을 불러오지 못했습니다/.test(s.text()), '실패');
   assert.deepEqual(listed(s), [1, 2]);
 });
+
+test("ADR-0607 PD-60 앞 초안을 지운 늦은 답이 그사이 연 다른 초안의 확인 창을 닫지 않는다", async (t) => {
+  const s = await openHome(t, { drafts: ok({ items: [draftHead(1), draftHead(2)] }) });
+  await s.until(() => /초안 2/.test(s.text()), '작성 중');
+  const answer = held(() => new Response(null, { status: 204 }));
+  s.server.routes[`DELETE /v1/partner/drafts/${idOf(1)}`] = answer;
+  await s.click(button(s, '초안 1 임시저장 삭제'));
+  await s.click(buttons(s, /^삭제$/).at(-1));
+  await s.click(button(s, '취소'));
+  await s.click(button(s, '초안 2 임시저장 삭제'));
+  s.server.routes[DRAFTS] = ok({ items: [draftHead(2)] });
+  answer.release();
+  await s.until(() => !/초안 1/.test(s.text()), '첫 초안 지움');
+  assert.match(s.shownText(), /'초안 2'의 임시저장을 지웁니다/);
+});

@@ -12,7 +12,7 @@
 import type { ListOpsPlaces200ItemsItem } from './listOpsPlaces200ItemsItem';
 
 export type ListOpsPlaces200 = {
-  items?: ListOpsPlaces200ItemsItem[];
+  items: ListOpsPlaces200ItemsItem[];
   /** @nullable */
   nextCursor?: string | null;
 };

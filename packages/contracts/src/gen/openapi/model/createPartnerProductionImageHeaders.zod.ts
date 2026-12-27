@@ -12,7 +12,8 @@
 import * as zod from 'zod';
 
 export const CreatePartnerProductionImageHeaders = zod.object({
-  "X-Requested-With": zod.string()
+  "X-Requested-With": zod.string(),
+  "Idempotency-Key": zod.uuid()
 })
 
 export type CreatePartnerProductionImageHeaders = zod.input<typeof CreatePartnerProductionImageHeaders>;

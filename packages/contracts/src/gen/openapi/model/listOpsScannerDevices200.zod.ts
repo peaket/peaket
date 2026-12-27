@@ -21,7 +21,7 @@ export const ListOpsScannerDevices200 = zod.object({
   "certExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "lastSeenAt": zod.iso.datetime({"offset":true}).optional(),
   "activeSessionNickname": zod.string().optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

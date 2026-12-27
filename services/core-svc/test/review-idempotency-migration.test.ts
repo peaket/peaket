@@ -31,8 +31,10 @@ const BEFORE = [
 ];
 /** 0061까지의 core_app 정책 작업 10개(0061_support_inquiry.sql) */
 const APP_BEFORE = ['CREATE_MERCH_ORDER', 'START_MERCH_PAYMENT', 'ACCEPT_MERCH_PAYMENT', 'CREATE_TICKET_ADDON', 'CANCEL_MERCH_ORDER', 'RETURN_MERCH_ORDER', 'SHOP_CANCEL_REFUND_ACCOUNT', 'CREATE_APPEAL', 'CREATE_INQUIRY', 'CREATE_INQUIRY_MESSAGE'];
+/** 0152가 더한 작업: 웹훅 등록·비밀 재발급, 공연 이미지, 판매 승인 요청(ADR-0616) */
+const PARTNER_WRITES = ['CREATE_PARTNER_WEBHOOK', 'ROTATE_PARTNER_WEBHOOK_SECRET', 'UPLOAD_PRODUCTION_IMAGE', 'REQUEST_SALE_REVIEW'];
 /** 0072 뒤에 더한 작업: 상품 만들기(ADR-0525 결정 5, MV-11). 스키마는 지금 목록이고 0072의 문장은 그대로다 */
-const LATER = ['CREATE_PARTNER_PRODUCT'];
+const LATER = ['CREATE_PARTNER_PRODUCT', ...PARTNER_WRITES];
 const NEW = ['CREATE_REVIEW', 'CREATE_REVIEW_REPORT'];
 const sorted = (xs: readonly string[]) => [...xs].sort();
 const quoted = (s: string) => [...s.matchAll(/'([A-Z][A-Z0-9_]*)'/g)].map((m) => m[1]!);

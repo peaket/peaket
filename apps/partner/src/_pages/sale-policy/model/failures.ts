@@ -1,6 +1,6 @@
 // SCR-024의 저장·명단 요청이 실패한 까닭을 사람 말로 바꾼다. 상태 코드와 오류 이름은 openapi putPartnerSalePolicy·판매 자격 명단 세 경로의 것이다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
-import { isPartnerAdminRequired, isPreconditionFailed, isProblem, problemName } from '@/shared/api/problem';
+import { isAnswerLost, isPartnerAdminRequired, isPreconditionFailed, isProblem, problemName } from '@/shared/api/problem';
 import { ruleIssueText } from './rule-check';
 
 const SUSPENDED_TEXT = '판매가 중지된 공연이라 바꿀 수 없습니다';
@@ -30,15 +30,16 @@ function serverIssuesOf(e: unknown): ServerIssue[] {
   return errors.filter((x): x is ServerIssue => typeof x?.rule === 'number' && typeof x.path === 'string' && typeof x.code === 'string');
 }
 
-/** sent는 보낸 규칙들이다. 저장하는 사이 목록이 바뀌어도 어느 규칙인지 맞게 가리킨다 */
-export function saveFailureOf(e: unknown, sent: readonly SalePolicyRule[]): SaveFailure {
+/** sent는 보낸 규칙들이다. 저장하는 사이 목록이 바뀌어도 어느 규칙인지 맞게 가리킨다. wasLost는 앞서 보낸 저장의 답을 잃은 적이 있는가다 */
+export function saveFailureOf(e: unknown, sent: readonly SalePolicyRule[], wasLost = false): SaveFailure {
   if (isPreconditionFailed(e)) {
-    return { isConflict: true, lines: ['다른 곳에서 판매 정책이 먼저 바뀌어 저장하지 못했습니다. 다시 불러오면 저장하지 않은 규칙은 사라집니다.'] };
+    const why = wasLost ? '앞서 보낸 저장이 들어갔거나 다른 곳에서 판매 정책이 먼저 바뀌었습니다.' : '다른 곳에서 판매 정책이 먼저 바뀌어 저장하지 못했습니다.';
+    return { isConflict: true, lines: [`${why} 다시 불러오면 저장하지 않은 규칙은 사라집니다.`] };
   }
   const linesOf = (): string[] => {
     if (isSuspended(e)) return [SUSPENDED_TEXT];
     if (isPartnerAdminRequired(e)) return ['판매 승인을 받은 공연의 판매 정책은 파트너 관리자만 바꿀 수 있습니다'];
-    if (isUnanswered(e)) return ['서버에 연결하지 못해 저장됐는지 확인하지 못했습니다. 잠시 뒤 다시 저장해 주세요'];
+    if (isAnswerLost(e)) return ['답을 받지 못했습니다. 이미 저장됐을 수 있습니다. 규칙은 그대로 있으니 잠시 뒤 다시 저장해 주세요'];
     if (isProblem(e) && e.status === 422) {
       const issues = serverIssuesOf(e);
       return issues.length > 0 ? issues.map((x) => ruleIssueText(x, sent)) : ['서버가 받아들이지 않은 규칙이 있습니다. 규칙을 확인해 주세요'];

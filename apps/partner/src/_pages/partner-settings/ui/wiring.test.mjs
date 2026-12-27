@@ -9,7 +9,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const liveDir = new URL('./live/', import.meta.url);
 const liveFiles = existsSync(liveDir) ? readdirSync(liveDir).filter((f) => /Payout/.test(f) && /\.tsx?$/.test(f)) : [];
-const live = liveFiles.map((f) => readFileSync(new URL(f, liveDir), 'utf8')).join('\n');
+// 바꾸기의 차례와 호출은 화면이 쓰는 훅에 있다
+const live = [...liveFiles.map((f) => readFileSync(new URL(f, liveDir), 'utf8')), read('../model/use-payout-change.ts')].join('\n');
 const page = read('./PayoutPage.tsx');
 
 test('J-T42 ① 실제 판 파일이 있고 ?state= 없는 정산 계좌 화면이 그 판을 그린다', () => {

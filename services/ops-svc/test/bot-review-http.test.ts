@@ -13,6 +13,7 @@ import { FixtureBotReviewSource, UnavailableBotReviewSource } from '../src/modul
 import type { ApplySampleLabelInput, TrustLabels } from '../src/modules/bot-review/index.js';
 import type { AppliedSampleLabel } from '../src/modules/bot-review/domain/ports.js';
 import type { BotReviewCandidate } from '../src/modules/bot-review/index.js';
+import { ReadinessSourceUnavailable, type SaleScheduleSource } from '../src/modules/readiness/index.js';
 import { FakeIdentity, quiet } from './support.js';
 
 const NOW = Date.parse('2026-11-21T03:00:00.000Z');
@@ -25,6 +26,9 @@ const ROLE_EVENT = '0194b197-0000-7000-8000-000000000003';
 const T1_EVENT = '0194b197-0000-7000-8000-000000000004';
 
 /** 표본 ID는 사전순과 ordinal 차례가 다르게 둔다(서버가 섞은 순서를 시험이 확인한다) */
+/** core가 모르는 회차와 core를 읽지 못하는 회차 */
+const UNKNOWN_EVENT = '0194b197-0000-7000-8000-0000000000e1';
+const UNREADABLE_EVENT = '0194b197-0000-7000-8000-0000000000e2';
 const id = (n: number) => `0194b197-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const HUMAN = id(0x30);
 const BOT = id(0x21);
@@ -47,6 +51,14 @@ const clock = fakeClock({ now: NOW });
 /** 후보 원장 대역. 판정할 때 pid를 읽는 자리라 표본마다 한 줄 둔다 */
 const candidates: BotReviewCandidate[] = [];
 const source = new FixtureBotReviewSource(candidates);
+
+/** core-svc 판매 설정 대역: 없는 회차는 undefined, 읽지 못하는 회차는 던진다(HttpCoreSaleSchedule과 같은 약속) */
+const saleSchedules: SaleScheduleSource = {
+  get: async (eventId) => {
+    if (eventId === UNREADABLE_EVENT) throw new ReadinessSourceUnavailable('core 없음');
+    return eventId === UNKNOWN_EVENT ? undefined : { opensAtMs: NOW, saleEndsAtMs: NOW, entryOpensAtMs: null, entryClosedAtMs: null };
+  },
+};
 let svc: Awaited<ReturnType<typeof createService>>;
 let unconfigured: Awaited<ReturnType<typeof createService>>;
 let store: BotReviewStore;
@@ -125,7 +137,7 @@ async function seed() {
 beforeAll(async () => {
   svc = await createService({
     name: 'ops-svc-bot-review-http',
-    module: AppModule.register({ memory: true, botReview: { source, labels } }),
+    module: AppModule.register({ memory: true, botReview: { source, labels, events: saleSchedules } }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: quiet(),
@@ -397,7 +409,12 @@ describe('FR-049 표본 검토 REST', () => {
     // 원장이 답하는데 배치·후보가 없으면 404(표본 없음)다
     const notFound = await get(`/v1/ops/events/${OTHER_EVENT}/bot-review`);
     expect(notFound.statusCode).toBe(404);
-    expect(String(json(notFound).type)).toMatch(/not-found/);
+    expect(json(notFound).type).toBe('https://peaket.example/problems/bot-review-not-ready');
+    // 회차 자체가 없으면 이름이 다르고, 회차를 확인하지 못하면 어느 쪽인지 몰라 503이다(ADR-0617)
+    const unknown = await get(`/v1/ops/events/${UNKNOWN_EVENT}/bot-review`);
+    expect([unknown.statusCode, json(unknown).type]).toEqual([404, 'https://peaket.example/problems/not-found']);
+    const unsure = await get(`/v1/ops/events/${UNREADABLE_EVENT}/bot-review`);
+    expect([unsure.statusCode, json(unsure).type, unsure.headers['retry-after']]).toEqual([503, 'https://peaket.example/problems/bot-review-source-unavailable', '1']);
     // 목록은 배치가 없으면 빈 페이지다(진행 GET이 404로 알린다)
     const empty = await get(`/v1/ops/events/${OTHER_EVENT}/bot-review-samples`);
     expect(empty.statusCode).toBe(200);

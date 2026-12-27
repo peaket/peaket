@@ -18,5 +18,5 @@ export interface SuggestResult {
   /** 정규화한 입력(NFKC 뒤 자모를 호환 자모로 되돌림, 소문자, 제로폭과 한글 채움 문자 지움, 공백 정리, docs/features/search.md §3.1) */
   query?: string;
   /** @maxItems 8 */
-  items?: SuggestResultItemsItem[];
+  items: SuggestResultItemsItem[];
 }

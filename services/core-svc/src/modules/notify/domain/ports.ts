@@ -4,11 +4,24 @@
 import type { PartnerInboxEntry } from './partner-inbox.js';
 import type { DeliveryStatus, WebhookDeliveryRecord, WebhookEndpointRecord } from './webhook.js';
 
+/** 한 번만 처리할 쓰기 요청의 범위·키·지문(docs/api/guidelines.md §4). 도메인은 플랫폼을 모르므로 같은 모양을 여기 적는다 */
+export interface WebhookRequestOnce {
+  readonly accountRef: string;
+  readonly operation: string;
+  readonly key: string;
+  readonly requestHash: Uint8Array;
+}
+
 export interface WebhookStore {
   listEndpoints(promoterId: string): Promise<WebhookEndpointRecord[]>;
   findEndpoint(promoterId: string, endpointId: string): Promise<WebhookEndpointRecord | undefined>;
-  insertEndpoint(record: WebhookEndpointRecord): Promise<void>;
+  /** 앞에서 끝난 같은 요청의 결과 참조. 없으면 undefined(처리 중인 것은 보이지 않는다. 쓸 때 다시 본다) */
+  findOnce(promoterId: string, once: WebhookRequestOnce): Promise<string | undefined>;
+  /** 등록과 멱등 기록을 한 트랜잭션에 쓰고 그 요청의 결과 참조(끝점 ID)를 준다. 같은 요청이 먼저 끝났으면 넣지 않고 처음 끝점 ID를 준다 */
+  insertEndpoint(record: WebhookEndpointRecord, once: WebhookRequestOnce): Promise<string>;
   saveEndpoint(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number): Promise<WebhookEndpointRecord | 'conflict'>;
+  /** 비밀 바꾸기와 멱등 기록을 한 트랜잭션에 쓰고 그 요청의 결과 참조(rotationRef)를 준다. 같은 요청이 먼저 끝났으면 바꾸지 않고 처음 참조를 준다 */
+  rotateSecret(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number, once: WebhookRequestOnce): Promise<string | 'conflict'>;
   listDeliveries(promoterId: string, endpointId: string, status: readonly DeliveryStatus[] | undefined, limit: number): Promise<WebhookDeliveryRecord[]>;
   findDelivery(promoterId: string, deliveryId: string): Promise<WebhookDeliveryRecord | undefined>;
   redeliver(promoterId: string, deliveryId: string, now: Date): Promise<WebhookDeliveryRecord | 'not-found' | 'conflict'>;

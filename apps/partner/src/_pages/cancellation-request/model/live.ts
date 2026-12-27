@@ -1,5 +1,5 @@
 // SCR-044 회차 취소·연기 요청의 실제 값: 폼 검사·KST→ISO·상태 이름·오류 매핑(d5 §6.12, transfer-refund §5).
-// 순수 함수만 둔다. API 호출·화면 상태는 부르는 쪽(LiveCancellationRequest)이 맡는다.
+// 순수 함수만 둔다. API 호출·화면 상태는 부르는 쪽(use-cancellation-request, LiveCancellationRequest)이 맡는다.
 // 파트너 응답에는 미리보기(dryRun)·결제사별 몫·판정자·내부 판정 사유가 없고, 화면도 그리지 않는다.
 
 import type { CreatePartnerEventCancellationBody, EventCancellationKind, PartnerEventCancellationStatus } from '@/shared/api/partner-live';

@@ -12,7 +12,7 @@
 import type { SecurityIncident } from './securityIncident';
 
 export interface SecurityIncidentPage {
-  items?: SecurityIncident[];
+  items: SecurityIncident[];
   /** @nullable */
   nextCursor?: string | null;
 }

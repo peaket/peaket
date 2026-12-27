@@ -45,8 +45,8 @@ describe('BAT-615 promoter_contract 마이그레이션', () => {
   });
 
   test('마지막으로 CHECK를 다시 만든 마이그레이션의 작업 목록이 스키마와 같다(RV-14)', () => {
-    // 0093(상품 만들기 멱등 작업, ADR-0525 결정 5)이 마지막으로 다시 만들었다. 0072(후기 쓰기·신고)의 작업 열일곱에 하나를 더했다
-    expect(latestCheckFile).toBe('0093_partner_product_idempotency.sql');
+    // 0152(답을 잃은 파트너 쓰기 넷, ADR-0616)가 마지막으로 다시 만들었다. 0093(상품 만들기)의 작업 열여덟에 넷을 더했다
+    expect(latestCheckFile).toBe('0152_partner_write_idempotency.sql');
     expect(latestOps).toEqual(schemaOps);
   });
 

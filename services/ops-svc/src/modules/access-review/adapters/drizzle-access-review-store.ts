@@ -76,6 +76,11 @@ export class DrizzleAccessReviewStore implements AccessFindingEvidenceStore, Acc
     };
   }
 
+  async findingExists(findingId: string): Promise<boolean> {
+    const [r] = (await this.database.db.execute(sql`select exists(select 1 from access_finding where id = ${findingId}::uuid) as found`)).rows as { found: boolean }[];
+    return r?.found === true;
+  }
+
   async recordRun(run: AccessReviewRun): Promise<void> {
     await this.database.db.execute(sql`
       insert into access_review_run

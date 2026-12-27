@@ -469,7 +469,7 @@ const service = await createService({
       extractSignals: dataRequestSignals,
     },
     realtimeTable: realtimeTable.deps,
-    reports: { source: eventReports.source, store: eventReports.store },
+    reports: { source: eventReports.source, store: eventReports.store, ...(coreUrl ? { events: saleSchedule } : {}) },
     fanLookup: {
       accounts: fanLookup.accounts,
       orders: fanLookup.orders,
@@ -484,6 +484,7 @@ const service = await createService({
     ...(research ? { research: research } : {}),
     botReview: {
       source: botReviewSource.source,
+      ...(coreUrl ? { events: saleSchedule } : {}),
       ...(botReviewLabels ? { labels: botReviewLabels } : {}),
       signals: botReviewSignals,
       accountRef: (accountId: string) => botReviewActorRef.ref(accountId),

@@ -146,7 +146,11 @@ describe('C-T46 ② 할 일 열기(ADR-0349 결정 7, B19)', () => {
     const sale = await h.post('/v1/ops/commands', h.withToken(commander), { type: 'SALE_STOP', reason: '판매 중지', params: { eventId: randomUUID(), reasonCode: 'LEGAL_REQUEST' } });
     const saleId = json(sale).commandId as string;
     expect((await h.post(`/v1/ops/commands/${saleId}/approvals`, h.withToken(other), {})).statusCode).toBe(200);
-    expect((await h.get(`/v1/ops/commands/${saleId}/post-review`, commander)).statusCode).toBe(404);
+    const none = await h.get(`/v1/ops/commands/${saleId}/post-review`, commander);
+    expect([none.statusCode, json(none).type]).toEqual([404, 'https://peaket.example/problems/post-review-not-open']);
+    // 명령 자체가 없으면 이름이 다르다(ADR-0617)
+    const unknown = await h.get(`/v1/ops/commands/${randomUUID()}/post-review`, commander);
+    expect([unknown.statusCode, json(unknown).type]).toEqual([404, 'https://peaket.example/problems/not-found']);
     const target = await h.post('/v1/ops/commands', commander, { type: 'ADMISSION_TARGET', reason: '목표 조정', params: { eventId: randomUUID(), target: 3_000 } });
     expect((await h.get(`/v1/ops/commands/${json(target).commandId as string}/post-review`, commander)).statusCode).toBe(404);
   });

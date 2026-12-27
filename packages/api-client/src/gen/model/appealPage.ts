@@ -12,7 +12,7 @@
 import type { Appeal } from './appeal';
 
 export interface AppealPage {
-  items?: Appeal[];
+  items: Appeal[];
   /** @nullable */
   nextCursor?: string | null;
 }

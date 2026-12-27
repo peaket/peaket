@@ -140,7 +140,8 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
           },
         ];
       })
-      .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime() || a.item.itemId.localeCompare(b.item.itemId));
+      // 커서와 같은 차례(DB 저장소와 같다): 주문 시각도 항목 ID도 내림차순
+      .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime() || (a.item.itemId < b.item.itemId ? 1 : -1));
     const items = rows.slice(0, q.limit);
     return { items, nextCursor: rows.length > q.limit && items.length > 0 ? encodeItemCursor(items[items.length - 1]!) : null };
   }
@@ -217,11 +218,6 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
       items: page.map(({ productName, ...r }) => ({ ...r, productName })),
       nextCursor: rest.length > q.limit && page.length > 0 ? encodeStatsCursor(page[page.length - 1]!) : null,
     };
-  }
-
-  async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
-    const page = await this.itemPage({ ...q, limit: Number.MAX_SAFE_INTEGER, ...(q.cursor === undefined ? {} : { cursor: undefined }) });
-    return page.items;
   }
 
   async viewDelivery(q: { promoterId: string; orderId: string; nowMs: number }, access: DeliveryViewedEvent): Promise<DeliveryView> {

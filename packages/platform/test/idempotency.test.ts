@@ -12,6 +12,7 @@ import {
   ContractHeaders,
   ContractRouteSchema,
   IdempotencyRequest,
+  IdempotencyStore,
   Idempotent,
   PROBLEM_TYPE_BASE,
   PurchaseSigned,
@@ -245,5 +246,20 @@ describe('시작 확인(결정 5)', () => {
     @Module({ controllers: [PublicIdem] })
     class M {}
     await expect(createService({ name: 'bad-svc', module: M, env: { PEAKET_ENV: 'ci' }, clock: fakeClock(), logDestination: collector().stream })).rejects.toThrow(/PublicIdem\.x/);
+  });
+});
+
+describe('끝난 같은 요청 먼저 보기(IdempotencyStore.find, ADR-0616 결정 1)', () => {
+  const NOW = Date.parse('2026-12-27T00:00:00.000Z');
+  const req = { accountRef: 'acc-1', operation: 'CREATE_THING', key: '0b8f1f2e-4a1d-4c1e-9b5a-000000000001', requestHash: new Uint8Array(32).fill(1) };
+  const find = (rows: unknown[]) => {
+    const store = new IdempotencyStore({ clock: fakeClock({ now: NOW }) });
+    return store.find({ execute: async () => ({ rows }) } as never, req);
+  };
+
+  test('ADR-0616 ⑯ 기록이 없으면 undefined, 지문이 같으면 결과 참조, 다르면 422 idempotency-key-reused다', async () => {
+    expect(await find([])).toBeUndefined();
+    expect(await find([{ request_hash: Buffer.from(req.requestHash), result_ref: 'r-1' }])).toBe('r-1');
+    await expect(find([{ request_hash: Buffer.alloc(32), result_ref: 'r-1' }])).rejects.toMatchObject({ type: `${PROBLEM_TYPE_BASE}idempotency-key-reused`, status: 422 });
   });
 });

@@ -1,6 +1,7 @@
 // 예매자 명단 내려받기 시험(BUILD_ORDER BAT-610 잔여, I-T53·J-T26, FR-027·064).
 // W7-audit A2-17·A2-19: 명단 보기 응답의 nextCursor는 원천 값 그대로이고, 보기마다 로그인 주체가 LIST 접속기록에 남으며,
 // 내려받기 접속기록을 남기지 못하면 파일을 주지 않는다(docs/features/settlement.md §9, J-T26 ④⑤⑥).
+import { inflateSync } from 'node:zlib';
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
@@ -112,6 +113,14 @@ const headers = (tenant = TENANT, token?: string, role: 'partner_admin' | 'partn
   return { ...h, 'x-reauth-token': token ?? h['x-user-id']!, 'content-type': 'application/json' };
 };
 
+/** PDF에 그린 글. 표는 압축해 담고 제목과 쪽 번호는 그대로 담는다 */
+const pdfTexts = (pdf: Buffer): string[] =>
+  [...pdf.toString('latin1').matchAll(/\/Length (\d+)( \/Filter \/FlateDecode)? >>\nstream\n/g)].flatMap((m) => {
+    const bytes = pdf.subarray(m.index + m[0].length, m.index + m[0].length + Number(m[1]));
+    const drawn = (m[2] ? inflateSync(bytes) : bytes).toString('latin1');
+    return [...drawn.matchAll(/<([0-9a-f]*)> Tj/g)].map((t) => Buffer.from(t[1]!, 'hex').swap16().toString('utf16le'));
+  });
+
 describe('I-T53·J-T26 예매자 명단', () => {
   test('I-T53 ② 재인증 토큰이 없거나 틀리면 403 reauth-required다', async () => {
     for (const token of ['', 'wrong']) {
@@ -141,20 +150,22 @@ describe('I-T53·J-T26 예매자 명단', () => {
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toBe('application/pdf');
     expect(decodeURIComponent(String(r.headers['content-disposition']))).toContain('LUMEN 콘서트_예매자명단.pdf');
-    const drawn = [...r.rawPayload.toString('latin1').matchAll(/<([0-9a-f]*)> Tj/g)].map((m) => Buffer.from(m[1]!, 'hex').swap16().toString('utf16le'));
-    expect(drawn).toEqual(expect.arrayContaining(['LUMEN 콘서트 예매자 명단', '김민수', '010-1234-5678']));
+    expect(pdfTexts(r.rawPayload)).toEqual(expect.arrayContaining(['LUMEN 콘서트 예매자 명단', '김민수', '010-1234-5678']));
     expect(exportsStore.events.at(-1)).toMatchObject({ value: { action: 'DOWNLOAD', reason: '현장 종이 대조', format: 'PDF', targetCount: 2 } });
   });
 
-  test('J-T26 PDF로 만들기에 너무 긴 명단은 422이고 이력을 남기지 않는다', async () => {
+  test('J-T26 ② 여러 페이지를 읽는 명단도 PDF에 한 줄도 빠짐없이 담고, 이력의 건수와 같다', async () => {
     const row = (await merch.listAttendees(TENANT, EVENT, 1)).items[0]!;
     let page = 0;
-    source.override = { list: async () => ({ items: Array.from({ length: 1_000 }, () => row), nextCursor: ++page > 20 ? null : `p${page}` }), count: async () => ({ bookings: 0, tickets: 0 }) };
+    source.override = {
+      list: async () => ({ items: Array.from({ length: 1_000 }, (_, i) => ({ ...row, orderId: `주문-${page}-${i}` })), nextCursor: ++page === 3 ? null : `p${page}` }),
+      count: async () => ({ bookings: 0, tickets: 0 }),
+    };
     try {
-      const before = exportsStore.events.length;
       const r = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '현장 종이 대조', format: 'PDF' }) });
-      expect(r.statusCode).toBe(422);
-      expect(exportsStore.events.length).toBe(before);
+      expect(r.statusCode).toBe(200);
+      expect(new Set(pdfTexts(r.rawPayload).filter((t) => t.startsWith('주문-'))).size).toBe(3_000);
+      expect(exportsStore.events.at(-1)).toMatchObject({ value: { format: 'PDF', targetCount: 3_000 } });
     } finally {
       delete source.override;
     }
@@ -361,12 +372,14 @@ describe('J-T18 상품 정산 기준일', () => {
   });
 
   test('J-T26 CSV는 수식으로 읽힐 첫 글자를 막는다', async () => {
-    const { csvFile } = await import('../src/modules/export/index.js');
-    const body = new TextDecoder().decode(csvFile([{ orderId: randomUUID(), eventId: EVENT, buyerName: '=cmd|calc', buyerPhone: '+821012345678', seatLabel: '@A1', quantity: 1 }], 't').body);
-    expect(body).toContain(`"'=cmd|calc"`);
+    const { attendeeFileWriter } = await import('../src/modules/export/index.js');
+    const writer = attendeeFileWriter('CSV', 't');
+    await writer.add([{ orderId: randomUUID(), eventId: EVENT, buyerName: '=cmd|calc', buyerPhone: '+821012345678', seatLabel: '@A1', quantity: 1 }]);
     // 널 문자 뒤의 수식도 표 계산 프로그램이 실행하지 못하게 한다
-    const hidden = new TextDecoder().decode(csvFile([{ orderId: randomUUID(), eventId: EVENT, buyerName: '\0=cmd|calc', buyerPhone: '+821012345678', seatLabel: 'A', quantity: 1 }], 't').body);
-    expect(hidden).toContain(`"'\0=cmd|calc"`);
+    await writer.add([{ orderId: randomUUID(), eventId: EVENT, buyerName: '\0=cmd|calc', buyerPhone: '+821012345678', seatLabel: 'A', quantity: 1 }]);
+    const body = Buffer.concat((await writer.finish()).chunks).toString('utf8');
+    expect(body).toContain(`"'=cmd|calc"`);
+    expect(body).toContain(`"'\0=cmd|calc"`);
     expect(body).toContain(`"'+821012345678"`);
     expect(body).toContain(`"'@A1"`);
   });

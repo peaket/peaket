@@ -12,7 +12,7 @@
 import type { SettlementStatement } from './settlementStatement';
 
 export interface SettlementStatementPage {
-  items?: SettlementStatement[];
+  items: SettlementStatement[];
   /** @nullable */
   nextCursor?: string | null;
 }

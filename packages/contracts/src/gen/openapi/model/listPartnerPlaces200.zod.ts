@@ -16,7 +16,7 @@ export const ListPartnerPlaces200 = zod.object({
   "placeId": zod.string().optional(),
   "name": zod.string().optional(),
   "address": zod.string().optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 

@@ -25,7 +25,7 @@ export const TransferOfferPage = zod.object({
   "eventTitle": zod.string().optional().describe('공연명'),
   "eventStartsAt": zod.iso.datetime({"offset":true}).optional().describe('회차 시작'),
   "seatLabel": zod.string().optional()
-}).describe('양도 요청(POL-017, ADR-0046). 받는 사람에게는 결제 금액과 결제자 연락처를 싣지 않는다')).optional(),
+}).describe('양도 요청(POL-017, ADR-0046). 받는 사람에게는 결제 금액과 결제자 연락처를 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 

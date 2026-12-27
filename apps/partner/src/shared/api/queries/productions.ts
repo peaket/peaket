@@ -4,6 +4,7 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { PartnerProductionOverview, PartnerProductionWithEtag } from '@/shared/api/partner-live';
+import { problemName } from '@/shared/api/problem';
 
 /** 공연 상세와 그 판(ETag). 고치는 화면만 판을 쓴다 */
 export const productionWithEtagQuery = (productionId: string) =>
@@ -17,7 +18,7 @@ const detailOf = ({ detail }: PartnerProductionWithEtag): PartnerProductionOverv
 
 export const productionQuery = (productionId: string) => queryOptions({ ...productionWithEtagQuery(productionId), select: detailOf });
 
-/** 저장된 좌석맵. 아직 만들지 않았으면(404) null이다. 에디터의 저장이 알리지 않아도 되게 열 때마다 새로 읽는다 */
+/** 저장된 좌석맵. 아직 만들지 않았으면(404 seatmap-not-created) null이다. 없는 공연(not-found)은 던진다. 에디터의 저장이 알리지 않아도 되게 열 때마다 새로 읽는다 */
 export const seatmapQuery = (productionId: string) =>
   queryOptions({
     queryKey: apiKey('/v1/partner/productions/{productionId}/seatmap', { params: { productionId } }),
@@ -26,7 +27,7 @@ export const seatmapQuery = (productionId: string) =>
       try {
         return await partnerApi().request<Record<string, unknown>>(OPERATIONS.getPartnerProductionSeatmap, { params: { productionId }, signal });
       } catch (e) {
-        if ((e as { status?: unknown }).status === 404) return null;
+        if (problemName(e) === 'seatmap-not-created') return null;
         throw e;
       }
     },

@@ -15,5 +15,5 @@ import type { AdminPasskey } from './adminPasskey';
  * 내 패스키 목록(만든 차례, 10개 [가정]까지)
  */
 export interface AdminPasskeyList {
-  items?: AdminPasskey[];
+  items: AdminPasskey[];
 }

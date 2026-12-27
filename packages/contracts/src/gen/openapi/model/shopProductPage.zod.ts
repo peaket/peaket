@@ -34,7 +34,7 @@ export const ShopProductPage = zod.object({
   "linkedEventId": zod.string().nullish().describe('티켓 연동 부가 상품의 연결 회차'),
   "linkedEventStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연결 회차 시작(카드의 \'10/25(일) 18:00 회차\')'),
   "queueRequired": zod.boolean().optional().describe('인기 MD 오픈 상품. 참이면 대기열을 거쳐 주문하고 대기열 식별자는 productId다(GET·POST /v1/queues/{productId}/…, 주문은 입장 토큰 필요). attributes에 둔다 [가정]')
-}).describe('상품 한 줄(SCR-015 목록 카드). 개인 값은 싣지 않는다. 표시 가격은 화면이 price·shippingFee·fulfillments로 계산한다(d5 §5.15 ⑬)')).optional(),
+}).describe('상품 한 줄(SCR-015 목록 카드). 개인 값은 싣지 않는다. 표시 가격은 화면이 price·shippingFee·fulfillments로 계산한다(d5 §5.15 ⑬)')),
   "nextCursor": zod.string().nullish()
 })
 

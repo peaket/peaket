@@ -12,7 +12,7 @@
 import type { WebhookDelivery } from './webhookDelivery';
 
 export type ListPartnerWebhookDeliveries200 = {
-  items?: WebhookDelivery[];
+  items: WebhookDelivery[];
   /** @nullable */
   nextCursor?: string | null;
 };

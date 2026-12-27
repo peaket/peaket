@@ -12,7 +12,7 @@
 import type { AdminAccount } from './adminAccount';
 
 export interface AdminAccountPage {
-  items?: AdminAccount[];
+  items: AdminAccount[];
   /** @nullable */
   nextCursor?: string | null;
 }

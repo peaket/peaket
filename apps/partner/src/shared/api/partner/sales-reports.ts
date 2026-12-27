@@ -1,0 +1,99 @@
+// 실시간 판매 현황(SCR-026)과 판매 요약·부정 예매 조치(SCR-027).
+import { load } from './files.ts';
+
+/** GET /v1/partner/events/{eventId}/live-snapshot 200(openapi LiveSnapshot). 응답마다 전체 상태다 */
+export interface PartnerLiveSnapshot {
+  /** 이 값의 집계 시각 */
+  asOf: string;
+  /** 다음 집계 시각 */
+  nextUpdateAt: string;
+  /** 판매 좌석(지금 SOLD인 좌석 수) */
+  sold: number;
+  /** 잔여석(판매 대상 − 판매 좌석). 홀드·결제 중 좌석도 남은 좌석에 센다 */
+  remaining: number;
+  /** 예상 매진 시각(잔여 ÷ 최근 5분 [가정] 판매 속도). 없으면 null */
+  projectedSoldOutAt?: string | null;
+  /** 지금 대기 인원 */
+  waiting?: number;
+  /** 대기열 진입 누적 */
+  queueEntries?: number;
+  /** 구역별 잔여석(remaining과 같은 정의) */
+  sections?: { sectionId?: string; remaining?: number }[];
+  /** 분당 판매(최근 180분 [가정]) */
+  soldPerMinute?: { minute?: string; sold?: number }[];
+}
+
+/** 파트너 실시간 판매 현황. 화면은 이 함수 하나로만 부르고 fetch를 따로 만들지 않는다. */
+export async function getPartnerLiveSnapshot(eventId: string, signal?: AbortSignal): Promise<PartnerLiveSnapshot> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerLiveSnapshot>(OPERATIONS.getPartnerEventLiveSnapshot, { params: { eventId }, signal });
+}
+
+/** openapi PartnerSalesReport.byTier[] */
+export interface PartnerSalesReportTier {
+  tier: string;
+  /** 판매 매수(환불 전) */
+  soldSeats: number;
+  /** 환불 매수. 순 판매 = soldSeats − refundedSeats */
+  refundedSeats: number;
+  /** 등급의 판매 금액 합계(원) */
+  salesAmount: number;
+  soldOutAt?: string;
+}
+
+/** openapi PartnerSalesReport.salesCurve[] */
+export interface PartnerSalesReportCurveCell {
+  section: string;
+  minuteFrom: number;
+  minuteTo: number;
+  soldSeats: number;
+  /** 판매 5건 미만 칸을 구역 안에서 합쳤는지 */
+  merged: boolean;
+}
+
+/** GET /v1/partner/events/{eventId}/report 200(openapi PartnerSalesReport). R3 뒤에만 온다 */
+export interface PartnerSalesReport {
+  eventId: string;
+  soldSeats: number;
+  soldOutAt?: string;
+  byTier: PartnerSalesReportTier[];
+  salesCurve: PartnerSalesReportCurveCell[];
+  refunds: { count: number; amount: number };
+  recommendations: string[];
+}
+
+/** openapi FraudCountCell. 1~4건과 빼기로 알아낼 수 있는 칸은 value null·suppressed true, 0건은 0 */
+export interface FraudCountCell {
+  value: number | null;
+  suppressed: boolean;
+}
+
+/** openapi PromoterFraudReport.byReasonCategory[].category */
+export type FraudReportCategory = 'MACRO_BOT' | 'QUEUE_BYPASS' | 'CAPTCHA_BYPASS' | 'ACCOUNT_LENDING' | 'LIMIT_EVASION' | 'OTHER';
+
+/** GET /v1/partner/events/{eventId}/fraud-report 200(openapi PromoterFraudReport). 온세일 윈도우 전은 404다 */
+export interface PromoterFraudReport {
+  eventId: string;
+  /** 집계 시각(하루 한 번 06:00 KST [가정]) */
+  asOf: string;
+  closedCaseCount: FraudCountCell;
+  cancelActionCount: FraudCountCell;
+  restrictActionCount: FraudCountCell;
+  cancelledTicketCount: FraudCountCell;
+  resoldAtFaceValueCount: FraudCountCell;
+  byReasonCategory: { category: FraudReportCategory; count: FraudCountCell }[];
+  /** 소명 인정 비율. 분모가 5건 [가정] 미만이면 null */
+  appealAcceptedRatio: number | null;
+}
+
+/** 판매 요약(SCR-027, R3 뒤). R3 전이면 404다 */
+export async function getPartnerEventReport(eventId: string, signal?: AbortSignal): Promise<PartnerSalesReport> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerSalesReport>(OPERATIONS.getPartnerEventReport, { params: { eventId }, signal });
+}
+
+/** 부정 예매 조치 집계(SCR-027, 기획사 보고). 온세일 윈도우 전이면 404 fraud-report-not-ready다 */
+export async function getPartnerEventFraudReport(eventId: string, signal?: AbortSignal): Promise<PromoterFraudReport> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PromoterFraudReport>(OPERATIONS.getPartnerEventFraudReport, { params: { eventId }, signal });
+}

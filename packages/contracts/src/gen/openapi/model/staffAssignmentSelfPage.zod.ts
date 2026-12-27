@@ -20,7 +20,7 @@ export const StaffAssignmentSelfPage = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}),
   "validUntil": zod.iso.datetime({"offset":true}),
   "activeScannerDeviceName": zod.string().nullish().describe('지금 로그인한 스캐너 이름(예 동문-03). 없으면 null')
-}).describe('내 현장 배정 한 줄(SCR-061). 공연명·상호는 eventId로 회차 공개 요약에서 읽는다(DeviceApprovalView와 같다)')).optional(),
+}).describe('내 현장 배정 한 줄(SCR-061). 공연명·상호는 eventId로 회차 공개 요약에서 읽는다(DeviceApprovalView와 같다)')),
   "nextCursor": zod.string().nullish()
 })
 

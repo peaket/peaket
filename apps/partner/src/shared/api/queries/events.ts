@@ -3,11 +3,11 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions } from '@tanstack/react-query';
 import type { PartnerEventCancellationStatus } from '@/shared/api/partner-live';
-import { isProblem, problemType } from '@/shared/api/problem';
+import { isProblem, problemName } from '@/shared/api/problem';
 
 const live = () => import('@/shared/api/partner-live');
 
-/** 그 회차의 취소·연기 요청 상태. 요청이 없으면(404 not-found) null이다 */
+/** 그 회차의 취소·연기 요청 상태. 요청이 없으면(404 event-cancellation-not-requested) null이다. 없는 회차(not-found)는 던진다 */
 export const cancellationQuery = (eventId: string) =>
   queryOptions({
     queryKey: apiKey('/v1/partner/events/{eventId}/cancellation', { params: { eventId } }),
@@ -16,7 +16,7 @@ export const cancellationQuery = (eventId: string) =>
       try {
         return await getEventCancellation(eventId, signal);
       } catch (e) {
-        if (isProblem(e) && problemType(e) === 'not-found') return null;
+        if (isProblem(e) && problemName(e) === 'event-cancellation-not-requested') return null;
         throw e;
       }
     },

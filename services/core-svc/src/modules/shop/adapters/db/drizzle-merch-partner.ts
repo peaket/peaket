@@ -203,12 +203,6 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     };
   }
 
-  /** 내려받기용 전체 목록(쪽 나눔 없음). 조건과 차례는 itemPage와 같다 */
-  async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
-    const rows = rowsOf(await this.db.db.execute(sql`${ITEM_SELECT} where ${itemWhere(q)} order by o.ordered_at desc, i.id desc`));
-    return rows.map(partnerRowOf);
-  }
-
   async viewDelivery(q: { promoterId: string; orderId: string; nowMs: number }, access: DeliveryViewedEvent): Promise<DeliveryView> {
     const outboxRow = deliveryAccessOutboxRow(access);
     return this.db.transaction(async (tx) => {

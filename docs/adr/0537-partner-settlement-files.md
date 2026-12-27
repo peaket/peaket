@@ -22,5 +22,5 @@
 ## 결과
 
 - 파일 이름은 종류와 날짜뿐이다(ASVS v5.0.0-1.2.1). 어느 회차인지는 파일 안에 있다.
-- 한계: PDF는 글꼴을 싣지 않아 한글을 보는 프로그램의 글꼴로 그린다. 표 형식 파일을 만드는 코드가 core-svc와 payment-svc에 따로 있다. core-svc의 예매자 명단과 배송 명단 PDF는 2026-12-27부터 `packages/platform`의 `pdfTable` 하나로 만든다. 예매자 명단 PDF는 2만 건 [가정]까지이고, 넘으면 422로 엑셀이나 CSV를 쓰라고 안내한다.
+- 한계: PDF는 글꼴을 싣지 않아 한글을 보는 프로그램의 글꼴로 그린다. 표 형식 파일을 만드는 코드가 core-svc와 payment-svc에 따로 있다. core-svc의 예매자 명단과 배송 명단 PDF는 2026-12-27부터 `packages/platform`의 `pdfTableWriter` 하나로 만든다. 행을 1,000건씩 받아 쪽이 차는 대로 압축해 두므로 행 상한은 다른 형식과 같다(docs/features/settlement.md §9).
 - 배포는 payment-svc, 게이트웨이 라우트, 파트너 화면의 차례다.

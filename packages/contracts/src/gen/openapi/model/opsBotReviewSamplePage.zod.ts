@@ -23,7 +23,7 @@ export const OpsBotReviewSamplePage = zod.object({
   "at": zod.iso.datetime({"offset":true}).optional()
 })).optional().describe('진입 → 홀드 → 결제'),
   "evidenceAvailable": zod.array(zod.enum(['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED'])).optional().describe('행동 요약 밖의 근거 가운데 있는 것만')
-}).describe('검토할 세션 표본. 개인 식별 정보와 판정 가중치가 없다(POL-006)')).optional(),
+}).describe('검토할 세션 표본. 개인 식별 정보와 판정 가중치가 없다(POL-006)')),
   "nextCursor": zod.string().nullish()
 })
 

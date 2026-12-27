@@ -1,6 +1,6 @@
 // SCR-021 5단계 판매 승인 요청의 폼·검사·본문·상태(BAT-617, LCH-080, d5 §6.4, ADR-0327).
 // React·브라우저를 모르는 순수 함수만 둔다. 계좌번호는 요청 본문에만 쓰고 어디에도 저장하지 않는다(지급대행 연동 전).
-import type { ProblemShape } from '../../../shared/api/problem.ts';
+import { isAnswerLost, type ProblemShape } from '../../../shared/api/problem.ts';
 
 export type SaleReviewStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 export type ReportKind = 'NUMBER' | 'EXEMPTION';
@@ -24,6 +24,9 @@ export interface SaleReviewIssue {
   field: string;
   message: string;
 }
+
+/** 칸 요소의 id. 오류 요약의 링크와 초점이 이 id로 칸을 찾는다 */
+export const saleReviewFieldId = (field: string): string => `f-${field.replaceAll('.', '-')}`;
 
 /** 현황 응답에서 화면이 쓰는 값만(openapi PartnerSaleReviewStatus) */
 export interface SaleReviewStatusLike {
@@ -140,7 +143,7 @@ export function validateSaleReview(form: SaleReviewForm): SaleReviewIssue[] {
 
   if (!form.wheelchair.confirmed) out.push(issue('wheelchair.confirmed', '휠체어석의 수와 위치를 공연장 좌석 배치도와 대조해 확인해 주세요'));
   if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim() === '') out.push(issue('wheelchair.note', '기타를 골랐으면 이유를 적어 주세요'));
-  if (form.wheelchair.note.trim().length > 500) out.push(issue('wheelchair.note', '이유는 500자까지 적을 수 있습니다'));
+  if (form.wheelchair.shortfallReason === 'OTHER' && form.wheelchair.note.trim().length > 500) out.push(issue('wheelchair.note', '이유는 500자까지 적을 수 있습니다'));
   return out;
 }
 
@@ -165,32 +168,33 @@ export function toSaleReviewBody(form: SaleReviewForm) {
     accessibleSeating: {
       confirmed: true as const,
       ...(form.wheelchair.shortfallReason !== '' ? { shortfallReason: form.wheelchair.shortfallReason } : {}),
-      ...(form.wheelchair.note.trim() !== '' ? { note: form.wheelchair.note.trim() } : {}),
+      // 이유 칸은 '기타'일 때만 보인다. 적다가 다른 이유로 바꿨으면 보이지 않는 글을 보내지 않는다
+      ...(form.wheelchair.shortfallReason === 'OTHER' ? { note: form.wheelchair.note.trim() } : {}),
     },
   };
 }
 
+/** 상태의 이름과 빛깔. 승인 이력이 있으면 재승인 대기·변경 반려로 가른다 */
+function badgeOf(saleReview: SaleReviewStatus, hasApprovalHistory: boolean): Pick<SaleReviewView, 'label' | 'tone'> {
+  switch (saleReview) {
+    case 'DRAFT':
+      return { label: '초안', tone: 'default' };
+    case 'SUBMITTED':
+      return hasApprovalHistory ? { label: '재승인 대기', tone: 'warning' } : { label: '승인 대기', tone: 'primary' };
+    case 'APPROVED':
+      return { label: '승인', tone: 'success' };
+    case 'REJECTED':
+      return { label: hasApprovalHistory ? '변경 반려' : '반려', tone: 'danger' };
+    default:
+      return { label: '판매 중지', tone: 'danger' };
+  }
+}
+
 export function saleReviewView(status: Pick<SaleReviewStatusLike, 'saleReview' | 'hasApprovalHistory' | 'rejectionReason'>): SaleReviewView {
   const { saleReview, hasApprovalHistory } = status;
-  const label =
-    saleReview === 'DRAFT'
-      ? '초안'
-      : saleReview === 'SUBMITTED'
-        ? hasApprovalHistory
-          ? '재승인 대기'
-          : '승인 대기'
-        : saleReview === 'APPROVED'
-          ? '승인'
-          : saleReview === 'REJECTED'
-            ? hasApprovalHistory
-              ? '변경 반려'
-              : '반려'
-            : '판매 중지';
-  const tone = saleReview === 'APPROVED' ? 'success' : saleReview === 'REJECTED' || saleReview === 'SUSPENDED' ? 'danger' : saleReview === 'SUBMITTED' && hasApprovalHistory ? 'warning' : saleReview === 'SUBMITTED' ? 'primary' : 'default';
   const editable = saleReview === 'DRAFT' || saleReview === 'REJECTED';
   return {
-    label,
-    tone,
+    ...badgeOf(saleReview, hasApprovalHistory),
     editable,
     canRequest: editable,
     canCancel: hasApprovalHistory && (saleReview === 'SUBMITTED' || saleReview === 'REJECTED'),
@@ -215,6 +219,9 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
     const n = typeof p.extensions?.missingSeats === 'number' ? ` ${p.extensions.missingSeats.toLocaleString('ko-KR')}석` : '';
     return `입장 게이트가 정해지지 않은 좌석${n}이 있어 판매 승인을 요청할 수 없습니다. 좌석맵에서 입장 게이트를 채운 뒤 다시 요청해 주세요.`;
   }
+  if (p.type === 'payout-account-holder-mismatch') {
+    return '예금주가 판매자 상호나 대표자와 달라 판매 승인을 요청할 수 없습니다. 판매자 상호나 대표자와 같은 예금주의 계좌로 고친 뒤 다시 요청해 주세요.';
+  }
   return '입력한 값을 다시 확인해 주세요.';
 }
 
@@ -228,6 +235,18 @@ export interface SaleReviewProblem {
   fixInEdit?: true;
 }
 
+/** 5xx지만 접수하지 않았다고 서버가 이름으로 알려 준 것(openapi createPartnerProductionSaleReview 502·503) */
+const NOT_ACCEPTED_TEXT: Readonly<Record<string, string>> = {
+  'payout-agency-update-failed': '결제사에 정산 계좌를 등록하지 못해 판매 승인을 요청하지 못했습니다.',
+  'payout-holder-lookup-unavailable': '지금은 예금주를 확인할 수 없어 판매 승인을 요청하지 못했습니다.',
+  'payout-dependency-unavailable': '지금은 지급대행 등록을 할 수 없어 판매 승인을 요청하지 못했습니다.',
+  'payout-gateway-unavailable': '지금은 지급대행 등록을 할 수 없어 판매 승인을 요청하지 못했습니다.',
+  'authz-unavailable': '지금은 권한을 확인할 수 없어 처리하지 못했습니다.',
+};
+
+/** 서버가 받아들였는지 알 수 없는 실패인가 */
+export const isReviewOutcomeUnknown = (e: unknown): boolean => isAnswerLost(e) && !(((e as Partial<ProblemShape> | null)?.type ?? '') in NOT_ACCEPTED_TEXT);
+
 const FIX_IN_EDIT: readonly unknown[] = ['sale-review-images-missing', 'sale-review-open-passed'];
 
 /** 문제 응답을 화면 문구와 새로고침 여부로 바꾼다. 서버 title·detail 원문은 그대로 보이지 않는다 */
@@ -240,11 +259,15 @@ export function problemOf(e: unknown): SaleReviewProblem {
   }
   if (p.status === 409) {
     if (p.type === 'production-suspended' || p.type === 'sale-review-suspended') return { kind: 'conflict', message: '판매 중지된 공연은 판매 승인을 요청할 수 없습니다.', reload: true };
+    if (p.type === 'sale-review-already-submitted') return { kind: 'conflict', message: '이미 심사 중인 공연이라 이번에 보낸 내용은 반영되지 않았습니다. 지금 심사 중인 내용을 확인해 주세요.', reload: true };
+    if (p.type === 'idempotent-result-superseded') return { kind: 'conflict', message: '앞서 보낸 요청은 이미 접수됐고 그 뒤 심사 상태가 바뀌었습니다. 지금 상태를 확인해 주세요.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }
   if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}) };
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다.', reload: false };
+  const notAccepted = NOT_ACCEPTED_TEXT[p.type ?? ''];
+  if (notAccepted) return { kind: 'server', message: `${notAccepted} 적은 값은 그대로 있으니 잠시 뒤 다시 요청해 주세요.`, reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   return { kind: 'unknown', message: '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
 }

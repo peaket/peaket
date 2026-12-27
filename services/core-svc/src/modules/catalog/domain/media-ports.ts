@@ -1,4 +1,5 @@
 // 도메인 층: 공연 이미지·좌석맵 가져오기가 쓰는 바깥 포트(ADR-0257 결정 1·5·8). 어댑터가 구현한다.
+import type { OnceSteps, RequestOnce } from './ports.js';
 import type { ImageKind, ProductionImageRow } from './production-image.js';
 import type { CheckedLayout, SeatmapFormat, SeatmapIssue, TooMany } from './seatmap-import.js';
 
@@ -73,11 +74,15 @@ export interface PartnerProductionMedia {
   owns(productionId: string, tenantId: string): Promise<boolean>;
   /** 상세 이미지 장수(처리 전에 미리 본다. 잠금 안에서 다시 본다) */
   detailCount(productionId: string, tenantId: string): Promise<number>;
+  /** 앞에서 끝난 같은 올리기의 이미지 ID. 없으면 undefined(처리 중인 것은 보이지 않는다. 쓸 때 ProductionImageTx.once로 다시 본다) */
+  findOnce(once: RequestOnce, tenantId: string): Promise<string | undefined>;
   /** 공연 행을 잠근 트랜잭션에서 fn을 부른다. 공연이 없거나 남의 것이면 'not-found'이고 fn을 부르지 않는다 */
   withLockedProduction<T>(productionId: string, tenantId: string, fn: (tx: ProductionImageTx) => Promise<T>): Promise<T | 'not-found'>;
 }
 
 export interface ProductionImageTx {
+  /** 멱등 기록을 이 트랜잭션에 함께 적는다. 트랜잭션의 첫 쓰기로 부른다 */
+  once<T>(once: RequestOnce, steps: OnceSteps<T>): Promise<T>;
   /** 그 공연의 이미지 전부 */
   images(): Promise<ProductionImageRow[]>;
   insert(row: ProductionImageRow): Promise<void>;

@@ -127,7 +127,7 @@ const request = (productionId: string) =>
   svc.http.inject({
     method: 'POST',
     url: `/v1/partner/productions/${productionId}/sale-review`,
-    headers: { ...identity.partner(TENANT, 'partner_admin'), 'content-type': 'application/json' },
+    headers: { ...identity.partner(TENANT, 'partner_admin'), 'idempotency-key': randomUUID(), 'content-type': 'application/json' },
     payload: JSON.stringify(body),
   });
 

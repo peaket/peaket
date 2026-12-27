@@ -12,7 +12,7 @@
 import type { GateFlag } from './gateFlag';
 
 export interface GateFlagPage {
-  items?: GateFlag[];
+  items: GateFlag[];
   /** @nullable */
   nextCursor?: string | null;
 }

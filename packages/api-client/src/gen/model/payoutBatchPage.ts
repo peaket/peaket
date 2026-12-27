@@ -12,7 +12,7 @@
 import type { PayoutBatch } from './payoutBatch';
 
 export interface PayoutBatchPage {
-  items?: PayoutBatch[];
+  items: PayoutBatch[];
   /** @nullable */
   nextCursor?: string | null;
 }

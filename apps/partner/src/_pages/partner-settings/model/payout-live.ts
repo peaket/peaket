@@ -1,7 +1,7 @@
 // SCR-020 '정산 계좌' 실제 판의 화면 모델(F-07-7, ADR-0370 결정 9, d5 §6.1 ⑥).
 // 계약 GET /v1/partner/payout-account 본문을 화면 말로 바꾸고, PUT 오류(Problem)를 안내 글로 바꾼다.
 // 계좌는 은행과 끝 4자리만 다룬다. 문제 본문의 detail 원문은 화면에 싣지 않는다(계좌번호가 섞여 들어와도 보이지 않게).
-import type { ProblemShape } from '../../../shared/api/problem.ts';
+import { isAnswerLost, problemName, type ProblemShape } from '../../../shared/api/problem.ts';
 
 export interface PayoutAccountRaw {
   bankCode: string | null;
@@ -70,6 +70,16 @@ type PayoutProblem = ProblemShape & { failedAgencies?: unknown };
 function failedAgenciesOf(problem: PayoutProblem): string[] {
   const raw = Array.isArray(problem.failedAgencies) ? problem.failedAgencies : Array.isArray(problem.extensions?.failedAgencies) ? problem.extensions.failedAgencies : [];
   return raw.filter((a): a is string => typeof a === 'string' && a in AGENCY_LABEL).map((a) => AGENCY_LABEL[a] as string);
+}
+
+export const PAYOUT_ANSWER_LOST = '답을 받지 못했습니다. 정산 계좌가 이미 바뀌었을 수 있으니 아래 계좌를 확인하고, 바뀌지 않았으면 다시 시도해 주세요';
+
+/** 5xx지만 서버가 결과를 이름으로 알려 준 것. 무엇이 됐는지 모르는 답이 아니다 */
+const TOLD_FAILURES: readonly (string | undefined)[] = ['payout-agency-update-failed', 'payout-holder-lookup-unavailable'];
+
+/** 계좌가 바뀌었는지 알 수 없는 실패인가 */
+export function isPayoutOutcomeUnknown(e: unknown): boolean {
+  return isAnswerLost(e) && !TOLD_FAILURES.includes(problemName(e));
 }
 
 /** PUT /v1/partner/payout-account 오류 → 화면 안내 글(d5 §6.1, J-T42 ①). 서버 title·detail 원문은 싣지 않는다 */

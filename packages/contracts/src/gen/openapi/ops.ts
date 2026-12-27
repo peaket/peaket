@@ -372,7 +372,7 @@ export const GetOpsAuthPasskeysResponse = zod.object({
   "backedUp": zod.boolean().optional().describe('백업 상태(여러 기기에 동기화되어 있는지)'),
   "deviceType": zod.enum(['singleDevice', 'multiDevice']).optional(),
   "transports": zod.array(zod.string()).optional()
-}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')).optional()
+}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)'))
 }).describe('내 패스키 목록(만든 차례, 10개 [가정]까지)')
 
 /**
@@ -498,7 +498,7 @@ export const ListOpsAdminAccountsResponse = zod.object({
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
   "removedAt": zod.iso.datetime({"offset":true}).optional(),
   "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이다')
-}).describe('관리 계정(SCR-064 계정 표, docs/data.md admin_account). 이메일은 가린 값만 싣는다. 잠금은 상태와 따로 lockKind로 준다(docs/planning/03 §2.7의 Locked·ProtectLocked). version은 역할 변경의 If-Match에 쓰는 판이다(guidelines §12, 소유자 결정 2026-10-30, open-items 73번. 칸은 추천 적용 2026-10-30)')).optional(),
+}).describe('관리 계정(SCR-064 계정 표, docs/data.md admin_account). 이메일은 가린 값만 싣는다. 잠금은 상태와 따로 lockKind로 준다(docs/planning/03 §2.7의 Locked·ProtectLocked). version은 역할 변경의 If-Match에 쓰는 판이다(guidelines §12, 소유자 결정 2026-10-30, open-items 73번. 칸은 추천 적용 2026-10-30)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -817,7 +817,7 @@ export const ListOpsAdminAccountPermissionChangesResponse = zod.object({
   "actorRole": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
   "approvalId": zod.string().optional().describe('2인 승인을 거친 변경(commander 역할의 부여·회수)만'),
   "reason": zod.string().optional()
-}).describe('권한 부여·변경·말소 내역 한 줄(SCR-064 ⑥, 고시 제5조 제3항, 3년 보관). ops-svc 감사 저장소가 원본이다')).optional(),
+}).describe('권한 부여·변경·말소 내역 한 줄(SCR-064 ⑥, 고시 제5조 제3항, 3년 보관). ops-svc 감사 저장소가 원본이다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -1024,7 +1024,7 @@ export const ListOpsCommandsResponse = zod.object({
   "signed": zod.boolean().describe('서명했는지. 거짓이면 검증 묶음 요청이 409 checkpoint-not-ready다')
 }).nullable().describe('이 기록을 덮는 공개 체크포인트(목록의 최근 것만이 아니라 전체에서 찾는다). 아직 없으면 null이고 검증 묶음을 낼 수 없다')
 }).describe('명령이 남긴 감사 기록 하나와, 그 기록을 덮는 공개 체크포인트(ADR-0612). 검증 묶음 요청의 checkpointId와 seq를 여기서 얻는다')).optional().describe('이 명령이 감사 체인에 남긴 기록(접수·승인·실행 등, seq 차례). 명령 하나가 여러 줄을 남기므로 검증 묶음으로 낼 한 줄을 여기서 고른다(ADR-0612). 상세 조회(getOpsCommand)에만 싣는다')
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -2020,7 +2020,7 @@ export const ListOpsComplianceNoticesResponse = zod.object({
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
-}).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')).optional(),
+}).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -2237,7 +2237,7 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish(),
   "retainUntil": zod.iso.datetime({"offset":true}).optional()
-}).describe('자료 요청 목록의 한 줄(GET /v1/ops/compliance/data-requests). 칸의 뜻과 칸 가림은 DataRequest와 같고 요청 대상자(subjects)만 없다. 목록은 여러 건을 한꺼번에 보여 누구의 자료를 봤는지 접속기록에 남길 수 없으므로, 대상자는 접속기록을 남기는 상세에서만 준다(소유자 결정 2026-12-25)')).optional(),
+}).describe('자료 요청 목록의 한 줄(GET /v1/ops/compliance/data-requests). 칸의 뜻과 칸 가림은 DataRequest와 같고 요청 대상자(subjects)만 없다. 목록은 여러 건을 한꺼번에 보여 누구의 자료를 봤는지 접속기록에 남길 수 없으므로, 대상자는 접속기록을 남기는 상세에서만 준다(소유자 결정 2026-12-25)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -2901,7 +2901,7 @@ export const ListOpsComplianceIncidentsResponse = zod.object({
   "doneAt": zod.iso.datetime({"offset":true}).optional(),
   "summary": zod.string().optional()
 })).optional().describe('FULL만. 신고·통지 수행 기록(IncidentFilingCreate의 칸)')
-}).describe('보안 사고 한 건(GET /v1/ops/compliance/incidents·/v1/ops/compliance/incidents/{incidentId}). viewer와 CS 담당자는 view SUMMARY로 건 요약(ID, 종류, 가장 가까운 기한, 상태)만 받고, operator·commander는 view FULL이다. 통지 대상 목록과 대상자 식별값은 어느 역할에도 싣지 않는다(docs/security/authz-matrix.md §4.1 \'보안 사고와 이용자 통지\' 행, 추천 적용 2026-10-30, open-items 74번)')).optional(),
+}).describe('보안 사고 한 건(GET /v1/ops/compliance/incidents·/v1/ops/compliance/incidents/{incidentId}). viewer와 CS 담당자는 view SUMMARY로 건 요약(ID, 종류, 가장 가까운 기한, 상태)만 받고, operator·commander는 view FULL이다. 통지 대상 목록과 대상자 식별값은 어느 역할에도 싣지 않는다(docs/security/authz-matrix.md §4.1 \'보안 사고와 이용자 통지\' 행, 추천 적용 2026-10-30, open-items 74번)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -3198,7 +3198,7 @@ export const ListOpsCasesResponse = zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
 }).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
-}).describe('CS 처리함 건(POL-038)')).optional(),
+}).describe('CS 처리함 건(POL-038)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -4329,7 +4329,7 @@ export const ListOpsApprovalRequestsResponse = zod.object({
   "requestedGuaranteeRateBp": zod.int().nullish(),
   "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
 }).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
-}).describe('승인 업무(POL-038)')).optional(),
+}).describe('승인 업무(POL-038)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -5040,7 +5040,7 @@ export const ListOpsEventCancellationsResponse = zod.object({
   "displayName": zod.string().nullish(),
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
 }).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
-}).describe('회차 취소 요청(ADR-0046 결정 4)')).optional(),
+}).describe('회차 취소 요청(ADR-0046 결정 4)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -5368,7 +5368,7 @@ export const ListOpsArtistsResponse = zod.object({
   "name": zod.string().optional(),
   "version": zod.int().optional().describe('다른 이름 고치기의 If-Match 판'),
   "aliases": zod.array(zod.string()).optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -5443,7 +5443,7 @@ export const ListOpsPlacesResponse = zod.object({
   "region": zod.string().optional(),
   "status": zod.enum(['ACTIVE', 'CLOSED']).optional(),
   "aliases": zod.array(zod.string()).optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -6188,7 +6188,7 @@ export const ListOpsSettlementsResponse = zod.object({
   "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
   "payoutAccountLast4": zod.string().optional(),
   "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
-}).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')).optional(),
+}).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -6503,7 +6503,7 @@ export const ListOpsPayoutBatchesResponse = zod.object({
   "status": zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED', 'EXPIRED']).optional(),
   "payeeDigest": zod.string().nullish().describe('정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 계산하고 승인·실행 직전에 다시 계산해 다르면 409 payout-batch-payee-mismatch다(F-06-3, BAT-625 RV-02)'),
   "approvalDueAt": zod.iso.datetime({"offset":true}).nullish().describe('승인 기한(지급일 전 영업일 15시, POL-039)')
-}).describe('지급 묶음(지급일·결제사·결제 상점, 2인 승인)')).optional(),
+}).describe('지급 묶음(지급일·결제사·결제 상점, 2인 승인)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -6826,7 +6826,7 @@ export const ListOpsReceivablesResponse = zod.object({
   "remaining": zod.int().optional(),
   "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
-}).describe('미수금(상계 → 보증 → 청구)')).optional(),
+}).describe('미수금(상계 → 보증 → 청구)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -6838,7 +6838,7 @@ export const ListOpsPgCircuitsResponse = zod.object({
   "items": zod.array(zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']),
   "state": zod.enum(['closed', 'half_open', 'open'])
-})).optional()
+}))
 })
 
 /**
@@ -6954,7 +6954,7 @@ export const ListOpsDecisionsResponse = zod.object({
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),
   "decidedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('결정 기록(POL-040, docs/data.md decision_record)')).optional(),
+}).describe('결정 기록(POL-040, docs/data.md decision_record)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -7133,7 +7133,7 @@ export const ListOpsScannerDevicesResponse = zod.object({
   "certExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "lastSeenAt": zod.iso.datetime({"offset":true}).optional(),
   "activeSessionNickname": zod.string().optional()
-})).optional(),
+})),
   "nextCursor": zod.string().nullish()
 })
 
@@ -7236,7 +7236,7 @@ export const ListOpsAuditCheckpointsResponse = zod.object({
   "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish().describe('공개 타임스탬프 상태. 캘린더가 모두 실패했거나 서명 전이면 null'),
   "publishedAt": zod.iso.datetime({"offset":true}).nullish().describe('두 버킷에 모두 게시한 시각'),
   "legacy": zod.boolean().optional().describe('0023 이전 옛 행(공개 사슬 밖)인가')
-}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')).optional(),
+}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -7792,7 +7792,7 @@ export const ListOpsSaleReviewsResponse = zod.object({
   "eventCount": zod.int().optional(),
   "suspensionApprovalPending": zod.boolean().optional().describe('승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)'),
   "gateZoneMissing": zod.boolean().optional().describe('지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는지(ADR-0554). 이미 승인된 공연의 판매는 멈추지 않는다')
-}).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')).optional(),
+}).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -7903,7 +7903,7 @@ export const ListOpsPromotersResponse = zod.object({
   "commissionRateBp": zod.int().optional(),
   "guaranteeRateBp": zod.int().optional(),
   "contractChangePending": zod.boolean().optional().describe('승인 대기 중인 CONTRACT_TERMS_CHANGE가 있는지')
-}).describe('파트너사 표의 한 줄')).optional(),
+}).describe('파트너사 표의 한 줄')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8075,7 +8075,7 @@ export const ListOpsPromoterContractTermsResponse = zod.object({
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
   "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
-}).describe('계약 조건 한 기간(docs/data.md promoter_contract)')).optional(),
+}).describe('계약 조건 한 기간(docs/data.md promoter_contract)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8415,7 +8415,7 @@ export const ListOpsFanOrdersResponse = zod.object({
   "orderedAt": zod.iso.datetime({"offset":true}).optional(),
   "buyerNameMasked": zod.string().nullish(),
   "buyerPhoneMasked": zod.string().nullish()
-}).describe('팬 조회의 주문 한 줄')).optional(),
+}).describe('팬 조회의 주문 한 줄')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8446,7 +8446,7 @@ export const ListOpsFanTicketsResponse = zod.object({
   "status": zod.string().optional(),
   "transferLocked": zod.boolean().optional(),
   "holderIsPayer": zod.boolean().optional()
-}).describe('팬 조회의 티켓 한 줄. 입장 코드는 없다')).optional(),
+}).describe('팬 조회의 티켓 한 줄. 입장 코드는 없다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8476,7 +8476,7 @@ export const ListOpsFanTransfersResponse = zod.object({
   "status": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "closedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('팬 조회의 양도 요청 한 줄')).optional(),
+}).describe('팬 조회의 양도 요청 한 줄')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8505,7 +8505,7 @@ export const ListOpsFanQueueEntriesResponse = zod.object({
   "status": zod.string().optional(),
   "enteredAt": zod.iso.datetime({"offset":true}).optional(),
   "endedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('팬 조회의 대기 참여 한 줄. 순번·위험 점수는 없다')).optional(),
+}).describe('팬 조회의 대기 참여 한 줄. 순번·위험 점수는 없다')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8549,7 +8549,7 @@ export const ListOpsFanCasesResponse = zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
 }).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
-}).describe('CS 처리함 건(POL-038)')).optional(),
+}).describe('CS 처리함 건(POL-038)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8613,7 +8613,7 @@ export const ListOpsEventBotReviewSamplesResponse = zod.object({
   "at": zod.iso.datetime({"offset":true}).optional()
 })).optional().describe('진입 → 홀드 → 결제'),
   "evidenceAvailable": zod.array(zod.enum(['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED'])).optional().describe('행동 요약 밖의 근거 가운데 있는 것만')
-}).describe('검토할 세션 표본. 개인 식별 정보와 판정 가중치가 없다(POL-006)')).optional(),
+}).describe('검토할 세션 표본. 개인 식별 정보와 판정 가중치가 없다(POL-006)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8679,7 +8679,7 @@ export const ListOpsNoticeTemplatesResponse = zod.object({
   "approvedAt": zod.iso.datetime({"offset":true}).nullish(),
   "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
   "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다')
-}).describe('대기실 공지 템플릿(POL-021 명령 7)')).optional(),
+}).describe('대기실 공지 템플릿(POL-021 명령 7)')),
   "nextCursor": zod.string().nullish()
 })
 
@@ -8853,7 +8853,7 @@ export const ListOpsPartnerNoticesResponse = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}).optional(),
   "recipientCount": zod.int().nullish().describe('공지를 받은 파트너사 수. DELIVERED일 때만 있고 그 전과 NOT_DELIVERED는 null이다'),
   "deliveryStatus": zod.enum(['PENDING', 'DELIVERED', 'NOT_DELIVERED']).optional().describe('전달 상태(ADR-0518 결정 1·8). PENDING은 보내는 중, DELIVERED는 파트너 알림함에 넣음, NOT_DELIVERED는 보낸 지 24시간 [가정] 안에 전달하지 못해 그만둠. 이메일이 닿았는지는 뜻하지 않는다')
-}).describe('파트너 긴급 공지 한 건')).optional(),
+}).describe('파트너 긴급 공지 한 건')),
   "nextCursor": zod.string().nullish()
 })
 

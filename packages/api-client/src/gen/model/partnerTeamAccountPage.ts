@@ -12,7 +12,7 @@
 import type { PartnerTeamAccount } from './partnerTeamAccount';
 
 export interface PartnerTeamAccountPage {
-  items?: PartnerTeamAccount[];
+  items: PartnerTeamAccount[];
   /** @nullable */
   nextCursor?: string | null;
 }

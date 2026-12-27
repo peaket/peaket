@@ -151,10 +151,14 @@ export function tooMany(layout: CheckedLayout): TooMany | undefined {
 }
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/** 금지한 키가 있을 수 있는 글. 키는 이스케이프(`\u005f`)로도 적을 수 있어 역슬래시도 본다 */
+const MAY_HAVE_FORBIDDEN_KEY = /__proto__|constructor|prototype|\\/;
 
 /** 작업 응답의 배치 JSON 글 → 값. 읽지 못하거나 __proto__·constructor·prototype 키가 있으면 'invalid'(seat-hold ASVS 1.5.2) */
 export function parseLayoutJson(text: string): unknown {
   try {
+    // 키마다 함수를 부르는 읽기는 5만 석에서 0.5초쯤 이벤트 루프를 막는다. 금지한 키가 있을 수 없는 글은 그냥 읽는다
+    if (!MAY_HAVE_FORBIDDEN_KEY.test(text)) return JSON.parse(text);
     return JSON.parse(text, (k, v: unknown) => {
       if (FORBIDDEN_KEYS.has(k)) throw new Error('원형 오염 키');
       return v;

@@ -12,6 +12,7 @@ import { EventContextHeader } from '@/widgets/event-context';
 import { FALLBACK_ROUNDS } from '../model/settlement';
 import { SubTabs, type SubTab } from './client';
 import { FraudTab, type FraudVariant } from './FraudTab';
+import { LiveExportLogPanel } from './live/ExportLogLive';
 import { LiveFraudPanel } from './live/FraudLive';
 import { LiveSettlement } from './live/LiveSettlement';
 import { LiveSummaryPanel } from './live/SummaryLive';
@@ -19,7 +20,7 @@ import { SettlementSection } from './parts';
 import { LogTab, RosterTab, type LogVariant, type RosterVariant } from './RosterTab';
 import { SettleTab, type SettleVariant } from './SettleTab';
 import { SummaryTab } from './SummaryTab';
-import { LiveExportLogPanel, LiveRosterPanel } from './live/RosterLive';
+import { LiveRosterPanel } from './live/RosterLive';
 
 const SETTLE: readonly SettlementState[] = ['정산', 'KYC 예고', '이의 제기 대화상자', '이의 기간 끝', '재통지(조정)', '재통지(기각)'];
 const SUMMARY: readonly SettlementState[] = ['판매 요약', '판매 요약 확정 전'];

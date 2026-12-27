@@ -12,7 +12,7 @@
 import type { DataRequestListItem } from './dataRequestListItem';
 
 export interface DataRequestPage {
-  items?: DataRequestListItem[];
+  items: DataRequestListItem[];
   /** @nullable */
   nextCursor?: string | null;
 }

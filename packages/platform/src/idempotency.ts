@@ -74,6 +74,11 @@ export function idempotencyKeyReused(): ProblemError {
   return new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
 }
 
+/** 같은 요청은 앞에서 처리됐지만 그 결과가 뒤에 바뀌거나 지워져 그대로 돌려줄 수 없다. 처음 결과인 것처럼 답하지 않는다(ADR-0616 결정 3) */
+export function idempotentResultSuperseded(): ProblemError {
+  return new ProblemError({ type: 'idempotent-result-superseded', status: 409, title: '이 요청은 이미 처리됐고 그 결과가 뒤에 바뀌었습니다', normalBranch: true });
+}
+
 /** 첫 요청이 아직 처리 중이다. 같은 키로 다시 보낸다(정상 분기로 센다) */
 export function idempotencyRequestInProgress(cause?: unknown): ProblemError {
   return new ProblemError({ type: 'idempotency-request-in-progress', status: 409, title: '같은 요청을 아직 처리하고 있습니다', retryAfterSeconds: 1, normalBranch: true, cause });
@@ -215,6 +220,24 @@ export class IdempotencyStore {
     if (stored.length !== hash.length || !timingSafeEqual(stored, hash)) throw idempotencyKeyReused();
     if (row.result_ref === null) throw new Error('커밋된 멱등 기록에 결과 참조가 없다(execute 밖에서 커밋했다)');
     return steps.replay(row.result_ref);
+  }
+
+  /**
+   * 앞에서 끝난 같은 요청의 결과 참조를 읽기만 한다. 없거나 보관 기간이 지났으면 undefined, 다른 지문이면 422다.
+   * 트랜잭션 밖의 일(파일 처리, 다른 서비스 호출)을 하기 전에 본다. 처리 중인 요청은 보이지 않으므로 쓸 때는 run으로 다시 본다
+   */
+  async find(tx: DbTransaction, req: IdempotencyRequest): Promise<string | undefined> {
+    const since = new Date(this.clock.now() - this.retentionMs);
+    const rows = (
+      await tx.execute(sql`
+        select request_hash, result_ref from ${this.table}
+        where account_ref = ${req.accountRef} and operation = ${req.operation} and idempotency_key = ${req.key} and created_at > ${since}`)
+    ).rows as { request_hash: Buffer; result_ref: string | null }[];
+    const row = rows[0];
+    if (!row) return undefined;
+    const [stored, sent] = [Buffer.from(row.request_hash), Buffer.from(req.requestHash)];
+    if (stored.length !== sent.length || !timingSafeEqual(stored, sent)) throw idempotencyKeyReused();
+    return row.result_ref ?? undefined;
   }
 }
 

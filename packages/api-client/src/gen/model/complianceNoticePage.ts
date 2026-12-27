@@ -12,7 +12,7 @@
 import type { ComplianceNotice } from './complianceNotice';
 
 export interface ComplianceNoticePage {
-  items?: ComplianceNotice[];
+  items: ComplianceNotice[];
   /** @nullable */
   nextCursor?: string | null;
 }

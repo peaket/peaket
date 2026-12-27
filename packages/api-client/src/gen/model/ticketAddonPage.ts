@@ -12,7 +12,7 @@
 import type { TicketAddon } from './ticketAddon';
 
 export interface TicketAddonPage {
-  items?: TicketAddon[];
+  items: TicketAddon[];
   /** @nullable */
   nextCursor?: string | null;
 }

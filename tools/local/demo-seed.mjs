@@ -14,7 +14,7 @@
 //   오픈이 가까워졌거나 지났으면 요청 직전에 '지금 + 시드의 오픈 표기'로 고친다
 // - 비밀·개인정보는 출력하지 않는다. 실패하면 exit 1이고 어느 단계가 실패했는지만 낸다
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -942,7 +942,7 @@ export async function applySeed(o = {}) {
       port: c.ports['partner-api'],
       method: 'POST',
       path: `/v1/partner/productions/${productionId}/sale-review`,
-      headers: partnerHeaders,
+      headers: { ...partnerHeaders, 'idempotency-key': randomUUID() },
       body: {
         seller: { legalName: promoter.legalName, representative: '예시 대표', address: '서울특별시 예시구 예시로 1', phone: '02-0000-0000', email: 'stella@example.test', businessRegNo: '000-00-00000', mailOrderReportNo: '제0000-예시호' },
         // bankCode는 두 자리 은행 코드 표(REFUND_BANK_CODES) 안의 값이어야 한다. '000'은 표 밖이라 core-svc가 400으로 막았다.

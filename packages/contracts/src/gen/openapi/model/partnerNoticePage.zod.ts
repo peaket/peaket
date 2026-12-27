@@ -28,7 +28,7 @@ export const PartnerNoticePage = zod.object({
   "sentAt": zod.iso.datetime({"offset":true}).optional(),
   "recipientCount": zod.int().nullish().describe('공지를 받은 파트너사 수. DELIVERED일 때만 있고 그 전과 NOT_DELIVERED는 null이다'),
   "deliveryStatus": zod.enum(['PENDING', 'DELIVERED', 'NOT_DELIVERED']).optional().describe('전달 상태(ADR-0518 결정 1·8). PENDING은 보내는 중, DELIVERED는 파트너 알림함에 넣음, NOT_DELIVERED는 보낸 지 24시간 [가정] 안에 전달하지 못해 그만둠. 이메일이 닿았는지는 뜻하지 않는다')
-}).describe('파트너 긴급 공지 한 건')).optional(),
+}).describe('파트너 긴급 공지 한 건')),
   "nextCursor": zod.string().nullish()
 })
 

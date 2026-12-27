@@ -88,8 +88,11 @@ test('FE-T46 ⑦ 저장 본문은 If-Match "0"·색인과 응답 전용 칸 없�
 });
 
 test('FE-T46 ① 불러오기는 배치본이 없으면(404) 시작 화면, 있으면 응답과 ETag', async () => {
-  const none = fakeClient(Object.assign(new Error('404'), { status: 404, type: 'not-found' }));
+  const none = fakeClient(Object.assign(new Error('404'), { status: 404, type: 'seatmap-not-created' }));
   assert.deepEqual(await loadSeatmap('p1', undefined, none.deps), { kind: 'none' });
+  // 공연 자체가 없으면 새로 만들라고 하지 않는다(ADR-0617)
+  const noProduction = fakeClient(Object.assign(new Error('404'), { status: 404, type: 'not-found' }));
+  await assert.rejects(loadSeatmap('p1', undefined, noProduction.deps), (e) => e.type === 'not-found');
   const has = fakeClient({ data: { layoutVersion: 7 }, status: 200, headers: headers('"7"') });
   assert.deepEqual(await loadSeatmap('p1', undefined, has.deps), { kind: 'ok', layout: { layoutVersion: 7 }, etag: '"7"' });
   const broken = fakeClient(Object.assign(new Error('503'), { status: 503, type: 'x' }));

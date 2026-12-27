@@ -43,7 +43,7 @@ export const FraudAppealViewPage = zod.object({
   "status": zod.enum(['OFFERED', 'USED', 'EXPIRED', 'WITHDRAWN']).optional().describe('USED는 결제 완료. 결제가 실패하면 OFFERED 그대로이고 기한 안에서 다시 시도할 수 있다')
 })).optional().describe('우선 구매(이의가 인정된 부정 예매 표 취소의 되돌림, POL-046 ⑦). 이의가 인정되어 취소한 표를 되돌릴 때만 있고, 그 사건의 이용 제한 풀기가 끝난(Done) 뒤에 열린다(48시간은 그때부터, 제한이 없던 계정은 이의 인정 바로 뒤). 표를 무상으로 되살리지 않고, 같은 좌석(아직 팔리지 않았을 때)이나 같은 등급 남은 좌석을 원래 가격·취소 수수료 없이 48시간 [가정] 안에 다시 살 수 있다. 입장 확정에 grantId를 priorityGrantId로 보내 산다'),
   "version": zod.int().optional().describe('사본의 판 번호')
-}).describe('팬에게 보이는 부정 예매 소명 요청 하나(GET /v1/fraud-appeal-requests, 추천 적용 2026-10-31, ADR-0171). party PAYER는 사건 계정(결제자)의 것이고, HOLDER는 사건 계정이 결제한 표를 양도로 받아 가진 사람의 것이다. HOLDER도 같은 기한에 같은 소명 제출(kind FRAUD_CASE)로 사정을 알릴 수 있다(추천 적용 2026-10-31, ADR-0173)')).optional(),
+}).describe('팬에게 보이는 부정 예매 소명 요청 하나(GET /v1/fraud-appeal-requests, 추천 적용 2026-10-31, ADR-0171). party PAYER는 사건 계정(결제자)의 것이고, HOLDER는 사건 계정이 결제한 표를 양도로 받아 가진 사람의 것이다. HOLDER도 같은 기한에 같은 소명 제출(kind FRAUD_CASE)로 사정을 알릴 수 있다(추천 적용 2026-10-31, ADR-0173)')),
   "nextCursor": zod.string().nullish()
 })
 

@@ -12,7 +12,7 @@
 import type { OpsBotReviewSample } from './opsBotReviewSample';
 
 export interface OpsBotReviewSamplePage {
-  items?: OpsBotReviewSample[];
+  items: OpsBotReviewSample[];
   /** @nullable */
   nextCursor?: string | null;
 }

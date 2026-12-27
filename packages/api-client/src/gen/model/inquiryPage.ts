@@ -12,7 +12,7 @@
 import type { Inquiry } from './inquiry';
 
 export interface InquiryPage {
-  items?: Inquiry[];
+  items: Inquiry[];
   /** 조건에 맞는 문의 수 */
   total?: number;
   page?: number;

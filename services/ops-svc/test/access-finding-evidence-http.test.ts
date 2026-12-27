@@ -8,6 +8,7 @@ import { MemoryAccessReviewStore } from '../src/modules/access-review/index.js';
 import { FakeIdentity } from './support.js';
 
 const FINDING = '0194f065-0000-7000-8000-0000000000f1';
+const MANUAL_FINDING = '0194f065-0000-7000-8000-0000000000f2';
 const ACCESS_1 = '0194f065-0000-7000-8000-0000000000a1';
 const ACCESS_2 = '0194f065-0000-7000-8000-0000000000a2';
 const NOW = Date.parse('2026-12-03T03:00:00.000Z');
@@ -73,7 +74,11 @@ describe('OPS-275 ⑯ 이상 건 근거 읽기', () => {
   });
 
   test('OPS-275 ⑯ 근거가 없거나 UUID가 아닌 이상 건은 404다', async () => {
-    expect((await get(identity.ops('commander'), '0194f065-0000-7000-8000-0000000000f9')).statusCode).toBe(404);
-    expect((await get(identity.ops('commander'), 'not-a-uuid')).statusCode).toBe(404);
+    // 이상 건은 있는데 근거가 없는 것(사람이 올린 건)과 이상 건이 없는 것은 이름이 다르다(ADR-0617)
+    store.findingsWithoutEvidence.add(MANUAL_FINDING);
+    for (const [id, type] of [[MANUAL_FINDING, 'access-finding-evidence-not-recorded'], ['0194f065-0000-7000-8000-0000000000f9', 'not-found'], ['not-a-uuid', 'not-found']] as const) {
+      const r = await get(identity.ops('commander'), id);
+      expect([r.statusCode, JSON.parse(r.payload).type], id).toEqual([404, `https://peaket.example/problems/${type}`]);
+    }
   });
 });

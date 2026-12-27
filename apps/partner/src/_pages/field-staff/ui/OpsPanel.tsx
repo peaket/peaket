@@ -1,11 +1,11 @@
 // [현장 운영] 하위 탭(보드 SCR-037 isOpsTab, d5 §6.11): 공연 당일 파트너 사무실에서 입장 현장을 보는 화면.
 // 순서: 설명 → (실제 경로의 조회 상태) → 시간 띠 → 요약 타일 4개 → 동기화 경보 → 준비 점검 → 기기 배치 → 기기 준비 → 구역별 입장 → 사유별 건수 → 이상 표시 → 입장 기록 마감.
-// 이 부품은 값만 그린다. 미리보기(model/fixtures)와 실제 API(model/ops-view)가 같은 OpsView로 넘긴다.
+// 이 부품은 값만 그린다. 미리보기(model/fixtures)와 실제 API(model/gate-view)가 같은 OpsView로 넘긴다.
 // 응답에 없는 값은 '원천 없음'으로 보이고, 어떤 칸이 비었는지는 sourceNotes로 밝힌다.
 // 데스크톱: 배치 5 · 준비 7, 아래는 입장·사유 4 · 이상 표시·마감 8 / 태블릿: 한 열, 입장·사유 2열, 표는 가로 스크롤 상자 / 휴대폰: 한 열, 표는 카드 목록.
 import type { ReactNode } from 'react';
 import { StatTile } from '@peaket/ds/StatTile';
-import type { OpsDeviceView, OpsFlagRow, OpsPlacementView, OpsView, OpsZoneView } from '../model/ops-view';
+import type { OpsDeviceView, OpsFlagRow, OpsPlacementView, OpsReadinessView, OpsView, OpsZoneView } from '../model/ops-view';
 import { placementDialogId } from './Dialogs';
 
 /** 데스크톱·휴대폰은 카드 상자, 태블릿은 머리글이 상자 밖(보드 SCR-037-t) */
@@ -179,9 +179,23 @@ function TimeStrip({ view }: { view: OpsView }) {
 
 /* ---------- 준비 점검 ---------- */
 
+function ReadinessBadge({ doneAt, pre }: Pick<OpsReadinessView, 'doneAt' | 'pre'>) {
+  if (doneAt) {
+    return (
+      <span className="badge badge-success">
+        <i className="ic ic-check" aria-hidden="true" />
+        {doneAt}
+      </span>
+    );
+  }
+  if (pre) return <span className="badge badge-warning">점검 전</span>;
+  return <span className="badge badge-outline">점검 시각 원천 없음</span>;
+}
+
 function Readiness({ view }: { view: OpsView }) {
   const r = view.readiness;
   const sfx = r.pre ? '-p' : '';
+  const isAllReady = r.readyCount !== null && r.deviceCount !== null && r.readyCount >= r.deviceCount;
   const readyText = r.readyCount === null || r.deviceCount === null ? MISSING : `${r.readyCount}/${r.deviceCount}대`;
   return (
     <section className="card pad col gap-3 md:gap-2.5" aria-labelledby="rd-h">
@@ -189,21 +203,12 @@ function Readiness({ view }: { view: OpsView }) {
         <h3 className="t-md fw-b" id="rd-h">
           준비 점검(입장 30분 전 [가정])
         </h3>
-        {r.doneAt ? (
-          <span className="badge badge-success">
-            <i className="ic ic-check" aria-hidden="true" />
-            {r.doneAt}
-          </span>
-        ) : r.pre ? (
-          <span className="badge badge-warning">점검 전</span>
-        ) : (
-          <span className="badge badge-outline">점검 시각 원천 없음</span>
-        )}
+        <ReadinessBadge doneAt={r.doneAt} pre={r.pre} />
       </div>
       <div className="row wrap gap-y-2.5 gap-x-7 max-md:flex-col max-md:items-start max-md:gap-3">
         <span className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
           <i
-            className={r.interactive || (r.readyCount !== null && r.deviceCount !== null && r.readyCount >= r.deviceCount) ? 'ic ic-check-circle tx-success' : 'ic ic-alert tx-warning'}
+            className={r.interactive || isAllReady ? 'ic ic-check-circle tx-success' : 'ic ic-alert tx-warning'}
             aria-hidden="true"
           />
           <span className="t-sm">

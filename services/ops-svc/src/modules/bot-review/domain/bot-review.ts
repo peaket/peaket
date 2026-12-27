@@ -282,6 +282,8 @@ export class BotReviewProblem extends Error {
 }
 
 export const notFound = (): BotReviewProblem => new BotReviewProblem('not-found', 404, '표본을 찾을 수 없습니다');
+/** 회차는 있는데 표본이 아직 없다. 없는 회차와 이름으로 가른다(ADR-0617) */
+export const notReady = (): BotReviewProblem => new BotReviewProblem('bot-review-not-ready', 404, '이 회차의 검토 표본이 아직 없습니다');
 export const retentionEnded = (): BotReviewProblem => new BotReviewProblem('retention-ended', 410, '행동 신호 보존 기한이 지나 표본을 검토할 수 없습니다');
 export const alreadyRecorded = (): BotReviewProblem => new BotReviewProblem('bot-review-already-recorded', 409, '이미 판정을 기록한 표본입니다');
 /** 같은 세션(같은 표본이거나 다른 배치의 같은 세션)에 두 요청이 겹쳤고 다른 요청이 판정을 반영하는 중이다 */

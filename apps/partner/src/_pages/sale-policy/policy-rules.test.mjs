@@ -807,3 +807,20 @@ for (const [n, what, over] of [['⑩', '승인 뒤 더한 회차(변경분)', { 
   await waitAlert(s, /한도/, '한도 오류');
   assert.deepEqual(ruleNames(s), []);
 });
+
+test('SCR-024 저장 ① 답을 잃은 저장 뒤의 412는 앞서 보낸 저장이 들어갔을 수 있다고 한다', async (t) => {
+  const s = await withUnsaved(t);
+  s.db.refuse = status(500);
+  await press(s);
+  await waitAlert(s, /이미 저장됐을 수 있습니다/, '답 없음');
+  s.db.refuse = status(412, 'precondition-failed');
+  await press(s);
+  await waitAlert(s, /앞서 보낸 저장이 들어갔거나/, '내 저장일 수 있음');
+});
+
+test('SCR-024 저장 ② 답을 잃은 적이 없으면 412를 다른 곳의 변경이라고 한다', async (t) => {
+  const s = await withUnsaved(t);
+  s.db.refuse = status(412, 'precondition-failed');
+  await press(s);
+  await waitAlert(s, /다른 곳에서 판매 정책이 먼저 바뀌어/, '충돌');
+});

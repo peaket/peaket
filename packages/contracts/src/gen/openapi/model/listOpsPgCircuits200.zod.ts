@@ -15,7 +15,7 @@ export const ListOpsPgCircuits200 = zod.object({
   "items": zod.array(zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']),
   "state": zod.enum(['closed', 'half_open', 'open'])
-})).optional()
+}))
 })
 
 export type ListOpsPgCircuits200 = zod.input<typeof ListOpsPgCircuits200>;

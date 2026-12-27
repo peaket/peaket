@@ -61,7 +61,7 @@ describe('D25-6 꺼진 기능의 답', () => {
 
   const post = async (url: string, headers: Record<string, string>, fields: Record<string, string>, file: { name: string; type: string; bytes: Uint8Array }) => {
     const { payload, contentType } = await multipart(fields, [file]);
-    return svc.http.inject({ method: 'POST', url, headers: { ...headers, 'content-type': contentType, 'x-requested-with': 'XMLHttpRequest' }, payload });
+    return svc.http.inject({ method: 'POST', url, headers: { ...headers, 'idempotency-key': randomUUID(), 'content-type': contentType, 'x-requested-with': 'XMLHttpRequest' }, payload });
   };
   const expectOff = (r: { statusCode: number; payload: string; headers: Record<string, unknown> }) => {
     expect([r.statusCode, (JSON.parse(r.payload) as { type: string }).type]).toEqual([409, OFF_TYPE]);

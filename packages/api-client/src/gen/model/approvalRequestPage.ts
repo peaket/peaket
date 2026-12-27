@@ -12,7 +12,7 @@
 import type { ApprovalRequest } from './approvalRequest';
 
 export interface ApprovalRequestPage {
-  items?: ApprovalRequest[];
+  items: ApprovalRequest[];
   /** @nullable */
   nextCursor?: string | null;
 }

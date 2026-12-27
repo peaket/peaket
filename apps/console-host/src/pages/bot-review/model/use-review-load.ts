@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@peaket/api-client';
 import { opsApiAvailable } from '@/shared/api';
-import type { ReviewKind, ReviewProgress, SampleRow } from './review';
+import { missingReview, type ReviewKind, type ReviewProgress, type SampleRow } from './review';
 import { botReviewQuery, pendingSamplesQuery } from './review-queries';
 
 export type Load =
@@ -40,7 +40,7 @@ function loadOf(eventId: string, progress: Read<ReviewProgress>, samples: Read<S
 function loadFailure(e: unknown): Load {
   if (e instanceof ApiError) {
     if (e.status === 403) return { kind: 'no-access' };
-    if (e.status === 404) return { kind: 'empty' };
+    if (e.status === 404) return missingReview(e.type);
     if (e.status === 410) return { kind: 'expired' };
     if (e.status === 503) return { kind: 'error', message: '표본 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
     return { kind: 'error', message: `표본을 불러오지 못했습니다(HTTP ${e.status}). 잠시 뒤 다시 시도해 주세요.` };

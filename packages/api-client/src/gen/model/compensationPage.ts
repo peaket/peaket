@@ -12,7 +12,7 @@
 import type { Compensation } from './compensation';
 
 export interface CompensationPage {
-  items?: Compensation[];
+  items: Compensation[];
   /** @nullable */
   nextCursor?: string | null;
 }

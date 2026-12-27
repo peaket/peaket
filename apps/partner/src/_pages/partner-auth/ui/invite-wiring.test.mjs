@@ -8,7 +8,7 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 /** 주석을 뺀 코드. 주석의 낱말이 검사를 통과시키거나 막지 않게 한다 */
 const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const page = code('./InvitePage.tsx');
-const live = code('./InviteLive.tsx');
+const live = ['./InviteLive.tsx', '../model/use-invite-acceptance.ts', '../model/use-invite-link.ts', '../api/invitation.ts'].map(code).join('\n');
 const steps = code('./InviteSteps.tsx');
 const SOURCES = { live, steps, token: code('../model/invite-token.ts'), flow: code('../model/invite-live.ts'), qr: code('../model/setup-qr.ts'), passkey: code('../../../shared/api/passkey-registration.ts') };
 

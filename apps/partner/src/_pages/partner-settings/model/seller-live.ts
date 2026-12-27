@@ -149,6 +149,14 @@ export interface SellerChangeDraft {
 /** 근거 서류 참조의 서버 한도(openapi SellerChangeRequest.evidenceRef, core 500자) */
 export const SELLER_EVIDENCE_MAX = 500;
 
+export const SELLER_CHANGE_ANSWER_LOST = '답을 받지 못했습니다. 변경 요청이 이미 접수됐을 수 있습니다. 적은 내용 그대로 다시 보내도 두 번 접수되지 않습니다';
+
+/** 변경 요청을 마친 뒤 화면에 남는 글 */
+export interface SellerLiveMessage {
+  kind: 'success' | 'error';
+  text: string;
+}
+
 /** 보내기 전 화면 검사. 서버의 422(형식·같은 값)는 그대로 두고, 빈 값만 먼저 막는다 */
 export function sellerChangeDraftError(draft: SellerChangeDraft): string | null {
   const picked = SELLER_PROFILE_FIELDS.filter(({ field }) => draft.values[field] !== undefined);

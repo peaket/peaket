@@ -3,24 +3,21 @@
 import { isIP } from 'node:net';
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import type { ActorNameResolver } from '../domain/ports.js';
-import type { AttendeeSource, AttendeeSourcePage, AttendeeExportStore, BookersReauth, PartnerEventLookup } from '../domain/ports.js';
+import type { AttendeeSource, AttendeeExportStore, BookersReauth, PartnerEventLookup } from '../domain/ports.js';
 import {
+  attendeeFileWriter,
   attendeeSourceUnavailable,
-  csvFile,
   ExportProblem,
   exportView,
-  MAX_EXPORT_ROWS,
-  MAX_PDF_EXPORT_ROWS,
   retentionEnded,
   validateExportBody,
-  xlsxFile,
   type AttendeeExportRecord,
   type AttendeeExportView,
-  type ExportFile,
+  type AttendeeFileWriter,
   type ExportFormat,
 } from '../domain/export.js';
-import { pdfFile } from './attendee-pdf.js';
-import { maskName, maskPhone } from '../../shop/index.js';
+import { attendeePdfWriter } from './attendee-pdf.js';
+import { EXPORT_PAGE_ROWS, type ExportFile, maskName, maskPhone, MAX_EXPORT_ROWS } from '../../shop/index.js';
 
 export interface ExportDeps {
   readonly store: AttendeeExportStore;
@@ -57,9 +54,6 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
     throw e;
   }
 };
-
-/** 내려받기 원천 한 페이지 행 수(docs/features/settlement.md §9) */
-const EXPORT_PAGE_ROWS = 1_000;
 
 /**
  * 접속기록 행위자가 빠진 호출은 원천·회차를 읽기 전에 거절한다(빠진 행위자 거절, W7-audit A2-19).
@@ -148,10 +142,10 @@ export class AttendeeExports {
       const now = new Date(this.d.clock.now());
       if (retentionEnded(found.endsAt, now)) throw retention();
       const { reason, format } = validateExportBody(body);
-      const rows = await this.#readAll(promoterId, eventId);
       const label = safeLabel(found.title);
-      if (format === 'PDF' && rows.length > MAX_PDF_EXPORT_ROWS) throw new ExportProblem('invalid-query', 422, 'PDF로 받기에는 명단이 너무 깁니다. 엑셀이나 CSV로 받아 주세요');
-      const file = format === 'CSV' ? csvFile(rows, label) : format === 'XLSX' ? xlsxFile(rows, label) : pdfFile(rows, label, found, now);
+      const writer = format === 'PDF' ? attendeePdfWriter(label, found, now) : attendeeFileWriter(format, label);
+      const count = await this.#writeAll(promoterId, eventId, writer);
+      const file = await writer.finish();
       const displayName = await this.#displayName(actor);
       const record: AttendeeExportRecord = {
         exportId: uuidv7(this.d.clock),
@@ -162,7 +156,7 @@ export class AttendeeExports {
         actorRole: actor.role,
         reason,
         format,
-        count: rows.length,
+        count,
         result: 'COMPLETED',
         createdAt: now,
         expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
@@ -180,19 +174,20 @@ export class AttendeeExports {
   }
 
   /**
-   * 내려받기 원천을 1,000행 페이지로 끝까지 읽는다(W7-audit A2-17, docs/features/settlement.md §9).
+   * 내려받기 원천을 1,000행 페이지로 끝까지 읽어 읽는 대로 파일에 쓰고, 쓴 행 수를 돌려준다(W7-audit A2-17, docs/features/settlement.md §9).
    * 끝은 원천 nextCursor가 null일 때뿐이다. 짧은 페이지·0건 페이지는 끝이 아니다(docs/api/guidelines.md §3).
    * 원천이 이미 보낸 커서를 다시 돌려주면 잘린 결과를 완료로 남기지 않으려고 503으로 끝낸다(이력·접속기록은 이 뒤에 쓰므로 남지 않는다).
    */
-  async #readAll(promoterId: string, eventId: string): Promise<AttendeeSourcePage['items']> {
-    const rows: AttendeeSourcePage['items'] = [];
+  async #writeAll(promoterId: string, eventId: string, writer: AttendeeFileWriter): Promise<number> {
+    let count = 0;
     const sent = new Set<string>();
     let cursor: string | undefined;
     for (;;) {
       const page = await this.d.attendees.list(promoterId, eventId, EXPORT_PAGE_ROWS, cursor);
-      rows.push(...page.items);
-      if (rows.length > MAX_EXPORT_ROWS) throw new ExportProblem('invalid-query', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
-      if (page.nextCursor === null) return rows;
+      count += page.items.length;
+      if (count > MAX_EXPORT_ROWS) throw new ExportProblem('invalid-query', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
+      await writer.add(page.items);
+      if (page.nextCursor === null) return count;
       if (cursor !== undefined) sent.add(cursor);
       if (sent.has(page.nextCursor)) throw attendeeSourceUnavailable('예매자 명단 원천이 같은 페이지를 되풀이했습니다');
       cursor = page.nextCursor;

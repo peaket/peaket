@@ -33,7 +33,7 @@ export const AdminAccountPage = zod.object({
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
   "removedAt": zod.iso.datetime({"offset":true}).optional(),
   "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이다')
-}).describe('관리 계정(SCR-064 계정 표, docs/data.md admin_account). 이메일은 가린 값만 싣는다. 잠금은 상태와 따로 lockKind로 준다(docs/planning/03 §2.7의 Locked·ProtectLocked). version은 역할 변경의 If-Match에 쓰는 판이다(guidelines §12, 소유자 결정 2026-10-30, open-items 73번. 칸은 추천 적용 2026-10-30)')).optional(),
+}).describe('관리 계정(SCR-064 계정 표, docs/data.md admin_account). 이메일은 가린 값만 싣는다. 잠금은 상태와 따로 lockKind로 준다(docs/planning/03 §2.7의 Locked·ProtectLocked). version은 역할 변경의 If-Match에 쓰는 판이다(guidelines §12, 소유자 결정 2026-10-30, open-items 73번. 칸은 추천 적용 2026-10-30)')),
   "nextCursor": zod.string().nullish()
 })
 

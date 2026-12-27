@@ -2,10 +2,12 @@
 // 팬에게 나갈 중개자 고지를 현재 상호로 렌더하는지 본다. TR-07: 호출 문자열만이 아니라
 // JSX 식과 7항목 카드와의 자리를 함께 본다. 기준 트리에서 실패한다.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const source = readFileSync(new URL('./ui/LiveSaleReview.tsx', import.meta.url), 'utf8');
+const PARTS = new URL('./ui/sale-review/', import.meta.url);
+/** 화면과 그 부품들. 고지와 7항목 카드는 한 부품(SellerSection)에 있어 이어 붙여도 둘의 자리가 그대로다 */
+const source = [new URL('./ui/LiveSaleReview.tsx', import.meta.url), ...readdirSync(PARTS).filter((f) => !f.includes('.test.')).map((f) => new URL(f, PARTS))].map((url) => readFileSync(url, 'utf8')).join('\n');
 
 test('AC-06 판매자 7항목 라벨이 모두 있다', () => {
   for (const label of ['상호', '대표자', '주소', '전화', '전자우편', '사업자등록번호', '통신판매업 신고']) assert.ok(source.includes(label), label);

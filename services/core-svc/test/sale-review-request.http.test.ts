@@ -100,8 +100,8 @@ function body(over: Record<string, unknown> = {}) {
   };
 }
 
-const request = (headers: Record<string, string>, productionId: string, payload: unknown = body()) =>
-  svc.http.inject({ method: 'POST', url: `/v1/partner/productions/${productionId}/sale-review`, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+const request = (headers: Record<string, string>, productionId: string, payload: unknown = body(), key: string = randomUUID()) =>
+  svc.http.inject({ method: 'POST', url: `/v1/partner/productions/${productionId}/sale-review`, headers: { ...headers, 'idempotency-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
 const cancel = (headers: Record<string, string>, productionId: string) => svc.http.inject({ method: 'DELETE', url: `/v1/partner/productions/${productionId}/sale-review`, headers });
 const status = (headers: Record<string, string>, productionId: string) => svc.http.inject({ method: 'GET', url: `/v1/partner/productions/${productionId}/sale-review`, headers });
 const problem = (r: { payload: string }) => JSON.parse(r.payload) as { type: string; status: number; title: string };
@@ -110,7 +110,8 @@ describe('파트너 판매 승인 요청·변경 취소(S-T41 ①~③)', () => {
   test('S-T41 ①_ partner_admin이 판매자 정보·계좌 모양·휠체어석 확인을 넣으면 202 SUBMITTED이고 promoter·제출 시각이 서며 계좌 원문은 저장·응답에 없다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.2.3]', async () => {
     const p = production({ events: 2 });
     const admin = identity.partner(TENANT, 'partner_admin');
-    const r = await request(admin, p.id);
+    const key = randomUUID();
+    const r = await request(admin, p.id, body(), key);
     expect(r.statusCode).toBe(202);
     expect(JSON.parse(r.payload)).toEqual({ status: 'SUBMITTED' });
     expect(repo.productions.get(p.id)).toMatchObject({ saleReview: 'SUBMITTED', saleSubmittedAt: new Date(NOW_MS), rejectionReason: null });
@@ -136,8 +137,8 @@ describe('파트너 판매 승인 요청·변경 취소(S-T41 ①~③)', () => {
     expect(JSON.parse(s.payload).submittedAt).toBe(new Date(NOW_MS).toISOString());
     expect(JSON.parse(s.payload).events).toHaveLength(2);
 
-    // 같은 요청을 다시 보내도 같은 202이고 행·제출 시각을 새로 만들지 않는다
-    const again = await request(admin, p.id);
+    // 같은 요청(같은 멱등 키)을 다시 보내도 같은 202이고 행·제출 시각을 새로 만들지 않는다. 다른 요청은 409다(partner-write-idempotency ⑪)
+    const again = await request(admin, p.id, body(), key);
     expect(again.statusCode).toBe(202);
     expect(repo.productions.get(p.id)?.saleSubmittedAt).toEqual(new Date(NOW_MS));
   });
@@ -270,7 +271,7 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
     return id;
   };
   const request2 = (productionId: string, payload: unknown = body()) =>
-    svc2.http.inject({ method: 'POST', url: `/v1/partner/productions/${productionId}/sale-review`, headers: { ...identity.partner(T2, 'partner_admin'), 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+    svc2.http.inject({ method: 'POST', url: `/v1/partner/productions/${productionId}/sale-review`, headers: { ...identity.partner(T2, 'partner_admin'), 'idempotency-key': randomUUID(), 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
   const leaks = (text: string) => [...RAW, '홍길동'].filter((needle) => text.includes(needle));
 
   test('J-T39 ② 등록이 422 payout-account-holder-mismatch면 같은 422를 주고 공연은 SUBMITTED가 되지 않으며 판매자 정보·계좌 원문이 어디에도 남지 않는다 [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-16.2.5]', async () => {

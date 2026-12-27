@@ -28,15 +28,18 @@ export async function createProduction(body: unknown, idempotencyKey: string): P
   return partnerApi().request<ProductionCreated>(OPERATIONS.createPartnerProduction, { body, idempotencyKey });
 }
 
-/** 공연 이미지 한 장(multipart). safelisted가 아닌 X-Requested-With을 단다(catalog-review 3.5.1) */
-export async function uploadProductionImage(productionId: string, item: { kind: 'POSTER' | 'DETAIL'; alt: string; order?: number }, file: File): Promise<unknown> {
+/**
+ * 공연 이미지 한 장(multipart). 이미지 줄의 키를 멱등 키로 쓴다: 새로고침한 뒤 다시 올려도 같은 요청이라 두 장이 되지 않는다(ADR-0616).
+ * safelisted가 아닌 X-Requested-With을 단다(catalog-review 3.5.1)
+ */
+export async function uploadProductionImage(productionId: string, item: { key: string; kind: 'POSTER' | 'DETAIL'; alt: string; order?: number }, file: File): Promise<unknown> {
   const { partnerApi, OPERATIONS, parseRetryAfter } = await load();
   const body = new FormData();
   body.append('file', file, file.name);
   body.append('kind', item.kind);
   body.append('alt', item.alt);
   if (item.order !== undefined) body.append('order', String(item.order));
-  return withRetryFloor(partnerApi().request(OPERATIONS.createPartnerProductionImage, { params: { productionId }, body, headers: { 'X-Requested-With': 'peaket-partner' } }), parseRetryAfter);
+  return withRetryFloor(partnerApi().request(OPERATIONS.createPartnerProductionImage, { params: { productionId }, body, idempotencyKey: item.key, headers: { 'X-Requested-With': 'peaket-partner' } }), parseRetryAfter);
 }
 
 /** 내 계정의 임시저장에 담긴 이미지를 공연 이미지로 옮긴다(ADR-0607 결정 6). 파일을 다시 올리지 않는다 */

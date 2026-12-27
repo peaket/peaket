@@ -10,6 +10,7 @@ import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './product
 import type { SaleApprovalInput } from './sale-approval.js';
 import type { ShowScale } from './show-scale.js';
 import type { ImageKind } from './production-image.js';
+import type { OnceSteps, RequestOnce } from './ports.js';
 import type { PendingEvent } from './registration.js';
 import type { OpsSaleReviewDetail, OpsSaleReviewPage, OpsSaleReviewQuery, PartnerSaleReviewView, SaleReviewRequestBody } from './sale-review.js';
 
@@ -123,6 +124,8 @@ export interface ListWrite {
 }
 
 export interface SaleTx {
+  /** 멱등 기록을 이 트랜잭션에 함께 적는다. 트랜잭션의 첫 쓰기로 부른다 */
+  once<T>(once: RequestOnce, steps: OnceSteps<T>): Promise<T>;
   state(): Promise<SaleState>;
   /** 잠근 공연에 올라간 이미지의 종류. 관제가 내린 그림은 뺀다 */
   imageKinds(): Promise<ReadonlySet<ImageKind>>;
@@ -205,6 +208,8 @@ export interface SaleStore {
   owner(productionId: string, tenantId: string): Promise<SaleOwnerView | undefined>;
   /** 잠금 없이 읽는 판매 상태(읽기 전용 REPEATABLE READ 한 번). 없거나 남의 것이면 undefined */
   read(productionId: string, tenantId: string): Promise<SaleState | undefined>;
+  /** 앞에서 끝난 같은 요청인가(처리 중인 것은 보이지 않는다. 쓸 때 SaleTx.once로 다시 본다) */
+  wasSent(once: RequestOnce, tenantId: string): Promise<boolean>;
   /** 잠금 없이 읽는, 그 테넌트 공연에 올라간 이미지의 종류(SaleTx.imageKinds와 같은 값·같은 제한). 없는 공연이면 빈 집합 */
   imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>>;
   /** 잠금 없이 읽는 SaleTx.approvalLayout과 같은 값 */

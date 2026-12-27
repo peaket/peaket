@@ -188,11 +188,11 @@ describe('HTTP 경계와 기록', () => {
     try {
       const mine = t.identity.partner(randomUUID());
       const other = t.identity.partner(randomUUID());
-      expect((await t.call('POST', '/v1/partner/webhooks', mine, { url: 'https://10.0.0.5/', eventTypes: ['order.confirmed'] })).statusCode).toBe(400);
-      const created = JSON.parse((await t.call('POST', '/v1/partner/webhooks', mine, { url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'] })).payload);
+      expect((await t.call('POST', '/v1/partner/webhooks', { ...mine, 'idempotency-key': randomUUID() }, { url: 'https://10.0.0.5/', eventTypes: ['order.confirmed'] })).statusCode).toBe(400);
+      const created = JSON.parse((await t.call('POST', '/v1/partner/webhooks', { ...mine, 'idempotency-key': randomUUID() }, { url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'] })).payload);
       t.webhooks.endpoints.get(created.endpointId)!.secretIssuedAt = new Date(NOW_MS - 120_000);
       expect((await t.call('GET', `/v1/partner/webhooks/${created.endpointId}/deliveries`, other)).statusCode).toBe(404);
-      const rotated = JSON.parse((await t.call('POST', `/v1/partner/webhooks/${created.endpointId}/secret-rotations`, mine)).payload);
+      const rotated = JSON.parse((await t.call('POST', `/v1/partner/webhooks/${created.endpointId}/secret-rotations`, { ...mine, 'idempotency-key': randomUUID() })).payload);
       expect(t.security().map((l) => l.security)).toEqual(['notify_webhook_url_rejected', 'notify_webhook_access_denied', 'notify_webhook_secret_rotated']);
       for (const secret of [created.secret, rotated.secret]) expect(t.text()).not.toContain(secret);
     } finally {
@@ -204,7 +204,7 @@ describe('HTTP 경계와 기록', () => {
     const t = await stage();
     try {
       const { eventId } = seedEvent(t.repo);
-      const targets = [[`/v1/events/${eventId}/subscriptions`, fan(), 'kind=OPEN'], ['/v1/partner/webhooks', t.identity.partner(randomUUID()), 'url=https%3A%2F%2Fpartner.example.com%2Fhook']] as const;
+      const targets = [[`/v1/events/${eventId}/subscriptions`, fan(), 'kind=OPEN'], ['/v1/partner/webhooks', { ...t.identity.partner(randomUUID()), 'idempotency-key': randomUUID() }, 'url=https%3A%2F%2Fpartner.example.com%2Fhook']] as const;
       for (const [url, headers, payload] of targets)
         for (const type of ['application/x-www-form-urlencoded', 'text/plain'])
           expect((await t.svc.http.inject({ method: 'POST', url, headers: { ...headers, 'content-type': type }, payload })).statusCode, `${url} ${type}`).toBe(415);
@@ -221,7 +221,7 @@ describe('HTTP 경계와 기록', () => {
       expect((await t.call('POST', `/v1/events/${eventId}/subscriptions`, {}, { kind: 'OPEN' })).statusCode).toBe(401);
       expect((await t.call('GET', '/v1/partner/webhooks', {})).statusCode).toBe(401);
       const member = t.identity.partner(randomUUID(), 'partner_member');
-      expect((await t.call('POST', '/v1/partner/webhooks', member, { url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'] })).statusCode).toBe(403);
+      expect((await t.call('POST', '/v1/partner/webhooks', { ...member, 'idempotency-key': randomUUID() }, { url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'] })).statusCode).toBe(403);
       expect([t.store.subscriptions.size, t.webhooks.endpoints.size]).toEqual([0, 0]);
     } finally {
       await t.close();

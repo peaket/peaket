@@ -6,13 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fraudReportErrorKind, kstDateTimeText, reportWonText, summaryReportErrorKind, summaryView } from './report-live.ts';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const live = read('../ui/live/SummaryLive.tsx');
+const live = ['SummaryLive', 'SummaryReport'].map((f) => read(`../ui/live/${f}.tsx`)).join('\n');
 const fraudLive = read('../ui/live/FraudLive.tsx');
 const fraudView = read('../ui/fraud-report-view.tsx');
 const fraudTab = read('../ui/FraudTab.tsx');
-const api = read('../../../shared/api/partner-live.ts');
+const api = PARTNER_API_SOURCE;
 
 const report = {
   eventId: 'perf-lumen-1025',
@@ -72,7 +73,8 @@ test('FR-068 없는 시각·목록·금액은 화면이 읽을 수 있는 기본
 });
 
 test('FR-068/FR-074 404·403·5xx를 화면 상태로 가른다(부정 예매는 fraud-report-not-ready만 집계 전)', () => {
-  assert.equal(summaryReportErrorKind({ status: 404, type: 'https://peaket.example/problems/not-found' }), 'not-ready');
+  assert.equal(summaryReportErrorKind({ status: 404, type: 'sales-report-not-ready' }), 'not-ready');
+  assert.equal(summaryReportErrorKind({ status: 404, type: 'not-found' }), 'not-found');
   assert.equal(summaryReportErrorKind({ status: 403, type: 'https://peaket.example/problems/forbidden' }), 'forbidden');
   assert.equal(summaryReportErrorKind({ status: 503 }), 'error');
   assert.equal(summaryReportErrorKind(new TypeError('network')), 'error');
@@ -89,6 +91,7 @@ test('FR-068 판매 요약 실제 판은 계약 함수 하나로 읽고 로딩·
   assert.match(live, /LoadingCard/);
   assert.match(live, /ErrorCard/);
   assert.match(live, /확정 전입니다/);
+  assert.match(live, /회차를 찾을 수 없습니다/);
   assert.match(live, /이 회차를 볼 권한이 없습니다/);
   assert.doesNotMatch(live, /\bfetch\s*\(/);
   // 목업 값·목업 원천을 실제 판이 쓰지 않는다

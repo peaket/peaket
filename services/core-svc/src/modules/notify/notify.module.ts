@@ -1,7 +1,7 @@
 // notify 모듈 조립. 웹훅 관리·발송기와 BAT-455 팬 알림(신청·푸시 구독·원장·워커)을 싣는다.
 // 주기 실행은 main의 WebhookWorker·FanNotificationWorker가 맡는다.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
-import { type Clock, type Database, CLOCK, INTERNAL_TOKEN, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
+import { type Clock, type Database, CLOCK, IdempotencyStore, INTERNAL_TOKEN, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
 import { dnsLookup } from './adapters/dns-lookup.js';
 import { Webhooks } from './application/webhooks.js';
 import { WebhookDispatcher } from './application/dispatcher.js';
@@ -472,7 +472,7 @@ export class NotifyModule {
             useFactory: (dispatcher: WebhookDispatcher, clock: Clock) => new WebhookSources({ dispatcher, owners: new DrizzlePartnerInboxSubjects(o.database), clock }),
             inject: [WebhookDispatcher, CLOCK],
           },
-          { provide: WEBHOOK_STORE, useFactory: (db: Database) => new DrizzleWebhookStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
+          { provide: WEBHOOK_STORE, useFactory: (db: Database, clock: Clock) => new DrizzleWebhookStore(db, undefined, new IdempotencyStore({ clock })), inject: [NOTIFY_PARTNER_DATABASE, CLOCK] },
           { provide: WEBHOOK_TRANSPORT, useValue: o.transport ?? new HttpsWebhookTransport() },
         ],
       };

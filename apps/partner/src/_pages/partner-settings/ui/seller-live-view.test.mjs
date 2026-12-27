@@ -95,7 +95,7 @@ test('F-07-9 T1-12 LCH-170 [ASVS v5.0.0-1.2.1] 판매자 상호·7항목에 HTML
   });
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.doesNotMatch(html, /<img src=x/);
-  for (const rel of ['./seller-live-view.ts', './live/SellerLive.tsx', './SellerPage.tsx']) {
+  for (const rel of ['./seller-live-view.ts', './live/SellerLive.tsx', './live/SellerChangeDialog.tsx', './SellerPage.tsx']) {
     const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /dangerouslySetInnerHTML\s*[=:]/, rel);
   }

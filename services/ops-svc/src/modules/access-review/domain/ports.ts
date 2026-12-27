@@ -12,6 +12,8 @@ export interface AccessFindingEvidenceStore {
   /** 없으면 넣고, 있으면 건수가 같거나 클 때만 바꾼다(누적 근거가 줄지 않는다) */
   upsertEvidence(e: AccessFindingEvidence): Promise<void>;
   evidenceOf(findingId: string): Promise<AccessFindingEvidence | undefined>;
+  /** 이상 건이 있는가. 근거가 없을 때 '근거 없는 건'과 '없는 건'을 가른다(ADR-0617) */
+  findingExists(findingId: string): Promise<boolean>;
 }
 
 export type AccessReviewRunner = 'CRONJOB' | 'IN_PROCESS';

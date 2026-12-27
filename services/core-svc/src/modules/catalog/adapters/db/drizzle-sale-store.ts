@@ -7,11 +7,12 @@
 import { GATE_ZONE_SAMPLE_SEATS, type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { Database, DbTransaction } from '@peaket/platform';
+import { CLOCK, type Clock, type Database, type DbTransaction, IdempotencyStore, systemClock } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, count, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { insertPartnerInbox, type PartnerInboxKind, type PartnerInboxSignals } from '../../../notify/index.js';
 import { accessibleSeatingOf, type EventStatus, type SaleReview } from '../../domain/production.js';
+import type { RequestOnce } from '../../domain/ports.js';
 import type { ImageKind } from '../../domain/production-image.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
@@ -227,12 +228,21 @@ export const SALE_INBOX_SIGNALS = Symbol.for('peaket.catalog.sale-inbox-signals'
 
 @Injectable()
 export class DrizzleSaleStore implements SaleStore {
+  readonly #idempotency: IdempotencyStore;
+
   /** search: 판매 승인 트랜잭션에서 검색 읽기 모델을 같이 고친다(ADR-0271 결정 2). 없으면(파트너 경로) 부르지 않는다 */
   constructor(
     @Inject(PARTNER_DATABASE) private readonly db: Database,
     @Optional() @Inject(SEARCH_READ_MODEL_SYNC) private readonly search?: SearchReadModelSync,
     @Optional() @Inject(SALE_INBOX_SIGNALS) private readonly inboxSignals?: PartnerInboxSignals,
-  ) {}
+    @Optional() @Inject(CLOCK) clock?: Clock,
+  ) {
+    this.#idempotency = new IdempotencyStore({ clock: clock ?? systemClock });
+  }
+
+  async wasSent(once: RequestOnce, tenantId: string): Promise<boolean> {
+    return (await this.db.transaction((tx) => this.#idempotency.find(tx, once), { tenantId, accessMode: 'read only' })) !== undefined;
+  }
 
   async promoterOf(productionId: string): Promise<string | undefined> {
     if (!UUID.test(productionId)) return undefined;
@@ -580,6 +590,7 @@ export class DrizzleSaleStore implements SaleStore {
     const revision = async () => revisionOf((await tx.select({ pendingRevision: production.pendingRevision }).from(production).where(mineProduction))[0] ?? { pendingRevision: null });
     return {
       state: () => readState(tx, p, tenantId),
+      once: (once, steps) => this.#idempotency.run(tx, once, steps),
       imageKinds: () => readImageKinds(tx, p.id, tenantId),
       takenDownImageKinds: () => readTakenDownImageKinds(tx, p.id, tenantId),
       gateZoneGaps: () => readGateZoneGaps(tx, p.id, tenantId),

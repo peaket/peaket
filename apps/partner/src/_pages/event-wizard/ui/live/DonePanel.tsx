@@ -51,6 +51,7 @@ function ImageResults({ registration, files, onRetry }: ImageResultsProps) {
   const now = useRetryClock(rows.values());
   /** 올렸거나 올리는 중인 장이 없는 종류. 판매 승인 요청에는 둘 다 필요하다(ADR-0507 결정 4) */
   const isMissing = (kind: ImageKind) => !images.some((img) => img.kind === kind && rows.get(img.key)?.status !== 'error');
+  const hasLost = [...rows.values()].some((row) => row.status === 'error' && row.mayBeUploaded);
   const missing = [...(isMissing('POSTER') ? ['포스터'] : []), ...(isMissing('DETAIL') ? ['상세 이미지'] : [])];
   return (
     <div className="col" style={{ gap: 8 }}>
@@ -97,6 +98,12 @@ function ImageResults({ registration, files, onRetry }: ImageResultsProps) {
             );
           })}
         </ul>
+      ) : null}
+      {hasLost ? (
+        // 이 화면의 [다시 올리기]를 잃지 않게 새 탭으로 연다
+        <a className="link-more" href={routes.eventTab(registered.productionId, 'edit')} target="_blank" rel="noopener">
+          올라간 이미지 확인하기(새 탭)
+        </a>
       ) : null}
       {missing.length > 0 ? (
         <div className="banner banner-warning" role="status">

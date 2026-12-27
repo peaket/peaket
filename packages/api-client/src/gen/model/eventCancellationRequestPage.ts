@@ -12,7 +12,7 @@
 import type { EventCancellationRequest } from './eventCancellationRequest';
 
 export interface EventCancellationRequestPage {
-  items?: EventCancellationRequest[];
+  items: EventCancellationRequest[];
   /** @nullable */
   nextCursor?: string | null;
 }

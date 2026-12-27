@@ -30,7 +30,7 @@ export const NoticeTemplatePage = zod.object({
   "approvedAt": zod.iso.datetime({"offset":true}).nullish(),
   "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
   "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다')
-}).describe('대기실 공지 템플릿(POL-021 명령 7)')).optional(),
+}).describe('대기실 공지 템플릿(POL-021 명령 7)')),
   "nextCursor": zod.string().nullish()
 })
 

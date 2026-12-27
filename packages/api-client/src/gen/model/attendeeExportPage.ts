@@ -12,7 +12,7 @@
 import type { AttendeeExport } from './attendeeExport';
 
 export interface AttendeeExportPage {
-  items?: AttendeeExport[];
+  items: AttendeeExport[];
   /** @nullable */
   nextCursor?: string | null;
 }

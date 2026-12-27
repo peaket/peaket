@@ -40,7 +40,7 @@ export const DecisionRecordPage = zod.object({
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "decidedBy": zod.string().optional(),
   "decidedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('결정 기록(POL-040, docs/data.md decision_record)')).optional(),
+}).describe('결정 기록(POL-040, docs/data.md decision_record)')),
   "nextCursor": zod.string().nullish()
 })
 

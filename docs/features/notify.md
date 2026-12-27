@@ -995,7 +995,7 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 | `event.cancelled`·`event.postponed` | 회차 취소·연기 확정 때 | ops-svc가 부르는 `event-cancellation-decisions`(`fault`·`confirmedAt`) |
 | `statement.notified`·`payout.completed`·`payout.failed` | 정산서 통지, 지급 결과 | `trade.settlements` |
 
-- **비밀**: 엔드포인트마다 32바이트 난수에 `whsec_`를 붙여 등록·재발급 응답에 한 번만 보이고 Secrets Manager에 둔다. 재발급하면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 정기 교체는 1년이다. 이번에 엔드포인트 표에 옛 비밀 위치와 겹침 끝 시각 칸을 더했다(추천 적용 2026-10-30).
+- **비밀**: 엔드포인트마다 32바이트 난수에 `whsec_`를 붙여 등록·재발급 응답에 한 번만 보이고 Secrets Manager에 둔다. 답을 받지 못한 요청을 같은 멱등 키로 다시 보냈을 때만 같은 비밀을 또 준다(추천 적용 2026-12-27, ADR-0616). 재발급하면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 정기 교체는 1년이다. 이번에 엔드포인트 표에 옛 비밀 위치와 겹침 끝 시각 칸을 더했다(추천 적용 2026-10-30).
 - **SSRF 막기**: SSRF는 서버가 남이 준 주소로 요청을 보내게 해 내부망이나 클라우드 메타데이터에 닿게 하는 공격이다. 등록·수정 때 `https`·포트 443만, 사용자 정보·IP 주소·`localhost`류 이름을 받지 않고, 해석한 IP가 모두 공인 대역이어야 한다. 보낼 때는 연결마다 IP를 다시 검사하고 그 IP로 바로 연결한다. 리디렉션은 따르지 않는다. 응답은 64KiB [가정]까지 읽고, 연결 3초·전체 10초 [가정]에 끊는다. 발송 파드의 나가는 통신은 '공인 주소의 443만'이다(V-T34).
 - **재시도**: 처음 보낸 뒤 1분·5분·30분·2시간·6시간·12시간 [가정]에 다시 보내고 모두 실패하면 DEAD다. 2xx만 성공이다. DEAD는 SEV3이고 파트너 콘솔 알림함과 SCR-025 ③에 보인다. 대형·중형 온세일 윈도우에는 다시 보내기의 새 묶음을 시작하지 않는다(처음 보내기는 미루지 않는다, docs/api/guidelines.md §8).
 - **엔드포인트마다 동시에 보내는 수**: 4개 [가정]까지다. 큰 회차는 `order.confirmed`가 20분에 2.5만 건(초당 약 20건)이라, 파트너 서버가 느리면 이 수가 차고 나머지는 기다린다. 순서는 약속하지 않는다(받는 쪽은 `timestamp`와 상태로 판단한다, openapi `PartnerWebhookEvent`)(추천 적용 2026-10-30).
@@ -1007,7 +1007,7 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 | 등록 | `POST /v1/partner/webhooks` | 정본(ADR-0053). 파트너 관리자만 |
 | 조회 | `GET /v1/partner/webhooks` | 파트너 사용자. 비밀 원문은 싣지 않고 발급 시각만 싣는다 |
 | 주소·구독 이벤트·켜고 끄기 | `PATCH /v1/partner/webhooks/{endpointId}` | 파트너 관리자, `If-Match`(판 불일치 412). 주소를 바꾸면 등록과 같은 검사를 한다 |
-| 비밀 재발급 | `POST /v1/partner/webhooks/{endpointId}/secret-rotations` | 파트너 관리자. 새 비밀을 한 번만 보이고 24시간 두 서명. 같은 엔드포인트는 1분 [가정]에 한 번이고 넘으면 409 `rotation-too-soon`(두 번 눌러 방금 받은 비밀을 잃지 않게), 24시간 안에 다시 재발급하면 가장 오래된 비밀을 버린다(ADR-0155 결정 11, openapi) |
+| 비밀 재발급 | `POST /v1/partner/webhooks/{endpointId}/secret-rotations` | 파트너 관리자. 새 비밀을 한 번만 보이고 24시간 두 서명. 같은 엔드포인트는 1분 [가정]에 한 번이고 넘으면 409 `rotation-too-soon`(두 번 눌러 방금 받은 비밀을 잃지 않게), 24시간 안에 다시 재발급하면 가장 오래된 비밀을 버린다(ADR-0155 결정 11, openapi). 같은 멱등 키로 다시 온 요청은 또 바꾸지 않는다(ADR-0616) |
 | 발송 이력 | `GET /v1/partner/webhooks/{endpointId}/deliveries` | 파트너 사용자. 커서 목록, 상태 필터. 응답 본문은 저장하지 않으므로 응답 코드와 오류 분류만 보인다 |
 | 다시 보내기 | `POST /v1/partner/webhook-deliveries/{deliveryId}/redeliveries` | 파트너 관리자. DEAD·SUCCEEDED 행을 PENDING으로 되돌려 같은 `webhook-id`로 다시 보낸다. 엔드포인트마다 분당 10건 [가정] |
 

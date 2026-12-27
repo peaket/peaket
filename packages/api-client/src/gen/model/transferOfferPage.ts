@@ -12,7 +12,7 @@
 import type { TransferOffer } from './transferOffer';
 
 export interface TransferOfferPage {
-  items?: TransferOffer[];
+  items: TransferOffer[];
   /** @nullable */
   nextCursor?: string | null;
 }

@@ -15,6 +15,12 @@ describe('작업 응답 다시 보기(강화)', () => {
     for (const bad of ['{"__proto__":{"x":1},"sections":[]}', '{"sections":[{"constructor":{"prototype":{}}}]}', '{"a":{"prototype":1}}', 'not json']) expect(parseLayoutJson(bad), bad).toBe('invalid');
   });
 
+  test('이스케이프로 숨긴 금지 키도 받지 않고, 값에 든 같은 글자는 받는다 [ASVS v5.0.0-1.5.2]', () => {
+    for (const bad of [String.raw`{"\u005f_proto__":{"x":1}}`, String.raw`{"a":[{"c\u006fnstructor":1}]}`, String.raw`{"prototyp\u0065":1}`]) expect(parseLayoutJson(bad), bad).toBe('invalid');
+    const named = { sections: [{ name: 'constructor __proto__', label: '1층 "A" \\ 구역', prototypes: 1 }] };
+    expect(parseLayoutJson(JSON.stringify(named))).toEqual(named);
+  });
+
   test('글자 칸에 제어 문자가 남았거나 길이를 넘으면 행 오류다(구역·좌석 ID 64, 이름·층 30, 열 8, 등급·게이트 30) [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-16.4.1]', () => {
     expect(recheckLayout(base())).toEqual([]);
     const r = recheckLayout(

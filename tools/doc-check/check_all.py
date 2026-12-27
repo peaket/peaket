@@ -979,6 +979,55 @@ def each_operation(spec):
                 yield method, path, op
 
 
+# ---------- 4의3의0. 빈 결과(docs/api/guidelines.md §12, ADR-0617) ----------
+# 여러 개 조회는 비어도 200과 빈 items, 하나 조회는 없으면 404이고 '아직 없음'은 not-found가 아닌 이름으로 가른다
+def _resolve(spec, node, depth=0):
+    while isinstance(node, dict) and node.get('$ref') and depth < 9:
+        cur = spec
+        for part in str(node['$ref']).split('/')[1:]:
+            cur = cur.get(part.replace('~1', '/').replace('~0', '~')) if isinstance(cur, dict) else None
+        node, depth = cur, depth + 1
+    return node if isinstance(node, dict) else {}
+
+
+def _list_schemas(spec, schema, depth=0):
+    """응답 스키마에서 배열 items 칸을 가진 객체와 그 items의 type"""
+    schema = _resolve(spec, schema)
+    if depth > 5 or not schema:
+        return
+    types = _resolve(spec, (schema.get('properties') or {}).get('items')).get('type')
+    if 'array' in (types if isinstance(types, list) else [types]):
+        yield schema, types
+    for key in ('allOf', 'oneOf', 'anyOf'):
+        for part in schema.get(key) or []:
+            yield from _list_schemas(spec, part, depth + 1)
+
+
+def check_empty_results(spec, rep):
+    if not isinstance(spec, dict) or not isinstance(spec.get('paths'), dict):
+        return
+    types = (spec.get('x-peaket-problem-types') or {}).get('types') or {}
+    n = 0
+    for method, path, op in each_operation(spec):
+        if method != 'get':
+            continue
+        where = 'docs/api/openapi.yaml GET %s' % path
+        responses = {str(c): r for c, r in (op.get('responses') or {}).items()}
+        ok = _resolve(spec, responses.get('200'))
+        schema = ((ok.get('content') or {}).get('application/json') or {}).get('schema')
+        for found, item_types in _list_schemas(spec, schema):
+            n += 1
+            if 'items' not in (found.get('required') or []) or item_types != 'array':
+                rep.err('api', where, '목록 응답의 items가 required인 배열이 아님(0건이면 200과 빈 배열, guidelines §12)')
+        missing = responses.get('404') or {}
+        text = str(missing.get('description') or '')
+        if '아직' in text and not STATIC_FILE_RE.search(path):
+            names = {w for w in re.findall(r'[a-z0-9]+(?:-[a-z0-9]+)+', text) if str((types.get(w) or {}).get('status')) == '404'}
+            if not names - {'not-found'}:
+                rep.err('api', where, "404 설명에 '아직' 없는 경우가 있는데 not-found와 가르는 이름이 없음(guidelines §12)")
+    rep.info.setdefault('api', {})['list_responses'] = n
+
+
 # ---------- 4의3의1. 작업 이름(operationId, docs/api/guidelines.md §10 '작업 이름', BUILD_ORDER BAS-040) ----------
 # orval이 이 이름으로 계약 Zod·타입과 api-client의 호출 함수를 만든다. 동사는 메서드로 정한다
 OPERATION_VERBS = {'get': ('get', 'list'), 'post': ('create', 'receive'), 'put': ('put',), 'patch': ('update',), 'delete': ('delete',)}
@@ -1758,6 +1807,7 @@ def main():
     check_api(texts, rep)
     check_api_contract(yaml_docs.get('docs/api/openapi.yaml'), rep)
     check_operation_ids(yaml_docs.get('docs/api/openapi.yaml'), rep)
+    check_empty_results(yaml_docs.get('docs/api/openapi.yaml'), rep)
     check_problem_types(yaml_docs.get('docs/api/openapi.yaml'), rep)
     check_schema_closure(yaml_docs.get('docs/api/openapi.yaml'), rep)
     check_roles(texts, yaml_docs.get('docs/api/openapi.yaml'), rep)

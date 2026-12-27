@@ -12,6 +12,7 @@ import { ListBotReviewSamples } from './application/list-samples.js';
 import { RecordBotReviewJudgement } from './application/record-judgement.js';
 import type { BotReviewSignals, BotReviewSource, BotReviewStore, TrustLabels } from './domain/ports.js';
 import { BotReviewController } from './inbound/bot-review.controller.js';
+import type { SaleScheduleSource } from '../readiness/index.js';
 
 export const BOT_REVIEW_STORE = Symbol.for('peaket.ops.bot-review-store');
 
@@ -21,6 +22,8 @@ export interface BotReviewModuleDeps {
   readonly database?: Database;
   /** 표본 후보 원장. 없으면 503 source-unavailable(진행은 배치가 없어 404) */
   readonly source?: BotReviewSource;
+  /** core-svc 판매 설정. 표본이 없을 때 회차가 있는지 본다(ADR-0617) */
+  readonly events?: SaleScheduleSource;
   /** trust-svc ApplyLabel. 없으면 HUMAN·BOT 판정이 503 label-unavailable이고 UNDECIDED는 기록된다 */
   readonly labels?: TrustLabels;
   /** 지표. 없으면 세지 않는다 */
@@ -49,7 +52,7 @@ export class BotReviewModule {
         {
           provide: GetBotReview,
           inject: [BOT_REVIEW_STORE, CLOCK],
-          useFactory: (store: BotReviewStore, clock: Clock) => new GetBotReview(store, source, () => clock.now()),
+          useFactory: (store: BotReviewStore, clock: Clock) => new GetBotReview(store, source, () => clock.now(), deps.events),
         },
         {
           provide: ListBotReviewSamples,

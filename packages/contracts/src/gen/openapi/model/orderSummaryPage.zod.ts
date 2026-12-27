@@ -35,7 +35,7 @@ export const OrderSummaryPage = zod.object({
   "dueAt": zod.iso.datetime({"offset":true}).optional()
 }).nullish().describe('입금 대기일 때 은행과 입금 기한만. 입금처 번호는 GET /v1/orders/{orderId}/payment-status로 읽는다'),
   "createdAt": zod.iso.datetime({"offset":true})
-}).describe('예매 주문 한 줄(SCR-055 목록). 공연명·등급 표시 값은 주문 때 복사한 값으로 답한다 [가정]')).optional(),
+}).describe('예매 주문 한 줄(SCR-055 목록). 공연명·등급 표시 값은 주문 때 복사한 값으로 답한다 [가정]')),
   "nextCursor": zod.string().nullish()
 })
 

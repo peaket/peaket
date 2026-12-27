@@ -6,6 +6,7 @@ import { register } from 'node:module';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PARTNER_API_SOURCE } from '../../../shared/lib/test-partner-api-source.mjs';
 
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
 
@@ -198,25 +199,33 @@ test('배선: LoginPage는 ?state=가 없을 때 LoginLive를, 있을 때 기존
 });
 
 test('배선: LoginLive는 실제 생성 클라이언트를 쓰고, 연타를 막고, 성공하면 /events로 이동하며 목업 값을 두지 않는다', () => {
-  const live = readFileSync(new URL('../ui/LoginLive.tsx', import.meta.url), 'utf8');
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const steps = ['../ui/LoginPasswordStep.tsx', '../ui/LoginCodeStep.tsx'].map(read);
+  const live = [read('../ui/LoginLive.tsx'), ...steps, ...['../ui/LoginLocked.tsx', '../ui/LoginStepFrame.tsx', '../api/login.ts'].map(read)].join('\n');
   assert.match(live, /^'use client';/);
   assert.match(live, /createPartnerLoginSession/);
   assert.match(live, /router\.replace\(loginDestination\(next\)\)/);
-  assert.match(live, /inFlight\.current\) return/);
-  assert.match(live, /disabled=\{busy\}/);
-  assert.match(live, /aria-busy=\{busy \|\| undefined\}/);
+  for (const step of steps) {
+    assert.match(step, /inFlight\.current\) return/);
+    assert.match(step, /disabled=\{busy\}/);
+    assert.match(step, /aria-busy=\{busy \|\| undefined\}/);
+  }
   assert.equal(/ops@stella\.example|0000000000000000/.test(live), false, '목업 이메일·비밀번호를 남기면 안 된다');
   // F-07-13 T2: d5 §6.1의 '복구 코드로 로그인'을 실제 2단계에 잇는다(코드는 서버 본문 code 하나)
   assert.match(live, /codeMode/);
   assert.match(live, /복구 코드로 로그인/);
   assert.match(live, /loginCodeValid\(/);
   assert.match(live, /s2-recovery/);
-  const api = readFileSync(new URL('../../../shared/api/partner-live.ts', import.meta.url), 'utf8');
+  const api = PARTNER_API_SOURCE;
   assert.match(api, /export async function createPartnerLoginSession/);
   assert.match(api, /OPERATIONS\.createPartnerAuthSession/);
   assert.match(api, /body, signal/);
   // 토큰·비밀번호·코드를 주소에 싣지 않는다(본문만)
-  assert.doesNotMatch(api.slice(api.indexOf('export async function createPartnerLoginSession'), api.indexOf('/* ---------- SCR-020 내 계정 보안')), /query:|params:/);
+  for (const name of ['login', 'invitation']) {
+    const src = readFileSync(new URL(`../../../shared/api/partner/${name}.ts`, import.meta.url), 'utf8');
+    assert.match(src, /timeoutMs/);
+    assert.doesNotMatch(src, /query:|params:/, name);
+  }
 });
 
 test('계약 대조: 화면이 읽는 오류 이름이 openapi에 있다(없는 이름을 지어내지 않는다)', () => {

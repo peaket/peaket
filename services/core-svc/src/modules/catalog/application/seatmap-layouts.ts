@@ -40,6 +40,7 @@ import { FanFilePublisher, PublishFailed } from './fan-file-publisher.js';
 import type { Caller } from './import-seatmap.js';
 import {
   notFound,
+  seatmapNotCreated,
   partnerAdminRequired,
   preconditionFailed,
   preconditionRequired,
@@ -79,7 +80,7 @@ export class SeatmapLayouts {
   ) {}
 
   /**
-   * 불러오기(ADR-0260 결정 10): 지금 판(대기 판 우선). 배치본이 없으면 공개된 틀의 판 0 초안, 그것도 아니면 404.
+   * 불러오기(ADR-0260 결정 10): 지금 판(대기 판 우선). 배치본이 없으면 공개된 틀의 판 0 초안, 없는 틀이면 404 not-found, 틀을 고르지 않았으면 404 seatmap-not-created.
    * geometryLocked는 저장 경로와 같은 판정 함수(오픈 시각 ≤ 지금)다(ADR-0264 결정 13). 화면 표시용이고 서버의 409가 최종이다
    */
   async load(q: { productionId: string; who: Caller; fromTemplate?: string }): Promise<SeatMapLayoutView> {
@@ -96,8 +97,9 @@ export class SeatmapLayouts {
     if (q.fromTemplate !== undefined) {
       const draft = await this.store.templateDraft(q.fromTemplate, q.who.tenantId);
       if (draft) return layoutView(draft, 0, { geometryLocked: await locked() });
+      throw notFound();
     }
-    throw notFound();
+    throw seatmapNotCreated();
   }
 
   async save(q: SaveQuery): Promise<SeatMapLayoutView> {

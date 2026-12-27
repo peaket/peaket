@@ -12,5 +12,5 @@
 import type { ListOpsPgCircuits200ItemsItem } from './listOpsPgCircuits200ItemsItem';
 
 export type ListOpsPgCircuits200 = {
-  items?: ListOpsPgCircuits200ItemsItem[];
+  items: ListOpsPgCircuits200ItemsItem[];
 };

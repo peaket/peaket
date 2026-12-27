@@ -8,6 +8,7 @@ import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSumm
 import { PARTNER_TODO_EVENT_IDS_MAX, PARTNER_TODO_EVENT_WINDOW_MS } from '../domain/partner-todo-sources.js';
 import { type CatalogEvent, type EventSaleState, isPublic, type Production } from '../domain/production.js';
 import { type ProductionPatch } from '../domain/production-edit.js';
+import { MemoryIdempotency } from './memory-idempotency.js';
 import type { DisplayImageHolds } from '../domain/display-image-hold.js';
 import type { PartnerProductionMedia, ProductionImageTx } from '../domain/media-ports.js';
 import type { ProductionImageRow } from '../domain/production-image.js';
@@ -775,8 +776,13 @@ export class MemoryDisplayImageHolds implements DisplayImageHolds {
 /** 메모리 공연 이미지 저장소: 메모리 카탈로그의 공연·이미지 지도를 함께 쓴다. 공연마다 한 줄로 세워 잠금을 흉내 낸다 */
 export class MemoryProductionMedia implements PartnerProductionMedia {
   readonly #locks = new Map<string, Promise<unknown>>();
+  readonly #idempotency = new MemoryIdempotency();
 
   constructor(private readonly repo: MemoryCatalogRepository) {}
+
+  async findOnce(once: RequestOnce): Promise<string | undefined> {
+    return this.#idempotency.find(once);
+  }
 
   async owns(productionId: string, tenantId: string): Promise<boolean> {
     return this.repo.productions.get(productionId)?.promoterId === tenantId;
@@ -793,6 +799,7 @@ export class MemoryProductionMedia implements PartnerProductionMedia {
       const writes: (() => void)[] = [];
       const mine = () => [...this.repo.images.values()].filter((i) => i.productionId === productionId);
       const tx: ProductionImageTx = {
+        once: (once, steps) => this.#idempotency.run(once, steps, (write) => void writes.push(write)),
         images: async () => mine().map((i) => ({ ...i })),
         insert: async (r) => void writes.push(() => this.repo.images.set(r.id, { ...r })),
         remove: async (id) =>

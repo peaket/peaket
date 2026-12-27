@@ -33,7 +33,7 @@ export const CsCasePage = zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
 }).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
-}).describe('CS 처리함 건(POL-038)')).optional(),
+}).describe('CS 처리함 건(POL-038)')),
   "nextCursor": zod.string().nullish()
 })
 

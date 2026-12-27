@@ -2,7 +2,8 @@
 // 실제 값 → 화면 줄, 목업/미리보기 갈래, 오류 갈래를 순수 함수로 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changedFields, draftOf, editModeOf, headerOf, ifMatchOf, pendingFieldsText, problemOf, reviewOf, roundRowsOf, saveProblemOf, validateEditDraft } from './edit-live.ts';
+import { changedFields, draftOf, ifMatchOf, saveProblemOf, validateEditDraft } from './edit-draft.ts';
+import { editModeOf, headerOf, pendingFieldsText, problemOf, reviewOf, roundRowsOf } from './edit-live.ts';
 
 const event = (over = {}) => ({
   eventId: '0190f3a1-7c2e-7a00-8000-0000000000e1',
@@ -185,11 +186,14 @@ test('SCR-021 수정 ⑩ 저장 실패를 다시 불러오기·공연장·칸 �
   assert.equal(saveProblemOf({ status: 403 }).kind, 'forbidden');
   assert.equal(saveProblemOf({ status: 404 }).kind, 'notfound');
   const server = saveProblemOf({ status: 503, traceId: 'trace-9' });
-  assert.equal(server.kind, 'server');
+  assert.equal(server.kind, 'lost');
   assert.equal(server.traceId, 'trace-9');
   // 5xx는 저장됐는지 알 수 없어 다시 읽어 보게 한다(재시도와 함께)
   assert.equal(server.reload, true);
-  assert.match(server.text, /잠시 뒤 다시 시도해 주세요/);
+  assert.match(server.text, /이미 저장됐을 수 있습니다.*잠시 뒤 다시 저장해 주세요/);
+  assert.equal(saveProblemOf(new TypeError('fetch failed')).kind, 'lost');
+  // 답을 잃은 뒤의 412는 남의 고침이라고 단정하지 않는다
+  assert.match(saveProblemOf({ status: 412 }, [], true).text, /앞서 보낸 저장이 들어갔거나 다른 사람이/);
   assert.equal(saveProblemOf({ status: 0 }).kind, 'unknown');
 });
 

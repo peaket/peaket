@@ -18,7 +18,7 @@ export const OpsFanQueueEntryPage = zod.object({
   "status": zod.string().optional(),
   "enteredAt": zod.iso.datetime({"offset":true}).optional(),
   "endedAt": zod.iso.datetime({"offset":true}).nullish()
-}).describe('팬 조회의 대기 참여 한 줄. 순번·위험 점수는 없다')).optional(),
+}).describe('팬 조회의 대기 참여 한 줄. 순번·위험 점수는 없다')),
   "nextCursor": zod.string().nullish()
 })
 

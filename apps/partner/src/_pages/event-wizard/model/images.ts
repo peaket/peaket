@@ -29,6 +29,9 @@ export const IMAGE_TEXT = {
   altMissing: '대체 텍스트를 적어 주세요',
   altLong: '대체 텍스트는 300자까지 적을 수 있습니다',
   unavailable: '이미지를 잠시 확인할 수 없습니다. 잠시 뒤 다시 올려 주세요',
+  lost: '답을 받지 못했습니다. 이미 올라갔을 수 있습니다. 그대로 다시 올려도 두 장이 되지 않습니다',
+  changed: '바꾸기 전 이미지가 이미 올라가 있습니다. 올라간 이미지를 확인하고, 바꾸려면 새로 골라 올려 주세요',
+  removed: '앞서 올라간 뒤 지워진 이미지입니다. 다시 올리려면 새로 골라 주세요',
   failed: '이미지를 올리지 못했습니다. 다시 올려 주세요',
   off: '이미지 올리기는 아직 열지 않은 기능입니다',
 } as const;
@@ -131,6 +134,10 @@ export function uploadProblemText(p: { status: number; type: string; extensions:
       if (reason === 'ALT_INVALID') return IMAGE_TEXT.altMissing;
       return IMAGE_TEXT.unreadable;
     }
+    case 'idempotency-key-reused':
+      return IMAGE_TEXT.changed;
+    case 'idempotent-result-superseded':
+      return IMAGE_TEXT.removed;
     case 'feature-off':
       return IMAGE_TEXT.off;
     case 'image-processing-unavailable':
@@ -175,6 +182,7 @@ export async function runUploads<S>(o: {
   send: import('./image-upload.ts').SendImage<S>;
   only?: readonly string[];
   done?: readonly string[];
+  lost?: readonly string[];
   detailBase?: number;
   onEach?: (r: import('./image-upload.ts').UploadOutcome) => void;
 }): Promise<import('./image-upload.ts').UploadOutcome[]> {

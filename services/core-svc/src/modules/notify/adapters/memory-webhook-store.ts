@@ -1,12 +1,14 @@
 // notify 메모리 저장소(단위 시험·개발).
 import type { PartnerInboxEntry } from '../domain/partner-inbox.js';
-import type { WebhookStore } from '../domain/ports.js';
-import type { DeliveryStatus, WebhookDeliveryRecord, WebhookEndpointRecord } from '../domain/webhook.js';
+import { MemoryIdempotency } from '../../catalog/index.js';
+import type { WebhookRequestOnce, WebhookStore } from '../domain/ports.js';
+import { type DeliveryStatus, rotationRef, type WebhookDeliveryRecord, type WebhookEndpointRecord } from '../domain/webhook.js';
 import { MemoryPartnerInboxStore } from './memory-partner-inbox-store.js';
 
 export class MemoryWebhookStore implements WebhookStore {
   readonly endpoints = new Map<string, WebhookEndpointRecord>();
   readonly deliveries = new Map<string, WebhookDeliveryRecord>();
+  readonly #idempotency = new MemoryIdempotency();
   /** 알림을 넣는 알림함. 모듈 조립이 모든 원천이 함께 쓰는 것으로 바꾼다 */
   inbox = new MemoryPartnerInboxStore();
 
@@ -17,8 +19,24 @@ export class MemoryWebhookStore implements WebhookStore {
     const e = this.endpoints.get(endpointId);
     return e?.promoterId === promoterId ? e : undefined;
   }
-  async insertEndpoint(record: WebhookEndpointRecord) {
-    this.endpoints.set(record.endpointId, { ...record, eventTypes: [...record.eventTypes] });
+  async findOnce(_promoterId: string, once: WebhookRequestOnce) {
+    return this.#idempotency.find(once);
+  }
+  async insertEndpoint(record: WebhookEndpointRecord, once: WebhookRequestOnce) {
+    return this.#idempotency.run(once, {
+      execute: async () => {
+        this.endpoints.set(record.endpointId, { ...record, eventTypes: [...record.eventTypes] });
+        return { resultRef: record.endpointId, value: record.endpointId };
+      },
+      replay: async (endpointId) => endpointId,
+    });
+  }
+  async rotateSecret(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number, once: WebhookRequestOnce) {
+    const before = this.#idempotency.find(once);
+    if (before !== undefined) return before;
+    const saved = await this.saveEndpoint(promoterId, record, expectedVersion);
+    if (saved === 'conflict') return saved;
+    return this.#idempotency.run(once, { execute: async () => ({ resultRef: rotationRef(saved), value: rotationRef(saved) }), replay: async (ref) => ref });
   }
   async saveEndpoint(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number) {
     const current = await this.findEndpoint(promoterId, record.endpointId);
