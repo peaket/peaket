@@ -3,7 +3,8 @@
   "files": {
     "apps/console-host/src/app/RouteError.tsx": 1,
     "apps/console-host/src/pages/commands/ui/ConnectedPage.tsx": 1,
-    "apps/console-host/src/pages/login/ui/InvitePage.tsx": 2,
+    "apps/console-host/src/pages/login/model/use-invite-flow.ts": 1,
+    "apps/console-host/src/pages/login/model/use-invite-steps.ts": 1,
     "apps/partner/src/_pages/sale-policy/model/use-policy-rules.ts": 1,
     "apps/partner/src/widgets/partner-shell/use-idle-guard.ts": 1,
     "apps/web/src/_pages/booking-result/ui/ResultLive.tsx": 1,
