@@ -4,7 +4,7 @@
 import { docFromLayout, saveBlockers, saveBody, sectionsInOrder } from '../model/doc';
 import type { ExportFormat, ExportedFile } from '../model/export';
 import { fillResultText, type FillResult } from '../model/fill';
-import { importFailureText, importView, precheck, type ImportFormat, type ImportView } from '../model/import-check';
+import { importFailureText, importFileProblem, importView, type ImportFormat, type ImportView } from '../model/import-check';
 import { withImportedTiers } from '../model/price-tiers';
 import { removeSeats } from '../model/refine';
 import { failedAnswer, savedAnswer, type SaveAnswer } from '../model/save-answer';
@@ -179,13 +179,13 @@ export async function reload(store: EditorStore, productionId: string): Promise<
   return true;
 }
 
-export type ImportOutcome = { kind: 'view'; view: ImportView } | { kind: 'message'; text: string };
+/** refused는 그 파일로는 다시 해도 안 되는 것(다른 파일을 골라야 한다), message는 그 밖의 실패 */
+export type ImportOutcome = { kind: 'view'; view: ImportView } | { kind: 'refused'; text: string } | { kind: 'message'; text: string };
 
-/** 가져오기 보내기(앞 검사를 지난 파일만) */
+/** 가져오기 보내기. 고른 뒤 파일이 바뀔 수 있어 보내기 직전에 앞 검사를 한 번 더 한다 */
 export async function sendImport(productionId: string | null, format: ImportFormat, file: File): Promise<ImportOutcome> {
-  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  const pre = precheck(file.size, head);
-  if (pre) return { kind: 'message', text: pre };
+  const problem = await importFileProblem(format, file);
+  if (problem) return { kind: 'refused', text: problem };
   try {
     return { kind: 'view', view: importView(await importSeatmap(productionId, format, file)) };
   } catch (e) {

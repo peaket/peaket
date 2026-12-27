@@ -270,6 +270,23 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
     expect(json(named)).toMatchObject({ status: 422, detail: 'FORMAT_MISMATCH' });
   });
 
+  test('S-T32 ⑥ 화면을 거치지 않고 PNG·PDF나 다른 형식의 내용을 보내면 이름과 파일 칸 형식을 맞춰도 422 FORMAT_MISMATCH다 [ASVS v5.0.0-5.2.2]', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const pdf = enc('%PDF-1.7\n1 0 obj\n');
+    const json1 = enc('{"canvas":{"width":10,"height":10},"sections":[]}');
+    const cases = [
+      ['SVG', 'image/svg+xml', [png, pdf, json1]],
+      ['JSON', 'application/json', [png, pdf]],
+      ['CSV', 'text/csv', [png, pdf, json1]],
+    ] as const;
+    for (const [format, type, files] of cases) {
+      for (const file of files) {
+        const r = await importFile(main, { format, file, name: `seatmap.${format.toLowerCase()}`, type });
+        expect([format, r.statusCode, json(r).detail]).toEqual([format, 422, 'FORMAT_MISMATCH']);
+      }
+    }
+  });
+
   test('S-T32 ⑦ 해석이 시간 상한을 넘기는 도형은 작업이 스레드를 끝내고 422 CPU_LIMIT이다(같은 파일은 기본 상한에서 해석된다) [ASVS v5.0.0-15.2.2] [ASVS v5.0.0-15.1.3]', async () => {
     const file = enc(heavySvg());
     const cut = await importFile(slow, { format: 'SVG', file });

@@ -266,3 +266,28 @@ describe('JSON 읽기', () => {
     expect(parse(doc([sec([], pts(1001))]), 'JSON')).toMatchObject({ status: 'REJECTED', errors: [{ code: 'TOO_MANY_POINTS' }] });
   }, 30_000);
 });
+
+describe('화면을 거치지 않고 보낸, 형식과 다른 내용', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
+  const right = {
+    SVG: svg('<polygon data-section="A" points="0,0 1,0 1,1"/>'),
+    JSON: '{"canvas":{"width":10,"height":10},"sections":[{"sectionId":"1","name":"A","shape":{"kind":"POLYGON","points":[[0,0],[9,0],[9,9]]}}]}',
+    CSV: `${HEADER}\nA,1,1,1,1,,,,"0 0;9 0;9 9"\n`,
+  };
+  const FORMATS = ['SVG', 'JSON', 'CSV'] as const;
+
+  test.each(FORMATS)('S-T32 ⑥ %s: 맞는 내용은 BOM이 있어도 읽고, 나머지는 모두 형식 불일치다 [ASVS v5.0.0-5.2.2]', (format) => {
+    for (const text of [right[format], `\ufeff${right[format]}`]) expect(parse(text, format)).toMatchObject({ status: 'PARSED', errors: [] });
+    const others = FORMATS.filter((f) => f !== format).map((f) => right[f]);
+    for (const wrong of [...others, '%PDF-1.7\n1 0 obj\n', '<html><svg></svg></html>', '글', ' \n', '']) {
+      expect(parse(wrong, format), wrong.slice(0, 30)).toMatchObject({ status: 'REJECTED', errors: [{ code: 'FORMAT_MISMATCH' }] });
+    }
+    expect(parseSeatmapFile(PNG, format)).toEqual({ status: 'REJECTED', errors: [{ line: 0, field: 'file', code: 'FORMAT_MISMATCH' }], ignored: [] });
+  });
+
+  test('S-T32 ⑥ 형식은 맞지만 구역이 하나도 없는 파일(그림 SVG, 머리만 있는 CSV)은 오류로 알린다', () => {
+    for (const [text, format] of [['<svg viewBox="0 0 24 24"><circle r="3"/></svg>', 'SVG'], [`${HEADER}\n`, 'CSV'], ['{"canvas":{"width":10,"height":10},"sections":[]}', 'JSON']] as const) {
+      expect(parse(text, format), text).toMatchObject({ status: 'PARSED', errors: [{ code: 'NO_SECTIONS' }] });
+    }
+  });
+});
