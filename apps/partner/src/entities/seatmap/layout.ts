@@ -47,7 +47,7 @@ function seatOf(v: unknown): Seat {
   };
 }
 
-const FILL_KEYS = ['method', 'targetCount', 'rows', 'seatsPerRow', 'rowShape', 'seatSpacingCm', 'rowSpacingCm', 'aisles', 'aisleWidthCm', 'rowLabel', 'firstNumber', 'numberFrom'] as const;
+const FILL_KEYS = ['method', 'targetCount', 'rows', 'seatsPerRow', 'rowShape', 'seatSpacingCm', 'rowSpacingCm', 'aisles', 'aisleWidthCm', 'rowLabel', 'firstNumber', 'numberFrom', 'facingDeg'] as const;
 
 /** 채우기 규칙은 계약의 칸만 남긴다(본문 SeatFillRuleInput은 정의 밖 칸을 400으로 거절한다) */
 export function cleanFillRule(v: unknown): FillRule | undefined {

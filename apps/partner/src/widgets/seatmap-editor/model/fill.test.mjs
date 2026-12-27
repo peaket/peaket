@@ -1,6 +1,7 @@
 // ② 좌석 채우기 시험(ADR-0264 결정 6·21, d5 §6.5 '채우기 결과 부족'·'지우고 채우기 확인'). 수·첫 행 좌표·번호 차례를 정확한 값으로 본다.
 // 목표·간격은 기본값(600·50cm)과 다르게도 넣는다(상수를 잘못 쓴 결함이 숨지 않게).
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fillResultText, fillRuleErrors, fillSection, rowName } from './fill.ts';
 import { distanceToEdges, pointInPolygon, rectPoints } from './shapes.ts';
@@ -89,4 +90,25 @@ test('FE-T46 ④ 곡선 행은 무대 무게중심을 중심으로 한 호 위�
   assert.deepEqual(fillRuleErrors({ method: 'COUNT', targetCount: 50_000, seatSpacingCm: 90, rowSpacingCm: 90, firstNumber: 1 }), {});
   assert.deepEqual(Object.keys(fillRuleErrors({ method: 'COUNT', targetCount: 50_001, seatSpacingCm: 90, rowSpacingCm: 89, firstNumber: 0 })).sort(), ['firstNumber', 'rowSpacingCm', 'targetCount']);
   assert.deepEqual(fillSection(band, { method: 'COUNT', targetCount: 0 }, STAGE, CANVAS), { seats: [], target: 0, capacity: 0 });
+});
+
+test('ADR-0609 VT-04 방향을 정하면 무대 자리와 상관없이 그쪽을 본다. 정하지 않으면 무대 쪽이고, 범위 밖 값은 받지 않는다', () => {
+  const side = [[3000, 1000], [3600, 1000], [3600, 2200], [3000, 2200]];
+  const at = (rule) => fillSection(side, { method: 'COUNT', targetCount: 60, aisles: 0, ...rule }, STAGE, CANVAS).seats;
+  // 왼쪽(180도)을 보면 첫 줄은 왼쪽 변을 따라 세로로 놓이고, 무대를 보고 왼쪽인 아래에서부터 센다
+  const first = at({ facingDeg: 180 }).filter((s) => s.row === '1');
+  assert.equal(new Set(first.map((s) => s.x)).size, 1);
+  assert.ok(first[0].x < 3100 && first[0].y > first.at(-1).y);
+  assert.notDeepEqual(at({}), at({ facingDeg: 180 }));
+  // 곡선 행은 늘 무대가 중심이다
+  assert.deepEqual(at({ rowShape: 'CURVED', facingDeg: 180 }), at({ rowShape: 'CURVED' }));
+  for (const facingDeg of [-1, 360, 1.5]) assert.match(fillRuleErrors({ method: 'COUNT', targetCount: 1, facingDeg }).facingDeg, /0~359/);
+});
+
+test('ADR-0609 VT-05 공연장 템플릿의 모든 구역은 기본 좌석 수를 빠짐없이 담는다', () => {
+  const dir = new URL('../../../../../../services/core-svc/seed/seatmap-templates/', import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.startsWith('venue-'))) {
+    const t = JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
+    for (const s of t.sections) assert.equal(fillSection(s.shape.points, { ...s.fillRule, targetCount: s.defaultCapacity }, t.stage, t.canvas).seats.length, s.defaultCapacity, `${t.code} ${s.name}`);
+  }
 });

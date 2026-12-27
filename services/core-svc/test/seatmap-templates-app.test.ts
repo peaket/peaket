@@ -14,6 +14,8 @@ const template: TemplateDefinition = {
   variants: [{ key: 'thrustCm', label: '돌출', kind: 'NUMBER', min: 0, max: 100, defaultValue: 0 }],
   schematicUrl: '/seatmap-templates/arena-end.svg',
   version: 1,
+  venueName: null,
+  capacityNote: null,
   canvas: { width: 8000, height: 6000 },
   stage: [{ kind: 'RECT', points: [[3000, 200], [5000, 200], [5000, 800], [3000, 800]] }],
   sections: [

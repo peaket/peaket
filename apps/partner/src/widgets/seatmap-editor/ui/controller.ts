@@ -9,8 +9,8 @@ import { withImportedTiers } from '../model/price-tiers';
 import { removeSeats } from '../model/refine';
 import { failedAnswer, savedAnswer, type SaveAnswer } from '../model/save-answer';
 import { type ApiDeps, BodyTooLarge, failureOf, importSeatmap, loadSeatmap, saveSeatmap } from '../model/seatmap-api';
-import { createEditorStore, type EditorStore, fillCmd, replaceCmd, seatsCmd } from '../model/store';
-import { type EditorDoc, type FillRule, type Seat, sectionOf } from '@/entities/seatmap';
+import { createEditorStore, type EditorStore, fillCmd, fillManyCmd, replaceCmd, seatsCmd } from '../model/store';
+import { type EditorDoc, type FillRule, type Seat, sectionOf, type Shape } from '@/entities/seatmap';
 import { createWorkerClient, JobEnded, type WorkerClient, type WorkerLike } from '../model/worker-client';
 import { buffersOf, type CheckReply, type FillReply, packSection, type PackedSection, type RefineType, unpackSection } from '../model/worker-protocol';
 
@@ -52,16 +52,21 @@ export interface FillPreview {
   rev: number;
 }
 
+/** 구역 하나의 좌석을 계산한다(Worker) */
+async function seatsFor(doc: EditorDoc, shape: Shape, rule: FillRule): Promise<FillResult> {
+  const r = await editorWorker().request<FillReply>('fill', { shape: shape.points, rule, stage: doc.stage, canvas: doc.canvas });
+  const seats = Array.from({ length: r.xs.length }, (_, i) => ({ row: r.rows[i]!, number: r.numbers[i]!, x: r.xs[i]!, y: r.ys[i]! }));
+  return { seats, target: r.target, capacity: r.capacity };
+}
+
 /** 채우기 미리보기(Worker). 답을 받는 사이에 문서가 바뀌었으면(되돌리기·가져오기 포함) 버린다 */
 export async function previewFill(store: EditorStore, sectionId: string, rule: FillRule): Promise<FillPreview | null> {
   const s = store.getState();
   const sec = sectionOf(s.doc, sectionId);
   if (!sec) return null;
   const rev = s.rev;
-  const r = await editorWorker().request<FillReply>('fill', { shape: sec.shape.points, rule, stage: s.doc.stage, canvas: s.doc.canvas });
+  const result = await seatsFor(s.doc, sec.shape, rule);
   if (store.getState().rev !== rev) return null;
-  const seats = Array.from({ length: r.xs.length }, (_, i) => ({ row: r.rows[i]!, number: r.numbers[i]!, x: r.xs[i]!, y: r.ys[i]! }));
-  const result: FillResult = { seats, target: r.target, capacity: r.capacity };
   return { result, text: fillResultText(result), rev };
 }
 
@@ -71,6 +76,26 @@ export function applyFill(store: EditorStore, sectionId: string, rule: FillRule,
   if (s.rev !== preview.rev) return false;
   const seats: Seat[] = preview.result.seats.map((x) => ({ seatId: s.newSeatId(), ...x }));
   return s.exec(fillCmd(s.doc, sectionId, seats, rule));
+}
+
+/** 좌석이 없고 채우기 규칙이 있는 구역. 템플릿으로 시작하면 모든 구역이 그렇다 */
+export const emptySections = (doc: EditorDoc) => sectionsInOrder(doc).filter((s) => s.seats.length === 0 && s.fillRule !== undefined);
+
+/** 빈 구역을 저마다의 규칙으로 한 번에 채운다. 계산하는 사이에 문서가 바뀌었으면 놓지 않는다(null) */
+export async function fillEmpty(store: EditorStore): Promise<string | null> {
+  const { doc, rev } = store.getState();
+  const targets = emptySections(doc);
+  const results = new Map<string, FillResult>();
+  // 새 요청은 앞의 같은 요청을 취소하므로(worker-client) 하나씩 보낸다
+  for (const s of targets) results.set(s.sectionId, await seatsFor(doc, s.shape, s.fillRule!));
+  const now = store.getState();
+  if (now.rev !== rev) return null;
+  const seats = new Map([...results].map(([id, r]) => [id, r.seats.map((x): Seat => ({ seatId: now.newSeatId(), ...x }))]));
+  if (!now.exec(fillManyCmd(doc, seats))) return null;
+  const count = [...results.values()].reduce((n, r) => n + r.seats.length, 0);
+  const short = targets.filter((s) => results.get(s.sectionId)!.seats.length < results.get(s.sectionId)!.target);
+  const text = `구역 ${targets.length}개에 ${count.toLocaleString('ko-KR')}석을 채웠습니다`;
+  return short.length > 0 ? `${text}. ${short[0]!.name}${short.length > 1 ? ` 외 ${short.length - 1}곳` : ''}은 자리가 모자라 목표보다 적습니다` : text;
 }
 
 const REFINE_LABEL: Record<RefineType, string> = { align: '줄 맞추기', distribute: '간격 고르게', aisle: '통로 만들기', renumber: '번호 다시 매기기' };

@@ -1,7 +1,7 @@
 // 도형을 옮기거나 돌리면 그 구역의 좌석과 라벨도 함께 움직인다(ADR-0608 결정 1). 순수 함수만 둔다(Konva 없이 node로 시험한다).
 // 크기·반지름·각도 범위를 바꾸는 것은 모양 바꾸기라 좌석을 그대로 둔다. 끌기·화살표·숫자 칸이 모두 여기를 지난다.
 import { arcProblem, bbox, moveShape, normRect, rectParams, rectPoints, type RectParams, withArc, withRect } from './shapes.ts';
-import { command, type Command, type ShapeSel, updateStageCmd } from './store.ts';
+import { command, type Command, facingAfter, type ShapeSel, updateStageCmd } from './store.ts';
 import { sectionOf } from '../../../entities/seatmap/index.ts';
 import type { Arc, EditorDoc, Pt, Section, Shape } from '../../../entities/seatmap/index.ts';
 
@@ -115,7 +115,8 @@ function turn(doc: EditorDoc, id: string, from: RectParams, to: RectParams, canv
     const [x, y] = at(p);
     return [Math.round(x) + dx, Math.round(y) + dy];
   };
-  return { cmd: command(doc, '구역 돌리기', { sections: { [id]: carried(s, shape, place) } }) };
+  const turned = facingAfter(s.fillRule, (deg) => deg + to.rotation - from.rotation);
+  return { cmd: command(doc, '구역 돌리기', { sections: { [id]: { ...carried(s, shape, place), ...(turned ? { fillRule: turned } : {}) } } }) };
 }
 
 /** 고른 부채꼴·곡선 띠를 매개변수로 고친다. 중심만 바뀌면 옮기기라 좌석도 함께 가고, 반지름·각도가 바뀌면 좌석은 그대로다 */

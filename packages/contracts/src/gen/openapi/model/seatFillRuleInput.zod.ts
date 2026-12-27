@@ -21,6 +21,9 @@ export const seatFillRuleInputAislesMin = 0;
 
 export const seatFillRuleInputFirstNumberMin = 0;
 
+export const seatFillRuleInputFacingDegMin = 0;
+export const seatFillRuleInputFacingDegMax = 359;
+
 
 export const SeatFillRuleInput = zod.object({
   "method": zod.enum(['COUNT', 'GRID']).describe('COUNT 좌석 수로 채우기, GRID 행 수 × 행마다 좌석 수'),
@@ -34,7 +37,8 @@ export const SeatFillRuleInput = zod.object({
   "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
   "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
   "firstNumber": zod.int().min(seatFillRuleInputFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
-  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)'),
+  "facingDeg": zod.int().min(seatFillRuleInputFacingDegMin).max(seatFillRuleInputFacingDegMax).optional().describe('좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)')
 }).strict().describe('SeatFillRule의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatFillRule)와 같고 응답은 SeatFillRule(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')
 
 export type SeatFillRuleInput = zod.input<typeof SeatFillRuleInput>;

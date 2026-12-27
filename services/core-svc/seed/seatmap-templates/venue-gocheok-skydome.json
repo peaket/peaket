@@ -1,0 +1,6181 @@
+{
+  "templateId": "a0000000-0000-4000-8000-0000000000b2",
+  "code": "GOCHEOK-SKYDOME",
+  "name": "고척스카이돔",
+  "family": "DOME",
+  "venueName": "고척스카이돔",
+  "capacityNote": "공개된 총 좌석은 16,601석이고 행사마다 달라집니다",
+  "defaultCapacity": 16600,
+  "levelCount": 5,
+  "summary": "플로어·1층·2층·3층·4층 · 약 16,600석",
+  "variants": [],
+  "schematicUrl": "https://partner.peaket.example/seatmap-templates/venue-gocheok-skydome.svg",
+  "version": 1,
+  "canvas": {
+    "width": 16416,
+    "height": 12240
+  },
+  "stage": [
+    {
+      "kind": "POLYGON",
+      "name": "무대",
+      "points": [
+        [
+          5616,
+          432
+        ],
+        [
+          10800,
+          432
+        ],
+        [
+          10800,
+          1224
+        ],
+        [
+          8532,
+          1224
+        ],
+        [
+          8532,
+          3240
+        ],
+        [
+          8856,
+          3240
+        ],
+        [
+          8856,
+          3744
+        ],
+        [
+          7560,
+          3744
+        ],
+        [
+          7560,
+          3240
+        ],
+        [
+          7884,
+          3240
+        ],
+        [
+          7884,
+          1224
+        ],
+        [
+          5616,
+          1224
+        ]
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "sectionId": "s1",
+      "name": "F4구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            7236,
+            1584
+          ],
+          [
+            7798,
+            1584
+          ],
+          [
+            7798,
+            3096
+          ],
+          [
+            7236,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s2",
+      "name": "F5구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            8618,
+            1584
+          ],
+          [
+            9180,
+            1584
+          ],
+          [
+            9180,
+            3096
+          ],
+          [
+            8618,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s3",
+      "name": "F3구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            6617,
+            1584
+          ],
+          [
+            7178,
+            1584
+          ],
+          [
+            7178,
+            3096
+          ],
+          [
+            6617,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s4",
+      "name": "F6구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            9238,
+            1584
+          ],
+          [
+            9799,
+            1584
+          ],
+          [
+            9799,
+            3096
+          ],
+          [
+            9238,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s5",
+      "name": "F2구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            5998,
+            1584
+          ],
+          [
+            6559,
+            1584
+          ],
+          [
+            6559,
+            3096
+          ],
+          [
+            5998,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s6",
+      "name": "F7구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            9857,
+            1584
+          ],
+          [
+            10418,
+            1584
+          ],
+          [
+            10418,
+            3096
+          ],
+          [
+            9857,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s7",
+      "name": "F1구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            5378,
+            1584
+          ],
+          [
+            5940,
+            1584
+          ],
+          [
+            5940,
+            3096
+          ],
+          [
+            5378,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s8",
+      "name": "F8구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            10476,
+            1584
+          ],
+          [
+            11038,
+            1584
+          ],
+          [
+            11038,
+            3096
+          ],
+          [
+            10476,
+            3096
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 167
+    },
+    {
+      "sectionId": "s9",
+      "name": "F12구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            7603,
+            3888
+          ],
+          [
+            8165,
+            3888
+          ],
+          [
+            8165,
+            5256
+          ],
+          [
+            7603,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s10",
+      "name": "F13구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            8251,
+            3888
+          ],
+          [
+            8813,
+            3888
+          ],
+          [
+            8813,
+            5256
+          ],
+          [
+            8251,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s11",
+      "name": "F11구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            6912,
+            3888
+          ],
+          [
+            7474,
+            3888
+          ],
+          [
+            7474,
+            5256
+          ],
+          [
+            6912,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s12",
+      "name": "F14구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            8942,
+            3888
+          ],
+          [
+            9504,
+            3888
+          ],
+          [
+            9504,
+            5256
+          ],
+          [
+            8942,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s13",
+      "name": "F10구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            6293,
+            3888
+          ],
+          [
+            6854,
+            3888
+          ],
+          [
+            6854,
+            5256
+          ],
+          [
+            6293,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s14",
+      "name": "F15구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            9562,
+            3888
+          ],
+          [
+            10123,
+            3888
+          ],
+          [
+            10123,
+            5256
+          ],
+          [
+            9562,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s15",
+      "name": "F9구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            5674,
+            3888
+          ],
+          [
+            6235,
+            3888
+          ],
+          [
+            6235,
+            5256
+          ],
+          [
+            5674,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s16",
+      "name": "F16구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            10181,
+            3888
+          ],
+          [
+            10742,
+            3888
+          ],
+          [
+            10742,
+            5256
+          ],
+          [
+            10181,
+            5256
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 151
+    },
+    {
+      "sectionId": "s17",
+      "name": "F18구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            6912,
+            5364
+          ],
+          [
+            7474,
+            5364
+          ],
+          [
+            7474,
+            6300
+          ],
+          [
+            6912,
+            6300
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 104
+    },
+    {
+      "sectionId": "s18",
+      "name": "F19구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            8942,
+            5364
+          ],
+          [
+            9504,
+            5364
+          ],
+          [
+            9504,
+            6300
+          ],
+          [
+            8942,
+            6300
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 104
+    },
+    {
+      "sectionId": "s19",
+      "name": "F17구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            6293,
+            5364
+          ],
+          [
+            6854,
+            5364
+          ],
+          [
+            6854,
+            5976
+          ],
+          [
+            6293,
+            5976
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 68
+    },
+    {
+      "sectionId": "s20",
+      "name": "F20구역",
+      "level": "플로어",
+      "tierId": "R",
+      "shape": {
+        "kind": "RECT",
+        "points": [
+          [
+            9562,
+            5364
+          ],
+          [
+            10123,
+            5364
+          ],
+          [
+            10123,
+            5976
+          ],
+          [
+            9562,
+            5976
+          ]
+        ]
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 68
+    },
+    {
+      "sectionId": "s21",
+      "name": "D001구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            10413,
+            6307
+          ],
+          [
+            10261,
+            6445
+          ],
+          [
+            10101,
+            6572
+          ],
+          [
+            9933,
+            6689
+          ],
+          [
+            9737,
+            6387
+          ],
+          [
+            9886,
+            6283
+          ],
+          [
+            10028,
+            6170
+          ],
+          [
+            10162,
+            6048
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 45.9,
+          "endAngle": 57
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 231,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s22",
+      "name": "D002구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9854,
+            6739
+          ],
+          [
+            9676,
+            6839
+          ],
+          [
+            9491,
+            6928
+          ],
+          [
+            9302,
+            7005
+          ],
+          [
+            9178,
+            6667
+          ],
+          [
+            9346,
+            6599
+          ],
+          [
+            9509,
+            6520
+          ],
+          [
+            9667,
+            6431
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 58.7,
+          "endAngle": 69.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 244,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s23",
+      "name": "D003구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9208,
+            7038
+          ],
+          [
+            9012,
+            7096
+          ],
+          [
+            8812,
+            7142
+          ],
+          [
+            8611,
+            7174
+          ],
+          [
+            8565,
+            6817
+          ],
+          [
+            8744,
+            6788
+          ],
+          [
+            8921,
+            6748
+          ],
+          [
+            9094,
+            6696
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 71.6,
+          "endAngle": 82.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 257,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s24",
+      "name": "D004구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            8512,
+            7185
+          ],
+          [
+            8309,
+            7198
+          ],
+          [
+            8107,
+            7198
+          ],
+          [
+            7904,
+            7185
+          ],
+          [
+            7939,
+            6827
+          ],
+          [
+            8118,
+            6839
+          ],
+          [
+            8298,
+            6839
+          ],
+          [
+            8477,
+            6827
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 84.5,
+          "endAngle": 95.5
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s25",
+      "name": "D005구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            7805,
+            7174
+          ],
+          [
+            7604,
+            7142
+          ],
+          [
+            7404,
+            7096
+          ],
+          [
+            7208,
+            7038
+          ],
+          [
+            7322,
+            6696
+          ],
+          [
+            7495,
+            6748
+          ],
+          [
+            7672,
+            6788
+          ],
+          [
+            7851,
+            6817
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 97.3,
+          "endAngle": 108.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 283,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s26",
+      "name": "D006구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            7114,
+            7005
+          ],
+          [
+            6925,
+            6928
+          ],
+          [
+            6740,
+            6839
+          ],
+          [
+            6562,
+            6739
+          ],
+          [
+            6749,
+            6431
+          ],
+          [
+            6907,
+            6520
+          ],
+          [
+            7070,
+            6599
+          ],
+          [
+            7238,
+            6667
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 110.2,
+          "endAngle": 121.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 296,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s27",
+      "name": "D007구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            6483,
+            6689
+          ],
+          [
+            6315,
+            6572
+          ],
+          [
+            6155,
+            6445
+          ],
+          [
+            6003,
+            6307
+          ],
+          [
+            6254,
+            6048
+          ],
+          [
+            6388,
+            6170
+          ],
+          [
+            6530,
+            6283
+          ],
+          [
+            6679,
+            6387
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 2808,
+          "outerRadius": 3168,
+          "startAngle": 123,
+          "endAngle": 134.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 309,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 41
+    },
+    {
+      "sectionId": "s28",
+      "name": "101구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12176,
+            2323
+          ],
+          [
+            12302,
+            2654
+          ],
+          [
+            12401,
+            2994
+          ],
+          [
+            11493,
+            3219
+          ],
+          [
+            11415,
+            2953
+          ],
+          [
+            11316,
+            2693
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": -23.3,
+          "endAngle": -13.9
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 161,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s29",
+      "name": "102구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12427,
+            3104
+          ],
+          [
+            12489,
+            3453
+          ],
+          [
+            12522,
+            3806
+          ],
+          [
+            11587,
+            3855
+          ],
+          [
+            11561,
+            3579
+          ],
+          [
+            11513,
+            3305
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": -12.4,
+          "endAngle": -3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 172,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s30",
+      "name": "103구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12526,
+            3911
+          ],
+          [
+            12522,
+            4266
+          ],
+          [
+            12488,
+            4618
+          ],
+          [
+            11561,
+            4491
+          ],
+          [
+            11587,
+            4215
+          ],
+          [
+            11591,
+            3938
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": -1.6,
+          "endAngle": 7.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 183,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s31",
+      "name": "104구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12471,
+            4730
+          ],
+          [
+            12400,
+            5077
+          ],
+          [
+            12300,
+            5417
+          ],
+          [
+            11413,
+            5117
+          ],
+          [
+            11491,
+            4851
+          ],
+          [
+            11548,
+            4579
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 9.3,
+          "endAngle": 18.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 194,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s32",
+      "name": "105구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12262,
+            5524
+          ],
+          [
+            12126,
+            5851
+          ],
+          [
+            11964,
+            6166
+          ],
+          [
+            11150,
+            5703
+          ],
+          [
+            11277,
+            5457
+          ],
+          [
+            11384,
+            5200
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 20.2,
+          "endAngle": 29.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 205,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s33",
+      "name": "106구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            11911,
+            6257
+          ],
+          [
+            11716,
+            6553
+          ],
+          [
+            11498,
+            6832
+          ],
+          [
+            10785,
+            6225
+          ],
+          [
+            10956,
+            6007
+          ],
+          [
+            11109,
+            5775
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 31,
+          "endAngle": 40.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 216,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s34",
+      "name": "107구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            11423,
+            6917
+          ],
+          [
+            11176,
+            7171
+          ],
+          [
+            10909,
+            7403
+          ],
+          [
+            10324,
+            6673
+          ],
+          [
+            10533,
+            6491
+          ],
+          [
+            10727,
+            6292
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 41.9,
+          "endAngle": 51.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 227,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s35",
+      "name": "T01구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            10826,
+            7468
+          ],
+          [
+            10535,
+            7671
+          ],
+          [
+            10229,
+            7850
+          ],
+          [
+            9791,
+            7023
+          ],
+          [
+            10031,
+            6883
+          ],
+          [
+            10259,
+            6724
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 52.7,
+          "endAngle": 62.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 237,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s36",
+      "name": "T02구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            10129,
+            7901
+          ],
+          [
+            9805,
+            8046
+          ],
+          [
+            9471,
+            8163
+          ],
+          [
+            9197,
+            7268
+          ],
+          [
+            9459,
+            7176
+          ],
+          [
+            9713,
+            7063
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 63.6,
+          "endAngle": 73
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 248,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s37",
+      "name": "T03구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9370,
+            8193
+          ],
+          [
+            9025,
+            8274
+          ],
+          [
+            8675,
+            8327
+          ],
+          [
+            8573,
+            7396
+          ],
+          [
+            8848,
+            7355
+          ],
+          [
+            9118,
+            7291
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 74.4,
+          "endAngle": 83.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 259,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s38",
+      "name": "T04구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            8562,
+            8337
+          ],
+          [
+            8208,
+            8352
+          ],
+          [
+            7854,
+            8337
+          ],
+          [
+            7931,
+            7405
+          ],
+          [
+            8208,
+            7416
+          ],
+          [
+            8485,
+            7405
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 85.3,
+          "endAngle": 94.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s39",
+      "name": "T05구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            7741,
+            8327
+          ],
+          [
+            7391,
+            8274
+          ],
+          [
+            7046,
+            8193
+          ],
+          [
+            7298,
+            7291
+          ],
+          [
+            7568,
+            7355
+          ],
+          [
+            7843,
+            7396
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 96.2,
+          "endAngle": 105.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 281,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s40",
+      "name": "T06구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            6945,
+            8163
+          ],
+          [
+            6611,
+            8046
+          ],
+          [
+            6287,
+            7901
+          ],
+          [
+            6703,
+            7063
+          ],
+          [
+            6957,
+            7176
+          ],
+          [
+            7219,
+            7268
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 107,
+          "endAngle": 116.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 292,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s41",
+      "name": "T07구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            6187,
+            7850
+          ],
+          [
+            5881,
+            7671
+          ],
+          [
+            5590,
+            7468
+          ],
+          [
+            6157,
+            6724
+          ],
+          [
+            6385,
+            6883
+          ],
+          [
+            6625,
+            7023
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 117.9,
+          "endAngle": 127.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 303,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s42",
+      "name": "108구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            5507,
+            7403
+          ],
+          [
+            5240,
+            7171
+          ],
+          [
+            4993,
+            6917
+          ],
+          [
+            5689,
+            6292
+          ],
+          [
+            5883,
+            6491
+          ],
+          [
+            6092,
+            6673
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 128.7,
+          "endAngle": 138.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 313,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s43",
+      "name": "109구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4918,
+            6832
+          ],
+          [
+            4700,
+            6553
+          ],
+          [
+            4505,
+            6257
+          ],
+          [
+            5307,
+            5775
+          ],
+          [
+            5460,
+            6007
+          ],
+          [
+            5631,
+            6225
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 139.6,
+          "endAngle": 149
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 324,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s44",
+      "name": "110구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4452,
+            6166
+          ],
+          [
+            4290,
+            5851
+          ],
+          [
+            4154,
+            5524
+          ],
+          [
+            5032,
+            5200
+          ],
+          [
+            5139,
+            5457
+          ],
+          [
+            5266,
+            5703
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 150.4,
+          "endAngle": 159.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 335,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s45",
+      "name": "111구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4116,
+            5417
+          ],
+          [
+            4016,
+            5077
+          ],
+          [
+            3945,
+            4730
+          ],
+          [
+            4868,
+            4579
+          ],
+          [
+            4925,
+            4851
+          ],
+          [
+            5003,
+            5117
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 161.3,
+          "endAngle": 170.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 346,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s46",
+      "name": "112구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3928,
+            4618
+          ],
+          [
+            3894,
+            4266
+          ],
+          [
+            3890,
+            3911
+          ],
+          [
+            4825,
+            3938
+          ],
+          [
+            4829,
+            4215
+          ],
+          [
+            4855,
+            4491
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 172.2,
+          "endAngle": 181.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 357,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s47",
+      "name": "113구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3894,
+            3806
+          ],
+          [
+            3927,
+            3453
+          ],
+          [
+            3989,
+            3104
+          ],
+          [
+            4903,
+            3305
+          ],
+          [
+            4855,
+            3579
+          ],
+          [
+            4829,
+            3855
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 183,
+          "endAngle": 192.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 8,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 117
+    },
+    {
+      "sectionId": "s48",
+      "name": "114구역",
+      "level": "1층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4015,
+            2994
+          ],
+          [
+            4114,
+            2654
+          ],
+          [
+            4240,
+            2323
+          ],
+          [
+            5100,
+            2693
+          ],
+          [
+            5001,
+            2953
+          ],
+          [
+            4923,
+            3219
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 3384,
+          "outerRadius": 4320,
+          "startAngle": 193.9,
+          "endAngle": 203.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 19,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 116
+    },
+    {
+      "sectionId": "s49",
+      "name": "201구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13166,
+            2286
+          ],
+          [
+            13274,
+            2630
+          ],
+          [
+            13358,
+            2981
+          ],
+          [
+            13418,
+            3337
+          ],
+          [
+            12633,
+            3442
+          ],
+          [
+            12582,
+            3139
+          ],
+          [
+            12510,
+            2842
+          ],
+          [
+            12419,
+            2549
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": -19.4,
+          "endAngle": -7.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 166,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s50",
+      "name": "202구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13430,
+            3437
+          ],
+          [
+            13459,
+            3797
+          ],
+          [
+            13463,
+            4157
+          ],
+          [
+            13442,
+            4517
+          ],
+          [
+            12653,
+            4444
+          ],
+          [
+            12671,
+            4138
+          ],
+          [
+            12668,
+            3832
+          ],
+          [
+            12643,
+            3527
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": -6.5,
+          "endAngle": 5.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 179,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s51",
+      "name": "203구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13431,
+            4618
+          ],
+          [
+            13378,
+            4978
+          ],
+          [
+            13300,
+            5333
+          ],
+          [
+            13198,
+            5682
+          ],
+          [
+            12446,
+            5434
+          ],
+          [
+            12533,
+            5137
+          ],
+          [
+            12599,
+            4835
+          ],
+          [
+            12644,
+            4530
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 6.4,
+          "endAngle": 18.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 192,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 157
+    },
+    {
+      "sectionId": "s52",
+      "name": "204구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13166,
+            5778
+          ],
+          [
+            13034,
+            6114
+          ],
+          [
+            12880,
+            6440
+          ],
+          [
+            12704,
+            6755
+          ],
+          [
+            12026,
+            6344
+          ],
+          [
+            12176,
+            6077
+          ],
+          [
+            12307,
+            5800
+          ],
+          [
+            12419,
+            5515
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 19.4,
+          "endAngle": 31.2
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 205,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s53",
+      "name": "205구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12651,
+            6841
+          ],
+          [
+            12446,
+            7141
+          ],
+          [
+            12221,
+            7427
+          ],
+          [
+            11976,
+            7696
+          ],
+          [
+            11408,
+            7144
+          ],
+          [
+            11616,
+            6915
+          ],
+          [
+            11807,
+            6673
+          ],
+          [
+            11981,
+            6417
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 32.3,
+          "endAngle": 44.2
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 218,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 157
+    },
+    {
+      "sectionId": "s54",
+      "name": "T11구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            11905,
+            7768
+          ],
+          [
+            11640,
+            8013
+          ],
+          [
+            11359,
+            8239
+          ],
+          [
+            11063,
+            8445
+          ],
+          [
+            10633,
+            7780
+          ],
+          [
+            10884,
+            7605
+          ],
+          [
+            11123,
+            7413
+          ],
+          [
+            11348,
+            7205
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 45.3,
+          "endAngle": 57.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 231,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s55",
+      "name": "T12구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            10978,
+            8499
+          ],
+          [
+            10665,
+            8679
+          ],
+          [
+            10340,
+            8836
+          ],
+          [
+            10006,
+            8971
+          ],
+          [
+            9735,
+            8227
+          ],
+          [
+            10019,
+            8112
+          ],
+          [
+            10295,
+            7978
+          ],
+          [
+            10560,
+            7826
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 58.2,
+          "endAngle": 70
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 244,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s56",
+      "name": "T13구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9911,
+            9005
+          ],
+          [
+            9562,
+            9110
+          ],
+          [
+            9208,
+            9192
+          ],
+          [
+            8849,
+            9249
+          ],
+          [
+            8752,
+            8463
+          ],
+          [
+            9057,
+            8414
+          ],
+          [
+            9358,
+            8345
+          ],
+          [
+            9654,
+            8255
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 71.1,
+          "endAngle": 83
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 257,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 157
+    },
+    {
+      "sectionId": "s57",
+      "name": "T14구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            8748,
+            9260
+          ],
+          [
+            8388,
+            9285
+          ],
+          [
+            8028,
+            9285
+          ],
+          [
+            7668,
+            9260
+          ],
+          [
+            7749,
+            8472
+          ],
+          [
+            8055,
+            8493
+          ],
+          [
+            8361,
+            8493
+          ],
+          [
+            8667,
+            8472
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 84.1,
+          "endAngle": 95.9
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 270,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s58",
+      "name": "T15구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            7567,
+            9249
+          ],
+          [
+            7208,
+            9192
+          ],
+          [
+            6854,
+            9110
+          ],
+          [
+            6505,
+            9005
+          ],
+          [
+            6762,
+            8255
+          ],
+          [
+            7058,
+            8345
+          ],
+          [
+            7359,
+            8414
+          ],
+          [
+            7664,
+            8463
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 97,
+          "endAngle": 108.9
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 283,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 157
+    },
+    {
+      "sectionId": "s59",
+      "name": "T16구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            6410,
+            8971
+          ],
+          [
+            6076,
+            8836
+          ],
+          [
+            5751,
+            8679
+          ],
+          [
+            5438,
+            8499
+          ],
+          [
+            5856,
+            7826
+          ],
+          [
+            6121,
+            7978
+          ],
+          [
+            6397,
+            8112
+          ],
+          [
+            6681,
+            8227
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 110,
+          "endAngle": 121.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 296,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s60",
+      "name": "T17구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            5353,
+            8445
+          ],
+          [
+            5057,
+            8239
+          ],
+          [
+            4776,
+            8013
+          ],
+          [
+            4511,
+            7768
+          ],
+          [
+            5068,
+            7205
+          ],
+          [
+            5293,
+            7413
+          ],
+          [
+            5532,
+            7605
+          ],
+          [
+            5783,
+            7780
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 122.9,
+          "endAngle": 134.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 309,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s61",
+      "name": "206구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4440,
+            7696
+          ],
+          [
+            4195,
+            7427
+          ],
+          [
+            3970,
+            7141
+          ],
+          [
+            3765,
+            6841
+          ],
+          [
+            4435,
+            6417
+          ],
+          [
+            4609,
+            6673
+          ],
+          [
+            4800,
+            6915
+          ],
+          [
+            5008,
+            7144
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 135.8,
+          "endAngle": 147.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 322,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 157
+    },
+    {
+      "sectionId": "s62",
+      "name": "207구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3712,
+            6755
+          ],
+          [
+            3536,
+            6440
+          ],
+          [
+            3382,
+            6114
+          ],
+          [
+            3250,
+            5778
+          ],
+          [
+            3997,
+            5515
+          ],
+          [
+            4109,
+            5800
+          ],
+          [
+            4240,
+            6077
+          ],
+          [
+            4390,
+            6344
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 148.8,
+          "endAngle": 160.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 335,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s63",
+      "name": "208구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3218,
+            5682
+          ],
+          [
+            3116,
+            5333
+          ],
+          [
+            3038,
+            4978
+          ],
+          [
+            2985,
+            4618
+          ],
+          [
+            3772,
+            4530
+          ],
+          [
+            3817,
+            4835
+          ],
+          [
+            3883,
+            5137
+          ],
+          [
+            3970,
+            5434
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 161.7,
+          "endAngle": 173.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 348,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 157
+    },
+    {
+      "sectionId": "s64",
+      "name": "209구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            2974,
+            4517
+          ],
+          [
+            2953,
+            4157
+          ],
+          [
+            2957,
+            3797
+          ],
+          [
+            2986,
+            3437
+          ],
+          [
+            3773,
+            3527
+          ],
+          [
+            3748,
+            3832
+          ],
+          [
+            3745,
+            4138
+          ],
+          [
+            3763,
+            4444
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 174.7,
+          "endAngle": 186.5
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 1,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s65",
+      "name": "210구역",
+      "level": "2층",
+      "tierId": "S",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            2998,
+            3337
+          ],
+          [
+            3058,
+            2981
+          ],
+          [
+            3142,
+            2630
+          ],
+          [
+            3250,
+            2286
+          ],
+          [
+            3997,
+            2549
+          ],
+          [
+            3906,
+            2842
+          ],
+          [
+            3834,
+            3139
+          ],
+          [
+            3783,
+            3442
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 4464,
+          "outerRadius": 5256,
+          "startAngle": 187.6,
+          "endAngle": 199.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 14,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 156
+    },
+    {
+      "sectionId": "s66",
+      "name": "301구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            14184,
+            4084
+          ],
+          [
+            14169,
+            4459
+          ],
+          [
+            14130,
+            4833
+          ],
+          [
+            13631,
+            4765
+          ],
+          [
+            13666,
+            4423
+          ],
+          [
+            13680,
+            4080
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 0.5,
+          "endAngle": 7.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 184,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 71
+    },
+    {
+      "sectionId": "s67",
+      "name": "302구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            14117,
+            4926
+          ],
+          [
+            14048,
+            5300
+          ],
+          [
+            13955,
+            5669
+          ],
+          [
+            13471,
+            5531
+          ],
+          [
+            13555,
+            5193
+          ],
+          [
+            13618,
+            4850
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 8.6,
+          "endAngle": 15.9
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 192,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s68",
+      "name": "303구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13929,
+            5759
+          ],
+          [
+            13807,
+            6120
+          ],
+          [
+            13663,
+            6472
+          ],
+          [
+            13203,
+            6266
+          ],
+          [
+            13335,
+            5944
+          ],
+          [
+            13446,
+            5614
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 16.8,
+          "endAngle": 24.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 200,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s69",
+      "name": "304구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13624,
+            6558
+          ],
+          [
+            13452,
+            6897
+          ],
+          [
+            13259,
+            7225
+          ],
+          [
+            12833,
+            6956
+          ],
+          [
+            13010,
+            6656
+          ],
+          [
+            13167,
+            6345
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 25,
+          "endAngle": 32.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 209,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s70",
+      "name": "305구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13209,
+            7304
+          ],
+          [
+            12990,
+            7616
+          ],
+          [
+            12752,
+            7913
+          ],
+          [
+            12369,
+            7586
+          ],
+          [
+            12587,
+            7314
+          ],
+          [
+            12787,
+            7028
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 33.2,
+          "endAngle": 40.5
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 217,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s71",
+      "name": "306구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12691,
+            7984
+          ],
+          [
+            12434,
+            8258
+          ],
+          [
+            12160,
+            8515
+          ],
+          [
+            11827,
+            8137
+          ],
+          [
+            12077,
+            7901
+          ],
+          [
+            12313,
+            7651
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 41.4,
+          "endAngle": 48.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 225,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s72",
+      "name": "307구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12089,
+            8576
+          ],
+          [
+            11792,
+            8814
+          ],
+          [
+            11480,
+            9033
+          ],
+          [
+            11204,
+            8611
+          ],
+          [
+            11490,
+            8411
+          ],
+          [
+            11762,
+            8193
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 49.5,
+          "endAngle": 56.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 233,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s73",
+      "name": "308구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            11401,
+            9083
+          ],
+          [
+            11073,
+            9276
+          ],
+          [
+            10734,
+            9448
+          ],
+          [
+            10521,
+            8991
+          ],
+          [
+            10832,
+            8834
+          ],
+          [
+            11132,
+            8657
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 57.7,
+          "endAngle": 65
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 241,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s74",
+      "name": "309구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            10648,
+            9487
+          ],
+          [
+            10296,
+            9631
+          ],
+          [
+            9935,
+            9753
+          ],
+          [
+            9790,
+            9270
+          ],
+          [
+            10120,
+            9159
+          ],
+          [
+            10442,
+            9027
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 65.9,
+          "endAngle": 73.2
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 250,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s75",
+      "name": "310구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9845,
+            9779
+          ],
+          [
+            9476,
+            9872
+          ],
+          [
+            9102,
+            9941
+          ],
+          [
+            9026,
+            9442
+          ],
+          [
+            9369,
+            9379
+          ],
+          [
+            9707,
+            9295
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 74.1,
+          "endAngle": 81.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 258,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s76",
+      "name": "311구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9009,
+            9954
+          ],
+          [
+            8635,
+            9993
+          ],
+          [
+            8260,
+            10008
+          ],
+          [
+            8256,
+            9504
+          ],
+          [
+            8599,
+            9490
+          ],
+          [
+            8941,
+            9455
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 82.3,
+          "endAngle": 89.5
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 266,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 71
+    },
+    {
+      "sectionId": "s77",
+      "name": "312구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            8156,
+            10008
+          ],
+          [
+            7781,
+            9993
+          ],
+          [
+            7407,
+            9954
+          ],
+          [
+            7475,
+            9455
+          ],
+          [
+            7817,
+            9490
+          ],
+          [
+            8160,
+            9504
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 90.5,
+          "endAngle": 97.7
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 274,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 71
+    },
+    {
+      "sectionId": "s78",
+      "name": "313구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            7314,
+            9941
+          ],
+          [
+            6940,
+            9872
+          ],
+          [
+            6571,
+            9779
+          ],
+          [
+            6709,
+            9295
+          ],
+          [
+            7047,
+            9379
+          ],
+          [
+            7390,
+            9442
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 98.6,
+          "endAngle": 105.9
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 282,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s79",
+      "name": "314구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            6481,
+            9753
+          ],
+          [
+            6120,
+            9631
+          ],
+          [
+            5768,
+            9487
+          ],
+          [
+            5974,
+            9027
+          ],
+          [
+            6296,
+            9159
+          ],
+          [
+            6626,
+            9270
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 106.8,
+          "endAngle": 114.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 290,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s80",
+      "name": "315구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            5682,
+            9448
+          ],
+          [
+            5343,
+            9276
+          ],
+          [
+            5015,
+            9083
+          ],
+          [
+            5284,
+            8657
+          ],
+          [
+            5584,
+            8834
+          ],
+          [
+            5895,
+            8991
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 115,
+          "endAngle": 122.3
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 299,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s81",
+      "name": "316구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4936,
+            9033
+          ],
+          [
+            4624,
+            8814
+          ],
+          [
+            4327,
+            8576
+          ],
+          [
+            4654,
+            8193
+          ],
+          [
+            4926,
+            8411
+          ],
+          [
+            5212,
+            8611
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 123.2,
+          "endAngle": 130.5
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 307,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s82",
+      "name": "317구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4256,
+            8515
+          ],
+          [
+            3982,
+            8258
+          ],
+          [
+            3725,
+            7984
+          ],
+          [
+            4103,
+            7651
+          ],
+          [
+            4339,
+            7901
+          ],
+          [
+            4589,
+            8137
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 131.4,
+          "endAngle": 138.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 315,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s83",
+      "name": "318구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3664,
+            7913
+          ],
+          [
+            3426,
+            7616
+          ],
+          [
+            3207,
+            7304
+          ],
+          [
+            3629,
+            7028
+          ],
+          [
+            3829,
+            7314
+          ],
+          [
+            4047,
+            7586
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 139.5,
+          "endAngle": 146.8
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 323,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s84",
+      "name": "319구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3157,
+            7225
+          ],
+          [
+            2964,
+            6897
+          ],
+          [
+            2792,
+            6558
+          ],
+          [
+            3249,
+            6345
+          ],
+          [
+            3406,
+            6656
+          ],
+          [
+            3583,
+            6956
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 147.7,
+          "endAngle": 155
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 331,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s85",
+      "name": "320구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            2753,
+            6472
+          ],
+          [
+            2609,
+            6120
+          ],
+          [
+            2487,
+            5759
+          ],
+          [
+            2970,
+            5614
+          ],
+          [
+            3081,
+            5944
+          ],
+          [
+            3213,
+            6266
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 155.9,
+          "endAngle": 163.2
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 340,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s86",
+      "name": "321구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            2461,
+            5669
+          ],
+          [
+            2368,
+            5300
+          ],
+          [
+            2299,
+            4926
+          ],
+          [
+            2798,
+            4850
+          ],
+          [
+            2861,
+            5193
+          ],
+          [
+            2945,
+            5531
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 164.1,
+          "endAngle": 171.4
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 348,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 72
+    },
+    {
+      "sectionId": "s87",
+      "name": "322구역",
+      "level": "3층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            2286,
+            4833
+          ],
+          [
+            2247,
+            4459
+          ],
+          [
+            2232,
+            4084
+          ],
+          [
+            2736,
+            4080
+          ],
+          [
+            2750,
+            4423
+          ],
+          [
+            2785,
+            4765
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 5472,
+          "outerRadius": 5976,
+          "startAngle": 172.3,
+          "endAngle": 179.5
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 356,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 71
+    },
+    {
+      "sectionId": "s88",
+      "name": "401구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            16128,
+            4087
+          ],
+          [
+            16111,
+            4550
+          ],
+          [
+            16067,
+            5011
+          ],
+          [
+            14353,
+            4797
+          ],
+          [
+            14387,
+            4437
+          ],
+          [
+            14400,
+            4075
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 0.4,
+          "endAngle": 7.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 184,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s89",
+      "name": "402구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            16053,
+            5121
+          ],
+          [
+            15976,
+            5577
+          ],
+          [
+            15872,
+            6028
+          ],
+          [
+            14200,
+            5593
+          ],
+          [
+            14281,
+            5240
+          ],
+          [
+            14341,
+            4883
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 7.9,
+          "endAngle": 14.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 191,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s90",
+      "name": "403구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            15844,
+            6135
+          ],
+          [
+            15708,
+            6578
+          ],
+          [
+            15546,
+            7012
+          ],
+          [
+            13945,
+            6362
+          ],
+          [
+            14071,
+            6022
+          ],
+          [
+            14178,
+            5676
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 15.4,
+          "endAngle": 22.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 199,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s91",
+      "name": "404구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            15504,
+            7114
+          ],
+          [
+            15311,
+            7535
+          ],
+          [
+            15094,
+            7944
+          ],
+          [
+            13592,
+            7090
+          ],
+          [
+            13761,
+            6771
+          ],
+          [
+            13912,
+            6441
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 22.9,
+          "endAngle": 29.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 206,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s92",
+      "name": "405구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            15039,
+            8040
+          ],
+          [
+            14793,
+            8432
+          ],
+          [
+            14525,
+            8809
+          ],
+          [
+            13147,
+            7767
+          ],
+          [
+            13356,
+            7472
+          ],
+          [
+            13549,
+            7165
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 30.4,
+          "endAngle": 37.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 214,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s93",
+      "name": "406구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            14458,
+            8897
+          ],
+          [
+            14163,
+            9254
+          ],
+          [
+            13847,
+            9593
+          ],
+          [
+            12617,
+            8380
+          ],
+          [
+            12863,
+            8115
+          ],
+          [
+            13094,
+            7836
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 37.9,
+          "endAngle": 44.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 221,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s94",
+      "name": "407구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            13769,
+            9671
+          ],
+          [
+            13430,
+            9987
+          ],
+          [
+            13073,
+            10282
+          ],
+          [
+            12012,
+            8918
+          ],
+          [
+            12291,
+            8687
+          ],
+          [
+            12556,
+            8441
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 45.4,
+          "endAngle": 52.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 229,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s95",
+      "name": "408구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12985,
+            10349
+          ],
+          [
+            12608,
+            10617
+          ],
+          [
+            12216,
+            10863
+          ],
+          [
+            11341,
+            9373
+          ],
+          [
+            11648,
+            9180
+          ],
+          [
+            11943,
+            8971
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 52.9,
+          "endAngle": 59.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 236,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s96",
+      "name": "409구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            12120,
+            10918
+          ],
+          [
+            11711,
+            11135
+          ],
+          [
+            11290,
+            11328
+          ],
+          [
+            10617,
+            9736
+          ],
+          [
+            10947,
+            9585
+          ],
+          [
+            11266,
+            9416
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 60.4,
+          "endAngle": 67.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 244,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s97",
+      "name": "410구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            11188,
+            11370
+          ],
+          [
+            10754,
+            11532
+          ],
+          [
+            10311,
+            11668
+          ],
+          [
+            9852,
+            10002
+          ],
+          [
+            10198,
+            9895
+          ],
+          [
+            10538,
+            9769
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 67.9,
+          "endAngle": 74.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 251,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s98",
+      "name": "411구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            10204,
+            11696
+          ],
+          [
+            9753,
+            11800
+          ],
+          [
+            9297,
+            11877
+          ],
+          [
+            9059,
+            10165
+          ],
+          [
+            9416,
+            10105
+          ],
+          [
+            9769,
+            10024
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 75.4,
+          "endAngle": 82.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 259,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s99",
+      "name": "412구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            9187,
+            11891
+          ],
+          [
+            8726,
+            11935
+          ],
+          [
+            8263,
+            11952
+          ],
+          [
+            8251,
+            10224
+          ],
+          [
+            8613,
+            10211
+          ],
+          [
+            8973,
+            10177
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 82.9,
+          "endAngle": 89.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 266,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s100",
+      "name": "413구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            8153,
+            11952
+          ],
+          [
+            7690,
+            11935
+          ],
+          [
+            7229,
+            11891
+          ],
+          [
+            7443,
+            10177
+          ],
+          [
+            7803,
+            10211
+          ],
+          [
+            8165,
+            10224
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 90.4,
+          "endAngle": 97.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 274,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s101",
+      "name": "414구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            7119,
+            11877
+          ],
+          [
+            6663,
+            11800
+          ],
+          [
+            6212,
+            11696
+          ],
+          [
+            6647,
+            10024
+          ],
+          [
+            7000,
+            10105
+          ],
+          [
+            7357,
+            10165
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 97.9,
+          "endAngle": 104.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 281,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s102",
+      "name": "415구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            6105,
+            11668
+          ],
+          [
+            5662,
+            11532
+          ],
+          [
+            5228,
+            11370
+          ],
+          [
+            5878,
+            9769
+          ],
+          [
+            6218,
+            9895
+          ],
+          [
+            6564,
+            10002
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 105.4,
+          "endAngle": 112.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 289,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s103",
+      "name": "416구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            5126,
+            11328
+          ],
+          [
+            4705,
+            11135
+          ],
+          [
+            4296,
+            10918
+          ],
+          [
+            5150,
+            9416
+          ],
+          [
+            5469,
+            9585
+          ],
+          [
+            5799,
+            9736
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 112.9,
+          "endAngle": 119.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 296,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s104",
+      "name": "417구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            4200,
+            10863
+          ],
+          [
+            3808,
+            10617
+          ],
+          [
+            3431,
+            10349
+          ],
+          [
+            4473,
+            8971
+          ],
+          [
+            4768,
+            9180
+          ],
+          [
+            5075,
+            9373
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 120.4,
+          "endAngle": 127.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 304,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s105",
+      "name": "418구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            3343,
+            10282
+          ],
+          [
+            2986,
+            9987
+          ],
+          [
+            2647,
+            9671
+          ],
+          [
+            3860,
+            8441
+          ],
+          [
+            4125,
+            8687
+          ],
+          [
+            4404,
+            8918
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 127.9,
+          "endAngle": 134.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 311,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s106",
+      "name": "419구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            2569,
+            9593
+          ],
+          [
+            2253,
+            9254
+          ],
+          [
+            1958,
+            8897
+          ],
+          [
+            3322,
+            7836
+          ],
+          [
+            3553,
+            8115
+          ],
+          [
+            3799,
+            8380
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 135.4,
+          "endAngle": 142.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 319,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s107",
+      "name": "420구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            1891,
+            8809
+          ],
+          [
+            1623,
+            8432
+          ],
+          [
+            1377,
+            8040
+          ],
+          [
+            2867,
+            7165
+          ],
+          [
+            3060,
+            7472
+          ],
+          [
+            3269,
+            7767
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 142.9,
+          "endAngle": 149.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 326,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s108",
+      "name": "421구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            1322,
+            7944
+          ],
+          [
+            1105,
+            7535
+          ],
+          [
+            912,
+            7114
+          ],
+          [
+            2504,
+            6441
+          ],
+          [
+            2655,
+            6771
+          ],
+          [
+            2824,
+            7090
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 150.4,
+          "endAngle": 157.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 334,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s109",
+      "name": "422구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            870,
+            7012
+          ],
+          [
+            708,
+            6578
+          ],
+          [
+            572,
+            6135
+          ],
+          [
+            2238,
+            5676
+          ],
+          [
+            2345,
+            6022
+          ],
+          [
+            2471,
+            6362
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 157.9,
+          "endAngle": 164.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 341,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s110",
+      "name": "423구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            544,
+            6028
+          ],
+          [
+            440,
+            5577
+          ],
+          [
+            363,
+            5121
+          ],
+          [
+            2075,
+            4883
+          ],
+          [
+            2135,
+            5240
+          ],
+          [
+            2216,
+            5593
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 165.4,
+          "endAngle": 172.1
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 349,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    },
+    {
+      "sectionId": "s111",
+      "name": "424구역",
+      "level": "4층",
+      "tierId": "A",
+      "shape": {
+        "kind": "ARC_BAND",
+        "points": [
+          [
+            349,
+            5011
+          ],
+          [
+            305,
+            4550
+          ],
+          [
+            288,
+            4087
+          ],
+          [
+            2016,
+            4075
+          ],
+          [
+            2029,
+            4437
+          ],
+          [
+            2063,
+            4797
+          ]
+        ],
+        "arc": {
+          "cx": 8208,
+          "cy": 4032,
+          "innerRadius": 6192,
+          "outerRadius": 7920,
+          "startAngle": 172.9,
+          "endAngle": 179.6
+        }
+      },
+      "fillRule": {
+        "method": "COUNT",
+        "rowShape": "STRAIGHT",
+        "facingDeg": 356,
+        "seatSpacingCm": 50,
+        "rowSpacingCm": 80,
+        "aisles": 0,
+        "aisleWidthCm": 120,
+        "rowLabel": "NUMBER",
+        "firstNumber": 1,
+        "numberFrom": "LEFT"
+      },
+      "defaultCapacity": 281
+    }
+  ],
+  "priceTiers": [
+    {
+      "tierId": "R",
+      "name": "R석",
+      "price": 150000
+    },
+    {
+      "tierId": "S",
+      "name": "S석",
+      "price": 130000
+    },
+    {
+      "tierId": "A",
+      "name": "A석",
+      "price": 100000
+    }
+  ]
+}

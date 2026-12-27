@@ -67,7 +67,7 @@ export function rowShapeOf(doc: EditorDoc, { sectionId, row }: RowRef): RowShape
   const seats = section ? seatsOfRow(section, row) : [];
   const [first] = seats;
   if (!section || !first) return undefined;
-  const frame = frameOf(section.shape.points, doc.stage, doc.canvas);
+  const frame = frameOf(section.shape.points, doc.stage, doc.canvas, section.fillRule);
   const last = seats.at(-1)!;
   const chord = Math.hypot(last.x - first.x, last.y - first.y);
   const side: Pt = chord > 0 ? [(last.x - first.x) / chord, (last.y - first.y) / chord] : frame.r;

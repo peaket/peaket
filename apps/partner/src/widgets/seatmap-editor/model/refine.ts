@@ -133,7 +133,7 @@ export function renumberRows(doc: EditorDoc, ids: Ids): SectionChanges {
     const shapeKind = rule.rowShape ?? FILL_DEFAULTS.rowShape;
     const from = rule.numberFrom ?? FILL_DEFAULTS.numberFrom;
     const first = rule.firstNumber ?? FILL_DEFAULTS.firstNumber;
-    const f = frameOf(s.shape.points, doc.stage, doc.canvas);
+    const f = frameOf(s.shape.points, doc.stage, doc.canvas, rule);
     const seats = [...s.seats];
     let changed = false;
     for (const idx of rowsOf(s.seats).values()) {

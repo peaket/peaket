@@ -15,6 +15,7 @@ export const PartnerProductSummary = zod.object({
   "productId": zod.uuid(),
   "name": zod.string(),
   "type": zod.string().describe('product_type.code(MERCH·PARKING·VIP·FAST_LANE 등)'),
+  "imageUrl": zod.url().nullish().describe('대표 사진. 파생본 묶음의 기준 주소(ShopProductSummary.imageUrl과 같은 값). 사진이 없으면 null'),
   "ticketLinked": zod.boolean(),
   "status": zod.enum(['DRAFT', 'NOT_STARTED', 'ON_SALE', 'SOLD_OUT', 'ENDED', 'HIDDEN']).describe('저장 값과 판매 기간·재고로 계산한 값'),
   "price": zod.int().describe('상품가(원)'),

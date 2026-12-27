@@ -1,5 +1,5 @@
 // 좌석맵 템플릿·업무 경고 통합 시험(ADR-0066, ADR-0264 결정 15·17·43~45, BUILD_ORDER BAT-151).
-// 실제 PostgreSQL 18 컨테이너에 템플릿 10종을 넣고, 실제 core-svc HTTP 앱(운영과 같은 권한의 DB 사용자)으로
+// 실제 PostgreSQL 18 컨테이너에 템플릿을 넣고, 실제 core-svc HTTP 앱(운영과 같은 권한의 DB 사용자)으로
 // 목록·하나·템플릿에서 만들기·저장 경고·가져오기 경고를 잇는다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -142,13 +142,13 @@ const importFile = async (productionId: string) => {
 };
 
 describe('좌석맵 템플릿·경고(실제 DB)', () => {
-  test('S-T40 ① 목록 10종과 하나의 도형·fillRule·등급 기본값을 계약 모양으로 준다', async () => {
+  test('S-T40 ① 목록 19종과 하나의 도형·fillRule·등급 기본값을 계약 모양으로 준다', async () => {
     const r = await list();
     expect(r.statusCode).toBe(200);
     const out = GetPartnerSeatmapTemplatesResponse.parse(json(r));
     const items = out.items ?? [];
-    expect(items).toHaveLength(10);
-    expect(new Set(items.map((x) => x.code)).size).toBe(10);
+    expect(items).toHaveLength(19);
+    expect(new Set(items.map((x) => x.code)).size).toBe(19);
     const t = await one(first.templateId);
     expect(t.statusCode).toBe(200);
     const detail = GetPartnerSeatmapTemplateResponse.parse(json(t));

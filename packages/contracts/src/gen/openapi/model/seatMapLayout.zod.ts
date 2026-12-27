@@ -33,6 +33,9 @@ export const seatMapLayoutSectionsItemFillRuleAislesMin = 0;
 
 export const seatMapLayoutSectionsItemFillRuleFirstNumberMin = 0;
 
+export const seatMapLayoutSectionsItemFillRuleFacingDegMin = 0;
+export const seatMapLayoutSectionsItemFillRuleFacingDegMax = 359;
+
 
 export const SeatMapLayout = zod.object({
   "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
@@ -110,7 +113,8 @@ export const SeatMapLayout = zod.object({
   "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
   "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
   "firstNumber": zod.int().min(seatMapLayoutSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
-  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)'),
+  "facingDeg": zod.int().min(seatMapLayoutSectionsItemFillRuleFacingDegMin).max(seatMapLayoutSectionsItemFillRuleFacingDegMax).optional().describe('좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)')
 }).optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
   "seats": zod.array(zod.object({
   "seatId": zod.string(),

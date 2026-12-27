@@ -1,4 +1,4 @@
-// 에디터의 자동 배정 차례(ADR-0608 결정 4). 서버가 배포하는 템플릿 10종으로도 본다.
+// 에디터의 자동 배정 차례(ADR-0608 결정 4). 서버가 배포하는 템플릿으로도 본다.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -20,8 +20,8 @@ const filled = (t) =>
     })),
   });
 
-test('ADR-0608 AO-10 템플릿 10종에서 가장 먼저 나가는 좌석은 전체보다 무대에 훨씬 가깝고, 같은 배치는 늘 같은 차례다', () => {
-  assert.equal(templates.length, 10);
+test('ADR-0608 AO-10 모든 템플릿에서 가장 먼저 나가는 좌석은 전체보다 무대에 훨씬 가깝고, 같은 배치는 늘 같은 차례다', () => {
+  assert.equal(templates.length, 19);
   for (const t of templates) {
     const doc = filled(t);
     const levels = autoOrderOf(doc);

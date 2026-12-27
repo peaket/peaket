@@ -1,6 +1,6 @@
 // CMP-051 좌석맵 편집 캔버스(ADR-0264 결정 3, docs/frontend.md §5.6). Konva는 이 폴더에서만 가져온다(ESLint no-restricted-imports, asvs/frontend.md 15.1.4).
-// Stage 하나에 Layer 넷: 격자(Shape 하나, 듣지 않음) · 배치(무대·구역 닫힌 Line, 구역 라벨 Text — 글자는 캔버스 그리기로만) ·
-// 좌석(구역마다 Shape 하나가 그 구역 좌석을 한 번에 그린다, 듣지 않음. 누르기·상자·행 고르기는 격자 색인으로 찾는다) ·
+// Stage 하나에 Layer 넷: 격자(Shape 하나, 듣지 않음) · 배치(무대·구역 닫힌 Line, 무대 이름) ·
+// 좌석(구역마다 Shape 하나가 그 구역 좌석을 한 번에 그린다, 듣지 않음. 누르기·상자·행 고르기는 격자 색인으로 찾는다. 맨 위에 구역 이름 Text — 글자는 캔버스 그리기로만) ·
 // 조작(Transformer, 다각형 꼭짓점·'＋' 점, 부채꼴·곡선 띠 반지름·각도 손잡이, 안내선·치수 글자, 고르기 상자). 손잡이를 놓으면 저장소 명령 하나가 된다.
 // 저장소는 React 밖에서 구독해 바뀐 구역 노드만 고친다(frontend §3.9). 계산(도형 수학·좌석 찾기)은 화면이 넘긴 host 함수가 한다.
 import Konva from 'konva/lib/Core';
@@ -136,6 +136,10 @@ const COLORS = {
 /** 자동 배정이 먼저 주는 차례의 색(진할수록 먼저). 칸의 설명 글도 같은 색을 쓴다 */
 export const ORDER_COLORS = ['#1e3a8a', '#2563eb', '#60a5fa', '#a5c8f5', '#d4dbe6'] as const;
 
+/** 구역과 무대 이름의 글자 크기(화면 px)와 줄일 수 있는 데까지 */
+const LABEL_PX = 14;
+const LABEL_MIN_PX = 9;
+
 export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): CanvasHandle {
   const stage = new Konva.Stage({ container: el, width: Math.max(1, el.clientWidth), height: Math.max(1, el.clientHeight) });
   const gridLayer = new Konva.Layer({ listening: false });
@@ -200,7 +204,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   }
 
   // ---------- 배치 층 ----------
-  const stageNodes: Line[] = [];
+  const stageNodes: { line: Line; label: Text }[] = [];
   const sectionNodes = new Map<string, { line: Line; label: Text }>();
   const seatNodes = new Map<string, Konva.Shape>();
 
@@ -212,19 +216,42 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     return sel.kind === 'stage' ? st.doc.stage[sel.index] : ownSection(sel.id)?.shape;
   }
 
-  /** 끌거나 돌리는 동안 구역의 좌석 그림과 이름을 함께 보인다(문서는 놓을 때 한 번 바뀐다) */
-  let carry: { id: string; label: Pt } | null = null;
+  const nodesOf = (sel: CanvasSel) => (sel ? (sel.kind === 'section' ? sectionNodes.get(sel.id) : stageNodes[sel.index]) : undefined);
+  const seatsOf = (sel: CanvasSel) => (sel?.kind === 'section' ? seatNodes.get(sel.id) : undefined);
+
+  /** 도형 가운데에 놓는 이름. 캔버스 글자(fillText)로만 그린다. HTML로 해석하지 않는다(ASVS 1.1.2·3.2.2) */
+  const nameLabel = (style: { fontStyle?: string; stroke?: string } = {}) => new Text({ fill: COLORS.text, lineJoin: 'round', fillAfterStrokeEnabled: true, listening: false, perfectDrawEnabled: false, ...style });
+  /** 이름마다 차지할 수 있는 폭(세계 좌표) */
+  const labelRoom = new WeakMap<Text, number>();
+  function placeLabel(label: Text, text: string, [x, y]: Pt, points: readonly Pt[]) {
+    const { minX, maxX } = host.geo.bbox(points);
+    labelRoom.set(label, maxX - minX);
+    label.setAttrs({ text, x, y });
+    centerLabel(label);
+  }
+  /** 글자 크기는 배율과 상관없이 화면에서 같고, 도형보다 넓으면 읽을 수 있는 데까지 줄인다. 크기가 바뀌면 가운데를 다시 잡는다 */
+  function centerLabel(label: Text) {
+    label.fontSize(LABEL_PX / scale);
+    const room = labelRoom.get(label) ?? Infinity;
+    if (label.width() > room) label.fontSize(Math.max(LABEL_MIN_PX, (LABEL_PX * room) / label.width()) / scale);
+    if (label.stroke()) label.strokeWidth(3 / scale);
+    label.offset({ x: label.width() / 2, y: label.height() / 2 });
+  }
+
+  /** 끌거나 돌리는 동안 이름과 구역의 좌석 그림을 함께 보인다(문서는 놓을 때 한 번 바뀐다) */
+  let carry: { sel: Exclude<CanvasSel, null>; label: Text; from: Pt } | null = null;
   /** 움직이는 것만 조작 층으로 옮긴다. 끄는 동안 다른 구역과 그 좌석까지 다시 그리지 않게 하려는 것이다 */
   function carryStart(sel: CanvasSel) {
     carryEnd();
-    if (sel?.kind !== 'section') return;
-    const seats = seatNodes.get(sel.id);
-    const nodes = sectionNodes.get(sel.id);
-    if (!seats || !nodes) return;
+    const nodes = nodesOf(sel);
+    if (!sel || !nodes) return;
     const { line, label } = nodes;
-    carry = { id: sel.id, label: [label.x(), label.y()] };
+    carry = { sel, label, from: [label.x(), label.y()] };
+    const seats = seatsOf(sel);
+    // 무대는 좌석이 없어 층을 옮기지 않아도 가볍다
+    if (!seats) return;
     // 도형 자체를 끄는 중이면 층을 옮기지 않는다(끌기가 끊긴다). 사각형은 손잡이를 끌고 도형이 따라온다
-    for (const node of line.isDragging() ? [seats, label] : [seats, label, line]) {
+    for (const node of line.isDragging() ? [label, seats] : [label, seats, line]) {
       node.moveTo(uiLayer);
       node.moveToBottom();
     }
@@ -237,22 +264,24 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   /** from에서 to로 옮기고 돌린 모습. 회전하지 않으면 두 값의 차이만큼 옮긴 것이다 */
   function carryTo(from: RectParams, to: RectParams) {
     if (!carry) return;
-    seatNodes.get(carry.id)?.setAttrs(motionAttrs(from, to));
-    const [x, y] = host.geo.rectMotion(from, to)(carry.label);
-    sectionNodes.get(carry.id)?.label.position({ x, y });
+    seatsOf(carry.sel)?.setAttrs(motionAttrs(from, to));
+    const [x, y] = host.geo.rectMotion(from, to)(carry.from);
+    carry.label.position({ x, y });
     uiLayer.batchDraw();
   }
   const carryBy = (dx: number, dy: number) => carryTo({ x: 0, y: 0, w: 0, h: 0, rotation: 0 }, { x: dx, y: dy, w: 0, h: 0, rotation: 0 });
   function carryEnd() {
     if (!carry) return;
-    const seats = seatNodes.get(carry.id);
-    seats?.setAttrs(NO_MOTION);
-    seats?.moveTo(seatLayer);
-    const nodes = sectionNodes.get(carry.id);
-    nodes?.label.position({ x: carry.label[0], y: carry.label[1] });
-    nodes?.line.moveTo(layoutLayer);
-    nodes?.label.moveTo(layoutLayer);
-    stackSections();
+    const { sel, label, from } = carry;
+    label.position({ x: from[0], y: from[1] });
+    const seats = seatsOf(sel);
+    if (seats) {
+      seats.setAttrs(NO_MOTION);
+      seats.moveTo(seatLayer);
+      nodesOf(sel)?.line.moveTo(layoutLayer);
+      label.moveTo(seatLayer);
+      stackSections();
+    }
     carry = null;
     seatLayer.batchDraw();
     layoutLayer.batchDraw();
@@ -288,6 +317,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       const snap = host.geo.snapBox(b, lines, host.geo.guidePx / scale, st.grid);
       node.position({ x: start[0] + dx + snap.dx, y: start[1] + dy + snap.dy });
       carryBy(node.x(), node.y());
+      handles.position(node.position());
       drawGuides(snap.guideX, snap.guideY);
       const shape = shapeOfSel(selOf());
       if (shape) showDimension(shape.points.map(([x, y]) => [x + node.x(), y + node.y()] as Pt), shape.kind);
@@ -296,6 +326,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       const dx = Math.round(node.x());
       const dy = Math.round(node.y());
       node.position({ x: 0, y: 0 });
+      handles.position({ x: 0, y: 0 });
       clearGuides();
       carryEnd();
       if (!host.actions.moveShape(selOf(), dx, dy)) syncUi();
@@ -305,12 +336,17 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   function syncLayout(touchedIds: readonly string[] | 'all', stageTouched: boolean) {
     const doc = st.doc;
     if (stageTouched || touchedIds === 'all') {
-      for (const n of stageNodes.splice(0)) n.destroy();
+      for (const n of stageNodes.splice(0)) {
+        n.line.destroy();
+        n.label.destroy();
+      }
       doc.stage.forEach((s, i) => {
         const line = new Line({ points: flat(s.points), closed: true, fill: COLORS.stage, stroke: COLORS.sectionLine, strokeWidth: 1, strokeScaleEnabled: false, perfectDrawEnabled: false, name: 'stage' });
         bindShapeEvents(line, () => ({ kind: 'stage', index: i }));
-        layoutLayer.add(line);
-        stageNodes.push(line);
+        const label = nameLabel({ fontStyle: 'bold' });
+        placeLabel(label, s.name || '무대', host.geo.centroid(s.points), s.points);
+        layoutLayer.add(line, label);
+        stageNodes.push({ line, label });
       });
     }
     const ids = touchedIds === 'all' ? [...new Set([...sectionNodes.keys(), ...doc.order])] : touchedIds;
@@ -328,17 +364,17 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       const [cx, cy] = s.label?.x !== undefined && s.label?.y !== undefined ? [s.label.x, s.label.y] : host.geo.centroid(s.shape.points);
       if (cur) {
         cur.line.points(flat(s.shape.points));
-        // 구역 이름은 캔버스 글자(fillText)로만 그린다. HTML로 해석하지 않는다(ASVS 1.1.2·3.2.2)
-        cur.label.text(s.name);
-        cur.label.position({ x: cx, y: cy });
+        placeLabel(cur.label, s.name, [cx, cy], s.shape.points);
       } else {
         const line = new Line({ points: flat(s.shape.points), closed: true, fill: COLORS.section, stroke: COLORS.sectionLine, strokeWidth: 1, strokeScaleEnabled: false, perfectDrawEnabled: false, name: 'section' });
         bindShapeEvents(line, () => ({ kind: 'section', id }));
-        const label = new Text({ text: s.name, x: cx, y: cy, fontSize: 14, fill: COLORS.text, listening: false, perfectDrawEnabled: false });
-        layoutLayer.add(line, label);
+        const label = nameLabel({ stroke: '#ffffff' });
+        placeLabel(label, s.name, [cx, cy], s.shape.points);
+        layoutLayer.add(line);
         sectionNodes.set(id, { line, label });
         const seats = new Konva.Shape({ listening: false, perfectDrawEnabled: false, sceneFunc: (con) => drawSeats(con._context, id) });
-        seatLayer.add(seats);
+        // 이름은 좌석에 덮이지 않게 좌석 층의 맨 위에 둔다
+        seatLayer.add(seats, label);
         seatNodes.set(id, seats);
       }
     }
@@ -357,11 +393,13 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
 
   function styleNodes() {
     const editable = st.step === 1 && st.tool === 'select' && !noEdit();
-    stageNodes.forEach((n, i) => {
-      n.stroke(selected(st.sel, 'stage', i) ? COLORS.sectionSel : COLORS.sectionLine);
-      n.strokeWidth(selected(st.sel, 'stage', i) ? 2 : 1);
-      n.listening(st.step === 1);
-      n.draggable(editable && selected(st.sel, 'stage', i) && !isRect(st.doc.stage[i]));
+    stageNodes.forEach(({ line, label }, i) => {
+      const on = selected(st.sel, 'stage', i);
+      line.stroke(on ? COLORS.sectionSel : COLORS.sectionLine);
+      line.strokeWidth(on ? 2 : 1);
+      line.listening(st.step === 1);
+      line.draggable(editable && on && !isRect(st.doc.stage[i]));
+      centerLabel(label);
     });
     for (const [id, n] of sectionNodes) {
       const on = selected(st.sel, 'section', id);
@@ -369,7 +407,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       n.line.strokeWidth(on ? 2 : 1);
       n.line.listening(st.step === 1 || st.step === 2);
       n.line.draggable(editable && on && !isRect(ownSection(id)?.shape));
-      n.label.fontSize(14 / scale);
+      centerLabel(n.label);
     }
   }
 
@@ -522,10 +560,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     const p = host.geo.rectParams(shape.points);
     if (!host.actions.moveShape(rectSel, Math.round(rectProxy.x() - p.x), Math.round(rectProxy.y() - p.y))) syncUi();
   });
-  function lineOf(sel: CanvasSel): Line | undefined {
-    if (!sel) return undefined;
-    return sel.kind === 'section' ? sectionNodes.get(sel.id)?.line : stageNodes[sel.index];
-  }
+  const lineOf = (sel: CanvasSel): Line | undefined => nodesOf(sel)?.line;
   rectProxy.on('transform', () => {
     const shape = shapeOfSel(rectSel);
     if (shape) showDimension([[0, 0], [rectProxy.width() * rectProxy.scaleX(), rectProxy.height() * rectProxy.scaleY()]], 'POLYGON');
@@ -563,6 +598,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
 
   function syncUi() {
     handles.destroyChildren();
+    handles.position({ x: 0, y: 0 });
     transformer.nodes([]);
     rectProxy.visible(false);
     rectSel = null;
@@ -579,12 +615,14 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
         const a = shape.arc;
         const h = host.geo.arcHandles(a);
         const keys: ('outer' | 'inner' | 'start' | 'end')[] = shape.kind === 'ARC_BAND' ? ['outer', 'inner', 'start', 'end'] : ['outer', 'start', 'end'];
+        const arcHandles = new Map<(typeof keys)[number], Circle>();
         for (const k of keys) {
           const c = handle(h[k][0], h[k][1], { name: `arc-${k}`, fill: k === 'start' || k === 'end' ? '#dbeafe' : '#ffffff' });
           c.on('dragmove', () => {
             const next = host.geo.dragArcHandle(a, k, c.x(), c.y());
-            const node = sel.kind === 'section' ? sectionNodes.get(sel.id)?.line : stageNodes[sel.index];
-            node?.points(flat(host.geo.arcPoints(next)));
+            lineOf(sel)?.points(flat(host.geo.arcPoints(next)));
+            const moved = host.geo.arcHandles(next);
+            for (const [other, node] of arcHandles) if (other !== k) node.position({ x: moved[other][0], y: moved[other][1] });
             showDimension(host.geo.arcPoints(next), shape.kind);
           });
           c.on('dragend', () => {
@@ -595,25 +633,45 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
               syncUi();
             }
           });
+          arcHandles.set(k, c);
           handles.add(c);
         }
       } else {
+        const pluses: Circle[] = [];
+        /** 변마다의 [꼭짓점 더하기] 점은 그 변의 가운데다 */
+        const placePluses = (pts: readonly Pt[]) =>
+          pluses.forEach((plus, i) => {
+            const [x, y] = pts[i]!;
+            const [nx, ny] = pts[(i + 1) % pts.length]!;
+            plus.position({ x: (x + nx) / 2, y: (y + ny) / 2 });
+          });
         shape.points.forEach(([x, y], i) => {
           const c = handle(x, y, { name: 'vertex' });
           c.on('dragmove', () => {
             if (st.grid) c.position({ x: host.geo.snapGrid(c.x()), y: host.geo.snapGrid(c.y()) });
+            const next = shape.points.map((p, n): Pt => (n === i ? [c.x(), c.y()] : p));
+            lineOf(sel)?.points(flat(next));
+            placePluses(next);
+            showDimension(next, shape.kind);
           });
-          c.on('dragend', () => host.actions.moveVertex(sel, i, c.x(), c.y()));
+          c.on('dragend', () => {
+            host.actions.moveVertex(sel, i, c.x(), c.y());
+            // 캔버스 밖으로 끌면 문서가 그대로일 수 있다. 끄는 동안 바꾼 그림을 문서의 값으로 되돌린다
+            const now = shapeOfSel(sel);
+            if (now) lineOf(sel)?.points(flat(now.points));
+            syncUi();
+          });
           c.on('dblclick dbltap', () => host.actions.removeVertex(sel, i));
           handles.add(c);
-          const [nx, ny] = shape.points[(i + 1) % shape.points.length]!;
-          const plus = handle((x + nx) / 2, (y + ny) / 2, { name: 'add-vertex', radius: 5, fill: '#dbeafe', drag: false });
+          const plus = handle(0, 0, { name: 'add-vertex', radius: 5, fill: '#dbeafe', drag: false });
           plus.on('click tap', (e) => {
             e.cancelBubble = true;
             host.actions.insertVertex(sel, i);
           });
+          pluses.push(plus);
           handles.add(plus);
         });
+        placePluses(shape.points);
       }
       showDimension(shape.points, shape.kind);
     } else clearGuides();

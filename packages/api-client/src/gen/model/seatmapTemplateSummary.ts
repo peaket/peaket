@@ -14,14 +14,24 @@ import type { SeatmapTemplateSummaryFamily } from './seatmapTemplateSummaryFamil
 import type { SeatmapTemplateSummaryVariantsItem } from './seatmapTemplateSummaryVariantsItem';
 
 /**
- * 좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양을 본뜬 출발점이고 실제 공연장의 배치도가 아니다
+ * 좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양 10종과 실제 공연장의 구역 이름을 따른 것(venueName이 있는 것, ADR-0609)이 있다. 둘 다 출발점이고 공연장이 준 배치도를 대신하지 않는다
  */
 export interface SeatmapTemplateSummary {
   /** venue kind TEMPLATE의 ID */
   templateId?: string;
   code?: SeatmapTemplateSummaryCode;
-  /** 예 '실내 아레나 · 엔드 스테이지'. 특정 공연장 이름을 쓰지 않는다 */
+  /** 예 '실내 아레나 · 엔드 스테이지'. 실제 공연장이면 공연장 이름이다 */
   name?: string;
+  /**
+     * 실제 공연장의 구역 구성을 따른 템플릿이면 공연장 이름. 흔한 모양이면 null(ADR-0609)
+     * @nullable
+     */
+  venueName?: string | null;
+  /**
+     * 실제 공연장 템플릿의 좌석 수 근거(예 '공개된 총 좌석 15,000석'). 흔한 모양이면 null
+     * @nullable
+     */
+  capacityNote?: string | null;
   family?: SeatmapTemplateSummaryFamily;
   /** 기본 좌석 수 [가정](예 약 12,000). 파트너가 목표 좌석 수로 바꾼다 */
   defaultCapacity?: number;

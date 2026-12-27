@@ -21,6 +21,9 @@ export const seatFillRuleAislesMin = 0;
 
 export const seatFillRuleFirstNumberMin = 0;
 
+export const seatFillRuleFacingDegMin = 0;
+export const seatFillRuleFacingDegMax = 359;
+
 
 export const SeatFillRule = zod.object({
   "method": zod.enum(['COUNT', 'GRID']).describe('COUNT 좌석 수로 채우기, GRID 행 수 × 행마다 좌석 수'),
@@ -34,7 +37,8 @@ export const SeatFillRule = zod.object({
   "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
   "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
   "firstNumber": zod.int().min(seatFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
-  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)'),
+  "facingDeg": zod.int().min(seatFillRuleFacingDegMin).max(seatFillRuleFacingDegMax).optional().describe('좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)')
 }).describe('구역 좌석 채우기 규칙(SCR-022 ② 좌석 채우기, 소유자 요청 2026-10-19, 세부는 추천 적용 2026-10-19, ADR-0066). 에디터(브라우저)가 이 규칙으로 도형 안에 좌석 좌표를 계산하고 서버는 저장 때 다시 검사한다. 기본값은 모두 [가정]')
 
 export type SeatFillRule = zod.input<typeof SeatFillRule>;

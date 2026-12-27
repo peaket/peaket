@@ -5,7 +5,11 @@ import type { LayoutShape } from './seatmap-import.js';
 import type { LayoutInput } from './seatmap-layout.js';
 
 /** 제공하는 템플릿 코드(공연장 형태별 정적 정의). 목록 API의 차례는 이 순서가 아니라 템플릿 파일 이름 순이다 */
-export const TEMPLATE_CODES = ['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT'] as const;
+export const TEMPLATE_CODES = [
+  'ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT',
+  // 실제 공연장의 구역 이름을 따른 것(ADR-0609). 파일은 tools/ci/venue-templates.mjs가 만든다
+  'KSPO-DOME', 'GOCHEOK-SKYDOME', 'INSPIRE-ARENA', 'JAMSIL-ARENA', 'OLYMPIC-HANDBALL', 'JANGCHUNG-ARENA', 'OLYMPIC-HALL', 'BLUESQUARE-WON', 'PEACE-HALL',
+] as const;
 export type TemplateCode = (typeof TEMPLATE_CODES)[number];
 export type TemplateFamily = 'ARENA' | 'DOME' | 'STADIUM' | 'THEATER' | 'HALL' | 'FLAT';
 
@@ -42,6 +46,10 @@ export interface TemplateDefinition {
   variants: TemplateVariant[];
   schematicUrl: string;
   version: number;
+  /** 실제 공연장이면 그 이름, 흔한 모양이면 null */
+  venueName: string | null;
+  /** 실제 공연장의 좌석 수 근거 */
+  capacityNote: string | null;
   canvas: { width: number; height: number };
   stage: LayoutShape[];
   sections: TemplateSection[];
@@ -61,6 +69,10 @@ export interface TemplateSummary {
   variants: TemplateVariant[];
   schematicUrl: string;
   version: number;
+  /** 실제 공연장이면 그 이름, 흔한 모양이면 null */
+  venueName: string | null;
+  /** 실제 공연장의 좌석 수 근거 */
+  capacityNote: string | null;
 }
 
 export interface TemplateCatalog {
@@ -80,6 +92,8 @@ export const summaryOf = (t: TemplateDefinition): TemplateSummary => ({
   variants: t.variants,
   schematicUrl: t.schematicUrl,
   version: t.version,
+  venueName: t.venueName,
+  capacityNote: t.capacityNote,
 });
 
 /**

@@ -508,6 +508,16 @@ async function ensureDatabaseInit(pw, demoDatabaseInitSql) {
   execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input: demoDatabaseInitSql(pw), encoding: 'utf8' });
 }
 
+/** 좌석맵 템플릿의 DB 사본을 정본 JSON으로 덮는다(ADR-0264 결정 43). 없으면 [템플릿으로 시작]한 좌석맵 저장이 422다 */
+function seedSeatmapTemplates(url) {
+  execFileSync(process.execPath, ['dist/seed/seatmap-templates.cli.js'], {
+    cwd: join(ROOT, 'services', 'core-svc'),
+    env: { ...osEnv(), PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_DATABASE_URL: url },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
 function runMigration(service, url) {
   execFileSync(process.execPath, ['scripts/migrate.mjs'], {
     cwd: join(ROOT, 'services', service),
@@ -1267,6 +1277,7 @@ async function up(argv) {
   runMigration('identity-svc', pgUrl(demoDbUsers.identity, 'peaket_demo_identity', pw));
   runMigration('core-svc', pgUrl('postgres', 'peaket_demo_core', pw));
   await ensureCoreRoles(pw, secretsMod.demoCoreRolesSql);
+  seedSeatmapTemplates(pgUrl('postgres', 'peaket_demo_core', pw));
   runMigration('purchase-svc', pgUrl(demoDbUsers.purchase, 'peaket_demo_purchase', pw));
   runMigration('payment-svc', pgUrl(demoDbUsers.payment, 'peaket_demo_payment', pw));
   runMigration('ticket-svc', pgUrl(demoDbUsers.ticket, 'peaket_demo_ticket', pw));

@@ -1,7 +1,7 @@
 'use client';
 // 템플릿으로 시작(ADR-0066, ADR-0264 결정 1·17, d5 §6.5): 공개된 10종 카드에서 고르고 변형·목표 좌석 수를 정한다.
 // 등록한 공연은 POST …/seatmap으로 서버가 만들고, 등록 전 초안은 같은 나누기 규칙으로 여기서 만든다(ADR-0607 결정 7). 이미 좌석이 있으면 409면 지우고 다시 만들지 묻는다.
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, useQuery } from '@tanstack/react-query';
@@ -31,6 +31,9 @@ interface Summary {
   variants: Variant[];
   schematicUrl: string;
   version: number;
+  /** 실제 공연장의 구역 구성을 따른 것이면 공연장 이름 */
+  venueName?: string | null;
+  capacityNote?: string | null;
 }
 interface Detail extends Summary {
   layout: unknown;
@@ -49,6 +52,38 @@ const valueOf = (v: Variant): string | number | boolean => {
   if (v.kind === 'NUMBER') return typeof v.defaultValue === 'number' ? v.defaultValue : (v.min ?? 0);
   return typeof v.defaultValue === 'string' ? v.defaultValue : (v.options?.[0] ?? '');
 };
+
+/** 카드가 많아 설정이 아래에 가려진다. 고르면 보이는 자리로 옮긴다 */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
+
+interface TemplateGroupProps {
+  title: string;
+  note?: string;
+  items: readonly Summary[];
+  pickedId: string | undefined;
+  onPick: (s: Summary) => void;
+}
+function TemplateGroup({ title, note, items, pickedId, onPick }: TemplateGroupProps) {
+  const headId = useId();
+  if (items.length === 0) return null;
+  return (
+    <section className="col" style={{ gap: 8 }} aria-labelledby={headId}>
+      <h3 className="t-md fw-b" id={headId}>
+        {title}
+      </h3>
+      {note ? <p className="t-xs muted">{note}</p> : null}
+      <div className="grid gap-3 md:grid-cols-3" role="group" aria-labelledby={headId}>
+        {items.map((s) => (
+          <button key={s.templateId} className="card pad col" type="button" style={{ gap: 6, textAlign: 'left' }} aria-pressed={pickedId === s.templateId} onClick={() => onPick(s)}>
+            <img src={new URL(s.schematicUrl).pathname} alt={`${s.name} 개략도`} loading="lazy" style={{ width: '100%', height: 130, objectFit: 'contain', background: '#f7f9fc', borderRadius: 6 }} />
+            <span className="t-md fw-b">{s.name}</span>
+            <span className="t-xs muted">{`${s.summary} · ${s.sectionCount}구역`}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string | null; onClose: () => void; onCreated: (layout: unknown, etag: string | null) => void }) {
   const templates = asyncReadOf(useQuery(templatesQuery));
@@ -114,20 +149,16 @@ export function TemplatePicker({ productionId, onClose, onCreated }: { productio
             지금 쓸 수 있는 템플릿이 없습니다
           </p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2" role="group" aria-label="좌석맵 템플릿">
-            {templates.data.map((s) => (
-              <button key={s.templateId} className="card pad col" type="button" style={{ gap: 6, textAlign: 'left' }} aria-pressed={detail?.templateId === s.templateId} onClick={() => void pick(s)}>
-                <img src={new URL(s.schematicUrl).pathname} alt={`${s.name} 개략도`} style={{ width: '100%', height: 110, objectFit: 'contain', background: '#f7f9fc', borderRadius: 6 }} />
-                <span className="t-md fw-b">{s.name}</span>
-                <span className="t-xs muted">{`${s.summary} · ${s.sectionCount}구역`}</span>
-              </button>
-            ))}
-          </div>
+          <>
+            <TemplateGroup title="실제 공연장" note="공연장의 구역 이름을 따라 그렸습니다. 도면이 아니므로 공연장에서 받은 배치도와 대조해 고치세요." items={templates.data.filter((s) => s.venueName)} pickedId={detail?.templateId} onPick={(s) => void pick(s)} />
+            <TemplateGroup title="흔한 모양" items={templates.data.filter((s) => !s.venueName)} pickedId={detail?.templateId} onPick={(s) => void pick(s)} />
+          </>
         )}
 
         {detail ? (
-          <section className="card-flat col" style={{ gap: 10 }} aria-label="템플릿 설정">
+          <section key={detail.templateId} ref={reveal} className="card-flat col" style={{ gap: 10 }} aria-label="템플릿 설정">
             <h3 className="t-md fw-b">{detail.name}</h3>
+            {detail.capacityNote ? <p className="t-sm muted">{detail.capacityNote}</p> : null}
             <div className="field" style={{ gap: 4 }}>
               <label className="label" htmlFor="tpl-capacity">
                 목표 좌석 수

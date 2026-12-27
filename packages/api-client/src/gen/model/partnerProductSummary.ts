@@ -20,6 +20,11 @@ export interface PartnerProductSummary {
   name: string;
   /** product_type.code(MERCH·PARKING·VIP·FAST_LANE 등) */
   type: string;
+  /**
+     * 대표 사진. 파생본 묶음의 기준 주소(ShopProductSummary.imageUrl과 같은 값). 사진이 없으면 null
+     * @nullable
+     */
+  imageUrl?: string | null;
   ticketLinked: boolean;
   /** 저장 값과 판매 기간·재고로 계산한 값 */
   status: PartnerProductSummaryStatus;

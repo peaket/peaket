@@ -51,6 +51,8 @@ export interface FillRule {
   rowLabel?: 'NUMBER' | 'ALPHA';
   firstNumber?: number;
   numberFrom?: 'LEFT' | 'RIGHT';
+  /** 좌석이 바라보는 방향(도, 오른쪽 0, 시계 방향). 직선 행에만 쓰고, 없으면 무대 쪽이다 */
+  facingDeg?: number;
 }
 
 export interface Section {

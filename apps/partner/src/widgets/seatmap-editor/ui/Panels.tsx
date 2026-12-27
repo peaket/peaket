@@ -16,7 +16,7 @@ import { NumField, Radio, TextField } from './fields';
 import { AutoOrderPanel } from './AutoOrderPanel';
 import { RowPanel } from './RowPanel';
 import { TracePanel } from './TracePanel';
-import { applyFill, type FillPreview, jobError, previewFill } from './controller';
+import { applyFill, emptySections, fillEmpty, type FillPreview, jobError, previewFill } from './controller';
 
 const H = ({ children }: { children: string }) => <h2 className="t-md fw-b">{children}</h2>;
 
@@ -47,7 +47,7 @@ function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore;
   if (step === 1 && sel) return <ShapeProps store={store} onMessage={onMessage} />;
   return (
     <>
-      {step === 2 ? <p className="t-sm muted">채울 구역을 캔버스나 좌석 계층에서 고르세요.</p> : null}
+      {step === 2 ? <FillEmptyPanel store={store} onMessage={onMessage} /> : null}
       {step === 3 ? <p className="t-sm muted">좌석을 누르거나 끌어 상자로 고르세요. 두 번 누르면 그 행 전체, Shift로 더합니다. 행을 통째로 고르면 휘기, 간격, 좌석 수를 바꿉니다.</p> : null}
       <TiersPanel store={store} />
       {step === 1 ? <AutoOrderPanel store={store} /> : null}
@@ -177,6 +177,38 @@ function ArcFields({ shape, disabled, onArc, canvas }: { shape: Shape; disabled:
   );
 }
 
+/** ② 구역을 고르지 않았을 때: 구역을 고르라는 안내와 빈 구역을 한 번에 채우는 버튼 */
+function FillEmptyPanel({ store, onMessage }: { store: EditorStore; onMessage: (t: string) => void }) {
+  const count = useStore(store, (s) => emptySections(s.doc).length);
+  const locked = useStore(store, (s) => s.locked);
+  const [busy, setBusy] = useState(false);
+  const fill = async () => {
+    setBusy(true);
+    try {
+      const done = await fillEmpty(store);
+      if (done) onMessage(done);
+    } catch (e) {
+      const t = jobError(e);
+      if (t) onMessage(t);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <p className="t-sm muted">채울 구역을 캔버스나 좌석 계층에서 고르세요.</p>
+      {count > 0 ? (
+        <>
+          <p className="t-sm">좌석이 없는 구역이 {count}개입니다. 구역마다 정해 둔 좌석 수와 규칙으로 한 번에 채웁니다.</p>
+          <button className="btn btn-primary btn-sm" type="button" style={{ alignSelf: 'flex-start' }} disabled={locked || busy} aria-busy={busy || undefined} onClick={() => void fill()}>
+            빈 구역 모두 채우기
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function FillPanel({ store, sectionId, onMessage, onConfirmRefill }: { store: EditorStore; sectionId: string; onMessage: (t: string) => void; onConfirmRefill: (n: number, go: () => void) => void }) {
   const section = useStore(store, (s) => sectionOf(s.doc, sectionId));
   const locked = useStore(store, (s) => s.locked);
@@ -255,6 +287,7 @@ function FillPanel({ store, sectionId, onMessage, onConfirmRefill }: { store: Ed
         {num('aisleWidthCm', '통로 폭', 'cm')}
         {num('firstNumber', '첫 번호')}
       </div>
+      {(rule.rowShape ?? 'STRAIGHT') === 'STRAIGHT' ? <FacingField rule={rule} disabled={locked} error={errors.facingDeg} onChange={(facingDeg) => set({ facingDeg })} /> : null}
       <Radio name="fill-label" legend="행 이름" value={rule.rowLabel ?? 'NUMBER'} disabled={locked} options={[{ value: 'NUMBER', label: '1열·2열' }, { value: 'ALPHA', label: 'A·B·C' }] as const} onChange={(v) => set({ rowLabel: v })} />
       <Radio name="fill-from" legend="번호 방향" value={rule.numberFrom ?? 'LEFT'} disabled={locked} options={[{ value: 'LEFT', label: '무대를 보고 왼쪽부터' }, { value: 'RIGHT', label: '오른쪽부터' }] as const} onChange={(v) => set({ numberFrom: v })} />
       <div className="row wrap" style={{ gap: 6 }}>
@@ -271,6 +304,24 @@ function FillPanel({ store, sectionId, onMessage, onConfirmRefill }: { store: Ed
     </div>
   );
 }
+
+/** 직선 행의 좌석이 바라보는 방향. 정하지 않으면 무대 쪽이다 */
+function FacingField({ rule, disabled, error, onChange }: { rule: FillRule; disabled: boolean; error: string | undefined; onChange: (deg: number | undefined) => void }) {
+  const isFixed = rule.facingDeg !== undefined;
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <Radio name="fill-facing" legend="좌석이 보는 방향" value={isFixed ? 'FIXED' : 'STAGE'} disabled={disabled} options={[{ value: 'STAGE', label: '무대 쪽' }, { value: 'FIXED', label: '직접 정하기' }] as const} onChange={(v) => onChange(v === 'FIXED' ? UPWARD : undefined)} />
+      {isFixed ? (
+        <>
+          <NumField id="fill-facingDeg" label="방향" unit="°" value={rule.facingDeg!} disabled={disabled} error={error} onCommit={(v) => onChange(((Math.round(v) % 360) + 360) % 360)} />
+          <p className="t-xs muted">오른쪽 0°, 아래 90°, 왼쪽 180°, 위 270°입니다. 무대 옆 관람석처럼 무대를 바로 보지 않는 구역에 씁니다.</p>
+        </>
+      ) : null}
+    </div>
+  );
+}
+/** 무대가 보통 화면 위쪽에 있다 */
+const UPWARD = 270;
 
 function SeatProps({ store }: { store: EditorStore }) {
   const doc = useStore(store, (s) => s.doc);

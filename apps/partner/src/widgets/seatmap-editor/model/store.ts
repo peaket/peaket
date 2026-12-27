@@ -283,6 +283,12 @@ export function removeShapeCmd(doc: EditorDoc, sel: Exclude<ShapeSel, null>): Co
   return command(doc, '구역 지우기', { sections: { [sel.id]: null }, order: doc.order.filter((x) => x !== sel.id) });
 }
 
+/** 구역을 돌리거나 뒤집으면 좌석이 바라보는 방향도 따라간다. 방향을 정하지 않은 규칙은 늘 무대 쪽이라 그대로다 */
+export function facingAfter(rule: FillRule | undefined, turn: (deg: number) => number): FillRule | undefined {
+  if (rule?.facingDeg === undefined) return rule;
+  return { ...rule, facingDeg: ((Math.round(turn(rule.facingDeg)) % 360) + 360) % 360 };
+}
+
 /** 구역 복제(1m 옮긴 자리, 좌석도 새 ID로) 또는 좌우 대칭 복제(대칭축의 거울 꼴, 좌석 x도 거울) */
 export function copySectionCmd(doc: EditorDoc, id: string, newId: string, seatId: () => string, mode: 'duplicate' | 'mirror'): Command | null {
   const s = sectionOf(doc, id);
@@ -303,7 +309,8 @@ export function copySectionCmd(doc: EditorDoc, id: string, newId: string, seatId
     seats = s.seats.map((x) => ({ ...x, seatId: seatId(), x: x.x + dx, y: x.y + dy }));
   }
   const { label: _l, ...rest } = s;
-  const copy: Section = { ...rest, sectionId: newId, name: newSectionName(doc), shape, seats };
+  const fillRule = mode === 'mirror' ? facingAfter(s.fillRule, (deg) => 180 - deg) : s.fillRule;
+  const copy: Section = { ...rest, sectionId: newId, name: newSectionName(doc), shape, seats, ...(fillRule ? { fillRule } : {}) };
   return command(doc, mode === 'mirror' ? '좌우 대칭 복제' : '복제', { sections: { [newId]: copy }, order: [...doc.order, newId] });
 }
 
@@ -312,6 +319,15 @@ export function fillCmd(doc: EditorDoc, id: string, seats: readonly Seat[], rule
   const s = sectionOf(doc, id);
   if (!s) return null;
   return command(doc, '구역 채우기', { sections: { [id]: { ...s, seats, fillRule: rule } } });
+}
+
+/** 여러 구역을 한 번에 채운다(되돌리기 한 번). 규칙은 구역이 이미 가진 것이다 */
+export function fillManyCmd(doc: EditorDoc, filled: ReadonlyMap<string, readonly Seat[]>): Command | null {
+  const sections = Object.fromEntries([...filled].flatMap(([id, seats]) => {
+    const s = sectionOf(doc, id);
+    return s ? [[id, { ...s, seats }]] : [];
+  }));
+  return Object.keys(sections).length > 0 ? command(doc, '빈 구역 채우기', { sections }) : null;
 }
 
 /** 좌석 명령(refine.ts가 만든 바뀐 구역). 좌석 속성 중 판매 제외·휠체어석·게이트만 바꾼 것은 잠긴 배치본에서도 받는다 */

@@ -1,5 +1,6 @@
 // ② 좌석 채우기 계산(CMP-077 SeatFillRule, ADR-0264 결정 6·21). 순수 함수이고 에디터 Worker가 부른다(시험은 Worker 없이 node로 한다).
 // - 무대 쪽: 구역 무게중심 → 무대 무게중심(무대가 없으면 캔버스 위 변 가운데) 방향 d. 오른쪽(무대를 보고) r = (−d.y, d.x).
+//   facingDeg가 있으면 직선 행의 d는 그 방향이다(무대 옆 관람석처럼 무대를 바로 보지 않는 구역, ADR-0609).
 // - 행: 직선은 d에 수직인 선, 곡선은 무대 무게중심이 중심인 호. 첫 행은 도형에서 무대에 가장 가까운 점에서 행 간격의 절반 안쪽, 그 뒤 행 간격마다.
 // - 좌석: 행 위에 좌석 간격마다, 좌석 중심이 도형 안이고 도형 변에서 좌석 간격의 절반 이상 떨어진 자리만. 세로 통로는 행마다 도형이 덮는 길이를
 //   (통로 수 + 1)묶음으로 고르게 나누고 묶음 사이에 통로 폭을 비운다.
@@ -23,7 +24,7 @@ export const FILL_DEFAULTS = {
 /** 좌석 수 상한(서버 SEATMAP_MAX_SEATS, docs/features/seat-hold.md §10) */
 export const MAX_SEATS = 50_000;
 
-export type FullRule = Required<Omit<FillRule, 'targetCount' | 'rows' | 'seatsPerRow'>> & Pick<FillRule, 'targetCount' | 'rows' | 'seatsPerRow'>;
+export type FullRule = Required<Omit<FillRule, 'targetCount' | 'rows' | 'seatsPerRow' | 'facingDeg'>> & Pick<FillRule, 'targetCount' | 'rows' | 'seatsPerRow' | 'facingDeg'>;
 
 /** 빈 칸(undefined)은 기본값으로 */
 export const fullRule = (r: FillRule): FullRule => ({ ...FILL_DEFAULTS, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)) }) as FullRule;
@@ -55,13 +56,14 @@ export interface Frame {
   base: number;
 }
 
-export function frameOf(shape: readonly Pt[], stage: readonly Shape[], canvas: { width: number; height: number }): Frame {
+export function frameOf(shape: readonly Pt[], stage: readonly Shape[], canvas: { width: number; height: number }, rule?: Pick<FillRule, 'rowShape' | 'facingDeg'>): Frame {
   const S = stageCenter(stage, canvas);
   const C = centroid(shape);
   const vx = S[0] - C[0];
   const vy = S[1] - C[1];
   const len = Math.hypot(vx, vy);
-  const d: Pt = len < 1e-9 ? [0, -1] : [vx / len, vy / len];
+  const facing = rule?.rowShape === 'CURVED' ? undefined : rule?.facingDeg;
+  const d: Pt = facing !== undefined ? [Math.cos((facing * Math.PI) / 180), Math.sin((facing * Math.PI) / 180)] : len < 1e-9 ? [0, -1] : [vx / len, vy / len];
   return { S, d, r: [-d[1], d[0]], base: Math.atan2(-vy, -vx) };
 }
 
@@ -243,6 +245,7 @@ export function fillRuleErrors(r: FillRule): Record<string, string> {
   else if (!e.seatSpacingCm && f.rowSpacingCm < f.seatSpacingCm) e.rowSpacingCm = '행 간격은 좌석 간격 이상이어야 합니다';
   if (!int(f.aisles) || f.aisles < 0 || f.aisles > 20) e.aisles = '세로 통로는 0~20개입니다';
   if (!int(f.aisleWidthCm) || f.aisleWidthCm < 1) e.aisleWidthCm = '통로 폭은 1cm 이상입니다';
+  if (f.facingDeg !== undefined && (!int(f.facingDeg) || f.facingDeg < 0 || f.facingDeg > 359)) e.facingDeg = '방향은 0~359도입니다';
   if (!int(f.firstNumber) || f.firstNumber < 1) e.firstNumber = '첫 번호는 1 이상입니다';
   return e;
 }
@@ -251,7 +254,7 @@ export function fillRuleErrors(r: FillRule): Record<string, string> {
 export function fillSection(shape: readonly Pt[], rule: FillRule, stage: readonly Shape[], canvas: { width: number; height: number }): FillResult {
   const f = fullRule(rule);
   if (Object.keys(fillRuleErrors(rule)).length > 0) return { seats: [], target: 0, capacity: 0 };
-  const frame = frameOf(shape, stage, canvas);
+  const frame = frameOf(shape, stage, canvas, f);
   const target = f.method === 'COUNT' ? f.targetCount! : f.rows! * f.seatsPerRow!;
   const rows: Pt[][] = [];
   let capacity = 0;

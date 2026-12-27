@@ -142,6 +142,9 @@ export const partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleAislesMin = 
 
 export const partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleFirstNumberMin = 0;
 
+export const partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleFacingDegMin = 0;
+export const partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleFacingDegMax = 359;
+
 export const partnerDraftPutContentSeatmapPriceTiersItemTierIdMax = 64;
 
 export const partnerDraftPutContentSeatmapPriceTiersItemNameMax = 200;
@@ -307,7 +310,8 @@ export const PartnerDraftPut = zod.object({
   "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
   "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
   "firstNumber": zod.int().min(partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
-  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)'),
+  "facingDeg": zod.int().min(partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleFacingDegMin).max(partnerDraftPutContentSeatmapLayoutSectionsItemFillRuleFacingDegMax).optional().describe('좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)')
 }).strict().optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
   "seats": zod.array(zod.object({
   "seatId": zod.string().describe('좌석 ID. 이 배치본에 이미 있는 소문자 UUID면 그대로 두고, 아니면(가져오기의 자리표시 등) 서버가 새 UUIDv7을 매긴다. 응답은 서버 ID다(추천 적용 2026-11-10, ADR-0260 결정 2)'),

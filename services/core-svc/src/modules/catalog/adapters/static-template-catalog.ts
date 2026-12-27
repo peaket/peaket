@@ -10,7 +10,7 @@ export class StaticTemplateCatalog implements TemplateCatalog {
 
   /**
    * 템플릿 정의를 받아 ID·코드가 겹치지 않는지 확인한다.
-   * 코드 10종이 모두 있어야 시작한다. 하나라도 빠지면 템플릿 선택 카드가 조용히 비므로 부팅을 막는다.
+   * 모든 코드가 있어야 시작한다. 하나라도 빠지면 템플릿 선택 카드가 조용히 비므로 부팅을 막는다.
    */
   constructor(defs: readonly TemplateDefinition[]) {
     for (const d of defs) {
@@ -18,7 +18,7 @@ export class StaticTemplateCatalog implements TemplateCatalog {
       this.#byId.set(d.templateId, d);
     }
     const codes = new Set(defs.map((d) => d.code));
-    if (defs.length !== TEMPLATE_CODES.length || TEMPLATE_CODES.some((c) => !codes.has(c))) throw new Error(`템플릿 10종이 아니다: ${defs.length}종`);
+    if (defs.length !== TEMPLATE_CODES.length || TEMPLATE_CODES.some((c) => !codes.has(c))) throw new Error(`템플릿이 ${TEMPLATE_CODES.length}종이 아니다: ${defs.length}종`);
     this.#all = [...defs];
   }
 
@@ -60,7 +60,7 @@ function parseTemplate(text: string, name: string): TemplateDefinition {
     if (!s.shape || !Array.isArray(s.shape.points) || s.shape.points.length < 3) fail(`shape ${s.sectionId}`);
     if (!s.fillRule || typeof s.fillRule !== 'object') fail(`fillRule ${s.sectionId}`);
   }
-  return v as TemplateDefinition;
+  return { venueName: null, capacityNote: null, ...v } as TemplateDefinition;
 }
 
 /** 템플릿을 넣지 않은 시험·대역: 목록은 비고 만들기는 404다(조용히 틀린 템플릿을 만들지 않는다) */

@@ -33,11 +33,16 @@ export const seatmapTemplateTwoLayoutSectionsItemFillRuleAislesMin = 0;
 
 export const seatmapTemplateTwoLayoutSectionsItemFillRuleFirstNumberMin = 0;
 
+export const seatmapTemplateTwoLayoutSectionsItemFillRuleFacingDegMin = 0;
+export const seatmapTemplateTwoLayoutSectionsItemFillRuleFacingDegMax = 359;
+
 
 export const SeatmapTemplate = zod.object({
   "templateId": zod.string().optional().describe('venue kind TEMPLATE의 ID'),
-  "code": zod.enum(['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT']).optional(),
-  "name": zod.string().optional().describe('예 \'실내 아레나 · 엔드 스테이지\'. 특정 공연장 이름을 쓰지 않는다'),
+  "code": zod.enum(['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT', 'KSPO-DOME', 'GOCHEOK-SKYDOME', 'INSPIRE-ARENA', 'JAMSIL-ARENA', 'OLYMPIC-HANDBALL', 'JANGCHUNG-ARENA', 'OLYMPIC-HALL', 'BLUESQUARE-WON', 'PEACE-HALL']).optional(),
+  "name": zod.string().optional().describe('예 \'실내 아레나 · 엔드 스테이지\'. 실제 공연장이면 공연장 이름이다'),
+  "venueName": zod.string().nullish().describe('실제 공연장의 구역 구성을 따른 템플릿이면 공연장 이름. 흔한 모양이면 null(ADR-0609)'),
+  "capacityNote": zod.string().nullish().describe('실제 공연장 템플릿의 좌석 수 근거(예 \'공개된 총 좌석 15,000석\'). 흔한 모양이면 null'),
   "family": zod.enum(['ARENA', 'DOME', 'STADIUM', 'THEATER', 'HALL', 'FLAT']).optional(),
   "defaultCapacity": zod.int().optional().describe('기본 좌석 수 [가정](예 약 12,000). 파트너가 목표 좌석 수로 바꾼다'),
   "levelCount": zod.int().optional().describe('층 수'),
@@ -54,7 +59,7 @@ export const SeatmapTemplate = zod.object({
 })).optional().describe('고를 수 있는 것(돌출 길이, 그라운드 구역 수, 오케스트라 피트 있음·없음, 합창석 판매 여부, 블록 수). 없으면 빈 배열'),
   "schematicUrl": zod.url().optional().describe('개략도 SVG(템플릿과 함께 배포한 정적 파일)'),
   "version": zod.int().optional().describe('템플릿 판')
-}).describe('좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양을 본뜬 출발점이고 실제 공연장의 배치도가 아니다').and(zod.object({
+}).describe('좌석맵 템플릿 카드(템플릿 고르기, 소유자 요청 2026-10-19, 목록은 추천 적용 2026-10-19, ADR-0066). 흔한 공연장 모양 10종과 실제 공연장의 구역 이름을 따른 것(venueName이 있는 것, ADR-0609)이 있다. 둘 다 출발점이고 공연장이 준 배치도를 대신하지 않는다').and(zod.object({
   "layout": zod.object({
   "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
   "templateVenueId": zod.string().optional().describe('복제한 공연장 틀 ID. 배치본은 틀을 복제한 공연용 사본이고 편집은 그 사본에만 미친다(추천 적용 2026-10-14, ADR-0063)'),
@@ -131,7 +136,8 @@ export const SeatmapTemplate = zod.object({
   "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
   "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
   "firstNumber": zod.int().min(seatmapTemplateTwoLayoutSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
-  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)')
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)'),
+  "facingDeg": zod.int().min(seatmapTemplateTwoLayoutSectionsItemFillRuleFacingDegMin).max(seatmapTemplateTwoLayoutSectionsItemFillRuleFacingDegMax).optional().describe('좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)')
 }).optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
   "seats": zod.array(zod.object({
   "seatId": zod.string(),

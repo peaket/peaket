@@ -46,11 +46,11 @@ const create = (id: string, body: unknown, h = identity.partner(TENANT, 'partner
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
 
 describe('좌석맵 템플릿(메모리)', () => {
-  test('S-T40 ① 목록은 10종이고 하나는 도형·fillRule·등급 기본값을 주며 좌석이 없다 [ASVS v5.0.0-3.5.3]', async () => {
+  test('S-T40 ① 목록은 19종이고 하나는 도형·fillRule·등급 기본값을 주며 좌석이 없다 [ASVS v5.0.0-3.5.3]', async () => {
     const list = await svc.http.inject({ method: 'GET', url: '/v1/partner/seatmap-templates', headers: identity.partner(TENANT, 'partner_member') });
     expect(list.statusCode).toBe(200);
     expect(GetPartnerSeatmapTemplatesResponse.safeParse(json(list)).success).toBe(true);
-    expect((json(list).items as unknown[]).length).toBe(10);
+    expect((json(list).items as unknown[]).length).toBe(19);
     const one = await svc.http.inject({ method: 'GET', url: `/v1/partner/seatmap-templates/${first.templateId}`, headers: identity.partner(TENANT) });
     expect(one.statusCode).toBe(200);
     expect(GetPartnerSeatmapTemplateResponse.safeParse(json(one)).success).toBe(true);

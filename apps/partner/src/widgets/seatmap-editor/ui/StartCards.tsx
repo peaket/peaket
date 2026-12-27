@@ -36,7 +36,7 @@ export function StartCards({ store, productionId, onStarted, onCreated, onNotFou
           </button>
           <button className="card pad col" type="button" style={{ gap: 6, textAlign: 'left' }} onClick={() => setOpen('template')}>
             <span className="t-md fw-b">템플릿으로 시작</span>
-            <span className="t-sm muted">공연장 모양 10종에서 구역과 채우기 규칙을 가져옵니다</span>
+            <span className="t-sm muted">KSPO DOME·고척스카이돔 같은 실제 공연장이나 흔한 모양에서 고릅니다</span>
           </button>
           <button className="card pad col" type="button" style={{ gap: 6, textAlign: 'left' }} onClick={() => setOpen('import')}>
             <span className="t-md fw-b">파일 가져오기</span>

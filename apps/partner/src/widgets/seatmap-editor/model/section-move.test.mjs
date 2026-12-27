@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { moveBy, setArcOf, setRectOf, TURN_OUTSIDE_TEXT } from './section-move.ts';
 import { pointInPolygon, rectParams, withArc, withRect } from './shapes.ts';
-import { createEditorStore } from './store.ts';
+import { copySectionCmd, createEditorStore, fillManyCmd } from './store.ts';
 
 const CANVAS = { width: 8_000, height: 6_000 };
 const S1 = { kind: 'section', id: 's1' };
@@ -126,4 +126,26 @@ test('FE-T46 ⑫ SM-09 잠긴 배치본은 구역 옮기기를 받지 않는다'
   const store = createEditorStore(doc, 1, true);
   assert.equal(store.getState().exec(moveBy(doc, S1, 100, 0).cmd), false);
   assert.equal(store.getState().doc, doc);
+});
+
+test('ADR-0609 VT-06 구역을 돌리거나 뒤집으면 좌석이 보는 방향도 따라가고, 정하지 않은 방향은 그대로 무대 쪽이다', () => {
+  const doc = docOf(rect(), { fillRule: { method: 'COUNT', targetCount: 10, facingDeg: 350 } });
+  const from = rectParams(doc.sections.s1.shape.points);
+  assert.equal(sec(apply(doc, setRectOf(doc, S1, { ...from, rotation: 30 }))).fillRule.facingDeg, 20);
+  const mirrored = apply(doc, { cmd: copySectionCmd(doc, 's1', 's2', () => crypto.randomUUID(), 'mirror') });
+  assert.equal(mirrored.getState().doc.sections.s2.fillRule.facingDeg, 190);
+  const plain = docOf(rect(), { fillRule: { method: 'COUNT', targetCount: 10 } });
+  assert.deepEqual(sec(apply(plain, setRectOf(plain, S1, { ...from, rotation: 30 }))).fillRule, { method: 'COUNT', targetCount: 10 });
+});
+
+test('ADR-0609 VT-07 빈 구역 모두 채우기는 되돌리기 한 번에 모두 비고, 규칙은 그대로다', () => {
+  const base = docOf(rect(), { seats: [], fillRule: { method: 'COUNT', targetCount: 1 } });
+  const doc = { ...base, order: ['s1', 's2'], sections: { ...base.sections, s2: { ...base.sections.s1, sectionId: 's2', name: 'B' } } };
+  const seat = (seatId) => ({ seatId, row: '1', number: 1, x: 1_100, y: 1_100 });
+  const store = apply(doc, { cmd: fillManyCmd(doc, new Map([['s1', [seat('a')]], ['s2', [seat('b')]]])) });
+  const counts = () => ['s1', 's2'].map((id) => store.getState().doc.sections[id].seats.length);
+  assert.deepEqual(counts(), [1, 1]);
+  store.getState().undo();
+  assert.deepEqual(counts(), [0, 0]);
+  assert.deepEqual(sec(store).fillRule, { method: 'COUNT', targetCount: 1 });
 });

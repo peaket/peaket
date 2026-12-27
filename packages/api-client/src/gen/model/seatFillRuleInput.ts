@@ -66,4 +66,10 @@ export interface SeatFillRuleInput {
   firstNumber?: number;
   /** 번호 방향(무대를 보고 왼쪽부터·오른쪽부터) */
   numberFrom?: SeatFillRuleInputNumberFrom;
+  /**
+     * 좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)
+     * @minimum 0
+     * @maximum 359
+     */
+  facingDeg?: number;
 }
