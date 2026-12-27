@@ -372,6 +372,7 @@ spec:
       - X-Requested-With
     exposeHeaders:
       - X-Trace-Id
+      - Content-Disposition
       - ETag
       - Retry-After
       - WWW-Authenticate
@@ -443,6 +444,7 @@ spec:
       - X-Requested-With
     exposeHeaders:
       - X-Trace-Id
+      - Content-Disposition
       - ETag
       - Retry-After
       - WWW-Authenticate
@@ -490,6 +492,7 @@ spec:
       - X-Requested-With
     exposeHeaders:
       - X-Trace-Id
+      - Content-Disposition
       - ETag
       - Retry-After
       - WWW-Authenticate
@@ -667,6 +670,7 @@ spec:
       - X-Requested-With
     exposeHeaders:
       - X-Trace-Id
+      - Content-Disposition
       - ETag
       - Retry-After
       - WWW-Authenticate

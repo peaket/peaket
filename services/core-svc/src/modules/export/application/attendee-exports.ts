@@ -10,6 +10,7 @@ import {
   ExportProblem,
   exportView,
   MAX_EXPORT_ROWS,
+  MAX_PDF_EXPORT_ROWS,
   retentionEnded,
   validateExportBody,
   xlsxFile,
@@ -18,6 +19,7 @@ import {
   type ExportFile,
   type ExportFormat,
 } from '../domain/export.js';
+import { pdfFile } from './attendee-pdf.js';
 import { maskName, maskPhone } from '../../shop/index.js';
 
 export interface ExportDeps {
@@ -146,10 +148,10 @@ export class AttendeeExports {
       const now = new Date(this.d.clock.now());
       if (retentionEnded(found.endsAt, now)) throw retention();
       const { reason, format } = validateExportBody(body);
-      if (format === 'PDF') throw new ExportProblem('export-format-unavailable', 503, '이 파일 형식은 아직 만들 수 없습니다');
       const rows = await this.#readAll(promoterId, eventId);
       const label = safeLabel(found.title);
-      const file = format === 'CSV' ? csvFile(rows, label) : xlsxFile(rows, label);
+      if (format === 'PDF' && rows.length > MAX_PDF_EXPORT_ROWS) throw new ExportProblem('invalid-query', 422, 'PDF로 받기에는 명단이 너무 깁니다. 엑셀이나 CSV로 받아 주세요');
+      const file = format === 'CSV' ? csvFile(rows, label) : format === 'XLSX' ? xlsxFile(rows, label) : pdfFile(rows, label, found, now);
       const displayName = await this.#displayName(actor);
       const record: AttendeeExportRecord = {
         exportId: uuidv7(this.d.clock),

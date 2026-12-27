@@ -154,7 +154,7 @@ export function partnerGateway(env = process.env) {
     return {
       'access-control-allow-origin': origin,
       'access-control-allow-credentials': 'true',
-      'access-control-expose-headers': 'ETag, Retry-After, WWW-Authenticate, X-Trace-Id',
+      'access-control-expose-headers': 'Content-Disposition, ETag, Retry-After, WWW-Authenticate, X-Trace-Id',
       vary: 'Origin',
     };
   }

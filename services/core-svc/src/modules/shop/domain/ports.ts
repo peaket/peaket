@@ -33,7 +33,7 @@ export interface ProductEventDirectory {
 
 /** 파트너 회차 찾기(명단 내려받기·권한 확인). 소속 파트너의 회차만 준다. */
 export interface PartnerEventDirectory {
-  find(promoterId: string, eventId: string): Promise<{ eventId: string; title: string; endsAt: Date } | undefined>;
+  find(promoterId: string, eventId: string): Promise<{ eventId: string; title: string; endsAt: Date; startsAt?: Date } | undefined>;
 }
 
 /** 팬 상품 목록의 거르기(openapi listShopProducts: type·linkedEventId만 받는다) */

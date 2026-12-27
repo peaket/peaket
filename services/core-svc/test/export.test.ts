@@ -136,6 +136,30 @@ describe('I-T53·J-T26 예매자 명단', () => {
     expect(exportsStore.events.at(-1)).toMatchObject({ topic: 'audit.data-accessed', value: { action: 'DOWNLOAD', reason: '현장 명단 대조', format: 'CSV', targetCount: 2, actorRole: 'partner_admin' } });
   });
 
+  test('J-T26 PDF로도 받고, 이력과 접속기록에 PDF로 남는다', async () => {
+    const r = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '현장 종이 대조', format: 'PDF' }) });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toBe('application/pdf');
+    expect(decodeURIComponent(String(r.headers['content-disposition']))).toContain('LUMEN 콘서트_예매자명단.pdf');
+    const drawn = [...r.rawPayload.toString('latin1').matchAll(/<([0-9a-f]*)> Tj/g)].map((m) => Buffer.from(m[1]!, 'hex').swap16().toString('utf16le'));
+    expect(drawn).toEqual(expect.arrayContaining(['LUMEN 콘서트 예매자 명단', '김민수', '010-1234-5678']));
+    expect(exportsStore.events.at(-1)).toMatchObject({ value: { action: 'DOWNLOAD', reason: '현장 종이 대조', format: 'PDF', targetCount: 2 } });
+  });
+
+  test('J-T26 PDF로 만들기에 너무 긴 명단은 422이고 이력을 남기지 않는다', async () => {
+    const row = (await merch.listAttendees(TENANT, EVENT, 1)).items[0]!;
+    let page = 0;
+    source.override = { list: async () => ({ items: Array.from({ length: 1_000 }, () => row), nextCursor: ++page > 20 ? null : `p${page}` }), count: async () => ({ bookings: 0, tickets: 0 }) };
+    try {
+      const before = exportsStore.events.length;
+      const r = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '현장 종이 대조', format: 'PDF' }) });
+      expect(r.statusCode).toBe(422);
+      expect(exportsStore.events.length).toBe(before);
+    } finally {
+      delete source.override;
+    }
+  });
+
   test('J-T26 ② XLSX는 ZIP 머리로 시작하고 파일 이름이 붙는다', async () => {
     const r = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '회계 확인', format: 'XLSX' }) });
     expect(r.statusCode).toBe(200);

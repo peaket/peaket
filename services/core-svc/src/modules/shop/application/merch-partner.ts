@@ -21,7 +21,7 @@ import {
   type PartnerStats,
   type ShipmentImportResult,
 } from '../domain/merch-partner.js';
-import { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from '../domain/merch-partner-export.js';
+import { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from './merch-partner-export.js';
 import type { MerchPartnerExportReauth, MerchPartnerStore } from '../domain/merch-partner-ports.js';
 import { ReauthUnavailable } from '../domain/merch-ports.js';
 import type { ShopLogger } from './shop-signals.js';

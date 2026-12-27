@@ -46,7 +46,7 @@ export interface AttendeeSource {
 
 export interface PartnerEventLookup {
   /** 소속 파트너의 회차만. 없거나 다른 파트너 회차면 undefined */
-  find(promoterId: string, eventId: string): Promise<{ eventId: string; title: string; endsAt: Date } | undefined>;
+  find(promoterId: string, eventId: string): Promise<{ eventId: string; title: string; endsAt: Date; startsAt?: Date } | undefined>;
 }
 
 export interface BookersReauth {

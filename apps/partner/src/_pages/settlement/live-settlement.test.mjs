@@ -650,7 +650,7 @@ test('FR-027 실무자도 고른 회차의 정산서를 고른 형식으로 내�
   assert.deepEqual(s.server.calls.filter((c) => `${c.method} ${c.path}` === EXPORT).map((c) => JSON.parse(c.body)), Array(2).fill({ format: 'PDF' }));
 });
 
-test('FR-027 예매자 명단은 [ 더 보기 ]로 끝까지 잇고 회차를 일시로 적는다. 서버가 만들지 못하는 PDF는 고를 수 없다', async (t) => {
+test('FR-027 예매자 명단은 [ 더 보기 ]로 끝까지 잇고 회차를 일시로 적으며, 내려받기는 엑셀·CSV·PDF를 고른다', async (t) => {
   const rowOf = (n) => ({ orderId: `0190f3a1-7c2e-7a00-8000-0000000${String(n).padStart(5, '0')}`, buyerNameMasked: '이*름', buyerPhoneMasked: '010-****-0000', eventId: R1, seats: [{ seatLabel: `1열 ${n}번`, tier: 'R' }], ticketCount: 1 });
   const pageOf = (from, count, nextCursor) => ({ items: Array.from({ length: count }, (_, i) => rowOf(from + i)), nextCursor, bookingCount: 103, ticketCount: 103, asOf: '2026-12-22T00:00:00.000Z' });
   const s = await openSettlement(t, { server: serverWith({ [`GET ${readOf(R1, 'attendees')}`]: (req) => ok(req.query.includes('cursor=next') ? pageOf(101, 3, null) : pageOf(1, 100, 'next'))() }) });
@@ -663,5 +663,5 @@ test('FR-027 예매자 명단은 [ 더 보기 ]로 끝까지 잇고 회차를 �
   assert.equal(s.buttons('더 보기').length, 0);
   assert.ok(words(s).includes(KST_LABEL[R1]) && !words(s).includes(R1), '회차를 ID로 적었다');
   await pressed(s, '명단 내려받기');
-  assert.deepEqual(flat(openDialog(s)).filter((n) => n.tag === 'label' && /^(XLSX|CSV|PDF)$/.test(nameOf(n))).map(nameOf), ['XLSX', 'CSV']);
+  assert.deepEqual(flat(openDialog(s)).filter((n) => n.tag === 'label' && /^(XLSX|CSV|PDF)$/.test(nameOf(n))).map(nameOf), ['XLSX', 'CSV', 'PDF']);
 });

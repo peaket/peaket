@@ -40,8 +40,7 @@ function LogLock() {
 
 const PAGE_SIZE = 100;
 
-/** 계약에는 PDF도 있지만 서버가 아직 만들지 못한다(503 export-format-unavailable). 만들 수 있는 형식만 고르게 한다 */
-const ROSTER_FORMATS = ['XLSX', 'CSV'] as const;
+const ROSTER_FORMATS = ['XLSX', 'CSV', 'PDF'] as const;
 type RosterFormat = (typeof ROSTER_FORMATS)[number];
 
 export interface LiveRound {

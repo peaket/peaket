@@ -70,7 +70,7 @@ export {
   type ShipmentImportRow,
 } from './domain/merch-partner.js';
 export { DATA_ACCESSED_TOPIC as MERCH_DATA_ACCESSED_TOPIC, deliveryExportedEvent, deliveryViewedEvent, type DeliveryAccessEvent } from './domain/merch-delivery-access.js';
-export { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from './domain/merch-partner-export.js';
+export { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from './application/merch-partner-export.js';
 export {
   MERCH_PARTNER_EXPORT_REAUTH,
   MERCH_PARTNER_STORE,

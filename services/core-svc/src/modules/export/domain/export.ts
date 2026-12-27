@@ -109,6 +109,9 @@ export function accessLogRetainUntil(createdAt: Date): Date {
 /** 내려받는 동안 서버가 들고 있는 행 수를 제한한다(J-T26 ② 스트리밍, 50만 행 [가정] 상한). */
 export const MAX_EXPORT_ROWS = 500_000;
 
+/** PDF로 만드는 행 수의 상한 [가정]. 만드는 동안 이 프로세스가 다른 요청을 받지 못하므로(2만 건에 약 0.6초), 그보다 크면 엑셀·CSV로 받게 한다 */
+export const MAX_PDF_EXPORT_ROWS = 20_000;
+
 export interface ExportFile {
   readonly body: Uint8Array;
   readonly contentType: string;
@@ -121,11 +124,13 @@ export interface ExportFile {
  */
 const safeCell = (value: string): string => (/^[=+\-@\t\r\0]/.test(value) ? `'${value}` : value);
 
+export const ATTENDEE_COLUMNS = ['예매자', '휴대폰', '예매번호', '좌석', '매수'];
+export const attendeeCells = (r: AttendeeRecord): string[] => [r.buyerName, r.buyerPhone, r.orderId, r.seatLabel ?? '', String(r.quantity)];
+
 /** 예매자 명단 CSV. 엑셀이 한글을 바로 읽도록 BOM을 붙이고, 줄은 CRLF로 끝낸다. 머리줄을 뺀 칸은 모두 따옴표로 감싼다 */
 export function csvFile(rows: readonly AttendeeRecord[], eventLabel: string): ExportFile {
-  const header = ['예매자', '휴대폰', '예매번호', '좌석', '매수'];
-  const lines = [header.join(',')];
-  for (const r of rows) lines.push([r.buyerName, r.buyerPhone, r.orderId, r.seatLabel ?? '', String(r.quantity)].map((v) => `"${safeCell(v).replaceAll('"', '""')}"`).join(','));
+  const lines = [ATTENDEE_COLUMNS.join(',')];
+  for (const r of rows) lines.push(attendeeCells(r).map((v) => `"${safeCell(v).replaceAll('"', '""')}"`).join(','));
   const body = new TextEncoder().encode(`\uFEFF${lines.join('\r\n')}\r\n`);
   return { body, contentType: 'text/csv; charset=utf-8', filename: `${eventLabel}_예매자명단.csv` };
 }
@@ -235,8 +240,7 @@ function columnName(i: number): string {
 
 /** 최소 XLSX 한 장. 공유 문자열 표 없이 칸마다 inlineStr로 써서 파일 구조를 단순하게 둔다(수식 주입은 CSV와 같은 규칙) */
 export function xlsxFile(rows: readonly AttendeeRecord[], eventLabel: string): ExportFile {
-  const header = ['예매자', '휴대폰', '예매번호', '좌석', '매수'];
-  const all = [header, ...rows.map((r) => [r.buyerName, r.buyerPhone, r.orderId, r.seatLabel ?? '', String(r.quantity)])];
+  const all = [ATTENDEE_COLUMNS, ...rows.map(attendeeCells)];
   const sheetRows = all
     .map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${columnName(c)}${r + 1}" t="inlineStr"><is><t>${xmlEscape(safeCell(v))}</t></is></c>`).join('')}</row>`)
     .join('');

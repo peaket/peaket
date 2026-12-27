@@ -1,7 +1,8 @@
 // 파트너 배송 명단 내려받기 파일(CSV·XLSX·PDF, SCR-023, POL-016·023, FR-064).
 // 칸은 받는 분 이름·연락처·배송 주소·주문번호·상품과 송장 묶음 등록에 쓰는 항목 번호다(openapi createPartnerMerchDeliveryExport).
 // CSV·XLSX는 수식으로 읽힐 첫 글자를 막고(guidelines §9), XLSX는 외부 라이브러리를 더하지 않으려고 최소 ZIP 한 장을 직접 만든다.
-import { fileDateOf } from './merch-partner.js';
+import { pdfTable } from '@peaket/platform';
+import { fileDateOf } from '../domain/merch-partner.js';
 
 export type DeliveryExportFormat = 'CSV' | 'XLSX' | 'PDF';
 
@@ -175,37 +176,17 @@ function xlsxFile(rows: readonly DeliveryExportRow[], nowMs: number): DeliveryEx
   };
 }
 
-/**
- * PDF 문자열: 모든 글자를 UTF-16BE 16진 문자열로 쓴다. 글꼴은 Adobe-Korea1 표준 CID 글꼴(HYSMyeongJo)이라
- * 한글은 보는 프로그램의 글꼴 대체에 맡긴다 [가정](글꼴 파일을 싣지 않는다).
- */
-function pdfText(v: string): string {
-  const bytes = Buffer.from(`\uFEFF${v}`, 'utf16le');
-  for (let i = 0; i + 1 < bytes.length; i += 2) [bytes[i], bytes[i + 1]] = [bytes[i + 1]!, bytes[i]!];
-  return `<${bytes.toString('hex').toUpperCase()}>`;
-}
+/** 칸 폭의 비율. HEADER와 같은 차례다 */
+const PDF_WEIGHTS = [16, 18, 12, 16, 28, 24];
 
 function pdfFile(rows: readonly DeliveryExportRow[], nowMs: number): DeliveryExportFile {
-  const lines = [`굿즈 배송 명단 ${fileDateOf(nowMs)}`, HEADER.join(' | '), ...rows.map((r) => cellsOf(r).map(safeCell).join(' | '))];
-  const content = ['BT', '/F1 8 Tf', '40 800 Td', '12 TL', ...lines.flatMap((l) => [`${pdfText(l)} Tj`, 'T*']), 'ET'].join('\n');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>',
-    '<< /Type /Font /Subtype /Type0 /BaseFont /HYSMyeongJo-Medium /Encoding /UniKS-UCS2-H /DescendantFonts [5 0 R] >>',
-    '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HYSMyeongJo-Medium /CIDSystemInfo << /Registry (Adobe) /Ordering (Korea1) /Supplement 2 >> >>',
-    `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`,
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [];
-  for (let i = 0; i < objects.length; i++) {
-    offsets.push(Buffer.byteLength(pdf, 'latin1'));
-    pdf += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
-  }
-  const xref = Buffer.byteLength(pdf, 'latin1');
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return { body: Buffer.from(pdf, 'latin1'), contentType: 'application/pdf', filename: `굿즈배송명단_${fileDateOf(nowMs)}.pdf` };
+  const body = pdfTable({
+    title: `굿즈 배송 명단 ${fileDateOf(nowMs)}`,
+    note: `${rows.length.toLocaleString('ko-KR')}건`,
+    columns: HEADER.map((label, i) => ({ label, weight: PDF_WEIGHTS[i]! })),
+    rows: rows.map(cellsOf),
+  });
+  return { body, contentType: 'application/pdf', filename: `굿즈배송명단_${fileDateOf(nowMs)}.pdf` };
 }
 
 /** 형식 하나의 파일과 Content-Type·파일 이름(Content-Disposition은 받는 층이 붙인다) */
