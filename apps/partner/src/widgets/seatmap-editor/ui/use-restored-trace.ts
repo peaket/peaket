@@ -12,8 +12,9 @@ export function useRestoredTrace(store: EditorStore, autosave: DraftAutosave, ac
   const queryClient = useQueryClient();
   useEffect(() => {
     const { trace } = autosave.value();
-    if (!trace || store.getState().trace) return;
-    store.getState().setTrace(trace);
+    // 자리만 있고 그림이 없으면 받는 중에 화면이 다시 붙은 것이다. 앞의 결과는 버려지므로 여기서 다시 받는다
+    if (!trace || store.getState().traceImage) return;
+    if (!store.getState().trace) store.getState().setTrace(trace);
     let isStale = false;
     const show = async () => {
       const file = autosave.fileOf(TRACE_KEY) ?? null;

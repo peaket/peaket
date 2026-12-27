@@ -35,7 +35,7 @@ export const kopisRows: readonly { item: string; source: string; status: '입력
   { item: '관람자 수', source: '판매 뒤 자동 집계', status: '자동' },
   { item: '관람 가능 연령', source: '1단계 관람 연령', status: '입력 필요' },
   { item: '출연진·제작진·기획사·제작사', source: '1단계 아티스트, 기획사·제작사', status: '입력됨' },
-  { item: '좌석 등급·요금', source: '2단계 가격 등급', status: '입력 필요' },
+  { item: '좌석 등급·요금', source: '3단계 가격 등급', status: '입력 필요' },
   { item: '입장권 판매처', source: 'PEAKET', status: '자동' },
   { item: '안내 사항', source: '1단계 안내 사항', status: '비어 있음' },
 ];

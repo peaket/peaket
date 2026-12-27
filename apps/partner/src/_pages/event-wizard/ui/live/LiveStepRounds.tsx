@@ -111,7 +111,7 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
         <div className="section-title">
           <h2 id="x-h-tier">가격 등급</h2>
         </div>
-        <p className="t-sm muted">가격 등급은 공연을 등록한 뒤 좌석맵을 만들면서 정합니다.</p>
+        <p className="t-sm muted">가격 등급은 다음 단계에서 좌석맵과 함께 정합니다. 공연을 등록한 뒤에 정해도 됩니다.</p>
       </section>
     </div>
   );

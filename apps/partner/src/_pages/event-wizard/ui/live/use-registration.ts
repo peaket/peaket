@@ -40,6 +40,14 @@ const sendFrom =
   (productionId, { key, alt, kind, order }, source) =>
     source === 'account' ? moveDraftImage(productionId, { draftId, imageKey: key, alt, order }) : uploadProductionImage(productionId, { kind, alt, order }, source);
 
+/** 좌석맵과 이미지가 저마다 끝났거나 실패했다. 이어서 할 요청이 없다 */
+const hasSettled = ({ seatmap, images, rows }: Registration): boolean =>
+  seatmap.status !== 'saving' &&
+  images.every(({ key }) => {
+    const row = rows.get(key);
+    return row !== undefined && row.status !== 'uploading';
+  });
+
 /** 앞서 등록만 끝난 초안이면 그때까지 한 일에서 시작한다 */
 function resumedFrom(autosave: DraftAutosave, images: readonly ImageDraft[]): Registration | null {
   const { registered, seatmap } = autosave.value();
@@ -79,6 +87,8 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
     }
     autosave.change({ registered: now.registered });
     await autosave.flush();
+    // 다른 컴퓨터가 끝낸 일을 남은 일로 보지 않게 계정에도 적는다. 할 일이 아직 이어지면 끝에 한 번만 적는다
+    if (hasSettled(now)) await accountDraft.current.sync();
   }, [autosave]);
 
   const saveSeatmap = useCallback(async () => {

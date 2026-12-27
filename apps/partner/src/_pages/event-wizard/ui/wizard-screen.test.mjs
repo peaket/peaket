@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACCOUNT_KEY, bodies, byId, CREATE, describe, draftDb, draftOf, emptyDraftDb, group, hasRow, ID, IMAGES, ok, openNew, pick, png, press, recordOf, roundOf, rowOf, openWizard, flat, sameWidthRule, savedDraft, status, textOf, type, uploads, valueOf } from './wizard.test.screen.mjs';
+import { toAccountContent } from '../../../features/partner-draft/model/account-content.ts';
 
 const cell = (i, name) => `r-${i}-${name}`;
 /** 회차의 [종료 예정, 입장 시작] 칸에 보이는 값 */
@@ -373,6 +374,30 @@ test('ADR-0607 PD-57 다른 컴퓨터에서 저장한 초안을 보던 단계에
   assert.equal(JSON.parse(s.server.calls.find((c) => c.method === 'PUT').body).content.registered.productionId, ID);
   await s.settle();
   assert.ok(await emptied());
+});
+
+test('ADR-0607 PD-63 등록 뒤 좌석맵만 실패하면 이미 올린 이미지를 계정의 초안에도 적어, 다른 컴퓨터가 남은 일만 이어서 한다', async (t) => {
+  const stored = [{ imageKey: 'k1', kind: 'POSTER', width: 1280, height: 1600 }];
+  const draft = draftOf({ title: '회사에서 쓴 공연', rounds: [READY_ROUND], images: [{ key: 'k1', kind: 'POSTER', alt: '포스터' }] });
+  const s = await openAccount(t, {
+    routes: {
+      [`GET ${DRAFT}`]: ok({ ...headOf({ images: stored }), content: toAccountContent({ wizard: { v: 1, draft }, seatmap: seatmapOf() }) }),
+      [`GET ${DRAFT}/images/k1`]: () => new Response(new Blob(['x']), { headers: { 'content-type': 'image/webp' } }),
+      [`PUT ${DRAFT}`]: ok({ draftId: SERVER_DRAFT, version: 4, updatedAt: SAVED_AT, expiresAt: SAVED_AT, images: stored }),
+      [CREATE]: CREATED,
+      [SEATMAP]: status(503),
+      [`POST /v1/partner/productions/${ID}/draft-images`]: ok({}),
+    },
+  });
+  await s.until(() => s.all((n) => n.tag === 'button' && textOf(n).trim() === '공연 등록').length === 1, '보던 단계');
+  await press(s, '공연 등록');
+  // 등록한 때와 할 일이 멈춘 때, 두 번만 적는다
+  await s.until(() => s.server.count('PUT', DRAFT) === 2, '끝난 일 적기');
+  await s.settle();
+  const puts = s.server.calls.filter((c) => c.method === 'PUT' && c.path === DRAFT);
+  assert.equal(puts.length, 2);
+  const { registered } = JSON.parse(puts[1].body).content;
+  assert.deepEqual([registered.hasSeatmap, registered.imageKeys], [false, ['k1']]);
 });
 
 test('ADR-0607 PD-58 이 브라우저에만 있는 변경과 계정의 내용이 다르면 고르게 하고, 고른 쪽만 연다', async (t) => {
