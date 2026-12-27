@@ -31,6 +31,20 @@ export interface DataAccessedEvent {
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** 명단 보기(LIST): 페이지 조건만 있고 내려받기 칸은 없다 */
+function assertListShape(e: DataAccessedEvent): void {
+  if (e.reason !== undefined || e.format !== undefined) throw new Error('접속기록 사건의 보기 모양에 내려받기 칸이 있다');
+  if (e.pageLimit === undefined || !Number.isInteger(e.pageLimit) || e.pageLimit < 1) throw new Error('접속기록 사건의 보기 limit이 없다');
+  if (e.cursor !== undefined && !nonEmpty(e.cursor)) throw new Error('접속기록 사건의 커서가 비었다');
+}
+
+/** 명단 내려받기(DOWNLOAD): 사유·형식이 있고 페이지 조건은 없다 */
+function assertDownloadShape(e: DataAccessedEvent): void {
+  if (!nonEmpty(e.reason)) throw new Error('접속기록 사건의 내려받기 사유가 없다');
+  if (e.format !== 'CSV' && e.format !== 'XLSX' && e.format !== 'PDF') throw new Error('접속기록 사건의 내려받기 형식이 없다');
+  if (e.pageLimit !== undefined || e.cursor !== undefined) throw new Error('접속기록 사건의 내려받기 모양에 보기 칸이 있다');
+}
+
 /**
  * 사건 모양을 다시 본다. 계약 Zod(어댑터 `data-accessed-outbox.ts`)가 잡지 못하는 조합
  * (LIST의 사유·형식, DOWNLOAD의 페이지 조건 등)을 도메인에서 닫는다.
@@ -43,17 +57,9 @@ function assertDataAccessed(e: DataAccessedEvent): void {
   if (!Number.isInteger(e.targetCount) || e.targetCount < 0) throw new Error('접속기록 사건의 건수가 0 이상의 정수가 아니다');
   if (isIP(e.sourceIp) === 0) throw new Error('접속기록 사건의 접속지가 IP 모양이 아니다');
   if (Number.isNaN(Date.parse(e.occurredAt))) throw new Error('접속기록 사건의 접근 시각을 읽지 못했다');
-  if (e.action === 'LIST') {
-    if (e.reason !== undefined || e.format !== undefined) throw new Error('접속기록 사건의 보기 모양에 내려받기 칸이 있다');
-    if (e.pageLimit === undefined || !Number.isInteger(e.pageLimit) || e.pageLimit < 1) throw new Error('접속기록 사건의 보기 limit이 없다');
-    if (e.cursor !== undefined && !nonEmpty(e.cursor)) throw new Error('접속기록 사건의 커서가 비었다');
-  } else if (e.action === 'DOWNLOAD') {
-    if (!nonEmpty(e.reason)) throw new Error('접속기록 사건의 내려받기 사유가 없다');
-    if (e.format !== 'CSV' && e.format !== 'XLSX' && e.format !== 'PDF') throw new Error('접속기록 사건의 내려받기 형식이 없다');
-    if (e.pageLimit !== undefined || e.cursor !== undefined) throw new Error('접속기록 사건의 내려받기 모양에 보기 칸이 있다');
-  } else {
-    throw new Error('접속기록 사건의 행동이 모르는 값이다');
-  }
+  if (e.action === 'LIST') assertListShape(e);
+  else if (e.action === 'DOWNLOAD') assertDownloadShape(e);
+  else throw new Error('접속기록 사건의 행동이 모르는 값이다');
   if (e.targetKind !== 'ATTENDEE_LIST') throw new Error('접속기록 사건의 대상 종류가 모르는 값이다');
 }
 

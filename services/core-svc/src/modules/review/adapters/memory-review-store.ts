@@ -564,44 +564,57 @@ export class MemoryReviewStore implements ReviewStore {
   }
 }
 
+type Takedowns = Map<string, TakedownRecord>;
+
+const isActive = (t: TakedownRecord): boolean => t.restoredAtMs === undefined;
+
+/** 이 통보가 까닭(reason)으로 건, 아직 살아 있는 조치를 모두 푼다. 푼 조치를 돌려준다 */
+function restoreOfNotice(takedowns: Takedowns, noticeId: string, reason: TakedownRecord['reason'], nowMs: number): TakedownRecord[] {
+  const targets = [...takedowns].filter(([, t]) => t.noticeId === noticeId && t.reason === reason && isActive(t));
+  for (const [id, t] of targets) takedowns.set(id, { ...t, restoredAtMs: nowMs });
+  return targets.map(([, t]) => t);
+}
+
+const hasActiveNotice = (takedowns: Takedowns, fingerprint: string): boolean =>
+  [...takedowns.values()].some((t) => t.reason === 'NOTICE' && isActive(t) && t.contentFingerprint === fingerprint);
+
+/** 같은 내용으로 가린 조치 가운데 다른 통보가 받치지 않는 것을 푼다. 푼 수를 돌려준다 */
+function restoreSameContent(takedowns: Takedowns, fingerprints: ReadonlySet<string>, nowMs: number): number {
+  let restored = 0;
+  for (const [id, t] of takedowns) {
+    if (t.reason !== 'SAME_CONTENT' || !isActive(t) || !fingerprints.has(t.contentFingerprint)) continue;
+    if (hasActiveNotice(takedowns, t.contentFingerprint)) continue;
+    takedowns.set(id, { ...t, restoredAtMs: nowMs });
+    restored += 1;
+  }
+  return restored;
+}
+
+/** 살아 있는 조치가 하나도 남지 않은 가린 후기를 다시 보이게 한다. 보이게 했으면 true */
+function showIfUncovered(store: MemoryReviewStore, reviewId: string, nowMs: number): boolean {
+  if ([...store.takedowns.values()].some((t) => t.reviewId === reviewId && isActive(t))) return false;
+  const r = store.reviews.get(reviewId);
+  if (!r || r.status !== 'HIDDEN') return false;
+  store.reviews.set(reviewId, { ...r, status: 'VISIBLE', notice: undefined, noticeUntilMs: undefined, updatedAtMs: nowMs });
+  return true;
+}
+
 /**
  * 통보 철회는 NoticeWithdrawStore 포트다. MemoryReviewStore 기본 클래스에 메서드로 두면
  * 시험 대역이 `override` 없이 같은 이름을 정의할 수 없어(tsc noImplicitOverride), prototype에 붙인다.
  */
 function withdrawMemoryNotice(this: MemoryReviewStore, noticeId: string, nowMs: number): NoticeWithdrawResult {
-  const direct = [...this.takedowns.values()].filter((t) => t.noticeId === noticeId && t.reason === 'NOTICE' && t.restoredAtMs === undefined);
+  const direct = restoreOfNotice(this.takedowns, noticeId, 'NOTICE', nowMs);
   if (direct.length === 0) return { restored: 0, sameContentRestored: 0, fingerprintsCleared: 0 };
   const fingerprints = new Set(direct.map((t) => t.contentFingerprint));
-  for (const [id, t] of this.takedowns) if (t.noticeId === noticeId && t.reason === 'NOTICE' && t.restoredAtMs === undefined) this.takedowns.set(id, { ...t, restoredAtMs: nowMs });
-  let sameContentRestored = 0;
-  for (const [id, t] of this.takedowns) {
-    if (t.reason !== 'SAME_CONTENT' || t.restoredAtMs !== undefined || !fingerprints.has(t.contentFingerprint)) continue;
-    const otherNotice = [...this.takedowns.values()].some((x) => x.reason === 'NOTICE' && x.restoredAtMs === undefined && x.contentFingerprint === t.contentFingerprint);
-    if (otherNotice) continue;
-    this.takedowns.set(id, { ...t, restoredAtMs: nowMs });
-    sameContentRestored += 1;
-  }
-  const affected = new Set([...direct.map((t) => t.reviewId), ...[...this.takedowns.values()].filter((t) => fingerprints.has(t.contentFingerprint) && t.reason === 'SAME_CONTENT' && t.restoredAtMs === nowMs).map((t) => t.reviewId)]);
-  for (const [id, t] of this.takedowns)
-    if (t.noticeId === noticeId && t.reason === 'SAME_AUTHOR' && t.restoredAtMs === undefined) {
-      this.takedowns.set(id, { ...t, restoredAtMs: nowMs });
-      affected.add(t.reviewId);
-    }
+  const sameContentRestored = restoreSameContent(this.takedowns, fingerprints, nowMs);
+  const sameContent = [...this.takedowns.values()].filter((t) => fingerprints.has(t.contentFingerprint) && t.reason === 'SAME_CONTENT' && t.restoredAtMs === nowMs);
+  const sameAuthor = restoreOfNotice(this.takedowns, noticeId, 'SAME_AUTHOR', nowMs);
+  const affected = new Set([...direct, ...sameContent, ...sameAuthor].map((t) => t.reviewId));
   let restored = 0;
-  for (const reviewId of affected) {
-    const stillHidden = [...this.takedowns.values()].some((t) => t.reviewId === reviewId && t.restoredAtMs === undefined);
-    if (stillHidden) continue;
-    const r = this.reviews.get(reviewId);
-    if (r && r.status === 'HIDDEN') {
-      this.reviews.set(reviewId, { ...r, status: 'VISIBLE', notice: undefined, noticeUntilMs: undefined, updatedAtMs: nowMs });
-      restored += 1;
-    }
-  }
+  for (const reviewId of affected) if (showIfUncovered(this, reviewId, nowMs)) restored += 1;
   let fingerprintsCleared = 0;
-  for (const fp of fingerprints) {
-    const remains = [...this.takedowns.values()].some((t) => t.reason === 'NOTICE' && t.restoredAtMs === undefined && t.contentFingerprint === fp);
-    if (!remains && this.hiddenFingerprints.delete(fp)) fingerprintsCleared += 1;
-  }
+  for (const fp of fingerprints) if (!hasActiveNotice(this.takedowns, fp) && this.hiddenFingerprints.delete(fp)) fingerprintsCleared += 1;
   return { restored, sameContentRestored, fingerprintsCleared };
 }
 Object.assign(MemoryReviewStore.prototype, { withdrawNotice: withdrawMemoryNotice });

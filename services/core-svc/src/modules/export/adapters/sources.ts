@@ -6,6 +6,8 @@ import { createExternalHttpClient, createGrpcClient, type ReauthJtiStore, system
 import { ExportProblem } from '../domain/export.js';
 import type { ActorNameResolver, BookersReauth } from '../domain/ports.js';
 
+const reauthRequired = (): ExportProblem => new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+
 /** identity GET /internal/jwks/admin.json의 관리 키로 재인증 토큰을 확인한다(act BOOKER_EXPORT, passkey 필수). */
 export class JwksBookersReauth implements BookersReauth {
   readonly #verifier: TokenVerifier;
@@ -31,33 +33,37 @@ export class JwksBookersReauth implements BookersReauth {
   }
 
   async verify(token: string | undefined, o: { sessionId: string; promoterId: string }) {
-    if (!token) throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+    if (!token) throw reauthRequired();
     try {
       const v = await this.#verifier.verifyReauth(token, { keySet: 'admin', audience: 'partner', sessionId: o.sessionId, act: 'BOOKER_EXPORT' });
       const factors = v.factors ?? [];
-      if (!factors.includes('passkey')) throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
-      // 같은 재인증 토큰의 jti를 두 번 쓰지 못한다(SEC-03). 저장소를 쓸 수 없으면 닫는다.
-      if (this.#jti) {
-        try {
-          if (!(await this.#jti.claim(v.jti, v.expiresAt, this.#clock.now()))) throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
-        } catch (e) {
-          if (e instanceof ExportProblem) throw e;
-          throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
-        }
-      }
+      if (!factors.includes('passkey')) throw reauthRequired();
+      await this.#claimOnce(v);
       return { accountId: v.accountId, factors };
     } catch (e) {
       if (e instanceof ExportProblem) throw e;
-      if (e instanceof TokenRejected) throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+      if (e instanceof TokenRejected) throw reauthRequired();
       throw e;
     }
+  }
+
+  /** 같은 재인증 토큰의 jti를 두 번 쓰지 못한다(SEC-03). 저장소를 쓸 수 없으면 닫는다. */
+  async #claimOnce(v: { jti: string; expiresAt: number }): Promise<void> {
+    if (!this.#jti) return;
+    let isFirstUse: boolean;
+    try {
+      isFirstUse = await this.#jti.claim(v.jti, v.expiresAt, this.#clock.now());
+    } catch {
+      throw reauthRequired();
+    }
+    if (!isFirstUse) throw reauthRequired();
   }
 }
 
 /** JWKS 주소가 없는 개발·시험 조립. 재인증이 필요한 경로는 항상 403이다. */
 export class UnavailableBookersReauth implements BookersReauth {
   async verify(): Promise<{ accountId: string; factors: string[] }> {
-    throw new ExportProblem('reauth-required', 403, '다시 인증해 주세요');
+    throw reauthRequired();
   }
 }
 
