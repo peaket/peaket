@@ -148,17 +148,16 @@ export const CreateEventSubscriptionParams = zod.object({
   "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
-export const createEventSubscriptionBodyNightPushDefault = false;
 export const createEventSubscriptionBodyChannelsMax = 3;
 
 
 
 export const CreateEventSubscriptionBody = zod.object({
   "kind": zod.enum(['OPEN', 'CANCELLATION']),
-  "nightPush": zod.boolean().default(createEventSubscriptionBodyNightPushDefault).describe('21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만'),
+  "nightPush": zod.boolean().optional().describe('21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만. 없으면 기존 값(새 신청은 같은 회차의 다른 알림 신청 값, 그것도 없으면 끔, ADR-0618)'),
   "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 받기만 하고 문자는 보내지 않는다(소유자 결정 2026-12-25, ADR-0557). 이메일은 늘 보낸다')).max(createEventSubscriptionBodyChannelsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('받을 채널. 없으면 기존 값(새 신청은 WEB_PUSH·INBOX)')
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('받을 채널. 없으면 기존 값(새 신청은 같은 회차의 다른 알림 신청 값, 그것도 없으면 WEB_PUSH·INBOX)')
 }).strict()
 
 export const createEventSubscriptionResponseSentCountMin = 0;

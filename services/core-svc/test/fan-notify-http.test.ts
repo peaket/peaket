@@ -69,7 +69,10 @@ describe('N-T17 신청 설정', () => {
 
     const again = await post(account, eventId, { kind: 'OPEN' });
     expect(again.statusCode).toBe(200);
-    expect(JSON.parse(again.payload)).toMatchObject({ eventId, open: true, nightPush: false });
+    expect(JSON.parse(again.payload)).toMatchObject({ eventId, open: true, nightPush: true });
+    const off = await post(account, eventId, { kind: 'OPEN', nightPush: false });
+    expect(off.statusCode).toBe(200);
+    expect(JSON.parse(off.payload)).toMatchObject({ eventId, open: true, nightPush: false });
 
     const cancel = await post(account, eventId, { kind: 'CANCELLATION', nightPush: true });
     expect(cancel.statusCode).toBe(201);
@@ -87,6 +90,26 @@ describe('N-T17 신청 설정', () => {
     expect((await remove(account, eventId, 'OPEN')).statusCode).toBe(204);
     const after = JSON.parse((await list(account, `?eventIds=${eventId}`)).payload).items[0];
     expect(after).toMatchObject({ open: false, cancellation: true });
+  });
+
+  test('N-T17 ⑥ 밤에도 받기와 받을 방법을 싣지 않고 같은 회차의 다른 알림을 켜면 앞 신청의 값을 지키고 이어받는다', async () => {
+    const account = randomUUID();
+    const { eventId } = seedEvent(repo);
+    expect((await post(account, eventId, { kind: 'OPEN', nightPush: true, channels: ['INBOX'] })).statusCode).toBe(201);
+
+    const cancel = await post(account, eventId, { kind: 'CANCELLATION' });
+    expect(cancel.statusCode).toBe(201);
+    expect(JSON.parse(cancel.payload)).toMatchObject({ open: true, cancellation: true, nightPush: true, channels: ['INBOX'] });
+
+    // 화면의 토글은 받을 방법만 싣는다. 밤 설정은 그대로다
+    const channels = await post(account, eventId, { kind: 'CANCELLATION', channels: ['WEB_PUSH'] });
+    expect(JSON.parse(channels.payload)).toMatchObject({ nightPush: true, channels: ['WEB_PUSH'] });
+    const rows = [...store.subscriptions.values()].filter((s) => s.accountId === account);
+    expect(rows.map((s) => [s.kind, s.nightPush, s.channels]).sort()).toEqual([['CANCELLATION', true, ['WEB_PUSH']], ['OPEN', true, ['WEB_PUSH']]]);
+
+    // 앞 신청이 없는 회차의 새 신청은 끔이다
+    const fresh = await post(account, seedEvent(repo).eventId, { kind: 'OPEN' });
+    expect(JSON.parse(fresh.payload)).toMatchObject({ nightPush: false, channels: ['WEB_PUSH', 'INBOX'] });
   });
 
   test('Q-T38 ⑤ Q-T54 ④ N-T17 ② 오픈이 지난 OPEN과 판매가 끝난 CANCELLATION은 410이다 [ASVS v5.0.0-2.1.2] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.2.3]', async () => {

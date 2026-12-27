@@ -11,10 +11,12 @@ import {
   BroadcastPlanner,
   BroadcastSender,
   FanNotificationWorker,
+  FanSubscriptions,
   MemoryBroadcastEvents,
   MemoryBroadcastStore,
   MemoryFanNotifyStore,
   MemoryNotificationEventDirectory,
+  MemoryNotificationInboxStore,
   MemoryRecipientDirectory,
   PromNotifySignals,
   type NotificationIntake,
@@ -68,8 +70,11 @@ function harness(o: { openAt?: number; nowMs?: number; sms?: boolean } = {}) {
   const shared = { sms: o.sms ?? false, store, events, ledger: fan, recipients, clock, signals, log: (l: Record<string, unknown>) => logs.push(l) };
   const planner = new BroadcastPlanner({ ...shared, slotKey: OPTOUT_KEY });
   const sender = new BroadcastSender({ ...shared, push, vapid, topicKey: OPTOUT_KEY });
+  const inbox = new MemoryNotificationInboxStore();
+  const subscriptions = new FanSubscriptions({ store: fan, events: new MemoryNotificationEventDirectory(repo), clock, recipients });
   const worker = new FanNotificationWorker({
     store: fan,
+    inbox,
     mail: { async send(m) { mails.push({ to: m.to, subject: m.subject, body: m.body, at: clock.now() }); return { providerMessageId: `m-${mails.length}` }; } },
     sms: { async send(m) { texts.push(m.body); return { providerMessageId: `s-${texts.length}` }; } },
     push,
@@ -115,7 +120,7 @@ function harness(o: { openAt?: number; nowMs?: number; sms?: boolean } = {}) {
     events.facts.set(eventId, { ...events.facts.get(eventId), saleState: 'ON_SALE' });
     return planner.saleReopened({ eventId, saleVersion });
   };
-  return { clock, repo, productionId, eventId, fan, store, events, recipients, mails, texts, pushes, answers, registry, logs, planner, sender, worker, fanOf, step, runTo, textOf, reopen };
+  return { clock, repo, productionId, eventId, fan, inbox, subscriptions, store, events, recipients, mails, texts, pushes, answers, registry, logs, planner, sender, worker, fanOf, step, runTo, textOf, reopen };
 }
 
 describe('오픈 알림', () => {
@@ -160,6 +165,23 @@ describe('오픈 알림', () => {
     expect(t.pushes).toHaveLength(1);
     expect(t.textOf(t.pushes[0]!).body).toBe('20:00 정각에 대기열이 열립니다. 공연 상세에서 사람 확인을 미리 마쳐 두세요.');
     expect(t.pushes[0]!.at).toBeLessThanOrEqual(OPEN - 3 * MIN);
+  });
+
+  test('N-T1 ③ 신청에 실은 받을 방법이 실제 발송까지 지켜진다: 고르지 않은 웹 푸시와 알림함에는 가지 않고 이메일은 늘 간다', async () => {
+    const t = harness();
+    const choose = async (channels: SubscriptionChannel[]): Promise<string> => {
+      const accountId = await t.fanOf();
+      await t.subscriptions.create(accountId, t.eventId, { kind: 'OPEN', channels });
+      return accountId;
+    };
+    const inboxOnly = await choose(['INBOX']);
+    const pushOnly = await choose(['WEB_PUSH']);
+    await t.runTo(OPEN + HOUR);
+
+    expect(t.mails.map((m) => m.to).sort()).toEqual([`${inboxOnly}@fan.example`, `${pushOnly}@fan.example`].sort());
+    const pushedTo = new Set(t.pushes.map((p) => [...t.fan.push.values()].find((s) => s.endpoint === p.endpoint)?.accountId));
+    expect([...pushedTo]).toEqual([pushOnly]);
+    expect(new Set([...t.inbox.rows.values()].map((r) => r.accountId))).toEqual(new Set([inboxOnly]));
   });
 
   test('N-T3 밤에는 밤에도 받기를 켠 사람에게만 웹 푸시·문자를 보내고 이메일은 보낸다', async () => {

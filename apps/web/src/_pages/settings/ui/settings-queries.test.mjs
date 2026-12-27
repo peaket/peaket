@@ -92,3 +92,32 @@ test('U-15 ⑥ 가려진 내 후기와 까닭을 이어 받고, 다음 쪽이 �
   await s.until(() => s.text().includes('가려진 글 2'), '둘째 쪽');
   assert.equal(s.buttons('더 보기').length, 0);
 });
+
+const SWITCHES = { MARKETING: 'sw-mkt', MARKETING_USE: 'sw-mkt-use' };
+const adSwitch = (s, kind) => s.all((n) => n.id === SWITCHES[kind])[0];
+
+for (const [kind, other] of [
+  ['MARKETING', 'MARKETING_USE'],
+  ['MARKETING_USE', 'MARKETING'],
+])
+  test(`SCR-017 ④ 광고 동의 ${kind}를 켜고 끄면 그 종류만 저장하고 다른 동의는 그대로다. 실패하면 그 줄에 까닭을 보이고 되돌린다`, async (t) => {
+    const path = `/v1/identity/consents/${kind}`;
+    const s = await openSettings(t, { [`PUT ${path}`]: ok(consent(kind)), [`DELETE ${path}`]: status(204) });
+    await s.until(() => s.text().includes('김피켓'), '프로필');
+    assert.equal(adSwitch(s, kind).props.checked, false);
+
+    await s.check(adSwitch(s, kind), true);
+    await s.until(() => adSwitch(s, kind).props.checked === true && !adSwitch(s, kind).props.disabled, '켜진 스위치');
+    assert.equal(adSwitch(s, other).props.checked, false);
+
+    s.server.routes[`DELETE ${path}`] = status(500, 'internal');
+    await s.check(adSwitch(s, kind), false);
+    await s.until(() => s.text().includes('설정을 저장하지 못했습니다'), '실패 안내');
+    assert.equal(adSwitch(s, kind).props.checked, true);
+
+    s.server.routes[`DELETE ${path}`] = status(204);
+    await s.check(adSwitch(s, kind), false);
+    await s.until(() => adSwitch(s, kind).props.checked === false && !adSwitch(s, kind).props.disabled, '꺼진 스위치');
+    assert.ok(!s.text().includes('설정을 저장하지 못했습니다'));
+    assert.deepEqual(s.server.writes(), [`PUT ${path}`, `DELETE ${path}`, `DELETE ${path}`]);
+  });

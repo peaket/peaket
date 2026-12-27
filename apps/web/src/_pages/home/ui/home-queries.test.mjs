@@ -11,9 +11,10 @@ const EVENT = '0190f3a1-7c2e-7a00-8000-00000000e001';
 const card = (title) => ({ productionId: `p-${title}`, eventId: EVENT, title, saleStatus: 'ON_SALE' });
 const PERSONAL = { 'GET /v1/wishes': ok({ items: [card('바다의 노래')], nextCursor: null }), 'GET /v1/subscriptions': ok({ items: [{ eventId: EVENT, open: true }], nextCursor: null }) };
 
-const openHome = (t, routes = PERSONAL) =>
+const openHome = (t, routes = PERSONAL, storage = {}) =>
   open(t, {
     pathname: '/',
+    storage,
     server: fanServer(routes),
     screen: async () => {
       const { HomeAlertToggle, HomeOpenAlertProvider, HomePersonalProvider, LikesSection } = await import('./HomePersonal.tsx');
@@ -59,6 +60,19 @@ test('FE-T50 웹 ② 종을 끄면 상태를 다시 묻지 않고 바뀐 값이 
   assert.equal(isOn(s), false);
   assert.ok(!bell(s).props['aria-disabled']);
   next.release();
+});
+
+test('ADR-0489 종을 켜면 알림 설정에서 고른 방법만 신청에 싣고, 밤에도 받기는 서버의 값을 지키게 싣지 않는다', async (t) => {
+  const path = `/v1/events/${EVENT}/subscriptions`;
+  const s = await openHome(
+    t,
+    { ...PERSONAL, 'GET /v1/subscriptions': ok({ items: [], nextCursor: null }), [`POST ${path}`]: ok({ eventId: EVENT, open: true, cancellation: false, nightPush: true, channels: ['INBOX'] }) },
+    { 'peaket.alertChannels.v1': JSON.stringify({ browser: false, account: true, phone: false }) },
+  );
+  await s.until(() => bell(s).props['aria-disabled'] !== true && !isOn(s), '꺼진 종');
+  await s.click(bell(s));
+  await s.until(() => s.server.writes().length === 1 && isOn(s), '켜진 종');
+  assert.deepEqual(JSON.parse(s.server.calls.find((c) => c.method === 'POST' && c.path === path).body), { kind: 'OPEN', channels: ['INBOX'] });
 });
 
 test('FE-T50 웹 ③ 다른 탭에서 계정이 바뀌면 앞 사람의 찜과 알림이 새 답을 기다리지 않고 사라진다', async (t) => {

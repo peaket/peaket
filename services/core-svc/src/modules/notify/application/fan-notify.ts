@@ -81,10 +81,14 @@ export class FanSubscriptions {
     if (input.kind === 'OPEN' && now.getTime() >= ev.openAt.getTime()) throw new FanNotifyProblem('OPEN_PASSED', '오픈 시각이 지났습니다');
     if (input.kind === 'CANCELLATION' && now.getTime() >= ev.startsAt.getTime() - DAY) throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
 
-    const nightPush = input.nightPush ?? false;
     const supplied = normalizeChannels(input.channels);
     const existing = await this.d.store.findSubscription(accountId, id, input.kind);
-    const channels = supplied ?? channelsOf(existing);
+    // 한 회차의 알림 설정은 하나로 본다: 싣지 않은 값은 앞 신청을 지키고, 새 신청은 같은 회차의 다른 종류에서 이어받는다(ADR-0618).
+    // 고친 값은 그 다른 종류 행에도 함께 쓴다
+    const other = await this.d.store.findSubscription(accountId, id, input.kind === 'OPEN' ? 'CANCELLATION' : 'OPEN');
+    const before = existing ?? other;
+    const nightPush = input.nightPush ?? before?.nightPush ?? false;
+    const channels = supplied ?? channelsOf(before);
     await this.#assertPhoneVerified(accountId, channels);
     if (existing) {
       const ended = existing.status === 'ENDED';
@@ -93,8 +97,6 @@ export class FanSubscriptions {
         ? { ...existing, status: 'ACTIVE', endReason: null, sentCount: 0, nightPush, channels, updatedAt: now }
         : { ...existing, nightPush, channels, updatedAt: now };
       await this.d.store.saveSubscription(next);
-      // 한 회차의 알림 설정은 하나로 본다: 같은 회차의 다른 종류 행도 같은 값을 쓴다
-      const other = await this.d.store.findSubscription(accountId, id, input.kind === 'OPEN' ? 'CANCELLATION' : 'OPEN');
       const same = other && other.nightPush === nightPush && channelsOf(other).join(',') === channels.join(',');
       if (other && !same) await this.d.store.saveSubscription({ ...other, nightPush, channels, updatedAt: now });
       return { created: false, state: stateOf(id, [next, ...(other ? [{ ...other, nightPush, channels }] : [])]) };
@@ -115,7 +117,6 @@ export class FanSubscriptions {
       updatedAt: now,
     };
     await this.d.store.insertSubscription(row);
-    const other = await this.d.store.findSubscription(accountId, id, input.kind === 'OPEN' ? 'CANCELLATION' : 'OPEN');
     const same = other && other.nightPush === nightPush && channelsOf(other).join(',') === channels.join(',');
     if (other && !same) await this.d.store.saveSubscription({ ...other, nightPush, channels, updatedAt: now });
     return { created: true, state: stateOf(id, [row, ...(other ? [{ ...other, nightPush, channels }] : [])]) };

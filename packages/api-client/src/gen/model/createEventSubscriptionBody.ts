@@ -14,10 +14,10 @@ import type { SubscriptionChannel } from './subscriptionChannel';
 
 export type CreateEventSubscriptionBody = {
   kind: CreateEventSubscriptionBodyKind;
-  /** 21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만 */
+  /** 21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만. 없으면 기존 값(새 신청은 같은 회차의 다른 알림 신청 값, 그것도 없으면 끔, ADR-0618) */
   nightPush?: boolean;
   /**
-     * 받을 채널. 없으면 기존 값(새 신청은 WEB_PUSH·INBOX)
+     * 받을 채널. 없으면 기존 값(새 신청은 같은 회차의 다른 알림 신청 값, 그것도 없으면 WEB_PUSH·INBOX)
      * @maxItems 3
      */
   channels?: SubscriptionChannel[];
