@@ -1741,6 +1741,21 @@ describe('조사 화면 열람의 법정 접속기록(admin_data_access FRAUD_CA
     expect(spy).toHaveBeenCalledTimes(3);
   });
 
+  test('C-T63 ② [ASVS v5.0.0-16.3.2] [ASVS v5.0.0-16.5.3] 역할이 다른 사람의 거절을 접속기록에 남기지 못하면 500이 아니라 503과 Retry-After다', async () => {
+    const spy = vi.spyOn(MemoryAdminDataAccessStore.prototype, 'record').mockRejectedValue(new Error('db down'));
+    for (const role of ['operator', 'viewer', 'cs_agent'] as const) {
+      const who = identity.ops(role);
+      admin.seed({ adminAccountId: who['x-user-id']!, role, designations: [] });
+      for (const url of [`/v1/ops/fraud-cases/${CASE_SEEDED}`, `/v1/ops/fraud-clusters?eventId=${EVENT}`]) {
+        const r = await send('GET', url, who);
+        expect(r.statusCode, `${role} ${url} ${r.payload}`).toBe(503);
+        expect(typeOf(r)).toBe('https://peaket.example/problems/investigation-access-log-unavailable');
+        expect(r.headers['retry-after']).toBe('1');
+      }
+    }
+    expect(spy).toHaveBeenCalledTimes(6);
+  });
+
   test('FX-T16 사건을 고치는 쓰기는 접속기록 행을 만들지 않는다(사건 기록과 감사 체인이 맡는다)', async () => {
     const { rowsOf } = ledger();
     const who = investigator();
