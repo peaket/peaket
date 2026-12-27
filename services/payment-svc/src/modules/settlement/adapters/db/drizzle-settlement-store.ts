@@ -4,7 +4,7 @@
 // 표의 실제 SQL 정의는 migrations/0015부터 이어지는 마이그레이션이 번호순으로 칸을 더해 만든다(정본은 docs/data.md).
 import type { ReceivableSummaryLine } from '../../domain/statement-file.js';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import { nextBankBusinessDay, payoutRetryable } from '../../domain/payout-failure.js';
 import { isUnansweredPayout, LIVE_PAYOUT_STATUSES, PULLED_STATEMENT_STATUSES } from '../../domain/payout-liveness.js';
 import { decodeReceivableCursor, encodeReceivableCursor } from '../../domain/receivable-cursor.js';
@@ -18,6 +18,7 @@ import type {
   ReceivablePage,
   PayoutBatchAtomicInput,
   PayoutOverlap,
+  PayoutRetrySpec,
   PayoutWrite,
   PayoutWriteResult,
   ReverseOffset,
@@ -31,6 +32,7 @@ import type {
   StatementTransition,
 } from '../../domain/ports.js';
 import type { AdjustmentRecord } from '../../domain/adjustment.js';
+import { retriedPayoutRecord } from '../payout-retry-record.js';
 import {
   ReceivableBalanceConflict,
   disputeKeyReused,
@@ -109,6 +111,33 @@ class TransitionRejected extends Error {
     super('정산서 전이 조건이 맞지 않는다');
     this.name = 'TransitionRejected';
   }
+}
+
+/** 전이의 조건부 갱신 조건(출발 상태·expect·묶음 빼기). noLivePayout은 지급 건을 읽어 따로 본다 */
+function transitionConditions(t: StatementTransition): SQL[] {
+  const conditions = [eq(settlementStatement.id, t.statementId), inArray(settlementStatement.status, [...t.from])];
+  if (t.expect?.disputeDueAfter) conditions.push(gt(settlementStatement.disputeDueAt, t.expect.disputeDueAfter));
+  if (t.expect?.disputeDueAtOrBefore) conditions.push(lte(settlementStatement.disputeDueAt, t.expect.disputeDueAtOrBefore));
+  if (t.expect?.adjustmentAmount !== undefined) conditions.push(eq(settlementStatement.adjustmentAmount, t.expect.adjustmentAmount));
+  if (t.expect?.offsetAmount !== undefined) conditions.push(eq(settlementStatement.offsetAmount, t.expect.offsetAmount));
+  if (t.expect?.unbatched) conditions.push(isNull(settlementStatement.payoutBatchId));
+  if (t.expect?.payoutBatchId !== undefined) conditions.push(eq(settlementStatement.payoutBatchId, t.expect.payoutBatchId));
+  // 묶음 빼기(F-07-8 ADR-0380 결정 4): 그 묶음에 붙어 있을 때만 비운다
+  if (t.unbatch) conditions.push(eq(settlementStatement.payoutBatchId, t.unbatch.batchId));
+  return conditions;
+}
+
+/** 전이가 바꿀 정산서 칸(준 것만). 묶음 빼기면 묶음 칸을 비운다 */
+function transitionValues(t: StatementTransition): Partial<typeof settlementStatement.$inferInsert> {
+  const set: Partial<typeof settlementStatement.$inferInsert> = { status: t.to, updatedAt: t.updatedAt };
+  if (t.set?.holdReason !== undefined) set.holdReason = t.set.holdReason;
+  if (t.set?.disputeDueAt !== undefined) set.disputeDueAt = t.set.disputeDueAt;
+  if (t.set?.adjustmentAmount !== undefined) set.adjustmentAmount = t.set.adjustmentAmount;
+  if (t.set?.payoutAmount !== undefined) set.payoutAmount = t.set.payoutAmount;
+  if (t.set?.offsetAmount !== undefined) set.offsetAmount = t.set.offsetAmount;
+  if (t.set?.payoutDate !== undefined) set.payoutDate = t.set.payoutDate;
+  if (t.unbatch) set.payoutBatchId = null;
+  return set;
 }
 
 /** trade.settlements 값(asyncapi SettlementEvent). BAS-030 전까지 JSON 대역이다(trade.payments와 같은 방식) */
@@ -528,6 +557,34 @@ const reconciliationRecord = (r: typeof pgBalanceReconciliation.$inferSelect): P
   createdAt: r.createdAt,
 });
 
+type PayoutUpdate = NonNullable<PayoutWrite['payoutUpdates']>[number];
+
+/** 지급 건 조건부 갱신이 바꿀 칸(준 것만) */
+function payoutUpdateValues(update: PayoutUpdate['set']): Partial<typeof payout.$inferInsert> {
+  const set: Partial<typeof payout.$inferInsert> = { updatedAt: update.updatedAt };
+  if (update.sendKey !== undefined) set.sendKey = update.sendKey;
+  if (update.sentAt !== undefined) set.sentAt = update.sentAt;
+  if (update.pgPayoutId !== undefined) set.pgPayoutId = update.pgPayoutId;
+  if (update.status !== undefined) set.status = update.status;
+  if (update.errorCode !== undefined) set.errorCode = update.errorCode;
+  if (update.failureClass !== undefined) set.failureClass = update.failureClass;
+  if (update.payoutDate !== undefined) set.payoutDate = update.payoutDate;
+  if (update.pgTransferId !== undefined) set.pgTransferId = update.pgTransferId;
+  if (update.transferCheck !== undefined) set.transferCheck = update.transferCheck;
+  if (update.transferCheckedAt !== undefined) set.transferCheckedAt = update.transferCheckedAt;
+  return set;
+}
+
+/** 지급 건 조건부 갱신의 조건(from·expect) */
+function payoutUpdateConditions(u: PayoutUpdate): SQL[] {
+  const conditions = [eq(payout.id, u.payoutId)];
+  if (u.from) conditions.push(inArray(payout.status, [...u.from]));
+  if (u.expect?.unsent) conditions.push(eq(payout.status, 'REQUESTED'), isNull(payout.pgPayoutId));
+  if (u.expect?.sendKey !== undefined) conditions.push(u.expect.sendKey === null ? isNull(payout.sendKey) : eq(payout.sendKey, u.expect.sendKey));
+  if (u.expect?.updatedAt) conditions.push(eq(payout.updatedAt, u.expect.updatedAt));
+  return conditions;
+}
+
 /** 지급 쓰기 묶음의 조건이 맞지 않았다(롤백한 뒤 ok=false로 바꾼다) */
 class WriteRejected extends Error {
   constructor() {
@@ -667,80 +724,68 @@ export class DrizzleSettlementStore implements SettlementStore {
 
   /** 전이 한 건을 열린 트랜잭션에 쓰고 Outbox에 쓸 사건을 돌려준다. 조건이 맞지 않으면 TransitionRejected로 롤백한다. 묶음 빼기는 부르는 쪽이 묶음을 먼저 잡는다 */
   async #transitionIn(tx: DbTransaction, t: StatementTransition): Promise<SettlementEventValue[]> {
-    const conditions = [eq(settlementStatement.id, t.statementId), inArray(settlementStatement.status, [...t.from])];
-    if (t.expect?.disputeDueAfter) conditions.push(gt(settlementStatement.disputeDueAt, t.expect.disputeDueAfter));
-    if (t.expect?.disputeDueAtOrBefore) conditions.push(lte(settlementStatement.disputeDueAt, t.expect.disputeDueAtOrBefore));
-    if (t.expect?.adjustmentAmount !== undefined) conditions.push(eq(settlementStatement.adjustmentAmount, t.expect.adjustmentAmount));
-    if (t.expect?.offsetAmount !== undefined) conditions.push(eq(settlementStatement.offsetAmount, t.expect.offsetAmount));
-    if (t.expect?.unbatched) conditions.push(isNull(settlementStatement.payoutBatchId));
-    if (t.expect?.payoutBatchId !== undefined) conditions.push(eq(settlementStatement.payoutBatchId, t.expect.payoutBatchId));
-    const set: Partial<typeof settlementStatement.$inferInsert> = { status: t.to, updatedAt: t.updatedAt };
-    if (t.set?.holdReason !== undefined) set.holdReason = t.set.holdReason;
-    if (t.set?.disputeDueAt !== undefined) set.disputeDueAt = t.set.disputeDueAt;
-    if (t.set?.adjustmentAmount !== undefined) set.adjustmentAmount = t.set.adjustmentAmount;
-    if (t.set?.payoutAmount !== undefined) set.payoutAmount = t.set.payoutAmount;
-    if (t.set?.offsetAmount !== undefined) set.offsetAmount = t.set.offsetAmount;
-    if (t.set?.payoutDate !== undefined) set.payoutDate = t.set.payoutDate;
-    // 묶음 빼기(F-07-8 ADR-0380 결정 4): 그 묶음에 붙어 있을 때만 비운다
-    if (t.unbatch) {
-      conditions.push(eq(settlementStatement.payoutBatchId, t.unbatch.batchId));
-      set.payoutBatchId = null;
-    }
     // 묶음 빼기는 묶음을 잡은 채 지급 건을 먼저 본다. 정산서를 기다리면 토스 답 쓰기(지급 건 → 정산서 → 묶음)와 교착한다
     if (t.expect?.noLivePayout && t.unbatch) await this.#assertNoLivePayout(tx, t.statementId);
     // 조건부 갱신이 정산서 행을 잠근다. 0행이면 다른 전이가 먼저 썼다(optional이면 이 전이만 건너뛴다)
-    const updated = await tx.update(settlementStatement).set(set).where(and(...conditions)).returning({ id: settlementStatement.id });
+    const updated = await tx.update(settlementStatement).set(transitionValues(t)).where(and(...transitionConditions(t))).returning({ id: settlementStatement.id });
     if (updated.length === 0) {
       if (t.optional) return [];
       throw new TransitionRejected();
     }
     // 묶음을 바꾸지 않는 전이는 정산서를 잡은 뒤 본다. 다시 보내기와 지급 건 적기가 정산서를 먼저 잡으므로 커밋된 것이 모두 보인다
     if (t.expect?.noLivePayout && !t.unbatch) await this.#assertNoLivePayout(tx, t.statementId);
-    if (t.unbatch) {
-      const u = t.unbatch;
-      const batched = await tx
-        .update(payoutBatch)
-        .set({ totalAmount: sql`${payoutBatch.totalAmount} - ${u.amount}`, statementCount: sql`${payoutBatch.statementCount} - 1`, updatedAt: t.updatedAt })
-        .where(eq(payoutBatch.id, u.batchId))
-        .returning({ id: payoutBatch.id });
-      if (batched.length === 0) throw new TransitionRejected();
-    }
+    if (t.unbatch) await this.#shrinkBatchIn(tx, t.unbatch, t.updatedAt);
     for (const r of t.reverseOffsets ?? []) await this.#reverseOffsetIn(tx, t.statementId, r);
     if (t.insertDispute) {
       const d = t.insertDispute;
       await tx.insert(statementDispute).values({ id: d.disputeId, statementId: d.statementId, reasonCode: d.reasonCode, detail: d.detail, submittedBy: d.submittedBy, submittedAt: d.submittedAt, result: null, resolvedAt: null, idempotencyKey: d.idempotencyKey ?? null });
     }
-    if (t.resolveDispute) {
-      const r = t.resolveDispute;
-      const closed = await tx
-        .update(statementDispute)
-        .set({ result: r.result, resolvedAt: r.resolvedAt, resolvedBy: r.resolvedBy, resolutionNote: r.resolutionNote })
-        .where(and(eq(statementDispute.id, r.disputeId), eq(statementDispute.statementId, t.statementId), isNull(statementDispute.result)))
-        .returning({ id: statementDispute.id });
-      if (closed.length === 0) throw new TransitionRejected();
-    }
-    if (t.applyAdjustment) {
-      const a = t.applyAdjustment;
-      const applied = await tx
-        .update(statementAdjustment)
-        .set({ status: 'APPLIED', appliedAt: a.appliedAt })
-        .where(and(eq(statementAdjustment.approvalId, a.approvalId), eq(statementAdjustment.statementId, t.statementId), eq(statementAdjustment.status, 'PENDING')))
-        .returning({ id: statementAdjustment.id });
-      if (applied.length === 0) throw new TransitionRejected();
-    }
-    let receivableOpened = true;
-    if (t.insertReceivable) {
-      const r = t.insertReceivable;
-      const rows = await tx
-        .insert(partnerReceivable)
-        .values({ id: r.receivableId, promoterId: r.promoterId, pg: r.pg, cause: r.cause, eventId: r.eventId ?? null, sourceRef: r.sourceRef ?? null, amount: r.amount, remaining: r.remaining, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt })
-        // 같은 근거(negative-statement:{정산서 ID})의 미수금은 한 행이다(0024 부분 유일)
-        .onConflictDoNothing()
-        .returning({ id: partnerReceivable.id });
-      receivableOpened = rows.length > 0;
-    }
+    if (t.resolveDispute) await this.#resolveDisputeIn(tx, t.statementId, t.resolveDispute);
+    if (t.applyAdjustment) await this.#applyAdjustmentIn(tx, t.statementId, t.applyAdjustment);
+    const receivableOpened = t.insertReceivable ? await this.#insertReceivableIn(tx, t.insertReceivable) : true;
     if (t.audits.length > 0) await tx.insert(settlementStatementAudit).values(t.audits.map(auditValues));
     return t.events.filter((e) => receivableOpened || e.type !== 'RECEIVABLE_OPENED');
+  }
+
+  /** 묶음 빼기의 묶음 쪽: 합계·건수에서 뺀다 */
+  async #shrinkBatchIn(tx: DbTransaction, u: NonNullable<StatementTransition['unbatch']>, updatedAt: Date): Promise<void> {
+    const batched = await tx
+      .update(payoutBatch)
+      .set({ totalAmount: sql`${payoutBatch.totalAmount} - ${u.amount}`, statementCount: sql`${payoutBatch.statementCount} - 1`, updatedAt })
+      .where(eq(payoutBatch.id, u.batchId))
+      .returning({ id: payoutBatch.id });
+    if (batched.length === 0) throw new TransitionRejected();
+  }
+
+  /** 열린 이의 하나를 닫는다. 이미 닫혔으면 TransitionRejected다 */
+  async #resolveDisputeIn(tx: DbTransaction, statementId: string, r: NonNullable<StatementTransition['resolveDispute']>): Promise<void> {
+    const closed = await tx
+      .update(statementDispute)
+      .set({ result: r.result, resolvedAt: r.resolvedAt, resolvedBy: r.resolvedBy, resolutionNote: r.resolutionNote })
+      .where(and(eq(statementDispute.id, r.disputeId), eq(statementDispute.statementId, statementId), isNull(statementDispute.result)))
+      .returning({ id: statementDispute.id });
+    if (closed.length === 0) throw new TransitionRejected();
+  }
+
+  /** PENDING 조정 하나를 APPLIED로 바꾼다. PENDING이 아니면 TransitionRejected다 */
+  async #applyAdjustmentIn(tx: DbTransaction, statementId: string, a: NonNullable<StatementTransition['applyAdjustment']>): Promise<void> {
+    const applied = await tx
+      .update(statementAdjustment)
+      .set({ status: 'APPLIED', appliedAt: a.appliedAt })
+      .where(and(eq(statementAdjustment.approvalId, a.approvalId), eq(statementAdjustment.statementId, statementId), eq(statementAdjustment.status, 'PENDING')))
+      .returning({ id: statementAdjustment.id });
+    if (applied.length === 0) throw new TransitionRejected();
+  }
+
+  /** 미수금을 넣고 새로 넣었는지 돌려준다(같은 근거가 있으면 false) */
+  async #insertReceivableIn(tx: DbTransaction, r: ReceivableRecord): Promise<boolean> {
+    const rows = await tx
+      .insert(partnerReceivable)
+      .values({ id: r.receivableId, promoterId: r.promoterId, pg: r.pg, cause: r.cause, eventId: r.eventId ?? null, sourceRef: r.sourceRef ?? null, amount: r.amount, remaining: r.remaining, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt })
+      // 같은 근거(negative-statement:{정산서 ID})의 미수금은 한 행이다(0024 부분 유일)
+      .onConflictDoNothing()
+      .returning({ id: partnerReceivable.id });
+    return rows.length > 0;
   }
 
   async findStatement(promoterId: string, statementId: string): Promise<StatementRecord | undefined> {
@@ -1905,28 +1950,7 @@ export class DrizzleSettlementStore implements SettlementStore {
       const rows = await tx.insert(portoneTransfer).values(portoneTransferValues(w.portoneTransfer)).onConflictDoNothing().returning({ id: portoneTransfer.transferId });
       if (rows.length === 0) throw new WriteRejected();
     }
-    if (w.payoutAccount) {
-      const { record, expectedVersion } = w.payoutAccount;
-      const values = {
-        bankCode: record.bankCode,
-        accountLast4: record.accountLast4,
-        version: record.version,
-        changedAt: record.changedAt,
-        holdUntil: record.holdUntil,
-        holderVerified: record.holderVerified,
-        agencySyncPending: record.agencySyncPending ?? false,
-      };
-      // If-Match 판을 조건으로 한 갱신(WHERE version = 판). 판 0은 행이 없을 때만 넣는다(data.md §5 '정산 계좌 변경 두 번이 겹침')
-      const rows =
-        expectedVersion === 0
-          ? await tx.insert(payoutAccount).values({ promoterId: record.promoterId, ...values }).onConflictDoNothing().returning({ id: payoutAccount.promoterId })
-          : await tx
-              .update(payoutAccount)
-              .set(values)
-              .where(and(eq(payoutAccount.promoterId, record.promoterId), eq(payoutAccount.version, expectedVersion)))
-              .returning({ id: payoutAccount.promoterId });
-      if (rows.length === 0) throw new WriteRejected();
-    }
+    if (w.payoutAccount) await this.#writePayoutAccountIn(tx, w.payoutAccount);
     if (w.payoutAccountChange) {
       // reauth_jti 유일 인덱스가 같은 재인증 토큰의 두 번째 시도를 막는다(한 번 쓰기 저장소와 두 겹)
       const rows = await tx.insert(payoutAccountChange).values(payoutAccountChangeValues(w.payoutAccountChange)).onConflictDoNothing().returning({ id: payoutAccountChange.id });
@@ -1934,23 +1958,7 @@ export class DrizzleSettlementStore implements SettlementStore {
     }
     await this.#lockUnbatched(tx, w.transitions ?? []);
     for (const u of w.payoutUpdates ?? []) {
-      const set: Partial<typeof payout.$inferInsert> = { updatedAt: u.set.updatedAt };
-      if (u.set.sendKey !== undefined) set.sendKey = u.set.sendKey;
-      if (u.set.sentAt !== undefined) set.sentAt = u.set.sentAt;
-      if (u.set.pgPayoutId !== undefined) set.pgPayoutId = u.set.pgPayoutId;
-      if (u.set.status !== undefined) set.status = u.set.status;
-      if (u.set.errorCode !== undefined) set.errorCode = u.set.errorCode;
-      if (u.set.failureClass !== undefined) set.failureClass = u.set.failureClass;
-      if (u.set.payoutDate !== undefined) set.payoutDate = u.set.payoutDate;
-      if (u.set.pgTransferId !== undefined) set.pgTransferId = u.set.pgTransferId;
-      if (u.set.transferCheck !== undefined) set.transferCheck = u.set.transferCheck;
-      if (u.set.transferCheckedAt !== undefined) set.transferCheckedAt = u.set.transferCheckedAt;
-      const conditions = [eq(payout.id, u.payoutId)];
-      if (u.from) conditions.push(inArray(payout.status, [...u.from]));
-      if (u.expect?.unsent) conditions.push(eq(payout.status, 'REQUESTED'), isNull(payout.pgPayoutId));
-      if (u.expect?.sendKey !== undefined) conditions.push(u.expect.sendKey === null ? isNull(payout.sendKey) : eq(payout.sendKey, u.expect.sendKey));
-      if (u.expect?.updatedAt) conditions.push(eq(payout.updatedAt, u.expect.updatedAt));
-      const rows = await tx.update(payout).set(set).where(and(...conditions)).returning({ id: payout.id });
+      const rows = await tx.update(payout).set(payoutUpdateValues(u.set)).where(and(...payoutUpdateConditions(u))).returning({ id: payout.id });
       if (rows.length === 0) throw new WriteRejected();
     }
     if (w.insertPayouts && w.insertPayouts.length > 0) {
@@ -1959,59 +1967,10 @@ export class DrizzleSettlementStore implements SettlementStore {
       if (rows.length !== w.insertPayouts.length) throw new WriteRejected();
     }
     const retried: PayoutRecord[] = [];
-    for (const r of w.retries ?? []) {
-      // 정산서 행을 잠근 채 그 정산서의 가장 큰 순번 + 1(ADR-0369 결정 8). 옛 건이 FAILED가 아니거나 이미 대신한 건이 있으면 전체 롤백
-      const oldRow = (await tx.select().from(payout).where(eq(payout.id, r.oldPayoutId)).for('update'))[0];
-      if (!oldRow || oldRow.status !== 'FAILED') throw new WriteRejected();
-      const statement = (await tx.select({ status: settlementStatement.status, payoutBatchId: settlementStatement.payoutBatchId }).from(settlementStatement).where(eq(settlementStatement.id, oldRow.statementId)).for('update'))[0];
-      // 잠근 뒤의 상태로 본다: 그 사이 보류되거나 옛 판이 됐으면 새 판과 함께 지급될 수 있다(ADR-0466 결정 4)
-      if (!statement || !payoutRetryable({ status: statement.status as StatementStatus, payoutBatchId: statement.payoutBatchId }, oldRow.batchId)) throw new WriteRejected();
-      const replaced = await tx.select({ id: payout.id }).from(payout).where(eq(payout.retryOfPayoutId, r.oldPayoutId)).limit(1);
-      if (replaced.length > 0) throw new WriteRejected();
-      const max = await tx.select({ seq: sql<number>`coalesce(max(${payout.seq}), 0)::int` }).from(payout).where(eq(payout.statementId, oldRow.statementId));
-      const seq = Number(max[0]?.seq ?? 0) + 1;
-      const old = payoutRecord(oldRow);
-      const next: PayoutRecord = {
-        ...old,
-        payoutId: r.newPayoutId,
-        seq,
-        refPayoutId: `${old.statementId}-${seq}`,
-        pgPayoutId: null,
-        status: 'REQUESTED',
-        errorCode: null,
-        pgTransferId: null,
-        transferCheck: null,
-        transferCheckedAt: null,
-        payoutDate: r.payoutDate,
-        failureClass: null,
-        retryOfPayoutId: old.payoutId,
-        autoRetryCount: r.autoRetryCount,
-        sendKey: null,
-        sentAt: null,
-        createdAt: r.at,
-        updatedAt: r.at,
-      };
-      await tx.insert(payout).values(payoutValues(next));
-      await tx.insert(payoutRetryAudit).values({ id: r.auditId, payoutId: old.payoutId, newPayoutId: next.payoutId, oldSeq: old.seq, newSeq: seq, actor: r.actor, reason: r.reason, createdAt: r.at });
-      retried.push(next);
-    }
+    for (const r of w.retries ?? []) retried.push(await this.#retryPayoutIn(tx, r));
     const events: SettlementEventValue[] = [];
     for (const t of w.transitions ?? []) events.push(...(await this.#transitionIn(tx, t)));
-    if (w.batch) {
-      const set: Partial<typeof payoutBatch.$inferInsert> = { updatedAt: w.batch.set.updatedAt };
-      const b = w.batch.set;
-      if (b.status !== undefined) set.status = b.status;
-      if (b.payoutDate !== undefined) set.payoutDate = b.payoutDate;
-      if (b.submitAttempts !== undefined) set.submitAttempts = b.submitAttempts;
-      if (b.nextSubmitAt !== undefined) set.nextSubmitAt = b.nextSubmitAt;
-      if (b.submitDeadlineAt !== undefined) set.submitDeadlineAt = b.submitDeadlineAt;
-      if (b.lastSubmitError !== undefined) set.lastSubmitError = b.lastSubmitError;
-      if (b.dateRetryUsed !== undefined) set.dateRetryUsed = b.dateRetryUsed;
-      const conditions = [eq(payoutBatch.id, w.batch.batchId)];
-      if (w.batch.expectStatus) conditions.push(inArray(payoutBatch.status, [...w.batch.expectStatus]));
-      const rows = await tx.update(payoutBatch).set(set).where(and(...conditions)).returning({ id: payoutBatch.id });
-      if (rows.length === 0) throw new WriteRejected();
-    }
+    if (w.batch) await this.#updateBatchIn(tx, w.batch);
     if (w.caseRequests && w.caseRequests.length > 0) {
       await tx.insert(settlementCaseRequest).values(w.caseRequests.map(caseRequestValues)).onConflictDoNothing();
     }
@@ -2025,6 +1984,65 @@ export class DrizzleSettlementStore implements SettlementStore {
       await tx.insert(portonePartner).values(portonePartnerValues(w.portonePartner)).onConflictDoUpdate({ target: portonePartner.promoterId, set: portonePartnerSet(w.portonePartner) });
     }
     return { retried, events };
+  }
+
+  /** 정산 계좌 판 조건부 갱신. 판이 다르면 WriteRejected다 */
+  async #writePayoutAccountIn(tx: DbTransaction, { record, expectedVersion }: NonNullable<PayoutWrite['payoutAccount']>): Promise<void> {
+    const values = {
+      bankCode: record.bankCode,
+      accountLast4: record.accountLast4,
+      version: record.version,
+      changedAt: record.changedAt,
+      holdUntil: record.holdUntil,
+      holderVerified: record.holderVerified,
+      agencySyncPending: record.agencySyncPending ?? false,
+    };
+    // If-Match 판을 조건으로 한 갱신(WHERE version = 판). 판 0은 행이 없을 때만 넣는다(data.md §5 '정산 계좌 변경 두 번이 겹침')
+    const rows =
+      expectedVersion === 0
+        ? await tx.insert(payoutAccount).values({ promoterId: record.promoterId, ...values }).onConflictDoNothing().returning({ id: payoutAccount.promoterId })
+        : await tx
+            .update(payoutAccount)
+            .set(values)
+            .where(and(eq(payoutAccount.promoterId, record.promoterId), eq(payoutAccount.version, expectedVersion)))
+            .returning({ id: payoutAccount.promoterId });
+    if (rows.length === 0) throw new WriteRejected();
+  }
+
+  /** 실패한 지급 건 하나를 새 건으로 대신하고 재요청 기록을 남긴다. 다시 보낼 수 없으면 WriteRejected다 */
+  async #retryPayoutIn(tx: DbTransaction, r: PayoutRetrySpec): Promise<PayoutRecord> {
+    // 정산서 행을 잠근 채 그 정산서의 가장 큰 순번 + 1(ADR-0369 결정 8). 옛 건이 FAILED가 아니거나 이미 대신한 건이 있으면 전체 롤백
+    const oldRow = (await tx.select().from(payout).where(eq(payout.id, r.oldPayoutId)).for('update'))[0];
+    if (!oldRow || oldRow.status !== 'FAILED') throw new WriteRejected();
+    const statement = (await tx.select({ status: settlementStatement.status, payoutBatchId: settlementStatement.payoutBatchId }).from(settlementStatement).where(eq(settlementStatement.id, oldRow.statementId)).for('update'))[0];
+    // 잠근 뒤의 상태로 본다: 그 사이 보류되거나 옛 판이 됐으면 새 판과 함께 지급될 수 있다(ADR-0466 결정 4)
+    if (!statement || !payoutRetryable({ status: statement.status as StatementStatus, payoutBatchId: statement.payoutBatchId }, oldRow.batchId)) throw new WriteRejected();
+    const replaced = await tx.select({ id: payout.id }).from(payout).where(eq(payout.retryOfPayoutId, r.oldPayoutId)).limit(1);
+    if (replaced.length > 0) throw new WriteRejected();
+    const max = await tx.select({ seq: sql<number>`coalesce(max(${payout.seq}), 0)::int` }).from(payout).where(eq(payout.statementId, oldRow.statementId));
+    const seq = Number(max[0]?.seq ?? 0) + 1;
+    const old = payoutRecord(oldRow);
+    const next = retriedPayoutRecord(old, r, seq);
+    await tx.insert(payout).values(payoutValues(next));
+    await tx.insert(payoutRetryAudit).values({ id: r.auditId, payoutId: old.payoutId, newPayoutId: next.payoutId, oldSeq: old.seq, newSeq: seq, actor: r.actor, reason: r.reason, createdAt: r.at });
+    return next;
+  }
+
+  /** 묶음 조건부 갱신. 지금 상태가 expectStatus 안이 아니면 WriteRejected다 */
+  async #updateBatchIn(tx: DbTransaction, batch: NonNullable<PayoutWrite['batch']>): Promise<void> {
+    const set: Partial<typeof payoutBatch.$inferInsert> = { updatedAt: batch.set.updatedAt };
+    const b = batch.set;
+    if (b.status !== undefined) set.status = b.status;
+    if (b.payoutDate !== undefined) set.payoutDate = b.payoutDate;
+    if (b.submitAttempts !== undefined) set.submitAttempts = b.submitAttempts;
+    if (b.nextSubmitAt !== undefined) set.nextSubmitAt = b.nextSubmitAt;
+    if (b.submitDeadlineAt !== undefined) set.submitDeadlineAt = b.submitDeadlineAt;
+    if (b.lastSubmitError !== undefined) set.lastSubmitError = b.lastSubmitError;
+    if (b.dateRetryUsed !== undefined) set.dateRetryUsed = b.dateRetryUsed;
+    const conditions = [eq(payoutBatch.id, batch.batchId)];
+    if (batch.expectStatus) conditions.push(inArray(payoutBatch.status, [...batch.expectStatus]));
+    const rows = await tx.update(payoutBatch).set(set).where(and(...conditions)).returning({ id: payoutBatch.id });
+    if (rows.length === 0) throw new WriteRejected();
   }
 
   async insertCaseRequests(records: readonly SettlementCaseRequestRecord[]): Promise<number> {

@@ -35,19 +35,24 @@ export class JwksReauthVerifier implements ReauthVerifier {
       const v = await this.#verifier.verifyReauth(token, { keySet: 'admin', audience: 'partner', sessionId: o.sessionId, act: o.act });
       const factors = v.factors ?? [];
       if (!factors.includes('passkey')) throw reauthRequired();
-      if (this.#jti) {
-        try {
-          if (!(await this.#jti.claim(v.jti, v.expiresAt, this.#clock.now()))) throw reauthRequired();
-        } catch (e) {
-          if (e instanceof SettlementProblem) throw e;
-          throw reauthRequired();
-        }
-      }
+      if (this.#jti) await this.#claimOnce(this.#jti, v);
       return { jti: v.jti, accountId: v.accountId, sessionId: v.sessionId, act: v.act, factors };
     } catch (e) {
       if (e instanceof TokenRejected) throw reauthRequired();
       throw e;
     }
+  }
+
+  /** 재인증 토큰을 한 번만 쓰게 한다. 이미 쓴 토큰이거나 저장소가 답하지 않으면 다시 인증하게 한다 */
+  async #claimOnce(store: ReauthJtiStore, v: { readonly jti: string; readonly expiresAt: Parameters<ReauthJtiStore['claim']>[1] }): Promise<void> {
+    let claimed: boolean;
+    try {
+      claimed = await store.claim(v.jti, v.expiresAt, this.#clock.now());
+    } catch (e) {
+      if (e instanceof SettlementProblem) throw e;
+      throw reauthRequired();
+    }
+    if (!claimed) throw reauthRequired();
   }
 }
 

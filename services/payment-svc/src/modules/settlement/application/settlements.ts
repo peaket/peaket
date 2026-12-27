@@ -107,6 +107,7 @@ import {
   TOSS_SELLER_STATUSES,
   type PayoutBatchAuditRecord,
   type PgBalanceReconciliationRecord,
+  type PortonePartnerRecord,
   type SettlementApprovalBriefView,
   type SettlementCaseKind,
   type SettlementCaseRequestRecord,
@@ -237,6 +238,22 @@ const adjustmentFactsOf = (f: VerifiedAdjustmentApproval, a: AdjustmentRecord): 
   if (f.approvedAt === null || Number.isNaN(Date.parse(f.approvedAt))) throw mismatch('settlement-adjustment-approval-quorum', '승인 시각이 없습니다');
 };
 
+/** 조정과 이의의 짝이 맞는가. 이의 인정 조정은 그 이의가 열린 이의 중 정산서에만, 이의 없는 조정은 이의 중이 아닌 정산서에만 적용한다. 아무것도 쓰지 않는다 */
+const assertAdjustmentDispute = (a: AdjustmentRecord, s: StatementRecord, dispute: DisputeRecord | undefined): void => {
+  if (a.disputeId !== null && (s.status !== 'DISPUTED' || !dispute || dispute.result !== null)) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 409, '그 이의가 이미 닫혔거나 정산서가 이의 중이 아닙니다');
+  // §4.3 '검사', J-T36 ②, 리뷰 RV-07
+  if (a.disputeId === null && s.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-not-allowed', 409, '이의 중인 정산서에는 이의 없는 조정을 적용하지 않습니다');
+};
+
+/** 포트원 파트너 계좌 대조 불일치(F-07-7 I-14, ADR-0370 결정 8 ②): 증빙만으로는 풀지 않는다. 마지막 대조가 MATCHED이고 그 대조가 마지막 계좌 변경 뒤이며 보류가 끝났을 때만 */
+const partnerAccountReconciled = (partner: PortonePartnerRecord, account: PayoutAccountRecord | undefined, now: Date): boolean =>
+  account !== undefined &&
+  partner.lastAccountCheck === 'MATCHED' &&
+  partner.lastAccountCheckedAt !== null &&
+  partner.lastAccountCheckedAt.getTime() >= account.changedAt.getTime() &&
+  account.holdUntil.getTime() <= now.getTime() &&
+  account.agencySyncPending !== true;
+
 const batchCurrency = 'KRW';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GUARANTEE_DUE_DAYS = 30;
@@ -249,6 +266,47 @@ export interface ReceivableActionInput {
   readonly idempotencyKey: string;
   readonly reason: string;
 }
+
+/** 미수금 수동 전이 하나가 바꿀 값. 청구는 돈이 움직이지 않아 movement가 없다 */
+interface ReceivableActionPlan {
+  readonly amount: number;
+  readonly nextRemaining: number;
+  readonly nextStatus: 'BILLED' | 'CLOSED' | 'WRITTEN_OFF';
+  readonly movement?: ReceivableMoveRecord;
+}
+
+/** 지금 미수금에서 그 전이를 할 수 있는지 보고 바꿀 값을 셈한다(0034, F-07-15 I-01). requested는 회수(COLLECTED)에서만 본다 */
+const planReceivableAction = (kind: ReceivableActionRecord['kind'], receivableId: string, receivable: ReceivableRecord, requested: number | undefined, now: Date): ReceivableActionPlan => {
+  switch (kind) {
+    case 'BILLED':
+      if (receivable.status !== 'OPEN' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-open', 409, '열린 미수금이 아닙니다');
+      if (now.getTime() - receivable.createdAt.getTime() < GUARANTEE_DUE_DAYS * DAY_MS) {
+        throw new SettlementProblem('receivable-billing-not-due', 409, '미수금 발생 30일이 지나야 청구할 수 있습니다');
+      }
+      return { amount: receivable.remaining, nextRemaining: receivable.remaining, nextStatus: 'BILLED' };
+    case 'COLLECTED': {
+      if (receivable.status !== 'BILLED') throw new SettlementProblem('receivable-not-billed', 409, '청구된 미수금이 아닙니다');
+      if (typeof requested !== 'number' || !Number.isInteger(requested) || requested < 1 || requested > receivable.remaining) {
+        throw new SettlementProblem('invalid-receivable-amount', 422, '회수 금액은 1원 이상 남은 금액 이하여야 합니다');
+      }
+      const nextRemaining = receivable.remaining - requested;
+      return {
+        amount: requested,
+        nextRemaining,
+        nextStatus: nextRemaining === 0 ? 'CLOSED' : 'BILLED',
+        movement: { receivableId, statementId: null, amount: requested, kind: 'COLLECTED', movedAt: now },
+      };
+    }
+    case 'WRITE_OFF':
+      if (receivable.status !== 'BILLED' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-billed', 409, '청구된 미수금이 아닙니다');
+      return {
+        amount: receivable.remaining,
+        nextRemaining: 0,
+        nextStatus: 'WRITTEN_OFF',
+        movement: { receivableId, statementId: null, amount: receivable.remaining, kind: 'WRITE_OFF', movedAt: now },
+      };
+  }
+};
 const KYC_NOTICE_THRESHOLD = 10_000_000;
 const KYC_NOTICE_WINDOW_DAYS = 6;
 const addDays = (date: string, days: number): string => dateOnly(new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS));
@@ -298,6 +356,33 @@ const batchStatusOf = (current: PayoutBatchRecord['status'], live: readonly Payo
   if (live.some((p) => p.status === 'FAILED')) return 'PARTIAL_FAILED';
   if (live.some((p) => p.pgPayoutId === null && p.status === 'REQUESTED')) return current === 'APPROVED' ? 'APPROVED' : current;
   return current === 'APPROVED' || current === 'COMPLETED' || current === 'PARTIAL_FAILED' ? 'SUBMITTED' : current;
+};
+type TossSendGroup = NonNullable<PayoutSubmitResult['groups']>[number];
+/** 결제사를 부르지 않고 거절할 요청(상점 설정 없음·셀러 미등록) */
+const refusedBeforeSend = (gateway: PayoutGateway, pgStore: PgStore, requests: readonly TossPayoutRequestGroup[], sellerIds: Readonly<Record<string, string>>): TossSendGroup[] =>
+  requests.flatMap((r) => {
+    const missing = r.payouts.find((p) => !sellerIds[p.payoutId]);
+    const code = gateway.canSend?.(pgStore) === false ? 'PAYOUT_STORE_UNCONFIGURED' : missing ? 'SELLER_NOT_REGISTERED' : undefined;
+    return code === undefined ? [] : [{ idempotencyKey: r.idempotencyKey, refPayoutIds: r.payouts.map((p) => p.refPayoutId), result: { kind: 'REJECTED', code } as TossSendResult }];
+  });
+/** 요청 묶음들의 답을 모은 값. accepted의 키는 우리 참조 번호(refPayoutId)이고, 코드는 처음 나온 것 하나다 */
+interface TossAnswers {
+  readonly accepted: ReadonlyMap<string, { pgPayoutId: string; status: PayoutRecord['status'] }>;
+  /** 응답 없음·처리 중 */
+  readonly waitCode: string | undefined;
+  readonly rejectedCode: string | undefined;
+}
+const tossAnswersOf = (groups: readonly TossSendGroup[]): TossAnswers => {
+  const accepted = new Map<string, { pgPayoutId: string; status: PayoutRecord['status'] }>();
+  let waitCode: string | undefined;
+  let rejectedCode: string | undefined;
+  for (const g of groups) {
+    const r: TossSendResult = g.result;
+    if (r.kind === 'ACCEPTED') for (const p of r.payouts) accepted.set(p.refPayoutId, { pgPayoutId: p.pgPayoutId, status: p.status });
+    else if (r.kind === 'REJECTED') rejectedCode ??= r.code;
+    else waitCode ??= r.kind;
+  }
+  return { accepted, waitCode, rejectedCode };
 };
 /** ops 받기 거절 몇 번째에 영구 실패로 둘지 [가정 3번, F-07-7 계획 §5.1 (파) (마)] */
 const OPS_REFUSAL_LIMIT = 3;
@@ -986,48 +1071,61 @@ export class Settlements {
       if (s.status === 'CONFIRMED') return statementView(s);
       if (s.status !== 'HELD') throw new SettlementProblem('settlement-not-reconfirmable', 409, '보류 상태의 정산서만 다시 확정할 수 있습니다');
       const now = this.#now();
-      if (s.holdReason === 'KYC') {
-        const kyc = await this.d.store.findKyc(s.promoterId);
-        if (!(kyc?.status === 'VERIFIED' && kyc.businessVerified && kyc.representativeVerified)) throw new SettlementProblem('payout-kyc-required', 409, 'KYC 확인이 끝나지 않아 다시 확정할 수 없습니다');
-      } else if (s.holdReason === 'ACCOUNT_CHANGE') {
-        const account = await this.d.store.findPayoutAccount(s.promoterId);
-        // 결제사 수정 대기가 남았으면 보류가 끝나도 풀지 않는다(F-07-7 ADR-0370 결정 5)
-        if (account && (account.holdUntil.getTime() > now.getTime() || account.agencySyncPending === true)) throw new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 다시 확정할 수 없습니다');
-      } else if (s.holdReason === 'ACCOUNT_MISMATCH') {
-        const account = await this.d.store.findPayoutAccount(s.promoterId);
-        const partner = s.pg === 'PORTONE' ? await this.d.store.findPortonePartner(s.promoterId) : undefined;
-        if (partner) {
-          // 포트원 파트너 계좌 대조 불일치(F-07-7 I-14, ADR-0370 결정 8 ②): 증빙만으로는 풀지 않는다. 마지막 대조가 MATCHED이고 그 대조가 마지막 계좌 변경 뒤이며 보류가 끝났을 때만
-          const ok =
-            account !== undefined &&
-            partner.lastAccountCheck === 'MATCHED' &&
-            partner.lastAccountCheckedAt !== null &&
-            partner.lastAccountCheckedAt.getTime() >= account.changedAt.getTime() &&
-            account.holdUntil.getTime() <= now.getTime() &&
-            account.agencySyncPending !== true;
-          if (!ok) throw new SettlementProblem('payout-account-change-hold', 409, '포트원 파트너 계좌 대조가 맞고 계좌 변경 보류가 끝나야 다시 확정할 수 있습니다');
-        } else {
-          const reconciled = o.evidence?.accountReconciled === true || Boolean(account && account.holderVerified && account.holdUntil.getTime() <= now.getTime());
-          if (!reconciled) throw new SettlementProblem('payout-account-mismatch', 409, '계좌 대조가 확인되지 않아 다시 확정할 수 없습니다');
-        }
-      } else if (s.holdReason === 'RECALCULATION') {
-        // 다시 계산 대기 중에는 풀지 않는다(새 판으로 대신한다, ADR-0380 결정 4). 대기가 끝났으면(겹친 완료가 먼저 끝냄) 다른 보류처럼 다시 확정한다
-        if (await this.#recalculations().pendingFor(s)) throw new SettlementProblem('statement-recalculation-pending', 409, '회차 취소 다시 계산을 기다리는 정산서입니다');
-      } else if (s.holdReason === 'BALANCE') {
-        if (o.evidence?.balanceConfirmed !== true) throw new SettlementProblem('payout-balance-unconfirmed', 409, '잔액 확인 증빙이 없어 다시 확정할 수 없습니다');
-      } else if (s.holdReason === 'SALE_SUSPENDED') {
-        if (o.evidence?.saleResumed !== true) throw new SettlementProblem('settlement-sale-not-resumed', 409, '판매 재개 확인이 없어 다시 확정할 수 없습니다');
-        // 증빙 플래그만 믿지 않고 core의 지금 판매 승인 상태를 다시 본다. 답하지 않으면 보류를 유지한다.
-        if (s.eventId === null) throw new SettlementProblem('settlement-sale-not-resumed', 409, '회차를 알 수 없어 판매 재개를 확인할 수 없습니다');
-        const suspended = await this.d.saleSuspensions.listSuspended([s.eventId]);
-        if (suspended.has(s.eventId)) throw new SettlementProblem('settlement-sale-still-suspended', 409, '판매 중지가 아직 풀리지 않았습니다');
-      } else {
-        throw new SettlementProblem('settlement-not-reconfirmable', 409, '보류 사유를 확인할 수 없어 다시 확정할 수 없습니다');
-      }
+      await this.#assertHoldResolved(s, o.evidence, now);
       const { transition, next } = this.#confirmTransition(s, now, { from: ['HELD'], reason: o.reason ?? s.holdReason ?? 'reconfirm', actor: o.actor ?? 'system' });
       if (!(await this.d.store.transitionStatement(transition))) throw stateConflict();
       return statementView(next);
     });
+  }
+
+  /** 보류 사유마다 정본이 허용한 상태·증빙이 갖춰졌는지 본다. 아니면 409이고 보류를 유지한다 */
+  async #assertHoldResolved(s: StatementRecord, evidence: { balanceConfirmed?: boolean; saleResumed?: boolean; accountReconciled?: boolean } | undefined, now: Date): Promise<void> {
+    switch (s.holdReason) {
+      case 'KYC': {
+        const kyc = await this.d.store.findKyc(s.promoterId);
+        if (!(kyc?.status === 'VERIFIED' && kyc.businessVerified && kyc.representativeVerified)) throw new SettlementProblem('payout-kyc-required', 409, 'KYC 확인이 끝나지 않아 다시 확정할 수 없습니다');
+        return;
+      }
+      case 'ACCOUNT_CHANGE': {
+        const account = await this.d.store.findPayoutAccount(s.promoterId);
+        // 결제사 수정 대기가 남았으면 보류가 끝나도 풀지 않는다(F-07-7 ADR-0370 결정 5)
+        if (account && (account.holdUntil.getTime() > now.getTime() || account.agencySyncPending === true)) throw new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 다시 확정할 수 없습니다');
+        return;
+      }
+      case 'ACCOUNT_MISMATCH':
+        return this.#assertAccountReconciled(s, evidence?.accountReconciled === true, now);
+      case 'RECALCULATION':
+        // 다시 계산 대기 중에는 풀지 않는다(새 판으로 대신한다, ADR-0380 결정 4). 대기가 끝났으면(겹친 완료가 먼저 끝냄) 다른 보류처럼 다시 확정한다
+        if (await this.#recalculations().pendingFor(s)) throw new SettlementProblem('statement-recalculation-pending', 409, '회차 취소 다시 계산을 기다리는 정산서입니다');
+        return;
+      case 'BALANCE':
+        if (evidence?.balanceConfirmed !== true) throw new SettlementProblem('payout-balance-unconfirmed', 409, '잔액 확인 증빙이 없어 다시 확정할 수 없습니다');
+        return;
+      case 'SALE_SUSPENDED':
+        return this.#assertSaleResumed(s, evidence?.saleResumed === true);
+      default:
+        throw new SettlementProblem('settlement-not-reconfirmable', 409, '보류 사유를 확인할 수 없어 다시 확정할 수 없습니다');
+    }
+  }
+
+  /** ACCOUNT_MISMATCH 보류: 포트원 파트너는 계좌 대조 결과로만, 그 밖은 증빙이나 예금주 확인으로 푼다 */
+  async #assertAccountReconciled(s: StatementRecord, reconciledByEvidence: boolean, now: Date): Promise<void> {
+    const account = await this.d.store.findPayoutAccount(s.promoterId);
+    const partner = s.pg === 'PORTONE' ? await this.d.store.findPortonePartner(s.promoterId) : undefined;
+    if (partner) {
+      if (!partnerAccountReconciled(partner, account, now)) throw new SettlementProblem('payout-account-change-hold', 409, '포트원 파트너 계좌 대조가 맞고 계좌 변경 보류가 끝나야 다시 확정할 수 있습니다');
+      return;
+    }
+    const holderVerified = Boolean(account && account.holderVerified && account.holdUntil.getTime() <= now.getTime());
+    if (!reconciledByEvidence && !holderVerified) throw new SettlementProblem('payout-account-mismatch', 409, '계좌 대조가 확인되지 않아 다시 확정할 수 없습니다');
+  }
+
+  /** SALE_SUSPENDED 보류: 증빙 플래그만 믿지 않고 core의 지금 판매 승인 상태를 다시 본다. 답하지 않으면 보류를 유지한다 */
+  async #assertSaleResumed(s: StatementRecord, resumedByEvidence: boolean): Promise<void> {
+    if (!resumedByEvidence) throw new SettlementProblem('settlement-sale-not-resumed', 409, '판매 재개 확인이 없어 다시 확정할 수 없습니다');
+    if (s.eventId === null) throw new SettlementProblem('settlement-sale-not-resumed', 409, '회차를 알 수 없어 판매 재개를 확인할 수 없습니다');
+    const suspended = await this.d.saleSuspensions.listSuspended([s.eventId]);
+    if (suspended.has(s.eventId)) throw new SettlementProblem('settlement-sale-still-suspended', 409, '판매 중지가 아직 풀리지 않았습니다');
   }
 
   /**
@@ -1137,19 +1235,9 @@ export class Settlements {
       if (a.status === 'VOID') throw new SettlementProblem('settlement-adjustment-void', 409, '반려·만료된 조정입니다');
       assertAdjustable(s.status, s.payoutBatchId);
       const dispute = a.disputeId !== null ? (await this.d.store.listDisputes(s.statementId)).find((d) => d.disputeId === a.disputeId) : undefined;
-      if (a.disputeId !== null && (s.status !== 'DISPUTED' || !dispute || dispute.result !== null)) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 409, '그 이의가 이미 닫혔거나 정산서가 이의 중이 아닙니다');
-      // 이의 없는 조정은 이의 중(DISPUTED) 정산서에 적용하지 않는다(§4.3 '검사', J-T36 ②, 리뷰 RV-07). 아무것도 쓰지 않는다
-      if (a.disputeId === null && s.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-not-allowed', 409, '이의 중인 정산서에는 이의 없는 조정을 적용하지 않습니다');
-      if (!this.d.adjustmentApprovals) throw new SettlementProblem('dependency-unavailable', 503, '조정 승인 기록을 확인할 수 없습니다');
-      let facts: VerifiedAdjustmentApproval | undefined;
-      try {
-        facts = await this.d.adjustmentApprovals.verify(approvalId);
-      } catch (e) {
-        // 확인기가 SettlementProblem 밖의 오류를 던져도 돈 경로는 503으로 닫는다(지급 묶음 승인과 같다)
-        throw e instanceof SettlementProblem ? e : new SettlementProblem('dependency-unavailable', 503, '조정 승인 기록을 확인하지 못했습니다');
-      }
-      if (!facts) throw new SettlementProblem('settlement-adjustment-approval-missing', 409, 'ops-svc에서 승인 업무를 찾지 못했습니다');
-      adjustmentFactsOf(facts, a);
+      assertAdjustmentDispute(a, s, dispute);
+      const facts = await this.#verifiedAdjustmentApproval(approvalId, a);
+      const approver = facts.approvals[0];
       const now = this.#now();
       const current = s.adjustmentAmount ?? 0;
       const adjustmentAmount = current + a.amount;
@@ -1158,7 +1246,7 @@ export class Settlements {
       // 우리가 금액을 고친 탓에 이의를 낼 시간이 줄지 않게, 처음 기한과 새 기한 가운데 늦은 쪽을 쓴다(§4.3 '적용', J-T36 ⑤)
       const renewed = addKstBusinessDays(now, RENOTIFY_WINDOW_BUSINESS_DAYS, this.#holidays());
       const disputeDueAt = s.disputeDueAt && s.disputeDueAt.getTime() > renewed.getTime() ? s.disputeDueAt : renewed;
-      const audit = this.#audit(s.statementId, s.status, 'NOTIFIED', `adjustment-applied-${a.reasonCode.toLowerCase()}`, facts.approvals[0] ?? 'system', now);
+      const audit = this.#audit(s.statementId, s.status, 'NOTIFIED', `adjustment-applied-${a.reasonCode.toLowerCase()}`, approver ?? 'system', now);
       const next: StatementRecord = { ...s, status: 'NOTIFIED', holdReason: null, adjustmentAmount, payoutAmount, disputeDueAt, updatedAt: now };
       const ok = await this.d.store.transitionStatement({
         statementId: s.statementId,
@@ -1171,7 +1259,7 @@ export class Settlements {
         audits: [audit],
         events: [statementNotifiedEvent(next, 'REVISED', now, audit.auditId)],
         applyAdjustment: { approvalId, appliedAt: now },
-        ...(a.disputeId !== null ? { resolveDispute: { disputeId: a.disputeId, result: 'ADJUSTED' as const, resolvedBy: facts.approvals[0] !== undefined && UUID.test(facts.approvals[0]) ? facts.approvals[0] : null, resolutionNote: null, resolvedAt: now } } : {}),
+        ...(a.disputeId !== null ? { resolveDispute: { disputeId: a.disputeId, result: 'ADJUSTED' as const, resolvedBy: approver !== undefined && UUID.test(approver) ? approver : null, resolutionNote: null, resolvedAt: now } } : {}),
       });
       if (!ok) {
         // 다른 요청이 같은 승인 ID를 먼저 적용했으면 그 결과를 준다
@@ -1182,6 +1270,21 @@ export class Settlements {
       }
       return { adjustment: adjustmentView({ ...a, status: 'APPLIED', appliedAt: now }), statement: statementView(next) };
     });
+  }
+
+  /** ops 승인 기록을 읽어 조정 행과 대조한 값. 확인하지 못하면 503, 없거나 어긋나면 409다 */
+  async #verifiedAdjustmentApproval(approvalId: string, a: AdjustmentRecord): Promise<VerifiedAdjustmentApproval> {
+    if (!this.d.adjustmentApprovals) throw new SettlementProblem('dependency-unavailable', 503, '조정 승인 기록을 확인할 수 없습니다');
+    let facts: VerifiedAdjustmentApproval | undefined;
+    try {
+      facts = await this.d.adjustmentApprovals.verify(approvalId);
+    } catch (e) {
+      // 확인기가 SettlementProblem 밖의 오류를 던져도 돈 경로는 503으로 닫는다(지급 묶음 승인과 같다)
+      throw e instanceof SettlementProblem ? e : new SettlementProblem('dependency-unavailable', 503, '조정 승인 기록을 확인하지 못했습니다');
+    }
+    if (!facts) throw new SettlementProblem('settlement-adjustment-approval-missing', 409, 'ops-svc에서 승인 업무를 찾지 못했습니다');
+    adjustmentFactsOf(facts, a);
+    return facts;
   }
 
   /** 반려된 조정(ops 승인 업무 REJECTED)을 VOID로 닫는다. 이의는 열린 채 남는다. 이미 적용했으면 409 */
@@ -1463,45 +1566,11 @@ export class Settlements {
     const reason = input.reason.trim();
     if (reason === '' || reason.length > 2_000) throw new SettlementProblem('invalid-receivable-action', 422, '사유는 1~2,000자여야 합니다');
     const existing = await this.d.store.findReceivableAction(key);
-    if (existing) {
-      const current = await this.d.store.findReceivable(existing.receivableId);
-      if (!current) throw notFound();
-      const same = existing.receivableId === receivableId && existing.kind === kind && (kind !== 'COLLECTED' || existing.amount === input.amount);
-      if (!same) throw new SettlementProblem('idempotency-key-reused', 422, '같은 멱등 키에 다른 요청을 보냈습니다');
-      return { action: existing, receivable: current };
-    }
+    if (existing) return this.#replayedReceivableAction(existing, { receivableId, kind, amount: input.amount });
     const receivable = await this.d.store.findReceivable(receivableId);
     if (!receivable) throw notFound();
     const now = new Date(this.d.clock.now());
-    let amount: number;
-    let nextRemaining: number;
-    let nextStatus: 'BILLED' | 'CLOSED' | 'WRITTEN_OFF';
-    let movement: ReceivableMoveRecord | undefined;
-    if (kind === 'BILLED') {
-      if (receivable.status !== 'OPEN' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-open', 409, '열린 미수금이 아닙니다');
-      if (now.getTime() - receivable.createdAt.getTime() < GUARANTEE_DUE_DAYS * DAY_MS) {
-        throw new SettlementProblem('receivable-billing-not-due', 409, '미수금 발생 30일이 지나야 청구할 수 있습니다');
-      }
-      amount = receivable.remaining;
-      nextRemaining = receivable.remaining;
-      nextStatus = 'BILLED';
-    } else if (kind === 'COLLECTED') {
-      if (receivable.status !== 'BILLED') throw new SettlementProblem('receivable-not-billed', 409, '청구된 미수금이 아닙니다');
-      const take = input.amount;
-      if (typeof take !== 'number' || !Number.isInteger(take) || take < 1 || take > receivable.remaining) {
-        throw new SettlementProblem('invalid-receivable-amount', 422, '회수 금액은 1원 이상 남은 금액 이하여야 합니다');
-      }
-      amount = take;
-      nextRemaining = receivable.remaining - take;
-      nextStatus = nextRemaining === 0 ? 'CLOSED' : 'BILLED';
-      movement = { receivableId, statementId: null, amount: take, kind: 'COLLECTED', movedAt: now };
-    } else {
-      if (receivable.status !== 'BILLED' || receivable.remaining <= 0) throw new SettlementProblem('receivable-not-billed', 409, '청구된 미수금이 아닙니다');
-      amount = receivable.remaining;
-      nextRemaining = 0;
-      nextStatus = 'WRITTEN_OFF';
-      movement = { receivableId, statementId: null, amount, kind: 'WRITE_OFF', movedAt: now };
-    }
+    const { amount, nextRemaining, nextStatus, movement } = planReceivableAction(kind, receivableId, receivable, input.amount, now);
     await this.d.reauth.verify(input.reauthToken, { sessionId: input.sessionId, act: 'APPROVAL' });
     const action: ReceivableActionRecord = {
       actionId: uuidv7(this.d.clock),
@@ -1526,6 +1595,18 @@ export class Settlements {
     });
     if (!applied) throw new SettlementProblem('receivable-action-conflict', 409, '다른 요청이 먼저 미수금을 바꿨습니다');
     return applied;
+  }
+
+  /** 같은 멱등 키의 재요청. 같은 요청이면 처음 기록과 지금 미수금을 주고, 다르면 422다 */
+  async #replayedReceivableAction(
+    existing: ReceivableActionRecord,
+    requested: { receivableId: string; kind: ReceivableActionRecord['kind']; amount: number | undefined },
+  ): Promise<{ action: ReceivableActionRecord; receivable: ReceivableRecord }> {
+    const current = await this.d.store.findReceivable(existing.receivableId);
+    if (!current) throw notFound();
+    const same = existing.receivableId === requested.receivableId && existing.kind === requested.kind && (requested.kind !== 'COLLECTED' || existing.amount === requested.amount);
+    if (!same) throw new SettlementProblem('idempotency-key-reused', 422, '같은 멱등 키에 다른 요청을 보냈습니다');
+    return { action: existing, receivable: current };
   }
 
   /**
@@ -2275,40 +2356,26 @@ export class Settlements {
   }
 
   async #submitToss(b: PayoutBatchRecord, gateway: PayoutGateway, live: readonly PayoutRecord[], boundStatements: readonly StatementRecord[], now: Date): Promise<PayoutBatchRecord> {
-    let pending = live.filter((p) => p.pgPayoutId === null && p.status === 'REQUESTED');
+    const unsent = live.filter(isUnsent);
     const attempts = b.submitAttempts + 1;
     // 자동 전송 마감: 처음 실행 때 지급일 전 영업일 22:00 KST [가정]. 지난 마감(사람이 다시 실행)은 지금 지급일로 다시 잡는다
     const deadline = b.submitDeadlineAt !== null && b.submitDeadlineAt.getTime() > now.getTime() ? b.submitDeadlineAt : submitDeadlineFor(b.payoutDate);
-    if (pending.length === 0) {
+    if (unsent.length === 0) {
       const status = batchStatusOf(b.status, live);
       const set = { status, nextSubmitAt: null, submitDeadlineAt: deadline, updatedAt: now };
       const out = await this.d.store.writePayoutChanges({ batch: { batchId: b.batchId, set } });
       if (!out.ok) throw stateConflict();
       return { ...b, ...set };
     }
-    // 요청 직전 잔액: 지급 가능 − 이 묶음 밖의 끝나지 않은 예약지급 < 보낼 금액이면 보내지 않는다(settlement §5.1, ADR-0369 결정 7)
-    if (this.d.pgBalance) {
-      let balance: { availableAmount: number; pendingAmount: number } | undefined;
-      try {
-        balance = await this.d.pgBalance.available({ pg: 'TOSS', pgStore: b.pgStore });
-      } catch {
-        return this.#scheduleRetry(b, attempts, 'NO_RESPONSE', deadline, now);
-      }
-      if (balance) {
-        const reserved = await this.d.store.sumUnfinishedTossPayouts(b.pgStore, b.batchId);
-        if (balance.availableAmount - reserved < sum(pending)) return this.#scheduleRetry(b, attempts, 'BALANCE_SHORT', deadline, now, [caseOf('PAYOUT_DELAYED', b.batchId, `payout-balance:${b.batchId}`, now)]);
-      }
-    }
-    const sellerIds = await this.#tossSellerIds(pending, boundStatements, b.pgStore);
+    const blocked = await this.#tossBalanceBlock(b, unsent);
+    if (blocked === 'NO_RESPONSE') return this.#scheduleRetry(b, attempts, blocked, deadline, now);
+    if (blocked === 'BALANCE_SHORT') return this.#scheduleRetry(b, attempts, blocked, deadline, now, [caseOf('PAYOUT_DELAYED', b.batchId, `payout-balance:${b.batchId}`, now)]);
+    const sellerIds = await this.#tossSellerIds(unsent, boundStatements, b.pgStore);
     // 결제사를 부르지 않고 거절할 요청은 멱등키를 적기 전에 거른다. 적으면 고친 뒤에도 옛 키와 지급일에 묶인다(ADR-0568)
-    const requests = this.#requestsOf(pending, b.payoutDate, now);
-    const refused = requests.flatMap((r) => {
-      const missing = r.payouts.find((p) => !sellerIds[p.payoutId]);
-      const code = gateway.canSend?.(b.pgStore) === false ? 'PAYOUT_STORE_UNCONFIGURED' : missing ? 'SELLER_NOT_REGISTERED' : undefined;
-      return code === undefined ? [] : [{ idempotencyKey: r.idempotencyKey, refPayoutIds: r.payouts.map((p) => p.refPayoutId), result: { kind: 'REJECTED', code } as TossSendResult }];
-    });
+    const requests = this.#requestsOf(unsent, b.payoutDate, now);
+    const refused = refusedBeforeSend(gateway, b.pgStore, requests, sellerIds);
     const refusedRefs = new Set(refused.flatMap((g) => g.refPayoutIds));
-    pending = await this.#freezeRequests(pending, requests.filter((r) => !refusedRefs.has(r.payouts[0]!.refPayoutId)), now);
+    let pending = await this.#freezeRequests(unsent, requests.filter((r) => !refusedRefs.has(r.payouts[0]!.refPayoutId)), now);
     const sending = pending.filter((p) => !refusedRefs.has(p.refPayoutId));
     const first: PayoutSubmitResult = sending.length === 0 ? { status: 'PENDING', groups: [] } : await gateway.submit({ batch: b, payouts: sending, tossSellerIds: sellerIds, now });
     // 묶음별 결과가 없는 실행 기록 어댑터는 묶음 전체의 결과만 반영한다(포트원과 같다)
@@ -2316,62 +2383,27 @@ export class Settlements {
     let groups = [...first.groups, ...refused];
     let batchDate = b.payoutDate;
     let dateRetryUsed = b.dateRetryUsed;
-    const payoutDates = new Map<string, string>();
+    let payoutDates: ReadonlyMap<string, string> = new Map();
     // 예약 날짜 오류는 지급일을 다음 은행 영업일로 바꿔 새 키로 곧바로 한 번 다시 보낸다(settlement §12 날짜 오류 행)
     const dateRejected = groups.filter((g) => g.result.kind === 'REJECTED' && TOSS_PAYOUT_DATE_ERRORS.has(g.result.code));
     if (dateRejected.length > 0 && !dateRetryUsed) {
       const refs = new Set(dateRejected.flatMap((g) => g.refPayoutIds));
-      // 날짜 오류는 결제사가 이 멱등키로 만든 지급이 없다는 답이다. 그래서 이때만 새 지급일·새 멱등키로 바꾼다(ADR-0568).
-      // 오래 답을 모르던 요청은 지급일이 이미 지났을 수 있어 지금 예약할 수 있는 첫 날보다 이르지 않게 한다
-      const rejected = pending.filter((p) => refs.has(p.refPayoutId));
-      const dateAfter = (p: PayoutRecord): string => [nextBankBusinessDay(p.payoutDate), retryPayoutDate(now)].sort().at(-1)!;
-      const requests = tossPayoutRequests(rejected.map((p) => ({ ...p, payoutDate: dateAfter(p), sendKey: null, sentAt: null })), b.payoutDate, now)!;
-      const moved = requests.flatMap((r) => r.payouts.map((p) => ({ ...p, sendKey: r.idempotencyKey, sentAt: now })));
-      batchDate = [b.payoutDate, ...moved.map((p) => p.payoutDate)].sort().at(-1)!;
+      const resent = await this.#resendOnNewDate(b, gateway, pending.filter((p) => refs.has(p.refPayoutId)), sellerIds, now);
+      batchDate = resent.batchDate;
       dateRetryUsed = true;
-      const saved = await this.d.store.writePayoutChanges({
-        payoutUpdates: moved.map((p) => ({
-          payoutId: p.payoutId,
-          from: ['REQUESTED'],
-          expect: { unsent: true, sendKey: pending.find((o) => o.payoutId === p.payoutId)!.sendKey ?? null },
-          set: { payoutDate: p.payoutDate, sendKey: p.sendKey, sentAt: now, updatedAt: now },
-        })),
-        batch: { batchId: b.batchId, set: { payoutDate: batchDate, dateRetryUsed: true, updatedAt: now } },
-      });
-      if (!saved.ok) throw stateConflict();
-      for (const p of moved) payoutDates.set(p.payoutId, p.payoutDate);
-      pending = pending.map((p) => moved.find((o) => o.payoutId === p.payoutId) ?? p);
-      const again = await gateway.submit({ batch: { ...b, payoutDate: batchDate }, payouts: moved, tossSellerIds: sellerIds, now });
-      groups = [...groups.filter((g) => !dateRejected.includes(g)), ...(again.groups ?? [])];
+      payoutDates = new Map(resent.moved.map((p) => [p.payoutId, p.payoutDate]));
+      pending = pending.map((p) => resent.moved.find((o) => o.payoutId === p.payoutId) ?? p);
+      groups = [...groups.filter((g) => !dateRejected.includes(g)), ...resent.groups];
     }
-    const accepted = new Map<string, { pgPayoutId: string; status: PayoutRecord['status'] }>();
-    let waitCode: string | undefined;
-    let rejectedCode: string | undefined;
-    for (const g of groups) {
-      const r: TossSendResult = g.result;
-      if (r.kind === 'ACCEPTED') for (const p of r.payouts) accepted.set(p.refPayoutId, { pgPayoutId: p.pgPayoutId, status: p.status });
-      else if (r.kind === 'REJECTED') rejectedCode ??= r.code;
-      else waitCode ??= r.kind;
-    }
+    const { accepted, waitCode, rejectedCode } = tossAnswersOf(groups);
     const after = live.map((p) => {
       const a = accepted.get(p.refPayoutId);
       const date = payoutDates.get(p.payoutId) ?? p.payoutDate;
       return a && p.pgPayoutId === null ? { ...p, pgPayoutId: a.pgPayoutId, status: a.status, payoutDate: date } : { ...p, payoutDate: date };
     });
     const touched = new Set(pending.filter((p) => accepted.has(p.refPayoutId)).map((p) => p.statementId));
-    const transitions: StatementTransition[] = [];
-    for (const s of boundStatements) {
-      if (!touched.has(s.statementId)) continue;
-      const mine = after.filter((p) => p.statementId === s.statementId);
-      // 조각이 모두 접수된(그리고 실패가 남지 않은) 정산서만 T9(CONFIRMED → SCHEDULED)·T13(FAILED → SCHEDULED)와 PAYOUT_SCHEDULED(금액 = 지급액)
-      const lost = failedAfterAllAnswered(s, b.batchId, mine);
-      if (lost.length > 0) transitions.push(this.#partlyFailed(s, b.batchId, lost, now));
-      if (mine.length === 0 || mine.some((p) => p.pgPayoutId === null || p.status === 'FAILED')) continue;
-      const audit = this.#audit(s.statementId, s.status, 'SCHEDULED', 'payout-accepted', 'system', now);
-      const scheduled: StatementRecord = { ...s, status: 'SCHEDULED', updatedAt: now };
-      transitions.push({ statementId: s.statementId, from: ['CONFIRMED', 'FAILED'], to: 'SCHEDULED', expect: { payoutBatchId: b.batchId }, optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(scheduled, 'PAYOUT_SCHEDULED', s.payoutAmount, now, audit.auditId)] });
-    }
-    const remaining = after.filter((p) => p.pgPayoutId === null && p.status === 'REQUESTED');
+    const transitions = this.#acceptedTransitions(b.batchId, boundStatements.filter((s) => touched.has(s.statementId)), after, now);
+    const remaining = after.filter(isUnsent);
     const cases: SettlementCaseRequestRecord[] = [];
     // 접수 답이 바로 실패인 지급 건은 뒤에 올 결과가 없으므로 여기서 사람에게 알린다
     for (const p of pending) if (accepted.get(p.refPayoutId)?.status === 'FAILED') cases.push(caseOf('PAYOUT_FAILED', p.payoutId, `payout-failed:${p.payoutId}`, now));
@@ -2397,6 +2429,59 @@ export class Settlements {
     });
     if (!out.ok) throw stateConflict();
     return { ...b, payoutDate: batchDate, ...set };
+  }
+
+  /** 요청 직전 잔액: 지급 가능 − 이 묶음 밖의 끝나지 않은 예약지급 < 보낼 금액이면 보내지 않는다(settlement §5.1, ADR-0369 결정 7). 보내도 되면 undefined다 */
+  async #tossBalanceBlock(b: PayoutBatchRecord, unsent: readonly PayoutRecord[]): Promise<'NO_RESPONSE' | 'BALANCE_SHORT' | undefined> {
+    if (!this.d.pgBalance) return undefined;
+    let balance: { availableAmount: number; pendingAmount: number } | undefined;
+    try {
+      balance = await this.d.pgBalance.available({ pg: 'TOSS', pgStore: b.pgStore });
+    } catch {
+      return 'NO_RESPONSE';
+    }
+    if (!balance) return undefined;
+    const reserved = await this.d.store.sumUnfinishedTossPayouts(b.pgStore, b.batchId);
+    return balance.availableAmount - reserved < sum(unsent) ? 'BALANCE_SHORT' : undefined;
+  }
+
+  /**
+   * 예약 날짜 오류로 거절된 지급 건을 다음 은행 영업일과 새 멱등키로 적은 뒤 한 번 다시 보낸다(settlement §12 날짜 오류 행).
+   * 날짜 오류는 결제사가 이 멱등키로 만든 지급이 없다는 답이다. 그래서 이때만 새 지급일·새 멱등키로 바꾼다(ADR-0568).
+   * 오래 답을 모르던 요청은 지급일이 이미 지났을 수 있어 지금 예약할 수 있는 첫 날보다 이르지 않게 한다
+   */
+  async #resendOnNewDate(b: PayoutBatchRecord, gateway: PayoutGateway, rejected: readonly PayoutRecord[], sellerIds: Record<string, string>, now: Date): Promise<{ batchDate: string; moved: readonly PayoutRecord[]; groups: readonly TossSendGroup[] }> {
+    const dateAfter = (p: PayoutRecord): string => [nextBankBusinessDay(p.payoutDate), retryPayoutDate(now)].sort().at(-1)!;
+    const requests = tossPayoutRequests(rejected.map((p) => ({ ...p, payoutDate: dateAfter(p), sendKey: null, sentAt: null })), b.payoutDate, now)!;
+    const moved = requests.flatMap((r) => r.payouts.map((p) => ({ ...p, sendKey: r.idempotencyKey, sentAt: now })));
+    const batchDate = [b.payoutDate, ...moved.map((p) => p.payoutDate)].sort().at(-1)!;
+    const saved = await this.d.store.writePayoutChanges({
+      payoutUpdates: moved.map((p) => ({
+        payoutId: p.payoutId,
+        from: ['REQUESTED'],
+        expect: { unsent: true, sendKey: rejected.find((o) => o.payoutId === p.payoutId)!.sendKey ?? null },
+        set: { payoutDate: p.payoutDate, sendKey: p.sendKey, sentAt: now, updatedAt: now },
+      })),
+      batch: { batchId: b.batchId, set: { payoutDate: batchDate, dateRetryUsed: true, updatedAt: now } },
+    });
+    if (!saved.ok) throw stateConflict();
+    const again = await gateway.submit({ batch: { ...b, payoutDate: batchDate }, payouts: moved, tossSellerIds: sellerIds, now });
+    return { batchDate, moved, groups: again.groups ?? [] };
+  }
+
+  /** 접수된 조각이 있는 정산서의 전이. 조각이 모두 접수된(그리고 실패가 남지 않은) 정산서만 T9(CONFIRMED → SCHEDULED)·T13(FAILED → SCHEDULED)와 PAYOUT_SCHEDULED(금액 = 지급액) */
+  #acceptedTransitions(batchId: string, statements: readonly StatementRecord[], payouts: readonly PayoutRecord[], now: Date): StatementTransition[] {
+    const transitions: StatementTransition[] = [];
+    for (const s of statements) {
+      const mine = payouts.filter((p) => p.statementId === s.statementId);
+      const lost = failedAfterAllAnswered(s, batchId, mine);
+      if (lost.length > 0) transitions.push(this.#partlyFailed(s, batchId, lost, now));
+      if (mine.length === 0 || mine.some((p) => p.pgPayoutId === null || p.status === 'FAILED')) continue;
+      const audit = this.#audit(s.statementId, s.status, 'SCHEDULED', 'payout-accepted', 'system', now);
+      const scheduled: StatementRecord = { ...s, status: 'SCHEDULED', updatedAt: now };
+      transitions.push({ statementId: s.statementId, from: ['CONFIRMED', 'FAILED'], to: 'SCHEDULED', expect: { payoutBatchId: batchId }, optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(scheduled, 'PAYOUT_SCHEDULED', s.payoutAmount, now, audit.auditId)] });
+    }
+    return transitions;
   }
 
   /** 보낼 지급 건을 요청으로 나눈다. 답을 모르는 요청을 처음 보낸 그대로 다시 만들 수 없으면 보내지 않고 409다(ADR-0568) */
@@ -2610,13 +2695,11 @@ export class Settlements {
         checked += 1;
         await this.applyPayoutFact({ pgPayoutId: fact.pgPayoutId, status: fact.status, ...(fact.errorCode ? { errorCode: fact.errorCode } : {}), observedAt: now });
         const latest = await this.d.store.findPayout(p.payoutId);
-        if (latest && UNFINISHED_PAYOUT.includes(latest.status)) {
-          const inserted = await this.d.store.insertCaseRequests([caseOf('PAYOUT_DELAYED', p.payoutId, `payout-overdue:${p.payoutId}`, now)]);
-          if (inserted > 0) {
-            delayed += 1;
-            this.d.signals?.payoutOverdue('TOSS');
-          }
-        }
+        if (!latest || !UNFINISHED_PAYOUT.includes(latest.status)) continue;
+        const inserted = await this.d.store.insertCaseRequests([caseOf('PAYOUT_DELAYED', p.payoutId, `payout-overdue:${p.payoutId}`, now)]);
+        if (inserted <= 0) continue;
+        delayed += 1;
+        this.d.signals?.payoutOverdue('TOSS');
       } catch (e) {
         this.d.log?.payoutJobFailed?.({ job: 'overdue-payout-check', batchId: p.batchId, reason: errorReason(e), at: now });
       }
@@ -2624,12 +2707,12 @@ export class Settlements {
     return { checked, delayed };
   }
 
-  /** 토스 지급대행 전송이 조립됐는가(09시 묶음·미완료 점검의 조건) */
   /** 포트원 플랫폼 지급대행이 조립되었는가(F-07-7). 꺼지면 정산 일꾼이 포트원 실행·대사를 하지 않는다 */
   portonePayoutEnabled(): boolean {
     return this.d.portone !== undefined && this.d.portoneConfig !== undefined;
   }
 
+  /** 토스 지급대행 전송이 조립됐는가(09시 묶음·미완료 점검의 조건) */
   tossPayoutEnabled(): boolean {
     return this.d.tossTransport !== undefined;
   }

@@ -103,65 +103,62 @@ export class SettlementDueWorker {
       const through = dateOnly(new Date(kst.getTime() - DAY_MS));
       let calculated = 0;
       // 자동 확정·CS 건 다시 보내기·오래된 조정 닫기는 30분마다 돌고 core-svc 원천 장애와 독립이다(A1V-08, ADR-0368 결정 12)
-      try {
+      await this.#attempt(async () => {
         const confirmed = await this.deps.settlements.confirmDueStatements(this.deps.limit ?? 100);
         calculated += confirmed.confirmed;
-      } catch (e) {
-        this.deps.log?.failed?.(e);
-      }
-      try {
-        await this.deps.settlements.retryDisputeCases();
-      } catch (e) {
-        this.deps.log?.failed?.(e);
-      }
-      try {
-        await this.deps.settlements.voidStaleAdjustments();
-      } catch (e) {
-        this.deps.log?.failed?.(e);
-      }
+      });
+      await this.#attempt(() => this.deps.settlements.retryDisputeCases());
+      await this.#attempt(() => this.deps.settlements.voidStaleAdjustments());
       await this.#portone(today, hour, weekday);
-      // 토스 지급 쪽 30분 일(ADR-0369 결정 10·11·12)과 ops로 보낼 행 다시 보내기(F-07-7). 하나의 실패가 나머지를 멈추지 않는다
-      for (const job of [
-        // 보류·옛 판 정산서에 남은 살아 있는 지급 건(ADR-0466 결정 6). 경보를 보내는 일보다 먼저 돌아 같은 tick에 나간다
-        () => this.deps.settlements.checkPayoutOverlaps(),
-        () => this.deps.settlements.retryPayoutCases(),
-        () => this.deps.settlements.retrySettlementAlerts(),
-        () => this.deps.settlements.retryPayoutAccountAudits(),
-        // 계좌 변경 뒤 취소가 실패·무응답이었던 보류 기간 안 토스 예약지급을 다시 취소한다(F-07-7 C-10)
-        () => this.deps.settlements.retryAccountChangeCancellations(),
-        () => this.deps.settlements.reconcileRecentBatches(),
-        () => this.deps.settlements.checkOverduePayouts(),
-        // F-07-8(ADR-0380): 회차 취소 다시 계산의 다시 하기, 계산 뒤 환급 미수금, 대사 불일치로 뺀 결제가 풀린 뒤의 조정 제안.
-        // 결과는 ticked 본문에 싣지 않는다(지표·저장소로 본다). 의존(결제 원천의 훑기 메서드 등)이 없으면 스스로 건너뛴다
-        () => this.deps.settlements.retryEventRecalculations(),
-        () => this.deps.settlements.recordRefundsAfterCalculation(),
-        () => this.deps.settlements.recordProductRefundsAfterCalculation(),
-        () => this.deps.settlements.resolveExcludedPayments(),
-      ]) {
-        try {
-          await job();
-        } catch (e) {
-          this.deps.log?.failed?.(e);
-        }
-      }
+      for (const job of this.#halfHourlyJobs()) await this.#attempt(job);
       await this.#prepareTossBatches(today, hour, weekday);
       await this.#monthlyReconciliation(today, hour, weekday);
       const regularDue = hour === 6 && weekday && this.#lastRegularRunDay !== today;
       if (force || regularDue) {
-        try {
+        await this.#attempt(async () => {
           const out = await this.deps.settlements.calculateDueEvents(through, this.deps.limit ?? 100);
           calculated += out.calculated;
           // 정기 06시 tick이 성공했을 때만 그날 실행을 소비한다. force tick은 정기 실행을 막지 않는다(A1V-07).
           if (!force) this.#lastRegularRunDay = today;
-        } catch (e) {
-          this.deps.log?.failed?.(e);
-        }
+        });
       }
       calculated += await this.#weeklyProducts(now, hour, force);
       this.deps.log?.ticked?.({ through, calculated });
     } finally {
       this.#running = false;
     }
+  }
+
+  /** 일 하나를 돌린다. 실패는 로그만 남기고 false다(하나의 실패가 나머지를 멈추지 않는다) */
+  async #attempt(job: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await job();
+      return true;
+    } catch (e) {
+      this.deps.log?.failed?.(e);
+      return false;
+    }
+  }
+
+  /** 토스 지급 쪽 30분 일(ADR-0369 결정 10·11·12)과 ops로 보낼 행 다시 보내기(F-07-7). 적힌 차례대로 돈다 */
+  #halfHourlyJobs(): readonly (() => Promise<unknown>)[] {
+    return [
+      // 보류·옛 판 정산서에 남은 살아 있는 지급 건(ADR-0466 결정 6). 경보를 보내는 일보다 먼저 돌아 같은 tick에 나간다
+      () => this.deps.settlements.checkPayoutOverlaps(),
+      () => this.deps.settlements.retryPayoutCases(),
+      () => this.deps.settlements.retrySettlementAlerts(),
+      () => this.deps.settlements.retryPayoutAccountAudits(),
+      // 계좌 변경 뒤 취소가 실패·무응답이었던 보류 기간 안 토스 예약지급을 다시 취소한다(F-07-7 C-10)
+      () => this.deps.settlements.retryAccountChangeCancellations(),
+      () => this.deps.settlements.reconcileRecentBatches(),
+      () => this.deps.settlements.checkOverduePayouts(),
+      // F-07-8(ADR-0380): 회차 취소 다시 계산의 다시 하기, 계산 뒤 환급 미수금, 대사 불일치로 뺀 결제가 풀린 뒤의 조정 제안.
+      // 결과는 ticked 본문에 싣지 않는다(지표·저장소로 본다). 의존(결제 원천의 훑기 메서드 등)이 없으면 스스로 건너뛴다
+      () => this.deps.settlements.retryEventRecalculations(),
+      () => this.deps.settlements.recordRefundsAfterCalculation(),
+      () => this.deps.settlements.recordProductRefundsAfterCalculation(),
+      () => this.deps.settlements.resolveExcludedPayments(),
+    ];
   }
 
   /** 주의 첫 영업일 06시(KST, force면 06시 이후 언제든) 지난주 월~일 상품 정산서. 성공한 주는 다시 부르지 않는다(저장소도 같은 주를 두 번 넣지 않는다) */
@@ -184,12 +181,10 @@ export class SettlementDueWorker {
   /** 은행 영업일 09:00 KST 뒤 첫 tick에 다음 은행 영업일 지급분 토스 묶음(ADR-0369 결정 13). 한 상점이라도 실패하면 다음 tick에 다시 한다 */
   async #prepareTossBatches(today: string, hour: number, weekday: boolean): Promise<void> {
     if (!this.deps.settlements.tossPayoutEnabled() || !weekday || hour < 9 || this.#preparedDay === today) return;
-    try {
+    await this.#attempt(async () => {
       const out = await this.deps.settlements.runTossBatchPreparation(nextBankBusinessDay(today));
       if (out.failedStores.length === 0) this.#preparedDay = today;
-    } catch (e) {
-      this.deps.log?.failed?.(e);
-    }
+    });
   }
 
   /** 매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 두 상점 월 잔액 대사(ADR-0369 결정 11). 같은 달은 저장소 유일 인덱스도 막는다 */
@@ -197,48 +192,35 @@ export class SettlementDueWorker {
     const month = today.slice(0, 7);
     if (!this.deps.settlements.tossReconciliationEnabled() || !weekday || hour < 22 || this.#reconciledMonth === month) return;
     if (nextBankBusinessDay(today).slice(0, 7) === month) return;
-    let ok = true;
+    let allReconciled = true;
     for (const pgStore of ['STANDARD', 'ESCROW'] as const) {
-      try {
-        await this.deps.settlements.reconcileTossBalance({ pgStore, kind: 'MONTHLY', periodMonth: `${month}-01` });
-      } catch (e) {
-        ok = false;
-        this.deps.log?.failed?.(e);
-      }
+      const reconciled = await this.#attempt(() => this.deps.settlements.reconcileTossBalance({ pgStore, kind: 'MONTHLY', periodMonth: `${month}-01` }));
+      allReconciled &&= reconciled;
     }
-    if (ok) this.#reconciledMonth = month;
+    if (allReconciled) this.#reconciledMonth = month;
   }
 
   /** 포트원 지급·사후 대사(F-07-7). 시각 몫(08·09·15·월말 22시)을 먼저, 30분 몫을 뒤에 한다. 하나의 실패가 나머지를 멈추지 않는다 */
   async #portone(today: string, hour: number, weekday: boolean): Promise<void> {
     const s = this.deps.settlements;
     if (!s.portonePayoutEnabled()) return;
-    const run = async (job: () => Promise<unknown>): Promise<boolean> => {
-      try {
-        await job();
-        return true;
-      } catch (e) {
-        this.deps.log?.failed?.(e);
-        return false;
-      }
-    };
     // 08:00 KST 뒤 하루 한 번(그날 이미 성공했으면 스스로 건너뛴다)
-    await run(() => s.runDailyPortonePartnerCheck());
+    await this.#attempt(() => s.runDailyPortonePartnerCheck());
     if (hour >= 9 && this.#portoneExecutedDay !== today) {
-      await run(async () => {
+      await this.#attempt(async () => {
         const out = await s.preparePortoneExecution(today);
         if (!out.unread) this.#portoneExecutedDay = today;
       });
     }
-    if (hour >= 15 && this.#portonePendingDay !== today && (await run(() => s.checkPortoneExecutionPending(today)))) this.#portonePendingDay = today;
+    if (hour >= 15 && this.#portonePendingDay !== today && (await this.#attempt(() => s.checkPortoneExecutionPending(today)))) this.#portonePendingDay = today;
     const month = today.slice(0, 7);
     if (weekday && hour >= 22 && this.#portoneReconciledMonth !== month && nextBankBusinessDay(today).slice(0, 7) !== month) {
-      if (await run(() => s.reconcilePortoneBalance({ kind: 'MONTHLY', periodMonth: `${month}-01` }))) this.#portoneReconciledMonth = month;
+      if (await this.#attempt(() => s.reconcilePortoneBalance({ kind: 'MONTHLY', periodMonth: `${month}-01` }))) this.#portoneReconciledMonth = month;
     }
-    await run(() => s.checkPortoneUnconfirmed());
-    await run(() => s.syncPortonePayouts());
-    await run(() => s.reconcilePortoneTransfers());
-    await run(() => s.checkPortoneLedgerStale());
+    await this.#attempt(() => s.checkPortoneUnconfirmed());
+    await this.#attempt(() => s.syncPortonePayouts());
+    await this.#attempt(() => s.reconcilePortoneTransfers());
+    await this.#attempt(() => s.checkPortoneLedgerStale());
   }
 
   #schedule(): void {

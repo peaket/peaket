@@ -65,6 +65,53 @@ const errorKind = (e: unknown): string => (e instanceof Error ? (e.name === 'Err
 const cancelledPayoutUpdates = (payouts: readonly PayoutRecord[], at: Date): NonNullable<PayoutWrite['payoutUpdates']> =>
   payouts.map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], set: { status: 'CANCELED', updatedAt: at } }));
 
+/** 다시 계산하기 전에 보류부터 해야 하는 상태: 결제사에 넘어갔거나 지급이 끝났다 */
+const HOLD_FIRST: readonly StatementStatus[] = ['SCHEDULED', 'PAID', 'FAILED'];
+const isRecalculable = (s: StatementRecord): boolean => RECALCULABLE.includes(s.status) && !(s.status === 'CONFIRMED' && s.payoutBatchId !== null);
+
+/** 요청 한 건에 쌓이는 정산서 ID 목록 셋(보류함·다시 계산하지 않음·다시 하기) */
+class StatementProgress {
+  #held: string[];
+  #skipped: string[];
+  #retry: string[];
+
+  constructor(rec: SettlementRecalculationRecord) {
+    this.#held = [...rec.heldStatementIds];
+    this.#skipped = [...rec.skippedStatementIds];
+    this.#retry = [...rec.retryStatementIds];
+  }
+
+  isSkipped(id: string): boolean {
+    return this.#skipped.includes(id);
+  }
+
+  get needsRetry(): boolean {
+    return this.#retry.length > 0;
+  }
+
+  /** 다시 하기 목록은 그대로 둔다: 보류 저장까지 끝난 쪽에서만 지운다(건너뜀은 끝난 것이라 addSkipped가 함께 지운다) */
+  addHeld(id: string): void {
+    this.#held = uniq([...this.#held, id]);
+  }
+
+  addSkipped(id: string): void {
+    this.#skipped = uniq([...this.#skipped, id]);
+    this.clearRetry(id);
+  }
+
+  addRetry(id: string): void {
+    this.#retry = uniq([...this.#retry, id]);
+  }
+
+  clearRetry(id: string): void {
+    this.#retry = without(this.#retry, id);
+  }
+
+  applyTo(rec: SettlementRecalculationRecord, updatedAt: Date): SettlementRecalculationRecord {
+    return { ...rec, heldStatementIds: this.#held, skippedStatementIds: this.#skipped, retryStatementIds: this.#retry, updatedAt };
+  }
+}
+
 type HoldOutcome = 'HELD' | 'KEPT' | 'SKIPPED' | 'RETRY';
 
 export class EventRecalculations {
@@ -136,26 +183,28 @@ export class EventRecalculations {
 
   /** 보류 열기·다시 하기: 살아 있는 정산서마다 상태별 처리. 이미 한 것은 건너뛴다(멱등) */
   async #holdPass(rec: SettlementRecalculationRecord): Promise<SettlementRecalculationRecord> {
-    let held = [...rec.heldStatementIds];
-    let skipped = [...rec.skippedStatementIds];
-    let retry = [...rec.retryStatementIds];
+    const progress = new StatementProgress(rec);
     for (const s of await this.d.store.listLiveEventStatements(rec.eventId)) {
-      if (isRecalculatedBy(rec, s) || skipped.includes(s.statementId)) continue;
+      if (isRecalculatedBy(rec, s) || progress.isSkipped(s.statementId)) continue;
       const outcome = await this.#hold(rec, s);
-      if (outcome === 'HELD') {
-        held = uniq([...held, s.statementId]);
-        retry = without(retry, s.statementId);
-      } else if (outcome === 'SKIPPED') {
-        skipped = uniq([...skipped, s.statementId]);
-        retry = without(retry, s.statementId);
-        await this.d.refunds.settleStatement(s);
-      } else if (outcome === 'RETRY') {
-        retry = uniq([...retry, s.statementId]);
-      } else {
-        retry = without(retry, s.statementId);
+      switch (outcome) {
+        case 'HELD':
+          progress.addHeld(s.statementId);
+          progress.clearRetry(s.statementId);
+          break;
+        case 'SKIPPED':
+          progress.addSkipped(s.statementId);
+          await this.d.refunds.settleStatement(s);
+          break;
+        case 'RETRY':
+          progress.addRetry(s.statementId);
+          break;
+        case 'KEPT':
+          progress.clearRetry(s.statementId);
+          break;
       }
     }
-    return this.#save({ ...rec, heldStatementIds: held, skippedStatementIds: skipped, retryStatementIds: retry, updatedAt: this.#now() });
+    return this.#save(progress.applyTo(rec, this.#now()));
   }
 
   async #save(next: SettlementRecalculationRecord): Promise<SettlementRecalculationRecord> {
@@ -314,43 +363,47 @@ export class EventRecalculations {
 
   /** 완료를 받은 요청: 정산서마다 다시 계산(필요하면 먼저 보류), 다시 하기가 남지 않으면 DONE */
   async #finishRecord(rec: SettlementRecalculationRecord): Promise<SettlementRecalculationRecord> {
-    let held = [...rec.heldStatementIds];
-    let skipped = [...rec.skippedStatementIds];
-    let retry = [...rec.retryStatementIds];
+    const progress = new StatementProgress(rec);
     const completedAt = this.#now();
-    for (const s0 of await this.d.store.listLiveEventStatements(rec.eventId)) {
-      if (isRecalculatedBy(rec, s0) || skipped.includes(s0.statementId)) continue;
-      let s = s0;
-      // 결제사에 넘어간(SCHEDULED)·묶음에 묶인 CONFIRMED·지급이 끝난 정산서는 먼저 보류 처리를 한다.
-      // 포트원 CONFIRMED는 묶이지 않아도 정산건이 남았는지 먼저 묻는다(ADR-0466)
-      const askPortone = s.pg === 'PORTONE' && this.d.portone !== undefined;
-      if (s.status === 'SCHEDULED' || s.status === 'PAID' || s.status === 'FAILED' || (s.status === 'CONFIRMED' && (s.payoutBatchId !== null || askPortone))) {
-        const outcome = await this.#hold(rec, s);
-        if (outcome === 'SKIPPED') {
-          skipped = uniq([...skipped, s.statementId]);
-          retry = without(retry, s.statementId);
-          await this.d.refunds.settleStatement(s);
-          continue;
-        }
-        if (outcome !== 'HELD') {
-          retry = uniq([...retry, s.statementId]);
-          continue;
-        }
-        held = uniq([...held, s.statementId]);
-        const reread = await this.d.store.findStatementById(s.statementId);
-        if (!reread) continue;
-        s = reread;
-      }
-      if (!RECALCULABLE.includes(s.status) || (s.status === 'CONFIRMED' && s.payoutBatchId !== null)) continue;
+    for (const live of await this.d.store.listLiveEventStatements(rec.eventId)) {
+      if (isRecalculatedBy(rec, live) || progress.isSkipped(live.statementId)) continue;
+      const s = this.#mustHoldFirst(live) ? await this.#holdBeforeRecalculation(rec, live, progress) : live;
+      if (!s || !isRecalculable(s)) continue;
       // 새 판을 만들지 못했고 다른 완료가 먼저 만든 것도 아니면(살아 있는 지급 건이 남음 등) 다시 하기에 남긴다. 조용히 DONE으로 끝내지 않는다
       const replaced = (await this.#recalculate(rec, s, completedAt)) || (await this.d.store.findStatementById(s.statementId))?.status === 'SUPERSEDED';
-      retry = replaced ? without(retry, s.statementId) : uniq([...retry, s.statementId]);
+      if (replaced) progress.clearRetry(s.statementId);
+      else progress.addRetry(s.statementId);
     }
-    const next: SettlementRecalculationRecord = { ...rec, heldStatementIds: held, skippedStatementIds: skipped, retryStatementIds: retry, updatedAt: this.#now() };
-    if (retry.length > 0) return this.#save(next);
+    const next = progress.applyTo(rec, this.#now());
+    if (progress.needsRetry) return this.#save(next);
     const done: SettlementRecalculationRecord = { ...next, state: 'DONE' };
     const result = recalculationView(done, await this.#recalculated(done));
     return this.#save({ ...done, result });
+  }
+
+  /**
+   * 결제사에 넘어간(SCHEDULED)·묶음에 묶인 CONFIRMED·지급이 끝난 정산서는 먼저 보류 처리를 한다.
+   * 포트원 CONFIRMED는 묶이지 않아도 정산건이 남았는지 먼저 묻는다(ADR-0466)
+   */
+  #mustHoldFirst(s: StatementRecord): boolean {
+    const asksPortone = s.pg === 'PORTONE' && this.d.portone !== undefined;
+    return HOLD_FIRST.includes(s.status) || (s.status === 'CONFIRMED' && (s.payoutBatchId !== null || asksPortone));
+  }
+
+  /** 보류한 뒤 다시 읽은 정산서. 이번에 다시 계산할 수 없으면 까닭을 progress에 적고 undefined다 */
+  async #holdBeforeRecalculation(rec: SettlementRecalculationRecord, s: StatementRecord, progress: StatementProgress): Promise<StatementRecord | undefined> {
+    const outcome = await this.#hold(rec, s);
+    if (outcome === 'SKIPPED') {
+      progress.addSkipped(s.statementId);
+      await this.d.refunds.settleStatement(s);
+      return undefined;
+    }
+    if (outcome !== 'HELD') {
+      progress.addRetry(s.statementId);
+      return undefined;
+    }
+    progress.addHeld(s.statementId);
+    return this.d.store.findStatementById(s.statementId);
   }
 
   /** 정산서 하나를 다시 계산한다(한 트랜잭션). 다른 완료가 먼저 썼거나 살아 있는 지급 건이 있으면 아무것도 쓰지 않고 false */
