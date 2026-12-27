@@ -50,12 +50,14 @@ export function allPriorityGrants(c: FraudCaseRecord): Record<string, unknown>[]
   return rows;
 }
 
-function appealStateOf(result: string | undefined): NonNullable<FraudAppealCopy['state']> {
+/** 사건 계정의 소명 결과를 사본의 상태로. 아직 내지 않았으면 OPEN이다 */
+export function appealStateOf(result: string | undefined): NonNullable<FraudAppealCopy['state']> {
   if (result === 'ACCEPTED' || result === 'REJECTED' || result === 'EXPIRED' || result === 'SUBMITTED') return result;
   return 'OPEN';
 }
 
-function objectionStateOf(result: string | null | undefined): NonNullable<FraudAppealCopy['objectionState']> {
+/** 사건 계정의 이의 결과를 사본의 상태로. 없으면 NONE이다 */
+export function objectionStateOf(result: string | null | undefined): NonNullable<FraudAppealCopy['objectionState']> {
   if (result === 'SUBMITTED' || result === 'ACCEPTED' || result === 'REJECTED') return result;
   return 'NONE';
 }
@@ -70,17 +72,20 @@ export function payerActionResult(o: ActionCopyInput, accountId: string): Record
   return { cancelledTicketIds, ...(restrictedUntilMs === null ? {} : { restrictedUntilMs }) };
 }
 
+/** 우선 구매 권리 한 줄을 팬 화면에 보일 모양으로 */
+export const priorityPurchaseOf = (g: Record<string, unknown>): Record<string, unknown> => ({
+  grantId: String(g.grantId ?? ''),
+  seatLabel: String(g.seatLabel ?? g.seatId ?? g.ticketId ?? ''),
+  price: Number(g.price ?? 0),
+  expiresAtMs: typeof g.expiresAt === 'string' ? Date.parse(g.expiresAt) : Number(g.expiresAtMs ?? 0),
+  status: g.status === 'USED' || g.status === 'EXPIRED' || g.status === 'WITHDRAWN' ? g.status : 'OFFERED',
+});
+
 /** 결제자에게 보일 우선 구매 권리 */
 export function payerPriorityPurchases(o: ActionCopyInput, accountId: string): Record<string, unknown>[] {
   return (o.priority ?? [])
     .filter((g) => g.accountId === accountId)
-    .map((g) => ({
-      grantId: String(g.grantId ?? ''),
-      seatLabel: String(g.seatLabel ?? g.seatId ?? g.ticketId ?? ''),
-      price: Number(g.price ?? 0),
-      expiresAtMs: typeof g.expiresAt === 'string' ? Date.parse(g.expiresAt) : Number(g.expiresAtMs ?? 0),
-      status: g.status === 'USED' || g.status === 'EXPIRED' || g.status === 'WITHDRAWN' ? g.status : 'OFFERED',
-    }));
+    .map(priorityPurchaseOf);
 }
 
 /** IR-05: 잠긴 표 목록은 그 조치의 대상이 아니라 소명 요청 때 잠근 전체 목록이다. 표를 읽지 못했으면 조치 대상으로 채운다 */

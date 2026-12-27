@@ -3,7 +3,7 @@
 // 순수 함수다. 시계·난수를 직접 쓰지 않고 받은 nowMs만 쓴다. 입력을 바꾸지 않는다.
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudCaseStatus, FraudClusterMemberRecord, InvestigationProblem } from './investigation.js';
 import { undeliveredAppealNotices } from './appeal-notice.js';
-import { problem } from './investigation.js';
+import { activeMembers, nextSeqOf, problem } from './investigation.js';
 
 export type FraudAction = 'CANCEL_TICKETS' | 'RESTRICT' | 'LIFT_RESTRICTION';
 export type FraudApprovalStatus = 'PENDING_APPROVAL' | 'EXECUTING' | 'DONE' | 'FAILED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED';
@@ -54,8 +54,6 @@ const cloneCase = (c: FraudCaseRecord): FraudCaseRecord => ({
   members: c.members.map(cloneMember),
   events: c.events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null })),
 });
-const active = (c: FraudCaseRecord): FraudClusterMemberRecord[] => c.members.filter((m) => m.removedAtMs === null);
-const nextSeq = (c: FraudCaseRecord): number => (c.events.at(-1)?.seq ?? 0) + 1;
 const assertTime = (name: string, v: number): void => {
   if (!Number.isFinite(v)) throw problem('invalid-time', 400, `${name}이 유한한 밀리초가 아닙니다`);
 };
@@ -107,7 +105,7 @@ function statusAfterRequest(o: ActionRequest, members: readonly FraudClusterMemb
       return 'DECISION_PENDING';
     case 'ACTIONED':
       if (o.action !== 'RESTRICT') throw problem('fraud-case-state', 409, '조치가 끝난 사건에서는 이용 제한만 요청할 수 있습니다');
-      if (active(o.case).some((m) => m.objectionResult === 'SUBMITTED')) throw problem('fraud-case-state', 409, '결정되지 않은 이의가 있습니다');
+      if (activeMembers(o.case).some((m) => m.objectionResult === 'SUBMITTED')) throw problem('fraud-case-state', 409, '결정되지 않은 이의가 있습니다');
       return 'DECISION_PENDING';
     case 'OBJECTED': {
       if (o.action !== 'LIFT_RESTRICTION') throw problem('fraud-case-state', 409, '이의 접수 상태에서는 이용 제한 풀기만 됩니다');
@@ -143,7 +141,7 @@ export function actionRequestDecision(o: ActionRequest): { nextStatus: FraudCase
   assertTime('지금', o.nowMs);
   if (o.openApproval) throw problem('approval-already-open', 409, '열린 조치 승인 업무가 있습니다');
   if (o.accountIds.length === 0) throw problem('action-target-invalid', 422, '대상 계정이 없습니다');
-  const members = active(o.case).filter((m) => o.accountIds.includes(m.accountId));
+  const members = activeMembers(o.case).filter((m) => o.accountIds.includes(m.accountId));
   if (members.length !== new Set(o.accountIds).size) throw problem('action-target-invalid', 422, '사건에 없는 계정이 있습니다');
   const restrictionEndsAtMs = requestedRestrictionEnd(o);
   const nextStatus = statusAfterRequest(o, members);
@@ -162,10 +160,10 @@ export function clearanceCase(o: {
   if (o.outcomeLabel !== 'HUMAN' && o.outcomeLabel !== 'NONE') throw problem('invalid-body', 400, '정답 라벨이 틀렸습니다');
   if (o.case.status !== 'INVESTIGATING') throw problem('fraud-case-state', 409, '정상 종료할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const lockReleases: string[] = [];
-  for (const m of active(next)) {
+  for (const m of activeMembers(next)) {
     if (m.lockExpiresAtMs !== null) {
       lockReleases.push(m.accountId);
       events.push({ seq: seq++, kind: 'LOCK_RELEASED', actorId: null, note: null, detail: { accountId: m.accountId, releaseReason: 'CASE_CLEARED' }, occurredAtMs: o.nowMs });
@@ -190,7 +188,7 @@ export function receiveAppeal(o: {
   readonly nowMs: number;
 }): { result: 'SUBMITTED' | 'EXPIRED' | 'INVALID' | 'NOT_APPEAL'; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   const next = cloneCase(o.case);
-  const seq = nextSeq(next);
+  const seq = nextSeqOf(next);
   const m = next.members.find((x) => x.accountId === o.accountId && x.removedAtMs === null);
   if (!m) return { result: 'INVALID', next: o.case, events: [] };
   // 조치 알림을 받은 뒤(ACTIONED·OBJECTED)의 글은 이의다. 소명 창이 아니라 이의 창으로 receiveObjection이 본다
@@ -227,7 +225,7 @@ export function receiveObjection(o: {
   readonly nowMs: number;
 }): { result: 'ACCEPTED' | 'EXPIRED' | 'INVALID' | 'HOLDER_STATEMENT'; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   const next = cloneCase(o.case);
-  const seq = nextSeq(next);
+  const seq = nextSeqOf(next);
   if (o.party === 'HOLDER') {
     const event: FraudCaseEventRecord = { seq, kind: 'APPEAL_RECEIVED', actorId: null, note: null, detail: { party: 'HOLDER', appealId: o.appealId, accountId: o.accountId }, occurredAtMs: o.nowMs };
     next.events = [...next.events, event];
@@ -267,7 +265,7 @@ export function decideObjections(o: {
 }): { next: FraudCaseRecord; liftAccountIds: string[]; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'OBJECTED') throw problem('fraud-case-state', 409, '이의를 판단할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
-  let seq = nextSeq(next);
+  let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
   const liftAccountIds: string[] = [];
   const seen = new Set<string>();
@@ -283,7 +281,7 @@ export function decideObjections(o: {
     if (d.decision === 'ACCEPTED' && (o.restrictedAccountIds ?? []).includes(d.accountId)) liftAccountIds.push(d.accountId);
     events.push({ seq: seq++, kind: 'OBJECTION_DECIDED', actorId: null, note: d.reason, detail: { accountId: d.accountId, decision: d.decision, reason: d.reason }, occurredAtMs: o.nowMs });
   }
-  const left = active(next);
+  const left = activeMembers(next);
   const unresolved = left.some((m) => m.objectionResult === 'SUBMITTED');
   if (unresolved) {
     next.version = o.case.version + 1;
@@ -311,11 +309,11 @@ export function decideObjections(o: {
 /** 조치한 계정 모두의 이의 기간이 지나고 미결 이의·열린 승인이 없으면 사건을 CLOSED로 닫는다. */
 export function closeActionedCaseIfDue(o: { case: FraudCaseRecord; nowMs: number; openApproval: boolean }): { close: boolean; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'ACTIONED' || o.case.closedAtMs !== null || o.openApproval) return { close: false, next: o.case, events: [] };
-  const actioned = active(o.case).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null);
+  const actioned = activeMembers(o.case).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null);
   if (actioned.length === 0 || actioned.some((m) => m.objectionResult === 'SUBMITTED')) return { close: false, next: o.case, events: [] };
   if (actioned.some((m) => m.actionNotifiedAtMs! + OBJECTION_WINDOW_MS > o.nowMs)) return { close: false, next: o.case, events: [] };
   const next = cloneCase(o.case);
-  const event = { seq: nextSeq(next), kind: 'CLOSED', actorId: null, note: null, detail: { reason: 'OBJECTION_WINDOW_PASSED' }, occurredAtMs: o.nowMs };
+  const event = { seq: nextSeqOf(next), kind: 'CLOSED', actorId: null, note: null, detail: { reason: 'OBJECTION_WINDOW_PASSED' }, occurredAtMs: o.nowMs };
   next.closedAtMs = o.nowMs;
   next.version = o.case.version + 1;
   next.events = [...next.events, event];
