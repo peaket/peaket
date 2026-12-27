@@ -174,7 +174,7 @@ test('N-T15 화면 ⑥ 비밀 재발급은 창에서 다시 묻고, 보내는 �
 });
 
 test('N-T15 화면 ⑦ 재발급이 실패하면 창이 남아 다시 누를 수 있고, 역할 거절이면 창을 닫고 관리자 버튼을 모두 끈다', async (t) => {
-  const s = await openHooks(t, { [ROTATE(A)]: status(409, 'rotation-too-soon') });
+  const s = await openHooks(t, { [ROTATE(A)]: status(409, 'conflict') });
   await s.click(s.button('서명 비밀 재발급'));
   await s.click(s.button('새 비밀 만들기'));
   await s.until(() => /지금 상태에서는 할 수 없습니다/.test(textOf(dialog(s))), '창 안의 실패 글');
@@ -337,4 +337,13 @@ test('N-T15 화면 ⑯ 처음 등록한 비밀에는 이전 비밀 이야기를 
   await s.click(s.button('웹훅 등록'));
   await s.until(() => s.text().includes(SECRET), '비밀');
   assert.ok(!s.text().includes('이전 비밀은'));
+});
+
+test('N-T15 화면 ⑰ 방금 바꾼 비밀이라 거절되면(409) 창 안에 1분 뒤에 다시 하라고 한다', async (t) => {
+  const s = await openHooks(t, { [ROTATE(A)]: status(409, 'rotation-too-soon') });
+  await s.click(s.button('서명 비밀 재발급'));
+  await s.click(s.all((n) => n.tag === 'button' && n.closest('[aria-modal]')).at(-1));
+  await s.until(() => /방금 바꿨습니다/.test(s.alerts()), '까닭');
+  assert.match(s.alerts(), /1분 뒤에 다시/);
+  assert.doesNotMatch(s.alerts(), /새로 고친 뒤/);
 });

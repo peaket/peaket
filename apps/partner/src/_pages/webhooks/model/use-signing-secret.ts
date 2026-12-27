@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { rotateWebhookSecret, type WebhookEndpoint } from '@/shared/api/partner-live';
-import { isAnswerLost, problemMessage } from '@/shared/api/problem';
+import { isAnswerLost, problemMessage, problemName } from '@/shared/api/problem';
 import { useSending } from '@/shared/lib/use-sending';
 import type { SetWebhookNotice } from './notice';
 import { webhooksChanged } from './queries';
@@ -15,6 +15,9 @@ export interface NewSecret {
   /** 이전 비밀이 함께 유효한 때. 재발급에만 있다 */
   previousValidUntil?: string;
 }
+
+/** 서버는 같은 주소의 비밀을 1분 안에 다시 바꾸지 않는다(core-svc modules/notify application/webhooks.ts) */
+const ROTATED_JUST_NOW = '비밀을 방금 바꿨습니다. 1분 뒤에 다시 시도해 주세요.';
 
 export function useSigningSecret({ endpoint, setNotice }: { endpoint: WebhookEndpoint | null; setNotice: SetWebhookNotice }) {
   const { noteRefusal } = useAdminGate();
@@ -46,7 +49,7 @@ export function useSigningSecret({ endpoint, setNotice }: { endpoint: WebhookEnd
       setIsConfirming(false);
       webhooksChanged(queryClient);
     } catch (e) {
-      const text = problemMessage(e, '서명 비밀을 재발급하지 못했습니다.');
+      const text = problemName(e) === 'rotation-too-soon' ? ROTATED_JUST_NOW : problemMessage(e, '서명 비밀을 재발급하지 못했습니다.');
       if (noteRefusal(e)) {
         setIsConfirming(false);
         setNotice({ endpointId, kind: 'error', text });
