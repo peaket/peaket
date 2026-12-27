@@ -41,34 +41,20 @@ export interface AuditMacKeyFromEnv {
   readonly warning?: string;
 }
 
+interface AuditMacKeyOptions {
+  envName: string;
+  onFailover?: (op: 'GenerateMac' | 'VerifyMac', errorName: string) => void;
+  client?: (c: { region: string; endpoint?: string }) => AuditMacClient;
+}
+
 /**
  * 감사 체인 키를 고른다.
  * @throws Error 키 ID가 다중 리전 키가 아님, 흉내 끝점을 local·ci 밖에서 씀, local·ci·demo가 아닌데 키 ID·넘길 리전이 없음, 메모리 키가 짧음
  */
-export function auditMacKeyFromEnv(
-  env: Env,
-  o: { envName: string; onFailover?: (op: 'GenerateMac' | 'VerifyMac', errorName: string) => void; client?: (c: { region: string; endpoint?: string }) => AuditMacClient },
-): AuditMacKeyFromEnv {
-  const open = AUDIT_OPEN_ENVS.includes(o.envName);
-  const mock = MOCK_ENVS.includes(o.envName);
+export function auditMacKeyFromEnv(env: Env, o: AuditMacKeyOptions): AuditMacKeyFromEnv {
   const keyId = env[AUDIT_CHAIN_KMS_KEY_ID_ENV]?.trim();
-  const endpoint = env[KMS_ENDPOINT_ENV]?.trim() || undefined;
-  const failoverRegion = env[KMS_FAILOVER_REGION_ENV]?.trim() || undefined;
-  const failoverEndpoint = env[KMS_FAILOVER_ENDPOINT_ENV]?.trim() || undefined;
-  const make = o.client ?? kmsAuditMacClient;
-  if (keyId) {
-    if (!keyId.includes('mrk-')) throw new Error(`${AUDIT_CHAIN_KMS_KEY_ID_ENV}는 다중 리전 키(mrk-)여야 한다(복제 키로 넘기려면)`);
-    if ((endpoint || failoverEndpoint) && !mock) throw new Error(`${KMS_ENDPOINT_ENV}·${KMS_FAILOVER_ENDPOINT_ENV}는 ${MOCK_ENVS.join('·')}에서만 쓴다(지금 ${o.envName})`);
-    if (!failoverRegion && !open) throw new Error(`${AUDIT_CHAIN_KMS_KEY_ID_ENV}를 쓰려면 ${KMS_FAILOVER_REGION_ENV}(복제 키 리전)가 있어야 한다(ADR-0102·0341)`);
-    if (!failoverRegion && failoverEndpoint) throw new Error(`${KMS_FAILOVER_ENDPOINT_ENV}를 쓰려면 ${KMS_FAILOVER_REGION_ENV}도 있어야 한다`);
-    if (failoverRegion && endpoint && !failoverEndpoint) throw new Error(`${KMS_ENDPOINT_ENV}(흉내 서버)를 쓰면 ${KMS_FAILOVER_ENDPOINT_ENV}도 있어야 한다(넘길 때 실제 AWS로 나가지 않게)`);
-    const region = env.AWS_REGION?.trim() || 'ap-northeast-2';
-    if (failoverRegion === region) throw new Error(`${KMS_FAILOVER_REGION_ENV}는 서비스 리전과 달라야 한다`);
-    const primary = make({ region, ...(endpoint ? { endpoint } : {}) });
-    const failover = failoverRegion ? { client: make({ region: failoverRegion, ...(failoverEndpoint ? { endpoint: failoverEndpoint } : {}) }), region: failoverRegion } : undefined;
-    return { key: new KmsAuditMacKey(primary, keyId, failover, o.onFailover) };
-  }
-  if (!open) throw new Error(`${AUDIT_CHAIN_KMS_KEY_ID_ENV}가 없다(감사 체인 키. ${AUDIT_OPEN_ENVS.join('·')}만 메모리 키를 쓴다)`);
+  if (keyId) return { key: kmsAuditMacKeyFromEnv(env, keyId, o) };
+  if (!AUDIT_OPEN_ENVS.includes(o.envName)) throw new Error(`${AUDIT_CHAIN_KMS_KEY_ID_ENV}가 없다(감사 체인 키. ${AUDIT_OPEN_ENVS.join('·')}만 메모리 키를 쓴다)`);
   const local = env[AUDIT_CHAIN_LOCAL_KEY_ENV]?.trim();
   if (local) {
     const bytes = Buffer.from(local, 'base64');
@@ -76,6 +62,26 @@ export function auditMacKeyFromEnv(
     return { key: new LocalAuditMacKey(bytes, 'local') };
   }
   return { key: ephemeralAuditMacKey(), warning: `${AUDIT_CHAIN_KMS_KEY_ID_ENV}·${AUDIT_CHAIN_LOCAL_KEY_ENV}가 없어 시작 때 만든 임시 키로 감사 체인 mac을 채운다(재시작하면 앞의 mac을 검증하지 못한다)` };
+}
+
+/** KMS 다중 리전 키와 넘길 리전의 복제 키. 끝점·리전 조합이 틀리면 던진다 */
+function kmsAuditMacKeyFromEnv(env: Env, keyId: string, o: AuditMacKeyOptions): AuditMacKey {
+  const open = AUDIT_OPEN_ENVS.includes(o.envName);
+  const mock = MOCK_ENVS.includes(o.envName);
+  const endpoint = env[KMS_ENDPOINT_ENV]?.trim() || undefined;
+  const failoverRegion = env[KMS_FAILOVER_REGION_ENV]?.trim() || undefined;
+  const failoverEndpoint = env[KMS_FAILOVER_ENDPOINT_ENV]?.trim() || undefined;
+  if (!keyId.includes('mrk-')) throw new Error(`${AUDIT_CHAIN_KMS_KEY_ID_ENV}는 다중 리전 키(mrk-)여야 한다(복제 키로 넘기려면)`);
+  if ((endpoint || failoverEndpoint) && !mock) throw new Error(`${KMS_ENDPOINT_ENV}·${KMS_FAILOVER_ENDPOINT_ENV}는 ${MOCK_ENVS.join('·')}에서만 쓴다(지금 ${o.envName})`);
+  if (!failoverRegion && !open) throw new Error(`${AUDIT_CHAIN_KMS_KEY_ID_ENV}를 쓰려면 ${KMS_FAILOVER_REGION_ENV}(복제 키 리전)가 있어야 한다(ADR-0102·0341)`);
+  if (!failoverRegion && failoverEndpoint) throw new Error(`${KMS_FAILOVER_ENDPOINT_ENV}를 쓰려면 ${KMS_FAILOVER_REGION_ENV}도 있어야 한다`);
+  if (failoverRegion && endpoint && !failoverEndpoint) throw new Error(`${KMS_ENDPOINT_ENV}(흉내 서버)를 쓰면 ${KMS_FAILOVER_ENDPOINT_ENV}도 있어야 한다(넘길 때 실제 AWS로 나가지 않게)`);
+  const region = env.AWS_REGION?.trim() || 'ap-northeast-2';
+  if (failoverRegion === region) throw new Error(`${KMS_FAILOVER_REGION_ENV}는 서비스 리전과 달라야 한다`);
+  const make = o.client ?? kmsAuditMacClient;
+  const primary = make({ region, ...(endpoint ? { endpoint } : {}) });
+  const failover = failoverRegion ? { client: make({ region: failoverRegion, ...(failoverEndpoint ? { endpoint: failoverEndpoint } : {}) }), region: failoverRegion } : undefined;
+  return new KmsAuditMacKey(primary, keyId, failover, o.onFailover);
 }
 
 export interface MacAnchorStoreFromEnv {

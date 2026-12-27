@@ -370,44 +370,48 @@ export class AuditCheckpointPublisher {
     throw new Error('공개 체크포인트 번호를 세 번 다투어 잃었다');
   }
 
+  /** 만들 때가 된 체크포인트를 차례로 만든다: 회차 마감 → 일 */
   async #createDue(nowMs: number, errors: string[]): Promise<{ no: number; kind: string }[]> {
-    const out: { no: number; kind: string }[] = [];
+    const eventClose = await this.#createEventClose(nowMs, errors);
+    const daily = await this.#createDaily(nowMs, errors);
+    return [eventClose, daily].filter((c) => c !== undefined);
+  }
+
+  /** 회차 마감: 이미 묶은 회차 뒤부터 지금까지(하루 이하) 끝난 회차를 한 체크포인트로 */
+  async #createEventClose(nowMs: number, errors: string[]): Promise<{ no: number; kind: string } | undefined> {
     const s = AUDIT_ANCHOR_SCHEDULE;
-    // 회차 마감: 이미 묶은 회차 뒤부터 지금까지(하루 이하) 끝난 회차를 한 체크포인트로
-    if (this.deps.closed) {
+    if (!this.deps.closed) return undefined;
+    try {
+      const recorded = await this.deps.store.closedEventsSince(nowMs - s.closedDedupMs);
+      const seen = new Set(recorded.map((e) => e.eventId));
+      const cursor = recorded.reduce((m, e) => Math.max(m, e.closedAtMs + 1), 0);
+      const fromMs = Math.max(cursor, nowMs - s.closedLookbackMs);
+      if (fromMs >= nowMs) return undefined;
+      const fresh = (await this.deps.closed.closedBetween(fromMs, nowMs)).filter((e) => !seen.has(e.eventId) && e.closedAtMs < nowMs);
+      if (fresh.length === 0) return undefined;
+      const c = await this.#createPublic('EVENT_CLOSE', nowMs, { reason: `EVENT_CLOSE:${fresh.length}`, closedEvents: fresh });
+      return c?.no !== undefined && c.kind === 'EVENT_CLOSE' ? { no: c.no, kind: 'EVENT_CLOSE' } : undefined;
+    } catch (e) {
+      errors.push(`closed-events:${errName(e)}`);
+      this.#log('warn', { event: 'audit-checkpoint-closed-events-unavailable', err: errName(e) }, '끝난 회차 목록을 읽지 못해 이번 실행의 회차 마감 체크포인트를 미룬다');
+      return undefined;
+    }
+  }
+
+  /** 일: 그날 00:10 KST 뒤 첫 실행(그 뒤 DAILY 행이 없을 때) */
+  async #createDaily(nowMs: number, errors: string[]): Promise<{ no: number; kind: string } | undefined> {
+    const dueAt = kstDayStartMs(nowMs) + AUDIT_ANCHOR_SCHEDULE.dailyAfterKstMs;
+    if (nowMs < dueAt || (await this.deps.store.dailySince(dueAt))) return undefined;
+    let anchor: string | undefined;
+    if (this.deps.dayAnchors) {
       try {
-        const recorded = await this.deps.store.closedEventsSince(nowMs - s.closedDedupMs);
-        const seen = new Set(recorded.map((e) => e.eventId));
-        const cursor = recorded.reduce((m, e) => Math.max(m, e.closedAtMs + 1), 0);
-        const fromMs = Math.max(cursor, nowMs - s.closedLookbackMs);
-        if (fromMs < nowMs) {
-          const fresh = (await this.deps.closed.closedBetween(fromMs, nowMs)).filter((e) => !seen.has(e.eventId) && e.closedAtMs < nowMs);
-          if (fresh.length > 0) {
-            const c = await this.#createPublic('EVENT_CLOSE', nowMs, { reason: `EVENT_CLOSE:${fresh.length}`, closedEvents: fresh });
-            if (c?.no !== undefined && c.kind === 'EVENT_CLOSE') out.push({ no: c.no, kind: 'EVENT_CLOSE' });
-          }
-        }
+        anchor = await this.deps.dayAnchors.dayAnchor(kstDate(nowMs));
       } catch (e) {
-        errors.push(`closed-events:${errName(e)}`);
-        this.#log('warn', { event: 'audit-checkpoint-closed-events-unavailable', err: errName(e) }, '끝난 회차 목록을 읽지 못해 이번 실행의 회차 마감 체크포인트를 미룬다');
+        errors.push(`day-anchor:${errName(e)}`);
       }
     }
-    // 일: 그날 00:10 KST 뒤 첫 실행(그 뒤 DAILY 행이 없을 때)
-    const dueAt = kstDayStartMs(nowMs) + s.dailyAfterKstMs;
-    if (nowMs >= dueAt && !(await this.deps.store.dailySince(dueAt))) {
-      let anchor: string | undefined;
-      if (this.deps.dayAnchors) {
-        try {
-          anchor = await this.deps.dayAnchors.dayAnchor(kstDate(nowMs));
-        } catch (e) {
-          errors.push(`day-anchor:${errName(e)}`);
-          anchor = undefined;
-        }
-      }
-      const c = await this.#createPublic('DAILY', nowMs, { reason: `DAILY:${kstDate(nowMs)}`, ...(anchor !== undefined ? { accessLogDayAnchor: anchor } : {}) });
-      if (c?.no !== undefined && c.kind === 'DAILY') out.push({ no: c.no, kind: 'DAILY' });
-    }
-    return out;
+    const c = await this.#createPublic('DAILY', nowMs, { reason: `DAILY:${kstDate(nowMs)}`, ...(anchor !== undefined ? { accessLogDayAnchor: anchor } : {}) });
+    return c?.no !== undefined && c.kind === 'DAILY' ? { no: c.no, kind: 'DAILY' } : undefined;
   }
 
   /** 체인을 다시 모은 값이 저장된 행과 같은가(서명 전 확인, ADR-0348 결정 10) */
@@ -566,6 +570,51 @@ export class AuditCheckpointPublisher {
     await this.#versioned(INDEX_FILE, Buffer.from(JSON.stringify(body), 'utf8'), nowMs);
   }
 
+  /** 게시 앞에 루트·JSON과 서명을 다시 본다(서명 뒤에 행이 바뀌었거나 남의 키로 채워졌으면 게시하지 않는다, RV-01) */
+  async #publishable(c: AuditCheckpoint, trust: PublishTrust, mismatches: number[], invalidSignatures: number[]): Promise<boolean> {
+    if (!(await this.#consistent(c))) {
+      mismatches.push(c.no!);
+      this.#log('error', { event: 'audit-checkpoint-mismatch', severity: 'SEV2', no: c.no, checkpointId: c.checkpointId }, '체인을 다시 모은 루트가 저장된 체크포인트와 달라 게시하지 않는다');
+      return false;
+    }
+    if (!(await this.#signedByTrustedKey(c, trust))) {
+      invalidSignatures.push(c.no!);
+      this.#log('error', { event: 'audit-checkpoint-signature-mismatch', severity: 'SEV2', no: c.no, checkpointId: c.checkpointId, keyId: c.keyId ?? null }, '서명이 게시 작업의 키로 확인되지 않아 게시하지 않는다');
+      return false;
+    }
+    // 앞 번호가 게시되지 않았으면 멈춘다(공개 사슬에 빈틈을 만들지 않는다)
+    if (c.no! > 1) {
+      const prev = await this.deps.store.findByNo(c.no! - 1);
+      if (!prev || prev.publishedAtMs === undefined) return false;
+    }
+    return true;
+  }
+
+  /** 체크포인트 하나의 공개 파일 셋을 모든 자리에 쓴다. 다른 바이트의 같은 이름 파일을 만나면 거기서 멈추고 false */
+  async #putCheckpointFiles(c: AuditCheckpoint, base: string, nowMs: number, conflicts: string[]): Promise<boolean> {
+    const files: [string, Buffer, string][] = [
+      [`${base}.json`, Buffer.from(c.checkpointJson!, 'utf8'), 'application/json'],
+      [`${base}.sig`, Buffer.from(c.signature!, 'utf8'), 'text/plain'],
+      [`${base}.ots`, c.otsProof!, 'application/vnd.opentimestamps.v1'],
+    ];
+    for (const [key, body, type] of files) {
+      if ((await this.#putEverywhere(key, body, type, nowMs)) === 'DIFFERENT') {
+        conflicts.push(key);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** 색인을 다시 쓴다. 실패는 오류 목록에만 남긴다(체크포인트 파일은 이미 게시됐다) */
+  async #refreshIndex(nowMs: number, errors: string[]): Promise<void> {
+    try {
+      await this.#writeIndex(nowMs);
+    } catch (e) {
+      errors.push(`index:${errName(e)}`);
+    }
+  }
+
   async #publish(nowMs: number, trust: PublishTrust, conflicts: string[], mismatches: number[], invalidSignatures: number[], errors: string[]): Promise<number> {
     const rows = await this.deps.store.unpublished(AUDIT_ANCHOR_SCHEDULE.batch);
     if (rows.length === 0) return 0;
@@ -573,55 +622,21 @@ export class AuditCheckpointPublisher {
     let keysWritten = false;
     try {
       for (const c of rows) {
-        // 게시 앞에 루트·JSON과 서명을 다시 본다(서명 뒤에 행이 바뀌었거나 남의 키로 채워졌으면 게시하지 않는다, RV-01)
-        if (!(await this.#consistent(c))) {
-          mismatches.push(c.no!);
-          this.#log('error', { event: 'audit-checkpoint-mismatch', severity: 'SEV2', no: c.no, checkpointId: c.checkpointId }, '체인을 다시 모은 루트가 저장된 체크포인트와 달라 게시하지 않는다');
-          break;
-        }
-        if (!(await this.#signedByTrustedKey(c, trust))) {
-          invalidSignatures.push(c.no!);
-          this.#log('error', { event: 'audit-checkpoint-signature-mismatch', severity: 'SEV2', no: c.no, checkpointId: c.checkpointId, keyId: c.keyId ?? null }, '서명이 게시 작업의 키로 확인되지 않아 게시하지 않는다');
-          break;
-        }
-        // 앞 번호가 게시되지 않았으면 멈춘다(공개 사슬에 빈틈을 만들지 않는다)
-        if (c.no! > 1) {
-          const prev = await this.deps.store.findByNo(c.no! - 1);
-          if (!prev || prev.publishedAtMs === undefined) break;
-        }
+        if (!(await this.#publishable(c, trust, mismatches, invalidSignatures))) break;
         // 검증을 지난 첫 행 뒤에야 공개 키 목록을 쓴다(게시할 것이 없는데 키만 실리지 않게)
         if (!keysWritten) {
           await this.#writeKeys(nowMs, trust);
           keysWritten = true;
         }
         const base = checkpointFileBase(c.no!);
-        const files: [string, Buffer, string][] = [
-          [`${base}.json`, Buffer.from(c.checkpointJson!, 'utf8'), 'application/json'],
-          [`${base}.sig`, Buffer.from(c.signature!, 'utf8'), 'text/plain'],
-          [`${base}.ots`, c.otsProof!, 'application/vnd.opentimestamps.v1'],
-        ];
-        let ok = true;
-        for (const [key, body, type] of files) {
-          if ((await this.#putEverywhere(key, body, type, nowMs)) === 'DIFFERENT') {
-            conflicts.push(key);
-            ok = false;
-            break;
-          }
-        }
-        if (!ok) break;
+        if (!(await this.#putCheckpointFiles(c, base, nowMs, conflicts))) break;
         if (await this.deps.store.markPublished(c.checkpointId, `${base}.json`, nowMs)) published += 1;
       }
     } catch (e) {
       errors.push(`publish:${errName(e)}`);
       this.#log('warn', { event: 'audit-checkpoint-publish-failed', err: errName(e) }, '공개 파일을 쓰지 못했다(다음 실행에서 다시)');
     }
-    if (published > 0) {
-      try {
-        await this.#writeIndex(nowMs);
-      } catch (e) {
-        errors.push(`index:${errName(e)}`);
-      }
-    }
+    if (published > 0) await this.#refreshIndex(nowMs, errors);
     return published;
   }
 
@@ -646,13 +661,7 @@ export class AuditCheckpointPublisher {
         errors.push(`ots-upgrade:${errName(e)}`);
       }
     }
-    if (completed > 0) {
-      try {
-        await this.#writeIndex(nowMs);
-      } catch (e) {
-        errors.push(`index:${errName(e)}`);
-      }
-    }
+    if (completed > 0) await this.#refreshIndex(nowMs, errors);
     return completed;
   }
 }

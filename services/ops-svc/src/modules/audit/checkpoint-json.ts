@@ -44,11 +44,8 @@ const posInt = (v: number, what: string, min = 1): void => {
   if (!Number.isSafeInteger(v) || v < min) throw new RangeError(`${what}는 ${min} 이상의 안전한 정수다`);
 };
 
-/**
- * 체크포인트 JSON 글(RFC 8785). 값이 틀리면 던진다(만들기 전에 막는다).
- * 회차 ID는 차례를 정하려고 정렬하고 겹친 값은 하나로 둔다.
- */
-export function canonicalCheckpointJson(c: CheckpointJsonInput): string {
+/** 번호·구간·해시·시각이 공개 JSON에 실을 수 있는 값인가. 틀리면 던진다 */
+function assertCheckpointValues(c: CheckpointJsonInput): void {
   posInt(c.no, 'no');
   posInt(c.firstSeq, 'firstSeq');
   posInt(c.lastSeq, 'lastSeq');
@@ -60,12 +57,19 @@ export function canonicalCheckpointJson(c: CheckpointJsonInput): string {
   if (c.no > 1 && c.prevCheckpointHash === '') throw new RangeError('두 번째부터는 prevCheckpointHash가 있다');
   if (c.accessLogDayAnchor !== undefined && !HEX64.test(c.accessLogDayAnchor)) throw new TypeError('accessLogDayAnchor는 16진 소문자 64자다');
   if (!Number.isSafeInteger(c.createdAtMs) || c.createdAtMs < 0) throw new RangeError('createdAtMs가 틀렸다');
-  let closed: string[] | undefined;
-  if (c.closedEvents !== undefined) {
-    if (c.closedEvents.length === 0) throw new RangeError('closedEvents는 회차 마감 체크포인트에만 있고 비지 않는다');
-    for (const id of c.closedEvents) if (!UUID.test(id)) throw new TypeError('closedEvents는 소문자 UUID다');
-    closed = [...new Set(c.closedEvents)].sort();
-  }
+}
+
+/** 회차 ID는 차례를 정하려고 정렬하고 겹친 값은 하나로 둔다. 비었거나 꼴이 틀리면 던진다 */
+function closedEventIdsOf(ids: readonly string[]): string[] {
+  if (ids.length === 0) throw new RangeError('closedEvents는 회차 마감 체크포인트에만 있고 비지 않는다');
+  for (const id of ids) if (!UUID.test(id)) throw new TypeError('closedEvents는 소문자 UUID다');
+  return [...new Set(ids)].sort();
+}
+
+/** 체크포인트 JSON 글(RFC 8785). 값이 틀리면 던진다(만들기 전에 막는다) */
+export function canonicalCheckpointJson(c: CheckpointJsonInput): string {
+  assertCheckpointValues(c);
+  const closed = c.closedEvents !== undefined ? closedEventIdsOf(c.closedEvents) : undefined;
   const body: CheckpointJsonBody = {
     v: CHECKPOINT_JSON_VERSION,
     no: c.no,

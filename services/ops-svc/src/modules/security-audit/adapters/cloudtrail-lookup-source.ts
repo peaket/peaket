@@ -32,6 +32,17 @@ export interface CloudTrailLookupSourceOptions {
   readonly clients: Readonly<Record<string, CloudTrailLookupClient>>;
 }
 
+/** CloudTrailEvent 글을 객체로 푼다. 글이 없거나 JSON 객체가 아니면 undefined(건너뛴 것으로 센다) */
+function cloudTrailEventOf(raw: string | undefined): object | undefined {
+  if (typeof raw !== 'string') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 지역마다 LastToken 페이지를 따라가며 CloudTrailEvent JSON을 푼다. 한 지역 실패는 다른 지역을 막지 않는다. */
 export class CloudTrailLookupSource {
   private readonly clients: Readonly<Record<string, CloudTrailLookupClient>>;
@@ -57,21 +68,9 @@ export class CloudTrailLookupSource {
           });
           pages += 1;
           for (const item of page.Events ?? []) {
-            const raw = item.CloudTrailEvent;
-            if (typeof raw !== 'string') {
-              skipped += 1;
-              continue;
-            }
-            try {
-              const parsed: unknown = JSON.parse(raw);
-              if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-                skipped += 1;
-                continue;
-              }
-              events.push(parsed);
-            } catch {
-              skipped += 1;
-            }
+            const event = cloudTrailEventOf(item.CloudTrailEvent);
+            if (event === undefined) skipped += 1;
+            else events.push(event);
           }
           nextToken = page.NextToken;
         } while (nextToken);

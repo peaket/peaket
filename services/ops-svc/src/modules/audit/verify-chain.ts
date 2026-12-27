@@ -74,6 +74,16 @@ export interface AuditChainVerifierDeps {
 
 type Failure = { readonly seq: number; readonly reason: AuditMismatchReason };
 
+/** 행 하나를 볼 때 앞 행들에서 이어받는 값 */
+interface ChainPosition {
+  readonly prevHash: string;
+  readonly prevMac: Buffer;
+  /** 앞에 mac이 빈 행이 있었다 */
+  readonly macPending: boolean;
+  /** 앵커가 찍힌 마지막 seq(없으면 0) */
+  readonly lastAnchorSeq: number;
+}
+
 export class AuditChainVerifier {
   readonly #windowMs: number;
 
@@ -95,48 +105,52 @@ export class AuditChainVerifier {
    * @throws AuditMacKeyUnavailable 두 리전 KMS 모두 부르지 못함(ERROR)
    */
   async verifyRange(fromSeq: number, toSeq: number = Number.MAX_SAFE_INTEGER): Promise<{ readonly lastSeq: number; readonly failure?: Failure }> {
-    const { store, key } = this.deps;
+    const { store } = this.deps;
     const anchors = await this.#anchors(fromSeq, toSeq);
     const anchorBySeq = new Map(anchors.map((a) => [a.seq, a]));
-    const lastAnchor = anchors.reduce((m, a) => Math.max(m, a.seq), 0);
+    const lastAnchorSeq = anchors.reduce((m, a) => Math.max(m, a.seq), 0);
     const before = fromSeq > 1 ? await store.boundary(fromSeq - 1) : { hash: '' };
     if (!before) return { lastSeq: fromSeq - 1, failure: { seq: fromSeq - 1, reason: 'gap' } };
     let prevHash = before.hash;
     let prevMac: Buffer = before.mac ?? Buffer.alloc(0);
     let expected = fromSeq;
-    let pending = false;
-    for (;;) {
-      if (expected > toSeq) break;
+    let macPending = false;
+    while (expected <= toSeq) {
       const pageEnd = Math.min(toSeq, expected + PAGE - 1);
       const rows = await store.rows(expected, pageEnd);
       for (const row of rows) {
         if (row.seq !== expected) return { lastSeq: expected - 1, failure: { seq: expected, reason: 'gap' } };
-        const fail = (reason: AuditMismatchReason) => ({ lastSeq: row.seq - 1, failure: { seq: row.seq, reason } });
-        if (!row.record || auditHash(row.prevHash, row.record) !== row.hash) return fail('record');
-        if (row.prevHash !== prevHash) return fail('prev-hash');
-        if (this.deps.sourceMatches && !(await this.deps.sourceMatches({ seq: row.seq, hash: row.hash, prevHash: row.prevHash, record: row.record }))) return fail('source');
-        if (row.mac) {
-          if (pending) return fail('mac');
-          // mac이 직전 mac 연결을 담는다: 직전 행의 mac을 바꾸면 이 행 검증도 어긋난다
-          if (!(await key.verify(auditMacInput(row.seq, prevMac, Buffer.from(row.hash, 'hex')), row.mac))) return fail('mac');
-        } else {
-          // 앵커가 찍힌 seq까지는 mac이 있어야 한다(앵커는 mac을 채운 뒤에만 쓴다)
-          if (row.seq <= lastAnchor) return fail('mac');
-          pending = true;
-        }
-        const anchor = anchorBySeq.get(row.seq);
-        if (anchor && row.mac?.toString('hex') !== anchor.mac) return fail('anchor');
+        const reason = await this.#rowMismatch(row, { prevHash, prevMac, macPending, lastAnchorSeq }, anchorBySeq.get(row.seq));
+        if (reason) return { lastSeq: row.seq - 1, failure: { seq: row.seq, reason } };
         prevHash = row.hash;
         prevMac = row.mac ?? Buffer.alloc(0);
+        if (!row.mac) macPending = true;
         expected += 1;
       }
       if (expected <= pageEnd) {
         // 더 읽을 행이 없다. 앵커가 찍힌 seq 행이 지워졌으면 드러난다
-        if (expected <= lastAnchor) return { lastSeq: expected - 1, failure: { seq: expected, reason: 'gap' } };
+        if (expected <= lastAnchorSeq) return { lastSeq: expected - 1, failure: { seq: expected, reason: 'gap' } };
         break;
       }
     }
     return { lastSeq: expected - 1 };
+  }
+
+  /** 행 하나의 첫 어긋남(기록 해시 → 직전 해시 → 원본 행 → mac → 앵커 차례). 맞으면 undefined */
+  async #rowMismatch(row: AuditVerifyRow, at: ChainPosition, anchor: MacAnchor | undefined): Promise<AuditMismatchReason | undefined> {
+    if (!row.record || auditHash(row.prevHash, row.record) !== row.hash) return 'record';
+    if (row.prevHash !== at.prevHash) return 'prev-hash';
+    if (this.deps.sourceMatches && !(await this.deps.sourceMatches({ seq: row.seq, hash: row.hash, prevHash: row.prevHash, record: row.record }))) return 'source';
+    if (row.mac) {
+      if (at.macPending) return 'mac';
+      // mac이 직전 mac 연결을 담는다: 직전 행의 mac을 바꾸면 이 행 검증도 어긋난다
+      if (!(await this.deps.key.verify(auditMacInput(row.seq, at.prevMac, Buffer.from(row.hash, 'hex')), row.mac))) return 'mac';
+    } else if (row.seq <= at.lastAnchorSeq) {
+      // 앵커가 찍힌 seq까지는 mac이 있어야 한다(앵커는 mac을 채운 뒤에만 쓴다)
+      return 'mac';
+    }
+    if (anchor && row.mac?.toString('hex') !== anchor.mac) return 'anchor';
+    return undefined;
   }
 
   /**
