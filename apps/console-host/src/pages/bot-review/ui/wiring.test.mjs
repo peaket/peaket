@@ -4,9 +4,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { pageSource } from '../../../shared/lib/test-page-source.mjs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const page = read('./ConnectedPage.tsx');
+const page = pageSource(new URL('../', import.meta.url));
 /** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
 const queries = read('../model/review-queries.ts');
 const model = read('../model/review.ts');
@@ -28,7 +29,7 @@ test('FR-049 화면은 회차를 읽고 목록·진행·판정·근거·빈 상�
   assert.match(page, /useQuery\(\{ \.\.\.pendingSamplesQuery\(eventId, reviewKind\)/);
   assert.match(queries, /mapReview\(raw, reviewKind\)/);
   assert.match(queries, /select: mapSamples/);
-  assert.match(page, /await refresh\(\)/);
+  assert.match(page, /if \(failure\.refresh\) await botReviewChanged\(client, eventId, reviewKind\)/);
   // 상태 문구: 회차 없음·로딩·표본 없음·기한 지남·오류·권한 없음
   for (const text of ['회차를 고르세요', '표본을 불러오는 중', '검토할 표본이 없습니다', '검토 기한이 지났습니다', '다시 시도', '표본을 불러오지 못했습니다']) {
     assert.ok(page.includes(text), `${text} 문구가 없다`);
@@ -55,10 +56,10 @@ test('FR-049 화면은 서버가 섞은 순서를 그대로 쓰고 판정·표�
   // 멱등 키: 새 판정마다 새 UUID, 503 재시도는 같은 표본이면 같은 키
   assert.match(page, /crypto\.randomUUID\(\)/);
   assert.match(page, /'Idempotency-Key': key/);
-  assert.match(page, /idempotency\.current\?\.sampleId === sample\.sampleId/);
-  assert.match(page, /idempotency\.current = \{ sampleId: sample\.sampleId, key \}/);
+  assert.match(page, /const key = unsettledKey\.current \?\? crypto\.randomUUID\(\);\s*\n\s*unsettledKey\.current = key;/);
+  assert.match(page, /if \(outcome !== 'retry-same-key'\) unsettledKey\.current = null;/);
   // 기록한 표본은 목록에서 사라진다: 성공 뒤 서버를 다시 읽고, 새로고침도 서버 읽기다
-  assert.match(page, /idempotency\.current = null;[\s\S]{0,300}await sampleJudged\(client, eventId, reviewKind, sample\.sampleId\)/);
+  assert.match(page, /await sampleJudged\(client, eventId, reviewKind, sampleId\);\s*\n\s*return 'recorded';/);
   // BOT 근거는 두 표본 모두 하나 이상 필수이고, 버튼이 막힌 까닭을 읽힌다
   assert.match(page, /needsEvidence\(reviewKind, verdict\)/);
   assert.match(page, /blockReason !== null/);
@@ -70,9 +71,9 @@ test('FR-049 화면은 서버가 섞은 순서를 그대로 쓰고 판정·표�
 
 test('FR-049 표본이 바뀌면 판정·근거·멱등 키를 초기화하고 머리 설명은 종류별이다', () => {
   // 표본 ID가 바뀌면(수동 새로 고침·409 뒤 refresh) 앞 표본의 판정·근거·멱등 키를 지운다
-  assert.match(page, /const currentSampleId = load\.kind === 'ready' \? \(load\.samples\[0\]\?\.sampleId \?\? null\) : null;/);
-  assert.match(page, /\}, \[currentSampleId\]\);/);
-  assert.match(page, /setVerdict\(null\);\s*\n\s*setEvidence\(\[\]\);\s*\n\s*idempotency\.current = null;/);
+  // 셋을 가진 판정 칸을 회차·종류·표본마다 새로 연다. 눌러 보는 시험은 judgement.test.mjs다
+  assert.match(page, /<JudgementPanel key=\{`\$\{eventId\}\/\$\{reviewKind\}\/\$\{sample\.sampleId\}`\}/);
+  assert.match(read('./JudgementPanel.tsx'), /useState<Verdict \| null>\(null\)[\s\S]*useState<readonly EvidenceKind\[\]>\(\[\]\)[\s\S]*useRef<string \| null>\(null\)/);
   // 머리 설명은 reviewKind에 따라 다르고 HUMAN_BASELINE은 그림자 추가 검증 묶음을 말한다
   assert.match(page, /reviewKindIntro\(reviewKind\)/);
   assert.match(model, /kind === 'HUMAN_BASELINE'/);

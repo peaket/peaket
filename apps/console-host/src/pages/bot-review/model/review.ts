@@ -1,5 +1,5 @@
 // SCR-067 봇 판정 표본 검토 화면 모델(FR-049, BAT-197, d5 §7.15).
-// API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 ui/ConnectedPage.tsx가 @peaket/api-client로 한다.
+// API 값을 화면 표기로 바꾸는 순수 함수만 둔다. 실제 호출은 review-queries.ts와 use-sample-judgement.ts가 @peaket/api-client로 한다.
 // 카드의 세션 가명·범주·타임라인은 글자 노드로만 그린다(ASVS 3.2.2). 판정·표본을 localStorage에 두지 않는다.
 
 export type ReviewKind = 'PASSED_SAMPLE' | 'HUMAN_BASELINE';
