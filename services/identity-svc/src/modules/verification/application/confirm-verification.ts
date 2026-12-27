@@ -11,7 +11,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, uuidv7 } from '@peaket/platform';
 import { ACCOUNT_CLOSURE, type AccountClosure } from '../../session/index.js';
 import { BOOTH_TOKEN_TTL_MS, hashBoothToken, newBoothToken } from '../domain/booth-reverification.js';
-import { BOOTH_SIGNALS, type BoothReverificationSignals, IDENTITY_HASHERS, type IdentityHashers, MINOR_CONTRACT_SIGNER, type MinorContractTokenSigner, PHONE_REFS, type PhoneRefs, VERIFICATION_PROVIDER, VERIFICATION_STORE, type VerificationProvider, type VerificationStore } from '../domain/ports.js';
+import { BOOTH_SIGNALS, type BoothReverificationSignals, IDENTITY_HASHERS, type IdentityHashers, MINOR_CONTRACT_SIGNER, type MinorContractTokenSigner, PHONE_REFS, type PhoneRefs, VERIFICATION_PROVIDER, VERIFICATION_STORE, type VerificationProvider, type VerificationRecord, type VerificationStore, type VerificationTx } from '../domain/ports.js';
 import {
   acceptsResult,
   ageOnKst,
@@ -66,6 +66,14 @@ type Checked =
   | { outcome: 'CANCELLED' | 'FAILED'; personMismatch?: true }
   | { outcome: 'UNDER_14' }
   | { outcome: 'VERIFIED'; hmacs: { hmac: Buffer; version: number }[]; pid: { pid: Buffer; version: number } | null; birthDate?: string; phoneRef?: string; phoneRefPrev?: string; boothToken?: string; contactPhone?: string };
+
+type VerifiedValues = Extract<Checked, { outcome: 'VERIFIED' }>;
+type CiHmacs = VerifiedValues['hmacs'];
+/** 건을 잠근 뒤 정한 결과. personMismatch: 결과가 이 계정의 본인과 다른 사람이었다(본인확인한 계정만, I-T56 ③) */
+type Judged = { status: Exclude<AttemptStatus, 'PENDING'>; personMismatch: boolean };
+
+/** 계산한 판 가운데 기록과 같은 판의 연계정보 HMAC이 기록의 값과 같은가 */
+const matchesRecord = (hmacs: CiHmacs, record: VerificationRecord): boolean => hmacs.some((h) => h.version === record.ciHmacKeyVersion && h.hmac.equals(record.ciHmac));
 
 /** 트랜잭션 안에서 새로 저장해야 하는데 아직 pid가 없다: 트랜잭션을 되돌리고 pid를 계산해(KMS는 트랜잭션 밖) 한 번 더 한다 */
 class NeedPid extends Error {}
@@ -161,7 +169,7 @@ export class ConfirmVerification {
     return { outcome: 'VERIFIED', hmacs, pid: null, ...(outcome.birthDate ? { birthDate: outcome.birthDate } : {}), ...(phoneRef ? { phoneRef } : {}), ...(phoneRefPrev ? { phoneRefPrev } : {}), ...(boothToken ? { boothToken } : {}), ...(contactPhone ? { contactPhone } : {}) };
   }
 
-  async #confirm(verificationId: string, checked: Extract<Checked, { outcome: 'VERIFIED' }>, now: number): Promise<{ attempt: Attempt; applied: boolean }> {
+  async #confirm(verificationId: string, checked: VerifiedValues, now: number): Promise<{ attempt: Attempt; applied: boolean }> {
     let c = checked;
     let erased = false;
     for (let round = 0; ; round++) {
@@ -192,7 +200,7 @@ export class ConfirmVerification {
     }
   }
 
-  #apply(verificationId: string, checked: Extract<Checked, { outcome: 'VERIFIED' }>, now: number): Promise<{ attempt: Attempt; applied: boolean }> {
+  #apply(verificationId: string, checked: VerifiedValues, now: number): Promise<{ attempt: Attempt; applied: boolean }> {
     return this.store.transaction(async (tx) => {
       const a = await tx.attemptForUpdate(verificationId);
       if (!a) throw new VerificationError('NOT_FOUND', '없는 건이다');
@@ -204,74 +212,8 @@ export class ConfirmVerification {
         await tx.completeAttempt(a.id, 'FAILED', now);
         return { attempt: { ...a, status: 'FAILED' as const, completedAt: now }, applied: false };
       }
-      const write = checked.hmacs[0]!;
-      // 부스 대조(BOOTH): 계정의 기존 ci_hmac과만 비교하고 새 본인확인 기록을 만들지 않는다.
-      // 결과 행은 ci_matched=false도 남기고, 같을 때만 토큰 해시를 남긴다(원문은 응답에만).
-      if (a.purpose === 'BOOTH') {
-        const ticketId = a.ticketId;
-        if (!ticketId) throw new VerificationError('BOOTH_MISMATCH', '부스 대조 건에 티켓이 없다');
-        const mineBooth = await tx.verificationOf(a.accountId);
-        const same =
-          mineBooth !== null &&
-          checked.hmacs.some((h) => h.version === mineBooth.ciHmacKeyVersion && h.hmac.equals(mineBooth.ciHmac));
-        const tokenHash = same && checked.boothToken ? hashBoothToken(checked.boothToken) : null;
-        await tx.insertBoothReverification({
-          id: uuidv7(this.clock),
-          accountId: a.accountId,
-          ticketId,
-          verificationId: a.id,
-          ciMatched: same,
-          tokenHash,
-          createdAtMs: now,
-          expiresAtMs: now + BOOTH_TOKEN_TTL_MS,
-        });
-        await tx.completeAttempt(a.id, same ? 'VERIFIED' : 'FAILED', now, !same);
-        if (same) this.boothSignals?.result('verified');
-        else this.boothSignals?.result('mismatch');
-        return { attempt: { ...a, status: same ? ('VERIFIED' as const) : ('FAILED' as const), completedAt: now }, applied: same };
-      }
-      const owner = await tx.accountByCiHmac(checked.hmacs.map((h) => h.hmac), a.accountId);
-      const mine = await tx.verificationOf(a.accountId);
-      let status: Exclude<AttemptStatus, 'PENDING'>;
-      /** 결과가 이 계정의 본인과 다른 사람이었다(본인확인한 계정만, I-T56 ③) */
-      let personMismatch = false;
-      // 주인이 탈퇴한 계정이면 남은 기록이다(파기가 실패해 정비를 기다린다). DELETED는 되돌아가지 않아 잠그지 않고 읽는다
-      // (공유 잠금이면 두 계정을 ID 순으로 쓰기 잠금하는 병합 확정과 교착할 수 있다, 재검토 2026-11-05)
-      if (owner && owner !== a.accountId && (await tx.accountStatusOf(owner)) === 'DELETED') throw new OwnerWithdrawn(owner);
-      if (owner && owner !== a.accountId) {
-        status = 'DUPLICATE_ACCOUNT';
-        // 이미 본인확인한 계정이면 다른 계정의 사람으로 다시 본인확인한 것이다
-        personMismatch = mine !== null;
-        // 부정 예매 후보 묶음의 연결 신호(identity §9.1). 연계정보와 HMAC은 싣지 않는다
-        await tx.insertConflictAttempt({ id: uuidv7(this.clock), attemptedAccountId: a.accountId, existingAccountId: owner, attemptedAt: now });
-      } else if (mine) {
-        // 이 계정 기록의 판을 이 파드 설정이 갖지 않으면 같은 사람인지 가릴 수 없다. FAILED가 아니라 키 장애로 본다(판 설정이 어긋난 동안, 다시 보기 낮음 4)
-        if (!checked.hmacs.some((h) => h.version === mine.ciHmacKeyVersion)) throw new KeyServiceUnavailable(`기록의 판 ${mine.ciHmacKeyVersion}이(가) 설정에 없다`);
-        // 이미 본인확인한 계정의 다시 본인확인(REVERIFY 등)은 같은 사람이어야 하고, pid는 그대로 둔다. 옛 판 기록은 쓰기 판 값으로 바꾼다
-        const same = checked.hmacs.some((h) => h.version === mine.ciHmacKeyVersion && h.hmac.equals(mine.ciHmac));
-        status = same ? 'VERIFIED' : 'FAILED';
-        personMismatch = !same;
-        // 다시 본인확인한 같은 사람이 이용 제한을 받은 연계정보면 이 계정에 잇는다(identity §8 '대조값 보관의 첫 구현')
-        if (same) await tx.carryHolds(checked.hmacs.map((h) => h.hmac), a.accountId, now);
-        if (same && mine.ciHmacKeyVersion < write.version) await tx.updateCiHmac(a.accountId, write.hmac, write.version);
-      } else if (a.purpose === 'REVERIFY') {
-        // 기록이 없는 계정의 REVERIFY는 첫 기록으로 삼지 않는다(새 맥락 리뷰 낮음 6)
-        status = 'FAILED';
-      } else {
-        if (!checked.pid) throw new NeedPid();
-        await tx.saveVerification({
-          accountId: a.accountId,
-          ciHmac: write.hmac,
-          ciHmacKeyVersion: write.version,
-          pid: checked.pid.pid,
-          pidKeyVersion: checked.pid.version,
-          verifiedAt: now,
-          sourceRecord: JSON.stringify({ source: 'test-provider', purpose: a.purpose, at: new Date(now).toISOString() }),
-        });
-        // 같은 연계정보로 다시 가입한 계정: 끝나지 않은 대조값 보관 행에 이 계정을 적는다(보존 중인 모든 키 판으로, identity §8 '대조값 보관의 첫 구현')
-        await tx.carryHolds(checked.hmacs.map((h) => h.hmac), a.accountId, now);
-        status = 'VERIFIED';
-      }
+      if (a.purpose === 'BOOTH') return this.#applyBooth(tx, a, checked, now);
+      const { status, personMismatch } = await this.#judge(tx, a, checked, now);
       // 본인확인이 이 계정의 것으로 끝났을 때만 번호의 연락처 가명을 쓴다(다른 사람·중복은 쓰지 않는다)
       if (status === 'VERIFIED' && checked.phoneRef) await tx.setPhoneRef({ accountId: a.accountId, ref: checked.phoneRef, refPrev: checked.phoneRefPrev ?? null, now });
       // CONTACT: 이 계정의 본인으로 끝났을 때만 확인한 번호를 계정 연락처로 쓰고 수집 동의를 남긴다(다른 사람·중복은 쓰지 않는다, ADR-0503)
@@ -279,6 +221,82 @@ export class ConfirmVerification {
       await tx.completeAttempt(a.id, status, now, personMismatch);
       return { attempt: { ...a, status, completedAt: now }, applied: true };
     });
+  }
+
+  /**
+   * 부스 대조(BOOTH): 계정의 기존 ci_hmac과만 비교하고 새 본인확인 기록을 만들지 않는다.
+   * 결과 행은 ci_matched=false도 남기고, 같을 때만 토큰 해시를 남긴다(원문은 응답에만).
+   */
+  async #applyBooth(tx: VerificationTx, a: Attempt, checked: VerifiedValues, now: number): Promise<{ attempt: Attempt; applied: boolean }> {
+    const ticketId = a.ticketId;
+    if (!ticketId) throw new VerificationError('BOOTH_MISMATCH', '부스 대조 건에 티켓이 없다');
+    const mine = await tx.verificationOf(a.accountId);
+    const same = mine !== null && matchesRecord(checked.hmacs, mine);
+    const tokenHash = same && checked.boothToken ? hashBoothToken(checked.boothToken) : null;
+    await tx.insertBoothReverification({
+      id: uuidv7(this.clock),
+      accountId: a.accountId,
+      ticketId,
+      verificationId: a.id,
+      ciMatched: same,
+      tokenHash,
+      createdAtMs: now,
+      expiresAtMs: now + BOOTH_TOKEN_TTL_MS,
+    });
+    const status = same ? 'VERIFIED' : 'FAILED';
+    await tx.completeAttempt(a.id, status, now, !same);
+    this.boothSignals?.result(same ? 'verified' : 'mismatch');
+    return { attempt: { ...a, status, completedAt: now }, applied: same };
+  }
+
+  /** 연계정보의 주인과 이 계정의 기록으로 결과를 정하고, 그 결과에 딸린 기록(다른 계정 시도·첫 본인확인·새 판 값)을 쓴다 */
+  async #judge(tx: VerificationTx, a: Attempt, checked: VerifiedValues, now: number): Promise<Judged> {
+    const owner = await tx.accountByCiHmac(checked.hmacs.map((h) => h.hmac), a.accountId);
+    const mine = await tx.verificationOf(a.accountId);
+    if (owner && owner !== a.accountId) {
+      // 주인이 탈퇴한 계정이면 남은 기록이다(파기가 실패해 정비를 기다린다). DELETED는 되돌아가지 않아 잠그지 않고 읽는다
+      // (공유 잠금이면 두 계정을 ID 순으로 쓰기 잠금하는 병합 확정과 교착할 수 있다, 재검토 2026-11-05)
+      if ((await tx.accountStatusOf(owner)) === 'DELETED') throw new OwnerWithdrawn(owner);
+      // 부정 예매 후보 묶음의 연결 신호(identity §9.1). 연계정보와 HMAC은 싣지 않는다
+      await tx.insertConflictAttempt({ id: uuidv7(this.clock), attemptedAccountId: a.accountId, existingAccountId: owner, attemptedAt: now });
+      // 이미 본인확인한 계정이면 다른 계정의 사람으로 다시 본인확인한 것이다
+      return { status: 'DUPLICATE_ACCOUNT', personMismatch: mine !== null };
+    }
+    if (mine) return this.#judgeAgain(tx, a.accountId, mine, checked.hmacs, now);
+    // 기록이 없는 계정의 REVERIFY는 첫 기록으로 삼지 않는다(새 맥락 리뷰 낮음 6)
+    if (a.purpose === 'REVERIFY') return { status: 'FAILED', personMismatch: false };
+    await this.#saveFirst(tx, a, checked, now);
+    return { status: 'VERIFIED', personMismatch: false };
+  }
+
+  /** 이미 본인확인한 계정의 다시 본인확인(REVERIFY 등)은 같은 사람이어야 하고, pid는 그대로 둔다 */
+  async #judgeAgain(tx: VerificationTx, accountId: string, mine: VerificationRecord, hmacs: CiHmacs, now: number): Promise<Judged> {
+    // 이 계정 기록의 판을 이 파드 설정이 갖지 않으면 같은 사람인지 가릴 수 없다. FAILED가 아니라 키 장애로 본다(판 설정이 어긋난 동안, 다시 보기 낮음 4)
+    if (!hmacs.some((h) => h.version === mine.ciHmacKeyVersion)) throw new KeyServiceUnavailable(`기록의 판 ${mine.ciHmacKeyVersion}이(가) 설정에 없다`);
+    if (!matchesRecord(hmacs, mine)) return { status: 'FAILED', personMismatch: true };
+    // 다시 본인확인한 같은 사람이 이용 제한을 받은 연계정보면 이 계정에 잇는다(identity §8 '대조값 보관의 첫 구현')
+    await tx.carryHolds(hmacs.map((h) => h.hmac), accountId, now);
+    // 옛 판 기록은 쓰기 판 값으로 바꾼다
+    const write = hmacs[0]!;
+    if (mine.ciHmacKeyVersion < write.version) await tx.updateCiHmac(accountId, write.hmac, write.version);
+    return { status: 'VERIFIED', personMismatch: false };
+  }
+
+  /** 계정의 첫 본인확인 기록을 저장한다. 아직 pid가 없으면 NeedPid로 되돌린다 */
+  async #saveFirst(tx: VerificationTx, a: Attempt, checked: VerifiedValues, now: number): Promise<void> {
+    if (!checked.pid) throw new NeedPid();
+    const write = checked.hmacs[0]!;
+    await tx.saveVerification({
+      accountId: a.accountId,
+      ciHmac: write.hmac,
+      ciHmacKeyVersion: write.version,
+      pid: checked.pid.pid,
+      pidKeyVersion: checked.pid.version,
+      verifiedAt: now,
+      sourceRecord: JSON.stringify({ source: 'test-provider', purpose: a.purpose, at: new Date(now).toISOString() }),
+    });
+    // 같은 연계정보로 다시 가입한 계정: 끝나지 않은 대조값 보관 행에 이 계정을 적는다(보존 중인 모든 키 판으로, identity §8 '대조값 보관의 첫 구현')
+    await tx.carryHolds(checked.hmacs.map((h) => h.hmac), a.accountId, now);
   }
 
   /** 처리 중인 건만 그 상태로 마친다(이미 마쳤으면 그 결과). personMismatch: 결과가 이 계정의 본인과 다른 사람이었다 */
