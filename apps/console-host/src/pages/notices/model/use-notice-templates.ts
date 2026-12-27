@@ -19,6 +19,9 @@ export type TemplateDraft = { templateId: string; title: string; texts: NoticeTe
 
 const EMPTY_TEXTS: NoticeTexts = { ko: '', en: '', ja: '', zh: '' };
 
+const ID_TAKEN = '이미 있는 템플릿 id입니다. 다른 id를 적거나, 목록에서 [편집]을 눌러 고쳐 주세요';
+const EDITED_ELSEWHERE = '다른 운영자가 먼저 저장했습니다. 쓰던 글을 옮겨 두고, 편집을 닫은 뒤 다시 [편집]을 눌러 바뀐 내용에서 고쳐 주세요';
+
 const versioned = (row: TemplateRow) => ({ ...row, version: row.version ?? 1 });
 
 interface NoticeTemplatesInput {
@@ -35,6 +38,8 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
   const read = useQuery({ ...noticeTemplatesQuery(), enabled: active });
   const items = (read.data?.items ?? []) as TemplateRow[];
   const [draft, setDraft] = useState<TemplateDraft | null>(null);
+  /** 고치기 시작할 때 본 템플릿. 새로 만드는 중이면 null이다. 그 뒤 목록이 새로 와도 처음 본 판으로 저장한다(남의 저장을 못 본 채 덮지 않게) */
+  const [editing, setEditing] = useState<TemplateRow | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const reload = () => noticeTemplatesChanged(client);
@@ -48,11 +53,18 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
 
   const save = async () => {
     if (!actions || !draft) return;
+    if (!editing && items.some((t) => t.templateId === draft.templateId)) {
+      setError(ID_TAKEN);
+      return;
+    }
     setBusy(true);
     setError(null);
-    const existing = items.find((t) => t.templateId === draft.templateId);
-    const out = existing ? await actions.updateTemplate(versioned(existing), draft) : await actions.createTemplate(draft);
+    const out = editing ? await actions.updateTemplate(versioned(editing), draft) : await actions.createTemplate(draft);
     setBusy(false);
+    if (out.kind === 'problem' && editing && out.status === 412) {
+      setError(EDITED_ELSEWHERE);
+      return reload();
+    }
     if (out.kind !== 'done') return tellFailure(out);
     setDraft(null);
     notify('저장했습니다. commander가 승인하면 운영 명령 7에서 고를 수 있습니다.');
@@ -76,8 +88,16 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
     draft,
     setDraft,
     error,
-    startNew: () => setDraft({ templateId: '', title: '', texts: { ...EMPTY_TEXTS } }),
-    startEdit: (row: TemplateRow) => setDraft({ templateId: row.templateId, title: row.title, texts: { ...EMPTY_TEXTS, ...row.texts } }),
+    /** 이미 만든 템플릿을 고치는 중인가. 그 id는 바꾸지 않는다 */
+    isExisting: editing !== null,
+    startNew: () => {
+      setEditing(null);
+      setDraft({ templateId: '', title: '', texts: { ...EMPTY_TEXTS } });
+    },
+    startEdit: (row: TemplateRow) => {
+      setEditing(row);
+      setDraft({ templateId: row.templateId, title: row.title, texts: { ...EMPTY_TEXTS, ...row.texts } });
+    },
     /** 탭을 옮길 때 쓰던 템플릿과 오류를 지운다 */
     leave: () => {
       setError(null);

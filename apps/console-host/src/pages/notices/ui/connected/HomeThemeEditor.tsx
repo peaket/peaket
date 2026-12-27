@@ -1,4 +1,5 @@
 // 홈 테마 표(SCR-068 [홈 구성], d5 §7.16): 더하기, 차례, 이름과 공연 고르기.
+import { useState } from 'react';
 import { THEME_MAX, THEME_NAME_MAX, THEME_PRODUCTIONS_MAX, type ThemeView } from '../../model/home-layout';
 import { moveItem, newTheme, patchTheme, type HomeApproval } from '../../model/home-layout-edit';
 import { HomeStatusBadge } from './HomeStatusBadge';
@@ -54,18 +55,34 @@ export function HomeThemeEditor({ themes, approval, onChange }: HomeThemeEditorP
             </label>
             <label className="field">
               <span className="label">공연 ID (쉼표로 구분)</span>
-              <input
-                className="input input-sm"
-                name={`theme-productions-${i}`}
-                type="text"
-                value={t.productionIds.join(', ')}
-                onChange={(e) => patch(i, { productionIds: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) })}
-              />
+              <ProductionIdsInput name={`theme-productions-${i}`} ids={t.productionIds} onIds={(productionIds) => patch(i, { productionIds })} />
             </label>
           </article>
         ))}
         {themes.length === 0 ? <p className="muted">테마가 없습니다. [테마 추가]로 시작하세요.</p> : null}
       </div>
     </section>
+  );
+}
+
+const idsIn = (typed: string): string[] => typed.split(',').map((v) => v.trim()).filter(Boolean);
+
+/** 치던 글을 그대로 보인다. ID 목록에서 글을 다시 만들면 막 친 쉼표가 사라져 다음 ID를 칠 수 없다 */
+function ProductionIdsInput({ name, ids, onIds }: { name: string; ids: readonly string[]; onIds: (ids: string[]) => void }) {
+  const [typed, setTyped] = useState('');
+  const joined = ids.join(', ');
+  // 줄의 차례가 바뀌거나 새로 불러와 목록이 치던 글과 달라졌으면 목록을 보인다
+  const isTyping = idsIn(typed).join(', ') === joined;
+  return (
+    <input
+      className="input input-sm"
+      name={name}
+      type="text"
+      value={isTyping && typed !== '' ? typed : joined}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        onIds(idsIn(e.target.value));
+      }}
+    />
   );
 }

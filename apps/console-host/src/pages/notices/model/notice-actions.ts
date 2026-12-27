@@ -4,6 +4,7 @@
 // createOpsHomeLayoutBannerImage(multipart·X-Requested-With), docs/api/guidelines.md §7·§12,
 // 계획 docs/review/plans/F-03-5.md §4. 생성 클라이언트로만 부른다(임의 fetch 없음).
 import { ensureConsoleApi } from '@/shared/api';
+import { createSendOnce } from '@/shared/api/send-once';
 import { ifMatchOf, homeLayoutInputOf, bannerFileIssue, type HomeLayoutView } from './home-layout';
 import {
   missingLanguages,
@@ -57,6 +58,7 @@ const uuid = () => crypto.randomUUID();
 
 export function createNoticeActions({ role, layout, reauth }: { role: NoticeRole; layout: NoticeLayout; reauth: (act: 'APPROVAL' | 'OPS_COMMAND') => Promise<string | null> }): NoticeActions {
   const inFlight = new Set<string>();
+  const sendOnce = createSendOnce();
   const blocked = (action: Parameters<typeof noticeAvailability>[0]['action']): ActionResult | null => {
     const a = noticeAvailability({ role, layout, action });
     return a.allowed ? null : { kind: 'blocked', reason: a.reason ?? '이 작업을 할 수 없습니다' };
@@ -113,7 +115,7 @@ export function createNoticeActions({ role, layout, reauth }: { role: NoticeRole
       if (!body) return Promise.resolve({ kind: 'invalid', message: templateIssue(draft) ?? '템플릿 값을 확인해 주세요' });
       return once('create-template', async () => {
         const { createOpsNoticeTemplate } = await import('@peaket/api-client/endpoints/ops');
-        const r = await createOpsNoticeTemplate(body, { headers: { 'Idempotency-Key': uuid() } });
+        const r = await sendOnce(['template', body], (key) => createOpsNoticeTemplate(body, { headers: { 'Idempotency-Key': key } }));
         return { kind: 'done', value: r.data };
       });
     },

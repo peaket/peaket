@@ -193,3 +193,41 @@ test('F-03-5 T10 viewer와 휴대폰은 홈 구성을 보기만 한다', async (
     await s.leave();
   }
 });
+
+test('OPS-410 테마의 공연 ID 칸에 쉼표를 칠 수 있다', async (t) => {
+  const s = await openTab(t, noticesServer(), 'home');
+  const box = () => named(s, 'theme-productions-0');
+  for (const ch of ',p-b') await s.change(box(), box().value + ch);
+  assert.equal(box().value.replace(/ /g, ''), 'p-a,p-b');
+});
+
+test('OPS-410 배너 이미지를 올리는 동안 고친 제목이 남는다', async (t) => {
+  const answer = held(done(201, { imageId: 'img-new' }));
+  const s = await openTab(t, noticesServer({ [IMAGES]: answer }), 'home');
+  await s.attach(named(s, 'banner-image-0'), image());
+  await s.change(named(s, 'banner-title-0'), '올리는 동안 고침');
+  answer.release();
+  await s.until(() => s.text().includes('배너 이미지를 올렸습니다'), '올림');
+  assert.equal(named(s, 'banner-title-0').value, '올리는 동안 고침');
+});
+
+test('F-03-5 T2 새 템플릿의 id가 이미 있는 것과 같으면 있는 템플릿을 덮지 않는다', async (t) => {
+  const s = await openTab(t, noticesServer({ [`PATCH ${TEMPLATES}/entry-delay`]: ok(template()) }), 'templates');
+  await s.click(s.button('새 템플릿 작성'));
+  await s.change(named(s, 'template-title'), '새 안내');
+  await s.change(named(s, 'template-id'), 'entry-delay');
+  for (const [lang, text] of Object.entries(TEXTS)) await s.change(named(s, `template-${lang}`), text);
+  await s.click(s.button('저장하고 승인 요청하기'));
+  assert.deepEqual(s.server.writes(), []);
+  assert.ok(s.alerts().includes('이미 있는 템플릿 id입니다'));
+});
+
+test('F-03-5 T2 412 뒤 다시 누르면 남이 저장한 판을 보지 않고 덮지 않는다', async (t) => {
+  const s = await openTab(t, noticesServer({ [`PATCH ${TEMPLATES}/entry-delay`]: status(412, 'precondition-failed') }), 'templates');
+  await s.click(s.button('편집'));
+  s.server.routes[`GET ${TEMPLATES}`] = ok({ items: [template({ version: 4, title: '남이 고친 제목' })], nextCursor: null });
+  await s.click(s.button('저장하고 승인 요청하기'));
+  await s.until(() => s.server.count('GET', TEMPLATES) === 2, '다시 읽기');
+  await s.click(s.button('저장하고 승인 요청하기'));
+  assert.deepEqual(calls(s, 'PATCH', `${TEMPLATES}/entry-delay`).map((c) => c.headers['if-match']), ['"3"', '"3"']);
+});

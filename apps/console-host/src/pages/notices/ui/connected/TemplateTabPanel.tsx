@@ -25,7 +25,7 @@ export function TemplateTabPanel({ role, layout, templates, busy }: { role: Noti
         </div>
         <div className="span-5">
           {draft ? (
-            <TemplateEditor role={role} layout={layout} draft={draft} onChange={templates.setDraft} onSave={() => void templates.save()} onClose={() => templates.setDraft(null)} busy={busy} />
+            <TemplateEditor role={role} layout={layout} draft={draft} isExisting={templates.isExisting} onChange={templates.setDraft} onSave={() => void templates.save()} onClose={() => templates.setDraft(null)} busy={busy} />
           ) : null}
         </div>
       </div>

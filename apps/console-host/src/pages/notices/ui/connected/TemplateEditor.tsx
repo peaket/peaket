@@ -7,6 +7,7 @@ export function TemplateEditor({
   role,
   layout,
   draft,
+  isExisting,
   onChange,
   onSave,
   onClose,
@@ -15,6 +16,8 @@ export function TemplateEditor({
   role: NoticeRole;
   layout: NoticeLayout;
   draft: TemplateDraft;
+  /** 이미 만든 템플릿이면 id를 바꾸지 못한다 */
+  isExisting: boolean;
   onChange: (draft: TemplateDraft) => void;
   onSave: () => void;
   onClose: () => void;
@@ -49,7 +52,7 @@ export function TemplateEditor({
           <label className="label" htmlFor="te-id">
             템플릿 id (영문 소문자·숫자·하이픈, 만든 뒤 바꾸지 않음)
           </label>
-          <input className="input input-sm" id="te-id" name="template-id" type="text" value={draft.templateId} readOnly={readOnly} onChange={(e) => set({ templateId: e.target.value })} />
+          <input className="input input-sm" id="te-id" name="template-id" type="text" value={draft.templateId} readOnly={readOnly || isExisting} onChange={(e) => set({ templateId: e.target.value })} />
         </div>
         {NOTICE_LANGS.map((lang) => (
           <div className="field" key={lang}>

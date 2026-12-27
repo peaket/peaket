@@ -56,13 +56,16 @@ export function useHomeLayout({ actions, active, setBusy, notify }: HomeLayoutIn
   };
 
   const uploadBanner = async (index: number, file: File) => {
-    if (!actions || !view) return;
+    const target = view?.banners[index];
+    if (!actions || !target) return;
     setBusy(true);
     const out = await actions.uploadBanner(file);
     setBusy(false);
     if (out.kind === 'done') {
       const imageId = out.value?.imageId ?? '';
-      setView({ ...view, banners: view.banners.map((b, i) => (i === index ? { ...b, imageId } : b)) });
+      // 올리는 동안 고친 값과 바꾼 차례를 덮지 않는다. 저장된 배너는 ID로, 아직 ID가 없는 새 배너는 자리로 찾는다
+      const isTarget = (id: string | undefined, i: number) => (target.bannerId === undefined ? i === index : id === target.bannerId);
+      setView((now) => now && { ...now, banners: now.banners.map((b, i) => (isTarget(b.bannerId, i) ? { ...b, imageId } : b)) });
       notify('배너 이미지를 올렸습니다.');
     } else if (out.kind === 'problem' || out.kind === 'invalid') {
       setProblem(out.message);
