@@ -132,3 +132,39 @@ for (const [n, what, over, words] of [
     await says(s, '요청 접수 · 완료');
     for (const word of words) assert.ok(s.shownText().includes(word), `'${word}'이(가) 없다: ${s.shownText()}`);
   });
+
+test('SCR-044 보내기 ⑫ 반려된 뒤 같은 내용으로 다시 요청하면 새 멱등 키로 보낸다. 앞 키면 서버가 반려된 첫 요청의 답을 돌려준다', async (t) => {
+  const s = await openFilledCancel(t, { [POST(R1)]: accepted(R1) });
+  await press(s, '요청 보내기');
+  s.server.routes[CANCELLATION(R1)] = ok(statusOf(R1, { status: 'REJECTED', rejectionReason: '근거 부족' }));
+  await press(s, '취소 요청 보내기', dialog(s));
+  await says(s, '근거 부족');
+  await press(s, '요청 보내기');
+  await press(s, '취소 요청 보내기', dialog(s));
+  await s.until(() => sends(s).length === 2, '두 번째 요청');
+  const [first, second] = sends(s).map((c) => c.headers['idempotency-key']);
+  assert.ok(first && second && first !== second, '앞 요청의 멱등 키를 다시 썼다');
+});
+
+test('SCR-044 보내기 ⑬ 답을 잃으면 접수됐을 수 있다고 알리고 상태를 다시 읽으며, 같은 내용은 앞의 멱등 키로 다시 보낸다', async (t) => {
+  const s = await openFilledCancel(t, { [POST(R1)]: status(500) });
+  await press(s, '요청 보내기');
+  await press(s, '취소 요청 보내기', dialog(s));
+  await s.until(() => /이미 접수됐을 수 있으니/.test(alertsShown(s)), '답 없음 알림');
+  await s.until(() => asked(s, CANCELLATION(R1)) === 2, '상태 다시 읽기');
+  s.server.routes[POST(R1)] = accepted(R1);
+  await press(s, '요청 보내기');
+  await press(s, '취소 요청 보내기', dialog(s));
+  await says(s, '요청을 보냈습니다');
+  assert.equal(new Set(sends(s).map((c) => c.headers['idempotency-key'])).size, 1);
+});
+
+test('SCR-044 보내기 ⑭ 앞 회차의 결과 알림은 바꾼 회차에 보이지 않는다', async (t) => {
+  const s = await openFilledCancel(t, { [POST(R1)]: accepted(R1) });
+  await press(s, '요청 보내기');
+  await press(s, '취소 요청 보내기', dialog(s));
+  await says(s, '요청을 보냈습니다');
+  await s.change(select(s, /^회차/), R2);
+  await says(s, '아직 요청이 없습니다');
+  assert.ok(!s.shownText().includes('요청을 보냈습니다'), '앞 회차의 알림이 남았다');
+});
