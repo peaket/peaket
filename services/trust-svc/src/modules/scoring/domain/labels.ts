@@ -78,6 +78,22 @@ export class LabelInvalid extends Error {
   }
 }
 
+/** 표본 검토면 묶음 표시·적용 판 판정·뽑힌 판정의 사건 키가 모두 있어야 하고, 다른 출처면 모두 비어야 한다(trust.proto review_batch·applied_verdict·verdict_event_key) */
+function reviewFieldsOf(r: LabelRequest, source: LabelSource): Pick<ValidLabel, 'reviewBatch' | 'appliedVerdict' | 'verdictEventKey'> {
+  if (source !== 'SAMPLE_REVIEW') {
+    if (r.reviewBatch !== undefined) throw new LabelInvalid('review_batch');
+    if (r.appliedVerdict !== undefined) throw new LabelInvalid('applied_verdict');
+    if (r.verdictEventKey !== '') throw new LabelInvalid('verdict_event_key');
+    return { reviewBatch: undefined, appliedVerdict: undefined, verdictEventKey: '' };
+  }
+  if (r.reviewBatch !== 'PASSED' && r.reviewBatch !== 'SHADOW_CHALLENGED') throw new LabelInvalid('review_batch');
+  if (r.appliedVerdict !== 'ALLOW' && r.appliedVerdict !== 'CHALLENGE') throw new LabelInvalid('applied_verdict');
+  // 첫째 묶음은 적용 판이 통과시킨 세션이다
+  if (r.reviewBatch === 'PASSED' && r.appliedVerdict !== 'ALLOW') throw new LabelInvalid('applied_verdict');
+  if (!UUID.test(r.verdictEventKey)) throw new LabelInvalid('verdict_event_key');
+  return { reviewBatch: r.reviewBatch, appliedVerdict: r.appliedVerdict, verdictEventKey: r.verdictEventKey.toLowerCase() };
+}
+
 /** §9 '받는 값'. 틀리면 LabelInvalid(받는 층이 INVALID_ARGUMENT로 바꾼다) */
 export function validateLabel(r: LabelRequest): ValidLabel {
   if (!SOURCE_REF.test(r.sourceRef)) throw new LabelInvalid('source_ref');
@@ -95,19 +111,7 @@ export function validateLabel(r: LabelRequest): ValidLabel {
     if (!isFraudSource(source)) throw new LabelInvalid('device_ref');
     if (!DEVICE_REF.test(r.deviceRef)) throw new LabelInvalid('device_ref');
   }
-  // 표본 검토면 묶음 표시·적용 판 판정·뽑힌 판정의 사건 키가 모두 있어야 하고, 다른 출처면 모두 비어야 한다(trust.proto review_batch·applied_verdict·verdict_event_key)
-  if (source === 'SAMPLE_REVIEW') {
-    if (r.reviewBatch !== 'PASSED' && r.reviewBatch !== 'SHADOW_CHALLENGED') throw new LabelInvalid('review_batch');
-    if (r.appliedVerdict !== 'ALLOW' && r.appliedVerdict !== 'CHALLENGE') throw new LabelInvalid('applied_verdict');
-    // 첫째 묶음은 적용 판이 통과시킨 세션이다
-    if (r.reviewBatch === 'PASSED' && r.appliedVerdict !== 'ALLOW') throw new LabelInvalid('applied_verdict');
-    if (!UUID.test(r.verdictEventKey)) throw new LabelInvalid('verdict_event_key');
-    return { ...r, source, label, reviewBatch: r.reviewBatch, appliedVerdict: r.appliedVerdict, verdictEventKey: r.verdictEventKey.toLowerCase() };
-  }
-  if (r.reviewBatch !== undefined) throw new LabelInvalid('review_batch');
-  if (r.appliedVerdict !== undefined) throw new LabelInvalid('applied_verdict');
-  if (r.verdictEventKey !== '') throw new LabelInvalid('verdict_event_key');
-  return { ...r, source, label, reviewBatch: undefined, appliedVerdict: undefined };
+  return { ...r, source, label, ...reviewFieldsOf(r, source) };
 }
 
 /** 글의 SHA-256 앞 32자(16진). 멱등 기록·판 가드의 칸 이름에 pid 원문을 쓰지 않으려는 것이다(§9 '멱등 기록') */

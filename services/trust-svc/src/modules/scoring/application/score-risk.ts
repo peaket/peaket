@@ -34,6 +34,8 @@ const DEVICE_ID = /^[A-Za-z0-9_-]{22}$/;
 /** 사람 확인 토큰 상한: 관리 로그인 계약(openapi humanCheckToken maxLength 2048)과 같다. Cloudflare 문서에서 저장소 안의 근거를 찾지 못해 값 자체는 [가정]이다 */
 const HUMAN_TOKEN_MAX = 2048;
 const ACTION: Record<Exclude<ScoreContext, 'LOGIN'>, HumanAction> = { LOBBY_ENTRY: 'lobby', PREVERIFY: 'preverify', VERIFICATION: 'verify' };
+/** 회차별 피처·행동 신호·그림자 판을 다루는 맥락인가(로비 입장·사전 검증, §3.1) */
+const isPerEvent = (c: ScoreContext): c is 'LOBBY_ENTRY' | 'PREVERIFY' => c === 'LOBBY_ENTRY' || c === 'PREVERIFY';
 /** 옮기지 못하면 값 없음이 되는 읽기 피처(차단 키의 판 가드는 판정에 쓰지 않는다) */
 const MIGRATION_READS: Partial<Record<MigrationFeature, FeatureName>> = { accounts: 'accounts', history: 'history', block: 'block', shared: 'shared' };
 const READ_FIELD: Partial<Record<FeatureName, 'accounts' | 'history' | 'blocked' | 'shared'>> = { accounts: 'accounts', history: 'history', block: 'blocked', shared: 'shared' };
@@ -85,7 +87,7 @@ export class ScoreRisk {
     const netClass = asn.classify(req.client.asn);
 
     // 회차 피처는 로비 입장·사전 검증에만 있다(§3.1). 호스팅·프록시 대역만 진입 수를 센다
-    const perEvent = req.context === 'LOBBY_ENTRY' || req.context === 'PREVERIFY';
+    const perEvent = isPerEvent(req.context);
     const hostEntry = perEvent && (netClass === 'HOSTING' || netClass === 'PROXY') ? { asn: req.client.asn, eventId: req.eventId } : undefined;
     // 기기 공유 수는 사람 확인 결과와 상관없이 넣고 센다. 일부러 사람 확인에 실패해 세지 않게 피하지 못한다(§4.9, ADR-0251 결정 1)
     const shareEventId = perEvent && deviceRef && req.pid !== '' ? req.eventId : undefined;
@@ -99,7 +101,7 @@ export class ScoreRisk {
     for (const f of read.failed) signals.featureFailed(f);
 
     // ② 확정 신호. 판정을 앞에서 정할 뿐 ③을 건너뛰지 않는다(§4.1 ②). 읽지 못한 키는 신호 없음으로 본다(§18)
-    const hard: HardSignal = read.blocked ? 'BLOCK_LIST' : read.honeypot ? 'HONEYPOT' : 'NONE';
+    const hard = hardSignalOf(read);
     if (hard !== 'NONE') signals.hardSignal(hard);
 
     // ③ 점수기 여섯을 모두 돌린다
@@ -150,13 +152,14 @@ export class ScoreRisk {
     this.#recordBehavior(req, eventKey, deviceRef, refMissing, netClass, now);
     if (decision.verdict === 'CHALLENGE' && req.context !== 'LOGIN') this.#recordChallengeLater(req, decision.reason!, { eventKey, deviceRef, hard, profileVersion: current.version, now }, notMoved);
     // 그림자 판의 CHALLENGE는 판정 근거 키와 기기 이력을 쓰지 않는다(위는 적용 판정만 본다)
-    if ((human === 'PASSED' || (perEvent && human === 'ABSENT')) && deviceRef && req.pid !== '' && !notMoved.has('accounts')) this.#addAccountLater(deviceRef, req.pid, now, current.params.device.newDevicesPerDay);
+    const countsAccount = human === 'PASSED' || (perEvent && human === 'ABSENT');
+    if (countsAccount && deviceRef && req.pid !== '' && !notMoved.has('accounts')) this.#addAccountLater(deviceRef, req.pid, now, current.params.device.newDevicesPerDay);
     return { verdict: decision.verdict, ...(decision.reason ? { reason: decision.reason } : {}), degraded: decision.degraded };
   }
 
   /** 행동 신호는 로비 입장과 사전 검증에서만 낸다. 로비에는 요약이 없다(§4.1) */
   #recordBehavior(req: ScoreRequest, eventKey: string, deviceRef: string | undefined, refMissing: boolean, netClass: ReturnType<AsnClassifier['classify']>, now: number): void {
-    if (req.context !== 'LOBBY_ENTRY' && req.context !== 'PREVERIFY') return;
+    if (!isPerEvent(req.context)) return;
     this.#d.behaviors.behavior({
       eventKey,
       eventId: req.eventId,
@@ -309,9 +312,7 @@ export class ScoreRisk {
  * 사람 확인 토큰 상한은 계약(openapi humanCheckToken maxLength 2048)과 같다.
  */
 function validate(r: ScoreRequest): void {
-  if (r.context === 'LOBBY_ENTRY' || r.context === 'PREVERIFY') {
-    if (r.shuffle === 'NONE') throw new TrustError('INVALID_ARGUMENT', '정렬 설정이 없다');
-  }
+  if (isPerEvent(r.context) && r.shuffle === 'NONE') throw new TrustError('INVALID_ARGUMENT', '정렬 설정이 없다');
   if (r.context !== 'LOGIN' && !KEY_PART.test(r.eventId)) throw new TrustError('INVALID_ARGUMENT', '회차 ID 모양이 틀렸다');
   if (r.eventId !== '' && !KEY_PART.test(r.eventId)) throw new TrustError('INVALID_ARGUMENT', '회차 ID 모양이 틀렸다');
   if (r.pid !== '' && !KEY_PART.test(r.pid)) throw new TrustError('INVALID_ARGUMENT', 'pid 모양이 틀렸다');
@@ -324,6 +325,12 @@ function validate(r: ScoreRequest): void {
  * 처음 보는 기기는 위험 0이어도 '이 기기를 안다'는 근거가 아니고(훔친 비밀번호로 새 기기에서 로그인해도 같다), 망·브라우저 정보·나이의 값도 근거가 아니다. 기준값을 넘으면 decide가 CHALLENGE를 낸다(identity §7, ADR-0248 결정 4, ADR-0251 결정 7)
  */
 const hasDeviceHistory = (d: DeviceSignals): boolean => d.state === 'READ' && ((d.accounts ?? 0) > 0 || (d.history !== undefined && d.history.sent + d.history.passed + d.history.failed > 0));
+
+/** 확정 신호. 차단 목록이 함정보다 앞선다 */
+function hardSignalOf(read: FeatureRead): HardSignal {
+  if (read.blocked) return 'BLOCK_LIST';
+  return read.honeypot ? 'HONEYPOT' : 'NONE';
+}
 
 function deviceSignalsOf(deviceId: string, deviceRef: string | undefined, read: FeatureRead): DeviceSignals {
   if (deviceId === '') return { state: 'NONE' };
