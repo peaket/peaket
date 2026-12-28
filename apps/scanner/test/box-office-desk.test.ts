@@ -55,9 +55,19 @@ class OfficeServer implements BoxOfficeApi {
   };
   startWalkupPayment = (id: string) => this.#answer(() => this.change(id, { status: 'COLLECTING' }));
   stopWalkupSale = (id: string) => this.#answer(() => this.change(id, this.sales.find((s) => s.saleId === id)?.status === 'HELD' ? { status: 'RELEASED' } : { stopRequested: true }));
-  paperTickets = (id: string) => this.#answer(() => this.change(id, {}).seats.map((s) => ({ ticketId: `t-${s.seatId}`, seatLabel: s.label, tierName: s.tierName, price: s.price, gateZone: '동문', qr: `QR-${s.seatId}` })));
+  /** 다시 뽑을 때마다 QR이 바뀐다 */
+  #generation = 1;
+  #papers = (id: string) => this.change(id, {}).seats.map((s) => ({ ticketId: `t-${s.seatId}`, seatLabel: s.label, tierName: s.tierName, price: s.price, gateZone: '동문', qr: `QR-${s.seatId}${this.#generation > 1 ? `-${this.#generation}` : ''}` }));
+  paperTickets = (id: string) => this.#answer(() => this.#papers(id));
   confirmTicketPrint = (id: string) => this.#answer(() => this.change(id, { printedAt: NOW }));
-  reissueTickets = (id: string) => this.#answer(() => this.change(id, { printedAt: undefined }));
+  reissueTickets = (id: string, _reason: string, key: string) => {
+    this.sentKeys.push(key);
+    return this.#answer(() => {
+      this.change(id, { printedAt: undefined });
+      this.#generation += 1;
+      return this.#papers(id);
+    });
+  };
   cancelWalkupSale = (id: string) => this.#answer(() => this.change(id, { status: 'CANCELED', refundStatus: 'PENDING', refundAmount: 50_000 }));
 }
 
@@ -164,6 +174,30 @@ test('BX-T7 ③ 인쇄 확인의 답을 잃으면 표를 지우지 않아 다시
   assert.equal(s.desk.snapshot().printing?.tickets.length, 1);
   await s.desk.confirmPrinted();
   assert.equal(s.desk.snapshot().printing, undefined);
+});
+
+test('BX-T7 ⑪ 표를 다시 뽑으면 새 표가 바로 인쇄로 이어지고, 다 뽑았다고 확인하면 그 판매가 인쇄된 것으로 바뀐다', async () => {
+  const s = stage({ isSeller: false });
+  s.server.sales = [{ saleId: 'sale-1', eventId: 'ev-1', status: 'SOLD', seats: [seat(1)], amount: 50_000, createdAt: NOW, printedAt: NOW, ticketsReady: true, mine: false, stopRequested: false, cancellable: true }];
+  await s.desk.refresh();
+  s.desk.openSale('sale-1');
+  await s.desk.reissue('sale-1', 'LOST');
+  assert.deepEqual([s.server.sentKeys, s.desk.snapshot().printing?.tickets.map((t) => t.qr)], [['key-1'], ['QR-seat-1-2']]);
+  assert.deepEqual([s.desk.snapshot().current?.status, s.desk.snapshot().current?.printedAt], ['SOLD', undefined]);
+  await s.desk.confirmPrinted();
+  assert.deepEqual([s.desk.snapshot().printing, s.desk.snapshot().current?.printedAt], [undefined, NOW]);
+});
+
+test('BX-T7 ⑫ 이미 입장한 표라 다시 뽑기를 거절당하면 인쇄로 넘어가지 않고 까닭을 말한다', async () => {
+  const s = stage({ isSeller: false });
+  s.server.sales = [{ saleId: 'sale-1', eventId: 'ev-1', status: 'SOLD', seats: [seat(1)], amount: 50_000, createdAt: NOW, printedAt: NOW, ticketsReady: true, mine: false, stopRequested: false, cancellable: true }];
+  await s.desk.refresh();
+  s.desk.openSale('sale-1');
+  s.server.fail = { error: refused('walkup-sale-state-conflict'), when: 'refused' };
+  await s.desk.reissue('sale-1', 'LOST');
+  const { printing, notice } = s.desk.snapshot();
+  assert.deepEqual([printing, notice?.tone], [undefined, 'danger']);
+  assert.match(notice?.text ?? '', /이미 입장/);
 });
 
 test('BX-T5 ⑧ 결과를 기다리는 판매가 있으면 2초, 없으면 15초마다 다시 읽고, 화면을 떠나면 멈춘다', async () => {

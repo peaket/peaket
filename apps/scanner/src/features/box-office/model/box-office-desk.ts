@@ -182,8 +182,17 @@ export class BoxOfficeDesk {
   pay = (saleId: string): Promise<void> => this.#sendSale(() => this.#d.api.startWalkupPayment(saleId));
   stopSale = (saleId: string): Promise<void> => this.#sendSale(() => this.#d.api.stopWalkupSale(saleId));
   cancelSale = (saleId: string, reason: WalkupCancelReason): Promise<void> => this.#sendSale(() => this.#d.api.cancelWalkupSale(saleId, reason), '판매를 취소했습니다. 돈은 결제한 카드로 돌아갑니다');
-  /** 옛 표를 무효로 하고 새 표를 만든다. 만들어지면 [표 인쇄]로 뽑는다 */
-  reissue = (saleId: string, reason: TicketReissueReason): Promise<void> => this.#sendSale(() => this.#d.api.reissueTickets(saleId, reason), '옛 표를 무효로 했습니다. 새 표를 인쇄해 주세요');
+
+  /** 옛 표를 무효로 하고 새 표를 바로 인쇄한다 */
+  async reissue(saleId: string, reason: TicketReissueReason): Promise<void> {
+    await this.#send(
+      async () => {
+        const tickets = await this.#d.api.reissueTickets(saleId, reason, this.#d.newKey());
+        this.#set({ printing: { saleId, tickets } });
+      },
+      { done: '옛 표를 무효로 했습니다. 새 표를 인쇄해 주세요', refused: { 'walkup-sale-state-conflict': '표를 다시 뽑을 수 없습니다. 이미 입장했거나 취소된 판매입니다' } },
+    );
+  }
 
   async loadTickets(saleId: string): Promise<void> {
     await this.#send(async () => {
@@ -212,8 +221,8 @@ export class BoxOfficeDesk {
     }, done !== undefined ? { done } : {});
   }
 
-  /** 한 번에 하나만 보낸다. 끝나면 언제나 다시 읽어 서버의 상태로 맞춘다 */
-  async #send(call: () => Promise<unknown>, { done }: { done?: string } = {}): Promise<void> {
+  /** 한 번에 하나만 보낸다. 끝나면 언제나 다시 읽어 서버의 상태로 맞춘다. refused는 이 일에서만 달리 말할 거절 문구다 */
+  async #send(call: () => Promise<unknown>, { done, refused }: { done?: string; refused?: Record<string, string> } = {}): Promise<void> {
     if (this.#view.isSending) return;
     this.#readNo += 1;
     this.#set({ isSending: true, notice: undefined });
@@ -222,7 +231,7 @@ export class BoxOfficeDesk {
       await call();
     } catch (error) {
       if (this.#d.endIfRefused(error)) return;
-      notice = isRefusal(error) ? { tone: 'danger', text: REFUSAL_TEXT[error.type] ?? error.title } : { tone: 'warning', text: unknownText(error) };
+      notice = isRefusal(error) ? { tone: 'danger', text: refused?.[error.type] ?? REFUSAL_TEXT[error.type] ?? error.title } : { tone: 'warning', text: unknownText(error) };
     }
     await this.refresh();
     this.#set({ isSending: false, notice });

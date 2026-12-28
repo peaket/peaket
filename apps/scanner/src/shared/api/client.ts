@@ -366,8 +366,10 @@ export class ScannerApi {
     return this.#walkupSale('PUT', saleId, '/print-confirmation');
   }
 
-  reissueTickets(saleId: string, reason: TicketReissueReason): Promise<WalkupSale> {
-    return this.#walkupSale('POST', saleId, '/ticket-reissues', { reason });
+  /** 옛 표를 무효로 하고 새 표를 받는다. 인쇄를 확인하기 전에 다시 부르면 같은 새 표가 온다 */
+  async reissueTickets(saleId: string, reason: TicketReissueReason, idempotencyKey: string): Promise<PaperTicket[]> {
+    const res = await this.#send('POST', `/v1/scanner/walkup-sales/${encodeURIComponent(saleId)}/ticket-reissues`, { reason }, { headers: { 'idempotency-key': idempotencyKey } });
+    return ((await res.json()) as { items: PaperTicket[] }).items;
   }
 
   cancelWalkupSale(saleId: string, reason: WalkupCancelReason): Promise<WalkupSale> {

@@ -321,3 +321,13 @@ test('O-T54 SW-17 IR-18 ① 큐 비움 보고는 204에 실린 Date(서버 시�
   assert.equal(await report({}), undefined);
   assert.equal(await report({ date: 'soon' }), undefined);
 });
+
+// ---- 매표소(ADR-0648) ----
+test('BX-T7 ⑬ 표 다시 뽑기는 계약대로 멱등 키를 싣고, 답의 새 표 목록을 준다', async () => {
+  const item = { ticketId: 't-1', seatLabel: 'R1-1-1', tierName: 'R', price: 88_000, gateZone: '동문', qr: 'QR-NEW' };
+  const r = recording(200, { items: [item] });
+  const tickets = await apiWithout(r.fetch).reissueTickets('sale/1', 'LOST', 'key-1');
+  const c = r.calls[0]!;
+  assert.deepEqual([c.init.method, c.url, c.headers.get('idempotency-key')], ['POST', `${API}/v1/scanner/walkup-sales/sale%2F1/ticket-reissues`, 'key-1']);
+  assert.deepEqual([JSON.parse(String(c.init.body)), tickets], [{ reason: 'LOST' }, [item]]);
+});

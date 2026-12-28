@@ -1,6 +1,6 @@
 // 매표소 흉내 창구(고정 값, 메모리에만). 결제는 시작한 지 2초 뒤에 확인된 것으로 바뀐다.
 import type { BoxOfficeApi } from "../../features/box-office";
-import type { BoxOfficeInfo, BoxOfficeSeat, WalkupSale } from "../../shared/api/client";
+import type { BoxOfficeInfo, BoxOfficeSeat, PaperTicket, WalkupSale } from "../../shared/api/client";
 import type { BoxOfficePreviewState } from "./BoxOfficePreview";
 
 const PAYMENT_MS = 2_000;
@@ -57,6 +57,8 @@ export function previewBoxOffice(state: BoxOfficePreviewState): BoxOfficeApi {
     if (!sale) throw new Error("없는 판매");
     return sale;
   };
+  const papers = (saleId: string): PaperTicket[] =>
+    (sales.find((s) => s.saleId === saleId)?.seats ?? []).map((s) => ({ ticketId: `00000000-0000-4000-8000-${s.seatId}`, seatLabel: s.label, tierName: s.tierName, price: s.price, gateZone: "동문", qr: "PREVIEW".padEnd(170, "0") }));
   return {
     boxOffice: async () => office(),
     setBoxOffice: async (_eventId, next) => {
@@ -75,10 +77,12 @@ export function previewBoxOffice(state: BoxOfficePreviewState): BoxOfficeApi {
       return change(saleId, { status: "COLLECTING" });
     },
     stopWalkupSale: (saleId) => change(saleId, { status: "RELEASED" }),
-    paperTickets: async (saleId) =>
-      (sales.find((s) => s.saleId === saleId)?.seats ?? []).map((s) => ({ ticketId: `00000000-0000-4000-8000-${s.seatId}`, seatLabel: s.label, tierName: s.tierName, price: s.price, gateZone: "동문", qr: "PREVIEW".padEnd(170, "0") })),
+    paperTickets: async (saleId) => papers(saleId),
     confirmTicketPrint: (saleId) => change(saleId, { printedAt: new Date().toISOString() }),
-    reissueTickets: (saleId) => change(saleId, { printedAt: undefined }),
+    reissueTickets: async (saleId) => {
+      await change(saleId, { printedAt: undefined });
+      return papers(saleId);
+    },
     cancelWalkupSale: (saleId, reason) => {
       const amount = sales.find((s) => s.saleId === saleId)?.amount ?? 0;
       return change(saleId, { status: "CANCELED", cancellable: false, refundAmount: reason === "MISTAKE" ? amount : amount / 10, refundStatus: "PENDING" });
