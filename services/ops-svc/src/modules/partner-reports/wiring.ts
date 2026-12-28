@@ -1,5 +1,5 @@
 // 파트너 리포트 모듈의 환경 조립. deploy/workloads/ops-svc/values.yaml의 analytics ClickHouse 값을 쓴다.
-// PEAKET_ANALYTICS_CLICKHOUSE_URL이 없으면 닫힌 원천으로 시작하고 두 경로만 503 dependency-unavailable이 된다.
+// PEAKET_ANALYTICS_CLICKHOUSE_URL이 없으면 닫힌 원천으로 시작하고 판매 요약만 503 dependency-unavailable이 된다.
 import { ClickHousePartnerGold, PARTNER_GOLD_CLICKHOUSE_READER, UnavailablePartnerSalesGold } from './adapters/clickhouse-partner-gold.js';
 import type { PartnerSalesGoldSource } from './domain/ports.js';
 
@@ -15,7 +15,7 @@ export function partnerReportsSourceFromEnv(env: Readonly<Record<string, string 
   if (!has(url)) {
     return {
       source: new UnavailablePartnerSalesGold(),
-      warnings: ['PEAKET_ANALYTICS_CLICKHOUSE_URL이 없어 파트너 판매 요약·부정 예매 조치 집계를 읽지 못한다(503 dependency-unavailable)'],
+      warnings: ['PEAKET_ANALYTICS_CLICKHOUSE_URL이 없어 파트너 판매 요약을 읽지 못한다(503 dependency-unavailable)'],
     };
   }
   return {

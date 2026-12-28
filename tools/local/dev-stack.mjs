@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka만 띄우고, 서비스는 호스트 Node로 실행해
+// 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka·ClickHouse만 띄우고, 서비스는 호스트 Node로 실행해
 // 서비스 src/를 고치면 감지해서 그 서비스만 tsc로 다시 굽고 재시작한다. kind/데모 이미지 재빌드는 쓰지 않는다.
 // 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
 // 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status
@@ -10,6 +10,7 @@ import { connect as netConnect } from 'node:net';
 import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSales, syncSeatMapRefs } from './dev-clickhouse.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
 import { watchSource } from './source-watch.mjs';
 
@@ -26,6 +27,7 @@ const P = Object.freeze({
   postgres: 55432,
   valkey: 56379,
   kafka: 59092,
+  clickhouse: 58123,
   identityHttp: 28080,
   identityGrpc: 25051,
   identityMgmt: 29460,
@@ -53,6 +55,7 @@ const P = Object.freeze({
   opsMgmt: 29468,
   paymentRelayMgmt: 29469,
   coreRelayMgmt: 29473,
+  opsRtMgmt: 29474,
   trustHttp: 28089,
   trustGrpc: 25059,
   trustMgmt: 29470,
@@ -87,6 +90,7 @@ const C = Object.freeze({
   postgres: 'peaket-dev-postgres',
   valkey: 'peaket-dev-valkey',
   kafka: 'peaket-dev-kafka',
+  clickhouse: 'peaket-dev-clickhouse',
 });
 
 const BIN = Object.freeze({
@@ -289,6 +293,33 @@ async function registerLocalPayoutHolder(simulatorKey) {
   }
 }
 
+/**
+ * 흉내 서버에 시드 파트너의 지급대행 등록을 다시 만든다. 우리 DB에는 등록 행이 남는데 흉내 서버는 다시 켜면 잊어,
+ * 이것이 없으면 파트너 콘솔의 [계좌 바꾸기]가 502 payout-agency-update-failed로 끝나고 지급이 멈춘다.
+ * 파트너 ID는 payment-svc와 같은 규칙(peaket-<판매자 ID>)이다. 실패해도 스택은 띄운다(경고만).
+ */
+async function registerLocalPayoutPartner({ simulatorKey, contractId }) {
+  const { demoUuid, readSeed } = await import('./demo-auth.mjs');
+  const promoter = readSeed().promoters[0];
+  try {
+    const res = await fetch(`http://127.0.0.1:${P.pgSim}/platform/partners`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `PortOne ${simulatorKey}` },
+      body: JSON.stringify({
+        id: `peaket-${demoUuid(`promoter:${promoter.key}`)}`,
+        name: promoter.legalName,
+        contact: { name: promoter.representative, email: promoter.email, phoneNumber: promoter.phone },
+        account: { bank: LOCAL_PAYOUT_ACCOUNT.bank, currency: 'KRW', number: LOCAL_PAYOUT_ACCOUNT.accountNumber, holder: promoter.legalName },
+        defaultContractId: contractId,
+        type: { business: { companyName: promoter.legalName, representativeName: promoter.representative, businessRegistrationNumber: promoter.businessRegNo.replace(/\D/g, '') } },
+      }),
+    });
+    if (!res.ok && res.status !== 409) console.warn(`[dev-stack] 로컬 지급대행 파트너 등록 응답 ${res.status}`);
+  } catch (e) {
+    console.warn(`[dev-stack] 로컬 지급대행 파트너 등록 실패: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 // ---------- 스냅샷(kind의 시드 데이터를 한 번만 옮긴다) ----------
 
 function copyPodDir(ns, deploy, podDir, dest) {
@@ -407,6 +438,50 @@ function ensureKafka(topics) {
     if (t === 'control.settings') args.push('--config', 'cleanup.policy=compact', '--config', 'min.compaction.lag.ms=86400000', '--config', 'delete.retention.ms=604800000');
     docker(args);
   }
+}
+
+const CLICKHOUSE_URL = `http://127.0.0.1:${P.clickhouse}`;
+
+/** 실시간 집계 저장소를 띄우고 표·사용자를 넣는다. 문장을 보내는 함수를 돌려준다 */
+async function ensureClickHouse(password) {
+  ensureContainer(C.clickhouse, clickhouseRunArgs({ port: P.clickhouse, password }));
+  const exec = clickhouseClient({ url: CLICKHOUSE_URL, password });
+  await waitHttp(`${CLICKHOUSE_URL}/ping`, 120_000, '로컬 ClickHouse');
+  await migrateClickhouse({ root: ROOT, exec, password });
+  return exec;
+}
+
+/**
+ * 대기열의 실시간 누적을 비운다. up이 Valkey의 대기열 상태를 지우므로 누적만 남으면 아무도 없는데 대기 중인 사람이 있는 것으로 보인다.
+ * 아직 읽지 않은 옛 집계도 다시 실리지 않게 Kafka의 telemetry.queue 레코드를 함께 지운다
+ */
+async function clearQueueTotals(clickhouse) {
+  const offsets = JSON.stringify({ version: 1, partitions: [{ topic: 'telemetry.queue', partition: 0, offset: -1 }] });
+  docker(['exec', C.kafka, 'sh', '-c', `echo '${offsets}' > /tmp/clear-queue.json && /opt/kafka/bin/kafka-delete-records.sh --bootstrap-server 127.0.0.1:9092 --offset-json-file /tmp/clear-queue.json`]);
+  await clickhouse('TRUNCATE TABLE rt.queue_aggregate');
+}
+
+/** 판매 대상 좌석 수와 판매를 DB에서 실시간 표로 옮긴다(까닭은 dev-clickhouse.mjs 머리). 부를 때마다 달라진 것만 싣는다 */
+async function syncRealtimeSales(clickhouse) {
+  const query = (db) => async (sql, params) => (await pgPool(db).query(sql, params)).rows;
+  await syncSeatMapRefs({ exec: clickhouse, queryCore: query('peaket_demo_core') });
+  await syncSales({ exec: clickhouse, queryPurchase: query('peaket_demo_purchase'), queryPayment: query('peaket_demo_payment') });
+}
+
+/** 20초마다 옮긴다. 앞 차례가 끝나야 다음을 잡고(같은 판매를 두 번 싣지 않게), 실패하면 처음 한 번만 알리고 다시 시도한다 */
+function keepSyncingSales(clickhouse) {
+  let failed = false;
+  const next = () => setTimeout(async () => {
+    try {
+      await syncRealtimeSales(clickhouse);
+      failed = false;
+    } catch (e) {
+      if (!failed) console.warn(`[dev-stack] 판매 현황 갱신 실패(다시 시도한다): ${e instanceof Error ? e.message : String(e)}`);
+      failed = true;
+    }
+    next();
+  }, 20_000).unref();
+  next();
 }
 
 // ---------- DB·Valkey 초기화와 스냅샷 복원 ----------
@@ -610,16 +685,18 @@ async function restoreMissingCoreSeedTables() {
 }
 
 /**
- * 좌석맵 템플릿을 다시 넣는다. 마이그레이션도 넣지만(ADR-0611), 새 DB에서는 그 뒤의 스냅샷 복원이 venue를 비워 템플릿이 사라진다.
- * 여러 번 넣어도 결과가 같다. 템플릿이 없으면 [템플릿으로 시작]한 좌석맵 저장이 422다.
+ * 좌석맵 템플릿과 공연장·아티스트 기본 목록을 다시 넣는다. 마이그레이션도 넣지만(ADR-0611), 새 DB에서는 그 뒤의 스냅샷 복원이 그 표들을 비워 사라진다.
+ * 여러 번 넣어도 결과가 같다. 템플릿이 없으면 [템플릿으로 시작]한 좌석맵 저장이 422고, 기본 목록이 없으면 공연 등록의 공연장·아티스트 찾기가 빈다.
  */
-function reseedSeatmapTemplates(url) {
-  execFileSync(process.execPath, ['dist/seed/seatmap-templates.cli.js'], {
-    cwd: join(ROOT, 'services', 'core-svc'),
-    env: { ...process.env, PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_DATABASE_URL: url },
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+function reseedCoreCatalog(url) {
+  for (const cli of ['dist/seed/seatmap-templates.cli.js', 'dist/seed/catalog-directory.cli.js']) {
+    execFileSync(process.execPath, [cli], {
+      cwd: join(ROOT, 'services', 'core-svc'),
+      env: { ...process.env, PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_DATABASE_URL: url },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  }
 }
 
 function restoreValkeySnapshot() {
@@ -760,7 +837,6 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_PURCHASE_HTTP_URL: `http://127.0.0.1:${P.purchaseHttp}`,
       // 홈 배너·테마를 바꾸면 웹의 홈 캐시를 바로 비운다. 웹(web)에 같은 내부 토큰을 준다
       PEAKET_WEB_INTERNAL_URL: `http://localhost:${P.web}`,
-      PEAKET_WEBHOOK_WORKER: 'off',
       // 알림 이메일은 보내지 않고 파일로 남긴다(.cache/peaket-dev/notify-mail)
       PEAKET_NOTIFY_MAIL_PROVIDER: 'file',
       PEAKET_NOTIFY_MAIL_DIR: join(DEV, 'notify-mail'),
@@ -873,6 +949,23 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TENANT_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_KAFKA_AUTH: 'plaintext',
+      // 파트너 판매 현황(판매·대기 누적)과 관제 위젯. 판매 요약과 부정 예매 조치는 야간 집계 표(PEAKET_ANALYTICS_CLICKHOUSE_URL)가 있어야 해 아직 503이다
+      PEAKET_RT_CLICKHOUSE_URL: CLICKHOUSE_URL,
+      PEAKET_RT_CLICKHOUSE_USER: 'an_rt_reader',
+      PEAKET_RT_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
+    };
+    // 주문·대기열 사건을 Kafka에서 읽어 실시간 표에 싣는다. 없으면 대기 인원과 대기열 진입 수가 늘 0이다
+    const opsRt = {
+      ...common,
+      OTEL_SERVICE_NAME: 'ops-rt',
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_TELEMETRY_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
+      PEAKET_RT_CLICKHOUSE_URL: CLICKHOUSE_URL,
+      PEAKET_RT_CLICKHOUSE_USER: 'rt_writer',
+      PEAKET_RT_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
+      PEAKET_RT_CLICKHOUSE_TOPOLOGY: 'single',
+      PEAKET_ADMIN_PORT: String(P.opsRtMgmt),
     };
     const admission = {
       ...common,
@@ -1112,7 +1205,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1326,6 +1419,7 @@ function buildServices(envs) {
     ['payment-svc', 'services/payment-svc', envs.payment, {}],
     ['ticket-svc', 'services/ticket-svc', envs.ticket, {}],
     ['ops-svc', 'services/ops-svc', envs.ops, {}],
+    ['ops-rt', 'services/ops-rt', envs.opsRt, { plain: true }],
     ['realtime-gw', 'services/realtime-gw', envs.realtime, {}],
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
     ['identity-relay', 'services/identity-svc', envs.identityRelay, { entry: 'relay', noWatch: true }],
@@ -1379,11 +1473,12 @@ async function up(argv) {
   ensureSnapshot();
   ensureDirs(secretsMod);
 
-  console.log('Docker 인프라(PostgreSQL·Valkey·Kafka)를 준비한다');
+  console.log('Docker 인프라(PostgreSQL·Valkey·Kafka·ClickHouse)를 준비한다');
   ensurePostgresWithPassword(secretsMod.keys.dbPassword);
   const { demoTopics } = await import('./demo-objects.mjs');
   ensureValkey();
-  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed', 'audit.data-erased']);
+  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed', 'audit.data-erased', 'trade.tickets', 'telemetry.purchase', 'telemetry.trust-verdicts']);
+  const clickhouse = await ensureClickHouse(secretsMod.keys.clickhousePassword);
 
   console.log('로컬 PostgreSQL 초기화·마이그레이션');
   const pw = secretsMod.keys.dbPassword;
@@ -1400,11 +1495,12 @@ async function up(argv) {
   await ensureOpsRoles(pw, secretsMod.demoOpsRolesSql);
   await restoreDumpsIfEmpty();
   await restoreMissingCoreSeedTables();
-  reseedSeatmapTemplates(pgUrl('postgres', 'peaket_demo_core', pw));
+  reseedCoreCatalog(pgUrl('postgres', 'peaket_demo_core', pw));
   restoreValkeySnapshot();
   const redis = await connectValkey();
   const stale = await resetQueueRuntimeState(redis);
   if (stale > 0) console.log(`스냅샷의 옛 대기열 상태 ${stale}개를 지웠다`);
+  await clearQueueTotals(clickhouse);
   const valkey = async (args) => {
     const r = await redis.sendCommand(args.map(String));
     return r === null || r === undefined ? '' : typeof r === 'string' ? r : String(r);
@@ -1412,6 +1508,8 @@ async function up(argv) {
   const { applyDevContent } = await import('./dev-content.mjs');
   const devContent = await applyDevContent({ root: ROOT, dev: DEV, psql, psqlValue, valkey });
   await syncSeatMapTierPrices();
+  await syncRealtimeSales(clickhouse);
+  keepSyncingSales(clickhouse);
   const pgSecrets = loadPgSecrets();
   await syncLocalPaymentPg(tossTestKeysReady(pgSecrets));
 
@@ -1444,8 +1542,9 @@ async function up(argv) {
         throw e;
       }
     }
-    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp]) await waitPort(port, 120_000, `포트 ${port}`);
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.opsRtMgmt, P.trustMgmt, P.trustGrpc, P.realtimeMgmt, P.queueControl, P.admissionControl, P.purchaseControl, P.paymentControl, P.pgSim, P.imageGrpc, P.imageHttp]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
+    await registerLocalPayoutPartner({ simulatorKey: envs.pgSimulator.PG_SIMULATOR_SECRET_KEY, contractId: envs.payment.PEAKET_PAYOUT_PORTONE_CONTRACT_ID });
     // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).
     const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
     for (const o of devContent.saleOpens) {
@@ -1494,19 +1593,19 @@ async function up(argv) {
   });
 }
 
+/** 컨테이너와 자료를 모두 지운다. 이름 붙은 볼륨은 `rm -v`로 지워지지 않아 따로 지운다(남으면 새 DB와 어긋난 옛 판매가 보인다) */
+function removeContainers() {
+  for (const c of Object.values(C)) dockerQuiet(['rm', '-f', '-v', c]);
+  dockerQuiet(['volume', 'rm', '-f', CLICKHOUSE_VOLUME]);
+}
+
 function down(argv) {
   const all = argv.includes('--all');
   const stacks = stopOtherStacks();
   const n = stopTracked();
   rmSync(STACK_FILE, { force: true });
   if (all) {
-    for (const c of Object.values(C)) {
-      try {
-        docker(['rm', '-f', '-v', c], { stdio: ['ignore', 'ignore', 'ignore'] });
-      } catch {
-        // 없다
-      }
-    }
+    removeContainers();
   }
   console.log(`${all ? `프로세스 ${n}개와 컨테이너를 멈췄다` : `프로세스 ${n}개를 멈췄다(컨테이너는 유지)`}${stacks > 0 ? ` (dev-stack ${stacks}개 포함)` : ''}`);
 }
@@ -1515,13 +1614,7 @@ function reset() {
   stopOtherStacks();
   stopTracked();
   rmSync(STACK_FILE, { force: true });
-  for (const c of Object.values(C)) {
-    try {
-      docker(['rm', '-f', '-v', c], { stdio: ['ignore', 'ignore', 'ignore'] });
-    } catch {
-      // 없다
-    }
-  }
+  removeContainers();
   console.log('컨테이너를 지웠다. 다음 up이 스냅샷에서 다시 복원한다');
 }
 

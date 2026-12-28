@@ -1,4 +1,4 @@
-// gold.partner_sales_gold(파트너 판매 요약)와 gold.dim_event.open_at(부정 예매 준비 확인) 읽기 어댑터.
+// gold.partner_sales_gold(파트너 판매 요약) 읽기 어댑터.
 // 정본: data/models/metrics/partner_sales_gold.sql, docs/features/analytics.md §8.4·§11, docs/streaming.md §4.3 '읽기 상한'.
 // - SQL은 고정 문장이고 회차 ID만 매개변수(param_event_id)로 넘긴다. 사용자가 SQL·열 이름을 넘기지 못한다.
 // - 읽기 사용자는 deploy/workloads/ops-svc/values.yaml의 analytics ClickHouse 값을 따른다(기본 an_ops_reader).
@@ -34,13 +34,6 @@ const SQL = {
        recommendations
 FROM gold.partner_sales_gold
 WHERE event_id = {event_id:String}
-LIMIT 1
-FORMAT JSON`,
-  openAt: `SELECT toUnixTimestamp64Milli(open_at) AS open_ms
-FROM gold.dim_event
-WHERE event_id = {event_id:String}
-  AND (event_id, run_id) IN (SELECT event_id, argMax(run_id, switched_at) FROM gold.current_run GROUP BY event_id)
-ORDER BY built_at DESC
 LIMIT 1
 FORMAT JSON`,
 } as const;
@@ -120,14 +113,6 @@ export class ClickHousePartnerGold implements PartnerSalesGoldSource {
     };
   }
 
-  async eventOpenAtMs(eventId: string): Promise<number | null> {
-    const row = (await this.#query(SQL.openAt, eventId))[0];
-    if (!row) return null;
-    const openMs = num(row.open_ms);
-    if (!Number.isFinite(openMs)) throw new PartnerGoldFailure('gold.dim_event.open_at 모양이 다르다');
-    return openMs;
-  }
-
   async #query(sql: string, eventId: string): Promise<Record<string, unknown>[]> {
     try {
       const res = await this.#client.request({
@@ -153,10 +138,6 @@ export class ClickHousePartnerGold implements PartnerSalesGoldSource {
 /** 설정이 없을 때. 읽을 때마다 503 dependency-unavailable로 닫힌다 */
 export class UnavailablePartnerSalesGold implements PartnerSalesGoldSource {
   async salesReport(): Promise<PartnerSalesGoldRow | null> {
-    throw new PartnerGoldFailure('PEAKET_ANALYTICS_CLICKHOUSE_URL이 없다');
-  }
-
-  async eventOpenAtMs(): Promise<number | null> {
     throw new PartnerGoldFailure('PEAKET_ANALYTICS_CLICKHOUSE_URL이 없다');
   }
 }

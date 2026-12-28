@@ -72,5 +72,5 @@ test('dev-stack 스냅샷 ⑥ 좌석맵 템플릿은 스냅샷 복원 뒤에 다
   };
   assert.ok(at("runMigration('core-svc'") < at('await restoreDumpsIfEmpty()'));
   assert.ok(at('await restoreDumpsIfEmpty()') < at('await restoreMissingCoreSeedTables()'));
-  assert.ok(at('await restoreMissingCoreSeedTables()') < at('reseedSeatmapTemplates('));
+  assert.ok(at('await restoreMissingCoreSeedTables()') < at('reseedCoreCatalog('));
 });

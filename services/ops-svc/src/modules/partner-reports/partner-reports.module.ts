@@ -1,6 +1,6 @@
 // 파트너 리포트 모듈 조립(SCR-027 판매 요약·부정 예매 조치, FR-068·FR-074).
 // gold 원천은 앱 시작 조립이 고르고, 소속 확인은 회차 취소와 같은 core 판매 설정 클라이언트를 넘겨받는다.
-// 사건 저장소가 없거나 gold 주소가 없어도 경로는 열어 두고 그때만 503 dependency-unavailable로 닫는다.
+// 사건 저장소가 없으면 부정 예매 경로만, gold 주소가 없으면 판매 요약 경로만 503 dependency-unavailable로 닫는다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { InvestigationStore } from '../investigations/index.js';
 import { GetPartnerFraudReport } from './application/get-partner-fraud-report.js';
@@ -33,7 +33,7 @@ export class PartnerReportsModule {
       controllers: [PartnerSalesReportController, PartnerFraudReportController],
       providers: [
         { provide: GetPartnerSalesReport, useFactory: () => new GetPartnerSalesReport(deps.source, deps.owners) },
-        { provide: GetPartnerFraudReport, useFactory: () => new GetPartnerFraudReport(deps.source, deps.owners, deps.cases, deps.now ?? (() => Date.now())) },
+        { provide: GetPartnerFraudReport, useFactory: () => new GetPartnerFraudReport(deps.owners, deps.cases, deps.now ?? (() => Date.now())) },
       ],
     };
   }

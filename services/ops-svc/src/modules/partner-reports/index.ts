@@ -27,6 +27,7 @@ export {
   PartnerGoldFailure,
   PartnerReportProblem,
   type ClosedFraudCases,
+  type PartnerEventOwner,
   type PartnerEventOwners,
   type PartnerSalesGoldSource,
 } from './domain/ports.js';

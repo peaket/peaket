@@ -23,15 +23,15 @@ const resolved = (s: Sent) => s.path.replace('{eventId}', String(s.params?.event
 const jsonResponse = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('core 판매 설정 소속 조회 [BAT-420 GAT-110 P]', () => {
-  test('R-T36 ③ 소속 조회는 내부 판매 설정을 내부 토큰·5,000ms 한도로 읽고 소속·시작·끝 시각만 돌려준다', async () => {
+  test('R-T36 ③ 소속 조회는 내부 판매 설정을 내부 토큰·5,000ms 한도로 읽고 소속과 판매 시작·공연 시작·끝 시각만 돌려준다', async () => {
     const sent: Sent[] = [];
     const eventId = randomUUID();
     const promoterId = randomUUID();
     const owners = new HttpCoreEventOwners(
-      core(() => jsonResponse(200, { eventId, promoterId, productionId: randomUUID(), startsAtMs: 1_800_000_000_123, endsAtMs: 1_800_010_800_456, entryClosedAtMs: null, pg: 'TOSS' }), sent),
+      core(() => jsonResponse(200, { eventId, promoterId, productionId: randomUUID(), opensAtMs: 1_799_000_000_000, startsAtMs: 1_800_000_000_123, endsAtMs: 1_800_010_800_456, entryClosedAtMs: null, pg: 'TOSS' }), sent),
       'it-token',
     );
-    expect(await owners.find(eventId)).toEqual({ promoterId, startsAtMs: 1_800_000_000_123, endsAtMs: 1_800_010_800_456 });
+    expect(await owners.find(eventId)).toEqual({ promoterId, opensAtMs: 1_799_000_000_000, startsAtMs: 1_800_000_000_123, endsAtMs: 1_800_010_800_456 });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.method).toBe('GET');
     expect(resolved(sent[0]!)).toBe(`/internal/v1/events/${eventId}/sale-config`);

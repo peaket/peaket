@@ -120,6 +120,7 @@ node --test "tools/local/*.test.mjs"
 | `telemetry-objects.mjs` | `telemetry-ingest`의 덧씌우기(라우트 백엔드를 실제 수집기 `observability/telemetry-ingest:8080`으로, observability ReferenceGrant 함께)·대역 라우트·helm·docker 인자(F-01-12, ADR-0439) |
 | `chart.test.mjs` | 공용 차트(`deploy/charts/peaket-service`) 렌더 시험 |
 | `dashboards.mjs` | 서비스마다 템플릿 대시보드 JSON을 만든다(첫 행 네 신호). `--check`는 커밋된 파일과 견준다 |
+| `dev-clickhouse.mjs` | 호스트 개발 스택의 ClickHouse. 컨테이너 인자, 표·사용자 넣기, DB의 판매·좌석 수를 실시간 표로 옮기기. `dev-stack.mjs`가 부른다 |
 | `access-log-jobs.mjs` | 법정 접속기록 5분 대조·일 해시 앵커·하루 사본 내보내기/복원(기능 F-01-8, V-T21~V-T23). `--reconcile`은 인자 대신 `--clickhouse`·`--envoy`로 실제 행 수와 원천 요청 수를 읽고, 원천 0은 종료 1, 빈 `seq`만 경보로 세며 중복은 세지 않는다. `--anchor`는 ClickHouse·앵커 파일을 읽어 원천·적재·파일 행 수·SHA-256을 견주고, `--copy`/`--restore`는 ClickHouse HTTP의 Parquet 결과를 S3 호환 서버(Object Lock)에 올리고 다시 넣는다. `--purge`는 3개월이 지난 하루 파티션을 `DROP PARTITION`으로 지우고 `ACCESS_LOG_PARTITION_PURGE`(PLANNED·DROPPED·FAILED)를, `--admin-copy`는 관리 계정 줄만 `ADMIN_ACCESS_LOG`로, `--reapply`는 스냅샷 뒤 파기 기록의 날짜를 다시 지운다(기능 F-02-4, OPS-330). T3(2026-12-02)부터 `--reconcile`·`--anchor`·`--copy`·`--restore`도 `--metrics <파일>`로 Pushgateway에 밀 지표를 쓰고, Object Lock PUT에는 `Content-MD5`를 붙인다 |
 | `observability.test.mjs` | 대시보드 생성기, Prometheus·Grafana 매니페스트(다이제스트·권한·익명 보기·클러스터 안 주소), 차트의 수집 주석 시험 |
 | `e2e/observability.e2e.mjs` | 실제 kind에서 수집·대시보드 조회 식·Grafana 익명 보기를 봅니다 |
@@ -147,16 +148,16 @@ node --test "tools/local/*.test.mjs"
 
 ## 호스트 개발 스택(서비스 코드 자동 반영)
 
-Docker는 PostgreSQL·Valkey·Kafka만 띄우고, 백엔드 서비스는 호스트 Node로 실행한다. 서비스 `src/`를 고치면 그 서비스만 `tsc`로 다시 굽고 재시작하므로 kind 이미지 재빌드 없이 서버 코드를 볼 수 있다. 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드를 쓰며, 없으면 kind 데모 무대가 떠 있을 때 `snapshot`으로 만든다.
+Docker는 PostgreSQL·Valkey·Kafka·ClickHouse만 띄우고, 백엔드 서비스는 호스트 Node로 실행한다. 서비스 `src/`를 고치면 그 서비스만 `tsc`로 다시 굽고 재시작하므로 kind 이미지 재빌드 없이 서버 코드를 볼 수 있다. 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드를 쓰며, 없으면 kind 데모 무대가 떠 있을 때 `snapshot`으로 만든다.
 
 ```bash
 node tools/local/dev-stack.mjs up [--no-frontends]   # 인프라 + 서비스 + 웹·파트너·관제·스캐너·대기실 dev 서버
-node tools/local/dev-stack.mjs down [--all]          # 호스트 프로세스만 중지(--all이면 컨테이너까지)
+node tools/local/dev-stack.mjs down [--all]          # 호스트 프로세스만 중지(--all이면 컨테이너와 자료까지)
 node tools/local/dev-stack.mjs snapshot              # kind의 시드 DB·Valkey·좌석맵을 스냅샷으로
 node tools/local/dev-stack.mjs status
 ```
 
-- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, trust 28089/25059, realtime-gw 28090, 관제 제어 gRPC(queue 25061·admission 25062·purchase 25063·payment 25064), 이미지 처리 대역 25056·그림 주소 28922, 사람 확인 흉내 검증 28921, PostgreSQL 55432, Valkey 56379, Kafka 59092.
+- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, trust 28089/25059, realtime-gw 28090, 관제 제어 gRPC(queue 25061·admission 25062·purchase 25063·payment 25064), 이미지 처리 대역 25056·그림 주소 28922, 사람 확인 흉내 검증 28921, ops-rt 29474(상태 확인), PostgreSQL 55432, Valkey 56379, Kafka 59092, ClickHouse 58123.
 - `services/*/src` 변경은 자동 반영된다. `packages/platform` 같은 공용 패키지는 `pnpm --filter @peaket/platform build` 뒤 서비스를 다시 띄운다.
 - 로컬 결제는 저장소 뿌리의 `pg-secrets..env`(또는 환경 값 `PEAKET_PG_TOSS_SECRET_KEY`·`PEAKET_PG_TOSS_CLIENT_KEY`)가 있으면 토스페이먼츠 테스트 API(결제창·승인)로 돈다. `dev-stack`은 payment-svc에 그 시험 키를 넘기고 `PEAKET_PG_DEFAULT=TOSS`·`PEAKET_PG_FALLBACK=none`으로 띄우며, 스냅샷에 남은 회차 결제사 지정(`PORTONE`)·전환·정지 행을 `TOSS`로 맞추고 웹에서 `NEXT_PUBLIC_PEAKET_PG_SIMULATOR` 빌드 값을 끈다. 키가 없으면 예전처럼 pg-simulator(`SIMULATOR`)로 돈다. 키 파일은 커밋하지 않는다.
 - 그림 주소는 이미지 처리 대역의 HTTP 포트 `http://127.0.0.1:28922`다. 파트너 화면에서 올려 게시된 그림(`.cache/peaket-dev/core-images/public/`)을 먼저, 없으면 시드 그림(`apps/web/public`)을 내준다. 원본(`quarantine/`)과 준비 위치(`staging/`)는 내주지 않는다. 굿즈 그림은 전처럼 웹 dev 서버(`http://localhost:3000/demo/goods/…`)가 내준다. 파트너 dev 서버의 CSP는 보고 모드라 그림은 보이고 콘솔에 위반만 남는다.
@@ -165,7 +166,11 @@ node tools/local/dev-stack.mjs status
 - ticket-svc·ops-svc까지 호스트에서 돈다. 파트너·관제·스캐너는 각각 로컬 게이트웨이 대역(`tools/local/partner-gateway.mjs`, `apps/console-host/scripts/ops-proxy.mjs`, `tools/local/scanner-gateway.mjs`)을 거쳐 실제 서비스에 붙는다.
 - trust-svc(봇 위험 판정)는 kind 데모와 같은 합성 규칙으로 돈다. 사람 확인 비밀을 두지 않아 그 점수만 검증 보류다. 판정 기록은 Kafka로 보내지 않는다.
 - realtime-gw(좌석 실시간)는 팬 게이트웨이 대역(4010)이 `/v1/events/{eventId}/seats/stream`을 넘겨 붙는다. 좌석 화면은 전체 보기에서는 구독하지 않고, 확대해 구역이 크게 보일 때만 변경을 받는다.
-- 아직 붙지 않은 것: ClickHouse·Prometheus가 드는 값(파트너 실시간 판매 현황, 관제 위젯, 자동 입장 조절), 팬 메일·문자 발송, core·identity·ticket·ops의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다).
+- 파트너 판매 현황은 실시간 집계 저장소(ClickHouse, 컨테이너 `peaket-dev-clickhouse`, 메모리 1.5GB까지)에서 읽는다. 표와 사용자는 운영과 같은 SQL(`data/clickhouse/`)로 `up`마다 맞추고, 자료는 볼륨 `peaket-dev-clickhouse-data`에 남는다. 비밀번호는 다른 로컬 비밀과 같은 `secrets.json`의 `clickhousePassword`다.
+  - 대기 인원과 대기열 진입 수는 ops-rt가 Kafka에서 읽어 싣는다. `up`이 대기열 상태를 지울 때 이 누적도 함께 0으로 돌린다.
+  - 판매 좌석·결제 금액·판매 대상 좌석 수는 `dev-stack.mjs`가 20초마다 purchase·payment·core DB에서 읽어 싣는다(`dev-clickhouse.mjs`). 로컬에만 있는 길이다. purchase-svc가 좌석 판매 사건을 아직 내지 않고, `trade.payments`는 JSON이라 ops-rt가 읽지 못하며(ADR-0357 결정 9), 좌석 수 파일을 쓰는 코드도 없다. 서비스가 그 사건을 내면 이 길을 지운다.
+  - `trade.seats`의 회차 판매 상태 사건도 JSON이라 ops-rt 로그에 `stream-rejected` 경고가 계속 남는다. 판매 현황에는 영향이 없다.
+- 아직 붙지 않은 것: 파트너 판매 요약(야간 집계 `close-runner`와 dbt가 만드는 표가 있어야 해 503이다), Prometheus가 드는 값(나머지 관제 위젯, 자동 입장 조절), 실시간 표의 신선도(심장 박동 `rt-pulse`를 띄우지 않아 관제 위젯이 '3,600초 전'과 저하 상태로 보인다), 팬 메일·문자 발송, core·identity·ticket·ops의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다).
 - 로컬 계정은 시드 스냅샷과 같은 `.cache/peaket-tools/demo-secrets/secrets.json`의 `accounts` 값을 쓴다(비밀번호·TOTP 시드). 파트너 `stella-admin@peaket.test`·`stella-member@peaket.test`, 관제 `sujin@peaket.test`(commander)·`minho@peaket.test`(operator)·`seoyeon@peaket.test`(viewer)·`daeun@peaket.test`(cs_agent)·`jun@peaket.test`(cs_lead)·`second@peaket.test`(commander). 웹 모의 OIDC는 카카오 `jimin`, 구글 `haneul`로 로그인된다. `staff.localhost:3000`에서 같은 구글 계정으로 로그인하면 팬과 분리된 스태프 계정(LUMEN 회차 gate_lead 배정)이다.
 - 스캐너 시험: `up`이 티켓 DB에 기기 `동문-01`과 LUMEN 회차 배치를 넣는다. 관제 `/scanner-devices`에서 `동문-01`의 새 등록 코드를 받아 스캐너 `/enroll?live=1`에 넣고, 스캐너 `/login?live=1`에 뜬 승인 주소(`staff.localhost:3000`)를 열어 `haneul`(Google)로 로그인하고 승인하면 근무 준비·스캔 화면까지 이어진다.
 - 파트너·관제·스캐너는 비로그인 상태로 보호 화면 주소를 열면 화면을 그리기 전에 서버(파트너는 Next proxy, 관제는 dev/preview 서버, 스캐너는 Vite 미들웨어)가 `/login`으로 보낸다. 스캐너는 IndexedDB의 토큰 대신 로그인 때 심는 표시 쿠키(`peaket_scanner_session`)로 먼저 가른다.

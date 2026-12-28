@@ -4,9 +4,10 @@ import { Registry } from '@prometheus-io/client';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
 import { createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
+import { readSchemaIdsFile, type SchemaSource } from '@peaket/platform/avro';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
 import { migrateRt, type Topology } from './migrate.js';
-import { loadReaderSchemas } from './schemas.js';
+import { loadReaderSchemas, localSchemaSource } from './schemas.js';
 import { OPS_RT_WORKER, schemaRegistrySource, startOpsRt } from './worker.js';
 
 type Env = Record<string, string | undefined>;
@@ -19,7 +20,8 @@ export interface OpsRtConfig {
   pod: string;
   tradeBrokers: string[];
   telemetryBrokers: string[];
-  registryUrl: string;
+  /** 없으면 고정 스키마 ID 파일(PEAKET_SCHEMA_IDS_FILE)로 읽는다(local·ci만) */
+  registryUrl?: string;
   registryAuth?: { user: string; password: string };
   clickhouseUrl: string;
   clickhouseUser: string;
@@ -33,7 +35,9 @@ export interface OpsRtConfig {
 
 /** 빠진 값은 이름을 모두 적어 한 번에 던진다(시작하지 않는다) */
 export function loadOpsRtConfig(env: Env): OpsRtConfig {
-  const need = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_TELEMETRY_KAFKA_BROKERS', 'PEAKET_SCHEMA_REGISTRY_URL', 'PEAKET_RT_CLICKHOUSE_URL'];
+  const need = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_TELEMETRY_KAFKA_BROKERS', 'PEAKET_RT_CLICKHOUSE_URL'];
+  const fixedSchemaIds = (env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci') && Boolean(env.PEAKET_SCHEMA_IDS_FILE);
+  if (!fixedSchemaIds) need.push('PEAKET_SCHEMA_REGISTRY_URL');
   const missing = need.filter((k) => !env[k]);
   if (missing.length) throw new Error(`ops-rt 설정이 비었다: ${missing.join(', ')}`);
   const topology = (env.PEAKET_RT_CLICKHOUSE_TOPOLOGY ?? 'cluster') as Topology;
@@ -43,7 +47,7 @@ export function loadOpsRtConfig(env: Env): OpsRtConfig {
     pod: env.PEAKET_POD || 'ops-rt-0',
     tradeBrokers: list(env.PEAKET_KAFKA_BROKERS),
     telemetryBrokers: list(env.PEAKET_TELEMETRY_KAFKA_BROKERS),
-    registryUrl: env.PEAKET_SCHEMA_REGISTRY_URL!,
+    ...(env.PEAKET_SCHEMA_REGISTRY_URL ? { registryUrl: env.PEAKET_SCHEMA_REGISTRY_URL } : {}),
     ...(env.PEAKET_SCHEMA_REGISTRY_USER ? { registryAuth: { user: env.PEAKET_SCHEMA_REGISTRY_USER, password: env.PEAKET_SCHEMA_REGISTRY_PASSWORD ?? '' } } : {}),
     clickhouseUrl: env.PEAKET_RT_CLICKHOUSE_URL!,
     clickhouseUser: env.PEAKET_RT_CLICKHOUSE_USER || CLICKHOUSE_WRITER,
@@ -54,6 +58,12 @@ export function loadOpsRtConfig(env: Env): OpsRtConfig {
     migrationsDir: env.PEAKET_RT_MIGRATIONS_DIR || here('../../../data/clickhouse/rt'),
     port: Number(env.PEAKET_ADMIN_PORT || 9464),
   };
+}
+
+/** 쓴 쪽 스키마를 찾는 곳. 레지스트리 주소가 없으면 고정 스키마 ID 파일이다(loadOpsRtConfig가 local·ci인지 이미 봤다) */
+function schemaSourceOf(c: OpsRtConfig, env: Env, readerSchemas: readonly unknown[]): SchemaSource {
+  if (!c.registryUrl) return localSchemaSource(readSchemaIdsFile(env), readerSchemas);
+  return schemaRegistrySource({ url: c.registryUrl, env: c.env, ...(c.registryAuth ? { auth: c.registryAuth } : {}) });
 }
 
 /** 관리 HTTP. 상태 확인 둘(/ready·/livez)과 지표 하나뿐이다(작업자에는 관리 API가 없다, docs/streaming.md §2.3) */
@@ -79,6 +89,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     return;
   }
   const registry = new Registry();
+  const readerSchemas = loadReaderSchemas(c.avroDir);
   const run = startOpsRt({
     env: c.env,
     pod: c.pod,
@@ -88,8 +99,8 @@ async function main(argv: string[], env: Env): Promise<void> {
       const auth = kafkaAuthFromEnv(OPS_RT_WORKER, env);
       return auth ? { auth } : {};
     })(),
-    schemas: schemaRegistrySource({ url: c.registryUrl, env: c.env, ...(c.registryAuth ? { auth: c.registryAuth } : {}) }),
-    readerSchemas: loadReaderSchemas(c.avroDir),
+    schemas: schemaSourceOf(c, env, readerSchemas),
+    readerSchemas,
     clickhouse: ch,
     probeEvents: c.probeEvents,
     registry,

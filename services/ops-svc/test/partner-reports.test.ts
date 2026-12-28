@@ -15,6 +15,7 @@ import {
   promoterFraudReportOf,
   salesReportOf,
   type ClosedFraudCases,
+  type PartnerEventOwner,
   type PartnerEventOwners,
   type PartnerSalesGoldRow,
   type PartnerSalesGoldSource,
@@ -34,27 +35,23 @@ class FakeOwners implements PartnerEventOwners {
     [E, TENANT],
     [OTHER_E, OTHER_TENANT],
   ]);
-  async find(eventId: string): Promise<{ promoterId: string } | undefined> {
+  readonly opens = new Map<string, number>();
+  async find(eventId: string): Promise<PartnerEventOwner | undefined> {
     if (eventId === BROKEN_E) throw new Error('core-svc sale config 503');
     const promoterId = this.owners.get(eventId);
-    return promoterId ? { promoterId } : undefined;
+    const opensAtMs = this.opens.get(eventId);
+    return promoterId ? { promoterId, ...(opensAtMs !== undefined ? { opensAtMs } : {}) } : undefined;
   }
 }
 
 class FakeGold implements PartnerSalesGoldSource {
   readonly reports = new Map<string, PartnerSalesGoldRow>();
-  readonly opens = new Map<string, number>();
   reads = 0;
   failing = false;
   async salesReport(eventId: string): Promise<PartnerSalesGoldRow | null> {
     this.reads += 1;
     if (this.failing) throw new PartnerGoldFailure();
     return this.reports.get(eventId) ?? null;
-  }
-  async eventOpenAtMs(eventId: string): Promise<number | null> {
-    this.reads += 1;
-    if (this.failing) throw new PartnerGoldFailure();
-    return this.opens.get(eventId) ?? null;
   }
 }
 
@@ -139,6 +136,7 @@ function closedCases(): FraudCaseRecord[] {
 const identity = new FakeIdentity();
 const gold = new FakeGold();
 const cases = new FakeClosedCases();
+const owners = new FakeOwners();
 let svc: Awaited<ReturnType<typeof createService>>;
 let noCases: Awaited<ReturnType<typeof createService>>;
 let noOwners: Awaited<ReturnType<typeof createService>>;
@@ -146,7 +144,7 @@ let noOwners: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   svc = await createService({
     name: 'ops-svc-partner-reports',
-    module: AppModule.register({ memory: true, partnerReports: { source: gold, owners: new FakeOwners(), cases, now: () => NOW } }),
+    module: AppModule.register({ memory: true, partnerReports: { source: gold, owners, cases, now: () => NOW } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
     logDestination: quiet(),
@@ -154,7 +152,7 @@ beforeAll(async () => {
   });
   noCases = await createService({
     name: 'ops-svc-partner-reports-no-cases',
-    module: AppModule.register({ memory: true, partnerReports: { source: gold, owners: new FakeOwners(), now: () => NOW } }),
+    module: AppModule.register({ memory: true, partnerReports: { source: gold, owners, now: () => NOW } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
     logDestination: quiet(),
@@ -176,14 +174,13 @@ afterAll(async () => {
 });
 beforeEach(() => {
   gold.reports.clear();
-  gold.opens.clear();
   gold.reads = 0;
   gold.failing = false;
   cases.cases = closedCases();
   cases.calls = 0;
   gold.reports.set(E, REPORT);
-  gold.opens.set(E, NOW - 2 * 3_600_000);
-  gold.opens.set(OTHER_E, NOW - 2 * 3_600_000);
+  owners.opens.set(E, NOW - 2 * 3_600_000);
+  owners.opens.set(OTHER_E, NOW - 2 * 3_600_000);
 });
 
 const get = (path: string, who: Record<string, string>, on = svc) => on.http.inject({ method: 'GET', url: `/v1/partner/events/${path}`, headers: who });
@@ -280,20 +277,20 @@ describe('SCR-027 부정 예매 조치 집계(GET /v1/partner/events/{eventId}/f
     expect(cases.calls).toBe(2);
   });
 
-  test('FR-074 온세일 윈도우 전(판매 시작 + 1시간 전)과 기록이 없는 회차는 404 fraud-report-not-ready다', async () => {
-    gold.opens.set(E, NOW - 30 * 60_000);
+  test('FR-074 온세일 윈도우 전(판매 시작 + 1시간 전)은 404 fraud-report-not-ready고, 딱 1시간이 되면 집계를 준다', async () => {
+    owners.opens.set(E, NOW - 3_600_000 + 1);
     const early = await get(`${E}/fraud-report`, identity.partner(TENANT));
     expect(early.statusCode).toBe(404);
     expect(json(early)).toMatchObject({ type: 'https://peaket.example/problems/fraud-report-not-ready', title: '부정 예매 리포트가 아직 없습니다' });
     expect(cases.calls).toBe(0);
 
-    gold.opens.delete(E);
-    const noRecord = await get(`${E}/fraud-report`, identity.partner(TENANT));
-    expect(noRecord.statusCode).toBe(404);
-    expect(json(noRecord).type).toMatch(/\/fraud-report-not-ready$/);
+    owners.opens.set(E, NOW - 3_600_000);
+    const ready = await get(`${E}/fraud-report`, identity.partner(TENANT));
+    expect(ready.statusCode).toBe(200);
+    expect(json(ready).closedCaseCount).toEqual({ value: 14, suppressed: false });
   });
 
-  test('FR-074 다른 파트너 회차는 403이고 사건을 읽지 않으며, 사건 저장소·gold가 없으면 503이다 [ASVS v5.0.0-8.4.1]', async () => {
+  test('FR-074 다른 파트너 회차는 403이고 사건을 읽지 않으며, 사건 저장소나 판매 시작 시각이 없으면 503이다 [ASVS v5.0.0-8.4.1]', async () => {
     const forbidden = await get(`${OTHER_E}/fraud-report`, identity.partner(TENANT));
     expect(forbidden.statusCode).toBe(403);
     expect(json(forbidden).type).toBe('about:blank');
@@ -303,10 +300,18 @@ describe('SCR-027 부정 예매 조치 집계(GET /v1/partner/events/{eventId}/f
     expect(unwired.statusCode).toBe(503);
     expect(json(unwired).type).toMatch(/\/dependency-unavailable$/);
 
+    owners.opens.delete(E);
+    const unknownOpen = await get(`${E}/fraud-report`, identity.partner(TENANT));
+    expect(unknownOpen.statusCode).toBe(503);
+    expect(unknownOpen.headers['retry-after']).toBe('60');
+  });
+
+  test('FR-074 야간 집계(gold)를 읽지 못해도 부정 예매 조치는 200이다(판매 요약과 원천이 다르다)', async () => {
     gold.failing = true;
-    const down = await get(`${E}/fraud-report`, identity.partner(TENANT));
-    expect(down.statusCode).toBe(503);
-    expect(down.headers['retry-after']).toBe('60');
+    const r = await get(`${E}/fraud-report`, identity.partner(TENANT));
+    expect(r.statusCode).toBe(200);
+    expect(json(r).closedCaseCount).toEqual({ value: 14, suppressed: false });
+    expect(gold.reads).toBe(0);
   });
 });
 
@@ -334,21 +339,18 @@ describe('SCR-027 계산·원천 단위', () => {
     const seen: { url: string; init?: RequestInit }[] = [];
     const fakeFetch: typeof fetch = async (input, init) => {
       seen.push({ url: String(input), ...(init ? { init } : {}) });
-      const body = String(init?.body ?? '');
-      const data = body.includes('gold.dim_event')
-        ? [{ open_ms: '1793002800000' }]
-        : [
-            {
-              event_id: E,
-              sold_seats: '2400',
-              sold_out_ms: '1793002140000',
-              by_tier: [['R', '600', '24', '66000000', null]],
-              sales_curve: [['R1', '0', '9', '35', '0']],
-              refund_count: '112',
-              refund_amount: '2684000',
-              recommendations: ['권고'],
-            },
-          ];
+      const data = [
+        {
+          event_id: E,
+          sold_seats: '2400',
+          sold_out_ms: '1793002140000',
+          by_tier: [['R', '600', '24', '66000000', null]],
+          sales_curve: [['R1', '0', '9', '35', '0']],
+          refund_count: '112',
+          refund_amount: '2684000',
+          recommendations: ['권고'],
+        },
+      ];
       return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
     };
     const ch = new ClickHousePartnerGold({ baseUrl: 'http://clickhouse.test:8123', user: 'an_partner_reader', fetch: fakeFetch });
@@ -362,7 +364,7 @@ describe('SCR-027 계산·원천 단위', () => {
       refunds: { count: 112, amount: 2_684_000 },
       recommendations: ['권고'],
     });
-    expect(await ch.eventOpenAtMs(E)).toBe(1_793_002_800_000);
+    expect(seen).toHaveLength(1);
     for (const call of seen) {
       const u = new URL(call.url);
       expect(u.searchParams.get('param_event_id')).toBe(E);
@@ -373,7 +375,6 @@ describe('SCR-027 계산·원천 단위', () => {
     const noRows: typeof fetch = async () => new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
     const empty = new ClickHousePartnerGold({ baseUrl: 'http://clickhouse.test:8123', fetch: noRows });
     expect(await empty.salesReport(E)).toBeNull();
-    expect(await empty.eventOpenAtMs(E)).toBeNull();
 
     const failing: typeof fetch = async () => new Response('nope', { status: 500 });
     const bad = new ClickHousePartnerGold({ baseUrl: 'http://clickhouse.test:8123', fetch: failing });

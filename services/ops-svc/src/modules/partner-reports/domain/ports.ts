@@ -2,17 +2,21 @@
 import type { FraudCaseRecord } from '../../investigations/index.js';
 import type { PartnerSalesGoldRow } from './partner-reports.js';
 
-/** gold.partner_sales_gold 읽기(파트너 판매 요약)와 gold.dim_event.open_at 읽기(부정 예매 준비 확인) */
+/** gold.partner_sales_gold 읽기(파트너 판매 요약) */
 export interface PartnerSalesGoldSource {
   /** R3 현재 판의 회차 한 줄. 없으면 null(R3 전·모르는 회차) */
   salesReport(eventId: string): Promise<PartnerSalesGoldRow | null>;
-  /** 현재 판 dim_event.open_at. 없으면 null(기록이 아직 없다) */
-  eventOpenAtMs(eventId: string): Promise<number | null>;
 }
 
-/** 회차 판매자(core 판매 설정의 promoterId). 없는 회차는 undefined, 확인 실패는 던진다 */
+/** core 판매 설정에서 읽는 회차 판매자와 판매 시작 시각 */
+export interface PartnerEventOwner {
+  readonly promoterId: string;
+  readonly opensAtMs?: number;
+}
+
+/** 없는 회차는 undefined, 확인 실패는 던진다 */
 export interface PartnerEventOwners {
-  find(eventId: string): Promise<{ readonly promoterId: string } | undefined>;
+  find(eventId: string): Promise<PartnerEventOwner | undefined>;
 }
 
 /** 끝난 부정 예매 사건(ACTIONED·CLEARED·REVERSED) 전체. 사건 저장소의 공개 포트만 쓴다 */
