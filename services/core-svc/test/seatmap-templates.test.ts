@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { StaticTemplateCatalog } from '../src/modules/catalog/adapters/static-template-catalog.js';
+import { SeatMapLayoutInput } from '@peaket/contracts/openapi/model';
 import { splitCapacity } from '@peaket/validation/seatmap-checks';
 import { summaryOf, templateLayout, variantProblem } from '../src/modules/catalog/domain/seatmap-templates.js';
 
@@ -49,6 +50,15 @@ describe('ADR-0609 실제 공연장 템플릿', () => {
         expect(s.shape.points.every(([x, y]) => x >= 0 && y >= 0 && x <= t.canvas.width && y <= t.canvas.height), `${t.code} ${s.name}`).toBe(true);
         expect(s.fillRule.facingDeg, `${t.code} ${s.name}`).toEqual(expect.any(Number));
       }
+  });
+});
+
+describe('S-T40 ⑥ 템플릿과 저장 계약', () => {
+  test('모든 템플릿의 도형을 고치지 않고 저장 본문으로 보낼 수 있다', () => {
+    for (const t of catalog.definitions()) {
+      const sent = SeatMapLayoutInput.safeParse(templateLayout(t, t.defaultCapacity));
+      expect(sent.error?.issues.slice(0, 3), t.code).toBeUndefined();
+    }
   });
 });
 

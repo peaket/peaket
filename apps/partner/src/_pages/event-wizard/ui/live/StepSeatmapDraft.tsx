@@ -9,7 +9,7 @@ export function StepSeatmapDraft({ session, error }: { session: DraftSession; er
     <section className="col" style={{ gap: 12 }} aria-labelledby="h-seat">
       <div className="card pad col" style={{ gap: 6 }}>
         <h2 id="h-seat">좌석맵과 가격 등급</h2>
-        <p className="t-sm muted">여기서 만든 좌석맵은 [공연 등록]을 누를 때 함께 저장됩니다. 지금 만들지 않고 등록한 뒤에 만들어도 됩니다.</p>
+        <p className="t-sm muted">여기서 만든 좌석맵은 [공연 등록]을 누를 때 공연과 함께 저장됩니다. 좌석맵을 저장할 수 없으면 공연도 등록하지 않습니다. 지금 만들지 않고 등록한 뒤에 만들어도 됩니다.</p>
         <FieldMessage id="h-seat" error={error} />
       </div>
       <DraftSeatmapEditor session={session} />

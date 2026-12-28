@@ -4,7 +4,7 @@ import { SeatMapLayout } from '@peaket/contracts/openapi/model/seatMapLayout.zod
 import { checkSeatmap } from '@peaket/validation/seatmap-checks';
 import type { LayoutReview } from '../domain/cpu-tasks.js';
 import { type MemberLines, readMemberLines, type UploadRejection } from '../domain/sale-eligibility.js';
-import { type CheckedLayout, countRaw, fillSeatIds, layoutCounts, parseLayoutJson, recheckLayout } from '../domain/seatmap-import.js';
+import { type CheckedLayout, countRaw, fillSeatIds, layoutCounts, parseLayoutJson, recheckLayout, unusableAsMap } from '../domain/seatmap-import.js';
 
 export type CpuTask = { name: 'member-lines' | 'review-layout'; bytes: Uint8Array };
 
@@ -40,7 +40,8 @@ function reviewLayout(bytes: Uint8Array): LayoutReview {
   const r = SeatMapLayout.safeParse(fillSeatIds(doc));
   if (!r.success) return { kind: 'invalid' };
   const layout = r.data as CheckedLayout;
-  return { kind: 'reviewed', layoutJson: new TextEncoder().encode(JSON.stringify(layout)), errors: recheckLayout(layout), warnings: checkSeatmap(layout), ...layoutCounts(layout) };
+  const warnings = checkSeatmap(layout);
+  return { kind: 'reviewed', layoutJson: new TextEncoder().encode(JSON.stringify(layout)), errors: [...recheckLayout(layout), ...unusableAsMap(layout, warnings)], warnings, ...layoutCounts(layout) };
 }
 
 /** 답에 든 바이트의 버퍼들. 스레드가 복사하지 않고 넘긴다 */

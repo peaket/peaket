@@ -270,30 +270,33 @@ async function submit(s) {
 }
 const emptied = async () => (await draftDb.list(ACCOUNT_KEY)).length === 0;
 
-test('ADR-0607 PD-14 등록하면 공연을 만든 뒤 좌석맵을 첫 배치본으로 저장하고, 모두 끝나면 초안을 지운다', async (t) => {
-  const s = await openRegistered(t, { routes: { [SEATMAP]: ok({ layoutVersion: 1 }) } });
+test('ADR-0637 PD-14 공연과 좌석맵을 한 요청으로 등록하고, 모두 끝나면 초안을 지운다', async (t) => {
+  const s = await openRegistered(t);
   await submit(s);
-  await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '좌석맵 저장');
-  assert.deepEqual(s.server.calls.filter((c) => /productions/.test(c.path) && c.method !== 'GET').map((c) => c.method), ['POST', 'PUT']);
-  const [call] = s.server.calls.filter((c) => c.method === 'PUT');
-  assert.equal(call.headers['if-match'], '"0"');
-  assert.equal(JSON.parse(call.body).sections[0].seats.length, 1);
+  await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '등록');
+  const writes = s.server.calls.filter((c) => /productions/.test(c.path) && c.method !== 'GET');
+  assert.deepEqual(writes.map((c) => c.method), ['POST']);
+  const { seatmap } = JSON.parse(writes[0].body);
+  assert.deepEqual([seatmap.layoutVersion, seatmap.sections[0].seats.length], [0, 1]);
   await s.settle();
   assert.ok(await emptied());
 });
 
-test('ADR-0607 PD-15 좌석맵 저장이 실패하면 공연은 등록됐다고 말하고 초안을 남기며, 다시 저장은 공연을 또 만들지 않는다', async (t) => {
-  const s = await openRegistered(t, { routes: { [SEATMAP]: status(503) } });
-  await submit(s);
-  await s.until(() => /공연은 등록했지만 좌석맵을 저장하지 못했습니다/.test(s.text()), '실패 안내');
-  await s.settle();
-  assert.equal(await emptied(), false);
-  s.server.routes[SEATMAP] = ok({ layoutVersion: 1 });
-  await press(s, '좌석맵 다시 저장');
-  await s.until(() => /좌석맵과 가격 등급을 저장했습니다/.test(s.text()), '다시 저장');
-  assert.equal(s.server.count('POST', '/v1/partner/productions'), 1);
-  await s.settle();
-  assert.ok(await emptied());
+test('ADR-0637 PD-15 좌석맵 때문에 거절되면 등록했다고 말하지 않고 3단계에서 까닭을 알리며, 초안은 그대로 남는다', async (t) => {
+  const invalid = { result: { ok: false, errors: [{ line: 0, field: 'sections[0].seats[0]', code: 'DUPLICATE_SEAT' }], warnings: [] } };
+  for (const [answer, why] of [
+    [status(422, 'seatmap-invalid', {}, invalid), /고칠 곳이 있어 공연도 등록하지 않았습니다.*좌석 번호가 겹칩니다/],
+    [status(409, 'feature-off'), /아직 열지 않은 기능이라 공연도 등록하지 않았습니다/],
+    [status(413), /너무 커서 공연도 등록하지 않았습니다/],
+  ]) {
+    const s = await openRegistered(t, { routes: { [CREATE]: answer } });
+    await submit(s);
+    await s.until(() => why.test(s.text()), String(why));
+    assert.doesNotMatch(s.text(), /초안으로 등록했습니다/);
+    assert.equal(s.all((n) => n.id === 'h-seat').length, 1);
+    assert.equal(await emptied(), false);
+    await s.leave();
+  }
 });
 
 test('ADR-0607 PD-16 등록만 끝난 초안을 다시 열면 남은 일만 보이고, 앞서 닿은 저장(412)은 저장된 것으로 본다', async (t) => {
@@ -376,17 +379,19 @@ test('ADR-0607 PD-57 다른 컴퓨터에서 저장한 초안을 보던 단계에
   assert.ok(await emptied());
 });
 
-test('ADR-0607 PD-63 등록 뒤 좌석맵만 실패하면 이미 올린 이미지를 계정의 초안에도 적어, 다른 컴퓨터가 남은 일만 이어서 한다', async (t) => {
-  const stored = [{ imageKey: 'k1', kind: 'POSTER', width: 1280, height: 1600 }];
-  const draft = draftOf({ title: '회사에서 쓴 공연', rounds: [READY_ROUND], images: [{ key: 'k1', kind: 'POSTER', alt: '포스터' }] });
+test('ADR-0607 PD-63 등록 뒤 이미지 하나가 실패하면 이미 끝낸 일을 계정의 초안에도 적어, 다른 컴퓨터가 남은 일만 이어서 한다', async (t) => {
+  const stored = [{ imageKey: 'k1', kind: 'POSTER', width: 1280, height: 1600 }, { imageKey: 'k2', kind: 'DETAIL', width: 800, height: 1000 }];
+  const draft = draftOf({ title: '회사에서 쓴 공연', rounds: [READY_ROUND], images: [{ key: 'k1', kind: 'POSTER', alt: '포스터' }, { key: 'k2', kind: 'DETAIL', alt: '상세' }] });
+  const image = () => new Response(new Blob(['x']), { headers: { 'content-type': 'image/webp' } });
+  const moved = [ok({}), status(422, 'image-spec-invalid', {}, { reason: 'DETAIL_SPEC' })];
   const s = await openAccount(t, {
     routes: {
       [`GET ${DRAFT}`]: ok({ ...headOf({ images: stored }), content: toAccountContent({ wizard: { v: 1, draft }, seatmap: seatmapOf() }) }),
-      [`GET ${DRAFT}/images/k1`]: () => new Response(new Blob(['x']), { headers: { 'content-type': 'image/webp' } }),
+      [`GET ${DRAFT}/images/k1`]: image,
+      [`GET ${DRAFT}/images/k2`]: image,
       [`PUT ${DRAFT}`]: ok({ draftId: SERVER_DRAFT, version: 4, updatedAt: SAVED_AT, expiresAt: SAVED_AT, images: stored }),
       [CREATE]: CREATED,
-      [SEATMAP]: status(503),
-      [`POST /v1/partner/productions/${ID}/draft-images`]: ok({}),
+      [`POST /v1/partner/productions/${ID}/draft-images`]: (...args) => moved.shift()(...args),
     },
   });
   await s.until(() => s.all((n) => n.tag === 'button' && textOf(n).trim() === '공연 등록').length === 1, '보던 단계');
@@ -397,7 +402,7 @@ test('ADR-0607 PD-63 등록 뒤 좌석맵만 실패하면 이미 올린 이미�
   const puts = s.server.calls.filter((c) => c.method === 'PUT' && c.path === DRAFT);
   assert.equal(puts.length, 2);
   const { registered } = JSON.parse(puts[1].body).content;
-  assert.deepEqual([registered.hasSeatmap, registered.imageKeys], [false, ['k1']]);
+  assert.deepEqual([registered.hasSeatmap, registered.imageKeys], [true, ['k1']]);
 });
 
 test('ADR-0607 PD-58 이 브라우저에만 있는 변경과 계정의 내용이 다르면 고르게 하고, 고른 쪽만 연다', async (t) => {

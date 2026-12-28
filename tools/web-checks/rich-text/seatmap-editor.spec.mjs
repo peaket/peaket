@@ -441,7 +441,7 @@ test('FE-T46 ⑧ 가져오기 대화상자: 행 오류 표, SVG_IGNORED 이름�
   d = await openDialog('SVG');
   await d.locator('#import-file').setInputFiles({ name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(fixture('import-svg.svg')) });
   await d.getByRole('button', { name: '가져오기', exact: true }).click();
-  await expect(d.getByTestId('import-ignored')).toHaveText('읽지 않고 넘긴 요소: script, image');
+  await expect(d.getByTestId('import-ignored')).toHaveText('읽지 않고 넘긴 요소: use, image');
   expect(await page.locator('main svg foreignObject, main svg script').count()).toBe(0);
   await d.getByRole('button', { name: '닫기' }).click();
 
@@ -461,7 +461,7 @@ test('FE-T46 ⑧ 가져오기 대화상자: 행 오류 표, SVG_IGNORED 이름�
 
 test('가져온 SVG 결과는 캔버스에 데이터로만 그리고 문서에 svg·foreignObject 요소를 넣지 않는다 [ASVS v5.0.0-1.3.4]', async ({ page }) => {
   const layout = { canvas: { width: 2000, height: 1500 }, stage: [], sections: [{ sectionId: '1', name: '<svg onload=alert(1)><foreignObject>', shape: { kind: 'POLYGON', points: [[0, 0], [1000, 0], [1000, 1000], [0, 1000]] }, seats: [{ seatId: '1-1-1', row: '1', number: 1, x: 100, y: 100 }] }] };
-  await open(page, P2, { importAnswer: (_c, reply) => reply(200, { ok: true, errors: [], warnings: [{ code: 'SVG_IGNORED', ignored: ['foreignObject', 'script'] }], layout }) });
+  await open(page, P2, { importAnswer: (_c, reply) => reply(200, { ok: true, errors: [], warnings: [{ code: 'SVG_IGNORED', ignored: ['filter', 'use'] }], layout }) });
   await page.getByRole('button', { name: /파일 가져오기/ }).click();
   const d = page.getByRole('dialog', { name: '좌석맵 파일 가져오기' });
   await d.getByLabel('SVG').check();
@@ -551,6 +551,7 @@ test('FE-T46 ④ ⑤ ⑥ 좌석 600 채우기·지우고 채우기 확인, 상�
   const v = await view(page);
   const [x0, y0] = v.at(2550, 1350);
   const [x1, y1] = v.at(3850, 2150);
+  await page.getByRole('button', { name: '상자로 고르기' }).click();
   await page.mouse.move(x0, y0);
   await page.mouse.down();
   await page.mouse.move(x1, y1, { steps: 4 });
@@ -576,7 +577,7 @@ test('FE-T38 ④ 미리보기는 전체 배치에서 시작해 구역을 누르�
   const s = Math.min(c.width / 8000, c.height / 6000);
   await page.mouse.click(c.x + (c.width - 8000 * s) / 2 + 3200 * s, c.y + (c.height - 6000 * s) / 2 + 1750 * s);
   await expect(page.getByRole('status').filter({ hasText: '확대한 좌석' })).toBeVisible();
-  await page.getByRole('tabpanel', { name: '미리보기' }).getByRole('button', { name: '전체 보기' }).click();
+  await page.getByRole('tabpanel', { name: '미리보기' }).getByRole('button', { name: '화면에 맞추기' }).click();
   await expect(page.getByRole('status').filter({ hasText: '전체 배치' })).toBeVisible();
 });
 

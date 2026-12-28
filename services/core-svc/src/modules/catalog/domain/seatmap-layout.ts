@@ -4,10 +4,12 @@
 import { type OrderPoint, stageCenterOf } from '@peaket/validation/auto-order';
 import type { SeatMapWarning } from '@peaket/validation/seatmap-checks';
 import { createHash } from 'node:crypto';
-import { type CheckedLayout, type LayoutShape, SECTION_ID_KEY, SEATMAP_MAX_ISSUES, SEATMAP_TAG_MAX, type SeatmapIssue } from './seatmap-import.js';
+import { type CheckedLayout, countRaw, type LayoutShape, recheckLayout, SECTION_ID_KEY, SEATMAP_MAX_ISSUES, SEATMAP_TAG_MAX, type SeatmapIssue } from './seatmap-import.js';
 
 /** 저장 본문 상한(바이트, 12MiB [가정], ADR-0260 결정 11). 5만 석 배치 JSON은 약 6.5MB [추정] */
 export const LAYOUT_SAVE_MAX_BYTES = 12 * 1024 * 1024;
+/** 공연 등록 본문 상한: 좌석맵과 그 밖의 등록 칸(플랫폼 기본 상한 1MiB)을 함께 받는다(ADR-0637) */
+export const REGISTER_MAX_BYTES = LAYOUT_SAVE_MAX_BYTES + 1024 * 1024;
 /** 저장 요청의 남은 시간 [가정](ADR-0260 결정 11) */
 export const LAYOUT_ROUTE_DEADLINE_MS = 60_000;
 /** 구역 하나의 좌석 상한(팬 파일 델타 seatOffset이 u16, seat-hold §2) */
@@ -436,4 +438,18 @@ export function docFromJson(v: unknown): LayoutDoc {
   if (!d || typeof d !== 'object' || !d.canvas || !Array.isArray(d.sections) || !Array.isArray(d.priceTiers) || !Array.isArray(d.stage)) throw new Error('대기 판 배치 문서의 모양이 틀렸다');
   const t = str(d.templateVenueId);
   return { canvas: d.canvas, stage: d.stage, sections: d.sections, priceTiers: d.priceTiers, ...(t !== undefined ? { templateVenueId: t } : {}), ...(d.autoAssignFocus !== undefined ? { autoAssignFocus: d.autoAssignFocus } : {}) };
+}
+
+/**
+ * 저장 본문을 검사해 배치 문서로 만든다(ADR-0260 결정 5). 개수 상한이 먼저다(가져오기와 같은 차례, ADR-0257 결정 8).
+ * 가격 등급을 보내지 않았으면 등급은 보지 않고 빈 채로 둔다. 좌석 ID와 틀은 부르는 쪽이 채운다
+ */
+export function draftOf(body: LayoutInput): { doc: LayoutDoc } | { issues: SeatmapIssue[] } {
+  const over = countRaw(body);
+  if (over) return { issues: [{ line: 0, field: 'layout', code: over }] };
+  const indexed = assignIndexes(body);
+  const tiers = body.priceTiers;
+  const issues = [...recheckLayout(body), ...focusIssues(body), ...sectionIdIssues(indexed.sections), ...indexed.issues, ...(tiers ? [...priceTierIssues(tiers), ...tierIssues(indexed.sections, tiers)] : [])];
+  if (issues.length > 0) return { issues };
+  return { doc: { canvas: { width: body.canvas.width, height: body.canvas.height }, stage: (body.stage ?? []).map(shapeOf), sections: indexed.sections, priceTiers: tiers ?? [] } };
 }

@@ -4,8 +4,9 @@
 // 본문은 닫힌 객체다(모르는 칸 400, ASVS v5.0.0-8.2.3). 모양만으로 정할 수 있는 규칙(공연장은 placeId·newPlace 가운데 하나,
 // 아티스트 칸마다 artistId·name 가운데 하나, 같은 artistId·다른 이름 겹침)은 여기서 400이다. 일정·정렬·오픈 간격은 유스케이스가 422·409로 판정한다.
 import { Controller, Patch, Post, Req, Res } from '@nestjs/common';
+import { SeatMapLayoutInput } from '@peaket/contracts/openapi/model';
 import { UpdatePartnerProductionBody, UpdatePartnerProductionResponse } from '@peaket/contracts/openapi/partner';
-import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type Principal, ProblemError, RequestValidationError, Roles } from '@peaket/platform';
+import { BodyLimit, ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type Principal, ProblemError, RequestValidationError, Roles, RouteDeadline } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AddProductionEvent, type EventAdded } from '../application/add-production-event.js';
@@ -16,7 +17,7 @@ import { type DescriptionDoc, MAX_DESCRIPTION_BLOCKS, MAX_DESCRIPTION_CHARS, MAX
 import { GENRES } from '../domain/production.js';
 import type { ProductionPatch } from '../domain/production-edit.js';
 import { type EventDraft, withEventDefaults } from '../domain/registration.js';
-import { layoutEtag } from '../domain/seatmap-layout.js';
+import { LAYOUT_ROUTE_DEADLINE_MS, LAYOUT_SAVE_BULKHEAD, layoutEtag, type LayoutInput, REGISTER_MAX_BYTES } from '../domain/seatmap-layout.js';
 import { notFound } from '../application/problems.js';
 
 const dateTime = z.iso.datetime({ offset: true });
@@ -79,6 +80,7 @@ export const PartnerProductionBody = z
     description: DescriptionDocBody.optional(),
     kopisFields: z.object({ producer: StorableText(1, 200).optional(), notice: StorableText(1, 1000).optional() }).strict().optional(),
     events: z.array(PartnerEventBody).min(1).max(50),
+    seatmap: SeatMapLayoutInput.optional(),
   })
   .strict();
 
@@ -108,6 +110,7 @@ export function toProductionInput(b: z.output<typeof PartnerProductionBody>): Pr
   });
   const ids = artists.flatMap((a) => ('artistId' in a ? [a.artistId] : []));
   if (new Set(ids).size !== ids.length) throw new RequestValidationError('같은 artistId를 두 번 썼다');
+  if (b.seatmap?.layoutVersion) throw new RequestValidationError('첫 좌석맵의 layoutVersion은 0이다');
   const aliases = b.aliases ?? [];
   if (new Set(aliases).size !== aliases.length) throw new RequestValidationError('다른 이름이 겹친다');
   return {
@@ -123,6 +126,7 @@ export function toProductionInput(b: z.output<typeof PartnerProductionBody>): Pr
     artists,
     aliases,
     events: b.events.map(toDraft),
+    ...(b.seatmap ? { seatmap: b.seatmap as unknown as LayoutInput } : {}),
   };
 }
 
@@ -176,6 +180,9 @@ export class PartnerProductionController {
   @Post()
   @Roles(['partner_admin', 'partner_member'])
   @Idempotent({ operation: 'CREATE_PRODUCTION' })
+  // 좌석맵까지 실리므로 상한·시한·동시 처리 자리를 좌석맵 저장과 같이 둔다(ADR-0637)
+  @RouteDeadline(LAYOUT_ROUTE_DEADLINE_MS)
+  @BodyLimit(REGISTER_MAX_BYTES, { bulkhead: LAYOUT_SAVE_BULKHEAD })
   async create(
     @ContractBody(PartnerProductionBody) body: z.output<typeof PartnerProductionBody>,
     @CurrentPrincipal() me: Principal,

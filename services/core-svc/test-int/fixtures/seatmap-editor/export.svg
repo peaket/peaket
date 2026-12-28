@@ -1,11 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8000 6000" width="8000" height="6000">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8000 6000" width="100%" height="100%">
+<rect width="8000" height="6000" fill="#ffffff"/>
+<g fill="#cbd5e1" stroke="#64748b" stroke-width="8">
 <polygon data-kind="stage" data-section="무대" points="3000,200 5000,200 5000,800 3000,800"/>
-<polygon data-section="A구역" points="2600,1400 3800,1400 3800,2100 2600,2100"/>
-<polygon data-section="&lt;img src=x onerror=alert(1)&gt;" points="4200,1400 5400,1400 5600,1900 4800,2300 4200,1900"/>
-<polygon data-section="C구역" points="500,4500 504,4413 515,4326 534,4241 560,4158 594,4077 634,4000 681,3926 734,3857 793,3793 857,3734 926,3681 1000,3634 1077,3594 1158,3560 1241,3534 1326,3515 1413,3504 1500,3500 1500,4500"/>
-<polygon data-section="D구역" points="5600,3271 5352,3400 5094,3507 4828,3591 4556,3651 4279,3688 4000,3700 3721,3688 3444,3651 3172,3591 2906,3507 2648,3400 2400,3271 2750,2665 2943,2766 3145,2849 3353,2915 3566,2962 3782,2990 4000,3000 4218,2990 4434,2962 4647,2915 4855,2849 5057,2766 5250,2665"/>
+</g>
+<g stroke="#64748b" stroke-width="8" fill-opacity="0.12">
+<polygon data-section="A구역" points="2600,1400 3800,1400 3800,2100 2600,2100" fill="#0f766e"/>
+<polygon data-section="&lt;img src=x onerror=alert(1)&gt;" points="4200,1400 5400,1400 5600,1900 4800,2300 4200,1900" fill="#1d4ed8"/>
+<polygon data-section="C구역" points="500,4500 504,4413 515,4326 534,4241 560,4158 594,4077 634,4000 681,3926 734,3857 793,3793 857,3734 926,3681 1000,3634 1077,3594 1158,3560 1241,3534 1326,3515 1413,3504 1500,3500 1500,4500" fill="#b45309"/>
+<polygon data-section="D구역" points="5600,3271 5352,3400 5094,3507 4828,3591 4556,3651 4279,3688 4000,3700 3721,3688 3444,3651 3172,3591 2906,3507 2648,3400 2400,3271 2750,2665 2943,2766 3145,2849 3353,2915 3566,2962 3782,2990 4000,3000 4218,2990 4434,2962 4647,2915 4855,2849 5057,2766 5250,2665" fill="#b45309"/>
+</g>
+<g fill="#0f766e">
 <circle cx="3763" cy="1536" r="20" data-section="A구역" data-row="1" data-number="1" data-tier="R" data-wheelchair="true"/>
-<circle cx="3462" cy="1451" r="20" data-section="A구역" data-row="2" data-number="1" data-tier="S"/>
+<circle cx="3462" cy="1451" r="20" data-section="A구역" data-row="2" data-number="1" data-tier="S" fill="#1d4ed8"/>
 <circle cx="3505" cy="1478" r="20" data-section="A구역" data-row="2" data-number="2" data-tier="R"/>
 <circle cx="3678" cy="1589" r="20" data-section="A구역" data-row="2" data-number="3" data-tier="R"/>
 <circle cx="3721" cy="1617" r="20" data-section="A구역" data-row="2" data-number="4" data-tier="R"/>
@@ -40,11 +46,15 @@
 <circle cx="3466" cy="1774" r="20" data-section="A구역" data-row="5" data-number="6" data-tier="R"/>
 <circle cx="3509" cy="1801" r="20" data-section="A구역" data-row="5" data-number="7" data-tier="R"/>
 <circle cx="3552" cy="1829" r="20" data-section="A구역" data-row="5" data-number="8" data-tier="R"/>
+</g>
+<g fill="#1d4ed8">
 <circle cx="4240" cy="1427" r="20" data-section="&lt;img src=x onerror=alert(1)&gt;" data-row="1" data-number="1" data-tier="S"/>
 <circle cx="4235" cy="1539" r="20" data-section="&lt;img src=x onerror=alert(1)&gt;" data-row="2" data-number="1" data-tier="S"/>
 <circle cx="4278" cy="1510" r="20" data-section="&lt;img src=x onerror=alert(1)&gt;" data-row="2" data-number="2" data-tier="S"/>
 <circle cx="4321" cy="1481" r="20" data-section="&lt;img src=x onerror=alert(1)&gt;" data-row="2" data-number="3" data-tier="S"/>
 <circle cx="4363" cy="1453" r="20" data-section="&lt;img src=x onerror=alert(1)&gt;" data-row="2" data-number="4" data-tier="S"/>
+</g>
+<g fill="#b45309">
 <circle cx="1466" cy="3531" r="20" data-section="C구역" data-row="A" data-number="1" data-tier="A"/>
 <circle cx="1345" cy="3548" r="20" data-section="C구역" data-row="B" data-number="1" data-tier="A"/>
 <circle cx="1385" cy="3580" r="20" data-section="C구역" data-row="B" data-number="2" data-tier="A"/>
@@ -57,6 +67,8 @@
 <circle cx="1391" cy="3701" r="20" data-section="C구역" data-row="C" data-number="5" data-tier="A"/>
 <circle cx="1430" cy="3734" r="20" data-section="C구역" data-row="C" data-number="6" data-tier="A"/>
 <circle cx="1470" cy="3766" r="20" data-section="C구역" data-row="C" data-number="7" data-tier="A"/>
+</g>
+<g fill="#b45309">
 <circle cx="4859" cy="2893" r="20" data-section="D구역" data-row="1" data-number="1" data-tier="A" data-gate="G3"/>
 <circle cx="4810" cy="2910" r="20" data-section="D구역" data-row="1" data-number="2" data-tier="A" data-gate="G2"/>
 <circle cx="4761" cy="2926" r="20" data-section="D구역" data-row="1" data-number="3" data-tier="A" data-gate="G2"/>
@@ -87,4 +99,12 @@
 <circle cx="3190" cy="2910" r="20" data-section="D구역" data-row="1" data-number="28" data-tier="A" data-gate="G2"/>
 <circle cx="3141" cy="2893" r="20" data-section="D구역" data-row="1" data-number="29" data-tier="A" data-gate="G2"/>
 <circle cx="3093" cy="2875" r="20" data-section="D구역" data-row="1" data-number="30" data-tier="A" data-gate="G2"/>
+</g>
+<g fill="#0f172a" stroke="#ffffff" stroke-width="24" stroke-linejoin="round" paint-order="stroke" font-family="sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="middle">
+<text x="4000" y="500" font-size="114">무대</text>
+<text x="3200" y="1750" font-size="114">A구역</text>
+<text x="4840" y="1780" font-size="114">&lt;img src=x onerror=alert(1)&gt;</text>
+<text x="902" y="3902" font-size="114">C구역</text>
+<text x="4000" y="3200" font-size="114">D구역</text>
+</g>
 </svg>

@@ -40,6 +40,7 @@ import { MemorySaleEligibilityCopy, unavailableMemberCodes } from './adapters/sa
 import { HmacSaleEligibilityFileMac } from './adapters/sale-eligibility-file-mac.js';
 import { AddProductionEvent } from './application/add-production-event.js';
 import { CreateProduction } from './application/create-production.js';
+import { FirstSeatmap } from './application/first-seatmap.js';
 import { FanSaleEligibility } from './application/fan-sale-eligibility.js';
 import { FanFilePublisher } from './application/fan-file-publisher.js';
 import { GetEventSummary } from './application/get-event-summary.js';
@@ -363,7 +364,7 @@ export class CatalogModule implements NestModule {
           partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
-    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, FirstSeatmap, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
     const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftController, PartnerProductionDraftImageController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalSeatLayoutController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {

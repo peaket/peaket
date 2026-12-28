@@ -73,8 +73,8 @@ export function isRectLike(points: readonly Pt[]): boolean {
  * 중심은 계약 범위(0~100,000)이고 캔버스를 주면 캔버스 안이어야 한다(ADR-0264 결정 36)
  */
 export function arcProblem(a: Arc, c?: { width: number; height: number }): string | null {
-  const ints = [a.cx, a.cy, a.innerRadius, a.outerRadius, a.startAngle, a.endAngle].every(Number.isInteger);
-  if (!ints) return '정수로 넣어 주세요';
+  if (![a.cx, a.cy, a.innerRadius, a.outerRadius].every(Number.isInteger)) return '중심과 반지름은 정수로 넣어 주세요';
+  if (![a.startAngle, a.endAngle].every(Number.isFinite)) return '각도를 숫자로 넣어 주세요';
   const w = c?.width ?? CANVAS_MAX;
   const h = c?.height ?? CANVAS_MAX;
   if (a.cx < 0 || a.cy < 0 || a.cx > w || a.cy > h) return '중심은 캔버스 안이어야 합니다';
@@ -397,7 +397,10 @@ export function arcHandles(a: Arc): { outer: Pt; inner: Pt; start: Pt; end: Pt }
   return { outer: at(a.outerRadius, mid), inner: at(a.innerRadius, mid), start: at(a.outerRadius, a.startAngle * RAD), end: at(a.outerRadius, a.endAngle * RAD) };
 }
 
-/** 손잡이를 끈 점 → 바뀐 arc(반지름·각도는 정수로) */
+/** 각도의 최소 단위(도). 실제 공연장 템플릿의 구역이 이 단위로 나뉜다(ADR-0637) */
+export const roundAngle = (deg: number) => Math.round(deg * 10) / 10;
+
+/** 손잡이를 끈 점 → 바뀐 arc(끈 손잡이의 반지름·각도는 정수로) */
 export function dragArcHandle(a: Arc, handle: 'outer' | 'inner' | 'start' | 'end', x: number, y: number): Arc {
   const r = round(Math.hypot(x - a.cx, y - a.cy));
   let deg = round(Math.atan2(y - a.cy, x - a.cx) / RAD);

@@ -8,7 +8,7 @@ import { productionChanged } from '@/shared/api/queries/productions';
 import { sameTabLink } from '@/shared/lib/same-tab-link';
 import { mountSeatmapCanvas, type CanvasHandle } from '@/features/seatmap-canvas';
 import { sectionsInOrder } from '../model/doc';
-import type { ExportFormat } from '../model/export';
+import type { ExportedFile, ExportFormat } from '../model/export';
 import { removeShapeCmd, seatsCmd, type EditorStore } from '../model/store';
 import { canSave, fieldLabel, TEXT, type SaveAnswer } from '../model/save-answer';
 import { moveSeats } from '../model/refine';
@@ -18,6 +18,7 @@ import { canvasHost } from './canvas-host';
 import { deleteSelectedSeats, exportDoc, jobError, refine, reload, save } from './controller';
 import { ImportDialog } from './ImportDialog';
 import { LiveDialog } from './LiveDialog';
+import { type Notice, NoticeBar } from './NoticeBar';
 import { PropsArea } from './Panels';
 import { Preview } from './Preview';
 import { Summary } from './Summary';
@@ -27,6 +28,20 @@ import { Tree } from './Tree';
 const kstTime = (t: number) => new Date(t + 9 * 3_600_000).toISOString().slice(11, 16);
 /** 앱 안 링크를 누를 때 묻는 말(beforeunload는 브라우저 문구다) */
 const LEAVE_TEXT = '저장하지 않은 변경이 있습니다. 이 화면을 떠날까요?';
+
+const KB = 1024;
+const EXPORT_USE: Record<ExportFormat, string> = {
+  JSON: '에디터로 다시 가져와 이어서 고칠 수 있습니다',
+  CSV: '엑셀에서 좌석을 표로 볼 수 있고 다시 가져올 수도 있습니다',
+  SVG: '브라우저로 열어 볼 수 있고 다시 가져올 수도 있습니다',
+};
+/** 내려받은 파일의 이름·크기와 쓰임. 다 싣지 못했으면 경고로 알린다 */
+function exportNotice(format: ExportFormat, file: ExportedFile): Notice {
+  const size = `${Math.ceil(new Blob([file.text]).size / KB).toLocaleString('ko-KR')}KB`;
+  const about = `${file.name} · ${size}`;
+  if (file.skippedSections > 0) return { tone: 'warning', title: `좌석이 없는 구역 ${file.skippedSections}개를 빼고 ${format}로 내보냈습니다`, detail: `${about} · CSV에는 좌석이 있는 구역만 실립니다` };
+  return { tone: 'success', title: `좌석맵을 ${format} 파일로 내보냈습니다`, detail: `${about} · ${EXPORT_USE[format]}` };
+}
 
 const inField = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
 
@@ -52,7 +67,7 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
   const [answer, setAnswer] = useState<SaveAnswer | { kind: 'blocked'; text: string } | null>(null);
   // 422 표의 자리 이름은 보낸 때의 구역 이름으로 읽는다
   const [sentNames, setSentNames] = useState<readonly string[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [refill, setRefill] = useState<{ n: number; go: () => void } | null>(null);
@@ -161,7 +176,7 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
     setAnswer(a.kind === 'saved' ? null : a);
     if (a.kind === 'saved') {
       setSavedAt(kstTime(Date.now()));
-      setNotice(a.notice);
+      setNotice(a.notice === null ? null : { tone: 'warning', title: '좌석맵을 저장했습니다', detail: a.notice });
       setBusyUntil(null);
       // 승인된 공연이면 재승인 대기로 바뀌고 진행 단계도 달라진다
       void productionChanged(queryClient, productionId);
@@ -174,7 +189,7 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
   const onExport = async (f: ExportFormat) => {
     try {
       const out = await exportDoc(store, productionId, f);
-      setNotice(out.skippedSections > 0 ? `좌석이 없는 구역 ${out.skippedSections}개는 CSV에 싣지 못해 뺐습니다` : `${out.name} 파일을 내보냈습니다`);
+      setNotice(exportNotice(f, out));
     } catch (e) {
       const t = jobError(e);
       if (t) setMessage(t);
@@ -202,13 +217,14 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
   return (
     <div className="col gap-4" style={{ flex: 1 }}>
       {locked && answer?.kind !== 'locked' ? (
-        <div className="banner banner-warn" role="status">
+        <div className="banner banner-warning" role="status">
           <i className="ic ic-lock" aria-hidden="true" />
           <div className="banner-body">{TEXT.locked}</div>
         </div>
       ) : null}
       {answer?.kind === 'conflict' ? (
         <div className="banner banner-danger" role="alert">
+          <i className="ic ic-alert-circle" aria-hidden="true" />
           <div className="banner-body">{answer.text}</div>
           <button className="btn btn-outline btn-sm" type="button" onClick={() => void onExport('JSON')}>
             JSON으로 내보내기
@@ -237,6 +253,7 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
       ) : null}
       {answer && answer.kind !== 'conflict' && answer.kind !== 'invalid' && answer.kind !== 'saved' && answer.kind !== 'locked' ? (
         <div className="banner banner-danger" role="alert">
+          <i className="ic ic-alert-circle" aria-hidden="true" />
           <div className="banner-body">{answer.text}</div>
           {answer.kind === 'unknown' ? (
             <button className="btn btn-outline btn-sm" type="button" disabled={saving} onClick={() => void onReload()}>
@@ -268,14 +285,7 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
           </div>
         </div>
       ) : null}
-      {notice ? (
-        <div className="banner banner-success" role="status">
-          <div className="banner-body">{notice}</div>
-          <button className="icon-btn icon-btn-sm" type="button" aria-label="안내 닫기" onClick={() => setNotice(null)}>
-            <i className="ic ic-close" aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
+      {notice ? <NoticeBar notice={notice} onClose={() => setNotice(null)} /> : null}
       {message ? (
         <p className="error-msg" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -307,12 +317,12 @@ export function Workspace({ store, productionId, onNotFound, onSaved }: Workspac
           {step === 4 ? <Preview store={store} /> : <div ref={canvasEl} data-testid="seatmap-canvas" data-reflow-exception="" style={{ width: '100%', height: 560, borderRadius: 8, overflow: 'hidden', background: '#f2f3f5', touchAction: 'none' }} />}
         </section>
         <section className="card col" style={{ padding: '14px 12px', gap: 12, minWidth: 0 }} aria-label="속성">
-          <PropsArea store={store} onMessage={setMessage} onConfirmRefill={(n, go) => setRefill({ n, go })} />
+          <PropsArea store={store} onMessage={setMessage} onDone={(title) => setNotice({ tone: 'success', title })} onConfirmRefill={(n, go) => setRefill({ n, go })} />
         </section>
       </div>
       <Summary store={store} />
 
-      {importOpen ? <ImportDialog store={store} productionId={productionId} onClose={() => setImportOpen(false)} onApplied={() => setNotice('가져온 파일로 바꿨습니다. 되돌리기로 되돌릴 수 있습니다')} onNotFound={onNotFound} /> : null}
+      {importOpen ? <ImportDialog store={store} productionId={productionId} onClose={() => setImportOpen(false)} onApplied={() => setNotice({ tone: 'success', title: '가져온 파일로 바꿨습니다', detail: '실행 취소로 되돌릴 수 있습니다' })} onNotFound={onNotFound} /> : null}
       {refill ? (
         <LiveDialog id="refill-dialog" role="alertdialog" title="이미 좌석이 있는 구역입니다" onClose={() => setRefill(null)} maxWidth={420}>
           <p className="t-sm">{`이 구역의 좌석 ${refill.n.toLocaleString('ko-KR')}석을 지우고 새로 채웁니다`}</p>

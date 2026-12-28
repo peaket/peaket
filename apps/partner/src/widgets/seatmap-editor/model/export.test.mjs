@@ -27,3 +27,16 @@ test('FE-T38 ② SVG·CSV 내보내기를 실제 seatmap-worker가 읽어 같은
   assert.equal(svg.includes('<svg onload'), false);
   assert.match(svg, /<circle cx="5" cy="5" r="20" data-section="&lt;svg onload=alert\(1\)&gt;" data-row="1" data-number="1" data-wheelchair="true"\/>/);
 });
+
+test('ADR-0638 내보낸 SVG는 창에 맞춰 열리고 등급 색과 구역 이름이 보인다', () => {
+  const layout = { ...doc('A&B'), stage: [{ kind: 'RECT', points: [[0, 0], [20, 0], [20, 5], [0, 5]] }], priceTiers: [{ tierId: 'R', name: 'R석', price: 1 }, { tierId: 'S', name: 'S석', price: 1 }] };
+  layout.sections.s1 = { ...layout.sections.s1, tierId: 'R', seats: [{ seatId: 'a', row: '1', number: 1, x: 5, y: 5 }, { seatId: 'b', row: '1', number: 2, x: 7, y: 5, tierId: 'S' }] };
+  const svg = exportSvg(layout);
+  assert.match(svg, /^<svg [^>]*viewBox="0 0 100 100" width="100%" height="100%">/);
+  assert.match(svg, /<text [^>]*>무대<\/text>/);
+  assert.match(svg, /<text [^>]*>A&amp;B<\/text>/);
+  // 구역 색은 묶음이 갖고, 등급이 다른 좌석만 제 색을 적는다
+  const [first, second] = svg.match(/<circle [^>]*>/g);
+  assert.doesNotMatch(first, /fill=/);
+  assert.match(second, /data-tier="S" fill="#[0-9a-f]{6}"/);
+});

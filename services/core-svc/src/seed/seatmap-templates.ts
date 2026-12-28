@@ -6,6 +6,9 @@ import { and, eq } from 'drizzle-orm';
 import { section, venue } from '../modules/catalog/adapters/db/schema.js';
 import { StaticTemplateCatalog } from '../modules/catalog/adapters/static-template-catalog.js';
 
+/** 이미지에 든 템플릿 파일 폴더 */
+export const SEATMAP_TEMPLATE_DIR = fileURLToPath(new URL('../../seed/seatmap-templates/', import.meta.url));
+
 /**
  * 템플릿 정의를 TEMPLATE 공연장 행으로 넣거나 같은 값으로 덮고, 구역 행은 지우고 다시 넣는다(한 트랜잭션).
  * 여러 번 돌려도 같은 값이 되어 배포 때마다 안전하다. 넣은 템플릿 수를 돌려준다.
@@ -58,7 +61,7 @@ export async function seedSeatmapTemplates(db: Database, catalog: StaticTemplate
 
 /** 이미지에 든 템플릿 파일(PEAKET_SEATMAP_TEMPLATE_DIR로 바꿀 수 있다)을 읽어 그 주소의 DB에 넣는다. 넣은 템플릿 수를 돌려준다 */
 export async function seedSeatmapTemplatesFromFiles(url: string): Promise<number> {
-  const dir = process.env.PEAKET_SEATMAP_TEMPLATE_DIR ?? fileURLToPath(new URL('../../seed/seatmap-templates/', import.meta.url));
+  const dir = process.env.PEAKET_SEATMAP_TEMPLATE_DIR ?? SEATMAP_TEMPLATE_DIR;
   const catalog = StaticTemplateCatalog.load(dir);
   const db = createDatabase({ url, applicationName: 'core-svc-seed-templates' });
   try {

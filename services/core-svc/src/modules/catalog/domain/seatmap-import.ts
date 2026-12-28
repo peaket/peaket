@@ -237,6 +237,41 @@ export function recheckLayout(layout: CheckedLayout): SeatmapIssue[] {
   return issues;
 }
 
+/** 공연장으로 볼 수 있는 가장 짧은 변(cm) [가정]. 아이콘·로고 같은 그림은 이보다 작다 */
+const VENUE_SIDE_MIN_CM = 500;
+/** 구역으로 볼 수 있는 가장 작은 넓이(cm², 1㎡) [가정]. 선이나 점은 구역이 아니다 */
+const SECTION_AREA_MIN = 10_000;
+/** 좌석의 이 비율이 넘게 겹치거나 구역 밖이면 좌표를 잘못 읽은 파일이다 [가정]. 그보다 적으면 경고만 한다 */
+const BROKEN_SEAT_RATIO = 0.5;
+
+/** 닫힌 다각형의 넓이(신발끈 공식) */
+function areaOf(points: readonly Point[]): number {
+  let twice = 0;
+  points.forEach(([x, y], i) => {
+    const [nx, ny] = points[(i + 1) % points.length]!;
+    twice += x * ny - nx * y;
+  });
+  return Math.abs(twice) / 2;
+}
+
+/**
+ * 가져온 배치를 공연장으로 쓸 수 없는 까닭(ADR-0638). 형식은 맞지만 좌석맵이 아닌 파일을 막는다.
+ * 저장은 보지 않는다. 사람이 에디터에서 그리다 만 배치는 저장할 수 있어야 한다
+ */
+export function unusableAsMap(layout: CheckedLayout, warnings: readonly { code: string; seatCount?: number }[]): SeatmapIssue[] {
+  const issues: SeatmapIssue[] = [];
+  const add = (field: string, code: string) => issues.push({ line: 0, field, code });
+  if (Math.min(layout.canvas.width, layout.canvas.height) < VENUE_SIDE_MIN_CM) add('canvas', 'VENUE_TOO_SMALL');
+  layout.sections.forEach((s, i) => {
+    if (areaOf(s.shape.points) < SECTION_AREA_MIN) add(`sections[${i}].shape`, 'SECTION_TOO_SMALL');
+  });
+  const { seats } = layoutCounts(layout);
+  const isMost = (code: string) => (warnings.find((w) => w.code === code)?.seatCount ?? 0) > seats * BROKEN_SEAT_RATIO;
+  if (isMost('SEAT_OUTSIDE_SHAPE')) add('seats', 'MOST_SEATS_OUTSIDE');
+  if (isMost('SEAT_OVERLAP')) add('seats', 'MOST_SEATS_OVERLAP');
+  return issues;
+}
+
 /** 좌석 수와 구역 수(기록용) */
 export function layoutCounts(layout: CheckedLayout): { seats: number; sections: number } {
   return { seats: layout.sections.reduce((n, s) => n + (s.seats?.length ?? 0), 0), sections: layout.sections.length };

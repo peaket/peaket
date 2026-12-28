@@ -92,7 +92,16 @@ export interface NewProduction {
   /** 공연의 다른 이름(검색에만 쓴다) */
   aliases: { id: string; alias: string }[];
   events: (EventDraft & { id: string })[];
+  /** 함께 저장하는 첫 좌석맵(ADR-0637). 회차가 모두 이 배치본을 쓴다 */
+  seatmap?: FirstLayout;
   createdBy: string;
+}
+
+/** 공연과 함께 만드는 첫 배치본. published면 공개 위치에 회차마다 팬 파일을 썼다 */
+export interface FirstLayout {
+  doc: LayoutDoc;
+  version: number;
+  published: boolean;
 }
 
 /** 게시한 판 하나의 팬 파일 출처(where: 공개 위치 public·준비 위치 staging) */
@@ -132,6 +141,8 @@ export interface RegistrationTx {
   placeExists(placeId: string): Promise<boolean>;
   /** 있는 아티스트 ID만 돌려준다 */
   existingArtists(artistIds: string[]): Promise<string[]>;
+  /** 공개된 좌석맵 틀인가 */
+  templateOk(templateVenueId: string): Promise<boolean>;
   insertProduction(p: NewProduction): Promise<void>;
   /** 그 테넌트의 공연을 줄 잠금으로 읽는다(범위 인자, authz-matrix §5.2). 없거나 다른 테넌트 공연이면 undefined */
   productionForUpdate(productionId: string, tenantId: string): Promise<ProductionForUpdate | undefined>;

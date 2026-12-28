@@ -10,7 +10,7 @@ import type { LayoutShape } from '../../domain/seatmap-import.js';
 import { type LayoutDoc, type LayoutRound, layoutVenueId } from '../../domain/seatmap-layout.js';
 import type { LayoutState, LayoutTx, SeatmapLayoutStore } from '../../domain/seatmap-ports.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
-import { pendingOf, readRowLayout, sectionDoc, type StoredAdded, writeRowLayout } from './layout-rows.js';
+import { isPublishedTemplate, pendingOf, readRowLayout, sectionDoc, type StoredAdded, writeRowLayout } from './layout-rows.js';
 import { event, production, seat, section, venue } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -153,14 +153,7 @@ export class DrizzleSeatmapLayoutStore implements SeatmapLayoutStore {
             .where(and(eq(production.id, p.id), eq(production.promoterId, tenantId)));
         }
       },
-      templateOk: async (id) => {
-        if (!UUID.test(id)) return false;
-        const [t] = await tx
-          .select({ id: venue.id })
-          .from(venue)
-          .where(and(eq(venue.id, id), eq(venue.kind, 'TEMPLATE'), eq(venue.published, true)));
-        return t !== undefined;
-      },
+      templateOk: (id) => isPublishedTemplate(tx, id),
     };
   }
 }

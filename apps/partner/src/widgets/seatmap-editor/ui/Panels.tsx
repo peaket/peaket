@@ -10,7 +10,7 @@ import { FILL_DEFAULTS, fillRuleErrors } from '../model/fill';
 import { addTier, canRemoveTier, moveTier, removeTier, tierErrors, TIERS_MAX, updateTier } from '../model/price-tiers';
 import { patchSeats } from '../model/refine';
 import { setArcOf, setRectOf, type ShapeEdit } from '../model/section-move';
-import { arcProblem, isRectLike, moveVertex, rectParams, type RectParams } from '../model/shapes';
+import { arcProblem, isRectLike, moveVertex, rectParams, type RectParams, roundAngle } from '../model/shapes';
 import { type Arc, type FillRule, sectionOf, type Shape } from '@/entities/seatmap';
 import { NumField, Radio, TextField } from './fields';
 import { AutoOrderPanel } from './AutoOrderPanel';
@@ -20,7 +20,16 @@ import { applyFill, emptySections, fillEmpty, type FillPreview, jobError, previe
 
 const H = ({ children }: { children: string }) => <h2 className="t-md fw-b">{children}</h2>;
 
-export function PropsArea(props: { store: EditorStore; onMessage: (t: string) => void; onConfirmRefill: (n: number, go: () => void) => void }) {
+interface PropsAreaProps {
+  store: EditorStore;
+  /** 하지 못한 까닭 */
+  onMessage: (text: string) => void;
+  /** 여러 구역에 한 일의 결과 */
+  onDone: (text: string) => void;
+  onConfirmRefill: (n: number, go: () => void) => void;
+}
+
+export function PropsArea(props: PropsAreaProps) {
   const saving = useStore(props.store, (s) => s.saving);
   return (
     <fieldset className="col" disabled={saving} aria-busy={saving} style={{ gap: 12, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -29,12 +38,14 @@ export function PropsArea(props: { store: EditorStore; onMessage: (t: string) =>
   );
 }
 
-function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore; onMessage: (t: string) => void; onConfirmRefill: (n: number, go: () => void) => void }) {
+type PropsInnerProps = PropsAreaProps;
+
+function PropsInner({ store, onMessage, onDone, onConfirmRefill }: PropsInnerProps) {
   const step = useStore(store, (s) => s.step);
   const sel = useStore(store, (s) => s.sel);
   const seatCount = useStore(store, (s) => s.seatSel.size);
   const tool = useStore(store, (s) => s.tool);
-  if (step === 4) return <p className="t-sm muted">미리보기는 팬 화면처럼 읽기만 합니다. 구역을 누르면 확대됩니다.</p>;
+  if (step === 4) return <p className="t-sm muted">미리보기는 팬 화면처럼 읽기만 합니다. 끌면 움직이고 휠로 확대·축소하며, 구역을 누르면 그 구역으로 확대합니다.</p>;
   if (step === 3 && seatCount > 0)
     return (
       <>
@@ -47,8 +58,8 @@ function PropsInner({ store, onMessage, onConfirmRefill }: { store: EditorStore;
   if (step === 1 && sel) return <ShapeProps store={store} onMessage={onMessage} />;
   return (
     <>
-      {step === 2 ? <FillEmptyPanel store={store} onMessage={onMessage} /> : null}
-      {step === 3 ? <p className="t-sm muted">좌석을 누르거나 끌어 상자로 고르세요. 두 번 누르면 그 행 전체, Shift로 더합니다. 행을 통째로 고르면 휘기, 간격, 좌석 수를 바꿉니다.</p> : null}
+      {step === 2 ? <FillEmptyPanel store={store} onMessage={onMessage} onDone={onDone} /> : null}
+      {step === 3 ? <p className="t-sm muted">좌석을 눌러 고르세요. 두 번 누르면 그 행 전체이고 Shift로 더합니다. 여럿은 [상자로 고르기]나 Shift+끌기로 고릅니다. 행을 통째로 고르면 휘기, 간격, 좌석 수를 바꿉니다.</p> : null}
       <TiersPanel store={store} />
       {step === 1 ? <AutoOrderPanel store={store} /> : null}
       {step === 1 ? <CanvasSize store={store} /> : null}
@@ -160,7 +171,7 @@ function ArcFields({ shape, disabled, onArc, canvas }: { shape: Shape; disabled:
   const a = shape.arc!;
   const [error, setError] = useState<string | null>(null);
   const put = (k: keyof typeof a) => (v: number) => {
-    const next = { ...a, [k]: Math.round(v) };
+    const next = { ...a, [k]: k === 'startAngle' || k === 'endAngle' ? roundAngle(v) : Math.round(v) };
     const problem = arcProblem(next, canvas);
     setError(problem);
     if (!problem) onArc(next);
@@ -178,7 +189,9 @@ function ArcFields({ shape, disabled, onArc, canvas }: { shape: Shape; disabled:
 }
 
 /** ② 구역을 고르지 않았을 때: 구역을 고르라는 안내와 빈 구역을 한 번에 채우는 버튼 */
-function FillEmptyPanel({ store, onMessage }: { store: EditorStore; onMessage: (t: string) => void }) {
+type FillEmptyPanelProps = Pick<PropsAreaProps, 'store' | 'onMessage' | 'onDone'>;
+
+function FillEmptyPanel({ store, onMessage, onDone }: FillEmptyPanelProps) {
   const count = useStore(store, (s) => emptySections(s.doc).length);
   const locked = useStore(store, (s) => s.locked);
   const [busy, setBusy] = useState(false);
@@ -186,7 +199,7 @@ function FillEmptyPanel({ store, onMessage }: { store: EditorStore; onMessage: (
     setBusy(true);
     try {
       const done = await fillEmpty(store);
-      if (done) onMessage(done);
+      if (done) onDone(done);
     } catch (e) {
       const t = jobError(e);
       if (t) onMessage(t);

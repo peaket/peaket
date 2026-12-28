@@ -1,0 +1,22 @@
+{
+  "01-ok-small-hall.svg": { "result": "ok", "see": "구역 3개, 420석. '가격이 없는 등급이 2개' 안내" },
+  "02-ok-small-hall.json": { "result": "ok", "see": "구역 3개, 420석. R석 130,000원과 S석 90,000원이 그대로 들어옴" },
+  "03-ok-small-hall.csv": { "result": "ok", "see": "구역 3개, 420석. '무대가 없습니다'와 가격 안내(CSV에는 무대와 가격이 없음)" },
+  "04-ok-no-seats.svg": { "result": "ok", "see": "구역 3개, 0석. '좌석이 없는 구역이 3개' 안내" },
+  "05-ok-few-overlaps.csv": { "result": "ok", "see": "올릴 수 있지만 '서로 겹친 좌석이 2석' 안내" },
+  "11-bad-script.svg": { "result": "ACTIVE_CONTENT", "blockedInBrowser": true, "see": "고르자마자 막힘: 실행될 수 있는 내용이 든 SVG" },
+  "12-bad-onclick.svg": { "result": "ACTIVE_CONTENT", "blockedInBrowser": true, "see": "고르자마자 막힘: 실행될 수 있는 내용이 든 SVG" },
+  "13-bad-doctype.svg": { "result": "DOCTYPE_PRESENT", "blockedInBrowser": true, "see": "고르자마자 막힘: 문서 선언이 든 SVG" },
+  "14-bad-png-renamed.svg": { "result": "FORMAT_MISMATCH", "blockedInBrowser": true, "see": "고르자마자 막힘: 글자를 읽을 수 없는 파일(이미지의 확장자만 바꾼 것)" },
+  "15-bad-zipped.json": { "result": "COMPRESSED", "blockedInBrowser": true, "see": "고르자마자 막힘: 압축 파일은 받지 않음" },
+  "16-bad-icon.svg": { "result": "VENUE_TOO_SMALL", "see": "[가져오기] 뒤 막힘: 공연장이라기에는 너무 작음(아이콘 그림)" },
+  "17-bad-other-json.json": { "result": "FORMAT_MISMATCH", "blockedInBrowser": true, "see": "고르자마자 막힘: 좌석맵 JSON이 아님" },
+  "18-bad-header.csv": { "result": "FORMAT_MISMATCH", "blockedInBrowser": true, "see": "고르자마자 막힘: 첫 줄의 칸 이름이 다름" },
+  "19-bad-duplicate-seat.csv": { "result": "DUPLICATE_SEAT", "see": "[가져오기] 뒤 막힘: 좌석 번호가 겹침" },
+  "20-bad-coordinate.csv": { "result": "COORD_INVALID", "see": "[가져오기] 뒤 막힘: 3행의 좌표가 숫자가 아님" },
+  "21-bad-unknown-section.csv": { "result": "SHAPE_MISSING", "see": "[가져오기] 뒤 막힘: 마지막 줄 구역에 도형이 없음" },
+  "22-bad-seats-outside.json": { "result": "MOST_SEATS_OUTSIDE", "see": "[가져오기] 뒤 막힘: 좌석이 모두 구역 밖" },
+  "23-bad-out-of-canvas.json": { "result": "OUT_OF_CANVAS", "see": "[가져오기] 뒤 막힘: 좌석 하나가 캔버스 밖" },
+  "24-bad-proto-key.json": { "result": "FORMAT_MISMATCH", "see": "[가져오기] 뒤 막힘: 객체를 오염시키는 칸(__proto__)이 든 파일" },
+  "25-bad-too-large.csv": { "result": "TOO_LARGE", "blockedInBrowser": true, "see": "고르자마자 막힘: 10MB가 넘음" }
+}

@@ -155,10 +155,21 @@ export function SelectionBar({ store, busy, onRefine, onDelete }: { store: Edito
   const locked = useStore(store, (s) => s.locked);
   const saving = useStore(store, (s) => s.saving);
   const off = busy || locked || saving || n === 0;
+  const isBoxSelect = tool === 'boxSelect';
   return (
-    <div className="row wrap" role="group" aria-label="고른 좌석 다듬기" style={{ gap: 6 }}>
+    <div className="card row wrap" role="group" aria-label="고른 좌석 다듬기" style={{ padding: '8px 10px', gap: 6 }}>
       <span className="t-sm fw-b" role="status">{`좌석 ${n.toLocaleString('ko-KR')}석 선택`}</span>
-      <span className="t-xs muted">옮기기: 끌기·화살표 10cm·Shift+화살표 1m</span>
+      <div className="seg" role="group" aria-label="끌 때 할 일">
+        <button className={isBoxSelect ? 'seg-item' : 'seg-item is-active'} type="button" aria-pressed={!isBoxSelect} onClick={() => store.getState().setTool('select')}>
+          <i className="ic ic-hand" aria-hidden="true" />
+          화면 이동
+        </button>
+        <button className={isBoxSelect ? 'seg-item is-active' : 'seg-item'} type="button" aria-pressed={isBoxSelect} onClick={() => store.getState().setTool('boxSelect')}>
+          <i className="ic ic-rect" aria-hidden="true" />
+          상자로 고르기
+        </button>
+      </div>
+      <span className="t-xs muted">좌석은 눌러 고릅니다(Shift+끌기는 상자로 고르기). 고른 좌석은 끌거나 화살표 10cm·Shift+화살표 1m로 옮깁니다</span>
       <button className="btn btn-outline btn-sm" type="button" disabled={off} onClick={() => onRefine('align')}>
         줄 맞추기
       </button>

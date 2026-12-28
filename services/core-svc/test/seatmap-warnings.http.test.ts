@@ -98,6 +98,7 @@ describe('ADR-0607 결정 7 등록하기 전 가져오기', () => {
 
   test('PD-20 공연 없이 해석 결과를 받고 아무것도 저장하지 않는다. X-Requested-With이 없으면 400, 파트너가 아니면 막는다 [ASVS v5.0.0-3.5.1]', async () => {
     const before = repo.productions.size;
+    parsed = { ...layout, sections: [{ ...layout.sections[0]!, seats: layout.sections[0]!.seats!.slice(0, 10).map((s, i) => ({ ...s, x: 60 * (i + 1), y: 60 })) }] };
     const r = await importDraft(identity.partner(randomUUID(), 'partner_member'));
     expect(r.statusCode, r.payload).toBe(200);
     expect(CreatePartnerSeatmapImportResponse.parse(JSON.parse(r.payload)).ok).toBe(true);

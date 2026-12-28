@@ -23,9 +23,10 @@ const LIMIT = 8;
 
 const load = () => import('@/shared/api');
 
-export async function createProduction(body: unknown, idempotencyKey: string): Promise<ProductionCreated> {
+/** 공연 등록. 좌석맵이 실린 큰 본문은 서버가 오래 걸려 시간 한도(timeoutMs)를 늘려 준다 */
+export async function createProduction(body: unknown, idempotencyKey: string, timeoutMs?: number): Promise<ProductionCreated> {
   const { partnerApi, OPERATIONS } = await load();
-  return partnerApi().request<ProductionCreated>(OPERATIONS.createPartnerProduction, { body, idempotencyKey });
+  return partnerApi().request<ProductionCreated>(OPERATIONS.createPartnerProduction, { body, idempotencyKey, ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
 }
 
 /**

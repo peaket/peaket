@@ -10,6 +10,7 @@ import { canRetry, DETAIL_MAX, imageErrors, imagesOfKind, moveImage, placePicked
 import { uploadProductionImage } from '../../model/wizard-api';
 import { fileState, useImageFiles } from './image-files';
 import { ImageSlot } from './ImageSlot';
+import { UploadedImages } from './UploadedImages';
 import { useRetryClock } from './use-retry-clock';
 
 export interface EditImagesProps {
@@ -27,9 +28,6 @@ interface Batch {
   /** 이 묶음을 올리기 전부터 서버에 있던 상세 장수. 처음 올릴 때 정하고 묶음이 끝날 때까지 바꾸지 않는다 */
   detailBase: number | null;
 }
-
-/** 목록에 보일 가장 작은 파생본(openapi derivatives). url은 파생본 주소의 앞부분이라 그대로는 그림이 아니다 */
-const THUMBNAIL = '320.webp';
 
 const EMPTY: Batch = { rows: [], uploaded: new Set(), detailBase: null };
 
@@ -163,20 +161,7 @@ export function EditImages({ productionId, images, onUploaded }: EditImagesProps
       }}
       onRetry={(key) => void upload([key])}
     >
-      {current.length > 0 ? (
-        <ul className="col" style={{ gap: 6 }} aria-label={kind === 'POSTER' ? '올라간 포스터' : `올라간 상세 이미지 ${current.length}장`}>
-          {current.map((img) => (
-            <li key={img.imageId} className="row" style={{ gap: 8 }}>
-              {img.derivatives[THUMBNAIL] ? (
-                <img src={img.derivatives[THUMBNAIL]} alt="" width={39} height={52} loading="lazy" style={{ width: 39, height: 52, objectFit: 'cover', flex: 'none', borderRadius: 'var(--r-sm)' }} />
-              ) : null}
-              <span className={kind === 'POSTER' ? 'badge badge-primary' : 'badge'}>{kind === 'POSTER' ? '포스터' : `상세 ${img.order + 1}`}</span>
-              <span className="t-sm grow">{img.alt}</span>
-              {img.takenDownAt ? <span className="badge badge-danger">운영팀이 내림</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <UploadedImages kind={kind} images={current} />
       <span className="t-sm muted">{note}</span>
     </ImageSlot>
   );

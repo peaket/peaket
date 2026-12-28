@@ -5,7 +5,8 @@
 // 오류는 표(줄·칸·쉬운 문구, 서버가 준 1,000개까지)로 보이고 반영하지 않는다. SVG_IGNORED는 이름만 글자로 보인다.
 import { CSV_HEADER } from './export.ts';
 import { issueText } from './issues.ts';
-import type { Issue } from '../../../entities/seatmap/index.ts';
+import { fieldLabel } from './save-answer.ts';
+import { docFromLayout, seatTier, seatTotal, sectionsInOrder, type EditorDoc, type Issue } from '../../../entities/seatmap/index.ts';
 
 /** 한 파일의 상한(바이트, 서버 SEATMAP_FILE_MAX_BYTES와 같은 10MB [가정]) */
 export const IMPORT_MAX_BYTES = 10 * 1024 * 1024;
@@ -38,6 +39,9 @@ export const IMPORT_EXTENSION: Record<ImportFormat, string> = { SVG: '.svg', JSO
 const NOT_UTF8_TEXT = '글자를 읽을 수 없는 파일입니다. UTF-8로 저장한 좌석맵 파일인지 확인해 주세요';
 const NOT_SVG_TEXT = 'SVG 파일이 아닙니다. 확장자만 바꾼 파일은 가져올 수 없습니다';
 const DOCTYPE_TEXT = '문서 선언(<!DOCTYPE>)이 든 SVG는 안전을 위해 읽지 않습니다. 그 줄을 지우고 다시 골라 주세요';
+const ACTIVE_SVG_TEXT = '스크립트처럼 실행될 수 있는 내용이 든 SVG는 안전을 위해 가져오지 않습니다. 그리기 도구에서 도형만 남겨 다시 저장해 주세요';
+/** 서버 읽개(seatmap-worker svg.ts)가 막는 것과 같은 갈래. 여기서는 빨리 알리려고 글자로만 찾고, 최종 판정은 서버가 한다 */
+const ACTIVE_SVG = /<(?:[\w.-]+:)?(?:script|foreignObject|iframe|object|embed)[\s/>]|<[^>]*\son[a-z]+\s*=\s*["']/i;
 const NOT_JSON_TEXT = '좌석맵 JSON 파일이 아닙니다. 에디터에서 내보낸 JSON과 같은 모양이어야 합니다';
 const NOT_CSV_TEXT = `좌석맵 CSV 파일이 아닙니다. 첫 줄의 칸이 차례대로 ${CSV_HEADER.join(', ')}이어야 합니다`;
 const UNREADABLE_TEXT = '파일을 읽지 못했습니다. 고른 뒤에 바뀌었거나 옮겨졌을 수 있습니다. 다시 골라 주세요';
@@ -58,7 +62,8 @@ function hasSvgRoot(text: string): boolean {
 function svgProblem(text: string): string | null {
   // 서버는 어디에 있든 받지 않는다(주석 안이라도)
   if (/<!(?:DOCTYPE|ENTITY)/i.test(text)) return DOCTYPE_TEXT;
-  return hasSvgRoot(text) ? null : NOT_SVG_TEXT;
+  if (!hasSvgRoot(text)) return NOT_SVG_TEXT;
+  return ACTIVE_SVG.test(text) ? ACTIVE_SVG_TEXT : null;
 }
 
 function jsonProblem(text: string): string | null {
@@ -112,8 +117,18 @@ export interface ImportRow {
   text: string;
 }
 
+/** 읽은 배치의 크기. 고른 파일이 그 공연장이 맞는지 사람이 보고 판단한다 */
+export interface ImportSummary {
+  sections: number;
+  seats: number;
+  tiers: number;
+}
+
 export interface ImportView {
   ok: boolean;
+  summary: ImportSummary;
+  /** 가져올 수는 있지만 올린 뒤 고쳐야 할 것 */
+  cautions: string[];
   rows: ImportRow[];
   /** 서버가 준 오류 수(표는 1,000개까지) */
   errorCount: number;
@@ -122,14 +137,43 @@ export interface ImportView {
   layout: unknown;
 }
 
+/** 줄 번호가 있으면 파일의 칸 이름 그대로, 없으면(배치를 다시 본 오류) 사람이 읽는 자리 */
+const placeOf = (e: Issue) => (Number(e.line) > 0 ? String(e.field ?? '') : fieldLabel(String(e.field ?? ''), []));
+
+const count = (n: number) => n.toLocaleString('ko-KR');
+
+/** 좌석이 실제로 쓰는 등급 */
+const usedTiers = (doc: EditorDoc) => [...new Set(sectionsInOrder(doc).flatMap((s) => s.seats.map((x) => seatTier(s, x)).filter((t) => t !== undefined)))];
+
+function cautionsOf(doc: EditorDoc, warnings: readonly Record<string, unknown>[]): string[] {
+  const seatsWith = (code: string) => Number(warnings.find((w) => w.code === code)?.seatCount) || 0;
+  const [overlap, outside] = [seatsWith('SEAT_OVERLAP'), seatsWith('SEAT_OUTSIDE_SHAPE')];
+  const empty = sectionsInOrder(doc).filter((s) => s.seats.length === 0).length;
+  const priced = new Set(doc.priceTiers.filter((t) => t.price !== null).map((t) => t.tierId));
+  const unpriced = usedTiers(doc).filter((t) => !priced.has(t));
+  const noTier = sectionsInOrder(doc).reduce((n, s) => n + s.seats.filter((x) => seatTier(s, x) === undefined).length, 0);
+  return [
+    ...(doc.stage.length === 0 ? ['무대가 없습니다. 무대를 그려야 좌석 방향과 자동 배정 차례가 맞습니다'] : []),
+    ...(empty > 0 ? [`좌석이 없는 구역이 ${count(empty)}개입니다. [좌석 채우기]에서 채워 주세요`] : []),
+    ...(noTier > 0 ? [`등급이 없는 좌석이 ${count(noTier)}석입니다`] : []),
+    ...(unpriced.length > 0 ? [`가격이 없는 등급이 ${count(unpriced.length)}개입니다. [등급과 가격]에서 가격을 넣어 주세요`] : []),
+    ...(overlap > 0 ? [`서로 겹친 좌석이 ${count(overlap)}석입니다`] : []),
+    ...(outside > 0 ? [`구역 밖에 있는 좌석이 ${count(outside)}석입니다`] : []),
+  ];
+}
+
 /** 가져오기 200 결과(SeatMapImportResult) → 대화상자 */
 export function importView(result: unknown): ImportView {
   const r = isObj(result) ? result : {};
   const errors = (Array.isArray(r.errors) ? r.errors : []).filter(isObj) as unknown as Issue[];
-  const ignored = (Array.isArray(r.warnings) ? r.warnings : []).filter(isObj).filter((w) => w.code === 'SVG_IGNORED').flatMap((w) => (Array.isArray(w.ignored) ? w.ignored.map(String) : []));
+  const warnings = (Array.isArray(r.warnings) ? r.warnings : []).filter(isObj);
+  const ignored = warnings.filter((w) => w.code === 'SVG_IGNORED').flatMap((w) => (Array.isArray(w.ignored) ? w.ignored.map(String) : []));
+  const doc = docFromLayout(r.layout);
   return {
     ok: r.ok === true && errors.length === 0,
-    rows: errors.slice(0, ISSUES_SHOWN_MAX).map((e) => ({ line: Number(e.line) || 0, field: String(e.field ?? ''), text: issueText(String(e.code ?? '')) })),
+    summary: { sections: doc.order.length, seats: seatTotal(doc), tiers: usedTiers(doc).length },
+    cautions: cautionsOf(doc, warnings),
+    rows: errors.slice(0, ISSUES_SHOWN_MAX).map((e) => ({ line: Number(e.line) || 0, field: placeOf(e), text: issueText(String(e.code ?? '')) })),
     errorCount: errors.length,
     ignoredText: ignored.length > 0 ? `읽지 않고 넘긴 요소: ${[...new Set(ignored)].join(', ')}` : null,
     layout: r.layout,
@@ -137,9 +181,10 @@ export function importView(result: unknown): ImportView {
 }
 
 /** 가져오기 오류 답 → 문구 */
-export function importFailureText(status: number, type: string): string {
+export function importFailureText(status: number, type: string, code?: unknown): string {
   if (type === 'feature-off') return '좌석맵 파일 가져오기는 아직 열지 않은 기능입니다. 편집 화면에서 직접 그려 주세요';
   if (status === 413 || type === 'seatmap-import-too-large') return TOO_LARGE_TEXT;
+  if (type === 'seatmap-import-rejected' && typeof code === 'string') return `좌석맵 파일을 가져오지 않았습니다. ${issueText(code)}`;
   if (status === 422 || type === 'seatmap-import-rejected') return '좌석맵 파일을 읽지 않았습니다. 형식과 내용이 맞는지, 좌석 5만·구역 500개를 넘지 않는지 확인해 주세요';
   if (status === 429) return '지금 올리는 파일이 많습니다. 잠시 뒤 다시 올려 주세요';
   if (status === 503) return '좌석맵 파일을 잠시 확인할 수 없습니다. 잠시 뒤 파일을 다시 올려 주세요';

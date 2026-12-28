@@ -97,11 +97,15 @@ export function failedAnswer(f: Failure, nowMs: number): SaveAnswer {
 /** [좌석맵 저장]을 눌러도 되는가(429·503 뒤 Retry-After 동안 잠근다) */
 export const canSave = (busyUntil: number | null, nowMs: number) => busyUntil === null || nowMs >= busyUntil;
 
+/** 계약의 칸 이름 → 화면에서 부르는 이름 */
+const PART_NAME: Record<string, string> = { canvas: '캔버스', layout: '좌석맵', stage: '무대', sections: '구역', seats: '좌석', shape: '도형', name: '이름', level: '층', label: '이름 자리', row: '열', number: '번호', tierId: '등급', gateZone: '입장 게이트', seatId: '좌석 ID', sectionId: '구역 ID' };
+const partName = (part: string) => (Object.hasOwn(PART_NAME, part) ? PART_NAME[part]! : part);
+
 /** 오류 칸 이름 → 사람이 읽는 자리('A구역 3번째 좌석 등급' 같은 꼴). 모르는 꼴은 그대로 */
 export function fieldLabel(field: string, sectionNames: readonly string[]): string {
   const m = /^sections\[(\d+)\](?:\.seats\[(\d+)\])?(?:\.(\w+))?/.exec(field);
-  if (!m) return field;
+  if (!m) return partName(field);
   const name = sectionNames[Number(m[1])] ?? `${Number(m[1]) + 1}번째 구역`;
   const seat = m[2] !== undefined ? ` ${Number(m[2]) + 1}번째 좌석` : '';
-  return `${name}${seat}${m[3] ? ` ${m[3]}` : ''}`;
+  return `${name}${seat}${m[3] ? ` ${partName(m[3])}` : ''}`;
 }

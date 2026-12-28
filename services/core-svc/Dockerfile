@@ -2,7 +2,7 @@
 # docker build -f services/core-svc/Dockerfile -t peaket/core-svc:demo .
 # - 기본 이미지·설치·실행 이미지 규칙은 packages/platform/template/Dockerfile과 같다
 # - 좌석맵 작업자(seatmap-worker)는 같은 이미지의 다른 명령(node dist/seatmap-worker/main.js)으로 띄운다
-# - seed/seatmap-templates는 배포 때 넣는 정적 JSON이라 실행 이미지에 남긴다
+# - seed/seatmap-templates와 seed/catalog-directory는 배포 때 넣는 정적 JSON이라 실행 이미지에 남긴다
 FROM node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d AS build
 WORKDIR /repo
 RUN npm install --global pnpm@12.16.0

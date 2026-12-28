@@ -1,94 +1,82 @@
 'use client';
-// 미리보기(d5 §6.5 '미리보기', FE-T38 ④): 편집 문서를 팬 좌석맵 파일 모양(SeatMapColumns)으로 바꿔 decodeLayout을 지난 값을
-// 팬 좌석맵 패키지의 그리기 엔진(SeatMapEngine, 메인 스레드)에 준다. 처음에는 전체 배치이고 구역을 누르면 그 구역으로 확대한다.
-// createSeatMap은 파일 주소를 받아 blob: 주소가 CSP connect-src에 걸리므로 쓰지 않는다(ADR-0264 결정 27).
-// 하위 경로(./engine·./layout)로 가져온다(뿌리는 Zod를 쓰는 Worker 메시지 정의까지 싣는다, 결정 42). 파일이 풀리지 않으면 이 칸에만 알린다(결정 40).
-import { useEffect, useRef, useState } from 'react';
+// 미리보기(d5 §6.5 '미리보기', FE-T38 ④): 팬에게 보일 좌석맵을 화면 안에 그리고, [크게 보기]로 화면 전체에 띄운다.
+import { type RefObject, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { SeatMapEngine } from '@peaket/seatmap/engine';
-import { LayoutError, type SeatMapColumnsFile } from '@peaket/seatmap/layout';
-import { previewColumns } from '../model/doc';
+import { FullScreenViewer } from '@/shared/ui/FullScreenViewer';
 import type { EditorStore } from '../model/store';
+import { PreviewCanvas, type PreviewHandle, type PreviewLevel } from './PreviewCanvas';
+
+const LEVEL_TEXT: Record<PreviewLevel, string> = {
+  overview: '전체 배치',
+  zoomed: '확대한 배치',
+  seats: '확대한 좌석',
+  empty: '좌석이 없어 미리보기를 그릴 수 없습니다. 좌석을 채운 뒤 보세요.',
+  error: '미리보기를 그리지 못했습니다',
+};
+const ZOOM_FACTOR = 1.5;
+
+function ZoomButtons({ view, isDisabled }: { view: RefObject<PreviewHandle | null>; isDisabled: boolean }) {
+  return (
+    <div className="row" role="group" aria-label="미리보기 배율" style={{ gap: 4 }}>
+      <button className="icon-btn icon-btn-sm" type="button" aria-label="축소" disabled={isDisabled} onClick={() => view.current?.zoomBy(1 / ZOOM_FACTOR)}>
+        <i className="ic ic-zoom-out" aria-hidden="true" />
+      </button>
+      <button className="icon-btn icon-btn-sm" type="button" aria-label="확대" disabled={isDisabled} onClick={() => view.current?.zoomBy(ZOOM_FACTOR)}>
+        <i className="ic ic-zoom-in" aria-hidden="true" />
+      </button>
+      <button className="btn btn-text btn-sm" type="button" disabled={isDisabled} onClick={() => view.current?.fit()}>
+        화면에 맞추기
+      </button>
+    </div>
+  );
+}
 
 export function Preview({ store }: { store: EditorStore }) {
   const doc = useStore(store, (s) => s.doc);
   const version = useStore(store, (s) => s.version);
-  const ref = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<SeatMapEngine | null>(null);
-  const [level, setLevel] = useState<'overview' | 'seats' | 'empty' | 'error'>('overview');
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const file = previewColumns(doc, version) as SeatMapColumnsFile | undefined;
-    if (!file) {
-      setLevel('empty');
-      return;
-    }
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 800;
-    const h = canvas.clientHeight || 520;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext('2d')!;
-    const e = new SeatMapEngine({ ctx: ctx as never, width: w, height: h, dpr, theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', tierNames: Object.fromEntries(doc.priceTiers.map((t) => [t.tierId, t.name])), tierRank: doc.priceTiers.map((t) => t.tierId) });
-    try {
-      e.load(file);
-    } catch (err) {
-      if (!(err instanceof LayoutError)) throw err;
-      engine.current = null;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      setLevel('error');
-      return;
-    }
-    // 판매 상태가 없는 편집 문서라 모든 좌석을 판매 가능으로 그린다
-    e.hasState = true;
-    e.draw();
-    engine.current = e;
-    setLevel(e.level() === 'seats' ? 'seats' : 'overview');
-    return () => {
-      engine.current = null;
-    };
-  }, [doc, version]);
-  const redraw = () => {
-    const e = engine.current;
-    if (!e) return;
-    e.draw();
-    setLevel(e.level() === 'seats' ? 'seats' : 'overview');
-  };
+  const view = useRef<PreviewHandle>(null);
+  const [level, setLevel] = useState<PreviewLevel>('overview');
+  const [isLarge, setIsLarge] = useState(false);
+  const isBlank = level === 'empty' || level === 'error';
   return (
     <div className="col" style={{ gap: 8 }}>
-      <div className="row" style={{ gap: 6 }}>
+      <div className="row wrap" style={{ gap: 6 }}>
         <span className="t-sm" role="status">
-          {level === 'error' ? '미리보기를 그리지 못했습니다' : level === 'empty' ? '좌석이 없어 미리보기를 그릴 수 없습니다. 좌석을 채운 뒤 보세요.' : level === 'seats' ? '확대한 좌석' : '전체 배치'}
+          {LEVEL_TEXT[level]}
         </span>
         <span className="grow" />
-        <button className="btn btn-outline btn-sm" type="button" disabled={level === 'empty' || level === 'error'} onClick={() => { engine.current?.fitAll(); redraw(); }}>
-          전체 보기
+        <ZoomButtons view={view} isDisabled={isBlank} />
+        <button className="btn btn-outline btn-sm" type="button" disabled={isBlank} onClick={() => setIsLarge(true)}>
+          <i className="ic ic-external" aria-hidden="true" />
+          크게 보기
         </button>
       </div>
-      <canvas
-        ref={ref}
-        aria-label="좌석맵 미리보기. 구역을 누르면 그 구역으로 확대합니다"
-        role="img"
-        style={{ width: '100%', height: 520, borderRadius: 8, background: 'var(--bg-subtle, #f8fafc)' }}
-        onClick={(ev) => {
-          const e = engine.current;
-          if (!e) return;
-          const r = ev.currentTarget.getBoundingClientRect();
-          const s = e.sectionAt(ev.clientX - r.left, ev.clientY - r.top);
-          if (s >= 0) {
-            e.focusSection(s);
-            redraw();
-          }
-        }}
-        onWheel={(ev) => {
-          const e = engine.current;
-          if (!e) return;
-          const r = ev.currentTarget.getBoundingClientRect();
-          e.zoomBy(ev.deltaY < 0 ? 1.2 : 1 / 1.2, ev.clientX - r.left, ev.clientY - r.top);
-          redraw();
-        }}
-      />
+      {/* 휴대폰에서는 위아래로 쓸면 페이지가 움직여야 한다 */}
+      <PreviewCanvas ref={view} doc={doc} version={version} onLevel={setLevel} style={{ height: 520, touchAction: 'pan-y' }} />
+      {isLarge ? <LargePreview store={store} onClose={() => setIsLarge(false)} /> : null}
     </div>
+  );
+}
+
+function LargePreview({ store, onClose }: { store: EditorStore; onClose: () => void }) {
+  const doc = useStore(store, (s) => s.doc);
+  const version = useStore(store, (s) => s.version);
+  const view = useRef<PreviewHandle>(null);
+  const [level, setLevel] = useState<PreviewLevel>('overview');
+  return (
+    <FullScreenViewer
+      title="좌석맵 크게 보기"
+      onClose={onClose}
+      actions={
+        <>
+          <span className="t-sm muted max-md:hidden" role="status">
+            {LEVEL_TEXT[level]}
+          </span>
+          <ZoomButtons view={view} isDisabled={false} />
+        </>
+      }
+    >
+      <PreviewCanvas ref={view} doc={doc} version={version} onLevel={setLevel} style={{ flex: 1, minHeight: 0, background: 'var(--surface)', touchAction: 'none' }} />
+    </FullScreenViewer>
   );
 }

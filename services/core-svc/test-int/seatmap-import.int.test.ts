@@ -164,7 +164,7 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
     expect([outside.connections(), outside.requests()]).toEqual([1, 1]);
     outside.reset();
     const before = worker.parses().length;
-    const xxe = `<?xml version="1.0"?>\n<!DOCTYPE svg [ <!ENTITY ext SYSTEM "${outside.url}/xxe"> <!ENTITY % p SYSTEM "${outside.url}/dtd"> %p; ]>\n${svg('<polygon data-section="&ext;" points="0,0 10,0 10,10"/>')}`;
+    const xxe = `<?xml version="1.0"?>\n<!DOCTYPE svg [ <!ENTITY ext SYSTEM "${outside.url}/xxe"> <!ENTITY % p SYSTEM "${outside.url}/dtd"> %p; ]>\n${svg('<polygon data-section="&ext;" points="0,0 900,0 900,900"/>')}`;
     const r = await importFile(main, { format: 'SVG', file: enc(xxe) });
     expect(r.statusCode).toBe(422);
     expect(json(r)).toMatchObject({ type: `${P}seatmap-import-rejected`, status: 422, detail: 'DOCTYPE_PRESENT' });
@@ -177,7 +177,7 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
 
   test('S-T32 ② DOCTYPE와 엔터티 확장으로 부풀린 SVG도 422이고 바깥 연결이 0번이다 [ASVS v5.0.0-1.5.1]', async () => {
     outside.reset();
-    const lol = ['<?xml version="1.0"?>', '<!DOCTYPE lolz [', ' <!ENTITY lol "lol">', ...Array.from({ length: 9 }, (_, i) => ` <!ENTITY lol${i + 1} "${`&lol${i === 0 ? '' : i};`.repeat(10)}">`), ` <!ENTITY far SYSTEM "${outside.url}/far">`, ']>', svg('<polygon data-section="&lol9;&far;" points="0,0 1,0 1,1"/>')].join('\n');
+    const lol = ['<?xml version="1.0"?>', '<!DOCTYPE lolz [', ' <!ENTITY lol "lol">', ...Array.from({ length: 9 }, (_, i) => ` <!ENTITY lol${i + 1} "${`&lol${i === 0 ? '' : i};`.repeat(10)}">`), ` <!ENTITY far SYSTEM "${outside.url}/far">`, ']>', svg('<polygon data-section="&lol9;&far;" points="0,0 900,0 900,900"/>')].join('\n');
     const r = await importFile(main, { format: 'SVG', file: enc(lol) });
     expect(r.statusCode).toBe(422);
     expect(json(r)).toMatchObject({ type: `${P}seatmap-import-rejected`, detail: 'DOCTYPE_PRESENT' });
@@ -185,15 +185,13 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
     expect([outside.connections(), outside.requests()]).toEqual([0, 0]);
   });
 
-  test('S-T32 ③ script·foreignObject·image·use·style·바깥 href는 읽지 않고 SVG_IGNORED 경고로만 나오며 정한 도형만 읽는다 [ASVS v5.0.0-1.3.4] [ASVS v5.0.0-1.3.6] [ASVS v5.0.0-13.2.5]', async () => {
+  test('S-T32 ③ image·use·style·바깥 href는 읽지 않고 SVG_IGNORED 경고로만 나오며 정한 도형만 읽는다 [ASVS v5.0.0-1.3.4] [ASVS v5.0.0-1.3.6] [ASVS v5.0.0-13.2.5]', async () => {
     outside.reset();
     const file = svg(`<style>@import url("${outside.url}/css");</style>
-<script><![CDATA[ fetch("${outside.url}/js") ]]></script>
-<foreignObject width="10" height="10"><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>
 <image href="${outside.url}/img.png" width="10" height="10"/>
 <use xlink:href="${outside.url}/s.svg#a"/>
 <rect data-kind="stage" x="0" y="0" width="1000" height="100" style="fill:url(${outside.url}/f)"/>
-<polygon data-section="A" points="0,200 500,200 500,600 0,600" onclick="x()"/>
+<polygon data-section="A" points="0,200 500,200 500,600 0,600"/>
 <circle data-section="A" data-row="1" data-number="1" cx="10" cy="210" href="${outside.url}/c"/>`);
     const r = await importFile(main, { format: 'SVG', file: enc(file) });
     expect(r.statusCode).toBe(200);
@@ -206,7 +204,7 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
       },
       errors: [],
       warnings: [
-        { code: 'SVG_IGNORED', ignored: ['style', 'script', 'foreignObject', 'image', 'use', 'onclick', 'href'] },
+        { code: 'SVG_IGNORED', ignored: ['style', 'image', 'use', 'href'] },
         { code: 'W1', seatCount: 0, seatIds: [] },
       ],
     });
@@ -215,8 +213,16 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
     expect([outside.connections(), outside.requests()]).toEqual([0, 0]);
   });
 
+  test('S-T32 ③ script가 든 SVG는 422 seatmap-import-rejected(ACTIVE_CONTENT)이고 바깥을 부르지 않는다 [ASVS v5.0.0-1.3.4]', async () => {
+    outside.reset();
+    const r = await importFile(main, { format: 'SVG', file: enc(svg(`<polygon data-section="A" points="0,200 500,200 500,600 0,600"/><script href="${outside.url}/js"/>`)) });
+    expect(r.statusCode).toBe(422);
+    expect(json(r)).toMatchObject({ type: `${P}seatmap-import-rejected`, code: 'ACTIVE_CONTENT' });
+    expect([outside.connections(), outside.requests()]).toEqual([0, 0]);
+  });
+
   test('S-T32 ④ 10MB 정확히는 해석하고 1바이트 넘으면 413이며 작업을 부르지 않는다 [ASVS v5.0.0-5.1.1] [ASVS v5.0.0-15.2.2]', async () => {
-    const head = svg('<polygon data-section="A" points="0,0 10,0 10,10"/>\n<!--');
+    const head = svg('<polygon data-section="A" points="0,0 900,0 900,900"/>\n<!--');
     const pad = (n: number) => enc(`${head}${'x'.repeat(n - head.length - '-->\n</svg>'.length)}-->\n</svg>`);
     const before = worker.parses().length;
     const at = await importFile(main, { format: 'SVG', file: pad(10 * MiB) });
@@ -233,7 +239,7 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
 
   test('S-T32 ④ 압축 파일(gzip·zip)은 413이고 작업을 부르지 않는다 [ASVS v5.0.0-5.1.1] [ASVS v5.0.0-5.2.2]', async () => {
     const before = worker.parses().length;
-    const gz = gzipSync(enc(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>')));
+    const gz = gzipSync(enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>')));
     const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...enc('seatmap.svg')]);
     for (const file of [gz, zip]) {
       const r = await importFile(main, { format: 'SVG', file });
@@ -262,11 +268,11 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
   }, 60_000);
 
   test('S-T32 ⑥ format이 JSON인데 내용이 SVG면 422 FORMAT_MISMATCH다(파일 이름·확장자는 보지 않는다) [ASVS v5.0.0-5.2.2]', async () => {
-    const r = await importFile(main, { format: 'JSON', file: enc(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>')), name: 'layout.json', type: 'application/json' });
+    const r = await importFile(main, { format: 'JSON', file: enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>')), name: 'layout.json', type: 'application/json' });
     expect(r.statusCode).toBe(422);
     expect(json(r)).toMatchObject({ type: `${P}seatmap-import-rejected`, detail: 'FORMAT_MISMATCH' });
     // 파일 이름·확장자·파일 칸 형식이 SVG라도 요청의 format(JSON)으로만 읽는다
-    const named = await importFile(main, { format: 'JSON', file: enc(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>')), name: 'map.svg', type: 'image/svg+xml' });
+    const named = await importFile(main, { format: 'JSON', file: enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>')), name: 'map.svg', type: 'image/svg+xml' });
     expect(json(named)).toMatchObject({ status: 422, detail: 'FORMAT_MISMATCH' });
   });
 
@@ -301,21 +307,21 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
   }, 60_000);
 
   test('S-T32 ⑧ 구역 이름에 제어 문자·양방향 제어 문자를 넣은 CSV는 그 문자를 지운 이름으로 읽는다 [ASVS v5.0.0-1.1.1] [ASVS v5.0.0-1.3.5]', async () => {
-    const csv = ['section,row,number,x,y,tier,wheelchair,gate,shape', '"V\u202eIP\u2066석\u2069\u0007\u200f",1,1,10,10,R,true,동문,"0 0;100 0;100 100;0 100"', 'VIP석,1,2,20,10,R,,동문,'].join('\n');
+    const csv = ['section,row,number,x,y,tier,wheelchair,gate,shape', '"V\u202eIP\u2066석\u2069\u0007\u200f",1,1,100,100,R,true,동문,"0 0;1000 0;1000 1000;0 1000"', 'VIP석,1,2,200,100,R,,동문,'].join('\n');
     const r = await importFile(main, { format: 'CSV', file: enc(csv) });
     expect(r.statusCode).toBe(200);
     expect(json(r)).toEqual({
       ok: true,
-      layout: { canvas: { width: 100, height: 100 }, stage: [], sections: [{ sectionId: '1', name: 'VIP석', shape: { kind: 'POLYGON', points: [[0, 0], [100, 0], [100, 100], [0, 100]] }, seats: [{ seatId: '1-1-1', row: '1', number: 1, x: 10, y: 10, tierId: 'R', wheelchair: true, gateZone: '동문' }, { seatId: '1-1-2', row: '1', number: 2, x: 20, y: 10, tierId: 'R', gateZone: '동문' }] }] },
+      layout: { canvas: { width: 1000, height: 1000 }, stage: [], sections: [{ sectionId: '1', name: 'VIP석', shape: { kind: 'POLYGON', points: [[0, 0], [1000, 0], [1000, 1000], [0, 1000]] }, seats: [{ seatId: '1-1-1', row: '1', number: 1, x: 100, y: 100, tierId: 'R', wheelchair: true, gateZone: '동문' }, { seatId: '1-1-2', row: '1', number: 2, x: 200, y: 100, tierId: 'R', gateZone: '동문' }] }] },
       errors: [],
-      warnings: [{ code: 'SEAT_OVERLAP', seatCount: 2, seatIds: ['1-1-1', '1-1-2'] }],
+      warnings: [],
     });
   });
 
   test('S-T38 ② 한글 열 이름 CSV를 가져와 저장하면 팬 파일 좌석 ID가 모두 소문자 UUID이고 purchase-svc 판 해석기와 홀드 좌석 ID 꼴을 지난다 [ASVS v5.0.0-2.2.2]', async () => {
     const eventId = randomUUID();
     await admin.db.insert(event).values({ id: eventId, productionId: PROD_A, promoterId: A, openAt: new Date('2026-11-20T11:00:00Z'), startsAt: new Date('2026-12-24T10:00:00Z'), endsAt: new Date('2026-12-24T12:00:00Z') });
-    const csv = ['section,row,number,x,y,tier,wheelchair,gate,shape', '가구역,가,1,10,10,R,,,"0 0;100 0;100 100;0 100"', '가구역,가,2,20,10,R,,,', '가구역,나,1,10,20,R,,,', '나구역,다,1,110,10,R,,,"100 0;200 0;200 100;100 100"'].join('\n');
+    const csv = ['section,row,number,x,y,tier,wheelchair,gate,shape', '가구역,가,1,100,100,R,,,"0 0;1000 0;1000 1000;0 1000"', '가구역,가,2,200,100,R,,,', '가구역,나,1,100,200,R,,,', '나구역,다,1,1100,100,R,,,"1000 0;2000 0;2000 1000;1000 1000"'].join('\n');
     const r = await importFile(main, { format: 'CSV', file: enc(csv) });
     expect(r.statusCode).toBe(200);
     const layout = json(r).layout as Record<string, unknown>;
@@ -347,8 +353,8 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
     const nameMarker = `NAME${randomUUID().replaceAll('-', '')}`;
     const payloads: string[] = [];
     for (const [format, text] of [
-      ['SVG', svg(`<polygon data-section="${marker}" points="0,0 1,0 1,1"/>`)],
-      ['CSV', `section,row,number,x,y,tier,wheelchair,gate,shape\n${marker},1,1,1,1,,,,"0 0;1 0;1 1"`],
+      ['SVG', svg(`<polygon data-section="${marker}" points="0,0 900,0 900,900"/>`)],
+      ['CSV', `section,row,number,x,y,tier,wheelchair,gate,shape\n${marker},1,1,1,1,,,,"0 0;900 0;900 900"`],
       ['JSON', '{"x":1}'],
       ['SVG', `<!DOCTYPE x>${marker}`],
     ] as const) {
@@ -369,7 +375,7 @@ describe('S-T32 좌석맵 가져오기 공격 파일', () => {
 
 describe('S-T34 좌석맵 해석 작업 격리', () => {
   test('S-T34 ④ 시간 상한을 넘긴 해석은 422이고 그동안 다른 가져오기는 정상이며 작업은 다음 요청을 받는다', async () => {
-    const tiny = enc(svg('<polygon data-section="A" points="0,0 10,0 10,10"/>'));
+    const tiny = enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>'));
     const [cut, other] = await Promise.all([importFile(slow, { format: 'SVG', file: enc(heavySvg()) }), importFile(main, { format: 'SVG', file: tiny })]);
     expect(cut.statusCode).toBe(422);
     expect(json(cut)).toMatchObject({ detail: 'CPU_LIMIT' });
@@ -389,7 +395,7 @@ describe('S-T34 좌석맵 해석 작업 격리', () => {
     expect(json(r)).toMatchObject({ type: `${P}seatmap-worker-unavailable`, status: 503 });
     expect(smallWorker.parses().at(-1)).toMatchObject({ status: 'RESOURCE_EXHAUSTED', code: 'out-of-memory' });
     expect(smallWorker.isRunning()).toBe(true);
-    const next = await importFile(small, { format: 'SVG', file: enc(svg('<polygon data-section="A" points="0,0 10,0 10,10"/>')) });
+    const next = await importFile(small, { format: 'SVG', file: enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>')) });
     expect(next.statusCode).toBe(200);
     // 같은 core-svc의 다른 경로도 그대로다
     expect((await small.svc.http.inject({ method: 'GET', url: `/v1/events/${randomUUID()}` })).statusCode).toBe(404);
@@ -398,7 +404,7 @@ describe('S-T34 좌석맵 해석 작업 격리', () => {
   test('S-T34 ⑤ 작업이 꺼져 있으면 503과 Retry-After 10이고, 답하지 않으면 데드라인 10초 뒤 503이다 [ASVS v5.0.0-15.1.3]', async () => {
     const w = await startWorker();
     const a = await app(w.address);
-    const file = enc(svg('<polygon data-section="A" points="0,0 10,0 10,10"/>'));
+    const file = enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>'));
     expect((await importFile(a, { format: 'SVG', file })).statusCode).toBe(200);
     await w.stop();
     const down = await importFile(a, { format: 'SVG', file });
@@ -467,7 +473,7 @@ describe('S-T34 좌석맵 해석 작업 격리', () => {
 describe('가져오기 받는 쪽의 차례와 기록', () => {
   test('남의 공연·없는 공연은 같은 404이고 작업을 부르지 않으며 실패한 인가 시도로 남는다 [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-16.3.2]', async () => {
     const before = worker.parses().length;
-    const file = enc(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>'));
+    const file = enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>'));
     const other = await importFile(main, { format: 'SVG', file, productionId: PROD_B });
     const none = await importFile(main, { format: 'SVG', file, productionId: randomUUID() });
     for (const r of [other, none]) {
@@ -484,7 +490,7 @@ describe('가져오기 받는 쪽의 차례와 기록', () => {
 
   test('X-Requested-With이 없거나, 모르는 칸·겹친 칸·틀린 format이면 400이고 작업을 부르지 않는다(형식은 SVG·JSON·CSV만) [ASVS v5.0.0-5.1.1]', async () => {
     const before = worker.parses().length;
-    const file = enc(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>'));
+    const file = enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>'));
     expect((await importFile(main, { format: 'SVG', file, xrw: false })).statusCode).toBe(400);
     expect((await importFile(main, { format: 'SVG', file, fields: { extra: '1' } })).statusCode).toBe(400);
     expect((await importFile(main, { format: 'PDF', file })).statusCode).toBe(400);
@@ -622,10 +628,10 @@ describe('리뷰 2차: 작업 결과 다시 보기와 작업 줄', () => {
     // 큰 파일 하나가 해석을 시작한 뒤(스레드가 뜨고 해석하는 동안) 작은 파일 넷으로 대기 줄을 채운다(작은 메시지는 바로 닿는다)
     const heavy = new Promise<void>((res) => c.ParseSeatmapImport({ file: Buffer.from(heavySvg()), format: 'SEATMAP_FORMAT_SVG' }, { deadline: Date.now() + 30_000 }, () => res()));
     await new Promise((res) => setTimeout(res, 150));
-    const tiny = Buffer.from(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>'));
+    const tiny = Buffer.from(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>'));
     const queued = Array.from({ length: 4 }, () => new Promise<void>((res) => c.ParseSeatmapImport({ file: tiny, format: 'SEATMAP_FORMAT_SVG' }, { deadline: Date.now() + 30_000 }, () => res())));
     await new Promise((res) => setTimeout(res, 30));
-    const r = await importFile(main, { format: 'SVG', file: enc(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>')) });
+    const r = await importFile(main, { format: 'SVG', file: enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>')) });
     expect([r.statusCode, r.headers['retry-after']]).toEqual([503, '10']);
     expect(main.logs.lines().filter((l) => l.event === 'seatmap_import').at(-1)).toMatchObject({ result: 'unavailable', code: 'RESOURCE_EXHAUSTED' });
     await Promise.all([heavy, ...queued]);
@@ -640,7 +646,7 @@ describe('리뷰 2차: 작업 결과 다시 보기와 작업 줄', () => {
     const before = worker.parses().length;
     const first = new Promise<void>((res) => c.ParseSeatmapImport({ file: Buffer.from(heavySvg()), format: 'SEATMAP_FORMAT_SVG' }, { deadline: Date.now() + 30_000 }, () => res()));
     await new Promise((res) => setTimeout(res, 150));
-    const tiny = Buffer.from(svg('<polygon data-section="A" points="0,0 1,0 1,1"/>'));
+    const tiny = Buffer.from(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>'));
     const cancelled = [0, 1].map(() => c.ParseSeatmapImport({ file: tiny, format: 'SEATMAP_FORMAT_SVG' }, { deadline: Date.now() + 30_000 }, () => {}));
     const expired = [0, 1].map(() => new Promise<void>((res) => c.ParseSeatmapImport({ file: tiny, format: 'SEATMAP_FORMAT_SVG' }, { deadline: Date.now() + 60 }, () => res())));
     await new Promise((res) => setTimeout(res, 20));
@@ -654,7 +660,7 @@ describe('리뷰 2차: 작업 결과 다시 보기와 작업 줄', () => {
   }, 60_000);
 
   test('S-T34 ④ 시간 상한을 넘긴 해석이 있어도 같은 작업 프로세스의 다른 가져오기는 정상이다', async () => {
-    const [cut, other] = await Promise.all([importFile(slow, { format: 'SVG', file: enc(heavySvg()) }), importFile(slow, { format: 'SVG', file: enc(svg('<polygon data-section="A" points="0,0 10,0 10,10"/>')) })]);
+    const [cut, other] = await Promise.all([importFile(slow, { format: 'SVG', file: enc(heavySvg()) }), importFile(slow, { format: 'SVG', file: enc(svg('<polygon data-section="A" points="0,0 900,0 900,900"/>')) })]);
     expect([cut.statusCode, json(cut).detail]).toEqual([422, 'CPU_LIMIT']);
     expect(other.statusCode, JSON.stringify(slowWorker.parses().slice(-2))).toBe(200);
   }, 60_000);

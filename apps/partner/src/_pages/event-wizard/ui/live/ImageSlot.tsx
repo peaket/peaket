@@ -2,10 +2,12 @@
 // 이미지 한 종류(포스터나 상세 이미지)를 고르는 칸(CMP-069 제어형, ADR-0507). 등록과 등록 정보 고치기가 함께 쓴다.
 // 고른 파일은 탭 메모리에만 있다. 임시저장에서 되돌렸는데 파일이 없는 줄은 그 줄의 [파일 고르기]로 채운다
 // (어느 대체 텍스트가 어느 그림인지 사람이 정한다. 여러 장을 한꺼번에 고르면 새 줄로 붙는다, BAT-145 리뷰).
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { MediaUploader, type MediaItem } from '@peaket/ds/MediaUploader';
+import { ImageViewer } from '@/shared/ui/ImageViewer';
 import { altIssue, DETAIL_MAX, IMAGE_TEXT, type ImageDraft, type ImageKind } from '../../model/images';
 import { imageName, pickedIssue, type PickedImage } from './image-files';
+import { ImageThumb } from './ImageThumb';
 
 const LABEL: Record<ImageKind, string> = { POSTER: '포스터', DETAIL: '상세 이미지' };
 const HINT: Record<ImageKind, string> = {
@@ -45,6 +47,12 @@ export interface ImageSlotProps {
 
 export function ImageSlot({ id, kind, rows, files, detailMax = DETAIL_MAX, disabled, showAltErrors, overflow, failureOf, children, onPick, onAltChange, onMove, onRemove, onRefill, onRetry }: ImageSlotProps) {
   const labelId = `${id}-l`;
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const viewable = rows.flatMap((row) => {
+    const picked = files.get(row.key);
+    return picked?.preview ? [{ key: row.key, src: picked.preview, name: imageName(picked), alt: row.alt }] : [];
+  });
+  const openIndex = viewable.findIndex((x) => x.key === openKey);
 
   function itemOf(row: ImageDraft): MediaItem {
     const picked = files.get(row.key);
@@ -60,7 +68,7 @@ export function ImageSlot({ id, kind, rows, files, detailMax = DETAIL_MAX, disab
       ...(altError ? { altError } : {}),
       ...(failure ? { retry: failure.canRetry ? 'ready' : 'wait' } : {}),
       ...(picked
-        ? picked.preview === null ? {} : { preview: <img src={picked.preview} alt="" width={52} height={69} style={{ width: 52, height: 69, objectFit: 'cover', flex: 'none', borderRadius: 'var(--r-sm)' }} /> }
+        ? picked.preview === null ? {} : { preview: <ImageThumb src={picked.preview} name={imageName(picked)} width={52} height={69} onOpen={() => setOpenKey(row.key)} /> }
         : { refill: true }),
     };
   }
@@ -91,6 +99,7 @@ export function ImageSlot({ id, kind, rows, files, detailMax = DETAIL_MAX, disab
           {IMAGE_TEXT.count}
         </span>
       ) : null}
+      {openIndex >= 0 ? <ImageViewer images={viewable} startIndex={openIndex} onClose={() => setOpenKey(null)} /> : null}
     </div>
   );
 }

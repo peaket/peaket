@@ -53,7 +53,7 @@ test('FE-T46 ⑦ 저장 본문은 If-Match "0"·색인과 응답 전용 칸 없�
   assert.deepEqual(failedAnswer({ status: 404, type: 'not-found' }, now), { kind: 'notFound', text: '공연을 찾을 수 없습니다' });
   const inv = failedAnswer({ status: 422, type: 'seatmap-invalid', extensions: { result: { ok: false, errors: [{ line: 0, field: 'sections[0].seats[0].tierId', code: 'TIER_UNKNOWN' }] } } }, now);
   assert.deepEqual(inv, { kind: 'invalid', text: TEXT.invalid, rows: [{ field: 'sections[0].seats[0].tierId', text: '가격 등급에 없는 등급입니다' }] });
-  assert.equal(fieldLabel('sections[0].seats[0].tierId', ['A구역']), 'A구역 1번째 좌석 tierId');
+  assert.equal(fieldLabel('sections[0].seats[0].tierId', ['A구역']), 'A구역 1번째 좌석 등급');
   // 429·503은 Retry-After 동안 [좌석맵 저장]을 잠근다(없으면 10초 [가정]). 경계: 잠근 시각 − 1ms는 못 누르고 그 시각에는 누른다
   const busy = failedAnswer({ status: 429, type: 'server-busy', retryFloorMs: 7_000 }, now);
   assert.deepEqual(busy, { kind: 'busy', text: TEXT.busy, retryAt: now + 7_000 });

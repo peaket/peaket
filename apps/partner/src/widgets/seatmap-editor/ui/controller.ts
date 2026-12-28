@@ -190,7 +190,7 @@ export async function sendImport(productionId: string | null, format: ImportForm
     return { kind: 'view', view: importView(await importSeatmap(productionId, format, file)) };
   } catch (e) {
     const f = await failureOf(e, Date.now());
-    return { kind: 'message', text: importFailureText(f.status, f.type) };
+    return { kind: 'message', text: importFailureText(f.status, f.type, f.extensions?.code) };
   }
 }
 

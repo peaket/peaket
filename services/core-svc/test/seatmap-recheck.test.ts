@@ -1,6 +1,7 @@
 // core-svc가 작업 응답을 다시 보는 도메인 규칙의 리뷰 재현 시험(BAT-145 리뷰 2차 S10·S13, ADR-0257 결정 8). 공개 순수 함수만 부른다.
+import { checkSeatmap } from '@peaket/validation/seatmap-checks';
 import { describe, expect, test } from 'vitest';
-import { type CheckedLayout, countRaw, parseLayoutJson, recheckLayout } from '../src/modules/catalog/domain/seatmap-import.js';
+import { type CheckedLayout, countRaw, parseLayoutJson, recheckLayout, unusableAsMap } from '../src/modules/catalog/domain/seatmap-import.js';
 
 const base = (o: Partial<CheckedLayout> = {}): CheckedLayout => ({
   canvas: { width: 100, height: 100 },
@@ -86,5 +87,28 @@ describe('작업 응답 다시 보기(강화)', () => {
     expect(countRaw({ sections: [{ shape: { points: Array.from({ length: 1001 }, () => 0) } }] })).toBe('TOO_MANY_POINTS');
     expect(countRaw({ sections: [], stage: Array.from({ length: 501 }, () => ({})) })).toBe('TOO_MANY_STAGE');
     expect(countRaw('x')).toBeUndefined();
+  });
+});
+
+describe('ADR-0638 형식은 맞지만 공연장으로 쓸 수 없는 배치', () => {
+  const HALL = { width: 2000, height: 1500 };
+  const floor: [number, number][] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
+  const seats = (n: number, at: (i: number) => [number, number]) => Array.from({ length: n }, (_, i) => ({ seatId: `s${i}`, row: '1', number: i + 1, x: at(i)[0], y: at(i)[1] }));
+  const codes = (layout: CheckedLayout) => unusableAsMap(layout, checkSeatmap(layout)).map((x) => [x.field, x.code]);
+
+  test('좌석이 구역 안에 흩어진 배치는 받고, 아이콘만 한 그림과 선 같은 구역은 막는다', () => {
+    const ok = base({ canvas: HALL, sections: [sec({ shape: { kind: 'POLYGON', points: floor }, seats: seats(10, (i) => [50 + i * 60, 50]) })] });
+    expect(codes(ok)).toEqual([]);
+    expect(codes({ ...ok, canvas: { width: 24, height: 24 } })).toContainEqual(['canvas', 'VENUE_TOO_SMALL']);
+    const line: [number, number][] = [[0, 0], [1000, 0], [500, 0]];
+    expect(codes(base({ canvas: HALL, sections: [sec({ shape: { kind: 'POLYGON', points: line } })] }))).toEqual([['sections[0].shape', 'SECTION_TOO_SMALL']]);
+  });
+
+  test('좌석의 절반이 넘게 구역 밖이거나 겹치면 막고, 절반까지는 경고로 둔다', () => {
+    const withSeats = (at: (i: number) => [number, number]) => base({ canvas: HALL, sections: [sec({ shape: { kind: 'POLYGON', points: floor }, seats: seats(10, at) })] });
+    const outside = (n: number) => withSeats((i) => (i < n ? [1100 + i * 60, 1200] : [50 + i * 60, 50]));
+    expect(codes(outside(5))).toEqual([]);
+    expect(codes(outside(6))).toEqual([['seats', 'MOST_SEATS_OUTSIDE']]);
+    expect(codes(withSeats(() => [500, 500]))).toEqual([['seats', 'MOST_SEATS_OVERLAP']]);
   });
 });

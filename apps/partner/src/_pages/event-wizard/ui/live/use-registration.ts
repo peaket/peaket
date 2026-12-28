@@ -1,5 +1,5 @@
 'use client';
-// 공연 등록과 그 뒤의 남은 일(ADR-0607 결정 8): 공연 만들기 → 좌석맵 저장 → 이미지 올리기. 요청이 여럿이라 끊길 수 있다.
+// 공연 등록과 그 뒤의 남은 일: 공연과 좌석맵을 한 요청으로 만들고(ADR-0637) 이미지를 올린다(ADR-0607 결정 8). 요청이 여럿이라 끊길 수 있다.
 // 어디까지 했는지를 초안에 적어, 새로고침한 뒤에도 공연을 다시 만들지 않고 남은 일만 이어서 한다. 모두 끝나면 초안을 지운다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -36,6 +36,12 @@ interface RegistrationInput {
     settled: () => Promise<void>;
   };
   onUnauthorized: () => void;
+}
+
+/** 큰 좌석맵을 초안에 두 벌 적지 않게, 같은 본문인지 볼 때는 요약값만 쓴다 */
+async function digestOf(value: unknown): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 const SEATMAP_UNAVAILABLE = '좌석맵을 저장하지 못했습니다. 잠시 뒤 다시 저장해 주세요';
@@ -163,26 +169,24 @@ export function useRegistration({ draftId, autosave, sourceOf, account, onUnauth
 
   const register = useCallback(
     async (draft: WizardDraft) => {
-      const payload = toCreateBody(draft);
-      const requestKey = requestKeyFor(autosave.value().requestKey ?? null, payload, () => crypto.randomUUID());
+      const doc = autosave.value().seatmap?.doc;
+      const first = doc && doc.order.length > 0 ? await loadSeatmapRegistration().then((m) => ({ body: m.firstSeatmapBody(doc), timeoutMs: m.SAVE_TIMEOUT_MS })) : undefined;
+      const event = toCreateBody(draft);
+      const requestKey = requestKeyFor(autosave.value().requestKey ?? null, first ? { ...event, seatmap: await digestOf(first.body) } : event, () => crypto.randomUUID());
       // 답을 잃고 새로고침해도 같은 키로 다시 보내게, 보내기 전에 키를 적어 둔다
       autosave.change({ requestKey });
       await autosave.flush();
-      const { productionId, eventIds, warnings } = await createProduction(payload, requestKey.key);
-      const hasSeatmapDraft = (autosave.value().seatmap?.doc.order.length ?? 0) > 0;
-      latest.current = { registered: { productionId, eventIds, hasSeatmap: false, imageKeys: [] }, warnings, seatmap: { status: hasSeatmapDraft ? 'saving' : 'none' }, images: draft.images, rows: new Map() };
+      const { productionId, eventIds, warnings } = await createProduction(first ? { ...event, seatmap: first.body } : event, requestKey.key, first?.timeoutMs);
+      latest.current = { registered: { productionId, eventIds, hasSeatmap: first !== undefined, imageKeys: [] }, warnings, seatmap: { status: first ? 'saved' : 'none' }, images: draft.images, rows: new Map() };
       setState(latest.current);
       productionCreated(queryClient);
       // 공연을 만든 것부터 적는다. 여기서 끊겨도 공연이 둘이 되지 않는다
       autosave.change({ registered: latest.current.registered });
       await autosave.flush();
       await accountDraft.current.sync();
-      void (async () => {
-        if (hasSeatmapDraft) await saveSeatmap();
-        await uploadImages();
-      })();
+      void uploadImages();
     },
-    [autosave, queryClient, saveSeatmap, uploadImages],
+    [autosave, queryClient, uploadImages],
   );
 
   // 화면을 떠나도 하던 일의 결과는 초안에 적힌다. 다시 그릴 화면만 없다

@@ -93,6 +93,7 @@ export class ImportSeatmap {
     if (parsed.status === 'REJECTED') {
       const code = parsed.errors[0]?.code ?? 'REJECTED';
       if (code === 'DOCTYPE_PRESENT') this.#warn({ kind: 'security', event: 'seatmap_import_doctype', ...at }, 'DTD가 든 좌석맵 파일을 거절했다');
+      if (code === 'ACTIVE_CONTENT') this.#warn({ kind: 'security', event: 'seatmap_import_active_content', ...at }, '실행될 수 있는 요소가 든 좌석맵 파일을 거절했다');
       this.#info({ ...at, result: 'rejected', code });
       throw seatmapImportRejected(code);
     }

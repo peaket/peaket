@@ -3,8 +3,11 @@
 import type { Database, DbTransaction } from '@peaket/platform';
 import { and, asc, eq } from 'drizzle-orm';
 import type { LayoutShape, Point, ShapeArc } from '../../domain/seatmap-import.js';
-import { type DocSeat, type DocSection, docFromJson, type LayoutDoc, type PriceTier } from '../../domain/seatmap-layout.js';
+import type { FirstLayout } from '../../domain/ports.js';
+import { type DocSeat, type DocSection, docFromJson, type LayoutDoc, layoutVenueId, type PriceTier } from '../../domain/seatmap-layout.js';
 import { priceTier, seat, section, venue } from './schema.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type Tx = DbTransaction | Database['db'];
 
@@ -164,4 +167,22 @@ export async function writeRowLayout(tx: DbTransaction, vid: string, tenantId: s
     .update(venue)
     .set({ canvasWidth: doc.canvas.width, canvasHeight: doc.canvas.height, stageShapes: doc.stage, layoutVersion: version, publishedVersion: published ? version : null, pendingLayout: null, templateVenueId: doc.templateVenueId ?? null, autoFocusX: doc.autoAssignFocus?.x ?? null, autoFocusY: doc.autoAssignFocus?.y ?? null })
     .where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
+}
+
+/** 공개된 TEMPLATE 행인가(LAYOUT·공개되지 않은 틀·없는 ID는 false) */
+export async function isPublishedTemplate(tx: DbTransaction, id: string): Promise<boolean> {
+  if (!UUID.test(id)) return false;
+  const [t] = await tx
+    .select({ id: venue.id })
+    .from(venue)
+    .where(and(eq(venue.id, id), eq(venue.kind, 'TEMPLATE'), eq(venue.published, true)));
+  return t !== undefined;
+}
+
+/** 새 공연의 배치본을 만든다. 회차 행이 이 배치본을 가리키므로 회차보다 먼저 넣는다 */
+export async function insertFirstLayout(tx: DbTransaction, productionId: string, tenantId: string, first: FirstLayout): Promise<string> {
+  const vid = layoutVenueId(productionId);
+  await tx.insert(venue).values({ id: vid, kind: 'LAYOUT', promoterId: tenantId, layoutVersion: 0, versionSeq: first.version });
+  await writeRowLayout(tx, vid, tenantId, first.doc, first.version, first.published);
+  return vid;
 }

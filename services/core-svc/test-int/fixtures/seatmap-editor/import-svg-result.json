@@ -55,7 +55,7 @@
     {
       "code": "SVG_IGNORED",
       "ignored": [
-        "script",
+        "use",
         "image"
       ]
     },

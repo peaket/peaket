@@ -9,6 +9,7 @@ import { importFileProblem, type ImportFormat, type ImportRow, type ImportView }
 import type { EditorStore } from '../model/store';
 import { applyImport, sendImport } from './controller';
 import { ImportFileBox } from './ImportFileBox';
+import { ImportResult } from './ImportResult';
 import { LiveDialog } from './LiveDialog';
 
 const FORMATS = ['SVG', 'JSON', 'CSV'] as const;
@@ -123,13 +124,7 @@ export function ImportDialog({ store, productionId, onClose, onApplied, onNotFou
         </div>
         {view && !view.ok ? <ImportErrors rows={view.rows} count={view.errorCount} /> : null}
         {view?.ok && !confirm ? (
-          <div className="banner banner-success" role="status">
-            <i className="ic ic-check-circle" aria-hidden="true" />
-            <div className="banner-body">
-              <span className="banner-title">파일을 읽었습니다</span>
-              에디터에 올린 뒤에도 되돌리기로 되돌릴 수 있습니다.
-            </div>
-          </div>
+          <ImportResult view={view} />
         ) : null}
         {confirm ? (
           <div className="banner banner-warning" role="alert">

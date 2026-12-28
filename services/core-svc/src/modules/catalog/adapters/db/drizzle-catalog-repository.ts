@@ -14,7 +14,7 @@ import { MAX_ARTISTS, MAX_PUBLIC_ROUNDS } from '../../domain/event-detail.js';
 import { type EventSaleState, type EventStatus, type Genre, isPublic, SALE_END_BEFORE_START_MS, type SaleReview } from '../../domain/production.js';
 import type { EventDraft, PendingEvent } from '../../domain/registration.js';
 import { destroyTime, lockTime } from '../../domain/sale-eligibility.js';
-import { readLayoutFiles } from './layout-rows.js';
+import { insertFirstLayout, isPublishedTemplate, readLayoutFiles } from './layout-rows.js';
 import { artist, event, place, priceTier, production, productionArtist, productionImage, promoter, saleEligibilityList, saleEligibilityMember, searchAlias, sellerProfileChange, wish } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -228,6 +228,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       // 닫은 공연장(CLOSED)은 고를 수 없다 [가정]
       placeExists: async (id) => (await tx.select({ id: place.id }).from(place).where(and(eq(place.id, id), eq(place.status, 'ACTIVE'))).limit(1)).length > 0,
       existingArtists: async (ids) => (await tx.select({ id: artist.id }).from(artist).where(inArray(artist.id, ids))).map((r) => r.id),
+      templateOk: (id) => isPublishedTemplate(tx, id),
       insertProduction: async (p: NewProduction) => {
         await tx.insert(production).values({
           id: p.id,
@@ -248,7 +249,8 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         if (p.aliases.length > 0) {
           await tx.insert(searchAlias).values(p.aliases.map((a) => ({ id: a.id, targetKind: 'PRODUCTION', targetId: p.id, alias: a.alias, source: 'PARTNER', createdBy: p.createdBy })));
         }
-        await tx.insert(event).values(p.events.map((e) => eventRow(p.id, p.promoterId, null, e)));
+        const venueId = p.seatmap ? await insertFirstLayout(tx, p.id, p.promoterId, p.seatmap) : null;
+        await tx.insert(event).values(p.events.map((e) => eventRow(p.id, p.promoterId, venueId, e)));
       },
       // 범위 인자(테넌트)로 찾고, 찜·회차 넣기의 외래키 잠금(KEY SHARE)과 부딪치지 않는 NO KEY UPDATE로 잠근다
       productionForUpdate: async (id, tenantId): Promise<ProductionForUpdate | undefined> => {

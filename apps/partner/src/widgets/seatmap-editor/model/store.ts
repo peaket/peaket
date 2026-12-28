@@ -17,7 +17,7 @@ export const UNDO_LIMIT = 200;
 export type Step = 1 | 2 | 3 | 4;
 /** 도구 막대의 도구. 1단계는 선택·무대·도형 넷, 3단계는 insertSeat(좌석 넣기)를 쓴다 */
 /** trace는 밑그림을 옮기고 키우는 도구, traceScale은 축척을 맞출 두 점을 찍는 도구다 */
-export type Tool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat' | 'trace' | 'traceScale';
+export type Tool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat' | 'boxSelect' | 'trace' | 'traceScale';
 export type ShapeSel = { kind: 'section'; id: string } | { kind: 'stage'; index: number } | null;
 
 /** 문서의 일부를 바꾸는 값. sections의 null은 지운다. doc는 문서 바꾸기(가져오기) */

@@ -65,5 +65,7 @@ export function readJson(text: string): { layout: ParsedLayout; builder: LayoutB
       });
     }
   });
-  return { layout: b.finish(doc.canvas), builder: b };
+  // 등급 이름·가격과 자동 배정 기준점은 계약이 이미 본 값이라 그대로 넘긴다. 빼면 가져온 뒤에 가격을 다시 적어야 한다
+  const layout = { ...b.finish(doc.canvas), ...(doc.priceTiers ? { priceTiers: doc.priceTiers } : {}), ...(doc.autoAssignFocus ? { autoAssignFocus: doc.autoAssignFocus } : {}) };
+  return { layout, builder: b };
 }

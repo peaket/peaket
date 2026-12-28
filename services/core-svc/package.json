@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "seed:seatmap-templates": "node dist/seed/seatmap-templates.cli.js",
+    "seed:catalog-directory": "node dist/seed/catalog-directory.cli.js",
     "start": "node --import @peaket/platform/telemetry/register dist/main.js",
     "start:seatmap-worker": "node dist/seatmap-worker/main.js",
     "start:image-worker": "node dist/image-worker/main.js",

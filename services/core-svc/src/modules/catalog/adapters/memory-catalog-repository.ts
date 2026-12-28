@@ -16,7 +16,7 @@ import type { EventDraft, PendingEvent } from '../domain/registration.js';
 import { destroyTime, lockTime } from '../domain/sale-eligibility.js';
 import type { EventEditable, StoredList } from '../domain/sale-ports.js';
 import type { PromoterContractPeriod } from '../domain/promoter-contract.js';
-import type { LayoutDoc } from '../domain/seatmap-layout.js';
+import { type LayoutDoc, layoutVenueId } from '../domain/seatmap-layout.js';
 import type { OpsArtistView, OpsPlaceView } from '../domain/ops-catalog.js';
 import type { OpsWriteResult } from '../domain/ops-catalog-ports.js';
 
@@ -328,13 +328,19 @@ export class MemoryCatalogRepository implements CatalogRepository {
           .map((e) => e.openAt),
       placeExists: async (id) => this.places.has(id),
       existingArtists: async (ids) => ids.filter((id) => this.artists.has(id)),
+      templateOk: async (id) => this.templates.get(id)?.published === true,
       insertProduction: async (p) => {
         if (!this.sellerNames.has(p.promoterId)) throw new Error(`판매자 행이 없다(외래키): ${p.promoterId}`);
         writes.push(() => {
           this.productions.set(p.id, { id: p.id, promoterId: p.promoterId, placeId: p.placeId ?? null, title: p.title, genre: p.genre, saleReview: 'DRAFT', saleApprovedAt: null, createdAt: new Date(), requestedPlace: p.requestedPlace ?? null, requestedArtists: p.requestedArtists.length > 0 ? p.requestedArtists : null });
           this.registrations.set(p.id, p);
           if (p.artists.length > 0) this.productionArtists.set(p.id, p.artists.map((a) => ({ artistId: a.artistId, sortOrder: a.sortOrder })));
-          for (const e of p.events) this.#putEvent(p.id, null, e);
+          const venueId = p.seatmap ? layoutVenueId(p.id) : null;
+          if (p.seatmap && venueId) {
+            const { doc, version, published } = p.seatmap;
+            this.layouts.set(p.id, { venueId, versionSeq: version, rows: { version, doc: structuredClone(doc) }, publishedVersion: published ? version : null, pending: null, templateVenueId: doc.templateVenueId ?? null });
+          }
+          for (const e of p.events) this.#putEvent(p.id, venueId, e);
         });
       },
       productionForUpdate: async (id, tenantId) => {

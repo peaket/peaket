@@ -1,6 +1,6 @@
 # ADR-0607: 공연 등록과 좌석맵 편집은 브라우저 자동 임시저장과 계정 임시저장 두 겹으로 지키고, 좌석맵은 공연 ID 없이 만든다
 
-- **상태**: 채택(2026-12-27, 소유자 결정. 세부와 [가정] 값은 추천 적용). 2026-12-27에 네 단계를 모두 구현했다. ADR-0245 결정 1·2, ADR-0257 결정 4의 '파일을 넣지 않는다', ADR-0264 결정 8의 '임시저장 없음'을 바꾼다.
+- **상태**: 채택(2026-12-27, 소유자 결정. 세부와 [가정] 값은 추천 적용). 2026-12-27에 네 단계를 모두 구현했다. ADR-0245 결정 1·2, ADR-0257 결정 4의 '파일을 넣지 않는다', ADR-0264 결정 8의 '임시저장 없음'을 바꾼다. 바뀜(2026-12-28): 결정 8의 등록과 좌석맵 저장은 ADR-0637이 한 요청으로 합쳤다.
 - **관련**: ADR-0245, ADR-0257, ADR-0260, ADR-0264, ADR-0582, ADR-0608, [docs/frontend.md](../frontend.md) §3.9·§3.11·§3.12·§5.6, [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §6.4·§6.5, [docs/features/seat-hold.md](../features/seat-hold.md) §10, 조사와 초안 [DESIGN-seatmap-editor-redesign-2026-12-27](../review/plans/DESIGN-seatmap-editor-redesign-2026-12-27.md)
 - **관련 ID**: SCR-021, SCR-022, FR-022, FR-023
 

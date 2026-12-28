@@ -9,29 +9,25 @@
 import { checkSeatmap } from '@peaket/validation/seatmap-checks';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, deadlineExceeded, PLATFORM_LOGGER, type PlatformLogger, requestContext, uuidv7 } from '@peaket/platform';
-import { countRaw, recheckLayout, type SeatmapIssue } from '../domain/seatmap-import.js';
+import type { SeatmapIssue } from '../domain/seatmap-import.js';
 import {
-  assignIndexes,
   assignSeatIds,
   COMMIT_RETRIES,
+  draftOf,
   fanFile,
   fanFileBytes,
   fanFileKey,
   geometryChanges,
   geometryLocked,
-  focusIssues,
   focusToSave,
   type LayoutDoc,
   type LayoutInput,
   layoutView,
-  priceTierIssues,
   publishBudget,
   PUBLISH_RETRY_AFTER_S,
   ROUNDS_CHANGED_RETRY_AFTER_S,
   sameTiers,
   type SeatMapLayoutView,
-  sectionIdIssues,
-  shapeOf,
   tierIssues,
   versionOfEtag,
 } from '../domain/seatmap-layout.js';
@@ -158,15 +154,11 @@ export class SeatmapLayouts {
     return layoutView(doc, version, { fanFilePublished: published, geometryLocked: committed.locked, warnings: checkSeatmap(doc) });
   }
 
-  /** 본문 검사는 잠금 밖에서 먼저 한다(결정 5). 개수 상한이 먼저다(가져오기와 같은 차례, ADR-0257 결정 8) */
+  /** 본문 검사는 잠금 밖에서 먼저 한다(결정 5) */
   #checkedDraft(body: LayoutInput, at: SaveContext['at']): LayoutDoc {
-    const over = countRaw(body);
-    if (over) throw this.#invalid(at, [{ line: 0, field: 'layout', code: over }]);
-    const indexed = assignIndexes(body);
-    const sentTiers = body.priceTiers;
-    const issues = [...recheckLayout(body), ...focusIssues(body), ...sectionIdIssues(indexed.sections), ...indexed.issues, ...(sentTiers ? [...priceTierIssues(sentTiers), ...tierIssues(indexed.sections, sentTiers)] : [])];
-    if (issues.length > 0) throw this.#invalid(at, issues);
-    return { canvas: { width: body.canvas.width, height: body.canvas.height }, stage: (body.stage ?? []).map(shapeOf), sections: indexed.sections, priceTiers: sentTiers ?? [] };
+    const draft = draftOf(body);
+    if ('issues' in draft) throw this.#invalid(at, draft.issues);
+    return draft.doc;
   }
 
   /** 트랜잭션 ①의 본문 */

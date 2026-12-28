@@ -1,6 +1,7 @@
 // 가져오기 대화상자 시험(ADR-0264 결정 9, d5 §6.5 '가져오기 결과'). 앞 검사 경계(10MB 정확히·1바이트 넘음, gzip·zip)와 결과 표·문구,
 // 반영은 문서 바꾸기 명령 하나라 되돌릴 수 있고 모르는 등급은 가격이 빈 등급으로 더해 저장을 막는다.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { docFromLayout, emptyDoc, saveBlockers } from './doc.ts';
 import { exportFile } from './export.ts';
@@ -142,4 +143,40 @@ test('FE-T46 ⑧ 빈 파일·압축 파일·10MB 넘는 파일은 확장자가 �
   // 고른 뒤 지우거나 고친 파일은 브라우저가 읽기를 거절한다
   const gone = Object.assign(new File([csv], 'a.csv'), { arrayBuffer: () => Promise.reject(new DOMException('', 'NotReadableError')) });
   assert.match(await importFileProblem('CSV', gone), /다시 골라 주세요/);
+});
+
+test('ADR-0638 실행될 수 있는 내용이 든 SVG는 보내지 않고, 서버가 준 까닭은 쉬운 말로 바꾼다 [ASVS v5.0.0-1.3.4]', async () => {
+  const drawing = '<polygon data-section="A" points="0,0 900,0 900,900"/>';
+  for (const active of ['<script>alert(1)</script>', '<svg:script/>', '<foreignObject/>', '<rect onclick="x()"/>', "<g\n onload = 'x()'/>"]) {
+    assert.match(await problem('SVG', 'a.svg', `<svg>${drawing}${active}</svg>`), /실행될 수 있는 내용이 든 SVG/, active);
+  }
+  // 이름에 비슷한 글자가 든 것은 그대로 받는다
+  assert.equal(await problem('SVG', 'a.svg', '<svg><polygon data-section="onclick=석 script" points="0,0 900,0 900,900"/></svg>'), null);
+  assert.match(importFailureText(422, 'seatmap-import-rejected', 'ACTIVE_CONTENT'), /실행될 수 있는 내용/);
+  assert.match(importFailureText(422, 'seatmap-import-rejected', 'TOO_MANY_SEATS'), /5만 석/);
+});
+
+test('ADR-0638 읽은 배치의 크기와 올린 뒤 고칠 것을 알린다', () => {
+  const layout = {
+    canvas: { width: 2000, height: 1500 },
+    stage: [],
+    priceTiers: [{ tierId: 'R', name: 'R석', price: 150000 }],
+    sections: [
+      { sectionId: '1', name: 'A', tierId: 'R', shape: { kind: 'POLYGON', points: [[0, 0], [1000, 0], [1000, 1000]] }, seats: [{ seatId: '1', row: '1', number: 1, x: 900, y: 10 }, { seatId: '2', row: '1', number: 2, x: 950, y: 10, tierId: 'S' }] },
+      { sectionId: '2', name: 'B', shape: { kind: 'POLYGON', points: [[1000, 0], [2000, 0], [2000, 1000]] }, seats: [] },
+    ],
+  };
+  const view = importView({ ok: true, layout, warnings: [{ code: 'SEAT_OVERLAP', seatCount: 2 }, { code: 'W1', seatCount: 0 }] });
+  assert.deepEqual(view.summary, { sections: 2, seats: 2, tiers: 2 });
+  assert.deepEqual(view.cautions.map((t) => t.split('.')[0]), ['무대가 없습니다', '좌석이 없는 구역이 1개입니다', '가격이 없는 등급이 1개입니다', '서로 겹친 좌석이 2석입니다']);
+});
+
+test('ADR-0638 손으로 확인할 파일 가운데 고르자마자 막는 것과 서버까지 보내는 것이 적어 둔 대로다', async () => {
+  const folder = new URL('../../../../../../tools/local/seatmap-samples/', import.meta.url);
+  const { samples } = await import(new URL('generate.mjs', folder));
+  const expected = JSON.parse(await readFile(new URL('expected.json', folder), 'utf8'));
+  for (const [name, content] of Object.entries(samples())) {
+    const why = await problem(name.split('.').pop().toUpperCase(), name, content);
+    assert.equal(why !== null, expected[name].blockedInBrowser === true, `${name}: ${why}`);
+  }
 });

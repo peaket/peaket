@@ -11,6 +11,7 @@ import { problemToErrors, validateStep, type FieldError, type WizardDraft } from
 import { canRetry, imageErrors } from '../../model/images';
 import { useWizardInput } from '../../model/use-wizard-input';
 import { LAST_STEP, useWizardSteps, type LiveStep } from '../../model/use-wizard-steps';
+import type { EditorDoc } from '@/entities/seatmap';
 import { loadSeatmapRegistration } from '@/widgets/seatmap-editor';
 import { WizardStepper } from '../parts/WizardStepper';
 import { ErrorSummary, type StepProps } from './fields';
@@ -51,16 +52,16 @@ const savingEnds = (account: AccountSave) =>
 
 const isUnauthorized = (e: unknown) => typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 401;
 
-function errorsFromFailure(e: unknown, draft: WizardDraft): FieldError[] {
+/** 좌석맵 탓이면 3단계, 아니면 답이 짚는 칸의 오류 */
+async function errorsFromFailure(e: unknown, draft: WizardDraft, seatmap: EditorDoc | undefined): Promise<FieldError[]> {
   const p = typeof e === 'object' && e !== null ? (e as { status?: unknown; type?: unknown; extensions?: unknown }) : {};
-  return problemToErrors(
-    {
-      status: typeof p.status === 'number' ? p.status : 0,
-      type: typeof p.type === 'string' ? p.type : 'network',
-      extensions: typeof p.extensions === 'object' && p.extensions !== null ? (p.extensions as Record<string, unknown>) : {},
-    },
-    draft,
-  );
+  const failure = {
+    status: typeof p.status === 'number' ? p.status : 0,
+    type: typeof p.type === 'string' ? p.type : 'network',
+    extensions: typeof p.extensions === 'object' && p.extensions !== null ? (p.extensions as Record<string, unknown>) : {},
+  };
+  const refusal = seatmap ? await loadSeatmapRegistration().then((m) => m.seatmapRefusal(failure, seatmap)) : null;
+  return refusal ? [{ step: 3, field: 'seatmap', message: refusal }] : problemToErrors(failure, draft);
 }
 
 /** 어느 초안을 열지 정한 뒤 입력 화면을 그린다. 초안이 바뀌면 화면을 새로 그린다. draftId는 이어서 할 계정 임시저장이다 */
@@ -207,7 +208,7 @@ function WizardForm({ session, shouldSave, onStartOver, onOpenTheirs, onSaveAsNe
         leaveForLogin();
         return;
       }
-      const failed = errorsFromFailure(e, draft);
+      const failed = await errorsFromFailure(e, draft, autosave.value().seatmap?.doc);
       show(failed[0]!.step, failed);
     } finally {
       sending.current = false;

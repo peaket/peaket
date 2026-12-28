@@ -44,6 +44,13 @@ const TEXT: Record<string, string> = {
   GATE_TOO_LONG: '게이트는 30자까지입니다',
   LEVEL_TOO_LONG: '층은 30자까지입니다',
   LAYOUT_TOO_LARGE: '좌석맵이 너무 큽니다',
+  LAYOUT_INVALID: '좌석맵으로 읽을 수 없는 내용입니다',
+  CPU_LIMIT: '파일이 너무 복잡해 정한 시간 안에 읽지 못했습니다',
+  ACTIVE_CONTENT: '스크립트처럼 실행될 수 있는 내용이 들어 있어 안전을 위해 읽지 않았습니다',
+  VENUE_TOO_SMALL: '공연장이라기에는 너무 작습니다. 한 변이 5m(500)보다 짧습니다. 좌표 단위가 cm인지 확인해 주세요',
+  SECTION_TOO_SMALL: '구역이라기에는 너무 작습니다. 1㎡보다 좁은 도형입니다',
+  MOST_SEATS_OUTSIDE: '좌석의 절반이 넘게 구역 밖에 있습니다. 구역과 좌석의 좌표가 맞는지 확인해 주세요',
+  MOST_SEATS_OVERLAP: '좌석의 절반이 넘게 서로 겹칩니다. 좌석 좌표를 확인해 주세요',
 };
 
 export function issueText(code: string): string {

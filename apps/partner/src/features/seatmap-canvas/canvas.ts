@@ -22,7 +22,7 @@ const SEAT_MIN_PX = 1.5;
 
 /** 편집 단계(store.ts의 Step과 같다): 1 배치 그리기 · 2 좌석 채우기 · 3 좌석 다듬기 · 4 미리보기 */
 export type CanvasStep = 1 | 2 | 3 | 4;
-export type CanvasTool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat' | 'trace' | 'traceScale';
+export type CanvasTool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat' | 'boxSelect' | 'trace' | 'traceScale';
 export type CanvasSel = { kind: 'section'; id: string } | { kind: 'stage'; index: number } | null;
 
 export interface CanvasState {
@@ -139,6 +139,15 @@ export const ORDER_COLORS = ['#1e3a8a', '#2563eb', '#60a5fa', '#a5c8f5', '#d4dbe
 /** 구역과 무대 이름의 글자 크기(화면 px)와 줄일 수 있는 데까지 */
 const LABEL_PX = 14;
 const LABEL_MIN_PX = 9;
+/** 화면에서 이만큼 움직이기 전에는 끌기가 아니라 누르기로 본다(px) */
+const DRAG_MIN_PX = 3;
+
+/** 끌면 무엇이 되는지를 커서로 알린다 */
+function cursorOf(step: CanvasStep, tool: CanvasTool): string {
+  if (step === 1) return tool === 'select' ? 'default' : 'crosshair';
+  if (tool === 'insertSeat') return 'copy';
+  return tool === 'boxSelect' ? 'crosshair' : 'grab';
+}
 
 export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): CanvasHandle {
   const stage = new Konva.Stage({ container: el, width: Math.max(1, el.clientWidth), height: Math.max(1, el.clientHeight) });
@@ -289,13 +298,9 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
 
   function bindShapeEvents(node: Line, selOf: () => Exclude<CanvasSel, null>) {
     node.on('mousedown touchstart', (e) => {
-      if (st.step === 1 && st.tool === 'select') {
-        e.cancelBubble = true;
-        host.actions.select(selOf());
-      } else if (st.step === 2 && selOf().kind === 'section') {
-        e.cancelBubble = true;
-        host.actions.select(selOf());
-      }
+      if (st.step !== 1 || st.tool !== 'select') return;
+      e.cancelBubble = true;
+      host.actions.select(selOf());
     });
     let start: Pt = [0, 0];
     let box = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
@@ -715,8 +720,15 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   });
 
   // ---------- 누르기·끌기 ----------
+  // 도형 고르기(②)와 좌석 다듬기(③)에서는 어디를 끌어도 화면이 움직인다. 고르는 것은 끌지 않고 뗄 때다.
+  // 고른 좌석을 끌면 그 좌석을 옮기고, Shift나 [상자로 고르기]로 끌면 상자로 고른다
   let space = false;
-  let pan: { x: number; y: number; sx: number; sy: number } | null = null;
+  /** 화면을 끄는 중: 잡았을 때의 화면 자리와 포인터 자리 */
+  let pan: { x: number; y: number; from: { x: number; y: number }; isMoved: boolean } | null = null;
+  /** 방금 화면을 끌었다. 뗄 때 뒤따라 오는 click을 누르기로 보지 않는다 */
+  let hasPanned = false;
+  /** 누른 자리의 좌석. 끌지 않고 떼면 고른다 */
+  let pressedSeat: string | null = null;
   let boxStart: Pt | null = null;
   let seatDragStart: Pt | null = null;
   let drawStart: Pt | null = null;
@@ -753,15 +765,28 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     return { x: (clientX - r.left - stage.x()) / scale, y: (clientY - r.top - stage.y()) / scale };
   };
 
+  const startPan = () => {
+    const from = stage.getPointerPosition();
+    if (from) pan = { x: stage.x(), y: stage.y(), from: { ...from }, isMoved: false };
+    syncCursor();
+  };
+  function syncCursor() {
+    stage.container().style.cursor = pan ? 'grabbing' : cursorOf(st.step, st.tool);
+  }
+  /** 끌지 않고 뗐다: 누른 좌석을 고르고, 빈 곳이면 선택을 푼다 */
+  const pickPressed = (shift: boolean) => {
+    if (pressedSeat !== null) host.actions.selectSeats([pressedSeat], shift);
+    else if (!shift) host.actions.selectSeats([], false);
+  };
+
   stage.on('mousedown touchstart', (e) => {
     const target = e.target;
+    hasPanned = false;
+    pressedSeat = null;
     const onEmpty = target === stage || target.getLayer() === gridLayer;
     const evt = e.evt as MouseEvent;
     const w = world();
-    if (space || evt.button === 1) {
-      pan = { x: stage.x(), y: stage.y(), sx: evt.clientX ?? 0, sy: evt.clientY ?? 0 };
-      return;
-    }
+    if (space || evt.button === 1) return startPan();
     if (st.step === 1 && st.tool !== 'select') {
       if (!noEdit() && (st.tool === 'rect' || st.tool === 'stage')) drawStart = snapPt(w);
       return;
@@ -771,27 +796,29 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
         if (!noEdit()) host.actions.insertSeat(w.x, w.y);
         return;
       }
-      const hit = host.actions.pickSeat(w.x, w.y);
-      if (hit) {
-        if (!st.seatSel.has(hit)) host.actions.selectSeats([hit], evt.shiftKey);
-        if (!noEdit()) seatDragStart = [w.x, w.y];
-        return;
-      }
-      boxStart = [w.x, w.y];
+      pressedSeat = host.actions.pickSeat(w.x, w.y);
+      if (pressedSeat !== null && st.seatSel.has(pressedSeat) && !evt.shiftKey && !noEdit()) seatDragStart = [w.x, w.y];
+      else if (st.tool === 'boxSelect' || evt.shiftKey) boxStart = [w.x, w.y];
+      else startPan();
       return;
     }
-    if (st.step === 4) return;
-    if (onEmpty) {
-      if (st.step === 1 || st.step === 2) host.actions.select(null);
-      pan = { x: stage.x(), y: stage.y(), sx: evt.clientX ?? 0, sy: evt.clientY ?? 0 };
+    if (st.step === 2) return startPan();
+    if (st.step === 1 && onEmpty) {
+      host.actions.select(null);
+      startPan();
     }
   });
-  stage.on('mousemove touchmove', (e) => {
-    const evt = e.evt as MouseEvent;
+  stage.on('mousemove touchmove', () => {
     const w = world();
     if (pan) {
+      const at = stage.getPointerPosition();
+      if (!at) return;
+      const [dx, dy] = [at.x - pan.from.x, at.y - pan.from.y];
+      if (!pan.isMoved && Math.hypot(dx, dy) < DRAG_MIN_PX) return;
+      pan.isMoved = true;
+      hasPanned = true;
       userView = true;
-      stage.position({ x: pan.x + (evt.clientX - pan.sx), y: pan.y + (evt.clientY - pan.sy) });
+      stage.position({ x: pan.x + dx, y: pan.y + dy });
       stage.batchDraw();
       return;
     }
@@ -824,7 +851,10 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     const { width, height } = st.doc.canvas;
     const w = { x: Math.min(width, Math.max(0, raw.x)), y: Math.min(height, Math.max(0, raw.y)) };
     if (pan) {
+      const { isMoved } = pan;
       pan = null;
+      syncCursor();
+      if (!isMoved && st.step === 3 && st.tool !== 'insertSeat') pickPressed(shift);
       return;
     }
     if (drawStart) {
@@ -848,11 +878,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       boxStart = null;
       boxRect.visible(false);
       uiLayer.batchDraw();
-      // 화면에서 3px 안쪽의 움직임은 끌기가 아니라 누르기로 본다(빈 곳을 누르면 선택을 푼다)
-      if (Math.abs(w.x - x0) * scale < 3 && Math.abs(w.y - y0) * scale < 3) {
-        if (!shift) host.actions.selectSeats([], false);
-        return;
-      }
+      if (Math.abs(w.x - x0) * scale < DRAG_MIN_PX && Math.abs(w.y - y0) * scale < DRAG_MIN_PX) return pickPressed(shift);
       host.actions.selectSeats(host.actions.boxSeats({ minX: Math.min(x0, w.x), minY: Math.min(y0, w.y), maxX: Math.max(x0, w.x), maxY: Math.max(y0, w.y) }), shift);
     }
   };
@@ -865,6 +891,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   window.addEventListener('pointerup', onWindowUp);
   window.addEventListener('mouseup', onWindowUp);
   stage.on('click tap', () => {
+    if (hasPanned) return;
     const w = world();
     if (st.step === 1 && st.tool === 'traceScale') host.actions.addTracePoint([w.x, w.y]);
     else if (st.step === 1 && !noEdit() && st.tool === 'polygon') {
@@ -877,7 +904,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     } else if (st.step === 1 && !noEdit() && (st.tool === 'sector' || st.tool === 'arcband')) host.actions.addArc(st.tool === 'sector' ? 'SECTOR' : 'ARC_BAND', w.x, w.y);
     else if (st.step === 2) {
       const id = host.actions.sectionAt(w.x, w.y);
-      if (id) host.actions.select({ kind: 'section', id });
+      host.actions.select(id ? { kind: 'section', id } : null);
     }
   });
   stage.on('dblclick dbltap', (ev) => {
@@ -911,7 +938,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
     const hasTraceMoved = next.trace !== prev.trace || next.step !== prev.step;
     if (hasTraceMoved || next.traceImage !== prev.traceImage) syncTrace();
     if (hasTraceMoved || next.tool !== prev.tool || next.tracePoints !== prev.tracePoints || next.saving !== prev.saving) syncTraceTools();
-    stage.container().style.cursor = next.step === 1 && next.tool !== 'select' ? 'crosshair' : next.step === 3 && next.tool === 'insertSeat' ? 'copy' : 'default';
+    syncCursor();
     layoutLayer.batchDraw();
     // 좌석 수만 개를 다시 그리는 것은 좌석이나 고른 좌석이 바뀐 때만이다
     if (next.doc !== prev.doc || next.seatSel !== prev.seatSel || next.ghost !== prev.ghost || next.autoOrder !== prev.autoOrder) seatLayer.batchDraw();
@@ -927,6 +954,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
 
   syncLayout('all', true);
   syncTrace();
+  syncCursor();
   fit();
 
   return {

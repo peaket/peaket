@@ -4,7 +4,9 @@
 // - 미리 정한 다섯 엔터티(&lt; &gt; &amp; &quot; &apos;)와 숫자 문자 참조만 푼다. 다른 &이름;과 홀로 쓴 &는 FORMAT_MISMATCH다.
 // - 들어가는 묶음 요소는 g뿐이다(루트 svg 말고 안쪽 svg는 좌표계가 바뀌므로 들어가지 않고 무시 목록에 svg로 넣는다).
 //   polygon·rect·path·circle만 읽고, 그 밖의 요소는 안을 보지 않고 이름만 ignored에 넣는다. 처리 명령(<?xml-stylesheet?> 등)도 이름만 넣는다.
-//   읽지 않은 속성(style·href·xlink:href·on*·transform 등)도 이름만 넣는다. xmlns 선언은 넣지 않는다.
+//   읽지 않은 속성(style·href·xlink:href·transform 등)도 이름만 넣는다. xmlns 선언과 색·글자 모양 속성, 글자 요소는 배치와 상관없어 넣지 않는다.
+// - 실행될 수 있는 것(script·foreignObject·iframe 등, on* 속성, javascript: 주소)이 하나라도 있으면 해석하지 않는다(ACTIVE_CONTENT, ADR-0638).
+//   읽지 않으니 실행될 일은 없지만, 좌석맵에 들 까닭이 없는 것이 든 파일은 믿을 수 없는 파일이다.
 // - 구역: polygon(points)·rect(x·y·width·height)·path(d의 M·L·H·V·Z와 소문자 상대 명령)에 data-section(없으면 id)이 있는 것.
 //   곡선 명령과 갈래가 둘 이상인 경로(M이 두 번)는 행 오류 PATH_UNSUPPORTED다(구역 도형은 닫힌 다각형 하나). 무대: data-kind="stage"인
 //   polygon·rect·path(circle은 늘 좌석이다). 좌석: circle(cx·cy)에 data-section·data-row·data-number.
@@ -17,6 +19,13 @@ const PATH_D_MAX = 64 * 1024;
 
 const SHAPES = new Set(['polygon', 'rect', 'path', 'circle']);
 const CONTAINERS = new Set(['g']);
+/** 사람이 보라고 넣은 글자. 배치와 상관없어 알리지 않고 지나간다 */
+const TEXT_ELEMENTS = new Set(['text', 'title', 'desc']);
+/** 모양만 정하는 속성. 배치와 상관없어 알리지 않고 지나간다 */
+const LOOK_ATTRS = new Set(['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-linejoin', 'paint-order', 'opacity', 'font-size', 'font-family', 'font-weight', 'text-anchor', 'dominant-baseline', 'preserveAspectRatio']);
+/** 브라우저에서 실행되거나 다른 문서를 불러오는 요소 */
+const ACTIVE_ELEMENTS = new Set(['script', 'foreignobject', 'iframe', 'object', 'embed', 'handler', 'listener']);
+const URL_ATTRS = new Set(['href', 'xlink:href', 'src']);
 /** 도형마다 읽는 좌표 속성(그 밖은 무시 목록) */
 const SHAPE_ATTRS: Record<string, readonly string[]> = {
   polygon: ['points'],
@@ -255,10 +264,22 @@ function readShape(tag: Tag, b: LayoutBuilder): LayoutShape | undefined {
   return { kind: 'POLYGON', points: pts };
 }
 
+/** 실행될 수 있는 요소·속성의 이름. 없으면 undefined */
+function activeContentOf(tag: Tag): string | undefined {
+  const local = tag.name.slice(tag.name.indexOf(':') + 1).toLowerCase();
+  if (ACTIVE_ELEMENTS.has(local)) return tag.name;
+  for (const [name, value] of tag.attrs) {
+    if (/^on/i.test(name)) return name;
+    // 브라우저는 주소 앞과 사이의 공백·제어 문자를 버리고 읽는다
+    if (URL_ATTRS.has(name.toLowerCase()) && /^(?:javascript|vbscript|data:text\/html)/i.test(value.replace(/[\u0000-\u0020]/g, ''))) return name;
+  }
+  return undefined;
+}
+
 /** 쓰지 않은 속성 이름을 무시 목록에 넣는다 */
 function ignoreOthers(tag: Tag, used: readonly string[], b: LayoutBuilder): void {
   for (const k of tag.attrs.keys()) {
-    if (k === 'xmlns' || k.startsWith('xmlns:') || used.includes(k)) continue;
+    if (k === 'xmlns' || k.startsWith('xmlns:') || used.includes(k) || LOOK_ATTRS.has(k)) continue;
     b.ignore(k);
   }
 }
@@ -397,6 +418,8 @@ class SvgScan {
   #open(lt: number): number {
     const { tag, end } = parseTag(this.text, lt, this.#lines);
     if (this.#rootClosed) throw mismatch(tag.line);
+    const active = activeContentOf(tag);
+    if (active !== undefined) throw new Rejected('ACTIVE_CONTENT', tag.line, active);
     if (!this.#root) this.#openRoot(tag);
     else this.#openInside(tag);
     return end;
@@ -418,7 +441,7 @@ class SvgScan {
         return;
       }
       if (SHAPES.has(tag.name)) onShape(tag, this.b);
-      else this.b.ignore(tag.name);
+      else if (!TEXT_ELEMENTS.has(tag.name)) this.b.ignore(tag.name);
     }
     // 도형 안의 요소(title·animate 등)와 읽지 않는 요소의 안은 보지 않는다
     if (!tag.selfClosing) {

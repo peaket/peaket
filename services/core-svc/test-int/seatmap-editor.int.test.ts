@@ -302,13 +302,13 @@ describe('FE-T46 ⑧·FE-T38 가져오기와 내보내기(실제 seatmap-worker)
       [6, 'WHEELCHAIR_INVALID'],
       [4, 'NUMBER_INVALID'],
     ]);
-    // SVG의 script·image는 읽지 않고 이름만 경고로 온다
+    // SVG의 use·image는 읽지 않고 이름만 경고로 온다
     const s = await importAs(m.id, 'SVG', await fixture('import-svg.svg'));
     const svgOut = json(s);
     if (UPDATE) await writeFixture('import-svg-result.json', normalizeIds(svgOut));
     expect(normalizeIds(svgOut)).toEqual(await fixtureJson('import-svg-result.json'));
     expect(svgOut.ok).toBe(true);
-    expect(svgOut.warnings).toContainEqual({ code: 'SVG_IGNORED', ignored: ['script', 'image'] });
+    expect(svgOut.warnings).toContainEqual({ code: 'SVG_IGNORED', ignored: ['use', 'image'] });
   });
 
   test('FE-T46 ⑧ 가져오기 파일은 10MB 정확히는 해석에 넘기고 1바이트 넘으면 413이며 압축 파일도 413이다', async () => {

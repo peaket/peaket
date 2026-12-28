@@ -1,6 +1,6 @@
 # ADR-0257: 공연 이미지 올리기 API와 좌석맵 가져오기 해석 작업을 만든다
 
-- **상태**: 채택(2026-11-10, 추천 적용). BUILD_ORDER BAT-145(HOT-190·HOT-210). 바뀜(2026-12-27, ADR-0607, 구현 전): 결정 4의 '브라우저 임시저장에 파일을 넣지 않는다'를 바꾸고, 공연 ID 없는 좌석맵 가져오기를 더한다.
+- **상태**: 채택(2026-11-10, 추천 적용). BUILD_ORDER BAT-145(HOT-190·HOT-210). 바뀜(2026-12-28): 결정 6의 실행 요소는 넘기지 않고 파일을 거절한다(ADR-0638). 바뀜(2026-12-27, ADR-0607, 구현 전): 결정 4의 '브라우저 임시저장에 파일을 넣지 않는다'를 바꾸고, 공연 ID 없는 좌석맵 가져오기를 더한다.
 - **관련**: [docs/features/seat-hold.md](../features/seat-hold.md) §10, [docs/security/asvs/catalog-review.md](../security/asvs/catalog-review.md) V5·5.4.3·15.2.5, [docs/security/asvs/seat-hold.md](../security/asvs/seat-hold.md) V1·V5·15.2.5, [docs/api/openapi.yaml](../api/openapi.yaml) `createPartnerProductionImage`·`updatePartnerProductionImage`·`deletePartnerProductionImage`·`createPartnerProductionSeatmapImport`, [docs/api/proto/peaket/image/v1/image.proto](../api/proto/peaket/image/v1/image.proto), [docs/api/proto/peaket/seatmap/v1/seatmap.proto](../api/proto/peaket/seatmap/v1/seatmap.proto), [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §6.4, ADR-0062 결정 38, ADR-0063, ADR-0130, ADR-0148, ADR-0161, ADR-0199, ADR-0200, ADR-0245
 - **관련 ID**: S-T32, S-T34, FR-022, FR-023, SCR-021, CMP-069
 
