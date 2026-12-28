@@ -16,7 +16,7 @@
 | 팬 | 소셜 로그인만. 자체 비밀번호가 없다(identity §1, FR-001) | 소셜 제공자, 곧 IdP(로그인을 대신 처리해 주는 쪽)의 정책(POL-020의 예외 칸) | §2.4 계정 탈취를 어디서 줄이는지만 |
 | 파트너(`partner_admin`·`partner_member`) | 업무 이메일 + 비밀번호 + TOTP(인증 앱이 시간에 따라 새로 만드는 일회용 코드). 로그인 화면 SCR-020은 인터넷에 열려 있다 | 이 문서 §2~§4 | 전부. 크리덴셜 스터핑의 주된 대상이다 |
 | 운영자(`viewer`·`operator`·`commander`), CS 담당자(`cs_agent`·`cs_lead`) | 파트너와 같다. 로그인 화면 SCR-028과 `ops-api`는 관제 배포의 허용 IP 안에서만 닿는다(identity §6 '관리망 접근 통제') | 허용 IP + 이 문서 §2~§4 | 전부. 허용 IP 밖의 대입은 로그인 API(프로그램끼리 요청과 응답을 주고받는 창구)에 닿기 전에 막힌다 |
-| 현장 스태프(`gate_staff`·`gate_lead`) | 휴대폰은 팬과 같은 소셜 로그인, 스캐너는 등록 기기의 기기 키와 기기 승인 로그인(RFC 8628)의 확인 코드(identity §6.1) | 확인 코드 시도 제한(계정당 10분에 5회, 기기당 시간당 10회 [가정, wbs 5.5.2에서 확정]) | §3.6 잠그지 않는 이유만. 비밀번호가 없어 §4 대상이 아니다 |
+| 현장 스태프(`gate_staff`·`gate_lead`·`box_office`) | 휴대폰은 팬과 같은 소셜 로그인, 스캐너는 등록 기기의 기기 키와 기기 승인 로그인(RFC 8628)의 확인 코드(identity §6.1) | 확인 코드 시도 제한(계정당 10분에 5회, 기기당 시간당 10회 [가정, wbs 5.5.2에서 확정]) | §3.6 잠그지 않는 이유만. 비밀번호가 없어 §4 대상이 아니다 |
 
 인증 경로가 여럿일 때 모든 경로와 그 통제를 함께 적으라는 ASVS 6.1.3의 목록은 identity §1·§2·§6에 있다. 이 문서는 그 가운데 비밀번호가 있는 경로의 통제를 정한다. ASVS는 웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보안 검증 항목 목록이다.
 
@@ -180,7 +180,7 @@ ASVS 6.1.2(L2)는 비밀번호로 쓰지 못하게 할 맥락 단어 목록을 �
 | 저장소·코드 이름 | `ticketpass` |
 | 앱·호스트 이름 | `partner`, `console`, `queue`, `scanner`, `파트너`, `관제`, `콘솔` |
 | 기능 이름 | `ticket`, `ticketing`, `onsale`, `admin`, `티켓`, `티케팅`, `온세일`, `관리자`, `고객센터` |
-| 역할 이름(docs/planning/03 §3) | `partner_admin`, `partner_member`, `viewer`, `operator`, `commander`, `cs_agent`, `cs_lead`, `gate_staff`, `gate_lead`, `운영자`, `현장 스태프`, `현장 책임자`, `파트너 관리자`, `파트너 실무자`, `CS 담당자`, `CS 책임자` |
+| 역할 이름(docs/planning/03 §3) | `partner_admin`, `partner_member`, `viewer`, `operator`, `commander`, `cs_agent`, `cs_lead`, `gate_staff`, `gate_lead`, `box_office`, `운영자`, `현장 스태프`, `현장 책임자`, `매표 담당`, `파트너 관리자`, `파트너 실무자`, `CS 담당자`, `CS 책임자` |
 | 흔한 기본 계정·비밀번호 말 | `root`, `administrator`, `master`, `password`, `passwd`, `비밀번호` |
 
 ### 4.3 대조 방식

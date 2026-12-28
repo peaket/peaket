@@ -908,6 +908,9 @@ erDiagram
     event ||--o{ seat_hold : "홀드 원장(릴레이가 비동기 적재, 전체 장애 뒤 다시 만들기의 입력, ADR-0121)"
     event ||--o{ priority_grant : "우선 구매 권리(추천 적용 2026-10-31, ADR-0171)"
     purchase_order ||--o{ seat_sale : reserves
+    walkup_sale ||--o{ seat_sale : "매표소 판매(ADR-0648)"
+    walkup_sale ||--|{ walkup_sale_item : has
+    walkup_sale ||--o{ walkup_sale_event : logs
     account ||--o{ purchase_quota : "per event"
     purchase_order ||--o{ payment_attempt : "결제 시도(활성 1건)"
     purchase_order ||--o| ticket_issue_job : "발권 재시도 큐(승인 뒤 발권 전까지, ADR-0106)"
@@ -969,10 +972,59 @@ erDiagram
         uuid event_id PK
         uuid seat_id PK
         uuid order_id PK "기본 키 (event_id, seat_id, order_id)(ADR-0086)"
-        uuid account_id "주문한 계정. 한도를 되돌릴 때 넘겨받은 계정과 대조한다(추천 적용 2026-11-04, BUILD_ORDER PRF-140 ① 리뷰)"
+        uuid account_id "주문한 계정. 한도를 되돌릴 때 넘겨받은 계정과 대조한다(추천 적용 2026-11-04, BUILD_ORDER PRF-140 ① 리뷰). 매표소 판매(channel WALKUP)만 비운다(0055, ADR-0648)"
         text status "PENDING|SOLD|RETURNED"
         timestamptz reserved_at
         timestamptz pending_until "가상계좌 PENDING 기한(입금 기한 + 10분 [가정]), 쓸기 작업의 안전망(ADR-0086)"
+        text channel "ONLINE|WALKUP. 기본 ONLINE. 온라인은 계정이 꼭 있고 매표소는 없다(seat_sale_channel_account_check, 0055, ADR-0648). 매표소면 order_id는 walkup_sale.id다"
+    }
+    walkup_window {
+        uuid event_id PK "회차. 매표소 판매(purchase 0055, ADR-0648, docs/features/box-office.md §5.1)"
+        boolean enabled "파트너가 켰는가"
+        text status "READY|OPEN|CLOSED"
+        timestamptz updated_at
+    }
+    walkup_sale {
+        uuid id PK "매표소 판매 한 건. seat_sale.order_id, 결제 원장의 order_id, 티켓의 order_id가 이 값이다"
+        uuid event_id "색인 walkup_sale_event_idx (event_id, created_at)"
+        uuid seller_account_id "판 매표 담당. 잡아 둔(HELD) 판매는 회차와 담당자마다 하나(부분 유일 색인 walkup_sale_held_key)"
+        text device_id "매표 기기"
+        text status "HELD|COLLECTING|SOLD|RELEASED|CANCELED"
+        int amount "서버가 계산한 금액(원)"
+        text idempotency_key "회차·담당자와 함께 유일"
+        timestamptz hold_expires_at "좌석을 잡아 둔 끝(5분 [가정])"
+        timestamptz created_at
+        timestamptz collecting_at "단말기 결제를 시작한 때"
+        timestamptz stop_requested_at "그만두기를 누른 때"
+        timestamptz sold_at "결제사에서 승인을 확인한 때"
+        timestamptz printed_at "인쇄를 마친 때. 다시 뽑으면 비운다"
+        int issue_generation "발권 세대. 다시 뽑기마다 1 올린다"
+        timestamptz next_check_at "실행기가 다음에 볼 때(부분 색인 walkup_sale_due_idx). 볼 것이 없으면 비운다"
+        int check_attempts
+        timestamptz canceled_at
+        uuid cancellation_id "결제 취소의 멱등 키"
+        text cancel_reason "MISTAKE|CUSTOMER|EVENT_CANCELLED"
+        int refund_amount
+        text refund_status "PENDING|DONE|FAILED"
+    }
+    walkup_sale_item {
+        uuid sale_id PK
+        uuid seat_id PK
+        int seat_index "좌석 저장소의 자리 번호와 구역 칸(section_id·section_index·seat_offset). 좌석을 놓을 때 쓴다"
+        text tier_id "등급. 표에 찍는 이름 tier_name·seat_label·gate_zone도 판 때의 값으로 둔다"
+        int unit_price
+        uuid ticket_id "발권한 표. 다시 뽑는 동안 비운다"
+    }
+    walkup_sale_event {
+        uuid id PK "바뀐 기록. 앱 역할은 더하기만 한다"
+        uuid event_id
+        uuid sale_id "켜기·열기·닫기면 비움"
+        text kind "ENABLED|DISABLED|OPENED|CLOSED|HELD|COLLECTING|STOP_REQUESTED|SOLD|RELEASED|TICKETS_ISSUED|PRINTED|REISSUED|CANCELED|REFUND_DONE|REFUND_FAILED"
+        uuid actor_account_id "서버가 스스로 한 것이면 비움"
+        text device_id
+        int amount
+        text detail "까닭 코드"
+        timestamptz occurred_at
     }
     seat_hold {
         uuid event_id PK "회차 ID 범위 월 파티션(ADR-0086)"
