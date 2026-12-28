@@ -8,6 +8,7 @@ import { approvalsQuery } from '@/shared/api/approvals-query';
 import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
 import { deliveryPageOf, type DeliveryView } from './deliveries';
 import { entryReviewOf, handedOverFromOf, type EntryReviewView } from './entry-review';
+import { inquiryKindOf, merchReturnOf, type MerchReturnView } from './merch-return';
 import { inquiryRecordOf, type InquiryRecord } from './inquiry-record';
 import { inquiryRetentionOf, type InquiryRetention } from './inquiry-retention';
 import { casePageOf, caseViewOf, reviewDetailOf, verificationAppealOf, versionOfEtag, type CaseView, type VerificationAppealView } from './live';
@@ -38,6 +39,8 @@ export interface CaseDetailView {
   record: InquiryRecord;
   retention: InquiryRetention | null;
   entryReview: EntryReviewView | null;
+  /** 굿즈 반품 건이 아니면 null */
+  merchReturn: MerchReturnView | null;
   handedOverFrom: ReturnType<typeof handedOverFromOf>;
 }
 
@@ -56,9 +59,10 @@ function caseDetailOf({ body, etag }: CaseAnswer): CaseDetailView | null {
     c,
     version,
     appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(body) : null,
-    record: inquiryRecordOf(body, c.kind),
+    record: inquiryRecordOf(body, inquiryKindOf(c)),
     retention: inquiryRetentionOf((body as { inquiryRetention?: unknown }).inquiryRetention),
     entryReview: entryReviewOf(body, c),
+    merchReturn: merchReturnOf(body, c),
     handedOverFrom: handedOverFromOf(body),
   };
 }

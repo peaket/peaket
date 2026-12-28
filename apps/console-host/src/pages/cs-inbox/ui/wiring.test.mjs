@@ -36,7 +36,7 @@ test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열하나(목록·상�
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsNotificationCsCaseRetry', 'createOpsNotificationResend', 'createOpsReviewModeration', 'putOpsCaseInquiryHold', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseMerchReturnDecision', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsNotificationCsCaseRetry', 'createOpsNotificationResend', 'createOpsReviewModeration', 'putOpsCaseInquiryHold', 'updateOpsCase']);
   // 읽기는 질의 파일의 생성 호출 셋(목록·상세·후기)과 알림 미도달, 다른 화면과 나눠 쓰는 승인 목록이다
   assert.deepEqual([...queries.matchAll(/\bops\.(\w+)\(/g)].map((m) => m[1]).sort(), ['getOpsCase', 'getOpsReview', 'listOpsCases', 'listOpsNotificationDeliveries']);
   assert.match(queries, /approvalsQuery\(\{ kind: \['BOOKING_RESTRICTION'\]/);
@@ -142,10 +142,10 @@ test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·inne
   // GAT-310: 현장 확인 건의 대조 자료 패널도 같은 검사를 받는다.
   assert.deepEqual(files.sort(), [
     'AbuseFlagPanel.tsx', 'AppealReview.tsx', 'AssignmentControls.tsx', 'CaseDetail.tsx', 'CaseFacts.tsx', 'CaseFilter.tsx', 'CaseList.tsx', 'CaseWorkspace.tsx', 'ConnectedPage.tsx', 'DecisionConfirm.tsx', 'DeliveryTable.tsx', 'EntryReviewPanel.tsx',
-    'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'InquiryReplySection.tsx', 'InquiryRetentionPanel.tsx', 'InquiryRetentionSection.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ReloadBanner.tsx', 'ReportedReviewPanel.tsx', 'ResendDialog.tsx', 'ResolveForm.tsx',
+    'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'InquiryReplySection.tsx', 'InquiryRetentionPanel.tsx', 'InquiryRetentionSection.tsx', 'MerchReturnPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ReloadBanner.tsx', 'ReportedReviewPanel.tsx', 'ResendDialog.tsx', 'ResolveForm.tsx',
     'SystemRefundPanel.tsx', 'ViewerNotice.tsx',
   ]);
-  for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['화면 훅까지', connected], ['live.ts', model], ['case-queries.ts', queries], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')]]) {
+  for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['화면 훅까지', connected], ['live.ts', model], ['case-queries.ts', queries], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')], ['merch-return.ts', read('../model/merch-return.ts')]]) {
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);
   }

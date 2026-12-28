@@ -25,6 +25,9 @@ export async function RefundAccountPage({ params, searchParams }: PageProps<{ re
   const r = getDelayedRefund(refundId);
   if (!r) {
     if (!CANCELLATION_ID.test(refundId)) notFound();
+    const { order: goodsOrderId } = await searchParams;
+    // 굿즈 환급은 주문 ID도 있어야 읽고 보낼 수 있다(createShopCancellationAccount)
+    if (typeof goodsOrderId === 'string' && CANCELLATION_ID.test(goodsOrderId)) return <RefundAccountLiveLoader refundId={refundId} goodsOrderId={goodsOrderId} />;
     return <RefundAccountLiveLoader refundId={refundId} />;
   }
   const order = getOrder(r.orderId);

@@ -50,6 +50,9 @@ export const DISPUTE_REASONS: readonly { code: 'GROSS_AMOUNT' | 'REFUND_AMOUNT' 
   { code: 'OTHER', label: '그 밖의 사유', help: '위에 없는 사유입니다. 설명을 적어야 보냅니다' },
 ];
 
+/** 환급액에서 뺀 반품 배송비. 판매자 몫이라 지급액에 더한다. 있을 때만 부른다 */
+export const returnFeeText = (value: number): string => `반품 배송비 +${won(value)}`;
+
 /** '수기 조정 −₩20,000'. 조정이 있을 때만 부른다 */
 export function adjustmentText(value: number): string {
   return `수기 조정 ${value < 0 ? '−' : '+'}${won(Math.abs(value))}`;

@@ -15,6 +15,8 @@ export interface SettlementStatement {
   commissionVat?: number;
   offsetAmount?: number;
   adjustmentAmount?: number;
+  /** 환급액에서 뺀 반품 배송비의 합(상품 정산서). 지급액에 더해져 있다 */
+  returnFeeAmount?: number;
   payoutAmount?: number;
   revision?: number;
   supersedesId?: string | null;

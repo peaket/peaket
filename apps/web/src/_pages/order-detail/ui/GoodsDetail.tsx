@@ -111,7 +111,6 @@ export function GoodsDetail({ g, action, cancelReason, dialog }: GoodsDetailProp
               itemLine={itemLine}
               price={g.amount}
               fee={g.returnInfo.fee}
-              returnTo={`${seller.name} · ${seller.address}`}
               dueId="g-due"
             />
           </div>

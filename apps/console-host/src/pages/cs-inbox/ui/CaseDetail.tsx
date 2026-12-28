@@ -28,6 +28,8 @@ export interface CaseDetailProps {
   onPatch(body: CasePatch, done: string): void;
   onResolve(general: boolean): void;
   onOpenDecision(outcome: AppealOutcome): void;
+  /** 해결하기 전에 이 건의 판단이 먼저다. 해결 양식을 그리지 않는다 */
+  isDecisionPending?: boolean;
   /** 판단에 쓰는 자료. 결과 메모보다 먼저 보인다 */
   children?: ReactNode;
 }
@@ -39,7 +41,7 @@ function otherHandlerText(c: CaseView, role: string): string {
   return '이 건을 처리할 수 있는 역할이 아닙니다.';
 }
 
-export function CaseDetail({ c, appeal, read, role, myId, busy, desk, resultNote, onReload, onPatch, onResolve, onOpenDecision, children }: CaseDetailProps) {
+export function CaseDetail({ c, appeal, read, role, myId, busy, desk, resultNote, onReload, onPatch, onResolve, onOpenDecision, isDecisionPending = false, children }: CaseDetailProps) {
   const appealPanel = c.kind === 'VERIFICATION_APPEAL' && appeal ? appealPanelOf(appeal, role, c.status) : null;
   const abusePanel = abuseFlagPanelOf(c, role, read.approvalId) ?? abuseAppealPanelOf(c, role, read.approvalId);
   const refund = systemRefundPanelOf(c.kind, role, c.status);
@@ -73,7 +75,7 @@ export function CaseDetail({ c, appeal, read, role, myId, busy, desk, resultNote
       {act && !abusePanel ? (
         <>
           <AssignmentControls c={c} role={role} myId={myId} mine={mine} busy={busy} onPatch={onPatch} />
-          <ResolveForm c={c} resultNote={resultNote} busy={busy} canDecide={appealPanel?.canDecide ?? false} onResolve={onResolve} onOpenDecision={onOpenDecision} />
+          {isDecisionPending ? null : <ResolveForm c={c} resultNote={resultNote} busy={busy} canDecide={appealPanel?.canDecide ?? false} onResolve={onResolve} onOpenDecision={onOpenDecision} />}
         </>
       ) : null}
     </>

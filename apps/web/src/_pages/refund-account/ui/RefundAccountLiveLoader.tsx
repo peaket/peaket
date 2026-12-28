@@ -11,8 +11,8 @@ const RefundAccountLive = dynamic(() => import('./RefundAccountLive').then((m) =
   loading: () => <RefundAccountLoading />,
 });
 
-export function RefundAccountLiveLoader({ refundId }: { refundId: string }) {
-  return <RefundAccountLive refundId={refundId} />;
+export function RefundAccountLiveLoader({ refundId, goodsOrderId }: { refundId: string; goodsOrderId?: string }) {
+  return <RefundAccountLive refundId={refundId} {...(goodsOrderId === undefined ? {} : { goodsOrderId })} />;
 }
 
 function RefundAccountLoading() {

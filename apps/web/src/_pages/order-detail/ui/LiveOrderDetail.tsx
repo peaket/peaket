@@ -40,6 +40,8 @@ import {
   virtualAccountOf,
   type SellerView,
 } from '../model/live';
+import { returnFormOf } from '../model/return-request';
+import { ReturnRequestLive } from './ReturnRequestLive';
 import { BackLink, DetailHead, InquiryLink, LegalBanner, MinorNotice, MORE, NumberCard } from './DetailParts';
 
 const won = (n: number): string => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
@@ -296,6 +298,7 @@ function GoodsView({ d }: { d: ShopOrderDetail }) {
   const itemTotal = Math.max(0, d.totalAmount - shippingFee);
   const pickupWindow = pickupWindowText(d);
   const confirmed = purchaseConfirmedText(d);
+  const returnForm = returnFormOf(d, Date.now());
 
   return (
     <PageMain>
@@ -336,6 +339,7 @@ function GoodsView({ d }: { d: ShopOrderDetail }) {
             {it.returnDueText ? <p className="t-xs muted">반품은 {it.returnDueText}까지(받은 날부터 7일)</p> : null}
           </article>
         ))}
+        {returnForm ? <ReturnRequestLive orderId={d.orderId} form={returnForm} /> : null}
       </section>
 
       <dl className="kv">
@@ -411,7 +415,11 @@ function GoodsView({ d }: { d: ShopOrderDetail }) {
                 <dt>환급 예정</dt>
                 <dd>{r.dueText}</dd>
               </dl>
-              {r.accountRequired ? <p className="t-sm fw-b tx-warning">환불 계좌 입력이 필요합니다. 고객센터에 문의해 주세요.</p> : null}
+              {r.accountRequired ? (
+                <Link className="btn btn-primary btn-sm self-start" href={`/my/refunds/${encodeURIComponent(r.id)}/account?order=${encodeURIComponent(d.orderId)}`}>
+                  환불 계좌 입력하기
+                </Link>
+              ) : null}
             </article>
           ))}
         </section>

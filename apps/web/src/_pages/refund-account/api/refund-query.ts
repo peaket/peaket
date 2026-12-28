@@ -2,18 +2,26 @@
 import { apiKey } from '@peaket/api-client/query/key';
 import { FRESHNESS } from '@peaket/api-client/query';
 import { getCancellation } from '@peaket/api-client/endpoints/tickets';
+import { getShopOrder } from '@peaket/api-client/endpoints/shop';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { publicEventQuery } from '@/shared/api/public-event';
 import { readFan } from '@/shared/api';
-import { cancellationViewOf, type CancellationView } from '../model/live';
+import { cancellationViewOf, goodsRefundViewOf, type CancellationView } from '../model/live';
 
 /** 답이 화면이 아는 모양이 아니다 */
 export class UnreadableCancellation extends Error {}
 
-export const refundQuery = (cancellationId: string) =>
+/** goodsOrderId가 있으면 굿즈 주문의 환급이다 */
+export const refundQuery = (cancellationId: string, goodsOrderId?: string) =>
   queryOptions({
-    queryKey: [...apiKey('/v1/cancellations/{cancellationId}', { params: { cancellationId } }), 'account'],
-    queryFn: async ({ client, signal }) => {
+    queryKey: [...apiKey('/v1/cancellations/{cancellationId}', { params: { cancellationId } }), 'account', goodsOrderId ?? 'ticket'],
+    queryFn: async ({ client, signal }): Promise<{ view: CancellationView; eventTitle: string }> => {
+      if (goodsOrderId !== undefined) {
+        const order = await readFan(() => getShopOrder(goodsOrderId, { signal }));
+        const goods = goodsRefundViewOf(order, cancellationId);
+        if (!goods) throw new UnreadableCancellation();
+        return { view: goods, eventTitle: order.items?.[0]?.name ?? '굿즈 주문' };
+      }
       const view = cancellationViewOf(await readFan(() => getCancellation(cancellationId, { signal })));
       if (!view) throw new UnreadableCancellation();
       // 회차 이름은 없어도 환급 계좌 입력은 계속한다

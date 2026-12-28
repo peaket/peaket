@@ -35,11 +35,12 @@ async function isAlreadyDone({ item, refresh }: ArrivalDialogProps, e: unknown, 
 export function ArrivalDialog(props: ArrivalDialogProps) {
   const { item, keys, refresh, say, onClose } = props;
   const { isSending, send } = useSending();
+  const [isBuyerPaid, setIsBuyerPaid] = useState(false);
 
   async function confirm() {
     say(null);
     try {
-      await keys.send(`arrive ${item.itemId}`, '', (key) => confirmArrival(item.itemId, key));
+      await keys.send(`arrive ${item.itemId}`, String(isBuyerPaid), (key) => confirmArrival(item.itemId, isBuyerPaid, key));
     } catch (e) {
       onClose();
       say({ kind: 'error', text: isAnswerLost(e) ? lostText(e, '반품 도착 확인') : refusalText(e, '반품 도착을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.') });
@@ -56,6 +57,12 @@ export function ArrivalDialog(props: ArrivalDialogProps) {
       <p className="fw-b">{itemText(item)}</p>
       <p className="muted">주문 {item.orderNumber}</p>
       <p>확인하면 구매자에게 환급이 시작되고, 되돌릴 수 없습니다. 상품을 받아 살펴본 뒤에 눌러 주세요.</p>
+      {item.returnReason === 'CHANGE_OF_MIND' ? (
+        <label className="check-row" style={{ alignItems: 'flex-start' }}>
+          <input className="cb" type="checkbox" checked={isBuyerPaid} disabled={isSending} onChange={(e) => setIsBuyerPaid(e.target.checked)} />
+          <span>구매자가 반품 택배비를 직접 냈습니다. 환급액에서 반품 배송비를 빼지 않습니다</span>
+        </label>
+      ) : null}
     </ConfirmDialog>
   );
 }

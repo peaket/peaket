@@ -93,7 +93,7 @@ test('R-T13 ① ConnectedPage는 남용 표시·소명 패널이 있는 건의 �
   assert.match(connected, /<AbuseFlagPanel/);
   // 일반 배정·진행·해결 영역은 abusePanel이 없을 때만 그린다(계획 §4).
   assert.ok(connected.includes('해결로 닫기'), '일반 해결 단추가 없다');
-  assert.match(connected, /\{act && !abusePanel \? \(\s*<>\s*<AssignmentControls[^\n]*\n\s*<ResolveForm/, '일반 배정·진행·해결 영역이 abusePanel과 함께 그려질 수 있다');
+  assert.match(connected, /\{act && !abusePanel \? \(\s*<>\s*<AssignmentControls[^\n]*\n\s*(?:\{isDecisionPending \? null : )?<ResolveForm/, '일반 배정·진행·해결 영역이 abusePanel과 함께 그려질 수 있다');
   for (const tag of ['<AssignmentControls', '<ResolveForm']) assert.equal(connected.split(tag).length - 1, 1, `${tag}을 그리는 곳은 하나다`);
 
   // 패널은 모델이 만든 링크·안내만 글자·링크로 그리고, 일반 행동 단추를 스스로 만들지 않는다.

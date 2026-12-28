@@ -36,7 +36,7 @@ function errorText(e: ProblemLike): { text: string; traceId?: string; reauth: bo
   const traceId = status >= 500 && typeof e.traceId === 'string' && e.traceId ? e.traceId : undefined;
   if (status === 403 && type === 'reauth-required') return { text: REFUND_REAUTH_EXPIRED, reauth: true };
   if (status === 503 && type === 'reauth-unavailable') return { text: REAUTH_UNAVAILABLE, reauth: true };
-  if (status === 409 && type === 'cancellation-not-account-pending')
+  if (status === 409 && (type === 'cancellation-not-account-pending' || type === 'merch-cancel-not-allowed'))
     return { text: '이미 환급했거나 지금은 계좌를 입력할 수 없습니다', reauth: false };
   if (status === 422 && type === 'refund-account-required')
     return { text: '환불받을 계좌를 입력해 주세요. 계좌를 넣으면 다시 시도할 수 있습니다', reauth: false };
@@ -58,6 +58,8 @@ function readFailureText(e: unknown): { text: string; traceId?: string } {
 
 export interface RefundAccountLiveProps {
   refundId: string;
+  /** 굿즈 환급이면 그 주문 */
+  goodsOrderId?: string;
 }
 
 export function RefundAccountLive(props: RefundAccountLiveProps) {
@@ -70,9 +72,9 @@ export function RefundAccountLive(props: RefundAccountLiveProps) {
 
 type RefundAccountProps = RefundAccountLiveProps;
 
-function RefundAccount({ refundId }: RefundAccountProps) {
+function RefundAccount({ refundId, goodsOrderId }: RefundAccountProps) {
   const client = useQueryClient();
-  const read = useQuery(refundQuery(refundId));
+  const read = useQuery(refundQuery(refundId, goodsOrderId));
   const readFailure = read.data || read.isFetching || !read.error ? null : readFailureText(read.error);
   const [token, setToken] = useState<string | null>(null);
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
@@ -117,14 +119,16 @@ function RefundAccount({ refundId }: RefundAccountProps) {
         return;
       }
       keyRef.current ??= crypto.randomUUID();
-      submitReauthForm(provider, `/my/refunds/${encodeURIComponent(refundId)}/account`, 'refund-account');
+      const path = `/my/refunds/${encodeURIComponent(refundId)}/account`;
+      if (goodsOrderId === undefined) submitReauthForm(provider, path, 'refund-account');
+      else submitReauthForm(provider, `${path}?order=${encodeURIComponent(goodsOrderId)}`, 'shop-cancel-refund-account');
     } catch (e) {
       const mapped = errorText(e as ProblemLike);
       setNotice(mapped.text);
     } finally {
       setBusy(false);
     }
-  }, [refundId]);
+  }, [refundId, goodsOrderId]);
 
   const send = useCallback(
     async (reauthToken: string, form: HTMLFormElement) => {
@@ -146,21 +150,39 @@ function RefundAccount({ refundId }: RefundAccountProps) {
         if (!sender) throw new Error('no-client');
         keyRef.current ??= crypto.randomUUID();
         const r = await api.withFanRefresh(() =>
-          sender.send(OPERATIONS.createCancellationAccount, {
-            params: { cancellationId: refundId },
-            body: shape.value,
-            idempotencyKey: keyRef.current!,
-            headers: { 'X-Reauth-Token': reauthToken },
-          }),
+          goodsOrderId === undefined
+            ? sender.send(OPERATIONS.createCancellationAccount, {
+                params: { cancellationId: refundId },
+                body: shape.value,
+                idempotencyKey: keyRef.current!,
+                headers: { 'X-Reauth-Token': reauthToken },
+              })
+            : sender.send(OPERATIONS.createShopCancellationAccount, {
+                params: { orderId: goodsOrderId, cancellationId: refundId },
+                body: shape.value,
+                idempotencyKey: keyRef.current!,
+                headers: { 'X-Reauth-Token': reauthToken },
+              }),
         );
-        const view = cancellationViewOf(r.data);
-        if (view) refundAnswered(client, refundId, view);
-        setDone(view?.done === true || view?.status === 'REFUND_PENDING');
+        if (goodsOrderId === undefined) {
+          const view = cancellationViewOf(r.data);
+          if (view) refundAnswered(client, refundId, view);
+          setDone(view?.done === true || view?.status === 'REFUND_PENDING');
+        } else {
+          // 굿즈는 202면 접수된 것이다(REFUNDED 또는 REFUND_PENDING)
+          setDone(true);
+        }
         setToken(null);
         setAwaitingConfirm(false);
         keyRef.current = null;
       } catch (e) {
         const mapped = errorText(e as ProblemLike);
+        // 결제사가 계좌를 거절했다. 고친 계좌는 새 요청이고, 재인증 토큰은 한 번만 쓸 수 있다
+        if ((e as ProblemLike).status === 422) {
+          keyRef.current = null;
+          setToken(null);
+          setAwaitingConfirm(false);
+        }
         setError({ text: mapped.text, ...(mapped.traceId ? { traceId: mapped.traceId } : {}) });
         if (mapped.reauth) {
           setToken(null);
@@ -171,7 +193,7 @@ function RefundAccount({ refundId }: RefundAccountProps) {
         setBusy(false);
       }
     },
-    [client, refundId],
+    [client, refundId, goodsOrderId],
   );
 
   const { view, eventTitle } = read.data ?? { view: null, eventTitle: '' };
@@ -222,8 +244,12 @@ function RefundAccount({ refundId }: RefundAccountProps) {
               </div>
               <hr className="divider" />
               <dl className="kv">
-                <dt>공제({view.deductionPercent}%)</dt>
-                <dd className="num">−{won(view.deductionAmount)}</dd>
+                {view.deductionLabel && view.deductionAmount === 0 ? null : (
+                  <>
+                    <dt>{view.deductionLabel ?? `공제(${view.deductionPercent}%)`}</dt>
+                    <dd className="num">−{won(view.deductionAmount)}</dd>
+                  </>
+                )}
                 <dt>환급액</dt>
                 <dd className="kv-total">{won(view.refundAmount)}</dd>
               </dl>

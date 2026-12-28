@@ -3,7 +3,7 @@
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
 import { StatementDownload } from '@/features/statement-download';
 import { downloadStatement, type SettlementStatement } from '@/shared/api/partner-live';
-import { adjustmentText, canDispute, disputeDueText, periodText, statementTitle, statusBadge, statusText, won } from '../../model/settlement-live';
+import { adjustmentText, canDispute, disputeDueText, periodText, returnFeeText, statementTitle, statusBadge, statusText, won } from '../../model/settlement-live';
 
 export interface StatementTableProps {
   statements: readonly SettlementStatement[];
@@ -54,6 +54,7 @@ export function StatementTable({ statements, onDispute }: StatementTableProps) {
               <td className="r nowrap">{won(s.offsetAmount)}</td>
               <td className="r nowrap fw-b">
                 {won(s.payoutAmount)}
+                {s.returnFeeAmount ? <span className="t-xs muted" style={{ display: 'block' }}>{returnFeeText(s.returnFeeAmount)}</span> : null}
                 {s.adjustmentAmount ? <span className="t-xs muted" style={{ display: 'block' }}>{adjustmentText(s.adjustmentAmount)}</span> : null}
               </td>
               <td>
@@ -89,6 +90,7 @@ export function StatementCards({ statements, onDispute }: StatementCardsProps) {
             <span className="t-sm muted">지급액</span>
             <span className="t-lg num">{won(s.payoutAmount)}</span>
           </div>
+          {s.returnFeeAmount ? <p className="t-xs muted">{returnFeeText(s.returnFeeAmount)}</p> : null}
           {s.adjustmentAmount ? <p className="t-xs muted">{adjustmentText(s.adjustmentAmount)}</p> : null}
           <dl className="kv" style={{ rowGap: 6 }}>
             <dt>기간</dt>

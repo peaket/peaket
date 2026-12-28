@@ -5,7 +5,6 @@
 import { useId, useRef, useState } from 'react';
 import { Dialog } from '@peaket/ds/Dialog';
 import { RadioGroup } from '@peaket/ds/RadioGroup';
-import { TextField } from '@peaket/ds/TextField';
 import { webModalButtonClass } from '@peaket/ds/WebShell';
 import { formatWon } from '@/entities/production';
 
@@ -21,13 +20,11 @@ export interface ReturnRequestProps {
   price: number;
   /** 단순 변심 반품 배송비 */
   fee: number;
-  /** 반품 주소(판매자) 줄 */
-  returnTo: string;
   /** 반품 기한 줄의 id(여는 버튼 aria-describedby) */
   dueId: string;
 }
 
-export function ReturnRequest({ defaultOpen, itemLine, price, fee, returnTo, dueId }: ReturnRequestProps) {
+export function ReturnRequest({ defaultOpen, itemLine, price, fee, dueId }: ReturnRequestProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [why, setWhy] = useState('change');
   const ids = useId();
@@ -75,11 +72,7 @@ export function ReturnRequest({ defaultOpen, itemLine, price, fee, returnTo, due
           <span className="eyebrow">환급 예상</span>
           <p className="t-sm fw-b">{quote}</p>
         </div>
-        <dl className="col" style={{ gap: 2 }}>
-          <dt className="t-xs fw-b muted">반품 주소(판매자)</dt>
-          <dd className="t-sm">{returnTo}</dd>
-        </dl>
-        <TextField id={`${ids}-inv`} label="반품 송장" optional />
+        <p className="t-sm">판매자가 택배를 보내 상품을 거둡니다. 택배비를 따로 내지 마세요</p>
       </Dialog>
     </>
   );

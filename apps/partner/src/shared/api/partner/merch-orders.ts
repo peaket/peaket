@@ -119,10 +119,12 @@ export async function putShipment(itemId: string, body: { carrier: string; track
 
 /* 아래 쓰기의 멱등 키는 화면이 준다. 답을 잃고 다시 보낼 때 처음 키를 쓰기 위해서다(shared/lib/use-attempt-keys.ts) */
 
-export async function confirmArrival(itemId: string, idempotencyKey: string): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
+/** isBuyerPaid: 구매자가 반품 택배비를 직접 냈다. 그러면 환급액에서 반품 배송비를 빼지 않는다 */
+export async function confirmArrival(itemId: string, isBuyerPaid: boolean, idempotencyKey: string): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request(OPERATIONS.createPartnerMerchOrderItemArrivalConfirmation, {
     params: { itemId },
+    body: { buyerPaidShipping: isBuyerPaid },
     idempotencyKey,
   });
 }

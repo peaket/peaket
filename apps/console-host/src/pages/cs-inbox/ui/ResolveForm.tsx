@@ -1,6 +1,7 @@
 // SCR-045 결과 메모와 닫기. 추가 검증 이의 건은 [해결로 닫기] 대신 [이의 인정]·[이의 기각]이다.
 import { useState } from 'react';
 import { isInquiryLinked } from '../model/inquiry-retention';
+import { inquiryKindOf } from '../model/merch-return';
 import type { CaseView } from '../model/live';
 import type { AppealOutcome } from '../model/use-appeal-decision';
 import type { ResultNote } from '../model/use-result-note';
@@ -63,7 +64,7 @@ export function ResolveForm({ c, resultNote, busy, canDecide, onResolve, onOpenD
           ) : null
         ) : (
           <button className="btn btn-primary" type="button" disabled={busy} onClick={() => onResolve(general)}>
-            {isInquiryLinked(c.kind) ? '문의 닫고 해결하기' : '해결로 닫기'}
+            {isInquiryLinked(inquiryKindOf(c)) ? '문의 닫고 해결하기' : '해결로 닫기'}
           </button>
         )}
       </div>

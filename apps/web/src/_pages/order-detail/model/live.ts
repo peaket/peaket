@@ -192,7 +192,7 @@ export function goodsItemsOf(d: Pick<ShopOrderDetail, 'fulfillment'> & { items?:
       ? [it.shipment.carrier, it.shipment.trackingNo].filter(Boolean).join(' ') || '송장 등록됨'
       : '',
     pickedUpText: it.pickedUpAt ? inKst(it.pickedUpAt) : '',
-    returnDueText: it.returnDueAt ? `${inKst(it.returnDueAt)}까지` : '',
+    returnDueText: it.returnDueAt ? inKst(it.returnDueAt) : '',
   }));
 }
 

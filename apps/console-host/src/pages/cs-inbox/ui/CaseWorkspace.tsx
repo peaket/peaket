@@ -13,6 +13,8 @@ import { useResultNote } from '../model/use-result-note';
 import { CaseDetail } from './CaseDetail';
 import { DecisionConfirm } from './DecisionConfirm';
 import { EntryReviewPanel, HandedOverFrom } from './EntryReviewPanel';
+import { MerchReturnPanel } from './MerchReturnPanel';
+import { inquiryKindOf, needsDecision } from '../model/merch-return';
 import { InquiryRecordPanel } from './InquiryRecordPanel';
 import { InquiryReplySection } from './InquiryReplySection';
 import { InquiryRetentionSection } from './InquiryRetentionSection';
@@ -57,14 +59,24 @@ export function CaseWorkspace({ caseId, read, role, myId, busy, setBusy }: CaseW
         onPatch={(body, done) => void update.patch(c, version, body, done)}
         onResolve={(general) => update.resolve(c, version, general)}
         onOpenDecision={appeal.openDecision}
+        isDecisionPending={selected.merchReturn !== null && needsDecision(selected.merchReturn)}
       >
         {selected.entryReview ? <EntryReviewPanel view={selected.entryReview} c={c} role={role} busy={busy} onReload={reload} onHandover={(reason) => void update.handOverToAbuseFlag(c, version, reason)} /> : null}
+        {selected.merchReturn ? (
+          <MerchReturnPanel
+            view={selected.merchReturn}
+            canDecide={c.status !== 'RESOLVED' && (role === 'cs_agent' || role === 'cs_lead')}
+            busy={busy}
+            onReload={reload}
+            onDecide={(decision, reason) => void update.decideReturn(c, version, decision, reason)}
+          />
+        ) : null}
         <HandedOverFrom items={selected.handedOverFrom} />
       </CaseDetail>
       <InquiryRecordPanel record={selected.record} onReload={reload} />
       {holdTarget ? <RetentionHoldPanel reauthDialog={ReauthDialog} target={holdTarget} title="소명 보전 표시" /> : null}
       {selected.retention ? <InquiryRetentionSection c={c} version={version} retention={selected.retention} editable={canSetHold(role, isPhone)} desk={desk} /> : null}
-      <InquiryReplySection c={c} availability={replyAvailability({ kind: c.kind, status: c.status, role, phone: isPhone })} desk={desk} />
+      <InquiryReplySection c={c} availability={replyAvailability({ kind: inquiryKindOf(c), status: c.status, role, phone: isPhone })} desk={desk} />
       {reviewId ? <ReportedReviewPanel reviewId={reviewId} role={role} desk={desk} /> : null}
       {dialog ? (
         <DecisionConfirm

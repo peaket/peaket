@@ -70,7 +70,7 @@ test('F-06-5 ⑭ 세부 8 연결 화면은 getOpsCase 응답에서 inquiryRecord
   assert.match(connected, /import \{[^}]*\bInquiryRecordPanel\b[^}]*\} from '\.\/InquiryRecordPanel'/);
   // 상세를 읽는 질의(caseQuery)가 같은 응답 본문으로 기록을 읽는다(따로 부르지 않는다). [다시 불러오기](loadDetail)는 그 질의를 다시 읽는다
   assert.match(queries, /ops\.getOpsCase\(/);
-  assert.match(queries, /record: inquiryRecordOf\(body, c\.kind\)/);
+  assert.match(queries, /record: inquiryRecordOf\(body, inquiryKindOf\(c\)\)/);
   assert.match(queries, /select: caseDetailOf/);
   assert.match(connected, /const loadDetail = async \(\) => \{[\s\S]{0,200}caseChanged\(client, caseId\)/);
   assert.match(queries, /caseChanged[\s\S]{0,200}invalidateQueries\(\{ queryKey: caseKey\(caseId\) \}\)/);

@@ -158,6 +158,8 @@ export const FILTER_KINDS: readonly string[] = [
   'ABUSE_FLAG',
   // 부정 예매 이의 보상(ADR-0619). 처리는 cs_lead
   'FRAUD_OBJECTION_COMPENSATION',
+  // 굿즈 반품의 도착 확인이 늦은 건(ADR-0628)
+  'RETURN_DELAYED',
 ];
 
 /**

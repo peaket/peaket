@@ -36,6 +36,6 @@ test('R-T27 화면 ② 보전 중이면 까닭을, 닫힌 문의면 지우는 �
 
 test('R-T27 화면 ③ 일반 문의 확인은 문의 건에서 체크했을 때만 보내고, 문의가 이어진 건의 단추는 문의도 닫는다고 말한다', () => {
   assert.match(page, /c\.kind === 'INQUIRY' && general \? \{ inquiryGeneral: true \} : \{\}/);
-  assert.match(page, /isInquiryLinked\(c\.kind\) \? '문의 닫고 해결하기' : '해결로 닫기'/);
+  assert.match(page, /isInquiryLinked\(inquiryKindOf\(c\)\) \? '문의 닫고 해결하기' : '해결로 닫기'/);
   assert.match(page, /putOpsCaseInquiryHold\(c\.caseId, \{ hold \}, \{ headers: \{ 'If-Match': ifMatchOf\(version\) \} \}\)/);
 });

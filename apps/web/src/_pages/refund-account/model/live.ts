@@ -14,6 +14,8 @@ export interface CancellationView {
   deductionAmount: number;
   /** 공제율(%). deductionBp ÷ 100 */
   deductionPercent: number;
+  /** 뺀 금액의 이름. 없으면 '공제(n%)'다 */
+  deductionLabel?: string;
   reason: string;
   status: CancellationStatus;
   /** 지금 계좌를 입력해야 한다 */
@@ -45,4 +47,17 @@ export function cancellationViewOf(raw: unknown): CancellationView | null {
     done: status === 'REFUNDED',
     createdAt: textOf(v.createdAt),
   };
+}
+
+/**
+ * 굿즈 주문의 환급 한 줄을 같은 화면 값으로 바꾼다. 계좌를 다시 받으면 서버가 새 취소 ID를 만들므로,
+ * 주소의 ID가 이력에 없으면 지금 계좌를 기다리는 줄을 쓴다(옛 ID로 보내도 서버가 새 줄로 잇는다, ADR-0316)
+ */
+export function goodsRefundViewOf(order: unknown, cancellationId: string): CancellationView | null {
+  const o = (typeof order === 'object' && order !== null ? order : {}) as Record<string, unknown>;
+  const rows = (Array.isArray(o.refunds) ? o.refunds : []).filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null);
+  const row = rows.find((r) => r.cancellationId === cancellationId) ?? rows.find((r) => r.refundAccountRequired === true) ?? (rows.length === 1 ? rows[0] : undefined);
+  if (!row) return null;
+  const view = cancellationViewOf({ ...row, cancellationId, orderId: o.orderId, deductionAmount: row.deductedShippingFee, deductionBp: 0, reason: '굿즈 취소·반품' });
+  return view && { ...view, deductionLabel: '반품 배송비' };
 }

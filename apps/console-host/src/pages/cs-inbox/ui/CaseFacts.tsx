@@ -1,5 +1,6 @@
 // SCR-045 건의 처리 안내와 기본 정보. 서버 글은 글자 노드로만 그린다.
 import { entryReviewCategoryLabel } from '../model/entry-review';
+import { isMerchReturn } from '../model/merch-return';
 import { dueBadge, dueText, isAmountHidden, kindLabel, kstText, statusLabel, type CaseView } from '../model/live';
 
 export function CaseFacts({ c, role, mine, abuseCategory }: { c: CaseView; role: string; mine: boolean; abuseCategory: string | null | undefined }) {
@@ -21,7 +22,7 @@ export function CaseFacts({ c, role, mine, abuseCategory }: { c: CaseView; role:
         <dt>대상</dt>
         <dd className="mono t-xs">{c.targetRef}</dd>
         <dt>세부</dt>
-        <dd>{abuseCategory ?? entryReviewCategoryLabel(c) ?? (c.category || '—')}</dd>
+        <dd>{abuseCategory ?? entryReviewCategoryLabel(c) ?? (isMerchReturn(c) ? '굿즈 반품' : c.category || '—')}</dd>
         <dt>기한</dt>
         <dd>
           <span className={`badge badge-${badge.tone}`}>{badge.label}</span> {dueText(c)}
