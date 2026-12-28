@@ -44,6 +44,11 @@ service PaymentService {
   // 원장이 없으면 NOT_FOUND다. 결제사는 부르지 않는다.
   rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
 
+  // 굿즈 택배 주문의 결제대금예치 거래 맞추기(core-svc 릴레이가 부른다, ADR-0632). 결제사를 부른다.
+  // 보낸 상품의 송장을 결제사에 등록하거나 고치고, 배송 완료와 구매 확정을 읽어 준다. 아무것도 저장하지 않고, 몇 번 불러도 같은 결과다.
+  // 결제사의 답을 모르거나 아직 결제되지 않았으면 UNAVAILABLE이다. 원장이 없으면 NOT_FOUND다.
+  rpc SyncEscrow(SyncEscrowRequest) returns (SyncEscrowResponse);
+
   // 취소(전액·부분). 결제사 멱등키는 cancel-{cancellation_id}다.
   // 예매 취소, 회차 취소 일괄 환불, 발권 불가 보상(회차 취소 확정·CS 확인 뒤, ADR-0106)이 쓴다. 실패 건의 재시도는 payment-svc 워커가 맡는다.
   // 첫 구현은 입금 대기 결제의 입금 전 취소만이고 그 밖의 상태는 FAILED_PRECONDITION이다(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
@@ -330,6 +335,51 @@ message VirtualAccountInfo {
   string account_number = 2;
   // 입금 기한. 결제사가 주지 않았으면 비어 있다.
   google.protobuf.Timestamp due_at = 3;
+}
+
+message SyncEscrowRequest {
+  string order_id = 1;
+  // 지금까지 보낸 상품 전부(최대 20). 없으면 거래의 상태만 읽는다
+  repeated EscrowShipment shipments = 2;
+}
+
+message EscrowShipment {
+  // 답과 맞출 ID(주문 항목 ID)
+  string shipment_id = 1;
+  // 결제 때 보낸 상품 ID(TossEscrowProduct.id)
+  string product_id = 2;
+  // 택배사 코드(CJ|HANJIN|LOTTE|LOGEN|POST)
+  string carrier = 3;
+  string tracking_number = 4;
+  google.protobuf.Timestamp shipped_at = 5;
+}
+
+enum EscrowState {
+  ESCROW_STATE_UNSPECIFIED = 0;
+  // 구매자가 결제창에서 예치를 고르지 않았다. 구매 확정을 기다리지 않는다
+  ESCROW_STATE_NOT_USED = 1;
+  ESCROW_STATE_IN_PROGRESS = 2;
+  // 구매자가 결제사 메일에서 취소를 신청했다
+  ESCROW_STATE_CANCEL_REQUESTED = 3;
+  // 구매자가 확정했거나 기한이 지나 자동으로 확정됐다
+  ESCROW_STATE_CONFIRMED = 4;
+  ESCROW_STATE_CANCELED = 5;
+}
+
+message SyncEscrowResponse {
+  EscrowState state = 1;
+  // CONFIRMED일 때만
+  google.protobuf.Timestamp confirmed_at = 2;
+  // 거래의 상품과 짝지은 것만
+  repeated EscrowShipmentResult shipments = 3;
+}
+
+message EscrowShipmentResult {
+  string shipment_id = 1;
+  // 배송이 끝난 때(결제사의 배송 추적). 아직이면 없다
+  google.protobuf.Timestamp completed_at = 2;
+  // 결제사가 송장을 받지 않은 까닭(코드). 받았으면 빈 글
+  string rejected_code = 3;
 }
 
 message BatchGetPaymentsRequest {

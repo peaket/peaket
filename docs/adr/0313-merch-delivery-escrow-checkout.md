@@ -1,6 +1,6 @@
 # ADR-0313: 택배 결제대금예치 결제의 첫 구현(2026-11-19)
 
-- **상태**: 채택(2026-11-19, 추천 적용. 갈래 5 BAT-605 계획 담당이 LCH-030의 정본 빈칸으로 정했고 감독이 보수안을 골랐다. 방향은 [ADR-0062](0062-open-items-delegated-decisions.md)(결제대금예치·가상계좌·환불 계좌 미저장), [ADR-0299](0299-merch-payments-order-kind-nullable-event-id.md)(굿즈 결제의 원장 길), [ADR-0300](0300-merch-order-stock-reservation-first-implementation.md)(굿즈 주문·재고) 그대로다)
+- **상태**: 채택(2026-11-19, 추천 적용. 갈래 5 BAT-605 계획 담당이 LCH-030의 정본 빈칸으로 정했고 감독이 보수안을 골랐다. 방향은 [ADR-0062](0062-open-items-delegated-decisions.md)(결제대금예치·가상계좌·환불 계좌 미저장), [ADR-0299](0299-merch-payments-order-kind-nullable-event-id.md)(굿즈 결제의 원장 길), [ADR-0300](0300-merch-order-stock-reservation-first-implementation.md)(굿즈 주문·재고) 그대로다) 결정 4(구매 확정을 읽지 못해 늘 전체만 취소)는 [ADR-0632](0632-merch-escrow-sync-and-purchase-confirmation.md)이 바꾼다(2026-12-28).
 - **관련**: [docs/features/payment.md](../features/payment.md) §2.1 '에스크로' 행·§6 '결제대금예치 선택권'·'굿즈 결제대금예치·가상계좌의 첫 구현', [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) POL-014·POL-016 §1.4, [docs/api/openapi.yaml](../api/openapi.yaml) `createShopOrderPayment`, [docs/api/proto/peaket/payment/v1/payment.proto](../api/proto/peaket/payment/v1/payment.proto) `PaymentStore`, [docs/review/plans/BAT-605.md](../review/plans/BAT-605.md), [docs/BUILD_ORDER.md](../BUILD_ORDER.md) BAT-605
 - **관련 ID**: P-T59, P-T60, FR-014, FR-015, POL-014, BUILD_ORDER LCH-030
 

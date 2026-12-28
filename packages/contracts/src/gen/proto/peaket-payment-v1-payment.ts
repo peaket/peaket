@@ -25,6 +25,10 @@ export const paymentV1Payment: Record<string, unknown> = {
                       "requestType": "GetPaymentRequest",
                       "responseType": "GetPaymentResponse"
                     },
+                    "SyncEscrow": {
+                      "requestType": "SyncEscrowRequest",
+                      "responseType": "SyncEscrowResponse"
+                    },
                     "CancelPayment": {
                       "requestType": "CancelPaymentRequest",
                       "responseType": "CancelPaymentResponse"
@@ -526,6 +530,86 @@ export const paymentV1Payment: Record<string, unknown> = {
                     },
                     "due_at": {
                       "type": "google.protobuf.Timestamp",
+                      "id": 3
+                    }
+                  }
+                },
+                "SyncEscrowRequest": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "shipments": {
+                      "rule": "repeated",
+                      "type": "EscrowShipment",
+                      "id": 2
+                    }
+                  }
+                },
+                "EscrowShipment": {
+                  "fields": {
+                    "shipment_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "product_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "carrier": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "tracking_number": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "shipped_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 5
+                    }
+                  }
+                },
+                "EscrowState": {
+                  "values": {
+                    "ESCROW_STATE_UNSPECIFIED": 0,
+                    "ESCROW_STATE_NOT_USED": 1,
+                    "ESCROW_STATE_IN_PROGRESS": 2,
+                    "ESCROW_STATE_CANCEL_REQUESTED": 3,
+                    "ESCROW_STATE_CONFIRMED": 4,
+                    "ESCROW_STATE_CANCELED": 5
+                  }
+                },
+                "SyncEscrowResponse": {
+                  "fields": {
+                    "state": {
+                      "type": "EscrowState",
+                      "id": 1
+                    },
+                    "confirmed_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 2
+                    },
+                    "shipments": {
+                      "rule": "repeated",
+                      "type": "EscrowShipmentResult",
+                      "id": 3
+                    }
+                  }
+                },
+                "EscrowShipmentResult": {
+                  "fields": {
+                    "shipment_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "completed_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 2
+                    },
+                    "rejected_code": {
+                      "type": "string",
                       "id": 3
                     }
                   }

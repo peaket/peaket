@@ -63,6 +63,7 @@ export const ShopOrderDetail = zod.object({
   "shippingFee": zod.int().optional().describe('처음 배송비(원). 택배가 아니면 0. docs/data.md merch_order에 칸이 아직 없다'),
   "stockReservedUntil": zod.iso.datetime({"offset":true}).nullish().describe('결제 전 주문의 재고 예약이 끝나는 시각(merch_order.stock_reserved_until, ADR-0107)'),
   "purchaseConfirmedAt": zod.iso.datetime({"offset":true}).nullish().describe('구매 확정 시각. escrow가 true이고 이 값이 null이면 구매 확정 전이다. 결제사 상태에서 오고 3영업일 무선택이면 자동 확정이다(merch_order.purchase_confirmed_at)'),
+  "wholeOrderOnly": zod.boolean().optional().describe('지금은 주문 전체만 취소·반품할 수 있다. 구매를 확정하기 전의 결제대금예치 주문이거나, 예치를 골랐는지 결제사에서 아직 읽지 않은 주문이다(결제 뒤 보통 1분 안, ADR-0632)'),
   "delivery": zod.object({
   "recipientName": zod.string().optional(),
   "recipientPhoneMasked": zod.string().optional().describe('가린 연락처 [가정] 예 010-****-1234'),

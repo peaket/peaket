@@ -227,7 +227,10 @@ const GRPC = {
       ConfirmPayment: ['purchase-svc', 'core-svc', 'core-svc-outbox-relay'],
       // core-svc 릴레이는 굿즈 결제 결과를 당겨 본다(ADR-0560)
       BatchGetPayments: ['purchase-svc', 'core-svc-outbox-relay'],
-      GetPayment: ['purchase-svc', 'purchase-svc-outbox-relay'],
+      // core-svc는 굿즈 취소와 입금 안내에서 원장을 읽는다(ADR-0315)
+      GetPayment: ['purchase-svc', 'purchase-svc-outbox-relay', 'core-svc'],
+      // 굿즈 택배의 결제대금예치 맞추기: core-svc 릴레이만(ADR-0632)
+      SyncEscrow: ['core-svc-outbox-relay'],
       // 공연예술통합전산망 1일 전송의 대사 완료 원장: 그 일을 도는 core-svc 릴레이만(ADR-0560, F-07-16 G-1, ADR-0434 결정 1·8)
       GetReconciledLedgerDay: ['core-svc-outbox-relay'],
       CancelPayment: ['purchase-svc', 'core-svc', 'purchase-svc-outbox-relay', 'core-svc-outbox-relay'],

@@ -290,13 +290,16 @@ workloads:
               CheckEventPgAssignment: [ops-svc]
               ConfirmPayment: [core-svc, core-svc-outbox-relay, purchase-svc]
               GetNewPaymentPause: [purchase-svc]
-              GetPayment: [purchase-svc, purchase-svc-outbox-relay]
+              # core-svc는 굿즈 취소와 입금 안내에서 원장을 읽는다(ADR-0315)
+              GetPayment: [core-svc, purchase-svc, purchase-svc-outbox-relay]
               # 공연예술통합전산망 1일 전송의 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·8: 그 일을 도는 core-svc 릴레이만 부른다, ADR-0560)
               GetReconciledLedgerDay: [core-svc-outbox-relay]
               PrepareCheckout: [core-svc, purchase-svc]
               RegisterPayoutSeller: [core-svc]
               # 명령 6 대체 결제사 전환을 보내기 직전에 회차마다 갈 결제사·승인 상한을 묻는다(읽기 전용, ADR-0366 결정 5)
               ResolvePgSwitch: [ops-svc]
+              # 굿즈 택배의 결제대금예치 맞추기(ADR-0632)
+              SyncEscrow: [core-svc-outbox-relay]
       control: { port: 50061, callers: [ops-svc, ops-breakglass] }
       metrics: { port: 9464, callers: [prometheus] }
 

@@ -77,7 +77,8 @@ docs/api/proto/
 | purchase-svc → payment-svc | `BatchGetPayments` | 결과 당기기: 결과 사건이 5초 [가정] 안에 오지 않은 주문을 최대 100건 [가정]씩 묻는다(점검은 1초 [가정]마다, 같은 주문은 5초 [가정]에 한 번. 쓰기 인스턴스 읽기, 결제사 호출 없음, ADR-0140) | 읽기라 없음 | docs/features/payment.md §2 | 있음 |
 | purchase-svc → payment-svc | `GetPayment`, `CancelPayment` | 조회, 취소(예매 취소·발권 실패 보상·일괄 환불) | `cancel-{cancellation_id}` | docs/features/payment.md §2.1, docs/features/transfer-refund.md §5 | 있음 |
 | purchase-svc → payment-svc | `GetNewPaymentPause` | 새 결제 일시 정지 조회(홀드 만료 작업이 1초마다. 데드라인 500ms [가정], 회차 1~200개 [가정], 추천 적용 2026-11-09, BUILD_ORDER PRF-201) | 읽기라 없음 | docs/features/payment.md §9, docs/features/seat-hold.md §5, ADR-0085 | 있음 |
-| core-svc shop → payment-svc | `PrepareCheckout`, `ConfirmPayment`, `CancelPayment` | 굿즈·부가 상품 결제 | 같음 | docs/architecture.md §3.2 | 있음 |
+| core-svc 릴레이 → payment-svc | `SyncEscrow` | 굿즈 택배의 결제대금예치 맞추기: 송장을 결제사에 등록하고 배송 완료·구매 확정을 읽는다(저장하지 않음, 데드라인 30초 [가정]) | 송장 내용의 해시 | ADR-0632 | 있음 |
+| core-svc shop → payment-svc | `PrepareCheckout`, `ConfirmPayment`, `GetPayment`, `CancelPayment` | 굿즈·부가 상품 결제 | 같음 | docs/architecture.md §3.2 | 있음 |
 | core-svc → payment-svc | `RegisterPayoutSeller` | 판매 승인 때 지급대행 판매자 등록 | — | docs/features/settlement.md | 있음 |
 | core-svc → payment-svc | `GetReconciledLedgerDay` | 공연예술통합전산망 1일 전송이 읽는 대사 완료 원장: 설정된 결제사가 그날 모두 DONE인지, 회차별 승인·환급 금액·건수(읽기 전용, 데드라인 2초 [가정], F-07-16 G-1·ADR-0434 결정 1·4·5) | 읽기라 없음 | docs/features/transfer-refund.md §2.4, docs/features/payment.md §8, ADR-0434 | 있음(2026-12-05 메서드 단위) |
 | core-svc → purchase-svc | `GetDailyTicketCounts` | 같은 전송이 읽는 회차별 판매·환급 표 수(승인된 주문의 seat_sale 행·REFUNDED 전이, 읽기 전용, 데드라인 2초 [가정], F-07-16 G-1·ADR-0434 결정 2·6) | 읽기라 없음 | docs/features/transfer-refund.md §2.4, ADR-0434 | 있음(2026-12-05 서비스 단위) |

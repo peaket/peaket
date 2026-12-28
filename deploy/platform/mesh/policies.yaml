@@ -935,6 +935,7 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/purchase/sa/purchase-svc
               - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
@@ -974,6 +975,14 @@ spec:
         - operation:
             paths:
               - /peaket.payment.v1.PaymentService/ResolvePgSwitch
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.PaymentService/SyncEscrow
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy

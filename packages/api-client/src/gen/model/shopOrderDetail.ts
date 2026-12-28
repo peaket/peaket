@@ -38,6 +38,8 @@ export type ShopOrderDetail = ShopOrderSummary & ({
      * @nullable
      */
   purchaseConfirmedAt?: string | null;
+  /** 지금은 주문 전체만 취소·반품할 수 있다. 구매를 확정하기 전의 결제대금예치 주문이거나, 예치를 골랐는지 결제사에서 아직 읽지 않은 주문이다(결제 뒤 보통 1분 안, ADR-0632) */
+  wholeOrderOnly?: boolean;
   /**
      * 택배 주문의 배송지
      * @nullable
