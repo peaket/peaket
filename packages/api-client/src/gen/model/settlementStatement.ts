@@ -36,8 +36,10 @@ export interface SettlementStatement {
   commissionAmount?: number;
   commissionVat?: number;
   offsetAmount?: number;
-  /** 적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정(settlement §4.3) */
+  /** 적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 + 반품 배송비(settlement §4.3·§4.5) */
   adjustmentAmount?: number;
+  /** 환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, 없으면 0). 수수료를 떼지 않는다(ADR-0539) */
+  returnFeeAmount?: number;
   payoutAmount?: number;
   /** 판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043) */
   revision?: number;

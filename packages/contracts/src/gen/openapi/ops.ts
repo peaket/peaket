@@ -3306,6 +3306,22 @@ export const GetOpsCaseResponse = zod.object({
   "decidedAt": zod.iso.datetime({"offset":true}).nullable()
 })).optional().describe('그 표의 양도 요청(20개 [가정]까지)')
 }).optional().describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)'),
+  "merchReturn": zod.union([zod.object({
+  "orderNumber": zod.string(),
+  "productName": zod.string(),
+  "quantity": zod.int(),
+  "goodsAmount": zod.int().describe('수량 × 주문 때 단가(원). 주문의 남은 항목을 모두 돌려주면 처음 배송비가 더해진다'),
+  "returnFee": zod.int().describe('환급액에서 뺄 반품 배송비(원). 함께 요청한 반품에서 한 번만 뺀다'),
+  "itemStatus": zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']),
+  "reason": zod.enum(['CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH']),
+  "ticketLinked": zod.boolean().describe('부가 상품이면 true. 판매자가 도착을 확인하지 않는다'),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "rejection": zod.object({
+  "reasonCode": zod.enum(['DAMAGED_BY_BUYER', 'VALUE_LOST_BY_USE']),
+  "evidence": zod.string()
+}).nullable().describe('판매자의 거절'),
+  "decisions": zod.array(zod.enum(['ACCEPT', 'DENY'])).describe('지금 고를 수 있는 판단. 비었으면 이미 끝난 반품이다')
+}).describe('CS가 판단할 굿즈 반품 한 건(ADR-0628). 구매자의 이름·연락처·주소는 싣지 않는다'),zod.null()]).optional().describe('굿즈 반품 건(DISPUTE·RETURN_DELAYED 가운데 category MERCH_RETURN)만. 읽지 못했거나 없으면 null이고 그 밖 건에는 칸이 없다(ADR-0628)'),
   "abuseHandover": zod.union([zod.object({
   "caseId": zod.uuid(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED'])
@@ -3499,6 +3515,51 @@ export const CreateOpsCaseCancellationDecisionResponse = zod.object({
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
   "resultNote": zod.string().max(createOpsCaseCancellationDecisionResponseResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
+  "reportSummary": zod.object({
+  "total": zod.int().optional(),
+  "byCategory": zod.record(zod.string(), zod.int()).optional()
+}).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
+}).describe('CS 처리함 건(POL-038)')
+
+/**
+ * POL-016 §1.4, docs/planning/03 §2.13 I11·I14·I15, ADR-0628. 판매자가 거절한 반품(DISPUTE)과 도착 확인이 늦은 반품(RETURN_DELAYED), 부가 상품의 반품을 판단한다. 인정하면 환급이 1분 [가정] 안에 시작되고, 거절을 확정하면 항목이 받은 상태로 돌아간다. 판단을 core-svc에 적은 뒤 건을 해결한다. 같은 판단을 다시 보내면 같은 답이다. 확인 차례: 본문 400 → 404 → 종류 409 case-action-not-applicable → 이미 해결한 건 409 case-already-resolved → 428·412 → core-svc 503
+ * @summary 굿즈 반품의 인정·거절 확정(CS 담당자)
+ */
+export const CreateOpsCaseMerchReturnDecisionParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const CreateOpsCaseMerchReturnDecisionHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const createOpsCaseMerchReturnDecisionBodyReasonMax = 1000;
+
+
+
+export const CreateOpsCaseMerchReturnDecisionBody = zod.object({
+  "decision": zod.enum(['ACCEPT', 'DENY']).describe('ACCEPT는 반품 인정, DENY는 거절 확정. 고를 수 있는 값은 상세의 merchReturn.decisions다'),
+  "reason": zod.string().min(1).max(createOpsCaseMerchReturnDecisionBodyReasonMax).describe('판단한 까닭(평문). 건의 결과 메모에 남고 구매자에게는 보이지 않는다. 개인정보를 적지 않는다')
+}).strict()
+
+export const createOpsCaseMerchReturnDecisionResponseResultNoteMax = 2000;
+
+
+
+export const CreateOpsCaseMerchReturnDecisionResponse = zod.object({
+  "caseId": zod.string().optional(),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID, 그 가운데 포트원 실행 기록 거절은 {묶음 ID}:{일괄 지급 ID}'),
+  "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(createOpsCaseMerchReturnDecisionResponseResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
   "reportSummary": zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
@@ -6304,7 +6365,8 @@ export const ListOpsSettlementsResponse = zod.object({
   "commissionAmount": zod.int().optional(),
   "commissionVat": zod.int().optional(),
   "offsetAmount": zod.int().optional(),
-  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정(settlement §4.3)'),
+  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 + 반품 배송비(settlement §4.3·§4.5)'),
+  "returnFeeAmount": zod.int().optional().describe('환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, 없으면 0). 수수료를 떼지 않는다(ADR-0539)'),
   "payoutAmount": zod.int().optional(),
   "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
@@ -6694,7 +6756,8 @@ export const GetOpsPayoutBatchResponse = zod.object({
   "commissionAmount": zod.int().optional(),
   "commissionVat": zod.int().optional(),
   "offsetAmount": zod.int().optional(),
-  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정(settlement §4.3)'),
+  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 + 반품 배송비(settlement §4.3·§4.5)'),
+  "returnFeeAmount": zod.int().optional().describe('환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, 없으면 0). 수수료를 떼지 않는다(ADR-0539)'),
   "payoutAmount": zod.int().optional(),
   "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
@@ -6732,7 +6795,8 @@ export const GetOpsPayoutBatchResponse = zod.object({
   "commissionAmount": zod.int().optional(),
   "commissionVat": zod.int().optional(),
   "offsetAmount": zod.int().optional(),
-  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정(settlement §4.3)'),
+  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 + 반품 배송비(settlement §4.3·§4.5)'),
+  "returnFeeAmount": zod.int().optional().describe('환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, 없으면 0). 수수료를 떼지 않는다(ADR-0539)'),
   "payoutAmount": zod.int().optional(),
   "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),

@@ -585,7 +585,7 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 
 확인됨(로컬 서버와 브라우저, 확인용 자료): 배송지 보기(관리자·실무자, 배송 완료 3개월 뒤 410), 그 접속기록의 모양과 관제 저장(사건을 Kafka에 직접 넣어 봄), 송장 양식, 기기 배치 바꾸기와 남이 먼저 바꾼 412, 재입장 불허에서 허용으로, 상품 정산서 CSV·XLSX·PDF, 스태프 스캐너 로그아웃(모의 카카오, 다른 계정으로는 거절).
 
-- 보통: 로컬 개발 서버 묶음에 core-svc Outbox 릴레이가 없다. 파트너가 배송지나 명단을 본 기록이 core DB에만 남고 관제에 오지 않는다. 운영은 `core-svc-outbox-relay`가 보낸다. 넣으려면 셋이 필요하다: `tools/local/dev-stack.mjs`에 릴레이 띄우기, `services/core-svc/src/relay.ts`의 로컬용 프로세스 안 Lease(payment-svc와 같은 규칙), 로컬 DB의 릴레이 전용 계정(서비스 계정은 `outbox`를 고칠 권한이 없다).
+- (고침 2026-12-28, ADR-0628) 보통: 로컬 개발 서버 묶음에 core-svc Outbox 릴레이가 없다. 파트너가 배송지나 명단을 본 기록이 core DB에만 남고 관제에 오지 않는다. 운영은 `core-svc-outbox-relay`가 보낸다. 넣으려면 셋이 필요하다: `tools/local/dev-stack.mjs`에 릴레이 띄우기, `services/core-svc/src/relay.ts`의 로컬용 프로세스 안 Lease(payment-svc와 같은 규칙), 로컬 DB의 릴레이 전용 계정(서비스 계정은 `outbox`를 고칠 권한이 없다).
 - 보통: 개발 서버 묶음은 꺼져 있는 동안 바뀐 소스를 다시 굽지 않는다. `up`이 옛 dist를 그대로 띄워 주문 목록이 500이 났다. dist보다 새로운 소스가 있으면 굽고 시작하게 한다.
 - 낮음: 현장 운영의 시각 줄에 날짜가 없다. 며칠 뒤 공연인데 '입장 시작 07:47 · 지금 08:51'처럼 이미 시작한 듯 보인다(`apps/partner/src/_pages/field-staff/ui/OpsPanel.tsx`).
 - 낮음: 현장 운영 화면에 '원천 없음', 'gate-status 응답에 없습니다', '[가정]' 같은 개발 용어가 보인다.

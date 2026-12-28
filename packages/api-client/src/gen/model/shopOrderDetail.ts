@@ -50,7 +50,7 @@ export type ShopOrderDetail = ShopOrderSummary & ({
   pickupVoucher?: ShopOrderDetailPickupVoucher;
   /** 반품 대화상자 값(판매자가 정한 편도 금액과 주소, POL-016 §1.4) */
   returnPolicy?: ShopOrderDetailReturnPolicy;
-  /** 취소·환급 이력. docs/data.md에 굿즈 환급 기록 표가 아직 없다 [가정] */
+  /** 취소·환급 이력(merch_refund). 결제사가 거절해 되돌린 구매자 취소는 싣지 않는다 */
   refunds?: ShopOrderDetailRefundsItem[];
   /** 판매자 정보(CMP-058 receipt, 판매자는 상품을 등록한 파트너, POL-037) */
   seller?: SellerInfo;

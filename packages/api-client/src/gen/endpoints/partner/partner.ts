@@ -39,6 +39,7 @@ import type {
   CreatePartnerEventAttendeeExportBody,
   CreatePartnerEventCancellationBody,
   CreatePartnerEventStaffInvitationBody,
+  CreatePartnerMerchOrderItemArrivalConfirmationBody,
   CreatePartnerMerchShipmentImportBody,
   CreatePartnerProductionDraftImageBody,
   CreatePartnerProductionImageBody,
@@ -5878,17 +5879,32 @@ export const getCreatePartnerMerchOrderItemArrivalConfirmationUrl = (itemId: str
 }
 
 /**
- * POL-016·037, SCR-023, docs/planning/03 §2.13 I11, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. 이 확인으로 PEAKET이 3영업일 안에 환급한다(I12). 티켓 연동 부가 상품은 CS가 확인하므로 받지 않는다(I11)
+ * POL-016·037, SCR-023, docs/planning/03 §2.13 I11, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. 이 확인으로 환급이 1분 [가정] 안에 시작된다(I12, ADR-0628). 티켓 연동 부가 상품은 CS가 확인하므로 받지 않는다(I11)
  * @summary 반품 도착 확인(RETURN_REQUESTED → RETURN_RECEIVED)
  */
-export const createPartnerMerchOrderItemArrivalConfirmation = async (itemId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerMerchOrderItemArrivalConfirmationResponseSuccess> => {
+export const createPartnerMerchOrderItemArrivalConfirmation = async (itemId: string,
+    createPartnerMerchOrderItemArrivalConfirmationBody?: CreatePartnerMerchOrderItemArrivalConfirmationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerMerchOrderItemArrivalConfirmationResponseSuccess> => {
 
-  return orvalFetch<createPartnerMerchOrderItemArrivalConfirmationResponseSuccess>(getCreatePartnerMerchOrderItemArrivalConfirmationUrl(itemId),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerMerchOrderItemArrivalConfirmationResponseSuccess>(getCreatePartnerMerchOrderItemArrivalConfirmationUrl(itemId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPartnerMerchOrderItemArrivalConfirmationBody)
   }
 );}
 
@@ -5939,7 +5955,7 @@ export const getCreatePartnerMerchOrderItemArrivalRejectionUrl = (itemId: string
 }
 
 /**
- * POL-016, SCR-023, docs/planning/03 §2.13 I13, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. DISPUTED로 바꾸고 CS 처리함 '분쟁 접수'를 만든다. [가정] 화면은 도착 확인 때 거절하므로 RETURN_REQUESTED도 받아 I11·I13을 한 트랜잭션으로 지나고, RETURN_RECEIVED는 환급을 시작하기 전까지만 받는다. 근거 글에는 구매자의 이름·연락처를 적지 않게 화면이 안내한다. 부가 상품은 받지 않는다(CS 확인)
+ * POL-016, SCR-023, docs/planning/03 §2.13 I13, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. DISPUTED로 바꾸고 CS 처리함 '분쟁 접수'를 만든다. [가정] 화면은 도착 확인 때 거절하므로 RETURN_REQUESTED도 받아 I11·I13을 한 트랜잭션으로 지나고, RETURN_RECEIVED는 환급을 시작하기 전까지만 받는다. CS가 인정한 반품도 받지 않는다. 근거 글에는 구매자의 이름·연락처를 적지 않게 화면이 안내한다. 부가 상품은 받지 않는다(CS 확인)
  * @summary 반품 거절(전자상거래법 §17②1·2호 사유와 근거, CS 분쟁 접수로 넘어감)
  */
 export const createPartnerMerchOrderItemArrivalRejection = async (itemId: string,

@@ -1941,6 +1941,94 @@ export const coreV1Core: Record<string, unknown> = {
                 },
                 "RecordAppealResultResponse": {
                   "fields": {}
+                },
+                "MerchReturnService": {
+                  "methods": {
+                    "GetMerchReturn": {
+                      "requestType": "GetMerchReturnRequest",
+                      "responseType": "GetMerchReturnResponse"
+                    },
+                    "DecideMerchReturn": {
+                      "requestType": "DecideMerchReturnRequest",
+                      "responseType": "DecideMerchReturnResponse"
+                    }
+                  }
+                },
+                "GetMerchReturnRequest": {
+                  "fields": {
+                    "item_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetMerchReturnResponse": {
+                  "fields": {
+                    "order_number": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "product_name": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "quantity": {
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "goods_amount": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "return_fee": {
+                      "type": "int64",
+                      "id": 5
+                    },
+                    "item_status": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "reason": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "ticket_linked": {
+                      "type": "bool",
+                      "id": 8
+                    },
+                    "requested_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 9
+                    },
+                    "reject_reason_code": {
+                      "type": "string",
+                      "id": 10
+                    },
+                    "reject_evidence": {
+                      "type": "string",
+                      "id": 11
+                    },
+                    "decisions": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 12
+                    }
+                  }
+                },
+                "DecideMerchReturnRequest": {
+                  "fields": {
+                    "item_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "decision": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "DecideMerchReturnResponse": {
+                  "fields": {}
                 }
               }
             }

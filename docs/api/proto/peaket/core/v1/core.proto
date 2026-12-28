@@ -1184,3 +1184,46 @@ message RecordAppealResultRequest {
 }
 
 message RecordAppealResultResponse {}
+
+// 부르는 쪽: ops-svc만. CS가 판단할 굿즈 반품을 읽고 판단을 적는다(ADR-0628, docs/planning/03 §2.13 I11·I14·I15). 구매자의 개인정보는 주지 않는다.
+service MerchReturnService {
+  // 반품을 요청한 적이 없는 항목이면 NOT_FOUND다.
+  rpc GetMerchReturn(GetMerchReturnRequest) returns (GetMerchReturnResponse);
+  // 판단을 적는다. 같은 판단을 다시 보내면 아무것도 바꾸지 않는다. 그 판단을 할 수 없는 상태면 FAILED_PRECONDITION이다.
+  // 환급은 core-svc 릴레이가 1분 [가정] 안에 시작한다.
+  rpc DecideMerchReturn(DecideMerchReturnRequest) returns (DecideMerchReturnResponse);
+}
+
+message GetMerchReturnRequest {
+  // 주문 항목 ID(CS 건의 target_ref)
+  string item_id = 1;
+}
+
+message GetMerchReturnResponse {
+  string order_number = 1;
+  string product_name = 2;
+  int32 quantity = 3;
+  // 수량 × 주문 때 단가(원)
+  int64 goods_amount = 4;
+  // 환급액에서 뺄 반품 배송비(원). 함께 요청한 반품에서 한 번만 뺀다
+  int64 return_fee = 5;
+  // merch_order_item.status
+  string item_status = 6;
+  // CHANGE_OF_MIND|DEFECT_OR_MISMATCH
+  string reason = 7;
+  bool ticket_linked = 8;
+  google.protobuf.Timestamp requested_at = 9;
+  // DAMAGED_BY_BUYER|VALUE_LOST_BY_USE. 판매자가 거절하지 않았으면 빈 글
+  string reject_reason_code = 10;
+  string reject_evidence = 11;
+  // 지금 할 수 있는 판단: ACCEPT|DENY
+  repeated string decisions = 12;
+}
+
+message DecideMerchReturnRequest {
+  string item_id = 1;
+  // ACCEPT(반품 인정)|DENY(거절 확정)
+  string decision = 2;
+}
+
+message DecideMerchReturnResponse {}

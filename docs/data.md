@@ -1431,7 +1431,8 @@ erDiagram
         bigint commission_vat
         bigint offset_amount "미수금 상계(그 판의 receivable_movement OFFSET 합과 같다)"
         bigint adjustment_amount "적용한 수기 조정 합(그 판의 statement_adjustment APPLIED 금액 합과 같다, 0 기본, payment 0027, ADR-0368)"
-        bigint payout_amount "판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 합. 0 아래면 확정 때 CARRIED_OVER와 NEGATIVE_STATEMENT 미수금"
+        bigint return_fee_amount "환급액에서 빼 판매자에게 주는 반품 배송비의 합(상품 정산서, 0 기본, payment 0068, ADR-0628). 수수료를 떼지 않는다"
+        bigint payout_amount "판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 합 + 반품 배송비. 0 아래면 확정 때 CARRIED_OVER와 NEGATIVE_STATEMENT 미수금"
         int revision "판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(기술 검토 중간-043)"
         uuid supersedes_id "이 판이 대신한 옛 판"
         jsonb excluded_payments "대사 불일치로 이번 계산에서 뺀 결제 ID 목록"
@@ -1452,8 +1453,8 @@ erDiagram
     }
     statement_source {
         uuid statement_id PK "정산서 판(settlement_statement.id). 판마다 따로 두고, 옛 판(SUPERSEDED)의 목록도 그대로 남는다"
-        uuid source_id PK "GROSS는 payment.id(상품 정산서는 merch_order_item.id), REFUND는 payment_cancel.id(상품 정산서는 환급된 항목이나, 처음 배송비 환급이면 merch_order.id), SHIPPING은 merch_order.id"
-        text kind "GROSS|REFUND|SHIPPING(판매 대금에 넣은 승인이나 상품 항목, 환급에 넣은 취소·환불, 상품 정산서가 실은 주문의 처음 배송비. SHIPPING은 payment 0045, ADR-0525)"
+        uuid source_id PK "GROSS는 payment.id(상품 정산서는 merch_order_item.id), REFUND는 payment_cancel.id(상품 정산서는 환급된 항목이나, 처음 배송비 환급이면 merch_order.id), SHIPPING은 merch_order.id, RETURN_FEE는 merch_refund.id"
+        text kind "GROSS|REFUND|SHIPPING|RETURN_FEE(판매 대금에 넣은 승인이나 상품 항목, 환급에 넣은 취소·환불, 상품 정산서가 실은 주문의 처음 배송비. SHIPPING은 payment 0045, ADR-0525. RETURN_FEE는 환급마다 한 줄인 반품 배송비, payment 0068, ADR-0628)"
         uuid payment_id "그 결제(REFUND도 원래 결제). 상품 정산서는 주문 항목이고, SHIPPING이면 배송비를 실은 항목"
         boolean is_product "상품 정산서의 줄(payment 0045). 참인 줄은 (source_id, kind)가 유일해 상품 항목과 주문의 배송비가 정산서 전체에서 한 번만 든다. 0045 전의 줄은 거짓이다"
         bigint amount "그 판이 센 금액. GROSS 합 = gross_amount(상품 정산서는 GROSS + SHIPPING), REFUND 합 = refund_amount. 계산 트랜잭션에서 정산서 행과 함께 넣고 고치지 않는다. 정산 돈 불변식 M4·M5가 본다(docs/features/settlement.md §4.1 '계산 원본 목록', docs/verification.md §2.5, 추천 적용 2026-11-02)"
@@ -2217,7 +2218,10 @@ erDiagram
         timestamptz delivered_at "배송 완료 기록, 택배 반품 기한의 기준(POL-016 §1.4)"
         timestamptz picked_up_at "교환권 확인(현장 수령), 반품 기한의 기준"
         text return_reason "CHANGE_OF_MIND|DEFECT_OR_MISMATCH(단순 변심, 상품 이상·설명과 다름)"
-        text return_tracking_no "반품 송장(선택). 판매자가 넣는 값으로 옮긴다(ADR-0539, 아직 구현하지 않음)"
+        text return_tracking_no "반품 송장(선택). 판매자가 넣는 값으로 옮긴다(ADR-0539, 아직 구현하지 않음). 팬 화면은 이 값을 받지 않는다(ADR-0628)"
+        int return_fee "반품을 요청할 때 적은 반품 배송비(단순 변심만, 원). 구매자가 택배비를 냈다고 판매자가 고르면 0(0156, ADR-0628)"
+        timestamptz return_accepted_at "CS가 반품을 인정한 때(ADR-0628)"
+        timestamptz return_case_at "도착 확인이 늦어 CS에 넘긴 때. 한 번만 넘긴다(ADR-0628)"
         timestamptz return_received_at "판매자 도착 확인(부가 상품은 CS 확인)"
         text reject_reason "판매자 거절 사유(전자상거래법 §17②1·2호)와 근거"
         timestamptz settle_eligible_at "정산 기준일(POL-039 ②, ADR-0062)"
@@ -3678,7 +3682,7 @@ erDiagram
   - `product_type`: `code` 기본 키, `latest_schema_version`, `enabled`. 배포 때 넣는 행이고 처음 행은 `MERCH`·`PARKING`(판 1)이다.
   - `merch_payment_attempt`: 굿즈 주문의 결제 시도(주문 ID, 순번, 결제사, 수단, 상태 `READY`·`ACCEPTED`·`SUPERSEDED`·`EXPIRED`·`FAILED`, 만든 시각·접수 시각). 주문마다 `READY` 하나와 `ACCEPTED` 하나의 부분 유일 인덱스를 둔다.
   - `merch_confirm_job`: 승인 명령 작업(주문 ID 기본 키, 결제 참조, 인증 시각, 보냄 여부, 다음 시각). 결과를 반영하는 트랜잭션이 지운다. 결제 참조(토스 결제 키, 포트원 결제 토큰)는 결과가 정해지면 행과 함께 사라지고 로그에 싣지 않는다.
-  - `merch_refund`: 굿즈 결제 취소 요청(ID가 결제 취소 ID, 주문 ID, 금액, 사유, 상태 `REQUESTED`·`CANCEL_PENDING`·`CANCELLED`·`REJECTED`, 다음 시각). 종류(`kind`) `UNCLAIMED`(미수령)·`USER_CANCEL`(구매자 취소)·`RETURN`(반품), 다시 부른 횟수(`attempts`), 값 없는 실패 이름표(`fail_reason`: `REFUND_ACCOUNT_REQUIRED`·`PG_REJECTED`·`RETRY_EXHAUSTED`), 계좌를 기다리기 시작한 시각(`account_required_at`, 있으면 자동 재시도를 멈춘다)을 더한다. 계좌 다시 받기(추천 적용 2026-11-20, BAT-425, ADR-0316 결정 5)로 새 행을 만들면 `replaces_refund_id`가 옛 행을 가리킨다(자기 참조, nullable). 옛 행은 `REJECTED` 그대로 두고, 옛 행 하나는 새 행 하나로만 대신한다(`replaces_refund_id is not null` 부분 유일 인덱스 `merch_refund_replaces_uq`). 새 행의 `id`는 화면에 보이는 취소 ID이고, 결제사 취소 ID는 사슬 첫 행의 ID라 멱등키는 `cancel-{첫 ID}-a{n}`이다. 결과를 모른 적이 있는 항목을 같은 묶음·금액으로 새로 취소해도 같은 사슬로 잇는다(추천 적용 2026-12-17, ADR-0474 결정 5·6). 운영 결제 도구(2026-12-18, ADR-0477)는 사슬 끝 `REJECTED`(`RETRY_EXHAUSTED`·`PG_REJECTED`)를 같은 사슬·같은 시도로 `REQUESTED`·`attempts=0`·`fail_reason` 빔·`next_at=지금`으로 되살려 자동 재시도가 같은 멱등키로 부르게 하거나, 결제사 확인 뒤 `CANCELLED`·항목 `REFUNDED`·`refunded_amount`로 닫고 `merch_refund_op`에 결과를 남긴다. 계좌 값은 어느 칸에도 두지 않는다(추천 적용 2026-11-19, BAT-605, ADR-0315).
+  - `merch_refund`: 굿즈 결제 취소 요청(ID가 결제 취소 ID, 주문 ID, 금액, 사유, 상태 `REQUESTED`·`CANCEL_PENDING`·`CANCELLED`·`REJECTED`, 다음 시각). 종류(`kind`) `UNCLAIMED`(미수령)·`USER_CANCEL`(구매자 취소)·`RETURN`(반품), 다시 부른 횟수(`attempts`), 값 없는 실패 이름표(`fail_reason`: `REFUND_ACCOUNT_REQUIRED`·`PG_REJECTED`·`RETRY_EXHAUSTED`), 계좌를 기다리기 시작한 시각(`account_required_at`, 있으면 자동 재시도를 멈춘다)을 더한다. 계좌 다시 받기(추천 적용 2026-11-20, BAT-425, ADR-0316 결정 5)로 새 행을 만들면 `replaces_refund_id`가 옛 행을 가리킨다(자기 참조, nullable). 옛 행은 `REJECTED` 그대로 두고, 옛 행 하나는 새 행 하나로만 대신한다(`replaces_refund_id is not null` 부분 유일 인덱스 `merch_refund_replaces_uq`). 새 행의 `id`는 화면에 보이는 취소 ID이고, 결제사 취소 ID는 사슬 첫 행의 ID라 멱등키는 `cancel-{첫 ID}-a{n}`이다. 결과를 모른 적이 있는 항목을 같은 묶음·금액으로 새로 취소해도 같은 사슬로 잇는다(추천 적용 2026-12-17, ADR-0474 결정 5·6). 운영 결제 도구(2026-12-18, ADR-0477)는 사슬 끝 `REJECTED`(`RETRY_EXHAUSTED`·`PG_REJECTED`)를 같은 사슬·같은 시도로 `REQUESTED`·`attempts=0`·`fail_reason` 빔·`next_at=지금`으로 되살려 자동 재시도가 같은 멱등키로 부르게 하거나, 결제사 확인 뒤 `CANCELLED`·항목 `REFUNDED`·`refunded_amount`로 닫고 `merch_refund_op`에 결과를 남긴다. 계좌 값은 어느 칸에도 두지 않는다(추천 적용 2026-11-19, BAT-605, ADR-0315). 반품 환급은 뺀 반품 배송비(`return_fee`)와 그것을 실은 상품 정산서(`return_fee_statement_id`)를 함께 적는다(0156, ADR-0628).
   - `merch_refund_item`: 환급 행과 항목의 자리(환급 ID, 항목 ID, 끝난 시각 `resolved_at`). `resolved_at is null`인 행에 대해서만 `item_id` 부분 유일 인덱스를 두어 항목 하나에 진행 중 환급 하나를 DB가 보장한다. 끝난 환급은 `resolved_at`을 채워 같은 항목의 다음 환급을 받는다.
   - `pickup_slot`: 위 ERD 그대로 마이그레이션으로 만든다.
   - `merch_order.status`는 정본 값(`CREATED`·`AWAITING_DEPOSIT`·`PAID`·`EXPIRED`·`FAILED`)으로 바꾸고, BAT-610 코드에만 있던 `PENDING`·`CANCELLED`·`REFUNDED`는 `CREATED`·`PAID`로 옮긴다(취소·환급은 항목 상태다). 같은 코드의 `buyer_name`·`buyer_phone`은 NULL 허용으로 바꾸고 새 주문은 채우지 않는다.
@@ -4122,7 +4126,7 @@ erDiagram
 | 미수령 자동 취소와 교환권 확인이 같은 항목에 겹침(추천 적용 2026-11-18, BAT-600 계획, ADR-0301 결정 5) | 둘 다 항목이 `READY`일 때만 바꾸는 조건부 UPDATE다. 결제 취소는 취소 행을 커밋한 뒤 같은 취소 ID로만 부른다(결제사 멱등키 `cancel-{취소 ID}`) | P-T58 ②⑤ |
 | 구매자 취소와 판매자 발송(송장 등록)·교환권 확인이 같은 항목에 겹침(추천 적용 2026-11-19, BAT-605, ADR-0315) | 취소는 주문 행을 `FOR UPDATE`로 잠근 트랜잭션에서 항목을 다시 읽어 `READY`일 때만 환급 행과 `merch_refund_item`(진행 중 항목 하나, 부분 유일)을 잡는다. 판매자 전이는 항목이 `READY`일 때만 바꾸며(BAT-610 잔여), 진행 중 환급 자리가 있는 항목은 받지 않는다. 결제사 취소는 커밋 뒤에만 부르고 결과가 `CANCELLED`·`CANCEL_PENDING`·`UNKNOWN`일 때만 항목을 `CANCELLED`로 바꾼다(계좌 거절은 항목을 바꾸지 않는다). 항목 상태가 그사이 바뀌어 0행이면 결제사를 부르기 전에 409로 끝난다 | P-T61 ①~⑤, P-T64 ③④ |
 | 같은 취소 요청이 두 번(같은 `Idempotency-Key`·다른 키) 겹침(추천 적용 2026-11-19, BAT-605, ADR-0315) | 같은 키는 멱등 기록이 첫 쓰기라 뒤 요청이 기다렸다가 `cancel:{환급 ID}`를 다시 받는다. 다른 키로 같은 항목을 잡으면 `merch_refund_item` 부분 유일 인덱스(23505)가 409 `merch-cancel-not-allowed`로 끝내 결제사 취소가 두 번 나가지 않는다. 취소 ID는 `merch_refund.id`(UUIDv7)이고 다시 불러도 바뀌지 않는다 | P-T61 ⑤ |
-| 반품 요청과 판매자 도착 확인(I11)·환급(I12)이 같은 항목에 겹침(추천 적용 2026-11-19, BAT-605, ADR-0315) | 반품은 항목이 `SHIPPED`·`DELIVERED`·`PICKED_UP`(부가 상품은 `READY`·`LOCKED`)일 때만 `RETURN_REQUESTED`로 바꾸는 조건부 UPDATE다. 판매자 전이는 `RETURN_REQUESTED → RETURN_RECEIVED → REFUNDED`(또는 `DISPUTED`) 차례만 받는 순수 함수로 두고 HTTP는 BAT-610 잔여가 연다. 반품 요청은 결제사를 부르지 않아 돈이 움직이지 않는다 | P-T62 ①~④ |
+| 반품 요청과 판매자 도착 확인(I11)·환급(I12)이 같은 항목에 겹침(추천 적용 2026-11-19, BAT-605, ADR-0315) | 반품은 항목이 `SHIPPED`·`DELIVERED`·`PICKED_UP`(부가 상품은 `READY`·`LOCKED`)일 때만 `RETURN_REQUESTED`로 바꾸는 조건부 UPDATE다. 판매자 전이는 `RETURN_REQUESTED → RETURN_RECEIVED → REFUNDED`(또는 `DISPUTED`) 차례만 받는 순수 함수로 두고 반품 요청은 결제사를 부르지 않아 돈이 움직이지 않는다. 환급 행은 릴레이가 주문 행을 `FOR UPDATE`로 잠그고 만들며, 이미 환급 행에 든 항목은 다시 넣지 않는다(ADR-0628) | P-T62 ①~④, P-T86 ① |
 | 구매자 취소 환급 다시 부르기와 첫 요청의 결과 반영이 겹침(추천 적용 2026-11-19, BAT-605, ADR-0315) | 환급 행을 잠그고 이미 끝난(`CANCELLED`·`REJECTED`) 행은 다시 쓰지 않는다. 첫 요청과 재시도가 같은 취소 ID(결제사 멱등키 `cancel-{취소 ID}`)를 쓰므로 결제사에서도 한 번이다. `CANCEL_PENDING`·`UNKNOWN`은 항목을 `CANCELLED`로 두고 1→5→15→60→360분 [가정] 5회 [가정] 뒤 멈춘다 | P-T64 ①②④ |
 | 굿즈 지연 환급 계좌 다시 받기가 같은 취소에 두 번 오거나 재시도와 겹침(추천 적용 2026-11-20, BAT-425, ADR-0316 결정 5) | 주문 행을 `FOR UPDATE`로 잠그고 `merch_refund`의 `replaces_refund_id` 사슬 끝 행을 다시 읽는다. 같은 `Idempotency-Key`는 멱등 기록이 첫 쓰기라 `cancel:{새 환급 ID}`를 다시 받고, 다른 키로 이어서 오면 사슬 끝 행이 `REQUESTED`·`CANCEL_PENDING`·`CANCELLED`라 409 `merch-cancel-not-allowed`다. 옛 행 하나는 새 행 하나로만 대신하는 부분 유일 인덱스가 마지막 안전망이고, 새 행은 같은 항목 자리(`merch_refund_item`)를 다시 잡는다. 결제사 취소는 커밋 뒤 사슬 첫 행의 ID·시도 번호(`cancel-{첫 ID}-a{n}`)로 한 번 부른다. 새 취소·미수령 자동 취소도 같은 주문 행 잠금 안에서 고른 항목이 든 사슬을 한 문장으로 모두 읽어 가른다. 만든 시각의 차례는 쓰지 않는다. 같은 항목의 다른 사슬이 진행 중이거나 끝났거나 결과를 모른 적이 있으면 계좌 다시 받기는 409다(추천 적용 2026-12-17, ADR-0474 결정 6·7) | R-T43 ①③, P-T79 ⑧ |
 | 같은 운영 명령에 두 번째 승인·거부·승인 기한 정비·되돌리기 승인이 겹치고, 같은 사람이 두 갈래로 승인함(추천 적용 2026-11-21, BAT-355, ADR-0340) | `ops_command` 행을 `FOR UPDATE`로 잠근 뒤 상태와 `approval_expires_at`을 다시 본다(기한과 같거나 늦으면 승인 대신 `REJECTED`). 정비 작업은 `FOR UPDATE SKIP LOCKED`로 고른다. 같은 사람은 `command_actor`의 `UNIQUE (command_id, round, admin_account_id)`(REQUESTER·APPROVER만)가 마지막 안전망이고, 응용 층이 먼저 요청자 본인 403을 낸다. 같은 `Idempotency-Key`의 접수는 `idempotency_record` 기본 키가 한 번만 받는다 | C-T4, AZ-T10 |

@@ -189,6 +189,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.MerchReturnService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/identity-svc
       to:
         - operation:

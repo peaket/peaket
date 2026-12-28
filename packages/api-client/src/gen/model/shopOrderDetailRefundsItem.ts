@@ -20,6 +20,6 @@ export type ShopOrderDetailRefundsItem = {
   /** @nullable */
   refundDueAt?: string | null;
   status?: ShopOrderDetailRefundsItemStatus;
-  /** 가상계좌 결제의 환급에 계좌를 기다리는 건 [가정] */
+  /** 가상계좌 결제의 환급에 계좌를 기다리는 건. 반품은 도착을 확인한 뒤에 묻는다 */
   refundAccountRequired?: boolean;
 };

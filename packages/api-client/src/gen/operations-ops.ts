@@ -37,6 +37,7 @@ export const OPS_OPERATIONS = {
   createOpsBotReviewSampleJudgement: {operationId: "createOpsBotReviewSampleJudgement",method: "POST",path: "/v1/ops/bot-review-samples/{sampleId}/judgement",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsCaseAbuseFlagHandover: {operationId: "createOpsCaseAbuseFlagHandover",method: "POST",path: "/v1/ops/cases/{caseId}/abuse-flag-handover",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsCaseCancellationDecision: {operationId: "createOpsCaseCancellationDecision",method: "POST",path: "/v1/ops/cases/{caseId}/cancellation-decision",host: "ops-api",kind: "write",cookie: true},
+  createOpsCaseMerchReturnDecision: {operationId: "createOpsCaseMerchReturnDecision",method: "POST",path: "/v1/ops/cases/{caseId}/merch-return-decision",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsCaseReply: {operationId: "createOpsCaseReply",method: "POST",path: "/v1/ops/cases/{caseId}/replies",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsCaseSystemRefund: {operationId: "createOpsCaseSystemRefund",method: "POST",path: "/v1/ops/cases/{caseId}/system-refund",host: "ops-api",kind: "write",cookie: true},
   createOpsCaseTicketReissue: {operationId: "createOpsCaseTicketReissue",method: "POST",path: "/v1/ops/cases/{caseId}/ticket-reissue",host: "ops-api",kind: "write",cookie: true},

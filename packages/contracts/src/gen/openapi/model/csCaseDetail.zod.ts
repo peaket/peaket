@@ -106,6 +106,22 @@ export const CsCaseDetail = zod.object({
   "decidedAt": zod.iso.datetime({"offset":true}).nullable()
 })).optional().describe('그 표의 양도 요청(20개 [가정]까지)')
 }).optional().describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)'),
+  "merchReturn": zod.union([zod.object({
+  "orderNumber": zod.string(),
+  "productName": zod.string(),
+  "quantity": zod.int(),
+  "goodsAmount": zod.int().describe('수량 × 주문 때 단가(원). 주문의 남은 항목을 모두 돌려주면 처음 배송비가 더해진다'),
+  "returnFee": zod.int().describe('환급액에서 뺄 반품 배송비(원). 함께 요청한 반품에서 한 번만 뺀다'),
+  "itemStatus": zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']),
+  "reason": zod.enum(['CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH']),
+  "ticketLinked": zod.boolean().describe('부가 상품이면 true. 판매자가 도착을 확인하지 않는다'),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "rejection": zod.object({
+  "reasonCode": zod.enum(['DAMAGED_BY_BUYER', 'VALUE_LOST_BY_USE']),
+  "evidence": zod.string()
+}).nullable().describe('판매자의 거절'),
+  "decisions": zod.array(zod.enum(['ACCEPT', 'DENY'])).describe('지금 고를 수 있는 판단. 비었으면 이미 끝난 반품이다')
+}).describe('CS가 판단할 굿즈 반품 한 건(ADR-0628). 구매자의 이름·연락처·주소는 싣지 않는다'),zod.null()]).optional().describe('굿즈 반품 건(DISPUTE·RETURN_DELAYED 가운데 category MERCH_RETURN)만. 읽지 못했거나 없으면 null이고 그 밖 건에는 칸이 없다(ADR-0628)'),
   "abuseHandover": zod.union([zod.object({
   "caseId": zod.uuid(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED'])

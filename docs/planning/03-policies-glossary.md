@@ -916,7 +916,7 @@ stateDiagram-v2
     ReturnReceived --> Refunded: I12 3영업일 안 환급
     ReturnReceived --> Disputed: I13 판매자 거절
     Disputed --> Refunded: I14 CS가 반품 인정
-    Disputed --> Delivered: I15 CS가 거절 확정
+    Disputed --> Delivered: I15 CS가 거절 확정(현장 수령은 PickedUp, 부가 상품은 Ready)
     Cancelled --> Refunded: I16 결제사 취소
     Delivered --> [*]: I17 반품 기한 지남
     PickedUp --> [*]
@@ -942,7 +942,7 @@ stateDiagram-v2
 | I12 | ReturnReceived | Refunded | 3영업일 안 환급 |
 | I13 | ReturnReceived | Disputed | 판매자 거절(§17②1·2호) → CS 처리함 분쟁 |
 | I14 | Disputed | Refunded | CS가 반품 인정(기한 넘기면 지연배상금) |
-| I15 | Disputed | Delivered | CS가 거절 확정(상품 다시 보냄) |
+| I15 | Disputed | 받은 상태(택배 Delivered, 현장 수령 PickedUp, 부가 상품 Ready) | CS가 거절 확정(상품 다시 보냄, ADR-0628) |
 | I16 | Cancelled | Refunded | 결제사 취소(3영업일 안) |
 | I17 | Delivered | (끝) | 반품 기한 지남 |
 | I18 | Locked | (끝) | 회차 종료 |

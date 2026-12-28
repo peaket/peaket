@@ -369,8 +369,8 @@ export const GetShopOrderResponse = zod.object({
   "deductedShippingFee": zod.int().optional().describe('뺀 반품 배송비(원). 없으면 0'),
   "refundDueAt": zod.iso.datetime({"offset":true}).nullish(),
   "status": zod.enum(['REQUESTED', 'REFUND_PENDING', 'REFUNDED', 'VOIDED']).optional(),
-  "refundAccountRequired": zod.boolean().optional().describe('가상계좌 결제의 환급에 계좌를 기다리는 건 [가정]')
-})).optional().describe('취소·환급 이력. docs/data.md에 굿즈 환급 기록 표가 아직 없다 [가정]'),
+  "refundAccountRequired": zod.boolean().optional().describe('가상계좌 결제의 환급에 계좌를 기다리는 건. 반품은 도착을 확인한 뒤에 묻는다')
+})).optional().describe('취소·환급 이력(merch_refund). 결제사가 거절해 되돌린 구매자 취소는 싣지 않는다'),
   "seller": zod.object({
   "legalName": zod.string(),
   "representative": zod.string(),
@@ -562,8 +562,8 @@ export const CreateShopOrderReturnResponse = zod.object({
   "deductedShippingFee": zod.int().optional().describe('뺀 반품 배송비(원). 없으면 0'),
   "refundDueAt": zod.iso.datetime({"offset":true}).nullish(),
   "status": zod.enum(['REQUESTED', 'REFUND_PENDING', 'REFUNDED', 'VOIDED']).optional(),
-  "refundAccountRequired": zod.boolean().optional().describe('가상계좌 결제의 환급에 계좌를 기다리는 건 [가정]')
-})).optional().describe('취소·환급 이력. docs/data.md에 굿즈 환급 기록 표가 아직 없다 [가정]'),
+  "refundAccountRequired": zod.boolean().optional().describe('가상계좌 결제의 환급에 계좌를 기다리는 건. 반품은 도착을 확인한 뒤에 묻는다')
+})).optional().describe('취소·환급 이력(merch_refund). 결제사가 거절해 되돌린 구매자 취소는 싣지 않는다'),
   "seller": zod.object({
   "legalName": zod.string(),
   "representative": zod.string(),

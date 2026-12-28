@@ -17,6 +17,7 @@ import type { CsCaseDetailStatementDispute } from './csCaseDetailStatementDisput
 import type { CsCaseDetailVerificationAppeal } from './csCaseDetailVerificationAppeal';
 import type { CsCaseEntryReview } from './csCaseEntryReview';
 import type { CsCaseLink } from './csCaseLink';
+import type { CsCaseMerchReturn } from './csCaseMerchReturn';
 import type { InquiryMessage } from './inquiryMessage';
 import type { InquiryRetention } from './inquiryRetention';
 
@@ -41,6 +42,8 @@ export type CsCaseDetail = CsCase & ({
      */
   review?: CsCaseDetailReview;
   entryReview?: CsCaseEntryReview;
+  /** 굿즈 반품 건(DISPUTE·RETURN_DELAYED 가운데 category MERCH_RETURN)만. 읽지 못했거나 없으면 null이고 그 밖 건에는 칸이 없다(ADR-0628) */
+  merchReturn?: CsCaseMerchReturn | null;
   /** 현장 확인 건을 넘긴 남용 표시 건. 넘기지 않았으면 null이고 그 밖 종류에는 칸이 없다(GAT-310, ADR-0532) */
   abuseHandover?: CsCaseLink | null;
   /** ABUSE_FLAG만. 이 표시로 넘어온 현장 확인 건(넘긴 차례, 20개 [가정]까지) */

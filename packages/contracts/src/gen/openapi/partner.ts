@@ -1016,7 +1016,8 @@ export const GetPartnerEventSettlementsResponseItem = zod.object({
   "commissionAmount": zod.int().optional(),
   "commissionVat": zod.int().optional(),
   "offsetAmount": zod.int().optional(),
-  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정(settlement §4.3)'),
+  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 + 반품 배송비(settlement §4.3·§4.5)'),
+  "returnFeeAmount": zod.int().optional().describe('환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, 없으면 0). 수수료를 떼지 않는다(ADR-0539)'),
   "payoutAmount": zod.int().optional(),
   "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
@@ -1061,7 +1062,8 @@ export const ListPartnerProductSettlementsResponse = zod.object({
   "commissionAmount": zod.int().optional(),
   "commissionVat": zod.int().optional(),
   "offsetAmount": zod.int().optional(),
-  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정(settlement §4.3)'),
+  "adjustmentAmount": zod.int().optional().describe('적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 중개수수료 − 부가세 − 상계 + 조정 + 반품 배송비(settlement §4.3·§4.5)'),
+  "returnFeeAmount": zod.int().optional().describe('환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, 없으면 0). 수수료를 떼지 않는다(ADR-0539)'),
   "payoutAmount": zod.int().optional(),
   "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
   "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
@@ -4620,7 +4622,7 @@ export const CreatePartnerMerchShipmentImportResponse = zod.object({
 }).describe('송장 CSV 묶음 등록 결과. 실패 행만 싣는다')
 
 /**
- * POL-016·037, SCR-023, docs/planning/03 §2.13 I11, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. 이 확인으로 PEAKET이 3영업일 안에 환급한다(I12). 티켓 연동 부가 상품은 CS가 확인하므로 받지 않는다(I11)
+ * POL-016·037, SCR-023, docs/planning/03 §2.13 I11, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. 이 확인으로 환급이 1분 [가정] 안에 시작된다(I12, ADR-0628). 티켓 연동 부가 상품은 CS가 확인하므로 받지 않는다(I11)
  * @summary 반품 도착 확인(RETURN_REQUESTED → RETURN_RECEIVED)
  */
 export const CreatePartnerMerchOrderItemArrivalConfirmationParams = zod.object({
@@ -4630,6 +4632,12 @@ export const CreatePartnerMerchOrderItemArrivalConfirmationParams = zod.object({
 export const CreatePartnerMerchOrderItemArrivalConfirmationHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
+
+export const createPartnerMerchOrderItemArrivalConfirmationBodyBuyerPaidShippingDefault = false;
+
+export const CreatePartnerMerchOrderItemArrivalConfirmationBody = zod.object({
+  "buyerPaidShipping": zod.boolean().default(createPartnerMerchOrderItemArrivalConfirmationBodyBuyerPaidShippingDefault).describe('구매자가 택배비를 직접 내고 보냈으면 true. 함께 요청한 반품 모두에서 반품 배송비를 빼지 않는다(ADR-0539 결정 5)')
+}).strict()
 
 export const CreatePartnerMerchOrderItemArrivalConfirmationResponse = zod.object({
   "itemId": zod.uuid(),
@@ -4642,7 +4650,7 @@ export const CreatePartnerMerchOrderItemArrivalConfirmationResponse = zod.object
 }).describe('주문 항목 쓰기의 결과(개인정보 없음)')
 
 /**
- * POL-016, SCR-023, docs/planning/03 §2.13 I13, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. DISPUTED로 바꾸고 CS 처리함 '분쟁 접수'를 만든다. [가정] 화면은 도착 확인 때 거절하므로 RETURN_REQUESTED도 받아 I11·I13을 한 트랜잭션으로 지나고, RETURN_RECEIVED는 환급을 시작하기 전까지만 받는다. 근거 글에는 구매자의 이름·연락처를 적지 않게 화면이 안내한다. 부가 상품은 받지 않는다(CS 확인)
+ * POL-016, SCR-023, docs/planning/03 §2.13 I13, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 받는다. DISPUTED로 바꾸고 CS 처리함 '분쟁 접수'를 만든다. [가정] 화면은 도착 확인 때 거절하므로 RETURN_REQUESTED도 받아 I11·I13을 한 트랜잭션으로 지나고, RETURN_RECEIVED는 환급을 시작하기 전까지만 받는다. CS가 인정한 반품도 받지 않는다. 근거 글에는 구매자의 이름·연락처를 적지 않게 화면이 안내한다. 부가 상품은 받지 않는다(CS 확인)
  * @summary 반품 거절(전자상거래법 §17②1·2호 사유와 근거, CS 분쟁 접수로 넘어감)
  */
 export const CreatePartnerMerchOrderItemArrivalRejectionParams = zod.object({

@@ -76,6 +76,7 @@ import type {
   CreateOpsAuthTotpConfirmationBody,
   CreateOpsCaseAbuseFlagHandoverBody,
   CreateOpsCaseCancellationDecisionBody,
+  CreateOpsCaseMerchReturnDecisionBody,
   CreateOpsCaseSystemRefundBody,
   CreateOpsCaseTicketReissue202,
   CreateOpsCaseVerificationAppealDecisionBody,
@@ -4987,6 +4988,92 @@ return orvalFetch<createOpsCaseCancellationDecisionResponseSuccess>(getCreateOps
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createOpsCaseCancellationDecisionBody)
+  }
+);}
+
+
+export type createOpsCaseMerchReturnDecisionResponse200 = {
+  data: CsCase
+  status: 200
+}
+
+export type createOpsCaseMerchReturnDecisionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsCaseMerchReturnDecisionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsCaseMerchReturnDecisionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsCaseMerchReturnDecisionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsCaseMerchReturnDecisionResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type createOpsCaseMerchReturnDecisionResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type createOpsCaseMerchReturnDecisionResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsCaseMerchReturnDecisionResponseSuccess = (createOpsCaseMerchReturnDecisionResponse200) & {
+  headers: Headers;
+};
+export type createOpsCaseMerchReturnDecisionResponseError = (createOpsCaseMerchReturnDecisionResponse400 | createOpsCaseMerchReturnDecisionResponse403 | createOpsCaseMerchReturnDecisionResponse404 | createOpsCaseMerchReturnDecisionResponse409 | createOpsCaseMerchReturnDecisionResponse412 | createOpsCaseMerchReturnDecisionResponse428 | createOpsCaseMerchReturnDecisionResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsCaseMerchReturnDecisionUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/ops/cases/${encodeURIComponent(String(caseId))}/merch-return-decision`
+}
+
+/**
+ * POL-016 §1.4, docs/planning/03 §2.13 I11·I14·I15, ADR-0628. 판매자가 거절한 반품(DISPUTE)과 도착 확인이 늦은 반품(RETURN_DELAYED), 부가 상품의 반품을 판단한다. 인정하면 환급이 1분 [가정] 안에 시작되고, 거절을 확정하면 항목이 받은 상태로 돌아간다. 판단을 core-svc에 적은 뒤 건을 해결한다. 같은 판단을 다시 보내면 같은 답이다. 확인 차례: 본문 400 → 404 → 종류 409 case-action-not-applicable → 이미 해결한 건 409 case-already-resolved → 428·412 → core-svc 503
+ * @summary 굿즈 반품의 인정·거절 확정(CS 담당자)
+ */
+export const createOpsCaseMerchReturnDecision = async (caseId: string,
+    createOpsCaseMerchReturnDecisionBody: CreateOpsCaseMerchReturnDecisionBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsCaseMerchReturnDecisionResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsCaseMerchReturnDecisionResponseSuccess>(getCreateOpsCaseMerchReturnDecisionUrl(caseId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsCaseMerchReturnDecisionBody)
   }
 );}
 
