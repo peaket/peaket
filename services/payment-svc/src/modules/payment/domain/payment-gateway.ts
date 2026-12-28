@@ -1,5 +1,6 @@
 // 결제 포트(docs/features/payment.md §2.1 'PG 어댑터 계약', ADR-0029). 주문 Saga와 payment-svc는 이 포트에만 기대고 결제사의 세부를 모른다.
 // 어댑터는 토스페이먼츠(기본)·포트원 V2·시뮬레이터 셋이다. 결과는 결제사와 상관없이 같은 표준 결과로 돌려준다.
+import type { EscrowPort } from './escrow.js';
 
 export type PgName = 'TOSS' | 'PORTONE' | 'SIMULATOR';
 
@@ -377,6 +378,8 @@ export interface PaymentGatewayPort {
   cancel(c: { paymentRef: string; amount: number | 'ALL'; reason: string; idemKey: string; expectedBalance?: number; refundAccount?: RefundAccount }): Promise<CancelResult>;
   /** 본문은 원문 바이트를 UTF-8로 읽은 글이다. 던지지 않는다 */
   parseWebhook(headers: HeaderBag, body: string): WebhookParseResult;
+  /** 결제대금예치 거래(ADR-0632). 예치를 쓰지 않는 결제사는 없다 */
+  readonly escrow?: EscrowPort;
 }
 
 /**

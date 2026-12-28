@@ -124,6 +124,8 @@ export interface PaymentDetailRow {
   readonly paymentId: string;
   readonly orderId: string;
   readonly pg: PgName;
+  /** 결제사의 결제 참조. 답과 로그에 싣지 않는다 */
+  readonly paymentRef?: string;
   readonly status: PaymentLedgerStatus;
   readonly amount: number;
   /** 결제 후 일반 취소로 돌려준 누적액(부분 취소 합) */

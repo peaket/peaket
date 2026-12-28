@@ -14,6 +14,8 @@ import type { GetPaymentDetail } from '../application/get-payment-detail.js';
 import { type DepositCancelInput, type DepositCancelScope, PaymentCancelStateError } from '../domain/deposit-cancel.js';
 import type { CancelPayment } from '../application/cancel-payment.js';
 import { type ConfirmAnswer, type ConfirmPaymentInput, type ConfirmPaymentRef, isLowerUuid, MIN_CALL_REMAINING_MS, PaymentCommandMismatchError, PaymentDeadlineError, type PaymentDetail, PaymentInputError, PaymentNotFoundError, type PaymentState } from '../domain/confirm-command.js';
+import { EscrowUnavailable } from '../domain/escrow.js';
+import type { EscrowAnswer, SyncEscrow } from '../application/sync-escrow.js';
 import type { CallBudget } from '../domain/ports.js';
 import type { CheckoutValues, EscrowProduct, TossCheckoutValues } from '../domain/payment-gateway.js';
 import { PaymentPgUnavailableError, type PrepareCheckoutInput } from '../domain/pg-selection.js';
@@ -296,6 +298,28 @@ export function checkEventPgAssignmentResponseOf(answer: CheckEventPgAssignmentA
   };
 }
 
+/** 요청(proto 칸 이름) → 보낸 상품 */
+function syncEscrowInputOf(r: Record<string, unknown>): Parameters<SyncEscrow['execute']>[0] {
+  const rows = Array.isArray(r.shipments) ? (r.shipments as Record<string, unknown>[]) : [];
+  return {
+    orderId: text(r.order_id),
+    shipments: rows.map((s) => {
+      const shippedAtMs = msOf(s.shipped_at);
+      const shipment = { shipmentId: text(s.shipment_id), productRef: text(s.product_id), carrier: text(s.carrier), trackingNumber: text(s.tracking_number) };
+      if (shippedAtMs === undefined || Object.values(shipment).includes('')) throw new PaymentInputError('shipments');
+      return { ...shipment, shippedAtMs };
+    }),
+  };
+}
+
+function syncEscrowResponseOf(a: EscrowAnswer): Record<string, unknown> {
+  return {
+    state: `ESCROW_STATE_${a.state}`,
+    ...(a.confirmedAtMs === undefined ? {} : { confirmed_at: timestampOf(a.confirmedAtMs) }),
+    shipments: a.shipments.map((s) => ({ shipment_id: s.shipmentId, ...(s.completedAtMs === undefined ? {} : { completed_at: timestampOf(s.completedAtMs) }), rejected_code: s.rejectedCode ?? '' })),
+  };
+}
+
 export interface PaymentGrpcUseCases {
   accept: Pick<AcceptPaymentCommand, 'execute'>;
   batchGet: Pick<BatchGetPaymentStates, 'execute'>;
@@ -305,6 +329,8 @@ export interface PaymentGrpcUseCases {
   getPayment?: Pick<GetPaymentDetail, 'execute'>;
   /** 없으면 CancelPayment는 UNIMPLEMENTED다 */
   cancelPayment?: Pick<CancelPayment, 'execute'>;
+  /** 없으면 SyncEscrow는 UNIMPLEMENTED다 */
+  syncEscrow?: Pick<SyncEscrow, 'execute'>;
   /** 없으면 PrepareCheckout은 UNIMPLEMENTED다 */
   prepareCheckout?: Pick<PrepareCheckout, 'execute'>;
   /** 없으면 GetNewPaymentPause는 UNIMPLEMENTED다 */
@@ -364,7 +390,7 @@ export function paymentServiceHandlers(useCases: PaymentGrpcUseCases, onError: (
       fn(call.request, { remainingMs }).then(
         (v) => cb(null, v),
         (err: unknown) => {
-          if (err instanceof PaymentInputError || err instanceof PaymentCommandMismatchError || err instanceof PaymentNotFoundError || err instanceof PaymentCancelStateError || err instanceof PaymentPgUnavailableError || err instanceof PaymentNewPausedError) {
+          if (err instanceof PaymentInputError || err instanceof PaymentCommandMismatchError || err instanceof PaymentNotFoundError || err instanceof PaymentCancelStateError || err instanceof PaymentPgUnavailableError || err instanceof PaymentNewPausedError || err instanceof EscrowUnavailable) {
             cb({ code: grpc.status[err.code], details: err.message });
             return;
           }
@@ -396,6 +422,7 @@ export function paymentServiceHandlers(useCases: PaymentGrpcUseCases, onError: (
       ? {}
       : { CheckEventPgAssignment: unary('CheckEventPgAssignment', async (r, budget) => checkEventPgAssignmentResponseOf(await useCases.checkEventPgAssignment!.execute(checkEventPgAssignmentInputOf(r), budget))) }),
     ...(useCases.cancelPayment === undefined ? {} : { CancelPayment: unary('CancelPayment', async (r, budget) => cancelResponseOf(await useCases.cancelPayment!.execute(cancelInputOf(r), budget))) }),
+    ...(useCases.syncEscrow === undefined ? {} : { SyncEscrow: unary('SyncEscrow', async (r, budget) => syncEscrowResponseOf(await useCases.syncEscrow!.execute(syncEscrowInputOf(r), budget))) }),
     ...(useCases.getPayment === undefined
       ? {}
       : {

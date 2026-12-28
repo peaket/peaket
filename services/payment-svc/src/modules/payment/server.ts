@@ -63,6 +63,7 @@ export { TossPaymentGateway, type TossGatewayOptions } from './adapters/pg/toss-
 export { PortoneGateway, type PortoneGatewayOptions } from './adapters/pg/portone-gateway.js';
 export { AcceptPaymentCommand, type AcceptPaymentCommandDeps } from './application/accept-payment-command.js';
 export { BatchGetPaymentStates, type BatchGetPaymentStatesDeps } from './application/batch-get-payment-states.js';
+export { SyncEscrow, type SyncEscrowDeps } from './application/sync-escrow.js';
 export { GetPaymentDetail, type GetPaymentDetailDeps } from './application/get-payment-detail.js';
 export { depositWriteOf, type DepositWriteDeps } from './application/deposit-write.js';
 export * from './domain/virtual-account.js';

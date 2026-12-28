@@ -5,6 +5,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { OPS, ORDER_ID, PgSimulatorEngine, PORTONE_IDEMPOTENCY_RETENTION_MS, SIM_PAY_METHODS, type Fault, type SeedTransaction, type SimInstrument, type SimResponse } from './engine.js';
+import type { SimShipment } from './escrow.js';
 import { parseLatencySpec, type LatencySpec } from './latency.js';
 import { defaultPortoneWebhookSecret, parsePortoneIdempotencyKey, portoneAuthenticateResponse, type PortoneChannelTable, portoneCancelResponse, portoneConfirmResponse, portoneQueryResponse, PORTONE_STORE_ID, portoneTransactionView, portoneWebhookEvents } from './portone-shape.js';
 import { PLATFORM_TEMPLATES, PortonePlatformSim, type PlatformAccountTransfer, type PlatformFaultMode, type PlatformPartnerSettlement, type PlatformPayout, type PlatformTemplate } from './portone-platform.js';
@@ -60,6 +61,20 @@ const INSTRUMENT = {
   },
 } as const;
 
+/** 구매자가 결제대금예치를 고른 상품(ADR-0632) */
+const ESCROW_PRODUCTS = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 100,
+  items: { type: 'object', required: ['id', 'name', 'quantity'], properties: { id: { type: 'string', minLength: 1, maxLength: 200 }, name: { type: 'string', maxLength: 200 }, quantity: { type: 'integer', minimum: 1 } } },
+} as const;
+const SHIPMENT = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { carrierCode: { type: 'string', minLength: 1, maxLength: 20 }, trackingNumber: { type: 'string', pattern: '^[0-9A-Za-z-]{1,40}$' }, shippedAt: { type: 'string', maxLength: 40 } },
+} as const;
+const ID_PARAM = { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1, maxLength: 64 } } } as const;
+
 /** 포트원 채널 표를 담는 칸. 제어 API가 표를 통째로 바꾸면 결제 조회 경로가 새 표를 본다 */
 interface PortoneChannelState {
   table: PortoneChannelTable;
@@ -93,6 +108,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
   answerErrors(app);
 
   registerTossRoutes(app, engine);
+  registerEscrowRoutes(app, engine);
   registerPortoneRoutes(app, engine, portoneChannels);
   registerPlatformRoutes(app, platform);
 
@@ -182,6 +198,37 @@ function registerTossRoutes(app: SimulatorApp, engine: PgSimulatorEngine): void 
     '/v1/transactions',
     { schema: { querystring: { type: 'object', required: ['startDate', 'endDate'], additionalProperties: false, properties: { startDate: { type: 'string', maxLength: 40 }, endDate: { type: 'string', maxLength: 40 }, startingAfter: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 10_000 } } } } },
     async (req) => engine.transactions({ startDate: req.query.startDate, endDate: req.query.endDate, limit: req.query.limit ?? 100, ...(req.query.startingAfter === undefined ? {} : { startingAfter: req.query.startingAfter }) }),
+  );
+}
+
+// ---- 결제대금예치(토스 v2 모양, ADR-0632) ----
+function registerEscrowRoutes(app: SimulatorApp, engine: PgSimulatorEngine): void {
+  app.get<{ Params: { id: string } }>('/v2/escrows/:id', { schema: { params: ID_PARAM } }, async (req, reply) => send(req, reply, engine.escrow(req.params.id)));
+  app.post<{ Body: { targetId: string; shipment: SimShipment } }>(
+    '/v2/deliveries',
+    {
+      schema: {
+        headers: IDEM_HEADER,
+        body: {
+          type: 'object',
+          required: ['targetType', 'targetId', 'deliveryMethod', 'shipment'],
+          additionalProperties: false,
+          properties: { targetType: { const: 'ESCROW_PRODUCT' }, targetId: ID_PARAM.properties.id, deliveryMethod: { const: 'SHIPMENT' }, shipment: { ...SHIPMENT, required: ['carrierCode', 'trackingNumber', 'shippedAt'] } },
+        },
+      },
+    },
+    async (req, reply) => send(req, reply, engine.registerDelivery(req.body.targetId, req.body.shipment)),
+  );
+  app.get<{ Params: { id: string } }>('/v2/deliveries/:id', { schema: { params: ID_PARAM } }, async (req, reply) => send(req, reply, engine.delivery(req.params.id)));
+  app.post<{ Params: { id: string }; Body: { shipment: Partial<SimShipment> } }>(
+    '/v2/deliveries/:id',
+    { schema: { params: ID_PARAM, headers: IDEM_HEADER, body: { type: 'object', required: ['deliveryMethod', 'shipment'], additionalProperties: false, properties: { deliveryMethod: { const: 'SHIPMENT' }, shipment: SHIPMENT } } } },
+    async (req, reply) => send(req, reply, engine.delivery(req.params.id, req.body.shipment)),
+  );
+  app.post<{ Params: { paymentKey: string; event: 'delivered' | 'confirmed' | 'cancel-requested' } }>(
+    '/sim/escrows/:paymentKey/:event',
+    { schema: { params: { type: 'object', required: ['paymentKey', 'event'], properties: { ...KEY_PARAM.properties, event: { type: 'string', enum: ['delivered', 'confirmed', 'cancel-requested'] } } } } },
+    async (req, reply) => send(req, reply, engine.controlEscrow(req.params.paymentKey, req.params.event)),
   );
 }
 
@@ -520,7 +567,7 @@ function registerPaymentWindowControls(app: SimulatorApp, engine: PgSimulatorEng
     '/sim/authenticate',
     {
       schema: {
-        body: { type: 'object', required: ['orderId', 'amount'], additionalProperties: false, properties: { orderId: ORDER, amount: AMOUNT, orderName: { type: 'string', minLength: 1, maxLength: 100 }, ...INSTRUMENT } },
+        body: { type: 'object', required: ['orderId', 'amount'], additionalProperties: false, properties: { orderId: ORDER, amount: AMOUNT, orderName: { type: 'string', minLength: 1, maxLength: 100 }, escrowProducts: ESCROW_PRODUCTS, ...INSTRUMENT } },
       },
     },
     async (req, reply) => send(req, reply, engine.authenticate(req.body)),

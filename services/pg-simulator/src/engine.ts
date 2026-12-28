@@ -5,6 +5,7 @@
 // - 시험이 넣는 장애(거절·처리 중·결제사 오류·응답 유실·한도 초과·지연)는 작업·주문 ID·횟수로 고른다(ADR-0029 결정 6).
 import { randomBytes } from 'node:crypto';
 import { DEFAULT_CONFIRM_LATENCY, latencySampler, seededRandom, type LatencySpec } from './latency.js';
+import { correctDelivery, deliveryView, SimEscrow, type SimEscrowProduct, type SimShipment } from './escrow.js';
 import { kstIso, systemClock, type SimClock } from './time.js';
 
 /** 결제창 인증 뒤 승인 기한 10분(토스 규칙) */
@@ -81,6 +82,9 @@ interface Payment {
   virtualAccount?: { accountNumber: string; bankCode: string; dueAt: number };
   /** 입금 통보 대조값 */
   secret?: string;
+  /** 구매자가 예치를 고른 상품(ADR-0632). 승인되면 거래가 열린다 */
+  escrowProducts?: readonly SimEscrowProduct[];
+  escrow?: SimEscrow;
 }
 
 /** 시험이 고르는 결제 수단(BUILD_ORDER HOT-145) */
@@ -262,7 +266,7 @@ export class PgSimulatorEngine {
   }
 
   /** 구매자가 결제창에서 인증을 마친 것을 흉내 낸다. 성공 주소가 받을 값(paymentKey·orderId·amount)을 준다 */
-  authenticate(a: { orderId: string; amount: number; orderName?: string } & SimInstrument): SimResponse {
+  authenticate(a: { orderId: string; amount: number; orderName?: string; escrowProducts?: readonly SimEscrowProduct[] } & SimInstrument): SimResponse {
     if (!ORDER_ID.test(a.orderId) || !Number.isSafeInteger(a.amount) || a.amount <= 0) return err(400, 'INVALID_REQUEST', '주문 ID나 금액이 틀렸습니다');
     if (this.approvedByOrder.has(a.orderId)) return err(400, 'DUPLICATED_ORDER_ID', '이미 승인된 주문 ID입니다');
     const serial = ++this.serial;
@@ -277,6 +281,7 @@ export class PgSimulatorEngine {
       balance: a.amount,
       cancels: [],
       serial,
+      ...(a.escrowProducts === undefined ? {} : { escrowProducts: a.escrowProducts }),
       ...instrumentOf(a),
     });
     return { status: 200, body: { paymentKey, orderId: a.orderId, amount: a.amount } };
@@ -374,6 +379,8 @@ export class PgSimulatorEngine {
       }
       const refusal = refundRefusal(p, c, portone);
       if (refusal) return { response: refusal };
+      // 구매 확정 전의 예치 거래는 전액만 취소한다
+      if (p.escrow && p.escrow.status !== 'CONFIRMED' && (c.cancelAmount ?? p.balance) !== p.balance) return { response: err(403, 'NOT_ALLOWED_PARTIAL_REFUND', '에스크로 주문은 부분 환불이 불가합니다') };
 
       await this.sleep(delayMsOf(fault));
       if (this.payments.get(paymentKey) !== p) return { response: err(500, 'FAILED_INTERNAL_SYSTEM_PROCESSING', '시뮬레이터가 초기화되었습니다') };
@@ -386,6 +393,7 @@ export class PgSimulatorEngine {
       p.balance -= amount;
       this.recordCancel(p, amount, c.cancelReason);
       this.setStatus(p, p.balance === 0 ? 'CANCELED' : 'PARTIAL_CANCELED');
+      if (p.balance === 0 && p.escrow && p.escrow.status !== 'CONFIRMED') p.escrow.status = 'CANCELED';
       const ok: SimResponse = { status: 200, body: this.view(p) };
       return losesResponse(fault) ? { response: lostResponse(fault), store: ok } : { response: ok };
     });
@@ -474,6 +482,38 @@ export class PgSimulatorEngine {
     const page = matches.slice(start, start + q.size);
     const next = start + q.size;
     return { items: page.map((p) => ({ ...this.view(p), statusChangedAt: kstIso(changedAt(p)) })), ...(next < matches.length ? { cursor: String(next) } : {}) };
+  }
+
+  #escrowOf(match: (e: SimEscrow) => boolean): SimEscrow | undefined {
+    for (const p of this.payments.values()) if (p.escrow && match(p.escrow)) return p.escrow;
+    return undefined;
+  }
+
+  escrow(id: string): SimResponse {
+    return this.#escrowOf((e) => e.id === id)?.view() ?? err(404, 'NOT_FOUND', '거래를 찾을 수 없습니다');
+  }
+
+  registerDelivery(productId: string, shipment: SimShipment): SimResponse {
+    return this.#escrowOf((e) => e.products.some((p) => p.id === productId))?.register(productId, shipment, this.clock.now()) ?? err(404, 'NOT_FOUND', '상품을 찾을 수 없습니다');
+  }
+
+  /** shipment가 있으면 고치고, 없으면 읽는다 */
+  delivery(id: string, shipment?: Partial<SimShipment>): SimResponse {
+    const escrow = this.#escrowOf((e) => e.deliveries.some((d) => d.id === id));
+    const d = escrow?.deliveries.find((x) => x.id === id);
+    if (!escrow || !d) return err(404, 'NOT_FOUND', '배송을 찾을 수 없습니다');
+    return shipment === undefined ? deliveryView(d) : correctDelivery(escrow, d, shipment, this.clock.now());
+  }
+
+  /** 시험이 정하는 일: 배송이 모두 끝남, 구매자의 확정·취소 신청 */
+  controlEscrow(paymentKey: string, event: 'delivered' | 'confirmed' | 'cancel-requested'): SimResponse {
+    const escrow = this.payments.get(paymentKey)?.escrow;
+    if (!escrow) return err(404, 'NOT_FOUND', '거래를 찾을 수 없습니다');
+    const now = this.clock.now();
+    if (event === 'delivered') for (const d of escrow.deliveries) d.completedAt ??= now;
+    else if (event === 'confirmed') Object.assign(escrow, { status: 'CONFIRMED', confirmedAt: now });
+    else escrow.status = 'CANCEL_REQUESTED';
+    return escrow.view();
   }
 
   /** 입금을 흉내 낸다: 입금 대기면 DONE으로 바꾸고 입금 통보 본문을 쌓는다. 없는 결제는 404, 입금 대기가 아니면 400이다 */
@@ -600,6 +640,7 @@ export class PgSimulatorEngine {
     p.balance = p.amount;
     p.lastTransactionKey = this.transactionKey();
     this.approvedByOrder.set(p.orderId, p.paymentKey);
+    if (p.escrowProducts) p.escrow = new SimEscrow(p.escrowProducts, p.approvedAt);
     this.setStatus(p, 'DONE');
   }
 
@@ -685,6 +726,8 @@ export class PgSimulatorEngine {
       card: approved && method === '카드' && p.testCard !== null ? this.cardView(p) : null,
       virtualAccount: p.virtualAccount ? { accountType: '일반', accountNumber: p.virtualAccount.accountNumber, bankCode: p.virtualAccount.bankCode, customerName: '시뮬레이터', dueDate: kstIso(p.virtualAccount.dueAt), expired: false, settlementStatus: 'INCOMPLETED', refundStatus: 'NONE' } : null,
       secret: p.secret ?? null,
+      useEscrow: p.escrowProducts !== undefined,
+      escrowKey: p.escrow?.id ?? null,
       cancels: p.cancels.length
         ? p.cancels.map((c) => ({ cancelAmount: c.cancelAmount, cancelReason: c.cancelReason, canceledAt: kstIso(c.canceledAt), transactionKey: c.transactionKey }))
         : null,

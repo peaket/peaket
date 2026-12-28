@@ -38,6 +38,8 @@ import {
   type RefundAccount,
   type WebhookParseResult,
 } from '../../domain/payment-gateway.js';
+import type { EscrowPort } from '../../domain/escrow.js';
+import { TossEscrow } from './toss-escrow.js';
 import { tossCardOf } from './card-fields.js';
 import { num, pgRequest, str, unreadableRowOf, type PgReply } from './pg-reply.js';
 import { tossVirtualAccountOf } from './virtual-account-fields.js';
@@ -202,6 +204,7 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
   readonly #clock: Clock;
   readonly #readTimeoutMs: number;
   readonly #confirmBudgetMs: number;
+  readonly escrow: EscrowPort;
 
   /** @param provider 외부 호출 클라이언트의 제공자 이름(span·정규 로그 줄) */
   protected constructor(provider: string, o: TossShapedOptions) {
@@ -211,6 +214,7 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     const client = (f: typeof fetch | undefined) => createExternalHttpClient({ provider, baseUrl: o.baseUrl, timeoutCapMs: this.#readTimeoutMs, clock: o.clock, fetch: f });
     this.#http = client(o.fetch);
     this.#queryHttp = o.queryFetch === undefined ? this.#http : client(o.queryFetch);
+    this.escrow = new TossEscrow((...args) => this.#call(...args));
     this.#authorization = `Basic ${Buffer.from(`${o.secretKey}:`).toString('base64')}`;
   }
 
