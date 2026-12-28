@@ -351,7 +351,7 @@ export class OpsCasesController {
   ) {
     const parsed = CreateOpsCaseMerchReturnDecisionBody.strict().safeParse(body ?? {});
     if (!parsed.success || parsed.data.reason.trim() === '') throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-    if (!this.merchReturnDecision) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '반품 정보를 처리하지 못했습니다' });
+    if (!this.merchReturnDecision) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
     const out = await this.merchReturnDecision.decide(actorOf(me), caseId, ifMatch, parsed.data);
     void reply.header('etag', etagOf(out.version));
     return out.view;
