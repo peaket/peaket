@@ -44,10 +44,11 @@ export const statementId = (n) => uuid(n, 'f');
 export const thing = (n) => `기념품 ${n}호`;
 /** 사람이 읽는 주문 번호 */
 export const orderNumber = (n) => `M261220${String(n).padStart(6, '0')}`;
+const rejectable = ({ status: now, ticketLinked = false }) => !ticketLinked && ['RETURN_REQUESTED', 'RETURN_RECEIVED'].includes(now);
 export const itemOf = (n, over = {}) => ({
   itemId: itemId(n), orderId: orderId(n), orderNumber: orderNumber(n), version: 3, status: 'READY', fulfillment: 'DELIVERY', productId: productId(n), productName: thing(n), ticketLinked: false, optionSummary: null, quantity: 1,
   orderedAt: new Date(Date.parse('2026-12-20T00:00:00.000Z') - n * 60_000).toISOString(), escrow: false, recipient: { nameMasked: '김*민', phoneMasked: '010-****-1234' },
-  trackingCarrier: null, trackingNo: null, deliveredAt: null, pickedUpAt: null, returnReason: null, returnTrackingNo: null, returnReceivedAt: null, ...over,
+  trackingCarrier: null, trackingNo: null, deliveredAt: null, pickedUpAt: null, returnReason: null, returnTrackingNo: null, returnReceivedAt: null, returnRefund: null, returnRejectable: rejectable(over), ...over,
 });
 export const returning = (n, over = {}) => itemOf(n, { status: 'RETURN_REQUESTED', trackingCarrier: 'CJ', trackingNo: `77000000${n}`, deliveredAt: '2026-12-18T00:00:00.000Z', returnReason: 'CHANGE_OF_MIND', ...over });
 /** 주문 n의 배송지 원문. 주문마다 다르다 */
@@ -57,9 +58,9 @@ export const range = (n, make, from = 1) => Array.from({ length: n }, (_, i) => 
 
 export const productOf = (n, over = {}) => ({
   productId: productId(n), name: thing(n), type: 'MERCH', ticketLinked: false, status: 'ON_SALE', price: 10_000 + n, shippingFee: 3000, fulfillments: ['DELIVERY'], stockRemaining: null, stockTotal: null,
-  saleStartsAt: null, saleEndsAt: null, linkedProductionId: null, linkedProductionTitle: null, version: 3, linkedEventId: null, returnShippingFee: 3000, returnAddress: '강가로 1', limitedQty: null, transferable: false, attributes: {}, ...over,
+  saleStartsAt: null, saleEndsAt: null, linkedProductionId: null, linkedProductionTitle: null, version: 3, linkedEventId: null, returnShippingFee: 3000, returnAddress: '강가로 1', limitedQty: null, transferable: false, pickupSlots: [], attributes: {}, ...over,
 });
-export const summaryOf = ({ version: _v, linkedEventId: _e, returnShippingFee: _f, returnAddress: _a, limitedQty: _l, transferable: _t, attributes: _x, ...rest }) => rest;
+export const summaryOf = ({ version: _v, linkedEventId: _e, returnShippingFee: _f, returnAddress: _a, limitedQty: _l, transferable: _t, pickupSlots: _s, attributes: _x, ...rest }) => rest;
 
 export const productionOf = (n, over = {}) => ({ productionId: productionId(n), title: `공연 ${n}호`, eventCount: 2, saleReview: 'APPROVED', hasApprovalHistory: true, rejectionReason: null, suspensionReasonCode: null, firstOpenAt: '2027-01-10T11:00:00.000Z', saleStatus: 'UPCOMING', pgPrimary: 'TOSS', payoutHoldReason: null, ...over });
 
@@ -176,7 +177,7 @@ export function merchServer({ items = [], products = [], productions = range(2, 
     return checked(name, out.answer);
   };
   const stateOf = ({ itemId: id, orderId: order, version, status: now, trackingCarrier, trackingNo, returnReceivedAt }) => ({ itemId: id, orderId: order, version, status: now, trackingCarrier, trackingNo, returnReceivedAt });
-  const move = (item, over) => stateOf(Object.assign(item, over, { version: item.version + 1 }));
+  const move = (item, over) => stateOf(Object.assign(item, over, { version: item.version + 1, returnRejectable: rejectable({ ...item, ...over }) }));
 
   const writesOf = (item) => {
     const id = item.itemId;

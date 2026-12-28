@@ -16,11 +16,13 @@ import {
   MerchReturn,
   MerchReturns,
   mayBeLateRefund,
+  itemViewOf,
   type ReturnBody,
   type ReturnUpdate,
   type ShopOrder,
   type ShopOrderItem,
 } from '../src/modules/shop/index.js';
+import { returnRefundOf } from '../src/modules/shop/domain/merch-partner.js';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-12-28T10:07:13.417+09:00');
@@ -168,7 +170,7 @@ describe('P-T86 도착을 확인한 반품의 환급', () => {
     expect((await s.detail()).refunds).toMatchObject([{ status: 'REFUND_PENDING', refundAccountRequired: true }]);
     expect(await s.updates()).toEqual(['ACCOUNT_REQUIRED']);
     // 결제사가 환급을 거절한 뒤에는 판매자가 반품을 거절할 수 없다
-    await expect(s.reject(0)).rejects.toMatchObject({ status: 409, type: 'merch-item-state-conflict' });
+    await expect(s.reject(0)).rejects.toMatchObject({ status: 409, type: 'merch-return-refund-started' });
   });
 });
 
@@ -311,5 +313,35 @@ describe('P-T90 기한을 넘긴 환급', () => {
   test('P-T90 ② 주말은 기한에 세지 않는다', () => {
     const friday = Date.parse('2026-12-18T10:00:00+09:00');
     expect([5, 6].map((d) => mayBeLateRefund(friday, friday + d * DAY))).toEqual([false, true]);
+  });
+});
+
+describe('ADR-0647 판매자 목록은 거절할 수 있는지와 환급의 모습을 서버의 답으로 보인다', () => {
+  const rowOf = async (s: ReturnType<typeof shop>) => {
+    const [row] = (await s.partnerStore.itemPage({ promoterId: s.items[0]!.promoterId, limit: 10 })).items.filter((x) => x.item.itemId === s.items[0]!.itemId);
+    const { status, returnRejectable, returnRefund } = itemViewOf(row!, NOW);
+    return [status, returnRejectable, returnRefund];
+  };
+
+  test('ADR-0647 ① 요청과 도착 확인 직후에는 거절할 수 있고, 환급을 만들면 못 하며, 거절은 까닭을 말한다', async () => {
+    const s = shop();
+    await s.ask([0]);
+    expect(await rowOf(s)).toEqual(['RETURN_REQUESTED', true, null]);
+    await s.arrive(0);
+    expect(await rowOf(s)).toEqual(['RETURN_RECEIVED', true, null]);
+    await s.settle('REFUND_ACCOUNT_REQUIRED');
+    await s.settle('REFUND_ACCOUNT_REQUIRED');
+    expect(await rowOf(s)).toEqual(['RETURN_RECEIVED', false, 'WAITING_ACCOUNT']);
+    await expect(s.reject(0)).rejects.toMatchObject({ status: 409, type: 'merch-return-refund-started' });
+  });
+
+  test('ADR-0647 ② 환급의 모습: 처리 중, 결제사 거절, 끝남, 다시 만든 환급은 마지막 것으로 본다', () => {
+    const r = (status: 'REQUESTED' | 'CANCEL_PENDING' | 'CANCELLED' | 'REJECTED', failReason: string | null = null, kind: 'RETURN' | 'USER_CANCEL' = 'RETURN') => ({ kind, status, failReason });
+    expect(returnRefundOf([])).toBeNull();
+    expect(returnRefundOf([r('CANCEL_PENDING')])).toBe('IN_PROGRESS');
+    expect(returnRefundOf([r('REJECTED', 'PG_REJECTED')])).toBe('FAILED');
+    expect(returnRefundOf([r('REJECTED', 'REFUND_ACCOUNT_REQUIRED'), r('REQUESTED')])).toBe('IN_PROGRESS');
+    expect(returnRefundOf([r('CANCELLED')])).toBeNull();
+    expect(returnRefundOf([r('REQUESTED', null, 'USER_CANCEL')])).toBeNull();
   });
 });

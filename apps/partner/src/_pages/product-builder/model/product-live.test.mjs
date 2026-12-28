@@ -44,7 +44,7 @@ test('FR-024 저장 본문: 필수 칸이 맞으면 계약 모양으로 만든�
     returnShippingFee: '3,000',
     returnAddress: '서울특별시 마포구',
     limitedQty: '120',
-    fulfillments: ['DELIVERY', 'PICKUP'],
+    fulfillments: ['DELIVERY'],
     description: '공식 응원봉입니다',
     options: '색상: 인디고, 화이트',
   });
@@ -59,10 +59,10 @@ test('FR-024 저장 본문: 필수 칸이 맞으면 계약 모양으로 만든�
     ticketLinked: false,
     linkedEventId: null,
     limitedQty: 120,
-    fulfillments: ['DELIVERY', 'PICKUP'],
+    fulfillments: ['DELIVERY'],
     transferable: false,
     status: 'PUBLISHED',
-    attributes: { description: '공식 응원봉입니다', options: '색상: 인디고, 화이트' },
+    attributes: { descriptionText: '공식 응원봉입니다', options: [{ name: '색상', values: ['인디고', '화이트'] }] },
   });
 });
 
@@ -118,11 +118,12 @@ test('FR-024 고치기: 상세 값을 입력 칸으로 되돌린다', () => {
     returnAddress: '서울',
     limitedQty: 800,
     transferable: false,
-    attributes: { options: 'L, M' },
+    pickupSlots: [],
+    attributes: { options: [{ name: '사이즈', values: ['L', 'M'] }] },
   });
   assert.equal(v.price, '39,000');
   assert.equal(v.limitedQty, '800');
-  assert.equal(v.options, 'L, M');
+  assert.equal(v.options, '사이즈: L, M');
   assert.equal(v.status, 'PUBLISHED');
 });
 
@@ -135,7 +136,7 @@ test('FR-024 고치기: 초안·숨김 상품은 그 상태로 남는다', () =>
     status: 'DRAFT',
     price: 1000,
     shippingFee: null,
-    fulfillments: ['PICKUP'],
+    fulfillments: ['WALLET'],
     stockRemaining: null,
     stockTotal: null,
     saleStartsAt: null,
@@ -152,8 +153,11 @@ test('FR-024 고치기: 초안·숨김 상품은 그 상태로 남는다', () =>
   };
   assert.equal(detailToForm(base).status, 'DRAFT');
   assert.equal(detailToForm({ ...base, status: 'HIDDEN' }).status, 'HIDDEN');
-  const withAttributes = detailToForm({ ...base, attributes: { perks: ['사인회'], description: '설명', options: 'L' } });
-  assert.deepEqual(buildProductBody(withAttributes).body.attributes, { perks: ['사인회'], description: '설명', options: 'L' });
+  const withAttributes = detailToForm({ ...base, attributes: { imageAlt: '사진', descriptionText: '설명', options: [{ name: '크기', values: ['L'] }] } });
+  assert.deepEqual(buildProductBody(withAttributes).body.attributes, { imageAlt: '사진', descriptionText: '설명', options: [{ name: '크기', values: ['L'] }] });
+  // 고치면서 비운 칸은 빈 속성을 보내 지운다
+  const emptied = { ...detailToForm({ ...base, attributes: { descriptionText: '설명' } }), description: '' };
+  assert.deepEqual(buildProductBody(emptied, { pickupSlots: [] }).body.attributes, {});
 });
 
 test('FR-024 시각 표시: KST로 바꾸고 값이 없으면 —다', () => {

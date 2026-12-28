@@ -88,7 +88,10 @@ const productInput = (o: Partial<ProductInput> = {}): ProductInput => ({
   name: '겨울 응원봉',
   price: 45_000,
   ticketLinked: false,
-  fulfillments: ['PICKUP'],
+  shippingFee: 3_000,
+  returnShippingFee: 3_000,
+  returnAddress: '서울',
+  fulfillments: ['DELIVERY'],
   status: 'PUBLISHED',
   ...o,
 });

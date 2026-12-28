@@ -3,7 +3,7 @@
 // 금액은 세지 않고 주문 행의 수량·상태만 센다(화면 계약 PartnerMerchOrderStatsPage에 금액 칸이 없다).
 import { type Clock, type IdempotencyRequest, uuidv7 } from '@peaket/platform';
 import type { MerchItemStatus } from '../domain/merch.js';
-import { deliveryExportTooLarge, deliveryRetentionEnded, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
+import { deliveryExportTooLarge, deliveryRetentionEnded, isReturnRejectable, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
 import { deliveryExportedEvent, deliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import {
   deliveryRetentionOf,
@@ -22,6 +22,8 @@ import {
   type PartnerStats,
   type ShipmentImportResult,
   type ShipmentWrite,
+  blocksReturnRejection,
+  returnRefundOf,
 } from '../domain/merch-partner.js';
 import { EXPORT_PAGE_ROWS, type ExportFile, MAX_EXPORT_ROWS } from '../domain/export-file.js';
 import { type DeliveryExportFormat, deliveryExportWriter } from './merch-partner-export.js';
@@ -270,6 +272,8 @@ export function itemViewOf(row: PartnerItemRow, nowMs: number) {
     returnTrackingCarrier: returnTracking.carrier,
     returnTrackingNo: returnTracking.number,
     returnReceivedAt: item.returnReceivedAt?.toISOString() ?? null,
+    returnRejectable: isReturnRejectable(item, row.refunds.some(blocksReturnRejection) || !!item.returnAcceptedAt),
+    returnRefund: returnRefundOf(row.refunds),
   };
 }
 

@@ -288,6 +288,7 @@ export type ProblemType =
   | 'merch-product-unavailable'
   | 'merch-quantity-limit-exceeded'
   | 'merch-return-not-allowed'
+  | 'merch-return-refund-started'
   | 'merch-sold-out'
   | 'merge-blocked'
   | 'merge-check-unavailable'
@@ -409,6 +410,9 @@ export type ProblemType =
   | 'product-attributes-invalid'
   | 'product-fulfillment-invalid'
   | 'product-limited-qty-invalid'
+  | 'product-pickup-slot-in-use'
+  | 'product-pickup-slot-invalid'
+  | 'product-pickup-slots-required'
   | 'product-return-address-required'
   | 'product-return-shipping-fee-required'
   | 'product-settlement-source-unavailable'
@@ -915,6 +919,7 @@ export const PROBLEM_TYPES = {
   'merch-product-unavailable': { status: 422, title: "지금 이 방법으로 살 수 없는 상품입니다" },
   'merch-quantity-limit-exceeded': { status: 422, title: "한 계정이 살 수 있는 수량을 넘었습니다" },
   'merch-return-not-allowed': { status: 409, title: "반품할 수 없는 상품이 있습니다" },
+  'merch-return-refund-started': { status: 409, title: "환급이 이미 시작돼 거절할 수 없습니다" },
   'merch-sold-out': { status: 409, title: "품절된 상품입니다" },
   'merge-blocked': { status: 409, title: "지금은 두 계정을 합칠 수 없습니다" },
   'merge-check-unavailable': { status: 503, title: "잠시 뒤 다시 시도해 주세요" },
@@ -1036,6 +1041,9 @@ export const PROBLEM_TYPES = {
   'product-attributes-invalid': { status: 422, title: "상품 속성이 상품 유형에 맞지 않습니다" },
   'product-fulfillment-invalid': { status: 422, title: "수령 방식이 맞지 않습니다" },
   'product-limited-qty-invalid': { status: 422, title: "한정 수량이 맞지 않습니다" },
+  'product-pickup-slot-in-use': { status: 409, title: "주문이 있는 수령 시간대는 지우거나 줄일 수 없습니다" },
+  'product-pickup-slot-invalid': { status: 422, title: "수령 시간대가 맞지 않습니다" },
+  'product-pickup-slots-required': { status: 422, title: "현장 수령을 받으려면 수령 시간대가 하나 이상 필요합니다" },
   'product-return-address-required': { status: 422, title: "택배 상품은 반품 받을 주소가 필요합니다" },
   'product-return-shipping-fee-required': { status: 422, title: "택배 상품은 반품 배송비가 필요합니다" },
   'product-settlement-source-unavailable': { status: 503, title: "상품 정산 원천을 읽을 수 없습니다" },

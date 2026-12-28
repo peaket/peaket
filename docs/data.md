@@ -2270,7 +2270,7 @@ erDiagram
         timestamptz updated_at "NOT NULL DEFAULT now()"
     }
     pickup_slot {
-        uuid id PK "현장 수령 시간대. 최소한만 둔 [가정] 엔터티이고 굿즈 상세 설계 때 다듬는다(추천 적용 2026-10-30)"
+        uuid id PK "현장 수령 시간대. 파트너가 상품을 저장할 때 함께 쓴다(core_partner, 자기 상품만. 마이그레이션 0163, ADR-0646). 주문이 있으면 넓힐 수만 있다"
         uuid product_id FK "이 시간대에 받을 수 있는 상품(openapi '그 상품의 수령 시간대')"
         uuid event_id "받는 회차(공연 당일 현장 수령, FR-015). catalog 회차라 같은 core 논리 DB"
         timestamptz starts_at

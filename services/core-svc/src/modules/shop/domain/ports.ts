@@ -1,5 +1,6 @@
 // shop 저장·조회 포트. 메모리(단위 시험)와 Drizzle(운영)이 같은 모양을 쓴다.
 import type { IdempotencyRef } from './merch-order.js';
+import type { PickupEvent, PickupSlotChange } from './pickup-slot.js';
 import type { ProductFilter, ProductRecord } from './product.js';
 import type { PublicProductRecord } from './shop-product.js';
 
@@ -18,10 +19,11 @@ export interface ProductStore {
    */
   insertOnce(record: ProductRecord, once: IdempotencyRef, answer: string): Promise<string>;
   /**
+   * 수령 시간대는 slots대로 같은 트랜잭션에서 바꾼다. slots.unused에 든 시간대에 주문이 있으면 'slot-in-use'이고 아무것도 바꾸지 않는다(ADR-0646).
    * 전체 행을 덮어쓰고 version을 1 올린다. expectedVersion이 다르면 'conflict'.
    * 한정 수량 재고(product_stock)는 stock대로 바꾼다: keep 그대로, set 새로 둠, delta 남은 수 + delta(결과가 음수면 'stock-negative'이고 아무것도 바꾸지 않는다), remove 지움(ADR-0300 결정 3)
    */
-  save(promoterId: string, record: ProductRecord, expectedVersion: number, stock?: StockChange): Promise<ProductRecord | 'conflict' | 'stock-negative'>;
+  save(promoterId: string, record: ProductRecord, expectedVersion: number, stock?: StockChange, slots?: PickupSlotChange): Promise<ProductRecord | 'conflict' | 'stock-negative' | 'slot-in-use'>;
 }
 
 /** 한정 수량을 고칠 때의 재고 바꾸기(ADR-0300 결정 3: 남은 수 + (새 수량 − 옛 수량), 덮어쓰지 않는다) */
@@ -29,6 +31,8 @@ export type StockChange = { kind: 'keep' } | { kind: 'set'; stock: number } | { 
 
 export interface ProductEventDirectory {
   productionOf(eventId: string): Promise<{ productionId: string; title: string } | undefined>;
+  /** 수령 시간대를 걸 회차들. 없는 회차는 빠진다. 누구의 회차인지는 부르는 쪽이 본다 */
+  pickupEventsOf(eventIds: readonly string[]): Promise<ReadonlyMap<string, PickupEvent>>;
 }
 
 /** 파트너 회차 찾기(명단 내려받기·권한 확인). 소속 파트너의 회차만 준다. */

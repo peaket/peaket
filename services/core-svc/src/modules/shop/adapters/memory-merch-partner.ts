@@ -7,6 +7,7 @@ import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assert
 import type { DeliveryAccessEvent, DeliveryExportedEvent, DeliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import type {
   DeliveryView,
+  ItemRefund,
   PartnerItemFilter,
   PartnerItemPage,
   PartnerItemRow,
@@ -19,7 +20,7 @@ import type {
   ShipmentImportRow,
   ShipmentWrite,
 } from '../domain/merch-partner.js';
-import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
+import { blocksReturnRejection, deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../domain/merch-partner-ports.js';
 import { deliveryAccessOutboxRow } from './delivery-access-outbox.js';
 import type { MemoryShopOrderStore } from './memory-merch-orders.js';
@@ -53,7 +54,7 @@ const decodeStatsCursor = (c: string): { count: number; id: string } | undefined
 type StoredItem = PartnerItemRow['item'];
 type StoredOrder = MemoryShopOrderStore['orders'] extends Map<string, infer O> ? O : never;
 
-const partnerRowOf = (item: StoredItem, order: StoredOrder): PartnerItemRow => ({
+const partnerRowOf = (item: StoredItem, order: StoredOrder, refunds: readonly (ItemRefund & { itemIds: readonly string[] })[]): PartnerItemRow => ({
   item,
   orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
   version: versionOf(item),
@@ -62,6 +63,7 @@ const partnerRowOf = (item: StoredItem, order: StoredOrder): PartnerItemRow => (
   recipientName: order.recipientName,
   recipientPhone: order.recipientPhone,
   deliveryAddress: order.deliveryAddress,
+  refunds: refunds.filter((r) => r.itemIds.includes(item.itemId)),
 });
 
 /** 이 판매자의 결제된 주문 항목이면서 고른 조건에 맞는가(커서는 따로 본다) */
@@ -104,7 +106,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     if (!item) return undefined;
     const order = this.orders.orders.get(item.orderId);
     if (!order || order.status !== 'PAID') return undefined;
-    return partnerRowOf(item, order);
+    return partnerRowOf(item, order, [...this.orders.refunds.values()]);
   }
 
   /** 이 판매자의 결제된 주문에 든 항목 */
@@ -152,7 +154,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
       .flatMap((item) => {
         const order = this.orders.orders.get(item.orderId);
         if (!order || !matchesFilter(item, order, q)) return [];
-        const row = partnerRowOf(item, order);
+        const row = partnerRowOf(item, order, [...this.orders.refunds.values()]);
         return after === undefined || isAfterCursor(row, after) ? [row] : [];
       })
       // 커서와 같은 차례(DB 저장소와 같다): 주문 시각도 항목 ID도 내림차순
@@ -318,7 +320,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     if (replay !== undefined) return replay;
     const item = this.#paidItemOf(i.itemId, i.promoterId);
     if (!item) throw orderNotFound();
-    const refundStarted = [...this.orders.refunds.values()].some((r) => r.itemIds.includes(i.itemId) && (r.kind === 'RETURN' || r.resolvedAtMs === null));
+    const refundStarted = [...this.orders.refunds.values()].some((r) => r.itemIds.includes(i.itemId) && blocksReturnRejection(r));
     assertArrivalRejectionAllowed(item, refundStarted || !!item.returnAcceptedAt);
     item.status = 'DISPUTED';
     // RETURN_REQUESTED에서 바로 거절해도 도착 확인(I11)을 지난 것으로 본다(openapi arrival-rejection 설명)

@@ -772,6 +772,8 @@ export * from './partnerNotificationPage.zod.js';
 export * from './partnerNotificationUnreadCount.zod.js';
 export * from './partnerOpenWarning.zod.js';
 export * from './partnerPayoutAccount.zod.js';
+export * from './partnerPickupSlot.zod.js';
+export * from './partnerPickupSlotInput.zod.js';
 export * from './partnerProductCreate.zod.js';
 export * from './partnerProductDetail.zod.js';
 export * from './partnerProductPage.zod.js';

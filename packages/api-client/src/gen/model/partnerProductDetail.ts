@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { PartnerPickupSlot } from './partnerPickupSlot';
 import type { PartnerProductDetailAttributes } from './partnerProductDetailAttributes';
 import type { PartnerProductSummary } from './partnerProductSummary';
 
@@ -36,5 +37,7 @@ export type PartnerProductDetail = PartnerProductSummary & ({
      */
   limitedQty: number | null;
   transferable: boolean;
+  /** 현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다 */
+  pickupSlots: PartnerPickupSlot[];
   attributes: PartnerProductDetailAttributes;
 });

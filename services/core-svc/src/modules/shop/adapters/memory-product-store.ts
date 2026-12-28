@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
 import type { ProductListPage, ProductStore, StockChange } from '../domain/ports.js';
 import { decodeProductCursor, encodeProductCursor } from '../domain/product-cursor.js';
+import { applySlotChange, NO_SLOT_CHANGE, type PickupEvent, type PickupSlotChange } from '../domain/pickup-slot.js';
 import type { ProductFilter, ProductRecord } from '../domain/product.js';
 
 export class MemoryProductStore implements ProductStore {
@@ -50,10 +51,12 @@ export class MemoryProductStore implements ProductStore {
 
   // 낙관적 잠금: 읽을 때의 판 번호(expectedVersion)와 다르면 conflict를 돌려준다.
   // 재고는 change로만 바꾼다(직접 대입 금지). 한정 수량이 아니면(limitedQty null) 재고도 null이다.
-  async save(promoterId: string, record: ProductRecord, expectedVersion: number, change: StockChange = { kind: 'set', stock: record.stock ?? 0 }): Promise<ProductRecord | 'conflict' | 'stock-negative'> {
+  async save(promoterId: string, record: ProductRecord, expectedVersion: number, change: StockChange = { kind: 'set', stock: record.stock ?? 0 }, slots: PickupSlotChange = NO_SLOT_CHANGE): Promise<ProductRecord | 'conflict' | 'stock-negative' | 'slot-in-use'> {
     const current = await this.find(promoterId, record.productId);
     if (!current) throw new Error('not-found');
     if (current.version !== expectedVersion) return 'conflict';
+    const currentSlots = current.pickupSlots ?? [];
+    if (currentSlots.some((s) => s.hasOrders && slots.unused.includes(s.slotId))) return 'slot-in-use';
     let stock: number | null = current.stock;
     if (change.kind === 'set') stock = change.stock;
     else if (change.kind === 'remove') stock = null;
@@ -62,7 +65,7 @@ export class MemoryProductStore implements ProductStore {
       if (stock < 0) return 'stock-negative';
     }
     if (record.limitedQty === null) stock = null;
-    const next = { ...record, stock, promoterId, version: current.version + 1, attributes: { ...record.attributes }, fulfillments: [...record.fulfillments] };
+    const next = { ...record, pickupSlots: applySlotChange(currentSlots, slots), stock, promoterId, version: current.version + 1, attributes: { ...record.attributes }, fulfillments: [...record.fulfillments] };
     this.rows.set(record.productId, next);
     return next;
   }
@@ -71,8 +74,13 @@ export class MemoryProductStore implements ProductStore {
 /** 시험·개발용 회차→공연 이름. 운영은 DrizzleProductEventDirectory가 core DB를 읽는다. */
 export class MemoryProductEventDirectory {
   readonly rows = new Map<string, { productionId: string; title: string }>();
+  /** 수령 시간대를 걸 수 있는 회차 */
+  readonly events = new Map<string, PickupEvent>();
   async productionOf(eventId: string) {
     return this.rows.get(eventId);
+  }
+  async pickupEventsOf(eventIds: readonly string[]) {
+    return new Map(eventIds.flatMap((id) => (this.events.has(id) ? [[id, this.events.get(id)!] as const] : [])));
   }
 }
 

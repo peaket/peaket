@@ -26,6 +26,10 @@ export const createPartnerProductBodyLimitedQtyMin = 0;
 
 export const createPartnerProductBodyTransferableDefault = false;
 export const createPartnerProductBodyStatusDefault = `DRAFT`;
+export const createPartnerProductBodyPickupSlotsItemTicketHoldersOnlyDefault = false;
+export const createPartnerProductBodyPickupSlotsMax = 50;
+
+
 export const CreatePartnerProductBody = zod.object({
   "type": zod.string().describe('product_type.code(MERCH·PARKING·VIP·FAST_LANE 등)'),
   "name": zod.string().min(1).max(createPartnerProductBodyNameMax),
@@ -43,6 +47,13 @@ export const CreatePartnerProductBody = zod.object({
   "status": zod.enum(['DRAFT', 'PUBLISHED']).default(createPartnerProductBodyStatusDefault).describe('저장 상태. PUBLISHED면 게시한다'),
   "saleStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('판매 시작 시각. null이면 제한 없음'),
   "saleEndsAt": zod.iso.datetime({"offset":true}).nullish().describe('판매 종료 시각. null이면 제한 없음'),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid().optional().describe('이미 있는 시간대를 고칠 때만'),
+  "eventId": zod.uuid().describe('받는 회차. 소속 파트너의 취소되지 않은 회차여야 한다'),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean().default(createPartnerProductBodyPickupSlotsItemTicketHoldersOnlyDefault).describe('티켓 소지자 전용. 그 회차 티켓을 가진 계정만 고른다(구매 자격이 아니라 혜택, FR-015)')
+}).strict().describe('현장 수령 시간대 입력(SCR-023, FR-015, ADR-0646, docs/data.md pickup_slot). 끝은 시작보다 늦고 아직 지나지 않아야 하며, 둘 다 그 회차의 공연 당일(KST) 안이다')).max(createPartnerProductBodyPickupSlotsMax).optional().describe('현장 수령 시간대. 현장 수령을 받는 상품을 게시하려면 하나 이상이어야 한다(422 product-pickup-slots-required, ADR-0646)'),
   "attributes": zod.record(zod.string(), zod.unknown()).optional().describe('유형별 속성(옵션 규격·특전 등). 유형 스키마가 검사한다')
 }).strict().describe('상품 빌더 저장 본문(SCR-023, FR-024, docs/data.md product). 유형마다 다른 속성은 attributes에 둔다. 서버는 유형별 Zod 스키마로 다시 검사한다')
 

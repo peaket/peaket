@@ -41,7 +41,7 @@ const body = (over: Record<string, unknown> = {}) => ({
   ticketLinked: false,
   linkedEventId: null,
   limitedQty: 10,
-  fulfillments: ['DELIVERY', 'PICKUP'],
+  fulfillments: ['DELIVERY'],
   transferable: false,
   status: 'PUBLISHED',
   // MERCH 판 1 스키마 모양(ADR-0300 결정 1: options는 이름과 고를 값의 목록)
@@ -323,5 +323,55 @@ describe('상품 유형과 속성 검사(BAT-600)', () => {
     const res = await patch(p.productId, { limitedQty: 5 }, '"1"');
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.payload)).toMatchObject({ stockRemaining: 3, stockTotal: 5 });
+  });
+});
+
+// ---- 현장 수령 시간대(ADR-0646). 규칙 하나하나는 pickup-slot.test.ts가 본다 ----
+describe('현장 수령 시간대(ADR-0646)', () => {
+  const EVENT = randomUUID();
+  const day = (h: number) => new Date(NOW_MS + 30 * 86_400_000 - ((NOW_MS + 9 * 3_600_000) % 86_400_000) + h * 3_600_000).toISOString();
+  const slot = (over: Record<string, unknown> = {}) => ({ eventId: EVENT, startsAt: day(17), endsAt: day(19), ...over });
+  const typeOf = (res: { payload: string }) => String(JSON.parse(res.payload).type).split('/').pop();
+  beforeAll(() => {
+    directory.events.set(EVENT, { promoterId: TENANT, productionId: randomUUID(), title: '겨울 공연', startsAt: new Date(day(19)), endsAt: new Date(day(21)), isCancelled: false });
+  });
+
+  test('ADR-0646 ⑩ 상품과 함께 시간대를 만들고, 다시 읽으면 공연 이름과 함께 보인다. 목록에는 싣지 않는다', async () => {
+    const made = await create(TENANT, { fulfillments: ['PICKUP'], pickupSlots: [slot({ ticketHoldersOnly: true })] });
+    expect(made.statusCode, made.payload).toBe(201);
+    const p = JSON.parse(made.payload);
+    expect(p.pickupSlots).toEqual([{ pickupSlotId: expect.any(String), eventId: EVENT, productionId: expect.any(String), productionTitle: '겨울 공연', startsAt: day(17), endsAt: day(19), ticketHoldersOnly: true, hasOrders: false }]);
+    expect(JSON.parse((await get(p.productId)).payload).pickupSlots).toEqual(p.pickupSlots);
+    expect(JSON.parse((await list()).payload).items[0]).not.toHaveProperty('pickupSlots');
+  });
+
+  test('ADR-0646 ⑪ 시간대 없이 현장 수령을 게시하면 422이고 상품이 생기지 않는다. 남의 회차도 422다', async () => {
+    const before = store.rows.size;
+    const none = await create(TENANT, { fulfillments: ['DELIVERY', 'PICKUP'] });
+    expect([none.statusCode, typeOf(none)]).toEqual([422, 'product-pickup-slots-required']);
+    const foreign = await create(OTHER, { fulfillments: ['PICKUP'], pickupSlots: [slot()] });
+    expect([foreign.statusCode, typeOf(foreign)]).toEqual([422, 'product-pickup-slot-invalid']);
+    expect(store.rows.size).toBe(before);
+  });
+
+  test('ADR-0646 ⑫ 고칠 때 보내지 않으면 그대로 두고, 보내면 그 목록이 된다. 주문이 있으면 409이고 아무것도 바뀌지 않는다', async () => {
+    const p = JSON.parse((await create(TENANT, { fulfillments: ['PICKUP'], pickupSlots: [slot()] })).payload);
+    const id = p.pickupSlots[0].pickupSlotId;
+    expect(JSON.parse((await patch(p.productId, { price: 1 }, '"1"')).payload).pickupSlots).toEqual(p.pickupSlots);
+    const two = await patch(p.productId, { pickupSlots: [slot({ pickupSlotId: id }), slot({ startsAt: day(20), endsAt: day(21) })] }, '"2"');
+    expect(JSON.parse(two.payload).pickupSlots.map((s: { startsAt: string }) => s.startsAt)).toEqual([day(17), day(20)]);
+
+    // 그사이 팬이 첫 시간대로 주문했다
+    const row = store.rows.get(p.productId)!;
+    store.rows.set(p.productId, { ...row, pickupSlots: row.pickupSlots!.map((s) => ({ ...s, hasOrders: s.slotId === id })) });
+    const removed = await patch(p.productId, { price: 2, pickupSlots: [] }, '"3"');
+    expect([removed.statusCode, typeOf(removed)]).toEqual([409, 'product-pickup-slot-in-use']);
+    expect(JSON.parse((await get(p.productId)).payload)).toMatchObject({ price: 1, version: 3, pickupSlots: [{ hasOrders: true }, { hasOrders: false }] });
+  });
+
+  test('FR-024 팬 화면이 읽는 상품 설명과 사진 칸은 저장된다', async () => {
+    const made = await create(TENANT, { attributes: { descriptionText: '공식 응원봉입니다', imageUrl: 'https://img.peaket.test/a.png', imageAlt: '응원봉' } });
+    expect(made.statusCode, made.payload).toBe(201);
+    expect((await create(TENANT, { attributes: { descriptionText: '가'.repeat(2_001) } })).statusCode).toBe(422);
   });
 });

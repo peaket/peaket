@@ -54,7 +54,7 @@ export const productType = pgTable(
   (t) => [check('product_type_version_check', sql`${t.latestSchemaVersion} >= 1`)],
 );
 
-// 현장 수령 시간대(docs/data.md pickup_slot, ADR-0301 결정 4). 파트너가 만드는 API는 아직 없다(계약에 없음)
+// 현장 수령 시간대(docs/data.md pickup_slot, ADR-0301 결정 4). 파트너가 상품을 저장할 때 core_partner로 쓴다(ADR-0646, 마이그레이션 0163)
 export const pickupSlot = pgTable(
   'pickup_slot',
   {
@@ -124,6 +124,7 @@ export const merchOrder = pgTable(
     check('merch_order_fulfillment_check', sql`${t.fulfillment} in ('DELIVERY', 'PICKUP', 'WALLET')`),
     check('merch_order_amount_check', sql`${t.amount} >= 0`),
     check('merch_order_pickup_slot_check', sql`(${t.fulfillment} = 'PICKUP') = (${t.pickupSlotId} is not null)`),
+    index('merch_order_pickup_slot_idx').on(t.pickupSlotId).where(sql`${t.pickupSlotId} is not null`),
     index('merch_order_promoter_event_idx').on(t.promoterId, t.eventId, t.orderedAt),
     // 만료 작업의 DB 쓸기(결제 전 주문, ADR-0300 결정 9)와 팬 주문 목록(최근 순)
     index('merch_order_reserved_idx').on(t.stockReservedUntil).where(sql`${t.status} = 'CREATED'`),

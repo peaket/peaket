@@ -20,6 +20,11 @@ export const PER_ACCOUNT_LIMIT_MIN = 1;
 export const PER_ACCOUNT_LIMIT_MAX = 99;
 /** 주차권 차량 안내 길이 상한 [가정] */
 export const VEHICLE_NOTICE_MAX = 200;
+/** 상품 설명 길이 상한 [가정] */
+export const PRODUCT_DESCRIPTION_MAX = 2_000;
+/** 상품 사진 대체 글과 주소 길이 상한 [가정] */
+export const PRODUCT_IMAGE_ALT_MAX = 200;
+export const PRODUCT_IMAGE_URL_MAX = 2_000;
 
 const chars = (s: string): number => [...s].length;
 const text = (max: number) => z.string().refine((s) => chars(s) >= 1 && chars(s) <= max, { message: `1~${max}자` });
@@ -36,6 +41,10 @@ const optionSchema = z
   .strict();
 
 const common = {
+  // 팬 상품 화면이 읽는 칸이다(core-svc domain/shop-product.ts PUBLIC_ATTRIBUTE_KEYS)
+  descriptionText: text(PRODUCT_DESCRIPTION_MAX).optional(),
+  imageUrl: text(PRODUCT_IMAGE_URL_MAX).optional(),
+  imageAlt: text(PRODUCT_IMAGE_ALT_MAX).optional(),
   perAccountLimit: z.number().int().min(PER_ACCOUNT_LIMIT_MIN).max(PER_ACCOUNT_LIMIT_MAX).nullable().optional(),
   options: z
     .array(optionSchema)

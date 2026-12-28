@@ -1,6 +1,6 @@
 // 태블릿·데스크톱의 주문 표. 휴대폰은 OrderCards다
 import type { MerchOrderItem } from '@/shared/api/partner-live';
-import { RETURN_REASON_LABEL, addressName, canConfirmReturn, canRegisterInvoice, canRegisterReturnInvoice, canRejectReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText, returnTrackingText } from '../../../model/shipping-live';
+import { RETURN_REASON_LABEL, addressName, canConfirmReturn, canRegisterInvoice, canRegisterReturnInvoice, canRejectReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText, returnRefundText, returnTrackingText } from '../../../model/shipping-live';
 import { StatusBadges } from './StatusBadges';
 
 export interface OrderTableProps {
@@ -51,6 +51,7 @@ export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onR
               <td>
                 <StatusBadges item={o} />
                 {o.returnReason ? <span className="t-xs muted">{RETURN_REASON_LABEL[o.returnReason]}</span> : null}
+                {returnRefundText(o) ? <p className="t-xs muted">{returnRefundText(o)}</p> : null}
               </td>
               <td>
                 {o.trackingNo || o.returnTrackingNo ? (

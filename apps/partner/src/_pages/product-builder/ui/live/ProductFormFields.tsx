@@ -3,21 +3,21 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { Fulfillment, PartnerProductDetail } from '@/shared/api/partner-live';
 import { ADDON_REFUND_RULE, GOODS_REFUND_RULE } from '../../model/products';
-import { commaDigits, productTypeLabel, type ProductFormErrors, type ProductFormValues } from '../../model/product-live';
+import { ADDON_FULFILLMENTS, commaDigits, productTypeLabel, type ProductFormErrors, type ProductFormValues } from '../../model/product-live';
 import { LinkedEventFields } from './LinkedEventFields';
+import { PickupSlotFields } from './PickupSlotFields';
 import { FieldError, FormSelect, invalidProps } from './product-fields';
 
 const TYPES = [
   { value: 'MERCH', label: '공식 MD 굿즈(응원봉·의류·포토카드 등)' },
   { value: 'PARKING', label: '공연장 주차권' },
-  { value: 'VIP', label: 'VIP 패키지' },
-  { value: 'FAST_LANE', label: '패스트레인' },
 ];
+/** 서버가 아직 받지 않는 유형(product_type 표에 없다). 고를 수 없게 하고 준비 중이라고 알린다 */
+const UPCOMING_TYPES = ['VIP 패키지', '패스트레인'];
 
 const FULFILLMENTS: readonly { value: Fulfillment; label: string }[] = [
   { value: 'DELIVERY', label: '택배 배송' },
   { value: 'PICKUP', label: '현장 수령(공연 당일)' },
-  { value: 'WALLET', label: '월렛 이용권' },
 ];
 
 const GRID = 'grid grid-cols-2 gap-x-4 gap-y-5 lg:gap-x-6';
@@ -106,21 +106,24 @@ export function ProductFormFields({ values: v, errors, setValues, saved, isEditi
       ) : null}
 
       {delivery ? <DeliveryFields values={v} errors={errors} setValues={setValues} /> : null}
+      {goods && v.fulfillments.includes('PICKUP') ? <PickupSlotFields slots={v.pickupSlots} errors={errors.slotRows ?? {}} error={errors.pickupSlots} onChange={(slots) => set('pickupSlots', slots)} /> : null}
 
       <div className="field col-span-2">
         <label className="label" htmlFor="p-opt">
           옵션 <span className="opt">(선택)</span>
         </label>
-        <input className="input" id="p-opt" type="text" value={v.options} onChange={(e) => set('options', e.target.value)} aria-describedby="p-opt-h" />
+        <textarea className="textarea" id="p-opt" rows={2} style={{ minHeight: 64 }} value={v.options} onChange={(e) => set('options', e.target.value)} {...invalidProps('p-opt-e', errors.options, 'p-opt-h')} />
         <span className="hint" id="p-opt-h">
-          옵션 이름 뒤에 값을 쉼표로 나눠 적습니다(예: 색상: 인디고, 화이트)
+          옵션 이름 뒤에 값을 쉼표로 나눠 적습니다(예: 색상: 인디고, 화이트). 옵션이 여럿이면 줄을 바꿔 적습니다
         </span>
+        <FieldError id="p-opt-e">{errors.options}</FieldError>
       </div>
       <div className="field col-span-2">
         <label className="label" htmlFor="p-desc">
           상품 설명 <span className="opt">(선택)</span>
         </label>
-        <textarea className="textarea" id="p-desc" style={{ minHeight: 96 }} value={v.description} onChange={(e) => set('description', e.target.value)} />
+        <textarea className="textarea" id="p-desc" style={{ minHeight: 96 }} value={v.description} onChange={(e) => set('description', e.target.value)} {...invalidProps('p-desc-e', errors.description)} />
+        <FieldError id="p-desc-e">{errors.description}</FieldError>
       </div>
 
       <div className="col" style={{ gap: 8 }}>
@@ -147,6 +150,12 @@ export function ProductFormFields({ values: v, errors, setValues, saved, isEditi
   );
 }
 
+/** 부가 상품은 월렛 이용권뿐이고, 굿즈로 되돌아오면 택배부터 켠다 */
+function fulfillmentsFor(type: string, prev: ProductFormValues): Fulfillment[] {
+  if (type !== 'MERCH') return ADDON_FULFILLMENTS;
+  return prev.ticketLinked ? ['DELIVERY'] : prev.fulfillments;
+}
+
 /** 상품 유형과, 고른 유형이 어떤 칸을 여는지의 안내 */
 function TypeField({ values: v, errors, setValues }: TypeFieldProps) {
   const goods = !v.ticketLinked;
@@ -165,13 +174,18 @@ function TypeField({ values: v, errors, setValues }: TypeFieldProps) {
               ...prev,
               type,
               ticketLinked: type !== 'MERCH',
-              fulfillments: type === 'MERCH' ? prev.fulfillments : ['PICKUP'],
+              fulfillments: fulfillmentsFor(type, prev),
             }))
           }
         >
           {TYPES.map((t) => (
             <option key={t.value} value={t.value}>
               {t.label}
+            </option>
+          ))}
+          {UPCOMING_TYPES.map((label) => (
+            <option key={label} disabled>
+              {label}(준비 중)
             </option>
           ))}
           {TYPES.some((t) => t.value === v.type) ? null : <option value={v.type}>{productTypeLabel(v.type)}</option>}
@@ -196,7 +210,15 @@ function TypeField({ values: v, errors, setValues }: TypeFieldProps) {
 
 function FulfillmentField({ values: v, errors, setValues }: FulfillmentFieldProps) {
   const set = setterOf(setValues);
-  const goods = !v.ticketLinked;
+  if (v.ticketLinked)
+    return (
+      <div className="field">
+        <span className="label">수령 방식</span>
+        <p className="t-sm">월렛 이용권</p>
+        <span className="hint">부가 상품은 실물을 보내지 않고 팬의 월렛에 이용권으로 넣습니다. 굿즈는 따로 등록하세요.</span>
+        <FieldError id="p-ful-e">{errors.fulfillments}</FieldError>
+      </div>
+    );
   return (
     <fieldset className="col" style={{ gap: 10 }} aria-describedby={errors.fulfillments ? 'p-ful-e' : undefined}>
       <legend className="label" style={{ marginBottom: 10 }}>
@@ -208,13 +230,11 @@ function FulfillmentField({ values: v, errors, setValues }: FulfillmentFieldProp
             className="cb"
             type="checkbox"
             checked={v.fulfillments.includes(f)}
-            disabled={!goods && f === 'DELIVERY'}
             onChange={() => set('fulfillments', v.fulfillments.includes(f) ? v.fulfillments.filter((x) => x !== f) : [...v.fulfillments, f])}
           />
           {label}
         </label>
       ))}
-      {!goods ? <span className="hint">부가 상품은 실물을 보내지 않습니다. 굿즈는 따로 등록하세요.</span> : null}
       <FieldError id="p-ful-e">{errors.fulfillments}</FieldError>
     </fieldset>
   );

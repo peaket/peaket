@@ -36,6 +36,10 @@ export interface MerchOrderItem {
   returnTrackingCarrier: string | null;
   returnTrackingNo: string | null;
   returnReceivedAt: string | null;
+  /** 지금 반품을 거절할 수 있다. 환급이 시작됐으면 거짓이다 */
+  returnRejectable: boolean;
+  /** 끝나지 않은 반품 환급의 모습. 환급을 만들지 않았거나 끝났으면 null */
+  returnRefund: 'IN_PROGRESS' | 'WAITING_ACCOUNT' | 'FAILED' | null;
 }
 
 export interface MerchOrderItemPage {

@@ -41,6 +41,16 @@ export const PartnerProductDetail = zod.object({
   "returnAddress": zod.string().max(partnerProductDetailTwoReturnAddressMax).nullable(),
   "limitedQty": zod.int().min(partnerProductDetailTwoLimitedQtyMin).nullable(),
   "transferable": zod.boolean(),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "productionId": zod.uuid().nullable(),
+  "productionTitle": zod.string().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean(),
+  "hasOrders": zod.boolean().describe('이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다')
+}).describe('상품에 저장된 현장 수령 시간대(ADR-0646)')).describe('현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다'),
   "attributes": zod.record(zod.string(), zod.unknown())
 }))
 

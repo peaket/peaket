@@ -34,6 +34,7 @@ const toInput = (b: z.output<typeof CreatePartnerProductBody>): ProductInput => 
   status: b.status,
   saleStartsAt: b.saleStartsAt ?? null,
   saleEndsAt: b.saleEndsAt ?? null,
+  pickupSlots: b.pickupSlots ?? [],
   attributes: b.attributes ?? {},
 });
 
@@ -52,6 +53,7 @@ const toPatch = (b: z.output<typeof UpdatePartnerProductBody>): ProductPatch => 
   ...(b.status !== undefined ? { status: b.status } : {}),
   ...(b.saleStartsAt !== undefined ? { saleStartsAt: b.saleStartsAt } : {}),
   ...(b.saleEndsAt !== undefined ? { saleEndsAt: b.saleEndsAt } : {}),
+  ...(b.pickupSlots !== undefined ? { pickupSlots: b.pickupSlots } : {}),
   ...(b.attributes !== undefined ? { attributes: b.attributes } : {}),
 });
 

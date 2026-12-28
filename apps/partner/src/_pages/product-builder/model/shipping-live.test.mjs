@@ -1,7 +1,9 @@
 // POL-016·FR-024 배송·반품 처리의 상태별 버튼과 송장·거절 입력 검사(SCR-023).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canConfirmReturn, canRegisterInvoice, canRejectReturn, checkExportReason, checkInvoice, checkRejection, recipientText } from './shipping-live.ts';
+import { canConfirmReturn, canRegisterInvoice, canRejectReturn, checkExportReason, checkInvoice, checkRejection, recipientText, refusalText, returnRefundText } from './shipping-live.ts';
+
+const problemError = (status, type) => ({ status, type });
 
 const item = (over = {}) => ({
   itemId: 'i1',
@@ -24,6 +26,8 @@ const item = (over = {}) => ({
   returnReason: null,
   returnTrackingNo: null,
   returnReceivedAt: null,
+  returnRejectable: false,
+  returnRefund: null,
   ...over,
 });
 
@@ -40,10 +44,16 @@ test('POL-016 반품 도착 확인은 부가 상품이 아닌 RETURN_REQUESTED�
   assert.equal(canConfirmReturn(item({ status: 'RETURN_RECEIVED' })), false);
 });
 
-test('POL-016 반품 거절은 RETURN_REQUESTED·RETURN_RECEIVED에서 된다', () => {
-  assert.equal(canRejectReturn(item({ status: 'RETURN_REQUESTED' })), true);
-  assert.equal(canRejectReturn(item({ status: 'RETURN_RECEIVED' })), true);
-  assert.equal(canRejectReturn(item({ status: 'DELIVERED' })), false);
+test('ADR-0647 반품 거절 단추는 상태가 아니라 서버의 답을 따른다. 환급이 시작된 도착 확인 항목에는 없다', () => {
+  assert.equal(canRejectReturn(item({ status: 'RETURN_REQUESTED', returnRejectable: true })), true);
+  assert.equal(canRejectReturn(item({ status: 'RETURN_RECEIVED', returnRejectable: false })), false);
+});
+
+test('ADR-0647 끝나지 않은 환급의 모습과, 환급이 시작돼 거절하지 못한 까닭을 말한다', () => {
+  assert.equal(returnRefundText(item()), null);
+  assert.match(returnRefundText(item({ returnRefund: 'FAILED' })), /PEAKET이 확인/);
+  assert.match(refusalText(problemError(409, 'merch-return-refund-started'), ''), /환급이 이미 시작/);
+  assert.match(refusalText(problemError(409, 'merch-item-state-conflict'), ''), /상태가 바뀌어/);
 });
 
 test('POL-037 받는 분은 가린 이름·연락처만 보인다', () => {

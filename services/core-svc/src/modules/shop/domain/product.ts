@@ -1,5 +1,7 @@
 // shop 상품 도메인(BUILD_ORDER BAT-610 서버 잔여, FR-024, docs/data.md product, ADR-0101).
 // 저장 상태(DRAFT·PUBLISHED·HIDDEN)와 판매 기간·재고로 화면 상태(NOT_STARTED·ON_SALE·SOLD_OUT·ENDED)를 계산한다.
+import type { PickupSlotInput, ProductPickupSlot } from './pickup-slot.js';
+
 export class ProductProblem extends Error {
   constructor(
     readonly type: string,
@@ -38,6 +40,8 @@ export interface ProductRecord {
   attributes: Record<string, unknown>;
   /** 속성 스키마 판(product.schema_version). 없으면 1로 본다 */
   schemaVersion?: number;
+  /** 현장 수령 시간대. 하나를 읽을 때만 채운다(목록은 읽지 않는다) */
+  pickupSlots?: readonly ProductPickupSlot[];
   version: number;
   publishedAt: Date | null;
   updatedAt: Date;
@@ -66,7 +70,20 @@ export interface ProductView {
   returnAddress: string | null;
   limitedQty: number | null;
   transferable: boolean;
+  pickupSlots: PickupSlotView[];
   attributes: Record<string, unknown>;
+}
+
+/** openapi PartnerPickupSlot */
+export interface PickupSlotView {
+  pickupSlotId: string;
+  eventId: string;
+  productionId: string | null;
+  productionTitle: string | null;
+  startsAt: string;
+  endsAt: string;
+  ticketHoldersOnly: boolean;
+  hasOrders: boolean;
 }
 
 export interface ProductFilter {
@@ -93,6 +110,7 @@ export interface ProductInput {
   status: 'DRAFT' | 'PUBLISHED';
   saleStartsAt?: string | null | undefined;
   saleEndsAt?: string | null | undefined;
+  pickupSlots?: readonly PickupSlotInput[] | undefined;
   attributes?: Record<string, unknown> | undefined;
 }
 
@@ -111,6 +129,8 @@ export interface ProductPatch {
   status?: StoredProductStatus | undefined;
   saleStartsAt?: string | null | undefined;
   saleEndsAt?: string | null | undefined;
+  /** 보내면 저장할 목록 전체다. 없으면 그대로 둔다 */
+  pickupSlots?: readonly PickupSlotInput[] | undefined;
   attributes?: Record<string, unknown> | undefined;
 }
 
@@ -137,7 +157,9 @@ export function httpUrl(value: unknown): string | null {
   }
 }
 
-export function toView(p: ProductRecord, now: Date, linked: { productionId: string; title: string } | undefined): ProductView {
+type ProductionName = { productionId: string; title: string };
+
+export function toView(p: ProductRecord, now: Date, linked: ProductionName | undefined, productionOfEvent: ReadonlyMap<string, ProductionName> = new Map()): ProductView {
   return {
     productId: p.productId,
     name: p.name,
@@ -160,6 +182,19 @@ export function toView(p: ProductRecord, now: Date, linked: { productionId: stri
     returnAddress: p.returnAddress,
     limitedQty: p.limitedQty,
     transferable: p.transferable,
+    pickupSlots: (p.pickupSlots ?? []).map((s) => {
+      const production = productionOfEvent.get(s.eventId);
+      return {
+        pickupSlotId: s.slotId,
+        eventId: s.eventId,
+        productionId: production?.productionId ?? null,
+        productionTitle: production?.title ?? null,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt.toISOString(),
+        ticketHoldersOnly: s.ticketHoldersOnly,
+        hasOrders: s.hasOrders,
+      };
+    }),
     attributes: p.attributes,
   };
 }

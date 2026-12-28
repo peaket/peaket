@@ -56,7 +56,7 @@ export function ArrivalDialog(props: ArrivalDialogProps) {
     <ConfirmDialog title="반품이 도착했습니까?" confirmLabel="도착 확인하기" isBusy={isSending} onConfirm={() => void send(confirm)} onCancel={onClose}>
       <p className="fw-b">{itemText(item)}</p>
       <p className="muted">주문 {item.orderNumber}</p>
-      <p>확인하면 구매자에게 환급이 시작되고, 되돌릴 수 없습니다. 상품을 받아 살펴본 뒤에 눌러 주세요.</p>
+      <p>확인하면 구매자에게 환급이 시작되고, 그 뒤에는 거절할 수 없습니다. 상품을 받아 살펴본 뒤에 눌러 주세요. 훼손됐거나 사용한 흔적이 있으면 이 창을 닫고 [ 거절 ]을 눌러 주세요.</p>
       {item.returnReason === 'CHANGE_OF_MIND' ? (
         <label className="check-row" style={{ alignItems: 'flex-start' }}>
           <input className="cb" type="checkbox" checked={isBuyerPaid} disabled={isSending} onChange={(e) => setIsBuyerPaid(e.target.checked)} />

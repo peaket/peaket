@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { kstDateOf } from './business-day.js';
 import { addDays, kstDayStart, maskName, maskPhone, type MerchItemStatus } from './merch.js';
 import { addCalendarMonthsKst, shipmentImportInvalid, ShopProblem, type ShopOrder, type ShopOrderItem } from './merch-order.js';
+import type { RefundRow } from './merch-ports.js';
 
 /** 통계 기본 기간 30일 [가정](openapi listPartnerMerchOrderStats) */
 export const PARTNER_STATS_DEFAULT_DAYS = 30;
@@ -33,6 +34,24 @@ export interface PartnerItemRow {
   recipientPhone: string | null;
   /** 배송지 원문(merch_order.delivery_address 한 칸). 목록 응답에는 싣지 않고 내려받기에만 쓴다 */
   deliveryAddress: string | null;
+  /** 이 항목이 든 환급들(만든 차례) */
+  refunds: readonly ItemRefund[];
+}
+
+export type ItemRefund = Pick<RefundRow, 'kind' | 'status' | 'failReason'>;
+
+/** 거절할 수 없게 하는 환급: 반품 환급은 결제사가 거절했어도, 그 밖은 끝나지 않은 것만 */
+export const blocksReturnRejection = (r: Pick<ItemRefund, 'kind' | 'status'>): boolean => r.kind === 'RETURN' || r.status === 'REQUESTED' || r.status === 'CANCEL_PENDING';
+
+/** 끝나지 않은 반품 환급의 모습(openapi PartnerMerchOrderItem.returnRefund, ADR-0647) */
+export type ReturnRefundProgress = 'IN_PROGRESS' | 'WAITING_ACCOUNT' | 'FAILED';
+
+/** 다시 만든 환급이 있으면 마지막 것으로 본다. 돈이 나갔으면(CANCELLED) 항목 상태가 말하므로 null이다 */
+export function returnRefundOf(refunds: readonly ItemRefund[]): ReturnRefundProgress | null {
+  const last = refunds.filter((r) => r.kind === 'RETURN').at(-1);
+  if (!last || last.status === 'CANCELLED') return null;
+  if (last.status !== 'REJECTED') return 'IN_PROGRESS';
+  return last.failReason === 'REFUND_ACCOUNT_REQUIRED' ? 'WAITING_ACCOUNT' : 'FAILED';
 }
 
 export interface PartnerItemPage {

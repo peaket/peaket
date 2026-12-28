@@ -12,6 +12,7 @@
 import type { PartnerMerchOrderItemFulfillment } from './partnerMerchOrderItemFulfillment';
 import type { PartnerMerchOrderItemRecipient } from './partnerMerchOrderItemRecipient';
 import type { PartnerMerchOrderItemReturnReason } from './partnerMerchOrderItemReturnReason';
+import type { PartnerMerchOrderItemReturnRefund } from './partnerMerchOrderItemReturnRefund';
 import type { PartnerMerchOrderItemStatus } from './partnerMerchOrderItemStatus';
 
 /**
@@ -64,4 +65,11 @@ export interface PartnerMerchOrderItem {
   returnTrackingNo?: string | null;
   /** @nullable */
   returnReceivedAt?: string | null;
+  /** 지금 반품을 거절할 수 있다. 환급을 만들었거나 CS가 인정한 반품, 부가 상품은 거짓이다(ADR-0647) */
+  returnRejectable: boolean;
+  /**
+     * 끝나지 않은 반품 환급의 모습(ADR-0647). IN_PROGRESS 결제사가 처리 중, WAITING_ACCOUNT 구매자의 환불 계좌를 기다림, FAILED 결제사가 거절해 PEAKET이 확인 중. 환급을 만들지 않았거나 끝났으면 null
+     * @nullable
+     */
+  returnRefund: PartnerMerchOrderItemReturnRefund;
 }

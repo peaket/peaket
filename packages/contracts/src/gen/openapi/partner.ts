@@ -3764,6 +3764,10 @@ export const createPartnerProductBodyLimitedQtyMin = 0;
 
 export const createPartnerProductBodyTransferableDefault = false;
 export const createPartnerProductBodyStatusDefault = `DRAFT`;
+export const createPartnerProductBodyPickupSlotsItemTicketHoldersOnlyDefault = false;
+export const createPartnerProductBodyPickupSlotsMax = 50;
+
+
 
 export const CreatePartnerProductBody = zod.object({
   "type": zod.string().describe('product_type.code(MERCH·PARKING·VIP·FAST_LANE 등)'),
@@ -3782,6 +3786,13 @@ export const CreatePartnerProductBody = zod.object({
   "status": zod.enum(['DRAFT', 'PUBLISHED']).default(createPartnerProductBodyStatusDefault).describe('저장 상태. PUBLISHED면 게시한다'),
   "saleStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('판매 시작 시각. null이면 제한 없음'),
   "saleEndsAt": zod.iso.datetime({"offset":true}).nullish().describe('판매 종료 시각. null이면 제한 없음'),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid().optional().describe('이미 있는 시간대를 고칠 때만'),
+  "eventId": zod.uuid().describe('받는 회차. 소속 파트너의 취소되지 않은 회차여야 한다'),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean().default(createPartnerProductBodyPickupSlotsItemTicketHoldersOnlyDefault).describe('티켓 소지자 전용. 그 회차 티켓을 가진 계정만 고른다(구매 자격이 아니라 혜택, FR-015)')
+}).strict().describe('현장 수령 시간대 입력(SCR-023, FR-015, ADR-0646, docs/data.md pickup_slot). 끝은 시작보다 늦고 아직 지나지 않아야 하며, 둘 다 그 회차의 공연 당일(KST) 안이다')).max(createPartnerProductBodyPickupSlotsMax).optional().describe('현장 수령 시간대. 현장 수령을 받는 상품을 게시하려면 하나 이상이어야 한다(422 product-pickup-slots-required, ADR-0646)'),
   "attributes": zod.record(zod.string(), zod.unknown()).optional().describe('유형별 속성(옵션 규격·특전 등). 유형 스키마가 검사한다')
 }).strict().describe('상품 빌더 저장 본문(SCR-023, FR-024, docs/data.md product). 유형마다 다른 속성은 attributes에 둔다. 서버는 유형별 Zod 스키마로 다시 검사한다')
 
@@ -3816,6 +3827,16 @@ export const CreatePartnerProductResponse = zod.object({
   "returnAddress": zod.string().max(createPartnerProductResponseTwoReturnAddressMax).nullable(),
   "limitedQty": zod.int().min(createPartnerProductResponseTwoLimitedQtyMin).nullable(),
   "transferable": zod.boolean(),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "productionId": zod.uuid().nullable(),
+  "productionTitle": zod.string().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean(),
+  "hasOrders": zod.boolean().describe('이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다')
+}).describe('상품에 저장된 현장 수령 시간대(ADR-0646)')).describe('현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다'),
   "attributes": zod.record(zod.string(), zod.unknown())
 }))
 
@@ -3898,6 +3919,16 @@ export const GetPartnerProductResponse = zod.object({
   "returnAddress": zod.string().max(getPartnerProductResponseTwoReturnAddressMax).nullable(),
   "limitedQty": zod.int().min(getPartnerProductResponseTwoLimitedQtyMin).nullable(),
   "transferable": zod.boolean(),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "productionId": zod.uuid().nullable(),
+  "productionTitle": zod.string().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean(),
+  "hasOrders": zod.boolean().describe('이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다')
+}).describe('상품에 저장된 현장 수령 시간대(ADR-0646)')).describe('현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다'),
   "attributes": zod.record(zod.string(), zod.unknown())
 }))
 
@@ -3926,6 +3957,9 @@ export const updatePartnerProductBodyReturnAddressMax = 500;
 export const updatePartnerProductBodyLimitedQtyMin = 0;
 
 
+export const updatePartnerProductBodyPickupSlotsItemTicketHoldersOnlyDefault = false;
+export const updatePartnerProductBodyPickupSlotsMax = 50;
+
 
 
 export const UpdatePartnerProductBody = zod.object({
@@ -3945,6 +3979,13 @@ export const UpdatePartnerProductBody = zod.object({
   "status": zod.enum(['DRAFT', 'PUBLISHED', 'HIDDEN']).optional(),
   "saleStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('판매 시작 시각. null이면 제한 없음'),
   "saleEndsAt": zod.iso.datetime({"offset":true}).nullish().describe('판매 종료 시각. null이면 제한 없음'),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid().optional().describe('이미 있는 시간대를 고칠 때만'),
+  "eventId": zod.uuid().describe('받는 회차. 소속 파트너의 취소되지 않은 회차여야 한다'),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean().default(updatePartnerProductBodyPickupSlotsItemTicketHoldersOnlyDefault).describe('티켓 소지자 전용. 그 회차 티켓을 가진 계정만 고른다(구매 자격이 아니라 혜택, FR-015)')
+}).strict().describe('현장 수령 시간대 입력(SCR-023, FR-015, ADR-0646, docs/data.md pickup_slot). 끝은 시작보다 늦고 아직 지나지 않아야 하며, 둘 다 그 회차의 공연 당일(KST) 안이다')).max(updatePartnerProductBodyPickupSlotsMax).optional().describe('보내면 저장할 목록 전체다. 빠진 시간대는 지우고, 보내지 않으면 그대로 둔다(ADR-0646)'),
   "attributes": zod.record(zod.string(), zod.unknown()).optional()
 }).strict().describe('상품 고치기 본문. 보낸 칸만 바꾼다')
 
@@ -3979,6 +4020,16 @@ export const UpdatePartnerProductResponse = zod.object({
   "returnAddress": zod.string().max(updatePartnerProductResponseTwoReturnAddressMax).nullable(),
   "limitedQty": zod.int().min(updatePartnerProductResponseTwoLimitedQtyMin).nullable(),
   "transferable": zod.boolean(),
+  "pickupSlots": zod.array(zod.object({
+  "pickupSlotId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "productionId": zod.uuid().nullable(),
+  "productionTitle": zod.string().nullable(),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}),
+  "ticketHoldersOnly": zod.boolean(),
+  "hasOrders": zod.boolean().describe('이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다')
+}).describe('상품에 저장된 현장 수령 시간대(ADR-0646)')).describe('현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다'),
   "attributes": zod.record(zod.string(), zod.unknown())
 }))
 
@@ -4735,7 +4786,9 @@ export const ListPartnerMerchOrderItemsResponse = zod.object({
   "returnReason": zod.union([zod.literal('CHANGE_OF_MIND'),zod.literal('DEFECT_OR_MISMATCH'),zod.literal(null)]).nullish(),
   "returnTrackingCarrier": zod.string().nullish().describe('반품 송장의 택배사 코드'),
   "returnTrackingNo": zod.string().nullish(),
-  "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
+  "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "returnRejectable": zod.boolean().describe('지금 반품을 거절할 수 있다. 환급을 만들었거나 CS가 인정한 반품, 부가 상품은 거짓이다(ADR-0647)'),
+  "returnRefund": zod.union([zod.literal('IN_PROGRESS'),zod.literal('WAITING_ACCOUNT'),zod.literal('FAILED'),zod.literal(null)]).nullable().describe('끝나지 않은 반품 환급의 모습(ADR-0647). IN_PROGRESS 결제사가 처리 중, WAITING_ACCOUNT 구매자의 환불 계좌를 기다림, FAILED 결제사가 거절해 PEAKET이 확인 중. 환급을 만들지 않았거나 끝났으면 null')
 }).describe('배송·반품 처리 목록의 한 줄(주문 항목). 받는 분은 가린 값만이고 주소는 싣지 않는다. docs/data.md merch_order_item')),
   "nextCursor": zod.string().nullable()
 })

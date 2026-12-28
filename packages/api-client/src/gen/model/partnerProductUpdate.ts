@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { PartnerPickupSlotInput } from './partnerPickupSlotInput';
 import type { PartnerProductUpdateAttributes } from './partnerProductUpdateAttributes';
 import type { PartnerProductUpdateFulfillmentsItem } from './partnerProductUpdateFulfillmentsItem';
 import type { PartnerProductUpdateStatus } from './partnerProductUpdateStatus';
@@ -63,5 +64,10 @@ export interface PartnerProductUpdate {
      * @nullable
      */
   saleEndsAt?: string | null;
+  /**
+     * 보내면 저장할 목록 전체다. 빠진 시간대는 지우고, 보내지 않으면 그대로 둔다(ADR-0646)
+     * @maxItems 50
+     */
+  pickupSlots?: PartnerPickupSlotInput[];
   attributes?: PartnerProductUpdateAttributes;
 }

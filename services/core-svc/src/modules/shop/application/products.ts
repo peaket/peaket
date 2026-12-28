@@ -18,6 +18,7 @@ import {
   type ProductStatus,
   type ProductView,
 } from '../domain/product.js';
+import { applySlotChange, assertPickupReady, NO_SLOT_CHANGE, pickupSlotInUse, planPickupSlots, type PickupEvent, type PickupSlotChange, type PickupSlotInput, type ProductPickupSlot } from '../domain/pickup-slot.js';
 import type { CommissionRateSource, ProductEventDirectory, ProductStore, StockChange } from '../domain/ports.js';
 import type { MerchStock, ProductTypeDirectory } from '../domain/merch-ports.js';
 import type { ShopLogger } from './shop-signals.js';
@@ -104,7 +105,7 @@ export class Products {
   async get(promoterId: string, productId: string): Promise<ProductView> {
     const p = await this.d.store.find(promoterId, productId);
     if (!p) throw notFound();
-    return this.#view(p, new Date(this.d.clock.now()));
+    return this.#detail(p, new Date(this.d.clock.now()));
   }
 
   /** 같은 멱등 키로 다시 온 요청에는 그사이 상품이 바뀌었어도 처음 답을 준다(ADR-0525 결정 5). HTTP는 늘 키를 넘긴다 */
@@ -114,8 +115,12 @@ export class Products {
       const schemaVersion = await this.#checkTyped(input.type, input.attributes ?? {});
       const now = new Date(this.d.clock.now());
       const published = input.status === 'PUBLISHED';
+      const productId = uuidv7(this.d.clock);
+      const { slots, events } = await this.#planSlots(promoterId, productId, [], input.pickupSlots ?? []);
+      const pickupSlots = applySlotChange([], slots);
+      assertPickupReady(input, pickupSlots.length);
       const record: ProductRecord = {
-        productId: uuidv7(this.d.clock),
+        productId,
         promoterId,
         type: input.type,
         name: input.name,
@@ -134,13 +139,14 @@ export class Products {
         saleEndsAt: dateOrNull(input.saleEndsAt),
         commissionRateBp: published ? await this.d.commission.rateBp(promoterId) : null,
         attributes: input.attributes ?? {},
+        pickupSlots,
         schemaVersion,
         version: 1,
         publishedAt: published ? now : null,
         updatedAt: now,
       };
       // 답을 먼저 만들어 상품과 함께 남긴다. 트랜잭션 안에서 다른 연결을 기다리지 않게 하려는 것이다
-      const view = await this.#view(record, now);
+      const view = await this.#detail(record, now, events);
       if (once === undefined) {
         await this.d.store.insert(record);
         return view;
@@ -159,16 +165,33 @@ export class Products {
       const merged = applyPatch(current, patch, now);
       validatePatch(merged);
       merged.schemaVersion = await this.#checkTyped(merged.type, merged.attributes);
+      const { slots, events } = patch.pickupSlots === undefined ? { slots: NO_SLOT_CHANGE, events: undefined } : await this.#planSlots(promoterId, productId, current.pickupSlots ?? [], patch.pickupSlots);
+      merged.pickupSlots = applySlotChange(current.pickupSlots ?? [], slots);
+      assertPickupReady(merged, merged.pickupSlots.length);
       const change = stockChangeOf(current, merged.limitedQty);
       if (change.kind === 'delta' && (current.stock ?? 0) + change.delta < 0) throw limitedQtyInvalid();
       if (merged.status === 'PUBLISHED' && merged.commissionRateBp === null) merged.commissionRateBp = await this.d.commission.rateBp(promoterId);
       if (merged.status === 'PUBLISHED' && merged.publishedAt === null) merged.publishedAt = now;
-      const saved = await this.d.store.save(promoterId, merged, expected, change);
+      const saved = await this.d.store.save(promoterId, merged, expected, change, slots);
       if (saved === 'conflict') throw preconditionFailed();
       if (saved === 'stock-negative') throw limitedQtyInvalid();
+      if (saved === 'slot-in-use') throw pickupSlotInUse();
       if (change.kind !== 'keep') await this.#clearCounter(productId);
-      return this.#view(saved, now);
+      return this.#detail(saved, now, events);
     });
+  }
+
+  /** 보낸 시간대를 지금 것과 견주어 바꿀 것을 정한다. 읽은 회차는 답을 만들 때 다시 쓴다 */
+  async #planSlots(
+    promoterId: string,
+    productId: string,
+    current: readonly ProductPickupSlot[],
+    requested: readonly PickupSlotInput[],
+  ): Promise<{ slots: PickupSlotChange; events: ReadonlyMap<string, PickupEvent> }> {
+    if (requested.length === 0 && current.length === 0) return { slots: NO_SLOT_CHANGE, events: new Map() };
+    const eventIds = [...new Set([...current.map((s) => s.eventId), ...requested.map((r) => r.eventId.toLowerCase())])];
+    const events = await this.d.directory.pickupEventsOf(eventIds);
+    return { slots: planPickupSlots({ promoterId, productId, current, requested, events, nowMs: this.d.clock.now(), newId: () => uuidv7(this.d.clock) }), events };
   }
 
   /** 유형 표와 최신 판 스키마로 검사하고 그 판을 돌려준다 */
@@ -189,8 +212,18 @@ export class Products {
   }
 
   async #view(p: ProductRecord, now: Date): Promise<ProductView> {
-    const linked = p.ticketLinked && p.linkedEventId ? await this.d.directory.productionOf(p.linkedEventId) : undefined;
-    return toView(p, now, linked);
+    return toView(p, now, await this.#linkedOf(p));
+  }
+
+  /** 수령 시간대까지 실은 하나 */
+  async #detail(p: ProductRecord, now: Date, known?: ReadonlyMap<string, PickupEvent>): Promise<ProductView> {
+    const eventIds = [...new Set((p.pickupSlots ?? []).map((s) => s.eventId))];
+    const events = known ?? (eventIds.length === 0 ? new Map() : await this.d.directory.pickupEventsOf(eventIds));
+    return toView(p, now, await this.#linkedOf(p), events);
+  }
+
+  async #linkedOf(p: ProductRecord): Promise<{ productionId: string; title: string } | undefined> {
+    return p.ticketLinked && p.linkedEventId ? this.d.directory.productionOf(p.linkedEventId) : undefined;
   }
 }
 

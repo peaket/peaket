@@ -32,7 +32,31 @@ export interface PartnerProductDetail extends PartnerProductSummary {
   returnAddress: string | null;
   limitedQty: number | null;
   transferable: boolean;
+  /** 현장 수령 시간대. 지난 것도 있고 시작이 이른 순이다 */
+  pickupSlots: PartnerPickupSlot[];
   attributes: Record<string, unknown>;
+}
+
+/** 저장된 현장 수령 시간대(openapi PartnerPickupSlot, ADR-0646) */
+export interface PartnerPickupSlot {
+  pickupSlotId: string;
+  eventId: string;
+  productionId: string | null;
+  productionTitle: string | null;
+  startsAt: string;
+  endsAt: string;
+  ticketHoldersOnly: boolean;
+  /** 이 시간대로 주문한 적이 있다. 지우거나 줄이지 못한다 */
+  hasOrders: boolean;
+}
+
+export interface PartnerPickupSlotInput {
+  /** 이미 있는 시간대를 고칠 때만 */
+  pickupSlotId?: string;
+  eventId: string;
+  startsAt: string;
+  endsAt: string;
+  ticketHoldersOnly?: boolean;
 }
 
 export interface PartnerProductPage {
@@ -53,6 +77,8 @@ export interface PartnerProductCreate {
   fulfillments: Fulfillment[];
   transferable?: boolean;
   status: 'DRAFT' | 'PUBLISHED';
+  /** 보내면 저장할 목록 전체다. 고칠 때 보내지 않으면 그대로 둔다 */
+  pickupSlots?: PartnerPickupSlotInput[];
   attributes?: Record<string, unknown>;
 }
 

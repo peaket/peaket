@@ -7,6 +7,7 @@ import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assert
 import type { DeliveryExportedEvent, DeliveryViewedEvent } from '../../domain/merch-delivery-access.js';
 import type {
   DeliveryView,
+  ItemRefund,
   PartnerItemFilter,
   PartnerItemPage,
   PartnerItemRow,
@@ -37,7 +38,9 @@ const ITEM_SELECT = sql`
   select i.*, i.xmin::text::bigint as version,
          o.id as partner_order_id, o.order_number as partner_order_number, o.ordered_at as partner_ordered_at, o.escrow as partner_escrow,
          o.recipient_name as partner_recipient_name, o.recipient_phone as partner_recipient_phone,
-         o.delivery_address as partner_delivery_address
+         o.delivery_address as partner_delivery_address,
+         (select jsonb_agg(jsonb_build_object('kind', r.kind, 'status', r.status, 'failReason', r.fail_reason) order by r.created_at, r.id)
+            from merch_refund r where r.order_id = o.id and i.id = any(r.item_ids)) as partner_refunds
   from merch_order_item i join merch_order o on o.id = i.order_id`;
 
 function partnerRowOf(r: Row): PartnerItemRow {
@@ -51,6 +54,7 @@ function partnerRowOf(r: Row): PartnerItemRow {
     recipientName: (r.partner_recipient_name as string | null) ?? null,
     recipientPhone: (r.partner_recipient_phone as string | null) ?? null,
     deliveryAddress: (r.partner_delivery_address as string | null) ?? null,
+    refunds: (r.partner_refunds as ItemRefund[] | null) ?? [],
   };
 }
 

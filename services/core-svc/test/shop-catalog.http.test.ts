@@ -62,6 +62,7 @@ beforeEach(() => {
   store.rows.clear();
   orders.slots.clear();
   directory.rows.clear();
+  directory.events.set(EVENT, { promoterId: TENANT, productionId: EVENT, title: '공연', startsAt: new Date('2026-12-24T10:00:00.000Z'), endsAt: new Date('2026-12-24T12:00:00.000Z'), isCancelled: false });
   publicStore.sellers.clear();
   publicStore.eventStarts.clear();
   publicStore.sellers.set(TENANT, seller(TENANT, '(주)피켓공연'));
@@ -83,6 +84,7 @@ const body = (over: Record<string, unknown> = {}) => ({
   fulfillments: ['DELIVERY', 'PICKUP'],
   transferable: false,
   status: 'PUBLISHED',
+  pickupSlots: [{ eventId: EVENT, startsAt: '2026-12-24T08:00:00.000Z', endsAt: '2026-12-24T10:00:00.000Z' }],
   attributes: { perAccountLimit: 2, options: [{ name: '색상', values: ['인디고', '화이트'] }] },
   ...over,
 });

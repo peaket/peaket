@@ -295,6 +295,8 @@ export const reauthUnavailable = () => new ShopProblem('reauth-unavailable', 503
 
 /** 그 항목을 지금 바꿀 수 없다(409, 문서의 merch-item-state-conflict) */
 export const merchItemStateConflict = () => conflict('merch-item-state-conflict', '지금 바꿀 수 없는 항목 상태입니다');
+/** 도착을 확인해 환급이 시작됐거나 CS가 인정한 반품이라 거절할 수 없다(409, ADR-0647) */
+export const merchReturnRefundStarted = () => conflict('merch-return-refund-started', '환급이 이미 시작돼 거절할 수 없습니다');
 /** If-Match가 없다(428) */
 export const preconditionRequired = () => new ShopProblem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
 /** If-Match가 지금 판과 다르다(412) */
@@ -333,11 +335,16 @@ export function assertArrivalConfirmationAllowed(item: Pick<ShopOrderItem, 'stat
 /**
  * 반품 거절(I13)을 받을 수 있는가: 부가 상품이 아니고 RETURN_REQUESTED(도착 확인과 한 트랜잭션) 또는 RETURN_RECEIVED다.
  * 환급이 시작됐거나 CS가 이미 인정한 항목은 `isSettled`가 참이라 받지 않는다.
- * @throws ShopProblem 409 merch-item-state-conflict
+ * @throws ShopProblem 409 merch-item-state-conflict · 409 merch-return-refund-started(상태는 맞는데 환급이 시작됐다)
  */
 export function assertArrivalRejectionAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>, isSettled: boolean): void {
-  if (item.ticketLinked || isSettled) throw merchItemStateConflict();
-  if (item.status !== 'RETURN_REQUESTED' && item.status !== 'RETURN_RECEIVED') throw merchItemStateConflict();
+  if (isReturnRejectable(item, isSettled)) return;
+  throw isReturnRejectable(item, false) ? merchReturnRefundStarted() : merchItemStateConflict();
+}
+
+/** 지금 반품을 거절할 수 있는가. 화면의 단추와 거절 요청이 같은 답을 쓴다(ADR-0647) */
+export function isReturnRejectable(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>, isSettled: boolean): boolean {
+  return !item.ticketLinked && !isSettled && (item.status === 'RETURN_REQUESTED' || item.status === 'RETURN_RECEIVED');
 }
 
 /** 주문 경로(일반 굿즈·부가 상품) */

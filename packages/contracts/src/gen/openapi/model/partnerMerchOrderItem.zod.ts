@@ -36,7 +36,9 @@ export const PartnerMerchOrderItem = zod.object({
   "returnReason": zod.union([zod.literal('CHANGE_OF_MIND'),zod.literal('DEFECT_OR_MISMATCH'),zod.literal(null)]).nullish(),
   "returnTrackingCarrier": zod.string().nullish().describe('반품 송장의 택배사 코드'),
   "returnTrackingNo": zod.string().nullish(),
-  "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
+  "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "returnRejectable": zod.boolean().describe('지금 반품을 거절할 수 있다. 환급을 만들었거나 CS가 인정한 반품, 부가 상품은 거짓이다(ADR-0647)'),
+  "returnRefund": zod.union([zod.literal('IN_PROGRESS'),zod.literal('WAITING_ACCOUNT'),zod.literal('FAILED'),zod.literal(null)]).nullable().describe('끝나지 않은 반품 환급의 모습(ADR-0647). IN_PROGRESS 결제사가 처리 중, WAITING_ACCOUNT 구매자의 환불 계좌를 기다림, FAILED 결제사가 거절해 PEAKET이 확인 중. 환급을 만들지 않았거나 끝났으면 null')
 }).describe('배송·반품 처리 목록의 한 줄(주문 항목). 받는 분은 가린 값만이고 주소는 싣지 않는다. docs/data.md merch_order_item')
 
 export type PartnerMerchOrderItem = zod.input<typeof PartnerMerchOrderItem>;

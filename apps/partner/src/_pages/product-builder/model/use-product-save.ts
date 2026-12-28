@@ -46,7 +46,7 @@ export function useProductSave(editing?: PartnerProductDetail) {
 
   async function save({ isAgainConfirmed = false } = {}) {
     if (createdId !== null) return;
-    const built = buildProductBody(v);
+    const built = buildProductBody(v, saved);
     setErrors(built.errors);
     setCreatedStatus(null);
     if (!built.body) {
@@ -93,6 +93,8 @@ export function useProductSave(editing?: PartnerProductDetail) {
       const now = await updateProduct(before.productId, body, before.version);
       productSaved(queryClient, now);
       setSaved(now);
+      // 새로 더한 시간대가 서버의 ID를 받아야 다시 저장할 때 또 생기지 않는다
+      setV(detailToForm(now));
       setWasUpdateLost(false);
       setOutcome({ kind: 'ok', text: savedText(now.status) });
     } catch (e) {
@@ -107,8 +109,11 @@ export function useProductSave(editing?: PartnerProductDetail) {
   }
 
   function explainRefusal(e: unknown) {
-    const fields = isProblem(e) && e.status === 422 ? serverFieldErrors(problemName(e)) : {};
+    const name = problemName(e);
+    const isSlotInUse = name === 'product-pickup-slot-in-use';
+    const fields = isProblem(e) && (e.status === 422 || isSlotInUse) ? serverFieldErrors(name) : {};
     setErrors(fields);
+    if (isSlotInUse) return setOutcome({ kind: 'error', text: '저장하지 못했습니다. 적은 값은 그대로 있습니다. 저장된 내용을 다시 불러오면 적은 값은 사라집니다.', action: 'reread' });
     setOutcome({ kind: 'error', text: Object.keys(fields).length > 0 ? '표시한 칸을 고친 뒤 다시 저장해 주세요.' : saveRefusalText(e) });
   }
 

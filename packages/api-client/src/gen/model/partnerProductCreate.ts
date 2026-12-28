@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { PartnerPickupSlotInput } from './partnerPickupSlotInput';
 import type { PartnerProductCreateAttributes } from './partnerProductCreateAttributes';
 import type { PartnerProductCreateFulfillmentsItem } from './partnerProductCreateFulfillmentsItem';
 import type { PartnerProductCreateStatus } from './partnerProductCreateStatus';
@@ -79,6 +80,11 @@ export interface PartnerProductCreate {
      * @nullable
      */
   saleEndsAt?: string | null;
+  /**
+     * 현장 수령 시간대. 현장 수령을 받는 상품을 게시하려면 하나 이상이어야 한다(422 product-pickup-slots-required, ADR-0646)
+     * @maxItems 50
+     */
+  pickupSlots?: PartnerPickupSlotInput[];
   /** 유형별 속성(옵션 규격·특전 등). 유형 스키마가 검사한다 */
   attributes?: PartnerProductCreateAttributes;
 }

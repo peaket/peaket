@@ -301,6 +301,7 @@ x-peaket-problem-types:
     member-code-lookup-unavailable: { status: 503, title: "회원 코드를 잠시 확인할 수 없습니다" }
     merch-cancel-not-allowed: { status: 409, title: "이미 보냈거나 받은 상품은 취소할 수 없습니다" }
     merch-item-state-conflict: { status: 409, title: "지금 주문 상태에서는 할 수 없습니다" }
+    merch-return-refund-started: { status: 409, title: "환급이 이미 시작돼 거절할 수 없습니다" }
     merch-options-invalid: { status: 422, title: "고를 수 없는 옵션입니다" }
     merch-order-in-progress: { status: 409, title: "같은 상품의 다른 주문을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요" }
     merch-order-mixed: { status: 422, title: "판매자나 수령 방식이 다른 상품은 한 주문에 담을 수 없습니다" }
@@ -414,6 +415,9 @@ x-peaket-problem-types:
     product-attributes-invalid: { status: 422, title: "상품 속성이 상품 유형에 맞지 않습니다" }
     product-fulfillment-invalid: { status: 422, title: "수령 방식이 맞지 않습니다" }
     product-limited-qty-invalid: { status: 422, title: "한정 수량이 맞지 않습니다" }
+    product-pickup-slot-in-use: { status: 409, title: "주문이 있는 수령 시간대는 지우거나 줄일 수 없습니다" }
+    product-pickup-slot-invalid: { status: 422, title: "수령 시간대가 맞지 않습니다" }
+    product-pickup-slots-required: { status: 422, title: "현장 수령을 받으려면 수령 시간대가 하나 이상 필요합니다" }
     product-return-address-required: { status: 422, title: "택배 상품은 반품 받을 주소가 필요합니다" }
     product-return-shipping-fee-required: { status: 422, title: "택배 상품은 반품 배송비가 필요합니다" }
     product-shipping-fee-required: { status: 422, title: "택배 상품은 배송비가 필요합니다" }
@@ -4641,6 +4645,30 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/PartnerProductSummary' } }
         nextCursor: { type: [string, 'null'] }
+    PartnerPickupSlotInput:
+      type: object
+      additionalProperties: false
+      description: "현장 수령 시간대 입력(SCR-023, FR-015, ADR-0646, docs/data.md pickup_slot). 끝은 시작보다 늦고 아직 지나지 않아야 하며, 둘 다 그 회차의 공연 당일(KST) 안이다"
+      required: [eventId, startsAt, endsAt]
+      properties:
+        pickupSlotId: { type: string, format: uuid, description: "이미 있는 시간대를 고칠 때만" }
+        eventId: { type: string, format: uuid, description: "받는 회차. 소속 파트너의 취소되지 않은 회차여야 한다" }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        ticketHoldersOnly: { type: boolean, default: false, description: "티켓 소지자 전용. 그 회차 티켓을 가진 계정만 고른다(구매 자격이 아니라 혜택, FR-015)" }
+    PartnerPickupSlot:
+      type: object
+      description: "상품에 저장된 현장 수령 시간대(ADR-0646)"
+      required: [pickupSlotId, eventId, productionId, productionTitle, startsAt, endsAt, ticketHoldersOnly, hasOrders]
+      properties:
+        pickupSlotId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        productionId: { type: [string, 'null'], format: uuid }
+        productionTitle: { type: [string, 'null'] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        ticketHoldersOnly: { type: boolean }
+        hasOrders: { type: boolean, description: "이 시간대로 주문한 적이 있다. 참이면 지우거나 줄이지 못하고 넓힐 수만 있다" }
     PartnerProductCreate:
       type: object
       additionalProperties: false
@@ -4661,12 +4689,13 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED], default: DRAFT, description: "저장 상태. PUBLISHED면 게시한다" }
         saleStartsAt: { type: [string, 'null'], format: date-time, description: "판매 시작 시각. null이면 제한 없음" }
         saleEndsAt: { type: [string, 'null'], format: date-time, description: "판매 종료 시각. null이면 제한 없음" }
+        pickupSlots: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PartnerPickupSlotInput' }, description: "현장 수령 시간대. 현장 수령을 받는 상품을 게시하려면 하나 이상이어야 한다(422 product-pickup-slots-required, ADR-0646)" }
         attributes: { type: object, additionalProperties: true, 'x-peaket-open-object': true, description: "유형별 속성(옵션 규격·특전 등). 유형 스키마가 검사한다" }
     PartnerProductDetail:
       allOf:
         - $ref: '#/components/schemas/PartnerProductSummary'
         - type: object
-          required: [version, linkedEventId, returnShippingFee, returnAddress, limitedQty, transferable, attributes]
+          required: [version, linkedEventId, returnShippingFee, returnAddress, limitedQty, transferable, pickupSlots, attributes]
           properties:
             version: { type: integer, description: "고치기 If-Match에 쓰는 판" }
             linkedEventId: { type: [string, 'null'], format: uuid, description: "티켓 연동 부가 상품의 연결 회차" }
@@ -4674,6 +4703,7 @@ components:
             returnAddress: { type: [string, 'null'], maxLength: 500 }
             limitedQty: { type: [integer, 'null'], minimum: 0 }
             transferable: { type: boolean }
+            pickupSlots: { type: array, items: { $ref: '#/components/schemas/PartnerPickupSlot' }, description: "현장 수령 시간대. 지난 것도 싣고 시작이 이른 순이다" }
             attributes: { type: object, additionalProperties: true }
     PartnerProductUpdate:
       type: object
@@ -4694,6 +4724,7 @@ components:
         status: { type: string, enum: [DRAFT, PUBLISHED, HIDDEN] }
         saleStartsAt: { type: [string, 'null'], format: date-time, description: "판매 시작 시각. null이면 제한 없음" }
         saleEndsAt: { type: [string, 'null'], format: date-time, description: "판매 종료 시각. null이면 제한 없음" }
+        pickupSlots: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PartnerPickupSlotInput' }, description: "보내면 저장할 목록 전체다. 빠진 시간대는 지우고, 보내지 않으면 그대로 둔다(ADR-0646)" }
         attributes: { type: object, additionalProperties: true, 'x-peaket-open-object': true }
     PartnerMerchOrderStatsRow:
       type: object
@@ -4736,7 +4767,7 @@ components:
     PartnerMerchOrderItem:
       type: object
       description: "배송·반품 처리 목록의 한 줄(주문 항목). 받는 분은 가린 값만이고 주소는 싣지 않는다. docs/data.md merch_order_item"
-      required: [itemId, orderId, orderNumber, version, status, fulfillment, productId, productName, ticketLinked, quantity, orderedAt, escrow]
+      required: [itemId, orderId, orderNumber, version, status, fulfillment, productId, productName, ticketLinked, quantity, orderedAt, escrow, returnRejectable, returnRefund]
       properties:
         itemId: { type: string, format: uuid }
         orderId: { type: string, format: uuid }
@@ -4766,6 +4797,8 @@ components:
         returnTrackingCarrier: { type: [string, 'null'], description: "반품 송장의 택배사 코드" }
         returnTrackingNo: { type: [string, 'null'] }
         returnReceivedAt: { type: [string, 'null'], format: date-time }
+        returnRejectable: { type: boolean, description: "지금 반품을 거절할 수 있다. 환급을 만들었거나 CS가 인정한 반품, 부가 상품은 거짓이다(ADR-0647)" }
+        returnRefund: { type: [string, 'null'], enum: [IN_PROGRESS, WAITING_ACCOUNT, FAILED, null], description: "끝나지 않은 반품 환급의 모습(ADR-0647). IN_PROGRESS 결제사가 처리 중, WAITING_ACCOUNT 구매자의 환불 계좌를 기다림, FAILED 결제사가 거절해 PEAKET이 확인 중. 환급을 만들지 않았거나 끝났으면 null" }
     PartnerMerchOrderItemPage:
       type: object
       required: [items, nextCursor]
@@ -7135,7 +7168,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류, idempotency-key-invalid: 멱등 키가 없거나 UUID v4가 아님" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Problem', description: "idempotency-request-in-progress: 같은 키의 첫 요청을 아직 처리하는 중(Retry-After)" }
-        '422': { $ref: '#/components/responses/Problem', description: "유형별 속성·판매 기간·수령 방식이 규칙과 맞지 않음. 유형이 product_type 표에 없거나 꺼졌으면 product-type-invalid, 속성이 그 유형의 최신 판 스키마에 맞지 않으면 product-attributes-invalid다(추천 적용 2026-11-18, BAT-600 계획, ADR-0300 결정 1). idempotency-key-reused: 같은 키를 다른 내용에 씀" }
+        '422': { $ref: '#/components/responses/Problem', description: "유형별 속성·판매 기간·수령 방식이 규칙과 맞지 않음. 유형이 product_type 표에 없거나 꺼졌으면 product-type-invalid, 속성이 그 유형의 최신 판 스키마에 맞지 않으면 product-attributes-invalid다(추천 적용 2026-11-18, BAT-600 계획, ADR-0300 결정 1). 현장 수령 시간대가 없으면 product-pickup-slots-required, 규칙에 맞지 않으면 product-pickup-slot-invalid다(ADR-0646). idempotency-key-reused: 같은 키를 다른 내용에 씀" }
     get:
       operationId: listPartnerProducts
       tags: [partner]
@@ -7203,7 +7236,8 @@ paths:
               schema: { $ref: '#/components/schemas/PartnerProductDetail' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem', description: "없는 상품·다른 파트너 상품(같은 응답)" }
-        '422': { $ref: '#/components/responses/Problem', description: "합친 상품이 규칙에 맞지 않음. 유형이 표에 없거나 꺼짐(product-type-invalid), 합친 속성 전체가 그 유형의 최신 판 스키마에 맞지 않음(product-attributes-invalid), 한정 수량을 줄여 남은 수가 음수가 됨(product-limited-qty-invalid). 행은 그대로다(추천 적용 2026-11-18, BAT-600 계획, ADR-0300 결정 1·3)" }
+        '409': { $ref: '#/components/responses/Problem', description: "product-pickup-slot-in-use: 주문이 있는 수령 시간대를 지우거나 줄이거나 다른 회차로 옮김(ADR-0646). 아무것도 바꾸지 않는다" }
+        '422': { $ref: '#/components/responses/Problem', description: "합친 상품이 규칙에 맞지 않음. 유형이 표에 없거나 꺼짐(product-type-invalid), 합친 속성 전체가 그 유형의 최신 판 스키마에 맞지 않음(product-attributes-invalid), 한정 수량을 줄여 남은 수가 음수가 됨(product-limited-qty-invalid), 현장 수령 시간대가 없거나 틀림(product-pickup-slots-required·product-pickup-slot-invalid, ADR-0646). 행은 그대로다(추천 적용 2026-11-18, BAT-600 계획, ADR-0300 결정 1·3)" }
         '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: 다른 사람이 먼저 고침" }
         '428': { $ref: '#/components/responses/Problem', description: "precondition-required: If-Match 없음" }
   /v1/partner/webhooks:
@@ -8930,7 +8964,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류, idempotency-key-invalid" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 항목과 다른 파트너 항목(같은 응답)" }
-        '409': { $ref: '#/components/responses/Problem', description: "idempotency-request-in-progress(같은 요청을 처리 중), merch-item-state-conflict: 거절할 수 있는 상태가 아니거나 환급이 시작됐거나 부가 상품임" }
+        '409': { $ref: '#/components/responses/Problem', description: "idempotency-request-in-progress(같은 요청을 처리 중), merch-return-refund-started: 도착을 확인해 환급이 시작됐거나 CS가 인정한 반품(ADR-0647), merch-item-state-conflict: 거절할 수 있는 상태가 아니거나 부가 상품임" }
         '422': { $ref: '#/components/responses/Problem', description: "idempotency-key-reused" }
   /v1/partner/merch-pickups:
     post:

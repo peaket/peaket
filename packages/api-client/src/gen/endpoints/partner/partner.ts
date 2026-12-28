@@ -4613,6 +4613,11 @@ export type updatePartnerProductResponse404 = {
   status: 404
 }
 
+export type updatePartnerProductResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type updatePartnerProductResponse412 = {
   data: ProblemResponse
   status: 412
@@ -4631,7 +4636,7 @@ export type updatePartnerProductResponse428 = {
 export type updatePartnerProductResponseSuccess = (updatePartnerProductResponse200) & {
   headers: Headers;
 };
-export type updatePartnerProductResponseError = (updatePartnerProductResponse401 | updatePartnerProductResponse404 | updatePartnerProductResponse412 | updatePartnerProductResponse422 | updatePartnerProductResponse428) & {
+export type updatePartnerProductResponseError = (updatePartnerProductResponse401 | updatePartnerProductResponse404 | updatePartnerProductResponse409 | updatePartnerProductResponse412 | updatePartnerProductResponse422 | updatePartnerProductResponse428) & {
   headers: Headers;
 };
 

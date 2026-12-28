@@ -5,13 +5,14 @@ export interface FormSelectProps extends Pick<SelectHTMLAttributes<HTMLSelectEle
   id: string;
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
   children: ReactNode;
 }
 
-export function FormSelect({ id, value, onChange, children, ...aria }: FormSelectProps) {
+export function FormSelect({ id, value, onChange, disabled, children, ...aria }: FormSelectProps) {
   return (
     <div className="input-group">
-      <select id={id} style={{ width: '100%', minWidth: 0 }} value={value} onChange={(e) => onChange(e.target.value)} {...aria}>
+      <select id={id} style={{ width: '100%', minWidth: 0 }} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} {...aria}>
         {children}
       </select>
       <i className="ic ic-chevron-down" aria-hidden="true" />

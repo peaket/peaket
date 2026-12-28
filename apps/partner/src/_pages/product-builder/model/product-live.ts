@@ -2,6 +2,8 @@
 // 서버가 다시 검사한다. 여기 검사는 빈 칸을 바로 보여 주려는 것이다(docs/api/guidelines.md §12).
 import type { Fulfillment, PartnerProductDetail, PartnerProductSummary, PartnerProductUpdateBody, ProductStatus } from '@/shared/api/partner-live';
 import { isForbidden, isProblem, problemMessage } from '../../../shared/api/problem.ts';
+import { pickupSlotErrors, pickupSlotValueOf, toPickupSlotInput, type PickupSlotValue } from './pickup-slots.ts';
+import { optionsText, parseOptions } from './product-options.ts';
 
 export const PRODUCT_STATUS_LABEL: Record<ProductStatus, string> = {
   DRAFT: '초안',
@@ -100,9 +102,12 @@ export interface ProductFormValues {
   linkedEventId: string;
   limitedQty: string;
   fulfillments: Fulfillment[];
+  /** 현장 수령 시간대. 현장 수령을 끄면 보내지 않고 저장된 것을 그대로 둔다 */
+  pickupSlots: PickupSlotValue[];
   transferable: boolean;
   status: 'DRAFT' | 'PUBLISHED' | 'HIDDEN';
   description: string;
+  /** 한 줄에 옵션 하나(이름: 값, 값) */
   options: string;
   /** 유형별 속성 가운데 화면이 모르는 칸. 고칠 때 지우지 않고 그대로 다시 보낸다. */
   attributes: Record<string, unknown>;
@@ -119,13 +124,17 @@ export const EMPTY_PRODUCT_FORM: ProductFormValues = {
   linkedProductionId: '',
   linkedEventId: '',
   limitedQty: '',
-  fulfillments: ['DELIVERY', 'PICKUP'],
+  fulfillments: ['DELIVERY'],
+  pickupSlots: [],
   transferable: false,
   status: 'PUBLISHED',
   description: '',
   options: '',
   attributes: {},
 };
+
+/** 부가 상품은 월렛 이용권으로만 준다(ADR-0301). 다른 방식으로 저장하면 아무도 주문할 수 없다 */
+export const ADDON_FULFILLMENTS: Fulfillment[] = ['WALLET'];
 
 export function detailToForm(p: PartnerProductDetail): ProductFormValues {
   return {
@@ -139,11 +148,12 @@ export function detailToForm(p: PartnerProductDetail): ProductFormValues {
     linkedProductionId: p.linkedProductionId ?? '',
     linkedEventId: p.linkedEventId ?? '',
     limitedQty: p.limitedQty === null ? '' : commaDigits(String(p.limitedQty)),
-    fulfillments: p.fulfillments,
+    fulfillments: p.ticketLinked ? ADDON_FULFILLMENTS : p.fulfillments,
+    pickupSlots: (p.pickupSlots ?? []).map(pickupSlotValueOf),
     transferable: p.transferable,
     status: p.status === 'DRAFT' ? 'DRAFT' : p.status === 'HIDDEN' ? 'HIDDEN' : 'PUBLISHED',
-    description: typeof p.attributes?.description === 'string' ? p.attributes.description : '',
-    options: typeof p.attributes?.options === 'string' ? p.attributes.options : '',
+    description: typeof p.attributes?.descriptionText === 'string' ? p.attributes.descriptionText : '',
+    options: optionsText(p.attributes?.options),
     attributes: { ...(p.attributes ?? {}) },
   };
 }
@@ -156,16 +166,20 @@ function integer(value: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+const DESCRIPTION_MAX = 2_000;
+const chars = (s: string): number => [...s].length;
+const PICKUP_SLOTS_REQUIRED = '현장 수령 시간대를 하나 이상 더해 주세요. 시간대가 없으면 현장 수령으로 주문할 수 없습니다';
+
 export interface ProductFormResult {
   body: PartnerProductUpdateBody | null;
-  errors: Partial<Record<keyof ProductFormValues | 'fulfillments', string>>;
+  errors: Partial<Record<Exclude<keyof ProductFormValues, 'pickupSlots'> | 'pickupSlots', string>> & { slotRows?: Record<string, string> };
 }
 
 /** 칸마다의 오류 글 */
 export type ProductFormErrors = ProductFormResult['errors'];
 
-/** 화면 입력 → 저장 본문. 서버 검사 전에 빈 칸·범위만 본다. */
-export function buildProductBody(v: ProductFormValues): ProductFormResult {
+/** 화면 입력 → 저장 본문. 서버 검사 전에 빈 칸·범위만 본다. saved는 고치는 상품의 마지막으로 아는 서버 값이다 */
+export function buildProductBody(v: ProductFormValues, saved: Pick<PartnerProductDetail, 'pickupSlots'> | null = null, nowMs = Date.now()): ProductFormResult {
   const errors: ProductFormResult['errors'] = {};
   const name = v.name.trim();
   if (name.length < 1) errors.name = '상품명을 적어 주세요';
@@ -185,12 +199,21 @@ export function buildProductBody(v: ProductFormValues): ProductFormResult {
   if (v.ticketLinked && !v.linkedEventId) errors.linkedEventId = '연결 회차를 골라 주세요';
   const limitedQty = integer(v.limitedQty);
   if (v.limitedQty.trim() !== '' && limitedQty === null) errors.limitedQty = '한정 수량을 숫자로 적어 주세요';
+  const pickup = !v.ticketLinked && v.fulfillments.includes('PICKUP');
+  if (pickup) {
+    const slotRows = pickupSlotErrors(v.pickupSlots, saved?.pickupSlots ?? [], nowMs);
+    if (Object.keys(slotRows).length > 0) errors.slotRows = slotRows;
+    if (v.status === 'PUBLISHED' && v.pickupSlots.length === 0) errors.pickupSlots = PICKUP_SLOTS_REQUIRED;
+  }
+  const options = parseOptions(v.options);
+  if (options.error) errors.options = options.error;
+  if (chars(v.description.trim()) > DESCRIPTION_MAX) errors.description = `상품 설명은 ${DESCRIPTION_MAX.toLocaleString('ko-KR')}자까지입니다`;
   if (Object.keys(errors).length > 0 || price === null) return { body: null, errors };
 
   const attributes: Record<string, unknown> = { ...v.attributes };
-  if (v.description.trim()) attributes.description = v.description.trim();
-  else delete attributes.description;
-  if (v.options.trim()) attributes.options = v.options.trim();
+  if (v.description.trim()) attributes.descriptionText = v.description.trim();
+  else delete attributes.descriptionText;
+  if (options.options.length > 0) attributes.options = options.options;
   else delete attributes.options;
 
   return {
@@ -204,10 +227,12 @@ export function buildProductBody(v: ProductFormValues): ProductFormResult {
       ticketLinked: v.ticketLinked,
       linkedEventId: v.ticketLinked ? v.linkedEventId : null,
       limitedQty,
-      fulfillments: v.fulfillments,
+      fulfillments: v.ticketLinked ? ADDON_FULFILLMENTS : v.fulfillments,
       transferable: v.transferable,
       status: v.status,
-      ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
+      ...(pickup ? { pickupSlots: v.pickupSlots.map(toPickupSlotInput) } : {}),
+      // 고칠 때는 비운 것도 보내야 지워진다
+      ...(Object.keys(attributes).length > 0 || saved !== null ? { attributes } : {}),
     },
     errors,
   };
@@ -253,6 +278,12 @@ export function serverFieldErrors(name: string | undefined): ProductFormResult['
       return { returnAddress: '반품 받을 주소를 적어 주세요' };
     case 'product-fulfillment-invalid':
       return { fulfillments: '수령 방식이 이 상품에 맞지 않습니다. 다시 골라 주세요' };
+    case 'product-pickup-slots-required':
+      return { pickupSlots: PICKUP_SLOTS_REQUIRED };
+    case 'product-pickup-slot-invalid':
+      return { pickupSlots: '수령 시간대가 맞지 않습니다. 회차가 취소되지 않았는지, 시각이 공연 당일 안이고 아직 지나지 않았는지 확인해 주세요' };
+    case 'product-pickup-slot-in-use':
+      return { pickupSlots: '그사이 이 시간대로 주문한 분이 생겨 지우거나 줄일 수 없습니다. 저장된 내용을 다시 불러와 주세요' };
     case 'product-ticket-link-invalid':
       return { linkedEventId: '연결 회차가 맞지 않습니다. 회차를 다시 골라 주세요' };
     default:

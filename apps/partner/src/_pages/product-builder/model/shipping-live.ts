@@ -1,7 +1,7 @@
 // SCR-023 [배송·반품 처리]가 계약의 항목 상태를 화면 말로 바꾸고, 송장·반품 거절 입력을 먼저 검사한다.
 // 실제 상태 전이는 서버가 한다(openapi putPartnerMerchOrderItemShipment·arrival-confirmation·arrival-rejection).
 import type { MerchOrderItem } from '@/shared/api/partner-live';
-import { isAnswerLost, isConflict, isForbidden, isNotFound, isPreconditionFailed, isRetentionEnded, isStillProcessing, problemMessage } from '../../../shared/api/problem.ts';
+import { isAnswerLost, isConflict, isForbidden, isNotFound, isPreconditionFailed, isRetentionEnded, isStillProcessing, problemMessage, problemName } from '../../../shared/api/problem.ts';
 import { kstDate, kstDayLong } from '../../../shared/lib/kst.ts';
 
 export const SHIP_STATUS_LABEL: Record<MerchOrderItem['status'], string> = {
@@ -61,10 +61,17 @@ export function canConfirmReturn(item: MerchOrderItem): boolean {
 /** 반품 송장 등록: 판매자가 부른 반품 택배의 송장(선택, ADR-0630). 도착을 확인하기 전까지 고칠 수 있다 */
 export const canRegisterReturnInvoice = canConfirmReturn;
 
-/** 반품 거절: 티켓 연동 상품이 아니며 반품 요청·도착 확인 상태일 때 */
-export function canRejectReturn(item: MerchOrderItem): boolean {
-  return !item.ticketLinked && (item.status === 'RETURN_REQUESTED' || item.status === 'RETURN_RECEIVED');
-}
+/** 반품 거절: 환급이 시작됐는지는 서버만 알아 서버의 답을 그대로 쓴다(ADR-0647) */
+export const canRejectReturn = (item: Pick<MerchOrderItem, 'returnRejectable'>): boolean => item.returnRejectable;
+
+const RETURN_REFUND_TEXT = {
+  IN_PROGRESS: '환급하는 중입니다',
+  WAITING_ACCOUNT: '구매자의 환불 계좌를 기다리는 중입니다',
+  FAILED: '결제사가 환급을 거절해 PEAKET이 확인하는 중입니다. 판매자가 할 일은 없습니다',
+} as const;
+
+/** 끝나지 않은 반품 환급의 한 줄 */
+export const returnRefundText = (item: Pick<MerchOrderItem, 'returnRefund'>): string | null => (item.returnRefund ? RETURN_REFUND_TEXT[item.returnRefund] : null);
 
 /** 현장 수령 확인: 현장 수령 상품이면서 배송 준비(수령 전)일 때 */
 export function canPickup(item: MerchOrderItem): boolean {
@@ -112,6 +119,7 @@ export function addressFailure(e: unknown): { text: string; canRetry: boolean } 
 export function refusalText(e: unknown, fallback: string): string {
   if (isForbidden(e)) return '이 일을 할 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.';
   if (isPreconditionFailed(e)) return '다른 사람이 이 주문을 먼저 고쳤습니다. 지금 송장을 확인하고, 그래도 바꾸려면 다시 눌러 주세요.';
+  if (problemName(e) === 'merch-return-refund-started') return '반품 도착을 확인해 환급이 이미 시작됐습니다. 이제는 거절할 수 없습니다.';
   if (isConflict(e)) return '그사이 주문의 상태가 바뀌어 할 수 없습니다. 목록에서 지금 상태를 확인해 주세요.';
   return problemMessage(e, fallback);
 }
