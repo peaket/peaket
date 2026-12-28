@@ -259,6 +259,7 @@ const statementRecord = (r: typeof settlementStatement.$inferSelect): StatementR
   payoutAccountLast4: r.payoutAccountLast4,
   payoutBatchId: r.payoutBatchId,
   adjustmentAmount: r.adjustmentAmount,
+  returnFeeAmount: r.returnFeeAmount,
   ...(r.commissionRateBp === null ? {} : { commissionRateBp: r.commissionRateBp }),
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
@@ -291,6 +292,7 @@ const statementValues = (record: StatementRecord) => ({
   payoutAccountLast4: record.payoutAccountLast4,
   payoutBatchId: record.payoutBatchId,
   adjustmentAmount: record.adjustmentAmount ?? 0,
+  returnFeeAmount: record.returnFeeAmount ?? 0,
   commissionRateBp: record.commissionRateBp ?? null,
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
@@ -872,6 +874,7 @@ export class DrizzleSettlementStore implements SettlementStore {
         payoutAccountLast4: record.payoutAccountLast4,
         payoutBatchId: record.payoutBatchId,
         adjustmentAmount: record.adjustmentAmount ?? 0,
+        returnFeeAmount: record.returnFeeAmount ?? 0,
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
       })
@@ -1505,7 +1508,7 @@ export class DrizzleSettlementStore implements SettlementStore {
       .where(
         and(
           sql`${statementSource.sourceId} = any(${sql.param([...sourceIds])}::uuid[])`,
-          inArray(statementSource.kind, ['GROSS', 'SHIPPING']),
+          inArray(statementSource.kind, ['GROSS', 'SHIPPING', 'RETURN_FEE']),
           eq(settlementStatement.kind, 'PRODUCT'),
           ne(settlementStatement.status, 'SUPERSEDED'),
         ),

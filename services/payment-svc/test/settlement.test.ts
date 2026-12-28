@@ -476,6 +476,14 @@ describe('상품 정산·미수금 상계', () => {
       return this.rows.filter((r) => r.basisDate <= through);
     },
     refunds: [] as import('../src/modules/settlement/index.js').RefundedProductOrder[],
+    fees: [] as import('../src/modules/settlement/index.js').ProductReturnFee[],
+    marks: [] as { items: number; fees: number }[],
+    async listReturnFees() {
+      return this.fees;
+    },
+    async markSettled(_statementId: string, itemIds: readonly string[], refundIds: readonly string[] = []) {
+      this.marks.push({ items: itemIds.length, fees: refundIds.length });
+    },
     async listRefundedOrders(after: { at: Date; refundId: string }) {
       const refund = { refundId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', refundedAt: NOW };
       return { refunds: this.refunds.length > 0 && refund.refundedAt > after.at ? [refund] : [], orders: this.refunds };
@@ -509,6 +517,8 @@ describe('상품 정산·미수금 상계', () => {
     store.receivableMoves.length = 0;
     products.rows = [];
     products.refunds = [];
+    products.fees = [];
+    products.marks.length = 0;
     store.kycs.set(A, kyc(A, 'VERIFIED'));
     // F-07-6(ADR-0369 결정 4): 토스 정산서는 그 상점 토스 셀러가 PARTIALLY_APPROVED 이상이어야 묶인다
     await seedTossSellers(store, A);
@@ -532,6 +542,21 @@ describe('상품 정산·미수금 상계', () => {
     products.rows = [productItem({ itemId: randomUUID(), promoterId: B })];
     const held = await svc.calculateProduct({ periodStart: '2026-11-09', periodEnd: '2026-11-15' });
     expect(held.items[0]).toMatchObject({ status: 'NOTIFIED', holdReason: null });
+  });
+
+  test('J-T52 ① 반품 배송비는 수수료 없이 따로 한 줄로 실려 지급액에 더해지고, 항목이 없어도 정산서가 된다. 다시 계산해도 한 번이다', async () => {
+    const fee = (promoterId: string) => ({ refundId: randomUUID(), promoterId, pg: 'TOSS' as const, pgStore: 'STANDARD' as const, amount: 3_000 });
+    products.rows = [productItem({ grossAmount: 30_000 })];
+    products.fees = [fee(A), fee(B)];
+    const out = await svc.calculateProduct({ periodStart: '2026-11-09', periodEnd: '2026-11-15' });
+    const by = new Map([...store.statements.values()].map((s) => [s.promoterId, s]));
+    expect(out.created).toBe(2);
+    expect(by.get(A)).toMatchObject({ grossAmount: 30_000, commissionAmount: 3_000, commissionVat: 300, returnFeeAmount: 3_000, payoutAmount: 29_700 });
+    expect(by.get(B)).toMatchObject({ grossAmount: 0, commissionAmount: 0, returnFeeAmount: 3_000, payoutAmount: 3_000 });
+    expect(products.marks).toEqual([{ items: 1, fees: 1 }, { items: 0, fees: 1 }]);
+    expect(out.items.map((s) => s.returnFeeAmount)).toEqual([3_000, 3_000]);
+    // core가 표시를 받지 못해 같은 줄을 다시 줘도 다음 주 정산서에 또 싣지 않는다
+    expect((await svc.calculateProduct({ periodStart: '2026-11-16', periodEnd: '2026-11-22' })).created).toBe(0);
   });
 
   test('M1-F2 배상금 미리 지급 미수금은 다른 결제사 정산서에서도 상계된다', async () => {

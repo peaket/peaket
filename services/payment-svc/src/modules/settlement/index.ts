@@ -101,6 +101,7 @@ export {
   type PayoutStatus,
   type Pg,
   type PgStore,
+  type ProductReturnFee,
   type ProductSettlementItem,
   type ReceivableCause,
   type ReceivableActionKind,

@@ -36,6 +36,7 @@ import type {
   Pg,
   PgStore,
   AwaitingProductOrder,
+  ProductReturnFee,
   ProductSettlementItem,
   SettledProducts,
   ReceivableMoveRecord,
@@ -628,7 +629,7 @@ export interface SettlementStore {
   listStatements(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementRecord[]>;
   /** 준 항목·주문 가운데 이미 정산서에 든 항목과 배송비를 이미 실은 주문(ADR-0525 결정 4) */
   findSettledProducts(refs: { itemIds: readonly string[]; orderIds: readonly string[] }): Promise<SettledProducts>;
-  /** 준 ID(항목·주문)가 든 상품 정산서의 판매 줄(GROSS·SHIPPING). 옛 판(SUPERSEDED)은 뺀다 */
+  /** 준 ID(항목·주문·환급)가 든 상품 정산서의 판매 줄(GROSS·SHIPPING·RETURN_FEE). 옛 판(SUPERSEDED)은 뺀다 */
   findProductSources(sourceIds: readonly string[]): Promise<StatementSource[]>;
   /**
    * 상품 정산서 한 줄의 계산 뒤 환급. 정산서를 잠그고 아직 어디에도 들지 않은 환급이 있으면 receivableOf가 만든 미수금 한 행을 넣는다. 넣었으면 true.
@@ -786,8 +787,10 @@ export interface PgLedgerSource {
 export interface ProductSettlementSource {
   /** core-svc shop의 상품 정산 원천: 정산 기준일이 through까지인데 정산서에 들었다는 표시가 없는 항목. 표시가 늦었을 수 있어 정산서와 한 번 더 견준다 */
   listUnsettledItems(through: string): Promise<ProductSettlementItem[]>;
-  /** 그 정산서에 든 항목을 core에 알려 다음 원천에서 빠지게 한다. 여러 번 알려도 같다 */
-  markSettled?(statementId: string, itemIds: readonly string[]): Promise<void>;
+  /** through까지 끝난 환급에서 뺀 반품 배송비 가운데 정산서에 들었다는 표시가 없는 것(ADR-0628). 없는 원천은 싣지 않는다 */
+  listReturnFees?(through: string): Promise<ProductReturnFee[]>;
+  /** 그 정산서에 든 항목과 반품 배송비(환급 ID)를 core에 알려 다음 원천에서 빠지게 한다. 여러 번 알려도 같다 */
+  markSettled?(statementId: string, itemIds: readonly string[], returnFeeRefundIds?: readonly string[]): Promise<void>;
   /** (끝난 시각, 환급 ID) 차례로 after 뒤의 끝난 환급과 그 주문들. 없는 원천은 계산 뒤 환급 미수금을 만들지 않는다 */
   listRefundedOrders?(after: { at: Date; refundId: string }, limit: number): Promise<RefundedProductOrderPage>;
   /** 한 판매자의 정산 대기 금액 원천(ADR-0525). 없는 원천은 읽지 못한 것과 같다 */

@@ -92,6 +92,7 @@ const MONEY_AND_STATE: readonly Column[] = [
   ['수수료 부가세(원)', (s) => s.commissionVat],
   ['미수금 상계(원)', (s) => s.offsetAmount],
   ['수기 조정(원)', (s) => s.adjustmentAmount ?? 0],
+  ['반품 배송비(원)', (s) => s.returnFeeAmount ?? 0],
   ['지급액(원)', (s) => s.payoutAmount],
   ['상태', (s) => STATUS_LABEL[s.status]],
   ['보류 사유', (s) => (s.status === 'HELD' && s.holdReason !== null ? HOLD_LABEL[s.holdReason] : '없음')],

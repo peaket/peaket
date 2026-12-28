@@ -31,6 +31,10 @@ beforeEach(async () => {
       res.end(JSON.stringify({ items: [productItem({ promoterId: SELLER, grossAmount: 40_000, basisDate: '2026-11-10' })] }));
       return;
     }
+    if (url.pathname === '/internal/v1/shop/product-settlement-return-fees') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ fees: [] }));
+      return;
+    }
     if (url.pathname === '/internal/v1/shop/product-settlement-marks') {
       res.writeHead(204).end();
       return;

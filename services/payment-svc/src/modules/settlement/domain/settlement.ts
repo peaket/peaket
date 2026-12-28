@@ -163,11 +163,11 @@ export interface PaymentFact {
 }
 
 /**
- * 지급액 식 하나(settlement §4.1 지급액 칸·§4.3 '적용', F-07-5 리뷰 RV-02): 판매 대금 − 환급 − 중개수수료 − 수수료 부가세 − 상계 + 조정 합계.
+ * 지급액 식 하나(settlement §4.1 지급액 칸·§4.3 '적용', F-07-5 리뷰 RV-02): 판매 대금 − 환급 − 중개수수료 − 수수료 부가세 − 상계 + 조정 합계 + 반품 배송비(상품만, ADR-0539).
  * 계산·상품 계산·조정 적용·묶음 상계가 모두 이 함수를 쓴다. 0에서 자르지 않는다(0 아래는 감액 조정뿐이고 확정 때 CARRIED_OVER·NEGATIVE_STATEMENT가 된다).
  */
-export const payoutAmountOf = (s: { grossAmount: number; refundAmount: number; commissionAmount: number; commissionVat: number; offsetAmount: number; adjustmentAmount?: number | undefined }): number =>
-  s.grossAmount - s.refundAmount - s.commissionAmount - s.commissionVat - s.offsetAmount + (s.adjustmentAmount ?? 0);
+export const payoutAmountOf = (s: { grossAmount: number; refundAmount: number; commissionAmount: number; commissionVat: number; offsetAmount: number; adjustmentAmount?: number | undefined; returnFeeAmount?: number | undefined }): number =>
+  s.grossAmount - s.refundAmount - s.commissionAmount - s.commissionVat - s.offsetAmount + (s.adjustmentAmount ?? 0) + (s.returnFeeAmount ?? 0);
 
 export interface KycRecord {
   promoterId: string;
@@ -296,6 +296,8 @@ export interface StatementRecord {
   payoutBatchId: string | null;
   /** 적용한 수기 조정의 합계(payment 0027, settlement §4.3). 없으면 0이다. 지급액 = 판매 대금 − 환급 − 수수료 − 부가세 − 상계 + 조정 합계 */
   adjustmentAmount?: number;
+  /** 환급액에서 빼 판매자에게 주는 반품 배송비(상품 정산서만, payment 0068, ADR-0539). 수수료를 떼지 않는다 */
+  returnFeeAmount?: number;
   /** 계산 때 쓴 고정 수수료율(만분율, payment 0033). 0033 이전 행은 비었다. 다시 계산·계산 뒤 환급 미수금이 이 값을 쓴다(F-07-8) */
   commissionRateBp?: number | null;
   createdAt: Date;
@@ -305,8 +307,11 @@ export interface StatementRecord {
 export interface StatementSource {
   statementId: string;
   sourceId: string;
-  /** SHIPPING: 상품 정산서가 실은 주문의 처음 배송비. sourceId가 주문, paymentId가 그 배송비를 실은 항목이다(ADR-0525 결정 4) */
-  kind: 'GROSS' | 'REFUND' | 'SHIPPING';
+  /**
+   * SHIPPING: 상품 정산서가 실은 주문의 처음 배송비. sourceId가 주문, paymentId가 그 배송비를 실은 항목이다(ADR-0525 결정 4).
+   * RETURN_FEE: 반품 배송비. sourceId와 paymentId가 core-svc의 환급 ID다(ADR-0628)
+   */
+  kind: 'GROSS' | 'REFUND' | 'SHIPPING' | 'RETURN_FEE';
   paymentId: string;
   amount: number;
 }
@@ -532,6 +537,8 @@ export interface StatementView {
   offsetAmount: number;
   /** 적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 수수료 − 부가세 − 상계 + 조정 */
   adjustmentAmount: number;
+  /** 판매자에게 주는 반품 배송비(없으면 0). 지급액에 더한다 */
+  returnFeeAmount: number;
   payoutAmount: number;
   revision: number;
   supersedesId: string | null;
@@ -586,6 +593,7 @@ export const statementView = (s: StatementRecord): StatementView => ({
   commissionVat: s.commissionVat,
   offsetAmount: s.offsetAmount,
   adjustmentAmount: s.adjustmentAmount ?? 0,
+  returnFeeAmount: s.returnFeeAmount ?? 0,
   payoutAmount: s.payoutAmount,
   revision: s.revision,
   supersedesId: s.supersedesId,
@@ -846,6 +854,15 @@ export interface AwaitingProductOrder {
   items: readonly { itemId: string; amount: number }[];
 }
 
+/** 판매자에게 줄 반품 배송비 한 줄(core-svc 내부 경로 product-settlement-return-fees). 환급마다 하나다(ADR-0539) */
+export interface ProductReturnFee {
+  refundId: string;
+  promoterId: string;
+  pg: Pg;
+  pgStore: PgStore;
+  amount: number;
+}
+
 /** 이미 어떤 정산서에 든 상품 항목과, 처음 배송비를 이미 실은 주문 */
 export interface SettledProducts {
   itemIds: ReadonlySet<string>;
@@ -891,6 +908,8 @@ export interface ProductCalculationInput {
   periodStart: string;
   periodEnd: string;
   items: readonly ProductSettlementItem[];
+  /** 이 정산서에 실을 반품 배송비. items가 비어도 이것만으로 정산서를 만든다 */
+  returnFees?: readonly ProductReturnFee[];
   kyc: KycRecord | undefined;
   account: PayoutAccountRecord | undefined;
   now: Date;
@@ -907,10 +926,12 @@ export function calculateProductStatement(input: ProductCalculationInput): { rec
   const commissionAmount = input.items.reduce((s, i) => s + Math.floor((Math.max(0, i.grossAmount - i.refundedAmount) * i.commissionRateBp) / 10_000), 0);
   const commissionVat = Math.floor(commissionAmount / 10);
   const offsetAmount = 0;
-  const payoutAmount = payoutAmountOf({ grossAmount, refundAmount, commissionAmount, commissionVat, offsetAmount });
+  const returnFees = input.returnFees ?? [];
+  const returnFeeAmount = returnFees.reduce((s, f) => s + f.amount, 0);
+  const payoutAmount = payoutAmountOf({ grossAmount, refundAmount, commissionAmount, commissionVat, offsetAmount, returnFeeAmount });
   // 회차 정산서와 같이 계산 때는 보류하지 않는다(ADR-0368 결정 1)
   const status: StatementStatus = 'CALCULATED';
-  const first = input.items[0]!;
+  const first = (input.items[0] ?? returnFees[0])!;
   // 배송비를 실은 사실은 따로 한 줄로 남긴다. 다음 계산이 이 줄을 보고 다시 싣지 않는다(GROSS + SHIPPING = 판매 대금).
   // 이 정산서가 센 환급도 남긴다. 계산 뒤 환급 미수금이 이 줄을 빼고 센다(REFUND 합 = 환급, ADR-0538 결정 4)
   const sources: StatementSource[] = input.items.flatMap((i) => {
@@ -922,6 +943,7 @@ export function calculateProductStatement(input: ProductCalculationInput): { rec
       ...[line('REFUND', i.itemId, i.refundedAmount - shippingRefunded), line('SHIPPING', i.orderId, shipping), line('REFUND', i.orderId, shippingRefunded)].filter((x) => x.amount > 0),
     ];
   });
+  sources.push(...returnFees.map((f): StatementSource => ({ statementId: input.statementId, sourceId: f.refundId, kind: 'RETURN_FEE', paymentId: f.refundId, amount: f.amount })));
   return {
     record: {
       statementId: input.statementId,
@@ -937,6 +959,7 @@ export function calculateProductStatement(input: ProductCalculationInput): { rec
       commissionAmount,
       commissionVat,
       offsetAmount,
+      returnFeeAmount,
       payoutAmount,
       revision: 1,
       supersedesId: null,

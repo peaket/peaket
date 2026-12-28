@@ -2,7 +2,7 @@
 import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
 import { z } from 'zod';
 import type { ProductSettlementSource } from '../domain/ports.js';
-import type { AwaitingProductOrder, ProductSettlementItem, RefundedProductOrderPage } from '../domain/settlement.js';
+import type { AwaitingProductOrder, ProductReturnFee, ProductSettlementItem, RefundedProductOrderPage } from '../domain/settlement.js';
 
 /** 화면의 목록이 이 답을 기다린다. 한도를 넘으면 금액 없이 목록을 준다(MV-05, ADR-0525 결정 3) */
 const AWAITING_TIMEOUT_MS = 2_000;
@@ -12,6 +12,7 @@ const RefundsResponse = z.object({
   refunds: z.array(z.object({ refundId: z.uuid(), refundedAt: z.iso.datetime().transform((at) => new Date(at)) })),
   orders: z.array(z.object({ orderId: z.uuid(), shippingRefunded: Won, items: z.array(z.object({ itemId: z.uuid(), commissionRateBp: z.number().int().min(0).max(10_000), refundedAmount: Won })) })),
 });
+const ReturnFeesResponse = z.object({ fees: z.array(z.object({ refundId: z.uuid(), promoterId: z.uuid(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: z.enum(['STANDARD', 'ESCROW']), amount: Won })) });
 /** core가 한 요청에 받는 항목 수 */
 const MARKS_PER_REQUEST = 1_000;
 
@@ -52,13 +53,25 @@ export class HttpProductSettlementSource implements ProductSettlementSource {
     return body.data.orders;
   }
 
-  async markSettled(statementId: string, itemIds: readonly string[]): Promise<void> {
-    for (let i = 0; i < itemIds.length; i += MARKS_PER_REQUEST) {
+  async listReturnFees(through: string): Promise<ProductReturnFee[]> {
+    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/shop/product-settlement-return-fees', query: { to: through }, headers: this.#headers(), timeoutCapMs: 5_000 });
+    if (!res.ok) throw unavailable();
+    const body = ReturnFeesResponse.safeParse(await res.json());
+    if (!body.success) throw unavailable();
+    return body.data.fees;
+  }
+
+  async markSettled(statementId: string, itemIds: readonly string[], returnFeeRefundIds: readonly string[] = []): Promise<void> {
+    for (let i = 0; i < Math.max(itemIds.length, returnFeeRefundIds.length); i += MARKS_PER_REQUEST) {
       const res = await this.#client.request({
         method: 'POST',
         path: '/internal/v1/shop/product-settlement-marks',
         headers: { 'content-type': 'application/json', ...this.#headers() },
-        body: JSON.stringify({ statementId, itemIds: itemIds.slice(i, i + MARKS_PER_REQUEST) }),
+        body: JSON.stringify({
+          statementId,
+          itemIds: itemIds.slice(i, i + MARKS_PER_REQUEST),
+          ...(returnFeeRefundIds.length > 0 ? { returnFeeRefundIds: returnFeeRefundIds.slice(i, i + MARKS_PER_REQUEST) } : {}),
+        }),
         timeoutCapMs: 5_000,
       });
       if (!res.ok) throw unavailable();

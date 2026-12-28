@@ -81,7 +81,7 @@ export function validateAdjustment(req: AdjustmentRequest, statement: StatementR
 }
 
 /** 조정 합계를 반영한 지급액(§4.3 '적용'). 지급액 식 하나(payoutAmountOf)를 그대로 쓴다. 0 아래일 수 있다 */
-export const payoutWithAdjustment = (s: Pick<StatementRecord, 'grossAmount' | 'refundAmount' | 'commissionAmount' | 'commissionVat' | 'offsetAmount'>, adjustmentAmount: number): number =>
+export const payoutWithAdjustment = (s: Pick<StatementRecord, 'grossAmount' | 'refundAmount' | 'commissionAmount' | 'commissionVat' | 'offsetAmount' | 'returnFeeAmount'>, adjustmentAmount: number): number =>
   payoutAmountOf({ ...s, adjustmentAmount });
 
 export const adjustmentView = (a: AdjustmentRecord) => ({

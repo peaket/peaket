@@ -10,6 +10,7 @@ import {
   type Pg,
   type PgStore,
   productLinesToSettle,
+  type ProductReturnFee,
   type ProductSettlementItem,
   settledProductsOf,
   SettlementProblem,
@@ -24,6 +25,15 @@ import { guard } from './settlement-problems.js';
 import { holidaysOf, statementAudit } from './statement-transitions.js';
 
 export type StatementCalculationDeps = Pick<SettlementDeps, 'store' | 'payments' | 'products' | 'events' | 'eventCommission' | 'clock' | 'commissionRateBp' | 'log' | 'holidays'>;
+
+/** 상품 정산서 한 판에 드는 것: 한 판매자의 한 결제사·상점 */
+interface ProductGroup {
+  readonly promoterId: string;
+  readonly pg: Pg;
+  readonly pgStore: PgStore;
+  readonly items: ProductSettlementItem[];
+  readonly returnFees: ProductReturnFee[];
+}
 
 export class StatementCalculation {
   constructor(private readonly d: StatementCalculationDeps) {}
@@ -82,23 +92,26 @@ export class StatementCalculation {
     return guard(async () => {
       if (!this.d.products) throw new SettlementProblem('product-settlement-source-unavailable', 503, '상품 정산 원천을 읽을 수 없습니다');
       if (input.periodEnd < input.periodStart) throw new SettlementProblem('invalid-query', 422, '정산 기간이 맞지 않습니다');
-      const items = await this.d.products.listUnsettledItems(input.periodEnd);
-      const carried = await this.d.store.findProductSources([...new Set(items.flatMap((i) => [i.itemId, i.orderId]))]);
+      const [items, returnFees] = await Promise.all([this.d.products.listUnsettledItems(input.periodEnd), this.d.products.listReturnFees?.(input.periodEnd) ?? []]);
+      const carried = await this.d.store.findProductSources([...new Set([...items.flatMap((i) => [i.itemId, i.orderId]), ...returnFees.map((f) => f.refundId)])]);
       const settled = settledProductsOf(carried);
-      const groups = new Map<string, typeof items>();
-      for (const item of items) {
-        const key = `${item.promoterId}/${item.pg}/${item.pgStore}`;
-        const list = groups.get(key) ?? [];
-        list.push(item);
-        groups.set(key, list);
-      }
+      const paidFees = new Set(carried.filter((s) => s.kind === 'RETURN_FEE').map((s) => s.sourceId));
+      const groups = new Map<string, ProductGroup>();
+      const groupOf = (x: Pick<ProductSettlementItem, 'promoterId' | 'pg' | 'pgStore'>): ProductGroup => {
+        const key = `${x.promoterId}/${x.pg}/${x.pgStore}`;
+        const group = groups.get(key) ?? { promoterId: x.promoterId, pg: x.pg, pgStore: x.pgStore, items: [], returnFees: [] };
+        groups.set(key, group);
+        return group;
+      };
+      for (const item of items) groupOf(item).items.push(item);
+      for (const fee of returnFees) if (!paidFees.has(fee.refundId)) groupOf(fee).returnFees.push(fee);
       const now = new Date(this.d.clock.now());
       const out: StatementView[] = [];
       // 한 판매자의 실패가 나머지 판매자의 정산서를 막지 않는다. 다 본 뒤 첫 실패를 던져 다음 tick이 다시 하게 한다
       const failures: unknown[] = [];
-      for (const list of groups.values()) {
+      for (const group of groups.values()) {
         try {
-          const made = await this.#calculateProductGroup(list, settled, input, now);
+          const made = await this.#calculateProductGroup(group, settled, input, now);
           if (!made) continue;
           carried.push(...made.sources);
           out.push(statementView(made.record));
@@ -114,34 +127,33 @@ export class StatementCalculation {
 
   /** 판매자·결제사·상점 한 묶음의 정산서. 이미 있거나 실을 항목이 없으면 undefined */
   async #calculateProductGroup(
-    list: readonly ProductSettlementItem[],
+    group: ProductGroup,
     settled: ReturnType<typeof settledProductsOf>,
     period: { periodStart: string; periodEnd: string },
     now: Date,
   ): Promise<{ record: StatementRecord; sources: StatementSource[] } | undefined> {
-    const first = list[0]!;
-    const existing = await this.d.store.findProductStatement(first.promoterId, first.pg, first.pgStore, period.periodStart, period.periodEnd);
+    const existing = await this.d.store.findProductStatement(group.promoterId, group.pg, group.pgStore, period.periodStart, period.periodEnd);
     if (existing) return undefined;
-    const lines = productLinesToSettle(list, settled);
-    if (lines.length === 0) return undefined;
-    const [kyc, account] = await Promise.all([this.d.store.findKyc(first.promoterId), this.d.store.findPayoutAccount(first.promoterId)]);
-    const { record, sources } = calculateProductStatement({ periodStart: period.periodStart, periodEnd: period.periodEnd, items: lines, kyc, account, now, statementId: uuidv7(this.d.clock) });
+    const lines = productLinesToSettle(group.items, settled);
+    if (lines.length === 0 && group.returnFees.length === 0) return undefined;
+    const [kyc, account] = await Promise.all([this.d.store.findKyc(group.promoterId), this.d.store.findPayoutAccount(group.promoterId)]);
+    const { record, sources } = calculateProductStatement({ periodStart: period.periodStart, periodEnd: period.periodEnd, items: lines, returnFees: group.returnFees, kyc, account, now, statementId: uuidv7(this.d.clock) });
     const notified = await this.#insertNotified(record, sources, now);
     return notified ? { record: notified, sources: [...sources] } : undefined;
   }
 
-  /** 정산서에 든 항목을 core에 알린다. 알리지 못해도 정산서는 그대로이고, 다음 계산이 같은 항목을 다시 받아 다시 알린다 */
+  /** 정산서에 든 항목과 반품 배송비를 core에 알린다. 알리지 못해도 정산서는 그대로이고, 다음 계산이 같은 항목을 다시 받아 다시 알린다 */
   async #markSettledItems(sources: readonly StatementSource[]): Promise<void> {
-    const itemsOf = new Map<string, string[]>();
+    const marksOf = new Map<string, { itemIds: string[]; refundIds: string[] }>();
     for (const s of sources) {
-      if (s.kind !== 'GROSS') continue;
-      const items = itemsOf.get(s.statementId);
-      if (items) items.push(s.sourceId);
-      else itemsOf.set(s.statementId, [s.sourceId]);
+      if (s.kind !== 'GROSS' && s.kind !== 'RETURN_FEE') continue;
+      const marks = marksOf.get(s.statementId) ?? { itemIds: [], refundIds: [] };
+      (s.kind === 'GROSS' ? marks.itemIds : marks.refundIds).push(s.sourceId);
+      marksOf.set(s.statementId, marks);
     }
-    for (const [statementId, itemIds] of itemsOf) {
+    for (const [statementId, { itemIds, refundIds }] of marksOf) {
       try {
-        await this.d.products?.markSettled?.(statementId, itemIds);
+        await this.d.products?.markSettled?.(statementId, itemIds, ...(refundIds.length > 0 ? [refundIds] : []));
       } catch (e) {
         this.d.log?.productMarksDeferred?.({ statementId, reason: e instanceof Error ? e.name : 'unknown', at: this.#now() });
         return;

@@ -149,6 +149,8 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [65, '0065_mismatch_cancel_control'],
   [66, '0066_payment_mismatch_cancel_idx'],
   [67, '0067_payout_send_key'],
+  [68, '0068_statement_return_fee'],
+  [69, '0069_statement_return_fee_validate'],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';

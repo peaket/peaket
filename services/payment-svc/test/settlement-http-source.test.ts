@@ -19,6 +19,10 @@ describe('A2-01 상품 정산 원천 HTTP', () => {
     server = createServer((req, res) => {
       seen.push(req.url ?? '');
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/internal/v1/shop/product-settlement-return-fees') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ fees: [{ refundId: randomUUID(), promoterId: A, pg: 'TOSS', pgStore: 'STANDARD', amount: 3_000 }] }));
+        return;
+      }
       if (url.pathname !== '/internal/v1/shop/product-settlement-items' || !url.searchParams.get('to')) {
         res.writeHead(422, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ type: 'invalid-query' }));
@@ -75,8 +79,9 @@ describe('A2-01 상품 정산 원천 HTTP', () => {
     });
     const out = await settlements.calculateProduct({ periodStart: '2026-11-09', periodEnd: '2026-11-15' });
     expect(out.created).toBe(1);
-    expect(out.items[0]).toMatchObject({ kind: 'PRODUCT', grossAmount: 30_000, payoutAmount: 26_700, status: 'NOTIFIED' });
-    // 원천 한 번, 실은 항목 알리기 한 번. 알리기가 422로 실패해도 정산서는 그대로다
-    expect(seen).toEqual(['/internal/v1/shop/product-settlement-items?to=2026-11-15', '/internal/v1/shop/product-settlement-marks']);
+    expect(out.items[0]).toMatchObject({ kind: 'PRODUCT', grossAmount: 30_000, returnFeeAmount: 3_000, payoutAmount: 29_700, status: 'NOTIFIED' });
+    // 항목과 반품 배송비를 함께 묻고(차례는 정하지 않는다), 실은 항목을 한 번 알린다. 알리기가 422로 실패해도 정산서는 그대로다
+    expect(seen.slice(0, 2).sort()).toEqual(['/internal/v1/shop/product-settlement-items?to=2026-11-15', '/internal/v1/shop/product-settlement-return-fees?to=2026-11-15']);
+    expect(seen.slice(2)).toEqual(['/internal/v1/shop/product-settlement-marks']);
   });
 });

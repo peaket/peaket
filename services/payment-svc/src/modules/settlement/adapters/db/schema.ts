@@ -41,6 +41,8 @@ export const settlementStatement = pgTable(
     payoutBatchId: uuid('payout_batch_id').references(() => payoutBatch.id),
     // 적용한 수기 조정의 합계(0027, settlement §4.3). 지급액 = 판매 대금 − 환급 − 수수료 − 부가세 − 상계 + 조정 합계
     adjustmentAmount: amount('adjustment_amount').notNull().default(0),
+    // 환급액에서 빼 판매자에게 주는 반품 배송비(0068, ADR-0539). 수수료를 떼지 않는다
+    returnFeeAmount: amount('return_fee_amount').notNull().default(0),
     // 계산 때 쓴 고정 수수료율(만분율, 0033). 0033 이전 행은 null. 다시 계산·계산 뒤 환급 미수금이 쓴다(F-07-8, ADR-0380 결정 5·6)
     commissionRateBp: integer('commission_rate_bp'),
     createdAt: at('created_at').notNull(),
@@ -54,6 +56,7 @@ export const settlementStatement = pgTable(
     check('settlement_statement_status_check', sql`${t.status} in (${STATEMENT_STATUS})`),
     check('settlement_statement_hold_reason_check', sql`${t.holdReason} is null or ${t.holdReason} in (${HOLD_REASON})`),
     check('settlement_statement_amounts_check', sql`${t.grossAmount} >= 0 and ${t.refundAmount} >= 0 and ${t.commissionAmount} >= 0 and ${t.commissionVat} >= 0 and ${t.offsetAmount} >= 0`),
+    check('settlement_statement_return_fee_check', sql`${t.returnFeeAmount} >= 0`),
     check('settlement_statement_revision_check', sql`${t.revision} >= 1`),
     uniqueIndex('settlement_statement_event_key')
       .on(t.promoterId, t.eventId, t.pg, t.pgStore)
@@ -76,6 +79,7 @@ export const statementSource = pgTable(
       .references(() => settlementStatement.id, { onDelete: 'cascade' }),
     sourceId: uuid('source_id').notNull(),
     // SHIPPING(0045): 상품 정산서가 실은 주문의 처음 배송비. source_id가 주문, payment_id가 배송비를 실은 항목이다(ADR-0525 결정 4)
+    // RETURN_FEE(0068): 반품 배송비. source_id와 payment_id가 core-svc의 환급 ID다(ADR-0628)
     kind: text('kind').notNull(),
     paymentId: uuid('payment_id').notNull(),
     amount: amount('amount').notNull(),
@@ -84,7 +88,7 @@ export const statementSource = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.statementId, t.sourceId, t.kind] }),
-    check('statement_source_kind_check', sql`${t.kind} in ('GROSS', 'REFUND', 'SHIPPING')`),
+    check('statement_source_kind_check', sql`${t.kind} in ('GROSS', 'REFUND', 'SHIPPING', 'RETURN_FEE')`),
     check('statement_source_amount_check', sql`${t.amount} >= 0`),
     // 이미 정산서에 든 항목·배송비 찾기(판매자마다 화면을 열 때와 주마다의 계산)
     index('statement_source_source_idx').on(t.sourceId),
