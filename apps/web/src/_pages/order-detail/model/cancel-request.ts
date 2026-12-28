@@ -1,8 +1,7 @@
 // SCR-055 굿즈 주문 취소의 화면 규칙(POL-016 §1.4, d5 §5.29, openapi createShopOrderCancellation). 최종 판정은 서버가 한다.
 import type { ShopOrderDetail, ShopOrderItem } from '@peaket/api-client/model';
-import { isWholeOnly } from './return-request.ts';
 
-type CancelOrder = Pick<ShopOrderDetail, 'status' | 'fulfillment' | 'paymentStore' | 'purchaseConfirmedAt' | 'shippingFee' | 'totalAmount'> & { items?: readonly ShopOrderItem[] };
+type CancelOrder = Pick<ShopOrderDetail, 'status' | 'fulfillment' | 'wholeOrderOnly' | 'shippingFee' | 'totalAmount'> & { items?: readonly ShopOrderItem[] };
 
 export interface CancelForm {
   itemIds: string[];
@@ -26,7 +25,7 @@ export function cancelFormOf(d: CancelOrder): CancelForm | null {
   const picked = open.filter((i) => i.cancellable === true);
   const isWhole = picked.length === open.length;
   // 구매 확정 전의 결제대금예치 주문은 전체만 취소한다(ADR-0062)
-  if (picked.length === 0 || (!isWhole && isWholeOnly(d))) return null;
+  if (picked.length === 0 || (!isWhole && d.wholeOrderOnly === true)) return null;
   const goods = picked.reduce((sum, i) => sum + (i.unitPrice ?? 0) * i.quantity, 0);
   const shippingFee = d.shippingFee ?? 0;
   const wholeRefund = open.length === items.length ? d.totalAmount : goods + shippingFee;

@@ -3,7 +3,7 @@ import { SELLER_PROVISION_CONSENT_VERSION } from '../../../shared/config/seller-
 import type { ShopOrderDetail, ShopOrderItem } from '@peaket/api-client/model';
 
 export type ReturnReason = 'CHANGE_OF_MIND' | 'DEFECT_OR_MISMATCH';
-type ReturnOrder = Pick<ShopOrderDetail, 'fulfillment' | 'paymentStore' | 'purchaseConfirmedAt' | 'shippingFee' | 'returnPolicy'> & { items?: readonly ShopOrderItem[] };
+type ReturnOrder = Pick<ShopOrderDetail, 'fulfillment' | 'wholeOrderOnly' | 'shippingFee' | 'returnPolicy'> & { items?: readonly ShopOrderItem[] };
 
 export interface ReturnOption {
   itemId: string;
@@ -26,16 +26,13 @@ export interface ReturnForm {
   orderItemCount: number;
 }
 
-/** 결제대금예치 상점의 주문은 구매를 확정하기 전에는 전체만 취소·반품한다(ADR-0062). 서버와 같은 조건이다 */
-export const isWholeOnly = (d: Pick<ShopOrderDetail, 'paymentStore' | 'purchaseConfirmedAt'>): boolean => d.paymentStore === 'ESCROW' && !d.purchaseConfirmedAt;
-
 const isPast = (iso: string | null | undefined, nowMs: number): boolean => typeof iso === 'string' && Date.parse(iso) < nowMs;
 
 /** 지금 반품할 것이 없으면 null */
 export function returnFormOf(d: ReturnOrder, nowMs: number): ReturnForm | null {
   const items = d.items ?? [];
   const returnable = items.filter((i) => i.returnable === true);
-  const wholeOnly = isWholeOnly(d);
+  const wholeOnly = d.wholeOrderOnly === true;
   if (returnable.length === 0 || (wholeOnly && returnable.length < items.length)) return null;
   const isDelivery = d.fulfillment === 'DELIVERY';
   return {

@@ -9,7 +9,7 @@ globalThis.HTMLElement ??= class HTMLElement {};
 const { cancelErrorText, cancelFormOf, isOrderChanged, needsReauth, needsRefundAccount } = await import('../model/cancel-request.ts');
 
 const item = (n, more = {}) => ({ itemId: `i-${n}`, productId: 'p', name: `응원봉 ${n}`, quantity: 1, status: 'READY', unitPrice: 20000, cancellable: true, returnable: false, ...more });
-const order = (more = {}) => ({ orderId: 'o-2', orderNumber: 'M1', fulfillment: 'DELIVERY', status: 'PAID', totalAmount: 43000, shippingFee: 3000, paymentStore: 'STANDARD', escrow: false, items: [item(1), item(2)], refunds: [], createdAt: '2026-12-10T03:00:00Z', ...more });
+const order = (more = {}) => ({ orderId: 'o-2', orderNumber: 'M1', fulfillment: 'DELIVERY', status: 'PAID', totalAmount: 43000, shippingFee: 3000, escrow: false, items: [item(1), item(2)], refunds: [], createdAt: '2026-12-10T03:00:00Z', ...more });
 const sent = { status: 'SHIPPED', cancellable: false };
 
 test('P-T88 ① 모두 발송 전이면 배송비까지 돌려받고, 일부를 보냈으면 남은 상품 값만 돌려받는다', () => {
@@ -24,10 +24,10 @@ test('P-T88 ① 모두 발송 전이면 배송비까지 돌려받고, 일부를 
 test('P-T88 ② 결제 전이거나 모두 보냈으면 취소할 것이 없고, 구매 확정 전 예치 주문은 일부만 취소하지 못한다', () => {
   assert.equal(cancelFormOf(order({ status: 'CREATED' })), null);
   assert.equal(cancelFormOf(order({ items: [item(1, sent)] })), null);
-  const partly = { paymentStore: 'ESCROW', items: [item(1), item(2, sent)] };
-  assert.equal(cancelFormOf(order({ ...partly, purchaseConfirmedAt: null })), null);
-  assert.equal(cancelFormOf(order({ ...partly, purchaseConfirmedAt: '2026-12-20T00:00:00Z' })).refund, 20000);
-  assert.equal(cancelFormOf(order({ paymentStore: 'ESCROW', purchaseConfirmedAt: null })).refund, 43000);
+  const partly = { wholeOrderOnly: true, items: [item(1), item(2, sent)] };
+  assert.equal(cancelFormOf(order({ ...partly })), null);
+  assert.equal(cancelFormOf(order({ ...partly, wholeOrderOnly: false })).refund, 20000);
+  assert.equal(cancelFormOf(order({ wholeOrderOnly: true })).refund, 43000);
 });
 
 test('P-T88 ③ 계좌가 필요한 답·확인이 끝난 답·바뀐 주문을 가르고, 답을 잃으면 같은 취소임을 알린다', () => {
