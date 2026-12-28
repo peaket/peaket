@@ -1,0 +1,42 @@
+@layer components {
+  .fraud-due {
+    white-space: pre;
+  }
+  .fraud-capture {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .fraud-capture > canvas {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+  }
+  .fraud-capture-view {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+  }
+  .fraud-mask {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    color: var(--on-inverse);
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--inverse);
+    opacity: 0.86;
+    outline: 2px solid var(--danger);
+    pointer-events: none;
+  }
+  .fraud-mask-inputs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}

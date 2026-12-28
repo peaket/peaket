@@ -1,0 +1,46 @@
+@layer components {
+  /* 감사 로그(SCR-031): 넓은 화면은 표 옆에 고른 기록의 상세를 둔다 */
+  .audit-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .audit-speed {
+    width: auto;
+    height: 36px;
+  }
+  .audit-seek {
+    width: 100%;
+  }
+  .audit-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 19px;
+    list-style: none;
+  }
+  .audit-timeline > li {
+    display: flex;
+    gap: 12px;
+    padding: 4px 8px;
+    border-radius: var(--r-md);
+    overflow-wrap: anywhere;
+  }
+  .audit-timeline > li[aria-current="true"] {
+    background: var(--primary-subtle);
+  }
+  .audit-timeline > li.is-ahead {
+    opacity: 0.5;
+  }
+  @media (min-width: 1280px) {
+    .audit-layout.has-detail {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+    }
+  }
+}

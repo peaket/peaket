@@ -1,0 +1,22 @@
+@layer components {
+  /* 팬 조회의 승인 업무 만들기 대화상자: 칸이 많아 화면보다 길면 안에서 스크롤한다 */
+  .cs-fan-request {
+    max-width: 560px;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+  }
+
+  /* 팬 조회 '계정 요약'(SCR-066): 휴대폰은 kit.css의 .cs .grid-12가 1열로 쌓고, 데스크톱(1280 이상)은 grid-12 그대로 둔다.
+     태블릿만 두 열로 나누고 span-* 칸 차지를 풀어 한 칸씩 쓴다(span-12 항목은 두 칸을 다 쓴다) */
+  @media (min-width: 768px) and (max-width: 1279.98px) {
+    .cs-fan-summary {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cs-fan-summary > [class*="span-"] {
+      grid-column: auto;
+    }
+    .cs-fan-summary > .span-12 {
+      grid-column: 1 / -1;
+    }
+  }
+}

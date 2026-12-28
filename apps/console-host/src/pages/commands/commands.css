@@ -1,0 +1,144 @@
+@layer components {
+  /* 운영 명령(SCR-030): 왼쪽 카탈로그에서 고르고 오른쪽 판에서 단계를 따라간다. 좁은 화면은 판을 열면 카탈로그를 접는다 */
+  .cmd-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cmd-top,
+  .cmd-audit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cmd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+  }
+  .cmd-pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px;
+    color: var(--text);
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    cursor: pointer;
+  }
+  .cmd-pick > .col {
+    flex: 1;
+  }
+  .cmd-pick > .badge,
+  .cmd-pick > .ic {
+    flex: none;
+  }
+  .cmd-pick:hover {
+    background: var(--fill-weak);
+  }
+  .cmd-pick[aria-pressed="true"] {
+    background: var(--primary-subtle);
+    border-color: var(--border-primary);
+  }
+  .cmd-pick[aria-disabled="true"] {
+    color: var(--text-muted);
+    background: transparent;
+    cursor: default;
+  }
+  .cmd-no {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--fill-weak);
+    border-radius: 50%;
+  }
+  .cmd-block {
+    padding: 0 8px 6px 42px;
+    color: var(--text-muted);
+  }
+  .cmd-modes > summary {
+    list-style: none;
+  }
+  .cmd-modes > summary::-webkit-details-marker {
+    display: none;
+  }
+  .cmd-modes > .cmd-list {
+    padding: 0 0 6px 34px;
+  }
+  .cmd-modes .cmd-block {
+    padding-left: 8px;
+  }
+  .cmd-scope {
+    gap: 4px 20px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .cmd-scope > legend {
+    margin-bottom: 6px;
+  }
+  .cmd-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+  .cmd-summary {
+    font-size: 14px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .cmd-runbook,
+  .cmd-phrase {
+    display: block;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 19px;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
+    overflow-wrap: anywhere;
+  }
+  .cmd-phrase {
+    font-weight: 700;
+  }
+  .cmd-sheet {
+    max-width: none;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+
+  @media (max-width: 1023.98px) {
+    .cmd-layout.is-open > .cmd-catalog {
+      display: none;
+    }
+  }
+  @media (min-width: 768px) {
+    .cmd-top {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+  @media (min-width: 1024px) {
+    .cmd-layout:not(.is-single) {
+      grid-template-columns: 340px minmax(0, 1fr);
+    }
+    .cmd-audit {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+  }
+  @media (min-width: 1440px) {
+    .cmd-layout:not(.is-single) {
+      grid-template-columns: 380px minmax(0, 1fr);
+    }
+  }
+}

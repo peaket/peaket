@@ -1,0 +1,35 @@
+@layer components {
+  /* 부정 거래 조사(SCR-070·071): 요약 칸 넷, 고르기 목록, 캡처의 가릴 자리 */
+  .fraud-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .fraud-stats.is-phone {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .fraud-stats .stat-value {
+    font-size: 18px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+  }
+  .plain-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .plain-fieldset > legend {
+    margin-bottom: 6px;
+  }
+  .fraud-prose {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .fraud-summary {
+    color: var(--link);
+    font-weight: 700;
+    cursor: pointer;
+  }
+}

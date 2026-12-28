@@ -239,9 +239,24 @@ export function startLive(o: { origin: string; screen?: string; onUnauthorized?:
   liveStream ??= newStream(liveUrl, onLiveFrame, true);
   liveStream.start();
   readMissing();
-  widgets ??= new WidgetStreams({ origin, timers, createStream: (url, onFrame) => newStream(url, onFrame, false), refill: refillWidget });
-  widgets.setEvent(hostStore.getState().scope.eventId);
+  widgetStreams().setEvent(hostStore.getState().scope.eventId);
   watchVisibility();
+}
+
+/**
+ * 위젯 흐름의 관리자. 연결을 열기 전에도 만든다: React는 자식(위젯)의 효과를 부모(셸의 startLive)보다 먼저 돌리므로,
+ * 화면을 주소로 바로 열면 위젯이 먼저 구독한다. 회차는 startLive가 넘기므로 그 전에는 흐름을 열지 않는다
+ */
+function widgetStreams(): WidgetStreams {
+  widgets ??= new WidgetStreams({
+    get origin() {
+      return origin;
+    },
+    timers,
+    createStream: (url, onFrame) => newStream(url, onFrame, false),
+    refill: refillWidget,
+  });
+  return widgets;
 }
 
 let visibilityHooked = false;
@@ -273,7 +288,8 @@ export function setLiveEvent(eventId: string | null, nextScreen?: string): void 
   hostActions.scope(eventId);
   if (!changed) return;
   if (liveStream?.running) liveStream.restart();
-  widgets?.setEvent(eventId);
+  // 연결을 열기 전이면 startLive가 이 회차로 연다
+  if (liveStream) widgetStreams().setEvent(eventId);
 }
 
 /** 늘 여는 흐름 사건을 듣는다 */
@@ -297,10 +313,7 @@ export function slotFor(slot: string): SlotServices {
   return createSlotServices({
     slot,
     query: (key, vars) => queryWidget(key, vars),
-    subscribe(key, next) {
-      if (!widgets) return () => undefined;
-      return widgets.subscribe(key, (m) => next(m.value, m.at));
-    },
+    subscribe: (key, next) => widgetStreams().subscribe(key, (m) => next(m.value, m.at)),
     on: (event, h) => onLive(event, h),
     host: {
       get: () => hostView(hostStore.getState()),

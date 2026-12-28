@@ -1,0 +1,19 @@
+@layer components {
+  /* 알림 템플릿(SCR-073): 앞 판과 견준 줄 */
+  .tpl-diff {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 8px;
+    padding: 2px 8px;
+    font-size: 13px;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+    border-radius: var(--r-sm);
+  }
+  .tpl-diff.is-removed {
+    background: var(--danger-subtle);
+  }
+  .tpl-diff.is-added {
+    background: var(--success-subtle);
+  }
+}

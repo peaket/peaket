@@ -1,0 +1,15 @@
+@layer components {
+  /* 정산 지급(SCR-049): 결제사 잔액 칸, 정산서 거르기, 긴 정산서 상세 */
+  .payout-balances {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 12px;
+  }
+  .payout-target {
+    display: block;
+    min-width: 140px;
+  }
+  .payout-nowrap {
+    white-space: nowrap;
+  }
+}

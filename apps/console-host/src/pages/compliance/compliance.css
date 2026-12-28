@@ -1,0 +1,139 @@
+@layer components {
+  /* 법정 조치(SCR-032): 긴 상세를 구역으로 나누고, 사유·해시처럼 긴 글은 왼쪽부터 줄을 바꿔 다 보인다 */
+  .legal-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .legal-facts {
+    display: grid;
+    grid-template-columns: minmax(88px, 140px) minmax(0, 1fr);
+    gap: 8px 12px;
+    margin: 0;
+  }
+  .legal-facts dt {
+    color: var(--text-muted);
+  }
+  .legal-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .legal-prose {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .legal-line {
+    display: block;
+  }
+  .legal-hash {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .legal-grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .legal-urgent {
+    color: var(--danger);
+    font-weight: 700;
+  }
+  .legal-form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    gap: 10px 12px;
+  }
+  .legal-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .legal-checks > legend {
+    margin-bottom: 6px;
+  }
+  .legal-rows,
+  .legal-documents,
+  .legal-checklist,
+  .legal-log,
+  .legal-ids {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .legal-documents > li {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .legal-checklist > li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .legal-ids {
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .legal-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 12px;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    cursor: pointer;
+  }
+  .legal-row:hover {
+    background: var(--surface-muted);
+  }
+  .legal-row[aria-current="true"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  .legal-dialog {
+    max-width: 600px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+  /* 칸이 많아 창 안에서 스크롤해도 막힌 까닭과 단추는 늘 보인다 */
+  .legal-dialog-foot {
+    position: sticky;
+    bottom: -24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0 -24px -24px;
+    padding: 12px 24px 24px;
+    background: var(--surface-raised);
+    border-top: 1px solid var(--border);
+  }
+  .legal-filter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .legal-textarea {
+    min-height: 76px;
+  }
+  .legal-copy {
+    min-height: 280px;
+  }
+  .legal-file {
+    padding: 10px 14px;
+  }
+}

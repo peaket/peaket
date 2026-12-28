@@ -1,0 +1,105 @@
+@layer components {
+  .cmd-panel {
+    gap: 16px;
+    padding: 20px;
+  }
+  .cmd-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    background: var(--surface-muted);
+    border-radius: var(--r-lg);
+  }
+  details.cmd-preview {
+    display: block;
+  }
+  details.cmd-preview > summary {
+    cursor: pointer;
+  }
+  details.cmd-preview[open] > summary {
+    margin-bottom: 8px;
+  }
+  .cmd-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding-left: 16px;
+    font-size: 13px;
+    line-height: 19px;
+    list-style: disc;
+    overflow-wrap: anywhere;
+  }
+  .cmd-kv {
+    display: grid;
+    grid-template-columns: minmax(88px, 140px) minmax(0, 1fr);
+    gap: 8px 16px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .cmd-kv dt {
+    color: var(--text-muted);
+  }
+  .cmd-kv dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .cmd-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cmd-decision {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .cmd-rows {
+    margin: 0;
+    padding: 0 14px;
+    list-style: none;
+  }
+  .cmd-rows > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  .cmd-rows > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .cmd-rows > li > :last-child:not(:first-child) {
+    flex: none;
+  }
+  .cmd-filter {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+  }
+  .cmd-open {
+    padding: 0;
+    color: var(--link);
+    font-weight: 700;
+    text-align: left;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .cmd-open:hover {
+    text-decoration: underline;
+  }
+  .cmd-nowrap {
+    white-space: nowrap;
+  }
+  .cmd-event {
+    min-width: 168px;
+  }
+  .cmd-reason {
+    min-width: 200px;
+    overflow-wrap: anywhere;
+  }
+}

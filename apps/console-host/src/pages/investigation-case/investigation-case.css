@@ -1,0 +1,18 @@
+@layer components {
+  .fraud-pick-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 4px 12px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .fraud-dialog {
+    max-width: 560px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+  .fraud-log {
+    max-height: 480px;
+    overflow-y: auto;
+  }
+}

@@ -1,0 +1,45 @@
+@layer components {
+  /* 관리 계정(SCR-064): 표는 좁으면 옆으로 밀고, 할 수 있는 일은 단추와 설명을 한 줄에 둔다 */
+  .accounts-table {
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+  .accounts-table :is(th, td) {
+    white-space: nowrap;
+  }
+  .accounts-name {
+    margin-right: 6px;
+    padding: 0;
+    font-weight: 700;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    background: none;
+    border: 0;
+  }
+  .accounts-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+  }
+  .accounts-cards .card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 12px;
+    text-align: left;
+  }
+  .accounts-commands {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .accounts-commands li {
+    display: grid;
+    grid-template-columns: 148px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+  }
+}

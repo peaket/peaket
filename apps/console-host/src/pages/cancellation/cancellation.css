@@ -1,0 +1,56 @@
+@layer components {
+  /* 회차 취소(SCR-047, d5 §7.8): 휴대폰은 목록이나 상세 하나, 태블릿 이상은 왼쪽 목록·오른쪽 작업대. 판정과 미리보기는 데스크톱에서만 나란히 둔다 */
+  .cs-cancel-desk,
+  .cs-cancel-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-cancel-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cs-cancel-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    color: var(--text);
+  }
+  .cs-cancel-row:hover {
+    background: var(--surface-muted);
+  }
+  .cs-cancel-row[aria-current="page"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  /* 사유는 길어서 오른쪽으로 붙이지 않고 왼쪽부터 읽게 한다 */
+  .cs-cancel-facts dd {
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cs-cancel-letter > summary {
+    cursor: pointer;
+  }
+  .cs-cancel-letter > div {
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-muted);
+  }
+
+  @media (min-width: 1280px) {
+    .cs-cancel-layout {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

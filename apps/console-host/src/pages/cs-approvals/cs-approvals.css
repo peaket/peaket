@@ -1,0 +1,106 @@
+@layer components {
+  /* 승인 업무(SCR-046, d5 §7.7): 휴대폰은 목록이나 상세 하나, 태블릿 이상은 왼쪽 목록·오른쪽 판단 판 */
+  .cs-approvals-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-approvals-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cs-approvals-filter > .seg {
+    display: flex;
+  }
+  .cs-approvals-filter .seg-item {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .cs-approvals-selects {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+  }
+  .cs-approvals-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cs-approvals-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    color: var(--text);
+  }
+  .cs-approvals-row:hover {
+    background: var(--surface-muted);
+  }
+  .cs-approvals-row[aria-current="page"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  .cs-approvals-form {
+    max-width: 720px;
+  }
+  /* 판단할 내용은 길어서 오른쪽으로 붙이지 않고 왼쪽부터 읽게 한다 */
+  .cs-approval-facts dd {
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cs-approval-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .cs-payment-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-payment-tool-lookup,
+  .cs-payment-tool-request {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-xl);
+  }
+  .cs-payment-tool-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  .payment-tool-raw {
+    max-height: 320px;
+    overflow: auto;
+    padding: 12px;
+    font-size: 12px;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
+  }
+
+  @media (min-width: 768px) {
+    .cs-approvals-layout {
+      grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr);
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .cs-approvals-layout {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    }
+    .cs-payment-tools {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

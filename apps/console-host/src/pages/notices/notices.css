@@ -1,0 +1,44 @@
+@layer components {
+  /* 공지 관리(SCR-068): 템플릿 문구 칸, 홈 구성의 줄과 배너 그림·미리보기 */
+  .notice-texts {
+    min-width: 240px;
+    overflow-wrap: anywhere;
+  }
+  .home-item {
+    gap: 8px;
+  }
+  .home-item + .home-item {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .home-productions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .home-banner-image {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1240 / 400;
+    object-fit: cover;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
+  }
+  .home-preview-slides {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+  }
+  .home-preview-slide {
+    display: flex;
+    flex: 0 0 min(260px, 90%);
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    background: var(--surface-muted);
+    border-radius: var(--r-lg);
+  }
+}

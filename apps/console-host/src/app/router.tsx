@@ -12,7 +12,7 @@ const shellScreens: RouteObject[] = [
   // SCR-029 중앙 관제 대시보드(?event=&tab=)
   { path: 'dashboard', lazy: () => import(/* webpackChunkName: "scr-029" */ '@/pages/dashboard').then((m) => ({ Component: m.Page })) },
   // SCR-029 결정 기록 목록(회차를 넘어 본다)
-  { path: 'dashboard/decisions', lazy: () => import(/* webpackChunkName: "scr-029-decisions" */ '@/pages/dashboard/ui/decisions/DecisionsPage').then((m) => ({ Component: m.DecisionsPage })) },
+  { path: 'dashboard/decisions', lazy: () => import(/* webpackChunkName: "scr-029-decisions" */ '@/pages/dashboard/ui/decisions').then((m) => ({ Component: m.DecisionsPage })) },
   // SCR-030 운영 명령
   { path: 'commands', lazy: () => import(/* webpackChunkName: "scr-030" */ '@/pages/commands').then((m) => ({ Component: m.Page })) },
   { path: 'commands/:commandId', lazy: () => import(/* webpackChunkName: "scr-030" */ '@/pages/commands').then((m) => ({ Component: m.Page })) },

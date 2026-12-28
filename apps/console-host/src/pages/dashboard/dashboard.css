@@ -1,0 +1,57 @@
+@layer components {
+  /* 대시보드(SCR-029): T-30분 점검, 리포트 판·지표 카드, 결정 기록 */
+  .dash-readiness {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .dash-versions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .dash-versions .event-choice {
+    height: 100%;
+  }
+  .dash-versions .event-choice:disabled {
+    background: var(--surface-muted);
+    cursor: default;
+  }
+  .dash-metric-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .dash-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 12px 16px;
+    align-items: start;
+  }
+  .dash-form .textarea {
+    min-height: 72px;
+  }
+  .dash-decision-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 16px;
+  }
+  .dash-prewrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 768px) {
+    .dash-decision-line {
+      grid-template-columns: 110px minmax(0, 1fr);
+    }
+  }
+  @media (min-width: 1280px) {
+    .dash-readiness {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+    }
+  }
+}

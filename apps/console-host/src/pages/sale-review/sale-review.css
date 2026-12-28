@@ -1,0 +1,56 @@
+@layer components {
+  /* 판매 승인(SCR-048, d5 §7.9)과 검색 이름 관리: 휴대폰은 한 열, 태블릿 이상은 왼쪽 목록·오른쪽 확인 패널 */
+  .sr-desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .sr-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sr-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .sr-row:hover {
+    background: var(--surface-muted);
+  }
+  .sr-row[aria-current="page"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  .sr-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .sr-facts {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 8px 12px;
+    margin: 0;
+  }
+  .sr-facts dt {
+    color: var(--text-muted);
+  }
+  .sr-facts dd {
+    overflow-wrap: anywhere;
+  }
+}

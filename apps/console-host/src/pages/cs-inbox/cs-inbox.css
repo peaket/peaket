@@ -1,0 +1,92 @@
+@layer components {
+  .cs-inbox-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-inbox-filter,
+  .cs-inbox-list,
+  .cs-inbox-detail {
+    min-width: 0;
+  }
+  .cs-inbox-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cs-inbox-table {
+    display: none;
+  }
+  .cs-inbox-table .table {
+    table-layout: fixed;
+  }
+  .cs-inbox-col-due {
+    width: 150px;
+  }
+  .cs-inbox-col-status {
+    width: 72px;
+  }
+  .cs-inbox-name {
+    display: block;
+    color: inherit;
+  }
+  .cs-inbox-name:hover {
+    text-decoration: underline;
+  }
+  .cs-inbox-target,
+  .cs-inbox-due-at {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cs-inbox-filter-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .cs-inbox-due > dl {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 0;
+  }
+
+  @media (min-width: 768px) {
+    .cs-inbox-layout {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cs-inbox-filter {
+      grid-column: 1 / -1;
+    }
+    .cs-inbox-filter-fields {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .cs-inbox-due {
+      grid-column: 1 / -1;
+    }
+    .cs-inbox-cards {
+      display: none;
+    }
+    .cs-inbox-table {
+      display: block;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .cs-inbox-layout {
+      grid-template-columns: 200px minmax(0, 1fr) 400px;
+    }
+    .cs-inbox-filter-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .cs-inbox-filter,
+    .cs-inbox-list,
+    .cs-inbox-detail {
+      grid-column: auto;
+    }
+  }
+}
