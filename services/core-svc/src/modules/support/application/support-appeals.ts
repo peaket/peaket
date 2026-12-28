@@ -87,7 +87,7 @@ export class SupportAppeals {
       if (!UUID.test(body.targetId)) throw problem('not-found', 404, '찾을 수 없습니다');
       if (await this.d.store.get(record.id)) throw alreadySubmitted();
       const t = await this.d.targets?.submit({ appealId: record.id, kind: body.kind, targetId: body.targetId, accountId: actor.accountId, submittedAt });
-      if (!t || t.result === 'UNAVAILABLE') throw problem('dependency-unavailable', 503, '지금은 처리할 수 없습니다');
+      if (!t || t.result === 'UNAVAILABLE') throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
       if (t.result === 'INVALID' || t.result === 'EXPIRED') record = { ...record, status: 'INVALID', decidedAtMs: nowMs };
     } else if (body.kind === 'RESTRICTION' && this.d.targets) {
       // R-T32 ⑥: 사유 FRAUD 예매 제한 소명은 ops 내부 제한 ID 경로로 그 제한의 사건에 잇는다.
@@ -151,7 +151,7 @@ export class SupportAppeals {
   async confirmFraudViewed(actor: { accountId: string }, caseId: string): Promise<void> {
     const mine = (await this.d.views.list(actor.accountId)).some((v) => v.caseId === caseId && v.caseStatus !== 'CLEARED');
     if (!mine) throw problem('not-found', 404, '소명 요청을 찾을 수 없습니다');
-    if (!this.#notices) throw problem('dependency-unavailable', 503, '지금은 열람을 남길 수 없습니다');
+    if (!this.#notices) throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
     await this.#notices.viewed(actor.accountId, caseId);
   }
 

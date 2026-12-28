@@ -260,6 +260,23 @@ describe('F-06-8 예매 확정 알림', () => {
     expect(inbox.rows.size).toBe(0);
   });
 
+  test('N-T25 공연 정보를 끝내 읽지 못했을 때 보류 쓰기가 실패하면 한 번만 쓰고 그 오류를 올린다', async () => {
+    const t = setupBooking();
+    let holds = 0;
+    const intake = new NotificationIntake({
+      store: t.store,
+      jobWriter: new MemoryNotificationIntakeWriter(t.store, new MemoryNotificationInboxStore()),
+      clock: t.clock,
+      optOutKey: OPTOUT_KEY,
+      noticeReader: t.noticeReader,
+      catalog: { ...t.catalog, getBookingNotice: async () => undefined },
+      heldEvents: { hold: async () => { holds += 1; throw new Error('보류 쓰기 실패'); } } as never,
+      signals: t.signals,
+    });
+    await expect(intake.bookingConfirmed(eventOf(t))).rejects.toThrow('보류 쓰기 실패');
+    expect(holds).toBe(1);
+  });
+
   test('N-T28 vars의 seller·name·phone은 거부되고 예매번호 끝 4자리만 넣는다', () => {
     const allowed = {
       productionName: '겨울 콘서트',

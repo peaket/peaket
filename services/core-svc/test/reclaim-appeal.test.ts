@@ -45,6 +45,13 @@ beforeEach(() => {
 
 const submit = (targetId: string = APPROVAL) => appeals.submit({ accountId: ME }, idem(), { kind: 'RECLAIM', targetId, body: '친구에게 받았습니다' });
 
+describe('대상을 확인하지 못할 때', () => {
+  test('503의 제목은 오류 목록의 제목이다', async () => {
+    answer = async () => ({ result: 'UNAVAILABLE' });
+    await expect(submit()).rejects.toMatchObject({ slug: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
+  });
+});
+
 describe('예고와 결과 알림', () => {
   test('예고와 결과를 이메일·웹 푸시로 한 번씩 알리고, 같은 상태를 다시 받아도 늘지 않는다', async () => {
     await reclaims.apply(view());
