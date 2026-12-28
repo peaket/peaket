@@ -15,6 +15,7 @@ import { isUnauthorizedError } from '@/shared/api/refresh';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { AppShell } from '@/widgets/app-shell';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
+import { VoucherQr } from '@/shared/ui/VoucherQr';
 import { badgeClass } from '@/widgets/order-history';
 import {
   cancellationsOf,
@@ -382,13 +383,17 @@ function GoodsView({ d }: { d: ShopOrderDetail }) {
           <dl className="kv">
             <dt>수령 시간대</dt>
             <dd>{pickupWindow || '공연 당일 현장에서 확인해 주세요'}</dd>
-            {d.pickupVoucher?.code ? (
-              <>
-                <dt>교환권 번호</dt>
-                <dd className="mono">{d.pickupVoucher.code}</dd>
-              </>
-            ) : null}
           </dl>
+          {d.pickupVoucher?.code ? (
+            <div className="card-flat col" style={{ gap: 8, padding: '14px 16px', alignItems: 'flex-start' }}>
+              <span className="t-sm">현장 수령 때 이 교환권을 보여 주세요</span>
+              <VoucherQr code={d.pickupVoucher.code} />
+              <span className="t-xs muted">교환권 번호</span>
+              <span className="mono t-xs" style={{ wordBreak: 'break-all' }}>
+                {d.pickupVoucher.code}
+              </span>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
