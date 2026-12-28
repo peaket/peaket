@@ -47,6 +47,7 @@ test('S-T41 ⑫ LCH-080_ 상세가 아티스트와 지급대행 등록 값을 �
     { pgStore: 'STANDARD', status: 'PARTIALLY_APPROVED' },
     { pgStore: 'ESCROW', status: 'APPROVAL_REQUIRED' },
     { pgStore: 'ONSITE', status: 'APPROVED' },
+    { pgStore: null, status: 'APPROVED' },
   ]);
   assert.equal(d.pgRegistration.portonePartnerRegistered, true);
   assert.equal(d.requestedPlace, true);

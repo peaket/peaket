@@ -14,7 +14,7 @@ import * as zod from 'zod';
 export const PayoutBatch = zod.object({
   "batchId": zod.string().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
+  "pgStore": zod.string().optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date().optional(),
   "totalAmount": zod.int().optional(),
   "statementCount": zod.int().optional(),

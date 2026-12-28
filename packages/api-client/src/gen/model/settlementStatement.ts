@@ -12,7 +12,6 @@
 import type { SettlementStatementHoldReason } from './settlementStatementHoldReason';
 import type { SettlementStatementKind } from './settlementStatementKind';
 import type { SettlementStatementPg } from './settlementStatementPg';
-import type { SettlementStatementPgStore } from './settlementStatementPgStore';
 import type { SettlementStatementStatus } from './settlementStatementStatus';
 
 /**
@@ -31,7 +30,7 @@ export interface SettlementStatement {
   eventId?: string;
   pg?: SettlementStatementPg;
   /** 토스페이먼츠 결제 상점(ESCROW는 굿즈 택배) */
-  pgStore?: SettlementStatementPgStore;
+  pgStore?: string;
   /** 상품 정산서의 주 시작(KST) */
   periodStart?: string;
   /** 상품 정산서의 주 끝(KST) */

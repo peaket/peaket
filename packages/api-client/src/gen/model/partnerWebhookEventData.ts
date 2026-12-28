@@ -51,7 +51,7 @@ export type PartnerWebhookEventData = {
   eventId?: string;
   pg: 'TOSS' | 'PORTONE';
   /** 토스페이먼츠 결제 상점(토스페이먼츠만) */
-  pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
+  pgStore?: string;
   /** 상품 정산서의 주 시작(KST) */
   periodStart?: string;
   /** 상품 정산서의 주 끝(KST) */
@@ -71,7 +71,7 @@ export type PartnerWebhookEventData = {
   kind: 'EVENT' | 'PRODUCT';
   pg: 'TOSS' | 'PORTONE';
   /** 토스페이먼츠만 */
-  pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
+  pgStore?: string;
   amount: number;
   paidAt: string;
 } | {
@@ -80,7 +80,7 @@ export type PartnerWebhookEventData = {
   kind: 'EVENT' | 'PRODUCT';
   pg: 'TOSS' | 'PORTONE';
   /** 토스페이먼츠만 */
-  pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
+  pgStore?: string;
   amount: number;
   failedAt: string;
 } | {

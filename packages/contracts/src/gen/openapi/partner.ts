@@ -1167,7 +1167,7 @@ export const GetPartnerEventSettlementsResponseItem = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.string().optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -1214,7 +1214,7 @@ export const ListPartnerProductSettlementsResponse = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.string().optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -3536,7 +3536,7 @@ export const DeletePartnerSaleEligibilityListResponse = zod.void()
 export const GetPartnerSeatmapTemplatesResponse = zod.object({
   "items": zod.array(zod.object({
   "templateId": zod.string().optional().describe('venue kind TEMPLATE의 ID'),
-  "code": zod.enum(['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT', 'KSPO-DOME', 'GOCHEOK-SKYDOME', 'INSPIRE-ARENA', 'JAMSIL-ARENA', 'OLYMPIC-HANDBALL', 'JANGCHUNG-ARENA', 'OLYMPIC-HALL', 'BLUESQUARE-WON', 'PEACE-HALL']).optional(),
+  "code": zod.string().optional(),
   "name": zod.string().optional().describe('예 \'실내 아레나 · 엔드 스테이지\'. 실제 공연장이면 공연장 이름이다'),
   "venueName": zod.string().nullish().describe('실제 공연장의 구역 구성을 따른 템플릿이면 공연장 이름. 흔한 모양이면 null(ADR-0609)'),
   "capacityNote": zod.string().nullish().describe('실제 공연장 템플릿의 좌석 수 근거(예 \'공개된 총 좌석 15,000석\'). 흔한 모양이면 null'),
@@ -3596,7 +3596,7 @@ export const getPartnerSeatmapTemplateResponseTwoLayoutSectionsItemFillRuleFacin
 
 export const GetPartnerSeatmapTemplateResponse = zod.object({
   "templateId": zod.string().optional().describe('venue kind TEMPLATE의 ID'),
-  "code": zod.enum(['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT', 'KSPO-DOME', 'GOCHEOK-SKYDOME', 'INSPIRE-ARENA', 'JAMSIL-ARENA', 'OLYMPIC-HANDBALL', 'JANGCHUNG-ARENA', 'OLYMPIC-HALL', 'BLUESQUARE-WON', 'PEACE-HALL']).optional(),
+  "code": zod.string().optional(),
   "name": zod.string().optional().describe('예 \'실내 아레나 · 엔드 스테이지\'. 실제 공연장이면 공연장 이름이다'),
   "venueName": zod.string().nullish().describe('실제 공연장의 구역 구성을 따른 템플릿이면 공연장 이름. 흔한 모양이면 null(ADR-0609)'),
   "capacityNote": zod.string().nullish().describe('실제 공연장 템플릿의 좌석 수 근거(예 \'공개된 총 좌석 15,000석\'). 흔한 모양이면 null'),
@@ -4990,7 +4990,7 @@ export const CreatePartnerMerchShipmentImportResponse = zod.object({
   "row": zod.int().describe('CSV 줄 번호(머리 줄 다음이 2)'),
   "itemId": zod.uuid().nullish().describe('항목 번호로 적은 파일에만'),
   "orderNumber": zod.string().nullish().describe('주문 번호로 적은 파일에만(ADR-0649)'),
-  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE', 'ALREADY_SHIPPED']).describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
+  "reason": zod.string().describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
 }))
 }).describe('송장 CSV 묶음 등록 결과. 실패 행만 싣는다')
 
@@ -5009,7 +5009,7 @@ export const CreatePartnerMerchShipmentImportPreviewResponse = zod.object({
   "row": zod.int().describe('CSV 줄 번호(머리 줄 다음이 2)'),
   "itemId": zod.uuid().nullish().describe('항목 번호로 적은 파일에만'),
   "orderNumber": zod.string().nullish().describe('주문 번호로 적은 파일에만(ADR-0649)'),
-  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE', 'ALREADY_SHIPPED']).describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
+  "reason": zod.string().describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
 }))
 }).describe('송장 CSV 묶음 등록 결과. 실패 행만 싣는다')
 

@@ -7,7 +7,7 @@ import { type PgRegistration, type SaleReviewDetail, SELLER_STORE_LABEL } from '
 function tossText({ tossEnabled, tossSellers }: PgRegistration): string {
   if (!tossEnabled) return '연동 전';
   if (tossSellers.length === 0) return '셀러 등록 전';
-  return tossSellers.map((s) => `${SELLER_STORE_LABEL[s.pgStore]} 상점 ${sellerStatusLabel(s.status)}`).join(' · ');
+  return tossSellers.map((s) => `${s.pgStore === null ? '알 수 없는' : SELLER_STORE_LABEL[s.pgStore]} 상점 ${sellerStatusLabel(s.status)}`).join(' · ');
 }
 
 function portoneText({ portoneEnabled, portonePartnerRegistered }: PgRegistration): string {

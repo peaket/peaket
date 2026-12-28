@@ -148,6 +148,11 @@ test('J-T42 ③ 정산서 탭 실제 판에는 목업 값이 0건이다(보드�
   assert.doesNotMatch(live, /배상/);
 });
 
+test("BX-T11 ⑮ 화면이 모르는 결제 상점의 정산서는 '일반'이 아니라 알 수 없는 상점으로 보인다", () => {
+  const v = settleStatementsView([statement({ pgStore: 'NEW_STORE' })]);
+  assert.deepEqual(v.groups[0].items.map((i) => i.storeTitle), ['토스페이먼츠 알 수 없는 상점']);
+});
+
 test("BX-T11 ⑬ 현장 단말기 정산서는 토스페이먼츠 묶음 안에 '현장 단말기'로 따로 보인다", () => {
   const v = settleStatementsView([statement(), statement({ statementId: 's-onsite', pgStore: 'ONSITE' })]);
   assert.deepEqual(v.groups.map((g) => [g.pg, g.items.map((i) => i.storeTitle)]), [['TOSS', ['토스페이먼츠 일반', '토스페이먼츠 현장 단말기']]]);

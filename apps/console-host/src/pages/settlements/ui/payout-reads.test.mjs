@@ -87,3 +87,13 @@ test("BX-T11 ⑫ 매표소 단말기 상점의 지급 묶음과 정산서는 '�
   assert.ok(s.text().includes('토스페이먼츠 현장 단말기 상점'));
   assert.ok(s.text().includes('토스 현장 단말기'));
 });
+
+test("BX-T11 ⑭ 화면이 모르는 결제 상점은 '일반'이 아니라 알 수 없는 상점으로 보인다", async (t) => {
+  const s = await openPayouts(t, payoutServer({
+    'GET /v1/ops/payout-batches': page([batch('b-1', { pgStore: 'NEW_STORE' })]),
+    'GET /v1/ops/settlements': page([{ statementId: 's-1', kind: 'EVENT', eventId: 'e-1', pg: 'TOSS', pgStore: 'NEW_STORE', grossAmount: 1000, refundAmount: 0, commissionAmount: 0, commissionVat: 0, offsetAmount: 0, payoutAmount: 1000, status: 'HELD', holdReason: 'KYC', payoutDate: DATE }]),
+  }));
+  assert.ok(s.text().includes('토스페이먼츠 알 수 없는 상점'));
+  assert.ok(s.text().includes('토스 알 수 없는 상점'));
+  assert.doesNotMatch(s.text(), /토스페이먼츠 일반 상점|토스 일반|NEW_STORE/);
+});

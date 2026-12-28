@@ -9,11 +9,10 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import type { OpsPgRegistrationTossSellersItemPgStore } from './opsPgRegistrationTossSellersItemPgStore';
 import type { OpsPgRegistrationTossSellersItemStatus } from './opsPgRegistrationTossSellersItemStatus';
 
 export type OpsPgRegistrationTossSellersItem = {
-  pgStore?: OpsPgRegistrationTossSellersItemPgStore;
+  pgStore?: string;
   /** @nullable */
   status?: OpsPgRegistrationTossSellersItemStatus;
 };

@@ -9,7 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import type { PartnerMerchShipmentImportResultFailedRowsItemReason } from './partnerMerchShipmentImportResultFailedRowsItemReason';
 
 export type PartnerMerchShipmentImportResultFailedRowsItem = {
   /** CSV 줄 번호(머리 줄 다음이 2) */
@@ -25,5 +24,5 @@ export type PartnerMerchShipmentImportResultFailedRowsItem = {
      */
   orderNumber?: string | null;
   /** ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649) */
-  reason: PartnerMerchShipmentImportResultFailedRowsItemReason;
+  reason: string;
 };

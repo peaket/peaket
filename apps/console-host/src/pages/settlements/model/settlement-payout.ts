@@ -17,11 +17,13 @@ export interface PgBalance {
 /** 결제 상점. ONSITE는 매표소 단말기다(ADR-0648) */
 export type PgStore = 'STANDARD' | 'ESCROW' | 'ONSITE';
 export const PG_STORE_LABEL: Readonly<Record<PgStore, string>> = { STANDARD: '일반', ESCROW: '에스크로', ONSITE: '현장 단말기' };
+/** 결제 상점은 늘 수 있다(계약의 x-extensible-enum). null은 이 화면이 모르는 상점이다 */
+export const storeName = (store: PgStore | null): string => (store === null ? '알 수 없는' : PG_STORE_LABEL[store]);
 
 export interface BatchRow {
   batchId: string;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: PgStore;
+  pgStore: PgStore | null;
   payoutDate: string;
   totalAmount: number;
   statementCount: number;
@@ -47,7 +49,7 @@ export interface StatementRow {
   periodStart: string | null;
   periodEnd: string | null;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: PgStore;
+  pgStore: PgStore | null;
   grossAmount: number;
   refundAmount: number;
   commissionAmount: number;
@@ -215,9 +217,11 @@ function mapPgBalance(raw: unknown): PgBalance | null {
   };
 }
 
-const pgStoreOf = (v: unknown): PgStore => (v === 'ESCROW' || v === 'ONSITE' ? v : 'STANDARD');
+const isPgStore = (v: unknown): v is PgStore => typeof v === 'string' && Object.hasOwn(PG_STORE_LABEL, v);
+/** 모르는 상점을 일반으로 읽으면 다른 잔액의 돈으로 보인다 */
+const pgStoreOf = (v: unknown): PgStore | null => (isPgStore(v) ? v : null);
 
-/** 묶음 한 줄. PG·보관 방식이 모르는 값이면 TOSS·STANDARD로 두고, 승인 기한이 없으면 지급일에서 규칙대로 채운다 */
+/** 묶음 한 줄. PG가 모르는 값이면 TOSS로 두고, 승인 기한이 없으면 지급일에서 규칙대로 채운다 */
 export function mapBatch(raw: Record<string, unknown>): BatchRow {
   const pg = raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS';
   return {
@@ -388,7 +392,7 @@ export function holdLabel(reason: string | null): string {
 
 /** '토스페이먼츠 에스크로 상점'. 포트원은 상점을 나누지 않는다 */
 export const storeLabel = ({ pg, pgStore }: Pick<BatchRow, 'pg' | 'pgStore'>): string =>
-  pg === 'PORTONE' ? '포트원' : `토스페이먼츠 ${PG_STORE_LABEL[pgStore]} 상점`;
+  pg === 'PORTONE' ? '포트원' : `토스페이먼츠 ${storeName(pgStore)} 상점`;
 
 /** 판매자. 상호를 모르면 모른다고 적는다 */
 export const promoterText = (name: string | null): string => name ?? '상호 확인 전';

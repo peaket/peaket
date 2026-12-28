@@ -11,7 +11,6 @@
  */
 import type { PayoutBatchPg } from './payoutBatchPg';
 import type { PayoutBatchPgBalance } from './payoutBatchPgBalance';
-import type { PayoutBatchPgStore } from './payoutBatchPgStore';
 import type { PayoutBatchStatus } from './payoutBatchStatus';
 
 /**
@@ -21,7 +20,7 @@ export interface PayoutBatch {
   batchId?: string;
   pg?: PayoutBatchPg;
   /** 토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062) */
-  pgStore?: PayoutBatchPgStore;
+  pgStore?: string;
   payoutDate?: string;
   totalAmount?: number;
   statementCount?: number;

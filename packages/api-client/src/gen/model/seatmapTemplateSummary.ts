@@ -9,7 +9,6 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import type { SeatmapTemplateSummaryCode } from './seatmapTemplateSummaryCode';
 import type { SeatmapTemplateSummaryFamily } from './seatmapTemplateSummaryFamily';
 import type { SeatmapTemplateSummaryVariantsItem } from './seatmapTemplateSummaryVariantsItem';
 
@@ -19,7 +18,7 @@ import type { SeatmapTemplateSummaryVariantsItem } from './seatmapTemplateSummar
 export interface SeatmapTemplateSummary {
   /** venue kind TEMPLATE의 ID */
   templateId?: string;
-  code?: SeatmapTemplateSummaryCode;
+  code?: string;
   /** 예 '실내 아레나 · 엔드 스테이지'. 실제 공연장이면 공연장 이름이다 */
   name?: string;
   /**

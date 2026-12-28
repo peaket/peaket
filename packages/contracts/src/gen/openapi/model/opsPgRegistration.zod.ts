@@ -15,7 +15,7 @@ export const OpsPgRegistration = zod.object({
   "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
   "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
   "tossSellers": zod.array(zod.object({
-  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
+  "pgStore": zod.string().optional(),
   "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
 })).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
   "portonePartnerRegistered": zod.boolean().optional(),

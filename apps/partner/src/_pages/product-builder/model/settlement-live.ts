@@ -37,7 +37,7 @@ export const HOLD_REASON_LABEL: Record<NonNullable<SettlementStatement['holdReas
   SALE_SUSPENDED: '판매 중지',
 };
 
-export const PG_STORE_LABEL: Record<NonNullable<SettlementStatement['pgStore']>, string> = {
+export const PG_STORE_LABEL: Readonly<Record<string, string>> = {
   STANDARD: '토스페이먼츠 일반',
   ESCROW: '토스페이먼츠 에스크로',
   ONSITE: '토스페이먼츠 현장 단말기',
@@ -83,7 +83,8 @@ export function latestWeekPayout(statements: readonly SettlementStatement[]): { 
 }
 
 export function statementTitle(s: SettlementStatement): string {
-  return s.pgStore ? PG_STORE_LABEL[s.pgStore] : s.pg === 'PORTONE' ? '포트원' : '토스페이먼츠';
+  if (s.pg === 'PORTONE') return '포트원';
+  return s.pgStore ? (PG_STORE_LABEL[s.pgStore] ?? '토스페이먼츠 알 수 없는 상점') : '토스페이먼츠';
 }
 
 export function statusText(s: SettlementStatement): string {

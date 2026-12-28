@@ -151,8 +151,8 @@ const isSellerStore = (v: unknown): v is SellerStore => typeof v === 'string' &&
 export interface PgRegistration {
   tossEnabled: boolean;
   portoneEnabled: boolean;
-  /** status가 null이면 아직 등록하지 않은 상점이다 */
-  tossSellers: { pgStore: SellerStore; status: string | null }[];
+  /** pgStore가 null이면 이 화면이 모르는 상점이고, status가 null이면 아직 등록하지 않은 상점이다 */
+  tossSellers: { pgStore: SellerStore | null; status: string | null }[];
   portonePartnerRegistered: boolean;
 }
 
@@ -234,8 +234,7 @@ export function mapPayout(raw: Record<string, unknown>): Pick<SaleReviewDetail, 
   if (Array.isArray(g?.tossSellers)) {
     for (const x of g.tossSellers as unknown[]) {
       const s = x as Record<string, unknown>;
-      if (!isSellerStore(s.pgStore)) continue;
-      sellers.push({ pgStore: s.pgStore, status: typeof s.status === 'string' ? s.status : null });
+      sellers.push({ pgStore: isSellerStore(s.pgStore) ? s.pgStore : null, status: typeof s.status === 'string' ? s.status : null });
     }
   }
   const pgRegistration =

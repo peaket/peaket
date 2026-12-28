@@ -10,7 +10,7 @@ type HoldReason = 'KYC' | 'ACCOUNT_CHANGE' | 'BALANCE' | 'ACCOUNT_MISMATCH' | 'S
 export interface EventStatementRaw {
   statementId?: string;
   pg?: Pg;
-  pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
+  pgStore?: string;
   grossAmount?: number;
   refundAmount?: number;
   commissionAmount?: number;
@@ -114,10 +114,11 @@ function adjustmentTextOf(value: number | undefined): string | null {
   return `수기 조정 ${value < 0 ? '−' : '+'}${wonText(Math.abs(value))}`;
 }
 
+const STORE_TITLES: Readonly<Record<string, string>> = { STANDARD: '토스페이먼츠 일반', ESCROW: '토스페이먼츠 에스크로', ONSITE: '토스페이먼츠 현장 단말기' };
+
 function storeTitle(s: EventStatementRaw): string {
   if (s.pg === 'PORTONE') return '포트원';
-  if (s.pgStore === 'ONSITE') return '토스페이먼츠 현장 단말기';
-  return s.pgStore === 'ESCROW' ? '토스페이먼츠 에스크로' : '토스페이먼츠 일반';
+  return STORE_TITLES[s.pgStore ?? ''] ?? '토스페이먼츠 알 수 없는 상점';
 }
 
 function itemView(s: EventStatementRaw): SettleItemView {

@@ -29,6 +29,8 @@ test('J-T18 상품 정산서 금액은 원 단위로 쉼표를 찍는다', () =>
 test('J-T18 결제 상점과 기간을 화면 말로 바꾼다', () => {
   assert.equal(statementTitle(statement()), '토스페이먼츠 에스크로');
   assert.equal(statementTitle(statement({ pgStore: 'STANDARD' })), '토스페이먼츠 일반');
+  assert.equal(statementTitle(statement({ pgStore: 'NEW_STORE' })), '토스페이먼츠 알 수 없는 상점');
+  assert.equal(statementTitle(statement({ pg: 'PORTONE', pgStore: 'STANDARD' })), '포트원');
   assert.equal(periodText(statement()), '2026-10-05 ~ 2026-10-11');
 });
 

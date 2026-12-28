@@ -39,7 +39,7 @@ export const seatmapTemplateTwoLayoutSectionsItemFillRuleFacingDegMax = 359;
 
 export const SeatmapTemplate = zod.object({
   "templateId": zod.string().optional().describe('venue kind TEMPLATE의 ID'),
-  "code": zod.enum(['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT', 'KSPO-DOME', 'GOCHEOK-SKYDOME', 'INSPIRE-ARENA', 'JAMSIL-ARENA', 'OLYMPIC-HANDBALL', 'JANGCHUNG-ARENA', 'OLYMPIC-HALL', 'BLUESQUARE-WON', 'PEACE-HALL']).optional(),
+  "code": zod.string().optional(),
   "name": zod.string().optional().describe('예 \'실내 아레나 · 엔드 스테이지\'. 실제 공연장이면 공연장 이름이다'),
   "venueName": zod.string().nullish().describe('실제 공연장의 구역 구성을 따른 템플릿이면 공연장 이름. 흔한 모양이면 null(ADR-0609)'),
   "capacityNote": zod.string().nullish().describe('실제 공연장 템플릿의 좌석 수 근거(예 \'공개된 총 좌석 15,000석\'). 흔한 모양이면 null'),

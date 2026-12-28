@@ -20,12 +20,12 @@ export interface SellerLine {
 
 type Registration = PromoterDetail['pgRegistration'];
 
-const SELLER_STORE_NAMES = { STANDARD: '일반 상점', ESCROW: '에스크로 상점(굿즈 택배)', ONSITE: '현장 단말기 상점(매표소)' } as const;
+const SELLER_STORE_NAMES: Readonly<Record<string, string>> = { STANDARD: '일반 상점', ESCROW: '에스크로 상점(굿즈 택배)', ONSITE: '현장 단말기 상점(매표소)' };
 
 /** 토스페이먼츠 셀러는 결제 상점마다 따로 등록한다 */
 export const sellerLines = ({ tossSellers = [] }: Registration): SellerLine[] =>
   tossSellers.map(({ pgStore, status }) => ({
-    store: SELLER_STORE_NAMES[pgStore ?? 'STANDARD'],
+    store: SELLER_STORE_NAMES[pgStore ?? ''] ?? '알 수 없는 상점',
     status: status ? (SELLER_STATUS_LABELS[status] ?? '확인 필요') : '등록 전',
     tone: SELLER_STATUS_TONE[status ?? ''] ?? '',
   }));

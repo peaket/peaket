@@ -46,13 +46,13 @@ test('SCR-065 ② 목록이 100곳을 넘으면 커서로 이어 받는다', asy
 test('SCR-065 ③ 결제사 등록 탭은 상점마다의 셀러 상태와 은행 이름·끝 4자리를 보이고, KYC가 필요하면 상점관리자 링크를 준다', async (t) => {
   const registered = detail('p-a', '가 파트너', {
     payoutAccount: { bankCode: '88', last4: '4321', holdUntil: '2026-12-30T01:00:00.000Z', holderVerified: true },
-    pgRegistration: { ...OFF, tossEnabled: true, portoneEnabled: true, portonePartnerRegistered: true, tossSellers: [{ pgStore: 'STANDARD', status: 'KYC_REQUIRED' }, { pgStore: 'ESCROW', status: 'SOMETHING_NEW' }] },
+    pgRegistration: { ...OFF, tossEnabled: true, portoneEnabled: true, portonePartnerRegistered: true, tossSellers: [{ pgStore: 'STANDARD', status: 'KYC_REQUIRED' }, { pgStore: 'ESCROW', status: 'SOMETHING_NEW' }, { pgStore: 'NEW_STORE', status: 'APPROVED' }] },
   });
   const s = await openPartners(t, { routes: { [`GET ${PATH}/p-a`]: ok(registered) } });
   await s.click(s.button('결제사 등록'));
   const text = s.text().replace(/\s+/g, ' ');
-  for (const part of ['일반 상점', 'KYC 필요', '에스크로 상점', '확인 필요', '등록됨', '신한은행 ****4321', '12/30(수) 10:00 KST까지', '2영업일 안에 끝납니다']) assert.ok(text.includes(part), `${part}이 없다: ${text}`);
-  assert.doesNotMatch(text, /KYC_REQUIRED|SOMETHING_NEW|확인 안 됨/);
+  for (const part of ['일반 상점', 'KYC 필요', '에스크로 상점', '확인 필요', '알 수 없는 상점', '등록됨', '신한은행 ****4321', '12/30(수) 10:00 KST까지', '2영업일 안에 끝납니다']) assert.ok(text.includes(part), `${part}이 없다: ${text}`);
+  assert.doesNotMatch(text, /KYC_REQUIRED|SOMETHING_NEW|NEW_STORE|확인 안 됨/);
   assert.ok(s.all((n) => n.tag === 'a' && n.getAttribute('href') === 'https://app.tosspayments.com').length === 1);
 });
 
