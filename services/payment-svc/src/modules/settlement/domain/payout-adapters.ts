@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { PayoutFailureClass, PayoutRecord, PgStore } from './settlement.js';
 import { TOSS_SECURITY_KEY, tossWebhookSignatureMatches } from '../../payment/index.js';
 import { parseProviderJson } from './provider-json.js';
-import { loadPortoneGatewayConfig } from '../../../config.js';
+import { loadPortoneGatewayConfig, loadPortonePayoutSimulator } from '../../../config.js';
 
 /** 토스 지급 한 건의 상한(10억 원 미만). settlement §5.2·J-T4 */
 export const TOSS_PAYOUT_MAX_AMOUNT = 999_999_999;
@@ -226,7 +226,7 @@ export function ledgerBalance(input: { approvedAmount: number; refundedAmount: n
   return input.approvedAmount - input.refundedAmount - input.pgFees - input.paidOut - input.peaketWithdrawn;
 }
 
-/** 포트원 지급대행(파트너 정산) 설정(F-07-7 계획 §5.1 (가), ADR-0370 결정 3). 주소·시크릿은 결제 포트원 설정과 같다 */
+/** 포트원 지급대행(파트너 정산) 설정(F-07-7 계획 §5.1 (가), ADR-0370 결정 3). 주소·시크릿은 결제 포트원 설정과 같다(시험 환경만 결제사 흉내로 따로 보낼 수 있다) */
 export interface PortonePayoutConfig {
   baseUrl: string;
   secret: string;
@@ -243,5 +243,6 @@ export function portonePayoutConfigured(env: Record<string, string | undefined>)
   if (contractId === '') throw new Error('PEAKET_PAYOUT_PORTONE_ENABLED=true인데 PEAKET_PAYOUT_PORTONE_CONTRACT_ID가 없다');
   const gateway = loadPortoneGatewayConfig(env);
   if (!gateway) throw new Error('PEAKET_PAYOUT_PORTONE_ENABLED=true인데 결제 포트원 설정(PEAKET_PG_PORTONE_SECRET 등)이 없다');
-  return { baseUrl: gateway.baseUrl, secret: gateway.secret, contractId };
+  const { baseUrl, secret } = loadPortonePayoutSimulator(env) ?? gateway;
+  return { baseUrl, secret, contractId };
 }

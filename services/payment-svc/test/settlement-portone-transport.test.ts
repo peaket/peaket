@@ -101,6 +101,29 @@ describe('J-T39 ⑤ 포트원 지급대행 켜짐 판정(ADR-0370 결정 3)', ()
     expect.assertions(6);
   });
 
+  test('J-T39 ⑤-5 시험 환경에서는 지급대행만 결제사 흉내로 따로 보낼 수 있다: 결제가 진짜 포트원 시크릿이어도 지급대행은 흉내 주소·시크릿이다', () => {
+    const env = portoneEnv('https://api.portone.io', { PEAKET_PG_PORTONE_SECRET: 'v2-real-test-secret', PEAKET_PAYOUT_PORTONE_URL: fake.url, PEAKET_PAYOUT_PORTONE_SECRET: PORTONE_SECRET });
+    expect(portonePayoutConfigured(env)).toEqual({ baseUrl: fake.url, secret: PORTONE_SECRET, contractId: PORTONE_CONTRACT_ID });
+  });
+
+  test.each([
+    ['운영', { PEAKET_ENV: 'prod', PEAKET_PAYOUT_PORTONE_URL: 'http://127.0.0.1:1', PEAKET_PAYOUT_PORTONE_SECRET: PORTONE_SECRET }],
+    ['PEAKET_ENV 없음', { PEAKET_ENV: undefined, PEAKET_PAYOUT_PORTONE_URL: 'http://127.0.0.1:1', PEAKET_PAYOUT_PORTONE_SECRET: PORTONE_SECRET }],
+    ['흉내용이 아닌 시크릿', { PEAKET_PAYOUT_PORTONE_URL: 'http://127.0.0.1:1', PEAKET_PAYOUT_PORTONE_SECRET: 'v2-other-secret' }],
+    ['흉내 시크릿으로 공식 주소', { PEAKET_PAYOUT_PORTONE_URL: 'https://api.portone.io', PEAKET_PAYOUT_PORTONE_SECRET: PORTONE_SECRET }],
+    ['주소만', { PEAKET_PAYOUT_PORTONE_URL: 'http://127.0.0.1:1' }],
+    ['시크릿만', { PEAKET_PAYOUT_PORTONE_SECRET: PORTONE_SECRET }],
+  ])('J-T39 ⑤-6 지급대행 흉내 설정이 틀리면 시작하지 않고 오류 글에 값이 없다: %s', (_name, over) => {
+    let message = '';
+    try {
+      portonePayoutConfigured(portoneEnv('https://api.portone.io', { PEAKET_PG_PORTONE_SECRET: 'v2-real-test-secret', ...over }));
+    } catch (e) {
+      message = String(e);
+    }
+    expect(message).toMatch(/PEAKET_PAYOUT_PORTONE_(URL|SECRET)/);
+    expect(message).not.toMatch(/sim_sk_f077|v2-real-test-secret|v2-other-secret|127\.0\.0\.1|api\.portone\.io/);
+  });
+
   test('J-T39 ⑤-4 시작 조립: 켜지면 HTTP 전송과 수기 정산건 갈래, 꺼지면 전송 없음과 지금의 수기 기록 게이트웨이다', () => {
     const logger = createPlatformLogger({ service: 'payment-svc', env: 'ci', version: 't', clock: fakeClock({ now: NOW }), level: 'info', destination: logSink().stream });
     const on = assemblePortonePlatform(portoneEnv(fake.url), { baseUrl: fake.url, clock: fakeClock({ now: NOW }), log: logger });

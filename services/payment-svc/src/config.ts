@@ -181,6 +181,23 @@ export function loadPortoneGatewayConfig(env: Record<string, string | undefined>
 }
 
 /**
+ * 지급대행(파트너 정산)만 결제사 흉내로 보내는 시험 환경 설정(PEAKET_PAYOUT_PORTONE_URL·PEAKET_PAYOUT_PORTONE_SECRET). 둘 다 없으면 undefined다.
+ * 결제를 진짜 포트원 시험 채널에 붙인 로컬 서버에서 예금주 조회·파트너 등록이 실제 포트원으로 나가지 않게 한다.
+ * @throws Error 하나만 있음, 시험 환경이 아님, 시뮬레이터용 시크릿(sim_sk_)이 아님, 포트원 공식 주소를 가리킴, 주소 모양이 틀림(시작 실패). 글에 비밀 값·주소 값을 싣지 않는다
+ */
+export function loadPortonePayoutSimulator(env: Record<string, string | undefined>): { baseUrl: string; secret: string } | undefined {
+  const baseUrl = env.PEAKET_PAYOUT_PORTONE_URL?.trim();
+  const secret = env.PEAKET_PAYOUT_PORTONE_SECRET?.trim();
+  if (!baseUrl && !secret) return undefined;
+  if (!baseUrl || !secret) throw new Error('PEAKET_PAYOUT_PORTONE_URL과 PEAKET_PAYOUT_PORTONE_SECRET은 함께 적는다');
+  if (!isTestEnv(env)) throw new Error('PEAKET_PAYOUT_PORTONE_URL은 시험 환경에서만 받는다(운영의 지급대행은 결제와 같은 포트원 설정을 쓴다)');
+  if (!secret.startsWith(SIMULATOR_SECRET_PREFIX)) throw new Error('PEAKET_PAYOUT_PORTONE_SECRET은 시뮬레이터용 시크릿만 받는다');
+  assertHttpUrl('PEAKET_PAYOUT_PORTONE_URL', baseUrl);
+  if (new URL(baseUrl).hostname === new URL(DEFAULT_PORTONE_API_URL).hostname) throw new Error('PEAKET_PAYOUT_PORTONE_URL이 포트원 공식 주소인데 시크릿이 시뮬레이터용이다');
+  return { baseUrl, secret };
+}
+
+/**
  * 포트원 채널의 하위 결제사 표를 읽는다(PEAKET_PG_PORTONE_CHANNEL_PROVIDERS: 채널 키 → 포트원 V2 PgProvider JSON, BUILD_ORDER PRF-203, docs/features/payment.md §2.2 '하위 결제사 검사의 첫 구현').
  * 포트원 설정이 없으면 undefined다. 값은 공식 목록 가운데 하나여야 하고, 쓰지 않는 채널 키는 받지 않는다(오타). local·ci 밖에서는 쓰는 채널 키마다 값이 있어야 한다.
  * @throws Error 포트원 설정 없이 값만 있음, JSON 객체가 아님, 쓰지 않는 키, 목록 밖이거나 빈 값, local·ci 밖에서 값이 빠진 채널(시작 실패). 글에 키·값을 싣지 않는다
@@ -367,7 +384,7 @@ export function loadPgCallGuardConfig(env: Record<string, string | undefined>): 
 }
 
 /** 외부 호출 클라이언트가 받는 주소 모양인지 본다(잘못된 주소가 듣기 시작한 뒤에 드러나지 않게). 값에 비밀번호가 있을 수 있어 글에 싣지 않는다 */
-function assertHttpUrl(name: 'PEAKET_PG_SIM_URL' | 'PEAKET_PG_TOSS_URL' | 'PEAKET_PG_PORTONE_URL', raw: string): void {
+function assertHttpUrl(name: 'PEAKET_PG_SIM_URL' | 'PEAKET_PG_TOSS_URL' | 'PEAKET_PG_PORTONE_URL' | 'PEAKET_PAYOUT_PORTONE_URL', raw: string): void {
   let url: URL;
   try {
     url = new URL(raw);

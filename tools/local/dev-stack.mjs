@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSales, syncSeatMapRefs } from './dev-clickhouse.mjs';
+import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
 import { watchSource } from './source-watch.mjs';
@@ -234,21 +235,9 @@ function parseEnvText(text) {
  * 파일 값은 이 프로세스의 payment-svc 환경으로만 넘기고 브라우저 묶음·로그에는 싣지 않는다.
  */
 function loadPgSecrets() {
-  const out = {};
   const file = process.env.PEAKET_PG_SECRETS_FILE?.trim() || join(ROOT, 'pg-secrets..env');
-  if (has(file)) {
-    for (const raw of readText(file).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n')) {
-      const line = raw.trim();
-      if (!line || line.startsWith('#')) continue;
-      const i = line.indexOf('=');
-      if (i <= 0) continue;
-      const key = line.slice(0, i).trim();
-      let value = line.slice(i + 1).trim();
-      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-      if (/^[A-Z0-9_]+$/.test(key) && value !== '') out[key] = value;
-    }
-  }
-  for (const key of ['PEAKET_PG_TOSS_SECRET_KEY', 'PEAKET_PG_TOSS_CLIENT_KEY', 'PEAKET_PG_TOSS_URL', 'PEAKET_PG_TOSS_CALLS_PER_SECOND']) {
+  const out = has(file) ? parsePgSecrets(readText(file)) : {};
+  for (const key of ['PEAKET_PG_TOSS_SECRET_KEY', 'PEAKET_PG_TOSS_CLIENT_KEY', 'PEAKET_PG_TOSS_URL', 'PEAKET_PG_TOSS_CALLS_PER_SECOND', ...PORTONE_KEYS, PORTONE_PROVIDERS_KEY]) {
     const value = process.env[key]?.trim();
     if (value) out[key] = value;
   }
@@ -259,17 +248,20 @@ function tossTestKeysReady(pgSecrets) {
   return Boolean(pgSecrets.PEAKET_PG_TOSS_SECRET_KEY && pgSecrets.PEAKET_PG_TOSS_CLIENT_KEY);
 }
 
-/** 스냅샷 시드에 남은 회차 결제사 지정(PORTONE)·전환·정지 행을 로컬 TOSS 기본값에 맞춘다 */
-async function syncLocalPaymentPg(tossReady) {
-  if (!tossReady) return;
-  const updated = await psql(
-    'peaket_demo_payment',
-    `update event_pg_config set pg_primary = 'TOSS', pg_fallback = null, updated_at = now()
-      where pg_primary <> 'TOSS' or pg_fallback is not null`,
-  );
+/**
+ * 토스 시험 키가 있으면 회차 결제사 지정을 로컬 기본값에 맞추고, 스냅샷에 남은 전환·정지 행을 지운다.
+ * core-svc가 자기 DB의 지정(원본)을 payment-svc에 주기로 다시 보내므로 두 DB를 함께 고친다. 사본만 고치면 몇 분 뒤 되돌아간다.
+ */
+async function syncLocalPaymentPg(pgSecrets) {
+  if (!tossTestKeysReady(pgSecrets)) return;
+  const portone = portoneTestKeys(pgSecrets);
+  if (portone.reason) console.warn(`[dev-stack] 포트원 시험 결제를 켜지 않는다: ${portone.reason}`);
+  const sql = localPgAssignmentSql(portone.ready);
+  await psql('peaket_demo_core', sql.core);
+  await psql('peaket_demo_payment', sql.payment);
   await psql('peaket_demo_payment', `delete from pg_switch`);
   await psql('peaket_demo_payment', `delete from payment_entry_pause`);
-  if ((updated.rowCount ?? 0) > 0) console.log(`로컬 회차 결제사 ${updated.rowCount}건을 TOSS로 맞췄다`);
+  console.log(`로컬 회차 결제사를 토스로 맞췄다${portone.ready ? `(회차 ${LOCAL_PORTONE_EVENT_ID}만 포트원)` : ''}`);
 }
 
 /** 로컬 판매 승인 요청에 쓰는 정산 계좌. 데모 시드(demo-seed.mjs)와 같은 신한은행(88) 가짜 계좌다 */
@@ -874,6 +866,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
             PEAKET_PG_DEFAULT: 'TOSS',
           }
         : { PEAKET_PG_DEFAULT: 'SIMULATOR' }),
+      ...(tossReady ? localPortoneEnv(pgSecrets, { url: `http://127.0.0.1:${P.pgSim}`, secret: keys.pgSim.secretKey }) : {}),
       PEAKET_PG_FALLBACK: 'none',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
@@ -1513,7 +1506,7 @@ async function up(argv) {
   await syncRealtimeSales(clickhouse);
   keepSyncingSales(clickhouse);
   const pgSecrets = loadPgSecrets();
-  await syncLocalPaymentPg(tossTestKeysReady(pgSecrets));
+  await syncLocalPaymentPg(pgSecrets);
 
   const envs = await buildEnvs(secretsMod, pgSecrets);
   mkdirSync(join(DEV, 'env'), { recursive: true });
