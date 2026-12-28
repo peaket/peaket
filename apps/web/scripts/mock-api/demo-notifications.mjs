@@ -1,6 +1,9 @@
 // 시연 목록의 알림함(로컬 전용, openapi listNotifications·getNotificationUnreadCount·createNotificationRead·createNotificationReadAll, SCR-072).
 // 24개: 읽지 않음 9, 읽음 15. kind는 서버의 알림 종류(services/core-svc/src/modules/notify/domain)와 같은 이름을 쓰고, 문구도 그 문안을 따른다.
+import { http } from 'msw';
+import { pageOf, respond } from './demo-http.mjs';
 import { iso, timeText, uuidOf } from './demo-model.mjs';
+import { reject } from './shared/rejection.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -51,7 +54,8 @@ function rowsOf(model, startedAt, { ticketIds, orderIds, inquiryIds }) {
   ];
 }
 
-export function createNotificationStore({ model, now, startedAt, ids }) {
+/** 알림함 처리기. signedIn은 로그인한 팬만 지나가게 하는 겹이다 */
+export function notificationHandlers({ model, now, startedAt, ids, signedIn }) {
   const items = rowsOf(model, startedAt, ids)
     .map(([ago, read, category, kind, title, body, url], i) => ({
       notificationId: uuidOf(`notification:${i}`),
@@ -67,32 +71,27 @@ export function createNotificationStore({ model, now, startedAt, ids }) {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const unreadCount = () => items.filter((n) => n.readAt === null).length;
 
-  function list({ url, send, paged, problem }) {
-    const categories = (url.searchParams.get('category') ?? '').split(',').filter(Boolean);
-    if (categories.some((c) => !CATEGORIES.has(c))) return problem(400, 'validation-failed', '모르는 분류입니다');
-    const unreadOnly = url.searchParams.get('unreadOnly') === 'true';
-    const shown = items.filter((n) => (!unreadOnly || n.readAt === null) && (categories.length === 0 || categories.includes(n.category)));
-    return send(200, { ...paged(shown, 20), unreadCount: unreadCount() });
+  /** 분류(쉼표로 여럿)와 읽지 않음으로 고른 알림 */
+  function filtered(query) {
+    const categories = (query.get('category') ?? '').split(',').filter(Boolean);
+    if (categories.some((c) => !CATEGORIES.has(c))) reject('validation-failed');
+    const unreadOnly = query.get('unreadOnly') === 'true';
+    return items.filter((n) => (!unreadOnly || n.readAt === null) && (categories.length === 0 || categories.includes(n.category)));
   }
 
-  function read({ params, send, problem }) {
-    const item = items.find((n) => n.notificationId === params[0]);
-    if (!item) return problem(404, 'not-found', '찾을 수 없습니다');
+  function markRead(notificationId) {
+    const item = items.find((n) => n.notificationId === notificationId) ?? reject('not-found');
     item.readAt ??= iso(now());
-    return send(204);
   }
 
-  function readAll({ send }) {
+  function markAllRead() {
     for (const n of items) n.readAt ??= iso(now());
-    return send(204);
   }
 
-  return {
-    routes: [
-      ['GET', /^\/v1\/notifications$/, list, 'fan'],
-      ['GET', /^\/v1\/notification-unread-count$/, ({ send }) => send(200, { count: unreadCount() }), 'fan'],
-      ['POST', /^\/v1\/notifications\/([^/]+)\/read$/, read, 'fan'],
-      ['POST', /^\/v1\/notification-read-all$/, readAll, 'fan'],
-    ],
-  };
+  return [
+    http.get('/v1/notifications', signedIn(respond(({ request }) => ({ ...pageOf(request, filtered(new URL(request.url).searchParams), 20), unreadCount: unreadCount() })))),
+    http.get('/v1/notification-unread-count', signedIn(respond(() => ({ count: unreadCount() })))),
+    http.post('/v1/notifications/:notificationId/read', signedIn(respond(({ params }) => markRead(params.notificationId)))),
+    http.post('/v1/notification-read-all', signedIn(respond(markAllRead))),
+  ];
 }

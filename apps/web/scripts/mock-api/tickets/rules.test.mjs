@@ -5,28 +5,29 @@ import { generateKeyPairSync } from 'node:crypto';
 import { createDeviceKeys } from './rules.ts';
 
 const publicKey = () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+const refusal = (reason) => ({ name: 'Error', reason });
 const registration = (over = {}) => ({ ticketId: 't-1', publicKey: publicKey(), reason: 'ISSUE', reauthenticated: false, ...over });
 
 test('GAT-010 다시 로그인하면 다른 키로 한 번 바꿀 수 있고, 24시간 안의 두 번째 교체는 거절한다', () => {
   const keys = createDeviceKeys();
   const first = keys.register(registration());
   const second = keys.register(registration({ reauthenticated: true }));
-  assert.equal(Buffer.from(second.keyId, 'base64url').length, 8);
-  assert.notEqual(second.keyId, first.keyId);
-  assert.deepEqual(keys.register(registration({ reauthenticated: true })), { rejected: 'too-many-requests' });
+  assert.equal(Buffer.from(second, 'base64url').length, 8);
+  assert.notEqual(second, first);
+  assert.throws(() => keys.register(registration({ reauthenticated: true })), refusal('too-many-requests'));
 });
 
 test('GAT-010 거절한 등록은 지금 키를 바꾸지 않는다', () => {
   const keys = createDeviceKeys();
   const mine = registration();
-  const { keyId } = keys.register(mine);
-  assert.deepEqual(keys.register(registration()), { rejected: 'reissue-required' });
-  assert.deepEqual(keys.register(mine), { keyId });
+  const keyId = keys.register(mine);
+  assert.throws(() => keys.register(registration()), refusal('reissue-required'));
+  assert.equal(keys.register(mine), keyId);
 });
 
 test('GAT-010 곡선 밖의 점과 부스 재발급은 거절한다', () => {
   const keys = createDeviceKeys();
   const x = Buffer.alloc(32, 1).toString('base64url');
-  assert.deepEqual(keys.register(registration({ publicKey: { x, y: x } })), { rejected: 'invalid-device-key' });
-  assert.deepEqual(keys.register(registration({ reason: 'BOOTH' })), { rejected: 'booth-not-authorized' });
+  assert.throws(() => keys.register(registration({ publicKey: { x, y: x } })), refusal('invalid-device-key'));
+  assert.throws(() => keys.register(registration({ reason: 'BOOTH' })), refusal('booth-not-authorized'));
 });

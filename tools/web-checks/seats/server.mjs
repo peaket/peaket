@@ -1,6 +1,6 @@
 // 5만 석 좌석 화면 시험 서버(S-T21·S-T31 ⑥, BAT-182). Docker 없이 도는 realtime-gw 대역이다(감독 결정 2026-11-20).
 // - 5만 석 좌석맵 파일·전체/구역 스냅샷을 내고, 스냅샷 요청 시각·구역·입장 토큰 유무를 기록한다.
-// - 좌석 스트림은 apps/web/scripts/mock-api/stream.mjs의 대역을 그대로 쓴다(같은 바이트·하위 프로토콜·4429/4403).
+// - 좌석 스트림은 apps/web/scripts/mock-api/seat-stream/의 대역을 그대로 쓴다(같은 바이트·하위 프로토콜·4429/4403).
 // - 검사 제어: GET /__seats/log, /__seats/reset, /__seats/delta?section=&count=&every=&seat=, /__seats/interval?ms=, /__seats/close?code=
 // - 전송 압축(F-08-1-net 계획 §2): 좌석맵 파일과 글 형식 정적 자원은 운영 CDN처럼 Accept-Encoding대로 br·gzip으로 보낸다.
 //   귀를 열기 전에 한 번만 미리 압축하고(요청마다 다시 압축하지 않는다), 응답마다 전송 한 줄을 /__seats/log의 transfers에 남긴다.
@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { createSeatStreamMock } from '../../../apps/web/scripts/mock-api/stream.mjs';
+import { createSeatStreamMock } from '../../../apps/web/scripts/mock-api/seat-stream/handlers.ts';
 import { COMPRESSIBLE, fileIndex, keyOfUrl, pickEncoding, precompress } from '../lib/serve.mjs';
 import { SECTIONS, SEATS_PER_SECTION, fullSnapshot, sectionSnapshot, layoutFile } from './layout.mjs';
 import { PRELOAD_LIST_URL, WARM_PAGE_URL, lateSeatAssets, seatPreloadAssets } from './preload.mjs';
@@ -220,7 +220,7 @@ export async function startSeatsServer({ port, host = '127.0.0.1', dist, layoutB
     }
   });
   // 좌석 스트림(WebSocket 업그레이드)만 받는다. 다른 업그레이드는 대역이 404로 거절한다
-  server.on('upgrade', (req, socket) => stream.handleUpgrade(req, socket));
+  server.on('upgrade', (req, socket, head) => stream.handleUpgrade(req, socket, head));
   return new Promise((ok, no) => {
     server.once('error', no);
     server.listen(port, host, () => {

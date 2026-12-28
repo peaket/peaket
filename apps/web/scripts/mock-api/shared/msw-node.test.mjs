@@ -7,10 +7,8 @@ import { http, HttpResponse } from 'msw';
 import { answerWithMsw } from './msw-node.ts';
 
 // real-time: 연결 끊김·머리 두 줄·연결 재사용은 진짜 소켓에서만 드러난다 ADR-0632
-async function serve(t, handlers, fallback = (req, res) => res.writeHead(404).end()) {
-  const server = createServer(async (req, res) => {
-    if (!(await answerWithMsw({ req, res, handlers, headers: { 'cache-control': 'no-store' } }))) fallback(req, res);
-  });
+async function serve(t, handlers) {
+  const server = createServer((req, res) => answerWithMsw({ req, res, handlers, headers: { 'cache-control': 'no-store' } }));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
@@ -20,10 +18,12 @@ async function serve(t, handlers, fallback = (req, res) => res.writeHead(404).en
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test('ADR-0632 맡지 않은 경로는 본문을 남겨 둔 채 넘긴다', async (t) => {
-  const base = await serve(t, [http.post('/mine', () => HttpResponse.json({}))], (req, res) => req.pipe(res));
-  const r = await fetch(`${base}/other`, { method: 'POST', body: '남은 본문' });
-  assert.equal(await r.text(), '남은 본문');
+test('ADR-0632 맡은 처리기가 없으면 404 문제로 답한다', async (t) => {
+  const base = await serve(t, [http.get('/mine', () => HttpResponse.json({}))]);
+  const r = await fetch(`${base}/other`);
+  assert.equal(r.status, 404);
+  assert.equal(r.headers.get('content-type'), 'application/problem+json');
+  assert.deepEqual(await r.json(), { type: 'about:blank', title: 'Not Found', status: 404 });
 });
 
 test('ADR-0632 쿠키 둘을 머리 두 줄로 내고, 공통 머리보다 처리기의 머리가 이긴다', async (t) => {
@@ -33,7 +33,6 @@ test('ADR-0632 쿠키 둘을 머리 두 줄로 내고, 공통 머리보다 처�
   assert.equal(r.status, 204);
   assert.deepEqual(r.headers.getSetCookie(), cookies);
   assert.equal(r.headers.get('cache-control'), 'public');
-  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
 });
 
 test('ADR-0632 손님이 끊으면 처리기의 request.signal이 울린다', { timeout: 5_000 }, async (t) => {
@@ -73,4 +72,11 @@ test('ADR-0632 처리기가 던지면 500으로 답하고 까닭을 남긴다', 
   const base = await serve(t, [http.get('/boom', () => { throw new Error('boom'); })]);
   assert.equal((await fetch(`${base}/boom`)).status, 500);
   assert.equal(logged.mock.calls[0].arguments[0].message, 'boom');
+});
+
+test('ADR-0632 JSON 본문의 < > &를 유니코드 꼴로 바꾸고, 해석한 값은 그대로다', async (t) => {
+  const base = await serve(t, [http.get('/echo', ({ request: r }) => HttpResponse.json({ q: new URL(r.url).searchParams.get('q') }))]);
+  const raw = await (await fetch(`${base}/echo?q=${encodeURIComponent('<b>&')}`)).text();
+  assert.equal(raw, '{"q":"\\u003cb\\u003e\\u0026"}');
+  assert.deepEqual(JSON.parse(raw), { q: '<b>&' });
 });

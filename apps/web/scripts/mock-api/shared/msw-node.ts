@@ -1,40 +1,40 @@
 // MSW 처리기의 답을 Node HTTP 응답으로 내는 연결부(ADR-0632). 업무 내용은 모른다.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { buffer } from 'node:stream/consumers';
-import { getResponse, type RequestHandler } from 'msw';
+import { getResponse, type HttpHandler } from 'msw';
+import { plainProblem } from './problem.ts';
 
 type Exchange = {
   req: IncomingMessage;
   res: ServerResponse;
-  handlers: RequestHandler[];
+  handlers: HttpHandler[];
   /** 모든 답에 싣는 머리(CORS 등). 처리기가 같은 머리를 주면 처리기 것이 이긴다 */
   headers: OutgoingHttpHeaders;
 };
 
-/** 맡은 경로면 답하고 true. 아니면 요청 본문을 건드리지 않고 false */
-export async function answerWithMsw({ req, res, handlers, headers }: Exchange): Promise<boolean> {
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-  const resolutionContext = { baseUrl: url.origin };
-  if (!(await matches(handlers, new Request(url, { method: req.method }), resolutionContext))) return false;
-
-  const request = await toRequest(req, url, disconnectSignal(res));
+/** 처리기가 준 답을 보낸다. 맡은 처리기가 없으면 404, 처리기가 던지면 500이다 */
+export async function answerWithMsw({ req, res, handlers, headers }: Exchange) {
   try {
-    const response = await getResponse(handlers, request, resolutionContext);
-    if (!response) throw new Error(`가짜 API 처리기가 답을 주지 않았다: ${req.method} ${url.pathname}`);
-    await send(res, response, headers);
+    const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
+    const request = await toRequest(req, url, disconnectSignal(res));
+    // 경로의 퍼센트 인코딩이 깨졌으면 MSW가 경로를 견주다 던진다. 그런 주소를 맡은 처리기는 없다
+    const response = isDecodable(url.pathname) ? await getResponse(candidatesFor(handlers, request.method, url.pathname), request, { baseUrl: url.origin }) : undefined;
+    await send(res, response ?? plainProblem(404, 'Not Found'), headers);
   } catch (error) {
     // 손님이 끊어서 멈춘 처리기는 오류가 아니다
-    if (res.destroyed) return true;
+    if (res.destroyed) return;
     console.error(error);
-    res.writeHead(500, headers).end();
+    if (!res.headersSent) res.writeHead(500, headers);
+    res.end();
   }
-  return true;
 }
 
-async function matches(handlers: RequestHandler[], request: Request, resolutionContext: { baseUrl: string }) {
-  for (const handler of handlers) if (await handler.test({ request, resolutionContext })) return true;
-  return false;
-}
+/**
+ * 메서드와 경로의 고정된 앞부분이 맞는 처리기만 남긴다. MSW는 처리기를 하나씩 견주며 그때마다 경로 식을 새로 만들어, 처리기가 백 개를 넘으면
+ * 결과 파일 수천 개를 받는 화면(셔플 검증)이 몇 배 느려진다
+ */
+const candidatesFor = (handlers: HttpHandler[], method: string, pathname: string) =>
+  handlers.filter(({ info }) => info.method === method && pathname.startsWith(String(info.path).split(':')[0]!));
 
 /** 답을 다 보내기 전에 손님이 끊으면 울리는 신호. 처리기는 request.signal로 받는다 */
 function disconnectSignal(res: ServerResponse) {
@@ -53,12 +53,27 @@ async function toRequest(req: IncomingMessage, url: URL, signal: AbortSignal) {
   return new Request(url, { method: req.method, headers, signal, body: hasBody ? new Uint8Array(await buffer(req)) : undefined });
 }
 
+/** 쿠키는 머리 여러 줄로 내고, 길이는 바꾼 본문으로 다시 센다 */
+const SENT_SEPARATELY = new Set(['set-cookie', 'content-length']);
+
 async function send(res: ServerResponse, response: Response, headers: OutgoingHttpHeaders) {
-  const body = Buffer.from(await response.arrayBuffer());
+  const type = response.headers.get('content-type') ?? '';
+  const body = /json/.test(type) ? escapeHtml(await response.text()) : Buffer.from(await response.arrayBuffer());
   for (const [name, value] of Object.entries(headers)) if (value !== undefined) res.setHeader(name, value);
-  for (const [name, value] of response.headers) if (name !== 'set-cookie') res.setHeader(name, value);
+  for (const [name, value] of response.headers) if (!SENT_SEPARATELY.has(name)) res.setHeader(name, value);
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) res.setHeader('set-cookie', cookies);
-  res.setHeader('x-content-type-options', 'nosniff');
   res.writeHead(response.status).end(body);
+}
+
+/** JSON 본문의 < > &를 \u003c 꼴로 바꾼다. 요청에서 받은 값이 본문에 실려도 HTML로 읽히지 않고, 해석한 값은 같다 */
+const escapeHtml = (json: string) => json.replace(/[<>&]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+function isDecodable(path: string) {
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
+  }
 }

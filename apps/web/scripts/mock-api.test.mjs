@@ -28,8 +28,14 @@ import { CreateEventHoldResponse, GetEventSeatmapLayoutResponse } from '@peaket/
 import { GetFanSaleEligibilityResponse, GetSearchSuggestionsResponse, ListSearchResultsResponse } from '@peaket/contracts/openapi/catalog';
 import { CreatePartnerProductionImageResponse, UpdatePartnerProductionImageResponse } from '@peaket/contracts/openapi/partner';
 import { CreateTicketDeviceKeyBody, CreateTicketDeviceKeyResponse } from '@peaket/contracts/openapi/tickets';
-import { productionImage } from './mock-api/partner.mjs';
-import { ARTISTS, INITIAL_WISHES, searchResults, suggestions, suggestQueryOk, eventDetail, homeFeed, placeholderSvg, rankingFile, reviewSummary, startMockApi, subscriptionPage, wishPage, fixtureWeeks, movedCards } from './mock-api.mjs';
+import { startMockApi } from './mock-api.mjs';
+import { ARTISTS, fixtureWeeks, movedCards } from './mock-api/catalog/cards.ts';
+import { eventDetail, reviewSummary } from './mock-api/catalog/event-detail.ts';
+import { homeFeed, rankingFile } from './mock-api/catalog/home.ts';
+import { placeholderSvg } from './mock-api/catalog/placeholder.ts';
+import { searchResults, suggestions, suggestQueryOk } from './mock-api/catalog/search.ts';
+import { INITIAL_WISHES, subscriptionPage, wishPage } from './mock-api/interests/rules.ts';
+import { productionImage } from './mock-api/partner/images.ts';
 import { decodeFrame, encodeSubscribe, encodeTimeSync } from '../../../packages/seatmap/src/wire.ts';
 
 const ORIGIN = 'http://127.0.0.1:4010';

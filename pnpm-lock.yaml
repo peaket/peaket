@@ -596,6 +596,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       '@xstate/graph':
         specifier: ^3.0.4
         version: 3.0.4(xstate@5.33.3)
@@ -614,6 +617,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
 
   apps/web/queue-room:
     devDependencies:

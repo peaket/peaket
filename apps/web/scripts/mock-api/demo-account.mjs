@@ -1,7 +1,12 @@
 // 시연 목록의 로그인 뒤 화면 자료(로컬 전용): 내 티켓 3장, 예매 주문 3건(굿즈 2건은 demo-shop.mjs), 문의 4건, 계정 설정.
-// 가짜 결제를 마친 주문(purchase.mjs)은 티켓·주문 내역에 이어 붙인다. 취소·새 문의·동의 변경은 메모리에만 남는다.
+// 가짜 결제를 마친 주문(purchase/)은 티켓·주문 내역에 이어 붙인다. 취소·새 문의·동의 변경은 메모리에만 남는다.
 import { randomUUID } from 'node:crypto';
+import { http } from 'msw';
+import { pageOf, respond } from './demo-http.mjs';
 import { DAY, HOUR, iso, kstDate, representative, timeText, uuidOf } from './demo-model.mjs';
+import { badRequest } from './shared/problem.ts';
+import { reject } from './shared/rejection.ts';
+import { readJson } from './shared/request.ts';
 
 const REFUND_DAYS = 3;
 const INQUIRY_CATEGORIES = new Set(['BOOKING_PAYMENT', 'CANCEL_REFUND', 'TRANSFER', 'ENTRY', 'ACCOUNT', 'AUTOMATED_DECISION', 'SELLER_DISPUTE', 'MINOR_CONTRACT_CANCEL', 'MERCH', 'MODERATION_APPEAL', 'RESALE_POST_REPORT', 'OTHER']);
@@ -26,7 +31,7 @@ function deductionOf(daysBefore) {
 }
 
 /** 예매(주문 + 티켓). seats의 값: { seatLabel, tierName, unitPrice, gateZone, ticketId } */
-function createBookings({ model, now, seller, purchased }) {
+function createBookings({ model, now, seller, purchased, signedIn }) {
   const { ticketIds, orderIds } = SEED_IDS;
   const roundOf = (key, i = 0) => {
     const p = model.byKey.get(key);
@@ -122,40 +127,46 @@ function createBookings({ model, now, seller, purchased }) {
     seller,
   });
 
-  const withTicket = (handler) => (ctx) => {
-    const hit = tickets().find((t) => t.s.ticketId === ctx.params[0]);
-    return hit ? handler(ctx, hit) : ctx.problem(404, 'not-found', '찾을 수 없습니다');
-  };
+  const ticketById = (ticketId) => tickets().find((t) => t.s.ticketId === ticketId) ?? reject('not-found');
+  const bookingById = (orderId) => bookings().find((b) => b.orderId === orderId) ?? reject('not-found');
 
-  function cancelTicket({ send, problem }, { b, s }) {
-    if (b.from) return problem(403, 'forbidden', '결제한 분만 취소할 수 있습니다');
-    if (b.round.startsAt <= now()) return problem(409, 'cancel-deadline-passed', '취소할 수 있는 때가 지났습니다');
+  function cancelTicket(ticketId) {
+    const { b, s } = ticketById(ticketId);
+    // 받은 티켓은 결제한 사람만 취소할 수 있다
+    if (b.from) reject('forbidden');
+    if (b.round.startsAt <= now()) reject('cancel-deadline-passed');
     const { refundAmount } = quoteOf(b, s);
     // 시연에서는 한 주문의 표를 함께 취소한다
     b.cancelledAt = now();
     cancelled.set(b.orderId, b.cancelledAt);
-    return send(202, { cancellationId: uuidOf(`cancellation:${s.ticketId}`), status: 'REFUNDED', refundAmount, refundAccountRequired: false });
+    return { cancellationId: uuidOf(`cancellation:${s.ticketId}`), status: 'REFUNDED', refundAmount, refundAccountRequired: false };
   }
 
   return {
     ownsEvent: (p) => tickets().some((t) => t.b.p === p),
-    routes: [
-      ['GET', /^\/v1\/tickets$/, ({ send, paged }) => send(200, paged(tickets(), 20, ({ b, s }) => ticketOf(b, s))), 'fan'],
-      ['GET', /^\/v1\/tickets\/([^/]+)$/, withTicket(({ send }, { b, s }) => send(200, { ...ticketOf(b, s), seller })), 'fan'],
-      ['GET', /^\/v1\/tickets\/([^/]+)\/cancellation-quote$/, withTicket(({ send }, { b, s }) => send(200, quoteOf(b, s))), 'fan'],
-      ['POST', /^\/v1\/tickets\/([^/]+)\/cancellation$/, withTicket(cancelTicket), 'fan'],
-      ['GET', /^\/v1\/tickets\/([^/]+)\/addons$/, withTicket(({ send }) => send(200, { items: [], nextCursor: null })), 'fan'],
-      ['GET', /^\/v1\/orders$/, ({ send, paged }) => send(200, paged(bookings(), 20, orderSummary)), 'fan'],
-      ['GET', /^\/v1\/orders\/([^/]+)$/, ({ params, send, problem }) => {
-        const b = bookings().find((x) => x.orderId === params[0]);
-        return b ? send(200, orderDetail(b)) : problem(404, 'not-found', '찾을 수 없습니다');
-      }, 'fan'],
+    handlers: [
+      http.get('/v1/tickets', signedIn(respond(({ request }) => pageOf(request, tickets(), 20, ({ b, s }) => ticketOf(b, s))))),
+      http.get('/v1/tickets/:ticketId', signedIn(respond(({ params }) => {
+        const { b, s } = ticketById(params.ticketId);
+        return { ...ticketOf(b, s), seller };
+      }))),
+      http.get('/v1/tickets/:ticketId/cancellation-quote', signedIn(respond(({ params }) => {
+        const { b, s } = ticketById(params.ticketId);
+        return quoteOf(b, s);
+      }))),
+      http.post('/v1/tickets/:ticketId/cancellation', signedIn(respond(({ params }) => cancelTicket(params.ticketId), 202))),
+      http.get('/v1/tickets/:ticketId/addons', signedIn(respond(({ params }) => {
+        ticketById(params.ticketId);
+        return { items: [], nextCursor: null };
+      }))),
+      http.get('/v1/orders', signedIn(respond(({ request }) => pageOf(request, bookings(), 20, orderSummary)))),
+      http.get('/v1/orders/:orderId', signedIn(respond(({ params }) => orderDetail(bookingById(params.orderId))))),
     ],
   };
 }
 
 /** 문의(계약 Inquiry). 최근 순 */
-function createInquiries({ model, now }) {
+function inquiryHandlers({ model, now, signedIn }) {
   const { inquiryIds } = SEED_IDS;
   const said = (kind, at, body) => ({ messageId: randomUUID(), authorKind: kind === 'MESSAGE' ? 'FAN' : 'AGENT', authorDisplay: kind === 'MESSAGE' ? '팬' : '피켓 고객센터', kind, body, createdAt: iso(at) });
   /** 접수 번호 Q-YYMM-NNNN(계약 Inquiry.number) */
@@ -180,97 +191,101 @@ function createInquiries({ model, now }) {
       messages: [said('MESSAGE', model.at(-28, 10, 15), '회사에 낼 예매 확인서가 필요합니다. 어디에서 다시 내려받을 수 있나요?'), said('ANSWER', model.at(-27, 15, 2), '마이 > 예매·주문 내역에서 주문을 열면 예매 확인서를 볼 수 있고, 인쇄 버튼으로 PDF로 저장할 수 있습니다.')],
     },
   ];
-  const find = (id) => items.find((q) => q.inquiryId === id);
+  const inquiryOf = (inquiryId) => items.find((q) => q.inquiryId === inquiryId) ?? reject('not-found');
   const summary = ({ messages: _messages, ...rest }) => rest;
+  const textBetween = (text, min, max) => graphemes(text) >= min && graphemes(text) <= max;
 
-  function list({ url, send }) {
-    const statuses = url.searchParams.getAll('status').flatMap((s) => s.split(',')).filter(Boolean);
+  function list(query) {
+    const statuses = query.getAll('status').flatMap((s) => s.split(',')).filter(Boolean);
     const shown = items.filter((q) => statuses.length === 0 || statuses.includes(q.status)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-    const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
-    const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20));
-    return send(200, { items: shown.slice((page - 1) * limit, page * limit).map(summary), total: shown.length, page, limit });
+    const page = Math.max(1, Number(query.get('page')) || 1);
+    const limit = Math.min(50, Math.max(1, Number(query.get('limit')) || 20));
+    return { items: shown.slice((page - 1) * limit, page * limit).map(summary), total: shown.length, page, limit };
   }
 
-  function open({ params, send, problem }) {
-    const q = find(params[0]);
-    if (!q) return problem(404, 'not-found', '문의를 찾을 수 없습니다');
+  /** 문의를 열면 새 답변 표시가 사라진다 */
+  function open(inquiryId) {
+    const q = inquiryOf(inquiryId);
     const shown = { ...q };
     q.hasNewAnswer = false;
-    return send(200, shown);
+    return shown;
   }
 
-  function create({ req, send, problem, readJson }) {
-    void readJson(req).then((b) => {
-      const lengthOk = graphemes(b?.title) >= 5 && graphemes(b?.title) <= 50 && graphemes(b?.body) >= 10 && graphemes(b?.body) <= 2000;
-      if (!INQUIRY_CATEGORIES.has(b?.category) || !lengthOk) return problem(422, 'inquiry-body-invalid', '제목과 내용의 길이를 확인해 주세요');
-      const at = now();
-      const q = { inquiryId: randomUUID(), number: numberOf(at, 300 + items.length), category: b.category, ...(b.orderRef ? { orderRef: b.orderRef } : {}), title: b.title.trim(), status: 'RECEIVED', hasNewAnswer: false, createdAt: iso(at), resultDueAt: iso(at + REFUND_DAYS * DAY), messages: [said('MESSAGE', at, b.body.trim())] };
-      items.push(q);
-      return send(201, { inquiryId: q.inquiryId, number: q.number, dueAt: q.resultDueAt });
-    });
+  function create(b) {
+    if (!INQUIRY_CATEGORIES.has(b?.category) || !textBetween(b?.title, 5, 50) || !textBetween(b?.body, 10, 2000)) reject('inquiry-body-invalid');
+    const at = now();
+    const q = { inquiryId: randomUUID(), number: numberOf(at, 300 + items.length), category: b.category, ...(b.orderRef ? { orderRef: b.orderRef } : {}), title: b.title.trim(), status: 'RECEIVED', hasNewAnswer: false, createdAt: iso(at), resultDueAt: iso(at + REFUND_DAYS * DAY), messages: [said('MESSAGE', at, b.body.trim())] };
+    items.push(q);
+    return { inquiryId: q.inquiryId, number: q.number, dueAt: q.resultDueAt };
   }
 
-  function add({ req, params, send, problem, readJson }) {
-    const q = find(params[0]);
-    if (!q) return problem(404, 'not-found', '문의를 찾을 수 없습니다');
-    if (q.status === 'CLOSED') return problem(409, 'inquiry-closed', '닫힌 문의입니다');
-    void readJson(req).then((b) => {
-      if (graphemes(b?.body) < 10 || graphemes(b?.body) > 2000) return problem(422, 'inquiry-body-invalid', '내용의 길이를 확인해 주세요');
-      const message = said('MESSAGE', now(), b.body.trim());
-      q.messages.push(message);
-      if (q.status === 'ANSWERED') q.status = 'IN_PROGRESS';
-      return send(201, message);
-    });
+  function addMessage(inquiryId, b) {
+    const q = inquiryOf(inquiryId);
+    if (q.status === 'CLOSED') reject('inquiry-closed');
+    if (!textBetween(b?.body, 10, 2000)) reject('inquiry-body-invalid');
+    const message = said('MESSAGE', now(), b.body.trim());
+    q.messages.push(message);
+    if (q.status === 'ANSWERED') q.status = 'IN_PROGRESS';
+    return message;
   }
 
   return [
-    ['GET', /^\/v1\/inquiries$/, list, 'fan'],
-    ['POST', /^\/v1\/inquiries$/, create, 'fan'],
-    ['GET', /^\/v1\/inquiries\/([^/]+)$/, open, 'fan'],
-    ['POST', /^\/v1\/inquiries\/([^/]+)\/messages$/, add, 'fan'],
+    http.get('/v1/inquiries', signedIn(respond(({ request }) => list(new URL(request.url).searchParams)))),
+    http.post('/v1/inquiries', signedIn(respond(async ({ request }) => create(await readJson(request)), 201))),
+    http.get('/v1/inquiries/:inquiryId', signedIn(respond(({ params }) => open(params.inquiryId)))),
+    http.post('/v1/inquiries/:inquiryId/messages', signedIn(respond(async ({ request, params }) => addMessage(params.inquiryId, await readJson(request)), 201))),
   ];
 }
 
 /** 계정 설정: 프로필·선택 동의·로그인 수단·로그인한 기기 */
-function createProfile({ model, now, state }) {
+function profileHandlers({ model, now, accountOf, signedIn }) {
   const consent = (kind, at, channels) => ({ kind, noticeVersion: '2026-10-30', ...(channels ? { channels } : {}), agreedAt: iso(at) });
   const joined = model.at(-120, 21, 8);
   /** 휴대폰 번호 수집(PRIVACY_PHONE)은 필수라 켜고 끌 수 없다(ADR-0631) */
   const OPTIONAL = ['MARKETING', 'MARKETING_USE', 'CI_LINKAGE'];
   const consents = new Map(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE'].map((k) => [k, consent(k, joined)]));
-  const profile = () => ({ nickname: state.nickname ?? '지민', memberCode: 'PK7-42Q9', verified: state.fan === 'member', verifiedAt: state.fan === 'member' ? iso(joined + 6 * 60_000) : null, verificationExpiresAt: state.fan === 'member' && state.verifiedUntil !== null ? iso(state.verifiedUntil) : null, phoneMasked: state.accountPhone ? `${state.accountPhone.slice(0, 3)}-${'*'.repeat(state.accountPhone.length - 7)}-${state.accountPhone.slice(-4)}` : null, savedBookerName: null, savedBookerPhone: null, consents: [...consents.values()] });
+  const maskedPhone = (phone) => `${phone.slice(0, 3)}-${'*'.repeat(phone.length - 7)}-${phone.slice(-4)}`;
+  function profile(account) {
+    const verified = account.fan === 'member';
+    return {
+      nickname: account.nickname ?? '지민',
+      memberCode: 'PK7-42Q9',
+      verified,
+      verifiedAt: verified ? iso(joined + 6 * 60_000) : null,
+      verificationExpiresAt: verified && account.verifiedUntil !== null ? iso(account.verifiedUntil) : null,
+      phoneMasked: account.accountPhone ? maskedPhone(account.accountPhone) : null,
+      savedBookerName: null,
+      savedBookerPhone: null,
+      consents: [...consents.values()],
+    };
+  }
   const providers = [{ provider: 'kakao', linkedAt: iso(joined), lastLoginAt: iso(now() - 2 * HOUR) }, { provider: 'google', linkedAt: iso(now() - 21 * HOUR), lastLoginAt: null }];
   const sessions = [
     { sessionId: uuidOf('session:here'), deviceName: 'Chrome · Windows', lastActiveAt: iso(now()), current: true, otherSessions: 0 },
     { sessionId: uuidOf('session:phone'), deviceName: 'Safari · iPhone', lastActiveAt: iso(now() - 9 * HOUR), current: false, otherSessions: 0 },
   ];
-  function agree({ req, params, send, badRequest, readJson }) {
-    if (!OPTIONAL.includes(params[0])) return badRequest();
-    void readJson(req).then((b) => {
-      consents.set(params[0], consent(params[0], now(), params[0] === 'MARKETING' ? (b?.channels ?? 'EMAIL,WEB_PUSH') : undefined));
-      return send(200, consents.get(params[0]));
-    });
-  }
+  const onlyOptional = (run) => (info) => (OPTIONAL.includes(info.params.kind) ? run(info) : badRequest());
   return [
-    ['GET', /^\/v1\/identity\/profile$/, ({ send }) => send(200, profile()), 'fan'],
-    ['PUT', /^\/v1\/identity\/consents\/([A-Z_]+)$/, agree, 'fan'],
-    ['DELETE', /^\/v1\/identity\/consents\/([A-Z_]+)$/, ({ params, send, badRequest }) => {
-      if (!OPTIONAL.includes(params[0])) return badRequest();
-      consents.delete(params[0]);
-      return send(204);
-    }, 'fan'],
-    ['GET', /^\/v1\/identity\/providers$/, ({ send }) => send(200, { providers }), 'fan'],
-    ['GET', /^\/v1\/identity\/sessions$/, ({ send }) => send(200, { items: sessions }), 'fan'],
+    http.get('/v1/identity/profile', signedIn(respond(({ request }) => profile(accountOf(request))))),
+    http.put('/v1/identity/consents/:kind', signedIn(respond(onlyOptional(async ({ request, params: { kind } }) => {
+      const channels = (await readJson(request))?.channels ?? 'EMAIL,WEB_PUSH';
+      consents.set(kind, consent(kind, now(), kind === 'MARKETING' ? channels : undefined));
+      return consents.get(kind);
+    })))),
+    http.delete('/v1/identity/consents/:kind', signedIn(respond(onlyOptional(({ params }) => void consents.delete(params.kind))))),
+    http.get('/v1/identity/providers', signedIn(respond(() => ({ providers })))),
+    http.get('/v1/identity/sessions', signedIn(respond(() => ({ items: sessions })))),
   ];
 }
 
 /** 자료가 없는 것이 자연스러운 목록(빈 목록 200) */
-const EMPTY_LISTS = ['transfers', 'compensations', 'appeals', 'fraud-appeal-requests', 'reclaim-appeal-requests', 'staff-assignments'].map((name) => ['GET', new RegExp(`^/v1/${name}$`), ({ send }) => send(200, { items: [], nextCursor: null }), 'fan']);
+const EMPTY_LISTS = ['transfers', 'compensations', 'appeals', 'fraud-appeal-requests', 'reclaim-appeal-requests', 'staff-assignments'];
+const emptyListHandlers = ({ signedIn }) => EMPTY_LISTS.map((name) => http.get(`/v1/${name}`, signedIn(respond(() => ({ items: [], nextCursor: null })))));
 
 /**
- * @param {{ model: ReturnType<typeof import('./demo-model.mjs').createDemoModel>, now: () => number, state: Record<string, any>, seller: object, purchased: () => { orderId: string, eventId: string, at: number, seats: { label: string, tierId: string, price: number }[] }[] }} o
+ * @param {{ model: ReturnType<typeof import('./demo-model.mjs').createDemoModel>, now: () => number, accountOf: (request: Request) => import('./identity/accounts.ts').Account, signedIn: Function, seller: object, purchased: () => { orderId: string, eventId: string, at: number, seats: { label: string, tierId: string, price: number }[] }[] }} o
  */
 export function createDemoAccount(o) {
   const bookings = createBookings(o);
-  return { ownsEvent: bookings.ownsEvent, routes: [...bookings.routes, ...createInquiries(o), ...createProfile(o), ...EMPTY_LISTS] };
+  return { ownsEvent: bookings.ownsEvent, handlers: [...bookings.handlers, ...inquiryHandlers(o), ...profileHandlers(o), ...emptyListHandlers(o)] };
 }

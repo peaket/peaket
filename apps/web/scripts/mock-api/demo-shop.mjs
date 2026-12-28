@@ -1,9 +1,14 @@
 // 시연 목록의 굿즈(로컬 전용, openapi shop): 목록·상세, 주문 → 결제 시도 → 접수 → 결과, 주문 내역·상세.
-// 굿즈 결제는 티켓과 달리 구매 세션 서명이 없어 purchase.mjs의 길을 쓰지 않고 같은 계약 모양으로 짧게 둔다(ADR-0107 결정 4).
+// 굿즈 결제는 티켓과 달리 구매 세션 서명이 없어 purchase/의 길을 쓰지 않고 같은 계약 모양으로 짧게 둔다(ADR-0107 결정 4).
 // 장바구니는 브라우저 저장소에만 있고 서버 경로가 없다. 굿즈 찜은 계약에 없다.
 import { randomUUID } from 'node:crypto';
+import { http } from 'msw';
+import { pageOf, respond } from './demo-http.mjs';
 import { GOODS_LIST } from './demo-catalog.mjs';
 import { DAY, HOUR, iso, kstDate, representative, uuidOf } from './demo-model.mjs';
+import { badRequest } from './shared/problem.ts';
+import { reject } from './shared/rejection.ts';
+import { readJson } from './shared/request.ts';
 
 const SHIPPING_FEE = 3000;
 const RESERVE_MS = 15 * 60_000;
@@ -18,7 +23,7 @@ function slotsOf(key, round) {
   return [slot(1, 4, 3, false), slot(2, 3, 2, false), slot(3, 2, 1, true)];
 }
 
-export function createDemoShop({ model, now, seller, webOrigin, ownsEvent, accountPhone = () => '01012341234' }) {
+export function createDemoShop({ model, now, seller, webOrigin, ownsEvent, accountOf, signedIn }) {
   const goods = GOODS_LIST.map((g) => ({ ...g, productId: uuidOf(`goods:${g.key}`), p: model.byKey.get(g.link), left: g.stock, limited: g.stock < LIMITED_BELOW }));
   const byId = new Map(goods.map((g) => [g.productId, g]));
   /** 주문 ID → 주문(내역·결제 진행) */
@@ -69,27 +74,25 @@ export function createDemoShop({ model, now, seller, webOrigin, ownsEvent, accou
     };
   }
 
-  function listProducts({ url, send, paged }) {
-    const type = url.searchParams.get('type');
-    const eventId = url.searchParams.get('linkedEventId');
+  function productsOf(query) {
+    const type = query.get('type');
+    const eventId = query.get('linkedEventId');
     const linked = eventId === null ? undefined : model.find(eventId)?.p;
-    const shown = goods.filter((g) => (type === null || type === 'MERCH') && (eventId === null || g.p === linked));
-    return send(200, paged(shown, 20, summary));
+    return goods.filter((g) => (type === null || type === 'MERCH') && (eventId === null || g.p === linked));
   }
 
-  /** 주문할 수 없는 까닭([상태 코드, 오류 이름, 제목]). 없으면 null */
-  function refusalOf(body, lines) {
+  /** 주문할 수 없으면 거절한다 */
+  function assertOrderable(body, lines) {
     const pickup = body.fulfillment === 'PICKUP';
-    if (lines.some((l) => !l.g || !l.g.ways.includes(body.fulfillment))) return [422, 'merch-product-unavailable', '주문할 수 없는 상품이 있습니다'];
-    if (lines.some((l) => l.quantity > l.g.limit)) return [422, 'merch-quantity-limit-exceeded', '계정당 살 수 있는 수량을 넘었습니다'];
-    if (lines.some((l) => l.quantity > l.g.left)) return [409, 'merch-sold-out', '남은 수량이 모자랍니다'];
-    if (lines.some((l) => l.g.holders && !ownsEvent(l.g.p))) return [422, 'merch-product-unavailable', '티켓이 있어야 살 수 있는 상품입니다'];
-    if (lines.some((l) => SIZED.has(l.g.shape) && !l.options?.['사이즈'])) return [422, 'merch-options-invalid', '사이즈를 골라 주세요'];
-    if (!pickup && body.consents?.provisionToSeller !== true) return [422, 'consent-required', '배송 정보 제공 동의가 필요합니다'];
-    if (!pickup && body.consents.consentVersion !== CONSENT_VERSION) return [422, 'consent-version-outdated', '동의 문안이 바뀌었습니다'];
+    if (lines.some((l) => !l.g || !l.g.ways.includes(body.fulfillment))) reject('merch-product-unavailable');
+    if (lines.some((l) => l.quantity > l.g.limit)) reject('merch-quantity-limit-exceeded');
+    if (lines.some((l) => l.quantity > l.g.left)) reject('merch-sold-out');
+    if (lines.some((l) => l.g.holders && !ownsEvent(l.g.p))) reject('merch-product-unavailable');
+    if (lines.some((l) => SIZED.has(l.g.shape) && !l.options?.['사이즈'])) reject('merch-options-invalid');
+    if (!pickup && body.consents?.provisionToSeller !== true) reject('consent-required');
+    if (!pickup && body.consents.consentVersion !== CONSENT_VERSION) reject('consent-version-outdated');
     const slot = pickup ? pickupSlotOf(body.pickupSlotId, lines) : undefined;
-    if (pickup && (!slot || (slot.ticketHoldersOnly && !ownsEvent(lines[0].g.p)))) return [422, 'pickup-slot-unavailable', '고를 수 없는 수령 시간대입니다'];
-    return null;
+    if (pickup && (!slot || (slot.ticketHoldersOnly && !ownsEvent(lines[0].g.p)))) reject('pickup-slot-unavailable');
   }
   const pickupSlotOf = (id, lines) => detail(lines[0].g).pickupSlots.find((s) => s.pickupSlotId === id);
 
@@ -120,62 +123,57 @@ export function createDemoShop({ model, now, seller, webOrigin, ownsEvent, accou
     return order;
   }
 
-  function createOrder({ req, send, problem, badRequest, readJson }) {
-    void readJson(req).then((b) => {
-      const key = String(req.headers['idempotency-key'] ?? '');
-      const created = (o) => ({ orderId: o.orderId, fulfillment: o.fulfillment, paymentStore: o.paymentStore, stockReservedUntil: o.stockReservedUntil });
-      if (orderKeys.has(key)) return send(201, created(orders.get(orderKeys.get(key))));
-      if (!b || !Array.isArray(b.items) || b.items.length === 0 || !['DELIVERY', 'PICKUP'].includes(b.fulfillment)) return badRequest();
-      const lines = b.items.map((it) => ({ g: byId.get(it?.productId), quantity: Number(it?.quantity), options: it?.options }));
-      if (lines.some((l) => !Number.isInteger(l.quantity) || l.quantity < 1)) return badRequest();
-      const refusal = refusalOf(b, lines);
-      if (refusal) return problem(...refusal);
-      const d = b.delivery;
-      // 받는 분 연락처는 계정 등록 번호다(본문 번호는 쓰지 않는다, ADR-0503)
-      const phone = accountPhone();
-      if (b.fulfillment === 'DELIVERY' && !phone) return problem(422, 'contact-required', '연락처를 등록해 주세요');
-      const delivery = b.fulfillment === 'DELIVERY' ? { recipientName: String(d?.recipientName ?? ''), recipientPhoneMasked: `${phone.slice(0, 3)}-****-${phone.slice(-4)}`, address: [d?.postalCode, d?.address, d?.addressDetail].filter(Boolean).join(' ') } : null;
-      const order = addOrder({ fulfillment: b.fulfillment, lines, slot: b.fulfillment === 'PICKUP' ? pickupSlotOf(b.pickupSlotId, lines) : undefined, delivery, at: now() });
-      for (const l of lines) l.g.left -= l.quantity;
-      if (key) orderKeys.set(key, order.orderId);
-      return send(201, created(order));
-    });
+  const receiptOf = (o) => ({ orderId: o.orderId, fulfillment: o.fulfillment, paymentStore: o.paymentStore, stockReservedUntil: o.stockReservedUntil });
+  const orderOf = (orderId) => orders.get(orderId) ?? reject('not-found');
+
+  /** 주문 본문의 상품 줄. 꼴이 틀리면 undefined */
+  function linesOf(b) {
+    if (!b || !Array.isArray(b.items) || b.items.length === 0 || !['DELIVERY', 'PICKUP'].includes(b.fulfillment)) return undefined;
+    const lines = b.items.map((it) => ({ g: byId.get(it?.productId), quantity: Number(it?.quantity), options: it?.options }));
+    return lines.every((l) => Number.isInteger(l.quantity) && l.quantity >= 1) ? lines : undefined;
   }
 
-  /** 주문을 찾아 넘긴다. 없으면 404 */
-  const withOrder = (handler) => (ctx) => {
-    const order = orders.get(ctx.params[0]);
-    return order ? handler(ctx, order) : ctx.problem(404, 'not-found', '찾을 수 없습니다');
-  };
+  /** 받는 분 연락처는 계정 등록 번호다(본문 번호는 쓰지 않는다, ADR-0503) */
+  function deliveryOf(d, phone) {
+    if (!phone) reject('contact-required');
+    return { recipientName: String(d?.recipientName ?? ''), recipientPhoneMasked: `${phone.slice(0, 3)}-****-${phone.slice(-4)}`, address: [d?.postalCode, d?.address, d?.addressDetail].filter(Boolean).join(' ') };
+  }
 
-  function startPayment({ send, problem }, order) {
-    if (order.status !== 'CREATED') return problem(409, 'payment-already-accepted', '이미 접수했습니다');
-    if (Date.parse(order.stockReservedUntil) <= now()) return problem(409, 'order-expired', '주문이 끝났습니다');
+  function createOrder({ body, lines, idempotencyKey, phone }) {
+    assertOrderable(body, lines);
+    const pickup = body.fulfillment === 'PICKUP';
+    const order = addOrder({ fulfillment: body.fulfillment, lines, slot: pickup ? pickupSlotOf(body.pickupSlotId, lines) : undefined, delivery: pickup ? null : deliveryOf(body.delivery, phone), at: now() });
+    for (const l of lines) l.g.left -= l.quantity;
+    if (idempotencyKey) orderKeys.set(idempotencyKey, order.orderId);
+    return receiptOf(order);
+  }
+
+  function startPayment(order) {
+    if (order.status !== 'CREATED') reject('payment-already-accepted');
+    if (Date.parse(order.stockReservedUntil) <= now()) reject('order-expired');
     const attemptId = randomUUID();
     order.attempts.push(attemptId);
     const back = `${webOrigin}/shop/checkout/return?order=${encodeURIComponent(order.orderId)}&pg=SIMULATOR`;
     const [first] = order.items;
     const orderName = order.items.length > 1 ? `${first.name} 외 ${order.items.length - 1}건` : first.name;
-    return send(201, { attemptId, pg: 'SIMULATOR', switched: false, allowedPayMethods: ['CARD'], checkout: { clientKey: 'sim_ck_mock', customerKey: 'mock-customer', orderId: order.orderId, orderName, amount: order.totalAmount, successUrl: back, failUrl: back } });
+    return { attemptId, pg: 'SIMULATOR', switched: false, allowedPayMethods: ['CARD'], checkout: { clientKey: 'sim_ck_mock', customerKey: 'mock-customer', orderId: order.orderId, orderName, amount: order.totalAmount, successUrl: back, failUrl: back } };
   }
 
-  function acceptPayment({ req, send, problem, readJson }, order) {
-    void readJson(req).then((b) => {
-      if (order.status !== 'CREATED' || order.accepted) return problem(409, 'payment-already-accepted', '이미 접수했습니다');
-      if (b?.attemptId !== undefined && b.attemptId !== order.attempts.at(-1)) return problem(409, 'payment-attempt-mismatch', '결제 시도가 맞지 않습니다');
-      if (b?.amount !== order.totalAmount) return problem(400, 'invalid-request', '금액이 맞지 않습니다');
-      order.accepted = true;
-      return send(202, { orderId: order.orderId, status: 'ACCEPTED' });
-    });
+  function acceptPayment(order, payment) {
+    if (order.status !== 'CREATED' || order.accepted) reject('payment-already-accepted');
+    if (payment?.attemptId !== undefined && payment.attemptId !== order.attempts.at(-1)) reject('payment-attempt-mismatch');
+    if (payment?.amount !== order.totalAmount) reject('invalid-request');
+    order.accepted = true;
+    return { orderId: order.orderId, status: 'ACCEPTED' };
   }
 
-  /** 첫 조회는 확인 중, 다음 조회부터 결제 완료(purchase.mjs와 같은 흉내) */
-  function paymentStatus({ send, problem }, order) {
-    if (order.status === 'PAID') return send(200, { status: 'PAID', pg: 'SIMULATOR' });
-    if (!order.accepted) return problem(409, 'payment-not-accepted', '결제를 접수하지 않았습니다');
+  /** 첫 조회는 확인 중, 다음 조회부터 결제 완료(티켓 결제와 같은 흉내) */
+  function paymentStatus(order) {
+    if (order.status === 'PAID') return { status: 'PAID', pg: 'SIMULATOR' };
+    if (!order.accepted) reject('payment-not-accepted');
     order.polls += 1;
     if (order.polls > 1) order.status = 'PAID';
-    return send(200, { status: order.polls > 1 ? 'PAID' : 'ACCEPTED', pg: 'SIMULATOR' });
+    return { status: order.polls > 1 ? 'PAID' : 'ACCEPTED', pg: 'SIMULATOR' };
   }
 
   const brief = ({ itemId, productId, name, quantity, status }) => ({ itemId, productId, name, quantity, status });
@@ -202,24 +200,26 @@ export function createDemoShop({ model, now, seller, webOrigin, ownsEvent, accou
     addOrder({ orderId: orderIds['garden-program'], fulfillment: 'PICKUP', lines: [program], slot: detail(program.g).pickupSlots[0], delivery: null, at: at - 10 * DAY, status: 'PAID' });
   }
 
+  const paidOrders = () => [...orders.values()].filter((o) => o.status === 'PAID').sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
   return {
     goods,
     seedOrders,
-    routes: [
-      ['GET', /^\/v1\/shop\/products$/, listProducts],
-      ['GET', /^\/v1\/shop\/products\/([^/]+)$/, ({ params, send, problem }) => {
-        const g = byId.get(params[0]);
-        return g ? send(200, detail(g)) : problem(404, 'not-found', '찾을 수 없습니다');
-      }],
-      ['GET', /^\/v1\/shop\/orders$/, ({ send, paged }) => {
-        const shown = [...orders.values()].filter((o) => o.status === 'PAID').sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-        return send(200, paged(shown, 20, orderSummary));
-      }, 'fan'],
-      ['POST', /^\/v1\/shop\/orders$/, createOrder, 'fan'],
-      ['GET', /^\/v1\/shop\/orders\/([^/]+)$/, withOrder(({ send }, o) => send(200, orderDetail(o))), 'fan'],
-      ['POST', /^\/v1\/shop\/orders\/([^/]+)\/payments$/, withOrder(startPayment), 'fan'],
-      ['POST', /^\/v1\/shop\/orders\/([^/]+)\/payment-acceptance$/, withOrder(acceptPayment), 'fan'],
-      ['GET', /^\/v1\/shop\/orders\/([^/]+)\/payment-status$/, withOrder(paymentStatus), 'fan'],
+    handlers: [
+      http.get('/v1/shop/products', respond(({ request }) => pageOf(request, productsOf(new URL(request.url).searchParams), 20, summary))),
+      http.get('/v1/shop/products/:productId', respond(({ params }) => detail(byId.get(params.productId) ?? reject('not-found')))),
+      http.get('/v1/shop/orders', signedIn(respond(({ request }) => pageOf(request, paidOrders(), 20, orderSummary)))),
+      http.post('/v1/shop/orders', signedIn(respond(async ({ request }) => {
+        const idempotencyKey = request.headers.get('idempotency-key') ?? '';
+        const body = await readJson(request);
+        if (orderKeys.has(idempotencyKey)) return receiptOf(orders.get(orderKeys.get(idempotencyKey)));
+        const lines = linesOf(body);
+        return lines ? createOrder({ body, lines, idempotencyKey, phone: accountOf(request).accountPhone }) : badRequest();
+      }, 201))),
+      http.get('/v1/shop/orders/:orderId', signedIn(respond(({ params }) => orderDetail(orderOf(params.orderId))))),
+      http.post('/v1/shop/orders/:orderId/payments', signedIn(respond(({ params }) => startPayment(orderOf(params.orderId)), 201))),
+      http.post('/v1/shop/orders/:orderId/payment-acceptance', signedIn(respond(async ({ request, params }) => acceptPayment(orderOf(params.orderId), await readJson(request)), 202))),
+      http.get('/v1/shop/orders/:orderId/payment-status', signedIn(respond(({ params }) => paymentStatus(orderOf(params.orderId))))),
     ],
   };
 }

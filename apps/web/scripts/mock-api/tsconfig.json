@@ -1,5 +1,5 @@
 {
   "extends": "@peaket/config/tsconfig/base.json",
-  "compilerOptions": { "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "types": ["node"] },
-  "include": ["shared/**/*.ts", "tickets/**/*.ts"]
+  "compilerOptions": { "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "allowJs": true, "types": ["node"] },
+  "include": ["**/*.ts"], "exclude": ["demo-phrases"]
 }

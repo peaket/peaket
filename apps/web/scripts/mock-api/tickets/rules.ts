@@ -1,8 +1,8 @@
 // 입장용 휴대폰 등록 규칙(offline-gate §2 '서버 등록 잇기'·'같은 키 다시 등록', ADR-0336·0363). HTTP도 MSW도 모른다.
 // ticket-svc와 같은 식과 같은 거절 이름을 쓴다.
 import { createHash, createPublicKey } from 'node:crypto';
+import { reject } from '../shared/rejection.ts';
 
-export type DeviceKeyRejection = 'invalid-device-key' | 'booth-not-authorized' | 'reissue-required' | 'too-many-requests';
 export type Registration = {
   ticketId: string;
   publicKey: { x: string; y: string };
@@ -18,19 +18,20 @@ export function createDeviceKeys() {
   const replaced = new Set<string>();
 
   return {
-    register({ ticketId, publicKey, reason, reauthenticated }: Registration): { keyId: string } | { rejected: DeviceKeyRejection } {
+    /** 등록한 keyId */
+    register({ ticketId, publicKey, reason, reauthenticated }: Registration): string {
       const keyId = deviceKeyIdOf(publicKey);
-      if (!keyId) return { rejected: 'invalid-device-key' };
-      if (reason === 'BOOTH') return { rejected: 'booth-not-authorized' };
+      if (!keyId) reject('invalid-device-key');
+      if (reason === 'BOOTH') reject('booth-not-authorized');
 
       const current = active.get(ticketId);
       if (current !== undefined && current !== keyId) {
-        if (!reauthenticated) return { rejected: 'reissue-required' };
-        if (replaced.has(ticketId)) return { rejected: 'too-many-requests' };
+        if (!reauthenticated) reject('reissue-required');
+        if (replaced.has(ticketId)) reject('too-many-requests');
         replaced.add(ticketId);
       }
       active.set(ticketId, keyId);
-      return { keyId };
+      return keyId;
     },
     clear() {
       active.clear();
