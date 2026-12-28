@@ -290,7 +290,7 @@ describe('J-T11 ⑤ 청구·회수·손실', () => {
     view.receivableActions.clear();
     store.receivableMoves.length = 0;
     await expect(api.billReceivable(over.receivableId, input({ reason: '가'.repeat(2_001) }))).rejects.toMatchObject({ status: 422 });
-    await expect(api.billReceivable(blank.receivableId, input({ idempotencyKey: '' }))).rejects.toMatchObject({ status: 422 });
+    await expect(api.billReceivable(blank.receivableId, input({ idempotencyKey: '' }))).rejects.toMatchObject({ status: 400, type: 'invalid-query' });
     expectNoWrites(over.receivableId, 'OPEN', 445_000);
     expectNoWrites(blank.receivableId, 'OPEN', 445_000);
   });

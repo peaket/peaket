@@ -326,7 +326,7 @@ describe('J-T39 지급대행 등록(payment 몫)', () => {
       expect(JSON.stringify(h.store.kycs.get(P))).toBe(snapshot);
       // 모양이 틀린 본문은 쓰지 않는다
       const bad = await svc.http.inject({ method: 'PUT', url: `/internal/v1/settlements/promoters/${P}/seller-verification`, headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ legalName: '', representative: '김대표', verifiedAt }) });
-      expect(bad.statusCode).toBe(422);
+      expect(bad.statusCode).toBe(400);
       expect(JSON.stringify(h.store.kycs.get(P))).toBe(snapshot);
     } finally {
       await svc.close();
@@ -379,14 +379,14 @@ describe('J-T39 지급대행 등록(payment 몫)', () => {
     }
   });
 
-  test('J-T39 ① 등록 내부 경로는 200·no-store·은행·끝 4자리·결제사별 결과이고, 모양 틀림(사업자등록번호 9자리)은 422 invalid-query로 결제사를 부르지 않는다 [ASVS v5.0.0-2.2.2]', async () => {
+  test('J-T39 ① 등록 내부 경로는 200·no-store·은행·끝 4자리·결제사별 결과이고, 모양 틀림(사업자등록번호 9자리)은 400 invalid-query로 결제사를 부르지 않는다 [ASVS v5.0.0-2.2.2]', async () => {
     const h = on();
     const P = randomUUID();
     fake.holder(BANK_ENUM, ACCOUNT, '(주)피켓엔터');
     const svc = await httpService(h);
     try {
       const bad = await svc.http.inject({ method: 'POST', url: '/internal/v1/settlements/payout-registrations', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ ...httpBody(P), seller: { ...httpBody(P).seller, businessRegNo: '123456789' } }) });
-      expect(bad.statusCode).toBe(422);
+      expect(bad.statusCode).toBe(400);
       expect(JSON.parse(bad.payload).type).toContain('invalid-query');
       expect(fake.requests).toEqual([]);
       const ok = await svc.http.inject({ method: 'POST', url: '/internal/v1/settlements/payout-registrations', headers: { 'content-type': 'application/json' }, payload: JSON.stringify(httpBody(P)) });

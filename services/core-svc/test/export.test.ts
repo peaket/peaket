@@ -134,7 +134,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
     const missing = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ format: 'CSV' }) });
     expect(missing.statusCode).toBe(400);
     const blank = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '   ', format: 'CSV' }) });
-    expect(blank.statusCode).toBe(422);
+    expect(blank.statusCode).toBe(400);
     const ok = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/attendee-exports`, headers: headers(), payload: JSON.stringify({ reason: '현장 명단 대조', format: 'CSV' }) });
     expect(ok.statusCode).toBe(200);
     expect(ok.headers['content-type']).toContain('text/csv');

@@ -247,6 +247,16 @@ describe('J-T35 ② 이의 받기', () => {
     }
   });
 
+  test('ADR-0629 금액·날짜 꼴이 틀리면 400, 두 값이 서로 맞지 않으면 422이고 아무것도 쓰지 않는다', async () => {
+    const f = await open({ now: NOTIFY_AT, products: new CountingProducts() });
+    const base = { promoterId: randomUUID(), pg: 'TOSS' as const, cause: 'REFUND_AFTER_PAYOUT' as const };
+    for (const amount of [0, -1, 1.5]) await expect(f.settlements.recordReceivable({ ...base, amount })).rejects.toMatchObject({ status: 400, slug: 'invalid-query' });
+    await expect(f.settlements.recordReceivable({ ...base, pg: null, amount: 1_000 })).rejects.toMatchObject({ status: 422, slug: 'receivable-pg-required' });
+    await expect(f.settlements.calculateProduct({ periodStart: '2026-11-15', periodEnd: '2026-11-09' })).rejects.toMatchObject({ status: 422, slug: 'settlement-period-invalid' });
+    expect(f.store.receivables.size).toBe(0);
+    expect(f.store.statements.size).toBe(0);
+  });
+
   test('J-T35 ② 사유 코드 다섯 밖은 400, 설명 2,000자는 받고 2,001자는 400, OTHER에 빈 설명은 422다', async () => {
     const f = await open();
     const outside = await notified(f);

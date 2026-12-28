@@ -1,6 +1,6 @@
 // CS 문의 답변·진행 경과(openapi createOpsCaseReply, F-06-5). cs_agent·cs_lead만 하고 문의가 이어진 건만 받는다.
 // 받는 차례: (Idempotency-Key·본문 모양은 받는 층) → 없는 건 404 → CS 담당자가 아니면 403 case-update-not-allowed
-// → 문의가 이어진 건이 아니면 409 case-not-inquiry → 해결된 건 409 case-already-resolved → 본문 1~2,000자 밖 422.
+// → 문의가 이어진 건이 아니면 409 case-not-inquiry → 해결된 건 409 case-already-resolved → 본문 1~2,000자 밖 400.
 // core-svc SupportCaseService.AddInquiryReply가 문의 기록(AGENT)·문의 상태·팬 알림을 맡는다. request_id는 Idempotency-Key다.
 // 같은 Idempotency-Key의 다시 보내기는 감사 기록(CS_CASE_REPLIED)의 requestId·본문 SHA-256으로 찾아 처음 응답을 그대로 준다.
 // 감사에는 본문을 남기지 않는다(본문 해시·길이·기록 ID만). core가 없거나 닿지 않으면 503 support-unavailable이고 성공 감사를 남기지 않는다.
@@ -61,7 +61,7 @@ export interface CaseRepliesDeps {
 function callProblem(err: SupportCaseCallError): ProblemError {
   switch (err.code) {
     case 'INVALID_ARGUMENT':
-      return problem('invalid-body', 422, '답변은 1~2,000자입니다');
+      return problem('invalid-body', 400, '답변은 1~2,000자입니다');
     case 'NOT_FOUND':
       return problem('not-found', 404, '문의를 찾을 수 없습니다');
     case 'ALREADY_EXISTS':
@@ -86,7 +86,7 @@ export class CaseReplies {
 
     const body = normalizeReplyBody(rawBody);
     const length = graphemeLength(body);
-    if (length < 1 || length > CASE_REPLY_MAX) throw problem('invalid-body', 422, '답변은 1~2,000자입니다');
+    if (length < 1 || length > CASE_REPLY_MAX) throw problem('invalid-body', 400, '답변은 1~2,000자입니다');
     const hash = bodySha256(body);
 
     // 같은 키의 다시 보내기: 처음 커밋한 응답을 그대로 준다(본문은 지문이 같아 이 요청 값으로 되살린다)

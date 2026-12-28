@@ -164,7 +164,7 @@ export function contractApprovalProblemMessage(err: unknown): string {
   if (status === 403 && type.includes('role-required')) return '이 역할은 계약 조건 변경을 승인할 수 없습니다. 요청자와 다른 commander가 승인합니다.';
   if (status === 403) return '요청한 분은 승인할 수 없습니다. 다른 commander가 승인해야 합니다.';
   if (status === 409) return '다른 사람이 먼저 처리했습니다. 목록을 새로 고친 뒤 다시 확인해 주세요.';
-  if (status === 422) return '보낼 값을 확인해 주세요. 반려는 사유가 필요하고, 승인은 재인증이 필요합니다.';
+  if (status === 400 || status === 422) return '보낼 값을 확인해 주세요. 반려는 사유가 필요하고, 승인은 재인증이 필요합니다.';
   if (status === 503) return '승인 업무 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   if (status === 404) return '없는 승인 요청이거나 지금 역할로 열 수 없습니다.';
   return '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.';

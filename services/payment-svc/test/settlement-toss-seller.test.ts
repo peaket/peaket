@@ -144,7 +144,7 @@ describe('J-T37 ② 셀러 등록', () => {
     expect(store.tossSellers.size).toBe(0);
   });
 
-  test('J-T37 ② 본문 모양이 틀리면 422 invalid-query이고 결제사를 부르지 않는다(경계: 계좌번호 6·20자리, 상호 100자는 받는다)', async () => {
+  test('J-T37 ② 본문 모양이 틀리면 400 invalid-query이고 결제사를 부르지 않는다(경계: 계좌번호 6·20자리, 상호 100자는 받는다)', async () => {
     const x = await open();
     const bad: Record<string, unknown>[] = [
       { promoterId: 'not-a-uuid' },
@@ -161,8 +161,8 @@ describe('J-T37 ② 셀러 등록', () => {
     ];
     for (const over of bad) {
       const body = { ...registration(randomUUID()), ...over };
-      // type-escape: 모양이 틀린 본문(내부 HTTP가 받을 수 있는 값)을 쓰임새에 그대로 넣어 422를 본다 F-07-6
-      await expect(x.settlements.registerTossSellers(body as Parameters<Settlements['registerTossSellers']>[0]), JSON.stringify(over)).rejects.toMatchObject({ status: 422, type: expect.stringContaining('invalid-query') });
+      // type-escape: 모양이 틀린 본문(내부 HTTP가 받을 수 있는 값)을 쓰임새에 그대로 넣어 400을 본다 F-07-6
+      await expect(x.settlements.registerTossSellers(body as Parameters<Settlements['registerTossSellers']>[0]), JSON.stringify(over)).rejects.toMatchObject({ status: 400, type: expect.stringContaining('invalid-query') });
     }
     expect(x.fake.calls('POST', /^\/v2\/sellers$/)).toHaveLength(0);
     for (const accountNumber of ['123456', '1'.repeat(20)]) {
@@ -192,7 +192,7 @@ describe('J-T37 ② 셀러 등록', () => {
       expect(JSON.parse(ok.payload)).toEqual({ bankCode: '004', accountLast4: '6789', sellers: [{ pgStore: 'STANDARD', status: 'PARTIALLY_APPROVED' }, { pgStore: 'ESCROW', status: 'PARTIALLY_APPROVED' }] });
       expect(ok.payload).not.toContain(ACCOUNT_NUMBER);
       const bad = await post({ ...registration(randomUUID()), account: { bankCode: '004', accountNumber: '12', holderName: 'x' } });
-      expect(bad.statusCode).toBe(422);
+      expect(bad.statusCode).toBe(400);
       x.fake.inject({ method: 'POST', path: /^\/v2\/sellers$/, store: 'ESCROW' }, { code: 'INVALID_REQUEST', status: 400 });
       const failed = await post(registration(randomUUID()));
       expect(failed.statusCode).toBe(502);

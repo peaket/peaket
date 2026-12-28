@@ -163,7 +163,7 @@ export class SettlementAdjustmentApprovals {
       const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
       if (verified.accountId !== actor.accountId) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
       const voteReason = reason?.trim();
-      if (voteReason !== undefined && voteReason.length > 1_000) throw new ContractApprovalProblem('invalid-query', 422, '판단 이유는 1,000자까지입니다');
+      if (voteReason !== undefined && voteReason.length > 1_000) throw new ContractApprovalProblem('invalid-query', 400, '판단 이유는 1,000자까지입니다');
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       let executing: SettlementAdjustmentApprovalRecord;

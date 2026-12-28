@@ -287,6 +287,7 @@ describe('J-T29 ③ 반려와 철회', () => {
     const { body } = changeBody({ requested: { commissionRateBp: 875, guaranteeRateBp: 700, guaranteeKind: 'PERFORMANCE_BOND' } });
     const r = await svc.http.inject({ method: 'PUT', url: `/internal/v1/approval-requests/${id}`, headers: { 'content-type': 'application/json' }, payload: JSON.stringify(body) });
     expect(r.statusCode).toBe(422);
+    expect(json(r).type).toContain('contract-change-empty');
     expect(r.payload).toContain('바꿀 칸이 없거나 지금 값과 같습니다');
     expect(store.rows.size).toBe(0);
   });

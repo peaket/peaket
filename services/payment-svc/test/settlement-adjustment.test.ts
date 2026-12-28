@@ -83,45 +83,54 @@ describe('J-T36 ② 요청 검사', () => {
     expect(f.store.adjustments.size).toBe(0);
   });
 
-  test('J-T36 ② 이의 코드는 그 정산서의 같은 코드 열린 이의가 있을 때만 받고, 없거나 코드·ID가 다르면 422다', async () => {
+  test('J-T36 ② 이의 코드는 그 정산서의 같은 코드 열린 이의가 있을 때만 받고, 이의 중이 아니거나 열린 이의가 아니면 409, 이의 ID가 없거나 사유 코드가 다르면 422다', async () => {
     const f = await open();
     const plain = await notified(f);
-    expect((await register(f, plain.statementId, { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: randomUUID() })).statusCode).toBe(422);
+    const answer = async (statementId: string, body: Parameters<typeof register>[2]) => {
+      const res = await register(f, statementId, body);
+      return { status: res.statusCode, name: String(JSON.parse(res.payload).type).split('/').pop() };
+    };
+    const notOpen = { status: 409, name: 'settlement-adjustment-dispute-not-open' };
+    const mismatch = { status: 422, name: 'settlement-adjustment-dispute-mismatch' };
+    expect(await answer(plain.statementId, { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: randomUUID() })).toEqual(notOpen);
     const d = await disputed(f, 'COMMISSION');
-    expect((await register(f, d.statementId, { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: d.disputeId })).statusCode).toBe(422);
-    expect((await register(f, d.statementId, { amount: 10_000, reasonCode: 'COMMISSION', disputeId: randomUUID() })).statusCode).toBe(422);
-    expect((await register(f, d.statementId, { amount: 10_000, reasonCode: 'COMMISSION' })).statusCode).toBe(422);
+    expect(await answer(d.statementId, { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: d.disputeId })).toEqual(mismatch);
+    expect(await answer(d.statementId, { amount: 10_000, reasonCode: 'COMMISSION', disputeId: randomUUID() })).toEqual(notOpen);
+    expect(await answer(d.statementId, { amount: 10_000, reasonCode: 'COMMISSION' })).toEqual(mismatch);
     expect(f.store.adjustments.size).toBe(0);
     const ok = await register(f, d.statementId, { amount: 10_000, reasonCode: 'COMMISSION', disputeId: d.disputeId });
     expect(ok.statusCode, ok.payload).toBe(201);
     expect(JSON.parse(ok.payload)).toMatchObject({ statementId: d.statementId, reasonCode: 'COMMISSION', disputeId: d.disputeId, amount: 10_000, status: 'PENDING', appliedAt: null });
   });
 
-  test('J-T36 ② OTHER와 이의 없는 세 코드는 근거 메모가 없거나 2,001자면 422이고 2,000자는 받는다', async () => {
+  test('J-T36 ② OTHER와 이의 없는 세 코드는 근거 메모가 없으면 422, 2,001자면 400이고 2,000자는 받는다', async () => {
     const f = await open();
+    const nameOf = (res: { payload: string }) => String(JSON.parse(res.payload).type).split('/').pop();
+    // 너무 긴 메모는 값 하나만 봐도 틀리니 400, 이 사유에만 필요한 메모가 없는 것은 업무 규칙이라 422다(guidelines §12)
+    const noteAnswer = (note: string | undefined) => ((note?.length ?? 0) > 2_000 ? { status: 400, name: 'invalid-query' } : { status: 422, name: 'settlement-adjustment-note-required' });
     const other = await disputed(f, 'OTHER');
     for (const evidenceNote of [undefined, '', '  ', '가'.repeat(2_001)]) {
       const res = await register(f, other.statementId, { amount: 1_000, reasonCode: 'OTHER', disputeId: other.disputeId, ...(evidenceNote === undefined ? {} : { evidenceNote }) });
-      expect({ code: 'OTHER', len: evidenceNote?.length, status: res.statusCode }).toEqual({ code: 'OTHER', len: evidenceNote?.length, status: 422 });
+      expect({ code: 'OTHER', len: evidenceNote?.length, status: res.statusCode, name: nameOf(res) }).toEqual({ code: 'OTHER', len: evidenceNote?.length, ...noteAnswer(evidenceNote) });
     }
     for (const reasonCode of ['LEDGER_ERROR', 'CONTRACT_CORRECTION', 'AGREED_DEDUCTION']) {
       const s = await notified(f);
       for (const evidenceNote of [undefined, '', '가'.repeat(2_001)]) {
         const res = await register(f, s.statementId, { amount: -1_000, reasonCode, ...(evidenceNote === undefined ? {} : { evidenceNote }) });
-        expect({ reasonCode, len: evidenceNote?.length, status: res.statusCode }).toEqual({ reasonCode, len: evidenceNote?.length, status: 422 });
+        expect({ reasonCode, len: evidenceNote?.length, status: res.statusCode, name: nameOf(res) }).toEqual({ reasonCode, len: evidenceNote?.length, ...noteAnswer(evidenceNote) });
       }
       expect((await register(f, s.statementId, { amount: -1_000, reasonCode, evidenceNote: '가'.repeat(2_000) })).statusCode).toBe(201);
     }
     expect([...f.store.adjustments.values()].map((a) => a.reasonCode).sort()).toEqual(['AGREED_DEDUCTION', 'CONTRACT_CORRECTION', 'LEDGER_ERROR']);
   });
 
-  test('J-T36 ② 이의 없는 코드에 이의 ID를 붙이거나 금액이 0이면 422다', async () => {
+  test('J-T36 ② 이의 없는 코드에 이의 ID를 붙이면 422, 금액이 0이면 400이다', async () => {
     const f = await open();
     const d = await disputed(f, 'GROSS_AMOUNT');
     const s = await notified(f);
     expect((await register(f, s.statementId, { amount: -1_000, reasonCode: 'LEDGER_ERROR', evidenceNote: '원장 정정', disputeId: d.disputeId })).statusCode).toBe(422);
-    expect((await register(f, s.statementId, { amount: 0, reasonCode: 'LEDGER_ERROR', evidenceNote: '원장 정정' })).statusCode).toBe(422);
-    expect((await register(f, d.statementId, { amount: 0, reasonCode: 'GROSS_AMOUNT', disputeId: d.disputeId })).statusCode).toBe(422);
+    expect((await register(f, s.statementId, { amount: 0, reasonCode: 'LEDGER_ERROR', evidenceNote: '원장 정정' })).statusCode).toBe(400);
+    expect((await register(f, d.statementId, { amount: 0, reasonCode: 'GROSS_AMOUNT', disputeId: d.disputeId })).statusCode).toBe(400);
     expect(f.store.adjustments.size).toBe(0);
   });
 });
@@ -375,14 +384,14 @@ describe('J-T36 ⑧ 지급액 식 하나(리뷰 RV-02)', () => {
 });
 
 describe('J-T36 ② 이의 중 정산서의 이의 없는 조정(리뷰 RV-07)', () => {
-  // 정본 §4.3 '검사'(리뷰 반영으로 더함): 이의 없는 세 코드는 DISPUTED에 쓰지 않는다. 요청은 422, 요청 뒤 이의가 들어와 DISPUTED면 적용은 409 settlement-adjustment-not-allowed
-  test('J-T36 ② DISPUTED 정산서에 LEDGER_ERROR·CONTRACT_CORRECTION·AGREED_DEDUCTION 요청은 각각 422이고 조정 행이 없다', async () => {
+  // 정본 §4.3 '검사'(리뷰 반영으로 더함): 이의 없는 세 코드는 DISPUTED에 쓰지 않는다. 요청은 409 settlement-adjustment-dispute-in-progress, 요청 뒤 이의가 들어와 DISPUTED면 적용은 409 settlement-adjustment-not-allowed
+  test('J-T36 ② DISPUTED 정산서에 LEDGER_ERROR·CONTRACT_CORRECTION·AGREED_DEDUCTION 요청은 각각 409이고 조정 행이 없다', async () => {
     const f = await open();
     const d = await disputed(f, 'GROSS_AMOUNT');
     for (const reasonCode of ['LEDGER_ERROR', 'CONTRACT_CORRECTION', 'AGREED_DEDUCTION']) {
       const res = await register(f, d.statementId, { amount: -10_000, reasonCode, evidenceNote: '근거 메모' });
-      expect({ reasonCode, code: res.statusCode }).toEqual({ reasonCode, code: 422 });
-      expect(JSON.parse(res.payload).type).toContain('settlement-adjustment-dispute-mismatch');
+      expect({ reasonCode, code: res.statusCode }).toEqual({ reasonCode, code: 409 });
+      expect(JSON.parse(res.payload).type).toContain('settlement-adjustment-dispute-in-progress');
     }
     expect(f.store.adjustments.size).toBe(0);
   });

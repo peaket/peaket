@@ -75,8 +75,8 @@ export class Receivables {
 
   async recordReceivable(input: { promoterId: string; pg: Pg | null; cause: ReceivableRecord['cause']; amount: number; eventId?: string | undefined; sourceRef?: string | undefined }): Promise<ReceivableRecord> {
     return guard(async () => {
-      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', 422, '미수금 금액이 맞지 않습니다');
-      if (input.pg === null && input.cause !== 'COMPENSATION_ADVANCE') throw new SettlementProblem('invalid-query', 422, '결제사 없는 미수금은 배상금 미리 지급뿐입니다');
+      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', 400, '미수금 금액이 맞지 않습니다');
+      if (input.pg === null && input.cause !== 'COMPENSATION_ADVANCE') throw new SettlementProblem('receivable-pg-required', 422, '결제사 없는 미수금은 배상금 미리 지급뿐입니다');
       const now = new Date(this.d.clock.now());
       const record: ReceivableRecord = {
         receivableId: uuidv7(this.d.clock),
@@ -102,7 +102,7 @@ export class Receivables {
    */
   async recordCompensationAdvance(input: { compensationId: string; promoterId: string; eventId?: string | undefined; amount: number }): Promise<ReceivableRecord> {
     return guard(async () => {
-      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', 422, '미수금 금액이 맞지 않습니다');
+      if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new SettlementProblem('invalid-query', 400, '미수금 금액이 맞지 않습니다');
       const sourceRef = `compensation:${input.compensationId}`;
       const existing = await this.d.store.findReceivableBySourceRef(sourceRef);
       if (existing !== undefined) return existing;
@@ -135,8 +135,8 @@ export class Receivables {
   ): Promise<{ collection: GuaranteeCollectionRecord; receivable: ReceivableRecord }> {
     return guard(async () => {
       const key = input.idempotencyKey.trim();
-      if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', 422, '멱등 키가 필요합니다');
-      if (input.reason.trim() === '' || input.reason.length > 2_000) throw new SettlementProblem('invalid-query', 422, '보증 충당 사유가 필요합니다');
+      if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', 400, '멱등 키가 필요합니다');
+      if (input.reason.trim() === '' || input.reason.length > 2_000) throw new SettlementProblem('invalid-query', 400, '보증 충당 사유가 필요합니다');
       const existing = await this.d.store.findGuaranteeCollection(key);
       if (existing) {
         const row = await this.d.store.findReceivable(existing.receivableId);
@@ -215,7 +215,7 @@ export class Receivables {
     input: ReceivableActionInput & { amount?: number },
   ): Promise<{ action: ReceivableActionRecord; receivable: ReceivableRecord }> {
     const key = input.idempotencyKey.trim();
-    if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', 422, '멱등 키가 필요합니다');
+    if (key === '' || key.length > 128) throw new SettlementProblem('invalid-query', 400, '멱등 키가 필요합니다');
     const reason = input.reason.trim();
     if (reason === '' || reason.length > 2_000) throw new SettlementProblem('invalid-receivable-action', 422, '사유는 1~2,000자여야 합니다');
     const existing = await this.d.store.findReceivableAction(key);

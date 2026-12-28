@@ -126,7 +126,7 @@ export class PayoutBatching {
       throw new SettlementProblem('payout-batch-empty', 409, '상계 뒤 지급할 정산서가 없습니다');
     }
     const totalAmount = includedAfterOffset.reduce((total, s) => total + s.payoutAmount, 0);
-    if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('invalid-query', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
+    if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('payout-balance-required', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
     const { available, portoneLedger } = await this.#availableBalance(input, now);
     if (available !== undefined && available < totalAmount) {
       // 잔액이 모자라면 묶음을 만들지 않고 그 정산서를 HELD·BALANCE로 남긴다(settlement §6, J-T13). 상계는 아직 적용하지 않는다. 미수금은 다음 묶음에서 다시 본다.

@@ -124,6 +124,7 @@ export type ProblemType =
   | 'contract-apply-failed'
   | 'contract-approval-conflict'
   | 'contract-approval-not-pending'
+  | 'contract-change-empty'
   | 'contract-change-pending'
   | 'contract-terms-changed'
   | 'contract-terms-missing'
@@ -173,6 +174,7 @@ export type ProblemType =
   | 'evidence-not-sealed'
   | 'export-format-unavailable'
   | 'export-rate-limited'
+  | 'export-rows-exceeded'
   | 'external-post-capture-pixel-too-large'
   | 'external-post-capture-too-large'
   | 'external-post-capture-type-invalid'
@@ -199,6 +201,7 @@ export type ProblemType =
   | 'fraud-run-not-failed'
   | 'fraud-run-retrying'
   | 'fraud-summary-not-viewed'
+  | 'graph-node-not-ip'
   | 'guarantee-basis-unavailable'
   | 'guarantee-capacity-exhausted'
   | 'guarantee-conflict'
@@ -289,6 +292,7 @@ export type ProblemType =
   | 'merge-check-unavailable'
   | 'merge-invariant-violated'
   | 'merge-proposal-not-found'
+  | 'minor-contract-birth-unavailable'
   | 'minor-contract-ci-mismatch'
   | 'minor-contract-entry-started'
   | 'minor-contract-mixed-orders'
@@ -358,6 +362,7 @@ export type ProblemType =
   | 'payout-agency-update-failed'
   | 'payout-approval-conflict'
   | 'payout-balance-insufficient'
+  | 'payout-balance-required'
   | 'payout-batch-amount-mismatch'
   | 'payout-batch-empty'
   | 'payout-batch-exists'
@@ -374,6 +379,7 @@ export type ProblemType =
   | 'payout-retry-approval-required'
   | 'payout-sale-suspended'
   | 'payout-seller-unverified'
+  | 'payout-store-required'
   | 'pg-assignment-invalid'
   | 'pg-assignment-unavailable'
   | 'pg-balance-unavailable'
@@ -447,6 +453,7 @@ export type ProblemType =
   | 'receivable-billing-not-due'
   | 'receivable-not-billed'
   | 'receivable-not-open'
+  | 'receivable-pg-required'
   | 'recipient-not-found'
   | 'reclaim-appeal-window'
   | 'recommended-reason-required'
@@ -558,10 +565,16 @@ export type ProblemType =
   | 'server-busy'
   | 'session-not-found'
   | 'settlement-adjustment-already-applied'
+  | 'settlement-adjustment-dispute-in-progress'
+  | 'settlement-adjustment-dispute-mismatch'
+  | 'settlement-adjustment-dispute-not-open'
+  | 'settlement-adjustment-note-required'
   | 'settlement-commission-rate-invalid'
   | 'settlement-dependency-unavailable'
+  | 'settlement-dispute-detail-required'
   | 'settlement-dispute-window-closed'
   | 'settlement-not-disputable'
+  | 'settlement-period-invalid'
   | 'settlement-state-conflict'
   | 'signup-already-completed'
   | 'sold-out'
@@ -733,6 +746,7 @@ export const PROBLEM_TYPES = {
   'contract-apply-failed': { status: 503, title: "계약 조건을 적용하지 못했습니다" },
   'contract-approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
   'contract-approval-not-pending': { status: 409, title: "승인 대기 중인 계약 변경이 아닙니다" },
+  'contract-change-empty': { status: 422, title: "바꿀 칸이 없거나 지금 값과 같습니다" },
   'contract-change-pending': { status: 409, title: "이미 승인 대기 중인 계약 변경이 있습니다" },
   'contract-terms-changed': { status: 409, title: "그 사이 지금 계약이 바뀌었습니다" },
   'contract-terms-missing': { status: 409, title: "지금 계약 조건이 없습니다" },
@@ -782,6 +796,7 @@ export const PROBLEM_TYPES = {
   'evidence-not-sealed': { status: 409, title: "아직 봉인하지 않은 증거 묶음입니다" },
   'export-format-unavailable': { status: 503, title: "이 파일 형식은 아직 만들 수 없습니다" },
   'export-rate-limited': { status: 429, title: "증거 내보내기 하루 한도를 넘었습니다" },
+  'export-rows-exceeded': { status: 422, title: "한 번에 내려받을 수 있는 행 수를 넘었습니다" },
   'external-post-capture-pixel-too-large': { status: 422, title: "화면 캡처의 화소가 너무 많습니다" },
   'external-post-capture-too-large': { status: 413, title: "화면 캡처는 10MB까지 올릴 수 있습니다" },
   'external-post-capture-type-invalid': { status: 415, title: "PNG, JPEG, PDF 캡처만 올릴 수 있습니다" },
@@ -808,6 +823,7 @@ export const PROBLEM_TYPES = {
   'fraud-run-not-failed': { status: 409, title: "다시 돌릴 실패한 분석이 없습니다" },
   'fraud-run-retrying': { status: 409, title: "분석을 자동으로 다시 시도하고 있습니다" },
   'fraud-summary-not-viewed': { status: 409, title: "사건 요약을 먼저 열어 보세요" },
+  'graph-node-not-ip': { status: 422, title: "그 사건 그래프의 IP 점이 아닙니다" },
   'guarantee-basis-unavailable': { status: 422, title: "보증 한도를 계산할 정산서가 없습니다" },
   'guarantee-capacity-exhausted': { status: 409, title: "계약 보증 한도를 모두 썼습니다" },
   'guarantee-conflict': { status: 409, title: "미수금 잔액이 다른 처리와 겹쳤습니다" },
@@ -898,6 +914,7 @@ export const PROBLEM_TYPES = {
   'merge-check-unavailable': { status: 503, title: "잠시 뒤 다시 시도해 주세요" },
   'merge-invariant-violated': { status: 409, title: "지금은 두 계정을 합칠 수 없습니다. 고객센터로 문의해 주세요" },
   'merge-proposal-not-found': { status: 404, title: "병합 제안이 없거나 시간이 지났습니다" },
+  'minor-contract-birth-unavailable': { status: 422, title: "본인확인 결과에서 생년월일을 확인할 수 없습니다" },
   'minor-contract-ci-mismatch': { status: 409, title: "본인확인 결과가 계정의 연계정보와 다릅니다" },
   'minor-contract-entry-started': { status: 409, title: "입장이 시작되어 미성년자 계약 취소를 할 수 없습니다" },
   'minor-contract-mixed-orders': { status: 422, title: "미성년자 주문과 아닌 주문이 섞여 있습니다" },
@@ -967,6 +984,7 @@ export const PROBLEM_TYPES = {
   'payout-agency-update-failed': { status: 502, title: "결제사에 정산 계좌를 반영하지 못했습니다" },
   'payout-approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
   'payout-balance-insufficient': { status: 409, title: "결제사 잔액이 모자라 지급일을 미룹니다" },
+  'payout-balance-required': { status: 422, title: "포트원 지급대행 계좌 잔액이 필요합니다" },
   'payout-batch-amount-mismatch': { status: 409, title: "승인한 지급 금액과 정산서 합계가 다릅니다" },
   'payout-batch-empty': { status: 409, title: "지급할 확정 정산서가 없습니다" },
   'payout-batch-exists': { status: 409, title: "이미 지급 묶음이 있습니다" },
@@ -983,6 +1001,7 @@ export const PROBLEM_TYPES = {
   'payout-retry-approval-required': { status: 409, title: "금액이나 셀러를 바꾼 재요청은 새 지급 묶음 승인이 필요합니다" },
   'payout-sale-suspended': { status: 409, title: "판매 중지된 공연의 정산서라 지급할 수 없습니다" },
   'payout-seller-unverified': { status: 409, title: "판매자 확인이 끝나지 않아 정산 계좌를 받을 수 없습니다" },
+  'payout-store-required': { status: 422, title: "토스페이먼츠는 결제 상점이 필요합니다" },
   'pg-assignment-invalid': { status: 422, title: "결제사 지정 입력이 올바르지 않습니다" },
   'pg-assignment-unavailable': { status: 503, title: "결제사 지정을 쓸 수 없습니다" },
   'pg-balance-unavailable': { status: 503, title: "결제사 잔액을 확인할 수 없습니다" },
@@ -1056,6 +1075,7 @@ export const PROBLEM_TYPES = {
   'receivable-billing-not-due': { status: 409, title: "미수금 발생 30일이 지나야 청구할 수 있습니다" },
   'receivable-not-billed': { status: 409, title: "청구한 미수금이 아닙니다" },
   'receivable-not-open': { status: 409, title: "열린 미수금이 아닙니다" },
+  'receivable-pg-required': { status: 422, title: "결제사 없는 미수금은 배상금 미리 지급뿐입니다" },
   'recipient-not-found': { status: 404, title: "받을 수 있는 회원을 찾지 못했습니다" },
   'reclaim-appeal-window': { status: 409, title: "받은 분의 소명 기한이 지나지 않았습니다" },
   'recommended-reason-required': { status: 422, title: "실패한 권고 항목의 사유를 적어 주세요" },
@@ -1167,10 +1187,16 @@ export const PROBLEM_TYPES = {
   'server-busy': { status: 429, title: "요청이 많아 잠시 처리하지 못했습니다" },
   'session-not-found': { status: 404, title: "로그인한 기기가 아니거나 이미 로그아웃했습니다" },
   'settlement-adjustment-already-applied': { status: 409, title: "조정이 이미 적용되어 반려할 수 없습니다" },
+  'settlement-adjustment-dispute-in-progress': { status: 409, title: "이의 중인 정산서는 이의 인정 조정이나 기각으로 처리합니다" },
+  'settlement-adjustment-dispute-mismatch': { status: 422, title: "조정 내용이 이의와 맞지 않습니다" },
+  'settlement-adjustment-dispute-not-open': { status: 409, title: "이의가 이미 닫혔거나 이의 중인 정산서가 아닙니다" },
+  'settlement-adjustment-note-required': { status: 422, title: "이 사유 코드는 근거 메모가 필요합니다" },
   'settlement-commission-rate-invalid': { status: 422, title: "수수료율이 맞지 않습니다" },
   'settlement-dependency-unavailable': { status: 503, title: "정산 서비스에 연결하지 못했습니다" },
+  'settlement-dispute-detail-required': { status: 422, title: "기타 사유는 설명이 필요합니다" },
   'settlement-dispute-window-closed': { status: 409, title: "이의 기간이 끝났습니다" },
   'settlement-not-disputable': { status: 409, title: "지금은 이의를 낼 수 없는 정산서입니다" },
+  'settlement-period-invalid': { status: 422, title: "정산 기간이 맞지 않습니다" },
   'settlement-state-conflict': { status: 409, title: "정산서 상태가 다른 처리와 겹쳤습니다" },
   'signup-already-completed': { status: 409, title: "이미 가입을 마친 계정입니다" },
   'sold-out': { status: 410, title: "매진되었습니다" },

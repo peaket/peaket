@@ -115,7 +115,7 @@ export class PayoutResults {
    */
   async retryPayout(payoutId: string, input: { actorId: string; amount?: number; pgStore?: PgStore }): Promise<PayoutRecord> {
     return guard(async () => {
-      if (typeof input?.actorId !== 'string' || input.actorId.trim() === '' || input.actorId.length > 128) throw new SettlementProblem('invalid-query', 422, '재요청 행위자가 필요합니다');
+      if (typeof input?.actorId !== 'string' || input.actorId.trim() === '' || input.actorId.length > 128) throw new SettlementProblem('invalid-query', 400, '재요청 행위자가 필요합니다');
       const p = await this.d.store.findPayout(payoutId);
       if (!p) throw notFound();
       if (p.status !== 'FAILED') throw new SettlementProblem('payout-not-retryable', 409, '실패한 지급 건만 다시 보낼 수 있습니다');

@@ -65,7 +65,7 @@ export class TossSellers {
    */
   async applyTossSellerFact(fact: { pgStore: PgStore; tossSellerId: string; status: TossSellerStatus; checkedAt: Date }): Promise<void> {
     return guard(async () => {
-      if (!TOSS_SELLER_STATUSES.includes(fact.status)) throw new SettlementProblem('invalid-query', 422, '셀러 상태가 맞지 않습니다');
+      if (!TOSS_SELLER_STATUSES.includes(fact.status)) throw new SettlementProblem('invalid-query', 400, '셀러 상태가 맞지 않습니다');
       const row = await this.d.store.findTossSellerById(fact.tossSellerId);
       if (!row) return;
       const now = this.#now();

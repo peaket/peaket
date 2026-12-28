@@ -1513,6 +1513,7 @@ describe('F-04-12 조사 HTTP', () => {
     // 그 사건 그래프의 IP 점이 아니면 422다
     const bad = await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, who, { body: { nodeIds: ['n-acc'], reason: '수사기관 요청 확인' } });
     expect(bad.statusCode, bad.payload).toBe(422);
+    expect(json(bad).type).toContain('graph-node-not-ip');
   });
 
   test('F04G ⑥ [ASVS v5.0.0-8.2.1] 그래프·IP 원문은 지정 없음 403, 사건 없음 404, 보존 경계 410, 원천 없음 503이고 실패에 원천·원문 호출이 없다', async () => {
@@ -1610,6 +1611,7 @@ describe('F-04-12 조사 HTTP', () => {
     const before422 = { graph: graphFake.graphCalls, reveal: graphFake.revealCalls, limiter: graphLimiterFake.calls.length, access: access.records.length };
     const notIp = await post(CASE_SEEDED, { nodeIds: ['n-dev'], reason: REVEAL_REASON });
     expect(notIp.statusCode, notIp.payload).toBe(422);
+    expect(json(notIp).type).toContain('graph-node-not-ip');
     expect(graphFake.graphCalls).toBe(before422.graph + 1);
     expect(graphFake.revealCalls).toBe(before422.reveal);
     expect(graphLimiterFake.calls.length).toBe(before422.limiter);

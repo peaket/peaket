@@ -141,6 +141,8 @@ test('[ASVS v5.0.0-8.3.1] F-06-3 S3 ⑧ briefProblemOf·adjustmentProblemOf가 4
     [409, 'settlement-adjustment-applied'],
     [409, 'settlement-adjustment-void'],
     [409, 'idempotency-key-reused'],
+    [409, 'settlement-adjustment-dispute-in-progress'],
+    [409, 'settlement-adjustment-dispute-not-open'],
   ]) {
     const out = adjustmentProblemOf({ type: typeOf(type), detail, status }, status);
     assert.deepEqual({ type, kind: out.kind }, { type, kind: type });
@@ -148,7 +150,11 @@ test('[ASVS v5.0.0-8.3.1] F-06-3 S3 ⑧ briefProblemOf·adjustmentProblemOf가 4
     assert.equal(out.text.includes(detail), false);
   }
 
-  // 이의가 먼저 들어와 상태가 바뀐 422는 브리프를 다시 읽을 수 있지만, 계획이 강제한 재시도 규칙은 아니다
+  // 이의가 먼저 들어온 정산서는 CS 처리함으로 안내하고, 근거 메모가 빠진 요청은 적으라고 안내한다(ADR-0629)
+  assert.match(adjustmentProblemOf({ type: typeOf('settlement-adjustment-dispute-in-progress'), status: 409 }, 409).text, /CS 처리함/);
+  assert.match(adjustmentProblemOf({ type: typeOf('settlement-adjustment-note-required'), status: 422 }, 422).text, /근거 메모/);
+
+  // 이의와 사유가 맞지 않는 422도 브리프를 다시 읽지만, 계획이 강제한 재시도 규칙은 아니다
   const mismatch = adjustmentProblemOf({ type: typeOf('settlement-adjustment-dispute-mismatch'), detail, status: 422 }, 422);
   assert.equal(mismatch.kind, 'settlement-adjustment-dispute-mismatch');
   assert.equal(mismatch.retrySameKey, false);

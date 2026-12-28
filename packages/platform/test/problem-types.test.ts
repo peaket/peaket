@@ -123,8 +123,12 @@ export function problemLiterals(text: string, where: string): Found[] {
   return out;
 }
 
-function codeProblems(): Found[] {
-  const found: Found[] = [];
+/** `new SettlementProblem('이름', 409, …)`·`problem('이름', 422, …)`처럼 이름과 상태 코드를 차례로 받는 호출. 제목은 상황을 적는 곳이 많아 보지 않는다 */
+export const positionalProblems = (text: string, where: string): Omit<Found, 'title'>[] =>
+  [...text.matchAll(/[Pp]roblem\(\s*'([a-z][a-z0-9-]*)',\s*(\d{3})\b/g)].map((m) => ({ where, type: m[1]!, status: Number(m[2]) }));
+
+function serviceFiles(): { where: string; text: string }[] {
+  const out: { where: string; text: string }[] = [];
   const services = join(ROOT, 'services');
   for (const svc of readdirSync(services, { withFileTypes: true })) {
     if (!svc.isDirectory() || FROZEN.has(svc.name)) continue;
@@ -135,11 +139,12 @@ function codeProblems(): Found[] {
     } catch {
       continue;
     }
-    for (const f of files) found.push(...problemLiterals(readFileSync(f, 'utf8'), svc.name));
+    for (const f of files) out.push({ where: svc.name, text: readFileSync(f, 'utf8') });
   }
-  for (const f of tsFiles(join(ROOT, 'packages', 'platform', 'src'))) found.push(...problemLiterals(readFileSync(f, 'utf8'), 'platform'));
-  return found;
+  for (const f of tsFiles(join(ROOT, 'packages', 'platform', 'src'))) out.push({ where: 'platform', text: readFileSync(f, 'utf8') });
+  return out;
 }
+const codeProblems = (): Found[] => serviceFiles().flatMap((f) => problemLiterals(f.text, f.where));
 
 async function contractTypes(): Promise<Record<string, { status: number; title: string }>> {
   const { readContract } = await import(`${ROOT.replace(/\\/g, '/')}tools/ci/service-openapi.mjs`);
@@ -181,4 +186,23 @@ test('PRF192_서비스 코드의 이름 붙은 오류는 모두 목록에 있고
   expect(status).toEqual([]);
   expect(titles).toEqual([]);
   // 정본 openapi와 서비스 코드 전체를 읽어 몰리는 러너에서 기본 5초를 넘긴다(CI 42529879827)
+}, 30_000);
+
+test('ADR-0629 ① positionalProblems는 이름과 상태 코드를 차례로 받는 호출만 읽는다', () => {
+  const text = ["throw new SettlementProblem('invalid-query', 400, '기간');", "throw problem('graph-node-not-ip', 422, 'IP');", "throw new Error('invalid-query');", 'problem(slug, 409, title);'].join('\n');
+  expect(positionalProblems(text, 's').map((f) => `${f.type} ${f.status}`)).toEqual(['invalid-query 400', 'graph-node-not-ip 422']);
+});
+
+// 목록에 아직 없는 내부 이름도 있어 있는지는 보지 않는다. 상태 코드가 갈리는 것만 막는다(guidelines §2)
+test('ADR-0629 ② 차례로 받는 호출도 한 이름은 한 상태 코드이고 목록의 상태 코드와 같다', async () => {
+  const types = await contractTypes();
+  const files = serviceFiles();
+  const found = files.flatMap((f) => [...positionalProblems(f.text, f.where), ...problemLiterals(f.text, f.where)]);
+  expect(found.length).toBeGreaterThan(400);
+  const byType = new Map<string, Set<number>>();
+  for (const f of found) byType.set(f.type, (byType.get(f.type) ?? new Set()).add(f.status));
+  const split = [...byType].filter(([, codes]) => codes.size > 1).map(([type, codes]) => `${type} ${[...codes].sort().join('·')}`);
+  const wrong = [...new Set(found.filter((f) => types[f.type] && types[f.type]!.status !== f.status).map((f) => `${f.where} ${f.type} ${f.status}≠${types[f.type]!.status}`))];
+  expect(split).toEqual([]);
+  expect(wrong).toEqual([]);
 }, 30_000);

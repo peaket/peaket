@@ -794,13 +794,13 @@ export function validateDispute(reasonCode: string, detail: string | undefined):
   const codes: readonly DisputeReasonCode[] = ['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER'];
   if (!codes.includes(reasonCode as DisputeReasonCode)) throw new SettlementProblem('invalid-query', 400, '정산 이의 사유 코드가 맞지 않습니다');
   if (detail !== undefined && detail.length > 2000) throw new SettlementProblem('invalid-query', 400, '정산 이의 설명이 너무 깁니다');
-  if (reasonCode === 'OTHER' && (!detail || detail.trim() === '')) throw new SettlementProblem('invalid-query', 422, '기타 사유는 설명이 필요합니다');
+  if (reasonCode === 'OTHER' && (!detail || detail.trim() === '')) throw new SettlementProblem('settlement-dispute-detail-required', 422, '기타 사유는 설명이 필요합니다');
 }
 
 export function validatePayoutAccount(body: { bankCode: string; accountNumber: string; holderName: string }): void {
-  if (!/^[0-9A-Z]{2,10}$/.test(body.bankCode)) throw new SettlementProblem('invalid-query', 422, '은행 코드가 맞지 않습니다');
-  if (!/^\d{8,20}$/.test(body.accountNumber)) throw new SettlementProblem('invalid-query', 422, '계좌번호가 맞지 않습니다');
-  if (body.holderName.trim().length === 0 || body.holderName.length > 100) throw new SettlementProblem('invalid-query', 422, '예금주가 맞지 않습니다');
+  if (!/^[0-9A-Z]{2,10}$/.test(body.bankCode)) throw new SettlementProblem('invalid-query', 400, '은행 코드가 맞지 않습니다');
+  if (!/^\d{8,20}$/.test(body.accountNumber)) throw new SettlementProblem('invalid-query', 400, '계좌번호가 맞지 않습니다');
+  if (body.holderName.trim().length === 0 || body.holderName.length > 100) throw new SettlementProblem('invalid-query', 400, '예금주가 맞지 않습니다');
 }
 
 export const accountLast4 = (accountNumber: string): string => accountNumber.slice(-4);

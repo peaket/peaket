@@ -5238,6 +5238,11 @@ export type createPartnerEventAttendeeExportResponse200 = {
   status: 200
 }
 
+export type createPartnerEventAttendeeExportResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createPartnerEventAttendeeExportResponse403 = {
   data: ProblemResponse
   status: 403
@@ -5271,7 +5276,7 @@ export type createPartnerEventAttendeeExportResponse504 = {
 export type createPartnerEventAttendeeExportResponseSuccess = (createPartnerEventAttendeeExportResponse200) & {
   headers: Headers;
 };
-export type createPartnerEventAttendeeExportResponseError = (createPartnerEventAttendeeExportResponse403 | createPartnerEventAttendeeExportResponse404 | createPartnerEventAttendeeExportResponse410 | createPartnerEventAttendeeExportResponse422 | createPartnerEventAttendeeExportResponse503 | createPartnerEventAttendeeExportResponse504) & {
+export type createPartnerEventAttendeeExportResponseError = (createPartnerEventAttendeeExportResponse400 | createPartnerEventAttendeeExportResponse403 | createPartnerEventAttendeeExportResponse404 | createPartnerEventAttendeeExportResponse410 | createPartnerEventAttendeeExportResponse422 | createPartnerEventAttendeeExportResponse503 | createPartnerEventAttendeeExportResponse504) & {
   headers: Headers;
 };
 

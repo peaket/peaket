@@ -8,7 +8,7 @@ import type { OpsActor } from '../../payouts/index.js';
 import { SettlementAdjustmentApprovals } from '../application/settlement-adjustment-approvals.js';
 
 const StatementParams = z.object({ statementId: z.string().min(1).max(64) });
-/** openapi 본문 그대로. 근거 메모 길이·이의 대조·금액 0은 payment-svc가 본다(422) */
+/** openapi 본문 그대로. 근거 메모 길이·이의 대조·금액 0은 payment-svc가 본다(400·409·422) */
 const AdjustmentBody = z
   .object({
     amount: z.number().int(),

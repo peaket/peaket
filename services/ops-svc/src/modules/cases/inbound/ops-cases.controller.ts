@@ -53,7 +53,7 @@ const AbuseHandoverBody = z.object({ reason: z.string().max(4_000) }).strict();
 const SystemRefundBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
 /**
  * 문의 답변 본문(openapi CaseReply). 모양(종류·8,000자 상한)만 여기서 보고,
- * NFC 정규화 뒤 grapheme 1~2,000자는 CaseReplies가 422로 막는다(openapi createOpsCaseReply 422).
+ * NFC 정규화 뒤 grapheme 1~2,000자는 CaseReplies가 400으로 막는다(openapi createOpsCaseReply 400).
  */
 const CaseReplyBody = z.object({ kind: z.enum(['ANSWER', 'PROGRESS']), body: z.string().max(8_000) }).strict();
 

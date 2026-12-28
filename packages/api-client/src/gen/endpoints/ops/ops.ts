@@ -5421,6 +5421,11 @@ export type createOpsCaseReplyResponse201 = {
   status: 201
 }
 
+export type createOpsCaseReplyResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsCaseReplyResponse403 = {
   data: ProblemResponse
   status: 403
@@ -5444,7 +5449,7 @@ export type createOpsCaseReplyResponse422 = {
 export type createOpsCaseReplyResponseSuccess = (createOpsCaseReplyResponse201) & {
   headers: Headers;
 };
-export type createOpsCaseReplyResponseError = (createOpsCaseReplyResponse403 | createOpsCaseReplyResponse404 | createOpsCaseReplyResponse409 | createOpsCaseReplyResponse422) & {
+export type createOpsCaseReplyResponseError = (createOpsCaseReplyResponse400 | createOpsCaseReplyResponse403 | createOpsCaseReplyResponse404 | createOpsCaseReplyResponse409 | createOpsCaseReplyResponse422) & {
   headers: Headers;
 };
 
@@ -8703,20 +8708,20 @@ export type createOpsPayoutBatchPortoneExecutionResponse200 = {
   status: 200
 }
 
+export type createOpsPayoutBatchPortoneExecutionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsPayoutBatchPortoneExecutionResponse409 = {
   data: ProblemResponse
   status: 409
 }
 
-export type createOpsPayoutBatchPortoneExecutionResponse422 = {
-  data: ProblemResponse
-  status: 422
-}
-
 export type createOpsPayoutBatchPortoneExecutionResponseSuccess = (createOpsPayoutBatchPortoneExecutionResponse200) & {
   headers: Headers;
 };
-export type createOpsPayoutBatchPortoneExecutionResponseError = (createOpsPayoutBatchPortoneExecutionResponse409 | createOpsPayoutBatchPortoneExecutionResponse422) & {
+export type createOpsPayoutBatchPortoneExecutionResponseError = (createOpsPayoutBatchPortoneExecutionResponse400 | createOpsPayoutBatchPortoneExecutionResponse409) & {
   headers: Headers;
 };
 

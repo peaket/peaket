@@ -170,6 +170,16 @@ describe('R-T26 ③ 미성년자 계약 취소 확인', () => {
     expect(json(r)).toMatchObject({ type: expect.stringContaining('minor-contract-mixed-orders') });
   });
 
+  test('생년월일이 결제 승인일보다 늦어 나이를 셀 수 없으면 422 minor-contract-birth-unavailable이다 (ADR-0629)', async () => {
+    const s = await login();
+    const order = newKey();
+    bases.set(order, { payerAccountId: s.accountId, paidAtMs: KST('2009-02-01T12:00:00') });
+    const { token } = await minorConfirmation(s, '2009-03-01');
+    const r = await check(fanHeaders(s), { orderIds: [order], consent: true, verificationResultToken: token });
+    expect(r.statusCode).toBe(422);
+    expect(json(r)).toMatchObject({ type: expect.stringContaining('minor-contract-birth-unavailable') });
+  });
+
   test('남의 주문이면 409 minor-contract-not-owner다', async () => {
     const s = await login();
     const other = await login();
