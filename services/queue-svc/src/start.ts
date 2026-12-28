@@ -350,12 +350,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
   /** 시작하다 실패하면 이미 연 것을 닫는다(부른 쪽이 그 오류를 던진다) */
   const closeAfterFailedStart = async (): Promise<void> => {
     asnTable.stop();
+    entrySweeper.stop();
+    entryRecorder.stop();
     await service.close().catch(() => undefined);
+    await queueAggregate.close().catch(() => undefined);
     await controlSync?.close();
     trustBreakerHolder.b?.shutdown();
     identityBreakerHolder.b?.shutdown();
     trustRisk?.close();
     reverification?.close();
+    purchaseQuotas?.close();
     await turnAlertWorker?.stop();
     turnAlertSender?.close();
     edge?.close();
@@ -405,6 +409,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
             preview: new PreviewWaiting({ reader: new RedisQueueWaitingReader(redis) }),
             onError: (method, err) => service.logger.error({ err: errorSummary(err), method }, 'ControlReceiver 처리 실패'),
           },
+        }).catch(async (err: unknown) => {
+          await grpc.close().catch(() => undefined);
+          await closeAfterFailedStart();
+          throw err;
         })
       : undefined;
   if (control) service.logger.info({ port: control.port }, '제어 gRPC 포트를 열었다');

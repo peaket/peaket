@@ -137,7 +137,7 @@ export class JoinLobby {
       };
     } catch (e) {
       // 아직 기록하지 않은 키의 선점을 푼다(값이 내 PENDING일 때만, 최선 노력)
-      await this.#release(i.eventId, persons.filter((p) => !recorded.includes(p)), requestId).catch(() => undefined);
+      await this.#release(i.eventId, persons.filter((p) => !recorded.includes(p)), requestId);
       throw e;
     }
   }
@@ -172,7 +172,7 @@ export class JoinLobby {
         held.push(pid);
       }
     } catch (e) {
-      await this.#release(i.eventId, held, requestId).catch(() => undefined);
+      await this.#release(i.eventId, held, requestId);
       throw e;
     }
   }
@@ -183,8 +183,9 @@ export class JoinLobby {
     for (const pid of persons) await this.store.dropLobbyRecord({ pid, eventId, requestId, tokenHash });
   }
 
+  /** 선점을 푼다. 한 키를 풀지 못해도 나머지는 푼다(풀지 못한 키는 수명으로 풀린다) */
   async #release(eventId: string, pids: readonly string[], requestId: string): Promise<void> {
-    for (const pid of pids) await this.store.release({ pid, eventId, requestId });
+    await Promise.allSettled(pids.map((pid) => this.store.release({ pid, eventId, requestId })));
   }
 
   async #score(i: JoinLobbyInput, deviceId: string, journeyId: string, lobbyShuffle: boolean): Promise<RiskVerdict> {

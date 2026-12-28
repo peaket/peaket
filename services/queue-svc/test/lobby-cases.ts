@@ -276,6 +276,22 @@ export function lobbyCases(name: string, setup: () => Promise<LobbyWorld>): void
     expect(await down.w.dupValue(PID, down.eventId)).toBeNull();
   });
 
+  test(`[${name}] 앞 키의 선점을 풀지 못해도 뒤 키는 풀고, 처음 오류를 그대로 낸다`, async () => {
+    const a = await world();
+    const failing = new Proxy(a.w.store, {
+      get(t, k) {
+        if (k === 'release') return (i: Parameters<EntryStore['release']>[0]) => (i.pid === PID ? Promise.reject(new Error('풀기 실패')) : t.release(i));
+        if (k === 'addLobbyMember') return () => Promise.reject(new QueueStoreUnavailable(new Error('down')));
+        const f = Reflect.get(t, k) as unknown;
+        return typeof f === 'function' ? (f as (...x: unknown[]) => unknown).bind(t) : f;
+      },
+    }) as EntryStore;
+    const app = new JoinLobby(failing, a.w.schedules, tokens, recordingRisk(), new ShuffleCommits(a.w.commits, sealer, a.w.schedules, a.w.clock), a.w.clock);
+    await expect(app.run({ eventId: a.eventId, pid: PID2, pidPrev: PID, accountId: ACCOUNT, body: {} })).rejects.toBeInstanceOf(QueueStoreUnavailable);
+    expect(await a.w.dupValue(PID, a.eventId)).not.toBeNull();
+    expect(await a.w.dupValue(PID2, a.eventId)).toBeNull();
+  });
+
   test(`[${name}] 선점 뒤 다른 요청이 그 키를 차지하면 넣은 참가자와 검증 기록을 빼고 409다`, async () => {
     const a = await world({ verdict: { kind: 'VERIFY', reason: 'NETWORK' } });
     let hash = '';
