@@ -24,11 +24,13 @@ test('R-T45 ④ 서버의 다섯 상태·배지·상세 해석을 함께 본다'
   assert.equal(live.resumeConditionOf(resume({ calls: -1 })), null);
   assert.equal(live.resumeConditionOf(resume({ windowSeconds: 299 })), null);
 
-  assert.deepEqual(live.resumeBadgeOf(resume()), { tone: 'ok', text: '재개 조건 충족' });
-  assert.deepEqual(live.resumeBadgeOf(resume({ state: 'NO_SAMPLE', calls: 0, failureRateBp: null })), { tone: 'muted', text: '표본 없음(최근 5분 호출 0) · commander가 판단합니다' });
-  assert.match(live.resumeBadgeOf(resume({ state: 'FAILURE_RATE_HIGH', failureRateBp: 700 })).text, /실패율 7\.0%/);
-  assert.deepEqual(live.resumeBadgeOf(resume({ state: 'CIRCUIT_OPEN', circuitState: 'open' })), { tone: 'warn', text: '서킷이 열려 있습니다' });
-  assert.deepEqual(live.resumeBadgeOf(resume({ state: 'CIRCUIT_UNAVAILABLE', circuitState: null })), { tone: 'muted', text: '서킷 상태를 읽지 못했습니다' });
+  // d5 §7.8 '자동 정지' 행: 지금 값을 한 줄로 보이고 끝에 <충족 전>·<재개 조건 충족>을 붙인다
+  assert.deepEqual(live.resumeBadgeOf(resume()), { tone: 'ok', text: '재개 조건 충족', line: '결제사 차단기 닫힘 · 최근 5분 실패율 0.0%(20회 중 0회)' });
+  assert.deepEqual(live.resumeBadgeOf(resume({ state: 'NO_SAMPLE', calls: 0, failureRateBp: null })), { tone: 'muted', text: '확인 못 함', line: '결제사 차단기 닫힘 · 최근 5분 실패율 표본 없음' });
+  assert.deepEqual(live.resumeBadgeOf(resume({ state: 'FAILURE_RATE_HIGH', failures: 2, failureRateBp: 810 })), { tone: 'warn', text: '충족 전', line: '결제사 차단기 닫힘 · 최근 5분 실패율 8.1%(20회 중 2회)' });
+  assert.equal(live.resumeBadgeOf(resume({ state: 'CIRCUIT_OPEN', circuitState: 'open' })).tone, 'warn');
+  assert.match(live.resumeBadgeOf(resume({ state: 'CIRCUIT_OPEN', circuitState: 'open' })).line, /^결제사 차단기 열림/);
+  assert.match(live.resumeBadgeOf(resume({ state: 'CIRCUIT_UNAVAILABLE', circuitState: null })).line, /^결제사 차단기 상태를 읽지 못함/);
 
   const view = live.detailView({
     requestId: 'req-1',

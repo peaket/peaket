@@ -2,8 +2,8 @@
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import type { ListOpsSaleReviewsStatusItem } from '@peaket/api-client/model';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { readOps } from './ops-read';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { cursorParam, nextCursorOf, readOps } from './ops-read';
 
 const SALE_REVIEWS = '/v1/ops/sale-reviews';
 
@@ -13,5 +13,17 @@ export const saleReviewsQuery = (status: ListOpsSaleReviewsStatusItem) =>
     queryFn: ({ signal }) => readOps((ops) => ops.listOpsSaleReviews({ status: [status], limit: 100 }, { signal })),
     ...FRESHNESS.decision,
   });
+
+/** 판매 승인 화면의 목록. 아래로 이어 받는다 */
+export function saleReviewPagesQuery(status: ListOpsSaleReviewsStatusItem) {
+  const query = { status: [status], limit: 50 };
+  return infiniteQueryOptions({
+    queryKey: [...apiKey(SALE_REVIEWS, { query }), 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps((ops) => ops.listOpsSaleReviews({ ...query, ...cursorParam(pageParam) }, { signal })),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    ...FRESHNESS.decision,
+  });
+}
 
 export const saleReviewListChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: apiKey(SALE_REVIEWS) });

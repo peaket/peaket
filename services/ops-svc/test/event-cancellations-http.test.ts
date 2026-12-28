@@ -269,6 +269,15 @@ describe('R-T53 ⑫ 관제 상세·파트너 응답의 온세일 미룸', () => 
     expect(without.progress).not.toHaveProperty('onsaleDeferral');
   });
 
+  test('F-07-15 일시정지·재개는 pg를 비우거나 null로 보내면 작업 전체로 받는다(계약과 같다)', async () => {
+    const commander = identity.ops('commander');
+    const requestId = await running(randomUUID(), commander);
+    const base = `/v1/ops/event-cancellations/${requestId}`;
+    expect((await post(`${base}/pauses`, commander, { pg: null, reason: '점검' })).statusCode).toBe(200);
+    expect((await post(`${base}/resumptions`, commander, { reason: '점검 끝' })).statusCode).toBe(200);
+    expect((await post(`${base}/pauses`, commander, { pg: 'OTHER', reason: '점검' })).statusCode).toBe(400);
+  });
+
   describe('파트너 경로(소속 확인이 있는 조립)', () => {
     const partnerIdentity = new FakeIdentity();
     const owned = new Map<string, { promoterId: string; startsAtMs: number; endsAtMs: number; title: string }>();

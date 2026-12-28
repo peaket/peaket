@@ -76,6 +76,9 @@ const SaleReviewDetailView = z
       })
       .nullable(),
     suspensionApprovalPending: z.boolean(),
+    suspension: z.object({ reasonCode: z.enum(['SELLER_IDENTITY', 'LEGAL_REQUEST', 'FRAUD_SUSPECTED', 'OTHER']), reason: z.string(), suspendedAt: z.unknown() }).nullable(),
+    aliases: z.array(z.string()),
+    version: z.number().int(),
     // 지급대행 등록 값(payment 등록 읽기, F-07-7 ADR-0370 결정 4). CS 두 역할에게 정산 계좌는 null이다
     payoutAccount: z.object({ bankCode: z.string(), last4: z.string(), holdUntil: z.string().nullable(), holderVerified: z.boolean() }).strict().nullable(),
     pgRegistration: z
@@ -84,6 +87,7 @@ const SaleReviewDetailView = z
         portoneEnabled: z.boolean(),
         tossSellers: z.array(z.object({ pgStore: z.enum(PAYOUT_SELLER_STORES), status: z.string().nullable() }).strict()),
         portonePartnerRegistered: z.boolean(),
+        readFailed: z.boolean(),
       })
       .strict(),
   })

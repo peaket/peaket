@@ -52,7 +52,11 @@ export interface SaleReviewEvent {
   /** 판매 승인 때 고정한 결제사 지정(R-T19). 승인 전에는 null */
   pgPrimary: 'TOSS' | 'PORTONE' | null;
   pgFallback: 'TOSS' | 'PORTONE' | null;
-  demandForecastPath: string;
+  /** 재승인 대기 중에 더한 회차. 승인해야 공개된다 */
+  added: boolean;
+  /** 재승인 대기 중인 바뀐 시각. 바뀌지 않았으면 null */
+  nextOpenAt: string | null;
+  nextStartsAt: string | null;
 }
 
 /** 파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090, d5 §6.5) */
@@ -116,7 +120,12 @@ export interface SaleReviewDetail {
   youthHarmlessDeclaredAt: string | null;
   salePolicy: unknown[];
   events: SaleReviewEvent[];
+  /** 판매 중지나 재개 명령이 2인 승인을 기다린다 */
   suspensionApprovalPending: boolean;
+  suspension: { reasonCode: SuspensionReasonCode; reason: string; suspendedAt: string } | null;
+  /** 검색에만 쓰는 공연의 다른 이름과, 고칠 때 If-Match로 보내는 판 */
+  aliases: string[];
+  version: number | null;
   /** F-07-7이 주는 지급대행 등록 읽기. CS 두 역할이면 서버가 계좌를 null로 준다 */
   payoutAccount: PayoutAccountSummary | null;
   pgRegistration: PgRegistration | null;
@@ -142,7 +151,8 @@ const isSellerStore = (v: unknown): v is SellerStore => typeof v === 'string' &&
 export interface PgRegistration {
   tossEnabled: boolean;
   portoneEnabled: boolean;
-  tossSellers: { pgStore: SellerStore; status: string }[];
+  /** status가 null이면 아직 등록하지 않은 상점이다 */
+  tossSellers: { pgStore: 'STANDARD' | 'ESCROW'; status: string | null }[];
   portonePartnerRegistered: boolean;
 }
 
@@ -224,15 +234,23 @@ export function mapPayout(raw: Record<string, unknown>): Pick<SaleReviewDetail, 
   if (Array.isArray(g?.tossSellers)) {
     for (const x of g.tossSellers as unknown[]) {
       const s = x as Record<string, unknown>;
-      if (!isSellerStore(s.pgStore) || typeof s.status !== 'string') continue;
-      sellers.push({ pgStore: s.pgStore, status: s.status });
+      if (s.pgStore !== 'STANDARD' && s.pgStore !== 'ESCROW') continue;
+      sellers.push({ pgStore: s.pgStore, status: typeof s.status === 'string' ? s.status : null });
     }
   }
   const pgRegistration =
-    g === null || g === undefined
+    // 읽지 못한 등록은 '꺼짐'이 아니라 모르는 것이다
+    g === null || g === undefined || g.readFailed === true
       ? null
       : { tossEnabled: g.tossEnabled === true, portoneEnabled: g.portoneEnabled === true, tossSellers: sellers, portonePartnerRegistered: g.portonePartnerRegistered === true };
   return { payoutAccount, pgRegistration };
+}
+
+function mapSuspension(raw: unknown): SaleReviewDetail['suspension'] {
+  const s = raw as Record<string, unknown> | null | undefined;
+  if (!s || typeof s.reason !== 'string' || typeof s.suspendedAt !== 'string') return null;
+  const reasonCode = s.reasonCode === 'SELLER_IDENTITY' || s.reasonCode === 'LEGAL_REQUEST' || s.reasonCode === 'FRAUD_SUSPECTED' ? s.reasonCode : 'OTHER';
+  return { reasonCode, reason: s.reason, suspendedAt: s.suspendedAt };
 }
 
 export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDetail {
@@ -279,10 +297,15 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
         scale,
         pgPrimary: x.pgPrimary === 'TOSS' || x.pgPrimary === 'PORTONE' ? x.pgPrimary : null,
         pgFallback: x.pgFallback === 'TOSS' || x.pgFallback === 'PORTONE' ? x.pgFallback : null,
-        demandForecastPath: S(x.demandForecastPath, `/v1/ops/events/${S(x.eventId)}/demand-forecast`),
+        added: x.added === true,
+        nextOpenAt: typeof x.nextOpenAt === 'string' ? x.nextOpenAt : null,
+        nextStartsAt: typeof x.nextStartsAt === 'string' ? x.nextStartsAt : null,
       };
     }),
     suspensionApprovalPending: raw.suspensionApprovalPending === true,
+    suspension: mapSuspension(raw.suspension),
+    aliases: (Array.isArray(raw.aliases) ? raw.aliases : []).filter((a): a is string => typeof a === 'string'),
+    version: typeof raw.version === 'number' && Number.isSafeInteger(raw.version) ? raw.version : null,
     youthHarmlessDeclaredAt: typeof raw.youthHarmlessDeclaredAt === 'string' ? raw.youthHarmlessDeclaredAt : null,
     gateZoneGaps: (Array.isArray(raw.gateZoneGaps) ? raw.gateZoneGaps : []).map((g) => ({ name: S((g as Record<string, unknown>).name), missingSeats: N((g as Record<string, unknown>).missingSeats) })),
   };
@@ -304,11 +327,12 @@ export function statusLabel(status: SaleReviewStatus, reapproval: boolean): stri
   return '초안';
 }
 
-export function formatKst(iso: string | null): string {
-  if (iso === null) return '—';
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '—' : new Date(t + 9 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
-}
+/** 지금 승인하거나 반려할 수 있는 상태인가. 서버도 이 둘만 받는다 */
+export const isDecidable = (status: SaleReviewStatus): boolean => status === 'SUBMITTED' || status === 'REJECTED';
+
+/** 승인하면 쓰일 시각. 바뀌지 않았으면 공개된 시각이다 */
+export const startsAtOf = (e: SaleReviewEvent): string => e.nextStartsAt ?? e.startsAt;
+export const openAtOf = (e: SaleReviewEvent): string => e.nextOpenAt ?? e.openAt;
 
 export function initialScales(events: readonly SaleReviewEvent[]): Record<string, ShowScale | ''> {
   return Object.fromEntries(events.map((e) => [e.eventId, e.scale ?? '']));
@@ -404,11 +428,15 @@ export function mapDemandForecast(raw: unknown): DemandForecastSummary | null {
   };
 }
 
-/** 예측 한 줄(예 "구독 120 · 예상 240~360명 · 표본 0회(기본 비율) · 제안 소형") */
+const SCALE_LABELS: Record<ShowScale, string> = { LARGE: '대형', MEDIUM: '중형', SMALL: '소형' };
+export const scaleLabel = (scale: ShowScale | null): string => (scale ? SCALE_LABELS[scale] : '정하지 않음');
+
+/** 사람 수를 읽기 쉽게(예 '17.2만', '1,200') */
+export const peopleText = (n: number): string => (n >= 10_000 ? `${(Math.round(n / 1_000) / 10).toLocaleString('ko-KR')}만` : Math.round(n).toLocaleString('ko-KR'));
+
+/** 예측 한 줄(d5 §7.9 그림). 기본 비율로 계산했다는 표시는 화면이 따로 붙인다 */
 export function demandForecastLabel(f: DemandForecastSummary): string {
-  const scale = { LARGE: '대형', MEDIUM: '중형', SMALL: '소형' } as const;
-  const sample = f.defaultRatioUsed ? `표본 ${f.sampleCount}회(기본 비율)` : `표본 ${f.sampleCount}회`;
-  return `구독 ${f.subscribers} · 예상 ${f.expectedMedian}~${f.expectedUpper}명 · ${sample} · 제안 ${scale[f.suggestedScale]}`;
+  return `오픈 알림 구독 ${f.subscribers.toLocaleString('ko-KR')}명 × 구독 대비 진입 비율(중앙 ${f.ratioMedian.toFixed(1)}·상단 ${f.ratioUpper.toFixed(1)}, 비슷한 지난 회차 ${f.sampleCount}개) → 예상 진입 ${peopleText(f.expectedMedian)}~${peopleText(f.expectedUpper)}명 · 제안 ${scaleLabel(f.suggestedScale)}`;
 }
 
 /** 규모 올리기 화면 막힘. 서버가 같은 규칙을 다시 보고, 화면은 이유를 먼저 보인다(ADR-0078) */
@@ -449,21 +477,23 @@ export function suspensionReasonLabel(code: SuspensionReasonCode): string {
   return SUSPENSION_REASON_LABELS[code];
 }
 
-/** 판매 중지·재개 요청 대상: 취소되지 않은 회차. 서버가 판매 종료 전 회차만 집행한다 */
+/** 판매 중지·재개 요청 대상: 공개된 회차 가운데 취소되지 않은 것. 서버가 판매 종료 전 회차만 집행한다 */
 export function suspensionTargets(detail: SaleReviewDetail): SaleReviewEvent[] {
-  return detail.events.filter((e) => e.status !== 'CANCELLED');
+  return detail.events.filter((e) => e.status !== 'CANCELLED' && !e.added);
 }
 
 /**
  * 판매 중지 동안 오픈 시각이 지난 회차. 재개는 중지 때 판매 중이던 회차와 아직 오픈 전인 회차만 열므로,
  * 이 회차들은 파트너가 오픈 시각을 바꿔 다시 승인을 받아야 한다(ADR-0123 결정 5, d5 §7.9 '재개할 수 없는 회차').
+ * 중지한 때를 모르면 오픈 시각이 지난 회차를 모두 알린다
  */
 export function suspensionPastOpenTargets(detail: SaleReviewDetail, nowMs: number): SaleReviewEvent[] {
+  const suspendedAt = detail.suspension ? Date.parse(detail.suspension.suspendedAt) : Number.NEGATIVE_INFINITY;
   return suspensionTargets(detail).filter((e) => {
     const openAt = Date.parse(e.openAt);
     const startsAt = Date.parse(e.startsAt);
     // 아직 시작하지 않은 회차만 경고한다. 이미 시작한 회차는 다시 열 일이 없다
-    return !Number.isNaN(openAt) && openAt <= nowMs && (Number.isNaN(startsAt) || startsAt > nowMs);
+    return !Number.isNaN(openAt) && openAt > suspendedAt && openAt <= nowMs && (Number.isNaN(startsAt) || startsAt > nowMs);
   });
 }
 
@@ -554,12 +584,14 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
       const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
       return { kind: 'validation', message: `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 승인할 수 없습니다. 파트너가 오픈 시각을 고치도록 반려해 주세요.`, reload: false };
     }
-    if (p.type === 'sale-review-scales-missing') return { kind: 'validation', message: '모든 회차의 규모를 골라 주세요.', reload: false };
+    if (p.type === 'sale-review-images-missing') return { kind: 'validation', message: '포스터나 상세 이미지가 모두 내려가 승인할 수 없습니다. 파트너가 그림을 새로 올리도록 반려해 주세요.', reload: false };
+    if (p.type === 'sale-review-pg-unavailable') return { kind: 'validation', message: '결제사 채널이 준비되지 않았습니다. 명령 12로 다른 결제사를 지정하세요.', reload: false };
+    if (p.type === 'sale-review-scales-missing') return { kind: 'validation', message: '회차가 바뀌어 규모가 빠진 회차가 있습니다. 다시 읽었으니 모든 회차의 규모를 골라 주세요.', reload: true };
     return { kind: 'validation', message: '승인 조건을 다시 확인해 주세요.', reload: false };
   }
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 503 && p.type === 'seatmap-publish-unavailable') return { kind: 'server', message: '좌석맵을 공개하지 못해 승인하지 않았습니다. 그 사이 좌석맵이 바뀌었을 수 있으니 내용을 다시 확인하고 승인해 주세요.', reload: true };
-  if (p.status === 503) return { kind: 'server', message: '지급 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
+  if (p.status === 503 && p.type === 'payout-dependency-unavailable') return { kind: 'server', message: '지급대행 등록을 확인하지 못해 승인하지 않았습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   return { kind: 'unknown', message: '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
 }
@@ -585,9 +617,10 @@ export function saleReviewDetailProblem(e: unknown): string {
 /** 규모 올리기 오류 문구(ADR-0078). 승인 오류와 달리 '파트너에게 반려'가 아니라 운영자가 다시 고른다 */
 export function scaleProblem(e: unknown): { message: string; reload: boolean } {
   const p = (typeof e === 'object' && e !== null ? e : {}) as ProblemLike;
-  if (p.status === 403) return { message: '규모 올리기는 operator·commander만 할 수 있습니다. 간격 예외는 commander만 할 수 있습니다.', reload: false };
+  if (p.status === 403 && p.type !== 'reauth-required') return { message: '규모 올리기는 operator·commander만 할 수 있습니다. 간격 예외는 commander만 할 수 있습니다.', reload: false };
   if (p.status === 404) return { message: '회차를 찾을 수 없습니다. 화면을 새로 고칩니다.', reload: true };
-  if (p.status === 409 && p.type === 'open-interval-conflict') return { message: '다른 대형 공연과 오픈 30분 안입니다. commander가 간격 예외로 올릴 수 있습니다.', reload: false };
+  if (p.status === 403 && p.type === 'reauth-required') return { message: '다시 인증해야 합니다. 비밀번호·인증 앱 코드와 패스키로 확인해 주세요.', reload: false };
+  if (p.status === 409 && p.type === 'open-interval-conflict') return { message: '다른 대형 공연과 30분 안입니다. commander의 간격 예외가 필요합니다.', reload: false };
   if (p.status === 409 && p.type === 'scale-change-closed') return { message: 'T-30분 점검이 시작되어 규모를 올릴 수 없습니다.', reload: true };
   if (p.status === 422) return { message: '지금보다 큰 규모와 1~500자 사유를 확인해 주세요.', reload: false };
   if (p.status === 503) return { message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };

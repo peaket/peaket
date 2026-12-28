@@ -6,7 +6,7 @@ import { MemoryPartnerInboxStore } from '../../notify/index.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
 import { type AccessibleSeatingRecord, accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
-import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, type SaleReviewRequestBody } from '../domain/sale-review.js';
+import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, opsReviewEventsOf, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, type SaleReviewRequestBody } from '../domain/sale-review.js';
 import type { ImageKind } from '../domain/production-image.js';
 import type { RequestOnce } from '../domain/ports.js';
 import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
@@ -423,17 +423,23 @@ export class MemorySaleStore implements SaleStore {
       accessibleSeating: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck),
       gateZoneGaps: await this.gateZoneGaps(productionId, p.promoterId),
       youthHarmlessDeclaredAt: this.repo.registrations.get(productionId)?.youthHarmlessDeclaredAt ?? null,
-      events: events.map((e) => ({
-        eventId: e.id,
-        openAt: e.openAt,
-        startsAt: e.startsAt,
-        status: e.status,
-        ...(this.repo.eventScales.get(e.id) !== undefined ? { scale: this.repo.eventScales.get(e.id)! } : {}),
-        pgPrimary: e.pgPrimary ?? null,
-        pgFallback: e.pgFallback ?? null,
-        demandForecastPath: `/v1/ops/events/${e.id}/demand-forecast`,
-      })),
+      events: opsReviewEventsOf(
+        events.map((e) => ({
+          eventId: e.id,
+          openAt: e.openAt,
+          startsAt: e.startsAt,
+          status: e.status,
+          ...(this.repo.eventScales.get(e.id) !== undefined ? { scale: this.repo.eventScales.get(e.id)! } : {}),
+          pgPrimary: e.pgPrimary ?? null,
+          pgFallback: e.pgFallback ?? null,
+        })),
+        this.repo.eventChanges.get(productionId) ?? {},
+        this.repo.pending.get(productionId) ?? [],
+      ),
       suspensionApprovalPending: false,
+      suspension: p.suspendedAt && p.suspensionReasonCode && p.suspensionReason ? { reasonCode: p.suspensionReasonCode, reason: p.suspensionReason, suspendedAt: p.suspendedAt } : null,
+      aliases: [...(this.repo.productionAliases.get(productionId) ?? [])],
+      version: p.version ?? 1,
     };
   }
 

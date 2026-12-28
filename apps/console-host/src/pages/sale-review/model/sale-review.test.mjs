@@ -11,7 +11,6 @@ import {
   canAct,
   canRead,
   eventLinks,
-  formatKst,
   initialScales,
   mapSaleReviewDetail,
   mapSaleReviewList,
@@ -152,7 +151,6 @@ test('S-T41 ⑫_[ASVS v5.0.0-8.2.2] 409·422·403·503을 서로 다른 문구�
   assert.equal(saleReviewProblem({ status: 403 }).kind, 'forbidden');
   assert.equal(saleReviewProblem({ status: 404 }).reload, true);
   assert.equal(saleReviewProblem({ status: 503 }).message.includes('잠시 뒤'), true);
-  assert.equal(formatKst('2026-12-01T11:00:00.000Z'), '2026-12-01 20:00');
 });
 
 test('WI-17 화면 ② 오픈 시각이 지나 막힌 승인은 회차 수와 반려할 일을 알리고 회차 ID를 보이지 않는다', () => {
@@ -184,4 +182,10 @@ test('LCH-080 좌석맵 때문에 승인하지 못하면 까닭과 할 일을 �
   const publish = saleReviewProblem({ status: 503, type: 'seatmap-publish-unavailable' });
   assert.match(publish.message, /좌석맵을 공개하지 못해/);
   assert.equal(publish.reload, true);
+});
+
+test('SCR-048 지급대행 등록을 읽지 못했으면 연동 전으로 적지 않고 모르는 것으로 둔다', () => {
+  const off = { tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false };
+  assert.equal(mapSaleReviewDetail({ ...detail(), pgRegistration: { ...off, readFailed: true } }).pgRegistration, null);
+  assert.deepEqual(mapSaleReviewDetail({ ...detail(), pgRegistration: { ...off, readFailed: false } }).pgRegistration, off);
 });

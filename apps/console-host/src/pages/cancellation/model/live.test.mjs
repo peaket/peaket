@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { detailView, errorOf, pauseReasonText, percentOf, previewOf, progressOf, stateLabel } from './live.ts';
+import { detailView, errorOf, isJobFinished, pauseReasonText, percentOf, previewOf, progressOf, requestRowsOf, stateLabel } from './live.ts';
 
 const DRY_RUN = {
   targetOrders: 1152,
@@ -109,7 +109,7 @@ test('SCR047_409_셋과_403_판정자_본인을_가른다', () => {
     [{ status: 403, type: 'reauth-required' }, 'reauth', '다시 인증해야 합니다. 비밀번호·인증 앱 코드와 패스키로 확인해 주세요'],
     [{ status: 503, type: 'reauth-unavailable' }, 'reauth-unavailable', '지금은 다시 로그인한 확인을 하지 못했습니다. 잠시 뒤 다시 로그인해 주세요'],
     [{ status: 403, type: 'rejection-not-allowed' }, 'rejection-not-allowed', '판정 전 반려는 commander만 할 수 있습니다'],
-    [{ status: 400, type: 'invalid-body' }, 'invalid-body', '판정 내용을 다시 확인해 주세요. 팬 통지 사유는 꼭 적어야 합니다'],
+    [{ status: 400, type: 'invalid-body' }, 'invalid-body', '적은 내용을 서버가 받지 않았습니다. 사유와 고른 값을 다시 확인해 주세요'],
     [{ status: 404, type: 'not-found' }, 'not-found', '찾을 수 없습니다'],
     [{ status: 403, type: 'role' }, 'forbidden', '이 작업을 할 권한이 없습니다'],
     [{ status: 409, type: 'new-state' }, 'conflict', '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요'],
@@ -181,14 +181,19 @@ test('[ASVS v5.0.0-3.2.2] transfer-refund:v5.0.0-3.2.2 SCR047_파트너_사유·
     'fanNoticeReason',
     'fault',
     'faultOpinion',
+    'isByCommander',
     'judgedBy',
     'judgedById',
+    'judgementReason',
     'kind',
     'newStartsAt',
     'partnerReason',
+    'postponement',
     'progress',
+    'rejectionReason',
     'requestId',
     'requestedAt',
+    'startsAt',
     'status',
     'title',
   ]);
@@ -206,15 +211,13 @@ test('[ASVS v5.0.0-3.2.2] transfer-refund:v5.0.0-3.2.2 SCR047_파트너_사유·
   // 모양이 틀린 값은 화면 값으로 올리지 않는다
   assert.equal(detailView({ dryRun: { targetOrders: '1' }, progress: { total: '10' } }).dryRun, null);
   assert.equal(detailView({ dryRun: { targetOrders: '1' }, progress: { total: '10' } }).progress, null);
-  assert.equal(detailView({ judgedBy: { adminAccountId: 'adm-1' } }).judgedBy, '계정 ID adm-1');
   assert.equal(detailView({ kind: 'OTHER' }).kind, null);
   assert.equal(detailView({ fault: 'OTHER' }).fault, null);
 });
 
-test('RV-12_판정자_표시_이름이_없으면_삭제된_계정_대신_계정_ID를_보인다', () => {
-  // 계정 읽기 계약이 없어 서버는 displayName을 늘 null로 보낸다. 같은 응답의 adminAccountId를 보인다.
+test('RV-12 서버가 판정자 이름을 주지 않으면 계정 ID만 넘겨, 화면이 이름을 찾아 보이게 한다', () => {
   const noName = detailView({ judgedBy: { displayName: null, adminAccountId: 'adm-9' } });
-  assert.equal(noName.judgedBy, '계정 ID adm-9');
+  assert.equal(noName.judgedBy, null);
   assert.equal(noName.judgedById, 'adm-9');
   assert.equal(detailView({ judgedBy: { displayName: '수진', adminAccountId: 'adm-1' } }).judgedBy, '수진');
   // 이름도 ID도 없으면 지어내지 않는다
@@ -224,4 +227,20 @@ test('RV-12_판정자_표시_이름이_없으면_삭제된_계정_대신_계정_
   // '삭제된 계정'이라는 잘못된 문구를 화면 값 어디에도 남기지 않는다
   const source = readFileSync(new URL('./live.ts', import.meta.url), 'utf8');
   assert.equal(source.includes('삭제된 계정'), false);
+});
+
+test('SCR-047 목록 줄은 공연 이름·회차·종류를 옮기고, 요청 ID가 없는 줄은 버린다', () => {
+  const [row, ...rest] = requestRowsOf({ items: [{ requestId: 'r-1', title: '겨울 콘서트', startsAt: '2027-02-20T10:00:00.000Z', kind: 'POSTPONE', status: 'JUDGED', requestedAt: '2026-12-20T00:00:00.000Z' }, { title: '열 수 없는 줄' }, 'x'] });
+  assert.deepEqual(row, { requestId: 'r-1', title: '겨울 콘서트', startsAt: '2027-02-20T10:00:00.000Z', kind: 'POSTPONE', status: 'JUDGED', requestedAt: '2026-12-20T00:00:00.000Z' });
+  assert.equal(rest.length, 0);
+  assert.equal(requestRowsOf({ items: [{ requestId: 'r-2' }] })[0].title, null, '이름을 모르면 요청 ID로 대신하지 않는다');
+});
+
+test('SCR-047 계좌 대기와 실패까지 더해 모두 끝나야 끝난 작업이고, 환급 신청 기간은 끝난 것이 아니다', () => {
+  const progress = (over) => progressOf({ total: 10, done: 7, failed: 1, accountPending: 2, ...over });
+  assert.equal(isJobFinished({ status: 'RUNNING', progress: progress() }), true);
+  assert.equal(isJobFinished({ status: 'RUNNING', progress: progress({ done: 6 }) }), false);
+  assert.equal(isJobFinished({ status: 'REFUND_WINDOW', progress: progress() }), false);
+  assert.equal(isJobFinished({ status: 'COMPLETED', progress: null }), true);
+  assert.equal(isJobFinished({ status: 'RUNNING', progress: null }), false);
 });

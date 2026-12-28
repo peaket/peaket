@@ -13,10 +13,7 @@ export const REASON_MAX = 500;
 export const imageName = (i: { kind: 'POSTER' | 'DETAIL'; order: number }): string => (i.kind === 'POSTER' ? '포스터' : `상세 이미지 ${i.order + 1}`);
 
 const STATUS_LABEL: Readonly<Record<string, string>> = { DRAFT: '등록 중', SUBMITTED: '승인 대기', APPROVED: '승인됨', REJECTED: '반려', SUSPENDED: '판매 중지' };
-export const statusLabel = (status: string): string => STATUS_LABEL[status] ?? status;
-
-const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' });
-export const formatKst = (iso: string): string => `${kst.format(new Date(iso))} KST`;
+export const statusLabel = (status: string): string => STATUS_LABEL[status] ?? '확인 필요';
 
 /** 보기는 네 역할, 조치는 CS 두 역할이다. 휴대폰은 보기만 한다(d5 §3.9) */
 export const canReadImages = (role: ConsoleRole): boolean => role !== 'viewer';

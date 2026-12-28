@@ -1,11 +1,10 @@
 // SCR-047 ③ 미리보기: 판정을 저장하면 서버가 계산한 대상 주문·환급·배상과 결제사별 몫.
+import { pgLabel, won } from '../model/labels';
 import type { Preview } from '../model/live';
-
-const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 
 export function PreviewPanel({ preview }: { preview: Preview | null }) {
   return (
-    <section className="widget span-6" aria-labelledby="h-preview">
+    <section className="widget" aria-labelledby="h-preview">
       <div className="widget-head">
         <h2 className="t-sm fw-b" id="h-preview">
           ③ 미리보기
@@ -49,13 +48,14 @@ function PreviewBlock({ preview }: { preview: Preview }) {
             <tbody>
               {preview.perPg.map((p) => (
                 <tr key={p.pg}>
-                  <td>{p.pg}</td>
+                  <td>{pgLabel(p.pg)}</td>
                   <td className="r">{p.orders.toLocaleString('ko-KR')}</td>
                   <td className="r">{p.estimatedSeconds > 0 ? `약 ${Math.ceil(p.estimatedSeconds / 60)}분` : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <p className="hint">예상 소요는 온세일 윈도우 동안 새 묶음을 미루는 것을 반영한 어림값입니다.</p>
         </div>
       ) : null}
     </>

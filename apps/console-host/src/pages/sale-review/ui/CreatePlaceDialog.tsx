@@ -1,9 +1,15 @@
-// SCR-048 공연장 새로 만들기(LCH-080). 열 때마다 요청한 이름에서 새로 적는다.
-import { useState } from 'react';
+// SCR-048 공연장 새로 만들기(LCH-080). 열 때마다 요청한 이름에서 새로 적고, 실패하면 창과 적은 글을 남긴다.
+import { useState, type FormEvent } from 'react';
 import { Overlay } from '@/shared/ui/Overlay';
 import { saleReviewProblem } from '../model/sale-review';
 import type { PlaceItem } from '../model/use-approval-draft';
 import { ops, type ReviewDesk } from '../model/use-review-desk';
+
+const FIELDS = [
+  { key: 'name', label: '이름', max: 100 },
+  { key: 'address', label: '주소', max: 200 },
+  { key: 'region', label: '지역', max: 100 },
+] as const;
 
 export interface CreatePlaceDialogProps {
   initialName: string;
@@ -15,59 +21,54 @@ export interface CreatePlaceDialogProps {
 export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: CreatePlaceDialogProps) {
   const { setNotice, busy, setBusy } = desk;
   const [form, setForm] = useState({ name: initialName, address: '', region: '', reason: '' });
+  const [problem, setProblem] = useState<string | null>(null);
 
-  const create = async () => {
-    const name = form.name.trim();
-    const address = form.address.trim();
-    const region = form.region.trim();
-    const reason = form.reason.trim();
-    if (name === '' || address === '' || region === '' || reason === '') {
-      setNotice({ tone: 'bad', text: '공연장 이름·주소·지역·사유를 모두 적어 주세요.' });
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const body = { name: form.name.trim(), address: form.address.trim(), region: form.region.trim(), reason: form.reason.trim() };
+    if (Object.values(body).includes('')) {
+      setProblem('공연장 이름·주소·지역·사유를 모두 적어 주세요.');
       return;
     }
-    if (busy) return;
     setBusy(true);
+    setProblem(null);
     try {
       const { createOpsPlace } = await ops();
-      const r = await createOpsPlace({ name, address, region, reason });
-      onCreated({ placeId: r.data.placeId, name, address });
+      const r = await createOpsPlace(body);
+      onCreated({ placeId: r.data.placeId, name: body.name, address: body.address });
       onClose();
-      setNotice({ tone: 'ok', text: `공연장 '${name}'을(를) 만들고 연결했습니다.` });
-    } catch (e) {
-      setNotice({ tone: 'bad', text: saleReviewProblem(e).message });
+      setNotice({ tone: 'ok', text: `공연장 '${body.name}'을(를) 만들고 연결했습니다.` });
+    } catch (error) {
+      setProblem(saleReviewProblem(error).message);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Overlay onClose={onClose}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="sr-place-t">
+    <Overlay onClose={busy ? () => undefined : onClose}>
+      <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="sr-place-t" onSubmit={(e) => void create(e)} noValidate>
         <h2 className="dialog-title" id="sr-place-t">공연장 새로 만들기</h2>
         <p className="t-sm">파트너가 요청한 새 공연장을 만들고 이 공연에 연결합니다. 사유는 감사 기록에 남습니다.</p>
         <div className="col" style={{ gap: 10 }}>
-          <div className="field">
-            <label className="label" htmlFor="sr-place-name">이름</label>
-            <input className="input" id="sr-place-name" maxLength={100} value={form.name} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
-          </div>
-          <div className="field">
-            <label className="label" htmlFor="sr-place-address">주소</label>
-            <input className="input" id="sr-place-address" maxLength={200} value={form.address} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))} />
-          </div>
-          <div className="field">
-            <label className="label" htmlFor="sr-place-region">지역</label>
-            <input className="input" id="sr-place-region" maxLength={100} value={form.region} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, region: e.target.value }))} />
-          </div>
+          {FIELDS.map((f) => (
+            <div className="field" key={f.key}>
+              <label className="label" htmlFor={`sr-place-${f.key}`}>{f.label}</label>
+              <input className="input" id={`sr-place-${f.key}`} maxLength={f.max} value={form[f.key]} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, [f.key]: e.target.value }))} />
+            </div>
+          ))}
           <div className="field">
             <label className="label" htmlFor="sr-place-reason">사유</label>
             <textarea className="input" id="sr-place-reason" maxLength={500} value={form.reason} disabled={busy} onChange={(e) => setForm((p) => ({ ...p, reason: e.target.value }))} />
           </div>
         </div>
+        {problem ? <p className="error-msg" role="alert">{problem}</p> : null}
         <div className="dialog-actions">
-          <button className="btn btn-ghost" type="button" onClick={onClose}>닫기</button>
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void create()}>만들고 연결</button>
+          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={busy}>닫기</button>
+          <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? '만드는 중…' : '만들고 연결'}</button>
         </div>
-      </div>
+      </form>
     </Overlay>
   );
 }

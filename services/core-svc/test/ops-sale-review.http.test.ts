@@ -171,6 +171,41 @@ describe('관제 판매 승인 목록·상세·반려·CDN(S-T41 ④⑤⑩)', ()
     expect(problem(late).type).toBe(`${P}sale-review-not-submitted`);
   });
 
+  test('SCR-048 재승인 상세는 더한 회차와 바뀐 시각을 싣고, 그 회차 모두의 규모를 보내면 승인된다', async () => {
+    const p = production({ approvedAt: new Date(NOW_MS - 86_400_000) });
+    const [published] = p.eventIds as [string];
+    const openAt = new Date(NOW_MS + 5 * 3_600_000);
+    const added = randomUUID();
+    const startsAt = new Date(NOW_MS + 10 * 86_400_000);
+    repo.eventChanges.set(p.id, { [published]: { openAt } });
+    repo.pending.set(p.id, [
+      { eventId: added, openAt, startsAt, endsAt: new Date(startsAt.getTime() + 7_200_000), lobbyMinutes: 10, lobbyShuffle: true, openBatch: true, seatAssignment: 'PICK', perPersonLimit: 4, addedAt: new Date(NOW_MS) } as never,
+    ]);
+    const before = JSON.parse((await detail(ops(), p.id)).payload).events as Record<string, unknown>[];
+    expect(before).toEqual([
+      expect.objectContaining({ eventId: published, added: false, openAt: new Date(NOW_MS + 3_600_000).toISOString(), nextOpenAt: openAt.toISOString(), nextStartsAt: null }),
+      expect.objectContaining({ eventId: added, added: true, openAt: openAt.toISOString(), startsAt: startsAt.toISOString(), nextOpenAt: null }),
+    ]);
+    const r = await approval(ops(), p.id, { scales: before.map((e) => ({ eventId: e.eventId, scale: 'SMALL' })), placeId: PLACE });
+    expect(r.statusCode, r.payload).toBe(200);
+    // 승인하면 바뀐 값이 공개본이 되고 대기 값은 비워진다
+    const after = JSON.parse((await detail(ops(), p.id)).payload).events as Record<string, unknown>[];
+    expect(after.map((e) => [e.added, e.nextOpenAt, e.openAt])).toEqual([[false, null, openAt.toISOString()], [false, null, openAt.toISOString()]]);
+  });
+
+  test('SCR-048 상세는 판매 중지의 사유와 시각, 공연의 다른 이름과 고칠 판을 싣고, 그 판으로 다른 이름을 고친다', async () => {
+    const p = production({ saleReview: 'SUSPENDED', approvedAt: new Date(NOW_MS - 86_400_000) });
+    const suspendedAt = new Date(NOW_MS - 3_600_000);
+    repo.productions.set(p.id, { ...repo.productions.get(p.id)!, suspendedAt, suspensionReasonCode: 'LEGAL_REQUEST', suspensionReason: '법원 결정' });
+    const before = JSON.parse((await detail(ops('viewer'), p.id)).payload);
+    expect(before).toMatchObject({ suspension: { reasonCode: 'LEGAL_REQUEST', reason: '법원 결정', suspendedAt: suspendedAt.toISOString() }, aliases: [], version: 1 });
+    const put = await svc.http.inject({ method: 'PUT', url: `/v1/ops/productions/${p.id}/aliases`, headers: { ...ops(), 'content-type': 'application/json', 'if-match': `"${before.version}"` }, payload: JSON.stringify({ aliases: ['겨울콘'], reason: '팬이 줄여 부른다' }) });
+    expect(put.statusCode, put.payload).toBe(200);
+    expect(JSON.parse((await detail(ops('viewer'), p.id)).payload)).toMatchObject({ aliases: ['겨울콘'], version: 2 });
+    const open = JSON.parse((await detail(ops(), production().id)).payload);
+    expect(open.suspension).toBeNull();
+  });
+
   test('S-T41 ⑤_ 목록은 기본 SUBMITTED만 상태 필터·커서·limit·오래된 순으로 주고 viewer·CS가 읽되 계좌·연락처·사업자번호를 싣지 않는다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.2.3]', async () => {
     const base = NOW_MS;
     const old = production({ submittedAt: new Date(base - 3 * 3_600_000) });
@@ -481,6 +516,7 @@ describe('J-T39 ⑧ 판매 승인 상세의 지급대행 등록 값(F-07-7)', ()
           { pgStore: 'ESCROW', status: 'PENDING' },
         ],
         portonePartnerRegistered: true,
+        readFailed: false,
       });
       expect(RAW_IDS.filter((needle) => r.payload.includes(needle)), role).toEqual([]);
     }
@@ -502,7 +538,7 @@ describe('J-T39 ⑧ 판매 승인 상세의 지급대행 등록 값(F-07-7)', ()
     }
   });
 
-  test('J-T39 ⑧ 등록 읽기가 실패해도 상세는 200이고 payoutAccount null·pgRegistration은 둘 다 꺼진 모양이다', async () => {
+  test('J-T39 ⑧ 등록 읽기가 실패해도 상세는 200이고 payoutAccount null·pgRegistration은 둘 다 꺼진 모양에 읽기 실패 표시가 있다', async () => {
     payout.reset();
     payout.readError = payoutProblem('payout-dependency-unavailable', 503);
     const id = submitted2();
@@ -510,6 +546,6 @@ describe('J-T39 ⑧ 판매 승인 상세의 지급대행 등록 값(F-07-7)', ()
     expect(r.statusCode).toBe(200);
     const out = JSON.parse(r.payload) as { payoutAccount: unknown; pgRegistration: unknown };
     expect(out.payoutAccount).toBeNull();
-    expect(out.pgRegistration).toEqual({ tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false });
+    expect(out.pgRegistration).toEqual({ tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false, readFailed: true });
   });
 });

@@ -30,12 +30,11 @@ export function useReviewDesk({ productionId, eventIds, write }: { productionId:
     isWriteForbidden,
     forbidWrite: () => setIsWriteForbidden(true),
     load,
-    /** 쓰기의 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다. 그랬으면 true다 */
-    tellUnknownOutcome: async (e: unknown): Promise<boolean> => {
-      if (failureOf(e).status !== 0 || !isOutcomeUnknown(e)) return false;
-      setNotice({ tone: 'bad', text: OUTCOME_UNKNOWN_TEXT });
+    /** 쓰기의 답을 듣지 못했으면 지금 상태를 다시 읽고, 처리됐는지 모른다는 글을 준다. 답을 들었으면 null이다 */
+    unheardTextOf: async (e: unknown): Promise<string | null> => {
+      if (failureOf(e).status !== 0 || !isOutcomeUnknown(e)) return null;
       await load();
-      return true;
+      return OUTCOME_UNKNOWN_TEXT;
     },
   };
 }

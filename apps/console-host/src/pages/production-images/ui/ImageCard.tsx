@@ -1,7 +1,9 @@
 // 공연 그림 한 장: 그림, 조치 기록, 내리기·되돌리기. 비공개 자리의 그림은 눌러야 보인다(유해할 수 있고, 열람을 기록한다).
 import { useId, useState } from 'react';
+import { StaffName } from '@/features/staff-name';
+import { kstDateTime } from '@/shared/lib/kst';
 import { openHiddenImage, type ImageAction, type OpsImage } from '../model/image-queries';
-import { BASIS_LABEL, formatKst, imageName, imageProblemText } from '../model/labels';
+import { BASIS_LABEL, imageName, imageProblemText } from '../model/labels';
 import { ActionForm } from './ActionForm';
 
 type Opened = { state: 'closed' | 'loading' } | { state: 'open'; src: string } | { state: 'failed'; text: string };
@@ -66,11 +68,11 @@ export function ImageCard({ image, writable, busy, onAct }: { image: OpsImage; w
         <ul className="col t-sm" style={{ gap: 6, paddingLeft: 16 }} aria-label={`${imageName(image)} 조치 기록`}>
           {image.takedowns.map((t) => (
             <li key={t.takedownId}>
-              {formatKst(t.takenDownAt)} 내림 · {BASIS_LABEL[t.basis]} · {t.reason} · 계정 {t.takenDownBy.slice(-8)}
+              {kstDateTime(t.takenDownAt)} 내림 · {BASIS_LABEL[t.basis]} · {t.reason} · <StaffName accountId={t.takenDownBy} />
               {t.restoredAt ? (
                 <>
                   <br />
-                  {formatKst(t.restoredAt)} 되돌림 · {t.restoreReason} · 계정 {t.restoredBy?.slice(-8)}
+                  {kstDateTime(t.restoredAt)} 되돌림 · {t.restoreReason} · <StaffName accountId={t.restoredBy} />
                 </>
               ) : null}
             </li>

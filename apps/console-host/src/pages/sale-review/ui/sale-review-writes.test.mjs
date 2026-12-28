@@ -22,20 +22,19 @@ const reviewServer = (first, routes = {}, second = detail(2)) =>
     ...routes,
   });
 
-async function openReviews(t, server, role = 'operator') {
+async function openReviews(t, server, role = 'operator', { path = '/sale-reviews/prod-1', wide = true } = {}) {
   const { useHostStore } = await import('../../../features/preview-host/model/host.ts');
   useHostStore.getState().setSession({ name: '민호', initial: '민', email: '', role, designations: [] });
   t.after(() => useHostStore.getState().setSession(null));
-  const path = '/sale-reviews/prod-1';
   let router;
   const s = await open(t, {
     pathname: path,
     server,
-    wide: true,
+    wide,
     screen: async () => {
       const { ConnectedPage } = await import('./ConnectedPage.tsx');
       const element = createElement(ConnectedPage);
-      router = createMemoryRouter([{ path: '/sale-reviews', element }, { path: '/sale-reviews/:productionId', element }], { initialEntries: [path] });
+      router = createMemoryRouter([{ path: '/sale-reviews', element }, { path: '/sale-reviews/:productionId', element }, { path: '*', element: null }], { initialEntries: [path] });
       return createElement(QueryClientProvider, { client: await freshQueryClient() }, createElement(RouterProvider, { router }));
     },
   });
@@ -48,6 +47,7 @@ async function openReviews(t, server, role = 'operator') {
     inDialog: (name) => s.buttons(name).find((b) => b.closest('[aria-modal="true"]')),
     sent: (path) => s.server.calls.filter((c) => c.method === 'POST' && c.path === path),
     goTo: async (to) => { await router.navigate(to); await s.settle(); },
+    at: () => router.state.location.pathname,
   });
 }
 const bodyOf = (call) => JSON.parse(call.body);
@@ -90,9 +90,10 @@ test('LCH-080 고른 규모·연결한 아티스트와 공연장·휠체어석 �
   await s.click(s.button('만들고 연결'));
   assert.ok(s.text().includes("공연장 '새 공연장'을(를) 만들고 연결했습니다."));
   assert.ok(s.text().includes('연결함'));
-  await s.check(s.byId('sr-seating-checked'));
+  await s.check(s.byId('sr-check-display'));
 
   await s.click(approveButton(s));
+  assert.ok(textOf(s.dialogs()[0]).includes('아직 확인했다고 표시하지 않은 항목이 5가지 있습니다'));
   assert.ok(textOf(s.dialogs()[0]).includes('새 공연장'));
   await s.click(s.inDialog('판매 승인'));
   await s.click(s.inDialog('승인하는 중…'));
@@ -108,11 +109,11 @@ test('LCH-080 고른 규모·연결한 아티스트와 공연장·휠체어석 �
 test('ADR-0401 상세를 다시 읽으면 고르던 규모와 휠체어석 확인을 비워, 앞 판을 본 확인으로 승인하지 않는다', async (t) => {
   const s = await openReviews(t, reviewServer(detail(1, { accessibleSeating: { confirmed: true } })));
   await s.check(s.byId('scale-event-1-LARGE'));
-  await s.check(s.byId('sr-seating-checked'));
+  await s.check(s.byId('sr-check-display'));
   assert.equal(approveButton(s).props.disabled, false);
   await s.click(s.button('새로 고침'));
   await s.until(() => s.server.count('GET', `${LIST}/prod-1`) === 2 && approveButton(s).props.disabled, '다시 읽기');
-  assert.deepEqual([s.byId('scale-event-1-LARGE').props.checked, s.byId('sr-seating-checked').props.checked], [false, false]);
+  assert.deepEqual([s.byId('scale-event-1-LARGE').props.checked, s.byId('sr-check-display').props.checked], [false, false]);
 });
 
 test('S-T41 ⑫ 다시 읽지 못한 공연은 승인도 반려도 보내지 않는다', async (t) => {
@@ -121,9 +122,7 @@ test('S-T41 ⑫ 다시 읽지 못한 공연은 승인도 반려도 보내지 않
   s.server.routes[`GET ${LIST}/prod-1`] = status(403, 'role-not-allowed');
   await s.click(s.button('새로 고침'));
   await s.until(() => s.described(approveButton(s)).includes('다시 읽지 못했습니다'), '막기');
-  await s.click(s.buttons('반려').at(-1));
-  await s.change(s.byId('sr-reject-reason'), '서류가 모자랍니다');
-  assert.equal(s.inDialog('반려').props.disabled, true);
+  assert.equal(s.buttons('반려').at(-1).props.disabled, true);
   assert.deepEqual(s.server.writes(), []);
 });
 
@@ -282,8 +281,126 @@ test('LCH-080 공연장 만들기의 답을 기다리는 동안 다시 눌러도
   await s.click(s.buttons('새로 만들기').at(-1));
   for (const [id, value] of [['address', '가짜로 1'], ['region', '서울'], ['reason', '파트너 요청']]) await s.change(s.byId(`sr-place-${id}`), value);
   await s.click(s.button('만들고 연결'));
-  await s.click(s.button('만들고 연결'));
+  await s.click(s.button('만드는 중…'));
   answer.release();
   await s.until(() => s.text().includes('만들고 연결했습니다'), '만듦');
   assert.equal(s.sent('/v1/ops/places').length, 1);
+});
+
+test('SCR-048 재승인은 더한 회차까지 규모를 받아 승인하고, 바뀐 시각을 옛 시각과 함께 보인다', async (t) => {
+  const events = [event('event-1', { scale: 'MEDIUM', nextOpenAt: '2027-01-12T11:00:00.000Z' }), event('event-new', { added: true, startsAt: '2027-02-02T10:00:00.000Z' })];
+  const s = await openReviews(t, reviewServer(detail(1, { reapproval: true, events }), { [`POST ${LIST}/prod-1/approvals`]: ok({ applied: true, events: 2 }) }));
+  assert.ok(s.text().includes('오픈 1/10(일) 19:00 KST → 1/12(화) 20:00 KST'));
+  assert.ok(s.text().includes('추가 회차'));
+  assert.equal(approveButton(s).props.disabled, true, '더한 회차의 규모를 고르기 전에는 승인하지 못한다');
+  await s.check(s.byId('scale-event-new-SMALL'));
+  await s.click(approveButton(s));
+  await s.click(s.inDialog('판매 승인'));
+  await s.until(() => s.sent(`${LIST}/prod-1/approvals`).length === 1, '승인');
+  assert.deepEqual(bodyOf(s.sent(`${LIST}/prod-1/approvals`)[0]).scales, [{ eventId: 'event-1', scale: 'MEDIUM' }, { eventId: 'event-new', scale: 'SMALL' }]);
+});
+
+test('SCR-048 승인하거나 반려할 수 없는 상태에서는 그 단추와 규모 고르기가 없다', async (t) => {
+  const s = await openReviews(t, reviewServer(approved(1)));
+  assert.equal(approveButton(s), undefined);
+  assert.equal(s.buttons('반려').length, 1, '남은 하나는 목록의 상태 탭이다');
+  assert.equal(s.byId('scale-event-1-a-LARGE'), undefined);
+  assert.ok(s.text().includes('규모: 소형'));
+});
+
+test('SCR-048 승인이 거절되면 확인 창을 열어 둔 채 창 안에 까닭을 보인다', async (t) => {
+  const s = await openReviews(t, reviewServer(detail(1), { [`POST ${LIST}/prod-1/approvals`]: status(422, 'sale-review-images-missing') }));
+  await s.check(s.byId('scale-event-1-LARGE'));
+  await s.click(approveButton(s));
+  await s.click(s.inDialog('판매 승인'));
+  await s.until(() => textOf(s.dialogs()[0]).includes('포스터나 상세 이미지가 모두 내려가 승인할 수 없습니다'), '창 안의 까닭');
+  assert.equal(s.byId('scale-event-1-LARGE').props.checked, true);
+});
+
+test('LCH-090 대형 간격이 겹치면 commander만 다시 인증하고 간격 예외로 올린다', async (t) => {
+  const path = '/v1/ops/events/event-1-a/scale-changes';
+  const conflictServer = () => {
+    const answers = [status(409, 'open-interval-conflict'), ok({ applied: true })];
+    return reviewServer(approved(1), { [`POST ${path}`]: (req) => answers.shift()(req) });
+  };
+  const askLarge = async (s) => {
+    await s.click(s.button('규모 올리기'));
+    await s.change(s.byId('sr-raise-scale'), 'LARGE');
+    await s.change(s.byId('sr-raise-reason'), '구독자가 많다');
+    await s.click(s.inDialog('규모 올리기'));
+    await s.until(() => textOf(s.dialogs()[0]).includes('commander의 간격 예외가 필요합니다'), '겹침');
+  };
+  await t.test('commander', async (tt) => {
+    const s = await openReviews(tt, conflictServer(), 'commander');
+    await askLarge(s);
+    await s.click(s.button('간격 예외로 올리기'));
+    await passReauth(s);
+    await s.until(() => s.text().includes('규모를 대형으로 올렸습니다'), '올림');
+    const sent = s.sent(path);
+    assert.deepEqual(sent.map(bodyOf), [{ scale: 'LARGE', reason: '구독자가 많다' }, { scale: 'LARGE', reason: '구독자가 많다', intervalException: true }]);
+    assert.deepEqual(sent.map((c) => c.headers['x-reauth-token']), [undefined, 'reauth-token']);
+    assert.deepEqual(s.sent(REAUTH).map((c) => bodyOf(c).act), ['OPS_COMMAND']);
+  });
+  await t.test('operator', async (tt) => {
+    const s = await openReviews(tt, conflictServer());
+    await askLarge(s);
+    assert.equal(s.buttons('간격 예외로 올리기').length, 0);
+    assert.equal(s.inDialog('규모 올리기').props.disabled, true);
+  });
+});
+
+const suspended = (over = {}) => detail(1, { status: 'SUSPENDED', suspension: { reasonCode: 'SELLER_IDENTITY', reason: '신원 확인', suspendedAt: '2026-12-21T02:30:00.000Z' }, events: [event('event-1-a', { scale: 'SMALL' }), event('event-1-b', { scale: 'SMALL', startsAt: '2027-02-02T10:00:00.000Z' })], ...over });
+
+test('ADR-0123 판매 중지된 공연의 회차 취소는 commander가 회차를 골라 재인증한 뒤 요청하고, 그 요청의 판정 화면으로 간다', async (t) => {
+  const path = '/v1/ops/event-cancellations';
+  const s = await openReviews(t, reviewServer(suspended(), { [`POST ${path}`]: done(201, { requestId: 'req-9' }) }), 'commander');
+  assert.ok(s.text().includes('판매 중지: 판매자 신원 · 신원 확인12/21(월) 11:30 KST부터'));
+  await s.click(s.button('회차 취소 요청'));
+  await s.click(s.button('회차 취소를 요청합니다'));
+  assert.equal(s.alerts().includes('취소할 회차를 골라 주세요'), true);
+  await s.check(s.byId('sr-cancel-event-1-b'));
+  await s.change(s.byId('sr-cancel-reason'), ' 판매자가 사라졌다 ');
+  await s.click(s.button('회차 취소를 요청합니다'));
+  assert.equal(s.sent(path).length, 0, '재인증 전에는 보내지 않는다');
+  await passReauth(s);
+  await s.until(() => s.at() === '/cancellations/req-9', '판정 화면');
+  const [sent] = s.sent(path);
+  assert.deepEqual(bodyOf(sent), { eventId: 'event-1-b', reason: '판매자가 사라졌다' });
+  assert.equal(sent.headers['x-reauth-token'], 'reauth-token');
+  assert.match(sent.headers['idempotency-key'], /^[0-9a-f-]{36}$/);
+  assert.deepEqual(s.sent(REAUTH).map((c) => bodyOf(c).act), ['APPROVAL']);
+});
+
+test('ADR-0123 회차 취소 요청은 operator에게 까닭과 함께 꺼져 있다', async (t) => {
+  const s = await openReviews(t, reviewServer(suspended()));
+  assert.equal(s.button('회차 취소 요청').props.disabled, true);
+  assert.ok(s.text().includes('회차 취소 요청은 commander가 합니다. 회차를 골라 회차 취소 판정으로 넘깁니다'));
+});
+
+test('ADR-0123 서버가 승인 대기를 알리면, 판매 중지된 공연에서는 재개를 기다리는 것으로 보인다', async (t) => {
+  const s = await openReviews(t, reviewServer(suspended({ suspensionApprovalPending: true })));
+  assert.ok(s.text().includes('판매 재개 승인을 기다립니다'));
+  assert.ok(!s.text().includes('판매 중지 승인을 기다립니다'));
+  assert.equal(s.button('판매 재개 요청').props.disabled, true);
+});
+
+test('SCR-048 공연의 다른 이름은 받은 판으로 고치고, 다른 사람이 먼저 고쳤으면 창을 남기고 알린다', async (t) => {
+  const path = '/v1/ops/productions/prod-1/aliases';
+  const s = await openReviews(t, reviewServer(detail(1, { aliases: ['겨울콘'], version: 4 }), { [`PUT ${path}`]: status(412, 'precondition-failed') }));
+  await s.click(s.button('다른 이름 고치기'));
+  await s.change(s.byId('sr-alias-text'), '겨울콘\n 겨울 콘서트 \n겨울콘\n');
+  await s.change(s.byId('sr-alias-reason'), '팬이 줄여 부른다');
+  await s.click(s.button('저장'));
+  await s.until(() => s.alerts().includes('다른 사람이 먼저 고쳤습니다'), '겹침');
+  const [sent] = s.server.calls.filter((c) => c.method === 'PUT');
+  assert.deepEqual([bodyOf(sent), sent.headers['if-match']], [{ aliases: ['겨울콘', '겨울 콘서트'], reason: '팬이 줄여 부른다' }, '"4"']);
+  assert.equal(s.byId('sr-alias-reason').value, '팬이 줄여 부른다');
+});
+
+test('SCR-048 휴대폰에서는 승인도 이름 고치기도 하지 못하고, 큰 화면에서 하라고 알린다(d5 §3.9)', async (t) => {
+  const s = await openReviews(t, reviewServer(detail(1, { aliases: [], version: 1 })), 'commander', { wide: false });
+  assert.equal(approveButton(s), undefined);
+  assert.equal(s.buttons('다른 이름 고치기').length, 0);
+  assert.ok(s.text().includes('이 작업은 태블릿이나 데스크톱에서 합니다'));
+  assert.equal(s.server.count('GET', LIST), 0, '공연을 고르면 목록은 읽지 않는다');
 });

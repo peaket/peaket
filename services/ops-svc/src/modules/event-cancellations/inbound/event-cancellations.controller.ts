@@ -11,7 +11,9 @@ import { FAULTS, Page, View, fail } from './views.js';
 const RequestBody = z.object({ eventId: z.uuid(), kind: z.literal('CANCEL').optional(), reason: z.string().min(1) }).strict();
 const JudgeBody = z.object({ fault: z.enum(FAULTS), reason: z.string().min(1), fanNoticeReason: z.string().min(1).max(200) }).strict();
 const RejectBody = z.object({ reason: z.string().min(1) }).strict();
-const PauseBody = z.object({ pg: z.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(), reason: z.string().min(1) }).strict();
+/** pg를 비우거나 null로 보내면 작업 전체다(openapi createOpsEventCancellationPause) */
+const PauseBody = z.object({ pg: z.enum(['TOSS', 'PORTONE', 'SIMULATOR']).nullish(), reason: z.string().min(1) }).strict();
+const jobActionOf = ({ pg, reason }: z.output<typeof PauseBody>) => ({ reason, ...(pg ? { pg } : {}) });
 const Params = z.object({ requestId: z.string().min(1) });
 
 const actorOf = (me: Principal): OpsActor => ({ accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? 'operator' });
@@ -112,7 +114,7 @@ export class EventCancellationsController {
   @ContractRouteSchema({ params: Params, body: PauseBody, responses: { 200: View } })
   async pause(@ContractParams(Params) params: z.output<typeof Params>, @ContractBody(PauseBody) body: z.output<typeof PauseBody>, @CurrentPrincipal() me: Principal) {
     try {
-      return await this.cancellations.pause(params.requestId, actorOf(me), body);
+      return await this.cancellations.pause(params.requestId, actorOf(me), jobActionOf(body));
     } catch (err) {
       return fail(err);
     }
@@ -124,7 +126,7 @@ export class EventCancellationsController {
   @ContractRouteSchema({ params: Params, body: PauseBody, responses: { 200: View } })
   async resume(@ContractParams(Params) params: z.output<typeof Params>, @ContractBody(PauseBody) body: z.output<typeof PauseBody>, @CurrentPrincipal() me: Principal) {
     try {
-      return await this.cancellations.resume(params.requestId, actorOf(me), body);
+      return await this.cancellations.resume(params.requestId, actorOf(me), jobActionOf(body));
     } catch (err) {
       return fail(err);
     }

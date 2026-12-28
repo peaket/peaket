@@ -40,30 +40,30 @@ test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR047_판정·확정은_
 test('SCR047_판정은_세_귀책과_팬_통지_사유를_보내고_확정은_재인증_뒤에만_한다', () => {
   assert.match(connected, /const FAULTS: readonly \{ value: 'ORGANIZER' \| 'FORCE_MAJEURE' \| 'CONTENT_CHANGE'; label: string \}\[\]/);
   assert.match(connected, /createOpsEventCancellationJudgement\(detail\.requestId, \{ fault, reason: reason\.trim\(\), fanNoticeReason: fanNotice\.trim\(\) \}\)/);
-  assert.match(connected, /createOpsEventCancellationRejection\(detail\.requestId, \{ reason: rejectReason\.trim\(\) \}\)/);
+  assert.match(connected, /createOpsEventCancellationRejection\(requestId, \{ reason: reason\.trim\(\) \}\)/);
   // RV-06 팬 통지 사유는 서버 필수다. 빈 값을 보내지 않고 칸 오류로 막는다(400을 기다리지 않는다)
-  assert.match(connected, /if \(!fanNotice\.trim\(\)\) \{\s*setNotice\(\{ tone: 'bad', text: '팬 통지 사유를 적어 주세요' \}\);\s*return;/);
+  assert.match(connected, /!fanNotice\.trim\(\) && '팬 통지 사유를 적어 주세요'/);
   assert.match(connected, /팬 통지 사유 \(필수, 200자까지\)/);
   // 확정은 토큰을 인자로 받는 함수 하나에서만 부르고, 재인증 대화상자가 토큰을 넘긴다
   assert.match(connected, /const approve = async \(token: string\) =>/);
   assert.match(connected, /createOpsEventCancellationApproval\(detail\.requestId, \{ headers: \{ 'X-Reauth-Token': token \} \}\)/);
   assert.equal(count(connected, /createOpsEventCancellationApproval\(/g), 1);
   assert.match(connected, /onDone=\{\(token\) => void approve\(token\)\}/);
-  assert.match(connected, /onClick=\{\(\) => setReauthOpen\(true\)\}/);
+  // 되돌릴 수 없다는 확인을 거친 뒤에만 재인증 창이 열린다(d5 §7.8 '확정' 행)
+  assert.match(connected, /실행된 환불은 되돌릴 수 없습니다/);
+  assert.match(connected, /open=\{step === 'reauth'\}/);
   assert.doesNotMatch(connected, /approve\(''/);
   assert.match(dialog, /requestApprovalReauth\(\{ password, code: code\.trim\(\) \}\)/);
   // 확정 버튼은 PENDING_APPROVAL에서만 살아 있고, 판정자를 보인다
-  assert.match(connected, /const canApprove = canWrite && status === 'PENDING_APPROVAL'/);
-  assert.match(connected, /disabled=\{!canApprove \|\| busy !== null\}/);
-  assert.match(connected, /detail\.judgedBy \? `판정자: \$\{detail\.judgedBy\}` : '아직 판정자가 없습니다\.'/);
-  assert.match(connected, /\{detail\.judgedBy \?\? '아직 판정 전'\}/);
-  // RV-07 판정 전(REQUESTED) 반려는 commander만 할 수 있다(서버 403 rejection-not-allowed와 같은 가드)
-  assert.match(connected, /const canReject = \(status === 'REQUESTED' \? canJudge : canWrite\) && \(status === 'REQUESTED' \|\| status === 'JUDGED' \|\| status === 'PENDING_APPROVAL'\)/);
+  assert.match(connected, /if \(status !== 'PENDING_APPROVAL'\) return/);
+  assert.match(connected, /isDisabled=\{blocked !== null\}/);
+  // 판정자는 계정 ID가 아니라 이름으로 보인다
+  assert.match(connected, /<StaffName accountId=\{detail\.judgedById\} \/>/);
 });
 
 test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코더로_푼다', () => {
-  assert.match(queries, /const ACTIVE = \['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'RUNNING', 'PAUSED'\] as const/);
-  assert.match(queries, /listOpsEventCancellations\(\{ status: \[\.\.\.ACTIVE\], limit: 50 \}/);
+  assert.match(queries, /tab: 'active', label: '진행 중', statuses: \['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'RUNNING', 'PAUSED'\]/);
+  assert.match(queries, /listOpsEventCancellations\(\{ status, limit: LIST_LIMIT \}/);
   assert.match(queries, /getOpsEventCancellation\(requestId/);
   assert.match(queries, /select: detailView/);
   assert.match(connected, /useQuery\(\{ \.\.\.cancellationQuery\(requestId\)/);
@@ -79,29 +79,28 @@ test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코
   assert.match(connected, /Math\.ceil\(p\.estimatedSeconds \/ 60\)/);
   assert.doesNotMatch(connected, /JSON\.stringify/);
   // 요청 ID가 없거나 404면 목록에서 고른다
-  assert.match(connected, /const isPicking = requestId === '' \|\| detailError\?\.kind === 'not-found';/);
+  assert.match(connected, /const isPicking = requestId === '' \|\| isMissing;/);
   assert.match(connected, /요청을 찾을 수 없습니다\. 목록에서 골라 주세요/);
 });
 
 test('SCR047_진행률은_done나누기_total이고_accountPending을_따로_센다', () => {
   assert.match(connected, /const percent = percentOf\(progress\)/);
-  assert.match(connected, /const complete = progress\.total === progress\.done \+ progress\.failed \+ progress\.accountPending;/);
   assert.match(connected, /계좌 대기 \{progress\.accountPending\.toLocaleString\('ko-KR'\)\}건/);
   assert.match(connected, /완료 \{progress\.done\.toLocaleString\('ko-KR'\)\} \/ \{progress\.total\.toLocaleString\('ko-KR'\)\}건 · 실패 \{progress\.failed\.toLocaleString\('ko-KR'\)\}건/);
   assert.match(connected, /role="progressbar" aria-valuenow=\{percent\}/);
   assert.match(connected, /pauseReasonText\(p\.pauseReason\)/);
-  assert.match(connected, /모든 항목이 끝났습니다/);
+  assert.match(connected, /작업이 끝나 일시정지·재개할 것이 없습니다\./);
 });
 
 test('SCR047_일시정지·재개는_이유_글과_함께_비활성이고_viewer·CS는_읽기다', () => {
   // 꺼진 일시정지·재개 단추와 그 까닭은 눌러 보는 시험이 본다(cancellation-writes.test.mjs의 F-07-15)
   assert.match(connected, /const canWrite = role === 'operator' \|\| role === 'commander'/);
-  assert.match(connected, /const canJudge = role === 'commander'/);
+  assert.match(connected, /const canJudge = role === 'commander' && isOpen/);
   assert.match(connected, /\{!canWrite \? \(/);
   assert.match(connected, /\{role === 'viewer' \? 'viewer' : 'CS 담당'\}는 이 화면을 읽기만 합니다/);
-  assert.match(connected, /disabled=\{!canJudgeNow \|\| busy !== null\}/);
-  assert.match(connected, /disabled=\{!canReject \|\| busy !== null\}/);
-  assert.match(connected, /확정은 PENDING_APPROVAL에서만 하고, viewer·CS는 할 수 없습니다\./);
+  assert.match(connected, /확정과 반려는 operator·commander가 합니다\./);
+  // 상태 코드를 그대로 보이지 않는다
+  assert.doesNotMatch(connected, /PENDING_APPROVAL에서만/);
 });
 
 test('SCR047_보드는_미리보기에서만_남고_실제_경로는_ConnectedPage다', () => {
@@ -116,5 +115,5 @@ test('[ASVS v5.0.0-3.2.2] SCR047_서버_글은_텍스트로만_그리고_모르�
   assert.match(connected, /\{detail\.partnerReason \?\? '—'\}/);
   assert.match(connected, /\{detail\.evidenceRef \?\? '—'\}/);
   assert.match(connected, /stateLabel\(detail\.status\)/);
-  assert.match(connected, /stateLabel\(r\.status\)/);
+  assert.match(connected, /stateLabel\(row\.status\)/);
 });

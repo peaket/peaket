@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
-import { cancellationChanged } from './cancellation-queries';
+import { cancellationChanged, cancellationListChanged } from './cancellation-queries';
 import { errorOf } from './live';
 import type { CancellationRead } from './use-cancellation-read';
 
@@ -26,15 +26,25 @@ export function useCancellationDesk(requestId: string, { isPicking, refetchList,
 
   /** 보낸 요청의 지금 상태를 다시 읽는다. 읽지 못했으면 false다 */
   const refresh = async (): Promise<boolean> => {
+    if (isPicking) return (await refetchList()).isSuccess;
+    void cancellationListChanged(client);
     // 답을 기다리는 사이 다른 요청으로 옮겨 갔다. 그 요청을 다시 읽으면 쓰던 글이 지워진다
     if (openId.current !== requestId) {
       await cancellationChanged(client, requestId);
       return true;
     }
-    if (isPicking) return (await refetchList()).isSuccess;
     const { data, isSuccess } = await refetchDetail();
     if (isSuccess && data) setRefreshCount((n) => n + 1);
     return isSuccess;
+  };
+
+  /** 쓰기의 실패를 사람의 글로 바꾼다. 까닭 없이 답만 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다(쓰던 글은 지우지 않는다) */
+  const writeProblemOf = async (e: unknown): Promise<string> => {
+    const { kind, text } = errorOf(e as never);
+    if (kind !== 'other' || !isOutcomeUnknown(e)) return text;
+    void cancellationListChanged(client);
+    await refetchDetail();
+    return OUTCOME_UNKNOWN_TEXT;
   };
 
   return {
@@ -53,13 +63,8 @@ export function useCancellationDesk(requestId: string, { isPicking, refetchList,
       setNotice({ tone: 'ok', text: done });
       if (!(await refresh())) setNotice({ tone: 'bad', text: `${done} 바뀐 상태를 다시 읽지 못했습니다. 새로 고침으로 확인해 주세요.` });
     },
-    /** 쓰기의 실패를 알린다. 까닭 없이 답만 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다(쓰던 글은 지우지 않는다) */
-    tellWriteProblem: async (e: unknown) => {
-      const { kind, text } = errorOf(e as never);
-      const isUnheard = kind === 'other' && isOutcomeUnknown(e);
-      setNotice({ tone: 'bad', text: isUnheard ? OUTCOME_UNKNOWN_TEXT : text });
-      if (isUnheard) await refetchDetail();
-    },
+    writeProblemOf,
+    tellWriteProblem: async (e: unknown) => setNotice({ tone: 'bad', text: await writeProblemOf(e) }),
   };
 }
 

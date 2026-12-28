@@ -123,6 +123,8 @@ export interface EventCancellationView {
   eventId: string;
   /** 공연 제목(core 판매 설정 사본에서 읽는다). 읽지 못하면 없다 */
   title?: string;
+  /** 회차의 공연 시작 시각(core 판매 설정 사본). 관제 응답에만 싣고, 읽지 못하면 없다 */
+  startsAt?: string;
   kind: EventCancellationKind;
   status: EventCancellationStatus;
   reason: string;
@@ -137,6 +139,25 @@ export interface EventCancellationView {
   judgedBy?: EventCancellationActor;
   dryRun?: EventCancellationDryRun;
   progress?: EventCancellationProgress;
+  // 아래 칸은 관제 응답(eventCancellationDetailView)에만 싣는다. 파트너에게는 내부 판정 사유와 재판정을 요구한 까닭을 보이지 않는다
+  requestedVia?: EventCancellationVia;
+  judgementReason?: string | null;
+  /** 마지막 반려의 사유. 판정 뒤 반려면 다시 판정할 commander가 읽는다 */
+  rejectionReason?: string | null;
+  /** 연기 확정 뒤 환급 신청 수와 신청 기한 */
+  postponement?: EventCancellationPostponement;
+}
+
+export interface EventCancellationPostponement {
+  readonly refundApplicationCount: number;
+  /** ISO 8601 */
+  readonly refundDeadlineAt: string;
+}
+
+/** 요청이 가리키는 회차를 사람이 알아보는 값 */
+export interface EventCancellationEventFacts {
+  readonly title?: string;
+  readonly startsAt?: string;
 }
 
 export const eventCancellationView = (r: EventCancellationRecord): EventCancellationView => ({
@@ -157,16 +178,22 @@ export const eventCancellationView = (r: EventCancellationRecord): EventCancella
   ...(r.refundJobState !== null ? { progress: { state: r.refundJobState } } : {}),
 });
 
-/** 판정·확정·반려 응답과 관제 상세: 목록 항목에 미리보기(dryRun)를 더한다. progress·title을 주면 그 값으로 바꾼다 */
-export const eventCancellationDetailView = (r: EventCancellationRecord, progress?: EventCancellationProgress, title?: string): EventCancellationView => {
-  const base = eventCancellationView(r);
-  return {
-    ...base,
-    ...(title !== undefined ? { title } : {}),
-    ...(r.dryRun ? { dryRun: r.dryRun } : {}),
-    ...(progress !== undefined ? { progress } : {}),
-  };
-};
+/** 판정·확정·반려 응답과 관제 상세: 목록 항목에 미리보기(dryRun)와 관제만 보는 칸을 더한다. extra의 진행률·회차 값은 그대로 덮는다 */
+export const eventCancellationDetailView = (
+  r: EventCancellationRecord,
+  extra: EventCancellationEventFacts & { progress?: EventCancellationProgress; postponement?: EventCancellationPostponement } = {},
+): EventCancellationView => ({
+  ...eventCancellationView(r),
+  requestedVia: r.requestedVia ?? 'COMMANDER',
+  judgementReason: r.judgementReason,
+  rejectionReason: r.rejectionReason ?? null,
+  ...(r.dryRun ? { dryRun: r.dryRun } : {}),
+  ...extra,
+});
+
+/** 일괄 환불 작업의 상태를 요청 상태로 옮긴다(docs/planning/03 §2.11 T11~T15). 모르는 상태면 undefined */
+export const statusOfRefundJob = (jobState: string): EventCancellationStatus | undefined =>
+  jobState === 'RUNNING' || jobState === 'PAUSED' || jobState === 'REFUND_WINDOW' || jobState === 'COMPLETED' ? jobState : undefined;
 
 /** 진행 중으로 보는 상태(같은 회차에 하나만, ops 0011 event_cancellation_request_active_key와 같다) */
 export const ACTIVE_EVENT_CANCELLATION_STATUSES: readonly EventCancellationStatus[] = ['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW'];

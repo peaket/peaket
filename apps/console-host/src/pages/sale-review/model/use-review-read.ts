@@ -5,13 +5,13 @@ import { demandForecastQuery, saleReviewQuery } from './sale-review-queries';
 
 const NO_EVENTS: readonly SaleReviewEvent[] = [];
 
-export function useReviewRead(productionId: string, canAsk: boolean) {
+export function useReviewRead({ productionId, canAsk, canSeeForecast }: { productionId: string; canAsk: boolean; /** 수요 예측은 관제 역할만 읽는다 */ canSeeForecast: boolean }) {
   const detailRead = useQuery({ ...saleReviewQuery(productionId), enabled: canAsk && productionId !== '' });
   const detail = detailRead.data ?? null;
   const detailError = detailRead.isLoadingError ? saleReviewDetailProblem(detailRead.error) : null;
   const events = detail?.events ?? NO_EVENTS;
   const forecasts = useQueries({
-    queries: events.map(({ eventId }) => demandForecastQuery(eventId)),
+    queries: events.map(({ eventId }) => ({ ...demandForecastQuery(eventId), enabled: canSeeForecast })),
     combine: (reads) => Object.fromEntries(events.map(({ eventId }, i) => [eventId, reads[i]?.data ?? null])) as Record<string, DemandForecastSummary | null>,
   });
   return {

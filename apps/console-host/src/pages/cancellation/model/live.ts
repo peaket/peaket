@@ -1,5 +1,6 @@
 // SCR-047 회차 취소 판정·미리보기·2인 확정·진행률의 화면 값(d5 §7.8, transfer-refund §5).
 // 서버가 준 값만 옮기고 모르는 칸·모양 틀린 값은 버린다. `dryRun`은 계약에서 열린 객체라 여기서 해석한다(계약 유지).
+// 여러 화면 값의 판단(끝났는가, 멈췄는가)도 여기 한 곳에서 한다.
 // 진행률 퍼센트는 done/total(내림)이고, 계좌 대기(accountPending)는 끝난 항목이지만 퍼센트 분자에 넣지 않는다.
 
 export interface Preview {
@@ -52,20 +53,23 @@ export function resumeConditionOf(raw: unknown): ResumeCondition | null {
 
 export interface ResumeBadge {
   tone: 'ok' | 'warn' | 'muted';
+  /** 충족 전인지 충족했는지 */
   text: string;
+  /** 지금 값(d5 §7.8 '재개 조건 줄') */
+  line: string;
 }
 
-/** 재개 조건 배지. 조건이 나빠도 재개 버튼을 막지 않고 이 글만 보인다 */
+const CIRCUIT_TEXT = { closed: '결제사 차단기 닫힘', half_open: '결제사 차단기 시험 중', open: '결제사 차단기 열림' } as const;
+
+/** 재개 조건. 조건이 나빠도 재개 버튼을 막지 않고 이 글만 보인다 */
 export function resumeBadgeOf(raw: ResumeCondition | null | undefined): ResumeBadge {
-  if (!raw) return { tone: 'muted', text: '재개 조건을 읽지 못했습니다' };
-  if (raw.state === 'NO_SAMPLE') return { tone: 'muted', text: '표본 없음(최근 5분 호출 0) · commander가 판단합니다' };
-  if (raw.state === 'CIRCUIT_OPEN') return { tone: 'warn', text: '서킷이 열려 있습니다' };
-  if (raw.state === 'CIRCUIT_UNAVAILABLE') return { tone: 'muted', text: '서킷 상태를 읽지 못했습니다' };
-  if (raw.state === 'FAILURE_RATE_HIGH') {
-    const percent = ((raw.failureRateBp ?? 0) / 100).toFixed(1);
-    return { tone: 'warn', text: `실패율 ${percent}% (최근 5분 ${raw.calls}회 중 ${raw.failures}회 실패) · commander가 판단합니다` };
-  }
-  return { tone: 'ok', text: '재개 조건 충족' };
+  if (!raw) return { tone: 'muted', text: '확인 못 함', line: '재개 조건을 읽지 못했습니다' };
+  const circuit = raw.circuitState === null ? '결제사 차단기 상태를 읽지 못함' : CIRCUIT_TEXT[raw.circuitState];
+  const rate = raw.calls === 0 || raw.failureRateBp === null ? '표본 없음' : `${(raw.failureRateBp / 100).toFixed(1)}%(${raw.calls}회 중 ${raw.failures}회)`;
+  const line = `${circuit} · 최근 5분 실패율 ${rate}`;
+  if (raw.state === 'ELIGIBLE') return { tone: 'ok', text: '재개 조건 충족', line };
+  if (raw.state === 'NO_SAMPLE' || raw.state === 'CIRCUIT_UNAVAILABLE') return { tone: 'muted', text: '확인 못 함', line };
+  return { tone: 'warn', text: '충족 전', line };
 }
 
 export interface Progress {
@@ -88,8 +92,12 @@ export interface DetailView {
   requestId: string;
   eventId: string;
   title: string | null;
+  /** 회차의 공연 시작 시각 */
+  startsAt: string | null;
   kind: 'CANCEL' | 'POSTPONE' | null;
   status: string;
+  /** commander가 판매 중지된 공연에 직접 낸 요청인가. 아니면 파트너 요청이다 */
+  isByCommander: boolean;
   fault: 'ORGANIZER' | 'FORCE_MAJEURE' | 'CONTENT_CHANGE' | null;
   fanNoticeReason: string | null;
   partnerReason: string | null;
@@ -97,10 +105,26 @@ export interface DetailView {
   evidenceRef: string | null;
   newStartsAt: string | null;
   requestedAt: string | null;
+  /** 서버가 준 판정자 이름. 이름 없이 계정만 주면 null이고 judgedById로 찾는다 */
   judgedBy: string | null;
   judgedById: string | null;
+  judgementReason: string | null;
+  /** 마지막 반려의 사유. 다시 판정하면 비워진다 */
+  rejectionReason: string | null;
   dryRun: Preview | null;
   progress: Progress | null;
+  /** 연기 확정 뒤 환급 신청 현황 */
+  postponement: { applications: number; deadlineAt: string } | null;
+}
+
+/** 목록 한 줄 */
+export interface RequestRow {
+  requestId: string;
+  title: string | null;
+  startsAt: string | null;
+  kind: DetailView['kind'];
+  status: string;
+  requestedAt: string | null;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -213,7 +237,37 @@ export function percentOf(p: { done: number; total: number } | null | undefined)
   return Math.min(100, Math.max(0, Math.floor((p.done * 100) / p.total)));
 }
 
-/** 상세 응답을 화면 값으로. 모르는 칸은 버리고, 판정자 표시 이름이 없으면 계정 ID를 보인다 */
+function postponementOf(raw: unknown): DetailView['postponement'] {
+  if (!isRecord(raw)) return null;
+  const applications = intAtLeast0(raw.refundApplicationCount);
+  const deadlineAt = textOf(raw.refundDeadlineAt);
+  return applications === null || deadlineAt === null ? null : { applications, deadlineAt };
+}
+
+/** 목록 응답을 줄로. 요청 ID가 없는 줄은 열 수 없어 버린다 */
+export function requestRowsOf(raw: unknown): RequestRow[] {
+  const items = isRecord(raw) && Array.isArray(raw.items) ? raw.items : [];
+  return items.filter(isRecord).flatMap((v) => {
+    const requestId = textOf(v.requestId);
+    if (!requestId) return [];
+    return [{ requestId, title: textOf(v.title), startsAt: textOf(v.startsAt), kind: kindOf(v.kind), status: textOf(v.status) ?? 'UNKNOWN', requestedAt: textOf(v.requestedAt) }];
+  });
+}
+
+/** 더 돌려줄 것이 없는가. 계좌 대기·실패도 끝난 항목이다(payment §6 '계좌 대기') */
+export function isJobFinished({ status, progress }: Pick<DetailView, 'status' | 'progress'>): boolean {
+  if (status === 'COMPLETED') return true;
+  if (status === 'REFUND_WINDOW' || !progress) return false;
+  return progress.total > 0 && progress.total === progress.done + progress.failed + progress.accountPending;
+}
+
+/** 확정한 뒤인가. 일괄 환불이 있어야 하는 상태다 */
+export const isConfirmed = (status: string): boolean => ['APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED'].includes(status);
+
+/** 결제사 몫이 스스로 멈췄는가(운영자의 일시정지와 가른다) */
+export const isAutoPaused = (share: ProgressPerPg): boolean => share.state === 'PAUSED' && (share.pauseReason ?? '').startsWith('AUTO_');
+
+/** 상세 응답을 화면 값으로. 모르는 칸은 버린다 */
 export function detailView(raw: unknown): DetailView {
   const v = isRecord(raw) ? raw : {};
   const actor = isRecord(v.judgedBy) ? v.judgedBy : null;
@@ -223,8 +277,10 @@ export function detailView(raw: unknown): DetailView {
     requestId: textOf(v.requestId) ?? '',
     eventId: textOf(v.eventId) ?? '',
     title: textOf(v.title),
+    startsAt: textOf(v.startsAt),
     kind: kindOf(v.kind),
     status: textOf(v.status) ?? 'UNKNOWN',
+    isByCommander: v.requestedVia === 'COMMANDER',
     fault: faultOf(v.fault),
     fanNoticeReason: textOf(v.fanNoticeReason),
     partnerReason: textOf(v.partnerReason),
@@ -232,10 +288,13 @@ export function detailView(raw: unknown): DetailView {
     evidenceRef: textOf(v.evidenceRef),
     newStartsAt: textOf(v.newStartsAt),
     requestedAt: textOf(v.requestedAt),
-    judgedBy: display ?? (accountId ? `계정 ID ${accountId}` : null),
+    judgedBy: display,
     judgedById: accountId,
+    judgementReason: textOf(v.judgementReason),
+    rejectionReason: textOf(v.rejectionReason),
     dryRun: previewOf(v.dryRun),
     progress: progressOf(v.progress),
+    postponement: postponementOf(v.postponement),
   };
 }
 
@@ -324,8 +383,8 @@ export function errorOf(e: ProblemLike | null | undefined): OpsError {
   if (status === 409 && type === 'already-approved') return { kind: 'already-approved', text: '이미 확정된 요청입니다' };
   if (status === 403 && type === 'approver-ineligible') return { kind: 'approver-ineligible', text: '판정한 분은 두 번째 승인을 할 수 없습니다' };
   if (status === 403 && type === 'rejection-not-allowed') return { kind: 'rejection-not-allowed', text: '판정 전 반려는 commander만 할 수 있습니다' };
-  // 400 invalid-body는 팬 통지 사유(서버 필수)를 포함한 판정 본문 오류다. 화면은 빈 값을 먼저 막고, 남은 경우도 정본 문구로 알린다(RV-06)
-  if (status === 400 && type === 'invalid-body') return { kind: 'invalid-body', text: '판정 내용을 다시 확인해 주세요. 팬 통지 사유는 꼭 적어야 합니다' };
+  // 판정·반려·일시정지·재개가 모두 이 이름으로 거절된다. 빈 값은 화면이 먼저 막는다(RV-06)
+  if (status === 400 && type === 'invalid-body') return { kind: 'invalid-body', text: '적은 내용을 서버가 받지 않았습니다. 사유와 고른 값을 다시 확인해 주세요' };
   if (status === 503 && type === 'sale-stop-unavailable') return { kind: 'sale-stop-unavailable', text: '판매를 멈추지 못해 확정하지 않았습니다. 잠시 뒤 다시 시도해 주세요' };
   if (status === 503 && type === 'event-refund-unavailable') return { kind: 'event-refund-unavailable', text: '일괄 환불을 시작하지 못했습니다. 잠시 뒤 다시 시도해 주세요' };
   if (status === 403 && type === 'reauth-required') return { kind: 'reauth', text: '다시 인증해야 합니다. 비밀번호·인증 앱 코드와 패스키로 확인해 주세요' };

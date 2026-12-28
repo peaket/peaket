@@ -22,6 +22,8 @@ import {
   PARTNER_REASON_MAX,
   eventCancellationDetailView,
   eventCancellationView,
+  statusOfRefundJob,
+  type EventCancellationEventFacts,
   type EventCancellationFault,
   type EventCancellationKind,
   type EventCancellationPg,
@@ -198,6 +200,13 @@ const refundStartOf = (running: EventCancellationRecord, fault: EventCancellatio
 
 /** 일괄 환불을 시작한 답의 상태를 요청 상태로 옮긴다. 모르는 상태는 RUNNING이다 */
 const statusAfterStart = (jobState: string): EventCancellationStatus => (jobState === 'COMPLETED' || jobState === 'REFUND_WINDOW' ? jobState : 'RUNNING');
+/** 환불 작업이 스스로 상태를 바꿀 수 있는 요청 */
+const JOB_FOLLOWED: readonly EventCancellationStatus[] = ['RUNNING', 'PAUSED', 'REFUND_WINDOW'];
+const JOB_FOLLOW_BATCH = 100;
+/** 목록의 회차 이름을 core에 한꺼번에 묻는 수. 한 묶음이라도 실패하면 뒤는 묻지 않아, core가 멈춰도 목록이 한 번의 시간 한도 안에 열린다 */
+const EVENT_FACTS_CHUNK = 10;
+/** 멈춤·재개를 적다가 다른 쓰기와 겹쳤을 때 새 판에 다시 적는 횟수 */
+const RESAVE_LIMIT = 3;
 
 export class EventCancellations {
   readonly #decisionNotices: DecisionNotices | undefined;
@@ -298,7 +307,8 @@ export class EventCancellations {
       judgementDueAt: r.status === 'REQUESTED' ? new Date(this.#judgementDueMs(r.requestedAt.getTime())).toISOString() : null,
       fault: r.fault,
       judgementSummary: r.fanNoticeReason,
-      rejectionReason: r.rejectionReason ?? null,
+      // 판정 뒤 반려의 까닭은 재판정할 commander에게 하는 말이다. 파트너에게는 요청 자체의 반려만 보인다
+      rejectionReason: r.status === 'REJECTED' ? (r.rejectionReason ?? null) : null,
       refundProgress: wantsProgress && job ? { total: job.total, done: job.done, failed: job.failed } : null,
       pausedBy: r.status === 'PAUSED' && job ? pausedByOf(job) : null,
       postponement: wantsPostponement && job?.refundWindowClosesAt !== undefined ? { refundApplicationCount: job.appliedOrders ?? 0, refundDeadlineAt: job.refundWindowClosesAt } : null,
@@ -308,14 +318,16 @@ export class EventCancellations {
   }
 
   async list(filter: { eventId?: string | undefined; status?: readonly EventCancellationStatus[] | undefined; limit: number }): Promise<{ items: EventCancellationView[]; nextCursor: null }> {
-    return { items: (await this.store.list(filter)).map(eventCancellationView), nextCursor: null };
+    const rows = await this.store.list(filter);
+    const facts = await this.#eventFactsOf(rows.map((r) => r.eventId));
+    return { items: rows.map((r) => ({ ...eventCancellationView(r), ...facts.get(r.eventId) })), nextCursor: null };
   }
 
-  /** 관제 상세: 공연 제목과 미리보기, 진행 중·끝난 요청이면 결제사별 진행률(읽기 실패면 상태만) */
+  /** 관제 상세: 공연 제목·시각과 미리보기, 진행 중·끝난 요청이면 결제사별 진행률(읽기 실패면 상태만) */
   async get(requestId: string): Promise<EventCancellationView> {
     const r = await this.#find(requestId);
-    const title = await this.#eventTitle(r.eventId);
-    if (!PROGRESS_STATUSES.has(r.status) || !this.extra.reader) return eventCancellationDetailView(r, undefined, title);
+    const facts = await this.#eventFacts(r.eventId).catch(() => ({}));
+    if (!PROGRESS_STATUSES.has(r.status) || !this.extra.reader) return eventCancellationDetailView(r, facts);
     const job = await this.#job(r.requestId);
     let circuits: Map<string, 'closed' | 'half_open' | 'open'> | undefined;
     if (job && this.extra.circuits) {
@@ -356,7 +368,15 @@ export class EventCancellations {
           ...(job.onsaleDeferral !== undefined ? { onsaleDeferral: { since: job.onsaleDeferral.since, until: job.onsaleDeferral.until } } : {}),
         }
       : { state: r.refundJobState ?? r.status };
-    return eventCancellationDetailView(r, progress, title);
+    return {
+      ...eventCancellationDetailView(r, {
+        ...facts,
+        progress,
+        ...(r.kind === 'POSTPONE' && job?.refundWindowClosesAt !== undefined ? { postponement: { refundApplicationCount: job.appliedOrders ?? 0, refundDeadlineAt: job.refundWindowClosesAt } } : {}),
+      }),
+      // 요청 행은 1분마다 따라간다(followRefundJobs). 그 사이에도 방금 읽은 작업의 상태를 보인다
+      status: (job && statusOfRefundJob(job.state)) ?? r.status,
+    };
   }
 
   /** 판정 기한: 요청 시각 + 1영업일(같은 KST 시각) */
@@ -364,14 +384,23 @@ export class EventCancellations {
     return addBusinessDays(this.extra.calendar ?? weekendOnlyCalendar, requestedAtMs, 1);
   }
 
-  /** 관제 상세가 보일 공연 제목(core 판매 설정 사본). 소속 확인을 조립하지 않았거나 읽기 실패면 undefined(제목 칸만 빈다) */
-  async #eventTitle(eventId: string): Promise<string | undefined> {
-    if (!this.extra.owners) return undefined;
-    try {
-      return (await this.extra.owners.find(eventId))?.title;
-    } catch {
-      return undefined;
+  /** 관제가 보일 회차의 공연 제목과 시작 시각(core 판매 설정 사본). 조립하지 않았거나 없는 회차면 빈 값이고, 읽지 못하면 던진다 */
+  async #eventFacts(eventId: string): Promise<EventCancellationEventFacts> {
+    const event = await this.extra.owners?.find(eventId);
+    if (!event) return {};
+    return { ...(event.title !== undefined ? { title: event.title } : {}), startsAt: new Date(event.startsAtMs).toISOString() };
+  }
+
+  /** 여러 회차의 이름. 이름은 표시 값이라 읽지 못해도 목록을 막지 않는다 */
+  async #eventFactsOf(eventIds: readonly string[]): Promise<ReadonlyMap<string, EventCancellationEventFacts>> {
+    const facts = new Map<string, EventCancellationEventFacts>();
+    const ids = [...new Set(eventIds)];
+    for (let i = 0; i < ids.length; i += EVENT_FACTS_CHUNK) {
+      const answers = await Promise.allSettled(ids.slice(i, i + EVENT_FACTS_CHUNK).map(async (id) => [id, await this.#eventFacts(id)] as const));
+      for (const a of answers) if (a.status === 'fulfilled') facts.set(...a.value);
+      if (answers.some((a) => a.status === 'rejected')) break;
     }
+    return facts;
   }
 
   /**
@@ -394,6 +423,8 @@ export class EventCancellations {
       judgedBy: actor.accountId,
       judgedAt: new Date(nowMs),
       dryRun: null,
+      // 판정 뒤 반려의 까닭은 다시 판정하면 끝난다
+      rejectionReason: null,
       version: r.version + 1,
       updatedAt: new Date(nowMs),
     };
@@ -407,7 +438,7 @@ export class EventCancellations {
     const previewMs = this.now();
     const pending: EventCancellationRecord = { ...judged, status: 'PENDING_APPROVAL', dryRun, version: judged.version + 1, updatedAt: new Date(previewMs) };
     if (!(await this.store.save(pending, audit('EVENT_CANCELLATION_PREVIEWED', pending.requestId, { ...eventBase(pending), status: pending.status, fault: pending.fault, dryRun }, previewMs)))) throw conflict();
-    return eventCancellationDetailView(pending);
+    return this.get(pending.requestId);
   }
 
   /**
@@ -496,6 +527,26 @@ export class EventCancellations {
     return { applied, failed, overdue: overdue.length };
   }
 
+  /**
+   * 환불 작업의 지금 상태로 요청 행을 맞추는 한 바퀴(docs/planning/03 §2.11 T11~T15). 작업이 스스로 멈추거나 끝나도 purchase-svc는 알려 주지 않으므로,
+   * 이 고리가 없으면 다 돌려준 요청이 진행 중 목록에 계속 남는다. 읽지 못한 작업은 다음 바퀴가 본다
+   */
+  async followRefundJobs(): Promise<number> {
+    if (!this.extra.reader) return 0;
+    let changed = 0;
+    for (const r of await this.store.list({ status: JOB_FOLLOWED, limit: JOB_FOLLOW_BATCH })) {
+      // Start가 끝나기 전의 RUNNING은 확정이 정한다
+      if (r.refundJobState === null) continue;
+      const job = await this.#job(r.requestId);
+      const status = job && statusOfRefundJob(job.state);
+      if (!job || !status || (status === r.status && job.state === r.refundJobState)) continue;
+      const nowMs = this.now();
+      const next: EventCancellationRecord = { ...r, status, refundJobState: job.state, version: r.version + 1, updatedAt: new Date(nowMs) };
+      if (await this.store.save(next, audit('EVENT_CANCELLATION_REFUND_STATE_CHANGED', next.requestId, { ...eventBase(next), status, refundJobState: job.state }, nowMs))) changed += 1;
+    }
+    return changed;
+  }
+
   /** 끝난 판정(확정·반려)을 파트너 알림으로 보내는 고리 한 바퀴(1분 [가정]마다 시작 조립이 부른다, ADR-0517 결정 3). 던지지 않는다 */
   async retryDecisionNotices(): Promise<void> {
     await this.#decisionNotices?.retry();
@@ -551,7 +602,7 @@ export class EventCancellations {
       next = { ...r, status: 'REJECTED', rejectionReason: reason, version: r.version + 1, updatedAt: now };
     } else {
       if (r.judgedBy === actor.accountId) throw new EventCancellationProblem('approver-ineligible', 403, '판정자는 반려할 수 없습니다');
-      next = { ...r, status: 'JUDGED', dryRun: null, version: r.version + 1, updatedAt: now };
+      next = { ...r, status: 'JUDGED', dryRun: null, rejectionReason: reason, version: r.version + 1, updatedAt: now };
     }
     if (!(await this.store.save(next, audit('EVENT_CANCELLATION_REJECTED', next.requestId, { ...eventBase(next), status: next.status, reason }, nowMs)))) throw conflict();
     if (next.status === 'REJECTED' && next.kind === 'CANCEL') await this.#releaseHold(next);
@@ -576,14 +627,8 @@ export class EventCancellations {
     if (r.status !== 'RUNNING' && r.status !== 'PAUSED') throw new EventCancellationProblem('not-running', 409, '진행 중인 요청이 아닙니다');
     if (!this.refunds) throw refundUnavailable();
     const job = await this.refunds.pause({ requestId, ...(input.pg ? { pg: input.pg } : {}), reason: input.reason });
-    const nowMs = this.now();
     // 결제사 몫 하나만 멈췄고 다른 몫이 남았으면 작업은 RUNNING이다(docs/planning/03 §2.11 T12)
-    const next: EventCancellationRecord = { ...r, status: input.pg && job.state !== 'PAUSED' ? 'RUNNING' : 'PAUSED', refundJobState: job.state, version: r.version + 1, updatedAt: new Date(nowMs) };
-    await this.store.save(
-      next,
-      audit('EVENT_CANCELLATION_PAUSED', next.requestId, { ...eventBase(next), status: next.status, pg: input.pg ?? 'ALL', reason: input.reason, refundJobState: next.refundJobState }, nowMs),
-    );
-    return eventCancellationView(next);
+    return this.#recordJobAction('EVENT_CANCELLATION_PAUSED', r, { status: input.pg && job.state !== 'PAUSED' ? 'RUNNING' : 'PAUSED', refundJobState: job.state }, input);
   }
 
   async resume(requestId: string, actor: OpsActor, input: { pg?: EventCancellationPg; reason: string }): Promise<EventCancellationView> {
@@ -591,13 +636,19 @@ export class EventCancellations {
     if (r.status !== 'PAUSED' && r.status !== 'RUNNING') throw new EventCancellationProblem('not-running', 409, '멈춘 요청이 아닙니다');
     if (!this.refunds) throw refundUnavailable();
     const job = await this.refunds.resume({ requestId, ...(input.pg ? { pg: input.pg } : {}), reason: input.reason });
-    const nowMs = this.now();
-    const next: EventCancellationRecord = { ...r, status: 'RUNNING', refundJobState: job.state, version: r.version + 1, updatedAt: new Date(nowMs) };
-    await this.store.save(
-      next,
-      audit('EVENT_CANCELLATION_RESUMED', next.requestId, { ...eventBase(next), status: next.status, pg: input.pg ?? 'ALL', reason: input.reason, refundJobState: next.refundJobState }, nowMs),
-    );
-    return eventCancellationView(next);
+    return this.#recordJobAction('EVENT_CANCELLATION_RESUMED', r, { status: 'RUNNING', refundJobState: job.state }, input);
+  }
+
+  /** purchase-svc가 이미 따른 멈춤·재개를 감사와 함께 적는다. 그 사이 다른 쓰기가 판을 올렸으면 새 판에 다시 적어, 누가 왜 멈췄는지가 사라지지 않게 한다 */
+  async #recordJobAction(recordType: string, before: EventCancellationRecord, change: Pick<EventCancellationRecord, 'status' | 'refundJobState'>, input: { pg?: EventCancellationPg; reason: string }): Promise<EventCancellationView> {
+    let r = before;
+    for (let i = 0; i < RESAVE_LIMIT; i += 1) {
+      const nowMs = this.now();
+      const next: EventCancellationRecord = { ...r, ...change, version: r.version + 1, updatedAt: new Date(nowMs) };
+      if (await this.store.save(next, audit(recordType, next.requestId, { ...eventBase(next), ...change, pg: input.pg ?? 'ALL', reason: input.reason }, nowMs))) return { ...(await this.get(r.requestId)), status: change.status };
+      r = await this.#find(r.requestId);
+    }
+    throw conflict();
   }
 
   async #find(requestId: string): Promise<EventCancellationRecord> {

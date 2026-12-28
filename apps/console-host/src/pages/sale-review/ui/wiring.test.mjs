@@ -16,7 +16,7 @@ test('S-T41 ⑫ 화면은 실제 목록·상세·승인·반려 API를 부르고
   for (const name of ['listOpsSaleReviews', 'getOpsSaleReview', 'createOpsSaleReviewApproval', 'createOpsSaleReviewRejection']) {
     assert.match(page + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
-  assert.match(page, /useQuery\(\{ \.\.\.saleReviewsQuery\(filter\)/);
+  assert.match(page, /useInfiniteQuery\(\{ \.\.\.saleReviewPagesQuery\(filter\)/);
   assert.match(page, /useQuery\(\{ \.\.\.saleReviewQuery\(productionId\)/);
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
@@ -30,11 +30,10 @@ test('S-T41 ⑫ 목록은 기본 승인 대기와 상태 필터를 쓰고 상세
   assert.match(page, /q\.set\('status', next\)/);
   // 상세를 읽지 못해도 목록은 남는다(낡은 링크로 들어와도 다른 공연을 고를 수 있다)
   assert.match(page, /const detailError = detailRead\.isLoadingError \? saleReviewDetailProblem\(detailRead\.error\) : null;/);
-  assert.match(page, /\{list\.isError \?/);
   assert.match(page, /rejectionReason/);
   assert.match(page, /반려 사유/);
   assert.match(page, /salePolicy/);
-  assert.match(page, /accessibleSeatingCheck/);
+  assert.match(model, /accessibleSeatingCheck/);
   assert.match(page, /placeName/);
 });
 
@@ -48,7 +47,7 @@ test('S-T41 ⑫_[ASVS v5.0.0-8.2.2] viewer·CS는 승인·반려 단추가 없�
 });
 
 test('S-T41 ⑫ 승인·반려·409 뒤 목록·상세를 새로 읽고, 반려 사유를 검증한다', () => {
-  assert.match(page, /problem\.reload/);
+  assert.match(page, /failure\.reload/);
   assert.match(page, /await load\(/);
   // 성공 안내 뒤에 서버를 다시 읽는다(안내만 하고 목록·상세를 낡게 두지 않는다)
   assert.match(page, /setNotice\(\{ tone: 'ok'[\s\S]{0,400}setReason\(''\);[\s\S]{0,40}await load\(\)/);
@@ -107,7 +106,7 @@ test('LCH-090 ㉣ 판매 중지·재개 성공·실패 뒤 승인 업무로 이�
   assert.match(page, /운영 명령 승인 열기/);
   assert.match(page, /요청자가 아닌 commander/);
   // 실패는 saleSuspensionProblem의 reload가 참일 때만 다시 읽는다
-  assert.match(page, /saleSuspensionProblem\(e\)[\s\S]{0,200}problem\.reload/);
+  assert.match(page, /saleSuspensionProblem\(e\)[\s\S]{0,60}!failure\.reload/);
   // 승인 대기·판매 중지 배너와 재개 단추
   assert.match(page, /suspensionApprovalPending/);
   assert.match(page, /판매 중지 승인을 기다립니다/);

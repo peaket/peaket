@@ -1,6 +1,8 @@
 // SCR-047 고른 요청 하나의 작업대. 쓰던 사유와 재인증 창이 모두 이 요청의 것이라, 부르는 쪽이 key={requestId}로 요청마다 새로 연다.
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
-import type { DetailView } from '../model/live';
+import { useOpsSession } from '@/shared/api/session-query';
+import { useLayout } from '@/shared/lib/layout';
+import { isConfirmed, type DetailView } from '../model/live';
 import type { CancellationDesk } from '../model/use-cancellation-desk';
 import { ApprovalPanel } from './ApprovalPanel';
 import { JudgementPanel } from './JudgementPanel';
@@ -18,20 +20,19 @@ export interface CancellationWorkspaceProps {
 }
 
 export function CancellationWorkspace({ detail, status, role, canWrite, desk }: CancellationWorkspaceProps) {
-  const canJudge = role === 'commander';
-  const canApprove = canWrite && status === 'PENDING_APPROVAL';
-  const canJudgeNow = canJudge && (status === 'REQUESTED' || status === 'JUDGED' || status === 'PENDING_APPROVAL');
-  // 판정 전(REQUESTED) 반려는 commander만이다(서버 403 rejection-not-allowed와 같은 가드, RV-07)
-  const canReject = (status === 'REQUESTED' ? canJudge : canWrite) && (status === 'REQUESTED' || status === 'JUDGED' || status === 'PENDING_APPROVAL');
+  const isPhone = useLayout() === 'phone';
+  const { result } = useOpsSession();
+  const isJudge = result?.kind === 'session' && detail.judgedById !== null && result.session.adminAccountId === detail.judgedById;
+  const hasProgress = isConfirmed(detail.status);
   return (
     <>
       <RequestFacts detail={detail} />
-      <div className="grid-12 cs-cancel-layout" data-cs-two-col style={{ rowGap: 16, alignItems: 'start' }}>
-        <JudgementPanel key={desk.refreshCount} detail={detail} canJudgeNow={canJudgeNow} canReject={canReject} desk={desk} />
+      {hasProgress ? <ProgressPanel detail={detail} role={role} canWrite={canWrite} isJudge={isJudge} isPhone={isPhone} desk={desk} /> : null}
+      <div className="cs-cancel-layout">
+        <JudgementPanel key={desk.refreshCount} detail={detail} status={status} role={role} isPhone={isPhone} desk={desk} />
         <PreviewPanel preview={detail.dryRun} />
       </div>
-      <ApprovalPanel detail={detail} isPendingApproval={status === 'PENDING_APPROVAL'} canApprove={canApprove} desk={desk} />
-      <ProgressPanel detail={detail} role={role} desk={desk} />
+      {hasProgress ? null : <ApprovalPanel detail={detail} status={status} canWrite={canWrite} isJudge={isJudge} desk={desk} />}
     </>
   );
 }

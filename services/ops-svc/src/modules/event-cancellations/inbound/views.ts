@@ -56,6 +56,7 @@ export const View = z
     requestId: z.string(),
     eventId: z.string(),
     title: z.string().optional(),
+    startsAt: z.string().optional(),
     kind: z.enum(KINDS),
     status: z.enum(STATUSES),
     reason: z.string(),
@@ -70,6 +71,10 @@ export const View = z
     judgedBy: z.object({ adminAccountId: z.string(), displayName: z.string().nullable(), role: z.string() }).optional(),
     dryRun: DryRun.optional(),
     progress: Progress.optional(),
+    requestedVia: z.enum(['PARTNER', 'COMMANDER']).optional(),
+    judgementReason: z.string().nullable().optional(),
+    rejectionReason: z.string().nullable().optional(),
+    postponement: z.object({ refundApplicationCount: z.number().int(), refundDeadlineAt: z.string() }).optional(),
   })
   .passthrough();
 export const Page = z.object({ items: z.array(View), nextCursor: z.string().nullable() });

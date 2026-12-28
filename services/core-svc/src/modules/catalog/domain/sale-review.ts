@@ -3,7 +3,7 @@
 // 정산 계좌는 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110). 계좌번호 원문은 응답·로그·감사에 싣지 않는다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
-import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
+import type { AccessibleSeatingRecord, EventStatus, SaleReview, SuspensionReasonCode } from './production.js';
 import type { ImageKind } from './production-image.js';
 import type { SaleState } from './sale-ports.js';
 import type { ShowScale } from './show-scale.js';
@@ -172,7 +172,42 @@ export interface OpsSaleReviewEvent {
   /** 판매 승인 때 고정한 결제사 지정(payment §2.2, ADR-0062 결정 33). 승인 전에는 null이다 */
   pgPrimary: 'TOSS' | 'PORTONE' | null;
   pgFallback: 'TOSS' | 'PORTONE' | null;
+  /** 재승인 대기 중에 더한 회차. 승인되어야 공개된다 */
+  added: boolean;
+  /** 재승인 대기 중인 바뀐 시각. 공개된 시각과 같으면 null */
+  nextOpenAt: Date | null;
+  nextStartsAt: Date | null;
   demandForecastPath: string;
+}
+
+/** 공개된 회차 한 줄. 재승인 대기 값과 링크는 opsReviewEventsOf가 붙인다 */
+export type PublishedReviewEvent = Omit<OpsSaleReviewEvent, 'added' | 'nextOpenAt' | 'nextStartsAt' | 'demandForecastPath'>;
+
+const changedTime = (next: Date | undefined, now: Date): Date | null => (next !== undefined && next.getTime() !== now.getTime() ? next : null);
+
+/**
+ * 확인 패널의 회차. 승인은 공개된 회차와 더한 회차 모두의 규모를 받으므로(ApproveSaleReview) 둘을 함께 주고,
+ * 운영자가 옛 시각을 보고 승인하지 않게 바뀐 시각을 붙인다. 승인 뒤의 공연 시작 차례다
+ */
+export function opsReviewEventsOf(published: readonly PublishedReviewEvent[], changes: SaleState['eventChanges'], addedEvents: SaleState['addedEvents']): OpsSaleReviewEvent[] {
+  const rows = [
+    ...published.map((e) => ({
+      ...e,
+      added: false,
+      nextOpenAt: changedTime(changes[e.eventId]?.openAt, e.openAt),
+      nextStartsAt: changedTime(changes[e.eventId]?.startsAt, e.startsAt),
+    })),
+    ...addedEvents.map((e) => ({ eventId: e.eventId, openAt: e.openAt, startsAt: e.startsAt, status: 'SCHEDULED' as const, pgPrimary: null, pgFallback: null, added: true, nextOpenAt: null, nextStartsAt: null })),
+  ];
+  const startOf = (e: (typeof rows)[number]) => (e.nextStartsAt ?? e.startsAt).getTime();
+  return rows.sort((a, b) => startOf(a) - startOf(b) || (a.eventId < b.eventId ? -1 : 1)).map((e) => ({ ...e, demandForecastPath: `/v1/ops/events/${e.eventId}/demand-forecast` }));
+}
+
+/** 판매 중지의 사유와 시작 시각(ADR-0123 결정 2) */
+export interface OpsSaleSuspension {
+  reasonCode: SuspensionReasonCode;
+  reason: string;
+  suspendedAt: Date;
 }
 
 /** 관제 판매 승인 상세(openapi OpsSaleReviewDetail) */
@@ -206,6 +241,11 @@ export interface OpsSaleReviewDetail {
   youthHarmlessDeclaredAt: Date | null;
   /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending: boolean;
+  /** 판매 중지 중일 때만 있다 */
+  suspension: OpsSaleSuspension | null;
+  /** 검색에만 쓰는 공연의 다른 이름과, 그것을 고칠 때 If-Match로 보내는 판(putOpsProductionAliases) */
+  aliases: string[];
+  version: number;
 }
 
 /** 파트너 판매 승인 현황의 회차 한 줄(SCR-021 5단계) */

@@ -1,66 +1,65 @@
-// SCR-047 ④ 2인 확정. 확정 직전에 admin 재인증을 받고, 받은 토큰은 그 요청의 헤더로 한 번만 쓴다.
+// SCR-047 ④ 2인 확정과 판정 뒤 반려. 할 수 없으면 단추를 끄고 까닭을 적는다.
 import { useState } from 'react';
-import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
+import { countOf, kindLabel, won } from '../model/labels';
 import type { DetailView } from '../model/live';
 import type { CancellationDesk } from '../model/use-cancellation-desk';
+import { ApproveAction } from './ApproveAction';
+import { RejectDialog } from './RejectDialog';
+import { JudgeName } from './RequestFacts';
 
 export interface ApprovalPanelProps {
   detail: DetailView;
-  /** 확정 대기인가(다시 읽지 못했으면 아니다) */
-  isPendingApproval: boolean;
-  canApprove: boolean;
+  /** 결정에 쓰는 상태. 다시 읽지 못했으면 UNKNOWN이다 */
+  status: string;
+  canWrite: boolean;
+  /** 판정한 사람이 보고 있는가 */
+  isJudge: boolean;
   desk: CancellationDesk;
 }
 
-export function ApprovalPanel({ detail, isPendingApproval, canApprove, desk }: ApprovalPanelProps) {
-  const { setNotice, busy, setBusy, refreshAfter, tellWriteProblem } = desk;
-  const [reauthOpen, setReauthOpen] = useState(false);
+function blockedReason({ status, canWrite, isJudge }: Pick<ApprovalPanelProps, 'status' | 'canWrite' | 'isJudge'>): string | null {
+  if (!canWrite) return '확정과 반려는 operator·commander가 합니다.';
+  if (status === 'UNKNOWN') return '지금 상태를 다시 읽지 못했습니다. 새로 고친 뒤 정해 주세요.';
+  if (status === 'REJECTED') return '반려된 요청이라 확정할 것이 없습니다.';
+  if (status !== 'PENDING_APPROVAL') return 'commander가 판정하고 미리보기가 만들어진 뒤에 확정할 수 있습니다.';
+  if (isJudge) return '판정한 분은 두 번째 승인을 할 수 없습니다. 다른 operator·commander에게 확인을 요청하세요.';
+  return null;
+}
 
-  const approve = async (token: string) => {
-    setReauthOpen(false);
-    setBusy('approve');
-    setNotice(null);
-    try {
-      const [{ createOpsEventCancellationApproval }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsEventCancellationApproval(detail.requestId, { headers: { 'X-Reauth-Token': token } });
-      await refreshAfter('확정했습니다. 일괄 환불 작업을 시작했습니다.');
-    } catch (e) {
-      await tellWriteProblem(e);
-    } finally {
-      setBusy(null);
-    }
-  };
-
+export function ApprovalPanel({ detail, status, canWrite, isJudge, desk }: ApprovalPanelProps) {
+  const [isRejecting, setRejecting] = useState(false);
+  const blocked = blockedReason({ status, canWrite, isJudge });
+  const isPending = status === 'PENDING_APPROVAL';
   return (
-    <>
-      <section className="widget" aria-labelledby="h-approve">
-        <div className="widget-head">
-          <h2 className="t-sm fw-b" id="h-approve">
-            ④ 2인 확정
-          </h2>
-          <span className={`badge ${isPendingApproval ? 'badge-warning' : 'badge'}`}>{isPendingApproval ? '확정 대기' : '확정 불가'}</span>
-        </div>
-        <div className="widget-body" style={{ gap: 10 }}>
-          <p className="t-sm">
-            판정한 분은 두 번째 승인을 할 수 없습니다. {detail.judgedBy ? `판정자: ${detail.judgedBy}` : '아직 판정자가 없습니다.'}
+    <section className="widget" aria-labelledby="h-approve">
+      <div className="widget-head">
+        <h2 className="t-sm fw-b" id="h-approve">
+          ④ 2인 확정
+        </h2>
+        {isPending ? <span className="badge badge-warning">확정 대기</span> : null}
+      </div>
+      <div className="widget-body" style={{ gap: 10 }}>
+        <p className="t-sm">
+          판정자: <JudgeName detail={detail} />. 판정한 분은 두 번째 승인을 할 수 없습니다.
+        </p>
+        {isPending && detail.dryRun ? (
+          <p className="t-sm fw-b">
+            회차 {kindLabel(detail.kind)} 확정 · 대상 {countOf(detail.dryRun.targetOrders)} · 환급 {won(detail.dryRun.refundTotal)} · 배상 {won(detail.dryRun.compensationTotal)}
           </p>
-          <p className="t-sm muted">확정하면 실행된 환불은 되돌릴 수 없습니다. 확정 직전에 admin 재인증(비밀번호·인증 앱 코드·패스키)을 받습니다.</p>
+        ) : null}
+        {blocked ? <p className="hint">{blocked}</p> : <p className="hint">확정하면 실행된 환불은 되돌릴 수 없습니다. 확정 직전에 비밀번호·인증 앱 코드·패스키로 다시 인증합니다.</p>}
+        {canWrite && detail.status !== 'REJECTED' ? (
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button
-              className="btn btn-primary"
-              type="button"
-              onClick={() => setReauthOpen(true)}
-              disabled={!canApprove || busy !== null}
-              title={!canApprove ? '확정 대기(PENDING_APPROVAL)에서만 확정할 수 있습니다' : undefined}
-            >
-              {busy === 'approve' ? '확정 중…' : 'admin 재인증하고 확정'}
-            </button>
+            {detail.status === 'PENDING_APPROVAL' ? (
+              <button className="btn btn-outline" type="button" onClick={() => setRejecting(true)} disabled={blocked !== null || desk.busy !== null}>
+                반려
+              </button>
+            ) : null}
+            <ApproveAction detail={detail} label="확정" isDisabled={blocked !== null} desk={desk} />
           </div>
-          {!canApprove ? <p className="hint">확정은 PENDING_APPROVAL에서만 하고, viewer·CS는 할 수 없습니다.</p> : null}
-        </div>
-      </section>
-
-      <ReauthDialog open={reauthOpen} onClose={() => setReauthOpen(false)} onDone={(token) => void approve(token)} />
-    </>
+        ) : null}
+      </div>
+      {isRejecting ? <RejectDialog requestId={detail.requestId} isJudged desk={desk} onClose={() => setRejecting(false)} /> : null}
+    </section>
   );
 }

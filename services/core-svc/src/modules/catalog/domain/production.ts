@@ -91,6 +91,9 @@ export interface Production {
   version?: number;
   /** 판매 중지 사유 코드(SUSPENDED일 때만). 원문 사유는 싣지 않는다(ADR-0123) */
   suspensionReasonCode?: SuspensionReasonCode | null;
+  /** 판매 중지를 시작한 때와 사유 글(SUSPENDED일 때만). 관제 상세만 읽는다 */
+  suspendedAt?: Date | null;
+  suspensionReason?: string | null;
   /** 판매 재개 때 다시 열지 않은 회차(production.suspension_leftover_event_ids, ADR-0401 결정 2). 없으면 빈 목록 */
   suspensionLeftoverEventIds?: string[];
 }

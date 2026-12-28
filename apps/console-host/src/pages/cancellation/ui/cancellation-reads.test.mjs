@@ -10,12 +10,12 @@ const LIST = '/v1/ops/event-cancellations';
 const ONE = `${LIST}/req-1`;
 const request = (over = {}) => ({ requestId: 'req-1', title: '가짜 공연', status: 'REQUESTED', requestedAt: '2026-12-20T00:00:00.000Z', ...over });
 
-async function openCancellation(t, server, path = '/cancellations/req-1') {
+async function openCancellation(t, server, path = '/cancellations/req-1', wide = true) {
   let router;
   const s = await open(t, {
     pathname: path,
     server,
-    wide: true,
+    wide,
     screen: async () => {
       const { ConnectedPage } = await import('./ConnectedPage.tsx');
       const element = createElement(ConnectedPage);
@@ -27,14 +27,38 @@ async function openCancellation(t, server, path = '/cancellations/req-1') {
   return s;
 }
 async function reject(s) {
-  await s.change(s.all((n) => n.tag === 'input' && n.closest('label')?.children[0]?.children[0] === '반려 사유 (반려할 때)')[0], '근거가 모자랍니다');
   await s.click(s.button('반려'));
+  await s.change(s.all((n) => n.tag === 'textarea' && n.closest('[role="dialog"]'))[0], '근거가 모자랍니다');
+  await s.click(s.button('반려합니다'));
 }
 
-test('FE-T50 요청을 열면 그 요청만 1번 읽고 목록은 읽지 않는다', async (t) => {
-  const s = await openCancellation(t, serverOf({ [`GET ${ONE}`]: ok(request()) }));
-  assert.ok(s.text().includes('가짜 공연'));
-  assert.deepEqual([s.server.count('GET', ONE), s.server.count('GET', LIST)], [1, 0]);
+test('FE-T50 요청을 열면 그 요청과 옆의 목록을 1번씩 읽고, 휴대폰은 목록을 읽지 않는다', async (t) => {
+  for (const [name, wide, lists] of [['데스크톱', true, 1], ['휴대폰', false, 0]]) {
+    await t.test(name, async (tt) => {
+      const s = await openCancellation(tt, serverOf({ [`GET ${ONE}`]: ok(request()), [`GET ${LIST}`]: ok({ items: [], nextCursor: null }) }), '/cancellations/req-1', wide);
+      assert.ok(s.text().includes('가짜 공연'));
+      assert.deepEqual([s.server.count('GET', ONE), s.server.count('GET', LIST)], [1, lists]);
+    });
+  }
+});
+
+test('SCR-047 목록은 공연 이름·회차·종류·요청 시각·상태를 보이고, 이름을 몰라도 요청 ID를 보이지 않는다', async (t) => {
+  const rows = [request({ startsAt: '2027-02-20T10:00:00.000Z', kind: 'POSTPONE' }), { requestId: 'req-2', status: 'JUDGED', requestedAt: '2026-12-20T00:00:00.000Z' }];
+  const s = await openCancellation(t, serverOf({ [`GET ${LIST}`]: ok({ items: rows, nextCursor: null }) }), '/cancellations');
+  await s.until(() => s.text().includes('가짜 공연'), '목록');
+  assert.match(s.text(), /가짜 공연판정 대기2\/20\(토\) 19:00 KST 회차연기 · 요청 12\/20\(일\) 09:00 KST/);
+  assert.ok(!s.text().includes('req-2'));
+  await s.click(s.button('끝남'));
+  await s.until(() => s.server.count('GET', LIST) === 2, '끝난 요청');
+  assert.match(s.server.calls.at(-1).query, /COMPLETED.*REJECTED/);
+});
+
+test('SCR-047 목록을 읽지 못하면 까닭과 다시 시도 단추를 보인다', async (t) => {
+  const s = await openCancellation(t, serverOf({ [`GET ${LIST}`]: status(403, 'role-not-allowed') }), '/cancellations');
+  await s.until(() => s.text().includes('요청 목록을 읽지 못했습니다'), '실패');
+  s.server.routes[`GET ${LIST}`] = ok({ items: [request()], nextCursor: null });
+  await s.click(s.button('다시 시도'));
+  await s.until(() => s.text().includes('가짜 공연'), '목록');
 });
 
 test('SCR047 없는 요청이면 까닭과 함께 목록에서 고르게 한다', async (t) => {

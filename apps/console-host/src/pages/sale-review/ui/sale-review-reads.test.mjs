@@ -21,13 +21,14 @@ const reviewServer = (routes = {}) =>
     ...routes,
   });
 
-async function openReviews(t, server, path = '/sale-reviews/prod-1') {
+async function openReviews(t, server, path = '/sale-reviews/prod-1', role = 'operator') {
   const { useHostStore } = await import('../../../features/preview-host/model/host.ts');
-  useHostStore.getState().setSession({ name: '민호', initial: '민', email: '', role: 'operator', designations: [] });
+  useHostStore.getState().setSession({ name: '민호', initial: '민', email: '', role, designations: [] });
   t.after(() => useHostStore.getState().setSession(null));
   let router;
   const s = await open(t, {
-    pathname: path,
+    pathname: path.split('?')[0],
+    search: path.includes('?') ? `?${path.split('?')[1]}` : '',
     server,
     wide: true,
     screen: async () => {
@@ -67,6 +68,74 @@ test('FE-T50 반려의 답을 듣지 못하면 처리됐는지 모른다고 알�
   await s.until(() => s.text().includes('처리되었는지 알 수 없습니다'), '모름 알림');
   assert.equal(s.server.count('GET', `${LIST}/prod-1`), 2);
   assert.equal(s.server.count('POST', `${LIST}/prod-1/rejections`), 1);
+});
+
+test('SCR-048 목록은 다음 쪽을 이어 받고, 다시 읽지 않은 첫 쪽을 남긴다', async (t) => {
+  const pages = { '': ok({ items: [item(1)], nextCursor: 'c-2' }), 'c-2': ok({ items: [item(2, { suspensionApprovalPending: true })], nextCursor: null }) };
+  const s = await openReviews(t, reviewServer({ [`GET ${LIST}`]: (req) => pages[new URLSearchParams(req.query).get('cursor') ?? ''](req) }), '/sale-reviews');
+  await s.until(() => s.text().includes('가짜 공연 1'), '첫 쪽');
+  await s.click(s.button('더 보기'));
+  await s.until(() => s.text().includes('가짜 공연 2'), '다음 쪽');
+  assert.ok(s.text().includes('가짜 공연 1'));
+  assert.ok(s.text().includes('판매 중지 승인 대기'));
+  assert.equal(s.buttons('더 보기').length, 0);
+});
+
+test('SCR-048 CS에게는 수요 예측을 묻지 않고 누가 보는지를 적는다', async (t) => {
+  const s = await openReviews(t, reviewServer(), '/sale-reviews/prod-1', 'cs_agent');
+  assert.equal(s.server.count('GET', forecast(1)), 0);
+  assert.ok(s.text().includes('수요 예측: viewer·operator·commander만 봅니다'));
+});
+
+test('SCR-048 요청한 이름으로 찾아 하나도 없으면 없다고 알린다', async (t) => {
+  const s = await openReviews(t, reviewServer({
+    [`GET ${LIST}/prod-1`]: ok(detail(1, { artists: [{ artistId: null, name: '새 밴드' }] })),
+    'GET /v1/ops/artists': ok({ items: [], nextCursor: null }),
+  }));
+  await s.click(s.button('찾기'));
+  await s.until(() => s.text().includes("'새 밴드'에 맞는 아티스트가 없습니다"), '없음');
+});
+
+test('SCR-048 결과가 없었던 검색어를 누르면 그 말로 찾고, 다른 이름을 그 대상의 판으로 고친다', async (t) => {
+  const PUT = '/v1/ops/artists/artist-1/aliases';
+  const artist = { artistId: 'artist-1', name: 'LUMEN', version: 3, aliases: ['루멘'] };
+  const s = await openReviews(t, reviewServer({
+    'GET /v1/ops/search/zero-result-queries': ok({ weekStart: '2026-12-21', minCount: 5, items: [{ query: '루맨', count: 12 }] }),
+    'GET /v1/ops/artists': ok({ items: [artist], nextCursor: null }),
+    [`PUT ${PUT}`]: ok({ version: 4 }),
+  }), '/sale-reviews?view=names');
+  await s.until(() => s.text().includes('루맨'), '검색어');
+  assert.equal(s.server.count('GET', LIST), 0, '이름 관리에서는 승인 목록을 읽지 않는다');
+  await s.click(s.all((n) => n.tag === 'button' && n.props.className === 'sr-row')[0]);
+  await s.until(() => s.text().includes('LUMEN'), '찾은 아티스트');
+  assert.match(s.server.calls.find((c) => c.path === '/v1/ops/artists').query, /q=%EB%A3%A8%EB%A7%A8/);
+  await s.click(s.button('다른 이름 고치기'));
+  await s.change(s.all((n) => n.id === 'sr-alias-text')[0], '루멘\n루맨');
+  await s.click(s.button('저장'));
+  assert.ok(s.alerts().includes('사유를 적어 주세요'));
+  await s.change(s.all((n) => n.id === 'sr-alias-reason')[0], '자주 틀리게 적는다');
+  await s.click(s.button('저장'));
+  await s.until(() => s.text().includes("'LUMEN'을(를) 고쳤습니다"), '저장');
+  const [sent] = s.server.calls.filter((c) => c.method === 'PUT');
+  assert.deepEqual([JSON.parse(sent.body), sent.headers['if-match']], [{ aliases: ['루멘', '루맨'], reason: '자주 틀리게 적는다' }, '"3"']);
+  assert.equal(s.server.count('GET', '/v1/ops/artists'), 2, '바뀐 판을 다시 읽는다');
+});
+
+test('SCR-048 공연장 고치기는 바꾼 칸만 보내고, 이름을 바꾸면 옛 이름을 남길지 묻는다', async (t) => {
+  const place = { placeId: 'place-1', name: '피켓홀', version: 2, aliases: [], address: '서울 1', region: '서울', status: 'ACTIVE' };
+  const s = await openReviews(t, reviewServer({
+    'GET /v1/ops/search/zero-result-queries': ok({ weekStart: '2026-12-21', minCount: 5, items: [] }),
+    'GET /v1/ops/places': ok({ items: [place], nextCursor: null }),
+    'PATCH /v1/ops/places/place-1': ok({ version: 3 }),
+  }), '/sale-reviews?view=names&kind=place&q=피켓');
+  await s.until(() => s.text().includes('피켓홀'), '공연장');
+  await s.click(s.button('공연장 고치기'));
+  await s.change(s.all((n) => n.id === 'sr-place-edit-name')[0], '피켓 아레나');
+  await s.change(s.all((n) => n.id === 'sr-place-edit-reason')[0], '이름이 바뀌었다');
+  await s.click(s.button('저장'));
+  await s.until(() => s.text().includes("'피켓홀'을(를) 고쳤습니다"), '저장');
+  const [sent] = s.server.calls.filter((c) => c.method === 'PATCH');
+  assert.deepEqual([JSON.parse(sent.body), sent.headers['if-match']], [{ name: '피켓 아레나', keepOldNameAsAlias: true, reason: '이름이 바뀌었다' }, '"2"']);
 });
 
 async function reject(s) {

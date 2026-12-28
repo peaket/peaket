@@ -29,13 +29,14 @@ export interface SentSuspension {
 /** 운영 명령의 승인 기한. 그동안은 방금 보낸 요청이 승인을 기다린다고 본다 */
 const COMMAND_APPROVAL_WINDOW_MS = 10 * 60_000;
 
-/** 승인을 기다리는 요청이 있는가. 이 화면에서 방금 보낸 요청도 센다: core 상세의 값은 아직 늘 false다(LCH-090 남은 몫) */
+/** 승인을 기다리는 요청이 있는가. 서버 값은 중지인지 재개인지 가르지 않으므로 공연 상태로 가르고, 다시 읽기 전의 방금 보낸 요청도 센다 */
 export function suspensionPendingOf(detail: SaleReviewDetail | null, suspendResult: SentSuspension | null, nowMs: number): { stop: boolean; resume: boolean } {
   const isRecent = suspendResult !== null && suspendResult.sent > 0 && nowMs - suspendResult.at < COMMAND_APPROVAL_WINDOW_MS;
   const recentKind = isRecent ? suspendResult.kind : null;
+  const isWaiting = detail?.suspensionApprovalPending === true;
   return {
-    stop: detail?.suspensionApprovalPending === true || (detail?.status === 'APPROVED' && recentKind === 'SALE_STOP'),
-    resume: detail?.status === 'SUSPENDED' && recentKind === 'SALE_RESUME',
+    stop: detail?.status === 'APPROVED' && (isWaiting || recentKind === 'SALE_STOP'),
+    resume: detail?.status === 'SUSPENDED' && (isWaiting || recentKind === 'SALE_RESUME'),
   };
 }
 
@@ -56,17 +57,20 @@ export function useSuspensionRequest({ detail, kind, desk, onSent, onClose }: Su
   const { setNotice, busy, setBusy, write, load } = desk;
   const [plan, setPlan] = useState<SuspensionPlan | null>(null);
   const [isReauthOpen, setReauthOpen] = useState(false);
+  /** 창 안에 보일 까닭 */
+  const [problem, setProblem] = useState<string | null>(null);
 
   /** 대화상자의 요청 단추. 요청 묶음은 한 번만 만든다 */
   const request = (reasonCode: SuspensionReasonCode, reason: string) => {
     if (busy || !write) return;
+    setProblem(null);
     if (plan) {
       setReauthOpen(true);
       return;
     }
     const { commands, issues } = saleSuspensionCommand(detail, kind, reasonCode, reason);
     if (issues.length > 0) {
-      setNotice({ tone: 'bad', text: issues[0]! });
+      setProblem(issues[0]!);
       return;
     }
     const first = commands[0];
@@ -95,12 +99,14 @@ export function useSuspensionRequest({ detail, kind, desk, onSent, onClose }: Su
       await load();
     } catch (e) {
       setReauthOpen(false);
-      const problem = saleSuspensionProblem(e);
-      setNotice({ tone: 'bad', text: problem.message });
-      if (problem.reload) {
-        onClose();
-        await load();
+      const failure = saleSuspensionProblem(e);
+      if (!failure.reload) {
+        setProblem(failure.message);
+        return;
       }
+      onClose();
+      setNotice({ tone: 'bad', text: failure.message });
+      await load();
     } finally {
       setBusy(false);
     }
@@ -112,6 +118,7 @@ export function useSuspensionRequest({ detail, kind, desk, onSent, onClose }: Su
     /** 도중에 멈춘 요청에서 이미 보낸 몫. 하나도 보내지 않았으면 null */
     partlySent: plan && plan.next > 0 ? { sent: plan.next, total: plan.commands.length } : null,
     request,
+    problem,
     isReauthOpen,
     closeReauth: () => setReauthOpen(false),
     send,
