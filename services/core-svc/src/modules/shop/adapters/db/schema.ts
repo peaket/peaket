@@ -162,6 +162,11 @@ export const merchOrderItem = pgTable(
     returnReceivedAt: at('return_received_at'),
     /** 판매자 거절 사유(I13) */
     rejectReason: text('reject_reason'),
+    /** 요청할 때 정한 반품 배송비(0156, ADR-0539) */
+    returnFee: integer('return_fee'),
+    /** CS가 반품을 인정한 때, 도착 확인이 늦어 CS에 넘긴 때(0156, ADR-0628) */
+    returnAcceptedAt: at('return_accepted_at'),
+    returnCaseAt: at('return_case_at'),
     /** 상품 정산 기준일(POL-039 ②) */
     settleEligibleAt: at('settle_eligible_at'),
     /** 들어간 상품 정산서 */
@@ -185,7 +190,10 @@ export const merchOrderItem = pgTable(
     index('merch_order_item_unsettled_idx').on(t.promoterId, t.orderId).where(sql`${t.statementId} is null`),
     check('merch_order_item_cancel_reason_check', sql`${t.cancelReason} in ('UNCLAIMED', 'USER_CANCEL')`),
     check('merch_order_item_return_reason_check', sql`${t.returnReason} in ('CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH')`),
-    // 반품 처리 지연(3영업일) 감시가 여는 대상(ADR-0315, BAT-610 잔여)
+    check('merch_order_item_return_fee_check', sql`${t.returnFee} is null or ${t.returnFee} >= 0`),
+    index('merch_order_item_return_open_idx').on(t.orderId).where(sql`${t.status} in ('RETURN_RECEIVED', 'DISPUTED')`),
+    index('merch_order_item_return_resolved_idx').on(t.returnResolvedAt).where(sql`${t.returnResolvedAt} is not null`),
+    // 도착 확인이 늦은 반품 찾기(ADR-0628)
     index('merch_order_item_return_idx').on(t.returnRequestedAt).where(sql`${t.status} = 'RETURN_REQUESTED'`),
   ],
 );
@@ -241,6 +249,9 @@ export const merchRefund = pgTable(
     orderId: uuid('order_id').notNull().references(() => merchOrder.id, { onDelete: 'cascade' }),
     itemIds: uuid('item_ids').array().notNull(),
     amount: integer('amount').notNull(),
+    /** 환급액에서 뺀 반품 배송비와, 그 돈을 실은 상품 정산서(0156, ADR-0539) */
+    returnFee: integer('return_fee').notNull().default(0),
+    returnFeeStatementId: uuid('return_fee_statement_id'),
     reason: text('reason').notNull(),
     status: text('status').notNull(),
     /** UNCLAIMED(미수령)·USER_CANCEL(구매자 취소)·RETURN(반품). 0030 이전 행은 UNCLAIMED다 */
@@ -262,6 +273,9 @@ export const merchRefund = pgTable(
     check('merch_refund_status_check', sql`${t.status} in ('REQUESTED', 'CANCEL_PENDING', 'CANCELLED', 'REJECTED')`),
     check('merch_refund_kind_check', sql`${t.kind} in ('UNCLAIMED', 'USER_CANCEL', 'RETURN')`),
     check('merch_refund_amount_check', sql`${t.amount} > 0`),
+    check('merch_refund_return_fee_check', sql`${t.returnFee} >= 0 and (${t.returnFee} = 0 or ${t.kind} = 'RETURN')`),
+    index('merch_refund_return_idx').on(t.updatedAt).where(sql`${t.kind} = 'RETURN'`),
+    index('merch_refund_return_fee_idx').on(t.updatedAt).where(sql`${t.returnFee} > 0 and ${t.returnFeeStatementId} is null and ${t.status} = 'CANCELLED'`),
     check('merch_refund_attempts_check', sql`${t.attempts} >= 0`),
     check('merch_refund_replaces_check', sql`${t.replacesRefundId} is null or ${t.replacesRefundId} <> ${t.id}`),
     index('merch_refund_due_idx').on(t.nextAt).where(sql`${t.status} in ('REQUESTED', 'CANCEL_PENDING')`),

@@ -246,6 +246,9 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     this.#recordAccess(access);
   }
 
+  /** CS에 요청한 분쟁 건(운영은 Outbox 사건) */
+  readonly disputes: string[] = [];
+
   #recordAccess(access: DeliveryAccessEvent): void {
     const failure = this.failNextAccess;
     this.failNextAccess = undefined;
@@ -272,12 +275,13 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     return { kind: 'updated', state: this.#state(item.itemId) };
   }
 
-  async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState> {
+  async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; buyerPaidShipping?: boolean; nowMs: number }): Promise<PartnerItemState> {
     const replay = this.#replay<PartnerItemState>(once);
     if (replay !== undefined) return replay;
     const item = this.#paidItemOf(i.itemId, i.promoterId);
     if (!item) throw orderNotFound();
     assertArrivalConfirmationAllowed(item);
+    if (i.buyerPaidShipping) for (const x of this.orders.items.values()) if (x.orderId === item.orderId && x.returnRequestedAt?.getTime() === item.returnRequestedAt?.getTime()) x.returnFee = 0;
     item.status = 'RETURN_RECEIVED';
     item.returnReceivedAt = new Date(i.nowMs);
     item.version = versionOf(item) + 1;
@@ -295,12 +299,13 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     if (replay !== undefined) return replay;
     const item = this.#paidItemOf(i.itemId, i.promoterId);
     if (!item) throw orderNotFound();
-    const refundStarted = [...this.orders.refundItems.values()].some((r) => r.itemId === i.itemId && r.resolvedAtMs === null);
-    assertArrivalRejectionAllowed(item, refundStarted);
+    const refundStarted = [...this.orders.refunds.values()].some((r) => r.itemIds.includes(i.itemId) && (r.kind === 'RETURN' || r.resolvedAtMs === null));
+    assertArrivalRejectionAllowed(item, refundStarted || !!item.returnAcceptedAt);
     item.status = 'DISPUTED';
     // RETURN_REQUESTED에서 바로 거절해도 도착 확인(I11)을 지난 것으로 본다(openapi arrival-rejection 설명)
     if (item.returnReceivedAt === null || item.returnReceivedAt === undefined) item.returnReceivedAt = new Date(i.nowMs);
     item.rejectReason = JSON.stringify({ reasonCode: i.reasonCode, evidence: i.evidence, rejectedAt: new Date(i.nowMs).toISOString() });
+    this.disputes.push(i.itemId);
     item.version = versionOf(item) + 1;
     this.writes++;
     const state = this.#state(item.itemId);

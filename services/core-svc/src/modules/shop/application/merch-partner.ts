@@ -143,8 +143,8 @@ export class MerchPartner {
   }
 
   /** 반품 도착 확인(I11). 반품 요청 상태가 아니거나 부가 상품이면 409 */
-  async confirmArrival(promoterId: string, itemId: string, once: IdempotencyRequest): Promise<PartnerItemState> {
-    return this.d.store.receiveArrival(once, { promoterId, itemId: itemId.toLowerCase(), nowMs: this.d.clock.now() });
+  async confirmArrival(promoterId: string, itemId: string, body: { buyerPaidShipping: boolean }, once: IdempotencyRequest): Promise<PartnerItemState> {
+    return this.d.store.receiveArrival(once, { promoterId, itemId: itemId.toLowerCase(), buyerPaidShipping: body.buyerPaidShipping, nowMs: this.d.clock.now() });
   }
 
   /** 반품 거절(I13, DISPUTED). 거절할 수 있는 상태가 아니거나 환급이 시작됐으면 409 */

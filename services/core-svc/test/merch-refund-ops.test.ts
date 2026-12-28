@@ -507,7 +507,8 @@ describe('P-T80 ⑬ 굿즈 원장 확인은 사슬 끝과 항목을 환급 완�
       orders.writes = 0;
       payments.calls.cancel.length = 0;
       seedOrder();
-      seedItem({ status: 'READY' });
+      // 반품은 환급이 끝날 때까지 도착 확인 상태에 머문다(ADR-0628)
+      seedItem({ status: kind === 'RETURN' ? 'RETURN_RECEIVED' : 'READY' });
       seedRefund({ refundId: R1, status: 'REJECTED', failReason: 'RETRY_EXHAUSTED', attempts: 5, resolvedAtMs: NOW - 2 * HOUR, kind: 'USER_CANCEL', nextAtMs: null });
       seedRefund({ refundId: R2, itemIds: [ITEM_ID], amount: AMOUNT, kind, reason: kind === 'RETURN' ? 'RETURN' : 'USER_CANCEL', status: 'REJECTED', failReason: 'PG_REJECTED', attempts: 4, resolvedAtMs: NOW - HOUR, replacesRefundId: R1, refundAttempt: 1, firstRefundId: R1, nextAtMs: null });
 
@@ -528,7 +529,7 @@ describe('P-T80 ⑬ 굿즈 원장 확인은 사슬 끝과 항목을 환급 완�
         itemIds: [ITEM_ID],
       });
       expect(orders.refunds.get(R2), kind).toMatchObject({ status: 'CANCELLED', failReason: null, nextAtMs: null });
-      expect(orders.items.get(ITEM_ID), kind).toMatchObject({ status: 'REFUNDED', refundedAmount: AMOUNT, cancelReason: 'USER_CANCEL' });
+      expect(orders.items.get(ITEM_ID), kind).toMatchObject({ status: 'REFUNDED', refundedAmount: AMOUNT, cancelReason: kind === 'RETURN' ? null : 'USER_CANCEL' });
       expect(orders.refundItems.get(`${R2}|${ITEM_ID}`), kind).toMatchObject({ resolvedAtMs: NOW });
       expect(orders.refundOps?.get(OPS_APPROVAL), kind).toMatchObject({
         approvalId: OPS_APPROVAL,

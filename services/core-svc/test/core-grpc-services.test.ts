@@ -6,6 +6,7 @@
 // 포트는 열지 않는다(TA-V08). 시작 파일이 실제로 견주는지는 소스 경계로 본다(control-sync-wiring.test.ts와 같은 방식).
 // C-T77 ①(F-03-8-src-b, 계획 docs/review/plans/F-03-8-src-b.md §4.2·§5 조립 줄, 감독 결정 T-3): 수사기관 자료 원천 AuthorityDataService도 업무 포트 목록에 있고
 // 토큰 가로채기 목록에는 없다(처리기가 부르는 쪽을 PERMISSION_DENIED로 본다, F-03-8-src-a S-2). 시작 파일은 처리기에 core 내부 토큰을 넘긴다.
+import { merchReturnService } from '../src/modules/shop/index.js';
 import { readFileSync } from 'node:fs';
 import type { ServiceDefinition } from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
@@ -44,6 +45,7 @@ const businessDefinitions = async (): Promise<ServiceDefinition[]> => [
   ...supportViewServices({ views: {} as never, restrictions: {} as never }).map((s) => s.definition),
   reclaimAppealService({ reclaims: {} as never }).definition,
   appealRecordService({ records: {} as never }).definition,
+  merchReturnService({ returns: {} as never }).definition,
 ];
 
 /** 주석을 뺀 시작 파일(주석 속 이름에 속지 않게). 줄 주석은 공백 뒤 // 부터 줄 끝까지 지운다(주소 글 'http://'는 남는다) */

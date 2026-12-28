@@ -129,6 +129,12 @@ export interface ShopOrderItem {
   returnTrackingNo?: string | null;
   returnReceivedAt?: Date | null;
   rejectReason?: string | null;
+  /** 요청할 때 정한 반품 배송비(원). 함께 요청한 항목이 같은 값을 갖고, 환급에서 한 번만 뺀다(ADR-0539) */
+  returnFee?: number | null;
+  /** CS가 반품을 인정한 때(I14, 도착 확인이 늦은 반품의 I11) */
+  returnAcceptedAt?: Date | null;
+  /** 거절이 확정된 때(I15) */
+  returnResolvedAt?: Date | null;
   /** 배송 송장(판매자 등록, I3). `운송장 코드:번호` 한 칸이다(docs/data.md tracking_no) */
   trackingNo?: string | null;
   /**
@@ -314,11 +320,11 @@ export function assertArrivalConfirmationAllowed(item: Pick<ShopOrderItem, 'stat
 
 /**
  * 반품 거절(I13)을 받을 수 있는가: 부가 상품이 아니고 RETURN_REQUESTED(도착 확인과 한 트랜잭션) 또는 RETURN_RECEIVED다.
- * 환급이 시작된 항목은 `refundStarted`가 참이라 받지 않는다.
+ * 환급이 시작됐거나 CS가 이미 인정한 항목은 `isSettled`가 참이라 받지 않는다.
  * @throws ShopProblem 409 merch-item-state-conflict
  */
-export function assertArrivalRejectionAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>, refundStarted: boolean): void {
-  if (item.ticketLinked || refundStarted) throw merchItemStateConflict();
+export function assertArrivalRejectionAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>, isSettled: boolean): void {
+  if (item.ticketLinked || isSettled) throw merchItemStateConflict();
   if (item.status !== 'RETURN_REQUESTED' && item.status !== 'RETURN_RECEIVED') throw merchItemStateConflict();
 }
 
@@ -530,7 +536,7 @@ function itemsById(items: readonly ShopOrderItem[], itemIds: readonly string[]):
 }
 
 /** 구매 확정 전 에스크로 주문인가. 이때는 취소·반품을 주문 전체만 받는다(ADR-0315) */
-const isUnconfirmedEscrow = (order: Pick<ShopOrderDetail['order'], 'pgStore' | 'purchaseConfirmedAt'>): boolean => order.pgStore === 'ESCROW' && order.purchaseConfirmedAt === null;
+export const isUnconfirmedEscrow = (order: Pick<ShopOrderDetail['order'], 'pgStore' | 'purchaseConfirmedAt'>): boolean => order.pgStore === 'ESCROW' && order.purchaseConfirmedAt === null;
 
 const isEntryStarted = (entryOpensAtMs: number | undefined, nowMs: number): boolean => entryOpensAtMs !== undefined && nowMs >= entryOpensAtMs;
 
@@ -568,7 +574,7 @@ export function resolveCancelItems(d: Pick<ShopOrderDetail, 'order' | 'items'>, 
  * 주문의 남은 항목을 모두 취소할 때의 환급 금액. 처음 취소가 주문 전체면 주문 금액(처음 배송비 포함)을 쓴다.
  * 앞서 항목을 나눠 취소했으면 이미 환급한 금액을 다시 세지 않고 남은 항목 합 + 처음 배송비를 쓴다(RV-01).
  */
-function fullCancelAmount(d: Pick<ShopOrderDetail, 'order' | 'items'>, goods: number): number {
+export function fullCancelAmount(d: Pick<ShopOrderDetail, 'order' | 'items'>, goods: number): number {
   const anyAlreadyDone = d.items.some((i) => i.status === 'CANCELLED' || i.status === 'REFUNDED');
   return anyAlreadyDone ? goods + (d.order.shippingFee ?? 0) : d.order.amount;
 }
@@ -677,7 +683,7 @@ export function resolveReturnItems(
   return selected;
 }
 
-/** 판매자·CS 전이 동작(I11~I15). HTTP는 BAT-610 잔여(7.2.1)가 연다 */
+/** 판매자·CS 전이 동작(I11~I15) */
 export type SellerReturnAction = 'RECEIVE' | 'REFUND' | 'REJECT' | 'CS_ACCEPT' | 'CS_DENY';
 
 /**
@@ -839,15 +845,18 @@ export function assertRefundAccountRetryable(t: RefundAccountRetryTarget): void 
   if (t.attemptNo >= REFUND_ACCOUNT_MAX_ATTEMPTS) throw new RefundAccountAttemptsExhausted();
 }
 
+/** 계좌를 다시 받을 때 환급의 항목이 있어야 하는 상태 */
+const REFUNDABLE_STATUSES: Readonly<Record<RefundKind, readonly MerchItemStatus[]>> = { UNCLAIMED: ['CANCELLED'], USER_CANCEL: ['READY'], RETURN: ['RETURN_RECEIVED', 'DISPUTED'] };
+
 /**
  * 그 환급의 항목을 다른 환급이 돌려줬거나 돌려주고 있을 수 있으면 계좌를 다시 받지 않는다(ADR-0474 결정 7). 주문 행을 잠근 트랜잭션에서 부른다.
- * 환급의 모든 항목을 본다: 하나라도 다른 사슬이 진행 중·끝남·모름이거나, 항목이 구매자 취소면 READY, 미수령이면 CANCELLED가 아니면 안 된다
+ * 환급의 모든 항목을 본다: 하나라도 다른 사슬이 진행 중·끝남·모름이거나, 항목이 구매자 취소면 READY, 미수령이면 CANCELLED, 반품이면 RETURN_RECEIVED·DISPUTED가 아니면 안 된다
  * @param itemStatus 항목 ID → 지금 상태
  * @throws MerchCancelNotAllowed 409
  */
 export function assertItemsStillRefundable(t: RefundAccountRetryTarget, rows: readonly RefundRow[], itemStatus: ReadonlyMap<string, MerchItemStatus>): void {
   const others = refundChains(rows).filter((c) => c[0].refundId !== t.chain[0].refundId && touches(c, t.row.itemIds));
   if (others.some((c) => refundChainState(c) !== 'CLEAR')) throw new MerchCancelNotAllowed();
-  const expected: MerchItemStatus = t.row.kind === 'UNCLAIMED' ? 'CANCELLED' : 'READY';
-  if (t.row.itemIds.some((id) => itemStatus.get(id) !== expected)) throw new MerchCancelNotAllowed();
+  const expected = REFUNDABLE_STATUSES[t.row.kind];
+  if (t.row.itemIds.some((id) => !expected.includes(itemStatus.get(id)!))) throw new MerchCancelNotAllowed();
 }

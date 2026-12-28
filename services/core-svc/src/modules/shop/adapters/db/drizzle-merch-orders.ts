@@ -59,6 +59,7 @@ import {
   type ShopPg,
   UNCLAIMED_REASON,
 } from '../../domain/merch-order.js';
+import { returnFeeOf } from '../../domain/merch-return.js';
 import type { Fulfillment, ProductRecord } from '../../domain/product.js';
 
 type Row = Record<string, unknown>;
@@ -66,7 +67,7 @@ const d = (v: unknown): Date | null => (v === null || v === undefined ? null : v
 const n = (v: unknown): number => Number(v);
 const rowsOf = (r: { rows: unknown[] }): Row[] => r.rows as Row[];
 
-function orderOf(r: Row): ShopOrder {
+export function orderOf(r: Row): ShopOrder {
   const orderId = String(r.id);
   return {
     orderId,
@@ -124,6 +125,9 @@ export function itemOf(r: Row): ShopOrderItem {
     returnTrackingNo: (r.return_tracking_no as string | null) ?? null,
     returnReceivedAt: d(r.return_received_at),
     rejectReason: (r.reject_reason as string | null) ?? null,
+    returnFee: r.return_fee === null || r.return_fee === undefined ? null : n(r.return_fee),
+    returnAcceptedAt: d(r.return_accepted_at),
+    returnResolvedAt: d(r.return_resolved_at),
     trackingNo: (r.tracking_no as string | null) ?? null,
     ...(r.version === undefined || r.version === null ? {} : { version: n(r.version) }),
   };
@@ -161,13 +165,14 @@ function jobOf(r: Row): ConfirmJob {
   };
 }
 
-function refundOf(r: Row): RefundRow {
+export function refundOf(r: Row): RefundRow {
   return {
     refundId: String(r.id),
     orderId: String(r.order_id),
     paymentId: (r.payment_id as string | null) ?? null,
     itemIds: ((r.item_ids as string[] | null) ?? []).map(String),
     amount: n(r.amount),
+    returnFee: n(r.return_fee ?? 0),
     reason: String(r.reason),
     status: r.status as RefundRow['status'],
     createdAtMs: d(r.created_at)!.getTime(),
@@ -973,7 +978,8 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         }
         const now = new Date(q.nowMs);
         if (target.itemIds.length > 0) {
-          if (target.kind === 'UNCLAIMED') {
+          if (target.kind === 'RETURN') await completeReturn(tx, target.itemIds);
+          else if (target.kind === 'UNCLAIMED') {
             await tx.execute(sql`
               update merch_order_item set status = 'REFUNDED', refunded_amount = quantity * unit_amount
               where id = any(${sql.param(target.itemIds)}::uuid[]) and status = 'CANCELLED'`);
@@ -1081,7 +1087,8 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       const attempts = o.attempts === undefined ? sql`` : sql`, attempts = ${o.attempts}`;
       const alerted = o.alerted === undefined ? sql`` : sql`, alerted = ${o.alerted}`;
       if (outcome === 'CANCELLED') {
-        if (kind === 'UNCLAIMED') {
+        if (kind === 'RETURN') await completeReturn(tx, f.item_ids as string[]);
+        else if (kind === 'UNCLAIMED') {
           await tx.execute(sql`
             update merch_order_item set status = 'REFUNDED', refunded_amount = quantity * unit_amount
             where id = any(${ids}::uuid[]) and status = 'CANCELLED'`);
@@ -1095,8 +1102,8 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       } else if (outcome === 'REJECTED' || outcome === 'REFUND_ACCOUNT_REQUIRED') {
         const fail = o.failReason ?? (outcome === 'REFUND_ACCOUNT_REQUIRED' ? 'REFUND_ACCOUNT_REQUIRED' : 'PG_REJECTED');
         const account = outcome === 'REFUND_ACCOUNT_REQUIRED' ? sql`, account_required_at = ${new Date(o.accountRequiredAtMs ?? nowMs)}` : sql``;
-        // 성공 전 거절이면 취소 효력도 되돌린다(READY, 환급액 0). 새 키로 다시 취소할 수 있다(RV-30)
-        if (kind !== 'UNCLAIMED') {
+        // 성공 전 거절이면 취소 효력도 되돌린다(READY, 환급액 0). 새 키로 다시 취소할 수 있다(RV-30). 반품은 항목이 그 자리에 머문다
+        if (kind === 'USER_CANCEL') {
           await tx.execute(sql`
             update merch_order_item set status = 'READY', cancel_reason = null, refunded_amount = 0
             where id = any(${ids}::uuid[]) and status = 'CANCELLED'`);
@@ -1104,7 +1111,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         await tx.execute(sql`update merch_refund set status = 'REJECTED', next_at = null, fail_reason = ${fail}, updated_at = ${now} ${attempts} ${alerted} ${account} where id = ${refundId}`);
         await tx.execute(sql`update merch_refund_item set resolved_at = ${now} where refund_id = ${refundId} and resolved_at is null`);
       } else {
-        if (kind !== 'UNCLAIMED') {
+        if (kind === 'USER_CANCEL') {
           // 취소 효력은 결제사 답을 받은 즉시다(REFUND_PENDING·UNKNOWN). 항목은 다시 팔지 않는다
           await tx.execute(sql`
             update merch_order_item set status = 'CANCELLED', cancel_reason = 'USER_CANCEL'
@@ -1223,8 +1230,8 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         const now = new Date(i.nowMs);
         const paymentId = (own[0].payment_id as string | null) ?? null;
         await tx.execute(sql`
-          insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, attempts, next_at, alerted, created_at, updated_at, replaces_refund_id)
-          values (${i.refundId}, ${i.orderId}, ${sql.param(tip.itemIds)}::uuid[], ${tip.amount}, ${tip.reason}, 'REQUESTED', ${tip.kind}, 0,
+          insert into merch_refund (id, order_id, item_ids, amount, return_fee, reason, status, kind, attempts, next_at, alerted, created_at, updated_at, replaces_refund_id)
+          values (${i.refundId}, ${i.orderId}, ${sql.param(tip.itemIds)}::uuid[], ${tip.amount}, ${tip.returnFee ?? 0}, ${tip.reason}, 'REQUESTED', ${tip.kind}, 0,
             ${new Date(i.nowMs + REFUND_ACCOUNT_RETRY_MS)}, false, ${now}, ${now}, ${tip.refundId})`);
         // 항목 하나에 진행 중 환급 하나(부분 유일). 옛 행의 자리는 거절 때 이미 풀렸다
         try {
@@ -1239,6 +1246,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
           paymentId,
           itemIds: tip.itemIds,
           amount: tip.amount,
+          returnFee: tip.returnFee ?? 0,
           reason: tip.reason,
           status: 'REQUESTED',
           createdAtMs: i.nowMs,
@@ -1278,11 +1286,13 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         );
         if (active.length > 0) throw merchReturnNotAllowed();
         const now = new Date(i.nowMs);
+        const fees = rowsOf(await tx.execute(sql`select return_shipping_fee as fee from product where id = any(${sql.param(selected.map((x) => x.productId))}::uuid[])`));
+        const returnFee = returnFeeOf(i.reason, fees.map((x) => (x.fee === null ? null : n(x.fee))));
         for (const item of selected) {
           const changed = rowsOf(
             await tx.execute(sql`
               update merch_order_item set status = 'RETURN_REQUESTED', return_reason = ${i.reason}, return_tracking_no = ${i.returnTrackingNo ?? null},
-                return_requested_at = ${now}, return_resolved_at = null
+                return_requested_at = ${now}, return_resolved_at = null, return_received_at = null, return_accepted_at = null, return_case_at = null, reject_reason = null, return_fee = ${returnFee}
               where id = ${item.itemId} and status = ${item.status} returning id`),
           );
           if (!changed[0]) throw merchReturnNotAllowed();
@@ -1298,6 +1308,13 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       select id, type, schema_version, attributes from product ${afterId ? sql`where id > ${afterId}` : sql``} order by id limit ${limit}`);
     return rowsOf(r).map((x) => ({ productId: String(x.id), type: String(x.type), schemaVersion: n(x.schema_version), attributes: x.attributes }));
   }
+}
+
+/** 반품 환급이 끝났다: 항목을 환급으로 바꾼다 */
+async function completeReturn(tx: DbTransaction, itemIds: readonly string[]): Promise<void> {
+  await tx.execute(sql`
+    update merch_order_item set status = 'REFUNDED', refunded_amount = quantity * unit_amount
+    where id = any(${sql.param([...itemIds])}::uuid[]) and status in ('RETURN_RECEIVED', 'DISPUTED')`);
 }
 
 /** 그 주문의 한정 상품 항목(상품 ID 차례, 같은 상품이 둘이면 합친다) */

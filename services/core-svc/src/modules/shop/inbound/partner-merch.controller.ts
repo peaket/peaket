@@ -8,6 +8,7 @@ import { isIP } from 'node:net';
 import { Controller, Get, HttpCode, Post, Put, Req, Res } from '@nestjs/common';
 import {
   CreatePartnerMerchDeliveryExportBody,
+  CreatePartnerMerchOrderItemArrivalConfirmationBody,
   CreatePartnerMerchOrderItemArrivalConfirmationParams,
   CreatePartnerMerchOrderItemArrivalConfirmationResponse,
   CreatePartnerMerchOrderItemArrivalRejectionBody,
@@ -166,7 +167,10 @@ export class PartnerMerchController {
     @Req() request: FastifyRequest,
   ) {
     const once = onceOf(request, me, 'RETURN_MERCH_ORDER', 'merch-arrival-confirmation');
-    return shopGuard(() => this.merch.confirmArrival(tenantOf(me), p.itemId, once));
+    // 본문은 선택이다. 없으면 구매자가 택배비를 내지 않은 것으로 본다
+    const body = CreatePartnerMerchOrderItemArrivalConfirmationBody.safeParse(request.body ?? {});
+    if (!body.success) throw new RequestValidationError('invalid-body');
+    return shopGuard(() => this.merch.confirmArrival(tenantOf(me), p.itemId, { buyerPaidShipping: body.data.buyerPaidShipping ?? false }, once));
   }
 
   @Post('merch-order-items/:itemId/arrival-rejection')

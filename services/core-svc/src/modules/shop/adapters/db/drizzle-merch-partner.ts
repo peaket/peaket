@@ -2,7 +2,7 @@
 // 주문 항목 행을 FOR UPDATE로 잠그고 출발 상태일 때만 바꾼다. 판(If-Match)은 표에 칸이 없어 행의 xmin을 쓴다(계약의 version).
 // 파트너 쓰기의 멱등 기록은 플랫폼 IdempotencyStore를 같은 트랜잭션의 첫 쓰기로 쓰고, 결과 참조에는 처음 응답 JSON을 담는다.
 import { sql, type SQL } from 'drizzle-orm';
-import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest, writeOutbox } from '@peaket/platform';
+import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest, uuidv7, writeOutbox } from '@peaket/platform';
 import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../../domain/merch-order.js';
 import type { DeliveryExportedEvent, DeliveryViewedEvent } from '../../domain/merch-delivery-access.js';
 import type {
@@ -21,6 +21,8 @@ import type {
 import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf } from '../../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../../domain/merch-partner-ports.js';
 import { deliveryAccessOutboxRow } from '../delivery-access-outbox.js';
+import { caseRequestOutbox } from '../../../support/index.js';
+import { MERCH_RETURN_CASE } from '../../domain/merch-return.js';
 import { itemOf } from './drizzle-merch-orders.js';
 
 type Row = Record<string, unknown>;
@@ -254,7 +256,7 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
    * 반품 도착 확인(I11). 같은 멱등 키로 다시 오면 처음 응답을 그대로 돌려준다(IdempotencyStore가 같은 트랜잭션에 기록).
    * 도착 상태는 RETURN_REQUESTED뿐이라 그 밖은 409다.
    */
-  async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState> {
+  async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; buyerPaidShipping?: boolean; nowMs: number }): Promise<PartnerItemState> {
     return this.db.transaction((tx) =>
       this.#idem.run(tx, once, {
         execute: async () => {
@@ -267,6 +269,8 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
               where id = ${i.itemId}
               returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
           )[0]!;
+          // 구매자가 택배비를 냈으면 함께 요청한(한 상자로 온) 항목 모두에서 반품 배송비를 빼지 않는다(ADR-0539 결정 5)
+          if (i.buyerPaidShipping) await tx.execute(sql`update merch_order_item set return_fee = 0 where order_id = ${locked.orderId} and return_requested_at = ${locked.returnRequestedAt}`);
           const state = stateOf(updated, i.itemId, locked.orderId);
           return { resultRef: JSON.stringify(state), value: state };
         },
@@ -276,8 +280,8 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
   }
 
   /**
-   * 반품 거절(I13). 거절 사유·근거를 DISPUTED로 남긴다. 이미 환급이 시작된 항목(resolved_at이 없는
-   * merch_refund_item이 있음)은 되돌릴 수 없어 409다.
+   * 반품 거절(I13). 거절 사유·근거를 DISPUTED로 남긴다. 같은 트랜잭션에서 CS에 분쟁 건을 요청한다.
+   * 환급을 만든 항목(결제사가 거절했어도)과 CS가 인정한 반품은 되돌릴 수 없어 409다.
    */
   async rejectArrival(
     once: IdempotencyRequest,
@@ -288,8 +292,8 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
         execute: async () => {
           const locked = await this.#locked(tx, i.promoterId, i.itemId);
           if (!locked) throw orderNotFound();
-          const started = rowsOf(await tx.execute(sql`select 1 from merch_refund_item where item_id = ${i.itemId} and resolved_at is null limit 1`)).length > 0;
-          assertArrivalRejectionAllowed(locked, started);
+          const started = rowsOf(await tx.execute(sql`select 1 from merch_refund where order_id = ${locked.orderId} and ${i.itemId}::uuid = any(item_ids) and (kind = 'RETURN' or status in ('REQUESTED', 'CANCEL_PENDING')) limit 1`)).length > 0;
+          assertArrivalRejectionAllowed(locked, started || !!locked.returnAcceptedAt);
           const updated = rowsOf(
             await tx.execute(sql`
               update merch_order_item set status = 'DISPUTED',
@@ -298,6 +302,7 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
               where id = ${i.itemId}
               returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
           )[0]!;
+          await writeOutbox(tx, this.clock, [caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'DISPUTE', sourceId: i.itemId, category: MERCH_RETURN_CASE, followUp: false, createdAtMs: i.nowMs })]);
           const state = stateOf(updated, i.itemId, locked.orderId);
           return { resultRef: JSON.stringify(state), value: state };
         },
@@ -406,7 +411,7 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
   async #locked(tx: DbTransaction, promoterId: string, itemId: string): Promise<(ShopItemLock & { orderId: string; version: number }) | undefined> {
     const rows = rowsOf(
       await tx.execute(sql`
-        select i.id, i.order_id, i.promoter_id, i.fulfillment, i.status, i.ticket_linked, i.xmin::text::bigint as version
+        select i.id, i.order_id, i.promoter_id, i.fulfillment, i.status, i.ticket_linked, i.return_requested_at, i.return_accepted_at, i.xmin::text::bigint as version
         from merch_order_item i join merch_order o on o.id = i.order_id
         where i.id = ${itemId} and i.promoter_id = ${promoterId} and o.promoter_id = ${promoterId} and o.status = 'PAID'
         for update of i`),
@@ -419,6 +424,8 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
       fulfillment: s(r.fulfillment) as ShopItemLock['fulfillment'],
       status: s(r.status) as ShopItemLock['status'],
       ticketLinked: r.ticket_linked === true,
+      returnRequestedAt: r.return_requested_at ? d(r.return_requested_at) : null,
+      returnAcceptedAt: r.return_accepted_at ? d(r.return_accepted_at) : null,
     };
   }
 }
@@ -427,4 +434,6 @@ interface ShopItemLock {
   fulfillment: 'DELIVERY' | 'PICKUP' | 'WALLET';
   status: PartnerItemState['status'];
   ticketLinked: boolean;
+  returnRequestedAt: Date | null;
+  returnAcceptedAt: Date | null;
 }

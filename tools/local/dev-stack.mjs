@@ -52,6 +52,7 @@ const P = Object.freeze({
   opsHttp: 28088,
   opsMgmt: 29468,
   paymentRelayMgmt: 29469,
+  coreRelayMgmt: 29473,
   trustHttp: 28089,
   trustGrpc: 25059,
   trustMgmt: 29470,
@@ -532,6 +533,15 @@ async function ensureCoreRoles(pw, demoCoreRolesSql) {
   if (exists === '1') return;
   execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input: demoCoreRolesSql(pw), encoding: 'utf8' });
 }
+/** 릴레이와 정비의 계정. 서비스 계정(core_app)은 Outbox 표를 고칠 권한이 없다 */
+async function ensureCoreRelayRoles(pw) {
+  if ((await psqlValue('postgres', "select count(*) from pg_roles where rolname in ('core_outbox_relay_login', 'core_maintenance_login')")) === '2') return;
+  const p = String(pw).replaceAll("'", "''");
+  const input = ['core_outbox_relay', 'core_maintenance']
+    .map((r) => `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${r}_login') THEN CREATE USER ${r}_login PASSWORD '${p}' NOBYPASSRLS NOSUPERUSER; END IF; END $$; GRANT ${r} TO ${r}_login;`)
+    .join('\n');
+  execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input, encoding: 'utf8' });
+}
 async function ensureOpsRoles(pw, demoOpsRolesSql) {
   const exists = await psqlValue('postgres', `select 1 from pg_auth_members m join pg_roles r on r.oid=m.roleid join pg_roles u on u.oid=m.member where r.rolname='ops_app' and u.rolname='${demoDbUsers.ops}'`);
   if (exists === '1') return;
@@ -961,6 +971,16 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
     };
     delete paymentRelay.PEAKET_GRPC_PORT;
     delete paymentRelay.PEAKET_PAYMENT_CONTROL_GRPC_PORT;
+    // 굿즈 환급·반품의 뒷일과 CS 접수 사건을 돌린다. 없으면 확인한 반품이 환급되지 않고 문의·분쟁이 CS 처리함에 오지 않는다(ADR-0628)
+    const coreRelay = {
+      ...core,
+      OTEL_SERVICE_NAME: 'core-relay',
+      PEAKET_POD: 'core-relay',
+      PEAKET_OUTBOX_DATABASE_URL: pgUrl('core_outbox_relay_login', 'peaket_demo_core', keys.dbPassword),
+      PEAKET_MAINTENANCE_DATABASE_URL: pgUrl('core_maintenance_login', 'peaket_demo_core', keys.dbPassword),
+      PEAKET_MANAGEMENT_PORT: String(P.coreRelayMgmt),
+    };
+    delete coreRelay.PEAKET_GRPC_PORT;
 
     const pgSimulator = {
       ...common,
@@ -1092,7 +1112,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1310,6 +1330,7 @@ function buildServices(envs) {
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
     ['identity-relay', 'services/identity-svc', envs.identityRelay, { entry: 'relay', noWatch: true }],
     ['payment-relay', 'services/payment-svc', envs.paymentRelay, { entry: 'relay', noWatch: true }],
+    ['core-relay', 'services/core-svc', envs.coreRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
   ];
   for (const [name, dir, env, opts] of specs) {
@@ -1371,6 +1392,7 @@ async function up(argv) {
   runMigration('identity-svc', pgUrl(demoDbUsers.identity, 'peaket_demo_identity', pw));
   runMigration('core-svc', pgUrl('postgres', 'peaket_demo_core', pw));
   await ensureCoreRoles(pw, secretsMod.demoCoreRolesSql);
+  await ensureCoreRelayRoles(pw);
   runMigration('purchase-svc', pgUrl(demoDbUsers.purchase, 'peaket_demo_purchase', pw));
   runMigration('payment-svc', pgUrl(demoDbUsers.payment, 'peaket_demo_payment', pw));
   runMigration('ticket-svc', pgUrl(demoDbUsers.ticket, 'peaket_demo_ticket', pw));

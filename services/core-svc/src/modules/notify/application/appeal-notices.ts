@@ -1,4 +1,5 @@
-// 양도 회수의 예고·결과(ADR-0623)와 예매 제한·그 소명의 결과(ADR-0625) 알림. support 모듈이 ops-svc가 보낸 상태를 받을 때마다 부른다.
+// 양도 회수의 예고·결과(ADR-0623), 예매 제한·그 소명의 결과(ADR-0625), 굿즈 반품 소식(ADR-0628) 알림. 앞의 둘은 support 모듈이 ops-svc가 보낸 상태를 받을 때마다,
+// 반품은 main.ts의 1분 반복이 부른다.
 // 중복 키가 종류와 대상 ID로 정해져 있어 같은 상태를 몇 번 받아도 알림은 한 번이다.
 import { type Clock, uuidv7 } from '@peaket/platform';
 import { assertVars, type FanNoticeKind, type Vars } from '../domain/fan-notify.js';
@@ -57,6 +58,11 @@ export class AppealNotices {
   /** 예매 제한 소명의 결과가 나왔다. 결과와 사유는 화면에서만 보인다 */
   appealDecided(a: { appealId: string; accountId: string; restrictionId: string }): Promise<void> {
     return this.#once('RESTRICTION_APPEAL_DECIDED', a.appealId, a.accountId, async () => ({ url: `/my/appeals/${a.restrictionId}` }));
+  }
+
+  /** 굿즈 반품 소식(ADR-0628). 소식의 대상 ID가 같으면 한 번이다 */
+  returnUpdated(u: { targetId: string; orderId: string; accountId: string; result: string }): Promise<void> {
+    return this.#once('MERCH_RETURN_UPDATED', `${u.targetId}:${u.result}`, u.accountId, async () => ({ url: `/my/orders/${u.orderId}`, result: u.result }));
   }
 
   async #once(kind: FanNoticeKind, targetId: string, accountId: string, varsOf: () => Promise<Vars>): Promise<void> {

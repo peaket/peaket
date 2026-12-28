@@ -78,3 +78,4 @@ export { IntakeInquiryReplyNotifier } from './adapters/notify-inquiry-replies.js
 export { PromSupportInquirySignals } from './adapters/prom-support-inquiry-signals.js';
 export { UnavailableAppealTargets, UnavailableCaseRequests, UnavailableFraudCaseAppeals, UnavailableInquiryOrders, UnavailableInquiryReplyNotifier } from './adapters/unavailable-ports.js';
 export { SupportModule, type SupportWiring } from './support.module.js';
+export { failure, type OpsOnlyOptions, opsOnlyHandler, stampOf, UUID } from './inbound/ops-only.grpc.js';

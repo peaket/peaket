@@ -10,6 +10,7 @@ import {
   kafkaAuthFromEnv,
   loadOutboxRelayProcessConfig,
   loadPlatformConfig,
+  memoryLeaseApi,
   platformMaintenanceTasks,
   startOutboxRelayProcess,
   systemClock,
@@ -45,6 +46,8 @@ import {
   MERCH_REFUND_LOOP_INTERVAL_MS,
   MerchPaymentResults,
   MerchRefundRetry,
+  MerchReturns,
+  DrizzleMerchReturnStore,
   MerchStockExpiry,
   MerchUnclaimed,
   RedisMerchStock,
@@ -125,7 +128,8 @@ const relay = await startOutboxRelayProcess({
   database,
   maintenanceDatabase,
   publisher: kafkaOutboxPublisher(producer),
-  leaseApi: inClusterLeaseApi(config.leaseName),
+  // 클러스터 밖(호스트 개발 스택)에서는 프로세스가 하나라 메모리 리더를 쓴다(payment-svc relay.ts와 같다)
+  leaseApi: (env === 'local' || env === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : inClusterLeaseApi(config.leaseName),
   maintenanceTasks: (metrics) => {
     core = coreMaintenanceTasks(maintenanceDatabase, systemClock, process.env, {
       eligibilityCopy,
@@ -156,11 +160,13 @@ const relay = await startOutboxRelayProcess({
     const results = new MerchPaymentResults(deps);
     const unclaimed = new MerchUnclaimed(deps);
     const refundRetry = new MerchRefundRetry(deps);
+    const returns = new MerchReturns({ store: new DrizzleMerchReturnStore(shopDatabase, systemClock), clock: systemClock, logger });
     return [
       intervalLoop({ name: 'merch-stock-expiry', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => expiry.tick() }),
       intervalLoop({ name: 'merch-payment-results', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => results.tick() }),
       intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => unclaimed.retry() }),
       intervalLoop({ name: 'merch-user-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => refundRetry.tick() }),
+      intervalLoop({ name: 'merch-returns', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => returns.tick() }),
       ...auditLoops,
       ...eligibilityLoops,
     ];

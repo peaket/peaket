@@ -130,7 +130,7 @@ import {
   providerAccountConfigFromEnv,
 } from './modules/notify/index.js';
 import { AuthorityDataReads, authorityDataHandlers, coreAuthorityPackage, DrizzleAuthorityPosts } from './modules/authority-data/index.js';
-import { GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
+import { GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, MerchReturns, merchReturnService, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
   HttpAppealTargets,
   HttpCaseRequests,
@@ -512,6 +512,10 @@ const appealNotices = service.app.get(AppealNotices);
 supportReclaims.attachNotices(appealNotices);
 const appealRecords = service.app.get(AppealRecords);
 appealRecords.attachNotices(appealNotices);
+// 굿즈 반품 소식(거절·환급·계좌 요청)을 1분 [가정]마다 보고 알린다. 릴레이에는 알림을 넣는 DB 역할이 없어 여기서 돈다
+const merchReturns = service.app.get(MerchReturns);
+const merchReturnNotices = setInterval(() => void merchReturns.notify(appealNotices).catch((err: unknown) => service.logger.warn({ err: errorSummary(err) }, '반품 소식을 읽지 못했다(다음 바퀴에 다시 한다)')), 60_000);
+merchReturnNotices.unref();
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
 const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions, notices: fraudAppealNotices, restrictionNotices: appealNotices };
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...supportViewOptions }) : undefined;
@@ -626,6 +630,11 @@ const businessGrpcServices: GrpcServiceBinding[] = [
     records: appealRecords,
     ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
     onError: (method, err) => service.logger.error({ method, err }, 'AppealRecordService 처리 실패'),
+  }),
+  merchReturnService({
+    returns: merchReturns,
+    ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}),
+    onError: (method, err) => service.logger.error({ method, err }, 'MerchReturnService 처리 실패'),
   }),
 ];
 // 실제로 싣는 정의의 이름이 목록(src/grpc-services.ts)과 다르면 포트를 열기 전에 시작을 멈춘다
@@ -796,6 +805,7 @@ function shutdown(): Promise<void> {
     webhookWorker?.stop();
     fanNotifyWorker?.stop();
     broadcastLoop?.stop();
+    clearInterval(merchReturnNotices);
     partnerNotificationWorker?.stop();
     walletReminderProducer?.stop();
     notifyBudgetGuard.stop();

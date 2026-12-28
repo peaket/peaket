@@ -92,7 +92,10 @@ export interface ProductSettlementItem {
   shipping: { orderFee: number; included: number; refunded: number };
 }
 
-/** 결제사 취소까지 끝난 환급 한 건(merch_refund CANCELLED). 금액은 실제로 돌려준 돈이다 */
+/**
+ * 결제사 취소까지 끝난 환급 한 건(merch_refund CANCELLED). 금액은 반품 배송비를 빼기 전 값이다:
+ * 뺀 배송비는 판매자에게 따로 주므로, 실제로 돌려준 돈으로 세면 판매자가 같은 돈을 두 번 받는다(ADR-0539 결정 4)
+ */
 export interface SettledRefund {
   refundId: string;
   orderId: string;
@@ -112,6 +115,15 @@ export interface RefundedOrder {
   orderId: string;
   shippingRefunded: number;
   items: { itemId: string; commissionRateBp: number; refundedAmount: number }[];
+}
+
+/** 판매자에게 줄 반품 배송비 한 줄(ADR-0539). 환급마다 하나다 */
+export interface SettlementReturnFee {
+  refundId: string;
+  promoterId: string;
+  pg: MerchPg;
+  pgStore: MerchPgStore;
+  amount: number;
 }
 
 export interface RefundedOrderPage {
@@ -185,7 +197,7 @@ function splitByRoom(total: number, rooms: readonly number[]): number[] {
 
 /**
  * 한 주문의 끝난 환급을 항목과 처음 배송비에 나눈다(ADR-0538 결정 5). 환급은 끝난 차례대로 본다.
- * 환급액은 그 환급이 덮는 항목의 남은 금액을 먼저 채우고, 넘는 돈이 처음 배송비 환급이다. 반품 배송비를 뺀 환급은 그만큼 적게 채운다.
+ * 환급액은 그 환급이 덮는 항목의 남은 금액을 먼저 채우고, 넘는 돈이 처음 배송비 환급이다.
  * 환급 기록이 없는 항목은 항목에 적힌 환급 금액을 쓴다. 판 금액과 배송비를 넘는 몫은 세지 않는다.
  */
 export function allocateRefunds(

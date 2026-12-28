@@ -16,6 +16,10 @@ import { MerchRefundAccount } from './application/merch-refund-account.js';
 import { MerchRefundRetry } from './application/merch-refund-retry.js';
 import { ShopRefundOps } from './application/shop-refund-ops.js';
 import { MerchReturn } from './application/merch-return.js';
+import { MerchReturns } from './application/merch-returns.js';
+import { DrizzleMerchReturnStore } from './adapters/db/drizzle-merch-returns.js';
+import { MemoryMerchReturnStore } from './adapters/memory-merch-returns.js';
+import { MERCH_RETURN_STORE, type MerchReturnStore } from './domain/merch-return.js';
 import { TicketAddons } from './application/ticket-addons.js';
 import { type ShopLogger, ShopSignals, silentShopLogger } from './application/shop-signals.js';
 import { COMMISSION_RATE_SOURCE, PRODUCT_EVENT_DIRECTORY, PRODUCT_STORE, PUBLIC_PRODUCT_STORE, type CommissionRateSource, type ProductEventDirectory, type ProductStore, type PublicProductStore } from './domain/ports.js';
@@ -172,15 +176,16 @@ function useCaseProviders(o: ShopModuleOptions): Provider[] {
     },
     {
       provide: MerchOrdersRead,
-      useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, sleep: Sleep | undefined, voucherKey: string | undefined) =>
+      useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, sleep: Sleep | undefined, voucherKey: string | undefined, refunds: MerchReturnStore | undefined) =>
         new MerchOrdersRead({
           store,
+          ...(refunds ? { refunds } : {}),
           payments,
           clock,
           ...(sleep ? { sleep } : {}),
           ...(voucherKey === undefined || voucherKey === '' ? {} : { voucher: { codeOf: (orderId: string) => merchVoucherToken(orderId, voucherKey) } }),
         }),
-      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP, MERCH_VOUCHER_KEY],
+      inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_SLEEP, MERCH_VOUCHER_KEY, MERCH_RETURN_STORE],
     },
     {
       provide: MerchFansRead,
@@ -216,6 +221,11 @@ function useCaseProviders(o: ShopModuleOptions): Provider[] {
       inject: [SHOP_ORDER_STORE, MerchOrdersRead, CLOCK, SHOP_LOGGER],
     },
     {
+      provide: MerchReturns,
+      useFactory: (store: MerchReturnStore, clock: Clock, logger: ShopLogger) => new MerchReturns({ store, clock, logger }),
+      inject: [MERCH_RETURN_STORE, CLOCK, SHOP_LOGGER],
+    },
+    {
       provide: MerchRefundRetry,
       useFactory: (store: ShopOrderStore, payments: MerchPayments, clock: Clock, logger: ShopLogger) => new MerchRefundRetry({ store, payments, clock, signals, logger }),
       inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
@@ -242,6 +252,7 @@ function databaseProviders(o: DatabaseShopWiring): Provider[] {
     { provide: PRODUCT_EVENT_DIRECTORY, useFactory: (db: Database) => new DrizzleProductEventDirectory(db), inject: [DATABASE] },
     { provide: MERCH_ORDER_STORE, useFactory: (app: Database) => new DrizzleMerchOrderStore(app), inject: [DATABASE] },
     { provide: SHOP_ORDER_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleShopOrderStore(app, clock), inject: [DATABASE, CLOCK] },
+    { provide: MERCH_RETURN_STORE, useFactory: (app: Database, clock: Clock) => new DrizzleMerchReturnStore(app, clock), inject: [DATABASE, CLOCK] },
     { provide: PRODUCT_TYPE_DIRECTORY, useFactory: (app: Database) => new DrizzleProductTypeDirectory(app), inject: [DATABASE] },
     { provide: MERCH_STOCK, useValue: o.stock },
     { provide: MERCH_PAYMENTS, useValue: o.payments },
@@ -269,6 +280,7 @@ function memoryProviders(w: MemoryShopWiring): Provider[] {
     { provide: PRODUCT_EVENT_DIRECTORY, useValue: w.directory ?? new MemoryProductEventDirectory() },
     { provide: MERCH_ORDER_STORE, useValue: w.merch ?? new MemoryMerchOrderStore() },
     { provide: SHOP_ORDER_STORE, useValue: orders },
+    { provide: MERCH_RETURN_STORE, useValue: orders instanceof MemoryShopOrderStore ? new MemoryMerchReturnStore(orders) : undefined },
     { provide: PRODUCT_TYPE_DIRECTORY, useValue: w.types ?? new MemoryProductTypeDirectory() },
     { provide: MERCH_STOCK, useValue: w.stock ?? new MemoryMerchStock() },
     { provide: MERCH_PAYMENTS, useValue: w.payments ?? new MemoryMerchPayments() },

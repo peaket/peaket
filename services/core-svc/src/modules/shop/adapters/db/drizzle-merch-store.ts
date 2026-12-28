@@ -5,8 +5,8 @@ import { and, asc, eq, exists, inArray, isNull, notInArray, sql, type SQL } from
 import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@peaket/platform';
 import type { MerchOrderStore } from '../../domain/merch-ports.js';
-import type { MerchItemStatus, MerchOrderItemRecord, MerchOrderRecord, MerchPg, MerchPgStore, ProductSettlementItem, RefundedOrderPage, SettledRefund, UnsettledOrder } from '../../domain/merch.js';
-import { allocateRefunds, isUnsettled, productSettlementItems, refundedOrder, unsettledOrders, UNSETTLEABLE_ITEM_STATUSES } from '../../domain/merch.js';
+import type { MerchItemStatus, MerchOrderItemRecord, MerchOrderRecord, MerchPg, MerchPgStore, ProductSettlementItem, RefundedOrderPage, SettledRefund, SettlementReturnFee, UnsettledOrder } from '../../domain/merch.js';
+import { addDays, allocateRefunds, isUnsettled, kstDayStart, productSettlementItems, refundedOrder, unsettledOrders, UNSETTLEABLE_ITEM_STATUSES } from '../../domain/merch.js';
 import { merchOrder, merchOrderItem, merchRefund } from './schema.js';
 
 const toOrder = (row: typeof merchOrder.$inferSelect): MerchOrderRecord => ({
@@ -76,6 +76,23 @@ export class DrizzleMerchOrderStore implements MerchOrderStore {
       .where(and(sql`${merchOrderItem.id} = any(${sql.param([...itemIds])}::uuid[])`, isNull(merchOrderItem.statementId)));
   }
 
+  async listReturnFees(to: string): Promise<SettlementReturnFee[]> {
+    const rows = await this.appDb.db
+      .select({ refundId: merchRefund.id, promoterId: merchOrder.promoterId, pg: merchOrder.pg, pgStore: merchOrder.pgStore, amount: merchRefund.returnFee })
+      .from(merchRefund)
+      .innerJoin(merchOrder, eq(merchOrder.id, merchRefund.orderId))
+      .where(and(eq(merchRefund.status, 'CANCELLED'), sql`${merchRefund.returnFee} > 0`, isNull(merchRefund.returnFeeStatementId), sql`${merchRefund.updatedAt} < ${kstDayStart(addDays(to, 1))}`, sql`${merchOrder.pg} in ('TOSS', 'PORTONE')`))
+      .orderBy(asc(merchRefund.updatedAt), asc(merchRefund.id));
+    return rows.map((r) => ({ ...r, pg: r.pg as MerchPg, pgStore: r.pgStore as MerchPgStore }));
+  }
+
+  async markReturnFeesSettled(statementId: string, refundIds: readonly string[]): Promise<void> {
+    await this.appDb.db
+      .update(merchRefund)
+      .set({ returnFeeStatementId: statementId })
+      .where(and(sql`${merchRefund.id} = any(${sql.param([...refundIds])}::uuid[])`, isNull(merchRefund.returnFeeStatementId)));
+  }
+
   async listRefundedOrders(after: { at: Date; refundId: string }, limit: number): Promise<RefundedOrderPage> {
     const refunds = await this.appDb.db
       .select({ refundId: merchRefund.id, orderId: merchRefund.orderId, refundedAt: merchRefund.updatedAt })
@@ -111,7 +128,7 @@ export class DrizzleMerchOrderStore implements MerchOrderStore {
       byOrder.set(order.id, group);
     }
     const refunds = await this.appDb.db
-      .select({ refundId: merchRefund.id, orderId: merchRefund.orderId, itemIds: merchRefund.itemIds, amount: merchRefund.amount, refundedAt: merchRefund.updatedAt })
+      .select({ refundId: merchRefund.id, orderId: merchRefund.orderId, itemIds: merchRefund.itemIds, amount: sql<number>`${merchRefund.amount} + ${merchRefund.returnFee}`.mapWith(Number), refundedAt: merchRefund.updatedAt })
       .from(merchRefund)
       .innerJoin(merchOrder, eq(merchOrder.id, merchRefund.orderId))
       .where(and(eq(merchRefund.status, 'CANCELLED'), matches));

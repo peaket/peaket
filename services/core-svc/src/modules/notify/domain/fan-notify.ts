@@ -74,6 +74,8 @@ export type FanNoticeKind =
   // 남용으로 걸린 예매 제한과 그 소명의 결과(ADR-0625)
   | 'BOOKING_RESTRICTED'
   | 'RESTRICTION_APPEAL_DECIDED'
+  // 굿즈 반품의 거절·환급·계좌 요청(ADR-0628)
+  | 'MERCH_RETURN_UPDATED'
   | 'AD';
 
 /** 한 계정이 둘 수 있는 알림 신청 수 상한(남용 방지) */
@@ -145,6 +147,7 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'TRANSFER_RECLAIM_RESULT',
   'BOOKING_RESTRICTED',
   'RESTRICTION_APPEAL_DECIDED',
+  'MERCH_RETURN_UPDATED',
 ]);
 export const needsDubiousRetry = (kind: FanNoticeKind): boolean => DUBIOUS_RETRY_KINDS.has(kind);
 /** 신청 알림(신청 하나에 묶인 알림) */
@@ -257,6 +260,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'TRANSFER_RECLAIM_RESULT',
   'BOOKING_RESTRICTED',
   'RESTRICTION_APPEAL_DECIDED',
+  'MERCH_RETURN_UPDATED',
   'AD',
 ];
 
@@ -338,6 +342,8 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   // 예매 제한: 사유·결과·담당자가 적은 글은 넣지 않는다(ADR-0625)
   BOOKING_RESTRICTED: ['url', 'dueAt', 'endsAt'],
   RESTRICTION_APPEAL_DECIDED: ['url'],
+  // 굿즈 반품: 상품 이름·금액·거절 근거는 넣지 않는다(ADR-0628)
+  MERCH_RETURN_UPDATED: ['url', 'result'],
   AD: ['title', 'body', 'url', 'sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'],
 };
 /** 광고에 밝히는 보내는 회사의 연락처(정보통신망법 시행령 별표 6). 받는 사람의 개인정보가 아니므로 이메일·전화번호 꼴 검사에서 뺀다 */
@@ -681,8 +687,26 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
       return withLink('예매 이용 안내가 도착했습니다', `소명 화면에서 내용을 확인해 주세요. ${kstMinuteText(text('dueAt'))}까지 사정을 알려 주실 수 있습니다.`, text('url'));
     case 'RESTRICTION_APPEAL_DECIDED':
       return withLink('보내 주신 소명의 검토가 끝났습니다', '소명 화면에서 결과를 확인해 주세요.', text('url'));
+    case 'MERCH_RETURN_UPDATED':
+      return returnMessageOf(text('result'), text('url'));
     case 'AD':
       return withLink(text('title') ?? '피켓 소식', text('body') ?? '', text('url'));
+  }
+}
+
+/** 굿즈 반품 소식. 모르는 결과면 화면에서 확인하라고만 알린다 */
+function returnMessageOf(result: string | undefined, url: string | undefined): NoticeMessage {
+  switch (result) {
+    case 'REJECTED':
+      return withLink('반품을 확인하고 있습니다', '판매자가 반품을 받지 못한다고 답해 고객센터가 확인합니다. 결과를 다시 알려 드립니다.', url);
+    case 'DENIED':
+      return withLink('반품이 받아들여지지 않았습니다', '주문 상세에서 내용을 확인해 주세요. 궁금한 점은 고객 문의로 알려 주세요.', url);
+    case 'ACCOUNT_REQUIRED':
+      return withLink('환불받을 계좌를 알려 주세요', '반품한 상품이 도착했습니다. 주문 상세에서 계좌를 입력하면 바로 환불합니다.', url);
+    case 'REFUNDED':
+      return withLink('반품한 상품을 환불했습니다', '결제 수단에 따라 며칠 뒤에 보일 수 있습니다. 금액은 주문 상세에서 확인해 주세요.', url);
+    default:
+      return withLink('반품 소식이 있습니다', '주문 상세에서 확인해 주세요.', url);
   }
 }
 

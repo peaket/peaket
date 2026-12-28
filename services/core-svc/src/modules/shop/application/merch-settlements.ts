@@ -1,6 +1,6 @@
 // 상품 정산서 원천(settlement §4.5 'shop에서 넘겨받는 값'). payment-svc가 주 단위로 읽어 간다.
 import type { MerchOrderStore } from '../domain/merch-ports.js';
-import { MerchProblem, kstDayStart, type ProductSettlementItem, type RefundedOrderPage, type UnsettledOrder } from '../domain/merch.js';
+import { MerchProblem, kstDayStart, type ProductSettlementItem, type RefundedOrderPage, type SettlementReturnFee, type UnsettledOrder } from '../domain/merch.js';
 
 export interface ProductSettlementQuery {
   /** 없으면 아직 정산되지 않은 항목 전부다. 있으면 92일까지만 읽는다(앞 판의 payment-svc) */
@@ -21,8 +21,15 @@ export class MerchSettlements {
   }
 
   /** payment-svc가 정산서에 실은 항목을 알려 왔다. 다음 원천에서 뺀다(ADR-0538 결정 2) */
-  async markSettled(statementId: string, itemIds: readonly string[]): Promise<void> {
-    await this.store.markSettled(statementId, itemIds);
+  async markSettled(statementId: string, itemIds: readonly string[], returnFeeRefundIds: readonly string[] = []): Promise<void> {
+    if (itemIds.length > 0) await this.store.markSettled(statementId, itemIds);
+    if (returnFeeRefundIds.length > 0) await this.store.markReturnFeesSettled(statementId, returnFeeRefundIds);
+  }
+
+  /** 판매자에게 줄 반품 배송비(ADR-0539). 정산 기준일은 환급이 끝난 날이다 */
+  async returnFees(to: string): Promise<{ fees: SettlementReturnFee[] }> {
+    kstDayStart(to);
+    return { fees: await this.store.listReturnFees(to) };
   }
 
   /** 끝난 환급과 그 주문의 지금까지의 환급(계산 뒤 환급 미수금의 원천, ADR-0538 결정 4) */

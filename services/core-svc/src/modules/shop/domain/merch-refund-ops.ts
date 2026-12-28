@@ -137,7 +137,7 @@ function itemProblem(snapshot: MerchRefundOpsSnapshot, chains: readonly RefundCh
   if (q.action !== 'RECORD_PG_REFUND') return undefined;
   const canRecord = target.itemIds.every((id) => {
     const status = snapshot.itemStatuses.get(id);
-    return status === 'READY' || status === 'CANCELLED';
+    return target.kind === 'RETURN' ? status === 'RETURN_RECEIVED' || status === 'DISPUTED' : status === 'READY' || status === 'CANCELLED';
   });
   return canRecord ? undefined : 'REFUND_STATE';
 }

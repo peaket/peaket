@@ -55,6 +55,7 @@ import {
   type ShopPg,
   UNCLAIMED_REASON,
 } from '../domain/merch-order.js';
+import { returnFeeOf } from '../domain/merch-return.js';
 import type { MemoryProductStore } from './memory-product-store.js';
 
 interface JobRow extends ConfirmJob {
@@ -754,8 +755,8 @@ export class MemoryShopOrderStore implements ShopOrderStore {
   /** 환급 성공(결제사 확정·운영 기록). 미수령 환급은 이미 취소된 항목만, 구매자 취소는 아직 READY인 항목까지 환급으로 바꾼다 */
   #completeRefund(r: RefundState, nowMs: number): void {
     for (const i of this.#itemsOf(r)) {
-      const userCancel = r.kind !== 'UNCLAIMED';
-      const refundable = i.status === 'CANCELLED' || (userCancel && i.status === 'READY');
+      const userCancel = r.kind === 'USER_CANCEL';
+      const refundable = r.kind === 'RETURN' ? i.status === 'RETURN_RECEIVED' || i.status === 'DISPUTED' : i.status === 'CANCELLED' || (userCancel && i.status === 'READY');
       if (!refundable) continue;
       i.status = 'REFUNDED';
       if (userCancel) i.cancelReason = 'USER_CANCEL';
@@ -769,7 +770,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
 
   /** 성공 전 거절이면 취소 효력도 되돌린다(READY, 환급액 0). 새 키로 다시 취소할 수 있다(RV-30) */
   #restoreItems(r: RefundState): void {
-    if (r.kind === 'UNCLAIMED') return;
+    if (r.kind !== 'USER_CANCEL') return;
     for (const i of this.#itemsOf(r)) {
       if (i.status !== 'CANCELLED') continue;
       i.status = 'READY';
@@ -780,7 +781,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
 
   /** 결과를 기다리는 동안 항목을 취소로 둔다 */
   #holdItemsCancelled(r: RefundState): void {
-    if (r.kind === 'UNCLAIMED') return;
+    if (r.kind !== 'USER_CANCEL') return;
     for (const i of this.#itemsOf(r)) {
       if (i.status !== 'READY') continue;
       i.status = 'CANCELLED';
@@ -911,12 +912,13 @@ export class MemoryShopOrderStore implements ShopOrderStore {
     if (detail.order.fulfillment === 'WALLET' && i.entryOpensAtMs === undefined && i.reason === 'CHANGE_OF_MIND') throw merchReturnNotAllowed();
     const selected = resolveReturnItems(detail, i.itemIds, i.reason, i.entryOpensAtMs, i.nowMs);
     if (selected.some((item) => [...this.refundItems.values()].some((c) => c.itemId === item.itemId && c.resolvedAtMs === null))) throw merchReturnNotAllowed();
+    const returnFee = returnFeeOf(i.reason, selected.map((x) => this.#product(x.productId)?.returnShippingFee));
     for (const item of selected) {
       const stored = this.items.get(item.itemId)!;
       stored.status = 'RETURN_REQUESTED';
       stored.returnReason = i.reason;
       stored.returnTrackingNo = i.returnTrackingNo ?? null;
-      stored.returnRequestedAt = new Date(i.nowMs);
+      Object.assign(stored, { returnRequestedAt: new Date(i.nowMs), returnReceivedAt: null, returnAcceptedAt: null, returnResolvedAt: null, rejectReason: null, returnFee });
     }
     this.#remember(once, `return:${i.orderId}`);
     this.writes++;

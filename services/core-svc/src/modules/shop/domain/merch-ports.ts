@@ -7,7 +7,7 @@ import type {
   MerchRefundOpsConfirmRequest,
   MerchRefundOpsResendRequest,
 } from './merch-refund-ops.js';
-import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, RefundedOrderPage, UnsettledOrder } from './merch.js';
+import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, RefundedOrderPage, SettlementReturnFee, UnsettledOrder } from './merch.js';
 import type {
   AcceptBody,
   CancelStatus,
@@ -36,6 +36,10 @@ export interface MerchOrderStore {
   listSettlementItems(from: string | undefined, to: string): Promise<ProductSettlementItem[]>;
   /** 그 정산서에 든 항목에 표시한다. 이미 표시된 항목은 바꾸지 않는다 */
   markSettled(statementId: string, itemIds: readonly string[]): Promise<void>;
+  /** 그날(KST)까지 끝난 환급에서 뺀 반품 배송비 가운데 아직 정산서에 들지 않은 것 */
+  listReturnFees(to: string): Promise<SettlementReturnFee[]>;
+  /** 그 정산서에 든 반품 배송비에 표시한다. 이미 표시된 것은 바꾸지 않는다 */
+  markReturnFeesSettled(statementId: string, refundIds: readonly string[]): Promise<void>;
   /** (끝난 시각, 환급 ID) 차례로 after 뒤의 끝난 환급과, 그 주문들의 지금까지의 환급 */
   listRefundedOrders(after: { at: Date; refundId: string }, limit: number): Promise<RefundedOrderPage>;
   /** 한 판매자의 결제된 주문 가운데 정산할 수 있는 항목(정산 대기 금액의 원천). 다른 판매자의 줄은 읽지 않는다 */
@@ -334,6 +338,8 @@ export interface RefundRow {
   /** 이 환급이 덮는 항목 ID들. 계좌 다시 받기의 새 행이 같은 항목 자리를 다시 잡는다 */
   itemIds: string[];
   amount: number;
+  /** 환급액에서 뺀 반품 배송비(ADR-0539). 반품이 아니면 0이거나 없다 */
+  returnFee?: number;
   reason: string;
   status: 'REQUESTED' | 'CANCEL_PENDING' | 'CANCELLED' | 'REJECTED';
   createdAtMs: number;

@@ -1,6 +1,6 @@
 // 굿즈·부가 상품 반품 요청(POST /v1/shop/orders/{orderId}/returns, ADR-0315, POL-016 §1.4, planning/03 §2.13 I7~I10, P-T62).
 // 접수만 한다: 결제사를 부르지 않고 계좌도 받지 않으며 merch_refund 행을 만들지 않는다. 항목을 RETURN_REQUESTED로 바꾸고 바뀐 주문을 200으로 돌려준다.
-// 판매자 전이(I11~I15)의 순수 함수는 sellerReturnTransition에 두되 HTTP는 열지 않는다(BAT-610 잔여, 7.2.1).
+// 도착 확인·거절은 MerchPartner가, 그 뒤의 환급·분쟁·지연은 MerchReturns가 한다(ADR-0628).
 // 같은 키 다시 오기는 결과 참조 `return:{주문 ID}`가 경로 주문일 때만 세션 계정으로 그 주문을 읽어 답한다(아니면 404, ADR-0337 결정 6).
 import type { Clock, IdempotencyRequest } from '@peaket/platform';
 import { merchReturnNotAllowed, orderNotFound, resolveReturnItems, type ReturnReason } from '../domain/merch-order.js';

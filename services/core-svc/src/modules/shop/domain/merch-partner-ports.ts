@@ -29,7 +29,7 @@ export interface MerchPartnerStore {
     nowMs: number;
   }): Promise<PartnerShipmentOutcome>;
   /** 반품 도착 확인(I11). 같은 키 다시 오기는 처음 응답을 그대로 돌려준다 */
-  receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState>;
+  receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; buyerPaidShipping?: boolean; nowMs: number }): Promise<PartnerItemState>;
   /** 반품 거절(I13). 같은 키 다시 오기는 처음 응답을 그대로 돌려준다 */
   rejectArrival(
     once: IdempotencyRequest,

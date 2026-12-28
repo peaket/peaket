@@ -1,6 +1,6 @@
 // shop 주문·정산 원천 메모리 저장소(단위 시험·개발).
 import type { MerchOrderStore } from '../domain/merch-ports.js';
-import type { AttendeeRecord, MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, RefundedOrderPage, SettledRefund, UnsettledOrder } from '../domain/merch.js';
+import type { AttendeeRecord, MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, RefundedOrderPage, SettledRefund, SettlementReturnFee, UnsettledOrder } from '../domain/merch.js';
 import { allocateRefunds, isUnsettled, productSettlementItems, refundedOrder, unsettledOrders } from '../domain/merch.js';
 
 export class MemoryMerchOrderStore implements MerchOrderStore {
@@ -10,6 +10,8 @@ export class MemoryMerchOrderStore implements MerchOrderStore {
   readonly buyers = new Map<string, { buyerName: string; buyerPhone: string }>();
   /** 끝난 환급(merch_refund CANCELLED) */
   readonly refunds: SettledRefund[] = [];
+  /** 정산할 반품 배송비(표시되면 statementId가 붙는다) */
+  readonly returnFees: (SettlementReturnFee & { refundedOn: string; statementId?: string })[] = [];
 
   async insertOrder(order: MerchOrderRecord, items: readonly MerchOrderItemRecord[]): Promise<void> {
     this.orders.set(order.orderId, { ...order });
@@ -46,6 +48,14 @@ export class MemoryMerchOrderStore implements MerchOrderStore {
   async countAttendees(promoterId: string, eventId: string): Promise<{ bookings: number; tickets: number }> {
     const rows = this.#attendeeRows(promoterId, eventId);
     return { bookings: rows.length, tickets: rows.reduce((s, r) => s + r.quantity, 0) };
+  }
+
+  async listReturnFees(to: string): Promise<SettlementReturnFee[]> {
+    return this.returnFees.filter((f) => f.statementId === undefined && f.refundedOn <= to).map(({ refundId, promoterId, pg, pgStore, amount }) => ({ refundId, promoterId, pg, pgStore, amount }));
+  }
+
+  async markReturnFeesSettled(statementId: string, refundIds: readonly string[]): Promise<void> {
+    for (const f of this.returnFees) if (refundIds.includes(f.refundId)) f.statementId ??= statementId;
   }
 
   #orders(): { order: MerchOrderRecord; items: MerchOrderItemRecord[]; refunds: SettledRefund[] }[] {

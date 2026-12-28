@@ -16,7 +16,8 @@ import {
   returnableOf,
   type ShopOrderDetail,
 } from '../domain/merch-order.js';
-import type { MerchPayments, ShopOrderStore } from '../domain/merch-ports.js';
+import type { MerchPayments, RefundRow, ShopOrderStore } from '../domain/merch-ports.js';
+import type { MerchReturnStore } from '../domain/merch-return.js';
 
 export interface MerchReadDeps {
   store: ShopOrderStore;
@@ -26,6 +27,8 @@ export interface MerchReadDeps {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** 현장 수령 교환권 값(없으면 pickupVoucher를 싣지 않는다) */
   voucher?: { codeOf(orderId: string): string };
+  /** 취소·환급 이력. 없으면(옛 시험 조립) 이력을 싣지 않는다 */
+  refunds?: Pick<MerchReturnStore, 'refundsOf'>;
 }
 
 export type PaymentStatusView = {
@@ -46,6 +49,23 @@ const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
       resolve();
     });
   });
+
+/** 취소·환급 이력 한 줄. 결제사가 거절해 되돌린 구매자 취소는 항목이 그대로라 싣지 않는다 */
+function refundViewOf(r: RefundRow) {
+  const waitsForAccount = r.status === 'REJECTED' && r.failReason === 'REFUND_ACCOUNT_REQUIRED';
+  if (r.status === 'REJECTED' && !waitsForAccount && r.kind === 'USER_CANCEL') return [];
+  return [
+    {
+      cancellationId: r.refundId,
+      itemIds: r.itemIds,
+      refundAmount: r.amount,
+      deductedShippingFee: r.returnFee ?? 0,
+      refundDueAt: null,
+      status: r.status === 'CANCELLED' ? 'REFUNDED' : 'REFUND_PENDING',
+      refundAccountRequired: waitsForAccount,
+    },
+  ];
+}
 
 function summaryOf(d: ShopOrderDetail) {
   return {
@@ -97,6 +117,7 @@ export class MerchOrdersRead {
         returnReason: i.returnReason ?? null,
         returnTrackingNo: i.returnTrackingNo ?? null,
       })),
+      refunds: ((await this.d.refunds?.refundsOf(d.order.orderId)) ?? []).flatMap(refundViewOf),
       shippingFee: d.order.shippingFee,
       stockReservedUntil: d.order.status === 'CREATED' ? d.order.stockReservedUntil.toISOString() : null,
       purchaseConfirmedAt: d.order.purchaseConfirmedAt?.toISOString() ?? null,
