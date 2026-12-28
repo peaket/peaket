@@ -60,6 +60,7 @@ CREATE TABLE "walkup_sale_item" (
 	"unit_price" integer NOT NULL,
 	"ticket_id" uuid,
 	CONSTRAINT "walkup_sale_item_pkey" PRIMARY KEY("sale_id","seat_id"),
+	CONSTRAINT "walkup_sale_item_sale_id_walkup_sale_id_fk" FOREIGN KEY ("sale_id") REFERENCES "public"."walkup_sale"("id"),
 	CONSTRAINT "walkup_sale_item_price_check" CHECK ("walkup_sale_item"."unit_price" >= 0)
 );
 --> statement-breakpoint
@@ -73,12 +74,10 @@ CREATE TABLE "walkup_window" (
 --> statement-breakpoint
 ALTER TABLE "seat_sale" ALTER COLUMN "account_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "seat_sale" ADD COLUMN "channel" text DEFAULT 'ONLINE' NOT NULL;--> statement-breakpoint
-ALTER TABLE "walkup_sale_item" ADD CONSTRAINT "walkup_sale_item_sale_id_walkup_sale_id_fk" FOREIGN KEY ("sale_id") REFERENCES "public"."walkup_sale"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "walkup_sale_idempotency_key" ON "walkup_sale" USING btree ("event_id","seller_account_id","idempotency_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "walkup_sale_held_key" ON "walkup_sale" USING btree ("event_id","seller_account_id") WHERE "walkup_sale"."status" = 'HELD';--> statement-breakpoint
 CREATE INDEX "walkup_sale_event_idx" ON "walkup_sale" USING btree ("event_id","created_at");--> statement-breakpoint
 CREATE INDEX "walkup_sale_due_idx" ON "walkup_sale" USING btree ("next_check_at") WHERE "walkup_sale"."next_check_at" is not null;--> statement-breakpoint
 CREATE INDEX "walkup_sale_event_event_idx" ON "walkup_sale_event" USING btree ("event_id","occurred_at");--> statement-breakpoint
 CREATE INDEX "walkup_sale_item_ticket_idx" ON "walkup_sale_item" USING btree ("ticket_id") WHERE "walkup_sale_item"."ticket_id" is not null;--> statement-breakpoint
-ALTER TABLE "seat_sale" ADD CONSTRAINT "seat_sale_channel_account_check" CHECK (("seat_sale"."channel" = 'ONLINE' and "seat_sale"."account_id" is not null) or ("seat_sale"."channel" = 'WALKUP' and "seat_sale"."account_id" is null)) NOT VALID;--> statement-breakpoint
-ALTER TABLE "seat_sale" VALIDATE CONSTRAINT "seat_sale_channel_account_check";
+ALTER TABLE "seat_sale" ADD CONSTRAINT "seat_sale_channel_account_check" CHECK (("seat_sale"."channel" = 'ONLINE' and "seat_sale"."account_id" is not null) or ("seat_sale"."channel" = 'WALKUP' and "seat_sale"."account_id" is null)) NOT VALID;

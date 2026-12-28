@@ -1209,6 +1209,13 @@
     "reason": "F-05-11-merge-purchase 계정 병합 확인이 계정으로 홀드 원장을 찾는 (account_id, held_at) 인덱스(계획 docs/review/plans/F-05-11-merge-purchase.md 감독 결정 D-2 (가)). seat_hold는 회차 ID 범위 월 파티션 표라 부모에 CONCURRENTLY를 쓸 수 없고 파티션 이름이 날짜로 정해져 정적 파일이 파티션마다 동시 생성을 적을 수 없다. purchase는 운영 전이라 0028·0048과 같이 트랜잭션 안에서 만들고(원장 적재는 비동기라 잠깐 기다릴 뿐이다), 운영 뒤에 같은 일이면 docs/devops.md §7.2 정식 꼴(파티션마다 CONCURRENTLY + 부모 ON ONLY + ATTACH PARTITION)로 한다",
     "expiresAt": "2027-06-30"
   },
+  "services/purchase-svc/migrations/0055_walkup_sale.sql": {
+    "rules": [
+      "ban-drop-not-null"
+    ],
+    "reason": "ADR-0648: 매표소 판매에는 계정이 없어 seat_sale.account_id를 비울 수 있게 하고, 온라인 판매에 계정이 꼭 있는 것은 seat_sale_channel_account_check가 지킨다. 계정이 빈 행은 매표소를 켠 뒤에만 생겨 앞 판 앱은 읽지 않는다. 소유자 승인 2026-12-29",
+    "expiresAt": "2027-06-30"
+  },
   "services/ticket-svc/migrations/0004_scanner_version_vector.sql": {
     "rules": [
       "ban-drop-constraint",
@@ -1253,6 +1260,13 @@
       "renaming-table"
     ],
     "reason": "ADR-0588: 옛 표를 기본 파티션으로 바꾸며 같은 트랜잭션에서 같은 이름의 새 표를 세운다. 앞선 판의 앱도 그대로 읽고 쓴다. 소유자 승인 2026-12-25(D25-23)",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0045_paper_ticket.sql": {
+    "rules": [
+      "ban-drop-not-null"
+    ],
+    "reason": "ADR-0648: 종이 표에는 계정이 없어 ticket·ticket_issue의 계정 칸을 비울 수 있게 한다. 온라인 표에 계정이 꼭 있는 것은 ticket_paper_account_check가 지킨다. 종이 표는 매표소를 켠 뒤에만 생겨 앞 판 앱은 읽지 않는다. 소유자 승인 2026-12-29",
     "expiresAt": "2027-06-30"
   },
   "services/v0-monolith/migrations/0001_v0_sale.sql": {
