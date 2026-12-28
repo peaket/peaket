@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 066cd407d768daae120a42cc2ae522262a339650e6178f106481a690ee73e720
+# openapi info.version 1.0.0-draft · 계약 sha256 db01cb1b9273f01d0260ddc0762c1583c891b482003e1a2137625d2f2e1a6099
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -154,6 +154,10 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/events(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/events/[^/]+/bot-review(/.*)?
           method: TRACE
         - path:
@@ -268,10 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/promoters(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/receivables(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,10 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/receivables(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/research-exports(/.*)?
@@ -811,6 +815,14 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/artists/[^/]+/aliases
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/events
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/events
           method: OPTIONS
         - path:
             type: RegularExpression

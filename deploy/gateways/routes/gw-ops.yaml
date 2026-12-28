@@ -276,6 +276,9 @@ spec:
             type: PathPrefix
             value: /v1/ops/productions
         - path:
+            type: Exact
+            value: /v1/ops/events
+        - path:
             type: PathPrefix
             value: /v1/ops/events/{eventId}/scale-changes
         - path:

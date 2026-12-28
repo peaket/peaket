@@ -171,6 +171,7 @@ import type {
   ListOpsDecisionsParams,
   ListOpsEventBotReviewSamplesParams,
   ListOpsEventCancellationsParams,
+  ListOpsEventsParams,
   ListOpsFanCasesParams,
   ListOpsFanOrdersParams,
   ListOpsFanQueueEntriesParams,
@@ -207,6 +208,7 @@ import type {
   OpsBotReviewJudgement,
   OpsBotReviewJudgementCreate,
   OpsBotReviewSamplePage,
+  OpsEventList,
   OpsFanDetail,
   OpsFanLookupCreate,
   OpsFanOrderPage,
@@ -7575,6 +7577,64 @@ return orvalFetch<putOpsProductionAliasesResponseSuccess>(getPutOpsProductionAli
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(putOpsProductionAliasesBody)
+  }
+);}
+
+
+export type listOpsEventsResponse200 = {
+  data: OpsEventList
+  status: 200
+}
+
+export type listOpsEventsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsEventsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsEventsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsEventsResponseSuccess = (listOpsEventsResponse200) & {
+  headers: Headers;
+};
+export type listOpsEventsResponseError = (listOpsEventsResponse400 | listOpsEventsResponse401 | listOpsEventsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsEventsUrl = (params?: ListOpsEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/events?${stringifiedParams}` : `/v1/ops/events`
+}
+
+/**
+ * SCR-029·030·031·067~070, ADR-0645. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store
+ * @summary 관제가 지켜볼 회차 고르기
+ */
+export const listOpsEvents = async (params?: ListOpsEventsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsEventsResponseSuccess> => {
+
+  return orvalFetch<listOpsEventsResponseSuccess>(getListOpsEventsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

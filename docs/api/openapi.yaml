@@ -3901,6 +3901,28 @@ components:
         derivatives: { type: object, description: "파생본 주소 표. 키는 '{폭}.{avif|webp}'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다", additionalProperties: { type: string, format: uri } }
         takenDownAt: { type: [string, 'null'], format: date-time, description: "관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다" }
     ImageTakedownBasis: { type: string, enum: [LEGAL_REPORT, RIGHTS, POLICY], description: "공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)" }
+    OpsEventList:
+      type: object
+      description: "관제의 회차 고르기 목록(ADR-0645). 판매 승인된 적이 있는 회차만 싣는다"
+      required: [items, hasMore]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/OpsEventItem' } }
+        hasMore: { type: boolean, description: "한도보다 많다. 이름으로 좁힌다" }
+    OpsEventItem:
+      type: object
+      description: "관제가 고르는 회차 하나. 파트너 연락처·매출 같은 값은 싣지 않는다"
+      required: [eventId, productionId, title, promoterName, placeName, openAt, saleEndsAt, startsAt, status, scale]
+      properties:
+        eventId: { type: string, format: uuid }
+        productionId: { type: string, format: uuid }
+        title: { type: string, description: "공연 이름" }
+        promoterName: { type: string, description: "파트너사 상호" }
+        placeName: { type: [string, 'null'], description: "공연장 이름. 승인 때 잇지 않았으면 null" }
+        openAt: { type: string, format: date-time, description: "판매 시작" }
+        saleEndsAt: { type: string, format: date-time, description: "판매 끝(공연 시작 24시간 전, ADR-0064)" }
+        startsAt: { type: string, format: date-time, description: "공연 시작" }
+        status: { type: string, enum: [SCHEDULED, CANCELLED, POSTPONED] }
+        scale: { type: string, enum: [LARGE, MEDIUM, SMALL], description: "판매 승인 때 정한 규모" }
     OpsProductionSearch:
       type: object
       description: "관제의 공연 찾기 결과(SCR-048 ⑧)"
@@ -7891,6 +7913,8 @@ paths:
     put: { operationId: putOpsPlaceAliases, tags: [ops], x-peaket-roles: [operator, commander], summary: "공연장 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)", description: "POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 검색에만 쓰고 화면 이름은 바꾸지 않는다. 다음 판 확인 때 자동완성 사전에 반영된다", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { name: placeId, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [aliases, reason], properties: { aliases: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 100 }, description: "20개 [가정]까지" }, reason: { type: string, minLength: 1, maxLength: 500 } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 운영자가 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 고침 }, '404': { $ref: '#/components/responses/Problem', description: 없음 } } }
   /v1/ops/productions/{productionId}/aliases:
     put: { operationId: putOpsProductionAliases, tags: [ops], x-peaket-roles: [operator, commander], summary: "공연 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)", description: "POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 파트너가 등록 때 적은 다른 이름을 승인 뒤에도 고친다(재승인 대상 아님). 검색에만 쓴다", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ProductionId' }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [aliases, reason], properties: { aliases: { type: array, maxItems: 5, items: { type: string, minLength: 1, maxLength: 100 }, description: "5개 [가정]까지" }, reason: { type: string, minLength: 1, maxLength: 500 } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 운영자가 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 고침 }, '404': { $ref: '#/components/responses/Problem', description: 없음 } } }
+  /v1/ops/events:
+    get: { operationId: listOpsEvents, tags: [ops], x-peaket-roles: [viewer, operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "관제가 지켜볼 회차 고르기", description: "SCR-029·030·031·067~070, ADR-0645. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: q, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100, pattern: "\\S" } }, { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsEventList' } } } }, '400': { $ref: '#/components/responses/Problem', description: "찾을 글이 비었거나 너무 김, limit 범위 밖" }, '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" } } }
   /v1/ops/productions:
     get: { operationId: listOpsProductions, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "공연 찾기(이름, 또는 공연·회차·그림의 ID나 주소)", description: "SCR-048 ⑧, ADR-0582 결정 6. 글에 UUID가 있으면 그 공연·회차·공연 그림이 든 공연을 주고(그림 주소를 그대로 붙여 넣을 수 있다), 없으면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 20개까지 준다. 등록 중인 공연도 나온다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200, pattern: "\\S" } }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionSearch' } } } }, '400': { $ref: '#/components/responses/Problem', description: "찾을 글이 없거나 너무 김" }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" } } }
   /v1/ops/productions/{productionId}/images:

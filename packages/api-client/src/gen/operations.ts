@@ -415,6 +415,7 @@ export type OperationId =
   | 'listOpsDecisions'
   | 'listOpsEventBotReviewSamples'
   | 'listOpsEventCancellations'
+  | 'listOpsEvents'
   | 'listOpsEvidenceBundles'
   | 'listOpsExternalPosts'
   | 'listOpsFanCases'
@@ -934,6 +935,7 @@ export const OPERATIONS = {
   listOpsDecisions: {operationId: "listOpsDecisions",method: "GET",path: "/v1/ops/decisions",host: "ops-api",kind: "read",cookie: true,query: ["checkResult","cursor","eventId","limit","status"]},
   listOpsEventBotReviewSamples: {operationId: "listOpsEventBotReviewSamples",method: "GET",path: "/v1/ops/events/{eventId}/bot-review-samples",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","reviewKind","status"]},
   listOpsEventCancellations: {operationId: "listOpsEventCancellations",method: "GET",path: "/v1/ops/event-cancellations",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","status"]},
+  listOpsEvents: {operationId: "listOpsEvents",method: "GET",path: "/v1/ops/events",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["limit","q"]},
   listOpsEvidenceBundles: {operationId: "listOpsEvidenceBundles",method: "GET",path: "/v1/ops/evidence-bundles",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
   listOpsExternalPosts: {operationId: "listOpsExternalPosts",method: "GET",path: "/v1/ops/external-posts",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit"]},
   listOpsFanCases: {operationId: "listOpsFanCases",method: "GET",path: "/v1/ops/fans/{accountId}/cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},

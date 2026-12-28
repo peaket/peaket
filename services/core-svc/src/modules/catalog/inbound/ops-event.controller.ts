@@ -1,17 +1,44 @@
-// 받는 층: 회차 규모 올리기(openapi POST /v1/ops/events/{eventId}/scale-changes, ADR-0078 결정 1, POL-030).
+// 받는 층: 관제 회차 고르기(openapi listOpsEvents, ADR-0645)와 회차 규모 올리기(openapi POST /v1/ops/events/{eventId}/scale-changes, ADR-0078 결정 1, POL-030).
 // 올리기는 operator 이상, 간격 예외는 재인증한 commander만 쓴다. 수요 예측 조회(GET …/demand-forecast)는 ops-svc가 받는다(ADR-0416 결정 1).
-import { Controller, HttpCode, Post, Req } from '@nestjs/common';
-import { CreateOpsEventScaleChangeBody, GetOpsEventDemandForecastParams } from '@peaket/contracts/openapi/ops';
-import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import { Controller, Get, Header, HttpCode, Post, Req } from '@nestjs/common';
+import { CreateOpsEventScaleChangeBody, GetOpsEventDemandForecastParams, ListOpsEventsQueryParams } from '@peaket/contracts/openapi/ops';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ChangeEventScale } from '../application/change-event-scale.js';
+import { ListOpsEvents } from '../application/list-ops-events.js';
 
 const ScaleChangeResponse = z.object({ applied: z.literal(true) }).strict();
+const EventItem = z
+  .object({
+    eventId: z.string(),
+    productionId: z.string(),
+    title: z.string(),
+    promoterName: z.string(),
+    placeName: z.string().nullable(),
+    openAt: z.string(),
+    saleEndsAt: z.string(),
+    startsAt: z.string(),
+    status: z.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']),
+    scale: z.enum(['LARGE', 'MEDIUM', 'SMALL']),
+  })
+  .strict();
+const EventList = z.object({ items: z.array(EventItem), hasMore: z.boolean() }).strict();
 
 @Controller('v1/ops/events')
 export class OpsEventController {
-  constructor(private readonly scaleChange: ChangeEventScale) {}
+  constructor(
+    private readonly scaleChange: ChangeEventScale,
+    private readonly events: ListOpsEvents,
+  ) {}
+
+  @Get()
+  @Header('cache-control', 'no-store')
+  @ContractRouteSchema({ responses: { 200: EventList } })
+  @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
+  async list(@ContractQuery(ListOpsEventsQueryParams) query: z.output<typeof ListOpsEventsQueryParams>) {
+    return this.events.run(query);
+  }
 
   @Post(':eventId/scale-changes')
   @ContractRouteSchema({ responses: { 200: ScaleChangeResponse } })

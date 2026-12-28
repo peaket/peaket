@@ -12,6 +12,10 @@ import { OpsArtistController, OpsPlaceController, OpsProductionAliasController }
 import { OpsCatalog } from './application/ops-catalog.js';
 import { OPS_CATALOG_STORE } from './domain/ops-catalog-ports.js';
 import { DrizzleOpsCatalog } from './adapters/db/drizzle-ops-catalog.js';
+import { DrizzleOpsEventList } from './adapters/db/drizzle-ops-event-list.js';
+import { MemoryOpsEventList } from './adapters/memory-ops-event-list.js';
+import { ListOpsEvents } from './application/list-ops-events.js';
+import { OPS_EVENT_LIST_STORE } from './domain/ops-event-list.js';
 import { inlineCpuTasks } from './adapters/cpu-tasks.js';
 import { CPU_TASKS, type CpuTasks } from './domain/cpu-tasks.js';
 import { LogCdnInvalidation, MemoryCdnInvalidation, unavailableImageProcessing, unavailableSeatmapParser } from './adapters/cdn-invalidation.js';
@@ -364,7 +368,7 @@ export class CatalogModule implements NestModule {
           partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
-    const shared = [ScaleChangeAudits, GetEventSummary, CreateProduction, FirstSeatmap, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const shared = [ListOpsEvents, ScaleChangeAudits, GetEventSummary, CreateProduction, FirstSeatmap, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, PartnerDrafts, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, PublishApprovedLayout, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
     const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerDraftController, PartnerProductionDraftImageController, PartnerDraftSeatmapImportController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalSeatLayoutController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
@@ -387,6 +391,7 @@ export class CatalogModule implements NestModule {
           { provide: PARTNER_DATABASE, useValue: o.partnerDatabase },
           { provide: CATALOG_REPOSITORY, useClass: DrizzleCatalogRepository },
           { provide: OPS_CATALOG_STORE, useFactory: (db: Database) => new DrizzleOpsCatalog(db), inject: [OPS_DATABASE] },
+          { provide: OPS_EVENT_LIST_STORE, useFactory: (db: Database) => new DrizzleOpsEventList(db), inject: [OPS_DATABASE] },
           { provide: PARTNER_PRODUCTION_MEDIA, useClass: DrizzleProductionMedia },
           { provide: DISPLAY_IMAGE_HOLDS, useFactory: (db: Database) => new DrizzleDisplayImageHolds(db), inject: [DATABASE] },
           { provide: SEATMAP_LAYOUT_STORE, useClass: DrizzleSeatmapLayoutStore },
@@ -458,6 +463,7 @@ export class CatalogModule implements NestModule {
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
         { provide: CATALOG_REPOSITORY, useValue: repo },
         { provide: OPS_CATALOG_STORE, useExisting: CATALOG_REPOSITORY },
+        { provide: OPS_EVENT_LIST_STORE, useValue: new MemoryOpsEventList(repo) },
         { provide: PARTNER_PRODUCTION_MEDIA, useValue: new MemoryProductionMedia(repo) },
         { provide: DISPLAY_IMAGE_HOLDS, useValue: new MemoryDisplayImageHolds(repo) },
         { provide: SEATMAP_LAYOUT_STORE, useValue: new MemorySeatmapLayoutStore(repo) },
