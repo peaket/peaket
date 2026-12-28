@@ -147,6 +147,8 @@ export interface WalkupSale {
   ticketsReady?: boolean;
   mine: boolean;
   stopRequested: boolean;
+  /** 결제 중일 때만. 단말기가 마지막으로 카드를 거절한 시각 */
+  cardDeclinedAt?: string;
   cancellable: boolean;
   refundAmount?: number;
   refundStatus?: 'PENDING' | 'DONE' | 'FAILED';

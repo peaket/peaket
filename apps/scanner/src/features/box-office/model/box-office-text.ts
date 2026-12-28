@@ -22,16 +22,22 @@ export const BLOCKER_TEXT: Record<BoxOfficeBlocker, string> = {
   PAYMENT_UNAVAILABLE: '결제 단말기를 쓸 수 없습니다. 파트너 담당자에게 확인해 주세요',
 };
 
-type SaleStatusInput = Pick<WalkupSale, 'status' | 'stopRequested' | 'ticketsReady' | 'printedAt' | 'refundStatus'>;
+type SaleStatusInput = Pick<WalkupSale, 'status' | 'stopRequested' | 'ticketsReady' | 'printedAt' | 'refundStatus' | 'cardDeclinedAt'>;
 
 /** 판매 한 줄의 상태 이름. 결과를 모르는 결제를 실패라고 말하지 않는다 */
 export function saleStatusOf(sale: SaleStatusInput): { label: string; tone: Tone } {
   if (sale.status === 'HELD') return { label: '좌석 잡음', tone: 'primary' };
-  if (sale.status === 'COLLECTING') return sale.stopRequested ? { label: '그만두는 중', tone: 'warning' } : { label: '결제 확인 중', tone: 'warning' };
+  if (sale.status === 'COLLECTING') return collectingStatusOf(sale);
   if (sale.status === 'RELEASED') return { label: '팔지 않음', tone: 'neutral' };
   if (sale.status === 'CANCELED') return canceledStatusOf(sale.refundStatus);
   if (!sale.ticketsReady) return { label: '표 만드는 중', tone: 'primary' };
   return sale.printedAt === undefined ? { label: '표 인쇄 전', tone: 'warning' } : { label: '판매 완료', tone: 'success' };
+}
+
+/** 거절돼도 단말기는 다른 카드를 기다린다. 그래서 끝난 판매처럼 말하지 않는다 */
+function collectingStatusOf(sale: SaleStatusInput): { label: string; tone: Tone } {
+  if (sale.stopRequested) return { label: '그만두는 중', tone: 'warning' };
+  return sale.cardDeclinedAt !== undefined ? { label: '카드 거절됨', tone: 'danger' } : { label: '결제 확인 중', tone: 'warning' };
 }
 
 function canceledStatusOf(refund: WalkupSale['refundStatus']): { label: string; tone: Tone } {

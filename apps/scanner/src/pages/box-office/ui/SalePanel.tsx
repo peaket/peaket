@@ -81,7 +81,13 @@ function CollectingStep({ sale, desk, isLocked }: CollectingStepProps) {
   if (sale.stopRequested) return <p className="t-md">결제사에 받은 돈이 없는지 확인하고 있습니다. 확인되면 좌석이 저절로 풀리고, 이미 결제됐으면 판매가 끝난 것으로 바뀝니다.</p>;
   return (
     <>
-      <p className="t-lg fw-b">단말기에 카드를 대거나 꽂아 주세요</p>
+      {sale.cardDeclinedAt !== undefined ? (
+        // 다시 거절되면 새로 읽어 주게 시각을 key로 쓴다
+        <p className="t-lg fw-b" role="alert" key={sale.cardDeclinedAt} style={{ color: "var(--danger)" }}>
+          카드가 거절됐습니다({kstTime(sale.cardDeclinedAt)})
+        </p>
+      ) : null}
+      <p className="t-lg fw-b">{sale.cardDeclinedAt !== undefined ? "단말기에 다른 카드를 대거나, 결제를 그만둬 주세요" : "단말기에 카드를 대거나 꽂아 주세요"}</p>
       <p className="t-md">결제사가 확인하면 저절로 다음 단계로 넘어갑니다. 확인이 늦어져도 다시 결제하지 마세요. 그동안 다음 손님을 받을 수 있습니다.</p>
       <button className="btn btn-outline btn-lg btn-block" type="button" disabled={isLocked} onClick={() => void desk.stopSale(sale.saleId)}>
         결제 그만두기

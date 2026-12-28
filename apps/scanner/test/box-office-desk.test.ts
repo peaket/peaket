@@ -200,6 +200,13 @@ test('BX-T7 ⑫ 이미 입장한 표라 다시 뽑기를 거절당하면 인쇄�
   assert.match(notice?.text ?? '', /이미 입장/);
 });
 
+test('BX-T6 ⑰ 카드가 거절되면 거절됐다고 말하고, 그만두는 중이면 그 말을 앞세운다', () => {
+  const collecting = { status: 'COLLECTING', stopRequested: false } as const;
+  assert.deepEqual(saleStatusOf(collecting), { label: '결제 확인 중', tone: 'warning' });
+  assert.deepEqual(saleStatusOf({ ...collecting, cardDeclinedAt: NOW }), { label: '카드 거절됨', tone: 'danger' });
+  assert.deepEqual(saleStatusOf({ ...collecting, stopRequested: true, cardDeclinedAt: NOW }).label, '그만두는 중');
+});
+
 test('BX-T5 ⑧ 결과를 기다리는 판매가 있으면 2초, 없으면 15초마다 다시 읽고, 화면을 떠나면 멈춘다', async () => {
   const s = stage();
   s.desk.start();

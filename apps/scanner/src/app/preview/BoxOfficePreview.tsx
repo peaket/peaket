@@ -9,7 +9,7 @@ import { PreviewSwitcher, usePreviewState } from "./preview";
 import { PreviewStrip } from "./PreviewStrip";
 import { previewBoxOffice } from "./box-office-preview-api";
 
-export const BOX_OFFICE_STATES = ["좌석 고르기", "좌석 잡음", "결제 확인 중", "표 인쇄 전", "취소·다시 뽑기(책임자)", "열기 전(책임자)", "오프라인", "좌석 없음"] as const;
+export const BOX_OFFICE_STATES = ["좌석 고르기", "좌석 잡음", "결제 확인 중", "카드 거절됨", "표 인쇄 전", "취소·다시 뽑기(책임자)", "열기 전(책임자)", "오프라인", "좌석 없음"] as const;
 export type BoxOfficePreviewState = (typeof BOX_OFFICE_STATES)[number];
 
 export function BoxOfficePreview() {

@@ -33,6 +33,7 @@ const SOLD: Partial<WalkupSale> = { status: "SOLD", ticketsReady: true, cancella
 const FIRST_SALE: Partial<Record<BoxOfficePreviewState, WalkupSale>> = {
   "좌석 잡음": saleOf({}),
   "결제 확인 중": saleOf({ status: "COLLECTING" }),
+  "카드 거절됨": saleOf({ status: "COLLECTING", cardDeclinedAt: new Date().toISOString() }),
   "표 인쇄 전": saleOf(SOLD),
   "취소·다시 뽑기(책임자)": saleOf({ ...SOLD, printedAt: new Date().toISOString(), mine: false }),
 };
