@@ -79,7 +79,8 @@ function rotatedWithinDay(keys: readonly StoredKey[], nowMs: number): boolean {
   return keys.some((k) => k !== first && k.registeredAtMs > nowMs - 24 * 60 * 60_000);
 }
 
-export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStore {  /** 시험·로컬 조립에서 같은 티켓의 키를 양도 저장소가 폐기할 수 있게 인스턴스를 모은다(운영은 Drizzle이 한 트랜잭션에서 폐기한다) */
+export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStore {
+  /** 시험·로컬 조립에서 같은 티켓의 키를 양도 저장소가 폐기할 수 있게 인스턴스를 모은다(운영은 Drizzle이 한 트랜잭션에서 폐기한다) */
   static readonly instances: MemoryDeviceKeyStore[] = [];
   readonly tickets = new Map<string, MemoryDeviceKeyTicket>();
   readonly keys = new Map<string, StoredKey[]>();
@@ -94,6 +95,13 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
   /** 같은 프로세스의 메모리 저장소들이 가진 그 표의 유효 키를 모두 폐기한다(양도·돌려주기 시험 조립) */
   revokeActive(ticketId: string, nowMs: number): void {
     for (const k of this.keys.get(ticketId) ?? []) if (k.revokedAtMs === undefined) k.revokedAtMs = nowMs;
+  }
+
+  /** 돌려주기로 결제자에게 돌아온 표(운영은 ticket_return 행으로 안다) */
+  readonly #returned = new Set<string>();
+
+  markReturned(ticketId: string): void {
+    this.#returned.add(ticketId);
   }
 
   seedTicket(t: MemoryDeviceKeyTicket): void {
@@ -116,8 +124,8 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     const started = entryStarted(ticket, i.nowMs);
     const frozen = started ? entryStartedRejection(i, active !== undefined) : undefined;
     if (frozen) return frozen;
-    // TRANSFER는 양도로 보유자가 바뀐 뒤에만 쓴다. 결제자 그대로면 양도 수락 전이므로 거절한다.
-    if (i.reason === 'TRANSFER' && ticket.accountId === (ticket.payerAccountId ?? ticket.accountId)) return { kind: 'TRANSFER_NOT_ALLOWED' };
+    // TRANSFER는 보유자가 바뀐 뒤(양도 수락·돌려받기)에만 쓴다. 결제자 그대로이고 돌려받은 적도 없으면 양도 수락 전이므로 거절한다.
+    if (i.reason === 'TRANSFER' && ticket.accountId === (ticket.payerAccountId ?? ticket.accountId) && !this.#returned.has(i.ticketId)) return { kind: 'TRANSFER_NOT_ALLOWED' };
     // 입장 시작 전 재발급: 재인증 없는 REISSUE와, 이미 키가 있는 ISSUE(첫 등록이 아니다)는 재인증 뒤 다시 받는다
     if (reissueUnverified || (i.reason === 'ISSUE' && active && !i.reauthVerified)) return { kind: 'REISSUE_REQUIRED' };
     const isRotation = i.reason === 'REISSUE' || (i.reason === 'ISSUE' && active !== undefined);
@@ -212,6 +220,11 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     if (match.length > 0) return 'REVOKED';
     return 'UNKNOWN';
   }
+}
+
+/** 같은 프로세스의 메모리 기기 키 저장소에 그 표를 돌려받았다고 알린다(운영의 ticket_return 행) */
+export function markMemoryTicketReturned(ticketId: string): void {
+  for (const store of MemoryDeviceKeyStore.instances) store.markReturned(ticketId);
 }
 
 /** 같은 프로세스의 메모리 기기 키 저장소에서 그 표의 유효 키를 폐기한다(양도 저장소의 메모리 짝) */

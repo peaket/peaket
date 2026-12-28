@@ -126,6 +126,9 @@ describe('기기 키 등록·폐기 [GAT-140]', () => {
 
     store.seedTicket({ ticketId: TICKET, eventId: EVENT, accountId: ACCOUNT, payerAccountId: ACCOUNT });
     await expect(keys.register(register({ publicKeyJwk: await publicJwk(), reason: 'TRANSFER' }))).rejects.toMatchObject({ code: 'TRANSFER_NOT_ALLOWED' });
+    // 받은 사람이 돌려준 표는 결제자가 다시 자기 기기에 등록할 수 있다(DrizzleDeviceKeyStore와 같다)
+    store.markReturned(TICKET);
+    expect((await keys.register(register({ publicKeyJwk: await publicJwk(), reason: 'TRANSFER' }))).keyId).toMatch(/^[A-Za-z0-9_-]{11}$/);
   });
 });
 
