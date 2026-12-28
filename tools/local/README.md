@@ -120,7 +120,7 @@ node --test "tools/local/*.test.mjs"
 | `telemetry-objects.mjs` | `telemetry-ingest`의 덧씌우기(라우트 백엔드를 실제 수집기 `observability/telemetry-ingest:8080`으로, observability ReferenceGrant 함께)·대역 라우트·helm·docker 인자(F-01-12, ADR-0439) |
 | `chart.test.mjs` | 공용 차트(`deploy/charts/peaket-service`) 렌더 시험 |
 | `dashboards.mjs` | 서비스마다 템플릿 대시보드 JSON을 만든다(첫 행 네 신호). `--check`는 커밋된 파일과 견준다 |
-| `dev-clickhouse.mjs` | 호스트 개발 스택의 ClickHouse. 컨테이너 인자, 표·사용자 넣기, DB의 판매·좌석 수를 실시간 표로 옮기기. `dev-stack.mjs`가 부른다 |
+| `dev-clickhouse.mjs` | 호스트 개발 스택의 ClickHouse. 컨테이너 인자, 표·사용자 넣기, core DB의 판매 대상 좌석 수를 옮기기. `dev-stack.mjs`가 부른다 |
 | `access-log-jobs.mjs` | 법정 접속기록 5분 대조·일 해시 앵커·하루 사본 내보내기/복원(기능 F-01-8, V-T21~V-T23). `--reconcile`은 인자 대신 `--clickhouse`·`--envoy`로 실제 행 수와 원천 요청 수를 읽고, 원천 0은 종료 1, 빈 `seq`만 경보로 세며 중복은 세지 않는다. `--anchor`는 ClickHouse·앵커 파일을 읽어 원천·적재·파일 행 수·SHA-256을 견주고, `--copy`/`--restore`는 ClickHouse HTTP의 Parquet 결과를 S3 호환 서버(Object Lock)에 올리고 다시 넣는다. `--purge`는 3개월이 지난 하루 파티션을 `DROP PARTITION`으로 지우고 `ACCESS_LOG_PARTITION_PURGE`(PLANNED·DROPPED·FAILED)를, `--admin-copy`는 관리 계정 줄만 `ADMIN_ACCESS_LOG`로, `--reapply`는 스냅샷 뒤 파기 기록의 날짜를 다시 지운다(기능 F-02-4, OPS-330). T3(2026-12-02)부터 `--reconcile`·`--anchor`·`--copy`·`--restore`도 `--metrics <파일>`로 Pushgateway에 밀 지표를 쓰고, Object Lock PUT에는 `Content-MD5`를 붙인다 |
 | `observability.test.mjs` | 대시보드 생성기, Prometheus·Grafana 매니페스트(다이제스트·권한·익명 보기·클러스터 안 주소), 차트의 수집 주석 시험 |
 | `e2e/observability.e2e.mjs` | 실제 kind에서 수집·대시보드 조회 식·Grafana 익명 보기를 봅니다 |
@@ -169,8 +169,8 @@ node tools/local/dev-stack.mjs status
 - realtime-gw(좌석 실시간)는 팬 게이트웨이 대역(4010)이 `/v1/events/{eventId}/seats/stream`을 넘겨 붙는다. 좌석 화면은 전체 보기에서는 구독하지 않고, 확대해 구역이 크게 보일 때만 변경을 받는다.
 - 파트너 판매 현황은 실시간 집계 저장소(ClickHouse, 컨테이너 `peaket-dev-clickhouse`, 메모리 1.5GB까지)에서 읽는다. 표와 사용자는 운영과 같은 SQL(`data/clickhouse/`)로 `up`마다 맞추고, 자료는 볼륨 `peaket-dev-clickhouse-data`에 남는다. 비밀번호는 다른 로컬 비밀과 같은 `secrets.json`의 `clickhousePassword`다.
   - 대기 인원과 대기열 진입 수는 ops-rt가 Kafka에서 읽어 싣는다. `up`이 순번 기록을 지운 회차는 이 누적도 함께 0으로 돌린다.
-  - 판매 좌석·결제 금액·판매 대상 좌석 수는 `dev-stack.mjs`가 20초마다 purchase·payment·core DB에서 읽어 싣는다(`dev-clickhouse.mjs`). 로컬에만 있는 길이다. purchase-svc가 좌석 판매 사건을 아직 내지 않고, `trade.payments`는 JSON이라 ops-rt가 읽지 못하며(ADR-0357 결정 9), 좌석 수 파일을 쓰는 코드도 없다. 서비스가 그 사건을 내면 이 길을 지운다.
-  - `trade.seats`의 회차 판매 상태 사건도 JSON이라 ops-rt 로그에 `stream-rejected` 경고가 계속 남는다. 판매 현황에는 영향이 없다.
+  - 판매 좌석과 결제 금액도 운영과 같이 ops-rt가 Kafka의 사건(`trade.seats`·`trade.payments`)에서 싣는다(ADR-0645). 표를 사면 몇 초 안에 바뀐다. 판매 대상 좌석 수만 `dev-stack.mjs`가 20초마다 core DB에서 읽어 싣는다(`dev-clickhouse.mjs`). 좌석 수 파일을 쓰는 코드가 아직 없어 로컬에만 있는 길이다.
+  - 2026-12-28 전에 JSON으로 낸 `trade.seats`·`trade.payments` 사건이 Kafka에 남아 있으면 ops-rt 로그에 `stream-rejected` 경고가 그 수만큼 남는다. 새 사건은 실린다.
 - 아직 붙지 않은 것: 파트너 판매 요약(야간 집계 `close-runner`와 dbt가 만드는 표가 있어야 해 503이다), Prometheus가 드는 값(나머지 관제 위젯, 자동 입장 조절), 실시간 표의 신선도(심장 박동 `rt-pulse`를 띄우지 않아 관제 위젯이 '3,600초 전'과 저하 상태로 보인다), 팬 메일·문자 발송, core·identity·ticket·ops의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다).
 - 로컬 계정은 시드 스냅샷과 같은 `.cache/peaket-tools/demo-secrets/secrets.json`의 `accounts` 값을 쓴다(비밀번호·TOTP 시드). 파트너 `stella-admin@peaket.test`·`stella-member@peaket.test`, 관제 `sujin@peaket.test`(commander)·`minho@peaket.test`(operator)·`seoyeon@peaket.test`(viewer)·`daeun@peaket.test`(cs_agent)·`jun@peaket.test`(cs_lead)·`second@peaket.test`(commander). 웹 모의 OIDC는 카카오 `jimin`, 구글 `haneul`로 로그인된다. `staff.localhost:3000`에서 같은 구글 계정으로 로그인하면 팬과 분리된 스태프 계정(LUMEN 회차 gate_lead 배정)이다.
 - 스캐너 시험: `up`이 티켓 DB에 기기 `동문-01`과 LUMEN 회차 배치를 넣는다. 관제 `/scanner-devices`에서 `동문-01`의 새 등록 코드를 받아 스캐너 `/enroll?live=1`에 넣고, 스캐너 `/login?live=1`에 뜬 승인 주소(`staff.localhost:3000`)를 열어 `haneul`(Google)로 로그인하고 승인하면 근무 준비·스캔 화면까지 이어진다.

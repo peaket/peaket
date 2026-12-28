@@ -10,7 +10,7 @@ import { connect as netConnect } from 'node:net';
 import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSales, syncSeatMapRefs } from './dev-clickhouse.mjs';
+import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSeatMapRefs } from './dev-clickhouse.mjs';
 import { LOCAL_PORTONE_EVENT_ID, localPgAssignmentSql, localPortoneEnv, parsePgSecrets, PORTONE_KEYS, PORTONE_PROVIDERS_KEY, portoneTestKeys } from './local-pg.mjs';
 import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
@@ -459,22 +459,20 @@ async function clearQueueTotals(clickhouse, { restored, notYetOpen }) {
   await clickhouse('TRUNCATE TABLE rt.queue_aggregate');
 }
 
-/** 판매 대상 좌석 수와 판매를 DB에서 실시간 표로 옮긴다(까닭은 dev-clickhouse.mjs 머리). 부를 때마다 달라진 것만 싣는다 */
-async function syncRealtimeSales(clickhouse) {
-  const query = (db) => async (sql, params) => (await pgPool(db).query(sql, params)).rows;
-  await syncSeatMapRefs({ exec: clickhouse, queryCore: query('peaket_demo_core') });
-  await syncSales({ exec: clickhouse, queryPurchase: query('peaket_demo_purchase'), queryPayment: query('peaket_demo_payment') });
+/** 판매 대상 좌석 수를 core DB에서 옮긴다(까닭은 dev-clickhouse.mjs 머리). 부를 때마다 아직 없는 회차만 싣는다 */
+async function syncSellableSeats(clickhouse) {
+  await syncSeatMapRefs({ exec: clickhouse, queryCore: async (sql, params) => (await pgPool('peaket_demo_core').query(sql, params)).rows });
 }
 
-/** 20초마다 옮긴다. 앞 차례가 끝나야 다음을 잡고(같은 판매를 두 번 싣지 않게), 실패하면 처음 한 번만 알리고 다시 시도한다 */
-function keepSyncingSales(clickhouse) {
+/** 새로 승인된 공연을 위해 20초마다 옮긴다. 앞 차례가 끝나야 다음을 잡고(같은 좌석 수를 두 번 싣지 않게), 실패하면 처음 한 번만 알리고 다시 시도한다 */
+function keepSyncingSellableSeats(clickhouse) {
   let failed = false;
   const next = () => setTimeout(async () => {
     try {
-      await syncRealtimeSales(clickhouse);
+      await syncSellableSeats(clickhouse);
       failed = false;
     } catch (e) {
-      if (!failed) console.warn(`[dev-stack] 판매 현황 갱신 실패(다시 시도한다): ${e instanceof Error ? e.message : String(e)}`);
+      if (!failed) console.warn(`[dev-stack] 판매 대상 좌석 수 갱신 실패(다시 시도한다): ${e instanceof Error ? e.message : String(e)}`);
       failed = true;
     }
     next();
@@ -948,7 +946,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_RT_CLICKHOUSE_USER: 'an_rt_reader',
       PEAKET_RT_CLICKHOUSE_PASSWORD: keys.clickhousePassword,
     };
-    // 주문·대기열 사건을 Kafka에서 읽어 실시간 표에 싣는다. 없으면 대기 인원과 대기열 진입 수가 늘 0이다
+    // 좌석 판매·결제·주문·대기열 사건을 Kafka에서 읽어 실시간 표에 싣는다. 없으면 파트너 판매 현황이 늘 0이다
     const opsRt = {
       ...common,
       OTEL_SERVICE_NAME: 'ops-rt',
@@ -1046,7 +1044,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_MANAGEMENT_PORT: String(P.identityRelayMgmt),
     };
     delete identityRelay.PEAKET_GRPC_PORT;
-    // 정산 사건(trade.settlements)을 Outbox 표에서 Kafka로 낸다. 없으면 파트너 알림함에 정산 알림이 오지 않는다(ADR-0517)
+    // 결제 사건(trade.payments)과 정산 사건(trade.settlements)을 Outbox 표에서 Kafka로 낸다. 없으면 결제 결과 반영이 늦고 판매 금액이 0이며 정산 알림이 오지 않는다(ADR-0517)
     const paymentRelay = {
       ...payment,
       OTEL_SERVICE_NAME: 'payment-relay',
@@ -1503,8 +1501,8 @@ async function up(argv) {
   };
   const devContent = await applyDevContent({ root: ROOT, dev: DEV, psql, psqlValue, valkey });
   await syncSeatMapTierPrices();
-  await syncRealtimeSales(clickhouse);
-  keepSyncingSales(clickhouse);
+  await syncSellableSeats(clickhouse);
+  keepSyncingSellableSeats(clickhouse);
   const pgSecrets = loadPgSecrets();
   await syncLocalPaymentPg(pgSecrets);
 
