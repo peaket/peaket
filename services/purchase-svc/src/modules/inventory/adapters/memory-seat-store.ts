@@ -403,10 +403,14 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     };
     if (i.expiresAtMs <= now || i.keepUntilMs <= now) return decided({ kind: 'EXPIRED' });
     if (ev.bits.has(i.seat.index)) return decided({ kind: 'CONFLICT', seatId: i.seat.seatId });
-    const exp = Math.min(i.expiresAtMs, i.keepUntilMs);
-    const token = Math.max(Number(ev.fence ?? '0') + 1, now * 1000);
+    const exp = i.expiresAtMs;
+    assertFence(e, ev);
+    assertSecvers(e, ev, [i.seat]);
+    const token = nextFenceToken(ev, now);
+    // 첫 쓰기: 세대 확인(아래 Stream·델타는 이 세대를 싣는다)
+    const { epoch } = this.#ensureEpoch(ep, sec);
     const tok = String(token);
-    const version = (ev.secver.get(i.seat.sectionIndex) ?? 0) + 1;
+    const version = Number(ev.secver.get(i.seat.sectionIndex) ?? 0) + 1;
     ev.fence = tok;
     ev.bits.add(i.seat.index);
     ev.prio.set(i.seat.index, exp);
@@ -427,11 +431,11 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       accountId: i.accountId,
       fencingToken: tok,
       sectionVersion: String(version),
-      seatEpoch: String(ep.epoch),
+      seatEpoch: String(epoch),
       occurredAtMs: String(now),
       expiresAtMs: String(exp),
     });
-    ev.published.push({ channel: seatKeys.section(e, String(i.seat.sectionIndex)), message: `1 ${ep.epoch} ${i.seat.sectionIndex} ${version} ${now} ${i.seat.seatOffset}:1` });
+    ev.published.push({ channel: seatKeys.section(e, String(i.seat.sectionIndex)), message: `1 ${epoch} ${i.seat.sectionIndex} ${version} ${now} ${i.seat.seatOffset}:1` });
     extendKeys(ev, [seatKeys.bitmap(e), seatKeys.prio(e), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e), hk], i.keepUntilMs);
     return { kind: 'OK', seatId: i.seat.seatId, fencingToken: token, heldAtMs: now, expiresAtMs: exp };
   }
@@ -453,7 +457,9 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const h = ev.holds.get(i.seat.index);
     if (!h || h.holdId !== i.grantId || h.owner !== i.accountId || h.kind !== 'PRIORITY' || h.priorityGrantId !== i.grantId) return decided({ kind: 'NOT_FOUND' });
     if (h.pin === '1') return decided({ kind: 'IN_USE' });
-    const version = (ev.secver.get(i.seat.sectionIndex) ?? 0) + 1;
+    assertSecvers(e, ev, [i.seat]);
+    const { epoch } = this.#ensureEpoch(ep, sec);
+    const version = Number(ev.secver.get(i.seat.sectionIndex) ?? 0) + 1;
     ev.bits.delete(i.seat.index);
     ev.holds.delete(i.seat.index);
     ev.prio.delete(i.seat.index);
@@ -472,12 +478,12 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       accountId: i.accountId,
       fencingToken: h.fence,
       sectionVersion: String(version),
-      seatEpoch: String(ep.epoch),
+      seatEpoch: String(epoch),
       occurredAtMs: String(now),
       expiresAtMs: String(h.exp),
     });
-    ev.published.push({ channel: seatKeys.section(e, String(i.seat.sectionIndex)), message: `1 ${ep.epoch} ${i.seat.sectionIndex} ${version} ${now} ${i.seat.seatOffset}:0` });
-    extendKeys(ev, [seatKeys.bitmap(e), seatKeys.prio(e), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e)], i.keepUntilMs);
+    ev.published.push({ channel: seatKeys.section(e, String(i.seat.sectionIndex)), message: `1 ${epoch} ${i.seat.sectionIndex} ${version} ${now} ${i.seat.seatOffset}:0` });
+    extendKeys(ev, [seatKeys.stream(e), seatKeys.secver(e), seatKeys.prio(e)], i.keepUntilMs);
     return { kind: 'OK' };
   }
 
@@ -708,6 +714,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       restored += 1;
     }
     this.#ensureEpoch(ep, Math.floor(now / 1000));
+    extendKeys(ev, [seatKeys.prio(i.eventId)], i.keepUntilMs);
     return { kind: 'OK', restored };
   }
 
@@ -989,6 +996,8 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       const inIndex = ev.prio.has(s.index);
       if (!h) return inIndex ? 'o' : 's';
       if (h.kind !== 'PRIORITY' || h.priorityGrantId !== h.holdId || h.exp === undefined || !isExpirableFence(h.fence)) return 'c';
+      // 결제 중(pin)에는 만료가 좌석을 풀지 않는다(B1-01)
+      if (h.pin === '1') return 's';
       const x = s.expected;
       if (!inIndex || !x || h.holdId !== x.grantId || h.fence !== x.fencingToken || h.owner !== x.owner) return 's';
       return h.exp <= now ? 'r' : 's';
@@ -998,6 +1007,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       if (kinds[k] === 'o') ev.prio.delete(s.index);
     });
     if (result.released > 0) {
+      const { epoch } = this.#ensureEpoch(ep, Math.floor(now / 1000));
       const changes: SectionChanges = new Map();
       i.seats.forEach((s, k) => {
         if (kinds[k] !== 'r') return;
@@ -1020,16 +1030,15 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
           accountId: h.owner,
           fencingToken: h.fence,
           sectionVersion: s.seat ? String(changes.get(s.seat.sectionIndex)!.version) : '',
-          seatEpoch: String(ep.epoch),
+          seatEpoch: String(epoch),
           occurredAtMs: String(now),
           expiresAtMs: String(h.exp),
         });
         result.expired.push({ index: s.index, grantId: h.priorityGrantId ?? h.holdId });
       });
-      publishSections(e, ev, changes, ep.epoch, now);
+      publishSections(e, ev, changes, epoch, now);
       extendKeys(ev, [seatKeys.stream(e), seatKeys.secver(e), seatKeys.prio(e)], i.keepUntilMs);
     }
-    this.#ensureEpoch(ep, Math.floor(now / 1000));
     return result;
   }
 

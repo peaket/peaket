@@ -32,13 +32,12 @@ export function overlayOf(raw: unknown): EventSaleConfigOverlay {
   if (!isIntBetween(o.rev, 1)) throw new SaleConfigUnavailable('rev');
   if (!isIntBetween(o.perPersonLimit, 1, 4)) throw new SaleConfigUnavailable('perPersonLimit');
   if (!isIntBetween(o.saleEndsAtMs, 0)) throw new SaleConfigUnavailable('saleEndsAtMs');
-  if (!isNil(o.startsAtMs) && !isIntBetween(o.startsAtMs, 0)) throw new SaleConfigUnavailable('startsAtMs');
+  if (!isNil(o.startsAtMs) && !isIntBetween(o.startsAtMs, 1)) throw new SaleConfigUnavailable('startsAtMs');
   if (!Array.isArray(o.salePolicy)) throw new SaleConfigUnavailable('salePolicy');
   if (!isEligLists(o.eligLists)) throw new SaleConfigUnavailable('eligLists');
   if (o.layoutVersion !== undefined && !isIntBetween(o.layoutVersion, 1, U32_MAX)) throw new SaleConfigUnavailable('layoutVersion');
   if (!isNil(o.entryOpensAtMs) && !isIntBetween(o.entryOpensAtMs, 1)) throw new SaleConfigUnavailable('entryOpensAtMs');
   if (o.title !== undefined && !isTitle(o.title)) throw new SaleConfigUnavailable('title');
-  if (o.startsAtMs !== undefined && !isIntBetween(o.startsAtMs, 1)) throw new SaleConfigUnavailable('startsAtMs');
   if (o.seatAssignment !== undefined && o.seatAssignment !== 'PICK' && o.seatAssignment !== 'AUTO') throw new SaleConfigUnavailable('seatAssignment');
   return {
     rev: o.rev,
