@@ -595,6 +595,7 @@ export const ListScannerWalkupSalesResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(listScannerWalkupSalesResponseItemsItemRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
@@ -647,6 +648,7 @@ export const CreateScannerWalkupSaleResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(createScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
@@ -688,6 +690,7 @@ export const GetScannerWalkupSaleResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(getScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
@@ -729,6 +732,7 @@ export const DeleteScannerWalkupSaleResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(deleteScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
@@ -770,6 +774,7 @@ export const PutScannerWalkupSalePaymentResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(putScannerWalkupSalePaymentResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
@@ -834,6 +839,7 @@ export const PutScannerWalkupSalePrintConfirmationResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(putScannerWalkupSalePrintConfirmationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
@@ -916,6 +922,7 @@ export const PutScannerWalkupSaleCancellationResponse = zod.object({
   "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
   "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
   "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cardDeclinedAt": zod.iso.datetime({"offset":true}).optional().describe('COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다'),
   "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
   "refundAmount": zod.int().min(putScannerWalkupSaleCancellationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
   "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')

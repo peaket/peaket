@@ -471,6 +471,8 @@ message OrderPaymentState {
   int64 event_seq = 9;
   // 입금 대기일 때만 채운다(결제 사건의 depositDueAt과 같은 값, 추천 적용 2026-11-09, BUILD_ORDER HOT-151).
   google.protobuf.Timestamp deposit_due_at = 10;
+  // 매표소 단말기가 마지막으로 카드를 거절한 시각(ADR-0648). 거절은 결제를 끝내지 않는다: status는 UNKNOWN 그대로이고 다른 카드를 댈 수 있다. 거절된 적이 없으면 비운다.
+  google.protobuf.Timestamp card_declined_at = 11;
 }
 
 message CancelPaymentRequest {

@@ -77,6 +77,8 @@ export const payment = pgTable(
     amountMismatchCancelAt: at('amount_mismatch_cancel_at'),
     /** 그 취소가 10분 안에 확인되지 않았다고 알린 시각(한 번) */
     mismatchCancelAlertedAt: at('mismatch_cancel_alerted_at'),
+    /** 매표소 단말기가 마지막으로 카드를 거절한 시각(ADR-0648). 거절은 결제를 끝내지 않는다 */
+    cardDeclinedAt: at('card_declined_at'),
   },
   (t) => [
     uniqueIndex('payment_order_id_key').on(t.orderId),

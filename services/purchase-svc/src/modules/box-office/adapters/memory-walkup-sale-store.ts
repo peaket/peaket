@@ -194,8 +194,8 @@ export class MemoryWalkupSaleStore implements WalkupSaleStore {
     });
   }
 
-  async scheduleCheck(q: { saleId: string; atMs: number | undefined }): Promise<void> {
-    this.#change(q.saleId, {}, q.atMs);
+  async scheduleCheck(q: { saleId: string; atMs: number | undefined; cardDeclinedAtMs?: number }): Promise<void> {
+    this.#change(q.saleId, q.cardDeclinedAtMs === undefined ? {} : { cardDeclinedAtMs: q.cardDeclinedAtMs }, q.atMs);
   }
 
   async salesOfCancelledEvents(limit: number): Promise<WalkupSale[]> {

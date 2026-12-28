@@ -5,6 +5,7 @@ import {
   type BoxOfficeEvent,
   createBoxOffice,
   MemoryWalkupSaleStore,
+  type OnsitePaymentReading,
   type OnsitePayments,
   type OnsitePaymentState,
   OnsitePaymentUnavailable,
@@ -43,6 +44,8 @@ export class TerminalDouble implements OnsitePayments {
   readonly ledger = new Map<string, OnsitePaymentState>();
   readonly started: { saleId: string; amount: number; terminalId: string }[] = [];
   readonly stopped = new Set<string>();
+  /** 판매마다 카드가 마지막으로 거절된 시각 */
+  readonly declinedAt = new Map<string, number>();
   usable = true;
   down = false;
 
@@ -62,9 +65,10 @@ export class TerminalDouble implements OnsitePayments {
     this.stopped.add(saleId);
     return 'STOPPED';
   }
-  async state(saleId: string): Promise<OnsitePaymentState> {
+  async read(saleId: string): Promise<OnsitePaymentReading> {
     this.#reachable();
-    return this.ledger.get(saleId) ?? 'NONE';
+    const cardDeclinedAtMs = this.declinedAt.get(saleId);
+    return { state: this.ledger.get(saleId) ?? 'NONE', ...(cardDeclinedAtMs !== undefined ? { cardDeclinedAtMs } : {}) };
   }
   #reachable(): void {
     if (this.down) throw new OnsitePaymentUnavailable();

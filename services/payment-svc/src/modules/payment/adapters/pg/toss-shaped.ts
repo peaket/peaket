@@ -122,6 +122,12 @@ const rawUnavailable = (): PgRawLookupResult => ({ outcome: 'UNAVAILABLE', cance
 const rawNotFound = (): PgRawLookupResult => ({ outcome: 'NOT_FOUND', cancelSummary: { known: false, successfulAmounts: [], pending: true } });
 const plainObjectOf = (v: unknown): Record<string, unknown> | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 
+/** 매표소 단말기가 마지막으로 카드를 거절한 시각(흉내 단말기의 onsite.lastDeclinedAt, ADR-0648). 없거나 시각이 아니면 undefined */
+function lastDeclinedAtMsOf(json: Record<string, unknown> | undefined): number | undefined {
+  const at = Date.parse(str(plainObjectOf(json?.onsite)?.lastDeclinedAt) ?? '');
+  return Number.isNaN(at) ? undefined : at;
+}
+
 /**
  * 토스 모양 취소 요약(ADR-0477 결정 2). cancels 배열이 있으면 각 항목의 cancelAmount가 유한 수이고 cancelStatus가 글이어야 한다.
  * DONE만 성공 합에 세고 DONE이 아닌 항목이 있으면 pending이다. cancels가 없으면 DONE이고 totalAmount === balanceAmount일 때만 빈 성공 목록이다
@@ -301,7 +307,8 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     const card = tossCardOf(r.json?.card);
     const currency = str(r.json?.currency);
     const virtualAccount = status === 'WAITING_FOR_DEPOSIT' ? tossVirtualAccountOf(r.json) : undefined;
-    return { kind: 'FOUND', paymentRef, orderRef, status, amount, balanceAmount, ...(currency ? { currency } : {}), ...(approvedAt ? { approvedAt } : {}), ...(method ? { method } : {}), ...(card ? { card } : {}), ...(virtualAccount ? { virtualAccount } : {}) };
+    const cardDeclinedAtMs = lastDeclinedAtMsOf(r.json);
+    return { kind: 'FOUND', paymentRef, orderRef, status, amount, balanceAmount, ...(currency ? { currency } : {}), ...(approvedAt ? { approvedAt } : {}), ...(method ? { method } : {}), ...(card ? { card } : {}), ...(virtualAccount ? { virtualAccount } : {}), ...(cardDeclinedAtMs === undefined ? {} : { cardDeclinedAtMs }) };
   }
 
   /**

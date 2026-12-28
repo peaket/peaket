@@ -5,7 +5,7 @@ import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { OnsitePayments } from '../src/modules/payment/application/onsite-payments.js';
 import type { OnsiteTerminalPort } from '../src/modules/payment/domain/onsite-payment.js';
-import { paymentPackage, paymentServiceHandlers } from '../src/modules/payment/inbound/payment.grpc.js';
+import { orderPaymentStateOf, paymentPackage, paymentServiceHandlers } from '../src/modules/payment/inbound/payment.grpc.js';
 import { MemoryOnsiteLedger } from './support/memory-onsite-ledger.js';
 
 const SALE = '0195f3a0-0000-7000-8000-000000000001';
@@ -56,5 +56,11 @@ describe('매표소 단말기 결제 RPC', () => {
     expect(await h.call('StartOnsitePayment', { ...REQUEST, amount: undefined })).toBe('INVALID_ARGUMENT');
     expect(await h.call('StopOnsitePayment', { order_id: '0195f3a0-0000-7000-8000-000000000002' })).toBe('NOT_FOUND');
     expect(h.errors).toEqual([]);
+  });
+
+  test('BX-T6 ⑲ 결제 상태 답은 카드가 거절된 시각을 싣고, 거절된 적이 없으면 비운다', () => {
+    const state = { orderId: SALE, paymentId: SALE, pg: 'TOSS', status: 'UNKNOWN', amount: 88_000 } as const;
+    expect(orderPaymentStateOf({ ...state, cardDeclinedAtMs: 1_798_000_000_250 })).toMatchObject({ status: 'PAYMENT_STATUS_UNKNOWN', card_declined_at: { seconds: 1_798_000_000, nanos: 250_000_000 } });
+    expect(orderPaymentStateOf(state)).not.toHaveProperty('card_declined_at');
   });
 });

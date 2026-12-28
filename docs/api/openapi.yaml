@@ -2594,6 +2594,7 @@ components:
         ticketsReady: { type: boolean, description: "SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다" }
         mine: { type: boolean, description: "요청한 담당자가 판 것인가" }
         stopRequested: { type: boolean, description: "그만두기를 눌러 결제사의 확인을 기다린다" }
+        cardDeclinedAt: { type: string, format: date-time, description: "COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다" }
         cancellable: { type: boolean, description: "요청한 사람이 지금 취소할 수 있는가" }
         refundAmount: { type: integer, minimum: 0, description: "CANCELED일 때만. 돌려주는 금액(원)" }
         refundStatus: { type: string, enum: [PENDING, DONE, FAILED], description: "CANCELED일 때만" }

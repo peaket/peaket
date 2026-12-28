@@ -15,4 +15,4 @@ export { LayoutBoxOfficeCatalog } from './adapters/layout-box-office-catalog.js'
 export * from './domain/walkup-sale.js';
 export { BoxOfficeProblem, type BoxOfficeProblemType } from './domain/problems.js';
 export { OnsitePaymentUnavailable, PaperTicketsUnavailable } from './domain/ports.js';
-export type { BoxOfficeCatalog, BoxOfficeEvent, BoxOfficeLogger, EventOwners, NewWalkupSale, OnsitePayments, OnsitePaymentState, PaperTicket, PaperTickets, WalkupRefunds, WalkupSaleStore } from './domain/ports.js';
+export type { BoxOfficeCatalog, BoxOfficeEvent, BoxOfficeLogger, EventOwners, NewWalkupSale, OnsitePayments, OnsitePaymentReading, OnsitePaymentState, PaperTicket, PaperTickets, WalkupRefunds, WalkupSaleStore } from './domain/ports.js';

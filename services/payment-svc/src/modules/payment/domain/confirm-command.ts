@@ -114,6 +114,8 @@ export interface PaymentState {
   readonly lastEvent?: { readonly eventKey: string; readonly eventSeq: number };
   /** 입금 기한(epoch ms, 입금 대기일 때만, BUILD_ORDER HOT-151) */
   readonly depositDueAtMs?: number;
+  /** 매표소 단말기가 마지막으로 카드를 거절한 시각(epoch ms, ADR-0648) */
+  readonly cardDeclinedAtMs?: number;
 }
 
 /** GetPayment의 찾을 값(proto oneof key) */

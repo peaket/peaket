@@ -43,6 +43,8 @@ export interface WalkupSale {
   mine: boolean;
   /** 그만두기를 눌러 결제사의 확인을 기다린다 */
   stopRequested: boolean;
+  /** COLLECTING일 때만. 단말기가 마지막으로 카드를 거절한 시각. 결제는 끝나지 않았고 다른 카드를 댈 수 있다 */
+  cardDeclinedAt?: string;
   /** 요청한 사람이 지금 취소할 수 있는가 */
   cancellable: boolean;
   /**

@@ -91,7 +91,7 @@ interface Payment {
   escrowProducts?: readonly SimEscrowProduct[];
   escrow?: SimEscrow;
   /** 매표소 단말기 결제(ADR-0648)만 있다. 단말기가 카드를 기다리는 동안 상태는 IN_PROGRESS다 */
-  onsite?: { terminalId: string; lastDeclineCode?: string };
+  onsite?: { terminalId: string; lastDeclineCode?: string; lastDeclinedAt?: number };
 }
 
 /** 매표소 단말기 결제 시작의 값 */
@@ -616,6 +616,7 @@ export class PgSimulatorEngine {
     if (p.status !== 'IN_PROGRESS') return err(409, 'NOT_WAITING_FOR_CARD', '단말기가 카드를 기다리지 않는 결제입니다');
     if (tap.result === 'DECLINE') {
       p.onsite.lastDeclineCode = tap.code ?? 'REJECT_CARD_PAYMENT';
+      p.onsite.lastDeclinedAt = this.clock.now();
       return { status: 200, body: this.view(p) };
     }
     if (tap.amount !== undefined) p.amount = tap.amount;
@@ -839,6 +840,7 @@ export class PgSimulatorEngine {
         ? p.cancels.map((c) => ({ cancelAmount: c.cancelAmount, cancelReason: c.cancelReason, canceledAt: kstIso(c.canceledAt), transactionKey: c.transactionKey }))
         : null,
       lastTransactionKey: p.lastTransactionKey ?? null,
+      ...(p.onsite === undefined ? {} : { onsite: { lastDeclineCode: p.onsite.lastDeclineCode ?? null, lastDeclinedAt: p.onsite.lastDeclinedAt === undefined ? null : kstIso(p.onsite.lastDeclinedAt) } }),
       ...(p.txId === undefined ? {} : { txId: p.txId }),
       ...(p.channelKey === undefined ? {} : { portoneChannelKey: p.channelKey }),
     };

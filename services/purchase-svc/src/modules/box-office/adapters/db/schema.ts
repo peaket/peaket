@@ -32,6 +32,8 @@ export const walkupSale = pgTable(
     createdAt: at('created_at').notNull(),
     collectingAt: at('collecting_at'),
     stopRequestedAt: at('stop_requested_at'),
+    // 단말기가 마지막으로 카드를 거절한 시각. 거절은 판매를 끝내지 않는다
+    cardDeclinedAt: at('card_declined_at'),
     soldAt: at('sold_at'),
     printedAt: at('printed_at'),
     issueGeneration: integer('issue_generation').notNull().default(1),

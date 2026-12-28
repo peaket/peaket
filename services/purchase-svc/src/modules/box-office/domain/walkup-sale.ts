@@ -45,6 +45,8 @@ export interface WalkupSale {
   /** 결제를 시작한 시각 */
   readonly collectingAtMs?: number;
   readonly stopRequestedAtMs?: number;
+  /** 단말기가 마지막으로 카드를 거절한 시각. 거절은 판매를 끝내지 않는다(다른 카드를 댈 수 있다) */
+  readonly cardDeclinedAtMs?: number;
   readonly soldAtMs?: number;
   readonly printedAtMs?: number;
   /** 발권 세대. 다시 뽑을 때마다 1 오른다 */

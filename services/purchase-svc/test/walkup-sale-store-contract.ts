@@ -129,4 +129,14 @@ export function walkupSaleStoreContract(open: () => Promise<{ store: WalkupSaleS
     await o.store.scheduleCheck({ saleId: sale.saleId, atMs: undefined });
     expect(await mine(HOLD_END + 60_000)).toEqual([]);
   });
+
+  test('BX-T6 ⑮ 카드가 거절된 시각은 마지막 것을 두고, 거절 소식이 없는 확인은 지우지 않는다', async () => {
+    const o = await office();
+    const sale = o.draft([1]);
+    await o.store.create(sale);
+    expect((await o.store.find(sale.saleId))?.cardDeclinedAtMs).toBeUndefined();
+    for (const cardDeclinedAtMs of [NOW + 1_000, NOW + 5_000]) await o.store.scheduleCheck({ saleId: sale.saleId, atMs: NOW, cardDeclinedAtMs });
+    await o.store.scheduleCheck({ saleId: sale.saleId, atMs: NOW });
+    expect((await o.store.find(sale.saleId))?.cardDeclinedAtMs).toBe(NOW + 5_000);
+  });
 }

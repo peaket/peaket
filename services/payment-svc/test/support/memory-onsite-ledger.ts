@@ -4,7 +4,7 @@ import type { Clock } from '@peaket/platform';
 import type { MismatchCancelClaim } from '../../src/modules/payment/domain/mismatch-cancel.js';
 import { type NewOnsitePayment, ONSITE_FIRST_QUERY_MS, type OnsitePaymentRecord } from '../../src/modules/payment/domain/onsite-payment.js';
 import { onsitePaymentRefOf, type PgName } from '../../src/modules/payment/domain/payment-gateway.js';
-import type { OnsitePaymentStore, PaymentMismatchCancels, PaymentUnknownQueries, ResolveUnknownResult } from '../../src/modules/payment/domain/ports.js';
+import type { OnsitePaymentStore, PaymentMismatchCancels, PaymentUnknownQueries, RescheduleQueryOptions, ResolveUnknownResult } from '../../src/modules/payment/domain/ports.js';
 import { type ResolvedFinish, unknownQueryClaimHoldMs, type UnknownQueryJob } from '../../src/modules/payment/domain/unknown-resolver.js';
 
 interface Row {
@@ -14,6 +14,7 @@ interface Row {
   queryAttempts: number;
   anomalyLogged: boolean;
   cancelSentAtMs: number | null;
+  cardDeclinedAtMs?: number;
   finish?: ResolvedFinish;
 }
 
@@ -69,10 +70,11 @@ export class MemoryOnsiteLedger implements OnsitePaymentStore, PaymentUnknownQue
     return this.#due(pg).length > 0;
   }
 
-  async rescheduleQuery(job: UnknownQueryJob, nextAtMs: number): Promise<boolean> {
+  async rescheduleQuery(job: UnknownQueryJob, nextAtMs: number, o?: RescheduleQueryOptions): Promise<boolean> {
     const row = this.#byId(job.paymentId);
     if (row.record.status !== 'UNKNOWN' || row.nextQueryAtMs !== job.claimedNextQueryAtMs) return false;
     row.nextQueryAtMs = nextAtMs;
+    if (o?.cardDeclinedAtMs !== undefined) row.cardDeclinedAtMs = o.cardDeclinedAtMs;
     return true;
   }
 

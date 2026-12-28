@@ -33,6 +33,7 @@ export function saleView(sale: WalkupSale, actor: WalkupActor, nowMs: number, ev
     ...(sale.status === 'SOLD' ? { ticketsReady: ticketsReady(sale) } : {}),
     mine: sale.sellerAccountId === actor.accountId,
     stopRequested: sale.stopRequestedAtMs !== undefined,
+    ...(sale.status === 'COLLECTING' && sale.cardDeclinedAtMs !== undefined ? { cardDeclinedAt: iso(sale.cardDeclinedAtMs) } : {}),
     cancellable: canCancel(sale, actor, 'MISTAKE', nowMs, eventStartsAtMs),
     ...(sale.cancellation ? { refundAmount: sale.cancellation.refundAmount, refundStatus: sale.cancellation.refundStatus } : {}),
   };

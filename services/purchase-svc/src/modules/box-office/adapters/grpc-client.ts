@@ -47,4 +47,11 @@ export class ServiceClient {
   }
 }
 
+/** proto Timestamp{seconds, nanos} → epoch ms. 비었거나 틀린 값이면 undefined */
+export function epochMsOf(v: unknown): number | undefined {
+  const { seconds, nanos } = (typeof v === 'object' && v !== null ? v : {}) as { seconds?: unknown; nanos?: unknown };
+  const at = Number(seconds) * 1_000 + Math.floor(Number(nanos ?? 0) / 1_000_000);
+  return Number.isSafeInteger(at) && at > 0 ? at : undefined;
+}
+
 export const isNotFound = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { code?: unknown }).code === grpc.status.NOT_FOUND;

@@ -61,8 +61,11 @@ export class SettleWalkupSale {
 
   async #collect(sale: WalkupSale): Promise<void> {
     const sinceMs = this.d.clock.now() - (sale.collectingAtMs ?? sale.createdAtMs);
+    let cardDeclinedAtMs: number | undefined;
     try {
-      const state = await this.d.payments.state(sale.saleId);
+      const reading = await this.d.payments.read(sale.saleId);
+      const { state } = reading;
+      cardDeclinedAtMs = reading.cardDeclinedAtMs;
       if (state === 'APPROVED') return void (await this.#sold(sale));
       if (state === 'NOT_CHARGED') return void (await this.release(sale, 'NOT_CHARGED'));
       if (sale.stopRequestedAtMs !== undefined) {
@@ -74,7 +77,7 @@ export class SettleWalkupSale {
       if (!(err instanceof OnsitePaymentUnavailable)) throw err;
     }
     if (sinceMs >= COLLECTING_ALERT_MS) this.d.logger.error({ kind: 'walkup-collecting-overdue', saleId: sale.saleId, eventId: sale.eventId, sinceMs }, '매표소 결제의 결과를 오래 모른다. 좌석은 묶어 둔다');
-    await this.d.store.scheduleCheck({ saleId: sale.saleId, atMs: this.d.clock.now() + collectingCheckDelayMs(sinceMs) });
+    await this.d.store.scheduleCheck({ saleId: sale.saleId, atMs: this.d.clock.now() + collectingCheckDelayMs(sinceMs), ...(cardDeclinedAtMs !== undefined ? { cardDeclinedAtMs } : {}) });
   }
 
   async #sold(sale: WalkupSale): Promise<void> {

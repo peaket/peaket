@@ -1,5 +1,7 @@
 // 매표소 판매의 규칙(ADR-0648, docs/features/box-office.md §2~§8). 시각·금액·횟수는 그 문서의 값이다.
 import { describe, expect, test } from 'vitest';
+import { epochMsOf } from '../src/modules/box-office/adapters/grpc-client.js';
+import { saleView } from '../src/modules/box-office/inbound/views.js';
 import { BEFORE_ENTRY, boxOfficeWorld, ENTRY_OPENS_AT, EVENT, LEAD, OTHER_SELLER, PROMOTER, SALE_ENDS_AT, seat, seatId, SELLER, STARTS_AT } from './box-office-world.js';
 
 const MINUTE = 60_000;
@@ -200,6 +202,23 @@ describe('잡기와 결제', () => {
     expect(await w.freeNumbers()).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  test('BX-T6 ⑯ 카드가 거절되면 좌석을 묶어 둔 채 거절 시각을 알리고, 다른 카드로 승인되면 팔린다', async () => {
+    const w = await openWorld();
+    const sale = await w.hold([1]);
+    await w.sales.startPayment(sale.saleId, SELLER);
+    w.payments.declinedAt.set(sale.saleId, w.clock.now());
+    const declinedAtMs = w.clock.now();
+    await w.advance(1_000);
+    const declined = await w.sales.get(sale.saleId, SELLER);
+    expect([declined.status, declined.cardDeclinedAtMs]).toEqual(['COLLECTING', declinedAtMs]);
+    expect(saleView(declined, SELLER, w.clock.now(), STARTS_AT).cardDeclinedAt).toBe(new Date(declinedAtMs).toISOString());
+    expect(await w.freeNumbers()).toEqual([2, 3, 4, 5, 6]);
+    w.payments.ledger.set(sale.saleId, 'APPROVED');
+    await w.advance(1_000);
+    const sold = await w.sales.get(sale.saleId, SELLER);
+    expect([sold.status, 'cardDeclinedAt' in saleView(sold, SELLER, w.clock.now(), STARTS_AT)]).toEqual(['SOLD', false]);
+  });
+
   test('BX-T5 ④ 그만두는 사이 카드가 승인됐으면 팔린 것으로 끝난다', async () => {
     const w = await openWorld();
     const sale = await w.hold([1]);
@@ -365,4 +384,9 @@ describe('회차 취소', () => {
     expect((await w.sales.get(sold.saleId, SELLER)).cancellation).toMatchObject({ reason: 'EVENT_CANCELLED', refundAmount: 100_000, refundStatus: 'DONE' });
     expect(w.refunds.calls.map((c) => c.amount)).toEqual([100_000]);
   });
+});
+
+test('BX-T6 ⑱ 결제 서비스가 준 거절 시각을 읽고, 비었거나 틀린 값은 없는 것으로 본다', () => {
+  expect(epochMsOf({ seconds: 1_798_000_000, nanos: 250_000_000 })).toBe(1_798_000_000_250);
+  for (const empty of [null, undefined, {}, { seconds: 0, nanos: 0 }, { seconds: 'x' }]) expect(epochMsOf(empty)).toBeUndefined();
 });

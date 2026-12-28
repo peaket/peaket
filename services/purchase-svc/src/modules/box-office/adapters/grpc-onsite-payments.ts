@@ -2,8 +2,8 @@
 // 결과는 BatchGetPayments의 원장 상태로만 읽는다: payment-svc가 결제사에 물어 정한 값이다.
 import { paymentV1Payment } from '@peaket/contracts/proto';
 import type { GrpcLbProfile } from '@peaket/platform';
-import { OnsitePaymentUnavailable, type OnsitePayments, type OnsitePaymentState } from '../domain/ports.js';
-import { isNotFound, ServiceClient } from './grpc-client.js';
+import { type OnsitePaymentReading, OnsitePaymentUnavailable, type OnsitePayments, type OnsitePaymentState } from '../domain/ports.js';
+import { epochMsOf, isNotFound, ServiceClient } from './grpc-client.js';
 
 const START_STOP_DEADLINE_MS = 3_000;
 const READ_DEADLINE_MS = 1_000;
@@ -50,11 +50,13 @@ export class GrpcOnsitePayments implements OnsitePayments {
     throw new OnsitePaymentUnavailable();
   }
 
-  async state(saleId: string): Promise<OnsitePaymentState> {
+  async read(saleId: string): Promise<OnsitePaymentReading> {
     const r = await this.#call('BatchGetPayments', { order_ids: [saleId] }, READ_DEADLINE_MS);
-    const rows = Array.isArray(r.payments) ? (r.payments as { order_id?: unknown; status?: unknown }[]) : [];
+    const rows = Array.isArray(r.payments) ? (r.payments as { order_id?: unknown; status?: unknown; card_declined_at?: unknown }[]) : [];
     const row = rows.find((p) => p.order_id === saleId);
-    return row === undefined ? 'NONE' : (STATE_OF[String(row.status)] ?? 'WAITING');
+    if (row === undefined) return { state: 'NONE' };
+    const cardDeclinedAtMs = epochMsOf(row.card_declined_at);
+    return { state: STATE_OF[String(row.status)] ?? 'WAITING', ...(cardDeclinedAtMs !== undefined ? { cardDeclinedAtMs } : {}) };
   }
 
   close(): void {

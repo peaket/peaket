@@ -3,7 +3,7 @@
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import { buildSimulatorApp, type SimulatorApp } from '@peaket/pg-simulator';
-import { createDatabase, type Database, ensureOutboxPartitions, type FakeClock, fakeClock, systemClock } from '@peaket/platform';
+import { createDatabase, type Database, ensureOutboxPartitions, type FakeClock, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { DrizzleConfirmJobs, DrizzleOnsitePayments, OnsitePaymentConflictError, OnsitePayments, type PaymentUnknownLog, type PaymentUnknownSignals, SimulatorOnsiteGateway } from '../src/modules/payment/server.js';
@@ -20,6 +20,8 @@ const SIGNALS: PaymentUnknownSignals = { outcome: quiet, overdue: quiet, inFligh
 
 let pgc: PostgresContainer | undefined;
 let db: Database;
+/** 앱 역할은 Outbox를 읽지 못한다. 사건은 관리 연결로 본다 */
+let admin: Database;
 let app: SimulatorApp | undefined;
 let url: string;
 const key = `sim_sk_${randomBytes(16).toString('hex')}`;
@@ -28,7 +30,9 @@ beforeAll(async () => {
   pgc = await startPostgres();
   await migratePayment(pgc.url);
   db = createDatabase({ url: pgc.url, profile: 'general', max: 12, applicationName: 'payment-onsite-it' });
-  await ensureOutboxPartitions(db, systemClock);
+  admin = createDatabase({ url: pgc.url, profile: 'general', max: 2, applicationName: 'payment-onsite-it-admin' });
+  // 사건은 시험의 시각(NOW)으로 적힌다. 오늘 기준으로 만들면 그날의 파티션이 없다
+  await ensureOutboxPartitions(admin, fakeClock({ now: NOW }));
   app = buildSimulatorApp({ secretKey: key, clock: { now: () => NOW }, confirmLatency: { kind: 'none' } });
   url = await app.listen({ host: '127.0.0.1', port: 0 });
 }, 180_000);
@@ -36,6 +40,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await db?.close();
+  await admin?.close();
   pgc?.stop();
 });
 
@@ -82,7 +87,7 @@ describe('원장', () => {
     await s.queryAfter(1_000);
     expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'APPROVED', approved_at: new Date(NOW), next_query_at: null, payment_method_ref: null, card_bin: null })]);
     expect(await typesOf(input.orderId)).toEqual(['ACCEPTED', 'APPROVED', 'RESOLVED']);
-    const outbox = await db.pool.query<{ topic: string }>('select topic from outbox where msg_key = $1', [input.eventId]);
+    const outbox = await admin.pool.query<{ topic: string }>('select topic from outbox where msg_key = $1', [input.eventId]);
     expect(outbox.rows.map((r) => r.topic)).toEqual(['trade.payments', 'trade.payments']);
   });
 
@@ -93,6 +98,20 @@ describe('원장', () => {
     expect(new Set(answers.map((a) => a.paymentId)).size).toBe(1);
     expect(await rowOf(input.orderId)).toHaveLength(1);
     await expect(s.payments.start({ ...input, amount: AMOUNT + 1 })).rejects.toBeInstanceOf(OnsitePaymentConflictError);
+  });
+
+  test('BX-T6 ⑳ 카드가 거절되면 결과 모름인 채 거절 시각만 적고, 다른 카드로 승인되면 승인이다', async () => {
+    const s = stage();
+    const input = sale();
+    await s.payments.start(input);
+    await s.queryAfter(1_000);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'UNKNOWN', card_declined_at: null })]);
+    await tap(input.orderId, { result: 'DECLINE' });
+    await s.queryAfter(2_000);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'UNKNOWN', card_declined_at: new Date(NOW) })]);
+    await tap(input.orderId, { result: 'APPROVE' });
+    await s.queryAfter(2_000);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'APPROVED' })]);
   });
 
   test('BX-T5 ⑳ 조회가 도는 사이 그만두면 다음 조회가 바로 잡히고, 늦게 끝난 앞 조회가 그 시각을 되돌리지 못한다', async () => {

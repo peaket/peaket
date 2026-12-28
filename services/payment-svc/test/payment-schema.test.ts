@@ -154,6 +154,7 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   // ADR-0648: 매표소 단말기 상점 ONSITE를 다섯 표가 받는다. 내용은 settlement-onsite-store.test.ts가 본다
   [70, '0070_onsite_pg_store'],
   [71, '0071_onsite_pg_store_validate'],
+  [72, '0072_payment_card_declined'],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';
@@ -224,7 +225,7 @@ const HASH_INDEX_0008 = 'payment_deposit_hash_idx';
 const SHAPES_0000 = SHAPES.map((s) => ({
   ...s,
   // 0022가 order_kind를 더하고 event_id의 NOT NULL을 풀었다(0000에서 event_id는 NOT NULL이다)
-  columns: s.columns.filter((c) => c.name !== 'amount_mismatch_cancel_at' && c.name !== 'mismatch_cancel_alerted_at' && c.name !== ADDED_COLUMN_0022 && c.name !== ADDED_COLUMN && c.name !== ADDED_COLUMN_0004 && c.name !== ADDED_COLUMN_0005 && c.name !== ADDED_COLUMN_0006 && c.name !== ADDED_COLUMN_0009 && c.name !== ADDED_COLUMN_0012 && c.name !== ADDED_COLUMN_0014 && c.name !== ADDED_COLUMN_0018 && c.name !== ADDED_JOB_COLUMN_0010 && !ADDED_COLUMNS_0002.includes(c.name) &&  !(s.name === 'payment_confirm_job' && c.name === 'pg')).map((c) => (s.name === 'payment' && c.name === 'event_id' ? { ...c, notNull: true } : c)),
+  columns: s.columns.filter((c) => c.name !== 'amount_mismatch_cancel_at' && c.name !== 'mismatch_cancel_alerted_at' && c.name !== 'card_declined_at' && c.name !== ADDED_COLUMN_0022 && c.name !== ADDED_COLUMN && c.name !== ADDED_COLUMN_0004 && c.name !== ADDED_COLUMN_0005 && c.name !== ADDED_COLUMN_0006 && c.name !== ADDED_COLUMN_0009 && c.name !== ADDED_COLUMN_0012 && c.name !== ADDED_COLUMN_0014 && c.name !== ADDED_COLUMN_0018 && c.name !== ADDED_JOB_COLUMN_0010 && !ADDED_COLUMNS_0002.includes(c.name) &&  !(s.name === 'payment_confirm_job' && c.name === 'pg')).map((c) => (s.name === 'payment' && c.name === 'event_id' ? { ...c, notNull: true } : c)),
   checks: s.checks.filter((k) => !ADDED_CHECKS_0022.includes(k.name) && k.name !== ADDED_CHECK && k.name !== NEXT_QUERY_CHECK && k.name !== JOB_PG_CHECK && k.name !== ADDED_CHECK_0014 && k.name !== ADDED_CHECK_0018),
   // 0003이 잡기 색인을 바꾼다(0000은 next_attempt_at 하나짜리다)
   indexes: s.name === 'payment_confirm_job' ? [{ name: 'payment_confirm_job_next_idx', unique: false, columns: ['next_attempt_at'] }] : s.indexes.filter((i) => i.name !== 'payment_accepted_status_changed_idx' && i.name !== 'payment_mismatch_cancel_idx' && i.name !== QUERY_DUE_INDEX && i.name !== ADDED_OVERDUE_INDEX_0002 && i.name !== ADDED_INDEX_0005 && i.name !== RECON_INDEX_0008 && i.name !== HASH_INDEX_0008),
@@ -275,6 +276,7 @@ describe('표 정의(schema.ts)', () => {
       ['virtual_account_allowed', 'boolean', false],
       ['amount_mismatch_cancel_at', TZ, false],
       ['mismatch_cancel_alerted_at', TZ, false],
+      ['card_declined_at', TZ, false],
     ]);
   });
 
@@ -694,7 +696,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
   const latestAll = snapshotOf('0023_snapshot.json');
   const latest24 = snapshotOf('0024_snapshot.json');
   const snap0022 = snapshotOf('0022_snapshot.json');
-  const latest66 = snapshotOf('0066_snapshot.json');
+  const latest72 = snapshotOf('0072_snapshot.json');
 
   test('P-T43_리뷰 고침 H4: 0011 스냅샷의 앞은 0010 스냅샷이고, SQL은 reopened_at과 first_call_at 칸만 더한다', () => {
     expect(twelfth.prevId).toBe(eleventh.id);
@@ -930,8 +932,8 @@ describe('마이그레이션 기록(migrations/meta)', () => {
     const shapes = [...SHAPES, receiptShape, ...reconShapes, ...selectionShapes, ...entryShapes, ...limitShapes, cancelShape];
     expect(Object.keys(latestAll.tables).filter((t) => shapes.some((s) => `public.${s.name}` === t)).sort()).toEqual(shapes.map((s) => `public.${s.name}`).sort());
     for (const s of shapes) {
-      // 0023은 0021에서 갈라진 스냅샷이라 0022의 order_kind가 없다. payment는 칸과 인덱스를 더한 0066, payment_cancel은 0024, 나머지는 0022에서 본다
-      const snapshot = s.name === 'payment' ? latest66 : s.name === 'payment_cancel' ? latest24 : snap0022;
+      // 0023은 0021에서 갈라진 스냅샷이라 0022의 order_kind가 없다. payment는 카드 거절 시각까지 더한 0072, payment_cancel은 0024, 나머지는 0022에서 본다
+      const snapshot = s.name === 'payment' ? latest72 : s.name === 'payment_cancel' ? latest24 : snap0022;
       const t = snapshot.tables[`public.${s.name}`]!;
       expect(Object.entries(t.columns).map(([n, c]) => [n, c.type, c.notNull]), s.name).toEqual(cols(s));
       expect(Object.entries(t.columns).filter(([, c]) => c.primaryKey).map(([n]) => n), s.name).toEqual(s.columns.filter((c) => c.primary).map((c) => c.name));

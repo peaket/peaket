@@ -444,7 +444,7 @@ export class PaymentUnknownResolver {
     if (decision.kind === 'ASK_AGAIN') {
       await this.#reportAnomaly(job, decision);
       await this.#cancelMismatch(job, gateway, guard, answer);
-      await this.#reschedule(job, decision.nextAtMs, decision.keepAttempts === true);
+      await this.#reschedule(job, decision.nextAtMs, decision.keepAttempts === true, answer.kind === 'FOUND' ? answer.cardDeclinedAtMs : undefined);
       return this.#askedAgain(job, decision.outcome);
     }
     return this.#resolve(job, decision, answer.kind === 'FOUND' ? answer.virtualAccount : undefined);
@@ -553,9 +553,9 @@ export class PaymentUnknownResolver {
   }
 
   /** 답을 본 시각 + 실제 간격을 쓴다(잡을 때 민 더 긴 시각을 줄인다). 입금 대기가 그대로라는 답은 그 답이 정한 시각을 쓰고 조회 횟수를 비운다(통보 뒤 다시 묻는 동안은 횟수를 남겨 간격을 늘린다). 던지지 않는다 */
-  async #reschedule(job: UnknownQueryJob, nextAtMs?: number, keepAttempts = false): Promise<void> {
+  async #reschedule(job: UnknownQueryJob, nextAtMs?: number, keepAttempts = false, cardDeclinedAtMs?: number): Promise<void> {
     try {
-      if (nextAtMs === undefined) await this.deps.queries.rescheduleQuery(job, this.deps.clock.now() + askAgainDelayMs(job));
+      if (nextAtMs === undefined) await this.deps.queries.rescheduleQuery(job, this.deps.clock.now() + askAgainDelayMs(job), ...(cardDeclinedAtMs === undefined ? [] : [{ cardDeclinedAtMs }]));
       else if (keepAttempts) await this.deps.queries.rescheduleQuery(job, nextAtMs);
       else await this.deps.queries.rescheduleQuery(job, nextAtMs, { resetAttempts: true });
     } catch (err) {

@@ -764,6 +764,10 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "deposit_due_at": {
                       "type": "google.protobuf.Timestamp",
                       "id": 10
+                    },
+                    "card_declined_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 11
                     }
                   }
                 },

@@ -187,9 +187,23 @@ describe('결과 확인', () => {
     await h.tap({ result: 'DECLINE' });
     await h.queryAfter(1_000);
     expect(h.ledger.row(SALE).record.status).toBe('UNKNOWN');
+    expect(h.ledger.row(SALE).cardDeclinedAtMs).toBe(NOW);
     await h.tap({ result: 'APPROVE' });
     await h.queryAfter(2_000);
     expect(h.ledger.row(SALE).record.status).toBe('APPROVED');
+  });
+
+  test('BX-T6 ⑭ 거절된 적이 없으면 거절 시각이 없고, 다시 거절되면 마지막 시각으로 바뀐다', async () => {
+    const h = harness();
+    await h.payments.start(START);
+    await h.queryAfter(1_000);
+    expect(h.ledger.row(SALE).cardDeclinedAtMs).toBeUndefined();
+    await h.tap({ result: 'DECLINE' });
+    await h.queryAfter(2_000);
+    await h.tap({ result: 'DECLINE' });
+    const again = h.clock.now();
+    await h.queryAfter(2_000);
+    expect([h.ledger.row(SALE).cardDeclinedAtMs, h.ledger.row(SALE).record.status]).toEqual([again, 'UNKNOWN']);
   });
 
   test('BX-T5 ⑤ 단말기로 간 답을 잃으면 UNKNOWN이고, 갔던 결제의 승인을 조회가 찾아낸다', async () => {

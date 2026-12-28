@@ -160,6 +160,7 @@ export class DrizzlePaymentStore implements PaymentCommandStore, PaymentStateRea
             approvedAt: payment.approvedAt,
             failureCategory: payment.failureCategory,
             depositDueAt: payment.depositDueAt,
+            cardDeclinedAt: payment.cardDeclinedAt,
             eventKey: lastExported.eventKey,
             eventSeq: lastExported.eventSeq,
           })
@@ -179,6 +180,7 @@ export class DrizzlePaymentStore implements PaymentCommandStore, PaymentStateRea
       ...(r.failureCategory ? { failureCategory: r.failureCategory as FailureCategory } : {}),
       ...(r.eventKey !== null && r.eventSeq !== null ? { lastEvent: { eventKey: r.eventKey, eventSeq: r.eventSeq } } : {}),
       ...(r.depositDueAt ? { depositDueAtMs: r.depositDueAt.getTime() } : {}),
+      ...(r.cardDeclinedAt ? { cardDeclinedAtMs: r.cardDeclinedAt.getTime() } : {}),
     }));
   }
 }

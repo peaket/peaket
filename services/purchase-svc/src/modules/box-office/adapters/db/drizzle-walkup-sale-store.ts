@@ -34,6 +34,7 @@ interface SaleRow {
   created_at: Date | string;
   collecting_at: Date | string | null;
   stop_requested_at: Date | string | null;
+  card_declined_at: Date | string | null;
   sold_at: Date | string | null;
   printed_at: Date | string | null;
   issue_generation: number;
@@ -60,7 +61,7 @@ interface SeatJson {
 
 /** 판매와 좌석을 한 문장으로 읽는다(판매마다 좌석을 따로 묻지 않는다) */
 const SALE = sql`
-  s.id, s.event_id, s.seller_account_id, s.device_id, s.status, s.amount, s.hold_expires_at, s.created_at, s.collecting_at, s.stop_requested_at, s.sold_at, s.printed_at,
+  s.id, s.event_id, s.seller_account_id, s.device_id, s.status, s.amount, s.hold_expires_at, s.created_at, s.collecting_at, s.stop_requested_at, s.card_declined_at, s.sold_at, s.printed_at,
   s.issue_generation, s.check_attempts, s.cancellation_id, s.cancel_reason, s.refund_amount, s.refund_status,
   (select json_agg(json_build_object('seatId', i.seat_id, 'index', i.seat_index, 'sectionId', i.section_id, 'sectionIndex', i.section_index, 'seatOffset', i.seat_offset,
       'tierId', i.tier_id, 'tierName', i.tier_name, 'label', i.seat_label, 'gateZone', i.gate_zone, 'price', i.unit_price, 'ticketId', i.ticket_id) order by i.seat_id)
@@ -89,6 +90,7 @@ function saleOf(r: SaleRow): WalkupSale {
     holdExpiresAtMs: ms(r.hold_expires_at),
     ...(r.collecting_at !== null ? { collectingAtMs: ms(r.collecting_at) } : {}),
     ...(r.stop_requested_at !== null ? { stopRequestedAtMs: ms(r.stop_requested_at) } : {}),
+    ...(r.card_declined_at !== null ? { cardDeclinedAtMs: ms(r.card_declined_at) } : {}),
     ...(r.sold_at !== null ? { soldAtMs: ms(r.sold_at) } : {}),
     ...(r.printed_at !== null ? { printedAtMs: ms(r.printed_at) } : {}),
     issueGeneration: r.issue_generation,
@@ -370,8 +372,9 @@ export class DrizzleWalkupSaleStore implements WalkupSaleStore {
     return ids.length === 0 ? [] : this.#sales(sql`where s.id = any(${uuids(ids)})`);
   }
 
-  async scheduleCheck(q: { saleId: string; atMs: number | undefined }): Promise<void> {
-    await this.#db.execute(sql`update walkup_sale set next_check_at = ${q.atMs === undefined ? sql`null` : time(q.atMs)} where id = ${q.saleId}::uuid`);
+  async scheduleCheck(q: { saleId: string; atMs: number | undefined; cardDeclinedAtMs?: number }): Promise<void> {
+    const declined = q.cardDeclinedAtMs === undefined ? sql`` : sql`, card_declined_at = ${time(q.cardDeclinedAtMs)}`;
+    await this.#db.execute(sql`update walkup_sale set next_check_at = ${q.atMs === undefined ? sql`null` : time(q.atMs)}${declined} where id = ${q.saleId}::uuid`);
   }
 
   async salesOfCancelledEvents(limit: number): Promise<WalkupSale[]> {

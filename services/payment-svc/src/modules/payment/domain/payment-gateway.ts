@@ -163,6 +163,8 @@ export type QueryResult =
       card?: ConfirmCard;
       /** 가상계좌 발급 정보(UNKNOWN을 조회로 입금 대기로 확정할 때 쓴다, BUILD_ORDER HOT-151) */
       virtualAccount?: ConfirmVirtualAccount;
+      /** 매표소 단말기가 마지막으로 카드를 거절한 시각(epoch ms, ADR-0648). 거절은 결제를 끝내지 않는다 */
+      cardDeclinedAtMs?: number;
     }
   | { kind: 'NOT_FOUND' }
   /** throttled는 결제사가 429로 답했을 때만 참이다(pg_throttled_total에 세고 상한은 낮추지 않는다, BUILD_ORDER PRF-183). outage는 일시 장애(연결 실패·읽기 시간 초과·5xx)일 때만 참이다(서킷 판정, BUILD_ORDER PRF-200) */

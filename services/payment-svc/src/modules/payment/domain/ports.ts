@@ -424,6 +424,12 @@ export interface PaymentConfirmSignals {
 /** resolve 결과: APPLIED 원장·사건·Outbox를 커밋했다, STALE 원장이 잡을 때의 상태(UNKNOWN·입금 대기)가 아니라 아무것도 쓰지 않았다 */
 export type ResolveUnknownResult = 'APPLIED' | 'STALE';
 
+export interface RescheduleQueryOptions {
+  readonly refundAttempt?: boolean;
+  readonly resetAttempts?: boolean;
+  readonly cardDeclinedAtMs?: number;
+}
+
 /** 단독 조회 저장소(UNKNOWN과 입금 대기 행, BUILD_ORDER PRF-182·HOT-151. 모든 쓰기는 READ COMMITTED, 문장 시간 한도 CONFIRM_RUNNER_STATEMENT_TIMEOUT_MS) */
 export interface PaymentUnknownQueries {
   /**
@@ -440,8 +446,9 @@ export interface PaymentUnknownQueries {
    * 답을 본 뒤 그대로 둘 때의 다음 조회 시각을 쓴다. 조건은 `status = 잡을 때의 상태 AND next_query_at = 이 잡기가 쓴 값`이다(늦은 답이 다른 파드의 잡기를 덮어쓰지 않는다). 썼으면 true.
    * refundAttempt가 참이면 잡을 때 올린 query_attempts를 1 되돌린다(토큰이 없어 부르지 않은 행의 간격이 늘지 않게, BUILD_ORDER PRF-183).
    * resetAttempts가 참이면 query_attempts를 0으로 둔다(입금 대기가 그대로라는 답, BUILD_ORDER HOT-151).
+   * cardDeclinedAtMs가 있으면 매표소 단말기가 카드를 거절한 시각으로 함께 적는다(ADR-0648).
    */
-  rescheduleQuery(job: UnknownQueryJob, nextAtMs: number, o?: { readonly refundAttempt?: boolean; readonly resetAttempts?: boolean }): Promise<boolean>;
+  rescheduleQuery(job: UnknownQueryJob, nextAtMs: number, o?: RescheduleQueryOptions): Promise<boolean>;
 
   /** `status = 잡을 때의 상태 AND anomaly_logged_at IS NULL` 조건으로 anomaly_logged_at = 지금을 쓴다. 이번에 썼으면 true(그때만 SEV1 로그를 낸다) */
   markAnomalyLogged(job: UnknownQueryJob): Promise<boolean>;

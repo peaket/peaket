@@ -996,6 +996,7 @@ erDiagram
         timestamptz created_at
         timestamptz collecting_at "단말기 결제를 시작한 때"
         timestamptz stop_requested_at "그만두기를 누른 때"
+        timestamptz card_declined_at "단말기가 마지막으로 카드를 거절한 때. 거절은 판매를 끝내지 않는다(0056)"
         timestamptz sold_at "결제사에서 승인을 확인한 때"
         timestamptz printed_at "인쇄를 마친 때. 다시 뽑으면 비운다"
         int issue_generation "발권 세대. 다시 뽑기마다 1 올린다"
@@ -1362,6 +1363,7 @@ erDiagram
         timestamptz anomaly_logged_at "조회 답의 금액·주문 어긋남이나 결제사 쪽 취소 상태를 SEV1로 처음 알린 시각. 결제마다 한 번만 낸다. 널 허용(추천 적용 2026-11-09, BUILD_ORDER PRF-182, 코드 리뷰)"
         timestamptz amount_mismatch_cancel_at "승인 금액이 주문과 달라 자동 취소를 보낸 시각. 부르기 전에 한 번만 쓰고, 결제사가 처리하지 않은 것이 분명할 때만 지운다. 널 허용(ADR-0565)"
         timestamptz mismatch_cancel_alerted_at "그 취소가 10분 [가정] 안에 확인되지 않았다고 알린 시각. 한 번만 쓴다. 널 허용(ADR-0565)"
+        timestamptz card_declined_at "매표소 단말기가 마지막으로 카드를 거절한 시각. 상태는 바꾸지 않는다. 널 허용(0072, ADR-0648)"
     }
     payment_event {
         uuid payment_id PK

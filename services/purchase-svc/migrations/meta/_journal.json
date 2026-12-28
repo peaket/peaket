@@ -365,6 +365,13 @@
       "when": 1798200000055,
       "tag": "0055_walkup_sale",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798200000056,
+      "tag": "0056_walkup_card_declined",
+      "breakpoints": true
     }
   ]
 }

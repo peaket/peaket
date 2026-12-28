@@ -73,7 +73,9 @@ describe('카드 대기', () => {
   it('BX-T6 ② 거절은 결제를 끝내지 않고, 다른 카드로 승인된다', async () => {
     const sim = make();
     await sim.start();
+    expect((await sim.query()).body.onsite).toEqual({ lastDeclineCode: null, lastDeclinedAt: null });
     expect(await sim.tap({ result: 'DECLINE', code: 'REJECT_CARD_PAYMENT' })).toMatchObject({ status: 200, body: { status: 'IN_PROGRESS' } });
+    expect((await sim.query()).body.onsite).toEqual({ lastDeclineCode: 'REJECT_CARD_PAYMENT', lastDeclinedAt: expect.stringMatching(/\+09:00$/) });
     expect((await sim.waiting())[0]).toMatchObject({ lastDeclineCode: 'REJECT_CARD_PAYMENT' });
     expect(await sim.tap({ result: 'APPROVE' })).toMatchObject({ status: 200, body: { status: 'DONE', totalAmount: 88_000 } });
     expect(await sim.waiting()).toEqual([]);

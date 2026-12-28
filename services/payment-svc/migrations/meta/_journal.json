@@ -393,6 +393,13 @@
       "when": 1798300000071,
       "tag": "0071_onsite_pg_store_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798300000072,
+      "tag": "0072_payment_card_declined",
+      "breakpoints": true
     }
   ]
 }

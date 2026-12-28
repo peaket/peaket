@@ -50,7 +50,7 @@ import {
   pickLateProcessed,
   settleByBalance,
 } from '../../domain/confirmed-cancel.js';
-import type { CallBudget, FinishConfirmResult, MarkConfirmSentResult, PaymentConfirmJobs, PaymentDepositCancels, PaymentConfirmedCancels, PaymentEventCodec, PaymentUnknownQueries, ResolveUnknownResult } from '../../domain/ports.js';
+import type { CallBudget, FinishConfirmResult, MarkConfirmSentResult, PaymentConfirmJobs, PaymentDepositCancels, PaymentConfirmedCancels, PaymentEventCodec, PaymentUnknownQueries, RescheduleQueryOptions, ResolveUnknownResult } from '../../domain/ports.js';
 import { buildResolvedEvent, RESOLVED_EVENT_TYPE, type ResolvedFinish, UNKNOWN_OVERDUE_MS, UNKNOWN_QUERY_BASE_MS, unknownQueryClaimHoldMs, type UnknownQueryJob } from '../../domain/unknown-resolver.js';
 import {
   cancellationIdOfIdemKey,
@@ -576,11 +576,12 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
     });
   }
 
-  async rescheduleQuery(job: UnknownQueryJob, nextAtMs: number, o?: { readonly refundAttempt?: boolean; readonly resetAttempts?: boolean }): Promise<boolean> {
+  async rescheduleQuery(job: UnknownQueryJob, nextAtMs: number, o?: RescheduleQueryOptions): Promise<boolean> {
     const attempts = o?.resetAttempts ? sql`0` : sql`query_attempts - ${o?.refundAttempt ? 1 : 0}::int`;
+    const declined = o?.cardDeclinedAtMs === undefined ? sql`` : sql`, card_declined_at = ${new Date(o.cardDeclinedAtMs)}::timestamptz`;
     const r = await this.#tx((tx) =>
       tx.execute(sql`
-        update payment set next_query_at = ${new Date(nextAtMs)}::timestamptz, query_attempts = ${attempts}
+        update payment set next_query_at = ${new Date(nextAtMs)}::timestamptz, query_attempts = ${attempts}${declined}
         where id = ${job.paymentId}::uuid and status = ${sourceOf(job)} and next_query_at = ${new Date(job.claimedNextQueryAtMs)}::timestamptz
         returning id`),
     );

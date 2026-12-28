@@ -80,13 +80,19 @@ export interface WalkupSaleStore {
 
   /** 살필 때가 된 판매를 잡는다(다음 시각을 미리 밀어 다른 파드가 같은 것을 잡지 않게 한다) */
   claimDue(q: { nowMs: number; holdMs: number; limit: number }): Promise<WalkupSale[]>;
-  /** 다음에 볼 시각. undefined면 더 보지 않는다 */
-  scheduleCheck(q: { saleId: string; atMs: number | undefined }): Promise<void>;
+  /** 다음에 볼 시각. undefined면 더 보지 않는다. cardDeclinedAtMs가 있으면 카드가 거절된 시각도 함께 적는다 */
+  scheduleCheck(q: { saleId: string; atMs: number | undefined; cardDeclinedAtMs?: number }): Promise<void>;
   /** 회차 취소가 확정됐는데 팔렸거나 끝나지 않은 판매가 남은 것 */
   salesOfCancelledEvents(limit: number): Promise<WalkupSale[]>;
 }
 
 export type OnsitePaymentState = 'APPROVED' | 'NOT_CHARGED' | 'WAITING' | 'NONE';
+
+export interface OnsitePaymentReading {
+  readonly state: OnsitePaymentState;
+  /** 단말기가 마지막으로 카드를 거절한 시각. 거절돼도 state는 WAITING이다 */
+  readonly cardDeclinedAtMs?: number;
+}
 
 /** payment-svc의 단말기 결제(docs/api/proto/peaket/payment/v1/payment.proto StartOnsitePayment 등) */
 export interface OnsitePayments {
@@ -97,7 +103,7 @@ export interface OnsitePayments {
   /** NOT_FOUND: 결제 기록이 없다(보낸 적이 없다). @throws OnsitePaymentUnavailable */
   stop(saleId: string): Promise<'STOPPED' | 'ALREADY_APPROVED' | 'NOT_FOUND'>;
   /** 결제사가 확인한 결과. NOT_CHARGED는 승인이 없음이 확정된 것이다. @throws OnsitePaymentUnavailable */
-  state(saleId: string): Promise<OnsitePaymentState>;
+  read(saleId: string): Promise<OnsitePaymentReading>;
 }
 
 export class OnsitePaymentUnavailable extends Error {

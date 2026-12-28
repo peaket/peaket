@@ -139,6 +139,7 @@ export function orderPaymentStateOf(state: PaymentState): Record<string, unknown
     ...(state.failureCategory === undefined ? {} : { failure_category: `FAILURE_CATEGORY_${state.failureCategory}` }),
     ...(state.lastEvent ? { event_key: state.lastEvent.eventKey, event_seq: state.lastEvent.eventSeq } : {}),
     ...(state.depositDueAtMs === undefined ? {} : { deposit_due_at: timestampOf(state.depositDueAtMs) }),
+    ...(state.cardDeclinedAtMs === undefined ? {} : { card_declined_at: timestampOf(state.cardDeclinedAtMs) }),
   };
 }
 
