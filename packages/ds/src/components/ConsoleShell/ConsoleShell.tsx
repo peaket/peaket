@@ -110,6 +110,8 @@ export function ConsoleShell(props: ConsoleShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(!!props.defaultDrawerOpen);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const compact = layout !== 'desktop';
+  // 서랍은 좁은 배치에만 있다. 열어 둔 채 데스크톱으로 넓히면 닫아, 다시 좁혔을 때 저절로 열리지 않게 한다
+  if (!compact && drawerOpen) setDrawerOpen(false);
   // 휴대폰 아래 탭바는 고정 띠라, 그려진 높이만큼 문서 아래 스크롤 여백을 둔다(docs/frontend.md §5.11, WCAG 2.4.11). 탭바가 빠지면 여백도 지운다
   const tabbarInset = useStickyInset('bottom');
   // 위 상태 바의 경보·자동 조치·승인 묶음도 앱 라우터 링크로 그린다(페이지 전체를 다시 불러오지 않는다). 모양은 클래스로 준다

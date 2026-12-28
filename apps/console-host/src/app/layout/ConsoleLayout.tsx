@@ -285,8 +285,9 @@ export function ConsoleLayout() {
       {/* 쓰던 중이면 화면을 지우지 않고 가린다. 적던 글이 그대로 남고, 가린 동안 화면의 조회 주기는 멈춘다 */}
       <Activity mode={mustChangePassword ? 'hidden' : 'visible'}>
         <ConsoleShell
-          // '메뉴 열림' 상태로 옮기면 서랍을 연 채로 다시 그린다(퍼블리싱 상태)
-          key={params.get('state') === '메뉴 열림' ? `${layout}-menu` : layout}
+          // '메뉴 열림' 상태로 옮기면 서랍을 연 채로 다시 그린다(퍼블리싱 상태). 배치(layout)는 key에 넣지 않는다:
+          // 태블릿을 돌리거나 창 폭을 바꿀 때 화면을 새로 만들어 적던 글이 사라진다
+          key={params.get('state') === '메뉴 열림' ? 'menu' : 'shell'}
           layout={layout}
           env={host.env}
           event={eventName ? { ...eventName, ...(board ? {} : { onSelect: () => setPickingEvent(true) }) } : null}
