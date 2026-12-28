@@ -39,3 +39,7 @@
   .cs .table-wrap,.cs .table-scroll{min-width:0;max-width:100%;overflow-x:auto}
 }
 }
+/* 회차 칩: 공연 이름이 길면 줄인다(전체 이름은 회차 고르기 창과 대시보드 머리에 있다) */
+.cs-event{min-width:0;max-width:340px}
+.cs-event-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-compact:not(.is-tab) .cs-event{max-width:168px}

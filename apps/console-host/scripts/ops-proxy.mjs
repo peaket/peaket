@@ -60,6 +60,8 @@ const CORE_PREFIX = [
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** 경로 접두사(틀 마디 포함)를 '그 경로와 그 아래'에 맞는 식으로 바꾼다 */
 const prefixRe = (prefix) => new RegExp(`^${prefix.split(/\{[^}]+\}/).map(escapeRe).join('[^/]+')}(?:/|$)`);
+/** 그 경로 하나만 core-svc가 처리하는 관제 경로(같은 규칙의 Exact). 아래 경로는 ops-svc의 것이다 */
+const CORE_EXACT = new Set(['/v1/ops/events']);
 const CORE_RE = CORE_PREFIX.map(prefixRe);
 
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
@@ -77,7 +79,7 @@ export function isIdentityOpsPath(method, path) {
 
 /** core-svc가 처리하는 관제 경로인가(gw-ops 라우트의 core-svc 규칙, 경로 마디 경계로 맞춘다) */
 export function isCoreOpsPath(path) {
-  return CORE_RE.some((re) => re.test(path));
+  return CORE_EXACT.has(path) || CORE_RE.some((re) => re.test(path));
 }
 
 /** 넘길 곳은 이 컴퓨터의 http 주소만 받는다(로컬 대역 도구가 바깥으로 요청을 흘리지 않게) */

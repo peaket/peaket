@@ -18,7 +18,7 @@ export interface HostState {
   /** 환경 배지(운영 환경 · 데모 환경) */
   env: { label: string; short: string };
   session: { name: string; initial: string; email: string; role: ConsoleRole; designations: readonly Designation[] };
-  scope: { eventId: string | null; event: { label: string; short: string; href?: string } | null; stage?: string; tab?: string };
+  scope: { eventId: string | null; event: { label: string; short: string } | null; stage?: string; tab?: string };
   /** null이면 위 상태 바에 자동 제어 표시를 두지 않는다(활성 회차 없음) */
   control: ControlStatus | null;
   autoActions: { count: number; needsHuman: boolean };

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { setLiveEvent } from '@/shared/api/live';
+import { useSelectedEvent } from '@/features/event-picker';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { useLiveHost } from '@/shared/model/live-host';
@@ -40,7 +40,6 @@ import { MoreCommands } from './connected/MoreCommands';
 import { SelectedCommand } from './SelectedCommand';
 import { SimpleCommandPanel } from './SimpleCommandPanel';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 재인증 대화상자 글(d5 §7.3 명령 3 ④ 재인증 칸) */
 const REAUTH_LINE = '실행 직전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다(5분 재인증 토큰).';
 
@@ -65,8 +64,7 @@ function DetailPlaceholder({ canDetail, row, selectedId }: { canDetail: boolean;
 export function ConnectedPage() {
   const layout = useLayout();
   const [params] = useSearchParams();
-  const eventParam = params.get('event');
-  const eventId = eventParam && UUID.test(eventParam) ? eventParam.toLowerCase() : null;
+  const eventId = useSelectedEvent('commands');
   // 목록 주소의 state·type(F-07-4 T2: SCR-048·SCR-046에서 바로 오는 길). 처음 한 번만 읽는다
   const [urlFilter] = useState(() => commandListFilterOf(params));
   const { result: session } = useOpsSession();
@@ -115,11 +113,6 @@ export function ConnectedPage() {
     const problem = await submit(d, opts, () => undefined);
     if (problem !== null) setMoreError(problem);
   };
-
-  // 고른 회차(?event=)를 늘 여는 흐름에 알린다(대시보드와 같은 길)
-  useEffect(() => {
-    if (opsApiAvailable()) setLiveEvent(eventId, 'commands');
-  }, [eventId]);
 
   // 목록·상세 다시 읽기(흐름 사건·reset·DISPATCHED 3초)
   useEffect(() => {

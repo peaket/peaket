@@ -13,7 +13,7 @@ import { usePreviewKeep } from '@/shared/lib/preview';
 import { useHost, usePreviewHost, type HostPatch } from '@/features/preview-host';
 import { useMainStyle } from '@/shared/model/shell';
 import { opsApiAvailable } from '@/shared/api';
-import { setLiveEvent } from '@/shared/api/live';
+import { useSelectedEvent } from '@/features/event-picker';
 import { useLiveHost } from '@/shared/model/live-host';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { DEFAULT, STATES, TAB_STATE, type State } from '../states';
@@ -61,7 +61,6 @@ const EXTRA_BASE: Partial<Record<State, State>> = {
 
 type Flags = ReturnType<typeof valsD>;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 보드 머리(BarD)의 분기를 호스트 덮어쓰기로 옮긴다 */
 function shellPatch(f: Flags): HostPatch {
@@ -148,8 +147,7 @@ export function Page() {
   const tab = params.get('tab') as TabKey | null;
   // 실제 값 화면: ?state= 미리보기가 아니고 관제 API 주소가 있으면 위젯을 원격·실제 값으로 싣고 고른 회차(?event=)를 흐름 둘에 알린다(ADR-0360)
   const live = !(__PREVIEW__ && params.get('state')) && opsApiAvailable();
-  const eventParam = params.get('event');
-  const liveEvent = eventParam && UUID.test(eventParam) ? eventParam.toLowerCase() : null;
+  const liveEvent = useSelectedEvent('dashboard', live);
   const nowStage = useServerStage(live, liveEvent);
   const serverStage = nowStage ? STAGE_STATE[nowStage] : undefined;
   const fallback: State = hash === '#w-auto' ? '자동 조치 걸림' : tab && TAB_STATE[tab] ? TAB_STATE[tab] : (serverStage ?? DEFAULT);
@@ -173,10 +171,6 @@ export function Page() {
   // 보드의 머리 값. 실제 값 화면에서는 useHost()가 이 덮어쓰기를 쓰지 않는다(서버 값만)
   usePreviewHost(shellPatch(flagsD), [state, live]);
   useMainStyle(layout === 'phone' ? undefined : { gap: 12 }, `dashboard-${layout}`);
-
-  useEffect(() => {
-    if (live) setLiveEvent(liveEvent, 'dashboard');
-  }, [live, liveEvent]);
 
   const ctx: DashCtx = useMemo(
     () => ({

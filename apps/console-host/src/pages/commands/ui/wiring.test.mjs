@@ -43,7 +43,7 @@ test('F-03-7 T27-3 주소에는 회차·탭·미리보기 상태만 두고, 사�
     }
   }
   const page = connectedSource();
-  assert.ok(page.includes("params.get('event')"), '회차는 주소에서 읽는다');
+  assert.ok(page.includes("useSelectedEvent('commands')"), '회차는 화면들이 함께 쓰는 고른 회차(주소의 ?event=)에서 읽는다');
 });
 
 test('F-03-7 T27-4 화면 파일에는 dangerouslySetInnerHTML이 없고, 새 부품은 props로만 그린다', () => {

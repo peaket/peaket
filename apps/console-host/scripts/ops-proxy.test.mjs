@@ -128,6 +128,8 @@ test('F-03-5 T22 ① OPS-410 콘솔 로컬 넘김은 gw-ops가 core-svc로 보�
     '/v1/ops/places/0194b000-0000-7000-8000-00000000p001',
     '/v1/ops/productions',
     `/v1/ops/productions/${EVENT}/aliases`,
+    // 회차 고르기 목록만 core다(ADR-0645). 회차 하나 아래의 경로는 ops-svc 것이 섞여 있다
+    '/v1/ops/events',
     `/v1/ops/events/${EVENT}/scale-changes`,
     '/v1/ops/reviews',
     '/v1/ops/sale-reviews',
@@ -207,10 +209,11 @@ test('F-03-5 T22 ② OPS-410 core 넘김 목록은 gw-ops 라우트 파일과 �
   }
   const mixed = [...byPath].filter(([, v]) => v === 'mixed').map(([p]) => p);
   assert.deepEqual(mixed, [], 'core-svc와 다른 백엔드가 같은 경로를 나눠 받는다(메서드로 나눈 core 경로는 이 시험을 고쳐야 한다)');
-  const corePrefixes = new Set(rules.filter((r) => r.backends.includes('core-svc')).flatMap((r) => r.prefixes));
-  assert.ok(corePrefixes.size > 0, 'core-svc 규칙의 PathPrefix를 읽지 못했다');
+  const coreRules = rules.filter((r) => r.backends.includes('core-svc'));
+  assert.ok(coreRules.some((r) => r.prefixes.length > 0), 'core-svc 규칙의 PathPrefix를 읽지 못했다');
+  const corePaths = new Set(coreRules.flatMap((r) => [...r.prefixes, ...r.exacts]));
   const truePrefixes = new Set([...byPath.keys()].filter((p) => proxy.isCoreOpsPath(sample(p))));
-  assert.deepEqual([...truePrefixes].sort(), [...corePrefixes].sort());
+  assert.deepEqual([...truePrefixes].sort(), [...corePaths].sort());
 });
 
 test('ADR-0602 ① 로컬 넘김에서 로그인(POST)만 토큰 없이 지나가고, 같은 경로의 기기 목록(GET)은 게이트웨이처럼 토큰이 있어야 한다', () => {

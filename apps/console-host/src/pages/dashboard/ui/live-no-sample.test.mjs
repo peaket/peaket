@@ -49,7 +49,8 @@ test('SCR-029 실제 값 화면은 세 배치·모든 단계에서 견본 공연
       const text = textOf(h);
       for (const re of SAMPLE) assert.doesNotMatch(text, re, `${name} '${state}' 실제 화면에 견본 ${re}가 있다`);
       assert.doesNotMatch(h, /href="https:\/\/(grafana|runbook|sentry)\.ops\.peaket\.example/, `${name} '${state}'에 견본 도구 주소가 있다`);
-      assert.ok(text.includes(E), `${name} '${state}' 머리에 고른 회차가 없다`);
+      assert.ok(text.includes(E.slice(-8)), `${name} '${state}' 머리에 고른 회차가 없다`);
+      assert.equal(text.includes(E), false, `${name} '${state}'에 회차 ID가 통째로 보인다`);
       if (state !== '대상 없음') assert.match(textOf(html(Main, vals, state, false)), /LUMEN/, `${name} '${state}' 보드에 견본이 없다(시험이 빈 화면을 보고 있다)`);
     }
   }
@@ -94,7 +95,7 @@ test('SCR-029 회차를 고르지 않았으면 그렇게 말하고 고를 곳을
   for (const [name, Main, vals] of LAYOUTS) {
     const h = html(Main, vals, TAB_STATE.t0, true, null);
     assert.ok(textOf(h).includes('회차를 고르지 않았습니다'), name);
-    assert.ok(h.includes('/sale-reviews?status=APPROVED'), name);
+    assert.ok(textOf(h).includes('회차 고르기'), name);
   }
 });
 

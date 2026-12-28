@@ -9,6 +9,7 @@ import { isDesignationChoice, isRole, operatorOfSession } from '@/entities/opera
 import { BOARD_BADGES, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
 import { clearUiPrefs, useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
+import { EventPickerDialog, useChooseEvent, useEventLabel } from '@/features/event-picker';
 import { useBoardHost, useHost, useHostStore } from '@/features/preview-host';
 import { hostActions, useLiveHost } from '@/shared/model/live-host';
 import { KstClock } from '@/shared/ui/KstClock';
@@ -183,6 +184,10 @@ export function ConsoleLayout() {
   const lost = useLost(!board && !useLiveHost((s) => s.connected));
   const mainStyle = useShellUi((s) => s.mainStyle);
   const singleKey = useUiPrefs((s) => s.singleKey);
+  const [isPickingEvent, setPickingEvent] = useState(false);
+  const chooseEvent = useChooseEvent();
+  const eventLabel = useEventLabel(host.scope.eventId, !board && sessionChecked);
+  const eventName = !board && eventLabel ? { label: eventLabel, short: eventLabel } : host.scope.event;
   const [shortcuts, setShortcuts] = useState(false);
 
   // 한 글자 단축키 '?'(켰을 때만, 입력 칸에 초점이 없을 때만, WCAG 2.1.4)
@@ -235,7 +240,7 @@ export function ConsoleLayout() {
           key={params.get('state') === '메뉴 열림' ? `${layout}-menu` : layout}
           layout={layout}
           env={host.env}
-          event={host.scope.event}
+          event={eventName ? { ...eventName, ...(board ? {} : { onSelect: () => setPickingEvent(true) }) } : null}
           stage={host.scope.stage}
           control={host.control ?? undefined}
           autoActions={
@@ -297,6 +302,20 @@ export function ConsoleLayout() {
         >
           <Outlet />
         </ConsoleShell>
+        {isPickingEvent ? (
+          <EventPickerDialog
+            selectedId={host.scope.eventId}
+            onSelect={(event) => {
+              setPickingEvent(false);
+              chooseEvent(event.eventId);
+            }}
+            onClear={() => {
+              setPickingEvent(false);
+              chooseEvent(null);
+            }}
+            onClose={() => setPickingEvent(false)}
+          />
+        ) : null}
         {shortcuts ? <ShortcutsDialog singleKey={singleKey} onClose={() => setShortcuts(false)} /> : null}
       </Activity>
     </>

@@ -91,16 +91,9 @@ export function navFor(role: ConsoleRole, designations: readonly string[] = [], 
   })).filter((g) => g.items.length > 0);
 }
 
-/**
- * 주소에서 지금 메뉴 항목을 찾는다. 항목 주소의 첫 마디(예 /cs/inbox → /cs)를 기준으로
- * 같은 아래 경로(/cs/inbox/:caseId)도 그 메뉴로 본다. 첫 마디가 같은 항목이 여럿이면 ITEMS에서 앞선 것이다.
- */
+/** 주소에서 지금 메뉴 항목을 찾는다. 메뉴 주소와 같거나 그 아래 상세 주소(/cs/inbox/:caseId)이면 그 메뉴다 */
 export function navKeyFor(pathname: string): string | undefined {
-  const hit = (Object.keys(ITEMS) as Key[]).find((k) => {
-    const base = ITEMS[k].href.split('/').slice(0, 2).join('/');
-    return pathname === ITEMS[k].href || pathname.startsWith(base + '/') || pathname === base;
-  });
-  return hit;
+  return (Object.keys(ITEMS) as Key[]).find((k) => pathname === ITEMS[k].href || pathname.startsWith(`${ITEMS[k].href}/`));
 }
 
 /** 휴대폰 아래 탭 막대(d5 §3.3): 대시보드 · 명령 · 경보 · 승인(내 승인 대기) · 메뉴 */
@@ -123,5 +116,8 @@ export function tabsFor(role: ConsoleRole, myApprovals: number): ConsoleTabItem[
 export function tabKeyFor(pathname: string, hash: string): string | undefined {
   if (pathname.startsWith('/dashboard')) return hash === '#w-alert' ? 'alerts' : 'dashboard';
   if (pathname.startsWith('/commands')) return 'commands';
+  // CS 역할의 탭 막대는 명령 자리에 CS 처리함, 승인 자리에 승인 업무를 둔다(tabsFor)
+  if (pathname.startsWith('/cs/inbox')) return 'commands';
+  if (pathname.startsWith('/cs/approvals')) return 'approvals';
   return undefined;
 }

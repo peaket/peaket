@@ -52,8 +52,8 @@ export interface ConsoleShellProps {
   layout: ConsoleLayout;
   /** '운영 환경'(데스크톱) · '운영'(휴대폰) */
   env: { label: string; short: string };
-  /** 고른 회차. null이면 '활성 회차 없음'. href를 주면 누를 때 그 화면으로 간다(회차를 고르는 곳) */
-  event: { label: string; short: string; href?: string } | null;
+  /** 고른 회차. null이면 '활성 회차 없음'. onSelect를 주면 누를 때 회차 고르기 창을 연다 */
+  event: { label: string; short: string; onSelect?: () => void } | null;
   /** 단계 이름(T=0, 판매 중 …). 없으면 그리지 않는다 */
   stage?: string;
   control?: ControlStatus;
@@ -162,18 +162,9 @@ export function ConsoleShell(props: ConsoleShellProps) {
       <i className="ic ic-menu" aria-hidden="true" />
     </button>
   );
-  const eventChip = props.event?.href ? (
-    link(
-      props.event.href,
-      <>
-        {layout === 'phone' ? props.event.short : props.event.label}
-        <i className="ic ic-chevron-right" aria-hidden="true" />
-      </>,
-      { className: 'chip chip-sm' },
-    )
-  ) : (
-    <button className="chip chip-sm" type="button" aria-haspopup="listbox">
-      {props.event ? (layout === 'phone' ? props.event.short : props.event.label) : '활성 회차 없음'}
+  const eventChip = (
+    <button className="chip chip-sm cs-event" type="button" aria-haspopup="dialog" onClick={props.event?.onSelect}>
+      <span className="cs-event-name">{props.event ? (layout === 'phone' ? props.event.short : props.event.label) : '활성 회차 없음'}</span>
       <i className="ic ic-chevron-down" aria-hidden="true" />
     </button>
   );

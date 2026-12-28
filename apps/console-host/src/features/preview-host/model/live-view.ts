@@ -5,19 +5,16 @@ import type { Designation, Operator } from '@/entities/operator';
 import type { LiveAutoAction, LiveControl, LiveEventInfo } from '@/shared/model/live-host';
 import type { HostState } from './host';
 
-/** 회차를 고르는 곳: 판매 승인 목록의 [승인됨]에서 공연을 열면 회차마다 '이 회차로 열기'가 있다 */
-export const EVENT_PICK_HREF = '/sale-reviews?status=APPROVED';
-
 /** 서버 단계(openapi OpsReadiness stage) → 단계 이름. none(활성 회차 아님)과 모르는 값은 비운다 */
 const STAGE_LABEL: Record<string, string> = { t30: 'T-30분 점검', t0: 'T=0', live: '판매 중', after: '종료 후', entry: '입장(공연 당일)' };
 export const stageLabelOf = (stage: string | undefined): string | undefined => (stage ? STAGE_LABEL[stage] : undefined);
 
 const ENDED = new Set(['CLEARED', 'RELEASED', 'ENDED']);
 
-/** 고른 회차 칩의 글. 이름을 주는 서버 값이 아직 없어 ID 끝자리를 적는다(판매 시각은 대시보드 머리에 있다) */
-export function eventChipOf(eventId: string | null): { label: string; short: string; href: string } {
+/** 고른 회차 칩의 글. 공연 이름은 셸이 회차 목록(ADR-0645)에서 읽어 덮고, 받기 전에는 ID 끝자리를 적는다 */
+export function eventChipOf(eventId: string | null): { label: string; short: string } {
   const text = eventId ? `회차 …${eventId.slice(-8)}` : '회차 고르기';
-  return { label: text, short: text, href: EVENT_PICK_HREF };
+  return { label: text, short: text };
 }
 
 /** 호스트 control 슬라이스를 위 상태 바 배지 값으로(모르면 배지를 두지 않는다) */

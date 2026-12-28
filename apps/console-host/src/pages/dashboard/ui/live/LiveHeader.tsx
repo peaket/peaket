@@ -1,7 +1,7 @@
 // 실제 값 화면의 대시보드 머리와 '종료 후' 자리. 보드의 공연 이름·공연장·결제사·오픈 시각은 견본이라 실제 화면에서는 서버가 준 것만 적는다.
-// 회차 이름을 주는 서버 값이 아직 없어 회차 ID와 단계·판매 시각(GET /v1/ops/events/{eventId}/readiness)을 보인다.
-import { Link } from 'react-router';
-import { EVENT_PICK_HREF, stageLabelOf } from '@/features/preview-host';
+// 회차 이름은 회차 목록(ADR-0645)에서, 단계·판매 시각은 GET /v1/ops/events/{eventId}/readiness에서 읽는다.
+import { EventName } from '@/features/event-picker';
+import { stageLabelOf } from '@/features/preview-host';
 import { detailConfigured, detailHref, NEW_TAB, recentRange } from '@/shared/lib/links';
 import { useLiveHost } from '@/shared/model/live-host';
 import { PendingBadge } from '../source-marks';
@@ -19,11 +19,7 @@ export function LiveEventHeader({ eventId }: { eventId: string | null }) {
   if (!eventId) {
     return (
       <div className="row wrap t-sm" style={{ gap: '4px 10px' }} role="group" aria-label="회차 개요">
-        <span className="muted">회차를 고르지 않았습니다. 회차마다 다른 값은 고른 뒤에 보입니다.</span>
-        <Link className="link-more" to={EVENT_PICK_HREF}>
-          판매 승인에서 회차 고르기
-          <i className="ic ic-chevron-right" aria-hidden="true" />
-        </Link>
+        <span className="muted">회차를 고르지 않았습니다. 위 상태 바의 [회차 고르기]에서 고르면 회차마다 다른 값이 보입니다.</span>
       </div>
     );
   }
@@ -34,7 +30,7 @@ export function LiveEventHeader({ eventId }: { eventId: string | null }) {
   return (
     <div className="row wrap t-sm" style={{ gap: '4px 10px' }} role="group" aria-label="회차 개요">
       <span className="fw-b">
-        회차 <span className="mono">{eventId}</span>
+        <EventName eventId={eventId} />
       </span>
       <span className="badge">{known ? (stageLabelOf(known.stage) ?? '지금 지켜볼 단계가 아님') : '단계 받지 못함'}</span>
       {opens ? <span className="muted">판매 시작 {opens}</span> : null}
