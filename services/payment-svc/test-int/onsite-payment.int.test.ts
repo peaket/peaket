@@ -71,6 +71,11 @@ const tap = async (orderId: string, body: object) => {
   const r = await fetch(`${url}/sim/onsite/payments/onsite_${orderId}/tap`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${key}:`).toString('base64')}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   expect(r.status).toBe(200);
 };
+/** 그 주문의 다음 요청 한 번은 답을 주지 않고 실제 연결을 끊는다. applied면 단말기는 요청을 받았다 */
+const dropNext = async (op: 'onsite-start' | 'onsite-stop', orderId: string, applied: boolean) => {
+  const r = await fetch(`${url}/sim/faults`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${key}:`).toString('base64')}`, 'content-type': 'application/json' }, body: JSON.stringify({ op, kind: 'drop', applied, orderId, times: 1 }) });
+  expect(r.ok).toBe(true);
+};
 const rowOf = async (orderId: string) => (await db.pool.query('select * from payment where order_id = $1', [orderId])).rows;
 const typesOf = async (orderId: string) => (await db.pool.query<{ type: string }>('select e.type from payment_event e join payment p on p.id = e.payment_id where p.order_id = $1 order by e.seq', [orderId])).rows.map((r) => r.type);
 
@@ -125,6 +130,54 @@ describe('원장', () => {
     expect(await s.onsiteJobs.rescheduleQuery(job!, s.clock.now() + 2_000)).toBe(false);
     await s.queryAfter(0);
     expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'FAILED', failure_category: 'EXPIRED' })]);
+  });
+});
+
+describe('단말기와의 연결이 끊길 때(실제 HTTP)', () => {
+  test('BX-T5 ㉒ 시작의 답만 잃으면 결과 모름으로 두고, 카드가 승인되면 조회가 승인으로 끝낸다', async () => {
+    const s = stage();
+    const input = sale();
+    await dropNext('onsite-start', input.orderId, true);
+    expect(await s.payments.start(input)).toMatchObject({ result: 'UNKNOWN' });
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'UNKNOWN', failure_category: null })]);
+    await tap(input.orderId, { result: 'APPROVE' });
+    await s.queryAfter(1_000);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'APPROVED' })]);
+    expect(await typesOf(input.orderId)).toEqual(['ACCEPTED', 'APPROVED', 'RESOLVED']);
+  });
+
+  test('BX-T5 ㉓ 요청이 단말기에 닿지 않았으면 다시 시작해 같은 결제로 이어지고 행은 하나다', async () => {
+    const s = stage();
+    const input = sale();
+    await dropNext('onsite-start', input.orderId, false);
+    const lost = await s.payments.start(input);
+    expect(lost.result).toBe('UNKNOWN');
+    expect(await s.payments.start(input)).toEqual({ paymentId: lost.paymentId, result: 'SENT' });
+    await tap(input.orderId, { result: 'APPROVE' });
+    await s.queryAfter(1_000);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ id: lost.paymentId, status: 'APPROVED' })]);
+  });
+
+  test('BX-T5 ㉔ 그만두기의 답만 잃으면 모른다고 답하고, 바로 이어진 조회가 실패로 닫는다', async () => {
+    const s = stage();
+    const input = sale();
+    await s.payments.start(input);
+    await dropNext('onsite-stop', input.orderId, true);
+    expect(await s.payments.stop(input.orderId)).toBe('UNKNOWN');
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'UNKNOWN', next_query_at: new Date(NOW) })]);
+    await s.queryAfter(0);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'FAILED', failure_category: 'EXPIRED' })]);
+  });
+
+  test('BX-T6 ㉑ 그만두기가 닿지 않은 사이 카드가 승인되면 실패로 닫지 않고 승인으로 끝낸다', async () => {
+    const s = stage();
+    const input = sale();
+    await s.payments.start(input);
+    await dropNext('onsite-stop', input.orderId, false);
+    expect(await s.payments.stop(input.orderId)).toBe('UNKNOWN');
+    await tap(input.orderId, { result: 'APPROVE' });
+    await s.queryAfter(0);
+    expect(await rowOf(input.orderId)).toEqual([expect.objectContaining({ status: 'APPROVED', amount: AMOUNT })]);
   });
 });
 

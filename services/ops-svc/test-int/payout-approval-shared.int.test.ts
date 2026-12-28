@@ -176,8 +176,8 @@ const noBody = (role: 'viewer' | 'operator' | 'commander', token?: string): Reco
   delete h['content-type'];
   return h;
 };
-const create = (h: Record<string, string> = headers('operator')) =>
-  svc.http.inject({ method: 'POST', url: '/v1/ops/payout-batches', headers: h, payload: JSON.stringify({ pg: 'TOSS', pgStore: 'STANDARD', payoutDate: PAYOUT_DATE }) });
+const create = (h: Record<string, string> = headers('operator'), pgStore: PayoutBatchView['pgStore'] = 'STANDARD') =>
+  svc.http.inject({ method: 'POST', url: '/v1/ops/payout-batches', headers: h, payload: JSON.stringify({ pg: 'TOSS', pgStore, payoutDate: PAYOUT_DATE }) });
 const approve = (approvalId: string, h: Record<string, string> = noBody('commander', 'approval-token')) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/approval-requests/${approvalId}/approvals`, headers: h });
 const reject = (approvalId: string, reason: string, h: Record<string, string> = headers('commander')) =>
@@ -304,6 +304,30 @@ describe('S2B-I 지급 승인 공용 표 경로(실제 PostgreSQL)', () => {
       approvals: [cmd['x-user-id']],
       approvedAt: iso(detail.approved_at),
     });
+  });
+
+  test('BX-T11 ⑲ 매표소 단말기 상점(ONSITE)의 지급 승인이 공용 표와 옛 표에 함께 적히고 승인까지 끝난다(ADR-0648)', async () => {
+    const created = await create(headers('operator'), 'ONSITE');
+    expect(created.statusCode, created.payload).toBe(202);
+    const { approvalId } = batchOf(created);
+    const storeIn = async (table: 'payout_batch_approval' | 'payout_approval', key: 'approval_id' | 'id') => (await one(`select pg_store from ${table} where ${key} = $1`, [approvalId])).pg_store;
+    expect(await storeIn('payout_batch_approval', 'approval_id')).toBe('ONSITE');
+    expect(await storeIn('payout_approval', 'id')).toBe('ONSITE');
+
+    const ok = await approve(approvalId);
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect(await one('select status from approval_request where id = $1', [approvalId])).toEqual({ status: 'DONE' });
+    expect(await one('select status, pg_store from payout_approval where id = $1', [approvalId])).toEqual({ status: 'DONE', pg_store: 'ONSITE' });
+  });
+
+  test('BX-T11 ⑳ 앞 판이 옛 표에 쓴 ONSITE 승인도 공용 표로 옮겨진다(ADR-0648)', async () => {
+    const id = randomUUID();
+    await admin.query(
+      `insert into payout_approval (id, batch_id, pg, pg_store, payout_date, amount, statement_count, status, requester_id, requester_role, reason_text, created_at, updated_at, version, payee_digest)
+       values ($1, $2, 'TOSS', 'ONSITE', $3, 88000, 1, 'PENDING_APPROVAL', $4, 'operator', 'N-1 요청', $5, $5, 1, $6)`,
+      [id, randomUUID(), PAYOUT_DATE, randomUUID(), new Date(NOW), DIGEST],
+    );
+    expect(await one('select pg_store from payout_batch_approval where approval_id = $1', [id])).toEqual({ pg_store: 'ONSITE' });
   });
 
   test('S2B-I03 PENDING에서 반려는 공용 표에 사유를 남기고 투표를 만들지 않으며, GET은 A1V-15대로 원래 요청 사유를 보인다', async () => {

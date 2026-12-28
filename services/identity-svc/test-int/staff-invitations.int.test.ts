@@ -134,6 +134,15 @@ describe('staff 초대 PostgreSQL [GAT-210]', () => {
     await expect(store.hasAssigned(ACCOUNT, NOW)).resolves.toBe(true);
   });
 
+  test('BX-T9 ⑯ 매표 담당으로 만든 초대를 수락하면 그 역할로 배정되고 내 배정 목록에도 매표 담당으로 나온다(ADR-0648)', async () => {
+    const [id, eventId, token] = ['0190f3a1-7c2e-7a00-8000-00000000002c', '0190f3a1-7c2e-7a00-8000-00000000000c', 'db-invite-box-office'];
+    const made = await store.createInvitations([{ assignmentId: id, eventId, promoterId: PROMOTER, role: 'box_office', email: 'other@example.com', tokenHash: hash(token), expiresAtMs: NOW + HOUR, invitedBy: ADMIN, validFromMs: NOW - HOUR, validUntilMs: NOW + 3 * HOUR }]);
+    expect(made.result).toBe('OK');
+    expect(await invitations.lookup(token)).toMatchObject({ role: 'box_office' });
+    expect(await invitations.accept(accept({ inviteToken: token, accountId: OTHER }))).toMatchObject({ assignmentId: id, eventId, status: 'ASSIGNED' });
+    expect((await invitations.listSelf({ accountId: OTHER, limit: 10 })).items).toEqual([expect.objectContaining({ assignmentId: id, role: 'box_office', status: 'ASSIGNED' })]);
+  });
+
   test('같은 회차 중복 배정은 409이고, 거절은 EXPIRED로 끝내며 다시 보내도 같다', async () => {
     // A1이 수락돼 invite_email이 비었으므로 이제 A2의 이메일을 같은 값으로 맞출 수 있다(0036 인덱스는 INVITED끼리만 본다)
     await database.pool.query("update staff_assignment set invite_email = 'staff@example.com' where id = $1", [A2]);

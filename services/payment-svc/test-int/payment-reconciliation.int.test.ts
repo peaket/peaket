@@ -7,7 +7,7 @@ import 'reflect-metadata';
 import { Writable } from 'node:stream';
 import { buildSimulatorApp, type SimulatorApp } from '@peaket/pg-simulator';
 import { createDatabase, createPlatformLogger, type Database, ensureOutboxPartitions, fakeClock, type FakeClock, PlatformMetrics, systemClock } from '@peaket/platform';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
 import { ReconRunLostError } from '../src/modules/payment/domain/reconciliation.js';
@@ -27,9 +27,11 @@ import {
   PromPaymentReconciliationSignals,
   PromPaymentUnknownSignals,
   PromPgCallGuardSignals,
+  SimulatorOnsiteGateway,
   StaticPaymentGateways,
   TossPaymentGateway,
   TRADE_PAYMENTS_TOPIC,
+  withOnsiteGateway,
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { newId } from './support.js';
@@ -90,6 +92,7 @@ interface LedgerSeed {
   ref: string;
   orderId?: string;
   pg?: string;
+  store?: 'STANDARD' | 'ONSITE';
   status: string;
   amount?: number;
   approvedAtMs?: number;
@@ -100,9 +103,9 @@ async function ledgerRow(o: LedgerSeed): Promise<{ id: string; orderId: string }
   const id = newId();
   const orderId = o.orderId ?? newId();
   await admin.pool.query(
-    `insert into payment (id, order_id, event_id, attempt_id, attempt_no, pg, pg_payment_ref, amount, status, idempotency_key, authenticated_at, created_at, approved_at, status_changed_at, next_query_at, deposit_secret_hash)
-     values ($1, $2, $3, $4, 1, $5, $6, $7, $8::text, $9, $10, $10, $11, $10, case when $8::text in ('UNKNOWN', 'AWAITING_DEPOSIT') then to_timestamp($12 / 1000.0) end, $13)`,
-    [id, orderId, newId(), newId(), o.pg ?? 'TOSS', o.ref, o.amount ?? 1000, o.status, `confirm-${orderId}`, new Date(AT - 60_000), o.approvedAtMs === undefined ? null : new Date(o.approvedAtMs), NOW + 3_600_000, o.hash ? Buffer.from('abc') : null],
+    `insert into payment (id, order_id, event_id, attempt_id, attempt_no, pg, pg_payment_ref, amount, status, idempotency_key, authenticated_at, created_at, approved_at, status_changed_at, next_query_at, deposit_secret_hash, pg_store)
+     values ($1, $2, $3, $4, 1, $5, $6, $7, $8::text, $9, $10, $10, $11, $10, case when $8::text in ('UNKNOWN', 'AWAITING_DEPOSIT') then to_timestamp($12 / 1000.0) end, $13, $14)`,
+    [id, orderId, newId(), newId(), o.pg ?? 'TOSS', o.ref, o.amount ?? 1000, o.status, `confirm-${orderId}`, new Date(AT - 60_000), o.approvedAtMs === undefined ? null : new Date(o.approvedAtMs), NOW + 3_600_000, o.hash ? Buffer.from('abc') : null, o.store ?? 'STANDARD'],
   );
   return { id, orderId };
 }
@@ -120,7 +123,7 @@ interface Stack {
   resolver: PaymentUnknownResolver;
 }
 
-function stack(adapters: { pg: 'TOSS' | 'PORTONE'; fetchHook?: (req: { url: string }, real: typeof fetch) => Promise<Response> }[] = [{ pg: 'TOSS' }]): Stack {
+function stack(adapters: { pg: 'TOSS' | 'PORTONE'; fetchHook?: (req: { url: string }, real: typeof fetch) => Promise<Response> }[] = [{ pg: 'TOSS' }], terminalUrl?: string): Stack {
   const clock = fakeClock({ now: NOW });
   const lines: string[] = [];
   const destination = new Writable({
@@ -138,7 +141,8 @@ function stack(adapters: { pg: 'TOSS' | 'PORTONE'; fetchHook?: (req: { url: stri
     if (a.pg === 'PORTONE') return new PortoneGateway({ baseUrl: simUrl, secret: KEY, storeId: 'store-sim', channelKey: 'c', webhookSecrets: [], isTest: true, ...shared });
     return new TossPaymentGateway({ baseUrl: simUrl, secretKey: KEY, clientKey: 'sim_ck_x', callsPerSecond: 300, ...shared });
   });
-  const gateways = new StaticPaymentGateways(made);
+  const terminal = terminalUrl === undefined ? undefined : new SimulatorOnsiteGateway('TOSS', { baseUrl: terminalUrl, secretKey: KEY });
+  const gateways = new StaticPaymentGateways(withOnsiteGateway(made, terminal));
   const jobs = new DrizzleConfirmJobs({ database, clock });
   const store = new DrizzleReconciliation({ database, clock });
   const app = new PaymentReconciliation({ store, closer: jobs, gateways, calendar: { active: async () => false }, log: paymentReconciliationLog(logger), signals, clock, sleep: async () => {} });
@@ -764,4 +768,47 @@ describe.skipIf(!measure)('P-T32 대사 처리량 측정', () => {
     },
     600_000,
   );
+});
+
+describe('매표소 단말기 거래가 섞인 날(ADR-0648)', () => {
+  let terminalSim: SimulatorApp;
+  let terminalUrl: string;
+  beforeEach(async () => {
+    terminalSim = buildSimulatorApp({ secretKey: KEY, clock: { now: () => AT }, confirmLatency: { kind: 'none' } });
+    terminalUrl = await terminalSim.listen({ port: 0, host: '127.0.0.1' });
+  });
+  afterEach(() => terminalSim.close());
+
+  /** 단말기에서 카드로 승인된 결제 하나를 만들고 참조를 준다 */
+  async function payAtTerminal(orderId: string, amount: number): Promise<string> {
+    const paymentKey = `onsite_${orderId}`;
+    const post = async (path: string, body: object) => {
+      const r = await fetch(`${terminalUrl}${path}`, { method: 'POST', headers: { authorization: basic, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      expect(r.status).toBe(200);
+    };
+    await post('/v1/onsite/payments', { paymentKey, orderId, amount, orderName: '햄릿', terminalId: 'device-1' });
+    await post(`/sim/onsite/payments/${paymentKey}/tap`, { result: 'APPROVE' });
+    return paymentKey;
+  }
+
+  test('BX-T11 ⑰ 온라인과 단말기 결제가 섞인 날을 대사하면 모두 맞고 불일치가 없다', async () => {
+    const online = newId();
+    await seed([{ paymentKey: 'online-1', orderId: online, amount: 1000, status: 'DONE' }]);
+    await ledgerRow({ ref: 'online-1', orderId: online, status: 'APPROVED', approvedAtMs: AT });
+    for (const amount of [88_000, 176_000]) {
+      const orderId = newId();
+      await ledgerRow({ ref: await payAtTerminal(orderId, amount), orderId, store: 'ONSITE', status: 'APPROVED', amount, approvedAtMs: AT });
+    }
+    await stack(undefined, terminalUrl).app.runDaily();
+    expect(await diffs()).toEqual([]);
+    expect(await runOf('TOSS')).toMatchObject({ status: 'DONE', listed_count: 3, matched_count: 3, mismatch_count: 0 });
+  });
+
+  test('BX-T11 ⑱ 단말기에는 승인됐는데 원장에 없는 거래와, 원장에만 있는 단말기 결제를 찾는다', async () => {
+    const missing = await payAtTerminal(newId(), 88_000);
+    const ghostOrder = newId();
+    await ledgerRow({ ref: `onsite_${ghostOrder}`, orderId: ghostOrder, store: 'ONSITE', status: 'APPROVED', amount: 5_000, approvedAtMs: AT });
+    await stack(undefined, terminalUrl).app.runDaily();
+    expect((await diffs()).map((d) => [d.payment_ref, d.kind]).sort()).toEqual([[missing, 'PG_APPROVED_NO_LEDGER'], [`onsite_${ghostOrder}`, 'LEDGER_APPROVED_NO_PG_RECORD']].sort());
+  });
 });
