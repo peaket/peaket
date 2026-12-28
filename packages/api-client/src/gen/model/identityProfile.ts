@@ -29,6 +29,11 @@ export interface IdentityProfile {
      */
   verifiedAt?: string | null;
   /**
+     * 휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다
+     * @nullable
+     */
+  verificationExpiresAt?: string | null;
+  /**
      * 가린 연락처 [가정] 예 010-****-1234. 없으면 null
      * @nullable
      */

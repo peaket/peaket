@@ -23,10 +23,10 @@ export const CreateIdentitySignupCompletionBody = zod.object({
   "privacy": zod.literal(true).describe('가입 계약에 필요한 개인정보 처리를 알렸다(PRIVACY_REQUIRED). 동의가 아니라 고지 기록이다(ADR-0550)'),
   "marketing": zod.boolean().describe('광고성 정보 수신 동의(MARKETING, 선택)'),
   "marketingUse": zod.boolean().default(createIdentitySignupCompletionBodyConsentsMarketingUseDefault).describe('개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다'),
-  "phone": zod.boolean().describe('휴대폰 번호 수집(PRIVACY_PHONE, 선택)')
+  "phone": zod.boolean().optional().describe('쓰지 않는다(옛 화면 호환). 번호 수집의 기록은 본인확인(CONTACT)이 남긴다(ADR-0631)')
 }).strict(),
   "nickname": zod.string().min(1).max(createIdentitySignupCompletionBodyNicknameMax).describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),
-  "phone": zod.string().regex(createIdentitySignupCompletionBodyPhoneRegExp).optional().describe('휴대폰 번호(숫자만, 010은 11자리). consents.phone이 true일 때만')
+  "phone": zod.string().regex(createIdentitySignupCompletionBodyPhoneRegExp).optional().describe('쓰지 않는다(옛 화면 호환). 계정 번호는 본인확인기관이 확인한 값만 쓴다(ADR-0631)')
 }).strict().describe('가입 마무리 본문(SCR-005, ADR-0203 결정 1). 동의는 화면이 미리 켜 두지 않는다(d1 §3)')
 
 export type CreateIdentitySignupCompletionBody = zod.input<typeof CreateIdentitySignupCompletionBody>;

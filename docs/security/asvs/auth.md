@@ -133,7 +133,8 @@ V6.2와 V6.4 세부 항목은 비밀번호를 쓰는 파트너와 운영자의 �
 - **2026-12-25 내 프로필 고치기와 사람 확인 동의(ADR-0590·0591) 구현 위치**: `services/identity-svc/src/modules/session/application/update-identity-profile.ts`·`record-human-check-consent.ts`, `inbound/profile.controller.ts`. 시험 `services/identity-svc/test/identity-profile-http.test.ts`(U-15 ⑤~⑨, B-T30 ④·⑤). 동의하지 않은 관리자의 본인 확인 길은 `modules/admin/application/unlock-account.ts`·`login-password-step.ts`(시험 `admin-unlock.test.ts` B-T30 ⑥~⑧)와 두 로그인 화면(파트너 AS-08 ⑩, 관제 `apps/console-host/src/pages/login/ui/human-check.test.mjs`)이다. 관제 로그인 문서에만 외부 출처를 연다(`consoleLoginHeaders`).
   - 2.2.1·15.3.3: 계약이 정한 칸만 받고 모르는 칸은 400이다. 회원 코드와 이메일은 이 경로로 바꾸지 못한다.
   - 7.4.1: 끝난 세션으로는 고치거나 동의를 남기지 못한다(401).
-  - 7.5.1: 연락처를 지우려면 이 작업의 재인증 토큰(`CONTACT_CHANGE`)이 있어야 하고 한 번만 쓴다. 새 연락처는 계정 본인의 휴대폰 본인확인으로만 들어온다.
+  - 7.5.1: 연락처는 지울 수 없고, 새 번호는 계정 본인의 휴대폰 본인확인으로만 들어온다(ADR-0631, 2026-12-28). 다른 사람의 본인확인이면 바뀌지 않는다.
+  - 2.2.1·2.2.2(2026-12-28, ADR-0631, I-T98·Q-T79): 가입 마무리는 서버가 본인확인의 유효기간을 다시 보고, 본문에 온 번호는 저장하지 않는다. 유효기간이 끝난 표시는 서명된 토큰의 스코프로만 전하므로 화면이 바꿀 수 없다.
   - 8.2.2: 대상 계정은 게이트웨이가 넘긴 신원에서만 정한다. 경로와 본문에 계정 값이 없다.
   - 14.3.2: 응답은 `no-store`다. 연락처는 가린 값만 준다.
 - **2026-12-23 파트너 로그인의 막힌 길과 내 계정(SCR-020, ADR-0519) 구현 위치**: 화면 코드만 더했고 서버와 계약은 그대로다. 시험은 저장소의 그리기 시험이고, 실제 Turnstile·패스키 창·CSP가 막고 여는 것은 `미실행`이다.

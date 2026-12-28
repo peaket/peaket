@@ -1,6 +1,6 @@
 # ADR-0503: 주문 연락처는 계정에 등록한 휴대폰 번호로 고정하고, 없으면 주문서에서 휴대폰 인증으로 등록한다
 
-- **상태**: 채택(2026-12-21, 소유자 결정).
+- **상태**: 채택(2026-12-21, 소유자 결정). 2026-12-28: 결정 3·4의 '주문서에서 저장'은 [ADR-0631](0631-signup-identity-verification-one-year.md)이 바꾼다(가입 때 저장, 지우기 없음).
 - **관련**: POL-023(수집 항목), ADR-0202(계정 요약에 개인정보 싣지 않음), ADR-0203(프로필), [docs/features/identity.md](../features/identity.md) §5·§9.1 '연락처 가명', [docs/features/payment.md](../features/payment.md)(주문 예매자 칸), `services/identity-svc/src/modules/verification/application/confirm-verification.ts`, `services/identity-svc/src/modules/session/inbound/recipient-query.grpc.ts`, `services/purchase-svc/src/modules/booking/application/create-order.ts`, `services/core-svc/src/modules/shop/application/create-merch-order.ts`, `apps/web/src/_pages/checkout/ui/CheckoutLive.tsx`, `apps/web/src/_pages/shop-checkout/ui/ShopCheckoutLive.tsx`, `deploy/platform/mesh/policies.yaml`·`port-allow.yaml`.
 - **관련 ID**: FR-008, FR-014, POL-023, SCR-011, SCR-015, SCR-006.
 

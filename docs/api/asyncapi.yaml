@@ -108,6 +108,12 @@ channels:
     description: "광고성 정보 수신 동의(MARKETING)를 하거나 철회한 사건(identity 발행, 키 = accountId). 가입 마무리, 계정 설정의 켜기·끄기, 광고의 로그인 없는 수신 거부가 동의 기록을 실제로 바꿨을 때만 같은 트랜잭션의 마지막 쓰기로 identity DB Outbox에 적는다. core-svc notify가 받아 처리 결과를 이메일·웹 푸시로 한 번 알린다(정보통신망법 §50⑦, docs/features/notify.md §7.5, ADR-0618). 2년마다 하는 동의 확인의 때가 된 것(RECONFIRM_DUE)도 정비가 여기에 적는다(같은 법 §50⑧, ADR-0621)"
     messages:
       AdConsentChanged: { $ref: '#/components/messages/AdConsentChanged' }
+  identity.verifications-expiring:
+    address: identity.verifications-expiring
+    servers: [{ $ref: '#/servers/kafka-trade' }]
+    description: "휴대폰 본인확인의 유효기간(1년)이 30일 [가정] 안에 끝나는 계정(identity 발행, 키 = accountId). 로그인한 뒤의 확인이나 하루 한 번 도는 정비가, 알린 시각을 적는 트랜잭션의 마지막 쓰기로 identity DB Outbox에 한 번 적는다. core-svc notify가 받아 알림함·이메일·웹 푸시로 한 번 알린다(docs/features/identity.md §5, docs/features/notify.md, ADR-0631). 휴대폰 번호는 싣지 않는다"
+    messages:
+      VerificationExpiring: { $ref: '#/components/messages/VerificationExpiring' }
   support.cases-requested:
     address: support.cases-requested
     servers: [{ $ref: '#/servers/kafka-trade' }]
@@ -239,6 +245,8 @@ operations:
   consumeLoginMethodChanged: { action: receive, channel: { $ref: '#/channels/identity.login-methods-changed' }, summary: "core-svc notify(그 계정의 알림 채널로 연결·해제 안내 한 번, I-T34)" }
   publishAdConsentChanged: { action: send, channel: { $ref: '#/channels/identity.ad-consents-changed' }, summary: "identity-svc Outbox(동의 기록을 바꾼 트랜잭션) → Outbox 릴레이(identity-outbox-relay, 폴링, ADR-0116·0143)" }
   consumeAdConsentChanged: { action: receive, channel: { $ref: '#/channels/identity.ad-consents-changed' }, summary: "core-svc notify(그 계정의 이메일·웹 푸시로 처리 결과 한 번, N-T42)" }
+  publishVerificationExpiring: { action: send, channel: { $ref: '#/channels/identity.verifications-expiring' }, summary: "identity-svc Outbox(알린 시각을 적은 트랜잭션) → Outbox 릴레이" }
+  consumeVerificationExpiring: { action: receive, channel: { $ref: '#/channels/identity.verifications-expiring' }, summary: "core-svc notify(그 계정의 알림함·이메일·웹 푸시로 한 번, N-T44)" }
   publishNewDeviceLogin: { action: send, channel: { $ref: '#/channels/identity.new-device-logins' }, summary: "identity-svc Outbox(세션을 만든 트랜잭션) → Outbox 릴레이(identity-outbox-relay, 폴링, ADR-0116·0143)" }
   consumeNewDeviceLogin: { action: receive, channel: { $ref: '#/channels/identity.new-device-logins' }, summary: "core-svc notify(그 계정의 이메일·웹 푸시로 새 기기 로그인 알림 한 번, I-T95)" }
   publishCaseRequested: { action: send, channel: { $ref: '#/channels/support.cases-requested' }, summary: "core-svc support(문의 접수·추가 문의, 소명 APPEAL. 소명은 추천 적용 2026-10-30)·review(게시물 신고)·shop(굿즈 반품의 거절과 지연, ADR-0628) Outbox. queue-svc(봇 판정 이의 제기 VERIFICATION_APPEAL): DB가 없어 Outbox 없이 바로 낸다. 발행에 실패하면 이의 접수 요청에 503과 Retry-After로 답하고 화면이 다시 보낸다. 같은 이의는 같은 eventKey라 ops-svc가 중복을 지운다(추천 적용 2026-10-30, docs/features/bot-defense.md §12, ADR-0156 결정 14)" }
@@ -502,6 +510,15 @@ components:
           change: { type: string, enum: [GRANTED, WITHDRAWN, RECONFIRM_DUE], description: "GRANTED는 광고성 정보 수신에 동의했다. WITHDRAWN은 동의를 철회했거나 수신을 거부했다. RECONFIRM_DUE는 바뀐 것은 없고 2년마다 하는 동의 확인의 때가 됐다(ADR-0621)" }
           agreedAt: { x-present-when: [{ change: [RECONFIRM_DUE] }], type: string, format: date-time, description: "확인할 동의를 받은 시각. 알림에 날짜로 적는다" }
           occurredAt: { type: string, format: date-time, description: "그 의사를 밝힌 시각. RECONFIRM_DUE면 확인을 시작한 시각이다" }
+    VerificationExpiring:
+      payload:
+        type: object
+        required: [eventKey, accountId, expiresAt, occurredAt]
+        properties:
+          eventKey: { type: string, format: uuid, description: "중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값" }
+          accountId: { type: string, format: uuid }
+          expiresAt: { type: string, format: date-time, description: "본인확인의 유효기간이 끝나는 시각. 알림에 날짜로 적는다" }
+          occurredAt: { type: string, format: date-time, description: "알릴 때가 됐음을 적은 시각" }
     CaseRequested:
       payload:
         type: object

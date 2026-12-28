@@ -25,7 +25,7 @@ export interface SignupCompletionInput {
      */
   nickname: string;
   /**
-     * 휴대폰 번호(숫자만, 010은 11자리). consents.phone이 true일 때만
+     * 쓰지 않는다(옛 화면 호환). 계정 번호는 본인확인기관이 확인한 값만 쓴다(ADR-0631)
      * @pattern ^(010[0-9]{8}|01[16789][0-9]{7,8})$
      */
   phone?: string;

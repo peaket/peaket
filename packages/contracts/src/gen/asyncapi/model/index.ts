@@ -43,3 +43,4 @@ export * from './settlementEvent.zod.js';
 export * from './ticketEvent.zod.js';
 export * from './trustCandidate.zod.js';
 export * from './trustVerdict.zod.js';
+export * from './verificationExpiring.zod.js';
