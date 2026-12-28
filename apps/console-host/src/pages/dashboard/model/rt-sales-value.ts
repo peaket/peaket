@@ -1,10 +1,12 @@
 // 관제 실시간 표 위젯 값(openapi OpsWidgetRtSalesSummary, 키 rt-sales.summary)을 판매 중 탭 '구역별 잔여석' 칸의 화면 글자로 바꾼다
 // (F-04-1 KPI 패널, docs/streaming.md §4.1·§4.5, control-tower §2 '판매 진행 중'). 실시간 잠정값이다.
 // 색 칸(h1·h2·h3)은 보드의 범례(50% 이상·10% 이상 50% 미만·10% 미만)와 같은 기준으로 '남은 비율 = 잔여 ÷ (판매 + 잔여)'를 나눈다.
-// 가져오는 것이 없는 순수 모듈이라 Node 내장 시험 실행기로 그대로 읽는다.
+import { ageText } from './entry-live';
 
 /** NFR-009 판정 기준(신선도 5초 미만) */
 export const FRESH_LIMIT_SECONDS = 5;
+/** 서버가 신선도를 모를 때 보내는 값(openapi OpsWidgetRtSalesSummary.freshnessSeconds '모르면 3600'). 지난 시간이 아니다 */
+const UNKNOWN_SECONDS = 3_600;
 
 export interface RtSalesValue {
   widgetKey: string;
@@ -56,10 +58,14 @@ export function heatOf(sold: number, remaining: number | null): HeatClass {
   return 'h3';
 }
 
+function freshnessView(secs: number | null): RtSalesView['freshness'] {
+  if (secs === null || secs >= UNKNOWN_SECONDS) return { text: '갱신 시각 모름', late: true };
+  return { text: secs < 10 ? `${secs.toFixed(1)}초 전` : ageText(secs * 1_000), late: secs >= FRESH_LIMIT_SECONDS };
+}
+
 export function rtSalesViewOf(v: RtSalesValue): RtSalesView {
   const sold = int(v.sold) ? v.sold : null;
   const remaining = int(v.remaining) ? v.remaining : null;
-  const secs = int(v.freshnessSeconds) ? v.freshnessSeconds : null;
   const sections = (v.sections ?? []).map((s) => ({
     sectionId: s.sectionId,
     // 회차 기준 자료가 없으면 이름을 모른다. 구역 코드라도 보여 자리를 가리킨다
@@ -82,7 +88,7 @@ export function rtSalesViewOf(v: RtSalesValue): RtSalesView {
     ],
     remaining: remainingText,
     sections,
-    freshness: secs === null ? { text: DASH, late: true } : { text: `${secs < 10 ? secs.toFixed(1) : count(secs)}초 전`, late: secs >= FRESH_LIMIT_SECONDS },
+    freshness: freshnessView(int(v.freshnessSeconds) ? v.freshnessSeconds : null),
     degraded: v.degraded === true,
     tradeGap: v.tradeGap === true,
     remainingUnknown: remaining === null,

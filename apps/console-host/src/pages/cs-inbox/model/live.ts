@@ -238,8 +238,9 @@ export function statusLabel(s: CaseStatus): string {
   return s === 'OPEN' ? '열림' : s === 'IN_PROGRESS' ? '진행 중' : '해결';
 }
 
-/** 기한 배지(d5 §7.6 '기한 1영업일 전·초과' 상태). 색만으로 말하지 않게 글을 함께 둔다 */
-export function dueBadge(s: DueState): { tone: 'danger' | 'warning' | 'outline'; label: string } {
+/** 기한 배지(d5 §7.6 '기한 1영업일 전·초과' 상태). 색만으로 말하지 않게 글을 함께 둔다. 해결한 건은 기한을 더 세지 않으므로 '기한 없음'이 아니라 '처리 끝'이다 */
+export function dueBadge(s: DueState, status?: CaseStatus): { tone: 'danger' | 'warning' | 'outline'; label: string } {
+  if (status === 'RESOLVED') return { tone: 'outline', label: '처리 끝' };
   if (s === 'OVERDUE') return { tone: 'danger', label: '기한 넘김' };
   if (s === 'DUE_SOON') return { tone: 'warning', label: '1영업일 안' };
   if (s === 'ON_TRACK') return { tone: 'outline', label: '기한 안' };

@@ -1,7 +1,10 @@
 // F-04-1 KPI 패널: 관제 실시간 표 위젯 값 → 판매 중 탭 '구역별 잔여석' 칸 글자(rt-sales-value.ts). Node 내장 시험 실행기가 TS를 그대로 읽는다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { heatOf, rtSalesViewOf } from './rt-sales-value.ts';
+import { register } from 'node:module';
+
+register('../ui/board.test.resolve.mjs', import.meta.url);
+const { heatOf, rtSalesViewOf } = await import('./rt-sales-value.ts');
 
 const value = {
   widgetKey: 'rt-sales.summary',
@@ -50,6 +53,14 @@ test('F-04-1 C-T36·C-T37 신선도 5초 이상은 늦음, Degraded·거래 사�
   assert.deepEqual(v.freshness, { text: '7.3초 전', late: true });
   assert.equal(v.degraded, true);
   assert.equal(v.tradeGap, true);
+});
+
+test('SCR-029 F-04-1 서버가 신선도를 모르면(3600) 지난 시간으로 적지 않고, 1분이 넘으면 분으로 적는다', () => {
+  const freshnessAt = (freshnessSeconds) => rtSalesViewOf({ ...value, freshnessSeconds }).freshness;
+  assert.deepEqual(freshnessAt(3_600), { text: '갱신 시각 모름', late: true });
+  assert.deepEqual(freshnessAt(undefined), { text: '갱신 시각 모름', late: true });
+  assert.deepEqual(freshnessAt(200), { text: '3분 20초 전', late: true });
+  assert.deepEqual(freshnessAt(52), { text: '52초 전', late: true });
 });
 
 test('잔여석을 모르면 대시이고 색 칸이 없다', () => {

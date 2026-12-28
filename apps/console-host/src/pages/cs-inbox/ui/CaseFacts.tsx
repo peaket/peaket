@@ -8,7 +8,7 @@ import { dueBadge, dueText, isAmountHidden, kstText, statusLabel, type CaseView 
 import { CopyRef } from './CopyRef';
 
 export function CaseFacts({ c, role }: { c: CaseView; role: string }) {
-  const badge = dueBadge(c.dueState);
+  const badge = dueBadge(c.dueState, c.status);
   const link = caseLinkOf(c, role);
   return (
     <>
@@ -32,7 +32,7 @@ export function CaseFacts({ c, role }: { c: CaseView; role: string }) {
         <dd>{entryReviewCategoryLabel(c) ?? categoryText(c)}</dd>
         <dt>기한</dt>
         <dd>
-          <span className={`badge badge-${badge.tone}`}>{badge.label}</span> {dueText(c)}
+          <span className={`badge badge-${badge.tone}`}>{badge.label}</span> {c.progressDueAt || c.resultDueAt ? dueText(c) : null}
         </dd>
         <dt>상태</dt>
         <dd>{statusLabel(c.status)}</dd>

@@ -89,7 +89,7 @@ function CaseName({ c, selectedId }: { c: CaseView; selectedId: string }) {
 }
 
 function DueCell({ c }: { c: CaseView }) {
-  const badge = dueBadge(c.dueState);
+  const badge = dueBadge(c.dueState, c.status);
   return (
     <>
       <span className={`badge badge-${badge.tone}`}>{badge.label}</span>

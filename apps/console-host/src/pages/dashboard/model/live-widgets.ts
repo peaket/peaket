@@ -1,6 +1,7 @@
 // 실제 값 대시보드의 위젯 정의. 이 파일이 화면 쪽 유일한 목록이고, 목록의 차례가 화면의 차례다.
 // 지표가 붙은 위젯을 켜는 법: ① 서버 위젯 키를 DASHBOARD_WIDGET_KEYS에 더하고 ② 아래 줄의 view를 'remote'나 'host'로, key를 그 키로 바꾸고
 // ③ host면 ui/live/HostWidget.tsx의 표에 그리는 부품을 잇는다. 나머지 위젯(pending)은 맨 아래 '아직 준비 중인 지표' 묶음에 이름만 보인다.
+import { ageText } from './entry-live';
 import type { TabKey } from './live-stage';
 
 /** 서버 WIDGET_KEYS와 같은 키(services/ops-svc/src/modules/live/domain/widgets.ts, dashboard-widgets.test.mjs가 대조한다) */
@@ -90,9 +91,8 @@ export function freshnessOf(at: string | null | undefined, nowMs: number): { sta
   const ms = at ? nowMs - Date.parse(at) : Number.NaN;
   if (!Number.isFinite(ms)) return null;
   const age = Math.max(0, ms);
-  const seconds = Math.floor(age / 1000);
   const stale = age > LIVE_STALE_MS;
-  return { stale, text: stale ? `오래된 값 · ${seconds}초 전` : `${seconds}초 전` };
+  return { stale, text: stale ? `오래된 값 · ${ageText(age)}` : `${Math.floor(age / 1000)}초 전` };
 }
 
 export type LiveValueState = 'loading' | 'error' | 'unavailable' | 'value';

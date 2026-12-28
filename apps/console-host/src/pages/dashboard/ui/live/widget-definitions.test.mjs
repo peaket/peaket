@@ -43,6 +43,7 @@ test('SCR-029 ① 값의 상태와 신선도 경계가 5초에서 갈린다', ()
   assert.equal(liveValueStateOf({}, true), 'value', '흐름이 값을 줬으면 앞선 조회 실패를 보이지 않는다');
   assert.deepEqual(freshnessOf(AT, Date.parse(AT) + 5_000), { stale: false, text: '5초 전' });
   assert.deepEqual(freshnessOf(AT, Date.parse(AT) + 6_000), { stale: true, text: '오래된 값 · 6초 전' });
+  assert.deepEqual(freshnessOf(AT, Date.parse(AT) + 200_000), { stale: true, text: '오래된 값 · 3분 20초 전' });
   assert.equal(freshnessOf(undefined, 0), null);
   assert.equal(freshnessOf('not-a-date', 0), null);
   assert.match(renderToString(createElement(FreshnessBadge, { at: AT, nowMs: Date.parse(AT) + 6_000 })), /slo-burning.*오래된 값 · 6초 전/);

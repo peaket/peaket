@@ -55,6 +55,7 @@ test('R-T51 ① 기한 상태: 모르는 값은 NONE, 해결된 건은 서버 �
   assert.equal(hasUrgent([]), false);
   // d5 §7.6 '기한 1영업일 전·초과': warning / overdue. 색만으로 말하지 않게 글이 있다
   assert.equal(dueBadge('DUE_SOON').tone, 'warning');
+  assert.equal(dueBadge('NONE', 'RESOLVED').label, '처리 끝', '기한이 있던 건을 해결하면 기한 없음이라고 적지 않는다');
   assert.notEqual(dueBadge('OVERDUE').tone, dueBadge('ON_TRACK').tone);
   for (const s of ['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']) assert.ok(dueBadge(s).label.length > 0, s);
   assert.equal(new Set(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE'].map((s) => dueBadge(s).label)).size, 4);

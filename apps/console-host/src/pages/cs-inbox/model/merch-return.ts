@@ -30,6 +30,12 @@ const text = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : '�
 const won = (v: unknown): string => (typeof v === 'number' ? `${v.toLocaleString('ko-KR')}원` : '—');
 const time = (v: unknown): string => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? KST.format(new Date(v)).replace(/\s+/g, ' ') : '—');
 
+/** 기한 날짜(YYYY-MM-DD, KST)를 이 패널의 다른 시각과 같은 꼴로 */
+const dayText = (v: unknown): string => {
+  const [, month, day] = /^\d{4}-(\d{2})-(\d{2})$/.exec(text(v)) ?? [];
+  return month && day ? `${Number(month)}. ${Number(day)}.까지` : '—';
+};
+
 function lateGuideOf(late: Record<string, unknown>): string {
   if (late.lateDays === 0) return '공휴일을 빼면 기한 안에 환급했습니다. 줄 지연배상금이 없으니 결과 메모를 적고 해결로 닫아 주세요.';
   const waited = late.waitedForAccount === true ? ' 구매자의 환급 계좌를 기다린 환급이니, 배상 대상인지 먼저 cs_lead에게 확인해 주세요.' : '';
@@ -42,7 +48,7 @@ function lateFactsOf(v: unknown): { label: string; value: string }[] {
   return [
     { label: '환급한 금액', value: won(v.refundAmount) },
     { label: '판매자가 받은 때', value: time(v.receivedAt) },
-    { label: '환급 기한', value: `${text(v.dueDate)}까지` },
+    { label: '환급 기한', value: dayText(v.dueDate) },
     { label: '환급한 때', value: time(v.refundedAt) },
     { label: '늦은 날', value: typeof v.lateDays === 'number' ? `${v.lateDays}일` : '—' },
     { label: '지연배상금(연 15%)', value: won(v.interest) },

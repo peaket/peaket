@@ -35,7 +35,7 @@ test('P-T90 ⑤ 기한을 넘긴 환급은 늦은 날과 지연배상금을 보�
   const LATE = { kind: 'COMPENSATION_PENDING', category: 'MERCH_RETURN' };
   const lateRefund = { refundAmount: 50000, receivedAt: '2026-11-23T01:00:00Z', refundedAt: '2026-11-30T03:00:00Z', dueDate: '2026-11-26', lateDays: 4, interest: 83, waitedForAccount: false };
   const view = (more) => merchReturnOf({ merchReturn: { ...RETURN, decisions: [], rejection: null, lateRefund: { ...lateRefund, ...more } } }, LATE);
-  assert.deepEqual(view().facts.slice(-4).map((f) => f.value), ['2026-11-26까지', '11. 30. 12:00', '4일', '83원']);
+  assert.deepEqual(view().facts.slice(-4).map((f) => f.value), ['11. 26.까지', '11. 30. 12:00', '4일', '83원']);
   assert.match(view().guide, /지연배상금을 보낸 뒤/);
   assert.doesNotMatch(view().guide, /cs_lead/);
   assert.match(view({ waitedForAccount: true }).guide, /cs_lead/);
