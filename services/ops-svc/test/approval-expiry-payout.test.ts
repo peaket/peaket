@@ -46,7 +46,7 @@ class FakePayments implements PayoutPaymentClient {
   firstExpiry = true;
   expired: { batchId: string; input: Record<string, unknown> }[] = [];
   approvalDigests: (string | undefined)[] = [];
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     this.calls.push('create');
     const batch: PayoutBatchView & { payeeDigest?: string } = {
       batchId: randomUUID(),

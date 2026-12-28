@@ -3,11 +3,14 @@
 import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
+/** 결제 상점. ONSITE는 매표소 단말기다(ADR-0648) */
+export type PgStore = 'STANDARD' | 'ESCROW' | 'ONSITE';
+export const PG_STORE_LABEL: Readonly<Record<PgStore, string>> = { STANDARD: '일반', ESCROW: '에스크로', ONSITE: '현장 단말기' };
 
 export interface BatchRow {
   batchId: string;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: 'STANDARD' | 'ESCROW';
+  pgStore: PgStore;
   payoutDate: string;
   totalAmount: number;
   statementCount: number;
@@ -22,7 +25,7 @@ export interface StatementRow {
   kind: 'EVENT' | 'PRODUCT';
   eventId: string | null;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: 'STANDARD' | 'ESCROW';
+  pgStore: PgStore;
   grossAmount: number;
   refundAmount: number;
   commissionAmount: number;
@@ -165,13 +168,15 @@ const trimmedStr = (v: unknown): string | null => {
   return trimmed === '' ? null : trimmed;
 };
 
+const pgStoreOf = (v: unknown): PgStore => (v === 'ESCROW' || v === 'ONSITE' ? v : 'STANDARD');
+
 /** 묶음 한 줄. PG·보관 방식이 모르는 값이면 TOSS·STANDARD로 두고, 승인 기한이 없으면 지급일에서 규칙대로 채운다 */
 export function mapBatch(raw: Record<string, unknown>): BatchRow {
   const pg = raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS';
   return {
     batchId: str(raw.batchId),
     pg,
-    pgStore: raw.pgStore === 'ESCROW' ? 'ESCROW' : 'STANDARD',
+    pgStore: pgStoreOf(raw.pgStore),
     payoutDate: str(raw.payoutDate),
     totalAmount: num(raw.totalAmount),
     statementCount: num(raw.statementCount),
@@ -188,7 +193,7 @@ export function mapStatement(raw: Record<string, unknown>): StatementRow {
     kind: raw.kind === 'PRODUCT' ? 'PRODUCT' : 'EVENT',
     eventId: nullableStr(raw.eventId),
     pg: raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS',
-    pgStore: raw.pgStore === 'ESCROW' ? 'ESCROW' : 'STANDARD',
+    pgStore: pgStoreOf(raw.pgStore),
     grossAmount: num(raw.grossAmount),
     refundAmount: num(raw.refundAmount),
     commissionAmount: num(raw.commissionAmount),

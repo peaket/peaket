@@ -5,10 +5,10 @@ import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles } from '@p
 import { z } from 'zod';
 import { Settlements } from '../application/settlements.js';
 import { decodeReceivableCursor } from '../domain/receivable-cursor.js';
-import { SettlementProblem, type Pg, type PgStore, type ReceivableRecord, type StatementKind } from '../domain/settlement.js';
+import { PG_STORES, SettlementProblem, type Pg, type PgStore, type ReceivableRecord, type StatementKind } from '../domain/settlement.js';
 
 const PgBody = z.enum(['TOSS', 'PORTONE']);
-const StoreBody = z.enum(['STANDARD', 'ESCROW']);
+const StoreBody = z.enum(PG_STORES);
 const BatchBody = z.object({
   pg: PgBody,
   pgStore: StoreBody,
@@ -54,7 +54,7 @@ const GuaranteeBody = z
 const ReceivableCollectionBody = GuaranteeBody.extend({ amount: z.number().int().positive() }).strict();
 
 const StatementView = z
-  .object({ statementId: z.string(), kind: z.enum(['EVENT', 'PRODUCT']), pg: z.enum(['TOSS', 'PORTONE']), pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string(), payoutAmount: z.number() })
+  .object({ statementId: z.string(), kind: z.enum(['EVENT', 'PRODUCT']), pg: z.enum(['TOSS', 'PORTONE']), pgStore: StoreBody, status: z.string(), payoutAmount: z.number() })
   .passthrough();
 const ProductCalculationResponse = z.object({ created: z.number(), items: z.array(StatementView) });
 const AdjustmentView = z
@@ -75,7 +75,7 @@ const ApprovalBriefResponse = z
   })
   .strict();
 const BatchView = z
-  .object({ batchId: z.string(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: z.enum(['STANDARD', 'ESCROW']), payoutDate: z.string(), totalAmount: z.number(), statementCount: z.number(), status: z.string() })
+  .object({ batchId: z.string(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: StoreBody, payoutDate: z.string(), totalAmount: z.number(), statementCount: z.number(), status: z.string() })
   .passthrough();
 const BatchPage = z.object({ items: z.array(BatchView) });
 const PayoutRecord = z.object({ payoutId: z.string(), batchId: z.string(), status: z.string() }).passthrough();
@@ -83,7 +83,7 @@ const Receivable = z.object({ receivableId: z.string(), promoterId: z.string(), 
 const ReceivablePage = z.object({ items: z.array(Receivable), nextCursor: z.string().nullable() });
 /** 지급 재요청 본문(ADR-0369 결정 8). amount·pgStore는 바꾸지 않았는지 대조할 값이다 */
 const RetryBody = z.object({ actorId: z.string().min(1).max(128), amount: z.number().int().positive().optional(), pgStore: StoreBody.optional() }).strict();
-const TossSellersResponse = z.object({ bankCode: z.string(), accountLast4: z.string(), sellers: z.array(z.object({ pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string() })) });
+const TossSellersResponse = z.object({ bankCode: z.string(), accountLast4: z.string(), sellers: z.array(z.object({ pgStore: StoreBody, status: z.string() })) });
 
 const bad = (title: string): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title });
@@ -113,7 +113,7 @@ type Reply = { header(name: string, value: string): unknown };
 
 // ---- F-07-7 지급대행 등록·등록 읽기·판매자 확인(부르는 쪽 core-svc, ADR-0370 결정 1·4) ----
 const AgencyResult = z.enum(['REGISTERED', 'UPDATED', 'SKIPPED', 'FAILED']);
-const Agencies = z.object({ PORTONE: AgencyResult, TOSS_STANDARD: AgencyResult, TOSS_ESCROW: AgencyResult });
+const Agencies = z.object({ PORTONE: AgencyResult, TOSS_STANDARD: AgencyResult, TOSS_ESCROW: AgencyResult, TOSS_ONSITE: AgencyResult.optional() });
 const PayoutRegistrationBody = z.strictObject({
   promoterId: z.string().uuid(),
   seller: z.strictObject({
@@ -132,7 +132,7 @@ const PayoutRegistrationViewResponse = z.object({
   agencySyncPending: z.boolean(),
   tossEnabled: z.boolean(),
   portoneEnabled: z.boolean(),
-  tossSellers: z.array(z.object({ pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string() })),
+  tossSellers: z.array(z.object({ pgStore: StoreBody, status: z.string() })),
   portonePartnerRegistered: z.boolean(),
 });
 const SellerVerificationBody = z.strictObject({ legalName: z.string().min(1).max(100), representative: z.string().min(1).max(100), verifiedAt: z.iso.datetime() });

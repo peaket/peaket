@@ -16,6 +16,7 @@ import {
   type PayoutApprovalRecord,
   type PayoutApprovalView,
   type PayoutBatchView,
+  type PayoutPgStore,
 } from '../domain/payout-approval.js';
 import { auditRecord, payoutBase } from './payout-audit.js';
 import { PayoutExpiry, type PayoutExpiryPorts } from './payout-expiry.js';
@@ -56,7 +57,7 @@ export class PayoutApprovals {
     this.#expiry = new PayoutExpiry(d);
   }
 
-  async request(input: { pg: 'TOSS' | 'PORTONE'; pgStore?: 'STANDARD' | 'ESCROW' | undefined; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; reasonText?: string }, actor: OpsActor): Promise<{ batch: PayoutBatchView; approval: PayoutApprovalView }> {
+  async request(input: { pg: 'TOSS' | 'PORTONE'; pgStore?: PayoutPgStore | undefined; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; reasonText?: string }, actor: OpsActor): Promise<{ batch: PayoutBatchView; approval: PayoutApprovalView }> {
     return guard(async () => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payoutDate)) throw new PayoutApprovalProblem('invalid-query', 400, '지급일이 맞지 않습니다');
       if (input.reasonText !== undefined && input.reasonText.trim() === '') throw new PayoutApprovalProblem('invalid-query', 400, '요청 사유가 필요합니다');

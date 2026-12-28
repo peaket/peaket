@@ -78,3 +78,12 @@ test('FE-T50 묶음 상태를 다시 읽지 못했으면 받아 둔 값은 보�
   assert.ok(s.text().includes('정산서 1건'), '받아 둔 상세가 사라졌다');
   assert.equal(s.button('지급 묶음 승인하기').props.disabled, true);
 });
+
+test("BX-T11 ⑫ 매표소 단말기 상점의 지급 묶음과 정산서는 '현장 단말기'로 보인다(일반으로 읽지 않는다)", async (t) => {
+  const s = await openPayouts(t, payoutServer({
+    'GET /v1/ops/payout-batches': page([batch('b-1', { pgStore: 'ONSITE' })]),
+    'GET /v1/ops/settlements': page([{ statementId: 's-1', kind: 'EVENT', eventId: 'e-1', pg: 'TOSS', pgStore: 'ONSITE', grossAmount: 1000, refundAmount: 0, commissionAmount: 0, commissionVat: 0, offsetAmount: 0, payoutAmount: 1000, status: 'HELD', holdReason: 'KYC', payoutDate: DATE }]),
+  }));
+  assert.ok(s.text().includes('토스페이먼츠 현장 단말기 상점'));
+  assert.ok(s.text().includes('토스 현장 단말기'));
+});

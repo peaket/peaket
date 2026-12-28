@@ -18,7 +18,7 @@ import {
   statementEvent,
   type StatementRecord,
 } from '../domain/settlement.js';
-import { isBatchableTossSeller, TOSS_SELLER_STORES } from '../domain/toss-seller.js';
+import { isBatchableTossSeller, tossPayoutStoresOf } from '../domain/toss-seller.js';
 import { caseOf } from './case-request.js';
 import type { EventRecalculations } from './event-recalculation.js';
 import { payeeDigestFor, suspendedEventIds } from './payout-batch-rules.js';
@@ -34,7 +34,7 @@ const LIVE_BATCH_STATUSES = ['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMIT
 /** 지급 묶음이 미수금 남은 금액 겹침으로 다시 판정하는 최대 횟수 [가정] */
 const BATCH_RECEIVABLE_RETRIES = 3;
 
-export type PayoutBatchingDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'pgBalance' | 'clock' | 'log' | 'signals' | 'portone'>;
+export type PayoutBatchingDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'pgBalance' | 'clock' | 'log' | 'signals' | 'portone' | 'tossTransport'>;
 
 export class PayoutBatching {
   /** 09시 토스 묶음의 상점·지급일별 503 실패 수(셋째에 CS PAYOUT_DELAYED, ADR-0369 결정 13). 리더 파드 메모리다 */
@@ -341,7 +341,7 @@ export class PayoutBatching {
   async runTossBatchPreparation(payoutDate: string): Promise<{ prepared: number; failedStores: PgStore[] }> {
     let prepared = 0;
     const failedStores: PgStore[] = [];
-    for (const pgStore of TOSS_SELLER_STORES) {
+    for (const pgStore of tossPayoutStoresOf(this.d.tossTransport)) {
       const key = `TOSS:${pgStore}:${payoutDate}`;
       try {
         if (await this.#prepareStore(pgStore, payoutDate)) prepared += 1;

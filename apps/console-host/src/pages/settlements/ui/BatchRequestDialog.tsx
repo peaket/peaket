@@ -1,5 +1,6 @@
 // SCR-049 지급 묶음 확인 요청 창. 포트원은 지급대행 계좌 잔액과 본 시각을 함께 적는다.
 import { Overlay } from '@/shared/ui/Overlay';
+import { PG_STORE_LABEL, type PgStore } from '../model/settlement-payout';
 import type { BatchRequest } from '../model/use-batch-request';
 
 export function BatchRequestDialog({ request, busy }: { request: BatchRequest; busy: boolean }) {
@@ -18,9 +19,10 @@ export function BatchRequestDialog({ request, busy }: { request: BatchRequest; b
         {form.pg === 'TOSS' ? (
           <div className="field">
             <label className="label" htmlFor="request-store">결제 상점</label>
-            <select id="request-store" className="input" value={form.pgStore} onChange={(e) => change({ pgStore: e.target.value as 'STANDARD' | 'ESCROW' })}>
-              <option value="STANDARD">일반</option>
-              <option value="ESCROW">에스크로</option>
+            <select id="request-store" className="input" value={form.pgStore} onChange={(e) => change({ pgStore: e.target.value as PgStore })}>
+              {Object.entries(PG_STORE_LABEL).map(([store, label]) => (
+                <option key={store} value={store}>{label}</option>
+              ))}
             </select>
           </div>
         ) : null}

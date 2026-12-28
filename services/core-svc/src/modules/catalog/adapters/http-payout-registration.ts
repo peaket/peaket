@@ -17,7 +17,7 @@ const PASS_THROUGH: Readonly<Record<string, number>> = {
   'payout-dependency-unavailable': 503,
 };
 /** 확장 칸 가운데 옮기는 것(결제사 이름 목록만, 원문 ID·계좌 없음) */
-const AGENCIES: ReadonlySet<string> = new Set(['TOSS_STANDARD', 'TOSS_ESCROW', 'PORTONE']);
+const AGENCIES: ReadonlySet<string> = new Set(['TOSS_STANDARD', 'TOSS_ESCROW', 'TOSS_ONSITE', 'PORTONE']);
 
 const dependencyUnavailable = () => new ProblemError({ type: 'payout-dependency-unavailable', status: 503, title: '지급 서비스에 연결하지 못했습니다' });
 

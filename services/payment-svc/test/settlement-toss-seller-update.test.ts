@@ -10,7 +10,7 @@ import type { PgStore } from '../src/modules/settlement/domain/settlement.js';
 
 const NOW = Date.parse('2026-11-27T01:00:00.000Z');
 const ACCOUNT = '11012345678901';
-const keys: Record<PgStore, StoreKeys> = { STANDARD: newKeys('STANDARD'), ESCROW: newKeys('ESCROW') };
+const keys: Record<'STANDARD' | 'ESCROW', StoreKeys> = { STANDARD: newKeys('STANDARD'), ESCROW: newKeys('ESCROW') };
 const fake = new TossSellerUpdateFake({
   STANDARD: { secretKey: keys.STANDARD.secretKey, securityKey: Buffer.from(keys.STANDARD.current, 'hex') },
   ESCROW: { secretKey: keys.ESCROW.secretKey, securityKey: Buffer.from(keys.ESCROW.current, 'hex') },

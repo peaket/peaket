@@ -32,7 +32,7 @@ const raw = () => ({
   events: [{ eventId: 'ev-1', openAt: '2026-12-01T11:00:00.000Z', startsAt: '2026-12-02T10:30:00.000Z', status: 'SCHEDULED', scale: null, demandForecastPath: '/v1/ops/events/ev-1/demand-forecast' }],
   suspensionApprovalPending: false,
   payoutAccount: { bankCode: '004', last4: '6789', holdUntil: null, holderVerified: true },
-  pgRegistration: { tossEnabled: true, portoneEnabled: true, tossSellers: [{ pgStore: 'STANDARD', status: 'PARTIALLY_APPROVED' }, { pgStore: 'ESCROW', status: 'APPROVAL_REQUIRED' }], portonePartnerRegistered: true },
+  pgRegistration: { tossEnabled: true, portoneEnabled: true, tossSellers: [{ pgStore: 'STANDARD', status: 'PARTIALLY_APPROVED' }, { pgStore: 'ESCROW', status: 'APPROVAL_REQUIRED' }, { pgStore: 'ONSITE', status: 'APPROVED' }, { pgStore: 'NEW_STORE', status: 'APPROVED' }], portonePartnerRegistered: true },
 });
 
 test('S-T41 ⑫ LCH-080_ 상세가 아티스트와 지급대행 등록 값을 화면 값으로 옮긴다', () => {
@@ -46,6 +46,7 @@ test('S-T41 ⑫ LCH-080_ 상세가 아티스트와 지급대행 등록 값을 �
   assert.deepEqual(d.pgRegistration.tossSellers, [
     { pgStore: 'STANDARD', status: 'PARTIALLY_APPROVED' },
     { pgStore: 'ESCROW', status: 'APPROVAL_REQUIRED' },
+    { pgStore: 'ONSITE', status: 'APPROVED' },
   ]);
   assert.equal(d.pgRegistration.portonePartnerRegistered, true);
   assert.equal(d.requestedPlace, true);

@@ -1,10 +1,11 @@
 // 시뮬레이터 HTTP 경로. 토스페이먼츠 모양 API(승인·조회·주문 ID 조회·취소), 포트원 V2 모양 API(`/payments/...`, BUILD_ORDER HOT-140),
 // 포트원 플랫폼(파트너 정산) 모양 API(`/platform/...`, F-07-7 I-08 (b), portone-platform.ts)와 시험용 제어 API(/sim/*).
 // 토스 모양·제어 API는 시험 키 기본 인증(`Authorization: Basic base64(키 + ':')`), 포트원 모양은 `Authorization: PortOne 키`가 있어야 한다(ASVS v5.0.0-8.2.1). 요청 로그는 남기지 않는다(16.2.5).
-// 정본: docs/features/payment.md §2.1(토스·포트원 모양)·§6(가상계좌), docs/features/settlement.md §3·§5.3(플랫폼). main.ts가 이 앱을 연다.
+// 매표소 단말기 결제(`/v1/onsite/payments`, ADR-0648)는 토스 모양 쪽에 있고 같은 원장을 쓴다: 조회·취소·거래 조회는 다른 결제와 같은 경로다.
+// 정본: docs/features/payment.md §2.1(토스·포트원 모양, 매표소 단말기)·§6(가상계좌), docs/features/settlement.md §3·§5.3(플랫폼). main.ts가 이 앱을 연다.
 import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { OPS, ORDER_ID, PgSimulatorEngine, PORTONE_IDEMPOTENCY_RETENTION_MS, SIM_PAY_METHODS, type Fault, type SeedTransaction, type SimInstrument, type SimResponse } from './engine.js';
+import { ONSITE_KEY_PREFIX, OPS, ORDER_ID, PgSimulatorEngine, PORTONE_IDEMPOTENCY_RETENTION_MS, SIM_PAY_METHODS, type Fault, type OnsiteStartCommand, type OnsiteTap, type SeedTransaction, type SimInstrument, type SimResponse } from './engine.js';
 import type { SimShipment } from './escrow.js';
 import { parseLatencySpec, type LatencySpec } from './latency.js';
 import { defaultPortoneWebhookSecret, parsePortoneIdempotencyKey, portoneAuthenticateResponse, type PortoneChannelTable, portoneCancelResponse, portoneConfirmResponse, portoneQueryResponse, PORTONE_STORE_ID, portoneTransactionView, portoneWebhookEvents } from './portone-shape.js';
@@ -109,6 +110,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
 
   registerTossRoutes(app, engine);
   registerEscrowRoutes(app, engine);
+  registerOnsiteRoutes(app, engine);
   registerPortoneRoutes(app, engine, portoneChannels);
   registerPlatformRoutes(app, platform);
 
@@ -117,6 +119,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
   registerFaultControls(app, engine);
   registerWebhookControls(app, engine);
   registerDepositControls(app, engine);
+  registerOnsiteControls(app, engine);
   app.post('/sim/reset', async (_req, reply) => {
     engine.reset();
     platform.reset();
@@ -230,6 +233,29 @@ function registerEscrowRoutes(app: SimulatorApp, engine: PgSimulatorEngine): voi
     { schema: { params: { type: 'object', required: ['paymentKey', 'event'], properties: { ...KEY_PARAM.properties, event: { type: 'string', enum: ['delivered', 'confirmed', 'cancel-requested'] } } } } },
     async (req, reply) => send(req, reply, engine.controlEscrow(req.params.paymentKey, req.params.event)),
   );
+}
+
+// ---- 매표소 단말기 결제(ADR-0648). 실제 단말기 계약이 없어 경로와 칸은 이 저장소가 정했다 [가정] ----
+const ONSITE_KEY = { type: 'string', pattern: `^${ONSITE_KEY_PREFIX}[A-Za-z0-9_-]{6,64}$` } as const;
+const ONSITE_KEY_PARAM = { type: 'object', required: ['paymentKey'], properties: { paymentKey: ONSITE_KEY } } as const;
+const TERMINAL_ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' } as const;
+
+function registerOnsiteRoutes(app: SimulatorApp, engine: PgSimulatorEngine): void {
+  app.post<{ Body: OnsiteStartCommand }>(
+    '/v1/onsite/payments',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['paymentKey', 'orderId', 'amount', 'orderName', 'terminalId'],
+          additionalProperties: false,
+          properties: { paymentKey: ONSITE_KEY, orderId: ORDER, amount: AMOUNT, orderName: { type: 'string', minLength: 1, maxLength: 100 }, terminalId: TERMINAL_ID },
+        },
+      },
+    },
+    async (req, reply) => send(req, reply, await engine.startOnsite(req.body)),
+  );
+  app.post<{ Params: { paymentKey: string } }>('/v1/onsite/payments/:paymentKey/stop', { schema: { params: ONSITE_KEY_PARAM } }, async (req, reply) => send(req, reply, await engine.stopOnsite(req.params.paymentKey)));
 }
 
 // ---- 포트원 V2 모양 API(같은 원장, 같은 장애 넣기, BUILD_ORDER HOT-140) ----
@@ -661,6 +687,25 @@ function registerDepositControls(app: SimulatorApp, engine: PgSimulatorEngine): 
     '/sim/deposit-callbacks',
     { schema: { querystring: { type: 'object', additionalProperties: false, properties: { orderId: ORDER } } } },
     async (req) => engine.depositCallbacks(req.query.orderId),
+  );
+}
+
+/** 매표소 단말기: 카드를 기다리는 결제 목록과 카드 대기(승인·거절·다른 금액으로 승인) */
+function registerOnsiteControls(app: SimulatorApp, engine: PgSimulatorEngine): void {
+  app.get<{ Querystring: { terminalId?: string } }>(
+    '/sim/onsite/payments',
+    { schema: { querystring: { type: 'object', additionalProperties: false, properties: { terminalId: TERMINAL_ID } } } },
+    async (req) => ({ items: engine.onsiteWaiting(req.query.terminalId) }),
+  );
+  app.post<{ Params: { paymentKey: string }; Body: OnsiteTap }>(
+    '/sim/onsite/payments/:paymentKey/tap',
+    {
+      schema: {
+        params: ONSITE_KEY_PARAM,
+        body: { type: 'object', required: ['result'], additionalProperties: false, properties: { result: { type: 'string', enum: ['APPROVE', 'DECLINE'] }, amount: AMOUNT, code: { type: 'string', pattern: '^[A-Z][A-Z0-9_]{2,63}$' } } },
+      },
+    },
+    async (req, reply) => send(req, reply, engine.tapOnsite(req.params.paymentKey, req.body)),
   );
 }
 

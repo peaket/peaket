@@ -147,3 +147,8 @@ test('J-T42 ③ 정산서 탭 실제 판에는 목업 값이 0건이다(보드�
   // 배상 줄은 실제 판에서 그리지 않는다(F-07-8 몫)
   assert.doesNotMatch(live, /배상/);
 });
+
+test("BX-T11 ⑬ 현장 단말기 정산서는 토스페이먼츠 묶음 안에 '현장 단말기'로 따로 보인다", () => {
+  const v = settleStatementsView([statement(), statement({ statementId: 's-onsite', pgStore: 'ONSITE' })]);
+  assert.deepEqual(v.groups.map((g) => [g.pg, g.items.map((i) => i.storeTitle)]), [['TOSS', ['토스페이먼츠 일반', '토스페이먼츠 현장 단말기']]]);
+});

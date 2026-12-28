@@ -64,7 +64,7 @@ describe('J-T40 ⑦ PAYOUT_ACCOUNT_CHANGED 감사 받기', () => {
     const h = await harness();
     const accepted = changed();
     const mismatch = changed({ result: 'HOLDER_MISMATCH', holderMatched: false, holdUntil: null, agencies: { PORTONE: 'SKIPPED', TOSS_STANDARD: 'SKIPPED', TOSS_ESCROW: 'SKIPPED' } });
-    const failed = changed({ result: 'AGENCY_FAILED', agencies: { PORTONE: 'UPDATED', TOSS_STANDARD: 'FAILED', TOSS_ESCROW: 'UPDATED' } });
+    const failed = changed({ result: 'AGENCY_FAILED', agencies: { PORTONE: 'UPDATED', TOSS_STANDARD: 'FAILED', TOSS_ESCROW: 'UPDATED', TOSS_ONSITE: 'UPDATED' } });
     const seqs: number[] = [];
     for (const b of [accepted, mismatch, failed]) {
       const r = await h.post(b);

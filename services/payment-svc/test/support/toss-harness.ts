@@ -21,7 +21,7 @@ import {
 } from '../../src/modules/settlement/index.js';
 import type { PgLedgerSource } from '../../src/modules/settlement/domain/ports.js';
 import type { TossPayoutConfig } from '../../src/modules/settlement/domain/payout-adapters.js';
-import type { PgStore, StatementRecord, TossSellerStatus } from '../../src/modules/settlement/domain/settlement.js';
+import { PG_STORES, type PgStore, type StatementRecord, type TossSellerStatus } from '../../src/modules/settlement/domain/settlement.js';
 import { collectingLogger, RecordingCaseNotice } from '../settlement-flow-support.js';
 import { noSaleSuspensions, seedTossSeller } from '../settlement-support.js';
 import { startTossPayoutFake, type TossPayoutFake } from './toss-payout-fake.js';
@@ -48,9 +48,13 @@ export interface StoreKeys {
 
 export const newKeys = (store: PgStore): StoreKeys => ({ secretKey: `test_sk_${store.toLowerCase()}_${randomBytes(6).toString('hex')}`, current: randomBytes(32).toString('hex'), old: randomBytes(32).toString('hex') });
 
-export const configOf = (keys: Record<PgStore, StoreKeys>, stores: readonly PgStore[] = ['STANDARD', 'ESCROW']): TossPayoutConfig => {
+export const configOf = (keys: Partial<Record<PgStore, StoreKeys>>, stores: readonly PgStore[] = ['STANDARD', 'ESCROW']): TossPayoutConfig => {
   const out: { [K in PgStore]?: { secretKey: string; securityKeys: readonly Buffer[]; webhookSecrets: readonly string[] } } = {};
-  for (const s of stores) out[s] = { secretKey: keys[s].secretKey, webhookSecrets: [keys[s].current, keys[s].old], securityKeys: [Buffer.from(keys[s].current, 'hex'), Buffer.from(keys[s].old, 'hex')] };
+  for (const s of stores) {
+    const k = keys[s];
+    if (k === undefined) throw new Error(`시험 키가 없는 상점: ${s}`);
+    out[s] = { secretKey: k.secretKey, webhookSecrets: [k.current, k.old], securityKeys: [Buffer.from(k.current, 'hex'), Buffer.from(k.old, 'hex')] };
+  }
   return { stores: out };
 };
 
@@ -62,17 +66,20 @@ export interface TossHarnessOptions {
   ledger?: PgLedgerSource;
   /** 결제사 잔액 원천을 끼우지 않는다(묶음 때 잔액 확인 생략) */
   noBalance?: boolean;
+  /** 지급대행 키를 둔 상점(기본 일반·에스크로. 현장 단말기는 매표소를 쓰는 환경만이다, ADR-0648) */
+  payoutStores?: readonly PgStore[];
   /** 같은 저장소를 보는 둘째 파드를 만들 때 */
   store?: MemorySettlementStore;
 }
 
 export async function tossHarness(o: TossHarnessOptions) {
-  const keys: Record<PgStore, StoreKeys> = { STANDARD: newKeys('STANDARD'), ESCROW: newKeys('ESCROW') };
+  const keys: Record<PgStore, StoreKeys> = { STANDARD: newKeys('STANDARD'), ESCROW: newKeys('ESCROW'), ONSITE: newKeys('ONSITE') };
   const fake: TossPayoutFake = await startTossPayoutFake({
     STANDARD: { secretKey: keys.STANDARD.secretKey, securityKey: Buffer.from(keys.STANDARD.current, 'hex') },
     ESCROW: { secretKey: keys.ESCROW.secretKey, securityKey: Buffer.from(keys.ESCROW.current, 'hex') },
+    ONSITE: { secretKey: keys.ONSITE.secretKey, securityKey: Buffer.from(keys.ONSITE.current, 'hex') },
   });
-  const config = configOf(keys);
+  const config = configOf(keys, o.payoutStores);
   const clock = fakeClock({ now: o.now });
   const store = o.store ?? new MemorySettlementStore();
   const payments = new MemorySettlementPaymentSource();
@@ -107,7 +114,7 @@ export async function tossHarness(o: TossHarnessOptions) {
     await settlements.recordKyc(promoterId, 'VERIFIED', { legalName: '주식회사 피켓엔터', representative: '김대표' });
     await store.savePayoutAccount({ promoterId, bankCode: '004', accountLast4: '1234', version: 1, changedAt: new Date(o.now - 30 * 86_400_000), holdUntil: new Date(o.now - 20 * 86_400_000), holderVerified: true });
     const ids: Partial<Record<PgStore, string>> = {};
-    for (const s of ['STANDARD', 'ESCROW'] as const) {
+    for (const s of PG_STORES) {
       const status = sellers[s];
       if (status) ids[s] = (await seedTossSeller(store, promoterId, { pgStore: s, status, tossSellerId: `FSEL-${s}-${promoterId.slice(0, 8)}` })).tossSellerId;
     }

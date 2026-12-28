@@ -117,7 +117,7 @@ class FakePayments implements PayoutPaymentClient {
     batch.status = status;
     return { ...batch };
   }
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     const batch: PayoutBatchView = {
       batchId: randomUUID(), pg: input.pg, pgStore: input.pgStore, payoutDate: input.payoutDate, totalAmount: 24_920_000, statementCount: 3, payeeDigest: 'a'.repeat(64), status: 'PENDING_APPROVAL',
     };

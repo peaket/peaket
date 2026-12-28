@@ -1,6 +1,6 @@
 // SCR-049 ③ 지급일의 정산서 표. 계좌는 은행과 끝 4자리만 보인다.
 import { countText } from '@/shared/lib/count';
-import { formatDateKst, holdLabel, statusLabel, won, type StatementRow } from '../model/settlement-payout';
+import { formatDateKst, holdLabel, PG_STORE_LABEL, statusLabel, won, type StatementRow } from '../model/settlement-payout';
 
 function statementBadgeClass(status: string): string {
   if (status === 'HELD') return 'badge badge-warning';
@@ -31,7 +31,7 @@ export function StatementTable({ statements, payoutDate, isReady }: StatementTab
             {statements.map((s) => (
               <tr key={s.statementId}>
                 <td>{s.kind === 'PRODUCT' ? '상품' : '회차'}</td>
-                <td>{s.pg === 'TOSS' ? '토스' : '포트원'} {s.pgStore === 'ESCROW' ? '에스크로' : '일반'}</td>
+                <td>{s.pg === 'TOSS' ? '토스' : '포트원'} {PG_STORE_LABEL[s.pgStore]}</td>
                 <td className="r num">{won(s.grossAmount - s.refundAmount)}</td>
                 <td className="r num">{won(s.commissionAmount + s.commissionVat)}</td>
                 <td className="r num">{won(s.offsetAmount)}</td>

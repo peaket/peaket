@@ -20,7 +20,7 @@ const Notified = z.object({ type: z.literal('STATEMENT_NOTIFIED'), revision: z.n
 const Paid = z.object({ type: z.literal('PAYOUT_COMPLETED') });
 const What = z.discriminatedUnion('type', [Notified, Paid]);
 /** 파트너 웹훅이 더 읽는 칸(ADR-0564). 옛 통지 사건에는 지급액과 이의 기한이 없어 웹훅을 만들지 않는다 */
-const WebhookPart = z.object({ statementId: z.uuid(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: z.enum(['STANDARD', 'ESCROW']).nullish() });
+const WebhookPart = z.object({ statementId: z.uuid(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: z.enum(['STANDARD', 'ESCROW', 'ONSITE']).nullish() });
 const WebhookWhat = z.discriminatedUnion('type', [
   z.object({ type: z.literal('STATEMENT_NOTIFIED'), payoutAmount: z.number().int(), disputeDueAt: z.iso.datetime({ offset: true }) }),
   z.object({ type: z.literal('PAYOUT_COMPLETED'), amount: z.number().int() }),

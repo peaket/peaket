@@ -21,7 +21,7 @@ class FakePayments implements PayoutPaymentClient {
   readonly executedTotals: number[] = [];
   totalAmount = 24_920_000;
   failExecute = false;
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     this.calls.push('create');
     if (this.batches.some((b) => b.pg === input.pg && b.pgStore === input.pgStore && b.payoutDate === input.payoutDate && b.status !== 'COMPLETED' && b.status !== 'PARTIAL_FAILED')) {
       throw new ProblemError({ type: 'payout-batch-exists', status: 409, title: '이미 지급 묶음이 있습니다' });
@@ -265,6 +265,15 @@ describe('J-T3 지급 묶음 2인 승인', () => {
     const second = await create();
     expect(second.statusCode).toBe(409);
     expect(JSON.parse(second.payload)).toMatchObject({ type: expect.stringContaining('payout-batch-exists') });
+  });
+
+  test('BX-T11 ⑮ 매표소 단말기 상점(ONSITE)의 지급 묶음도 같은 2인 승인을 거치고, 내부 조회가 그 상점을 그대로 준다', async () => {
+    const created = await svc.http.inject({ method: 'POST', url: '/v1/ops/payout-batches', headers: headers(), payload: JSON.stringify({ pg: 'TOSS', pgStore: 'ONSITE', payoutDate: '2026-11-20' }) });
+    expect(created.statusCode).toBe(202);
+    const batch = JSON.parse(created.payload);
+    expect(batch).toMatchObject({ pg: 'TOSS', pgStore: 'ONSITE' });
+    const facts = await svc.http.inject({ method: 'GET', url: `/internal/v1/payout-approvals/${batch.approvalId}`, headers: noBody('commander') });
+    expect(JSON.parse(facts.payload)).toMatchObject({ pgStore: 'ONSITE', status: 'PENDING_APPROVAL' });
   });
 
   test('J-T31 ⑦ 내부 승인 조회는 결제사가 대조할 사실만 주고, 없는 ID는 404·no-store다', async () => {

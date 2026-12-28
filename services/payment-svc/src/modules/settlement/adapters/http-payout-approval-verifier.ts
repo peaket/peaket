@@ -4,7 +4,7 @@
 // ops가 5xx·시간 초과·응답 모양 위반이면 503으로 닫고 아무것도 바꾸지 않는다(fail-closed).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
 import { z } from 'zod';
-import { SettlementProblem } from '../domain/settlement.js';
+import { PG_STORES, SettlementProblem } from '../domain/settlement.js';
 import type { PayoutApprovalVerifier, VerifiedPayoutApproval } from '../domain/ports.js';
 
 const ApprovalFacts = z.object({
@@ -13,7 +13,7 @@ const ApprovalFacts = z.object({
   targetRef: z.string().min(1),
   batchId: z.string().min(1),
   pg: z.enum(['TOSS', 'PORTONE']),
-  pgStore: z.enum(['STANDARD', 'ESCROW']),
+  pgStore: z.enum(PG_STORES),
   payoutDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   currency: z.literal('KRW'),
   amount: z.number().int().nonnegative(),

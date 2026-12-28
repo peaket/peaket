@@ -18,8 +18,9 @@ import { type Clock, createDatabase, createHotRedis, createService, type Databas
 import { avroSchemas } from '@peaket/contracts/avro';
 import { checkProducerSchemas, SCHEMA_IDS_FILE_ENV } from '@peaket/platform/avro';
 import { AppModule } from './app.module.js';
-import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
+import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadOnsiteTerminalConfig, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
+import { assembleOnsite, onsiteResolver } from './onsite-assembly.js';
 import { paymentControlPlane } from './control/payment-control.js';
 import { SimulatorPaymentGateway } from './modules/payment/adapters/pg/simulator-gateway.js';
 import { CompensationRefreshLoop, CompensationTransfers, DrizzleCompensationTransfers, FakeCompensationTransfer, compensationTransferHandlers, compensationTransferPackage } from './modules/compensation/index.js';
@@ -43,6 +44,7 @@ import {
   avroPaymentEventCodec,
   DrizzleConfirmJobs,
   DrizzleEntryPause,
+  DrizzleOnsitePayments,
   DrizzlePaymentStore,
   DrizzlePaymentToolsStore,
   HttpPaymentOpsApprovalVerifier,
@@ -72,6 +74,8 @@ import {
   paymentConfirmLog,
   paymentDepositLog,
   PaymentConfirmRunner,
+  onsitePaymentLog,
+  OnsitePayments,
   paymentPackage,
   paymentServiceHandlers,
   PaymentUnknownResolver,
@@ -92,6 +96,8 @@ import {
   PgChannelLimitSync,
   PgChannelObserver,
   type PgCircuits,
+  type MismatchCancelReport,
+  type UnknownQueryJob,
   PortoneFallbackExclusions,
   PortoneGateway,
   PrepareCheckout,
@@ -113,6 +119,7 @@ import {
   UNKNOWN_QUERY_CONCURRENCY,
   WEBHOOK_REQUEST_TIMEOUT_MS,
   webhookDatabaseOptions,
+  withOnsiteGateway,
   paymentEventEncoderFromEnv,
 } from './modules/payment/server.js';
 import {
@@ -361,6 +368,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const simulator = loadSimulatorGatewayConfig(env);
   const toss = loadTossGatewayConfig(env);
   const portone = loadPortoneGatewayConfig(env);
+  // 매표소 단말기 결제(ADR-0648). 설정이 없으면 받지 않고, 있는데 틀리면 듣기 전에 시작 실패다
+  const onsite = assembleOnsite(loadOnsiteTerminalConfig(env));
   assertPgAdapters(env, { simulator: simulator !== undefined, toss: toss !== undefined });
   const guardConfig = loadPgCallGuardConfig(env);
   // 결제 사건(trade.payments)의 공용 Avro 인코더(ADR-0645). 스키마 번호가 없으면 local·ci 밖에서는 듣기 전에 시작 실패다(D-T39 ③)
@@ -392,11 +401,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const portoneQueryHttp = portone ? createPgHttp({ connections: UNKNOWN_QUERY_CONCURRENCY }) : undefined;
   // 포트원 답의 하위 결제사 관측기는 로거가 선 뒤에 생겨 늦게 잇는다(어댑터는 포트를 연 뒤에야 불린다, BUILD_ORDER PRF-203)
   let channelObserver: PgChannelObserver | undefined;
-  const gateways = new StaticPaymentGateways([
-    ...(simulator ? [new SimulatorPaymentGateway({ ...simulator, fetch: pgHttp!.fetch, queryFetch: pgQueryHttp!.fetch })] : []),
-    ...(toss ? [new TossPaymentGateway({ ...toss, fetch: tossHttp!.fetch, queryFetch: tossQueryHttp!.fetch })] : []),
-    ...(portone ? [new PortoneGateway({ ...portone, fetch: portoneHttp!.fetch, queryFetch: portoneQueryHttp!.fetch, onChannel: (c) => channelObserver?.observe(c) })] : []),
-  ]);
+  const gateways = new StaticPaymentGateways(
+    withOnsiteGateway(
+      [
+        ...(simulator ? [new SimulatorPaymentGateway({ ...simulator, fetch: pgHttp!.fetch, queryFetch: pgQueryHttp!.fetch })] : []),
+        ...(toss ? [new TossPaymentGateway({ ...toss, fetch: tossHttp!.fetch, queryFetch: tossQueryHttp!.fetch })] : []),
+        ...(portone ? [new PortoneGateway({ ...portone, fetch: portoneHttp!.fetch, queryFetch: portoneQueryHttp!.fetch, onChannel: (c) => channelObserver?.observe(c) })] : []),
+      ],
+      onsite?.gateway,
+    ),
+  );
   // 플랫폼 기본 결제사의 어댑터가 없으면 듣기 전에 시작 실패이고, 대체의 어댑터가 없으면 경고다(BUILD_ORDER PRF-190 코드 리뷰)
   const checkoutWarnings = checkoutAdapterWarnings(env, checkoutConfig.defaults, (pg) => gateways.of(pg) !== undefined);
   // 공연예술통합전산망 원장 읽기는 그날 대사가 끝났는지를 이 결제사들로만 판정한다(F-07-16 G-1, ADR-0434 결정 4).
@@ -529,7 +543,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   for (const warning of checkoutWarnings) service.logger.warn({ kind: 'payment-checkout-adapter' }, warning);
   const depositLog = paymentDepositLog(service.logger);
   const deposit = { cipher: virtualAccountCipher, log: depositLog, signals: depositSignals };
-  const confirmJobs = new DrizzleConfirmJobs({ database: confirmDatabase, clock: systemClock, codec: avroPaymentEventCodec(paymentEventEncoder) });
+  const confirmJobs = new DrizzleConfirmJobs({ database: confirmDatabase, clock: systemClock, codec: avroPaymentEventCodec(paymentEventEncoder), ...(onsite ? { queryLane: 'ONLINE' as const } : {}) });
   // 결제사 서킷은 채널마다 하나이고 승인·조회·취소가 함께 쓴다. 값은 플랫폼 기본값 [가정](docs/features/payment.md §2 '결제사 서킷의 첫 구현', BUILD_ORDER PRF-200)
   const circuits = new BreakerPgCircuits({ service: SERVICE, registry: service.metrics.registry, logger: service.logger, clock: systemClock }).register(service.metrics.registry);
   circuitsRef = circuits;
@@ -550,6 +564,31 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 가상계좌가 아닌 결제에 온 환불 계좌를 버린 수는 입금 지표가 함께 낸다(BUILD_ORDER GAT-090)
   const confirmedCancel = new CancelConfirmedPayment({ store: confirmJobs, gateways, guards, clock: systemClock, refundAccountSignals: depositSignals, log: paymentCancelLog(service.logger) });
   const cancelPayment = new CancelPayment(depositCancel, confirmedCancel, confirmJobs);
+  // 매표소 단말기 결제: 조회 실행기를 온라인과 따로 둔다(까닭은 onsite-assembly.ts)
+  const mismatchCancels = mismatchAutoCancel ? { mismatchCancels: { stopped: () => confirmJobs.mismatchCancelStopped(), claim: (job: UnknownQueryJob) => confirmJobs.claimMismatchCancel(job), release: (job: UnknownQueryJob, atMs: number) => confirmJobs.releaseMismatchCancel(job, atMs) } } : {};
+  const logMismatch = mismatchCancelLog(service.logger);
+  const mismatchReport: MismatchCancelReport = (e) => {
+    logMismatch(e);
+    unknownSignals.mismatchCancel(e);
+  };
+  const onsiteQueries = onsite
+    ? onsiteResolver(onsite, {
+        queries: new DrizzleConfirmJobs({ database: confirmDatabase, clock: systemClock, codec: avroPaymentEventCodec(paymentEventEncoder), queryLane: 'ONSITE' }),
+        log: paymentUnknownLog(service.logger),
+        signals: unknownSignals,
+        clock: systemClock,
+        podCount: guardConfig.podCount,
+        ...mismatchCancels,
+        mismatchReport,
+      })
+    : undefined;
+  const onsitePayments = new OnsitePayments({
+    store: new DrizzleOnsitePayments(batchDatabase),
+    ...(onsite ? { terminal: { port: onsite.gateway, pg: onsite.gateway.pg } } : {}),
+    clock: systemClock,
+    log: onsitePaymentLog(service.logger),
+    wakeQueries: () => void onsiteQueries?.tick(),
+  });
   const VIRTUAL_ACCOUNT_DISALLOWED_REASON = '가상계좌를 받지 않는 공연의 입금 대기';
   entryPauseReleaseWatcher = new EntryPauseReleaseWatcher({ closeCircuit: (pg) => guards.of(pg)?.closeCircuit() });
   // 명령 6 결제 갈래 받는 쪽(F-02-2 OPS-310, ADR-0366): pg_switch를 한 번 읽어야 준비 상태이고, 제어 포트(PEAKET_PAYMENT_CONTROL_GRPC_PORT)와 ResolvePgSwitch를 잇는다
@@ -602,7 +641,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     services: [
       {
         definition: paymentPackage().PaymentService.service,
-        handlers: paymentControl.extend(paymentServiceHandlers({ accept: { execute: async (...args: Parameters<AcceptPaymentCommand['execute']>) => { const answer = await acceptCommand.execute(...args); if (answer.result === 'IN_PROGRESS') wakeConfirm?.(); return answer; } }, batchGet: service.app.get(BatchGetPaymentStates), getReconciledLedgerDay: reconciledLedgerDay, getPayment: new GetPaymentDetail({ reader: store, signals: depositSignals, cipher: virtualAccountCipher, depositLog, depositSignals, clock: systemClock }), syncEscrow: new SyncEscrow({ reader: store, gateways, guards }), cancelPayment, prepareCheckout: new PrepareCheckout({ selection: pgSelection, pauses: entryPauses, trials: entryPauseStore, trialSignals: entryPauseSignals, gateways, channels, defaults: checkoutConfig.defaults, webOrigin: checkoutConfig.webOrigin, virtualAccountReady: virtualAccountCipher.ready, clock: systemClock, log: paymentCheckoutLog(service.logger), signals: checkoutSignals, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), getNewPaymentPause: new GetNewPaymentPause({ selection: pgSelectionBatch, pauses: entryPauses, channels, defaults: checkoutConfig.defaults, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), checkEventPgAssignment: new CheckEventPgAssignment({ selection: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), approvalTps }) }, (method, err, orderId) =>
+        handlers: paymentControl.extend(paymentServiceHandlers({ accept: { execute: async (...args: Parameters<AcceptPaymentCommand['execute']>) => { const answer = await acceptCommand.execute(...args); if (answer.result === 'IN_PROGRESS') wakeConfirm?.(); return answer; } }, batchGet: service.app.get(BatchGetPaymentStates), getReconciledLedgerDay: reconciledLedgerDay, onsite: onsitePayments, getPayment: new GetPaymentDetail({ reader: store, signals: depositSignals, cipher: virtualAccountCipher, depositLog, depositSignals, clock: systemClock }), syncEscrow: new SyncEscrow({ reader: store, gateways, guards }), cancelPayment, prepareCheckout: new PrepareCheckout({ selection: pgSelection, pauses: entryPauses, trials: entryPauseStore, trialSignals: entryPauseSignals, gateways, channels, defaults: checkoutConfig.defaults, webOrigin: checkoutConfig.webOrigin, virtualAccountReady: virtualAccountCipher.ready, clock: systemClock, log: paymentCheckoutLog(service.logger), signals: checkoutSignals, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), getNewPaymentPause: new GetNewPaymentPause({ selection: pgSelectionBatch, pauses: entryPauses, channels, defaults: checkoutConfig.defaults, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), checkEventPgAssignment: new CheckEventPgAssignment({ selection: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), approvalTps }) }, (method, err, orderId) =>
           // 오류 객체를 싣지 않는다: 드라이버 오류의 글에 문장 값(결제 키·토큰)이 실릴 수 있다
           service.logger.error({ method, code: safeErrorCode(err), ...(orderId ? { orderId } : {}) }, 'PaymentService 처리 실패'),
         ), (method, err) => service.logger.error({ method, code: safeErrorCode(err) }, 'PaymentService 처리 실패')),
@@ -653,9 +692,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
   wakeConfirm = () => {
     void confirmRunner.tick();
   };
-  const logMismatch = mismatchCancelLog(service.logger);
-  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...(mismatchAutoCancel ? { mismatchCancels: { stopped: () => confirmJobs.mismatchCancelStopped(), claim: (job) => confirmJobs.claimMismatchCancel(job), release: (job, atMs) => confirmJobs.releaseMismatchCancel(job, atMs) } } : {}), mismatchReport: (e) => { logMismatch(e); unknownSignals.mismatchCancel(e); } });
+  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...mismatchCancels, mismatchReport });
   unknownResolver.start();
+  onsiteQueries?.start();
 
   // 새 결제 진입 정지 판정자(BUILD_ORDER PRF-202, ADR-0105 결정 8): Lease로 뽑은 파드 하나가 돈다. 파드 밖(local·ci)은 이 프로세스 하나만 리더다
   const entryPauseLeaseApi: LeaseApi = env.KUBERNETES_SERVICE_HOST ? inClusterLeaseApi(ENTRY_PAUSE_LEASE_NAME, env) : memoryLeaseApi();
@@ -684,12 +723,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
         paymentControl.stop(),
         confirmRunner.stop(),
         unknownResolver.stop(),
+        onsiteQueries?.stop() ?? Promise.resolve(),
         entryPauseJudge.stop().then(() => entryPauseElector.stop()),
         settlementWorkers.stop(),
       ],
       drain: () => [limitSync!.stop(), channelObserver?.whenIdle() ?? Promise.resolve(), pgAssignmentSettings.stop()],
       closeService: () => service.close(),
-      closeConnections: () => [controlSync?.close(), Promise.resolve(circuits.shutdown()), database.close(), batchDatabase.close(), confirmDatabase.close(), webhookDatabase.close(), pgHttp?.close(), pgQueryHttp?.close(), tossHttp?.close(), tossQueryHttp?.close(), portoneHttp?.close(), portoneQueryHttp?.close(), tenantRedis?.close(), reauthRedis?.close()],
+      closeConnections: () => [controlSync?.close(), Promise.resolve(circuits.shutdown()), database.close(), batchDatabase.close(), confirmDatabase.close(), webhookDatabase.close(), pgHttp?.close(), pgQueryHttp?.close(), tossHttp?.close(), tossQueryHttp?.close(), portoneHttp?.close(), portoneQueryHttp?.close(), onsite?.close(), tenantRedis?.close(), reauthRedis?.close()],
       onError: (err) => service.logger.error({ code: safeErrorCode(err) }, 'payment-svc 종료 실패'),
     });
   };

@@ -91,7 +91,14 @@ export interface DrizzleConfirmJobsOptions {
   readonly clock: Clock;
   /** trade.payments 값의 바이트. 기본은 JSON 대역 jsonPaymentEventCodec이다(시험 조립. 운영 조립은 늘 Avro 코덱을 준다) */
   readonly codec?: PaymentEventCodec;
+  /**
+   * 단독 조회가 잡는 결제. 매표소 단말기 결제(상점 ONSITE)는 다른 주소로 묻고 답이 늦는 까닭도 달라(관객이 카드를 꺼내는 중) 조회 실행기를 따로 둔다(ADR-0648).
+   * 없으면 가르지 않는다(단말기 결제를 설정하지 않은 환경)
+   */
+  readonly queryLane?: 'ONLINE' | 'ONSITE';
 }
+
+const LANE_CONDITION: Readonly<Record<NonNullable<DrizzleConfirmJobsOptions['queryLane']>, SQL>> = { ONLINE: sql` and pg_store <> 'ONSITE'`, ONSITE: sql` and pg_store = 'ONSITE'` };
 
 type ClaimRow = {
   payment_id: string;
@@ -296,9 +303,11 @@ async function nextSeq(tx: DbTransaction, paymentId: string): Promise<number> {
 /** 승인 명령 저장소의 payment DB 구현 */
 export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQueries, PaymentDepositCancels, PaymentConfirmedCancels {
   readonly #codec: PaymentEventCodec;
+  readonly #lane: SQL;
 
   constructor(private readonly o: DrizzleConfirmJobsOptions) {
     this.#codec = o.codec ?? jsonPaymentEventCodec;
+    this.#lane = o.queryLane === undefined ? sql`` : LANE_CONDITION[o.queryLane];
   }
 
   async claimDue(pg: PgName, limit: number, owner: string, leaseMs: number): Promise<ConfirmJob[]> {
@@ -510,7 +519,7 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
 
   async hasDueQueries(pg: PgName): Promise<boolean> {
     const r = await this.o.database.db.execute(sql`
-      select exists (select 1 from payment where ${QUERY_DUE_STATUS} and pg = ${pg} and next_query_at <= ${new Date(this.o.clock.now())}::timestamptz) as due`);
+      select exists (select 1 from payment where ${QUERY_DUE_STATUS} and pg = ${pg}${this.#lane} and next_query_at <= ${new Date(this.o.clock.now())}::timestamptz) as due`);
     return (r.rows[0] as { due: boolean }).due;
   }
 
@@ -524,7 +533,7 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
                case when status = 'AWAITING_DEPOSIT' then (select max(e.occurred_at) from payment_event e where e.payment_id = payment.id and e.type = ${DEPOSIT_REVERSED_EVENT_TYPE}) end as reversed_at,
                case when status = 'UNKNOWN' then (select e.occurred_at from payment_event e where e.payment_id = payment.id and e.seq = 1) end as accepted_at
         from payment
-        where ${QUERY_DUE_STATUS} and pg = ${pg} and next_query_at <= ${new Date(now)}::timestamptz
+        where ${QUERY_DUE_STATUS} and pg = ${pg}${this.#lane} and next_query_at <= ${new Date(now)}::timestamptz
         order by next_query_at
         limit ${limit}::int
         for update skip locked`);
@@ -543,7 +552,7 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
           ...(row.pg_tx_id ? { txId: row.pg_tx_id } : {}),
           amount: Number(row.amount),
           queryAttempts,
-          claimedNextQueryAtMs: now + unknownQueryClaimHoldMs(queryAttempts),
+          claimedNextQueryAtMs: now + unknownQueryClaimHoldMs(queryAttempts, row.pg_payment_ref),
           anomalyLogged: row.anomaly_logged_at !== null,
           ...(row.status === 'AWAITING_DEPOSIT'
             ? { deposit: { ...(row.deposit_due_at === null ? {} : { dueAtMs: msOf(row.deposit_due_at) }), ...(row.deposit_notified_at === null ? {} : { notifiedAtMs: msOf(row.deposit_notified_at) }), ...(row.reversed_at === null ? {} : { reversedAtMs: msOf(row.reversed_at) }) } }

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ApproveSaleReview } from '../application/approve-sale-review.js';
 import { RejectSaleReview } from '../application/reject-sale-review.js';
 import { OpsSaleReviews } from '../application/request-sale-review.js';
+import { PAYOUT_SELLER_STORES } from '../domain/payout-registration-port.js';
 import { LAYOUT_ROUTE_DEADLINE_MS } from '../domain/seatmap-layout.js';
 import { ProductionParams } from './partner-production.controller.js';
 
@@ -81,7 +82,7 @@ const SaleReviewDetailView = z
       .object({
         tossEnabled: z.boolean(),
         portoneEnabled: z.boolean(),
-        tossSellers: z.array(z.object({ pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string().nullable() }).strict()),
+        tossSellers: z.array(z.object({ pgStore: z.enum(PAYOUT_SELLER_STORES), status: z.string().nullable() }).strict()),
         portonePartnerRegistered: z.boolean(),
       })
       .strict(),

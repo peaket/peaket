@@ -10,7 +10,7 @@ type HoldReason = 'KYC' | 'ACCOUNT_CHANGE' | 'BALANCE' | 'ACCOUNT_MISMATCH' | 'S
 export interface EventStatementRaw {
   statementId?: string;
   pg?: Pg;
-  pgStore?: 'STANDARD' | 'ESCROW';
+  pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
   grossAmount?: number;
   refundAmount?: number;
   commissionAmount?: number;
@@ -116,6 +116,7 @@ function adjustmentTextOf(value: number | undefined): string | null {
 
 function storeTitle(s: EventStatementRaw): string {
   if (s.pg === 'PORTONE') return '포트원';
+  if (s.pgStore === 'ONSITE') return '토스페이먼츠 현장 단말기';
   return s.pgStore === 'ESCROW' ? '토스페이먼츠 에스크로' : '토스페이먼츠 일반';
 }
 

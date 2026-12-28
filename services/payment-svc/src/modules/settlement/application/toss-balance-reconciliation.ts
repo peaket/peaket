@@ -29,13 +29,15 @@ export class TossBalanceReconciliation {
 
   /**
    * 토스 결제 상점의 결제사 잔액 대사(ADR-0369 결정 11, settlement §5.5). 있어야 할 잔액(장부)과 보이는 잔액(지급 가능 + 정산 대기)의 차이를 적고,
-   * 차이가 0이 아니면 같은 트랜잭션에 CS PG_BALANCE_MISMATCH(대상 TOSS:{상점}, 사건 키 = 대사 행 ID)를 쓴다. 같은 달·같은 묶음이면 undefined
+   * 차이가 0이 아니면 같은 트랜잭션에 CS PG_BALANCE_MISMATCH(대상 TOSS:{상점}, 사건 키 = 대사 행 ID)를 쓴다. 같은 달·같은 묶음이면 undefined.
+   * 지급대행 키가 없는 상점은 볼 잔액이 없으므로 견주지 않는다(undefined)
    */
   async reconcileTossBalance(input: { pgStore: PgStore; kind: 'MONTHLY'; periodMonth: string } | { pgStore: PgStore; kind: 'BATCH'; batchId: string }): Promise<PgBalanceReconciliationRecord | undefined> {
     return guard(async () => {
       const transport = this.d.tossTransport;
       const ledgerSource = this.d.pgLedger;
       if (!transport || !ledgerSource) throw new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
+      if (transport.configured?.(input.pgStore) === false) return undefined;
       const terms = this.d.tossTerms ?? DEFAULT_TOSS_PAYOUT_TERMS;
       const now = this.#now();
       const ledger = await ledgerSource.ledger({ pg: 'TOSS', pgStore: input.pgStore, cutoffAt: now });

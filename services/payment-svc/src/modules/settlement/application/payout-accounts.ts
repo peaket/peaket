@@ -13,11 +13,11 @@ import {
   type PayoutAccountRecord,
   type PayoutAgency,
   type PayoutAgencyResults,
+  PG_STORES,
   type PgStore,
   SettlementProblem,
   type TossSellerStatus,
 } from '../domain/settlement.js';
-import { TOSS_SELLER_STORES } from '../domain/toss-seller.js';
 import { PayoutAgencies, type PayoutAgencySyncInput, type PayoutAgencySyncResult } from './payout-agencies.js';
 import { kstDateOf } from './portone-payouts.js';
 import type { ScheduledTossCancellation } from './scheduled-toss-cancellation.js';
@@ -40,7 +40,7 @@ const PayoutAccountChangeBody = z.strictObject({
 const parsePayoutAccountChange = (body: unknown): void => {
   if (!PayoutAccountChangeBody.safeParse(body).success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
 };
-const failedAgencies = (agencies: PayoutAgencyResults): PayoutAgency[] => (['TOSS_STANDARD', 'TOSS_ESCROW', 'PORTONE'] as const).filter((a) => agencies[a] === 'FAILED');
+const failedAgencies = (agencies: PayoutAgencyResults): PayoutAgency[] => (['TOSS_STANDARD', 'TOSS_ESCROW', 'TOSS_ONSITE', 'PORTONE'] as const).filter((a) => agencies[a] === 'FAILED');
 const payoutAccountOut = (a: PayoutAccountRecord) => ({
   bankCode: a.bankCode,
   payoutAccountLast4: a.accountLast4,
@@ -207,7 +207,7 @@ export class PayoutAccounts {
   async getPayoutRegistration(promoterId: string): Promise<PayoutRegistrationView> {
     const [account, partner] = await Promise.all([this.d.store.findPayoutAccount(promoterId), this.d.store.findPortonePartner(promoterId)]);
     const tossSellers: PayoutRegistrationView['tossSellers'] = [];
-    for (const pgStore of TOSS_SELLER_STORES) {
+    for (const pgStore of PG_STORES) {
       const row = await this.d.store.findTossSeller(promoterId, pgStore);
       if (row) tossSellers.push({ pgStore, status: row.status });
     }

@@ -1,7 +1,7 @@
 // 지급 승인 업무 저장·payment-svc 호출·재인증 포트.
 import type { AuditChain } from '../../audit/index.js';
 import type { AuditRecord } from '../../audit/audit.js';
-import type { PayoutApprovalRecord, PayoutBatchDetailView, PayoutBatchView } from './payout-approval.js';
+import type { PayoutApprovalRecord, PayoutBatchDetailView, PayoutBatchView, PayoutPgStore } from './payout-approval.js';
 import type { ExpiryAttemptStatus, ExpiryBacklogSide, ExpiryDeliveryFailure, ExpiryUnknownReason } from './payout-expiry.js';
 
 /** 지급 만료 시도 한 행(docs/data.md payout_expiry_attempt, ADR-0452). 시각은 앱 시계의 밀리초이고, 값이 없으면 null이다 */
@@ -81,7 +81,7 @@ export interface PayoutApprovalStore {
 }
 
 export interface PayoutPaymentClient {
-  createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }): Promise<PayoutBatchView>;
+  createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutPgStore; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }): Promise<PayoutBatchView>;
   listBatches(filter: { payoutDate?: string | undefined; pg?: string | undefined; pgStore?: string | undefined; status?: readonly string[] | undefined; limit: number }): Promise<PayoutBatchView[]>;
   /** SCR-049 묶음 상세(정산서·지급 건·보류·KYC 예고). */
   getBatchDetail(batchId: string): Promise<PayoutBatchDetailView>;

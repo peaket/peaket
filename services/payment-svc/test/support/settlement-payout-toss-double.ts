@@ -24,7 +24,7 @@ const connectionReset = (): Error => Object.assign(new Error('socket hang up'), 
 export class RecordingTossPayout implements TossPayoutTransport {
   readonly calls: TossCall[] = [];
   /** 등록·조회·수정이 돌려줄 셀러 상태(상점별) */
-  readonly sellerStatus: Record<PgStore, TossSellerStatus> = { STANDARD: 'PARTIALLY_APPROVED', ESCROW: 'PARTIALLY_APPROVED' };
+  readonly sellerStatus: Record<PgStore, TossSellerStatus> = { STANDARD: 'PARTIALLY_APPROVED', ESCROW: 'PARTIALLY_APPROVED', ONSITE: 'PARTIALLY_APPROVED' };
   /** 실패시킬 `${method}:${pgStore}`와 남은 횟수 */
   readonly #failures = new Map<string, number>();
   /** 지급 ID별 지금 상태(getPayout) */

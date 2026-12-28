@@ -5,6 +5,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@ne
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type IdempotencyRequest as IdempotencyRequestValue, type Principal, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { Promoters } from '../application/promoters.js';
+import { PAYOUT_SELLER_STORES } from '../domain/payout-registration-port.js';
 import { SELLER_REJECTION_CATEGORIES } from '../domain/seller-profile.js';
 
 const GuaranteeKind = z.enum(['DEPOSIT', 'PERFORMANCE_BOND']);
@@ -58,7 +59,7 @@ const PromoterDetailView = z
       .object({
         tossEnabled: z.boolean(),
         portoneEnabled: z.boolean(),
-        tossSellers: z.array(z.object({ pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string().nullable() }).strict()),
+        tossSellers: z.array(z.object({ pgStore: z.enum(PAYOUT_SELLER_STORES), status: z.string().nullable() }).strict()),
         portonePartnerRegistered: z.boolean(),
       })
       .strict(),

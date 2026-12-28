@@ -10,7 +10,7 @@ const STATEMENT_STATUS = sql.raw("'CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRM
 // RECALCULATION: 회차 취소·연기 환급의 다시 계산 대기(0033, ADR-0380 결정 4)
 const HOLD_REASON = sql.raw("'KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED', 'RECALCULATION'");
 const PG = sql.raw("'TOSS', 'PORTONE'");
-const PG_STORE = sql.raw("'STANDARD', 'ESCROW'");
+const PG_STORE = sql.raw("'STANDARD', 'ESCROW', 'ONSITE'");
 
 export const settlementStatement = pgTable(
   'settlement_statement',

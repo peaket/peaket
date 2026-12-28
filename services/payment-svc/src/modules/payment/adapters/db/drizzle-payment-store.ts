@@ -84,7 +84,7 @@ export class DrizzlePaymentStore implements PaymentCommandStore, PaymentStateRea
           ...rest,
           pg: rest.pg as PgName,
           orderKind: rest.orderKind as PaymentOrderKind,
-          pgStore: rest.pgStore as 'STANDARD' | 'ESCROW',
+          pgStore: rest.pgStore as PaymentRecord['pgStore'],
           status: rest.status as PaymentLedgerStatus,
           ...(approvedAt ? { approvedAtMs: approvedAt.getTime() } : {}),
           ...(failureCategory ? { failureCategory: failureCategory as FailureCategory } : {}),

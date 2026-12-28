@@ -2,7 +2,7 @@
 // 정산서 이의 기각·수기 조정 경로(F-07-5, ADR-0368 결정 6·7·8)는 payment 4xx를 그 상태·종류 그대로, 5xx·시간 초과·연결 실패를 503으로 전한다.
 import { createExternalHttpClient, ProblemError, type ExternalHttpClient } from '@peaket/platform';
 import type { PayoutPaymentClient, ReceivablePageView, SettlementAdjustmentRow, SettlementPaymentClient } from '../domain/ports.js';
-import { PayoutApprovalProblem, type PayoutBatchDetailView, type PayoutBatchView } from '../domain/payout-approval.js';
+import { PayoutApprovalProblem, type PayoutBatchDetailView, type PayoutBatchView, type PayoutPgStore } from '../domain/payout-approval.js';
 
 const headers = (token?: string): Record<string, string> => ({ 'content-type': 'application/json', ...(token ? { 'x-peaket-internal-token': token } : {}) });
 
@@ -29,7 +29,7 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
     return (await res.json()) as T;
   }
 
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutPgStore; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }) {
     return this.#json<PayoutBatchView>(
       await this.#client.request({ method: 'POST', path: '/internal/v1/settlements/payout-batches', headers: headers(this.token), body: JSON.stringify(input), timeoutCapMs: 10_000 }),
       '지급 묶음을 만들지 못했습니다',

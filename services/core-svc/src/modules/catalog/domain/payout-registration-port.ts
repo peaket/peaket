@@ -6,13 +6,17 @@
 /** 토스 셀러 상태(payment toss_seller.status, settlement §3) */
 export type PayoutTossSellerStatus = 'APPROVAL_REQUIRED' | 'PENDING' | 'PARTIALLY_APPROVED' | 'KYC_REQUIRED' | 'APPROVED' | 'REJECTED';
 
+/** 셀러를 등록하는 결제 상점(payment-svc 정산과 같은 목록) */
+export const PAYOUT_SELLER_STORES = ['STANDARD', 'ESCROW', 'ONSITE'] as const;
+
 /** payment 등록 읽기(GET /internal/v1/settlements/promoters/{promoterId}/payout-registration). 결제사의 셀러·파트너 ID 원문은 없다 */
 export interface PayoutRegistrationView {
   payoutAccount: { bankCode: string; last4: string; holdUntil: string | null; holderVerified: boolean } | null;
   agencySyncPending: boolean;
   tossEnabled: boolean;
   portoneEnabled: boolean;
-  tossSellers: { pgStore: 'STANDARD' | 'ESCROW'; status: PayoutTossSellerStatus | null }[];
+  /** ONSITE(매표소 단말기, ADR-0648)는 등록했을 때만 있다. 판매 승인 조건은 STANDARD만 본다 */
+  tossSellers: { pgStore: (typeof PAYOUT_SELLER_STORES)[number]; status: PayoutTossSellerStatus | null }[];
   portonePartnerRegistered: boolean;
 }
 

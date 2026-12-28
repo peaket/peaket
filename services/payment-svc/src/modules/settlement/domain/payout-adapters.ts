@@ -1,7 +1,7 @@
 // 지급대행 어댑터의 순수 부분(토스 지급 웹훅 서명·상점별 설정·이용료 설정, 포트원 지급대행 설정, 잔액 원장).
 // 서명 원문·설정 모양은 settlement §8과 ADR-0369 결정 2·5, 대사 규칙은 settlement §5.3·§5.5다(J-T6·J-T20·J-T25·J-T37 ⑤).
 import { createHash } from 'node:crypto';
-import type { PayoutFailureClass, PayoutRecord, PgStore } from './settlement.js';
+import { type PayoutFailureClass, type PayoutRecord, PG_STORES, type PgStore } from './settlement.js';
 import { TOSS_SECURITY_KEY, tossWebhookSignatureMatches } from '../../payment/index.js';
 import { parseProviderJson } from './provider-json.js';
 import { loadPortoneGatewayConfig, loadPortonePayoutSimulator } from '../../../config.js';
@@ -132,7 +132,7 @@ export function parseTossSettlementWebhook(rawBody: string): TossSettlementEvent
 export interface TossPayoutWebhookInput {
   /** v1: 뒤 base64. 키 교체 중이면 쉼표나 공백으로 이어 최대 4개 */
   signature: string | undefined;
-  /** 보안 키(hex 글 그대로, 두 상점의 지금·옛 키) */
+  /** 보안 키(hex 글 그대로, 상점마다의 지금·옛 키) */
   secrets: readonly string[];
   /** raw body */
   body: string;
@@ -169,12 +169,12 @@ export interface TossPayoutConfig {
 
 
 /**
- * 환경 PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_{STANDARD,ESCROW}·PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_{STANDARD,ESCROW}(쉼표로 이은 64자 hex)에서 읽는다.
- * 두 상점 모두 비면 undefined, 한 상점이 반만 있거나 보안 키 모양이 틀리면 던진다. 메시지에 환경 이름은 있고 키 값은 없다.
+ * 환경 PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_{STANDARD,ESCROW,ONSITE}·PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_{STANDARD,ESCROW,ONSITE}(쉼표로 이은 64자 hex)에서 읽는다.
+ * 모든 상점이 비면 undefined, 한 상점이 반만 있거나 보안 키 모양이 틀리면 던진다. 메시지에 환경 이름은 있고 키 값은 없다.
  */
 export function tossPayoutConfigured(env: Record<string, string | undefined>): TossPayoutConfig | undefined {
   const stores: { [K in PgStore]?: { secretKey: string; securityKeys: readonly Buffer[]; webhookSecrets: readonly string[] } } = {};
-  for (const store of ['STANDARD', 'ESCROW'] as const) {
+  for (const store of PG_STORES) {
     const secretName = `PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_${store}`;
     const keysName = `PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_${store}`;
     const secretKey = env[secretName]?.trim() ?? '';

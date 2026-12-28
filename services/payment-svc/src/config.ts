@@ -230,6 +230,35 @@ export function loadPortoneChannelMap(env: Record<string, string | undefined>, p
   return portoneChannelMapOf(portone, providers);
 }
 
+/** 매표소 단말기 결제(ADR-0648)를 받는 환경. 실제 단말기 계약이 없어 흉내 서버 어댑터뿐이라 운영과 staging에서는 켜지 못한다 */
+const ONSITE_ENVS: ReadonlySet<string> = new Set(['local', 'ci', 'demo']);
+
+export interface OnsiteTerminalConfig {
+  readonly baseUrl: string;
+  readonly secretKey: string;
+  /** 단말기 매출이 들어가는 결제사(원장의 pg) */
+  readonly channel: PgName;
+}
+
+/**
+ * 매표소 단말기 결제 설정(ADR-0648, docs/features/payment.md §2.1 '매표소 단말기'). PEAKET_PG_ONSITE_URL·PEAKET_PG_ONSITE_SECRET_KEY·PEAKET_PG_ONSITE_CHANNEL(비면 TOSS).
+ * 주소와 키가 다 없으면 undefined이고 단말기 결제를 받지 않는다. 그 결제사의 온라인 설정이 있는지는 어댑터를 묶을 때 본다(withOnsiteGateway).
+ * 포트원은 받지 않는다: 포트원 지급대행의 잔액과 이체 대사가 상점을 나누지 않아 현장 매출을 따로 셀 수 없다
+ * @throws Error 하나만 있음, local·ci·demo가 아님, 시뮬레이터용 키가 아님, 주소 모양이 틀림, 결제사 이름이 틀림(시작 실패). 글에 키·주소 값을 싣지 않는다
+ */
+export function loadOnsiteTerminalConfig(env: Record<string, string | undefined>): OnsiteTerminalConfig | undefined {
+  const baseUrl = env.PEAKET_PG_ONSITE_URL?.trim();
+  const secretKey = env.PEAKET_PG_ONSITE_SECRET_KEY?.trim();
+  if (!baseUrl && !secretKey) return undefined;
+  if (!baseUrl || !secretKey) throw new Error('PEAKET_PG_ONSITE_URL과 PEAKET_PG_ONSITE_SECRET_KEY는 함께 적는다');
+  if (!ONSITE_ENVS.has(env.PEAKET_ENV ?? '')) throw new Error('PEAKET_PG_ONSITE_URL은 local·ci·demo에서만 받는다(실제 단말기 어댑터가 아직 없다)');
+  if (!secretKey.startsWith(SIMULATOR_SECRET_PREFIX)) throw new Error('PEAKET_PG_ONSITE_SECRET_KEY는 시뮬레이터용 키만 받는다');
+  assertHttpUrl('PEAKET_PG_ONSITE_URL', baseUrl);
+  const channel = env.PEAKET_PG_ONSITE_CHANNEL?.trim() || 'TOSS';
+  if (channel !== 'TOSS' && channel !== 'SIMULATOR') throw new Error('PEAKET_PG_ONSITE_CHANNEL은 TOSS나 SIMULATOR여야 한다');
+  return { baseUrl, secretKey, channel };
+}
+
 /** 명령 12 사전 판정이 싣는 결제사 이름(ADR-0349 결정 1) */
 const APPROVAL_TPS_PGS: readonly PgName[] = ['TOSS', 'PORTONE'];
 
@@ -384,7 +413,7 @@ export function loadPgCallGuardConfig(env: Record<string, string | undefined>): 
 }
 
 /** 외부 호출 클라이언트가 받는 주소 모양인지 본다(잘못된 주소가 듣기 시작한 뒤에 드러나지 않게). 값에 비밀번호가 있을 수 있어 글에 싣지 않는다 */
-function assertHttpUrl(name: 'PEAKET_PG_SIM_URL' | 'PEAKET_PG_TOSS_URL' | 'PEAKET_PG_PORTONE_URL' | 'PEAKET_PAYOUT_PORTONE_URL', raw: string): void {
+function assertHttpUrl(name: 'PEAKET_PG_SIM_URL' | 'PEAKET_PG_ONSITE_URL' | 'PEAKET_PG_TOSS_URL' | 'PEAKET_PG_PORTONE_URL' | 'PEAKET_PAYOUT_PORTONE_URL', raw: string): void {
   let url: URL;
   try {
     url = new URL(raw);

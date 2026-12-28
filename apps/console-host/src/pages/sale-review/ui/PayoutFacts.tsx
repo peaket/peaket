@@ -1,5 +1,5 @@
 // SCR-048 확인 패널의 지급대행 등록(F-07-7). CS 두 역할이면 서버가 계좌를 주지 않는다.
-import { formatKst, type PgRegistration, type SaleReviewDetail } from '../model/sale-review';
+import { formatKst, type PgRegistration, type SaleReviewDetail, SELLER_STORE_LABEL } from '../model/sale-review';
 
 function portoneLabel({ portoneEnabled, portonePartnerRegistered }: PgRegistration): string {
   if (!portoneEnabled) return '꺼짐';
@@ -23,7 +23,7 @@ export function PayoutFacts({ detail, isCs }: { detail: SaleReviewDetail; isCs: 
       {detail.pgRegistration ? (
         <p className="t-sm">
           토스페이먼츠 {detail.pgRegistration.tossEnabled ? '켜짐' : '꺼짐'}
-          {detail.pgRegistration.tossSellers.length > 0 ? ` (${detail.pgRegistration.tossSellers.map((s) => `${s.pgStore === 'STANDARD' ? '일반' : '에스크로'} ${s.status}`).join(', ')})` : ''}
+          {detail.pgRegistration.tossSellers.length > 0 ? ` (${detail.pgRegistration.tossSellers.map((s) => `${SELLER_STORE_LABEL[s.pgStore]} ${s.status}`).join(', ')})` : ''}
           {' · '}포트원 {portoneLabel(detail.pgRegistration)}
         </p>
       ) : (

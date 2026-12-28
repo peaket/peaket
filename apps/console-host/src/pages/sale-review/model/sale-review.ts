@@ -134,10 +134,15 @@ export interface PayoutAccountSummary {
   holdUntil: string | null;
 }
 
+/** 지급대행 셀러를 등록하는 결제 상점. ONSITE는 매표소 단말기다(ADR-0648) */
+export type SellerStore = 'STANDARD' | 'ESCROW' | 'ONSITE';
+export const SELLER_STORE_LABEL: Readonly<Record<SellerStore, string>> = { STANDARD: '일반', ESCROW: '에스크로', ONSITE: '현장 단말기' };
+const isSellerStore = (v: unknown): v is SellerStore => typeof v === 'string' && Object.hasOwn(SELLER_STORE_LABEL, v);
+
 export interface PgRegistration {
   tossEnabled: boolean;
   portoneEnabled: boolean;
-  tossSellers: { pgStore: 'STANDARD' | 'ESCROW'; status: string }[];
+  tossSellers: { pgStore: SellerStore; status: string }[];
   portonePartnerRegistered: boolean;
 }
 
@@ -219,7 +224,7 @@ export function mapPayout(raw: Record<string, unknown>): Pick<SaleReviewDetail, 
   if (Array.isArray(g?.tossSellers)) {
     for (const x of g.tossSellers as unknown[]) {
       const s = x as Record<string, unknown>;
-      if ((s.pgStore !== 'STANDARD' && s.pgStore !== 'ESCROW') || typeof s.status !== 'string') continue;
+      if (!isSellerStore(s.pgStore) || typeof s.status !== 'string') continue;
       sellers.push({ pgStore: s.pgStore, status: s.status });
     }
   }

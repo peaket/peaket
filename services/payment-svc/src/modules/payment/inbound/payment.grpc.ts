@@ -1,6 +1,7 @@
 // 받는 층: gRPC PaymentService(docs/api/proto/peaket/payment/v1/payment.proto)를 유스케이스에 잇는다(BUILD_ORDER PRF-180).
 // ConfirmPayment·BatchGetPayments·GetPayment(BUILD_ORDER HOT-151)·CancelPayment(입금 전 취소, BUILD_ORDER HOT-152)·PrepareCheckout(BUILD_ORDER PRF-190)·GetNewPaymentPause(BUILD_ORDER PRF-201)·
 // CheckEventPgAssignment(명령 12 사전 판정, BUILD_ORDER BAT-360 OPS-290)만 처리기를 둔다. 나머지 RPC는 처리기를 넣지 않아 grpc-js가 UNIMPLEMENTED로 답한다(identity-svc의 부분 구현과 같다).
+// 매표소 단말기 결제 셋(StartOnsitePayment·StopOnsitePayment·GetOnsitePaymentAvailability, ADR-0648)은 쓰임새 하나(OnsitePayments)가 받는다.
 // 업무 오류는 상태 코드로(PaymentInputError → INVALID_ARGUMENT, PaymentCommandMismatchError → FAILED_PRECONDITION), 저장소 오류는 statusOfStoreError로 고른 코드와 고정 문구로
 // 돌려주고 이유는 서버 쪽 기록에만 남긴다(docs/api/proto/README.md §2 'gRPC 상태 코드').
 // 데드라인: 처음에 call.getDeadline()을 보고 남은 시간이 MIN_CALL_REMAINING_MS보다 모자라면 시작하지 않고 DEADLINE_EXCEEDED다(같은 표 '데드라인'). 넉넉하면 남은 시간을 쓰임새에 넘긴다.
@@ -17,6 +18,8 @@ import { type ConfirmAnswer, type ConfirmPaymentInput, type ConfirmPaymentRef, i
 import { EscrowUnavailable } from '../domain/escrow.js';
 import type { EscrowAnswer, SyncEscrow } from '../application/sync-escrow.js';
 import type { CallBudget } from '../domain/ports.js';
+import type { OnsitePayments } from '../application/onsite-payments.js';
+import { OnsitePaymentConflictError, OnsiteUnavailableError, type StartOnsitePaymentInput } from '../domain/onsite-payment.js';
 import type { CheckoutValues, EscrowProduct, TossCheckoutValues } from '../domain/payment-gateway.js';
 import { PaymentPgUnavailableError, type PrepareCheckoutInput } from '../domain/pg-selection.js';
 import type { PrepareCheckout, PrepareCheckoutAnswer } from '../application/prepare-checkout.js';
@@ -320,6 +323,12 @@ function syncEscrowResponseOf(a: EscrowAnswer): Record<string, unknown> {
   };
 }
 
+/** 요청(proto 칸 이름) → 검사 전 입력 */
+function startOnsiteInputOf(request: Record<string, unknown>): StartOnsitePaymentInput {
+  const krw = childOf(request.amount)?.krw;
+  return { orderId: text(request.order_id), eventId: text(request.event_id), amount: typeof krw === 'number' ? krw : Number.NaN, orderName: text(request.order_name), terminalId: text(request.terminal_id) };
+}
+
 export interface PaymentGrpcUseCases {
   accept: Pick<AcceptPaymentCommand, 'execute'>;
   batchGet: Pick<BatchGetPaymentStates, 'execute'>;
@@ -329,6 +338,8 @@ export interface PaymentGrpcUseCases {
   getPayment?: Pick<GetPaymentDetail, 'execute'>;
   /** 없으면 CancelPayment는 UNIMPLEMENTED다 */
   cancelPayment?: Pick<CancelPayment, 'execute'>;
+  /** 매표소 단말기 결제(ADR-0648). 없으면 세 RPC가 UNIMPLEMENTED다. 단말기를 설정하지 않은 환경도 넘긴다(쓸 수 없다고 답한다) */
+  onsite?: Pick<OnsitePayments, 'start' | 'stop' | 'available'>;
   /** 없으면 SyncEscrow는 UNIMPLEMENTED다 */
   syncEscrow?: Pick<SyncEscrow, 'execute'>;
   /** 없으면 PrepareCheckout은 UNIMPLEMENTED다 */
@@ -390,7 +401,7 @@ export function paymentServiceHandlers(useCases: PaymentGrpcUseCases, onError: (
       fn(call.request, { remainingMs }).then(
         (v) => cb(null, v),
         (err: unknown) => {
-          if (err instanceof PaymentInputError || err instanceof PaymentCommandMismatchError || err instanceof PaymentNotFoundError || err instanceof PaymentCancelStateError || err instanceof PaymentPgUnavailableError || err instanceof PaymentNewPausedError || err instanceof EscrowUnavailable) {
+          if (err instanceof PaymentInputError || err instanceof PaymentCommandMismatchError || err instanceof PaymentNotFoundError || err instanceof PaymentCancelStateError || err instanceof PaymentPgUnavailableError || err instanceof PaymentNewPausedError || err instanceof EscrowUnavailable || err instanceof OnsiteUnavailableError || err instanceof OnsitePaymentConflictError) {
             cb({ code: grpc.status[err.code], details: err.message });
             return;
           }
@@ -423,6 +434,7 @@ export function paymentServiceHandlers(useCases: PaymentGrpcUseCases, onError: (
       : { CheckEventPgAssignment: unary('CheckEventPgAssignment', async (r, budget) => checkEventPgAssignmentResponseOf(await useCases.checkEventPgAssignment!.execute(checkEventPgAssignmentInputOf(r), budget))) }),
     ...(useCases.cancelPayment === undefined ? {} : { CancelPayment: unary('CancelPayment', async (r, budget) => cancelResponseOf(await useCases.cancelPayment!.execute(cancelInputOf(r), budget))) }),
     ...(useCases.syncEscrow === undefined ? {} : { SyncEscrow: unary('SyncEscrow', async (r, budget) => syncEscrowResponseOf(await useCases.syncEscrow!.execute(syncEscrowInputOf(r), budget))) }),
+    ...onsiteHandlersOf(useCases.onsite, unary),
     ...(useCases.getPayment === undefined
       ? {}
       : {
@@ -432,5 +444,24 @@ export function paymentServiceHandlers(useCases: PaymentGrpcUseCases, onError: (
             return getPaymentResponseOf(await useCases.getPayment!.execute(key, budget));
           }),
         }),
+  };
+}
+
+type UnaryFactory = (method: string, fn: (r: Req, budget: CallBudget) => Promise<object>, orderIdOf?: (r: Req) => string | undefined) => grpc.handleUnaryCall<Req, object>;
+
+function onsiteHandlersOf(onsite: PaymentGrpcUseCases['onsite'], unary: UnaryFactory): grpc.UntypedServiceImplementation {
+  if (onsite === undefined) return {};
+  const orderIdOf = (r: Req): string | undefined => (isLowerUuid(text(r.order_id)) ? text(r.order_id) : undefined);
+  return {
+    StartOnsitePayment: unary(
+      'StartOnsitePayment',
+      async (r, budget) => {
+        const answer = await onsite.start(startOnsiteInputOf(r), budget);
+        return { payment_id: answer.paymentId, result: `ONSITE_START_RESULT_${answer.result}` };
+      },
+      orderIdOf,
+    ),
+    StopOnsitePayment: unary('StopOnsitePayment', async (r, budget) => ({ result: `ONSITE_STOP_RESULT_${await onsite.stop(text(r.order_id), budget)}` }), orderIdOf),
+    GetOnsitePaymentAvailability: unary('GetOnsitePaymentAvailability', async () => ({ available: onsite.available() })),
   };
 }

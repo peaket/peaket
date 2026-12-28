@@ -18,7 +18,7 @@ const VALID_FROM = '2026-11-01T00:00:00.000Z';
 class FakePayments implements PayoutPaymentClient {
   readonly batches: PayoutBatchView[] = [];
   readonly calls: string[] = [];
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     this.calls.push('create');
     const batch: PayoutBatchView = { batchId: randomUUID(), pg: input.pg, pgStore: input.pgStore, payoutDate: input.payoutDate, totalAmount: 24_920_000, statementCount: 3, status: 'PENDING_APPROVAL' };
     this.batches.push(batch);

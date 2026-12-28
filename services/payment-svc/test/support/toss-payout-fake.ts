@@ -28,7 +28,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { Gate } from './gate.js';
 
-export type FakeStore = 'STANDARD' | 'ESCROW';
+export const FAKE_STORES = ['STANDARD', 'ESCROW', 'ONSITE'] as const;
+export type FakeStore = (typeof FAKE_STORES)[number];
 export type FakePayoutStatus = 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELED';
 export type FakeSellerStatus = 'PENDING' | 'APPROVAL_REQUIRED' | 'PARTIALLY_APPROVED' | 'APPROVED' | 'KYC_REQUIRED' | 'REJECTED';
 
@@ -169,13 +170,13 @@ export interface TossPayoutFake {
   close(): Promise<void>;
 }
 
-export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>): Promise<TossPayoutFake> {
+export async function startTossPayoutFake(keys: Partial<Record<FakeStore, FakeStoreKeys>>): Promise<TossPayoutFake> {
   const requests: RecordedRequest[] = [];
   const payouts = new Map<string, FakePayout>();
   const sellers = new Map<string, FakeSeller>();
   const idempotent = new Map<string, { status: number; payload: unknown }>();
-  const balances: Record<FakeStore, { available: number; pending: number }> = { STANDARD: { available: 900_000_000_000, pending: 0 }, ESCROW: { available: 900_000_000_000, pending: 0 } };
-  const settlementRows: Record<FakeStore, { paymentKey: string; amount: number; fee: number; date?: string }[]> = { STANDARD: [], ESCROW: [] };
+  const balances: Record<FakeStore, { available: number; pending: number }> = { STANDARD: { available: 900_000_000_000, pending: 0 }, ESCROW: { available: 900_000_000_000, pending: 0 }, ONSITE: { available: 900_000_000_000, pending: 0 } };
+  const settlementRows: Record<FakeStore, { paymentKey: string; amount: number; fee: number; date?: string }[]> = { STANDARD: [], ESCROW: [], ONSITE: [] };
   const rules: FaultRule[] = [];
   const gates: { method: string; path: RegExp; at: 'before' | 'after'; gate: Gate }[] = [];
   const takeGate = (req: IncomingMessage, at: 'before' | 'after'): Gate | undefined => {
@@ -193,7 +194,7 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
     const m = /^Basic (.+)$/.exec(auth ?? '');
     if (!m) return undefined;
     const decoded = Buffer.from(m[1]!, 'base64').toString('utf8');
-    for (const s of ['STANDARD', 'ESCROW'] as const) if (decoded === `${keys[s].secretKey}:`) return s;
+    for (const s of FAKE_STORES) if (keys[s] !== undefined && decoded === `${keys[s].secretKey}:`) return s;
     return undefined;
   };
 
@@ -217,7 +218,7 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
   };
   const plain = (res: ServerResponse, status: number, payload: unknown) => send(res, status, JSON.stringify(payload), 'application/json');
   const sealed = (res: ServerResponse, status: number, payload: unknown, store: FakeStore, header: Record<string, unknown> = {}) =>
-    send(res, status, sealJwe(payload, keys[store].securityKey, header), 'text/plain');
+    send(res, status, sealJwe(payload, keys[store]!.securityKey, header), 'text/plain');
   const envelope = (entityType: string, entityBody: unknown) => ({ version: VERSION, traceId: randomBytes(8).toString('hex'), entityType, entityBody });
   const errorBody = (code: string) => ({ version: VERSION, traceId: randomBytes(8).toString('hex'), error: { code, message: `대역 서버 오류 ${code}` } });
 
@@ -255,7 +256,7 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
     const write = method === 'POST' && !isCancel;
     if (write && store) {
       try {
-        const opened = openJwe(rawBody, keys[store].securityKey);
+        const opened = openJwe(rawBody, keys[store]!.securityKey);
         rec.jweHeader = opened.header;
         rec.body = opened.payload;
       } catch (e) {
@@ -282,7 +283,7 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
         const ok = write ? normalWrite(method, path, rec, store) : undefined;
         const payload = ok?.payload ?? envelope('balance', {});
         if (fault === 'BAD_JWE') {
-          const jwe = sealJwe(payload, keys[store].securityKey);
+          const jwe = sealJwe(payload, keys[store]!.securityKey);
           const parts = jwe.split('.');
           const tag = Buffer.from(parts[4]!, 'base64url');
           tag[0] = tag[0]! ^ 0xff;

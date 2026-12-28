@@ -2,7 +2,7 @@
 import { ProblemError, uuidv7 } from '@peaket/platform';
 import { retryPayoutDate, submitDeadlineFor } from '../domain/payout-failure.js';
 import { accountLast4, type PgStore, SettlementProblem, TOSS_SELLER_STATUSES, type TossSellerRecord, type TossSellerStatus } from '../domain/settlement.js';
-import { parseTossSellerRegistration, TOSS_SELLER_STORES, tossRefSellerId, type TossSellerRegistrationInput } from '../domain/toss-seller.js';
+import { parseTossSellerRegistration, tossPayoutStoresOf, tossRefSellerId, type TossSellerRegistrationInput } from '../domain/toss-seller.js';
 import { caseOf } from './case-request.js';
 import type { ScheduledTossCancellation } from './scheduled-toss-cancellation.js';
 import type { SettlementDeps } from './settlement-deps.js';
@@ -22,7 +22,7 @@ export class TossSellers {
   }
 
   /**
-   * 토스 셀러 등록(F-07-6 ADR-0369 결정 3, settlement §3). 두 결제 상점에 한 번씩 등록하고 상점마다 toss_seller 한 행을 남긴다.
+   * 토스 셀러 등록(F-07-6 ADR-0369 결정 3, settlement §3). 지급대행을 쓰는 결제 상점마다 한 번씩 등록하고 상점마다 toss_seller 한 행을 남긴다.
    * 이미 행이 있는 상점은 등록 요청을 다시 보내지 않고 셀러 단건 조회로 상태만 고친다. 한 상점이 실패해도 다른 상점 결과는 남기고 502다.
    * 계좌번호는 결제사로 넘길 때만 쓰고 저장·로그·응답·예외 메시지에 남기지 않는다(ASVS 16.2.5).
    */
@@ -33,7 +33,7 @@ export class TossSellers {
       if (!transport) throw new SettlementProblem('payout-gateway-unavailable', 503, '지급대행을 아직 시작할 수 없습니다');
       const sellers: { pgStore: PgStore; status: TossSellerStatus }[] = [];
       const failedStores: PgStore[] = [];
-      for (const pgStore of TOSS_SELLER_STORES) {
+      for (const pgStore of tossPayoutStoresOf(transport)) {
         try {
           const existing = await this.d.store.findTossSeller(body.promoterId, pgStore);
           if (existing) {

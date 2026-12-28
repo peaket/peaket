@@ -62,6 +62,7 @@ export function payoutAccountView(raw: PayoutAccountRaw, bankNames: Readonly<Rec
 const AGENCY_LABEL: Readonly<Record<string, string>> = {
   TOSS_STANDARD: '토스페이먼츠 일반 상점',
   TOSS_ESCROW: '토스페이먼츠 에스크로 상점',
+  TOSS_ONSITE: '토스페이먼츠 현장 단말기 상점',
   PORTONE: '포트원',
 };
 

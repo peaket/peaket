@@ -8,6 +8,7 @@ import {
   calculateProductStatement,
   DISPUTE_WINDOW_BUSINESS_DAYS,
   type Pg,
+  PG_STORES,
   type PgStore,
   productLinesToSettle,
   type ProductReturnFee,
@@ -198,7 +199,7 @@ export class StatementCalculation {
   async #calculateDueEvent(e: DueEvent): Promise<StatementView[]> {
     const views: StatementView[] = [];
     for (const pg of ['TOSS', 'PORTONE'] as const) {
-      for (const pgStore of ['STANDARD', 'ESCROW'] as const) {
+      for (const pgStore of PG_STORES) {
         const payments = await this.d.payments.listEventPayments(e.eventId, pg, pgStore);
         if (payments.length === 0) continue;
         views.push(await this.calculateEvent({ promoterId: e.promoterId, eventId: e.eventId, pg, pgStore, eventEndsAt: e.endsAt }));

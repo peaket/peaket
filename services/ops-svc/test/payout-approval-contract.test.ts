@@ -26,7 +26,7 @@ class FakePayments implements PayoutPaymentClient {
   readonly calls: string[] = [];
   totalAmount = 24_920_000;
   failExecute = false;
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     this.calls.push('create');
     const batch: PayoutBatchView = {
       batchId: randomUUID(),

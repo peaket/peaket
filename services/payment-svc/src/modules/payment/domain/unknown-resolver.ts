@@ -7,7 +7,8 @@
 // - 승인 시각의 값이 없거나 읽지 못하면 지금이다(승인 실행기와 같다).
 import type { ConfirmFinish, ConfirmTarget, PaymentEventMessage } from './confirm-runner.js';
 import { paymentEventKey } from './confirm-runner.js';
-import type { PayMethodCategory, QueryResult } from './payment-gateway.js';
+import { ONSITE_QUERY_INTERVAL_MS } from './onsite-payment.js';
+import { isOnsitePaymentRef, type PayMethodCategory, type QueryResult } from './payment-gateway.js';
 import { linkFinishFields, type PaymentMethodLink } from './payment-method-ref.js';
 import { depositExpired, depositNextQueryAtMs, depositNotifiedRecently } from './virtual-account.js';
 
@@ -277,6 +278,14 @@ export function unknownQueryDelayMs(attempts: number): number {
 }
 
 /**
+ * 답을 보고 그대로 둔 행을 다시 묻는 간격(ms). 매표소 단말기 결제는 카드를 기다리는 동안 늘 같은 간격이다(ADR-0648).
+ * @throws RangeError queryAttempts가 1 이상의 안전한 정수가 아님
+ */
+export function askAgainDelayMs(job: Pick<UnknownQueryJob, 'paymentRef' | 'queryAttempts'>): number {
+  return isOnsitePaymentRef(job.paymentRef) ? ONSITE_QUERY_INTERVAL_MS : unknownQueryDelayMs(job.queryAttempts);
+}
+
+/**
  * 입금 완료·되돌림 통보를 받은 뒤 다시 묻는 간격(ms) = min(5초 × 2^(attempts − 1), 60초).
  * UNKNOWN 첫 조회를 빨리 잡으려고 100ms로 내린 뒤에도 이 경로는 5초 간격을 지킨다(코드 리뷰 M3, BAT-039).
  * @throws RangeError attempts가 1 이상의 안전한 정수가 아님
@@ -293,12 +302,12 @@ function backoffMs(baseMs: number, attempts: number): number {
 }
 
 /**
- * 잡을 때 밀어 둘 시간(ms) = max(unknownQueryDelayMs(attempts), 15초). 조회가 도는 동안 다른 파드가 같은 행을 다시 잡지 않게 하는 임대 노릇이다.
- * 답을 본 뒤 그대로 둘 때는 실제 간격(unknownQueryDelayMs)으로 다시 쓴다.
+ * 잡을 때 밀어 둘 시간(ms) = max(다시 묻는 간격, 15초). 조회가 도는 동안 다른 파드가 같은 행을 다시 잡지 않게 하는 임대 노릇이다.
+ * 답을 본 뒤 그대로 둘 때는 실제 간격(askAgainDelayMs)으로 다시 쓴다.
  * @throws RangeError attempts가 1 이상의 안전한 정수가 아님
  */
-export function unknownQueryClaimHoldMs(attempts: number): number {
-  return Math.max(unknownQueryDelayMs(attempts), UNKNOWN_QUERY_CLAIM_HOLD_MS);
+export function unknownQueryClaimHoldMs(attempts: number, paymentRef = ''): number {
+  return Math.max(askAgainDelayMs({ paymentRef, queryAttempts: attempts }), UNKNOWN_QUERY_CLAIM_HOLD_MS);
 }
 
 /**

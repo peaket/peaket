@@ -83,6 +83,8 @@ export const AUDIT_INTAKE_PAYLOADS = {
           PORTONE: z.enum(PAYOUT_AGENCY_RESULTS),
           TOSS_STANDARD: z.enum(PAYOUT_AGENCY_RESULTS),
           TOSS_ESCROW: z.enum(PAYOUT_AGENCY_RESULTS),
+          // 매표소 단말기 상점(ADR-0648). 그 상점의 지급대행을 쓰는 환경만 보낸다
+          TOSS_ONSITE: z.enum(PAYOUT_AGENCY_RESULTS).optional(),
         })
         .strict(),
     })

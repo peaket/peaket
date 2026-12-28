@@ -1,6 +1,6 @@
 // 승인 명령 접수의 값과 규칙(docs/features/payment.md §2 '승인 명령 접수의 첫 구현', BUILD_ORDER PRF-180, 명세 specs/payment.qnt `command`).
 // 프레임워크·저장소·계약 패키지를 모른다(순수 값과 함수). 요청의 모양(proto 칸 이름·enum 앞머리)은 받는 층(inbound/payment.grpc.ts)이 바꿔 넘긴다.
-import type { FailureCategory, PgName } from './payment-gateway.js';
+import { type FailureCategory, isOnsitePaymentRef, type PgName } from './payment-gateway.js';
 
 /** BatchGetPayments 한 번에 묻는 주문 수 상한 100건 [가정](ADR-0140 결정 1, payment.proto BatchGetPaymentsRequest) */
 export const BATCH_GET_MAX_ORDERS = 100;
@@ -81,8 +81,8 @@ export interface PaymentRecord {
   readonly amount: number;
   /** 주문 종류(payment.order_kind, 마이그레이션 0022). 다시 부를 때 대조한다. 저장소는 늘 채운다. 없으면 TICKET으로 본다 */
   readonly orderKind?: PaymentOrderKind;
-  /** 결제 상점(payment.pg_store, 마이그레이션 0018). 다시 부를 때 대조한다. 없으면 STANDARD로 본다(BAT-605) */
-  readonly pgStore?: 'STANDARD' | 'ESCROW';
+  /** 결제 상점(payment.pg_store, 마이그레이션 0018). 다시 부를 때 대조한다. 없으면 STANDARD로 본다(BAT-605). ONSITE는 매표소 단말기 결제라 승인 명령과 늘 어긋난다(ADR-0648) */
+  readonly pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
   readonly status: PaymentLedgerStatus;
   /** 승인 시각(epoch ms). 비었으면 undefined */
   readonly approvedAtMs?: number;
@@ -234,6 +234,8 @@ function checkedRef(pg: PgName, orderId: string, ref: ConfirmPaymentRef | undefi
   if (!ref || ref.kind !== (pg === 'PORTONE' ? 'portone' : 'toss')) throw new PaymentInputError('payment_ref');
   if (ref.kind === 'toss') {
     checkRefValue(ref.paymentKey, 'payment_key');
+    // 매표소 단말기 결제의 앞머리는 우리가 정한 값이다. 결제창이 줄 수 없고, 받으면 조회가 단말기 쪽으로 간다(ADR-0648)
+    if (isOnsitePaymentRef(ref.paymentKey)) throw new PaymentInputError('payment_key');
     return ref;
   }
   if (ref.paymentId !== `pay-${orderId}`) throw new PaymentInputError('payment_id');

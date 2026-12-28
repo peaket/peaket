@@ -1,6 +1,6 @@
 // SCR-049 ② 지급일의 결제사·결제 상점별 지급 묶음 카드. 누르면 그 묶음의 상세를 연다.
 import { countText } from '@/shared/lib/count';
-import { formatDateKst, formatKst, remainingText, statusLabel, won } from '../model/settlement-payout';
+import { formatDateKst, formatKst, PG_STORE_LABEL, remainingText, statusLabel, won } from '../model/settlement-payout';
 import { approvalOf, type PayoutRead } from '../model/use-payout-read';
 
 function batchBadgeClass(status: string): string {
@@ -52,7 +52,7 @@ export function BatchList({ payouts, payoutDate, isReady, onSelect }: BatchListP
             >
               <div className="row between wrap" style={{ gap: 8 }}>
                 <div className="col" style={{ gap: 2 }}>
-                  <h3 className="t-md fw-b">{b.pg === 'TOSS' ? '토스페이먼츠' : '포트원'} {b.pgStore === 'ESCROW' ? '에스크로 상점' : '일반 상점'}</h3>
+                  <h3 className="t-md fw-b">{b.pg === 'TOSS' ? '토스페이먼츠' : '포트원'} {PG_STORE_LABEL[b.pgStore]} 상점</h3>
                   <span className="t-xs muted">지급일 {formatDateKst(b.payoutDate)} · 승인 기한 {formatKst(b.approvalDueAt)}</span>
                 </div>
                 <div className="row" style={{ gap: 6 }}>

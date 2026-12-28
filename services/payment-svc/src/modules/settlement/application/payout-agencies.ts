@@ -1,12 +1,12 @@
 // 지급대행 등록 한 길(F-07-7 계획 I-03, ADR-0370 결정 1·3, settlement §3·§6).
-// 판매 승인 요청(REGISTER)과 정산 계좌 변경(CHANGE)이 같은 차례를 쓴다: 포트원 예금주 조회 → 이름 비교 → 포트원 파트너 → 토스 두 상점 셀러.
+// 판매 승인 요청(REGISTER)과 정산 계좌 변경(CHANGE)이 같은 차례를 쓴다: 포트원 예금주 조회 → 이름 비교 → 포트원 파트너 → 토스 상점마다 셀러.
 // 계좌번호는 이 함수 인자로만 받아 결제사 요청에 넘기고, 저장·로그·오류 메시지·감사에 넣지 않는다(오류는 결제사 이름과 상태만).
 import type { Clock } from '@peaket/platform';
 import { holderMatches } from '../domain/holder-name.js';
 import type { PayoutAccountInput, PayoutCompany, PortonePlatformTransport, SettlementStore, TossPayoutTransport, TossSellerRegistration } from '../domain/ports.js';
 import type { PortonePayoutConfig } from '../domain/payout-adapters.js';
-import { SettlementProblem, type PayoutAgencyResults, type PgStore, type TossSellerRecord } from '../domain/settlement.js';
-import { TOSS_SELLER_STORES, tossRefSellerId } from '../domain/toss-seller.js';
+import { PG_STORES, SettlementProblem, type PayoutAgencyOutcome, type PayoutAgencyResults, type PgStore, type TossSellerRecord } from '../domain/settlement.js';
+import { tossPayoutStoresOf, tossRefSellerId } from '../domain/toss-seller.js';
 
 export interface PayoutAgencySyncInput {
   promoterId: string;
@@ -24,7 +24,7 @@ export interface PayoutAgencySyncResult {
 }
 
 const ALL_SKIPPED: PayoutAgencyResults = { PORTONE: 'SKIPPED', TOSS_STANDARD: 'SKIPPED', TOSS_ESCROW: 'SKIPPED' };
-const TOSS_AGENCY = { STANDARD: 'TOSS_STANDARD', ESCROW: 'TOSS_ESCROW' } as const satisfies Record<PgStore, keyof PayoutAgencyResults>;
+const TOSS_AGENCY = { STANDARD: 'TOSS_STANDARD', ESCROW: 'TOSS_ESCROW', ONSITE: 'TOSS_ONSITE' } as const satisfies Record<PgStore, keyof PayoutAgencyResults>;
 
 /** PEAKET이 정해 포트원에 등록하는 파트너 ID [가정 모양, 계획 §5.1 (나)] */
 export const portonePartnerIdOf = (promoterId: string): string => `peaket-${promoterId}`;
@@ -57,7 +57,7 @@ export class PayoutAgencies {
     const portone = this.d.portone && this.d.portoneConfig ? { transport: this.d.portone, config: this.d.portoneConfig } : undefined;
     const partner = await store.findPortonePartner(input.promoterId);
     const sellers = new Map<PgStore, TossSellerRecord>();
-    for (const pgStore of TOSS_SELLER_STORES) {
+    for (const pgStore of PG_STORES) {
       const row = await store.findTossSeller(input.promoterId, pgStore);
       if (row) sellers.set(pgStore, row);
     }
@@ -83,7 +83,9 @@ export class PayoutAgencies {
     }
     const agencies: PayoutAgencyResults = { ...ALL_SKIPPED };
     agencies.PORTONE = await this.#portone(portone, partner, input);
-    for (const pgStore of TOSS_SELLER_STORES) agencies[TOSS_AGENCY[pgStore]] = await this.#toss(pgStore, sellers.get(pgStore), input);
+    // 셀러가 있는데 그 상점의 키가 없어졌으면 빼지 않는다: 건너뛰면 옛 계좌로 지급된다(실패로 답해 수정 대기로 남긴다)
+    const stores = tossPayoutStoresOf(this.d.toss);
+    for (const pgStore of PG_STORES.filter((s) => stores.includes(s) || sellers.has(s))) agencies[TOSS_AGENCY[pgStore]] = await this.#toss(pgStore, sellers.get(pgStore), input);
     return { holderChecked: true, holderMatched: true, agencies };
   }
 
@@ -115,7 +117,7 @@ export class PayoutAgencies {
     }
   }
 
-  async #toss(pgStore: PgStore, row: TossSellerRecord | undefined, input: PayoutAgencySyncInput): Promise<PayoutAgencyResults['TOSS_STANDARD']> {
+  async #toss(pgStore: PgStore, row: TossSellerRecord | undefined, input: PayoutAgencySyncInput): Promise<PayoutAgencyOutcome> {
     const toss = this.d.toss;
     if (!toss) return 'SKIPPED';
     const body: TossSellerRegistration = { refSellerId: tossRefSellerId(input.promoterId, pgStore), businessType: input.businessType, company: input.company, account: input.account };

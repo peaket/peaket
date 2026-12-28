@@ -3,8 +3,9 @@
 // 조립은 relay-app.ts의 startPaymentRelay이고, 이 파일은 연결(릴레이·정비 역할 DB, Kafka 생산자, Lease API)을 만들고 닫는다.
 import { createDatabase, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, memoryLeaseApi } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
-import { loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig } from './config.js';
-import { PortoneGateway, createPgHttp, paymentEventCodecFromEnv, StaticPaymentGateways, TossPaymentGateway } from './modules/payment/server.js';
+import { loadOnsiteTerminalConfig, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig } from './config.js';
+import { assembleOnsite } from './onsite-assembly.js';
+import { PortoneGateway, createPgHttp, paymentEventCodecFromEnv, StaticPaymentGateways, TossPaymentGateway, withOnsiteGateway } from './modules/payment/server.js';
 import { SimulatorPaymentGateway } from './modules/payment/adapters/pg/simulator-gateway.js';
 import { relayServiceDatabaseOptions, startPaymentRelay } from './relay-app.js';
 import { safeErrorCode } from './safe-error-code.js';
@@ -31,11 +32,18 @@ const simulator = loadSimulatorGatewayConfig(process.env);
 const toss = loadTossGatewayConfig(process.env);
 const portone = loadPortoneGatewayConfig(process.env);
 const reconHttp = createPgHttp({ connections: 1 });
-const gateways = new StaticPaymentGateways([
-  ...(simulator ? [new SimulatorPaymentGateway({ ...simulator, fetch: reconHttp.fetch })] : []),
-  ...(toss ? [new TossPaymentGateway({ ...toss, fetch: reconHttp.fetch })] : []),
-  ...(portone ? [new PortoneGateway({ ...portone, fetch: reconHttp.fetch })] : []),
-]);
+// 매표소 단말기 결제도 같은 결제사의 거래로 맞춰 본다(ADR-0648). 서비스 파드와 같은 PEAKET_PG_ONSITE_* 값을 받아야 한다
+const onsite = assembleOnsite(loadOnsiteTerminalConfig(process.env));
+const gateways = new StaticPaymentGateways(
+  withOnsiteGateway(
+    [
+      ...(simulator ? [new SimulatorPaymentGateway({ ...simulator, fetch: reconHttp.fetch })] : []),
+      ...(toss ? [new TossPaymentGateway({ ...toss, fetch: reconHttp.fetch })] : []),
+      ...(portone ? [new PortoneGateway({ ...portone, fetch: reconHttp.fetch })] : []),
+    ],
+    onsite?.gateway,
+  ),
+);
 
 const relay = await startPaymentRelay({
   database,
@@ -58,7 +66,7 @@ const shutdown = async (why: string, code: number) => {
   try {
     await relay.stop();
     await producer.disconnect();
-    await reconHttp.close();
+    await Promise.all([reconHttp.close(), onsite?.close()]);
     // 풀 닫기는 쓰이는 연결이 돌아오기를 기다린다. 아직 도는 문장이 있어도 3초 [가정] 뒤에는 끝낸다
     await Promise.race([Promise.all([database.close(), maintenanceDatabase.close(), serviceDatabase.close()]), new Promise((r) => setTimeout(r, 3_000).unref())]);
   } catch (err) {

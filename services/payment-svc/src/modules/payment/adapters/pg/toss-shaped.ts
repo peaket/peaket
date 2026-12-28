@@ -433,6 +433,11 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     };
   }
 
+  /** 결제사마다 다른 쓰기 경로를 어댑터가 부른다(인증 머리와 연결 묶음은 여기 둔다). 던지지 않는다 */
+  protected post(path: string, params: Record<string, string>, body: unknown, timeoutMs: number): Promise<PgReply> {
+    return this.#call('POST', path, params, body, undefined, Math.min(timeoutMs, this.#readTimeoutMs));
+  }
+
   #approvedFields(paymentRef: string, json: Record<string, unknown>): Omit<ConfirmResult, 'outcome'> {
     const card = tossCardOf(json.card);
     const method = METHOD_CATEGORY.get(str(json.method) ?? '');

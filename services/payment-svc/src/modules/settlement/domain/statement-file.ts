@@ -31,7 +31,7 @@ export interface EventLabel {
 }
 
 const PG_LABEL: Readonly<Record<Pg, string>> = { TOSS: '토스페이먼츠', PORTONE: '포트원' };
-const STORE_LABEL: Readonly<Record<PgStore, string>> = { STANDARD: '일반', ESCROW: '에스크로' };
+const STORE_LABEL: Readonly<Record<PgStore, string>> = { STANDARD: '일반', ESCROW: '에스크로', ONSITE: '현장 단말기' };
 const STATUS_LABEL: Readonly<Record<StatementStatus, string>> = {
   CALCULATED: '계산됨',
   NOTIFIED: '통지됨',

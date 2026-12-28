@@ -151,6 +151,9 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [67, '0067_payout_send_key'],
   [68, '0068_statement_return_fee'],
   [69, '0069_statement_return_fee_validate'],
+  // ADR-0648: 매표소 단말기 상점 ONSITE를 다섯 표가 받는다. 내용은 settlement-onsite-store.test.ts가 본다
+  [70, '0070_onsite_pg_store'],
+  [71, '0071_onsite_pg_store_validate'],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';

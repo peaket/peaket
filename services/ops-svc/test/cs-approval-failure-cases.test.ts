@@ -175,7 +175,7 @@ class FailingPayments implements PayoutPaymentClient {
   batches: PayoutBatchView[] = [];
   readonly executed: Array<{ batchId: string; totalAmount: number }> = [];
   failExecute = false;
-  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string }) {
+  async createBatch(input: { pg: 'TOSS' | 'PORTONE'; pgStore: PayoutBatchView['pgStore']; payoutDate: string }) {
     const batch: PayoutBatchView = { batchId: randomUUID(), pg: input.pg, pgStore: input.pgStore, payoutDate: input.payoutDate, totalAmount: 24_920_000, statementCount: 3, status: 'PENDING_APPROVAL' };
     this.batches.push(batch);
     return batch;

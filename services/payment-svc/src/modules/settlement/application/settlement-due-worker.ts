@@ -6,7 +6,7 @@
 //   계산하지 못한 주의 항목은 다음 주 정산서에 든다(ADR-0538).
 // - 토스 지급(F-07-6 ADR-0369 결정 10~13): 30분마다 보내지 못한 지급 쪽 CS 건 다시 보내기·대사 없는 최근 묶음의 BATCH 잔액 대사·지급일 다음 영업일 12시 미완료 점검,
 //   은행 영업일 09:00 KST 뒤 첫 tick에 다음 은행 영업일 지급분 토스 묶음(PREPARED) 미리 만들기(실패하면 다음 tick에 다시),
-//   매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 두 상점 월 잔액 대사. 토스 지급대행 전송이 조립되지 않았으면 하지 않는다.
+//   매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 상점마다 월 잔액 대사. 토스 지급대행 전송이 조립되지 않았으면 하지 않는다.
 // - 포트원 지급·사후 대사(F-07-7 ADR-0370 결정 7·8): 08:00 KST 뒤 하루 한 번 파트너 계좌 대조, 09:00 KST 뒤 첫 tick에 그날 실행 건,
 //   15:00 KST 뒤 첫 tick에 실행 기록 없음 점검, 30분마다 지급 내역 동기화·출금 대사·대사 멈춤 점검, 월말 22:00 뒤 포트원 월 잔액 대사.
 //   09시에 그날 정산 내역을 읽지 못했으면 다음 tick에 다시 한다. 30분마다 만들었는지 모르는 정산건을 알린다(ADR-0466).
@@ -15,7 +15,7 @@
 import { type Clock } from '@peaket/platform';
 import type { Settlements } from './settlements.js';
 import { nextBankBusinessDay } from '../domain/payout-failure.js';
-import { dateOnly } from '../domain/settlement.js';
+import { dateOnly, PG_STORES } from '../domain/settlement.js';
 
 export interface SettlementDueLeadership {
   isLeader(): boolean;
@@ -192,13 +192,13 @@ export class SettlementDueWorker {
     });
   }
 
-  /** 매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 두 상점 월 잔액 대사(ADR-0369 결정 11). 같은 달은 저장소 유일 인덱스도 막는다 */
+  /** 매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 상점마다 월 잔액 대사(ADR-0369 결정 11). 지급대행 키가 없는 상점은 견줄 잔액이 없어 건너뛴다. 같은 달은 저장소 유일 인덱스도 막는다 */
   async #monthlyReconciliation(today: string, hour: number, weekday: boolean): Promise<void> {
     const month = today.slice(0, 7);
     if (!this.deps.settlements.tossReconciliationEnabled() || !weekday || hour < 22 || this.#reconciledMonth === month) return;
     if (nextBankBusinessDay(today).slice(0, 7) === month) return;
     let allReconciled = true;
-    for (const pgStore of ['STANDARD', 'ESCROW'] as const) {
+    for (const pgStore of PG_STORES) {
       const reconciled = await this.#attempt(() => this.deps.settlements.reconcileTossBalance({ pgStore, kind: 'MONTHLY', periodMonth: `${month}-01` }));
       allReconciled &&= reconciled;
     }

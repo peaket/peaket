@@ -11,6 +11,7 @@ import type { PgLimitKind, PgSaturationReason } from './pg-call-guard.js';
 import type { PgChannelLimitRow, PgLimitLowering } from './pg-channel-limit.js';
 import type { DepositCancelBegin, DepositCancelTarget, DepositCancelOutcome } from './deposit-cancel.js';
 import type { CancelBalanceMismatchPlace, ClosedCancelReconcile, ConfirmedCancelBegin, ConfirmedCancelFinish, ConfirmedCancelInProgress, ConfirmedCancelKept, ConfirmedCancelSettle, ConfirmedCancelTarget, PaymentCancelStatus } from './confirmed-cancel.js';
+import type { NewOnsitePayment, OnsitePaymentRecord } from './onsite-payment.js';
 import type { QueryStatus } from './payment-gateway.js';
 import type { ReconCanceledLedger, ReconDiffKind, ReconDiffState, ReconLedger, ReconRunRef, ReconRunStatus, ReconSeen, ReconStage } from './reconciliation.js';
 import type { PaymentUnknownQueryOutcome, ResolvedFinish, UnknownQueryJob } from './unknown-resolver.js';
@@ -48,6 +49,26 @@ export interface PaymentCommandStore {
    * @throws PaymentDeadlineError 연결을 받고 보니 남은 시간이 MIN_CALL_REMAINING_MS보다 모자람(아무것도 쓰지 않는다)
    */
   store(command: ConfirmPaymentCommand, values: NewPaymentValues, budget?: CallBudget): Promise<StoreCommandResult>;
+}
+
+/** 매표소 단말기 결제의 원장(상점 ONSITE, ADR-0648). 문장 시간 한도는 min(400ms [가정], budget에 남은 시간)이다 */
+export interface OnsitePaymentStore {
+  /**
+   * 원장에 결과 모름(UNKNOWN)으로 적는다: 결제 참조 onsite_{주문 ID}, 첫 조회는 1초 [가정] 뒤, 이력 첫 행(순번 1, 종류 ACCEPTED, exported false). 승인 명령(payment_confirm_job)은 만들지 않는다.
+   * 같은 주문 ID가 이미 있으면 아무것도 쓰지 않고 그 행을 준다. 그 행이 온라인 결제면 OTHER_STORE다.
+   * @throws PaymentDeadlineError 남은 시간이 모자람(쓰지 않는다)
+   */
+  open(payment: NewOnsitePayment, budget?: CallBudget): Promise<OnsitePaymentRecord | 'OTHER_STORE'>;
+  /** 단말기 결제가 아니거나 없으면 undefined */
+  find(orderId: string, budget?: CallBudget): Promise<OnsitePaymentRecord | undefined>;
+  /** 결과 모름이면 다음 조회를 지금으로 당긴다. 이미 끝났으면 바꾸지 않는다 */
+  queryNow(paymentId: string, nowMs: number, budget?: CallBudget): Promise<void>;
+}
+
+/** 매표소 단말기 결제의 로그. 주문 ID와 결제사 코드만 싣는다. 던지지 않는다 */
+export interface OnsitePaymentLog {
+  /** 결제사가 단말기 요청을 받지 않았다(없는 단말기, 그만둔 결제). 원장은 남고 결과는 조회가 정한다 */
+  rejected(e: { readonly orderId: string; readonly code: string }): void;
 }
 
 export interface PaymentStateReader {

@@ -1,5 +1,5 @@
 // 토스페이먼츠 지급대행 웹훅(payout.changed·seller.changed) 받기(F-07-6 LCH-110, settlement §8 웹훅 행, ADR-0369 결정 5·14).
-// - 서명 원문 `{본문}:{전송 시각}`을 두 결제 상점의 지금·옛 보안 키(hex 글)로 HMAC-SHA256 상수 시간 비교한다. 하나만 맞아도 받는다.
+// - 서명 원문 `{본문}:{전송 시각}`을 모든 결제 상점의 지금·옛 보안 키(hex 글)로 HMAC-SHA256 상수 시간 비교한다. 하나만 맞아도 받는다.
 //   틀리면 REJECTED(400)와 보안 로그 settlement_webhook_signature_invalid(전송 ID·시각만)·지표다.
 // - 서명은 맞고 5분 넘게 늦으면 보안 로그 settlement_webhook_late를 남기고 본문의 ID만 쓴다. 어느 쪽이든 본문의 상태를 믿지 않고 단건 조회 결과로만 확정한다.
 // - 중복은 본문 eventId로 막는다(전송 ID는 보낼 때마다 새로 나온다). 단건 조회·반영이 실패하면 STORE_FAILED(503)이고 eventId를 기록하지 않아 결제사가 다시 보낸다.
@@ -7,7 +7,7 @@
 import type { Settlements } from './settlements.js';
 import type { SettlementApprovalLog, SettlementSignals, SettlementStore, TossPayoutTransport } from '../domain/ports.js';
 import { parseTossSettlementWebhook, verifyTossPayoutSignature, type TossPayoutConfig } from '../domain/payout-adapters.js';
-import type { PgStore } from '../domain/settlement.js';
+import { PG_STORES, type PgStore } from '../domain/settlement.js';
 
 export type SettlementWebhookAnswer = 'ACCEPTED' | 'REJECTED' | 'IGNORED' | 'STORE_FAILED';
 
@@ -43,7 +43,7 @@ export class ReceiveSettlementWebhook implements SettlementWebhookReceiver {
     const transmissionTime = header('tosspayments-webhook-transmission-time');
     if (!transmissionId || !transmissionTime) return 'REJECTED';
     const body = rawBody.toString('utf8');
-    const secrets = (['STANDARD', 'ESCROW'] as const).flatMap((s) => config.stores[s]?.webhookSecrets ?? []);
+    const secrets = PG_STORES.flatMap((s) => config.stores[s]?.webhookSecrets ?? []);
     const now = this.d.now();
     const verdict = verifyTossPayoutSignature({ signature: header('tosspayments-webhook-signature'), secrets, body, transmissionTime, now });
     if (verdict === 'SIGNATURE_MISMATCH') {

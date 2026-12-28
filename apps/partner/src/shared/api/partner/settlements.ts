@@ -6,7 +6,8 @@ export interface SettlementStatement {
   kind?: 'EVENT' | 'PRODUCT';
   eventId?: string | null;
   pg?: 'TOSS' | 'PORTONE';
-  pgStore?: 'STANDARD' | 'ESCROW';
+  /** ONSITE는 매표소 단말기다(회차 정산서에만 있다, ADR-0648) */
+  pgStore?: 'STANDARD' | 'ESCROW' | 'ONSITE';
   periodStart?: string;
   periodEnd?: string;
   grossAmount?: number;

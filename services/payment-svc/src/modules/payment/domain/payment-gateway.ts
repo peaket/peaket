@@ -391,3 +391,9 @@ export const CONFIRM_CALL_BUDGET_MS = 70_000;
 /** 멱등키 형식(ADR-0029 결정 4). 두 결제사 규격(토스 300자, 포트원 16~256자 ASCII)을 함께 맞춘다 */
 export const CANCEL_IDEM_KEY = /^cancel-[A-Za-z0-9_-]{1,64}$/;
 export const confirmIdemKey = (orderId: string) => `confirm-${orderId}`;
+
+/** 매표소 단말기 결제(ADR-0648)의 결제 참조 앞머리 */
+const ONSITE_REF_PREFIX = 'onsite_';
+/** 단말기 결제의 결제 참조. 우리가 정하므로 단말기의 답을 받지 못해도 결제사에 물을 수 있다 */
+export const onsitePaymentRefOf = (orderId: string): string => `${ONSITE_REF_PREFIX}${orderId}`;
+export const isOnsitePaymentRef = (paymentRef: string): boolean => paymentRef.startsWith(ONSITE_REF_PREFIX);

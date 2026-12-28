@@ -73,7 +73,7 @@ export class OpsIntake {
             bankCode: r.bankCode,
             accountLast4: r.accountLast4,
             holdUntil: r.holdUntil ? r.holdUntil.toISOString() : null,
-            agencies: r.agencyResults,
+            agencies: { ...r.agencyResults },
           },
         }),
       );

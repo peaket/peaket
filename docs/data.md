@@ -417,7 +417,7 @@ erDiagram
         uuid account_id "수락한 스태프 전용 계정(account.kind='staff'), UNIQUE(event_id, account_id). 0046에서 기존 팬 계정 배정은 EXPIRED로 비웠다(ADR-0490)"
         uuid event_id "회차"
         uuid promoter_id "배정 파트너(promoter). 기기 승인 때 기기의 배정 파트너와 대조한다(I-T22, GAT-220). 파트너 초대 생성이 core 판매 설정의 값으로 채운다. 0032 이전의 NULL 행은 백필하지 않고 정비 staff-promoter-missing이 끝낸다(BAT-450C, C2-10)"
-        text role "gate_staff|gate_lead"
+        text role "gate_staff|gate_lead|box_office(매표 담당, ADR-0648, 0064)"
         text invite_email "수락·해제·만료 시 파기"
         bytea invite_token_hash "32바이트 난수의 SHA-256, 재발송은 새 해시로 교체(ADR-0051·0353)"
         timestamptz invite_expires_at "24시간"
@@ -433,7 +433,7 @@ erDiagram
         uuid staff_assignment_id FK
         uuid scanner_device_id "ticket 논리 DB라 외래키 없음"
         uuid approved_by_session "승인한 휴대폰 세션"
-        text role "gate_staff|gate_lead, 대리 승인이면 gate_staff"
+        text role "gate_staff|gate_lead|box_office, 대리 승인이면 gate_staff만"
         bool proxy "책임자 대리 승인"
         timestamptz approved_at
         timestamptz expires_at "역할 유효 끝"
@@ -1281,8 +1281,8 @@ erDiagram
         uuid attempt_id
         int attempt_no "같은 주문의 결제 시도 순번(1부터). 승인 명령이 싣고 온 값이고 결제 사건 attemptNo가 쓴다(추천 적용 2026-11-09, BUILD_ORDER PRF-180)"
         text pg "TOSS|PORTONE|SIMULATOR(결제 시도에서 고정)"
-        text pg_store "STANDARD|ESCROW. 회차 정산서가 상점별로 결제를 나눠 센다(마이그레이션 0018, A1-H2)"
-        text pg_payment_ref "토스 paymentKey 또는 포트원 paymentId"
+        text pg_store "STANDARD|ESCROW|ONSITE. 회차 정산서가 상점별로 결제를 나눠 센다(마이그레이션 0018, A1-H2). ONSITE는 매표소 단말기다(0070, ADR-0648)"
+        text pg_payment_ref "토스 paymentKey 또는 포트원 paymentId. 매표소 단말기 결제는 우리가 정한 onsite_{주문 ID}(ADR-0648)"
         text pg_confirm_token "포트원 paymentToken, 결과 확정 시 삭제"
         text pg_tx_id "포트원 결제 시도 ID(txId). 승인 본문의 검증값이자 조회 답 대조값, 토스·시뮬레이터는 비움(추천 적용 2026-11-09, BUILD_ORDER HOT-140, 코드 리뷰)"
         bytea deposit_secret_hash "토스 가상계좌 입금 콜백 secret의 SHA-256. 입금 오류 통보를 대조하려고 입금 확정(T16)에는 지우지 않고 회차가 끝날 때까지 둔다. 기한 경과·실패(T17)면 지운다(ADR-0050, 추천 적용 2026-11-09, BUILD_ORDER HOT-152. 회차 종료 뒤 지우는 작업은 HOT-153)"
@@ -1430,7 +1430,7 @@ erDiagram
         text kind "EVENT|PRODUCT(티켓 회차 정산서, 굿즈·부가 상품 상품 정산서, ADR-0062)"
         uuid event_id "회차(상품 정산서는 null). 옛 이름 performance_id를 다른 표와 맞춤(ADR-0086)"
         text pg "TOSS|PORTONE"
-        text pg_store "STANDARD|ESCROW(토스페이먼츠만)"
+        text pg_store "STANDARD|ESCROW|ONSITE(토스페이먼츠만)"
         date period_start "상품 정산서의 주 시작(KST)"
         date period_end
         bigint gross_amount "판매 대금"
@@ -1499,7 +1499,7 @@ erDiagram
     payout_batch {
         uuid id PK
         text pg
-        text pg_store "STANDARD|ESCROW(토스페이먼츠만)"
+        text pg_store "STANDARD|ESCROW|ONSITE(토스페이먼츠만)"
         date payout_date
         bigint total_amount
         int statement_count
@@ -1552,7 +1552,7 @@ erDiagram
     }
     toss_seller {
         uuid promoter_id PK "파트너(payment 0029, ADR-0369 결정 3)"
-        text pg_store PK "STANDARD|ESCROW. 셀러는 결제 상점마다 따로 등록한다(settlement §3)"
+        text pg_store PK "STANDARD|ESCROW|ONSITE. 셀러는 결제 상점마다 따로 등록한다(settlement §3)"
         text toss_seller_id UK "토스페이먼츠 셀러 ID"
         text ref_seller_id UK "PEAKET이 정한 참조 ID({promoter_id}-{pg_store} [가정])"
         text status "PENDING|APPROVAL_REQUIRED|PARTIALLY_APPROVED|APPROVED|KYC_REQUIRED|REJECTED. 셀러 단건 조회 결과로만 바꾼다"
@@ -1575,7 +1575,7 @@ erDiagram
     pg_balance_reconciliation {
         uuid id PK "결제사 잔액 대사 한 번(payment 0029, settlement §5.5, ADR-0369 결정 11)"
         text pg "TOSS|PORTONE(PORTONE은 payment 0032가 더함, 상점은 STANDARD, 결제사가 보여 주는 잔액은 이체 원장 계산값, ADR-0370 결정 8 ③)"
-        text pg_store "STANDARD|ESCROW"
+        text pg_store "STANDARD|ESCROW|ONSITE"
         text kind "MONTHLY|BATCH. MONTHLY는 (pg, pg_store, period_month) 유일, BATCH는 (batch_id) 유일"
         date period_month "MONTHLY만. 그 달 1일"
         uuid batch_id "BATCH만. 대사를 부른 지급 묶음"
@@ -1630,7 +1630,7 @@ erDiagram
         text bank_code
         text account_last4
         timestamptz hold_until "ACCEPTED·AGENCY_FAILED만"
-        text agency_results "결제사별 결과 JSON(TOSS_STANDARD·TOSS_ESCROW·PORTONE마다 UPDATED|REGISTERED|SKIPPED|FAILED, 원문 오류 없음)"
+        text agency_results "결제사별 결과 JSON(TOSS_STANDARD·TOSS_ESCROW·PORTONE마다 UPDATED|REGISTERED|SKIPPED|FAILED, 현장 단말기 상점의 지급대행 키가 있으면 TOSS_ONSITE도. 원문 오류 없음)"
         timestamptz created_at
         timestamptz audit_sent_at "ops-svc 감사 받기(PAYOUT_ACCOUNT_CHANGED)가 받은 시각. 비면 정산 일꾼이 30분 [가정]마다 다시 보낸다"
         int audit_refused_count "ops 감사 받기가 거절한 횟수(400·422, payment 0030, F-07-7 계획 §5.1 (파) 마)"
@@ -1781,9 +1781,10 @@ erDiagram
     ticket ||--o{ ticket_cancellation : "팬 취소·일괄 환불의 티켓 단계 기록(HOT-160, 사유 칸은 GAT-080 다시 보기 R1)"
     ticket {
         uuid id PK "UUIDv7(시간순). 표는 나누지 않는다(ADR-0114)"
-        uuid account_id "보유자"
-        uuid payer_account_id "결제자(주문에서 복사, 바뀌지 않음). 인덱스 ticket_payer_account_idx (payer_account_id, event_id)로 계정 병합 확인이 흡수 계정이 결제한 표를 찾고(첫 칸), 후기 자격이 결제자의 그 회차 표를 찾는다(마이그레이션 0025, §5.1, F-05-11-merge)"
-        uuid order_id "발권한 주문(purchase 논리 DB라 외래키 없음). ticket-svc가 발권 때 쓰고 CheckReviewEligibility가 이 칸으로 근거 주문을 찾는다(소유자 결정 2026-11-11, open-items 92번)"
+        uuid account_id "보유자. 종이 표면 비운다"
+        uuid payer_account_id "결제자(주문에서 복사, 바뀌지 않음). 종이 표면 비운다. 인덱스 ticket_payer_account_idx (payer_account_id, event_id)로 계정 병합 확인이 흡수 계정이 결제한 표를 찾고(첫 칸), 후기 자격이 결제자의 그 회차 표를 찾는다(마이그레이션 0025, §5.1, F-05-11-merge)"
+        boolean paper "매표소에서 판 종이 표인가(기본 거짓, 마이그레이션 0045, ADR-0648). ticket_paper_account_check가 참이면 두 계정이 모두 비고 거짓이면 모두 있게 막는다. 월렛·양도·재발급·탈퇴·병합·후기 자격처럼 계정으로 찾는 길에는 나오지 않는다"
+        uuid order_id "발권한 주문(purchase 논리 DB라 외래키 없음). 종이 표면 매표소 판매다. ticket-svc가 발권 때 쓰고 CheckReviewEligibility가 이 칸으로 근거 주문을 찾는다(소유자 결정 2026-11-11, open-items 92번)"
         uuid event_id
         uuid seat_id
         text seat_label "발권할 때 좌석맵 판에서 읽은 좌석 이름(예 'R구역 12열 7번'). 없으면(옛 행) 스캐너·명단이 seat_id로 물러난다(추천 적용, 2026-11-26, F-05-12, O-T2 ②)"
@@ -1996,7 +1997,7 @@ erDiagram
     scanner_change {
         uuid event_id
         bigint seq "회차별 서버 일련번호. GAT-160 버전 벡터가 (event_id, kind, seq desc) 인덱스로 종류별 마지막 값을 읽는다"
-        text kind "KEY_REGISTERED|KEY_REVOKED|TICKET_STATUS|SCAN_STATE|POLICY|PLACEMENT|FLAG|SESSION_TERMINATED"
+        text kind "KEY_REGISTERED|KEY_REVOKED|TICKET_ISSUED(새 종이 표, 0045, ADR-0648)|TICKET_STATUS|SCAN_STATE|POLICY|PLACEMENT|FLAG|SESSION_TERMINATED"
         jsonb payload "개인정보 없음, 판 번호 v(ADR-0086)"
         timestamptz created_at
     }
@@ -3060,7 +3061,7 @@ erDiagram
         uuid approval_id PK "승인 업무(approval_request.id). kind PAYOUT_BATCH만(ops 0061)"
         uuid batch_id "payment payout_batch.id. approval_request.target_ref와 같은 값"
         text pg "TOSS|PORTONE"
-        text pg_store "STANDARD|ESCROW"
+        text pg_store "STANDARD|ESCROW|ONSITE"
         date payout_date "지급일. due_at(지급일 전 영업일 15시) 계산의 원천"
         int statement_count "정산서 건수, 0 이상"
         text payee_digest "지급 대상 지문 64자 소문자 16진(정본 값은 settlement §5.1). 옛 행은 없을 수 있다"
@@ -3987,7 +3988,7 @@ erDiagram
 - 아홉 번째 마이그레이션(0008, BUILD_ORDER PRF-167): `purchase_order.pinned_at timestamptz`(널 허용). Saga 묶기가 OK인 뒤 판 번호와 같은 UPDATE로 적고, 다시 만들기가 결제 접수한 묶인 주문의 좌석을 되살리는 근거로 쓴다(docs/features/seat-hold.md §6 '주문 기준 되살리기').
 - 열 번째 마이그레이션(0009, 추천 적용 2026-11-05, BUILD_ORDER PRF-170): `ticket_issue_job`에 `lease_until`·`delayed_at`·`overdue_at`(모두 `timestamptz`, 널 허용)을 더한다. 발권 실행기의 잡기(임대)와 `ISSUE_DELAYED`·발권 기한 넘김 신호를 한 번만 내는 표시다(docs/features/payment.md §2 '발권 호출과 재시도 큐의 첫 구현'). 새 인덱스는 두지 않는다(§5.1).
 - 열한 번째 마이그레이션(0010, 추천 적용 2026-11-06, BUILD_ORDER PRF-171): `order_saga_job.step` CHECK에 `AWAIT`(승인 명령이 접수돼 결과를 기다림)를 더하고, `order_saga_job.pull_next_at timestamptz`(결과 당기기의 다음 점검 시각, 널 허용)를 더한다. 승인 명령이 접수된 작업 행을 지우지 않고 `AWAIT`로 남겨, 결과 당기기가 '접수했는데 결과가 아직 없는 주문'을 이 작은 표에서 찾는다(docs/features/payment.md §2 '결제 결과 당기기의 첫 구현'). 새 인덱스는 두지 않는다(§5.1).
-- 2026-11-13 ticket-svc 첫 마이그레이션(`services/ticket-svc/migrations/0000_ticket.sql`, BUILD_ORDER HOT-160, BAT-050): `ticket_issue (order_id, issue_generation)` 기본 키와 발권 내용 지문, `ticket`(상태 `ISSUED`·`ACTIVE`·`REFUNDED`·`VOIDED` CHECK, `(order_id, issue_generation, seat_id)` 유일, 월렛 색인 `(account_id, created_at, id)`, `transfer_pending`·`fraud_lock_case_id` 자리), `ticket_cancellation (cancellation_id, ticket_id)` 기본 키. 주문·좌석은 다른 논리 DB라 외래키를 걸지 않는다. `ticket_issue`의 기본 키가 같은 주문을 두 번 발권하지 않는 자리다.
+- 2026-11-13 ticket-svc 첫 마이그레이션(`services/ticket-svc/migrations/0000_ticket.sql`, BUILD_ORDER HOT-160, BAT-050): `ticket_issue (order_id, issue_generation)` 기본 키와 발권 내용 지문, `ticket`(상태 `ISSUED`·`ACTIVE`·`REFUNDED`·`VOIDED` CHECK, `(order_id, issue_generation, seat_id)` 유일, 월렛 색인 `(account_id, created_at, id)`, `transfer_pending`·`fraud_lock_case_id` 자리), `ticket_cancellation (cancellation_id, ticket_id)` 기본 키. 주문·좌석은 다른 논리 DB라 외래키를 걸지 않는다. `ticket_issue`의 기본 키가 같은 주문을 두 번 발권하지 않는 자리다. 매표소 종이 표의 발권은 `payer_account_id`를 비운다(0045, ADR-0648).
 - 2026-11-22 보상 세 걸음과 발권 막기(BUILD_ORDER BAT-011, HOT-161·PRF-173, ADR-0355): purchase 0032(`services/purchase-svc/migrations/0032_order_compensation.sql`)가 `order_compensation`(위 ERD 칸 그대로, 상태 CHECK 넷, `attempts >= 0`, 사유 비지 않음, 주문에 외래 키, 부분 색인 `(next_attempt_at) WHERE status IN ('STARTED','FENCED')`)을 만든다. ticket 0011(`services/ticket-svc/migrations/0011_ticket_issue_guard.sql`)이 `ticket_issue_guard`(위 ERD 칸 그대로)를 만든다. 두 표 모두 끝난 행을 지우지 않고 주문·티켓 기록과 함께 보존한다.
 - 열두 번째 마이그레이션(0011, 추천 적용 2026-11-09, BUILD_ORDER PRF-172): `purchase_order_session_idx ON purchase_order (purchase_session_id)`를 더한다. 구매 세션이 끝날 때 그 세션의 열린 주문을 찾는 인덱스다(docs/features/payment.md §2 '결제하지 않은 주문 만료의 첫 구현'). 주문 표에 인덱스를 두지 않는 원칙의 예외이고, 까닭과 대가는 §5.1이다.
 - 탈퇴 참여자 마이그레이션(PRF-169, 추천 적용 2026-11-18, BAT-010 계획, ADR-0284): `purchase_order_account_idx ON purchase_order (account_id, id)`를 더한다. 0011과 같은 예외이고 까닭과 대가는 §5.1이다. 번호는 그때의 다음 번호다(지금 마지막은 0027). identity 쪽은 `account.closure_reason` CHECK에 `WITHDRAWAL`을 더하고 `closure_next_check_at`과 부분 인덱스 `account_withdrawal_retry_idx`를 더하는 마이그레이션(그때의 다음 번호, 지금 마지막은 0033)이다.

@@ -3,13 +3,13 @@ import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, 
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { PayoutApprovals, type OpsActor } from '../application/payout-approvals.js';
-import { PayoutApprovalProblem } from '../domain/payout-approval.js';
+import { PAYOUT_PG_STORES, PayoutApprovalProblem } from '../domain/payout-approval.js';
 import { PAYOUT_PAYMENT_CLIENT, type PayoutPaymentClient } from '../domain/ports.js';
 
 const BatchBody = z
   .object({
     pg: z.enum(['TOSS', 'PORTONE']),
-    pgStore: z.enum(['STANDARD', 'ESCROW']).optional(),
+    pgStore: z.enum(PAYOUT_PG_STORES).optional(),
     payoutDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     portoneBalance: z.object({ amount: z.number().int().min(0), observedAt: z.string() }).optional(),
   })
@@ -78,7 +78,7 @@ const BatchView = z
   .object({
     batchId: z.string(),
     pg: z.enum(['TOSS', 'PORTONE']),
-    pgStore: z.enum(['STANDARD', 'ESCROW']),
+    pgStore: z.enum(PAYOUT_PG_STORES),
     payoutDate: z.string(),
     totalAmount: z.number(),
     statementCount: z.number(),

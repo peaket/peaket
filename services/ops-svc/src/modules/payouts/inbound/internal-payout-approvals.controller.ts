@@ -6,6 +6,7 @@ import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles } from '@p
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { PayoutApprovals } from '../application/payout-approvals.js';
+import { PAYOUT_PG_STORES } from '../domain/payout-approval.js';
 
 const ApprovalFacts = z
   .object({
@@ -14,7 +15,7 @@ const ApprovalFacts = z
     targetRef: z.string(),
     batchId: z.string(),
     pg: z.enum(['TOSS', 'PORTONE']),
-    pgStore: z.enum(['STANDARD', 'ESCROW']),
+    pgStore: z.enum(PAYOUT_PG_STORES),
     payoutDate: z.string(),
     currency: z.literal('KRW'),
     amount: z.number().int(),

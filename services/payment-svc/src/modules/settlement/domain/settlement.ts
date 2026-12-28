@@ -6,7 +6,9 @@ import { createHash } from 'node:crypto';
 import { payoutApprovalDueAt } from './payee-digest.js';
 
 export type Pg = 'TOSS' | 'PORTONE';
-export type PgStore = 'STANDARD' | 'ESCROW';
+/** 토스페이먼츠 결제 상점(settlement §3). ONSITE는 매표소 단말기다(ADR-0648). 정산서와 대사를 이 차례로 상점마다 따로 낸다 */
+export const PG_STORES = ['STANDARD', 'ESCROW', 'ONSITE'] as const;
+export type PgStore = (typeof PG_STORES)[number];
 export type StatementKind = 'EVENT' | 'PRODUCT';
 export type StatementStatus = 'CALCULATED' | 'NOTIFIED' | 'DISPUTED' | 'CONFIRMED' | 'HELD' | 'SCHEDULED' | 'FAILED' | 'PAID' | 'CARRIED_OVER' | 'SUPERSEDED';
 /** RECALCULATION: 회차 취소·연기 환급의 다시 계산 대기(settlement §4.4 HELD, ADR-0380 결정 4) */
@@ -31,10 +33,10 @@ export type SettlementCaseKind =
   | 'SETTLEMENT_ADJUSTMENT_SUGGESTED';
 /** ops 받기의 거절 까닭(F-07-7 계획 §5.1 (파) (마)). 일시 실패(연결·401·429·5xx)는 세지 않는다 */
 export type OpsRefusal = 'NOT_ACCEPTED' | 'HTTP_400' | 'HTTP_422';
-/** 지급대행 결제사 셋(ADR-0370 결정 1) */
-export type PayoutAgency = 'PORTONE' | 'TOSS_STANDARD' | 'TOSS_ESCROW';
+/** 지급대행을 등록하는 곳(ADR-0370 결정 1). TOSS_ONSITE는 현장 단말기 상점의 지급대행 키가 있는 환경만이다(ADR-0648) */
+export type PayoutAgency = 'PORTONE' | 'TOSS_STANDARD' | 'TOSS_ESCROW' | 'TOSS_ONSITE';
 export type PayoutAgencyOutcome = 'REGISTERED' | 'UPDATED' | 'SKIPPED' | 'FAILED';
-export type PayoutAgencyResults = Record<PayoutAgency, PayoutAgencyOutcome>;
+export type PayoutAgencyResults = Record<Exclude<PayoutAgency, 'TOSS_ONSITE'>, PayoutAgencyOutcome> & { TOSS_ONSITE?: PayoutAgencyOutcome };
 export type GuaranteeKind = 'DEPOSIT' | 'PERFORMANCE_BOND';
 export type PayoutBatchStatus = 'PREPARED' | 'PENDING_APPROVAL' | 'APPROVED' | 'SUBMITTED' | 'COMPLETED' | 'PARTIAL_FAILED' | 'EXPIRED';
 export type PayoutStatus = 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELED';

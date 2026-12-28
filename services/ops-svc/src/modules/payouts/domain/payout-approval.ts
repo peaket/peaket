@@ -13,11 +13,15 @@ export class PayoutApprovalProblem extends Error {
   }
 }
 
+/** 지급 묶음의 결제 상점(payment-svc 정산과 같은 목록). ONSITE는 매표소 단말기다(ADR-0648) */
+export const PAYOUT_PG_STORES = ['STANDARD', 'ESCROW', 'ONSITE'] as const;
+export type PayoutPgStore = (typeof PAYOUT_PG_STORES)[number];
+
 export interface PayoutApprovalRecord {
   approvalId: string;
   batchId: string;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: 'STANDARD' | 'ESCROW';
+  pgStore: PayoutPgStore;
   payoutDate: string;
   amount: number;
   statementCount: number;
@@ -41,7 +45,7 @@ export interface PayoutApprovalRecord {
 export interface PayoutBatchView {
   batchId: string;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: 'STANDARD' | 'ESCROW';
+  pgStore: PayoutPgStore;
   payoutDate: string;
   totalAmount: number;
   statementCount: number;
@@ -85,7 +89,7 @@ export interface PayoutApprovalFacts {
   targetRef: string;
   batchId: string;
   pg: 'TOSS' | 'PORTONE';
-  pgStore: 'STANDARD' | 'ESCROW';
+  pgStore: PayoutPgStore;
   payoutDate: string;
   currency: 'KRW';
   amount: number;

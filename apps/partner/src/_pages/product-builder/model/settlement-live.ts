@@ -40,6 +40,7 @@ export const HOLD_REASON_LABEL: Record<NonNullable<SettlementStatement['holdReas
 export const PG_STORE_LABEL: Record<NonNullable<SettlementStatement['pgStore']>, string> = {
   STANDARD: '토스페이먼츠 일반',
   ESCROW: '토스페이먼츠 에스크로',
+  ONSITE: '토스페이먼츠 현장 단말기',
 };
 
 export const DISPUTE_REASONS: readonly { code: 'GROSS_AMOUNT' | 'REFUND_AMOUNT' | 'COMMISSION' | 'OFFSET' | 'OTHER'; label: string; help: string }[] = [

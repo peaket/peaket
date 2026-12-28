@@ -30,7 +30,7 @@ export const payment = pgTable(
     // 같은 주문의 결제 시도 순번(1부터). 결제 사건의 attemptNo
     attemptNo: integer('attempt_no').notNull(),
     pg: text('pg').notNull(),
-    /** 결제 상점(STANDARD·ESCROW). 회차 정산서가 상점별로 결제를 나눠 세게 한다(A1-H2, 마이그레이션 0018) */
+    /** 결제 상점(STANDARD·ESCROW, 매표소 단말기는 ONSITE: ADR-0648, 마이그레이션 0070). 회차 정산서가 상점별로 결제를 나눠 세게 한다(A1-H2, 마이그레이션 0018) */
     pgStore: text('pg_store').notNull().default('STANDARD'),
     // 토스 paymentKey 또는 포트원 paymentId
     pgPaymentRef: text('pg_payment_ref').notNull(),
@@ -97,7 +97,7 @@ export const payment = pgTable(
     check('payment_next_query_check', sql`${t.status} NOT IN ('UNKNOWN', 'AWAITING_DEPOSIT') OR ${t.nextQueryAt} IS NOT NULL`),
     check('payment_status_check', sql`${t.status} IN (${STATUS_LIST})`),
     check('payment_pg_check', sql`${t.pg} IN (${PG_LIST})`),
-    check('payment_pg_store_check', sql`${t.pgStore} IN ('STANDARD', 'ESCROW')`),
+    check('payment_pg_store_check', sql`${t.pgStore} IN ('STANDARD', 'ESCROW', 'ONSITE')`),
     check('payment_order_kind_check', sql`${t.orderKind} IN ('TICKET', 'MERCH')`),
     // 티켓만 회차가 있다(ADR-0299 결정 1)
     check('payment_order_kind_event_check', sql`(${t.orderKind} = 'TICKET') = (${t.eventId} IS NOT NULL)`),

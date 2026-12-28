@@ -2,10 +2,10 @@
 import { useState } from 'react';
 import { ApiError } from '@peaket/api-client';
 import { InputError } from './payout-problem';
+import type { PgStore } from './settlement-payout';
 import type { PayoutDesk } from './use-payout-desk';
 
 type Pg = 'TOSS' | 'PORTONE';
-type PgStore = 'STANDARD' | 'ESCROW';
 
 export interface BatchRequestForm {
   pg: Pg;

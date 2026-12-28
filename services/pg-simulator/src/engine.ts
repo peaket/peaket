@@ -15,6 +15,11 @@ export const IDEMPOTENCY_RETENTION_MS = 15 * 24 * 3_600_000;
 /** 포트원 모양 경로의 멱등키 보관 3시간(payment §2.1 멱등키 규격, BUILD_ORDER HOT-140) */
 export const PORTONE_IDEMPOTENCY_RETENTION_MS = 3 * 3_600_000;
 export const ORDER_ID = /^[A-Za-z0-9_-]{6,64}$/;
+/**
+ * 매표소 단말기 결제의 결제 키 앞머리(ADR-0648). 뒤가 주문 ID다. 온라인 결제 키(tsim_·pay-)와 겹치지 않고,
+ * 시작보다 그만두기가 먼저 와도 어느 주문을 닫는지 키만으로 안다
+ */
+export const ONSITE_KEY_PREFIX = 'onsite_';
 /** 가상계좌 입금 기한 3일 [가정](시뮬레이터 고정 값) */
 export const DEPOSIT_WINDOW_MS = 3 * 86_400_000;
 
@@ -29,7 +34,7 @@ export interface PortoneCallOptions {
   currentCancellableAmount?: number;
 }
 
-export const OPS = ['confirm', 'cancel', 'query'] as const;
+export const OPS = ['confirm', 'cancel', 'query', 'onsite-start', 'onsite-stop'] as const;
 export type Op = (typeof OPS)[number];
 
 export type FaultKind =
@@ -85,7 +90,21 @@ interface Payment {
   /** 구매자가 예치를 고른 상품(ADR-0632). 승인되면 거래가 열린다 */
   escrowProducts?: readonly SimEscrowProduct[];
   escrow?: SimEscrow;
+  /** 매표소 단말기 결제(ADR-0648)만 있다. 단말기가 카드를 기다리는 동안 상태는 IN_PROGRESS다 */
+  onsite?: { terminalId: string; lastDeclineCode?: string };
 }
+
+/** 매표소 단말기 결제 시작의 값 */
+export interface OnsiteStartCommand {
+  paymentKey: string;
+  orderId: string;
+  amount: number;
+  orderName: string;
+  terminalId: string;
+}
+
+/** 시험이 정하는 카드 대기의 결과. amount를 주면 그 금액으로 승인한다(금액이 다른 승인을 만든다) */
+export type OnsiteTap = { result: 'APPROVE'; amount?: number } | { result: 'DECLINE'; code?: string };
 
 /** 시험이 고르는 결제 수단(BUILD_ORDER HOT-145) */
 export const SIM_PAY_METHODS = ['카드', '계좌이체', '가상계좌'] as const;
@@ -514,6 +533,94 @@ export class PgSimulatorEngine {
     else if (event === 'confirmed') Object.assign(escrow, { status: 'CONFIRMED', confirmedAt: now });
     else escrow.status = 'CANCEL_REQUESTED';
     return escrow.view();
+  }
+
+  /**
+   * 매표소 단말기에 금액을 보낸다(ADR-0648). 결제 키로 멱등하다: 같은 본문을 다시 보내면 지금 상태를 답하고, 본문이 다르면 409다.
+   * 그만둔 결제는 다시 열리지 않는다(늦게 도착한 시작이 카드를 받지 않게).
+   */
+  startOnsite(c: OnsiteStartCommand): Promise<SimResponse> {
+    return this.idempotent('onsite-start', undefined, '', c.orderId, IDEMPOTENCY_RETENTION_MS, async (fault) => {
+      await this.sleep(delayMsOf(fault));
+      if (fault?.kind === 'decline') return { response: err(400, fault.code, fault.message ?? '단말기로 보내지 못했습니다') };
+      if (losesResponse(fault) && !fault.applied) return { response: lostResponse(fault) };
+      const response = this.openOnsite(c);
+      return { response: losesResponse(fault) ? lostResponse(fault) : response };
+    });
+  }
+
+  private openOnsite(c: OnsiteStartCommand): SimResponse {
+    if (c.paymentKey !== `${ONSITE_KEY_PREFIX}${c.orderId}`) return err(400, 'INVALID_REQUEST', '결제 키가 주문 ID와 맞지 않습니다');
+    const known = this.payments.get(c.paymentKey);
+    if (known) {
+      if (known.status === 'EXPIRED') return err(409, 'ONSITE_PAYMENT_CLOSED', '이미 그만둔 단말기 결제입니다');
+      const isSame = known.orderId === c.orderId && known.amount === c.amount && known.orderName === c.orderName && known.onsite?.terminalId === c.terminalId;
+      return isSame ? { status: 200, body: this.view(known) } : err(409, 'ONSITE_PAYMENT_CONFLICT', '같은 결제 키로 다른 요청을 보냈습니다');
+    }
+    if (this.approvedByOrder.has(c.orderId)) return err(400, 'DUPLICATED_ORDER_ID', '이미 승인된 주문 ID입니다');
+    const p = this.newOnsitePayment(c, 'IN_PROGRESS');
+    return { status: 200, body: this.view(p) };
+  }
+
+  /**
+   * 단말기 결제를 닫는다. 닫힌 뒤에는 카드를 대도 승인되지 않는다. 이미 승인됐으면 409 ALREADY_APPROVED_PAYMENT이고 승인은 그대로다.
+   * 모르는 키면 닫힌 결제를 남긴다(그만두기가 시작보다 먼저 도착해도 뒤에 온 시작을 거절한다)
+   */
+  stopOnsite(paymentKey: string): Promise<SimResponse> {
+    const orderId = paymentKey.slice(ONSITE_KEY_PREFIX.length);
+    return this.idempotent('onsite-stop', undefined, '', orderId, IDEMPOTENCY_RETENTION_MS, async (fault) => {
+      await this.sleep(delayMsOf(fault));
+      if (fault?.kind === 'decline') return { response: err(400, fault.code, fault.message ?? '단말기 결제를 닫지 못했습니다') };
+      if (losesResponse(fault) && !fault.applied) return { response: lostResponse(fault) };
+      const response = this.closeOnsite(paymentKey, orderId);
+      return { response: losesResponse(fault) ? lostResponse(fault) : response };
+    });
+  }
+
+  private closeOnsite(paymentKey: string, orderId: string): SimResponse {
+    const known = this.payments.get(paymentKey);
+    if (known && APPROVED.has(known.status)) return err(409, 'ALREADY_APPROVED_PAYMENT', '이미 승인된 결제입니다');
+    if (known?.status === 'IN_PROGRESS') this.setStatus(known, 'EXPIRED');
+    const closed = known ?? this.newOnsitePayment({ paymentKey, orderId, amount: 0, orderName: '시작 전에 그만둔 단말기 결제', terminalId: '' }, 'EXPIRED');
+    return { status: 200, body: this.view(closed) };
+  }
+
+  private newOnsitePayment(c: OnsiteStartCommand, status: 'IN_PROGRESS' | 'EXPIRED'): Payment {
+    const p: Payment = {
+      paymentKey: c.paymentKey,
+      orderId: c.orderId,
+      orderName: c.orderName,
+      amount: c.amount,
+      status,
+      requestedAt: this.clock.now(),
+      balance: c.amount,
+      cancels: [],
+      serial: ++this.serial,
+      onsite: { terminalId: c.terminalId },
+    };
+    this.payments.set(p.paymentKey, p);
+    return p;
+  }
+
+  /** 단말기에서 카드를 기다리는 결제(보낸 차례). terminalId를 주면 그 단말기만 */
+  onsiteWaiting(terminalId?: string): Array<Record<string, unknown>> {
+    return [...this.payments.values()]
+      .filter((p) => p.onsite !== undefined && p.status === 'IN_PROGRESS' && (terminalId === undefined || p.onsite.terminalId === terminalId))
+      .map((p) => ({ paymentKey: p.paymentKey, orderId: p.orderId, orderName: p.orderName, amount: p.amount, terminalId: p.onsite!.terminalId, requestedAt: kstIso(p.requestedAt), lastDeclineCode: p.onsite!.lastDeclineCode ?? null }));
+  }
+
+  /** 관객이 단말기에 카드를 댄 것을 흉내 낸다. 거절은 결제를 끝내지 않는다(다른 카드를 댈 수 있다). 카드를 기다리지 않는 결제는 409다 */
+  tapOnsite(paymentKey: string, tap: OnsiteTap): SimResponse {
+    const p = this.payments.get(paymentKey);
+    if (!p?.onsite) return err(404, 'NOT_FOUND_PAYMENT', '결제를 찾을 수 없습니다');
+    if (p.status !== 'IN_PROGRESS') return err(409, 'NOT_WAITING_FOR_CARD', '단말기가 카드를 기다리지 않는 결제입니다');
+    if (tap.result === 'DECLINE') {
+      p.onsite.lastDeclineCode = tap.code ?? 'REJECT_CARD_PAYMENT';
+      return { status: 200, body: this.view(p) };
+    }
+    if (tap.amount !== undefined) p.amount = tap.amount;
+    this.approve(p);
+    return { status: 200, body: this.view(p) };
   }
 
   /** 입금을 흉내 낸다: 입금 대기면 DONE으로 바꾸고 입금 통보 본문을 쌓는다. 없는 결제는 404, 입금 대기가 아니면 400이다 */

@@ -28,7 +28,7 @@ export const payoutBatchApproval = pgTable(
   },
   (t) => [
     check('payout_batch_approval_pg_check', sql`${t.pg} in ('TOSS', 'PORTONE')`),
-    check('payout_batch_approval_pg_store_check', sql`${t.pgStore} in ('STANDARD', 'ESCROW')`),
+    check('payout_batch_approval_pg_store_check', sql`${t.pgStore} in ('STANDARD', 'ESCROW', 'ONSITE')`),
     check('payout_batch_approval_statement_count_check', sql`${t.statementCount} >= 0`),
     check('payout_batch_approval_payee_digest_check', sql`${t.payeeDigest} is null or ${t.payeeDigest} ~ '^[0-9a-f]{64}$'`),
     index('payout_batch_approval_batch_idx').on(t.batchId),

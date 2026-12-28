@@ -15,7 +15,7 @@ import { openJwe, sealJwe, type FakeSellerStatus, type FakeStore, type FakeStore
 export interface SellerUpdateRequest {
   method: string;
   path: string;
-  store: FakeStore | undefined;
+  store: 'STANDARD' | 'ESCROW' | undefined;
   headers: Record<string, string | string[] | undefined>;
   jweHeader?: Record<string, unknown>;
   body?: unknown;
@@ -31,14 +31,14 @@ export class TossSellerUpdateFake {
   #server: Server | undefined;
   #url = '';
 
-  constructor(private readonly keys: Record<FakeStore, FakeStoreKeys>) {}
+  constructor(private readonly keys: Record<'STANDARD' | 'ESCROW', FakeStoreKeys>) {}
 
   get url(): string {
     if (!this.#url) throw new Error('대역 서버를 먼저 띄운다(start)');
     return this.#url;
   }
 
-  #storeOf(authorization: string | undefined): FakeStore | undefined {
+  #storeOf(authorization: string | undefined): 'STANDARD' | 'ESCROW' | undefined {
     for (const s of ['STANDARD', 'ESCROW'] as const) if (authorization === `Basic ${Buffer.from(`${this.keys[s].secretKey}:`).toString('base64')}`) return s;
     return undefined;
   }

@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { Settlements } from '../src/modules/settlement/application/settlements.js';
 import type { PayoutApprovalVerifier, SaleSuspensionSource, SettlementApprovalLog, VerifiedPayoutApproval } from '../src/modules/settlement/domain/ports.js';
-import type { PayoutBatchAuditRecord, PaymentFact, SettlementEventValue } from '../src/modules/settlement/domain/settlement.js';
+import type { PayoutBatchAuditRecord, PaymentFact, PgStore, SettlementEventValue } from '../src/modules/settlement/domain/settlement.js';
 import { MemoryReauthVerifier, MemorySettlementPaymentSource, MemorySettlementStore, UnavailableTossPayoutGateway } from '../src/modules/settlement/index.js';
 import { seedTossSellers } from './settlement-support.js';
 
@@ -81,7 +81,7 @@ const confirmedStatements = async (count: 1 | 2 = 2): Promise<{ statementId: str
   return out;
 };
 const create = async (payoutDate = '2026-12-01') => settlements.createPayoutBatch({ pg: 'TOSS', pgStore: 'STANDARD', payoutDate, actor: randomUUID() });
-const approvalFor = (batch: { batchId: string; pg: 'TOSS' | 'PORTONE'; pgStore: 'STANDARD' | 'ESCROW'; payoutDate: string; totalAmount: number; statementCount: number }): VerifiedPayoutApproval => {
+const approvalFor = (batch: { batchId: string; pg: 'TOSS' | 'PORTONE'; pgStore: PgStore; payoutDate: string; totalAmount: number; statementCount: number }): VerifiedPayoutApproval => {
   const approval: VerifiedPayoutApproval = {
     approvalId: randomUUID(),
     kind: 'PAYOUT_BATCH',

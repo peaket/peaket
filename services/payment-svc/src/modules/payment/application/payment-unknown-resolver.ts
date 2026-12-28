@@ -28,6 +28,7 @@ import { isProbeFailure, isQueryOutage, PG_CIRCUIT_DEFER_MS, PG_CIRCUIT_PROBE_PA
 import { type MismatchCancelClaim, type MismatchCancelEvent, mismatchCancelIdemKey, mismatchedCharge, MISMATCH_CANCEL_REASON } from '../domain/mismatch-cancel.js';
 import type { PaymentApprovedFunnel, PaymentGateways, MismatchCancelReport, PaymentMismatchCancels, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals, PaymentUnknownLog, PaymentUnknownQueries, PaymentUnknownSignals } from '../domain/ports.js';
 import {
+  askAgainDelayMs,
   decideQueryAnswer,
   decideReversalAnswer,
   type PaymentUnknownQueryOutcome,
@@ -43,7 +44,6 @@ import {
   UNKNOWN_QUERY_NO_TOKEN_DELAY_MS,
   UNKNOWN_QUERY_POLL_INTERVAL_MS,
   UNKNOWN_QUERY_TIMEOUT_MS,
-  unknownQueryDelayMs,
   type UnknownQueryJob,
   type UnknownRunOutcome,
 } from '../domain/unknown-resolver.js';
@@ -74,6 +74,8 @@ export interface PaymentUnknownResolverDeps {
   pollIntervalMs?: number;
   /** 파드의 동시 자리 수(기본 UNKNOWN_QUERY_CONCURRENCY 16 [가정]). 1 이상의 안전한 정수가 아니면 기본값으로 본다 */
   concurrency?: number;
+  /** false면 1시간 표시 반복을 켜지 않는다. 그 표시는 원장 전체를 보므로 실행기를 둘 두는 곳은 하나만 켠다(ADR-0648) */
+  sweepsOverdue?: boolean;
   /** 실행기가 조회를 감싸는 한도(기본 UNKNOWN_QUERY_GUARD_MS 12초 [가정]) */
   queryGuardMs?: number;
   /** 결제 수단 연결값(라벨 키 pay, BUILD_ORDER HOT-145). 없으면 카드 결제는 refMissing 참이다 */
@@ -150,7 +152,7 @@ export class PaymentUnknownResolver {
   start(): void {
     if (this.#handle !== undefined || this.#stopped) return;
     this.#handle = this.#timer().setInterval(() => this.#loopTick(), this.deps.pollIntervalMs ?? UNKNOWN_QUERY_POLL_INTERVAL_MS);
-    this.#sweepHandle = this.#timer().setInterval(() => this.#loopSweep(), UNKNOWN_OVERDUE_SWEEP_INTERVAL_MS);
+    if (this.deps.sweepsOverdue !== false) this.#sweepHandle = this.#timer().setInterval(() => this.#loopSweep(), UNKNOWN_OVERDUE_SWEEP_INTERVAL_MS);
   }
 
   /** 반복을 끄고 돌던 일(조회와 그 뒤 쓰기, 1시간 표시)을 기다린다. 멈춘 뒤의 틱·표시·start는 아무것도 하지 않는다 */
@@ -553,7 +555,7 @@ export class PaymentUnknownResolver {
   /** 답을 본 시각 + 실제 간격을 쓴다(잡을 때 민 더 긴 시각을 줄인다). 입금 대기가 그대로라는 답은 그 답이 정한 시각을 쓰고 조회 횟수를 비운다(통보 뒤 다시 묻는 동안은 횟수를 남겨 간격을 늘린다). 던지지 않는다 */
   async #reschedule(job: UnknownQueryJob, nextAtMs?: number, keepAttempts = false): Promise<void> {
     try {
-      if (nextAtMs === undefined) await this.deps.queries.rescheduleQuery(job, this.deps.clock.now() + unknownQueryDelayMs(job.queryAttempts));
+      if (nextAtMs === undefined) await this.deps.queries.rescheduleQuery(job, this.deps.clock.now() + askAgainDelayMs(job));
       else if (keepAttempts) await this.deps.queries.rescheduleQuery(job, nextAtMs);
       else await this.deps.queries.rescheduleQuery(job, nextAtMs, { resetAttempts: true });
     } catch (err) {

@@ -204,7 +204,7 @@ function uuidOf(value: string, field: string): string {
 }
 
 /** 주문명: 1~ORDER_NAME_MAX_LENGTH자이고 빈칸만이 아니며 받지 않는 글자가 없다 */
-function isOrderName(value: string): boolean {
+export function isOrderName(value: string): boolean {
   const length = [...value].length;
   return length >= 1 && length <= ORDER_NAME_MAX_LENGTH && value.trim() !== '' && !ORDER_NAME_FORBIDDEN.test(value);
 }
