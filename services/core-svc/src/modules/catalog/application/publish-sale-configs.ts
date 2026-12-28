@@ -14,6 +14,14 @@ import { SALE_STORE, type SaleState, type SaleStore } from '../domain/sale-ports
 import { SALE_CONFIG_METRICS, type SaleConfigMetrics } from './sale-config-metrics.js';
 import { notFound } from './problems.js';
 
+export interface PublishSaleConfigsResult {
+  /** 사본을 쓴 회차 수 */
+  events: number;
+  rev: number;
+  /** 판매 열기를 부르지 못한 회차 수(연결 실패·시간 초과·5xx). 잠시 뒤 다시 부르면 될 수 있다. 좌석맵 판 없음(no-layout)·주소 없음(unwired)은 세지 않는다 */
+  openFailed: number;
+}
+
 @Injectable()
 export class PublishSaleConfigs {
   constructor(
@@ -31,7 +39,7 @@ export class PublishSaleConfigs {
   ) {}
 
   /** 승인된 공연 하나의 모든 회차를 쓴다. 승인 전이면 409다 */
-  async run(q: { productionId: string; tenantId: string }): Promise<{ events: number; rev: number }> {
+  async run(q: { productionId: string; tenantId: string }): Promise<PublishSaleConfigsResult> {
     const st = await this.sales.read(q.productionId, q.tenantId);
     if (!st) throw notFound();
     // 정비 일은 승인 뒤 남은 판매 중지 표시를 다시 풀 기회다(재승인 때와 같은 경로, F-07-4)
@@ -39,7 +47,7 @@ export class PublishSaleConfigs {
   }
 
   /** 이미 읽은 승인 상태로 쓴다(승인 트랜잭션 직후, 다시 읽지 않는다). reopen은 재승인·정비 때만 참이다 */
-  async publishState(st: SaleState, _tenantId: string, o: { readonly reopen?: boolean } = {}): Promise<{ events: number; rev: number }> {
+  async publishState(st: SaleState, _tenantId: string, o: { readonly reopen?: boolean } = {}): Promise<PublishSaleConfigsResult> {
     if (st.production.saleReview !== 'APPROVED' || st.production.saleApprovedAt === null) {
       throw new ProblemError({ type: 'sale-review-not-approved', status: 409, title: '판매 승인된 공연만 회차 설정을 쓸 수 있습니다' });
     }
@@ -47,6 +55,7 @@ export class PublishSaleConfigs {
     const live = st.events.filter((e) => e.status !== 'CANCELLED');
     const opening = live.filter((e) => !this.#ended(e, now)).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.eventId < b.eventId ? -1 : 1));
     const opened = new Set<string>();
+    let openFailed = 0;
     for (const e of opening) {
       let result: SaleOpenResult | 'error';
       try {
@@ -54,6 +63,7 @@ export class PublishSaleConfigs {
         result = this.saleOpen ? await this.saleOpen.open({ eventId: e.eventId, productionId: st.production.id, openAtMs: e.openAt.getTime(), startsAtMs: e.startsAt.getTime() }) : 'opened';
       } catch (err) {
         result = 'error';
+        openFailed++;
         this.logger?.warn({ event: 'sale_open_failed', productionId: st.production.id, eventId: e.eventId, err: (err as Error).name }, '판매 열기를 부르지 못했다(사본을 쓰지 않아 대기열은 닫힌 채로 남는다)');
       }
       this.metrics?.saleOpen(result);
@@ -63,7 +73,7 @@ export class PublishSaleConfigs {
     }
     // 열기가 실패한 회차는 사본을 쓰지 않는다(대기열 404 = 닫힘, B13). 이미 판매가 끝난 회차는 열지 않지만 정산 원천 사본은 쓴다
     const publishable = live.filter((e) => opened.has(e.eventId) || this.#ended(e, now));
-    if (publishable.length === 0) return { events: 0, rev: 0 };
+    if (publishable.length === 0) return { events: 0, rev: 0, openFailed };
     const ids = new Set(publishable.map((e) => e.eventId));
     const facts = await this.facts.of([...ids]);
     const configs = buildEventSaleConfigs(st, facts, now).filter((c) => ids.has(c.eventId));
@@ -93,7 +103,7 @@ export class PublishSaleConfigs {
       }
     }
     if (o.reopen === true) await this.#reopenLeftovers(st, now);
-    return { events: configs.length, rev: Math.max(0, ...configs.map((c) => c.rev)) };
+    return { events: configs.length, rev: Math.max(0, ...configs.map((c) => c.rev)), openFailed };
   }
 
   /**

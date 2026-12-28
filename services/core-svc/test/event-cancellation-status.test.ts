@@ -97,7 +97,7 @@ describe('R-T41 연기 뒤 판매 설정 다시 내기', () => {
         run: async (q) => {
           published.push(q);
           if (publishFails) throw new Error('purchase 무응답');
-          return { events: 1, rev: 2 };
+          return { events: 1, rev: 2, openFailed: 0 };
         },
       },
     );

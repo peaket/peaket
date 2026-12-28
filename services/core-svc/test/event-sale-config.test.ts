@@ -136,7 +136,7 @@ describe('회차 판매 설정 사본(LCH-080)', () => {
     const sales = { read: async () => state() } as unknown as SaleStore;
     const clock = fakeClock();
     const publish = new PublishSaleConfigs(sales, store, new NoopSaleConfigFacts(), clock);
-    await expect(publish.run({ productionId: 'prod-1', tenantId: 'prom-1' })).resolves.toEqual({ events: 1, rev: 3 });
+    await expect(publish.run({ productionId: 'prod-1', tenantId: 'prom-1' })).resolves.toEqual({ events: 1, rev: 3, openFailed: 0 });
     const saved = await store.get('ev-1');
     expect(saved?.salePolicy).toEqual([presale, general]);
     expect(saved?.eligGates[0]?.lists).toEqual(['lumen-fanclub-2026']);
