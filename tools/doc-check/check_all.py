@@ -870,7 +870,13 @@ IF_MATCH_EXEMPT = {('PUT', '/v1/productions/{productionId}/wish'): '내 찜',
                    ('PUT', '/v1/identity/human-check-consent'): '내 사람 확인 동의(멱등)',
                    ('PUT', '/v1/events/{eventId}/purchase-session'): '같은 구매 세션의 내 화면 프레즌스(마지막 가시성 상태가 이기고 idempotent)',
                    ('PUT', '/v1/partner/merch-orders/{orderId}/shipment'): '한 상자의 상품 여럿(판이 여럿이라 본문의 상품별 version으로 보고 다르면 412, ADR-0649)',
-                   ('PATCH', '/v1/holds/{holdId}/seats'): '같은 구매 세션의 내 홀드 좌석 집합(마지막 저장이 이기고 add/remove는 idempotent)'}
+                   ('PATCH', '/v1/holds/{holdId}/seats'): '같은 구매 세션의 내 홀드 좌석 집합(마지막 저장이 이기고 add/remove는 idempotent)',
+                   # 값을 고치지 않고 정해진 다음 상태로만 보낸다. 갈 수 없는 상태는 409다(ADR-0648)
+                   ('PUT', '/v1/scanner/box-offices/{eventId}'): '매표소 열기·닫기',
+                   ('PUT', '/v1/partner/events/{eventId}/box-office'): '매표소 판매 켜기·끄기',
+                   ('PUT', '/v1/scanner/walkup-sales/{saleId}/payment'): '매표소 결제 시작',
+                   ('PUT', '/v1/scanner/walkup-sales/{saleId}/print-confirmation'): '매표소 표 인쇄 확인',
+                   ('PUT', '/v1/scanner/walkup-sales/{saleId}/cancellation'): '매표소 판매 취소'}
 
 
 def check_api_contract(spec, rep):
