@@ -17,6 +17,8 @@ export class WebhookProblem extends Error {
 }
 
 export type WebhookEventType = 'order.confirmed' | 'order.cancelled' | 'event.sold_out' | 'event.cancelled' | 'event.postponed' | 'statement.notified' | 'payout.completed' | 'payout.failed';
+/** 파트너가 콘솔에서 보내 보는 시험 웹훅. 구독과 상관없이 가고, 한 번만 보내며, 실패해도 주소를 끄거나 알리지 않는다 */
+export const WEBHOOK_TEST_EVENT = 'webhook.test';
 export type WebhookStatus = 'ACTIVE' | 'DISABLED';
 export type WebhookDisabledReason = 'PARTNER' | 'FAILING' | null;
 export type DeliveryStatus = 'PENDING' | 'RETRYING' | 'SUCCEEDED' | 'DEAD';
@@ -83,6 +85,21 @@ const preconditionFailed = () => new WebhookProblem('precondition-failed', 412, 
 const rotationTooSoon = () => new WebhookProblem('rotation-too-soon', 409, '비밀을 너무 자주 바꿀 수 없습니다');
 const redeliveryConflict = () => new WebhookProblem('webhook-delivery-not-redeliverable', 409, '지금은 다시 보낼 수 없습니다');
 
+const endpointDisabled = () => new WebhookProblem('webhook-endpoint-disabled', 409, '꺼진 웹훅으로는 보낼 수 없습니다');
+const testTooSoon = () => new WebhookProblem('webhook-test-too-soon', 409, '시험 웹훅은 1분에 한 번 보낼 수 있습니다');
+
+/** 받는 서버의 응답을 받지 못한 까닭의 분류(openapi WebhookDelivery.lastError) */
+export type WebhookTransportErrorCode = 'URL_NOT_ALLOWED' | 'DNS_FAILED' | 'DNS_BLOCKED' | 'TIMEOUT' | 'TLS' | 'CONNECTION' | 'RESPONSE_TOO_LARGE';
+export class WebhookTransportError extends Error {
+  constructor(
+    readonly code: WebhookTransportErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'WebhookTransportError';
+  }
+}
+
 const PRIVATE_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|metadata\.google\.internal)$/i;
 const NUMERIC_HOST = /^\d+$/;
 
@@ -106,12 +123,16 @@ export function checkWebhookUrl(value: string): void {
   if (PRIVATE_HOST.test(host)) throw webhookUrlNotAllowed('사설·루프백 주소로는 보낼 수 없습니다');
 }
 
-export const newWebhookSecret = (): string => `whsec_${randomBytes(32).toString('base64')}`;
+const SECRET_PREFIX = 'whsec_';
+export const newWebhookSecret = (): string => `${SECRET_PREFIX}${randomBytes(32).toString('base64')}`;
 
-/** Standard Webhooks 서명: v1, + base64(HMAC-SHA256(비밀, `${id}.${timestamp}.${본문}`)). 비밀 교체 중이면 공백으로 잇는다. */
+/** 서명 키는 비밀 글자가 아니라 whsec_ 뒤를 base64로 푼 바이트다. 받는 쪽이 쓰는 Standard Webhooks 라이브러리가 그렇게 푼다 */
+const signingKeyOf = (secret: string): Buffer => Buffer.from(secret.slice(SECRET_PREFIX.length), 'base64');
+
+/** Standard Webhooks 서명: v1, + base64(HMAC-SHA256(키, `${id}.${timestamp}.${본문}`)). 비밀 교체 중이면 공백으로 잇는다. */
 export function webhookSignature(secrets: readonly string[], id: string, timestamp: number, body: string): string {
   const content = `${id}.${timestamp}.${body}`;
-  return secrets.map((secret) => `v1,${createHmac('sha256', secret).update(content).digest('base64')}`).join(' ');
+  return secrets.map((secret) => `v1,${createHmac('sha256', signingKeyOf(secret)).update(content).digest('base64')}`).join(' ');
 }
 
 /** 처음 보낸 뒤 1분·5분·30분·2시간·6시간·12시간 [가정](docs/features/notify.md §9). 다 보내면 DEAD다. */
@@ -181,4 +202,4 @@ export function parseIfMatch(value: string | undefined): number {
 /** 비밀 재발급의 결과 참조. 비밀은 적지 않고 발급 시각만 적어, 그 뒤 또 바뀌었는지 본다(ADR-0616 결정 3) */
 export const rotationRef = (record: Pick<WebhookEndpointRecord, 'secretIssuedAt'>): string => record.secretIssuedAt.toISOString();
 
-export { bad, preconditionFailed, rotationTooSoon, redeliveryConflict };
+export { bad, endpointDisabled, preconditionFailed, rotationTooSoon, redeliveryConflict, testTooSoon };

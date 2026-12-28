@@ -1,7 +1,13 @@
 'use client';
 // '이렇게 씁니다' 접는 상자(d5 §6.8, 키트 .acc-btn·.acc-panel). 처음에는 펼쳐 둔다(보드). 휴대폰은 한 줄씩, 태블릿·데스크톱은 2열.
 import { useState } from 'react';
-import { USE_CASES } from '../model/webhooks';
+
+const USE_CASES: readonly { icon: string; title: string; types: string }[] = [
+  { icon: 'ic-receipt', title: '매출·회계 시스템에 판매·환급 금액 반영', types: 'order.confirmed · order.cancelled' },
+  { icon: 'ic-bell', title: '사내 메신저에 매진·회차 취소·연기 알림', types: 'event.sold_out · event.cancelled · event.postponed' },
+  { icon: 'ic-globe', title: '자사 홈페이지·SNS 공지 자동 갱신', types: 'event.sold_out · event.cancelled · event.postponed' },
+  { icon: 'ic-won', title: '정산 통지·입금 확인', types: 'statement.notified · payout.completed · payout.failed' },
+];
 
 export function UseCases() {
   const [open, setOpen] = useState(true);

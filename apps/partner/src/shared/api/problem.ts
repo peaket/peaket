@@ -87,6 +87,8 @@ export function problemMessage(e: unknown, fallback: string): string {
   if (isPreconditionFailed(e)) return '다른 사람이 먼저 고쳤습니다. 새로 고친 뒤 다시 시도해 주세요.';
   if (isConflict(e)) return '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.';
   if (isNotFound(e)) return '찾을 수 없습니다.';
+  // 부른 서비스는 답했고, 그 서비스가 값을 읽는 곳(집계 저장소 등)에 닿지 못한 것이다
+  if (isProblem(e) && e.status >= 500 && problemName(e) === 'dependency-unavailable') return '값을 모아 두는 저장소에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   if (isProblem(e) && e.status >= 500) return '서버가 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   if (e instanceof TypeError || (e instanceof DOMException && e.name === 'TimeoutError')) return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   return fallback;

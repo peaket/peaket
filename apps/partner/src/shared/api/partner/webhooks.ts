@@ -79,6 +79,12 @@ export async function listWebhookDeliveries(
   });
 }
 
+/** 시험 웹훅(webhook.test) 하나를 그 주소로 보낸다. 서버는 한 주소에 1분에 하나만 받는다 */
+export async function sendTestWebhook(endpointId: string): Promise<WebhookDelivery> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<WebhookDelivery>(OPERATIONS.createPartnerWebhookTestDelivery, { params: { endpointId } });
+}
+
 export async function redeliverWebhook(deliveryId: string): Promise<WebhookDelivery> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<WebhookDelivery>(OPERATIONS.createPartnerWebhookDeliveryRedelivery, { params: { deliveryId } });

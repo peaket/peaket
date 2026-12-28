@@ -39,7 +39,10 @@ export function PayoutReauthDialog({ change }: { change: PayoutChange }) {
         <label className="label" htmlFor="po-live-otp">
           인증 앱의 6자리 코드
         </label>
-        <OTPInput id="po-live-otp" value={change.code} onChange={(e) => change.setCode(e.target.value)} />
+        <OTPInput id="po-live-otp" value={change.code} aria-describedby="po-live-otp-h" onChange={(e) => change.setCode(e.target.value)} />
+        <span className="hint" id="po-live-otp-h">
+          한 번 쓴 코드는 다시 받지 않습니다. 방금 로그인하거나 인증하는 데 썼다면 앱에 새 코드가 뜬 뒤에 넣어 주세요
+        </span>
       </div>
       <p className="t-xs muted">다음을 누르면 브라우저의 패스키 창이 열립니다.</p>
       <div className="dialog-actions">

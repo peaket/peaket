@@ -27,13 +27,6 @@ export const DISABLED_INFO = {
   detail: '10/14(수) 09:12 KST에 껐습니다 · 마지막 성공 10/8(목) 21:40 KST · DLQ 53건',
 } as const;
 
-export const USE_CASES: readonly { icon: string; title: string; types: string }[] = [
-  { icon: 'ic-receipt', title: '매출·회계 시스템에 판매·환급 금액 반영', types: 'order.confirmed · order.cancelled' },
-  { icon: 'ic-bell', title: '사내 메신저에 매진·회차 취소·연기 알림', types: 'event.sold_out · event.cancelled · event.postponed' },
-  { icon: 'ic-globe', title: '자사 홈페이지·SNS 공지 자동 갱신', types: 'event.sold_out · event.cancelled · event.postponed' },
-  { icon: 'ic-won', title: '정산 통지·입금 확인', types: 'statement.notified · payout.completed · payout.failed' },
-];
-
 /** 구독할 이벤트 8종(d5 §6.8 ⑤). checked는 그림 예의 구독 */
 export const EVENT_TYPES: readonly { type: string; label: string; desc: string; checked: boolean }[] = [
   { type: 'order.confirmed', label: '판매 확정', desc: '결제가 확정되어 티켓을 발권했을 때', checked: true },

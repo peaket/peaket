@@ -10,7 +10,7 @@ const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/
 const page = code('./InvitePage.tsx');
 const live = ['./InviteLive.tsx', '../model/use-invite-acceptance.ts', '../model/use-invite-link.ts', '../api/invitation.ts'].map(code).join('\n');
 const steps = code('./InviteSteps.tsx');
-const SOURCES = { live, steps, token: code('../model/invite-token.ts'), flow: code('../model/invite-live.ts'), qr: code('../model/setup-qr.ts'), passkey: code('../../../shared/api/passkey-registration.ts') };
+const SOURCES = { live, steps, token: code('../model/invite-token.ts'), flow: code('../model/invite-live.ts'), setup: code('../../../features/totp-setup/ui/TotpSetupValues.tsx'), qr: code('../../../features/totp-setup/model/setup-qr.ts'), passkey: code('../../../shared/api/passkey-registration.ts') };
 
 test('SCR-020 ④ ?state=가 없으면 서버에 잇는 화면을 그리고, 보드 상태는 ?state=일 때만 그린다', () => {
   const at = page.indexOf("=== 'live'");
@@ -21,7 +21,7 @@ test('SCR-020 ④ ?state=가 없으면 서버에 잇는 화면을 그리고, 보
 
 test('SCR-020 ④ 실제 화면에는 보드의 견본 값과 가짜 QR이 없다', () => {
   for (const [name, src] of Object.entries(SOURCES)) assert.doesNotMatch(src, /stellaOrg|previewHref|qrCells|자리 표시|entities\//, name);
-  assert.match(steps, /<QrPattern matrix=\{setup\.qr\}/);
+  assert.match(SOURCES.setup, /<QrPattern matrix=\{setup\.qr\}/);
 });
 
 test('SCR-020 ④ [ASVS v5.0.0-14.3.3] 토큰·설정 키·복구 코드를 저장소·쿠키·로그에 남기지 않고, 화면이 직접 fetch하지 않는다', () => {

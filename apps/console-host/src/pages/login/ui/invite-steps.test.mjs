@@ -65,7 +65,7 @@ async function setPassword(s, again = NEW) {
   await press(s, '비밀번호 정하기');
 }
 async function confirmCode(s, code = '482 913') {
-  await s.until(() => s.text().includes('설정 키'), '등록 정보');
+  await s.until(() => buttons(s, 'QR을 찍을 수 없나요?').length === 1, '등록 정보');
   await fill(s, '인증 앱의 6자리 코드', code);
   await press(s, '인증 앱 등록하기');
 }
@@ -163,6 +163,7 @@ test('SCR-028 초대 ⑥ 등록 정보를 받지 못하면 보내기를 막고 �
   assert.equal(sent(s, CONFIRM).length, 0);
   await confirmCode(s);
   assert.match(alertsShown(s), /2번 더 시도할 수 있습니다/);
+  await press(s, 'QR을 찍을 수 없나요?');
   assert.ok(s.shownText().includes('JBSW Y3DP EHPK 3PXP'));
   assert.equal(sent(s, ENROLL).length, 2, '코드가 틀렸다고 설정 키를 새로 받았다');
 });
@@ -171,7 +172,9 @@ test('SCR-028 초대 ⑦ 설정 키와 복구 코드를 복사하고, 복사했�
   const copied = [];
   stubNavigator(t, 'clipboard', { writeText: async (text) => void copied.push(text) });
   const s = await openInvite(t, { [OPEN]: invited('TOTP'), [CONFIRM]: ok({ recoveryCodes: CODES, next: 'COMPLETE' }) });
-  await s.until(() => buttons(s, '설정 키 복사').length === 1, '설정 키');
+  await s.until(() => buttons(s, 'QR을 찍을 수 없나요?').length === 1, '등록 정보');
+  assert.equal(buttons(s, '설정 키 복사').length, 0, '묻기 전에 설정 키를 보였다');
+  await press(s, 'QR을 찍을 수 없나요?');
   await press(s, '설정 키 복사');
   await says(s, '복사했습니다');
   await confirmCode(s);

@@ -3,6 +3,7 @@
 import { useAdminGate } from '@/features/admin-only';
 import type { WebhookEndpoint } from '@/shared/api/partner-live';
 import { kstStamp } from '@/shared/lib/kst';
+import { CopyButton } from '@/shared/ui/CopyButton';
 import { secretMasked } from '../../model/live';
 import type { NewSecret, SigningSecret } from '../../model/use-signing-secret';
 import { adminButton } from './member-gate';
@@ -39,14 +40,10 @@ function SecretOnce({ secret, previousValidUntil, onSeen }: NewSecret & { onSeen
           <span className="banner-title">지금 한 번만 보입니다</span>이 화면을 벗어나면 다시 볼 수 없습니다. 복사해서 받는 서버에 넣으세요.
         </div>
       </div>
-      <div className="row" style={{ gap: 8, alignItems: 'stretch' }}>
-        <div className="code grow" style={{ fontSize: 14, wordBreak: 'break-all' }}>
-          {secret}
-        </div>
-        <button className="btn btn-outline" type="button" onClick={() => void navigator.clipboard?.writeText(secret).catch(() => undefined)}>
-          복사
-        </button>
+      <div className="code" style={{ fontSize: 14, wordBreak: 'break-all' }}>
+        {secret}
       </div>
+      <CopyButton text={secret} label="비밀 복사" />
       {previousValidUntil ? <p className="t-xs muted">이전 비밀은 {kstStamp(previousValidUntil)}까지 함께 유효합니다.</p> : null}
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button className="btn btn-ghost btn-sm" type="button" onClick={onSeen}>
@@ -66,7 +63,7 @@ function SecretMasked({ endpoint, onRotate }: { endpoint: WebhookEndpoint | null
         <input className="mono" style={{ width: '100%', minWidth: 0 }} type="text" readOnly value={secretMasked(endpoint?.secretIssuedAt ?? null)} />
       </div>
       <div className="row between wrap" style={{ gap: 8 }}>
-        <p className="t-xs muted">비밀은 발급하거나 재발급한 직후에 한 번만 전체를 보여 드립니다.</p>
+        <p className="t-xs muted">받은 웹훅이 정말 피켓이 보낸 것인지 확인하는 값입니다. 발급하거나 재발급한 직후에 한 번만 전체를 보여 드립니다.</p>
         {endpoint ? (
           <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, onRotate)}>
             <i className="ic ic-refresh" aria-hidden="true" />

@@ -99,7 +99,10 @@ export function ReauthDialog({ before, passkeyCount, run, failureText = problemT
         <label className="label" htmlFor="as-otp">
           인증 앱의 6자리 코드
         </label>
-        <OTPInput id="as-otp" value={code} onChange={(e) => setCode(e.target.value)} />
+        <OTPInput id="as-otp" value={code} aria-describedby="as-otp-h" onChange={(e) => setCode(e.target.value)} />
+        <span className="hint" id="as-otp-h">
+          한 번 쓴 코드는 다시 받지 않습니다. 방금 로그인하거나 인증하는 데 썼다면 앱에 새 코드가 뜬 뒤에 넣어 주세요
+        </span>
       </div>
       <div className="dialog-actions">
         {/* 서버에서 바꾸는 중에 닫으면 결과(새 복구 코드 등)를 잃는다 */}

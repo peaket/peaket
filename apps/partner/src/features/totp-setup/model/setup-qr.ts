@@ -1,4 +1,4 @@
-// 인증 앱 등록 주소(otpauth://)를 실제 QR 칸으로 바꾼다(SCR-020 ④). qrcode는 이 단계에서만 늦게 가져와 첫 화면 JS에 싣지 않는다.
+// 인증 앱 등록 주소(otpauth://)를 실제 QR 칸으로 바꾼다(SCR-020 ④·⑦). qrcode는 이 단계에서만 늦게 가져와 첫 화면 JS에 싣지 않는다.
 // 주소에 비밀 키가 들어 있어 바깥 QR 서비스나 이미지 주소로 만들지 않는다.
 import type { QrMatrix } from '@peaket/ds/RotatingQR';
 

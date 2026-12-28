@@ -1,6 +1,7 @@
 // SCR-020 ④ 초대 수락의 차례와 호출(/invite, d5 §6.1 ④). 실패 갈래와 문구는 invite-live.ts, 단계 모양은 ui/InviteSteps.tsx가 맡는다.
 // 초대 토큰·단계 토큰·설정 키·복구 코드는 모두 여기 메모리에만 두고, 쓸 일이 끝나면 함께 지운다(ASVS v5.0.0-14.3.3).
 import { useRef, useState } from 'react';
+import { setupQrOf, type TotpSetup } from '@/features/totp-setup';
 import { createPasskey } from '@/shared/api/passkey-registration';
 import { inviteTransport } from '../api/invitation';
 import {
@@ -18,9 +19,7 @@ import {
   type InviteFailure,
   type InviteStage,
   type Invitee,
-  type TotpSetup,
 } from './invite-live';
-import { setupQrOf } from './setup-qr';
 import { useInviteLink } from './use-invite-link';
 
 export type InviteView = { kind: 'opening' } | { kind: 'step'; stage: InviteStage } | { kind: 'end'; end: InviteEnd } | { kind: 'done' };

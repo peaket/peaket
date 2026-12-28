@@ -10,6 +10,8 @@ import {
   shouldDisableEndpoint,
   WebhookProblem,
   webhookSignature,
+  WEBHOOK_TEST_EVENT,
+  WebhookTransportError,
   type WebhookDeliveryRecord,
   type WebhookDeliveryView,
   type WebhookEndpointRecord,
@@ -96,7 +98,7 @@ export class WebhookDispatcher {
     const sendOne = async (delivery: WebhookDeliveryRecord): Promise<void> => {
       const endpoint = await this.d.store.findEndpointById(delivery.endpointId);
       if (!endpoint || endpoint.status !== 'ACTIVE') {
-        await this.d.store.saveDelivery({ ...delivery, status: 'DEAD', lastError: 'endpoint-disabled', nextAttemptAt: null, finishedAt: now });
+        await this.d.store.saveDelivery({ ...delivery, status: 'DEAD', lastError: 'ENDPOINT_DISABLED', nextAttemptAt: null, finishedAt: now });
         dead += 1;
         return;
       }
@@ -119,11 +121,16 @@ export class WebhookDispatcher {
           body,
         })).status;
       } catch (e) {
-        error = e instanceof Error ? e.message.slice(0, 200) : 'transport-error';
+        error = e instanceof WebhookTransportError ? e.code : 'CONNECTION';
       }
       if (status >= 200 && status < 300) {
         await this.d.store.saveDelivery({ ...delivery, status: 'SUCCEEDED', attemptCount: attempt, lastHttpStatus: status, lastError: null, nextAttemptAt: null, finishedAt: now });
         succeeded += 1;
+        return;
+      }
+      if (delivery.eventType === WEBHOOK_TEST_EVENT) {
+        await this.d.store.saveDelivery({ ...delivery, status: 'DEAD', attemptCount: attempt, lastHttpStatus: status || null, lastError: error ?? `http-${status}`, nextAttemptAt: null, finishedAt: now });
+        dead += 1;
         return;
       }
       const retryIndex = delivery.status === 'PENDING' && delivery.attemptCount > 6 ? 0 : attempt;

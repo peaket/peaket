@@ -2,10 +2,11 @@
 // SCR-020 '내 계정'의 보안과 로그인 기기의 실제 판(d5 §6.1 ⑦, F-07-13, ADR-0519).
 // - 비밀번호는 지금 비밀번호를 함께 받아 바꾸고 재인증을 따로 하지 않는다. 폼은 누를 때 띄우되, 첫 화면이 붙은 뒤 미리 받아 둔다(docs/frontend.md §5.8).
 // - 인증 앱·패스키·복구 코드·로그인 기기는 재인증(ACCOUNT_SECURITY) 뒤에 바꾼다. 패스키가 있는 계정만 패스키까지 확인한다(ReauthDialog의 withPasskey).
-// - 복구 코드와 인증 앱 비밀 키는 이 부품 상태에만 두고 창을 닫으면 지운다.
+// - 복구 코드와 인증 앱 QR·설정 키는 이 부품 상태에만 두고 창을 닫으면 지운다.
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { totpSetupOf, type TotpSetup } from '@/features/totp-setup';
 import {
   beginPartnerTotpEnrollment,
   deletePartnerAuthSession,
@@ -27,7 +28,7 @@ const ChangePasswordDialog = dynamic(() => loadChangePassword().then((m) => m.Ch
 type OpenDialog =
   | { kind: 'password' }
   | { kind: 'totp-reauth' }
-  | { kind: 'totp'; otpauthUri: string }
+  | { kind: 'totp'; setup: TotpSetup }
   | { kind: 'recovery-reauth' }
   | { kind: 'device-reauth'; sessionId: string };
 
@@ -54,6 +55,13 @@ export function AccountSecurityLive() {
     close();
     setRecoveryCodes(codes);
     void queryClient.invalidateQueries({ queryKey: securitySettingsQuery.queryKey });
+  }
+
+  async function beginTotp(reauthToken: string) {
+    const { otpauthUri } = await beginPartnerTotpEnrollment(reauthToken);
+    const setup = await totpSetupOf(otpauthUri);
+    if (setup === null) throw new Error('등록 주소에서 설정 키를 읽지 못했다');
+    setDialog({ kind: 'totp', setup });
   }
 
   async function endDevice(sessionId: string, reauthToken: string) {
@@ -161,11 +169,11 @@ export function AccountSecurityLive() {
         <ReauthDialog
           before="보안 설정을 바꾸기 전에"
           passkeyCount={passkeyCount}
-          run={async (reauthToken) => setDialog({ kind: 'totp', otpauthUri: (await beginPartnerTotpEnrollment(reauthToken)).otpauthUri })}
+          run={beginTotp}
           onClose={close}
         />
       ) : null}
-      {dialog?.kind === 'totp' ? <TotpDialog otpauthUri={dialog.otpauthUri} onConfirmed={showNewCodes} onClose={close} /> : null}
+      {dialog?.kind === 'totp' ? <TotpDialog setup={dialog.setup} onConfirmed={showNewCodes} onClose={close} /> : null}
       {dialog?.kind === 'recovery-reauth' ? (
         <ReauthDialog
           before="보안 설정을 바꾸기 전에"

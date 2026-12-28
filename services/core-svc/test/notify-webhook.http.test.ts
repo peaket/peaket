@@ -117,7 +117,7 @@ describe('파트너 웹훅 관리', () => {
       await d.processDue(new Date(ms));
       const h = calls.at(-1)!;
       const body = JSON.stringify({ type: 'order.confirmed', timestamp: new Date(ms).toISOString(), data: { ms } });
-      const sign = (secret: string) => `v1,${createHmac('sha256', secret).update(`${h['webhook-id']}.${h['webhook-timestamp']}.${body}`).digest('base64')}`;
+      const sign = (secret: string) => `v1,${createHmac('sha256', Buffer.from(secret.slice('whsec_'.length), 'base64')).update(`${h['webhook-id']}.${h['webhook-timestamp']}.${body}`).digest('base64')}`;
       return { got: h['webhook-signature'], now: sign(rotated.secret), old: sign(a.secret) };
     };
     const during = await at(NOW_MS + 24 * 60 * 60 * 1000 - 1);
@@ -173,6 +173,23 @@ describe('파트너 웹훅 관리', () => {
     expect(re.statusCode).toBe(202);
     expect(JSON.parse(re.payload)).toMatchObject({ status: 'PENDING', attemptCount: 8 });
     expect((await svc.http.inject({ method: 'POST', url: `/v1/partner/webhook-deliveries/${deliveryId}/redeliveries`, headers: noBody() })).statusCode).toBe(409);
+  });
+
+  test('N-T15 시험 웹훅은 관리자만, 켜진 자기 주소로만, 1분에 한 번 보낸다 [ASVS v5.0.0-8.2.2]', async () => {
+    const created = JSON.parse((await create()).payload);
+    const send = (tenant = TENANT, role: 'partner_admin' | 'partner_member' = 'partner_admin') =>
+      svc.http.inject({ method: 'POST', url: `/v1/partner/webhooks/${created.endpointId}/test-deliveries`, headers: identity.partner(tenant, role) });
+    expect((await send(TENANT, 'partner_member')).statusCode).toBe(403);
+    const first = await send();
+    expect(first.statusCode).toBe(202);
+    expect(JSON.parse(first.payload)).toMatchObject({ eventType: 'webhook.test', status: 'PENDING', attemptCount: 0 });
+    const again = await send();
+    expect([again.statusCode, JSON.parse(again.payload).type]).toEqual([409, expect.stringMatching(/webhook-test-too-soon$/)]);
+    expect((await send(OTHER)).statusCode).toBe(404);
+    expect((await update(created.endpointId, { status: 'DISABLED' }, '"1"')).statusCode).toBe(200);
+    const off = await send();
+    expect([off.statusCode, JSON.parse(off.payload).type]).toEqual([409, expect.stringMatching(/webhook-endpoint-disabled$/)]);
+    expect([...store.deliveries.values()].filter((d) => d.endpointId === created.endpointId)).toHaveLength(1);
   });
 
   test('N-T15 저장소도 판이 다르면 conflict다', async () => {

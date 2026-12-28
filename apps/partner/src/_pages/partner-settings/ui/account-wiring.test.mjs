@@ -29,7 +29,7 @@ test('I-T53 ③ SCR-020 내 계정은 ?state=가 없으면 실제 보안 줄을 
   assert.match(page, /ACCOUNT_STATES|PreviewStateSwitcher/);
 });
 
-test('I-T53 ③ 실제 보안 줄은 partner-live의 여섯 함수만 부르고 fetch를 직접 만들지 않으며 otpauth 주소를 글로 보인다', () => {
+test('I-T53 ③ 실제 보안 줄은 partner-live의 여섯 함수만 부르고 fetch를 직접 만들지 않는다', () => {
   needLive();
   // 읽기 둘은 질의 파일을 거친다
   for (const [name, query] of [['getPartnerAuthSecuritySettings', 'securitySettingsQuery'], ['getPartnerAuthSessions', 'signedInDevicesQuery']]) {
@@ -47,13 +47,7 @@ test('I-T53 ③ 실제 보안 줄은 partner-live의 여섯 함수만 부르고 
     assert.match(api, new RegExp(`export async function ${name}\\(`), `${name}이 partner-live.ts에 없다`);
   }
   assert.doesNotMatch(live, /\bfetch\s*\(/);
-  // QR 라이브러리가 없어 otpauth 주소와 비밀 키를 글로 보인다(계획 §4 [가정])
-  assert.match(live, /otpauthUri/);
-  assert.match(live, /totpSecretOf\(/);
-  assert.match(live, /totpSecretText\(/);
-  assert.match(live, /비밀 키/);
-  assert.match(live, /data-testid="totp-secret"/);
-  assert.doesNotMatch(live, /QRCode|qrcode|qr-code|<canvas|new\s+Canvas/i);
+  // QR과 설정 키를 어떻게 보이는지는 화면을 여는 시험이 본다(AS-18 ②)
   // 네 줄(비밀번호·인증 앱·패스키·복구 코드)과 비밀번호·패스키 바꾸기는 화면을 여는 시험이 본다(AS-11~AS-14, AS-18)
   assert.doesNotMatch(live, /다음 기능/);
 });

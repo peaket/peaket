@@ -54,14 +54,39 @@ test('AS-18 ① I-T53 ③ 복구 코드 다시 만들기: 재인증 뒤 한 번 
   assert.equal(s.server.calls.find((c) => c.path.endsWith('/recovery-codes')).headers['x-reauth-token'], 'reauth-token-1');
 });
 
-test('AS-18 ② I-T53 ③ 인증 앱 다시 등록: 재인증 → 비밀 키 → 코드 확인 → 새 복구 코드', async (t) => {
+/** 왼쪽 위 7×7 찾기 무늬. 실제 QR이면 늘 이 모양이다 */
+const FINDER = ['1111111', '1000001', '1011101', '1011101', '1011101', '1000001', '1111111'];
+const qrIn = (s) => s.shown((n) => n.getAttribute('role') === 'img' && n.getAttribute('aria-label') === '인증 앱 등록 QR' && dialog(s).contains(n));
+
+test('AS-18 ② I-T53 ③ 인증 앱 다시 등록: 재인증 → QR → 코드 확인 → 새 복구 코드. 설정 키는 펼칠 때만 보이고 등록 주소 원문은 보이지 않는다', async (t) => {
   const s = await openAccount(t);
   await press(s, '인증 앱 다시 등록');
   await reauthenticate(s);
-  await s.until(() => textOf(dialog(s)).replace(/\s/g, '').includes(SECRET), '비밀 키');
-  await fill(s, '인증 앱의 6자리 코드', '123456', dialog(s));
+  await s.until(() => qrIn(s).length === 1, 'QR');
+  const cells = s.all((n) => n.tag === 'i' && qrIn(s)[0].contains(n)).map((n) => (n.getAttribute('class') === 'on' ? '1' : '0'));
+  const size = Math.sqrt(cells.length);
+  assert.deepEqual(FINDER.map((_, r) => cells.slice(r * size, r * size + 7).join('')), FINDER, '실제 QR 무늬가 아니다');
+  const shownKey = () => textOf(dialog(s)).replace(/\s/g, '').includes(SECRET);
+  assert.equal(shownKey(), false, '설정 키가 처음부터 보인다');
+  await press(s, 'QR을 찍을 수 없나요?', dialog(s));
+  assert.equal(shownKey(), true);
+  assert.ok(!textOf(dialog(s)).includes('otpauth:'), '등록 주소를 글로 보인다');
+  await fill(s, '새로 등록한 인증 앱의 6자리 코드', '123456', dialog(s));
   await press(s, '인증 앱 등록을 마칩니다', dialog(s));
   await keepsCodes(s);
+});
+
+test('AS-18 ⑤ 새 복구 코드는 한 번에 모두 복사한다', async (t) => {
+  const s = await openAccount(t);
+  const copied = [];
+  Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: async (text) => void copied.push(text) }, configurable: true });
+  t.after(() => delete globalThis.navigator.clipboard);
+  await press(s, /다시 만들기/);
+  await reauthenticate(s);
+  await says(s, CODES[9]);
+  await press(s, '복구 코드 모두 복사', dialog(s));
+  await says(s, '복사했습니다');
+  assert.deepEqual(copied, [CODES.join('\n')]);
 });
 
 test('AS-18 ③ I-T53 ③ 다른 기기 로그아웃: 재인증 토큰을 머리로 보내고 목록에서 사라진다 [ASVS v5.0.0-7.5.2]', async (t) => {

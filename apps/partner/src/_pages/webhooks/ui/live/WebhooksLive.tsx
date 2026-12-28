@@ -13,6 +13,8 @@ import { webhooksQuery } from '../../model/queries';
 import { useEndpointChoice } from '../../model/use-endpoint-choice';
 import { useEndpointEditor } from '../../model/use-endpoint-editor';
 import { useSigningSecret } from '../../model/use-signing-secret';
+import { useTestDelivery } from '../../model/use-test-delivery';
+import { UseCases } from '../UseCases';
 import { DeliverySection } from './DeliverySection';
 import { EndpointAddress } from './EndpointAddress';
 import { adminButton, MEMBER_WHY } from './member-gate';
@@ -29,6 +31,7 @@ export function LiveWebhooksPage() {
   const [notice, setNotice] = useState<WebhookNotice | null>(null);
   const signing = useSigningSecret({ endpoint, setNotice });
   const editor = useEndpointEditor({ endpoint, setNotice, showNewSecret: signing.showNewSecret, onCreated: chooseCreated, onCreateLost: startCreating });
+  const test = useTestDelivery({ endpointId: endpoint?.endpointId ?? null, setNotice });
   const view = endpoint ? endpointView(endpoint) : null;
 
   return (
@@ -42,13 +45,15 @@ export function LiveWebhooksPage() {
       <div className="banner banner-info" role="note">
         <i className="ic ic-info" aria-hidden="true" />
         <div className="banner-body">
-          웹훅은 판매·취소·매진·정산 같은 일이 생기면 피켓이 파트너 회사의 서버 주소로 바로 알려 주는 기능입니다. 이름·연락처·좌석 번호는 보내지 않습니다.
+          웹훅은 판매·취소·매진·정산 같은 일이 생기면 피켓이 파트너 회사의 서버 주소로 바로 알려 주는 기능입니다. 회계 시스템이나 사내 메신저가 콘솔을
+          계속 확인하지 않아도 됩니다. 이름·연락처·좌석 번호는 보내지 않습니다. 쓰지 않아도 판매와 정산에는 영향이 없습니다.
         </div>
       </div>
+      <UseCases />
       {isMember ? (
         <div className="banner banner-warning" role="note" id={MEMBER_WHY}>
           <i className="ic ic-lock" aria-hidden="true" />
-          <div className="banner-body">웹훅 등록·서명 비밀 재발급·다시 보내기는 파트너 관리자만 할 수 있습니다</div>
+          <div className="banner-body">웹훅 등록·서명 비밀 재발급·다시 보내기는 파트너 관리자만 할 수 있습니다. 등록된 설정과 발송 기록은 볼 수 있습니다</div>
         </div>
       ) : null}
       {notice && notice.endpointId === (endpoint?.endpointId ?? null) ? (
@@ -100,7 +105,7 @@ export function LiveWebhooksPage() {
                 </button>
               )}
             </div>
-            <EndpointAddress endpoint={endpoint} editor={editor} />
+            <EndpointAddress endpoint={endpoint} editor={editor} test={test} />
             <SigningSecretSection endpoint={endpoint} signing={signing} />
           </section>
 
@@ -111,7 +116,7 @@ export function LiveWebhooksPage() {
         </div>
       ) : null}
 
-      <DeliverySection endpointId={endpoint?.endpointId ?? null} setNotice={setNotice} />
+      <DeliverySection endpointId={endpoint?.endpointId ?? null} isEndpointOff={endpoint?.status === 'DISABLED'} setNotice={setNotice} />
       {signing.isConfirming && endpoint ? <RotateSecretDialog signing={signing} /> : null}
     </>
   );

@@ -26,6 +26,9 @@ export interface WebhookStore {
   findDelivery(promoterId: string, deliveryId: string): Promise<WebhookDeliveryRecord | undefined>;
   redeliver(promoterId: string, deliveryId: string, now: Date): Promise<WebhookDeliveryRecord | 'not-found' | 'conflict'>;
 
+  /** 그 판매자 끝점의 시험 발송 행을 넣는다. 같은 webhook-id가 이미 있으면 넣지 않고 false */
+  insertTestDelivery(promoterId: string, record: WebhookDeliveryRecord): Promise<boolean>;
+
   // ---- 발송기(BUILD_ORDER BAT-610 잔여, N-T15·N-T5) ----
   listActiveEndpoints(promoterId: string): Promise<WebhookEndpointRecord[]>;
   findEndpointById(endpointId: string): Promise<WebhookEndpointRecord | undefined>;
@@ -33,6 +36,7 @@ export interface WebhookStore {
   listDueDeliveries(now: Date, limit: number): Promise<WebhookDeliveryRecord[]>;
   /** 끝나지 않은 배달의 결과를 적는다. notice가 있으면 배달이 실제로 바뀔 때만 같은 트랜잭션에서 파트너 알림함에 넣는다(ADR-0509 결정 2) */
   saveDelivery(record: WebhookDeliveryRecord, notice?: PartnerInboxEntry): Promise<void>;
+  /** 시험 발송은 세지 않는다 */
   countDeadSince(endpointId: string, since: Date): Promise<number>;
   lastSuccessAt(endpointId: string): Promise<Date | null>;
   /** 켜진 주소를 FAILING으로 끈다. notice가 있으면 이번에 꺼졌을 때만 같은 트랜잭션에서 파트너 알림함에 넣는다 */

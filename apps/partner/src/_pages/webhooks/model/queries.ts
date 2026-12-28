@@ -21,6 +21,16 @@ export function webhooksChanged(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: webhooksQuery.queryKey });
 }
 
+/** 그 주소로 새로 보냈거나 다시 보냈다. 상태로 거른 기록도 모두 다시 받는다 */
+export function deliveriesChanged(client: QueryClient, endpointId: string): void {
+  void client.invalidateQueries({ queryKey: apiKey('/v1/partner/webhooks/{endpointId}/deliveries', { params: { endpointId } }) });
+}
+
+/** 방금 만든 발송의 결과를 기다리는 동안 다시 읽는 간격. 서버의 발송 작업은 5초마다 돈다 */
+const RESULT_POLL_MS = 3_000;
+/** 이보다 오래 '보내는 중'이면 기다려서 바뀔 일이 아니다 */
+const RESULT_WAIT_MS = 60_000;
+
 /** 한 주소의 발송 기록 최근 50건 */
 export const deliveriesQuery = (endpointId: string, status: 'all' | WebhookDelivery['status']) => {
   const query = { ...(status === 'all' ? {} : { status: [status] }), limit: 50 };
@@ -28,5 +38,6 @@ export const deliveriesQuery = (endpointId: string, status: 'all' | WebhookDeliv
     queryKey: apiKey('/v1/partner/webhooks/{endpointId}/deliveries', { params: { endpointId }, query }),
     queryFn: ({ signal }) => listWebhookDeliveries(endpointId, query, signal),
     ...FRESHNESS.account,
+    refetchInterval: ({ state }) => (state.data?.items.some((d) => d.status === 'PENDING' && Date.now() - Date.parse(d.createdAt) < RESULT_WAIT_MS) ? RESULT_POLL_MS : false),
   });
 };

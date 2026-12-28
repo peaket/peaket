@@ -8,14 +8,18 @@ import { isPublicAddress } from '../domain/public-address.js';
 import {
   checkWebhookUrl,
   deliveryView,
+  endpointDisabled,
   endpointView,
   newWebhookSecret,
   parseIfMatch,
   redeliveryConflict,
   rotationRef,
   rotationTooSoon,
+  testTooSoon,
+  WEBHOOK_TEST_EVENT,
   webhookUrlNotAllowed,
   type DeliveryStatus,
+  type WebhookDeliveryRecord,
   type WebhookDeliveryView,
   type WebhookEndpointRecord,
   type WebhookEndpointView,
@@ -46,6 +50,9 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
 const MIN_ROTATION_MS = 60_000;
 /** 옛 비밀로도 함께 서명해 보내는 시간(1일). 파트너가 새 비밀을 배포하는 동안 서명 검증이 끊기지 않게 한다 */
 const PREVIOUS_SECRET_MS = 24 * 60 * 60 * 1000;
+
+/** 시험 웹훅의 최소 간격. 남의 서버로 요청을 쏟는 데 쓰지 못하게 한다 */
+const TEST_INTERVAL_MS = 60_000;
 
 export class Webhooks {
   constructor(private readonly d: NotifyDeps) {}
@@ -175,6 +182,35 @@ export class Webhooks {
   async deliveries(promoterId: string, endpointId: string, status: readonly DeliveryStatus[] | undefined, limit: number): Promise<{ items: WebhookDeliveryView[]; nextCursor: null }> {
     if (!(await this.d.store.findEndpoint(promoterId, endpointId))) throw this.#denied('endpoint');
     return { items: (await this.d.store.listDeliveries(promoterId, endpointId, status, limit)).map(deliveryView), nextCursor: null };
+  }
+
+  /**
+   * 시험 웹훅 하나를 대기열에 올린다. 구독과 상관없이 그 주소로만 가고 서명은 실제 웹훅과 같다.
+   * webhook-id를 분마다 하나로 정해, 여러 번 눌러도 1분에 한 번만 간다.
+   */
+  async sendTest(promoterId: string, endpointId: string): Promise<WebhookDeliveryView> {
+    return guard(async () => {
+      const endpoint = await this.d.store.findEndpoint(promoterId, endpointId);
+      if (!endpoint) throw this.#denied('endpoint');
+      if (endpoint.status !== 'ACTIVE') throw endpointDisabled();
+      const now = new Date(this.d.clock.now());
+      const record: WebhookDeliveryRecord = {
+        deliveryId: uuidv7(this.d.clock),
+        endpointId,
+        webhookId: `webhook-test:${endpointId}:${Math.floor(now.getTime() / TEST_INTERVAL_MS)}`,
+        eventType: WEBHOOK_TEST_EVENT,
+        status: 'PENDING',
+        attemptCount: 0,
+        lastHttpStatus: null,
+        lastError: null,
+        nextAttemptAt: now,
+        createdAt: now,
+        finishedAt: null,
+        payload: { type: WEBHOOK_TEST_EVENT, timestamp: now.toISOString(), data: { endpointId } },
+      };
+      if (!(await this.d.store.insertTestDelivery(promoterId, record))) throw testTooSoon();
+      return deliveryView(record);
+    });
   }
 
   /** 끝난 발송(SUCCEEDED·DEAD)을 같은 본문으로 다시 대기열에 올린다. 아직 보내는 중(PENDING·RETRYING)이면 409다 */

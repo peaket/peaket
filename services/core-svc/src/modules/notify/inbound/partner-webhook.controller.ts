@@ -7,6 +7,8 @@ import {
   CreatePartnerWebhookResponse,
   CreatePartnerWebhookSecretRotationParams,
   CreatePartnerWebhookSecretRotationResponse,
+  CreatePartnerWebhookTestDeliveryParams,
+  CreatePartnerWebhookTestDeliveryResponse,
   ListPartnerWebhookDeliveriesParams,
   ListPartnerWebhookDeliveriesQueryParams,
   ListPartnerWebhookDeliveriesResponse,
@@ -90,6 +92,19 @@ export class PartnerWebhookController {
   ) {
     void reply.header('cache-control', 'no-store');
     return this.webhooks.deliveries(tenantOf(me), params.endpointId, q.status, q.limit ?? 20);
+  }
+
+  @Post('webhooks/:endpointId/test-deliveries')
+  @HttpCode(202)
+  @ContractRouteSchema({ responses: { 202: CreatePartnerWebhookTestDeliveryResponse } })
+  @Roles(['partner_admin'])
+  async sendTest(
+    @ContractParams(CreatePartnerWebhookTestDeliveryParams) params: z.output<typeof CreatePartnerWebhookTestDeliveryParams>,
+    @CurrentPrincipal() me: Principal,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    void reply.header('cache-control', 'no-store');
+    return this.webhooks.sendTest(tenantOf(me), params.endpointId);
   }
 
   @Post('webhook-deliveries/:deliveryId/redeliveries')

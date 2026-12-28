@@ -6,10 +6,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { beginTotp, endDevice, recreateRecoveryCodes, securityChanged, securityFailureText, securitySettingsQuery, signedInDevicesQuery, type DeviceView } from '../model/account-security';
 import { passkeysQuery } from '../model/passkeys';
+import type { TotpEnrollment } from '../model/totp-setup';
 import { PasswordDialog, RecoveryCodesDialog, TotpDialog } from './AccountSecurityDialogs';
 
 type Job = { kind: 'totp' } | { kind: 'recovery' } | { kind: 'device'; device: DeviceView };
-type Flow = { kind: 'idle' } | { kind: 'password' } | { kind: 'reauth'; job: Job } | { kind: 'working' } | { kind: 'totp'; otpauthUri: string } | { kind: 'codes'; codes: string[] };
+type Flow = { kind: 'idle' } | { kind: 'password' } | { kind: 'reauth'; job: Job } | { kind: 'working' } | { kind: 'totp'; enrollment: TotpEnrollment } | { kind: 'codes'; codes: string[] };
 interface Notice {
   text: string;
   isError: boolean;
@@ -56,7 +57,7 @@ export function AccountSecurity() {
   async function run(job: Job, reauthToken: string) {
     setFlow({ kind: 'working' });
     try {
-      if (job.kind === 'totp') return setFlow({ kind: 'totp', otpauthUri: await beginTotp(reauthToken) });
+      if (job.kind === 'totp') return setFlow({ kind: 'totp', enrollment: await beginTotp(reauthToken) });
       if (job.kind === 'recovery') return showCodes(await recreateRecoveryCodes(reauthToken));
       await endDevice(job.device.sessionId, reauthToken);
       end({ text: job.device.isCurrent ? '이 기기의 다른 로그인을 끊었습니다' : `'${job.device.name}' 로그인을 끊었습니다`, isError: false });
@@ -135,7 +136,7 @@ export function AccountSecurity() {
         />
       ) : null}
       {flow.kind === 'totp' ? (
-        <TotpDialog otpauthUri={flow.otpauthUri} onConfirmed={showCodes} onOver={(text) => end({ text, isError: true })} onClose={() => end({ text: KEPT_TOTP, isError: false })} />
+        <TotpDialog enrollment={flow.enrollment} onConfirmed={showCodes} onOver={(text) => end({ text, isError: true })} onClose={() => end({ text: KEPT_TOTP, isError: false })} />
       ) : null}
       {flow.kind === 'codes' ? <RecoveryCodesDialog codes={flow.codes} onClose={() => setFlow(IDLE)} /> : null}
     </>

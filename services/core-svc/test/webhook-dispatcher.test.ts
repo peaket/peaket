@@ -2,7 +2,7 @@
 import { fakeClock } from '@peaket/platform';
 import { createHmac, randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { MemoryWebhookStore, WebhookDispatcher, WebhookWorker, retryDelayMs } from '../src/modules/notify/index.js';
+import { MemoryWebhookStore, WebhookDispatcher, Webhooks, WebhookWorker, retryDelayMs, webhookSignature } from '../src/modules/notify/index.js';
 import { WEBHOOK_DUE_BATCH, WEBHOOK_ENDPOINT_CONCURRENCY } from '../src/modules/notify/application/dispatcher.js';
 import type { WebhookEndpointRecord } from '../src/modules/notify/domain/webhook.js';
 import type { WebhookTransport } from '../src/modules/notify/domain/ports.js';
@@ -10,6 +10,8 @@ import { onceOf } from './support.js';
 
 const NOW = new Date('2026-11-15T00:00:00.000Z');
 const PROMOTER = randomUUID();
+const SECRET = `whsec_${Buffer.from('new-key-of-this-test-32-bytes---').toString('base64')}`;
+const OLD_SECRET = `whsec_${Buffer.from('old-key-of-this-test-32-bytes---').toString('base64')}`;
 
 const endpoint = (o: Partial<WebhookEndpointRecord> = {}): WebhookEndpointRecord => ({
   endpointId: randomUUID(),
@@ -18,7 +20,7 @@ const endpoint = (o: Partial<WebhookEndpointRecord> = {}): WebhookEndpointRecord
   eventTypes: ['order.confirmed'],
   status: 'ACTIVE',
   disabledReason: null,
-  secret: 'whsec_test',
+  secret: SECRET,
   previousSecret: null,
   secretIssuedAt: new Date('2026-11-01T00:00:00Z'),
   previousSecretValidUntil: null,
@@ -40,7 +42,7 @@ const dispatcher = (store: MemoryWebhookStore, transport: WebhookTransport) => n
 describe('N-T5·N-T15 웹훅 발송기', () => {
   test('Standard Webhooks 서명은 id.timestamp.body HMAC이고 옛 비밀을 24시간 함께 보낸다 [ASVS v5.0.0-11.4.1] [ASVS v5.0.0-11.4.3]', async () => {
     const store = new MemoryWebhookStore();
-    const e = endpoint({ previousSecret: 'whsec_old', previousSecretValidUntil: new Date(NOW.getTime() + 60_000) });
+    const e = endpoint({ previousSecret: OLD_SECRET, previousSecretValidUntil: new Date(NOW.getTime() + 60_000) });
     await store.insertEndpoint(e, onceOf('CREATE_PARTNER_WEBHOOK'));
     const receiver = new Receiver([200]);
     const d = dispatcher(store, receiver);
@@ -51,11 +53,38 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
     const call = receiver.calls[0]!;
     const body = JSON.stringify({ type: 'order.confirmed', timestamp: NOW.toISOString(), data: { orderId: 'o1' } });
     expect(call.body).toBe(body);
-    const expectedNew = `v1,${createHmac('sha256', 'whsec_test').update(`${delivery!.webhookId}.${Math.floor(NOW.getTime() / 1000)}.${body}`).digest('base64')}`;
-    const expectedOld = `v1,${createHmac('sha256', 'whsec_old').update(`${delivery!.webhookId}.${Math.floor(NOW.getTime() / 1000)}.${body}`).digest('base64')}`;
+    const expectedNew = `v1,${createHmac('sha256', 'new-key-of-this-test-32-bytes---').update(`${delivery!.webhookId}.${Math.floor(NOW.getTime() / 1000)}.${body}`).digest('base64')}`;
+    const expectedOld = `v1,${createHmac('sha256', 'old-key-of-this-test-32-bytes---').update(`${delivery!.webhookId}.${Math.floor(NOW.getTime() / 1000)}.${body}`).digest('base64')}`;
     expect(call.headers['webhook-signature']).toBe(`${expectedNew} ${expectedOld}`);
     expect(call.headers['webhook-id']).toBe(delivery!.webhookId);
     expect(store.deliveries.get(delivery!.deliveryId)).toMatchObject({ status: 'SUCCEEDED', attemptCount: 1 });
+  });
+
+  test('N-T5 서명은 Standard Webhooks 공개 예시 값과 같다(공개 라이브러리로 확인된다)', () => {
+    // 값의 출처: standard-webhooks 저장소의 라이브러리 시험(비밀·ID·시각·본문·서명)
+    expect(webhookSignature(['whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'], 'msg_p5jXN8AQM9LWM0D4loKWxJek', 1614265330, '{"test": 2432232314}')).toBe('v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=');
+  });
+
+  test('N-T15 시험 웹훅은 한 번만 보내고, 실패가 쌓여도 다시 보내거나 주소를 끄거나 알림을 남기지 않는다', async () => {
+    const store = new MemoryWebhookStore();
+    const e = endpoint({ eventTypes: [] });
+    await store.insertEndpoint(e, onceOf('CREATE_PARTNER_WEBHOOK'));
+    let now = NOW.getTime();
+    const webhooks = new Webhooks({ store, clock: { ...fakeClock(), now: () => now } });
+    const receiver = new Receiver(Array(60).fill(500));
+    const d = dispatcher(store, receiver);
+    // 끄는 문턱(DEAD 50건)을 넘긴다
+    for (let i = 0; i < 60; i += 1) {
+      await webhooks.sendTest(PROMOTER, e.endpointId);
+      expect(await d.processDue(new Date(now))).toMatchObject({ attempted: 1, dead: 1, retrying: 0, disabled: [] });
+      now += 60_000;
+    }
+    expect(receiver.calls).toHaveLength(60);
+    expect(JSON.parse(receiver.calls[0]!.body)).toEqual({ type: 'webhook.test', timestamp: NOW.toISOString(), data: { endpointId: e.endpointId } });
+    expect(store.endpoints.get(e.endpointId)!.status).toBe('ACTIVE');
+    expect(await store.inbox.list({ promoterId: PROMOTER, accountId: randomUUID() }, { cursor: null, limit: 10 })).toEqual([]);
+    // 시험 실패는 그 뒤 실제 발송이 실패했을 때 끄는 셈에도 들지 않는다
+    expect(await store.countDeadSince(e.endpointId, new Date(0))).toBe(0);
   });
 
   test('N-T5 5xx는 1분·5분·30분·2시간·6시간·12시간 뒤 다시 보내고 마지막에 DEAD다', async () => {

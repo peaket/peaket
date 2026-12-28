@@ -3,11 +3,11 @@
 // 단계가 넘어가면 부품이 사라지므로 비밀번호·코드 입력값도 함께 사라진다.
 import { OTPInput } from '@peaket/ds/OTPField';
 import { useState, type FormEvent, type ReactNode, type Ref } from 'react';
-import { QrPattern } from '@peaket/ds/RotatingQR';
-import { totpSecretText } from '@/shared/lib/otpauth';
+import { TotpSetupValues, type TotpSetup } from '@/features/totp-setup';
 import { PASSWORD_HINT, PASSWORD_REJECT_HINT } from '@/shared/lib/password-rules';
+import { CopyButton } from '@/shared/ui/CopyButton';
 import { PasswordInput } from '@/shared/ui/PasswordInput';
-import { passwordIssue, setupCodeOf, type TotpSetup } from '../model/invite-live';
+import { passwordIssue, setupCodeOf } from '../model/invite-live';
 import { TextButton } from './AuthFrame';
 
 interface StepProps {
@@ -41,33 +41,6 @@ function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }
       {busy ? <span className="spinner" aria-hidden="true" /> : null}
       {children}
     </button>
-  );
-}
-
-const COPY_RESULT_TEXT = { copied: '복사했습니다', failed: '복사하지 못했습니다. 글자를 직접 골라 복사해 주세요' } as const;
-
-/** 값을 클립보드에만 복사한다. 권한이 없거나 막히면 직접 고르게 안내한다 */
-function CopyButton({ text, label, describedBy }: { text: string; label: string; describedBy?: string }) {
-  const [result, setResult] = useState<keyof typeof COPY_RESULT_TEXT | null>(null);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setResult('copied');
-    } catch {
-      setResult('failed');
-    }
-  }
-  return (
-    <div className="col">
-      <button className="btn btn-outline btn-block" type="button" aria-describedby={describedBy} onClick={() => void copy()}>
-        <i className="ic ic-copy" aria-hidden="true" />
-        {label}
-      </button>
-      {/* 화면 낭독기가 바뀐 글을 읽도록 빈 채로 먼저 둔다 */}
-      <span className="hint" role="status" style={result ? { marginTop: 6 } : undefined}>
-        {result ? COPY_RESULT_TEXT[result] : null}
-      </span>
-    </div>
   );
 }
 
@@ -154,10 +127,10 @@ export function TotpStep({
           <StepHeading id="iv-totp-t" headingRef={headingRef}>
             인증 앱 등록
           </StepHeading>
-          <p className="t-sm muted max-md:hidden">휴대폰의 인증 앱으로 QR을 찍습니다. 인증 앱이 이 기기에 있으면 설정 키를 복사해 붙여 넣습니다.</p>
+          <p className="t-sm muted max-md:hidden">휴대폰의 인증 앱으로 QR을 찍습니다. 찍을 수 없으면 설정 키를 복사해 붙여 넣습니다.</p>
           <p className="t-sm muted md:hidden">다른 기기의 인증 앱으로 아래 QR을 찍거나, 이 휴대폰의 인증 앱에 설정 키를 붙여 넣습니다.</p>
         </div>
-        {setup ? <SetupValues setup={setup} /> : null}
+        {setup ? <TotpSetupValues setup={setup} /> : null}
         {!setup && busy ? (
           <p className="t-sm muted" role="status">
             설정 키를 만들고 있습니다
@@ -202,32 +175,6 @@ export function TotpStep({
         </form>
       ) : null}
     </>
-  );
-}
-
-/** QR과 설정 키. 둘은 같은 내용이라 QR을 그리지 못해도 등록할 수 있다 */
-function SetupValues({ setup }: { setup: TotpSetup }) {
-  return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-5">
-      {/* 등록 주소를 담은 QR은 한 변이 49칸 안팎이라, 휴대폰이 읽기 쉽게 보드의 견본(29칸, 164px)보다 크게 그린다 */}
-      {setup.qr ? (
-        <div className="w-[196px] flex-none self-center md:self-start">
-          <QrPattern matrix={setup.qr} label="인증 앱 등록 QR. 설정 키와 같은 내용입니다" />
-        </div>
-      ) : null}
-      <div className="col grow" style={{ gap: 8 }}>
-        <p className="label" id="iv-key-l">
-          설정 키
-        </p>
-        <p className="code px-3.5 py-2.5 text-center text-[15px] leading-[22px] md:px-3 md:text-left md:text-[14px] md:leading-[20px]" aria-labelledby="iv-key-l">
-          {totpSecretText(setup.setupKey)}
-        </p>
-        <CopyButton text={setup.setupKey} label="설정 키 복사" describedBy="iv-key-h" />
-        <span className="hint" id="iv-key-h">
-          인증 앱에서 설정 키로 계정을 추가하는 메뉴를 고른 뒤 붙여 넣습니다
-        </span>
-      </div>
-    </div>
   );
 }
 

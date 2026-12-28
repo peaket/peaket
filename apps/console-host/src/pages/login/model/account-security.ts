@@ -7,6 +7,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { failureOf, readOps } from '@/shared/api/ops-read';
 import { refreshOpsToken } from '@/shared/api/refresh';
 import { passwordIssue, passwordRejectionText } from './invite';
+import { type TotpEnrollment, totpEnrollmentOf } from './totp-setup';
 
 const SETTINGS = '/v1/ops/auth/security-settings';
 const DEVICES = '/v1/ops/auth/sessions';
@@ -53,8 +54,8 @@ function deviceViewOf({ sessionId, deviceName, lastActiveAt, current, otherSessi
 }
 
 /** 인증 앱 다시 등록을 시작한다. 확인할 때까지 지금 인증 앱이 그대로 쓰인다 */
-export async function beginTotp(reauthToken: string): Promise<string> {
-  return (await readOps((ops) => ops.createOpsAuthTotpEnrollment(withToken(reauthToken)))).otpauthUri;
+export async function beginTotp(reauthToken: string): Promise<TotpEnrollment> {
+  return totpEnrollmentOf((await readOps((ops) => ops.createOpsAuthTotpEnrollment(withToken(reauthToken)))).otpauthUri);
 }
 
 /** 새 인증 앱의 코드로 등록을 마치고 새 복구 코드를 받는다 */

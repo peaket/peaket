@@ -53,6 +53,15 @@ describe('V-T34 발송 때의 SSRF 막기', () => {
     expect(urls).toEqual(['manual https://partner.example.com/hook']);
   });
 
+  test('V-T34 응답을 받지 못한 까닭을 원문 대신 분류로 남긴다', async () => {
+    const failing = (cause: { code: string }) =>
+      new HttpsWebhookTransport({ lookup, fetch: (async () => Promise.reject(new TypeError('fetch failed', { cause }))) as typeof fetch });
+    await expect(failing({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }).send(INPUT)).rejects.toMatchObject({ code: 'TLS' });
+    await expect(failing({ code: 'ECONNREFUSED' }).send(INPUT)).rejects.toMatchObject({ code: 'CONNECTION' });
+    const unknownName = new HttpsWebhookTransport({ lookup: async () => Promise.reject(Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' })), fetch: (async () => new Response(null)) as typeof fetch });
+    await expect(unknownName.send(INPUT)).rejects.toMatchObject({ code: 'DNS_FAILED' });
+  });
+
   test('V-T34 ④ 응답이 64KiB를 넘거나 10초 안에 오지 않으면 끊는다 [ASVS v5.0.0-15.2.2]', async () => {
     const endless = new ReadableStream<Uint8Array>({ pull: (c) => c.enqueue(new Uint8Array(1024)) });
     await expect(transport(endless).send(INPUT)).rejects.toThrow('64KiB');
@@ -68,7 +77,7 @@ describe('V-T34 발송 때의 SSRF 막기', () => {
         lookup,
         fetch: ((_url: URL | string, init?: RequestInit) => new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))) as typeof fetch,
       });
-      await expect(silent.send(INPUT)).rejects.toMatchObject({ name: 'TimeoutError' });
+      await expect(silent.send(INPUT)).rejects.toMatchObject({ code: 'TIMEOUT' });
     } finally {
       AbortSignal.timeout = real;
     }

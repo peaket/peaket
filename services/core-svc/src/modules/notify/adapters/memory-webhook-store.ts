@@ -2,7 +2,7 @@
 import type { PartnerInboxEntry } from '../domain/partner-inbox.js';
 import { MemoryIdempotency } from '../../catalog/index.js';
 import type { WebhookRequestOnce, WebhookStore } from '../domain/ports.js';
-import { type DeliveryStatus, rotationRef, type WebhookDeliveryRecord, type WebhookEndpointRecord } from '../domain/webhook.js';
+import { type DeliveryStatus, rotationRef, WEBHOOK_TEST_EVENT, type WebhookDeliveryRecord, type WebhookEndpointRecord } from '../domain/webhook.js';
 import { MemoryPartnerInboxStore } from './memory-partner-inbox-store.js';
 
 export class MemoryWebhookStore implements WebhookStore {
@@ -68,6 +68,13 @@ export class MemoryWebhookStore implements WebhookStore {
     return next;
   }
 
+  async insertTestDelivery(promoterId: string, record: WebhookDeliveryRecord) {
+    if (!(await this.findEndpoint(promoterId, record.endpointId))) return false;
+    const before = this.deliveries.size;
+    await this.insertDeliveries([record]);
+    return this.deliveries.size > before;
+  }
+
   async listActiveEndpoints(promoterId: string) {
     return (await this.listEndpoints(promoterId)).filter((e) => e.status === 'ACTIVE');
   }
@@ -92,7 +99,7 @@ export class MemoryWebhookStore implements WebhookStore {
     if (notice) this.inbox.insert(notice);
   }
   async countDeadSince(endpointId: string, since: Date) {
-    return [...this.deliveries.values()].filter((d) => d.endpointId === endpointId && d.status === 'DEAD' && (d.finishedAt?.getTime() ?? d.createdAt.getTime()) >= since.getTime()).length;
+    return [...this.deliveries.values()].filter((d) => d.endpointId === endpointId && d.status === 'DEAD' && d.eventType !== WEBHOOK_TEST_EVENT && (d.finishedAt?.getTime() ?? d.createdAt.getTime()) >= since.getTime()).length;
   }
   async lastSuccessAt(endpointId: string) {
     const rows = [...this.deliveries.values()].filter((d) => d.endpointId === endpointId && d.status === 'SUCCEEDED' && d.finishedAt !== null);

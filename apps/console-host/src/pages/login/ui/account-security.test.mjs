@@ -47,6 +47,8 @@ async function openMe(t, routes = {}) {
   await s.until(() => s.text().includes('비밀번호 바꾸기') && !s.text().includes('불러오는 중'), '보안 설정');
   return Object.assign(s, { client });
 }
+/** 설정 키를 펼치는 단추. 아이콘이 함께 들어 있어 이름으로 찾지 못한다 */
+const keyToggle = (s) => s.all((n) => n.tag === 'button' && n.children.includes('QR을 찍을 수 없나요?'))[0];
 const hasButton = (s, name) => s.all((n) => n.tag === 'button' && (n.getAttribute('aria-label') ?? '') === name).length > 0 || s.all((n) => n.tag === 'button').some((n) => n.children.join('').trim() === name);
 const inputs = (s) => s.all((n) => n.tag === 'input');
 const codeInput = (s) => inputs(s).find((n) => n.props.autoComplete === 'one-time-code');
@@ -83,9 +85,13 @@ test('SCR-028 ② [ASVS v5.0.0-7.5.1] 인증 앱은 재인증한 토큰으로만
   assert.deepEqual(s.server.writes(), [], '재인증하기 전에 등록을 시작했다');
   await reauth(s);
   assert.deepEqual(bodyOf(sent(s, 'POST', REAUTH)[0]), { act: 'ACCOUNT_SECURITY', password: TYPED_PW, code: '123456', withPasskey: false });
-  await s.until(() => s.text().includes('JBSW Y3DP EHPK 3PXP'), '설정 키');
+  await s.until(() => keyToggle(s) !== undefined, '등록 창');
+  assert.equal(s.text().includes('JBSW'), false, '묻기 전에 설정 키를 보였다');
+  assert.match(s.all((n) => n.tag === 'img').map((n) => n.props.src).join(), /^data:image\/png/);
+  await s.click(keyToggle(s));
+  assert.ok(s.text().includes('JBSW Y3DP EHPK 3PXP'));
   assert.equal(sent(s, 'POST', ENROLL)[0].headers['x-reauth-token'], 'tok-1');
-  assert.ok(s.text().includes(URI));
+  assert.equal(s.text().includes(URI), false, '등록 주소를 글로 보였다');
   await s.change(codeInput(s), '654 321');
   s.server.routes[`GET ${SETTINGS}`] = settingsOf({ recoveryCodesRemaining: 10 });
   await s.click(s.button('등록 마치기'));
@@ -102,7 +108,7 @@ test('SCR-028 ③ 새 앱의 코드가 틀리면 남은 횟수를 알리고 이�
   const s = await openMe(t, { [`POST ${CONFIRM}`]: status(422, 'reauth-code-invalid', {}, { remainingAttempts: 4 }) });
   await s.click(s.button('인증 앱 다시 등록'));
   await reauth(s);
-  await s.until(() => codeInput(s) !== undefined && s.text().includes('설정 키'), '등록 창');
+  await s.until(() => codeInput(s) !== undefined && keyToggle(s) !== undefined, '등록 창');
   await s.click(s.button('등록 마치기'));
   assert.match(s.alerts(), /숫자 6자리/);
   assert.equal(sent(s, 'POST', CONFIRM).length, 0, '빈 코드를 보냈다');
@@ -122,7 +128,7 @@ test('SCR-028 ④ 등록을 그만두면 지금 인증 앱을 그대로 쓴다�
   const s = await openMe(t);
   await s.click(s.button('인증 앱 다시 등록'));
   await reauth(s);
-  await s.until(() => s.text().includes('설정 키'), '등록 창');
+  await s.until(() => keyToggle(s) !== undefined, '등록 창');
   await s.click(s.button('그만두기'));
   assert.ok(s.text().includes('지금 인증 앱을 그대로 쓰세요'));
   assert.equal(sent(s, 'POST', CONFIRM).length, 0);

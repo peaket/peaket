@@ -58,7 +58,7 @@ test('N-T15 발송 상태: DLQ·성공만 다시 보낼 수 있다', () => {
   assert.equal(deliveryView({ ...base, status: 'RETRYING' }).canRedeliver, false);
   assert.equal(deliveryView({ ...base, status: 'DEAD' }).canRedeliver, true);
   assert.equal(deliveryView({ ...base, status: 'SUCCEEDED' }).canRedeliver, true);
-  assert.equal(deliveryResult({ ...base, lastError: 'TIMEOUT' }), '응답 없음(시간 초과)');
+  assert.equal(deliveryResult({ ...base, lastError: 'TIMEOUT' }), '10초 안에 응답 없음');
 });
 
 test('N-T15 구독: 이벤트를 켜고 끄며 8종 이름을 쓴다', () => {

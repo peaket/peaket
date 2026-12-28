@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { done, flat, held, nameOf, offline, ok, status, textOf } from '../../shared/lib/render.test.harness.mjs';
-import { blocked, consoleServer, openConsole } from '../../shared/lib/render.test.console.mjs';
+import { blocked, consoleServer, MEMBER, openConsole } from '../../shared/lib/render.test.console.mjs';
 
 const [A, B, C, D1, D2] = [1, 2, 3, 4, 5].map((n) => `0190f3a1-7c2e-7a00-8000-0000000025${String(n).padStart(2, '0')}`);
 const HOOKS = '/v1/partner/webhooks';
@@ -11,6 +11,7 @@ const LIST = `GET ${HOOKS}`;
 const CREATE = `POST ${HOOKS}`;
 const PATCH = (id) => `PATCH ${HOOKS}/${id}`;
 const ROTATE = (id) => `POST ${HOOKS}/${id}/secret-rotations`;
+const TEST = (id) => `POST ${HOOKS}/${id}/test-deliveries`;
 const DELIVERIES = (id) => `GET ${HOOKS}/${id}/deliveries`;
 const REDELIVER = (id) => `POST /v1/partner/webhook-deliveries/${id}/redeliveries`;
 const SECRET = 'whsec_FRESH0123456789';
@@ -369,4 +370,60 @@ test('N-T15 화면 ⑰ 방금 바꾼 비밀이라 거절되면(409) 창 안에 1
   await s.until(() => /방금 바꿨습니다/.test(s.alerts()), '까닭');
   assert.match(s.alerts(), /1분 뒤에 다시/);
   assert.doesNotMatch(s.alerts(), /새로 고친 뒤/);
+});
+
+test('N-T15 화면 ⑲ 실무자는 등록된 주소와 고른 이벤트를 채워진 채로 보되 고칠 수 없다', async (t) => {
+  const s = await openHooks(t, { 'GET /v1/partner/auth/sessions/me': ok(MEMBER) });
+  await s.until(() => byId(s, 'wh-url').props.disabled === true, '잠긴 주소 칸');
+  assert.deepEqual([url(s), picked(s)], ['https://a.example/hook', ['order.confirmed']]);
+  assert.ok(boxes(s).every((n) => blocked(n)));
+  // 다른 주소를 골라 보는 것은 된다
+  await s.change(byId(s, 'wh-endpoint'), B);
+  assert.equal(url(s), 'https://b.example/hook');
+  await s.click(s.button('시험 웹훅 보내기'));
+  assert.deepEqual(s.server.writes(), []);
+});
+
+test('N-T15 화면 ⑳ 시험 웹훅을 보내면 기록을 다시 읽어 결과를 보이고, 1분 안에 또 보내면 까닭을 알린다', async (t) => {
+  const s = await openHooks(t);
+  const sent = deliveryOf(D2, { eventType: 'webhook.test', status: 'PENDING', attemptCount: 0, lastHttpStatus: null, finishedAt: null });
+  s.server.routes[TEST(A)] = done(202, sent);
+  s.server.routes[DELIVERIES(A)] = ok({ items: [{ ...sent, status: 'SUCCEEDED', attemptCount: 1, lastHttpStatus: 204 }], nextCursor: null });
+  await s.click(s.button('시험 웹훅 보내기'));
+  await s.until(() => /시험 웹훅을 보냈습니다/.test(statuses(s)), '보냄');
+  await s.until(() => s.all((n) => n.tag === 'tr' && /시험 웹훅/.test(textOf(n)) && /204/.test(textOf(n)) && /성공/.test(textOf(n))).length === 1, '결과');
+  s.server.routes[TEST(A)] = status(409, 'webhook-test-too-soon');
+  await s.click(s.button('시험 웹훅 보내기'));
+  await s.until(() => /1분에 한 번/.test(s.alerts()), '까닭');
+});
+
+test('N-T15 화면 ㉑ 계속 실패해 꺼진 주소는 까닭을 알리고, 시험·다시 보내기를 막는다', async (t) => {
+  const off = endpointOf(A, 'https://a.example/hook', { status: 'DISABLED', disabledReason: 'FAILING' });
+  const s = await openHooks(t, { [LIST]: ok({ items: [off], nextCursor: null }) });
+  await s.until(() => s.buttons('다시 보내기').length > 0, '발송 기록');
+  assert.match(statuses(s), /5일 동안 한 번도 받지 못해 보내기를 멈췄습니다/);
+  assert.equal(s.buttons('시험 웹훅 보내기').length, 0);
+  assert.ok(blocked(s.button('다시 보내기')));
+  assert.match(s.described(s.button('다시 보내기')), /다시 켠 뒤에 보내세요/);
+  assert.ok(!blocked(s.button('다시 켜기')));
+});
+
+test('N-T15 화면 ㉒ 서버가 받지 않는 주소라고 하면(400) 주소 칸 아래에 까닭을 보이고 적은 값을 둔다', async (t) => {
+  const s = await openHooks(t, { [PATCH(A)]: status(400, 'webhook-url-not-allowed') });
+  await typeUrl(s, 'https://no-such-name.example/hook');
+  await s.click(s.button('주소 저장'));
+  await s.until(() => /이 주소는 등록할 수 없습니다/.test(s.alerts()), '까닭');
+  assert.equal(byId(s, 'wh-url').getAttribute('aria-invalid'), 'true');
+  assert.equal(url(s), 'https://no-such-name.example/hook');
+});
+
+test('N-T15 화면 ㉓ 개발자에게 전달할 내용은 펼칠 때 보이고, 본문 예는 계약의 칸과 같다', async (t) => {
+  const s = await openHooks(t);
+  assert.ok(!s.text().includes('standardwebhooks'));
+  await s.click(s.button('개발자에게 전달할 내용'));
+  const [example] = s.all((n) => n.tag === 'pre' && /본문 예/.test(n.getAttribute('aria-label') ?? ''));
+  const { PartnerWebhookEvent } = await import('../../../../../packages/contracts/src/gen/openapi/model/partnerWebhookEvent.zod.ts');
+  const parsed = PartnerWebhookEvent.parse(JSON.parse(textOf(example)));
+  assert.deepEqual(Object.keys(parsed.data).sort(), ['amount', 'confirmedAt', 'eventId', 'orderId', 'ticketCount', 'tiers']);
+  assert.ok(s.text().includes('standardwebhooks'));
 });

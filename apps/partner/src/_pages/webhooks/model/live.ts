@@ -13,7 +13,11 @@ export const EVENT_TYPE_OPTIONS: readonly { type: WebhookEventType; label: strin
   { type: 'payout.failed', label: '지급 실패', desc: '지급이 실패해 계좌 확인이 필요할 때' },
 ];
 
+/** 콘솔에서 보낸 시험 웹훅. 구독할 이벤트에는 없다 */
+const TEST_EVENT_TYPE = 'webhook.test';
+
 export function eventTypeLabel(type: string): string {
+  if (type === TEST_EVENT_TYPE) return '시험 웹훅';
   return EVENT_TYPE_OPTIONS.find((e) => e.type === type)?.label ?? type;
 }
 
@@ -58,14 +62,13 @@ export function checkWebhookUrl(value: string): UrlCheck {
 export interface EndpointView {
   label: string;
   badge: string;
-  canRedeliver: boolean;
   canEdit: boolean;
 }
 
 export function endpointView(e: WebhookEndpoint): EndpointView {
-  if (e.status === 'DISABLED' && e.disabledReason === 'FAILING') return { label: '꺼짐 · 계속 실패', badge: 'badge badge-danger', canRedeliver: false, canEdit: true };
-  if (e.status === 'DISABLED') return { label: '꺼짐', badge: 'badge', canRedeliver: false, canEdit: true };
-  return { label: '켜짐', badge: 'badge badge-success', canRedeliver: true, canEdit: true };
+  if (e.status === 'DISABLED' && e.disabledReason === 'FAILING') return { label: '꺼짐 · 계속 실패', badge: 'badge badge-danger', canEdit: true };
+  if (e.status === 'DISABLED') return { label: '꺼짐', badge: 'badge', canEdit: true };
+  return { label: '켜짐', badge: 'badge badge-success', canEdit: true };
 }
 
 export interface DeliveryView {
@@ -91,10 +94,14 @@ export function deliveryResult(d: WebhookDelivery): string {
   if (d.lastHttpStatus !== null) return String(d.lastHttpStatus);
   if (d.lastError) {
     const map: Record<string, string> = {
-      TIMEOUT: '응답 없음(시간 초과)',
-      TLS: 'TLS 연결 실패',
-      DNS_BLOCKED: '주소를 찾지 못함(차단)',
-      REDIRECT: '리디렉션 응답',
+      TIMEOUT: '10초 안에 응답 없음',
+      TLS: 'https 인증서 오류',
+      DNS_FAILED: '주소를 찾지 못함',
+      DNS_BLOCKED: '공인 주소가 아니라 보내지 않음',
+      CONNECTION: '서버에 연결하지 못함',
+      RESPONSE_TOO_LARGE: '응답이 너무 큼',
+      URL_NOT_ALLOWED: '받지 않는 주소',
+      ENDPOINT_DISABLED: '웹훅이 꺼져 있어 보내지 않음',
     };
     return map[d.lastError] ?? d.lastError;
   }

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { createWebhook, updateWebhook, type WebhookEndpoint, type WebhookEventType } from '@/shared/api/partner-live';
-import { isAnswerLost, isResultSuperseded, problemMessage } from '@/shared/api/problem';
+import { isAnswerLost, isResultSuperseded, problemMessage, problemName } from '@/shared/api/problem';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import { checkWebhookUrl } from './live';
@@ -16,6 +16,10 @@ const CREATE_LOST =
   '답을 받지 못했습니다. 이미 등록됐을 수 있습니다. 적은 값 그대로 [웹훅 등록]을 다시 눌러 주세요. 이미 등록됐으면 하나 더 만들지 않고 서명 비밀을 보여 드립니다.';
 /** 앞서 보낸 등록은 됐는데 그 뒤 비밀이 바뀌었다 */
 const CREATED_THEN_ROTATED = '이 웹훅은 이미 등록됐고 서명 비밀이 그 뒤에 바뀌었습니다. [등록 취소]를 누르고 목록에서 확인해 주세요.';
+
+/** 서버가 이름을 풀어 본 뒤에야 아는 거절이 있다(없는 도메인, 사설 IP로 풀리는 이름) */
+const URL_REFUSED =
+  '이 주소는 등록할 수 없습니다. 인터넷에서 찾을 수 있는 https 주소인지 확인해 주세요. 443 포트만 받고, IP 주소·localhost·사용자 정보(user:pass@)가 든 주소나 회사 안에서만 열리는 주소는 받지 않습니다';
 
 const NO_EVENTS: WebhookEventType[] = [];
 
@@ -77,6 +81,10 @@ export function useEndpointEditor({ endpoint, setNotice, showNewSecret, onCreate
         onCreateLost();
         setNotice({ endpointId: null, kind: 'error', text: CREATE_LOST });
         webhooksChanged(queryClient);
+        return;
+      }
+      if (problemName(e) === 'webhook-url-not-allowed') {
+        setUrlError(URL_REFUSED);
         return;
       }
       const isAlreadyCreated = !endpoint && isResultSuperseded(e);

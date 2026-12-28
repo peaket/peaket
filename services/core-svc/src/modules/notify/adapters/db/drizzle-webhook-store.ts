@@ -2,11 +2,11 @@
 // RLS는 트랜잭션의 app.tenant_id로 거르므로 모든 질의를 테넌트 트랜잭션 안에서 한다(ADR-0241, authz-matrix §5.3).
 // 파트너 역할은 끝점의 아홉 칸만 고친다(끝점 ID·판매자 칸은 못 고친다). 발송기 연결은 core_notify이고(ADR-0351), 이 표에서는 모든 끝점을 읽되
 // 켜진 끝점을 FAILING으로 끄는 세 칸(status·disabled_reason·version)만 고친다(ADR-0338 결정 1·2). 칸을 더 SET하거나 꺼진 끝점을 고치면 DB가 거절한다.
-import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { type Database, type DbTransaction, IdempotencyStore, systemClock } from '@peaket/platform';
 import type { PartnerInboxEntry, PartnerInboxSignals } from '../../domain/partner-inbox.js';
 import type { WebhookRequestOnce, WebhookStore } from '../../domain/ports.js';
-import { type DeliveryStatus, rotationRef, type WebhookDeliveryRecord, type WebhookEndpointRecord } from '../../domain/webhook.js';
+import { type DeliveryStatus, rotationRef, WEBHOOK_TEST_EVENT, type WebhookDeliveryRecord, type WebhookEndpointRecord } from '../../domain/webhook.js';
 import { insertPartnerInbox } from './partner-inbox-insert.js';
 import { webhookDelivery, webhookEndpoint } from './schema.js';
 
@@ -216,24 +216,34 @@ export class DrizzleWebhookStore implements WebhookStore {
 
   async insertDeliveries(records: readonly WebhookDeliveryRecord[]) {
     if (records.length === 0) return;
-    await this.db.transaction(async (tx) => {
-      await tx.insert(webhookDelivery).values(
-        records.map((r) => ({
-          id: r.deliveryId,
-          endpointId: r.endpointId,
-          webhookId: r.webhookId,
-          eventType: r.eventType,
-          status: r.status,
-          attemptCount: r.attemptCount,
-          lastHttpStatus: r.lastHttpStatus,
-          lastError: r.lastError,
-          nextAttemptAt: r.nextAttemptAt,
-          createdAt: r.createdAt,
-          finishedAt: r.finishedAt,
-          payload: r.payload,
-        })),
-      ).onConflictDoNothing({ target: [webhookDelivery.endpointId, webhookDelivery.webhookId] });
-    });
+    await this.db.transaction((tx) => this.#insertDeliveriesIn(tx, records));
+  }
+
+  async insertTestDelivery(promoterId: string, record: WebhookDeliveryRecord) {
+    // 남의 끝점이면 행 보안(webhook_delivery_partner_tenant)이 거절한다
+    const inserted = await this.db.transaction((tx) => this.#insertDeliveriesIn(tx, [record]), { tenantId: promoterId });
+    return inserted > 0;
+  }
+
+  /** 새로 넣은 행 수. 같은 끝점의 같은 webhook-id는 넣지 않는다 */
+  async #insertDeliveriesIn(tx: DbTransaction, records: readonly WebhookDeliveryRecord[]): Promise<number> {
+    const result = await tx.insert(webhookDelivery).values(
+      records.map((r) => ({
+        id: r.deliveryId,
+        endpointId: r.endpointId,
+        webhookId: r.webhookId,
+        eventType: r.eventType,
+        status: r.status,
+        attemptCount: r.attemptCount,
+        lastHttpStatus: r.lastHttpStatus,
+        lastError: r.lastError,
+        nextAttemptAt: r.nextAttemptAt,
+        createdAt: r.createdAt,
+        finishedAt: r.finishedAt,
+        payload: r.payload,
+      })),
+    ).onConflictDoNothing({ target: [webhookDelivery.endpointId, webhookDelivery.webhookId] });
+    return result.rowCount ?? 0;
   }
 
   async listDueDeliveries(now: Date, limit: number) {
@@ -281,7 +291,7 @@ export class DrizzleWebhookStore implements WebhookStore {
       const rows = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(webhookDelivery)
-        .where(and(eq(webhookDelivery.endpointId, endpointId), eq(webhookDelivery.status, 'DEAD'), sql`coalesce(${webhookDelivery.finishedAt}, ${webhookDelivery.createdAt}) >= ${since}`));
+        .where(and(eq(webhookDelivery.endpointId, endpointId), eq(webhookDelivery.status, 'DEAD'), ne(webhookDelivery.eventType, WEBHOOK_TEST_EVENT), sql`coalesce(${webhookDelivery.finishedAt}, ${webhookDelivery.createdAt}) >= ${since}`));
       return rows[0]?.n ?? 0;
     });
   }

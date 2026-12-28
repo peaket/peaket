@@ -14,7 +14,7 @@ import { PayoutChangeDialog } from './PayoutChangeDialog';
 import { PayoutReauthDialog } from './PayoutReauthDialog';
 
 const BANK_NAMES: Readonly<Record<string, string>> = Object.fromEntries(REFUND_BANKS.map((b) => [b.code, b.label]));
-const ROLE_REASON = '이 작업은 파트너 관리자만 할 수 있습니다';
+const ROLE_REASON = '이 작업은 파트너 관리자만 할 수 있습니다. 계좌를 바꿔야 하면 우리 회사의 파트너 관리자에게 요청하세요';
 
 export function PayoutLive() {
   const gate = useAdminGate();

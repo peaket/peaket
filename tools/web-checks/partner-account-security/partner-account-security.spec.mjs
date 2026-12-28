@@ -1,5 +1,5 @@
 ﻿// F-07-13 T2 브라우저 확인(Chromium): SCR-020 '내 계정'에서
-//   인증 앱 다시 등록 → 비밀 키 표시 → 확인 코드 → 복구 코드 10개 한 번 표시 →
+//   인증 앱 다시 등록 → QR 표시 → 확인 코드 → 복구 코드 10개 한 번 표시 →
 //   다른 기기 로그아웃 → 재로그인 TOTP(옛 코드 실패·새 코드 성공) → 복구 코드 로그인(한 번만) → 남은 코드 9개.
 // 실제 서버 대신 openapi 모양의 상태 있는 대역을 page.route로 둔다. 실제 Drizzle·PostgreSQL·Valkey는
 // services/identity-svc/test-int/partner-account-security.int.test.ts(T1)가 본다. 실기기·실제 인증 앱은 T4다.
@@ -237,7 +237,7 @@ test('F-07-13 T2 SCR-020 내 계정 보안: 인증 앱 다시 등록·복구 코
   expect(api.seen.delete[0].headers['x-reauth-token']).toBe('reauth-1');
   expect(api.seen.reauth[0]).toMatchObject({ act: 'ACCOUNT_SECURITY', withPasskey: false });
 
-  // ④ 인증 앱 다시 등록: 재인증 → otpauth 주소와 비밀 키(QR 없음) → 새 코드 확인
+  // ④ 인증 앱 다시 등록: 재인증 → QR(설정 키는 펼칠 때만) → 새 코드 확인
   await page.getByRole('button', { name: '인증 앱 다시 등록' }).click();
   dialog = page.getByRole('dialog', { name: '다시 인증합니다' });
   await dialog.getByLabel('비밀번호', { exact: true }).fill(api.password);
@@ -245,19 +245,18 @@ test('F-07-13 T2 SCR-020 내 계정 보안: 인증 앱 다시 등록·복구 코
   await dialog.getByRole('button', { name: '다시 인증' }).click();
   const totpDialog = page.getByRole('dialog', { name: '인증 앱 다시 등록' });
   await expect(totpDialog).toBeVisible();
-  await expect(totpDialog.getByText(/otpauth:\/\/totp\//)).toBeVisible();
-  const secretText = await totpDialog.locator('[data-testid="totp-secret"]').innerText();
-  expect(secretText.replace(/\s/g, '')).toBe(api.pendingSecret());
-  expect(secretText.replace(/\s/g, '')).toHaveLength(32);
-  expect(await page.locator('canvas').count()).toBe(0);
+  await expect(totpDialog.getByRole('img', { name: '인증 앱 등록 QR' })).toBeVisible();
+  await expect(totpDialog.getByText('설정 키', { exact: true })).toHaveCount(0);
+  await totpDialog.getByRole('button', { name: 'QR을 찍을 수 없나요?' }).click();
+  await expect(totpDialog.getByText(api.pendingSecret().match(/.{1,4}/g).join(' '))).toBeVisible();
   await page.screenshot({ path: 'test-results/F-07-13-scr020-totp-enroll.png', fullPage: true });
-  await totpDialog.getByLabel('인증 앱의 6자리 코드').fill(api.pendingTotp());
+  await totpDialog.getByLabel('새로 등록한 인증 앱의 6자리 코드').fill(api.pendingTotp());
   await totpDialog.getByRole('button', { name: '인증 앱 등록을 마칩니다' }).click();
 
   // ⑤ 복구 코드 10개는 이 화면에서 한 번만. '저장했습니다' 전에는 닫기 비활성.
   const codesDialog = page.getByRole('dialog', { name: '복구 코드' });
   await expect(codesDialog).toBeVisible();
-  const shown = (await codesDialog.locator('code').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
+  const shown = (await codesDialog.getByRole('listitem').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
   expect(shown).toHaveLength(10);
   expect(new Set(shown).size).toBe(10);
   expect(shown).toEqual(api.issuedCodes());

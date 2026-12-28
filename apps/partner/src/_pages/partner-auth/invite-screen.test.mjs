@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { done, held, offline, ok, open, serverOf, status, textOf } from '../../shared/lib/render.test.harness.mjs';
-import { alertsShown, bodyOf, button, buttons, contractOf, field, fields, fill, forgets, leavesNoTrace, press, says } from '../../shared/lib/render.test.auth.mjs';
+import { alertsShown, bodyOf, button, buttons, contractOf, field, fields, fill, forgets, leavesNoTrace, press, says, fieldName } from '../../shared/lib/render.test.auth.mjs';
 import { passkeyWindow, windowError } from '../../shared/lib/render.test.passkey.mjs';
 
 const at = (name) => `POST /v1/partner/auth/invitation-${name}`;
@@ -52,7 +52,11 @@ function openInvite(t, { hash = `#token=${TOKEN}`, routes = {} } = {}) {
   });
 }
 const calls = (s, route) => s.server.calls.filter((c) => `${c.method} ${c.path}` === route);
-const setupKey = (s) => s.all((n) => n.getAttribute('aria-labelledby') === 'iv-key-l').map(textOf).join('').replace(/\s/g, '');
+/** QR 아래를 펼쳐야 보이는 설정 키 */
+async function setupKey(s) {
+  await press(s, 'QR을 찍을 수 없나요?');
+  return textOf(s.shown((n) => n.getAttribute('aria-labelledby') && fieldName(s, n) === '설정 키')[0]).replace(/\s/g, '');
+}
 const focusedText = (s) => (s.focused() ? textOf(s.focused()) : '');
 async function setPassword(s) {
   await fill(s, '새 비밀번호', PASSWORD);
@@ -90,7 +94,7 @@ test('SCR-020 ④ ① 네 단계를 차례로 마치면 단계마다 한 번씩 
   assert.equal(focusedText(s), '비밀번호 만들기');
   await toTotp(s);
   assert.equal(focusedText(s), '인증 앱 등록');
-  assert.equal(setupKey(s), `${KEY}2`);
+  assert.equal(await setupKey(s), `${KEY}2`);
   forgets(s, [PASSWORD]);
   await fill(s, TOTP, '123 456');
   await press(s, '인증 앱 등록하기');
@@ -157,7 +161,7 @@ test('SCR-020 ④ ④ 설정 키를 받지 못하면 다시 받고, 코드가 �
   await fill(s, TOTP, '111111');
   await press(s, '인증 앱 등록하기');
   await says(s, '4번 더 시도할 수 있습니다');
-  assert.equal(setupKey(s), KEY);
+  assert.equal(await setupKey(s), KEY);
   assert.equal(field(s, TOTP).value, '');
   assert.equal(calls(s, TOTP_BEGIN).length, 2);
 });

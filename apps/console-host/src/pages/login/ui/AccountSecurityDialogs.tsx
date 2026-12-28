@@ -4,9 +4,10 @@ import { Button } from '@peaket/ds/Button';
 import { copyText } from '@/shared/lib/clipboard';
 import { Overlay } from '@/shared/ui/Overlay';
 import { confirmFailureOf, confirmTotp } from '../model/account-security';
-import { setupKeyOf } from '../model/invite';
+import type { TotpEnrollment } from '../model/totp-setup';
 import { FieldError } from './AuthCard';
 import { PasswordForm } from './PasswordForm';
+import { TotpSetup } from './TotpSetup';
 
 export function PasswordDialog({ onChanged, onClose }: { onChanged: () => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -38,15 +39,11 @@ export function PasswordDialog({ onChanged, onClose }: { onChanged: () => void; 
   );
 }
 
-const SECRET_BOX = { padding: '8px 10px', overflowWrap: 'anywhere' } as const;
-
-/** 새 인증 앱에 넣을 값을 글로 보이고(파트너 내 계정과 같다), 앱의 코드로 확인한다. 확인하기 전까지 지금 인증 앱이 그대로 쓰인다 */
-export function TotpDialog({ otpauthUri, onConfirmed, onOver, onClose }: { otpauthUri: string; onConfirmed: (recoveryCodes: string[]) => void; onOver: (text: string) => void; onClose: () => void }) {
+/** 새 인증 앱에 넣을 QR을 보이고(파트너 내 계정과 같다), 앱의 코드로 확인한다. 확인하기 전까지 지금 인증 앱이 그대로 쓰인다 */
+export function TotpDialog({ enrollment, onConfirmed, onOver, onClose }: { enrollment: TotpEnrollment; onConfirmed: (recoveryCodes: string[]) => void; onOver: (text: string) => void; onClose: () => void }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [isCopied, setCopied] = useState(false);
-  const setupKey = setupKeyOf(otpauthUri);
   // 확인하는 동안 닫으면 새 복구 코드를 보지 못한다
   const close = () => (busy ? undefined : onClose());
 
@@ -78,29 +75,9 @@ export function TotpDialog({ otpauthUri, onConfirmed, onOver, onClose }: { otpau
           인증 앱 다시 등록
         </h2>
         <p className="t-sm" id="me-totp-d">
-          새 인증 앱에 설정 키나 등록 주소를 넣은 뒤, 앱에 보이는 6자리 코드를 넣어 주세요. 마치면 옛 인증 앱과 옛 복구 코드는 쓸 수 없습니다.
+          휴대폰의 인증 앱으로 QR을 찍고, 앱에 새로 생긴 6자리 코드를 넣어 주세요. 마치면 옛 인증 앱과 옛 복구 코드는 쓸 수 없습니다.
         </p>
-        {setupKey ? (
-          <div className="col" style={{ gap: 6 }}>
-            <p className="label" id="me-totp-key-l">
-              설정 키
-            </p>
-            <code className="code" aria-labelledby="me-totp-key-l" style={SECRET_BOX}>
-              {setupKey.match(/.{1,4}/g)?.join(' ')}
-            </code>
-            <button className="btn btn-outline btn-sm" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => void copyText(setupKey).then(setCopied)}>
-              {isCopied ? '복사했습니다' : '설정 키 복사'}
-            </button>
-          </div>
-        ) : null}
-        <div className="col" style={{ gap: 6 }}>
-          <p className="label" id="me-totp-uri-l">
-            등록 주소
-          </p>
-          <code className="code t-xs" aria-labelledby="me-totp-uri-l" style={SECRET_BOX}>
-            {otpauthUri}
-          </code>
-        </div>
+        <TotpSetup enrollment={enrollment} />
         <div className="field">
           <label className="label" htmlFor="me-totp-code">
             새 인증 앱의 6자리 코드

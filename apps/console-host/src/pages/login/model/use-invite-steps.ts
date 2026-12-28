@@ -1,15 +1,12 @@
 // SCR-028 초대 수락의 단계마다의 입력과 전송. 화면(ui/InvitePage.tsx)이 네 훅을 모두 부르고 단계 부품에 하나씩 넘긴다:
 // 단계 부품 안에 두면 비밀번호·설정 키·복구 코드가 지워지는 때가 '전송에 성공한 때'에서 '부품이 사라지는 때'로 바뀐다(ASVS 14.3.3).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import { createPasskey, type CreationOptionsJson } from '@/features/admin-reauth/passkey-registration';
-import { passwordIssue, setupKeyOf } from './invite';
+import { passwordIssue } from './invite';
+import { type TotpEnrollment, totpEnrollmentOf } from './totp-setup';
 import type { InviteFlow } from './use-invite-flow';
 
 const ops = () => import('@peaket/api-client/endpoints/ops');
-
-/** 등록 QR의 한 변(px). 그림을 만드는 크기와 그리는 크기가 같아야 흐려지지 않는다 */
-export const ENROLLMENT_QR_PX = 164;
 
 export type PasswordStep = ReturnType<typeof usePasswordStep>;
 
@@ -44,7 +41,7 @@ export type TotpStep = ReturnType<typeof useTotpStep>;
 
 /** onRecoveryCodes: 확인 답에 한 번만 오는 복구 코드. 마지막 단계가 보인다 */
 export function useTotpStep({ stage, invitee, busy, setError, run, goTo }: InviteFlow, onRecoveryCodes: (codes: string[]) => void) {
-  const [enrollment, setEnrollment] = useState<{ key: string | null; qr: string | null } | null>(null);
+  const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
   const [code, setCode] = useState('');
 
   const enroll = useCallback(
@@ -52,8 +49,7 @@ export function useTotpStep({ stage, invitee, busy, setError, run, goTo }: Invit
       run(async () => {
         const { createOpsAuthInvitationTotpEnrollment } = await ops();
         const uri = String(((await createOpsAuthInvitationTotpEnrollment({ acceptanceStep: step })).data as { otpauthUri?: unknown }).otpauthUri ?? '');
-        const qr = await QRCode.toDataURL(uri, { margin: 1, width: ENROLLMENT_QR_PX, errorCorrectionLevel: 'M' }).catch(() => null);
-        setEnrollment({ key: setupKeyOf(uri), qr });
+        setEnrollment(await totpEnrollmentOf(uri));
       }),
     [run],
   );

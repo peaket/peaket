@@ -102,9 +102,6 @@ export function recoveryCodeDialogState(codesSaved: boolean): { closeEnabled: bo
   return { closeEnabled: codesSaved === true };
 }
 
-// 비밀 키 읽기는 초대 수락 화면과 함께 쓴다. 이 화면은 QR 없이 비밀 키를 글자로 보인다(F-07-13 T2)
-export { totpSecretOf, totpSecretText } from '../../../shared/lib/otpauth.ts';
-
 export interface SecurityProblem {
   status: number;
   type?: string;

@@ -121,13 +121,14 @@ const SCREENS = [
       [`GET /v1/partner/webhooks/${HOOK}/deliveries`]: ok({ items: [{ deliveryId: ROUND, webhookId: 'evt_1', eventType: 'order.confirmed', status: 'DEAD', attemptCount: 8, lastHttpStatus: 500, lastError: null, nextAttemptAt: null, createdAt: '2026-12-20T00:00:00Z', finishedAt: '2026-12-21T00:00:00Z' }], nextCursor: null }),
       [`PATCH /v1/partner/webhooks/${HOOK}`]: status(500),
     },
-    gates: ['새 웹훅 추가', '주소 저장', '웹훅 끄기', '서명 비밀 재발급', '구독 저장', '다시 보내기'],
+    gates: ['새 웹훅 추가', '주소 저장', '시험 웹훅 보내기', '웹훅 끄기', '서명 비밀 재발급', '구독 저장', '다시 보내기'],
     admin: async (s) => {
       await s.click(s.button('웹훅 끄기'));
       assert.deepEqual(s.server.writes(), [`PATCH /v1/partner/webhooks/${HOOK}`]);
     },
     denied: [
       { gate: '주소 저장', write: `PATCH /v1/partner/webhooks/${HOOK}`, go: (s) => s.click(s.button('주소 저장')) },
+      { gate: '시험 웹훅 보내기', write: `POST /v1/partner/webhooks/${HOOK}/test-deliveries`, go: (s) => s.click(s.button('시험 웹훅 보내기')) },
       { gate: '웹훅 끄기', write: `PATCH /v1/partner/webhooks/${HOOK}`, go: (s) => s.click(s.button('웹훅 끄기')) },
       { gate: '구독 저장', write: `PATCH /v1/partner/webhooks/${HOOK}`, go: (s) => s.click(s.button('구독 저장')) },
       { gate: '다시 보내기', write: `POST /v1/partner/webhook-deliveries/${ROUND}/redeliveries`, go: (s) => s.click(s.button('다시 보내기')) },

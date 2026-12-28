@@ -13,6 +13,7 @@ import type {
   WebAuthnAttestation,
 } from '@peaket/api-client/model';
 import type { QrMatrix } from '@peaket/ds/RotatingQR';
+import type { TotpSetup } from '@/features/totp-setup';
 import { PasskeyCreateError, type PasskeyFailureReason } from '@/shared/api/passkey-registration';
 import { isProblem } from '@/shared/api/problem';
 import { totpSecretOf } from '@/shared/lib/otpauth';
@@ -265,15 +266,15 @@ export function submitInvitePassword(transport: InviteTransport, acceptanceStep:
   return attempt(async () => nextOf((await transport.setPassword(acceptanceStep, password)).next));
 }
 
-/** 인증 앱에 넣을 값. QR을 그리지 못하면 qr이 null이고 설정 키만 보인다 */
-export type TotpSetup = { kind: 'setup'; setupKey: string; qr: QrMatrix | null };
+/** 인증 앱에 넣을 값을 받았다 */
+export type InviteTotpSetup = { kind: 'setup' } & TotpSetup;
 
 /** 부를 때마다 서버가 새 설정 키로 바꾸고 옛것은 무효로 한다. 그래서 단계에 들어올 때 한 번만 부른다 */
 export function beginInviteTotp(
   transport: InviteTransport,
   acceptanceStep: string,
   drawQr: (otpauthUri: string) => Promise<QrMatrix | null>,
-): Promise<TotpSetup | InviteFailed> {
+): Promise<InviteTotpSetup | InviteFailed> {
   return attempt(async () => {
     const { otpauthUri } = await transport.beginTotp(acceptanceStep);
     const setupKey = totpSecretOf(otpauthUri);
