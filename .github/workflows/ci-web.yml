@@ -109,7 +109,8 @@ jobs:
           pm=$(node -p "require('./package.json').packageManager")
           case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
           npm install --global "$pm"
-      - run: pnpm install --frozen-lockfile --filter "@peaket/queue-room..." --filter "@peaket/ds..."
+      # 가짜 API(apps/web/scripts/mock-api.mjs)가 msw와 계약 원본을 읽어 @peaket/web도 설치한다(ADR-0632)
+      - run: pnpm install --frozen-lockfile --filter "@peaket/web..." --filter "@peaket/queue-room..." --filter "@peaket/ds..."
       - run: pnpm install --frozen-lockfile
         working-directory: tools/web-checks
       - run: pnpm run queue-room:build

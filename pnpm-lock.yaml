@@ -605,6 +605,9 @@ importers:
       fake-indexeddb:
         specifier: 6.2.8
         version: 6.2.8
+      msw:
+        specifier: 2.15.0
+        version: 2.15.0(@types/node@24.19.2)(typescript@7.0.2)
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3

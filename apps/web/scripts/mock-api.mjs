@@ -19,7 +19,7 @@
 //   (eligible은 PRESALE도 대상, ineligible은 PRESALE만 대상 아님, down은 503. 비로그인 fan=guest면 401). 명단 밖 403은 queueLobby·queueEntry=sale-eligibility
 //   verification=valid|soon|expired|unknown: 본인확인의 유효기간(ADR-0631)
 //   fan: member 본인확인 완료 · unverified 본인확인 전 · pending 가입 완료 화면(SCR-005) 전 · closing 만 14세 미만 결과로 정리 중 · guest 비로그인(팬 경로 401). 팬 계정 요약 GET /v1/identity/me(ADR-0202)
-//   입장용 휴대폰 등록(ADR-0336, BAT-350, ADR-0363) POST /v1/tickets/{티켓}/device-keys: deviceKey=normal|mismatch|down|reauth|reissue|booth|not-found|invalid, deviceKeyReset=1(scripts/mock-api/tickets.mjs)
+//   입장용 휴대폰 등록(ADR-0336, BAT-350, ADR-0363) POST /v1/tickets/{티켓}/device-keys: deviceKey=normal|mismatch|down|reauth|reissue|booth|not-found|invalid, deviceKeyReset=1(scripts/mock-api/tickets/handlers.ts)
 // - 파생본 이미지 주소(/img/{이름}/{폭}.{avif|webp})에는 자리 그림(SVG)을 낸다
 // - 공연 상세(GET /v1/events/{eventId}, ADR-0200)는 고정 자료 카드의 모든 회차를 답하고 그 밖은 404다.
 //   detail=suspended면 모두 410 event-suspended(한 번 공개된 뒤 판매 중지, ADR-0200 결정 3)
@@ -37,7 +37,8 @@ import { fileURLToPath } from 'node:url';
 import { createQueueMock, QUEUE_DEFAULTS } from './mock-api/queue.mjs';
 import { createPartnerMock } from './mock-api/partner.mjs';
 import { createPurchaseMock } from './mock-api/purchase.mjs';
-import { createTicketsMock } from './mock-api/tickets.mjs';
+import { answerWithMsw } from './mock-api/shared/msw-node.ts';
+import { createTicketsMock } from './mock-api/tickets/handlers.ts';
 import { SEATMAP_VERSIONS, seatmapLayoutV, seatSnapshot } from './mock-api/seatmap.mjs';
 import { createSeatStreamMock } from './mock-api/stream.mjs';
 import { GW_FAN_API_CORS, GW_PARTNER_API_ALLOW_HEADERS } from './gateway-cors.mjs';
@@ -729,7 +730,9 @@ export async function startMockApi({
   const queue = createQueueMock({ now, state, schedule: scheduleOf });
   const demoQueueOf = demo?.queueFor(createQueueMock, scheduleOf);
   const purchase = createPurchaseMock({ now, state, ...demo?.purchaseOptions });
-  const tickets = createTicketsMock({ state });
+  const tickets = createTicketsMock({ isSignedIn: () => state.fan !== 'guest', deviceKeyMode: () => state.deviceKey });
+  /** MSW로 옮긴 기능(ADR-0632). 기능을 옮길 때마다 여기에 더하고 아래의 옛 갈래를 지운다 */
+  const mswHandlers = [...tickets.handlers];
   /** 본인확인 건(건 ID → 목적·돌아갈 주소·상태) */
   const attempts = new Map();
   /** 본인확인의 유효기간(ADR-0631): verification=valid|soon|expired|unknown(기록은 있는데 번호를 확인한 적이 없음)으로 바꾼다 */
@@ -773,7 +776,7 @@ export async function startMockApi({
   const seatStream = createSeatStreamMock({ now });
   /** 검사 기록(가장 최근 REQUEST_LOG_MAX건) */
   const requestLog = [];
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const host = (req.headers.host ?? '').split(':')[0];
     if (host !== '127.0.0.1' && host !== 'localhost') {
       res.writeHead(421).end();
@@ -880,7 +883,7 @@ export async function startMockApi({
       if (url.searchParams.get('phone')) state.accountPhone = state.phone === 'none' ? null : DEMO_ACCOUNT_PHONE;
       if (url.searchParams.get('queueReset')) queue.reset();
       if (url.searchParams.get('logReset')) requestLog.length = 0;
-      if (url.searchParams.get('deviceKeyReset')) tickets.reset();
+      if (url.searchParams.get('deviceKeyReset')) tickets.forgetDeviceKeys();
       if (url.searchParams.get('fan')) {
         state.nickname = undefined;
         state.person = state.fan === 'member' ? MEMBER_PERSON : undefined;
@@ -1051,7 +1054,7 @@ export async function startMockApi({
     // 대기열(진입·묶음 결과·대기 상태 파일·입장 확정·대기 취소, scripts/mock-api/queue.mjs)
     if ((demoQueueOf?.(p) ?? queue).handle(req, p, { send, problem, readJson, badRequest })) return;
     if (purchase.handle(req, p, url, { send, problem })) return;
-    if (tickets.handle(req, p, { send, problem, readJson, badRequest, unauthorized })) return;
+    if (await answerWithMsw({ req, res, handlers: mswHandlers, headers: headOf({}) })) return;
     if (p === '/v1/wishes' && req.method === 'GET') {
       if (state.fan === 'guest') return unauthorized();
       const raw = url.searchParams.get('productionIds');

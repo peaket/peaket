@@ -1,0 +1,76 @@
+// MSW 처리기를 진짜 HTTP로 내는 연결부(ADR-0632 결정 3)
+import { once } from 'node:events';
+import { Agent, createServer, request } from 'node:http';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { http, HttpResponse } from 'msw';
+import { answerWithMsw } from './msw-node.ts';
+
+// real-time: 연결 끊김·머리 두 줄·연결 재사용은 진짜 소켓에서만 드러난다 ADR-0632
+async function serve(t, handlers, fallback = (req, res) => res.writeHead(404).end()) {
+  const server = createServer(async (req, res) => {
+    if (!(await answerWithMsw({ req, res, handlers, headers: { 'cache-control': 'no-store' } }))) fallback(req, res);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test('ADR-0632 맡지 않은 경로는 본문을 남겨 둔 채 넘긴다', async (t) => {
+  const base = await serve(t, [http.post('/mine', () => HttpResponse.json({}))], (req, res) => req.pipe(res));
+  const r = await fetch(`${base}/other`, { method: 'POST', body: '남은 본문' });
+  assert.equal(await r.text(), '남은 본문');
+});
+
+test('ADR-0632 쿠키 둘을 머리 두 줄로 내고, 공통 머리보다 처리기의 머리가 이긴다', async (t) => {
+  const cookies = ['a=1; Path=/; Expires=Wed, 21 Oct 2037 07:28:00 GMT', 'b=2; Path=/x'];
+  const base = await serve(t, [http.get('/cookies', () => new HttpResponse(null, { status: 204, headers: [['cache-control', 'public'], ...cookies.map((c) => ['set-cookie', c])] }))]);
+  const r = await fetch(`${base}/cookies`);
+  assert.equal(r.status, 204);
+  assert.deepEqual(r.headers.getSetCookie(), cookies);
+  assert.equal(r.headers.get('cache-control'), 'public');
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('ADR-0632 손님이 끊으면 처리기의 request.signal이 울린다', { timeout: 5_000 }, async (t) => {
+  const started = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  const base = await serve(t, [
+    http.post('/hang', async ({ request: r }) => {
+      started.resolve();
+      await once(r.signal, 'abort');
+      stopped.resolve('끊김');
+      throw r.signal.reason;
+    }),
+  ]);
+  const leave = new AbortController();
+  const answer = assert.rejects(fetch(`${base}/hang`, { method: 'POST', body: '{}', signal: leave.signal }), { name: 'AbortError' });
+  await started.promise;
+  leave.abort();
+  await answer;
+  assert.equal(await stopped.promise, '끊김');
+});
+
+test('ADR-0632 큰 본문을 읽지 않고 답해도 같은 연결의 다음 요청이 막히지 않는다', { timeout: 5_000 }, async (t) => {
+  const base = await serve(t, [http.post('/unread', () => HttpResponse.json({}, { status: 503 }))]);
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => agent.destroy());
+  const post = (bytes) =>
+    new Promise((resolve, reject) => {
+      const req = request(`${base}/unread`, { method: 'POST', agent }, (res) => res.resume().on('end', () => resolve({ status: res.statusCode, reused: req.reusedSocket })));
+      req.on('error', reject).end(Buffer.alloc(bytes));
+    });
+  assert.deepEqual(await post(11 * 1024 * 1024), { status: 503, reused: false });
+  assert.deepEqual(await post(10), { status: 503, reused: true });
+});
+
+test('ADR-0632 처리기가 던지면 500으로 답하고 까닭을 남긴다', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const base = await serve(t, [http.get('/boom', () => { throw new Error('boom'); })]);
+  assert.equal((await fetch(`${base}/boom`)).status, 500);
+  assert.equal(logged.mock.calls[0].arguments[0].message, 'boom');
+});
