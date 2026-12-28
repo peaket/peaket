@@ -10,6 +10,7 @@ import { approvalIfMatch, approvalsChanged, approvalsQuery } from '@/shared/api/
 import { promotersChanged } from '@/shared/api/promoters-query';
 import { useOpsSession } from '@/shared/api/session-query';
 import { approvalBodyOf, approvalMetaOf, cardActionsOf, contractApprovalProblemMessage, contractRowsOf, contractTermsOf, decisionFailureOf, isContractApproval, rejectionBodyOf, sessionOf } from '../model/contract-approval';
+import { approvalReauthText } from '../model/live';
 import { ContractApprovalActions } from './ContractApprovalActions';
 
 const PENDING_CONTRACTS = approvalsQuery({ kind: ['CONTRACT_TERMS_CHANGE'], status: ['PENDING_APPROVAL'], limit: 100 });
@@ -178,7 +179,7 @@ export function ContractApprovalCard() {
         ) : null}
       </div>
 
-      <ReauthDialog open={reauthOpen} onClose={() => setReauthOpen(false)} onDone={(token) => void approve(token)} />
+      <ReauthDialog open={reauthOpen} description={approvalReauthText('CONTRACT_TERMS_CHANGE')} onClose={() => setReauthOpen(false)} onDone={(token) => void approve(token)} />
     </section>
   );
 }

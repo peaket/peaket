@@ -10,9 +10,6 @@ import { Overlay } from '@/shared/ui/Overlay';
 import { requestAccountSecurityReauth, requestApprovalReauth, requestReauth, reauthErrorMessage, type ReauthAct } from './api';
 import { PasskeyHelp } from './PasskeyHelp';
 
-/** 회차 취소 확정 화면(SCR-047)의 기본 글. 다른 화면은 description을 넘긴다 */
-const APPROVAL_DESCRIPTION = '회차 취소 확정은 되돌릴 수 없습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요.';
-
 /** 휴대폰 재인증 시트에만(d5 §3.9 '인증 앱 안내'). 서버는 인증 앱이 어느 기기에 있는지 몰라 권고만 한다 */
 const PHONE_HINT = '휴대폰을 잃을 때 로그인과 인증 앱 코드를 함께 잃지 않도록, 인증 앱은 이 휴대폰이 아닌 다른 기기에 두기를 권합니다.';
 
@@ -22,8 +19,8 @@ export interface ReauthDialogProps {
   act?: ReauthAct;
   /** 제목. 기본 '다시 인증해 주세요' */
   title?: string;
-  /** 무엇을 위해 다시 인증하는지(부르는 쪽 글) */
-  description?: string;
+  /** 무엇을 위해 다시 인증하는지. 기본 글이 없다: 다른 작업의 글이 잘못 나오지 않게 부르는 쪽이 늘 적는다 */
+  description: string;
   /** 등록한 패스키가 있는가. act ACCOUNT_SECURITY만 본다: 하나도 없으면 비밀번호와 코드로 끝난다 */
   hasPasskey?: boolean;
   onDone: (token: string) => void;
@@ -32,7 +29,7 @@ export interface ReauthDialogProps {
   onClose: () => void;
 }
 
-export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해 주세요', description = APPROVAL_DESCRIPTION, hasPasskey = true, onDone, onFailed, onClose }: ReauthDialogProps) {
+export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해 주세요', description, hasPasskey = true, onDone, onFailed, onClose }: ReauthDialogProps) {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);

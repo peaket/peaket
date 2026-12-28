@@ -80,7 +80,12 @@ export function ApproveAction({ detail, label, isDisabled, desk }: ApproveAction
           </div>
         </Overlay>
       ) : null}
-      <ReauthDialog open={step === 'reauth'} onClose={() => setStep(null)} onDone={(token) => void approve(token)} />
+      <ReauthDialog
+        open={step === 'reauth'}
+        description={`회차 ${kindLabel(detail.kind)} 확정은 되돌릴 수 없습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요.`}
+        onClose={() => setStep(null)}
+        onDone={(token) => void approve(token)}
+      />
     </>
   );
 }

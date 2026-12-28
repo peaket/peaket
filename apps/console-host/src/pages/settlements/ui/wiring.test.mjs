@@ -459,11 +459,11 @@ test('F07R ① 정산 지급 승인 재인증은 회차 취소 기본 글 대신
   assert.doesNotMatch(description, /회차 취소/, '지급 묶음 승인 재인증이 회차 취소 기본 글을 그대로 쓴다');
   assert.match(reauth, /act="APPROVAL"/, '지급 묶음 승인 재인증에 act="APPROVAL"을 넘기지 않는다');
 
-  // 공용 부품의 기본 글·APPROVAL 갈래·패스키 확인 흐름은 그대로다(계획 §0.2).
+  // 공용 부품은 기본 글을 두지 않는다(다른 작업의 글이 나오지 않게). APPROVAL 갈래·패스키 확인 흐름은 그대로다(계획 §0.2).
   const dialog = read('../../../features/admin-reauth/ReauthDialog.tsx');
   const reauthApi = read('../../../features/admin-reauth/api.ts');
-  assert.ok(dialog.includes("const APPROVAL_DESCRIPTION = '회차 취소 확정은 되돌릴 수 없습니다."), '공용 기본 글이 회차 취소 확정 글이 아니다');
-  assert.match(dialog, /description = APPROVAL_DESCRIPTION/, '공용 ReauthDialog가 기본 description으로 APPROVAL_DESCRIPTION을 쓰지 않는다');
+  assert.match(dialog, /^ {2}description: string;$/m, '공용 ReauthDialog의 description은 부르는 쪽이 꼭 적어야 한다');
+  assert.doesNotMatch(dialog, /회차 취소 확정/, '공용 ReauthDialog에 회차 취소 글이 남았다');
   assert.match(dialog, /act === 'APPROVAL' \? await requestApprovalReauth\(/, 'ReauthDialog의 APPROVAL 갈래가 requestApprovalReauth를 부르지 않는다');
   assert.match(reauthApi, /export function requestApprovalReauth[\s\S]{0,160}act: 'APPROVAL'/, 'requestApprovalReauth가 act APPROVAL로 부르지 않는다');
   assert.match(reauthApi, /withPasskey: true/, '재인증 요청이 패스키 단계(withPasskey)를 요청하지 않는다');
