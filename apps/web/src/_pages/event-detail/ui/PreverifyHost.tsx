@@ -10,6 +10,7 @@ import { browserClock } from '@/shared/lib/clock';
 import { deviceId } from '@/shared/lib/device-id';
 import { entryHref } from '@/shared/lib/in-app-browser';
 import { useToast } from '@/shared/ui/toast';
+import { VERIFY_EXPIRED } from '../model/content';
 import { needsCiConsent } from '../model/exempt-genre';
 import { useCiConsentGate } from './CiConsentGate';
 import { useSelectedRound } from './round-context';
@@ -150,6 +151,7 @@ export default function PreverifyHost({
           {view.step === 'not-open' ? <Notice text="대기열이 아직 열리지 않았습니다. 잠시 뒤 다시 시도해 주세요" onRetry={retry} /> : null}
           {view.step === 'storage' ? <Notice text="이 브라우저에 확인 결과를 저장하지 못했습니다. 사생활 보호 모드나 저장 공간을 확인한 뒤 다시 시도해 주세요" onRetry={retry} /> : null}
           {view.step === 'verify' ? <Notice text="휴대폰 본인확인을 먼저 해 주세요" onRetry={() => void refreshFanSession().then(close)} retryLabel="본인확인 상태 다시 보기" /> : null}
+          {view.step === 'verify-expired' ? <Notice text={VERIFY_EXPIRED} onRetry={() => void refreshFanSession().then(close)} retryLabel="다시 본인확인하러 가기" /> : null}
           {view.step === 'retry' ? (
             <p className="t-sm">
               <span className="sr-only" role="status">

@@ -1,8 +1,9 @@
 'use client';
 // 계정 설정 ⑦ 프로필의 고치기 셋: 닉네임, 연락처, 저장된 예매자 정보(PATCH /v1/identity/profile, ADR-0591).
 // 연락처는 여기서 번호를 적지 않는다. 새 번호로 휴대폰 본인확인을 마치면 서버가 확인한 번호를 저장한다(목적 CONTACT, ADR-0503).
+// 번호는 필수라 지울 수 없고 바꿀 수만 있다(ADR-0631).
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { VERIFY_PURPOSE_TEXT, VerifyFlowProvider, VerifyTrigger, VerifyWaitingStatus } from '@/features/identity-verify';
+import { VerifyFlowProvider, VerifyTrigger, VerifyWaitingStatus } from '@/features/identity-verify';
 import { MISSING, savedBookerText, savedBookerUpdate, type ProfileUpdate, type ProfileView } from '../model/profile';
 
 export interface ProfileEditing {
@@ -126,12 +127,12 @@ export function ContactEditor({ phoneMasked, editing }: { phoneMasked: string; e
           <span className="li-sub">연락처</span>
           <span className="li-title num">{phoneMasked}</span>
           <span className="li-sub" id="contact-edit-why">
-            새 번호로 휴대폰 본인확인을 하면 바뀝니다. {VERIFY_PURPOSE_TEXT.contact}
+            새 번호로 휴대폰 본인확인을 하면 바뀝니다. 주문 안내와 공연 당일 문자를 이 번호로 보냅니다
           </span>
           <VerifyWaitingStatus />
         </span>
-        <VerifyTrigger className="btn btn-outline btn-sm" ariaLabel="연락처 바꾸기" describedBy="contact-edit-why" disabled={editing.disabled}>
-          바꾸기
+        <VerifyTrigger className="btn btn-outline btn-sm" ariaLabel="연락처 번호 변경" describedBy="contact-edit-why" disabled={editing.disabled}>
+          번호 변경
         </VerifyTrigger>
       </VerifyFlowProvider>
     </li>

@@ -12,7 +12,7 @@ import { browserClock } from '@/shared/lib/clock';
 
 const PreverifyHost = lazy(() => import('./PreverifyHost'));
 
-export type PreverifyStep = 'idle' | 'checking' | 'sending' | 'failed' | 'not-open' | 'verify' | 'retry' | 'storage';
+export type PreverifyStep = 'idle' | 'checking' | 'sending' | 'failed' | 'not-open' | 'verify' | 'verify-expired' | 'retry' | 'storage';
 
 /** 흐름이 내는 화면 값(flow.ts FlowState와 같은 모양) */
 export interface PreverifyView {

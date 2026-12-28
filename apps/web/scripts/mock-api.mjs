@@ -17,6 +17,7 @@
 //   판매 단계(ADR-0272 결정 3, HOT-346) detailSale=none|presale-before|presale-now: 공연 상세 salePhases가 없음 · 오픈부터 1시간 PRESALE 뒤 GENERAL ·
 //   지금이 든 PRESALE(정한 순간부터 1시간 뒤까지) 뒤 GENERAL. 팬별 판매 자격 GET /v1/events/{회차}/sale-eligibility eligibility=eligible|ineligible|down
 //   (eligible은 PRESALE도 대상, ineligible은 PRESALE만 대상 아님, down은 503. 비로그인 fan=guest면 401). 명단 밖 403은 queueLobby·queueEntry=sale-eligibility
+//   verification=valid|soon|expired|unknown: 본인확인의 유효기간(ADR-0631)
 //   fan: member 본인확인 완료 · unverified 본인확인 전 · pending 가입 완료 화면(SCR-005) 전 · closing 만 14세 미만 결과로 정리 중 · guest 비로그인(팬 경로 401). 팬 계정 요약 GET /v1/identity/me(ADR-0202)
 //   입장용 휴대폰 등록(ADR-0336, BAT-350, ADR-0363) POST /v1/tickets/{티켓}/device-keys: deviceKey=normal|mismatch|down|reauth|reissue|booth|not-found|invalid, deviceKeyReset=1(scripts/mock-api/tickets.mjs)
 // - 파생본 이미지 주소(/img/{이름}/{폭}.{avif|webp})에는 자리 그림(SVG)을 낸다
@@ -513,9 +514,10 @@ export function placeholderSvg(width) {
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /** 팬 계정 요약(FanAccountSummary). 이름은 d5 §10.3 표본 '지민' */
-export function fanSummary(fan, nickname = '지민') {
-  if (fan === 'pending') return { nickname: null, signupCompleted: false, verified: false };
-  return { nickname, signupCompleted: true, verified: fan === 'member' };
+export function fanSummary(fan, nickname = '지민', verificationExpiresAt = null) {
+  // 가입 마무리 전에 본인확인을 먼저 한다(ADR-0631)
+  if (fan === 'pending') return { nickname: null, signupCompleted: false, verified: verificationExpiresAt !== null, verificationExpiresAt };
+  return { nickname, signupCompleted: true, verified: fan === 'member', verificationExpiresAt: fan === 'member' ? verificationExpiresAt : null };
 }
 
 // 가입 마무리(ADR-0203): 닉네임 규칙 결정 2와 같다(화면 apps/web signup.ts nicknameProblem). 쓰는 닉네임은 고정 셋
@@ -646,13 +648,18 @@ function readJson(req) {
 }
 
 /**
- * state.fan을 로그인한 계정마다 따로 둔다. 새 계정은 가입 완료 화면 전(pending)에서 시작한다.
+ * 계정 상태(가입 단계·본인확인·번호)를 로그인한 계정마다 따로 둔다. 새 계정은 본인확인도 하지 않은 가입 완료 화면 전(pending)에서 시작한다(ADR-0631).
  * 화면이 보낸 요청(Origin 머리가 있다)만 계정을 바꾼다: 앱 서버와 그림 요청에는 쿠키가 없어 비로그인으로 읽히면 안 된다.
  */
 function followLoginCookie(state) {
-  const fans = new Map();
+  const NEW_ACCOUNT = { fan: 'pending', verifiedUntil: null, accountPhone: null, person: null };
+  const GUEST = { ...NEW_ACCOUNT, fan: 'guest' };
+  const accounts = new Map();
   let account;
-  Object.defineProperty(state, 'fan', { enumerable: true, get: () => (account ? (fans.get(account) ?? 'pending') : 'guest'), set: (v) => void (account && fans.set(account, v)) });
+  const current = () => (account ? (accounts.get(account) ?? NEW_ACCOUNT) : GUEST);
+  for (const key of Object.keys(NEW_ACCOUNT)) {
+    Object.defineProperty(state, key, { enumerable: true, get: () => current()[key], set: (v) => void (account && accounts.set(account, { ...current(), [key]: v })) });
+  }
   return (req) => {
     if (!req.headers.origin) return;
     const token = /(?:^|; )__Secure-peaket_at=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -677,7 +684,7 @@ export async function startMockApi({
   login = 'state',
 } = {}) {
   const origin = `http://127.0.0.1:${port}`;
-  const state = { pay: 'normal', ticketEvent: '', accept: 'normal', order: 'normal', hold: 'normal', holdAction: 'normal', payments: 'normal', seatSnapshot: 'normal', home: 'normal', ranking: 'normal', fan: 'member', detail: 'normal', detailSale: 'none', eligibility: 'eligible', verify: 'popup', phone: 'set', accountPhone: DEMO_ACCOUNT_PHONE, restriction: 'none', subscribe: 'normal', deviceKey: 'normal', person: MEMBER_PERSON, ...QUEUE_DEFAULTS };
+  const state = { pay: 'normal', ticketEvent: '', accept: 'normal', order: 'normal', hold: 'normal', holdAction: 'normal', payments: 'normal', seatSnapshot: 'normal', home: 'normal', ranking: 'normal', fan: 'member', detail: 'normal', detailSale: 'none', eligibility: 'eligible', verify: 'popup', phone: 'set', accountPhone: DEMO_ACCOUNT_PHONE, restriction: 'none', subscribe: 'normal', deviceKey: 'normal', person: MEMBER_PERSON, verifiedUntil: null, ...QUEUE_DEFAULTS };
   const follow = login === 'cookie' ? followLoginCookie(state) : () => undefined;
   /** detailSale=presale-now를 정한 순간 + 1시간(지금이 든 PRESALE 조각의 끝). 고정해 공연 상세와 판매 자격이 같은 조각을 준다 */
   let presaleNowEndsAt = 0;
@@ -725,13 +732,19 @@ export async function startMockApi({
   const tickets = createTicketsMock({ state });
   /** 본인확인 건(건 ID → 목적·돌아갈 주소·상태) */
   const attempts = new Map();
+  /** 본인확인의 유효기간(ADR-0631): verification=valid|soon|expired|unknown(기록은 있는데 번호를 확인한 적이 없음)으로 바꾼다 */
+  const setVerification = (kind) => {
+    state.verifiedUntil = kind === 'unknown' ? null : now() + { valid: 200, soon: 10, expired: -1 }[kind] * 24 * HOUR_MS;
+  };
+  const summary = () => fanSummary(state.fan, state.nickname, state.verifiedUntil === null ? null : new Date(state.verifiedUntil).toISOString());
+  setVerification('valid');
   /** 결과 확정(identity-svc confirm-verification.ts의 차례): 정리 중 → 기관 값 → 기록 없는 REVERIFY → 만 나이 → 다른 계정 → 같은 사람 */
   const settle = (a, f, id, t) => {
     if (state.fan === 'closing') return 'UNDER_14';
     const r = readAgencyResult(f, id, t, idvSecret);
     if (r.outcome === 'DOWN') return 'PROVIDER_DOWN';
     if (r.outcome !== 'VERIFIED') return r.outcome;
-    const verified = state.fan === 'member';
+    const verified = state.fan === 'member' || (state.fan === 'pending' && state.verifiedUntil !== null);
     if (a.purpose === 'REVERIFY' && !verified) return 'FAILED';
     const age = ageOnKst(r.birth, t);
     if (age === null) return 'FAILED';
@@ -741,18 +754,18 @@ export async function startMockApi({
       state.fan = 'closing';
       return 'UNDER_14';
     }
-    // 주문서 [휴대폰 인증](CONTACT): 기관 번호를 계정 연락처로 남긴다. 번호가 없거나 꼴이 다르면 FAILED(ADR-0503)
+    // 가입·재확인·번호 바꾸기(CONTACT): 기관 번호를 계정 연락처로 남기고 유효기간을 그때부터 1년으로 한다. 번호가 없거나 꼴이 다르면 FAILED(ADR-0503·0631)
     const contact = a.purpose === 'CONTACT' ? contactPhoneOf(r.phone) : undefined;
     if (a.purpose === 'CONTACT' && contact === undefined) return 'FAILED';
     if (r.person === 'duplicate') return 'DUPLICATE_ACCOUNT';
     if (verified) {
       if (r.person !== state.person) return 'FAILED';
-      if (contact) state.accountPhone = contact;
+      if (contact) Object.assign(state, { accountPhone: contact, verifiedUntil: t + 365 * 24 * HOUR_MS });
       return 'VERIFIED';
     }
-    state.fan = 'member';
+    if (state.fan === 'unverified') state.fan = 'member';
     state.person = r.person;
-    if (contact) state.accountPhone = contact;
+    if (contact) Object.assign(state, { accountPhone: contact, verifiedUntil: t + 365 * 24 * HOUR_MS });
     return 'VERIFIED';
   };
   const partner = createPartnerMock();
@@ -871,7 +884,9 @@ export async function startMockApi({
       if (url.searchParams.get('fan')) {
         state.nickname = undefined;
         state.person = state.fan === 'member' ? MEMBER_PERSON : undefined;
+        setVerification(state.fan === 'member' ? 'valid' : 'unknown');
       }
+      if (['valid', 'soon', 'expired', 'unknown'].includes(url.searchParams.get('verification'))) setVerification(url.searchParams.get('verification'));
       send(200, state);
       return;
     }
@@ -932,7 +947,7 @@ export async function startMockApi({
     }
     if (p === '/v1/identity/me' && req.method === 'GET') {
       if (state.fan === 'guest') return unauthorized();
-      return send(200, fanSummary(state.fan, state.nickname));
+      return send(200, summary());
     }
     // 토큰 갱신(POST /v1/identity/access-tokens): 비로그인이면 401(갱신 거절 → 화면은 비로그인), 아니면 204. 없으면 404가 일시 장애로 읽혀
     // 화면이 비로그인 대신 '모름'으로 남는다(docs/frontend.md §4.1 '401', HOT-323)
@@ -963,15 +978,15 @@ export async function startMockApi({
           c?.terms === true &&
           c?.privacy === true &&
           typeof c?.marketing === 'boolean' &&
-          typeof c?.phone === 'boolean' &&
-          typeof b?.nickname === 'string' &&
-          (b.phone === undefined ? true : c.phone === true && PHONE.test(b.phone));
+          typeof b?.nickname === 'string';
         if (!shapeOk) return badRequest();
         if (nicknameInvalid(b.nickname)) return problem(400, 'nickname-invalid', '닉네임 꼴이 맞지 않습니다');
         if (TAKEN_NICKNAMES.has(nickKey(b.nickname))) return problem(409, 'nickname-taken', '이미 사용 중인 닉네임입니다');
-        state.fan = 'unverified';
+        // 본인확인과 그때 확인한 번호가 있어야 마친다. 본문의 번호는 쓰지 않는다(ADR-0631)
+        if (state.verifiedUntil === null || state.verifiedUntil <= now() || state.accountPhone === null) return problem(403, 'identity-verification-required', '휴대폰 본인확인을 먼저 해 주세요');
+        state.fan = 'member';
         state.nickname = b.nickname.normalize('NFC').trim();
-        return send(200, fanSummary(state.fan, state.nickname));
+        return send(200, summary());
       });
       return;
     }

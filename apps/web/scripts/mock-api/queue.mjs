@@ -33,7 +33,7 @@ export const QUEUE_DEFAULTS = Object.freeze({
   queueRemoved: '0',
   queueBanner: '',
   queueSeats: '',
-  /** 로비 참가: normal|verify|other-device|identity|sale-eligibility(판매 자격 명단 밖 403, ADR-0272 결정 4)|human-fail|busy|down|unauthorized */
+  /** 로비 참가: normal|verify|other-device|identity|identity-expired|sale-eligibility(판매 자격 명단 밖 403, ADR-0272 결정 4)|human-fail|busy|down|unauthorized */
   queueLobby: 'normal',
   /** 셔플 결과 파일: normal(오픈 3초 뒤 게시)|late(43초 뒤)|never|missing(내 참가 토큰이 목록에 없음) */
   queueShuffle: 'normal',
@@ -41,7 +41,7 @@ export const QUEUE_DEFAULTS = Object.freeze({
   queueProof: 'normal',
   /** 오픈까지 남은 초(공연 공개 요약의 openAt을 지금 + 이 값으로 바꾼다. 빈 값이면 고정 자료 그대로) */
   queueOpenIn: '',
-  /** 사전 검증(공연 상세): normal|identity|not-found|down|unauthorized. queue-svc는 사람 확인 실패·위험 판정 장애에도 토큰을 준다(ADR-0211 결정 4) */
+  /** 사전 검증(공연 상세): normal|identity|identity-expired|not-found|down|unauthorized. queue-svc는 사람 확인 실패·위험 판정 장애에도 토큰을 준다(ADR-0211 결정 4) */
   queuePreverify: 'normal',
   /** 매진된 등급 ID(쉼표, 대기 상태 파일 soldOutTiers, 자동 배정 희망 조건 경고, ADR-0212) */
   queueSoldOutTiers: '',
@@ -162,6 +162,7 @@ export function createQueueMock({ now, state, schedule = () => null }) {
           const mode = state.queuePreverify;
           if (mode === 'unauthorized') return send(401, { type: 'about:blank', title: 'Unauthorized', status: 401 }, 'application/problem+json');
           if (mode === 'identity') return problem(403, 'identity-verification-required', '휴대폰 본인확인을 먼저 해 주세요');
+          if (mode === 'identity-expired') return problem(403, 'identity-verification-expired', '휴대폰 본인확인을 다시 해 주세요');
           if (mode === 'not-found' || !sched) return problem(404, 'queue-not-found', '대기열이 열리지 않았습니다');
           // 장애는 회차마다 한 번만(화면은 다시 보낼 때 새 사람 확인 토큰을 받으므로 토큰마다가 아니다)
           if (mode === 'down' && !e.once.has('pv:down')) {
@@ -186,6 +187,7 @@ export function createQueueMock({ now, state, schedule = () => null }) {
           const mode = state.queueLobby;
           if (mode === 'unauthorized') return send(401, { type: 'about:blank', title: 'Unauthorized', status: 401 }, 'application/problem+json');
           if (mode === 'identity') return problem(403, 'identity-verification-required', '휴대폰 본인확인을 먼저 해 주세요');
+          if (mode === 'identity-expired') return problem(403, 'identity-verification-expired', '휴대폰 본인확인을 다시 해 주세요');
           if (mode === 'sale-eligibility') return problem(403, 'sale-eligibility-required', '이 판매 단계의 예매 대상이 아닙니다');
           if (mode === 'human-fail') return problem(428, 'human-check-required', '사람 확인을 마친 뒤 다시 시도해 주세요');
           // 혼잡·장애는 사람 확인 토큰마다 한 번만(다시 보내면 지나간다)

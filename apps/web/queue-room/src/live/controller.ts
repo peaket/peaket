@@ -490,7 +490,8 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         }
         return end('login-expired');
       }
-      if (reply?.status === 403 && reply.problem === 'identity-verification-required') return leave(urls.event, sig);
+      // 본인확인 전이거나 유효기간이 지났으면(ADR-0631) 공연 상세가 까닭과 [휴대폰 본인확인]을 보인다
+      if (reply?.status === 403 && (reply.problem === 'identity-verification-required' || reply.problem === 'identity-verification-expired')) return leave(urls.event, sig);
       if (isSaleDenied(reply)) {
         store.markEligibilityDenied();
         return leave(deniedEvent(), sig);

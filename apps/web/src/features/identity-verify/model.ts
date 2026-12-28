@@ -1,18 +1,17 @@
 // SCR-006 본인확인 흐름의 문구와 결과 종류(d5 §5.6 상태 표, 캔버스 보드 SCR-006-m·t·d). 문구는 d5 표가 정본이다(docs/planning/04 SCR-006).
 // 별도 화면이 없다: 부르는 화면의 [휴대폰 본인확인]이 기관 창을 바로 열고, 결과는 부르는 화면 위 대화상자로 보인다(ADR-0063).
 
-/** 부르는 목적: 최초(SCR-002·005·050 등) · 재확인(SCR-009) · 부스 대조(SCR-013 ⑩) · 주문 연락처 등록(SCR-011·015, ADR-0503) */
-export type VerifyPurpose = 'first' | 'reverify' | 'booth' | 'contact';
+/** 부르는 목적: 가입·유효기간 지남·번호 바꾸기·주문 연락처 등록(contact, ADR-0631) · 재확인(SCR-009) · 부스 대조(SCR-013 ⑩) */
+export type VerifyPurpose = 'contact' | 'reverify' | 'booth';
 
 /** 기관 창의 결과. success는 토스트만, 나머지는 결과 대화상자 */
 export type VerifyOutcome = 'success' | 'closed' | 'down' | 'other' | 'under14' | 'mismatch' | 'popup';
 
 /** 버튼 위 목적 문구 한 줄(①) */
 export const VERIFY_PURPOSE_TEXT: Record<VerifyPurpose, string> = {
-  first: '휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다',
+  contact: '한 사람이 한 계정으로 예매하도록 1년에 한 번 확인합니다. 인증한 번호는 주문 연락처로 씁니다',
   reverify: '같은 분인지 다시 확인합니다',
   booth: '이 티켓을 가진 분과 같은 분인지 대조합니다. 대조 결과만 남기고 연계정보는 버립니다',
-  contact: '인증한 휴대폰 번호를 계정 연락처로 저장하고 주문 알림에 씁니다(휴대폰 번호 수집 동의)',
 };
 
 /** 기관 창이 열린 동안 부르는 화면의 진행 글(②) */
@@ -80,6 +79,18 @@ export const CI_CONSENT: ConsentSheetCopy = {
   error: '동의를 확인해 주세요',
   confirm: '동의하고 본인확인',
 };
+
+/** 가입할 때 본인확인 앞에 받는 연계정보 이용 동의(ADR-0631 결정 7) */
+export const SIGNUP_CI_CONSENT: ConsentSheetCopy = {
+  ...CI_CONSENT,
+  eyebrow: '가입에 필요한 동의',
+  items: CI_CONSENT.items.map((item) =>
+    item.term === '거부권과 불이익'
+      ? { ...item, desc: '동의를 거부할 수 있습니다. 거부하면 가입할 수 없지만 공연은 로그인 없이 둘러볼 수 있습니다. 다른 방법이 필요하면 고객 문의로 알려 주세요' }
+      : item,
+  ),
+};
+
 export const BOOTH_CONSENT = {
   eyebrow: '부스 재발급 1/3단계',
   title: '본인확인 결과 대조 동의',

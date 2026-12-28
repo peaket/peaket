@@ -7,7 +7,7 @@
 //   거절(4xx)이면 멈춘다. 대기실이 키를 지웠거나(입장) 이미 줄을 섰으면 갱신하지 않는다
 import { needsRefresh, readPreverify, usableForEntry, writePreverify, type KV, type Preverify } from './model.ts';
 
-export type Step = 'idle' | 'checking' | 'sending' | 'failed' | 'not-open' | 'verify' | 'retry' | 'storage';
+export type Step = 'idle' | 'checking' | 'sending' | 'failed' | 'not-open' | 'verify' | 'verify-expired' | 'retry' | 'storage';
 
 export interface FlowState {
   token: Preverify | null;
@@ -58,7 +58,7 @@ export function retryAfterMs(header: string | null, nowMs: number, serverDate: s
   return Math.max(0, at - (Number.isNaN(server) ? nowMs : server));
 }
 
-export type Outcome = { kind: 'verify' } | { kind: 'not-open' } | { kind: 'failed' } | { kind: 'login' } | { kind: 'retry'; delayMs: number };
+export type Outcome = { kind: 'verify' } | { kind: 'verify-expired' } | { kind: 'not-open' } | { kind: 'failed' } | { kind: 'login' } | { kind: 'retry'; delayMs: number };
 
 /** 201 본문(PreverifyResult). 꼴이 틀리면 null. 저장하는 시각 칸은 정수다(대기실 저장소가 정수만 받는다) */
 export function preverifyFromResponse(body: unknown, now: number): Preverify | null {
@@ -79,6 +79,8 @@ export function outcomeOfError(e: unknown, random: () => number, failures = 1, n
   const type = typeof err?.type === 'string' ? err.type : '';
   if (status === 401) return { kind: 'login' };
   if (status === 403 && type === 'identity-verification-required') return { kind: 'verify' };
+  // 본인확인의 유효기간(1년)이 지났다(ADR-0631)
+  if (status === 403 && type === 'identity-verification-expired') return { kind: 'verify-expired' };
   if (status === 404) return { kind: 'not-open' };
   if (status !== null && status >= 400 && status < 500 && status !== 429) return { kind: 'failed' };
   const floor = retryAfterMs(typeof err?.retryAfter === 'string' ? err.retryAfter : null, now, typeof err?.date === 'string' ? err.date : null);
@@ -151,7 +153,7 @@ export function createPreverifyFlow(d: FlowDeps) {
       }
       const o = outcomeOfError(e, d.random, ++failures, d.now());
       if (o.kind === 'login') return d.navigate(d.loginHref);
-      if (o.kind === 'verify') d.refreshPersonal();
+      if (o.kind === 'verify' || o.kind === 'verify-expired') d.refreshPersonal();
       if (o.kind === 'retry') {
         set({ step: 'retry', retryAt: d.now() + o.delayMs });
         retryTimer = d.setTimer(() => {

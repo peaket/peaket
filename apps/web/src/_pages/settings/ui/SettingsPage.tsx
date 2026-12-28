@@ -67,9 +67,8 @@ export async function SettingsPage({ searchParams }: PageProps) {
             <SettingsLiveLoader restricted={v.restricted} />
           ) : (
             <AccountView
-              profile={PREVIEW_PROFILE}
               // 목업 ME가 본인확인 완료라, 본인확인 전 갈래는 미리보기 상태 '본인확인 전'으로 본다(d5 §5.17 ①, BOT-020이 넘긴 것)
-              verified={ME.verified && v.verified}
+              profile={v.verified ? PREVIEW_PROFILE : { ...PREVIEW_PROFILE, verification: 'none' }}
               providerLabel={PROVIDER_INFO[ME.provider].label}
               restricted={v.restricted}
               live={false}

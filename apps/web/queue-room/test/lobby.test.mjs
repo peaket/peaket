@@ -98,10 +98,12 @@ test('[ASVS v5.0.0-16.5.2] SCR-007 참가 응답: REQUIRED는 저장 뒤 추가 
   h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(401) : reply(500)) });
   await h.start();
   assert.equal(h.last().state, 'login-expired');
-  // 403 본인확인 전 → 공연 상세
-  h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(403, {}, { problem: 'identity-verification-required' }) : reply(500)) });
-  await h.start();
-  assert.deepEqual(h.navs, ['/events/e1']);
+  // 403 본인확인 전이거나 유효기간 지남(ADR-0631) → 공연 상세
+  for (const problem of ['identity-verification-required', 'identity-verification-expired']) {
+    h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(403, {}, { problem }) : reply(500)) });
+    await h.start();
+    assert.deepEqual(h.navs, ['/events/e1'], problem);
+  }
   // 그 밖 403·428 → 참가 실패, [다시 시도]로 다시 보낸다
   for (const [status, problem] of [[403, 'human-check-failed'], [428, 'human-check-required']]) {
     n = 0;

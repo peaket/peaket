@@ -69,24 +69,22 @@ export interface VerifyFlowProviderProps {
   initial?: VerifyFlowInitial;
   /** '다른 계정의 본인'의 [로그인] 주소 */
   loginHref?: string;
-  /** 공연법 적용 대상이 아닌 입장권이라 본인확인 전에 연계정보 별도 동의를 받는다(ADR-0550) */
+  /** 본인확인 전에 연계정보 이용 동의를 받는다(가입, 공연법 적용 대상이 아닌 입장권, ADR-0550·0631) */
   ciConsent?: boolean;
-  /** 결과를 보인 뒤 돌아갈 주소(없으면 지금 화면). 가입 완료 화면은 가입 뒤 갈 주소를 준다(ADR-0203 결정 5) */
+  /** 연계정보 동의 시트의 문구. 가입 화면은 가입용을 준다(ADR-0631) */
+  ciConsentCopy?: ConsentSheetCopy;
+  /** 결과를 보인 뒤 돌아갈 주소(없으면 지금 화면) */
   next?: string;
-  /** 창을 열기 전 동기 확인(가입 완료 화면의 입력 검사). false면 창을 열지 않는다(부르는 화면이 오류를 보인다) */
-  canStart?: () => boolean;
-  /** 창을 연 뒤 본인확인을 시작하기 전에 할 일(가입 마무리). false면 창을 닫고 시작하지 않는다(실제 흐름만) */
-  beforeStart?: () => Promise<boolean>;
-  /** 결과를 다 보였다: 완료(토스트를 띄운 뒤)거나 결과 대화상자를 닫았다. 가입 완료 화면은 이때 돌아갈 주소로 간다 */
+  /** 결과를 다 보였다: 완료(토스트를 띄운 뒤)거나 결과 대화상자를 닫았다 */
   onSettled?: (outcome: VerifyOutcome) => void;
   children: ReactNode;
 }
 
-export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/login', ciConsent = false, next, canStart, beforeStart, onSettled, children }: VerifyFlowProviderProps) {
+export function VerifyFlowProvider({ purpose = 'contact', initial, loginHref = '/login', ciConsent = false, ciConsentCopy = CI_CONSENT, next, onSettled, children }: VerifyFlowProviderProps) {
   const toast = useToast();
   // 부르는 화면이 그릴 때마다 새 함수를 넘겨도 흐름을 다시 만들지 않게 지금 값만 본다
-  const hooks = useRef({ canStart, beforeStart, onSettled });
-  hooks.current = { canStart, beforeStart, onSettled };
+  const hooks = useRef({ onSettled });
+  hooks.current = { onSettled };
   // 미리보기로 연 기관 창은 보드 그대로(시험 버튼 없음), 사용자가 연 창은 시험용 결과 고르기를 둔다. live는 진짜 기관 창이 열려 있다
   const [popup, setPopup] = useState<'none' | 'preview' | 'demo' | 'live'>(initial?.waiting ? 'preview' : 'none');
   // 실제 흐름: 상태 미리보기가 아니고 팬 API 출처가 있을 때(부스 대조는 아직 시험 창). 출처는 빌드 때 정해지는 값이라 서버·브라우저가 같다
@@ -140,20 +138,17 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
 
   // 실제 흐름은 누른 동작 안에서 시작해야 한다(창을 먼저 열어 팝업 차단을 피한다, identity §5)
   const openWindow = useCallback(() => {
-    if (hooks.current.canStart && !hooks.current.canStart()) return;
     setOutcome(null);
     if (!live) {
       setPopup('demo');
       return;
     }
     flowRef.current?.cancel();
-    const given = hooks.current.beforeStart;
-    // 연계정보 동의는 본인확인을 시작하기 전에 남긴다. 남기지 못하면 시작하지 않는다
-    const before = ciConsent ? async () => (await recordCiConsent()) && (given ? await given() : true) : given;
     flowRef.current = startCallerFlow(browserCallerEnv(), {
-      purpose: purpose === 'reverify' ? 'REVERIFY' : purpose === 'contact' ? 'CONTACT' : 'FIRST',
+      purpose: purpose === 'reverify' ? 'REVERIFY' : 'CONTACT',
       ...(next ? { next } : {}),
-      ...(before ? { before } : {}),
+      // 연계정보 동의는 본인확인을 시작하기 전에 남긴다. 남기지 못하면 시작하지 않는다
+      ...(ciConsent ? { before: recordCiConsent } : {}),
       onWaiting: () => setPopup('live'),
       // 흐름은 다음 시도나 화면을 떠날 때 끝낸다(창이 닫힌 뒤에도 늦은 메시지를 들을 수 있다)
       onDone: (o) => pick(o),
@@ -220,8 +215,8 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
         />
       ) : null}
       <BoothConsentDialog
-        copy={ciConsent ? CI_CONSENT : BOOTH_CONSENT}
-        purposeText={ciConsent ? VERIFY_PURPOSE_TEXT.first : VERIFY_PURPOSE_TEXT.booth}
+        copy={ciConsent ? ciConsentCopy : BOOTH_CONSENT}
+        purposeText={ciConsent ? VERIFY_PURPOSE_TEXT.contact : VERIFY_PURPOSE_TEXT.booth}
         open={consent.open}
         initialError={consent.error}
         onClose={() => {
@@ -240,6 +235,8 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
 }
 
 export interface VerifyTriggerProps {
+  /** 오류 요약이 초점을 옮길 자리 */
+  id?: string;
   className?: string;
   style?: CSSProperties;
   /** 목적 문구 등의 id */
@@ -247,17 +244,16 @@ export interface VerifyTriggerProps {
   ariaLabel?: string;
   /** 'consent'면 부스 재발급 요청 버튼(동의 시트를 연다) */
   action?: 'verify' | 'consent';
-  /** 누르기 직전에 부르는 화면이 흐름의 뜻을 정한다(회원가입의 휴대폰 인증 등) */
-  onBeforeBegin?: () => void;
   disabled?: boolean;
   children: ReactNode;
 }
 
 /** 부르는 화면의 [휴대폰 본인확인]·[부스 재발급 요청]. 누른 동작 안에서 창을 연다(d3 SCR-006) */
-export function VerifyTrigger({ className, style, describedBy, ariaLabel, action = 'verify', onBeforeBegin, disabled, children }: VerifyTriggerProps) {
+export function VerifyTrigger({ id, className, style, describedBy, ariaLabel, action = 'verify', disabled, children }: VerifyTriggerProps) {
   const f = useFlow();
   return (
     <button
+      id={id}
       className={className}
       style={style}
       type="button"
@@ -267,7 +263,6 @@ export function VerifyTrigger({ className, style, describedBy, ariaLabel, action
       data-verify-trigger=""
       onClick={(e) => {
         if (disabled) return;
-        onBeforeBegin?.();
         if (action === 'consent') f.askConsent(e.currentTarget);
         else f.begin(e.currentTarget);
       }}
@@ -305,7 +300,7 @@ export interface VerifyIdentityButtonProps extends Omit<VerifyTriggerProps, 'act
 }
 
 /** 버튼 하나로 잇는 본인확인(공연 상세·가입 완료·초대 수락 등). 흐름 상태를 버튼 안에 따로 가진다 */
-export function VerifyIdentityButton({ purpose = 'first', ciConsent = false, loginHref, showStatus = true, ...trigger }: VerifyIdentityButtonProps) {
+export function VerifyIdentityButton({ purpose = 'contact', ciConsent = false, loginHref, showStatus = true, ...trigger }: VerifyIdentityButtonProps) {
   return (
     <VerifyFlowProvider purpose={purpose} loginHref={loginHref} ciConsent={ciConsent}>
       <VerifyTrigger {...trigger} />
