@@ -67,7 +67,7 @@ describe('예매 제한 소명', () => {
     expect((await abuse.get(approvalId, lead)).restrictionAppeal).toEqual({ submittedAt: new Date(T0).toISOString(), body: `글 ${appealId}`, bodyUnavailable: false });
     expect(audit.entries).toMatchObject([{ recordType: 'RESTRICTION_APPEAL_VIEWED', recordId: approvalId }]);
     expect(JSON.stringify(audit.entries)).not.toContain('글 ');
-    for (const role of ['commander', 'cs_agent']) expect(await abuse.get(approvalId, { ...lead, role })).not.toHaveProperty('restrictionAppeal');
+    for (const role of ['commander', 'cs_agent']) await expect(abuse.get(approvalId, { ...lead, accountId: randomUUID(), role })).rejects.toMatchObject({ status: 404 });
     expect((await abuse.list({ limit: 10 }, lead)).items[0]).not.toHaveProperty('restrictionAppeal');
     core.down = true;
     expect((await abuse.get(approvalId, lead)).restrictionAppeal).toEqual({ submittedAt: null, body: null, bodyUnavailable: true });

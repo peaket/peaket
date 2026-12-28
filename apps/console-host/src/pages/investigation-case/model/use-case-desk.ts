@@ -1,42 +1,24 @@
-// SCR-071 사건 작업대의 공통 상태: 화면 위 안내와 '처리 중'. 쓰기들은 이것으로 결과를 알리고 화면을 새 값으로 바꾼다.
-import { useState } from 'react';
-import { failureOf } from '@/shared/api/ops-read';
-import { useSendOnce } from '@/shared/api/send-once';
-import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
+// SCR-071 사건 하나의 쓰기 책상: 보내기·처리 중·다시 읽기를 구역들이 함께 쓴다. 적은 글과 오류는 구역마다 따로 갖는다.
+import { useQueryClient } from '@tanstack/react-query';
+import { useWriteDesk } from '@/shared/api/write-desk';
+import { evidenceBundlesQuery, fraudCaseAppealsQuery, fraudCaseGraphQuery, fraudCaseQuery } from './case-queries';
 import { workbenchProblem } from './investigation-case';
 
 export const investigations = () => import('@peaket/api-client/endpoints/investigations');
 
-export function useCaseDesk(caseId: string, load: () => Promise<void>) {
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const sendOnce = useSendOnce();
-
-  /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
-  const tellWriteProblem = async (e: unknown) => {
-    const isUnheard = failureOf(e).status === 0;
-    setMessage(isUnheard ? OUTCOME_UNKNOWN_TEXT : workbenchProblem(e));
-    if (isUnheard) await load();
+export function useCaseDesk(caseId: string, eventId: string | undefined) {
+  const client = useQueryClient();
+  /** 쓰기마다 바뀌는 것이 달라 따로 다시 읽는다(조회마다 접속기록이 남는다) */
+  const reload = {
+    detail: () => client.invalidateQueries({ queryKey: fraudCaseQuery(caseId).queryKey }),
+    graph: () => client.invalidateQueries({ queryKey: fraudCaseGraphQuery(caseId).queryKey }),
+    appeals: () => client.invalidateQueries({ queryKey: fraudCaseAppealsQuery(caseId).queryKey }),
+    bundles: async () => {
+      if (eventId) await client.invalidateQueries({ queryKey: evidenceBundlesQuery(eventId).queryKey });
+    },
   };
-
-  /** 쓰기 하나를 보내고 다시 읽는다. 처리 중에는 다른 단추를 막아 같은 요청이 두 번 나가지 않게 한다 */
-  const act = async (work: () => Promise<void>, done = ''): Promise<boolean> => {
-    if (busy) return false;
-    setBusy(true);
-    try {
-      await work();
-      await load();
-      setMessage(done);
-      return true;
-    } catch (e) {
-      await tellWriteProblem(e);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return { caseId, message, setMessage, busy, setBusy, load, sendOnce, tellWriteProblem, act };
+  const { isBusy, run } = useWriteDesk({ reload: reload.detail, problemOf: workbenchProblem });
+  return { caseId, isBusy, run, reload };
 }
 
 export type CaseDesk = ReturnType<typeof useCaseDesk>;

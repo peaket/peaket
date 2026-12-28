@@ -12,7 +12,7 @@
 import type { OpsPgRegistrationTossSellersItem } from './opsPgRegistrationTossSellersItem';
 
 /**
- * 결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 '연동 전'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)이다
+ * 결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 '연동 전'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)에 readFailed가 true다
  */
 export interface OpsPgRegistration {
   /** 토스페이먼츠 지급대행이 켜졌는지 */
@@ -22,4 +22,6 @@ export interface OpsPgRegistration {
   /** 결제 상점마다 하나(일반·에스크로, settlement §3) */
   tossSellers?: OpsPgRegistrationTossSellersItem[];
   portonePartnerRegistered?: boolean;
+  /** 등록 읽기가 실패해 이 값들과 정산 계좌를 모르는지. true면 화면이 꺼짐·미등록이라고 적지 않는다 */
+  readFailed?: boolean;
 }

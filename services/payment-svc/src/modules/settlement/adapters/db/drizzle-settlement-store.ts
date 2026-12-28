@@ -1358,6 +1358,20 @@ export class DrizzleSettlementStore implements SettlementStore {
       : undefined;
   }
 
+  async promoterNames(promoterIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    if (promoterIds.length === 0) return new Map();
+    const rows = await this.db.db
+      .select({ promoterId: sellerKyc.promoterId, legalName: sellerKyc.legalName })
+      .from(sellerKyc)
+      .where(inArray(sellerKyc.promoterId, [...new Set(promoterIds)]));
+    return new Map(
+      rows.flatMap((r) => {
+        const name = receivablePromoterName(r.legalName);
+        return name === null ? [] : [[r.promoterId, name] as const];
+      }),
+    );
+  }
+
   async saveKyc(record: KycRecord): Promise<void> {
     await this.db.db
       .insert(sellerKyc)

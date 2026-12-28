@@ -707,6 +707,14 @@ export class MemorySettlementStore implements SettlementStore {
   async findKyc(promoterId: string) {
     return this.kycs.get(promoterId);
   }
+  async promoterNames(promoterIds: readonly string[]) {
+    return new Map(
+      promoterIds.flatMap((id) => {
+        const name = receivablePromoterName(this.kycs.get(id)?.legalName);
+        return name === null ? [] : [[id, name] as const];
+      }),
+    );
+  }
   async saveKyc(record: KycRecord) {
     this.kycs.set(record.promoterId, record);
   }

@@ -94,6 +94,12 @@ export class FraudActions {
     this.objectionDecision = new FraudObjectionDecision(d);
   }
 
+  /** 이 사건으로 지금 걸려 있는 이용 제한(계정 → 끝 시각). 제한 경로가 없으면 제한도 걸 수 없어 비어 있다 */
+  async activeRestrictionsOf(caseId: string): Promise<ReadonlyMap<string, number>> {
+    const rows = this.d.restrictions ? await this.d.restrictions.activeForCase(caseId) : [];
+    return new Map(rows.map((r) => [r.accountId, r.untilMs]));
+  }
+
   /** InvestigationsModule이 같은 EvidenceBundles 인스턴스를 늦게 붙일 때 쓴다. */
   attachEvidence(evidence: NonNullable<FraudActionsDeps['evidence']>): void {
     this.followUps.attachEvidence(evidence);

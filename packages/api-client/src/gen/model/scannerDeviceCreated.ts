@@ -19,6 +19,10 @@ export interface ScannerDeviceCreated {
   status?: ScannerDeviceCreatedStatus;
   credentialType?: ScannerDeviceCreatedCredentialType;
   certExpiresAt?: string;
+  /** 운영자가 기기를 등록한 시각 */
+  enrolledAt?: string;
+  /** 스캐너가 등록 코드로 기기 키(또는 인증서)를 등록했는가. false면 아직 쓸 수 없는 기기다 */
+  hasCredential?: boolean;
   lastSeenAt?: string;
   activeSessionNickname?: string;
   /** @pattern ^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$ */

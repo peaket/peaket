@@ -40,4 +40,19 @@ export interface PayoutBatch {
      * @nullable
      */
   approvalDueAt?: string | null;
+  /**
+     * 마지막 지급 요청이 끝까지 가지 못한 까닭의 이름표(settlement §12). 없으면 null
+     * @nullable
+     */
+  lastSubmitError?: string | null;
+  /**
+     * 지급 요청을 저절로 다시 보낼 시각
+     * @nullable
+     */
+  nextSubmitAt?: string | null;
+  /**
+     * 저절로 다시 보내기의 마감
+     * @nullable
+     */
+  submitDeadlineAt?: string | null;
 }

@@ -14,6 +14,7 @@ import * as zod from 'zod';
 export const SettlementStatementPage = zod.object({
   "items": zod.array(zod.object({
   "statementId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('판매자 상호(payment가 판매 승인 때 복사한 값). 관제 응답에만 싣고, 아직 모르면 null'),
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),

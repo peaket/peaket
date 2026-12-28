@@ -23,11 +23,11 @@ export function ReviewDialog({
   const toggle = (id: string) => setChecks((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   return (
     <Overlay onClose={busy ? undefined : onClose}>
-      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="nt-review-h" style={{ maxWidth: 560 }}>
+      <section className="dialog desk-dialog" role="dialog" aria-modal="true" aria-labelledby="nt-review-h" style={{ maxWidth: 560 }}>
         <h2 className="dialog-title" id="nt-review-h">
           내부 검토 · {title}
         </h2>
-        <p className="t-sm">확인한 항목만 승인할 수 있습니다. 반려하면 판은 DRAFT로 돌아가고 사유가 사건에 남습니다.</p>
+        <p className="t-sm">확인한 항목만 승인할 수 있습니다. 반려하면 판은 초안으로 돌아가고 사유가 기록에 남습니다.</p>
         <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="label">검토 항목</legend>
           <div style={{ display: 'grid', gap: 6 }}>
@@ -42,8 +42,9 @@ export function ReviewDialog({
           </div>
         </fieldset>
         <label className="field" htmlFor="nt-review-note">
-          <span className="label">반려 사유(반려할 때 필수, {NOTE_MAX}자까지)</span>
+          <span className="label">메모({NOTE_MAX}자까지)</span>
           <textarea className="input" id="nt-review-note" rows={3} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.currentTarget.value)} disabled={busy} />
+          <span className="hint">반려하면 사유를 꼭 적습니다. 승인할 때는 시험 발송(C9)의 내부 수신자·시각·결과를 적어 두세요. 전화번호는 적지 않습니다.</span>
         </label>
         {approveIssue ? (
           <p className="hint" role="status">
@@ -51,7 +52,7 @@ export function ReviewDialog({
           </p>
         ) : null}
         {problem ? (
-          <p className="hint" role="alert">
+          <p className="error-msg" role="alert">
             {problem}
           </p>
         ) : null}

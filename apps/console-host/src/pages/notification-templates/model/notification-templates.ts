@@ -1,12 +1,17 @@
 // SCR-073 알림 템플릿 관리의 역할·문구·상태 표시 규칙(ADR-0391, notify §4.12, d5 §7.20).
 // 문안은 화면에서 고치지 않는다. 화면은 코드에 있는 판을 등록하고 심사·활성 상태를 관리한다.
 import type { OpsNotificationTemplate, OpsNotificationTemplateDetail } from '@peaket/api-client/model';
+import { kstDateTime } from '@/shared/lib/kst';
 
 export type NotificationRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead';
 export type NotificationLayout = 'desktop' | 'tablet' | 'phone';
 export type NotificationStatus = OpsNotificationTemplate['status'];
 export type NotificationLocale = OpsNotificationTemplate['locale'];
 export type NotificationAction = 'create' | 'review' | 'submit' | 'refresh' | 'activate' | 'retire';
+
+/** 코드에 문안이 있는 알림 종류의 이름. 새 종류는 코드 이름 그대로 보인다(그 종류를 등록·검토하는 사람이 알아봐야 한다) */
+export const KIND_LABEL: Readonly<Record<string, string>> = { BOOKING_CONFIRMED: '예매 확정', EVENT_CANCELLED: '회차 취소' };
+export const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;
 
 export const STATUSES: readonly NotificationStatus[] = ['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED'];
 export const LOCALES: readonly NotificationLocale[] = ['ko', 'en', 'ja', 'zh'];
@@ -42,6 +47,11 @@ export const PROVIDER_STATUS_LABEL: Record<string, string> = {
   DELETED: '삭제',
   UNKNOWN: '결과 모름',
 };
+/** 모르는 제공자 상태는 코드를 보이지 않는다 */
+export const providerStatusLabel = (status: string | null | undefined): string => (status ? (PROVIDER_STATUS_LABEL[status] ?? '확인 필요') : '제출 전');
+/** 카카오 알림톡의 메시지 유형과 강조 유형(notify §4.12) */
+export const MESSAGE_TYPE_LABEL: Readonly<Record<string, string>> = { BA: '기본형', EX: '부가 정보형', AD: '광고 추가형', MI: '복합형' };
+export const EMPHASIZE_LABEL: Readonly<Record<string, string>> = { NONE: '강조 없음', TEXT: '글자 강조', IMAGE: '이미지 강조', ITEM_LIST: '항목 목록 강조' };
 export const REJECT_REASON_LABEL: Record<string, string> = {
   CONTENT_PROHIBITED: '금지 문구·과장·광고성',
   AD_UNDECLARED: '광고성인데 정보성으로 냄',
@@ -166,20 +176,22 @@ export function nextAction(status: NotificationStatus): string {
   }
 }
 
-/** 등록한 뒤 지난 날 수(검토 기간 표시). 값이 없거나 잘못되면 0일로 둔다 */
+/** 어느 시각부터 지난 날 수. 값이 없거나 잘못되면 0일로 둔다 */
 export function daysSince(iso: string, nowMs = Date.now()): number {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return 0;
   return Math.max(0, Math.floor((nowMs - ms) / (24 * 60 * 60 * 1000)));
 }
 
-/** KST '12/2(화) 12:00 KST'. 값이 없거나 잘못되면 '—' */
-export function stampKst(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '—';
-  return `${new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms))} KST`;
+/** 검토에 걸린(또는 걸리고 있는) 시간. 검토가 끝난 판에서 날수가 계속 늘지 않는다 */
+export function reviewPeriodText(row: Pick<OpsNotificationTemplate, 'status' | 'createdAt' | 'reviewedAt' | 'submittedAt'>, nowMs = Date.now()): string {
+  if (row.status === 'SUBMITTED' && row.submittedAt) return `제공자 심사 ${daysSince(row.submittedAt, nowMs)}일째`;
+  if (row.reviewedAt) return `내부 검토 ${daysSince(row.createdAt, Date.parse(row.reviewedAt))}일 걸림`;
+  if (row.status === 'DRAFT' || row.status === 'IN_REVIEW') return `등록 뒤 ${daysSince(row.createdAt, nowMs)}일째`;
+  return '—';
 }
+
+export const stampKst = kstDateTime;
 
 /** 해시 앞 8글자만 보인다(전체 값은 title 속성·상세에서 확인). 12글자 이하면 그대로 둔다 */
 export function shortHash(hash: string): string {
@@ -187,7 +199,14 @@ export function shortHash(hash: string): string {
 }
 
 export function templateTitle(row: Pick<OpsNotificationTemplate, 'kind' | 'locale' | 'version'>): string {
-  return `${row.kind} · ${row.locale} · v${row.version}`;
+  return `${kindLabel(row.kind)} · ${LOCALE_LABEL[row.locale]} · v${row.version}`;
+}
+
+/** 판은 있는데 활성 판이 없는 종류·언어. 이 종류는 알림톡을 보내지 못해 문자로 대신 간다. rows는 상태로 거르지 않은 목록이어야 한다 */
+export function groupsWithoutActive(rows: readonly OpsNotificationTemplate[]): string[] {
+  const active = new Set(rows.filter((r) => r.active).map((r) => `${r.kind}|${r.locale}`));
+  const missing = rows.filter((r) => !active.has(`${r.kind}|${r.locale}`)).map((r) => `${kindLabel(r.kind)} · ${LOCALE_LABEL[r.locale]}`);
+  return [...new Set(missing)];
 }
 
 /** 상세 사건에서 제출자(2인 규칙 안내에 쓴다). 없으면 null */

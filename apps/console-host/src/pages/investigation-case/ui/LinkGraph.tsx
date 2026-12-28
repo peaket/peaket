@@ -1,10 +1,27 @@
-// CMP-080 LinkGraph 목업 그림(d2 CMP-080, d5 §7.19 ②). 실제 배치 엔진·대량 점 그리기는 데이터 연결 단계의 몫이고(design.md 결정 5),
-// 여기서는 계정을 바깥 원에, 연결 값(기기·결제 수단·연락처·IP·ASN)을 안쪽 원에 고정 좌표로 놓은 SVG다.
+// CMP-080 LinkGraph(d2 CMP-080, d5 §7.19 ②). 계정을 바깥 원에, 연결 값(기기·결제 수단·연락처·IP·ASN)을 안쪽 원에 고정 좌표로 놓은 SVG다.
+// 운영 화면과 견본이 함께 쓴다. 점이 많으면 이름표가 겹쳐 읽을 수 없으므로 고른 점의 이름만 적고, 모두 보려면 표로 본다.
 // - 점은 종류마다 모양과 색을 함께 달리한다(색만으로 가르지 않는다, WCAG 1.4.1). 묶음 밖 계정은 점선 테두리다.
 // - 표시값은 서버가 준 것만: 가명은 앞 8글자, IP는 가린 값(IPv4 /24, IPv6 /48). 원문 IP는 그리지 않는다(authz-matrix §4.3 5).
 // - 그림은 role="img"와 요약 문장을 갖고, 같은 내용을 [표로 보기] 표로 준다. 점 고르기는 표의 행 단추로도 된다.
 import { useId } from 'react';
-import { NODE_KIND_LABEL, type CaseGraph, type GraphNode, type GraphNodeKind } from '@/entities/fraud-case';
+import { NODE_KIND_LABEL, type GraphNodeKind } from '@/entities/fraud-case';
+
+interface GraphNode {
+  nodeId: string;
+  kind: GraphNodeKind;
+  label: string;
+  inCluster?: boolean;
+}
+
+/** 그림과 표가 읽는 만큼의 연결 그래프 */
+export interface LinkGraphData {
+  readonly nodes: readonly GraphNode[];
+  readonly edges: readonly { from: string; to: string; kind: string; count: number }[];
+}
+
+/** 이름표를 모두 적는 점의 수. 넘으면 고른 점만 적는다 */
+const LABELED_NODES_MAX = 40;
+const OUTSIDE_GAP = 36;
 
 const COLOR: Record<GraphNodeKind, string> = {
   ACCOUNT: 'var(--link)',
@@ -55,7 +72,7 @@ export function LegendShape({ kind, dashed = false }: { kind: GraphNodeKind; das
 }
 
 export interface LinkGraphProps {
-  graph: CaseGraph;
+  graph: LinkGraphData;
   selectedId: string | null;
   onSelect(id: string): void;
   /** 그림 높이(태블릿은 조금 낮춘다) */
@@ -63,7 +80,7 @@ export interface LinkGraphProps {
 }
 
 /** 점 좌표: 계정은 바깥 원, 연결 값은 안쪽 원. 묶음 밖 계정은 오른쪽 위 바깥에 둔다 */
-function layout(graph: CaseGraph, w: number, h: number) {
+function layout(graph: LinkGraphData, w: number, h: number) {
   const cx = w / 2;
   const cy = h / 2;
   const accounts = graph.nodes.filter((n) => n.kind === 'ACCOUNT' && n.inCluster !== false);
@@ -84,13 +101,15 @@ function layout(graph: CaseGraph, w: number, h: number) {
     const a = -Math.PI / 2 + Math.PI / values.length + (2 * Math.PI * i) / Math.max(values.length, 1);
     pos.set(n.nodeId, { x: cx + ri * 1.5 * Math.cos(a), y: cy + ri * Math.sin(a) });
   });
-  // 묶음 밖 계정은 오른쪽 위에 세로로 세운다(그림 안 계정과 섞이지 않게)
-  outside.forEach((n, i) => pos.set(n.nodeId, { x: w - 30, y: 30 + i * 36 }));
+  // 묶음 밖 계정은 오른쪽 위에 세로로 세운다(그림 안 계정과 섞이지 않게). 한 줄이 차면 왼쪽에 새 줄을 세운다
+  const perColumn = Math.max(1, Math.floor((h - 30) / OUTSIDE_GAP));
+  outside.forEach((n, i) => pos.set(n.nodeId, { x: w - 30 - Math.floor(i / perColumn) * OUTSIDE_GAP, y: 30 + (i % perColumn) * OUTSIDE_GAP }));
   return pos;
 }
 
 export function LinkGraph({ graph, selectedId, onSelect, height = 380 }: LinkGraphProps) {
   const uid = useId();
+  const isLabeled = (nodeId: string) => graph.nodes.length <= LABELED_NODES_MAX || nodeId === selectedId;
   const w = 640;
   const h = height;
   const pos = layout(graph, w, h);
@@ -129,9 +148,11 @@ export function LinkGraph({ graph, selectedId, onSelect, height = 380 }: LinkGra
           return (
             <g key={n.nodeId} onClick={() => onSelect(n.nodeId)} style={{ cursor: 'pointer' }} aria-hidden="true">
               <Shape kind={n.kind} x={p.x} y={p.y} selected={selectedId === n.nodeId} dashed={n.kind === 'ACCOUNT' && n.inCluster === false} />
-              <text className="axis" x={p.x} y={p.y + (n.kind === 'ACCOUNT' ? 25 : 28)} textAnchor="middle" style={{ fill: 'var(--text)' }}>
-                {n.label}
-              </text>
+              {isLabeled(n.nodeId) ? (
+                <text className="axis" x={p.x} y={p.y + (n.kind === 'ACCOUNT' ? 25 : 28)} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--surface)', strokeWidth: 3, paintOrder: 'stroke' }}>
+                  {n.label}
+                </text>
+              ) : null}
             </g>
           );
         })}

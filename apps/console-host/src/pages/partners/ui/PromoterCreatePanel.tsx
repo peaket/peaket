@@ -1,5 +1,5 @@
 // SCR-065 파트너사 등록(첫 계약). 닫아도 쓰던 값을 지키려고 늘 두고, 닫혔으면 그리지 않는다.
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { promotersChanged } from '@/shared/api/promoters-query';
 import { useLayout } from '@/shared/lib/layout';
 import { contractProblemMessage, parseBp, type GuaranteeKind } from '../model/contracts';
@@ -19,7 +19,9 @@ export function PromoterCreatePanel({ isOpen, desk, onClose, onCreated }: Promot
   const [guarantee, setGuarantee] = useState('10');
   const [kind, setKind] = useState<GuaranteeKind>('DEPOSIT');
 
-  const create = async () => {
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    if (desk.isBusy) return;
     const { client, setNotice, setBusy, keepNoticeUntil, sendOnce } = desk;
     const legalName = name.trim();
     const commissionRateBp = parseBp(rate);
@@ -40,8 +42,8 @@ export function PromoterCreatePanel({ isOpen, desk, onClose, onCreated }: Promot
       keepNoticeUntil(promoterId);
       await promotersChanged(client);
       onCreated(promoterId);
-    } catch (e) {
-      setNotice({ tone: 'bad', text: contractProblemMessage(e) });
+    } catch (error) {
+      setNotice({ tone: 'bad', text: contractProblemMessage(error) });
     } finally {
       setBusy(false);
     }
@@ -49,7 +51,7 @@ export function PromoterCreatePanel({ isOpen, desk, onClose, onCreated }: Promot
 
   if (!isOpen) return null;
   return (
-    <section className="widget" aria-labelledby="h-create">
+    <form className="widget" aria-labelledby="h-create" noValidate onSubmit={(e) => void create(e)}>
       <div className="widget-head">
         <h2 className="t-sm fw-b" id="h-create">파트너사 등록(첫 계약)</h2>
       </div>
@@ -78,9 +80,9 @@ export function PromoterCreatePanel({ isOpen, desk, onClose, onCreated }: Promot
         <p className="hint">첫 계약은 등록과 함께 정해지고 승인 업무를 만들지 않습니다. 이후 변경만 2인 승인입니다.</p>
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button className="btn btn-outline" type="button" onClick={onClose}>취소</button>
-          <button className="btn btn-primary" type="button" onClick={() => void create()} disabled={desk.isBusy}>등록</button>
+          <button className="btn btn-primary" type="submit" disabled={desk.isBusy}>등록</button>
         </div>
       </div>
-    </section>
+    </form>
   );
 }

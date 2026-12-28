@@ -253,8 +253,9 @@ export function receiveObjection(o: {
 
 /**
  * 접수된 이의를 계정별로 판정한다. 남은 이의가 있으면 OBJECTED로 두고,
- * 전부 인정되고 원상 복구가 끝났으면 REVERSED, 이번에 인정한 계정에 풀 이용 제한이 남았으면 OBJECTED,
+ * 전부 인정되고 원상 복구가 끝났으면 REVERSED, 인정한 계정에 풀 이용 제한이 남았으면 OBJECTED,
  * 그 밖은 ACTIONED로 되돌린다.
+ * 풀 계정은 이번 판단만이 아니라 앞서 인정한 계정까지 모은다. 이의를 한 건씩 판단하면 마지막 판단이 기각이어도 먼저 인정한 계정의 제한이 남기 때문이다.
  */
 export function decideObjections(o: {
   readonly case: FraudCaseRecord;
@@ -262,12 +263,13 @@ export function decideObjections(o: {
   readonly nowMs: number;
   readonly reversalComplete: boolean;
   readonly restrictedAccountIds?: readonly string[];
+  /** 이미 낸 풀기 승인을 기다리는 계정. 다시 요청하지 않고, 풀릴 때까지 사건을 OBJECTED에 둔다 */
+  readonly liftingAccountIds?: readonly string[];
 }): { next: FraudCaseRecord; liftAccountIds: string[]; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'OBJECTED') throw problem('fraud-case-state', 409, '이의를 판단할 수 없는 사건 상태입니다');
   const next = cloneCase(o.case);
   let seq = nextSeqOf(next);
   const events: FraudCaseEventRecord[] = [];
-  const liftAccountIds: string[] = [];
   const seen = new Set<string>();
   for (const d of o.decisions) {
     if (seen.has(d.accountId)) throw problem('objection-decision-invalid', 422, '같은 계정을 두 번 판단했습니다');
@@ -278,7 +280,6 @@ export function decideObjections(o: {
     m.objectionResult = d.decision;
     m.objectionDecidedAtMs = o.nowMs;
     m.objectionDecisionReason = d.reason;
-    if (d.decision === 'ACCEPTED' && (o.restrictedAccountIds ?? []).includes(d.accountId)) liftAccountIds.push(d.accountId);
     events.push({ seq: seq++, kind: 'OBJECTION_DECIDED', actorId: null, note: d.reason, detail: { accountId: d.accountId, decision: d.decision, reason: d.reason }, occurredAtMs: o.nowMs });
   }
   const left = activeMembers(next);
@@ -288,6 +289,11 @@ export function decideObjections(o: {
     next.events = [...next.events, ...events];
     return { next, liftAccountIds: [], events };
   }
+  const restricted = new Set(o.restrictedAccountIds ?? []);
+  const lifting = new Set(o.liftingAccountIds ?? []);
+  const acceptedIds = left.filter((m) => m.objectionResult === 'ACCEPTED').map((m) => m.accountId);
+  const liftAccountIds = acceptedIds.filter((id) => restricted.has(id) && !lifting.has(id));
+  const isReversing = liftAccountIds.length > 0 || acceptedIds.some((id) => lifting.has(id));
   const actioned = left.filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null);
   const allAccepted = actioned.length > 0 && actioned.every((m) => m.objectionResult === 'ACCEPTED');
   if (allAccepted && o.reversalComplete) {
@@ -295,7 +301,7 @@ export function decideObjections(o: {
     next.outcomeLabel = 'HUMAN';
     next.closedAtMs = o.nowMs;
     events.push({ seq: seq++, kind: 'REVERSED', actorId: null, note: null, detail: { reason: 'ALL_OBJECTIONS_ACCEPTED' }, occurredAtMs: o.nowMs });
-  } else if (liftAccountIds.length > 0) {
+  } else if (isReversing) {
     next.status = 'OBJECTED';
   } else {
     next.status = 'ACTIONED';
@@ -303,7 +309,7 @@ export function decideObjections(o: {
   }
   next.version = o.case.version + 1;
   next.events = [...next.events, ...events];
-  return { next, liftAccountIds: [...new Set(liftAccountIds)], events };
+  return { next, liftAccountIds, events };
 }
 
 /** 조치한 계정 모두의 이의 기간이 지나고 미결 이의·열린 승인이 없으면 사건을 CLOSED로 닫는다. */

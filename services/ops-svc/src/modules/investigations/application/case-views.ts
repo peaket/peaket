@@ -59,7 +59,15 @@ export function appealOutcomeOf(c: FraudCaseRecord): string {
   return 'PARTIAL';
 }
 
-export function caseView(c: FraudCaseRecord, nowMs: number, snapshot?: FraudSnapshotRecord | null, entryOpensAtMs?: number | null, evidenceBundleIds: readonly string[] = []): Record<string, unknown> {
+/** restrictedUntil은 이용 제한 표를 읽은 단건 조회만 준다. 읽지 않은 응답에는 그 칸이 없어 '제한 없음'으로 읽히지 않는다 */
+export function caseView(
+  c: FraudCaseRecord,
+  nowMs: number,
+  snapshot?: FraudSnapshotRecord | null,
+  entryOpensAtMs?: number | null,
+  evidenceBundleIds: readonly string[] = [],
+  restrictedUntil?: ReadonlyMap<string, number>,
+): Record<string, unknown> {
   const active = activeMembers(c);
   return {
     caseId: c.caseId,
@@ -78,7 +86,11 @@ export function caseView(c: FraudCaseRecord, nowMs: number, snapshot?: FraudSnap
     version: c.version,
     createdAt: iso(c.createdAtMs),
     closedAt: iso(c.closedAtMs),
-    members: c.members.map((m) => ({ ...memberView(m, nowMs, c.status, entryOpensAtMs), appealNotice: appealNoticeOf(c, m.accountId) })),
+    members: c.members.map((m) => ({
+      ...memberView(m, nowMs, c.status, entryOpensAtMs),
+      appealNotice: appealNoticeOf(c, m.accountId),
+      ...(restrictedUntil ? { restrictedUntil: iso(restrictedUntil.get(m.accountId) ?? null) } : {}),
+    })),
     appealOutcome: appealOutcomeOf(c),
     investigatorOpinion: c.investigatorOpinion,
     evidenceBundleIds: [...evidenceBundleIds],

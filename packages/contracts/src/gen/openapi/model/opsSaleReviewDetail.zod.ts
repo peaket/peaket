@@ -93,8 +93,9 @@ export const OpsSaleReviewDetail = zod.object({
   "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
 })).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
-  "portonePartnerRegistered": zod.boolean().optional()
-}).optional().describe('결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)이다')
+  "portonePartnerRegistered": zod.boolean().optional(),
+  "readFailed": zod.boolean().optional().describe('등록 읽기가 실패해 이 값들과 정산 계좌를 모르는지. true면 화면이 꺼짐·미등록이라고 적지 않는다')
+}).optional().describe('결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)에 readFailed가 true다')
 }).describe('관제 판매 승인 확인 패널(SCR-048, BAT-616). 계좌번호 전체·토스 셀러 ID·포트원 파트너 ID는 없다. 지급대행 등록 값은 payment 등록 읽기에서 온다(ADR-0370 결정 4). 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다')
 
 export type OpsSaleReviewDetail = zod.input<typeof OpsSaleReviewDetail>;

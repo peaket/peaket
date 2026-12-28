@@ -1,7 +1,8 @@
 // 파트너 긴급 공지 작성·발송 이력(SCR-068, d5 §7.16, POL-022). operator가 1인으로 보내고 감사 로그에 남는다.
 import { useState } from 'react';
+import { EventField, EventName } from '@/features/event-picker';
 import { countText } from '@/shared/lib/count';
-import { toKstInput } from '@/shared/lib/kst-input';
+import { kstDateTime } from '@/shared/lib/kst';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import {
   PARTNER_BODY_MAX,
@@ -21,8 +22,11 @@ import {
 } from '../../model/notices';
 import { PartnerSendDialog } from './PartnerSendDialog';
 
-/** '2026-12-23 00:30 KST' */
-const sentAtText = (iso: string | undefined): string => (iso ? `${toKstInput(iso).replace('T', ' ')} KST` : '—');
+/** 이력의 대상: 모든 파트너, 또는 그 회차의 파트너 */
+function NoticeTarget({ row }: { row: PartnerRow }) {
+  if (row.targetKind === 'EVENT' && row.eventId) return <EventName eventId={row.eventId} />;
+  return PARTNER_TARGET_LABEL[row.targetKind];
+}
 
 export function PartnerNoticePanel({
   role,
@@ -66,7 +70,7 @@ export function PartnerNoticePanel({
             <h2 className="t-sm fw-b" id="h-pn">
               파트너 긴급 공지
             </h2>
-            <span className="t-xs muted">operator 1인 발송 · 감사 로그</span>
+            <span className="t-xs muted">한 사람이 보내고 감사 로그에 남습니다</span>
           </div>
           <div className="widget-body" style={{ padding: 16, display: 'grid', gap: 12 }}>
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
@@ -74,24 +78,17 @@ export function PartnerNoticePanel({
                 <label className="label" htmlFor="pn-target">
                   대상
                 </label>
-                <select id="pn-target" name="partner-target" className="select" value={draft.targetKind} onChange={(e) => set({ targetKind: e.target.value as 'ALL' | 'EVENT' })}>
+                <select id="pn-target" name="partner-target" className="input input-sm" value={draft.targetKind} onChange={(e) => set({ targetKind: e.target.value as 'ALL' | 'EVENT' })}>
                   <option value="ALL">{PARTNER_TARGET_LABEL.ALL}</option>
                   <option value="EVENT">{PARTNER_TARGET_LABEL.EVENT}</option>
                 </select>
               </div>
-              {draft.targetKind === 'EVENT' ? (
-                <div className="field">
-                  <label className="label" htmlFor="pn-event">
-                    회차 ID
-                  </label>
-                  <input id="pn-event" name="partner-event" className="input input-sm" type="text" value={draft.eventId ?? ''} onChange={(e) => set({ eventId: e.target.value })} />
-                </div>
-              ) : null}
+              {draft.targetKind === 'EVENT' ? <EventField value={draft.eventId ?? ''} onChange={(eventId) => set({ eventId })} isDisabled={busy} /> : null}
               <div className="field">
                 <label className="label" htmlFor="pn-phase">
                   말머리
                 </label>
-                <select id="pn-phase" name="partner-phase" className="select" value={draft.phase} onChange={(e) => set({ phase: e.target.value as PartnerPhase })}>
+                <select id="pn-phase" name="partner-phase" className="input input-sm" value={draft.phase} onChange={(e) => set({ phase: e.target.value as PartnerPhase })}>
                   {(['OCCURRED', 'ONGOING', 'RESOLVED'] as const).map((phase) => (
                     <option key={phase} value={phase}>
                       {PARTNER_PHASE_PREFIX[phase]} {phase === 'OCCURRED' ? '발생' : phase === 'ONGOING' ? '진행' : '해결'}
@@ -131,7 +128,7 @@ export function PartnerNoticePanel({
               </p>
             ) : null}
             {error && !isAsking ? (
-              <p className="hint" role="alert">
+              <p className="error-msg" role="alert">
                 {error}
               </p>
             ) : null}
@@ -159,11 +156,12 @@ export function PartnerNoticePanel({
             </h2>
           </div>
           <div className="widget-body" style={{ padding: 12 }}>
-            <div className="table-wrap">
+            <div className="table-wrap table-scroll">
               <table className="table dense">
                 <caption className="sr-only">파트너 긴급 공지 발송 이력 {countText(known, history.length)}</caption>
                 <thead>
                   <tr>
+                    <th scope="col">대상</th>
                     <th scope="col">말머리</th>
                     <th scope="col">제목</th>
                     <th scope="col">채널</th>
@@ -174,13 +172,16 @@ export function PartnerNoticePanel({
                 <tbody>
                   {history.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="muted">
+                      <td colSpan={6} className="muted">
                         {known ? '보낸 공지가 없습니다.' : '발송 이력을 아직 받지 못했습니다.'}
                       </td>
                     </tr>
                   ) : null}
                   {history.map((row) => (
                     <tr key={row.noticeId}>
+                      <td>
+                        <NoticeTarget row={row} />
+                      </td>
                       <td>{PARTNER_PHASE_PREFIX[row.phase]}</td>
                       <td>
                         <strong className="fw-b">{row.title}</strong>
@@ -189,7 +190,7 @@ export function PartnerNoticePanel({
                         </span>
                       </td>
                       <td>{row.channels.map((c) => PARTNER_CHANNEL_LABEL[c]).join(' · ')}</td>
-                      <td className="muted">{sentAtText(row.sentAt)}</td>
+                      <td className="muted">{kstDateTime(row.sentAt)}</td>
                       <td>{partnerDeliveryText(row)}</td>
                     </tr>
                   ))}
@@ -213,7 +214,7 @@ export function PartnerNoticePanel({
                 <span className="t-sm fw-b">{partnerTitleWithPhase(row.phase, row.title)}</span>
                 <span className="t-xs muted">{row.body}</span>
                 <span className="t-xs muted">
-                  {sentAtText(row.sentAt)} · {partnerDeliveryText(row)}
+                  <NoticeTarget row={row} /> · {kstDateTime(row.sentAt)} · {partnerDeliveryText(row)}
                 </span>
               </article>
             ))}

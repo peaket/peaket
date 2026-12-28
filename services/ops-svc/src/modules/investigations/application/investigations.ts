@@ -30,6 +30,7 @@ import type {
   SnapshotVerifier,
   TransferLocks,
 } from '../domain/ports.js';
+import { cancelledTicketIdsOf } from '../domain/fraud-summary.js';
 import type { ReplayWindowQuery } from '../domain/replay-export.js';
 import { snapshotView, runView, caseView, clusterView } from './case-views.js';
 import { scheduleOf, sourceExpiresAt, cancelDeadlineAt } from './case-schedule.js';
@@ -131,11 +132,15 @@ export class Investigations {
     ]);
     let accepted = 0;
     let judged = 0;
+    let cancelledTickets = 0;
+    const restrictedAccounts = new Set<string>();
     for await (const c of allItems((p) => this.d.store.listCases({ eventId, ...p }))) {
       for (const m of c.members) {
         if (m.appealResult === 'ACCEPTED') accepted += 1;
         if (m.appealResult === 'ACCEPTED' || m.appealResult === 'REJECTED') judged += 1;
       }
+      cancelledTickets += cancelledTicketIdsOf(c).length;
+      for (const accountId of (await this.#restrictionsOf(c)).keys()) restrictedAccounts.add(accountId);
     }
     const nowMs = this.d.now();
     const sourceExpiresAtMs = sourceExpiresAt(schedule);
@@ -148,8 +153,8 @@ export class Investigations {
         clusterCount: run?.clusterCount ?? 0,
         caseCount: counts.total,
         byStatus: counts.byStatus,
-        actionedTicketCount: 0,
-        restrictedAccountCount: 0,
+        actionedTicketCount: cancelledTickets,
+        restrictedAccountCount: restrictedAccounts.size,
         appealAcceptedRatio: judged === 0 ? null : accepted / judged,
       },
       cancelDeadlineAt: iso(cancelDeadlineAt(schedule)),
@@ -271,8 +276,15 @@ export class Investigations {
     const snapshot = await this.d.store.latestSnapshot(c.eventId);
     const schedule = await this.d.schedule.get(c.eventId).catch(() => null);
     const evidenceBundleIds = this.d.evidence ? await this.d.evidence.listBundleIds(c.eventId, caseId).catch(() => []) : [];
+    const restrictedUntil = await this.#restrictionsOf(c);
     await this.allow(actor, 'FRAUD_CASE_GET', { caseId }, c.members.length);
-    return { view: caseView(c, this.d.now(), snapshot, schedule?.entryOpensAtMs, evidenceBundleIds), version: c.version };
+    return { view: caseView(c, this.d.now(), snapshot, schedule?.entryOpensAtMs, evidenceBundleIds, restrictedUntil), version: c.version };
+  }
+
+  /** 이 사건으로 지금 이용 제한 중인 계정과 끝 시각. 제한을 건 적이 없는 사건은 묻지 않는다 */
+  async #restrictionsOf(c: FraudCaseRecord): Promise<ReadonlyMap<string, number>> {
+    const wasRestricted = c.events.some((e) => e.kind === 'ACTION_EXECUTED' && e.detail?.action === 'RESTRICT');
+    return wasRestricted && this.d.fraud ? this.d.fraud.activeRestrictionsOf(c.caseId) : new Map();
   }
 
   /** 사건에 이어진 소명·이의·받은 사람의 진술과 그 글(ADR-0625). 글을 읽지 못해도 목록은 준다 */

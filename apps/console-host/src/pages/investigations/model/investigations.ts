@@ -3,14 +3,16 @@
 // 서버 응답을 목록·요약 값으로 바꾸고(map*), 후보 다시 돌리기·사건 만들기·외부 게시물 등록의 화면 검사와 본문을 만든다.
 // 서버가 같은 규칙을 다시 보고, 화면 검사는 왕복을 줄이는 편의다. 실행 때 가져오는 것이 없어 시험(investigations.test.mjs)이 그대로 읽는다.
 import type { ExternalPostCreate } from '@peaket/api-client/model';
-import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
-export type CaseFilter = 'ALL' | 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'OBJECTED' | 'ACTIONED' | 'CLEARED';
+export type CaseStatus = 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'OBJECTED' | 'ACTIONED' | 'CLEARED' | 'REVERSED';
+export type CaseFilter = 'ALL' | CaseStatus;
+/** 후보 묶음의 정렬(openapi listOpsFraudClusters의 sort) */
+export type ClusterSort = 'SCORE_DESC' | 'PURCHASE_RATIO_DESC' | 'LATEST';
 
 export interface InvestigationsOverview {
   eventId: string;
   snapshot: { version: number; frozenAt: string; invHash: string; late: boolean } | null;
-  latestRun: { status: 'RUNNING' | 'DONE' | 'FAILED'; startedAt: string | null; finishedAt: string | null; clusterCount: number | null; autoRetriesLeft: number } | null;
+  latestRun: { generation: number; status: 'RUNNING' | 'DONE' | 'FAILED'; startedAt: string | null; finishedAt: string | null; clusterCount: number | null; autoRetriesLeft: number } | null;
   rerunAllowed: boolean;
   summary: { clusterCount: number; caseCount: number; byStatus: Record<string, number>; actionedTicketCount: number; restrictedAccountCount: number; appealAcceptedRatio: number | null };
   cancelDeadlineAt: string | null;
@@ -31,7 +33,7 @@ export interface ClusterRow {
 
 export interface CaseRow {
   caseId: string;
-  status: string;
+  status: CaseStatus;
   reasonCategory: string;
   accountCount: number;
   ticketCount: number;
@@ -64,6 +66,7 @@ export interface ExternalPostFormInput {
 const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+const STATUSES: readonly CaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'OBJECTED', 'ACTIONED', 'CLEARED', 'REVERSED'];
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null;
 
 /** 요약 응답을 화면 값으로. 스냅숏·마지막 실행·집계가 없거나 모양이 다르면 null·0으로 두고 화면이 빈 자리를 밝힌다 */
@@ -74,7 +77,7 @@ export function mapOverview(raw: Record<string, unknown>, eventId: string): Inve
   return {
     eventId: str(raw.eventId, eventId),
     snapshot: s ? { version: num(s.version), frozenAt: str(s.frozenAt), invHash: str(s.invHash), late: s.late === true } : null,
-    latestRun: r ? { status: r.status === 'DONE' || r.status === 'FAILED' ? r.status : 'RUNNING', startedAt: typeof r.startedAt === 'string' ? r.startedAt : null, finishedAt: typeof r.finishedAt === 'string' ? r.finishedAt : null, clusterCount: typeof r.clusterCount === 'number' ? r.clusterCount : null, autoRetriesLeft: num(r.autoRetriesLeft) } : null,
+    latestRun: r ? { generation: num(r.generation, 1), status: r.status === 'DONE' || r.status === 'FAILED' ? r.status : 'RUNNING', startedAt: typeof r.startedAt === 'string' ? r.startedAt : null, finishedAt: typeof r.finishedAt === 'string' ? r.finishedAt : null, clusterCount: typeof r.clusterCount === 'number' ? r.clusterCount : null, autoRetriesLeft: num(r.autoRetriesLeft) } : null,
     rerunAllowed: raw.rerunAllowed === true,
     summary: {
       clusterCount: num(sum.clusterCount),
@@ -106,7 +109,7 @@ export function mapCluster(raw: Record<string, unknown>): ClusterRow {
 export function mapCase(raw: Record<string, unknown>): CaseRow {
   return {
     caseId: str(raw.caseId),
-    status: str(raw.status, 'INVESTIGATING'),
+    status: STATUSES.find((x) => x === raw.status) ?? 'INVESTIGATING',
     reasonCategory: str(raw.reasonCategory),
     accountCount: num(raw.accountCount),
     ticketCount: num(raw.ticketCount),
@@ -117,64 +120,22 @@ export function mapCase(raw: Record<string, unknown>): CaseRow {
   };
 }
 
-/** 목록의 커서: 다음 쪽이 없으면 null */
-export function nextCursorOf(data: unknown): string | null {
-  return isObj(data) && typeof data.nextCursor === 'string' && data.nextCursor !== '' ? data.nextCursor : null;
-}
-
 /** 다음 쪽을 이어 붙인다. 이미 있는 행은 겹쳐 넣지 않는다 */
 export function appendRows<T>(rows: readonly T[], more: readonly T[], idOf: (row: T) => string): T[] {
   const seen = new Set(rows.map(idOf));
   return [...rows, ...more.filter((r) => !seen.has(idOf(r)))];
 }
 
-export function filterCases(rows: readonly CaseRow[], filter: CaseFilter): CaseRow[] {
-  return filter === 'ALL' ? [...rows] : rows.filter((r) => r.status === filter);
-}
+/** 조사용 기록의 보존 기간이 지났는가. 지나면 후보를 다시 셀 수 없고 증거 묶음만 남는다(ADR-0173 결정 7) */
+export const isSourceExpired = (o: InvestigationsOverview, now: string): boolean => o.sourceExpiresAt !== null && Date.parse(o.sourceExpiresAt) <= Date.parse(now);
 
-export function caseFilterLabel(filter: CaseFilter): string {
-  return { ALL: '전체', INVESTIGATING: '조사 중', APPEAL_PENDING: '소명 대기', DECISION_PENDING: '결정 대기', OBJECTED: '이의 접수', ACTIONED: '조치됨', CLEARED: '정상 종료' }[filter];
-}
-
-/** 사유 범주 다섯(POL-046 ①). 글은 entities/fraud-case REASON_LABEL과 같다(시험이 맞춘다) */
-export const REASON_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: 'MACRO_BOT', label: '자동화 프로그램(매크로·봇)' },
-  { value: 'QUEUE_BYPASS', label: '대기열 우회 링크' },
-  { value: 'CAPTCHA_BYPASS', label: '보안문자 우회' },
-  { value: 'ACCOUNT_LENDING', label: '명의 대여·사들인 계정' },
-  { value: 'LIMIT_EVASION', label: '1인 매수 제한 회피' },
-];
-
-/** 외부 게시물 등록 전 확인 셋(ADR-0173 결정 9). 글은 entities/fraud-case POST_CHECKS와 같다(시험이 맞춘다) */
-export const POST_CHECK_LABELS: readonly string[] = [
-  '로그인 없이 누구나 볼 수 있는 공개 게시물입니다(비공개 모임·받은 메시지가 아닙니다)',
-  '게시물 한 건의 화면만 캡처했습니다',
-  '작성자 프로필·다른 글을 찾거나 닉네임·연락처를 검색하지 않았습니다',
-];
-
-export const scoreBandText = (band: ClusterRow['scoreBand']): string => ({ HIGH: '높음', MEDIUM: '중간', LOW: '낮음' })[band];
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** 주소의 회차. 다른 관제 화면과 같은 ?event=를 먼저 읽고, 옛 링크의 ?eventId=도 받는다. 꼴이 틀리면 빈 글 */
-export function eventIdOf(sp: { get(name: string): string | null }): string {
-  const raw = (sp.get('event') ?? sp.get('eventId') ?? '').trim();
-  return UUID.test(raw) ? raw.toLowerCase() : '';
-}
-
-/** 이 기기 시각(datetime-local)을 서버가 받는 UTC 시각으로. 비었거나 읽지 못하면 지금 */
-export function capturedAtIso(local: string, nowMs: number): string {
-  const t = Date.parse(local);
-  return new Date(local !== '' && Number.isFinite(t) ? t : nowMs).toISOString();
-}
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+/** 적은 글(건 번호만이거나 CS 처리함 건의 주소)에서 건 번호를 찾는다. 없으면 undefined */
+export const reportCaseIdIn = (text: string): string | undefined => UUID_IN_TEXT.exec(text)?.[0].toLowerCase();
 
 /** 사람이 다시 돌릴 수 있는 때: 서버가 허용하고, 마지막 실행이 실패했고, 자동 다시 시도가 남지 않았을 때 */
 export function canRerun(o: InvestigationsOverview): boolean {
   return o.rerunAllowed && o.latestRun?.status === 'FAILED' && o.latestRun.autoRetriesLeft === 0;
-}
-
-/** 자동 다시 시도가 남은 동안의 안내. 끝나면 [다시 돌리기]가 보인다는 것을 미리 알린다 */
-export function candidateRetryText(left: number): string {
-  return `자동으로 ${left}번 더 다시 시도합니다. 끝나면 [다시 돌리기]가 보입니다`;
 }
 
 export function createCaseBody(clusterId: string, reasonCategory: string): { clusterId: string; reasonCategory: string } {
@@ -237,7 +198,7 @@ function captureIssue(c: ExternalPostFormInput['capture']): string | undefined {
   if (jpg && !starts(c.bytes, JPEG)) return 'PNG·JPEG·PDF 파일만 올릴 수 있습니다';
   if (pdf && !starts(c.bytes, PDF)) return 'PNG·JPEG·PDF 파일만 올릴 수 있습니다';
   const size = typeof c.sizeBytes === 'number' ? c.sizeBytes : c.bytes?.length ?? 0;
-  if (size > 10 * 1024 * 1024) return '캡처는 10MB까지 올릴 수 있습니다';
+  if (size > 10 * 1024 * 1024) return '10MB 이하 파일만 올릴 수 있습니다';
   return undefined;
 }
 
@@ -260,7 +221,7 @@ export function externalPostIssues(input: ExternalPostFormInput): string[] {
     if (url.username || url.password) issues.push('사용자 정보가 든 주소는 받지 않습니다');
   }
   if (!input.capturedAt) issues.push('수집 시각을 적어 주세요');
-  if (input.source === 'REPORT' && !input.reportCaseId) issues.push('신고 출처는 CS 처리함 건 번호가 필요합니다');
+  if (input.source === 'REPORT' && !input.reportCaseId) issues.push('신고가 접수된 CS 처리함 건 번호를 적어 주세요');
   const cap = captureIssue(input.capture);
   if (cap) issues.push(cap);
   if (input.maskRegions && !maskRegionsValid(input.maskRegions)) issues.push('가릴 자리는 20개까지, 캡처 안의 0~1 비율이어야 합니다');
@@ -290,7 +251,7 @@ export function externalPostSummary(p: Record<string, unknown>): { urlText: stri
   return {
     urlText: postUrlDisplay(str(p.url)),
     sourceLabel: p.source === 'REPORT' ? '신고' : '직접 찾음',
-    scanLabel: status === 'CLEAN' ? (view ? '검사 · 위협 없음' : '보기용 사본 없음(PDF)') : status === 'THREAT' ? '검사 · 위협' : '검사 중',
+    scanLabel: status === 'CLEAN' ? (view ? '위협 없음' : '위협 없음 · 보기용 사본 없음(PDF)') : status === 'THREAT' ? '위협 발견' : '검사 중',
     viewAvailable: view,
     matchedTicketCount: num(p.matchedTicketCount),
     capturedAt: str(p.capturedAt),
@@ -298,22 +259,42 @@ export function externalPostSummary(p: Record<string, unknown>): { urlText: stri
   };
 }
 
-/** 조사 목록의 문제 응답을 우리 글로. 권한 없음·원천 만료·다른 사람이 먼저 고침·이미 사건이 있음을 나눈다 */
-export function investigationsProblem(e: unknown): { kind: 'forbidden' | 'config' | 'expired' | 'conflict' | 'error'; message: string; reload: boolean; code?: string } {
-  const o = isObj(e) ? e : {};
-  const status = typeof o.status === 'number' ? o.status : 0;
-  const code = typeof o.code === 'string' ? o.code : typeof o.type === 'string' ? o.type : undefined;
-  if (status === 403) return { kind: 'forbidden', message: '조사 화면을 볼 권한이 없습니다(부정 거래 조사관 지정 필요)', reload: false, ...(code ? { code } : {}) };
-  if (status === 410) return { kind: 'expired', message: '이 회차의 조사 원천이 만료되었습니다', reload: false, ...(code ? { code } : {}) };
-  if (status === 409) return { kind: 'conflict', message: code === 'fraud-case-exists' ? '이 묶음에는 이미 사건이 있습니다' : '다른 조사관이 먼저 고쳤습니다', reload: true, ...(code ? { code } : {}) };
-  if (status === 503) return { kind: 'error', message: '잠시 뒤 다시 시도해 주세요', reload: true, ...(code ? { code } : {}) };
-  return { kind: 'error', message: '조사 정보를 불러오지 못했습니다', reload: true, ...(code ? { code } : {}) };
-}
+const PROBLEM_TEXTS: Readonly<Record<string, string>> = {
+  'fraud-case-exists': '이 묶음으로 만든 사건이 이미 있습니다',
+  'fraud-run-in-progress': '이미 후보를 다시 계산하고 있습니다',
+  'fraud-run-retrying': '자동으로 다시 하고 있습니다. 끝난 뒤에 다시 돌릴 수 있습니다',
+  'fraud-run-not-failed': '마지막 계산이 실패하지 않아 다시 돌리지 않습니다. 화면을 새로 고쳐 확인해 주세요',
+  'investigation-source-expired': '이 회차의 조사용 기록은 보존 기간이 지났습니다. 증거 묶음만 볼 수 있습니다',
+  'external-post-source-invalid': "신고 출처에는 문의 유형이 '외부 되팔이 게시물 신고'인 건 번호만 넣을 수 있습니다",
+  'external-post-capture-type-invalid': 'PNG·JPEG·PDF 파일만 올릴 수 있습니다',
+  'external-post-capture-too-large': '10MB 이하 파일만 올릴 수 있습니다',
+  'external-post-capture-pixel-too-large': '캡처를 읽을 수 없거나 화소가 너무 많습니다. 더 작은 그림으로 다시 캡처해 주세요',
+  'external-post-scan-pending': '악성 코드 검사가 아직 끝나지 않았습니다. 잠시 뒤 다시 열어 주세요',
+  'external-post-view-unavailable': '이 게시물에는 볼 수 있는 사본이 없습니다',
+};
 
-/** 부정 거래 조사관인가: commander·cs_lead이면서 조사관 지정(FRAUD_INVESTIGATOR)을 받아야 한다 */
-export function isInvestigator(role: string, designations: readonly string[]): boolean {
-  return (role === 'commander' || role === 'cs_lead') && designations.includes('FRAUD_INVESTIGATOR');
+/** 조사 화면의 문제 응답을 우리 글로. 서버가 준 까닭(type)을 먼저 보고, 모르면 상태 코드로 적는다 */
+export function investigationsProblem(e: unknown): string {
+  const { status, type } = (isObj(e) ? e : {}) as { status?: unknown; type?: unknown };
+  const known = typeof type === 'string' ? PROBLEM_TEXTS[type.split('/').pop() ?? ''] : undefined;
+  if (known) return known;
+  switch (status) {
+    case 403:
+      return '조사 화면을 볼 권한이 없습니다(부정 거래 조사관 지정 필요)';
+    case 404:
+      return '찾을 수 없습니다. 회차를 다시 골라 주세요';
+    case 409:
+      return '그사이 상태가 바뀌었습니다. 화면을 새로 고쳐 확인해 주세요';
+    case 413:
+      return PROBLEM_TEXTS['external-post-capture-too-large']!;
+    case 415:
+      return PROBLEM_TEXTS['external-post-capture-type-invalid']!;
+    case 400:
+    case 422:
+      return '입력한 값을 다시 확인해 주세요';
+    case 503:
+      return '지금은 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+    default:
+      return '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+  }
 }
-
-/** 서버가 준 역할 글자를 셸이 쓰는 역할 타입으로 맞춘다(서버가 이미 허용한 값이라 다시 검사하지 않는다) */
-export const CONSOLE_ROLE = (r: string): ConsoleRole => r as ConsoleRole;

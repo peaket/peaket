@@ -165,13 +165,16 @@ export class AbuseRestrictions {
   }
 
   async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: Record<string, unknown>[] }> {
-    const rows = await this.d.approvals.list({ ...(filter.status ? { status: filter.status } : {}), limit: filter.limit });
-    return { items: rows.filter((r) => (!filter.awaitingMyApproval || this.#canApprove(r, actor)) && (!filter.requestedByMe || r.requestedBy === actor.accountId)).map((r) => this.view(r, actor)) };
+    // 승인·반려하는 역할(cs_lead)이 아니면 자기가 넘긴 업무만 본다. 저장소에서 걸러야 남의 업무에 밀려 내 줄이 빠지지 않는다
+    const isOnlyMine = filter.requestedByMe === true || actor.role !== APPROVER_ROLE;
+    const rows = await this.d.approvals.list({ ...(filter.status ? { status: filter.status } : {}), ...(isOnlyMine ? { requesterId: actor.accountId } : {}), limit: filter.limit });
+    return { items: rows.filter((r) => !filter.awaitingMyApproval || this.#canApprove(r, actor)).map((r) => this.view(r, actor)) };
   }
 
   async get(approvalId: string, actor: OpsActor): Promise<Record<string, unknown>> {
     const r = await this.d.approvals.get(approvalId);
-    if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    // 볼 수 없는 사람에게는 없는 업무와 같은 답을 준다(openapi getOpsApprovalRequest)
+    if (!r || (actor.role !== APPROVER_ROLE && r.requestedBy !== actor.accountId)) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
     const view = this.view(r, actor);
     return r.reasonCode === 'APPEAL' && actor.role === APPROVER_ROLE ? { ...view, restrictionAppeal: await this.#appealText(r, actor) } : view;
   }

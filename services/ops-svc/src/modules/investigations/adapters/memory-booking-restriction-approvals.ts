@@ -16,9 +16,9 @@ export class MemoryBookingRestrictionApprovals implements BookingRestrictionAppr
     return r ? { ...r } : null;
   }
 
-  async list(q: { status?: readonly string[]; limit: number }): Promise<BookingRestrictionApproval[]> {
+  async list(q: Parameters<BookingRestrictionApprovalStore['list']>[0]): Promise<BookingRestrictionApproval[]> {
     return [...this.records.values()]
-      .filter((r) => q.status === undefined || q.status.includes(r.status))
+      .filter((r) => (q.status === undefined || q.status.includes(r.status)) && (q.requesterId === undefined || r.requestedBy === q.requesterId))
       .sort((a, b) => b.createdAtMs - a.createdAtMs || (a.approvalId < b.approvalId ? -1 : 1))
       .slice(0, q.limit)
       .map((r) => ({ ...r }));

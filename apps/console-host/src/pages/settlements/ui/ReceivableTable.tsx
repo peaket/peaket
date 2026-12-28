@@ -66,7 +66,7 @@ export function ReceivableTable({ rows, role, layout, now, onAction, nextCursor,
   const phone = layout === 'phone';
   return (
     <div className="col" style={{ gap: 8 }}>
-      <div className="table-wrap">
+      <div className="table-wrap table-scroll">
         <table className="table dense">
           <caption className="sr-only">미수금 목록. 원인·파트너·발생일·남은 금액·단계·동작입니다</caption>
           <thead>
@@ -88,7 +88,7 @@ export function ReceivableTable({ rows, role, layout, now, onAction, nextCursor,
                   <td>{receivablePartnerLabel(row)}</td>
                   <td>{formatDayKst(row.createdAt)}</td>
                   <td className="r num">{won(row.remaining)}</td>
-                  <td>{RECEIVABLE_STATUS_LABEL[row.status] ?? row.status}</td>
+                  <td>{RECEIVABLE_STATUS_LABEL[row.status] ?? '확인 필요'}</td>
                   <td>{phone ? null : <ReceivableActions views={views} onAction={onAction} row={row} />}</td>
                 </tr>
               );

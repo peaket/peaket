@@ -25,9 +25,17 @@ export const OpsWidgetRtSalesSummary = zod.object({
   "queueEntries": zod.int().describe('대기열 진입 누적'),
   "sections": zod.array(zod.object({
   "sectionId": zod.string(),
+  "name": zod.string().optional().describe('구역 이름(회차 기준 자료). 기준 자료가 없으면 없다'),
   "sold": zod.int(),
   "remaining": zod.int().nullable()
 })).describe('구역별 판매 좌석·잔여석(히트맵). 잔여석을 모르면 remaining null'),
+  "funnel": zod.object({
+  "admitted": zod.int(),
+  "firstHold": zod.int(),
+  "paymentAccepted": zod.int(),
+  "approved": zod.int(),
+  "issued": zod.int()
+}).optional().describe('판매 시작부터 센 퍼널 다섯 단계(잠정값, analytics F3 차례)'),
   "freshnessSeconds": zod.number().describe('이 값의 신선도(초, 누적·1초 칸 두 길 가운데 큰 값, NFR-009 판정은 p95 5초 미만). 모르면 3600'),
   "degraded": zod.boolean().describe('신선도 p95가 5초를 넘은 상태가 3분 넘게 이어져 실시간 표 패널을 Prometheus 대체 표시로 바꿀 때(5분 정상이면 되돌림, ADR-0078 결정 2)'),
   "tradeGap": zod.boolean().describe('이 회차 거래 사건이 60초 [가정] 넘게 끊김(심장 박동 신선도와 따로, C-T37). 판매 누적·잔여석 옆에 \'거래 사건 끊김\'을 띄운다')

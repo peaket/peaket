@@ -33,6 +33,12 @@ export interface FraudSummaryCase {
   }[];
 }
 
+/** 이 사건의 조치로 취소한 표. 실패한 뒤 다시 실행한 결과가 겹쳐도 표마다 한 번만 센다 */
+export function cancelledTicketIdsOf(c: { readonly events: readonly { readonly kind: string; readonly detail?: Record<string, unknown> | null }[] }): string[] {
+  const results = c.events.filter((e) => e.kind === 'ACTION_EXECUTED').flatMap((e) => (Array.isArray(e.detail?.results) ? (e.detail.results as { ticketId?: unknown; outcome?: unknown }[]) : []));
+  return [...new Set(results.filter((r) => r.outcome === 'ACCEPTED').map((r) => String(r.ticketId)))];
+}
+
 const ORDER: readonly FraudReasonCategory[] = ['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION'];
 
 interface AccountTally {

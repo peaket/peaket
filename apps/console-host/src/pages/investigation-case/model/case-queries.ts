@@ -1,11 +1,25 @@
 // SCR-071 사건 작업대의 질의(LCH-310, docs/frontend.md §3.1.1). 계정·연결 자료라 모두 decision이다. IP 원문은 캐시에 들어가지 않는다(화면 상태에만 둔다).
+// 조회마다 접속기록이 남으므로 저절로 다시 묻지 않고, 쓰기 뒤에는 그 쓰기가 바꾼 것만 다시 읽는다.
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { readInvestigations } from '@/shared/api/ops-read';
+import type { EvidenceBundleSummary, ExternalPost } from '@peaket/api-client/model';
+import { queryOptions } from '@tanstack/react-query';
+import { failureOf, readInvestigations } from '@/shared/api/ops-read';
 import { mapCaseDetail, mapGraph, type CaseAppeal } from './investigation-case';
 
 type Raw = Record<string, unknown>;
+/** 회차 하나의 증거 묶음·게시물을 한 번에 받는 수 */
+const PAGE = 100;
+
+/** 증거 저장소가 없는 환경에서는 그 경로가 404다. 사건이 없는 것과 섞이지 않게 null로 바꾼다 */
+async function nullWithoutStore<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read;
+  } catch (e) {
+    if (failureOf(e).status === 404) return null;
+    throw e;
+  }
+}
 
 export const fraudCaseQuery = (caseId: string) =>
   queryOptions({
@@ -23,7 +37,7 @@ export const fraudCaseGraphQuery = (caseId: string) =>
     ...FRESHNESS.decision,
   });
 
-/** 소명·이의·진술의 글. 읽을 때마다 접속기록이 남는다 */
+/** 소명·이의·진술의 글 */
 export const fraudCaseAppealsQuery = (caseId: string) =>
   queryOptions({
     queryKey: apiKey('/v1/ops/fraud-cases/{caseId}/appeals', { params: { caseId } }),
@@ -32,21 +46,28 @@ export const fraudCaseAppealsQuery = (caseId: string) =>
     ...FRESHNESS.decision,
   });
 
-/** 회차의 증거 묶음. 이 사건의 것은 화면이 고른다 */
-export const evidenceBundlesQuery = (eventId: string) =>
+/** 사건을 만든 후보 묶음(구매 대 한도·점수 범주·공유 속성) */
+export const caseClusterQuery = (clusterId: string) =>
   queryOptions({
-    queryKey: apiKey('/v1/ops/evidence-bundles', { query: { eventId, limit: 100 } }),
-    queryFn: ({ signal }) => readInvestigations((api) => api.listOpsEvidenceBundles({ eventId, limit: 100 }, { signal })),
-    select: (page) => (page.items ?? []) as unknown as Raw[],
+    queryKey: apiKey('/v1/ops/fraud-clusters/{clusterId}', { params: { clusterId } }),
+    queryFn: ({ signal }) => readInvestigations((api) => api.getOpsFraudCluster(clusterId, { signal })),
     ...FRESHNESS.decision,
   });
 
-/** 사건을 고쳤거나 소명·조치·증거를 요청했다 */
-export async function fraudCaseChanged(client: QueryClient, caseId: string, eventId: string | undefined): Promise<void> {
-  await Promise.all([
-    client.invalidateQueries({ queryKey: fraudCaseQuery(caseId).queryKey }),
-    client.invalidateQueries({ queryKey: fraudCaseGraphQuery(caseId).queryKey }),
-    client.invalidateQueries({ queryKey: fraudCaseAppealsQuery(caseId).queryKey }),
-    eventId ? client.invalidateQueries({ queryKey: evidenceBundlesQuery(eventId).queryKey }) : undefined,
-  ]);
-}
+/** 회차의 증거 묶음. 이 사건의 것은 화면이 고른다. 증거 저장소가 없으면 값이 null이다 */
+export const evidenceBundlesQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/evidence-bundles', { query: { eventId, limit: PAGE } }),
+    queryFn: ({ signal }) => nullWithoutStore(readInvestigations((api) => api.listOpsEvidenceBundles({ eventId, limit: PAGE }, { signal }))),
+    select: (page): readonly EvidenceBundleSummary[] | null => page?.items ?? null,
+    ...FRESHNESS.decision,
+  });
+
+/** 회차의 외부 게시물. 증거 저장소가 없으면 값이 null이다 */
+export const casePostsQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/external-posts', { query: { eventId, limit: PAGE } }),
+    queryFn: ({ signal }) => nullWithoutStore(readInvestigations((api) => api.listOpsExternalPosts({ eventId, limit: PAGE }, { signal }))),
+    select: (page): readonly ExternalPost[] | null => page?.items ?? null,
+    ...FRESHNESS.decision,
+  });

@@ -1,20 +1,25 @@
-// 홈 테마 표(SCR-068 [홈 구성], d5 §7.16): 더하기, 차례, 이름과 공연 고르기.
+// 홈 테마 표(SCR-068 [홈 구성], d5 §7.16): 더하기·지우기, 차례, 이름, 공연 고르기와 그 차례, 노출 기간.
 import { useState } from 'react';
-import { THEME_MAX, THEME_NAME_MAX, THEME_PRODUCTIONS_MAX, type ThemeView } from '../../model/home-layout';
-import { moveItem, newTheme, patchTheme, type HomeApproval } from '../../model/home-layout-edit';
-import { HomeStatusBadge } from './HomeStatusBadge';
+import { THEME_MAX, THEME_NAME_MAX, THEME_PRODUCTIONS_MAX, type ApprovedProduction, type ThemeView } from '../../model/home-layout';
+import { moveItem, newTheme, patchTheme, removeItem, themeKey, type HomeApproval } from '../../model/home-layout-edit';
+import { HomeItemHead } from './HomeItemHead';
+import { HomePeriodFields } from './HomePeriodFields';
+import { ProductionPickerDialog } from './ProductionPickerDialog';
+import type { ProductionNames } from './production-name';
 
 interface HomeThemeEditorProps {
   themes: ThemeView[];
   approval?: HomeApproval;
+  productions: readonly ApprovedProduction[];
+  nameOf: ProductionNames;
   onChange: (themes: ThemeView[]) => void;
 }
 
-export function HomeThemeEditor({ themes, approval, onChange }: HomeThemeEditorProps) {
+export function HomeThemeEditor({ themes, approval, productions, nameOf, onChange }: HomeThemeEditorProps) {
+  const [pickingFor, setPickingFor] = useState<number | null>(null);
   const patch = (index: number, change: Partial<ThemeView>) => onChange(patchTheme(themes, index, change, approval));
-  const addTheme = () => {
-    if (themes.length < THEME_MAX) onChange([...themes, newTheme()]);
-  };
+  const isFull = themes.length >= THEME_MAX;
+  const picking = pickingFor === null ? undefined : themes[pickingFor];
 
   return (
     <section className="widget" aria-labelledby="h-ht">
@@ -26,63 +31,76 @@ export function HomeThemeEditor({ themes, approval, onChange }: HomeThemeEditorP
           {themes.length}개 · 최대 {THEME_MAX}개
         </span>
         <span className="actions">
-          <button className="btn btn-secondary btn-sm" type="button" onClick={addTheme} aria-disabled={themes.length >= THEME_MAX ? 'true' : undefined}>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={() => (isFull ? undefined : onChange([...themes, newTheme()]))} aria-disabled={isFull ? 'true' : undefined}>
             테마 추가
           </button>
         </span>
       </div>
-      <div className="widget-body" style={{ padding: 12, display: 'grid', gap: 12 }}>
-        <p className="hint">테마 이름은 30자까지이고, 판매 승인된 공연을 1~{THEME_PRODUCTIONS_MAX}개 골라 순서를 정합니다.</p>
+      <div className="widget-body" style={{ gap: 12 }}>
+        <p className="hint">테마마다 판매 승인된 공연을 1~{THEME_PRODUCTIONS_MAX}개 고릅니다. 고른 차례대로 홈에 나옵니다.</p>
         {themes.map((t, i) => (
-          <article key={t.themeId ?? `new-theme-${i}`} className="col" style={{ gap: 6, borderTop: i ? '1px solid var(--border)' : undefined, paddingTop: i ? 10 : 0 }}>
-            <div className="row between" style={{ gap: 8 }}>
-              <span className="row" style={{ gap: 6 }}>
-                <span className="num fw-b">{i + 1}</span>
-                <HomeStatusBadge status={t.status} />
-              </span>
-              <span className="row" style={{ gap: 4 }}>
-                <button className="btn btn-ghost btn-sm" type="button" onClick={() => onChange(moveItem(themes, i, -1))} aria-label={`${i + 1}번 테마 위로`}>
-                  위
-                </button>
-                <button className="btn btn-ghost btn-sm" type="button" onClick={() => onChange(moveItem(themes, i, 1))} aria-label={`${i + 1}번 테마 아래로`}>
-                  아래
-                </button>
-              </span>
-            </div>
+          <article key={themeKey(t)} className="col home-item" aria-label={`${i + 1}번 테마`}>
+            <HomeItemHead kind="테마" index={i} count={themes.length} status={t.status} reason={t.reason} onMove={(delta) => onChange(moveItem(themes, i, delta))} onRemove={() => onChange(removeItem(themes, i))} />
             <label className="field">
-              <span className="label">테마 이름 (30자)</span>
+              <span className="label">테마 이름 (필수, {THEME_NAME_MAX}자까지)</span>
               <input className="input input-sm" name={`theme-name-${i}`} type="text" maxLength={THEME_NAME_MAX} value={t.name} onChange={(e) => patch(i, { name: e.target.value })} />
             </label>
-            <label className="field">
-              <span className="label">공연 ID (쉼표로 구분)</span>
-              <ProductionIdsInput name={`theme-productions-${i}`} ids={t.productionIds} onIds={(productionIds) => patch(i, { productionIds })} />
-            </label>
+            <ThemeProductions index={i} ids={t.productionIds} nameOf={nameOf} onChange={(productionIds) => patch(i, { productionIds })} onAdd={() => setPickingFor(i)} />
+            <HomePeriodFields name={`theme-${i}`} period={t} onChange={(period) => patch(i, period)} />
           </article>
         ))}
         {themes.length === 0 ? <p className="muted">테마가 없습니다. [테마 추가]로 시작하세요.</p> : null}
       </div>
+      {picking && pickingFor !== null ? (
+        <ProductionPickerDialog
+          productions={productions}
+          chosenIds={picking.productionIds}
+          onSelect={(productionId) => {
+            patch(pickingFor, { productionIds: [...picking.productionIds, productionId] });
+            setPickingFor(null);
+          }}
+          onClose={() => setPickingFor(null)}
+        />
+      ) : null}
     </section>
   );
 }
 
-const idsIn = (typed: string): string[] => typed.split(',').map((v) => v.trim()).filter(Boolean);
+interface ThemeProductionsProps {
+  index: number;
+  ids: readonly string[];
+  nameOf: ProductionNames;
+  onChange(ids: string[]): void;
+  onAdd(): void;
+}
 
-/** 치던 글을 그대로 보인다. ID 목록에서 글을 다시 만들면 막 친 쉼표가 사라져 다음 ID를 칠 수 없다 */
-function ProductionIdsInput({ name, ids, onIds }: { name: string; ids: readonly string[]; onIds: (ids: string[]) => void }) {
-  const [typed, setTyped] = useState('');
-  const joined = ids.join(', ');
-  // 줄의 차례가 바뀌거나 새로 불러와 목록이 치던 글과 달라졌으면 목록을 보인다
-  const isTyping = idsIn(typed).join(', ') === joined;
+function ThemeProductions({ index, ids, nameOf, onChange, onAdd }: ThemeProductionsProps) {
+  const isFull = ids.length >= THEME_PRODUCTIONS_MAX;
   return (
-    <input
-      className="input input-sm"
-      name={name}
-      type="text"
-      value={isTyping && typed !== '' ? typed : joined}
-      onChange={(e) => {
-        setTyped(e.target.value);
-        onIds(idsIn(e.target.value));
-      }}
-    />
+    <div className="field">
+      <span className="label">
+        공연 {ids.length}개 (필수, {THEME_PRODUCTIONS_MAX}개까지)
+      </span>
+      <ol className="home-productions" aria-label={`${index + 1}번 테마의 공연`}>
+        {ids.map((id, at) => (
+          <li key={id} className="row between" style={{ gap: 8 }}>
+            <span className="t-sm" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              {at + 1}. {nameOf(id)}
+            </span>
+            <span className="row" style={{ gap: 2, flex: 'none' }}>
+              <button className="btn btn-ghost btn-sm" type="button" disabled={at === 0} onClick={() => onChange(moveItem(ids, at, -1))} aria-label={`${nameOf(id)} 앞으로`}>
+                위
+              </button>
+              <button className="btn btn-ghost btn-sm" type="button" onClick={() => onChange(removeItem(ids, at))} aria-label={`${nameOf(id)} 빼기`}>
+                빼기
+              </button>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <button className="btn btn-outline btn-sm" type="button" style={{ alignSelf: 'flex-start' }} disabled={isFull} aria-label={`${index + 1}번 테마에 공연 더하기`} onClick={onAdd}>
+        공연 더하기
+      </button>
+    </div>
   );
 }

@@ -8,7 +8,16 @@ export function ContractChangeForm({ current, change }: { current: ContractPerio
   const isPhone = useLayout() === 'phone';
   const { draft } = change;
   return (
-    <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-change">
+    <form
+      className="card-flat col"
+      style={{ gap: 10, padding: 14 }}
+      aria-labelledby="h-change"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void change.send();
+      }}
+    >
       <h3 className="t-sm fw-b" id="h-change">계약 조건 변경 요청</h3>
       <div style={{ display: 'grid', gridTemplateColumns: isPhone ? '1fr' : 'repeat(3,minmax(0,1fr))', gap: 12 }}>
         <label className="field">
@@ -34,8 +43,8 @@ export function ContractChangeForm({ current, change }: { current: ContractPerio
       </label>
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
         <button className="btn btn-outline" type="button" onClick={change.close}>취소</button>
-        <button className="btn btn-primary" type="button" onClick={() => void change.send()} disabled={change.isBusy}>변경 요청 보내기</button>
+        <button className="btn btn-primary" type="submit" disabled={change.isBusy}>변경 요청 보내기</button>
       </div>
-    </section>
+    </form>
   );
 }

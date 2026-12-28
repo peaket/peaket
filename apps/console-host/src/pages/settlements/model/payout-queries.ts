@@ -2,7 +2,7 @@
 // 승인 업무는 다른 화면과 나눠 쓴다(shared/api/approvals-query.ts).
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
-import type { ListOpsReceivables200 } from '@peaket/api-client/model';
+import type { ListOpsReceivables200, ListOpsSettlementsParams } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
 import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
@@ -27,16 +27,22 @@ export const payoutBatchQuery = (batchId: string) =>
     ...FRESHNESS.decision,
   });
 
-export const statementsQuery = (payoutDate: string) =>
-  queryOptions({
-    queryKey: apiKey('/v1/ops/settlements', { query: { payoutDate, limit: 100 } }),
-    queryFn: ({ signal }) => readOps((ops) => ops.listOpsSettlements({ payoutDate, limit: 100 }, { signal })),
+/** 서버가 한 번에 주는 정산서 수의 상한. 이어 읽는 커서는 없다 */
+export const STATEMENT_LIMIT = 100;
+
+export function statementsQuery(params: ListOpsSettlementsParams) {
+  const query = { ...params, limit: STATEMENT_LIMIT };
+  return queryOptions({
+    queryKey: apiKey('/v1/ops/settlements', { query }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsSettlements(query, { signal })),
     select: (page) => rawItems(page).map(mapStatement),
     ...FRESHNESS.decision,
   });
+}
 
+/** 끝난 승인까지 묻는다. 승인하자마자 '승인 업무 없음'으로 보이지 않게 한다 */
 export const payoutApprovalsQuery = queryOptions({
-  ...approvalsQuery({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED'], limit: 100 }),
+  ...approvalsQuery({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED', 'DONE', 'REJECTED', 'EXPIRED'], limit: 100 }),
   select: (page) => rawItems(page).map(mapApproval),
 });
 

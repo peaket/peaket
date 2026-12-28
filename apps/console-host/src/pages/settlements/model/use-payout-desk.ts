@@ -2,9 +2,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSendOnce } from '@/shared/api/send-once';
-import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { payoutsChanged } from './payout-queries';
-import { isUnheard, problemText } from './payout-problem';
 
 export interface PayoutNotice {
   tone: 'ok' | 'bad';
@@ -29,15 +27,6 @@ export function usePayoutDesk() {
     setBusy,
     load,
     sendOnce,
-    /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
-    tellWriteProblem: async (e: unknown) => {
-      if (isUnheard(e)) {
-        setNotice({ tone: 'bad', text: OUTCOME_UNKNOWN_TEXT });
-        await load();
-      } else {
-        setNotice({ tone: 'bad', text: problemText(e) });
-      }
-    },
   };
 }
 

@@ -25,6 +25,9 @@ export const SecurityIncident = zod.object({
   "outageStartedAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만. 관제 지표가 채운 장애 시작'),
   "outageEndedAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "decidedAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만. commander의 해당 판단 시각. 판단(해당함·판단이 서지 않음)은 POST /v1/ops/compliance/incidents/{incidentId}/determination(commander)으로 기록하고, 모든 의무를 마친 사고는 POST /v1/ops/compliance/incidents/{incidentId}/closure(operator·commander)로 닫는다(control-tower §9.1 6번, 추천 적용 2026-10-30)'),
+  "decision": zod.union([zod.literal('APPLICABLE'),zod.literal('UNDECIDED'),zod.literal('NOT_APPLICABLE'),zod.literal(null)]).nullish().describe('FULL만. commander의 해당 판단. NOT_APPLICABLE이면 신고·통지 의무 없이 닫는다'),
+  "decisionReason": zod.string().nullish().describe('FULL만. 판단 근거'),
+  "decidedBy": zod.string().nullish().describe('FULL만. 판단한 commander의 관리 계정 ID'),
   "duties": zod.array(zod.object({
   "duty": zod.enum(['KISA_REPORT_24H', 'ADDITIONAL_24H', 'USER_NOTICE', 'RELIEF_14D', 'SUBJECT_NOTICE_72H', 'PIPC_REPORT_72H', 'POSSIBILITY_NOTICE_72H', 'NOT_LEAKED_NOTICE']).optional(),
   "dueAt": zod.iso.datetime({"offset":true}).nullish(),

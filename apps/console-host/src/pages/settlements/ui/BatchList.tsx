@@ -1,11 +1,13 @@
 // SCR-049 ② 지급일의 결제사·결제 상점별 지급 묶음 카드. 누르면 그 묶음의 상세를 연다.
 import { countText } from '@/shared/lib/count';
-import { formatDateKst, formatKst, PG_STORE_LABEL, remainingText, statusLabel, won } from '../model/settlement-payout';
+import { approvalStateText, isAwaitingApproval } from '../model/batch-state';
+import { formatDateKst, formatKst, remainingText, statusLabel, storeLabel, won } from '../model/settlement-payout';
 import { approvalOf, type PayoutRead } from '../model/use-payout-read';
 
 function batchBadgeClass(status: string): string {
   if (status === 'COMPLETED') return 'badge badge-success';
   if (status === 'FAILED' || status === 'PARTIAL_FAILED') return 'badge badge-danger';
+  if (status === 'APPROVED' || status === 'SUBMITTED') return 'badge badge-primary';
   return 'badge badge-warning';
 }
 
@@ -22,7 +24,7 @@ export function BatchList({ payouts, payoutDate, isReady, onSelect }: BatchListP
   return (
     <section className="widget" aria-labelledby="h-batches">
       <div className="widget-head">
-        <h2 className="t-sm fw-b" id="h-batches">결제사·결제 상점별 지급 묶음 · {formatDateKst(payoutDate)}</h2>
+        <h2 className="t-sm fw-b" id="h-batches">지급 묶음 · {formatDateKst(payoutDate)}</h2>
         <span className="badge">{countText(isReady, batches.length)}</span>
       </div>
       <div className="widget-body col" style={{ gap: 10 }}>
@@ -52,19 +54,19 @@ export function BatchList({ payouts, payoutDate, isReady, onSelect }: BatchListP
             >
               <div className="row between wrap" style={{ gap: 8 }}>
                 <div className="col" style={{ gap: 2 }}>
-                  <h3 className="t-md fw-b">{b.pg === 'TOSS' ? '토스페이먼츠' : '포트원'} {PG_STORE_LABEL[b.pgStore]} 상점</h3>
+                  <h3 className="t-md fw-b">{storeLabel(b)}</h3>
                   <span className="t-xs muted">지급일 {formatDateKst(b.payoutDate)} · 승인 기한 {formatKst(b.approvalDueAt)}</span>
                 </div>
                 <div className="row" style={{ gap: 6 }}>
                   <span className={batchBadgeClass(b.status)}>{statusLabel(b.status)}</span>
-                  <span className="badge badge-outline">{remainingText(approval?.dueAt ?? b.approvalDueAt)}</span>
+                  {isAwaitingApproval(b) ? <span className="badge badge-outline">{remainingText(approval?.dueAt ?? b.approvalDueAt)}</span> : null}
                 </div>
               </div>
               <dl className="kv" style={{ marginTop: 8 }}>
                 <dt>정산서</dt><dd className="num">{b.statementCount}건</dd>
                 <dt>합계</dt><dd className="num">{won(b.totalAmount)}</dd>
-                <dt>승인</dt><dd>{approval ? `${statusLabel(approval.status)} · 요청 ${formatKst(approval.requestedAt)}` : '승인 업무 없음'}</dd>
-                {b.portoneBulkPayoutId ? <><dt>포트원 일괄 지급</dt><dd>{b.portoneBulkPayoutId}</dd></> : null}
+                <dt>승인</dt><dd>{approvalStateText(b, approval)}{approval ? ` · 요청 ${formatKst(approval.requestedAt)}` : ''}</dd>
+                {b.portoneBulkPayoutId ? <><dt>포트원 일괄 지급 ID</dt><dd>{b.portoneBulkPayoutId}</dd></> : null}
               </dl>
             </article>
           );

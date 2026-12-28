@@ -622,6 +622,8 @@ export interface SettlementStore {
   findPayout(payoutId: string): Promise<PayoutRecord | undefined>;
   savePayout(record: PayoutRecord): Promise<void>;
   findKyc(promoterId: string): Promise<KycRecord | undefined>;
+  /** 판매자 상호(seller_kyc 사본). 행이 없거나 상호가 비었으면 그 판매자는 결과에 없다 */
+  promoterNames(promoterIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   saveKyc(record: KycRecord): Promise<void>;
   findPayoutAccount(promoterId: string): Promise<PayoutAccountRecord | undefined>;
   savePayoutAccount(record: PayoutAccountRecord): Promise<void>;

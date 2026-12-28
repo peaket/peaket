@@ -205,6 +205,7 @@ export type ProblemType =
   | 'fraud-run-not-failed'
   | 'fraud-run-retrying'
   | 'fraud-summary-not-viewed'
+  | 'gate-status-unavailable'
   | 'graph-node-not-ip'
   | 'guarantee-basis-unavailable'
   | 'guarantee-capacity-exhausted'
@@ -847,6 +848,7 @@ export const PROBLEM_TYPES = {
   'fraud-run-not-failed': { status: 409, title: "다시 돌릴 실패한 분석이 없습니다" },
   'fraud-run-retrying': { status: 409, title: "분석을 자동으로 다시 시도하고 있습니다" },
   'fraud-summary-not-viewed': { status: 409, title: "사건 요약을 먼저 열어 보세요" },
+  'gate-status-unavailable': { status: 503, title: "입장 현황을 읽지 못했습니다" },
   'graph-node-not-ip': { status: 422, title: "그 사건 그래프의 IP 점이 아닙니다" },
   'guarantee-basis-unavailable': { status: 422, title: "보증 한도를 계산할 정산서가 없습니다" },
   'guarantee-capacity-exhausted': { status: 409, title: "계약 보증 한도를 모두 썼습니다" },

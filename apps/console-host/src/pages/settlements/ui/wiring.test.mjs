@@ -266,7 +266,7 @@ test('J-T32 ① 지급일 탭은 실제 묶음 목록·정산서·미수금 API�
   for (const name of ['listOpsPayoutBatches', 'getOpsPayoutBatch', 'listOpsSettlements', 'listOpsReceivables', 'listOpsApprovalRequests']) {
     assert.match(queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
-  for (const read of ['useQuery({ ...payoutBatchesQuery(payoutDate)', 'useQuery({ ...payoutBatchQuery(', 'useQuery({ ...statementsQuery(payoutDate)', 'useQuery({ ...payoutApprovalsQuery', 'useInfiniteQuery({ ...receivablesQuery(onlyPendingReceivables)']) {
+  for (const read of ['useQuery({ ...payoutBatchesQuery(payoutDate)', 'useQuery({ ...payoutBatchQuery(', 'useQuery({ ...statementsQuery(statementParams(payoutDate, filter))', 'useQuery({ ...payoutApprovalsQuery', 'useInfiniteQuery({ ...receivablesQuery(onlyPendingReceivables)']) {
     assert.ok(page.includes(read), `${read} 배선이 없다`);
   }
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/ops'\)/);

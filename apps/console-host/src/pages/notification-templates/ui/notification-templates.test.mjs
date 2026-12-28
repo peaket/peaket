@@ -12,6 +12,7 @@ globalThis.__CONSOLE_BUILD__ = 'mf';
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
 const { MemoryRouter } = await import('react-router');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
 const ID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const noop = () => undefined;
@@ -54,7 +55,7 @@ const detail = (over = {}) => ({
 async function render(file, name, props) {
   const mod = await import(`./${file}`);
   assert.equal(typeof mod[name], 'function', `${file}에 ${name}이 없다`);
-  return renderToString(createElement(MemoryRouter, { initialEntries: ['/notifications/templates'] }, createElement(mod[name], props)));
+  return renderToString(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(MemoryRouter, { initialEntries: ['/notifications/templates'] }, createElement(mod[name], props))));
 }
 
 test('N-T37 ⑤ 목록은 종류·언어·판·지금 판·제공자 상태·다음 할 일을 표로 그리고 빈 화면을 안내한다', async () => {
@@ -62,7 +63,7 @@ test('N-T37 ⑤ 목록은 종류·언어·판·지금 판·제공자 상태·다
   assert.match(html, /<table/);
   assert.match(html, /<caption/);
   const text = textOf(html);
-  assert.ok(text.includes('BOOKING_CONFIRMED · ko · v2'));
+  assert.ok(text.includes('예매 확정 · 한국어 · v2'));
   assert.ok(text.includes('지금 판'));
   assert.ok(text.includes('내부 검토 중'));
   assert.ok(text.includes('승인'));
@@ -132,7 +133,7 @@ test('N-T37 ⑤ 제출자와 같은 commander는 활성 단추가 aria-disabled�
 
 test('N-T37 ⑤ 등록·검토·폐기 대화상자는 필수 값이 빌 때 확인 단추를 막는다', async () => {
   const create = await render('CreateDialog.tsx', 'CreateDialog', { busy: false, problem: null, onCreate: noop, onClose: noop });
-  assert.equal(elements(create, 'section').filter((s) => s.role === 'dialog').length, 1);
+  assert.equal(elements(create, 'form').filter((f) => f.role === 'dialog').length, 1);
   assert.ok(textOf(create).includes('새 판 등록'));
   const createButtons = elements(create, 'button');
   assert.equal(createButtons.find((b) => b.class === 'btn btn-primary')?.disabled, '');

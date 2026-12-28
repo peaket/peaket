@@ -18,7 +18,8 @@ export const KycNotice = zod.object({
   "to": zod.iso.date().optional(),
   "amount": zod.int().optional(),
   "threshold": zod.int().optional(),
-  "notice": zod.boolean().optional()
+  "notice": zod.boolean().optional(),
+  "promoterName": zod.string().nullish().describe('판매자 상호(payment가 판매 승인 때 복사한 값). 아직 모르면 null')
 }).describe('KYC 예고(settlement §6, J-T19). PARTIALLY_APPROVED 셀러의 지급일 앞뒤 6일 토스 지급 합계가 1,000만 원 이상일 때 notice=true')
 
 export type KycNotice = zod.input<typeof KycNotice>;

@@ -1,4 +1,5 @@
 // SCR-065 판매자 정보 탭: 받은 신원정보와, 파트너가 낸 변경 요청의 검토(F-07-9).
+import { useLayout } from '@/shared/lib/layout';
 import { formatKst } from '../model/contracts';
 import type { PromoterDetail } from '../model/promoter-queries';
 import { sellerChangeRows } from '../model/seller-review';
@@ -6,8 +7,7 @@ import type { SellerReview } from '../model/use-seller-review';
 import { SellerReviewForm } from './SellerReviewForm';
 
 export interface SellerTabProps {
-  /** 아직 읽지 못했으면 undefined */
-  detail: PromoterDetail | undefined;
+  detail: PromoterDetail;
   /** operator·commander인가. CS는 읽기만 한다 */
   canDecide: boolean;
   review: SellerReview;
@@ -19,7 +19,7 @@ export function SellerTab({ detail, canDecide, review }: SellerTabProps) {
       <SellerIdentity detail={detail} />
       <section className="col" style={{ gap: 10 }} aria-labelledby="h-seller-review">
         <h3 className="t-sm fw-b" id="h-seller-review">판매자 정보 변경 검토</h3>
-        {detail ? <SellerChangeReview seller={detail.seller} request={detail.pendingSellerChange} canDecide={canDecide} review={review} /> : null}
+        <SellerChangeReview seller={detail.seller} request={detail.pendingSellerChange} canDecide={canDecide} review={review} />
       </section>
     </>
   );
@@ -27,14 +27,7 @@ export function SellerTab({ detail, canDecide, review }: SellerTabProps) {
 
 /** 있는 칸만 보이고 없는 칸은 '받지 않음'으로 둔다 */
 function SellerIdentity({ detail }: Pick<SellerTabProps, 'detail'>) {
-  if (!detail) {
-    return (
-      <p className="t-sm muted" role="status">
-        판매자 정보를 불러오는 중…
-      </p>
-    );
-  }
-  if (!detail.seller) return <p className="t-sm muted">판매자 신원정보를 아직 받지 않았습니다. 판매 승인 요청 때 받습니다(SCR-021, 다음 묶음).</p>;
+  if (!detail.seller) return <p className="t-sm muted">판매자 신원정보를 아직 받지 않았습니다. 파트너가 판매 승인을 요청할 때 받습니다.</p>;
   return (
     <dl className="kv">
       <dt>상호</dt><dd>{detail.seller.legalName ?? detail.legalName}</dd>
@@ -55,6 +48,7 @@ interface SellerChangeReviewProps extends Omit<SellerTabProps, 'detail'> {
 }
 
 function SellerChangeReview({ seller, request, canDecide, review }: SellerChangeReviewProps) {
+  const isPhone = useLayout() === 'phone';
   if (!request) return <p className="t-sm muted">검토할 판매자 정보 변경 요청이 없습니다.</p>;
   const isLocked = !canDecide || review.draft.busy;
   return (
@@ -85,6 +79,8 @@ function SellerChangeReview({ seller, request, canDecide, review }: SellerChange
         </table>
       </div>
       {review.openDecision ? <SellerReviewForm decision={review.openDecision} review={review} /> : null}
+      {/* 휴대폰에서는 보기만 한다. 까닭은 화면 위 안내가 적는다(d5 §3.9) */}
+      {isPhone ? null : (
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
         <button
           className="btn btn-primary"
@@ -105,7 +101,8 @@ function SellerChangeReview({ seller, request, canDecide, review }: SellerChange
           반려
         </button>
       </div>
-      {!canDecide ? <p className="hint">판매자 정보 검토는 operator·commander만 할 수 있습니다. CS는 읽기만 합니다.</p> : null}
+      )}
+      {!canDecide && !isPhone ? <p className="hint">판매자 정보 검토는 operator·commander만 할 수 있습니다. CS는 읽기만 합니다.</p> : null}
     </>
   );
 }

@@ -30,8 +30,13 @@ export interface FraudClusterMember {
   appealResult?: FraudClusterMemberAppealResult;
   /** @nullable */
   appealDueAt?: string | null;
-  /** 그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전 */
+  /** 그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). SUBMITTED는 접수했고 결정 전(PENDING은 옛 이름이고 서버가 내지 않는다) */
   objectionResult?: FraudClusterMemberObjectionResult;
+  /**
+     * 이 사건으로 걸린 이용 제한이 끝나는 시각. 지금 제한 중이 아니면 null이다. 사건 단건 조회(getOpsFraudCase)에만 있다
+     * @nullable
+     */
+  restrictedUntil?: string | null;
   /** 소명 요청 안내가 그 계정에 전달됐는지(ADR-0558). DELIVERED나 ANSWERED가 아니면 표 취소·이용 제한 요청과 승인이 409 appeal-notice-not-delivered다 */
   appealNotice?: FraudClusterMemberAppealNotice;
   /**

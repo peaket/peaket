@@ -21,4 +21,11 @@ export const OpsWidgetUnavailableWidgetKey = {
   'ops-budgetjourneys': 'ops-budget.journeys',
   'ops-saturationsummary': 'ops-saturation.summary',
   'ops-diagnosticssummary': 'ops-diagnostics.summary',
+  'queue-entry-throughputsummary': 'queue-entry-throughput.summary',
+  'purchase-seat-holdsummary': 'purchase-seat-hold.summary',
+  'purchase-payment-budgetsummary': 'purchase-payment-budget.summary',
+  'bot-blocksummary': 'bot-block.summary',
+  verificationsummary: 'verification.summary',
+  'purchase-funnelsummary': 'purchase-funnel.summary',
+  'queue-ordersummary': 'queue-order.summary',
 } as const;

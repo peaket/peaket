@@ -76,12 +76,14 @@ export function useReceivableAction(desk: PayoutDesk) {
       const problem = receivableProblem(e);
       const key = receivableKeyAfter(receivableDialog.key, { status: e instanceof ApiError ? e.status : 0, type: e instanceof ApiError ? e.type : undefined });
       setReceivableReauthOpen(false);
-      setNotice({ tone: 'bad', text: problem.text });
+      // 창이 남으면 까닭은 창 안에만 적는다. 화면 위 알림은 창에 가려 보이지 않는다
       if (problem.reload) {
         setReceivableDialog(null);
+        setNotice({ tone: 'bad', text: problem.text });
         await load();
       } else if (problem.close) {
         setReceivableDialog(null);
+        setNotice({ tone: 'bad', text: problem.text });
       } else {
         const focus = problem.focus;
         setReceivableDialog((d) => (d ? { ...d, key: key ?? newKey(), busy: false, error: { field: focus, text: problem.text } } : d));

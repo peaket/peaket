@@ -18,6 +18,8 @@ export const ScannerDevice = zod.object({
   "status": zod.enum(['ACTIVE', 'REVOKED', 'RETIRED']).optional(),
   "credentialType": zod.enum(['MTLS_CERT', 'DEVICE_KEY']).optional(),
   "certExpiresAt": zod.iso.datetime({"offset":true}).optional(),
+  "enrolledAt": zod.iso.datetime({"offset":true}).optional().describe('운영자가 기기를 등록한 시각'),
+  "hasCredential": zod.boolean().optional().describe('스캐너가 등록 코드로 기기 키(또는 인증서)를 등록했는가. false면 아직 쓸 수 없는 기기다'),
   "lastSeenAt": zod.iso.datetime({"offset":true}).optional(),
   "activeSessionNickname": zod.string().optional()
 })

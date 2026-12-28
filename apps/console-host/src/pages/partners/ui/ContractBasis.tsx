@@ -11,7 +11,7 @@ export function ContractBasis() {
           </div>
           <div className="col" style={{ gap: 2 }}>
             <dt className="fw-b">계약 보증</dt>
-            <dd className="muted">회차 예상 매출의 계약 보증 비율. 보증금이나 이행보증보험으로 받습니다(징수는 LCH-100·110).</dd>
+            <dd className="muted">회차 예상 매출의 계약 보증 비율. 보증금이나 이행보증보험으로 받습니다.</dd>
           </div>
           <div className="col" style={{ gap: 2 }}>
             <dt className="fw-b">판매 승인 때 고정</dt>

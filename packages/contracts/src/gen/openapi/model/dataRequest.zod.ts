@@ -49,6 +49,14 @@ export const DataRequest = zod.object({
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
+  "checklist": zod.object({
+  "legalBasisChecked": zod.boolean().optional(),
+  "purposeChecked": zod.boolean().optional(),
+  "scopeChecked": zod.boolean().optional(),
+  "dueChecked": zod.boolean().optional(),
+  "courtWarrantAttached": zod.boolean().optional()
+}).optional().describe('FULL만. 등록할 때 운영자가 확인한 점검표 결과(DataRequestCreate.checklist와 같다)'),
+  "note": zod.string().optional().describe('FULL만. 등록할 때 적은 운영자 메모. 없으면 빈 글'),
   "extraction": zod.object({
   "dataItems": zod.array(zod.string()).optional(),
   "periodFrom": zod.iso.datetime({"offset":true}).nullish(),
@@ -57,6 +65,7 @@ export const DataRequest = zod.object({
   "reason": zod.string().optional(),
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
+  "requestedBySelf": zod.boolean().optional().describe('상세를 읽는 사람이 이 추출을 요청했는가. true면 승인·거부할 수 없다(403 data-request-self-approval)'),
   "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때'),
   "fileSource": zod.enum(['EXTRACTION', 'EVIDENCE_BUNDLE']).optional().describe('승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620)')
 }).nullish().describe('FULL만. 지금의 추출 요청'),

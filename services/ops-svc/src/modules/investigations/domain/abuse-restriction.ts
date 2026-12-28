@@ -48,7 +48,8 @@ export interface BookingRestrictionApprovalStore {
   /** 넣는다. 같은 승인 ID(같은 갈래·대상)가 이미 있으면 그대로 두고 false. tx는 부르는 쪽의 DB 트랜잭션이다(메모리판은 쓰지 않는다) */
   insert(r: BookingRestrictionApproval, tx?: unknown): Promise<boolean>;
   get(approvalId: string): Promise<BookingRestrictionApproval | null>;
-  list(q: { status?: readonly string[]; limit: number }): Promise<BookingRestrictionApproval[]>;
+  /** requesterId를 주면 그 계정이 요청한 업무만 */
+  list(q: { status?: readonly string[]; requesterId?: string; limit: number }): Promise<BookingRestrictionApproval[]>;
   /** from 상태일 때만 바꾸고 판을 1 올린다(비교 뒤 바꾸기). approverId·reason이 있으면 승인 표를 남긴다 */
   setStatus(i: {
     approvalId: string;

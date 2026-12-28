@@ -31,6 +31,7 @@ export function noticeAvailability({ role, layout, action }: { role: NoticeRole;
 
 export type NoticeTexts = { ko: string; en: string; ja: string; zh: string };
 export const NOTICE_LANGS = ['ko', 'en', 'ja', 'zh'] as const;
+export const NOTICE_LANG_LABEL: Record<(typeof NOTICE_LANGS)[number], string> = { ko: '한국어', en: '영어', ja: '일본어', zh: '중국어' };
 export const TEXT_MAX = 120;
 export const TEMPLATE_ID = /^[a-z][a-z0-9-]{2,39}$/;
 
@@ -106,7 +107,7 @@ export function partnerDeliveryText({ deliveryStatus, recipientCount }: Pick<Par
 }
 
 export function partnerIssue(draft: PartnerDraft): string | null {
-  if (draft.targetKind === 'EVENT' && !draft.eventId?.trim()) return '회차의 파트너에게 보내려면 회차 ID가 필요합니다';
+  if (draft.targetKind === 'EVENT' && !draft.eventId?.trim()) return '공지를 받을 파트너의 회차를 골라 주세요';
   if (draft.title.trim() === '' || draft.title.length > PARTNER_TITLE_MAX) return `제목은 1~${PARTNER_TITLE_MAX}자로 적어 주세요`;
   if (draft.body.trim() === '' || draft.body.length > PARTNER_BODY_MAX) return `본문은 1~${PARTNER_BODY_MAX}자로 적어 주세요`;
   if (draft.channels.length === 0) return '보낼 채널을 하나 이상 고르세요';
@@ -129,8 +130,14 @@ export function partnerNoticeBody(draft: PartnerDraft): PartnerNoticeCreate | nu
 /** 긴급 공지 보내기의 오류 글 */
 export function partnerSendProblem({ status, type }: { status: number; type?: string | undefined }): string {
   if (type === 'idempotency-request-in-progress') return '같은 공지를 이미 보내고 있습니다. 잠시 뒤 발송 이력을 확인해 주세요';
-  if (status === 422) return '회차 ID를 확인해 주세요. 없는 회차에는 보낼 수 없습니다';
+  if (status === 422) return '회차를 다시 골라 주세요. 없는 회차에는 보낼 수 없습니다';
   return noticeProblem({ status, type });
+}
+
+/** 읽기의 실패. 저장의 실패 글(기간·이미지 확인 등)을 쓰지 않는다 */
+export function noticeReadProblem({ status }: { status: number }): string {
+  if (status === 403) return '이 내용을 볼 권한이 없습니다';
+  return status === 0 ? '서버에 닿지 못했습니다' : '일시적인 오류입니다. 잠시 뒤 다시 시도해 주세요';
 }
 
 /** 서버 오류를 우리 글로 바꾼다(frontend §4.1: title·detail은 그대로 보이지 않는다) */

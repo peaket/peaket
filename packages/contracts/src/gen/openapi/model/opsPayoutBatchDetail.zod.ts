@@ -31,10 +31,14 @@ export const OpsPayoutBatchDetail = zod.object({
 }).optional().describe('묶음 때 본 결제사 지급 가능 잔액. 토스페이먼츠는 잔액 API, 포트원은 operator가 콘솔에서 본 값이다. 포트원 값은 검증할 수 없어 지급을 미루는 쪽으로만 쓴다(ADR-0062)'),
   "status": zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED', 'EXPIRED']).optional(),
   "payeeDigest": zod.string().nullish().describe('정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 계산하고 승인·실행 직전에 다시 계산해 다르면 409 payout-batch-payee-mismatch다(F-06-3, BAT-625 RV-02)'),
-  "approvalDueAt": zod.iso.datetime({"offset":true}).nullish().describe('승인 기한(지급일 전 영업일 15시, POL-039)')
+  "approvalDueAt": zod.iso.datetime({"offset":true}).nullish().describe('승인 기한(지급일 전 영업일 15시, POL-039)'),
+  "lastSubmitError": zod.string().nullish().describe('마지막 지급 요청이 끝까지 가지 못한 까닭의 이름표(settlement §12). 없으면 null'),
+  "nextSubmitAt": zod.iso.datetime({"offset":true}).nullish().describe('지급 요청을 저절로 다시 보낼 시각'),
+  "submitDeadlineAt": zod.iso.datetime({"offset":true}).nullish().describe('저절로 다시 보내기의 마감')
 }).optional().describe('지급 묶음(지급일·결제사·결제 상점, 2인 승인)'),
   "statements": zod.array(zod.object({
   "statementId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('판매자 상호(payment가 판매 승인 때 복사한 값). 관제 응답에만 싣고, 아직 모르면 null'),
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
@@ -74,6 +78,7 @@ export const OpsPayoutBatchDetail = zod.object({
 }).describe('SCR-049 지급 건(openapi OpsPayout). 계좌번호 전체는 싣지 않는다')).optional(),
   "holds": zod.array(zod.object({
   "statementId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('판매자 상호(payment가 판매 승인 때 복사한 값). 관제 응답에만 싣고, 아직 모르면 null'),
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
@@ -106,7 +111,8 @@ export const OpsPayoutBatchDetail = zod.object({
   "to": zod.iso.date().optional(),
   "amount": zod.int().optional(),
   "threshold": zod.int().optional(),
-  "notice": zod.boolean().optional()
+  "notice": zod.boolean().optional(),
+  "promoterName": zod.string().nullish().describe('판매자 상호(payment가 판매 승인 때 복사한 값). 아직 모르면 null')
 }).describe('KYC 예고(settlement §6, J-T19). PARTIALLY_APPROVED 셀러의 지급일 앞뒤 6일 토스 지급 합계가 1,000만 원 이상일 때 notice=true')).optional()
 }).describe('SCR-049 묶음 상세(BAT-630 LCH-110). 묶인 정산서·지급 건·같은 지급일의 HELD 정산서·KYC 예고')
 

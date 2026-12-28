@@ -5,6 +5,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
+import { NoAccess } from '@/features/screen-access';
 import { opsApiAvailable } from '@/shared/api';
 import { failureOf } from '@/shared/api/ops-read';
 import { useOpsSession } from '@/shared/api/session-query';
@@ -14,7 +15,7 @@ import { useApprovalReauth } from '../model/use-approval-reauth';
 import { useHomeLayout } from '../model/use-home-layout';
 import { useNoticeTemplates } from '../model/use-notice-templates';
 import { usePartnerNotices } from '../model/use-partner-notices';
-import { noticeProblem, noticeTabs, type NoticeRole, type NoticeTab } from '../model/notices';
+import { noticeReadProblem, noticeTabs, type NoticeRole, type NoticeTab } from '../model/notices';
 import { HomeLayoutPanel } from './connected/HomeLayoutPanel';
 import { NoticeTabs } from './connected/NoticeTabs';
 import { PartnerNoticePanel } from './connected/PartnerNoticePanel';
@@ -22,11 +23,14 @@ import { TemplateTabPanel } from './connected/TemplateTabPanel';
 
 const TOAST_MS = 5_000;
 
+/** 이 화면을 쓰지 않는 역할(d5 §3.3) */
+type CsRole = 'cs_agent' | 'cs_lead';
+
 /** 역할은 서버 세션에서. 아직 모르면 null이고, 읽지 못하면 viewer로 본다(서버가 권한을 막는다) */
-function roleOf(session: ReturnType<typeof useOpsSession>['result']): NoticeRole | null {
+function roleOf(session: ReturnType<typeof useOpsSession>['result']): NoticeRole | CsRole | null {
   if (session === null) return null;
   const role = session.kind === 'session' ? session.session.role : null;
-  return role === 'commander' || role === 'operator' ? role : 'viewer';
+  return role === 'commander' || role === 'operator' || role === 'cs_agent' || role === 'cs_lead' ? role : 'viewer';
 }
 
 /** 주소의 탭. 없거나 그 역할이 볼 수 없으면 첫 탭이다 */
@@ -39,7 +43,9 @@ export function ConnectedPage() {
   const layout = useLayout();
   const columns = useGridColumns();
   const [params, setParams] = useSearchParams();
-  const role = roleOf(useOpsSession().result);
+  const sessionRole = roleOf(useOpsSession().result);
+  const isCs = sessionRole === 'cs_agent' || sessionRole === 'cs_lead';
+  const role = isCs ? null : sessionRole;
   const shownRole = role ?? 'viewer';
   const tab = roleTab(shownRole, params.get('tab'));
   const canRead = role !== null && opsApiAvailable();
@@ -64,6 +70,8 @@ export function ConnectedPage() {
   });
   const home = useHomeLayout({ actions, active: canRead && tab === 'home', setBusy, notify });
 
+  const approval = useMemo(() => ({ approvedProductionIds: home.productions.map((p) => p.productionId) }), [home.productions]);
+
   /** 지금 탭이 기다리는 읽기 */
   const tabReads = { templates: [templates.read], partner: [partner.read], home: home.reads }[tab];
   const failure = tabReads.find((read) => read.isLoadingError)?.error ?? null;
@@ -73,13 +81,14 @@ export function ConnectedPage() {
     const sp = new URLSearchParams(params);
     sp.set('tab', next);
     setParams(sp, { replace: true });
-    templates.leave();
+    templates.close();
   };
 
+  if (isCs) return <NoAccess title="공지 관리" role={sessionRole} who="viewer·operator·commander" />;
   if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
-        <div className="widget-body t-sm">관제 API 주소가 설정되지 않아 공지 화면을 부를 수 없습니다. 빌드의 PEAKET_OPS_API_ORIGIN을 확인해 주세요.</div>
+        <div className="widget-body t-sm">관제 서버 주소가 설정되지 않아 공지 화면을 불러올 수 없습니다.</div>
       </section>
     );
   }
@@ -87,28 +96,31 @@ export function ConnectedPage() {
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="page-head">
-        <div className="col" style={{ gap: 4 }}>
+        <div className="col page-head-text" style={{ gap: 4 }}>
           <h1>공지 관리</h1>
           <p className="t-sm muted">
-            대기실 공지는 승인된 템플릿만 운영 명령 7로 띄웁니다. 파트너 긴급 공지는 1인이 보내고, 파트너 콘솔 알림함과 고른 채널로 갑니다.
+            대기실 공지는 승인된 템플릿만 운영 명령의 &apos;대기실 공지&apos;로 띄웁니다. 파트너 긴급 공지는 한 사람이 보내고, 파트너 콘솔 알림함과 고른 채널로 갑니다.
           </p>
         </div>
       </div>
       <NoticeTabs tabs={role ? noticeTabs(role) : ['home']} active={tab} onChange={changeTab} />
-      {templates.error ? (
-        <p className="hint" role="alert">
-          {templates.error}
-        </p>
+      {templates.error && !templates.draft ? (
+        <div className="banner banner-danger desk-notice" role="alert">
+          <div className="banner-body">{templates.error}</div>
+        </div>
       ) : null}
       {toast ? (
-        <div className="banner banner-info" role="status">
-          {toast}
+        <div className="banner banner-info desk-notice" role="status">
+          <div className="banner-body">{toast}</div>
         </div>
       ) : null}
       {isLoading ? <p className="muted">불러오는 중…</p> : null}
       {failure ? (
         <div className="banner banner-warning" role="alert">
-          {noticeProblem(failureOf(failure))}
+          <div className="banner-body">불러오지 못했습니다. {noticeReadProblem(failureOf(failure))}</div>
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => tabReads.forEach((read) => void (read.isLoadingError ? read.refetch() : undefined))}>
+            다시 시도
+          </button>
         </div>
       ) : null}
 
@@ -138,18 +150,22 @@ export function ConnectedPage() {
               layout={layout}
               columns={columns}
               view={home.view}
-              approval={{ approvedProductionIds: home.approvedProductionIds }}
+              approval={approval}
+              productions={home.productions}
+              previews={home.previews}
+              conflict={home.conflict}
               reason={home.reason}
-              onChange={home.setView}
+              onChange={home.change}
               onReason={home.setReason}
               onPublish={() => void home.publish()}
               onUpload={(index, file) => void home.uploadBanner(index, file)}
-              onReload={() => void home.reload()}
+              onReload={() => void home.takeSaved()}
+              onKeepMine={home.keepMine}
               busy={busy}
               problem={home.problem}
             />
           ) : (
-            <p className="muted">{failure ? '홈 구성을 받지 못했습니다.' : '홈 구성을 불러오는 중…'}</p>
+            failure ? null : <p className="muted">홈 구성을 불러오는 중…</p>
           )}
         </div>
       ) : null}
@@ -158,7 +174,7 @@ export function ConnectedPage() {
         open={reauth.isOpen}
         act="APPROVAL"
         title="템플릿을 승인합니다"
-        description="승인하면 운영 명령 7에서 이 템플릿을 고를 수 있습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요."
+        description="승인하면 대기실 공지 명령에서 이 템플릿을 고를 수 있습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요."
         onDone={reauth.settle}
         onClose={() => reauth.settle(null)}
       />

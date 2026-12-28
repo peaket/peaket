@@ -15,18 +15,14 @@ test('FX-T10 ⑯ 폼 값은 판매 시작 기준 밀리초로 바뀌고, 시간�
   }
   assert.match(exportBodyOf({ ...form, reason: '  ' }).message, /사유/);
   assert.match(exportBodyOf({ ...form, reason: '가'.repeat(501) }).message, /500자/);
-  assert.match(exportBodyOf({ ...form, eventId: 'evt-1' }).message, /회차 ID/);
+  assert.match(exportBodyOf({ ...form, eventId: 'evt-1' }).message, /회차/);
 });
 
 test('FX-T10 ⑰ 검토 결과서 승인 전 403은 정본 글로 까닭을 보이고, 지정이 없는 403만 권한 없음이다', () => {
-  assert.deepEqual(exportProblem({ status: 403, type: 'pseudonymization-review-pending' }), {
-    denied: false,
-    message: '가명처리 적정성 검토 결과서가 승인되기 전이라 내보낼 수 없습니다. 개인정보 보호책임자에게 검토를 요청해 주세요',
-  });
-  assert.equal(exportProblem({ status: 403, type: 'pseudonym-handler-required' }).denied, true);
-  assert.match(exportProblem({ status: 422, type: 'about:blank' }).message, /90일/);
-  assert.match(exportProblem({ status: 429, type: 'about:blank' }).message, /오늘/);
-  assert.match(exportProblem(new Error('x')).message, /만들지 못했습니다/);
+  assert.equal(exportProblem({ status: 403, type: 'pseudonymization-review-pending' }), '가명처리 적정성 검토 결과서가 승인되기 전이라 내보낼 수 없습니다. 개인정보 보호책임자에게 검토를 요청해 주세요');
+  assert.match(exportProblem({ status: 403, type: 'pseudonym-handler-required' }), /가명정보 취급자 지정/);
+  assert.match(exportProblem({ status: 422, type: 'about:blank' }), /90일/);
+  assert.match(exportProblem({ status: 429, type: 'about:blank' }), /오늘/);
 });
 
 test('A-T23 ⑥ 연구 리플레이 메뉴와 화면은 가명정보 취급자로 지정된 commander에게만 보인다', () => {

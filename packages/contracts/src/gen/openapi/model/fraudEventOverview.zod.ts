@@ -47,7 +47,7 @@ export const FraudEventOverview = zod.object({
   "caseCount": zod.int().optional(),
   "byStatus": zod.record(zod.string(), zod.int()).optional().describe('사건 상태(FraudCaseStatus)마다의 수'),
   "actionedTicketCount": zod.int().optional().describe('조치로 취소한 표 수'),
-  "restrictedAccountCount": zod.int().optional(),
+  "restrictedAccountCount": zod.int().optional().describe('이 회차의 사건으로 지금 이용 제한 중인 계정 수'),
   "appealAcceptedRatio": zod.number().min(fraudEventOverviewSummaryAppealAcceptedRatioMin).max(fraudEventOverviewSummaryAppealAcceptedRatioMax).nullish().describe('소명 판단을 받은 계정이 없으면 null')
 }).optional().describe('회차 요약 집계'),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소 마감(판매 종료 − 2시간 [가정])'),

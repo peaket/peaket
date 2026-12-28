@@ -408,6 +408,96 @@
     }
   }
 
+  /* 부정 거래 조사(SCR-070·071): 요약 칸 넷, 고르기 목록, 캡처의 가릴 자리 */
+  .fraud-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .fraud-stats.is-phone {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .fraud-stats .stat-value {
+    font-size: 18px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+  }
+  .plain-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .plain-fieldset > legend {
+    margin-bottom: 6px;
+  }
+  .fraud-pick-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 4px 12px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .fraud-dialog {
+    max-width: 560px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+  .fraud-prose {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .fraud-due {
+    white-space: pre;
+  }
+  .fraud-summary {
+    color: var(--link);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .fraud-log {
+    max-height: 480px;
+    overflow-y: auto;
+  }
+  .fraud-capture {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .fraud-capture > canvas {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+  }
+  .fraud-capture-view {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+  }
+  .fraud-mask {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    color: var(--on-inverse);
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--inverse);
+    opacity: 0.86;
+    outline: 2px solid var(--danger);
+    pointer-events: none;
+  }
+  .fraud-mask-inputs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
   .cs-inbox-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -757,13 +847,13 @@
     grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
     gap: 12px;
   }
-  .payout-filter {
+  .desk-filter {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 8px 12px;
     align-items: end;
   }
-  .payout-filter > label.row {
+  .desk-filter > label.row {
     min-height: 40px;
   }
   .payout-target {
@@ -773,9 +863,27 @@
   .payout-nowrap {
     white-space: nowrap;
   }
-  .payout-dialog {
+  .desk-dialog {
     max-height: calc(100dvh - 48px);
     overflow-y: auto;
+  }
+
+  /* 알림 템플릿(SCR-073): 앞 판과 견준 줄 */
+  .tpl-diff {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 8px;
+    padding: 2px 8px;
+    font-size: 13px;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+    border-radius: var(--r-sm);
+  }
+  .tpl-diff.is-removed {
+    background: var(--danger-subtle);
+  }
+  .tpl-diff.is-added {
+    background: var(--success-subtle);
   }
 
   /* 공지 관리(SCR-068): 템플릿 문구 칸, 홈 구성의 줄과 배너 그림·미리보기 */
@@ -819,6 +927,121 @@
     padding: 12px;
     background: var(--surface-muted);
     border-radius: var(--r-lg);
+  }
+
+  /* 법정 조치(SCR-032): 긴 상세를 구역으로 나누고, 사유·해시처럼 긴 글은 왼쪽부터 줄을 바꿔 다 보인다 */
+  .legal-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .legal-facts {
+    display: grid;
+    grid-template-columns: minmax(88px, 140px) minmax(0, 1fr);
+    gap: 8px 12px;
+    margin: 0;
+  }
+  .legal-facts dt {
+    color: var(--text-muted);
+  }
+  .legal-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .legal-prose {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .legal-line {
+    display: block;
+  }
+  .legal-hash {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .legal-grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .legal-urgent {
+    color: var(--danger);
+    font-weight: 700;
+  }
+  .legal-form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    gap: 10px 12px;
+  }
+  .legal-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .legal-checks > legend {
+    margin-bottom: 6px;
+  }
+  .legal-rows,
+  .legal-documents,
+  .legal-checklist,
+  .legal-log,
+  .legal-ids {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .legal-documents > li {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .legal-checklist > li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .legal-ids {
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .legal-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 12px;
+    text-align: left;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    cursor: pointer;
+  }
+  .legal-row:hover {
+    background: var(--surface-muted);
+  }
+  .legal-row[aria-current="true"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  .legal-dialog {
+    max-width: 600px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+  .legal-copy {
+    min-height: 280px;
   }
 
   /* 정산 지급·파트너사·공지 관리: 긴 설명 옆에서도 단추가 머리 오른쪽에 남고, 결과 알림은 아래로 내려가 있어도 위에 보인다 */

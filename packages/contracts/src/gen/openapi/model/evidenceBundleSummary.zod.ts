@@ -19,6 +19,11 @@ export const EvidenceBundleSummary = zod.object({
   "status": zod.enum(['BUILDING', 'SEALED', 'DISPOSED']).optional(),
   "manifestSha256": zod.string().regex(evidenceBundleSummaryManifestSha256RegExp).nullish(),
   "holdReason": zod.enum(['DISPUTE', 'INVESTIGATION', 'OBJECTION']).optional(),
+  "holdEndRequest": zod.object({
+  "requestedBy": zod.string().optional(),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "basis": zod.string().optional()
+}).nullish().describe('확인을 기다리는 보존 끝 요청(요청자, 요청 시각, 근거). 없으면 null. 확인하는 commander가 묶음을 열람하지 않고도 근거를 본다'),
   "holdEndedAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('증거 묶음 목록의 한 줄. 파일 목록·파일 해시·관리 연속성 기록은 싣지 않는다. 그것은 열람(VIEWED)이 남는 GET /v1/ops/evidence-bundles/{bundleId}로만 본다(추천 적용 2026-10-31, ADR-0171, FRN-070)')

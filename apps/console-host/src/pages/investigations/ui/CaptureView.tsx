@@ -6,5 +6,5 @@ export function CaptureView({ bitmap }: { bitmap: ImageBitmap }) {
   useEffect(() => {
     canvas.current?.getContext('2d')?.drawImage(bitmap, 0, 0);
   }, [bitmap]);
-  return <canvas ref={canvas} width={bitmap.width} height={bitmap.height} role="img" aria-label="게시물 보기용 사본" style={{ maxWidth: 480 }} />;
+  return <canvas ref={canvas} width={bitmap.width} height={bitmap.height} role="img" aria-label="게시물 보기용 사본" className="fraud-capture-view" />;
 }

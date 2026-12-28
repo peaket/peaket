@@ -2,10 +2,17 @@
 // 역할 판정·금액·날짜·승인 기한·API 응답을 화면 모양으로 바꾸는 함수만 둔다.
 import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
+import { kstDate, kstDateTime } from '@/shared/lib/kst';
 
-/** 결제 상점. ONSITE는 매표소 단말기다(ADR-0648) */
-export type PgStore = 'STANDARD' | 'ESCROW' | 'ONSITE';
-export const PG_STORE_LABEL: Readonly<Record<PgStore, string>> = { STANDARD: '일반', ESCROW: '에스크로', ONSITE: '현장 단말기' };
+/** 묶을 때 본 결제사 지급 가능 잔액. 포트원은 operator가 콘솔에서 보고 적은 값이다 */
+export interface PgBalance {
+  amount: number;
+  /** 포트원만: 이체 원장으로 계산한 잔액 */
+  ledgerAmount: number | null;
+  isTyped: boolean;
+  observedAt: string | null;
+  observedBy: string | null;
+}
 
 export interface BatchRow {
   batchId: string;
@@ -18,12 +25,23 @@ export interface BatchRow {
   approvalId: string | null;
   approvalDueAt: string | null;
   portoneBulkPayoutId: string | null;
+  /** 서버가 남긴 값이 없으면 null(토스페이먼츠는 묶을 때 보기만 하고 남기지 않는다) */
+  pgBalance: PgBalance | null;
+  /** 마지막 지급 요청이 끝까지 가지 못한 까닭 */
+  lastSubmitError: string | null;
+  nextSubmitAt: string | null;
+  submitDeadlineAt: string | null;
 }
 
 export interface StatementRow {
   statementId: string;
   kind: 'EVENT' | 'PRODUCT';
   eventId: string | null;
+  /** 판매자 상호. 서버가 아직 모르면 null */
+  promoterName: string | null;
+  /** 상품 정산서의 주(KST 날짜) */
+  periodStart: string | null;
+  periodEnd: string | null;
   pg: 'TOSS' | 'PORTONE';
   pgStore: PgStore;
   grossAmount: number;
@@ -31,7 +49,13 @@ export interface StatementRow {
   commissionAmount: number;
   commissionVat: number;
   offsetAmount: number;
+  adjustmentAmount: number;
+  returnFeeAmount: number;
   payoutAmount: number;
+  /** 몇 번째 판인가. 다시 계산하면 1 오른다 */
+  revision: number;
+  /** 대사가 끝나지 않아 이번 계산에서 뺀 결제 수 */
+  excludedCount: number;
   status: string;
   holdReason: string | null;
   payoutDate: string | null;
@@ -54,6 +78,7 @@ export interface PayoutRow {
 
 export interface KycNoticeRow {
   promoterId: string;
+  promoterName: string | null;
   sellerStatus: string;
   from: string;
   to: string;
@@ -119,18 +144,22 @@ export function won(n: number | null | undefined): string {
   return `₩${Number(n ?? 0).toLocaleString('ko-KR')}`;
 }
 
-export function formatKst(value: string | null | undefined): string {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(d);
-}
+/** 부호를 살린 금액. 조정처럼 더하기도 빼기도 하는 칸에 쓴다 */
+export const signedWon = (n: number): string => (n > 0 ? `+${won(n)}` : n < 0 ? `−${won(-n)}` : won(0));
 
-export function formatDateKst(value: string | null | undefined): string {
-  if (!value) return '—';
-  const d = new Date(`${value}T00:00:00+09:00`);
-  if (Number.isNaN(d.getTime())) return value;
-  return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium' }).format(d);
+export const formatKst = kstDateTime;
+
+/** 'YYYY-MM-DD'(KST 날짜) → '12/28(월)' */
+export const formatDateKst = (value: string | null | undefined): string => kstDate(value ? `${value}T00:00:00+09:00` : null);
+
+/** 앞(-1)·뒤(1) 지급일. 토·일은 지급일이 아니라 건너뛴다(공휴일은 서버가 가린다) */
+export function payoutDateBeside(date: string, step: -1 | 1): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  do {
+    d.setUTCDate(d.getUTCDate() + step);
+  } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return d.toISOString().slice(0, 10);
 }
 
 /** 지급일 전 영업일 15시(KST). 서버 approvalDueAt과 같은 규칙이다(settlement §5.1). */
@@ -168,7 +197,19 @@ const trimmedStr = (v: unknown): string | null => {
   return trimmed === '' ? null : trimmed;
 };
 
-const pgStoreOf = (v: unknown): PgStore => (v === 'ESCROW' || v === 'ONSITE' ? v : 'STANDARD');
+const recordOrNull = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+function mapPgBalance(raw: unknown): PgBalance | null {
+  const b = recordOrNull(raw);
+  if (!b || typeof b.amount !== 'number') return null;
+  return {
+    amount: b.amount,
+    ledgerAmount: typeof b.ledgerAmount === 'number' ? b.ledgerAmount : null,
+    isTyped: b.source === 'OPERATOR_CONSOLE',
+    observedAt: nullableStr(b.observedAt),
+    observedBy: nullableStr(b.observedBy),
+  };
+}
 
 /** 묶음 한 줄. PG·보관 방식이 모르는 값이면 TOSS·STANDARD로 두고, 승인 기한이 없으면 지급일에서 규칙대로 채운다 */
 export function mapBatch(raw: Record<string, unknown>): BatchRow {
@@ -184,6 +225,10 @@ export function mapBatch(raw: Record<string, unknown>): BatchRow {
     approvalId: nullableStr(raw.approvalId),
     approvalDueAt: nullableStr(raw.approvalDueAt) ?? (str(raw.payoutDate) ? approvalDueAt(str(raw.payoutDate)) : null),
     portoneBulkPayoutId: nullableStr(raw.portoneBulkPayoutId),
+    pgBalance: mapPgBalance(raw.pgBalance),
+    lastSubmitError: nullableStr(raw.lastSubmitError),
+    nextSubmitAt: nullableStr(raw.nextSubmitAt),
+    submitDeadlineAt: nullableStr(raw.submitDeadlineAt),
   };
 }
 
@@ -192,6 +237,9 @@ export function mapStatement(raw: Record<string, unknown>): StatementRow {
     statementId: str(raw.statementId),
     kind: raw.kind === 'PRODUCT' ? 'PRODUCT' : 'EVENT',
     eventId: nullableStr(raw.eventId),
+    promoterName: trimmedStr(raw.promoterName),
+    periodStart: nullableStr(raw.periodStart),
+    periodEnd: nullableStr(raw.periodEnd),
     pg: raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS',
     pgStore: pgStoreOf(raw.pgStore),
     grossAmount: num(raw.grossAmount),
@@ -199,7 +247,11 @@ export function mapStatement(raw: Record<string, unknown>): StatementRow {
     commissionAmount: num(raw.commissionAmount),
     commissionVat: num(raw.commissionVat),
     offsetAmount: num(raw.offsetAmount),
+    adjustmentAmount: num(raw.adjustmentAmount),
+    returnFeeAmount: num(raw.returnFeeAmount),
     payoutAmount: num(raw.payoutAmount),
+    revision: num(raw.revision),
+    excludedCount: Array.isArray(raw.excludedPayments) ? raw.excludedPayments.length : 0,
     status: str(raw.status),
     holdReason: nullableStr(raw.holdReason),
     payoutDate: nullableStr(raw.payoutDate),
@@ -232,7 +284,7 @@ export function mapBatchDetail(raw: Record<string, unknown>): BatchDetail {
     kycNotices: Array.isArray(raw.kycNotices)
       ? raw.kycNotices.map((x) => {
           const o = x as Record<string, unknown>;
-          return { promoterId: str(o.promoterId), sellerStatus: str(o.sellerStatus), from: str(o.from), to: str(o.to), amount: num(o.amount), threshold: num(o.threshold), notice: o.notice === true };
+          return { promoterId: str(o.promoterId), promoterName: trimmedStr(o.promoterName), sellerStatus: str(o.sellerStatus), from: str(o.from), to: str(o.to), amount: num(o.amount), threshold: num(o.threshold), notice: o.notice === true };
         })
       : [],
   };
@@ -321,38 +373,63 @@ export function holdLabel(reason: string | null): string {
       return '포트원 계좌 불일치';
     case 'SALE_SUSPENDED':
       return '판매 중지';
+    case 'RECALCULATION':
+      return '회차 취소·연기로 다시 계산 중';
     default:
-      return reason ?? '보류';
+      return '보류';
   }
 }
 
-export function statusLabel(status: string): string {
-  switch (status) {
-    case 'PENDING_APPROVAL':
-      return '승인 대기';
-    case 'APPROVED':
-      return '승인됨';
-    case 'SUBMITTED':
-      return '지급 요청됨';
-    case 'COMPLETED':
-      return '지급 완료';
-    case 'PARTIAL_FAILED':
-      return '일부 실패';
-    case 'PREPARED':
-      return '준비';
-    case 'CONFIRMED':
-      return '확정';
-    case 'HELD':
-      return '보류';
-    case 'SCHEDULED':
-      return '예약됨';
-    case 'FAILED':
-      return '실패';
-    case 'PAID':
-      return '지급됨';
-    default:
-      return status;
-  }
+/** '토스페이먼츠 에스크로 상점'. 포트원은 상점을 나누지 않는다 */
+export const storeLabel = ({ pg, pgStore }: Pick<BatchRow, 'pg' | 'pgStore'>): string =>
+  pg === 'PORTONE' ? '포트원' : `토스페이먼츠 ${pgStore === 'ESCROW' ? '에스크로' : '일반'} 상점`;
+
+/** 판매자. 상호를 모르면 모른다고 적는다 */
+export const promoterText = (name: string | null): string => name ?? '상호 확인 전';
+
+/** 거래액·상계 따위를 더하고 빼 지급액이 되는 차례(settlement §4.1). 0인 조정과 반품 배송비는 빼지 않고 함께 보인다 */
+export const amountLines = (s: StatementRow): { label: string; amount: number }[] => [
+  { label: '판매 대금', amount: s.grossAmount },
+  { label: '환급', amount: -s.refundAmount },
+  { label: '중개수수료', amount: -s.commissionAmount },
+  { label: '수수료 부가세', amount: -s.commissionVat },
+  { label: '미수금 상계', amount: -s.offsetAmount },
+  { label: '수기 조정', amount: s.adjustmentAmount },
+  { label: '반품 배송비', amount: s.returnFeeAmount },
+];
+
+/** 묶음·정산서·지급 건·승인 업무의 상태 이름. 같은 코드는 네 곳에서 뜻이 같다 */
+const STATUS_LABELS: Readonly<Record<string, string>> = {
+  PREPARED: '준비',
+  PENDING_APPROVAL: '승인 대기',
+  APPROVED: '승인됨',
+  EXECUTING: '지급 요청 중',
+  DONE: '실행 끝',
+  REJECTED: '반려됨',
+  EXPIRED: '승인 기한 지남',
+  SUBMITTED: '지급 요청됨',
+  COMPLETED: '지급 완료',
+  PARTIAL_FAILED: '일부 실패',
+  CALCULATED: '계산됨',
+  NOTIFIED: '파트너에게 알림',
+  DISPUTED: '이의 처리 중',
+  CONFIRMED: '확정',
+  HELD: '보류',
+  SCHEDULED: '지급 예약됨',
+  PAID: '지급됨',
+  CARRIED_OVER: '미수금으로 이월',
+  SUPERSEDED: '새 판으로 바뀜',
+  REQUESTED: '결제사 답 기다림',
+  IN_PROGRESS: '지급 진행 중',
+  CANCELED: '취소됨',
+  FAILED: '실패',
+};
+export const statusLabel = (status: string): string => STATUS_LABELS[status] ?? '확인 필요';
+
+/** 출금 대사(포트원 이체 원장과 견준 결과, ADR-0108). 아직 견주지 않았으면 null */
+export function transferCheckLabel(check: string | null): string | null {
+  if (check === null) return null;
+  return check === 'MATCHED' ? '출금 맞음' : check === 'MISMATCH' ? '출금 다름' : '출금 기록 없음';
 }
 
 // ── 미수금 수동 전이(SCR-049 ⑤, settlement §7, d5 §7.10·§9.2, ADR-0448, F-07-15-scr049) ──
@@ -530,11 +607,12 @@ const RECEIVABLE_KEY_REUSED = '같은 요청 번호로 다른 내용을 보냈�
 const RECEIVABLE_REAUTH = '다시 인증해 주세요';
 const RECEIVABLE_DEPENDENCY_DOWN = '정산 서버에 잠시 닿지 못했습니다. 같은 대화상자에서 다시 시도해 주세요';
 
+/** 서버의 답이 오지 않았다. 돈이 움직였을 수 있어 실패라고 적지 않는다. 같은 멱등 키를 남기므로 다시 실행해도 한 번만 처리된다 */
+const RECEIVABLE_UNHEARD = '서버의 답을 받지 못해 처리되었는지 알 수 없습니다. 이 창에서 다시 실행해 주세요. 같은 요청은 한 번만 처리됩니다';
+
 /** 오류를 d5 §9.2의 글과 화면 동작(다시 읽기·닫기·초점)으로 나눈다 */
 export function receivableProblem(e: unknown): ReceivableProblem {
-  if (!(e instanceof ApiError)) {
-    return { text: e instanceof Error ? e.message : '요청을 처리하지 못했습니다', reload: false, close: false, focus: null };
-  }
+  if (!(e instanceof ApiError) || e.status === 0) return { text: RECEIVABLE_UNHEARD, reload: false, close: false, focus: null };
   if (e.status === 409) {
     switch (e.type) {
       case 'receivable-billing-not-due':

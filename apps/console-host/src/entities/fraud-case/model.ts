@@ -51,6 +51,22 @@ export const NODE_KIND_LABEL: Record<GraphNodeKind, string> = {
   ASN: 'ASN',
 };
 
+const OTHER = '기타';
+const joined = (labels: Readonly<Record<string, string>>, codes: readonly string[]): string => codes.map((c) => labels[c] ?? OTHER).join('·');
+
+/** 공유 속성 목록의 글. 없으면 '없음' */
+export const linkKindsText = (kinds: readonly string[]): string => joined(LINK_KIND_LABEL, kinds) || '없음';
+/** 근거 신호 목록의 글. 없으면 '없음' */
+export const signalsText = (signals: readonly string[]): string => joined(SIGNAL_LABEL, signals) || '없음';
+/** 사유 범주의 글. 모르는 값은 코드를 보이지 않고 '기타'로 적는다 */
+export const reasonText = (category: string): string => (REASON_LABEL as Readonly<Record<string, string>>)[category] ?? OTHER;
+
+/** 서버에는 사람이 읽는 사건 번호가 없다. 여러 사건을 가릴 수 있게 ID 끝자리만 적는다 */
+export const caseName = (caseId: string): string => `사건 …${caseId.slice(-8)}`;
+
+/** 64자리 해시를 앞뒤 8자리로 줄인다. 전체 값은 복사 단추로 준다 */
+export const shortHash = (hash: string): string => (hash.length > 16 ? `${hash.slice(0, 8)}…${hash.slice(-8)}` : hash);
+
 export const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 

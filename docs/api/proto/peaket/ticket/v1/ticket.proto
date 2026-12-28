@@ -490,6 +490,10 @@ message ScannerDevice {
   google.protobuf.Timestamp cert_expires_at = 6;
   // 마지막 연락 시각
   google.protobuf.Timestamp last_seen_at = 7;
+  // 운영자가 기기를 등록한 시각(scanner_device.enrolled_at)
+  google.protobuf.Timestamp enrolled_at = 8;
+  // 스캐너가 등록 코드로 기기 키(또는 인증서)를 등록했는가. 이 칸을 모르는 서버의 답과 false를 가르려고 optional이다.
+  optional bool has_credential = 9;
 }
 
 message ListScannerDevicesRequest {

@@ -496,14 +496,21 @@ export interface KycNotice {
   amount: number;
   threshold: number;
   notice: boolean;
+  /** 판매자 상호(seller_kyc 사본). 관제의 묶음 상세만 싣고, 아직 모르면 null이다 */
+  promoterName?: string | null;
+}
+
+/** 관제에 보이는 정산서. 누구의 돈인지 알도록 판매자 상호(seller_kyc 사본)를 더한다. 파트너 응답에는 싣지 않는다 */
+export interface OpsStatementView extends StatementView {
+  promoterName: string | null;
 }
 
 /** SCR-049 묶음 상세. 묶인 정산서·지급 건·같은 지급일의 HELD 정산서·KYC 예고를 함께 준다. */
 export interface PayoutBatchDetail {
   batch: ReturnType<typeof payoutBatchView>;
-  statements: StatementView[];
+  statements: OpsStatementView[];
   payouts: PayoutRecord[];
-  holds: StatementView[];
+  holds: OpsStatementView[];
   kycNotices: KycNotice[];
 }
 
@@ -656,6 +663,20 @@ export const statementView = (s: StatementRecord): StatementView => ({
   payoutBatchId: s.payoutBatchId,
 });
 
+/** 묶을 때 본 결제사 지급 가능 잔액(openapi PayoutBatch.pgBalance). 저장한 값이 없으면 칸을 두지 않는다 */
+const pgBalanceView = (b: PayoutBatchRecord) =>
+  b.pgBalanceKrw === null || b.pgBalanceSource === null
+    ? {}
+    : {
+        pgBalance: {
+          amount: b.pgBalanceKrw,
+          ...(b.pgBalanceLedgerKrw === null ? {} : { ledgerAmount: b.pgBalanceLedgerKrw }),
+          source: b.pgBalanceSource,
+          ...(b.pgBalanceObservedAt ? { observedAt: b.pgBalanceObservedAt.toISOString() } : {}),
+          ...(b.pgBalanceObservedBy ? { observedBy: b.pgBalanceObservedBy } : {}),
+        },
+      };
+
 export const payoutBatchView = (b: PayoutBatchRecord) => ({
   batchId: b.batchId,
   pg: b.pg,
@@ -670,6 +691,7 @@ export const payoutBatchView = (b: PayoutBatchRecord) => ({
   lastSubmitError: b.lastSubmitError ?? null,
   nextSubmitAt: b.nextSubmitAt?.toISOString() ?? null,
   submitDeadlineAt: b.submitDeadlineAt?.toISOString() ?? null,
+  ...pgBalanceView(b),
   ...(b.approvalId ? { approvalId: b.approvalId } : {}),
   ...(b.portoneBulkPayoutId ? { portoneBulkPayoutId: b.portoneBulkPayoutId } : {}),
 });

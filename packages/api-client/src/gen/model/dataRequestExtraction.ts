@@ -28,6 +28,8 @@ export type DataRequestExtraction = {
   reason?: string;
   requestedAt?: string;
   requesterRole?: DataRequestExtractionRequesterRole;
+  /** 상세를 읽는 사람이 이 추출을 요청했는가. true면 승인·거부할 수 없다(403 data-request-self-approval) */
+  requestedBySelf?: boolean;
   /** 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때 */
   approvalExpiresAt?: string;
   /** 승인할 때 고른 제출 파일을 만드는 길. 승인 전에는 칸이 없다(ADR-0620) */

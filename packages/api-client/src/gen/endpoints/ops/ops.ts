@@ -144,6 +144,7 @@ import type {
   EventCancellationRequestPage,
   EventReport,
   EventReportSummary,
+  GateStatus,
   GetOpsEventBotReviewParams,
   GetOpsEventLiveParams,
   GetOpsLiveParams,
@@ -4344,7 +4345,7 @@ export const getCreateOpsComplianceIncidentFilingUrl = (incidentId: string,) => 
 }
 
 /**
- * FR-063. 개인정보 원문은 받지 않음. operator 이상. commander의 해당 판단이 기록되기 전이면 409다(판단 기록은 POST /v1/ops/compliance/incidents/{incidentId}/determination, commander, 본문 outcome APPLICABLE·UNDECIDED·NOT_APPLICABLE과 사유. control-tower §9.1 보내는 규칙 6, 추천 적용 2026-10-30). 쓰기는 application/json만 받는다. 본문 스키마는 추천 적용 2026-10-30(docs/security/asvs/control-tower.md 2.1.1)
+ * FR-063. 개인정보 원문은 받지 않음. 같은 멱등 키와 같은 본문을 다시 보내면 한 줄만 남기고 201로 답한다. operator 이상. commander의 해당 판단이 기록되기 전이면 409다(판단 기록은 POST /v1/ops/compliance/incidents/{incidentId}/determination, commander, 본문 outcome APPLICABLE·UNDECIDED·NOT_APPLICABLE과 사유. control-tower §9.1 보내는 규칙 6, 추천 적용 2026-10-30). 쓰기는 application/json만 받는다. 본문 스키마는 추천 적용 2026-10-30(docs/security/asvs/control-tower.md 2.1.1)
  * @summary 신고·통지 수행 기록(의무, 기관, 방법, 시각, 내용 요약)
  */
 export const createOpsComplianceIncidentFiling = async (incidentId: string,
@@ -10254,6 +10255,52 @@ export const getGetOpsEventReadinessUrl = (eventId: string,) => {
 export const getOpsEventReadiness = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsEventReadinessResponseSuccess> => {
 
   return orvalFetch<getOpsEventReadinessResponseSuccess>(getGetOpsEventReadinessUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOpsEventGateStatusResponse200 = {
+  data: GateStatus
+  status: 200
+}
+
+export type getOpsEventGateStatusResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsEventGateStatusResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsEventGateStatusResponseSuccess = (getOpsEventGateStatusResponse200) & {
+  headers: Headers;
+};
+export type getOpsEventGateStatusResponseError = (getOpsEventGateStatusResponse404 | getOpsEventGateStatusResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsEventGateStatusUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/ops/events/${encodeURIComponent(String(eventId))}/gate-status`
+}
+
+/**
+ * FR-029, FR-066, SCR-029 입장 탭. ops-svc가 ticket-svc의 집계를 읽는다. 파트너 현장 운영 현황(getPartnerEventGateStatus)과 같은 계산이고 5초 [가정] 묶어 읽는다. 배치가 없는 회차는 devices가 비어 온다. Cache-Control: no-store
+ * @summary 입장 탭의 현장 입장 현황(배치한 기기의 준비·동기화, 구역별 입장, 거부·확인 필요 사유, 이상 표시 수, 마감 시각). 개인정보 없음
+ */
+export const getOpsEventGateStatus = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsEventGateStatusResponseSuccess> => {
+
+  return orvalFetch<getOpsEventGateStatusResponseSuccess>(getGetOpsEventGateStatusUrl(eventId),
   {
     ...options,
     method: 'GET'

@@ -15,5 +15,9 @@ export type OpsWidgetOpsDiagnosticsSummarySlowQueriesItem = {
   db?: string;
   calls?: number;
   meanMs?: number;
-  maxMs?: number;
+  /**
+     * 가장 오래 걸린 시간. 내보내기 도구가 주지 않으면 null
+     * @nullable
+     */
+  maxMs?: number | null;
 };

@@ -15,7 +15,7 @@ import type { OpsWidgetOpsDiagnosticsSummarySource } from './opsWidgetOpsDiagnos
 import type { OpsWidgetOpsDiagnosticsSummaryWidgetKey } from './opsWidgetOpsDiagnosticsSummaryWidgetKey';
 
 /**
- * ops-diagnostics.summary(판매 중 탭 아래 진단 힌트, 운영 명령 없음, F-03-3). RUM·느린 쿼리·네트워크 원천이 아직 없어 지금은 늘 원천 실패 값이다(OPS-050·OPS-090이 원천을 잇는다)
+ * ops-diagnostics.summary(판매 중 탭 아래 진단 힌트, 운영 명령 없음, F-03-3). 어느 원천에도 회차 이름표가 없어 모든 회차를 합친 값이다. 받지 못한 칸은 null(network는 unknown)이다. 쿼리 문장은 싣지 않는다(docs/observability.md §8 '쿼리 통계 예외')
  */
 export interface OpsWidgetOpsDiagnosticsSummary {
   widgetKey: OpsWidgetOpsDiagnosticsSummaryWidgetKey;
@@ -27,6 +27,10 @@ export interface OpsWidgetOpsDiagnosticsSummary {
   rumInpP75Ms: number | null;
   /** @nullable */
   rumLcpP75Ms: number | null;
-  slowQueries: OpsWidgetOpsDiagnosticsSummarySlowQueriesItem[];
+  /**
+     * 최근 15분에 DB 시간을 가장 많이 쓴 쿼리 다섯까지. 쿼리 통계를 받지 못했으면 null
+     * @nullable
+     */
+  slowQueries: OpsWidgetOpsDiagnosticsSummarySlowQueriesItem[] | null;
   network: OpsWidgetOpsDiagnosticsSummaryNetwork;
 }

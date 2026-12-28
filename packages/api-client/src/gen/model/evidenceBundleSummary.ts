@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { EvidenceBundleSummaryHoldEndRequest } from './evidenceBundleSummaryHoldEndRequest';
 import type { EvidenceBundleSummaryHoldReason } from './evidenceBundleSummaryHoldReason';
 import type { EvidenceBundleSummaryStatus } from './evidenceBundleSummaryStatus';
 
@@ -25,6 +26,11 @@ export interface EvidenceBundleSummary {
      */
   manifestSha256?: string | null;
   holdReason?: EvidenceBundleSummaryHoldReason;
+  /**
+     * 확인을 기다리는 보존 끝 요청(요청자, 요청 시각, 근거). 없으면 null. 확인하는 commander가 묶음을 열람하지 않고도 근거를 본다
+     * @nullable
+     */
+  holdEndRequest?: EvidenceBundleSummaryHoldEndRequest;
   /** @nullable */
   holdEndedAt?: string | null;
   createdAt?: string;

@@ -23,7 +23,17 @@ export function RetireDialog({
   const ready = issue === null && !busy && (!emergency || confirmed);
   return (
     <Overlay onClose={busy ? undefined : onClose}>
-      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="nt-retire-h" style={{ maxWidth: 520 }}>
+      <form
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="nt-retire-h"
+        style={{ maxWidth: 520 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) onConfirm({ reason: reason.trim(), emergency });
+        }}
+      >
         <h2 className="dialog-title" id="nt-retire-h">
           중지·폐기 · {title}
         </h2>
@@ -34,7 +44,7 @@ export function RetireDialog({
         </label>
         <label className="row" style={{ gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={emergency} onChange={(e) => { setEmergency(e.currentTarget.checked); setConfirmed(false); }} disabled={busy} />
-          <span className="t-sm">긴급 중지(지금 바로 런타임 매핑에서 빼고 문자 대체로 보냅니다)</span>
+          <span className="t-sm">긴급 중지(지금 알림톡을 멈추고 문자·이메일·웹 푸시로 보냅니다)</span>
         </label>
         {emergency ? (
           <label className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -48,7 +58,7 @@ export function RetireDialog({
           </p>
         ) : null}
         {problem ? (
-          <p className="hint" role="alert">
+          <p className="error-msg" role="alert">
             {problem}
           </p>
         ) : null}
@@ -56,11 +66,11 @@ export function RetireDialog({
           <button className="btn btn-outline" type="button" onClick={onClose} disabled={busy}>
             취소
           </button>
-          <button className="btn btn-danger" type="button" disabled={!ready} onClick={() => ready && onConfirm({ reason: reason.trim(), emergency })}>
+          <button className="btn btn-danger" type="submit" disabled={!ready}>
             {emergency ? '긴급 중지' : '폐기'}
           </button>
         </div>
-      </section>
+      </form>
     </Overlay>
   );
 }

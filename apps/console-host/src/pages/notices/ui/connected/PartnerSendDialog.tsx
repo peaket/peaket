@@ -1,4 +1,5 @@
 // 파트너 긴급 공지를 보내기 전의 확인 창(ADR-0518 결정 9, d5 §7.16). 메일은 되돌릴 수 없어 대상과 채널을 보이고 한 번 묻는다.
+import { EventName } from '@/features/event-picker';
 import { Overlay } from '@/shared/ui/Overlay';
 import { PARTNER_CHANNEL_LABEL, PARTNER_TARGET_LABEL, partnerTitleWithPhase, type PartnerDraft } from '../../model/notices';
 
@@ -13,7 +14,12 @@ export function PartnerSendDialog({ draft, busy, error, onConfirm, onClose }: { 
           <dl className="col t-sm" style={{ gap: 6 }}>
             <Row label="대상">
               {PARTNER_TARGET_LABEL[draft.targetKind]}
-              {draft.targetKind === 'EVENT' ? ` · 회차 ${draft.eventId?.trim()}` : ''}
+              {draft.targetKind === 'EVENT' && draft.eventId ? (
+                <>
+                  {' '}
+                  · <EventName eventId={draft.eventId} />
+                </>
+              ) : null}
             </Row>
             <Row label="채널">{draft.channels.map((c) => PARTNER_CHANNEL_LABEL[c]).join(' · ')}</Row>
             <Row label="제목">{partnerTitleWithPhase(draft.phase, draft.title.trim())}</Row>
@@ -21,7 +27,7 @@ export function PartnerSendDialog({ draft, busy, error, onConfirm, onClose }: { 
           <p className="t-sm muted">보낸 뒤에는 고치거나 거둘 수 없습니다. 파트너 콘솔 알림함에도 남습니다.</p>
         </div>
         {error ? (
-          <p className="hint" role="alert">
+          <p className="error-msg" role="alert">
             {error}
           </p>
         ) : null}

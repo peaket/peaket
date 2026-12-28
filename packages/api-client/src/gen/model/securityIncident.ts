@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { SecurityIncidentDecision } from './securityIncidentDecision';
 import type { SecurityIncidentDutiesItem } from './securityIncidentDutiesItem';
 import type { SecurityIncidentFilingsItem } from './securityIncidentFilingsItem';
 import type { SecurityIncidentKind } from './securityIncidentKind';
@@ -56,6 +57,21 @@ export interface SecurityIncident {
      * @nullable
      */
   decidedAt?: string | null;
+  /**
+     * FULL만. commander의 해당 판단. NOT_APPLICABLE이면 신고·통지 의무 없이 닫는다
+     * @nullable
+     */
+  decision?: SecurityIncidentDecision;
+  /**
+     * FULL만. 판단 근거
+     * @nullable
+     */
+  decisionReason?: string | null;
+  /**
+     * FULL만. 판단한 commander의 관리 계정 ID
+     * @nullable
+     */
+  decidedBy?: string | null;
   /** FULL만. 의무별 기한과 수행 시각 */
   duties?: SecurityIncidentDutiesItem[];
   /** FULL만. 신고·통지 수행 기록(IncidentFilingCreate의 칸) */

@@ -11,6 +11,7 @@ const TEXTS = { ko: '안내', en: 'Notice', ja: '案内', zh: '通知' };
 const template = (over = {}) => ({ templateId: 'entry-delay', title: '입장 지연', texts: TEXTS, status: 'IN_REVIEW', version: 3, ...over });
 const PERIOD = { displayFrom: '2020-01-01T00:00:00.000Z', displayUntil: '2090-01-01T00:00:00.000Z' };
 const banner = (id, over = {}) => ({ bannerId: `bn-${id}`, productionId: `p-${id}`, imageId: `img-${id}`, alt: `대체 ${id}`, title: `배너 ${id}`, subtitle: `부제 ${id}`, ...PERIOD, ...over });
+const NAMES = { 'p-a': 'LUMEN 콘서트', 'p-b': '별밤 재즈', 'p-c': '달빛 뮤지컬' };
 const homeOf = (over = {}) => ({ version: 7, updatedBy: '민호(operator)', updatedAt: '2026-12-20T00:00:00.000Z', banners: [banner('a'), banner('b')], themes: [{ themeId: 'th-1', name: '재즈', productionIds: ['p-a'], ...PERIOD }], ...over });
 
 function noticesServer(routes = {}, role = 'commander') {
@@ -18,7 +19,7 @@ function noticesServer(routes = {}, role = 'commander') {
   return serverOf({
     'GET /v1/ops/auth/sessions/me': ok({ adminAccountId: 'admin-1', role, displayName: '민호', designations: [] }),
     [`GET ${HOME}`]: ok(homeOf()),
-    'GET /v1/ops/sale-reviews': ok({ items: ['p-a', 'p-b'].map((productionId) => ({ productionId })), nextCursor: null }),
+    'GET /v1/ops/sale-reviews': ok({ items: Object.entries(NAMES).map(([productionId, title]) => ({ productionId, title, promoterName: '별밤컴퍼니' })), nextCursor: null }),
     [`GET ${TEMPLATES}`]: ok({ items: [template()], nextCursor: null }),
     'POST /v1/ops/auth/reauthentications': () => ok({ next: 'DONE', reauthToken: `token-${(issued += 1)}`, factors: ['password', 'totp', 'passkey'], expiresInSeconds: 60 })(),
     ...routes,
@@ -94,9 +95,9 @@ test('C-T29 고치고 차례를 바꾼 홈 구성을 읽은 판(If-Match)과 사
   await s.click(publish(s));
   assert.deepEqual(s.server.writes(), []);
   await s.click(s.all((n) => n.getAttribute('aria-label') === '2번 배너 위로')[0]);
-  await s.click(s.all((n) => n.getAttribute('aria-label') === '1번 배너 위로')[0]);
+  assert.equal(s.all((n) => n.getAttribute('aria-label') === '1번 배너 위로')[0].props.disabled, true);
   await s.change(named(s, 'banner-title-0'), '고친 배너');
-  await s.change(named(s, 'banner-from-0'), '2026-01-02T09:00');
+  await s.change(named(s, 'banner-0-from'), '2026-01-02T09:00');
   await s.change(named(s, 'theme-name-0'), '겨울 재즈');
   await s.change(named(s, 'home-reason'), ' 겨울 시즌 ');
   await s.click(publish(s));
@@ -114,7 +115,11 @@ test('C-T29 고치고 차례를 바꾼 홈 구성을 읽은 판(If-Match)과 사
   assert.equal(s.server.count('GET', HOME), 1);
 });
 
-test('C-T29 게시하는 동안 다시 누르면 보내지 않고, 412면 새로 읽은 구성에서 다시 시작하되 사유는 남는다', async (t) => {
+const labelled = (s, label) => s.all((n) => n.getAttribute('aria-label') === label)[0];
+/** 고르기 창에서 이름으로 공연을 고른다 */
+const pick = (s, name) => s.click(s.button(new RegExp(`^${name}`)));
+
+test('C-T29 게시하는 동안 다시 누르면 보내지 않고, 412면 저장된 구성을 알리되 고치던 내용과 사유를 지우지 않는다', async (t) => {
   const answer = held(status(412, 'precondition-failed'));
   const s = await openTab(t, noticesServer({ [`PUT ${HOME}`]: answer }), 'home');
   await s.change(named(s, 'banner-title-0'), '내가 고친 배너');
@@ -124,24 +129,74 @@ test('C-T29 게시하는 동안 다시 누르면 보내지 않고, 412면 새로
   s.server.routes[`GET ${HOME}`] = ok(homeOf({ version: 9, banners: [banner('b')] }));
   answer.release();
   await s.until(() => s.alerts().includes('다른 운영자가 먼저 저장했습니다'), '까닭');
-  await s.until(() => named(s, 'banner-title-1') === undefined, '새 구성');
   assert.equal(calls(s, 'PUT', HOME).length, 1);
-  assert.deepEqual([named(s, 'banner-title-0').value, named(s, 'home-reason').value], ['배너 b', '사유']);
-  await s.click(s.button('새로 읽기'));
-  assert.equal(s.server.count('GET', HOME), 3);
+  assert.ok(s.alerts().includes('배너 1장(배너 b)'), '저장된 구성을 알리지 않았다');
+  assert.deepEqual([named(s, 'banner-title-0').value, named(s, 'home-reason').value], ['내가 고친 배너', '사유']);
+  // 지금 판을 보고도 이어 가겠다고 고르기 전에는 옛 판으로만 나가 남의 저장을 덮지 않는다
+  await s.click(s.button(/고치던 내용으로 이어 가기/));
+  s.server.routes[`PUT ${HOME}`] = (req) => ok({ ...homeOf(), ...JSON.parse(req.body), version: 10 })();
+  await s.click(publish(s));
+  await s.until(() => calls(s, 'PUT', HOME).length === 2, '다시 게시');
+  const last = calls(s, 'PUT', HOME)[1];
+  assert.deepEqual([last.headers['if-match'], JSON.parse(last.body).banners[0].title], ['"9"', '내가 고친 배너']);
 });
 
-test('C-T29 공연 ID를 승인 전 공연으로 고치면 그 줄을 다시 판정해 게시를 막고, 되돌리면 풀린다', async (t) => {
-  const s = await openTab(t, noticesServer(), 'home');
+test('C-T29 412 뒤 저장된 구성을 고르면 고치던 내용을 버리고 거기서 다시 시작한다', async (t) => {
+  const s = await openTab(t, noticesServer({ [`PUT ${HOME}`]: status(412, 'precondition-failed') }), 'home');
+  await s.change(named(s, 'banner-title-0'), '내가 고친 배너');
   await s.change(named(s, 'home-reason'), '사유');
+  s.server.routes[`GET ${HOME}`] = ok(homeOf({ version: 9, banners: [banner('b')] }));
+  await s.click(publish(s));
+  await s.until(() => s.buttons(/저장된 구성으로 바꾸기/).length === 1, '고르기');
+  await s.click(s.button(/저장된 구성으로 바꾸기/));
+  await s.until(() => named(s, 'banner-title-1') === undefined, '새 구성');
+  assert.deepEqual([named(s, 'banner-title-0').value, named(s, 'home-reason').value, s.alerts()], ['배너 b', '사유', '']);
+});
+
+test('C-T29 공연은 판매 승인된 공연 가운데 이름으로 고르고, 승인이 풀린 공연이 든 줄은 바꾸기 전에는 게시할 수 없다', async (t) => {
+  const s = await openTab(t, noticesServer({ [`GET ${HOME}`]: ok(homeOf({ banners: [banner('a', { productionId: 'p-gone' })] })), [`PUT ${HOME}`]: ok(homeOf({ version: 8 })) }), 'home');
+  await s.change(named(s, 'home-reason'), '사유');
+  assert.equal(isOff(publish(s)), true);
+  assert.match(s.described(publish(s)), /1번 배너: 판매 승인된 공연만/);
+  await s.click(s.button(/판매 승인되지 않은 공연/));
+  await pick(s, '별밤 재즈');
   assert.equal(isOff(publish(s)), false);
-  for (const [name, good] of [['banner-production-0', 'p-a'], ['theme-productions-0', 'p-a, p-b']]) {
-    await s.change(named(s, name), 'p-unknown');
-    assert.ok(s.text().includes('노출 안 됨'));
-    assert.equal(isOff(publish(s)), true);
-    await s.change(named(s, name), good);
-    assert.equal(isOff(publish(s)), false);
-  }
+  await s.click(labelled(s, '1번 테마에 공연 더하기'));
+  await pick(s, '달빛 뮤지컬');
+  await s.click(labelled(s, '달빛 뮤지컬 앞으로'));
+  await s.click(labelled(s, 'LUMEN 콘서트 빼기'));
+  await s.click(publish(s));
+  await s.until(() => calls(s, 'PUT', HOME).length === 1, '게시');
+  const body = JSON.parse(calls(s, 'PUT', HOME)[0].body);
+  assert.deepEqual([body.banners[0].productionId, body.themes[0].productionIds], ['p-b', ['p-c']]);
+});
+
+test('SCR-068 배너와 테마를 지우고 테마의 노출 기간을 고쳐 게시한다', async (t) => {
+  const s = await openTab(t, noticesServer({ [`PUT ${HOME}`]: ok(homeOf({ version: 8 })) }), 'home');
+  await s.click(s.button('배너 추가'));
+  await s.change(named(s, 'home-reason'), '사유');
+  assert.match(s.described(publish(s)), /3번 배너/);
+  await s.click(labelled(s, '3번 배너 지우기'));
+  await s.click(labelled(s, '1번 배너 지우기'));
+  await s.change(named(s, 'theme-0-from'), '2030-03-01T10:00');
+  assert.ok(s.text().includes('예정'));
+  await s.change(named(s, 'theme-0-until'), '2030-02-01T10:00');
+  assert.match(s.described(publish(s)), /1번 테마: 노출 끝은 시작 뒤여야/);
+  await s.change(named(s, 'theme-0-until'), '2030-04-01T10:00');
+  await s.click(publish(s));
+  await s.until(() => calls(s, 'PUT', HOME).length === 1, '게시');
+  const body = JSON.parse(calls(s, 'PUT', HOME)[0].body);
+  assert.deepEqual(body.banners.map((b) => b.bannerId), ['bn-b']);
+  assert.deepEqual([body.themes[0].displayFrom, body.themes[0].displayUntil], ['2030-03-01T01:00:00.000Z', '2030-04-01T01:00:00.000Z']);
+  assert.ok(!('draftKey' in body.banners[0]));
+});
+
+test('SCR-068 판매 승인된 공연이 100개를 넘어도 끝까지 읽어 뒤쪽 공연을 승인되지 않았다고 막지 않는다', async (t) => {
+  const pages = (req) => ok(req.query.includes('cursor=c2') ? { items: [{ productionId: 'p-b', title: '별밤 재즈' }], nextCursor: null } : { items: [{ productionId: 'p-a', title: 'LUMEN 콘서트' }], nextCursor: 'c2' })();
+  const s = await openTab(t, noticesServer({ 'GET /v1/ops/sale-reviews': pages }), 'home');
+  await s.change(named(s, 'home-reason'), '사유');
+  assert.equal(s.server.count('GET', '/v1/ops/sale-reviews'), 2);
+  assert.equal(isOff(publish(s)), false, s.described(publish(s)));
 });
 
 test('F-03-5 배너와 테마는 상한까지만 더하고, 새 줄은 채우기 전에는 게시할 수 없다', async (t) => {
@@ -156,12 +211,13 @@ test('F-03-5 배너와 테마는 상한까지만 더하고, 새 줄은 채우기
 });
 
 test('F-03-5 배너 이미지를 올리면 그 배너에 새 이미지를 달아 게시하고, 형식이 틀리면 보내지 않는다', async (t) => {
-  const s = await openTab(t, noticesServer({ [IMAGES]: done(201, { imageId: 'img-new' }), [`PUT ${HOME}`]: ok(homeOf({ version: 8 })) }), 'home');
+  const s = await openTab(t, noticesServer({ [IMAGES]: done(201, { imageId: 'img-new', previewUrl: 'https://img.peaket.example/new.webp' }), [`PUT ${HOME}`]: ok(homeOf({ version: 8 })) }), 'home');
   await s.attach(named(s, 'banner-image-1'), image('image/gif'));
   assert.ok(s.alerts().includes('이미지 형식을 확인해 주세요'));
   assert.deepEqual(s.server.writes(), []);
   await s.attach(named(s, 'banner-image-1'), image());
   await s.until(() => s.text().includes('배너 이미지를 올렸습니다'), '올림');
+  assert.ok(s.all((n) => n.tag === 'img' && n.getAttribute('src') === 'https://img.peaket.example/new.webp').length >= 1, '올린 그림을 보이지 않는다');
   await s.change(named(s, 'home-reason'), '사유');
   await s.click(publish(s));
   await s.until(() => calls(s, 'PUT', HOME).length === 1, '게시');
@@ -194,13 +250,6 @@ test('F-03-5 T10 viewer와 휴대폰은 홈 구성을 보기만 한다', async (
   }
 });
 
-test('OPS-410 테마의 공연 ID 칸에 쉼표를 칠 수 있다', async (t) => {
-  const s = await openTab(t, noticesServer(), 'home');
-  const box = () => named(s, 'theme-productions-0');
-  for (const ch of ',p-b') await s.change(box(), box().value + ch);
-  assert.equal(box().value.replace(/ /g, ''), 'p-a,p-b');
-});
-
 test('OPS-410 배너 이미지를 올리는 동안 고친 제목이 남는다', async (t) => {
   const answer = held(done(201, { imageId: 'img-new' }));
   const s = await openTab(t, noticesServer({ [IMAGES]: answer }), 'home');
@@ -230,4 +279,19 @@ test('F-03-5 T2 412 뒤 다시 누르면 남이 저장한 판을 보지 않고 �
   await s.until(() => s.server.count('GET', TEMPLATES) === 2, '다시 읽기');
   await s.click(s.button('저장하고 승인 요청하기'));
   assert.deepEqual(calls(s, 'PATCH', `${TEMPLATES}/entry-delay`).map((c) => c.headers['if-match']), ['"3"', '"3"']);
+});
+
+test('SCR-068 ③ 템플릿 표에서 편집을 열지 않고 네 언어 문구를 읽고, 목록을 읽지 못하면 다시 시도할 수 있다', async (t) => {
+  const s = await openTab(t, noticesServer({ [`GET ${TEMPLATES}`]: status(404, 'not-found') }), 'templates');
+  assert.ok(s.alerts().includes('불러오지 못했습니다'));
+  s.server.routes[`GET ${TEMPLATES}`] = ok({ items: [template()], nextCursor: null });
+  await s.click(s.button('다시 시도'));
+  await s.until(() => s.text().includes('입장 지연'), '다시 읽기');
+  for (const text of Object.values(TEXTS)) assert.ok(s.text().includes(text), text);
+});
+
+test('SCR-068 CS 역할이 주소로 열면 읽기 실패가 아니라 권한 안내를 보이고 아무것도 묻지 않는다', async (t) => {
+  const s = await openTab(t, noticesServer({}, 'cs_agent'), 'home');
+  assert.match(s.text(), /공지 관리 화면은 .*메뉴에 없습니다/);
+  assert.equal(s.server.count('GET', HOME), 0);
 });

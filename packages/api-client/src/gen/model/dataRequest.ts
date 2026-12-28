@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { ComplianceDocument } from './complianceDocument';
+import type { DataRequestChecklist } from './dataRequestChecklist';
 import type { DataRequestDataItemsItem } from './dataRequestDataItemsItem';
 import type { DataRequestDecisionsItem } from './dataRequestDecisionsItem';
 import type { DataRequestEmergency } from './dataRequestEmergency';
@@ -65,6 +66,10 @@ export interface DataRequest {
   emergency?: DataRequestEmergency;
   /** FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE) */
   documents?: ComplianceDocument[];
+  /** FULL만. 등록할 때 운영자가 확인한 점검표 결과(DataRequestCreate.checklist와 같다) */
+  checklist?: DataRequestChecklist;
+  /** FULL만. 등록할 때 적은 운영자 메모. 없으면 빈 글 */
+  note?: string;
   /**
      * FULL만. 지금의 추출 요청
      * @nullable

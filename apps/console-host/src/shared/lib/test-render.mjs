@@ -22,6 +22,7 @@ globalThis.__OPS_API_ORIGIN__ = API;
 globalThis.__CONSOLE_BUILD__ = 'mf';
 globalThis.__CONSOLE_TURNSTILE_SITEKEY__ = '0x4AAAAAAA-test';
 globalThis.__CONSOLE_ENV__ ??= 'local';
+globalThis.__SCANNER_ORIGIN__ ??= 'https://scan.peaket.example';
 
 /** 앱이 쓰는 캐시(문서에 하나)를 새 문서처럼 비워 준다 */
 export async function freshQueryClient() {

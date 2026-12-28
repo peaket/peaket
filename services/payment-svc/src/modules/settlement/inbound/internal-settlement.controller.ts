@@ -320,7 +320,7 @@ export class InternalSettlementController {
   }
 
   @Get('payout-batches/:batchId')
-  @ContractRouteSchema({ responses: { 200: z.object({ batch: BatchView, statements: z.array(StatementView), payouts: z.array(PayoutRecord), holds: z.array(StatementView), kycNotices: z.array(z.object({ promoterId: z.string(), sellerStatus: z.string(), from: z.string(), to: z.string(), amount: z.number(), threshold: z.number(), notice: z.boolean() })) }) } })
+  @ContractRouteSchema({ responses: { 200: z.object({ batch: BatchView, statements: z.array(StatementView), payouts: z.array(PayoutRecord), holds: z.array(StatementView), kycNotices: z.array(z.object({ promoterId: z.string(), sellerStatus: z.string(), from: z.string(), to: z.string(), amount: z.number(), threshold: z.number(), notice: z.boolean(), promoterName: z.string().nullable() })) }) } })
   async payoutBatchDetail(@Param('batchId') batchId: string) {
     return this.settlements.getPayoutBatchDetail(batchId);
   }

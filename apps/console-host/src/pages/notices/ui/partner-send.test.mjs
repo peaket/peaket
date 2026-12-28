@@ -10,6 +10,7 @@ const PATH = '/v1/ops/partner-notices';
 const LIST = `GET ${PATH}`;
 const SEND = `POST ${PATH}`;
 const EVENT_ID = '0b8f1f2e-4a1d-4c1e-9b5a-0000000000f1';
+const EVENT_TITLE = 'LUMEN 콘서트 2026 서울';
 const ROUND = 5_000;
 const words = (node) => textOf(node).replace(/\s+/g, ' ').trim();
 
@@ -34,6 +35,7 @@ function opsServer({ notices = [], role = 'operator', routes = {} } = {}) {
   const sent = [];
   const server = serverOf({
     'GET /v1/ops/auth/sessions/me': ok({ role, displayName: '민호', designations: [] }),
+    'GET /v1/ops/events': ok({ items: [{ eventId: EVENT_ID, title: EVENT_TITLE, startsAt: '2026-12-25T09:00:00.000Z', openAt: '2026-11-01T00:00:00.000Z', saleEndsAt: '2026-12-25T00:00:00.000Z', status: 'SCHEDULED' }], hasMore: false }),
     [LIST]: () => ok({ items: [...notices], nextCursor: null })(),
     [SEND]: (req) => {
       const notice = noticeOf('PENDING', JSON.parse(req.body));
@@ -79,11 +81,15 @@ async function checkEmail(s) {
   named(s, 'channel-email').props.onChange({ target: { checked: true }, currentTarget: { checked: true } });
   await s.settle();
 }
+/** 대상을 회차의 파트너로 바꾸고, 고르기 창에서 그 회차를 고른다 */
+async function pickEvent(s) {
+  await s.change(byId(s, 'pn-target'), 'EVENT');
+  await s.click(s.button(/회차를 골라 주세요/));
+  await s.until(() => s.buttons(new RegExp(EVENT_TITLE)).length === 1, '회차 목록');
+  await s.click(s.button(new RegExp(EVENT_TITLE)));
+}
 async function write(s, { title = '결제 지연', body = '결제 대행사 응답이 늦습니다.', eventId, email = false } = {}) {
-  if (eventId !== undefined) {
-    await s.change(byId(s, 'pn-target'), 'EVENT');
-    await s.change(byId(s, 'pn-event'), eventId);
-  }
+  if (eventId !== undefined) await pickEvent(s);
   await s.change(byId(s, 'pn-phase'), 'OCCURRED');
   await s.change(byId(s, 'pn-title'), title);
   await s.change(byId(s, 'pn-body'), body);
@@ -144,7 +150,7 @@ test('UN-16 ③ 회차의 파트너에게 보낼 때는 창에 그 회차가 보
   const s = await openNotices(t, server);
   await write(s, { eventId: EVENT_ID });
   const text = words(await ask(s));
-  for (const word of ['회차의 파트너', EVENT_ID, '콘솔 팝업']) assert.ok(text.includes(word), `'${word}'이(가) 없다: ${text}`);
+  for (const word of ['회차의 파트너', EVENT_TITLE, '콘솔 팝업']) assert.ok(text.includes(word), `'${word}'이(가) 없다: ${text}`);
   assert.ok(!text.includes('전체 파트너'), text);
   assert.ok(!/이메일/.test(text) || /이메일[^.]{0,8}보내지 않/.test(text), `고르지 않은 이메일을 보낸다고 한다: ${text}`);
   await s.key('Escape');
@@ -232,10 +238,7 @@ for (const [n, what, change] of [
   ['⑮', '본문만', (s) => s.change(byId(s, 'pn-body'), '고친 본문입니다.')],
   ['⑯', '말머리만', (s) => s.change(byId(s, 'pn-phase'), 'ONGOING')],
   ['⑰', '채널만', (s) => checkEmail(s)],
-  ['⑱', '대상만(전체 → 회차)', async (s) => {
-    await s.change(byId(s, 'pn-target'), 'EVENT');
-    await s.change(byId(s, 'pn-event'), EVENT_ID);
-  }],
+  ['⑱', '대상만(전체 → 회차)', pickEvent],
 ]) {
   test(`UN-16 ${n} 실패한 뒤 ${what} 고쳐 보내면 새 멱등 키다(같은 키면 서버가 422로 거절한다)`, async (t) => {
     const server = opsServer({ routes: { [SEND]: status(503) } });
@@ -259,6 +262,14 @@ test("UN-16 ⑧ 이력은 '보내는 중'·'N곳에 보냄'·'전달되지 않�
   const seen = Object.fromEntries(['하나', '둘', '셋', '넷'].map((title) => [title, states.map((re) => re.exec(rowOf(s, title))?.[0]).filter(Boolean)]));
   assert.deepEqual(seen, { 하나: ['보내는 중'], 둘: ['128곳에 보냄'], 셋: ['0곳에 보냄'], 넷: ['전달되지 않음'] });
   assert.doesNotMatch(s.text(), /PENDING|DELIVERED|null|undefined/);
+});
+
+test('SCR-068 이력은 누구에게 보냈는지를 회차 ID가 아니라 공연 이름으로 보인다', async (t) => {
+  const notices = [noticeOf('DELIVERED', { title: '하나', targetKind: 'EVENT', eventId: EVENT_ID }), noticeOf('DELIVERED', { title: '둘' })];
+  const s = await openNotices(t, opsServer({ notices }));
+  assert.match(rowOf(s, '하나'), new RegExp(EVENT_TITLE));
+  assert.match(rowOf(s, '둘'), /전체 파트너/);
+  assert.ok(!s.text().includes(EVENT_ID));
 });
 
 test('UN-16 ⑲ 이력의 보낸 시각은 KST다: UTC로 오후 3시 반에 보낸 공지는 다음 날 00:30으로 보인다', async (t) => {

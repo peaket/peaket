@@ -2,7 +2,7 @@
 // 요청 ID·계약 값으로 정하고 판매자의 연락처가 들어 있어, 고를 때마다 새로 묻고 화면을 떠나면 버린다.
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
-import type { SellerChangeSummary } from '@peaket/api-client/model';
+import type { OpsPayoutAccountSummary, OpsPgRegistration, SellerChangeSummary } from '@peaket/api-client/model';
 import { queryOptions, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { readOps } from '@/shared/api/ops-read';
 import { promotersChanged } from '@/shared/api/promoters-query';
@@ -25,8 +25,9 @@ export interface PromoterDetail {
   seller: Record<string, string | null> | null;
   pendingSellerChange: SellerChangeSummary | null;
   verifiedAt: string | null;
-  payoutAccount: null;
-  pgRegistration: { tossSellers: unknown[]; portonePartnerRegistered: boolean };
+  /** CS 역할이거나, 계좌가 없거나, 등록을 읽지 못했으면 null */
+  payoutAccount: OpsPayoutAccountSummary;
+  pgRegistration: OpsPgRegistration;
 }
 
 const detailKey = (promoterId: string) => apiKey('/v1/ops/promoters/{promoterId}', { params: { promoterId } });

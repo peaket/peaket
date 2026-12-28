@@ -6,8 +6,17 @@ import type { HomeLayout, HomeLayoutInput } from '@peaket/api-client/model';
 
 export type HomeStatus = '게시 중' | '예정' | '끝남' | '노출 안 됨';
 
+/** 홈에 실을 수 있는(판매 승인된) 공연 */
+export interface ApprovedProduction {
+  productionId: string;
+  title: string;
+  promoterName: string;
+}
+
 export type BannerView = {
   bannerId?: string;
+  /** 아직 저장하지 않은 줄을 가리키는 화면용 번호. 저장 본문에는 싣지 않는다 */
+  draftKey?: string;
   productionId: string;
   imageId: string;
   alt: string;
@@ -21,6 +30,7 @@ export type BannerView = {
 
 export type ThemeView = {
   themeId?: string;
+  draftKey?: string;
   name: string;
   productionIds: string[];
   displayFrom: string;
@@ -144,6 +154,21 @@ export function homeLayoutIssues(view: HomeLayoutView, ctx?: HomeContext): strin
     }
   }
   return [...new Set(out)];
+}
+
+/** 게시를 막는 첫 까닭과 그 줄. 없으면 null */
+export function firstLayoutIssue(view: HomeLayoutView, ctx: HomeContext): string | null {
+  if (view.banners.length > BANNER_MAX) return `배너는 ${BANNER_MAX}장까지입니다`;
+  if (view.themes.length > THEME_MAX) return `테마는 ${THEME_MAX}개까지입니다`;
+  for (const [i, b] of view.banners.entries()) {
+    const issue = bannerIssue(b, ctx);
+    if (issue) return `${i + 1}번 배너: ${issue}`;
+  }
+  for (const [i, t] of view.themes.entries()) {
+    const issue = themeIssue(t, ctx);
+    if (issue) return `${i + 1}번 테마: ${issue}`;
+  }
+  return null;
 }
 
 function bannerOf(b: BannerView): HomeLayoutInput['banners'][number] {

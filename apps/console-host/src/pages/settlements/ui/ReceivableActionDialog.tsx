@@ -39,8 +39,19 @@ export function ReceivableActionDialog({ action, row, form = EMPTY_FORM, error, 
   }, [error]);
 
   return (
-    <Overlay onClose={onClose}>
-      <section className={`dialog${writeOff ? ' dialog-danger' : ''}`} role="dialog" aria-modal="true" aria-labelledby="receivable-action-title" style={{ maxWidth: 520 }}>
+    <Overlay onClose={busy ? undefined : onClose}>
+      <form
+        className={`dialog${writeOff ? ' dialog-danger' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="receivable-action-title"
+        style={{ maxWidth: 520 }}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          onReauth();
+        }}
+      >
         <h2 className="dialog-title" id="receivable-action-title">
           {TITLE[action.kind]}
         </h2>
@@ -90,7 +101,7 @@ export function ReceivableActionDialog({ action, row, form = EMPTY_FORM, error, 
           <span className="hint">1~2,000자로 적어 주세요. 팬 개인정보를 적지 마세요.</span>
         </label>
         {error ? (
-          <p className="t-sm" role="alert" style={{ color: 'var(--danger)' }}>
+          <p className="error-msg" role="alert">
             {error.text}
           </p>
         ) : null}
@@ -98,12 +109,12 @@ export function ReceivableActionDialog({ action, row, form = EMPTY_FORM, error, 
           <button className="btn btn-outline" type="button" onClick={onClose} disabled={busy}>
             닫기
           </button>
-          <button className={`btn ${writeOff ? 'btn-danger' : 'btn-primary'}`} type="button" onClick={onReauth} disabled={busy}>
+          <button className={`btn ${writeOff ? 'btn-danger' : 'btn-primary'}`} type="submit" disabled={busy}>
             재인증하고 실행
           </button>
         </div>
-        <p className="t-xs muted">실행 직전에 admin 재인증(비밀번호·인증 앱·패스키)을 받습니다. 같은 요청을 다시 보내도 돈은 한 번만 움직입니다.</p>
-      </section>
+        <p className="t-xs muted">실행 직전에 비밀번호·인증 앱·패스키로 다시 인증합니다. 같은 요청을 다시 보내도 돈은 한 번만 움직입니다.</p>
+      </form>
     </Overlay>
   );
 }

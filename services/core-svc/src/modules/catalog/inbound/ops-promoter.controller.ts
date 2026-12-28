@@ -61,6 +61,7 @@ const PromoterDetailView = z
         portoneEnabled: z.boolean(),
         tossSellers: z.array(z.object({ pgStore: z.enum(PAYOUT_SELLER_STORES), status: z.string().nullable() }).strict()),
         portonePartnerRegistered: z.boolean(),
+        readFailed: z.boolean(),
       })
       .strict(),
   })

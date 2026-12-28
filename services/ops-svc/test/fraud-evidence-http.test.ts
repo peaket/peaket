@@ -963,6 +963,11 @@ describe('F-04-14 HTTP', () => {
     const requested = await holdEndRequest(bundleId, who, { basis: '합의 종료 2026-11-26' });
     expect(requested.statusCode, requested.payload).toBe(201);
     expect(json(requested).holdEndRequest).toMatchObject({ requestedBy: who['x-user-id'], basis: '합의 종료 2026-11-26' });
+    // 확인하는 사람은 묶음을 열지 않고(열람 기록 없이) 목록에서 근거를 본다
+    const viewedBefore = (await evidenceStore.listCustody(bundleId)).filter((r: any) => r.action === 'VIEWED').length;
+    const listed = json(await send('GET', `/v1/ops/evidence-bundles?eventId=${EVENT}&limit=100`, who)).items.find((b: any) => b.bundleId === bundleId);
+    expect(listed.holdEndRequest).toEqual({ requestedBy: who['x-user-id'], requestedAt: iso(clock.now()), basis: '합의 종료 2026-11-26' });
+    expect((await evidenceStore.listCustody(bundleId)).filter((r: any) => r.action === 'VIEWED')).toHaveLength(viewedBefore);
     const duplicate = await holdEndRequest(bundleId, who, { basis: '같은 요청을 다시 보냄' });
     expect(duplicate.statusCode).toBe(409);
     expect(typeOf(duplicate)).toBe('hold-end-pending');

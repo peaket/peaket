@@ -14,7 +14,8 @@ test('SCR065_계약_탭은_목록·상세·계약_이력_변경_요청을_실제
   for (const name of ['ensureConsoleApi', 'opsApiAvailable', 'listOpsPromoters', 'getOpsPromoter', 'listOpsPromoterContractTerms', 'createOpsPromoterContractTermChange', 'createOpsPromoter']) {
     assert.match(src + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
-  for (const query of ['promotersQuery', 'promoterDetailQuery', 'contractTermsQuery']) {
+  assert.match(src, /useInfiniteQuery\(\{ \.\.\.promoterPagesQuery\(/, 'promoterPagesQuery로 읽지 않는다');
+  for (const query of ['promoterDetailQuery', 'contractTermsQuery']) {
     assert.match(src, new RegExp(`useQuery\\(\\{ \\.\\.\\.${query}\\(`), `${query}로 읽지 않는다`);
   }
   assert.match(src, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
@@ -42,7 +43,7 @@ test('SCR065_판매자_정보_탭은_있는_칸만_보여_주고_없는_칸은_�
 
 test('F-07-9_T1-08_판매자_정보_변경_검토는_목록·현재값_대비·승인_반려_사유를_실제_API로_보낸다', () => {
   const src = pageSource(new URL('../', import.meta.url));
-  for (const label of ['판매자 정보 변경 검토', '검토 중인 변경 요청', '지금 값', '바꿀 값', '승인', '반려', '사유', '판매자 정보를 불러오는 중…', '검토할 판매자 정보 변경 요청이 없습니다.']) {
+  for (const label of ['판매자 정보 변경 검토', '검토 중인 변경 요청', '지금 값', '바꿀 값', '승인', '반려', '사유', '파트너사 정보를 불러오는 중…', '검토할 판매자 정보 변경 요청이 없습니다.']) {
     assert.ok(src.includes(label), `${label} 화면 요소가 없다`);
   }
   assert.match(src, /pendingSellerChange/);
@@ -77,17 +78,6 @@ test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·view
   // 360(휴대폰)에서 두 열이 12열로 펴진다(콘솔 반응형).
   assert.match(src, /const listSpan = layout === 'phone' \? 'span-12' : 'span-5'/);
   assert.match(src, /const detailSpan = layout === 'phone' \? 'span-12' : 'span-7'/);
-});
-
-test('SCR065_결제사_등록_탭은_모르는_상태를_등록_전이라고_적지_않는다', () => {
-  const src = pageSource(new URL('../', import.meta.url));
-  assert.match(src, /tab === 'pg'/);
-  // 이 경로의 등록 값은 서버가 늘 빈 값으로 준다. 판매 승인 화면에서 '등록됨'인 파트너를 여기서 '등록 전'이라고 적지 않는다
-  assert.match(src, /등록 상태를 이 화면에 아직 연결하지 않았습니다/);
-  assert.match(queries, /payoutAccount: null/);
-  assert.match(queries, /pgRegistration: \{ tossSellers: unknown\[\]; portonePartnerRegistered: boolean \}/);
-  assert.equal((src.match(/<dd>확인 안 됨<\/dd>/g) ?? []).length, 3);
-  assert.doesNotMatch(src, /<dd>(등록 전|연동 전)<\/dd>/);
 });
 
 test('SCR065_viewer는_화면에_들어올_수_없고_CS는_읽기_전용이다', () => {

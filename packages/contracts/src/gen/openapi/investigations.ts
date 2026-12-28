@@ -58,7 +58,7 @@ export const GetOpsEventFraudOverviewResponse = zod.object({
   "caseCount": zod.int().optional(),
   "byStatus": zod.record(zod.string(), zod.int()).optional().describe('사건 상태(FraudCaseStatus)마다의 수'),
   "actionedTicketCount": zod.int().optional().describe('조치로 취소한 표 수'),
-  "restrictedAccountCount": zod.int().optional(),
+  "restrictedAccountCount": zod.int().optional().describe('이 회차의 사건으로 지금 이용 제한 중인 계정 수'),
   "appealAcceptedRatio": zod.number().min(getOpsEventFraudOverviewResponseSummaryAppealAcceptedRatioMin).max(getOpsEventFraudOverviewResponseSummaryAppealAcceptedRatioMax).nullish().describe('소명 판단을 받은 계정이 없으면 null')
 }).optional().describe('회차 요약 집계'),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소 마감(판매 종료 − 2시간 [가정])'),
@@ -175,7 +175,8 @@ export const GetOpsFraudClusterResponse = zod.object({
   "removed": zod.boolean().default(getOpsFraudClusterResponseTwoMembersItemRemovedDefault).describe('조사관이 묶음에서 뺀 계정. 뺀 이유는 사건 기록에 남는다'),
   "appealResult": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional().describe('그 계정의 소명 결과(docs/data.md fraud_cluster_member.appeal_result). PENDING 요청했고 제출 전, SUBMITTED 제출했고 판단 전(판단 전까지 조치 대상이 아니다), EXPIRED 기한까지 제출하지 않음'),
   "appealDueAt": zod.iso.datetime({"offset":true}).nullish(),
-  "objectionResult": zod.enum(['NONE', 'PENDING', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전'),
+  "objectionResult": zod.enum(['NONE', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). SUBMITTED는 접수했고 결정 전(PENDING은 옛 이름이고 서버가 내지 않는다)'),
+  "restrictedUntil": zod.iso.datetime({"offset":true}).nullish().describe('이 사건으로 걸린 이용 제한이 끝나는 시각. 지금 제한 중이 아니면 null이다. 사건 단건 조회(getOpsFraudCase)에만 있다'),
   "appealNotice": zod.object({
   "status": zod.enum(['NOT_REQUESTED', 'PENDING', 'DELIVERED', 'ANSWERED', 'FAILED']).describe('PENDING 아직 전달을 모름, DELIVERED 메일 서버가 받았거나 본인이 열어 봄, ANSWERED 소명을 냄, FAILED 반송되었거나 더 보내지 않음'),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullable()
@@ -315,7 +316,8 @@ export const GetOpsFraudCaseResponse = zod.object({
   "removed": zod.boolean().default(getOpsFraudCaseResponseTwoMembersItemRemovedDefault).describe('조사관이 묶음에서 뺀 계정. 뺀 이유는 사건 기록에 남는다'),
   "appealResult": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional().describe('그 계정의 소명 결과(docs/data.md fraud_cluster_member.appeal_result). PENDING 요청했고 제출 전, SUBMITTED 제출했고 판단 전(판단 전까지 조치 대상이 아니다), EXPIRED 기한까지 제출하지 않음'),
   "appealDueAt": zod.iso.datetime({"offset":true}).nullish(),
-  "objectionResult": zod.enum(['NONE', 'PENDING', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전'),
+  "objectionResult": zod.enum(['NONE', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). SUBMITTED는 접수했고 결정 전(PENDING은 옛 이름이고 서버가 내지 않는다)'),
+  "restrictedUntil": zod.iso.datetime({"offset":true}).nullish().describe('이 사건으로 걸린 이용 제한이 끝나는 시각. 지금 제한 중이 아니면 null이다. 사건 단건 조회(getOpsFraudCase)에만 있다'),
   "appealNotice": zod.object({
   "status": zod.enum(['NOT_REQUESTED', 'PENDING', 'DELIVERED', 'ANSWERED', 'FAILED']).describe('PENDING 아직 전달을 모름, DELIVERED 메일 서버가 받았거나 본인이 열어 봄, ANSWERED 소명을 냄, FAILED 반송되었거나 더 보내지 않음'),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullable()
@@ -442,7 +444,8 @@ export const UpdateOpsFraudCaseResponse = zod.object({
   "removed": zod.boolean().default(updateOpsFraudCaseResponseTwoMembersItemRemovedDefault).describe('조사관이 묶음에서 뺀 계정. 뺀 이유는 사건 기록에 남는다'),
   "appealResult": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional().describe('그 계정의 소명 결과(docs/data.md fraud_cluster_member.appeal_result). PENDING 요청했고 제출 전, SUBMITTED 제출했고 판단 전(판단 전까지 조치 대상이 아니다), EXPIRED 기한까지 제출하지 않음'),
   "appealDueAt": zod.iso.datetime({"offset":true}).nullish(),
-  "objectionResult": zod.enum(['NONE', 'PENDING', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전'),
+  "objectionResult": zod.enum(['NONE', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). SUBMITTED는 접수했고 결정 전(PENDING은 옛 이름이고 서버가 내지 않는다)'),
+  "restrictedUntil": zod.iso.datetime({"offset":true}).nullish().describe('이 사건으로 걸린 이용 제한이 끝나는 시각. 지금 제한 중이 아니면 null이다. 사건 단건 조회(getOpsFraudCase)에만 있다'),
   "appealNotice": zod.object({
   "status": zod.enum(['NOT_REQUESTED', 'PENDING', 'DELIVERED', 'ANSWERED', 'FAILED']).describe('PENDING 아직 전달을 모름, DELIVERED 메일 서버가 받았거나 본인이 열어 봄, ANSWERED 소명을 냄, FAILED 반송되었거나 더 보내지 않음'),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullable()
@@ -865,7 +868,8 @@ export const CreateOpsFraudCaseClearanceResponse = zod.object({
   "removed": zod.boolean().default(createOpsFraudCaseClearanceResponseTwoMembersItemRemovedDefault).describe('조사관이 묶음에서 뺀 계정. 뺀 이유는 사건 기록에 남는다'),
   "appealResult": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional().describe('그 계정의 소명 결과(docs/data.md fraud_cluster_member.appeal_result). PENDING 요청했고 제출 전, SUBMITTED 제출했고 판단 전(판단 전까지 조치 대상이 아니다), EXPIRED 기한까지 제출하지 않음'),
   "appealDueAt": zod.iso.datetime({"offset":true}).nullish(),
-  "objectionResult": zod.enum(['NONE', 'PENDING', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전'),
+  "objectionResult": zod.enum(['NONE', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). SUBMITTED는 접수했고 결정 전(PENDING은 옛 이름이고 서버가 내지 않는다)'),
+  "restrictedUntil": zod.iso.datetime({"offset":true}).nullish().describe('이 사건으로 걸린 이용 제한이 끝나는 시각. 지금 제한 중이 아니면 null이다. 사건 단건 조회(getOpsFraudCase)에만 있다'),
   "appealNotice": zod.object({
   "status": zod.enum(['NOT_REQUESTED', 'PENDING', 'DELIVERED', 'ANSWERED', 'FAILED']).describe('PENDING 아직 전달을 모름, DELIVERED 메일 서버가 받았거나 본인이 열어 봄, ANSWERED 소명을 냄, FAILED 반송되었거나 더 보내지 않음'),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullable()
@@ -1121,6 +1125,11 @@ export const ListOpsEvidenceBundlesResponse = zod.object({
   "status": zod.enum(['BUILDING', 'SEALED', 'DISPOSED']).optional(),
   "manifestSha256": zod.string().regex(listOpsEvidenceBundlesResponseItemsItemManifestSha256RegExp).nullish(),
   "holdReason": zod.enum(['DISPUTE', 'INVESTIGATION', 'OBJECTION']).optional(),
+  "holdEndRequest": zod.object({
+  "requestedBy": zod.string().optional(),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "basis": zod.string().optional()
+}).nullish().describe('확인을 기다리는 보존 끝 요청(요청자, 요청 시각, 근거). 없으면 null. 확인하는 commander가 묶음을 열람하지 않고도 근거를 본다'),
   "holdEndedAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('증거 묶음 목록의 한 줄. 파일 목록·파일 해시·관리 연속성 기록은 싣지 않는다. 그것은 열람(VIEWED)이 남는 GET /v1/ops/evidence-bundles/{bundleId}로만 본다(추천 적용 2026-10-31, ADR-0171, FRN-070)')),

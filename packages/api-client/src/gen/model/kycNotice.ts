@@ -22,4 +22,9 @@ export interface KycNotice {
   amount?: number;
   threshold?: number;
   notice?: boolean;
+  /**
+     * 판매자 상호(payment가 판매 승인 때 복사한 값). 아직 모르면 null
+     * @nullable
+     */
+  promoterName?: string | null;
 }

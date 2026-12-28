@@ -757,6 +757,13 @@ export const ticketV1Ticket: Record<string, unknown> = {
                   }
                 },
                 "ScannerDevice": {
+                  "oneofs": {
+                    "_has_credential": {
+                      "oneof": [
+                        "has_credential"
+                      ]
+                    }
+                  },
                   "fields": {
                     "device_id": {
                       "type": "string",
@@ -785,6 +792,17 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "last_seen_at": {
                       "type": "google.protobuf.Timestamp",
                       "id": 7
+                    },
+                    "enrolled_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 8
+                    },
+                    "has_credential": {
+                      "type": "bool",
+                      "id": 9,
+                      "options": {
+                        "proto3_optional": true
+                      }
                     }
                   }
                 },

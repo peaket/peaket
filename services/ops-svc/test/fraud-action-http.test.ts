@@ -1659,6 +1659,87 @@ describe('F-04-13 구현 리뷰 반영', () => {
     expect(audit.entries.slice(before).some((e) => e.recordType === 'ADMIN_DATA_ACCESS' && e.record.payload?.action === 'FRAUD_ACTION_WITHDRAWN')).toBe(true);
   });
 
+  test('SCR-071 이의를 한 건씩 판단해도 먼저 인정한 계정의 제한 풀기를 빠뜨리지 않고, 풀기가 반려되면 이의 접수에 남아 다시 요청할 수 있다(C12·C16)', async () => {
+    const who = investigator();
+    const objected = (n: number) => memberOf(A(n), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 10 * DAY, objectionResult: 'SUBMITTED', objectionReceivedAtMs: NOW - DAY });
+    const c = await seedCase({
+      status: 'OBJECTED',
+      members: [objected(500), objected(501)],
+      events: [
+        { seq: 1, kind: 'CREATED', actorId: id(0x900), note: null, detail: null, occurredAtMs: NOW - DAY },
+        { seq: 2, kind: 'ACTION_EXECUTED', actorId: id(0x900), note: null, detail: { action: 'RESTRICT', results: [{ ticketId: T(500), outcome: 'ACCEPTED' }], targets: [{ ticketId: T(500), payerAccountId: A(500) }] }, occurredAtMs: NOW - DAY },
+      ],
+    });
+    restrictionState.set(A(500), { caseId: c.caseId, accountId: A(500), restrictionId: randomUUID(), untilMs: NOW + 30 * DAY, version: 1, state: 'ACTIVE' });
+    const until = (view: any) => view.members.map((m: any) => m.restrictedUntil);
+    expect(until(json(await getCase(c.caseId, who)))).toEqual([iso(NOW + 30 * DAY), null]);
+
+    priorityCalls.length = 0;
+    const decide = (n: number, decision: string, version: number) => send('PATCH', `/v1/ops/fraud-cases/${c.caseId}`, who, { ifMatch: `"${version}"`, body: { objectionDecisions: [{ accountId: A(n), decision, reason: `계정 ${n}의 까닭` }] } });
+    const first = json(await decide(500, 'ACCEPTED', 1));
+    expect([first.status, first.approvalId]).toEqual(['OBJECTED', null]);
+    // 제한 중에는 살 수 없어 우선 구매는 풀린 뒤에 연다
+    expect(priorityCalls).toEqual([]);
+    const second = json(await decide(501, 'REJECTED', first.version));
+    expect(second.status).toBe('OBJECTED');
+    const liftId = String(second.approvalId);
+    const boss = commander();
+    expect(json(await getApproval(liftId, boss))).toMatchObject({ fraudAction: 'LIFT_RESTRICTION', status: 'PENDING_APPROVAL' });
+    expect(noticeCalls.find((n) => n.kind === 'objectionDecided' && n.accountId === A(500))).toMatchObject({ decision: 'ACCEPTED', reason: '계정 500의 까닭' });
+
+    expect((await reject(liftId, boss)).statusCode).toBe(200);
+    expect(json(await getCase(c.caseId, who)).status).toBe('OBJECTED');
+    const again = await actionRequest(c.caseId, who, { fraudAction: 'LIFT_RESTRICTION', accountIds: [A(500)], reason: '다시 요청' });
+    expect(again.statusCode, again.payload).toBe(201);
+    const againId = String(json(again).approvalId);
+    await getApproval(againId, boss);
+    expect((await approve(againId, boss, { reason: '이의 인정' })).statusCode).toBe(200);
+    expect(json(await getCase(c.caseId, who)).status).toBe('ACTIONED');
+    expect(priorityCalls.flatMap((p) => p.cancelledTicketIds)).toEqual([T(500)]);
+  });
+
+  test('SCR-071 풀기 승인을 기다리는 동안 다른 이의를 기각해도 사건은 이의 접수에 남고, 풀린 뒤에도 남은 이의를 판단할 수 있다(C10·C16)', async () => {
+    const who = investigator();
+    const boss = commander();
+    const c = await seedCase({
+      status: 'OBJECTED',
+      members: [memberOf(A(510), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 10 * DAY, objectionResult: 'SUBMITTED', objectionReceivedAtMs: NOW - DAY }), ...[511, 512].map((n) => memberOf(A(n), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 10 * DAY }))],
+    });
+    restrictionState.set(A(510), { caseId: c.caseId, accountId: A(510), restrictionId: randomUUID(), untilMs: NOW + 30 * DAY, version: 1, state: 'ACTIVE' });
+    const now = async () => json(await getCase(c.caseId, who));
+    const decide = async (n: number, decision: string) => json(await send('PATCH', `/v1/ops/fraud-cases/${c.caseId}`, who, { ifMatch: `"${(await now()).version}"`, body: { objectionDecisions: [{ accountId: A(n), decision, reason: '확인했다' }] } }));
+    const object = (n: number) => send('POST', `/internal/v1/fraud-cases/${c.caseId}/appeals`, {}, { body: { appealId: randomUUID(), accountId: A(n), party: 'PAYER', submittedAt: iso(NOW) } });
+    const liftId = String((await decide(510, 'ACCEPTED')).approvalId);
+    expect((await object(511)).statusCode).toBe(200);
+    const rejected = await decide(511, 'REJECTED');
+    expect([rejected.status, rejected.approvalId]).toEqual(['OBJECTED', liftId]);
+    expect((await object(512)).statusCode).toBe(200);
+    await getApproval(liftId, boss);
+    expect((await approve(liftId, boss, { reason: '이의 인정' })).statusCode).toBe(200);
+    expect((await now()).status).toBe('OBJECTED');
+    expect((await decide(512, 'REJECTED')).status).toBe('ACTIONED');
+  });
+
+  test('SCR-070 회차 요약의 조치한 표와 제한 계정은 실행 기록과 지금 걸린 제한에서 센다', async () => {
+    const who = investigator();
+    const summary = async () => json(await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who)).summary;
+    const before = await summary();
+    const c = await seedCase({
+      status: 'ACTIONED',
+      members: [memberOf(A(520), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - DAY })],
+      events: [
+        { seq: 1, kind: 'ACTION_EXECUTED', actorId: id(0x900), note: null, detail: { action: 'CANCEL_TICKETS', results: [{ ticketId: T(520), outcome: 'ACCEPTED' }, { ticketId: T(521), outcome: 'SKIPPED_ALREADY_ENDED' }] }, occurredAtMs: NOW - DAY },
+        { seq: 2, kind: 'ACTION_EXECUTED', actorId: id(0x900), note: null, detail: { action: 'CANCEL_TICKETS', results: [{ ticketId: T(520), outcome: 'ACCEPTED' }, { ticketId: T(522), outcome: 'ACCEPTED' }] }, occurredAtMs: NOW - DAY },
+        { seq: 3, kind: 'ACTION_EXECUTED', actorId: id(0x900), note: null, detail: { action: 'RESTRICT' }, occurredAtMs: NOW - HOUR },
+      ],
+    });
+    restrictionState.set(A(520), { caseId: c.caseId, accountId: A(520), restrictionId: randomUUID(), untilMs: NOW + 30 * DAY, version: 1, state: 'ACTIVE' });
+    const after = await summary();
+    expect([after.actionedTicketCount - before.actionedTicketCount, after.restrictedAccountCount - before.restrictedAccountCount]).toEqual([2, 1]);
+    restrictionState.delete(A(520));
+    expect((await summary()).restrictedAccountCount).toBe(before.restrictedAccountCount);
+  });
+
   test('IR-17 사건 요약은 묶음의 실제 값과 소명 결과를 싣는다', async () => {
     const clusterId = newId();
     await store.putClusters(EVENT, 9, [{

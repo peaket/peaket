@@ -70,7 +70,7 @@ export const DataRequestPage = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish(),
   "retainUntil": zod.iso.datetime({"offset":true}).optional()
-}).describe('자료 요청 목록의 한 줄(GET /v1/ops/compliance/data-requests). 칸의 뜻과 칸 가림은 DataRequest와 같고 요청 대상자(subjects)만 없다. 목록은 여러 건을 한꺼번에 보여 누구의 자료를 봤는지 접속기록에 남길 수 없으므로, 대상자는 접속기록을 남기는 상세에서만 준다(소유자 결정 2026-12-25)')),
+}).describe('자료 요청 목록의 한 줄(GET /v1/ops/compliance/data-requests). 칸의 뜻과 칸 가림은 DataRequest와 같고 요청 대상자(subjects)와 메모(note)·점검표 결과(checklist)만 없다. 목록은 여러 건을 한꺼번에 보여 누구의 자료를 봤는지 접속기록에 남길 수 없으므로, 대상자는 접속기록을 남기는 상세에서만 준다(소유자 결정 2026-12-25)')),
   "nextCursor": zod.string().nullish()
 })
 

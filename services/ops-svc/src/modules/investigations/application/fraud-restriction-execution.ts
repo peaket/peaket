@@ -129,14 +129,17 @@ export class FraudRestrictionExecution {
     return { ...actionedCase(c, accounts, { approvalId: r.approvalId, action: r.action }, nowMs, approverId), label: 'BOT', noticeAccounts: accounts, priorityGrants: [] };
   }
 
-  /** 제한을 푼 사건: 조치 알림을 받은 계정의 이의가 모두 인정됐으면 REVERSED, 아니면 ACTIONED. 인정된 계정에는 우선 구매 권리와 보상 건을 연다 */
+  /** 제한을 푼 사건: 조치 알림을 받은 계정의 이의가 모두 인정됐으면 REVERSED, 판단하지 않은 이의가 남았으면 OBJECTED, 아니면 ACTIONED. 인정된 계정에는 우선 구매 권리와 보상 건을 연다 */
   async #liftedOutcome(c: FraudCaseRecord, r: FraudApprovalRecord, accounts: readonly string[], nowMs: number, approverId: string): Promise<ActionOutcome & { priorityGrants: Record<string, unknown>[] }> {
     const accepted = accounts.filter((a) => c.members.find((m) => m.accountId === a)?.objectionResult === 'ACCEPTED');
     const allAccepted = activeMembers(c).filter(notifiedOfAction).every((m) => m.objectionResult === 'ACCEPTED');
     const isReversed = allAccepted && accepted.length > 0;
     const next = clone(c);
     next.version = c.version + 1;
-    next.status = isReversed ? 'REVERSED' : 'ACTIONED';
+    // 푸는 사이 다른 계정이 이의를 냈으면 그 판단을 받을 수 있게 이의 접수에 둔다(C10·C16)
+    const isUndecided = activeMembers(c).some((m) => m.objectionResult === 'SUBMITTED');
+    if (isReversed) next.status = 'REVERSED';
+    else next.status = isUndecided ? 'OBJECTED' : 'ACTIONED';
     if (isReversed) {
       next.outcomeLabel = 'HUMAN';
       next.closedAtMs = nowMs;
@@ -145,7 +148,9 @@ export class FraudRestrictionExecution {
     const priorityGrants = await reversalPriority(this.d, c, r, accepted, approverId);
     const granted = priorityGrants.length > 0;
     const events: FraudCaseEventRecord[] = [
-      { seq: nextSeqOf(c), kind: isReversed ? 'REVERSED' : 'ACTIONED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, reason, ...(granted ? { grants: priorityGrants } : {}) }, occurredAtMs: nowMs },
+      isUndecided && !isReversed
+        ? noteEvent(nextSeqOf(c), '이용 제한을 풀었음', nowMs)
+        : { seq: nextSeqOf(c), kind: isReversed ? 'REVERSED' : 'ACTIONED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, reason, ...(granted ? { grants: priorityGrants } : {}) }, occurredAtMs: nowMs },
     ];
     if (granted) {
       events.push({ seq: nextSeqOf(c) + 1, kind: 'PRIORITY_GRANTED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, grants: priorityGrants }, occurredAtMs: nowMs });

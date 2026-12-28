@@ -12,7 +12,7 @@ export function TemplateTabPanel({ role, layout, templates, busy }: { role: Noti
     <div className="col" style={{ gap: 16 }} role="tabpanel" id="np-templates" aria-labelledby="nt-templates">
       {phone ? <PhoneScopeCard title="템플릿 작성·승인" /> : null}
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>
-        <div className="span-7">
+        <div className={draft ? 'span-7' : 'span-12'}>
           <TemplateTable
             role={phone ? 'viewer' : role}
             items={templates.items}
@@ -23,11 +23,11 @@ export function TemplateTabPanel({ role, layout, templates, busy }: { role: Noti
             busy={busy}
           />
         </div>
-        <div className="span-5">
-          {draft ? (
-            <TemplateEditor role={role} layout={layout} draft={draft} isExisting={templates.isExisting} onChange={templates.setDraft} onSave={() => void templates.save()} onClose={() => templates.setDraft(null)} busy={busy} />
-          ) : null}
-        </div>
+        {draft ? (
+          <div className="span-5">
+            <TemplateEditor role={role} layout={layout} draft={draft} isExisting={templates.isExisting} error={templates.error} onChange={templates.setDraft} onSave={() => void templates.save()} onClose={templates.close} busy={busy} />
+          </div>
+        ) : null}
       </div>
       {draft && missingLanguages(draft.texts).length ? <p className="hint">네 언어(ko·en·ja·zh)가 모두 있어야 commander가 승인할 수 있습니다.</p> : null}
     </div>

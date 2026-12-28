@@ -382,7 +382,7 @@ describe('J-T29 ⑧ 역할과 응답 노출', () => {
       expect(history.headers['cache-control']).toBe('no-store');
       expect(json(one).payoutAccount).toBeNull();
       // F-07-7 시험 담당(2026-11-23): 정본이 바뀌어(ADR-0370 결정 4·10) 등록 읽기에 결제사 켜짐 두 칸이 더해졌다. payment 주소가 없는 시험 조립은 '둘 다 꺼짐'이다
-      expect(json(one).pgRegistration).toEqual({ tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false });
+      expect(json(one).pgRegistration).toEqual({ tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false, readFailed: false });
       for (const r of [listed, one, history]) expect(leaking(text(r))).toEqual([]);
       // CS는 변경 요청을 할 수 없다(읽기 전용)
       expect((await change(promoterId, { commissionRateBp: 900, reason: 'CS' }, role)).statusCode).toBe(403);
@@ -473,6 +473,7 @@ describe('J-T39 ⑧ 파트너사 상세의 지급대행 등록 값(F-07-7)', () 
           { pgStore: 'ESCROW', status: 'REJECTED' },
         ],
         portonePartnerRegistered: true,
+        readFailed: false,
       });
       expect(leaking(text(one)), role).toEqual([]);
     }
@@ -486,13 +487,13 @@ describe('J-T39 ⑧ 파트너사 상세의 지급대행 등록 값(F-07-7)', () 
     expect(payout.reads).toContain(promoterId);
   });
 
-  test('J-T39 ⑧ 등록 읽기가 실패해도 상세는 200이고 payoutAccount null·pgRegistration은 둘 다 꺼진 모양이다', async () => {
+  test('J-T39 ⑧ 등록 읽기가 실패해도 상세는 200이고 payoutAccount null·pgRegistration은 둘 다 꺼진 모양에 읽기 실패 표시가 있다', async () => {
     payout.reset();
     const promoterId = await create2();
     payout.readError = problem('payout-dependency-unavailable', 503);
     const one = await detail2(promoterId, 'operator');
     expect(one.statusCode).toBe(200);
     expect(json(one).payoutAccount).toBeNull();
-    expect(json(one).pgRegistration).toEqual({ tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false });
+    expect(json(one).pgRegistration).toEqual({ tossEnabled: false, portoneEnabled: false, tossSellers: [], portonePartnerRegistered: false, readFailed: true });
   });
 });

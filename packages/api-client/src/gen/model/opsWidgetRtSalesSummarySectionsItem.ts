@@ -12,6 +12,8 @@
 
 export type OpsWidgetRtSalesSummarySectionsItem = {
   sectionId: string;
+  /** 구역 이름(회차 기준 자료). 기준 자료가 없으면 없다 */
+  name?: string;
   sold: number;
   /** @nullable */
   remaining: number | null;

@@ -11,7 +11,7 @@
  */
 
 /**
- * 그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전
+ * 그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). SUBMITTED는 접수했고 결정 전(PENDING은 옛 이름이고 서버가 내지 않는다)
  */
 export type FraudClusterMemberObjectionResult = typeof FraudClusterMemberObjectionResult[keyof typeof FraudClusterMemberObjectionResult];
 
@@ -19,6 +19,7 @@ export type FraudClusterMemberObjectionResult = typeof FraudClusterMemberObjecti
 export const FraudClusterMemberObjectionResult = {
   NONE: 'NONE',
   PENDING: 'PENDING',
+  SUBMITTED: 'SUBMITTED',
   ACCEPTED: 'ACCEPTED',
   REJECTED: 'REJECTED',
 } as const;

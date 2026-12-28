@@ -17,7 +17,7 @@ export const OpsWidgetValue = zod.looseObject({
   "at": zod.iso.datetime({"offset":true}).describe('값을 계산한 시각'),
   "eventId": zod.string().nullable(),
   "error": zod.enum(['source-unavailable']).optional().describe('원천을 읽지 못했을 때만')
-}).describe('관제 위젯 값(위젯 조회 응답이자 위젯 흐름 widget 사건의 value, ADR-0100 결정 1·4, ADR-0360 결정 9). 네 칸(widgetKey·source·at·eventId)은 모든 키에 있고, 나머지 칸은 위젯 키마다 다르다: queue-admission-rate.summary는 OpsWidgetQueueAdmissionRateSummary, purchase-pg-status.summary는 OpsWidgetPurchasePgStatusSummary, rt-sales.summary는 OpsWidgetRtSalesSummary(관제 실시간 표, 2026-11-23 F-04-1), 원천을 읽지 못하면 OpsWidgetUnavailable(error source-unavailable)이다. 숫자·상태만 싣고 화면 글자는 위젯이 만든다. series는 위젯 조회만 싣는다. 2026-11-23 응답을 type object로 두었던 계약을 깨지 않으려고 oneOf로 묶지 않고 키별 모양은 이름으로 가리킨다(ADR-0360 결정 10)')
+}).describe('관제 위젯 값(위젯 조회 응답이자 위젯 흐름 widget 사건의 value, ADR-0100 결정 1·4, ADR-0360 결정 9). 네 칸(widgetKey·source·at·eventId)은 모든 키에 있고, 나머지 칸은 위젯 키마다 다르다: queue-admission-rate.summary는 OpsWidgetQueueAdmissionRateSummary, purchase-pg-status.summary는 OpsWidgetPurchasePgStatusSummary, rt-sales.summary는 OpsWidgetRtSalesSummary(관제 실시간 표, 2026-11-23 F-04-1), T=0·판매 중 탭의 지표 위젯 일곱은 OpsWidgetQueueEntryThroughputSummary·OpsWidgetPurchaseSeatHoldSummary·OpsWidgetPurchasePaymentBudgetSummary·OpsWidgetBotBlockSummary·OpsWidgetVerificationSummary·OpsWidgetPurchaseFunnelSummary·OpsWidgetQueueOrderSummary, 원천을 읽지 못하면 OpsWidgetUnavailable(error source-unavailable)이다. 숫자·상태만 싣고 화면 글자는 위젯이 만든다. series는 위젯 조회만 싣는다. 2026-11-23 응답을 type object로 두었던 계약을 깨지 않으려고 oneOf로 묶지 않고 키별 모양은 이름으로 가리킨다(ADR-0360 결정 10)')
 
 export type OpsWidgetValue = zod.input<typeof OpsWidgetValue>;
 export type OpsWidgetValueOutput = zod.output<typeof OpsWidgetValue>;

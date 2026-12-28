@@ -1,13 +1,14 @@
-// SCR-070 부정 거래 조사의 질의(LCH-310, docs/frontend.md §3.1.1). 계정과 게시물 자료라 모두 decision이다: 화면을 떠나면 바로 버리고 저절로 다시 묻지 않는다.
+// SCR-070 부정 거래 조사의 질의(LCH-310, docs/frontend.md §3.1.1). 계정과 게시물 자료라 모두 decision이다.
+// 조회마다 접속기록이 남으므로 저절로 다시 묻지 않는다. 지금 상태는 [새로 고침]과 쓰기 뒤에만 다시 읽는다.
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
-import type { ExternalPostPage, FraudCasePage, FraudClusterPage } from '@peaket/api-client/model';
+import type { ExternalPost, ExternalPostPage, FraudCasePage, FraudClusterPage } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { cursorParam, failureOf, nextCursorOf, readInvestigations } from '@/shared/api/ops-read';
-import { appendRows, mapCase, mapCluster, mapOverview, type CaseFilter, type CaseRow, type ClusterRow } from './investigations';
+import { appendRows, mapCase, mapCluster, mapOverview, type CaseFilter, type CaseRow, type ClusterRow, type ClusterSort } from './investigations';
 
 type Raw = Record<string, unknown>;
-const PAGE = 100;
+const PAGE = 50;
 const CLUSTERS = '/v1/ops/fraud-clusters';
 const CASES = '/v1/ops/fraud-cases';
 const POSTS = '/v1/ops/external-posts';
@@ -27,8 +28,8 @@ export const fraudOverviewQuery = (eventId: string) =>
   });
 
 const clusterRows: (data: InfiniteData<FraudClusterPage>) => ClusterRow[] = rowsOf(mapCluster, (c) => c.clusterId);
-export function fraudClustersQuery(eventId: string) {
-  const query = { eventId, limit: PAGE };
+export function fraudClustersQuery(eventId: string, sort: ClusterSort) {
+  const query = { eventId, sort, limit: PAGE };
   return infiniteQueryOptions({
     queryKey: [...apiKey(CLUSTERS, { query }), 'pages'],
     queryFn: ({ pageParam, signal }) => readInvestigations((api) => api.listOpsFraudClusters({ ...query, ...cursorParam(pageParam) }, { signal })),
@@ -53,10 +54,9 @@ export function fraudCasesQuery(eventId: string, filter: CaseFilter) {
   });
 }
 
-export const postIdOf = (p: Raw): string => String(p.postId);
-const postRows: (data: InfiniteData<ExternalPostPage | null>) => Raw[] | null = ({ pages, pageParams }) => {
+const postRows: (data: InfiniteData<ExternalPostPage | null>) => ExternalPost[] | null = ({ pages, pageParams }) => {
   const kept = pages.filter((page) => page !== null);
-  return kept.length === 0 ? null : rowsOf((raw) => raw, postIdOf)({ pages: kept, pageParams });
+  return kept.length === 0 ? null : rowsOf((raw) => raw as ExternalPost, (p) => p.postId ?? '')({ pages: kept, pageParams });
 };
 /** 외부 게시물 저장소가 이 환경에 없으면(증거 버킷 미설정이면 그 경로가 404다) 값이 null이다 */
 export function externalPostsQuery(eventId: string) {
@@ -78,10 +78,17 @@ export function externalPostsQuery(eventId: string) {
   });
 }
 
-const PATHS: readonly unknown[] = [CLUSTERS, CASES, POSTS];
-const isInvestigation = (path: unknown): boolean => PATHS.includes(path) || (typeof path === 'string' && path.endsWith('/fraud-overview'));
+/** 쓰기마다 바뀌는 자리가 달라 나눠 다시 읽는다 */
+export type Changed = 'overview' | 'clusters' | 'cases' | 'posts';
+const isPathOf: Readonly<Record<Changed, (path: unknown) => boolean>> = {
+  // 회차가 경로에 들어 있어 끝을 본다
+  overview: (path) => typeof path === 'string' && path.endsWith('/fraud-overview'),
+  clusters: (path) => path === CLUSTERS,
+  cases: (path) => path === CASES,
+  posts: (path) => path === POSTS,
+};
 
-/** 사건·게시물이 늘었거나 후보 찾기를 다시 돌렸다. 보고 있는 것만 다시 읽는다 */
-export const investigationsChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => isInvestigation(path) });
+export const investigationsChanged = (client: QueryClient, ...changed: readonly Changed[]): Promise<void> =>
+  client.invalidateQueries({ predicate: ({ queryKey: [path] }) => changed.some((c) => isPathOf[c](path)) });
 /** 후보 판이 바뀌어 커서를 쓸 수 없다. 이어 받은 쪽을 버리고 첫 쪽부터 다시 읽는다 */
-export const investigationsRestarted = (client: QueryClient): Promise<void> => client.resetQueries({ predicate: ({ queryKey: [path] }) => isInvestigation(path) });
+export const clustersRestarted = (client: QueryClient): Promise<void> => client.resetQueries({ predicate: ({ queryKey: [path] }) => path === CLUSTERS });

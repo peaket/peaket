@@ -22,6 +22,12 @@ export async function approvalWithCase(d: Pick<FraudActionsDeps, 'approvals' | '
   return { r, c };
 }
 
+/** 조치 업무가 실행 없이 닫힌 뒤의 사건 상태. 풀기는 상태를 바꾸지 않는 요청이라 이의 접수에 남아야 다시 요청할 수 있다(forensic-replay §6.7.4 C16) */
+function statusAfterClosing(r: FraudApprovalRecord, c: FraudCaseRecord): FraudCaseRecord['status'] {
+  if (r.action === 'LIFT_RESTRICTION') return 'OBJECTED';
+  return c.events.some((e) => e.kind === 'ACTION_EXECUTED') ? 'ACTIONED' : 'INVESTIGATING';
+}
+
 /** 조치 업무를 닫고(반려·철회·만료) 사건을 status로 되돌린다 */
 function closedCase(c: FraudCaseRecord, status: FraudCaseRecord['status'], reason: string, actorId: string | null, nowMs: number): { next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   const event: FraudCaseEventRecord = { seq: nextSeqOf(c), kind: 'ACTION_CLOSED', actorId, note: null, detail: { reason }, occurredAtMs: nowMs };
@@ -55,8 +61,7 @@ export class FraudApprovalClosing {
       throw bareProblem('fraud-approver-ineligible', 403, actor.accountId === r.requestedBy ? '요청자는 반려할 수 없습니다' : '승인할 수 없는 사람입니다');
     }
     if (reason.trim() === '') throw bareProblem('approval-reason-required', 422, '반려 이유가 필요합니다');
-    const priorDone = c.events.some((e) => e.kind === 'ACTION_EXECUTED');
-    const next = closedCase(c, priorDone ? 'ACTIONED' : 'INVESTIGATING', 'REJECTED', actor.accountId, nowMs);
+    const next = closedCase(c, statusAfterClosing(r, c), 'REJECTED', actor.accountId, nowMs);
     const approvalEvent: FraudCaseEventRecord = { seq: nextSeqOf(next.next), kind: 'ACTION_REJECTED', actorId: actor.accountId, note: reason, detail: { approvalId, reason, reasonKind: 'REJECTED' }, occurredAtMs: nowMs };
     const out = await this.d.approvals.setStatus({
       approvalId,
@@ -86,8 +91,7 @@ export class FraudApprovalClosing {
     const c = await this.d.store.getCase(r.caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
     await this.assertDecidable(r, c, nowMs);
-    const priorDone = c.events.some((e) => e.kind === 'ACTION_EXECUTED');
-    const next = closedCase(c, priorDone ? 'ACTIONED' : 'INVESTIGATING', 'WITHDRAWN', actor.accountId, nowMs);
+    const next = closedCase(c, statusAfterClosing(r, c), 'WITHDRAWN', actor.accountId, nowMs);
     const approvalEvent: FraudCaseEventRecord = { seq: nextSeqOf(next.next), kind: 'ACTION_REJECTED', actorId: actor.accountId, note: reason, detail: { approvalId, reason, closeReason: 'WITHDRAWN' }, occurredAtMs: nowMs };
     const out = await this.d.approvals.setStatus({
       approvalId,
@@ -108,8 +112,7 @@ export class FraudApprovalClosing {
 
   async expireApproval(r: FraudApprovalRecord, c: FraudCaseRecord, nowMs: number): Promise<boolean> {
     if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') return false;
-    const priorDone = c.events.some((e) => e.kind === 'ACTION_EXECUTED');
-    const next = closedCase(c, priorDone ? 'ACTIONED' : 'INVESTIGATING', 'EXPIRED', null, nowMs);
+    const next = closedCase(c, statusAfterClosing(r, c), 'EXPIRED', null, nowMs);
     const expiredEvent: FraudCaseEventRecord = { seq: nextSeqOf(next.next), kind: 'ACTION_EXPIRED', actorId: null, note: null, detail: { approvalId: r.approvalId, reason: 'EXPIRED' }, occurredAtMs: nowMs };
     const out = await this.d.approvals.setStatus({
       approvalId: r.approvalId,

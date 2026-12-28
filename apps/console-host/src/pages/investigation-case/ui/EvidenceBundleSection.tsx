@@ -1,85 +1,83 @@
-// SCR-071 증거 묶음 목록과 연 묶음의 내용. 묶음 하나의 내보내기·보존 칸은 BundleCard가 그린다.
-import type { Bundle, BundleDetail, EvidenceBundles, HoldReason } from '../model/use-evidence-bundles';
+// SCR-071 ⑦ 증거 묶음: 만들기와 목록. 묶음 하나의 열람·내보내기·보존은 BundleCard가 갖는다.
+import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Skeleton } from '@peaket/ds/Skeleton';
+import { toast } from '@peaket/ds/Toast';
+import { Widget } from '@peaket/ds/Widget';
+import { BigScreenNote } from '@/features/screen-access';
+import { evidenceBundlesQuery } from '../model/case-queries';
+import type { CaseDetail } from '../model/investigation-case';
+import { investigations, type CaseDesk } from '../model/use-case-desk';
+import { BundleCard } from './BundleCard';
 
 export interface EvidenceBundleSectionProps {
-  bundles: readonly Bundle[];
-  busy: boolean;
-  evidence: EvidenceBundles;
+  detail: CaseDetail;
+  desk: CaseDesk;
+  isPhone: boolean;
 }
 
-const BASIS_MAX = 500;
-const EXPORT_REASON_MAX = 1000;
+/** 서버는 조치한 사건의 묶음만 만든다(case-not-actioned) */
+const HAS_BUNDLE: readonly string[] = ['ACTIONED', 'OBJECTED', 'REVERSED'];
 
-function BundleCard({ bundle: b, busy, evidence }: { bundle: Bundle; busy: boolean; evidence: EvidenceBundles }) {
-  const bundleId = String(b.bundleId);
-  const input = evidence.inputs[bundleId];
-  return (
-    <li className="card-flat pad col" style={{ gap: 6 }}>
-      <span className="mono t-xs">{bundleId} · {String(b.status)} · {String(b.holdReason)}</span>
-      <button className="btn btn-ghost btn-sm" type="button" onClick={() => void evidence.open(bundleId)}>묶음 열기</button>
-      <div className="row wrap" style={{ gap: 6 }}>
-        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void evidence.exportAs(bundleId, 'COMPLAINT')}>고소·고발용 요약</button>
-        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void evidence.exportAs(bundleId, 'PROMOTER')}>기획사 보고(회차 집계)</button>
-      </div>
-      <div className="row wrap" style={{ gap: 6, alignItems: 'flex-end' }}>
-        <label className="field grow">
-          <span className="label">자료 요청 번호(기관 제출에 필수)</span>
-          <input className="input input-sm" value={input?.dataRequestId ?? ''} onChange={(e) => evidence.edit(bundleId, { dataRequestId: e.target.value })} />
-        </label>
-        <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void evidence.exportAs(bundleId, 'AUTHORITY')}>기관 제출</button>
-      </div>
-      <label className="field">
-        <span className="label">보존 근거(5~500자, 개인정보를 적지 마세요)</span>
-        <input className="input input-sm" maxLength={BASIS_MAX} value={input?.basis ?? ''} onChange={(e) => evidence.edit(bundleId, { basis: e.target.value })} />
-      </label>
-      <div className="row wrap" style={{ gap: 6 }}>
-        {b.holdReason === 'OBJECTION' ? (
-          <>
-            <select className="input input-sm" aria-label="바꿀 보존 이유" value={input?.holdReason ?? 'DISPUTE'} onChange={(e) => evidence.edit(bundleId, { holdReason: e.target.value as HoldReason })}>
-              <option value="DISPUTE">분쟁</option>
-              <option value="INVESTIGATION">수사</option>
-            </select>
-            <button className="btn btn-outline btn-sm" type="button" disabled={busy} onClick={() => void evidence.changeHold(b)}>보존 이유 바꾸기</button>
-          </>
-        ) : (
-          <button className="btn btn-outline btn-sm" type="button" disabled={busy} onClick={() => void evidence.requestHoldEnd(b)}>보존 끝 요청</button>
-        )}
-      </div>
-    </li>
-  );
-}
+export function EvidenceBundleSection({ detail, desk, isPhone }: EvidenceBundleSectionProps) {
+  const read = useQuery({ ...evidenceBundlesQuery(detail.eventId), enabled: detail.eventId !== '' });
+  const bundles = (read.data ?? []).filter((b) => b.caseId === detail.caseId);
+  const canMake = HAS_BUNDLE.includes(detail.status);
 
-function BundleDetailCard({ detail: { bundleId, data } }: { detail: BundleDetail }) {
-  const custody = Array.isArray(data.custody) ? (data.custody as Record<string, unknown>[]) : [];
+  if (detail.status === 'CLEARED') return <Widget title="증거 묶음"><p className="t-sm muted">정상 종료한 사건은 증거 묶음을 만들지 않습니다</p></Widget>;
+  if (!canMake && bundles.length === 0) {
+    return (
+      <Widget title="증거 묶음">
+        <p className="t-sm muted">조치한 뒤에 만들 수 있습니다</p>
+        <p className="t-xs muted">기관 제출은 접수된 자료 요청에 묶어서만, 기획사 보고는 회차 집계만 냅니다</p>
+      </Widget>
+    );
+  }
   return (
-    <div className="card-flat pad col" style={{ gap: 4 }}>
-      <p className="mono t-xs">{bundleId}</p>
-      <p className="t-sm">상태 {String(data.status ?? '')} · 해시 {String(data.manifestSha256 ?? '')}</p>
-      <p className="t-xs">파일 {Array.isArray(data.files) ? data.files.length : 0}개</p>
-      <ul className="col" style={{ gap: 2 }}>
-        {custody.map((c, i) => (
-          <li key={i} className="t-xs">{String(c.kind ?? '')} · {String(c.actorId ?? '')}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export function EvidenceBundleSection({ bundles, busy, evidence }: EvidenceBundleSectionProps) {
-  return (
-    <section className="widget">
-      <h2 className="t-sm fw-b">증거 묶음</h2>
-      <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={() => void evidence.make()}>증거 묶음 만들기</button>
-      {bundles.length > 0 ? (
-        <label className="field">
-          <span className="label">내보내기 사유(필수)</span>
-          <input className="input" maxLength={EXPORT_REASON_MAX} value={evidence.exportReason} onChange={(e) => evidence.setExportReason(e.target.value)} />
-        </label>
+    <Widget title="증거 묶음" bodyGap={12}>
+      {read.isPending ? <Skeleton height={72} /> : null}
+      {read.isLoadingError ? (
+        <div className="banner banner-warning" role="alert">
+          <div className="banner-body">증거 묶음 목록을 불러오지 못했습니다.</div>
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => void read.refetch()}>다시 시도</button>
+        </div>
       ) : null}
-      <ul className="col" style={{ gap: 8 }}>
-        {bundles.map((b) => <BundleCard key={String(b.bundleId)} bundle={b} busy={busy} evidence={evidence} />)}
-      </ul>
-      {evidence.bundleDetail ? <BundleDetailCard detail={evidence.bundleDetail} /> : null}
-    </section>
+      {read.data === null ? <p className="t-sm" role="note">이 환경에는 증거 저장소가 연결되지 않아 증거 묶음을 만들 수 없습니다.</p> : null}
+      {read.data && bundles.length === 0 ? <p className="t-sm muted">조치가 끝나면 시스템이 저절로 만듭니다. 아직 없으면 직접 만들 수 있습니다.</p> : null}
+      {bundles.map((b) => <BundleCard key={b.bundleId} bundle={b} desk={desk} isPhone={isPhone} />)}
+      {isPhone ? <BigScreenNote what="증거 묶음 만들기와 내보내기는 태블릿이나 데스크톱에서 합니다" /> : null}
+      {read.data && canMake && !isPhone ? <MakeBundleForm detail={detail} desk={desk} hasBundle={bundles.length > 0} /> : null}
+    </Widget>
+  );
+}
+
+function MakeBundleForm({ detail, desk, hasBundle }: { detail: CaseDetail; desk: CaseDesk; hasBundle: boolean }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (reason.trim() === '') return setError('만드는 까닭을 적어 주세요');
+    setError('');
+    const body = { reason: reason.trim() };
+    const result = await desk.run(async (send) => {
+      const { createOpsFraudCaseEvidenceBundle } = await investigations();
+      return send(['bundle', body], (key) => createOpsFraudCaseEvidenceBundle(detail.caseId, body, { headers: { 'Idempotency-Key': key } }));
+    });
+    if (!result.isDone) return setError(result.message);
+    setReason('');
+    toast.success('증거 묶음을 만들고 있습니다. 봉인되면 내보낼 수 있습니다');
+    await desk.reload.bundles();
+  };
+
+  return (
+    <form className="field" aria-label="증거 묶음 만들기" onSubmit={(e) => void submit(e)}>
+      <label className="col" style={{ gap: 6 }}>
+        <span className="label">{hasBundle ? '새 묶음을 만드는 까닭(필수)' : '만드는 까닭(필수)'}</span>
+        <input className="input" maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      {error ? <p className="error-msg" role="alert">{error}</p> : null}
+      <button className="btn btn-secondary btn-sm" type="submit" disabled={desk.isBusy} style={{ alignSelf: 'flex-start' }}>증거 묶음 만들기</button>
+    </form>
   );
 }

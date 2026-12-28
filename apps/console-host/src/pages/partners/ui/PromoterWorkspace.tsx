@@ -1,7 +1,7 @@
 // SCR-065 고른 파트너 하나의 작업대. 쓰던 계약 변경과 검토 초안이 모두 이 파트너의 것이라, 부르는 쪽이 key={파트너 ID}로 파트너마다 새로 연다.
-import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { contractTermsQuery, promoterDetailQuery } from '../model/promoter-queries';
+import { failureOf } from '@/shared/api/ops-read';
 import { useContractChange } from '../model/use-contract-change';
 import type { PromoterDesk } from '../model/use-promoter-desk';
 import { useSellerReview } from '../model/use-seller-review';
@@ -26,21 +26,16 @@ export interface PromoterWorkspaceProps {
   onTab(tab: PromoterTab): void;
   canWrite: boolean;
   canDecide: boolean;
+  isCs: boolean;
   desk: PromoterDesk;
 }
 
-export function PromoterWorkspace({ promoterId, listedName, tab, onTab, canWrite, canDecide, desk }: PromoterWorkspaceProps) {
-  const { setNotice } = desk;
+export function PromoterWorkspace({ promoterId, listedName, tab, onTab, canWrite, canDecide, isCs, desk }: PromoterWorkspaceProps) {
   const detailRead = useQuery({ ...promoterDetailQuery(promoterId) });
   const terms = useQuery({ ...contractTermsQuery(promoterId) });
   const detail = detailRead.data;
   const change = useContractChange(promoterId, desk);
   const review = useSellerReview({ promoterId, requestId: detail?.pendingSellerChange?.requestId ?? null, desk });
-
-  const isMissing = detailRead.isLoadingError || terms.isLoadingError;
-  useEffect(() => {
-    if (isMissing) setNotice({ tone: 'bad', text: '파트너사 상세를 불러오지 못했습니다.' });
-  }, [isMissing, setNotice]);
 
   return (
     <section className="widget" role="region" aria-labelledby="h-detail">
@@ -55,9 +50,16 @@ export function PromoterWorkspace({ promoterId, listedName, tab, onTab, canWrite
         ))}
       </div>
       <div className="widget-body" style={{ gap: 14 }}>
-        {tab === 'contract' ? <ContractTab detail={detail} terms={terms} canWrite={canWrite} change={change} /> : null}
-        {tab === 'seller' ? <SellerTab detail={detail} canDecide={canDecide} review={review} /> : null}
-        {tab === 'pg' ? <PgRegistrationTab /> : null}
+        {detailRead.isLoadingError ? (
+          <div className="row wrap" role="alert" style={{ gap: 8 }}>
+            <p className="t-sm">{failureOf(detailRead.error).status === 404 ? '파트너사를 찾을 수 없습니다. 목록에서 골라 주세요.' : '파트너사 상세를 불러오지 못했습니다.'}</p>
+            <button className="btn btn-outline btn-sm" type="button" onClick={() => void detailRead.refetch()}>다시 시도</button>
+          </div>
+        ) : null}
+        {detailRead.isPending ? <p className="t-sm muted" role="status">파트너사 정보를 불러오는 중…</p> : null}
+        {detail && tab === 'contract' ? <ContractTab detail={detail} terms={terms} canWrite={canWrite} change={change} /> : null}
+        {detail && tab === 'seller' ? <SellerTab detail={detail} canDecide={canDecide} review={review} /> : null}
+        {detail && tab === 'pg' ? <PgRegistrationTab detail={detail} isCs={isCs} onRetry={() => void detailRead.refetch()} /> : null}
       </div>
     </section>
   );

@@ -67,7 +67,7 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
     }
     if (out.kind !== 'done') return tellFailure(out);
     setDraft(null);
-    notify('저장했습니다. commander가 승인하면 운영 명령 7에서 고를 수 있습니다.');
+    notify('저장했습니다. commander가 승인하면 대기실 공지 명령에서 고를 수 있습니다.');
     await reload();
   };
 
@@ -78,7 +78,7 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
     const out = await actions.approveTemplate(versioned(row));
     setBusy(false);
     if (out.kind !== 'done') return tellFailure(out);
-    notify('승인했습니다. 이제 운영 명령 7에서 고를 수 있습니다.');
+    notify('승인했습니다. 이제 대기실 공지 명령에서 고를 수 있습니다.');
     await reload();
   };
 
@@ -91,15 +91,17 @@ export function useNoticeTemplates({ actions, active, setBusy, notify }: NoticeT
     /** 이미 만든 템플릿을 고치는 중인가. 그 id는 바꾸지 않는다 */
     isExisting: editing !== null,
     startNew: () => {
+      setError(null);
       setEditing(null);
       setDraft({ templateId: '', title: '', texts: { ...EMPTY_TEXTS } });
     },
     startEdit: (row: TemplateRow) => {
+      setError(null);
       setEditing(row);
       setDraft({ templateId: row.templateId, title: row.title, texts: { ...EMPTY_TEXTS, ...row.texts } });
     },
-    /** 탭을 옮길 때 쓰던 템플릿과 오류를 지운다 */
-    leave: () => {
+    /** 편집기를 닫거나 탭을 옮길 때 쓰던 템플릿과 오류를 지운다 */
+    close: () => {
       setError(null);
       setDraft(null);
     },

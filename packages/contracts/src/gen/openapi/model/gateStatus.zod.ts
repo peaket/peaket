@@ -15,7 +15,7 @@ export const gateStatusDevicesItemPlacementVersionMin = 0;
 
 
 export const GateStatus = zod.object({
-  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너 현황만 싣는다(ADR-0536)'),
+  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너·관제 현황만 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
@@ -32,12 +32,12 @@ export const GateStatus = zod.object({
 })).optional(),
   "entriesByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장한 티켓 수(입장 방향으로 통과). 나갔다 다시 들어온 티켓은 한 번만 센다. 입장이 없는 구역은 싣지 않는다'),
   "rejectsByReason": zod.record(zod.string(), zod.int()).optional().describe('거부 사유별 건수. 0건인 사유는 싣지 않는다'),
-  "checksByReason": zod.record(zod.string(), zod.int()).optional().describe('확인 필요 사유(퇴장 기록 없음·입장 기록 없음)별 건수. 0건인 사유는 싣지 않는다. 파트너 현황만 싣는다'),
+  "checksByReason": zod.record(zod.string(), zod.int()).optional().describe('확인 필요 사유(퇴장 기록 없음·입장 기록 없음)별 건수. 0건인 사유는 싣지 않는다. 파트너·관제 현황만 싣는다'),
   "openFlags": zod.int().optional(),
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
   "entryClosedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다')
+}).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다(관제 응답은 배치한 기기만)')
 
 export type GateStatus = zod.input<typeof GateStatus>;
 export type GateStatusOutput = zod.output<typeof GateStatus>;

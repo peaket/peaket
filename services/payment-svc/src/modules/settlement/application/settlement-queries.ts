@@ -5,6 +5,7 @@ import {
   awaitingSettlementAmount,
   dateOnly,
   type KycNotice,
+  type OpsStatementView,
   type PayoutBatchDetail,
   payoutBatchView,
   type Pg,
@@ -15,6 +16,7 @@ import {
   type StatementDisputeCaseView,
   statementDisputeCaseView,
   type StatementKind,
+  type StatementRecord,
   type StatementView,
   statementView,
 } from '../domain/settlement.js';
@@ -96,8 +98,13 @@ export class SettlementQueries {
     });
   }
 
-  async listAll(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementView[]> {
-    return (await this.d.store.listStatements(filter)).map(statementView);
+  async listAll(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<OpsStatementView[]> {
+    const rows = await this.d.store.listStatements(filter);
+    return this.#opsViews(rows, await this.d.store.promoterNames(rows.map((s) => s.promoterId)));
+  }
+
+  #opsViews(rows: readonly StatementRecord[], names: ReadonlyMap<string, string>): OpsStatementView[] {
+    return rows.map((s) => ({ ...statementView(s), promoterName: names.get(s.promoterId) ?? null }));
   }
 
   async listBatches(filter: { pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; status?: readonly string[] | undefined; limit: number }) {
@@ -136,13 +143,16 @@ export class SettlementQueries {
         this.d.store.listHeldStatements(batch.pg, batch.pgStore, batch.payoutDate),
       ]);
       const promoterIds = [...new Set([...statements, ...holds].map((s) => s.promoterId))];
-      const kycNotices = await Promise.all(promoterIds.map((id) => this.kycNotice(id, batch.payoutDate, batch.pgStore)));
+      const [names, kycNotices] = await Promise.all([
+        this.d.store.promoterNames(promoterIds),
+        Promise.all(promoterIds.map((id) => this.kycNotice(id, batch.payoutDate, batch.pgStore))),
+      ]);
       return {
         batch: payoutBatchView(batch),
-        statements: statements.map(statementView),
+        statements: this.#opsViews(statements, names),
         payouts,
-        holds: holds.map(statementView),
-        kycNotices,
+        holds: this.#opsViews(holds, names),
+        kycNotices: kycNotices.map((k) => ({ ...k, promoterName: names.get(k.promoterId) ?? null })),
       };
     });
   }

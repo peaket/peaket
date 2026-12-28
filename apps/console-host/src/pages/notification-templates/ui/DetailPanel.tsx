@@ -1,15 +1,19 @@
-// SCR-073 상세(d5 §7.20): 본문 미리보기(변수 강조)·문자 대체·검토 항목·해시·git SHA·제공자 시간선·반려 사유·이전 판.
+// SCR-073 상세(d5 §7.20): 본문 미리보기(변수 강조)·문자 대체·검토 항목·이전 판과 비교·해시·git SHA·제공자 시간선·반려 사유.
 // 역할별 단추는 보이기만 막고 서버가 다시 막는다. 제출자와 같은 commander는 활성 단추를 미리 막는다(2인 규칙).
 import type { OpsNotificationTemplateDetail } from '@peaket/api-client/model';
+import { StaffName } from '@/features/staff-name';
+import { loginHref } from '@/shared/lib/login-document';
 import {
   CHECK_IDS,
   CHECK_LABEL,
-  daysSince,
+  EMPHASIZE_LABEL,
   EVENT_LABEL,
+  MESSAGE_TYPE_LABEL,
   nextAction,
   notificationAvailability,
-  PROVIDER_STATUS_LABEL,
+  providerStatusLabel,
   REJECT_REASON_LABEL,
+  reviewPeriodText,
   shortHash,
   splitVariables,
   stampKst,
@@ -21,6 +25,10 @@ import {
   type NotificationLayout,
   type NotificationRole,
 } from '../model/notification-templates';
+import { VersionCompare } from './VersionCompare';
+
+/** 모르는 사유 코드는 보이지 않는다 */
+const rejectReasonLabel = (code: string): string => REJECT_REASON_LABEL[code] ?? '확인 필요';
 
 export interface DetailProblem {
   readonly status: number;
@@ -79,35 +87,39 @@ export function DetailPanel({
         <button className="btn btn-ghost btn-sm" type="button" onClick={onBack}>
           ← 목록
         </button>
-        <h1 style={{ margin: 0 }}>{templateTitle(detail)}</h1>
+        <h1 className="t-xl" style={{ margin: 0 }}>{templateTitle(detail)}</h1>
         <span className={`badge ${STATUS_TONE[detail.status]}`}>{STATUS_LABEL[detail.status]}</span>
-        {detail.providerStatus ? <span className="badge badge-outline">{PROVIDER_STATUS_LABEL[detail.providerStatus] ?? detail.providerStatus}</span> : null}
+        {detail.providerStatus && detail.providerStatus !== detail.status ? <span className="badge badge-outline">제공자 {providerStatusLabel(detail.providerStatus)}</span> : null}
       </div>
 
       {problem ? (
-        <div className="banner banner-warning" role="alert">
-          {problem.message}
-          {problem.status === 401 ? (
-            <span>
-              {' '}
-              <a href="/login">로그인</a>
-            </span>
-          ) : null}
+        <div className="banner banner-warning desk-notice" role="alert">
+          <div className="banner-body">
+            {problem.message} {problem.status === 401 ? <a className="link" href={loginHref()}>로그인</a> : null}
+          </div>
         </div>
       ) : null}
       {detail.status === 'SUSPENDED' ? (
         <div className="banner banner-warning" role="alert">
-          제공자가 이 판을 정지·삭제했습니다. 알림톡을 멈추고 문자 대체로 보내고 있습니다.
+          제공자가 이 판을 정지했습니다. 알림톡을 멈추고 문자 대체로 보냅니다.
         </div>
       ) : null}
       {detail.providerStatus === 'UNKNOWN' ? (
         <div className="banner banner-warning" role="note">
-          제공자 상태를 확인하지 못했습니다. 제출 결과는 모를 수 있습니다. [상태 새로 고침]으로 같은 템플릿 코드를 다시 확인해 주세요.
+          <div className="banner-body">제공자 상태를 확인하지 못했습니다. 제출 결과는 모를 수 있습니다. 같은 템플릿 코드로 다시 확인합니다.</div>
+          <button
+            className="btn btn-outline btn-sm"
+            type="button"
+            disabled={!canRefresh.allowed || busy}
+            onClick={onRefresh}
+          >
+            지금 다시 확인
+          </button>
         </div>
       ) : null}
       {detail.rejectReasonCode ? (
         <div className="banner banner-warning" role="note">
-          반려 사유: {REJECT_REASON_LABEL[detail.rejectReasonCode] ?? detail.rejectReasonCode}
+          반려 사유: {rejectReasonLabel(detail.rejectReasonCode)}
         </div>
       ) : null}
 
@@ -169,6 +181,17 @@ export function DetailPanel({
             </div>
           </section>
 
+          <section className="widget" aria-labelledby="nt-compare-h">
+            <div className="widget-head">
+              <h2 className="t-sm fw-b" id="nt-compare-h">
+                이전 판과 비교
+              </h2>
+            </div>
+            <div className="widget-body" style={{ padding: 16 }}>
+              {detail.previousTemplateId ? <VersionCompare detail={detail} previousId={detail.previousTemplateId} /> : <p className="t-sm muted">이 종류와 언어의 첫 판입니다.</p>}
+            </div>
+          </section>
+
           <section className="widget" aria-labelledby="nt-meta-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="nt-meta-h">
@@ -185,25 +208,21 @@ export function DetailPanel({
                 <dd className="t-sm" style={{ margin: 0 }} title={detail.contentSha256}>
                   {shortHash(detail.contentSha256)}
                 </dd>
-                <dt className="t-xs muted">git SHA</dt>
+                <dt className="t-xs muted">코드 판(git)</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
                   {detail.gitSha}
                 </dd>
                 <dt className="t-xs muted">분류</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
-                  카테고리 {detail.categoryCode ?? '없음'} · {detail.messageType} · {detail.emphasizeType}
+                  카테고리 {detail.categoryCode ?? '없음'} · {MESSAGE_TYPE_LABEL[detail.messageType ?? ''] ?? '확인 필요'} · {EMPHASIZE_LABEL[detail.emphasizeType ?? ''] ?? '확인 필요'}
                 </dd>
                 <dt className="t-xs muted">제공자</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
-                  {detail.provider ?? '제출 전'} {detail.providerTemplateId ? `· ${detail.providerTemplateId}` : ''}
-                </dd>
-                <dt className="t-xs muted">이전 판</dt>
-                <dd className="t-sm" style={{ margin: 0 }}>
-                  {detail.previousVersion === null ? '없음' : `v${detail.previousVersion}`}
+                  {detail.provider === 'SOLAPI' ? '솔라피' : detail.provider ? '확인 필요' : '제출 전'} {detail.providerTemplateId ? `· ${detail.providerTemplateId}` : ''}
                 </dd>
                 <dt className="t-xs muted">검토 기간</dt>
                 <dd className="t-sm" style={{ margin: 0 }}>
-                  등록 뒤 {daysSince(detail.createdAt)}일
+                  {reviewPeriodText(detail)}
                 </dd>
               </dl>
             </div>
@@ -287,6 +306,7 @@ export function DetailPanel({
                   상태 새로 고침
                 </button>
               ) : null}
+              {showRefresh && !canRefresh.allowed ? <p className="t-xs muted">상태 새로 고침은 operator·commander가 합니다.</p> : null}
               {showRetire ? (
                 <button
                   className="btn btn-danger"
@@ -301,7 +321,7 @@ export function DetailPanel({
               ) : null}
               {showRetire && !canRetire.allowed ? <p className="t-xs muted">{canRetire.reason}</p> : null}
               {!anyAction ? <p className="t-xs muted">지금 이 판에서 할 수 있는 일이 없습니다.</p> : null}
-              <p className="t-xs muted">활성하면 새 작업부터 이 판으로 갑니다. 진행 중 작업은 옛 판으로 24시간 [가정] 동안 갑니다.</p>
+              {showActivate ? <p className="t-xs muted">활성하면 새 작업부터 이 판으로 갑니다. 진행 중인 작업은 24시간 동안 옛 판으로 갑니다.</p> : null}
             </div>
           </section>
 
@@ -312,15 +332,15 @@ export function DetailPanel({
               </h2>
             </div>
             <div className="widget-body" style={{ padding: 16 }}>
-              {detail.events.length === 0 ? <p className="muted">사건이 없습니다.</p> : null}
+              {detail.events.length === 0 ? <p className="muted">아직 기록이 없습니다.</p> : null}
               <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 10 }}>
                 {detail.events.map((event) => (
                   <li key={event.eventId} className="col" style={{ gap: 2 }}>
-                    <span className="t-sm fw-b">{EVENT_LABEL[event.event] ?? event.event}</span>
+                    <span className="t-sm fw-b">{EVENT_LABEL[event.event] ?? '확인 필요'}</span>
                     <span className="t-xs muted">{stampKst(event.createdAt)}</span>
                     <span className="t-xs muted">
-                      {event.actorId ? `행위자 ${event.actorId.slice(0, 8)}…` : 'system'}
-                      {event.reasonCode ? ` · ${event.reasonCode}` : ''}
+                      {event.actorId ? <StaffName accountId={event.actorId} /> : '시스템'}
+                      {event.reasonCode ? ` · ${rejectReasonLabel(event.reasonCode)}` : ''}
                     </span>
                     {event.note ? <span className="t-xs">{event.note}</span> : null}
                   </li>

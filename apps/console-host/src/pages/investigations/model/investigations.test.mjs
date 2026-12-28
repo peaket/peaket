@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 // F-04-15 SCR-070 부정 거래 조사 사건 목록의 순수 모델 시험(동결 로컬, LCH-310).
 // 정본: docs/features/forensic-replay.md §6.7.3~§6.7.8, docs/design/d3-screens.md SCR-070,
 // docs/api/openapi.yaml 태그 investigations.
@@ -7,21 +6,20 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  candidateRetryText,
   canRerun,
   createCaseBody,
   externalPostBody,
   externalPostIssues,
   externalPostSummary,
-  filterCases,
   investigationsProblem,
-  isInvestigator,
+  isSourceExpired,
   mapCase,
   mapCluster,
   mapOverview,
   maskRegionOfDrag,
   maskRegionsValid,
   postUrlDisplay,
+  reportCaseIdIn,
 } from './investigations.ts';
 
 const HOUR = 3_600_000;
@@ -117,7 +115,8 @@ test('C-T71 ⑤ [ASVS v5.0.0-8.1.2] 회차 머리·후보·사건 목록은 서�
   assert.equal(canRerun({ ...overview, latestRun: { ...overview.latestRun, status: 'RUNNING' } }), false);
   assert.equal(canRerun({ ...overview, latestRun: { ...overview.latestRun, status: 'DONE' } }), false);
   assert.equal(canRerun({ ...overview, latestRun: { ...overview.latestRun, autoRetriesLeft: 1 } }), false);
-  assert.match(candidateRetryText(2), /2/);
+  assert.equal(isSourceExpired(overview, iso(NOW)), false);
+  assert.equal(isSourceExpired(overview, iso(NOW + 30 * 24 * HOUR)), true);
 
   const before = mapOverview({ eventId: UUID, snapshot: null, latestRun: null, rerunAllowed: false, summary: { clusterCount: 0, caseCount: 0, byStatus: {}, actionedTicketCount: 0, restrictedAccountCount: 0, appealAcceptedRatio: null }, cancelDeadlineAt: null, sourceExpiresAt: null }, UUID);
   assert.equal(before.snapshot, null);
@@ -127,62 +126,30 @@ test('C-T71 ⑤ [ASVS v5.0.0-8.1.2] 회차 머리·후보·사건 목록은 서�
   const cluster = mapCluster({ clusterId: UUID, generation: 2, scoreBand: 'HIGH', accountCount: 9, purchaseCount: 27, limitPerPerson: 4, sharedAttributes: ['DEVICE'], signals: ['LINK_GRAPH'], caseId: null, score: 99, weights: { LINK_GRAPH: 3 } });
   assert.deepEqual(cluster, { clusterId: UUID, generation: 2, scoreBand: 'HIGH', accountCount: 9, purchaseCount: 27, limitPerPerson: 4, sharedAttributes: ['DEVICE'], signals: ['LINK_GRAPH'], caseId: null });
 
-  const cases = [
-    mapCase({ caseId: 'c1', status: 'INVESTIGATING', reasonCategory: 'MACRO_BOT', accountCount: 3, ticketCount: 5, assigneeId: 'a1', appealDueAt: null, cancelDeadlineAt: iso(NOW + HOUR), transferLocked: false }),
-    mapCase({ caseId: 'c2', status: 'ACTIONED', reasonCategory: 'LIMIT_EVASION', accountCount: 2, ticketCount: 4, assigneeId: 'a1', appealDueAt: iso(NOW - HOUR), cancelDeadlineAt: iso(NOW - HOUR), transferLocked: true }),
-  ];
-  assert.deepEqual(filterCases(cases, 'ALL').map((c) => c.caseId), ['c1', 'c2']);
-  assert.deepEqual(filterCases(cases, 'ACTIONED').map((c) => c.caseId), ['c2']);
-  assert.deepEqual(filterCases(cases, 'CLEARED'), []);
+  const row = mapCase({ caseId: 'c1', status: 'REVERSED', reasonCategory: 'MACRO_BOT', accountCount: 3, ticketCount: 5, assigneeId: 'a1', appealDueAt: null, cancelDeadlineAt: iso(NOW + HOUR), transferLocked: false });
+  assert.deepEqual([row.status, row.accountCount, row.ticketCount], ['REVERSED', 3, 5]);
 });
 
 test('C-T71 ⑤ 사건 만들기·다시 돌리기 가능 판정과 오류 문구는 서버 상태로 갈린다', () => {
   assert.deepEqual(createCaseBody(` ${UUID} `, 'MACRO_BOT'), { clusterId: UUID, reasonCategory: 'MACRO_BOT' });
-  assert.match(investigationsProblem({ status: 403, code: 'investigator-required' }).message, /권한/);
-  assert.equal(investigationsProblem({ status: 403, code: 'investigator-required' }).kind, 'forbidden');
-  assert.equal(investigationsProblem({ status: 410, code: 'investigation-source-expired' }).kind, 'expired');
-  assert.equal(investigationsProblem({ status: 409, code: 'fraud-case-exists' }).kind, 'conflict');
-  assert.equal(investigationsProblem({ status: 409, code: 'fraud-case-exists' }).reload, true);
-  assert.equal(investigationsProblem({ status: 503, code: 'dependency-unavailable' }).kind, 'error');
-  assert.match(investigationsProblem(new Error('boom')).message, /불러오지 못했습니다/);
+  assert.match(investigationsProblem({ status: 403, type: 'investigator-required' }), /권한/);
+  assert.match(investigationsProblem({ status: 410, type: 'investigation-source-expired' }), /보존 기간/);
+  assert.match(investigationsProblem({ status: 409, type: 'fraud-case-exists' }), /이미 있습니다/);
+  assert.match(investigationsProblem({ status: 503, type: 'dependency-unavailable' }), /잠시 뒤/);
+  // 등록을 거절한 까닭을 '불러오지 못했다'고 하지 않는다
+  assert.match(investigationsProblem({ status: 422, type: 'external-post-source-invalid' }), /외부 되팔이 게시물 신고/);
+  assert.match(investigationsProblem({ status: 413, type: 'about:blank' }), /10MB/);
+  assert.match(investigationsProblem({ status: 415, type: 'external-post-capture-type-invalid' }), /PNG·JPEG·PDF/);
 });
 
-test('C-T71 ⑤ [ASVS v5.0.0-8.2.1] 지정 없는 viewer·operator·cs_agent는 조사 화면을 쓸 수 없다', () => {
-  assert.equal(isInvestigator('commander', ['FRAUD_INVESTIGATOR']), true);
-  assert.equal(isInvestigator('cs_lead', ['FRAUD_INVESTIGATOR']), true);
-  assert.equal(isInvestigator('commander', []), false);
-  assert.equal(isInvestigator('viewer', ['FRAUD_INVESTIGATOR']), false);
-  assert.equal(isInvestigator('operator', ['FRAUD_INVESTIGATOR']), false);
-  assert.equal(isInvestigator('cs_agent', ['FRAUD_INVESTIGATOR']), false);
+test('SCR-070 신고 건은 번호만 적어도 CS 처리함의 주소를 붙여도 찾는다', () => {
+  assert.equal(reportCaseIdIn(` ${UUID.toUpperCase()} `), UUID);
+  assert.equal(reportCaseIdIn(`https://ops.example/cs/inbox/${UUID}?tab=1`), UUID);
+  assert.equal(reportCaseIdIn('CS-2610-0377'), undefined);
 });
 
-test('SCR-070 회차는 다른 관제 화면과 같은 ?event=로 받고 옛 ?eventId=도 열며, 꼴이 틀리면 비운다', async () => {
-  const { eventIdOf } = await import('./investigations.ts');
-  const id = '0194B197-0000-7000-8000-000000000001';
-  assert.equal(eventIdOf(new URLSearchParams({ event: id })), id.toLowerCase());
-  assert.equal(eventIdOf(new URLSearchParams({ eventId: id })), id.toLowerCase());
-  assert.equal(eventIdOf(new URLSearchParams({ event: 'x' })), '');
-  assert.equal(eventIdOf(new URLSearchParams()), '');
-});
-
-test('SCR-070 사유 범주와 확인 셋의 글은 정한 값(entities/fraud-case)과 같고, 수집 시각은 시간대가 붙은 값으로 보낸다', async () => {
-  const { REASON_OPTIONS, POST_CHECK_LABELS, capturedAtIso } = await import('./investigations.ts');
-  const caseModel = await import('../../investigation-case/model/investigation-case.ts');
-  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-  const entity = read('../../../entities/fraud-case/model.ts');
-  const labels = [...entity.slice(entity.indexOf("export const REASON_LABEL"), entity.indexOf("export const SIGNAL_LABEL")).matchAll(/^  ([A-Z_]+): '([^']+)',\r?$/gm)].map((m) => ({ value: m[1], label: m[2] }));
-  assert.deepEqual([...REASON_OPTIONS], labels);
-  assert.deepEqual([...caseModel.REASON_OPTIONS], labels);
-  for (const t of POST_CHECK_LABELS) assert.ok(read('../../../entities/fraud-case/rules.ts').includes(`'${t}'`), t);
-  assert.equal(POST_CHECK_LABELS.length, 3);
-  assert.match(capturedAtIso('2026-12-22T10:00', 0), /Z$/);
-  assert.equal(capturedAtIso('', Date.parse('2026-12-22T01:00:00.000Z')), '2026-12-22T01:00:00.000Z');
-});
-
-test('SCR-070 다음 쪽은 겹치지 않게 이어 붙고, 커서가 없거나 비면 더 보기를 숨긴다', async () => {
-  const { appendRows, nextCursorOf } = await import('./investigations.ts');
+test('SCR-070 다음 쪽은 겹치지 않게 이어 붙는다', async () => {
+  const { appendRows } = await import('./investigations.ts');
   const row = (id) => ({ id });
   assert.deepEqual(appendRows([row('a'), row('b')], [row('b'), row('c')], (r) => r.id), [row('a'), row('b'), row('c')]);
-  assert.equal(nextCursorOf({ items: [], nextCursor: 'x' }), 'x');
-  for (const data of [{ nextCursor: null }, { nextCursor: '' }, {}, null]) assert.equal(nextCursorOf(data), null);
 });

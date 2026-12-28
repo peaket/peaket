@@ -78,5 +78,7 @@ export function contractProblemMessage(err: unknown): string {
   if (status === 404) return '파트너사를 찾을 수 없습니다.';
   if (status === 503) return '승인 업무 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   if (status === 403) return '이 역할은 계약을 바꿀 수 없습니다.';
-  return '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  // 답이 오지 않았다. 이미 처리됐을 수 있어 실패라고 적지 않는다(같은 내용은 같은 멱등 키로 나간다)
+  if (!status) return '서버의 답을 받지 못해 처리되었는지 알 수 없습니다. 같은 내용으로 다시 보내 주세요. 한 번만 처리됩니다.';
+  return '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 }

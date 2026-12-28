@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { OpsWidgetRtSalesSummaryFunnel } from './opsWidgetRtSalesSummaryFunnel';
 import type { OpsWidgetRtSalesSummarySectionsItem } from './opsWidgetRtSalesSummarySectionsItem';
 import type { OpsWidgetRtSalesSummarySource } from './opsWidgetRtSalesSummarySource';
 import type { OpsWidgetRtSalesSummaryWidgetKey } from './opsWidgetRtSalesSummaryWidgetKey';
@@ -42,6 +43,8 @@ export interface OpsWidgetRtSalesSummary {
   queueEntries: number;
   /** 구역별 판매 좌석·잔여석(히트맵). 잔여석을 모르면 remaining null */
   sections: OpsWidgetRtSalesSummarySectionsItem[];
+  /** 판매 시작부터 센 퍼널 다섯 단계(잠정값, analytics F3 차례) */
+  funnel?: OpsWidgetRtSalesSummaryFunnel;
   /** 이 값의 신선도(초, 누적·1초 칸 두 길 가운데 큰 값, NFR-009 판정은 p95 5초 미만). 모르면 3600 */
   freshnessSeconds: number;
   /** 신선도 p95가 5초를 넘은 상태가 3분 넘게 이어져 실시간 표 패널을 Prometheus 대체 표시로 바꿀 때(5분 정상이면 되돌림, ADR-0078 결정 2) */

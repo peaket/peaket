@@ -21,6 +21,7 @@ export type FraudEventOverviewSummary = {
   byStatus?: FraudEventOverviewSummaryByStatus;
   /** 조치로 취소한 표 수 */
   actionedTicketCount?: number;
+  /** 이 회차의 사건으로 지금 이용 제한 중인 계정 수 */
   restrictedAccountCount?: number;
   /**
      * 소명 판단을 받은 계정이 없으면 null

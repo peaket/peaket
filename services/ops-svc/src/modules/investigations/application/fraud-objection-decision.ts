@@ -9,7 +9,7 @@ import { lastActionResultRows, lastActionTargets } from './action-copies.js';
 import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
 import { calendarOf, type FraudActionActor, type FraudActionsDeps } from './fraud-action-deps.js';
-import { approvalRequestError, domainRule } from './fraud-action-rules.js';
+import { approvalRequestError, domainRule, openStatuses } from './fraud-action-rules.js';
 import { notifiedOfAction } from './fraud-case-changes.js';
 import { noteCase, noteEvent } from './fraud-case-notes.js';
 import { openCompensations, priorityForAccount } from './fraud-objection-redress.js';
@@ -30,11 +30,14 @@ export class FraudObjectionDecision {
 
   async decideObjections(actor: FraudActionActor & { accountId: string }, c: FraudCaseRecord, decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[], along?: WrittenAlong): Promise<FraudCaseRecord> {
     const restricted = this.d.restrictions ? await this.d.restrictions.activeForCase(c.caseId) : [];
-    const r = domainRule(() => decideObjections({ case: c, decisions, nowMs: this.d.now(), reversalComplete: false, restrictedAccountIds: restricted.map((x) => x.accountId) }));
+    const restrictedIds = new Set(restricted.map((x) => x.accountId));
+    const liftingAccountIds = await this.#liftingAccounts(c);
+    const r = domainRule(() => decideObjections({ case: c, decisions, nowMs: this.d.now(), reversalComplete: false, restrictedAccountIds: [...restrictedIds], liftingAccountIds }));
     let next = { ...r.next, events: r.next.events.map((e) => (e.kind === 'OBJECTION_DECIDED' && e.actorId === null ? { ...e, actorId: actor.accountId } : e)) };
     let events = [...(along?.events ?? []), ...r.events].map((e) => (e.kind === 'OBJECTION_DECIDED' && e.actorId === null ? { ...e, actorId: actor.accountId } : e));
     const granted: Record<string, unknown>[] = [];
-    for (const d of decisions.filter((x) => x.decision === 'ACCEPTED' && !r.liftAccountIds.includes(x.accountId))) {
+    // 제한이 걸린 계정의 우선 구매는 풀기가 끝난 뒤에 연다(제한 중에는 살 수 없다, forensic-replay §6.7.5)
+    for (const d of decisions.filter((x) => x.decision === 'ACCEPTED' && !restrictedIds.has(x.accountId))) {
       const grants = await priorityForAccount(this.d, c, c.caseId, d.accountId, actor.accountId);
       if (grants.length > 0) {
         granted.push(...grants);
@@ -52,7 +55,7 @@ export class FraudObjectionDecision {
       }
     }
     const actioned = activeMembers(next).filter(notifiedOfAction);
-    if (r.liftAccountIds.length === 0 && actioned.length > 0 && actioned.every((m) => m.objectionResult === 'ACCEPTED')) {
+    if (next.status !== 'OBJECTED' && actioned.length > 0 && actioned.every((m) => m.objectionResult === 'ACCEPTED')) {
       next.events = next.events.filter((e) => !(e.kind === 'ACTIONED' && e.detail?.reason === 'OBJECTIONS_DECIDED'));
       events = events.filter((e) => !(e.kind === 'ACTIONED' && e.detail?.reason === 'OBJECTIONS_DECIDED'));
       next.status = 'REVERSED';
@@ -110,11 +113,17 @@ export class FraudObjectionDecision {
       }
     }
     try {
-      for (const id of r.liftAccountIds) await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId: c.caseId, accountId: id, decision: 'ACCEPTED', reason: decisions.find((d) => d.accountId === id)?.reason ?? '', restrictionLifted: false });
+      for (const id of r.liftAccountIds) await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId: c.caseId, accountId: id, decision: 'ACCEPTED', reason: next.members.find((m) => m.accountId === id)?.objectionDecisionReason ?? '', restrictionLifted: false });
       for (const d of decisions) if (d.decision === 'REJECTED') await this.d.notifier.objectionDecided({ eventId: c.eventId, caseId: c.caseId, accountId: d.accountId, decision: 'REJECTED', reason: d.reason, restrictionLifted: false });
     } catch {
       await noteCase(this.d, c.caseId, 'NOTICE_FAILED');
     }
     return next;
+  }
+
+  /** 아직 끝나지 않은 풀기 승인의 대상 계정 */
+  async #liftingAccounts(c: FraudCaseRecord): Promise<readonly string[]> {
+    const last = c.approvalId ? await this.d.approvals.get(c.approvalId) : null;
+    return last?.action === 'LIFT_RESTRICTION' && openStatuses.includes(last.status) ? last.accountIds : [];
   }
 }

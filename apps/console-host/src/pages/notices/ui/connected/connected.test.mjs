@@ -16,7 +16,9 @@ globalThis.__CONSOLE_BUILD__ = 'mf';
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
 const { MemoryRouter } = await import('react-router');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
+const EDITOR = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2bc0ffee';
 const E = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const NOW = Date.parse('2026-11-25T03:00:00.000Z');
 const TEXTS = { ko: '안내 문구', en: 'Notice', ja: '案内', zh: '通知' };
@@ -24,14 +26,15 @@ const TEXTS = { ko: '안내 문구', en: 'Notice', ja: '案内', zh: '通知' };
 async function render(file, name, props) {
   const mod = await import(`./${file}`);
   assert.equal(typeof mod[name], 'function', `${file}에 ${name}이 없다`);
-  return renderToString(createElement(MemoryRouter, { initialEntries: ['/notices'] }, createElement(mod[name], props)));
+  // 저장자와 회차의 이름은 서버 값 캐시에서 읽는다. 여기서는 비어 있어 끝자리로 보인다
+  return renderToString(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(MemoryRouter, { initialEntries: ['/notices'] }, createElement(mod[name], props))));
 }
 async function view(over = {}) {
   const { homeLayoutView } = await import('../../model/home-layout.ts');
   return homeLayoutView(
     {
       version: 7,
-      updatedBy: '민호(operator)',
+      updatedBy: EDITOR,
       updatedAt: '2026-11-20T03:00:00.000Z',
       banners: [
         {
@@ -197,7 +200,8 @@ test('F-03-5 T11 [ASVS v5.0.0-8.1.2] 마지막 저장자·시각은 보이고 up
     busy: false,
   });
   const text = textOf(html);
-  assert.ok(text.includes('민호(operator)'), '마지막 저장자');
+  // 서버는 저장한 사람의 계정 ID를 준다. ID를 다 보이지 않고, 이름을 모르면 끝자리만 적는다
+  assert.ok(text.includes('계정 …c0ffee') && !text.includes(EDITOR), '마지막 저장자');
   assert.ok(text.includes('11/20') || text.includes('2026-11-20'), '마지막 저장 시각');
   const inputs = elements(html, 'input').map((i) => i.name ?? i.id ?? '');
   assert.equal(inputs.some((n) => /updatedBy|updatedAt/i.test(n)), false);

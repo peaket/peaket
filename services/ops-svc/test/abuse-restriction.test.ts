@@ -222,9 +222,9 @@ const harness = async () => {
     expect(out.status).toBe('DONE');
     return queue.copies.get(accountId)!;
   };
-  /** cs_lead가 보는 승인 업무 가운데 예매 제한(BOOKING_RESTRICTION) */
-  const restrictionApprovals = async () => {
-    const r = await s.http.inject({ method: 'GET', url: '/v1/ops/approval-requests?limit=100', headers: as('cs_lead') });
+  /** 그 사람(기본 cs_lead)이 보는 승인 업무 가운데 예매 제한(BOOKING_RESTRICTION) */
+  const restrictionApprovals = async (headers = as('cs_lead'), limit = 100) => {
+    const r = await s.http.inject({ method: 'GET', url: `/v1/ops/approval-requests?limit=${limit}`, headers });
     expect(r.statusCode, r.payload).toBe(200);
     return (json(r).items as Array<Record<string, any>>).filter((i) => i.kind === 'BOOKING_RESTRICTION');
   };
@@ -347,6 +347,23 @@ describe('R-T13 취소 남용 표시는 표시만 하고 cs_lead 확인 뒤에 �
     expect((await h.getApproval(id)).body.status).toBe('PENDING_APPROVAL');
     expect([h.queue.calls, h.purchase.calls, h.views.sent.length]).toEqual([0, 0, 0]);
     expect((await h.casesOf('ABUSE_FLAG')).map((c) => c.status)).toEqual(['OPEN']);
+  });
+
+  test('SCR-046 예매 제한 승인 업무는 cs_lead와 넘긴 사람만 본다. 그 밖의 역할에는 목록에 줄이 없고 상세는 없는 업무와 같은 404다', async () => {
+    const h = await harness();
+    for (let n = 0; n < 3; n += 1) expect((await h.flag(randomUUID())).body.accepted).toBe(true);
+    const [bySystem] = await h.restrictionApprovals();
+    const agent = h.as('cs_agent');
+    const handedOver = randomUUID();
+    // 시스템이 만든 업무가 뒤에 더 쌓여도 넘긴 사람의 줄은 limit에 밀려 빠지지 않는다
+    await h.kit.abuse.confirmations!.requestIn(undefined, { abuseCaseId: handedOver, accountId: randomUUID(), reasonText: '현장 확인', nowMs: h.clock.now() - 1, requestedBy: agent['x-user-id']!, requesterRole: 'cs_agent' });
+    const listed = async (who: Record<string, string>) => (await h.restrictionApprovals(who, 1)).map((i) => i.targetRef);
+    expect(await listed(agent)).toEqual([handedOver]);
+    expect(await listed(h.as('commander'))).toEqual([]);
+    expect(await listed(h.as('operator'))).toEqual([]);
+    const id = String(bySystem!.approvalId);
+    for (const role of ['operator', 'commander', 'cs_agent'] as const) expect([role, (await h.getApproval(id, h.as(role))).status]).toEqual([role, 404]);
+    expect((await h.getApproval(id)).status).toBe(200);
   });
 
   test('R-T13 ⑤ 소명 기한 − 1ms에 낸 소명은 계정 링크를 먼저 적고 SUBMITTED이며 풀기 승인 업무 하나(같은 소명을 다시 내도 하나)가 생긴다. cs_lead가 받아들이면 두 곳에서 LIFTED(판 + 1)로 풀린 뒤 DONE이고 소명 건을 시스템이 닫는다', async () => {

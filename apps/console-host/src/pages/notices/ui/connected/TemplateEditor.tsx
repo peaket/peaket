@@ -1,6 +1,6 @@
 // 템플릿 작성·고치기(SCR-068, d5 §7.16). 네 언어가 모두 있어야 저장·승인 요청할 수 있다.
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
-import { NOTICE_LANGS, TEXT_MAX, missingLanguages, templateIssue, type NoticeLayout, type NoticeRole, type NoticeTexts } from '../../model/notices';
+import { NOTICE_LANGS, NOTICE_LANG_LABEL, TEXT_MAX, missingLanguages, templateIssue, type NoticeLayout, type NoticeRole, type NoticeTexts } from '../../model/notices';
 import type { TemplateDraft } from '../../model/use-notice-templates';
 
 export function TemplateEditor({
@@ -8,6 +8,7 @@ export function TemplateEditor({
   layout,
   draft,
   isExisting,
+  error = null,
   onChange,
   onSave,
   onClose,
@@ -18,6 +19,8 @@ export function TemplateEditor({
   draft: TemplateDraft;
   /** 이미 만든 템플릿이면 id를 바꾸지 못한다 */
   isExisting: boolean;
+  /** 저장이 거절된 까닭 */
+  error?: string | null;
   onChange: (draft: TemplateDraft) => void;
   onSave: () => void;
   onClose: () => void;
@@ -30,7 +33,15 @@ export function TemplateEditor({
   const set = (patch: Partial<TemplateDraft>) => onChange({ ...draft, ...patch });
   const setText = (lang: keyof NoticeTexts, value: string) => onChange({ ...draft, texts: { ...draft.texts, [lang]: value } });
   return (
-    <section className="widget" aria-labelledby="h-edit">
+    <form
+      className="widget"
+      aria-labelledby="h-edit"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!issue && !busy) onSave();
+      }}
+    >
       <div className="widget-head">
         <h2 className="t-sm fw-b" id="h-edit">
           템플릿 편집 · {draft.title || '새 템플릿'}
@@ -57,7 +68,7 @@ export function TemplateEditor({
         {NOTICE_LANGS.map((lang) => (
           <div className="field" key={lang}>
             <label className="label" htmlFor={`te-${lang}`}>
-              {lang} 문구 {missing.includes(lang) ? '(필수, 빠짐)' : '(필수)'}
+              {NOTICE_LANG_LABEL[lang]}({lang}) 문구 {missing.includes(lang) ? '(필수, 빠짐)' : '(필수)'}
             </label>
             <textarea
               className="textarea"
@@ -79,23 +90,26 @@ export function TemplateEditor({
             {issue}
           </p>
         ) : null}
-        <p className="t-xs muted">저장하면 검토 중으로 남고, commander가 승인한 뒤에 운영 명령 7에서 고를 수 있습니다.</p>
+        {error ? (
+          <p className="error-msg" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <p className="t-xs muted">저장하면 검토 중으로 남고, commander가 승인한 뒤에 대기실 공지 명령에서 고를 수 있습니다.</p>
         <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
           {role !== 'viewer' ? (
             <button
               className="btn btn-primary"
-              type="button"
+              type="submit"
+              aria-busy={busy || undefined}
               aria-disabled={issue ? 'true' : undefined}
               aria-describedby={issue ? 'te-issue' : undefined}
-              onClick={() => {
-                if (!issue && !busy) onSave();
-              }}
             >
               저장하고 승인 요청하기
             </button>
           ) : null}
         </div>
       </div>
-    </section>
+    </form>
   );
 }
