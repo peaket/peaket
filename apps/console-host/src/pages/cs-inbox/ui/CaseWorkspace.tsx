@@ -12,7 +12,7 @@ import { useCaseUpdate } from '../model/use-case-update';
 import { useResultNote } from '../model/use-result-note';
 import { CaseDetail } from './CaseDetail';
 import { DecisionConfirm } from './DecisionConfirm';
-import { EntryReviewPanel, HandedOverFrom } from './EntryReviewPanel';
+import { EntryReviewPanel, HandedOverFrom, OverrideReviewPanel } from './EntryReviewPanel';
 import { MerchReturnPanel } from './MerchReturnPanel';
 import { inquiryKindOf, needsDecision } from '../model/merch-return';
 import { InquiryRecordPanel } from './InquiryRecordPanel';
@@ -44,6 +44,8 @@ export function CaseWorkspace({ caseId, read, role, myId, busy, setBusy }: CaseW
   const holdTarget = retentionTargetOf(c);
   const reviewId = reviewIdOf(c);
   const reload = () => void desk.loadDetail();
+  const { entryReview } = selected;
+  const overrideResults = entryReview?.overrideResults ?? null;
   return (
     <>
       <CaseDetail
@@ -57,11 +59,13 @@ export function CaseWorkspace({ caseId, read, role, myId, busy, setBusy }: CaseW
         resultNote={resultNote}
         onReload={reload}
         onPatch={(body, done) => void update.patch(c, version, body, done)}
-        onResolve={(general) => update.resolve(c, version, general)}
+        onResolve={(choice) => update.resolve(c, version, choice)}
         onOpenDecision={appeal.openDecision}
-        isDecisionPending={selected.merchReturn !== null && needsDecision(selected.merchReturn)}
+        isDecisionPending={(selected.merchReturn !== null && needsDecision(selected.merchReturn)) || overrideResults?.length === 0}
+        overrideResults={overrideResults}
       >
-        {selected.entryReview ? <EntryReviewPanel view={selected.entryReview} c={c} role={role} busy={busy} onReload={reload} onHandover={(reason) => void update.handOverToAbuseFlag(c, version, reason)} /> : null}
+        {entryReview && overrideResults ? <OverrideReviewPanel view={entryReview} isOpen={c.status !== 'RESOLVED'} onReload={reload} /> : null}
+        {entryReview && !overrideResults ? <EntryReviewPanel view={entryReview} c={c} role={role} busy={busy} onReload={reload} onHandover={(reason) => void update.handOverToAbuseFlag(c, version, reason)} /> : null}
         {selected.merchReturn ? (
           <MerchReturnPanel
             view={selected.merchReturn}

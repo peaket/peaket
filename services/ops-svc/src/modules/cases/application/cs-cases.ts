@@ -33,6 +33,7 @@ import {
   type CsCaseStore,
 } from '../domain/cs-case.js';
 import { isInquiryCase, isMerchReturnCase, type MerchReturnsPort } from '../domain/merch-return.js';
+import { OVERRIDE_REVIEW_LABELS, isOverrideReviewCase, type OverrideReviewResult, type OverrideReviews } from '../domain/override-review.js';
 import { SupportCaseCallError, type SupportInquiryLifecyclePort } from '../domain/support-case.js';
 
 export interface CsCaseView {
@@ -62,6 +63,8 @@ export interface CsCasesDeps {
   readonly inquiries?: Pick<SupportInquiryLifecyclePort, 'closeInquiry'>;
   /** 굿즈 반품 건을 닫기 전에 판단이 끝났는지 묻는다(ADR-0628). 없으면(주소 없는 local·ci) 닫지 못한다 */
   readonly merchReturns?: Pick<MerchReturnsPort, 'find'>;
+  /** 예외 통과의 사후 검토 결과를 ticket-svc에 적는다. 없으면(주소 없는 local·ci) 그 건을 닫지 못한다 */
+  readonly overrideReviews?: OverrideReviews;
   readonly log?: { warn(obj: object, msg: string): void };
 }
 
@@ -72,6 +75,8 @@ export interface CsCaseUpdateBody {
   readonly resultNote?: string | undefined;
   /** 해결할 때만: 계약·청약철회·분쟁과 관계없는 문의라고 확인했다(1년 보관, ADR-0551) */
   readonly inquiryGeneral?: boolean | undefined;
+  /** 예외 통과의 사후 검토 건을 해결할 때만, 그때는 반드시: 정상인가 부적정인가 */
+  readonly overrideReview?: OverrideReviewResult | undefined;
 }
 
 const CS_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead']);
@@ -172,7 +177,14 @@ function acceptedUpdateOf(c: CsCase, ifMatch: string | undefined, body: CsCaseUp
   const note = body.resultNote !== undefined && body.resultNote.trim() !== '' ? body.resultNote : undefined;
   if (status === 'RESOLVED' && note === undefined) throw problem('case-result-note-required', 422, '결과 메모를 적어 주세요');
   if (body.inquiryGeneral === true && !(status === 'RESOLVED' && c.kind === 'INQUIRY')) throw problem('invalid-body', 400, '일반 문의 확인은 문의 건을 해결할 때만 보냅니다');
-  return { status, note };
+  const isReviewed = status === 'RESOLVED' && isOverrideReviewCase(c);
+  if (body.overrideReview !== undefined && !isReviewed) throw problem('invalid-body', 400, '사후 검토 결과는 예외 통과 사후 검토 건을 해결할 때만 보냅니다');
+  if (!isReviewed) return { status, note };
+  if (body.overrideReview === undefined) throw problem('case-action-not-applicable', 409, '예외 통과가 정상인지 부적정인지 골라 주세요');
+  // 감사 체인은 해시만 저장하므로(ADR-0341) 이 DB에서 결과를 다시 읽을 곳은 메모뿐이다
+  const labelled = `${OVERRIDE_REVIEW_LABELS[body.overrideReview]}: ${note}`;
+  if (codePoints(labelled) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모가 너무 깁니다');
+  return { status, note: labelled };
 }
 
 export class CsCases {
@@ -245,6 +257,7 @@ export class CsCases {
     const assignee = body.assignee === undefined ? c.assignee : await this.#assigneeOf(actor, c, body.assignee);
     if (status === 'RESOLVED' && isMerchReturnCase(c)) await this.#assertReturnDecided(c);
     if (status === 'RESOLVED') await this.#closeInquiry(actor, c, body.inquiryGeneral === true);
+    if (body.overrideReview !== undefined) await this.#recordOverrideReview(actor, c, body.overrideReview);
     const nowMs = this.d.clock.now();
     const next: CsCase = {
       ...c,
@@ -255,7 +268,7 @@ export class CsCases {
       version: c.version + 1,
       updatedAtMs: nowMs,
     };
-    if (!(await this.d.store.update(next, c.version, caseUpdateAudit(c, next, actor, nowMs, body.inquiryGeneral === true ? { inquiryGeneral: 'true' } : {})))) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
+    if (!(await this.d.store.update(next, c.version, caseUpdateAudit(c, next, actor, nowMs, { ...(body.inquiryGeneral === true ? { inquiryGeneral: 'true' } : {}), ...(body.overrideReview !== undefined ? { overrideReview: body.overrideReview } : {}) })))) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
     if (next.status === 'RESOLVED') await this.releaseAlerts(next, nowMs);
     return { view: this.view(next, nowMs), version: next.version };
   }
@@ -304,6 +317,22 @@ export class CsCases {
       throw problem('dependency-unavailable', 503, '반품 정보를 확인하지 못했습니다');
     }
     if (fact && fact.decisions.length > 0) throw problem('case-action-not-applicable', 409, '반품을 인정하거나 거절을 확정해 주세요');
+  }
+
+  /**
+   * 결과를 ticket-svc에 먼저 적고 건을 해결한다. 거꾸로 하면 적기만 실패했을 때 이상 표시가 영영 미처리로 남는다.
+   * 건 해결만 실패했으면 같은 결과로 다시 누른다. 표시가 없으면(지운 기록) 건만 해결한다
+   */
+  async #recordOverrideReview(actor: CsActor, c: CsCase, result: OverrideReviewResult): Promise<void> {
+    let outcome: Awaited<ReturnType<OverrideReviews['record']>>;
+    try {
+      if (!this.d.overrideReviews) throw new Error('ticket-svc 주소가 없다');
+      outcome = await this.d.overrideReviews.record({ flagId: c.targetRef, result, reviewedBy: actor.accountId });
+    } catch (err) {
+      this.d.log?.warn({ event: 'cs-case-override-review-failed', caseId: c.caseId, err: err instanceof Error ? err.name : 'unknown' }, '사후 검토 결과를 ticket-svc에 적지 못해 건을 해결하지 않았다');
+      throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+    }
+    if (outcome === 'CONFLICT') throw problem('case-action-not-applicable', 409, '이미 다른 결과로 기록한 예외 통과입니다');
   }
 
   async #assigneeOf(actor: CsActor, c: CsCase, raw: string | null): Promise<string | null> {

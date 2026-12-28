@@ -265,9 +265,10 @@ export class ScannerGate {
     const eventId = assertEventId(i.eventIdRaw);
     this.#sameEvent(eventId, i.sessionEventId);
     const flagId = assertUuid(i.flagIdRaw, 'FLAG');
-    const owner = await this.d.store.flagEventId(flagId);
-    if (!owner) throw new ScannerFlagNotFound();
-    if (owner !== eventId) throw new ScannerGateForbidden();
+    const flagged = await this.d.store.flagRef(flagId);
+    // 예외 통과의 사후 검토는 CS 처리함이 한다. 받으면 예외 통과를 한 책임자가 자기 기록을 '정상'으로 적을 수 있다
+    if (!flagged || flagged.kind === 'OVERRIDE_REVIEW') throw new ScannerFlagNotFound();
+    if (flagged.eventId !== eventId) throw new ScannerGateForbidden();
     const status: GateFlagStatus = assertFlagStatus(i.status);
     const note = assertNote(i.note);
     const flag = await this.d.store.resolveFlag({

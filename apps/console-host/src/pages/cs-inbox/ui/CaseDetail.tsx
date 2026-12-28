@@ -5,7 +5,8 @@ import { appealPanelOf, canActOn, canActOnCategory, systemRefundPanelOf, type Ca
 import type { AppealOutcome } from '../model/use-appeal-decision';
 import type { CaseDesk } from '../model/use-case-desk';
 import type { CaseRead } from '../model/use-case-read';
-import type { CasePatch } from '../model/use-case-update';
+import type { OverrideReviewResult } from '../model/entry-review';
+import type { CasePatch, ResolveChoice } from '../model/use-case-update';
 import type { ResultNote } from '../model/use-result-note';
 import { AbuseFlagPanel } from './AbuseFlagPanel';
 import { AppealReview } from './AppealReview';
@@ -26,10 +27,12 @@ export interface CaseDetailProps {
   resultNote: ResultNote;
   onReload(): void;
   onPatch(body: CasePatch, done: string): void;
-  onResolve(general: boolean): void;
+  onResolve(choice: ResolveChoice): void;
   onOpenDecision(outcome: AppealOutcome): void;
   /** 해결하기 전에 이 건의 판단이 먼저다. 해결 양식을 그리지 않는다 */
   isDecisionPending?: boolean;
+  /** 예외 통과의 사후 검토 건에서 고를 수 있는 결과. 그 밖의 건이면 null */
+  overrideResults?: readonly OverrideReviewResult[] | null;
   /** 판단에 쓰는 자료. 결과 메모보다 먼저 보인다 */
   children?: ReactNode;
 }
@@ -41,7 +44,7 @@ function otherHandlerText(c: CaseView, role: string): string {
   return '이 건을 처리할 수 있는 역할이 아닙니다.';
 }
 
-export function CaseDetail({ c, appeal, read, role, myId, busy, desk, resultNote, onReload, onPatch, onResolve, onOpenDecision, isDecisionPending = false, children }: CaseDetailProps) {
+export function CaseDetail({ c, appeal, read, role, myId, busy, desk, resultNote, onReload, onPatch, onResolve, onOpenDecision, isDecisionPending = false, overrideResults = null, children }: CaseDetailProps) {
   const appealPanel = c.kind === 'VERIFICATION_APPEAL' && appeal ? appealPanelOf(appeal, role, c.status) : null;
   const abusePanel = abuseFlagPanelOf(c, role, read.approvalId) ?? abuseAppealPanelOf(c, role, read.approvalId);
   const refund = systemRefundPanelOf(c.kind, role, c.status);
@@ -75,7 +78,7 @@ export function CaseDetail({ c, appeal, read, role, myId, busy, desk, resultNote
       {act && !abusePanel ? (
         <>
           <AssignmentControls c={c} role={role} myId={myId} mine={mine} busy={busy} onPatch={onPatch} />
-          {isDecisionPending ? null : <ResolveForm c={c} resultNote={resultNote} busy={busy} canDecide={appealPanel?.canDecide ?? false} onResolve={onResolve} onOpenDecision={onOpenDecision} />}
+          {isDecisionPending ? null : <ResolveForm c={c} resultNote={resultNote} busy={busy} canDecide={appealPanel?.canDecide ?? false} overrideResults={overrideResults} onResolve={onResolve} onOpenDecision={onOpenDecision} />}
         </>
       ) : null}
     </>

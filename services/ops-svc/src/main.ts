@@ -293,6 +293,8 @@ const restrictionDispatchSignals = new PromRestrictionDispatchSignals();
 // 예매 제한·부정 예매 소명의 글과 결과(ADR-0625)
 // 굿즈 반품의 분쟁·지연 판단(ADR-0628). core-svc 주소가 없으면 판단이 503이다
 const merchReturns = coreGrpcUrl ? new GrpcMerchReturns({ address: coreGrpcUrl, ...(internalToken ? { internalToken } : {}) }) : undefined;
+// CS 처리함의 현장 확인·사후 검토 건(ADR-0532). ticket-svc 주소가 없으면 대조 자료를 읽지 못하고 사후 검토를 끝낼 수 없다
+const gateFlagReviews = ticketGrpcUrl ? new GrpcGateFlagReviews({ address: ticketGrpcUrl, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) : undefined;
 const appealRecords = coreGrpcUrl ? new GrpcAppealRecords({ address: coreGrpcUrl, ...(internalToken ? { internalToken } : {}) }) : undefined;
 const fraudApproverIdentity = adminIdentity ? new AuditFraudApproverIdentity({ identity: adminIdentity, database }) : undefined;
 const fraudApproverDirectory = adminIdentity ? new AdminFraudApproverDirectory(adminIdentity) : undefined;
@@ -509,7 +511,7 @@ const service = await createService({
       signals: csDispatchSignals,
     },
     ...(merchReturns ? { merchReturns } : {}),
-    ...(ticketGrpcUrl ? { gateFlagReviews: new GrpcGateFlagReviews({ address: ticketGrpcUrl, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) } : {}),
+    ...(gateFlagReviews ? { gateFlagReviews, overrideReviews: gateFlagReviews } : {}),
     ...(purchaseUrl ? { ticketReissue: new HttpTicketIssueRequeue(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
   }),
 });

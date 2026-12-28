@@ -3,11 +3,11 @@
 // (DrizzleScannerGateStore·putQueueReport). 그래서 업로드는 마감 커밋 전이면 마감 전 기록으로, 커밋 뒤면 '마감 뒤 도착'으로 받는다.
 // 후보의 차례 열쇠는 마감해도 지워지지 않는 회차 목록(ticket_event_start.starts_at)에서 읽는다. 그 회차가 그 판단에서
 // 마감돼도 다음 판단이 자리를 잇는다. 목록은 ticket 발권 트리거가 유지한다(마이그레이션 0020, IR-03).
-import { systemClock, writeOutbox, type Clock, type Database } from '@peaket/platform';
+import { systemClock, writeOutbox, type Clock, type Database, type DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import { TicketEventOutbox, type TransferEventCodec } from '../../../ticket/index.js';
 import { decideEntryClose, scannerUnreportedEventKey, type EntryCloseReason } from '../../domain/entry-close.js';
-import type { EntryCloseStore } from '../../domain/ports.js';
+import type { EntryCloseStore, QueueReport } from '../../domain/ports.js';
 import { entryClose, scannerQueueReport, scannerUnreportedCase } from './schema.js';
 
 export interface DrizzleEntryCloseStoreOptions {
@@ -30,6 +30,11 @@ interface StartsRow {
 }
 
 const msOf = (v: Date | string): number => (v instanceof Date ? v.getTime() : Date.parse(v));
+
+async function reportsIn(db: Pick<DbTransaction, 'execute'>, eventId: string): Promise<Map<string, QueueReport>> {
+  const rows = (await db.execute(sql`select scanner_device_id, pending_uploads, reported_at from scanner_queue_report where event_id = ${eventId}`)).rows as unknown as ReportRow[];
+  return new Map(rows.map((r) => [r.scanner_device_id, { pendingUploads: Number(r.pending_uploads), reportedAtMs: msOf(r.reported_at) }]));
+}
 
 /**
  * 마감 후보 고르기 SQL(IR-03). 회차 목록(ticket_event_start)을 (시작, 회차 ID) 차례로 읽고,
@@ -87,6 +92,10 @@ export class DrizzleEntryCloseStore implements EntryCloseStore {
     });
   }
 
+  async queueReportsOf(eventId: string): Promise<ReadonlyMap<string, QueueReport>> {
+    return reportsIn(this.database.db, eventId);
+  }
+
   async candidates(i: { nowMs: number; limit: number; afterEventId?: string }): Promise<string[]> {
     let after: { startsAtMs: number; eventId: string } | undefined;
     if (i.afterEventId !== undefined) {
@@ -107,10 +116,7 @@ export class DrizzleEntryCloseStore implements EntryCloseStore {
       const existing = (await tx.execute(sql`select 1 from entry_close where event_id = ${i.eventId} limit 1`)).rows;
       if (existing.length > 0) return { closed: false, unreported: 0 };
       const deviceRows = (await tx.execute(sql`select distinct scanner_device_id from scanner_readiness where event_id = ${i.eventId}`)).rows as unknown as { scanner_device_id: string }[];
-      const reportRows = (
-        await tx.execute(sql`select scanner_device_id, pending_uploads, reported_at from scanner_queue_report where event_id = ${i.eventId}`)
-      ).rows as unknown as ReportRow[];
-      const reports = new Map(reportRows.map((r) => [r.scanner_device_id, { pendingUploads: Number(r.pending_uploads), reportedAtMs: msOf(r.reported_at) }]));
+      const reports = await reportsIn(tx, i.eventId);
       const decision = decideEntryClose({
         nowMs: i.nowMs,
         endsAtMs: i.endsAtMs,

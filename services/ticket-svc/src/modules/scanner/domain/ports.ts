@@ -1,6 +1,7 @@
 // 스캐너 기기 원장·등록 코드·DPoP jti·목록/스캔/이상 표시 저장소의 포트(BUILD_ORDER GAT-170·GAT-180).
-import type { GateFlagReview, PendingGateFlagCase } from './gate-flag-review.js';
+import type { GateFlagReview, OverrideReviewOutcome, OverrideReviewResult, PendingGateFlagCase } from './gate-flag-review.js';
 import type {
+  GateFlagKind,
   GateFlagPage,
   GateFlagStatus,
   GateFlagView,
@@ -123,8 +124,8 @@ export interface ScannerGateStore {
    * gateZone이 없으면(배치를 모르는 단위 조립) 예전처럼 거르지 않는다. HTTP 경로는 배치가 없으면 409라 늘 값이 있다.
    */
   listFlags(i: { eventId: string; gateZone?: string; cursor?: string; limit: number }): Promise<GateFlagPage>;
-  /** 이상 표시의 회차. 없으면 undefined. 다른 회차면 403으로 닫는 데 쓴다 */
-  flagEventId(flagId: string): Promise<string | undefined>;
+  /** 이상 표시의 회차와 종류. 없으면 undefined. 처리하기 전에 다른 회차와 사후 검토 표시를 거르는 데 쓴다 */
+  flagRef(flagId: string): Promise<{ eventId: string; kind: GateFlagKind } | undefined>;
   /**
    * 파트너 현장 운영 현황(SCR-037)의 회차 요약. 구역별 입장·거부 사유·미처리 이상 표시·부스 재발급·예외 통과·입장 기록 마감.
    * 개인정보는 싣지 않는다. 회차가 커서 집계가 비싸므로 부르는 쪽이 짧게 캐시한다.
@@ -138,7 +139,9 @@ export interface ScannerGateStore {
   /** sinceMs 뒤에 만든 DUPLICATE 이상 표시 수(회차별 중복 입장 급증, GAT-360) */
   countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number>;
   resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined>;
-  /** CS 처리함에 아직 보내지 않은 '부정 의심'·'판단 불가' 결과를 적은 차례로(GAT-310, ADR-0532 결정 1) */
+  /** CS 담당자의 사후 검토 결과를 적는다. 먼저 적힌 결과는 덮지 않는다 */
+  recordOverrideReview(i: { flagId: string; result: OverrideReviewResult; reviewedBy: string; nowMs: number }): Promise<OverrideReviewOutcome>;
+  /** CS 처리함에 아직 보내지 않은 건을 기한을 세는 차례로(GAT-310, ADR-0532 결정 1). 사후 검토는 입장 기록을 마감한 회차의 것만 준다 */
   pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]>;
   markFlagCaseOpened(flagId: string, nowMs: number): Promise<void>;
   /** 이상 표시 하나와 그 표의 스캔·키·양도 이력(ADR-0532 결정 2). 없는 표시면 undefined */
@@ -164,6 +167,11 @@ export interface ScannerShiftStore {
     atMs: number;
     expectedVersion: number;
   }): Promise<ScannerPlacementRecord>;
+  /**
+   * 배치를 뺀다. 판이 다르거나 이미 없으면 ScannerPlacementConflict, 그 회차에 근무 준비를 보고한 기기면 ScannerPlacementInUse를 던진다.
+   * 로그인한 적 없는 기기만 빼므로 그 배치로 판정하는 스캐너가 없다. 그래서 변경 기록(scanner_change)은 남기지 않는다
+   */
+  removePlacement(i: { eventId: string; deviceId: string; expectedVersion: number }): Promise<void>;
   readinessOf(eventId: string, deviceId: string): Promise<ScannerReadinessRecord | undefined>;
   /** 그 회차에 근무 준비를 보고한(로그인했던) 기기 ID. 마감 판단이 '로그인했던 기기'를 고를 때 쓴다(offline-gate §7.3) */
   readinessDevices?(eventId: string): Promise<string[]>;
@@ -267,10 +275,18 @@ export interface ScannerFreshnessAlertSink extends ScannerOpsAlertSink {
 
 // ---- 입장 기록 마감(offline-gate §7.3 'GAT-180 마감 규칙', BUILD_ORDER GAT-180) ----
 
+/** 기기 하나의 마지막 큐 비움 보고 */
+export interface QueueReport {
+  pendingUploads: number;
+  reportedAtMs: number;
+}
+
 /** 마감 판단이 읽고 쓰는 저장소. 마감 행·미보고 건 행은 한 트랜잭션(회차 잠금) 안에서 쓴다 */
 export interface EntryCloseStore {
   /** 배치가 없으면 'no_placement'(저장 안 함). 받은 시각은 nowMs. 기기·회차마다 마지막 보고 하나를 덮어쓴다 */
   putQueueReport(i: { eventId: string; deviceId: string; pendingUploads: number; nowMs: number }): Promise<'stored' | 'no_placement'>;
+  /** 그 회차에서 기기마다의 마지막 보고. 보고한 적 없는 기기는 없다 */
+  queueReportsOf(eventId: string): Promise<ReadonlyMap<string, QueueReport>>;
   /**
    * 마감 행이 없고 ticket.event_starts_at ≤ nowMs인 회차를 (event_starts_at, 회차 ID) 차례로 limit개까지 준다.
    * afterEventId가 있으면 그 회차 다음부터(돌아가며 보기, §7.3 '판단').

@@ -1,5 +1,5 @@
-// SCR-045 현장 확인 건(FLAGGED, 부정 의심·판단 불가)의 대조 자료와 남용 표시로 넘기기(GAT-310, R-T56 ②⑨, ADR-0532).
-// 정본: docs/design/d5-screen-blueprint.md §7.6 '현장 확인 결과 부정 의심·판단 불가' 행, docs/features/transfer-refund.md §7.1, openapi CsCaseDetail.
+// SCR-045 현장 확인 건(FLAGGED, 부정 의심·판단 불가)의 대조 자료와 남용 표시로 넘기기(GAT-310, R-T56 ②⑨, ADR-0532), 예외 통과의 사후 검토 건(O-T34).
+// 정본: docs/design/d5-screen-blueprint.md §7.6 '현장 확인 결과 부정 의심·판단 불가'·'예외 통과 사후 검토' 행, docs/features/transfer-refund.md §7.1, openapi CsCaseDetail.
 // 서버가 준 정본 칸만 옮기고 글은 여기서 만든다. 화면은 글자 노드로만 그린다.
 // node --test가 이 파일만 읽으므로 런타임 의존을 두지 않는다(CaseView는 타입만 가져온다).
 import type { CaseView } from './live';
@@ -55,8 +55,28 @@ export const HANDOVER_REASON_MAX = 1000;
 /** 현장 확인 건인가(취소 뒤 입장 같은 다른 이상 표시 건은 아니다) */
 export const isEntryReviewCase = (c: Pick<CaseView, 'kind' | 'category'>): boolean => c.kind === 'FLAGGED' && (c.category === 'SUSPECT' || c.category === 'UNDETERMINED');
 
-/** 상세 '세부' 칸의 글. 현장 확인 건이 아니면 null */
-export const entryReviewCategoryLabel = (c: Pick<CaseView, 'kind' | 'category'>): string | null => (isEntryReviewCase(c) ? labelOf(RESULT_LABELS, c.category) : null);
+/** 예외 통과의 사후 검토 건인가 */
+export const isOverrideReviewCase = (c: Pick<CaseView, 'kind' | 'category'>): boolean => c.kind === 'FLAGGED' && c.category === 'OVERRIDE_REVIEW';
+
+/** 상세 '세부' 칸의 글. 현장 확인·사후 검토 건이 아니면 null */
+export function entryReviewCategoryLabel(c: Pick<CaseView, 'kind' | 'category'>): string | null {
+  if (isOverrideReviewCase(c)) return FLAG_KIND_LABELS.OVERRIDE_REVIEW ?? null;
+  return isEntryReviewCase(c) ? labelOf(RESULT_LABELS, c.category) : null;
+}
+
+export type OverrideReviewResult = 'OK' | 'SUSPECT';
+export const OVERRIDE_REVIEW_LABELS: Readonly<Record<OverrideReviewResult, string>> = { OK: '정상', SUSPECT: '부적정' };
+/** 결과 메모 앞에 서버가 붙이는 '부적정: '의 글자 수 */
+export const OVERRIDE_REVIEW_NOTE_RESERVED = 5;
+const TICKET_STATUS_LABELS: Readonly<Record<string, string>> = {
+  ISSUED: '발권',
+  ACTIVE: '유효',
+  TRANSFER_PENDING: '양도 중',
+  FLAGGED: '이상 표시',
+  CANCEL_REQUESTED: '취소 접수',
+  REFUNDED: '환불',
+  VOIDED: '무효',
+};
 
 export interface EntryReviewEvidence {
   facts: { label: string; value: string }[];
@@ -73,18 +93,52 @@ export interface EntryReviewView {
   evidence: EntryReviewEvidence | null;
   notice: string | null;
   handover: { caseId: string; closed: boolean } | null;
+  /** 사후 검토 건에서 고를 수 있는 결과. 이미 적힌 결과가 있으면 그것뿐이고, 자료를 읽지 못했으면 비었다. 현장 확인 건이면 null */
+  overrideResults: readonly OverrideReviewResult[] | null;
 }
 
-function evidenceOf(r: Record<string, unknown>, category: string): EntryReviewEvidence {
+const seatFactOf = (r: Record<string, unknown>): { label: string; value: string } => ({ label: '좌석', value: `${textOf(r.seatLabel)} · ${textOf(r.gateZone)}` });
+
+function entryFactsOf(r: Record<string, unknown>, category: string): Pick<EntryReviewEvidence, 'facts' | 'changedNotice'> {
   const now = labelOf(RESULT_LABELS, r.flagStatus);
   return {
     facts: [
       { label: '이상 종류', value: labelOf(FLAG_KIND_LABELS, r.flagKind) },
       { label: '현장 결과', value: `${now} · ${timeText(r.resolvedAt)}` },
       { label: '책임자 메모', value: textOf(r.note) },
-      { label: '좌석', value: `${textOf(r.seatLabel)} · ${textOf(r.gateZone)}` },
+      seatFactOf(r),
     ],
     changedNotice: typeof r.flagStatus === 'string' && r.flagStatus !== category ? `이 건이 열린 뒤 현장 책임자가 결과를 '${now}'(으)로 고쳤습니다.` : null,
+  };
+}
+
+function overrideFactsOf(r: Record<string, unknown>): Pick<EntryReviewEvidence, 'facts' | 'changedNotice'> {
+  const pass = isRecord(r.override) ? r.override : {};
+  const recorded = recordedResultOf(r);
+  return {
+    facts: [
+      { label: '통과시킨 까닭', value: typeof pass.reason === 'string' ? (SCAN_REASON_LABELS[pass.reason] ?? '그 밖') : '—' },
+      { label: '책임자 메모', value: textOf(pass.note) },
+      { label: '현장 책임자', value: leadTextOf(pass) },
+      seatFactOf(r),
+      { label: '표의 지금 상태', value: labelOf(TICKET_STATUS_LABELS, r.ticketStatus) },
+      { label: '검토 결과', value: recorded ? `${OVERRIDE_REVIEW_LABELS[recorded]} · ${timeText(r.resolvedAt)}` : '검토 전' },
+    ],
+    changedNotice: null,
+  };
+}
+
+/** 책임자의 계정은 서버가 주지 않는다. 그 회차 안의 차례로만 가른다 */
+function leadTextOf(pass: Record<string, unknown>): string {
+  if (typeof pass.leadNumber !== 'number') return '알 수 없음';
+  return `책임자 ${pass.leadNumber}번 · 이 회차에서 예외 통과 ${Number(pass.leadPasses)}건(같은 까닭 ${Number(pass.leadSameReasonPasses)}건)`;
+}
+
+const recordedResultOf = (r: Record<string, unknown>): OverrideReviewResult | null => (r.flagStatus === 'OK' || r.flagStatus === 'SUSPECT' ? r.flagStatus : null);
+
+function evidenceOf(r: Record<string, unknown>, c: Pick<CaseView, 'kind' | 'category'>): EntryReviewEvidence {
+  return {
+    ...(isOverrideReviewCase(c) ? overrideFactsOf(r) : entryFactsOf(r, c.category)),
     scans: rowsOf(r.scans).map((s) => ({
       at: timeText(s.scannedAt),
       zone: textOf(s.gateZone),
@@ -105,14 +159,23 @@ function evidenceOf(r: Record<string, unknown>, category: string): EntryReviewEv
   };
 }
 
-/** 상세 응답의 현장 확인 칸. 현장 확인 건이 아니면 null */
+function overrideResultsOf(review: Record<string, unknown>): readonly OverrideReviewResult[] {
+  if (review.state !== 'AVAILABLE' && review.state !== 'NOT_FOUND') return [];
+  const recorded = recordedResultOf(review);
+  return recorded ? [recorded] : ['OK', 'SUSPECT'];
+}
+
+/** 상세 응답의 현장 확인·사후 검토 칸. 그 밖의 건이면 null */
 export function entryReviewOf(raw: unknown, c: Pick<CaseView, 'kind' | 'category'>): EntryReviewView | null {
-  if (!isEntryReviewCase(c) || !isRecord(raw)) return null;
+  const isOverride = isOverrideReviewCase(c);
+  if ((!isOverride && !isEntryReviewCase(c)) || !isRecord(raw)) return null;
   const review = isRecord(raw.entryReview) ? raw.entryReview : {};
   const link = isRecord(raw.abuseHandover) && typeof raw.abuseHandover.caseId === 'string' ? { caseId: raw.abuseHandover.caseId, closed: raw.abuseHandover.status === 'RESOLVED' } : null;
-  if (review.state === 'AVAILABLE') return { evidence: evidenceOf(review, c.category), notice: null, handover: link };
-  const notice = review.state === 'NOT_FOUND' ? '이상 표시 기록을 찾지 못했습니다. 넘길 수 없으니 확인한 내용을 결과 메모에 적고 닫아 주세요.' : '입장·키 기록을 불러오지 못했습니다. 잠시 뒤 다시 불러와 주세요.';
-  return { evidence: null, notice, handover: link };
+  const overrideResults = isOverride ? overrideResultsOf(review) : null;
+  if (review.state === 'AVAILABLE') return { evidence: evidenceOf(review, c), notice: null, handover: link, overrideResults };
+  if (review.state !== 'NOT_FOUND') return { evidence: null, notice: '입장·키 기록을 불러오지 못했습니다. 잠시 뒤 다시 불러와 주세요.', handover: link, overrideResults };
+  const next = isOverride ? '결과를 골라 닫으면 이 건에만 남습니다.' : '넘길 수 없으니 확인한 내용을 결과 메모에 적고 닫아 주세요.';
+  return { evidence: null, notice: `이상 표시 기록을 찾지 못했습니다. ${next}`, handover: link, overrideResults };
 }
 
 export interface HandoverOffer {

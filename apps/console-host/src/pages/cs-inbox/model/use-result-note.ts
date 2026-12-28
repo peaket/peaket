@@ -23,13 +23,13 @@ export function useResultNote() {
     showNoteError,
     clearNoteError: () => setNoteError(null),
     /** 보내도 되는 메모인가. 아니면 오류 요약을 보인다 */
-    checkNote: (): boolean => {
+    checkNote: (max: number = RESULT_NOTE_MAX): boolean => {
       if (note.trim() === '') {
         showNoteError('결과 메모를 적어 주세요');
         return false;
       }
-      if (noteLength(note) > RESULT_NOTE_MAX) {
-        showNoteError('결과 메모는 2,000자까지입니다');
+      if (noteLength(note) > max) {
+        showNoteError(`결과 메모는 ${max.toLocaleString('ko-KR')}자까지입니다`);
         return false;
       }
       setNoteError(null);

@@ -216,8 +216,8 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
       expect.objectContaining({ deviceId: DEVICE, name: '동문-01', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 7, lastSyncAt: new Date(LAST_SYNC_MS).toISOString(), pendingUploads: 2 }),
     );
     // 회차 전체: 예외 통과 6건(A 두 번 + B + C·D·E). 예외 통과는 이미 입장이어도 거부로 바뀌지 않으므로(ADR-0521 결정 3)
-    // 통과 기록도 6건이고 거부는 없다. 표시는 기록마다 OVERRIDE_REVIEW 하나씩이다
-    expect(body.entriesByZone).toEqual({ 동문: 6 });
+    // 거부는 없다. 두 번 통과한 A는 입장한 사람으로는 한 명이라 입장은 5다. 표시는 기록마다 OVERRIDE_REVIEW 하나씩이다
+    expect(body.entriesByZone).toEqual({ 동문: 5 });
     expect(body.rejectsByReason).toEqual({});
     expect(body.openFlags).toBe(openFlagsOf());
     expect(body.openFlags).toBe(6);
@@ -241,12 +241,16 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
     expect((JSON.parse(flags.payload) as { items: { kind: string }[] }).items.filter((f) => f.kind === 'OVERRIDE_REVIEW')).toHaveLength(0);
 
     const flagOf = (ticketId: string) => [...gate.flags.values()].find((f) => f.ticketId === ticketId && f.kind === 'OVERRIDE_REVIEW')!;
-    for (const [ticketId, statusName] of [
+    // 예외 통과를 한 책임자는 자기 기록을 검토하지 못한다. 결과는 CS 담당자만 적는다(O-T34 ⑧)
+    const own = await scannerPost(`/v1/scanner/flags/${flagOf(TICKET_A).flagId}/resolution`, { status: 'OK' }, LEAD_SESSION, LEAD);
+    expect([own.statusCode, (JSON.parse(own.payload) as { type?: string }).type]).toEqual([404, 'https://peaket.example/problems/scanner-flag-not-found']);
+    expect(openFlagsOf()).toBe(6);
+    for (const [ticketId, result] of [
       [TICKET_A, 'OK'],
       [TICKET_C, 'SUSPECT'],
-      [TICKET_D, 'UNDETERMINED'],
+      [TICKET_D, 'OK'],
     ] as const) {
-      expect((await scannerPost(`/v1/scanner/flags/${flagOf(ticketId).flagId}/resolution`, { status: statusName }, LEAD_SESSION, LEAD)).statusCode).toBe(200);
+      expect(await gate.recordOverrideReview({ flagId: flagOf(ticketId).flagId, result, reviewedBy: randomUUID(), nowMs: CLOSED_AT_MS })).toBe('RECORDED');
     }
     const after = await scannerGet(`/v1/scanner/events/${EVENT}/override-passes`, LEAD_SESSION, LEAD);
     const afterItems = (JSON.parse(after.payload) as { items: { ticketId: string; reviewStatus: string }[] }).items;
@@ -254,7 +258,7 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
     expect(aStatus).toEqual(['OK', 'WAITING']);
     expect(Object.fromEntries(afterItems.filter((p) => p.ticketId !== TICKET_A).map((p) => [p.ticketId, p.reviewStatus]))).toEqual({
       [TICKET_C]: 'SUSPECT',
-      [TICKET_D]: 'UNDETERMINED',
+      [TICKET_D]: 'OK',
       [TICKET_E]: 'WAITING',
     });
     const statusAfter = await scannerGet(`/v1/scanner/events/${EVENT}/devices`, LEAD_SESSION, LEAD);

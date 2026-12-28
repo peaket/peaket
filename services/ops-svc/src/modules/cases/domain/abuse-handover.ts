@@ -31,6 +31,15 @@ export interface GateFlagReviewScan {
   readonly inFlag: boolean;
 }
 
+/** 사후 검토하는 예외 통과(openapi CsCaseEntryReview.override). 책임자는 그 회차 안의 차례 번호로만 온다 */
+export interface GateFlagReviewOverride {
+  readonly reason: string | null;
+  readonly note: string | null;
+  readonly leadNumber: number | null;
+  readonly leadPasses: number;
+  readonly leadSameReasonPasses: number;
+}
+
 /** ticket-svc가 준 대조 자료(openapi CsCaseEntryReview의 AVAILABLE 칸) */
 export interface GateFlagReview {
   readonly flagKind: string;
@@ -41,10 +50,12 @@ export interface GateFlagReview {
   readonly eventId: string;
   readonly seatLabel: string;
   readonly gateZone: string;
+  readonly ticketStatus: string;
   readonly accountId: string | null;
   readonly scans: readonly GateFlagReviewScan[];
   readonly keys: readonly { readonly number: number; readonly reason: string; readonly registeredAt: string; readonly revokedAt: string | null; readonly byAccount: boolean }[];
   readonly transfers: readonly { readonly status: string; readonly createdAt: string; readonly decidedAt: string | null }[];
+  readonly override: GateFlagReviewOverride | null;
 }
 
 /** 대조 자료 읽기(ticket-svc GateFlagReviewService). 없는 표시면 undefined, 닿지 못하면 던진다 */

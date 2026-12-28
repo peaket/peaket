@@ -1,7 +1,7 @@
-// 받는 층: 파트너의 기기 배치(openapi PUT /v1/partner/events/{eventId}/device-placements/{deviceId}, SCR-037).
+// 받는 층: 파트너의 기기 배치와 배치 빼기(openapi PUT·DELETE /v1/partner/events/{eventId}/device-placements/{deviceId}, SCR-037).
 // 소속 기기만, 퇴장 모드는 재입장 허용 회차만. If-Match는 배치 판(`"<version>"`, 새 배치는 `"0"`)이다.
-import { Controller, Headers, HttpCode, Put, Res } from '@nestjs/common';
-import { PutPartnerEventDevicePlacementBody, PutPartnerEventDevicePlacementParams, PutPartnerEventDevicePlacementResponse } from '@peaket/contracts/openapi/partner';
+import { Controller, Delete, Headers, HttpCode, Put, Res } from '@nestjs/common';
+import { DeletePartnerEventDevicePlacementParams, PutPartnerEventDevicePlacementBody, PutPartnerEventDevicePlacementParams, PutPartnerEventDevicePlacementResponse } from '@peaket/contracts/openapi/partner';
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -40,6 +40,22 @@ export class PartnerScannerPlacementController {
       });
       void reply.header('etag', ScannerPlacements.etagOf(placed.version));
       return placed;
+    } catch (e) {
+      rejectPlacement(e);
+    }
+  }
+
+  @Delete(':eventId/device-placements/:deviceId')
+  @HttpCode(204)
+  @ContractRouteSchema({ params: DeletePartnerEventDevicePlacementParams, responses: { 204: z.object({}).optional() } })
+  @Roles(['partner_admin', 'partner_member'])
+  async remove(
+    @ContractParams(DeletePartnerEventDevicePlacementParams) params: z.output<typeof DeletePartnerEventDevicePlacementParams>,
+    @Headers('if-match') ifMatch: unknown,
+    @CurrentPrincipal() me: Principal,
+  ): Promise<void> {
+    try {
+      await this.placements.remove({ eventIdRaw: params.eventId, deviceIdRaw: params.deviceId, tenantId: me.tenantId ?? '', ifMatch });
     } catch (e) {
       rejectPlacement(e);
     }

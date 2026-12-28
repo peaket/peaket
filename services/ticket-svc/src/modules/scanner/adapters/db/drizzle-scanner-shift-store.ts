@@ -3,7 +3,7 @@
 import type { Database } from '@peaket/platform';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { ScannerShiftStore } from '../../domain/ports.js';
-import { type ScannerPlacementMode, type ScannerPlacementRecord, ScannerPlacementConflict, type ScannerReadinessRecord } from '../../domain/scanner-shift.js';
+import { type ScannerPlacementMode, type ScannerPlacementRecord, ScannerPlacementConflict, ScannerPlacementInUse, type ScannerReadinessRecord } from '../../domain/scanner-shift.js';
 import { scannerChange, scannerPlacement, scannerReadiness, scannerSeq } from './schema.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -100,6 +100,21 @@ export class DrizzleScannerShiftStore implements ScannerShiftStore {
       if (!row) throw new Error('배치를 쓰지 못했다');
       await appendChange(tx, i.eventId, 'PLACEMENT', { v: 1, deviceId: i.deviceId, gateZone: i.gateZone, mode: i.mode, version: row.version }, i.atMs);
       return placementOf(row);
+    });
+  }
+
+  async removePlacement(i: { eventId: string; deviceId: string; expectedVersion: number }): Promise<void> {
+    const here = and(eq(scannerPlacement.eventId, i.eventId), eq(scannerPlacement.scannerDeviceId, i.deviceId));
+    await this.database.transaction(async (tx) => {
+      const [current] = await tx.select({ version: scannerPlacement.version }).from(scannerPlacement).where(here).limit(1).for('update');
+      if (current?.version !== i.expectedVersion) throw new ScannerPlacementConflict();
+      const [used] = await tx
+        .select({ deviceId: scannerReadiness.scannerDeviceId })
+        .from(scannerReadiness)
+        .where(and(eq(scannerReadiness.eventId, i.eventId), eq(scannerReadiness.scannerDeviceId, i.deviceId)))
+        .limit(1);
+      if (used) throw new ScannerPlacementInUse();
+      await tx.delete(scannerPlacement).where(here);
     });
   }
 

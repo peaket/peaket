@@ -77,6 +77,8 @@ export function entryCloseStoreContract(name: string, make: () => Promise<EntryC
       const deviceId = deviceIds[0]!;
       expect(await h.store.putQueueReport({ eventId, deviceId, pendingUploads: 3, nowMs: R + 10 })).toBe('stored');
       expect(await h.store.putQueueReport({ eventId, deviceId, pendingUploads: 0, nowMs: R + 5 })).toBe('stored');
+      expect(await h.store.queueReportsOf(eventId)).toEqual(new Map([[deviceId, { pendingUploads: 3, reportedAtMs: R + 10 }]]));
+      expect(await h.store.queueReportsOf((await eventWith(h, 1)).eventId)).toEqual(new Map());
       expect(await close(h, eventId, R + 20)).toEqual({ closed: false, unreported: 0 });
     });
 

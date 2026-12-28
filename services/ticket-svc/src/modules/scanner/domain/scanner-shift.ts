@@ -144,6 +144,14 @@ export class ScannerPlacementConflict extends Error {
   }
 }
 
+/** 그 회차에 로그인한 적이 있는 기기라 배치를 뺄 수 없다. 409 */
+export class ScannerPlacementInUse extends Error {
+  constructor() {
+    super('그 회차에 로그인한 기기의 배치는 뺄 수 없다');
+    this.name = 'ScannerPlacementInUse';
+  }
+}
+
 /** If-Match가 없다. 428 */
 export class ScannerPlacementPreconditionRequired extends Error {
   constructor() {

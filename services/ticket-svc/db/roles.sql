@@ -27,7 +27,7 @@ GRANT SELECT, INSERT ON "scanner_change" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "scanner_device" TO "ticket_app";
 GRANT SELECT, INSERT ON "scanner_device_command" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "scanner_event_policy" TO "ticket_app";
-GRANT SELECT, INSERT, UPDATE ON "scanner_placement" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "scanner_placement" TO "ticket_app"; -- 까닭: 파트너가 잘못 배치한 기기를 회차에서 뺀다
 GRANT SELECT, INSERT, UPDATE ON "scanner_queue_report" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "scanner_readiness" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "scanner_seq" TO "ticket_app";

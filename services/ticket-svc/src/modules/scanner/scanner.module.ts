@@ -159,7 +159,7 @@ export class ScannerModule {
       {
         provide: PartnerGate,
         useFactory: (gate: ScannerGateStore, shifts: ScannerShiftStore, devices: ScannerDeviceStore, clock: Clock, policy?: ScannerEventPolicyProvider) =>
-          new PartnerGate({ gate, shifts, devices, clock, ...(policy ? { policy } : {}) }),
+          new PartnerGate({ gate, shifts, devices, clock, ...(o.entryClose ? { queueReports: o.entryClose } : {}), ...(policy ? { policy } : {}) }),
         inject: [SCANNER_GATE_STORE, SCANNER_SHIFT_STORE, SCANNER_DEVICE_STORE, CLOCK, ...(o.policy ? [SCANNER_EVENT_POLICY] : [])],
       },
     ];

@@ -2,12 +2,7 @@
 // 회차 잠금·업로드 겹침의 실제 DB 동작은 운영 어댑터 몫이고, 여기서는 판단(decideEntryClose)과 한 번만 마감을 지킨다.
 import { TicketEventOutbox, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import { decideEntryClose, scannerUnreportedEventKey, type EntryCloseReason } from '../domain/entry-close.js';
-import type { EntryCloseStore, ScannerShiftStore } from '../domain/ports.js';
-
-interface MemoryReport {
-  pendingUploads: number;
-  reportedAtMs: number;
-}
+import type { EntryCloseStore, QueueReport, ScannerShiftStore } from '../domain/ports.js';
 
 const keyOf = (eventId: string, deviceId: string): string => `${eventId}/${deviceId}`;
 
@@ -21,7 +16,7 @@ export interface MemoryEntryCloseStoreOptions {
 export class MemoryEntryCloseStore implements EntryCloseStore {
   /** 후보 고르기에 쓰는 ticket.event_starts_at 대역(시험이 seedEventStart로 심는다) */
   readonly starts = new Map<string, number>();
-  readonly reports = new Map<string, MemoryReport>();
+  readonly reports = new Map<string, QueueReport>();
   readonly closes = new Map<string, { closedAtMs: number; reason: EntryCloseReason; coreSyncedAtMs?: number }>();
   readonly cases = new Map<string, { eventKey: string; createdAtMs: number; openedAtMs?: number }>();
   /** 시험·로컬용 trade.tickets Outbox 대역(운영은 outbox 표에 쓴다) */
@@ -46,6 +41,11 @@ export class MemoryEntryCloseStore implements EntryCloseStore {
     if (held && held.reportedAtMs > i.nowMs) return 'stored';
     this.reports.set(keyOf(i.eventId, i.deviceId), { pendingUploads: i.pendingUploads, reportedAtMs: i.nowMs });
     return 'stored';
+  }
+
+  async queueReportsOf(eventId: string): Promise<ReadonlyMap<string, QueueReport>> {
+    const prefix = keyOf(eventId, '');
+    return new Map([...this.reports].filter(([key]) => key.startsWith(prefix)).map(([key, report]) => [key.slice(prefix.length), report]));
   }
 
   async candidates(i: { nowMs: number; limit: number; afterEventId?: string }): Promise<string[]> {

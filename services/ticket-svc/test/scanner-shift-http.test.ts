@@ -13,7 +13,7 @@ import { MemoryScannerDeviceStore } from '../src/modules/scanner/adapters/memory
 import { MemoryScannerGateStore } from '../src/modules/scanner/adapters/memory-scanner-gate-store.js';
 import { MemoryScannerShiftStore } from '../src/modules/scanner/adapters/memory-scanner-shift-store.js';
 import { ScannerDeviceInactive, ScannerDevices } from '../src/modules/scanner/application/scanner-devices.js';
-import type { ScannerEventPolicy } from '../src/modules/scanner/domain/ports.js';
+import { SCANNER_SHIFT_STORE, type ScannerEventPolicy, type ScannerShiftStore } from '../src/modules/scanner/domain/ports.js';
 
 const NOW = Date.parse('2026-11-15T00:00:00Z');
 const HOUR = 60 * 60_000;
@@ -234,6 +234,32 @@ describe('기기 배치 HTTP [GAT-170]', () => {
     policyAnswer = { promoterId: PROMOTER, reentryAllowed: false };
     const other = await svc.http.inject({ method: 'PUT', url: `/v1/partner/events/${EVENT}/device-placements/${OTHER_DEVICE}`, headers, payload: JSON.stringify({ gateZone: '동문', mode: 'IN' }) });
     expect(other.statusCode).toBe(403);
+  });
+
+  test('SCR-037 파트너는 로그인한 적 없는 기기의 배치만 지금 판으로 뺀다', async () => {
+    const [placed, used] = [randomUUID(), randomUUID()];
+    const shifts = svc.app.get<ScannerShiftStore>(SCANNER_SHIFT_STORE);
+    for (const deviceId of [placed, used]) {
+      await store.register({ deviceId, name: `빼기-${deviceId.slice(0, 4)}`, promoterId: PROMOTER, enrolledBy: ADMIN, atMs: NOW });
+      await shifts.putPlacement({ eventId: EVENT, deviceId, gateZone: '동문', mode: 'IN', setBy: ADMIN, atMs: NOW, expectedVersion: 0 });
+    }
+    await shifts.reportReadiness({ eventId: EVENT, deviceId: used, packageSeq: 1, clockOffsetMs: 0, pendingUploads: 0, reportedBy: ADMIN, atMs: NOW });
+    identity.answers.set(`${ADMIN}/partner-remove`, { valid: true, role: 'partner_member', tenantId: PROMOTER });
+    const remove = (deviceId: string, ifMatch?: string) =>
+      svc.http.inject({ method: 'DELETE', url: `/v1/partner/events/${EVENT}/device-placements/${deviceId}`, headers: { 'x-user-id': ADMIN, 'x-session-id': 'partner-remove', 'x-user-aud': 'partner', 'x-user-scope': '', ...(ifMatch ? { 'if-match': ifMatch } : {}) } });
+
+    expect((await remove(placed)).statusCode).toBe(428);
+    expect((await remove(placed, '"9"')).statusCode).toBe(412);
+    policyAnswer = { promoterId: OTHER_PROMOTER, reentryAllowed: false };
+    expect((await remove(placed, '"1"')).statusCode).toBe(403);
+    policyAnswer = { promoterId: PROMOTER, reentryAllowed: false };
+    const inUse = await remove(used, '"1"');
+    expect([inUse.statusCode, JSON.parse(inUse.payload).type]).toEqual([409, 'https://peaket.example/problems/scanner-placement-in-use']);
+    expect(await shifts.placementOf(EVENT, used)).toBeDefined();
+
+    expect((await remove(placed, '"1"')).statusCode).toBe(204);
+    expect(await shifts.placementOf(EVENT, placed)).toBeUndefined();
+    expect((await remove(placed, '"1"')).statusCode).toBe(412);
   });
 });
 

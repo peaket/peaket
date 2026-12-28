@@ -239,6 +239,26 @@ export class ScannerPlacements {
     };
   }
 
+  /** 배치 빼기(파트너만). 폐기한 기기의 배치도 뺄 수 있다. 회차와 기기가 모두 그 파트너의 것이어야 한다 */
+  async remove(i: { eventIdRaw: unknown; deviceIdRaw: unknown; tenantId: string; ifMatch: unknown }): Promise<void> {
+    const eventId = assertShiftEventId(i.eventIdRaw);
+    const deviceId = assertShiftDeviceId(i.deviceIdRaw);
+    const expectedVersion = parsePlacementIfMatch(i.ifMatch);
+    if (expectedVersion === undefined) throw new ScannerPlacementPreconditionRequired();
+    const device = await this.d.devices.findById(deviceId);
+    if (!device) throw new ScannerDeviceNotFound();
+    if (device.promoterId !== i.tenantId) throw new ScannerPlacementForbidden();
+    let policy;
+    try {
+      policy = await this.d.policy?.get(eventId);
+    } catch {
+      throw new ScannerPlacementPolicyUnavailable();
+    }
+    if (!policy) throw new ScannerPlacementPolicyUnavailable();
+    if (policy.promoterId !== i.tenantId) throw new ScannerPlacementForbidden();
+    await this.d.shifts.removePlacement({ eventId, deviceId, expectedVersion });
+  }
+
   /** 응답 ETag. 컨트롤러가 쓴다 */
   static etagOf(version: number): string {
     return placementEtag(version);

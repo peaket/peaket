@@ -1,7 +1,7 @@
 // CS 처리함 시험 공용 도우미(F-06-2 GAT-280, 시험 담당 lane3-f062-test).
 // 실제 ops-svc 조립(AppModule.register)을 메모리 저장소로 띄우고, 내부 HTTP·관제 HTTP를 실제 Fastify 경로로 부른다(가짜 경로 없음).
 // 공휴일은 시험이 만든 날(2026-11-25 수, 2026-12-03·04 목·금)이다. 실제 공휴일에 기대지 않는다.
-import type { MerchReturnsPort } from '../src/modules/cases/index.js';
+import type { GateFlagReviews, MerchReturnsPort, OverrideReviews } from '../src/modules/cases/index.js';
 import 'reflect-metadata';
 import { createService, fakeClock, type FakeClock } from '@peaket/platform';
 import { Writable } from 'node:stream';
@@ -76,7 +76,7 @@ type SupportCasesWiring = NonNullable<Parameters<typeof AppModule.register>[0]['
 type BackgroundWiring = Exclude<NonNullable<Parameters<typeof AppModule.register>[0]['background']>, false>;
 
 export async function csHarness(
-  o: { nowIso?: string; csAppeals?: CsAppealsWiring; supportCases?: SupportCasesWiring; merchReturns?: MerchReturnsPort; registerSignals?: (registry: Awaited<ReturnType<typeof createService>>['metrics']['registry']) => void; background?: BackgroundWiring } = {},
+  o: { nowIso?: string; csAppeals?: CsAppealsWiring; supportCases?: SupportCasesWiring; merchReturns?: MerchReturnsPort; gateFlagReviews?: GateFlagReviews; overrideReviews?: OverrideReviews; registerSignals?: (registry: Awaited<ReturnType<typeof createService>>['metrics']['registry']) => void; background?: BackgroundWiring } = {},
 ): Promise<CsHarness> {
   const clock = fakeClock({ now: Date.parse(o.nowIso ?? BASE_ISO) });
   const identity = new FakeIdentity();
@@ -86,7 +86,7 @@ export async function csHarness(
   const signals = new PromCsCaseSignals();
   const svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ memory: true, auditChain: audit, calendar: testCalendar(), caseSignals: signals, adminAccounts: { identity: admins }, ...(o.csAppeals ? { csAppeals: o.csAppeals } : {}), ...(o.supportCases ? { supportCases: o.supportCases } : {}), ...(o.merchReturns ? { merchReturns: o.merchReturns } : {}), ...(o.background ? { background: o.background } : {}) }),
+    module: AppModule.register({ memory: true, auditChain: audit, calendar: testCalendar(), caseSignals: signals, adminAccounts: { identity: admins }, ...(o.csAppeals ? { csAppeals: o.csAppeals } : {}), ...(o.supportCases ? { supportCases: o.supportCases } : {}), ...(o.merchReturns ? { merchReturns: o.merchReturns } : {}), ...(o.gateFlagReviews ? { gateFlagReviews: o.gateFlagReviews } : {}), ...(o.overrideReviews ? { overrideReviews: o.overrideReviews } : {}), ...(o.background ? { background: o.background } : {}) }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: logs.stream,

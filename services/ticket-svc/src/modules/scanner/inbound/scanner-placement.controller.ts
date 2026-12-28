@@ -10,6 +10,7 @@ import { ScannerPlacementForbidden, ScannerPlacements, ScannerPlacementPolicyUna
 import {
   ScannerPlacementConflict,
   ScannerPlacementDeviceInactive,
+  ScannerPlacementInUse,
   ScannerPlacementPreconditionRequired,
   ScannerPlacementReentryNotAllowed,
   ScannerShiftInputError,
@@ -23,6 +24,7 @@ export function rejectPlacement(e: unknown): never {
   if (e instanceof ScannerPlacementForbidden) throw new ProblemError({ type: 'other-partner-device', status: 403, title: '다른 파트너사의 기기입니다' });
   if (e instanceof ScannerPlacementPreconditionRequired) throw new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });
   if (e instanceof ScannerPlacementConflict) throw new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
+  if (e instanceof ScannerPlacementInUse) throw new ProblemError({ type: 'scanner-placement-in-use', status: 409, title: '이 회차에 로그인한 적이 있는 기기라 배치를 뺄 수 없습니다' });
   if (e instanceof ScannerPlacementReentryNotAllowed) throw new ProblemError({ type: 'scanner-placement-reentry-not-allowed', status: 422, title: '재입장을 허용하지 않는 회차에는 퇴장 모드를 배치할 수 없습니다' });
   if (e instanceof ScannerPlacementPolicyUnavailable) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1 });
   throw e;

@@ -18,6 +18,7 @@ import { ReclaimAppealCsCases } from './application/reclaim-appeal-cases.js';
 import { MerchReturnDecision } from './application/merch-return-decision.js';
 import { MerchReturnDetail } from './application/merch-return-detail.js';
 import type { MerchReturnsPort } from './domain/merch-return.js';
+import type { OverrideReviews } from './domain/override-review.js';
 import { InquiryRecordDetail } from './application/inquiry-record-detail.js';
 import { ReceiveCaseRequested } from './application/receive-case-requested.js';
 import { VerificationAppealDecision } from './application/verification-appeal-decision.js';
@@ -97,6 +98,8 @@ export interface CasesModuleOptions {
   readonly ticketReissue?: TicketIssueRequeue;
   /** 현장 확인 건의 대조 자료(ticket-svc gRPC, GAT-310). 없으면 상세는 '읽지 못함'이고 넘기기가 503이다 */
   readonly gateFlagReviews?: GateFlagReviews;
+  /** 예외 통과의 사후 검토 결과를 적는 곳(ticket-svc gRPC). 없으면 그 건의 해결이 503이다 */
+  readonly overrideReviews?: OverrideReviews;
   /** 굿즈 반품(core-svc gRPC, ADR-0628). 없으면 상세는 '읽지 못함'이고 판단이 503이다 */
   readonly merchReturns?: MerchReturnsPort;
 }
@@ -217,6 +220,7 @@ export class CasesModule {
           useFactory: (clock: Clock, logger?: PlatformLogger) =>
             new CsCases({
               ...(o.merchReturns ? { merchReturns: o.merchReturns } : {}),
+              ...(o.overrideReviews ? { overrideReviews: o.overrideReviews } : {}),
               store: kit.store,
               clock,
               calendar: kit.calendar,

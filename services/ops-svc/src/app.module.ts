@@ -159,6 +159,8 @@ interface CommonWiring {
   readonly ticketReissue?: TicketIssueRequeue;
   /** 현장 확인 건의 대조 자료(ticket-svc gRPC, GAT-310). 없으면 상세는 '읽지 못함'이고 남용 표시로 넘기기가 503이다 */
   readonly gateFlagReviews?: import('./modules/cases/index.js').GateFlagReviews;
+  /** 예외 통과의 사후 검토 결과를 적는 곳(ticket-svc gRPC). 없으면 그 건의 해결이 503이다 */
+  readonly overrideReviews?: import('./modules/cases/index.js').OverrideReviews;
   /** 굿즈 반품(core-svc gRPC, ADR-0628) */
   readonly merchReturns?: import('./modules/cases/index.js').MerchReturnsPort;
   /** 문의 답변·진행 경과(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 PEAKET_CORE_GRPC_URL로 만든다 */
@@ -408,6 +410,7 @@ function casesModule(o: CommonWiring, kit: CsCaseKit, background: { csCaseDeadli
     ...(supportCases ? { supportCases } : {}),
     ...(o.ticketReissue ? { ticketReissue: o.ticketReissue } : {}),
     ...(o.gateFlagReviews ? { gateFlagReviews: o.gateFlagReviews } : {}),
+    ...(o.overrideReviews ? { overrideReviews: o.overrideReviews } : {}),
     ...(o.merchReturns ? { merchReturns: o.merchReturns } : {}),
   });
 }

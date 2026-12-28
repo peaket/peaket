@@ -1,9 +1,9 @@
-// SCR-045 현장 확인 건의 대조 자료와 [남용 표시로 넘기기](GAT-310, R-T56 ②⑨, ADR-0532).
+// SCR-045 현장 확인 건의 대조 자료와 [남용 표시로 넘기기](GAT-310, R-T56 ②⑨, ADR-0532), 예외 통과 사후 검토 건의 대조 자료(O-T34 ⑬).
 // 값과 글은 model/entry-review.ts가 만든다. 서버 글은 글자 노드로만 그린다.
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import type { CaseView } from '../model/live';
-import { handoverOfferOf, handoverReasonIssue, type EntryReviewEvidence, type EntryReviewView } from '../model/entry-review';
+import { OVERRIDE_REVIEW_LABELS, handoverOfferOf, handoverReasonIssue, type EntryReviewEvidence, type EntryReviewView } from '../model/entry-review';
 
 interface EntryReviewPanelProps {
   view: EntryReviewView;
@@ -29,17 +29,7 @@ export function EntryReviewPanel({ view, c, role, busy, onReload, onHandover }: 
           </div>
         </div>
       ) : null}
-      {view.notice ? (
-        <div className="banner banner-warning" role="alert">
-          <div className="banner-body">
-            {view.notice}{' '}
-            <button className="btn btn-outline btn-sm" type="button" onClick={onReload}>
-              다시 불러오기
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {view.evidence ? <Evidence e={view.evidence} /> : null}
+      <EvidenceOrNotice view={view} onReload={onReload} />
       {offer ? (
         <>
           <p className="t-sm muted">되팔기 정황(키 공유, QR 중계)이 있으면 남용 표시로 넘깁니다. 정황이 없으면 결과 메모에 '확인 불가'를 적고 해결로 닫습니다.</p>
@@ -52,6 +42,46 @@ export function EntryReviewPanel({ view, c, role, busy, onReload, onHandover }: 
         </>
       ) : null}
     </section>
+  );
+}
+
+/** 예외 통과의 사후 검토 건. 결과는 아래 결과 메모 칸의 [정상으로 닫기]·[부적정으로 닫기]가 적는다 */
+export function OverrideReviewPanel({ view, isOpen, onReload }: { view: EntryReviewView; isOpen: boolean; onReload(): void }) {
+  const [only, ...others] = view.overrideResults ?? [];
+  const isRecorded = only !== undefined && others.length === 0;
+  return (
+    <section aria-labelledby="h-override-review" className="col" style={{ gap: 10 }}>
+      <h3 className="t-sm fw-b" id="h-override-review">
+        예외 통과 기록
+      </h3>
+      <EvidenceOrNotice view={view} onReload={onReload} />
+      {isOpen && isRecorded ? (
+        <p className="t-sm" role="note">
+          이미 &apos;{OVERRIDE_REVIEW_LABELS[only]}&apos;으로 기록했지만 건이 닫히지 않았습니다. 같은 결과로 닫아 주세요.
+        </p>
+      ) : null}
+      {isOpen && !isRecorded && view.evidence ? (
+        <p className="t-sm muted">까닭과 메모가 스캔 기록, 표의 상태와 맞으면 &apos;정상&apos;, 맞지 않으면 &apos;부적정&apos;입니다. 결과는 현장 책임자와 파트너 화면에 보이고 되돌릴 수 없습니다.</p>
+      ) : null}
+    </section>
+  );
+}
+
+function EvidenceOrNotice({ view, onReload }: { view: EntryReviewView; onReload(): void }) {
+  return (
+    <>
+      {view.notice ? (
+        <div className="banner banner-warning" role="alert">
+          <div className="banner-body">
+            {view.notice}{' '}
+            <button className="btn btn-outline btn-sm" type="button" onClick={onReload}>
+              다시 불러오기
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {view.evidence ? <Evidence e={view.evidence} /> : null}
+    </>
   );
 }
 

@@ -20,6 +20,7 @@ import { ApprovalLifecycle } from '../../approvals/index.js';
 import { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from '../application/verification-appeal-decision.js';
 import { caseActionApprovalId } from '../domain/case-action-approval.js';
 import { CS_CASE_STATUSES } from '../domain/cs-case.js';
+import { OVERRIDE_REVIEW_RESULTS } from '../domain/override-review.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue, type TicketIssueRequeueResult } from '../domain/ticket-reissue.js';
 
 const CASE_ROLES = ['operator', 'commander', 'cs_agent', 'cs_lead'] as const;
@@ -33,6 +34,7 @@ const UpdateBody = z
     status: z.enum(CS_CASE_STATUSES).optional(),
     resultNote: z.string().max(4_000).optional(),
     inquiryGeneral: z.boolean().optional(),
+    overrideReview: z.enum(OVERRIDE_REVIEW_RESULTS).optional(),
   })
   .strict();
 

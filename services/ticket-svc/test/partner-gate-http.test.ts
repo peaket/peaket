@@ -287,7 +287,8 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
         { deviceId: D1, name: '동문-01', ready: false, pendingUploads: 0 },
         { deviceId: D2, name: '서문-01', ready: false, pendingUploads: 0 },
       ],
-      entriesByZone: {}, ticketsByZone: {}, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0,
+      entriesByZone: {}, ticketsByZone: {}, rejectsByReason: {}, checksByReason: {},
+      openFlags: 0, boothCount: 0, overrideCount: 0,
     });
   });
 

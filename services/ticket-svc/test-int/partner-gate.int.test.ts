@@ -125,6 +125,20 @@ describe('파트너 현장 운영 회차 요약(실제 PostgreSQL)', () => {
     expect(summary.overrideCount).toBe(1);
     expect(summary.boothCount).toBe(1);
     expect(summary.entryClosedAtMs).toBe(NOW - 1_500);
-    expect(await store.gateSummary(otherEvent)).toEqual({ entriesByZone: { 동문: 1 }, ticketsByZone: { 동문: 1 }, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 });
+    expect(await store.gateSummary(otherEvent)).toEqual({ entriesByZone: { 동문: 1 }, ticketsByZone: { 동문: 1 }, rejectsByReason: {}, checksByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 });
+  });
+
+  test('나갔다 다시 들어온 티켓은 한 번만 세고, 퇴장 기록 없는 재입장은 확인 필요로 센다', async () => {
+    const eventId = randomUUID();
+    const ticketId = await ticket(eventId, '동문');
+    for (const [direction, atMs] of [
+      ['IN', NOW - 4_000],
+      ['OUT', NOW - 3_000],
+      ['IN', NOW - 2_000],
+      ['IN', NOW - 1_000],
+    ] as const) {
+      await store.acceptScans({ eventId, deviceId: DEVICE, sessionId: SESSION, reentryAllowed: true, scans: [scanOf(eventId, ticketId, '동문', atMs, { direction })], nowMs: atMs });
+    }
+    expect(await store.gateSummary(eventId)).toMatchObject({ entriesByZone: { 동문: 1 }, checksByReason: { NO_EXIT_RECORD: 1 }, rejectsByReason: {} });
   });
 });

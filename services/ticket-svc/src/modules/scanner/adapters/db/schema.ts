@@ -187,6 +187,7 @@ export const gateFlag = pgTable(
   (t) => [
     index('gate_flag_event_created_idx').on(t.eventId, t.createdAt, t.id),
     index('gate_flag_case_pending_idx').on(t.resolvedAt, t.id).where(sql`${t.caseOpenedAt} IS NULL AND ${t.status} IN ('SUSPECT', 'UNDETERMINED')`),
+    index('gate_flag_override_pending_idx').on(t.eventId).where(sql`${t.caseOpenedAt} IS NULL AND ${t.kind} = 'OVERRIDE_REVIEW' AND ${t.status} = 'OPEN'`),
     check('gate_flag_kind_check', sql`${t.kind} IN ('DUPLICATE', 'NO_EXIT', 'AFTER_CANCEL', 'OUT_OF_SESSION', 'AFTER_CLOSE', 'TIME_UNCERTAIN', 'OVERRIDE_REVIEW', 'STALE_VERSION')`),
     check('gate_flag_awareness_check', sql`${t.awareness} IN ('CONCURRENT', 'KNOWN')`),
     check('gate_flag_status_check', sql`${t.status} IN ('OPEN', 'OK', 'SUSPECT', 'UNDETERMINED')`),

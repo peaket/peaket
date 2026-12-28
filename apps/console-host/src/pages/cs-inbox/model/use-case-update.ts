@@ -1,9 +1,9 @@
 // SCR-045 건 갱신: 배정·진행 중·해결과 남용 표시로 넘기기. 늘 읽은 판을 If-Match로 싣고, 먼저 고친 건이면 쓰던 메모를 남긴 채 다시 불러오기를 권한다(d5 §7.6).
 import { caseAnswered } from './case-queries';
-import { handoverErrorOf } from './entry-review';
+import { OVERRIDE_REVIEW_LABELS, OVERRIDE_REVIEW_NOTE_RESERVED, handoverErrorOf, type OverrideReviewResult } from './entry-review';
 import { isInquiryLinked } from './inquiry-retention';
 import { decisionErrorOf, inquiryKindOf, type ReturnDecision } from './merch-return';
-import { errorOf, ifMatchOf, type CaseView } from './live';
+import { RESULT_NOTE_MAX, errorOf, ifMatchOf, type CaseView } from './live';
 import { type CaseDesk, ops } from './use-case-desk';
 import type { ResultNote } from './use-result-note';
 
@@ -12,6 +12,14 @@ export interface CasePatch {
   status?: 'IN_PROGRESS' | 'RESOLVED';
   resultNote?: string;
   inquiryGeneral?: boolean;
+  overrideReview?: OverrideReviewResult;
+}
+
+export interface ResolveChoice {
+  /** 계약·분쟁과 관계없는 문의라는 확인(1년 보관, ADR-0551) */
+  general?: boolean;
+  /** 예외 통과의 사후 검토 결과 */
+  overrideReview?: OverrideReviewResult;
 }
 
 export function useCaseUpdate({ desk, resultNote, setBusy }: { desk: CaseDesk; resultNote: ResultNote; setBusy(busy: boolean): void }) {
@@ -27,14 +35,18 @@ export function useCaseUpdate({ desk, resultNote, setBusy }: { desk: CaseDesk; r
       const r = await updateOpsCase(c.caseId, body, { headers: { 'If-Match': ifMatchOf(version) } });
       await caseAnswered(client, c.caseId, r.data, r.headers.get('etag'));
       if (body.status === 'RESOLVED') setNote('');
-      // 문의를 닫아 지우는 날이 정해졌으니 상세를 다시 읽는다
-      if (body.status === 'RESOLVED' && isInquiryLinked(inquiryKindOf(c))) await loadDetail();
+      // 문의를 지우는 날이나 이상 표시의 결과가 정해졌으니 상세를 다시 읽는다
+      if (body.status === 'RESOLVED' && (isInquiryLinked(inquiryKindOf(c)) || body.overrideReview)) await loadDetail();
       setNotice({ tone: 'ok', text: done });
       await loadList();
     } catch (e) {
       const mapped = errorOf(e as never);
       if (mapped.kind === 'stale' || mapped.kind === 'precondition-required') setStale(true);
       else if (mapped.kind === 'note-required') showNoteError(mapped.text);
+      else if (mapped.kind === 'not-applicable' && body.overrideReview) {
+        setNotice({ tone: 'bad', text: '이 예외 통과에는 다른 결과가 먼저 기록됐습니다. 다시 불러와 주세요.' });
+        setStale(true);
+      }
       else await tellWriteFailure(e, mapped);
     } finally {
       setBusy(false);
@@ -43,8 +55,12 @@ export function useCaseUpdate({ desk, resultNote, setBusy }: { desk: CaseDesk; r
 
   return {
     patch,
-    /** general: 계약·분쟁과 관계없는 문의라는 확인(1년 보관, ADR-0551) */
-    resolve: (c: CaseView, version: number, general: boolean) => {
+    resolve: (c: CaseView, version: number, { general = false, overrideReview }: ResolveChoice) => {
+      if (overrideReview) {
+        if (!checkNote(RESULT_NOTE_MAX - OVERRIDE_REVIEW_NOTE_RESERVED)) return;
+        void patch(c, version, { status: 'RESOLVED', resultNote: note, overrideReview }, `'${OVERRIDE_REVIEW_LABELS[overrideReview]}'으로 기록하고 닫았습니다`);
+        return;
+      }
       if (!checkNote()) return;
       const body: CasePatch = { status: 'RESOLVED', resultNote: note, ...(c.kind === 'INQUIRY' && general ? { inquiryGeneral: true } : {}) };
       void patch(c, version, body, isInquiryLinked(inquiryKindOf(c)) ? '문의를 닫고 해결했습니다' : '해결로 닫았습니다');

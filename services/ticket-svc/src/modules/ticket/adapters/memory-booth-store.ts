@@ -19,6 +19,7 @@ interface TicketLike {
 interface ScanLike {
   id: string;
   ticketId: string;
+  direction: string;
   method: string;
   result: string;
   reason?: string;
@@ -39,7 +40,7 @@ interface FlagLike {
 interface Deps {
   deviceKeys: { tickets: Map<string, TicketLike> };
   devices: {
-    findById(deviceId: string): Promise<{ name: string; promoterId: string } | undefined>;
+    findById(deviceId: string): Promise<{ name: string; promoterId: string; lastChangesAtMs?: number } | undefined>;
     list(i: { limit: number }): Promise<{ devices: readonly { deviceId: string; name: string; promoterId: string; status: string }[] }>;
   };
   shift: {
@@ -154,7 +155,7 @@ export class MemoryBoothStore implements BoothStore {
         name: device?.name ?? p.deviceId,
         placement: { gateZone: p.gateZone, mode: p.mode, ...(p.version !== undefined ? { version: p.version } : {}) },
         ready: ready !== undefined,
-        ...(ready ? { packageSeq: ready.packageSeq, lastSyncAt: new Date(ready.reportedAtMs).toISOString(), pendingUploads: ready.pendingUploads } : { pendingUploads: 0 }),
+        ...(ready ? { packageSeq: ready.packageSeq, lastSyncAt: new Date(Math.max(ready.reportedAtMs, device?.lastChangesAtMs ?? 0)).toISOString(), pendingUploads: ready.pendingUploads } : { pendingUploads: 0 }),
       });
     }
     // 배치 없는 같은 파트너의 ACTIVE 기기는 배치한 기기 뒤에 둔다(책임자가 배치할 기기를 고르게)
@@ -164,13 +165,13 @@ export class MemoryBoothStore implements BoothStore {
       .filter((d) => d.promoterId === promoterId && d.status === 'ACTIVE' && !placed.has(d.deviceId))
       .map((d): GateStatusDeviceView => ({ deviceId: d.deviceId, name: d.name, ready: false, pendingUploads: 0 }));
     const scans = [...this.d.gate.scans.values()].filter((s) => s.ticketId && this.#ticket(s.ticketId)?.eventId === i.eventId);
-    const entriesByZone: Record<string, number> = {};
+    const enteredByZone = new Map<string, Set<string>>();
     const rejectsByReason: Record<string, number> = {};
     let overrideCount = 0;
     for (const s of scans) {
       if (s.result === 'PASS') {
         const zone = s.gateZone ?? '';
-        if (zone) entriesByZone[zone] = (entriesByZone[zone] ?? 0) + 1;
+        if (zone && s.direction === 'IN' && s.method !== 'VERIFY') enteredByZone.set(zone, (enteredByZone.get(zone) ?? new Set()).add(s.ticketId));
       } else if (s.result === 'REJECT' && s.reason) {
         rejectsByReason[s.reason] = (rejectsByReason[s.reason] ?? 0) + 1;
       }
@@ -179,7 +180,7 @@ export class MemoryBoothStore implements BoothStore {
     const flags = [...this.d.gate.flags.values()].filter((f) => f.eventId === i.eventId);
     return {
       devices: [...devices.sort(byName), ...spares.sort(byName)],
-      entriesByZone,
+      entriesByZone: Object.fromEntries([...enteredByZone].map(([zone, tickets]) => [zone, tickets.size])),
       rejectsByReason,
       openFlags: flags.filter((f) => f.status === 'OPEN').length,
       boothCount: [...this.rows.values()].filter((r) => r.eventId === i.eventId && r.status === 'USED').length,

@@ -9,7 +9,7 @@ const CASE_ID = '0194f310-0000-7000-8000-000000000001';
 const FLAG_ID = '0194f310-0000-7000-8000-000000000002';
 const ACCOUNT = '0194f310-0000-7000-8000-000000000003';
 const AGENT = { accountId: '0194f310-0000-7000-8000-000000000004', role: 'cs_agent' };
-const REVIEW: GateFlagReview = { flagKind: 'DUPLICATE', flagStatus: 'SUSPECT', note: null, resolvedAt: null, ticketId: 't', eventId: 'e', seatLabel: '', gateZone: '', accountId: ACCOUNT, scans: [], keys: [], transfers: [] };
+const REVIEW: GateFlagReview = { flagKind: 'DUPLICATE', flagStatus: 'SUSPECT', note: null, resolvedAt: null, ticketId: 't', eventId: 'e', seatLabel: '', gateZone: '', ticketStatus: 'ACTIVE', accountId: ACCOUNT, scans: [], keys: [], transfers: [], override: null };
 
 let audit: MemoryAuditChain;
 let store: MemoryCsCaseStore;

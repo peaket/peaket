@@ -5,6 +5,8 @@ import { createDatabase, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerGateStore, GateFlagCases, type ScannerCaseSink } from '../src/modules/scanner/index.js';
+import { DrizzleBoothStore } from '../src/modules/ticket/adapters/db/drizzle-booth-store.js';
+import { overrideReviewStoreContract } from '../test/override-review-store-contract.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
 const NOW = Date.parse('2026-12-23T11:30:00.000Z');
@@ -64,6 +66,22 @@ const resolve = (eventId: string, flagId: string, status: 'OK' | 'SUSPECT' | 'UN
   store.resolveFlag({ eventId, flagId, status, resolvedBy: randomUUID(), nowMs, ...(note ? { note } : {}) });
 
 type Sent = Parameters<ScannerCaseSink['open']>[0];
+
+const closeEntry = async (eventId: string, closedAtMs: number): Promise<void> => {
+  await database.pool.query("insert into entry_close (event_id, closed_at, reason, role_ends_at) values ($1, $2, 'ALL_REPORTED', $2)", [eventId, iso(closedAtMs)]);
+};
+overrideReviewStoreContract('PostgreSQL', () => ({ store, ticket: (eventId) => ticketOf(eventId, randomUUID()), close: closeEntry }));
+
+test("O-T34 ⑧ 표시가 둘 달린 예외 통과도 책임자의 '내 예외 통과'에 한 줄이고, 검토 결과가 보인다(실제 PostgreSQL)", async () => {
+  const [eventId, deviceId, lead, session] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await database.pool.query("insert into scanner_placement (event_id, scanner_device_id, gate_zone, mode, set_by, set_at) values ($1, $2, '동문', 'IN', $3, now())", [eventId, deviceId, lead]);
+  const scan = { id: randomUUID(), eventId, ticketId: await ticketOf(eventId, randomUUID()), scannerSessionId: session, direction: 'IN' as const, method: 'OVERRIDE' as const, result: 'PASS' as const, reason: 'OVERRIDE_CAMERA' as const, gateZone: '동문', scannedAtDevice: iso(NOW), clockOffsetMs: 600_000, knownSeq: 0, deviceSeq: ++deviceSeq };
+  const { flags } = await store.acceptScans({ eventId, deviceId, sessionId: session, staffAccountId: lead, scans: [scan], nowMs: NOW });
+  expect(flags.map((f) => f.kind).sort()).toEqual(['OVERRIDE_REVIEW', 'TIME_UNCERTAIN']);
+  await store.recordOverrideReview({ flagId: flags.find((f) => f.kind === 'OVERRIDE_REVIEW')!.flagId, result: 'SUSPECT', reviewedBy: randomUUID(), nowMs: NOW });
+  const passes = await new DrizzleBoothStore({ database }).overridePasses({ eventId, staffAccountId: lead, deviceId, limit: 50 });
+  expect(passes.map((p) => [p.scanId, p.reviewStatus])).toEqual([[scan.id, 'SUSPECT']]);
+});
 
 describe('R-T56 현장 확인 건(실제 PostgreSQL)', () => {
   test("R-T56 ① '부정 의심'·'판단 불가'만 결과를 적은 차례로 보내고, 끊긴 동안은 남겨 같은 eventKey로 다시 보내며, 받은 뒤에는 다시 보내지 않는다", async () => {
@@ -148,6 +166,7 @@ describe('R-T56 현장 확인 건(실제 PostgreSQL)', () => {
         { number: 2, reason: 'TRANSFER', registeredAtMs: NOW - 3_000_000, revokedAtMs: null, bySuspect: true },
       ],
       transfers: [{ status: 'ACCEPTED', createdAtMs: NOW - 4_500_000, decidedAtMs: NOW - 4_000_000 }],
+      override: null,
     });
   });
 

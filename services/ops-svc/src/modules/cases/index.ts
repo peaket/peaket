@@ -83,6 +83,7 @@ export { HttpTicketIssueRequeue } from './adapters/http-ticket-issue-requeue.js'
 export { supportCaseWiringFromEnv } from './wiring.js';
 export { PromCsDispatchSignals } from './adapters/prom-cs-dispatch-signals.js';
 export type { AbuseConfirmations, AbuseHandoverStore, GateFlagReview, GateFlagReviews } from './domain/abuse-handover.js';
+export type { OverrideReviewResult, OverrideReviews } from './domain/override-review.js';
 export { AbuseHandover } from './application/abuse-handover.js';
 export { GrpcGateFlagReviews } from './adapters/grpc-gate-flag-reviews.js';
 export { MemoryCsCaseStore } from './adapters/memory-cs-case-store.js';

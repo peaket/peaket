@@ -5,7 +5,7 @@ import type { Clock } from '@peaket/platform';
 import { assertFlagCursor, assertFlagLimit, ScannerGateInputError } from '../domain/scanner-gate.js';
 import type { PartnerGateFlagPage, PartnerGateStatusView, PartnerGateSummary } from '../domain/partner-gate.js';
 import { PartnerGateNotFound } from '../domain/partner-gate.js';
-import type { ScannerDeviceStore, ScannerEventPolicy, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore } from '../domain/ports.js';
+import type { EntryCloseStore, ScannerDeviceStore, ScannerEventPolicy, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore } from '../domain/ports.js';
 import { assertShiftEventId } from '../domain/scanner-shift.js';
 
 /** 회차 요약을 다시 읽기 전에 쓰는 시간. 화면은 10초 [가정]마다 갱신한다(SCR-037) */
@@ -28,6 +28,8 @@ export interface PartnerGateDeps {
   gate: ScannerGateStore;
   shifts: Pick<ScannerShiftStore, 'placementsOf' | 'readinessOf'>;
   devices: Pick<ScannerDeviceStore, 'findById' | 'activeOf'>;
+  /** 기기의 큐 비움 보고. 없으면 근무 준비 보고의 업로드 대기 수만 보인다 */
+  queueReports?: Pick<EntryCloseStore, 'queueReportsOf'>;
   /** core-svc 회차 판매 설정. 없으면 모든 요청을 404로 닫는다(회차 소유를 확인할 수 없으므로) */
   policy?: ScannerEventPolicyProvider;
   clock: Clock;
@@ -49,12 +51,14 @@ export class PartnerGate {
     const eventId = assertShiftEventId(i.eventIdRaw);
     await this.#assertOwned(eventId, i.tenantId);
     const placements = await this.d.shifts.placementsOf(eventId);
+    const queueReports = await this.d.queueReports?.queueReportsOf(eventId);
     const devices: PartnerGateStatusView['devices'] = [];
     for (const placement of placements) {
       const device = await this.d.devices.findById(placement.deviceId);
       // 기기 원장이 지워진 배치(보존 삭제 등)는 이름을 알 수 없으므로 싣지 않는다
       if (!device) continue;
       const readiness = await this.d.shifts.readinessOf(eventId, placement.deviceId);
+      const queueReport = queueReports?.get(placement.deviceId);
       devices.push({
         deviceId: placement.deviceId,
         name: device.name,
@@ -63,8 +67,9 @@ export class PartnerGate {
         ...(readiness !== undefined
           ? {
               packageSeq: readiness.packageSeq,
-              lastSyncAt: new Date(readiness.reportedAtMs).toISOString(),
-              pendingUploads: readiness.pendingUploads,
+              // 준비 보고는 근무를 시작할 때 한 번뿐이다. 그 뒤의 동기화는 변경분을 받은 시각으로 안다
+              lastSyncAt: new Date(Math.max(readiness.reportedAtMs, device.lastChangesAtMs ?? 0)).toISOString(),
+              pendingUploads: queueReport && queueReport.reportedAtMs >= readiness.reportedAtMs ? queueReport.pendingUploads : readiness.pendingUploads,
             }
           : { pendingUploads: 0 }),
       });
@@ -82,6 +87,7 @@ export class PartnerGate {
       entriesByZone: summary.entriesByZone,
       ticketsByZone: summary.ticketsByZone,
       rejectsByReason: summary.rejectsByReason,
+      checksByReason: summary.checksByReason,
       openFlags: summary.openFlags,
       boothCount: summary.boothCount,
       overrideCount: summary.overrideCount,

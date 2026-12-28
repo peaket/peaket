@@ -5,12 +5,14 @@ import type { GateFlagView } from './scanner-gate.js';
 
 /** 회차 하나의 집계(파트너 현장 운영 현황의 요약 칸). 개인정보 없음 */
 export interface PartnerGateSummary {
-  /** 구역별 입장 수(result PASS, VERIFY 제외). 빈 구역은 넣지 않는다 */
+  /** 구역별 입장한 티켓 수(IN·PASS, VERIFY 제외). 나갔다 다시 들어온 티켓은 한 번만 센다. 빈 구역은 넣지 않는다 */
   entriesByZone: Record<string, number>;
   /** 구역별 입장할 수 있는 티켓 수(ISSUED·ACTIVE·TRANSFER_PENDING·FLAGGED). 빈 구역은 넣지 않는다 */
   ticketsByZone: Record<string, number>;
   /** 거부 사유별 건수(result REJECT, reason 있음) */
   rejectsByReason: Record<string, number>;
+  /** 확인 필요 사유별 건수(result CHECK, reason 있음, VERIFY 제외) */
+  checksByReason: Record<string, number>;
   /** 아직 처리하지 않은(OPEN) 이상 표시 수 */
   openFlags: number;
   /** 부스 재발급(사용 완료) 건수 */
@@ -32,7 +34,9 @@ export interface PartnerGateDeviceView {
   /** 마지막 근무 준비 보고가 있는가(SCR-033 보고) */
   ready: boolean;
   packageSeq?: number;
+  /** 마지막으로 변경분을 받은 시각. 아직 받지 않았으면 근무 준비를 보고한 시각이다 */
   lastSyncAt?: string;
+  /** 근무 준비 보고와 큐 비움 보고 가운데 나중 것 */
   pendingUploads: number;
 }
 
@@ -42,6 +46,7 @@ export interface PartnerGateStatusView {
   entriesByZone: Record<string, number>;
   ticketsByZone: Record<string, number>;
   rejectsByReason: Record<string, number>;
+  checksByReason: Record<string, number>;
   openFlags: number;
   boothCount: number;
   overrideCount: number;

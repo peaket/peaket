@@ -6,7 +6,7 @@ import { and, asc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
-import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
+import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
@@ -690,9 +690,9 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     return { items: page.map(flagView), ...(rows.length > i.limit && last ? { nextCursor: cursorOf(iso(last.created_at), last.id) } : {}) };
   }
 
-  async flagEventId(flagId: string): Promise<string | undefined> {
-    const [row] = await this.database.db.select({ eventId: gateFlag.eventId }).from(gateFlag).where(eq(gateFlag.id, flagId)).limit(1);
-    return row?.eventId;
+  async flagRef(flagId: string): Promise<{ eventId: string; kind: GateFlagKind } | undefined> {
+    const [row] = await this.database.db.select({ eventId: gateFlag.eventId, kind: gateFlag.kind }).from(gateFlag).where(eq(gateFlag.id, flagId)).limit(1);
+    return row && { eventId: row.eventId, kind: row.kind as GateFlagKind };
   }
 
   async countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number> {
@@ -719,10 +719,11 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   }
 
   async gateSummary(eventId: string): Promise<PartnerGateSummary> {
-    const entries = (await this.database.db.execute(sql`select gate_zone, count(*)::int n from scan_event where event_id = ${eventId} and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
+    const entries = (await this.database.db.execute(sql`select gate_zone, count(distinct ticket_id)::int n from scan_event where event_id = ${eventId} and direction = 'IN' and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const statuses = sql.join(ENTERABLE_TICKET_STATUSES.map((s) => sql`${s}`), sql`, `);
     const tickets = (await this.database.db.execute(sql`select gate_zone, count(*)::int n from ticket where event_id = ${eventId} and status in (${statuses}) group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const rejects = (await this.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${eventId} and result = 'REJECT' and reason is not null group by reason`)).rows as { reason: string; n: number }[];
+    const checks = (await this.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${eventId} and result = 'CHECK' and method <> 'VERIFY' and reason is not null group by reason`)).rows as { reason: string; n: number }[];
     const open = (await this.database.db.execute(sql`select count(*)::int n from gate_flag where event_id = ${eventId} and status = 'OPEN'`)).rows as { n: number }[];
     const booths = (await this.database.db.execute(sql`select count(*)::int n from booth_authorization where event_id = ${eventId} and status = 'USED'`)).rows as { n: number }[];
     const overrides = (await this.database.db.execute(sql`select count(*)::int n from scan_event where event_id = ${eventId} and method = 'OVERRIDE'`)).rows as { n: number }[];
@@ -731,6 +732,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       entriesByZone: Object.fromEntries(entries.filter((e) => e.gate_zone !== '').map((e) => [e.gate_zone, e.n])),
       ticketsByZone: Object.fromEntries(tickets.filter((t) => t.gate_zone !== '').map((t) => [t.gate_zone, t.n])),
       rejectsByReason: Object.fromEntries(rejects.map((r) => [r.reason, r.n])),
+      checksByReason: Object.fromEntries(checks.map((r) => [r.reason, r.n])),
       openFlags: open[0]?.n ?? 0,
       boothCount: booths[0]?.n ?? 0,
       overrideCount: overrides[0]?.n ?? 0,
@@ -757,16 +759,40 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     });
   }
 
+  async recordOverrideReview(i: { flagId: string; result: OverrideReviewResult; reviewedBy: string; nowMs: number }): Promise<OverrideReviewOutcome> {
+    return this.database.transaction(async (tx) => {
+      const [recorded] = await tx
+        .update(gateFlag)
+        .set({ status: i.result, resolvedBy: i.reviewedBy, resolvedAt: new Date(i.nowMs) })
+        .where(and(eq(gateFlag.id, i.flagId), eq(gateFlag.kind, 'OVERRIDE_REVIEW'), eq(gateFlag.status, 'OPEN')))
+        .returning({ eventId: gateFlag.eventId, ticketId: gateFlag.ticketId });
+      if (recorded) {
+        await this.appendChange(tx, recorded.eventId, 'FLAG', { v: 1, flagId: i.flagId, ticketId: recorded.ticketId, kind: 'OVERRIDE_REVIEW', status: i.result });
+        return 'RECORDED';
+      }
+      const [now] = await tx.select({ kind: gateFlag.kind, status: gateFlag.status }).from(gateFlag).where(eq(gateFlag.id, i.flagId)).limit(1);
+      if (!now) return 'NOT_FOUND';
+      return now.kind === 'OVERRIDE_REVIEW' && now.status === i.result ? 'RECORDED' : 'CONFLICT';
+    });
+  }
+
   async pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]> {
-    // 부분 인덱스 gate_flag_case_pending_idx의 조건·차례와 같다(마이그레이션 0030)
+    // 앞 갈래는 부분 인덱스 gate_flag_case_pending_idx의 조건·차례와 같다(마이그레이션 0030).
+    // 뒤 갈래는 gate_flag_override_pending_idx를 쓰고(0044) 마감 전에 보내지 않는다. 기한이 마감 뒤 3영업일이라 그 전에는 셀 수 없다
     const rows = (
       await this.database.db.execute(sql`
-        select id, status, resolved_at from gate_flag
-        where case_opened_at is null and status in ('SUSPECT', 'UNDETERMINED') and resolved_at is not null
-        order by resolved_at, id limit ${limit}
+        (select id, status as category, resolved_at as due_base_at from gate_flag
+          where case_opened_at is null and status in ('SUSPECT', 'UNDETERMINED') and resolved_at is not null
+          order by resolved_at, id limit ${limit})
+        union all
+        (select f.id, f.kind, greatest(c.closed_at, f.created_at) from gate_flag f
+          join entry_close c on c.event_id = f.event_id
+          where f.case_opened_at is null and f.kind = 'OVERRIDE_REVIEW' and f.status = 'OPEN'
+          order by 3, 1 limit ${limit})
+        order by due_base_at, id limit ${limit}
       `)
-    ).rows as unknown as { id: string; status: PendingGateFlagCase['category']; resolved_at: Date | string }[];
-    return rows.map((r) => ({ flagId: r.id, category: r.status, resolvedAtMs: msOf(r.resolved_at) }));
+    ).rows as unknown as { id: string; category: PendingGateFlagCase['category']; due_base_at: Date | string }[];
+    return rows.map((r) => ({ flagId: r.id, category: r.category, dueBaseAtMs: msOf(r.due_base_at) }));
   }
 
   async markFlagCaseOpened(flagId: string, nowMs: number): Promise<void> {
@@ -778,7 +804,8 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     if (!flag) return undefined;
     const { ticketId, eventId } = flag;
     const rowsOf = async <T>(q: SQL): Promise<T[]> => (await this.database.db.execute(q)).rows as unknown as T[];
-    const [tickets, scans, keys, transfers] = await Promise.all([
+    const [override, tickets, scans, keys, transfers] = await Promise.all([
+      flag.kind === 'OVERRIDE_REVIEW' ? this.#overridePassOf(eventId, flagId) : null,
       rowsOf<{ account_id: string; seat_id: string; seat_label: string | null; gate_zone: string; status: string }>(
         sql`select account_id, seat_id, seat_label, gate_zone, status from ticket where id = ${ticketId} limit 1`,
       ),
@@ -826,7 +853,30 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         keys: keys.map((k) => ({ keyId: k.key_hex, accountId: k.account_id, reason: k.reason, registeredAtMs: msOf(k.registered_at), revokedAtMs: k.revoked_at === null ? null : msOf(k.revoked_at) })),
       }),
       transfers: transfers.map((t) => ({ status: t.status, createdAtMs: msOf(t.created_at), decidedAtMs: t.decided_at === null ? null : msOf(t.decided_at) })).toReversed(),
+      override,
     };
+  }
+
+  /** 책임자의 번호는 그 회차에서 예외 통과가 처음 올라온 차례다. 받은 시각은 뒤로만 늘어 나중 기록이 앞 번호를 바꾸지 않는다 */
+  async #overridePassOf(eventId: string, flagId: string): Promise<OverridePassReview | null> {
+    const rows = (
+      await this.database.db.execute(sql`
+        with passes as (
+          select id, staff_account_id, reason, override_note, received_at from scan_event where event_id = ${eventId} and method = 'OVERRIDE'
+        ), leads as (
+          select staff_account_id, row_number() over (order by min(received_at), staff_account_id)::int as number, count(*)::int as total
+          from passes where staff_account_id is not null group by staff_account_id
+        )
+        select p.reason, p.override_note, l.number, l.total,
+               (select count(*)::int from passes s where s.staff_account_id = p.staff_account_id and s.reason is not distinct from p.reason) as same_reason
+        from gate_flag_scan f
+        join passes p on p.id = f.scan_event_id
+        left join leads l on l.staff_account_id = p.staff_account_id
+        where f.flag_id = ${flagId} limit 1
+      `)
+    ).rows as unknown as { reason: string | null; override_note: string | null; number: number | null; total: number | null; same_reason: number }[];
+    const pass = rows[0];
+    return pass ? { reason: pass.reason, note: pass.override_note, leadNumber: pass.number, leadPasses: pass.total ?? 0, leadSameReasonPasses: pass.same_reason } : null;
   }
 
   async #lastSeq(tx: DbTransaction, eventId: string): Promise<number> {

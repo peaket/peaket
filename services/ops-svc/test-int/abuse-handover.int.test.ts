@@ -41,7 +41,7 @@ const startTicket = async (port = 0) => {
     port,
     profile: 'service',
     drainMs: 0,
-    services: [{ definition: ticketGateFlagReviewPackage().GateFlagReviewService.service, handlers: gateFlagReviewHandlers({ store: { flagReview: (id) => gate.flagReview(id) } }, () => {}, { internalToken: TOKEN }) }],
+    services: [{ definition: ticketGateFlagReviewPackage().GateFlagReviewService.service, handlers: gateFlagReviewHandlers({ store: { flagReview: (id) => gate.flagReview(id), recordOverrideReview: (i) => gate.recordOverrideReview(i) }, clock }, () => {}, { internalToken: TOKEN }) }],
   });
 };
 
@@ -72,7 +72,7 @@ const boot = (gateFlagReviews: GrpcGateFlagReviews) => {
   const deps: Omit<InvestigationsModuleDeps, 'identity' | 'audit'> = investigations;
   return createService({
     name: 'ops-svc-gat310-it',
-    module: AppModule.register({ database: db, nowMs: NOW, background: false, calendar, adminAccounts: { identity: new FakeAdminIdentity() }, approvals: { reauth }, investigations: deps, gateFlagReviews }),
+    module: AppModule.register({ database: db, nowMs: NOW, background: false, calendar, adminAccounts: { identity: new FakeAdminIdentity() }, approvals: { reauth }, investigations: deps, gateFlagReviews, overrideReviews: gateFlagReviews }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: quiet(),
@@ -104,7 +104,7 @@ const as = (role: Role) => {
   reauthAccounts.set(h['x-session-id']!, h['x-user-id']!);
   return h;
 };
-const call = async (method: 'GET' | 'POST', url: string, headers: Record<string, string>, body?: unknown, on = svc) => {
+const call = async (method: 'GET' | 'POST' | 'PATCH', url: string, headers: Record<string, string>, body?: unknown, on = svc) => {
   const r = await on.http.inject({ method, url, headers: { ...headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
   return { status: r.statusCode, etag: r.headers.etag, body: (r.payload ? JSON.parse(r.payload) : {}) as Json };
 };
@@ -275,5 +275,44 @@ describe('R-T56 현장 확인 건을 남용 표시로 넘기기(실제 PostgreSQ
     expect([restricted.status, restricted.body.abuseFlag.status]).toEqual([200, 'RESOLVED']);
     expect(await approvalsOf(restricted.body.abuseFlag.caseId)).toEqual([]);
     expect(await restrictions(accountId)).toHaveLength(1);
+  });
+});
+
+describe('O-T34 예외 통과의 사후 검토(실제 PostgreSQL과 실제 gRPC)', () => {
+  const passed = async () => {
+    const [ticketId, eventId, scanId, lead] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    gate.seedTicket({ ticketId, eventId, accountId: randomUUID(), seatId: 'seat', seatLabel: 'R구역 7번', gateZone: '동문', status: 'ACTIVE' });
+    const session = randomUUID();
+    const r = await gate.acceptScans({ eventId, deviceId: randomUUID(), sessionId: session, staffAccountId: lead, scans: [{ id: scanId, eventId, ticketId, scannerSessionId: session, direction: 'IN', method: 'OVERRIDE', result: 'PASS', reason: 'OVERRIDE_CAMERA', overrideNote: '렌즈 깨짐', gateZone: '동문', scannedAtDevice: new Date(NOW - 60_000).toISOString(), knownSeq: 0, deviceSeq: 1 }], nowMs: NOW - 60_000 });
+    const flag = r.flags.find((f) => f.kind === 'OVERRIDE_REVIEW')!;
+    const at = new Date(NOW).toISOString();
+    const opened = await call('POST', '/internal/v1/cs-cases', {}, { eventKey: randomUUID(), kind: 'FLAGGED', sourceId: flag.flagId, category: 'OVERRIDE_REVIEW', createdAt: at, dueBaseAt: at });
+    return { caseId: opened.body.caseId as string, flagId: flag.flagId, lead };
+  };
+  const review = (caseId: string, body: Json, h = as('cs_agent'), on = svc) => call('PATCH', `/v1/ops/cases/${caseId}`, { ...h, 'if-match': '"1"' }, { status: 'RESOLVED', resultNote: '사진으로 확인', ...body }, on);
+
+  test('O-T34 ⑨ 상세에 사유·메모·책임자 차례가 보이고, 부적정으로 끝내면 ticket-svc 표시와 건·감사에 함께 남는다', async () => {
+    const { caseId, flagId, lead } = await passed();
+    const detail = await call('GET', `/v1/ops/cases/${caseId}`, as('cs_agent'));
+    expect(detail.body.resultDueAt).toBe(DUE_3BD);
+    expect(detail.body.entryReview).toMatchObject({ state: 'AVAILABLE', flagKind: 'OVERRIDE_REVIEW', flagStatus: 'OPEN', ticketStatus: 'ACTIVE', override: { reason: 'OVERRIDE_CAMERA', note: '렌즈 깨짐', leadNumber: 1, leadPasses: 1, leadSameReasonPasses: 1 } });
+    expect(JSON.stringify(detail.body)).not.toContain(lead);
+    expect(await review(caseId, { overrideReview: 'SUSPECT' })).toMatchObject({ status: 200, body: { status: 'RESOLVED', resultNote: '부적정: 사진으로 확인' } });
+    expect(gate.flags.get(flagId)?.status).toBe('SUSPECT');
+    expect(await audits(caseId)).toHaveLength(1);
+  });
+
+  test('O-T34 ⑩ ticket-svc에 닿지 못하면 건도 표시도 그대로고, 이어진 뒤 다시 보내면 끝난다', async () => {
+    const { caseId, flagId } = await passed();
+    const cut = await boot(new GrpcGateFlagReviews({ address: '127.0.0.1:9', internalToken: TOKEN }));
+    try {
+      expect((await review(caseId, { overrideReview: 'OK' }, as('cs_agent'), cut)).status).toBe(503);
+    } finally {
+      await cut.close();
+    }
+    expect((await rows('select status, version from cs_case where id = $1', [caseId]))[0]).toMatchObject({ status: 'OPEN' });
+    expect(gate.flags.get(flagId)?.status).toBe('OPEN');
+    expect((await review(caseId, { overrideReview: 'OK' })).status).toBe(200);
+    expect(gate.flags.get(flagId)?.status).toBe('OK');
   });
 });

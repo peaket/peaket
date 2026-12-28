@@ -1,22 +1,28 @@
-// SCR-045 결과 메모와 닫기. 추가 검증 이의 건은 [해결로 닫기] 대신 [이의 인정]·[이의 기각]이다.
+// SCR-045 결과 메모와 닫기. 추가 검증 이의 건은 [해결로 닫기] 대신 [이의 인정]·[이의 기각], 예외 통과의 사후 검토 건은 [정상으로 닫기]·[부적정으로 닫기]다.
 import { useState } from 'react';
+import { OVERRIDE_REVIEW_LABELS, type OverrideReviewResult } from '../model/entry-review';
 import { isInquiryLinked } from '../model/inquiry-retention';
 import { inquiryKindOf } from '../model/merch-return';
 import type { CaseView } from '../model/live';
 import type { AppealOutcome } from '../model/use-appeal-decision';
+import type { ResolveChoice } from '../model/use-case-update';
 import type { ResultNote } from '../model/use-result-note';
 
-export interface ResolveFormProps {
+interface ResolveActionsProps {
   c: CaseView;
-  resultNote: ResultNote;
   busy: boolean;
   /** 이의를 결정할 수 있는 사람과 상태인가 */
   canDecide: boolean;
-  onResolve(general: boolean): void;
+  overrideResults: readonly OverrideReviewResult[] | null;
+  onResolve(choice: ResolveChoice): void;
   onOpenDecision(outcome: AppealOutcome): void;
 }
 
-export function ResolveForm({ c, resultNote, busy, canDecide, onResolve, onOpenDecision }: ResolveFormProps) {
+export interface ResolveFormProps extends ResolveActionsProps {
+  resultNote: ResultNote;
+}
+
+export function ResolveForm({ c, resultNote, busy, canDecide, overrideResults, onResolve, onOpenDecision }: ResolveFormProps) {
   /** 문의 건을 해결할 때 '계약·분쟁과 관계없는 문의' 확인(1년 보관, ADR-0551) */
   const [general, setGeneral] = useState(false);
   return (
@@ -51,23 +57,36 @@ export function ResolveForm({ c, resultNote, busy, canDecide, onResolve, onOpenD
         </label>
       ) : null}
       <div className="row" style={{ gap: 8 }}>
-        {c.kind === 'VERIFICATION_APPEAL' ? (
-          canDecide ? (
-            <>
-              <button className="btn btn-primary" type="button" disabled={busy} onClick={() => onOpenDecision('ACCEPTED')}>
-                이의 인정
-              </button>
-              <button className="btn btn-outline" type="button" disabled={busy} onClick={() => onOpenDecision('REJECTED')}>
-                이의 기각
-              </button>
-            </>
-          ) : null
-        ) : (
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={() => onResolve(general)}>
-            {isInquiryLinked(inquiryKindOf(c)) ? '문의 닫고 해결하기' : '해결로 닫기'}
-          </button>
-        )}
+        <ResolveActions c={c} busy={busy} canDecide={canDecide} overrideResults={overrideResults} general={general} onResolve={onResolve} onOpenDecision={onOpenDecision} />
       </div>
     </>
+  );
+}
+
+function ResolveActions({ c, busy, canDecide, overrideResults, general, onResolve, onOpenDecision }: ResolveActionsProps & { general: boolean }) {
+  if (c.kind === 'VERIFICATION_APPEAL') {
+    if (!canDecide) return null;
+    return (
+      <>
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => onOpenDecision('ACCEPTED')}>
+          이의 인정
+        </button>
+        <button className="btn btn-outline" type="button" disabled={busy} onClick={() => onOpenDecision('REJECTED')}>
+          이의 기각
+        </button>
+      </>
+    );
+  }
+  if (overrideResults) {
+    return overrideResults.map((overrideReview) => (
+      <button key={overrideReview} className="btn btn-outline" type="button" disabled={busy} onClick={() => onResolve({ overrideReview })}>
+        {OVERRIDE_REVIEW_LABELS[overrideReview]}으로 닫기
+      </button>
+    ));
+  }
+  return (
+    <button className="btn btn-primary" type="button" disabled={busy} onClick={() => onResolve({ general })}>
+      {isInquiryLinked(inquiryKindOf(c)) ? '문의 닫고 해결하기' : '해결로 닫기'}
+    </button>
   );
 }

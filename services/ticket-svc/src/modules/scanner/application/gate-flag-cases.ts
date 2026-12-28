@@ -1,5 +1,5 @@
-// 현장 확인 결과를 CS 처리함 건으로 보내는 배경 작업(GAT-310, ADR-0532 결정 1, offline-gate §7.2, R-T56 ①).
-// 1분 [가정]마다 아직 보내지 않은 '부정 의심'·'판단 불가'를 결과를 적은 차례로 보낸다. ops-svc가 받았다고 답한 행에만 보낸 시각을 적으므로
+// 현장 확인 결과와 예외 통과의 사후 검토를 CS 처리함 건으로 보내는 배경 작업(GAT-310, ADR-0532 결정 1, offline-gate §7.2·§9.1, R-T56 ①, O-T34 ③).
+// 1분 [가정]마다 아직 보내지 않은 것을 기한을 세는 차례로 보낸다. ops-svc가 받았다고 답한 행에만 보낸 시각을 적으므로
 // 끊기면 다음 차례에 다시 보내고, 표시마다 eventKey가 하나라 여러 파드가 함께 보내도 건은 하나다.
 import type { Clock } from '@peaket/platform';
 import { gateFlagCaseEventKey } from '../domain/gate-flag-review.js';
@@ -27,7 +27,7 @@ export class GateFlagCases {
     let opened = 0;
     let unreachable = 0;
     for (const c of await this.d.store.pendingFlagCases(GATE_FLAG_CASES_LIMIT)) {
-      const at = new Date(c.resolvedAtMs).toISOString();
+      const at = new Date(c.dueBaseAtMs).toISOString();
       let ok = false;
       try {
         ok = await this.d.cases.open({ eventKey: gateFlagCaseEventKey(c.flagId), kind: 'FLAGGED', sourceId: c.flagId, category: c.category, createdAt: at, dueBaseAt: at });

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
-import { reviewHistoryOf, type GateFlagReview, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
+import { reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
@@ -501,8 +501,9 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     return { items: page.map((f) => this.#flagView(f)), ...(filtered.length > i.limit && last ? { nextCursor: cursorOf(last.createdAt, last.flagId) } : {}) };
   }
 
-  async flagEventId(flagId: string): Promise<string | undefined> {
-    return this.flags.get(flagId)?.eventId;
+  async flagRef(flagId: string): Promise<{ eventId: string; kind: GateFlagKind } | undefined> {
+    const flag = this.flags.get(flagId);
+    return flag && { eventId: flag.eventId, kind: flag.kind };
   }
 
   async countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number> {
@@ -517,15 +518,17 @@ export class MemoryScannerGateStore implements ScannerGateStore {
   }
 
   async gateSummary(eventId: string): Promise<PartnerGateSummary> {
-    const entriesByZone: Record<string, number> = {};
+    const enteredByZone = new Map<string, Set<string>>();
     const rejectsByReason: Record<string, number> = {};
+    const checksByReason: Record<string, number> = {};
     let overrideCount = 0;
     for (const s of this.scans.values()) {
       if (s.eventId !== eventId) continue;
       if (s.method === 'OVERRIDE') overrideCount++;
       const zone = s.gateZone ?? '';
-      if (s.result === 'PASS' && s.method !== 'VERIFY' && zone !== '') entriesByZone[zone] = (entriesByZone[zone] ?? 0) + 1;
+      if (s.direction === 'IN' && s.result === 'PASS' && s.method !== 'VERIFY' && zone !== '') enteredByZone.set(zone, (enteredByZone.get(zone) ?? new Set()).add(s.ticketId));
       if (s.result === 'REJECT' && s.reason !== undefined) rejectsByReason[s.reason] = (rejectsByReason[s.reason] ?? 0) + 1;
+      if (s.result === 'CHECK' && s.method !== 'VERIFY' && s.reason !== undefined) checksByReason[s.reason] = (checksByReason[s.reason] ?? 0) + 1;
     }
     const ticketsByZone: Record<string, number> = {};
     for (const t of this.tickets.values()) {
@@ -535,9 +538,10 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     const openFlags = [...this.flags.values()].filter((f) => f.eventId === eventId && f.status === 'OPEN').length;
     const closedAtMs = this.entryCloses.get(eventId);
     return {
-      entriesByZone,
+      entriesByZone: Object.fromEntries([...enteredByZone].map(([zone, tickets]) => [zone, tickets.size])),
       ticketsByZone,
       rejectsByReason,
+      checksByReason,
       openFlags,
       boothCount: this.boothCounts.get(eventId) ?? 0,
       overrideCount,
@@ -557,10 +561,21 @@ export class MemoryScannerGateStore implements ScannerGateStore {
   async pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]> {
     const pending: PendingGateFlagCase[] = [];
     for (const f of this.flags.values()) {
-      if ((f.status !== 'SUSPECT' && f.status !== 'UNDETERMINED') || f.resolvedAt === undefined || f.caseOpenedAtMs !== undefined) continue;
-      pending.push({ flagId: f.flagId, category: f.status, resolvedAtMs: Date.parse(f.resolvedAt) });
+      if (f.caseOpenedAtMs !== undefined) continue;
+      const closedAtMs = this.entryCloses.get(f.eventId);
+      if ((f.status === 'SUSPECT' || f.status === 'UNDETERMINED') && f.resolvedAt !== undefined) pending.push({ flagId: f.flagId, category: f.status, dueBaseAtMs: Date.parse(f.resolvedAt) });
+      else if (f.kind === 'OVERRIDE_REVIEW' && f.status === 'OPEN' && closedAtMs !== undefined) pending.push({ flagId: f.flagId, category: 'OVERRIDE_REVIEW', dueBaseAtMs: Math.max(closedAtMs, Date.parse(f.createdAt)) });
     }
-    return pending.sort((a, b) => a.resolvedAtMs - b.resolvedAtMs || (a.flagId < b.flagId ? -1 : 1)).slice(0, limit);
+    return pending.sort((a, b) => a.dueBaseAtMs - b.dueBaseAtMs || (a.flagId < b.flagId ? -1 : 1)).slice(0, limit);
+  }
+
+  async recordOverrideReview(i: { flagId: string; result: OverrideReviewResult; reviewedBy: string; nowMs: number }): Promise<OverrideReviewOutcome> {
+    const flag = this.flags.get(i.flagId);
+    if (!flag) return 'NOT_FOUND';
+    if (flag.kind !== 'OVERRIDE_REVIEW') return 'CONFLICT';
+    if (flag.status !== 'OPEN') return flag.status === i.result ? 'RECORDED' : 'CONFLICT';
+    await this.resolveFlag({ eventId: flag.eventId, flagId: i.flagId, status: i.result, resolvedBy: i.reviewedBy, nowMs: i.nowMs });
+    return 'RECORDED';
   }
 
   async markFlagCaseOpened(flagId: string, nowMs: number): Promise<void> {
@@ -600,6 +615,23 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         keys: [],
       }),
       transfers: [],
+      override: f.kind === 'OVERRIDE_REVIEW' ? this.#overridePassOf(f) : null,
+    };
+  }
+
+  #overridePassOf(f: StoredFlag): OverridePassReview | null {
+    const pass = f.scanEventId === undefined ? undefined : this.scans.get(f.scanEventId);
+    if (!pass) return null;
+    // Map은 받은 차례를 지킨다
+    const passes = [...this.scans.values()].filter((s) => s.eventId === f.eventId && s.method === 'OVERRIDE');
+    const leads = [...new Set(passes.flatMap((s) => s.staffAccountId ?? []))];
+    const own = pass.staffAccountId === undefined ? [] : passes.filter((s) => s.staffAccountId === pass.staffAccountId);
+    return {
+      reason: pass.reason ?? null,
+      note: pass.overrideNote ?? null,
+      leadNumber: pass.staffAccountId === undefined ? null : leads.indexOf(pass.staffAccountId) + 1,
+      leadPasses: own.length,
+      leadSameReasonPasses: own.filter((s) => s.reason === pass.reason).length,
     };
   }
 

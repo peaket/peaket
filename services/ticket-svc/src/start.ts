@@ -396,7 +396,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     // 큐 비움 보고·입장 기록 마감 지표(offline-gate §7.4). 회차·기기 ID는 이름표에 싣지 않는다
     queueReported = (result) => queueReports.inc({ service: SERVICE, result });
     const opsClient = config.opsHttpUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: config.opsHttpUrl, timeoutCapMs: 2_000, clock: systemClock }) : undefined;
-    // 현장 확인 '부정 의심'·'판단 불가'를 CS 처리함으로 보낸다(GAT-310, ADR-0532 결정 1). ops 주소가 없으면 행만 남고 주소가 생기면 보낸다
+    // 현장 확인 '부정 의심'·'판단 불가'와 마감한 회차의 예외 통과를 CS 처리함으로 보낸다(GAT-310, ADR-0532 결정 1). ops 주소가 없으면 행만 남고 주소가 생기면 보낸다
     if (opsClient) {
       const flagCases = new GateFlagCases({
         store: gateStore,
@@ -905,10 +905,10 @@ function ticketGrpcServices(d: {
       ),
     },
     {
-      // 현장 확인 건의 대조 자료(ops-svc만, GAT-310, ADR-0532 결정 2). 처리기가 토큰·호출자를 늘 본다
+      // 현장 확인·사후 검토 건의 대조 자료와 사후 검토 결과(ops-svc만, GAT-310, ADR-0532 결정 2). 처리기가 토큰·호출자를 늘 본다
       definition: ticketGateFlagReviewPackage().GateFlagReviewService.service,
       handlers: gateFlagReviewHandlers(
-        { store: gateStore },
+        { store: gateStore, clock: systemClock },
         (method, err) => {
           logger.error({ method, err: errorSummary(err) }, 'GateFlagReviewService 처리 실패');
         },

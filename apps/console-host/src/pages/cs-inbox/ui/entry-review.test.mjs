@@ -1,4 +1,4 @@
-// SCR-045 현장 확인 건의 대조 자료와 남용 표시로 넘기기(GAT-310, R-T56 ②④⑨, ADR-0532).
+// SCR-045 현장 확인 건의 대조 자료와 남용 표시로 넘기기(GAT-310, R-T56 ②④⑨, ADR-0532), 예외 통과의 사후 검토 건(O-T34 ⑬).
 // 진짜 모델과 진짜 패널을 서버 그리기로 본다. 단추를 눌러 넘기는 흐름은 띄운 콘솔에서 확인한다(docs/review/browser-check/GAT-310.md).
 import { register } from 'node:module';
 import assert from 'node:assert/strict';
@@ -13,7 +13,8 @@ const { createElement } = await import('react');
 const { MemoryRouter } = await import('react-router');
 const { renderToString } = await import('react-dom/server');
 const { textOf, anchors } = await import('../../dashboard/ui/live/live.test.html.mjs');
-const { EntryReviewPanel, HandedOverFrom } = await import('./EntryReviewPanel.tsx');
+const { EntryReviewPanel, HandedOverFrom, OverrideReviewPanel } = await import('./EntryReviewPanel.tsx');
+const { ResolveForm } = await import('./ResolveForm.tsx');
 const { entryReviewCategoryLabel, entryReviewOf, handedOverFromOf, handoverErrorOf, handoverOfferOf, handoverReasonIssue } = await import('../model/entry-review.ts');
 const { BookingRestrictionActions } = await import('../../cs-approvals/ui/BookingRestrictionActions.tsx');
 const { abuseFlagPanelOf } = await import('../model/abuse-flag.ts');
@@ -108,4 +109,45 @@ test('R-T56 ⑦ 남용 표시 건과 승인 카드는 현장 확인에서 넘어
   assert.deepEqual(buttons(own), []);
   const html = render(createElement(HandedOverFrom, { items: handedOverFromOf({ handedOverFrom: [{ caseId: CASE.caseId, category: 'UNDETERMINED', resultNote: '남용 표시로 넘김: x', resolvedAt: '2026-12-23T01:00:00.000Z' }] }) }));
   assert.deepEqual(anchors(html).map((a) => [a.href, a.text]), [[`/cs/inbox/${CASE.caseId}`, '현장 확인 판단 불가']]);
+});
+
+const OVERRIDE_CASE = { ...CASE, category: 'OVERRIDE_REVIEW' };
+const OVERRIDE_REVIEW = {
+  ...REVIEW,
+  flagKind: 'OVERRIDE_REVIEW',
+  flagStatus: 'OPEN',
+  note: null,
+  resolvedAt: null,
+  ticketStatus: 'CANCEL_REQUESTED',
+  override: { reason: 'OVERRIDE_CAMERA', note: '<img src=x onerror=alert(1)>', leadNumber: 2, leadPasses: 5, leadSameReasonPasses: 3 },
+};
+const overrideView = (over = {}) => entryReviewOf({ entryReview: { ...OVERRIDE_REVIEW, ...over } }, OVERRIDE_CASE);
+const overridePanel = (view, isOpen = true) => render(createElement(OverrideReviewPanel, { view, isOpen, onReload() {} }));
+const resolveButtons = (overrideResults) =>
+  buttons(render(createElement(ResolveForm, { c: OVERRIDE_CASE, resultNote: { note: '', noteError: null, setNote() {} }, busy: false, canDecide: false, overrideResults, onResolve() {}, onOpenDecision() {} })));
+
+test('O-T34 ⑬ 사후 검토 건은 까닭·메모·책임자 차례·표의 상태를 글자로만 보이고 넘기기 단추가 없다', () => {
+  const html = overridePanel(overrideView());
+  const text = textOf(html);
+  for (const v of ['카메라 고장', '책임자 2번 · 이 회차에서 예외 통과 5건(같은 까닭 3건)', 'R구역 7번 · 동문', '취소 접수', '검토 전', '거부(이미 입장)', '되돌릴 수 없습니다']) assert.ok(text.includes(v), v);
+  assert.doesNotMatch(html, /<img/);
+  assert.deepEqual(buttons(html), []);
+  assert.equal(entryReviewCategoryLabel(OVERRIDE_CASE), '예외 통과 사후 검토');
+});
+
+test('O-T34 ⑬ 결과를 골라 닫는다. 이미 적힌 결과가 있으면 그 결과로만 닫고, 자료를 읽지 못했으면 고를 결과가 없다', () => {
+  assert.deepEqual(overrideView().overrideResults, ['OK', 'SUSPECT']);
+  assert.deepEqual(resolveButtons(['OK', 'SUSPECT']), ['정상으로 닫기', '부적정으로 닫기']);
+  assert.deepEqual(resolveButtons(null), ['해결로 닫기']);
+
+  const recorded = overrideView({ flagStatus: 'SUSPECT', resolvedAt: '2026-12-28T01:00:00.000Z' });
+  assert.deepEqual(recorded.overrideResults, ['SUSPECT']);
+  assert.match(textOf(overridePanel(recorded)), /이미 '부적정'으로 기록했지만/);
+  assert.doesNotMatch(textOf(overridePanel(recorded, false)), /닫히지 않았습니다/);
+
+  const cut = overrideView({ state: 'UNAVAILABLE' });
+  assert.deepEqual(cut.overrideResults, []);
+  assert.deepEqual(buttons(overridePanel(cut)), ['다시 불러오기']);
+  assert.deepEqual(overrideView({ state: 'NOT_FOUND', flagStatus: undefined }).overrideResults, ['OK', 'SUSPECT']);
+  assert.equal(viewOf().overrideResults, null);
 });

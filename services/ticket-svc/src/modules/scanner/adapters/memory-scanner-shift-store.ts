@@ -1,7 +1,7 @@
 // 시험·로컬용 기기 배치·근무 준비 저장소. 운영은 DrizzleScannerShiftStore다.
 // 배치 변경은 MemoryScannerGateStore의 변경 기록에 같은 일련번호로 들어가 목록·변경분·버전 벡터에 보인다.
 import type { ScannerShiftStore } from '../domain/ports.js';
-import { type ScannerPlacementMode, type ScannerPlacementRecord, ScannerPlacementConflict, type ScannerReadinessRecord } from '../domain/scanner-shift.js';
+import { type ScannerPlacementMode, type ScannerPlacementRecord, ScannerPlacementConflict, ScannerPlacementInUse, type ScannerReadinessRecord } from '../domain/scanner-shift.js';
 
 export interface ShiftChangeSink {
   appendChange(eventId: string, kind: string, payload: Record<string, unknown>): number;
@@ -55,6 +55,13 @@ export class MemoryScannerShiftStore implements ScannerShiftStore {
     this.placements.set(key, next);
     this.changes?.appendChange(i.eventId, 'PLACEMENT', { v: 1, deviceId: i.deviceId, gateZone: i.gateZone, mode: i.mode, version: next.version });
     return { ...next };
+  }
+
+  async removePlacement(i: { eventId: string; deviceId: string; expectedVersion: number }): Promise<void> {
+    const key = this.#key(i.eventId, i.deviceId);
+    if (this.placements.get(key)?.version !== i.expectedVersion) throw new ScannerPlacementConflict();
+    if (this.readiness.has(key)) throw new ScannerPlacementInUse();
+    this.placements.delete(key);
   }
 
   async readinessOf(eventId: string, deviceId: string): Promise<ScannerReadinessRecord | undefined> {
