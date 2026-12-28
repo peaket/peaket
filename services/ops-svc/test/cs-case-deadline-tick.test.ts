@@ -83,6 +83,15 @@ describe('R-T50 ② 경계 네 시각 × 두 번 돌리기', () => {
     expect(Object.keys(a!.detail).filter((k) => FAN_FIELDS.test(k))).toEqual([]);
   });
 
+  test('R-T50 ② CS 책임자가 볼 수 없는 지급 건의 기한은 담당자와 operator에게 알린다', async () => {
+    const id = (await h.intake(caseRequest('PORTONE_PAYOUT_EXECUTION', { category: 'SETTLEMENT' }))).body.caseId!;
+    await runTwiceAt(h.clock.now() + 24 * 60 * 60 * 1000);
+    expect(ofCase(id).map((a) => [a.kind, a.detail.recipients])).toEqual([
+      ['CS_CASE_DUE_SOON', ['ASSIGNEE', 'OPERATOR']],
+      ['CS_CASE_OVERDUE', ['ASSIGNEE', 'OPERATOR']],
+    ]);
+  });
+
   test('R-T12 ① 분쟁 건은 진행 기한(3영업일)과 결과 기한(10영업일)마다 한 번씩 알린다', async () => {
     const id = (await h.intake(caseRequest('DISPUTE', { category: 'INQUIRY_DISPUTE' }))).body.caseId!;
     await runTwiceAt(BD3);

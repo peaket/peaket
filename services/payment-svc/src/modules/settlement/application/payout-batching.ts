@@ -36,6 +36,10 @@ const BATCH_RECEIVABLE_RETRIES = 3;
 
 export type PayoutBatchingDeps = Pick<SettlementDeps, 'store' | 'saleSuspensions' | 'pgBalance' | 'clock' | 'log' | 'signals' | 'portone' | 'tossTransport'>;
 
+/** 토스에서 본 지급 가능 잔액을 묶음에 남긴다. 승인자가 묶을 때의 잔액을 본다(ADR-0651 결정 3). 잔액을 묻지 않았으면 남길 것이 없다 */
+const tossBalanceSeen = (available: number | undefined, now: Date): Partial<Pick<PayoutBatchRecord, 'pgBalanceKrw' | 'pgBalanceSource' | 'pgBalanceObservedAt'>> =>
+  available === undefined ? {} : { pgBalanceKrw: available, pgBalanceSource: 'PG_API', pgBalanceObservedAt: now };
+
 export class PayoutBatching {
   /** 09시 토스 묶음의 상점·지급일별 503 실패 수(셋째에 CS PAYOUT_DELAYED, ADR-0369 결정 13). 리더 파드 메모리다 */
   readonly #prepareFailures = new Map<string, number>();
@@ -91,7 +95,7 @@ export class PayoutBatching {
         closedEvents: SettlementEventValue[];
         totalAmount: number;
         /** 포트원 이체 원장으로 계산한 지급대행 계좌 잔액(F-07-7 I-15 (a)). 포트원 플랫폼이 꺼졌거나 원장이 비면 undefined */
-        portoneLedger?: number;
+        tossAvailable?: number; portoneLedger?: number;
       }
     | undefined
   > {
@@ -127,7 +131,7 @@ export class PayoutBatching {
     }
     const totalAmount = includedAfterOffset.reduce((total, s) => total + s.payoutAmount, 0);
     if (input.pg === 'PORTONE' && !input.portoneBalance) throw new SettlementProblem('payout-balance-required', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
-    const { available, portoneLedger } = await this.#availableBalance(input, now);
+    const { available, portoneLedger, tossAvailable } = await this.#availableBalance(input, now);
     if (available !== undefined && available < totalAmount) {
       // 잔액이 모자라면 묶음을 만들지 않고 그 정산서를 HELD·BALANCE로 남긴다(settlement §6, J-T13). 상계는 아직 적용하지 않는다. 미수금은 다음 묶음에서 다시 본다.
       // 같은 요청에서 다른 사유로 빠진 정산서의 보류도 함께 저장한다(모두 보류된 묶음과 같은 규칙, ADR-0368 결정 11)
@@ -136,7 +140,7 @@ export class PayoutBatching {
       if (mode === 'prepare') return undefined;
       throw new SettlementProblem('payout-balance-insufficient', 409, '결제사 잔액이 모자라 지급일을 미룹니다');
     }
-    return { included: includedAfterOffset, holdUpdates, offsetUpdates, receivableUpdates, receivableMoves, closedEvents, totalAmount, ...(portoneLedger === undefined ? {} : { portoneLedger }) };
+    return { included: includedAfterOffset, holdUpdates, offsetUpdates, receivableUpdates, receivableMoves, closedEvents, totalAmount, ...(portoneLedger === undefined ? {} : { portoneLedger }), ...(tossAvailable === undefined ? {} : { tossAvailable }) };
   }
 
   /** 확정 정산서 하나를 이번 지급 묶음에서 빼야 하는 보류 사유. 묶을 수 있으면 undefined */
@@ -227,7 +231,7 @@ export class PayoutBatching {
   async #availableBalance(
     input: { pg: Pg; pgStore: PgStore; portoneBalance?: { amount: number; observedAt: string } | undefined },
     now: Date,
-  ): Promise<{ available: number | undefined; portoneLedger: number | undefined }> {
+  ): Promise<{ available: number | undefined; portoneLedger: number | undefined; tossAvailable: number | undefined }> {
     let tossBalance: { availableAmount: number; pendingAmount: number } | undefined;
     if (input.pg === 'TOSS' && this.d.pgBalance) {
       try {
@@ -251,7 +255,7 @@ export class PayoutBatching {
     const operatorBalance = input.portoneBalance?.amount;
     const portoneAvailable = operatorBalance === undefined ? undefined : portoneLedger === undefined ? operatorBalance : Math.min(operatorBalance, portoneLedger);
     const available = input.pg === 'PORTONE' ? portoneAvailable : tossBalance === undefined ? undefined : tossBalance.availableAmount - reserved;
-    return { available, portoneLedger };
+    return { available, portoneLedger, tossAvailable: tossBalance?.availableAmount };
   }
 
   #newBatch(input: { pg: Pg; pgStore: PgStore; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; actor: string }, o: { totalAmount: number; statementCount: number; status: PayoutBatchRecord['status'] }, now: Date): PayoutBatchRecord {
@@ -305,7 +309,7 @@ export class PayoutBatching {
       const j = await this.#judgeBatch(input, now, 'request');
       if (!j) throw new SettlementProblem('payout-batch-empty', 409, '지급할 확정 정산서가 없습니다');
       const payeeDigest = await payeeDigestFor(this.d.store, j.included);
-      const fresh: PayoutBatchRecord = { ...this.#newBatch(input, { totalAmount: j.totalAmount, statementCount: j.included.length, status: 'PENDING_APPROVAL' }, now), payeeDigest, ...(j.portoneLedger === undefined ? {} : { pgBalanceLedgerKrw: j.portoneLedger }) };
+      const fresh: PayoutBatchRecord = { ...this.#newBatch(input, { totalAmount: j.totalAmount, statementCount: j.included.length, status: 'PENDING_APPROVAL' }, now), payeeDigest, ...(j.portoneLedger === undefined ? {} : { pgBalanceLedgerKrw: j.portoneLedger }), ...tossBalanceSeen(j.tossAvailable, now) };
       const batch: PayoutBatchRecord = prepared
         ? { ...fresh, batchId: prepared.batchId, createdAt: prepared.createdAt, submitAttempts: prepared.submitAttempts, nextSubmitAt: prepared.nextSubmitAt, submitDeadlineAt: prepared.submitDeadlineAt, lastSubmitError: prepared.lastSubmitError, dateRetryUsed: prepared.dateRetryUsed }
         : fresh;
@@ -365,7 +369,7 @@ export class PayoutBatching {
     const input = { pg: 'TOSS' as const, pgStore, payoutDate, actor: 'system' };
     const j = await this.#judgeBatch(input, now, 'prepare');
     if (!j) return false;
-    const batch = { ...this.#newBatch(input, { totalAmount: j.totalAmount, statementCount: j.included.length, status: 'PREPARED' }, now), payeeDigest: await payeeDigestFor(this.d.store, j.included) };
+    const batch = { ...this.#newBatch(input, { totalAmount: j.totalAmount, statementCount: j.included.length, status: 'PREPARED' }, now), payeeDigest: await payeeDigestFor(this.d.store, j.included), ...tossBalanceSeen(j.tossAvailable, now) };
     try {
       // 묶지 않고 상계하지 않는다. 보류만 같은 트랜잭션에 쓴다
       await this.d.store.createPayoutBatchAtomically({ batch, statementIds: [], statementUpdates: j.holdUpdates, receivableUpdates: [], receivableMoves: [] });

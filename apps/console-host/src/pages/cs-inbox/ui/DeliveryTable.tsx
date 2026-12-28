@@ -1,6 +1,7 @@
 // SCR-045 알림 미도달 표(d5 §7.6). 받는 사람과 주문은 서버가 가린 값만 그린다.
 // F-06-9-queue: 줄마다 CS 건 열기 상태 글을 보이고, 대기열이 DEAD면 [CS 건 다시 열기]를 둔다.
-// 역할 때문에 어느 줄에서도 누를 수 없는 단추는 그리지 않는다. 그 까닭은 표 위에 한 번만 있다(blockedActionNotesOf).
+// 역할 때문에 누를 수 없을 때 [다시 보내기]는 그리지 않고, [CS 건 다시 열기]는 꺼진 채 둔다: 열지 못한 줄은 누군가 챙겨야 하기 때문이다(d5 §7.6).
+// 까닭은 표 위에 한 번만 있고(blockedActionNotesOf) 꺼진 단추가 그 글을 가리킨다.
 import {
   channelText,
   csCaseQueueNoteOf,
@@ -26,10 +27,12 @@ interface DeliveryActionsProps {
 }
 
 const canResend = (p: Pick<DeliveryActionsProps, 'role' | 'isReadOnly'>): boolean => !p.isReadOnly && p.role === 'cs_lead';
-const canRetryCsCase = (p: Pick<DeliveryActionsProps, 'role' | 'isReadOnly'>): boolean => !p.isReadOnly && (p.role === 'cs_lead' || p.role === 'cs_agent');
+
+/** 누를 수 없는 까닭을 모은 글의 ID. 꺼진 단추가 가리킨다 */
+export const BLOCKED_NOTES_ID = 'delivery-blocked-notes';
 
 export function DeliveryTable({ items, ...actions }: { items: readonly DeliveryView[] } & DeliveryActionsProps) {
-  const hasActions = canResend(actions) || (canRetryCsCase(actions) && items.some((v) => v.csCaseQueue === 'DEAD'));
+  const hasActions = canResend(actions) || (!actions.isReadOnly && items.some((v) => v.csCaseQueue === 'DEAD'));
   return (
     <div className="table-wrap table-scroll">
       <table className="table dense">
@@ -85,7 +88,7 @@ function DeliveryRow({ v, hasActions, ...actions }: { v: DeliveryView; hasAction
 function DeliveryActions({ v, role, isReadOnly, isResending, retryingId, onResend, onRetryCsCase }: { v: DeliveryView } & DeliveryActionsProps) {
   const action = canResend({ role, isReadOnly }) ? deliveryActionFor(v, role) : null;
   const reasonId = `resend-reason-${v.deliveryId}`;
-  const csAction = canRetryCsCase({ role, isReadOnly }) ? csCaseRetryActionFor(v, role) : null;
+  const csAction = isReadOnly ? null : csCaseRetryActionFor(v, role);
   return (
     <div className="col" style={{ gap: 2 }}>
       {action ? (
@@ -99,7 +102,7 @@ function DeliveryActions({ v, role, isReadOnly, isResending, retryingId, onResen
         </span>
       ) : null}
       {csAction ? (
-        <button className="btn btn-outline btn-sm" type="button" disabled={!csAction.enabled || retryingId !== null} onClick={() => onRetryCsCase(v)}>
+        <button className="btn btn-outline btn-sm" type="button" disabled={csAction.enabled && retryingId !== null} aria-disabled={!csAction.enabled || undefined} aria-describedby={csAction.enabled ? undefined : BLOCKED_NOTES_ID} onClick={() => csAction.enabled && onRetryCsCase(v)}>
           {retryingId === v.deliveryId ? '여는 중…' : 'CS 건 다시 열기'}
         </button>
       ) : null}

@@ -18,7 +18,9 @@ export interface EventCancellationIdempotency {
 export type EventCancellationInsert =
   | { readonly status: 'INSERTED' }
   | { readonly status: 'REPLAYED'; readonly view: EventCancellationView }
-  | { readonly status: 'ACTIVE'; readonly requestId: string };
+  | { readonly status: 'ACTIVE'; readonly requestId: string }
+  /** 회차 취소가 끝난 회차라 새 요청을 받지 않는다(ADR-0651 결정 2) */
+  | { readonly status: 'EVENT_CANCELLED' };
 
 export interface EventCancellationStore {
   /**

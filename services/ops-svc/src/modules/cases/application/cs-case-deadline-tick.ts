@@ -1,13 +1,13 @@
 // CS 처리함 기한 알림 한 바퀴(F-06-2 GAT-280, ADR-0364 결정 3, R-T50 ②③, transfer-refund §13 'CS 처리함 건' 행).
 // 열린 건의 기한(진행·결과)마다 1영업일 전이 지나면 CS_CASE_DUE_SOON(SEV3), 기한이 지나면 CS_CASE_OVERDUE(SEV2)를 ops_alert에 한 번 연다.
 // 경보 키는 건 ID·기한 종류·기한 값이라 같은 기한은 한 번이고(두 번 돌려도 하나), 연 기한 값을 cs_case.due_soon_alerted_for·overdue_alerted_for에 적는다.
-// 세부에는 건 ID·종류·기한 종류(PROGRESS·RESULT)·기한·담당자 관리 계정 ID와 받는 사람(ASSIGNEE·CS_LEAD)만 싣고 팬 정보는 없다.
+// 세부에는 건 ID·종류·기한 종류(PROGRESS·RESULT)·기한·담당자 관리 계정 ID와 받는 사람(ASSIGNEE와 그 건을 처리하는 역할)만 싣고 팬 정보는 없다.
 // 건이 해결되면 그 건의 경보를 풀고 표시를 지운다(갱신 쓰임새가 바로 풀고, 실패했으면 이 바퀴가 다시 푼다).
 // 같은 바퀴에서 열린 건의 기한 상태를 종류별로 세어 ops_cs_case_open{kind,due_state}로 낸다.
 import type { OpsAlertInput } from '../../alerts/index.js';
 import { weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { dueSoonAtOf, dueStateOf } from '../domain/case-deadlines.js';
-import type { CsCase, CsCaseAlertRelease, CsCaseSignals, CsCaseStatus, CsCaseStore } from '../domain/cs-case.js';
+import { isCommanderOnlyCase, isOpsSideCase, type CsCase, type CsCaseAlertRelease, type CsCaseSignals, type CsCaseStatus, type CsCaseStore } from '../domain/cs-case.js';
 
 /** 배경 작업 간격 1분 [가정](ADR-0364 결정 3) */
 export const CS_CASE_DEADLINE_TICK_MS = 60_000;
@@ -45,6 +45,12 @@ const deadlinesOf = (c: CsCase): Array<{ kind: DueKind; dueMs: number }> =>
       { kind: 'RESULT' as const, dueMs: c.resultDueAtMs },
     ].filter((d): d is { kind: DueKind; dueMs: number } => d.dueMs !== null)
   ).sort((a, b) => a.dueMs - b.dueMs);
+
+/** 담당자 말고 알림을 받는 역할. CS 책임자는 지급·대사·KYC 건을 볼 수 없다(ADR-0651 결정 1) */
+function roleRecipientOf(c: CsCase): 'CS_LEAD' | 'OPERATOR' | 'COMMANDER' {
+  if (isCommanderOnlyCase(c)) return 'COMMANDER';
+  return isOpsSideCase(c) ? 'OPERATOR' : 'CS_LEAD';
+}
 
 export class CsCaseDeadlineTick implements CsCaseAlertRelease {
   readonly #calendar: BusinessCalendar;
@@ -111,7 +117,7 @@ export class CsCaseDeadlineTick implements CsCaseAlertRelease {
       source: 'ops-svc',
       reason: overdue ? 'CS 처리함 건의 기한이 지났습니다' : 'CS 처리함 건의 기한이 1영업일 안으로 다가왔습니다',
       // 팬 정보는 싣지 않는다(ADR-0364 결정 3)
-      detail: { caseId: c.caseId, caseKind: c.kind, dueKind, dueAt: iso(dueMs), assignee: c.assignee, recipients: ['ASSIGNEE', 'CS_LEAD'] },
+      detail: { caseId: c.caseId, caseKind: c.kind, dueKind, dueAt: iso(dueMs), assignee: c.assignee, recipients: ['ASSIGNEE', roleRecipientOf(c)] },
       createdAt: iso(nowMs),
     };
   }

@@ -170,6 +170,18 @@ test('N-T30 ⑩ cs_agent에게는 줄마다 꺼진 단추 대신 까닭이 표 �
   assert.ok(!s.text().includes('real'));
 });
 
+test('N-T30 ⑬-d operator에게는 열지 못한 줄에만 꺼진 단추와 까닭을 보이고, 눌러도 보내지 않는다', async (t) => {
+  const s = await openPanel(t, deliveryServer({}, [delivery('d1', { csCaseQueue: 'DEAD' }), delivery('d2')]), 'operator');
+  const button = inside(s, rowOf(s, 'd1'), 'CS 건 다시 열기');
+  assert.equal(button.getAttribute('aria-disabled'), 'true');
+  const reason = s.all((n) => n.getAttribute('id') === button.getAttribute('aria-describedby'))[0];
+  assert.match(textOf(reason), /CS 담당자\(cs_agent·cs_lead\)만/);
+  assert.equal(inside(s, rowOf(s, 'd2'), 'CS 건 다시 열기'), undefined);
+  assert.equal(s.buttons('다시 보내기').length, 0);
+  await s.click(button);
+  assert.equal(s.server.calls.filter((c) => c.method === 'POST').length, 0);
+});
+
 test('N-T30 ⑬-d CS 건 다시 열기는 한 번에 하나만 보내고, 된 때와 이미 열린 때만 목록을 다시 읽는다', async (t) => {
   const answer = held(done(202, {}));
   const dead = (id) => delivery(id, { csCaseQueue: 'DEAD' });

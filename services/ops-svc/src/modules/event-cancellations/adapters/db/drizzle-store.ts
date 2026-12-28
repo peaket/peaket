@@ -91,6 +91,19 @@ export class ActiveRequest extends Error {
   }
 }
 
+/** 취소가 끝난 회차라 넣지 않는다(트랜잭션을 되돌리려고 던진다) */
+export class EventAlreadyCancelled extends Error {
+  constructor() {
+    super('event-cancelled');
+  }
+}
+
+/** 회차 취소가 끝났으면 EventAlreadyCancelled를 던진다. 도메인의 isFinishedCancel과 같은 조건이고 파트너 저장소도 쓴다 */
+export async function refuseCancelledEvent(tx: DbTransaction, eventId: string): Promise<void> {
+  const r = await tx.execute(sql`select 1 from event_cancellation_request where event_id = ${eventId}::uuid and kind = 'CANCEL' and status = 'COMPLETED' limit 1`);
+  if (r.rows.length > 0) throw new EventAlreadyCancelled();
+}
+
 export const pgCode = (e: unknown): string | undefined => {
   const any = e as { code?: unknown; cause?: { code?: unknown } } | undefined;
   const c = any?.code ?? any?.cause?.code;
@@ -268,6 +281,7 @@ export class DrizzleEventCancellationStore implements EventCancellationStore, Co
       });
     } catch (err) {
       if (err instanceof ActiveRequest) return { status: 'ACTIVE', requestId: err.requestId };
+      if (err instanceof EventAlreadyCancelled) return { status: 'EVENT_CANCELLED' };
       // 확인과 넣기 사이에 다른 요청이 먼저 커밋했다(부분 유일 인덱스가 막음): 그 요청을 진행 중으로 알린다
       if (pgCode(err) === '23505' && constraintOf(err) === 'event_cancellation_request_active_key') {
         const active = await this.findActiveByEvent(r.eventId);
@@ -282,6 +296,7 @@ export class DrizzleEventCancellationStore implements EventCancellationStore, Co
       const active = await tx.execute(sql`select request_id from event_cancellation_request where event_id = ${r.eventId}::uuid and ${ACTIVE} limit 1`);
       const existing = (active.rows[0] as { request_id: string } | undefined)?.request_id;
       if (existing !== undefined) throw new ActiveRequest(existing);
+      await refuseCancelledEvent(tx, r.eventId);
     }
     await tx.execute(sql`insert into event_cancellation_request (${COLUMNS}) values ${insertValues(r)}`);
     if (audit) await appendAuditIn(tx, audit);

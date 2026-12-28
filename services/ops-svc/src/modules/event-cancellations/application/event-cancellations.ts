@@ -22,6 +22,7 @@ import {
   PARTNER_REASON_MAX,
   eventCancellationDetailView,
   eventCancellationView,
+  isFinishedCancel,
   statusOfRefundJob,
   type EventCancellationEventFacts,
   type EventCancellationFault,
@@ -159,6 +160,7 @@ const active = (requestId: string) =>
   requestId === ''
     ? new EventCancellationProblem('event-cancellation-active', 409, '이미 진행 중인 회차 취소 요청이 있습니다')
     : new EventCancellationProblem('event-cancellation-active', 409, '이미 진행 중인 회차 취소 요청이 있습니다', { requestId });
+const eventCancelled = () => new EventCancellationProblem('event-cancelled', 409, '취소가 확정된 회차입니다');
 const refundUnavailable = () => new EventCancellationProblem('event-refund-unavailable', 503, '일괄 환불 실행기를 쓸 수 없습니다');
 const saleStopUnavailable = () => new EventCancellationProblem('sale-stop-unavailable', 503, '판매를 멈추지 못해 확정하지 않았습니다');
 
@@ -740,6 +742,8 @@ export class EventCancellations {
       }
       const existing = await this.store.findActiveByEvent(record.eventId);
       if (existing) throw active(existing.requestId);
+      // 끝난 회차에 미룸을 걸었다 풀지 않게 먼저 본다. 넣기의 트랜잭션이 다시 확인한다
+      if ((await this.store.list({ eventId: record.eventId, status: ['COMPLETED'], limit: 100 })).some(isFinishedCancel)) throw eventCancelled();
       await this.#placeHold(record, nowMs, (eventId) => this.store.findActiveByEvent(eventId));
     }
     let result: Awaited<ReturnType<EventCancellationStore['insert']>>;
@@ -752,6 +756,7 @@ export class EventCancellations {
     if (holding && result.status !== 'INSERTED') await this.#releaseHold(record);
     if (result.status === 'REPLAYED') return result.view;
     if (result.status === 'ACTIVE') throw active(result.requestId);
+    if (result.status === 'EVENT_CANCELLED') throw eventCancelled();
     if (this.extra.cases) {
       try {
         await this.extra.cases.judgementPending(record.requestId, nowMs);
@@ -784,6 +789,8 @@ export class EventCancellations {
         const existing = await findActive(record.eventId);
         if (existing) throw active(existing.requestId);
       }
+      const latest = await p.latestForEventAsTenant(tenantId, record.eventId);
+      if (latest && isFinishedCancel(latest)) throw eventCancelled();
       await this.#placeHold(record, nowMs, findActive);
     }
     let result: EventCancellationInsert;
@@ -797,6 +804,7 @@ export class EventCancellations {
     if (holding && result.status !== 'INSERTED') await this.#releaseHold(record);
     if (result.status === 'REPLAYED') return result.view;
     if (result.status === 'ACTIVE') throw active(result.requestId);
+    if (result.status === 'EVENT_CANCELLED') throw eventCancelled();
     return eventCancellationView(record);
   }
 

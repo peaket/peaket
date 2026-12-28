@@ -153,7 +153,7 @@ export function statusView(v: PartnerEventCancellationStatus): StatusView {
 }
 
 /** 화면이 가르는 요청 오류. 서버 title·detail은 보이지 않고 정본 문구만 고른다(d5 §6.12·§9.2) */
-export type RequestErrorKind = 'active' | 'ended' | 'not-found' | 'date-invalid' | 'member' | 'reauth' | 'conflict' | 'other';
+export type RequestErrorKind = 'active' | 'cancelled' | 'ended' | 'not-found' | 'date-invalid' | 'member' | 'reauth' | 'conflict' | 'other';
 
 export interface RequestError {
   kind: RequestErrorKind;
@@ -181,7 +181,7 @@ function requestIdOf(extensions: unknown, body: unknown): string | undefined {
   return undefined;
 }
 
-/** 409 `event-cancellation-active`(기존 요청 ID 동반)·`event-ended`, 404, 422, 403 실무자·재인증을 가른다 */
+/** 409 `event-cancellation-active`(기존 요청 ID 동반)·`event-cancelled`·`event-ended`, 404, 422, 403 실무자·재인증을 가른다 */
 export function errorOf(e: ProblemLike | null | undefined): RequestError {
   const status = typeof e?.status === 'number' ? e.status : 0;
   const type = typeOf(e?.type);
@@ -189,6 +189,7 @@ export function errorOf(e: ProblemLike | null | undefined): RequestError {
     const requestId = requestIdOf(e?.extensions, e);
     return { kind: 'active', text: '이미 요청한 회차입니다', ...(requestId ? { requestId } : {}) };
   }
+  if (status === 409 && type === 'event-cancelled') return { kind: 'cancelled', text: '이미 취소가 끝난 회차라 다시 요청할 수 없습니다' };
   if (status === 409 && type === 'event-ended') return { kind: 'ended', text: '종료된 회차는 요청할 수 없습니다' };
   if (status === 404) return { kind: 'not-found', text: '찾을 수 없습니다' };
   if (status === 422 && type === 'postponement-date-invalid') return { kind: 'date-invalid', text: '바뀐 일시는 지금 공연 시작보다 늦어야 합니다' };

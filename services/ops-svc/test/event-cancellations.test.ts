@@ -88,6 +88,26 @@ describe('회차 취소 요청 [BAT-425]', () => {
     await expect(request(f, '또')).rejects.toMatchObject({ type: expect.stringMatching(/(^|\/)event-cancellation-active$/), status: 409, extensions: { requestId: r.requestId } });
   });
 
+  test('R-T36 취소가 끝난 회차는 새 요청을 409 event-cancelled로 막고 미룸도 걸지 않으며, 연기가 끝난 회차와 다른 회차는 받는다', async () => {
+    const f = fixture();
+    const finish = async (requestId: string, kind: 'CANCEL' | 'POSTPONE') => {
+      const now = (await f.store.find(requestId))!;
+      expect(await f.store.save({ ...now, kind, status: 'COMPLETED', version: now.version + 1 })).toBe(true);
+    };
+    const key = idem(COMMANDER.accountId);
+    const send = () => f.app.request({ eventId: EVENT, reason: '공연 취소' }, COMMANDER, tokenFor(COMMANDER.accountId), key);
+    const first = await send();
+    await finish(first.requestId, 'CANCEL');
+    await expect(request(f, '또')).rejects.toMatchObject({ type: expect.stringMatching(/(^|\/)event-cancelled$/), status: 409 });
+    // 답을 잃어 같은 키로 다시 보낸 요청은 처음 응답을 그대로 준다
+    expect((await send()).requestId).toBe(first.requestId);
+
+    const other = '01900000-0000-7000-8000-0000000000aa';
+    const postponed = await request(f, '연기', other);
+    await finish(postponed.requestId, 'POSTPONE');
+    expect((await request(f, '연기한 공연을 취소', other)).status).toBe('REQUESTED');
+  });
+
   test('판정 뒤 반려는 재판정 대기(JUDGED)로 돌리고 미리보기를 지우며, 판정자 본인은 반려할 수 없다', async () => {
     const f = fixture();
     const r = await request(f);

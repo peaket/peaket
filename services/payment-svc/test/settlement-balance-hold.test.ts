@@ -160,6 +160,14 @@ describe('J-T13 잔액 부족 HELD', () => {
     expect((await store.findStatementById(second.statementId))?.status).toBe('HELD');
   });
 
+  test('J-T13 ⑥ 토스 묶음은 그때 본 지급 가능 잔액과 본 시각을 결제사 조회 값으로 남긴다', async () => {
+    await seed();
+    balance.amount = 30_000_000;
+    const batch = await settlements.createPayoutBatch({ pg: 'TOSS', pgStore: 'STANDARD', payoutDate: PAYOUT_DATE, actor: randomUUID() });
+    expect(batch.pgBalance).toEqual({ amount: 30_000_000, source: 'PG_API', observedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    expect(store.batches.get(batch.batchId)).toMatchObject({ pgBalanceKrw: 30_000_000, pgBalanceSource: 'PG_API', pgBalanceObservedBy: null });
+  });
+
   test('J-T13 ⑤ 잔액 원천이 실패하면 503이고 정산서·묶음을 바꾸지 않는다', async () => {
     const [first] = await seed();
     balance.failure = true;

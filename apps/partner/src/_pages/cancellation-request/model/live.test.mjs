@@ -120,6 +120,7 @@ test('SCR044_409·404·422·403을_정본_문구로_가른다', () => {
   assert.equal('requestId' in errorOf({ status: 409, type: 'event-cancellation-active' }), false);
 
   const cases = [
+    [{ status: 409, type: 'event-cancelled' }, 'cancelled', '이미 취소가 끝난 회차라 다시 요청할 수 없습니다'],
     [{ status: 409, type: 'event-ended' }, 'ended', '종료된 회차는 요청할 수 없습니다'],
     [{ status: 404, type: 'not-found' }, 'not-found', '찾을 수 없습니다'],
     [{ status: 422, type: 'postponement-date-invalid' }, 'date-invalid', '바뀐 일시는 지금 공연 시작보다 늦어야 합니다'],

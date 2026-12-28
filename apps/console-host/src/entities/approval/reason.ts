@@ -1,4 +1,4 @@
-// 사람이 만드는 승인 업무의 사유(POL-038 ①~③·⑧). 정본에 코드 값이 없어 그 글의 사유를 그대로 옮겼다 [가정].
+// 사람이 만드는 승인 업무의 사유(POL-038 ①~③·⑧). POL-038 글의 사유를 옮긴 것이고 ADR-0651 결정 4가 확정했다.
 // 코드와 차례는 서버(services/ops-svc approvals/domain/request-reasons.ts)와 같다. 두 곳을 함께 고친다(reason.test.mjs가 견준다).
 export type RequestKind = 'SYSTEM_FAULT_REFUND' | 'DISCRETIONARY_WAIVER' | 'TRANSFER_RECLAIM' | 'MINOR_CONTRACT_CANCEL';
 

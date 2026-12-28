@@ -142,7 +142,8 @@ describe('파트너 경로 전용 저장소·promoter_id [BAT-420 웨이브 끝 
     expect(p.calls.insert[0]![1]).toMatchObject({ requestId: view.requestId, eventId, requestedVia: 'PARTNER', promoterId: TENANT });
     expect(f.store.rows.size).toBe(0);
     await f.app.partnerStatus(eventId, PARTNER_ADMIN.tenantId);
-    expect(p.calls.latest).toEqual([[TENANT, eventId]]);
+    // 요청 앞의 '취소가 끝난 회차인가' 확인(ADR-0651 결정 2)과 상태 조회
+    expect(p.calls.latest).toEqual([[TENANT, eventId], [TENANT, eventId]]);
     expect(mainReads).toBe(0);
   });
 

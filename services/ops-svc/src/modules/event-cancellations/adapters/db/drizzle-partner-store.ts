@@ -9,7 +9,7 @@ import { sql } from 'drizzle-orm';
 import { canonicalAuditRecord, type AuditRecord } from '../../../audit/audit.js';
 import { eventCancellationView, type EventCancellationRecord, type EventCancellationView } from '../../domain/event-cancellation.js';
 import type { EventCancellationIdempotency, EventCancellationInsert, PartnerEventCancellationStore } from '../../domain/ports.js';
-import { ACTIVE_CONDITION, ActiveRequest, COLUMNS, constraintOf, insertValues, pgCode, recordOf, type Row } from './drizzle-store.js';
+import { ACTIVE_CONDITION, ActiveRequest, COLUMNS, EventAlreadyCancelled, constraintOf, insertValues, pgCode, recordOf, refuseCancelledEvent, type Row } from './drizzle-store.js';
 
 /** 멱등 키 행을 기다리다 끝난 오류(lock_timeout·statement 취소) */
 const WAIT_ENDED: ReadonlySet<string> = new Set(['55P03', '57014']);
@@ -47,6 +47,7 @@ export class DrizzlePartnerEventCancellationStore implements PartnerEventCancell
       );
     } catch (err) {
       if (err instanceof ActiveRequest) return { status: 'ACTIVE', requestId: err.requestId };
+      if (err instanceof EventAlreadyCancelled) return { status: 'EVENT_CANCELLED' };
       // 확인과 넣기 사이에 다른 요청이 먼저 커밋했다(부분 유일 인덱스가 막음). 그 테넌트에 보이면 그 요청을, 안 보이는 옛 행이면 ID 없이 알린다
       if (pgCode(err) === '23505' && constraintOf(err) === 'event_cancellation_request_active_key') {
         const active = await this.activeForEventAsTenant(tenantId, record.eventId);
@@ -137,6 +138,7 @@ export class DrizzlePartnerEventCancellationStore implements PartnerEventCancell
     const active = await tx.execute(sql`select request_id from event_cancellation_request where event_id = ${r.eventId}::uuid and ${ACTIVE_CONDITION} limit 1`);
     const existing = (active.rows[0] as { request_id: string } | undefined)?.request_id;
     if (existing !== undefined) throw new ActiveRequest(existing);
+    await refuseCancelledEvent(tx, r.eventId);
     await tx.execute(sql`insert into event_cancellation_request (${COLUMNS}) values ${insertValues(r)}`);
     await tx.execute(sql`
       select ops_append_audit(${audit.recordType}, ${audit.recordId}::uuid, ${canonicalAuditRecord(audit)}, ${randomBytes(32)}, ${new Date(audit.nowMs)}::timestamptz)`);

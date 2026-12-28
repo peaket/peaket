@@ -62,6 +62,21 @@ describe('R-T48 ① 받는 종류마다 두 기한(§7.1·d5 §7.6 기한 칸)',
     expect(due('APPROVAL_EXECUTION_FAILED', 'CONTRACT_TERMS_CHANGE', null)).toEqual({ progress: null, result: null });
   });
 
+  test('R-T48 ① KYC 필요는 2영업일, 포트원 일괄 지급 실행은 그날 15시, 포트원 원장 불일치는 그날 끝(KST)이다', () => {
+    const at = (kind: CsCaseKind, iso: string) => {
+      const { progressDueMs, resultDueMs } = deadlinesOf({ kind, category: 'SETTLEMENT', baseMs: Date.parse(iso) }, cal);
+      return [progressDueMs, resultDueMs === null ? null : new Date(resultDueMs).toISOString()];
+    };
+    // 화 11-24 09:00 KST → 수요일(공휴일)을 건너 금 11-27 09:00 KST
+    expect(at('SELLER_KYC_REQUIRED', '2026-11-24T00:00:00.000Z')).toEqual([null, '2026-11-27T00:00:00.000Z']);
+    expect(at('PORTONE_PAYOUT_EXECUTION', '2026-11-24T00:00:00.000Z')).toEqual([null, '2026-11-24T06:00:00.000Z']);
+    // UTC 날짜는 11-23이지만 KST로는 11-24 08:00이다
+    expect(at('PORTONE_PAYOUT_EXECUTION', '2026-11-23T23:00:00.000Z')).toEqual([null, '2026-11-24T06:00:00.000Z']);
+    expect(at('PORTONE_LEDGER_MISMATCH', '2026-11-23T23:00:00.000Z')).toEqual([null, '2026-11-24T15:00:00.000Z']);
+    // 늦게 열린 실행 건은 15시가 이미 지나 바로 넘김이다
+    expect(at('PORTONE_PAYOUT_EXECUTION', '2026-11-24T07:00:00.000Z')).toEqual([null, '2026-11-24T06:00:00.000Z']);
+  });
+
   test('R-T48 ① 결제 뒤 미발권은 벽시계 4시간이고, 기한이 \'—\'인 지급 건은 두 칸이 빈다', () => {
     expect(due('TICKET_NOT_ISSUED')).toEqual({ progress: null, result: '2026-11-20T18:30:00.000Z' });
     for (const kind of ['PAYOUT_FAILED', 'PAYOUT_ERROR', 'PG_BALANCE_MISMATCH', 'KOPIS_REPORT_FAILED'] as const) {

@@ -165,10 +165,16 @@ describe('commander 회차 취소 요청 [BAT-420 GAT-110 Q]', () => {
       );
       expect(f.store.rows.size).toBe(1);
     }
-    for (const status of ['COMPLETED', 'REJECTED'] as const) {
+    // 반려된 취소와 끝난 연기 뒤에는 받고, 끝난 취소 뒤에는 막는다(ADR-0651 결정 2)
+    const cancelled = fixture();
+    cancelled.behaviour.suspended.add(EVENT);
+    await cancelled.store.insert(recordOf({ status: 'COMPLETED' }));
+    await expect(cancelled.app.request({ eventId: EVENT, reason: '다시' }, COMMANDER_C, tokenFor(COMMANDER_C.accountId), idemOf(COMMANDER_C.accountId))).rejects.toMatchObject(problem('event-cancelled', 409));
+    expect(cancelled.store.rows.size).toBe(1);
+    for (const past of [{ status: 'REJECTED' }, { status: 'COMPLETED', kind: 'POSTPONE' }] as const) {
       const f = fixture();
       f.behaviour.suspended.add(EVENT);
-      await f.store.insert(recordOf({ status }));
+      await f.store.insert(recordOf(past));
       expect(await f.app.request({ eventId: EVENT, reason: '다시' }, COMMANDER_C, tokenFor(COMMANDER_C.accountId), idemOf(COMMANDER_C.accountId))).toMatchObject({ status: 'REQUESTED' });
       expect(f.store.rows.size).toBe(2);
     }

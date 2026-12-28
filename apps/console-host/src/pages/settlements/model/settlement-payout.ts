@@ -31,7 +31,7 @@ export interface BatchRow {
   approvalId: string | null;
   approvalDueAt: string | null;
   portoneBulkPayoutId: string | null;
-  /** 서버가 남긴 값이 없으면 null(토스페이먼츠는 묶을 때 보기만 하고 남기지 않는다) */
+  /** 서버가 남긴 값이 없으면 null(잔액을 남기기 전에 만든 묶음과 확인 전의 포트원 묶음) */
   pgBalance: PgBalance | null;
   /** 마지막 지급 요청이 끝까지 가지 못한 까닭 */
   lastSubmitError: string | null;

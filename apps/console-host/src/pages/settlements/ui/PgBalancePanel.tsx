@@ -26,7 +26,7 @@ function BalanceTile({ batch }: { batch: BatchRow }) {
           {pgBalance.observedBy ? <> · <StaffName accountId={pgBalance.observedBy} /></> : null} · {formatKst(pgBalance.observedAt)}
         </span>
       ) : (
-        <span className="stat-meta">{batch.pg === 'TOSS' ? '묶음을 만들 때와 지급을 요청하기 직전에 서버가 확인합니다. 본 금액은 남기지 않습니다.' : '확인을 요청할 때 operator가 포트원 콘솔에서 보고 적습니다.'}</span>
+        <span className="stat-meta">{batch.pg === 'TOSS' ? '이 묶음에는 확인한 잔액이 남아 있지 않습니다. 지급을 요청하기 직전에 서버가 다시 확인합니다.' : '확인을 요청할 때 operator가 포트원 콘솔에서 보고 적습니다.'}</span>
       )}
       {pgBalance && pgBalance.ledgerAmount !== null ? (
         <span className="stat-meta">

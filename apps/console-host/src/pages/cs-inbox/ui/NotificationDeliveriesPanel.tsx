@@ -10,7 +10,7 @@ import { blockedActionNotesOf, deliveryListErrorOf, type ProblemLike } from '../
 import type { DeskNotice } from '../model/use-case-desk';
 import { useCsCaseRetry } from '../model/use-cs-case-retry';
 import { useDeliveryResend } from '../model/use-delivery-resend';
-import { DeliveryTable } from './DeliveryTable';
+import { BLOCKED_NOTES_ID, DeliveryTable } from './DeliveryTable';
 import { DeskNoticeBanner } from './DeskNoticeBanner';
 import { ResendDialog } from './ResendDialog';
 
@@ -78,11 +78,15 @@ export function NotificationDeliveriesPanel({ role }: { role: string }) {
             <h3 className="t-lg">미도달 알림이 없습니다</h3>
           </div>
         ) : null}
-        {blockedNotes.map((note) => (
-          <p key={note} className="t-sm muted" role="note">
-            {note}
-          </p>
-        ))}
+        {blockedNotes.length > 0 ? (
+          <div className="col" id={BLOCKED_NOTES_ID} role="note" style={{ gap: 4 }}>
+            {blockedNotes.map((note) => (
+              <p key={note} className="t-sm muted">
+                {note}
+              </p>
+            ))}
+          </div>
+        ) : null}
         {items.length > 0 ? (
           <DeliveryTable items={items} role={role} isReadOnly={isPhone} isResending={resend.draft?.busy === true} retryingId={retryingId} onResend={resend.open} onRetryCsCase={(delivery) => void retryCsCase(delivery)} />
         ) : null}

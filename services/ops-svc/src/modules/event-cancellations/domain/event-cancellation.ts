@@ -196,4 +196,7 @@ export const statusOfRefundJob = (jobState: string): EventCancellationStatus | u
   jobState === 'RUNNING' || jobState === 'PAUSED' || jobState === 'REFUND_WINDOW' || jobState === 'COMPLETED' ? jobState : undefined;
 
 /** 진행 중으로 보는 상태(같은 회차에 하나만, ops 0011 event_cancellation_request_active_key와 같다) */
+/** 이 요청으로 회차 취소가 끝났는가. 연기가 끝난 회차는 다시 취소하거나 연기할 수 있다(ADR-0651 결정 2) */
+export const isFinishedCancel = (r: Pick<EventCancellationRecord, 'kind' | 'status'>): boolean => r.kind === 'CANCEL' && r.status === 'COMPLETED';
+
 export const ACTIVE_EVENT_CANCELLATION_STATUSES: readonly EventCancellationStatus[] = ['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW'];

@@ -2,13 +2,13 @@
 // 값은 docs/features/transfer-refund.md §7.1 표와 docs/design/d5-screen-blueprint.md §7.6 표의 '기한' 칸이고, 줄마다 그 행을 적는다.
 // 기한을 세는 시작(baseMs)은 건 요청의 dueBaseAt, 없으면 createdAt이다. 기한이 둘(진행·결과)인 건은 두 칸에, 하나인 건은 결과 칸에 둔다(d5 §7.6 끝 문단).
 // 이 기능이 받지 않는 종류(ADR-0364 결정 4 밖)는 그 건을 받을 기능이 규칙을 더한다. 결제 뒤 미발권(TICKET_NOT_ISSUED)만 미리 둔다(계획 §1 '넘기는 것').
-import { addBusinessDays, subtractBusinessDays, type BusinessCalendar } from './business-calendar.js';
+import { addBusinessDays, kstDateOf, subtractBusinessDays, type BusinessCalendar } from './business-calendar.js';
 import { nextDueOf, type CsCase, type CsCaseKind } from './cs-case.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** 기한 하나: 영업일 수(같은 KST 시각) 또는 벽시계 시간 */
-type Span = { readonly businessDays: number } | { readonly hours: number };
+/** 기한 하나: 영업일 수(같은 KST 시각), 벽시계 시간, 또는 시작한 날(KST)의 정해진 시. 24는 그날의 끝이다 */
+type Span = { readonly businessDays: number } | { readonly hours: number } | { readonly sameDayKstHour: number };
 interface Rule {
   readonly progress?: Span;
   readonly result?: Span;
@@ -86,6 +86,13 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
     // d5 §7.6 '권리 침해 삭제 요청'(1영업일 [가정], 정보통신망법 §44의2② '지체 없이')
     case 'RIGHTS_REQUEST':
       return { result: bd(1) };
+    // d5 §7.6 'KYC 필요'(2영업일 [가정]), '포트원 일괄 지급 실행'(지급일 15시), '포트원 원장 불일치'(당일 [가정]). ADR-0651 결정 1
+    case 'SELLER_KYC_REQUIRED':
+      return { result: bd(2) };
+    case 'PORTONE_PAYOUT_EXECUTION':
+      return { result: { sameDayKstHour: 15 } };
+    case 'PORTONE_LEDGER_MISMATCH':
+      return { result: { sameDayKstHour: 24 } };
     default:
       return undefined;
   }
@@ -93,7 +100,9 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
 
 function dueOf(span: Span | undefined, baseMs: number, cal: BusinessCalendar): number | null {
   if (!span) return null;
-  return 'hours' in span ? baseMs + span.hours * HOUR_MS : addBusinessDays(cal, baseMs, span.businessDays);
+  if ('hours' in span) return baseMs + span.hours * HOUR_MS;
+  if ('sameDayKstHour' in span) return Date.parse(`${kstDateOf(baseMs)}T00:00:00+09:00`) + span.sameDayKstHour * HOUR_MS;
+  return addBusinessDays(cal, baseMs, span.businessDays);
 }
 
 /** 건을 열 때의 두 기한(ADR-0364 결정 2). 규칙이 없는 종류는 둘 다 null(next_due_at 'infinity') */

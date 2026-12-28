@@ -3,7 +3,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
-import { ACTIVE_EVENT_CANCELLATION_STATUSES, eventCancellationView, type EventCancellationRecord, type EventCancellationStatus, type EventCancellationView } from '../domain/event-cancellation.js';
+import { ACTIVE_EVENT_CANCELLATION_STATUSES, eventCancellationView, isFinishedCancel, type EventCancellationRecord, type EventCancellationStatus, type EventCancellationView } from '../domain/event-cancellation.js';
 import { decisionNoticeDueOf, isDecisionNoticeTarget } from '../domain/decision-notice.js';
 import type { CoreApplyDue, CoreApplyStore, DecisionNoticeDue, DecisionNoticeStore, EventCancellationIdempotency, EventCancellationInsert, EventCancellationStore } from '../domain/ports.js';
 
@@ -35,6 +35,7 @@ export class MemoryEventCancellationStore implements EventCancellationStore, Cor
     if (ACTIVE.has(record.status)) {
       const active = await this.findActiveByEvent(record.eventId);
       if (active) return { status: 'ACTIVE', requestId: active.requestId };
+      if ([...this.rows.values()].some((r) => r.eventId === record.eventId && isFinishedCancel(r))) return { status: 'EVENT_CANCELLED' };
     }
     this.rows.set(record.requestId, record);
     if (audit) await this.audit?.append(audit);

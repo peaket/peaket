@@ -20,6 +20,13 @@ test('CIFIX-WB ④ F-07-12 파트너 Lighthouse 대상은 라이브 /events이�
   assert.equal(url.hostname, '127.0.0.1');
 });
 
+test('ADR-0651 관제 Lighthouse 대상은 회차를 고른 판매 중 화면이다', () => {
+  const url = new URL(pages.find((p) => p.row === '관제 콘솔').url);
+  assert.equal(url.pathname, '/dashboard');
+  assert.equal(url.searchParams.get('tab'), 'live');
+  assert.match(url.searchParams.get('event') ?? '', /^[0-9a-f-]{36}$/);
+});
+
 test('CIFIX-WB ④ F-07-12 대표 주소에는 state 쿼리를 붙이지 않는다', () => {
   assert.ok(pages.length > 0);
   for (const page of pages) {
