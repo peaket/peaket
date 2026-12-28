@@ -67,7 +67,11 @@ test('[ASVS v5.0.0-3.4.3] 묶음 A·A′·B·C·D·G의 CSP 본문이 정본 글
 test('[ASVS v5.0.0-3.4.3] 묶음 E·F는 B에 정본 글 상자가 적은 출처를 더한다', () => {
   assert.match(canon.E.body, /^script-src 'nonce-\{n\}' 'strict-dynamic' https:\/\/js\.tosspayments\.com https:\/\/cdn\.portone\.io/);
   assert.match(asWritten('E'), /script-src 'nonce-\{n\}' 'strict-dynamic' https:\/\/js\.tosspayments\.com https:\/\/cdn\.portone\.io;/);
-  assert.match(asWritten('E'), /frame-src https:\/\/js\.tosspayments\.com https:\/\/\*\.tosspayments\.com https:\/\/cdn\.portone\.io https:\/\/\*\.portone\.io;/);
+  // 포트원 결제창은 portone.io가 아니라 iamport.co의 이 출처에서 뜬다(2026-12-28 실제 시험 채널에서 확인)
+  for (const directive of ['connect-src', 'frame-src']) {
+    const sources = asWritten('E').split(';').map((d) => d.trim()).find((d) => d.startsWith(`${directive} `)).split(' ');
+    for (const origin of ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io', 'https://checkout-service.prod.iamport.co']) assert.ok(sources.includes(origin), `${directive}에 ${origin}이 없다`);
+  }
   assert.doesNotMatch(asWritten('E'), /frame-src 'none'/);
   assert.match(canon.F.body, /^connect-src에 wss:\/\/api\.peaket\.example/);
   assert.match(asWritten('F'), /connect-src 'self' \S+ \S+ \S+ wss:\/\/api\.peaket\.example;/);

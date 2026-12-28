@@ -1572,7 +1572,7 @@ object-src 'none'; base-uri 'none'; frame-ancestors 'none'; report-to csp
 
 [E 결제 화면: 주문·결제, 굿즈 결제]  B에 더해
 script-src 'nonce-{n}' 'strict-dynamic' https://js.tosspayments.com https://cdn.portone.io   (호스트는 CSP2 브라우저용. CSP3 브라우저는 strict-dynamic이 호스트를 무시하므로 호스트 목록은 보안 경계가 아니다, ADR-0253)
-connect-src·frame-src에 https://js.tosspayments.com https://*.tosspayments.com https://cdn.portone.io https://*.portone.io, form-action에 https://*.tosspayments.com https://*.portone.io 추가   (결제 위젯 스크립트·프레임·연결·이동. 실제 결제사 문서로 확정 [가정])
+connect-src·frame-src에 https://js.tosspayments.com https://*.tosspayments.com https://cdn.portone.io https://*.portone.io https://checkout-service.prod.iamport.co, form-action에 https://*.tosspayments.com https://*.portone.io 추가   (결제 위젯 스크립트·프레임·연결·이동. 실제 결제사 문서로 확정 [가정]. 포트원 결제창은 `checkout-service.prod.iamport.co`에서 뜨고 결제 준비도 이곳에 묻는다. 2026-12-28 시험 채널의 결제창에서 확인)
 
 [F 좌석 화면]  B에 더해
 connect-src에 wss://api.peaket.example   ('self'가 ws 스킴을 모든 브라우저에서 덮지는 않아 출처를 적는다)

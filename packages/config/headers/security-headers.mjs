@@ -103,14 +103,15 @@ export const CSP = {
 };
 
 /**
- * B에 더하는 묶음(E 결제 화면, F 좌석 화면). 결제사 출처(토스페이먼츠·포트원)는 결제 위젯 스크립트·프레임·연결·이동에 쓴다
+ * B에 더하는 묶음(E 결제 화면, F 좌석 화면). 결제사 출처(토스페이먼츠·포트원)는 결제 위젯 스크립트·프레임·연결·이동에 쓴다.
+ * 포트원 결제창은 portone.io가 아니라 checkout-service.prod.iamport.co에서 뜬다(2026-12-28 실제 시험 채널에서 확인)
  * (docs/frontend.md §5.14.1 [E 결제 화면], ADR-0253). 실제 결제사 문서로 확정 [가정].
  */
 export const CSP_ADDITIONS = {
   E: {
     'script-src': ['https://js.tosspayments.com', 'https://cdn.portone.io'],
-    'connect-src': ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io'],
-    'frame-src': ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io'],
+    'connect-src': ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io', 'https://checkout-service.prod.iamport.co'],
+    'frame-src': ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io', 'https://checkout-service.prod.iamport.co'],
     'form-action': ['https://*.tosspayments.com', 'https://*.portone.io'],
   },
   F: { 'connect-src': ['{apiWs}'] },
