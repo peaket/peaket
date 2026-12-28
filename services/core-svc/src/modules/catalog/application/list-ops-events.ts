@@ -1,4 +1,4 @@
-// 유스케이스: 관제가 지켜볼 회차 고르기(openapi listOpsEvents, ADR-0645). 관제 화면은 회차 ID를 손으로 적지 않고 여기서 고른다.
+// 유스케이스: 관제가 지켜볼 회차 고르기(openapi listOpsEvents, ADR-0648). 관제 화면은 회차 ID를 손으로 적지 않고 여기서 고른다.
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { OPS_EVENT_LIST_STORE, opsEventFilterOf, type OpsEventListStore, type OpsEventRow } from '../domain/ops-event-list.js';

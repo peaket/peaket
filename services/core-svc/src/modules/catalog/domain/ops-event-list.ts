@@ -1,4 +1,4 @@
-// 관제가 지켜볼 회차 고르기(openapi listOpsEvents, ADR-0645). 순수 형과 저장소 포트만 둔다.
+// 관제가 지켜볼 회차 고르기(openapi listOpsEvents, ADR-0648). 순수 형과 저장소 포트만 둔다.
 import type { EventStatus } from './production.js';
 import type { ShowScale } from './show-scale.js';
 

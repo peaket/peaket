@@ -128,7 +128,7 @@ test('F-03-5 T22 ① OPS-410 콘솔 로컬 넘김은 gw-ops가 core-svc로 보�
     '/v1/ops/places/0194b000-0000-7000-8000-00000000p001',
     '/v1/ops/productions',
     `/v1/ops/productions/${EVENT}/aliases`,
-    // 회차 고르기 목록만 core다(ADR-0645). 회차 하나 아래의 경로는 ops-svc 것이 섞여 있다
+    // 회차 고르기 목록만 core다(ADR-0648). 회차 하나 아래의 경로는 ops-svc 것이 섞여 있다
     '/v1/ops/events',
     `/v1/ops/events/${EVENT}/scale-changes`,
     '/v1/ops/reviews',

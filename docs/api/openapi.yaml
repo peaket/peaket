@@ -4013,7 +4013,7 @@ components:
     ImageTakedownBasis: { type: string, enum: [LEGAL_REPORT, RIGHTS, POLICY], description: "공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)" }
     OpsEventList:
       type: object
-      description: "관제의 회차 고르기 목록(ADR-0645). 판매 승인된 적이 있는 회차만 싣는다"
+      description: "관제의 회차 고르기 목록(ADR-0648). 판매 승인된 적이 있는 회차만 싣는다"
       required: [items, hasMore]
       properties:
         items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/OpsEventItem' } }
@@ -8047,7 +8047,7 @@ paths:
   /v1/ops/productions/{productionId}/aliases:
     put: { operationId: putOpsProductionAliases, tags: [ops], x-peaket-roles: [operator, commander], summary: "공연 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)", description: "POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 파트너가 등록 때 적은 다른 이름을 승인 뒤에도 고친다(재승인 대상 아님). 검색에만 쓴다", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ProductionId' }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [aliases, reason], properties: { aliases: { type: array, maxItems: 5, items: { type: string, minLength: 1, maxLength: 100 }, description: "5개 [가정]까지" }, reason: { type: string, minLength: 1, maxLength: 500 } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 운영자가 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 고침 }, '404': { $ref: '#/components/responses/Problem', description: 없음 } } }
   /v1/ops/events:
-    get: { operationId: listOpsEvents, tags: [ops], x-peaket-roles: [viewer, operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "관제가 지켜볼 회차 고르기", description: "SCR-029·030·031·067~070, ADR-0645. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: q, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100, pattern: "\\S" } }, { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsEventList' } } } }, '400': { $ref: '#/components/responses/Problem', description: "찾을 글이 비었거나 너무 김, limit 범위 밖" }, '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" } } }
+    get: { operationId: listOpsEvents, tags: [ops], x-peaket-roles: [viewer, operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "관제가 지켜볼 회차 고르기", description: "SCR-029·030·031·067~070, ADR-0648. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: q, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100, pattern: "\\S" } }, { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsEventList' } } } }, '400': { $ref: '#/components/responses/Problem', description: "찾을 글이 비었거나 너무 김, limit 범위 밖" }, '401': { $ref: '#/components/responses/Unauthorized', description: "액세스 토큰 없음·만료" }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" } } }
   /v1/ops/productions:
     get: { operationId: listOpsProductions, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "공연 찾기(이름, 또는 공연·회차·그림의 ID나 주소)", description: "SCR-048 ⑧, ADR-0582 결정 6. 글에 UUID가 있으면 그 공연·회차·공연 그림이 든 공연을 주고(그림 주소를 그대로 붙여 넣을 수 있다), 없으면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 20개까지 준다. 등록 중인 공연도 나온다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200, pattern: "\\S" } }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionSearch' } } } }, '400': { $ref: '#/components/responses/Problem', description: "찾을 글이 없거나 너무 김" }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" } } }
   /v1/ops/productions/{productionId}/images:
@@ -9975,7 +9975,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem', description: "허용 역할이 아님" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 계정(not-found)" }
         '503': { $ref: '#/components/responses/ServiceUnavailable', description: "fan-lookup-unavailable(팬 계정 원천이나 이 목록의 원천에 닿지 못함. 다른 목록은 그대로 열린다)" }
-  /v1/ops/fans/{accountId}/orders/{orderId}/refund-basis:
+  /v1/ops/fans/{accountId}/refund-bases/{orderId}:
     get:
       operationId: getOpsFanOrderRefundBasis
       tags: [ops]

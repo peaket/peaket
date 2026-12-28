@@ -384,7 +384,7 @@ describe('F-06-5 ⑥ 대기 참여 [ASVS v5.0.0-8.2.2]', () => {
   test('SCR-066 ① 남은 환급액은 CS 둘만 그 팬이 결제한 티켓 주문에서 보고, 남의 주문·굿즈 주문·없는 주문은 같은 404다', async () => {
     h.source.seed({ accountId: D, memberCode: 'PK9-0002', nickname: '다른이', status: 'ACTIVE', orders: [{ orderId: 'order-9', orderNo: '2026120200009', kind: 'TICKET', title: '가짜 공연 1', status: 'PARTIALLY_REFUNDED', amount: 100_000, refundableAmount: 40_000, orderedAt: '2026-12-01T10:00:00.000Z' }] });
     const basis = async (role: Role, accountId: string, orderId: string) => {
-      const r = await h.svc.http.inject({ method: 'GET', url: `/v1/ops/fans/${accountId}/orders/${orderId}/refund-basis`, headers: h.as(role) });
+      const r = await h.svc.http.inject({ method: 'GET', url: `/v1/ops/fans/${accountId}/refund-bases/${orderId}`, headers: h.as(role) });
       return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown>, cache: r.headers['cache-control'] };
     };
     for (const role of ['cs_agent', 'cs_lead'] as const) {

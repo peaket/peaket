@@ -1,4 +1,4 @@
-// 회차 고르기 창(ADR-0645). 위 상태 바의 회차 칩과 회차 칸이 연다
+// 회차 고르기 창(ADR-0648). 위 상태 바의 회차 칩과 회차 칸이 연다
 import { useId } from 'react';
 import type { OpsEventItem } from '@peaket/api-client/model';
 import { Overlay } from '@/shared/ui/Overlay';

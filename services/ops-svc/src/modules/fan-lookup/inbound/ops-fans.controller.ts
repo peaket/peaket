@@ -132,7 +132,7 @@ export class OpsFansController {
     }
   }
 
-  @Get('fans/:accountId/orders/:orderId/refund-basis')
+  @Get('fans/:accountId/refund-bases/:orderId')
   @Header('Cache-Control', 'no-store')
   @Roles([...CS_ROLES])
   @ContractRouteSchema({ responses: { 200: GetOpsFanOrderRefundBasisResponse } })

@@ -1,4 +1,4 @@
-// 고른 회차를 사람이 알아보는 글: 공연 이름과 KST 공연 시각, 지금 어느 때인지(ADR-0645)
+// 고른 회차를 사람이 알아보는 글: 공연 이름과 KST 공연 시각, 지금 어느 때인지(ADR-0648)
 import type { OpsEventItem } from '@peaket/api-client/model';
 import { kstDateTime } from '@/shared/lib/kst';
 

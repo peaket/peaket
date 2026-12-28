@@ -11,7 +11,7 @@ export const stageLabelOf = (stage: string | undefined): string | undefined => (
 
 const ENDED = new Set(['CLEARED', 'RELEASED', 'ENDED']);
 
-/** 고른 회차 칩의 글. 공연 이름은 셸이 회차 목록(ADR-0645)에서 읽어 덮고, 받기 전에는 ID 끝자리를 적는다 */
+/** 고른 회차 칩의 글. 공연 이름은 셸이 회차 목록(ADR-0648)에서 읽어 덮고, 받기 전에는 ID 끝자리를 적는다 */
 export function eventChipOf(eventId: string | null): { label: string; short: string } {
   const text = eventId ? `회차 …${eventId.slice(-8)}` : '회차 고르기';
   return { label: text, short: text };

@@ -28,7 +28,7 @@ export const OpsEventList = zod.object({
   "scale": zod.enum(['LARGE', 'MEDIUM', 'SMALL']).describe('판매 승인 때 정한 규모')
 }).describe('관제가 고르는 회차 하나. 파트너 연락처·매출 같은 값은 싣지 않는다')).max(opsEventListItemsMax),
   "hasMore": zod.boolean().describe('한도보다 많다. 이름으로 좁힌다')
-}).describe('관제의 회차 고르기 목록(ADR-0645). 판매 승인된 적이 있는 회차만 싣는다')
+}).describe('관제의 회차 고르기 목록(ADR-0648). 판매 승인된 적이 있는 회차만 싣는다')
 
 export type OpsEventList = zod.input<typeof OpsEventList>;
 export type OpsEventListOutput = zod.output<typeof OpsEventList>;

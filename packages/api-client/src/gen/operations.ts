@@ -855,7 +855,7 @@ export const OPERATIONS = {
   getOpsEvidenceBundle: {operationId: "getOpsEvidenceBundle",method: "GET",path: "/v1/ops/evidence-bundles/{bundleId}",host: "ops-api",kind: "read",cookie: true},
   getOpsExternalPostCapture: {operationId: "getOpsExternalPostCapture",method: "GET",path: "/v1/ops/external-posts/{postId}/capture",host: "ops-api",kind: "read",cookie: true},
   getOpsFan: {operationId: "getOpsFan",method: "GET",path: "/v1/ops/fans/{accountId}",host: "ops-api",kind: "read",cookie: true},
-  getOpsFanOrderRefundBasis: {operationId: "getOpsFanOrderRefundBasis",method: "GET",path: "/v1/ops/fans/{accountId}/orders/{orderId}/refund-basis",host: "ops-api",kind: "read",cookie: true},
+  getOpsFanOrderRefundBasis: {operationId: "getOpsFanOrderRefundBasis",method: "GET",path: "/v1/ops/fans/{accountId}/refund-bases/{orderId}",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCase: {operationId: "getOpsFraudCase",method: "GET",path: "/v1/ops/fraud-cases/{caseId}",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCaseGraph: {operationId: "getOpsFraudCaseGraph",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/graph",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCaseReplayExport: {operationId: "getOpsFraudCaseReplayExport",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/replay-export",host: "ops-api",kind: "read",cookie: true,query: ["fromMs","toMs"]},

@@ -234,7 +234,7 @@ describe('ops-svc 경로 전부', () => {
     }
     expect(names.size).toBeGreaterThan(5);
     const sensitive = [...names].filter(([n]) => /email|phone|name$|reason|body|title|text|token|secret|password|address|account(?!Id)|ip$|^q$|search|query|memo|note/i.test(n));
-    // 찾는 글은 공개된 이름(아티스트·공연장·기획사)을 고르는 셋과, 공연 이름이나 ID로 공연·회차를 찾는 둘(ADR-0582 결정 6, ADR-0645)뿐이다. 팬이나 문의를 글로 찾는 경로가 생기면 실패한다
+    // 찾는 글은 공개된 이름(아티스트·공연장·기획사)을 고르는 셋과, 공연 이름이나 ID로 공연·회차를 찾는 둘(ADR-0582 결정 6, ADR-0648)뿐이다. 팬이나 문의를 글로 찾는 경로가 생기면 실패한다
     expect(sensitive).toEqual([['q', ['get /v1/ops/artists', 'get /v1/ops/places', 'get /v1/ops/events', 'get /v1/ops/productions', 'get /v1/ops/promoters']]]);
   });
 });

@@ -25,7 +25,7 @@ async function openFan(t, { role = 'cs_agent', wide = true, ...routes } = {}) {
     [`GET ${FAN}/tickets`]: page([ticket(1), ticket(2, { holderIsPayer: false })]),
     [`GET ${FAN}/transfers`]: page([transfer(7), transfer(8, { status: 'REJECTED' })]),
     [`GET ${FAN}/cases`]: page([]),
-    [`GET ${FAN}/orders/order-1/refund-basis`]: basis(),
+    [`GET ${FAN}/refund-bases/order-1`]: basis(),
     [`POST ${CREATE}`]: done(201, { approvalId: 'ap-new', status: 'PENDING_APPROVAL' }),
     ...routes,
   });
@@ -107,7 +107,7 @@ test('SCR-066 ② 미성년자 계약 취소는 무엇으로 확인했는지 고
 });
 
 test('SCR-066 ② 입장 기록이 있는 주문은 미성년자 계약 취소를 막고 분쟁 접수를 안내한다', async (t) => {
-  const entered = await openFan(t, { [`GET ${FAN}/orders/order-1/refund-basis`]: basis({ entryRecorded: true }) });
+  const entered = await openFan(t, { [`GET ${FAN}/refund-bases/order-1`]: basis({ entryRecorded: true }) });
   await entered.click(entered.button('승인 업무 만들기'));
   await entered.pickKind('미성년자 계약 취소');
   await entered.until(() => entered.alerts().includes('분쟁 접수로 처리해 주세요'), '막힘');
@@ -140,7 +140,7 @@ test('SCR-066 ③ 그사이 남은 환급액이 바뀌었으면 금액을 다시
   await s.until(() => s.text().includes('환급할 금액 40,000원'), '금액');
   await s.change(s.box('사유'), 'DUPLICATE_PAYMENT');
   await s.change(s.box('확인한 사실과 근거'), '근거');
-  s.server.routes[`GET ${FAN}/orders/order-1/refund-basis`] = basis({ refundableAmount: 25_000 });
+  s.server.routes[`GET ${FAN}/refund-bases/order-1`] = basis({ refundableAmount: 25_000 });
   await s.submit();
   await s.until(() => s.text().includes('환급할 금액 25,000원'), '새 금액');
   assert.ok(s.alerts().includes('남은 환급액이 바뀌었습니다'));
@@ -148,7 +148,7 @@ test('SCR-066 ③ 그사이 남은 환급액이 바뀌었으면 금액을 다시
 });
 
 test('SCR-066 ③ 남은 환급액을 읽지 못하면 보내지 않고, [다시 확인]으로 다시 읽는다', async (t) => {
-  const s = await openFan(t, { [`GET ${FAN}/orders/order-1/refund-basis`]: status(400) });
+  const s = await openFan(t, { [`GET ${FAN}/refund-bases/order-1`]: status(400) });
   await s.click(s.button('승인 업무 만들기'));
   await s.until(() => s.alerts().includes('남은 환급액을 확인하지 못했습니다'), '실패');
   await s.change(s.box('사유'), 'DUPLICATE_PAYMENT');
@@ -156,7 +156,7 @@ test('SCR-066 ③ 남은 환급액을 읽지 못하면 보내지 않고, [다시
   await s.submit();
   assert.ok(s.alerts().includes('남은 환급액을 확인한 뒤에 만들 수 있습니다'));
   assert.deepEqual(s.sent(), []);
-  s.server.routes[`GET ${FAN}/orders/order-1/refund-basis`] = basis();
+  s.server.routes[`GET ${FAN}/refund-bases/order-1`] = basis();
   await s.click(s.button('다시 확인'));
   await s.until(() => s.text().includes('환급할 금액 40,000원'), '다시 읽음');
 });

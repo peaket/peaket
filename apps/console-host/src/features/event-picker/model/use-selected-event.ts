@@ -1,5 +1,5 @@
 // 관제가 지켜보는 회차 하나. 주소의 ?event=가 원본이고, 주소에 없으면 앞 화면에서 고른 회차를 이어 쓰며 주소에도 적는다.
-// 메뉴·경보·승인 링크에는 회차가 없으므로, 이어 쓰지 않으면 화면을 옮길 때마다 고른 회차가 풀린다(ADR-0645).
+// 메뉴·경보·승인 링크에는 회차가 없으므로, 이어 쓰지 않으면 화면을 옮길 때마다 고른 회차가 풀린다(ADR-0648).
 import { useCallback, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { opsApiAvailable } from '@/shared/api';

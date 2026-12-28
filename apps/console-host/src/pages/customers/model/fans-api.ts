@@ -78,7 +78,7 @@ export const fanQuery = (accountId: string) =>
 /** 주문 하나의 남은 환급액. 이 금액으로 승인 업무를 만들므로 열 때마다 새로 묻는다 */
 export const refundBasisQuery = (accountId: string, orderId: string) =>
   queryOptions({
-    queryKey: apiKey('/v1/ops/fans/{accountId}/orders/{orderId}/refund-basis', { params: { accountId, orderId } }),
+    queryKey: apiKey('/v1/ops/fans/{accountId}/refund-bases/{orderId}', { params: { accountId, orderId } }),
     queryFn: ({ signal }) => readOps((ops) => ops.getOpsFanOrderRefundBasis(accountId, orderId, { signal })),
     ...FRESHNESS.decision,
   });
@@ -101,7 +101,7 @@ interface RawPage {
   items?: unknown[];
   nextCursor?: string | null;
 }
-type FanListPath = Exclude<Extract<ReadPath, `/v1/ops/fans/{accountId}/${string}`>, '/v1/ops/fans/{accountId}/orders/{orderId}/refund-basis'>;
+type FanListPath = Exclude<Extract<ReadPath, `/v1/ops/fans/{accountId}/${string}`>, '/v1/ops/fans/{accountId}/refund-bases/{orderId}'>;
 type Ops = Parameters<Parameters<typeof readOps>[0]>[0];
 
 /** 팬 한 명의 이력 하나. 이어 받은 쪽까지 하나의 목록이고 깨진 줄은 버린다 */

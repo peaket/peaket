@@ -1,4 +1,4 @@
-# ADR-0645 관제 화면은 회차를 목록에서 고르고, 고른 회차를 화면끼리 이어 쓴다
+# ADR-0648 관제 화면은 회차를 목록에서 고르고, 고른 회차를 화면끼리 이어 쓴다
 
 - 상태: 채택(2026-12-28)
 - 관련: `docs/design/d5-screen-blueprint.md` §3.3·§7.2, `docs/api/openapi.yaml` `listOpsEvents`, ADR-0093, ADR-0360

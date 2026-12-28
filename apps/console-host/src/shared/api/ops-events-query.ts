@@ -1,4 +1,4 @@
-// 관제가 지켜볼 회차 목록(GET /v1/ops/events, ADR-0645). 셸의 회차 칩, 회차 고르기 창, 회차 칸이 있는 화면이 같은 자료를 본다(docs/frontend.md §3.1.1).
+// 관제가 지켜볼 회차 목록(GET /v1/ops/events, ADR-0648). 셸의 회차 칩, 회차 고르기 창, 회차 칸이 있는 화면이 같은 자료를 본다(docs/frontend.md §3.1.1).
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';

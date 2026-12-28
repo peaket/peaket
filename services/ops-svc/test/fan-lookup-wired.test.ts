@@ -283,10 +283,10 @@ describe('F-06-5 실제 원천 배선(가짜 gRPC·HTTP)', () => {
   });
 
   test('SCR-066 ① 남은 환급액은 purchase의 승인 근거 경로에서 읽고, 흡수 계정이 결제한 주문도 보이며, purchase가 답하지 못하면 0원이 아니라 503이다', async () => {
-    const ok = await get(`/v1/ops/fans/${A}/orders/order-1/refund-basis`, 'cs_agent');
+    const ok = await get(`/v1/ops/fans/${A}/refund-bases/order-1`, 'cs_agent');
     expect([ok.status, ok.body]).toEqual([200, { orderId: 'order-1', refundableAmount: 80_000, entryRecorded: true, entryStartsAt: '2026-12-10T08:00:00.000Z' }]);
-    expect((await get(`/v1/ops/fans/${A}/orders/order-none/refund-basis`, 'cs_agent')).status).toBe(404);
-    const broken = await get(`/v1/ops/fans/${A}/orders/order-broken/refund-basis`, 'cs_agent');
+    expect((await get(`/v1/ops/fans/${A}/refund-bases/order-none`, 'cs_agent')).status).toBe(404);
+    const broken = await get(`/v1/ops/fans/${A}/refund-bases/order-broken`, 'cs_agent');
     expect([broken.status, String(broken.body.type)]).toEqual([503, expect.stringContaining('fan-lookup-unavailable')]);
   });
 

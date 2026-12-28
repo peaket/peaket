@@ -5839,7 +5839,7 @@ export const PutOpsProductionAliasesBody = zod.object({
 export const PutOpsProductionAliasesResponse = zod.unknown()
 
 /**
- * SCR-029·030·031·067~070, ADR-0645. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store
+ * SCR-029·030·031·067~070, ADR-0648. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store
  * @summary 관제가 지켜볼 회차 고르기
  */
 export const listOpsEventsQueryQMax = 100;
@@ -5874,7 +5874,7 @@ export const ListOpsEventsResponse = zod.object({
   "scale": zod.enum(['LARGE', 'MEDIUM', 'SMALL']).describe('판매 승인 때 정한 규모')
 }).describe('관제가 고르는 회차 하나. 파트너 연락처·매출 같은 값은 싣지 않는다')).max(listOpsEventsResponseItemsMax),
   "hasMore": zod.boolean().describe('한도보다 많다. 이름으로 좁힌다')
-}).describe('관제의 회차 고르기 목록(ADR-0645). 판매 승인된 적이 있는 회차만 싣는다')
+}).describe('관제의 회차 고르기 목록(ADR-0648). 판매 승인된 적이 있는 회차만 싣는다')
 
 /**
  * SCR-048 ⑧, ADR-0582 결정 6. 글에 UUID가 있으면 그 공연·회차·공연 그림이 든 공연을 주고(그림 주소를 그대로 붙여 넣을 수 있다), 없으면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 20개까지 준다. 등록 중인 공연도 나온다. Cache-Control: no-store

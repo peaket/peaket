@@ -1,4 +1,4 @@
-// 실제 값 대시보드의 머리: 고른 회차의 이름(회차 목록, ADR-0645)과 단계·판매 시각(GET /v1/ops/events/{eventId}/readiness).
+// 실제 값 대시보드의 머리: 고른 회차의 이름(회차 목록, ADR-0648)과 단계·판매 시각(GET /v1/ops/events/{eventId}/readiness).
 import { Link } from 'react-router';
 import { EventName } from '@/features/event-picker';
 import { stageLabelOf } from '@/features/preview-host';
