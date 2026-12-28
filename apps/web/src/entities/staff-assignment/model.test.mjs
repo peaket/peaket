@@ -2,7 +2,7 @@
 // 경계 값(시작·끝 정각과 1ms)은 I-T93 ①의 글에서 가져왔다. 배지 글은 d5 §5.35의 네 이름이다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isCurrentAssignment, STAFF_PHASE_LABEL, staffAssignmentSelfOf, staffPhaseAt } from './index.ts';
+import { isCurrentAssignment, isStaffRole, STAFF_PHASE_LABEL, STAFF_ROLE_DUTY, STAFF_ROLE_LABEL, staffAssignmentSelfOf, staffPhaseAt } from './index.ts';
 
 const FROM = Date.parse('2026-12-04T04:30:00.000Z');
 const UNTIL = Date.parse('2026-12-04T13:00:00.000Z');
@@ -36,6 +36,14 @@ test('I-T93 ② 곧 시작·진행 중과 validUntil이 지나지 않은 해제�
   assert.equal(isCurrentAssignment(row('REVOKED'), UNTIL), true);
   assert.equal(isCurrentAssignment(row('REVOKED'), UNTIL + 1), false);
   assert.equal(isCurrentAssignment(row('ENDED'), FROM), false);
+});
+
+test('BX-T9 ① 매표 담당 배정을 읽고, 이름은 매표 담당이며 할 일 한 줄은 매표 담당에만 있다', () => {
+  const box = { assignmentId: 'a', eventId: 'e', role: 'box_office', status: 'ASSIGNED', validFrom: '2026-12-04T04:30:00.000Z', validUntil: '2026-12-04T13:00:00.000Z', activeScannerDeviceName: null };
+  assert.deepEqual(staffAssignmentSelfOf(box), box);
+  assert.deepEqual(STAFF_ROLE_LABEL, { gate_lead: '현장 책임자', gate_staff: '현장 스태프', box_office: '매표 담당' });
+  assert.deepEqual(STAFF_ROLE_DUTY, { box_office: '남은 좌석을 팝니다. 검표는 하지 않습니다' });
+  for (const unknown of ['toString', 'cashier', '', null, undefined]) assert.equal(isStaffRole(unknown), false, String(unknown));
 });
 
 test('I-T93 응답 한 줄(openapi StaffAssignmentSelf)은 모양이 맞을 때만 읽고 빈 기기 이름은 null이다', () => {

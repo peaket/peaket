@@ -36,6 +36,7 @@ cs_agent
 cs_lead
 gate_staff
 gate_lead
+box_office
 운영자
 현장 스태프
 현장 책임자

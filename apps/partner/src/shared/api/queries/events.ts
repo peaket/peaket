@@ -72,3 +72,11 @@ export const gateStatusQuery = (eventId: string) =>
     staleTime: 0,
     gcTime: 0,
   });
+
+/** 매표소 판매(ADR-0648). 켤 수 있는지를 이 값으로 정해 열 때마다 새로 읽는다 */
+export const boxOfficeQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/partner/events/{eventId}/box-office', { params: { eventId } }),
+    queryFn: async ({ signal }) => (await live()).getPartnerBoxOffice(eventId, signal),
+    ...FRESHNESS.decision,
+  });

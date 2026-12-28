@@ -393,6 +393,20 @@
       "when": 1795878006503,
       "tag": "0063_identity_contact_verified_at",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796083200000,
+      "tag": "0064_staff_role_box_office",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796083200001,
+      "tag": "0065_staff_role_box_office_validate",
+      "breakpoints": true
     }
   ]
 }

@@ -91,10 +91,10 @@ export function StaffApproveLive() {
               <ApproveCodeCard code={view.code} label={approvalCodeLabel(view.code)} />
               <ApproveForm
                 deviceName={view.deviceName}
-                single={single ? { title: single.title, ...(single.meta ? { meta: single.meta } : {}) } : undefined}
+                single={single ?? undefined}
                 singleId={single?.assignmentId}
-                options={single ? undefined : view.assignments.map((a) => ({ id: a.assignmentId, label: a.label }))}
-                canProxy={view.canProxy}
+                options={single ? undefined : view.assignments.map((a) => ({ id: a.assignmentId, label: a.label, duty: a.duty, canProxy: a.canProxy }))}
+                canProxy={single?.canProxy ?? false}
                 defaultProxy={false}
                 accountName={null}
                 onDecide={(d) => void decide(d)}

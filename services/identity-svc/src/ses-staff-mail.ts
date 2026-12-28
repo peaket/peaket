@@ -72,7 +72,8 @@ export function adminMailText(kind: AdminMailKind, at: number, link?: string): {
   return { subject, body: `${body}\n\n${FOOT}` };
 }
 
-const ROLE_TEXT: Record<StaffRole, string> = { gate_lead: '게이트 책임자', gate_staff: '게이트 담당' };
+/** 초대 메일의 역할 말. 받침에 따라 조사가 달라 함께 적는다 */
+const ROLE_TEXT: Record<StaffRole, string> = { gate_lead: '게이트 책임자로', gate_staff: '게이트 담당으로', box_office: '매표 담당으로' };
 
 /** SES 한 통로로 관리자 메일과 스태프 초대를 함께 보낸다. 보내지 못하면 던지고, 다시 보내는 일은 부르는 쪽이 한다 */
 export class SesStaffMail {
@@ -98,7 +99,7 @@ export class SesStaffMail {
     send: async (m) => {
       await this.#send(m.to, {
         subject: '[피켓] 현장 스태프 초대',
-        body: `공연 현장의 ${ROLE_TEXT[m.role]}로 초대받았습니다. 아래 주소에서 공연을 확인하고 수락해 주세요.\n\n${m.link}\n\n이 주소는 ${seoul.format(m.expiresAt)}까지 한 번만 쓸 수 있습니다.\n\n${FOOT}`,
+        body: `공연 현장의 ${ROLE_TEXT[m.role]} 초대받았습니다. 아래 주소에서 공연을 확인하고 수락해 주세요.\n\n${m.link}\n\n이 주소는 ${seoul.format(m.expiresAt)}까지 한 번만 쓸 수 있습니다.\n\n${FOOT}`,
       });
     },
   };

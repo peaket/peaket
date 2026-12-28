@@ -6,7 +6,7 @@
 // ④ 내 배정 GET /v1/staff-assignments(첫 쪽 limit 50, nextCursor로 이어 붙인다)
 // 화면 상태 이름은 d5 §5.26·§5.35 상태 표의 이름 그대로다(정본, 문구는 화면 부품이 그 표에서 가져온다).
 import { readEventSummaries, type EventSummary, type EventSummaryReader } from '../../entities/event-summary/index.ts';
-import { staffAssignmentSelfOf, type StaffAssignmentSelf, type StaffRole } from '../../entities/staff-assignment/index.ts';
+import { isStaffRole, staffAssignmentSelfOf, type StaffAssignmentSelf, type StaffRole } from '../../entities/staff-assignment/index.ts';
 import { createFanCaller, type FetchLike, problemTypeOf } from '../../shared/lib/fan-call.ts';
 import type { RefreshResult } from '../../shared/lib/token-refresh.ts';
 
@@ -47,13 +47,12 @@ export interface StaffInvitationApi {
 /** 내 현장 배정 첫 쪽 크기(d5 §5.35, I-T93 ③) */
 export const ASSIGNMENTS_PAGE_LIMIT = 50;
 
-const isRole = (v: unknown): v is StaffRole => v === 'gate_lead' || v === 'gate_staff';
 const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 
 /** 조회 200 본문 → InvitationLookup. 모양이 틀리면 null */
 export function invitationLookupOf(body: unknown): InvitationLookup | null {
   const b = body as Partial<Record<keyof InvitationLookup, unknown>> | null;
-  if (!b || typeof b !== 'object' || typeof b.eventId !== 'string' || b.eventId === '' || !isRole(b.role) || !isTime(b.validFrom) || !isTime(b.validUntil)) return null;
+  if (!b || typeof b !== 'object' || typeof b.eventId !== 'string' || b.eventId === '' || !isStaffRole(b.role) || !isTime(b.validFrom) || !isTime(b.validUntil)) return null;
   const c = b.consents as Partial<Record<'collection' | 'provision' | 'consentVersion', unknown>> | undefined;
   if (!c || typeof c.collection !== 'string' || typeof c.provision !== 'string' || typeof c.consentVersion !== 'string' || c.consentVersion === '') return null;
   return {

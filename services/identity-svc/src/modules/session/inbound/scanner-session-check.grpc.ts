@@ -5,7 +5,7 @@ import type { CheckScannerSession } from '../application/check-scanner-session.j
 import type { TerminateScannerSessions } from '../application/terminate-scanner-sessions.js';
 import type { StaffRole } from '../domain/staff.js';
 
-const ROLE: Record<StaffRole, string> = { gate_staff: 'STAFF_ROLE_GATE_STAFF', gate_lead: 'STAFF_ROLE_GATE_LEAD' };
+const ROLE: Record<StaffRole, string> = { gate_staff: 'STAFF_ROLE_GATE_STAFF', gate_lead: 'STAFF_ROLE_GATE_LEAD', box_office: 'STAFF_ROLE_BOX_OFFICE' };
 
 type Req = Record<string, unknown>;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');

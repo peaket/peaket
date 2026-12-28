@@ -8,15 +8,24 @@ import { useRouter } from 'next/navigation';
 import { useState, type KeyboardEvent } from 'react';
 import { Checkbox } from '@peaket/ds/Checkbox';
 
+export interface ApproveOption {
+  id: string;
+  label: string;
+  /** 역할이 하는 일 한 줄(매표 담당) */
+  duty?: string;
+  /** 이 배정으로 대리 승인할 수 있는가(현장 책임자 배정만) */
+  canProxy?: boolean;
+}
+
 export interface ApproveFormProps {
   deviceName: string;
   /** 내 배정이 하나: 첫 줄(공연명·회차 또는 짧은 줄)과 둘째 줄(역할·유효 시간, 공개 요약을 못 읽었으면 없음) */
-  single?: { title: string; meta?: string };
+  single?: { title: string; meta?: string; duty?: string };
   /** 내 유효 배정이 둘 이상: 고르기 후보 */
-  options?: { id: string; label: string }[];
+  options?: ApproveOption[];
   /** 실제 흐름: 하나인 배정의 ID(승인에 싣는다) */
   singleId?: string;
-  /** 대리 승인 칸을 보인다(현장 책임자에게만. 미리보기는 배정이 하나일 때만 그린다) */
+  /** 배정이 하나일 때 대리 승인 칸을 보인다(현장 책임자에게만). 둘 이상이면 고른 배정의 canProxy를 따른다 */
   canProxy: boolean;
   defaultProxy: boolean;
   /** 대리 승인 경고의 '내 계정(하늘)'. 모르면 이름 없이 '내 계정' */
@@ -37,7 +46,9 @@ export function ApproveForm({ deviceName, single, singleId, options, canProxy, d
   const [picked, setPicked] = useState<string | null>(null);
   const multi = !single && !!options;
   const canApprove = (!multi || picked !== null) && !busy;
-  const useProxy = canProxy && proxy;
+  // 대리 승인은 현장 책임자 배정으로만 한다. 둘 이상이면 책임자 배정을 고른 뒤에만 칸을 보인다
+  const proxyAllowed = multi ? options.find((o) => o.id === picked)?.canProxy === true : canProxy;
+  const useProxy = proxyAllowed && proxy;
   const assignmentId = multi ? (picked ?? undefined) : singleId;
 
   return (
@@ -52,6 +63,7 @@ export function ApproveForm({ deviceName, single, singleId, options, canProxy, d
             <div className="col grow" style={{ gap: 4 }}>
               <span className="t-md fw-b">{single.title}</span>
               {single.meta ? <span className="t-sm muted">{single.meta}</span> : null}
+              {single.duty ? <span className="t-sm muted">{single.duty}</span> : null}
             </div>
           </div>
         </section>
@@ -59,7 +71,7 @@ export function ApproveForm({ deviceName, single, singleId, options, canProxy, d
 
       {!single && options ? <AssignmentPicker options={options} value={picked} onChange={setPicked} /> : null}
 
-      {canProxy ? (
+      {proxyAllowed ? (
         <Checkbox
           id="px"
           label="휴대폰 없는 스태프 대신 승인(일반 스태프 권한)"
@@ -125,7 +137,7 @@ export function ApproveForm({ deviceName, single, singleId, options, canProxy, d
  * 내 배정 고르기(CMP-010 Select의 보드 모양: .input-group 콤보박스 + .menu 목록). 보드 '배정 고르기'처럼 열린 채로 시작한다.
  * 초점은 콤보박스에 두고 aria-activedescendant로 후보를 가리킨다. ↑↓ 후보 이동, Enter·Space 고르기, Esc 닫기.
  */
-function AssignmentPicker({ options, value, onChange }: { options: { id: string; label: string }[]; value: string | null; onChange: (id: string) => void }) {
+function AssignmentPicker({ options, value, onChange }: { options: ApproveOption[]; value: string | null; onChange: (id: string) => void }) {
   const [open, setOpen] = useState(true);
   const [active, setActive] = useState(-1);
   const selected = options.find((o) => o.id === value);
@@ -188,7 +200,10 @@ function AssignmentPicker({ options, value, onChange }: { options: { id: string;
               onMouseEnter={() => setActive(i)}
               onClick={() => choose(i)}
             >
-              {o.label}
+              <span className="col">
+                <span>{o.label}</span>
+                {o.duty ? <span className="t-sm muted">{o.duty}</span> : null}
+              </span>
             </li>
           ))}
         </ul>

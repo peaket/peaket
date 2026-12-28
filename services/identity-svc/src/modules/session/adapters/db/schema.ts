@@ -295,7 +295,7 @@ export const staffAssignment = pgTable(
     uniqueIndex('staff_assignment_event_invite_email_key')
       .on(t.eventId, sql`lower(${t.inviteEmail})`)
       .where(sql`${t.status} = 'INVITED' and ${t.inviteEmail} is not null`),
-    check('staff_assignment_role_check', sql`${t.role} in ('gate_staff', 'gate_lead')`),
+    check('staff_assignment_role_check', sql`${t.role} in ('gate_staff', 'gate_lead', 'box_office')`),
     check('staff_assignment_status_check', sql`${t.status} in ('INVITED', 'ASSIGNED', 'REVOKED', 'ENDED', 'EXPIRED')`),
     check('staff_assignment_window_check', sql`${t.validFrom} <= ${t.validUntil}`),
     check('staff_assignment_consent_version_check', sql`${t.consentVersion} is null or char_length(${t.consentVersion}) between 1 and 32`),
@@ -329,7 +329,7 @@ export const scannerSession = pgTable(
     index('scanner_session_assignment_idx').on(t.staffAssignmentId),
     uniqueIndex('scanner_session_device_active_key').on(t.scannerDeviceId).where(sql`${t.terminatedAt} is null`),
     uniqueIndex('scanner_session_account_active_key').on(t.staffAccountId).where(sql`${t.terminatedAt} is null`),
-    check('scanner_session_role_check', sql`${t.role} in ('gate_staff', 'gate_lead')`),
+    check('scanner_session_role_check', sql`${t.role} in ('gate_staff', 'gate_lead', 'box_office')`),
     check('scanner_session_proxy_role_check', sql`not ${t.proxy} or ${t.role} = 'gate_staff'`),
   ],
 );

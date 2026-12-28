@@ -1,6 +1,7 @@
 // 현장 스태프 배정과 스캐너 세션(identity §6.1, offline-gate §6.1, BUILD_ORDER GAT-210·GAT-170).
 // 배정·세션의 원본은 identity DB이고, 기기 상태(scanner_device)는 ticket 데이터라 여기 두지 않는다.
-export type StaffRole = 'gate_staff' | 'gate_lead';
+/** 검표 담당·현장 책임자·매표 담당(매표소에서 남은 좌석을 팔고 검표는 하지 않는다, ADR-0648 결정 8) */
+export type StaffRole = 'gate_staff' | 'gate_lead' | 'box_office';
 export type StaffAssignmentStatus = 'INVITED' | 'ASSIGNED' | 'REVOKED' | 'ENDED' | 'EXPIRED';
 
 /** CheckScannerSession이 보는 한 줄. 시각은 밀리초 */

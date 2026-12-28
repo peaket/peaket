@@ -72,6 +72,13 @@ test('I-T91 ① 조회 200이면 회차 공개 요약의 상호·공연명·회�
   for (const c of f.calls) assert.ok(!c.url.includes('tok-inv-1'), `주소에 토큰이 없다: ${c.url}`);
 });
 
+test('BX-T9 ③ 매표 담당 초대도 조회되고 수락할 수 있다. 모르는 역할은 읽지 않는다', async () => {
+  const load = await loadInvitation({ ...wire(server({ lookup: json(200, { ...LOOKUP, role: 'box_office' }) })), token: 'tok-box' });
+  assert.deepEqual([load.state, load.invitation.role, canAcceptIn(load)], ['동의 전', 'box_office', true]);
+  const unknown = await loadInvitation({ ...wire(server({ lookup: json(200, { ...LOOKUP, role: 'cashier' }) })), token: 'tok-x' });
+  assert.equal(unknown.state, '불러오지 못함');
+});
+
 test('I-T91 ① 두 동의 카드의 고지 원문은 줄마다 이름·내용으로 나뉘고 글자 그대로다(HTML로 해석하지 않는다) [ASVS v5.0.0-3.2.2]', () => {
   assert.deepEqual(consentLinesOf('목적: 현장 검표 배정과 스캔 기록\n항목: 계정 ID·닉네임·역할·스캔 기록\n\n보유: 회차 종료 뒤 1년\r\n거부권과 불이익: 배정 불가'), [
     { term: '목적', detail: '현장 검표 배정과 스캔 기록' },

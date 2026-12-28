@@ -86,7 +86,7 @@ async function post(path: string, body: unknown) {
 }
 
 /** 배정 하나를 가진 스태프. 역할 유효 창은 한 시간 전부터 세 시간 뒤까지다 */
-async function staff(role: 'gate_staff' | 'gate_lead', nickname: string | null) {
+async function staff(role: 'gate_staff' | 'gate_lead' | 'box_office', nickname: string | null) {
   const accountId = randomUUID();
   const eventId = randomUUID();
   await accounts.transaction((tx) => tx.createStaffAccount({ id: accountId, email: null, nickname }, NOW));
@@ -119,6 +119,13 @@ describe('POST /v1/scanner/token의 staff(O-T54 SW-14)', () => {
     const r = await login(s.accountId, { proxy: true });
     expect(r.statusCode).toBe(200);
     expect(r.body.staff).toStrictEqual({ nickname: '서문책임', role: 'gate_staff', proxy: true, eventId: s.eventId, ...WINDOW });
+  });
+
+  test('BX-T9 ④ 매표 담당으로 승인하면 역할이 box_office로 오고 유효 시간은 검표 담당과 같다', async () => {
+    const s = await staff('box_office', '매표지기');
+    const r = await login(s.accountId);
+    expect(r.statusCode).toBe(200);
+    expect(r.body.staff).toStrictEqual({ nickname: '매표지기', role: 'box_office', proxy: false, eventId: s.eventId, ...WINDOW });
   });
 
   test('O-T54 SW-14 ③ 닉네임이 없는 계정이면 nickname 칸만 빠진다', async () => {

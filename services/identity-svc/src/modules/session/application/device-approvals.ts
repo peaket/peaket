@@ -41,7 +41,7 @@ export interface DeviceApprovalView {
   deviceName: string;
   userCode: string;
   assignments: DeviceApprovalAssignmentView[];
-  /** 대리 승인을 할 수 있는가(현장 리드만). 대리로 승인하면 세션 역할이 gate_staff가 된다 */
+  /** 대리 승인을 할 수 있는가(현장 책임자만). 대리로 승인하면 세션 역할이 gate_staff가 된다. 매표 담당 세션은 대리로 만들지 못한다(ADR-0648) */
   canProxy: boolean;
 }
 

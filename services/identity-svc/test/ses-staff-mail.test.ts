@@ -65,6 +65,12 @@ describe('U-19 관리자·스태프 메일 발송기', () => {
     expect(slept).toEqual([100, 100]);
   });
 
+  test('BX-T9 ⑥ 초대 메일은 역할마다 맞는 조사로 역할을 밝힌다', async () => {
+    const { mail, sent } = setup();
+    for (const role of ['gate_staff', 'gate_lead', 'box_office'] as const) await mail.staff.send({ to: 'a@x.test', link: 'https://staff.peaket.site/i#token=T', expiresAt: AT, eventId: 'e', role, at: AT });
+    expect(sent.map((s) => text(s).split(' 초대받았습니다')[0])).toEqual(['공연 현장의 게이트 담당으로', '공연 현장의 게이트 책임자로', '공연 현장의 매표 담당으로']);
+  });
+
   test('I-T59 ⑫ 보내지 못하면 던지되 받는 주소와 링크를 오류 글에 남기지 않는다', async () => {
     const { mail } = setup(() => Object.assign(new Error('Email address is not verified: new.admin@corp.test'), { name: 'MessageRejected', $metadata: { httpStatusCode: 400 } }));
     const e = await mail.admin.send({ to: 'new.admin@corp.test', kind: 'INVITATION', link: LINK, at: AT }).catch((x: Error) => x);

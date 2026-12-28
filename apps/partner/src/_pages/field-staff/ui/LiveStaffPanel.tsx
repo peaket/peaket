@@ -1,7 +1,7 @@
 'use client';
 // GAT-360 파트너 SCR-037 실제 명단·초대(F-05-8). identity-svc 계약(openapi partner staff)만 부른다.
 // - 명단: GET /v1/partner/events/{eventId}/staff (이메일·계정 ID 없음)
-// - 초대: POST /v1/partner/events/{eventId}/staff-invitations (1~200명, gate_staff·gate_lead)
+// - 초대: POST /v1/partner/events/{eventId}/staff-invitations (1~200명, gate_staff·gate_lead·box_office)
 // - 재발송: POST /v1/partner/staff/{assignmentId}/invitation, 해제: DELETE /v1/partner/staff/{assignmentId}
 // 미리보기(?state=)에서는 기존 목업 StaffPanel을 그대로 쓰고, 이 부품은 실제 경로에서만 쓴다.
 // 이 부품은 명단을 읽어 놓기만 한다. 초대 칸은 StaffInviteForm, 쓰기는 use-staff-actions가 갖는다.

@@ -154,6 +154,28 @@ describe('CheckScannerSession(GAT-170)', () => {
   });
 });
 
+describe('매표 담당 세션(ADR-0648)', () => {
+  test('BX-T9 ③ 매표 담당 세션은 gRPC로 STAFF_ROLE_BOX_OFFICE를 준다. 검표 역할로 바뀌어 보이지 않는다', async () => {
+    const { check, store } = world();
+    store.sessions.set('ss-1', { ...store.sessions.get('ss-1')!, role: 'box_office' });
+    const handlers = scannerSessionCheckHandlers({ check, terminate: { run: async () => ({ terminated: 0 }) } }, () => {});
+    // type-escape: grpc-js의 서버 호출 객체는 전송 없이 만들 수 없다. 처리기는 request만 읽는다 BX-T9
+    const call = { request: { scanner_session_id: 'ss-1', device_id: 'dev-1' } } as unknown as grpc.ServerUnaryCall<Record<string, unknown>, object>;
+    const answer = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      (handlers.CheckScannerSession as (c: typeof call, cb: (err: unknown, value: Record<string, unknown>) => void) => void)(call, (err, value) => (err ? reject(err) : resolve(value)));
+    });
+    expect(answer).toMatchObject({ valid: true, role: 'STAFF_ROLE_BOX_OFFICE', event_id: 'ev-1', assignment_id: 'a-1', proxy: false });
+  });
+
+  test('BX-T10 ① 파트너가 매표 담당의 배정을 해제하면 다음 확인부터 무효다', async () => {
+    const { check, store } = world();
+    store.sessions.set('ss-1', { ...store.sessions.get('ss-1')!, role: 'box_office' });
+    expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(true);
+    store.sessions.set('ss-1', { ...store.sessions.get('ss-1')!, assignmentStatus: 'REVOKED' });
+    expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(false);
+  });
+});
+
 describe('R-622 C1-11·M5-03 스캐너 세션 계약', () => {
   test('끝난 세션도 계정·유효 창을 gRPC account_id로 돌려주어 기기 단독 업로드가 시각을 판정한다', async () => {
     const { check, store } = world();

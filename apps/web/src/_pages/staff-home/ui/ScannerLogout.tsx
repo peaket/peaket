@@ -142,7 +142,7 @@ export function ScannerLogout({ titleOf, onEnded }: ScannerLogoutProps) {
         open={open && scanner !== null}
         onClose={close}
         title="스캐너에서 로그아웃"
-        description={`로그아웃하면 ${name} 스캐너로 더 검표할 수 없습니다. 본인인지 확인하려고 한 번 더 로그인합니다. 지금 쓰는 스태프 계정을 골라 주세요.`}
+        description={`로그아웃하면 ${name} 스캐너를 더 쓸 수 없습니다. 본인인지 확인하려고 한 번 더 로그인합니다. 지금 쓰는 스태프 계정을 골라 주세요.`}
         align="start"
         layout="auto"
         maxWidth={440}

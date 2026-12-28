@@ -102,6 +102,13 @@ function InviteForm({ inviteFail }: { inviteFail: boolean }) {
                   <span className="t-xs muted">기기 배치, 예외 통과, 이상 표시 확인, 부스 재발급 허용, 확인 스캔까지</span>
                 </span>
               </label>
+              <label className="check-row" htmlFor="role-box">
+                <input className="rd" id="role-box" type="radio" name="inv-role" />
+                <span className="col" style={{ gap: 2 }}>
+                  <span className="fw-b">매표 담당</span>
+                  <span className="t-xs muted">매표소에서 남은 좌석 팔기. 검표는 하지 않습니다</span>
+                </span>
+              </label>
             </div>
           </fieldset>
           <p className="t-xs muted">

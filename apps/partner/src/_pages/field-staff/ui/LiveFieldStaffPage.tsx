@@ -1,7 +1,7 @@
 'use client';
 // SCR-037 실제 공연(소문자 UUID)·?state= 없음 경로. 목업 공연(evt-…)과 ?state= 보드는 FieldStaffPage가 그대로 그린다.
 // 공연 상세에서 실제 회차(eventId UUID)를 받아 회차를 고르고, [스태프]는 그 회차의 명단·초대(identity-svc),
-// [현장 운영]은 그 회차의 gate-status·flags(ticket-svc)를 부른다. 목업 회차 ID(perf-…)는 쓰지 않는다.
+// [현장 운영]은 그 회차의 gate-status·flags(ticket-svc), [매표소]는 그 회차의 box-office를 부른다. 목업 회차 ID(perf-…)는 쓰지 않는다.
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import { EventTabs, useProductionDetail } from '@/widgets/event-context';
 import { kstTimeOf } from '../model/ops-read';
 import { defaultOpsRoundOf, opsRoundsOf, type OpsRound } from '../model/ops-rounds';
 import { EntryPolicyLive } from './EntryPolicyLive';
+import { LiveBoxOfficePanel } from './LiveBoxOfficePanel';
 import { LiveOpsPanel } from './LiveOpsPanel';
 import { LiveStaffPanel } from './LiveStaffPanel';
 import { SubTabs } from './SubTabs';
@@ -140,6 +141,7 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
           initial="ops"
           staff={<LiveStaffPanel eventId={selected.eventId} />}
           ops={<LiveOpsPanel eventId={selected.eventId} round={selected} />}
+          boxOffice={<LiveBoxOfficePanel eventId={selected.eventId} roundText={selected.startsAtText} />}
         />
       </section>
     </>

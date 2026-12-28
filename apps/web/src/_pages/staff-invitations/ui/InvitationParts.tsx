@@ -18,13 +18,15 @@ export interface InvitationSummaryCardProps {
   /** 판매자 상호. null이면 '파트너 이름을 읽지 못함'(① 자리에 안내와 [다시 불러오기], 결정 3) */
   partnerName: string | null;
   roleLabel: string;
+  /** 역할이 하는 일 한 줄(매표 담당) */
+  roleDuty?: string;
   validText: string;
   email: string;
   onReload?: () => void;
 }
 
 /** ① 초대 요약 카드: 공연명·회차(·공연장) · 파트너 · 역할 · 권한 유효 시간 · 초대 이메일 */
-export function InvitationSummaryCard({ title, poster, whenWhere, partnerName, roleLabel, validText, email, onReload }: InvitationSummaryCardProps) {
+export function InvitationSummaryCard({ title, poster, whenWhere, partnerName, roleLabel, roleDuty, validText, email, onReload }: InvitationSummaryCardProps) {
   return (
     <article className="card" aria-labelledby="inv-t">
       {partnerName === null ? (
@@ -58,6 +60,7 @@ export function InvitationSummaryCard({ title, poster, whenWhere, partnerName, r
         <dt>역할</dt>
         <dd>
           <span className="badge badge-primary">{roleLabel}</span>
+          {roleDuty ? <p className="t-sm muted">{roleDuty}</p> : null}
         </dd>
         <dt>권한 유효 시간</dt>
         <dd>{validText}</dd>

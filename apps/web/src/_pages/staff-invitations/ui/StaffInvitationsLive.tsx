@@ -5,7 +5,7 @@
 // 조회가 성공하면 탭 저장소의 토큰을 지우고 이 화면 메모리에만 둔다. 로그인하러 갈 때 next에는 경로만 싣고, 토큰은 탭 저장소에 되돌려 둔다(돌아와 잇는다).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserEventSummaryReader } from '@/entities/event-summary/browser';
-import { STAFF_ROLE_LABEL, staffValidRangeText, staffWhenText } from '@/entities/staff-assignment';
+import { STAFF_ROLE_DUTY, STAFF_ROLE_LABEL, staffValidRangeText, staffWhenText } from '@/entities/staff-assignment';
 import { tabStore } from '@/features/account-withdraw/browser';
 import { afterAccept, afterReject, canAcceptIn, consentLinesOf, type InvitationLoad, loadInvitation, STAFF_RETRY_TEXT } from '@/features/staff-invitation';
 import { browserStaffInvitationApi } from '@/features/staff-invitation/browser';
@@ -116,6 +116,7 @@ export function StaffInvitationsLive() {
               whenWhere={summary ? staffWhenText(summary.startsAt) : ''}
               partnerName={summary?.sellerName ?? null}
               roleLabel={STAFF_ROLE_LABEL[inv.role]}
+              roleDuty={STAFF_ROLE_DUTY[inv.role]}
               validText={staffValidRangeText(inv.validFrom, inv.validUntil)}
               email={inv.invitedEmailMasked}
               onReload={() => void lookup()}

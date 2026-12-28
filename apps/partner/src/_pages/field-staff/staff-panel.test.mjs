@@ -53,6 +53,21 @@ test('SCR-037 초대 ① 적은 이메일과 고른 역할을 그 회차로 보�
   assert.equal(asked(s, STAFF), 2);
 });
 
+test('BX-T9 ① 매표 담당을 고르면 무엇을 하는 역할인지 보이고 box_office로 초대한다. 명단에도 그 역할이 보인다', async (t) => {
+  const s = await openRoster(t, { [INVITE]: done(201, []) });
+  const seller = radio(s, '매표 담당');
+  assert.match(s.described(seller), /남은 좌석 팔기\. 검표는 하지 않습니다/);
+  await s.change(emails(s), 'box@example.com');
+  await s.check(seller);
+  s.server.routes[STAFF] = listOf(accepted, invited, { ...accepted, assignmentId: '0190f3a1-7c2e-7a00-8000-0000000a0003', role: 'box_office', nickname: '서윤' });
+  await press(s, '초대 보내기');
+  await says(s, '1명을 초대했습니다');
+  const [sent] = s.server.calls.filter((c) => c.method === 'POST');
+  assert.deepEqual(await bodyOf(sent, 'CreatePartnerEventStaffInvitationBody'), { invitations: [{ email: 'box@example.com', role: 'box_office' }] });
+  await says(s, '서윤');
+  assert.match(textOf(rowWith(s, '서윤', '권한 해제')), /매표 담당/);
+});
+
 test('SCR-037 초대 ② 틀린 줄이 있으면 줄 번호를 알리고 아무도 초대하지 않는다. 고쳐 보내면 알림이 걷힌다', async (t) => {
   const s = await openRoster(t, { [INVITE]: done(201, []) });
   await s.change(emails(s), 'a@example.com\nnope');

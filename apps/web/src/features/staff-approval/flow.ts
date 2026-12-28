@@ -5,7 +5,7 @@
 // ② 사람이 [승인]·[거부]를 누를 때만 POST /v1/device-approvals를 보낸다(조회만으로는 승인 요청을 보내지 않는다, ASVS 7.6.2)
 // 화면 상태 이름은 d5 §5.27 상태 표의 이름 그대로다.
 import { readEventSummaries, type EventSummaryReader } from '../../entities/event-summary/index.ts';
-import { STAFF_ROLE_LABEL, staffValidCompactRangeText, staffValidRangeText, staffValidTimeRangeText, staffWhenText, type StaffRole } from '../../entities/staff-assignment/index.ts';
+import { isStaffRole, STAFF_ROLE_DUTY, STAFF_ROLE_LABEL, staffValidCompactRangeText, staffValidRangeText, staffValidTimeRangeText, staffWhenText, type StaffRole } from '../../entities/staff-assignment/index.ts';
 import { createFanCaller, type FetchLike, problemTypeOf } from '../../shared/lib/fan-call.ts';
 
 /** 조회 200의 배정 한 줄(openapi StaffAssignment 가운데 화면이 쓰는 칸) */
@@ -53,7 +53,6 @@ export interface StaffApprovalApi {
 
 const DENY_TYPES: readonly LookupDenyReason[] = ['staff-assignment-missing', 'other-partner-device', 'outside-staff-hours'];
 const isDenyType = (t: string): t is LookupDenyReason => (DENY_TYPES as readonly string[]).includes(t);
-const isRole = (v: unknown): v is StaffRole => v === 'gate_lead' || v === 'gate_staff';
 const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 
 /** 조회 200 본문 → ApprovalLookup. 모양이 틀리거나 배정이 비었으면 null(200이면 배정이 하나 이상이다, openapi DeviceApprovalView) */
@@ -63,7 +62,7 @@ export function approvalLookupOf(body: unknown): ApprovalLookup | null {
   const assignments: ApprovalAssignment[] = [];
   for (const raw of b.assignments) {
     const a = raw as Partial<Record<keyof ApprovalAssignment, unknown>> | null;
-    if (!a || typeof a.assignmentId !== 'string' || typeof a.eventId !== 'string' || !isRole(a.role) || !isTime(a.validFrom) || !isTime(a.validUntil)) return null;
+    if (!a || typeof a.assignmentId !== 'string' || typeof a.eventId !== 'string' || !isStaffRole(a.role) || !isTime(a.validFrom) || !isTime(a.validUntil)) return null;
     assignments.push({ assignmentId: a.assignmentId, eventId: a.eventId, role: a.role, validFrom: a.validFrom, validUntil: a.validUntil });
   }
   return { deviceName: b.deviceName, userCode: b.userCode, assignments, canProxy: b.canProxy === true };
@@ -148,6 +147,10 @@ export interface ApprovalAssignmentView {
   meta?: string;
   /** 둘 이상일 때 고르기 후보 글 */
   label: string;
+  /** 매표 담당처럼 설명이 필요한 역할의 할 일 한 줄 */
+  duty?: string;
+  /** 이 배정으로 대리 승인할 수 있는가(현장 책임자 배정만. 매표 담당 배정은 대리로 승인하지 못한다) */
+  canProxy: boolean;
   /** '10/25(일) 13:30 ~ 22:00' */
   validText: string;
 }
@@ -182,12 +185,14 @@ export async function loadApproval(o: { api: Pick<StaffApprovalApi, 'lookup'>; e
   const assignments = r.request.assignments.map((a): ApprovalAssignmentView => {
     const s = summaries.get(a.eventId);
     const role = STAFF_ROLE_LABEL[a.role];
+    const duty = STAFF_ROLE_DUTY[a.role];
+    const common = { assignmentId: a.assignmentId, role: a.role, validText: staffValidRangeText(a.validFrom, a.validUntil), canProxy: r.request.canProxy && a.role === 'gate_lead', ...(duty ? { duty } : {}) };
     if (s?.kind === 'ok') {
       const show = `${s.summary.title} ${staffWhenText(s.summary.startsAt)}`;
-      return { assignmentId: a.assignmentId, role: a.role, title: show, meta: `${role} · 권한 유효 ${staffValidTimeRangeText(a.validFrom, a.validUntil)}`, label: `${show} · ${role}`, validText: staffValidRangeText(a.validFrom, a.validUntil) };
+      return { ...common, title: show, meta: `${role} · 권한 유효 ${staffValidTimeRangeText(a.validFrom, a.validUntil)}`, label: `${show} · ${role}` };
     }
     const compact = `${staffValidCompactRangeText(a.validFrom, a.validUntil)} · ${role}`;
-    return { assignmentId: a.assignmentId, role: a.role, title: compact, label: compact, validText: staffValidRangeText(a.validFrom, a.validUntil) };
+    return { ...common, title: compact, label: compact };
   });
   // 받은 배정은 모두 기기의 배정 파트너 회차의 것이라 처음 읽은 상호가 그 파트너 이름이다(d5 §5.27 '파트너 이름')
   const known = r.request.assignments.map((a) => summaries.get(a.eventId)).find((s) => s?.kind === 'ok');

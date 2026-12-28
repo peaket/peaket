@@ -2,7 +2,9 @@
 // 이메일·계정 ID는 화면 값에 남기지 않는다(openapi StaffAssignment 설명, docs/security/data-classification.md).
 import { kstFull } from '../../../shared/lib/kst.ts';
 
-export type StaffRole = 'gate_staff' | 'gate_lead';
+export type StaffRole = 'gate_staff' | 'gate_lead' | 'box_office';
+
+export const STAFF_ROLE_LABEL: Record<StaffRole, string> = { gate_staff: '현장 스태프', gate_lead: '현장 책임자', box_office: '매표 담당' };
 
 /** 목업 ID(evt-…)와 ?state= 미리보기는 preview, 소문자 UUID 공연은 live다(event-overview와 같은 규칙) */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -22,7 +24,6 @@ export interface StaffRow {
   canRevoke: boolean;
 }
 
-const ROLE: Record<string, string> = { gate_staff: '현장 스태프', gate_lead: '현장 책임자' };
 const STATUS: Record<string, string> = { INVITED: '초대 중', ASSIGNED: '수락', REVOKED: '해제', ENDED: '종료', EXPIRED: '만료' };
 
 const kst = (iso: unknown): string | null => (typeof iso === 'string' && Number.isFinite(Date.parse(iso)) ? kstFull(iso) : null);
@@ -44,7 +45,7 @@ export function staffRowsOf(raw: unknown): StaffRow[] {
     rows.push({
       id: item.assignmentId,
       nickname: typeof item.nickname === 'string' && item.nickname.trim() !== '' ? item.nickname : null,
-      role: ROLE[String(item.role)] ?? '현장 스태프',
+      role: STAFF_ROLE_LABEL[item.role as StaffRole] ?? '현장 스태프',
       status: STATUS[status] ?? status,
       validity: from && until ? `${from.replace(' KST', '')} ~ ${until}` : '',
       canResend: status === 'INVITED',

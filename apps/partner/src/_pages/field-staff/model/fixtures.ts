@@ -1,6 +1,9 @@
 // SCR-037 현장 스태프·현장 운영 목업(보드 SCR-037-m·t·d의 renderVals 값 그대로). 합성 데이터이고 실제 사람·기기가 아니다.
 // 개인정보는 싣지 않는다: 스태프는 닉네임·역할·수락 여부·건수만, 이상 표시는 좌석 표시만(d5 §6.11, data-classification).
+// 매표소 판매는 보드에 없어 새로 지은 값이다(ADR-0648).
 // 합계 2,288장은 SCR-027 순 판매와 같다(캔버스 메모 cf037, 동문 1,200장 · 서문 1,088장).
+
+import type { PartnerBoxOffice } from '@peaket/api-client/model';
 
 export type StaffStatus = '대기' | '수락' | '만료' | '해제' | '종료';
 
@@ -8,7 +11,7 @@ export interface StaffRow {
   id: string;
   /** 수락 전이면 null(화면에는 '수락 전') */
   nickname: string | null;
-  role: '현장 스태프' | '현장 책임자';
+  role: '현장 스태프' | '현장 책임자' | '매표 담당';
   status: StaffStatus;
   /** 대기·만료 행의 둘째 줄 */
   statusNote?: string;
@@ -26,6 +29,7 @@ const VALID = '10/25(일) 13:30 ~ 22:00 KST';
 export const staffRows: readonly StaffRow[] = [
   { id: 'gs-haneul', nickname: '하늘', role: '현장 책임자', status: '수락', validity: VALID, scans: 196, exceptions: 3, target: '하늘', canResend: false, canRevoke: true },
   { id: 'gs-doyun', nickname: '도윤', role: '현장 스태프', status: '수락', validity: VALID, scans: 288, exceptions: 0, target: '도윤', canResend: false, canRevoke: true },
+  { id: 'gs-seoyun', nickname: '서윤', role: '매표 담당', status: '수락', validity: VALID, scans: null, exceptions: null, target: '서윤', canResend: false, canRevoke: true },
   {
     id: 'gs-pending',
     nickname: null,
@@ -76,6 +80,9 @@ export const staffSummary: readonly { label: string; value: string; meta: string
   { label: '스캔', value: '1,518건', meta: '입장 1,431명 · 17:42 KST까지' },
   { label: '예외 통과', value: '5건', meta: '모두 CS 사후 검토 대상' },
 ];
+
+/** 매표소를 열어 팔고 있는 회차 */
+export const boxOffice: PartnerBoxOffice = { eventId: 'perf-lumen-1025', enabled: true, status: 'OPEN', soldCount: 37, soldAmount: 4_884_000, canceledCount: 1 };
 
 /* ---------- 현장 운영 ---------- */
 

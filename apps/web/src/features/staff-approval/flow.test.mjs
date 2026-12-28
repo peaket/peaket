@@ -89,6 +89,16 @@ test('I-T92 ① 대리 승인은 canProxy가 true일 때만이고 켜면 proxy: 
   assert.equal((await loadApproval({ ...wire(server({ lookup: json(200, { deviceName: 'x', userCode: 'K', assignments: [A1] }) })), code: 'K' })).view.canProxy, false);
 });
 
+test('BX-T9 ② 매표 담당 배정은 역할과 할 일이 보이고, 책임자 배정과 함께 있어도 대리 승인할 수 없는 배정이다', async () => {
+  const BOX = { ...A2, role: 'box_office' };
+  const load = await loadApproval({ ...wire(server({ lookup: json(200, { ...VIEW, assignments: [A1, BOX], canProxy: true }) })), code: 'KQRT-ZPLM' });
+  assert.equal(load.state, '배정 고르기');
+  assert.deepEqual(load.view.assignments.map((a) => [a.label, a.duty, a.canProxy]), [
+    ['겨울 실내악 밤 12/4(금) 18:00 · 현장 책임자', undefined, true],
+    ['겨울 실내악 밤 12/5(토) 17:00 · 매표 담당', '남은 좌석을 팝니다. 검표는 하지 않습니다', false],
+  ]);
+});
+
 test('I-T92 ② 조회 403 셋은 이유만 보이고 기기 이름·코드·배정·버튼이 없다. 404는 코드 만료, 429는 시도 초과다 (I-T62 ②)', async () => {
   const cases = [
     ['staff-assignment-missing', '권한 없음 · 배정 없음'],

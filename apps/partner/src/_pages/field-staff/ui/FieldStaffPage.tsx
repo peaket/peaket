@@ -1,5 +1,5 @@
 // SCR-037 현장 스태프·현장 운영(/events/[id]/staff). 보드 SCR-037-m·t·d를 한 페이지 반응형으로 합쳤다(d5 §6.11, §3.9).
-// 하위 탭 [스태프](초대·배정 명단·요약)와 [현장 운영](공연 당일 입장 현장). 휴대폰에서도 전부 한다(d5 §3.9 SCR-037 '전부').
+// 하위 탭 [스태프](초대·배정 명단·요약)와 [현장 운영](공연 당일 입장 현장), [매표소](남은 좌석의 현장 판매, ADR-0648). 휴대폰에서도 전부 한다(d5 §3.9 SCR-037 '전부').
 // 개인정보는 보이지 않는다: 스태프는 닉네임·역할·수락 여부·건수만(docs/security/data-classification.md).
 import { requireProduction } from '@/entities/production';
 import { routes } from '@/shared/config/routes';
@@ -7,14 +7,21 @@ import { STAFF_OPS_STATES, STAFF_STATES, type StaffState } from '@/shared/config
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { EventContextHeader } from '@/widgets/event-context';
-import { placements, staffRows, type OpsMode } from '../model/fixtures';
+import { boxOffice, placements, staffRows, type OpsMode } from '../model/fixtures';
 import { fieldStaffModeOf } from '../model/live';
+import { openedLockText } from '../model/box-office';
 import { previewOpsViewOf } from '../model/ops-preview';
+import { BoxOfficePanel } from './BoxOfficePanel';
 import { PlacementDialog, RevokeDialog } from './Dialogs';
 import { LiveFieldStaffPage } from './LiveFieldStaffPage';
 import { OpsPanel } from './OpsPanel';
 import { StaffPanel } from './StaffPanel';
-import { SubTabs } from './SubTabs';
+import { SubTabs, type SubTab } from './SubTabs';
+
+function subTabOf(state: StaffState): SubTab {
+  if (state === '매표소 판매') return 'box-office';
+  return STAFF_OPS_STATES.includes(state) ? 'ops' : 'staff';
+}
 
 function opsModeOf(state: StaffState): OpsMode {
   if (state === '입장 전 준비') return 'pre';
@@ -46,7 +53,8 @@ export default async function FieldStaffPage({ params, searchParams }: RouteProp
   }
   const pv = readPreview(sp, STAFF_STATES, '스태프');
   const production = requireProduction(id);
-  const isOps = STAFF_OPS_STATES.includes(pv.state);
+  const subTab = subTabOf(pv.state);
+  const isOps = subTab === 'ops';
   const mode = opsModeOf(pv.state);
   const data = previewOpsViewOf(mode, pv.state === '이상 표시 없음');
   const placeOpen = pv.state === '배치 바꾸기' || pv.state === '퇴장 모드 불가';
@@ -86,9 +94,10 @@ export default async function FieldStaffPage({ params, searchParams }: RouteProp
 
         <SubTabs
           key={pv.state}
-          initial={isOps ? 'ops' : 'staff'}
+          initial={subTab}
           staff={<StaffPanel roundLabel={roundLabel} inviteFail={pv.state === '초대 실패'} empty={pv.state === '빈 화면'} />}
           ops={<OpsPanel view={data} />}
+          boxOffice={<BoxOfficePanel value={boxOffice} lockText={openedLockText(boxOffice.status)} />}
         />
       </section>
 

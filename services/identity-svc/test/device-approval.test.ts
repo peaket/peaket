@@ -190,6 +190,37 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     });
   });
 
+  test('BX-T9 ① 매표 담당이 승인하면 매표 담당 세션이 생기고, 대리 승인은 거절돼 세션이 남지 않는다', async () => {
+    const w = world();
+    w.assignments.assignments.set('a-1', { ...w.assignments.assignments.get('a-1')!, role: 'box_office' });
+    const s = await started(w);
+    const view = await w.approvals.lookup({ userCode: s.userCode, accountId: ACCOUNT });
+    expect(view.canProxy).toBe(false);
+    expect(view.assignments.map((a) => a.role)).toEqual(['box_office']);
+
+    await expect(w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE', proxy: true })).rejects.toMatchObject({ code: 'PROXY_NOT_ALLOWED' });
+    expect(w.assignments.sessions.size).toBe(0);
+
+    await w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE' });
+    expect([...w.assignments.sessions.values()].map((x) => [x.role, x.proxy])).toEqual([['box_office', false]]);
+  });
+
+  test('BX-T9 ② 책임자 배정과 매표 배정을 함께 가진 사람도 매표 배정으로는 대리 승인하지 못하고, 책임자 배정의 대리는 검표 담당 세션이다', async () => {
+    const w = world();
+    const mine = w.assignments.assignments.get('a-1')!;
+    w.assignments.assignments.set('a-1', { ...mine, role: 'gate_lead' });
+    w.assignments.assignments.set('a-box', { ...mine, id: 'a-box', eventId: '0190f3a1-7c2e-7a00-8000-000000000002', role: 'box_office' });
+    const s = await started(w);
+    const view = await w.approvals.lookup({ userCode: s.userCode, accountId: ACCOUNT });
+    expect(view.canProxy).toBe(true);
+    expect(Object.fromEntries(view.assignments.map((a) => [a.assignmentId, a.role]))).toEqual({ 'a-1': 'gate_lead', 'a-box': 'box_office' });
+
+    const approve = (assignmentId: string) => w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE', assignmentId, proxy: true });
+    await expect(approve('a-box')).rejects.toMatchObject({ code: 'PROXY_NOT_ALLOWED' });
+    await approve('a-1');
+    expect([...w.assignments.sessions.values()].map((x) => [x.assignmentId, x.role, x.proxy])).toEqual([['a-1', 'gate_staff', true]]);
+  });
+
   test('거부·만료·너무 잦은 폴링은 OAuth 오류로 답한다', async () => {
     const w = world();
     const pending = await started(w);

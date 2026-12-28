@@ -9,6 +9,7 @@ export * from './partner/settlements.ts';
 export * from './partner/attendees.ts';
 export * from './partner/sales-reports.ts';
 export * from './partner/gate.ts';
+export * from './partner/box-office.ts';
 export * from './partner/cancellations.ts';
 export * from './partner/productions.ts';
 export * from './partner/seller.ts';

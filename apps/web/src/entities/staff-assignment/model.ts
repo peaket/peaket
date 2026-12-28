@@ -3,8 +3,8 @@
 // 공연 이름·회차 글·공연장·파트너 상호는 페이지가 production·performance·venue·seller 목업에서 읽어 합친다.
 import { dateTimeText, kstParts } from '../../shared/lib/kst.ts';
 
-/** 역할(docs/features/identity.md): gate_lead 현장 책임자 · gate_staff 현장 스태프 */
-export type StaffRole = 'gate_lead' | 'gate_staff';
+/** 역할(docs/features/identity.md §6.1): gate_lead 현장 책임자 · gate_staff 현장 스태프(검표) · box_office 매표 담당(매표소 판매, ADR-0648) */
+export type StaffRole = 'gate_lead' | 'gate_staff' | 'box_office';
 
 /**
  * 화면 배지(d5 §5.35): 곧 시작(ASSIGNED, 권한 유효 시작 전이라 스캐너 로그인 불가) · 진행 중(ASSIGNED, 유효 시간 안) ·
@@ -35,7 +35,10 @@ export interface StaffAssignment {
   scannerName?: string;
 }
 
-export const STAFF_ROLE_LABEL: Record<StaffRole, string> = { gate_lead: '현장 책임자', gate_staff: '현장 스태프' };
+export const STAFF_ROLE_LABEL: Record<StaffRole, string> = { gate_lead: '현장 책임자', gate_staff: '현장 스태프', box_office: '매표 담당' };
+
+/** 역할 이름만으로 할 일을 알기 어려운 역할의 한 줄 설명. 초대 수락과 스캐너 승인 화면이 역할 아래에 보인다 */
+export const STAFF_ROLE_DUTY: Partial<Record<StaffRole, string>> = { box_office: '남은 좌석을 팝니다. 검표는 하지 않습니다' };
 
 export const STAFF_PHASE_LABEL: Record<StaffAssignmentPhase, string> = {
   soon: '곧 시작',
@@ -136,14 +139,15 @@ export interface StaffAssignmentSelf {
   activeScannerDeviceName: string | null;
 }
 
-const isRole = (v: unknown): v is StaffRole => v === 'gate_lead' || v === 'gate_staff';
+/** 서버 응답의 역할이 이 화면이 아는 역할인가 */
+export const isStaffRole = (v: unknown): v is StaffRole => typeof v === 'string' && Object.hasOwn(STAFF_ROLE_LABEL, v);
 const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 
 /** 응답 한 줄 → StaffAssignmentSelf. 모양이 틀리면 null(그 쪽 전체를 실패로 본다) */
 export function staffAssignmentSelfOf(v: unknown): StaffAssignmentSelf | null {
   const r = v as Partial<Record<keyof StaffAssignmentSelf, unknown>> | null;
   if (!r || typeof r !== 'object') return null;
-  if (typeof r.assignmentId !== 'string' || typeof r.eventId !== 'string' || !isRole(r.role)) return null;
+  if (typeof r.assignmentId !== 'string' || typeof r.eventId !== 'string' || !isStaffRole(r.role)) return null;
   if (r.status !== 'ASSIGNED' && r.status !== 'REVOKED' && r.status !== 'ENDED') return null;
   if (!isTime(r.validFrom) || !isTime(r.validUntil)) return null;
   const name = r.activeScannerDeviceName;

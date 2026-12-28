@@ -243,6 +243,34 @@ describe('기기 승인 PostgreSQL·Valkey [GAT-220]', () => {
     });
   });
 
+  test('BX-T9 ⑦ 역할 검사는 box_office 배정·세션을 받고, 모르는 역할과 대리 승인인 box_office 세션은 막는다', async () => {
+    const assign = (id: string, event: string, role: string) =>
+      database.pool.query(
+        `insert into staff_assignment (id, account_id, event_id, promoter_id, role, invite_expires_at, invited_by, valid_from, valid_until, status)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'ASSIGNED')`,
+        [id, OTHER, event, P1, role, new Date(NOW + HOUR), ADMIN, new Date(NOW - HOUR), new Date(NOW + 24 * HOUR)],
+      );
+    const session = (assignmentId: string, role: string, proxy: boolean) =>
+      database.pool.query(
+        `insert into scanner_session (id, staff_assignment_id, staff_account_id, scanner_device_id, role, proxy, approved_at, expires_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [randomUUID(), assignmentId, OTHER, randomUUID(), role, proxy, new Date(clock.now()), new Date(clock.now() + HOUR)],
+      );
+    const boxAssignment = randomUUID();
+    try {
+      await assign(boxAssignment, randomUUID(), 'box_office');
+      await expect(assign(randomUUID(), randomUUID(), 'cashier')).rejects.toMatchObject({ code: '23514', constraint: 'staff_assignment_role_check' });
+      await expect(session(boxAssignment, 'cashier', false)).rejects.toMatchObject({ code: '23514', constraint: 'scanner_session_role_check' });
+      await expect(session(boxAssignment, 'box_office', true)).rejects.toMatchObject({ code: '23514', constraint: 'scanner_session_proxy_role_check' });
+      await session(boxAssignment, 'box_office', false);
+      const saved = await database.pool.query('select role, proxy from scanner_session where staff_assignment_id = $1', [boxAssignment]);
+      expect(saved.rows).toEqual([{ role: 'box_office', proxy: false }]);
+    } finally {
+      await database.pool.query('delete from scanner_session where staff_assignment_id = $1', [boxAssignment]);
+      await database.pool.query('delete from staff_assignment where id = $1', [boxAssignment]);
+    }
+  });
+
   test('파트너가 다른 기기·근무 시간 밖 배정은 403이고, 폐기 기기는 토큰을 주지 않는다', async () => {
     clock.advance(HOUR);
     registry.answer = { ...registry.answer, promoterId: P2 };

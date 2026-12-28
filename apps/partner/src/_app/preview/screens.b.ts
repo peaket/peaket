@@ -23,7 +23,7 @@ export const screensB: readonly PreviewScreen[] = [
     states: SETTLEMENT_STATES,
     note: '상태가 하위 탭(정산서·판매 요약·예매자 명단·다운로드 이력·부정 예매 조치)도 고른다',
   },
-  { id: 'SCR-037', name: '현장 스태프·현장 운영', path: routes.eventTab(EVT, 'staff'), states: STAFF_STATES, note: '상태가 하위 탭(스태프·현장 운영)도 고른다' },
+  { id: 'SCR-037', name: '현장 스태프·현장 운영', path: routes.eventTab(EVT, 'staff'), states: STAFF_STATES, note: '상태가 하위 탭(스태프·현장 운영·매표소)도 고른다' },
   { id: 'SCR-044', name: '회차 취소·연기 요청', path: routes.eventTab(EVT, 'cancellation'), states: CANCELLATION_STATES },
   { id: 'SCR-059', name: '시스템 안내(파트너)', path: '/system-notice-preview', states: NOTICE_STATES, note: '일부러 없는 주소 — 404 화면에서 ?state=로 고른다' },
 ];

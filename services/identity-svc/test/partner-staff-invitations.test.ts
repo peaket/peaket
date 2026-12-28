@@ -127,7 +127,7 @@ beforeEach(() => {
 
 const bareHeaders = (session = 's-pa') => ({ 'x-user-id': PA, 'x-session-id': session, 'x-user-aud': 'partner' });
 const headers = (session = 's-pa') => ({ ...bareHeaders(session), 'content-type': 'application/json' });
-const create = (invitations: { email: string; role: 'gate_staff' | 'gate_lead' }[], eventId = EVENT, session = 's-pa') =>
+const create = (invitations: { email: string; role: 'gate_staff' | 'gate_lead' | 'box_office' }[], eventId = EVENT, session = 's-pa') =>
   svc.http.inject({
     method: 'POST',
     url: `/v1/partner/events/${eventId}/staff-invitations`,
@@ -187,6 +187,23 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect(store.assignments.size).toBe(200);
     expect((await create([...twoHundred, { email: 'many-200@example.com', role: 'gate_staff' }])).statusCode).toBe(400);
     expect(store.assignments.size).toBe(200);
+  });
+
+  test('BX-T9 ⑤ 매표 담당을 초대하면 검표 담당과 같은 유효 시간으로 만들고 명단과 메일에 그 역할이 간다. 모르는 역할은 400이다', async () => {
+    const r = await create([
+      { email: 'gate@example.com', role: 'gate_staff' },
+      { email: 'box@example.com', role: 'box_office' },
+    ]);
+    expect(r.statusCode).toBe(201);
+    const window = { validFrom: new Date(ENTRY - 3 * HOUR).toISOString(), validUntil: new Date(ENDS + 2 * HOUR).toISOString() };
+    expect(json(r)).toEqual([expect.objectContaining({ role: 'gate_staff', ...window }), expect.objectContaining({ role: 'box_office', ...window })]);
+    expect(mail.sent.map((m) => [m.to, m.role])).toEqual([['gate@example.com', 'gate_staff'], ['box@example.com', 'box_office']]);
+    const page = json(await list()) as { items: { role: string }[] };
+    expect(page.items.map((x) => x.role).sort()).toEqual(['box_office', 'gate_staff']);
+
+    const unknown = await svc.http.inject({ method: 'POST', url: `/v1/partner/events/${EVENT}/staff-invitations`, headers: headers(), payload: JSON.stringify({ invitations: [{ email: 'x@example.com', role: 'cashier' }] }) });
+    expect(unknown.statusCode).toBe(400);
+    expect(store.assignments.size).toBe(2);
   });
 
   test('I-T21 ② 요청 안 같은 이메일(대소문자)과 같은 회차에 이미 INVITED인 이메일은 422이고, 수락 뒤 같은 이메일 재초대는 201이다', async () => {
