@@ -1,5 +1,6 @@
 // 굿즈·티켓 연동 부가 상품 주문의 규칙(BUILD_ORDER LCH-010·LCH-020, BAT-600, ADR-0300·ADR-0301, docs/planning/03 §2.13 O1~O7·I1~I18).
 // 주문 검사 차례·금액 계산·전이 판정·미수령 대상 판정을 맡는 순수 함수와 형, 상수다. 저장·Redis·gRPC는 포트(merch-ports.ts) 뒤에 있다.
+import { awaitsPurchaseConfirmation } from './merch-escrow.js';
 import { commonAttributesOf, optionsMatch } from '@peaket/validation/product-types';
 import { nextBusinessDay, kstDateOf } from './business-day.js';
 import type { MerchItemStatus, MerchPgStore } from './merch.js';
@@ -91,6 +92,8 @@ export interface ShopOrder {
   deliveryAddress: string | null;
   pickupSlotId: string | null;
   escrow: boolean;
+  /** 예치를 골랐는지 결제사에서 처음 읽은 때(ADR-0632) */
+  escrowCheckedAt?: Date | null;
   orderedAt: Date;
   paidAt: Date | null;
   purchaseConfirmedAt: Date | null;
@@ -544,9 +547,6 @@ function itemsById(items: readonly ShopOrderItem[], itemIds: readonly string[]):
   });
 }
 
-/** 구매 확정 전 에스크로 주문인가. 이때는 취소·반품을 주문 전체만 받는다(ADR-0315) */
-export const isUnconfirmedEscrow = (order: Pick<ShopOrderDetail['order'], 'pgStore' | 'purchaseConfirmedAt'>): boolean => order.pgStore === 'ESCROW' && order.purchaseConfirmedAt === null;
-
 const isEntryStarted = (entryOpensAtMs: number | undefined, nowMs: number): boolean => entryOpensAtMs !== undefined && nowMs >= entryOpensAtMs;
 
 /** 취소할 항목 고르기 결과 */
@@ -574,7 +574,7 @@ export function resolveCancelItems(d: Pick<ShopOrderDetail, 'order' | 'items'>, 
     if (item.fulfillment === 'WALLET' && isEntryStarted(entryOpensAtMs, nowMs)) throw entryStarted();
   }
   const full = cancelCompletesOrder(d, selected);
-  if (isUnconfirmedEscrow(d.order) && !full) throw escrowPartialNotAllowed();
+  if (awaitsPurchaseConfirmation(d.order) && !full) throw escrowPartialNotAllowed();
   const goods = selected.reduce((s, i) => s + i.quantity * i.unitAmount, 0);
   return { items: selected, amount: full ? fullCancelAmount(d, goods) : goods, full };
 }
@@ -688,7 +688,7 @@ export function resolveReturnItems(
     if (isReturnOverdue(item, reason, nowMs)) throw merchReturnNotAllowed();
   }
   const full = selected.length === d.items.length;
-  if (isUnconfirmedEscrow(d.order) && !full) throw escrowPartialNotAllowed();
+  if (awaitsPurchaseConfirmation(d.order) && !full) throw escrowPartialNotAllowed();
   return selected;
 }
 

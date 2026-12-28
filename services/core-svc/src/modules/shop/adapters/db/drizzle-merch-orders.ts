@@ -89,6 +89,7 @@ export function orderOf(r: Row): ShopOrder {
     deliveryAddress: (r.delivery_address as string | null) ?? null,
     pickupSlotId: (r.pickup_slot_id as string | null) ?? null,
     escrow: r.escrow === true,
+    escrowCheckedAt: d(r.escrow_checked_at),
     orderedAt: d(r.ordered_at)!,
     paidAt: d(r.paid_at),
     purchaseConfirmedAt: d(r.purchase_confirmed_at),

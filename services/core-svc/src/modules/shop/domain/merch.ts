@@ -2,6 +2,8 @@
 // 정본 표는 docs/data.md merch_order·merch_order_item이다. 이 파일은 다른 서비스(정산)가 읽는 원천과 정산 기준일 계산을 맡고,
 // 팬 주문의 규칙은 merch-order.ts에 있다(BAT-600, ADR-0300).
 // 주문 상태는 정본 상태도(docs/planning/03 §2.13 O1~O7) 값이다. 취소·환급은 항목 상태(I2·I16)다(ADR-0300 결정 9).
+import { awaitsPurchaseConfirmation } from './merch-escrow.js';
+
 export type MerchOrderStatus = 'CREATED' | 'AWAITING_DEPOSIT' | 'PAID' | 'EXPIRED' | 'FAILED';
 export type MerchItemStatus = 'READY' | 'SHIPPED' | 'DELIVERED' | 'PICKED_UP' | 'LOCKED' | 'RETURN_REQUESTED' | 'RETURN_RECEIVED' | 'DISPUTED' | 'CANCELLED' | 'REFUNDED';
 export type MerchFulfillment = 'DELIVERY' | 'PICKUP' | 'WALLET';
@@ -29,6 +31,8 @@ export interface MerchOrderRecord {
   pgStore: MerchPgStore;
   shippingFee: number;
   purchaseConfirmedAt: Date | null;
+  escrow?: boolean;
+  escrowCheckedAt?: Date | null;
   orderedAt: Date;
 }
 
@@ -241,10 +245,9 @@ function basisByFulfillment(item: MerchOrderItemRecord, order: MerchOrderRecord)
     if (!item.pickedUpAt) return null;
     return addDays(kstDateOnly(item.pickedUpAt), 8);
   }
-  if (order.pgStore === 'ESCROW') {
-    if (!order.purchaseConfirmedAt) return null;
-    return kstDateOnly(order.purchaseConfirmedAt);
-  }
+  if (order.purchaseConfirmedAt) return kstDateOnly(order.purchaseConfirmedAt);
+  // 구매자가 예치를 고르지 않은 주문은 구매 확정이 없다. 받은 날로 센다(ADR-0632)
+  if (awaitsPurchaseConfirmation(order)) return null;
   if (item.deliveredAt) return addDays(kstDateOnly(item.deliveredAt), 8);
   if (item.shippedAt) return addDays(kstDateOnly(item.shippedAt), 15);
   return null;

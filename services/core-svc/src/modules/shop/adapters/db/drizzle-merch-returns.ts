@@ -26,7 +26,7 @@ export class DrizzleMerchReturnStore implements MerchReturnStore {
       select i.order_id as id, min(i.return_requested_at) as asked from merch_order_item i join merch_order o on o.id = i.order_id
       where ${ACCEPTED} and o.status = 'PAID'
         and not exists (select 1 from merch_refund f where f.order_id = i.order_id and f.kind = 'RETURN' and i.id = any(f.item_ids))
-        and not (o.pg_store = 'ESCROW' and o.purchase_confirmed_at is null and exists (
+        and not (o.pg_store = 'ESCROW' and o.purchase_confirmed_at is null and (o.escrow or o.escrow_checked_at is null) and exists (
           select 1 from merch_order_item w where w.order_id = i.order_id and w.status not in ('RETURN_RECEIVED', 'CANCELLED', 'REFUNDED') and not (w.status = 'DISPUTED' and w.return_accepted_at is not null)))
       group by i.order_id order by asked limit ${limit}`);
     return rowsOf(r).map((x) => String(x.id));

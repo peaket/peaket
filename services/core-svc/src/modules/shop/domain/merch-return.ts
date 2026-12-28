@@ -1,5 +1,6 @@
 // 반품 도착 확인 뒤의 환급·분쟁·지연(planning/03 §2.13 I11~I15, POL-016 §1.4, ADR-0539, ADR-0628). 규칙만 있고 저장소를 모른다.
-import { cancelCompletesOrder, fullCancelAmount, isUnconfirmedEscrow, type ReturnReason, type ShopOrderDetail, type ShopOrderItem } from './merch-order.js';
+import { cancelCompletesOrder, fullCancelAmount, type ReturnReason, type ShopOrderDetail, type ShopOrderItem } from './merch-order.js';
+import { awaitsPurchaseConfirmation } from './merch-escrow.js';
 import type { RefundRow } from './merch-ports.js';
 import type { MerchItemStatus } from './merch.js';
 import { kstDateOf, nextBusinessDay } from './business-day.js';
@@ -38,7 +39,7 @@ export function planReturnRefund(d: OrderOf, prior: readonly PriorReturnRefund[]
   const selected = d.items.filter((i) => isReturnAccepted(i) && !refunded.has(i.itemId));
   if (d.order.status !== 'PAID' || selected.length === 0) return undefined;
   const full = cancelCompletesOrder(d, selected);
-  if (isUnconfirmedEscrow(d.order) && !full) return undefined;
+  if (awaitsPurchaseConfirmation(d.order) && !full) return undefined;
   const goods = selected.reduce((sum, i) => sum + i.quantity * i.unitAmount, 0);
   const gross = full ? fullCancelAmount(d, goods) : goods;
   if (gross <= 0) return undefined;

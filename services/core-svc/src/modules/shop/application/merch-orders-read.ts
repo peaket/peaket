@@ -16,6 +16,7 @@ import {
   returnableOf,
   type ShopOrderDetail,
 } from '../domain/merch-order.js';
+import { awaitsPurchaseConfirmation } from '../domain/merch-escrow.js';
 import { trackingPartsOf } from '../domain/merch-partner.js';
 import type { MerchPayments, RefundRow, ShopOrderStore } from '../domain/merch-ports.js';
 import type { MerchReturnStore } from '../domain/merch-return.js';
@@ -129,6 +130,7 @@ export class MerchOrdersRead {
       shippingFee: d.order.shippingFee,
       stockReservedUntil: d.order.status === 'CREATED' ? d.order.stockReservedUntil.toISOString() : null,
       purchaseConfirmedAt: d.order.purchaseConfirmedAt?.toISOString() ?? null,
+      wholeOrderOnly: awaitsPurchaseConfirmation(d.order),
       delivery:
         d.order.fulfillment === 'DELIVERY'
           ? { recipientName: d.order.recipientName ?? '', recipientPhoneMasked: maskPhone(d.order.recipientPhone ?? ''), address: d.order.deliveryAddress ?? '' }

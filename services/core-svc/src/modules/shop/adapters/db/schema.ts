@@ -101,7 +101,11 @@ export const merchOrder = pgTable(
     pg: text('pg'),
     paymentId: uuid('payment_id'),
     pgStore: text('pg_store').notNull(),
+    /** 구매자가 결제대금예치를 골랐다. 결제한 뒤 결제사에서 읽어 채운다(0161, ADR-0632) */
     escrow: boolean('escrow').notNull().default(false),
+    escrowCheckedAt: at('escrow_checked_at'),
+    /** 예치 거래를 다시 볼 때 */
+    escrowNextAt: at('escrow_next_at'),
     shippingFee: integer('shipping_fee').notNull().default(0),
     consentVersion: text('consent_version'),
     recipientName: text('recipient_name'),
@@ -125,6 +129,8 @@ export const merchOrder = pgTable(
     index('merch_order_reserved_idx').on(t.stockReservedUntil).where(sql`${t.status} = 'CREATED'`),
     // 입금 기한 + 10분 만료 작업(ADR-0314)
     index('merch_order_deposit_due_idx').on(t.stockReservedUntil).where(sql`${t.status} = 'AWAITING_DEPOSIT'`),
+    // 구매 확정을 기다리는 주문(ADR-0632)
+    index('merch_order_escrow_due_idx').on(t.escrowNextAt).where(sql`${t.pgStore} = 'ESCROW' and ${t.status} = 'PAID' and ${t.purchaseConfirmedAt} is null and (${t.escrow} or ${t.escrowCheckedAt} is null)`),
     index('merch_order_account_idx').on(t.accountId, t.orderedAt, t.id),
     // 주문번호 유일성(ADR-0396 결정 1). null은 여러 행이어도 된다(N-1 호환)
     uniqueIndex('merch_order_order_number_uq').on(t.orderNumber),

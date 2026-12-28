@@ -47,7 +47,10 @@ import {
   MerchPaymentResults,
   MerchRefundRetry,
   MerchReturns,
+  DrizzleMerchEscrowStore,
   DrizzleMerchReturnStore,
+  GrpcMerchEscrow,
+  MerchEscrow,
   MerchStockExpiry,
   MerchUnclaimed,
   RedisMerchStock,
@@ -103,6 +106,7 @@ const shopRedis = process.env.PEAKET_SHOP_REDIS_URL ? await createHotRedis({ url
 const merchStock = shopRedis ? new RedisMerchStock(shopRedis) : unavailableMerchStock;
 const paymentAddr = process.env.PEAKET_PAYMENT_GRPC_ADDR;
 const grpcPayments = paymentAddr ? new GrpcMerchPayments(paymentAddr, platformConfig.grpcLbProfile) : undefined;
+const grpcEscrow = paymentAddr ? new GrpcMerchEscrow(paymentAddr, platformConfig.grpcLbProfile) : undefined;
 const merchPayments = grpcPayments ?? unavailableMerchPayments;
 const shopSignals = new ShopSignals();
 // 공연예술통합전산망 1일 전송의 실제 원장 읽기(F-07-16 G-1, ADR-0434 결정 8).
@@ -161,7 +165,9 @@ const relay = await startOutboxRelayProcess({
     const unclaimed = new MerchUnclaimed(deps);
     const refundRetry = new MerchRefundRetry(deps);
     const returns = new MerchReturns({ store: new DrizzleMerchReturnStore(shopDatabase, systemClock), clock: systemClock, logger });
+    const escrow = grpcEscrow ? new MerchEscrow({ store: new DrizzleMerchEscrowStore(shopDatabase), escrow: grpcEscrow, clock: systemClock, logger }) : undefined;
     return [
+      ...(escrow ? [intervalLoop({ name: 'merch-escrow', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => escrow.tick() })] : []),
       intervalLoop({ name: 'merch-stock-expiry', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => expiry.tick() }),
       intervalLoop({ name: 'merch-payment-results', everyMs: MERCH_LOOP_INTERVAL_MS, leader, logger, tick: () => results.tick() }),
       intervalLoop({ name: 'merch-refund-retry', everyMs: MERCH_REFUND_LOOP_INTERVAL_MS, leader, logger, tick: () => unclaimed.retry() }),
@@ -196,6 +202,7 @@ const shutdown = async (why: string, code: number) => {
     await producer.disconnect();
     // 풀 닫기는 쓰이는 연결이 돌아오기를 기다린다. 정비 한도를 넘겨 아직 도는 문장이 있어도 3초 [가정] 뒤에는 끝낸다(코드 리뷰 2026-11-01)
     grpcPayments?.close();
+    grpcEscrow?.close();
     kopis?.close();
     await Promise.race([
       Promise.all([database.close(), maintenanceDatabase.close(), opsDatabase?.close(), queueRedis?.close(), shopDatabase?.close(), shopRedis?.close()]),

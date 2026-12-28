@@ -24,6 +24,11 @@ export { MerchPaymentResults, type MerchResultsDeps, type ResultsTick } from './
 export { MerchCancel, type CancellationBody, type CancellationView, type MerchCancelDeps } from './application/merch-cancel.js';
 export { MerchRefundAccount, type MerchRefundAccountDeps, type MerchRefundAccountInput } from './application/merch-refund-account.js';
 export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './application/merch-return.js'
+export { MerchEscrow } from './application/merch-escrow.js';
+export { DrizzleMerchEscrowStore } from './adapters/db/drizzle-merch-escrow.js';
+export { MemoryMerchEscrowStore } from './adapters/memory-merch-escrow.js';
+export { GrpcMerchEscrow } from './adapters/grpc-merch-escrow.js';
+export { awaitsPurchaseConfirmation, type EscrowSnapshot, type EscrowShipment, type MerchEscrowPort } from './domain/merch-escrow.js';
 export { DeliveryDetails } from './application/delivery-details.js';
 export { MerchRefundRetry, type MerchRefundRetryDeps, type RefundRetryTick, REFUND_RETRY_BATCH } from './application/merch-refund-retry.js';
 export { ShopRefundOps, type ShopRefundOpsDeps } from './application/shop-refund-ops.js';

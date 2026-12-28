@@ -18,6 +18,8 @@ const toOrder = (row: typeof merchOrder.$inferSelect): MerchOrderRecord => ({
   pgStore: row.pgStore as MerchPgStore,
   shippingFee: row.shippingFee,
   purchaseConfirmedAt: row.purchaseConfirmedAt,
+  escrow: row.escrow,
+  escrowCheckedAt: row.escrowCheckedAt,
   orderedAt: row.orderedAt,
 });
 

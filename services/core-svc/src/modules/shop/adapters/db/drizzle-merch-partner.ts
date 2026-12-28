@@ -249,6 +249,8 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
           where id = ${i.itemId}
           returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
       )[0]!;
+      // 예치 주문이면 다음 바퀴에 결제사에도 송장을 알린다(ADR-0632)
+      await tx.execute(sql`update merch_order set escrow_next_at = null where id = ${locked.orderId} and pg_store = 'ESCROW' and escrow_next_at is not null`);
       return { kind: 'updated', state: stateOf(updated, i.itemId, locked.orderId) };
     });
   }
