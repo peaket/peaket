@@ -755,6 +755,39 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     clock.advance(NOW - clock.now());
   });
 
+  test('FX-T12 52 C12 이의 판단과 함께 보낸 메모·조사 의견도 같은 저장에 남는다', async () => {
+    const who = investigator();
+    const c = await seedCase({ status: 'OBJECTED', members: [memberOf(A(85), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 10 * DAY, objectionResult: 'SUBMITTED', objectionReceivedAtMs: NOW - DAY })] });
+    const patch = await send('PATCH', `/v1/ops/fraud-cases/${c.caseId}`, who, { ifMatch: '"1"', body: { note: '통화로 확인', investigatorOpinion: '근거가 그대로다', objectionDecisions: [{ accountId: A(85), decision: 'REJECTED', reason: '통화로 확인' }] } });
+    expect(patch.statusCode, patch.payload).toBe(200);
+    const saved = (await store.getCase(c.caseId))!;
+    expect(saved).toMatchObject({ status: 'ACTIONED', version: 2, investigatorOpinion: '근거가 그대로다' });
+    expect(saved.events.filter((e) => e.kind === 'NOTE').map((e) => e.note)).toEqual(['통화로 확인', '조사 의견 변경']);
+    expect(saved.events.some((e) => e.kind === 'OBJECTION_DECIDED')).toBe(true);
+    expect(new Set(saved.events.map((e) => e.seq)).size).toBe(saved.events.length);
+    // 이의를 받지 않는 상태면 아무것도 남기지 않는다
+    const closed = await seedCase({ status: 'ACTIONED', members: [memberOf(A(86), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - DAY })] });
+    expect((await send('PATCH', `/v1/ops/fraud-cases/${closed.caseId}`, who, { ifMatch: '"1"', body: { note: '메모', objectionDecisions: [{ accountId: A(86), decision: 'REJECTED', reason: '근거' }] } })).statusCode).toBe(409);
+    expect((await store.getCase(closed.caseId))!.version).toBe(1);
+  });
+
+  test('FX-T12 52 승인 ID를 대문자로 보내도 사건 기록에는 저장된 ID로 남는다', async () => {
+    const who = investigator('commander');
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(87), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const created = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(87)], reason: '제한', restrictionEndsAt: iso(NOW + 30 * DAY) });
+    const approvalId = String(json(created).approvalId);
+    // PostgreSQL의 uuid 비교처럼 대소문자를 가리지 않고 찾게 한다
+    const { approvals } = (svc.app.get(FraudActionsClass as any) as { d: { approvals: { get(id: string): Promise<unknown> } } }).d;
+    const get = approvals.get.bind(approvals);
+    approvals.get = (id) => get(id.toLowerCase());
+    try {
+      expect((await reject(approvalId.toUpperCase(), commander())).statusCode).toBe(200);
+    } finally {
+      approvals.get = get;
+    }
+    expect((await store.getCase(c.caseId))!.events.find((e) => e.kind === 'ACTION_REJECTED')?.detail?.approvalId).toBe(approvalId);
+  });
+
   test('FX-T12 53 C13·C17 입장 시작·최대 기한에 ops 사본 잠금이 풀리고 ticket-svc가 스스로 푼다', async () => {
     const who = investigator();
     const c = await seedCase({ status: 'ACTIONED', members: [memberOf(A(90), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 10 * DAY, lockExpiresAtMs: NOW - 1 })] });

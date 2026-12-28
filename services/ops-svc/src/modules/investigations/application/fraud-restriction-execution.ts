@@ -11,6 +11,7 @@ import type { FraudActionFollowUps } from './fraud-action-follow-ups.js';
 import type { ApprovalScope } from './fraud-approver-checks.js';
 import { actionedCase, clone, notifiedOfAction, withEvent, type ActionOutcome } from './fraud-case-changes.js';
 import type { FraudCaseViews } from './fraud-case-views.js';
+import { noteEvent } from './fraud-case-notes.js';
 import { openCompensations, reversalPriority } from './fraud-objection-redress.js';
 import type { FraudRestrictionApplier, AppliedRestriction } from './fraud-restriction-applier.js';
 import { iso } from './iso.js';
@@ -148,7 +149,7 @@ export class FraudRestrictionExecution {
     ];
     if (granted) {
       events.push({ seq: nextSeqOf(c) + 1, kind: 'PRIORITY_GRANTED', actorId: approverId, note: null, detail: { approvalId: r.approvalId, grants: priorityGrants }, occurredAtMs: nowMs });
-      await openCompensations(this.d, c, priorityGrants, approverId);
+      for (const note of await openCompensations(this.d, c, priorityGrants, approverId)) events.push(noteEvent(nextSeqOf(c) + events.length, note, nowMs));
     }
     next.events = [...c.events, ...events];
     return { next, events, label: accepted.length > 0 ? 'HUMAN' : null, noticeAccounts: accepted, priorityGrants };

@@ -21,7 +21,7 @@ import { FraudCancelExecution } from './fraud-cancel-execution.js';
 import { clone } from './fraud-case-changes.js';
 import { noteCase } from './fraud-case-notes.js';
 import { FraudCaseViews } from './fraud-case-views.js';
-import { FraudObjectionDecision } from './fraud-objection-decision.js';
+import { FraudObjectionDecision, type WrittenAlong } from './fraud-objection-decision.js';
 import { FraudRestrictionApplier } from './fraud-restriction-applier.js';
 import { FraudRestrictionExecution, RESTRICTION_EXECUTION_BUSINESS_DAYS } from './fraud-restriction-execution.js';
 import { releaseLocks, relock } from './fraud-transfer-locks.js';
@@ -272,25 +272,23 @@ export class FraudActions {
   }
 
   async approve(
-    approvalId: string,
+    requestedId: string,
     actor: FraudActionActor & { accountId: string },
     reauthToken: string | undefined,
     body: { reason?: string; excludeAccountIds?: string[]; excludeTicketIds?: string[] },
   ): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
-    const { r, c } = await approvalWithCase(this.d, approvalId);
+    const { r, c } = await approvalWithCase(this.d, requestedId);
     if (r.action === 'CANCEL_TICKETS' && nowMs >= c.cancelDeadlineAtMs) throw bareProblem('cancel-deadline-passed', 409, '취소 마감이 지났습니다');
     await this.closing.assertDecidable(r, c, nowMs);
     await this.approvers.assertReauthenticated(actor, reauthToken);
     await this.approvers.assertEligibleApprover(r, c, actor);
-    // 표 취소의 사건 기록·감사에는 요청에 적힌 승인 ID의 글자를 그대로 남긴다(저장된 ID와 대소문자가 다를 수 있다)
-    const asked = { ...r, approvalId };
-    const scope = await this.approvers.approvalScope(asked, actor, body, nowMs);
+    const scope = await this.approvers.approvalScope(r, actor, body, nowMs);
     // 요청한 뒤에 사건이 바뀌었거나 이 규칙 전에 만든 요청일 수 있어 실행 직전에 다시 본다(ADR-0558)
     assertNoticesDelivered(undeliveredOf(r, c, scope.excludedAccounts, scope.excludedTickets));
-    await this.#claimExecution(asked, nowMs);
+    await this.#claimExecution(r, nowMs);
     const reason = body.reason ?? null;
-    if (r.action === 'CANCEL_TICKETS') return this.cancelExecution.approveCancel(asked, c, actor.accountId, reason, scope);
+    if (r.action === 'CANCEL_TICKETS') return this.cancelExecution.approveCancel(r, c, actor.accountId, reason, scope);
     // 이용 제한 걸기·풀기: identity 먼저, 두 곳 반영을 기다려 Done, 처리 기한 뒤 실행 실패(ADR-0422 결정 1)
     return this.restrictionExecution.approveRestriction(r, c, actor, reason, scope);
   }
@@ -335,8 +333,9 @@ export class FraudActions {
     return this.appealIntake.receiveRestrictionAppeal(restrictionId, body);
   }
 
-  async decideObjections(actor: FraudActionActor & { accountId: string }, c: FraudCaseRecord, decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[]): Promise<FraudCaseRecord> {
-    return this.objectionDecision.decideObjections(actor, c, decisions);
+  /** along은 같은 요청의 다른 칸(메모·의견)이 남긴 기록과 감사다. c는 그 칸을 적용했고 판은 저장된 그대로인 사건이다 */
+  async decideObjections(actor: FraudActionActor & { accountId: string }, c: FraudCaseRecord, decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[], along?: WrittenAlong): Promise<FraudCaseRecord> {
+    return this.objectionDecision.decideObjections(actor, c, decisions, along);
   }
 
   async expireDue(nowMs: number): Promise<number> {
