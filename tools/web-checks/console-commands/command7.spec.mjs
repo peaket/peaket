@@ -1,7 +1,7 @@
 // F-03-7-close T2-14: 명령 7(대기실 공지) dry-run을 실제 무대에서 본다(OPS-390, 계획 docs/review/plans/F-03-7-close.md §4.4·§4.5·§5).
 // 정본: docs/features/control-tower.md §3 명령 7(operator, 1인 승인, 법무·운영 승인을 미리 마친 문구 템플릿으로 한정), §4(dry-run), POL-021,
 // openapi createOpsCommandDryRun(200 CommandDryRun: version 1, approvalMode, 422 invalid-command)·createOpsNoticeTemplate(201, Idempotency-Key)·
-// listOpsNoticeTemplates(status=APPROVED)·createOpsNoticeTemplateApproval, d5 SCR-030 '그 밖의 명령'·SCR-068 템플릿 승인.
+// listOpsNoticeTemplates(status=APPROVED)·createOpsNoticeTemplateApproval, d5 SCR-030 명령 내기·SCR-068 템플릿 승인.
 // 접수·받는 쪽 적용 확인·대기열 공지 값은 F-03-5-close T17 ②(notices-actual.spec.mjs)가 같은 무대에서 본다. 이 시험은 그 시험이 보지 않는 미리보기만 본다.
 // 픽스처: 템플릿은 operator 실제 REST로 만들고, commander가 공지 관리 화면(SCR-068)에서 재인증(act APPROVAL, 패스키)해 승인한다(시험 파일끼리 가져오지 않는다).
 // 엔진: 템플릿 승인에 패스키 가상 인증기(CDP)가 필요해 Chromium만. 무대는 console-close 설정이 띄운다(core 켬, 이 시험은 core를 쓰지 않는다).
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { installPasskey, signIn } from './accounts.mjs';
 import { stageStatus } from './stage-client.mjs';
-import { catalog, commandList, reauthenticate } from './ui.mjs';
+import { fillReason, formSection, openCommands, pickCommand, reauthenticate } from './ui.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-7/', import.meta.url));
 const API_TIMEOUT = 30_000;
@@ -131,20 +131,17 @@ test('F-03-7 T2-14 FR-030·POL-021 명령 7 dry-run: 승인 템플릿을 고르�
   page.on('request', onRequest);
   try {
     // 승인 템플릿 목록은 화면이 열릴 때 한 번 읽는다. 승인 뒤에 연다
-    await page.goto(`${status.previewUrl}/commands?event=${eventId}`);
-    await expect(catalog(page)).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(commandList(page)).toBeVisible();
-    const more = page.locator('section[aria-labelledby="more-h"]');
-    // <label><span>명령</span><select>…</select></label> 꼴이라 접근성 이름(정확히 '명령')으로 찾는다(T17 ②와 같은 선택자)
-    await more.getByRole('combobox', { name: '명령', exact: true }).selectOption('LOBBY_BANNER');
-    await more.getByLabel(/^회차/).fill(eventId);
-    await more.getByLabel('실행 사유(필수)').fill(reason);
+    await openCommands(page, eventId);
+    // 회차는 지켜보는 회차(주소의 ?event=)로 채워져 열린다. 보낸 본문의 회차는 아래에서 본다
+    await pickCommand(page, '대기실 공지');
+    const form = formSection(page);
+    await fillReason(page, reason);
 
     const dryRun = page.waitForResponse(
       (r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(t.templateId),
       { timeout: 60_000 },
     );
-    await more.getByLabel('승인된 문구 템플릿 ID').selectOption(t.templateId);
+    await form.getByLabel('승인된 문구 템플릿').selectOption(t.templateId);
     const res = await dryRun;
     const body = await res.json();
     expect(res.status(), JSON.stringify(body)).toBe(200);
@@ -153,11 +150,11 @@ test('F-03-7 T2-14 FR-030·POL-021 명령 7 dry-run: 승인 템플릿을 고르�
     // 명령 7은 1인 승인이다(control-tower §3 표)
     expect(body).toMatchObject({ version: 1, approvalMode: 'ONE' });
 
-    const preview = more.getByLabel('실행 전 모의 결과');
+    const preview = form.getByLabel('실행 전 모의 결과');
     await expect(preview).toContainText('1인 실행입니다');
-    await expect(preview).not.toContainText('칸을 모두 채우면');
+    await expect(form.getByText('칸을 모두 채우면', { exact: false })).toHaveCount(0);
     // 422 invalid-command 같은 dry-run·접수 문제 글이 이 구역에 없다
-    await expect(more.getByRole('alert')).toHaveCount(0);
+    await expect(form.getByRole('alert')).toHaveCount(0);
   } finally {
     page.off('request', onRequest);
   }

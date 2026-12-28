@@ -10,11 +10,16 @@ import { installPasskey, signIn, trackSecurity } from './accounts.mjs';
 import { stageStatus } from './stage-client.mjs';
 import {
   card,
+  catalog,
+  catalogButton,
   confirmKillSwitch,
   fillReason,
   formSection,
+  killDialog,
   openCommands,
   pickCommand,
+  pickPgFallback,
+  reauthDialog,
   reauthenticate,
   selectCommand,
   submitForm,
@@ -76,7 +81,7 @@ async function activeInfo(page) {
 }
 
 /** Tab을 차례로 눌러 조건에 맞는 초점을 찾는다 */
-async function tabUntil(page, predicate, max = 40) {
+async function tabUntil(page, predicate, max = 80) {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
@@ -145,42 +150,35 @@ test('OPS-390 B1 역할·실제 API·초점·키보드·대화상자 상태', as
   expect(onReason.info, `Tab으로 사유 칸에 닿지 못했다: ${onReason.seen.join(' → ')}`).toBeTruthy();
   await shot(commanderPage, '01-command-form-keyboard.png');
 
-  // operator 화면의 명령 3은 aria-disabled이고 초점은 받으며, 이유 글이 aria-describedby로 이어지고 눌러도 요청이 0이다
+  // operator 화면의 명령 3은 aria-disabled이고 초점은 받으며, 이유 글이 aria-describedby로 이어지고 눌러도 작성 판이 열리지 않는다
   await openCommands(operatorPage, eventId);
-  await pickCommand(operatorPage, '명령 3');
-  const blocked = formSection(operatorPage).getByRole('button', { name: '! 판매를 전면 중단합니다', exact: true });
+  const blocked = catalogButton(operatorPage, '판매 일시정지');
   await expect(blocked).toHaveAttribute('aria-disabled', 'true');
   await blocked.focus();
   const focused = await activeInfo(operatorPage);
-  expect(focused.text).toContain('판매를 전면 중단합니다');
+  expect(focused.text).toContain('판매 일시정지');
   expect(focused.ariaDisabled).toBe('true');
   expect(focused.describedBy).toBeTruthy();
   await expect(operatorPage.locator(`#${focused.describedBy}`)).toHaveText('판매 일시정지는 commander만 실행할 수 있습니다');
-  let operatorPosts = 0;
-  const count = (r) => {
-    if (r.url().endsWith('/v1/ops/commands') && r.method() === 'POST') operatorPosts += 1;
-  };
-  operatorPage.on('request', count);
   await operatorPage.keyboard.press('Enter');
-  await operatorPage.waitForTimeout(500);
-  operatorPage.off('request', count);
-  expect(operatorPosts, '막힌 단추에 Enter를 눌렀는데 요청이 나갔다').toBe(0);
+  await expect(blocked).toHaveAttribute('aria-pressed', 'false');
+  await expect(formSection(operatorPage), '막힌 단추에 Enter를 눌렀는데 작성 판이 열렸다').toHaveCount(0);
 
   // 대화상자를 닫으면 비밀번호·코드가 화면 상태에서 지워지고, 성공한 토큰은 저장소에 남지 않는다
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 3');
+  await pickCommand(commanderPage, '판매 일시정지');
   const reason = reasonOf('대화상자');
   await fillReason(commanderPage, reason);
   await submitForm(commanderPage, '! 판매를 전면 중단합니다');
   await confirmKillSwitch(commanderPage, reason);
-  const reauth = commanderPage.locator('section[aria-labelledby="reauth-h"]');
+  const reauth = reauthDialog(commanderPage);
   await expect(reauth).toBeVisible();
   await reauth.locator('input[type="password"]').fill(commander.password);
   await reauth.locator('input[autocomplete="one-time-code"]').fill('123456');
   await reauth.getByRole('button', { name: '취소', exact: true }).click();
   await expect(reauth).toBeHidden();
-  await expect(commanderPage.locator('section[aria-labelledby="kill-h"]')).toBeVisible();
-  await commanderPage.locator('section[aria-labelledby="kill-h"]').getByRole('button', { name: '다시 인증하고 실행', exact: true }).click();
+  await expect(killDialog(commanderPage)).toBeVisible();
+  await killDialog(commanderPage).getByRole('button', { name: '다시 인증하고 실행', exact: true }).click();
   await expect(reauth).toBeVisible();
   await expect(reauth.locator('input[type="password"]')).toHaveValue('');
   await expect(reauth.locator('input[autocomplete="one-time-code"]')).toHaveValue('');
@@ -190,14 +188,14 @@ test('OPS-390 B1 역할·실제 API·초점·키보드·대화상자 상태', as
   }, commander.password);
   expect(storageHasSecret, '쿠키·저장소에 비밀번호나 JWT가 남았다').toBe(false);
   await reauth.getByRole('button', { name: '취소', exact: true }).click();
-  await commanderPage.locator('section[aria-labelledby="kill-h"]').getByRole('button', { name: '취소', exact: true }).click();
+  await killDialog(commanderPage).getByRole('button', { name: '취소', exact: true }).click();
 });
 
 test('OPS-390 B2 명령 3 dry-run 0.5초·재인증·ACKED·CSP', async () => {
   const eventId = eventOf();
   const reason = reasonOf('명령 3');
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 3');
+  await pickCommand(commanderPage, '판매 일시정지');
   const dryPosted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST', { timeout: 30_000 });
   const typedAt = Date.now();
   await fillReason(commanderPage, reason);
@@ -236,8 +234,7 @@ test('OPS-390 B3 명령 6 요청·승인·반려·요청자 차단·승인 기�
   // ① 요청 → PENDING_APPROVAL, 승인 기한 카운트다운, 요청자 본인 차단
   const rejectReason = reasonOf('명령 6 반려');
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 6');
-  await formSection(commanderPage).getByLabel('보낼 결제사').selectOption('TOSS');
+  await pickPgFallback(commanderPage, 'TOSS');
   await fillReason(commanderPage, rejectReason);
   const posted1 = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 120_000 });
   await submitForm(commanderPage, '전환 요청');
@@ -279,8 +276,7 @@ test('OPS-390 B3 명령 6 요청·승인·반려·요청자 차단·승인 기�
   // ② 다시 요청 → operator 재인증 승인 → 두 콘솔 ACKED
   const approveReason = reasonOf('명령 6 승인');
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 6');
-  await formSection(commanderPage).getByLabel('보낼 결제사').selectOption('TOSS');
+  await pickPgFallback(commanderPage, 'TOSS');
   await fillReason(commanderPage, approveReason);
   const posted2 = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 120_000 });
   await submitForm(commanderPage, '전환 요청');
@@ -298,7 +294,7 @@ test('OPS-390 B3 명령 6 요청·승인·반려·요청자 차단·승인 기�
   await expect(card(commanderPage)).toContainText('적용 확인', { timeout: 20_000 });
   await expect(card(operatorPage)).toContainText('적용 확인', { timeout: 20_000 });
   // 명령 6 되돌리기는 commander·재인증 1인이라 operator 카드에는 단추가 없다
-  await expect(card(operatorPage).getByRole('button', { name: 'Degraded 모두 해제', exact: true })).toHaveCount(0);
+  await expect(card(operatorPage).getByRole('button', { name: '전환 해제', exact: true })).toHaveCount(0);
   await shot(operatorPage, '05-command6-acked-operator.png');
 });
 
@@ -306,7 +302,7 @@ test('OPS-390 B4 명령 1 dry-run은 서버 원천이 없어 세지 못함을 �
   const eventId = eventOf();
   const reason = reasonOf('명령 1');
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 1');
+  await pickCommand(commanderPage, '동시 입장 목표');
   await formSection(commanderPage).getByLabel('새 동시 입장 목표(명)').fill('3000');
   const dryPosted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST', { timeout: 30_000 });
   await fillReason(commanderPage, reason);
@@ -318,7 +314,9 @@ test('OPS-390 B4 명령 1 dry-run은 서버 원천이 없어 세지 못함을 �
   expect(dry.unavailable?.length ?? 0).toBeGreaterThan(0);
   await expect(panel).toContainText('세지 못한 값');
   await expect(panel).not.toContainText('예측 값(식으로 계산한 값)');
-  for (const u of dry.unavailable ?? []) await expect(panel).toContainText(`${u.key}: 세지 못함 · ${u.reason}`);
+  // 칸 이름과 까닭 코드는 사람이 읽는 글로 바뀌어 나온다. 줄 수는 서버 응답과 같다
+  await expect(panel.getByRole('listitem').filter({ hasText: '세지 못함 · ' })).toHaveCount(dry.unavailable.length);
+  for (const u of dry.unavailable) await expect(panel).not.toContainText(u.key);
   await shot(commanderPage, '06-command1-dryrun-unavailable.png');
 
   const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 60_000 });
@@ -339,7 +337,6 @@ test('OPS-390 B5 320px·768px에서 명령 화면이 가로 스크롤 없이 닿
   const page = commanderPage;
   await page.setViewportSize({ width: 320, height: 640 });
   await openCommands(page, eventId);
-  await page.waitForTimeout(700);
   const phone = await page.evaluate(() => ({
     inner: window.innerWidth,
     doc: document.documentElement.scrollWidth,
@@ -360,7 +357,8 @@ test('OPS-390 B5 320px·768px에서 명령 화면이 가로 스크롤 없이 닿
   }));
   expect(phone.doc, `320px 문서 너비 ${phone.doc} > ${phone.inner} · 넓은 요소 ${JSON.stringify(phone.wide)} · 넘치는 상자 ${JSON.stringify(phone.overflowing)} · body 자식 ${JSON.stringify(phone.bodyChildren)}`).toBeLessThanOrEqual(phone.inner + 1);
   expect(phone.body, `320px 본문 너비 ${phone.body} > ${phone.inner}`).toBeLessThanOrEqual(phone.inner + 1);
-  await expect(page.locator('section[aria-labelledby="h-catalog"]')).toContainText('명령 요청과 실행은 태블릿이나 데스크톱에서 합니다');
+  await expect(catalog(page)).toHaveCount(0);
+  await expect(page.locator('section[aria-labelledby="h-phone"]')).toContainText('명령 요청과 실행은 태블릿이나 데스크톱에서 합니다');
   await expect(formSection(page)).toHaveCount(0);
   await shot(page, '07-320-phone.png');
 
@@ -369,7 +367,7 @@ test('OPS-390 B5 320px·768px에서 명령 화면이 가로 스크롤 없이 닿
   const tablet = await page.evaluate(() => ({ inner: window.innerWidth, doc: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
   expect(tablet.doc, `768px 문서 너비 ${tablet.doc} > ${tablet.inner}`).toBeLessThanOrEqual(tablet.inner + 1);
   expect(tablet.body, `768px 본문 너비 ${tablet.body} > ${tablet.inner}`).toBeLessThanOrEqual(tablet.inner + 1);
-  await pickCommand(page, '명령 3');
+  await pickCommand(page, '판매 일시정지');
   await expect(formSection(page)).toBeVisible();
   await expect(formSection(page).locator('#cmd-form-reason')).toBeVisible();
   const formWidth = await page.evaluate(() => ({ inner: window.innerWidth, doc: document.documentElement.scrollWidth, body: document.body.scrollWidth }));

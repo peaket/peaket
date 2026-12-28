@@ -4,21 +4,41 @@ import { freshCode } from './accounts.mjs';
 
 export const BASE = process.env.PEAKET_CONSOLE_COMMANDS_BASE ?? 'http://localhost:4280';
 export const card = (page) => page.locator('article[aria-label^="명령 "]');
+/** 왼쪽 '명령 내기' 목록. 휴대폰과 viewer에는 없다 */
 export const catalog = (page) => page.locator('section[aria-labelledby="h-catalog"]');
-export const commandList = (page) => page.locator('section[aria-labelledby="h-cmd"]');
+/** '명령 기록'. 작성 판이나 상세가 열려 있으면 그 자리에 없다 */
+export const commandHistory = (page) => page.locator('section[aria-labelledby="h-cmd"]');
 export const formSection = (page) => page.locator('section[aria-labelledby="h-form"]');
-export const reauthDialog = (page) => page.locator('section[aria-labelledby="reauth-h"]');
+const detailSection = (page) => page.locator('section[aria-labelledby="h-detail"]');
+export const killDialog = (page) => page.getByRole('alertdialog', { name: '판매 일시정지(킬스위치)를 실행합니다' });
+export const revertDialog = (page) => page.locator('[role="dialog"][aria-labelledby="revert-h"]');
+export const reauthDialog = (page) => page.locator('[role="dialog"][aria-labelledby="reauth-h"]');
 
 export async function openCommands(page, eventId) {
   await page.goto(`${BASE}/commands?event=${eventId}`);
-  await expect(catalog(page)).toBeVisible({ timeout: 30_000 });
-  await expect(commandList(page)).toBeVisible();
+  await expect(commandHistory(page)).toBeVisible({ timeout: 30_000 });
 }
 
-/** 카탈로그에서 명령을 고른다. 카탈로그 단추 글('명령 1'·'명령 3'·'명령 6')로 찾는다 */
-export async function pickCommand(page, no) {
-  await catalog(page).locator('button', { hasText: no }).first().click();
-  await expect(formSection(page)).toBeVisible();
+/** 명령 내기 목록에서 그 이름의 단추. 명령 6의 모드는 'Degraded 전환'을 펼친 뒤에 보인다 */
+export const catalogButton = (page, name) =>
+  catalog(page)
+    .getByRole('button')
+    .filter({ has: page.getByText(name, { exact: true }) });
+
+export const openDegradedModes = (page) => catalog(page).locator('summary').filter({ hasText: 'Degraded 전환' }).click();
+
+/** 명령 내기 목록에서 명령을 골라 작성 판을 연다 */
+export async function pickCommand(page, name) {
+  await catalogButton(page, name).click();
+  await expect(formSection(page).getByRole('heading', { name: `${name} 작성` })).toBeVisible();
+}
+
+/** 명령 6 '대체 결제사 전환'을 골라 보낼 결제사까지 정한다 */
+export async function pickPgFallback(page, pg) {
+  await openDegradedModes(page);
+  await pickCommand(page, '대체 결제사 전환');
+  await expect(formSection(page).getByLabel('회차 하나')).toBeChecked();
+  await formSection(page).getByLabel('보낼 결제사').selectOption(pg);
 }
 
 export async function fillReason(page, reason) {
@@ -30,11 +50,13 @@ export async function submitForm(page, label) {
   await formSection(page).getByRole('button', { name: label, exact: true }).click();
 }
 
-/** 위험 확인 대화상자(명령 3)의 사유를 채우고 실행을 누른다 */
+/** 위험 확인 대화상자(명령 3)의 사유와 확인 문구를 채우고 실행을 누른다. 무대의 회차는 공연 이름이 없는 새 ID라 확인 문구가 '판매 일시정지'다 */
 export async function confirmKillSwitch(page, reason) {
-  const dialog = page.locator('section[aria-labelledby="kill-h"]');
+  const dialog = killDialog(page);
   await expect(dialog).toBeVisible();
   await dialog.locator('#kill-reason').fill(reason);
+  await expect(dialog.getByRole('button', { name: '다시 인증하고 실행', exact: true })).toBeDisabled();
+  await dialog.getByLabel(/^확인 문구/).fill('판매 일시정지');
   await dialog.getByRole('button', { name: '다시 인증하고 실행', exact: true }).click();
 }
 
@@ -68,12 +90,16 @@ export async function reauthenticate(page, account) {
   throw new Error('재인증하지 못했다');
 }
 
-/** 목록 검색으로 사유가 같은 명령을 골라 상세 카드를 연다 */
+/** 명령 기록에서 사유가 같은 명령을 찾아 상세를 연다. 다른 상세가 열려 있으면 먼저 목록으로 돌아간다 */
 export async function selectCommand(page, reason) {
-  await commandList(page).locator('input[aria-label="검색"]').fill(reason);
-  const row = commandList(page).locator('li button', { hasText: reason });
+  const history = commandHistory(page);
+  await expect(history.or(detailSection(page))).toBeVisible({ timeout: 20_000 });
+  if (await detailSection(page).isVisible()) await detailSection(page).getByRole('button', { name: '목록으로' }).click();
+  await history.getByLabel('불러온 기록에서 찾기').fill(reason);
+  // 넓은 화면은 표의 줄, 휴대폰은 목록의 칸이다
+  const row = history.locator('tbody tr, ul > li').filter({ hasText: reason });
   await expect(row).toHaveCount(1, { timeout: 20_000 });
-  await row.click();
+  await row.getByRole('button').click();
   await expect(card(page)).toContainText(reason, { timeout: 20_000 });
 }
 

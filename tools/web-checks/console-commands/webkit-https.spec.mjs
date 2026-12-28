@@ -166,19 +166,19 @@ test.describe.serial('F-03-7 T4 WebKit HTTPS 무대', () => {
     await page.goto(`${status.previewUrl}/audit`);
     await Promise.all([commands, checkpoints]);
 
-    const row = page.locator('div[aria-label="감사 기록"] [role="listitem"]').filter({ hasText: fixtures.commandReason });
+    const row = page.locator('section[aria-labelledby="audit-list-h"]').getByRole('row').filter({ hasText: fixtures.commandReason });
     await expect(row).toBeVisible({ timeout: API_TIMEOUT });
-    await row.click();
+    await row.getByRole('button').click();
 
     const detail = page.locator('section[aria-labelledby="audit-detail-h"]');
-    await expect(detail).toContainText(fixtures.commandId, { timeout: API_TIMEOUT });
+    await expect(detail.getByRole('heading', { name: '동시 입장 목표', exact: true })).toBeVisible({ timeout: API_TIMEOUT });
     await expect(detail).toContainText(fixtures.commandReason);
-    await expect(detail).toContainText('ADMISSION_TARGET');
-    await expect(detail).toContainText('ACKED');
+    await expect(detail).toContainText('3,000명');
+    await expect(detail.locator('.badge').filter({ hasText: '적용 확인' })).toHaveCount(1);
 
-    // 실제 체크포인트가 있고, 서명·게시 전이라 '검증 대기'다(빈 상태 문구가 아니다).
-    await expect(page.getByText('감사 체크포인트가 아직 없습니다')).toHaveCount(0);
-    await expect(page.getByText('검증 대기').first()).toBeVisible();
+    // 실제 체크포인트가 있고, 서명·게시 전이라 '게시 대기'다(빈 상태 문구가 아니다).
+    await expect(page.getByText('공개 체크포인트가 아직 없습니다')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: '게시 대기' })).toContainText('서명과 게시를 기다리고 있습니다');
     const replay = page.locator('section[aria-labelledby="replay-h"]');
     await expect(replay).toContainText('인시던트 리플레이');
     await expect(replay).toContainText('체크포인트');

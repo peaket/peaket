@@ -62,16 +62,16 @@ export async function stage(mutate) {
 export const writeList = (dir, list) => writeFileSync(path.join(dir, 'remotes.json'), `${JSON.stringify(list, null, 2)}\n`);
 
 /**
- * 원격 바이트 한 바이트를 바꾼다(올바른 자바스크립트로 남는 자리: Grafana 주소 글자의 'g' → 'G'). 바꾼 자리가 없으면 멈춘다
+ * 원격 바이트 한 바이트를 바꾼다(올바른 자바스크립트로 남는 자리: 위젯 머리 클래스 글자 'widget-head'의 'w' → 'W'). 바꾼 자리가 없으면 멈춘다
  * @returns {{ before: Buffer, after: Buffer }}
  */
 export function flipOneByte(dir, e) {
   const file = entryFile(dir, e);
   const before = readFileSync(file);
-  const at = before.indexOf('grafana.ops.peaket.example');
-  if (at < 0) throw new Error(`바꿀 글자를 원격에서 찾지 못했다: ${file}`);
+  const at = before.indexOf('"widget-head"') + 1;
+  if (at === 0) throw new Error(`바꿀 글자를 원격에서 찾지 못했다: ${file}`);
   const after = Buffer.from(before);
-  after[at] = 'G'.charCodeAt(0);
+  after[at] = 'W'.charCodeAt(0);
   writeFileSync(file, after);
   return { before, after };
 }

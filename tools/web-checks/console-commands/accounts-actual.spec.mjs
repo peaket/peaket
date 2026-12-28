@@ -10,7 +10,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { freshCode, installPasskey, reauthTokenByRest, signIn } from './accounts.mjs';
 import { stageStatus } from './stage-client.mjs';
-import { BASE } from './ui.mjs';
+import { BASE, reauthDialog } from './ui.mjs';
 
 const CORE_REQUIRED = 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_CORE=1';
 const CHROMIUM_ONLY = '패스키 가상 인증기(CDP WebAuthn)는 Chromium만';
@@ -26,8 +26,7 @@ const accountsPanel = (page) => page.locator('section[aria-labelledby="acc-list-
 const detailPanel = (page) => page.locator('section[aria-labelledby="acc-detail-h"]');
 const sessionsPanel = (page) => page.locator('section[aria-labelledby="acc-ss-h"]');
 const historyPanel = (page) => page.locator('section[aria-labelledby="acc-history-h"]');
-const inviteDialog = (page) => page.locator('form[aria-labelledby="acc-invite-h"], section[aria-labelledby="acc-invite-h"]');
-const reauthDialog = (page) => page.locator('section[aria-labelledby="acc-reauth-h"]');
+const inviteDialog = (page) => page.getByRole('dialog', { name: '관리 계정 초대' });
 const sqlText = (v) => `'${String(v).replaceAll("'", "''")}'`;
 
 /** 그 페이지의 쿠키로 같은 출처 API를 부른다(미리보기 서버가 실제 서비스로 넘긴다) */

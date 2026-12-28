@@ -22,6 +22,13 @@ const WIDGETS = {
   'ops-budget.journeys': 'OpsWidgetOpsBudgetJourneys',
   'ops-saturation.summary': 'OpsWidgetOpsSaturationSummary',
   'ops-diagnostics.summary': 'OpsWidgetOpsDiagnosticsSummary',
+  'queue-entry-throughput.summary': 'OpsWidgetQueueEntryThroughputSummary',
+  'purchase-seat-hold.summary': 'OpsWidgetPurchaseSeatHoldSummary',
+  'purchase-payment-budget.summary': 'OpsWidgetPurchasePaymentBudgetSummary',
+  'bot-block.summary': 'OpsWidgetBotBlockSummary',
+  'verification.summary': 'OpsWidgetVerificationSummary',
+  'purchase-funnel.summary': 'OpsWidgetPurchaseFunnelSummary',
+  'queue-order.summary': 'OpsWidgetQueueOrderSummary',
 };
 const KEYS = Object.keys(WIDGETS);
 

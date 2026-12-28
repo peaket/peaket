@@ -14,7 +14,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { installPasskey, signIn } from './accounts.mjs';
+import { installPasskey, reauthTokenByRest, signIn } from './accounts.mjs';
+import { badge, complianceDetail as detail, complianceList as list, confirmDialog, extractionItems, factOf, findingCard, showFinishedRequests } from './compliance-ui.mjs';
 import { stageStatus } from './stage-client.mjs';
 import { reauthDialog, reauthenticate } from './ui.mjs';
 
@@ -28,8 +29,6 @@ const CORE_REQUIRED = 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_
 const SELF_APPROVAL_TEXT = '요청한 분은 승인할 수 없습니다';
 /** d5 SCR-032 ⑧ 운영 환경의 본인 이상 건 이유 */
 const SELF_FINDING_TEXT = '본인 접속기록은 다른 commander가 점검하고 종결합니다.';
-/** 계획 §4.4 제출 기록 단추의 막힘 까닭(추출 원천이 없어 제출 파일이 생기지 않는다, '감독에게' 3) */
-const SUBMIT_BLOCKED = '제출 파일이 만들어진 뒤에만 제출을 기록할 수 있습니다';
 /** 엔진마다 다른 이상 건 규칙(같은 점검·같은 대상의 유일 색인 access_finding_review_rule_subject_uq를 엔진끼리 나눈다)과 그 화면 이름 */
 const SELF_RULE = { chromium: ['MANUAL_REVIEW', '수동 검토'], firefox: ['OUT_OF_SCOPE', '권한 밖 조회'], webkit: ['INV_CASE_VOLUME', '조사 사건 대량 조회'] };
 
@@ -40,10 +39,6 @@ const who = {};
 
 const problemType = (body) => String(body?.type ?? '').split('/').filter(Boolean).pop() ?? '';
 const tag = () => `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
-const list = (page) => page.locator('section[aria-labelledby="comp-list-h"]');
-const detail = (page) => page.locator('section[aria-labelledby="comp-detail-h"]');
-/** 상태 배지(글이 정확히 그 말인 span). 같은 글의 단추(노출 차단)와 가른다 */
-const badge = (scope, text) => scope.locator('span', { hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
 
 /** 그 페이지의 쿠키로 같은 출처 API를 부른다(미리보기 서버가 실제 서비스로 넘긴다) */
 async function api(page, method, path, body, headers = {}) {
@@ -131,6 +126,7 @@ async function openRequests(page) {
 
 async function openItem(page, agency) {
   await openRequests(page);
+  await showFinishedRequests(page);
   const row = list(page).getByRole('button').filter({ hasText: agency });
   await expect(row).toHaveCount(1, { timeout: API_TIMEOUT });
   await row.click();
@@ -186,9 +182,12 @@ test.describe.serial('F-03-7-close C-T22 통보 노출 차단 → 철회 복원(
     const d = detail(page);
     await expect(d).toContainText(notice.reviewId);
     await expect(badge(d, '처리 중')).toBeVisible();
-    await d.getByLabel('집행 사유(노출 차단·철회 복원에 필요)', { exact: true }).fill(`F-03-7-close T2-8 통보에 따른 노출 차단 ${notice.noticeId.slice(0, 8)}`);
     const takedown = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/notices/${notice.noticeId}/takedown`) && r.request().method() === 'POST', { timeout: API_TIMEOUT });
     await d.getByRole('button', { name: '노출 차단', exact: true }).click();
+    const confirm = confirmDialog(page, '게시물 노출을 차단합니다');
+    await expect(confirm).toContainText('게시물 1개를 서비스 전체에서 가립니다');
+    await confirm.getByLabel('차단 사유(필수)').fill(`F-03-7-close T2-8 통보에 따른 노출 차단 ${notice.noticeId.slice(0, 8)}`);
+    await confirm.getByRole('button', { name: '노출을 차단합니다', exact: true }).click();
     const res = await takedown;
     expect(res.status(), await res.text()).toBe(200);
 
@@ -215,9 +214,11 @@ test.describe.serial('F-03-7-close C-T22 통보 노출 차단 → 철회 복원(
     await openItem(page, notice.agency);
     const d = detail(page);
     await expect(badge(d, '노출 차단')).toBeVisible();
-    await d.getByLabel('집행 사유(노출 차단·철회 복원에 필요)', { exact: true }).fill(`F-03-7-close T2-9 기관이 통보를 정식 철회함 ${notice.noticeId.slice(0, 8)}`);
     const withdrawal = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/notices/${notice.noticeId}/withdrawal`) && r.request().method() === 'POST', { timeout: API_TIMEOUT });
     await d.getByRole('button', { name: '통보 철회로 복원하기', exact: true }).click();
+    const confirm = confirmDialog(page, '통보 철회로 노출을 되살립니다');
+    await confirm.getByLabel('철회 사유(필수)').fill(`F-03-7-close T2-9 기관이 통보를 정식 철회함 ${notice.noticeId.slice(0, 8)}`);
+    await confirm.getByRole('button', { name: '노출을 되살립니다', exact: true }).click();
     const res = await withdrawal;
     expect(res.status(), await res.text()).toBe(200);
 
@@ -264,7 +265,7 @@ async function makeDataRequest(page, label) {
 async function requestExtraction(page, account, request, reason) {
   const d = detail(page);
   await expect(badge(d, '접수')).toBeVisible();
-  const items = d.locator('fieldset[aria-label="추출할 자료 항목"]');
+  const items = extractionItems(d);
   await items.getByRole('checkbox', { name: '예매 내역', exact: true }).check();
   await expect(items.getByRole('checkbox', { name: '통신 접속기록', exact: true })).not.toBeChecked();
   await d.getByLabel('이 범위가 꼭 필요한 이유(사유)', { exact: true }).fill(reason);
@@ -309,7 +310,7 @@ test.describe.serial('F-03-7-close C-T59 ⑤ 자료 추출 요청 → 요청자�
 
     const d = detail(page);
     await expect(badge(d, '승인 대기')).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(d.getByRole('status').filter({ hasText: '승인 대기' })).toContainText(/승인 대기 남은 시간 \d+시간 \d+분/);
+    await expect(d.getByRole('status').filter({ hasText: '승인 대기' })).toContainText(/승인 대기 · .+까지 · 남은 시간 \d+시간 \d+분/);
     // operator는 승인하지 못한다(승인은 commander)
     await expect(d.getByRole('button', { name: '승인', exact: true })).toBeDisabled();
 
@@ -318,17 +319,16 @@ test.describe.serial('F-03-7-close C-T59 ⑤ 자료 추출 요청 → 요청자�
     expect(got.body.status).toBe('PENDING_APPROVAL');
     expect(got.body.extraction).toMatchObject({ dataItems: ['BOOKINGS'], requesterRole: 'operator', reason });
     expect(Date.parse(got.body.extraction.approvalExpiresAt)).toBeGreaterThan(Date.now());
-    // 행 수 원천이 없다: 값을 지어내지 않고 rowCounts를 빼며, 화면은 행 수를 0으로 그리지 않는다
+    // 행 수 원천이 없다: 값을 지어내지 않고 rowCounts를 빼며, 화면은 0이 아니라 세지 못했다고 적는다
     expect(Object.hasOwn(got.body.extraction, 'rowCounts'), JSON.stringify(got.body.extraction)).toBe(false);
-    const now = d.getByText(/^지금 요청:/);
-    await expect(now).toBeVisible();
-    await expect(now).not.toHaveText(/행 수[^,]*\b0\b/);
+    await expect(factOf(d, '뽑을 항목')).toHaveText('예매 내역');
+    await expect(factOf(d, '뽑힐 행 수')).toHaveText('세지 못했습니다');
 
     expectNoConsoleErrors(errors, REAUTH_RETRY);
     await page.screenshot({ path: `${SHOT_DIR}scr032-compliance-extraction-chromium.png`, fullPage: true });
   });
 
-  test('F-03-7 T2-11 C-T59 ⑤ commander 승인(AUTHORITY_DATA 재인증): 200, 배지 승인됨, 서버 APPROVED와 commander 승인 한 줄, 제출 기록은 까닭과 함께 막힘', async ({ browserName }) => {
+  test('F-03-7 T2-11 C-T59 ⑤ commander 승인(AUTHORITY_DATA 재인증): 200, 배지 승인됨, 서버 APPROVED와 commander 승인 한 줄, 제출 파일이 없어 제출 기록 칸도 없음', async ({ browserName }) => {
     // skip-until: 2027-06-30 Firefox·WebKit에는 Playwright CDP WebAuthn 가상 인증기가 없다(패스키 재인증) F-03-7-close
     test.skip(browserName !== 'chromium', CHROMIUM_ONLY);
     expect(request, 'T2-10이 만든 요청이 없다').toEqual({ requestId: expect.any(String), agency: expect.any(String) });
@@ -365,15 +365,14 @@ test.describe.serial('F-03-7-close C-T59 ⑤ 자료 추출 요청 → 요청자�
     expect(got.body.status).toBe('APPROVED');
     expect(got.body.decisions.map((x) => [x.decision, x.deciderRole])).toEqual([['APPROVED', 'commander']]);
 
-    const submit = d.getByRole('button', { name: '제출 기록', exact: true });
-    await expect(submit).toBeDisabled();
-    await expect(submit).toHaveAttribute('title', SUBMIT_BLOCKED);
+    await expect(d).toContainText('승인 뒤에 제출 파일이 생깁니다.');
+    await expect(d.getByRole('button', { name: '제출 기록', exact: true })).toHaveCount(0);
 
     expectNoConsoleErrors(errors, REAUTH_RETRY);
   });
 });
 
-test('F-03-7 T2-12 C-T59 ② 요청자 본인 승인 막힘 글: 서버 403 data-request-self-approval, 화면은 "요청한 분은 승인할 수 없습니다"이고 서버 원문 없음, 승인 대기 그대로', async ({ browserName }) => {
+test('F-03-7 T2-12 C-T59 ② 요청자 본인 승인 막힘: 화면은 승인 단추를 끄고 "요청한 분은 승인할 수 없습니다"라고 적으며, 화면을 건너 재인증해 보내도 서버 403 data-request-self-approval, 승인 대기 그대로', async ({ browserName }) => {
   // skip-until: 2027-06-30 Firefox·WebKit에는 Playwright CDP WebAuthn 가상 인증기가 없다(패스키 재인증) F-03-7-close
   test.skip(browserName !== 'chromium', CHROMIUM_ONLY);
   const { page, errors } = who.commander;
@@ -386,20 +385,15 @@ test('F-03-7 T2-12 C-T59 ② 요청자 본인 승인 막힘 글: 서버 403 data
   const d = detail(page);
   await expect(badge(d, '승인 대기')).toBeVisible({ timeout: API_TIMEOUT });
 
-  // 같은 계정으로 [승인]: 화면은 미리 막지 못한다(상세에 본인 여부 칸이 없다, 계획 '감독에게' 4). 서버가 막고 화면이 그 까닭을 우리 글로 보인다
-  const approval = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/data-requests/${request.requestId}/approvals`) && r.request().method() === 'POST', { timeout: REAUTH_TIMEOUT });
-  await d.getByRole('button', { name: '승인', exact: true }).click();
-  await reauthenticate(page, status.accounts.commander);
-  const res = await approval;
-  const problem = await res.json();
-  expect([res.status(), problemType(problem)], JSON.stringify(problem)).toEqual([403, 'data-request-self-approval']);
+  // 서버가 내가 낸 요청임을 알려(extraction.requestedBySelf) 화면이 먼저 막는다
+  await expect(factOf(d, '요청')).toContainText('내가 요청함');
+  await expect(d.getByRole('button', { name: '승인', exact: true })).toBeDisabled();
+  await expect(d).toContainText(SELF_APPROVAL_TEXT);
 
-  const alert = page.getByRole('alert');
-  await expect(alert).toContainText(SELF_APPROVAL_TEXT, { timeout: API_TIMEOUT });
-  // 서버 title(openapi 등록 글)·detail은 화면에 그대로 싣지 않는다
-  expect(typeof problem.title, JSON.stringify(problem)).toBe('string');
-  const serverTexts = [problem.title, problem.detail].filter((x) => typeof x === 'string' && x !== '');
-  for (const s of serverTexts) await expect(page.locator('main')).not.toContainText(s);
+  // 화면을 건너 재인증까지 마치고 보내도 서버가 막는다
+  const token = await reauthTokenByRest(page, (await stageStatus()).accounts.commander, 'AUTHORITY_DATA', status.previewUrl);
+  const direct = await api(page, 'POST', `/v1/ops/compliance/data-requests/${request.requestId}/approvals`, { fileSource: 'EXTRACTION' }, { 'X-Reauth-Token': token });
+  expect([direct.status, problemType(direct.body)], JSON.stringify(direct.body)).toEqual([403, 'data-request-self-approval']);
   await expect(badge(d, '승인 대기')).toBeVisible();
   await expect(badge(d, '승인됨')).toHaveCount(0);
 
@@ -463,7 +457,7 @@ function findingRow(findingId) {
   return { closed: closed === 'true', selfReviewDemo: demo === 'true' };
 }
 
-test('F-03-7 T2-13 C-T60·C-T24 본인 이상 건 종결 막힘(운영 설정): 본인 배지와 이유 글, 종결 단추 막힘·요청 0, 직접 보내면 403 access-finding-self-resolution, 자기 점검(시연) 없음', async () => {
+test('F-03-7 T2-13 C-T60·C-T24 본인 이상 건 종결 막힘(운영 설정): 본인 배지와 이유 글, 종결 칸 없음·요청 0, 직접 보내면 403 access-finding-self-resolution, 자기 점검(시연) 없음', async () => {
   const { page, errors, me } = who.commander;
   errors.splice(0);
   // 화면은 세션의 관리 계정 ID와 이상 건 대상을 견준다. 무대 계정 ID가 세션 ID와 같아야 '본인' 판정이 이 픽스처를 가리킨다
@@ -485,16 +479,15 @@ test('F-03-7 T2-13 C-T60·C-T24 본인 이상 건 종결 막힘(운영 설정): 
     await reviewRow.click();
     const d = detail(page);
     await expect(d).toContainText(`접속기록 정기 점검 ${fx.period}`);
-    // 이상 건 카드는 역할 이름이 없어 기존 시험(audit-compliance T2-4)과 같은 카드 틀로 찾고, 대상 계정과 규칙 이름으로 좁힌다
-    selfCard = d.locator('div.card-flat').filter({ hasText: fx.commanderId }).filter({ hasText: fx.ruleLabel });
-    const otherCard = d.locator('div.card-flat').filter({ hasText: fx.otherSubject });
+    selfCard = findingCard(d, fx.ruleLabel, fx.commanderId);
+    const otherCard = findingCard(d, fx.ruleLabel, fx.otherSubject);
     await expect(selfCard).toHaveCount(1, { timeout: API_TIMEOUT });
     await expect(otherCard).toHaveCount(1);
 
     await expect(badge(selfCard, '본인')).toBeVisible();
     await expect(selfCard).toContainText(SELF_FINDING_TEXT);
-    await expect(selfCard.getByRole('button', { name: '이상 건 종결', exact: true })).toBeDisabled();
-    await expect(selfCard.getByLabel('확인한 사유(소명)', { exact: true })).toBeDisabled();
+    await expect(selfCard.getByRole('button', { name: '이상 건 종결', exact: true })).toHaveCount(0);
+    await expect(selfCard.getByLabel('확인한 사유(소명)', { exact: true })).toHaveCount(0);
     // 양성 대조: 같은 점검의 남이 대상인 이상 건은 같은 commander가 종결할 수 있다(본인일 때만 막힌다)
     await expect(badge(otherCard, '본인')).toHaveCount(0);
     await expect(otherCard.getByRole('button', { name: '이상 건 종결', exact: true })).toBeEnabled();
@@ -503,7 +496,7 @@ test('F-03-7 T2-13 C-T60·C-T24 본인 이상 건 종결 막힘(운영 설정): 
   } finally {
     page.off('request', onRequest);
   }
-  expect(resolutions, '막힌 단추로 종결 요청이 나갔다').toEqual([]);
+  expect(resolutions, '본인 이상 건의 종결 요청이 나갔다').toEqual([]);
 
   // 화면을 건너 직접 보내도 운영 ops-svc는 본인 종결을 막는다
   const direct = await api(page, 'POST', `/v1/ops/compliance/access-findings/${fx.selfFindingId}/resolution`, { reason: 'F-03-7-close T2-13 본인 종결 시도', action: 'NONE' });

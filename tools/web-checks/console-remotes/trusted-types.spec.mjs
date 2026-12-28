@@ -15,10 +15,11 @@ import { signInConsole } from '../lib/console-session.mjs';
 const UUID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 /** 정본 §5.14.1 [C 관제 콘솔]의 Trusted Types 이름 목록(원격 이름은 queue·purchase) */
 const CONSOLE_POLICIES = ['peaket', 'peaket-webpack-host', 'peaket-webpack-queue', 'peaket-webpack-purchase', 'peaket-remote', 'default'];
-/** 화면(주소 → 늦게 싣는 화면 덩어리 이름, apps/console-host/src/app/router.tsx의 webpackChunkName). 화면 16개와 로그인·대시보드·없는 화면 */
+/** 화면(주소 → 늦게 싣는 화면 덩어리 이름, apps/console-host/src/app/router.tsx의 webpackChunkName). 관제 화면과 로그인·대시보드·없는 화면 */
 const SCREENS = [
   ['/login', 'scr-028'],
   ['/dashboard', 'scr-029'],
+  ['/dashboard/decisions', 'scr-029-decisions'],
   ['/commands', 'scr-030'],
   ['/audit', 'scr-031'],
   ['/compliance', 'scr-032'],
@@ -26,18 +27,22 @@ const SCREENS = [
   ['/cs/approvals', 'scr-046'],
   [`/cancellations/${UUID}`, 'scr-047'],
   [`/sale-reviews/${UUID}`, 'scr-048'],
+  [`/production-images/${UUID}`, 'scr-048-images'],
   ['/settlements', 'scr-049'],
   ['/scanner-devices', 'scr-053'],
   ['/investigations', 'scr-070'],
   [`/investigations/${UUID}`, 'scr-071'],
+  ['/research-exports', 'scr-069-research'],
   ['/accounts', 'scr-064'],
   ['/partners', 'scr-065'],
   ['/customers', 'scr-066'],
   ['/bot-review', 'scr-067'],
   ['/notices', 'scr-068'],
+  ['/notifications/templates', 'scr-073'],
   ['/no-such-screen', 'scr-059'],
 ];
-const DASH = '/dashboard?tab=live';
+// 회차를 고르지 않으면 위젯 대신 회차 고르기만 보인다
+const DASH = '/dashboard?tab=live&event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 
 let s;
 test.beforeEach(({ page }) => signInConsole(page));

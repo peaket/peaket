@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { installPasskey, reauthTokenByRest, signIn } from './accounts.mjs';
+import { badge, complianceDetail as detail, complianceList as list, confirmDialog, expectRowCounts, extractionItems, factOf, showFinishedRequests } from './compliance-ui.mjs';
 import { STAGE_URL, stageStatus } from './stage-client.mjs';
 import { reauthDialog, reauthenticate } from './ui.mjs';
 
@@ -36,7 +37,7 @@ const EXTRACT_REQUIRED = 'PEAKET_CONSOLE_STAGE_EXTRACT=1 무대가 아니다';
 const CORE_REQUIRED = 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_CORE=1';
 /** 정본 §9 데드라인: 자료 주인이 데드라인 안에 답하지 못하면 DEADLINE_EXCEEDED(원천 처리기의 글) */
 const DEADLINE_DETAILS = '시간 안에 처리하지 못했다';
-const UI_WARRANT_MISSING = '통신사실확인자료는 법원 허가서(영장)가 첨부돼야 합니다';
+const UI_WARRANT_MISSING = '신고기관의 공연법 요청이 아니면 영장이나 법원 허가서가 첨부돼야 합니다';
 const UI_SHA_MISMATCH = '내려받은 제출 파일과 해시가 다릅니다';
 /** -ops §3.6 머리 여덟 줄의 첫 칸(감독 결정 O-5) */
 const HEAD_NAMES = ['PEAKET 수사기관·신고기관 제출 자료', '요청 ID', '요청 종류', '항목', '기간', '만든 시각', '찾지 못한 대상자 수', '이용 제한·안전조치 요청'];
@@ -61,11 +62,6 @@ const who = {};
 
 const problemType = (body) => String(body?.type ?? '').split('/').filter(Boolean).pop() ?? '';
 const tag = () => `${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
-const list = (page) => page.locator('section[aria-labelledby="comp-list-h"]');
-const detail = (page) => page.locator('section[aria-labelledby="comp-detail-h"]');
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** 상태 배지(글이 정확히 그 말인 span) */
-const badge = (scope, text) => scope.locator('span', { hasText: new RegExp(`^${escapeRe(text)}$`) });
 const sqlText = (v) => (v === null || v === undefined ? 'null' : `'${String(v).replaceAll("'", "''")}'`);
 const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex');
 
@@ -337,6 +333,7 @@ async function openRequests(page) {
 
 async function openItem(page, agency) {
   await openRequests(page);
+  await showFinishedRequests(page);
   const row = list(page).getByRole('button').filter({ hasText: agency });
   await expect(row).toHaveCount(1, { timeout: API_TIMEOUT });
   await row.click();
@@ -385,7 +382,7 @@ const auditCount = (recordType, recordId) => countOf('ops', `select count(*) fro
 async function extractByUi(page, account, request, labels, reason) {
   const d = detail(page);
   await expect(badge(d, '접수')).toBeVisible();
-  const items = d.locator('fieldset[aria-label="추출할 자료 항목"]');
+  const items = extractionItems(d);
   for (const l of labels) await items.getByRole('checkbox', { name: l, exact: true }).check();
   await d.getByLabel('이 범위가 꼭 필요한 이유(사유)', { exact: true }).fill(reason);
   const extracted = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/data-requests/${request.requestId}/extraction-requests`) && r.request().method() === 'POST', { timeout: REAUTH_TIMEOUT });
@@ -409,20 +406,22 @@ async function approveByUi(page, request) {
   expect(res.status(), await res.text()).toBe(200);
 }
 
-/** '지금 요청: … · 행 수 …' 줄이 서버 rowCounts를 화면 이름으로 그대로 보이는지 */
-async function expectRowCountsLine(d, rowCounts) {
-  const now = d.getByText(/^지금 요청:/);
-  await expect(now).toBeVisible();
-  const labels = { BOOKINGS: '예매 내역', BUYER_INFO: '구매자 정보', ACCESS_LOGS: '통신 접속기록', POSTS: '관련 게시물', SUBSCRIBER_INFO: '통신이용자정보' };
-  for (const [k, v] of Object.entries(rowCounts)) await expect(now).toContainText(`${labels[k]} ${v}`);
+/** 제출 파일의 내려받기 단추. 파일이 만들어진 뒤에만 있다 */
+const downloadButton = (d) => d.getByRole('button', { name: '제출 파일 내려받기', exact: true });
+
+/** 제출 기록 칸을 채운다 */
+async function fillSubmission(d, { localMinute, recipient, channel, sha256 }) {
+  await d.getByLabel('제출 일시(KST)').fill(localMinute);
+  await d.getByLabel('받는 기관').fill(recipient);
+  await d.getByLabel('낸 방법').fill(channel);
+  await d.getByLabel('기관에 낸 파일의 SHA-256').fill(sha256);
 }
 
 /** 상세의 '내려받기'를 눌러 받은 파일 바이트(Playwright 임시 자리, 문맥을 닫으면 지워진다) */
 async function downloadSubmission(page) {
   const d = detail(page);
-  const link = d.getByRole('link', { name: '내려받기', exact: true });
-  await expect(link).toHaveCount(1);
-  const [download] = await Promise.all([page.waitForEvent('download', { timeout: API_TIMEOUT }), link.click()]);
+  await expect(downloadButton(d)).toHaveCount(1);
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: API_TIMEOUT }), downloadButton(d).click()]);
   expect(await download.failure()).toBeNull();
   return readFileSync(await download.path());
 }
@@ -537,16 +536,20 @@ test.describe.serial('F-03-8-stage C-T59 ⑤⑥ 공연법 요청 끝까지(실�
     expect(first.status).toBe('PENDING_APPROVAL');
     expect(first.extraction.rowCounts, JSON.stringify(first.extraction)).toEqual({ BOOKINGS: 3, BUYER_INFO: 6, POSTS: 1, SUBSCRIBER_INFO: expect.any(Number) });
     expect(first.extraction.rowCounts.SUBSCRIBER_INFO).toBeGreaterThanOrEqual(1);
-    await expectRowCountsLine(detail(op.page), first.extraction.rowCounts);
+    await expectRowCounts(detail(op.page), first.extraction.rowCounts);
 
     // ② commander '거부'(REVISE) → 접수
     await openItem(cmd.page, request.agency);
     const dc = detail(cmd.page);
-    await dc.getByLabel(/^거부 사유/).fill(`F-03-8-stage T2-1 기간을 다시 보라 ${request.requestId.slice(0, 8)}`);
     const rejected = cmd.page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/data-requests/${request.requestId}/rejections`) && r.request().method() === 'POST', { timeout: API_TIMEOUT });
     await dc.getByRole('button', { name: '범위를 고쳐 다시 요청', exact: true }).click();
+    const confirm = confirmDialog(cmd.page, '범위를 고쳐 다시 요청하게 합니다');
+    const reviseReason = `F-03-8-stage T2-1 기간을 다시 보라 ${request.requestId.slice(0, 8)}`;
+    await confirm.getByLabel('돌려보내는 사유(필수)').fill(reviseReason);
+    await confirm.getByRole('button', { name: '다시 요청하게 합니다', exact: true }).click();
     expect((await rejected).status()).toBe(200);
     await expect(badge(dc, '접수')).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(dc.getByRole('status').filter({ hasText: '범위를 고쳐 다시 요청해 달라고 돌아왔습니다' })).toContainText(reviseReason);
 
     // ③ operator 다시 요청 → 승인 대기
     await openItem(op.page, request.agency);
@@ -557,7 +560,7 @@ test.describe.serial('F-03-8-stage C-T59 ⑤⑥ 공연법 요청 끝까지(실�
     await openItem(cmd.page, request.agency);
     await approveByUi(cmd.page, request);
     await expect(badge(dc, '제출 파일 만듦')).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(dc.getByRole('link', { name: '내려받기', exact: true })).toHaveCount(1);
+    await expect(downloadButton(dc)).toHaveCount(1);
 
     // 서버 상세: EXTRACTED, 결정 기록(상태 이력 RECEIVED → PENDING_APPROVAL → RECEIVED → PENDING_APPROVAL → APPROVED → EXTRACTED의 사람 결정 둘)
     const got = await serverRequest(cmd.page, request.requestId);
@@ -568,8 +571,8 @@ test.describe.serial('F-03-8-stage C-T59 ⑤⑥ 공연법 요청 끝까지(실�
     const stored = submissionDocs(request.requestId);
     expect(stored.map((x) => x.id)).toEqual([docs[0].documentId]);
     docId = stored[0].id;
-    // 화면의 SHA-256 앞 16자가 저장된 제출 파일 해시다(화면이 지어내지 않는다, M8)
-    await expect(dc).toContainText(`SHA-256 ${stored[0].sha256.slice(0, 16)}…`);
+    // 화면의 SHA-256이 저장된 제출 파일 해시다(화면이 지어내지 않는다, M8). 기관에 낸 파일과 견주게 전체를 보인다
+    await expect(dc).toContainText(`SHA-256 ${stored[0].sha256}`);
     // 실제 S3 흉내에 객체가 하나 늘었다(저장소가 기본값이면 늘지 않는다, M3)
     const added = (await bucketKeys()).filter((k) => !keysBefore.includes(k));
     expect(added).toHaveLength(1);
@@ -662,10 +665,7 @@ test.describe.serial('F-03-8-stage C-T59 ⑤⑥ 공연법 요청 끝까지(실�
     const channel = '보안 메일';
     const wrong = fileSha.replace(/^./, (c) => (c === '0' ? '1' : '0'));
     try {
-      await d.getByLabel('제출 일시', { exact: true }).fill(localMinute);
-      await d.getByLabel('받는 기관', { exact: true }).fill(recipient);
-      await d.getByLabel('낸 방법', { exact: true }).fill(channel);
-      await d.getByLabel('파일 SHA-256', { exact: true }).fill(wrong);
+      await fillSubmission(d, { localMinute, recipient, channel, sha256: wrong });
       await d.getByRole('button', { name: '제출 기록', exact: true }).click();
       await expect(page.getByRole('alert')).toContainText(UI_SHA_MISMATCH, { timeout: API_TIMEOUT });
     } finally {
@@ -680,13 +680,15 @@ test.describe.serial('F-03-8-stage C-T59 ⑤⑥ 공연법 요청 끝까지(실�
     expect(dbStatus(request.requestId)).toBe('EXTRACTED');
 
     // 맞는 값 → 200, 제출 기록됨, 제출 기록 줄, 제공 대장 한 줄
-    await d.getByLabel('파일 SHA-256', { exact: true }).fill(fileSha);
+    await d.getByLabel('기관에 낸 파일의 SHA-256').fill(fileSha);
     const submitted = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/data-requests/${request.requestId}/submission`) && r.request().method() === 'POST', { timeout: API_TIMEOUT });
     await d.getByRole('button', { name: '제출 기록', exact: true }).click();
     const res = await submitted;
     expect(res.status(), await res.text()).toBe(200);
     await expect(badge(d, '제출 기록됨')).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(d).toContainText(`제출 기록: ${recipient} · ${channel} · SHA-256 ${fileSha}`);
+    await expect(factOf(d, '받은 기관')).toHaveText(recipient);
+    await expect(factOf(d, '낸 방법')).toHaveText(channel);
+    await expect(factOf(d, '낸 파일 SHA-256')).toHaveText(fileSha);
     const ledger = lines(psql(
       'ops',
       `select encode(file_sha256, 'hex') || '|' || recipient || '|' || channel || '|' || to_char(submitted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
@@ -731,7 +733,7 @@ test('F-03-8 T2-4 C-T78 ①② 자료 주인을 멈춘 채 승인하면 APPROVED
     const d = detail(cmd.page);
     await expect(badge(d, '승인됨')).toBeVisible({ timeout: API_TIMEOUT });
     await expect(d).toContainText('승인 뒤에 제출 파일이 생깁니다.');
-    await expect(d.getByRole('link', { name: '내려받기', exact: true })).toHaveCount(0);
+    await expect(downloadButton(d)).toHaveCount(0);
     expect(dbStatus(request.requestId)).toBe('APPROVED');
     expect(submissionDocs(request.requestId)).toEqual([]);
     expect((await bucketKeys()).filter((k) => !keysBefore.includes(k))).toEqual([]);
@@ -759,8 +761,8 @@ test('F-03-8 T2-4 C-T78 ①② 자료 주인을 멈춘 채 승인하면 APPROVED
     // 새로 읽은 화면(승인 응답에 기대지 않는다, M8)
     await openItem(cmd.page, request.agency);
     await expect(badge(d, '제출 파일 만듦')).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(d.getByRole('link', { name: '내려받기', exact: true })).toHaveCount(1);
-    await expect(d).toContainText(`SHA-256 ${stored[0].sha256.slice(0, 16)}…`);
+    await expect(downloadButton(d)).toHaveCount(1);
+    await expect(d).toContainText(`SHA-256 ${stored[0].sha256}`);
   } finally {
     // 실패해도 뒤 시험이 core 없이 돌지 않게 살린다
     if (stopped) await stagePost('/stage/extract/core/start');
@@ -794,16 +796,16 @@ test('F-03-8 T2-5 C-T17 ① 통신사실확인자료: 허가서가 없으면 화
     await dialog.getByLabel('기관 이름', { exact: true }).fill(body.agencyName);
     await dialog.getByRole('combobox', { name: '자료 종류', exact: true }).selectOption('CDR');
     const kstMinute = (ms) => isoOf(ms + 9 * 3_600_000).slice(0, 16);
-    await dialog.getByLabel('접수 시각', { exact: true }).fill(kstMinute(Date.now()));
-    await dialog.getByLabel('제출 기한', { exact: true }).fill(kstMinute(Date.now() + 48 * 3_600_000));
+    await dialog.getByLabel('접수 시각(KST)', { exact: true }).fill(kstMinute(Date.now()));
+    await dialog.getByLabel('제출 기한(KST)', { exact: true }).fill(kstMinute(Date.now() + 48 * 3_600_000));
     await dialog.getByLabel('법적 근거', { exact: true }).fill(body.legalBasis);
     await dialog.getByLabel('요청 목적', { exact: true }).fill(body.purpose);
-    await dialog.getByLabel('대상자(한 줄에 하나, 계정 ID)', { exact: true }).fill(fx.T1);
-    await dialog.getByRole('checkbox', { name: 'ACCESS_LOGS', exact: true }).check();
+    await dialog.getByLabel('대상자 계정 ID(한 줄에 하나)', { exact: true }).fill(fx.T1);
+    await dialog.getByRole('checkbox', { name: '통신 접속기록', exact: true }).check();
     for (const l of ['법적 근거가 정당하다', '요청 목적과 대상이 이어져 있다', '대상 범위가 목적 안이다', '제출 기한이 적혀 있다']) await dialog.getByRole('checkbox', { name: l, exact: true }).check();
-    await expect(dialog.getByRole('checkbox', { name: '법원 허가서(영장)를 첨부했다', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /^영장이나 법원 허가서를 첨부했다/ })).not.toBeChecked();
     await dialog.getByRole('button', { name: '등록', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText(UI_WARRANT_MISSING, { timeout: API_TIMEOUT });
+    await expect(dialog.getByRole('alert')).toContainText(UI_WARRANT_MISSING, { timeout: API_TIMEOUT });
   } finally {
     page.off('request', onRequest);
   }
@@ -836,7 +838,7 @@ test('F-03-8 T2-5 C-T17 ② 허가서 있는 통신사실확인자료의 접속�
   await extractByUi(op.page, status.accounts.operator, request, ['통신 접속기록'], `F-03-8-stage T2-5 접속기록 ${request.requestId.slice(0, 8)}`);
   const counted = await serverRequest(op.page, request.requestId);
   expect(counted.extraction.rowCounts).toEqual({ ACCESS_LOGS: 2 });
-  await expectRowCountsLine(detail(op.page), counted.extraction.rowCounts);
+  await expectRowCounts(detail(op.page), counted.extraction.rowCounts);
 
   await openItem(cmd.page, request.agency);
   await approveByUi(cmd.page, request);
@@ -891,8 +893,8 @@ test('F-03-8 T2-7 C-T59 ⑤·C-T19 ① Firefox: EXTRACTED 건을 보고 내려�
   await openItem(page, request.agency);
   const d = detail(page);
   await expect(badge(d, '제출 파일 만듦')).toBeVisible();
-  await expectRowCountsLine(d, { BOOKINGS: 3, POSTS: 1 });
-  await expect(d).toContainText(`SHA-256 ${stored[0].sha256.slice(0, 16)}…`);
+  await expectRowCounts(d, { BOOKINGS: 3, POSTS: 1 });
+  await expect(d).toContainText(`SHA-256 ${stored[0].sha256}`);
   const bytes = await downloadSubmission(page);
   const sha = sha256Hex(bytes);
   expect(sha).toBe(stored[0].sha256);
@@ -901,10 +903,7 @@ test('F-03-8 T2-7 C-T59 ⑤·C-T19 ① Firefox: EXTRACTED 건을 보고 내려�
 
   const localMinute = isoOf(Date.now() + 9 * 3_600_000).slice(0, 16);
   const recipient = `F-03-8-stage T2-7 ${fx.t} 신고기관`;
-  await d.getByLabel('제출 일시', { exact: true }).fill(localMinute);
-  await d.getByLabel('받는 기관', { exact: true }).fill(recipient);
-  await d.getByLabel('낸 방법', { exact: true }).fill('직접 전달');
-  await d.getByLabel('파일 SHA-256', { exact: true }).fill(sha);
+  await fillSubmission(d, { localMinute, recipient, channel: '직접 전달', sha256: sha });
   const submitted = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/data-requests/${request.requestId}/submission`) && r.request().method() === 'POST', { timeout: API_TIMEOUT });
   await d.getByRole('button', { name: '제출 기록', exact: true }).click();
   expect((await submitted).status()).toBe(200);

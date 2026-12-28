@@ -12,9 +12,10 @@ import { answers, EMPTY_PAGE, mockOpsApi, opsProblem, signedInAs } from '../mock
 
 const BASE = 'http://127.0.0.1:4134';
 const E = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
+const EDITOR = '0190f3a1-7c2e-7a00-8000-000000000b02';
 const HOME = {
   version: 7,
-  updatedBy: '민호(operator)',
+  updatedBy: EDITOR,
   updatedAt: '2026-11-20T03:00:00.000Z',
   banners: [
     {
@@ -38,6 +39,8 @@ const HOME = {
     },
   ],
 };
+/** 고치는 사이 다른 운영자가 저장한 구성 */
+const SAVED_BY_OTHER = { ...HOME, version: 8, updatedAt: '2026-11-20T04:00:00.000Z', banners: [{ ...HOME.banners[0], title: '겨울 재즈 축제' }] };
 const TEMPLATE = {
   templateId: 'entry-delay',
   title: '입장 지연 안내',
@@ -67,6 +70,7 @@ async function track(page) {
 /** 계약 모양의 API 대역. role·publishStatus로 시험마다 답을 바꾼다. 보낸 [게시] 요청을 모은다 */
 async function stub(page, { role = 'operator', publishStatus = 200 } = {}) {
   const puts = [];
+  let hasConflict = false;
   // 미리보기 서버의 화면 문 앞(scripts/access-gate.mjs)은 로그인 쿠키가 없으면 로그인 화면으로 넘긴다
   await sendCookieWithDocuments(page, undefined, SESSION);
   await mockOpsApi(
@@ -74,10 +78,12 @@ async function stub(page, { role = 'operator', publishStatus = 200 } = {}) {
     [
       signedInAs({ role, displayName: role === 'viewer' ? '보기' : '민호' }),
       answers('/v1/ops/sale-reviews', { items: [{ productionId: E, title: 'LUMEN 콘서트 2026 서울', status: 'APPROVED' }], nextCursor: null }),
-      answers('/v1/ops/home-layout', HOME),
+      answers('/v1/ops/admin-accounts', { items: [{ adminAccountId: EDITOR, displayName: '민호', role: 'operator', group: 'OPS', status: 'ACTIVE' }], nextCursor: null }),
+      http.get('*/v1/ops/home-layout', () => HttpResponse.json(hasConflict ? SAVED_BY_OTHER : HOME)),
       http.put('*/v1/ops/home-layout', async ({ request }) => {
         puts.push({ headers: Object.fromEntries(request.headers), body: await request.json() });
-        if (publishStatus === 412) return opsProblem(412, 'precondition-failed', { title: '판이 다릅니다', detail: '서버 내부 문구' });
+        hasConflict = publishStatus === 412;
+        if (hasConflict) return opsProblem(412, 'precondition-failed', { title: '판이 다릅니다', detail: '서버 내부 문구' });
         return HttpResponse.json({ ...HOME, version: 8 });
       }),
       answers('/v1/ops/notice-templates', { items: [TEMPLATE], nextCursor: null }),
@@ -100,7 +106,7 @@ test('F-03-5 T16 1440 데스크톱은 홈 구성을 3열로 그리고 사유를 
   await expect(page.locator('[data-home-grid]')).toBeVisible();
   expect(await gridCount(page)).toBe(3);
   await expect(page.getByText('LUMEN 콘서트 2026 서울').first()).toBeVisible();
-  await expect(page.getByText('민호(operator)')).toBeVisible();
+  await expect(page.getByRole('definition').filter({ hasText: '민호 · 11/20(금) 12:00 KST' })).toBeVisible();
 
   await page.locator('textarea[name="home-reason"], input[name="home-reason"]').fill('겨울 시즌 배너로 바꿉니다');
   await page.getByRole('button', { name: /홈에 게시하기/ }).click();
@@ -116,14 +122,20 @@ test('F-03-5 T16 1440 데스크톱은 홈 구성을 3열로 그리고 사유를 
   expect([...new Set(got.names)].filter((n) => !['peaket', 'peaket-webpack-host', 'peaket-webpack-queue', 'peaket-webpack-purchase', 'peaket-remote', 'default'].includes(n))).toEqual([]);
 });
 
-test('F-03-5 T16 412를 받으면 다른 운영자가 먼저 저장했다는 글과 새로 읽기 단추가 보인다', async ({ page }) => {
+test('F-03-5 T16 412를 받으면 고치던 글을 지우지 않고, 다른 운영자가 저장한 구성을 보인 뒤 어느 쪽에서 이어 갈지 고르게 한다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await stub(page, { publishStatus: 412 });
   await page.goto(`${BASE}/notices?tab=home`);
+  const title = page.getByLabel('제목 (필수, 40자까지)');
+  await title.fill('가을 콘서트 특집');
   await page.locator('[name="home-reason"]').fill('겨울 시즌 배너로 바꿉니다');
   await page.getByRole('button', { name: /홈에 게시하기/ }).click();
-  await expect(page.getByText('다른 운영자가 먼저 저장했습니다. 새로 읽은 뒤 다시 게시해 주세요')).toBeVisible();
-  await expect(page.getByRole('button', { name: '새로 읽기' })).toBeVisible();
+  const conflict = page.getByRole('alert').filter({ hasText: '다른 운영자가 먼저 저장했습니다. 고치던 내용은 그대로 있습니다' });
+  await expect(conflict).toContainText('겨울 재즈 축제');
+  await expect(title).toHaveValue('가을 콘서트 특집');
+  await conflict.getByRole('button', { name: '저장된 구성으로 바꾸기(고치던 내용 버림)' }).click();
+  await expect(title).toHaveValue('겨울 재즈 축제');
+  await expect(conflict).toHaveCount(0);
 });
 
 test('F-03-5 T16 360 휴대폰은 1열·보기만 하고 범위 밖 안내 카드를 보이며 가로 스크롤이 없다', async ({ page }) => {

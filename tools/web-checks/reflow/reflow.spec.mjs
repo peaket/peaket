@@ -334,12 +334,12 @@ test('FE-T31 화면 목록 320: 소비자 웹·파트너·관제마다 한 화�
 
 /**
  * GAT-340(F-05-8) CS 화면 넷: 태블릿 768에서 2열이고 문서 가로 스크롤이 없다(휴대폰 1열은 320 시험이 본다).
- * CIFIXWEB ①: 승인 업무(/cs/approvals)는 실제 화면(ConnectedPage)이 요청 카드 셋을 그리게 대역을 걸고, 카드가 그 2열 상자의 칸이며
- * 실제로 두 열(서로 다른 왼쪽 끝 둘)에 나뉘고 앞 두 장이 한 줄에 나란한지 본다(빈 상자나 1열 목록은 실패, d5 §7.7 SCR-046, OD-01 H-6)
+ * CIFIXWEB ①: 승인 업무(/cs/approvals)는 실제 화면(ConnectedPage)이 요청 줄 셋을 그리게 대역을 걸고, 요청 목록과 승인 업무 상세가
+ * 그 2열 상자의 두 칸으로 나란한지 본다(왼쪽 목록·오른쪽 판단 판, 빈 상자나 1열은 실패, d5 §7.7 SCR-046)
  * CIFIXWEB ①-2: 팬 조회는 계정 없는 찾기 화면(2열로 나눌 것이 없다) 대신 계정 상세(/customers/{accountId})를 대역과 함께 열고,
  * '계정 요약' 위젯의 요약 항목이 2열 상자 안에서 두 열에 나뉘는지 본다(GAT-340, docs/review/plans/F-05-8.md SCR-066 태블릿 행)
  */
-test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·팬 조회가 2열이고 문서 가로 스크롤 0, 승인 업무 요청 카드와 팬 계정 요약은 두 열에 나뉜다(CIFIXWEB ①·①-2)', async ({ page }) => {
+test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·팬 조회가 2열이고 문서 가로 스크롤 0, 승인 업무의 목록·상세와 팬 계정 요약은 두 열에 나뉜다(CIFIXWEB ①·①-2)', async ({ page }) => {
   const customers = `/customers/${FAN_ACCOUNT_ID}`;
   const paths = ['/cs/inbox', '/cs/approvals', '/cancellations/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02', customers];
   for (const path of paths) {
@@ -348,8 +348,8 @@ test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·
     const unroute = approvals ? await routeApprovalsApi(page) : fan ? await routeFanApi(page) : null;
     const finalPath = await open(page, { app: 'console', locale: 'ko', path });
     expect(finalPath, `${path} 도착 경로`).toBe(path);
-    // 요청 카드(승인 ID 링크를 담은 목록 칸)가 다 그려진 뒤에 잰다
-    if (approvals) for (const id of APPROVAL_IDS) await expect(page.getByRole('link', { name: id, exact: true }), `${path} 요청 카드 ${id}가 그려지지 않았다(빈 결과)`).toBeVisible();
+    // 요청 줄(그 승인 업무로 가는 링크)이 다 그려진 뒤에 잰다
+    if (approvals) for (const id of APPROVAL_IDS) await expect(page.locator(`a[href="/cs/approvals/${id}"]`), `${path} 요청 줄 ${id}가 그려지지 않았다(빈 결과)`).toBeVisible();
     // CIFIXWEB ①-2: '계정 요약' 위젯에 대역의 닉네임이 그려진 뒤에 잰다(찾기 칸만 있는 화면은 빈 결과)
     if (fan) await expect(page.getByRole('region', { name: '계정 요약' }).getByText(FAN_NICKNAME, { exact: true }), `${path} 계정 요약의 닉네임이 그려지지 않았다(빈 결과)`).toBeVisible();
     const text = await measureText(page);
@@ -407,29 +407,11 @@ test('FE-T31 console CS 768: CS 처리함·승인 업무·회차 취소 판정·
     }
     if (!approvals) continue;
 
-    // 카드마다: 보이는 2열 상자의 바로 아래 칸인지, 그 칸의 왼쪽·위 끝(뷰포트 좌표, 반올림)
-    const cards = await page.evaluate((ids) => {
-      const shown = (el) => {
-        const r = el.getBoundingClientRect();
-        const cs = getComputedStyle(el);
-        return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
-      };
-      const boxes = [...document.querySelectorAll('[data-cs-two-col]')].filter(shown);
-      return ids.map((id) => {
-        const link = [...document.querySelectorAll('a[href]')].find((a) => (a.textContent ?? '').trim() === id);
-        const box = link ? boxes.find((b) => b.contains(link)) : undefined;
-        const cell = box ? [...box.children].find((c) => c.contains(link)) : undefined;
-        if (!cell) return { id, inTwoCol: false };
-        const r = cell.getBoundingClientRect();
-        return { id, inTwoCol: true, left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) };
-      });
-    }, APPROVAL_IDS);
-    expect(cards.map((c) => [c.id, c.inTwoCol]), `${path} 요청 카드가 2열 상자의 칸이 아니다`).toEqual(APPROVAL_IDS.map((id) => [id, true]));
-    const lefts = [...new Set(cards.map((c) => c.left))].sort((a, b) => a - b);
-    expect(lefts.length, `${path} 요청 카드의 열(왼쪽 끝) 수: ${JSON.stringify(cards)}`).toBe(2);
-    expect(cards[0].top, `${path} 첫 두 카드가 한 줄에 나란하지 않다: ${JSON.stringify(cards)}`).toBe(cards[1].top);
-    expect(cards[0].left, `${path} 첫 카드가 왼쪽 열이 아니다: ${JSON.stringify(cards)}`).toBeLessThan(cards[1].left);
-    expect(cards[2].top, `${path} 셋째 카드가 다음 줄이 아니다: ${JSON.stringify(cards)}`).toBeGreaterThan(cards[0].top);
+    const list = await page.getByRole('region', { name: '요청 목록' }).boundingBox();
+    const detail = await page.getByRole('region', { name: '승인 업무 상세' }).boundingBox();
+    expect(list && detail, `${path} 목록이나 상세 자리가 보이지 않는다`).toBeTruthy();
+    expect(Math.round(list.y), `${path} 목록과 상세가 한 줄에 나란하지 않다: ${JSON.stringify({ list, detail })}`).toBe(Math.round(detail.y));
+    expect(list.x + list.width, `${path} 목록이 상세의 왼쪽에 있지 않다: ${JSON.stringify({ list, detail })}`).toBeLessThanOrEqual(detail.x);
     await unroute();
   }
 });
@@ -495,13 +477,14 @@ test("FE-T31 console CS 768: SCR-045 알림 미도달 표는 대기열 배지가
   const finalPath = await open(page, { app: 'console', locale: 'ko', path: '/cs/inbox' });
   expect(finalPath, '/cs/inbox 도착 경로').toBe('/cs/inbox');
 
-  // 빈 결과 막기: 대역의 줄이 다 그려진 뒤에 잰다(배지 셋, [CS 건 다시 열기] 셋, [다시 보내기]는 줄마다)
+  // 빈 결과 막기: 대역의 줄이 다 그려진 뒤에 잰다(배지 셋, [CS 건 다시 열기] 셋. cs_agent에게는 [다시 보내기]가 없고 까닭이 표 위에 한 번 있다)
   const panel = page.getByRole('region', { name: '알림 미도달 건' });
   const badges = panel.getByText('CS 건을 열지 못했습니다', { exact: true });
   await expect(badges, '대기열 DEAD 배지 수(빈 결과)').toHaveCount(DEAD_QUEUE_ROWS);
   for (const badge of await badges.all()) await expect(badge, '대기열 DEAD 배지가 보이지 않는다(빈 결과)').toBeVisible();
   await expect(panel.getByRole('button', { name: 'CS 건 다시 열기', exact: true }), '[CS 건 다시 열기] 수(빈 결과)').toHaveCount(DEAD_QUEUE_ROWS);
-  await expect(panel.getByRole('button', { name: '다시 보내기', exact: true }), '[다시 보내기] 수(빈 결과)').toHaveCount(DELIVERY_ROWS.length);
+  await expect(panel.getByRole('button', { name: '다시 보내기', exact: true }), 'cs_agent의 [다시 보내기] 수').toHaveCount(0);
+  await expect(panel.getByText('다시 보내기는 CS 책임자(cs_lead)만 합니다.', { exact: true }), '다시 보낼 수 없는 까닭').toHaveCount(1);
 
   const m = await page.evaluate(() => {
     const boxes = document.querySelectorAll('section[aria-labelledby="h-deliveries"] .table-wrap');
@@ -529,7 +512,7 @@ test("FE-T31 console CS 768: SCR-045 알림 미도달 표는 대기열 배지가
   expect(hasPageOverflow(m.page), `/cs/inbox 문서 가로 스크롤 ${m.page.scrollWidth} > ${m.page.clientWidth}`).toBe(false);
   // 2. 표 상자가 정확히 하나
   expect(m.boxCount, "'알림 미도달 건' 표 상자(.table-wrap) 수").toBe(1);
-  expect(m.buttons, '표 상자 안 단추 수([다시 보내기] 줄마다 + [CS 건 다시 열기])').toBe(DELIVERY_ROWS.length + DEAD_QUEUE_ROWS);
+  expect(m.buttons, '표 상자 안 단추 수([CS 건 다시 열기])').toBe(DEAD_QUEUE_ROWS);
   const box = `상자 overflow-x ${m.overflowX}, scrollWidth ${m.scrollWidth}, clientWidth ${m.clientWidth}, 안쪽 오른쪽 ${m.innerRight.toFixed(1)}`;
   // 3. 넘침을 숨긴 상자에서 넘침이 있으면 잘림이다
   const hidden = m.overflowX === 'hidden' || m.overflowX === 'clip';

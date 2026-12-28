@@ -18,7 +18,7 @@ import { expect, firefox, test } from '@playwright/test';
 import { firefoxUse } from '../lib/firefox.mjs';
 import { installPasskey, signIn, trackSecurity } from './accounts.mjs';
 import { stageCoreSeed, stageHome, stageStatus, stageWebCache, storesOf } from './stage-client.mjs';
-import { card, openCommands, reauthenticate, waitServerState } from './ui.mjs';
+import { card, fillReason, formSection, openCommands, pickCommand, reauthenticate, revertDialog, submitForm, waitServerState } from './ui.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-5/', import.meta.url));
 const PROBLEM = 'https://peaket.example/problems/';
@@ -27,6 +27,9 @@ const PHONE_SCOPE_TEXT = '이 작업은 태블릿이나 데스크톱에서 합�
 /** 홈 피드 캐시 수명 상한(openapi getHome 'max-age=30 [가정]') */
 const HOME_MAX_AGE_S = 30;
 const LANGS = ['ko', 'en', 'ja', 'zh'];
+/** 무대 시드(stage.mjs seedCore)의 공연 이름 */
+const APPROVED_TITLE = 'F-03-5 무대 승인 공연';
+const UNAPPROVED_TITLE = 'F-03-5 무대 승인 전 공연';
 
 let status;
 let seed;
@@ -120,11 +123,11 @@ async function approveViaScreen() {
 
   await operatorPage.goto(`${status.previewUrl}/notices?tab=templates`);
   await operatorPage.getByRole('button', { name: '새 템플릿 작성', exact: true }).click();
-  const editor = operatorPage.locator('section[aria-labelledby="h-edit"]');
+  const editor = operatorPage.getByRole('form', { name: /^템플릿 편집/ });
   await expect(editor).toBeVisible();
   await editor.getByLabel(/^제목/).fill(title);
   await editor.getByLabel(/^템플릿 id/).fill(templateId);
-  for (const lang of LANGS) await editor.getByLabel(new RegExp(`^${lang} 문구`)).fill(texts[lang]);
+  for (const lang of LANGS) await editor.getByLabel(new RegExp(`\\(${lang}\\) 문구`)).fill(texts[lang]);
   const created = operatorPage.waitForResponse((r) => r.url().endsWith('/v1/ops/notice-templates') && r.request().method() === 'POST', { timeout: 60_000 });
   await editor.getByRole('button', { name: '저장하고 승인 요청하기', exact: true }).click();
   const createdRes = await created;
@@ -192,20 +195,19 @@ test('F-03-5 T17 ② OPS-410 콘솔에서 낸 명령 7이 대기 공지 칸에 �
   const reason = `F-03-5 T17 ② 대기실 공지 ${tag()}`;
 
   await openCommands(operatorPage, eventId);
-  const more = operatorPage.locator('section[aria-labelledby="more-h"]');
-  // 화면은 <label><span>명령</span><select>…</select></label> 꼴이라 getByLabel은 선택지 글까지 견준다. 접근성 이름(정확히 '명령')으로 찾는다
-  await more.getByRole('combobox', { name: '명령', exact: true }).selectOption('LOBBY_BANNER');
-  await more.getByLabel(/^회차/).fill(eventId);
-  await more.getByLabel('실행 사유(필수)').fill(reason);
+  // 회차는 지켜보는 회차(주소의 ?event=)로 채워져 열린다. 접수된 회차는 아래 created.params가 본다
+  await pickCommand(operatorPage, '대기실 공지');
+  const form = formSection(operatorPage);
+  await fillReason(operatorPage, reason);
   // 템플릿을 고르면 미리보기(dry-run)가 돈다. 200이어야 1인 실행으로 보낼 수 있다
   const dryRun = operatorPage.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(t.templateId), { timeout: 60_000 });
-  await more.getByLabel('승인된 문구 템플릿 ID').selectOption(t.templateId);
+  await form.getByLabel('승인된 문구 템플릿').selectOption(t.templateId);
   const dryRes = await dryRun;
   expect(dryRes.status(), await dryRes.text()).toBe(200);
-  await expect(more.getByLabel('실행 전 모의 결과')).toContainText('1인 실행입니다');
+  await expect(form.getByLabel('실행 전 모의 결과')).toContainText('1인 실행입니다');
 
   const posted = operatorPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 60_000 });
-  await more.getByRole('button', { name: '대기실 공지 보내기', exact: true }).click();
+  await submitForm(operatorPage, '대기실 공지 보내기');
   const res = await posted;
   const created = await res.json();
   expect(res.status(), JSON.stringify(created)).toBe(201);
@@ -219,10 +221,10 @@ test('F-03-5 T17 ② OPS-410 콘솔에서 낸 명령 7이 대기 공지 칸에 �
 
   // 공지 내리기(되돌리기, 사유 필수) → REVERTED, 공지 칸이 지워진다
   const reverted = operatorPage.waitForResponse((r) => r.url().endsWith(`/v1/ops/commands/${created.commandId}/reversions`) && r.request().method() === 'POST', { timeout: 60_000 });
-  await card(operatorPage).getByRole('button', { name: /^(되돌리기|공지 즉시 내리기)$/ }).click();
-  const dialog = operatorPage.locator('section[aria-labelledby="revert-h"]');
+  await card(operatorPage).getByRole('button', { name: '공지 내리기', exact: true }).click();
+  const dialog = revertDialog(operatorPage);
   await dialog.locator('#revert-reason').fill('대기실 공지를 내립니다(T17 ②)');
-  await dialog.getByRole('button', { name: /^(되돌리기|공지 즉시 내리기|내리기)$/ }).click();
+  await dialog.getByRole('button', { name: '공지 내리기', exact: true }).click();
   expect((await reverted).status()).toBe(200);
   await expect(card(operatorPage)).toContainText('되돌림 · 이전 상태로 돌아갔습니다', { timeout: 20_000 });
   await expect.poll(async () => 'banner' in (await storesOf(eventId, created.commandId)).queueNotice, { timeout: 15_000 }).toBe(false);
@@ -242,31 +244,19 @@ test('F-03-5 T17 ③ C-T29 판매 승인 전 공연은 422, 대체 텍스트 없
   const good = await baseLayout(`③ 다시 ${tag()}`);
   const v = good.version;
 
-  // 화면은 판매 승인된 공연만 고르게 하고(d5 §7.16 '공연을 고르는 목록에는 판매 승인된 공연만 보인다'), 승인 전 공연은 <노출 안 됨>으로
-  // 보내기 전에 막는다. 422는 위 API 단계가 본다. 화면 단계는 막힘 표시·게시 단추 비활성·PUT 0을 본다.
-  // 승인된 구성으로 다시 세운 뒤에 고친다: core가 거절한 구성이 ops에 남아 있으면(HL-06) 불러온 값 때문에 막혀 화면 자신의 막기를 보지 못한다
-  const screenPuts = [];
-  const countPut = (req) => {
-    if (req.url().endsWith('/v1/ops/home-layout') && req.method() === 'PUT') screenPuts.push(req.url());
-  };
+  // 화면은 판매 승인된 공연만 고르게 한다(d5 §7.16 '공연을 고르는 목록에는 판매 승인된 공연만 보인다'). 승인 전 공연은 이름으로 찾아도 나오지 않는다.
+  // 승인 전 공연의 422는 위 API 단계가 본다
   await openHome(operatorPage);
-  operatorPage.on('request', countPut);
-  try {
-    await operatorPage.getByLabel('공연 ID', { exact: true }).fill(seed.unapprovedProductionId);
-    await operatorPage.getByLabel('게시 사유 (필수)').fill('T17 ③ 화면에서 승인 전 공연');
-    await expect(operatorPage.locator('section[aria-labelledby="h-hb"]')).toContainText('노출 안 됨');
-    const publish = operatorPage.getByRole('button', { name: '홈에 게시하기', exact: true });
-    await expect(publish).toHaveAttribute('aria-disabled', 'true');
-    // 막힌 단추도 초점은 받는다(aria-disabled). 사용자가 할 수 있는 동작(초점 → Enter)으로 눌러 본다
-    await publish.focus();
-    await operatorPage.keyboard.press('Enter');
-    // 누름이 요청을 냈다면 그 요청은 누름 처리 안에서 바로 나간다. 아래 원본 피드 왕복이 끝난 뒤에 센다
-    expect(await feedProductions()).not.toContain(seed.unapprovedProductionId);
-  } finally {
-    operatorPage.off('request', countPut);
-  }
-  expect(screenPuts, '화면이 막아야 할 승인 전 공연 저장 요청이 나갔다').toEqual([]);
-  expect(await homeVersion(operatorPage)).toBe(v);
+  await operatorPage.getByRole('article', { name: '1번 배너' }).getByRole('button', { name: /^공연/ }).click();
+  const picker = operatorPage.getByRole('dialog', { name: '공연 고르기' });
+  const choices = picker.getByRole('list', { name: '판매 승인된 공연' }).getByRole('listitem');
+  await expect(choices.filter({ hasText: APPROVED_TITLE })).toHaveCount(1);
+  await expect(choices.filter({ hasText: UNAPPROVED_TITLE })).toHaveCount(0);
+  await picker.getByLabel('공연이나 파트너 이름으로 찾기').fill(UNAPPROVED_TITLE);
+  await expect(choices).toHaveCount(0);
+  await expect(picker.getByRole('status')).toHaveText('이 이름의 공연이 없습니다. 판매 승인된 공연만 나옵니다.');
+  await picker.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(picker).toHaveCount(0);
 
   // 대체 텍스트 없음: 화면은 게시를 막는다. 직접 보내면 400이고 판은 그대로다(감독 결정 3 고침).
   // 빈 값은 계약 alt 최소 1자를 플랫폼 요청 검사가 먼저 거절해 about:blank(guidelines '요청 검사 실패'),
@@ -289,12 +279,13 @@ test('F-03-5 T17 ③ C-T29 판매 승인 전 공연은 422, 대체 텍스트 없
   expect(byViewer.status, JSON.stringify(byViewer.body)).toBe(403);
   expect(await homeVersion(operatorPage)).toBe(v);
 
-  // 두 운영자가 같은 판으로 거의 동시에 화면에서 게시: 200 하나·412 하나, 412 쪽은 먼저 저장했다는 글과 [새로 읽기]
+  // 두 운영자가 같은 판으로 거의 동시에 화면에서 게시: 200 하나·412 하나, 412 쪽은 고치던 글이 남은 채 어느 쪽에서 이어 갈지 고른다
   await openHome(operatorPage);
   await openHome(commanderPage);
-  await operatorPage.getByLabel('제목 (40자)').fill(`T17 ③ operator ${tag()}`);
+  const [operatorTitle, commanderTitle] = [`T17 ③ operator ${tag()}`, `T17 ③ commander ${tag()}`];
+  await operatorPage.getByLabel('제목 (필수, 40자까지)').fill(operatorTitle);
   await operatorPage.getByLabel('게시 사유 (필수)').fill('T17 ③ operator 동시 저장');
-  await commanderPage.getByLabel('제목 (40자)').fill(`T17 ③ commander ${tag()}`);
+  await commanderPage.getByLabel('제목 (필수, 40자까지)').fill(commanderTitle);
   await commanderPage.getByLabel('게시 사유 (필수)').fill('T17 ③ commander 동시 저장');
   const [opRes, cmdRes] = await Promise.all([
     operatorPage.waitForResponse(isHomePut, { timeout: 60_000 }),
@@ -304,8 +295,12 @@ test('F-03-5 T17 ③ C-T29 판매 승인 전 공연은 422, 대체 텍스트 없
   ]);
   expect([opRes.status(), cmdRes.status()].sort()).toEqual([200, 412]);
   const late = opRes.status() === 412 ? operatorPage : commanderPage;
-  await expect(late.getByRole('alert').filter({ hasText: '게시하지 못했습니다' })).toContainText('다른 운영자가 먼저 저장했습니다');
-  await expect(late.getByRole('button', { name: '새로 읽기', exact: true })).toBeVisible();
+  const [first, lateTitle] = late === operatorPage ? ['commander', operatorTitle] : ['operator', commanderTitle];
+  const conflict = late.getByRole('alert').filter({ hasText: '다른 운영자가 먼저 저장했습니다. 고치던 내용은 그대로 있습니다' });
+  await expect(conflict).toContainText(`T17 ③ ${first} `);
+  await expect(late.getByLabel('제목 (필수, 40자까지)')).toHaveValue(lateTitle);
+  await expect(conflict.getByRole('button', { name: '저장된 구성으로 바꾸기(고치던 내용 버림)', exact: true })).toBeVisible();
+  await expect(conflict.getByRole('button', { name: '고치던 내용으로 이어 가기(게시하면 덮어씀)', exact: true })).toBeVisible();
   expect(await homeVersion(operatorPage)).toBe(v + 1);
 });
 
@@ -317,8 +312,8 @@ test('F-03-5 T17 ④ C-T29 정상 게시는 감사 기록에 사유와 전후 �
   const reason = `T17 ${label} 겨울 시즌 배너로 바꿉니다`;
 
   await openHome(operatorPage);
-  await operatorPage.getByLabel('제목 (40자)').fill(newTitle);
-  await operatorPage.getByLabel('부제 (80자)').fill(newSubtitle);
+  await operatorPage.getByLabel('제목 (필수, 40자까지)').fill(newTitle);
+  await operatorPage.getByLabel('부제 (필수, 80자까지)').fill(newSubtitle);
   await operatorPage.getByLabel('게시 사유 (필수)').fill(reason);
   const saved = operatorPage.waitForResponse(isHomePut, { timeout: 60_000 });
   await operatorPage.getByRole('button', { name: '홈에 게시하기', exact: true }).click();
@@ -347,7 +342,7 @@ test('F-03-5 T17 ⑤ C-T29 게시 뒤 홈 피드가 캐시 수명 안에 바뀌�
 
   const newTitle = `T17 ${label} 홈 제목`;
   await openHome(operatorPage);
-  await operatorPage.getByLabel('제목 (40자)').fill(newTitle);
+  await operatorPage.getByLabel('제목 (필수, 40자까지)').fill(newTitle);
   await operatorPage.getByLabel('게시 사유 (필수)').fill(`T17 ${label} 홈 피드 반영`);
   const saved = operatorPage.waitForResponse(isHomePut, { timeout: 60_000 });
   await operatorPage.getByRole('button', { name: '홈에 게시하기', exact: true }).click();
@@ -445,11 +440,11 @@ test('F-03-5 T17 ⑦ OPS-410 UN-16 실제 서버로 파트너 긴급 공지를 �
   const res = await sent;
   expect(res.status(), await res.text()).toBe(202);
 
-  // 발송 이력 표의 첫 줄(최신)이 이 공지다: 말머리·제목·채널·보낸 시각·전달 상태(core-svc가 없는 무대에서는 보내는 중으로 남는다)
+  // 발송 이력 표의 첫 줄(최신)이 이 공지다: 대상·말머리·제목·채널·보낸 시각·전달 상태(core-svc가 없는 무대에서는 보내는 중으로 남는다)
   const history = operatorPage.getByRole('table', { name: /발송 이력/ });
   // 첫 줄이라는 차례 자체가 확인할 값이라 first()를 쓴다
   const firstRow = history.locator('tbody > tr').first();
-  await expect(firstRow.getByRole('cell')).toHaveText(['[발생]', new RegExp(title), '콘솔 팝업', /\d{2}:\d{2}/, /보내는 중|\d+곳에 보냄/]);
+  await expect(firstRow.getByRole('cell')).toHaveText(['전체 파트너', '[발생]', new RegExp(title), '콘솔 팝업', /\d{2}:\d{2}/, /보내는 중|\d+곳에 보냄/]);
   // 보낸 사람은 표에 칸이 없어 같은 목록 API로 본다
   const list = await api(operatorPage, 'GET', '/v1/ops/partner-notices?limit=100');
   expect(list.status).toBe(200);

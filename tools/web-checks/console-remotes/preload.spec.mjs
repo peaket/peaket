@@ -31,7 +31,7 @@ test('F-03-2 T10 FE-T25 ① 대시보드를 그린 뒤 2초가 지나서야 명�
   const pr = await priorities(page);
   const req = countRequests(page, s.origin);
   const cmd = page.waitForResponse((r) => CMD_CHUNK.test(new URL(r.url()).pathname) && r.status() === 200);
-  await page.goto(`${s.origin}/dashboard?tab=live`);
+  await page.goto(`${s.origin}/dashboard?tab=live&event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01`);
   await expect(page.locator('[data-remote="queue"]')).toHaveCount(1);
   expect(req.count(CMD_CHUNK), '첫 화면 묶음에 명령 화면 덩어리가 없다').toBe(0);
   await cmd;
@@ -56,7 +56,7 @@ test('F-03-2 T10 FE-T17 ② 다음 단계 탭의 원격 미리 싣기도 같은 
   const rum = [];
   page.on('request', (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/_t/rum' && rum.push(r.postDataJSON()));
   // 원격 자리가 없는 T-30분 점검 탭에서 2초 뒤 미리 싣기
-  await page.goto(`${s.origin}/dashboard?tab=t30`);
+  await page.goto(`${s.origin}/dashboard?tab=t30&event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01`);
   await expect(page.locator('[data-remote]')).toHaveCount(0);
   await expect.poll(() => tries.count(q.entry), { timeout: 4 * PRELOAD_MS }).toBe(2);
   await expect.poll(() => tries.count(p.entry)).toBe(1);
@@ -78,7 +78,7 @@ test('F-03-2 T10 FE-T17 ③ 이미 실패한 원격을 2초 뒤 미리 싣기가
   const rum = [];
   page.on('request', (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/_t/rum' && rum.push(r.postDataJSON()));
   const cmd = page.waitForResponse((r) => CMD_CHUNK.test(new URL(r.url()).pathname) && r.status() === 200);
-  await page.goto(`${s.origin}/dashboard?tab=live`);
+  await page.goto(`${s.origin}/dashboard?tab=live&event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01`);
   await expect(page.getByRole('region', { name: '입장 비율·빈자리' }).filter({ hasText: '이 위젯만 불러오지 못했습니다' })).toHaveAttribute('data-remote-fail', 'integrity');
   expect(await tries.count(q.entry)).toBe(2);
   await expect.poll(() => rum.flatMap((b) => b.counters)).toEqual([{ name: 'remote_load_failed_total', labels: { remote: 'queue', reason: 'integrity' }, value: 1 }]);

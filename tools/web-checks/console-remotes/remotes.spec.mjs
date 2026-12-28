@@ -12,7 +12,8 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { countRequests, entryFile, entryOf, flipOneByte, stage, trackRemoteScripts, useAltQueue, writeList } from './forge.mjs';
 import { signInConsole } from '../lib/console-session.mjs';
 
-const DASH = '/dashboard?tab=live';
+// 회차를 고르지 않으면 위젯 대신 회차 고르기만 보인다
+const DASH = '/dashboard?tab=live&event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const TITLE = { queue: '입장 비율·빈자리', purchase: '결제사' };
 const CONTAINER = { queue: 'peaket_widget_queue', purchase: 'peaket_widget_purchase' };
 /** 정본 값: 진입 파일 시간 초과 5초 [가정](§4.5) */

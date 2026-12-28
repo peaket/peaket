@@ -19,10 +19,13 @@ const consoleRow = parseBudgetRows(readFileSync(path.join(repoRoot, 'docs/fronte
 const SCREEN_KB = Number(/더 받는 덩어리마다 (\d+)KB/.exec(consoleRow?.['첫 JS'] ?? '')?.[1]);
 const HOST_KB = Number(/호스트 (\d+)KB/.exec(consoleRow?.['첫 JS'] ?? '')?.[1]);
 const UUID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
+// 회차를 고르지 않으면 단계 탭 없이 회차 고르기만 보인다
+const DASHBOARD = `/dashboard?tab=live&event=${UUID}`;
 /** 관제 화면(주소 → 그 화면의 경로 덩어리 이름, apps/console-host/src/app/router.tsx webpackChunkName). 로그인은 셸 밖이다 */
 const SCREENS = [
   ['/login', 'scr-028'],
-  ['/dashboard?tab=live', 'scr-029'],
+  [DASHBOARD, 'scr-029'],
+  ['/dashboard/decisions', 'scr-029-decisions'],
   ['/commands', 'scr-030'],
   ['/audit', 'scr-031'],
   ['/compliance', 'scr-032'],
@@ -35,11 +38,13 @@ const SCREENS = [
   ['/scanner-devices', 'scr-053'],
   ['/investigations', 'scr-070'],
   [`/investigations/${UUID}`, 'scr-071'],
+  ['/research-exports', 'scr-069-research'],
   ['/accounts', 'scr-064'],
   ['/partners', 'scr-065'],
   ['/customers', 'scr-066'],
   ['/bot-review', 'scr-067'],
   ['/notices', 'scr-068'],
+  ['/notifications/templates', 'scr-073'],
   ['/no-such-screen', 'scr-059'],
 ];
 const chunkName = (p) => /^\/assets\/(scr-\d+(?:-[a-z]+)?)\.[0-9a-f]+\.chunk\.js$/.exec(p)?.[1];
@@ -82,9 +87,9 @@ test('F-03-2 T11 FE-T25 ① 관제: 로그인·대시보드 첫 화면에 다른
   expect(initial.size).toBeGreaterThan(0);
   const loaded = new Map();
   for (const [url, chunk] of SCREENS) loaded.set(url, await scriptsOf(browser, origin, url, chunk));
-  // 첫 화면(로그인·대시보드)에는 자기 화면 덩어리만(대시보드는 배치별 보드 scr-029-d 포함)
+  // 첫 화면(로그인·대시보드)에는 자기 화면 덩어리만(견본 보드 scr-029-board·scr-029-d는 받지 않는다)
   expect(loaded.get('/login').map(chunkName).filter(Boolean)).toEqual(['scr-028']);
-  expect(loaded.get('/dashboard?tab=live').map(chunkName).filter(Boolean).sort()).toEqual(['scr-029', 'scr-029-d']);
+  expect(loaded.get(DASHBOARD).map(chunkName).filter(Boolean)).toEqual(['scr-029']);
   // 셸 덩어리: 셸 안 모든 화면이 함께 받는 것(첫 HTML 스크립트 빼고)
   const inShell = SCREENS.filter(([u]) => u !== '/login').map(([u]) => loaded.get(u));
   const shell = new Set(inShell[0].filter((p) => !initial.has(p) && inShell.every((l) => l.includes(p))));
@@ -96,7 +101,7 @@ test('F-03-2 T11 FE-T25 ① 관제: 로그인·대시보드 첫 화면에 다른
     return gzipKB(texts);
   };
   // 첫 화면 묶음(로그인으로 들어온 첫 화면·대시보드로 바로 들어온 첫 화면)은 받은 스크립트 전체가 호스트 예산 안
-  const first = { '/login': await kbOf(loaded.get('/login')), '/dashboard?tab=live': await kbOf(loaded.get('/dashboard?tab=live')) };
+  const first = { '/login': await kbOf(loaded.get('/login')), [DASHBOARD]: await kbOf(loaded.get(DASHBOARD)) };
   expect(Object.entries(first).filter(([, kb]) => kb > HOST_KB), `첫 화면 ${HOST_KB}kB 넘음: ${JSON.stringify(first)}`).toEqual([]);
   const sizes = {};
   for (const [url, chunk] of SCREENS.filter(([u]) => u !== '/login')) {
@@ -116,7 +121,7 @@ test('F0112L ⑥ 관제 로그인·대시보드 첫 화면이 받는 모든 JS�
   expect(HOST_KB, '§5.8 관제 콘솔 호스트 예산').toBeGreaterThan(0);
   const app = APPS.find((a) => a.name === 'console');
   const origin = `http://${HOST}:${portOf(app, 'prod')}`;
-  for (const [url, chunk] of SCREENS.filter(([u]) => ['/login', '/dashboard?tab=live'].includes(u))) {
+  for (const [url, chunk] of SCREENS.filter(([u]) => ['/login', DASHBOARD].includes(u))) {
     const scripts = [];
     for (const p of await scriptsOf(browser, origin, url, chunk)) scripts.push({ p, text: await (await request.get(origin + p)).text() });
     expect(scripts.length, `${url}: 받은 스크립트가 없다`).toBeGreaterThan(1);

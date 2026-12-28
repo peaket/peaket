@@ -53,7 +53,7 @@ Chromium·Firefox에서 목록·상세·판단·접속기록 종결을 누른다
 
 ## core 켜기와 공지·홈 구성 실제 서버 확인(F-03-5-close T17)
 
-`PEAKET_CONSOLE_STAGE_CORE=1`이면 무대가 core-svc도 띄운다. 켜지 않으면 지금 무대와 같다(`console-commands`·`console-audit`은 그대로).
+`PEAKET_CONSOLE_STAGE_CORE=1`이면 무대가 core-svc도 띄운다. 켜지 않으면 core-svc 없이 뜬다(`console-commands`). 회차 이름(`GET /v1/ops/events`)은 core-svc가 답하므로, 회차가 보이는 화면에서 콘솔 오류 0을 보는 설정(`console-audit`·`console-webkit`·`console-fraud`)도 core를 켠다.
 
 - 같은 PostgreSQL에 `core` DB를 만들고 core 마이그레이션 뒤 역할 로그인 다섯(`core_app`·`core_partner`·`core_ops`·`core_search`·`core_notify`)을 만든다. core-svc는 슈퍼유저 연결로는 시작하지 않는다(ADR-0241 결정 7).
 - core-svc(`services/core-svc/dist/main.js`)는 identity gRPC를 쓰고, 이미지·좌석맵 작업자는 닿지 않는 주소다(이 무대는 배너 올리기·좌석맵을 부르지 않는다).
@@ -89,14 +89,14 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 
 | 파일 | 보는 것 | 엔진 |
 | --- | --- | --- |
-| `compliance-actions.spec.mjs` | T2-8·T2-9 통보 노출 차단 → 철회 복원(ops-svc가 core-svc 내부 경로를 부르고, core DB의 후기 `status`·`takedown_action`까지), T2-10·T2-11 자료 추출 요청 → 요청자가 아닌 commander 승인(재인증 act `AUTHORITY_DATA`, 패스키), T2-12 요청자 본인 승인 403 글, T2-13 운영 설정의 본인 이상 건 종결 막힘 | 차단·철회·본인 이상 건은 둘 다, 추출·승인은 Chromium만 |
+| `compliance-actions.spec.mjs` | T2-8·T2-9 통보 노출 차단 → 철회 복원(ops-svc가 core-svc 내부 경로를 부르고, core DB의 후기 `status`·`takedown_action`까지), T2-10·T2-11 자료 추출 요청 → 요청자가 아닌 commander 승인(재인증 act `AUTHORITY_DATA`, 패스키), T2-12 요청자 본인의 승인 단추 막힘과 직접 보낸 승인 403, T2-13 운영 설정의 본인 이상 건 종결 막힘 | 차단·철회·본인 이상 건은 둘 다, 추출·승인은 Chromium만 |
 | `command7.spec.mjs` | T2-14 승인된 공지 템플릿으로 명령 7 dry-run(템플릿 승인에 패스키 재인증) | Chromium만 |
-| `keyboard.spec.mjs` | FE-T18 2.1.4 ①~⑦ 한 글자 단축키(`?`)와 감사 리플레이 Space. core를 쓰지 않는다 | 둘 다(WebKit은 아래 HTTPS 무대) |
+| `keyboard.spec.mjs` | FE-T18 2.1.4 ①~⑦ 한 글자 단축키(`?`)와 감사 리플레이 Space | 둘 다(WebKit은 아래 HTTPS 무대) |
 
 - 통보 차단·철회는 ops-svc가 core-svc에 `x-peaket-internal-token`을 실어 부른다. 무대는 core를 켜면 ops-svc와 core-svc에 같은 `PEAKET_INTERNAL_TOKEN`을 주고(`POST /stage/ops/restart`로 다시 띄울 때도 같은 값), ops-svc에 `PEAKET_CORE_HTTP_URL`을 준다. core를 끈 무대에서는 차단·철회가 503 `compliance-core-unavailable`이다.
 - core 후기와 접속기록 이상 건은 생성 REST가 없어 시험이 무대 PostgreSQL에 `psql`로 넣는다(`/stage/status`의 `postgres.containerId`, DB `core`·`ops`).
 - 패스키 가상 인증기(CDP WebAuthn)는 Chromium만 있어 Firefox에서는 추출·승인·명령 7을 까닭과 함께 건너뛴다.
-- 자료 추출 원천이 아직 없어 승인 뒤 상태는 '승인됨'에 머문다(T2-11은 제출 기록 단추가 막힌 것까지만 본다).
+- 자료 추출 원천이 아직 없어 승인 뒤 상태는 '승인됨'에 머문다(T2-11은 제출 파일과 제출 기록 칸이 아직 없는 것까지만 본다).
 
 ```bash
 # 저장소 뿌리
@@ -107,7 +107,7 @@ PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host b
 PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-close
 ```
 
-- 실행 차례: `console-close`(HTTP, core 켬) → 무대를 내림 → `PEAKET_OPS_API_ORIGIN=https://localhost:4280`으로 다시 빌드 → `console-webkit`(아래 'HTTPS 무대', `webkit-https`와 `keyboard`) → 무대를 내림 → HTTP로 다시 빌드한 뒤 `console-commands`·`console-audit`(core 끔). 앞 무대가 떠 있으면 `reuseExistingServer`로 그 무대를 다시 쓰므로, core 켬·끔이나 HTTP·HTTPS가 바뀔 때마다 무대 프로세스를 내린다.
+- 실행 차례: `console-close`(HTTP, core 켬) → 무대를 내림 → `PEAKET_OPS_API_ORIGIN=https://localhost:4280`으로 다시 빌드 → `console-webkit`(아래 'HTTPS 무대', `webkit-https`와 `keyboard`) → 무대를 내림 → HTTP로 다시 빌드한 뒤 `console-audit`(core 켬) → 무대를 내림 → `console-commands`(core 끔). 앞 무대가 떠 있으면 `reuseExistingServer`로 그 무대를 다시 쓰므로, core 켬·끔이나 HTTP·HTTPS가 바뀔 때마다 무대 프로세스를 내린다.
 - Firefox가 뜨지 않는 PC는 `PEAKET_FIREFOX=system`을 더한다.
 - 콘솔 데모 빌드(`PEAKET_CONSOLE_DEMO=1`)는 이 무대에서 쓰지 않는다. 무대는 운영 빌드라 T2-13이 '자기 점검(시연)'이 없는 것을 본다.
 
@@ -238,7 +238,7 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 pnpm exec turbo run build --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle
 PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
 
-# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_FRAUD=1을 얹는다)
+# tools/web-checks (설정이 PEAKET_CONSOLE_STAGE_FRAUD=1과 PEAKET_CONSOLE_STAGE_CORE=1을 얹는다)
 PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-fraud
 ```
 

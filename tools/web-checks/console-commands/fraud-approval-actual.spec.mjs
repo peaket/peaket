@@ -80,9 +80,12 @@ const assertNoSecrets = async (page) => {
   expect(all).not.toMatch(/[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/);
 };
 
+/** 요청 목록의 그 승인 업무 줄. 목록은 승인 ID를 글로 보이지 않으므로 상세로 가는 링크로 찾는다 */
+const rowOf = (page, approvalId) => page.locator(`a[href="/cs/approvals/${approvalId}"]`);
+
 const openDetail = async (page, approvalId) => {
   await page.goto(`${status.previewUrl}/cs/approvals`);
-  await expect(page.getByText(approvalId)).toBeVisible({ timeout: 30_000 });
+  await expect(rowOf(page, approvalId)).toBeVisible({ timeout: 30_000 });
   await page.goto(`${status.previewUrl}/cs/approvals/${approvalId}`);
   await expect(page.locator('#fa-req')).toBeVisible({ timeout: 30_000 });
 };
@@ -250,11 +253,13 @@ test('LCH-310-S ⑰ C-T66 재인증 대화상자로 범위 줄여 승인 → 완
   await page.getByLabel(/계정 1/).check();
   await expect(approveButton(page)).toBeEnabled();
 
+  await expect(page.getByText(RESTRICT_TEXT, { exact: true })).toBeVisible();
+  await expect(page.getByText(CANCEL_TEXT, { exact: true })).toHaveCount(0);
+
   await approveButton(page).click();
   await reauthenticate(page, commander);
   await expect.poll(async () => approvalStatus(approval.approvalId), { timeout: 30_000, intervals: [500] }).toBe('DONE');
-  await expect(page.getByText(RESTRICT_TEXT, { exact: true })).toBeVisible();
-  await expect(page.getByText(CANCEL_TEXT, { exact: true })).toHaveCount(0);
+  await expect(page.getByText('승인한 조치를 실행했습니다', { exact: true })).toBeVisible();
   await expect(page.locator('#fa-req')).toContainText('승인됨');
 
   const detail = psql('ops', `select note || '|' || coalesce(detail->'excludedAccounts'->>0,'') || '|' || coalesce(detail->>'summaryViewedAt','') from fraud_case_event where case_id = '${approval.caseId}' and kind = 'ACTION_APPROVED'`);
@@ -296,7 +301,7 @@ test('LCH-310-S ⑱ 표 취소 실행 실패 표시와 다시 실행', async ({ 
 
 test('F04C ⑦ LCH-310-S ⑲ 실행 실패 승인은 목록에서 다시 찾아 상세로 돌아온다', async ({ page }) => {
   // IR-05: FAILED가 된 업무가 부정 예매 목록에서 사라지면 상세 주소를 아는 사람만 다시 실행할 수 있다.
-  // 목록은 승인 대기와 실행 실패를 함께 읽고, 실패 줄은 안내 글과 상세 링크를 단다.
+  // 목록은 처음에 승인 대기와 실행 실패를 함께 읽고, 다시 실행하는 법은 상세가 알린다.
   const issues = consoleIssues(page);
   const seeded = await seedFraud('f04c-7', ['cancel']);
   const approval = seeded.approvals[0];
@@ -308,22 +313,15 @@ test('F04C ⑦ LCH-310-S ⑲ 실행 실패 승인은 목록에서 다시 찾아 
   await reauthenticate(page, commander);
   await expect.poll(async () => approvalStatus(approval.approvalId), { timeout: 30_000, intervals: [500] }).toBe('FAILED');
 
-  // 부정 예매 목록(승인 업무 화면 위)에 실행 실패 줄이 남고, 상태 라벨·다시 실행 안내·상세 링크가 함께 보인다.
-  const row = page.locator('li', { hasText: approval.approvalId });
+  await page.goto(`${status.previewUrl}/cs/approvals`);
+  const row = rowOf(page, approval.approvalId);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(row).toContainText('실행 실패');
-  await expect(row).toContainText('상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다');
-  const detailLink = row.getByRole('link', { name: approval.approvalId });
-  await expect(detailLink).toHaveAttribute('href', `/cs/approvals/${approval.approvalId}`);
-
-  // 일반 승인 업무 목록에서도 같은 승인을 찾아 상세로 돌아온다.
-  await page.goto(`${status.previewUrl}/cs/approvals`);
-  const listed = page.locator('li', { hasText: approval.approvalId });
-  await expect(listed).toBeVisible({ timeout: 30_000 });
-  await listed.getByRole('link', { name: approval.approvalId }).click();
+  await row.click();
   await expect(page).toHaveURL(new RegExp(`/cs/approvals/${approval.approvalId}$`));
   await expect(page.locator('#fa-req')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#fa-req')).toContainText('실행 실패');
+  await expect(page.locator('#fa-act')).toContainText('같은 승인으로 다시 실행합니다');
   expect(issues, issues.join('\n')).toEqual([]);
   await assertNoSecrets(page);
 });

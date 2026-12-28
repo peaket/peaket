@@ -13,6 +13,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { signIn } from './accounts.mjs';
+import { complianceDetail as detail, complianceList as list, findingCard } from './compliance-ui.mjs';
 import { stageStatus } from './stage-client.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-9/', import.meta.url));
@@ -28,8 +29,6 @@ const SELF_LINE = '자기 점검(시연) 1건 — 다른 사람의 확인이 아
 const PERIOD = { chromium: '2025-01', firefox: '2025-02' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const list = (page) => page.locator('section[aria-labelledby="comp-list-h"]');
-const detail = (page) => page.locator('section[aria-labelledby="comp-detail-h"]');
 const summaryRegion = (page) => page.getByRole('region', { name: SUMMARY_TITLE, exact: true });
 
 function track(page) {
@@ -152,7 +151,7 @@ test('F-03-9 T2 C-T60 ⑭ 데모 무대에서 자기 점검(시연)으로 종결
     await expect(region.locator('span.badge', { hasText: /^데모 환경$/ }), DEMO_BUILD_REQUIRED).toHaveCount(1);
 
     // 본인 이상 건을 화면에서 자기 점검(시연)으로 종결한다(사후조치는 화면 기본값 '조치 없음')
-    const selfCard = detail(page).locator('div.card-flat').filter({ hasText: fx.commanderId }).filter({ hasText: '수동 검토' });
+    const selfCard = findingCard(detail(page), '수동 검토', fx.commanderId);
     await expect(selfCard).toHaveCount(1);
     await selfCard.getByLabel('확인한 사유(소명)', { exact: true }).fill(`F-03-9 T2 ${engine} 본인 접속기록 확인(시연)`);
     const resolved = page.waitForResponse((r) => new URL(r.url()).pathname === `/v1/ops/compliance/access-findings/${fx.selfFindingId}/resolution` && r.request().method() === 'POST', { timeout: API_TIMEOUT });

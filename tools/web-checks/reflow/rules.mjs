@@ -204,6 +204,9 @@ export const REFLOW_PAGES = [
   { app: 'partner', locale: 'ko', path: '/settings/team' },
   { app: 'partner', locale: 'ko', path: '/settings/webhooks' },
   { app: 'console', locale: 'ko', path: '/dashboard' },
+  // 회차를 고르지 않은 대시보드에는 단계 탭과 위젯이 없다(ADR-0648). 고른 회차의 판매 중 탭과 명령 화면을 따로 본다
+  { app: 'console', locale: 'ko', path: '/dashboard?tab=live&event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01' },
+  { app: 'console', locale: 'ko', path: '/commands?event=0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01' },
   // GAT-340(F-05-8): CS 처리함·승인 업무·회차 취소 판정·팬 조회의 휴대폰 1열·태블릿 2열 배치.
   // 회차 취소는 목업 요청 ID(cr-lumen-r1)와 같은 실제 경로 꼴을 쓴다(운영은 없는 건이면 안내 화면).
   { app: 'console', locale: 'ko', path: '/cs/inbox' },

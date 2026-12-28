@@ -38,11 +38,13 @@ const createByRest = (page) =>
   );
 const receiveByRest = (page, exportId) => page.evaluate(async (id) => (await fetch(`/v1/ops/research-exports/${id}`)).status, exportId);
 
+/** 대시보드에서 지켜보던 회차가 메뉴를 옮겨도 이어져 회차 칸이 채워져 열린다(ADR-0648) */
 async function openForm(page) {
-  await page.goto('/dashboard');
+  await page.goto(`/dashboard?event=${research.eventId}`);
   await page.getByRole('navigation').getByRole('link', { name: '연구 리플레이' }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: '연구 리플레이' })).toBeVisible();
-  await page.getByLabel('회차 ID').fill(research.eventId);
+  await expect(page).toHaveURL(new RegExp(`/research-exports\\?event=${research.eventId}$`));
+  await expect(page.getByRole('button', { name: /^회차\(필수\)/ })).not.toContainText('회차를 골라 주세요');
   await page.getByLabel('사유').fill(REASON);
 }
 const submit = (page) => page.getByRole('button', { name: '연구 내보내기 만들기' }).click();

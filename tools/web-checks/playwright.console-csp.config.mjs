@@ -18,7 +18,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: [['list'], ['junit', { outputFile: 'reports/console-csp.junit.xml' }]],
   use: { trace: 'retain-on-failure' },
-  // Trusted Types 정책 이름·위반 보고는 세 엔진이 모두 지원한다(Baseline 2026-02). 무거운 관제 화면 16개 순회라 대표 엔진 Chromium으로 돈다(TA-P16)
+  // Trusted Types 정책 이름·위반 보고는 세 엔진이 모두 지원한다(Baseline 2026-02). 무거운 관제 화면 전부를 도는 순회라 대표 엔진 Chromium으로 돈다(TA-P16)
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: EXTERNAL_SERVERS
     ? undefined

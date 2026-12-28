@@ -16,6 +16,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { signIn } from './accounts.mjs';
+import { badge, complianceDetail as detail, complianceList as list, findingCard } from './compliance-ui.mjs';
 import { stageStatus } from './stage-client.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-7/', import.meta.url));
@@ -34,14 +35,6 @@ const RESOLVED_EVENT = 'ACCESS_FINDING_RESOLVED';
 /** 엔진마다 다른 이상 건 규칙과 그 화면 이름(T2-13과 같은 표. 같은 점검·같은 대상의 유일 색인을 엔진끼리 나눈다) */
 const SELF_RULE = { chromium: ['MANUAL_REVIEW', '수동 검토'], firefox: ['OUT_OF_SCOPE', '권한 밖 조회'] };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const list = (page) => page.locator('section[aria-labelledby="comp-list-h"]');
-const detail = (page) => page.locator('section[aria-labelledby="comp-detail-h"]');
-/**
- * 상태 배지(배지 요소 `span.badge` 가운데 글이 정확히 그 말인 것). 같은 글로 시작하는 단추('자기 점검(시연)으로 종결', '이상 건 종결')와 가른다.
- * 배지들을 묶는 `<span class="row">`는 잡지 않는다 — 남이 대상인 열린 건은 묶음 글도 '열림' 하나라 엄격 모드 위반이 났다(TI-01, AccessReviewPanel 이상 건 줄)
- */
-const badge = (scope, text) => scope.locator('span.badge', { hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
 
 function track(page) {
   const errors = [];
@@ -138,7 +131,7 @@ async function openReviews(page) {
 /**
  * 이번 달 점검 상세를 고른 채로 check(상세 영역)가 통과할 때까지 본다.
  * 콘솔이 문서를 연 직후 화면을 한 번 더 그리는 일이 있다(기준 트리 무대 trace: 화면의 /me·점검 목록 GET이 약 0.2초 뒤 한 번 더 나가고,
- * 고른 상세가 '왼쪽 목록에서 건을 고르세요.'로 풀림). 그래서 상세가 풀려 있으면 다시 고르고, 그 안에서 check를 다시 본다(고정 대기 없음).
+ * 고른 상세가 '목록에서 건을 고르세요.'로 풀림). 그래서 상세가 풀려 있으면 다시 고르고, 그 안에서 check를 다시 본다(고정 대기 없음).
  * check 안의 단언은 STEP 한도를 쓴다. 끝내 통과하지 못하면 마지막 단언의 실패 글(까닭 글 포함)이 그대로 보인다.
  * @param {import('@playwright/test').Page} page
  * @param {(d: import('@playwright/test').Locator) => Promise<void>} [check]
@@ -155,9 +148,9 @@ async function onReview(page, check = async () => {}) {
   return d;
 }
 
-// 이상 건 카드는 역할 이름이 없어 T2-13과 같은 카드 틀로 찾고, 대상 계정과 규칙 이름으로 좁힌다. 로케이터는 부를 때마다 다시 찾으므로 다시 그려도 쓸 수 있다
-const selfCardOf = (d) => d.locator('div.card-flat').filter({ hasText: fx.commanderId }).filter({ hasText: fx.ruleLabel });
-const otherCardOf = (d) => d.locator('div.card-flat').filter({ hasText: fx.otherSubject });
+// 로케이터는 부를 때마다 다시 찾으므로 다시 그려도 쓸 수 있다
+const selfCardOf = (d) => findingCard(d, fx.ruleLabel, fx.commanderId);
+const otherCardOf = (d) => findingCard(d, fx.ruleLabel, fx.otherSubject);
 
 /** 카드의 사유를 적고 단추를 한 번 누른 뒤 그 이상 건의 종결 요청 응답을 돌려준다. 나간 종결 요청(경로)도 센다 */
 async function resolveFrom(page, cardOf, buttonName, findingId, reason) {
@@ -244,7 +237,7 @@ test.describe.serial('F-03-7 T2-15 C-T60 데모 환경 자기 점검(시연) 성
     const selfNow = selfCardOf(detail(page));
     await expect(badge(selfNow, '종결')).toBeVisible();
     await expect(badge(selfNow, SELF_REVIEW_DEMO)).toBeVisible();
-    await expect(selfNow.getByRole('button', { name: SELF_BUTTON, exact: true })).toBeDisabled();
+    await expect(selfNow.getByRole('button', { name: SELF_BUTTON, exact: true })).toHaveCount(0);
 
     // 문서를 새로 읽어 다시 열어도 서버에 남은 값으로 그대로 보인다(종결 응답만 보고 그린 배지가 아니다)
     await openReviews(page);

@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPreviewServer } from '../../../apps/console-host/scripts/preview-server.mjs';
+import { SESSION } from '../lib/console-session.mjs';
 import { startOpsStub } from './ops-stub.mjs';
 
 export const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -112,6 +113,11 @@ export async function startStage(build, o = {}) {
   const ops = o.ops ?? (await startOpsStub());
   const port = PREVIEW_PORTS[build];
   const server = createPreviewServer({ dist: dir, env: { PEAKET_OPS_API_ORIGIN: PREVIEW_ORIGINS[build], PEAKET_OPS_PROXY_TARGET: ops.origin } });
+  // 미리보기 서버의 화면 문 앞(scripts/access-gate.mjs)은 로그인 쿠키가 없으면 로그인 화면으로 넘긴다. 재는 것은 로그인한 사람의 화면이다.
+  // 브라우저 쪽에서 요청을 가로채면 잰 시간이 달라지므로 서버가 받은 요청에 쿠키를 싣는다
+  server.prependListener('request', (req) => {
+    req.headers.cookie ??= SESSION;
+  });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);

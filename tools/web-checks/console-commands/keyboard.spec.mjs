@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { signIn } from './accounts.mjs';
 import { stageStatus } from './stage-client.mjs';
-import { catalog, commandList, formSection, pickCommand } from './ui.mjs';
+import { catalog, commandHistory, formSection, pickCommand } from './ui.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-7/', import.meta.url));
 const API_TIMEOUT = 30_000;
@@ -106,7 +106,7 @@ async function setSingleKey(page, on) {
 async function openCommandsScreen(page) {
   await navigateSettled(page, () => page.goto(`${status.previewUrl}/commands?event=${randomUUID()}`));
   await expect(catalog(page)).toBeVisible({ timeout: API_TIMEOUT });
-  await expect(commandList(page)).toBeVisible();
+  await expect(commandHistory(page)).toBeVisible();
 }
 
 async function api(page, method, path, body, headers = {}) {
@@ -215,14 +215,14 @@ test('FE-T18 2.1.4 ② /me 스위치로 켜면 저장되어 새로 읽어도 켜
   await page.keyboard.press('Escape');
 });
 
-test('FE-T18 2.1.4 ③ 켠 상태에서 입력 칸(명령 목록 검색)에 초점이 있으면 ?는 글자로 들어가고 안내를 열지 않는다', async () => {
+test('FE-T18 2.1.4 ③ 켠 상태에서 입력 칸(명령 기록 찾기)에 초점이 있으면 ?는 글자로 들어가고 안내를 열지 않는다', async () => {
   const { page, errors } = main;
   await setSingleKey(page, true);
   errors.splice(0);
   await openCommandsScreen(page);
   await expectOpensFromBody(page);
 
-  const search = commandList(page).getByLabel('검색', { exact: true });
+  const search = commandHistory(page).getByLabel('불러온 기록에서 찾기');
   await search.focus();
   await pressQuestion(page);
   await expect(shortcuts(page)).toHaveCount(0);
@@ -230,14 +230,14 @@ test('FE-T18 2.1.4 ③ 켠 상태에서 입력 칸(명령 목록 검색)에 초�
   expectNoConsoleErrors(errors);
 });
 
-test('FE-T18 2.1.4 ④ 켠 상태에서 선택 상자(그 밖의 명령의 명령 고르기)에 초점이 있으면 ?는 안내를 열지 않는다', async () => {
+test('FE-T18 2.1.4 ④ 켠 상태에서 선택 상자(명령 기록의 상태 고르기)에 초점이 있으면 ?는 안내를 열지 않는다', async () => {
   const { page, errors } = main;
   await setSingleKey(page, true);
   errors.splice(0);
   await openCommandsScreen(page);
   await expectOpensFromBody(page);
 
-  const select = page.locator('section[aria-labelledby="more-h"]').getByRole('combobox', { name: '명령', exact: true });
+  const select = commandHistory(page).getByRole('combobox', { name: '상태', exact: true });
   await select.focus();
   await expect(select).toBeFocused();
   await pressQuestion(page);
@@ -250,7 +250,7 @@ test('FE-T18 2.1.4 ⑤ 켠 상태에서 편집 영역(명령 사유 글 상자, 
   await setSingleKey(page, true);
   errors.splice(0);
   await openCommandsScreen(page);
-  await pickCommand(page, '명령 1');
+  await pickCommand(page, '동시 입장 목표');
   await expectOpensFromBody(page);
 
   const reason = formSection(page).locator('#cmd-form-reason');

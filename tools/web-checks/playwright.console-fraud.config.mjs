@@ -27,8 +27,9 @@ export default defineConfig({
   webServer: [
     {
       command: 'node console-commands/stage.mjs',
-      // 바깥 환경 값(PEAKET_STAGE_DOCKER_SLOT·OWNER)은 그대로 두고 부정 예매 승인 덧붙임만 켠다
-      env: { ...process.env, PEAKET_CONSOLE_STAGE_FRAUD: '1' },
+      // 바깥 환경 값(PEAKET_STAGE_DOCKER_SLOT·OWNER)은 그대로 두고 부정 예매 승인 덧붙임과 core를 켠다.
+      // 상세의 공연 회차 이름(GET /v1/ops/events)은 core-svc가 답한다. core가 없으면 404가 콘솔 오류로 남는다
+      env: { ...process.env, PEAKET_CONSOLE_STAGE_CORE: '1', PEAKET_CONSOLE_STAGE_FRAUD: '1' },
       url: `http://127.0.0.1:${STAGE_PORT}/health`,
       reuseExistingServer: false,
       // [가정] PostgreSQL·Valkey·마이그레이션·합본·identity·ops·미리보기까지(계획 §3.4)

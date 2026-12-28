@@ -9,9 +9,11 @@ import {
   card,
   confirmKillSwitch,
   fillReason,
+  catalogButton,
   formSection,
   openCommands,
   pickCommand,
+  pickPgFallback,
   postJson,
   reauthenticate,
   selectCommand,
@@ -62,7 +64,7 @@ test('F-03-4 T13 C-T46 ①-1 실제 서버로 commander가 재인증해 명령 3
   const eventId = eventOf();
   const reason = reasonOf('T13 킬스위치');
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 3');
+  await pickCommand(commanderPage, '판매 일시정지');
   await fillReason(commanderPage, reason);
 
   const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 120_000 });
@@ -109,24 +111,17 @@ test('F-03-4 T14 C-T46 ③-1·④-5 실제 서버로 operator의 명령 3과 재
   const eventId = eventOf();
   const reason = reasonOf('T14 킬스위치');
 
-  // operator 콘솔: 명령 3 단추가 막혀 있고 이유 글이 늘 보인다(d5 §7.3 CMP-036 disabled)
+  // operator 콘솔: 명령 내기 목록의 명령 3이 막혀 있고 이유 글이 늘 보인다(d5 §7.3 CMP-036 disabled)
   await openCommands(operatorPage, eventId);
-  await pickCommand(operatorPage, '명령 3');
-  const blocked = formSection(operatorPage).getByRole('button', { name: '! 판매를 전면 중단합니다', exact: true });
+  const blocked = catalogButton(operatorPage, '판매 일시정지');
   await expect(blocked).toHaveAttribute('aria-disabled', 'true');
   const describedBy = await blocked.getAttribute('aria-describedby');
   expect(describedBy).toBeTruthy();
   await expect(operatorPage.locator(`#${describedBy}`)).toHaveText('판매 일시정지는 commander만 실행할 수 있습니다');
-  let operatorPosts = 0;
-  const countPost = (r) => {
-    if (r.url().endsWith('/v1/ops/commands') && r.method() === 'POST') operatorPosts += 1;
-  };
-  operatorPage.on('request', countPost);
-  // d5는 aria-disabled(초점은 받는다)라 실제 누름을 받는다. Playwright는 aria-disabled를 기본으로 막으므로 force로 누른다
-  await blocked.click({ force: true });
-  await operatorPage.waitForTimeout(700);
-  operatorPage.off('request', countPost);
-  expect(operatorPosts, '막힌 단추를 눌렀는데 요청이 나갔다').toBe(0);
+  // d5는 aria-disabled(초점은 받는다)라 초점을 두고 누를 수 있다. 눌러도 작성 판이 열리지 않아 보낼 길이 없다
+  await blocked.press('Enter');
+  await expect(blocked).toHaveAttribute('aria-pressed', 'false');
+  await expect(formSection(operatorPage)).toHaveCount(0);
 
   // operator 쿠키·신원으로 같은 본문을 직접 보내면 403(서버가 막는다)
   const operatorDirect = await postJson(operatorPage, '/v1/ops/commands', {
@@ -139,7 +134,7 @@ test('F-03-4 T14 C-T46 ③-1·④-5 실제 서버로 operator의 명령 3과 재
 
   // commander가 실제로 명령 3을 낸다
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 3');
+  await pickCommand(commanderPage, '판매 일시정지');
   await fillReason(commanderPage, reason);
   const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 120_000 });
   await submitForm(commanderPage, '! 판매를 전면 중단합니다');
@@ -170,7 +165,7 @@ test('F-03-4 T14 C-T46 ③-1·④-5 실제 서버로 operator의 명령 3과 재
   await expect(card(commanderPage)).toContainText('재개 승인을 기다립니다');
   // 요청자 본인에게는 승인 단추가 없다(openapi canApprove=false)
   await expect(card(commanderPage).getByRole('button', { name: '재개 승인', exact: true })).toHaveCount(0);
-  await expect(card(commanderPage)).toContainText('요청자 본인은 승인할 수 없습니다');
+  await expect(card(commanderPage)).toContainText('되돌리기를 요청한 본인은 승인할 수 없습니다');
 
   // operator 콘솔에서 재인증해 승인한다 → 두 콘솔 모두 REVERTED
   await openCommands(operatorPage, eventId);
@@ -199,9 +194,7 @@ test('F-03-4 T15 ① 실제 서버로 명령 6(이 회차, toPg) 요청 → oper
   const reason = reasonOf('T15 결제사 전환');
 
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 6');
-  await expect(formSection(commanderPage).getByLabel('이 회차')).toBeChecked();
-  await formSection(commanderPage).getByLabel('보낼 결제사').selectOption('TOSS');
+  await pickPgFallback(commanderPage, 'TOSS');
   await fillReason(commanderPage, reason);
   const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 120_000 });
   await submitForm(commanderPage, '전환 요청');
@@ -223,10 +216,10 @@ test('F-03-4 T15 ① 실제 서버로 명령 6(이 회차, toPg) 요청 → oper
   await expect(card(commanderPage)).toContainText('적용 확인', { timeout: 20_000 });
   await expect(card(operatorPage)).toContainText('적용 확인', { timeout: 20_000 });
 
-  // 되돌리기(Degraded 모두 해제): commander 1인·재인증 → REVERTED
+  // 되돌리기(전환 해제): commander 1인·재인증 → REVERTED
   await select(commanderPage, reason);
   const revertPosted = commanderPage.waitForResponse((r) => r.url().endsWith('/reversions') && r.request().method() === 'POST', { timeout: 120_000 });
-  await card(commanderPage).getByRole('button', { name: 'Degraded 모두 해제', exact: true }).click();
+  await card(commanderPage).getByRole('button', { name: '전환 해제', exact: true }).click();
   await commanderPage.locator('#revert-reason').fill('결제사 응답이 정상으로 돌아와 전환을 해제합니다(시험)');
   await commanderPage.getByRole('button', { name: '다시 인증하고 해제', exact: true }).click();
   await reauthenticate(commanderPage, commander);
@@ -243,7 +236,7 @@ test('F-03-4 T15 ② 실제 서버로 명령 1 dry-run 응답과 화면이 같�
   const reason = reasonOf('T15 목표 조정');
 
   await openCommands(commanderPage, eventId);
-  await pickCommand(commanderPage, '명령 1');
+  await pickCommand(commanderPage, '동시 입장 목표');
   await formSection(commanderPage).getByLabel('새 동시 입장 목표(명)').fill('3000');
   const dryRunPosted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST', { timeout: 60_000 });
   await fillReason(commanderPage, reason);
@@ -261,28 +254,27 @@ test('F-03-4 T15 ② 실제 서버로 명령 1 dry-run 응답과 화면이 같�
   if (dry.reauthRequired) await expect(panel).toContainText('보내기 전에 다시 인증합니다');
   else await expect(panel).not.toContainText('보내기 전에 다시 인증합니다');
 
-  // 서버가 준 예측 줄을 화면이 값·식·넣은 값·가정과 함께 그대로 그린다. 센 값과 세지 못한 값도 서버 응답 그대로다.
-  if (dry.predicted.length > 0) {
-    await expect(panel).toContainText('예측 값(식으로 계산한 값)');
-    for (const p of dry.predicted) {
-      await expect(panel).toContainText(p.key);
-      await expect(panel).toContainText(p.value.toLocaleString('ko-KR'));
-      await expect(panel).toContainText(`식: ${p.formula}`);
-      for (const [k, v] of Object.entries(p.inputs)) await expect(panel).toContainText(`${k} ${v.toLocaleString('ko-KR')}`);
-      for (const a of p.assumptions) await expect(panel).toContainText(a);
-    }
-  } else {
-    // 무대의 ops-svc에는 BAT-365 센 값 원천이 아직 연결되지 않아 예측을 만들 수 없다(계획 '시험 결과'의 남은 위험).
-    // 화면은 0이나 빈 숫자를 지어내지 않고 서버의 '세지 못함'만 그린다.
-    await expect(panel).not.toContainText('예측 값(식으로 계산한 값)');
-    expect(dry.unavailable.length).toBeGreaterThan(0);
-    await expect(panel).toContainText('세지 못한 값');
-    for (const u of dry.unavailable) await expect(panel).toContainText(`${u.key}: 세지 못함 · ${u.reason}`);
+  // 서버 기록의 칸 이름·까닭 코드는 사람이 읽는 글로 바뀌어 나온다. 여기서는 줄 수와 값이 서버 응답과 같고, 코드가 새지 않는지 본다
+  const facts = (heading) => panel.locator('div').filter({ has: commanderPage.getByRole('heading', { name: heading, exact: true }) }).getByRole('listitem');
+  const shown = (value) => value.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+  const [counted, predicted] = [facts('지금 센 값'), facts('예측 값(식으로 계산한 값)')];
+  await expect(counted).toHaveCount(dry.counted.length);
+  for (const [i, c] of dry.counted.entries()) await expect(counted.nth(i)).toContainText(shown(c.value));
+  // 예측 줄은 식·넣은 값·가정을 함께 보인다(control-tower §4). 차례는 서버가 준 그대로다
+  await expect(predicted).toHaveCount(dry.predicted.length);
+  for (const [i, p] of dry.predicted.entries()) {
+    await expect(predicted.nth(i)).toContainText(shown(p.value));
+    await expect(predicted.nth(i)).toContainText('식: ');
+    for (const v of Object.values(p.inputs)) await expect(predicted.nth(i)).toContainText(shown(v));
+    if (p.assumptions.length > 0) await expect(predicted.nth(i)).toContainText('가정: ');
   }
-  if (dry.counted.length > 0) {
-    for (const c of dry.counted) await expect(panel).toContainText(`${c.key}: ${c.value.toLocaleString('ko-KR')}`);
-  }
-  for (const [k, v] of Object.entries(dry.limits)) await expect(panel).toContainText(`${k} ${v.toLocaleString('ko-KR')}`);
+  await expect(facts('세지 못한 값')).toHaveCount(dry.unavailable.length);
+  await expect(facts('세지 못한 값').filter({ hasText: '세지 못함 · ' })).toHaveCount(dry.unavailable.length);
+  expect(dry.counted.length + dry.predicted.length + dry.unavailable.length, '서버가 준 줄이 하나도 없다').toBeGreaterThan(0);
+  for (const { key } of [...dry.counted, ...dry.predicted, ...dry.unavailable]) await expect(panel, `칸 이름 ${key}이 화면에 그대로 있다`).not.toContainText(key);
+  await expect(panel).not.toContainText('이름을 모르는 값');
+  await expect(panel).toContainText(`동시 입장 최대 ${dry.limits.admissionTargetMax.toLocaleString('ko-KR')}명`);
+  await expect(panel).toContainText(`동시 입장 최소 ${dry.limits.admissionTargetMin.toLocaleString('ko-KR')}명`);
 
   const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 60_000 });
   await submitForm(commanderPage, '보내기');
@@ -307,7 +299,7 @@ test('F-03-4 T16 C-T7 ②-9 실제 서버로 닿지 않는 받는 곳 하나에 
   try {
     await restartOps({ admissionAddrs: [good, dead] });
     await openCommands(commanderPage, eventId);
-    await pickCommand(commanderPage, '명령 1');
+    await pickCommand(commanderPage, '동시 입장 목표');
     await formSection(commanderPage).getByLabel('새 동시 입장 목표(명)').fill('2500');
     await fillReason(commanderPage, reason);
     const posted = commanderPage.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: 60_000 });

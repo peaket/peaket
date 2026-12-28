@@ -58,6 +58,13 @@ const MOVING = {
     kafkaLag: { ...fixed.kafkaLag, value: 100 + wave(turn, 211) },
   }),
   'ops-diagnostics.summary': (turn) => ({ rumInpP75Ms: 100 + wave(turn, 61), rumLcpP75Ms: 1_000 + wave(turn, 503) }),
+  'queue-entry-throughput.summary': (turn) => ({ perSecond: 150 + wave(turn, 83), admittedPerMinute: 600 + wave(turn, 101) }),
+  'purchase-seat-hold.summary': (turn) => ({ perSecond: 40 + wave(turn, 53), p99Seconds: (20 + wave(turn, 29)) / 1_000 }),
+  'purchase-payment-budget.summary': (turn) => ({ confirmedCount: 300 + wave(turn, 79) }),
+  'bot-block.summary': (turn) => ({ verdictCount: 4_000 + wave(turn, 307), challengeCount: 100 + wave(turn, 71) }),
+  'verification.summary': (turn) => ({ challengeCount: 100 + wave(turn, 71), appealCount: wave(turn, 43) }),
+  'purchase-funnel.summary': (turn, { fixed }) => ({ stages: fixed.stages.map((s) => ({ ...s, count: s.count + wave(turn, 113) })) }),
+  'queue-order.summary': (turn) => ({ userExpiredCount: 10 + wave(turn, 73) }),
 };
 
 /** 위젯 값 하나. 그래프 창(series)은 조회에만 싣는다 */

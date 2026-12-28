@@ -32,8 +32,8 @@ const EVENT_A = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const EVENT_B = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02';
 const livePath = (eventId) => `/dashboard?tab=live&event=${eventId}`;
 const SALES = '[data-widget="rt-sales.summary"]';
-/** 판매 중 탭이 구독하는 위젯 키 수(입장 비율·결제사·실시간 표·버짓·포화도·진단) */
-const LIVE_TAB_KEYS = 6;
+/** 판매 중 탭이 구독하는 위젯 키 수(단계별 전환·버짓·입장 비율·결제사·실시간 표·포화도·대기 순서·진단) */
+const LIVE_TAB_KEYS = 8;
 const POLL_MS = 60_000;
 
 function readArgs() {
@@ -288,14 +288,14 @@ function consoleActions(run, stage, page, { tabletLayout = false } = {}) {
 }
 
 /** 조작 한 바퀴. 누른 시간을 into에 적는다 */
-async function consoleCycle(run, { press, go }, atMs, into) {
+async function consoleCycle(run, page, { press, go }, atMs, into) {
   const steps = [() => press('t0', into), () => press('live', into), () => go(EVENT_B), () => go(EVENT_A), () => press('commands', into), () => press('dashboard', into)];
   for (const [i, step] of steps.entries()) {
     await run.until(atMs + i * STEP_MS);
     await step();
   }
-  // 메뉴의 대시보드 주소에는 회차와 탭이 없다
-  await go(EVENT_A);
+  // 메뉴로 돌아와도 보던 회차를 이어 본다(ADR-0648). 같은 회차라 새 흐름은 열리지 않고, 표본이 견주는 주소로 탭만 맞춘다
+  await run.action(() => goInApp(page, livePath(EVENT_A)));
 }
 
 /** 같은 화면에서 판매 중 → T=0 → 판매 중으로 다녀오며 스냅숏 셋을 찍는다. 떠난 위젯의 유예가 끝나기를 기다린다 */
@@ -356,7 +356,7 @@ async function runConsole(run, browser, stage) {
   await followPlan(run, [
     ...steady.map((w) => ({ atMs: w.endMs, work: () => (record.stream.delivered += stats.widgetEvents - sentBefore) })),
     { atMs: plan.burst.startMs, work: () => stage.ops.startBurst() },
-    ...plan.cycles.map((c) => ({ atMs: c.atMs, work: (atMs) => consoleCycle(run, actions, atMs, record.interactions.desktop) })),
+    ...plan.cycles.map((c) => ({ atMs: c.atMs, work: (atMs) => consoleCycle(run, desktop.page, actions, atMs, record.interactions.desktop) })),
     ...plan.hides.map((h) => ({ atMs: h.atMs, work: (atMs) => hide(atMs, h.durationMs) })),
     ...steady.map((w) => ({ atMs: w.startMs, work: () => (sentBefore = stats.widgetEvents) })),
     ...plan.sampleMs.map((atMs) => ({
@@ -385,7 +385,7 @@ async function runConsole(run, browser, stage) {
   const tablet = await openConsole(browser, run, stage, { viewport: TABLET, cpuSlowdown: TABLET_CPU_SLOWDOWN });
   const onTablet = consoleActions(run, stage, tablet.page, { tabletLayout: true });
   // 데스크톱과 같은 사이를 두고 돈다. 처음 여는 일이 조작 시간에 섞이지 않게 한 사이 뒤에 시작한다
-  for (let i = 0; i < plan.cycles.length; i += 1) await consoleCycle(run, onTablet, run.now() + STEP_MS, record.interactions.tablet);
+  for (let i = 0; i < plan.cycles.length; i += 1) await consoleCycle(run, tablet.page, onTablet, run.now() + STEP_MS, record.interactions.tablet);
   await tablet.close();
 }
 

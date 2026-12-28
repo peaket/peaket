@@ -22,7 +22,7 @@ process.env.PEAKET_CONSOLE_COMMANDS_STAGE = STAGE_ORIGIN;
 
 export default defineConfig({
   testDir: './console-commands',
-  // F-03-7-close: FE-T18 2.1.4 한 글자 단축키(keyboard.spec.mjs)도 같은 HTTPS 무대에서 WebKit으로 돈다(core는 쓰지 않는다)
+  // F-03-7-close: FE-T18 2.1.4 한 글자 단축키(keyboard.spec.mjs)도 같은 HTTPS 무대에서 WebKit으로 돈다
   testMatch: /(webkit-https|keyboard)\.spec\.mjs$/,
   timeout: 300_000,
   expect: { timeout: 20_000 },
@@ -44,8 +44,10 @@ export default defineConfig({
       // 자기 서명 인증서라 무대 준비 확인도 검증을 끈다(use.ignoreHTTPSErrors와 별개 설정)
       ignoreHTTPSErrors: true,
       reuseExistingServer: !process.env.CI,
-      timeout: 420_000,
+      timeout: 600_000,
       env: {
+        // 회차 이름(GET /v1/ops/events)은 core-svc가 답한다. core가 없으면 회차가 있는 화면마다 404가 콘솔 오류로 남는다
+        PEAKET_CONSOLE_STAGE_CORE: '1',
         PEAKET_CONSOLE_COMMANDS_HTTPS: '1',
         PEAKET_PREVIEW_TLS_PFX: TLS_PFX,
         PEAKET_PREVIEW_TLS_PFX_PASSPHRASE: TLS_PASSPHRASE,

@@ -21,6 +21,7 @@ const CONSOLE_POLICIES = ['peaket', 'peaket-webpack-host', 'peaket-webpack-queue
 const SCREENS = [
   ['/login', 'scr-028'],
   ['/dashboard', 'scr-029'],
+  ['/dashboard/decisions', 'scr-029-decisions'],
   ['/commands', 'scr-030'],
   ['/audit', 'scr-031'],
   ['/compliance', 'scr-032'],
@@ -28,15 +29,18 @@ const SCREENS = [
   ['/cs/approvals', 'scr-046'],
   [`/cancellations/${UUID}`, 'scr-047'],
   [`/sale-reviews/${UUID}`, 'scr-048'],
+  [`/production-images/${UUID}`, 'scr-048-images'],
   ['/settlements', 'scr-049'],
   ['/scanner-devices', 'scr-053'],
   ['/investigations', 'scr-070'],
   [`/investigations/${UUID}`, 'scr-071'],
+  ['/research-exports', 'scr-069-research'],
   ['/accounts', 'scr-064'],
   ['/partners', 'scr-065'],
   ['/customers', 'scr-066'],
   ['/bot-review', 'scr-067'],
   ['/notices', 'scr-068'],
+  ['/notifications/templates', 'scr-073'],
   ['/no-such-screen', 'scr-059'],
 ];
 
@@ -110,7 +114,7 @@ test('F-03-1 T12 [ASVS v5.0.0-3.2.2] 관제 운영 빌드를 묶음 C 헤더로 
 
   // 대시보드 판매 중 탭: 원격 둘의 진입 파일(remotes.json 정식 주소, 한 파일)을 실제로 싣는다(peaket-remote 정책)
   const remoteLoads = REMOTE_ENTRIES.map((entry) => page.waitForResponse((x) => new URL(x.url()).pathname === entry && x.status() === 200));
-  await page.goto(`${BASE}/dashboard?tab=live`);
+  await page.goto(`${BASE}/dashboard?tab=live&event=${UUID}`);
   await Promise.all(remoteLoads);
   await expect(page.locator('[data-remote="queue"]')).toHaveCount(1);
   await expect(page.locator('[data-remote="purchase"]')).toHaveCount(1);

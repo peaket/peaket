@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { installPasskey, signIn, trackSecurity } from './accounts.mjs';
 import { STAGE_URL, stageCoreSeed, stageStatus } from './stage-client.mjs';
-import { card, getJson, openCommands, reauthDialog, reauthenticate, selectCommand, waitServerState } from './ui.mjs';
+import { card, fillReason, formSection, getJson, openCommands, pickCommand, reauthDialog, reauthenticate, revertDialog, selectCommand, submitForm, waitServerState } from './ui.mjs';
 
 const APPLY_REQUIRED = '적용 확인 덧붙임을 켠 무대가 아니다 — PEAKET_CONSOLE_COMMANDS_APPLY_CHECK=1';
 const CORE_REQUIRED = 'core를 켠 무대가 아니다 — PEAKET_CONSOLE_STAGE_CORE=1';
@@ -172,8 +172,6 @@ async function expectNoSecurityViolations(who1) {
   expect(s.violations, `${who1.key} CSP·Trusted Types 위반: ${JSON.stringify(s.violations)}`).toEqual([]);
 }
 
-const more = (page) => page.locator('section[aria-labelledby="more-h"]');
-
 /** 재인증 대화상자가 뜨면 재인증한다(뜨지 않고 응답이 먼저 오면 그대로). 재인증했는지 돌려준다 */
 async function reauthIfAsked(page, account, pending) {
   const shown = reauthDialog(page)
@@ -188,23 +186,23 @@ async function reauthIfAsked(page, account, pending) {
 }
 
 /**
- * '그 밖의 명령'에서 명령 하나를 채워 보낸다. 사유를 마지막에 채우면 화면이 dry-run을 부르고, 그 결과(승인 방식)가 그려진 뒤 보낸다.
+ * 명령 내기 목록에서 명령 하나를 골라 채우고 보낸다. 회차가 있는 명령은 지켜보는 회차로 채워져 열린다. 사유를 마지막에 채우면 화면이 dry-run을 부르고, 그 결과(승인 방식)가 그려진 뒤 보낸다.
  * → { created(201 본문), dry(200 본문), reauthed }
  */
-async function sendMore(page, account, { kind, tag, reason, fill }) {
-  const m = more(page);
-  await m.getByRole('combobox', { name: '명령', exact: true }).selectOption(kind);
+async function sendCommand(page, account, { kind, name, sendLabel = '보내기', tag, reason, fill }) {
+  await pickCommand(page, name);
+  const m = formSection(page);
   await fill(m);
   const dryRun = page.waitForResponse((r) => r.url().endsWith('/v1/ops/command-dry-runs') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes(tag), {
     timeout: 60_000,
   });
-  await m.getByLabel('실행 사유(필수)').fill(reason);
+  await fillReason(page, reason);
   const dryRes = await dryRun;
   const dry = await dryRes.json();
   expect(dryRes.status(), JSON.stringify(dry)).toBe(200);
   await expect(m.getByLabel('실행 전 모의 결과')).toContainText(APPROVAL_TEXT[dry.approvalMode] ?? `알 수 없는 승인 방식 ${dry.approvalMode}`);
   const posted = page.waitForResponse((r) => r.url().endsWith('/v1/ops/commands') && r.request().method() === 'POST', { timeout: REAUTH_TIMEOUT });
-  await m.getByRole('button', { name: '보내기', exact: true }).click();
+  await submitForm(page, sendLabel);
   const reauthed = await reauthIfAsked(page, account, posted);
   const res = await posted;
   const created = await res.json();
@@ -294,19 +292,19 @@ test.afterAll(async () => {
   await who.operator?.context.close();
 });
 
-test('F025-STAGE ① C-T54 ①-1 operator가 그 밖의 명령에서 명령 8(purchase-svc DEBUG)을 보내면 서버 ACKED 뒤 20초 안에 카드가 적용 확인됨 · 1/1이고 delivery가 CONFIRMED다 ①-2 무대 Kafka의 control.settings가 압축 설정 셋과 그 키를 가진다', async () => {
+test('F025-STAGE ① C-T54 ①-1 operator가 명령 8(purchase-svc DEBUG)을 보내면 서버 ACKED 뒤 20초 안에 카드가 적용 확인됨 · 1/1이고 delivery가 CONFIRMED다 ①-2 무대 Kafka의 control.settings가 압축 설정 셋과 그 키를 가진다', async () => {
   const op = who.operator;
   const { page } = op;
   const { tag, reason } = reasonOf('F025-STAGE ① 명령 8');
   await openCommands(page, randomUUID());
-  const { created, dry } = await sendMore(page, op.account, {
+  const { created, dry } = await sendCommand(page, op.account, {
     kind: 'LOG_LEVEL',
+    name: '로그 레벨',
     tag,
     reason,
     fill: async (m) => {
-      // 입력 칸은 <label><span>글</span><input></label> 꼴이라 글 앞머리로 찾는다(command7·notices-actual의 '회차'와 같은 꼴)
-      await m.getByLabel(/^서비스/).fill('purchase-svc');
-      await m.getByRole('combobox', { name: '레벨(30분 자동 복귀)', exact: true }).selectOption('DEBUG');
+      await m.getByRole('combobox', { name: '서비스', exact: true }).selectOption('purchase-svc');
+      await m.getByRole('combobox', { name: '기록 수준(30분 뒤 자동으로 돌아옴)', exact: true }).selectOption('DEBUG');
     },
   });
   // 명령 8은 operator 1인 승인(control-tower §3)
@@ -347,8 +345,10 @@ test('F025-STAGE ② C-T54 ②-1 늦는 trust 파드를 띄운 채 명령 5(강�
 
     const { tag, reason } = reasonOf('F025-STAGE ② 명령 5');
     await openCommands(commander.page, randomUUID());
-    const { created, dry, reauthed } = await sendMore(commander.page, commander.account, {
+    const { created, dry, reauthed } = await sendCommand(commander.page, commander.account, {
       kind: 'BOT_LEVEL',
+      name: '봇 판정 강도',
+      sendLabel: '승인 요청',
       tag,
       reason,
       fill: async (m) => {
@@ -440,16 +440,17 @@ test('F025-STAGE ③ C-T54 ③-1 Prometheus를 멈춘 채 operator가 새 회차
 
     const { tag, reason } = reasonOf('F025-STAGE ③ 명령 12');
     await openCommands(page, eventId);
-    const { created, dry } = await sendMore(page, op.account, {
+    const { created, dry } = await sendCommand(page, op.account, {
       kind: 'PG_ASSIGN',
+      name: '결제사 지정',
       tag,
       reason,
       fill: async (m) => {
-        await m.getByLabel(/^회차/).fill(eventId);
         await m.getByRole('combobox', { name: '기본 결제사', exact: true }).selectOption('TOSS');
       },
     });
     expect(dry.approvalMode).toBe('ONE');
+    expect((await commandOf(page, created.commandId)).params).toMatchObject({ eventId, primaryPg: 'TOSS' });
     const acked = await waitServerState(page, created.commandId, ['ACKED', 'FAILED'], 15_000);
     expect(acked.state, JSON.stringify(acked.body)).toBe('ACKED');
     await selectCommand(page, reason);
@@ -509,12 +510,13 @@ test('F025-STAGE ④ C-T54 ④-1 Kafka를 멈춘 채 operator가 명령 9(review
 
     const { tag, reason } = reasonOf('F025-STAGE ④ 명령 9');
     await openCommands(page, randomUUID());
-    const { created, dry } = await sendMore(page, op.account, {
+    const { created, dry } = await sendCommand(page, op.account, {
       kind: 'FEATURE_OFF',
+      name: '비핵심 기능 끄기',
       tag,
       reason,
       fill: async (m) => {
-        await m.getByLabel(/^기능 플래그/).fill('reviews');
+        await m.getByRole('combobox', { name: '끌 기능', exact: true }).selectOption('reviews');
       },
     });
     expect(dry.approvalMode).toBe('ONE');
@@ -572,9 +574,9 @@ test('F025-STAGE ④ C-T54 ④-1 Kafka를 멈춘 채 operator가 명령 9(review
     await expect(card(page).getByRole('button', { name: '되돌리기', exact: true }), '적용 확인됨인 명령 9 카드에 되돌리기 단추가 없다').toBeVisible();
     const reverted = page.waitForResponse((r) => r.url().endsWith(`/v1/ops/commands/${created.commandId}/reversions`) && r.request().method() === 'POST', { timeout: REAUTH_TIMEOUT });
     await card(page).getByRole('button', { name: '되돌리기', exact: true }).click();
-    const dialog = page.locator('section[aria-labelledby="revert-h"]');
+    const dialog = revertDialog(page);
     await dialog.locator('#revert-reason').fill(`후기 기능을 다시 켭니다(F025-STAGE ④-4 ${tag})`);
-    await dialog.getByRole('button', { name: '되돌리기', exact: true }).click();
+    await dialog.getByRole('button', { name: '다시 켜기', exact: true }).click();
     await reauthIfAsked(page, op.account, reverted);
     const revertRes = await reverted;
     expect(revertRes.status(), await revertRes.text()).toBe(200);

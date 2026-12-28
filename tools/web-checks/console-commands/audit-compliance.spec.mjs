@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { signIn } from './accounts.mjs';
+import { badge, complianceDetail, complianceList, confirmDialog, factOf, findingCard } from './compliance-ui.mjs';
 import { stageStatus } from './stage-client.mjs';
 
 const SHOT_DIR = fileURLToPath(new URL('../../../docs/review/browser-check/F-03-7/', import.meta.url));
@@ -88,6 +89,10 @@ async function newSignedPage(browser, account, name) {
   await signIn(page, account, status.previewUrl);
   return { context, page };
 }
+
+/** 감사 기록 표에서 그 사유의 줄. 상세는 줄의 명령 이름 단추가 연다 */
+const auditRow = (page, reason) => page.locator('section[aria-labelledby="audit-list-h"]').getByRole('row').filter({ hasText: reason });
+const openAuditRow = (row) => row.getByRole('button').click();
 
 async function waitCommandState(page, commandId, states, timeoutMs) {
   const until = Date.now() + timeoutMs;
@@ -237,20 +242,19 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     await checkpoints;
 
     await expect(commanderPage.getByRole('heading', { name: '감사 로그·인시던트 리플레이' })).toBeVisible();
-    const row = commanderPage.locator('div[aria-label="감사 기록"] [role="listitem"]').filter({ hasText: fixtures.commandReason });
+    const row = auditRow(commanderPage, fixtures.commandReason);
     await expect(row).toBeVisible({ timeout: API_TIMEOUT });
-    await row.click();
+    await openAuditRow(row);
 
     const detail = commanderPage.locator('section[aria-labelledby="audit-detail-h"]');
-    await expect(detail).toContainText(fixtures.commandId, { timeout: API_TIMEOUT });
+    await expect(detail.getByRole('heading', { name: '동시 입장 목표', exact: true })).toBeVisible({ timeout: API_TIMEOUT });
     await expect(detail).toContainText(fixtures.commandReason);
-    await expect(detail).toContainText('ADMISSION_TARGET');
-    await expect(detail).toContainText('ACKED');
+    await expect(detail).toContainText('3,000명');
+    await expect(detail.locator('.badge').filter({ hasText: '적용 확인' })).toHaveCount(1);
 
-    // 체크포인트가 실제로 있고, 서명·게시 전이라 '검증 대기'다. '체크포인트가 아직 없습니다'가 아니다.
-    await expect(commanderPage.getByText('감사 체크포인트가 아직 없습니다')).toHaveCount(0);
-    await expect(commanderPage.getByText('검증 대기')).toBeVisible();
-    await expect(commanderPage.getByText('마지막 체크포인트가 아직 서명·게시되지 않았습니다')).toBeVisible();
+    // 체크포인트가 실제로 있고, 서명·게시 전이라 '게시 대기'다. '공개 체크포인트가 아직 없습니다'가 아니다.
+    await expect(commanderPage.getByText('공개 체크포인트가 아직 없습니다')).toHaveCount(0);
+    await expect(commanderPage.getByRole('status').filter({ hasText: '게시 대기' })).toContainText('서명과 게시를 기다리고 있습니다. 내용 검증은 통과했습니다.');
 
     const replay = commanderPage.locator('section[aria-labelledby="replay-h"]');
     await expect(replay).toContainText('인시던트 리플레이');
@@ -272,8 +276,8 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     await operatorPage.goto(`${status.previewUrl}/compliance?tab=requests`);
     await Promise.all([notices, requests]);
 
-    const list = operatorPage.locator('section[aria-labelledby="comp-list-h"]');
-    const detail = operatorPage.locator('section[aria-labelledby="comp-detail-h"]');
+    const list = complianceList(operatorPage);
+    const detail = complianceDetail(operatorPage);
     await expect(list.getByRole('button').filter({ hasText: fixtures.noticeAgency })).toBeVisible({ timeout: API_TIMEOUT });
     await expect(list.getByRole('button').filter({ hasText: fixtures.requestAgency })).toBeVisible();
 
@@ -297,16 +301,16 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
   test('F-03-7 T2-3 /compliance?tab=incidents: 보안 사고 상세에서 commander가 해당 판단을 기록한다', async () => {
     resetErrors('commander');
     await commanderPage.goto(`${status.previewUrl}/compliance?tab=incidents`);
-    const list = commanderPage.locator('section[aria-labelledby="comp-list-h"]');
-    const detail = commanderPage.locator('section[aria-labelledby="comp-detail-h"]');
-    const rows = list.locator('ul > li > button');
+    const list = complianceList(commanderPage);
+    const detail = complianceDetail(commanderPage);
+    const rows = list.getByRole('listitem').getByRole('button');
     await expect(rows.first()).toBeVisible({ timeout: API_TIMEOUT });
     const count = await rows.count();
     let found = false;
     for (let i = 0; i < count; i += 1) {
       await rows.nth(i).click();
       // 상세를 읽는 동안의 글까지 사라져야 고른 건의 내용이다
-      await expect(detail).not.toContainText(/왼쪽 목록에서 건을 고르세요|상세를 불러오는 중/, { timeout: API_TIMEOUT });
+      await expect(detail).not.toContainText(/목록에서 건을 고르세요|상세를 불러오는 중/, { timeout: API_TIMEOUT });
       if ((await detail.textContent())?.includes(fixtures.incidentSummary)) {
         found = true;
         break;
@@ -316,14 +320,18 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
 
     await expect(detail).toContainText('의무별 기한');
     const filing = detail.getByRole('button', { name: '신고·통지 기록 추가하기', exact: true });
-    await expect(filing).toBeDisabled();
+    await expect(filing).toHaveCount(0);
+    await expect(detail).toContainText('commander가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.');
 
     await detail.getByLabel('판단 사유').fill(`F-03-7 T2 ${fixtures.tag} 해당 판단 사유`);
     const determined = commanderPage.waitForResponse((r) => r.url().includes('/determination') && r.request().method() === 'POST', { timeout: API_TIMEOUT });
     await detail.getByRole('button', { name: '판단을 기록합니다', exact: true }).click();
+    const confirm = confirmDialog(commanderPage, '해당 판단을 기록합니다');
+    await expect(confirm).toContainText('판단: 해당함');
+    await confirm.getByRole('button', { name: '이대로 기록합니다', exact: true }).click();
     expect((await determined).status()).toBe(200);
-    await expect(commanderPage.getByText('해당 판단을 기록했습니다', { exact: false })).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(detail).toContainText('기록됨');
+    await expect(commanderPage.getByRole('status').filter({ hasText: '해당 판단을 기록했습니다' })).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(factOf(detail, '판단')).toHaveText('해당함');
     await expect(filing).toBeEnabled();
 
     await commanderPage.screenshot({ path: `${SHOT_DIR}scr032-compliance-incidents-${test.info().project.name}.png`, fullPage: true });
@@ -333,36 +341,36 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
   test('F-03-7 T2-4 /compliance?tab=access-reviews: 점검 목록·이상 건이 실제 필드로 보이고 commander가 사유를 기록해 종결한다', async () => {
     resetErrors('commander');
     await commanderPage.goto(`${status.previewUrl}/compliance?tab=access-reviews`);
-    const list = commanderPage.locator('section[aria-labelledby="comp-list-h"]');
-    const detail = commanderPage.locator('section[aria-labelledby="comp-detail-h"]');
+    const list = complianceList(commanderPage);
+    const detail = complianceDetail(commanderPage);
     const reviewRow = list.getByRole('button').filter({ hasText: fixtures.period });
     await expect(reviewRow).toBeVisible({ timeout: API_TIMEOUT });
     await reviewRow.click();
 
     await expect(detail).toContainText(`접속기록 정기 점검 ${fixtures.period}`);
     // 서버 AccessFindingView의 rule·subjectAccountId·closedAt이 화면 필드로 그려져야 한다.
-    await expect(detail).toContainText('반복 다운로드');
-    await expect(detail).toContainText(fixtures.findingSubject);
-    const findingCard = detail.locator('div.card-flat').filter({ hasText: fixtures.findingSubject });
-    await findingCard.getByLabel('확인한 사유(소명)').fill(`F-03-7 T2 ${fixtures.tag} 확인 사유`);
-    await findingCard.getByLabel('사후조치').selectOption('REPORTED');
+    const card = findingCard(detail, '반복 다운로드', fixtures.findingSubject);
+    await expect(card).toHaveCount(1, { timeout: API_TIMEOUT });
+    const reason = `F-03-7 T2 ${fixtures.tag} 확인 사유`;
+    await card.getByLabel('확인한 사유(소명)').fill(reason);
+    await card.getByLabel('사후조치').selectOption('REPORTED');
     const resolved = commanderPage.waitForResponse((r) => r.url().includes('/resolution') && r.request().method() === 'POST', { timeout: API_TIMEOUT });
-    await findingCard.getByRole('button', { name: '이상 건 종결', exact: true }).click();
+    await card.getByRole('button', { name: '이상 건 종결', exact: true }).click();
     expect((await resolved).status()).toBe(200);
     await expect(commanderPage.getByText('이상 건을 종결했습니다', { exact: false })).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(findingCard.locator('.badge').filter({ hasText: '종결' })).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(findingCard.locator('.badge').filter({ hasText: '보고' })).toBeVisible();
+    await expect(badge(card, '종결')).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(factOf(card, '확인한 사유')).toHaveText(reason);
+    await expect(factOf(card, '사후조치')).toHaveText('보고');
 
     const completed = commanderPage.waitForResponse((r) => r.url().includes('/completion') && r.request().method() === 'POST', { timeout: API_TIMEOUT });
     await detail.getByRole('button', { name: '월 정기 점검 완료', exact: true }).click();
+    const confirm = confirmDialog(commanderPage, `${fixtures.period} 정기 점검을 완료합니다`);
+    await expect(confirm).toContainText('이상 건을 모두 종결했습니다.');
+    await confirm.getByRole('button', { name: '점검을 완료합니다', exact: true }).click();
     expect((await completed).status()).toBe(200);
     await expect(commanderPage.getByText('월 정기 점검을 완료로 기록했습니다', { exact: false })).toBeVisible({ timeout: API_TIMEOUT });
-    await expect(detail.locator('.badge').filter({ hasText: '완료' }).first()).toBeVisible({ timeout: API_TIMEOUT });
-    // 스크린샷에 고른 점검 상세가 실리도록 목록에서 한 번 더 고른다(상세 경로가 없어 목록 행이 상세 원천이다).
-    await reviewRow.click();
-    await expect(detail).toContainText(`접속기록 정기 점검 ${fixtures.period}`);
-    await expect(detail.locator('.badge').filter({ hasText: '완료' }).first()).toBeVisible({ timeout: API_TIMEOUT });
-    await commanderPage.waitForTimeout(300);
+    await expect(badge(detail, '완료')).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(badge(reviewRow, '완료')).toBeVisible({ timeout: API_TIMEOUT });
 
     await commanderPage.screenshot({ path: `${SHOT_DIR}scr032-compliance-access-reviews-${test.info().project.name}.png`, fullPage: true });
     expect(errorsOf('commander'), JSON.stringify(errorsOf('commander'))).toEqual([]);
@@ -374,21 +382,21 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     viewerPage.on('request', (r) => viewerRequests.push(r.url()));
 
     await viewerPage.goto(`${status.previewUrl}/compliance?tab=requests`);
-    await expect(viewerPage.getByText('viewer는 통보·자료 요청을 볼 수 없습니다', { exact: false })).toBeVisible({ timeout: API_TIMEOUT });
+    await expect(viewerPage.getByText('통보·자료 요청은 operator·commander와 CS만 봅니다.')).toBeVisible({ timeout: API_TIMEOUT });
     expect(viewerRequests.filter((u) => u.includes('/v1/ops/compliance/notices') || u.includes('/v1/ops/compliance/data-requests'))).toEqual([]);
 
     await viewerPage.goto(`${status.previewUrl}/audit`);
-    const row = viewerPage.locator('div[aria-label="감사 기록"] [role="listitem"]').filter({ hasText: fixtures.commandReason });
+    const row = auditRow(viewerPage, fixtures.commandReason);
     await expect(row).toBeVisible({ timeout: API_TIMEOUT });
     viewerRequests.length = 0;
-    await row.click();
+    await openAuditRow(row);
     await expect(viewerPage.getByText('상세는 operator·commander만 볼 수 있습니다', { exact: false })).toBeVisible();
     expect(viewerRequests.filter((u) => /\/v1\/ops\/commands\/[0-9a-f-]{36}/.test(u))).toEqual([]);
 
     await viewerPage.goto(`${status.previewUrl}/compliance?tab=incidents`);
-    await expect(viewerPage.locator('section[aria-labelledby="comp-list-h"]').getByRole('button').first()).toBeVisible({ timeout: API_TIMEOUT });
-    await viewerPage.locator('section[aria-labelledby="comp-list-h"]').getByRole('button').first().click();
-    await expect(viewerPage.locator('section[aria-labelledby="comp-detail-h"]')).toContainText('건 요약만 보이는 역할입니다');
+    await expect(complianceList(viewerPage).getByRole('button').first()).toBeVisible({ timeout: API_TIMEOUT });
+    await complianceList(viewerPage).getByRole('button').first().click();
+    await expect(complianceDetail(viewerPage)).toContainText('건 요약만 보이는 역할입니다');
 
     resetErrors('operator');
     const operatorRequests = [];
@@ -411,7 +419,7 @@ test.describe.serial('F-03-7 T2 데이터 있는 감사·법정 조치', () => {
     });
 
     await commanderPage.goto(`${status.previewUrl}/audit`);
-    await commanderPage.locator('div[aria-label="감사 기록"] [role="listitem"]').filter({ hasText: fixtures.commandReason }).click();
+    await openAuditRow(auditRow(commanderPage, fixtures.commandReason));
     const detail = commanderPage.locator('section[aria-labelledby="audit-detail-h"]');
     const send = detail.getByRole('button', { name: '검증 묶음 내보내기' });
     await expect(detail.getByRole('status')).toHaveText('내보낼 감사 기록을 고르세요');
