@@ -211,7 +211,9 @@ describe('J-T36 ④ ops 승인 기록 대조', () => {
     }
     // ops에 승인 기록이 없으면(승인 ID만 있는 위조) 409
     f.adjustmentApprovals.rows.delete(approvalId);
-    expect((await apply(f, approvalId)).statusCode).toBe(409);
+    const forged = await apply(f, approvalId);
+    expect(forged.statusCode).toBe(409);
+    expect(forged.json().type).toContain('settlement-adjustment-approval-missing');
     expect(await snapshot(f, s.statementId)).toEqual(before);
     // 승인 상태 APPROVED·EXECUTING은 받는다
     f.adjustmentApprovals.rows.set(approvalId, { ...good, status: 'APPROVED' });

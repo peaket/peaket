@@ -213,7 +213,7 @@ describe('J-T20 포트원 출금 대사', () => {
     at(COMPLETED_AT + 3_600_000);
     await expect(h.settlements.reconcilePortoneTransfers()).resolves.toMatchObject({ missing: 1 });
     expect(h.store.payouts.get(x.payoutId)?.transferCheck).toBe('MISSING');
-    expect(ledgerCases()).toHaveLength(1);
+    expect(ledgerCases()).toEqual([expect.objectContaining({ eventKey: `portone-missing:${x.payoutId}`, sourceId: x.payoutId })]);
     expect(alerts()).toEqual([expect.objectContaining({ severity: 'SEV2' })]);
     // 다음 tick에 다시 만들지 않는다
     at(COMPLETED_AT + 3_600_000 + 30 * 60_000);
@@ -320,6 +320,7 @@ describe('J-T21 포트원 계좌 대조와 보류', () => {
     expect(h.store.statements.get(x.sa.statementId)).toMatchObject({ status: 'HELD', holdReason: 'ACCOUNT_MISMATCH' });
     expect(h.store.statements.get(x.sb.statementId)).toMatchObject({ status: 'SCHEDULED', holdReason: null });
     expect(ledgerCases().map((c) => c.sourceId)).toEqual(expect.arrayContaining([x.A.P, x.sb.statementId]));
+    expect(ledgerCases().map((c) => c.eventKey)).toContain(`portone-settlement:${x.sb.statementId}:${PAYOUT_DATE}`);
     expect(alerts().every((a) => a.severity === 'SEV2')).toBe(true);
     expect(alerts().length).toBeGreaterThanOrEqual(2);
   });

@@ -41,6 +41,14 @@ const items = [
 ];
 
 describe('J-T37 ① JWE 봉인·풀기', () => {
+  test('J-T37 ① 그 상점 설정이 없으면 결제사를 부르지 않고 PAYOUT_STORE_UNCONFIGURED로 거절한다', async () => {
+    const r = await rig();
+    const transport = new HttpTossPayoutTransport(configOf(r.keys, ['STANDARD']), { baseUrl: r.fake.url, clock: r.clock });
+    expect([transport.configured('STANDARD'), transport.configured('ESCROW')]).toEqual([true, false]);
+    await expect(transport.requestPayouts('ESCROW', { payoutDate: '2026-12-07', idempotencyKey: 'key-none', items })).resolves.toEqual({ kind: 'REJECTED', code: 'PAYOUT_STORE_UNCONFIGURED' });
+    expect(r.fake.calls('POST', /^\/v2\/payouts$/)).toEqual([]);
+  });
+
   test('J-T37 ① 지급 요청 본문은 그 상점 보안 키의 dir·A256GCM JWE이고 사용자 머리 iat(만든 시각)·nonce(16바이트)를 싣는다 [ASVS v5.0.0-11.2.1] [ASVS v5.0.0-11.3.1]', async () => {
     const r = await rig();
     const out = await r.transport.requestPayouts('STANDARD', { payoutDate: '2026-12-07', idempotencyKey: 'key-std-1', items });
