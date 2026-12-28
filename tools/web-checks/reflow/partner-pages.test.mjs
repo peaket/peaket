@@ -76,6 +76,7 @@ const SCHEMAS = {
   '/v1/partner/events/{id}/flags': 'ListPartnerEventFlagsResponse',
   '/v1/partner/events/{id}/settlements': 'GetPartnerEventSettlementsResponse',
   '/v1/partner/events/{id}/cancellation': 'GetPartnerEventCancellationResponse',
+  '/v1/partner/drafts': 'ListPartnerDraftsResponse',
   '/v1/partner/todo-summary': 'GetPartnerTodoSummaryResponse',
   '/v1/partner/products': 'ListPartnerProductsResponse',
   '/v1/partner/products/{id}': 'GetPartnerProductResponse',
@@ -92,7 +93,7 @@ const SCHEMAS = {
 };
 const templateOf = (path) => path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '{id}');
 
-test('MS-19 대역의 답 스물여덟은 모두 계약 스키마로 읽히고, 계약에 없는 칸이 없다', async () => {
+test('MS-19 대역의 답은 모두 계약 스키마로 읽히고, 계약에 없는 칸이 없다', async () => {
   const contracts = await import('../../../packages/contracts/src/gen/openapi/partner.ts');
   assert.deepEqual(Object.keys(partnerRoutes).map(templateOf).toSorted(), Object.keys(SCHEMAS).toSorted());
   for (const [path, answer] of Object.entries(partnerRoutes)) {

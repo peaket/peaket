@@ -117,6 +117,7 @@ const HOME_TODO = {
 const homeRoutes = (page = HOME_PAGE, todo = HOME_TODO) => ({
   '/v1/partner/productions': page,
   '/v1/partner/todo-summary': todo,
+  '/v1/partner/drafts': { items: [] },
 });
 
 const POLICY = {

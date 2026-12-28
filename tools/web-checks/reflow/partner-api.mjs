@@ -105,10 +105,13 @@ const statement = (over) => ({ statementId: id('c01'), kind: 'PRODUCT', pg: 'TOS
 const team = (over) => ({ displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin', status: 'ACTIVE', locked: false, lastLoginAt: '2026-10-20T01:00:00.000Z', ...over });
 const WEBHOOK = id(910);
 const webhook = (over) => ({ endpointId: WEBHOOK, url: 'https://hooks.example.test/peaket/a/very/long/path/that/should/not/push/the/page', eventTypes: ['order.confirmed', 'order.cancelled', 'event.sold_out'], status: 'ACTIVE', disabledReason: null, secretIssuedAt: '2026-10-01T00:00:00.000Z', previousSecretValidUntil: null, version: 1, ...over });
+const draft = (over) => ({ draftId: id(950), title: '', step: 1, productionId: null, hasSeatmap: false, version: 1, updatedAt: '2026-10-20T01:00:00.000Z', expiresAt: '2027-01-18T01:00:00.000Z', ...over });
 
 /** 공연이 아닌 화면(목록·상품·설정)이 읽는 답 */
 const listRoutes = {
   '/v1/partner/productions': { items: [production(), production({ productionId: id(403), title: '가을 뮤지컬 — 이름이 길어도 표와 카드에서 잘리지 않는지 보는 값', eventCount: 12, saleReview: 'REJECTED', hasApprovalHistory: false, rejectionReason: '통신판매업 신고번호 누락', firstOpenAt: '2026-11-02T11:00:00.000Z', saleStatus: null, pgPrimary: null })], nextCursor: null },
+  // 공연명을 쓰기 전의 새 공연과 이름이 긴 좌석맵 초안
+  '/v1/partner/drafts': { items: [draft({ title: '' }), draft({ draftId: id(403), productionId: id(403), title: '가을 뮤지컬 — 이름이 길어도 표와 카드에서 잘리지 않는지 보는 값', step: 3, hasSeatmap: true })] },
   '/v1/partner/todo-summary': { asOf: '2026-12-02T00:00:00.000Z', rejectedSaleReviewCount: 1, settlementDisputeDueCount: 1, settlementDisputeEarliestDueAt: '2026-12-03T09:00:00.000Z', openGateFlagCount: 2, pendingStaffInvitationCount: 3 },
   '/v1/partner/products': { items: [product(), product({ productId: id('a02'), name: LONG_NAME, status: 'SOLD_OUT', stockRemaining: 0, fulfillments: ['DELIVERY'], linkedProductionId: LIVE_PRODUCTION, linkedProductionTitle: 'LUMEN 라이브 공연' })], nextCursor: null },
   [`/v1/partner/products/${LIVE_PRODUCT}`]: { ...product(), version: 3, linkedEventId: null, returnShippingFee: 3000, returnAddress: '서울 마포구 어딘가로 1, 12층 반품 담당 앞(이름이 긴 주소)', limitedQty: 680, transferable: false, attributes: { description: '공식 응원봉입니다', options: '색상: 인디고, 화이트' } },

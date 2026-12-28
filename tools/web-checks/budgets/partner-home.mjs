@@ -52,8 +52,8 @@ export const HOME_TODO = {
   pendingStaffInvitationCount: 3,
 };
 
-/** 라이브 홈이 부르는 두 경로. 그 밖은 503이다(answerRequest의 기본) */
-export const homeHandlers = [http.get('*/v1/partner/productions', () => HttpResponse.json(HOME_PAGE)), http.get('*/v1/partner/todo-summary', () => HttpResponse.json(HOME_TODO))];
+/** 라이브 홈이 부르는 세 경로. 작성 중인 공연은 없는 것으로 둔다. 그 밖은 503이다(answerRequest의 기본) */
+export const homeHandlers = [http.get('*/v1/partner/productions', () => HttpResponse.json(HOME_PAGE)), http.get('*/v1/partner/todo-summary', () => HttpResponse.json(HOME_TODO)), http.get('*/v1/partner/drafts', () => HttpResponse.json({ items: [] }))];
 
 /**
  * 탭에 파트너 API 대역을 붙인다. CDP `Fetch.enable`은 이 탭의 요청만 가로채고, Lighthouse가 그 탭에서 문서를 열어도 유지된다.

@@ -110,10 +110,10 @@ test('FE-T46 ⑬ 에디터 경로 첫 JS에 Konva가 없고 늦게 싣는 에디
   const initialText = [];
   for (const p of initial) initialText.push(await (await request.get(origin + p)).text());
   expect(initialText.some((t) => t.includes(KONVA_MARK)), '첫 화면 JS에 Konva가 들었다').toBe(false);
-  // 브라우저로 열어 늦게 받은 덩어리를 잰다. 파트너 API는 공연은 있고 배치본은 없음(404)으로 답한다(시작 화면까지 그린다)
+  // 브라우저로 열어 늦게 받은 덩어리를 잰다. 파트너 API는 공연은 있고 배치본은 아직 없음(404 seatmap-not-created)으로 답한다(시작 화면까지 그린다)
   await routeToMsw(page, `${PARTNER_API_ORIGIN}/**`, [
     http.get('*/v1/partner/productions/:productionId', ({ params }) => HttpResponse.json({ ...liveDetail([]), productionId: params.productionId })),
-    http.all('*', () => HttpResponse.json({ type: 'https://peaket.example/problems/not-found', status: 404 }, { status: 404, headers: { 'content-type': 'application/problem+json' } })),
+    http.get('*/v1/partner/productions/:productionId/seatmap', () => HttpResponse.json({ type: 'https://peaket.example/problems/seatmap-not-created', status: 404 }, { status: 404, headers: { 'content-type': 'application/problem+json' } })),
   ]);
   const lazy = [];
   page.on('response', async (r) => {
