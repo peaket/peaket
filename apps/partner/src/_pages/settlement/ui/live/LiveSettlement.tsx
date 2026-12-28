@@ -4,6 +4,7 @@
 import type { PartnerProductionOverview } from '@/shared/api/partner-live';
 import { isNotFound, problemMessage } from '@/shared/api/problem';
 import { saleReviewOf } from '@/shared/lib/sale-review';
+import { useNowMs } from '@/shared/lib/use-now-ms';
 import { LoadingCard } from '@/shared/ui/Async';
 import { EventContextHeader, EventNotFound, useProductionDetail } from '@/widgets/event-context';
 import { settlementRoundsOf, startRoundOf } from '../../model/rounds';
@@ -14,6 +15,9 @@ import { LiveFraudPanel } from './FraudLive';
 import { LiveRosterPanel } from './RosterLive';
 import { LiveSettlePanel } from './SettleLive';
 import { LiveSummaryPanel } from './SummaryLive';
+
+/** 열어 둔 화면이 오픈·종료 시각을 지난 것을 알아채는 간격 */
+const ROUND_CHECK_MS = 30_000;
 
 export interface LiveSettlementProps {
   productionId: string;
@@ -30,7 +34,8 @@ export function LiveSettlement({ productionId, round }: LiveSettlementProps) {
 }
 
 function SettlementTabs({ detail, round }: { detail: PartnerProductionOverview; round?: string }) {
-  const rounds = settlementRoundsOf(detail.events);
+  const nowMs = useNowMs(ROUND_CHECK_MS);
+  const rounds = settlementRoundsOf(detail, nowMs);
   const startRound = startRoundOf(rounds, round);
   return (
     <>

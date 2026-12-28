@@ -2,12 +2,13 @@
 // SCR-026 고른 회차의 실시간 집계(d5 §6.9): 회차 고르기, 갱신 표시, 숫자 타일, 분당 판매와 구역별 잔여석.
 // 첫 로딩·성공·오류(5xx·네트워크)·수동 새로고침을 두고, 조회가 실패해도 마지막 값은 지우지 않는다.
 // 오픈 전·판매 중·종료는 회차의 saleStatus로 가른다. 응답에 없는 매출·구역 판매 대상 좌석 수는 만들지 않는다.
-import Link from 'next/link';
-import { routes } from '@/shared/config/routes';
+// 판매를 시작하지 않은 회차는 집계를 묻지 않고 언제부터 볼 수 있는지만 알린다.
+import { saleNotStartedText, type SaleNotStarted } from '@/shared/lib/sale-start';
 import { freshnessOf, LIVE_STALE_FAILURES } from '../model/live-poll';
 import { liveValuesOf, type SaleRound } from '../model/live';
 import { MinuteSalesCard } from './MinuteSalesCard';
 import { RefreshBadge } from './RefreshBadge';
+import { RoundSection } from './RoundSection';
 import { SaleNotice, StaleNotice, TallyFailure } from './SaleNotices';
 import { SectionsCard } from './SectionsCard';
 import { TileGroups, TileSkeletons } from './TileGroups';
@@ -20,7 +21,36 @@ export interface RoundSalesPanelProps {
   keep?: string;
 }
 
-export function RoundSalesPanel({ productionId, rounds, selected, keep }: RoundSalesPanelProps) {
+export function RoundSalesPanel(props: RoundSalesPanelProps) {
+  const { notStarted } = props.selected;
+  if (notStarted === null) return <RoundTally {...props} />;
+  return (
+    <RoundSection {...props}>
+      <SaleNotStartedCard notStarted={notStarted} />
+    </RoundSection>
+  );
+}
+
+function SaleNotStartedCard({ notStarted }: { notStarted: SaleNotStarted }) {
+  const { title, when } = saleNotStartedText(notStarted);
+  return (
+    <section className="card state" role="status">
+      <span className="state-icon">
+        <i className="ic ic-clock" aria-hidden="true" />
+      </span>
+      <h3 className="t-lg">{title}</h3>
+      <p className="t-md fw-b">{when}</p>
+      <p className="t-sm muted">
+        판매를 시작하면 이 화면에서 판매·잔여 좌석, 대기 인원, 분당 판매와 구역별 잔여석을 약 1분 간격으로 봅니다.
+        {notStarted.reason === 'SCHEDULED' ? ' 화면을 열어 두면 저절로 바뀝니다.' : null}
+      </p>
+    </section>
+  );
+}
+
+type RoundTallyProps = RoundSalesPanelProps;
+
+function RoundTally({ productionId, rounds, selected, keep }: RoundTallyProps) {
   const { state, refresh, nowMs } = useLiveSnapshot(selected.eventId);
   const values = liveValuesOf(state.snapshot, selected.phase, selected);
   const firstLoading = state.loading && state.snapshot === null;
@@ -30,36 +60,22 @@ export function RoundSalesPanel({ productionId, rounds, selected, keep }: RoundS
   const fresh = state.snapshot !== null && nowMs > 0 ? freshnessOf(state.snapshot, nowMs, state.failures) : { stale: state.failures >= LIVE_STALE_FAILURES && !hasNoTallyYet, ageSeconds: null };
 
   return (
-    <section className="col" style={{ gap: 16 }} aria-labelledby="live-h">
-      <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
-        <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:gap-x-4">
-          <h2 className="t-lg" id="live-h">
-            실시간 판매 현황
-          </h2>
-          <nav className="row wrap" style={{ gap: 6 }} aria-label="회차 고르기">
-            {rounds.map((r) => (
-              <Link
-                key={r.eventId}
-                className={r.eventId === selected.eventId ? 'chip chip-sm is-selected' : 'chip chip-sm'}
-                href={roundHref(productionId, keep, r.eventId)}
-                aria-current={r.eventId === selected.eventId ? 'page' : undefined}
-                scroll={false}
-              >
-                {r.startsAtText}
-              </Link>
-            ))}
-          </nav>
-        </div>
-        <div className="row wrap" style={{ gap: '6px 10px' }}>
+    <RoundSection
+      productionId={productionId}
+      rounds={rounds}
+      selected={selected}
+      keep={keep}
+      actions={
+        <>
           <RefreshBadge loading={firstLoading} stale={fresh.stale} ageSeconds={fresh.ageSeconds} />
           <span className="badge badge-outline">잠정</span>
           <button className="btn btn-outline btn-sm" type="button" onClick={refresh} disabled={state.fetching} aria-busy={state.fetching}>
             <i className="ic ic-refresh" aria-hidden="true" />
             새로고침
           </button>
-        </div>
-      </div>
-
+        </>
+      }
+    >
       {!firstLoading || selected.phase === 'before' ? (
         <SaleNotice phase={selected.phase} hasNoTallyYet={hasNoTallyYet} openAtText={selected.openAtText} asOfText={values.asOfText} productionId={productionId} />
       ) : null}
@@ -83,12 +99,6 @@ export function RoundSalesPanel({ productionId, rounds, selected, keep }: RoundS
           </p>
         </>
       )}
-    </section>
+    </RoundSection>
   );
-}
-
-function roundHref(productionId: string, keep: string | undefined, eventId: string): string {
-  const q = new URLSearchParams(keep ?? '');
-  q.set('round', eventId);
-  return `${routes.eventTab(productionId, 'live')}?${q.toString()}`;
 }

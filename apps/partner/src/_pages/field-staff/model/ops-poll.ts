@@ -1,13 +1,13 @@
 // SCR-037 현장 운영 주기 조회의 규칙(docs/frontend.md §4.4.6, ADR-0091). 묻고 나눠 쓰는 일은 서버 값 캐시가 한다.
 // - 현황(gate-status)은 10초 [가정]마다, 숨긴 탭은 60초 [가정]마다 묻는다. 다시 보이면 바로 묻는 것은 캐시가 한다.
-// - 이상 표시(flags)는 30초마다: 커서로 이어 보는 목록이라 잦은 교체가 '더 보기'를 방해하고, 처리 결과는 사후 검토 성격이다.
+// - 이상 표시(flags)도 10초마다: 서버가 만든 표시가 10초 [가정] 안에 보여야 한다(offline-gate §7.2). '더 보기'로 여러 장을 편 동안에는 멈춘다.
 // 실패해도 마지막 값을 지우지 않는다. 두 번 잇달아 실패하거나 30초 넘게 새 값이 없으면 '오래된 값'이다.
 import { pollEvery } from '@peaket/api-client/query';
 
 export const OPS_STATUS_INTERVAL_MS = 10_000;
 export const OPS_STATUS_HIDDEN_INTERVAL_MS = 60_000;
 /** 이상 표시(flags) 첫 장 주기 */
-export const OPS_FLAGS_INTERVAL_MS = 30_000;
+export const OPS_FLAGS_INTERVAL_MS = OPS_STATUS_INTERVAL_MS;
 /** 이만큼 새 값이 없으면 '오래된 값' [가정: 현황 주기의 세 배] */
 export const OPS_STALE_MS = 3 * OPS_STATUS_INTERVAL_MS;
 /** 이만큼 잇달아 실패하면 '오래된 값' */

@@ -33,6 +33,8 @@ export function EligibilityUpload({ productionId, known, adminReasonId, onMayHav
   // 파일 칸의 값은 브라우저가 들고 있어, 비우려면 칸을 새로 만든다
   const [fileFieldKey, setFileFieldKey] = useState(0);
   const sending = useRef(false);
+  // 올릴 수 없는 실무자에게 적을 수 있는 칸을 열어 두지 않는다
+  const isInputOff = isSending || adminReasonId !== undefined;
   const existing = known?.find((x) => x.key === draft.key);
 
   function change(patch: Partial<UploadDraft>) {
@@ -84,19 +86,19 @@ export function EligibilityUpload({ productionId, known, adminReasonId, onMayHav
           label="명단 키"
           size="sm"
           hint="영문 소문자·숫자·하이픈 3~32자. 규칙이 이 키로 명단을 가리킵니다"
-          disabled={isSending}
+          disabled={isInputOff}
           value={draft.key}
           onChange={(e) => change({ key: e.target.value })}
           error={errors.key}
         />
-        <TextField id="list-name" label="명단 이름" size="sm" disabled={isSending} value={draft.name} onChange={(e) => change({ name: e.target.value })} error={errors.name} />
+        <TextField id="list-name" label="명단 이름" size="sm" disabled={isInputOff} value={draft.name} onChange={(e) => change({ name: e.target.value })} error={errors.name} />
       </div>
       <Field id={FILE_ID} label="명단 파일" hint="한 줄에 회원 코드 하나씩 적은 CSV·텍스트, 8MB까지" error={errors.file}>
         <input
           key={fileFieldKey}
           type="file"
           accept=".csv,.txt,text/csv,text/plain"
-          disabled={isSending}
+          disabled={isInputOff}
           {...fieldControlProps({ id: FILE_ID, hint: true, error: errors.file })}
           onChange={(e) => change({ file: e.target.files?.[0] ?? null })}
         />

@@ -37,7 +37,7 @@ export function RuleList({ items, selectedId, stateOf, gradeName, onNew, onPick,
           새 규칙
         </Button>
       </div>
-      <div className="table-wrap table-scroll max-md:hidden" role="region" aria-label="등록 규칙 표" tabIndex={0}>
+      <div className="table-wrap table-scroll mx-4 max-md:hidden" role="region" aria-label="등록 규칙 표" tabIndex={0}>
         <table className="table dense">
           <caption className="sr-only">등록 규칙 {rows.length}개의 이름, 조건 요약, 상태, 지우기</caption>
           <thead>

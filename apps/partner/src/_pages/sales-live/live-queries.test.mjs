@@ -95,20 +95,23 @@ test('FE-T50 파트너 5 SCR-026 [새로고침]을 잇달아 눌러도 한 번�
   await says(s, '778');
 });
 
-test('SCR-026 오픈 전에 열어 둔 화면은 오픈하면 회차의 판매 상태를 다시 읽어 오픈 전 안내를 거둔다', async (t) => {
+test('SCR-026 오픈 전에는 언제 시작하는지 알리고 집계를 묻지 않으며, 열어 둔 채 오픈하면 회차를 다시 읽고 집계를 묻는다', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const base = detailOf();
   const at = (saleStatus) => ok({ ...base, events: base.events.map((e, i) => ({ ...e, openAt: i === 0 ? new Date(NOW + 2 * MIN).toISOString() : '2027-03-10T11:00:00.000Z', saleStatus: i === 0 ? saleStatus : 'UPCOMING' })) });
   const s = await openEvent(t, 'live', { routes: { [DETAIL]: at('UPCOMING'), [LIVE(R1)]: snapshotNow(0) } });
-  await says(s, '아직 오픈 전입니다');
+  await says(s, '아직 판매를 시작하지 않았습니다');
+  await says(s, '2026년 12월 25일(금) 11:02에 시작합니다');
   const pass = async (ms) => {
     t.mock.timers.tick(ms);
     await s.settle();
   };
   await pass(MIN);
   assert.equal(asked(s, DETAIL), 1, '오픈 전에 되풀이해 물었다');
+  assert.equal(asked(s, LIVE(R1)), 0, '오픈 전에 집계를 물었다');
   s.server.routes[DETAIL] = at('ON_SALE');
   await pass(MIN + 6_000);
-  await s.until(() => !s.shownText().includes('아직 오픈 전입니다'), '오픈 전 안내 걷힘');
+  await s.until(() => asked(s, LIVE(R1)) > 0, '오픈 뒤 첫 집계');
+  await s.until(() => !/오픈 전입니다|시작하지 않았습니다/.test(s.shownText()), '오픈 전 안내 걷힘');
   assert.equal(asked(s, DETAIL), 2);
 });

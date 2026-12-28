@@ -1,10 +1,10 @@
 'use client';
 // SCR-037 현장 운영 탭의 실제 경로(F-05-8). 두 원천을 읽어 OpsPanel에 잇고, 배치 바꾸기 창을 연다.
 // - GET /v1/partner/events/{eventId}/gate-status: 기기 준비·마지막 동기화·업로드 대기·구역별 입장·거부 사유·이상 표시 수·부스/예외 통과·마감.
-// - PUT /v1/partner/events/{eventId}/device-placements/{deviceId}: 기기 배치 바꾸기(PlacementLive).
+// - PUT·DELETE /v1/partner/events/{eventId}/device-placements/{deviceId}: 기기 배치 바꾸기(PlacementLive)와 빼기(PlacementRemove).
 // - GET /v1/partner/events/{eventId}/flags: 이상 표시 목록(커서 '더 보기').
-// 응답에 없는 값(전체 티켓 수·비율·로그인·점검 시각·확인 필요 건수)은 지어내지 않고 OpsPanel이 '원천 없음'으로 보인다.
-// 현황은 10초, 이상 표시 첫 장은 30초마다 갱신한다(model/ops-poll.ts). 실패해도 마지막 값은 지우지 않고 '오래된 값'으로 표시한다.
+// 응답에 없는 값은 지어내지 않고 OpsPanel이 '정보 없음'으로 보인다.
+// 현황과 이상 표시 첫 장은 10초마다 갱신한다(model/ops-poll.ts). 실패해도 마지막 값은 지우지 않고 '오래된 값'으로 표시한다.
 import { useState } from 'react';
 import { gateViewOf } from '../model/gate-view';
 import { opsStatusFreshnessOf } from '../model/ops-poll';
@@ -15,6 +15,7 @@ import { FlagsFooter, flagsEmptyOf } from './LiveFlags';
 import { OpsPanel } from './OpsPanel';
 import { OpsStatusBar } from './OpsStatusBar';
 import { PlacementLive } from './PlacementLive';
+import { PlacementRemove } from './PlacementRemove';
 import { useFlags, useGateStatus } from './use-live-ops';
 
 export interface LiveOpsPanelProps {
@@ -26,6 +27,7 @@ export function LiveOpsPanel({ eventId, round }: LiveOpsPanelProps) {
   const { state, refresh, nowMs } = useGateStatus(eventId);
   const flags = useFlags(eventId);
   const [editing, setEditing] = useState<OpsPlacementView | null>(null);
+  const [removing, setRemoving] = useState<OpsPlacementView | null>(null);
   const [placed, setPlaced] = useState<string | null>(null);
   const clock = nowMs || Date.now();
   const fresh = opsStatusFreshnessOf(state, clock);
@@ -42,10 +44,11 @@ export function LiveOpsPanel({ eventId, round }: LiveOpsPanelProps) {
 
   const updatedText =
     state.updatedAt === null || fresh.ageSeconds === null ? '아직' : `${kstClockOf(state.updatedAt) ?? '—'} · ${ageTextOf(fresh.ageSeconds)}`;
-  const flagsSub = `${flags.isPollPaused ? '더 보기를 편 동안 자동 갱신 멈춤' : '30초마다 갱신'} · ${flags.fetchedAt === null ? '아직 읽지 못함' : `마지막 ${kstClockOf(flags.fetchedAt) ?? '—'}`}`;
+  const flagsSub = `${flags.isPollPaused ? '더 보기를 편 동안 자동 갱신 멈춤' : '10초마다 갱신'} · ${flags.fetchedAt === null ? '아직 읽지 못함' : `마지막 ${kstClockOf(flags.fetchedAt) ?? '—'}`}`;
 
   function closePlacement(text: string | null) {
     setEditing(null);
+    setRemoving(null);
     setPlaced(text);
     // 바꾸지 않고 닫았어도 그사이 다른 사람이 바꿨을 수 있다
     refresh();
@@ -61,8 +64,13 @@ export function LiveOpsPanel({ eventId, round }: LiveOpsPanelProps) {
           reentryAllowed={round.reentryAllowed}
           onClose={() => closePlacement(null)}
           onDone={closePlacement}
+          onRemove={(placement) => {
+            setEditing(null);
+            setRemoving(placement);
+          }}
         />
       ) : null}
+      {removing ? <PlacementRemove eventId={eventId} placement={removing} onClose={() => closePlacement(null)} onDone={closePlacement} /> : null}
       <OpsPanel
         onEditPlacement={(placement) => {
           setPlaced(null);

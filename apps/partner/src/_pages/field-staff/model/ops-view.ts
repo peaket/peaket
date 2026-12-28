@@ -1,5 +1,5 @@
 // SCR-037 현장 운영 탭이 그리는 값의 모양(OpsView). 실제 응답은 gate-view.ts가, 미리보기 목업은 ops-preview.ts가 이 모양으로 옮긴다.
-// 계약(openapi GateStatus·GateFlag)에 없는 값은 지어내지 않고 null로 두어 화면이 '원천 없음'을 보이게 한다.
+// 계약(openapi GateStatus·GateFlag)에 없는 값은 지어내지 않고 null로 두어 화면이 '정보 없음'을 보이게 한다.
 import type { OpsMode } from './fixtures';
 
 export interface OpsTimeView {
@@ -24,13 +24,13 @@ export interface OpsTileView {
 export interface OpsReadinessView {
   readyCount: number | null;
   deviceCount: number | null;
+  /** 배치하지 않은 기기 수. 기기 목록이 응답에 없으면 null */
+  spareCount: number | null;
   pre: boolean;
   /** 미리보기의 '16:00 KST 점검 완료'. 실제 응답에는 점검 시각이 없다 */
   doneAt: string | null;
-  /** 미리보기에서만 체크 상자를 그린다. 실제 경로는 응답에 없는 항목을 '원천 없음'으로 보인다 */
+  /** 미리보기에서만 체크 상자를 그린다. 실제 경로의 항목은 서버 값과 그 값이 있는 칸으로 가는 링크다 */
   interactive: boolean;
-  spareNote: string | null;
-  boothNote: string | null;
 }
 
 export interface OpsPlacementView {
@@ -66,7 +66,7 @@ export interface OpsZoneView {
   zone: string;
   count: string;
   meta: string;
-  /** 막대 폭(%). 응답에 티켓 수가 없으면 null */
+  /** 막대 폭(%). 그 구역의 티켓 수를 모르거나 0장이면 null */
   bar: number | null;
   now: number | null;
   text: string;
@@ -105,8 +105,7 @@ export interface OpsZoneSummaryView {
 }
 
 export interface OpsSourceNotes {
-  readiness?: string;
-  devices?: string | undefined;
+  devices?: string;
   zones?: string;
   rejects?: string;
 }
@@ -118,6 +117,8 @@ export interface OpsView {
   readiness: OpsReadinessView;
   placements: readonly OpsPlacementView[];
   devices: readonly OpsDeviceView[];
+  /** 로그인 열을 그리는가. 어느 기기에도 로그인 여부가 없으면 빈 열을 두지 않는다 */
+  hasLoginColumn: boolean;
   /** 기기 준비 상태 제목 곁의 글 */
   devicesSub: string;
   zones: readonly OpsZoneView[];

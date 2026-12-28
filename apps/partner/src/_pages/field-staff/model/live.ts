@@ -1,5 +1,7 @@
 // GAT-360 파트너 SCR-037 실제 명단·초대 값 해석. identity-svc 계약(StaffAssignment)만 읽고
 // 이메일·계정 ID는 화면 값에 남기지 않는다(openapi StaffAssignment 설명, docs/security/data-classification.md).
+import { kstFull } from '../../../shared/lib/kst.ts';
+
 export type StaffRole = 'gate_staff' | 'gate_lead';
 
 /** 목업 ID(evt-…)와 ?state= 미리보기는 preview, 소문자 UUID 공연은 live다(event-overview와 같은 규칙) */
@@ -23,8 +25,7 @@ export interface StaffRow {
 const ROLE: Record<string, string> = { gate_staff: '현장 스태프', gate_lead: '현장 책임자' };
 const STATUS: Record<string, string> = { INVITED: '초대 중', ASSIGNED: '수락', REVOKED: '해제', ENDED: '종료', EXPIRED: '만료' };
 
-const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const kst = (iso: unknown): string | null => (typeof iso === 'string' && Number.isFinite(Date.parse(iso)) ? KST.format(new Date(iso)) : null);
+const kst = (iso: unknown): string | null => (typeof iso === 'string' && Number.isFinite(Date.parse(iso)) ? kstFull(iso) : null);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -45,7 +46,7 @@ export function staffRowsOf(raw: unknown): StaffRow[] {
       nickname: typeof item.nickname === 'string' && item.nickname.trim() !== '' ? item.nickname : null,
       role: ROLE[String(item.role)] ?? '현장 스태프',
       status: STATUS[status] ?? status,
-      validity: from && until ? `${from} ~ ${until} KST` : '',
+      validity: from && until ? `${from.replace(' KST', '')} ~ ${until}` : '',
       canResend: status === 'INVITED',
       canRevoke: status === 'INVITED' || status === 'ASSIGNED',
     });

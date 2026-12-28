@@ -69,12 +69,11 @@ test('SCR-037 ①⑦ 실제 화면이 gate-status·flags와 회차 UUID를 잇�
   assert.match(hooks, /mergeFlagRows/, '이어 붙일 때 중복을 막는다');
 });
 
-test('SCR-037 응답에 없는 값은 OpsPanel이 원천 없음으로 보인다', () => {
+test('SCR-037 응답에 없는 값은 OpsPanel이 모델과 같은 글로 보인다', () => {
   const panel = read(panelUrl);
-  assert.match(panel, /const MISSING = '원천 없음'/);
-  for (const token of ['r.spareNote', 'r.boothNote', 'view.close.openFlags', 'view.close.overrides', 'view.close.booths', 'view.close.unreported', 'view.sourceNotes.devices', 'view.sourceNotes.zones', 'view.sourceNotes.rejects']) {
+  assert.match(panel, /text === NO_SOURCE/);
+  for (const token of ['view.close.openFlags', 'view.close.overrides', 'view.close.booths', 'view.close.unreported', 'view.sourceNotes.devices', 'view.sourceNotes.zones', 'view.sourceNotes.rejects']) {
     assert.match(panel, new RegExp(token.replaceAll('.', '\\.')), `${token} 자리가 없다`);
   }
-  assert.match(panel, /view\.sourceNotes\.readiness/);
   assert.match(panel, /view\.syncAlerts/, '동기화 경보를 응답의 기기 값으로 그린다');
 });

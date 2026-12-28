@@ -62,6 +62,49 @@ test('SCR-037 ⑥-2 아직 배치하지 않은 기기는 구역을 고르기 전
   assert.deepEqual(sent(s, PLACE(SPARE)), [{ ifMatch: '"0"', body: { gateZone: '동문', mode: 'IN' } }]);
 });
 
+const REMOVE = (id) => `DELETE ${EVENT}/device-placements/${id}`;
+/** 배치 바꾸기 창의 [배치 빼기]를 눌러 묻는 창까지 간다 */
+async function askRemoval(s) {
+  await openPlacement(s, '동문-01');
+  await press(s, '배치 빼기', dialog(s));
+  await says(s, '이 회차에서 뺄까요?');
+}
+
+test('SCR-037 ⑥-8 잘못 배치한 기기는 한 번 더 묻고 지금 판으로 뺀다. 배치하지 않은 기기에는 빼기가 없다', async (t) => {
+  const s = await openStaff(t, { [REMOVE(D1)]: status(204) });
+  await openPlacement(s, '예비-01');
+  assert.equal(textOf(dialog(s)).includes('배치 빼기'), false);
+  await press(s, '바꾸지 않고 닫기', dialog(s));
+  await askRemoval(s);
+  assert.deepEqual(s.server.writes(), [], '묻기 전에 보냈다');
+  await press(s, '배치 빼기', dialog(s));
+  await says(s, '동문-01을(를) 이 회차의 배치에서 뺐습니다');
+  assert.deepEqual(s.server.calls.filter((c) => c.method === 'DELETE').map((c) => c.headers['if-match']), ['"4"']);
+  assert.deepEqual(dialogs(s), []);
+});
+
+test('SCR-037 ⑥-9 로그인한 적이 있는 기기는 뺄 수 없는 까닭과 대신 할 일을 알린다', async (t) => {
+  const s = await openStaff(t, { [REMOVE(D1)]: status(409, 'scanner-placement-in-use') });
+  await askRemoval(s);
+  await press(s, '배치 빼기', dialog(s));
+  await s.until(() => /로그인한 적이 있는 기기라 뺄 수 없습니다.*배치 바꾸기/.test(alertsShown(s)), '까닭');
+  assert.equal(dialogs(s).length, 1);
+});
+
+test('SCR-037 ⑥-10 답을 잃었거나 판이 다르면 다시 읽어, 이미 빠졌으면 끝난 것으로 보고 아니면 새 판으로 다시 묻는다', async (t) => {
+  const s = await openStaff(t, { [REMOVE(D1)]: status(412, 'precondition-failed') });
+  await askRemoval(s);
+  s.server.routes[GATE] = ok(gateOf('북문', 5));
+  await press(s, '배치 빼기', dialog(s));
+  await s.until(() => /지금 배치는 북문 · 입장입니다/.test(alertsShown(s)), '지금 배치');
+  const gone = gateOf();
+  delete gone.devices[0].placement;
+  s.server.routes[GATE] = ok(gone);
+  await press(s, '배치 빼기', dialog(s));
+  await says(s, '이 회차의 배치에서 뺐습니다');
+  assert.deepEqual(s.server.calls.filter((c) => c.method === 'DELETE').map((c) => c.headers['if-match']), ['"4"', '"5"']);
+});
+
 test('SCR-037 ⑥-3 다른 사람이 먼저 바꿨으면 지금 배치를 보이고, 다시 눌러야 새 판으로 간다', async (t) => {
   const s = await openStaff(t, { [PLACE(D1)]: status(412, 'precondition-failed') });
   await openPlacement(s, '동문-01');
@@ -134,4 +177,27 @@ test('SCR-037 ④-1 권한 해제는 무엇이 끊기고 되돌릴 수 없는지
   await press(s, '권한 해제', dialog(s));
   await says(s, '도윤의 권한을 해제했습니다');
   assert.deepEqual(s.server.writes(), [REVOKE]);
+});
+
+test('SCR-037 준비 점검은 값이 있는 칸으로 가는 링크이고, 누를 것이 없는 줄은 누를 수 있는 모양이 아니다', async (t) => {
+  const s = await openStaff(t);
+  const card = s.shown((n) => n.tag === 'section' && n.getAttribute('aria-labelledby') === 'rd-h')[0];
+  const inCard = (tag) => s.shown((n) => n.tag === tag && n.closest('section[aria-labelledby="rd-h"]') !== null);
+  assert.match(textOf(card), /모든 기기 준비\s+1\/1대/);
+  assert.match(textOf(card), /예비 기기\s+1대/);
+  assert.deepEqual(inCard('a').map((a) => [textOf(a).trim(), a.getAttribute('href')]), [['모든 기기 준비', '#dv-h'], ['예비 기기', '#pl-h']]);
+  for (const id of ['dv-h', 'pl-h']) assert.equal(s.shown((n) => n.getAttribute('id') === id).length, 1, `#${id}로 갈 곳이 없다`);
+  const looksPressable = s.shown((n) => (n.getAttribute('class') ?? '').split(' ').includes('check-row') && n.closest('section[aria-labelledby="rd-h"]') !== null);
+  assert.deepEqual(looksPressable, []);
+});
+
+test('SCR-037 등록한 기기가 없으면 기기를 누가 어디서 등록하는지 펼쳐 보이고, 기기가 있으면 접어 둔다', async (t) => {
+  const s = await openStaff(t, { [GATE]: ok({ ...gateOf(), devices: [] }) });
+  const guide = () => s.shown((n) => n.tag === 'details' && textOf(n).includes('스캐너 기기 등록·배치·교체 방법'))[0];
+  assert.match(textOf(guide()), /기기 등록은 PEAKET이 합니다/);
+  assert.equal(guide().props.open, true);
+  s.server.routes[GATE] = ok(gateOf());
+  await press(s, '새로고침');
+  await says(s, '동문-01');
+  assert.equal(guide().props.open, false);
 });

@@ -15,9 +15,9 @@ test('SCR-037 ③ 현황은 10초마다, 숨긴 탭은 60초마다 묻는다(±2
   isAround(opsStatusPoll(false)(queryOf({})), 60_000);
 });
 
-test('SCR-037 ③ 이상 표시는 첫 장만 폈을 때 30초마다 묻고, 여러 장을 폈으면 멈춘다', () => {
-  isAround(opsFlagsPoll(queryOf(undefined)), 30_000);
-  isAround(opsFlagsPoll(queryOf({ pages: [{}] })), 30_000);
+test('SCR-037 ③ 이상 표시는 첫 장만 폈을 때 10초마다 묻고, 여러 장을 폈으면 멈춘다', () => {
+  isAround(opsFlagsPoll(queryOf(undefined)), 10_000);
+  isAround(opsFlagsPoll(queryOf({ pages: [{}] })), 10_000);
   assert.equal(opsFlagsPoll(queryOf({ pages: [{}, {}] })), false);
 });
 

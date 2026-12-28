@@ -10,11 +10,15 @@ import { isNotFound, problemMessage } from '@/shared/api/problem';
 import { productionQuery } from '@/shared/api/queries/productions';
 import { routes } from '@/shared/config/routes';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL, type SaleReview } from '@/shared/lib/sale-review';
+import { useNowMs } from '@/shared/lib/use-now-ms';
 import { asyncReadOf } from '@/shared/ui/Async';
 import { EventTabs } from '@/widgets/event-context';
 import { reviewOfDetail, roundsOf } from '../model/live';
 import { saleOpenPoll } from '../model/live-poll';
 import { RoundSalesPanel } from './RoundSalesPanel';
+
+/** 열어 둔 화면이 오픈 시각을 지난 것을 알아채는 간격 */
+const OPEN_CHECK_MS = 5_000;
 
 export interface LiveSalesPageProps {
   productionId: string;
@@ -25,6 +29,7 @@ export interface LiveSalesPageProps {
 
 export function LiveSalesPage({ productionId, round, keep }: LiveSalesPageProps) {
   const production = asyncReadOf(useQuery({ ...productionQuery(productionId), refetchInterval: saleOpenPoll() }));
+  const nowMs = useNowMs(OPEN_CHECK_MS);
 
   if (production.status === 'loading') {
     return (
@@ -61,7 +66,7 @@ export function LiveSalesPage({ productionId, round, keep }: LiveSalesPageProps)
     );
   }
 
-  const rounds = roundsOf(production.data);
+  const rounds = roundsOf(production.data, nowMs);
   const selected = rounds.find((r) => r.eventId === round) ?? rounds[0];
   if (!selected) {
     return (

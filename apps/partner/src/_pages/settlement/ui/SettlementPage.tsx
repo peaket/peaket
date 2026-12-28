@@ -47,7 +47,7 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
   const tab = tabOf(s);
   const isMember = pv.isMember || SETTLEMENT_MEMBER_STATES.includes(s);
   const rounds = production.rounds.length > 0 ? production.rounds.map((r) => r.startsAt) : FALLBACK_ROUNDS;
-  const liveRounds = production.rounds.map((r) => ({ eventId: r.id, label: r.startsAt }));
+  const liveRounds = production.rounds.map((r) => ({ eventId: r.id, label: r.startsAt, notStarted: null, endsAt: null, fraudReportFrom: null }));
 
   const settleV: SettleVariant = tab === 'settle' ? (s as SettleVariant) : '정산';
   const rosterV: RosterVariant = isMember ? '실무자' : tab === 'roster' ? (s as RosterVariant) : '예매자 명단';

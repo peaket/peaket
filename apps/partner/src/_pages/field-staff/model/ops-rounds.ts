@@ -1,5 +1,5 @@
 // SCR-037 공연 상세의 회차를 현장 화면의 회차로 옮기고, 처음 열 회차를 고른다.
-import { kstStamp } from '@/shared/lib/kst';
+import { kstFull } from '@/shared/lib/kst';
 import { isoOf, isRecord, kstTimeOf, numOf, textOf } from './ops-read';
 
 /** 공연 상세(GET /v1/partner/productions/{productionId})의 회차 한 줄에서 화면이 쓰는 값만 */
@@ -10,6 +10,7 @@ export interface OpsRound {
   openAt: string | null;
   startsAt: string;
   startsAtText: string;
+  endsAt: string | null;
   entryOpensAt: string | null;
   entryOpensText: string | null;
   entryClosedAt: string | null;
@@ -47,7 +48,8 @@ export function opsRoundsOf(raw: unknown): OpsRound[] {
       version: numOf(item.version),
       openAt: isoOf(item.openAt),
       startsAt,
-      startsAtText: kstStamp(startsAt),
+      startsAtText: kstFull(startsAt),
+      endsAt: isoOf(item.endsAt),
       entryOpensAt,
       entryOpensText: kstTimeOf(entryOpensAt),
       entryClosedAt: isoOf(item.entryClosedAt),

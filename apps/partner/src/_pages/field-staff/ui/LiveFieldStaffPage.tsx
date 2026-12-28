@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { kstStamp } from '@/shared/lib/kst';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL, type SaleReview } from '@/shared/lib/sale-review';
 import { isNotFound, problemMessage } from '@/shared/api/problem';
 import { rereadProduction } from '@/shared/api/queries/productions';
@@ -178,7 +177,7 @@ function LiveHeader({ productionId, title, saleReview, keep }: { productionId: s
 
 function entryPhaseOf(round: OpsRound, nowMs: number): string {
   const opens = round.entryOpensAt === null ? Number.NaN : Date.parse(round.entryOpensAt);
-  if (!Number.isFinite(opens)) return '입장 일정 원천 없음';
+  if (!Number.isFinite(opens)) return '입장 일정 없음';
   return nowMs < opens ? '입장 전' : '입장 중';
 }
 
@@ -186,8 +185,7 @@ function entryPhaseOf(round: OpsRound, nowMs: number): string {
 function headLineOf(round: OpsRound, nowMs: number): string {
   const closes = round.entryClosedAt === null ? null : Date.parse(round.entryClosedAt);
   if (closes !== null && Number.isFinite(closes) && closes <= nowMs) {
-    return `공연 종료 · 입장 기록 마감 ${kstTimeOf(round.entryClosedAt) ?? '시각 원천 없음'}`;
+    return `공연 종료 · 입장 기록 마감 ${kstTimeOf(round.entryClosedAt) ?? '시각 정보 없음'}`;
   }
-  const entryOpens = round.entryOpensAt === null ? '원천 없음' : kstStamp(round.entryOpensAt);
-  return `${entryPhaseOf(round, nowMs)} · 입장 시작 ${entryOpens} · 공연 시작 ${kstTimeOf(round.startsAt) ?? '원천 없음'}`;
+  return `${entryPhaseOf(round, nowMs)} · 입장 시작 ${round.entryOpensText ?? '정하지 않음'} · 공연 시작 ${round.startsAtText}`;
 }

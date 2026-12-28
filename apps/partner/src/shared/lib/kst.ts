@@ -14,6 +14,7 @@ function parts(value: string | Date | null | undefined) {
     day: d.getUTCDate(),
     hour: d.getUTCHours(),
     minute: d.getUTCMinutes(),
+    second: d.getUTCSeconds(),
     weekday: WEEKDAY[d.getUTCDay()]!,
   };
 }
@@ -57,4 +58,22 @@ export function kstDayText(value: string | Date): string {
 export function kstDayLong(value: string | Date | null | undefined): string {
   const p = parts(value);
   return p ? `${p.month}월 ${p.day}일(${p.weekday})` : '—';
+}
+
+/** '2026년 12월 31일(목) 18:41'. 언제인지를 문장으로 알릴 때 쓴다 */
+export function kstLong(value: string | Date | null | undefined): string {
+  const p = parts(value);
+  return p ? `${p.year}년 ${p.month}월 ${p.day}일(${p.weekday}) ${pad(p.hour)}:${pad(p.minute)}` : '—';
+}
+
+/** '2026.12.31(목) 18:41 KST'. 해까지 보여야 하는 표와 띠. */
+export function kstFull(value: string | Date | null | undefined): string {
+  const p = parts(value);
+  return p ? `${p.year}.${pad(p.month)}.${pad(p.day)}(${p.weekday}) ${pad(p.hour)}:${pad(p.minute)} KST` : '—';
+}
+
+/** '2026.12.31(목) 18:41:05 KST'. 초까지 견주는 현장 기록 */
+export function kstFullClock(value: string | Date | null | undefined): string {
+  const p = parts(value);
+  return p ? `${p.year}.${pad(p.month)}.${pad(p.day)}(${p.weekday}) ${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)} KST` : '—';
 }

@@ -1,5 +1,6 @@
 'use client';
 // SCR-027 [예매자 명단] 실제 API 판(openapi listPartnerEventAttendees). 명단 보기와 내려받기는 파트너 관리자만 한다.
+// 판매를 시작하지 않은 회차는 예매자가 있을 수 없어 묻지 않고(볼 때마다 접속기록이 남는다) 언제부터 볼 수 있는지 알린다.
 // 이 파일은 회차를 골라 명단을 읽는다. 내려받기의 입력·재인증·전송은 use-roster-export와 RosterExportDialog가 갖는다.
 import { apiKey } from '@peaket/api-client/query/key';
 import { useAdminGate } from '@/features/admin-only';
@@ -8,7 +9,9 @@ import { isProblem, isRetentionEnded } from '@/shared/api/problem';
 import { usePagedList } from '@/shared/lib/use-paged-list';
 import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ListRest } from '@/shared/ui/ListRest';
+import type { SettlementRound } from '../../model/rounds';
 import { useRosterExport } from '../../model/use-roster-export';
+import { SaleNotStartedCard } from './NotYetCard';
 import { RosterExportDialog } from './RosterExportDialog';
 import { RosterTable } from './RosterTable';
 import { useRoundChoice } from './use-round-choice';
@@ -26,14 +29,9 @@ function AdminLock() {
 
 const PAGE_SIZE = 100;
 
-export interface LiveRound {
-  eventId: string;
-  label: string;
-}
-
 export interface LiveRosterPanelProps {
   eventName: string;
-  rounds: readonly LiveRound[];
+  rounds: readonly SettlementRound[];
   /** 처음 고를 회차. 없으면 첫 회차 */
   startRound?: string;
 }
@@ -50,18 +48,7 @@ export function LiveRosterPanel(props: LiveRosterPanelProps) {
 
 function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
-  const { list, reload, readMore } = usePagedList<AttendeeRow, AttendeePage>({
-    queryKey: apiKey('/v1/partner/events/{eventId}/attendees', { params: { eventId: selected }, query: { limit: PAGE_SIZE } }),
-    start: () => (cursor, signal) => listAttendees(selected, { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, signal),
-    idOf: (row) => row.orderId,
-    // 볼 때마다 접속기록이 남고 개인정보가 든 명단이다. 저절로 다시 읽지 않고, 떠나면 버린다
-    freshness: 'decision',
-  });
-  const roundLabelOf = (eventId: string): string => rounds.find((r) => r.eventId === eventId)?.label ?? '회차를 확인할 수 없음';
-  const rosterExport = useRosterExport({ eventId: selected, eventName, roundLabel: roundLabelOf(selected) });
-
-  const retention = list.status === 'failed' && isRetentionEnded(list.error);
-  const forbidden = list.status === 'failed' && isProblem(list.error) && list.error.status === 403;
+  const notStarted = rounds.find((r) => r.eventId === selected)?.notStarted ?? null;
 
   return (
     <div className="col" style={{ gap: 16 }}>
@@ -80,6 +67,32 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
           <i className="ic ic-chevron-down ic-16" aria-hidden="true" />
         </div>
       </div>
+      {notStarted ? (
+        <SaleNotStartedCard notStarted={notStarted}>판매를 시작하면 예매한 사람의 명단이 보입니다. 회차가 끝나고 1개월까지 보고 내려받을 수 있습니다.</SaleNotStartedCard>
+      ) : (
+        <RoundRoster eventName={eventName} rounds={rounds} selected={selected} />
+      )}
+    </div>
+  );
+}
+
+/** 고른 회차의 명단. 회차를 바꿔도 내려받기 창에 적던 사유는 남는다 */
+function RoundRoster({ eventName, rounds, selected }: Pick<AdminRosterProps, 'eventName' | 'rounds'> & { selected: string }) {
+  const { list, reload, readMore } = usePagedList<AttendeeRow, AttendeePage>({
+    queryKey: apiKey('/v1/partner/events/{eventId}/attendees', { params: { eventId: selected }, query: { limit: PAGE_SIZE } }),
+    start: () => (cursor, signal) => listAttendees(selected, { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, signal),
+    idOf: (row) => row.orderId,
+    // 볼 때마다 접속기록이 남고 개인정보가 든 명단이다. 저절로 다시 읽지 않고, 떠나면 버린다
+    freshness: 'decision',
+  });
+  const roundLabelOf = (eventId: string): string => rounds.find((r) => r.eventId === eventId)?.label ?? '회차를 확인할 수 없음';
+  const rosterExport = useRosterExport({ eventId: selected, eventName, roundLabel: roundLabelOf(selected) });
+
+  const retention = list.status === 'failed' && isRetentionEnded(list.error);
+  const forbidden = list.status === 'failed' && isProblem(list.error) && list.error.status === 403;
+
+  return (
+    <>
       <div className="banner banner-info" role="note">
         <i className="ic ic-shield" aria-hidden="true" />
         <div className="banner-body">예매 때 받은 제3자 제공 동의 범위의 항목만 보입니다(예매자 이름·휴대폰 번호·예매번호·회차·좌석·매수). 회차가 끝나고 1개월까지 볼 수 있습니다.</div>
@@ -128,6 +141,6 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
       ) : null}
 
       {rosterExport.isOpen ? <RosterExportDialog eventName={eventName} form={rosterExport} /> : null}
-    </div>
+    </>
   );
 }

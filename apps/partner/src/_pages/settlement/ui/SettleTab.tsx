@@ -7,7 +7,8 @@ import { AdminOnly } from '@/features/admin-only';
 import { Modal } from '@/shared/ui/Modal';
 import { DISPUTE_CODES, PAYOUT_HOLDS, settleTotals, statements, type Statement } from '../model/settlement';
 import { CountedTextarea, DownloadMenu } from './client';
-import { LiveSettlePanel, type LiveSettleRound } from './live/SettleLive';
+import type { SettlementRound } from '../model/rounds';
+import { LiveSettlePanel } from './live/SettleLive';
 import { RoundSelect, SHEET_ACTIONS, SHEET_PRIMARY } from './parts';
 
 export type SettleVariant = '정산' | 'KYC 예고' | '이의 제기 대화상자' | '이의 기간 끝' | '재통지(조정)' | '재통지(기각)';
@@ -301,7 +302,7 @@ export function SettleTab({
   isMember: boolean;
   rounds: readonly string[];
   /** 실제 판의 회차(?state= 없을 때만) */
-  liveRounds?: readonly LiveSettleRound[];
+  liveRounds?: readonly SettlementRound[];
 }) {
   if (liveRounds) return <LiveSettlePanel rounds={liveRounds} />;
   const round = rounds[0] ?? '';

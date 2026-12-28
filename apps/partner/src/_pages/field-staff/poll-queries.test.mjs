@@ -63,8 +63,8 @@ test('FE-T50 파트너 8 SCR-037 이상 표시를 더 펴면 받은 커서로 �
   const pages = (req) => (new URLSearchParams(req.query).get('cursor') === null ? ok({ items: [flag(1)], nextCursor: 'c2' })() : ok({ items: [flag(1), flag(2)], nextCursor: null })());
   const { s, pass } = await openOps(t, { [FLAGS]: pages });
   await says(s, '1층 1번');
-  await pass(36_100);
-  assert.equal(asked(s, FLAGS), 2, '첫 장은 30초마다 새로 읽는다');
+  await pass(12_100);
+  assert.equal(asked(s, FLAGS), 2, '첫 장은 10초마다 새로 읽는다');
   await s.click(button(s, '이상 표시 더 보기'));
   await says(s, '1층 2번');
   assert.equal(s.shownText().split('1층 1번').length - 1 > 0, true);
@@ -73,13 +73,13 @@ test('FE-T50 파트너 8 SCR-037 이상 표시를 더 펴면 받은 커서로 �
   assert.equal(asked(s, FLAGS), before, '펴 놓은 목록을 저절로 바꿨다');
 });
 
-test('SCR-037 이상 표시를 여러 장 편 동안에는 30초마다 갱신한다고 적지 않는다', async (t) => {
+test('SCR-037 이상 표시를 여러 장 편 동안에는 10초마다 갱신한다고 적지 않는다', async (t) => {
   const pages = (req) => (new URLSearchParams(req.query).get('cursor') === null ? ok({ items: [flag(1)], nextCursor: 'c2' })() : ok({ items: [flag(2)], nextCursor: null })());
   const { s } = await openOps(t, { [FLAGS]: pages });
-  await says(s, '30초마다 갱신');
+  await says(s, '10초마다 갱신 · 마지막');
   await s.click(button(s, '이상 표시 더 보기'));
   await says(s, '1층 2번');
-  assert.ok(!s.shownText().includes('30초마다 갱신'), s.shownText());
+  assert.ok(!s.shownText().includes('10초마다 갱신 · 마지막'), s.shownText());
   await says(s, '자동 갱신 멈춤');
 });
 

@@ -128,15 +128,18 @@ test('SCR-026 ② 회차 saleStatus로 오픈 전·판매 중·종료를 가른�
   assert.equal(phaseOfSaleStatus(null), 'unknown');
   assert.equal(phaseOfSaleStatus(undefined), 'unknown');
 
-  const rounds = roundsOf({
+  const detail = {
+    saleReview: 'APPROVED',
+    hasApprovalHistory: true,
     events: [
-      { eventId: 'e1', startsAt: '2026-10-25T09:00:00Z', openAt: '2026-10-14T11:00:00Z', saleStatus: 'UPCOMING' },
-      { eventId: 'e2', startsAt: '2026-10-26T09:00:00Z', openAt: '2026-10-15T11:00:00Z', saleStatus: 'ENDED' },
+      { eventId: 'e1', status: 'SCHEDULED', pending: false, startsAt: '2026-10-25T09:00:00Z', openAt: '2026-10-14T11:00:00Z', saleStatus: 'UPCOMING' },
+      { eventId: 'e2', status: 'SCHEDULED', pending: false, startsAt: '2026-10-26T09:00:00Z', openAt: '2026-10-15T11:00:00Z', saleStatus: 'ENDED' },
     ],
-  });
-  assert.deepEqual(rounds.map((r) => [r.eventId, r.phase, r.openAtText]), [
-    ['e1', 'before', '10/14(수) 20:00 KST'],
-    ['e2', 'ended', '10/15(목) 20:00 KST'],
+  };
+  const rounds = roundsOf(detail, Date.parse('2026-10-14T10:59:59Z'));
+  assert.deepEqual(rounds.map((r) => [r.eventId, r.phase, r.openAtText, r.notStarted?.reason ?? null]), [
+    ['e1', 'before', '10/14(수) 20:00 KST', 'SCHEDULED'],
+    ['e2', 'ended', '10/15(목) 20:00 KST', null],
   ]);
 });
 

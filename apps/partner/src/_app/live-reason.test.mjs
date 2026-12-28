@@ -6,9 +6,11 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { isOff, ok } from '../shared/lib/render.test.harness.mjs';
 import { alertsShown, button, buttons, dialog, field, fill, press } from '../shared/lib/render.test.auth.mjs';
-import { DETAIL, detailOf, openPage, PRODUCTION, R1, R2 } from '../shared/lib/render.test.event.mjs';
+import { DETAIL, detailOf, eventOf, openPage, PRODUCTION, R1 } from '../shared/lib/render.test.event.mjs';
 
 const attendees = ok({ items: [], nextCursor: null, bookingCount: 3, ticketCount: 5, asOf: '2026-12-22T00:00:00.000Z' });
+/** 판매를 시작한 회차. 시작하기 전에는 명단을 묻지 않는다(ADR-0640) */
+const onSale = detailOf({ events: [eventOf(R1, '2027-02-06T09:00:00.000Z', { openAt: '2026-12-01T11:00:00.000Z', saleStatus: 'ON_SALE' })] });
 const DOWNLOADS = [
   {
     n: '①', what: '배송 명단', opener: '배송 명단 내려받기',
@@ -17,7 +19,7 @@ const DOWNLOADS = [
   {
     n: '②', what: '예매자 명단', opener: '명단 내려받기',
     open: async (t) => {
-      const s = await openPage(t, { pathname: `/events/${PRODUCTION}/settlement`, file: 'events/[id]/settlement/page.tsx', params: { id: PRODUCTION }, routes: { [DETAIL]: ok(detailOf()), ...Object.fromEntries([R1, R2].map((id) => [`GET /v1/partner/events/${id}/attendees`, attendees])) } });
+      const s = await openPage(t, { pathname: `/events/${PRODUCTION}/settlement`, file: 'events/[id]/settlement/page.tsx', params: { id: PRODUCTION }, routes: { [DETAIL]: ok(onSale), [`GET /v1/partner/events/${R1}/attendees`]: attendees } });
       await s.until(() => s.all((n) => n.getAttribute('role') === 'tab').length > 0, '하위 탭');
       await press(s, '예매자 명단');
       return s;

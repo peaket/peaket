@@ -24,9 +24,11 @@ export interface PlacementLiveProps {
   reentryAllowed: boolean;
   onClose: () => void;
   onDone: (text: string) => void;
+  /** [배치 빼기]를 눌렀다. 이 창을 닫고 뺄지 묻는 창을 연다 */
+  onRemove: (placement: OpsPlacementView) => void;
 }
 
-export function PlacementLive({ eventId, placement, gateZones, reentryAllowed, onClose, onDone }: PlacementLiveProps) {
+export function PlacementLive({ eventId, placement, gateZones, reentryAllowed, onClose, onDone, onRemove }: PlacementLiveProps) {
   /** 지금 배치. 다른 사람이 바꿨으면 다시 읽은 것이다 */
   const [current, setCurrent] = useState(placement);
   const [zone, setZone] = useState(placement.zone ?? '');
@@ -137,6 +139,11 @@ export function PlacementLive({ eventId, placement, gateZones, reentryAllowed, o
         다음 동기화 때 그 스캐너에 적용됩니다. 인터넷에 연결되지 않은 스캐너는 연결될 때까지 지금 배치로 판정합니다.
       </p>
       <div className="dialog-actions">
+        {current.zone === null ? null : (
+          <button className="btn btn-text" type="button" disabled={isSending} style={{ marginRight: 'auto' }} onClick={() => onRemove(current)}>
+            배치 빼기
+          </button>
+        )}
         <button className="btn btn-outline" type="button" disabled={isSending} onClick={onClose}>
           바꾸지 않고 닫기
         </button>

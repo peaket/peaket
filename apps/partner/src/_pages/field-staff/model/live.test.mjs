@@ -19,7 +19,7 @@ test('GAT-360 명단 응답을 닉네임·역할·상태·유효 시간 행으�
     nickname: '도윤',
     role: '현장 책임자',
     status: '수락',
-    validity: '10. 25. 15:30 ~ 10. 25. 22:00 KST',
+    validity: '2026.10.25(일) 15:30 ~ 2026.10.25(일) 22:00 KST',
     canResend: false,
     canRevoke: true,
   });

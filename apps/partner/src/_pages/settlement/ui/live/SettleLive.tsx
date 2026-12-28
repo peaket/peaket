@@ -9,19 +9,20 @@ import { StatementDownload } from '@/features/statement-download';
 import { downloadEventStatements } from '@/shared/api/partner-live';
 import { eventSettlementsQuery } from '@/shared/api/queries/events';
 import { settlementDisputed } from '@/shared/api/queries/merch';
+import { kstLong } from '@/shared/lib/kst';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard, RefreshError } from '@/shared/ui/Async';
+import type { SettlementRound } from '../../model/rounds';
 import { settleStatementsView, type SettleItemView } from '../../model/settle-live';
 import { SettleDisputeDialog } from './SettleDisputeDialog';
 import { SettleStatementGroup } from './SettleStatementGroup';
 import { useRoundChoice } from './use-round-choice';
 
-export interface LiveSettleRound {
-  eventId: string;
-  label: string;
-}
+/** 정산서가 언제 나오는지 */
+const statementWhenOf = ({ endsAt }: SettlementRound): string =>
+  endsAt === null ? '회차가 끝난 다음 영업일에 계산하고 같은 날 알립니다.' : `${kstLong(endsAt)}에 회차가 끝나고, 다음 영업일에 계산해 같은 날 알립니다.`;
 
-export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveSettleRound[]; startRound?: string }) {
+export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly SettlementRound[]; startRound?: string }) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const queryClient = useQueryClient();
   const statements = eventSettlementsQuery(selected);
@@ -31,7 +32,8 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
   /** 방금 낸 이의의 결과. 그 회차를 고른 동안에만 보인다 */
   const [message, setMessage] = useState<{ eventId: string; kind: 'ok' | 'error'; text: string } | null>(null);
 
-  if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">정산서를 볼 회차가 아직 없습니다.</EmptyCard>;
+  const round = rounds.find((r) => r.eventId === selected);
+  if (!round) return <EmptyCard title="회차가 없습니다">정산서를 볼 회차가 아직 없습니다.</EmptyCard>;
   const view = page.status === 'ready' ? settleStatementsView(page.data) : null;
 
   return (
@@ -70,7 +72,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
       <RefreshError read={page} title="정산서를 다시 불러오지 못했습니다" />
 
       {view && view.groups.length === 0 ? (
-        <EmptyCard title="아직 정산서가 없습니다">회차가 끝난 다음 영업일에 계산하고 같은 날 알립니다.</EmptyCard>
+        <EmptyCard title="아직 정산서가 없습니다">{statementWhenOf(round)}</EmptyCard>
       ) : null}
 
       {view && view.groups.length > 0 ? (
@@ -79,7 +81,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
             <h3 className="t-md fw-b" id="ps-live-h">
               결제사별 정산서
             </h3>
-            <StatementDownload key={selected} subject={`${rounds.find((r) => r.eventId === selected)?.label ?? ''} 회차`} download={(format) => downloadEventStatements(selected, format)} />
+            <StatementDownload key={selected} subject={`${round.label} 회차`} download={(format) => downloadEventStatements(selected, format)} />
             <span className="t-xs muted md:w-full">회차가 끝난 다음 영업일에 계산 · 통지 뒤 2영업일 안에 이의를 낼 수 있습니다</span>
           </div>
           {view.groups.map((g) => (

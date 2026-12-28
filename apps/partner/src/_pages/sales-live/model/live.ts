@@ -5,6 +5,7 @@
 import type { PartnerHomeSaleStatus, PartnerLiveSnapshot, PartnerProductionOverview } from '@/shared/api/partner-live';
 import { kstStamp, kstTime } from '@/shared/lib/kst';
 import { saleReviewOf } from '@/shared/lib/sale-review';
+import { saleNotStartedOf, type SaleNotStarted } from '@/shared/lib/sale-start';
 
 /** 목업 ID(evt-…)와 ?state= 미리보기는 preview, 소문자 UUID 공연은 live다(event-overview와 같은 규칙). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -41,15 +42,18 @@ export interface SaleRound {
   /** '10/14(수) 20:00 KST' */
   openAtText: string;
   phase: SalePhase;
+  /** 판매를 시작하지 않았으면 그 까닭과 오픈 시각. 이때는 집계를 묻지 않는다 */
+  notStarted: SaleNotStarted | null;
 }
 
 /** 공연 상세의 회차를 화면 회차 칩·그래프 머리로 바꾼다. API에 없는 값은 빈 글자('—')로 남는다 */
-export function roundsOf(detail: Pick<PartnerProductionOverview, 'events'>): SaleRound[] {
+export function roundsOf(detail: Pick<PartnerProductionOverview, 'events' | 'saleReview' | 'hasApprovalHistory'>, nowMs: number): SaleRound[] {
   return detail.events.map((e) => ({
     eventId: e.eventId,
     startsAtText: kstStamp(e.startsAt),
     openAtText: kstStamp(e.openAt),
     phase: phaseOfSaleStatus(e.saleStatus),
+    notStarted: saleNotStartedOf(e, detail, nowMs),
   }));
 }
 

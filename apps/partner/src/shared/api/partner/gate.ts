@@ -19,12 +19,14 @@ export interface PartnerGateDevice {
 /** GET /v1/partner/events/{eventId}/gate-status 200(openapi GateStatus). 모든 칸이 선택이다 */
 export interface PartnerGateStatus {
   devices?: PartnerGateDevice[];
-  /** 구역별 입장 수(PASS, VERIFY 제외) */
+  /** 구역별 입장한 티켓 수. 입장이 없는 구역은 싣지 않는다 */
   entriesByZone?: Record<string, number>;
   /** 구역별 입장할 수 있는 티켓 수. 기기를 배치할 구역 목록으로도 쓴다 */
   ticketsByZone?: Record<string, number>;
-  /** 거부 사유별 건수(REJECT) */
+  /** 거부 사유별 건수. 0건인 사유는 싣지 않는다 */
   rejectsByReason?: Record<string, number>;
+  /** 확인 필요 사유별 건수. 0건인 사유는 싣지 않는다 */
+  checksByReason?: Record<string, number>;
   openFlags?: number;
   boothCount?: number;
   overrideCount?: number;
@@ -59,6 +61,12 @@ export async function getPartnerEventGateStatus(eventId: string, signal?: AbortS
 export async function putDevicePlacement(eventId: string, deviceId: string, body: { gateZone: string; mode: 'IN' | 'OUT' }, version: number): Promise<void> {
   const { partnerApi, OPERATIONS } = await load();
   await partnerApi().request(OPERATIONS.putPartnerEventDevicePlacement, { params: { eventId, deviceId }, body, ifMatch: `"${version}"` });
+}
+
+/** 기기 배치 빼기(계약 deletePartnerEventDevicePlacement). version은 지금 배치의 판이다 */
+export async function removeDevicePlacement(eventId: string, deviceId: string, version: number): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.deletePartnerEventDevicePlacement, { params: { eventId, deviceId }, ifMatch: `"${version}"` });
 }
 
 /** 회차 입장 정책 바꾸기(계약 putPartnerEventEntryPolicy). version은 공연 상세가 준 그 회차의 판이다 */

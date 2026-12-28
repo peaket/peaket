@@ -160,6 +160,8 @@ for (const [n, over, badge] of [
 
 for (const [i, x] of TABS.entries()) {
   test(`SL-02 ${i + 1} ${x.tab}: 회차가 시작 시각 순으로 요일까지 KST로 나오고, 고른 회차의 ID로 읽는다`, async (t) => {
+    // 세 회차가 모두 끝난 뒤다. 끝나기 전에는 묻지 않는 탭이 있다(SL-11)
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-05T00:00:00.000Z') });
     const s = await openSettlement(t);
     await opened(s);
     await openTab(s, x.tab);
@@ -566,6 +568,57 @@ for (const [n, state, lock] of [['⑤', '예매자 명단', LOCK_ROSTER], ['⑥'
     assert.deepEqual(s.server.calls, []);
   });
 }
+
+/* ---------- SL-11 아직 볼 때가 아닌 회차 ---------- */
+
+const SALE_OPEN = '2026-12-31T09:41:00.000Z';
+const [CALC_NOTE, OPEN_NOTE] = ['회차가 끝나고, 다음 영업일', '2026년 12월 31일(목) 18:41에 시작합니다.'];
+const waitingRound = (over) => detailOf({ events: [eventOf(R1, '2027-01-15T09:00:00.000Z', { openAt: SALE_OPEN, ...over })] });
+/** tabs의 줄: 이름, 읽는 경로의 끝, 보여야 하는 글, 서버에 묻는가 */
+for (const { n, what, now, saleStatus, tabs } of [
+  {
+    n: '①', what: '오픈 전', now: '2026-12-28T09:00:00.000Z', saleStatus: 'UPCOMING',
+    tabs: [
+      ['정산서', 'settlements', ['아직 정산서가 없습니다', '2027년 1월 15일(금) 20:00에 ' + CALC_NOTE], true],
+      ['판매 요약', 'report', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE, CALC_NOTE], false],
+      ['예매자 명단', 'attendees', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE], false],
+      ['다운로드 이력', 'attendee-exports', ['내려받은 기록이 없습니다'], true],
+      ['부정 예매 조치', 'fraud-report', ['아직 판매를 시작하지 않았습니다', OPEN_NOTE], false],
+    ],
+  },
+  {
+    n: '②', what: '오픈하고 30분 뒤', now: '2026-12-31T10:11:00.000Z', saleStatus: 'ON_SALE',
+    tabs: [
+      ['판매 요약', 'report', ['확정 전입니다', '2027년 1월 15일(금) 20:00에 ' + CALC_NOTE], false],
+      ['예매자 명단', 'attendees', ['예매자가 없습니다'], true],
+      ['부정 예매 조치', 'fraud-report', ['판매가 시작되고 1시간 뒤부터 집계합니다', '2026년 12월 31일(목) 19:41부터 볼 수 있습니다.'], false],
+    ],
+  },
+]) {
+  test(`SL-11 ${n} ${what}: 볼 때가 되지 않은 탭은 언제부터인지 알리고 실패할 요청을 보내지 않는다`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: ok(waitingRound({ saleStatus })) }) });
+    await opened(s);
+    for (const [tab, path, texts, asks] of tabs) {
+      await openTab(s, tab);
+      await s.until(() => texts.every((x) => words(s).includes(x)), `${tab}의 안내`);
+      await s.settle();
+      assert.equal(eventReads(s, path).length, asks ? 1 : 0, `${tab} 요청 수`);
+      assert.equal(s.alerts(), '');
+    }
+  });
+}
+
+test('SL-11 ③ 취소된 회차는 시작이나 종료를 기다린다고 하지 않고 서버에 묻는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T09:00:00.000Z') });
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: ok(waitingRound({ saleStatus: 'ENDED', status: 'CANCELLED' })) }) });
+  await opened(s);
+  for (const [tab, path] of [['판매 요약', 'report'], ['예매자 명단', 'attendees'], ['부정 예매 조치', 'fraud-report']]) {
+    await openTab(s, tab);
+    await s.until(() => eventReads(s, path).length === 1, `${tab} 읽기`);
+    assert.doesNotMatch(words(s), /시작하지 않았습니다|회차가 끝나고, 다음 영업일/);
+  }
+});
 
 /* ---------- LR-08 오래 걸리는 503(ADR-0515, 계획 FIX-api-client-long-retry-2026-12-22) ---------- */
 
