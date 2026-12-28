@@ -176,10 +176,12 @@ export class AuditCheckpointsController {
   @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 200: CheckpointPage } })
   async list(@Req() request: FastifyRequest): Promise<z.output<typeof CheckpointPage>> {
-    const raw = (request.query as Record<string, unknown>).limit;
+    const { limit: raw, publicOnly } = request.query as Record<string, unknown>;
     const limit = typeof raw === 'string' ? Number(raw) : 50;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
-    const items = await this.checkpoints.list(limit);
+    const isPublicOnlyValid = publicOnly === undefined || publicOnly === 'true' || publicOnly === 'false';
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !isPublicOnlyValid) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    // 명령 하나가 앞뒤로 내부 체크포인트 둘을 남겨, 공개 체크포인트가 최근 100개 밖으로 밀릴 수 있다. 공개 앵커를 볼 때는 공개 행만 준다
+    const items = await this.checkpoints.list(limit, { publicOnly: publicOnly === 'true' });
     return { items: items.map(checkpointViewOf), nextCursor: null };
   }
 

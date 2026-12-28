@@ -3,7 +3,7 @@
 // 원문 조회는 화면에서 따로 누를 때만 일어나고, 목록 응답에는 가린 이름·전화만 실린다.
 import type { ExternalHttpClient } from '@peaket/platform';
 import { encodeCursor, type FanOrder, type FanPage } from '../domain/fan-lookup.js';
-import type { PageQuery } from '../domain/ports.js';
+import type { FanRefundSource, PageQuery } from '../domain/ports.js';
 import type { EventTitles } from './http-event-titles.js';
 
 const TIMEOUT_MS = 3_000;
@@ -31,7 +31,7 @@ export interface PurchaseFanOrders {
   unmaskOrder(accountIds: readonly string[], orderId: string): Promise<{ name: string | null; phone: string | null } | undefined>;
 }
 
-export class HttpPurchaseFanOrders implements PurchaseFanOrders {
+export class HttpPurchaseFanOrders implements PurchaseFanOrders, FanRefundSource {
   constructor(
     private readonly client: Pick<ExternalHttpClient, 'request'>,
     private readonly titles: EventTitles,
@@ -119,6 +119,26 @@ export class HttpPurchaseFanOrders implements PurchaseFanOrders {
         buyerPhoneMasked: r.buyerPhoneMasked,
       })),
       nextCursor: typeof body?.nextCursor === 'string' && body.nextCursor !== '' ? encodeCursor(body.nextCursor) : null,
+    };
+  }
+
+  /** 승인 업무가 금액을 대조할 때 쓰는 것과 같은 내부 경로를 읽는다(F-06-3 IR-03) */
+  async refundBasis(orderId: string) {
+    const res = await this.client.request({
+      method: 'GET',
+      path: '/internal/v1/orders/{orderId}/approval-basis',
+      params: { orderId },
+      headers: this.#headers(),
+      timeoutCapMs: TIMEOUT_MS,
+    });
+    if (res.status === 404) return undefined;
+    if (!res.ok) throw new Error(`purchase-svc approval basis ${res.status}`);
+    const body = (await res.json().catch(() => undefined)) as Record<string, unknown> | undefined;
+    // 금액이나 결제자를 읽지 못하면 0원·남의 주문으로 보이지 않게 원천 장애로 둔다
+    if (typeof body?.payerAccountId !== 'string' || typeof body.refundableAmount !== 'number') throw new Error('purchase-svc approval basis 답의 모양이 다르다');
+    return {
+      payerAccountId: body.payerAccountId,
+      basis: { orderId, refundableAmount: Math.max(0, body.refundableAmount), entryRecorded: body.entryRecorded === true, entryStartsAt: nstr(body.entryOpensAt) },
     };
   }
 

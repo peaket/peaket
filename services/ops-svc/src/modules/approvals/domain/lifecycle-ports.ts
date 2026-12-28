@@ -95,13 +95,25 @@ export interface ApprovalLifecycleFailureCases {
   succeeded(approvalId: string): Promise<void>;
 }
 
+/** 승인 업무 목록의 조건 */
+export interface LifecycleListFilter {
+  readonly status?: readonly string[] | undefined;
+  readonly kinds?: readonly LifecycleKind[] | undefined;
+  readonly targetAccountId?: string | undefined;
+  readonly requesterId?: string | undefined;
+  /** 이 관리 계정이 볼 수 있는 업무만(canSeeLifecycle과 같은 판정) */
+  readonly visibleTo?: { readonly accountId: string; readonly role: string } | undefined;
+  readonly limit: number;
+}
+
 export interface ApprovalLifecycleStore {
   /** 상태 행과 감사 기록을 같은 트랜잭션에 쓴다 */
   insert(record: ApprovalLifecycleRecord, audit?: AuditRecord): Promise<void>;
   find(approvalId: string): Promise<ApprovalLifecycleRecord | undefined>;
   /** version 조건부 갱신과 감사·투표를 같은 트랜잭션에 쓴다 */
   save(record: ApprovalLifecycleRecord, audit?: AuditRecord | readonly AuditRecord[]): Promise<boolean>;
-  list(filter: { status?: readonly string[] | undefined; kind?: LifecycleKind | undefined; targetAccountId?: string | undefined; limit: number }): Promise<ApprovalLifecycleRecord[]>;
+  /** 요청 시각 최신순 */
+  list(filter: LifecycleListFilter): Promise<ApprovalLifecycleRecord[]>;
   /** 회수 예고를 보내기 시작한다. 소명 기한은 늦추기만 한다. 이미 보냈거나 끝난 예고면 false */
   startReclaimNotice(approvalId: string, appealNotBefore: Date): Promise<boolean>;
   /** 예고가 닿았다(OPEN)·결과까지 닿았다(CLOSED). 뒤 상태에서 앞으로 돌아가지 않는다 */

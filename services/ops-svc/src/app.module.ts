@@ -102,6 +102,7 @@ import {
   type FanLookupSignals,
   type FanOrderSource,
   type FanQueueSource,
+  type FanRefundSource,
   type FanTicketSource,
   type FanTransferSource,
 } from './modules/fan-lookup/index.js';
@@ -163,6 +164,8 @@ interface CommonWiring {
   readonly overrideReviews?: import('./modules/cases/index.js').OverrideReviews;
   /** 굿즈 반품(core-svc gRPC, ADR-0628) */
   readonly merchReturns?: import('./modules/cases/index.js').MerchReturnsPort;
+  /** 정산 이의 건의 정산서와 이의(payment-svc 내부 HTTP). 없으면 상세는 '읽지 못함'이다 */
+  readonly statementDisputes?: import('./modules/cases/index.js').StatementDisputes;
   /** 문의 답변·진행 경과(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 PEAKET_CORE_GRPC_URL로 만든다 */
   readonly supportCases?: SupportCaseReplyPort;
   /** CS 처리함 건 지표(main.ts가 서비스 레지스트리에 붙인다) */
@@ -281,6 +284,7 @@ interface CommonWiring {
   readonly fanLookup?: {
     readonly accounts?: FanAccountSource;
     readonly orders?: FanOrderSource;
+    readonly refunds?: FanRefundSource;
     readonly tickets?: FanTicketSource;
     readonly transfers?: FanTransferSource;
     readonly queue?: FanQueueSource;
@@ -412,6 +416,7 @@ function casesModule(o: CommonWiring, kit: CsCaseKit, background: { csCaseDeadli
     ...(o.gateFlagReviews ? { gateFlagReviews: o.gateFlagReviews } : {}),
     ...(o.overrideReviews ? { overrideReviews: o.overrideReviews } : {}),
     ...(o.merchReturns ? { merchReturns: o.merchReturns } : {}),
+    ...(o.statementDisputes ? { statementDisputes: o.statementDisputes } : {}),
   });
 }
 
@@ -592,6 +597,7 @@ function fanLookupModule(o: CommonWiring, accessStore: AdminDataAccessStore): Dy
   return FanLookupModule.register({
     accounts: o.fanLookup?.accounts ?? u.account,
     orders: o.fanLookup?.orders ?? u.orders,
+    refunds: o.fanLookup?.refunds ?? u.refunds,
     tickets: o.fanLookup?.tickets ?? u.tickets,
     transfers: o.fanLookup?.transfers ?? u.transfers,
     queue: o.fanLookup?.queue ?? u.queue,
@@ -717,8 +723,8 @@ function databaseImports(input: DatabaseWiring): NonNullable<DynamicModule['impo
     ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
     PayoutsModule.register(
       o.payouts
-        ? { storage: 'database', database: o.database, ...o.payouts, audit: chain, failureCases: cases.approvalFailures }
-        : { storage: 'memory', deps: { audit: chain, failureCases: cases.approvalFailures } },
+        ? { storage: 'database', database: o.database, ...o.payouts, audit: chain, failureCases: cases.approvalFailures, disputeCases: cases.statementDisputes }
+        : { storage: 'memory', deps: { audit: chain, failureCases: cases.approvalFailures, disputeCases: cases.statementDisputes } },
     ),
     ApprovalsModule.register({
       storage: 'database',
@@ -828,7 +834,7 @@ function memoryImports(input: CommonWiring): NonNullable<DynamicModule['imports'
     ),
     ...(o.priority ? [PriorityModule.register({ ...o.priority, audit: chain })] : []),
     ...(o.scannerDevices ? [ScannerDevicesModule.register({ devices: o.scannerDevices, audit: chain })] : []),
-    PayoutsModule.register({ storage: 'memory', deps: { ...(o.payouts ?? {}), audit: chain, failureCases: cases.approvalFailures } }),
+    PayoutsModule.register({ storage: 'memory', deps: { ...(o.payouts ?? {}), audit: chain, failureCases: cases.approvalFailures, disputeCases: cases.statementDisputes } }),
     ApprovalsModule.register({
       storage: 'memory',
       audit: chain,

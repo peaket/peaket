@@ -89,6 +89,23 @@ describe('BAT-465 명령 실행·감사 체크포인트', () => {
     expect(JSON.parse(verification.payload)).toMatchObject({ checkpointId: cp.checkpointId, valid: true, rootValid: true, prevValid: true });
   });
 
+  test('SCR031_publicOnly는_명령마다_남는_내부_체크포인트를_빼고_공개_체크포인트만_준다', async () => {
+    const viewer = identity.ops('viewer');
+    await post('/v1/ops/commands', identity.ops('operator'), { type: 'SCALE_CHANGE', reason: '규모 올리기', params: { eventId: randomUUID(), scale: 'LARGE' } });
+    const created = await post('/v1/ops/audit-checkpoints', identity.ops('commander'), { reason: '공개 체크포인트' });
+    const { checkpointId } = JSON.parse(created.payload) as { checkpointId: string };
+    const kindsOf = async (query: string) => {
+      const r = await get(`/v1/ops/audit-checkpoints?limit=100${query}`, viewer);
+      expect(r.statusCode).toBe(200);
+      return (JSON.parse(r.payload) as { items: { checkpointId: string; kind: string | null; no: number | null }[] }).items;
+    };
+    expect((await kindsOf('')).some((c) => c.kind === 'EXECUTION' && c.no === null)).toBe(true);
+    const publicOnes = await kindsOf('&publicOnly=true');
+    expect(publicOnes[0]?.checkpointId).toBe(checkpointId);
+    expect(publicOnes.filter((c) => c.no === null)).toEqual([]);
+    expect((await get('/v1/ops/audit-checkpoints?publicOnly=yes', viewer)).statusCode).toBe(400);
+  });
+
   test('GAT310_체크포인트_생성은_commander만_하고_updatedAfter로_폴링한다', async () => {
     const operator = identity.ops('operator');
     expect((await post('/v1/ops/audit-checkpoints', operator, { reason: '권한 없음' })).statusCode).toBe(403);

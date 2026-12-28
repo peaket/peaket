@@ -38,12 +38,17 @@ export const WIDGET_QUERIES = {
       slotsUsed: `max(admission_slots_used${s})`,
       inFlight: `max(admission_in_flight${s})`,
       soonWaiting: `max(admission_soon_waiting${s})`,
+      // queue-svc 히스토그램에는 회차 이름표가 없다(observability §8 '이름표는 값이 몇 개뿐인 것만')
+      soonWaitP99: 'histogram_quantile(0.99, sum by (le) (rate(admission_soon_wait_seconds_bucket[5m])))',
     };
   },
   pg: {
     limitRatio: 'max by (pg) (payment_pg_limit_ratio)',
     circuitOpen: 'max by (pg) (payment_pg_circuit_open)',
     inflight: 'sum by (pg) (payment_pg_inflight)',
+    concurrencyLimit: 'sum by (pg) (payment_pg_limit{kind="concurrency"})',
+    approvalRatio:
+      'sum by (pg) (increase(payment_confirm_total{outcome="approved"}[5m])) / sum by (pg) (increase(payment_confirm_total{outcome=~"approved|declined|unknown"}[5m]))',
     saturatedPerMin: 'sum by (pg) (rate(payment_pg_saturated_total[1m])) * 60',
     // 결제 확정 소요(observability §5 '결제 확정 소요 신호'): 승인 호출, direct만(전환 검토 RB-07), 전체 경로(재시도 포함, NFR-006 Degraded)
     callP99: 'histogram_quantile(0.99, sum by (le, pg) (rate(payment_confirm_seconds_bucket[5m])))',
@@ -95,7 +100,7 @@ export class PrometheusWidgetSource implements WidgetSource {
     const at = new Date(q.nowMs).toISOString();
     if (key === 'queue-admission-rate.summary') {
       const qs = WIDGET_QUERIES.admission(q.eventId);
-      const [ratio, target, slotsUsed, inFlight, soonWaiting] = await Promise.all([qs.ratio, qs.target, qs.slotsUsed, qs.inFlight, qs.soonWaiting].map((x) => this.instant(x, q.nowMs)));
+      const [ratio, target, slotsUsed, inFlight, soonWaiting, soonWaitP99] = await Promise.all([qs.ratio, qs.target, qs.slotsUsed, qs.inFlight, qs.soonWaiting, qs.soonWaitP99].map((x) => this.instant(x, q.nowMs)));
       const first = (s: PromSample[] | undefined) => num(s?.[0]?.value?.[1]);
       const series = q.range ? (await this.range(qs.ratio, q.range))[0]?.values ?? [] : undefined;
       return {
@@ -108,6 +113,7 @@ export class PrometheusWidgetSource implements WidgetSource {
         slotsUsed: first(slotsUsed),
         inFlight: first(inFlight),
         soonWaiting: first(soonWaiting),
+        soonWaitP99Seconds: first(soonWaitP99),
         ...(series ? { series: series.flatMap(([t, v]) => (num(v) === null ? [] : [{ at: new Date(t * 1000).toISOString(), ratio: num(v)! }])) } : {}),
       };
     }
@@ -115,14 +121,16 @@ export class PrometheusWidgetSource implements WidgetSource {
     if (key !== 'purchase-pg-status.summary') throw new WidgetSourceUnavailable(`이 원천의 키가 아니다: ${key}`);
     const p = WIDGET_QUERIES.pg;
     // 한 질의라도 실패하면 Promise.all이 거절해 부분 값을 돌려주지 않는다(WidgetSourceUnavailable)
-    const [limitRatio, circuitOpen, inflight, saturated, callP99, confirmP99Direct, confirmP99All] = await Promise.all(
-      [p.limitRatio, p.circuitOpen, p.inflight, p.saturatedPerMin, p.callP99, p.confirmP99Direct, p.confirmP99All].map((x) => this.instant(x, q.nowMs)),
+    const [limitRatio, circuitOpen, inflight, concurrencyLimit, approvalRatio, saturated, callP99, confirmP99Direct, confirmP99All] = await Promise.all(
+      [p.limitRatio, p.circuitOpen, p.inflight, p.concurrencyLimit, p.approvalRatio, p.saturatedPerMin, p.callP99, p.confirmP99Direct, p.confirmP99All].map((x) => this.instant(x, q.nowMs)),
     );
     const byPg = (s: PromSample[]) => new Map(s.map((x) => [x.metric.pg ?? '', num(x.value?.[1])] as const));
     const maps = {
       limitRatio: byPg(limitRatio!),
       circuitOpen: byPg(circuitOpen!),
       inflight: byPg(inflight!),
+      concurrencyLimit: byPg(concurrencyLimit!),
+      approvalRatio: byPg(approvalRatio!),
       saturated: byPg(saturated!),
       callP99: byPg(callP99!),
       confirmP99Direct: byPg(confirmP99Direct!),
@@ -142,6 +150,8 @@ export class PrometheusWidgetSource implements WidgetSource {
           limitRatio: maps.limitRatio.get(pg) ?? null,
           circuitOpen: open === undefined || open === null ? null : open > 0,
           inflight: maps.inflight.get(pg) ?? null,
+          concurrencyLimit: maps.concurrencyLimit.get(pg) ?? null,
+          approvalRatio: maps.approvalRatio.get(pg) ?? null,
           saturatedPerMin: maps.saturated.get(pg) ?? null,
           callP99Seconds: maps.callP99.get(pg) ?? null,
           confirmP99DirectSeconds: maps.confirmP99Direct.get(pg) ?? null,

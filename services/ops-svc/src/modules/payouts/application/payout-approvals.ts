@@ -1,7 +1,7 @@
 // 지급 묶음 2인 승인·실행 유스케이스(BUILD_ORDER BAT-610 잔여, FR-062, POL-038·039).
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import type { AuditChain } from '../../audit/audit.js';
-import type { ApprovalReauthVerifier, PayoutApprovalStore, PayoutPaymentClient, ReceivablePageView, SettlementPaymentClient } from '../domain/ports.js';
+import type { ApprovalReauthVerifier, PayoutApprovalStore, PayoutPaymentClient, ReceivablePageView, SettlementPaymentClient, StatementDisputeCaseClosing } from '../domain/ports.js';
 import type { ApprovalFailureCases } from '../../cases/index.js';
 import {
   approvalDueAt,
@@ -32,6 +32,8 @@ export interface PayoutApprovalDeps {
   readonly settlements?: SettlementPaymentClient;
   /** 실행 실패 때 CS '승인 업무 실행 실패' 건을 열고(기한은 이 승인의 기한) 다시 실행이 성공하면 닫는다(F-06-2 ADR-0364 결정 6) */
   readonly failureCases?: ApprovalFailureCases;
+  /** 이의를 기각하면 그 정산서의 CS '정산 이의' 건을 닫는다 */
+  readonly disputeCases?: StatementDisputeCaseClosing;
 }
 
 export interface OpsActor {
@@ -39,6 +41,9 @@ export interface OpsActor {
   sessionId: string;
   role: string;
 }
+
+/** 지급 묶음의 금액은 요청자와 승인하는 commander만 본다(openapi getOpsApprovalRequest, CS의 정산 조회를 막은 open-items 72번) */
+const canSee = (r: Pick<PayoutApprovalRecord, 'requesterId'>, actor: OpsActor): boolean => r.requesterId === actor.accountId || actor.role === 'commander';
 
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -108,7 +113,7 @@ export class PayoutApprovals {
   async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: PayoutApprovalView[]; nextCursor: null }> {
     const rows = await this.d.store.list({
       ...(filter.status ? { status: filter.status } : {}),
-      ...(filter.requestedByMe ? { requesterId: actor.accountId } : {}),
+      ...(filter.requestedByMe || actor.role !== 'commander' ? { requesterId: actor.accountId } : {}),
       ...(filter.awaitingMyApproval ? { awaitingApprover: actor.accountId } : {}),
       limit: filter.limit,
     });
@@ -118,7 +123,7 @@ export class PayoutApprovals {
   async get(approvalId: string, actor: OpsActor): Promise<PayoutApprovalView> {
     const r = await this.d.store.find(approvalId);
     if (!r) throw notFound();
-    if (r.requesterId !== actor.accountId && actor.role !== 'commander' && actor.role !== 'cs_lead') throw notFound();
+    if (!canSee(r, actor)) throw notFound();
     return payoutApprovalView(r, actor);
   }
 
@@ -132,7 +137,7 @@ export class PayoutApprovals {
   async findView(approvalId: string, actor: OpsActor): Promise<PayoutApprovalView | null> {
     const r = await this.d.store.find(approvalId);
     if (!r) return null;
-    if (r.requesterId !== actor.accountId && actor.role !== 'commander' && actor.role !== 'cs_lead') return null;
+    if (!canSee(r, actor)) return null;
     return payoutApprovalView(r, actor);
   }
 
@@ -376,6 +381,15 @@ export class PayoutApprovals {
     });
   }
 
+  /** 건 닫기에 실패해도 기각은 이미 끝났다. 열린 채 남은 건은 상세가 끝난 이의로 보여 담당자가 해결로 닫는다 */
+  async #closeDisputeCase(statementId: string, actorId: string): Promise<void> {
+    try {
+      await this.d.disputeCases?.dismissed(statementId, actorId, this.d.clock.now());
+    } catch {
+      return;
+    }
+  }
+
   /**
    * 정산 이의 기각(settlement §4.2 '기각', ADR-0368 결정 6). cs_lead만, 사유 1~2,000자. payment-svc가 열린 이의를 DISMISSED로 닫고
    * 정산서를 NOTIFIED(1영업일)로 돌린다. ops 감사에는 행위자·정산서·사유 길이만 남긴다(사유 원문은 payment에만).
@@ -388,6 +402,7 @@ export class PayoutApprovals {
       if (!this.d.settlements) throw new PayoutApprovalProblem('settlement-dependency-unavailable', 503, '정산 서비스에 연결하지 못했습니다');
       const out = await this.d.settlements.dismissDispute(statementId, { reason: text, actorId: actor.accountId });
       await this.#audit('SETTLEMENT_DISPUTE_DISMISSED', statementId, actor.accountId, { statementId, reasonLength: text.length }, this.d.clock.now());
+      await this.#closeDisputeCase(statementId, actor.accountId);
       // CS 역할에게는 정산서 이의 칸만 넘긴다(결제사·계좌·묶음·결제 ID 없음, 리뷰 RV-03)
       return statementDisputeView(out);
     });

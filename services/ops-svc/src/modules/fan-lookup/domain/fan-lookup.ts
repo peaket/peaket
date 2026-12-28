@@ -81,6 +81,14 @@ export interface FanOrder {
   buyerPhoneMasked: string | null;
 }
 
+/** 주문 하나의 남은 환급액(openapi OpsFanOrderRefundBasis) */
+export interface FanOrderRefundBasis {
+  orderId: string;
+  refundableAmount: number;
+  entryRecorded: boolean;
+  entryStartsAt: string | null;
+}
+
 export interface FanTicket {
   ticketId: string;
   orderId: string;

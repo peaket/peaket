@@ -1,5 +1,5 @@
 ﻿// 승인 업무 목록·상세의 노출 범위(BAT-615 LCH-070, J-T29 ⑦·⑧, ADR-0320, ASVS 8.2.2).
-// 계약 조건 변경은 요청자와 commander만 보고(다른 operator·CS는 404), 지급 묶음 승인의 가시성은 그대로다.
+// 계약 조건 변경과 지급 묶음은 요청자와 commander만 본다(다른 operator·CS는 404, openapi getOpsApprovalRequest).
 // viewer는 승인 업무 경로에 들어올 수 없고, CS 두 역할은 읽기만 한다.
 import 'reflect-metadata';
 import { createService, fakeClock, ProblemError } from '@peaket/platform';
@@ -166,7 +166,7 @@ describe('J-T29 ⑦ 계약 승인 상세·목록의 가시성', () => {
     expect((await get(w.contractApprovalId, headers('viewer'))).statusCode).toBe(403);
   });
 
-  test('J-T29 ⑦_목록에서_계약_줄은_요청자·commander에게만_싣고_지급_줄은_CS에게도_그대로다', async () => {
+  test('J-T29 ⑦_목록에서_계약_줄과_지급_줄은_요청자·commander에게만_싣는다(지급 금액이 CS에게 나가지 않는다)', async () => {
     const w = await world();
     const asRequester = json(await listAs(w.operator));
     expect((asRequester.items as { approvalId: string }[]).map((i) => i.approvalId)).toEqual(expect.arrayContaining([w.contractApprovalId, w.payoutApprovalId]));
@@ -178,7 +178,7 @@ describe('J-T29 ⑦ 계약 승인 상세·목록의 가시성', () => {
       const page = json(await list(role));
       const ids = (page.items as { approvalId: string }[]).map((i) => i.approvalId);
       expect(ids, `${role} 목록에 계약 줄이 있으면 안 된다`).not.toContain(w.contractApprovalId);
-      expect(ids, `${role} 목록에서 지급 줄이 사라지면 안 된다`).toContain(w.payoutApprovalId);
+      expect(ids, `${role} 목록에 지급 줄이 있으면 안 된다`).not.toContain(w.payoutApprovalId);
     }
   });
 
@@ -193,11 +193,11 @@ describe('J-T29 ⑦ 계약 승인 상세·목록의 가시성', () => {
     expect((json(cs).items as { approvalId: string }[]).map((i) => i.approvalId)).not.toContain(w.contractApprovalId);
   });
 
-  test('J-T29 ⑦_지급_승인_가시성은_그대로다(요청자·commander·cs_lead)', async () => {
+  test('J-T29 ⑦_지급_승인_상세는_요청자와_commander만_200이고_CS·다른_operator는_404다', async () => {
     const w = await world();
     expect((await get(w.payoutApprovalId, w.operator)).statusCode).toBe(200);
     expect((await get(w.payoutApprovalId, headers('commander'))).statusCode).toBe(200);
-    expect((await get(w.payoutApprovalId, headers('cs_lead'))).statusCode).toBe(200);
+    expect((await get(w.payoutApprovalId, headers('cs_lead'))).statusCode).toBe(404);
     expect((await get(w.payoutApprovalId, headers('cs_agent'))).statusCode).toBe(404);
     expect((await get(w.payoutApprovalId, headers('operator'))).statusCode).toBe(404);
   });
@@ -240,6 +240,6 @@ describe('J-T29 ⑧ viewer와 CS의 읽기 전용', () => {
     for (const needle of ['accountNumber', 'bankAccount', 'tossSellerId', 'portonePartnerId']) expect(text).not.toContain(needle);
     // 목록에 계약 줄이 없으므로 계약 값도 실리지 않는다.
     expect(text).not.toContain(w.contractApprovalId);
-    expect(text).toContain(w.payoutApprovalId);
+    expect(text).not.toContain(w.payoutApprovalId);
   });
 });

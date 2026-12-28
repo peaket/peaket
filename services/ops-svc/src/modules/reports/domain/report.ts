@@ -31,6 +31,10 @@ export interface ReportMetric {
   readonly baselineMedian?: number;
   readonly baselineQ1?: number;
   readonly baselineQ3?: number;
+  /** 기준선에 든 같은 규모 확정 회차 수 */
+  readonly baselineCount?: number;
+  readonly baselineMin?: number;
+  readonly baselineMax?: number;
   readonly final: boolean;
 }
 
@@ -40,6 +44,16 @@ export interface ReportRuleCheck {
   readonly verdict: RuleGoldVerdict;
   readonly deferReason?: DeferReason;
   readonly decisionId?: string;
+  /** 구간이 기준을 품어 걸림도 안 걸림도 아니다. 걸림으로 세지 않는다(analytics §6.4) */
+  readonly borderline?: boolean;
+  readonly metric?: string;
+  /** 지표를 나눈 칸(예: 결제 실패 사유의 CARD_DECLINED). 회차 전체면 없다 */
+  readonly dimension?: string;
+  readonly value?: number;
+  /** 걸리는 쪽 기준 글(rules.yml op·threshold, 예 '< 0.83') */
+  readonly threshold?: string;
+  readonly ciLow?: number;
+  readonly ciHigh?: number;
 }
 
 export interface ReportQuality {
@@ -79,6 +93,9 @@ export interface ReportMetricView {
   baselineMedian?: number;
   baselineQ1?: number;
   baselineQ3?: number;
+  baselineCount?: number;
+  baselineMin?: number;
+  baselineMax?: number;
   sampleSize?: number;
   final?: boolean;
 }
@@ -89,6 +106,13 @@ export interface ReportRuleCheckView {
   verdict?: 'TRIGGERED' | 'NOT_TRIGGERED' | 'DEFERRED';
   deferReason?: 'SAMPLE_TOO_SMALL' | 'QUALITY_FAILED' | 'NOT_FINAL';
   decisionId?: string;
+  borderline?: boolean;
+  metric?: string;
+  dimension?: string;
+  value?: number;
+  threshold?: string;
+  ciLow?: number;
+  ciHigh?: number;
 }
 
 /** openapi EventReport.quality와 같은 모양 */
@@ -207,20 +231,48 @@ function ruleCheckOf(check: ReportRuleCheck): ReportRuleCheckView {
     verdict,
     ...(deferReason ? { deferReason } : {}),
     ...(check.decisionId ? { decisionId: check.decisionId } : {}),
+    ...(check.borderline ? { borderline: true } : {}),
+    ...(check.metric ? { metric: check.metric } : {}),
+    ...(check.dimension ? { dimension: check.dimension } : {}),
+    ...(check.value !== undefined ? { value: check.value } : {}),
+    ...(check.threshold ? { threshold: check.threshold } : {}),
+    ...(check.ciLow !== undefined ? { ciLow: check.ciLow } : {}),
+    ...(check.ciHigh !== undefined ? { ciHigh: check.ciHigh } : {}),
   };
+}
+
+const THRESHOLD = /^\s*(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?)\s*$/;
+const GOAL_SIDE = { '<': '>=', '<=': '>', '>': '<=', '>=': '<' } as const;
+
+/** 규칙은 걸리는 쪽을, 지표 카드는 지켜야 할 쪽을 보인다('< 0.83'이면 목표는 '>= 0.83'). 기준선과 견주는 규칙에는 고정 목표가 없다 */
+export function targetOfThreshold(threshold: string | undefined): string | undefined {
+  const m = THRESHOLD.exec(threshold ?? '');
+  return m ? `${GOAL_SIDE[m[1] as keyof typeof GOAL_SIDE]} ${m[2]}` : undefined;
+}
+
+/** 회차 전체 값을 재는 규칙의 목표를 지표 이름으로 찾는다 */
+function targetsByMetric(checks: readonly ReportRuleCheck[]): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const { metric, dimension, threshold } of checks) {
+    const target = targetOfThreshold(threshold);
+    if (metric && !dimension && target) out.set(metric, target);
+  }
+  return out;
 }
 
 /**
  * 현재 판의 지표·규칙 판정·품질을 계약 EventReport로 옮긴다.
- * R0는 모든 지표가 잠정(final=false)이고, 원천에 없는 target·차이 숫자·dim은 넣지 않는다.
+ * R0는 모든 지표가 잠정(final=false)이고, 원천에 없는 차이 숫자·dim은 넣지 않는다. 목표(target)는 그 지표를 재는 규칙의 기준에서 온다.
  */
 export function eventReportOf(payload: ReportPayload): ReportView {
+  const targets = targetsByMetric(payload.ruleChecks);
   return {
     eventId: payload.eventId,
     stage: payload.stage,
     generatedAt: iso(payload.generatedAtMs),
     metrics: payload.metrics.map((m) => ({
       name: m.name,
+      ...(targets.has(m.name) ? { target: targets.get(m.name)! } : {}),
       ...(m.value !== undefined ? { value: m.value } : {}),
       ...(m.numerator !== undefined ? { numerator: m.numerator } : {}),
       ...(m.denominator !== undefined ? { denominator: m.denominator } : {}),
@@ -228,6 +280,9 @@ export function eventReportOf(payload: ReportPayload): ReportView {
       ...(m.baselineMedian !== undefined ? { baselineMedian: m.baselineMedian } : {}),
       ...(m.baselineQ1 !== undefined ? { baselineQ1: m.baselineQ1 } : {}),
       ...(m.baselineQ3 !== undefined ? { baselineQ3: m.baselineQ3 } : {}),
+      ...(m.baselineCount !== undefined ? { baselineCount: m.baselineCount } : {}),
+      ...(m.baselineMin !== undefined ? { baselineMin: m.baselineMin } : {}),
+      ...(m.baselineMax !== undefined ? { baselineMax: m.baselineMax } : {}),
       final: payload.stage === 'R0' ? false : m.final === true,
     })),
     ruleChecks: payload.ruleChecks.map(ruleCheckOf),
@@ -278,7 +333,7 @@ export function markdownOf(report: ReportView): string {
   lines.push('| --- | --- | --- | --- |');
   for (const c of report.ruleChecks ?? []) {
     const reason = c.deferReason ? DEFER_LABEL[c.deferReason] : '—';
-    lines.push(`| ${cell(c.rule)} | ${VERDICT_LABEL[c.verdict ?? 'NOT_TRIGGERED']} | ${cell(reason)} | ${cell(c.decisionId ?? '—')} |`);
+    lines.push(`| ${cell(c.rule)} | ${c.borderline ? '경계' : VERDICT_LABEL[c.verdict ?? 'NOT_TRIGGERED']} | ${cell(reason)} | ${cell(c.decisionId ?? '—')} |`);
   }
   lines.push('');
 

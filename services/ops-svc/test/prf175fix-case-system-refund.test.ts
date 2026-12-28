@@ -261,7 +261,7 @@ describe('PRF-175-FIX FX-07 건 경로의 요청 역할', () => {
     expect(json(await get(`/v1/ops/approval-requests/${approvalId}`, identity.ops('cs_lead'))).requestedBy).toEqual({ adminAccountId: requester['x-user-id'], displayName: null, role: 'cs_lead' });
 
     // 일반 경로(POST /v1/ops/approval-requests)의 요청 역할은 §3.2 그대로 cs_agent다
-    const general = await post('/v1/ops/approval-requests', identity.ops('cs_lead'), { kind: 'SYSTEM_FAULT_REFUND', targetRef: orderId, amount: 10_000, reasonCode: 'CHARGED_ON_CLOSED_ORDER', reasonText: '일반 경로 요청' });
+    const general = await post('/v1/ops/approval-requests', { ...identity.ops('cs_lead'), 'idempotency-key': randomUUID() }, { kind: 'SYSTEM_FAULT_REFUND', targetRef: orderId, amount: 10_000, reasonCode: 'CHARGED_ON_CLOSED_ORDER', reasonText: '일반 경로 요청' });
     expect([general.statusCode, json(general).type], general.payload).toEqual([403, expect.stringContaining('approval-role-required')]);
     expect((await approvalsOf(orderId)).map((a) => a.approvalId)).toEqual([approvalId]);
 

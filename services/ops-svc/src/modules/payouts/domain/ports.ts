@@ -152,6 +152,11 @@ export class ReauthUnavailable extends Error {
   }
 }
 
+/** 기각된 정산 이의의 CS 건을 닫는다 */
+export interface StatementDisputeCaseClosing {
+  dismissed(statementId: string, actorId: string, nowMs: number): Promise<void>;
+}
+
 export const PAYOUT_APPROVAL_STORE = Symbol.for('peaket.ops.payout-approval-store');
 export const PAYOUT_PAYMENT_CLIENT = Symbol.for('peaket.ops.payout-payment-client');
 export const APPROVAL_REAUTH_VERIFIER = Symbol.for('peaket.ops.approval-reauth-verifier');

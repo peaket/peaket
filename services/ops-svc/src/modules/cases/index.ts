@@ -80,6 +80,8 @@ export { findAccountNumbers, maskAccountNumbers, type AccountMatch } from './dom
 export { InquiryHold, type InquiryHoldDeps } from './application/inquiry-hold.js';
 export { InquiryRecordDetail, type InquiryRecordDetailDeps } from './application/inquiry-record-detail.js';
 export { HttpTicketIssueRequeue } from './adapters/http-ticket-issue-requeue.js';
+export type { StatementDispute, StatementDisputes } from './domain/statement-dispute.js';
+export { HttpStatementDisputes } from './adapters/http-statement-disputes.js';
 export { supportCaseWiringFromEnv } from './wiring.js';
 export { PromCsDispatchSignals } from './adapters/prom-cs-dispatch-signals.js';
 export type { AbuseConfirmations, AbuseHandoverStore, GateFlagReview, GateFlagReviews } from './domain/abuse-handover.js';

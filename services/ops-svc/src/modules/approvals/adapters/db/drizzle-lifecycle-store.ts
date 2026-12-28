@@ -1,10 +1,10 @@
 // 승인 업무 수명주기 Drizzle 저장소(F-06-3, ops 0038·0039). approval_request·approval_vote를 쓴다.
 // 상태·감사·투표는 같은 트랜잭션에 쓰고, 판은 직전 판 조건으로만 올린다(동시 승인 CAS).
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
 import { appendAuditIn, type AuditRecord } from '../../../audit/audit.js';
-import { LIFECYCLE_KINDS, approverRolesOf, type ApprovalLifecycleRecord, type LifecycleKind, type ReclaimNoticeState } from '../../domain/approval-lifecycle.js';
-import type { ApprovalLifecycleStore } from '../../domain/lifecycle-ports.js';
+import { LIFECYCLE_KINDS, approvableBy, approverRolesOf, type ApprovalLifecycleRecord, type LifecycleKind, type ReclaimNoticeState } from '../../domain/approval-lifecycle.js';
+import type { ApprovalLifecycleStore, LifecycleListFilter } from '../../domain/lifecycle-ports.js';
 import { approvalRequest, approvalVote } from './schema.js';
 
 const recordOf = (r: typeof approvalRequest.$inferSelect, votes: readonly (typeof approvalVote.$inferSelect)[]): ApprovalLifecycleRecord => ({
@@ -159,15 +159,16 @@ export class DrizzleApprovalLifecycleStore implements ApprovalLifecycleStore {
     return rows.map((r) => recordOf(r, []));
   }
 
-  async list(filter: { status?: readonly string[] | undefined; kind?: LifecycleKind | undefined; targetAccountId?: string | undefined; limit: number }): Promise<ApprovalLifecycleRecord[]> {
-    const conditions = [inArray(approvalRequest.kind, [...LIFECYCLE_KINDS])];
+  async list(filter: LifecycleListFilter): Promise<ApprovalLifecycleRecord[]> {
+    const conditions = [inArray(approvalRequest.kind, [...(filter.kinds ?? LIFECYCLE_KINDS)])];
     if (filter.status && filter.status.length > 0) conditions.push(inArray(approvalRequest.status, [...filter.status]));
-    if (filter.kind) conditions.push(eq(approvalRequest.kind, filter.kind));
+    if (filter.requesterId) conditions.push(eq(approvalRequest.requestedBy, filter.requesterId));
+    if (filter.visibleTo) conditions.push(visibleTo(filter.visibleTo));
     if (filter.targetAccountId) conditions.push(eq(approvalRequest.targetAccountId, filter.targetAccountId));
     const rows = await this.database.db
       .select()
       .from(approvalRequest)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .where(and(...conditions))
       .orderBy(desc(approvalRequest.createdAt))
       .limit(filter.limit);
     const lifecycle = rows.filter((r) => isLifecycleKind(r.kind));
@@ -177,6 +178,14 @@ export class DrizzleApprovalLifecycleStore implements ApprovalLifecycleStore {
     for (const vote of votes) byId.set(vote.requestId, [...(byId.get(vote.requestId) ?? []), vote]);
     return lifecycle.map((r) => recordOf(r, byId.get(r.id) ?? []));
   }
+}
+
+/** 요청자이거나 승인·반려할 수 있는 역할(도메인 canSeeLifecycle과 같은 판정) */
+function visibleTo({ accountId, role }: { accountId: string; role: string }): SQL {
+  const approvable = approvableBy(role).map(({ kind, requiredApprovals }) =>
+    requiredApprovals === undefined ? eq(approvalRequest.kind, kind) : and(eq(approvalRequest.kind, kind), eq(approvalRequest.requiredApprovals, requiredApprovals)),
+  );
+  return or(eq(approvalRequest.requestedBy, accountId), ...approvable)!;
 }
 
 const LIFECYCLE_KIND_SET = new Set(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'MINOR_CONTRACT_CANCEL']);

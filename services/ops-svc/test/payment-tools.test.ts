@@ -337,7 +337,7 @@ async function openFlow(): Promise<Flow> {
   const facts: Flow['facts'] = (id, token = INTERNAL_TOKEN) =>
     svc.http.inject({ method: 'GET', url: `/internal/v1/payment-ops-actions/${id}`, headers: token === '' ? {} : { 'x-peaket-internal-token': token } });
   const createGeneric: Flow['createGeneric'] = (h, kind) =>
-    svc.http.inject({ method: 'POST', url: '/v1/ops/approval-requests', headers: h, payload: JSON.stringify({ kind, targetRef: CANCELLATION, amount: 8_000, reasonCode: 'REFUND_RESEND', reasonText: '일반 승인 경로 시도' }) });
+    svc.http.inject({ method: 'POST', url: '/v1/ops/approval-requests', headers: { ...h, 'idempotency-key': randomUUID() }, payload: JSON.stringify({ kind, targetRef: CANCELLATION, amount: 8_000, reasonCode: 'REFUND_RESEND', reasonText: '일반 승인 경로 시도' }) });
   return { svc, identity, audit, store, reauth, payment, refundOps, sequence, logs: () => chunks.join(''), headers, request, lookup, approve, reject, get, list, withdraw, facts, createGeneric, close: () => svc.close() };
 }
 

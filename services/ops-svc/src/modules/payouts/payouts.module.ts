@@ -14,6 +14,7 @@ import {
   type PayoutApprovalStore,
   type PayoutPaymentClient,
   type SettlementPaymentClient,
+  type StatementDisputeCaseClosing,
 } from './domain/ports.js';
 import { DrizzlePayoutApprovalStore } from './adapters/db/drizzle-store.js';
 import { MemoryPayoutApprovalStore } from './adapters/memory-store.js';
@@ -32,6 +33,7 @@ export interface PayoutsModuleDeps {
   readonly audit?: AuditChain;
   /** CS '승인 업무 실행 실패' 건(F-06-2 ADR-0364 결정 6) */
   readonly failureCases?: ApprovalFailureCases;
+  readonly disputeCases?: StatementDisputeCaseClosing;
 }
 
 /**
@@ -70,6 +72,7 @@ export class PayoutsModule implements NestModule {
             settlements,
             ...((o.storage === 'database' ? o.audit : o.deps?.audit) ? { audit: o.storage === 'database' ? o.audit! : o.deps!.audit! } : {}),
             ...((o.storage === 'database' ? o.failureCases : o.deps?.failureCases) ? { failureCases: o.storage === 'database' ? o.failureCases! : o.deps!.failureCases! } : {}),
+            ...((o.storage === 'database' ? o.disputeCases : o.deps?.disputeCases) ? { disputeCases: o.storage === 'database' ? o.disputeCases! : o.deps!.disputeCases! } : {}),
           }),
         inject: [PAYOUT_APPROVAL_STORE, PAYOUT_PAYMENT_CLIENT, APPROVAL_REAUTH_VERIFIER, CLOCK, SETTLEMENT_PAYMENT_CLIENT],
       },

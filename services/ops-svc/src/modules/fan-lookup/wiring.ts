@@ -14,11 +14,12 @@ import { HttpCoreFanOrders } from './adapters/http-core-fan-orders.js';
 import { HttpEventTitles, NoEventTitles, type EventTitles } from './adapters/http-event-titles.js';
 import { HttpPurchaseFanOrders } from './adapters/http-purchase-fan-orders.js';
 import { unavailableFanLookup } from './adapters/unavailable-fan-source.js';
-import type { FanAccessLog, FanAccountSource, FanCaseSource, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource } from './domain/ports.js';
+import type { FanAccessLog, FanAccountSource, FanCaseSource, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource } from './domain/ports.js';
 
 export interface FanLookupWiring {
   readonly accounts: FanAccountSource;
   readonly orders: FanOrderSource;
+  readonly refunds: FanRefundSource;
   readonly tickets: FanTicketSource;
   readonly transfers: FanTransferSource;
   readonly queue: FanQueueSource;
@@ -91,6 +92,7 @@ export function fanLookupWiringFromEnv(env: Record<string, string | undefined>, 
   return {
     accounts,
     orders,
+    refunds: purchase ?? unavailable.refunds,
     tickets: ticketFan ? { page: (ids, q) => ticketFan.tickets.page(ids, q) } : unavailable.tickets,
     transfers: ticketFan ? { page: (ids, q) => ticketFan.transfers.page(ids, q) } : unavailable.transfers,
     queue: queueFan ? { page: (ids, caseId, q) => queueFan.page(ids, caseId, q) } : unavailable.queue,

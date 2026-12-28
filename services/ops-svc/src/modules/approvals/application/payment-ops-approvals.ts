@@ -302,7 +302,8 @@ export class PaymentOpsApprovals {
   ): Promise<{ items: PaymentOpsApprovalView[]; nextCursor: null }> {
     const rows = await this.d.store.list({
       ...(filter.status ? { status: filter.status } : {}),
-      ...(filter.requestedByMe ? { requesterId: actor.accountId } : {}),
+      // commander가 아니면 자기 요청만 본다. 남의 요청이 limit을 채워 내 요청이 밀리지 않게 저장소에서 거른다
+      ...(filter.requestedByMe || actor.role !== 'commander' ? { requesterId: actor.accountId } : {}),
       ...(filter.awaitingMyApproval ? { awaitingApprover: actor.accountId } : {}),
       limit: filter.limit,
     });

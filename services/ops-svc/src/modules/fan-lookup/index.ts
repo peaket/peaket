@@ -23,6 +23,7 @@ export {
   type FanDetail,
   type FanLookupKey,
   type FanOrder,
+  type FanOrderRefundBasis,
   type FanPage,
   type FanQueueEntry,
   type FanStatus,
@@ -32,7 +33,7 @@ export {
   type FanUnmasking,
   type UnmaskField,
 } from './domain/fan-lookup.js';
-export type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, FanUnmaskResult, PageQuery, UnmaskDailyCounter } from './domain/ports.js';
+export type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource, FanUnmaskResult, PageQuery, UnmaskDailyCounter } from './domain/ports.js';
 export { AuditFanAccessLog, FAN_ACCESS_RECORD_TYPE, fanAccessRowOf } from './adapters/audit-fan-access-log.js';
 export { MemoryFanAccessLog, MemoryFanLookupSource, type FanSeed } from './adapters/memory-fan-source.js';
 export { MemoryUnmaskDailyCounter, RedisUnmaskDailyCounter, unmaskDailyKey } from './adapters/unmask-daily-counter.js';

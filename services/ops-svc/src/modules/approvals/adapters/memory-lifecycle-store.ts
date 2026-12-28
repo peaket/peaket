@@ -1,7 +1,7 @@
 // 승인 업무 수명주기 메모리 저장소(단위 시험·개발). 상태 행과 감사를 같은 호출에 쌓는다.
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
-import type { ApprovalLifecycleRecord, LifecycleKind } from '../domain/approval-lifecycle.js';
-import type { ApprovalLifecycleStore } from '../domain/lifecycle-ports.js';
+import { canSeeLifecycle, type ApprovalLifecycleRecord } from '../domain/approval-lifecycle.js';
+import type { ApprovalLifecycleStore, LifecycleListFilter } from '../domain/lifecycle-ports.js';
 
 export class MemoryApprovalLifecycleStore implements ApprovalLifecycleStore {
   readonly rows = new Map<string, ApprovalLifecycleRecord>();
@@ -87,10 +87,12 @@ export class MemoryApprovalLifecycleStore implements ApprovalLifecycleStore {
       .slice(0, limit);
   }
 
-  async list(filter: { status?: readonly string[] | undefined; kind?: LifecycleKind | undefined; targetAccountId?: string | undefined; limit: number }): Promise<ApprovalLifecycleRecord[]> {
+  async list(filter: LifecycleListFilter): Promise<ApprovalLifecycleRecord[]> {
     return [...this.rows.values()]
       .filter((r) => !filter.status || filter.status.includes(r.status))
-      .filter((r) => !filter.kind || r.kind === filter.kind)
+      .filter((r) => !filter.kinds || filter.kinds.includes(r.kind))
+      .filter((r) => !filter.requesterId || r.requesterId === filter.requesterId)
+      .filter((r) => !filter.visibleTo || canSeeLifecycle(r, filter.visibleTo))
       .filter((r) => !filter.targetAccountId || r.targetAccountId === filter.targetAccountId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, filter.limit);

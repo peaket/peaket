@@ -1,7 +1,7 @@
 // 받는 층: 승인 업무 목록·상세·요청·승인·반려·철회(openapi /v1/ops/approval-requests*, BAT-615 LCH-070, BAT-045 BOT-152, F-06-3).
 // 지급 묶음·계약 조건 변경·commander 역할 변경·정산서 조정·일반 승인 수명주기를 ApprovalRouter가 kind로 나눈다.
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
-import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, ProblemError, type Principal, Roles } from '@peaket/platform';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, type Principal, Roles } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ApprovalRouter } from '../application/approval-router.js';
@@ -68,7 +68,7 @@ export class ApprovalsController {
     const status = q.status ? q.status.split(',') : undefined;
     const kind = q.kind ? q.kind.split(',') : undefined;
     if (kind?.some((k) => !APPROVAL_KINDS.has(k))) bad('모르는 승인 종류입니다');
-    return this.router.list({ ...(status ? { status } : {}), ...(kind ? { kind } : {}), ...(q.awaitingMyApproval === 'true' ? { awaitingMyApproval: true } : {}), ...(q.requestedByMe === 'true' ? { requestedByMe: true } : {}), limit: num(q.limit, 50) }, actorOf(me));
+    return this.router.list({ ...(status ? { status } : {}), ...(kind ? { kind } : {}), ...(q.awaitingMyApproval === 'true' ? { awaitingMyApproval: true } : {}), ...(q.requestedByMe === 'true' ? { requestedByMe: true } : {}), ...(q.cursor ? { cursor: q.cursor } : {}), limit: num(q.limit, 50) }, actorOf(me));
   }
 
   @Get(':approvalId')
@@ -89,12 +89,14 @@ export class ApprovalsController {
   @HttpCode(201)
   @Roles(['operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 201: ApprovalView } })
-  async create(@Body() raw: unknown, @CurrentPrincipal() me: Principal) {
+  async create(@Body() raw: unknown, @Headers('idempotency-key') idempotencyKey: string | undefined, @CurrentPrincipal() me: Principal) {
     const body = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
     if (body.kind === 'FRAUD_ACTION') throw bareProblem('fraud-action-requires-case-request', 422, 'FRAUD_ACTION은 사건 조치 요청 경로로만 만듭니다');
     const parsed = CreateBody.safeParse(body);
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
-    return this.router.create(parsed.data, actorOf(me));
+    const key = parseIdempotencyKey(idempotencyKey);
+    if (!key) throw idempotencyKeyInvalid();
+    return this.router.create(parsed.data, actorOf(me), key);
   }
 
   @Post(':approvalId/approvals')

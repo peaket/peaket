@@ -150,6 +150,26 @@ describe('F-04-21 A-T20 ① 리포트 도메인', () => {
     });
   });
 
+  test('SCR-029 지표의 목표는 회차 전체를 재는 규칙의 기준을 뒤집은 값이고, 경계는 안 걸림과 구간을 함께 준다', () => {
+    const r = api();
+    const view = r.eventReportOf(
+      payload({
+        metrics: ['admission_to_purchase_rate', 'tier_sold_out_gap', 'hold_conflict_rate', 'cost_per_1000'].map((name) => ({ name, value: 1, final: true })),
+        ruleChecks: [
+          { rule: 'admission_to_purchase_rate', verdict: 'MISS', borderline: true, metric: 'admission_to_purchase_rate', threshold: '< 0.83', value: 0.82, ciLow: 0.8, ciHigh: 0.84 },
+          { rule: 'tier_sold_out_gap', verdict: 'MISS', metric: 'tier_sold_out_gap', threshold: '>= 0.3' },
+          { rule: 'hold_conflict_rate', verdict: 'MISS', metric: 'hold_conflict_rate', dimension: 'PICK', threshold: '> 0.5' },
+          { rule: 'cost_per_1000', verdict: 'MISS', metric: 'cost_per_1000', threshold: '> 1.3 × 같은 규모 중앙값' },
+        ],
+      }),
+    );
+    expect(view.metrics.map((m: { target?: string }) => m.target)).toEqual(['>= 0.83', '< 0.3', undefined, undefined]);
+    expect(view.ruleChecks[0]).toEqual({
+      rule: 'admission_to_purchase_rate', verdict: 'NOT_TRIGGERED', borderline: true, metric: 'admission_to_purchase_rate', threshold: '< 0.83', value: 0.82, ciLow: 0.8, ciHigh: 0.84,
+    });
+    expect(r.markdownOf(view)).toMatch(/\| admission_to_purchase_rate \| 경계 \|/);
+  });
+
   test('A-T17 채울 수 없어 빠진 채 마감한 구간은 리포트 JSON과 Markdown에 커버리지 실패로 적힌다', () => {
     const r = api();
     const coverageDetail = '채울 수 없는 빈 구간 1개: trade.orders/3 11~12';

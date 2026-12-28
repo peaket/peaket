@@ -30,7 +30,7 @@ class TestReauth {
   }
 }
 
-type Basis = { targetAccountId: string; dueAtMs?: number; entryStartsAtMs?: number; entryRecorded?: boolean };
+type Basis = { targetAccountId: string; expectedHolderAccountId?: string; refundableAmount?: number; dueAtMs?: number; entryStartsAtMs?: number; entryRecorded?: boolean };
 const basis = new Map<string, Basis>();
 const changedByRef = new Map<string, 'OK' | 'TARGET_CHANGED'>();
 const refundCalls: Record<string, unknown>[] = [];
@@ -124,8 +124,8 @@ const reauth = (h: Record<string, string>) => {
   tokenAccount.set(h['x-session-id']!, h['x-user-id']!);
   return 'approval-token';
 };
-const requestRaw = async (h: Record<string, string>, body: Record<string, unknown>) =>
-  svc.http.inject({ method: 'POST', url: '/v1/ops/approval-requests', headers: headers(h), payload: JSON.stringify(body) });
+const requestRaw = async (h: Record<string, string>, body: Record<string, unknown>, key: string | null = randomUUID()) =>
+  svc.http.inject({ method: 'POST', url: '/v1/ops/approval-requests', headers: { ...headers(h), ...(key ? { 'idempotency-key': key } : {}) }, payload: JSON.stringify(body) });
 const request = async (h: Record<string, string>, body: Record<string, unknown>) => {
   const r = await requestRaw(h, body);
   expect(r.statusCode, r.payload).toBe(201);
@@ -323,7 +323,6 @@ describe('승인 실행과 1·2인 차례', () => {
     orderBasis(order, randomUUID());
     const one = json(await request(requester, { kind: 'SYSTEM_FAULT_REFUND', targetRef: order, amount: 33_333, reasonCode: 'DUPLICATE_PAYMENT', reasonText: '1인' }));
     expect(json(await get(lead, one['approvalId'] as string))).toMatchObject({ canApprove: true });
-    expect(json(await get(commander, one['approvalId'] as string))).toMatchObject({ canApprove: false });
     expect(json(await get(requester, one['approvalId'] as string))).toMatchObject({ canApprove: false });
 
     const two = json(await waiver(requester, order, 310_000));
@@ -391,7 +390,7 @@ describe('승인 실행과 1·2인 차례', () => {
       adminAuthz: identity,
     });
     try {
-      const created = json(await local.http.inject({ method: 'POST', url: '/v1/ops/approval-requests', headers: headers(requester), payload: JSON.stringify({ kind: 'SYSTEM_FAULT_REFUND', targetRef: order, amount: 33_333, reasonCode: 'DUPLICATE_PAYMENT', reasonText: '중복 결제' }) }));
+      const created = json(await local.http.inject({ method: 'POST', url: '/v1/ops/approval-requests', headers: { ...headers(requester), 'idempotency-key': randomUUID() }, payload: JSON.stringify({ kind: 'SYSTEM_FAULT_REFUND', targetRef: order, amount: 33_333, reasonCode: 'DUPLICATE_PAYMENT', reasonText: '중복 결제' }) }));
       const id = created['approvalId'] as string;
       const first = await local.http.inject({ method: 'POST', url: `/v1/ops/approval-requests/${id}/approvals`, headers: headers(lead, reauth(lead), 1), payload: '{}' });
       expect(first.statusCode).toBeGreaterThanOrEqual(500);
@@ -606,10 +605,10 @@ describe('요청 본문·대상·내부 경계', () => {
   test('미성년자 계약 취소는 증빙 확인 사실이 없으면 422 approval-evidence-required다', async () => {
     const order = randomUUID();
     orderBasis(order, randomUUID());
-    const r = await requestRaw(requester, { kind: 'MINOR_CONTRACT_CANCEL', targetRef: order, amount: 33_333, reasonCode: 'MINOR', reasonText: '미성년자 계약 취소' });
+    const r = await requestRaw(requester, { kind: 'MINOR_CONTRACT_CANCEL', targetRef: order, amount: 33_333, reasonCode: 'GUARDIAN_REQUEST', reasonText: '미성년자 계약 취소' });
     expect(r.statusCode).toBe(422);
     expect(json(r)).toMatchObject({ type: expect.stringContaining('approval-evidence-required') });
-    const ok = await request(requester, { kind: 'MINOR_CONTRACT_CANCEL', targetRef: order, amount: 33_333, reasonCode: 'MINOR', reasonText: '미성년자 계약 취소', evidenceChecked: 'PHONE_VERIFICATION' });
+    const ok = await request(requester, { kind: 'MINOR_CONTRACT_CANCEL', targetRef: order, amount: 33_333, reasonCode: 'GUARDIAN_REQUEST', reasonText: '미성년자 계약 취소', evidenceChecked: 'PHONE_VERIFICATION' });
     expect(json(ok)).toMatchObject({ evidenceChecked: 'PHONE_VERIFICATION' });
   });
 
@@ -622,6 +621,91 @@ describe('요청 본문·대상·내부 경계', () => {
     const fraud = await requestRaw(lead, { kind: 'FRAUD_ACTION', targetRef: randomUUID(), amount: 0, reasonCode: 'X', reasonText: 'X' });
     expect(fraud.statusCode).toBe(422);
     expect(json(fraud)).toMatchObject({ type: expect.stringContaining('fraud-action-requires-case-request') });
+  });
+
+  test('SCR-046 ① 같은 멱등 키로 다시 보내면 승인 업무가 하나이고, 내용이 다르면 422, 키가 없으면 400이다 [ASVS v5.0.0-2.3.4]', async () => {
+    const order = randomUUID();
+    orderBasis(order, randomUUID(), { refundableAmount: 33_333 });
+    const body = { kind: 'SYSTEM_FAULT_REFUND', targetRef: order, amount: 33_333, reasonCode: 'DUPLICATE_PAYMENT', reasonText: '두 번 눌렀다' };
+    const key = randomUUID();
+    const [a, b] = await Promise.all([requestRaw(requester, body, key), requestRaw(requester, body, key)]);
+    const again = await requestRaw(requester, body, key);
+    expect([a.statusCode, b.statusCode, again.statusCode]).toEqual([201, 201, 201]);
+    expect(new Set([a, b, again].map((r) => json(r).approvalId)).size).toBe(1);
+    expect(audit.entries.filter((e) => e.recordType === 'APPROVAL_REQUESTED')).toHaveLength(1);
+
+    const other = await requestRaw(requester, { ...body, reasonText: '다른 까닭' }, key);
+    expect([other.statusCode, json(other).type]).toEqual([422, expect.stringContaining('idempotency-key-reused')]);
+    const noKey = await requestRaw(requester, body, null);
+    expect([noKey.statusCode, json(noKey).type]).toEqual([400, expect.stringContaining('idempotency-key-invalid')]);
+    // 다른 사람이 같은 키를 써도 남의 업무를 받지 않는다
+    const colleague = await requestRaw(sessionFor(randomUUID(), 'cs_agent'), body, key);
+    expect(json(colleague).approvalId).not.toBe(json(a).approvalId);
+  });
+
+  test('SCR-046 ② 금액은 요청할 때 남은 환급액과 견준다: 전액 환불은 같아야 하고, 재량 면제는 여러 주문의 합 안이어야 한다', async () => {
+    const order = randomUUID();
+    const second = randomUUID();
+    const empty = randomUUID();
+    orderBasis(order, randomUUID(), { refundableAmount: 40_000 });
+    orderBasis(second, randomUUID(), { refundableAmount: 10_000 });
+    orderBasis(empty, randomUUID(), { refundableAmount: 0 });
+    const outcome = async (over: Record<string, unknown>) => {
+      const r = await requestRaw(requester, { kind: 'DISCRETIONARY_WAIVER', targetRef: order, reasonCode: 'ILLNESS', reasonText: '진단서 확인', ...over });
+      return r.statusCode === 201 ? 201 : `${r.statusCode} ${String(json(r).type).split('/').pop()}`;
+    };
+    const fault = { kind: 'SYSTEM_FAULT_REFUND', reasonCode: 'DUPLICATE_PAYMENT' };
+    expect(await outcome({ ...fault, amount: 39_999 })).toBe('422 approval-refund-amount-mismatch');
+    expect(await outcome({ ...fault, amount: 40_000 })).toBe(201);
+    expect(await outcome({ ...fault, targetRef: empty, amount: 0 })).toBe('409 case-nothing-to-refund');
+    expect(await outcome({ amount: 0 })).toBe('422 approval-refund-amount-mismatch');
+    expect(await outcome({ amount: 40_001 })).toBe('422 approval-refund-amount-mismatch');
+    expect(await outcome({ amount: 50_000, relatedOrderIds: [second] })).toBe(201);
+    expect(await outcome({ amount: 50_001, relatedOrderIds: [second] })).toBe('422 approval-refund-amount-mismatch');
+    expect(await outcome({ amount: 1_000, relatedOrderIds: [randomUUID()] })).toBe('404 not-found');
+  });
+
+  test('SCR-046 ③ 그 종류에 없는 사유 코드는 400이고, 결제자가 그대로 가진 표는 회수를 요청할 수 없다', async () => {
+    const order = randomUUID();
+    orderBasis(order, randomUUID());
+    const wrong = await requestRaw(requester, { kind: 'SYSTEM_FAULT_REFUND', targetRef: order, amount: 33_333, reasonCode: 'ILLNESS', reasonText: '코드 잘못' });
+    expect([wrong.statusCode, json(wrong).type]).toEqual([400, expect.stringContaining('invalid-body')]);
+    const ticket = randomUUID();
+    const payer = randomUUID();
+    basis.set(`TRANSFER_RECLAIM:${ticket}`, { targetAccountId: payer, expectedHolderAccountId: payer, entryStartsAtMs: KST('2026-12-10T18:00:00') });
+    const kept = await requestRaw(lead, { kind: 'TRANSFER_RECLAIM', targetRef: ticket, amount: 0, reasonCode: 'ACCOUNT_TAKEOVER', reasonText: '신고' });
+    expect([kept.statusCode, json(kept).type]).toEqual([409, expect.stringContaining('reclaim-not-transferred')]);
+  });
+
+  test('SCR-046 ④ 일반 승인 업무의 목록·상세는 요청자와 승인할 수 있는 역할만 본다 [ASVS v5.0.0-8.2.2]', async () => {
+    const payer = randomUUID();
+    const [order, big, ticket] = [randomUUID(), randomUUID(), randomUUID()];
+    orderBasis(order, payer);
+    orderBasis(big, randomUUID());
+    basis.set(`TRANSFER_RECLAIM:${ticket}`, { targetAccountId: payer, entryStartsAtMs: KST('2026-12-10T18:00:00') });
+    const oneLead = json(await waiver(requester, order, 100_000)).approvalId as string;
+    const both = json(await waiver(requester, big, 310_000)).approvalId as string;
+    const reclaim = json(await request(lead, { kind: 'TRANSFER_RECLAIM', targetRef: ticket, amount: 0, reasonCode: 'ACCOUNT_TAKEOVER', reasonText: '신고' })).approvalId as string;
+    const listed = async (h: Record<string, string>, qs = '') =>
+      ((json(await svc.http.inject({ method: 'GET', url: `/v1/ops/approval-requests${qs}`, headers: h })).items ?? []) as { approvalId: string }[]).map((i) => i.approvalId).sort();
+    const operator = sessionFor(randomUUID(), 'operator');
+    const colleague = sessionFor(randomUUID(), 'cs_agent');
+    const seen: [string, Record<string, string>, string[]][] = [
+      ['요청한 cs_agent', requester, [oneLead, both]],
+      ['cs_lead', lead, [oneLead, both, reclaim]],
+      ['다른 cs_lead', otherLead, [oneLead, both]],
+      ['commander', commander, [both, reclaim]],
+      ['operator', operator, []],
+      ['다른 cs_agent', colleague, []],
+    ];
+    for (const [name, h, ids] of seen) {
+      expect(await listed(h), name).toEqual([...ids].sort());
+      for (const id of [oneLead, both, reclaim]) expect((await get(h, id)).statusCode, `${name} ${id}`).toBe(ids.includes(id) ? 200 : 404);
+    }
+    expect(await listed(commander, '?awaitingMyApproval=true')).toEqual([both, reclaim].sort());
+    expect(await listed(lead, '?awaitingMyApproval=true')).toEqual([oneLead, both].sort());
+    expect(await listed(lead, '?requestedByMe=true')).toEqual([reclaim]);
+    expect(await listed(lead, '?kind=TRANSFER_RECLAIM')).toEqual([reclaim]);
   });
 
   test('요청 역할이 아닌 사람이 요청하면 403이다(양도 회수를 cs_agent가 요청)', async () => {

@@ -142,6 +142,17 @@ export const approverRolesOf = (kind: LifecycleKind, requiredApprovals: number):
   return base;
 };
 
+/** 이 역할이 승인·반려할 수 있는 종류. 재량 면제는 2인(3)일 때만 commander의 몫이라 그 조건을 함께 준다 */
+export const approvableBy = (role: string): { kind: LifecycleKind; requiredApprovals?: number }[] =>
+  LIFECYCLE_KINDS.flatMap((kind) => {
+    if (approverRolesOf(kind, 2).includes(role)) return [{ kind }];
+    return approverRolesOf(kind, 3).includes(role) ? [{ kind, requiredApprovals: 3 }] : [];
+  });
+
+/** 요청자와 그 업무를 승인·반려할 수 있는 역할만 읽는다(openapi getOpsApprovalRequest) */
+export const canSeeLifecycle = (r: Pick<ApprovalLifecycleRecord, 'requesterId' | 'approverRoles'>, actor: Pick<OpsActor, 'accountId' | 'role'>): boolean =>
+  r.requesterId === actor.accountId || r.approverRoles.includes(actor.role);
+
 /**
  * 승인 업무를 만든 길. CASE_ACTION은 CS 처리함 건의 처리 행동(POST /v1/ops/cases/{caseId}/system-refund·cancellation-decision)이다.
  * 그 경로는 cs_lead만 부르므로(openapi x-peaket-roles) 시스템 잘못 환불의 요청 역할에 cs_lead를 더하고 요청 역할은 실제 역할로 남긴다(ADR-0423 결정 4)

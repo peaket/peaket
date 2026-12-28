@@ -108,6 +108,14 @@ describe('OPS-140-W1 결제사 위젯의 승인·결제 확정 소요 p99', () =
     expect(all[0]).not.toContain('path=');
   });
 
+  test('SCR-029 결제사 한도 사용률의 분모(동시 승인 호출 상한)를 결제사마다 읽는다', async () => {
+    const { source, queries } = fakePrometheus({ pgs: ['toss'] });
+    const rows = parsedRowsOf(await readPg(source)) as Map<string, PgNumbers & { concurrencyLimit?: number | null }>;
+    expect(rows.get('toss')?.concurrencyLimit).toBe(1);
+    // 상한 이름표에는 초당 호출 수(rps)도 있다. 동시 호출과 견줄 수 있는 것은 concurrency뿐이다
+    expect(queries.filter((q) => q.includes('payment_pg_limit{'))).toEqual(['sum by (pg) (payment_pg_limit{kind="concurrency"})']);
+  });
+
   test('OPS-140-W1-2 한 결제사의 p99 시계열만 없으면 그 결제사의 세 칸은 null이고 있는 쪽만 값이 있다', async () => {
     const { source } = fakePrometheus({
       pgs: ['toss', 'portone'],

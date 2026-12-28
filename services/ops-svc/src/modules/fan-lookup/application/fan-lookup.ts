@@ -21,6 +21,7 @@ import {
   type FanCase,
   type FanDetail,
   type FanOrder,
+  type FanOrderRefundBasis,
   type FanQueueEntry,
   type FanSummary,
   type FanTicket,
@@ -29,7 +30,7 @@ import {
   type FanPage,
   type UnmaskField,
 } from '../domain/fan-lookup.js';
-import type { FanAccessLog, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, UnmaskDailyCounter } from '../domain/ports.js';
+import type { FanAccessLog, FanAccountSource, FanCaseSource, FanLookupInput, FanLookupSignals, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource, UnmaskDailyCounter } from '../domain/ports.js';
 
 /** 구조화 로그에 쓰는 최소 인터페이스(플랫폼 Pino 로거). 시험은 가짜를 넣는다 */
 export interface FanLog {
@@ -50,13 +51,14 @@ const FORBIDDEN_TITLE = '팬 조회를 볼 권한이 없습니다';
 const FIELD_NOT_ON_ORDER_TITLE = '주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요';
 const ACCESS_LOG_UNAVAILABLE_TITLE = '접속기록을 남기지 못해 원문을 주지 않습니다';
 
-/** 목록 다섯의 경로 끝 이름(원천 장애 경고의 lookupKind) */
-type ListKind = 'orders' | 'tickets' | 'transfers' | 'queue-entries' | 'cases';
+/** 목록 다섯과 환급액의 경로 끝 이름(원천 장애 경고의 lookupKind) */
+type ListKind = 'orders' | 'refund-basis' | 'tickets' | 'transfers' | 'queue-entries' | 'cases';
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 export interface FanLookupDeps {
   readonly accounts: FanAccountSource;
   readonly orders: FanOrderSource;
+  readonly refunds: FanRefundSource;
   readonly tickets: FanTicketSource;
   readonly transfers: FanTransferSource;
   readonly queue: FanQueueSource;
@@ -197,6 +199,16 @@ export class FanLookup {
     const { accountIds } = await this.#recordOf(actor, accountId);
     const page = this.#pageQuery(q);
     return this.#listed(actor, 'orders', () => this.#d.orders.page(accountIds, page));
+  }
+
+  /** 승인 업무를 요청하기 전에 보일 남은 환급액. 그 팬이 결제한 주문이 아니면 없는 주문과 같은 404다 */
+  async orderRefundBasis(actor: FanActor, accountId: string, orderId: string): Promise<FanOrderRefundBasis> {
+    this.#requireCs(actor);
+    if (!validAccountId(orderId)) throw problem('not-found', 404, '주문을 찾을 수 없습니다');
+    const { accountIds } = await this.#recordOf(actor, accountId);
+    const found = await this.#listed(actor, 'refund-basis', () => this.#d.refunds.refundBasis(orderId));
+    if (!found || !accountIds.includes(found.payerAccountId)) throw problem('not-found', 404, '주문을 찾을 수 없습니다');
+    return found.basis;
   }
 
   async tickets(actor: FanActor, accountId: string, q: PageInput): Promise<FanPage<FanTicket>> {

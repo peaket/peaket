@@ -160,7 +160,8 @@ export interface AuditCheckpointStore {
    * 체크포인트 행과 AUDIT_CHECKPOINT_CREATED 체인 기록을 한 트랜잭션에 쓴다(OPS-04). 겹침 규칙은 create와 같다.
    */
   createWithAudit?(input: NewAuditCheckpoint, record: AuditRecord): Promise<AuditCheckpoint>;
-  list(limit: number): Promise<readonly AuditCheckpoint[]>;
+  /** 최신순. publicOnly면 공개 사슬(번호가 있는 행)만 준다 */
+  list(limit: number, o?: { readonly publicOnly?: boolean }): Promise<readonly AuditCheckpoint[]>;
   find(checkpointId: string): Promise<AuditCheckpoint | undefined>;
   /** to_seq가 가장 큰 행(종류 무관) */
   head(): Promise<AuditCheckpoint | undefined>;
@@ -367,8 +368,8 @@ export class MemoryAuditCheckpointStore implements AuditCheckpointStore {
     return checkpoint;
   }
 
-  async list(limit: number): Promise<readonly AuditCheckpoint[]> {
-    return [...this.entries].sort((a, b) => b.createdAtMs - a.createdAtMs || b.toSeq - a.toSeq).slice(0, limit);
+  async list(limit: number, { publicOnly = false }: { readonly publicOnly?: boolean } = {}): Promise<readonly AuditCheckpoint[]> {
+    return this.entries.filter((c) => !publicOnly || c.no !== undefined).sort((a, b) => b.createdAtMs - a.createdAtMs || b.toSeq - a.toSeq).slice(0, limit);
   }
 
   async find(checkpointId: string): Promise<AuditCheckpoint | undefined> {
@@ -534,8 +535,8 @@ export class AuditCheckpointService {
     return this.#write(input, record);
   }
 
-  async list(limit: number): Promise<readonly AuditCheckpoint[]> {
-    return this.store.list(limit);
+  async list(limit: number, o: { readonly publicOnly?: boolean } = {}): Promise<readonly AuditCheckpoint[]> {
+    return this.store.list(limit, o);
   }
 
   async get(checkpointId: string): Promise<AuditCheckpoint> {
@@ -894,8 +895,9 @@ export class DrizzleAuditCheckpointStore implements AuditCheckpointStore {
     });
   }
 
-  async list(limit: number): Promise<readonly AuditCheckpoint[]> {
-    const rows = (await this.database.db.execute(sql`select ${CHECKPOINT_COLUMNS} from audit_checkpoint order by created_at desc, to_seq desc limit ${limit}`)).rows as unknown as CheckpointRow[];
+  async list(limit: number, { publicOnly = false }: { readonly publicOnly?: boolean } = {}): Promise<readonly AuditCheckpoint[]> {
+    const scope = publicOnly ? sql`where no is not null` : sql``;
+    const rows = (await this.database.db.execute(sql`select ${CHECKPOINT_COLUMNS} from audit_checkpoint ${scope} order by created_at desc, to_seq desc limit ${limit}`)).rows as unknown as CheckpointRow[];
     return rows.map(toCheckpoint);
   }
 

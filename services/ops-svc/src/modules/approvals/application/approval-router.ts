@@ -6,12 +6,21 @@ import { ProblemError } from '@peaket/platform';
 import { PayoutApprovals, type OpsActor } from '../../payouts/index.js';
 import type { RoleChangeApprovals } from '../../admin-accounts/index.js';
 import type { AbuseRestrictions, FraudActions } from '../../investigations/index.js';
+import { decodeListCursor, encodeListCursor, type ApprovalListCursor } from './list-cursor.js';
 import { ContractApprovals } from './contract-approvals.js';
 import { PaymentOpsApprovals } from './payment-ops-approvals.js';
 import { SettlementAdjustmentApprovals } from './settlement-adjustment-approvals.js';
 import { ApprovalLifecycle, type LifecycleRequestInput } from './approval-lifecycle.js';
 
 type AnyView = Record<string, unknown> & { approvalId: string; requestedAt: string };
+
+/** 이어 받는 사이 새로 생긴 업무만큼 더 읽는다 */
+const NEW_ROWS_MARGIN = 20;
+/** 커서는 부르는 쪽이 보내는 값이라 원천에 묻는 줄 수에 상한을 둔다. 이보다 오래된 업무는 종류·상태로 좁혀 찾는다 */
+const SCAN_MAX = 2_000;
+
+const isAfter = (i: AnyView, c: ApprovalListCursor): boolean => i.requestedAt < c.requestedAt || (i.requestedAt === c.requestedAt && i.approvalId < c.approvalId);
+const newestFirst = (a: AnyView, b: AnyView): number => (a.requestedAt === b.requestedAt ? (a.approvalId < b.approvalId ? 1 : -1) : a.requestedAt < b.requestedAt ? 1 : -1);
 
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 
@@ -27,7 +36,16 @@ export class ApprovalRouter {
     private readonly paymentOps?: PaymentOpsApprovals,
   ) {}
 
-  async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; kind?: readonly string[] | undefined; limit: number }, actor: OpsActor): Promise<{ items: AnyView[]; nextCursor: null }> {
+  /**
+   * 종류마다 저장소가 달라 한 번에 이어 읽을 수 없다. 원천마다 '지금까지 보인 줄 + 이번 쪽'만큼 최신순으로 받아 합치고, 앞 쪽의 마지막 줄 뒤부터 준다
+   */
+  async list(
+    { cursor, limit, ...conditions }: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; kind?: readonly string[] | undefined; cursor?: string | undefined; limit: number },
+    actor: OpsActor,
+  ): Promise<{ items: AnyView[]; nextCursor: string | null }> {
+    const after = cursor ? decodeListCursor(cursor) : undefined;
+    const shown = after?.shown ?? 0;
+    const filter = { ...conditions, limit: after ? Math.min(shown + limit + 1 + NEW_ROWS_MARGIN, SCAN_MAX) : limit + 1 };
     const kinds = filter.kind;
     const [payoutPage, contractPage, rolePage, adjustmentPage, fraudPage, lifecyclePage, abusePage, paymentOpsPage] = await Promise.all([
       this.payouts.list(filter, actor),
@@ -39,7 +57,7 @@ export class ApprovalRouter {
       this.abuse ? this.abuse.list(filter, actor) : Promise.resolve({ items: [] }),
       this.paymentOps ? this.paymentOps.list(filter, actor) : Promise.resolve({ items: [] }),
     ]);
-    const items = [
+    const rows = [
       ...(payoutPage.items as unknown as AnyView[]),
       ...(contractPage.items as unknown as AnyView[]),
       ...(rolePage.items as unknown as AnyView[]),
@@ -51,15 +69,16 @@ export class ApprovalRouter {
     ]
       // 종류는 합친 뒤, 자르기 앞에서 거른다. 자른 뒤에 거르면 다른 종류에 밀린 승인이 없는 것처럼 보인다
       .filter((i) => !kinds || kinds.includes(String(i.kind)))
-      .sort((a, b) =>
-      b.requestedAt > a.requestedAt ? 1 : b.requestedAt < a.requestedAt ? -1 : 0,
-    );
-    return { items: items.slice(0, filter.limit), nextCursor: null };
+      .filter((i) => !after || isAfter(i, after))
+      .sort(newestFirst);
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return { items, nextCursor: last && rows.length > limit ? encodeListCursor({ requestedAt: last.requestedAt, approvalId: last.approvalId, shown: shown + items.length }) : null };
   }
 
-  async create(input: LifecycleRequestInput, actor: OpsActor): Promise<Record<string, unknown>> {
+  async create(input: LifecycleRequestInput, actor: OpsActor, idempotencyKey: string): Promise<Record<string, unknown>> {
     if (!this.lifecycle) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
-    return (await this.lifecycle.request(input, actor)) as unknown as Record<string, unknown>;
+    return (await this.lifecycle.requestOnce(input, actor, idempotencyKey)) as unknown as Record<string, unknown>;
   }
 
   /**

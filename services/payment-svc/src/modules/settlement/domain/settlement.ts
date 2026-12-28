@@ -581,6 +581,53 @@ export const settlementApprovalBriefView = (s: StatementRecord): SettlementAppro
   payoutAmount: s.payoutAmount,
 });
 
+/**
+ * CS 처리함 '정산 이의' 건에 보일 정산서와 이의 하나(settlement §9, openapi CsCaseDetail.statementDispute).
+ * 결제사(pg·pgStore)·계좌·묶음·대사 제외 결제와 이의를 낸 계정은 복사하지 않는다.
+ */
+export interface StatementDisputeCaseView {
+  statementId: string;
+  kind: StatementKind;
+  eventId: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  grossAmount: number;
+  refundAmount: number;
+  commissionAmount: number;
+  commissionVat: number;
+  offsetAmount: number;
+  payoutAmount: number;
+  status: StatementStatus;
+  disputeDueAt: string | null;
+  disputeId: string;
+  disputeReasonCode: DisputeReasonCode;
+  /** 파트너가 적은 설명. 비었으면 null */
+  disputeDetail: string | null;
+  disputedAt: string;
+  disputeResult: DisputeRecord['result'];
+}
+
+export const statementDisputeCaseView = (s: StatementRecord, d: DisputeRecord): StatementDisputeCaseView => ({
+  statementId: s.statementId,
+  kind: s.kind,
+  eventId: s.eventId,
+  periodStart: s.periodStart,
+  periodEnd: s.periodEnd,
+  grossAmount: s.grossAmount,
+  refundAmount: s.refundAmount,
+  commissionAmount: s.commissionAmount,
+  commissionVat: s.commissionVat,
+  offsetAmount: s.offsetAmount,
+  payoutAmount: s.payoutAmount,
+  status: s.status,
+  disputeDueAt: s.disputeDueAt?.toISOString() ?? null,
+  disputeId: d.disputeId,
+  disputeReasonCode: d.reasonCode,
+  disputeDetail: d.detail === '' ? null : d.detail,
+  disputedAt: d.submittedAt.toISOString(),
+  disputeResult: d.result,
+});
+
 export const statementView = (s: StatementRecord): StatementView => ({
   statementId: s.statementId,
   kind: s.kind,

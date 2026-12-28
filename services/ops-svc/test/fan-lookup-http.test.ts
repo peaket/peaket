@@ -152,6 +152,7 @@ async function harness(o: { accessFails?: boolean; unavailable?: boolean; identi
         fanLookup: {
           accounts: source,
           orders: o.lists?.orders ?? source.orders,
+          refunds: source,
           tickets: o.lists?.tickets ?? source.tickets,
           transfers: o.lists?.transfers ?? source.transfers,
           queue: o.lists?.queue ?? source.queue,
@@ -380,6 +381,22 @@ describe('F-06-5 ⑤ 커서와 대량 조회 로그 [ASVS v5.0.0-2.2.1] [ASVS v5
 });
 
 describe('F-06-5 ⑥ 대기 참여 [ASVS v5.0.0-8.2.2]', () => {
+  test('SCR-066 ① 남은 환급액은 CS 둘만 그 팬이 결제한 티켓 주문에서 보고, 남의 주문·굿즈 주문·없는 주문은 같은 404다', async () => {
+    h.source.seed({ accountId: D, memberCode: 'PK9-0002', nickname: '다른이', status: 'ACTIVE', orders: [{ orderId: 'order-9', orderNo: '2026120200009', kind: 'TICKET', title: '가짜 공연 1', status: 'PARTIALLY_REFUNDED', amount: 100_000, refundableAmount: 40_000, orderedAt: '2026-12-01T10:00:00.000Z' }] });
+    const basis = async (role: Role, accountId: string, orderId: string) => {
+      const r = await h.svc.http.inject({ method: 'GET', url: `/v1/ops/fans/${accountId}/orders/${orderId}/refund-basis`, headers: h.as(role) });
+      return { status: r.statusCode, body: JSON.parse(r.payload) as Record<string, unknown>, cache: r.headers['cache-control'] };
+    };
+    for (const role of ['cs_agent', 'cs_lead'] as const) {
+      expect(await basis(role, D, 'order-9'), role).toEqual({ status: 200, body: { orderId: 'order-9', refundableAmount: 40_000, entryRecorded: false, entryStartsAt: null }, cache: 'no-store' });
+    }
+    for (const role of ['viewer', 'operator', 'commander'] as const) expect((await basis(role, D, 'order-9')).status, role).toBe(403);
+    for (const [accountId, orderId] of [[A, 'order-9'], [A, 'order-2'], [A, 'order-none']] as const) {
+      const r = await basis('cs_agent', accountId, orderId);
+      expect([r.status, typeOf(r.body)], orderId).toEqual([404, 'not-found']);
+    }
+  });
+
   test('F-06-5 ⑥ caseId가 없으면 400, 본인 확인을 요청한 그 계정의 건이 아니면 403·보안 로그, 맞으면 순번·위험 점수 없이 준다 [ASVS v5.0.0-8.2.2]', async () => {
     const me = h.as('cs_agent');
     expect((await h.list(me, 'queue-entries', A)).status).toBe(400);
@@ -602,7 +619,7 @@ describe('F-06-5 ⑪ 원천 하나가 끊기면 그 탭만 503', () => {
 
     // 받는 층 RolesGuard가 먼저 막아 HTTP로는 닿지 않는 403도 유스케이스가 낸다(두 번째 판정). 두 자리의 제목이 같아야 한다
     const source = new MemoryFanLookupSource(seeds());
-    const fans = new FanLookup({ accounts: source, orders: source.orders, tickets: source.tickets, transfers: source.transfers, queue: source.queue, cases: source.cases, accessLog: new MemoryFanAccessLog(), clock: { now: () => NOW } });
+    const fans = new FanLookup({ accounts: source, orders: source.orders, refunds: source, tickets: source.tickets, transfers: source.transfers, queue: source.queue, cases: source.cases, accessLog: new MemoryFanAccessLog(), clock: { now: () => NOW } });
     const forbidden = [
       { where: 'viewer 요약(유스케이스)', e: await fans.detail({ accountId: 'viewer-1', role: 'viewer' }, A).then(() => null, (e: unknown) => e) },
       { where: 'operator 주문(유스케이스)', e: await fans.orders({ accountId: 'operator-1', role: 'operator' }, A, {}).then(() => null, (e: unknown) => e) },
@@ -765,7 +782,7 @@ describe('F-06-5 ⑬ 열람 접속기록의 접속지는 입구가 정한 손님
     }
     const source = new CountingSource(seeds());
     const access = new MemoryFanAccessLog();
-    const fans = new FanLookup({ accounts: source, orders: source.orders, tickets: source.tickets, transfers: source.transfers, queue: source.queue, cases: source.cases, accessLog: access, clock: { now: () => NOW } });
+    const fans = new FanLookup({ accounts: source, orders: source.orders, refunds: source, tickets: source.tickets, transfers: source.transfers, queue: source.queue, cases: source.cases, accessLog: access, clock: { now: () => NOW } });
     const actor = { accountId: '0194f065-0000-7000-8000-0000000000ad', role: 'cs_agent' };
 
     await expect(fans.unmask(actor, A, { fields: ['NAME', 'PHONE'], reason }, '')).rejects.toMatchObject({ type: 'fan-access-log-unavailable', status: 503 });

@@ -11,6 +11,7 @@ import {
   approverRolesOf,
   ApprovalLifecycleProblem,
   canRequestKind,
+  canSeeLifecycle,
   isLifecycleKind,
   lifecycleView,
   type ApprovalLifecycleRecord,
@@ -18,6 +19,8 @@ import {
   type LifecycleKind,
   type LifecycleRequestOrigin,
 } from '../domain/approval-lifecycle.js';
+import { keyedApprovalId } from '../domain/keyed-approval-id.js';
+import { REQUEST_REASON_CODES } from '../domain/request-reasons.js';
 import { ReclaimAppeals, type ReclaimAppealReceipt } from './reclaim-appeals.js';
 import type {
   ApprovalEscalationAlerts,
@@ -81,7 +84,8 @@ const unavailable = async (): Promise<never> => {
   throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
 };
 const auditRecord = (recordType: string, recordId: string, payload: Record<string, unknown>, nowMs: number): AuditRecord => ({ recordType, recordId, payload, nowMs });
-const open = (r: ApprovalLifecycleRecord): boolean => r.status === 'PENDING_APPROVAL' || r.status === 'ESCALATED' || r.status === 'FAILED';
+const OPEN_STATUSES: readonly string[] = ['PENDING_APPROVAL', 'ESCALATED', 'FAILED'];
+const open = (r: ApprovalLifecycleRecord): boolean => OPEN_STATUSES.includes(r.status);
 /** 재량 면제가 3인 승인으로 올라가는 금액(원, 이 값을 넘으면)과 지난 요청을 세는 기간 */
 const WAIVER_THREE_PERSON_OVER_WON = 300_000;
 const WAIVER_HISTORY_MS = 90 * 86_400_000;
@@ -117,6 +121,16 @@ function assertRequestable(input: LifecycleRequestInput, actor: OpsActor, option
   return kind;
 }
 
+/** 같은 멱등 키로 다시 온 요청이 처음 요청과 같은 내용인가 */
+const isSameRequest = (r: ApprovalLifecycleRecord, input: LifecycleRequestInput): boolean =>
+  r.kind === input.kind &&
+  r.targetRef === input.targetRef &&
+  r.amount === input.amount &&
+  r.reasonCode === input.reasonCode &&
+  r.reasonText === input.reasonText &&
+  r.evidenceChecked === (input.evidenceChecked ?? null) &&
+  JSON.stringify(r.relatedOrderIds) === JSON.stringify([...new Set(input.relatedOrderIds ?? [])]);
+
 /** 기한은 대상이 준 기한, 없으면 5영업일 [가정]. 양도 회수는 입장 시작 전까지로 앞당긴다 */
 function dueMsOf(kind: LifecycleKind, basis: ApprovalTargetBasis, nowMs: number): number {
   const dueMs = basis.dueAtMs ?? addBusinessDaysKst(nowMs, 5);
@@ -147,6 +161,50 @@ export class ApprovalLifecycle {
   }
 
   /**
+   * 사람이 화면에서 만드는 요청. 같은 계정이 같은 멱등 키로 다시 보내면 처음 만든 업무를 주고, 내용이 다르면 422다.
+   * 처음 답을 듣지 못한 화면이 다시 보내도 환불 업무가 둘 생기지 않게 한다
+   */
+  async requestOnce(input: LifecycleRequestInput, actor: OpsActor, idempotencyKey: string): Promise<ApprovalLifecycleView> {
+    return guard(async () => {
+      const kind = assertRequestable(input, actor, {});
+      if (!REQUEST_REASON_CODES[kind].includes(input.reasonCode)) throw new ApprovalLifecycleProblem('invalid-body', 400, '요청 본문이 올바르지 않습니다');
+      const approvalId = keyedApprovalId('approval-request', actor.accountId, idempotencyKey);
+      const earlier = await this.find(approvalId);
+      if (earlier) return this.#replayed(earlier, input, actor);
+      try {
+        return await this.request(input, actor, { approvalId });
+      } catch (e) {
+        // 같은 키의 두 요청이 겨뤘다. 이긴 쪽이 만든 업무로 답한다
+        const winner = e instanceof ProblemError && e.slug === 'approval-conflict' ? await this.find(approvalId) : undefined;
+        if (!winner) throw e;
+        return this.#replayed(winner, input, actor);
+      }
+    });
+  }
+
+  #replayed(r: ApprovalLifecycleRecord, input: LifecycleRequestInput, actor: OpsActor): ApprovalLifecycleView {
+    if (!isSameRequest(r, input)) throw new ApprovalLifecycleProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+    return lifecycleView(r, actor);
+  }
+
+  /**
+   * 금액을 요청할 때 남은 환급액과 견준다. 실행도 같은 값을 다시 보지만(purchase-svc), 그때 틀리면 승인까지 마친 업무가 실패한다.
+   * 대상 포트가 남은 환급액을 주지 않으면 견주지 않는다
+   */
+  async #assertAmount(kind: LifecycleKind, amount: number, basis: ApprovalTargetBasis, otherOrderIds: readonly string[]): Promise<void> {
+    if (kind === 'TRANSFER_RECLAIM' || basis.refundableAmount === undefined) return;
+    let refundable = basis.refundableAmount;
+    for (const orderId of otherOrderIds) {
+      const other = await this.d.targets!.basis(kind, orderId);
+      if (!other) throw notFound();
+      refundable += other.refundableAmount ?? 0;
+    }
+    if (refundable <= 0) throw new ApprovalLifecycleProblem('case-nothing-to-refund', 409, '환급할 남은 금액이 없습니다');
+    const isWithin = kind === 'DISCRETIONARY_WAIVER' ? amount > 0 && amount <= refundable : amount === refundable;
+    if (!isWithin) throw new ApprovalLifecycleProblem('approval-refund-amount-mismatch', 422, '승인 금액과 환급 금액이 다릅니다');
+  }
+
+  /**
    * 승인 업무를 만든다. options.approvalId가 있으면 그 ID로 저장하고, 같은 ID가 이미 저장돼 있으면(23505·approval_request_pkey)
    * 409 approval-conflict다(ADR-0423 결정 1). options.origin CASE_ACTION은 건 처리 행동의 요청 역할 규칙을 쓴다(결정 4)
    */
@@ -159,7 +217,11 @@ export class ApprovalLifecycle {
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       const relatedOrderIds = [...new Set(input.relatedOrderIds ?? [])];
-      const orderCount = new Set([input.targetRef, ...relatedOrderIds]).size;
+      const orderIds = new Set([input.targetRef, ...relatedOrderIds]);
+      const orderCount = orderIds.size;
+      await this.#assertAmount(kind, input.amount, basis, [...orderIds].filter((id) => id !== input.targetRef));
+      // 결제자가 그대로 가진 표는 되돌릴 것이 없다. 만들어 두면 하루 뒤 승인할 때에야 실패한다
+      if (kind === 'TRANSFER_RECLAIM' && basis.targetAccountId !== null && basis.targetAccountId === basis.expectedHolderAccountId) throw new ApprovalLifecycleProblem('reclaim-not-transferred', 409, '양도로 보유자가 바뀐 표가 아닙니다');
       const requiredApprovals = kind === 'DISCRETIONARY_WAIVER' ? await this.#waiverApprovals(input.amount, orderCount, basis.targetAccountId, nowMs) : 2;
       const approverRoles = approverRolesOf(kind, requiredApprovals);
       const record: ApprovalLifecycleRecord = {
@@ -204,7 +266,7 @@ export class ApprovalLifecycle {
 
   /** 재량 면제는 금액이 30만원을 넘거나, 주문이 둘 이상이거나, 90일 안에 반려·철회·만료되지 않은 요청 이력이 있으면 요청자를 더해 3인 승인으로 올린다(남용을 막는 상한) */
   async #waiverApprovals(amount: number, orderCount: number, targetAccountId: string | null, nowMs: number): Promise<2 | 3> {
-    const prior = targetAccountId ? await this.d.store.list({ kind: 'DISCRETIONARY_WAIVER', targetAccountId, limit: 1000 }) : [];
+    const prior = targetAccountId ? await this.d.store.list({ kinds: ['DISCRETIONARY_WAIVER'], targetAccountId, limit: 1000 }) : [];
     const since = nowMs - WAIVER_HISTORY_MS;
     const hasRecentRequest = prior.some((r) => !['REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(r.status) && r.createdAt.getTime() > since);
     return amount > WAIVER_THREE_PERSON_OVER_WON || orderCount >= 2 || hasRecentRequest ? 3 : 2;
@@ -213,7 +275,7 @@ export class ApprovalLifecycle {
   async get(approvalId: string, actor: OpsActor): Promise<ApprovalLifecycleView> {
     this.d.store.resetForClock?.(this.d.clock.now());
     const r = await this.d.store.find(approvalId);
-    if (!r) throw notFound();
+    if (!r || !canSeeLifecycle(r, actor)) throw notFound();
     const view = lifecycleView(r, actor);
     if (!view.reclaimAppeal || !this.#reclaim) return view;
     return { ...view, reclaimAppeal: await this.#reclaim.brief(approvalId, view.reclaimAppeal, actor) };
@@ -224,16 +286,19 @@ export class ApprovalLifecycle {
     return this.d.store.find(approvalId);
   }
 
-  async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: ApprovalLifecycleView[]; nextCursor: null }> {
+  async list(filter: { status?: readonly string[] | undefined; kind?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: ApprovalLifecycleView[]; nextCursor: null }> {
     this.d.store.resetForClock?.(this.d.clock.now());
-    const rows = await this.d.store.list({ ...(filter.status ? { status: filter.status } : {}), limit: filter.limit });
-    const items = rows
-      .filter((r) => (filter.requestedByMe ? r.requesterId === actor.accountId : true))
-      .filter((r) => (filter.awaitingMyApproval ? open(r) && r.requesterId !== actor.accountId && r.approverRoles.includes(actor.role) && !r.approvals.some((v) => v.approverId === actor.accountId) : true))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, filter.limit)
-      .map((r) => lifecycleView(r, actor));
-    return { items, nextCursor: null };
+    const kinds = filter.kind?.filter(isLifecycleKind);
+    if (kinds?.length === 0) return { items: [], nextCursor: null };
+    const rows = await this.d.store.list({
+      ...(filter.status ? { status: filter.status } : filter.awaitingMyApproval ? { status: OPEN_STATUSES } : {}),
+      ...(kinds ? { kinds } : {}),
+      ...(filter.requestedByMe ? { requesterId: actor.accountId } : {}),
+      visibleTo: actor,
+      limit: filter.limit,
+    });
+    const views = rows.map((r) => lifecycleView(r, actor));
+    return { items: filter.awaitingMyApproval ? views.filter((v) => v.canApprove) : views, nextCursor: null };
   }
 
   async approve(approvalId: string, actor: OpsActor, reauthToken: string | undefined, reason: string | undefined, ifMatch: string | undefined): Promise<ApprovalLifecycleView> {

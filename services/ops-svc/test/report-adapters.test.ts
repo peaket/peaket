@@ -74,6 +74,38 @@ describe('OPS-250-C ⑫ ClickHouse 리포트 원천', () => {
     expect(seen.at(-1)!.body).not.toContain(evil);
   });
 
+  test('SCR-029 리포트 원천은 dbt가 쓰는 보류 사유 이름과 경계·구간·기준을 읽고, 그 칸이 없는 옛 판도 읽는다', async () => {
+    const { ClickHouseReportSource } = await reportsApi();
+    // 칸 차례는 data/models/metrics/mtr_event_report.sql, 보류 사유 이름은 rules.yml의 hold_reason 목록이다
+    const row = (metrics: unknown[], ruleChecks: unknown[]) => ({
+      event_id: EVENT_A, stage: 'R1', generated_ms: String(T0), metrics, rule_checks: ruleChecks, quality_coverage_ok: 1, quality_coverage_detail: '',
+    });
+    const read = (data: unknown) => chSource(ClickHouseReportSource, async () => json([data])).current(EVENT_A);
+
+    const now = await read(
+      row(
+        [['hold_expiry_rate', '', 0.31, 310, 1000, '1000', null, null, null, 1, '4', 0.2, 0.28]],
+        [
+          ['hold_expiry_rate', 'NOT_TRIGGERED', '', null, 1, 'hold_expiry_rate', '', 0.31, '> 0.3', 0.282, 0.339],
+          ['admission_to_purchase_rate', 'DEFERRED', 'SAMPLE_SHORT', null, 0, 'admission_to_purchase_rate', '', null, '< 0.83', null, null],
+          ['limit_exhaust_rate', 'DEFERRED', 'NO_BASELINE', null, 0, 'limit_exhaust_rate', '', null, '> 0 (같은 규모 3사분위)', null, null],
+        ],
+      ),
+    );
+    expect(now?.metrics).toEqual([
+      { name: 'hold_expiry_rate', value: 0.31, numerator: 310, denominator: 1000, sampleSize: 1000, baselineCount: 4, baselineMin: 0.2, baselineMax: 0.28, final: true },
+    ]);
+    expect(now?.ruleChecks).toEqual([
+      { rule: 'hold_expiry_rate', verdict: 'MISS', borderline: true, metric: 'hold_expiry_rate', threshold: '> 0.3', value: 0.31, ciLow: 0.282, ciHigh: 0.339 },
+      { rule: 'admission_to_purchase_rate', verdict: 'HOLD', deferReason: 'SAMPLE_TOO_SMALL', metric: 'admission_to_purchase_rate', threshold: '< 0.83' },
+      { rule: 'limit_exhaust_rate', verdict: 'HOLD', deferReason: 'NO_BASELINE', metric: 'limit_exhaust_rate', threshold: '> 0 (같은 규모 3사분위)' },
+    ]);
+
+    const old = await read(row([['sold_seats', '', 9, null, null, null, null, null, null, 1]], [['sold_out_minutes', 'TRIGGERED', '', 'dec-1']]));
+    expect(old?.metrics).toEqual([{ name: 'sold_seats', value: 9, final: true }]);
+    expect(old?.ruleChecks).toEqual([{ rule: 'sold_out_minutes', verdict: 'HIT', decisionId: 'dec-1' }]);
+  });
+
   test('OPS-250-C ⑫ ClickHouse가 500이거나 시간 초과면 던지고 리포트 API는 503이다', async () => {
     const { ClickHouseReportSource } = await reportsApi();
     const failing: typeof fetch = async () => new Response('Code: 241. DB::Exception: Memory limit', { status: 500 });

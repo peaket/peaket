@@ -32,9 +32,7 @@ ORDER BY finished_at
 LIMIT 1000
 FORMAT JSON`,
   current: `SELECT event_id, stage, toString(toUnixTimestamp64Milli(generated_at)) AS generated_ms,
-       arrayMap(m -> (tupleElement(m, 1), tupleElement(m, 3), tupleElement(m, 4), tupleElement(m, 5), tupleElement(m, 6),
-                      tupleElement(m, 7), tupleElement(m, 8), tupleElement(m, 9), tupleElement(m, 10)),
-                arrayFilter(m -> tupleElement(m, 2) = '', metrics)) AS metrics,
+       arrayFilter(m -> tupleElement(m, 2) = '', metrics) AS metrics,
        rule_checks, quality_coverage_ok, quality_coverage_detail
 FROM gold.mtr_event_report
 WHERE event_id = {event_id:String}
@@ -71,7 +69,13 @@ const isStage = (v: string): v is ReportStage => (REPORT_STAGES as readonly stri
 const RESULTS: readonly StageResult[] = ['DONE', 'FAILED', 'TIMEOUT'];
 /** gold 판정 글(TRIGGERED·NOT_TRIGGERED·DEFERRED)을 도메인 판정(F12의 HIT·MISS·HOLD)으로 되돌린다 */
 const VERDICT: Readonly<Record<string, RuleGoldVerdict>> = { TRIGGERED: 'HIT', DEFERRED: 'HOLD', NOT_TRIGGERED: 'MISS' };
-const DEFER_REASONS: readonly DeferReason[] = ['SAMPLE_TOO_SMALL', 'QUALITY_FAILED', 'NOT_FINAL', 'NO_BASELINE'];
+/** 보류 사유의 gold 이름(rules.yml) → 도메인 이름 */
+const DEFER_REASON: Readonly<Record<string, DeferReason>> = {
+  SAMPLE_SHORT: 'SAMPLE_TOO_SMALL',
+  QUALITY_FAILED: 'QUALITY_FAILED',
+  NOT_FINAL: 'NOT_FINAL',
+  NO_BASELINE: 'NO_BASELINE',
+};
 
 function stageRunOf(row: Record<string, unknown>): StageRun | undefined {
   const result = text(row.result) as StageResult;
@@ -80,15 +84,15 @@ function stageRunOf(row: Record<string, unknown>): StageRun | undefined {
   return { stage: text(row.stage), runId: text(row.run_id), result, finishedAtMs, qualityFailed: strings(row.quality_failed) };
 }
 
-/** (지표, 값, 분자, 분모, 표본, 기준선 중앙값, 1사분위, 3사분위, 확정) — SQL이 차원을 빼고 고른 차례 */
+/** mtr_event_report.metrics 튜플의 칸 차례. 뒤 세 칸(기준선 회차 수·최소·최대)은 그 칸이 생기기 전 판에 없다 */
 function metricsOf(v: unknown): ReportMetric[] {
   if (!Array.isArray(v)) return [];
   const out: ReportMetric[] = [];
   for (const item of v) {
     if (!Array.isArray(item)) continue;
-    const [name, value, numerator, denominator, sampleSize, median, q1, q3, final] = item as unknown[];
+    const [name, , value, numerator, denominator, sampleSize, median, q1, q3, final, count, min, max] = item as unknown[];
     const m: { -readonly [K in keyof ReportMetric]: ReportMetric[K] } = { name: text(name), final: num(final) === 1 };
-    const fields = { value, numerator, denominator, sampleSize, baselineMedian: median, baselineQ1: q1, baselineQ3: q3 } as const;
+    const fields = { value, numerator, denominator, sampleSize, baselineMedian: median, baselineQ1: q1, baselineQ3: q3, baselineCount: count, baselineMin: min, baselineMax: max } as const;
     for (const [k, raw] of Object.entries(fields)) {
       const n = optionalNum(raw);
       if (n !== undefined) m[k as 'value'] = n;
@@ -98,18 +102,25 @@ function metricsOf(v: unknown): ReportMetric[] {
   return out;
 }
 
-/** (규칙, 판정, 보류 사유, 결정 기록 ID) */
+/** (규칙, 판정, 보류 사유, 결정 기록 ID, 경계, 지표, 차원, 값, 기준 글, 구간 아래, 구간 위). 넷째 뒤의 칸은 그 칸이 생기기 전 판에 없다 */
 function ruleChecksOf(v: unknown): ReportRuleCheck[] {
   if (!Array.isArray(v)) return [];
   const out: ReportRuleCheck[] = [];
   for (const item of v) {
     if (!Array.isArray(item)) continue;
-    const [rule, verdict, reason, decisionId] = item as unknown[];
+    const [rule, verdict, reason, decisionId, borderline, metric, dimension, value, threshold, ciLow, ciHigh] = item as unknown[];
     const mapped = VERDICT[text(verdict)];
     if (!mapped) continue;
-    const deferReason = DEFER_REASONS.find((r) => r === text(reason));
-    const id = text(decisionId);
-    out.push({ rule: text(rule), verdict: mapped, ...(deferReason ? { deferReason } : {}), ...(id ? { decisionId: id } : {}) });
+    const deferReason = DEFER_REASON[text(reason)];
+    const words = { decisionId: text(decisionId), metric: text(metric), dimension: text(dimension), threshold: text(threshold) };
+    const numbers = { value: optionalNum(value), ciLow: optionalNum(ciLow), ciHigh: optionalNum(ciHigh) };
+    out.push({
+      rule: text(rule),
+      verdict: mapped,
+      ...(deferReason ? { deferReason } : {}),
+      ...(num(borderline) === 1 ? { borderline: true } : {}),
+      ...Object.fromEntries(Object.entries({ ...words, ...numbers }).filter(([, v]) => v !== '' && v !== undefined)),
+    });
   }
   return out;
 }

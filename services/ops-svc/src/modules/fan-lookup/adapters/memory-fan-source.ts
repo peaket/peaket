@@ -20,7 +20,7 @@ import {
   type FanTransfer,
   type FanTransferDirection,
 } from '../domain/fan-lookup.js';
-import type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanOrderSource, FanQueueSource, FanTicketSource, FanTransferSource, PageQuery } from '../domain/ports.js';
+import type { FanAccessEntry, FanAccessLog, FanAccountRecord, FanAccountSource, FanCaseSource, FanLookupInput, FanOrderSource, FanQueueSource, FanRefundSource, FanTicketSource, FanTransferSource, PageQuery } from '../domain/ports.js';
 
 export interface FanSeedOrder {
   orderId: string;
@@ -32,6 +32,8 @@ export interface FanSeedOrder {
   status: string;
   amount: number;
   orderedAt: string;
+  /** 남은 환급액. 없으면 주문 금액이다 */
+  refundableAmount?: number;
   /** 원문. 응답에는 가린 값만 나간다. 주문에 저장된 예매자 값이다 */
   buyerName?: string | null;
   buyerPhone?: string | null;
@@ -120,7 +122,7 @@ export class MemoryFanAccessLog implements FanAccessLog {
   }
 }
 
-export class MemoryFanLookupSource implements FanAccountSource {
+export class MemoryFanLookupSource implements FanAccountSource, FanRefundSource {
   readonly #accounts = new Map<string, FanSeed>();
 
   constructor(seeds: readonly FanSeed[] = []) {
@@ -172,6 +174,15 @@ export class MemoryFanLookupSource implements FanAccountSource {
       phone: input.fields.includes('PHONE') ? (seed.phone ?? null) : null,
       email: input.fields.includes('EMAIL') ? (seed.email ?? null) : null,
     };
+  }
+
+  /** 굿즈 주문은 purchase-svc에 없다. 주문을 가진 계정이 결제자다 */
+  async refundBasis(orderId: string) {
+    for (const account of this.#accounts.values()) {
+      const order = (account.orders ?? []).find((o) => o.orderId === orderId && o.kind === 'TICKET');
+      if (order) return { payerAccountId: account.accountId, basis: { orderId, refundableAmount: order.refundableAmount ?? order.amount, entryRecorded: false, entryStartsAt: null } };
+    }
+    return undefined;
   }
 
   async pageOrders(accountIds: readonly string[], q: PageQuery): Promise<FanPage<FanOrder>> {

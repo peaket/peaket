@@ -61,6 +61,8 @@ export const QueueAdmissionRateSummary = z.object({
   slotsUsed: nullableNumber,
   inFlight: nullableNumber,
   soonWaiting: nullableNumber,
+  /** 곧 입장 대기 p99(초). 회차 이름표가 없어 모든 회차를 합친 값이다 */
+  soonWaitP99Seconds: nullableNumber.optional(),
   /** 위젯 조회(REST)만 싣는다: 최근 창의 입장 비율 점 */
   series: z.array(z.object({ at: z.string(), ratio: z.number() })).optional(),
 });
@@ -77,6 +79,10 @@ export const PurchasePgStatusSummary = z.object({
       limitRatio: nullableNumber,
       circuitOpen: z.boolean().nullable(),
       inflight: nullableNumber,
+      /** 지금 허용하는 동시 승인 호출 수(파드 합). 한도 사용률은 inflight ÷ 이 값이다 */
+      concurrencyLimit: nullableNumber.optional(),
+      /** 최근 5분 승인율(승인 ÷ 승인·거절·결과 모름, 지표 사전 12번). 끝난 승인이 없으면 null */
+      approvalRatio: nullableNumber.optional(),
       saturatedPerMin: nullableNumber,
       /** 결제사 승인 호출 p99(초, payment_confirm_seconds) */
       callP99Seconds: nullableNumber,

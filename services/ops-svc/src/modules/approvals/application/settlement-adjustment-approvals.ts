@@ -6,7 +6,6 @@
 // 반려: 승인 대기면 REJECTED 뒤 payment 조정 행을 VOID로 닫는다(실패해도 7일 [가정] 뒤 payment 일꾼이 닫는다).
 //       실패·적용 중이면 적용이 커밋됐을 수 있어 payment void를 먼저 부르고, 이미 적용됐으면 DONE으로 맞춘 뒤 409, 답이 없으면 503이다(리뷰 RV-04).
 // 실패·적용 중의 재승인은 투표를 더 넣지 않고 적용만 다시 부른다(payment는 같은 승인 ID에 처음 결과를 준다).
-import { createHash } from 'node:crypto';
 import { ProblemError, type Clock } from '@peaket/platform';
 import type { AuditRecord } from '../../audit/audit.js';
 import type { ApprovalReauthVerifier, OpsActor, SettlementPaymentClient } from '../../payouts/index.js';
@@ -21,6 +20,7 @@ import {
   type SettlementAdjustmentApprovalRecord,
   type SettlementAdjustmentApprovalView,
 } from '../domain/approval.js';
+import { keyedApprovalId } from '../domain/keyed-approval-id.js';
 import type { ApprovalVote, SettlementAdjustmentApprovalStore } from '../domain/ports.js';
 
 export interface SettlementAdjustmentApprovalDeps {
@@ -49,11 +49,7 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
 
 /** 계정·멱등 키에서 정한 승인 업무 ID(UUID 꼴, 판 8). 같은 계정의 같은 키는 같은 ID다 */
 export function settlementAdjustmentApprovalId(accountId: string, idempotencyKey: string): string {
-  const b = createHash('sha256').update(`settlement-adjustment:${accountId}:${idempotencyKey}`, 'utf8').digest().subarray(0, 16);
-  b[6] = (b[6]! & 0x0f) | 0x80;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const h = b.toString('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return keyedApprovalId('settlement-adjustment', accountId, idempotencyKey);
 }
 
 const auditOf = (recordType: string, r: SettlementAdjustmentApprovalRecord, extra: Record<string, unknown>, nowMs: number): AuditRecord => ({
@@ -131,7 +127,8 @@ export class SettlementAdjustmentApprovals {
   async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: SettlementAdjustmentApprovalView[]; nextCursor: null }> {
     const rows = await this.d.store.list({
       ...(filter.status ? { status: filter.status } : {}),
-      ...(filter.requestedByMe ? { requesterId: actor.accountId } : {}),
+      // commander가 아니면 자기 요청만 본다. 남의 요청이 limit을 채워 내 요청이 밀리지 않게 저장소에서 거른다
+      ...(filter.requestedByMe || actor.role !== 'commander' ? { requesterId: actor.accountId } : {}),
       ...(filter.awaitingMyApproval ? { awaitingApprover: actor.accountId } : {}),
       limit: filter.limit,
     });

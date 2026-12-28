@@ -74,6 +74,29 @@ const ApprovalBriefResponse = z
     payoutAmount: z.number(),
   })
   .strict();
+/** CS 처리함 '정산 이의' 건의 정산서와 이의. strict라 결제사·계좌 칸이 늘면 실패한다(settlement §9) */
+const StatementDisputeResponse = z
+  .object({
+    statementId: z.string(),
+    kind: z.enum(['EVENT', 'PRODUCT']),
+    eventId: z.string().nullable(),
+    periodStart: z.string().nullable(),
+    periodEnd: z.string().nullable(),
+    grossAmount: z.number(),
+    refundAmount: z.number(),
+    commissionAmount: z.number(),
+    commissionVat: z.number(),
+    offsetAmount: z.number(),
+    payoutAmount: z.number(),
+    status: z.string(),
+    disputeDueAt: z.string().nullable(),
+    disputeId: z.string(),
+    disputeReasonCode: z.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']),
+    disputeDetail: z.string().nullable(),
+    disputedAt: z.string(),
+    disputeResult: z.enum(['ADJUSTED', 'DISMISSED', 'SUPERSEDED']).nullable(),
+  })
+  .strict();
 const BatchView = z
   .object({ batchId: z.string(), pg: z.enum(['TOSS', 'PORTONE']), pgStore: StoreBody, payoutDate: z.string(), totalAmount: z.number(), statementCount: z.number(), status: z.string() })
   .passthrough();
@@ -271,6 +294,14 @@ export class InternalSettlementController {
   async statementApprovalBrief(@Param('statementId') statementId: string, @Res({ passthrough: true }) reply: Reply) {
     void reply.header('cache-control', 'no-store');
     return asHttpProblem(() => this.settlements.statementApprovalBrief(statementId));
+  }
+
+  /** CS 처리함 '정산 이의' 건 상세(ops-svc가 부른다). 이의가 없는 정산서는 404다 */
+  @Get('statements/:statementId/dispute')
+  @ContractRouteSchema({ responses: { 200: StatementDisputeResponse } })
+  async statementDispute(@Param('statementId') statementId: string, @Res({ passthrough: true }) reply: Reply) {
+    void reply.header('cache-control', 'no-store');
+    return this.settlements.statementDispute(statementId);
   }
 
   @Post('payout-batches')

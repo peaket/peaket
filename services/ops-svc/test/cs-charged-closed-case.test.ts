@@ -286,14 +286,15 @@ describe('PRF-175 S-07 시스템 잘못 환불 승인 업무의 모양', () => {
       requestedBy: expect.objectContaining({ adminAccountId: requester['x-user-id'] }),
       canApprove: false,
     });
-    for (const [role, can] of [
-      ['cs_lead', true],
-      ['cs_agent', false],
-      ['commander', false],
-      ['operator', false],
+    // 요청자와 승인할 수 있는 역할만 읽고, 그 밖은 없는 업무와 같은 404다(openapi getOpsApprovalRequest)
+    for (const [role, status, can] of [
+      ['cs_lead', 200, true],
+      ['cs_agent', 404, undefined],
+      ['commander', 404, undefined],
+      ['operator', 404, undefined],
     ] as const) {
       const v = await get(`/v1/ops/approval-requests/${a.approvalId as string}`, identity.ops(role));
-      expect([v.statusCode, json(v).canApprove], role).toEqual([200, can]);
+      expect([v.statusCode, json(v).canApprove], role).toEqual([status, can]);
     }
     expect(await approvalsOf(orderId)).toHaveLength(1);
     expect(await caseStatus(caseId)).toBe('RESOLVED');

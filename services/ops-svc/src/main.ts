@@ -105,7 +105,7 @@ import {
   startSnapshotVerificationSweep, ClickHouseEvidenceInventory, ComplianceEvidenceRequests, CoreFraudEventInfo, CsFraudCompensationCases, CsFraudInquiryReports, EvidenceSubmissionCsv, evidenceReaderFromEnv, TicketFraudSeats } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
-import { DrizzleCsCaseStore, GrpcGateFlagReviews, GrpcMerchReturns, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
+import { DrizzleCsCaseStore, GrpcGateFlagReviews, GrpcMerchReturns, HttpStatementDisputes, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
 import { PromFanLookupSignals, RedisUnmaskDailyCounter, fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
 
@@ -481,6 +481,7 @@ const service = await createService({
     fanLookup: {
       accounts: fanLookup.accounts,
       orders: fanLookup.orders,
+      refunds: fanLookup.refunds,
       tickets: fanLookup.tickets,
       transfers: fanLookup.transfers,
       queue: fanLookup.queue,
@@ -511,6 +512,7 @@ const service = await createService({
       signals: csDispatchSignals,
     },
     ...(merchReturns ? { merchReturns } : {}),
+    ...(paymentUrl ? { statementDisputes: new HttpStatementDisputes(createExternalHttpClient({ provider: 'payment-svc', baseUrl: paymentUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
     ...(gateFlagReviews ? { gateFlagReviews, overrideReviews: gateFlagReviews } : {}),
     ...(purchaseUrl ? { ticketReissue: new HttpTicketIssueRequeue(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
   }),
@@ -615,6 +617,20 @@ const coreApplyTimer = cancellationDeps.core
     }, CORE_APPLY_RETRY_MS)
   : undefined;
 coreApplyTimer?.unref();
+// 일괄 환불 작업의 상태를 요청 행에 옮기기(1분 [가정], docs/planning/03 §2.11 T11~T15). 판 번호 조건부 저장이라 파드 여럿이 함께 돌려도 한쪽만 쓴다. 앞 바퀴가 길어지면 건너뛴다
+let refundFollowRound: Promise<unknown> | undefined;
+const refundFollowTimer = cancellationDeps.reader
+  ? setInterval(() => {
+      refundFollowRound ??= service.app
+        .get(EventCancellations)
+        .followRefundJobs()
+        .catch((err: unknown) => service.logger.warn({ event: 'event-cancellation-refund-follow-failed', err: err instanceof Error ? err.name : 'unknown' }, '일괄 환불 상태 옮기기 한 바퀴가 실패했다'))
+        .finally(() => {
+          refundFollowRound = undefined;
+        });
+    }, 60_000)
+  : undefined;
+refundFollowTimer?.unref();
 // 파트너 긴급 공지 넘기기(5초 [가정], ADR-0518 결정 1). 잡기 뒤 미루기(SKIP LOCKED)라 앞 바퀴가 늦거나 파드 여럿이 함께 돌려도 한 공지는 한쪽만 보낸다
 const partnerNoticeTimer = partnerNoticeDeps.sender
   ? setInterval(() => {
@@ -784,6 +800,7 @@ try {
 
 process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
+  if (refundFollowTimer) clearInterval(refundFollowTimer);
   if (partnerNoticeTimer) clearInterval(partnerNoticeTimer);
   fraudActionSweep?.stop();
   if (fraudCopyTimer) clearInterval(fraudCopyTimer);

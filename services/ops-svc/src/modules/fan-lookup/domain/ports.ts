@@ -1,7 +1,7 @@
 // 팬 조회의 원천 포트(F-06-5). 운영 어댑터는 저장소에 이미 있는 읽기 경로만 쓴다.
 // 지금 저장소에는 팬 계정 요약·주문 목록·대기 참여 목록을 주는 내부 계약이 없다(계획 F-06-5 §4 '빠진 계약').
 // 그래서 이 모듈은 포트를 먼저 두고, 아직 어댑터가 없는 환경은 UnavailableFanLookupSource로 503을 답한다.
-import type { FanActor, FanCase, FanDetail, FanOrder, FanPage, FanQueueEntry, FanSummary, FanTicket, FanTransfer, UnmaskField } from './fan-lookup.js';
+import type { FanActor, FanCase, FanDetail, FanOrder, FanOrderRefundBasis, FanPage, FanQueueEntry, FanSummary, FanTicket, FanTransfer, UnmaskField } from './fan-lookup.js';
 
 export interface FanLookupInput {
   readonly orderNo?: string;
@@ -36,6 +36,12 @@ export interface PageQuery {
 
 export interface FanOrderSource {
   page(accountIds: readonly string[], q: PageQuery): Promise<FanPage<FanOrder>>;
+}
+
+/** 주문 하나의 남은 환급액. 셈은 purchase-svc가 하고, 결제자를 함께 받아 그 팬의 주문인지 가른다 */
+export interface FanRefundSource {
+  /** 없는 주문이면 undefined */
+  refundBasis(orderId: string): Promise<{ readonly payerAccountId: string; readonly basis: FanOrderRefundBasis } | undefined>;
 }
 
 export interface FanTicketSource {

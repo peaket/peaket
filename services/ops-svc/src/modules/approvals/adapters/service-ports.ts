@@ -98,7 +98,7 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
       if (!b) return undefined;
       return { targetAccountId: b.payerAccountId, expectedHolderAccountId: b.holderAccountId, ...(b.entryStartsAtMs !== undefined ? { entryStartsAtMs: b.entryStartsAtMs } : {}), ...(b.entryRecorded ? { entryRecorded: true } : {}), ...(b.eventId ? { eventId: b.eventId } : {}), ...(b.seatLabel ? { seatLabel: b.seatLabel } : {}) };
     }
-    const body = await this.#get(`/internal/v1/orders/${targetRef}/approval-basis`);
+    const body = await this.#get(`/internal/v1/orders/${encodeURIComponent(targetRef)}/approval-basis`);
     if (!body) return undefined;
     return {
       targetAccountId: typeof body.payerAccountId === 'string' ? body.payerAccountId : null,
@@ -119,7 +119,7 @@ export class HttpApprovalLifecyclePorts implements ApprovalLifecycleTargets, App
       if (!b) return 'OK';
       return b.entryRecorded || (b.entryStartsAtMs !== undefined && this.now() >= b.entryStartsAtMs) ? 'TARGET_CHANGED' : 'OK';
     }
-    const body = await this.#get(`/internal/v1/orders/${targetRef}/approval-basis`);
+    const body = await this.#get(`/internal/v1/orders/${encodeURIComponent(targetRef)}/approval-basis`);
     const status = typeof body?.orderStatus === 'string' ? body.orderStatus : '';
     // 대상 바뀜은 환급·취소로 끝난 주문만이다. FAILED·EXPIRED·COMPENSATED는 요청 때와 같은 닫힌 상태라 바뀐 것이 아니다(ADR-0423 결정 3)
     return TARGET_CHANGED_ORDER_STATUSES.includes(status) ? 'TARGET_CHANGED' : 'OK';

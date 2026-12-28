@@ -17,7 +17,10 @@ import { CsCases } from './application/cs-cases.js';
 import { ReclaimAppealCsCases } from './application/reclaim-appeal-cases.js';
 import { MerchReturnDecision } from './application/merch-return-decision.js';
 import { MerchReturnDetail } from './application/merch-return-detail.js';
+import { StatementDisputeCases } from './application/statement-dispute-cases.js';
+import { StatementDisputeDetail } from './application/statement-dispute-detail.js';
 import type { MerchReturnsPort } from './domain/merch-return.js';
+import type { StatementDisputes } from './domain/statement-dispute.js';
 import type { OverrideReviews } from './domain/override-review.js';
 import { InquiryRecordDetail } from './application/inquiry-record-detail.js';
 import { ReceiveCaseRequested } from './application/receive-case-requested.js';
@@ -60,6 +63,8 @@ export interface CsCaseKit {
   readonly system: Pick<CsCases, 'resolveAsSystem'>;
   /** 양도 회수 소명의 건(ADR-0623) */
   readonly reclaimAppeals: ReclaimAppealCsCases;
+  /** 기각된 정산 이의의 건 닫기 */
+  readonly statementDisputes: StatementDisputeCases;
   readonly signals?: CsCaseSignals;
   /** 남용 표시의 확인 승인 업무 쪽(다른 모듈의 부품이라 시작 조립이 늦게 꽂는다). 비면 넘기기가 503이다(GAT-310) */
   readonly abuse: { confirmations?: AbuseConfirmations };
@@ -76,7 +81,7 @@ export function csCaseKit(o: CsCaseKitOptions): CsCaseKit {
   const appealPorts = o.appeals ?? {};
   // 반영 실패 경보 시각은 부르는 쪽 시각(앱 시계)으로 적는다
   const dispatch = new CsCaseDispatch({ store: o.store, ports: appealPorts, alerts: new RecordOpsAlert(o.alerts, () => Date.now()) });
-  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, reclaimAppeals: new ReclaimAppealCsCases(receive, o.store, systemCases), abuse: {}, ...(o.signals ? { signals: o.signals } : {}), ...(o.audit ? { audit: o.audit } : {}) };
+  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, reclaimAppeals: new ReclaimAppealCsCases(receive, o.store, systemCases), statementDisputes: new StatementDisputeCases(o.store, systemCases), abuse: {}, ...(o.signals ? { signals: o.signals } : {}), ...(o.audit ? { audit: o.audit } : {}) };
 }
 
 export interface CasesModuleOptions {
@@ -102,6 +107,8 @@ export interface CasesModuleOptions {
   readonly overrideReviews?: OverrideReviews;
   /** 굿즈 반품(core-svc gRPC, ADR-0628). 없으면 상세는 '읽지 못함'이고 판단이 503이다 */
   readonly merchReturns?: MerchReturnsPort;
+  /** 정산 이의(payment-svc 내부 HTTP). 없으면 상세는 '읽지 못함'이다 */
+  readonly statementDisputes?: StatementDisputes;
 }
 
 const CS_CASE_KIT = Symbol.for('peaket.ops.cs-case-kit');
@@ -232,6 +239,7 @@ export class CasesModule {
                 ...merchReturnReaders(o, kit.calendar, logger),
                 ['FLAGGED', new EntryReviewDetail({ store: kit.store, ...(o.gateFlagReviews ? { reviews: o.gateFlagReviews } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) })],
                 ['ABUSE_FLAG', new HandedOverFromDetail(kit.store)],
+                ['STATEMENT_DISPUTE', new StatementDisputeDetail({ ...(o.statementDisputes ? { disputes: o.statementDisputes } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) })],
                 ...(o.detailReaders ?? new Map<CsCaseKind, CsCaseDetailReader>()),
                 ['VERIFICATION_APPEAL', new VerificationAppealDetail({ store: kit.store, ports: kit.appealPorts, dispatch: kit.dispatch, clock })],
               ]),

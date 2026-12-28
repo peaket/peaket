@@ -134,6 +134,11 @@ const purchaseHandler: Parameters<typeof startFakeHttp>[0] = (req, body) => {
       },
     };
   }
+  if (url.pathname === '/internal/v1/orders/order-1/approval-basis') {
+    // purchase-svc ApprovalBasisOrders.basis의 답 가운데 읽는 칸(services/purchase-svc booking/application/approval-basis.ts)
+    return { status: 200, body: { orderId: 'order-1', payerAccountId: B, refundableAmount: 80_000, entryRecorded: true, entryOpensAt: '2026-12-10T08:00:00.000Z', orderStatus: 'PARTIALLY_REFUNDED' } };
+  }
+  if (url.pathname === '/internal/v1/orders/order-broken/approval-basis') return { status: 500, body: {} };
   if (url.pathname === '/internal/v1/fans/orders/unmask') {
     const parsed = JSON.parse(body || '{}') as { orderId?: unknown };
     if (parsed.orderId !== 'order-1') return { status: 404, body: {} };
@@ -217,7 +222,7 @@ beforeAll(async () => {
   wiredTransfers = { page: (ids, q) => ticketFan.transfers.page(ids, q) };
   svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ memory: true, adminAccounts: { identity: admins }, fanLookup: { accounts, orders, tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) }, transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) }, queue: { page: (ids, c, q) => queueFan.page(ids, c, q) }, cases } }),
+    module: AppModule.register({ memory: true, adminAccounts: { identity: admins }, fanLookup: { accounts, orders, refunds: orders, tickets: { page: (ids, q) => ticketFan.tickets.page(ids, q) }, transfers: { page: (ids, q) => ticketFan.transfers.page(ids, q) }, queue: { page: (ids, c, q) => queueFan.page(ids, c, q) }, cases } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
     adminAuthz: identityGuard,
@@ -275,6 +280,14 @@ describe('F-06-5 실제 원천 배선(가짜 gRPC·HTTP)', () => {
     const cases = await get(`/v1/ops/fans/${A}/cases`, 'operator');
     expect(cases.status).toBe(200);
     expect((cases.body.items as Record<string, unknown>[])[0]).toMatchObject({ caseId: SELF_CASE, kind: 'INQUIRY' });
+  });
+
+  test('SCR-066 ① 남은 환급액은 purchase의 승인 근거 경로에서 읽고, 흡수 계정이 결제한 주문도 보이며, purchase가 답하지 못하면 0원이 아니라 503이다', async () => {
+    const ok = await get(`/v1/ops/fans/${A}/orders/order-1/refund-basis`, 'cs_agent');
+    expect([ok.status, ok.body]).toEqual([200, { orderId: 'order-1', refundableAmount: 80_000, entryRecorded: true, entryStartsAt: '2026-12-10T08:00:00.000Z' }]);
+    expect((await get(`/v1/ops/fans/${A}/orders/order-none/refund-basis`, 'cs_agent')).status).toBe(404);
+    const broken = await get(`/v1/ops/fans/${A}/orders/order-broken/refund-basis`, 'cs_agent');
+    expect([broken.status, String(broken.body.type)]).toEqual([503, expect.stringContaining('fan-lookup-unavailable')]);
   });
 
   test('F-06-5 주문 열람은 purchase HTTP 원문 경로를 거치고, 없는 주문은 404다', async () => {

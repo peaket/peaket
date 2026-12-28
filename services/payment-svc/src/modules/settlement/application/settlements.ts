@@ -22,6 +22,7 @@ import {
   type ReceivableActionRecord,
   type ReceivableRecord,
   type SettlementApprovalBriefView,
+  type StatementDisputeCaseView,
   type StatementKind,
   type StatementView,
   type TossSellerStatus,
@@ -329,6 +330,10 @@ export class Settlements {
 
   async statementApprovalBrief(statementId: string): Promise<SettlementApprovalBriefView> {
     return this.#queries.statementApprovalBrief(statementId);
+  }
+
+  async statementDispute(statementId: string): Promise<StatementDisputeCaseView> {
+    return this.#queries.statementDispute(statementId);
   }
 
   async listAll(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementView[]> {

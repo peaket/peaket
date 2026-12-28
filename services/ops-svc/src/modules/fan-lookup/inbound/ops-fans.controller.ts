@@ -1,10 +1,11 @@
-// 받는 층: SCR-066 팬 조회 일곱 경로(F-06-5, openapi /v1/ops/fan-lookups·/v1/ops/fans*).
+// 받는 층: SCR-066 팬 조회 여덟 경로(F-06-5, openapi /v1/ops/fan-lookups·/v1/ops/fans*).
 // 역할은 platform RolesGuard가 identity GetAdminAuthz로 판정한다(조회·열람·건은 operator·commander·CS 둘, 목록 다섯은 CS 둘, viewer는 모두 403).
 // 모든 응답은 Cache-Control: no-store다(가린 값·원문이 공용 캐시에 남지 않게). 원문은 열람 POST 응답에만 싣는다.
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
 import {
   CreateOpsFanLookupResponse,
   CreateOpsFanUnmaskingResponse,
+  GetOpsFanOrderRefundBasisResponse,
   GetOpsFanResponse,
   ListOpsFanCasesResponse,
   ListOpsFanOrdersResponse,
@@ -126,6 +127,18 @@ export class OpsFansController {
   async orders(@Param('accountId') accountId: string, @Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     try {
       return await this.fans.orders(actorOf(me), accountId, pageOf(q));
+    } catch (e) {
+      reject(e);
+    }
+  }
+
+  @Get('fans/:accountId/orders/:orderId/refund-basis')
+  @Header('Cache-Control', 'no-store')
+  @Roles([...CS_ROLES])
+  @ContractRouteSchema({ responses: { 200: GetOpsFanOrderRefundBasisResponse } })
+  async refundBasis(@Param('accountId') accountId: string, @Param('orderId') orderId: string, @CurrentPrincipal() me: Principal) {
+    try {
+      return await this.fans.orderRefundBasis(actorOf(me), accountId, orderId);
     } catch (e) {
       reject(e);
     }

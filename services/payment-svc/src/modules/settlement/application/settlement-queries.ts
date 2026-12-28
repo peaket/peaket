@@ -12,12 +12,15 @@ import {
   type SettlementApprovalBriefView,
   settlementApprovalBriefView,
   SettlementProblem,
+  type StatementDisputeCaseView,
+  statementDisputeCaseView,
   type StatementKind,
   type StatementView,
   statementView,
 } from '../domain/settlement.js';
 import type { SettlementDeps } from './settlement-deps.js';
 import { guard, notFound } from './settlement-problems.js';
+import { SETTLEMENT_ID } from './statement-transitions.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KYC_NOTICE_THRESHOLD = 10_000_000;
@@ -80,6 +83,17 @@ export class SettlementQueries {
     const s = await this.d.store.findStatementById(statementId);
     if (!s) throw new SettlementProblem('not-found', 404, '정산서를 찾을 수 없습니다');
     return settlementApprovalBriefView(s);
+  }
+
+  /** CS 처리함 '정산 이의' 건의 정산서와 이의. 열린 이의가 먼저이고, 없으면 마지막에 낸 이의다. 이의를 낸 적이 없는 정산서는 404다 */
+  async statementDispute(statementId: string): Promise<StatementDisputeCaseView> {
+    return guard(async () => {
+      if (!SETTLEMENT_ID.test(statementId)) throw notFound();
+      const [s, disputes] = await Promise.all([this.d.store.findStatementById(statementId), this.d.store.listDisputes(statementId)]);
+      const dispute = disputes.find((d) => d.result === null) ?? disputes[0];
+      if (!s || !dispute) throw notFound();
+      return statementDisputeCaseView(s, dispute);
+    });
   }
 
   async listAll(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementView[]> {
