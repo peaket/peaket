@@ -135,6 +135,7 @@ node --test "tools/local/*.test.mjs"
 | `mock-siteverify.mjs` | 파트너 로그인의 사람 확인 흉내 검증 서버(Cloudflare siteverify의 꼴, ADR-0519). 개발용 흉내 창의 토큰만 한 번씩 받는다. `PEAKET_ENV=local node tools/local/mock-siteverify.mjs <포트>`이고 local·ci에서만, 루프백에만 뜬다. `dev-stack`이 28921에 띄우고 identity-svc에 `PEAKET_TURNSTILE_URL`·`PEAKET_TURNSTILE_SECRET`을 준다 |
 | `local-image-worker.mjs` | 이미지 처리 대역. 진짜 image-worker의 gRPC 서버와 검사·파생본 코드(`services/core-svc/dist/image-worker`)를 쓰고 저장소만 S3 대신 폴더로 바꾼다. 악성 코드 검사는 하지 않고 모두 '위협 없음'으로 본다. `PEAKET_ENV=local node tools/local/local-image-worker.mjs <gRPC 포트> <폴더> <HTTP 포트>`이고 local·ci에서만, 루프백에만 뜬다. HTTP 포트로는 게시된 그림만 내준다(GET·HEAD). `dev-stack`이 25056·28922에 띄우고 core-svc와 같은 `.cache/peaket-dev/core-images`를 보게 한다 |
 | `demo-auth.mjs` | 데모 인증 도우미: 팬 gRPC `CreateSession`, 관리·파트너 공개 로그인(비밀번호+TOTP), 패스키 CDP 입력, 데모 비밀 생성(`prepare`) |
+| `settle-now.mjs` | 정산일을 기다리지 않고 정산서를 만들어 본다. 붙이는 것이 없으면 미리 보기(읽기 전용)다(아래 '정산서를 바로 보기') |
 | `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
 | `e2e/demo-stage.e2e.mjs` | `demo`→`demo-seed`→게이트웨이 응답→`demo-down` 연기 시험(시험 담당 몫, 계획 §6 DS-07~10) |
@@ -173,6 +174,11 @@ node tools/local/dev-stack.mjs status
   - 2026-12-28 전에 JSON으로 낸 `trade.seats`·`trade.payments` 사건이 Kafka에 남아 있으면 ops-rt 로그에 `stream-rejected` 경고가 그 수만큼 남는다. 새 사건은 실린다.
 - 아직 붙지 않은 것: 파트너 판매 요약(야간 집계 `close-runner`와 dbt가 만드는 표가 있어야 해 503이다), Prometheus가 드는 값(나머지 관제 위젯, 자동 입장 조절), 실시간 표의 신선도(심장 박동 `rt-pulse`를 띄우지 않아 관제 위젯이 '3,600초 전'과 저하 상태로 보인다), 팬 메일·문자 발송, core·identity·ticket·ops의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다).
 - 로컬 계정은 시드 스냅샷과 같은 `.cache/peaket-tools/demo-secrets/secrets.json`의 `accounts` 값을 쓴다(비밀번호·TOTP 시드). 파트너 `stella-admin@peaket.test`·`stella-member@peaket.test`, 관제 `sujin@peaket.test`(commander)·`minho@peaket.test`(operator)·`seoyeon@peaket.test`(viewer)·`daeun@peaket.test`(cs_agent)·`jun@peaket.test`(cs_lead)·`second@peaket.test`(commander). 웹 모의 OIDC는 카카오 `jimin`, 구글 `haneul`로 로그인된다. `staff.localhost:3000`에서 같은 구글 계정으로 로그인하면 팬과 분리된 스태프 계정(LUMEN 회차 gate_lead 배정)이다.
+- 정산서를 바로 보기(LCH-150): 회차 정산서는 회차가 끝난 다음 영업일 06시에, 상품 정산서는 주의 첫 영업일 06시에만 계산한다. `node tools/local/settle-now.mjs`가 그날을 기다리지 않고 같은 계산을 부른다. 서버를 띄운 폴더에서 돌리고, 다른 폴더에서는 `--server-root <서버 폴더>`를 붙인다.
+  - 붙이는 것이 없으면 미리 보기다. 만들 때는 `--goods --apply`(굿즈) 또는 `--event <회차 ID> --apply`(티켓 한 회차)다. 만든 정산서는 지울 수 없다.
+  - 주문과 회차의 날짜는 바꾸지 않는다. 굿즈는 정산 기준일(받은 날부터 7일이 지난 다음 날 등, `docs/features/settlement.md` §4.5)이 든 미래의 주를 넘기고, 티켓은 회차의 진짜 끝나는 시각을 넘긴다. 회차가 끝나기 전에 만들면 그 뒤에 팔린 표는 들지 않는다.
+  - 결제사 흉내(`SIMULATOR`)로 낸 결제는 정산서에 들 수 없다. 토스나 포트원 시험 결제로 새로 사야 한다. 상품은 보냈거나(송장 등록) 받은 뒤여야 한다.
+  - 이의 기한(2영업일)과 지급일은 앞당기지 않는다. 확정은 서버를 켜 둔 채 기한이 지나면 30분 안에 된다.
 - 스캐너 시험: `up`이 티켓 DB에 기기 `동문-01`과 LUMEN 회차 배치를 넣는다. 관제 `/scanner-devices`에서 `동문-01`의 새 등록 코드를 받아 스캐너 `/enroll?live=1`에 넣고, 스캐너 `/login?live=1`에 뜬 승인 주소(`staff.localhost:3000`)를 열어 `haneul`(Google)로 로그인하고 승인하면 근무 준비·스캔 화면까지 이어진다.
 - 파트너·관제·스캐너는 비로그인 상태로 보호 화면 주소를 열면 화면을 그리기 전에 서버(파트너는 Next proxy, 관제는 dev/preview 서버, 스캐너는 Vite 미들웨어)가 `/login`으로 보낸다. 스캐너는 IndexedDB의 토큰 대신 로그인 때 심는 표시 쿠키(`peaket_scanner_session`)로 먼저 가른다.
 - 관제 dev 서버는 로컬에서 Module Federation 원격 빌드 없이 `PEAKET_CONSOLE_BUILD=single`로 띄운다.

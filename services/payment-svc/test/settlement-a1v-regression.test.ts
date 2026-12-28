@@ -379,6 +379,22 @@ describe('A1V-10 회차 정산 스케줄러', () => {
     expect(ticked).toHaveBeenCalledWith({ through: '2026-11-13', calculated: 1 });
   });
 
+  test('LCH-150 켤 때 core-svc에 닿지 못해 놓친 회차·상품 계산은 다음 06시가 아니라 30분 뒤에 다시 하고, 성공하면 더 하지 않는다', async () => {
+    const clock = fakeClock({ now: Date.parse('2026-11-16T03:00:00.000Z') }); // 월요일 12:00 KST
+    const { settlements, calculate } = spied();
+    const product = vi.spyOn(settlements, 'calculateProduct').mockResolvedValue({ created: 0 } as Awaited<ReturnType<typeof settlements.calculateProduct>>);
+    calculate.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    product.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    const worker = new SettlementDueWorker({ settlements, leader: { isLeader: () => true }, clock });
+    const counts = [];
+    for (const force of [true, false, false]) {
+      await worker.tick(force);
+      counts.push([calculate.mock.calls.length, product.mock.calls.length]);
+      clock.advance(30 * 60 * 1_000);
+    }
+    expect(counts).toEqual([[1, 1], [2, 2], [2, 2]]);
+  });
+
   test('정기 실행은 KST 평일 06:00에만 하고, force tick과 실패는 그날 정기 실행을 소비하지 않는다', async () => {
     // ① force tick은 즉시 돌지만 같은 날 정기 06:00 tick을 소비하지 않고, 주말 06:00에는 회차 계산을 하지 않는다(자동 확정은 tick마다).
     const timer = new ManualTimer();

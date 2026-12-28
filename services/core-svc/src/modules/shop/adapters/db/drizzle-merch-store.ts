@@ -118,9 +118,12 @@ export class DrizzleMerchOrderStore implements MerchOrderStore {
     );
   }
 
-  /** 조건에 맞는 결제된 주문과 그 주문의 모든 항목·끝난 환급. 환급을 나누려면 이미 정산된 항목도 있어야 한다 */
+  /**
+   * 조건에 맞는 결제된 주문과 그 주문의 모든 항목·끝난 환급. 환급을 나누려면 이미 정산된 항목도 있어야 한다.
+   * 로컬의 결제사 흉내(SIMULATOR) 주문은 정산서를 만들 수 없어 뺀다(settlement_statement_pg_check)
+   */
   async #orders(where: SQL | undefined): Promise<OrderRows[]> {
-    const matches = and(eq(merchOrder.status, 'PAID'), where);
+    const matches = and(eq(merchOrder.status, 'PAID'), sql`${merchOrder.pg} in ('TOSS', 'PORTONE')`, where);
     const rows = await this.appDb.db.select({ item: merchOrderItem, order: merchOrder }).from(merchOrderItem).innerJoin(merchOrder, eq(merchOrder.id, merchOrderItem.orderId)).where(matches);
     if (rows.length === 0) return [];
     const byOrder = new Map<string, OrderRows>();

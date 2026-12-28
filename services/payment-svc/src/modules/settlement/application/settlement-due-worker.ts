@@ -62,6 +62,8 @@ export class SettlementDueWorker {
   #tickPromise: Promise<void> | undefined;
   #lastRegularRunDay: string | undefined;
   #lastProductPeriod: string | undefined;
+  /** force 실행이 원천(core-svc)에 닿지 못해 놓친 계산. 다음 06시를 기다리지 않고 다음 tick에 다시 한다 */
+  #missed = { events: false, products: false };
   /** 09시 토스 묶음을 모두 만든 KST 날짜 */
   #preparedDay: string | undefined;
   /** 월 잔액 대사를 마친 달('YYYY-MM') */
@@ -114,15 +116,16 @@ export class SettlementDueWorker {
       await this.#prepareTossBatches(today, hour, weekday);
       await this.#monthlyReconciliation(today, hour, weekday);
       const regularDue = hour === 6 && weekday && this.#lastRegularRunDay !== today;
-      if (force || regularDue) {
-        await this.#attempt(async () => {
+      if (force || regularDue || this.#missed.events) {
+        const isDone = await this.#attempt(async () => {
           const out = await this.deps.settlements.calculateDueEvents(through, this.deps.limit ?? 100);
           calculated += out.calculated;
           // 정기 06시 tick이 성공했을 때만 그날 실행을 소비한다. force tick은 정기 실행을 막지 않는다(A1V-07).
-          if (!force) this.#lastRegularRunDay = today;
+          if (regularDue && !force) this.#lastRegularRunDay = today;
         });
+        this.#missed.events = !isDone;
       }
-      calculated += await this.#weeklyProducts(now, hour, force);
+      calculated += await this.#weeklyProducts(now, hour, force || this.#missed.products);
       this.deps.log?.ticked?.({ through, calculated });
     } finally {
       this.#running = false;
@@ -170,9 +173,11 @@ export class SettlementDueWorker {
       if (!period || this.#lastProductPeriod === period.periodStart) return 0;
       const out = await this.deps.settlements.calculateProduct(period);
       this.#lastProductPeriod = period.periodStart;
+      this.#missed.products = false;
       return out.created;
     } catch (e) {
       // 상품 원천이 없거나 답하지 않으면 건너뛰고 로그만 남긴다. 다음 tick이 다시 본다
+      this.#missed.products = true;
       this.deps.log?.productSkipped?.({ periodStart: period?.periodStart ?? '', periodEnd: period?.periodEnd ?? '', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       return 0;
     }
