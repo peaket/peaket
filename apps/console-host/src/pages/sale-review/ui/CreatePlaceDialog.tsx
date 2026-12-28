@@ -38,7 +38,7 @@ export function CreatePlaceDialog({ initialName, desk, onCreated, onClose }: Cre
       const r = await createOpsPlace(body);
       onCreated({ placeId: r.data.placeId, name: body.name, address: body.address });
       onClose();
-      setNotice({ tone: 'ok', text: `공연장 '${body.name}'을(를) 만들고 연결했습니다.` });
+      setNotice({ tone: 'ok', text: `공연장 '${body.name}' 만들기와 연결을 마쳤습니다.` });
     } catch (error) {
       setProblem(saleReviewProblem(error).message);
     } finally {

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
+import { withObjectParticle } from '@/shared/lib/josa';
 import { BigScreenNote } from '@/features/screen-access';
 import { ARTIST_PLACE_ALIAS_MAX, NAME_KIND_LABEL, type NameKind, type NameTarget, type PlaceTarget } from '../model/search-names';
 import { artistNamesQuery, directoryChanged, placeNamesQuery } from '../model/search-names-queries';
@@ -92,14 +93,14 @@ function NameResults({ kind, q, canEdit }: { kind: NameKind; q: string; canEdit:
   if (read.isLoadingError) {
     return (
       <div className="col" style={{ gap: 8, alignItems: 'flex-start' }}>
-        <p className="t-sm" role="alert">{NAME_KIND_LABEL[kind]}을(를) 찾지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>
+        <p className="t-sm" role="alert">{withObjectParticle(NAME_KIND_LABEL[kind])} 찾지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>
         <button className="btn btn-outline btn-sm" type="button" onClick={() => void read.refetch()}>다시 시도</button>
       </div>
     );
   }
   return (
     <>
-      {savedName ? <p className="t-sm" role="status">&apos;{savedName}&apos;을(를) 고쳤습니다. 검색에 곧 반영됩니다.</p> : null}
+      {savedName ? <p className="t-sm" role="status">&apos;{savedName}&apos; 이름 정보를 고쳤습니다. 검색에 곧 반영됩니다.</p> : null}
       {items?.length === 0 ? <p className="t-sm">&apos;{q}&apos;에 맞는 {NAME_KIND_LABEL[kind]}이 없습니다. 이름의 일부만 적어 보세요.</p> : null}
       <ul className="sr-rows" aria-label={`찾은 ${NAME_KIND_LABEL[kind]}`}>
         {items?.map((target) => (

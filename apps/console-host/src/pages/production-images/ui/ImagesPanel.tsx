@@ -1,6 +1,7 @@
 // 고른 공연의 그림 목록과 조치. 답이 오기 전에 바뀐 것처럼 그리지 않고, 끝나면 늘 다시 읽는다.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { withObjectParticle } from '@/shared/lib/josa';
 import { isOutcomeUnknown, OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import { moderateImage, productionImagesChanged, productionImagesQuery, type ImageAction, type OpsImage } from '../model/image-queries';
 import { imageName, imageProblemText } from '../model/labels';
@@ -19,7 +20,7 @@ export function ImagesPanel({ productionId, writable }: { productionId: string; 
     setMessage(null);
     try {
       await moderateImage(image.imageId, action);
-      setMessage({ bad: false, text: `${imageName(image)}을(를) ${action.kind === 'TAKE_DOWN' ? '내렸습니다' : '되돌렸습니다'}. 파트너에게 알렸습니다.` });
+      setMessage({ bad: false, text: `${withObjectParticle(imageName(image))} ${action.kind === 'TAKE_DOWN' ? '내렸습니다' : '되돌렸습니다'}. 파트너에게 알렸습니다.` });
     } catch (e) {
       setMessage({ bad: true, text: isOutcomeUnknown(e) ? OUTCOME_UNKNOWN_TEXT : imageProblemText(e) });
     }

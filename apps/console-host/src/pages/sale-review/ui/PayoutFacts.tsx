@@ -1,4 +1,5 @@
 // SCR-048 확인 패널의 지급대행 등록(F-07-7). CS 두 역할이면 서버가 계좌를 주지 않는다.
+import { bankName } from '@/shared/lib/bank-name';
 import { kstDateTime } from '@/shared/lib/kst';
 import { mayNeedKyc, sellerStatusLabel } from '../model/labels';
 import type { PgRegistration, SaleReviewDetail } from '../model/sale-review';
@@ -21,7 +22,7 @@ export function PayoutFacts({ detail, isCs }: { detail: SaleReviewDetail; isCs: 
       <dl className="sr-facts t-sm">
         {payoutAccount ? (
           <>
-            <dt>정산 계좌</dt><dd>은행 코드 {payoutAccount.bankCode} · 끝 4자리 {payoutAccount.last4}</dd>
+            <dt>정산 계좌</dt><dd>{bankName(payoutAccount.bankCode)} · 끝 4자리 {payoutAccount.last4}</dd>
             <dt>예금주 일치</dt><dd>{payoutAccount.holderVerified ? '확인함' : '확인하지 못함'}</dd>
             {payoutAccount.holdUntil ? (
               <>

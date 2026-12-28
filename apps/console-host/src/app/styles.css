@@ -67,24 +67,6 @@
     z-index: 5;
   }
   /* 좁은 왼쪽 열에서도 상태 고르기가 넘치지 않게 줄을 바꾼다 */
-  .sr-desk .seg,
-  .cs-cancel-desk .seg {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .sr-desk .seg-item,
-  .cs-cancel-desk .seg-item {
-    flex: 1 1 auto;
-    padding: 0 8px;
-    white-space: nowrap;
-  }
-
-  @media (min-width: 768px) {
-    .cs-cancel-desk,
-    .sr-desk {
-      grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr);
-    }
-  }
   .desk-filter {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

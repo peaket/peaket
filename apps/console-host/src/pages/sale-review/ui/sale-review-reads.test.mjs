@@ -115,7 +115,7 @@ test('SCR-048 결과가 없었던 검색어를 누르면 그 말로 찾고, 다�
   assert.ok(s.alerts().includes('사유를 적어 주세요'));
   await s.change(s.all((n) => n.id === 'sr-alias-reason')[0], '자주 틀리게 적는다');
   await s.click(s.button('저장'));
-  await s.until(() => s.text().includes("'LUMEN'을(를) 고쳤습니다"), '저장');
+  await s.until(() => s.text().includes("'LUMEN' 이름 정보를 고쳤습니다"), '저장');
   const [sent] = s.server.calls.filter((c) => c.method === 'PUT');
   assert.deepEqual([JSON.parse(sent.body), sent.headers['if-match']], [{ aliases: ['루멘', '루맨'], reason: '자주 틀리게 적는다' }, '"3"']);
   assert.equal(s.server.count('GET', '/v1/ops/artists'), 2, '바뀐 판을 다시 읽는다');
@@ -133,7 +133,7 @@ test('SCR-048 공연장 고치기는 바꾼 칸만 보내고, 이름을 바꾸�
   await s.change(s.all((n) => n.id === 'sr-place-edit-name')[0], '피켓 아레나');
   await s.change(s.all((n) => n.id === 'sr-place-edit-reason')[0], '이름이 바뀌었다');
   await s.click(s.button('저장'));
-  await s.until(() => s.text().includes("'피켓홀'을(를) 고쳤습니다"), '저장');
+  await s.until(() => s.text().includes("'피켓홀' 이름 정보를 고쳤습니다"), '저장');
   const [sent] = s.server.calls.filter((c) => c.method === 'PATCH');
   assert.deepEqual([JSON.parse(sent.body), sent.headers['if-match']], [{ name: '피켓 아레나', keepOldNameAsAlias: true, reason: '이름이 바뀌었다' }, '"2"']);
 });

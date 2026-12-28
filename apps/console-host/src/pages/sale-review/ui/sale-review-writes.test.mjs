@@ -88,7 +88,7 @@ test('LCH-080 고른 규모·연결한 아티스트와 공연장·휠체어석 �
   await s.change(s.byId('sr-place-region'), '서울');
   await s.change(s.byId('sr-place-reason'), '파트너 요청');
   await s.click(s.button('만들고 연결'));
-  assert.ok(s.text().includes("공연장 '새 공연장'을(를) 만들고 연결했습니다."));
+  assert.ok(s.text().includes("공연장 '새 공연장' 만들기와 연결을 마쳤습니다."));
   assert.ok(s.text().includes('연결함'));
   await s.check(s.byId('sr-check-display'));
 
@@ -283,7 +283,7 @@ test('LCH-080 공연장 만들기의 답을 기다리는 동안 다시 눌러도
   await s.click(s.button('만들고 연결'));
   await s.click(s.button('만드는 중…'));
   answer.release();
-  await s.until(() => s.text().includes('만들고 연결했습니다'), '만듦');
+  await s.until(() => s.text().includes('만들기와 연결을 마쳤습니다'), '만듦');
   assert.equal(s.sent('/v1/ops/places').length, 1);
 });
 
