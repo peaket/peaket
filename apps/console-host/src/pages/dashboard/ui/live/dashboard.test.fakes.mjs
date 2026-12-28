@@ -33,12 +33,28 @@ export const readiness = (over = {}) => ({
   ...over,
 });
 
-const unavailable = (widgetKey) => ({ widgetKey, source: 'prometheus', at: OPENS, eventId: E, error: 'source-unavailable' });
+/** 배치한 기기 둘(하나는 준비 전)의 입장 현황 */
+export const gateStatus = (over = {}) => ({
+  devices: [
+    { deviceId: 'd-1', name: '동문-01', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 3, lastSyncAt: OPENS, pendingUploads: 4 },
+    { deviceId: 'd-2', name: '서문-01', placement: { gateZone: '서문', mode: 'OUT', version: 1 }, ready: false, pendingUploads: 0 },
+  ],
+  entriesByZone: { 동문: 30 }, ticketsByZone: { 동문: 120, 서문: 80 }, rejectsByReason: { QR_EXPIRED: 3, NEW_REASON: 1 }, checksByReason: { NO_EXIT_RECORD: 2 },
+  openFlags: 1, boothCount: 2, overrideCount: 5, ...over,
+});
+
+export const unavailable = (widgetKey) => ({ widgetKey, source: 'prometheus', at: OPENS, eventId: E, error: 'source-unavailable' });
 export const rtSales = (over = {}) => ({
   widgetKey: 'rt-sales.summary', source: 'clickhouse', at: OPENS, eventId: E,
   sold: 80, remaining: 20, salesAmount: 1_000_000, ordersConfirmed: 40, ticketsIssued: 80, waiting: 3, queueEntries: 500,
-  sections: [{ sectionId: 'R1', sold: 80, remaining: 20 }], freshnessSeconds: 2.4, degraded: false, tradeGap: false, ...over,
+  sections: [{ sectionId: 'R1', name: '1층 R구역', sold: 80, remaining: 20 }], freshnessSeconds: 2.4, degraded: false, tradeGap: false, ...over,
 });
+
+/** 기본 답이 '원천을 읽지 못함'인 위젯(로컬 서버와 같다) */
+const UNAVAILABLE_KEYS = [
+  'ops-budget.journeys', 'ops-saturation.summary', 'ops-readiness.checklist', 'ops-diagnostics.summary', 'queue-entry-throughput.summary', 'purchase-seat-hold.summary',
+  'purchase-payment-budget.summary', 'bot-block.summary', 'verification.summary', 'purchase-funnel.summary', 'queue-order.summary',
+];
 
 /** 화면 하나를 연다. role은 로그인한 사람의 역할이다 */
 export async function openPage(t, { page = 'live/LiveDashboard.tsx', name = 'LiveDashboard', url = `/dashboard?event=${E}`, role = 'commander', designations = [], wide = true, ...routes } = {}) {
@@ -53,9 +69,10 @@ export async function openPage(t, { page = 'live/LiveDashboard.tsx', name = 'Liv
     'GET /v1/ops/auth/sessions/me': ok(session),
     'GET /v1/ops/events': ok({ items: [event()], hasMore: false }),
     [`GET /v1/ops/events/${E}/readiness`]: ok(readiness()),
+    [`GET /v1/ops/events/${E}/gate-status`]: ok(gateStatus()),
     'GET /v1/ops/alerts': ok({ items: [], seq: 1 }),
     'GET /v1/ops/widgets/rt-sales.summary': ok(rtSales()),
-    ...Object.fromEntries(['ops-budget.journeys', 'ops-saturation.summary', 'ops-readiness.checklist'].map((key) => [`GET /v1/ops/widgets/${key}`, ok(unavailable(key))])),
+    ...Object.fromEntries(UNAVAILABLE_KEYS.map((key) => [`GET /v1/ops/widgets/${key}`, ok(unavailable(key))])),
     'GET /remotes.json': status(404),
     ...routes,
   });

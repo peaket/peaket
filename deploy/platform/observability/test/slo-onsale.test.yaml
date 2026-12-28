@@ -691,6 +691,61 @@ tests:
         exp_samples:
           - labels: 'peaket:slo_error_ratio:rate70m{journey="seat_status"}'
             value: 0
+      # 71분: 남은 허용 실패(SCR-029). 5초마다 200,000건 × 840칸 = 1억 6,800만 건, 허용 0.0005 → 84,000건.
+      # hold 5xx 5초 49건 × 840 = 41,160건, payment_accept 51건 × 840 = 42,840건. 요청이 없는 여정은 허용·쓴 건수 모두 0이고, 끝난 E3에는 값이 없다
+      - expr: 'count by (journey) (peaket:slo:onsale_allowed)'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{journey="hold"}'
+            value: 2
+          - labels: '{journey="payment_accept"}'
+            value: 2
+          - labels: '{journey="payment_confirm"}'
+            value: 2
+          - labels: '{journey="queue_entry"}'
+            value: 2
+          - labels: '{journey="seat_status"}'
+            value: 2
+      - expr: 'abs(peaket:slo:onsale_allowed{event_id="E1",journey="hold"} - 84000) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="hold"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_used{event_id="E1",journey="hold"} - 41160) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="hold"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_allowed{event_id="E1",journey="payment_accept"} - 84000) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="payment_accept"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_used{event_id="E1",journey="payment_accept"} - 42840) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="payment_accept"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_allowed{event_id="E1",journey="payment_confirm"} - 0) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="payment_confirm"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_used{event_id="E1",journey="payment_confirm"} - 0) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="payment_confirm"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_burn_short{event_id="E1",journey="hold"} - 0.49) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="hold"}'
+            value: 1
+      - expr: 'abs(peaket:slo:onsale_burn_long{event_id="E1",journey="payment_accept"} - 0.51) <= bool 0.001'
+        eval_time: 71m
+        exp_samples:
+          - labels: '{event_id="E1",journey="payment_accept"}'
+            value: 1
       # 81분: realtime-gw가 75분부터 긁히지 않음 → seat_status만 값 없음, 다른 여정은 그대로
       - expr: 'peaket:slo:budget_alert10x:state'
         eval_time: 81m
@@ -762,6 +817,10 @@ tests:
           - labels: 'peaket:slo_error_ratio:rate70m{journey="queue_entry"}'
             value: 0
       - expr: 'peaket:slo_error_ratio:rate20s{journey="seat_status"}'
+        eval_time: 81m
+        exp_samples: []
+      # 81분: 원천이 긁히지 않는 seat_status는 0이 아니라 값이 없다
+      - expr: 'peaket:slo:onsale_used{journey="seat_status"}'
         eval_time: 81m
         exp_samples: []
   # V-T20 ④(docs/verification.md V-T20, §2.7 '시험 입력의 간격'). 운영 긁기 5초를 1초 칸에 ±1초 흔들어 놓고(0,+1,−1,+1,0,−1,−1,+1 차례), 2분 30초·5분 표본을 뺀다.

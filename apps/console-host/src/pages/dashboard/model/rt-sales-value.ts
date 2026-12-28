@@ -18,7 +18,9 @@ export interface RtSalesValue {
   ticketsIssued?: number;
   waiting?: number;
   queueEntries?: number;
-  sections?: { sectionId: string; sold: number; remaining: number | null }[];
+  sections?: { sectionId: string; name?: string; sold: number; remaining: number | null }[];
+  /** 판매 시작부터 센 퍼널 단계 */
+  funnel?: { admitted: number; approved: number };
   freshnessSeconds?: number;
   degraded?: boolean;
   tradeGap?: boolean;
@@ -31,7 +33,7 @@ export interface RtSalesView {
   tiles: { label: string; value: string }[];
   /** 전체 잔여석(모르면 '—') */
   remaining: string;
-  sections: { sectionId: string; sold: string; remaining: string; leftRatio: string; heat: HeatClass }[];
+  sections: { sectionId: string; name: string; sold: string; remaining: string; leftRatio: string; heat: HeatClass }[];
   freshness: { text: string; late: boolean };
   degraded: boolean;
   tradeGap: boolean;
@@ -60,17 +62,22 @@ export function rtSalesViewOf(v: RtSalesValue): RtSalesView {
   const secs = int(v.freshnessSeconds) ? v.freshnessSeconds : null;
   const sections = (v.sections ?? []).map((s) => ({
     sectionId: s.sectionId,
+    // 회차 기준 자료가 없으면 이름을 모른다. 구역 코드라도 보여 자리를 가리킨다
+    name: s.name ?? s.sectionId,
     sold: `${count(s.sold)}석`,
     remaining: int(s.remaining) ? `${count(s.remaining)}석` : DASH,
     leftRatio: int(s.remaining) && s.sold + s.remaining > 0 ? `${Math.round((s.remaining / (s.sold + s.remaining)) * 100)}%` : DASH,
     heat: heatOf(s.sold, int(s.remaining) ? s.remaining : null),
   }));
+  // 입장 → 구매 전환율(지표 사전 3번) = 승인된 주문 ÷ 입장 인원. 입장이 없으면 셀 수 없다
+  const conversion = v.funnel && v.funnel.admitted > 0 ? `${((v.funnel.approved / v.funnel.admitted) * 100).toFixed(1)}%` : DASH;
   const remainingText = remaining === null ? DASH : `${count(remaining)}석`;
   return {
     tiles: [
       { label: '판매', value: sold === null ? DASH : `${count(sold)}석` },
       { label: '잔여', value: remainingText },
       { label: '판매 금액', value: int(v.salesAmount) ? `${count(v.salesAmount)}원` : DASH },
+      { label: '입장 → 구매 전환율', value: conversion },
       { label: '지금 대기', value: int(v.waiting) ? `${count(v.waiting)}명` : DASH },
     ],
     remaining: remainingText,

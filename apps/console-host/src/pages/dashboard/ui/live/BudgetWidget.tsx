@@ -45,6 +45,14 @@ function Row({ j }: { j: BudgetJourney }) {
       </li>
     );
   }
+  if (j.allowed === 0 && j.used === 0) {
+    return (
+      <li className="row between t-xs" style={{ gap: 8 }}>
+        <span>{label}</span>
+        <span className="muted">아직 요청 없음</span>
+      </li>
+    );
+  }
   const pct = j.allowed > 0 ? Math.min(100, Math.round((j.used / j.allowed) * 100)) : 100;
   const remaining = j.remaining ?? Math.max(0, j.allowed - j.used);
   const burn = typeof j.burnShort === 'number' ? j.burnShort : null;
@@ -77,7 +85,8 @@ function Row({ j }: { j: BudgetJourney }) {
 function mostUsed(journeys: readonly BudgetJourney[]): string {
   const rate = (j: BudgetJourney) => (j.allowed && j.used !== null ? j.used / j.allowed : -1);
   const [top] = [...journeys].sort((a, b) => rate(b) - rate(a));
-  return top && rate(top) >= 0 ? `${JOURNEY_LABEL[top.journey] ?? '여정'} ${Math.round(rate(top) * 100)}% 사용` : '받지 못함';
+  if (top && rate(top) >= 0) return `${JOURNEY_LABEL[top.journey] ?? '여정'} ${Math.round(rate(top) * 100)}% 사용`;
+  return journeys.some((j) => j.allowed === 0) ? '아직 요청 없음' : '받지 못함';
 }
 
 export interface BudgetWidgetProps {
@@ -103,6 +112,7 @@ export function BudgetWidget({ value, range, id = 'w-live-budget', foldName }: B
     >
       {journeys ? (
         <ul className="col" style={{ gap: 9 }}>
+          <li className="t-xs muted">모든 회차를 합친 최근 70분 값입니다.</li>
           {[...journeys]
             .sort((a, b) => Number(b.linked) - Number(a.linked))
             .map((j) => (

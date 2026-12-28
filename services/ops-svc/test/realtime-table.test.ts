@@ -94,7 +94,7 @@ describe('F-04-1 도메인: 누적·잔여석·1초 칸', () => {
       lastTradeLoadedMs: T0 - 2_000,
     });
     const map = seatMapOf(SEAT_MAP);
-    expect(map).toEqual({ layoutVersion: 2, total: 100, bySection: { A: 40, B: 60 }, byTier: { R: 40, S: 60 } });
+    expect(map).toEqual({ layoutVersion: 2, total: 100, bySection: { A: 40, B: 60 }, byTier: { R: 40, S: 60 }, sectionNames: {} });
     // 잔여석 = 판매 대상 − 판매 좌석(홀드·결제 중은 빼지 않는다, ADR-0072)
     expect(remainingOf(cum, map)).toEqual({ total: 88, bySection: { A: 33, B: 55 }, byTier: { R: 33, S: 55 } });
   });
@@ -577,7 +577,7 @@ describe('F-04-1 시작 조립과 ClickHouse 어댑터', () => {
       v_cumulative: { data: [{ metric: 'sold_seats', dim: '', value: '12' }, { metric: 'sold_seats_section', dim: 'A', value: '7' }] },
       v_bucket: { data: [{ metric: 'hold_result', dim: 'HELD', second_s: 1_795_428_000, value: '3' }] },
       v_freshness: { data: [{ topic: 'telemetry.queue', kafka_partition: 0, last_ms: '1795428000123', pulses_2s: '2' }] },
-      brz_ref_seat_map: { data: [{ layout_version: 2, section_id: 'A', tier_id: 'R', seat_count: 40 }] },
+      brz_ref_seat_map: { data: [{ layout_version: 2, section_id: 'A', section_name: 'A구역', tier_id: 'R', seat_count: 40 }] },
     };
     const fakeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
@@ -594,7 +594,7 @@ describe('F-04-1 시작 조립과 ClickHouse 어댑터', () => {
     ]);
     expect(await src.buckets(E, Date.parse('2026-11-23T09:55:00.000Z'))).toEqual([{ metric: 'hold_result', dim: 'HELD', secondMs: 1_795_428_000_000, value: 3 }]);
     expect(await src.freshness()).toEqual([{ topic: 'telemetry.queue', partition: 0, lastProducedAtMs: 1_795_428_000_123, pulses2s: 2 }]);
-    expect(await src.seatMap(E)).toEqual([{ layoutVersion: 2, sectionId: 'A', tierId: 'R', seatCount: 40 }]);
+    expect(await src.seatMap(E)).toEqual([{ layoutVersion: 2, sectionId: 'A', sectionName: 'A구역', tierId: 'R', seatCount: 40 }]);
     expect(calls[0]!.body).toBe('SELECT metric, dim, value FROM rt.v_cumulative(event_id = {event_id:String}) FORMAT JSON');
     expect(calls[0]!.body).not.toContain(evil);
     expect(calls[0]!.url.searchParams.get('param_event_id')).toBe(evil);

@@ -230,12 +230,16 @@ spec:
           port: 8080
     # 회차 단계·T-30분 점검과 Go/No-Go 판정은 ops-svc다(openapi getOpsEventReadiness·createOpsGoNoGoJudgement, F-03-3 OPS-380).
     # 회차 수요 예측 조회도 ops-svc다(openapi getOpsEventDemandForecast, 계산 자리는 정본대로 ops-svc, ADR-0416 결정 1).
+    # 입장 탭의 현장 입장 현황(openapi getOpsEventGateStatus)도 ops-svc가 ticket-svc gRPC로 읽어 낸다.
     # 공연 리포트도 ops-svc가 낸다(처리기 ops-reports.controller, F-04-21, docs/features/analytics.md §2 '읽는 쪽 ops-svc(공연 리포트)')
     - name: ops-event-readiness
       matches:
         - path:
             type: PathPrefix
             value: /v1/ops/events/{eventId}/demand-forecast
+        - path:
+            type: PathPrefix
+            value: /v1/ops/events/{eventId}/gate-status
         - path:
             type: PathPrefix
             value: /v1/ops/events/{eventId}/go-no-go-judgements

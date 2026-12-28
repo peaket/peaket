@@ -1,5 +1,5 @@
 // 관제 위젯 키와 값 모양(openapi /v1/ops/widgets/{widgetKey}·/v1/ops/events/{eventId}/live, docs/frontend.md §4.4.5·§4.6, ADR-0360 결정 9).
-// 키 이름은 '위젯이름.대상'이다. 원격 위젯 둘(대기열 팀 입장 비율, 구매 팀 결제사), 관제 실시간 표(rt-sales.summary, F-04-1)와 호스트 판단 위젯 넷(F-03-3)을 실제 값으로 잇고, 나머지 위젯은 원천 기능이 키를 더한다.
+// 키 이름은 '위젯이름.대상'이다. 원격 위젯 둘(대기열 팀 입장 비율, 구매 팀 결제사), 관제 실시간 표(rt-sales.summary, F-04-1), 호스트 판단 위젯 넷(F-03-3), T=0·판매 중 탭의 지표 위젯 일곱을 실제 값으로 잇는다.
 // 값은 숫자·상태만 싣고 화면 글자는 위젯이 만든다. 원천을 못 읽으면 같은 키에 error 'source-unavailable'을 싣는다(200).
 import { z } from 'zod';
 
@@ -12,6 +12,14 @@ export const WIDGET_KEYS = [
   'ops-budget.journeys',
   'ops-saturation.summary',
   'ops-diagnostics.summary',
+  // T=0·판매 중 탭의 지표 위젯(d5 §7.2 연결 판단 표). 지표 이름은 adapters/prometheus-board-source.ts가 정한다
+  'queue-entry-throughput.summary',
+  'purchase-seat-hold.summary',
+  'purchase-payment-budget.summary',
+  'bot-block.summary',
+  'verification.summary',
+  'purchase-funnel.summary',
+  'queue-order.summary',
 ] as const;
 export type WidgetKey = (typeof WIDGET_KEYS)[number];
 
@@ -24,6 +32,13 @@ export const WIDGET_SOURCE_OF = {
   'ops-budget.journeys': 'prometheus',
   'ops-saturation.summary': 'prometheus',
   'ops-diagnostics.summary': 'prometheus',
+  'queue-entry-throughput.summary': 'prometheus',
+  'purchase-seat-hold.summary': 'prometheus',
+  'purchase-payment-budget.summary': 'prometheus',
+  'bot-block.summary': 'prometheus',
+  'verification.summary': 'prometheus',
+  'purchase-funnel.summary': 'prometheus',
+  'queue-order.summary': 'prometheus',
 } as const satisfies Record<WidgetKey, 'prometheus' | 'clickhouse'>;
 
 /** 그래프 창 15분 [가정](frontend §3.10 '들고 있는 양의 상한') */
@@ -109,7 +124,10 @@ export const RtSalesSummary = z.object({
   ticketsIssued: z.number().int(),
   waiting: z.number().int(),
   queueEntries: z.number().int(),
-  sections: z.array(z.object({ sectionId: z.string(), sold: z.number().int(), remaining: z.number().int().nullable() })),
+  /** name은 회차 기준 자료의 구역 이름이다. 기준 자료가 없으면 싣지 않는다 */
+  sections: z.array(z.object({ sectionId: z.string(), name: z.string().optional(), sold: z.number().int(), remaining: z.number().int().nullable() })),
+  /** 판매 시작부터 센 퍼널 다섯 단계(analytics F3 차례) */
+  funnel: z.object({ admitted: z.number().int(), firstHold: z.number().int(), paymentAccepted: z.number().int(), approved: z.number().int(), issued: z.number().int() }).optional(),
   freshnessSeconds: z.number(),
   degraded: z.boolean(),
   tradeGap: z.boolean(),
@@ -175,7 +193,7 @@ export const OpsSaturationSummary = z.object({
   eventLoop: SaturationField,
 });
 
-/** 진단 힌트(RUM·느린 쿼리·네트워크, 운영 명령 없음). 원천이 아직 없어 지금은 늘 원천 실패 값이다 */
+/** 진단 힌트(RUM·느린 쿼리·네트워크, 운영 명령 없음). 어느 원천에도 회차 이름표가 없어 모든 회차를 합친 값이다 */
 export const OpsDiagnosticsSummary = z.object({
   widgetKey: z.literal('ops-diagnostics.summary'),
   source: z.literal('prometheus'),
@@ -183,8 +201,71 @@ export const OpsDiagnosticsSummary = z.object({
   eventId: z.string().nullable(),
   rumInpP75Ms: nullableNumber,
   rumLcpP75Ms: nullableNumber,
-  slowQueries: z.array(z.object({ queryId: z.string(), db: z.string(), calls: z.number(), meanMs: z.number(), maxMs: z.number() })),
+  /** 쿼리 통계를 받지 못했으면 null(빈 목록은 '느린 쿼리 없음'으로 읽힌다). 내보내기 도구가 최대 시간을 주지 않아 maxMs는 늘 null이다 */
+  slowQueries: z.array(z.object({ queryId: z.string(), db: z.string(), calls: z.number(), meanMs: z.number(), maxMs: nullableNumber })).nullable(),
   network: z.enum(['ok', 'warn', 'unknown']),
+});
+
+const boardWidget = <K extends WidgetKey>(key: K) => ({
+  widgetKey: z.literal(key),
+  source: z.literal('prometheus'),
+  at: z.string(),
+  eventId: z.string().nullable(),
+});
+
+/** 요청 처리(모든 회차 합, 최근 1분). 요청이 없으면 perSecond 0이고 p99·errorRatio는 null이다 */
+const requestFields = { perSecond: nullableNumber, p99Seconds: nullableNumber, errorRatio: nullableNumber };
+
+/** T=0 '대기열 진입·입장 처리량'. 요청 칸은 모든 회차 합이고 admittedPerMinute만 이 회차 값이다 */
+export const QueueEntryThroughputSummary = z.object({ ...boardWidget('queue-entry-throughput.summary'), ...requestFields, admittedPerMinute: nullableNumber });
+
+/** T=0 '좌석 홀드 p99'(모든 회차 합) */
+export const PurchaseSeatHoldSummary = z.object({ ...boardWidget('purchase-seat-hold.summary'), ...requestFields });
+
+/** T=0 '결제 확정·남은 허용 실패'(모든 회차 합, 최근 5분과 온세일 70분 예산) */
+export const PurchasePaymentBudgetSummary = z.object({
+  ...boardWidget('purchase-payment-budget.summary'),
+  confirmedCount: nullableNumber,
+  confirmP99Seconds: nullableNumber,
+  allowed: nullableNumber,
+  used: nullableNumber,
+});
+
+/** T=0 '봇 차단'(모든 회차 합, 최근 5분). 판정은 통과와 추가 검증 둘뿐이다(bot-defense §15) */
+export const BotBlockSummary = z.object({
+  ...boardWidget('bot-block.summary'),
+  verdictCount: nullableNumber,
+  challengeCount: nullableNumber,
+  blockListHits: nullableNumber,
+  honeypotHits: nullableNumber,
+});
+
+/** T=0 '추가 검증 유입·통과율·이의'(모든 회차 합, 최근 5분). judgedCount는 통과·실패가 갈린 제출(제출 한도·무응답 제외)이다 */
+export const VerificationSummary = z.object({
+  ...boardWidget('verification.summary'),
+  challengeCount: nullableNumber,
+  judgedCount: nullableNumber,
+  passedCount: nullableNumber,
+  unavailableCount: nullableNumber,
+  appealCount: nullableNumber,
+});
+
+/** 퍼널 단계(packages/platform/src/funnel.ts FUNNEL_STAGES와 같은 이름·차례) */
+export const FUNNEL_WIDGET_STAGES = ['admitted', 'first_hold', 'payment_accepted', 'approved', 'issued'] as const;
+
+/** 판매 중 퍼널(이 회차, 최근 5분). ratio는 앞 단계 대비 비율, baseline은 처리량 급감 경보가 쓰는 기준선이다(기준선이 없으면 null) */
+export const PurchaseFunnelSummary = z.object({
+  ...boardWidget('purchase-funnel.summary'),
+  stages: z.array(z.object({ stage: z.enum(FUNNEL_WIDGET_STAGES), count: nullableNumber, ratio: nullableNumber, baseline: nullableNumber })),
+});
+
+/** 판매 중 '대기 순서'(모든 회차 합). 실패 수는 최근 1시간, 예상 대기 오차는 최근 5분의 실제 대기 ÷ 처음 보인 예상 대기다 */
+export const QueueOrderSummary = z.object({
+  ...boardWidget('queue-order.summary'),
+  beforeTurnCount: nullableNumber,
+  systemFailedCount: nullableNumber,
+  userExpiredCount: nullableNumber,
+  etaRatioP90: nullableNumber,
 });
 
 export const WidgetValue = z.union([
@@ -195,6 +276,13 @@ export const WidgetValue = z.union([
   OpsBudgetJourneys,
   OpsSaturationSummary,
   OpsDiagnosticsSummary,
+  QueueEntryThroughputSummary,
+  PurchaseSeatHoldSummary,
+  PurchasePaymentBudgetSummary,
+  BotBlockSummary,
+  VerificationSummary,
+  PurchaseFunnelSummary,
+  QueueOrderSummary,
   WidgetUnavailable,
 ]);
 export type WidgetValue = z.output<typeof WidgetValue>;

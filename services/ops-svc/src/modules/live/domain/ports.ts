@@ -63,6 +63,35 @@ export interface WidgetSource {
   read(key: WidgetKey, q: WidgetReadQuery): Promise<WidgetValue>;
 }
 
+/** 회차 입장 현황의 기기 한 대(그 회차에 배치한 기기만). 스태프 계정·이름은 원천이 주지 않는다 */
+export interface GateStatusDevice {
+  readonly deviceId: string;
+  readonly name: string;
+  readonly placement: { readonly gateZone: string; readonly mode: 'IN' | 'OUT'; readonly version: number };
+  readonly ready: boolean;
+  readonly packageSeq?: number;
+  readonly lastSyncAt?: string;
+  readonly pendingUploads: number;
+}
+
+/** 회차 입장 현황(openapi GateStatus). 계산은 ticket-svc가 한다 */
+export interface GateStatus {
+  readonly devices: readonly GateStatusDevice[];
+  readonly entriesByZone: Readonly<Record<string, number>>;
+  readonly ticketsByZone: Readonly<Record<string, number>>;
+  readonly rejectsByReason: Readonly<Record<string, number>>;
+  readonly checksByReason: Readonly<Record<string, number>>;
+  readonly openFlags: number;
+  readonly boothCount: number;
+  readonly overrideCount: number;
+  readonly entryClosedAt?: string;
+}
+
+/** 회차 입장 현황 읽기 포트(ticket-svc). 읽지 못하면 던진다 */
+export interface GateStatusReader {
+  read(eventId: string): Promise<GateStatus>;
+}
+
 /** 대기열 Redis 자동 제어 상태 읽기 포트(F-03-3, 시험이 바꿔 끼운다). 읽기만 한다 */
 export interface ControlReader {
   /** 진행 중 회차 목록(점수 = 키 수명, 지금보다 큰 것) */

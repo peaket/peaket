@@ -12,6 +12,13 @@ export const DASHBOARD_WIDGET_KEYS = [
   'ops-budget.journeys',
   'ops-saturation.summary',
   'ops-diagnostics.summary',
+  'queue-entry-throughput.summary',
+  'purchase-seat-hold.summary',
+  'purchase-payment-budget.summary',
+  'bot-block.summary',
+  'verification.summary',
+  'purchase-funnel.summary',
+  'queue-order.summary',
 ] as const;
 export type DashboardWidgetKey = (typeof DASHBOARD_WIDGET_KEYS)[number];
 
@@ -46,26 +53,25 @@ export type LiveWidget = RemoteLiveWidget | HostLiveWidget | PendingLiveWidget;
 
 export const LIVE_WIDGETS: readonly LiveWidget[] = [
   { name: 'ops-control', title: '자동 제어', tabs: ['t0'], view: 'host', key: null },
+  { name: 'queue-entry-throughput', title: '대기열 진입·입장 처리량', tabs: ['t0'], view: 'host', key: 'queue-entry-throughput.summary' },
+  { name: 'purchase-funnel', title: '입장부터 발권까지 단계별 전환', tabs: ['live'], view: 'host', key: 'purchase-funnel.summary', isWide: true },
   { name: 'ops-budget', title: '여정별 남은 허용 실패·소진 배수', tabs: ['t0', 'live'], view: 'host', key: 'ops-budget.journeys' },
   { name: 'queue-admission-rate', title: '입장 비율·빈자리', tabs: ['live'], view: 'remote', key: 'queue-admission-rate.summary', team: 'queue' },
   { name: 'purchase-pg-status', title: '결제사', tabs: ['live'], view: 'remote', key: 'purchase-pg-status.summary', team: 'purchase' },
+  { name: 'purchase-seat-hold', title: '좌석 홀드 p99', tabs: ['t0'], view: 'host', key: 'purchase-seat-hold.summary' },
+  { name: 'purchase-payment-budget', title: '결제 확정·남은 허용 실패', tabs: ['t0'], view: 'host', key: 'purchase-payment-budget.summary' },
+  { name: 'bot-block', title: '봇 차단', tabs: ['t0'], view: 'host', key: 'bot-block.summary' },
+  { name: 'verification', title: '추가 검증 유입·통과율·이의', tabs: ['t0'], view: 'host', key: 'verification.summary' },
   { name: 'rt-sales', title: '구역별 잔여석', tabs: ['t0', 'live'], view: 'host', key: 'rt-sales.summary', isWide: true },
   { name: 'ops-saturation', title: '포화도 요약', tabs: ['live'], view: 'host', key: 'ops-saturation.summary' },
+  { name: 'queue-order', title: '대기 순서', tabs: ['live'], view: 'host', key: 'queue-order.summary' },
+  { name: 'ops-diagnostics', title: '진단 힌트 · 운영 명령 없음', tabs: ['live'], view: 'host', key: 'ops-diagnostics.summary' },
 
-  { name: 'queue-entry-throughput', title: '대기열 진입·입장 처리량', tabs: ['t0'], view: 'pending' },
   { name: 'queue-file', title: '대기 순번 섞기·결과 게시', tabs: ['t0'], view: 'pending' },
   { name: 'queue-cdn-edge', title: '상태 조회량·CDN 적중률', tabs: ['t0'], view: 'pending' },
-  { name: 'purchase-seat-hold', title: '좌석 홀드 p99', tabs: ['t0'], view: 'pending' },
-  { name: 'purchase-payment-budget', title: '결제 확정·남은 허용 실패', tabs: ['t0'], view: 'pending', instead: '판매 중 탭의 결제사 위젯에서 결제 확정 소요를 봅니다' },
-  { name: 'bot-block', title: '봇 차단', tabs: ['t0'], view: 'pending' },
-  { name: 'verification', title: '추가 검증 유입·통과율·이의 결과', tabs: ['t0'], view: 'pending' },
   { name: 'providers', title: '본인확인·사람 확인 성공률', tabs: ['t0'], view: 'pending' },
-  { name: 'purchase-funnel', title: '입장부터 발권까지 단계별 전환', tabs: ['live'], view: 'pending', instead: '종료 후 탭의 리포트에서 봅니다' },
-  { name: 'queue-order', title: '대기 순서', tabs: ['live'], view: 'pending' },
   { name: 'auto-actions', title: '걸린 자동 조치', tabs: ['t0', 'live'], view: 'pending', instead: '경보 패널에서 봅니다' },
   { name: 'errors', title: '새로 생긴 오류', tabs: ['live'], view: 'pending' },
-  // 위젯 키는 있지만 서버가 늘 '원천 없음'을 준다(ADR-0371 결정 8). 값이 오면 view를 host로 바꾼다
-  { name: 'ops-diagnostics', title: '진단 힌트(화면 체감 속도·느린 쿼리·네트워크)', tabs: ['live'], view: 'pending' },
 ];
 
 export const isPending = (widget: LiveWidget): widget is PendingLiveWidget => widget.view === 'pending';

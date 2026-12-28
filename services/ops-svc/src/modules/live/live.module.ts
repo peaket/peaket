@@ -29,24 +29,25 @@ import { DrizzlePresence } from './adapters/db/drizzle-presence.js';
 import { DrizzlePushEvents } from './adapters/db/drizzle-push-events.js';
 import { MemoryPresence, MemoryPushEvents } from './adapters/memory-push-events.js';
 import {
-  PendingDiagnosticsSource,
   PrometheusBudgetSource,
   PrometheusQuery,
   PrometheusSaturationSource,
   ReadinessWidgetSource,
   UnavailableJudgementSource,
 } from './adapters/prometheus-judgement-sources.js';
+import { PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource } from './adapters/prometheus-board-source.js';
 import { RedisControlReader } from './adapters/redis-control-reader.js';
-import type { ControlReader, PresenceStore, PushEventSource, WidgetSource } from './domain/ports.js';
+import type { ControlReader, GateStatusReader, PresenceStore, PushEventSource, WidgetSource } from './domain/ports.js';
 import { OpsAlertsController } from './inbound/ops-alerts.controller.js';
 import { OpsEventLiveController } from './inbound/ops-event-live.controller.js';
+import { OpsGateStatusController } from './inbound/ops-gate-status.controller.js';
 import { OpsLiveController } from './inbound/ops-live.controller.js';
 import { OpsWidgetsController } from './inbound/ops-widgets.controller.js';
 import type { TerminatedSessionsView } from './inbound/sse-connection.js';
 import { ControlWatchJob } from './jobs/control-watch.job.js';
 import { PushRetentionJob } from './jobs/push-retention.js';
-import { judgeAccountRefOf, liveWiringOf, widgetSourcesFromEnv, type LiveWiring } from './live-wiring.js';
-import { ALERT_RECORD_LIST, CONTROL_READER, LIVE_ALERT_STORE, LIVE_RETENTION_ENABLED, LIVE_WIRING, PRESENCE_STORE, PUSH_EVENT_SOURCE, TERMINATED_SESSIONS, WIDGET_SOURCES } from './tokens.js';
+import { gateStatusReaderFromEnv, judgeAccountRefOf, liveWiringOf, widgetSourcesFromEnv, type LiveWiring } from './live-wiring.js';
+import { ALERT_RECORD_LIST, CONTROL_READER, GATE_STATUS_READER, LIVE_ALERT_STORE, LIVE_RETENTION_ENABLED, LIVE_WIRING, PRESENCE_STORE, PUSH_EVENT_SOURCE, TERMINATED_SESSIONS, WIDGET_SOURCES } from './tokens.js';
 
 /** platform 인증 상태의 전역 주입 이름(platform AUTH_STATE와 같은 Symbol.for 값) */
 const PLATFORM_AUTH_STATE = Symbol.for('peaket.platform.authState');
@@ -68,6 +69,8 @@ export interface LiveModuleExtras {
   readonly alertRecords?: AlertRecordList;
   /** 자동 제어 상태 읽기. null이면 끈다. 없으면 환경 값의 대기열 Redis로 만든다 */
   readonly controlReader?: ControlReader | null;
+  /** 회차 입장 현황 읽기. 없으면 환경 값의 ticket-svc 주소로 만든다 */
+  readonly gateStatus?: GateStatusReader;
   readonly controlOptions?: Pick<ControlWatchOptions, 'tickMs'>;
   /** readiness 원천·저장소 바꿔 끼우기 */
   readonly readiness?: { readonly schedules?: SaleScheduleSource; readonly probe?: ReadinessProbe; readonly judgements?: JudgementStore };
@@ -131,8 +134,9 @@ export class LiveModule {
           const covered = new Set(given.flatMap((s) => [...s.keys]));
           const prom = w.prometheusUrl ? PrometheusQuery.fromUrl(w.prometheusUrl) : undefined;
           const defaults: WidgetSource[] = [
-            ...(prom ? [new PrometheusBudgetSource(prom), new PrometheusSaturationSource(prom)] : [new UnavailableJudgementSource()]),
-            new PendingDiagnosticsSource(),
+            ...(prom
+              ? [new PrometheusBudgetSource(prom), new PrometheusSaturationSource(prom), new PrometheusBoardSource(prom), new PrometheusDiagnosticsSource(prom)]
+              : [new UnavailableJudgementSource(), new UnavailableBoardSource()]),
             new ReadinessWidgetSource(service),
           ];
           // 지표 창고가 없으면 UnavailableJudgementSource가 버짓·포화도 둘을 함께 맡는다
@@ -165,6 +169,7 @@ export class LiveModule {
         },
         inject: [LIVE_WIRING],
       },
+      { provide: GATE_STATUS_READER, useFactory: (): GateStatusReader | undefined => extras.gateStatus ?? gateStatusReaderFromEnv(env) },
       {
         provide: ControlWatch,
         useFactory: (reader: ControlReader | undefined, alerts: OpsAlertStore, clock: Clock, logger: PlatformLogger | undefined) =>
@@ -187,7 +192,7 @@ export class LiveModule {
     return {
       module: LiveModule,
       imports: [readiness],
-      controllers: [OpsLiveController, OpsEventLiveController, OpsWidgetsController, OpsAlertsController],
+      controllers: [OpsLiveController, OpsEventLiveController, OpsWidgetsController, OpsAlertsController, OpsGateStatusController],
       providers,
       exports: [PushHub, WidgetFeed, PUSH_EVENT_SOURCE, PRESENCE_STORE, ControlWatch],
     };

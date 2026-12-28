@@ -19,8 +19,7 @@ export interface WidgetUnavailableValue {
 export const isUnavailable = (v: unknown): v is WidgetUnavailableValue =>
   typeof v === 'object' && v !== null && (v as { error?: unknown }).error === 'source-unavailable';
 
-/** 수를 천 단위로 쓴다(ko-KR) */
-export const fmt = (n: number, digits = 0): string => n.toLocaleString('ko-KR', { maximumFractionDigits: digits });
+export { fmt } from '../../model/number-text';
 
 /** KST 시각 글(HH:MM:SS KST) */
 export function kst(iso: string | undefined): string {

@@ -295,6 +295,37 @@ spec:
             and on() (max(up{app="queue-svc"}) == 1)
           labels:
             journey: queue_entry
+        # 1층: 지난 70분 요청 수(위 70m 비율의 분모와 같은 원천). 관제 화면의 '남은 허용 실패' 건수를 만들 때만 쓴다
+        - record: peaket:slo_requests:increase70m
+          expr: |
+            (sum(increase(http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/events/{eventId}/holds",method="POST"}[70m])) or vector(0))
+            and on() (max(up{app="purchase-svc"}) == 1)
+          labels:
+            journey: hold
+        - record: peaket:slo_requests:increase70m
+          expr: |
+            (sum(increase(http_server_request_duration_seconds_count{service="purchase-svc",route="/v1/orders/{orderId}/payment-acceptance",method="POST"}[70m])) or vector(0))
+            and on() (max(up{app="purchase-svc"}) == 1)
+          labels:
+            journey: payment_accept
+        - record: peaket:slo_requests:increase70m
+          expr: |
+            (sum(increase(payment_confirm_resolution_seconds_count[70m])) or vector(0))
+            and on() (max(up{app="payment-svc"}) == 1)
+          labels:
+            journey: payment_confirm
+        - record: peaket:slo_requests:increase70m
+          expr: |
+            (sum(increase(realtime_gw_batch_wait_ms_count[70m])) or vector(0))
+            and on() (max(up{app="realtime-gw"}) == 1)
+          labels:
+            journey: seat_status
+        - record: peaket:slo_requests:increase70m
+          expr: |
+            (sum(increase(http_server_request_duration_seconds_count{service="queue-svc",route="/v1/queues/{eventId}/entries",method="POST"}[70m])) or vector(0))
+            and on() (max(up{app="queue-svc"}) == 1)
+          labels:
+            journey: queue_entry
         # 2층: 회차 상태(0·1). 진행 중인 회차(admission_target이 있는 회차)마다 같은 값을 붙인다(ADR-0382 결정 2). 라벨은 event_id·journey뿐
         # 10배 소진: 2분·20초 두 창이 모두 허용의 10배를 넘으면 1
         - record: peaket:slo:budget_alert10x:state
@@ -390,6 +421,216 @@ spec:
             * on() group_left()
             (
               peaket:slo_error_ratio:rate70m{journey="queue_entry"} / peaket:slo_error_budget:ratio{journey="queue_entry"} >= bool 0.5
+            )
+          labels:
+            journey: queue_entry
+        # 2층: 관제 화면 '여정별 남은 허용 실패·소진 배수'(ops-svc prometheus-judgement-sources.ts, docs/observability.md §8). 경보와 자동 감축은 읽지 않는다.
+        # 허용 건수 = 지난 70분 요청 수 × 허용 실패 비율, 쓴 건수 = 지난 70분 실패 비율 × 요청 수. 엣지에서 끝난 실패(rules/edge-failures.yaml)를
+        # 요청 수와 쓴 건수에 함께 더한다(§4 '엣지에서 끝난 실패' ④, 몇 분 늦게 반영된다). 회차 이름표는 위와 같이 붙이기만 한 것이라 값은 모든 회차의 합이다(ADR-0382)
+        - record: peaket:slo:onsale_allowed
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_budget:ratio{journey="hold"}
+              * on()
+              (
+                sum(peaket:slo_requests:increase70m{journey="hold"})
+                + (sum(sum_over_time(agg5m:slo_edge_requests:increase5m{journey="hold"}[70m])) or vector(0))
+              )
+            )
+          labels:
+            journey: hold
+        - record: peaket:slo:onsale_allowed
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_budget:ratio{journey="payment_accept"}
+              * on()
+              (
+                sum(peaket:slo_requests:increase70m{journey="payment_accept"})
+                + (sum(sum_over_time(agg5m:slo_edge_requests:increase5m{journey="payment_accept"}[70m])) or vector(0))
+              )
+            )
+          labels:
+            journey: payment_accept
+        - record: peaket:slo:onsale_allowed
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_budget:ratio{journey="payment_confirm"}
+              * on()
+              (
+                sum(peaket:slo_requests:increase70m{journey="payment_confirm"})
+              )
+            )
+          labels:
+            journey: payment_confirm
+        - record: peaket:slo:onsale_allowed
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_budget:ratio{journey="seat_status"}
+              * on()
+              (
+                sum(peaket:slo_requests:increase70m{journey="seat_status"})
+              )
+            )
+          labels:
+            journey: seat_status
+        - record: peaket:slo:onsale_allowed
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_budget:ratio{journey="queue_entry"}
+              * on()
+              (
+                sum(peaket:slo_requests:increase70m{journey="queue_entry"})
+                + (sum(sum_over_time(agg5m:slo_edge_requests:increase5m{journey="queue_entry"}[70m])) or vector(0))
+              )
+            )
+          labels:
+            journey: queue_entry
+        - record: peaket:slo:onsale_used
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              sum(peaket:slo_error_ratio:rate70m{journey="hold"} * peaket:slo_requests:increase70m{journey="hold"})
+              + (sum(sum_over_time(agg5m:slo_edge_errors:increase5m{journey="hold"}[70m])) or vector(0))
+            )
+          labels:
+            journey: hold
+        - record: peaket:slo:onsale_used
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              sum(peaket:slo_error_ratio:rate70m{journey="payment_accept"} * peaket:slo_requests:increase70m{journey="payment_accept"})
+              + (sum(sum_over_time(agg5m:slo_edge_errors:increase5m{journey="payment_accept"}[70m])) or vector(0))
+            )
+          labels:
+            journey: payment_accept
+        - record: peaket:slo:onsale_used
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              sum(peaket:slo_error_ratio:rate70m{journey="payment_confirm"} * peaket:slo_requests:increase70m{journey="payment_confirm"})
+            )
+          labels:
+            journey: payment_confirm
+        - record: peaket:slo:onsale_used
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              sum(peaket:slo_error_ratio:rate70m{journey="seat_status"} * peaket:slo_requests:increase70m{journey="seat_status"})
+            )
+          labels:
+            journey: seat_status
+        - record: peaket:slo:onsale_used
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              sum(peaket:slo_error_ratio:rate70m{journey="queue_entry"} * peaket:slo_requests:increase70m{journey="queue_entry"})
+              + (sum(sum_over_time(agg5m:slo_edge_errors:increase5m{journey="queue_entry"}[70m])) or vector(0))
+            )
+          labels:
+            journey: queue_entry
+        # 소진 배수: SEV1 경보가 보는 두 창(짧은 창 20초, 긴 창 2분)의 실패 비율 ÷ 허용 실패 비율
+        - record: peaket:slo:onsale_burn_short
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate20s{journey="hold"} / peaket:slo_error_budget:ratio{journey="hold"}
+            )
+          labels:
+            journey: hold
+        - record: peaket:slo:onsale_burn_short
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate20s{journey="payment_accept"} / peaket:slo_error_budget:ratio{journey="payment_accept"}
+            )
+          labels:
+            journey: payment_accept
+        - record: peaket:slo:onsale_burn_short
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate20s{journey="payment_confirm"} / peaket:slo_error_budget:ratio{journey="payment_confirm"}
+            )
+          labels:
+            journey: payment_confirm
+        - record: peaket:slo:onsale_burn_short
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate20s{journey="seat_status"} / peaket:slo_error_budget:ratio{journey="seat_status"}
+            )
+          labels:
+            journey: seat_status
+        - record: peaket:slo:onsale_burn_short
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate20s{journey="queue_entry"} / peaket:slo_error_budget:ratio{journey="queue_entry"}
+            )
+          labels:
+            journey: queue_entry
+        - record: peaket:slo:onsale_burn_long
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate2m{journey="hold"} / peaket:slo_error_budget:ratio{journey="hold"}
+            )
+          labels:
+            journey: hold
+        - record: peaket:slo:onsale_burn_long
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate2m{journey="payment_accept"} / peaket:slo_error_budget:ratio{journey="payment_accept"}
+            )
+          labels:
+            journey: payment_accept
+        - record: peaket:slo:onsale_burn_long
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate2m{journey="payment_confirm"} / peaket:slo_error_budget:ratio{journey="payment_confirm"}
+            )
+          labels:
+            journey: payment_confirm
+        - record: peaket:slo:onsale_burn_long
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate2m{journey="seat_status"} / peaket:slo_error_budget:ratio{journey="seat_status"}
+            )
+          labels:
+            journey: seat_status
+        - record: peaket:slo:onsale_burn_long
+          expr: |
+            group by (event_id) (admission_target)
+            * on() group_left()
+            (
+              peaket:slo_error_ratio:rate2m{journey="queue_entry"} / peaket:slo_error_budget:ratio{journey="queue_entry"}
             )
           labels:
             journey: queue_entry

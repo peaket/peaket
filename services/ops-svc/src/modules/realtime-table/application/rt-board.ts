@@ -202,6 +202,7 @@ export class RtBoard {
       readAtMs: s.readAtMs,
       cumulative,
       remaining: remainingOf(cumulative, s.seatMap),
+      sectionNames: s.seatMap?.sectionNames ?? {},
       buckets: finishedBuckets(s.bucketRows, atMs),
       lastFinishedSecondMs: lastFinishedSecondMs(atMs),
       freshness: this.#eventFreshness(s, atMs),

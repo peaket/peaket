@@ -36,6 +36,7 @@ export {
 } from './domain/live.js';
 export {
   BUDGET_JOURNEYS,
+  FUNNEL_WIDGET_STAGES,
   LINKED_JOURNEYS,
   OpsBudgetJourneys,
   OpsDiagnosticsSummary,
@@ -57,14 +58,13 @@ export {
   parseWidgetList,
   type WidgetKey,
 } from './domain/widgets.js';
-export { WidgetSourceUnavailable, type ControlReader, type PresenceEntry, type PresenceStore, type PushEventSource, type WidgetReadQuery, type WidgetSource } from './domain/ports.js';
+export { WidgetSourceUnavailable, type ControlReader, type GateStatus, type GateStatusReader, type PresenceEntry, type PresenceStore, type PushEventSource, type WidgetReadQuery, type WidgetSource } from './domain/ports.js';
 export { DrizzlePushEvents, pushRowOf } from './adapters/db/drizzle-push-events.js';
 export { DrizzlePresence } from './adapters/db/drizzle-presence.js';
 export { MemoryPresence, MemoryPushEvents } from './adapters/memory-push-events.js';
 export { PROMETHEUS_RANGE_STEP_S, PROMETHEUS_TIMEOUT_MS, PROMETHEUS_WIDGET_KEYS, PrometheusWidgetSource, REMOTE_WIDGET_KEYS, UnavailableWidgetSource, WIDGET_QUERIES } from './adapters/prometheus-widget-source.js';
 export {
   BUDGET_RULES,
-  PendingDiagnosticsSource,
   PrometheusBudgetSource,
   PrometheusQuery,
   PrometheusSaturationSource,
@@ -75,17 +75,20 @@ export {
   saturationLevelOf,
   worstLevel,
 } from './adapters/prometheus-judgement-sources.js';
+export { BOARD_PARTS, DIAGNOSTICS_PARTS, PrometheusBoardSource, PrometheusDiagnosticsSource, UnavailableBoardSource, joinParts } from './adapters/prometheus-board-source.js';
 export { CONTROL_EVENTS_MAX, CONTROL_READ_DEADLINE_MS, RedisControlReader } from './adapters/redis-control-reader.js';
 export { CONTROL_READ_ALERT_AFTER_MS, CONTROL_READ_ALERT_KEY, CONTROL_WATCH_TICK_MS, ControlWatch, type ControlListener, type ControlWatchOptions } from './application/control-watch.js';
 export { ACTIVE_EVENTS_KEY, CONTROL_KINDS, NO_INPUT_ALERT, PLATFORM_CTL_KEY, controlOf, ctlKeyOf, inputStaleOf, sameControl, type ControlKind, type ControlValue, type LastDecrease } from './domain/control.js';
 export { ALERT_DETAIL_FIELDS, ALERT_JOURNEYS, ALERT_KINDS, alertBodyOf } from './domain/alert-body.js';
 export { ALERT_LIST_MAX, ALERT_LIST_RESOLVED_KEEP_MS, OpsAlertsController, OpsAlertsQuery } from './inbound/ops-alerts.controller.js';
+export { GrpcTicketGateStatus } from './adapters/grpc-ticket-gate-status.js';
+export { OpsGateStatusController } from './inbound/ops-gate-status.controller.js';
 export { ControlWatchJob } from './jobs/control-watch.job.js';
 export { OpsLiveController, OpsLiveQuery } from './inbound/ops-live.controller.js';
 export { OpsEventLiveController } from './inbound/ops-event-live.controller.js';
 export { OpsWidgetsController } from './inbound/ops-widgets.controller.js';
 export { OPS_LIVE_ACCESS_TOKEN_TTL_MS, SseConnection, tokenDeadlineOf, type SseConnectionOptions, type TerminatedSessionsView } from './inbound/sse-connection.js';
 export { PushRetentionJob } from './jobs/push-retention.js';
-export { CORE_HTTP_URL_ENV, LIVE_OPEN_ENVS, PROMETHEUS_URL_ENV, QUEUE_REDIS_CLUSTER_URLS_ENV, QUEUE_REDIS_URL_ENV, judgeAccountRefOf, liveWiringOf, widgetSourcesFromEnv, type LiveWiring } from './live-wiring.js';
+export { CORE_HTTP_URL_ENV, LIVE_OPEN_ENVS, PROMETHEUS_URL_ENV, QUEUE_REDIS_CLUSTER_URLS_ENV, QUEUE_REDIS_URL_ENV, TICKET_GRPC_URL_ENV, gateStatusReaderFromEnv, judgeAccountRefOf, liveWiringOf, widgetSourcesFromEnv, type LiveWiring } from './live-wiring.js';
 export { LiveModule, type LiveModuleExtras } from './live.module.js';
-export { CONTROL_READER, LIVE_ALERT_STORE, LIVE_RETENTION_ENABLED, LIVE_WIRING, PRESENCE_STORE, PUSH_EVENT_SOURCE, TERMINATED_SESSIONS, WIDGET_SOURCES } from './tokens.js';
+export { CONTROL_READER, GATE_STATUS_READER, LIVE_ALERT_STORE, LIVE_RETENTION_ENABLED, LIVE_WIRING, PRESENCE_STORE, PUSH_EVENT_SOURCE, TERMINATED_SESSIONS, WIDGET_SOURCES } from './tokens.js';

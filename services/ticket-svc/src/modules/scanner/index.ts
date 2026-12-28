@@ -22,6 +22,7 @@ export { PARTNER_TODO_EVENT_IDS_MAX, partnerTodoQueryHandlers, ticketPartnerTodo
 export { GateFlagCases, GATE_FLAG_CASES_EVERY_MS, type GateFlagCasesDeps } from './application/gate-flag-cases.js';
 export { gateFlagCaseEventKey, reviewHistoryOf, type GateFlagReview, type OverridePassReview, type OverrideReviewOutcome, type OverrideReviewResult, type PendingGateFlagCase } from './domain/gate-flag-review.js';
 export { gateFlagReviewHandlers, ticketGateFlagReviewPackage } from './inbound/gate-flag-review.grpc.js';
+export { gateStatusHandlers, ticketGateStatusPackage } from './inbound/gate-status.grpc.js';
 export { DrizzleScannerShiftStore } from './adapters/db/drizzle-scanner-shift-store.js';
 export { DrizzleEntryRecordHolds, lockEntryRecordHolds, RETENTION_TARGET_KINDS } from './adapters/db/drizzle-entry-record-holds.js';
 export { retentionHoldServiceDefinition } from './inbound/retention-hold.grpc.js';

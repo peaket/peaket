@@ -38,9 +38,11 @@ export class RtWidgetSource implements WidgetSource {
       queueEntries: c.queue.entries,
       sections: sectionIds.map((sectionId) => ({
         sectionId,
+        ...(s.sectionNames[sectionId] ? { name: s.sectionNames[sectionId] } : {}),
         sold: c.soldSeatsBySection[sectionId] ?? 0,
         remaining: s.remaining ? (s.remaining.bySection[sectionId] ?? null) : null,
       })),
+      funnel: c.funnel,
       freshnessSeconds: s.freshness.headSeconds,
       degraded: s.degraded,
       tradeGap: s.tradeGap,

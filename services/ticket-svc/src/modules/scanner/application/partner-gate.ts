@@ -1,4 +1,4 @@
-// 파트너 현장 운영 조회(SCR-037, openapi getPartnerEventGateStatus·listPartnerEventFlags) 쓰임새.
+// 파트너 현장 운영 조회(SCR-037, openapi getPartnerEventGateStatus·listPartnerEventFlags) 쓰임새. 같은 현황을 관제 입장 탭(SCR-029)도 읽는다.
 // 테넌트 확인은 core-svc 회차 판매 설정의 promoterId로만 한다(경로·본문 값을 믿지 않는다, ADR-0172).
 // 없는 회차와 다른 파트너의 회차는 같은 404다. 응답에는 사람을 가리키는 값(계정·세션·IP·이메일)을 싣지 않는다.
 import type { Clock } from '@peaket/platform';
@@ -50,6 +50,22 @@ export class PartnerGate {
   async status(i: { eventIdRaw: unknown; tenantId: string }): Promise<PartnerGateStatusView> {
     const eventId = assertShiftEventId(i.eventIdRaw);
     await this.#assertOwned(eventId, i.tenantId);
+    const status = await this.#statusOf(eventId);
+    // 배치한 기기 뒤에 아직 배치하지 않은 이 파트너의 기기를 더한다. 화면이 배치할 기기를 고른다
+    const placed = new Set(status.devices.map((d) => d.deviceId));
+    const spares = (await this.d.devices.activeOf(i.tenantId)).filter((d) => !placed.has(d.deviceId));
+    return { ...status, devices: [...status.devices, ...spares.map((d) => ({ deviceId: d.deviceId, name: d.name, ready: false, pendingUploads: 0 }))] };
+  }
+
+  /**
+   * 관제 입장 탭의 현황(gRPC GateStatusService, ops-svc만 부른다). 관제는 모든 회차를 보므로 소유를 확인하지 않는다.
+   * 배치한 기기만 싣는다. 없는 회차는 빈 현황이다
+   */
+  async statusForOps(eventIdRaw: unknown): Promise<PartnerGateStatusView> {
+    return this.#statusOf(assertShiftEventId(eventIdRaw));
+  }
+
+  async #statusOf(eventId: string): Promise<PartnerGateStatusView> {
     const placements = await this.d.shifts.placementsOf(eventId);
     const queueReports = await this.d.queueReports?.queueReportsOf(eventId);
     const devices: PartnerGateStatusView['devices'] = [];
@@ -73,11 +89,6 @@ export class PartnerGate {
             }
           : { pendingUploads: 0 }),
       });
-    }
-    // 배치한 기기 뒤에 아직 배치하지 않은 이 파트너의 기기를 더한다. 화면이 배치할 기기를 고른다
-    const placed = new Set(placements.map((p) => p.deviceId));
-    for (const spare of await this.d.devices.activeOf(i.tenantId)) {
-      if (!placed.has(spare.deviceId)) devices.push({ deviceId: spare.deviceId, name: spare.name, ready: false, pendingUploads: 0 });
     }
     const summary = await this.#summaryOf(eventId);
     // staffLoggedIn(스캐너 세션)은 identity 데이터이고 ticket-svc에 세션 조회 포트가 아직 없다.

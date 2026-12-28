@@ -28,6 +28,8 @@ const SCRAPE = `${OBS}/prometheus/scrape-slo-fast.yaml`;
 const LOCAL_OBS = 'deploy/local/observability.yaml';
 const CONTROL_INPUTS = 'services/admission-ctrl/src/modules/leader/adapters/prometheus-control-inputs.ts';
 const BUDGET = 'peaket:slo_error_budget:ratio';
+/** 관제 화면의 여정별 남은 허용 실패·소진 배수(docs/observability.md §8, ops-svc BUDGET_RULES) */
+const ONSALE_BUDGET = ['allowed', 'used', 'burn_short', 'burn_long'].map((n) => `peaket:slo:onsale_${n}`);
 
 const read = (root, rel) => {
   assert.ok(existsSync(join(root, rel)), `${rel}이 없다`);
@@ -175,7 +177,7 @@ test('V-T51 ⑧ 규칙 묶음과 slo-fast 긁기 간격이 §4 표와 같다', (
     const have = recordsOf(g);
     for (const n of names) assert.ok(have.has(n), `묶음 ${g.name}에 기록 규칙 ${n}이 없다`);
   };
-  need(onsale, [BUDGET, ...['20s', '25s', '2m', '5m', '70m'].map((w) => `peaket:slo_error_ratio:rate${w}`), 'peaket:slo:budget_alert10x:state', 'peaket:slo:budget_burn50:state', 'peaket:payment:pg_cause:state', 'peaket:admission:downstream_p99_seconds:30s', 'peaket:admission:downstream_error_ratio:30s']);
+  need(onsale, [BUDGET, ...['20s', '25s', '2m', '5m', '70m'].map((w) => `peaket:slo_error_ratio:rate${w}`), 'peaket:slo:budget_alert10x:state', 'peaket:slo:budget_burn50:state', 'peaket:payment:pg_cause:state', 'peaket:admission:downstream_p99_seconds:30s', 'peaket:admission:downstream_error_ratio:30s', 'peaket:slo_requests:increase70m', ...ONSALE_BUDGET]);
   need(d28, ['30m', '1h', '6h', '3d'].map((w) => `peaket:slo_error_ratio:rate${w}`));
   need(agg, ['agg5m:slo_errors:increase5m', 'agg5m:slo_requests:increase5m']);
   need(mimir, ['slo:error_budget_remaining:ratio28d']);
@@ -189,6 +191,7 @@ test('V-T51 ⑧ 규칙 묶음과 slo-fast 긁기 간격이 §4 표와 같다', (
   }
   const only = (name, place) => assert.deepEqual([...(where.get(name) ?? [])], [place], `${name}은 ${place}에만 있어야 한다`);
   for (const n of ['peaket:slo:budget_alert10x:state', 'peaket:slo:budget_burn50:state', 'peaket:payment:pg_cause:state', 'peaket:admission:downstream_p99_seconds:30s', 'peaket:admission:downstream_error_ratio:30s', ...['20s', '25s', '2m', '5m', '70m'].map((w) => `peaket:slo_error_ratio:rate${w}`)]) only(n, `${ONSALE}#slo-onsale`);
+  for (const n of ONSALE_BUDGET) only(n, `${ONSALE}#slo-onsale`);
   for (const w of ['30m', '1h', '6h', '3d']) only(`peaket:slo_error_ratio:rate${w}`, `${R28D}#slo-28d`);
 
   // 경보: 이름·라벨(§5), for 없음(§4 표 '온세일 번 레이트 경보의 for', 3층), 주석(§5, SLO 경보는 explore_url도)
@@ -241,6 +244,16 @@ test('V-T51 ⑧ 자동 감축이 읽는 기록 규칙 이름이 ADR-0226 결정 
   const onsale = groupOf(crdGroups(REPO, ONSALE), 'slo-onsale', ONSALE);
   const have = recordsOf(onsale);
   for (const n of canon) assert.ok(have.has(n), `slo-onsale 묶음에 ${n}이 없다`);
+});
+
+test('V-T51 ⑧ 관제 화면이 읽는 남은 허용 실패 규칙이 여정마다 네 이름 모두 있고 ops-svc의 이름과 같다', () => {
+  const source = read(REPO, 'services/ops-svc/src/modules/live/adapters/prometheus-judgement-sources.ts');
+  assert.deepEqual([...new Set(source.match(/peaket:slo:onsale_[a-z_]+/g) ?? [])].sort(), [...ONSALE_BUDGET].sort());
+  const { rules } = groupOf(crdGroups(REPO, ONSALE), 'slo-onsale', ONSALE);
+  const journeysOf = (name) => rules.filter((r) => r.record === name).map((r) => r.labels.journey).sort();
+  const measured = journeysOf(BUDGET);
+  assert.ok(measured.length > 0);
+  for (const name of ONSALE_BUDGET) assert.deepEqual(journeysOf(name), measured, name);
 });
 
 test('V-T51 ⑧ 실제 저장소에서 prom-rules.mjs check·test가 0이다', () => {

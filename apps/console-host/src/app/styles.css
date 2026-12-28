@@ -1040,8 +1040,31 @@
     max-height: calc(100dvh - 48px);
     overflow-y: auto;
   }
+  /* 칸이 많아 창 안에서 스크롤해도 막힌 까닭과 단추는 늘 보인다 */
+  .legal-dialog-foot {
+    position: sticky;
+    bottom: -24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0 -24px -24px;
+    padding: 12px 24px 24px;
+    background: var(--surface-raised);
+    border-top: 1px solid var(--border);
+  }
+  .legal-filter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .legal-textarea {
+    min-height: 76px;
+  }
   .legal-copy {
     min-height: 280px;
+  }
+  .legal-file {
+    padding: 10px 14px;
   }
 
   /* 정산 지급·파트너사·공지 관리: 긴 설명 옆에서도 단추가 머리 오른쪽에 남고, 결과 알림은 아래로 내려가 있어도 위에 보인다 */

@@ -22,12 +22,16 @@ function judgementRow(tab, widget) {
 }
 const handlesOf = (s) => [...new Set([...(s.match(/명령 \d+/g) ?? []), ...(s.match(/RB-\d+/g) ?? []), ...(s.includes('엔지니어') ? ['엔지니어'] : [])])];
 
-test('F-03-3 T16 ② 판단 줄 표본 셋(버짓·결제사·포화도)은 d5 연결 판단 표 그 줄의 명령·런북·엔지니어 호출을 모두 담는다', async () => {
+test('F-03-3 T16 ② 판단 줄 표본은 d5 연결 판단 표 그 줄의 명령·런북·엔지니어 호출을 모두 담는다', async () => {
   const { judgementOf } = await import('./judgement.ts');
   const samples = [
     ['ops-budget.journeys', 'T=0·판매 중', '소진 배수·남은 허용 실패'],
     ['purchase-pg-status.summary', '판매 중', '결제사'],
     ['ops-saturation.summary', '판매 중', '포화도 요약'],
+    ['queue-entry-throughput.summary', 'T=0', '진입 RPS(초당 요청 수)·p99(요청 백 건 중 아흔아홉 건이 끝나는 시간)'],
+    ['bot-block.summary', 'T=0', '봇 차단·추가 검증'],
+    ['purchase-funnel.summary', '판매 중', '퍼널·전환'],
+    ['queue-order.summary', '판매 중', '대기 순서'],
   ];
   const missing = samples.map(([key, tab, widget]) => {
     const line = judgementOf(key);

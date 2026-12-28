@@ -6,13 +6,25 @@ import type { RtSalesValue } from '../../model/rt-sales-value';
 import { FailCard, Skeleton } from '../WidgetSlot';
 import { BudgetWidget, type BudgetValue } from './BudgetWidget';
 import { ControlWidget } from './ControlWidget';
+import {
+  botBlockView,
+  entryThroughputView,
+  paymentBudgetView,
+  queueOrderView,
+  seatHoldView,
+  verificationView,
+  type MetricView,
+} from '../../model/metric-values';
 import { DiagnosticsRow, type DiagnosticsValue } from './DiagnosticsRow';
+import { FunnelWidget, type FunnelWidgetProps } from './FunnelWidget';
+import { MetricWidget } from './MetricWidget';
 import { RtSalesWidget } from './RtSalesWidget';
 import { SaturationWidget, type SaturationValue } from './SaturationWidget';
 import { useWidgetResult } from './use-widget-result';
 
 interface BodyProps<T> {
   value: T;
+  title: string;
   foldName: string;
   style: CSSProperties | undefined;
 }
@@ -26,10 +38,21 @@ interface HostBody {
 /** 값 모양은 위젯 키마다 다르고(openapi OpsWidget*), 그 짝은 이 표만 안다 */
 const body = <T,>(Body: ComponentType<BodyProps<T>>, drawsUnavailable: boolean): HostBody => ({ Body: Body as ComponentType<BodyProps<unknown>>, drawsUnavailable });
 
+/** 이름·값 줄로 그리는 지표 위젯 */
+const metric = <V,>(viewOf: (value: V) => MetricView): HostBody =>
+  body<V & { widgetKey: string; at: string; eventId: string | null }>((props) => <MetricWidget {...props} viewOf={viewOf} />, true);
+
 const BODIES: Partial<Record<DashboardWidgetKey, HostBody>> = {
   'ops-budget.journeys': body<BudgetValue>(({ value, foldName }) => <BudgetWidget value={value} foldName={foldName} />, true),
   'ops-saturation.summary': body<SaturationValue>(({ value, foldName }) => <SaturationWidget value={value} foldName={foldName} />, true),
-  'ops-diagnostics.summary': body<DiagnosticsValue>(({ value }) => <DiagnosticsRow value={value} />, true),
+  'ops-diagnostics.summary': body<DiagnosticsValue>(({ value, foldName }) => <DiagnosticsRow value={value} foldName={foldName} />, true),
+  'queue-entry-throughput.summary': metric(entryThroughputView),
+  'purchase-seat-hold.summary': metric(seatHoldView),
+  'purchase-payment-budget.summary': metric(paymentBudgetView),
+  'bot-block.summary': metric(botBlockView),
+  'verification.summary': metric(verificationView),
+  'queue-order.summary': metric(queueOrderView),
+  'purchase-funnel.summary': body<FunnelWidgetProps['value']>(FunnelWidget, true),
   'rt-sales.summary': body<RtSalesValue>(RtSalesWidget, false),
 };
 
@@ -44,7 +67,7 @@ function KeyedWidget({ widget, widgetKey, eventId, style }: HostWidgetProps & { 
   const host = BODIES[widgetKey];
   if (state === 'loading') return <Skeleton title={widget.title} style={style} />;
   if (!host || state === 'error' || (state === 'unavailable' && !host.drawsUnavailable)) return <FailCard title={widget.title} style={style} eventId={eventId} onRetry={reload} />;
-  return <host.Body value={value} foldName={widget.name} style={style} />;
+  return <host.Body value={value} title={widget.title} foldName={widget.name} style={style} />;
 }
 
 export function HostWidget(props: HostWidgetProps) {

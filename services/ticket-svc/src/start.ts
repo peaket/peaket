@@ -45,6 +45,8 @@ import { ticketPackage, ticketServiceHandlers, transferLockHandlers } from './mo
 import { scannerDeviceHandlers } from './modules/scanner/inbound/scanner-device.grpc.js';
 import { scannerDeviceLookupHandlers } from './modules/scanner/inbound/scanner-device-lookup.grpc.js';
 import { gateFlagReviewHandlers, ticketGateFlagReviewPackage } from './modules/scanner/inbound/gate-flag-review.grpc.js';
+import { PartnerGate } from './modules/scanner/application/partner-gate.js';
+import { gateStatusHandlers, ticketGateStatusPackage } from './modules/scanner/inbound/gate-status.grpc.js';
 import { partnerTodoQueryHandlers, ticketPartnerTodoPackage } from './modules/scanner/inbound/partner-todo.grpc.js';
 import {
   DrizzleEntryCloseStore,
@@ -522,6 +524,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         transferWithdrawal,
         fanTickets,
         gateStore,
+        partnerGate: service.app.get(PartnerGate),
         accountMergeCheck,
       }),
       internal: {
@@ -818,9 +821,10 @@ function ticketGrpcServices(d: {
   transferWithdrawal: TransferWithdrawal;
   fanTickets: FanTicketQuery;
   gateStore: DrizzleScannerGateStore;
+  partnerGate: PartnerGate;
   accountMergeCheck: AccountMergeCheck;
 }): GrpcServiceBinding[] {
-  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, accountMergeCheck } = d;
+  const { database, logger, internalGrpcToken, ticket, walletReminderCandidates, scannerStore, scannerDevices, transfers, transferWithdrawal, fanTickets, gateStore, partnerGate, accountMergeCheck } = d;
   return [
     {
       definition: ticketPackage().TicketService.service,
@@ -915,6 +919,17 @@ function ticketGrpcServices(d: {
         { store: gateStore, clock: systemClock },
         (method, err) => {
           logger.error({ method, err: errorSummary(err) }, 'GateFlagReviewService 처리 실패');
+        },
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    {
+      // 관제 입장 탭의 회차 입장 현황(ops-svc만, SCR-029). 테넌트 확인이 없는 읽기라 처리기가 토큰·호출자를 늘 본다
+      definition: ticketGateStatusPackage().GateStatusService.service,
+      handlers: gateStatusHandlers(
+        { gate: partnerGate },
+        (method, err) => {
+          logger.error({ method, err: errorSummary(err) }, 'GateStatusService 처리 실패');
         },
         { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
       ),

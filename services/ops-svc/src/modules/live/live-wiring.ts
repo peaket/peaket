@@ -4,16 +4,19 @@
 // - PEAKET_QUEUE_REDIS_URL 또는 PEAKET_QUEUE_REDIS_CLUSTER_URLS(쉼표): 대기열 Redis(자동 제어 상태 q:{…}:ctl을 읽기만 한다, 읽기 전용 사용자). 없으면 control은 unknown이다.
 //   이름과 뜻은 admission-ctrl과 같다.
 // - PEAKET_CORE_HTTP_URL: core-svc 내부 판매 설정(회차 단계). 없으면 readiness가 503이다.
-// staging·prod(그 밖의 환경 이름 포함)는 셋 가운데 하나라도 없으면 시작하지 않는다(local·ci·demo만 닫힌 대역, 계획 6-3·6-7).
-import { loadLogPseudonymizer, type LogPseudonymizer } from '@peaket/platform';
+// - PEAKET_TICKET_GRPC_URL: ticket-svc 업무 gRPC(회차 입장 현황). 없으면 입장 현황 조회가 503이다.
+// staging·prod(그 밖의 환경 이름 포함)는 앞의 셋 가운데 하나라도 없으면 시작하지 않는다(local·ci·demo만 닫힌 대역, 계획 6-3·6-7).
+import { internalGrpcTokenFromEnv, loadLogPseudonymizer, type LogPseudonymizer } from '@peaket/platform';
 import { NOT_IN_ENV_ENVS } from '../readiness/index.js';
-import type { WidgetSource } from './domain/ports.js';
+import type { GateStatusReader, WidgetSource } from './domain/ports.js';
+import { GrpcTicketGateStatus } from './adapters/grpc-ticket-gate-status.js';
 import { PrometheusWidgetSource, UnavailableWidgetSource } from './adapters/prometheus-widget-source.js';
 
 export const PROMETHEUS_URL_ENV = 'PEAKET_PROMETHEUS_URL';
 export const QUEUE_REDIS_URL_ENV = 'PEAKET_QUEUE_REDIS_URL';
 export const QUEUE_REDIS_CLUSTER_URLS_ENV = 'PEAKET_QUEUE_REDIS_CLUSTER_URLS';
 export const CORE_HTTP_URL_ENV = 'PEAKET_CORE_HTTP_URL';
+export const TICKET_GRPC_URL_ENV = 'PEAKET_TICKET_GRPC_URL';
 /** 원천이 없어도 뜨는 환경(닫힌 대역) */
 export const LIVE_OPEN_ENVS = ['local', 'ci', 'demo'] as const;
 
@@ -74,6 +77,14 @@ export function judgeAccountRefOf(env: Record<string, string | undefined>, w: Li
     pseudonymizer ??= loadLogPseudonymizer({ ...env, PEAKET_ENV: w.envName }).pseudonymizer;
     return pseudonymizer.ref(accountId);
   };
+}
+
+/** 회차 입장 현황의 원천. 주소가 없으면 undefined다(조회가 503) */
+export function gateStatusReaderFromEnv(env: Record<string, string | undefined>): GateStatusReader | undefined {
+  const address = trimmed(env[TICKET_GRPC_URL_ENV]);
+  if (!address) return undefined;
+  const internalToken = internalGrpcTokenFromEnv(env);
+  return new GrpcTicketGateStatus({ address, ...(internalToken ? { internalToken } : {}) });
 }
 
 /** 환경 값으로 원격 위젯 둘의 원천을 고른다 */

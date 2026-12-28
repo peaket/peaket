@@ -15,5 +15,7 @@ export const LIVE_ALERT_STORE = Symbol.for('peaket.ops.live.alertStore');
 export const ALERT_RECORD_LIST = Symbol.for('peaket.ops.live.alertRecordList');
 /** 대기열 Redis 제어 상태 읽기(ControlReader, 없으면 undefined) */
 export const CONTROL_READER = Symbol.for('peaket.ops.live.controlReader');
+/** 회차 입장 현황 읽기(GateStatusReader, 주소가 없으면 undefined) */
+export const GATE_STATUS_READER = Symbol.for('peaket.ops.live.gateStatusReader');
 /** 시작 조립 값(LiveWiring, 환경 값으로 고른 원천 주소·환경 이름) */
 export const LIVE_WIRING = Symbol.for('peaket.ops.live.wiring');

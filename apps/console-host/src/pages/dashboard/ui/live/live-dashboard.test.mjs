@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { offline, ok, status } from '../../../../shared/lib/test-render.mjs';
-import { E, openPage, readiness, rtSales } from './dashboard.test.fakes.mjs';
+import { E, gateStatus, OPENS, openPage, readiness, rtSales } from './dashboard.test.fakes.mjs';
 
 const TABS = ['t30', 't0', 'live', 'after', 'entry'];
 /** 보드에만 있는 것: 지어낸 공연·결제사 줄·판정 숫자·없는 도구 주소 */
@@ -94,7 +94,7 @@ test('SCR-029 탭 머리에 실시간 표가 얼마나 늦었는지 보이고, �
 test('SCR-029 실시간 표가 3분 넘게 늦으면 구역별 값을 감추고 전체 숫자만 보인다', async (t) => {
   const s = await openPage(t, { url: tabHref('live'), 'GET /v1/ops/widgets/rt-sales.summary': ok(rtSales({ degraded: true, freshnessSeconds: 200 })) });
   await s.until(() => s.text().includes('대체 표시'), '대체 표시');
-  assert.doesNotMatch(s.text(), /R1/);
+  assert.doesNotMatch(s.text(), /R구역/);
   assert.match(s.text(), /20석/);
 });
 
@@ -121,6 +121,67 @@ test('SCR-029 접은 위젯은 한 줄로 줄고 [모두 펼치기]로 한꺼번
 
   const phone = await openPage(t, { url: tabHref('live'), wide: false });
   await phone.until(() => phone.all((n) => n.getAttribute('aria-label') === '구역별 잔여석 펼치기').length === 1, '휴대폰의 접힌 줄');
+});
+
+const widget = (key, over) => ({ widgetKey: key, source: 'prometheus', at: OPENS, eventId: E, ...over });
+const card = (s, key) => s.all((n) => n.getAttribute('data-widget') === key)[0];
+
+test('SCR-029 지표 위젯은 원천을 읽지 못하면 0이 아니라 받지 못함이고, 읽으면 값과 어느 회차의 값인지를 보인다', async (t) => {
+  const s = await openPage(t, { url: tabHref('t0') });
+  const KEYS = ['queue-entry-throughput.summary', 'purchase-seat-hold.summary', 'purchase-payment-budget.summary', 'bot-block.summary', 'verification.summary'];
+  for (const key of KEYS) {
+    await s.until(() => card(s, key), key);
+    const text = s.text(card(s, key));
+    assert.match(text, /받지 못함/, key);
+    assert.match(text, /0건이라는 뜻이 아닙니다/, key);
+  }
+  const live = await openPage(t, {
+    url: tabHref('t0'),
+    'GET /v1/ops/widgets/bot-block.summary': ok(widget('bot-block.summary', { verdictCount: 400, challengeCount: 20, blockListHits: null, honeypotHits: 0 })),
+  });
+  await live.until(() => card(live, 'bot-block.summary') && live.text(card(live, 'bot-block.summary')).includes('400건'), '봇 차단 값');
+  const text = live.text(card(live, 'bot-block.summary'));
+  assert.match(text, /모든 회차를 합친 값/);
+  assert.match(text, /판정의 5%/);
+  assert.match(text, /차단 기기 목록에 걸림.*받지 못함/);
+});
+
+test('SCR-029 퍼널은 단계별 건수와 앞 단계 대비 비율·기준선을 보이고, 기준선의 절반 아래로 떨어진 단계를 짚는다', async (t) => {
+  const stage = (name, count, ratio, baseline) => ({ stage: name, count, ratio, baseline });
+  const s = await openPage(t, {
+    url: tabHref('live'),
+    'GET /v1/ops/widgets/purchase-funnel.summary': ok(
+      widget('purchase-funnel.summary', { stages: [stage('admitted', 1000, null, null), stage('first_hold', 300, 0.3, 0.8), stage('payment_accepted', 0, 0, 0.7), stage('approved', 0, null, null), stage('issued', null, null, null)] }),
+    ),
+  });
+  await s.until(() => card(s, 'purchase-funnel.summary') && s.text(card(s, 'purchase-funnel.summary')).includes('1,000건'), '퍼널 값');
+  const rows = card(s, 'purchase-funnel.summary').querySelectorAll('li').map((li) => s.text(li));
+  assert.equal(rows.length, 5);
+  assert.match(rows[1], /첫 홀드 성공.*300건.*앞 단계의 30% · 기준선 80%.*기준선의 절반 아래/);
+  assert.match(rows[3], /승인.*0건.*앞 단계 0건/);
+  assert.match(rows[4], /발권.*받지 못함/);
+});
+
+test('SCR-029 입장 탭은 배치한 기기·구역별 입장·거부 사유를 보이고, 모르는 사유 코드는 드러내지 않는다', async (t) => {
+  const s = await openPage(t, { url: tabHref('entry') });
+  await s.until(() => s.text().includes('동문-01'), '입장 현황');
+  const text = s.text();
+  assert.match(text, /1 \/ 2대/);
+  assert.match(text, /30명 \/ 120장/);
+  assert.match(text, /유효 시간이 지난 QR/);
+  assert.match(text, /기타 사유/);
+  assert.doesNotMatch(text, /NEW_REASON|QR_EXPIRED/);
+});
+
+test('SCR-029 입장 현황을 받지 못해도 일정과 경보는 그대로 보이고, 현황만 다시 읽는다', async (t) => {
+  const path = `GET /v1/ops/events/${E}/gate-status`;
+  const s = await openPage(t, { url: tabHref('entry'), [path]: status(503, 'gate-status-unavailable') });
+  await s.until(() => s.text().includes('현장 입장 현황을 받지 못했습니다'), '현황 오류');
+  assert.match(s.text(), /현재 단계/);
+  assert.doesNotMatch(s.text(), /0 \/ 0대/);
+  s.server.routes[path] = ok(gateStatus());
+  await s.click(s.button('현황 다시 읽기'));
+  await s.until(() => s.text().includes('동문-01'), '다시 읽은 현황');
 });
 
 test('SCR-029 자세히 보기는 정한 Grafana로 가는 새 탭 링크이고 같은 회차를 담으며, 화면에 프레임이 없다', async (t) => {

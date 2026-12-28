@@ -29,7 +29,7 @@ function setup(nowMs = 1_800_000_000_000) {
     { metric: 'last_trade_loaded_ms', dim: '', value: now - 2_000 },
   ]);
   source.seatMapRows.set(EVENT, [
-    { layoutVersion: 1, sectionId: 'A', tierId: 'R', seatCount: 10 },
+    { layoutVersion: 1, sectionId: 'A', sectionName: '1층 A구역', tierId: 'R', seatCount: 10 },
     { layoutVersion: 1, sectionId: 'B', tierId: 'S', seatCount: 20 },
     { layoutVersion: 1, sectionId: 'C', tierId: 'S', seatCount: 5 },
   ]);
@@ -57,7 +57,8 @@ describe('F-04-1 KPI 패널 rt-sales.summary', () => {
       tradeGap: false,
     });
     expect(v.sections).toEqual([
-      { sectionId: 'A', sold: 5, remaining: 5 },
+      // 이름이 없는 구역은 이름 칸을 싣지 않는다(화면이 구역 코드를 보인다)
+      { sectionId: 'A', name: '1층 A구역', sold: 5, remaining: 5 },
       { sectionId: 'B', sold: 2, remaining: 18 },
       { sectionId: 'C', sold: 0, remaining: 5 },
     ]);

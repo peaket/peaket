@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 db01cb1b9273f01d0260ddc0762c1583c891b482003e1a2137625d2f2e1a6099
+# openapi info.version 1.0.0-draft · 계약 sha256 7a3e2e6a520980efe29822c662adfd628af02153ac6ae9432a6504afc67e55d5
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -178,6 +178,10 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/events/[^/]+/gate-status(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/events/[^/]+/go-no-go-judgements(/.*)?
           method: TRACE
         - path:
@@ -268,10 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/productions(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/promoters(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,10 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/promoters(/.*)?
+          method: TRACE
         - path:
             type: RegularExpression
             value: /v1/ops/receivables(/.*)?
@@ -741,6 +745,14 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/events/[^/]+/demand-forecast
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/gate-status
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/events/[^/]+/gate-status
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -1961,7 +1973,7 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
-            value: /v1/ops/fans/[^/]+/queue-entries
+            value: /v1/ops/fans/[^/]+/orders/[^/]+/refund-basis
           method: GET
       filters:
         - type: RequestHeaderModifier
@@ -1985,6 +1997,14 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/orders/[^/]+/refund-basis
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/queue-entries
+          method: GET
         - path:
             type: RegularExpression
             value: /v1/ops/fans/[^/]+/queue-entries
@@ -2233,14 +2253,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/provider-refresh
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/retirement
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/notification-templates/[^/]+/retirement
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2279,6 +2291,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/retirement
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/notification-templates/[^/]+/retirement
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/notification-templates/[^/]+/submissions

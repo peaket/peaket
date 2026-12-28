@@ -18,7 +18,7 @@ function SectionHeat({ sections }: Pick<RtSalesView, 'sections'>) {
       <div className="heat" role="list" aria-label="구역별 남은 좌석" style={{ gridTemplateColumns: `repeat(${Math.max(1, Math.min(6, sections.length))},minmax(0,1fr))` }}>
         {sections.map((s) => (
           <span key={s.sectionId} role="listitem" className={s.heat ?? undefined}>
-            {s.sectionId} {s.remaining}
+            {s.name} {s.remaining}
           </span>
         ))}
       </div>
@@ -42,7 +42,7 @@ function SectionTable({ sections }: Pick<RtSalesView, 'sections'>) {
         <tbody>
           {sections.map((s) => (
             <tr key={s.sectionId}>
-              <th scope="row">{s.sectionId}</th>
+              <th scope="row">{s.name}</th>
               <td className="num">{s.sold}</td>
               <td className="num">{s.remaining}</td>
               <td className="num">{s.leftRatio}</td>

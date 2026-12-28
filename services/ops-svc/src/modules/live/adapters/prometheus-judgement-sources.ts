@@ -1,4 +1,4 @@
-// 관제 판단 위젯의 지표 창고(Prometheus) 원천(F-03-3 OPS-380, ADR-0371 결정 8): 여정별 남은 허용 실패·포화도 요약·진단 힌트, 그리고 T-30분 점검의 실시간 항목.
+// 관제 판단 위젯의 지표 창고(Prometheus) 원천(F-03-3 OPS-380, ADR-0371 결정 8): 여정별 남은 허용 실패·포화도 요약, 그리고 T-30분 점검의 실시간 항목.
 // 쿼리는 이 파일에 고정한다(화면이 임의 쿼리를 보내지 못한다). 원천은 서비스 시계 시각에 묻는다(F-03-1 PrometheusWidgetSource와 같다).
 // 시계열이 없거나 NaN인 칸은 null과 까닭이고 0으로 읽지 않는다. 이름은 docs/observability.md §8 '관제 판단 위젯 원천'에 적는다.
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
@@ -46,7 +46,7 @@ export class PrometheusQuery {
   }
 }
 
-/** 여정별 남은 허용 실패의 기록 규칙(OPS-090이 만든다. 그 전에는 시계열이 없어 여정마다 null) */
+/** 여정별 남은 허용 실패의 기록 규칙(deploy/platform/observability/rules/slo-onsale.yaml). 진행 중이 아닌 회차와 원천이 없는 여정은 시계열이 없어 null이다 */
 export const BUDGET_RULES = {
   allowed: 'peaket:slo:onsale_allowed',
   used: 'peaket:slo:onsale_used',
@@ -128,14 +128,6 @@ export class PrometheusSaturationSource implements WidgetSource {
       kafkaLag: kafkaLag!,
       eventLoop: eventLoop!,
     };
-  }
-}
-
-/** 진단 힌트: RUM(OPS-050)·느린 쿼리·네트워크(OPS-090) 원천이 아직 없어 늘 원천 실패 값이다 */
-export class PendingDiagnosticsSource implements WidgetSource {
-  readonly keys: readonly WidgetKey[] = ['ops-diagnostics.summary'];
-  async read(): Promise<WidgetValue> {
-    throw new WidgetSourceUnavailable('진단 힌트 원천이 아직 없다');
   }
 }
 

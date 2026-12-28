@@ -412,6 +412,8 @@ workloads:
           peaket.ticket.v1.FanTicketQueryService: [ops-svc]
           # 현장 확인 건의 대조 자료(ADR-0532, gate_flag_review.proto 머리 주석 '부르는 쪽: ops-svc만', GAT-310)
           peaket.ticket.v1.GateFlagReviewService: [ops-svc]
+          # 관제 입장 탭의 회차 입장 현황(gate_status.proto 머리 주석 '부르는 쪽: ops-svc만', SCR-029)
+          peaket.ticket.v1.GateStatusService: [ops-svc]
           # 분쟁·수사 보전 표시(ADR-0586)
           peaket.ticket.v1.RetentionHoldService: [ops-svc]
           # 파트너 홈 할 일 카드의 미처리 이상 표시 개수(ADR-0506 결정 1·2, partner_todo.proto 머리 주석 '부르는 쪽: core-svc만', F-07-12-todo)
