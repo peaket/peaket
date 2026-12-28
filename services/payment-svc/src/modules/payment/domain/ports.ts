@@ -355,7 +355,7 @@ export interface PaymentGateways {
   of(pg: PgName): PaymentGatewayPort | undefined;
 }
 
-/** trade.payments 값의 바이트를 만든다(지금은 JSON 대역, Avro는 BAS-030) */
+/** trade.payments 값의 바이트를 만든다(운영은 공용 Avro 인코더, adapters/payment-events.ts). 계약을 채우지 못하면 던진다 */
 export interface PaymentEventCodec {
   encode(message: PaymentEventMessage): Uint8Array;
 }

@@ -15,6 +15,7 @@ import type { ConsumedMessage } from '@peaket/platform';
 import { DrizzleSeatHoldLedger, HOLD_TTL_MS, type LedgerHoldEvent, type SeatHoldLedger, SeatHoldLedgerHandler, seatEventKey } from '../src/modules/inventory/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { uuid8 } from './seat-stream.js';
+import { seatEventsReaderFromEnv } from '../src/modules/inventory/adapters/seat-events-reader.js';
 
 let server: PostgresContainer;
 /** 저장소에 넘기는 풀(동시 시험이 20건을 한꺼번에 넣으므로 연결 25개, 대기 1초) */
@@ -411,9 +412,9 @@ describe('HOT-252 원장 hold_limit(docs/features/seat-hold.md §6 1인 한도 �
       eventKey: seatEventKey(type, h.eventId, holdId, h.seatId, h.token),
       ...extra,
     };
-    const handler = new SeatHoldLedgerHandler(ledger);
+    const handler = new SeatHoldLedgerHandler(ledger, seatEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
     const m: ConsumedMessage = { topic: 'trade.seats', partition: 0, offset: 0n, key: h.eventId, value: Buffer.from(JSON.stringify(value), 'utf8'), headers: {}, timestamp: atMs };
-    const r = handler.decode(m);
+    const r = await handler.decode(m);
     try {
       await handler.handle(r, m);
       return undefined;

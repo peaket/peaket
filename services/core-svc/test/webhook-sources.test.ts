@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { CoreEventSaleChangedHandler } from '../src/modules/catalog/index.js';
 import { HttpOrderCancellations, MemoryWebhookStore, NotifyEventHandler, SettlementNoticeHandler, WEBHOOK_EVENT_TYPES, WebhookDispatcher, WebhookSources } from '../src/modules/notify/index.js';
 import { onceOf } from './support.js';
+import { seatsEventReaderFromEnv } from '../src/consumers/seats-event-reader.js';
 
 const NOW = Date.parse('2026-12-25T03:00:00.000Z');
 const AT = '2026-12-25T02:59:00.000Z';
@@ -107,8 +108,8 @@ describe('N-T41 파트너 웹훅 사건을 만드는 쪽', () => {
     const f = await setup();
     let state: { version: number; status: string } | undefined;
     const store = { apply: async (e: { version: number; status: string }) => ((state = { version: e.version, status: e.status }), 'applied'), current: async () => state };
-    const h = new CoreEventSaleChangedHandler(store as never, undefined, { onSoldOut: (e) => f.sources.soldOut(e) });
-    const sale = (version: number, status: string, previousStatus: string) => h.handle(h.decode(message('trade.seats', { eventId: EVENT, status, previousStatus, version, changedAt: AT, eventKey: randomUUID() })));
+    const h = new CoreEventSaleChangedHandler(store as never, seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }), { onSoldOut: (e) => f.sources.soldOut(e) });
+    const sale = async (version: number, status: string, previousStatus: string) => h.handle(await h.decode(message('trade.seats', { eventId: EVENT, status, previousStatus, version, changedAt: AT, eventKey: randomUUID() })));
     await sale(1, 'ON_SALE', 'UPCOMING');
     await sale(2, 'SOLD_OUT', 'ON_SALE');
     await sale(3, 'SOLD_OUT', 'ON_SALE'); // 같은 매진인데 앞 상태를 그대로 싣는다

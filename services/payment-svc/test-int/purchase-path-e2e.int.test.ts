@@ -76,6 +76,7 @@ import {
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { until, warmHotPool } from './support.js';
+import { paymentEventsReaderFromEnv } from '../../purchase-svc/src/modules/booking/adapters/payment-events-reader.js';
 
 const CONSENT = '2026-10-30';
 const WEB = process.env.PEAKET_LOCAL_WEB ?? 'https://www.it.example';
@@ -314,7 +315,7 @@ beforeAll(async () => {
   } as never);
   const payResults = new DrizzlePaymentResults({ database: purchaseDb, store: orderStore, sales, clock: systemClock });
   const resultSessions = new InventoryPaymentResultSessions({ end: new EndPurchaseSession({ store: sessionStore, ended: new RedisSessionEndedLog(redis), clock: systemClock }), store: sessionStore });
-  results = new PaymentResultHandler(new ApplyPaymentResult({ reads: payResults, writes: payResults, sessions: resultSessions, saga, log: { applied: () => {} } as never, clock: systemClock } as never));
+  results = new PaymentResultHandler(new ApplyPaymentResult({ reads: payResults, writes: payResults, sessions: resultSessions, saga, log: { applied: () => {} } as never, clock: systemClock } as never), paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
   await warmHotPool(payHot);
 }, 180_000);
 
@@ -464,7 +465,7 @@ describe('실제 연결: 홀드 → 주문 → 결제 시도 → 결제창 준�
     for (const r of rows) {
       offset += 1n;
       const m: ConsumedMessage = { topic: 'trade.payments', partition: 0, offset, key: w.eventId, value: r.payload, headers: {}, timestamp: Date.now() };
-      await results.handle(results.decode(m), m);
+      await results.handle(await results.decode(m), m);
     }
     await until(async () => (await adminP.pool.query('select status from purchase_order where id = $1', [orderId])).rows[0]?.status === 'APPROVED', '주문 승인', 10_000, 50);
     const sold = (await adminP.pool.query("select count(*)::int n from seat_sale where event_id = $1 and status = 'SOLD'", [w.eventId])).rows[0] as { n: number };
@@ -514,7 +515,7 @@ describe('실제 연결: 홀드 → 주문 → 결제 시도 → 결제창 준�
     for (const r of rows) {
       offset += 1n;
       const m: ConsumedMessage = { topic: 'trade.payments', partition: 0, offset, key: w.eventId, value: r.payload, headers: {}, timestamp: Date.now() };
-      await results.handle(results.decode(m), m);
+      await results.handle(await results.decode(m), m);
     }
     await until(async () => (await adminP.pool.query('select status from purchase_order where id = $1', [orderId])).rows[0]?.status === 'FAILED', '주문 실패', 10_000, 50);
     expect((await adminP.pool.query("select count(*)::int n from seat_sale where event_id = $1 and status in ('PENDING','SOLD')", [w.eventId])).rows[0]).toEqual({ n: 0 });
@@ -677,7 +678,7 @@ describe('장애 주입(BUILD_ORDER HOT-358 리뷰 V4): 좌석 이중 판매 0, 
       delivered.add(r.id);
       offset += 1n;
       const m: ConsumedMessage = { topic: 'trade.payments', partition: 0, offset, key: eventId, value: r.payload, headers: {}, timestamp: Date.now() };
-      await results.handle(results.decode(m), m);
+      await results.handle(await results.decode(m), m);
     }
   }
   const orderStatus = async (id: string) => (await adminP.pool.query<{ status: string }>('select status from purchase_order where id = $1', [id])).rows[0]?.status;
@@ -994,7 +995,7 @@ describe.runIf(process.env.PEAKET_LOCAL_STACK === '1')('로컬 스택', () => {
         seen.add(r.id);
         offset += 1n;
         const m: ConsumedMessage = { topic: 'trade.payments', partition: 0, offset, key: eventId, value: r.payload, headers: {}, timestamp: Date.now() };
-        await results.handle(results.decode(m), m).catch((e: unknown) => console.error('result', e));
+        await results.handle(await results.decode(m), m).catch((e: unknown) => console.error('result', e));
       }
       await new Promise((f) => setTimeout(f, 300));
     }

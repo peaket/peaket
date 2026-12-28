@@ -4,7 +4,7 @@
 import { createDatabase, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, memoryLeaseApi } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import { loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig } from './config.js';
-import { PortoneGateway, createPgHttp, StaticPaymentGateways, TossPaymentGateway } from './modules/payment/server.js';
+import { PortoneGateway, createPgHttp, paymentEventCodecFromEnv, StaticPaymentGateways, TossPaymentGateway } from './modules/payment/server.js';
 import { SimulatorPaymentGateway } from './modules/payment/adapters/pg/simulator-gateway.js';
 import { relayServiceDatabaseOptions, startPaymentRelay } from './relay-app.js';
 import { safeErrorCode } from './safe-error-code.js';
@@ -12,6 +12,8 @@ import { safeErrorCode } from './safe-error-code.js';
 const SERVICE = 'payment-svc';
 const config = loadOutboxRelayProcessConfig(SERVICE, process.env);
 const env = process.env.PEAKET_ENV ?? 'local';
+// 일일 대사가 결제를 닫을 때 내는 trade.payments 값(ADR-0645). 스키마 번호 파일이 없으면 local·ci 밖에서는 연결을 만들기 전에 시작에 실패한다
+const paymentEventCodec = paymentEventCodecFromEnv(process.env);
 
 // 릴레이 역할(Outbox 읽기·sent_at 고치기만)과 정비 역할(PgBouncer를 거치지 않는 주소)을 따로 받는다(docs/data.md §4의 7번)
 const database = createDatabase({ url: config.outboxDatabaseUrl, applicationName: `${SERVICE}-outbox-relay`, max: 2 });
@@ -43,6 +45,7 @@ const relay = await startPaymentRelay({
   // 로컬 호스트 실행에는 쿠버네티스 API가 없으므로 프로세스 안 Lease를 쓴다(purchase-svc 릴레이와 같은 규칙. 운영·파드 안은 inClusterLeaseApi)
   leaseApi: (env === 'local' || env === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : inClusterLeaseApi(config.leaseName),
   gateways,
+  paymentEventCodec,
   holder: config.pod,
 });
 

@@ -11,6 +11,7 @@ import { QueueStoreUnavailable } from '../src/modules/entry/domain/queue.js';
 import { ApplySaleChange, EventSaleChangedHandler, MemorySaleStates, SEATS_TOPIC } from '../src/modules/sale/index.js';
 import { saleEvent, saleStateCases } from './sale-state-cases.js';
 import { DEVICE, ACCOUNT, newEvent, newRequest, openSchedule, PID, preverifyToken, recordingRisk, tokens } from './support.js';
+import { seatsEventReaderFromEnv } from '../src/modules/sale/inbound/sale-events-reader.js';
 
 saleStateCases('메모리', async () => {
   const clock = fakeClock({ now: Date.UTC(2026, 10, 5, 1, 0, 0) });
@@ -41,14 +42,14 @@ describe('EventSaleChanged 처리기', () => {
   const make = () => {
     const states = new MemorySaleStates();
     const clock = fakeClock({ now: Date.UTC(2026, 10, 5, 1, 0, 0) });
-    const handler = new EventSaleChangedHandler(new ApplySaleChange(states, new MemoryEventSchedules(), clock));
+    const handler = new EventSaleChangedHandler(new ApplySaleChange(states, new MemoryEventSchedules(), clock), seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }));
     return { states, handler };
   };
 
   test('Q-T51_계약모양의EventSaleChanged는_업무키가회차ID이고_중복제거키가eventKey이며_notice에쓴다', async () => {
     const { states, handler } = make();
     const e = saleEvent('ev-1', { status: 'ALL_HELD', version: 2 });
-    const r = handler.decode(msg(e));
+    const r = await handler.decode(msg(e));
     expect(handler.keyOf(r)).toBe('ev-1');
     expect(handler.eventKeyOf(r)).toBe(e.eventKey);
     await handler.handle(r);
@@ -57,7 +58,7 @@ describe('EventSaleChanged 처리기', () => {
 
   test('같은토픽의좌석사건(SeatEvent)은_건너뛴다(키skip:메시지키)', async () => {
     const { states, handler } = make();
-    const r = handler.decode(msg({ type: 'HELD', eventId: 'ev-1', seatId: 's-1', fencingToken: 3 }));
+    const r = await handler.decode(msg({ type: 'HELD', eventId: 'ev-1', seatId: 's-1', fencingToken: 3 }));
     expect(handler.keyOf(r)).toBe('skip:ev-1');
     expect(handler.eventKeyOf(r)).toBeUndefined();
     await handler.handle(r);
@@ -74,7 +75,7 @@ describe('EventSaleChanged 처리기', () => {
       [{ eventId: 'ev-1', kind: 'TierPriceChanged' }, 'bad:ev-1'],
       [{ eventId: 'ev 1', status: 'SOLD_OUT', version: 1, available: 0, held: 0, paying: 0, soldOutTiers: [], changedAt: new Date().toISOString(), eventKey: crypto.randomUUID() }, 'bad:ev-1'],
     ] as const) {
-      const r = handler.decode(msg(value));
+      const r = await handler.decode(msg(value));
       expect(handler.keyOf(r), JSON.stringify(value)).toBe(key);
       await expect(handler.handle(r)).rejects.toBeInstanceOf(RangeError);
     }
@@ -83,22 +84,22 @@ describe('EventSaleChanged 처리기', () => {
   test('Q-T64①_셈칸의모양이틀리면(countedAt이시각이아님·평균이수가아님)_셈칸만버리고판매상태는쓴다(사건전체를보류하지않는다)', async () => {
     const { states, handler } = make();
     const e = { ...saleEvent('ev-1', { status: 'SOLD_OUT', version: 2 }), countedAt: 'not-a-date', avgTicketsPerOrder: 'x' };
-    const r = handler.decode(msg(e));
+    const r = await handler.decode(msg(e));
     expect(handler.keyOf(r)).toBe('ev-1');
     await handler.handle(r);
     const n = states.noticeOf('ev-1');
     expect(n).toMatchObject({ saleState: 'SOLD_OUT', saleVersion: '2' });
     expect(n.remainingSeats).toBeUndefined();
     // 셈 칸이 아닌 칸이 틀리면 지금처럼 사건 전체를 bad: 키로 보류한다
-    const bad = handler.decode(msg({ ...saleEvent('ev-1', { version: 3 }), version: 'x', countedAt: 'not-a-date' }));
+    const bad = await handler.decode(msg({ ...saleEvent('ev-1', { version: 3 }), version: 'x', countedAt: 'not-a-date' }));
     expect(handler.keyOf(bad)).toBe('bad:ev-1');
   });
 
   test('대기열Redis일시장애는_일시실패(TransientError)로다시한다', async () => {
     const states = new MemorySaleStates();
     states.failNext = new QueueStoreUnavailable(new Error('잠시 안 됨'));
-    const handler = new EventSaleChangedHandler(new ApplySaleChange(states, new MemoryEventSchedules(), fakeClock({ now: 1 })));
-    const err = await handler.handle(handler.decode(msg(saleEvent('ev-1')))).catch((e: unknown) => e);
+    const handler = new EventSaleChangedHandler(new ApplySaleChange(states, new MemoryEventSchedules(), fakeClock({ now: 1 })), seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }));
+    const err = await handler.handle(await handler.decode(msg(saleEvent('ev-1')))).catch((e: unknown) => e);
     expect(isTransientError(err)).toBe(true);
   });
 });

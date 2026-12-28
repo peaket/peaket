@@ -20,7 +20,7 @@ import {
   systemClock,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
-import { CoreSaleConfigs, DrizzleSeatRebuildSource, KafkaTradeEventPublisher, LayoutSeatMap, SeatMapEventCatalog, seatMapSourceFromEnv } from './modules/inventory/index.js';
+import { avroTradeEventCodec, CoreSaleConfigs, DrizzleSeatRebuildSource, KafkaTradeEventPublisher, LayoutSeatMap, SEAT_TOPIC_PRODUCES, SeatMapEventCatalog, seatMapSourceFromEnv } from './modules/inventory/index.js';
 import { relayServiceDatabaseOptions, startPurchaseRelay } from './relay-app.js';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -74,9 +74,9 @@ const seatMap = new LayoutSeatMap({ source, clock: systemClock, logger: log, ...
 const producer = createKafkaProducer({ kind: 'outbox-relay', brokers: config.kafkaBrokers, clientId: `${SERVICE}-${env}-${config.pod}`, auth: kafkaAuthFromEnv(`${SERVICE}-outbox-relay`) });
 await producer.connect();
 
-// 주문 만료 안전망·보상·환불 쓰기가 trade.orders Outbox에 넣는 값은 공용 Avro 인코더로 만든다(ADR-0357 결정 1·4). 설정 파일이 없거나 주제가 없으면 시작하지 않는다.
+// 주문 만료 안전망·보상·환불 쓰기가 trade.orders Outbox에 넣는 값과 trade.seats 값(좌석 Stream 릴레이, 돌아온 좌석, ADR-0645)은 공용 Avro 인코더로 만든다(ADR-0357 결정 1·4). 설정 파일이 없거나 주제가 없으면 시작하지 않는다.
 // 시작 확인(결정 5)은 프로세스 레지스트리가 생긴 뒤 관리 포트를 열기 전에 한다(아래). 다름·404면 끝낸다
-const avroEncoder = createAvroEncoder({ schemaIds: readSchemaIdsFile(process.env), schemas: avroSchemas, produces: [{ topic: TRADE_ORDERS_TOPIC, record: ORDER_EVENT_RECORD }] });
+const avroEncoder = createAvroEncoder({ schemaIds: readSchemaIdsFile(process.env), schemas: avroSchemas, produces: [{ topic: TRADE_ORDERS_TOPIC, record: ORDER_EVENT_RECORD }, ...SEAT_TOPIC_PRODUCES] });
 
 const saleMarks = new DrizzleSeatRebuildSource(serviceDatabase);
 const relay = await startPurchaseRelay({
@@ -98,6 +98,7 @@ const relay = await startPurchaseRelay({
   // 회차 취소 환불 반복이 읽는 환경 값(결제 HTTP·티켓 gRPC·정비 URL 등). 빠지면 relay-app이 시작하지 않는다
   env: process.env,
   orderEventCodec: avroOrderEventCodec(avroEncoder),
+  tradeEventCodec: avroTradeEventCodec(avroEncoder),
 });
 
 // 종료: 반복을 멈추고 Lease를 놓은 뒤 연결을 닫는다(종료 대기 30초 안, docs/devops.md §6.4).

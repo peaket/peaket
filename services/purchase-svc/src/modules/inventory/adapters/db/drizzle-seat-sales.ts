@@ -1,6 +1,9 @@
 // 판매 확정(Hard Sale) 저장소의 purchase DB 구현(Drizzle, BUILD_ORDER PRF-140 ①, 규칙은 docs/features/seat-hold.md §6 'Hard Sale 저장소의 첫 구현').
 // 트랜잭션은 모두 READ COMMITTED 하나고(서버 기본값에 기대지 않고 직접 고른다), 잠그는 순서는 한도 행(purchase_quota) → 좌석 행(seat_sale, 좌석 ID 순)이다.
 // 좌석 ID 묶음은 `array[$1::uuid, …]`로 넘긴다(drizzle의 sql 템플릿은 배열 값을 나열로 펼치므로 uuid[] 매개변수 하나로 넘길 수 없다).
+// 판매 사건(trade.seats SeatEvent, ADR-0645): 주문 상태와 함께 바뀌는 판매(…In 연산)의 사건은 뒤따르는 주문 전이 함수가 주문 사건과 한 문장으로 쓴다
+// (그 주문의 좌석 등급·구역을 이미 읽는다). 이 저장소가 스스로 쓰는 것은 returnSold의 RETURNED뿐이다. 트랜잭션을 스스로 여는 reserve·markSold·releasePending은
+// 사건을 내지 않으므로 운영에서 부르지 않는다(운영 조립은 …In 연산만 쓴다).
 import type { Database, DbTransaction } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { SeatSales } from '../../domain/ports.js';
@@ -12,8 +15,10 @@ import {
   type ReserveResult,
   type SeatSaleOrder,
   type SeatSaleRelease,
+  type SeatSaleReturn,
   sortedSeatIds,
 } from '../../domain/seat-sale.js';
+import type { OutboxSeatSaleEvents } from '../seat-sale-events.js';
 
 /** 트랜잭션을 되돌리려고 던지는 표지. 바깥에서 받아 결과로 돌려준다(오류가 아니다) */
 class Rollback extends Error {
@@ -45,7 +50,11 @@ const lockedRows = (eventId: string, orderId: string, seatIds: readonly string[]
   order by seat_id for update`;
 
 export class DrizzleSeatSales implements SeatSales {
-  constructor(private readonly database: Database) {}
+  /** events를 주지 않으면 RETURNED 사건을 내지 않는다(시험 조립. 좌석을 되돌리는 운영 조립은 늘 준다) */
+  constructor(
+    private readonly database: Database,
+    private readonly events?: OutboxSeatSaleEvents,
+  ) {}
 
   async quotaUsed(input: { accountId: string; eventId: string }): Promise<number | undefined> {
     const r = await this.database.db.execute(sql`
@@ -94,7 +103,7 @@ export class DrizzleSeatSales implements SeatSales {
    */
   async releasePendingIn(tx: DbTransaction, release: SeatSaleRelease): Promise<number> {
     assertSeatSaleRelease(release);
-    return settleIn(tx, release, deletePending(release));
+    return (await settleIn(tx, release, deletePending(release))).length;
   }
 
   /**
@@ -152,29 +161,38 @@ export class DrizzleSeatSales implements SeatSales {
 
   async releasePending(release: SeatSaleRelease): Promise<number> {
     assertSeatSaleRelease(release);
-    return this.#settle(release, deletePending(release));
+    return this.database.transaction(async (tx) => (await settleIn(tx, release, deletePending(release))).length, TX);
   }
 
-  async returnSold(release: SeatSaleRelease): Promise<number> {
+  async returnSold(release: SeatSaleReturn): Promise<number> {
     assertSeatSaleRelease(release);
     const seatIds = sortedSeatIds(release.seatIds);
-    return this.#settle(release, (tx) =>
+    const returnRows = (tx: DbTransaction) =>
       tx.execute(sql`
         with locked as (${lockedRows(release.eventId, release.orderId, seatIds, 'SOLD', release.accountId)})
         update seat_sale s set status = 'RETURNED'
         from locked l
         where s.event_id = ${release.eventId}::uuid and s.order_id = ${release.orderId}::uuid and s.seat_id = l.seat_id and s.status = 'SOLD'
-        returning s.seat_id`),
-    );
+        returning s.seat_id`);
+    return this.database.transaction(async (tx) => {
+      const returned = await settleIn(tx, release, returnRows);
+      await this.#publishReturned(tx, release, returned);
+      return returned.length;
+    }, TX);
   }
 
-  /**
-   * 한도를 되돌리는 두 연산의 공통 길: 한도 행을 먼저 잠그고(reserve와 같은 차례) 그 계정이 넣은 좌석 행만 바꾼 뒤 바뀐 행 수만큼 줄인다.
-   * 다른 계정을 넘기면 좌석 행이 잡히지 않아 0행이고 어느 한도 행도 줄지 않는다
-   */
-  #settle(release: SeatSaleRelease, change: (tx: DbTransaction) => Promise<{ rows: unknown[] }>): Promise<number> {
-    return this.database.transaction((tx) => settleIn(tx, release, change), TX);
+  /** 실제로 돌아온 좌석의 RETURNED 사건을 트랜잭션의 마지막 문장으로 쓴다. 바뀐 행이 없으면(두 번째 호출) 내지 않는다 */
+  async #publishReturned(tx: DbTransaction, release: SeatSaleReturn, returnedSeatIds: readonly string[]): Promise<void> {
+    if (!this.events || returnedSeatIds.length === 0) return;
+    const placeOf = new Map((release.places ?? []).map((p) => [p.seatId, p]));
+    const seats = returnedSeatIds.map((id) => {
+      const place = placeOf.get(id);
+      if (!place) throw new Error('돌아온 좌석의 등급·구역을 받지 못해 RETURNED 사건을 만들지 못한다(코드 오류)');
+      return place;
+    });
+    await this.events.publish(tx, { type: 'RETURNED', eventId: release.eventId, seats });
   }
+
 }
 
 /** 판매 예약 입력 검사(DB에 가기 전)와 정렬한 좌석·한도·기한 */
@@ -250,14 +268,14 @@ function deletePending(release: SeatSaleRelease): (tx: DbTransaction) => Promise
 
 /**
  * 한도를 되돌리는 연산의 공통 문장들(주어진 트랜잭션 안): 한도 행을 먼저 잠그고(reserve와 같은 차례) 그 계정이 넣은 좌석 행만 바꾼 뒤 바뀐 행 수만큼 줄인다.
- * 다른 계정을 넘기면 좌석 행이 잡히지 않아 0행이고 어느 한도 행도 줄지 않는다
+ * 다른 계정을 넘기면 좌석 행이 잡히지 않아 0행이고 어느 한도 행도 줄지 않는다. 바뀐 좌석 ID를 돌려준다
  */
-async function settleIn(tx: DbTransaction, release: SeatSaleRelease, change: (tx: DbTransaction) => Promise<{ rows: unknown[] }>): Promise<number> {
+async function settleIn(tx: DbTransaction, release: SeatSaleRelease, change: (tx: DbTransaction) => Promise<{ rows: unknown[] }>): Promise<string[]> {
   await tx.execute(sql`select 1 from purchase_quota where account_id = ${release.accountId}::uuid and event_id = ${release.eventId}::uuid for update`);
-  const changed = (await change(tx)).rows.length;
-  if (changed > 0) {
+  const changed = ((await change(tx)).rows as { seat_id: string }[]).map((r) => r.seat_id);
+  if (changed.length > 0) {
     await tx.execute(sql`
-      update purchase_quota set used = greatest(used - ${changed}::int, 0)
+      update purchase_quota set used = greatest(used - ${changed.length}::int, 0)
       where account_id = ${release.accountId}::uuid and event_id = ${release.eventId}::uuid`);
   }
   return changed;

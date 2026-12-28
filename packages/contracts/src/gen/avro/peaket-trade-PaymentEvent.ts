@@ -197,15 +197,7 @@ export const tradePaymentEvent: Readonly<Record<string, unknown>> = {
           "logicalType": "timestamp-millis"
         }
       ],
-      "default": null,
-      "x-present-when": [
-        {
-          "type": [
-            "AWAITING_DEPOSIT",
-            "DEPOSIT_REVERSED"
-          ]
-        }
-      ]
+      "default": null
     },
     {
       "name": "orderKind",

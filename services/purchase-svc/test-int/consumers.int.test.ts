@@ -59,6 +59,8 @@ import { accountActor, iso, newOrderInput } from './order-fixtures.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { seatEventKeyOf } from './seat-stream.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
+import { seatEventsReaderFromEnv } from '../src/modules/inventory/adapters/seat-events-reader.js';
 
 const DAY = 86_400_000;
 const PRICES = { R: 99_000, S: 132_000 } as const;
@@ -190,6 +192,7 @@ function running(): Promise<PurchaseConsumers> {
       ledger: new DrizzleSeatHoldLedger(database),
       applyPaymentResult: app().apply,
       mergedAccounts: new DrizzleMergedAccounts({ database }),
+      readers: { seats: seatEventsReaderFromEnv({ PEAKET_ENV: 'local' }), payments: paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }) },
       registry: new PlatformMetrics('purchase-svc').registry,
       logger: { warn: (_o, msg) => void consumerWarnings.push(String(msg)) },
     });

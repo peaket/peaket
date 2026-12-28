@@ -61,6 +61,7 @@ import {
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { until, warmHotPool } from './support.js';
+import { paymentEventsReaderFromEnv } from '../../purchase-svc/src/modules/booking/adapters/payment-events-reader.js';
 
 const WEB = 'https://www.it.example';
 const SIM_KEY = 'sim_sk_merch_e2e';
@@ -397,12 +398,12 @@ describe('굿즈 결제 실제 연결(core-svc → payment-svc → 시뮬레이�
     const reg = new PlatformMetrics('purchase-svc');
     const skips = new PromPaymentEventSkipSignals().register(reg.registry);
     let applied = 0;
-    const handler = new PaymentResultHandler({ execute: async () => void applied++ } as never, skips);
+    const handler = new PaymentResultHandler({ execute: async () => void applied++ } as never, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }), skips);
     let offset = 0n;
     for (const m of outByJson) {
       offset += 1n;
       const msg: ConsumedMessage = { topic: 'trade.payments', partition: 0, offset, key: m.msg_key, value: m.payload, headers: {}, timestamp: Date.now() };
-      await handler.handle(handler.decode(msg), msg);
+      await handler.handle(await handler.decode(msg), msg);
     }
     expect(applied).toBe(0);
     const metric = (await reg.registry.getSingleMetric('payment_result_skipped_total')!.get()).values;

@@ -18,6 +18,7 @@ import {
 } from '../src/modules/booking/index.js';
 import { EVENT } from './order-cases.js';
 import { CARD_BIN, EVENT_KEY, ORDER_ID, OTHER_ORDER_ID, PAYMENT_METHOD_REF, paymentEvent, wireEvent } from './payment-result-cases.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
 
 let offset = 0n;
 /** trade.payments 레코드 하나(Kafka 키는 회차) */
@@ -43,7 +44,7 @@ function fakeApply(answer: (e: PaymentResultEvent, n: number) => ApplyPaymentRes
       return a;
     },
   };
-  return { handler: new PaymentResultHandler(apply), seen };
+  return { handler: new PaymentResultHandler(apply, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' })), seen };
 }
 
 /** 보류 표 가짜(같은 키의 뒤 사건도 보류하는지 본다) */
@@ -84,13 +85,13 @@ async function partitionOf(handler: PaymentResultHandler) {
 }
 
 describe('PaymentResultHandler.decode: JSON 대역 → 계약 zod → 도메인 사건', () => {
-  test('FR011_계약 모양 값은 {kind: event, event}이고, 조사용 가명 칸(paymentMethodRef·cardBin)은 버린다 [ASVS v5.0.0-2.2.1]', () => {
+  test('FR011_계약 모양 값은 {kind: event, event}이고, 조사용 가명 칸(paymentMethodRef·cardBin)은 버린다 [ASVS v5.0.0-2.2.1]', async () => {
     expect(TRADE_PAYMENTS_TOPIC).toBe('trade.payments');
     const v = wireEvent();
     // 시험 재료가 계약을 지나는지 먼저 본다
     expect(PaymentEvent.safeParse(v).success).toBe(true);
     const { handler } = fakeApply();
-    const r = handler.decode(consumed(jsonValue(v)));
+    const r = await handler.decode(consumed(jsonValue(v)));
     expect(r).toEqual({ kind: 'event', event: paymentEvent() });
     if (r.kind !== 'event') throw new Error('event여야 한다');
     expect(Object.keys(r.event)).not.toContain('paymentMethodRef');
@@ -99,11 +100,11 @@ describe('PaymentResultHandler.decode: JSON 대역 → 계약 zod → 도메인 
     expect(JSON.stringify(r)).not.toContain(CARD_BIN);
   });
 
-  test('FR011_refMissing이 없으면 계약 기본값 거짓이다. 선택 칸(payMethodCategory·result·failureCategory·latencyMs)이 없으면 사건에도 없다', () => {
+  test('FR011_refMissing이 없으면 계약 기본값 거짓이다. 선택 칸(payMethodCategory·result·failureCategory·latencyMs)이 없으면 사건에도 없다', async () => {
     const { handler } = fakeApply();
     const v = wireEvent();
     for (const k of ['refMissing', 'payMethodCategory', 'result', 'failureCategory', 'latencyMs', 'paymentMethodRef', 'cardBin']) delete v[k];
-    const r = handler.decode(consumed(jsonValue(v)));
+    const r = await handler.decode(consumed(jsonValue(v)));
     expect(r.kind).toBe('event');
     if (r.kind !== 'event') return;
     expect(r.event.refMissing).toBe(false);
@@ -111,30 +112,30 @@ describe('PaymentResultHandler.decode: JSON 대역 → 계약 zod → 도메인 
     expect(r.event).toMatchObject({ orderId: ORDER_ID, eventSeq: 3, eventKey: EVENT_KEY, amount: paymentEvent().amount });
   });
 
-  test('PT2_FAILED 사건의 failureCategory·result를 그대로 옮기고, refMissing 참도 그대로다', () => {
+  test('PT2_FAILED 사건의 failureCategory·result를 그대로 옮기고, refMissing 참도 그대로다', async () => {
     const { handler } = fakeApply();
-    const r = handler.decode(consumed(jsonValue(wireEvent({ type: 'FAILED', result: 'DECLINED', failureCategory: 'THROTTLED', refMissing: true }))));
+    const r = await handler.decode(consumed(jsonValue(wireEvent({ type: 'FAILED', result: 'DECLINED', failureCategory: 'THROTTLED', refMissing: true }))));
     expect(r).toEqual({ kind: 'event', event: paymentEvent({ type: 'FAILED', result: 'DECLINED', failureCategory: 'THROTTLED', refMissing: true }) });
   });
 
-  test('FR011_사건 종류 여덟 모두 event로 읽는다(건너뛰기·보류는 쓰임새가 정한다)', () => {
+  test('FR011_사건 종류 여덟 모두 event로 읽는다(건너뛰기·보류는 쓰임새가 정한다)', async () => {
     const { handler } = fakeApply();
     for (const type of PAYMENT_EVENT_TYPES) {
-      const r = handler.decode(consumed(jsonValue(wireEvent({ type }))));
+      const r = await handler.decode(consumed(jsonValue(wireEvent({ type }))));
       expect(r, type).toEqual({ kind: 'event', event: paymentEvent({ type }) });
     }
   });
 
-  test('FR011_오프셋이 붙은 occurredAt(+09:00)도 지나고 글 그대로 옮긴다', () => {
+  test('FR011_오프셋이 붙은 occurredAt(+09:00)도 지나고 글 그대로 옮긴다', async () => {
     const { handler } = fakeApply();
     const occurredAt = '2026-11-05T12:00:05.000+09:00';
-    expect(handler.decode(consumed(jsonValue(wireEvent({ occurredAt }))))).toEqual({ kind: 'event', event: paymentEvent({ occurredAt }) });
+    expect(await handler.decode(consumed(jsonValue(wireEvent({ occurredAt }))))).toEqual({ kind: 'event', event: paymentEvent({ occurredAt }) });
   });
 
-  test('FR011_계약에 없는 칸은 도메인 사건에 옮기지 않는다(뒤 판 계약이 칸을 더해도 읽는다)', () => {
+  test('FR011_계약에 없는 칸은 도메인 사건에 옮기지 않는다(뒤 판 계약이 칸을 더해도 읽는다)', async () => {
     // 정본 모호: 모르는 칸을 거절할지 버릴지 정본에 없다. 계약 zod가 object(엄격 아님)라 버리는 것으로 본다
     const { handler } = fakeApply();
-    const r = handler.decode(consumed(jsonValue(wireEvent({ futureField: 'x', journeyId: 'jny-1' }))));
+    const r = await handler.decode(consumed(jsonValue(wireEvent({ futureField: 'x', journeyId: 'jny-1' }))));
     expect(r).toEqual({ kind: 'event', event: paymentEvent() });
   });
 });
@@ -178,19 +179,18 @@ describe('PaymentResultHandler.decode: 모양이 틀린 값은 던지지 않고 
     async (_name, value, key, businessKey) => {
       const { handler, seen } = fakeApply();
       const m = consumed(value, key);
-      let r: PaymentResultRecord | undefined;
-      expect(() => (r = handler.decode(m))).not.toThrow();
-      expect(r!.kind).toBe('bad');
-      expect(handler.keyOf(r!, m)).toBe(businessKey);
-      expect(handler.eventKeyOf(r!)).toBeUndefined();
-      await expect(handler.handle(r!, m)).rejects.toThrow(RangeError);
+      const r = await handler.decode(m);
+      expect(r.kind).toBe('bad');
+      expect(handler.keyOf(r, m)).toBe(businessKey);
+      expect(handler.eventKeyOf(r)).toBeUndefined();
+      await expect(handler.handle(r, m)).rejects.toThrow(RangeError);
       expect(seen).toEqual([]);
     },
   );
 
-  test('FR011_bad의 까닭(error)에는 사건 값(조사용 가명·카드 BIN)을 싣지 않는다', () => {
+  test('FR011_bad의 까닭(error)에는 사건 값(조사용 가명·카드 BIN)을 싣지 않는다', async () => {
     const { handler } = fakeApply();
-    const r = handler.decode(consumed(jsonValue(wireEvent({ amount: 'x' }))));
+    const r = await handler.decode(consumed(jsonValue(wireEvent({ amount: 'x' }))));
     expect(r.kind).toBe('bad');
     if (r.kind !== 'bad') return;
     expect(typeof r.error).toBe('string');
@@ -201,20 +201,20 @@ describe('PaymentResultHandler.decode: 모양이 틀린 값은 던지지 않고 
 });
 
 describe('PaymentResultHandler: 업무 키·중복 제거 키·handle', () => {
-  test('PT48_업무 키는 주문 ID다(Kafka 키는 회차라 인기 회차가 한 파티션에 몰려도 주문마다 따로 처리한다, ADR-0142)', () => {
+  test('PT48_업무 키는 주문 ID다(Kafka 키는 회차라 인기 회차가 한 파티션에 몰려도 주문마다 따로 처리한다, ADR-0142)', async () => {
     const { handler } = fakeApply();
     const m = consumed(jsonValue(wireEvent()), EVENT);
-    expect(handler.keyOf(handler.decode(m), m)).toBe(ORDER_ID);
+    expect(handler.keyOf(await handler.decode(m), m)).toBe(ORDER_ID);
     const m2 = consumed(jsonValue(wireEvent({ orderId: OTHER_ORDER_ID })), EVENT);
-    expect(handler.keyOf(handler.decode(m2), m2)).toBe(OTHER_ORDER_ID);
+    expect(handler.keyOf(await handler.decode(m2), m2)).toBe(OTHER_ORDER_ID);
     // 이미 만든 레코드의 키(메시지 없이)
     expect(handler.keyOf({ kind: 'event', event: paymentEvent() })).toBe(ORDER_ID);
     expect(handler.keyOf({ kind: 'bad', key: 'bad:x', error: '까닭' })).toBe('bad:x');
   });
 
-  test('ADR0052_중복 제거 키는 event면 eventKey, bad면 없다', () => {
+  test('ADR0052_중복 제거 키는 event면 eventKey, bad면 없다', async () => {
     const { handler } = fakeApply();
-    expect(handler.eventKeyOf(handler.decode(consumed(jsonValue(wireEvent()))))).toBe(EVENT_KEY);
+    expect(handler.eventKeyOf(await handler.decode(consumed(jsonValue(wireEvent()))))).toBe(EVENT_KEY);
     expect(handler.eventKeyOf({ kind: 'event', event: paymentEvent({ eventKey: '0190f3a1-7c2e-7f00-8000-0000000000e8' }) })).toBe('0190f3a1-7c2e-7f00-8000-0000000000e8');
     expect(handler.eventKeyOf({ kind: 'bad', key: ORDER_ID, error: '까닭' })).toBeUndefined();
   });
@@ -222,7 +222,7 @@ describe('PaymentResultHandler: 업무 키·중복 제거 키·handle', () => {
   test('FR011_handle(event)은 쓰임새 execute를 그 사건으로 한 번 부르고 결과는 버린다(SKIPPED여도 끝)', async () => {
     const { handler, seen } = fakeApply(() => ({ status: 'SKIPPED', reason: 'DUPLICATE' }));
     const m = consumed(jsonValue(wireEvent()));
-    await expect(handler.handle(handler.decode(m), m)).resolves.toBeUndefined();
+    await expect(handler.handle(await handler.decode(m), m)).resolves.toBeUndefined();
     expect(seen).toEqual([paymentEvent()]);
   });
 
@@ -235,7 +235,7 @@ describe('PaymentResultHandler: 업무 키·중복 제거 키·handle', () => {
     for (const err of [new PaymentResultHeld('AMOUNT_MISMATCH', ORDER_ID, 'APPROVED'), new PaymentResultConflict(ORDER_ID), Object.assign(new Error('connection terminated'), { code: '57P01' })]) {
       const { handler } = fakeApply(() => err);
       const m = consumed(jsonValue(wireEvent()));
-      await expect(handler.handle(handler.decode(m), m)).rejects.toBe(err);
+      await expect(handler.handle(await handler.decode(m), m)).rejects.toBe(err);
     }
   });
 });

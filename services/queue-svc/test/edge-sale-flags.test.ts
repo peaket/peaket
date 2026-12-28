@@ -10,6 +10,7 @@ import { saleEndOf } from '../src/modules/entry/domain/queue.js';
 import { ApplySaleChange, EDGE_FLAG_RESYNC_MS, type EdgeFlagEntry, EdgeFlagsUnavailable, edgeSyncPausedFromEnv, EventSaleChangedHandler, MemoryEdgeSaleFlags, MemorySaleStates } from '../src/modules/sale/index.js';
 import { edgeSaleFlagsCases, type EdgeStore, edgeWorld, EXPIRY_CAP_AT_NOW, NOW, rejection, type RejectReason } from './edge-sale-flags-cases.js';
 import { saleEvent } from './sale-state-cases.js';
+import { seatsEventReaderFromEnv } from '../src/modules/sale/inbound/sale-events-reader.js';
 
 /** 회차를 골라 거절하는 대역. 실제 쓰기 함수의 REJECTED처럼 저장하지 않고 까닭을 올린다 */
 class RejectingEdgeSaleFlags extends MemoryEdgeSaleFlags implements EdgeStore {
@@ -61,9 +62,9 @@ describe('엣지 매진 표시의 멈춤 스위치와 처리기(HOT-011, ADR-021
   test('Q-T63_처리기는엣지가실패해도_일시실패로던지지않는다(파티션의다른회차사건을막지않게)', async () => {
     const w = await edgeWorld(new RejectingEdgeSaleFlags());
     w.edge.failWith = new EdgeFlagsUnavailable(new Error('잠시 안 됨'));
-    const handler = new EventSaleChangedHandler(w.apply);
+    const handler = new EventSaleChangedHandler(w.apply, seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }));
     const value = Buffer.from(JSON.stringify(saleEvent(w.eventId, { status: 'SOLD_OUT', version: 1 })));
-    const r = handler.decode({ topic: 'trade.seats', partition: 0, offset: 1n, key: w.eventId, value, headers: {}, timestamp: 0 });
+    const r = await handler.decode({ topic: 'trade.seats', partition: 0, offset: 1n, key: w.eventId, value, headers: {}, timestamp: 0 });
     await expect(handler.handle(r)).resolves.toBeUndefined();
   });
 });

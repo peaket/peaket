@@ -24,6 +24,7 @@ import {
   type Registry,
   systemClock,
 } from '@peaket/platform';
+import type { EventValueReader } from '@peaket/platform/avro';
 import { runKeyedConsumer } from '@peaket/platform/stream-worker';
 import {
   ACCOUNTS_MERGED_TOPIC,
@@ -152,6 +153,8 @@ export interface PurchaseConsumersOptions {
   paymentDatabase?: Database;
   /** 홀드 원장 쓰기(운영은 inventory DrizzleSeatHoldLedger) */
   ledger: SeatHoldLedger;
+  /** 두 토픽의 값 읽개(운영은 seatEventsReaderFromEnv·paymentEventsReaderFromEnv, 듣기 전에 만든다) */
+  readers: { seats: EventValueReader; payments: EventValueReader };
   /** 결제 결과 반영 쓰임새(운영은 booking ApplyPaymentResult, onOrderChanged에 기다림 표 notify를 넘겨 만든다) */
   applyPaymentResult: Pick<ApplyPaymentResult, 'execute'>;
   /** 계정 병합 대응표 쓰기(운영은 DrizzleMergedAccounts). identity.accounts-merged를 받아 흡수 계정 PK로 한 행만 쓴다 */
@@ -175,8 +178,8 @@ export interface PurchaseConsumers {
 
 /**
  * 소비자 셋을 건다(runKeyedConsumer 셋, service 'purchase-svc').
- * - 원장 적재: groupId HOLD_LEDGER_GROUP(env), topics [SEAT_TOPIC('trade.seats')], handler new SeatHoldLedgerHandler(ledger)
- * - 결제 결과: groupId ORDER_SAGA_GROUP(env), topics [TRADE_PAYMENTS_TOPIC('trade.payments')], handler new PaymentResultHandler(applyPaymentResult, 건너뜀 지표)
+ * - 원장 적재: groupId HOLD_LEDGER_GROUP(env), topics [SEAT_TOPIC('trade.seats')], handler new SeatHoldLedgerHandler(ledger, readers.seats)
+ * - 결제 결과: groupId ORDER_SAGA_GROUP(env), topics [TRADE_PAYMENTS_TOPIC('trade.payments')], handler new PaymentResultHandler(applyPaymentResult, readers.payments, 건너뜀 지표)
  * - 계정 병합: groupId ACCOUNT_MERGE_GROUP(env), topics [ACCOUNTS_MERGED_TOPIC('identity.accounts-merged')], handler new AccountMergedHandler(mergedAccounts)
  * 원장 적재는 held = drizzleHeldEventStore(database, clock)을 쓰고, 결제 결과·계정 병합은 paymentDatabase가 있으면 그 풀의 held를 쓴다.
  * registry가 있으면 heldCounts = heldEventCounts(database), auth·startAt·logger를 그대로 넘긴다
@@ -195,13 +198,13 @@ export function startPurchaseConsumers(o: PurchaseConsumersOptions): PurchaseCon
     logger: o.logger,
     startAt: o.startAt,
   };
-  const ledger = runKeyedConsumer({ ...base, held, groupId: HOLD_LEDGER_GROUP(o.env), topics: [SEAT_TOPIC], handler: new SeatHoldLedgerHandler(o.ledger) });
+  const ledger = runKeyedConsumer({ ...base, held, groupId: HOLD_LEDGER_GROUP(o.env), topics: [SEAT_TOPIC], handler: new SeatHoldLedgerHandler(o.ledger, o.readers.seats) });
   // 결제 결과 소비자는 전용 풀의 보류 표를 쓴다(없으면 기존 공유 풀). 표는 같은 DB의 held_event라 어느 풀이나 써도 된다
   const paymentHeld = o.paymentDatabase ? drizzleHeldEventStore(o.paymentDatabase, clock) : held;
   // 결제 결과는 키(주문)마다 한 건씩 48개까지 동시에 처리한다(BAT-031). 파드마다 파티션 하나를 받으므로 DB 연결 48개와 같다
   // 굿즈·부가 상품 결제(orderKind MERCH)는 반영하지 않고 payment_result_skipped_total{reason}로 센다(ADR-0299 결정 4). 레지스트리가 없으면 세지 않는다
   const skips = o.registry ? new PromPaymentEventSkipSignals().register(o.registry) : undefined;
-  const saga = runKeyedConsumer({ ...base, maxKeys: 48, held: paymentHeld, groupId: ORDER_SAGA_GROUP(o.env), topics: [TRADE_PAYMENTS_TOPIC], handler: new PaymentResultHandler(o.applyPaymentResult, skips) });
+  const saga = runKeyedConsumer({ ...base, maxKeys: 48, held: paymentHeld, groupId: ORDER_SAGA_GROUP(o.env), topics: [TRADE_PAYMENTS_TOPIC], handler: new PaymentResultHandler(o.applyPaymentResult, o.readers.payments, skips) });
   // 계정 병합(IR-02): 흡수 계정 키로 한 행만 쓰는 작은 소비자다. 결제 결과와 같은 보류 표를 쓴다
   const merges = runKeyedConsumer({ ...base, held: paymentHeld, groupId: ACCOUNT_MERGE_GROUP(o.env), topics: [ACCOUNTS_MERGED_TOPIC], handler: new AccountMergedHandler(o.mergedAccounts) });
   const started = Promise.all([ledger.started, saga.started, merges.started]).then(() => undefined);

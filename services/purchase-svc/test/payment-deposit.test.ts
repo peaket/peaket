@@ -24,6 +24,7 @@ import {
   paymentStateToResultEvent,
 } from '../src/modules/booking/index.js';
 import { PaymentResultHandler } from '../src/modules/booking/inbound/payment-result.handler.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
 
 const ORDER = '0195f3a0-0000-7000-8000-000000000021';
 const EVENT = '0195f3a0-0000-7000-8000-000000000022';
@@ -113,10 +114,10 @@ describe('입금 대기 전이', () => {
     expect(depositDueMissing).not.toHaveBeenCalled();
   });
 
-  test('P-T36_처리기는 사건의 입금 기한을 도메인 값으로 옮긴다', () => {
-    const handler = new PaymentResultHandler({ execute: vi.fn() } as never);
+  test('P-T36_처리기는 사건의 입금 기한을 도메인 값으로 옮긴다', async () => {
+    const handler = new PaymentResultHandler({ execute: vi.fn() } as never, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
     const value = Buffer.from(JSON.stringify({ ...event(), occurredAt: new Date(NOW).toISOString() }));
-    const r = handler.decode({ topic: 'trade.payments', partition: 0, offset: 0n, key: EVENT, value, headers: {}, timestamp: NOW });
+    const r = await handler.decode({ topic: 'trade.payments', partition: 0, offset: 0n, key: EVENT, value, headers: {}, timestamp: NOW });
     expect(r).toMatchObject({ kind: 'event', event: { depositDueAt: DUE } });
   });
 

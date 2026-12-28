@@ -91,6 +91,7 @@ import { HarnessCompensation } from './compensation-adapter.js';
 import type { SpecAction } from './actions.js';
 import { PgProxy } from './pg-proxy.js';
 import { ak, compareState, enabled, initState, invariantViolations, type MState, op, PGS, po, type Scope, specNext, type SpecMove } from './spec.js';
+import { paymentEventsReaderFromEnv } from '../../src/modules/booking/adapters/payment-events-reader.js';
 
 /** 시드한 난수(mulberry32). 같은 시드면 같은 갈래를 고른다(코드 리뷰 M9) */
 export function seededRandom(seed: number): () => number {
@@ -405,7 +406,7 @@ export class PaymentSystem {
       log: noop(),
       clock,
     } as never);
-    this.#results = new PaymentResultHandler(this.#apply);
+    this.#results = new PaymentResultHandler(this.#apply, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
     // 결과 당기기 대상 고르기는 회차를 가리지 않는다: 이 실행의 주문만 돌려주고, 잡힌 다른 실행의 행은 멀리 미룬다(앞 실행이 남긴 행이 끼지 않게)
     const pull = new DrizzlePaymentPull({ database: pdb, clock });
     this.#pullTargets = {
@@ -1078,7 +1079,7 @@ export class PaymentSystem {
     ).rows;
     for (const r of rows) {
       const m: ConsumedMessage = { topic: 'trade.payments', partition: 0, offset: BigInt(r.seq), key: this.eventId, value: r.payload, headers: {}, timestamp: this.clock.now() };
-      await this.#results.handle(this.#results.decode(m), m);
+      await this.#results.handle(await this.#results.decode(m), m);
       ids.deliveredSeq = Number(r.seq);
     }
   }

@@ -15,6 +15,8 @@ import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
 import { type Clock, createDatabase, createHotRedis, createService, type Database, FunnelStageSignals, HotPathMetrics, type HotRedis, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, type PlatformService, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { avroSchemas } from '@peaket/contracts/avro';
+import { checkProducerSchemas, SCHEMA_IDS_FILE_ENV } from '@peaket/platform/avro';
 import { AppModule } from './app.module.js';
 import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
@@ -38,6 +40,7 @@ import {
   CheckEventPgAssignment,
   confirmRunnerDatabaseOptions,
   createPgHttp,
+  avroPaymentEventCodec,
   DrizzleConfirmJobs,
   DrizzleEntryPause,
   DrizzlePaymentStore,
@@ -110,6 +113,7 @@ import {
   UNKNOWN_QUERY_CONCURRENCY,
   WEBHOOK_REQUEST_TIMEOUT_MS,
   webhookDatabaseOptions,
+  paymentEventEncoderFromEnv,
 } from './modules/payment/server.js';
 import {
   DenyAllAdminAuthz,
@@ -359,6 +363,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const portone = loadPortoneGatewayConfig(env);
   assertPgAdapters(env, { simulator: simulator !== undefined, toss: toss !== undefined });
   const guardConfig = loadPgCallGuardConfig(env);
+  // 결제 사건(trade.payments)의 공용 Avro 인코더(ADR-0645). 스키마 번호가 없으면 local·ci 밖에서는 듣기 전에 시작 실패다(D-T39 ③)
+  const paymentEventEncoder = paymentEventEncoderFromEnv(env);
   // 플랫폼 기본 결제사와 결제창 복귀 출처. 잘못된 값은 듣기 전에 시작 실패다(BUILD_ORDER PRF-190)
   const checkoutConfig = loadCheckoutConfig(env);
   // 포트원 채널의 하위 결제사 표. local·ci 밖에서 값이 빠졌거나, 플랫폼 기본값이 하위 결제사 규칙에 걸리면 듣기 전에 시작 실패다(배포 검사, P-T46 ③, BUILD_ORDER PRF-203)
@@ -523,7 +529,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   for (const warning of checkoutWarnings) service.logger.warn({ kind: 'payment-checkout-adapter' }, warning);
   const depositLog = paymentDepositLog(service.logger);
   const deposit = { cipher: virtualAccountCipher, log: depositLog, signals: depositSignals };
-  const confirmJobs = new DrizzleConfirmJobs({ database: confirmDatabase, clock: systemClock });
+  const confirmJobs = new DrizzleConfirmJobs({ database: confirmDatabase, clock: systemClock, codec: avroPaymentEventCodec(paymentEventEncoder) });
   // 결제사 서킷은 채널마다 하나이고 승인·조회·취소가 함께 쓴다. 값은 플랫폼 기본값 [가정](docs/features/payment.md §2 '결제사 서킷의 첫 구현', BUILD_ORDER PRF-200)
   const circuits = new BreakerPgCircuits({ service: SERVICE, registry: service.metrics.registry, logger: service.logger, clock: systemClock }).register(service.metrics.registry);
   circuitsRef = circuits;
@@ -575,6 +581,17 @@ export async function start(o: StartOptions): Promise<StartedService> {
   /** 승인 명령이 접수되면 승인 실행기가 100ms 주기를 기다리지 않고 바로 잡게 한다(실행기 생성 뒤 채운다) */
   let wakeConfirm: (() => void) | undefined;
   const acceptCommand = service.app.get(AcceptPaymentCommand);
+  // 생산자 시작 확인(ADR-0357 결정 5): 레지스트리의 스키마가 계약 판과 다르거나 그 번호를 모르면 듣기 전에 시작 실패다. 닿지 못하면 경고하고 계속한다.
+  // 번호 파일이 없는 것은 계약의 고정 번호로 내는 local·ci뿐이라 견줄 레지스트리도 없다
+  if (env[SCHEMA_IDS_FILE_ENV]) {
+    await checkProducerSchemas({
+      env,
+      encoder: paymentEventEncoder,
+      schemas: avroSchemas,
+      metrics: service.metrics.registry,
+      logger: { info: (o) => service.logger.info(o, '레지스트리 시작 확인을 건너뛴다(주소 없음, local·ci)'), warn: (o) => service.logger.warn(o, '레지스트리에 닿지 못해 설정의 스키마 ID로 계속한다') },
+    });
+  }
   const httpPorts = await service.listen();
   const grpc = await startGrpcServer({
     host: config.grpcHost,

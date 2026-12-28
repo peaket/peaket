@@ -28,8 +28,10 @@ const EVENT = randomUUID();
 const ADMISSION = newKey('it-adm-st16');
 const CONSENT = 'consent-2026.11_st16';
 const ORDER_SUBJECT = 'trade.orders-peaket.trade.OrderEvent';
+const SEAT_SUBJECT = 'trade.seats-peaket.trade.SeatEvent';
+const SALE_SUBJECT = 'trade.seats-peaket.trade.EventSaleChanged';
 const BEHAVIOR_SUBJECT = 'telemetry.behavior-peaket.telemetry.BehaviorSignal';
-const SCHEMA_IDS = { [ORDER_SUBJECT]: 23, [BEHAVIOR_SUBJECT]: 29 };
+const SCHEMA_IDS = { [ORDER_SUBJECT]: 23, [BEHAVIOR_SUBJECT]: 29, [SEAT_SUBJECT]: 31, [SALE_SUBJECT]: 32 };
 const PRICE = 77_000;
 /** 좌석 ID(주문 항목은 소문자 UUID여야 한다) */
 const SEAT_1 = randomUUID();

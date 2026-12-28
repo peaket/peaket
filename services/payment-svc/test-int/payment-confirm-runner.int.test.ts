@@ -41,6 +41,7 @@ import {
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { type GrpcStack, ledgerOf, msOf, newId, type PaymentRow, startGrpcStack, tossConfirm, type TossFixture, unary, until } from './support.js';
+import { paymentEventsReaderFromEnv } from '../../purchase-svc/src/modules/booking/adapters/payment-events-reader.js';
 
 /** 시뮬레이터의 멈춘 시계(승인 시각) */
 const SIM_NOW_MS = Date.parse('2026-11-09T01:00:00.000Z');
@@ -1121,9 +1122,9 @@ describe('사건 값과 결과 조회', () => {
     expect(row!.payload.toString('utf8')).not.toContain(f.paymentKey);
 
     const execute = vi.fn(async () => undefined);
-    const handler = new PaymentResultHandler({ execute } as unknown as ConstructorParameters<typeof PaymentResultHandler>[0]);
+    const handler = new PaymentResultHandler({ execute } as unknown as ConstructorParameters<typeof PaymentResultHandler>[0], paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
     const message: ConsumedMessage = { topic: row!.topic, partition: 0, offset: 0n, key: row!.msg_key, value: row!.payload, headers: {}, timestamp: h.clock.now() };
-    const record = handler.decode(message);
+    const record = await handler.decode(message);
     // 이 하네스에는 라벨 키가 없다. 시뮬레이터 카드 승인만 계산하지 못해 참이고, 카드 정보가 없는 나머지는 거짓이다(BUILD_ORDER HOT-145)
     expect(record).toMatchObject({ kind: 'event', event: { eventId: f.eventId, orderId: f.orderId, pg: 'SIMULATOR', type, amount: f.amount, refMissing: type === 'APPROVED', attemptNo: 1, eventSeq: 3, eventKey: paymentEventKey(f.paymentId, 3) } });
     expect(handler.keyOf(record)).toBe(f.orderId);
@@ -1140,8 +1141,8 @@ describe('사건 값과 결과 조회', () => {
 
     const [row] = await outboxOf(f);
     expect(PaymentEvent.safeParse(valueOf(row!)).success).toBe(true);
-    const handler = new PaymentResultHandler({ execute: vi.fn() } as unknown as ConstructorParameters<typeof PaymentResultHandler>[0]);
-    expect(handler.decode({ topic: row!.topic, partition: 0, offset: 0n, key: row!.msg_key, value: row!.payload, headers: {}, timestamp: h.clock.now() })).toMatchObject({ kind: 'event', event: { type: 'FAILED', failureCategory: 'EXPIRED', eventSeq: 2 } });
+    const handler = new PaymentResultHandler({ execute: vi.fn() } as unknown as ConstructorParameters<typeof PaymentResultHandler>[0], paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
+    expect(await handler.decode({ topic: row!.topic, partition: 0, offset: 0n, key: row!.msg_key, value: row!.payload, headers: {}, timestamp: h.clock.now() })).toMatchObject({ kind: 'event', event: { type: 'FAILED', failureCategory: 'EXPIRED', eventSeq: 2 } });
   });
 
   test('PRF181_거절된 결제의 ConfirmPayment 재전송 답과 BatchGetPayments에 실패 범주가 실리고, 순번·키는 나간 사건과 같으며 재전송은 아무것도 더 쓰지 않는다', async () => {

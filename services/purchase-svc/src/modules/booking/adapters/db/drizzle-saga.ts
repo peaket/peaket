@@ -437,8 +437,8 @@ export class DrizzleSaga implements SagaJobs, SagaOrders, ReserveTx, SagaFailure
           where order_id = ${input.orderId}::uuid and step = 'RESERVE'${leaseCond(input.leaseUntilMs)}
           returning order_id`);
         if (job.rows.length === 0) throw new SagaRollback(orderStateOf(await statusOf(tx, input.orderId)));
-        // T7(RESERVED 사건의 Outbox가 업무 문장의 마지막)
-        const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: 'T7', actor: input.actor });
+        // T7(RESERVED 사건과 좌석 PENDING 사건의 Outbox가 업무 문장의 마지막)
+        const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: 'T7', actor: input.actor, seatSale: { type: 'PENDING', seatIds: input.seatIds } });
         if (t.status !== 'APPLIED') throw new SagaRollback(orderStateOf(t.current));
         return { status: 'RESERVED' } as const;
       });
@@ -472,11 +472,16 @@ export class DrizzleSaga implements SagaJobs, SagaOrders, ReserveTx, SagaFailure
           returning id`);
         if (marked.rows.length === 0) throw new SagaRollback(staleOf(await statusOf(tx, input.orderId)));
         // T11: 판매 행 PENDING을 지우고 한도를 되돌린다(잠금 차례 한도 행 → 좌석 행)
-        if (input.release) await this.o.sales.releasePendingIn(tx, input.release);
+        const released = input.release ? await this.o.sales.releasePendingIn(tx, input.release) : 0;
         // 과금 없이 끝났다: 결제 키·거래 ID·토큰을 지운다
         await clearRefs(tx, input.orderId);
-        // T8·T11(FAILED 사건의 Outbox가 업무 문장의 마지막. T11은 결제 사건 순번 없이 받는다)
-        const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: input.transition, actor: input.actor });
+        // T8·T11(FAILED 사건과, 판매 행을 지웠으면 좌석 AVAILABLE 사건의 Outbox가 업무 문장의 마지막. T11은 결제 사건 순번 없이 받는다)
+        const t = await this.o.store.transition(tx, {
+          orderId: input.orderId,
+          transition: input.transition,
+          actor: input.actor,
+          ...(input.release && released > 0 ? { seatSale: { type: 'AVAILABLE', seatIds: input.release.seatIds } } : {}),
+        });
         if (t.status !== 'APPLIED') throw new SagaRollback(staleOf(t.current));
         return { status: 'FAILED' } as const;
       });

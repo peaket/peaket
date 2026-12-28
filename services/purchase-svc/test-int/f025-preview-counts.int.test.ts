@@ -33,7 +33,7 @@ const PER_SECOND_DIVISOR = 300;
 /** 계획 14절 1의 [가정] 상한 */
 const PAYING_COUNT_MAX = 10_000;
 /** purchase-svc 생산자 스키마 ID(시작할 때 PEAKET_SCHEMA_IDS_FILE이 필요하다, ADR-0357) */
-const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29 };
+const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29, 'trade.seats-peaket.trade.SeatEvent': 31, 'trade.seats-peaket.trade.EventSaleChanged': 32 };
 const schemaIdsFile = () => join(seatDir, 'schema-ids.json');
 const ADMISSION = newKey('it-f025-adm');
 const ecdh = (() => {

@@ -27,6 +27,18 @@ export interface DrizzleOrderStoreOptions {
   clock: Clock;
   /** 기본은 JSON 대역(jsonOrderEventCodec) */
   codec?: OrderEventCodec;
+  /** 판매 행이 함께 바뀐 좌석의 사건. 주지 않으면 내지 않는다(시험 조립. 운영 조립은 늘 준다, test/seat-sale-events.test.ts) */
+  seatEvents?: SeatSaleEvents;
+}
+
+/** inventory OutboxSeatSaleEvents의 모양: 판매 행이 바뀐 좌석의 사건을 Outbox 행으로 만든다 */
+export interface SeatSaleEvents {
+  messages(change: {
+    type: 'PENDING' | 'SOLD' | 'AVAILABLE';
+    eventId: string;
+    seats: readonly { seatId: string; tierId: string; sectionId: string }[];
+    occurredAtMs: number;
+  }): OutboxMessage[];
 }
 
 // ---- 입력 검사(DB에 가기 전) ----
@@ -137,6 +149,7 @@ function transitionOf(input: TransitionInput): OrderTransition & { from: OrderSt
   if (t.from === null) throw new RangeError('T1(주문 생성)은 createOrder로 한다');
   assertActor(input.actor);
   assertUuid(input.orderId, 'orderId');
+  if (input.seatSale !== undefined && orderEventType(t) === undefined) throw new RangeError(`주문 사건이 없는 전이에는 seatSale을 줄 수 없다: ${t.id}`);
   const seq = input.paymentEventSeq;
   if (PAYMENT_RESULT_TRANSITIONS.has(t.id)) {
     // T11은 순번 없이도 받는다(Saga가 승인 명령을 접수시키지 못한 채 승인 기한을 넘김, 결제 사건이 없다). 주면 다른 결제 결과 전이처럼 조건을 건다(PRF-165)
@@ -280,9 +293,22 @@ export class DrizzleOrderStore {
     const items = await itemsOf(tx, order.id);
     const message = buildOrderEvent({ order, items, transition: t, seq, occurredAtMs: now, reachedBefore, ...(input.refundAmount !== undefined ? { refundAmount: input.refundAmount } : {}) });
     if (!message) throw new Error(`사건 종류가 있는 전이인데 사건이 없다: ${t.id}`);
-    // ③ 마지막 문장
-    const [outboxId] = await writeOutbox(tx, this.o.clock, [{ topic: TRADE_ORDERS_TOPIC, key: order.eventId, payload: this.codec.encode(message) }]);
-    return { status: 'APPLIED', seq, order, outboxId: outboxId! };
+    // ③ 마지막 문장: 함께 바뀐 좌석의 판매 사건과 주문 사건을 한 번에 넣는다
+    const seatMessages = this.#seatSaleMessages(input.seatSale, order.eventId, items, now);
+    const outboxIds = await writeOutbox(tx, this.o.clock, [...seatMessages, { topic: TRADE_ORDERS_TOPIC, key: order.eventId, payload: this.codec.encode(message) }]);
+    return { status: 'APPLIED', seq, order, outboxId: outboxIds.at(-1)! };
+  }
+
+  /** 판매 행이 바뀐 좌석의 사건. 등급·구역은 주문 항목의 값이다 */
+  #seatSaleMessages(seatSale: TransitionInput['seatSale'], eventId: string, items: readonly OrderItem[], occurredAtMs: number): OutboxMessage[] {
+    if (!seatSale || !this.o.seatEvents) return [];
+    const itemOf = new Map(items.map((item) => [item.seatId, item]));
+    const seats = seatSale.seatIds.map((seatId) => {
+      const item = itemOf.get(seatId);
+      if (!item) throw new Error('판매 행이 바뀐 좌석이 주문 항목에 없다(코드 오류)');
+      return item;
+    });
+    return this.o.seatEvents.messages({ type: seatSale.type, eventId, seats, occurredAtMs });
   }
 
   /**

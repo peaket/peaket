@@ -10,7 +10,7 @@ import type { HoldInput, HoldResult, PriorityHoldInput, PriorityHoldResult, Repl
 import type { SeatLuaErrorCode, SeatLuaScript } from './lua-errors.js';
 import type { EndedSession, OpenSessionInput, OpenSessionResult, PresenceResult, PresenceTimingOptions, SessionEndedEntry, SessionEndReason, SessionStartedEntry, StoredSession, SweepSessionResult } from './purchase-session.js';
 import type { SectionRange } from './seat-layout.js';
-import type { ReserveInput, ReserveResult, SeatSaleOrder, SeatSaleRelease } from './seat-sale.js';
+import type { ReserveInput, ReserveResult, SeatSaleOrder, SeatSaleRelease, SeatSaleReturn } from './seat-sale.js';
 import type { LedgerHoldEvent, SeatStreamEntry, StreamDropReason, TradeTopic } from './seat-event.js';
 import type { PinInput, PinResult, ReleaseFailedInput, ReleaseFailedResult, RestorePriorityInput, RestorePriorityResult, RetireResult } from './pin.js';
 import type { RebuildFinishInput, RebuildHold, RebuildLedgerRow, RebuildPinnedOrder, RebuildSale, RebuildSaleOrder, RebuildSeat, RebuildStep } from './rebuild.js';
@@ -942,8 +942,8 @@ export interface SeatSales {
   markSold(order: SeatSaleOrder): Promise<number>;
   /** 승인 실패·기한 초과: 그 주문의 PENDING 행을 지우고 한도 행의 used를 지운 행 수만큼 줄인다(0 밑으로 내려가지 않는다). 지운 행 수 */
   releasePending(release: SeatSaleRelease): Promise<number>;
-  /** 취소·환불: 그 주문의 SOLD 행을 RETURNED로 바꾸고 used를 바꾼 행 수만큼 줄인다. 바꾼 행 수 */
-  returnSold(release: SeatSaleRelease): Promise<number>;
+  /** 취소·환불: 그 주문의 SOLD 행을 RETURNED로 바꾸고 used를 바꾼 행 수만큼 줄인다. 바뀐 좌석마다 RETURNED 사건을 같은 트랜잭션에 쓴다. 바꾼 행 수 */
+  returnSold(release: SeatSaleReturn): Promise<number>;
 }
 
 /**
@@ -975,7 +975,7 @@ export interface TradeEventPublisher {
   publish(records: TradeRecord[]): Promise<void>;
 }
 
-/** 사건 값 부호기. Avro 인코더(BAS-030)가 오기 전에는 JSON 대역(jsonTradeEventCodec)이다 */
+/** 사건 값 부호기. 운영은 avroTradeEventCodec이다(adapters/trade-events.ts) */
 export interface TradeEventCodec {
   encode(topic: TradeTopic, message: object): Buffer;
 }

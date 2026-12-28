@@ -1,6 +1,6 @@
 # ADR-0644: 로컬도 실시간 판매 표를 채우고, 부정 예매 조치의 판매 시작 시각은 판매 설정에서 읽는다
 
-- **상태**: 채택(2026-12-28, 소유자 지시. 세부는 추천 적용)
+- **상태**: 채택(2026-12-28, 소유자 지시. 세부는 추천 적용). 결정 2는 같은 날 [ADR-0645](0645-seat-sale-and-payment-events-in-avro.md)로 끝났다(두 서비스가 사건을 내고 로컬의 옮기기를 지움)
 - **관련**: SCR-026, SCR-027, FR-026, [ADR-0357](0357-producer-avro-encoder-schema-ids-startup-check-telemetry-topics.md) 결정 9, docs/features/control-tower.md §11, tools/local/README.md
 
 ## 맥락
@@ -18,5 +18,4 @@
 
 ## 결과와 남는 것
 
-- **좌석 판매 사건과 결제 사건의 Avro 전환이 남았다.** 그 전에는 운영의 판매 현황이 0석이다.
 - 판매 요약은 야간 집계(dbt)가 필요해 로컬에서는 회차가 끝난 뒤 503이다.

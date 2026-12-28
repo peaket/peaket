@@ -7,7 +7,8 @@
 // 보류 키는 회차 키와 다른 'bad:<회차 ID>'다: 판 번호로 거르므로 차례를 지킬 까닭이 없고, 그 회차의 뒤 정상 판을 함께 막지 않는다.
 // Kafka 구독 실행은 src/consumers가 맡는다(이 파일은 Kafka 클라이언트를 싣지 않는다).
 import { EventSaleChanged } from '@peaket/contracts/asyncapi';
-import type { ConsumedMessage, KeyedHandler } from '@peaket/platform';
+import { type ConsumedMessage, isTransientError, type KeyedHandler } from '@peaket/platform';
+import type { EventValueReader } from '@peaket/platform/avro';
 import type { EventSaleState } from '../domain/production.js';
 import type { EventSaleStateStore, EventSaleStatusEvent } from '../domain/event-sale-state.js';
 
@@ -16,16 +17,6 @@ const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** core가 읽는 칸만. status는 다섯 값 열거다(계약 EventSaleChanged) */
 const EventSaleStatus = EventSaleChanged.pick({ eventId: true, status: true, previousStatus: true, version: true, changedAt: true, eventKey: true });
-
-/** Kafka 값 바이트 → 사건 객체(계약 모양인지는 처리기가 Zod로 본다). 읽지 못하면 던진다 */
-export interface EventSaleChangedCodec {
-  decode(value: Buffer): unknown;
-}
-
-/** JSON 대역(시험·로컬, BAS-030 전까지 purchase-svc가 JSON으로 낸다) */
-export const jsonEventSaleChangedCodec: EventSaleChangedCodec = {
-  decode: (value) => JSON.parse(value.toString('utf8')) as unknown,
-};
 
 /** 읽은 값: 판매 상태 사건, 건너뛸 좌석 사건, 모양이 틀린 값 */
 export type EventSaleRecord =
@@ -36,22 +27,23 @@ export type EventSaleRecord =
 export class CoreEventSaleChangedHandler implements KeyedHandler<EventSaleRecord> {
   constructor(
     private readonly store: EventSaleStateStore,
-    private readonly codec: EventSaleChangedCodec = jsonEventSaleChangedCodec,
+    /** 값 읽개(src/consumers/seats-event-reader.ts). 계약 모양인지는 이 처리기가 Zod로 본다 */
+    private readonly reader: EventValueReader,
     private readonly o: { /** 매진이 풀리면 부른다(취소표 알림). 같은 사건을 다시 받으면 다시 부르므로 멱등이어야 한다 */ onReopened?: (o: { eventId: string; saleVersion: number }) => Promise<unknown>; /** 매진으로 바뀌면 부른다(파트너 웹훅). 다시 받으면 다시 부르므로 멱등이어야 한다 */ onSoldOut?: (o: { eventId: string; version: number; soldOutAt: Date }) => Promise<unknown>; logger?: { info(o: object, msg?: string): void; warn?(o: object, msg?: string): void } } = {},
   ) {}
 
-  decode(m: ConsumedMessage): EventSaleRecord {
+  /** @throws SchemaUnavailableError 레지스트리에 닿지 못함(그 파티션을 멈추고 다시 받는다) */
+  async decode(m: ConsumedMessage): Promise<EventSaleRecord> {
     const msgKey = m.key ?? '';
     const bad = (key: string, error: string): EventSaleRecord => ({ kind: 'bad', key, error });
     if (m.value === null) return bad(`bad:${msgKey}`, 'trade.seats 사건의 값이 없다');
-    let v: unknown;
+    let o: Record<string, unknown>;
     try {
-      v = this.codec.decode(m.value);
-    } catch {
+      o = await this.reader.read(m.value);
+    } catch (err) {
+      if (isTransientError(err)) throw err;
       return bad(`bad:${msgKey}`, 'trade.seats 사건의 값을 읽지 못했다');
     }
-    if (typeof v !== 'object' || v === null || Array.isArray(v)) return bad(`bad:${msgKey}`, 'trade.seats 사건의 값이 객체가 아니다');
-    const o = v as Record<string, unknown>;
     // 좌석 사건(홀드·판매)은 type 칸이 있다. 판매 상태 사건에는 없다
     if ('type' in o) return { kind: 'skip', key: `skip:${msgKey}` };
     const id = typeof o.eventId === 'string' && KEY_PART.test(o.eventId) ? o.eventId : undefined;

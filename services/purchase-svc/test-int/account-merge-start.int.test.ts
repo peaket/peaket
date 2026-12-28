@@ -32,7 +32,7 @@ import { startValkey, type ValkeyContainer } from './valkey.js';
 const MINUTE = 60_000;
 const TOKEN = 'f0511-merge-purchase-internal-grpc-token';
 /** purchase-svc 생산자 스키마 ID(시작할 때 PEAKET_SCHEMA_IDS_FILE이 필요하다, f021 본보기와 같음) */
-const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29 };
+const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29, 'trade.seats-peaket.trade.SeatEvent': 31, 'trade.seats-peaket.trade.EventSaleChanged': 32 };
 const ADMISSION = newKey('it-f0511-merge-adm');
 const ecdhJwk = (() => {
   const j = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' }) as Record<string, string>;

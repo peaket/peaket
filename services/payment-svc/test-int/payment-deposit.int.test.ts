@@ -56,6 +56,7 @@ import {
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { failure, msOf, newId, type PaymentClient, paymentClient, tossConfirm, type TossFixture, unary } from './support.js';
+import { paymentEventsReaderFromEnv } from '../../purchase-svc/src/modules/booking/adapters/payment-events-reader.js';
 
 const DUE_WINDOW_MS = 3 * 86_400_000;
 const KEY = randomBytes(32);
@@ -251,10 +252,10 @@ async function applyToOrder(i: Issued, startStatus = 'RESERVED') {
     log: { held: vi.fn(), afterCommitFailed: vi.fn() },
     clock,
   });
-  const handler = new PaymentResultHandler(apply);
+  const handler = new PaymentResultHandler(apply, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
   for (const r of rows) {
     const message: ConsumedMessage = { topic: r.topic, partition: 0, offset: 0n, key: r.msg_key, value: r.payload, headers: {}, timestamp: clock.now() };
-    const record = handler.decode(message);
+    const record = await handler.decode(message);
     expect(record.kind).toBe('event');
     await handler.handle(record);
   }

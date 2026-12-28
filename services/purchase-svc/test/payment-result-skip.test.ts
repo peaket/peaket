@@ -17,6 +17,7 @@ import {
 } from '../src/modules/booking/index.js';
 import { AMOUNT, EVENT } from './order-cases.js';
 import { APPLY_NOW, EVENT_KEY, ORDER_ID, paymentEvent, ResultFakes, wireEvent } from './payment-result-cases.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
 
 /** 굿즈 주문(core-svc shop 주문 ID, purchase-svc가 모르는 주문) */
 const MERCH_ORDER = '0190f3a1-7c2e-7f00-8000-00000000b001';
@@ -72,7 +73,7 @@ function handlerWith() {
   const apply = new ApplyPaymentResult({ reads: fx.reads, writes: fx.writes, sessions: fx.sessions, saga: fx.saga, log: fx.log, clock });
   const executed: unknown[] = [];
   const spy = { execute: async (e: Parameters<ApplyPaymentResult['execute']>[0]) => (executed.push(e), apply.execute(e)) };
-  return { handler: new PaymentResultHandler(spy, skips.signals), skips: skips.counts, executed };
+  return { handler: new PaymentResultHandler(spy, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }), skips.signals), skips: skips.counts, executed };
 }
 
 function fakeHeldStore() {
@@ -104,7 +105,7 @@ describe('굿즈 결제 사건 건너뛰기(생산자의 실제 사건 값)', ()
     // 시험 재료가 정본 모양인지 먼저 본다(ADR-0299 결정 4)
     expect(message).toMatchObject({ eventId: null, orderKind: 'MERCH', orderId: MERCH_ORDER, type: 'APPROVED' });
     const { handler, skips, executed } = handlerWith();
-    const r = handler.decode(consumed(bytes, key));
+    const r = await handler.decode(consumed(bytes, key));
     expect(r).toEqual({ kind: 'skip', key: MERCH_ORDER, reason: 'merch', eventKey: message.eventKey });
     expect(handler.keyOf(r)).toBe(MERCH_ORDER);
     expect(handler.eventKeyOf(r)).toBe(message.eventKey);
@@ -124,14 +125,14 @@ describe('굿즈 결제 사건 건너뛰기(생산자의 실제 사건 값)', ()
     let seq = 2;
     for (const f of finishes) {
       const { bytes, key } = producedMerch(f, seq++);
-      const r = handler.decode(consumed(bytes, key));
+      const r = await handler.decode(consumed(bytes, key));
       expect(r.kind, f.status).toBe('skip');
       await handler.handle(r);
     }
     // 취소 사건(CANCELED)은 승인 실행기가 내지 않으므로 JSON 값으로 넣는다(미수령 자동 취소의 결제 취소, ADR-0301 결정 5)
     const canceled = { ...wireEvent({ orderId: MERCH_ORDER, type: 'CANCELED', orderKind: 'MERCH', eventKey: '0190f3a1-7c2e-7f00-8000-00000000b0e9' }) };
     delete (canceled as Record<string, unknown>).eventId;
-    await handler.handle(handler.decode(consumed(json(canceled), MERCH_ORDER)));
+    await handler.handle(await handler.decode(consumed(json(canceled), MERCH_ORDER)));
     expect(executed).toHaveLength(0);
     expect(fx.calls).toEqual([]);
     expect(skips).toEqual({ merch: 4, unrecognized: 0 });
@@ -140,7 +141,7 @@ describe('굿즈 결제 사건 건너뛰기(생산자의 실제 사건 값)', ()
   test('P-T56 ⑥ Avro null 갈래를 옮긴 꼴(eventId: null)의 굿즈 사건도 건너뛴다(보류하지 않는다)', async () => {
     const { handler, skips } = handlerWith();
     const v = wireEvent({ eventId: null, orderId: MERCH_ORDER, orderKind: 'MERCH' });
-    const r = handler.decode(consumed(json(v), MERCH_ORDER));
+    const r = await handler.decode(consumed(json(v), MERCH_ORDER));
     expect(r).toEqual({ kind: 'skip', key: MERCH_ORDER, reason: 'merch', eventKey: EVENT_KEY });
     await handler.handle(r);
     expect(skips).toEqual({ merch: 1, unrecognized: 0 });
@@ -148,7 +149,7 @@ describe('굿즈 결제 사건 건너뛰기(생산자의 실제 사건 값)', ()
 
   test('P-T56 ⑥ 굿즈 사건에 회차가 실려 와도(티켓 연동 부가 상품 오해) 반영하지 않고 merch로 센다', async () => {
     const { handler, skips, executed } = handlerWith();
-    const r = handler.decode(consumed(json(wireEvent({ orderId: MERCH_ORDER, orderKind: 'MERCH' })), EVENT));
+    const r = await handler.decode(consumed(json(wireEvent({ orderId: MERCH_ORDER, orderKind: 'MERCH' })), EVENT));
     expect(r).toMatchObject({ kind: 'skip', reason: 'merch', key: MERCH_ORDER });
     await handler.handle(r);
     expect(executed).toHaveLength(0);
@@ -163,7 +164,7 @@ describe('모르는 주문 종류와 티켓 사건(대조)', () => {
     for (const orderKind of kinds) {
       const v = wireEvent({ orderKind });
       delete (v as Record<string, unknown>).eventId;
-      const r = handler.decode(consumed(json(v), ORDER_ID));
+      const r = await handler.decode(consumed(json(v), ORDER_ID));
       expect(r, String(orderKind)).toMatchObject({ kind: 'skip', reason: 'unrecognized', key: ORDER_ID });
       await handler.handle(r);
     }
@@ -175,7 +176,7 @@ describe('모르는 주문 종류와 티켓 사건(대조)', () => {
   test('P-T56 ⑥ 생산자가 낸 티켓 사건(orderKind TICKET, 키 = 회차)은 지금처럼 반영하고 건너뜀 수는 0이다', async () => {
     const { message, key, bytes } = producedTicket();
     const { handler, skips, executed } = handlerWith();
-    const r = handler.decode(consumed(bytes, key));
+    const r = await handler.decode(consumed(bytes, key));
     expect(r.kind).toBe('event');
     if (r.kind !== 'event') return;
     expect(r.event).toMatchObject({ eventId: EVENT, orderId: ORDER_ID, type: 'APPROVED', eventKey: message.eventKey });
@@ -189,7 +190,7 @@ describe('모르는 주문 종류와 티켓 사건(대조)', () => {
     const { handler, skips, executed } = handlerWith();
     const v = wireEvent();
     expect(Object.keys(v)).not.toContain('orderKind');
-    const r = handler.decode(consumed(json(v), EVENT));
+    const r = await handler.decode(consumed(json(v), EVENT));
     expect(r).toEqual({ kind: 'event', event: paymentEvent() });
     await handler.handle(r);
     expect(executed).toHaveLength(1);
@@ -201,7 +202,7 @@ describe('모르는 주문 종류와 티켓 사건(대조)', () => {
     for (const eventId of [undefined, null]) {
       const v = wireEvent({ orderKind: 'TICKET', eventId });
       if (eventId === undefined) delete (v as Record<string, unknown>).eventId;
-      const r = handler.decode(consumed(json(v), ORDER_ID));
+      const r = await handler.decode(consumed(json(v), ORDER_ID));
       expect(r.kind, String(eventId)).toBe('bad');
       expect(handler.keyOf(r)).toBe(ORDER_ID);
       await expect(handler.handle(r)).rejects.toBeInstanceOf(RangeError);
@@ -247,13 +248,13 @@ describe('운영 지표(PromPaymentEventSkipSignals)', () => {
     const signals = new PromPaymentEventSkipSignals().register(metrics.registry);
     const before = await metrics.registry.getSingleMetric('payment_result_skipped_total')!.get();
     expect(Object.fromEntries(before.values.map((v) => [v.labels.reason, v.value]))).toEqual({ merch: 0, unrecognized: 0 });
-    const handler = new PaymentResultHandler({ execute: async () => ({ status: 'APPLIED', transition: 'T9', write: 'APPROVE' }) as never }, signals);
+    const handler = new PaymentResultHandler({ execute: async () => ({ status: 'APPLIED', transition: 'T9', write: 'APPROVE' }) as never }, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }), signals);
     const { bytes, key } = producedMerch();
-    await handler.handle(handler.decode(consumed(bytes, key)));
+    await handler.handle(await handler.decode(consumed(bytes, key)));
     const after = await metrics.registry.getSingleMetric('payment_result_skipped_total')!.get();
     expect(Object.fromEntries(after.values.map((v) => [v.labels.reason, v.value]))).toEqual({ merch: 1, unrecognized: 0 });
     const v = wireEvent({ orderKind: 'UNRECOGNIZED' });
-    await handler.handle(handler.decode(consumed(json(v), ORDER_ID)));
+    await handler.handle(await handler.decode(consumed(json(v), ORDER_ID)));
     const last = await metrics.registry.getSingleMetric('payment_result_skipped_total')!.get();
     expect(Object.fromEntries(last.values.map((x) => [x.labels.reason, x.value]))).toEqual({ merch: 1, unrecognized: 1 });
   });

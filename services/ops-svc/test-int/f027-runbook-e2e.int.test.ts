@@ -225,7 +225,7 @@ beforeAll(async () => {
   seatDir = await mkdtemp(join(tmpdir(), 'peaket-f027-e2e-seat-'));
   resultDir = await mkdtemp(join(tmpdir(), 'peaket-f027-e2e-batch-'));
   auditDir = await mkdtemp(join(tmpdir(), 'peaket-f027-e2e-audit-'));
-  await writeFile(join(seatDir, 'schema-ids.json'), JSON.stringify({ 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29 }));
+  await writeFile(join(seatDir, 'schema-ids.json'), JSON.stringify({ 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29, 'trade.seats-peaket.trade.SeatEvent': 31, 'trade.seats-peaket.trade.EventSaleChanged': 32 }));
 
   const cliModule = await import(pathToFileURL(join(SERVICES, 'admission-ctrl', 'src', 'runbook-cli-main.ts')).href);
   runRunbookCliMain = (cliModule as { runRunbookCliMain: RunbookCliMain }).runRunbookCliMain;

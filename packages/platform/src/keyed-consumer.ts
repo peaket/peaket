@@ -103,7 +103,7 @@ const TRANSIENT_CODES = new Set([
   '40001',
   '40P01',
 ]);
-const TRANSIENT_NAMES = new Set(['TransientError', 'TimeoutError', 'AbortError']);
+const TRANSIENT_NAMES = new Set(['TransientError', 'SchemaUnavailableError', 'TimeoutError', 'AbortError']);
 /** node-postgres·pg-pool이 코드 없이 던지는 연결 오류 글(코드 리뷰 2026-11-01) */
 const TRANSIENT_MESSAGES = /Connection terminated|connection error|Query read timeout|timeout exceeded when trying to connect|Connection timed out|socket hang up/i;
 
@@ -114,7 +114,7 @@ const TRANSIENT_MESSAGES = /Connection terminated|connection error|Query read ti
  */
 export function isTransientError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
-  // 하위 형(SchemaUnavailableError 등)은 이름을 바꿔도 일시 실패다. 이름 목록은 다른 사본에서 온 TransientError를 위해 남긴다(BAT-220)
+  // 하위 형(SchemaUnavailableError 등)은 이름을 바꿔도 일시 실패다. 이름 목록은 다른 사본에서 온 TransientError·SchemaUnavailableError를 위해 남긴다(BAT-220)
   if (err instanceof TransientError || TRANSIENT_NAMES.has(err.name)) return true;
   // 풀 대기 초과(429 server-busy)·판정 못 함(503) 같은 자기 과부하·의존성 거절
   if (err.name === 'ProblemError' && [429, 503].includes((err as { status?: number }).status ?? 0)) return true;

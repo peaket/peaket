@@ -39,6 +39,7 @@ import {
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { type GrpcStack, ledgerOf, newId, type PaymentRow, startGrpcStack, tossConfirm, type TossFixture, unary } from './support.js';
+import { paymentEventsReaderFromEnv } from '../../purchase-svc/src/modules/booking/adapters/payment-events-reader.js';
 
 const SIM_NOW_MS = Date.parse('2026-11-09T01:00:00.000Z');
 const TOTAL = 'payment_unknown_query_total';
@@ -985,11 +986,11 @@ describe('결과 조회와 주문 쪽 처리', () => {
       log: { held: vi.fn(), afterCommitFailed: vi.fn() },
       clock: h.clock,
     });
-    const handler = new PaymentResultHandler(apply);
+    const handler = new PaymentResultHandler(apply, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
 
     for (const r of rows) {
       const message: ConsumedMessage = { topic: r.topic, partition: 0, offset: 0n, key: r.msg_key, value: r.payload, headers: {}, timestamp: h.clock.now() };
-      const record = handler.decode(message);
+      const record = await handler.decode(message);
       expect(record.kind).toBe('event');
       await handler.handle(record);
     }

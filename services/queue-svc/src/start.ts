@@ -19,7 +19,7 @@ import { startGrpcServer } from './grpc-server.js';
 import { startQueueControlServer } from './control/control-server.js';
 import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, GrpcPurchaseQuotas, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
-import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
+import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, seatsEventReaderFromEnv, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
 import { MIRROR_KEY, PromStateMirrorSignals, RedisStateSnapshots, DEFAULT_WEB_ORIGIN } from './modules/state/index.js';
 import { IsolateWaiting, isolateWaitingHandlers, PromReassessSignals } from './modules/reassess/index.js';
 import { type CaseRequestPublisher, GetVerificationAppeal, GrpcReverification, KafkaCaseRequests, LocalCaseRequests, PromVerificationSignals, queuePackage, ResolveVerificationAppeal, verificationAppealHandlers } from './modules/verification/index.js';
@@ -217,6 +217,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const webOrigin = publicAddressFromEnv(env, 'PEAKET_WEB_ORIGIN', DEFAULT_WEB_ORIGIN);
   // Kafka 소비자 설정은 듣기 전에 읽는다(브로커 주소가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다)
   const kafka = kafkaConsumersFromEnv(env);
+  // 회차 판매 상태(trade.seats) 읽개도 듣기 전에 만든다(레지스트리 주소가 없으면 local·ci만 고정 번호로 읽고 그 밖은 여기서 시작에 실패한다, ADR-0645)
+  const seatsReader = kafka.enabled ? seatsEventReaderFromEnv(env) : undefined;
   /** 발행 대역의 로그는 서비스 로거가 생긴 뒤 단다 */
   const caseLog: CaseLog = {};
   const { cases, kafkaCases, caseWarnings } = await casePublisherOf(env, SERVICE_ENV, kafka, caseLog);
@@ -453,7 +455,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         purchaseSessions: new PurchaseSessionHandler(service.app.get(PurchaseSessionSlots)),
         // 받자마자 만료를 당긴다. 탈퇴 전 토큰의 요청은 종료 세션 목록이 막는다(ADR-0333 결정 5)
         accountsWithdrawn: new AccountWithdrawnHandler(service.app.get(PurgeWithdrawnKeys)),
-        saleChanged: new EventSaleChangedHandler(applySale),
+        saleChanged: new EventSaleChangedHandler(applySale, seatsReader!),
       },
       registry: service.metrics.registry,
       logger: service.logger,

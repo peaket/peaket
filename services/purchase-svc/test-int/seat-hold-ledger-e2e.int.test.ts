@@ -25,6 +25,7 @@ import { type KafkaContainer, startKafka, until } from './kafka.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { holdSeats, iso, openSale, seatEventKeyOf, seatRefs, streamItems, uuid8 } from './seat-stream.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
+import { seatEventsReaderFromEnv } from '../src/modules/inventory/adapters/seat-events-reader.js';
 
 const GROUP = 'peaket.purchase-svc-hold-ledger.it';
 
@@ -62,7 +63,7 @@ beforeAll(async () => {
     groupId: GROUP,
     topics: [SEAT_TOPIC],
     held: drizzleHeldEventStore(database, systemClock),
-    handler: new SeatHoldLedgerHandler(new DrizzleSeatHoldLedger(database)),
+    handler: new SeatHoldLedgerHandler(new DrizzleSeatHoldLedger(database), seatEventsReaderFromEnv({ PEAKET_ENV: 'local' })),
     commitEveryMs: 200,
     logger: { warn: (_o, msg) => void warnings.push(String(msg)) },
   });

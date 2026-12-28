@@ -79,6 +79,7 @@ import { openInput } from '../test/purchase-session-cases.js';
 import { accountActor, iso, newOrderInput } from './order-fixtures.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
 
 const DAY = 86_400_000;
 const MIN = 60_000;
@@ -181,7 +182,7 @@ function assemble(o: { confirm?: () => ConfirmOutcome } = {}) {
   const sessions = new InventoryPaymentResultSessions({ end: new EndPurchaseSession({ store: sessionStore, ended: new RedisSessionEndedLog(redis), clock }), store: sessionStore });
   const resultLog = recordingResultLog();
   const apply = new ApplyPaymentResult({ reads: results, writes: results, sessions, saga: runner, log: resultLog, clock });
-  const handler = new PaymentResultHandler(apply);
+  const handler = new PaymentResultHandler(apply, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }));
   return { store, saga, runner, confirms, sagaLog, resultLog, handler, sessionStore, accepts: new DrizzleOrderAccepts({ database, store, clock }) };
 }
 type Assembled = ReturnType<typeof assemble>;

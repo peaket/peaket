@@ -254,8 +254,14 @@ export class DrizzlePaymentResults implements PaymentResultReads, PaymentResultW
         insert into ticket_issue_job (order_id, event_id, issue_generation, attempts, next_attempt_at, issue_due_at, last_error, created_at)
         values (${input.orderId}::uuid, ${input.eventId}::uuid, ${input.paymentEventSeq}::bigint, 0, ${now}::timestamptz, ${new Date(input.issueDueAtMs)}::timestamptz, null, ${now}::timestamptz)
         on conflict (order_id) do nothing`);
-      // T9·T13·T16(APPROVED 사건의 Outbox가 업무 문장의 마지막)
-      const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: input.transition, actor: input.actor, paymentEventSeq: input.paymentEventSeq });
+      // T9·T13·T16(APPROVED 사건과 좌석 SOLD 사건의 Outbox가 업무 문장의 마지막)
+      const t = await this.o.store.transition(tx, {
+        orderId: input.orderId,
+        transition: input.transition,
+        actor: input.actor,
+        paymentEventSeq: input.paymentEventSeq,
+        seatSale: { type: 'SOLD', seatIds: input.seatIds },
+      });
       if (t.status !== 'APPLIED') throw new PaymentResultRollback(staleOf(t));
       return { status: 'APPLIED' } as const;
     });
@@ -287,11 +293,17 @@ export class DrizzlePaymentResults implements PaymentResultReads, PaymentResultW
         returning id`);
       if (marked.rows.length === 0) throw new PaymentResultRollback(await failStaleOf(tx, input.orderId, from));
       // 판매 행 PENDING을 지우고 한도를 되돌린다(잠금 차례 한도 행 → 좌석 행)
-      await this.o.sales.releasePendingIn(tx, input.release);
+      const released = await this.o.sales.releasePendingIn(tx, input.release);
       // 과금 없이 끝났다: 남은 결제 키·거래 ID·토큰을 지운다
       await clearRefs(tx, input.orderId);
-      // T11·T15·T17(FAILED 사건의 Outbox가 업무 문장의 마지막)
-      const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: input.transition, actor: input.actor, paymentEventSeq: input.paymentEventSeq });
+      // T11·T15·T17(FAILED 사건과, 판매 행을 지웠으면 좌석 AVAILABLE 사건의 Outbox가 업무 문장의 마지막)
+      const t = await this.o.store.transition(tx, {
+        orderId: input.orderId,
+        transition: input.transition,
+        actor: input.actor,
+        paymentEventSeq: input.paymentEventSeq,
+        ...(released > 0 ? { seatSale: { type: 'AVAILABLE', seatIds: input.release.seatIds } } : {}),
+      });
       if (t.status !== 'APPLIED') throw new PaymentResultRollback(staleOf(t));
       return { status: 'APPLIED' } as const;
     });
@@ -345,8 +357,14 @@ export class DrizzlePaymentResults implements PaymentResultReads, PaymentResultW
         insert into ticket_void_job (order_id, event_id, issue_generation, attempts, next_attempt_at, lease_until, last_error, created_at)
         select id, ${input.eventId}::uuid, payment_event_seq, 0, ${now}::timestamptz, null, null, ${now}::timestamptz from purchase_order where id = ${input.orderId}::uuid
         on conflict (order_id) do update set issue_generation = excluded.issue_generation, attempts = 0, next_attempt_at = excluded.next_attempt_at, lease_until = null, last_error = null`);
-      // T21(trade.orders DEPOSIT_REVERSED Outbox가 업무 문장의 마지막)
-      const t = await this.o.store.transition(tx, { orderId: input.orderId, transition: input.transition, actor: input.actor, paymentEventSeq: input.paymentEventSeq });
+      // T21(trade.orders DEPOSIT_REVERSED와 좌석 PENDING 사건의 Outbox가 업무 문장의 마지막)
+      const t = await this.o.store.transition(tx, {
+        orderId: input.orderId,
+        transition: input.transition,
+        actor: input.actor,
+        paymentEventSeq: input.paymentEventSeq,
+        seatSale: { type: 'PENDING', seatIds: input.seatIds },
+      });
       if (t.status !== 'APPLIED') throw new PaymentResultRollback(staleOf(t));
       return { status: 'APPLIED' } as const;
     });

@@ -186,6 +186,7 @@ import {
   paymentDepositReaderFromEnv,
   paymentPullDatabaseOptions,
   paymentStatusWaitTableDatabaseOptions,
+  paymentEventsReaderFromEnv,
   paymentResultReaderFromEnv,
   PaymentResultPuller,
   PaymentStatusWaitTable,
@@ -244,7 +245,11 @@ import {
   DrizzleEventSale,
   DrizzleSeatHoldLedger,
   DrizzleSeatRebuildSource,
+  avroTradeEventCodec,
   DrizzleSeatSales,
+  OutboxSeatSaleEvents,
+  SEAT_TOPIC_PRODUCES,
+  seatEventsReaderFromEnv,
   DrizzleWithdrawnBuyers,
   CachedPriorPurchases,
   LinkWithdrawnBuyer,
@@ -399,11 +404,14 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 공용 Avro 인코더(ADR-0357 결정 1·4·9): purchase DB가 있으면 주문 사건과 결제 화면 행동 신호, 텔레메트리 Kafka가 켜졌으면 홀드 시도와 좌석 화면 행동 신호를 낸다.
   // 낼 주제가 하나라도 있으면 설정 파일이 있어야 하고 그 주제가 모두 파일에 있어야 한다(없으면 여기서 시작하지 않는다, D-T39 ③)
   const produces: { topic: string; record: string }[] = [];
-  if (databaseUrl) produces.push({ topic: TRADE_ORDERS_TOPIC, record: ORDER_EVENT_RECORD }, { topic: TELEMETRY_BEHAVIOR_TOPIC, record: BEHAVIOR_SIGNAL_RECORD });
+  if (databaseUrl) produces.push({ topic: TRADE_ORDERS_TOPIC, record: ORDER_EVENT_RECORD }, ...SEAT_TOPIC_PRODUCES, { topic: TELEMETRY_BEHAVIOR_TOPIC, record: BEHAVIOR_SIGNAL_RECORD });
   if (telemetryKafka.enabled) produces.push({ topic: TELEMETRY_PURCHASE_TOPIC, record: HOLD_ATTEMPT_RECORD }, { topic: TELEMETRY_BEHAVIOR_TOPIC, record: BEHAVIOR_SIGNAL_RECORD });
   const avroEncoder: AvroEncoder | undefined = produces.length > 0 ? createAvroEncoder({ schemaIds: readSchemaIdsFile(env), schemas: avroSchemas, produces }) : undefined;
   const orderCodec = databaseUrl && avroEncoder ? avroOrderEventCodec(avroEncoder) : undefined;
-  const orderStoreOptions = { clock: systemClock, ...(orderCodec ? { codec: orderCodec } : {}) };
+  // 좌석 판매 사건과 회차 판매 상태(trade.seats Outbox, ADR-0645)
+  const tradeCodec = databaseUrl && avroEncoder ? avroTradeEventCodec(avroEncoder) : undefined;
+  const seatEvents = tradeCodec ? new OutboxSeatSaleEvents({ clock: systemClock, codec: tradeCodec }) : undefined;
+  const orderStoreOptions = { clock: systemClock, ...(orderCodec ? { codec: orderCodec } : {}), ...(seatEvents ? { seatEvents } : {}) };
   let behaviorSignals: BehaviorSignals = discardSeatBehaviorSignals;
   // 홀드 시도 보내기는 서비스 지표·로거가 생긴 뒤 묶는다(그 전에는 홀드 요청이 오지 않는다)
   let holdAttempts: HoldAttempts = discardHoldAttempts;
@@ -481,7 +489,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       accounts: new DrizzleMergedAccounts({ database }),
       writes: cancellationWrites,
       approvalWrites: cancellationWrites,
-      seats: new DrizzleSeatReturns(new DrizzleSeatSales(database), soldSeatMap, new RedisSeatReturnNotices(redis)),
+      seats: new DrizzleSeatReturns(new DrizzleSeatSales(database, seatEvents), soldSeatMap, new RedisSeatReturnNotices(redis)),
       tickets: refundTickets,
       payments: refundPayments,
       calendar,
@@ -778,9 +786,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
       signals,
       onHoldsExpired: (e) => orderExpiry?.onHoldsExpired(e),
       holdFreeze: { pauseView: holdPauseView, lifecycle: holdLifecycle },
-      ...(database ? { seatSales: new DrizzleSeatSales(database) } : {}),
+      ...(database ? { seatSales: new DrizzleSeatSales(database, seatEvents) } : {}),
       // 판매 열기 내부 경로(BAT-616): core-svc 승인이 부르면 event_sale UPCOMING·seat_rebuild 판 1·좌석 Redis를 차례로 연다
-      ...(database ? { saleOpen: { events: new DrizzleEventSale({ database, clock: systemClock }), marks: new DrizzleSeatRebuildSource(database) } } : {}),
+      ...(database ? { saleOpen: { events: new DrizzleEventSale({ database, clock: systemClock, ...(tradeCodec ? { codec: tradeCodec } : {}) }), marks: new DrizzleSeatRebuildSource(database) } } : {}),
       ...(booking ? { booking } : {}),
       ...(refund ? { refund } : {}),
       ...(priority ? { priority } : {}),
@@ -1058,6 +1066,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
         database: consumerDb,
         paymentDatabase: paymentConsumerDb,
         ledger: new DrizzleSeatHoldLedger(consumerDb),
+        // 레지스트리 주소가 없으면 local·ci만 고정 번호로 읽고 그 밖은 여기서 시작에 실패한다(ADR-0645)
+        readers: { seats: seatEventsReaderFromEnv(env), payments: paymentEventsReaderFromEnv(env) },
         applyPaymentResult,
         // identity.accounts-merged를 받아 purchase DB merged_account를 채운다(소비자 전용 풀, IR-02)
         mergedAccounts: new DrizzleMergedAccounts({ database: consumerDb }),
@@ -1102,7 +1112,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       events: new RedisSeatStore(redis, service.logger),
       counts: new RedisSaleCounts(redis),
       paying: new DrizzleSalePaying({ database: saleDb }),
-      store: new DrizzleEventSale({ database: saleDb, clock: systemClock }),
+      store: new DrizzleEventSale({ database: saleDb, clock: systemClock, ...(tradeCodec ? { codec: tradeCodec } : {}) }),
       seatMap,
       leases: new RedisSweepLeases(redis),
       signals: new PromSaleStateSignals().register(service.metrics.registry),

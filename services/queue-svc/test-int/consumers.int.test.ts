@@ -20,6 +20,7 @@ import { saleEvent } from '../test/sale-state-cases.js';
 import { newEvent } from '../test/support.js';
 import { type KafkaContainer, startKafka, until } from './kafka.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
+import { seatsEventReaderFromEnv } from '../src/modules/sale/inbound/sale-events-reader.js';
 
 let kafka: KafkaContainer;
 let valkey: ValkeyContainer;
@@ -43,7 +44,7 @@ beforeAll(async () => {
     handlers: {
       purchaseSessions: new PurchaseSessionHandler(new PurchaseSessionSlots(new RedisAdmissionStore(redis))),
       accountsWithdrawn: new AccountWithdrawnHandler(purge),
-      saleChanged: new EventSaleChangedHandler(new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock), systemClock)),
+      saleChanged: new EventSaleChangedHandler(new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock), systemClock), seatsEventReaderFromEnv({ PEAKET_ENV: 'local' })),
     },
     registry: metrics.registry,
     commitEveryMs: 200,

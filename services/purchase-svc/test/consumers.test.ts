@@ -21,6 +21,8 @@ import {
 import { AccountMergedHandler, type ChargedClosedCaseOutbox, type DrizzleOrderStore, PaymentResultHandler, PaymentResultHeld, type PaymentResultReads, type PaymentResultWrites } from '../src/modules/booking/index.js';
 import { DrizzleSeatSales, type SeatHoldLedger, SeatHoldLedgerHandler } from '../src/modules/inventory/index.js';
 import { APPLY_NOW, ORDER_ID, paymentEvent, ResultFakes, resultOrder } from './payment-result-cases.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
+import { seatEventsReaderFromEnv } from '../src/modules/inventory/adapters/seat-events-reader.js';
 
 /** runKeyedConsumer 대역이 받은 인자와 멈춤 호출(그룹 이름 차례), 그룹마다 바꿔 끼우는 stop */
 const runs = vi.hoisted(() => ({
@@ -100,6 +102,7 @@ describe('startPurchaseConsumers(runKeyedConsumer 대역)', () => {
     ledger: {} as SeatHoldLedger,
     applyPaymentResult: { execute: vi.fn() } as unknown as PurchaseConsumersOptions['applyPaymentResult'],
     mergedAccounts: { record: vi.fn() },
+    readers: { seats: seatEventsReaderFromEnv({ PEAKET_ENV: 'local' }), payments: paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' }) },
   });
   beforeEach(() => {
     runs.calls.length = 0;
@@ -137,7 +140,7 @@ describe('startPurchaseConsumers(runKeyedConsumer 대역)', () => {
     const merch = { ...paymentEvent({ orderId: merchOrder }), orderKind: 'MERCH' } as Record<string, unknown>;
     delete merch.eventId;
     const m = { topic: 'trade.payments', partition: 0, offset: 0n, key: merchOrder, value: Buffer.from(JSON.stringify(merch)), headers: {}, timestamp: 0 };
-    await handler.handle(handler.decode(m));
+    await handler.handle(await handler.decode(m));
     expect(o.applyPaymentResult.execute).not.toHaveBeenCalled();
     const skipped = await metrics.registry.getSingleMetric('payment_result_skipped_total')!.get();
     expect(Object.fromEntries(skipped.values.map((v) => [v.labels.reason, v.value]))).toEqual({ merch: 1, unrecognized: 0 });

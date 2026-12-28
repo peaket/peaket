@@ -399,6 +399,7 @@ export {
   type ApplyPaymentResultDeps,
   type ApplyPaymentResultOutcome,
 } from './application/apply-payment-result.js';
+export { paymentEventsReaderFromEnv } from './adapters/payment-events-reader.js';
 export { PaymentResultHandler, TRADE_PAYMENTS_TOPIC, type PaymentResultRecord } from './inbound/payment-result.handler.js';
 export {
   decidePaymentResult,

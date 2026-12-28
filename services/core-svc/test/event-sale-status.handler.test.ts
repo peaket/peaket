@@ -9,6 +9,7 @@ import { describe, expect, test } from 'vitest';
 import { CoreEventSaleChangedHandler, type EventSaleRecord, SEATS_TOPIC } from '../src/modules/catalog/inbound/event-sale-changed.handler.js';
 import { type EventSaleStateStore, type EventSaleStatusEvent, shouldApplyEventSale } from '../src/modules/catalog/domain/event-sale-state.js';
 import type { EventSaleState } from '../src/modules/catalog/domain/production.js';
+import { seatsEventReaderFromEnv } from '../src/consumers/seats-event-reader.js';
 
 const T0 = Date.parse('2026-11-27T03:00:00.000Z');
 const EVENT_A = 'evt-a';
@@ -76,7 +77,7 @@ function setup() {
     ]),
   );
   const warnings: { o: object; msg?: string }[] = [];
-  const handler = new CoreEventSaleChangedHandler(store, undefined, { logger: { info: () => undefined, warn: (o, msg) => void warnings.push({ o, msg }) } });
+  const handler = new CoreEventSaleChangedHandler(store, seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }), { logger: { info: () => undefined, warn: (o, msg) => void warnings.push({ o, msg }) } });
   return { store, warnings, handler };
 }
 

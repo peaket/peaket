@@ -1,6 +1,7 @@
 // 판매 확정(Hard Sale) 저장소의 값과 입력 검사(docs/features/seat-hold.md §6 'Hard Sale 저장소의 첫 구현', docs/data.md §2 seat_sale·purchase_quota, BUILD_ORDER PRF-140 ①).
 // 좌석 ID는 표의 uuid 글(소문자 UUID)이다. 좌석 Redis의 홀드 경로가 받는 키 조각 모양(SEAT_ID_PATTERN)보다 좁다(결정은 seat-hold.md §6 '좌석 ID 글').
 import { MAX_SEATS } from './hold.js';
+import type { SeatPlace } from './seat-event.js';
 
 /** seat_sale.status(CHECK 제약과 같다) */
 export const SEAT_SALE_STATUSES = ['PENDING', 'SOLD', 'RETURNED'] as const;
@@ -31,6 +32,11 @@ export interface ReserveInput extends SeatSaleOrder {
 /** 해제·반품 입력. 한도 행을 되돌리려고 계정이 필요하다(seat_sale에는 계정 칸이 없다) */
 export interface SeatSaleRelease extends SeatSaleOrder {
   accountId: string;
+}
+
+/** 반품 입력. places는 돌아온 좌석의 등급·구역이고 RETURNED 사건에 싣는다(사건을 내는 조립에서는 seatIds의 좌석이 모두 있어야 한다) */
+export interface SeatSaleReturn extends SeatSaleRelease {
+  places?: readonly SeatPlace[];
 }
 
 /**

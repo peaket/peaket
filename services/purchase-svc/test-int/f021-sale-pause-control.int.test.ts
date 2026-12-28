@@ -26,7 +26,7 @@ import { startValkey, type ValkeyContainer } from './valkey.js';
 
 const DAY = 86_400_000;
 /** purchase-svc 생산자 스키마 ID(시작할 때 PEAKET_SCHEMA_IDS_FILE이 필요하다, F-04-2·ADR-0357) */
-const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29 };
+const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29, 'trade.seats-peaket.trade.SeatEvent': 31, 'trade.seats-peaket.trade.EventSaleChanged': 32 };
 const schemaIdsFile = () => join(seatDir, 'schema-ids.json');
 const ADMISSION = newKey('it-f021-adm');
 const ecdh = (() => {

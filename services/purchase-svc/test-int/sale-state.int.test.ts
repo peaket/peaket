@@ -44,6 +44,7 @@ import { fingerprintOf, held as heldOf } from '../test/hold-cases.js';
 import { DAY, iso, messagesOf, newOrderInput, PAYMENT_RESULT, SAGA, uuid8 } from './order-fixtures.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
+import { seatsEventReaderFromEnv } from '../../queue-svc/src/modules/sale/inbound/sale-events-reader.js';
 
 const SEAT_COUNT = 16;
 const TOTAL = 10;
@@ -1075,7 +1076,7 @@ describe('DrizzleSalePaying.payingByTier', () => {
 
 describe('queue-svc EventSaleChangedHandler와 값이 맞는다', () => {
   const decodeOf = (key: string, raw: string) =>
-    new EventSaleChangedHandler(undefined as never).decode({ topic: TOPIC, partition: 0, offset: 0n, key, value: Buffer.from(raw, 'utf8'), headers: {}, timestamp: 0 } satisfies ConsumedMessage);
+    new EventSaleChangedHandler(undefined as never, seatsEventReaderFromEnv({ PEAKET_ENV: 'local' })).decode({ topic: TOPIC, partition: 0, offset: 0n, key, value: Buffer.from(raw, 'utf8'), headers: {}, timestamp: 0 } satisfies ConsumedMessage);
 
   test('ST25_ADR0122_첫 사건·다시 낸 사건·상태가 바뀐 사건의 Outbox 값이 queue-svc decode에서 그대로 kind sale이고 키는 회차, 중복 제거 키는 eventKey다', async () => {
     const w = await world();
@@ -1100,11 +1101,11 @@ describe('queue-svc EventSaleChangedHandler와 값이 맞는다', () => {
     expect(msgs.map((m) => m.value.status).at(-1)).toBe('ALL_HELD');
     expect(msgs.length).toBeGreaterThanOrEqual(3);
     for (const m of msgs) {
-      const r = decodeOf(m.key, m.raw);
+      const r = await decodeOf(m.key, m.raw);
       expect(r.kind, m.raw).toBe('sale');
       if (r.kind !== 'sale') continue;
       expect(r.event).toMatchObject({ eventId: w.eventId, status: m.value.status, version: m.value.version, eventKey: m.value.eventKey });
-      const handler = new EventSaleChangedHandler(undefined as never);
+      const handler = new EventSaleChangedHandler(undefined as never, seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }));
       expect(handler.keyOf(r)).toBe(w.eventId);
       expect(handler.eventKeyOf(r)).toBe(m.value.eventKey);
     }

@@ -77,6 +77,7 @@ import {
 import { DrizzleSeatSales } from '../src/modules/inventory/index.js';
 import { accountActor, BASE_MS, HOUR, iso, makeItems, newOrderInput, rejections, SAGA } from './order-fixtures.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
+import { paymentEventsReaderFromEnv } from '../src/modules/booking/adapters/payment-events-reader.js';
 
 let server: PostgresContainer | undefined;
 /** 어댑터가 쓰는 풀(첫째 파드) */
@@ -400,7 +401,7 @@ async function partitionOf(s: Fresh) {
   const p = new KeyedPartition<PaymentResultRecord>({
     topic: TOPIC,
     partition: 0,
-    handler: new PaymentResultHandler(s.apply),
+    handler: new PaymentResultHandler(s.apply, paymentEventsReaderFromEnv({ PEAKET_ENV: 'local' })),
     held: drizzleHeldEventStore(database, s.clock),
     sleep: async () => {},
     onError: (e) => void errors.push(e),

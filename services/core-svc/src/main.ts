@@ -166,6 +166,8 @@ const kafka = kafkaConsumersFromEnv(process.env);
 // trade.orders Avro 읽개(F-06-8 §15.4, docs/streaming.md §2.6): Kafka를 켤 때만 만들어 core 그룹 알림 처리기와 예매 확정 알림 그룹이 함께 쓴다.
 // 레지스트리 주소(PEAKET_SCHEMA_REGISTRY_URL) 없이 PEAKET_ENV가 local·ci가 아니면 서비스를 만들기 전에 여기서 시작에 실패한다(고정 스키마 번호로 조용히 읽지 않는다)
 const orderReader = kafka.enabled ? (await import('./consumers/order-event-reader.js')).orderEventReaderFromEnv(process.env) : undefined;
+/** 회차 판매 상태(trade.seats) 읽개. 만드는 때와 시작 실패 규칙은 주문 읽개와 같다(ADR-0645) */
+const seatsReader = kafka.enabled ? (await import('./consumers/seats-event-reader.js')).seatsEventReaderFromEnv(process.env) : undefined;
 /** 파트너 경로의 풀 크기 [가정](핫패스가 아니다, ADR-0241) */
 const PARTNER_POOL_MAX = 4;
 const url = process.env.PEAKET_DATABASE_URL;
@@ -770,7 +772,7 @@ else {
         new CatalogAccountMergedHandler(new WishLifecycle(new DrizzleCatalogRepository(consumerDatabase, consumerDatabase, systemClock)), { logger: service.logger }),
         new WithdrawalRetention(consumerDatabase, systemClock),
       ),
-      saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), undefined, {
+      saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), seatsReader!, {
         logger: service.logger,
         // 매진이 풀리면 취소표 알림 차례를 잡는다(notify §6). 같은 판은 한 번만 잡힌다
         onReopened: (e) => service.app.get(BroadcastPlanner).saleReopened(e),

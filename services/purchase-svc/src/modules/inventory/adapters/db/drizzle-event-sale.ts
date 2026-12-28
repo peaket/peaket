@@ -1,6 +1,6 @@
 // 회차 판매 상태 표 저장소(EventSaleStore, docs/features/seat-hold.md §4 '판정의 첫 구현', docs/data.md §2 event_sale·§5.1, ADR-0122, BUILD_ORDER PRF-144).
 // seat_sale만 보는 활성 행 수·평균은 여기서 읽는다(주문 표를 읽는 결제 중 셈은 booking 모듈의 DrizzleSalePaying이다).
-// 사건 값은 JSON 대역(jsonTradeEventCodec, Avro는 BAS-030)이고 키는 회차 ID, 토픽은 trade.seats다. Outbox 행은 그 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3).
+// 사건 값은 운영 조립이 주는 avroTradeEventCodec이 만들고(ADR-0645) 키는 회차 ID, 토픽은 trade.seats다. Outbox 행은 그 트랜잭션의 마지막 문장으로 넣는다(ADR-0116 결정 3).
 // 구현에서 정한 것: 쓰기 트랜잭션은 READ COMMITTED·문장 시간 한도 5초 [가정]이다(요청 밖의 다른 반복과 같다).
 import { type Clock, type Database, type DatabaseOptions, writeOutbox } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
@@ -24,7 +24,7 @@ export interface DrizzleEventSaleOptions {
   database: Database;
   /** Outbox 행의 ID 시계 */
   clock: Clock;
-  /** 사건 인코더. 기본은 JSON 대역 jsonTradeEventCodec이다(BAS-030 전까지) */
+  /** 사건 인코더. 기본은 JSON 대역 jsonTradeEventCodec이다(시험 조립) */
   codec?: TradeEventCodec;
 }
 

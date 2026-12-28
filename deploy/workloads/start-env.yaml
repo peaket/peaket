@@ -103,6 +103,9 @@ services:
       PEAKET_PAYMENT_POD_COUNT: 최대 복제 수(없으면 시작하지 않는다)
       PEAKET_WEB_ORIGIN: 결제창 복귀 주소의 출처(없으면 시작하지 않는다)
       PEAKET_PG_TOSS_CLIENT_KEY: 토스 클라이언트 키(없으면 시작하지 않는다)
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 시작할 때 결제 사건의 스키마가 계약과 같은지 견준다. 없으면 시작하지 않는다(ADR-0645)
+      PEAKET_SCHEMA_IDS_FILE: 차트의 schemaIds가 넣는다. ConfigMap schema-ids를 만드는 등록 Job이 아직 없어 파드가 기다린다. ticket-svc·purchase-svc도 같다
     optional:
       PEAKET_COMPENSATION_TRANSFER_MODE: 시험용 가짜 배상 송금 스위치. 운영에서 켜면 시작하지 않는다
       PEAKET_PAYOUT_PORTONE_ENABLED: 없으면 포트원 지급대행을 쓰지 않는다
@@ -116,6 +119,8 @@ services:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(없으면 시작하지 않는다)
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 내는 사건을 견주고 결제 결과와 좌석 사건을 읽는다. 없으면 시작하지 않는다(ADR-0357, ADR-0645)
   queue-svc:
     secret:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(셔플 확정값 감사 기록을 부를 때 싣는다)
@@ -125,6 +130,8 @@ services:
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
     environment:
       PEAKET_WEB_ORIGIN: 팬 웹 출처. 대기 상태 파일의 교차 출처 허용이다. 다르면 브라우저가 대기 순번을 읽지 못한다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
+    gap:
+      PEAKET_SCHEMA_REGISTRY_URL: 회차 판매 상태(trade.seats)를 읽을 스키마 등록소의 https 주소. 없으면 시작하지 않는다(ADR-0645)
   realtime-gw:
     secret:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(purchase-svc에 구역 수를 물을 때 싣는다. 없으면 시작하지 않는다)

@@ -163,7 +163,7 @@ export { applyApproval, PG_DEFAULTS, type PgDefaults, type PgName } from './doma
 export { checkScaleChange, SCALE_CHANGE_CLOSE_MS, LARGE_INTERVAL_MS } from './domain/scale-change.js';
 export { DEMAND_SUBSCRIBER_SOURCE, type DemandSubscriberSource } from './domain/demand-ports.js';
 export { assertDatabaseRole } from './adapters/db/database-role.js';
-export { CoreEventSaleChangedHandler, jsonEventSaleChangedCodec, SEATS_TOPIC, type EventSaleChangedCodec, type EventSaleRecord } from './inbound/event-sale-changed.handler.js';
+export { CoreEventSaleChangedHandler, SEATS_TOPIC, type EventSaleRecord } from './inbound/event-sale-changed.handler.js';
 export {
   effectiveEventSaleStatus,
   isEventSaleState,

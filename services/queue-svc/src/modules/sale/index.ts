@@ -41,7 +41,8 @@ export {
   SEAT_COUNT_CLOCK_SKEW_MS,
   type SeatCounts,
 } from './domain/sale.js';
-export { EventSaleChangedHandler, jsonSaleChangedCodec, type SaleChangedCodec, type SaleRecord, SEATS_TOPIC } from './inbound/event-sale-changed.handler.js';
+export { seatsEventReaderFromEnv } from './inbound/sale-events-reader.js';
+export { EventSaleChangedHandler, type SaleRecord, SEATS_TOPIC } from './inbound/event-sale-changed.handler.js';
 export { SetSaleSuspensionCopy, type SaleSuspensionCopyResult, type SetSaleSuspensionCopyInput } from './application/set-sale-suspension-copy.js';
 export { MemorySaleSuspensionCopies } from './adapters/memory-sale-suspension-copies.js';
 export { RedisSaleSuspensionCopies, SALE_SUSPENSION_COPY_TTL_MS } from './adapters/redis-sale-suspension-copies.js';

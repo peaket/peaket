@@ -18,6 +18,7 @@ import {
   routeStreamEntry,
   toLedgerHoldEvent,
 } from '../src/modules/inventory/index.js';
+import { seatEventsReaderFromEnv } from '../src/modules/inventory/adapters/seat-events-reader.js';
 
 const EV = '0190f3a1-7c2e-7a00-8000-0000000000e1';
 const SEAT = '0190f3a1-7c2e-7a00-8000-00000000a001';
@@ -166,7 +167,7 @@ function fakeLedger() {
       if (x !== undefined) throw x;
     },
   };
-  return { applied, o, ledger, handler: new SeatHoldLedgerHandler(ledger) };
+  return { applied, o, ledger, handler: new SeatHoldLedgerHandler(ledger, seatEventsReaderFromEnv({ PEAKET_ENV: 'local' })) };
 }
 
 const consumed = (value: Buffer | null, key: string | null = EV): ConsumedMessage => ({ topic: SEAT_TOPIC, partition: 0, offset: 7n, key, value, headers: {}, timestamp: 0 });
@@ -188,10 +189,10 @@ const expectedLedger = (over: Partial<LedgerHoldEvent> = {}): LedgerHoldEvent =>
 });
 
 describe('SeatHoldLedgerHandler.decode: 홀드 사건만 원장 사건으로 읽는다', () => {
-  test('ST35_홀드 사건 값(JSON)은 {kind: hold, event: toLedgerHoldEvent 결과}다 [ASVS v5.0.0-2.2.1]', () => {
+  test('ST35_홀드 사건 값(JSON)은 {kind: hold, event: toLedgerHoldEvent 결과}다 [ASVS v5.0.0-2.2.1]', async () => {
     const { handler } = fakeLedger();
     const v = heldMessage();
-    const r = handler.decode(consumed(jsonTradeEventCodec.encode(SEAT_TOPIC, v)));
+    const r = await handler.decode(consumed(jsonTradeEventCodec.encode(SEAT_TOPIC, v)));
     expect(r).toEqual({ kind: 'hold', event: expectedLedger() });
     expect(r).toEqual({ kind: 'hold', event: toLedgerHoldEvent(JSON.parse(JSON.stringify(v))) });
   });
@@ -200,23 +201,23 @@ describe('SeatHoldLedgerHandler.decode: 홀드 사건만 원장 사건으로 읽
     const { handler, applied } = fakeLedger();
     const sale = { eventId: EV, seatId: SEAT, tierId: 'tier-r', sectionId: 'sec-a', type, occurredAt: '2026-11-04T03:01:00.000Z', eventKey: '0190f3a1-7c2e-7a00-8000-0000000000f1' };
     const m = consumed(jsonValue(sale), EV);
-    const r = handler.decode(m);
+    const r = await handler.decode(m);
     expect(r).toEqual({ kind: 'skip', key: `skip:${EV}` });
     await handler.handle(r as LedgerRecord, m);
     expect(applied).toEqual([]);
   });
 
-  test('EventSaleChanged(status·version이 있고 type이 없는 값)는 건너뛴다', () => {
+  test('EventSaleChanged(status·version이 있고 type이 없는 값)는 건너뛴다', async () => {
     const { handler } = fakeLedger();
     const changed = { eventId: EV, status: 'SOLD_OUT', previousStatus: 'ON_SALE', available: 0, held: 0, paying: 0, version: 12, changedAt: '2026-11-04T03:10:00.000Z', eventKey: '0190f3a1-7c2e-7a00-8000-0000000000f2' };
-    expect(handler.decode(consumed(jsonValue(changed), EV))).toEqual({ kind: 'skip', key: `skip:${EV}` });
+    expect(await handler.decode(consumed(jsonValue(changed), EV))).toEqual({ kind: 'skip', key: `skip:${EV}` });
   });
 
-  test('type이 없는 값은 건너뛰고, 메시지 키가 없으면 skip의 키는 "skip:"이다', () => {
+  test('type이 없는 값은 건너뛰고, 메시지 키가 없으면 skip의 키는 "skip:"이다', async () => {
     const { handler } = fakeLedger();
-    expect(handler.decode(consumed(jsonValue({ eventId: EV, seatId: SEAT }), EV))).toEqual({ kind: 'skip', key: `skip:${EV}` });
-    expect(handler.decode(consumed(jsonValue({ eventId: EV, seatId: SEAT }), null))).toEqual({ kind: 'skip', key: 'skip:' });
-    expect(handler.decode(consumed(jsonValue({ eventId: EV, status: 'ON_SALE', version: 3 }), null))).toEqual({ kind: 'skip', key: 'skip:' });
+    expect(await handler.decode(consumed(jsonValue({ eventId: EV, seatId: SEAT }), EV))).toEqual({ kind: 'skip', key: `skip:${EV}` });
+    expect(await handler.decode(consumed(jsonValue({ eventId: EV, seatId: SEAT }), null))).toEqual({ kind: 'skip', key: 'skip:' });
+    expect(await handler.decode(consumed(jsonValue({ eventId: EV, status: 'ON_SALE', version: 3 }), null))).toEqual({ kind: 'skip', key: 'skip:' });
   });
 
   test('값이 없거나(null) JSON이 아니거나 모양이 틀린 홀드 사건은 decode가 던지지 않고 bad로 돌려주며(업무 키를 회차 키로 잃지 않게), handle이 RangeError로 던진다(같은 결과일 실패라 키 단위 소비자가 보류한다) [ASVS v5.0.0-2.2.1]', async () => {
@@ -231,7 +232,7 @@ describe('SeatHoldLedgerHandler.decode: 홀드 사건만 원장 사건으로 읽
       [consumed(jsonValue(heldMessage({ eventId: EV.toUpperCase() })), EV), `${EV.toUpperCase()}:${SEAT}`],
     ];
     for (const [m, key] of cases) {
-      const r = handler.decode(m);
+      const r = await handler.decode(m);
       expect(r.kind, key).toBe('bad');
       expect(handler.keyOf(r, m), '모양이 틀려도 회차·좌석을 읽을 수 있으면 그 좌석의 키로 보류한다').toBe(key);
       await expect(handler.handle(r, m)).rejects.toThrow(RangeError);
@@ -241,26 +242,26 @@ describe('SeatHoldLedgerHandler.decode: 홀드 사건만 원장 사건으로 읽
 });
 
 describe('SeatHoldLedgerHandler: 업무 키·중복 제거 키·적용', () => {
-  test('ST5_업무 키는 홀드 사건이면 회차 ID:좌석 ID(같은 좌석의 사건은 차례대로, 같은 공연장 좌석을 쓰는 다른 회차와는 섞이지 않게), 건너뛸 레코드면 그 키다 [S-T5]', () => {
+  test('ST5_업무 키는 홀드 사건이면 회차 ID:좌석 ID(같은 좌석의 사건은 차례대로, 같은 공연장 좌석을 쓰는 다른 회차와는 섞이지 않게), 건너뛸 레코드면 그 키다 [S-T5]', async () => {
     const { handler } = fakeLedger();
     const m = consumed(jsonValue(heldMessage()), EV);
-    const hold = handler.decode(m);
+    const hold = await handler.decode(m);
     expect(handler.keyOf(hold, m)).toBe(`${EV}:${SEAT}`);
     const other = '0190f3a1-7c2e-7a00-8000-00000000a002';
     const m2 = consumed(jsonValue(heldMessage({ seatId: other })), EV);
-    expect(handler.keyOf(handler.decode(m2), m2)).toBe(`${EV}:${other}`);
+    expect(handler.keyOf(await handler.decode(m2), m2)).toBe(`${EV}:${other}`);
     // 같은 좌석 ID를 쓰는 다른 회차(같은 공연장)는 다른 키다
     const otherEvent = '0190f3a1-7c2e-7a00-8000-0000000000e9';
     const m3 = consumed(jsonValue(heldMessage({ eventId: otherEvent })), otherEvent);
-    expect(handler.keyOf(handler.decode(m3), m3)).toBe(`${otherEvent}:${SEAT}`);
+    expect(handler.keyOf(await handler.decode(m3), m3)).toBe(`${otherEvent}:${SEAT}`);
     const skip: LedgerRecord = { kind: 'skip', key: `skip:${EV}` };
     expect(handler.keyOf(skip, m)).toBe(`skip:${EV}`);
   });
 
-  test('ADR0052_중복 제거 키는 홀드 사건이면 eventKey, 건너뛸 레코드면 없다(undefined)', () => {
+  test('ADR0052_중복 제거 키는 홀드 사건이면 eventKey, 건너뛸 레코드면 없다(undefined)', async () => {
     const { handler } = fakeLedger();
     const m = consumed(jsonValue(heldMessage()));
-    expect(handler.eventKeyOf(handler.decode(m))).toBe(uuid8Of(`SeatEvent:HELD:${EV}:${HOLD}:${SEAT}:${TOKEN}`));
+    expect(handler.eventKeyOf(await handler.decode(m))).toBe(uuid8Of(`SeatEvent:HELD:${EV}:${HOLD}:${SEAT}:${TOKEN}`));
     expect(handler.eventKeyOf({ kind: 'skip', key: `skip:${EV}` })).toBeUndefined();
   });
 
@@ -269,9 +270,9 @@ describe('SeatHoldLedgerHandler: 업무 키·중복 제거 키·적용', () => {
     const heldM = consumed(jsonValue(heldMessage()));
     const expiredMsg = heldMessage({ type: 'EXPIRED', occurredAt: new Date(EXP + 5).toISOString(), eventKey: uuid8Of(`SeatEvent:EXPIRED:${EV}:${HOLD}:${SEAT}:${TOKEN}`) });
     const expiredM = consumed(jsonValue(expiredMsg));
-    await handler.handle(handler.decode(heldM), heldM);
+    await handler.handle(await handler.decode(heldM), heldM);
     await handler.handle({ kind: 'skip', key: `skip:${EV}` }, consumed(null));
-    await handler.handle(handler.decode(expiredM), expiredM);
+    await handler.handle(await handler.decode(expiredM), expiredM);
     expect(applied).toEqual([expectedLedger(), expectedLedger({ type: 'EXPIRED', occurredAtMs: EXP + 5, eventKey: expiredMsg.eventKey })]);
   });
 
@@ -280,7 +281,7 @@ describe('SeatHoldLedgerHandler: 업무 키·중복 제거 키·적용', () => {
     const boom = Object.assign(new Error('connection terminated'), { code: '57P01' });
     o.fail = () => boom;
     const m = consumed(jsonValue(heldMessage()));
-    await expect(handler.handle(handler.decode(m), m)).rejects.toBe(boom);
+    await expect(handler.handle(await handler.decode(m), m)).rejects.toBe(boom);
   });
 
   test('ST35_Stream HELD 칸 → 갈 곳 → JSON 값 → 처리기 → 원장 사건으로 이어도 잡은 시각(held_at)·만료 시각·토큰·계정이 그대로다 [ASVS v5.0.0-2.2.1]', async () => {
@@ -305,7 +306,7 @@ describe('SeatHoldLedgerHandler: 업무 키·중복 제거 키·적용', () => {
     if (route.kind !== 'send') throw new Error(`보낼 항목이어야 한다: ${route.reason}`);
     expect(route.topic).toBe(SEAT_TOPIC);
     const m = consumed(jsonTradeEventCodec.encode(route.topic, route.message), EV);
-    await handler.handle(handler.decode(m), m);
+    await handler.handle(await handler.decode(m), m);
     expect(applied).toEqual([expectedLedger()]);
   });
 });

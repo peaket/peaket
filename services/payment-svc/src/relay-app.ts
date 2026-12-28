@@ -11,7 +11,7 @@ import { HttpCoreOnsaleCalendar } from './modules/payment/adapters/http-core-ons
 import { paymentReconciliationLog } from './modules/payment/adapters/payment-reconciliation-log.js';
 import { PromPaymentReconciliationSignals } from './modules/payment/adapters/prom-payment-reconciliation-signals.js';
 import { PaymentReconciliation } from './modules/payment/application/payment-reconciliation.js';
-import type { OnSaleCalendar, PaymentGateways } from './modules/payment/domain/ports.js';
+import type { OnSaleCalendar, PaymentEventCodec, PaymentGateways } from './modules/payment/domain/ports.js';
 import { RECONCILIATION_TASK } from './modules/payment/domain/reconciliation.js';
 
 /** 대사·입금 해시 지우기가 쓰는 서비스 역할 DB 풀의 연결 수 2개 [가정](정비 일은 차례로 돌아 동시에 쓰는 문장이 많지 않다) */
@@ -44,6 +44,8 @@ export interface PaymentRelayOptions {
   logDestination?: NodeJS.WritableStream;
   /** 일일 대사의 결제사 어댑터(BUILD_ORDER HOT-153). 없으면 대사 정비 일을 돌리지 않는다 */
   gateways?: PaymentGateways;
+  /** 대사가 닫는 결제의 사건 값 코덱(relay.ts는 paymentEventCodecFromEnv, ADR-0645). 주지 않으면 JSON 대역이다(시험 조립) */
+  paymentEventCodec?: PaymentEventCodec;
   /** 대형·중형 온세일 윈도우(BUILD_ORDER HOT-153). 직접 주면 이것을 우선 쓴다. 주지 않으면 환경 값 `PEAKET_CORE_HTTP_URL`이 있을 때 core-svc `GET /internal/v1/events/onsale-opens` 어댑터를 만들고, 주소도 없으면 운영(`PEAKET_ENV=prod`)은 대사를 켜지 않고 그 밖의 환경은 일정 없음으로 돈다(ADR-0476) */
   onSaleCalendar?: OnSaleCalendar;
   /** 대사 실행 행에 적는 소유자(relay.ts는 config.pod). 기본 payment-svc-relay */
@@ -85,7 +87,7 @@ export async function startPaymentRelay(o: PaymentRelayOptions): Promise<OutboxR
         if (calendar === undefined) logger.warn({ kind: 'payment-reconciliation-calendar' }, 'PEAKET_CORE_HTTP_URL이 없어 온세일 윈도우 없음으로 돌린다(payment §8, ADR-0476)');
         reconciliation = new PaymentReconciliation({
           store: new DrizzleReconciliation({ database: o.serviceDatabase, clock }),
-          closer: new DrizzleConfirmJobs({ database: o.serviceDatabase, clock }),
+          closer: new DrizzleConfirmJobs({ database: o.serviceDatabase, clock, ...(o.paymentEventCodec ? { codec: o.paymentEventCodec } : {}) }),
           gateways: o.gateways,
           calendar: calendar ?? NO_ONSALE_CALENDAR,
           log: paymentReconciliationLog(logger),

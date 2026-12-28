@@ -89,7 +89,7 @@ export interface DrizzleConfirmJobsOptions {
   readonly database: Database;
   /** 임대·occurred_at·status_changed_at·Outbox ID의 '지금' */
   readonly clock: Clock;
-  /** trade.payments 값의 바이트(기본 JSON 대역 jsonPaymentEventCodec) */
+  /** trade.payments 값의 바이트. 기본은 JSON 대역 jsonPaymentEventCodec이다(시험 조립. 운영 조립은 늘 Avro 코덱을 준다) */
   readonly codec?: PaymentEventCodec;
 }
 

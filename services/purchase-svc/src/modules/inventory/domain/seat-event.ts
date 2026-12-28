@@ -21,6 +21,34 @@ export type TradeTopic = typeof SEAT_TOPIC | typeof PURCHASE_SESSION_TOPIC;
 export const HOLD_EVENT_TYPES = ['HELD', 'RELEASED', 'EXPIRED'] as const;
 export type HoldEventType = (typeof HOLD_EVENT_TYPES)[number];
 
+/** 판매 행 seat_sale이 바뀔 때 내는 종류(원장 적재는 건너뛴다). AVAILABLE은 판매 예약(PENDING)을 지워 다시 팔 수 있게 된 것이다 */
+export const SALE_EVENT_TYPES = ['PENDING', 'SOLD', 'AVAILABLE', 'RETURNED'] as const;
+export type SaleEventType = (typeof SALE_EVENT_TYPES)[number];
+
+/** 사건에 싣는 좌석 자리(좌석·등급·구역 ID) */
+export interface SeatPlace {
+  readonly seatId: string;
+  readonly tierId: string;
+  readonly sectionId: string;
+}
+
+/** 판매 행이 한꺼번에 바뀐 좌석들 */
+export interface SeatSaleChange {
+  readonly type: SaleEventType;
+  readonly eventId: string;
+  readonly seats: readonly SeatPlace[];
+  readonly occurredAtMs: number;
+}
+
+/** asyncapi SeatEvent 가운데 판매 사건의 모양(홀드 사건 전용 칸은 싣지 않는다) */
+export interface SeatSaleEventMessage extends SeatPlace {
+  readonly eventId: string;
+  readonly type: SaleEventType;
+  /** ISO 8601 */
+  readonly occurredAt: string;
+  readonly eventKey: string;
+}
+
 /** 릴레이 한 틱에 회차마다 읽는 항목 수 100 [가정] */
 export const STREAM_RELAY_BATCH = 100;
 /** 한 틱에 회차마다 이어 읽는 묶음 수의 상한 20 [가정](회차마다 한 틱에 2,000항목). 닿으면 쉬지 않고 바로 다음 틱을 돈다 */
@@ -77,8 +105,6 @@ export type StreamRoute =
   | { kind: 'drop'; reason: StreamDropReason };
 
 const isHoldType = (t: unknown): t is HoldEventType => typeof t === 'string' && (HOLD_EVENT_TYPES as readonly string[]).includes(t);
-/** 판매 행 seat_sale의 Outbox가 내는 SeatEvent 종류(원장 적재가 건너뛴다) */
-const SALE_EVENT_TYPES: readonly string[] = ['PENDING', 'SOLD', 'AVAILABLE', 'RETURNED'];
 const DEC = /^(0|[1-9][0-9]*)$/;
 /** Stream HELD 칸 holdLimit(1 이상 10진 정수 글, 홀드 Lua의 한도 인자) */
 const POSITIVE_DEC = /^[1-9][0-9]*$/;
@@ -210,13 +236,13 @@ export function ledgerHoldLimitOf(type: unknown, holdKind: unknown, v: unknown):
 }
 
 /**
- * Kafka에서 읽은 SeatEvent 값(이미 JSON으로 푼 객체)을 원장 사건으로 바꾼다. 홀드 사건이 아니면(판매 사건) null.
+ * Kafka에서 읽은 SeatEvent 값(읽개가 asyncapi 모양으로 푼 객체)을 원장 사건으로 바꾼다. 홀드 사건이 아니면(판매 사건) null.
  * @throws RangeError 회차·좌석·계정이 소문자 UUID가 아니거나 accountId·expiresAt·fencingToken·holdId가 빠짐(같은 결과일 실패라 보류된다)
  */
 export function toLedgerHoldEvent(value: unknown): LedgerHoldEvent | null {
   if (typeof value !== 'object' || value === null) throw new RangeError('SeatEvent가 객체가 아니다');
   const v = value as Record<string, unknown>;
-  if (typeof v.type === 'string' && SALE_EVENT_TYPES.includes(v.type)) return null;
+  if ((SALE_EVENT_TYPES as readonly unknown[]).includes(v.type)) return null;
   if (!isHoldType(v.type)) throw new RangeError('type이 홀드 사건(HELD·RELEASED·EXPIRED)이 아니다');
   if (!Number.isSafeInteger(v.fencingToken) || (v.fencingToken as number) < 1) throw new RangeError('fencingToken이 1 이상의 안전한 정수가 아니다');
   if (typeof v.holdId !== 'string' || v.holdId.length === 0) throw new RangeError('holdId가 비었다');

@@ -28,6 +28,7 @@ import { broadcastVars, chunkSlotAt, planOpenWindow, type BroadcastEvent } from 
 import { smsBodyOf, messageOf, type SubscriptionChannel } from '../src/modules/notify/domain/fan-notify.js';
 import { broadcastStoreContract } from './broadcast-store-contract.js';
 import { OPTOUT_KEY, pushKeyPair, rfc8291Decrypt, seedEvent, vapidKeys } from './fan-notify-support.js';
+import { seatsEventReaderFromEnv } from '../src/consumers/seats-event-reader.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -371,10 +372,10 @@ describe('취소표 알림', () => {
         return 'applied' as const;
       },
     };
-    const handler = new CoreEventSaleChangedHandler(saleStore, undefined, { onReopened: async (e) => calls.push(e) });
+    const handler = new CoreEventSaleChangedHandler(saleStore, seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }), { onReopened: async (e) => calls.push(e) });
     const eventId = randomUUID();
-    const send = (previousStatus: string, status: string, version: number) =>
-      handler.handle(handler.decode({ topic: 'trade.seats', partition: 0, offset: 0n, key: eventId, headers: {}, value: Buffer.from(JSON.stringify({ eventId, status, previousStatus, version, changedAt: '2026-12-20T03:00:00Z', eventKey: randomUUID() })) } as never));
+    const send = async (previousStatus: string, status: string, version: number) =>
+      handler.handle(await handler.decode({ topic: 'trade.seats', partition: 0, offset: 0n, key: eventId, headers: {}, value: Buffer.from(JSON.stringify({ eventId, status, previousStatus, version, changedAt: '2026-12-20T03:00:00Z', eventKey: randomUUID() })) } as never));
     await send('SOLD_OUT', 'ON_SALE', 4);
     await send('SOLD_OUT', 'ON_SALE', 4);
     // 등급 매진만 바뀐 판: 상태는 그대로인데 previousStatus에 SOLD_OUT이 남아 온다

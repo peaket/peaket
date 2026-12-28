@@ -24,6 +24,7 @@ import {
 import { OPTOUT_KEY, pushKeyPair, vapidKeys } from '../test/fan-notify-support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
+import { seatsEventReaderFromEnv } from '../src/consumers/seats-event-reader.js';
 
 const SEC = 1_000;
 const MIN = 60 * SEC;
@@ -137,7 +138,7 @@ test('N-T10 ⑤ 팔린 좌석이 돌아오면 purchase-svc 사건 하나가 취�
     broadcastGuard: new BroadcastJobGuard({ store, events }),
   });
   const rounds: string[] = [];
-  const handler = new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(app), undefined, { onReopened: async (e) => rounds.push(await planner.saleReopened(e)) });
+  const handler = new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(app), seatsEventReaderFromEnv({ PEAKET_ENV: 'local' }), { onReopened: async (e) => rounds.push(await planner.saleReopened(e)) });
 
   /** 1초마다 판정하고, 새 Outbox 줄의 바이트를 그대로 core 소비자에 넣는다 */
   let delivered = 0;
@@ -156,7 +157,7 @@ test('N-T10 ⑤ 팔린 좌석이 돌아오면 purchase-svc 사건 하나가 취�
   };
   const deliver = async (value: Buffer): Promise<void> => {
     const message = { topic: 'trade.seats', partition: 0, offset: 0n, key: eventId, value, headers: {} } as unknown as ConsumedMessage;
-    await handler.handle(handler.decode(message), message);
+    await handler.handle(await handler.decode(message), message);
   };
   const notifyFor = async (ms: number): Promise<void> => {
     for (const until = clock.now() + ms; clock.now() < until; clock.advance(30 * SEC)) {

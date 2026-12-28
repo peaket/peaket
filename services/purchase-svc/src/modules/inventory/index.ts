@@ -96,7 +96,9 @@ export { SeatBehaviorReporter, type SeatBehaviorDeps } from './application/seat-
 export { RedisPurchaseSessionStore, RedisSessionEndedLog, RedisSessionIndex, RedisSessionStartedLog, sessionKeys } from './adapters/redis-purchase-sessions.js';
 export { RedisSeatStore, SEAT_REDIS, seatKeys } from './adapters/redis-seat-store.js';
 export { RedisSeatStreamSource } from './adapters/redis-seat-stream.js';
-export { KafkaTradeEventPublisher, jsonTradeEventCodec } from './adapters/trade-events.js';
+export { avroTradeEventCodec, EVENT_SALE_RECORD, KafkaTradeEventPublisher, jsonTradeEventCodec, SEAT_EVENT_RECORD, SEAT_TOPIC_PRODUCES } from './adapters/trade-events.js';
+export { OutboxSeatSaleEvents } from './adapters/seat-sale-events.js';
+export { seatEventsReaderFromEnv } from './adapters/seat-events-reader.js';
 export {
   SeatStreamRelay,
   type RelayEventReport,
@@ -283,6 +285,7 @@ export {
   type ReserveResult,
   type SeatSaleOrder,
   type SeatSaleRelease,
+  type SeatSaleReturn,
   type SeatSaleStatus,
 } from './domain/seat-sale.js';
 export { parseClientEphemeralKey, type ClientEphemeralKey } from './domain/client-key.js';

@@ -115,6 +115,7 @@ import {
   DrizzleSeatRebuildSource,
   DrizzleSeatSales,
   jsonTradeEventCodec,
+  OutboxSeatSaleEvents,
   PromSeatSignals,
   RedisOrderHolds,
   RedisPurchaseSessionStore,
@@ -130,6 +131,7 @@ import {
   SeatRebuilder,
   SeatRebuildLoop,
   SeatStreamRelay,
+  type TradeEventCodec,
   type TradeEventPublisher,
 } from './modules/inventory/index.js';
 
@@ -160,6 +162,11 @@ export interface PurchaseRelayOptions {
    * 주지 않으면 저장소 기본값(JSON 대역, 시험 조립)이다
    */
   orderEventCodec?: AvroOrderEventCodec;
+  /**
+   * 거래 토픽 값의 코덱(relay.ts는 avroTradeEventCodec, ADR-0645). 좌석 Stream 릴레이와 취소로 돌아온 좌석의 RETURNED 사건이 쓴다.
+   * 주지 않으면 JSON 대역이다(시험 조립)
+   */
+  tradeEventCodec?: TradeEventCodec;
   /** 릴레이 역할 DB(PEAKET_OUTBOX_DATABASE_URL, Outbox 읽기·sent_at 고치기만) */
   database: Database;
   /** 정비 역할 DB(PEAKET_MAINTENANCE_DATABASE_URL, 공용 정비 일과 주문 이력 검사) */
@@ -212,7 +219,7 @@ export interface PurchaseRelayOptions {
  * 릴레이 프로세스를 띄운다: startOutboxRelayProcess({ service: 'purchase-svc', … })에
  * - maintenanceTasks: (metrics) => [...platformMaintenanceTasks(maintenanceDatabase, clock, { idempotencyTable: 'order_idempotency' }), seat_hold 월 파티션 만들기(monthlyPartitionTasks 가운데 seat_hold-partitions-ensure만), orderHistoryCheckTask({ database: maintenanceDatabase, clock, signals: PromOrderSignals, logger }),
  *   retireSeatEventsTask({ store: new RedisSeatStore(redis, logger, clock), seatMap, logger }), orderExpiryStaleTask({ store: DrizzleOrderExpiry(serviceDatabase), expiry: OrderExpiry, clock, signals: PromOrderExpirySignals, logger })]
- * - leaderLoops: (ctx) => [new SeatStreamRelay({ source: new RedisSeatStreamSource(redis), publisher: tradePublisher, codec: jsonTradeEventCodec, signals: PromSeatSignals(ctx.registry),
+ * - leaderLoops: (ctx) => [new SeatStreamRelay({ source: new RedisSeatStreamSource(redis), publisher: tradePublisher, codec: tradeEventCodec, signals: PromSeatSignals(ctx.registry),
  *   logger: ctx.logger, leader: ctx.leader, sleep: streamSleep }), new SeatRebuildLoop({ catalog, marks: rebuildSource, store: RedisSeatStore, rebuilder: new SeatRebuilder({ source: rebuildSource,
  *   target: RedisSeatStore, orders: new DrizzleRebuildOrders(serviceDatabase), seatMap, holder, clock, signals: PromSeatSignals }), leader: ctx.leader, clock, logger: ctx.logger, tickMs: rebuildTickMs }),
  *   new SeatEpochWatch({ store: RedisSeatStore, leader: ctx.leader, logger: ctx.logger, signals: PromSeatSignals, tickMs: epochWatchTickMs }),
@@ -226,6 +233,9 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   const clock = o.clock ?? systemClock;
   /** 이미 잡았거나 판 좌석을 다루는 일이 쓰는 좌석맵(판매 제외로 바뀐 좌석도 찾는다) */
   const soldSeatMap = o.seatMap.forSold?.() ?? o.seatMap;
+  const tradeCodec = o.tradeEventCodec ?? jsonTradeEventCodec;
+  const seatEvents = new OutboxSeatSaleEvents({ clock, codec: tradeCodec });
+  const orderStoreOptions = { clock, seatEvents, ...(o.orderEventCodec ? { codec: o.orderEventCodec } : {}) };
   const seatSignals = new PromSeatSignals();
   const orderSignals = new PromOrderSignals();
   const orderExpirySignals = new PromOrderExpirySignals();
@@ -263,7 +273,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   const refundTicketCancels = ticketGrpcAddr ? new GrpcTicketCancellations({ address: ticketGrpcAddr, ...(ticketGrpcToken ? { internalToken: ticketGrpcToken } : {}) }) : undefined;
   const refundTransfers = ticketGrpcAddr ? new GrpcTransferWithdrawals({ address: ticketGrpcAddr, ...(ticketGrpcToken ? { internalToken: ticketGrpcToken } : {}) }) : undefined;
   const opsClient = opsUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: opsUrl, timeoutCapMs: 5_000 }) : undefined;
-  const refundWrites = new DrizzleCancellationWrites(o.serviceDatabase, new DrizzleOrderStore({ clock, ...(o.orderEventCodec ? { codec: o.orderEventCodec } : {}) }));
+  const refundWrites = new DrizzleCancellationWrites(o.serviceDatabase, new DrizzleOrderStore(orderStoreOptions));
   // 열지 못한 이상 표시·공제 차액 CS 건 다시 열기(웨이브 끝 리뷰 C2·S1). ops 주소가 있을 때만 꽂는다(로그 대역이 '연 것'으로 남지 않게, 주소가 생기면 그때 연다)
   const csOutbox = opsClient ? new DrizzleCsCaseOutbox(o.serviceDatabase) : undefined;
   // CS 건 열기 실패·다시 열기 멈춤 지표(purchase_cs_case_open_failures_total{kind}·purchase_cs_case_reopen_cut_total{reason}, 다시 보기 2 N1).
@@ -339,7 +349,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
   // 보상 세 걸음(BAT-011, PRF-173, ADR-0354): 발권 대기(APPROVED) 주문을 회차 취소 실행기가 쓸어 담는다.
   // 보상 저장소·큐는 API 파드와 같은 표(order_compensation)를 쓰고, 실행기는 릴레이 리더만 돈다(CompensationLoop).
   const compensationSignals = new PromCompensationSignals();
-  const compensationJobs = new DrizzleCompensation({ database: o.serviceDatabase, store: new DrizzleOrderStore({ clock, ...(o.orderEventCodec ? { codec: o.orderEventCodec } : {}) }), clock });
+  const compensationJobs = new DrizzleCompensation({ database: o.serviceDatabase, store: new DrizzleOrderStore(orderStoreOptions), clock });
   const compensationStart = new StartCompensation({ store: compensationJobs, clock, signals: compensationSignals });
   const compensationQueue = new EventCompensationQueue({ jobs: compensationJobs, start: compensationStart });
   // 발권 막기·결제 취소는 주소가 있을 때만 만든다(없으면 eventRefund도 만들지 않는다)
@@ -383,7 +393,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
                 writes: refundWrites,
                 tickets: refundTicketCancels,
                 payments: paymentCancels,
-                seats: new DrizzleSeatReturns(new DrizzleSeatSales(o.serviceDatabase), soldSeatMap, new RedisSeatReturnNotices(o.redis)),
+                seats: new DrizzleSeatReturns(new DrizzleSeatSales(o.serviceDatabase, seatEvents), soldSeatMap, new RedisSeatReturnNotices(o.redis)),
                 calendar: new WeekendBusinessCalendar(),
               }),
             ),
@@ -463,7 +473,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       // 다시 만들기의 DB 쪽(임대·판 번호·읽기)이자 판매를 연 기록(seat_rebuild 행). 기록이 있는 회차만 다시 만든다(리뷰 고침 M3)
       const rebuildSource = new DrizzleSeatRebuildSource(o.serviceDatabase);
       // 주문 만료 안전망·하루 넘은 주문 정비 일(PRF-172, ADR-0107 결정 2): 서비스 역할 DB·좌석 Redis·좌석맵 판
-      const orderExpiryStore = new DrizzleOrderExpiry({ database: o.serviceDatabase, store: new DrizzleOrderStore({ clock: ctx.clock, ...(o.orderEventCodec ? { codec: o.orderEventCodec } : {}) }), clock: ctx.clock });
+      const orderExpiryStore = new DrizzleOrderExpiry({ database: o.serviceDatabase, store: new DrizzleOrderStore({ ...orderStoreOptions, clock: ctx.clock }), clock: ctx.clock });
       const orderExpiry = new OrderExpiry({
         store: orderExpiryStore,
         inventory: new InventoryOrderExpiry({ sessions: new RedisPurchaseSessionStore(o.redis), holds: new RedisOrderHolds(o.redis, soldSeatMap), clock: ctx.clock }),
@@ -481,7 +491,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
         new SeatStreamRelay({
           source: new RedisSeatStreamSource(o.redis),
           publisher: o.tradePublisher,
-          codec: jsonTradeEventCodec,
+          codec: tradeCodec,
           signals: seatSignals,
           logger: ctx.logger,
           leader: ctx.leader,
