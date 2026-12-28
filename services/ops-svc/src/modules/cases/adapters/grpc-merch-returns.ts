@@ -12,6 +12,12 @@ type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: gr
 
 const codeOf = (e: unknown): number | undefined => (e as Partial<grpc.ServiceError>).code;
 
+/** 비운 시각은 null */
+function msOf(v: unknown): number | null {
+  const at = v as { seconds?: number; nanos?: number } | null | undefined;
+  return at ? (at.seconds ?? 0) * 1_000 + Math.floor((at.nanos ?? 0) / 1_000_000) : null;
+}
+
 export class GrpcMerchReturns implements MerchReturnsPort {
   readonly #client: grpc.Client & Record<Method, Unary>;
 
@@ -36,7 +42,7 @@ export class GrpcMerchReturns implements MerchReturnsPort {
   async find(itemId: string): Promise<MerchReturnFact | undefined> {
     try {
       const v = await this.#call('GetMerchReturn', { item_id: itemId });
-      const at = v.requested_at as { seconds?: number; nanos?: number } | null;
+      const refundedAtMs = msOf(v.refunded_at);
       return {
         orderNumber: String(v.order_number),
         productName: String(v.product_name),
@@ -46,7 +52,9 @@ export class GrpcMerchReturns implements MerchReturnsPort {
         itemStatus: String(v.item_status),
         reason: String(v.reason),
         ticketLinked: v.ticket_linked === true,
-        requestedAtMs: (at?.seconds ?? 0) * 1_000 + Math.floor((at?.nanos ?? 0) / 1_000_000),
+        requestedAtMs: msOf(v.requested_at) ?? 0,
+        receivedAtMs: msOf(v.received_at),
+        refund: refundedAtMs === null ? null : { amount: Number(v.refund_amount), refundedAtMs, waitedForAccount: v.waited_for_account === true },
         rejection: v.reject_reason_code ? { reasonCode: String(v.reject_reason_code), evidence: String(v.reject_evidence) } : null,
         decisions: (v.decisions as string[]).filter((d): d is MerchReturnDecisionValue => d === 'ACCEPT' || d === 'DENY'),
       };

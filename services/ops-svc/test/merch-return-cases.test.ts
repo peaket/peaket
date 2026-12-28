@@ -1,6 +1,8 @@
 // CS가 판단하는 굿즈 반품 건(P-T87, ADR-0628, POL-016 §1.4, openapi createOpsCaseMerchReturnDecision). core-svc는 포트 대역이고 실제 gRPC 왕복은 test-int 몫이다.
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { WeekendHolidayCalendar } from '../src/modules/cases/domain/business-calendar.js';
+import { lateRefundOf } from '../src/modules/cases/domain/merch-return.js';
 import type { MerchReturnFact, MerchReturnsPort } from '../src/modules/cases/index.js';
 import { caseRequest, csHarness, type CsHarness } from './cs-support.js';
 
@@ -9,10 +11,11 @@ const REASON = { decision: 'ACCEPT', reason: '사진으로 훼손을 확인하�
 class FakeCore implements MerchReturnsPort {
   down = false;
   decisions: MerchReturnFact['decisions'] = ['ACCEPT', 'DENY'];
+  refund: MerchReturnFact['refund'] = null;
   readonly decided: string[] = [];
   async find(): Promise<MerchReturnFact> {
     if (this.down) throw new Error('core 503');
-    return { orderNumber: 'M261228000001', productName: '응원봉', quantity: 1, goodsAmount: 10_000, returnFee: 3_000, itemStatus: 'DISPUTED', reason: 'CHANGE_OF_MIND', ticketLinked: false, requestedAtMs: Date.parse('2026-11-20T00:00:00Z'), rejection: { reasonCode: 'DAMAGED_BY_BUYER', evidence: '모서리가 찢어짐' }, decisions: this.decisions };
+    return { orderNumber: 'M261228000001', productName: '응원봉', quantity: 1, goodsAmount: 10_000, returnFee: 3_000, itemStatus: 'DISPUTED', reason: 'CHANGE_OF_MIND', ticketLinked: false, requestedAtMs: Date.parse('2026-11-20T00:00:00Z'), receivedAtMs: Date.parse('2026-11-23T10:00:00+09:00'), refund: this.refund, rejection: { reasonCode: 'DAMAGED_BY_BUYER', evidence: '모서리가 찢어짐' }, decisions: this.decisions };
   }
   async decide(_itemId: string, decision: 'ACCEPT' | 'DENY'): Promise<'OK' | 'CONFLICT'> {
     if (this.down) throw new Error('core 503');
@@ -33,7 +36,7 @@ afterEach(async () => {
   await h.close();
 });
 
-const open = async (kind: 'DISPUTE' | 'RETURN_DELAYED', category = 'MERCH_RETURN') => {
+const open = async (kind: 'DISPUTE' | 'RETURN_DELAYED' | 'COMPENSATION_PENDING', category = 'MERCH_RETURN') => {
   const r = await h.intake(caseRequest(kind, { sourceId: randomUUID(), category }));
   expect(r.body.accepted, kind).toBe(true);
   return r.body.caseId!;
@@ -95,5 +98,30 @@ describe('P-T87 굿즈 반품 건', () => {
     expect((await h.get(h.as('cs_agent'), inquiry)).body).not.toHaveProperty('merchReturn');
     const reply = await h.reply(h.as('cs_agent'), await open('DISPUTE'), { kind: 'ANSWER', body: '안내' });
     expect([reply.status, String(reply.body.type)]).toEqual([409, expect.stringContaining('case-not-inquiry')]);
+  });
+});
+
+describe('P-T90 기한을 넘긴 환급의 지연배상금', () => {
+  // 2026-11-23은 월요일이라 3영업일 뒤는 11-26(목)이다
+  const late = (refundedAt: string, amount = 50_000, holidays: string[] = []) =>
+    lateRefundOf({ receivedAtMs: Date.parse('2026-11-23T10:00:00+09:00'), refund: { amount, refundedAtMs: Date.parse(refundedAt), waitedForAccount: false } }, new WeekendHolidayCalendar(holidays));
+
+  test('P-T90 ③ 기한 다음 날부터 세어 연 15%를 올림하고, 공휴일이 끼면 기한이 밀린다', () => {
+    expect(late('2026-11-26T23:59:00+09:00')).toMatchObject({ dueDate: '2026-11-26', lateDays: 0, interest: 0 });
+    // 50,000 × 15% × 1 ÷ 365 = 20.5…
+    expect(late('2026-11-27T00:01:00+09:00')).toMatchObject({ lateDays: 1, interest: 21 });
+    // 73,000 × 15% × 10 ÷ 365 = 300(딱 떨어지면 올리지 않는다)
+    expect(late('2026-12-06T12:00:00+09:00', 73_000)).toMatchObject({ lateDays: 10, interest: 300 });
+    expect(late('2026-11-27T12:00:00+09:00', 50_000, ['2026-11-25'])).toMatchObject({ dueDate: '2026-11-27', lateDays: 0, interest: 0 });
+  });
+
+  test('P-T90 ④ 배상 대기 건은 늦은 날과 금액을 싣고, 판단할 것이 없어 결과를 적고 닫는다. 회차 취소의 배상 대기에는 싣지 않는다', async () => {
+    core.decisions = [];
+    // 시험 달력의 공휴일 하루가 끼어 기한이 11-27이다
+    core.refund = { amount: 50_000, refundedAtMs: Date.parse('2026-11-30T12:00:00+09:00'), waitedForAccount: true };
+    const id = await open('COMPENSATION_PENDING');
+    expect((await h.get(h.as('cs_agent'), id)).body.merchReturn).toMatchObject({ lateRefund: { refundAmount: 50_000, dueDate: '2026-11-27', lateDays: 3, interest: 62, waitedForAccount: true }, decisions: [] });
+    expect((await h.patch(h.as('cs_agent'), id, { status: 'RESOLVED', resultNote: '12-01에 62원을 보냄' }, '"1"')).status).toBe(200);
+    expect((await h.get(h.as('cs_agent'), await open('COMPENSATION_PENDING', 'TRANSFER_FAILED'))).body).not.toHaveProperty('merchReturn');
   });
 });
