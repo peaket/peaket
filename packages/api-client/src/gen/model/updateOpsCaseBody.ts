@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { UpdateOpsCaseBodyOverrideReview } from './updateOpsCaseBodyOverrideReview';
 import type { UpdateOpsCaseBodyStatus } from './updateOpsCaseBodyStatus';
 
 export type UpdateOpsCaseBody = {
@@ -26,4 +27,6 @@ export type UpdateOpsCaseBody = {
   resultNote?: string;
   /** 문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body */
   inquiryGeneral?: boolean;
+  /** 예외 통과 사후 검토 건(FLAGGED, category OVERRIDE_REVIEW)을 RESOLVED로 바꿀 때 반드시 보낸다. OK는 정상, SUSPECT는 부적정이다. 다른 때 보내면 400 invalid-body */
+  overrideReview?: UpdateOpsCaseBodyOverrideReview;
 };

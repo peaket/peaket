@@ -10,4 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+/**
+ * 거부 사유별 건수. 0건인 사유는 싣지 않는다
+ */
 export type GateStatusRejectsByReason = {[key: string]: number};

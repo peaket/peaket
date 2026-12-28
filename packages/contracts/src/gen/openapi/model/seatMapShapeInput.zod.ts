@@ -43,8 +43,8 @@ export const SeatMapShapeInput = zod.object({
   "cy": zod.int().min(seatMapShapeInputArcCyMin).max(seatMapShapeInputArcCyMax),
   "innerRadius": zod.int().min(seatMapShapeInputArcInnerRadiusMin).max(seatMapShapeInputArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(seatMapShapeInputArcOuterRadiusMax),
-  "startAngle": zod.int().min(seatMapShapeInputArcStartAngleMin).max(seatMapShapeInputArcStartAngleMax),
-  "endAngle": zod.int().min(seatMapShapeInputArcEndAngleMin).max(seatMapShapeInputArcEndAngleMax)
+  "startAngle": zod.number().min(seatMapShapeInputArcStartAngleMin).max(seatMapShapeInputArcStartAngleMax),
+  "endAngle": zod.number().min(seatMapShapeInputArcEndAngleMin).max(seatMapShapeInputArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')
 

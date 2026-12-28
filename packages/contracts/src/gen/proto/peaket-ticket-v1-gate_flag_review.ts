@@ -12,6 +12,10 @@ export const ticketV1Gateflagreview: Record<string, unknown> = {
                     "GetGateFlagReview": {
                       "requestType": "GetGateFlagReviewRequest",
                       "responseType": "GetGateFlagReviewResponse"
+                    },
+                    "RecordOverrideReview": {
+                      "requestType": "RecordOverrideReviewRequest",
+                      "responseType": "RecordOverrideReviewResponse"
                     }
                   }
                 },
@@ -20,6 +24,49 @@ export const ticketV1Gateflagreview: Record<string, unknown> = {
                     "flag_id": {
                       "type": "string",
                       "id": 1
+                    }
+                  }
+                },
+                "RecordOverrideReviewRequest": {
+                  "fields": {
+                    "flag_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "result": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "reviewed_by": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "RecordOverrideReviewResponse": {
+                  "fields": {}
+                },
+                "GateFlagReviewOverride": {
+                  "fields": {
+                    "reason": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "note": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "lead_number": {
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "lead_passes": {
+                      "type": "int32",
+                      "id": 4
+                    },
+                    "lead_same_reason_passes": {
+                      "type": "int32",
+                      "id": 5
                     }
                   }
                 },
@@ -167,6 +214,10 @@ export const ticketV1Gateflagreview: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "GateFlagReviewTransfer",
                       "id": 16
+                    },
+                    "override": {
+                      "type": "GateFlagReviewOverride",
+                      "id": 17
                     }
                   }
                 }

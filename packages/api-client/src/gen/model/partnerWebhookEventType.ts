@@ -11,7 +11,7 @@
  */
 
 /**
- * <자원>.<과거형 동작>, 소문자와 _만
+ * <자원>.<과거형 동작>, 소문자와 _만. webhook.test는 파트너가 콘솔에서 보낸 시험 웹훅이다
  */
 export type PartnerWebhookEventType = typeof PartnerWebhookEventType[keyof typeof PartnerWebhookEventType];
 
@@ -25,4 +25,5 @@ export const PartnerWebhookEventType = {
   statementnotified: 'statement.notified',
   payoutcompleted: 'payout.completed',
   payoutfailed: 'payout.failed',
+  webhooktest: 'webhook.test',
 } as const;

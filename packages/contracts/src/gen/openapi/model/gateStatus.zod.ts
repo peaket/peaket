@@ -30,8 +30,9 @@ export const GateStatus = zod.object({
   "pendingUploads": zod.int().optional(),
   "staffLoggedIn": zod.boolean().optional().describe('그 기기에 지금 현장 스태프가 로그인해 있는지(SCR-037 ⑦ \'로그인\', docs/design/d5 §1.6 16번). 끝나지 않고 만료되지 않은 스캐너 세션이 있으면 참이다. 사람을 가리키는 값은 싣지 않는다 [가정]')
 })).optional(),
-  "entriesByZone": zod.record(zod.string(), zod.int()).optional(),
-  "rejectsByReason": zod.record(zod.string(), zod.int()).optional(),
+  "entriesByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장한 티켓 수(입장 방향으로 통과). 나갔다 다시 들어온 티켓은 한 번만 센다. 입장이 없는 구역은 싣지 않는다'),
+  "rejectsByReason": zod.record(zod.string(), zod.int()).optional().describe('거부 사유별 건수. 0건인 사유는 싣지 않는다'),
+  "checksByReason": zod.record(zod.string(), zod.int()).optional().describe('확인 필요 사유(퇴장 기록 없음·입장 기록 없음)별 건수. 0건인 사유는 싣지 않는다. 파트너 현황만 싣는다'),
   "openFlags": zod.int().optional(),
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),

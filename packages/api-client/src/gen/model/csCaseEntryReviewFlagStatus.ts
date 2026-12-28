@@ -11,7 +11,7 @@
  */
 
 /**
- * 지금 현장 확인 결과. 건을 연 뒤 책임자가 고쳤으면 category와 다르다
+ * 지금 현장 확인 결과나 사후 검토 결과(OK 정상, SUSPECT 부적정). 건을 연 뒤 책임자가 고쳤으면 category와 다르다
  */
 export type CsCaseEntryReviewFlagStatus = typeof CsCaseEntryReviewFlagStatus[keyof typeof CsCaseEntryReviewFlagStatus];
 

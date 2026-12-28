@@ -3275,14 +3275,22 @@ export const GetOpsCaseResponse = zod.object({
   "entryReview": zod.object({
   "state": zod.enum(['AVAILABLE', 'NOT_FOUND', 'UNAVAILABLE']).describe('UNAVAILABLE은 ticket-svc에 닿지 못함. AVAILABLE이 아니면 나머지 칸이 없다'),
   "flagKind": zod.enum(['DUPLICATE', 'NO_EXIT', 'AFTER_CANCEL', 'OUT_OF_SESSION', 'AFTER_CLOSE', 'TIME_UNCERTAIN', 'OVERRIDE_REVIEW', 'STALE_VERSION']).optional(),
-  "flagStatus": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional().describe('지금 현장 확인 결과. 건을 연 뒤 책임자가 고쳤으면 category와 다르다'),
+  "flagStatus": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional().describe('지금 현장 확인 결과나 사후 검토 결과(OK 정상, SUSPECT 부적정). 건을 연 뒤 책임자가 고쳤으면 category와 다르다'),
   "note": zod.string().nullish().describe('현장 책임자 메모(평문)'),
   "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
   "ticketId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "seatLabel": zod.string().optional(),
   "gateZone": zod.string().optional(),
+  "ticketStatus": zod.string().optional().describe('티켓의 지금 상태(docs/data.md ticket.status). 표를 찾지 못하면 빈 글'),
   "accountId": zod.string().nullish().describe('넘기면 남용 표시의 대상이 될 계정. 없으면 넘길 수 없다'),
+  "override": zod.object({
+  "reason": zod.string().nullable().describe('예외 통과 사유 코드(offline-gate §6.5)'),
+  "note": zod.string().nullable().describe('책임자가 통과시키며 적은 메모(평문)'),
+  "leadNumber": zod.int().nullable().describe('그 회차에서 예외 통과를 한 책임자의 차례(1부터). 보존 기한이 지나 계정을 지웠으면 null'),
+  "leadPasses": zod.int().describe('그 책임자가 이 회차에서 한 예외 통과 수'),
+  "leadSameReasonPasses": zod.int().describe('그 가운데 같은 사유의 수')
+}).nullish().describe('사후 검토하는 예외 통과. 현장 확인 건이면 null이다. 책임자의 계정은 싣지 않고 그 회차 안의 차례 번호로만 가른다'),
   "scans": zod.array(zod.object({
   "scannedAt": zod.iso.datetime({"offset":true}),
   "gateZone": zod.string(),
@@ -3305,7 +3313,7 @@ export const GetOpsCaseResponse = zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
   "decidedAt": zod.iso.datetime({"offset":true}).nullable()
 })).optional().describe('그 표의 양도 요청(20개 [가정]까지)')
-}).optional().describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)'),
+}).optional().describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)과 예외 통과 사후 검토 건(category OVERRIDE_REVIEW)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)'),
   "merchReturn": zod.union([zod.object({
   "orderNumber": zod.string(),
   "productName": zod.string(),
@@ -3396,7 +3404,7 @@ export const GetOpsCaseResponse = zod.object({
 })).describe('CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다')
 
 /**
- * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9). 문의가 이어진 건을 RESOLVED로 바꾸면 core-svc의 문의도 닫는다. 닫지 못하면 건도 그대로 두고 503 support-unavailable이다(ADR-0551)
+ * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9). 문의가 이어진 건을 RESOLVED로 바꾸면 core-svc의 문의도 닫는다. 닫지 못하면 건도 그대로 두고 503 support-unavailable이다(ADR-0551). 예외 통과 사후 검토 건을 RESOLVED로 바꿀 때는 overrideReview를 ticket-svc의 이상 표시에 먼저 적는다. 적지 못하면 건도 그대로 두고 503 dependency-unavailable이고, 다른 결과가 이미 적혔거나 결과를 고르지 않았으면 409 case-action-not-applicable이다. 같은 결과를 다시 보내면 이어서 끝낸다(docs/features/offline-gate.md §7.2)
  * @summary CS 처리함 건 갱신(담당 배정, 상태, 결과 통지 기록)
  */
 export const UpdateOpsCaseParams = zod.object({
@@ -3416,7 +3424,8 @@ export const UpdateOpsCaseBody = zod.object({
   "assignee": zod.string().min(1).nullish().describe('맡길 관리 계정 ID. null은 배정 풀기다. 빈 글은 400 invalid-body(추천 적용 2026-11-23, ADR-0364 결정 5)'),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
   "resultNote": zod.string().max(updateOpsCaseBodyResultNoteMax).optional().describe('2,001자 이상은 400 invalid-body'),
-  "inquiryGeneral": zod.boolean().optional().describe('문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body')
+  "inquiryGeneral": zod.boolean().optional().describe('문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body'),
+  "overrideReview": zod.enum(['OK', 'SUSPECT']).optional().describe('예외 통과 사후 검토 건(FLAGGED, category OVERRIDE_REVIEW)을 RESOLVED로 바꿀 때 반드시 보낸다. OK는 정상, SUSPECT는 부적정이다. 다른 때 보내면 400 invalid-body')
 }).strict()
 
 export const updateOpsCaseResponseResultNoteMax = 2000;

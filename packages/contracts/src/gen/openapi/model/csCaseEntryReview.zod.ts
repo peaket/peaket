@@ -14,14 +14,22 @@ import * as zod from 'zod';
 export const CsCaseEntryReview = zod.object({
   "state": zod.enum(['AVAILABLE', 'NOT_FOUND', 'UNAVAILABLE']).describe('UNAVAILABLE은 ticket-svc에 닿지 못함. AVAILABLE이 아니면 나머지 칸이 없다'),
   "flagKind": zod.enum(['DUPLICATE', 'NO_EXIT', 'AFTER_CANCEL', 'OUT_OF_SESSION', 'AFTER_CLOSE', 'TIME_UNCERTAIN', 'OVERRIDE_REVIEW', 'STALE_VERSION']).optional(),
-  "flagStatus": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional().describe('지금 현장 확인 결과. 건을 연 뒤 책임자가 고쳤으면 category와 다르다'),
+  "flagStatus": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional().describe('지금 현장 확인 결과나 사후 검토 결과(OK 정상, SUSPECT 부적정). 건을 연 뒤 책임자가 고쳤으면 category와 다르다'),
   "note": zod.string().nullish().describe('현장 책임자 메모(평문)'),
   "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
   "ticketId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "seatLabel": zod.string().optional(),
   "gateZone": zod.string().optional(),
+  "ticketStatus": zod.string().optional().describe('티켓의 지금 상태(docs/data.md ticket.status). 표를 찾지 못하면 빈 글'),
   "accountId": zod.string().nullish().describe('넘기면 남용 표시의 대상이 될 계정. 없으면 넘길 수 없다'),
+  "override": zod.object({
+  "reason": zod.string().nullable().describe('예외 통과 사유 코드(offline-gate §6.5)'),
+  "note": zod.string().nullable().describe('책임자가 통과시키며 적은 메모(평문)'),
+  "leadNumber": zod.int().nullable().describe('그 회차에서 예외 통과를 한 책임자의 차례(1부터). 보존 기한이 지나 계정을 지웠으면 null'),
+  "leadPasses": zod.int().describe('그 책임자가 이 회차에서 한 예외 통과 수'),
+  "leadSameReasonPasses": zod.int().describe('그 가운데 같은 사유의 수')
+}).nullish().describe('사후 검토하는 예외 통과. 현장 확인 건이면 null이다. 책임자의 계정은 싣지 않고 그 회차 안의 차례 번호로만 가른다'),
   "scans": zod.array(zod.object({
   "scannedAt": zod.iso.datetime({"offset":true}),
   "gateZone": zod.string(),
@@ -44,7 +52,7 @@ export const CsCaseEntryReview = zod.object({
   "createdAt": zod.iso.datetime({"offset":true}),
   "decidedAt": zod.iso.datetime({"offset":true}).nullable()
 })).optional().describe('그 표의 양도 요청(20개 [가정]까지)')
-}).describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)')
+}).describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)과 예외 통과 사후 검토 건(category OVERRIDE_REVIEW)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)')
 
 export type CsCaseEntryReview = zod.input<typeof CsCaseEntryReview>;
 export type CsCaseEntryReviewOutput = zod.output<typeof CsCaseEntryReview>;

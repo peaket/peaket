@@ -83,4 +83,6 @@ export type PartnerWebhookEventData = {
   pgStore?: 'STANDARD' | 'ESCROW';
   amount: number;
   failedAt: string;
+} | {
+  endpointId: string;
 };

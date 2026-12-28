@@ -16,7 +16,7 @@ import type { PartnerWebhookEventType } from './partnerWebhookEventType';
  * 파트너 웹훅 본문(Standard Webhooks 권고 형식 {type, timestamp, data}, thin, FR-025). 개인정보(이름·연락처·이메일)·계정 ID·좌석 번호·결제사 결제 참조는 싣지 않고 금액은 원 단위 정수다. 같은 type의 data 구조는 바꾸지 않고 깨지는 변경은 새 type으로 낸다. 순서는 보장하지 않으므로 받는 쪽은 timestamp와 상태로 판단하고 webhook-id로 중복을 거른다(추천 적용 2026-10-14, ADR-0062)
  */
 export interface PartnerWebhookEvent {
-  /** <자원>.<과거형 동작>, 소문자와 _만 */
+  /** <자원>.<과거형 동작>, 소문자와 _만. webhook.test는 파트너가 콘솔에서 보낸 시험 웹훅이다 */
   type: PartnerWebhookEventType;
   /** 사건 시각(ISO 8601 UTC) */
   timestamp: string;

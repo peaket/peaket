@@ -1359,10 +1359,20 @@ export type createPartnerProductionResponse422 = {
   status: 422
 }
 
+export type createPartnerProductionResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type createPartnerProductionResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createPartnerProductionResponseSuccess = (createPartnerProductionResponse201) & {
   headers: Headers;
 };
-export type createPartnerProductionResponseError = (createPartnerProductionResponse404 | createPartnerProductionResponse409 | createPartnerProductionResponse422) & {
+export type createPartnerProductionResponseError = (createPartnerProductionResponse404 | createPartnerProductionResponse409 | createPartnerProductionResponse422 | createPartnerProductionResponse429 | createPartnerProductionResponse503) & {
   headers: Headers;
 };
 
@@ -2843,6 +2853,69 @@ return orvalFetch<putPartnerEventDevicePlacementResponseSuccess>(getPutPartnerEv
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(scannerPlacementInput)
+  }
+);}
+
+
+export type deletePartnerEventDevicePlacementResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deletePartnerEventDevicePlacementResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deletePartnerEventDevicePlacementResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deletePartnerEventDevicePlacementResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type deletePartnerEventDevicePlacementResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type deletePartnerEventDevicePlacementResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type deletePartnerEventDevicePlacementResponseSuccess = (deletePartnerEventDevicePlacementResponse204) & {
+  headers: Headers;
+};
+export type deletePartnerEventDevicePlacementResponseError = (deletePartnerEventDevicePlacementResponse403 | deletePartnerEventDevicePlacementResponse404 | deletePartnerEventDevicePlacementResponse409 | deletePartnerEventDevicePlacementResponse412 | deletePartnerEventDevicePlacementResponse428) & {
+  headers: Headers;
+};
+
+export const getDeletePartnerEventDevicePlacementUrl = (eventId: string,
+    deviceId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/device-placements/${encodeURIComponent(String(deviceId))}`
+}
+
+/**
+ * FR-066, ADR-0642. 로그인한 적이 있으면 올리지 않은 입장 기록이 있을 수 있어 입장 기록 마감이 세도록 남긴다
+ * @summary 기기 배치 빼기. 그 회차에 로그인한 적 없는 소속 기기만
+ */
+export const deletePartnerEventDevicePlacement = async (eventId: string,
+    deviceId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deletePartnerEventDevicePlacementResponseSuccess> => {
+
+  return orvalFetch<deletePartnerEventDevicePlacementResponseSuccess>(getDeletePartnerEventDevicePlacementUrl(eventId,deviceId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
   }
 );}
 
@@ -4642,7 +4715,7 @@ export const getCreatePartnerWebhookUrl = () => {
 }
 
 /**
- * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(비밀, id.timestamp.본문))다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 등록하지 않고 처음 끝점과 그 비밀을 준다(ADR-0616)
+ * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(키, id.timestamp.본문). 키는 비밀에서 whsec_를 뗀 나머지를 base64로 푼 32바이트라 Standard Webhooks 공개 라이브러리로 그대로 확인된다)다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 등록하지 않고 처음 끝점과 그 비밀을 준다(ADR-0616)
  * @summary 웹훅 등록(https만, 엔드포인트마다 서명 비밀 발급)
  */
 export const createPartnerWebhook = async (createPartnerWebhookBody?: CreatePartnerWebhookBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerWebhookResponseSuccess> => {
@@ -4898,6 +4971,57 @@ export const listPartnerWebhookDeliveries = async (endpointId: string,
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+export type createPartnerWebhookTestDeliveryResponse202 = {
+  data: WebhookDelivery
+  status: 202
+}
+
+export type createPartnerWebhookTestDeliveryResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createPartnerWebhookTestDeliveryResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerWebhookTestDeliveryResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createPartnerWebhookTestDeliveryResponseSuccess = (createPartnerWebhookTestDeliveryResponse202) & {
+  headers: Headers;
+};
+export type createPartnerWebhookTestDeliveryResponseError = (createPartnerWebhookTestDeliveryResponse403 | createPartnerWebhookTestDeliveryResponse404 | createPartnerWebhookTestDeliveryResponse409) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerWebhookTestDeliveryUrl = (endpointId: string,) => {
+
+
+
+
+  return `/v1/partner/webhooks/${encodeURIComponent(String(endpointId))}/test-deliveries`
+}
+
+/**
+ * FR-025, SCR-025, docs/features/notify.md §9(소유자 피드백 2026-12-28). 파트너 관리자만. 실제 판매가 없어도 받는 서버가 웹훅을 받고 서명을 확인하는지 볼 수 있게, type이 webhook.test인 웹훅 하나를 그 주소로만 보낸다. 구독한 이벤트와 상관없이 가고 머리·서명은 실제 웹훅과 같다. 한 번만 보낸다: 실패해도 자동으로 다시 보내지 않고, 알림을 남기거나 주소를 끄는 데 세지 않는다. 결과는 발송 이력에 보인다. 다른 파트너사의 엔드포인트는 404다. Cache-Control: no-store
+ * @summary 시험 웹훅 보내기(webhook.test, 1분에 한 번)
+ */
+export const createPartnerWebhookTestDelivery = async (endpointId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerWebhookTestDeliveryResponseSuccess> => {
+
+  return orvalFetch<createPartnerWebhookTestDeliveryResponseSuccess>(getCreatePartnerWebhookTestDeliveryUrl(endpointId),
+  {
+    ...options,
+    method: 'POST'
 
 
   }

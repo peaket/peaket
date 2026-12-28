@@ -15,9 +15,10 @@ import type { PartnerProductionCreateArtistsItem } from './partnerProductionCrea
 import type { PartnerProductionCreateKopisFields } from './partnerProductionCreateKopisFields';
 import type { PartnerProductionCreateNewPlace } from './partnerProductionCreateNewPlace';
 import type { ProductionDescriptionDocInput } from './productionDescriptionDocInput';
+import type { SeatMapLayoutInput } from './seatMapLayoutInput';
 
 /**
- * 공연 등록 본문(POST /v1/partner/productions, SCR-021 위저드의 공연 정보·회차 저장, 추천 적용 2026-11-05, ADR-0198 결정 1). 이미지(HOT-190), 좌석맵·가격 등급(HOT-210~240), 판매 정책 DSL·판매 자격 명단(HOT-250)은 각자 경로로 더한다. 판매자 칸은 없다(테넌트는 요청마다 identity에서 받은 값, authz-matrix §3.3). 공연장은 placeId와 newPlace 가운데 꼭 하나다(둘 다거나 둘 다 없으면 400)
+ * 공연 등록 본문(POST /v1/partner/productions, SCR-021 위저드의 공연 정보·회차 저장, 추천 적용 2026-11-05, ADR-0198 결정 1). 이미지(HOT-190), 판매 정책 DSL·판매 자격 명단(HOT-250)은 각자 경로로 더한다. 판매자 칸은 없다(테넌트는 요청마다 identity에서 받은 값, authz-matrix §3.3). 공연장은 placeId와 newPlace 가운데 꼭 하나다(둘 다거나 둘 다 없으면 400)
  */
 export interface PartnerProductionCreate {
   description?: ProductionDescriptionDocInput;
@@ -66,4 +67,6 @@ export interface PartnerProductionCreate {
      * @maxItems 50
      */
   events: PartnerEventCreate[];
+  /** 첫 좌석맵과 가격 등급. 보내면 공연과 한 트랜잭션으로 저장하고, 저장할 수 없으면 공연도 만들지 않는다(ADR-0637). 검사는 PUT …/{productionId}/seatmap과 같고 layoutVersion은 0이거나 보내지 않는다. 보내지 않으면 좌석맵 없이 등록하고 나중에 만든다 */
+  seatmap?: SeatMapLayoutInput;
 }

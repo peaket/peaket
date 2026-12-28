@@ -12,18 +12,19 @@
 import type { CsCaseEntryReviewFlagKind } from './csCaseEntryReviewFlagKind';
 import type { CsCaseEntryReviewFlagStatus } from './csCaseEntryReviewFlagStatus';
 import type { CsCaseEntryReviewKeysItem } from './csCaseEntryReviewKeysItem';
+import type { CsCaseEntryReviewOverride } from './csCaseEntryReviewOverride';
 import type { CsCaseEntryReviewScansItem } from './csCaseEntryReviewScansItem';
 import type { CsCaseEntryReviewState } from './csCaseEntryReviewState';
 import type { CsCaseEntryReviewTransfersItem } from './csCaseEntryReviewTransfersItem';
 
 /**
- * 현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)
+ * 현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)과 예외 통과 사후 검토 건(category OVERRIDE_REVIEW)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)
  */
 export interface CsCaseEntryReview {
   /** UNAVAILABLE은 ticket-svc에 닿지 못함. AVAILABLE이 아니면 나머지 칸이 없다 */
   state: CsCaseEntryReviewState;
   flagKind?: CsCaseEntryReviewFlagKind;
-  /** 지금 현장 확인 결과. 건을 연 뒤 책임자가 고쳤으면 category와 다르다 */
+  /** 지금 현장 확인 결과나 사후 검토 결과(OK 정상, SUSPECT 부적정). 건을 연 뒤 책임자가 고쳤으면 category와 다르다 */
   flagStatus?: CsCaseEntryReviewFlagStatus;
   /**
      * 현장 책임자 메모(평문)
@@ -36,11 +37,18 @@ export interface CsCaseEntryReview {
   eventId?: string;
   seatLabel?: string;
   gateZone?: string;
+  /** 티켓의 지금 상태(docs/data.md ticket.status). 표를 찾지 못하면 빈 글 */
+  ticketStatus?: string;
   /**
      * 넘기면 남용 표시의 대상이 될 계정. 없으면 넘길 수 없다
      * @nullable
      */
   accountId?: string | null;
+  /**
+     * 사후 검토하는 예외 통과. 현장 확인 건이면 null이다. 책임자의 계정은 싣지 않고 그 회차 안의 차례 번호로만 가른다
+     * @nullable
+     */
+  override?: CsCaseEntryReviewOverride;
   /** 그 표의 스캔(오래된 것부터, 50개 [가정]까지) */
   scans?: CsCaseEntryReviewScansItem[];
   /** 그 표의 입장 키(등록 차례, 20개 [가정]까지) */

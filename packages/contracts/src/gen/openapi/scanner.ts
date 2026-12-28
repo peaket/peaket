@@ -364,8 +364,9 @@ export const GetScannerEventDevicesResponse = zod.object({
   "pendingUploads": zod.int().optional(),
   "staffLoggedIn": zod.boolean().optional().describe('그 기기에 지금 현장 스태프가 로그인해 있는지(SCR-037 ⑦ \'로그인\', docs/design/d5 §1.6 16번). 끝나지 않고 만료되지 않은 스캐너 세션이 있으면 참이다. 사람을 가리키는 값은 싣지 않는다 [가정]')
 })).optional(),
-  "entriesByZone": zod.record(zod.string(), zod.int()).optional(),
-  "rejectsByReason": zod.record(zod.string(), zod.int()).optional(),
+  "entriesByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장한 티켓 수(입장 방향으로 통과). 나갔다 다시 들어온 티켓은 한 번만 센다. 입장이 없는 구역은 싣지 않는다'),
+  "rejectsByReason": zod.record(zod.string(), zod.int()).optional().describe('거부 사유별 건수. 0건인 사유는 싣지 않는다'),
+  "checksByReason": zod.record(zod.string(), zod.int()).optional().describe('확인 필요 사유(퇴장 기록 없음·입장 기록 없음)별 건수. 0건인 사유는 싣지 않는다. 파트너 현황만 싣는다'),
   "openFlags": zod.int().optional(),
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
@@ -453,7 +454,7 @@ export const ListScannerEventFlagsResponse = zod.object({
 })
 
 /**
- * FR-066, ADR-0051. 부정 의심·판단 불가는 CS 처리함으로 간다. 이상 표시 ID만으로 찾고 서버가 그 표시가 스캐너 토큰의 회차 것인지 확인한다(다르면 403)(추천 적용 2026-10-21, ADR-0081)
+ * FR-066, ADR-0051. 부정 의심·판단 불가는 CS 처리함으로 간다. 예외 통과 사후 검토 표시(OVERRIDE_REVIEW)는 CS 담당자가 처리하므로 받지 않고 없는 표시와 같은 404다. 이상 표시 ID만으로 찾고 서버가 그 표시가 스캐너 토큰의 회차 것인지 확인한다(다르면 403)(추천 적용 2026-10-21, ADR-0081)
  * @summary 이상 표시 현장 확인 결과 기록(정상 확인·부정 의심·판단 불가)
  */
 export const CreateScannerFlagResolutionParams = zod.object({

@@ -19,7 +19,8 @@ export const UpdateOpsCaseBody = zod.object({
   "assignee": zod.string().min(1).nullish().describe('맡길 관리 계정 ID. null은 배정 풀기다. 빈 글은 400 invalid-body(추천 적용 2026-11-23, ADR-0364 결정 5)'),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
   "resultNote": zod.string().max(updateOpsCaseBodyResultNoteMax).optional().describe('2,001자 이상은 400 invalid-body'),
-  "inquiryGeneral": zod.boolean().optional().describe('문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body')
+  "inquiryGeneral": zod.boolean().optional().describe('문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body'),
+  "overrideReview": zod.enum(['OK', 'SUSPECT']).optional().describe('예외 통과 사후 검토 건(FLAGGED, category OVERRIDE_REVIEW)을 RESOLVED로 바꿀 때 반드시 보낸다. OK는 정상, SUSPECT는 부적정이다. 다른 때 보내면 400 invalid-body')
 }).strict()
 
 export type UpdateOpsCaseBody = zod.input<typeof UpdateOpsCaseBody>;

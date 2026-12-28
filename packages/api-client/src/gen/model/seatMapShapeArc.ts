@@ -22,8 +22,8 @@ export interface SeatMapShapeArc {
   innerRadius: number;
   /** 바깥 반지름(cm) */
   outerRadius: number;
-  /** 시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다 */
+  /** 시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637) */
   startAngle: number;
-  /** 끝각(도) */
+  /** 끝각(도, 0.1도 단위까지) */
   endAngle: number;
 }

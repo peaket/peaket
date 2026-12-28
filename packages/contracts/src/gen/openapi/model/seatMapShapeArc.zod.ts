@@ -16,8 +16,8 @@ export const SeatMapShapeArc = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 
 export type SeatMapShapeArc = zod.input<typeof SeatMapShapeArc>;

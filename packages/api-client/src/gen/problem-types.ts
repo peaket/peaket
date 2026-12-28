@@ -542,6 +542,7 @@ export type ProblemType =
   | 'scanner-origin-forbidden'
   | 'scanner-override-forbidden'
   | 'scanner-package-rate-limited'
+  | 'scanner-placement-in-use'
   | 'scanner-placement-reentry-not-allowed'
   | 'seat-already-held'
   | 'seat-recently-released'
@@ -617,6 +618,8 @@ export type ProblemType =
   | 'verification-submit-limited'
   | 'version-conflict'
   | 'webhook-delivery-not-redeliverable'
+  | 'webhook-endpoint-disabled'
+  | 'webhook-test-too-soon'
   | 'webhook-url-not-allowed'
   | 'wish-limit'
   | 'withdrawal-confirmation-required'
@@ -1166,6 +1169,7 @@ export const PROBLEM_TYPES = {
   'scanner-origin-forbidden': { status: 403, title: "스캐너 앱 출처가 아닙니다" },
   'scanner-override-forbidden': { status: 403, title: "예외 통과는 현장 책임자 본인 세션에서만 할 수 있습니다" },
   'scanner-package-rate-limited': { status: 429, title: "회차 목록을 너무 자주 받았습니다" },
+  'scanner-placement-in-use': { status: 409, title: "이 회차에 로그인한 적이 있는 기기라 배치를 뺄 수 없습니다" },
   'scanner-placement-reentry-not-allowed': { status: 422, title: "재입장을 허용하지 않는 회차에는 퇴장 모드를 배치할 수 없습니다" },
   'seat-already-held': { status: 409, title: "좌석이 이미 선택되었습니다" },
   'seat-recently-released': { status: 409, title: "방금 놓은 좌석은 잠시 뒤에 다시 고를 수 있습니다" },
@@ -1241,6 +1245,8 @@ export const PROBLEM_TYPES = {
   'verification-submit-limited': { status: 429, title: "확인을 너무 많이 시도했습니다. 잠시 뒤 다시 시도해 주세요" },
   'version-conflict': { status: 409, title: "다른 요청이 먼저 처리되었습니다" },
   'webhook-delivery-not-redeliverable': { status: 409, title: "지금은 다시 보낼 수 없습니다" },
+  'webhook-endpoint-disabled': { status: 409, title: "꺼진 웹훅으로는 보낼 수 없습니다" },
+  'webhook-test-too-soon': { status: 409, title: "시험 웹훅은 1분에 한 번 보낼 수 있습니다" },
   'webhook-url-not-allowed': { status: 400, title: "받지 않는 웹훅 주소입니다" },
   'wish-limit': { status: 422, title: "찜 수를 넘었습니다" },
   'withdrawal-confirmation-required': { status: 409, title: "탈퇴 전에 확인해 주세요" },

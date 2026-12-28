@@ -267,8 +267,8 @@ export const PutPartnerDraftBody = zod.object({
   "cy": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMax),
   "innerRadius": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcOuterRadiusMax),
-  "startAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMax),
-  "endAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMax)
+  "startAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMax),
+  "endAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -284,8 +284,8 @@ export const PutPartnerDraftBody = zod.object({
   "cy": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMax),
   "innerRadius": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcOuterRadiusMax),
-  "startAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMax),
-  "endAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMax)
+  "startAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMax),
+  "endAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).'),
   "label": zod.object({

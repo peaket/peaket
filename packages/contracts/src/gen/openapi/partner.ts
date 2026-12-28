@@ -546,6 +546,71 @@ export const createPartnerProductionBodyEventsItemPerPersonLimitMax = 10;
 
 export const createPartnerProductionBodyEventsMax = 50;
 
+export const createPartnerProductionBodySeatmapPriceTiersItemTierIdMax = 30;
+
+export const createPartnerProductionBodySeatmapPriceTiersItemNameMax = 30;
+
+export const createPartnerProductionBodySeatmapPriceTiersItemPriceMax = 10000000;
+
+export const createPartnerProductionBodySeatmapPriceTiersMax = 16;
+
+export const createPartnerProductionBodySeatmapStageItemPointsItemMin = 2;
+export const createPartnerProductionBodySeatmapStageItemPointsItemMax = 2;
+
+export const createPartnerProductionBodySeatmapStageItemPointsMin = 3;
+
+export const createPartnerProductionBodySeatmapStageItemArcCxMin = 0;
+export const createPartnerProductionBodySeatmapStageItemArcCxMax = 100000;
+
+export const createPartnerProductionBodySeatmapStageItemArcCyMin = 0;
+export const createPartnerProductionBodySeatmapStageItemArcCyMax = 100000;
+
+export const createPartnerProductionBodySeatmapStageItemArcInnerRadiusMin = 0;
+export const createPartnerProductionBodySeatmapStageItemArcInnerRadiusMax = 100000;
+
+export const createPartnerProductionBodySeatmapStageItemArcOuterRadiusMax = 100000;
+
+export const createPartnerProductionBodySeatmapStageItemArcStartAngleMin = -360;
+export const createPartnerProductionBodySeatmapStageItemArcStartAngleMax = 360;
+
+export const createPartnerProductionBodySeatmapStageItemArcEndAngleMin = -360;
+export const createPartnerProductionBodySeatmapStageItemArcEndAngleMax = 720;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapePointsItemMin = 2;
+export const createPartnerProductionBodySeatmapSectionsItemShapePointsItemMax = 2;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapePointsMin = 3;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcCxMin = 0;
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcCxMax = 100000;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcCyMin = 0;
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcCyMax = 100000;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcInnerRadiusMin = 0;
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcInnerRadiusMax = 100000;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcOuterRadiusMax = 100000;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcStartAngleMin = -360;
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcStartAngleMax = 360;
+
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcEndAngleMin = -360;
+export const createPartnerProductionBodySeatmapSectionsItemShapeArcEndAngleMax = 720;
+
+
+
+
+
+
+export const createPartnerProductionBodySeatmapSectionsItemFillRuleAislesMin = 0;
+
+
+export const createPartnerProductionBodySeatmapSectionsItemFillRuleFirstNumberMin = 0;
+
+export const createPartnerProductionBodySeatmapSectionsItemFillRuleFacingDegMin = 0;
+export const createPartnerProductionBodySeatmapSectionsItemFillRuleFacingDegMax = 359;
+
 
 
 export const CreatePartnerProductionBody = zod.object({
@@ -613,8 +678,93 @@ export const CreatePartnerProductionBody = zod.object({
   "openBatch": zod.boolean().default(createPartnerProductionBodyEventsItemOpenBatchDefault).describe('오픈 직후 동시 도착 묶음(POL-003, ADR-0118). lobbyShuffle과 둘 다 false면 422'),
   "seatAssignment": zod.enum(['PICK', 'AUTO']).default(createPartnerProductionBodyEventsItemSeatAssignmentDefault).describe('좌석 배정 방식(POL-035)'),
   "perPersonLimit": zod.int().min(1).max(createPartnerProductionBodyEventsItemPerPersonLimitMax).default(createPartnerProductionBodyEventsItemPerPersonLimitDefault).describe('1인 한도 [가정](POL-011). 판매 정책 DSL의 단계별 한도(HOT-250)는 이 값을 넘지 않는다')
-}).strict().describe('회차 하나(공연 등록의 events 칸과 회차 더하기 본문, ADR-0198 결정 2). 판정 순서: 일정(422 event-schedule-invalid: 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) ≤ 입장 시작 ≤ 공연 시작, 공연 종료 예정 ≥ 공연 시작 + 러닝타임(러닝타임이 없으면 종료 예정 > 공연 시작). 입장 시작이 없으면 그 칸은 보지 않는다, ADR-0507 결정 1) → 정렬 설정(422 queue-order-invalid: 둘 다 false) → 정비 창(409 open-maintenance-window: 오픈이 수요일 03:00~06:30 KST) → 오픈 간격(409 open-too-close: 공개 중인 다른 공연의 취소되지 않은 회차와 5분 안, 정확히 5분은 된다. 확장 칸 suggestedOpenAt은 판매 종료 전인 가능 시각이 있을 때만). 같은 공연의 회차끼리는 오픈 간격을 보지 않는다. 승인 전 공연끼리의 간격은 판매 승인이 다시 본다(ADR-0198 결정 2)')).min(1).max(createPartnerProductionBodyEventsMax).describe('첫 회차들 1~50개 [가정]. 응답의 eventIds가 같은 순서다')
-}).strict().describe('공연 등록 본문(POST /v1/partner/productions, SCR-021 위저드의 공연 정보·회차 저장, 추천 적용 2026-11-05, ADR-0198 결정 1). 이미지(HOT-190), 좌석맵·가격 등급(HOT-210~240), 판매 정책 DSL·판매 자격 명단(HOT-250)은 각자 경로로 더한다. 판매자 칸은 없다(테넌트는 요청마다 identity에서 받은 값, authz-matrix §3.3). 공연장은 placeId와 newPlace 가운데 꼭 하나다(둘 다거나 둘 다 없으면 400)')
+}).strict().describe('회차 하나(공연 등록의 events 칸과 회차 더하기 본문, ADR-0198 결정 2). 판정 순서: 일정(422 event-schedule-invalid: 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) ≤ 입장 시작 ≤ 공연 시작, 공연 종료 예정 ≥ 공연 시작 + 러닝타임(러닝타임이 없으면 종료 예정 > 공연 시작). 입장 시작이 없으면 그 칸은 보지 않는다, ADR-0507 결정 1) → 정렬 설정(422 queue-order-invalid: 둘 다 false) → 정비 창(409 open-maintenance-window: 오픈이 수요일 03:00~06:30 KST) → 오픈 간격(409 open-too-close: 공개 중인 다른 공연의 취소되지 않은 회차와 5분 안, 정확히 5분은 된다. 확장 칸 suggestedOpenAt은 판매 종료 전인 가능 시각이 있을 때만). 같은 공연의 회차끼리는 오픈 간격을 보지 않는다. 승인 전 공연끼리의 간격은 판매 승인이 다시 본다(ADR-0198 결정 2)')).min(1).max(createPartnerProductionBodyEventsMax).describe('첫 회차들 1~50개 [가정]. 응답의 eventIds가 같은 순서다'),
+  "seatmap": zod.object({
+  "layoutVersion": zod.int().optional().describe('저장할 때 읽은 판. 서버 판과 다르면 412(추천 적용 2026-11-10, 리뷰). 0이면 새 배치본'),
+  "autoAssignFocus": zod.object({
+  "x": zod.int(),
+  "y": zod.int()
+}).strict().optional().describe('자동 배정이 먼저 주는 자리의 기준점. 보내지 않으면 무대의 무게중심이다'),
+  "templateVenueId": zod.string().optional().describe('복제한 공연장 틀 ID. 배치본은 틀을 복제한 공연용 사본이고 편집은 그 사본에만 미친다(추천 적용 2026-10-14, ADR-0063)'),
+  "priceTiers": zod.array(zod.object({
+  "tierId": zod.string().min(1).max(createPartnerProductionBodySeatmapPriceTiersItemTierIdMax).describe('등급 ID. 제어 문자 없음'),
+  "name": zod.string().min(1).max(createPartnerProductionBodySeatmapPriceTiersItemNameMax).describe('등급 이름'),
+  "price": zod.int().min(1).max(createPartnerProductionBodySeatmapPriceTiersItemPriceMax).describe('정가(원) 1~10,000,000 [가정]')
+}).strict().describe('SeatMapPriceTier의 요청용(정의 밖 칸을 400으로 거절한다)')).max(createPartnerProductionBodySeatmapPriceTiersMax).optional().describe('가격 등급(보이는 순서). 보내지 않으면 지금 가격 등급을 그대로 쓴다. 빈 목록은 등급 없이 저장한다(좌석이 있으면 TIER_UNKNOWN, 불러오기가 준 빈 목록을 그대로 다시 보낼 수 있다, 추천 적용 2026-11-10 리뷰). tierId는 겹치지 않는다(ADR-0260 결정 4)'),
+  "canvas": zod.object({
+  "width": zod.int(),
+  "height": zod.int()
+}).strict(),
+  "stage": zod.array(zod.object({
+  "kind": zod.enum(['RECT', 'POLYGON', 'SECTOR', 'ARC_BAND']).describe('그린 도구(사각형·다각형·부채꼴·곡선 띠). 곡선 띠는 안쪽·바깥 반지름이 있는 부채꼴 띠다(추천 적용 2026-10-19, ADR-0066)'),
+  "points": zod.array(zod.array(zod.int()).min(createPartnerProductionBodySeatmapStageItemPointsItemMin).max(createPartnerProductionBodySeatmapStageItemPointsItemMax)).min(createPartnerProductionBodySeatmapStageItemPointsMin).describe('꼭짓점 [x, y] 목록'),
+  "name": zod.string().optional(),
+  "arc": zod.object({
+  "cx": zod.int().min(createPartnerProductionBodySeatmapStageItemArcCxMin).max(createPartnerProductionBodySeatmapStageItemArcCxMax),
+  "cy": zod.int().min(createPartnerProductionBodySeatmapStageItemArcCyMin).max(createPartnerProductionBodySeatmapStageItemArcCyMax),
+  "innerRadius": zod.int().min(createPartnerProductionBodySeatmapStageItemArcInnerRadiusMin).max(createPartnerProductionBodySeatmapStageItemArcInnerRadiusMax),
+  "outerRadius": zod.int().min(1).max(createPartnerProductionBodySeatmapStageItemArcOuterRadiusMax),
+  "startAngle": zod.number().min(createPartnerProductionBodySeatmapStageItemArcStartAngleMin).max(createPartnerProductionBodySeatmapStageItemArcStartAngleMax),
+  "endAngle": zod.number().min(createPartnerProductionBodySeatmapStageItemArcEndAngleMin).max(createPartnerProductionBodySeatmapStageItemArcEndAngleMax)
+}).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
+}).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')).optional().describe('무대·통로 등 판매하지 않는 도형'),
+  "sections": zod.array(zod.object({
+  "sectionId": zod.string().describe('구역 ID. 영문·숫자·_·- 1~64자(판 해석 키 조각 꼴)이고 아니면 422 SECTION_ID_INVALID다(추천 적용 2026-11-10, ADR-0260 결정 2)'),
+  "name": zod.string(),
+  "level": zod.string().optional(),
+  "shape": zod.object({
+  "kind": zod.enum(['RECT', 'POLYGON', 'SECTOR', 'ARC_BAND']).describe('그린 도구(사각형·다각형·부채꼴·곡선 띠). 곡선 띠는 안쪽·바깥 반지름이 있는 부채꼴 띠다(추천 적용 2026-10-19, ADR-0066)'),
+  "points": zod.array(zod.array(zod.int()).min(createPartnerProductionBodySeatmapSectionsItemShapePointsItemMin).max(createPartnerProductionBodySeatmapSectionsItemShapePointsItemMax)).min(createPartnerProductionBodySeatmapSectionsItemShapePointsMin).describe('꼭짓점 [x, y] 목록'),
+  "name": zod.string().optional(),
+  "arc": zod.object({
+  "cx": zod.int().min(createPartnerProductionBodySeatmapSectionsItemShapeArcCxMin).max(createPartnerProductionBodySeatmapSectionsItemShapeArcCxMax),
+  "cy": zod.int().min(createPartnerProductionBodySeatmapSectionsItemShapeArcCyMin).max(createPartnerProductionBodySeatmapSectionsItemShapeArcCyMax),
+  "innerRadius": zod.int().min(createPartnerProductionBodySeatmapSectionsItemShapeArcInnerRadiusMin).max(createPartnerProductionBodySeatmapSectionsItemShapeArcInnerRadiusMax),
+  "outerRadius": zod.int().min(1).max(createPartnerProductionBodySeatmapSectionsItemShapeArcOuterRadiusMax),
+  "startAngle": zod.number().min(createPartnerProductionBodySeatmapSectionsItemShapeArcStartAngleMin).max(createPartnerProductionBodySeatmapSectionsItemShapeArcStartAngleMax),
+  "endAngle": zod.number().min(createPartnerProductionBodySeatmapSectionsItemShapeArcEndAngleMin).max(createPartnerProductionBodySeatmapSectionsItemShapeArcEndAngleMax)
+}).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
+}).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).'),
+  "label": zod.object({
+  "x": zod.int().optional(),
+  "y": zod.int().optional()
+}).strict().optional().describe('구역 라벨 위치'),
+  "tierId": zod.string().optional().describe('구역 기본 등급. 회차 판매 등급은 좌석의 tierId'),
+  "gateZone": zod.string().optional(),
+  "seatIndexRange": zod.object({
+  "from": zod.int().optional(),
+  "to": zod.int().optional()
+}).strict().optional().describe('이 구역 좌석의 비트맵 인덱스 범위. 브라우저가 스냅샷에서 구역별 남은 좌석을 센다(추천 적용 2026-10-14, ADR-0063)'),
+  "fillRule": zod.object({
+  "method": zod.enum(['COUNT', 'GRID']).describe('COUNT 좌석 수로 채우기, GRID 행 수 × 행마다 좌석 수'),
+  "targetCount": zod.int().min(1).optional().describe('COUNT일 때 목표 좌석 수(예 600)'),
+  "rows": zod.int().min(1).optional().describe('GRID일 때 행 수(예 20)'),
+  "seatsPerRow": zod.int().min(1).optional().describe('GRID일 때 행마다 좌석 수(예 30)'),
+  "rowShape": zod.enum(['STRAIGHT', 'CURVED']).optional().describe('직선, 무대를 향한 곡선'),
+  "seatSpacingCm": zod.int().min(1).optional().describe('좌석 간격(옆), 기본 50 [가정]'),
+  "rowSpacingCm": zod.int().min(1).optional().describe('행 간격(앞뒤), 기본 90 [가정]'),
+  "aisles": zod.int().min(createPartnerProductionBodySeatmapSectionsItemFillRuleAislesMin).optional().describe('세로 통로 수, 기본 2 [가정]'),
+  "aisleWidthCm": zod.int().min(1).optional().describe('통로 폭, 기본 120 [가정]'),
+  "rowLabel": zod.enum(['NUMBER', 'ALPHA']).optional().describe('행 이름 1열·2열 또는 A·B·C'),
+  "firstNumber": zod.int().min(createPartnerProductionBodySeatmapSectionsItemFillRuleFirstNumberMin).optional().describe('첫 번호, 기본 1 [가정]'),
+  "numberFrom": zod.enum(['LEFT', 'RIGHT']).optional().describe('번호 방향(무대를 보고 왼쪽부터·오른쪽부터)'),
+  "facingDeg": zod.int().min(createPartnerProductionBodySeatmapSectionsItemFillRuleFacingDegMin).max(createPartnerProductionBodySeatmapSectionsItemFillRuleFacingDegMax).optional().describe('좌석이 바라보는 방향(도, 오른쪽이 0이고 시계 방향이라 270이 위쪽). 직선 행에만 쓴다. 없으면 무대 쪽(ADR-0609)')
+}).strict().optional().describe('파트너 에디터 전용 좌석 채우기 규칙(section.editor_meta). 팬 좌석맵 파일에는 싣지 않는다(ADR-0066)'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string().describe('좌석 ID. 이 배치본에 이미 있는 소문자 UUID면 그대로 두고, 아니면(가져오기의 자리표시 등) 서버가 새 UUIDv7을 매긴다. 응답은 서버 ID다(추천 적용 2026-11-10, ADR-0260 결정 2)'),
+  "index": zod.int().optional().describe('비트맵 인덱스'),
+  "row": zod.string(),
+  "number": zod.int(),
+  "x": zod.int(),
+  "y": zod.int(),
+  "tierId": zod.string().optional(),
+  "wheelchair": zod.boolean().optional(),
+  "unavailable": zod.boolean().optional().describe('판매 제외'),
+  "gateZone": zod.string().optional()
+}).strict()).optional()
+}).strict())
+}).strict().optional().describe('첫 좌석맵과 가격 등급. 보내면 공연과 한 트랜잭션으로 저장하고, 저장할 수 없으면 공연도 만들지 않는다(ADR-0637). 검사는 PUT …/{productionId}/seatmap과 같고 layoutVersion은 0이거나 보내지 않는다. 보내지 않으면 좌석맵 없이 등록하고 나중에 만든다')
+}).strict().describe('공연 등록 본문(POST /v1/partner/productions, SCR-021 위저드의 공연 정보·회차 저장, 추천 적용 2026-11-05, ADR-0198 결정 1). 이미지(HOT-190), 판매 정책 DSL·판매 자격 명단(HOT-250)은 각자 경로로 더한다. 판매자 칸은 없다(테넌트는 요청마다 identity에서 받은 값, authz-matrix §3.3). 공연장은 placeId와 newPlace 가운데 꼭 하나다(둘 다거나 둘 다 없으면 400)')
 
 export const CreatePartnerProductionResponse = zod.object({
   "productionId": zod.uuid(),
@@ -1388,6 +1538,21 @@ export const PutPartnerEventDevicePlacementBody = zod.object({
 export const PutPartnerEventDevicePlacementResponse = zod.unknown()
 
 /**
+ * FR-066, ADR-0642. 로그인한 적이 있으면 올리지 않은 입장 기록이 있을 수 있어 입장 기록 마감이 세도록 남긴다
+ * @summary 기기 배치 빼기. 그 회차에 로그인한 적 없는 소속 기기만
+ */
+export const DeletePartnerEventDevicePlacementParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다'),
+  "deviceId": zod.string()
+})
+
+export const DeletePartnerEventDevicePlacementHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const DeletePartnerEventDevicePlacementResponse = zod.void()
+
+/**
  * FR-066, FR-067, SCR-037
  * @summary 현장 운영 현황(기기 준비·배치·동기화, 구역별 입장 수, 거부 사유, 이상 표시 수, 마감 상태). 개인정보 없음
  */
@@ -1415,8 +1580,9 @@ export const GetPartnerEventGateStatusResponse = zod.object({
   "pendingUploads": zod.int().optional(),
   "staffLoggedIn": zod.boolean().optional().describe('그 기기에 지금 현장 스태프가 로그인해 있는지(SCR-037 ⑦ \'로그인\', docs/design/d5 §1.6 16번). 끝나지 않고 만료되지 않은 스캐너 세션이 있으면 참이다. 사람을 가리키는 값은 싣지 않는다 [가정]')
 })).optional(),
-  "entriesByZone": zod.record(zod.string(), zod.int()).optional(),
-  "rejectsByReason": zod.record(zod.string(), zod.int()).optional(),
+  "entriesByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장한 티켓 수(입장 방향으로 통과). 나갔다 다시 들어온 티켓은 한 번만 센다. 입장이 없는 구역은 싣지 않는다'),
+  "rejectsByReason": zod.record(zod.string(), zod.int()).optional().describe('거부 사유별 건수. 0건인 사유는 싣지 않는다'),
+  "checksByReason": zod.record(zod.string(), zod.int()).optional().describe('확인 필요 사유(퇴장 기록 없음·입장 기록 없음)별 건수. 0건인 사유는 싣지 않는다. 파트너 현황만 싣는다'),
   "openFlags": zod.int().optional(),
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
@@ -1526,8 +1692,8 @@ export const GetPartnerProductionSeatmapResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -1543,8 +1709,8 @@ export const GetPartnerProductionSeatmapResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
   "label": zod.object({
@@ -1691,8 +1857,8 @@ export const PutPartnerProductionSeatmapBody = zod.object({
   "cy": zod.int().min(putPartnerProductionSeatmapBodyStageItemArcCyMin).max(putPartnerProductionSeatmapBodyStageItemArcCyMax),
   "innerRadius": zod.int().min(putPartnerProductionSeatmapBodyStageItemArcInnerRadiusMin).max(putPartnerProductionSeatmapBodyStageItemArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(putPartnerProductionSeatmapBodyStageItemArcOuterRadiusMax),
-  "startAngle": zod.int().min(putPartnerProductionSeatmapBodyStageItemArcStartAngleMin).max(putPartnerProductionSeatmapBodyStageItemArcStartAngleMax),
-  "endAngle": zod.int().min(putPartnerProductionSeatmapBodyStageItemArcEndAngleMin).max(putPartnerProductionSeatmapBodyStageItemArcEndAngleMax)
+  "startAngle": zod.number().min(putPartnerProductionSeatmapBodyStageItemArcStartAngleMin).max(putPartnerProductionSeatmapBodyStageItemArcStartAngleMax),
+  "endAngle": zod.number().min(putPartnerProductionSeatmapBodyStageItemArcEndAngleMin).max(putPartnerProductionSeatmapBodyStageItemArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -1708,8 +1874,8 @@ export const PutPartnerProductionSeatmapBody = zod.object({
   "cy": zod.int().min(putPartnerProductionSeatmapBodySectionsItemShapeArcCyMin).max(putPartnerProductionSeatmapBodySectionsItemShapeArcCyMax),
   "innerRadius": zod.int().min(putPartnerProductionSeatmapBodySectionsItemShapeArcInnerRadiusMin).max(putPartnerProductionSeatmapBodySectionsItemShapeArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(putPartnerProductionSeatmapBodySectionsItemShapeArcOuterRadiusMax),
-  "startAngle": zod.int().min(putPartnerProductionSeatmapBodySectionsItemShapeArcStartAngleMin).max(putPartnerProductionSeatmapBodySectionsItemShapeArcStartAngleMax),
-  "endAngle": zod.int().min(putPartnerProductionSeatmapBodySectionsItemShapeArcEndAngleMin).max(putPartnerProductionSeatmapBodySectionsItemShapeArcEndAngleMax)
+  "startAngle": zod.number().min(putPartnerProductionSeatmapBodySectionsItemShapeArcStartAngleMin).max(putPartnerProductionSeatmapBodySectionsItemShapeArcStartAngleMax),
+  "endAngle": zod.number().min(putPartnerProductionSeatmapBodySectionsItemShapeArcEndAngleMin).max(putPartnerProductionSeatmapBodySectionsItemShapeArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).'),
   "label": zod.object({
@@ -1812,8 +1978,8 @@ export const PutPartnerProductionSeatmapResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -1829,8 +1995,8 @@ export const PutPartnerProductionSeatmapResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
   "label": zod.object({
@@ -1951,8 +2117,8 @@ export const CreatePartnerProductionSeatmapResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -1968,8 +2134,8 @@ export const CreatePartnerProductionSeatmapResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
   "label": zod.object({
@@ -2091,8 +2257,8 @@ export const CreatePartnerProductionSeatmapImportResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -2108,8 +2274,8 @@ export const CreatePartnerProductionSeatmapImportResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
   "label": zod.object({
@@ -2488,8 +2654,8 @@ export const PutPartnerDraftBody = zod.object({
   "cy": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcCyMax),
   "innerRadius": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcOuterRadiusMax),
-  "startAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMax),
-  "endAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMax)
+  "startAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcStartAngleMax),
+  "endAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutStageItemArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -2505,8 +2671,8 @@ export const PutPartnerDraftBody = zod.object({
   "cy": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcCyMax),
   "innerRadius": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcOuterRadiusMax),
-  "startAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMax),
-  "endAngle": zod.int().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMax)
+  "startAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcStartAngleMax),
+  "endAngle": zod.number().min(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMin).max(putPartnerDraftBodyContentSeatmapLayoutSectionsItemShapeArcEndAngleMax)
 }).strict().optional().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 }).strict().describe('SeatMapShape의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(SeatMapShape)와 같고 응답은 SeatMapShape(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040).'),
   "label": zod.object({
@@ -2753,8 +2919,8 @@ export const CreatePartnerSeatmapImportResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -2770,8 +2936,8 @@ export const CreatePartnerSeatmapImportResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
   "label": zod.object({
@@ -3424,8 +3590,8 @@ export const GetPartnerSeatmapTemplateResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다')).optional().describe('무대·통로 등 판매하지 않는 도형'),
   "sections": zod.array(zod.object({
@@ -3441,8 +3607,8 @@ export const GetPartnerSeatmapTemplateResponse = zod.object({
   "cy": zod.int().describe('중심 y(cm)'),
   "innerRadius": zod.int().describe('안쪽 반지름(cm). 부채꼴은 0'),
   "outerRadius": zod.int().describe('바깥 반지름(cm)'),
-  "startAngle": zod.int().describe('시작각(도). 화면 오른쪽이 0이고 시계 방향으로 는다'),
-  "endAngle": zod.int().describe('끝각(도)')
+  "startAngle": zod.number().describe('시작각(도, 0.1도 단위까지). 화면 오른쪽이 0이고 시계 방향으로 는다. 실제 공연장 템플릿의 구역이 소수 각도라 정수가 아니다(ADR-0637)'),
+  "endAngle": zod.number().describe('끝각(도, 0.1도 단위까지)')
 }).optional().describe('부채꼴·곡선 띠를 그린 원래 매개변수(에디터 전용, 추천 적용 2026-11-10, ADR-0264 결정 12). 저장 값은 points이고, 이 값은 에디터가 다시 열 때 반지름·각도 손잡이를 되살리는 데만 쓴다(구역은 section.editor_meta, 무대는 venue.stage_shapes). 팬 좌석맵 파일에는 싣지 않는다')
 }).describe('공연장 좌표계 도형. 그린 도구가 무엇이든 저장 값은 꼭짓점 목록(다각형)이다'),
   "label": zod.object({
@@ -3817,7 +3983,7 @@ export const UpdatePartnerProductResponse = zod.object({
 }))
 
 /**
- * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(비밀, id.timestamp.본문))다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 등록하지 않고 처음 끝점과 그 비밀을 준다(ADR-0616)
+ * FR-025, ADR-0053. 목적: 판매·취소·매진·회차 취소·연기·정산 같은 일이 생기면 PEAKET이 파트너 회사 서버 주소로 바로 알려 파트너 시스템(매출·회계, 사내 메신저, 자사 공지, 정산 입금 확인)이 콘솔을 계속 확인하지 않게 한다. 본문에 개인정보·좌석 번호가 없어 팬 관리(CRM)에는 쓸 수 없고, 쓰지 않아도 판매·정산은 그대로다(추천 적용 2026-10-19, ADR-0066). Standard Webhooks 형식으로 보낸다. 헤더는 webhook-id(사건 키, 재전송에도 같음), webhook-timestamp(시도 시각, 유닉스 초), webhook-signature(v1, 뒤에 base64 HMAC-SHA256(키, id.timestamp.본문). 키는 비밀에서 whsec_를 뗀 나머지를 base64로 푼 32바이트라 Standard Webhooks 공개 라이브러리로 그대로 확인된다)다. 비밀(whsec_, 32바이트)은 등록 응답에 한 번만 보여 준다. 비밀을 바꾸면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 받는 쪽은 시각 차이 5분 초과를 거부하고 webhook-id로 중복을 거른다. 보내는 이벤트 8종과 본문은 webhooks의 partnerEvent이고, 엔드포인트마다 고른 type만 보낸다. 등록·비밀 재발급·다시 보내기는 파트너 관리자(partner_admin)만 하고 partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062). 답을 받지 못했으면 같은 키로 다시 보낸다. 새로 등록하지 않고 처음 끝점과 그 비밀을 준다(ADR-0616)
  * @summary 웹훅 등록(https만, 엔드포인트마다 서명 비밀 발급)
  */
 export const CreatePartnerWebhookHeader = zod.object({
@@ -3945,13 +4111,34 @@ export const ListPartnerWebhookDeliveriesResponse = zod.object({
   "status": zod.enum(['PENDING', 'RETRYING', 'SUCCEEDED', 'DEAD']).optional(),
   "attemptCount": zod.int().optional(),
   "lastHttpStatus": zod.int().nullish(),
-  "lastError": zod.string().nullish().describe('TIMEOUT·TLS·DNS_BLOCKED·REDIRECT 등 분류'),
+  "lastError": zod.string().nullish().describe('응답을 받지 못한 까닭의 분류: TIMEOUT·TLS·DNS_FAILED(이름을 찾지 못함)·DNS_BLOCKED(공인 주소가 아님)·CONNECTION·RESPONSE_TOO_LARGE·URL_NOT_ALLOWED, 꺼진 주소라 보내지 않았으면 ENDPOINT_DISABLED, 응답을 받았으면 http-<코드>'),
   "nextAttemptAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).nullish()
 }).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')),
   "nextCursor": zod.string().nullish()
 })
+
+/**
+ * FR-025, SCR-025, docs/features/notify.md §9(소유자 피드백 2026-12-28). 파트너 관리자만. 실제 판매가 없어도 받는 서버가 웹훅을 받고 서명을 확인하는지 볼 수 있게, type이 webhook.test인 웹훅 하나를 그 주소로만 보낸다. 구독한 이벤트와 상관없이 가고 머리·서명은 실제 웹훅과 같다. 한 번만 보낸다: 실패해도 자동으로 다시 보내지 않고, 알림을 남기거나 주소를 끄는 데 세지 않는다. 결과는 발송 이력에 보인다. 다른 파트너사의 엔드포인트는 404다. Cache-Control: no-store
+ * @summary 시험 웹훅 보내기(webhook.test, 1분에 한 번)
+ */
+export const CreatePartnerWebhookTestDeliveryParams = zod.object({
+  "endpointId": zod.string()
+})
+
+export const CreatePartnerWebhookTestDeliveryResponse = zod.object({
+  "deliveryId": zod.string().optional(),
+  "webhookId": zod.string().optional().describe('webhook-id(사건 키, 다시 보내도 같다)'),
+  "eventType": zod.string().optional(),
+  "status": zod.enum(['PENDING', 'RETRYING', 'SUCCEEDED', 'DEAD']).optional(),
+  "attemptCount": zod.int().optional(),
+  "lastHttpStatus": zod.int().nullish(),
+  "lastError": zod.string().nullish().describe('응답을 받지 못한 까닭의 분류: TIMEOUT·TLS·DNS_FAILED(이름을 찾지 못함)·DNS_BLOCKED(공인 주소가 아님)·CONNECTION·RESPONSE_TOO_LARGE·URL_NOT_ALLOWED, 꺼진 주소라 보내지 않았으면 ENDPOINT_DISABLED, 응답을 받았으면 http-<코드>'),
+  "nextAttemptAt": zod.iso.datetime({"offset":true}).nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "finishedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')
 
 /**
  * FR-025, FR-040, ADR-0109 결정 3(추천 적용 2026-10-30, docs/features/notify.md §9). 파트너 관리자만. DEAD·SUCCEEDED 행을 PENDING으로 되돌려 같은 webhook-id와 새 webhook-timestamp로 다시 보내고, 재시도 간격은 처음부터 다시 센다. PENDING·RETRYING 행은 409. 엔드포인트마다 분당 10건 [가정]. 대형·중형 온세일 윈도우에는 다시 보내기 묶음을 미루는 규칙(guidelines §8)을 따라 접수만 하고 창이 끝난 뒤 보낸다. 다른 파트너사의 행은 404다. 엔지니어의 다시 보내기는 RB-11이다
@@ -3968,7 +4155,7 @@ export const CreatePartnerWebhookDeliveryRedeliveryResponse = zod.object({
   "status": zod.enum(['PENDING', 'RETRYING', 'SUCCEEDED', 'DEAD']).optional(),
   "attemptCount": zod.int().optional(),
   "lastHttpStatus": zod.int().nullish(),
-  "lastError": zod.string().nullish().describe('TIMEOUT·TLS·DNS_BLOCKED·REDIRECT 등 분류'),
+  "lastError": zod.string().nullish().describe('응답을 받지 못한 까닭의 분류: TIMEOUT·TLS·DNS_FAILED(이름을 찾지 못함)·DNS_BLOCKED(공인 주소가 아님)·CONNECTION·RESPONSE_TOO_LARGE·URL_NOT_ALLOWED, 꺼진 주소라 보내지 않았으면 ENDPOINT_DISABLED, 응답을 받았으면 http-<코드>'),
   "nextAttemptAt": zod.iso.datetime({"offset":true}).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).nullish()

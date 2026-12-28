@@ -34,8 +34,8 @@ export const SeatMapShapeArcInput = zod.object({
   "cy": zod.int().min(seatMapShapeArcInputCyMin).max(seatMapShapeArcInputCyMax),
   "innerRadius": zod.int().min(seatMapShapeArcInputInnerRadiusMin).max(seatMapShapeArcInputInnerRadiusMax),
   "outerRadius": zod.int().min(1).max(seatMapShapeArcInputOuterRadiusMax),
-  "startAngle": zod.int().min(seatMapShapeArcInputStartAngleMin).max(seatMapShapeArcInputStartAngleMax),
-  "endAngle": zod.int().min(seatMapShapeArcInputEndAngleMin).max(seatMapShapeArcInputEndAngleMax)
+  "startAngle": zod.number().min(seatMapShapeArcInputStartAngleMin).max(seatMapShapeArcInputStartAngleMax),
+  "endAngle": zod.number().min(seatMapShapeArcInputEndAngleMin).max(seatMapShapeArcInputEndAngleMax)
 }).strict().describe('SeatMapShapeArc의 요청용(정의 밖 칸을 400으로 거절한다). 범위 밖 값은 400이고, innerRadius ≥ outerRadius, endAngle ≤ startAngle, endAngle − startAngle > 360이거나 kind가 SECTOR·ARC_BAND가 아닌 도형에 있으면 422 seatmap-invalid(항목 코드 SHAPE_PARAMS_INVALID)다(추천 적용 2026-11-10, ADR-0264 결정 12)')
 
 export type SeatMapShapeArcInput = zod.input<typeof SeatMapShapeArcInput>;

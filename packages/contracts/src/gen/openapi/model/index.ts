@@ -461,6 +461,7 @@ export * from './deleteOpsAuthPasskeyHeaders.zod.js';
 export * from './deleteOpsAuthSessionHeaders.zod.js';
 export * from './deletePartnerAuthPasskeyHeaders.zod.js';
 export * from './deletePartnerAuthSessionHeaders.zod.js';
+export * from './deletePartnerEventDevicePlacementHeaders.zod.js';
 export * from './deletePartnerSaleEligibilityListHeaders.zod.js';
 export * from './demandForecast.zod.js';
 export * from './deviceApprovalView.zod.js';

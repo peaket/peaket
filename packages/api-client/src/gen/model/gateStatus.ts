@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { GateStatusChecksByReason } from './gateStatusChecksByReason';
 import type { GateStatusDevicesItem } from './gateStatusDevicesItem';
 import type { GateStatusEntriesByZone } from './gateStatusEntriesByZone';
 import type { GateStatusRejectsByReason } from './gateStatusRejectsByReason';
@@ -21,8 +22,12 @@ export interface GateStatus {
   /** 게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너 현황만 싣는다(ADR-0536) */
   ticketsByZone?: GateStatusTicketsByZone;
   devices?: GateStatusDevicesItem[];
+  /** 게이트 구역별 입장한 티켓 수(입장 방향으로 통과). 나갔다 다시 들어온 티켓은 한 번만 센다. 입장이 없는 구역은 싣지 않는다 */
   entriesByZone?: GateStatusEntriesByZone;
+  /** 거부 사유별 건수. 0건인 사유는 싣지 않는다 */
   rejectsByReason?: GateStatusRejectsByReason;
+  /** 확인 필요 사유(퇴장 기록 없음·입장 기록 없음)별 건수. 0건인 사유는 싣지 않는다. 파트너 현황만 싣는다 */
+  checksByReason?: GateStatusChecksByReason;
   openFlags?: number;
   boothCount?: number;
   overrideCount?: number;

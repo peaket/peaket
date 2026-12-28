@@ -12,7 +12,7 @@
 import * as zod from 'zod';
 
 export const PartnerWebhookEvent = zod.object({
-  "type": zod.enum(['order.confirmed', 'order.cancelled', 'event.sold_out', 'event.cancelled', 'event.postponed', 'statement.notified', 'payout.completed', 'payout.failed']).describe('<자원>.<과거형 동작>, 소문자와 _만'),
+  "type": zod.enum(['order.confirmed', 'order.cancelled', 'event.sold_out', 'event.cancelled', 'event.postponed', 'statement.notified', 'payout.completed', 'payout.failed', 'webhook.test']).describe('<자원>.<과거형 동작>, 소문자와 _만. webhook.test는 파트너가 콘솔에서 보낸 시험 웹훅이다'),
   "timestamp": zod.iso.datetime({"offset":true}).describe('사건 시각(ISO 8601 UTC)'),
   "data": zod.union([zod.object({
   "eventId": zod.string(),
@@ -70,7 +70,9 @@ export const PartnerWebhookEvent = zod.object({
   "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠만'),
   "amount": zod.int(),
   "failedAt": zod.iso.datetime({"offset":true})
-}).describe('지급 실패. 지급이 실패해 계좌 확인이 필요할 때(SettlementEvent PAYOUT_FAILED)')]).describe('type별 필드. 아래 oneOf의 title이 type이다')
+}).describe('지급 실패. 지급이 실패해 계좌 확인이 필요할 때(SettlementEvent PAYOUT_FAILED)'),zod.object({
+  "endpointId": zod.string()
+}).describe('시험 웹훅(createPartnerWebhookTestDelivery). 실제로 일어난 일이 아니므로 받는 쪽은 서명만 확인하고 2xx로 답한다')]).describe('type별 필드. 아래 oneOf의 title이 type이다')
 }).describe('파트너 웹훅 본문(Standard Webhooks 권고 형식 {type, timestamp, data}, thin, FR-025). 개인정보(이름·연락처·이메일)·계정 ID·좌석 번호·결제사 결제 참조는 싣지 않고 금액은 원 단위 정수다. 같은 type의 data 구조는 바꾸지 않고 깨지는 변경은 새 type으로 낸다. 순서는 보장하지 않으므로 받는 쪽은 timestamp와 상태로 판단하고 webhook-id로 중복을 거른다(추천 적용 2026-10-14, ADR-0062)')
 
 export type PartnerWebhookEvent = zod.input<typeof PartnerWebhookEvent>;

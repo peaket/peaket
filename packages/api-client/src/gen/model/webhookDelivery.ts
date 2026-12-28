@@ -24,7 +24,7 @@ export interface WebhookDelivery {
   /** @nullable */
   lastHttpStatus?: number | null;
   /**
-     * TIMEOUT·TLS·DNS_BLOCKED·REDIRECT 등 분류
+     * 응답을 받지 못한 까닭의 분류: TIMEOUT·TLS·DNS_FAILED(이름을 찾지 못함)·DNS_BLOCKED(공인 주소가 아님)·CONNECTION·RESPONSE_TOO_LARGE·URL_NOT_ALLOWED, 꺼진 주소라 보내지 않았으면 ENDPOINT_DISABLED, 응답을 받았으면 http-<코드>
      * @nullable
      */
   lastError?: string | null;

@@ -206,6 +206,7 @@ export type OperationId =
   | 'createPartnerWebhook'
   | 'createPartnerWebhookDeliveryRedelivery'
   | 'createPartnerWebhookSecretRotation'
+  | 'createPartnerWebhookTestDelivery'
   | 'createPushSubscription'
   | 'createQueueAdmission'
   | 'createQueueEntry'
@@ -263,6 +264,7 @@ export type OperationId =
   | 'deletePartnerAuthPasskey'
   | 'deletePartnerAuthSession'
   | 'deletePartnerDraft'
+  | 'deletePartnerEventDevicePlacement'
   | 'deletePartnerProductionImage'
   | 'deletePartnerProductionSaleReview'
   | 'deletePartnerSaleEligibilityList'
@@ -707,6 +709,7 @@ export const OPERATIONS = {
   createPartnerWebhook: {operationId: "createPartnerWebhook",method: "POST",path: "/v1/partner/webhooks",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerWebhookDeliveryRedelivery: {operationId: "createPartnerWebhookDeliveryRedelivery",method: "POST",path: "/v1/partner/webhook-deliveries/{deliveryId}/redeliveries",host: "partner-api",kind: "write",cookie: true},
   createPartnerWebhookSecretRotation: {operationId: "createPartnerWebhookSecretRotation",method: "POST",path: "/v1/partner/webhooks/{endpointId}/secret-rotations",host: "partner-api",kind: "write",idempotent: true,cookie: true},
+  createPartnerWebhookTestDelivery: {operationId: "createPartnerWebhookTestDelivery",method: "POST",path: "/v1/partner/webhooks/{endpointId}/test-deliveries",host: "partner-api",kind: "write",cookie: true},
   createPushSubscription: {operationId: "createPushSubscription",method: "POST",path: "/v1/push-subscriptions",host: "api",kind: "write",cookie: true},
   createQueueAdmission: {operationId: "createQueueAdmission",method: "POST",path: "/v1/queues/{eventId}/admission",host: "queue",kind: "write",cookie: true,t0: true},
   createQueueEntry: {operationId: "createQueueEntry",method: "POST",path: "/v1/queues/{eventId}/entries",host: "queue",kind: "write",cookie: true,t0: true},
@@ -764,6 +767,7 @@ export const OPERATIONS = {
   deletePartnerAuthPasskey: {operationId: "deletePartnerAuthPasskey",method: "DELETE",path: "/v1/partner/auth/passkeys/{passkeyId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerAuthSession: {operationId: "deletePartnerAuthSession",method: "DELETE",path: "/v1/partner/auth/sessions/{sessionId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerDraft: {operationId: "deletePartnerDraft",method: "DELETE",path: "/v1/partner/drafts/{draftId}",host: "partner-api",kind: "write",cookie: true},
+  deletePartnerEventDevicePlacement: {operationId: "deletePartnerEventDevicePlacement",method: "DELETE",path: "/v1/partner/events/{eventId}/device-placements/{deviceId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   deletePartnerProductionImage: {operationId: "deletePartnerProductionImage",method: "DELETE",path: "/v1/partner/productions/{productionId}/images/{imageId}",host: "partner-api",kind: "write",cookie: true},
   deletePartnerProductionSaleReview: {operationId: "deletePartnerProductionSaleReview",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-review",host: "partner-api",kind: "write",cookie: true},
   deletePartnerSaleEligibilityList: {operationId: "deletePartnerSaleEligibilityList",method: "DELETE",path: "/v1/partner/productions/{productionId}/sale-eligibility-lists/{listKey}",host: "partner-api",kind: "write",cookie: true},

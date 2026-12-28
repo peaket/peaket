@@ -10,4 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+/**
+ * 게이트 구역별 입장한 티켓 수(입장 방향으로 통과). 나갔다 다시 들어온 티켓은 한 번만 센다. 입장이 없는 구역은 싣지 않는다
+ */
 export type GateStatusEntriesByZone = {[key: string]: number};

@@ -935,7 +935,7 @@ export const getCreateScannerFlagResolutionUrl = (flagId: string,) => {
 }
 
 /**
- * FR-066, ADR-0051. 부정 의심·판단 불가는 CS 처리함으로 간다. 이상 표시 ID만으로 찾고 서버가 그 표시가 스캐너 토큰의 회차 것인지 확인한다(다르면 403)(추천 적용 2026-10-21, ADR-0081)
+ * FR-066, ADR-0051. 부정 의심·판단 불가는 CS 처리함으로 간다. 예외 통과 사후 검토 표시(OVERRIDE_REVIEW)는 CS 담당자가 처리하므로 받지 않고 없는 표시와 같은 404다. 이상 표시 ID만으로 찾고 서버가 그 표시가 스캐너 토큰의 회차 것인지 확인한다(다르면 403)(추천 적용 2026-10-21, ADR-0081)
  * @summary 이상 표시 현장 확인 결과 기록(정상 확인·부정 의심·판단 불가)
  */
 export const createScannerFlagResolution = async (flagId: string,
