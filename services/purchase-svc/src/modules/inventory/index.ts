@@ -98,6 +98,8 @@ export { RedisSeatStore, SEAT_REDIS, seatKeys } from './adapters/redis-seat-stor
 export { RedisSeatStreamSource } from './adapters/redis-seat-stream.js';
 export { avroTradeEventCodec, EVENT_SALE_RECORD, KafkaTradeEventPublisher, jsonTradeEventCodec, SEAT_EVENT_RECORD, SEAT_TOPIC_PRODUCES } from './adapters/trade-events.js';
 export { OutboxSeatSaleEvents } from './adapters/seat-sale-events.js';
+export { RedisWalkupSeats } from './adapters/redis-walkup-seats.js';
+export { MemoryWalkupSeats } from './adapters/memory-walkup-seats.js';
 export { seatEventsReaderFromEnv } from './adapters/seat-events-reader.js';
 export {
   SeatStreamRelay,
@@ -459,6 +461,9 @@ export {
   type SeatExpiries,
   type SeatMap,
   type SeatMapForSold,
+  type WalkupSeatHold,
+  type WalkupSeatHoldResult,
+  type WalkupSeats,
   type SeatMapAuto,
   type SeatMapIndex,
   type SeatMapSections,

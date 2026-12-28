@@ -68,7 +68,8 @@ export const tradeSettlementEvent: Readonly<Record<string, unknown>> = {
           "symbols": [
             "UNRECOGNIZED",
             "STANDARD",
-            "ESCROW"
+            "ESCROW",
+            "ONSITE"
           ]
         }
       ],

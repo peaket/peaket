@@ -42,6 +42,7 @@ import {
   type SagaWake,
   TRADE_PAYMENTS_TOPIC,
 } from './modules/booking/index.js';
+import { walkupSalePresence } from './modules/box-office/index.js';
 import { DrizzleSeatSales, SEAT_TOPIC, type SeatHoldLedger, SeatHoldLedgerHandler } from './modules/inventory/index.js';
 
 const SERVICE = 'purchase-svc';
@@ -123,6 +124,7 @@ export function paymentResultApply(o: PaymentResultApplyOptions): ApplyPaymentRe
     ...(o.hotPath ? { hotPath: o.hotPath } : {}),
     // 닫힌 주문 과금으로 보류하면 CS 건 후보를 같은 풀로 한 번 남긴다(PRF-175, 0046). 건 열기는 발권 실행기 틱 끝이다
     chargedClosedCases: new DrizzleChargedClosedCases(o.database),
+    walkupSales: walkupSalePresence(o.database),
   });
 }
 

@@ -83,6 +83,8 @@ export interface ApplyPaymentResultDeps {
    * 닫힌 주문 과금 CS 건 후보 표시(charged_closed_order_case, 0046, PRF-175). CHARGED_ON_CLOSED_ORDER로 보류할 때 보류 표지를 던지기 전에 한 번 부른다.
    * 없으면 남기지 않는다(옛 조립). 건 열기는 발권 실행기 틱 끝의 ChargedClosedOrderCases가 한다
    */
+  /** 매표소 판매인가(ADR-0648). 없으면 주문 없는 결제를 모두 보류한다 */
+  walkupSales?: { has(saleId: string): Promise<boolean> };
   chargedClosedCases?: Pick<ChargedClosedCaseOutbox, 'mark'>;
 }
 
@@ -157,6 +159,8 @@ export class ApplyPaymentResult {
 
   async #execute(event: PaymentResultEvent): Promise<ApplyPaymentResultOutcome> {
     let order = await timeHotPath(this.deps.hotPath, 'payment.result.read', () => this.deps.reads.read(event.orderId));
+    // 매표소 단말기 결제(ADR-0648)는 온라인 주문이 없다. 그 판매의 실행기가 결제 결과를 따로 읽으므로 보류하지 않고 건너뛴다
+    if (order === undefined && (await this.deps.walkupSales?.has(event.orderId))) return { status: 'SKIPPED', reason: 'WALKUP_SALE' };
     for (let retry = 0; ; retry += 1) {
       const d = decidePaymentResult(event, order);
       if (d.kind === 'SKIP') {

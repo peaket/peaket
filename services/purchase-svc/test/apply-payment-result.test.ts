@@ -411,6 +411,17 @@ describe('보류(결정의 HOLD): log.held 한 줄 뒤 PaymentResultHeld', () =>
   });
 });
 
+describe('매표소 단말기 결제(ADR-0648)', () => {
+  test('BX-T6 ⑦ 온라인 주문이 없는 결제가 매표소 판매면 보류하지 않고 건너뛴다. 매표소 판매가 아니면 지금처럼 보류한다', async () => {
+    fx.order = undefined;
+    const walkupSales = { has: async (id: string) => id === ORDER_ID };
+    expect(await run(paymentEvent(), { walkupSales })).toEqual({ status: 'SKIPPED', reason: 'WALKUP_SALE' });
+    expect(fx.heldLogs).toEqual([]);
+    expect(fx.writeCount()).toBe(0);
+    await expect(run(paymentEvent(), { walkupSales: { has: async () => false } })).rejects.toBeInstanceOf(PaymentResultHeld);
+  });
+});
+
 describe('쓰기가 STALE일 때([정함] 6번)', () => {
   test.each([
     ['approve', paymentEvent(), 'RESERVED'],

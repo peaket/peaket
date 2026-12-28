@@ -1200,3 +1200,25 @@ export interface SeatRebuildTarget {
    */
   bumpEpoch(eventId: string): Promise<{ result: 'BUMPED' | 'SAME'; epoch: number; bumps: number } | { result: 'NOT_READY' }>;
 }
+
+/** 매표소가 좌석을 잡는 요청(ADR-0648). 만료는 매표 실행기가 walkup_sale의 시각으로 푼다 */
+export interface WalkupSeatHold {
+  readonly eventId: string;
+  readonly saleId: string;
+  readonly sellerAccountId: string;
+  readonly seats: readonly SeatRef[];
+  readonly expiresAtMs: number;
+  /** 좌석 키를 두는 끝 시각(공연 시작). 지났으면 EXPIRED다 */
+  readonly keepUntilMs: number;
+}
+export type WalkupSeatHoldResult = 'OK' | 'CONFLICT' | 'PAUSED' | 'EXPIRED' | 'NOT_READY';
+
+/** 매표소의 좌석 저장소 포트. 온라인 홀드와 같은 비트맵을 쓴다. 남의 홀드를 푸는 연산은 두지 않는다(ADR-0648 결정 3) */
+export interface WalkupSeats {
+  /** 모두 비었을 때만 한꺼번에 잡는다. 같은 판매가 다시 부르면 OK다. @throws SeatStoreUnavailable */
+  hold(q: WalkupSeatHold): Promise<WalkupSeatHoldResult>;
+  /** 이 판매가 잡은 좌석만 푼다. hadSaleRows는 방금까지 seat_sale의 활성 행이 이 판매의 것이었는가다. @throws SeatStoreUnavailable */
+  release(q: { eventId: string; saleId: string; seats: readonly SeatRef[]; hadSaleRows: boolean }): Promise<void>;
+  /** 남아 있는 팬 홀드 수(시간이 멈춘 홀드 포함). @throws SeatStoreUnavailable */
+  onlineHolds(eventId: string): Promise<number>;
+}

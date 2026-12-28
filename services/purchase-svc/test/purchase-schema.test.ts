@@ -29,6 +29,7 @@ import type { SQL } from 'drizzle-orm';
 import { getTableConfig, PgDialect, type PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, test } from 'vitest';
 import { chargedClosedOrderCase, mergedAccount, orderCancellation, orderCompensation, orderEvent, orderIdempotency, orderItem, orderSagaJob, paymentAttempt, purchaseOrder, ticketIssueJob, ticketVoidJob } from '../src/modules/booking/adapters/db/schema.js';
+import { walkupSale, walkupSaleEvent, walkupSaleItem, walkupWindow } from '../src/modules/box-office/adapters/db/schema.js';
 import { SAGA_STEPS } from '../src/modules/booking/domain/saga.js';
 import { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale, withdrawnBuyer } from '../src/modules/inventory/adapters/db/schema.js';
 import { priorityGrant } from '../src/modules/priority/adapters/db/schema.js';
@@ -185,15 +186,17 @@ describe('표 정의(schema.ts)', () => {
     for (const s of SHAPES) for (const c of s.columns) expect(c.name, `${s.name}.${c.name}`).toMatch(/^[a-z]+(_[a-z]+)*$/);
   });
 
-  test('seat_sale의 열 이름·종류·널 허용이 정본과 같다(pending_until만 비울 수 있다)', () => {
+  test('seat_sale의 열 이름·종류·널 허용이 정본과 같다(pending_until과, 매표소 판매의 account_id만 비울 수 있다, ADR-0648)', () => {
     expect(cols(sale)).toEqual([
       ['event_id', 'uuid', true],
       ['seat_id', 'uuid', true],
       ['order_id', 'uuid', true],
-      ['account_id', 'uuid', true],
+      ['account_id', 'uuid', false],
       ['status', 'text', true],
       ['reserved_at', TZ, true],
       ['pending_until', TZ, false],
+      // 0055의 ADD COLUMN이 표 끝에 붙인다(ADR-0648)
+      ['channel', 'text', true],
     ]);
   });
 
@@ -234,9 +237,9 @@ describe('표 정의(schema.ts)', () => {
     ]);
   });
 
-  test('기본값은 seat_sale.reserved_at(now())·seat_hold.kind(\'FAN\')·seat_rebuild.gen(1, 판매 열기의 판 번호) 셋뿐이다', () => {
+  test('기본값은 seat_sale.reserved_at(now())·seat_sale.channel(\'ONLINE\')·seat_hold.kind(\'FAN\')·seat_rebuild.gen(1, 판매 열기의 판 번호) 넷뿐이다', () => {
     const defaults = SHAPES.flatMap((s) => s.columns.filter((c) => c.hasDefault).map((c) => `${s.name}.${c.name}`));
-    expect(defaults).toEqual(['seat_sale.reserved_at', 'seat_hold.kind', 'seat_rebuild.gen']);
+    expect(defaults).toEqual(['seat_sale.reserved_at', 'seat_sale.channel', 'seat_hold.kind', 'seat_rebuild.gen']);
     expect(getTableConfig(seatRebuild).columns.find((c) => c.name === 'gen')!.default).toBe(1);
     const reservedAt = getTableConfig(seatSale).columns.find((c) => c.name === 'reserved_at')!;
     expect(canon(sqlText(reservedAt.default as SQL))).toBe('now()');
@@ -279,7 +282,11 @@ describe('표 정의(schema.ts)', () => {
   });
 
   test('check 제약의 이름과 식이 정본과 같다: 상태·종류 목록, 한도(used >= 0, limit_count >= 0, used <= limit_count), 판 번호(gen >= 1) [ASVS v5.0.0-2.3.2]', () => {
-    expect(sale.checks).toEqual([{ name: 'seat_sale_status_check', expr: canon("status IN ('PENDING','SOLD','RETURNED')") }]);
+    expect(sale.checks).toEqual([
+      { name: 'seat_sale_status_check', expr: canon("status IN ('PENDING','SOLD','RETURNED')") },
+      // 0055(ADR-0648): 온라인 판매는 계정이 꼭 있고, 매표소 판매는 계정이 없다
+      { name: 'seat_sale_channel_account_check', expr: canon("(channel = 'ONLINE' and account_id is not null) or (channel = 'WALKUP' and account_id is null)") },
+    ]);
     expect(quota.checks).toEqual([{ name: 'purchase_quota_used_within_limit', expr: canon('used >= 0 AND limit_count >= 0 AND used <= limit_count') }]);
     expect(hold.checks).toEqual([
       { name: 'seat_hold_status_check', expr: canon("status IN ('HELD','RELEASED','EXPIRED')") },
@@ -345,8 +352,8 @@ const alteredColumns = (): [string, string][] =>
     const m = /^ALTER TABLE "([a-z_]+)" ADD COLUMN "([a-z_]+)" /.exec(x);
     return m ? [[m[1]!, m[2]!] as [string, string]] : [];
   });
-/** 모든 마이그레이션의 ALTER TABLE … ADD CONSTRAINT … CHECK(canon, 끝 ; 없이) */
-const alteredChecks = allStatements.filter((x) => /^ALTER TABLE "[a-z_]+" ADD CONSTRAINT "[a-z_]+" CHECK /.test(x)).map((x) => canon(x).replace(/;$/, ''));
+/** 모든 마이그레이션의 ALTER TABLE … ADD CONSTRAINT … CHECK(canon, 끝 ; 와 NOT VALID 없이) */
+const alteredChecks = allStatements.filter((x) => /^ALTER TABLE "[a-z_]+" ADD CONSTRAINT "[a-z_]+" CHECK /.test(x)).map((x) => canon(x).replace(/;$/, '').replace(/ ?not valid$/, ''));
 /** ALTER TABLE … ADD COLUMN으로 더한 열: [표, 열, 그 문] */
 const addedColumns = (): [string, string, string][] =>
   seatStatements.flatMap((x) => {
@@ -686,12 +693,15 @@ describe('마이그레이션 기록(migrations/meta)', () => {
   /** 운영 결제 도구 원장 기록 표(purchase 0051, FEAT-payment-ops-tools-2026-12-18, ADR-0477, docs/data.md order_cancellation_refund_op) */
   const refundOpShape = shapeOf(orderCancellationRefundOp);
 
+  /** 매표소 판매 표 넷(purchase 0055, ADR-0648, docs/data.md walkup_window·walkup_sale·walkup_sale_item·walkup_sale_event) */
+  const walkupShapes = [walkupWindow, walkupSale, walkupSaleItem, walkupSaleEvent].map(shapeOf);
+
   // 마지막 스냅샷은 기록의 마지막 마이그레이션 것이다(수를 고정하지 않는다, W9-fix2 시험 이의 4)
   test('마지막 스냅샷(기록의 마지막, 지금 0030_snapshot.json)의 표·열·열 기본 키·check 이름이 schema.ts(좌석 표 넷, 회차 판매 상태 표, 주문 표 아홉, 회차 취소·환불 시도 표 셋, 우선 구매 권리 표 하나, 판매 정지 사본 표, 부정 예매 운영자 취소 표 둘, 환급 미룸 표 하나, 배상금 표 하나)와 같다(표 정의만 고치고 마이그레이션을 안 만든 어긋남을 막는다)', () => {
     expect(snapshotFiles.at(-1)).toBe(`${String(journal.entries.at(-1)!.idx).padStart(4, '0')}_snapshot.json`);
     expect(Number(snapshotFiles.at(-1)!.slice(0, 4))).toBeGreaterThanOrEqual(30);
     const snap = snapshotOf(snapshotFiles.at(-1)!);
-    const all = [...SHAPES, eventSaleShape, ...ORDER_SHAPES, ...EVENT_REFUND_SHAPES, priorityShape, saleControlShape, ...fraudShapes, holdShape(), compensationShape, orderCompensationShape, mergedAccountShape, chargedClosedOrderCaseShape, refundOpShape, withdrawnBuyerShape];
+    const all = [...SHAPES, eventSaleShape, ...ORDER_SHAPES, ...EVENT_REFUND_SHAPES, priorityShape, saleControlShape, ...fraudShapes, holdShape(), compensationShape, orderCompensationShape, mergedAccountShape, chargedClosedOrderCaseShape, refundOpShape, withdrawnBuyerShape, ...walkupShapes];
     expect(Object.keys(snap.tables).sort()).toEqual(all.map((s) => `public.${s.name}`).sort());
     for (const s of all) {
       const t = snap.tables[`public.${s.name}`]!;

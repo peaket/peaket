@@ -358,6 +358,13 @@
       "when": 1798200000054,
       "tag": "0054_withdrawn_buyer",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798200000055,
+      "tag": "0055_walkup_sale",
+      "breakpoints": true
     }
   ]
 }

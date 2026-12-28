@@ -13,11 +13,14 @@ export const seatSale = pgTable(
     seatId: uuid('seat_id').notNull(),
     orderId: uuid('order_id').notNull(),
     // 주문한 계정. 한도를 되돌리는 연산(releasePending·returnSold)이 넘겨받은 계정과 대조해, 다른 계정의 한도 행을 줄이지 않게 한다(추천 적용 2026-11-04, PRF-140 ① 리뷰)
-    accountId: uuid('account_id').notNull(),
+    // 매표소 판매(channel WALKUP, ADR-0648)는 계정이 없어 비운다. order_id는 walkup_sale.id다
+    accountId: uuid('account_id'),
     status: text('status').notNull(),
     reservedAt: at('reserved_at').notNull().defaultNow(),
     // 가상계좌 PENDING 기한(입금 기한 + 10분 [가정]). 쓸기 작업의 안전망이다(ADR-0086)
     pendingUntil: at('pending_until'),
+    // 판매 경로. 온라인 주문과 매표소가 같은 활성 유일 인덱스를 쓰므로 한 좌석을 두 번 팔 수 없다
+    channel: text('channel').notNull().default('ONLINE'),
   },
   (t) => [
     primaryKey({ name: 'seat_sale_pkey', columns: [t.eventId, t.seatId, t.orderId] }),
@@ -31,6 +34,7 @@ export const seatSale = pgTable(
       .on(t.eventId, t.reservedAt)
       .where(sql`${t.status} = 'PENDING'`),
     check('seat_sale_status_check', sql`${t.status} in ('PENDING', 'SOLD', 'RETURNED')`),
+    check('seat_sale_channel_account_check', sql`(${t.channel} = 'ONLINE' and ${t.accountId} is not null) or (${t.channel} = 'WALKUP' and ${t.accountId} is null)`),
   ],
 );
 

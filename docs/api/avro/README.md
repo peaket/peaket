@@ -47,6 +47,7 @@
 - **바꿈(2026-12-27, ADR-0618)**: 광고 수신 동의·철회 `identity/AdConsentChanged.avsc`(토픽 `identity.ad-consents-changed`, 레코드 하나, 열거 하나 `AdConsentChange`, 필수 넷과 조건부 하나 `agreedAt`, ADR-0621)를 더했다. 이음 규칙은 새 주제라 해당이 없다.
 - **바꿈(2026-12-28, ADR-0631)**: 본인확인 유효기간 안내 `identity/VerificationExpiring.avsc`(토픽 `identity.verifications-expiring`, 레코드 하나, 필수 넷)를 더했다. 이음 규칙은 새 주제라 해당이 없다.
 - **바꿈(2026-12-28, ADR-0645)**: `trade/PaymentEvent.avsc`의 `depositDueAt`과 `trade/SeatEvent.avsc`의 `holdLimit`에서 `x-present-when`을 뺐다. 둘 다 조건이 맞아도 값이 없을 수 있어(결제사가 입금 기한을 주지 않음, 한도 값이 틀린 홀드) 글 조건으로 바꿨다. Avro의 형과 기본값은 그대로라 이음 규칙에는 바뀐 것이 없다. asyncapi의 같은 칸과 생성물을 함께 고쳤다. 같은 날 `trade.payments`와 `trade.seats`가 JSON 대역에서 Avro로 바뀌었다.
+- **바꿈(2026-12-29, ADR-0648)**: `trade/SettlementEvent.avsc`의 결제 상점 `SettlementEventPgStore` 끝에 매표소 단말기 `ONSITE`를 더했다. 열거 끝에 더해 기존 기호의 순서는 그대로이고, 새 기호를 모르는 옛 읽는 쪽은 기본값 `UNRECOGNIZED`로 읽는다. 파일·타입 수는 그대로다.
 
 ## 2. 옮긴 규칙(추천 적용 2026-10-22)
 

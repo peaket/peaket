@@ -314,7 +314,7 @@ describe('GrpcTicketIssuer와 가짜 ticket-svc', () => {
       ]);
       expect(srv.requests).toHaveLength(1);
       // 공연 시작을 읽지 못한 발권은 event_starts_at을 싣지 않고, protoLoader defaults가 null로 채운다
-      expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, payer_account_id: ACCOUNT, seat_ids: [SEAT_2, SEAT_1], issue_generation: 0, event_starts_at: null, seat_labels: [], gate_zones: [] });
+      expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, payer_account_id: ACCOUNT, seat_ids: [SEAT_2, SEAT_1], issue_generation: 0, event_starts_at: null, seat_labels: [], gate_zones: [], paper: false });
       // protoLoader 기본값은 repeated를 빈 배열로 채운다. 서버는 길이 0이면 seat_labels를 보내지 않은 것으로 본다.
       expect(srv.requests[0]!.seat_labels).toEqual([]);
       // 모두 이름이 있으면 그대로 싣는다
@@ -562,7 +562,7 @@ describe('재발권 세대와 티켓 무효(P-T36 ④)', () => {
     try {
       await c.voidTickets({ orderId: ORDER_ID, eventId: EVENT, issueGeneration: 3, deadlineMs: 1_000 });
       await c.issue(command({ issueGeneration: 5 }));
-      expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, issue_generation: 3, ticket_ids: [] });
+      expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, issue_generation: 3, ticket_ids: [], only_if_not_entered: false });
       expect(srv.requests[1]).toMatchObject({ order_id: ORDER_ID, issue_generation: 5 });
     } finally {
       srv.close();

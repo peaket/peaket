@@ -127,7 +127,7 @@ export const PAYMENT_RESULT_WRITES: Readonly<Record<PaymentResultTransition, Pay
  * - ALREADY_THERE: 주문이 이미 그 사건의 도착 상태(다시 온 사건)
  * - RECORD_ONLY: RESOLVED(UNKNOWN 해소 기록. 결과는 APPROVED·AWAITING_DEPOSIT·FAILED 사건이 따로 온다, ADR-0073)
  */
-export type PaymentResultSkipReason = 'DUPLICATE' | 'ALREADY_THERE' | 'RECORD_ONLY';
+export type PaymentResultSkipReason = 'WALKUP_SALE' | 'DUPLICATE' | 'ALREADY_THERE' | 'RECORD_ONLY';
 
 /** 건너뛴 까닭: merch 굿즈·부가 상품 결제(orderKind MERCH), unrecognized 모르는 주문 종류(ADR-0299 결정 4) */
 export const PAYMENT_EVENT_SKIP_REASONS = ['merch', 'unrecognized'] as const;

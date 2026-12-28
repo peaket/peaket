@@ -116,6 +116,7 @@ import {
   eventStartsAtOf,
 } from './modules/refund/index.js';
 import { fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
+import { wireBoxOffice } from './box-office-wiring.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
 import { AuthorityDataReads, authorityDataHandlers, DrizzleAuthorityOrders, purchaseAuthorityPackage } from './modules/authority-data/index.js';
 import { consumerDatabaseOptions, kafkaConsumersFromEnv, paymentConsumerDatabaseOptions, paymentResultApply, type PurchaseConsumersOptions, startPurchaseConsumers } from './consumers.js';
@@ -427,7 +428,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     onFailed: (err) => service.logger.warn({ err: errorSummary(err) }, '좌석 행동 요약 표시를 잡지 못했다(요약은 잃는다, 홀드는 그대로다)'),
   });
   // 서비스 로거는 서비스를 만든 뒤에야 생기므로, 좌석맵 판은 늦게 묶는 로거로 경고를 남긴다(판 파일은 처음 요청 때 읽는다)
-  let log: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void } | undefined;
+  let log: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void; error(obj: object, msg: string): void } | undefined;
   const coreSaleConfigs = coreHttpUrl
     ? new CoreSaleConfigs({ client: createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttpUrl, timeoutCapMs: 200, clock: systemClock }), clock: systemClock, ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}) })
     : undefined;
@@ -770,6 +771,20 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const onSessionEnded = (e: { readonly purchaseSessionId: string }): void => orderExpiry?.onSessionEnded(e);
   // 퍼널 단계 first_hold·payment_accepted(처리량 급감 경보, OPS-140). 레지스트리는 createService 뒤에 생기므로 듣기 전에 붙인다
   const funnel = new FunnelStageSignals({ stages: ['first_hold', 'payment_accepted'] });
+  // 매표소 판매(ADR-0648). 로거는 서비스가 생긴 뒤에 붙는다
+  const boxOffice = database
+    ? wireBoxOffice({
+        env,
+        database,
+        redis,
+        seatMap,
+        ...(seatEvents ? { seatEvents } : {}),
+        calendar: withdrawalCalendar,
+        saleStopped: (eventId) => saleMemory?.stopped(eventId) ?? false,
+        clock: systemClock,
+        logger: { info: (obj, msg) => log?.info(obj, msg), warn: (obj, msg) => log?.warn(obj, msg), error: (obj, msg) => log?.error(obj, msg) },
+      })
+    : undefined;
   const service = await createService({
     name: SERVICE,
     env,
@@ -803,6 +818,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(saleControl ? { saleControl } : {}),
       ...(database ? { attendeeExport: { database, labels: { resolve: async (eventId: string, seatIds: readonly string[]) => (await soldSeatMap.resolve(eventId, [...seatIds])).map((s) => s?.label) } } } : {}),
       ...(database ? { fanRead: { database } } : {}),
+      ...(boxOffice ? { boxOffice: boxOffice.parts } : {}),
       hotPath,
       funnel,
       admission: {
@@ -817,6 +833,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       },
     }),
     purchaseSessions: sessions,
+    ...(boxOffice ? { scanner: boxOffice.scanner, adminAuthz: boxOffice.adminAuthz } : {}),
   });
   log = service.logger;
   // 입장 토큰 공개키 묶음 주기 읽기: 지표를 붙이고 첫 읽기를 시작한다(기다리지 않는다. 받기 전의 서명 확인 요청은 1초까지 기다린 뒤 503이다)
@@ -1336,6 +1353,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   seatAvailability.start();
   // 우선 구매 권리 상태 대조(ADR-0385). 만료 반복과 따로 도는 30초 반복이다
   prioritySync?.start();
+  boxOffice?.parts.runner.start();
   saleStateJudge?.start();
   sagaRunner?.start();
   ticketRunner?.start();
@@ -1394,7 +1412,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       // 제어 gRPC 서버는 새 제어를 받지 않고 돌던 호출을 기다린다(ADR-0102의 우아한 종료)
       (controlServer?.close() ?? Promise.resolve()).catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, '제어 gRPC 서버 닫기 실패')),
     ])
-      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
+      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), boxOffice?.parts.runner.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
       .then(() => {
         priorityCopies?.close();
       })
@@ -1420,6 +1438,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           paymentCheckouts?.close();
           checkoutBreaker?.shutdown();
         });
+        closeClients('매표소 클라이언트 닫기 실패', () => boxOffice?.close());
         closeClients('ticket-svc 클라이언트 닫기 실패', () => {
           ticketIssuer?.close();
           ticketBreaker?.shutdown();

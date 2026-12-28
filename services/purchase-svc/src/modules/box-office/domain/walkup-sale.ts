@@ -1,0 +1,131 @@
+// 매표소 판매의 상태와 규칙(ADR-0648, docs/features/box-office.md §2·§5·§6.4). DB·네트워크를 모르는 순수 값과 함수다.
+
+/** 매표소를 열 수 있는 가장 이른 때: 입장 시작 3시간 전 [가정](현장 스태프 권한이 살아나는 시각과 같다, POL-031) */
+export const OPEN_BEFORE_ENTRY_MS = 3 * 60 * 60_000;
+/** 좌석을 고르고 결제를 시작하기까지 잡아 두는 시간 5분 [가정] */
+export const WALKUP_HOLD_MS = 5 * 60_000;
+/** 한 번에 살 수 있는 좌석 수의 상한 4장 [가정]. 회차의 1인 한도가 더 작으면 그 값이다 */
+export const WALKUP_MAX_SEATS = 4;
+/** 매표 담당이 본인 실수를 스스로 취소할 수 있는 시간 10분 [가정] */
+export const SELLER_CANCEL_MS = 10 * 60_000;
+
+export type WalkupSaleStatus = 'HELD' | 'COLLECTING' | 'SOLD' | 'RELEASED' | 'CANCELED';
+export type WalkupCancelReason = 'MISTAKE' | 'CUSTOMER' | 'EVENT_CANCELLED';
+export type WalkupRefundStatus = 'PENDING' | 'DONE' | 'FAILED';
+export type WindowStatus = 'READY' | 'OPEN' | 'CLOSED';
+export type BoxOfficeStatus = 'DISABLED' | WindowStatus;
+export type OpenBlocker = 'ONLINE_SALE_OPEN' | 'TOO_EARLY' | 'FAN_HOLDS_LEFT' | 'ORDERS_IN_PROGRESS' | 'SALE_STOPPED' | 'EVENT_STARTED' | 'PAYMENT_UNAVAILABLE';
+
+/** 판매에 고정한 좌석. 팔고 나서 좌석맵이 바뀌어도 이 값을 쓴다 */
+export interface WalkupSeat {
+  readonly seatId: string;
+  readonly index: number;
+  readonly sectionId: string;
+  readonly sectionIndex: number;
+  readonly seatOffset: number;
+  readonly tierId: string;
+  readonly label: string;
+  readonly tierName: string;
+  readonly gateZone: string;
+  /** 원 */
+  readonly price: number;
+  readonly ticketId?: string;
+}
+
+export interface WalkupSale {
+  readonly saleId: string;
+  readonly eventId: string;
+  readonly sellerAccountId: string;
+  readonly deviceId: string;
+  readonly status: WalkupSaleStatus;
+  readonly seats: readonly WalkupSeat[];
+  readonly amount: number;
+  readonly createdAtMs: number;
+  readonly holdExpiresAtMs: number;
+  /** 결제를 시작한 시각 */
+  readonly collectingAtMs?: number;
+  readonly stopRequestedAtMs?: number;
+  readonly soldAtMs?: number;
+  readonly printedAtMs?: number;
+  /** 발권 세대. 다시 뽑을 때마다 1 오른다 */
+  readonly issueGeneration: number;
+  /** 실행기가 이 판매를 살핀 횟수(간격 계산) */
+  readonly checkAttempts: number;
+  readonly cancellation?: {
+    readonly cancellationId: string;
+    readonly reason: WalkupCancelReason;
+    readonly refundAmount: number;
+    readonly refundStatus: WalkupRefundStatus;
+  };
+}
+
+/** 열기 확인에 쓰는 값(docs/features/box-office.md §2.1) */
+export interface OpenCheck {
+  readonly nowMs: number;
+  readonly saleEndsAtMs: number;
+  readonly entryOpensAtMs: number;
+  readonly eventStartsAtMs: number;
+  readonly fanHolds: number;
+  /** CREATED·AUTHENTICATED·ACCEPTED·RESERVED 주문 수. 홀드가 끝나도 결제창이 열려 있으면 그 주문이 빈 좌석을 잡을 수 있다(POL-012) */
+  readonly ordersInProgress: number;
+  /** 판매 일시정지·판매 중지·회차 취소 */
+  readonly saleStopped: boolean;
+  readonly paymentAvailable: boolean;
+}
+
+/** 매표소를 열지 못하는 까닭 모두. 비어 있으면 열 수 있다 */
+export function openBlockers(c: OpenCheck): OpenBlocker[] {
+  const blockers: OpenBlocker[] = [];
+  if (c.nowMs < c.saleEndsAtMs) blockers.push('ONLINE_SALE_OPEN');
+  if (c.nowMs < c.entryOpensAtMs - OPEN_BEFORE_ENTRY_MS) blockers.push('TOO_EARLY');
+  if (c.nowMs >= c.eventStartsAtMs) blockers.push('EVENT_STARTED');
+  if (c.fanHolds > 0) blockers.push('FAN_HOLDS_LEFT');
+  if (c.ordersInProgress > 0) blockers.push('ORDERS_IN_PROGRESS');
+  if (c.saleStopped) blockers.push('SALE_STOPPED');
+  if (!c.paymentAvailable) blockers.push('PAYMENT_UNAVAILABLE');
+  return blockers;
+}
+
+/** 한 번에 살 수 있는 좌석 수 */
+export const maxSeatsOf = (perAccountLimit: number): number => Math.min(perAccountLimit, WALKUP_MAX_SEATS);
+
+/** 스태프 토큰에서 온, 요청한 사람 */
+export interface WalkupActor {
+  readonly accountId: string;
+  readonly role: 'gate_lead' | 'box_office';
+  readonly eventId: string;
+  readonly deviceId: string;
+}
+
+/** 담당자는 본인 판매만, 책임자는 그 회차의 판매를 본다. 아니면 없는 판매와 같게 답한다 */
+export function canSee(sale: Pick<WalkupSale, 'eventId' | 'sellerAccountId'>, actor: WalkupActor): boolean {
+  return sale.eventId === actor.eventId && (actor.role === 'gate_lead' || sale.sellerAccountId === actor.accountId);
+}
+
+/**
+ * 지금 이 사람이 이 까닭으로 취소할 수 있는가(시각·역할만 본다. 입장 기록은 티켓 서비스가 표를 무효로 할 때 본다).
+ * 매표 담당은 본인이 판 지 10분 안의 실수만, 책임자는 공연 시작 전까지다. 표가 아직 나오지 않은 판매는 취소하지 않는다(늦은 발권이 취소 뒤에 유효한 표를 만든다)
+ */
+export function canCancel(sale: WalkupSale, actor: WalkupActor, reason: 'MISTAKE' | 'CUSTOMER', nowMs: number, eventStartsAtMs: number): boolean {
+  if (sale.status !== 'SOLD' || sale.soldAtMs === undefined || !ticketsReady(sale)) return false;
+  if (actor.role === 'gate_lead') return nowMs < eventStartsAtMs;
+  return reason === 'MISTAKE' && sale.sellerAccountId === actor.accountId && nowMs - sale.soldAtMs < SELLER_CANCEL_MS;
+}
+
+/** 취소한 좌석을 다시 팔아도 되는가. 표를 돌려받은 10분 안의 실수와 입장 시작 전의 취소만이다. 그 밖에는 이미 앉은 사람이 있을 수 있다 */
+export function resalableAfterCancel(sale: Pick<WalkupSale, 'soldAtMs'>, reason: WalkupCancelReason, nowMs: number, entryOpensAtMs: number): boolean {
+  if (reason === 'EVENT_CANCELLED') return false;
+  if (nowMs < entryOpensAtMs) return true;
+  return reason === 'MISTAKE' && sale.soldAtMs !== undefined && nowMs - sale.soldAtMs < SELLER_CANCEL_MS;
+}
+
+export const ticketsReady = (sale: Pick<WalkupSale, 'seats'>): boolean => sale.seats.every((s) => s.ticketId !== undefined);
+
+/** 결제를 기다리는 동안 다시 보는 간격: 첫 2분은 1초, 그 뒤 10분까지 5초, 그 뒤 30초 [가정] */
+export function collectingCheckDelayMs(sinceCollectingMs: number): number {
+  if (sinceCollectingMs < 2 * 60_000) return 1_000;
+  return sinceCollectingMs < 10 * 60_000 ? 5_000 : 30_000;
+}
+
+/** 발권·환불을 다시 하는 간격: 1초에서 두 배로, 최대 1분 [가정] */
+export const retryDelayMs = (attempts: number): number => Math.min(60_000, 1_000 * 2 ** Math.min(attempts, 6));

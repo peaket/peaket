@@ -3,6 +3,7 @@
 // attendeeExport(예매자 명단)·fanRead(팬 조회)는 register 인자로 조립 값을 넘겼을 때만 넣는다. 운영 조립은 start.ts가, 시험 조립은 각 시험이 한다.
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import type { Database, HotPathMetrics, HotRedis } from '@peaket/platform';
+import { BoxOfficeModule, type BoxOfficeParts } from './modules/box-office/index.js';
 import { AttendeeExportModule } from './modules/booking/attendee-export.module.js';
 import { FanReadModule } from './modules/fan-read/index.js';
 import { type AcceptFunnel, BookingModule, type BookingModuleDeps } from './modules/booking/index.js';
@@ -89,6 +90,8 @@ export class AppModule implements NestModule {
       attendeeExport?: { database: Database; labels?: { resolve(eventId: string, seatIds: readonly string[]): Promise<readonly (string | undefined)[]> } };
       /** 팬 조회(SCR-066, F-06-5) purchase 내부 HTTP. purchase DB가 있을 때만 연다 */
       fanRead?: { database: Database };
+      /** 매표소 판매(ADR-0648). purchase DB와 이웃 서비스 주소가 모두 있을 때만 연다 */
+      boxOffice?: Pick<BoxOfficeParts, 'office' | 'sales'>;
       /** 핫패스 구간 진단(BAT-027). 없으면 계측하지 않는다 */
       hotPath?: HotPathMetrics;
       /**
@@ -145,6 +148,7 @@ export class AppModule implements NestModule {
         ...(o.saleControl ? [SaleControlModule.register(o.saleControl)] : []),
         ...(o.attendeeExport ? [AttendeeExportModule.register(o.attendeeExport)] : []),
         ...(o.fanRead ? [FanReadModule.register(o.fanRead)] : []),
+        ...(o.boxOffice ? [BoxOfficeModule.register(o.boxOffice)] : []),
       ],
     };
   }
