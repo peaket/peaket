@@ -2,7 +2,7 @@
 // 본문은 손으로 확인한다: 계약보다 느슨한 옛 화면 요청(text/plain, 선택 칸)도 queue-svc처럼 받는다
 import { randomUUID } from 'node:crypto';
 import { http, HttpResponse, type HttpResponseResolver, type PathParams } from 'msw';
-import { mockAdmissionToken } from '../seatmap.mjs';
+import { mockAdmissionToken } from '../fixtures/seatmap.mjs';
 import type { Feature } from '../shared/feature.ts';
 import { answeringRejections, badRequest, plainProblem, problemsFrom, unauthorized } from '../shared/problem.ts';
 import { readJson } from '../shared/request.ts';

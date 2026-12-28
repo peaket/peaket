@@ -24,7 +24,7 @@ const WISHED = ['star-garden', 'lumen-orbit', 'swan', 'rain-serenade', 'jazz-nig
 const OPEN_ALERTS = ['bampop-solo', 'lumen-orbit', 'fireworks'];
 const CANCEL_ALERTS = ['lumen-fanmeet', 'candle-christmas'];
 
-/** 입장권 자동 배정: 희망 등급의 구역에서 나란한 빈자리를 고른다(좌석맵은 seatmap.mjs, 11자리마다 하나는 팔린 자리다) */
+/** 입장권 자동 배정: 희망 등급의 구역에서 나란한 빈자리를 고른다(좌석맵은 fixtures/seatmap.mjs, 11자리마다 하나는 팔린 자리다) */
 function createAutoSeats() {
   const SECTIONS = { 'tier-r': ['B'], 'tier-s': ['A', 'C', 'E'], 'tier-a': ['D'] };
   const ROWS = 12;

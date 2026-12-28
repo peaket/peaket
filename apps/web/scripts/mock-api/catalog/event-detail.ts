@@ -1,5 +1,6 @@
 // 공연 상세와 후기 요약
-import { type Card, CARDS, cardArtists, DAY, iso, KST, latestPastOpen, PLACES, SELLER, withOrigin } from './cards.ts';
+import { type Card, CARDS, cardArtists, latestPastOpen, PLACES, SELLER, withOrigin } from '../fixtures/cards.ts';
+import { DAY, iso, KST } from '../shared/time.ts';
 
 const QUEUE_ORDERS = ['HYBRID', 'PREQUEUE_SHUFFLE', 'FIFO'];
 const LOBBY_MINUTES = 10;

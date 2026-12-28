@@ -12,6 +12,7 @@ import { webCompatConfigs, tsParser } from './packages/config/eslint/web-compat.
 import { webSecurityConfigs, webSecurityPlugin } from './packages/config/eslint/web-security.mjs';
 import { webBoundaryConfigs } from './packages/config/eslint/web-boundaries.mjs';
 import { serverStateConfigs } from './packages/config/eslint/server-state.mjs';
+import { mockApiBoundaryConfigs } from './packages/config/eslint/mock-api-boundaries.mjs';
 
 /** 화면 코드(앱과 화면용 패키지의 소스). 브라우저 지원 린트를 건다(docs/frontend.md §1.5, BAS-210) */
 export const WEB_FILES = [
@@ -221,6 +222,8 @@ export default [
   ...webBoundaryConfigs(),
   // 화면의 서버 값 읽기는 TanStack Query로(ADR-0600). useEffect로 REST를 부르던 곳은 기준선 파일에 개수로 두고 줄이기만 한다
   ...serverStateConfigs(),
+  // 가짜 API의 가져오기 방향: 기능 폴더끼리 가져오지 않고, 업무 규칙은 HTTP와 MSW를 모른다(ADR-0634)
+  ...mockApiBoundaryConfigs(),
   NO_MOCKS_IN_APPS,
   API_CLIENT_HOME,
   ...PROTOTYPE_EVERYWHERE,

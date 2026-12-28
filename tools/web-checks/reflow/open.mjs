@@ -8,7 +8,7 @@
 // BAT-171 시험 담당(l2-bat171-test)이 썼다(계획 §3 T7, 시험 이의 1).
 import { expect } from '@playwright/test';
 import { http, HttpResponse } from 'msw';
-import { SEATMAP_VERSIONS, seatmapLayoutV } from '../../../apps/web/scripts/mock-api/seatmap.mjs';
+import { SEATMAP_VERSIONS, seatmapLayoutV } from '../../../apps/web/scripts/mock-api/fixtures/seatmap.mjs';
 import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
 import { answerFromMockApi, FAN_API_ORIGIN } from '../mocks/fan-api.mjs';
 import { routeToMsw } from '../mocks/msw-route.mjs';

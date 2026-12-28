@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { KST } from '../catalog/cards.ts';
+import { KST } from '../shared/time.ts';
 
 // 휴대폰 본인확인(openapi /v1/identity/verifications*, docs/features/identity.md §5 '모의 기관과 기관 창 흐름').
 // 기관 창은 정본의 모의 기관(services/identity-svc/scripts/mock-idv.mjs)이 그린다. 가짜 API는 그 결과 값을 identity-svc와 같은 규칙으로 읽는다:

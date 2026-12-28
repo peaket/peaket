@@ -1,7 +1,6 @@
 // 가짜 API의 좌석맵 파일과 좌석 스냅샷(ADR-0216·0223·0224, docs/frontend.md §2.5·§4.4.2)
 import { http, HttpResponse } from 'msw';
-import type { PurchaseSessions } from '../purchase/signature.ts';
-import { SEATMAP_VERSIONS, seatmapLayoutV, seatSnapshot } from '../seatmap.mjs';
+import { SEATMAP_VERSIONS, seatmapLayoutV, seatSnapshot } from '../fixtures/seatmap.mjs';
 import type { Feature } from '../shared/feature.ts';
 import { badRequest, plainProblem, problemsFrom, unauthorized } from '../shared/problem.ts';
 import { smallLayout } from './small-layout.ts';
@@ -25,9 +24,11 @@ const FAILURES: Record<string, (() => Response) | undefined> = {
 /** 판 1은 대기실 미리 받기를 보는 8석, 2·3은 실제 배치다 */
 const layoutOf = (version: number) => (version === 1 ? smallLayout() : SEATMAP_VERSIONS.includes(version) ? seatmapLayoutV(version) : undefined);
 
-type Deps = { options: SeatOptions; sessions: PurchaseSessions; isKnownEvent: (eventId: string) => boolean };
+/** 입장 토큰을 처음 쓰는 요청에 임시 공개키가 없으면 false */
+type OpenPurchaseSession = (token: string, clientKey: string | null) => boolean;
+type Deps = { options: SeatOptions; openPurchaseSession: OpenPurchaseSession; isKnownEvent: (eventId: string) => boolean };
 
-export function createSeatsMock({ options, sessions, isKnownEvent }: Deps): Feature {
+export function createSeatsMock({ options, openPurchaseSession, isKnownEvent }: Deps): Feature {
   return {
     handlers: [
       // www 출처의 S3 정적 파일이라 바뀌지 않는다
@@ -42,7 +43,7 @@ export function createSeatsMock({ options, sessions, isKnownEvent }: Deps): Feat
         const failure = FAILURES[options.seatSnapshot]?.();
         if (failure) return failure;
         // 입장 토큰을 처음 쓰는 요청에 임시 공개키가 있어야 한다
-        if (!sessions.open(token, request.headers.get('x-client-ephemeral-key'))) return badRequest();
+        if (!openPurchaseSession(token, request.headers.get('x-client-ephemeral-key'))) return badRequest();
         return new HttpResponse(seatSnapshot(options.seatSnapshot === 'newer' ? 3 : 2), { headers: { 'content-type': 'application/octet-stream' } });
       }),
     ],

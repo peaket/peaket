@@ -1,5 +1,6 @@
-// 고정 자료: 카드 7장(../cards.json)과 공연장·아티스트·판매자. 그림 주소의 {MOCK}은 답할 때 요청이 온 주소로 바꾼다
+// 고정 자료: 카드 7장(cards.json)과 공연장·아티스트·판매자. 그림 주소의 {MOCK}은 답할 때 요청이 온 주소로 바꾼다
 import { readFileSync } from 'node:fs';
+import { DAY } from '../shared/time.ts';
 
 export type SaleStatus = 'UPCOMING' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED';
 export type Card = {
@@ -20,10 +21,7 @@ export type Card = {
   badges: string[];
 };
 
-export const CARDS: Record<string, Card> = JSON.parse(readFileSync(new URL('../cards.json', import.meta.url), 'utf8'));
-export const DAY = 24 * 60 * 60_000;
-export const KST = 9 * 60 * 60_000;
-export const iso = (ms: number) => new Date(ms).toISOString();
+export const CARDS: Record<string, Card> = JSON.parse(readFileSync(new URL('./cards.json', import.meta.url), 'utf8'));
 
 /**
  * 고정 자료(cards.json)의 날짜가 검사가 바라는 상태인 마지막 때. 이보다 늦으면 대표 공연의 판매가 끝나 예매 버튼·로비 화면이 사라진다

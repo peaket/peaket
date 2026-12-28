@@ -2,7 +2,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { http, HttpResponse } from 'msw';
 import { GW_FAN_API_CORS, GW_PARTNER_API_ALLOW_HEADERS } from '../gateway-cors.mjs';
-import { SELLER } from './catalog/cards.ts';
+import { SELLER } from './fixtures/cards.ts';
 import { CATALOG_DEFAULTS, createCatalogMock } from './catalog/handlers.ts';
 import { fixtureSource } from './catalog/source.ts';
 import { createAccounts } from './identity/accounts.ts';
@@ -81,7 +81,7 @@ export async function startMockApi({
     createInterestsMock({ now, options, interests, isSignedIn }),
     createIdentityMock({ now, options, accounts, idvUrl, idvSecret }),
     createQueueMock({ now, optionsOf: demo?.queueOptionsOf ?? (() => options), schedule }),
-    createSeatsMock({ options, sessions, isKnownEvent: (eventId) => catalog.eventDetail(eventId) !== undefined }),
+    createSeatsMock({ options, openPurchaseSession: sessions.open, isKnownEvent: (eventId) => catalog.eventDetail(eventId) !== undefined }),
     seatStream,
     purchase,
     createTicketsMock({ options, isSignedIn }),

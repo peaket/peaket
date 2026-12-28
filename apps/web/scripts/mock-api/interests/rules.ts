@@ -1,5 +1,5 @@
 // 찜·알림 신청·예매 제한의 답 모양
-import { CARDS, withOrigin } from '../catalog/cards.ts';
+import { CARDS, withOrigin } from '../fixtures/cards.ts';
 
 /** 처음 찜한 공연(가짜 API를 띄울 때) */
 export const INITIAL_WISHES = ['musical', 'lumen', 'orchestra'].map((k) => CARDS[k]!.productionId);

@@ -948,7 +948,7 @@ async function until2<T>(f: () => Promise<T | null>, what: string, ms = 20_000):
 describe.runIf(process.env.PEAKET_LOCAL_STACK === '1')('로컬 스택', () => {
   test('화면이 붙을 수 있게 띄워 둔다', async () => {
     const mock = (await import(/* @vite-ignore */ new URL('../../../apps/web/scripts/mock-api.mjs', import.meta.url).href)) as { eventDetail(o: string, id: string): { priceTiers: { tierId: string; name: string; price: number }[] } };
-    const layoutMod = (await import(/* @vite-ignore */ new URL('../../../apps/web/scripts/mock-api/seatmap.mjs', import.meta.url).href)) as { seatmapLayoutV(v: number): { sections: { sectionId: string; name: string; seatIndexRange: { from: number }; seats: { seatId: string[]; row: string[]; number: string[]; tier: number[] } }[]; tiers: string[]; seatCount: number } };
+    const layoutMod = (await import(/* @vite-ignore */ new URL('../../../apps/web/scripts/mock-api/fixtures/seatmap.mjs', import.meta.url).href)) as { seatmapLayoutV(v: number): { sections: { sectionId: string; name: string; seatIndexRange: { from: number }; seats: { seatId: string[]; row: string[]; number: string[]; tier: number[] } }[]; tiers: string[]; seatCount: number } };
     const eventId = process.env.PEAKET_LOCAL_EVENT!;
     const layout = layoutMod.seatmapLayoutV(3);
     const tiers = mock.eventDetail('', eventId).priceTiers;

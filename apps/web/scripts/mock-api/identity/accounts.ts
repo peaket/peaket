@@ -1,5 +1,5 @@
 // 가짜 API의 팬 계정. 기본은 계정 하나이고, login이 'cookie'면 웹이 준 로그인 쿠키로 계정을 가른다(로그인부터 해 보는 시연, scripts/demo.mjs)
-import { iso } from '../catalog/cards.ts';
+import { iso } from '../shared/time.ts';
 
 /** guest 비로그인 · pending 가입 완료 화면 전 · unverified 본인확인 전 · member 본인확인 완료 · closing 만 14세 미만 결과로 정리 중 */
 export type FanStage = 'guest' | 'pending' | 'unverified' | 'member' | 'closing';

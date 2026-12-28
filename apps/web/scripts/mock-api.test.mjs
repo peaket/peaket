@@ -1,5 +1,5 @@
 // 계약 모양 가짜 API의 응답이 계약 Zod(@peaket/contracts 생성물)를 지나는지(ADR-0199 결정 2, BUILD_ORDER HOT-300).
-// 계약이 바뀌면 이 시험이 고정 자료(mock-api/cards.json)도 함께 고치게 한다.
+// 계약이 바뀌면 이 시험이 고정 자료(mock-api/fixtures/cards.json)도 함께 고치게 한다.
 import { createHash, createHmac, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync } from 'node:crypto';
 import { request } from 'node:http';
 import { test } from 'node:test';
@@ -29,7 +29,7 @@ import { GetFanSaleEligibilityResponse, GetSearchSuggestionsResponse, ListSearch
 import { CreatePartnerProductionImageResponse, UpdatePartnerProductionImageResponse } from '@peaket/contracts/openapi/partner';
 import { CreateTicketDeviceKeyBody, CreateTicketDeviceKeyResponse } from '@peaket/contracts/openapi/tickets';
 import { startMockApi } from './mock-api.mjs';
-import { ARTISTS, fixtureWeeks, movedCards } from './mock-api/catalog/cards.ts';
+import { ARTISTS, fixtureWeeks, movedCards } from './mock-api/fixtures/cards.ts';
 import { eventDetail, reviewSummary } from './mock-api/catalog/event-detail.ts';
 import { homeFeed, rankingFile } from './mock-api/catalog/home.ts';
 import { placeholderSvg } from './mock-api/catalog/placeholder.ts';
@@ -53,7 +53,7 @@ const KST_MS = 9 * 60 * 60_000;
 const kstDate = (iso) => new Date(Date.parse(iso) + KST_MS).toISOString().slice(0, 10);
 
 test('가짜 API의 공연 상세는 카드 7장의 모든 회차가 계약 Zod를 지나고(모르는 칸 없음) 카드 값과 맞는다(ADR-0200)', () => {
-  const all = Object.values(JSON.parse(readFileSync(new URL('./mock-api/cards.json', import.meta.url), 'utf8')));
+  const all = Object.values(JSON.parse(readFileSync(new URL('./mock-api/fixtures/cards.json', import.meta.url), 'utf8')));
   assert.equal(all.length, 7);
   const early = new Date('2026-10-01T00:00:00Z'); // 모든 회차가 판매 종료 전인 때
   for (const raw of all) {
@@ -90,7 +90,7 @@ test('가짜 API의 공연 상세는 카드 7장의 모든 회차가 계약 Zod�
 });
 
 test('가짜 API의 회차 목록은 판매 종료가 지난 회차를 빼되 이 회차는 넣는다', () => {
-  const play = Object.values(JSON.parse(readFileSync(new URL('./mock-api/cards.json', import.meta.url), 'utf8'))).find((c) => c.title === '연극 창문 너머');
+  const play = Object.values(JSON.parse(readFileSync(new URL('./mock-api/fixtures/cards.json', import.meta.url), 'utf8'))).find((c) => c.title === '연극 창문 너머');
   const first = eventDetail(ORIGIN, play.eventId, new Date('2026-11-20T00:00:00Z'));
   assert.equal(first.rounds[0].eventId, play.eventId, '이 회차는 판매 종료가 지나도 있다');
   assert.ok(first.rounds.slice(1).every((r) => Date.parse(r.saleEndsAt) > Date.parse('2026-11-20T00:00:00Z')));
@@ -1205,7 +1205,7 @@ test('CIFIXQL ④ 가짜 API는 질의 값을 싣는 네 경로(상태·좌석 �
 });
 
 test('고정 자료는 때가 지나도 대표 공연이 판매 중이게 주 단위로 옮긴다(FE-T18: 2026-12-23에 판매가 끝나 하단 예매 버튼이 사라졌다)', () => {
-  const original = JSON.parse(readFileSync(new URL('./mock-api/cards.json', import.meta.url), 'utf8'));
+  const original = JSON.parse(readFileSync(new URL('./mock-api/fixtures/cards.json', import.meta.url), 'utf8'));
   // 바라는 상태인 동안에는 옮기지 않는다
   assert.equal(fixtureWeeks(Date.parse('2026-12-16T00:00:00Z')), 0);
   assert.deepEqual(movedCards(original, 0), original);

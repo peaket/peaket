@@ -1,5 +1,5 @@
 // 판매 단계와 팬별 판매 자격(ADR-0272 결정 3)
-import { DAY, iso } from './cards.ts';
+import { DAY, iso } from '../shared/time.ts';
 
 const HOUR = 60 * 60_000;
 type SalePhase = { kind: string; startsAt: string; endsAt: string; limitPerPerson: number };

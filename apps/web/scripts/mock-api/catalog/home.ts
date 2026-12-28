@@ -1,5 +1,6 @@
 // 홈 피드와 랭킹 파일
-import { type Card, CARDS, cards, DAY, KST, withOrigin } from './cards.ts';
+import { type Card, CARDS, cards, withOrigin } from '../fixtures/cards.ts';
+import { DAY, KST } from '../shared/time.ts';
 
 /** 배너에 쓰는 기간 글: 12/24 · 12/24(목) · 12월 24일 */
 const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;

@@ -1,5 +1,5 @@
 // 검색 결과와 자동완성(고정 자료)
-import { type Card, ARTISTS, CARDS, cardArtists, PLACES, type SaleStatus, withOrigin } from './cards.ts';
+import { type Card, ARTISTS, CARDS, cardArtists, PLACES, type SaleStatus, withOrigin } from '../fixtures/cards.ts';
 
 /** 한/영 키를 잘못 둔 입력 → 바꾼 값, 오타 → 비슷한 이름(고정 자료의 규칙. 실제 규칙은 docs/features/search.md §3.2·§5.5) */
 const CONVERT: Record<string, string> = { fnaps: '루멘' };
