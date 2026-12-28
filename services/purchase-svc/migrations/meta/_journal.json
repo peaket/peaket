@@ -351,6 +351,13 @@
       "when": 1798200000053,
       "tag": "0053_retention_order_buyer",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798200000054,
+      "tag": "0054_withdrawn_buyer",
+      "breakpoints": true
     }
   ]
 }

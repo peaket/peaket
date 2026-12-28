@@ -262,7 +262,7 @@ describe('QuoteAccountWithdrawal의 답 해석(I-T26 ①, BAT-013)', () => {
     // 같은 토큰에 확인을 실으면 참여자를 부르고 끝낸다. 견적은 다시 부르지 않는다
     expect(await run({ confirmCancelUnusedTickets: true })).toEqual({ outcome: 'WITHDRAWN' });
     expect(quoteSeen).toHaveLength(1);
-    expect(seen.map((x) => x.request)).toEqual([{ account_id: s.accountId }]);
+    expect(seen.map((x) => x.request)).toEqual([{ account_id: s.accountId, pids: [] }]);
   });
 
   test('I-T26①_요청경로에서견적이실패하면DEPENDENCY_UNAVAILABLE(503)이고계정·재인증토큰이그대로다', async () => {

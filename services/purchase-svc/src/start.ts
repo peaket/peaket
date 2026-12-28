@@ -245,6 +245,10 @@ import {
   DrizzleSeatHoldLedger,
   DrizzleSeatRebuildSource,
   DrizzleSeatSales,
+  DrizzleWithdrawnBuyers,
+  CachedPriorPurchases,
+  LinkWithdrawnBuyer,
+  rejoinQuotaEnabled,
   CheckPurchaseQuota,
   purchaseQuotaHandlers,
   purchaseQuotaPackage,
@@ -700,7 +704,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const startLate: { checkouts?: PaymentCheckouts; behavior?: BehaviorSignalPublisher } = {};
   // 홀드 해제·연장·다시 읽기와 결제 정지 멈춤(BUILD_ORDER HOT-070). 주문 만료 고리와 정지 조회 클라이언트는 서비스를 만든 뒤 묶는다
   const holdLifecycle = new RedisHoldLifecycle(redis);
-  const manageHolds = new ManageHolds({ lifecycle: holdLifecycle, seatMap, sessions: sessionStore, keys: admissionKeys, issuer: admissionIssuer, clock: systemClock, signals, onReleased: (e) => orderExpiry?.onHoldsExpired(e), logger: { warn: (o: object, m: string) => log?.warn(o, m) } as never });
+  // 탈퇴 뒤 다시 가입한 사람의 1인 한도 잇기(ADR-0633). 끄면 남기지도 보지도 않는다(남은 연결은 정비가 지운다)
+  const withdrawnBuyers = database && rejoinQuotaEnabled(env) ? new DrizzleWithdrawnBuyers(database) : undefined;
+  const prior = withdrawnBuyers ? new CachedPriorPurchases({ store: withdrawnBuyers, clock: systemClock, onError: (err) => log?.warn({ err: errorSummary(err) }, 'rejoin-quota-read-failed') }) : undefined;
+  const manageHolds = new ManageHolds({ ...(prior ? { prior } : {}), lifecycle: holdLifecycle, seatMap, sessions: sessionStore, keys: admissionKeys, issuer: admissionIssuer, clock: systemClock, signals, onReleased: (e) => orderExpiry?.onHoldsExpired(e), logger: { warn: (o: object, m: string) => log?.warn(o, m) } as never });
   const pauseLate: { source?: PaymentPauseSource } = {};
   const holdPauseView = new HoldPauseView({ read: (ids, o) => (pauseLate.source ? pauseLate.source.read(ids, o) : Promise.resolve({ status: 'OK' as const, pauses: [] })) }, systemClock, (r) => signals.pauseRead(r));
   // 주문 생성의 홀드 확인과 Saga 예약의 1인 한도 읽기가 같은 어댑터를 쓴다(BAT-051)
@@ -765,6 +772,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       seatMap,
       attempts: { record: (a) => holdAttempts.record(a) },
       seatBehavior,
+      ...(prior ? { prior } : {}),
       sessions,
       podId,
       signals,
@@ -1224,6 +1232,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       deposits,
       tickets: withdrawalTickets,
       withdrawn: new DrizzleOrderBuyerRetention(database, systemClock),
+      ...(withdrawnBuyers ? { buyers: new LinkWithdrawnBuyer({ store: withdrawnBuyers, seatMap, clock: systemClock }) } : {}),
       clock: systemClock,
       signals: withdrawalSignals,
       log: { warn: (obj, msg) => service.logger.warn(obj, msg) },
@@ -1275,6 +1284,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const checkPurchaseQuota = new CheckPurchaseQuota({
       config: (eventId) => seatMap.config(eventId),
       quotaUsed: (i) => quotaSales.quotaUsed(i),
+      ...(prior ? { prior } : {}),
     });
     grpcServices.push({
       definition: purchaseQuotaPackage().PurchaseQuotaService.service,

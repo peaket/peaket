@@ -111,9 +111,9 @@ export type ParticipantsVerdict = 'DONE' | 'PENDING' | 'FAILED';
 export async function askParticipants(
   participants: readonly WithdrawalParticipant[],
   accountId: string,
-  o: { path: WithdrawalPath; deadlineMs: number; signals?: WithdrawalSignals; logger?: PlatformLogger },
+  o: { path: WithdrawalPath; deadlineMs: number; pids: readonly string[]; signals?: WithdrawalSignals; logger?: PlatformLogger },
 ): Promise<ParticipantsVerdict> {
-  const settled = await Promise.allSettled(participants.map((p) => p.process(accountId, { deadlineMs: o.deadlineMs })));
+  const settled = await Promise.allSettled(participants.map((p) => p.process(accountId, { deadlineMs: o.deadlineMs, pids: o.pids })));
   let pending = false;
   let failed = false;
   settled.forEach((s, i) => {
@@ -204,7 +204,7 @@ export class WithdrawAccount {
       await afterWithdrawal(deps, accountId, now);
       return { outcome: 'WITHDRAWN' };
     }
-    const verdict = await askParticipants(participants, accountId, { path: 'request', deadlineMs: WITHDRAWAL_REQUEST_DEADLINE_MS, ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) });
+    const verdict = await askParticipants(participants, accountId, { path: 'request', deadlineMs: WITHDRAWAL_REQUEST_DEADLINE_MS, pids, ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) });
     if (verdict !== 'DONE') return { outcome: 'DEFERRED' };
     try {
       const r = await finishPendingWithdrawal(deps, accountId, this.clock.now());

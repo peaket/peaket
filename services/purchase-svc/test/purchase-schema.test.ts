@@ -30,7 +30,7 @@ import { getTableConfig, PgDialect, type PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, test } from 'vitest';
 import { chargedClosedOrderCase, mergedAccount, orderCancellation, orderCompensation, orderEvent, orderIdempotency, orderItem, orderSagaJob, paymentAttempt, purchaseOrder, ticketIssueJob, ticketVoidJob } from '../src/modules/booking/adapters/db/schema.js';
 import { SAGA_STEPS } from '../src/modules/booking/domain/saga.js';
-import { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale } from '../src/modules/inventory/adapters/db/schema.js';
+import { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale, withdrawnBuyer } from '../src/modules/inventory/adapters/db/schema.js';
 import { priorityGrant } from '../src/modules/priority/adapters/db/schema.js';
 import { compensation, eventCancellationRequest, eventRefundAttempt, eventRefundItem, fraudCancellationRequest, fraudCancellationTicket, orderCancellationRefundOp } from '../src/modules/refund/adapters/db/schema.js';
 import { saleControl } from '../src/modules/sale-control/adapters/db/schema.js';
@@ -158,6 +158,8 @@ const rebuild = shapeOf(seatRebuild);
 /** 0000·0002가 만든 좌석 표 넷. 0012의 event_sale은 따로 본다(아래 eventSaleShape) */
 const SHAPES = [sale, quota, hold, rebuild];
 const eventSaleShape = shapeOf(eventSale);
+/** 0054: 탈퇴한 사람의 한도 잇기(ADR-0633) */
+const withdrawnBuyerShape = shapeOf(withdrawnBuyer);
 /** 0017의 우선 구매 권리 표(GAT-135) */
 const priorityShape = shapeOf(priorityGrant);
 const saleControlShape = shapeOf(saleControl);
@@ -689,7 +691,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
     expect(snapshotFiles.at(-1)).toBe(`${String(journal.entries.at(-1)!.idx).padStart(4, '0')}_snapshot.json`);
     expect(Number(snapshotFiles.at(-1)!.slice(0, 4))).toBeGreaterThanOrEqual(30);
     const snap = snapshotOf(snapshotFiles.at(-1)!);
-    const all = [...SHAPES, eventSaleShape, ...ORDER_SHAPES, ...EVENT_REFUND_SHAPES, priorityShape, saleControlShape, ...fraudShapes, holdShape(), compensationShape, orderCompensationShape, mergedAccountShape, chargedClosedOrderCaseShape, refundOpShape];
+    const all = [...SHAPES, eventSaleShape, ...ORDER_SHAPES, ...EVENT_REFUND_SHAPES, priorityShape, saleControlShape, ...fraudShapes, holdShape(), compensationShape, orderCompensationShape, mergedAccountShape, chargedClosedOrderCaseShape, refundOpShape, withdrawnBuyerShape];
     expect(Object.keys(snap.tables).sort()).toEqual(all.map((s) => `public.${s.name}`).sort());
     for (const s of all) {
       const t = snap.tables[`public.${s.name}`]!;

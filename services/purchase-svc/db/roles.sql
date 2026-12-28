@@ -42,6 +42,7 @@ GRANT SELECT, INSERT, UPDATE ON "seat_rebuild" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "seat_sale" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_issue_job" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_void_job" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ("delete_at"), DELETE ON "withdrawn_buyer" TO "purchase_app";
 GRANT USAGE ON SEQUENCE "outbox_seq" TO "purchase_app";
 -- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기), stat_snapshot(정비 역할만 통계 스냅샷을 넣고 지운다)
 

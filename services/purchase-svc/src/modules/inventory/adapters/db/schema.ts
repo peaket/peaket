@@ -49,6 +49,19 @@ export const purchaseQuota = pgTable(
   ],
 );
 
+/** 탈퇴한 사람(pid)이 쓰던 계정과 회차. 다시 가입한 계정의 1인 한도에 앞 계정이 산 수를 잇는다(ADR-0633) */
+export const withdrawnBuyer = pgTable(
+  'withdrawn_buyer',
+  {
+    eventId: uuid('event_id').notNull(),
+    pid: text('pid').notNull(),
+    accountId: uuid('account_id').notNull(),
+    /** 그 회차의 판매 종료. 지나면 정비 withdrawn-buyer-purge가 지운다 */
+    deleteAt: at('delete_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'withdrawn_buyer_pkey', columns: [t.eventId, t.pid, t.accountId] }), index('withdrawn_buyer_delete_idx').on(t.deleteAt)],
+);
+
 export const seatHold = pgTable(
   'seat_hold',
   {

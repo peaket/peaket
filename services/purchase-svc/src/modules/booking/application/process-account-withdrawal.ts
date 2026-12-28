@@ -17,6 +17,7 @@ import {
   type WithdrawalParticipantSignals,
   type WithdrawalTickets,
   type WithdrawnAccounts,
+  type WithdrawnBuyerLinks,
 } from '../domain/ports.js';
 
 /** 결제 결과를 기다리는 주문 상태(ADR-0284 결정 6). CREATED는 탈퇴 전 액세스 토큰으로 결제를 시작할 수 있어 끝날 때까지 센다 */
@@ -70,6 +71,8 @@ export interface ProcessAccountWithdrawalDeps {
   tickets?: WithdrawalTickets;
   /** 끝난 계정을 적어 예매자 정보를 보존 전용 표로 옮기게 한다. 적지 못하면 DONE으로 답하지 않는다 */
   withdrawn?: WithdrawnAccounts;
+  /** 산 수를 다시 가입한 계정에 잇는다(없으면 잇지 않는다). 적지 못하면 DONE으로 답하지 않는다: identity가 pid를 지우고 나면 다시 할 수 없다 */
+  buyers?: WithdrawnBuyerLinks;
   signals?: WithdrawalParticipantSignals;
   log?: WithdrawalParticipantLogger;
 }
@@ -88,7 +91,7 @@ export class ProcessAccountWithdrawal {
    * deadlineAtMs: 이 호출의 마감 시각(ms, 받는 층이 gRPC 데드라인으로 준다. 없으면 Infinity).
    * @throws WithdrawalOrdersUnavailable purchase DB에 닿지 못했거나 문장 시간 한도를 넘었다(남은 시간이 1ms도 없을 때도). 그 밖의 SQL 오류는 그대로 던진다
    */
-  async run(i: { accountId: string; deadlineAtMs: number }): Promise<ProcessAccountWithdrawalResult> {
+  async run(i: { accountId: string; deadlineAtMs: number; pids?: readonly string[] }): Promise<ProcessAccountWithdrawalResult> {
     const remaining = (): number => i.deadlineAtMs - this.d.clock.now();
     let orders: Awaited<ReturnType<WithdrawalOrders['openOrdersOf']>>;
     try {
@@ -164,9 +167,10 @@ export class ProcessAccountWithdrawal {
     if (depositOrdersPending > 0) reasons.push('DEPOSIT_CANCEL_PENDING');
     if (unusedTicketsPending > 0) reasons.push('TICKET_REFUND_PENDING');
     const state = reasons.length === 0 ? 'DONE' : 'PENDING';
-    if (state === 'DONE' && this.d.withdrawn) {
+    if (state === 'DONE') {
       try {
-        await this.d.withdrawn.add(i.accountId);
+        await this.d.buyers?.run({ accountId: i.accountId, pids: i.pids ?? [] });
+        await this.d.withdrawn?.add(i.accountId);
       } catch (e) {
         this.d.signals?.participant('error');
         throw new WithdrawalOrdersUnavailable(e);

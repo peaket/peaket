@@ -1043,16 +1043,17 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
   });
 
   test(`[${name}] 1인 한도 소진: purchase-svc가 소진을 답하면 입장 자리를 잡기 전에 409 purchase-limit-exceeded로 거절한다`, async () => {
-    let calls = 0;
+    const calls: unknown[] = [];
     const quota: PurchaseQuotas = {
-      check: async () => {
-        calls += 1;
+      check: async (i) => {
+        calls.push(i);
         return { exhausted: true, limit: 2, used: 2 };
       },
     };
     const { h, eventId, ticket, confirm } = await world({ quota });
     await rejects(confirm(ticket(150)), 'PURCHASE_LIMIT_EXCEEDED');
-    expect(calls).toBe(1);
+    // 탈퇴한 앞 계정으로 산 수까지 보게 사람 식별값을 함께 보낸다(S-T47 ⑤)
+    expect(calls).toEqual([expect.objectContaining({ eventId, pids: [PID] })]);
     expect(await h.adm(PID, eventId)).toBeNull();
   });
 

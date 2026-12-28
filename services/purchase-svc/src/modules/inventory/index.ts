@@ -59,7 +59,7 @@ export { MemoryPurchaseSessionStore, RecordingSessionStartedLog } from './adapte
 export { MemoryPurchaseSessions, type MemoryPurchaseSession, type PurchaseSessionAccess } from './adapters/memory-purchase-sessions.js';
 export { DrizzleSeatHoldLedger } from './adapters/db/drizzle-seat-hold-ledger.js';
 export { DrizzleSeatSales } from './adapters/db/drizzle-seat-sales.js';
-export { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale } from './adapters/db/schema.js';
+export { eventSale, purchaseQuota, seatHold, seatRebuild, seatSale, withdrawnBuyer } from './adapters/db/schema.js';
 export { CoreSeatMapSource, type CoreSeatMapSourceOptions, FileFirstSeatMapSource, seatMapSourceFromEnv } from './adapters/core-seat-map-source.js';
 export { CoreSaleConfigs, overlayOf, type CoreSaleConfigsOptions } from './adapters/core-sale-configs.js';
 export { FileSeatMapSource, LayoutSeatMap, type LayoutSeatMapOptions, type SeatMapSource } from './adapters/layout-seat-map.js';
@@ -496,6 +496,10 @@ export { InternalSaleOpenController } from './inbound/internal-sale-open.control
 export { OpenSale, OpenSaleError, SALE_NOT_PUBLISHABLE, SEAT_STORE_UNAVAILABLE, type OpenSaleDeps, type OpenSaleResult } from './application/open-sale.js';
 export { SeatHoldLedgerHandler, type LedgerRecord } from './inbound/seat-hold-ledger.handler.js';
 export { SnapshotController } from './inbound/snapshot.controller.js';
+export { CachedPriorPurchases } from './application/cached-prior-purchases.js';
+export { LinkWithdrawnBuyer, rejoinQuotaEnabled, withdrawnBuyerPurgeTask } from './application/link-withdrawn-buyer.js';
+export { DrizzleWithdrawnBuyers } from './adapters/db/drizzle-withdrawn-buyers.js';
+export type { PriorPurchaseCounts } from './domain/withdrawn-buyer.js';
 export { HOLD_OPERATION, HoldHeaders, HoldParams, HoldRequest, HoldResponseBody, HoldsController, SeatLuaFailure, sanitizedStoreError } from './inbound/holds.controller.js';
 export { InventoryModule, type AdmissionOptions, type InventoryModuleOptions } from './inventory.module.js';
 export { PAYING_COUNT_MAX, PREVIEW_DIVISOR, PREVIEW_WINDOW_MS, PURCHASE_PREVIEW_KEYS, PreviewCounts, type PreviewCount, type PreviewCountsDeps, type PreviewUnavailable, type PurchaseSessionCounter, type SaleRecordCounter } from './application/preview-counts.js';

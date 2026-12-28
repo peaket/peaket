@@ -53,7 +53,7 @@ export class RetryPendingWithdrawals {
       // 멈추거나 바퀴 마감에 닿으면 남은 계정은 부르지 않는다(어디에도 세지 않고, 다음 확인 시각이 지나면 다시 잡힌다)
       if (signal?.aborted || this.clock.now() >= roundEndsAt) break;
       try {
-        const verdict = await askParticipants(participants, accountId, { path: 'retry', deadlineMs: WITHDRAWAL_RETRY_DEADLINE_MS, ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) });
+        const verdict = await askParticipants(participants, accountId, { path: 'retry', deadlineMs: WITHDRAWAL_RETRY_DEADLINE_MS, pids: await this.eraser.pidsOf(accountId), ...(this.signals ? { signals: this.signals } : {}), ...(this.logger ? { logger: this.logger } : {}) });
         if (verdict === 'FAILED') {
           report.failed++;
           continue;

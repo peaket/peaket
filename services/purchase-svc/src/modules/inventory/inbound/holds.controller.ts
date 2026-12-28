@@ -162,7 +162,7 @@ export class HoldsController {
       const lists = token === undefined ? [] : admissionListsOf(token);
       if (lists === undefined) throw new HoldError('ADMISSION_INVALID', '입장 토큰의 lst 모양이 틀렸다');
       const deadline = requestContext()?.deadline;
-      return await this.holdSeats.execute({ eventId, accountId: me.accountId, purchaseSessionId, ...(resolvedSession ? { session: resolvedSession } : {}), ...(me.pid !== undefined ? { pid: me.pid } : {}), idempotencyKey: idem.key, body, lists, ...(deadline ? { deadline } : {}) });
+      return await this.holdSeats.execute({ eventId, accountId: me.accountId, purchaseSessionId, ...(resolvedSession ? { session: resolvedSession } : {}), ...(me.pid !== undefined ? { pid: me.pid } : {}), ...(me.pidPrev !== undefined ? { pidPrev: me.pidPrev } : {}), idempotencyKey: idem.key, body, lists, ...(deadline ? { deadline } : {}) });
     } catch (e) {
       if (e instanceof HoldError) {
         if (e.code === 'STORE_UNAVAILABLE' && e.details.storeReason === 'oom' && (this.oomGate?.allow() ?? true)) {

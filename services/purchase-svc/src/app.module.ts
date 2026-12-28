@@ -17,6 +17,7 @@ import {
   type HoldFunnel,
   type SeatBehaviorReporter,
   InventoryModule,
+  type PriorPurchaseCounts,
   type PurchaseSessionAccess,
   type SeatMap,
   type SeatMapAuto,
@@ -64,6 +65,8 @@ export class AppModule implements NestModule {
         }
       | { memory: true; store?: SeatStore; seatMap?: SeatMap & SeatMapSections & SeatMapAuto; attempts?: HoldAttempts; signals?: SeatSignals; seatBehavior?: SeatBehaviorReporter }
     ) & {
+      /** 탈퇴한 앞 계정으로 산 수(ADR-0633) */
+      prior?: PriorPurchaseCounts;
       sessions: PurchaseSessionAccess;
       /** 스냅샷 API·구매 세션(BUILD_ORDER PRF-137). 없으면 스냅샷 경로를 열지 않는다 */
       admission?: AdmissionOptions;
@@ -115,6 +118,7 @@ export class AppModule implements NestModule {
             ...(o.holdFreeze ? { holdFreeze: o.holdFreeze } : {}),
             ...(o.hotPath ? { hotPath: o.hotPath } : {}),
             ...(o.funnel ? { funnel: o.funnel } : {}),
+            ...(o.prior ? { prior: o.prior } : {}),
           })
         : InventoryModule.register({
             storage: 'memory',
@@ -129,6 +133,7 @@ export class AppModule implements NestModule {
             ...(o.seatBehavior ? { seatBehavior: o.seatBehavior } : {}),
             ...(o.hotPath ? { hotPath: o.hotPath } : {}),
             ...(o.funnel ? { funnel: o.funnel } : {}),
+            ...(o.prior ? { prior: o.prior } : {}),
           });
     return {
       module: AppModule,

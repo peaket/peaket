@@ -17,6 +17,7 @@ import { RedisSeatStore, SEAT_REDIS } from './adapters/redis-seat-store.js';
 import { RedisSweepLeases } from './adapters/redis-sweep-leases.js';
 import { ExpirySweeper, type ExpirySweeperDeps } from './application/expiry-sweeper.js';
 import { HoldSeats } from './application/hold-seats.js';
+import { PRIOR_PURCHASES, type PriorPurchaseCounts } from './domain/withdrawn-buyer.js';
 import { ManageHolds } from './application/manage-holds.js';
 import { LogGate, OOM_WARN_GATE } from './application/log-gate.js';
 import {
@@ -106,6 +107,8 @@ export type InventoryModuleOptions = (
    */
   | { storage: 'memory'; store?: SeatStore; seatMap?: SeatMap & SeatMapSections & SeatMapAuto; attempts?: HoldAttempts; signals?: SeatSignals; seatBehavior?: SeatBehaviorReporter }
 ) & {
+  /** 탈퇴한 앞 계정으로 산 수(ADR-0633). 없으면 잇지 않는다 */
+  prior?: PriorPurchaseCounts;
   /** 스냅샷 API·구매 세션. 없으면 스냅샷 경로를 열지 않는다(기존 시험·조립) */
   admission?: AdmissionOptions;
   /** 구매 세션. createService의 purchaseSessions에 넘긴 것과 같은 객체여야 한다(요청 서명 확인과 세션 읽기가 같은 세션을 본다) */
@@ -289,6 +292,7 @@ export class InventoryModule {
         oomGate,
         ...(o.hotPath ? [{ provide: HOT_PATH_METRICS, useValue: o.hotPath }] : []),
         ...(o.funnel ? [{ provide: HOLD_FUNNEL, useValue: o.funnel }] : []),
+        ...(o.prior ? [{ provide: PRIOR_PURCHASES, useValue: o.prior }] : []),
         { provide: PURCHASE_SESSIONS, useValue: o.sessions },
       ],
       exports: o.storage === 'redis' ? [HoldSeats, ExpirySweeper, ...(sessionSweeperProvider.length > 0 ? [SessionSweeper] : []), ...(o.saleOpen ? [OpenSale] : [])] : [HoldSeats, ...(o.saleOpen ? [OpenSale] : [])],

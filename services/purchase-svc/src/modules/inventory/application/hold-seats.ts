@@ -44,6 +44,7 @@ import { SESSION_KEY_GRACE_MS } from '../domain/purchase-session.js';
 import { SaleConfigUnavailable } from '../domain/sale-config.js';
 import { HoldError, type HoldErrorCode, type HoldErrorDetails, storeUnavailableError } from './hold-error.js';
 import { SEAT_BEHAVIOR, type SeatBehaviorReporter } from './seat-behavior.js';
+import { pidsOf, PRIOR_PURCHASES, type PriorPurchaseCounts } from '../domain/withdrawn-buyer.js';
 
 /** 경로 스키마가 확인한 본문에서 쓰임새가 보는 칸(clientEphemeralPublicKey는 PRF-130 ①에서 보지 않고 버린다) */
 export interface HoldBody {
@@ -69,6 +70,8 @@ export interface HoldCommand {
   session?: ResolvedPurchaseSessionInfo;
   /** 사람 식별값(Principal.pid). 없으면 행동 요약을 내지 않는다 */
   pid?: string;
+  /** pid 키 전환 기간의 옛 사람 식별값(Principal.pidPrev) */
+  pidPrev?: string;
   /** 입장 토큰 lst(판매 자격 명단 키). 받는 층이 모양을 확인해 넘긴다. 없으면 빈 배열 */
   lists?: readonly string[];
   /** 플랫폼 멱등 모듈이 형식을 확인한 키(@IdempotencyRequest().key, 소문자 UUID v4). 플랫폼의 requestHash는 쓰지 않는다 */
@@ -183,6 +186,8 @@ export class HoldSeats {
     @Optional() @Inject(SEAT_MAP_AUTO) private readonly autoMap?: SeatMapAuto,
     /** 퍼널 단계 first_hold 셈(OPS-140). 주입하지 않으면 세지 않는다 */
     @Optional() @Inject(HOLD_FUNNEL) private readonly funnel?: HoldFunnel,
+    /** 탈퇴한 앞 계정으로 산 수(ADR-0633). 주입하지 않으면 잇지 않는다 */
+    @Optional() @Inject(PRIOR_PURCHASES) private readonly prior?: PriorPurchaseCounts,
   ) {}
 
   /** 좌석 Redis 일시 장애(SeatStoreUnavailable)로 503을 낼 때: 미룸 지표 seat_hold_deferred_total{reason="store_unavailable"}을 올리고 503 오류를 돌려준다(PRF-143) */
@@ -315,10 +320,18 @@ export class HoldSeats {
     const policy = evaluateHoldPolicy(config, seats, c.lists ?? [], this.clock.now(), c.eventId);
     if (!policy.allowed) return replayOrRefuse(replay, t, 'SALE_POLICY_DENIED', '판매 정책이 이 좌석 선택을 거부한다', { reason: policy.reason });
 
+    // 5″ 다시 가입한 사람이면 앞 계정으로 산 수를 한도에서 뺀다. 모자라면 좌석 Redis를 부르지 않는다
+    const { limit, carried } = await this.#remainingLimit(c, policy.limit);
+    if (carried && seats.length > limit) {
+      const replayed = await replay();
+      if (replayed) return replayed;
+      throw overLimit(t);
+    }
+
     // 6 저장소(한 번만)
     seats.sort((a, b) => byCodeUnit(a.seatId, b.seatId));
     const seatIds = seats.map((s) => s.seatId);
-    const r = await this.#holdPicked(t, seats, seatIds, policy.limit, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS);
+    const r = await this.#holdPicked(t, seats, seatIds, limit, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS);
 
     // 7 결과
     switch (r.kind) {
@@ -343,6 +356,12 @@ export class HoldSeats {
       throw new HoldError('SESSION_NOT_FOUND', '구매 세션이 없거나 이 계정의 것이 아니다');
     }
     return session;
+  }
+
+  /** 이 사람이 더 살 수 있는 한도. 탈퇴한 앞 계정으로 산 수가 있으면 뺀다(ADR-0633) */
+  async #remainingLimit(c: HoldCommand, policyLimit: number): Promise<{ limit: number; carried: boolean }> {
+    const prior = (await this.prior?.countOf(c.eventId, pidsOf(c))) ?? 0;
+    return { limit: policyLimit - prior, carried: prior > 0 };
   }
 
   async #readSession(purchaseSessionId: string): Promise<ResolvedPurchaseSessionInfo | undefined> {
@@ -535,14 +554,15 @@ export class HoldSeats {
     if (!list) return replayOrRefuse(replay, t, 'NOT_READY', '그 회차의 좌석맵 판이 없다');
     const policy = evaluateAutoPolicy(config, auto, c.lists ?? [], this.clock.now(), c.eventId);
     if (!policy.allowed) return replayOrRefuse(replay, t, 'SALE_POLICY_DENIED', '판매 정책이 이 희망 조건을 거부한다', { reason: policy.reason });
-    const problem = autoConditionProblem(auto, new Set(list.tiers), list.wheelchairSeats, policy.limit);
+    const { limit } = await this.#remainingLimit(c, policy.limit);
+    const problem = autoConditionProblem(auto, new Set(list.tiers), list.wheelchairSeats, limit);
     if (problem === 'UNKNOWN_TIER') throw new HoldError('AUTO_TIER_UNKNOWN', '희망 조건에 그 공연에 없는 등급이 있다');
     if (problem === 'SAME_TIER' || problem === 'NO_WHEELCHAIR_SEATS') throw t.refuse('AUTO_CONDITION_INVALID', '희망 조건 조합이 규칙에 맞지 않는다');
     if (problem === 'COUNT_OVER_LIMIT') throw overLimit(t);
 
     // 6 이어 찾기 → 6′ 남은 자리 찾기
     if (list.groups.length > 0) {
-      const search: AutoSearch = { config, groups: list.groups, limit: policy.limit, cursorField: autoCursorField(auto), keepUntilMs: config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS };
+      const search: AutoSearch = { config, groups: list.groups, limit, cursorField: autoCursorField(auto), keepUntilMs: config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS };
       const held = (await this.#searchFromCursor(t, search)) ?? (await this.#searchLeftovers(t, search));
       if (held) return held;
     }

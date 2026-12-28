@@ -487,11 +487,15 @@ interface ParticipantCall {
 /** 이름과 답을 정하는 참여자 대역. answer가 던지면 '답하지 않음'이다 */
 function recordingParticipant(sessions: MemorySessionStore, answer: (accountId: string) => Promise<Answer>, name = 'purchase') {
   const calls: ParticipantCall[] = [];
+  /** 부를 때마다 받은 사람 식별값(ADR-0633) */
+  const pids: (readonly string[])[] = [];
   return {
     calls,
+    pids,
     participant: {
       name,
-      process: async (accountId: string, o: { deadlineMs: number }): Promise<Answer> => {
+      process: async (accountId: string, o: { deadlineMs: number; pids?: readonly string[] }): Promise<Answer> => {
+        pids.push(o.pids ?? []);
         const a = sessions.accountOf(accountId);
         calls.push({ accountId, deadlineMs: o.deadlineMs, statusAtCall: a?.status, reasonAtCall: a?.closureReason });
         return answer(accountId);
@@ -523,6 +527,16 @@ const NO_ANSWER = async (): Promise<Answer> => {
 };
 
 describe('탈퇴 참여자와 탈퇴 미룸의 응용 층(I-T84, BAT-010)', () => {
+  test('S-T47 ① 참여자는 본인확인 기록을 지우기 전의 사람 식별값을 받고, 본인확인하지 않은 계정이면 빈 목록을 받는다', async () => {
+    const t = await participantSetup([DONE]);
+    const verified = await t.login('p47-1');
+    await t.verify(verified.accountId, 'p47-person');
+    const pid = (await t.verifications.claimsOf(verified.accountId))!.pid;
+    for (const s of [verified, await t.login('p47-2')]) await t.withdrawP.run({ accountId: s.accountId, sessionId: s.sessionId, reauthToken: await t.reauthToken(s), body: {} });
+    expect(t.participants[0]!.pids).toEqual([[pid], []]);
+    expect(await t.verifications.claimsOf(verified.accountId)).toBeNull();
+  });
+
   test('I-T84①_참여자가모두DONE이면_WITHDRAWN이고계정은DELETED·살아있던세션은모두DELETE로끝나며_본인확인한계정은탈퇴사건한건_참여자는그계정ID로요청경로데드라인3초에불린다 [ASVS v5.0.0-7.4.2]', async () => {
     const t = await participantSetup([DONE, DONE]);
     const a = await t.login('p84-1');

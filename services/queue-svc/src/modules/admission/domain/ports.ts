@@ -81,7 +81,8 @@ export interface BookingRestrictions {
 export const PURCHASE_QUOTAS = Symbol('queue.PurchaseQuotas');
 /** purchase-svc 1인 한도 확인. 입장 확정이 claim·admit으로 자리를 잡기 전에 부른다. 실패는 fail-open(좌석 홀드·판매 확정이 다시 막는다) */
 export interface PurchaseQuotas {
-  check(input: { accountId: string; eventId: string }): Promise<{ exhausted: boolean; limit: number; used: number }>;
+  /** pids: 지금 pid와 옛 pid. 탈퇴한 앞 계정으로 산 수까지 보게 한다(ADR-0633) */
+  check(input: { accountId: string; eventId: string; pids: readonly string[] }): Promise<{ exhausted: boolean; limit: number; used: number }>;
 }
 
 /** purchase-svc 한도 확인을 받지 못했다. 입장 확정은 이 오류를 fail-open으로 처리한다 */

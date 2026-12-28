@@ -94,7 +94,7 @@ export class ConfirmAdmission {
     if (bookingRestricted(restriction, now)) throw new AdmissionError('BOOKING_RESTRICTED', '예매가 제한된 계정이다');
     // 1인 한도 확인: purchase-svc가 이미 한도를 채웠다고 답하면 입장 자리를 잡기 전에 409로 거절한다.
     // 조회 실패·기한 초과는 통과시킨다(좌석 홀드·Hard Sale 검증이 최종 방어선을 지킨다)
-    await this.#checkPurchaseQuota(i.accountId, i.eventId);
+    await this.#checkPurchaseQuota(i);
     // 우선 구매 입장(GAT-135, ADR-0171): 대기 번호·셔플·15분 만료 없이 사본만 보고 새 여정으로 입장한다(판매 종료·매진 뒤에도)
     if (b.priorityGrantId) return this.#priority(i, b.priorityGrantId, now);
     const presented = b.queueTicket ?? b.lobbyToken;
@@ -301,10 +301,10 @@ export class ConfirmAdmission {
   }
 
   /** 입장 확정 전 purchase-svc 1인 한도 확인. 소진이면 409로 거절하고, 조회 실패는 경고만 남기고 통과시킨다 */
-  async #checkPurchaseQuota(accountId: string, eventId: string): Promise<void> {
+  async #checkPurchaseQuota({ accountId, eventId, pid, pidPrev }: ConfirmInput): Promise<void> {
     if (!this.purchaseQuotas) return;
     try {
-      const r = await this.purchaseQuotas.check({ accountId, eventId });
+      const r = await this.purchaseQuotas.check({ accountId, eventId, pids: pidPrev === undefined ? [pid] : [pid, pidPrev] });
       if (r.exhausted) throw new AdmissionError('PURCHASE_LIMIT_EXCEEDED', '이미 이 공연의 예매 한도를 채웠다');
     } catch (err) {
       if (err instanceof AdmissionError) throw err;

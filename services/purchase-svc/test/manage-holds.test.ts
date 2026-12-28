@@ -57,6 +57,7 @@ class FailingSeatMap extends MemorySeatMap {
 }
 
 interface WorldOptions {
+  prior?: ConstructorParameters<typeof ManageHolds>[0]['prior'];
   /** 홀드 수명 연산의 답(정하지 않은 것은 아래 기본 답) */
   answers?: Partial<LifecycleAnswers>;
   /** 구매 세션을 연 계정(기본 나). null이면 세션을 열지 않는다 */
@@ -128,6 +129,7 @@ async function world(o: WorldOptions = {}) {
     onReleased: (e) => void released.push({ eventId: e.eventId, holdIds: [...e.holdIds] }),
     signals: { holdReleased: (reason, seats) => void counted.push([reason, seats]) },
     logger: log.logger,
+    ...(o.prior ? { prior: o.prior } : {}),
   });
   /** 부른 차례. 다시 부를 때 세션 상태까지 다시 읽는지는 정본이 정하지 않아 세션 읽기는 뺀다 */
   const order = () => timeline.filter((x) => x !== '세션.read');
@@ -581,6 +583,14 @@ describe('홀드 좌석 변경 PATCH', () => {
       [{ eventId: EVENT, holdId: HOLD, accountId: ME, purchaseSessionId: JTI, seats: [refOf('A01')] }, { add: [refOf('B01')], remove: [], limit: 4 }, SALE_ENDS + DAY, undefined],
     ]);
     expect(w.sessionCalls).toEqual(['read']);
+  });
+  test('S-T47 ③ 다시 가입한 사람이 좌석을 더할 때도 앞 계정으로 산 수를 한도에서 빼고, 빼기만 할 때는 막지 않는다', async () => {
+    const prior = { countOf: async (_eventId: string, pids: readonly string[]) => (pids.includes('pid-a') ? 3 : 0) };
+    const w = await world({ prior, answers: { heldSeats: [listOf('A01'), listOf('A01', 'B01')] } });
+    const amend = (change: { add?: string[]; remove?: string[] }, pids?: string[]) => code(w.uc.amend({ ...action, change, lists: [], ...(pids ? { pids } : {}) }));
+    expect(await amend({ add: ['B01'], remove: [] }, ['pid-a'])).toBe('QUOTA_EXCEEDED');
+    expect(w.lifecycle.ops()).toEqual(['heldSeats']);
+    expect(await amend({ remove: ['A01'] }, ['pid-a'])).toBe('OK');
   });
   test('FR-010 HL-10 ⑪ 마지막 좌석 제거는 해제 경로로 가고 null(204)이다. 고리를 부르고, 목록은 해제 Lua가 지우므로 따로 지우지 않는다', async () => {
     const w = await world({ answers: { heldSeats: [listOf('A01')], release: [{ kind: 'OK', released: 1 }] } });

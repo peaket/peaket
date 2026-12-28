@@ -50,7 +50,8 @@ export const WITHDRAWAL_PARTICIPANTS = Symbol('identity.WithdrawalParticipants')
 export interface WithdrawalParticipant {
   /** 지표·로그의 참여자 이름(예 purchase) */
   readonly name: string;
-  process(accountId: string, o: { deadlineMs: number }): Promise<WithdrawalParticipantAnswer>;
+  /** pids: 지우기 전 본인확인 기록의 사람 식별값(본인확인 전이면 빈다). 구매 한도를 다시 가입한 계정에 잇는 참여자만 쓴다(ADR-0633) */
+  process(accountId: string, o: { deadlineMs: number; pids?: readonly string[] }): Promise<WithdrawalParticipantAnswer>;
   /**
    * 탈퇴 전에 보여 줄 결제한 미사용 티켓의 환급 예상(읽기 전용). 미룸 표시 전에 부른다.
    * 취소할 표가 없으면 undefined(또는 count 0)다. 답이 없거나 실패하면 WithdrawalParticipantUnavailable을 던진다(탈퇴는 503, DONE으로 접지 않는다).

@@ -121,6 +121,8 @@ import {
   RedisSeatStore,
   RedisSeatStreamSource,
   retireSeatEventsTask,
+  DrizzleWithdrawnBuyers,
+  withdrawnBuyerPurgeTask,
   type SaleEventCatalog,
   SeatEpochWatch,
   type SeatMap,
@@ -432,6 +434,8 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
       }),
       // 예매자 이름·연락처의 분리 보관과 5년 뒤 파기. 정비 역할에는 그 칸을 열지 않아 서비스 역할로 돈다(docs/data.md §6)
       ...orderBuyerRetentionTasks(o.serviceDatabase, clock),
+      // 탈퇴한 사람의 한도 잇기 연결은 판매가 끝나면 지운다(ADR-0633)
+      withdrawnBuyerPurgeTask(new DrizzleWithdrawnBuyers(o.serviceDatabase), clock),
       orderExpiryStaleTask({
         store: { staleOrderBatch: (r) => bound().orderExpiryStore.staleOrderBatch(r) },
         expiry: { check: (orderId, trigger) => bound().orderExpiry.check(orderId, trigger) },

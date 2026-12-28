@@ -35,12 +35,12 @@ export class GrpcPurchaseQuotas implements PurchaseQuotas {
     }
   }
 
-  async check(i: { accountId: string; eventId: string }): Promise<{ exhausted: boolean; limit: number; used: number }> {
+  async check(i: { accountId: string; eventId: string; pids: readonly string[] }): Promise<{ exhausted: boolean; limit: number; used: number }> {
     let raw: Record<string, unknown>;
     try {
       raw = await new Promise<Record<string, unknown>>((resolve, reject) => {
         this.#client.CheckPurchaseQuota(
-          { account_id: i.accountId, event_id: i.eventId },
+          { account_id: i.accountId, event_id: i.eventId, pids: [...i.pids] },
           this.#metadata,
           { deadline: Date.now() + PURCHASE_QUOTA_DEADLINE_MS },
           (e, v) => (e ? reject(e) : resolve(v ?? {})),

@@ -2180,6 +2180,11 @@ export interface WithdrawnAccounts {
   add(accountId: string): Promise<void>;
 }
 
+/** 탈퇴하는 사람이 판매 중인 회차에서 산 수를, 다시 가입한 계정의 1인 한도에 잇게 남긴다(ADR-0633). 여러 번 불러도 된다 */
+export interface WithdrawnBuyerLinks {
+  run(i: { accountId: string; pids: readonly string[] }): Promise<void>;
+}
+
 export interface WithdrawalParticipantSignals {
   /** purchase_withdrawal_participant_total{state}(done·pending·error) */
   participant(state: 'done' | 'pending' | 'error'): void;

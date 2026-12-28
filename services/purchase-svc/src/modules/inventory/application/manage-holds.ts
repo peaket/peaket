@@ -8,6 +8,7 @@ import { KEEP_AFTER_SALE_END_MS, KEY_PART, MAX_SEATS, SEAT_CALL_CAP_MS, SEAT_CAL
 import type { EventSeatConfig, PurchaseSessionStore, SeatCallOptions, SeatMap, SeatSignals } from '../domain/ports.js';
 import type { StoredSession } from '../domain/purchase-session.js';
 import { SaleConfigUnavailable } from '../domain/sale-config.js';
+import type { PriorPurchaseCounts } from '../domain/withdrawn-buyer.js';
 import { HoldError, storeUnavailableError } from './hold-error.js';
 
 /** 홀드 응답 본문(openapi Hold) */
@@ -36,6 +37,8 @@ export interface ManageHoldsDeps {
   /** 푼 홀드를 주문 만료 판정에 알리는 고리(BUILD_ORDER PRF-172, onHoldsExpired와 같다). 던져도 해제는 그대로다 */
   onReleased?: (e: { readonly eventId: string; readonly holdIds: readonly string[] }) => void;
   signals?: Pick<SeatSignals, 'holdReleased' | 'holdExtended'>;
+  /** 탈퇴한 앞 계정으로 산 수(ADR-0633). 없으면 잇지 않는다 */
+  prior?: PriorPurchaseCounts;
   logger?: Pick<PlatformLogger, 'warn'>;
 }
 
@@ -49,6 +52,8 @@ export interface HoldActionCommand {
 export interface HoldAmendCommand extends HoldActionCommand {
   change: { add?: readonly string[]; remove?: readonly string[] };
   lists?: readonly string[];
+  /** 사람 식별값(지금 pid와 옛 pid). 탈퇴한 앞 계정으로 산 수를 본다(ADR-0633) */
+  pids?: readonly string[];
 }
 
 /** 구매 세션의 홀드 좌석 목록에서 읽은 홀드(좌석은 목록에 적힌 차례) */
@@ -231,7 +236,7 @@ export class ManageHolds {
     const finalSeats = finalRefs as SeatRef[];
     if (finalSeats.length > MAX_SEATS && addIds.length > 0) throw new HoldError('INVALID_SEAT', '좌석 수가 상한을 넘는다');
     const addsNewSeat = addIds.some((id) => !current.has(id));
-    const limit = addsNewSeat ? this.#limitForAdding(target.eventId, config, finalSeats, c.lists ?? []) : config.perAccountLimit;
+    const limit = addsNewSeat ? await this.#limitForAdding(target.eventId, config, finalSeats, c) : config.perAccountLimit;
     if (finalSeats.length === 0) return this.#releaseEmptied(target, config, c);
     const r = await this.d.lifecycle.amend(target, { add: addRefs, remove: removeRefs, limit }, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS, this.#call(c.deadline));
     switch (r.kind) {
@@ -268,12 +273,14 @@ export class ManageHolds {
   }
 
   /** 새 좌석을 더할 수 있는지(배정 방식·판매 종료·정책·한도) 보고 적용할 1인 한도를 돌려준다. 안 되면 HoldError다 */
-  #limitForAdding(eventId: string, config: EventSeatConfig, finalSeats: readonly SeatRef[], lists: readonly string[]): number {
+  async #limitForAdding(eventId: string, config: EventSeatConfig, finalSeats: readonly SeatRef[], c: Pick<HoldAmendCommand, 'lists' | 'pids'>): Promise<number> {
     if (config.seatAssignment === 'AUTO') throw new HoldError('PICK_NOT_FOR_EVENT', '자동 배정 회차의 홀드에 좌석을 골라 더할 수 없다');
     if (this.d.clock.now() >= config.saleEndsAtMs) throw new HoldError('SALE_ENDED', '판매 종료 뒤에는 좌석을 추가할 수 없다');
-    const policy = this.#policy(eventId, config, finalSeats, lists);
+    const policy = this.#policy(eventId, config, finalSeats, c.lists ?? []);
     if (!policy.allowed) throw new HoldError('SALE_POLICY_DENIED', '판매 정책이 이 좌석 선택을 거부한다', { reason: policy.reason });
-    const limit = Math.min(config.perAccountLimit, policy.limit);
+    // 다시 가입한 사람이면 앞 계정으로 산 수를 뺀다(ADR-0633)
+    const prior = (await this.d.prior?.countOf(eventId, c.pids ?? [])) ?? 0;
+    const limit = Math.min(config.perAccountLimit, policy.limit) - prior;
     if (finalSeats.length > limit) throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
     return limit;
   }

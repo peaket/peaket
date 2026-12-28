@@ -105,7 +105,8 @@ export function withdrawalParticipantHandlers(
       cb(checked.error);
       return;
     }
-    service.run({ accountId: checked.accountId, deadlineAtMs: deadlineAtOf(call) }).then(
+    const pids = Array.isArray(call.request.pids) ? call.request.pids.filter((v): v is string => typeof v === 'string' && v !== '') : [];
+    service.run({ accountId: checked.accountId, deadlineAtMs: deadlineAtOf(call), pids }).then(
       (r) => cb(null, responseOf(r)),
       (err: unknown) => cb(failWith('ProcessAccountWithdrawal', err, o)),
     );

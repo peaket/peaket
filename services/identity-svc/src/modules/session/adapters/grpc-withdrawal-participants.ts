@@ -124,23 +124,23 @@ export class GrpcWithdrawalParticipant implements WithdrawalParticipant {
   }
 
   /** 한 번 묻는다. gRPC 오류는 차단기 안에서 던져 차단기가 실패로 센다. 차단기 거절·gRPC 오류·모르는 답은 모두 WithdrawalParticipantUnavailable이다 */
-  async process(accountId: string, o: { deadlineMs: number }): Promise<WithdrawalParticipantAnswer> {
-    const v = await this.#call('ProcessAccountWithdrawal', accountId, o.deadlineMs);
+  async process(accountId: string, o: { deadlineMs: number; pids?: readonly string[] }): Promise<WithdrawalParticipantAnswer> {
+    const v = await this.#call('ProcessAccountWithdrawal', { account_id: accountId, pids: [...(o.pids ?? [])] }, o.deadlineMs);
     return toWithdrawalAnswer(v);
   }
 
   /** 탈퇴 전 미사용 티켓 견적(읽기 전용, 데드라인 2초 [가정]). 모르는 답·실패는 WithdrawalParticipantUnavailable이다 */
   async unusedTickets(accountId: string, o: { deadlineMs: number }): Promise<UnusedTicketsQuote | undefined> {
-    const v = await this.#call('QuoteAccountWithdrawal', accountId, o.deadlineMs);
+    const v = await this.#call('QuoteAccountWithdrawal', { account_id: accountId }, o.deadlineMs);
     return toUnusedTicketsQuote(v);
   }
 
   /** 한 번 부르고 답을 돌려준다(차단기 안). 실패는 모두 WithdrawalParticipantUnavailable이다 */
-  async #call(method: 'ProcessAccountWithdrawal' | 'QuoteAccountWithdrawal', accountId: string, deadlineMs: number): Promise<Record<string, unknown>> {
+  async #call(method: 'ProcessAccountWithdrawal' | 'QuoteAccountWithdrawal', request: object, deadlineMs: number): Promise<Record<string, unknown>> {
     const ms = Math.max(1, Math.floor(Number.isFinite(deadlineMs) ? deadlineMs : WITHDRAWAL_RETRY_DEADLINE_MS));
     const call = () =>
       new Promise<Record<string, unknown>>((resolve, reject) => {
-        this.#client[method]({ account_id: accountId }, new grpc.Metadata(), { deadline: new Date(Date.now() + ms) }, (e, v) => (e ? reject(e) : resolve(v ?? {})));
+        this.#client[method](request, new grpc.Metadata(), { deadline: new Date(Date.now() + ms) }, (e, v) => (e ? reject(e) : resolve(v ?? {})));
       });
     try {
       return await (this.o.breaker ? this.o.breaker.run(call) : call());

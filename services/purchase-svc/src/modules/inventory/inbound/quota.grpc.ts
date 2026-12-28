@@ -27,7 +27,7 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function purchaseQuotaHandlers(
-  check: { run(i: { accountId: string; eventId: string }): Promise<{ kind: 'OK'; exhausted: boolean; limit: number; used: number } | { kind: 'NOT_READY' }> },
+  check: { run(i: { accountId: string; eventId: string; pids: readonly string[] }): Promise<{ kind: 'OK'; exhausted: boolean; limit: number; used: number } | { kind: 'NOT_READY' }> },
   onError: (method: string, err: unknown) => void,
   o?: { readonly internalToken?: string },
 ): grpc.UntypedServiceImplementation {
@@ -42,7 +42,8 @@ export function purchaseQuotaHandlers(
       cb({ code: grpc.status.INVALID_ARGUMENT, details: '요청 모양이 틀렸다' });
       return;
     }
-    void check.run({ accountId, eventId }).then(
+    const pids = Array.isArray(call.request.pids) ? call.request.pids.filter((v): v is string => typeof v === 'string' && v !== '') : [];
+    void check.run({ accountId, eventId, pids }).then(
       (r) => {
         if (r.kind === 'NOT_READY') {
           cb({ code: grpc.status.UNAVAILABLE, details: '지금 처리할 수 없다' });

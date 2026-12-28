@@ -8,6 +8,7 @@ import { HoldError, throwHoldProblem } from '../application/hold-error.js';
 import { type HoldBody, type HoldAmendCommand, ManageHolds } from '../application/manage-holds.js';
 import { admissionListsOf } from '../domain/admission-token.js';
 import { MAX_SEATS, SEAT_ID_PATTERN } from '../domain/hold.js';
+import { pidsOf } from '../domain/withdrawn-buyer.js';
 import { HoldResponseBody, sanitizedStoreError } from './holds.controller.js';
 
 // 형식이 틀린 holdId도 없는 것과 같은 404다(BOLA 방지, 400으로 나누지 않는다, L14). 키에 넣기 전의 모양 확인은 쓰임새가 한다
@@ -77,7 +78,7 @@ export class HoldLifecycleController {
       if (add.some((id) => remove.includes(id))) throw new RequestValidationError('같은 좌석을 추가와 제거에 함께 넣었다');
       const deadline = requestContext()?.deadline;
       const change = { ...(body.add !== undefined ? { add: body.add } : {}), ...(body.remove !== undefined ? { remove: body.remove } : {}) };
-      const out = await this.holds.amend({ accountId: me.accountId, purchaseSessionId, holdId, change, lists, ...(deadline ? { deadline } : {}) } satisfies HoldAmendCommand);
+      const out = await this.holds.amend({ accountId: me.accountId, purchaseSessionId, holdId, change, lists, pids: pidsOf(me), ...(deadline ? { deadline } : {}) } satisfies HoldAmendCommand);
       if (out === null) {
         reply.status(204);
         return;
