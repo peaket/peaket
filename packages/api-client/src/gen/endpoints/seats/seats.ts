@@ -387,10 +387,15 @@ export type getHoldResponse503 = {
   status: 503
 }
 
+export type getHoldResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type getHoldResponseSuccess = (getHoldResponse200) & {
   headers: Headers;
 };
-export type getHoldResponseError = (getHoldResponse401 | getHoldResponse404 | getHoldResponse429 | getHoldResponse503) & {
+export type getHoldResponseError = (getHoldResponse401 | getHoldResponse404 | getHoldResponse429 | getHoldResponse503 | getHoldResponse504) & {
   headers: Headers;
 };
 
@@ -443,10 +448,15 @@ export type deleteHoldResponse503 = {
   status: 503
 }
 
+export type deleteHoldResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type deleteHoldResponseSuccess = (deleteHoldResponse204) & {
   headers: Headers;
 };
-export type deleteHoldResponseError = (deleteHoldResponse401 | deleteHoldResponse404 | deleteHoldResponse409 | deleteHoldResponse503) & {
+export type deleteHoldResponseError = (deleteHoldResponse401 | deleteHoldResponse404 | deleteHoldResponse409 | deleteHoldResponse503 | deleteHoldResponse504) & {
   headers: Headers;
 };
 
@@ -605,10 +615,15 @@ export type createHoldExtensionResponse503 = {
   status: 503
 }
 
+export type createHoldExtensionResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createHoldExtensionResponseSuccess = (createHoldExtensionResponse200) & {
   headers: Headers;
 };
-export type createHoldExtensionResponseError = (createHoldExtensionResponse401 | createHoldExtensionResponse404 | createHoldExtensionResponse409 | createHoldExtensionResponse503) & {
+export type createHoldExtensionResponseError = (createHoldExtensionResponse401 | createHoldExtensionResponse404 | createHoldExtensionResponse409 | createHoldExtensionResponse503 | createHoldExtensionResponse504) & {
   headers: Headers;
 };
 
@@ -661,10 +676,15 @@ export type createHoldCheckoutGraceResponse503 = {
   status: 503
 }
 
+export type createHoldCheckoutGraceResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createHoldCheckoutGraceResponseSuccess = (createHoldCheckoutGraceResponse200) & {
   headers: Headers;
 };
-export type createHoldCheckoutGraceResponseError = (createHoldCheckoutGraceResponse401 | createHoldCheckoutGraceResponse404 | createHoldCheckoutGraceResponse409 | createHoldCheckoutGraceResponse503) & {
+export type createHoldCheckoutGraceResponseError = (createHoldCheckoutGraceResponse401 | createHoldCheckoutGraceResponse404 | createHoldCheckoutGraceResponse409 | createHoldCheckoutGraceResponse503 | createHoldCheckoutGraceResponse504) & {
   headers: Headers;
 };
 

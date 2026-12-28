@@ -422,15 +422,25 @@ export type createTicketTransferResponse403 = {
   status: 403
 }
 
+export type createTicketTransferResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createTicketTransferResponse409 = {
   data: ProblemResponse
   status: 409
 }
 
+export type createTicketTransferResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createTicketTransferResponseSuccess = (createTicketTransferResponse201) & {
   headers: Headers;
 };
-export type createTicketTransferResponseError = (createTicketTransferResponse403 | createTicketTransferResponse409) & {
+export type createTicketTransferResponseError = (createTicketTransferResponse403 | createTicketTransferResponse404 | createTicketTransferResponse409 | createTicketTransferResponse503) & {
   headers: Headers;
 };
 
@@ -488,10 +498,15 @@ export type createTransferRecipientLookupResponse429 = {
   status: 429
 }
 
+export type createTransferRecipientLookupResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createTransferRecipientLookupResponseSuccess = (createTransferRecipientLookupResponse200) & {
   headers: Headers;
 };
-export type createTransferRecipientLookupResponseError = (createTransferRecipientLookupResponse404 | createTransferRecipientLookupResponse429) & {
+export type createTransferRecipientLookupResponseError = (createTransferRecipientLookupResponse404 | createTransferRecipientLookupResponse429 | createTransferRecipientLookupResponse503) & {
   headers: Headers;
 };
 
@@ -538,6 +553,11 @@ export type getTransferResponse200 = {
   status: 200
 }
 
+export type getTransferResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type getTransferResponse404 = {
   data: ProblemResponse
   status: 404
@@ -546,7 +566,7 @@ export type getTransferResponse404 = {
 export type getTransferResponseSuccess = (getTransferResponse200) & {
   headers: Headers;
 };
-export type getTransferResponseError = (getTransferResponse404) & {
+export type getTransferResponseError = (getTransferResponse400 | getTransferResponse404) & {
   headers: Headers;
 };
 
@@ -579,6 +599,11 @@ export type createTransferAcceptanceResponse200 = {
   status: 200
 }
 
+export type createTransferAcceptanceResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createTransferAcceptanceResponse409 = {
   data: ProblemResponse
   status: 409
@@ -587,7 +612,7 @@ export type createTransferAcceptanceResponse409 = {
 export type createTransferAcceptanceResponseSuccess = (createTransferAcceptanceResponse200) & {
   headers: Headers;
 };
-export type createTransferAcceptanceResponseError = (createTransferAcceptanceResponse409) & {
+export type createTransferAcceptanceResponseError = (createTransferAcceptanceResponse404 | createTransferAcceptanceResponse409) & {
   headers: Headers;
 };
 
@@ -620,10 +645,17 @@ export type createTransferRejectionResponse200 = {
   status: 200
 }
 
+export type createTransferRejectionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createTransferRejectionResponseSuccess = (createTransferRejectionResponse200) & {
   headers: Headers;
 };
-;
+export type createTransferRejectionResponseError = (createTransferRejectionResponse404) & {
+  headers: Headers;
+};
 
 export const getCreateTransferRejectionUrl = (offerId: string,) => {
 
@@ -654,6 +686,11 @@ export type createTransferWithdrawalResponse200 = {
   status: 200
 }
 
+export type createTransferWithdrawalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createTransferWithdrawalResponse409 = {
   data: ProblemResponse
   status: 409
@@ -662,7 +699,7 @@ export type createTransferWithdrawalResponse409 = {
 export type createTransferWithdrawalResponseSuccess = (createTransferWithdrawalResponse200) & {
   headers: Headers;
 };
-export type createTransferWithdrawalResponseError = (createTransferWithdrawalResponse409) & {
+export type createTransferWithdrawalResponseError = (createTransferWithdrawalResponse404 | createTransferWithdrawalResponse409) & {
   headers: Headers;
 };
 
@@ -700,15 +737,25 @@ export type createTicketReturnResponse403 = {
   status: 403
 }
 
+export type createTicketReturnResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createTicketReturnResponse409 = {
   data: ProblemResponse
   status: 409
 }
 
+export type createTicketReturnResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createTicketReturnResponseSuccess = (createTicketReturnResponse200) & {
   headers: Headers;
 };
-export type createTicketReturnResponseError = (createTicketReturnResponse403 | createTicketReturnResponse409) & {
+export type createTicketReturnResponseError = (createTicketReturnResponse403 | createTicketReturnResponse404 | createTicketReturnResponse409 | createTicketReturnResponse503) & {
   headers: Headers;
 };
 
@@ -964,10 +1011,15 @@ export type listTicketAddonsResponse404 = {
   status: 404
 }
 
+export type listTicketAddonsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listTicketAddonsResponseSuccess = (listTicketAddonsResponse200) & {
   headers: Headers;
 };
-export type listTicketAddonsResponseError = (listTicketAddonsResponse401 | listTicketAddonsResponse404) & {
+export type listTicketAddonsResponseError = (listTicketAddonsResponse401 | listTicketAddonsResponse404 | listTicketAddonsResponse503) & {
   headers: Headers;
 };
 

@@ -58,6 +58,11 @@ export type createScannerDeviceEnrollmentResponse403 = {
   status: 403
 }
 
+export type createScannerDeviceEnrollmentResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createScannerDeviceEnrollmentResponse410 = {
   data: ProblemResponse
   status: 410
@@ -81,7 +86,7 @@ export type createScannerDeviceEnrollmentResponse503 = {
 export type createScannerDeviceEnrollmentResponseSuccess = (createScannerDeviceEnrollmentResponse201) & {
   headers: Headers;
 };
-export type createScannerDeviceEnrollmentResponseError = (createScannerDeviceEnrollmentResponse400 | createScannerDeviceEnrollmentResponse403 | createScannerDeviceEnrollmentResponse410 | createScannerDeviceEnrollmentResponse415 | createScannerDeviceEnrollmentResponse429 | createScannerDeviceEnrollmentResponse503) & {
+export type createScannerDeviceEnrollmentResponseError = (createScannerDeviceEnrollmentResponse400 | createScannerDeviceEnrollmentResponse403 | createScannerDeviceEnrollmentResponse409 | createScannerDeviceEnrollmentResponse410 | createScannerDeviceEnrollmentResponse415 | createScannerDeviceEnrollmentResponse429 | createScannerDeviceEnrollmentResponse503) & {
   headers: Headers;
 };
 
@@ -430,6 +435,11 @@ export type getScannerEventPackageResponse200 = {
   status: 200
 }
 
+export type getScannerEventPackageResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type getScannerEventPackageResponse403 = {
   data: ProblemResponse
   status: 403
@@ -443,7 +453,7 @@ export type getScannerEventPackageResponse429 = {
 export type getScannerEventPackageResponseSuccess = (getScannerEventPackageResponse200) & {
   headers: Headers;
 };
-export type getScannerEventPackageResponseError = (getScannerEventPackageResponse403 | getScannerEventPackageResponse429) & {
+export type getScannerEventPackageResponseError = (getScannerEventPackageResponse400 | getScannerEventPackageResponse403 | getScannerEventPackageResponse429) & {
   headers: Headers;
 };
 
@@ -771,6 +781,16 @@ export type putScannerEventDevicePlacementResponse403 = {
   status: 403
 }
 
+export type putScannerEventDevicePlacementResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putScannerEventDevicePlacementResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type putScannerEventDevicePlacementResponse412 = {
   data: ProblemResponse
   status: 412
@@ -789,7 +809,7 @@ export type putScannerEventDevicePlacementResponse428 = {
 export type putScannerEventDevicePlacementResponseSuccess = (putScannerEventDevicePlacementResponse200) & {
   headers: Headers;
 };
-export type putScannerEventDevicePlacementResponseError = (putScannerEventDevicePlacementResponse403 | putScannerEventDevicePlacementResponse412 | putScannerEventDevicePlacementResponse422 | putScannerEventDevicePlacementResponse428) & {
+export type putScannerEventDevicePlacementResponseError = (putScannerEventDevicePlacementResponse403 | putScannerEventDevicePlacementResponse404 | putScannerEventDevicePlacementResponse409 | putScannerEventDevicePlacementResponse412 | putScannerEventDevicePlacementResponse422 | putScannerEventDevicePlacementResponse428) & {
   headers: Headers;
 };
 
@@ -894,10 +914,15 @@ export type createScannerFlagResolutionResponse403 = {
   status: 403
 }
 
+export type createScannerFlagResolutionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createScannerFlagResolutionResponseSuccess = (createScannerFlagResolutionResponse200) & {
   headers: Headers;
 };
-export type createScannerFlagResolutionResponseError = (createScannerFlagResolutionResponse403) & {
+export type createScannerFlagResolutionResponseError = (createScannerFlagResolutionResponse403 | createScannerFlagResolutionResponse404) & {
   headers: Headers;
 };
 

@@ -697,7 +697,10 @@ test('FR-048 새 계정 만들기는 같은 출처 POST만 받고, 새 계정 �
   const b = new Browser();
   const { id } = await proposed(b);
   const url = `${web.url}/v1/identity/link-proposals/${id}/separate-account`;
-  assert.equal((await b.go(url, formPost('https://evil.test', {}))).res.status, 403);
+  const denied = await b.go(url, formPost('https://evil.test', {}));
+  assert.equal(denied.res.status, 403);
+  assert.equal(denied.res.headers.get('content-type'), 'application/problem+json');
+  assert.deepEqual(JSON.parse(denied.text), { type: 'about:blank', title: 'Forbidden' });
   const r = await b.go(url, formPost(web.url, {}));
   assert.equal(r.res.status, 201);
   assert.deepEqual(JSON.parse(r.text), { next: '/signup/consent?next=%2Fevents%2Fevt-1' });

@@ -850,6 +850,11 @@ export type createOpsFraudCaseActionRequestResponse409 = {
   status: 409
 }
 
+export type createOpsFraudCaseActionRequestResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
 export type createOpsFraudCaseActionRequestResponse422 = {
   data: ProblemResponse
   status: 422
@@ -858,7 +863,7 @@ export type createOpsFraudCaseActionRequestResponse422 = {
 export type createOpsFraudCaseActionRequestResponseSuccess = (createOpsFraudCaseActionRequestResponse201) & {
   headers: Headers;
 };
-export type createOpsFraudCaseActionRequestResponseError = (createOpsFraudCaseActionRequestResponse400 | createOpsFraudCaseActionRequestResponse403 | createOpsFraudCaseActionRequestResponse404 | createOpsFraudCaseActionRequestResponse409 | createOpsFraudCaseActionRequestResponse422) & {
+export type createOpsFraudCaseActionRequestResponseError = (createOpsFraudCaseActionRequestResponse400 | createOpsFraudCaseActionRequestResponse403 | createOpsFraudCaseActionRequestResponse404 | createOpsFraudCaseActionRequestResponse409 | createOpsFraudCaseActionRequestResponse412 | createOpsFraudCaseActionRequestResponse422) & {
   headers: Headers;
 };
 
@@ -1355,6 +1360,16 @@ export type createOpsEvidenceBundleHoldEndRequestResponse409 = {
   status: 409
 }
 
+export type createOpsEvidenceBundleHoldEndRequestResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type createOpsEvidenceBundleHoldEndRequestResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
 export type createOpsEvidenceBundleHoldEndRequestResponse422 = {
   data: ProblemResponse
   status: 422
@@ -1363,7 +1378,7 @@ export type createOpsEvidenceBundleHoldEndRequestResponse422 = {
 export type createOpsEvidenceBundleHoldEndRequestResponseSuccess = (createOpsEvidenceBundleHoldEndRequestResponse201) & {
   headers: Headers;
 };
-export type createOpsEvidenceBundleHoldEndRequestResponseError = (createOpsEvidenceBundleHoldEndRequestResponse400 | createOpsEvidenceBundleHoldEndRequestResponse403 | createOpsEvidenceBundleHoldEndRequestResponse404 | createOpsEvidenceBundleHoldEndRequestResponse409 | createOpsEvidenceBundleHoldEndRequestResponse422) & {
+export type createOpsEvidenceBundleHoldEndRequestResponseError = (createOpsEvidenceBundleHoldEndRequestResponse400 | createOpsEvidenceBundleHoldEndRequestResponse403 | createOpsEvidenceBundleHoldEndRequestResponse404 | createOpsEvidenceBundleHoldEndRequestResponse409 | createOpsEvidenceBundleHoldEndRequestResponse410 | createOpsEvidenceBundleHoldEndRequestResponse412 | createOpsEvidenceBundleHoldEndRequestResponse422) & {
   headers: Headers;
 };
 
@@ -1502,10 +1517,20 @@ export type createOpsEvidenceBundleHoldEndConfirmationResponse409 = {
   status: 409
 }
 
+export type createOpsEvidenceBundleHoldEndConfirmationResponse410 = {
+  data: ProblemResponse
+  status: 410
+}
+
+export type createOpsEvidenceBundleHoldEndConfirmationResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
 export type createOpsEvidenceBundleHoldEndConfirmationResponseSuccess = (createOpsEvidenceBundleHoldEndConfirmationResponse200) & {
   headers: Headers;
 };
-export type createOpsEvidenceBundleHoldEndConfirmationResponseError = (createOpsEvidenceBundleHoldEndConfirmationResponse403 | createOpsEvidenceBundleHoldEndConfirmationResponse404 | createOpsEvidenceBundleHoldEndConfirmationResponse409) & {
+export type createOpsEvidenceBundleHoldEndConfirmationResponseError = (createOpsEvidenceBundleHoldEndConfirmationResponse403 | createOpsEvidenceBundleHoldEndConfirmationResponse404 | createOpsEvidenceBundleHoldEndConfirmationResponse409 | createOpsEvidenceBundleHoldEndConfirmationResponse410 | createOpsEvidenceBundleHoldEndConfirmationResponse412) & {
   headers: Headers;
 };
 
@@ -1578,10 +1603,15 @@ export type createOpsEvidenceBundleExportResponse422 = {
   status: 422
 }
 
+export type createOpsEvidenceBundleExportResponse429 = {
+  data: ProblemResponse
+  status: 429
+}
+
 export type createOpsEvidenceBundleExportResponseSuccess = (createOpsEvidenceBundleExportResponse200TextCsv | createOpsEvidenceBundleExportResponse200ApplicationJson | createOpsEvidenceBundleExportResponse201) & {
   headers: Headers;
 };
-export type createOpsEvidenceBundleExportResponseError = (createOpsEvidenceBundleExportResponse400 | createOpsEvidenceBundleExportResponse403 | createOpsEvidenceBundleExportResponse404 | createOpsEvidenceBundleExportResponse409 | createOpsEvidenceBundleExportResponse410 | createOpsEvidenceBundleExportResponse422) & {
+export type createOpsEvidenceBundleExportResponseError = (createOpsEvidenceBundleExportResponse400 | createOpsEvidenceBundleExportResponse403 | createOpsEvidenceBundleExportResponse404 | createOpsEvidenceBundleExportResponse409 | createOpsEvidenceBundleExportResponse410 | createOpsEvidenceBundleExportResponse422 | createOpsEvidenceBundleExportResponse429) & {
   headers: Headers;
 };
 

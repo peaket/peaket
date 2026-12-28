@@ -81,6 +81,8 @@ const LINK_PROBLEM = {
   missing: { status: 404, type: 'link-proposal-missing', title: '연결 제안이 없거나 시간이 지났습니다. 다시 로그인해 주세요' },
   unavailable: { status: 503, type: 'link-unavailable', title: '지금은 처리할 수 없습니다. 잠시 뒤 다시 시도해 주세요' },
 } as const;
+/** 다른 출처의 요청(API 경로). 이름 없는 거절이라 about:blank다(docs/api/guidelines.md §2) */
+const FORBIDDEN = { status: 403, type: 'about:blank', title: 'Forbidden' };
 /** 연결 제안 화면(SCR-039). 제안 ID는 주소에 실려도 된다(묶음 값은 쿠키에만 있다, identity §2.1) */
 const LINK_PAGE = '/login/link';
 const LINK_EXPIRED = `${LINK_PAGE}?link=expired`;
@@ -470,7 +472,7 @@ export function createSocialLogin(config: SocialLoginConfig, deps: SocialLoginDe
 
   /** POST /v1/identity/link-proposals/{proposalId}/separate-account: 연결하지 않고 새 계정 만들기(identity §2.1, FR-048) */
   async function separateAccount(req: Request, id: string): Promise<Response> {
-    if (!sameOrigin(req)) return forbidden();
+    if (!sameOrigin(req)) return problem(FORBIDDEN);
     const l = linkOf(req, id);
     if (!l) return problem(LINK_PROBLEM.missing);
     const f = await formOf(req);
