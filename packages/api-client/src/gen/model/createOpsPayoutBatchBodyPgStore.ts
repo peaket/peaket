@@ -19,4 +19,5 @@ export type CreateOpsPayoutBatchBodyPgStore = typeof CreateOpsPayoutBatchBodyPgS
 export const CreateOpsPayoutBatchBodyPgStore = {
   STANDARD: 'STANDARD',
   ESCROW: 'ESCROW',
+  ONSITE: 'ONSITE',
 } as const;

@@ -103,6 +103,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 8
+                    },
+                    "paper": {
+                      "type": "bool",
+                      "id": 9
                     }
                   }
                 },
@@ -124,6 +128,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 4
+                    },
+                    "only_if_not_entered": {
+                      "type": "bool",
+                      "id": 5
                     }
                   }
                 },
@@ -203,6 +211,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "ticket_key": {
                       "type": "string",
                       "id": 7
+                    },
+                    "paper_qr": {
+                      "type": "string",
+                      "id": 8
                     }
                   }
                 },

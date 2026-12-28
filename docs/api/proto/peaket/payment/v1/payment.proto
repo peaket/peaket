@@ -49,6 +49,19 @@ service PaymentService {
   // 결제사의 답을 모르거나 아직 결제되지 않았으면 UNAVAILABLE이다. 원장이 없으면 NOT_FOUND다.
   rpc SyncEscrow(SyncEscrowRequest) returns (SyncEscrowResponse);
 
+  // 매표소 단말기 결제 시작(ADR-0648, docs/features/box-office.md §5). 부르는 쪽은 purchase-svc뿐이고, 좌석을 판매 표에 적고 커밋한 뒤에만 부른다.
+  // 결제 원장에 상점 ONSITE·상태 UNKNOWN으로 적어 커밋한 뒤 단말기에 금액을 보낸다. 결과는 결제사 조회(UNKNOWN 해소 실행기)가 정하고 BatchGetPayments로 읽는다.
+  // order_id로 멱등하다: 다시 부르면 같은 결제에 다시 보낸다. 같은 order_id에 다른 금액·회차면 ALREADY_EXISTS다. 단말기 결제를 설정하지 않은 환경은 FAILED_PRECONDITION이고 아무것도 적지 않는다.
+  // 단말기로 보냈는지 모르면 UNKNOWN 결과로 답한다(원장은 남는다). 데드라인 3초 [가정].
+  rpc StartOnsitePayment(StartOnsitePaymentRequest) returns (StartOnsitePaymentResponse);
+
+  // 매표소 단말기 결제 그만두기. 결제사에 그 요청을 닫으라고 하고 바로 조회를 앞당긴다. 닫힌 뒤에는 늦게 댄 카드도 승인되지 않는다.
+  // 이미 승인됐으면 ALREADY_APPROVED다(승인 결과는 그대로 온다). 원장이 없으면 NOT_FOUND다. order_id로 멱등하다. 데드라인 3초 [가정].
+  rpc StopOnsitePayment(StopOnsitePaymentRequest) returns (StopOnsitePaymentResponse);
+
+  // 단말기 결제를 쓸 수 있는 환경인가. 매표소를 켜고 열 때 purchase-svc가 묻는다. 결제사를 부르지 않는다. 데드라인 1초 [가정].
+  rpc GetOnsitePaymentAvailability(GetOnsitePaymentAvailabilityRequest) returns (GetOnsitePaymentAvailabilityResponse);
+
   // 취소(전액·부분). 결제사 멱등키는 cancel-{cancellation_id}다.
   // 예매 취소, 회차 취소 일괄 환불, 발권 불가 보상(회차 취소 확정·CS 확인 뒤, ADR-0106)이 쓴다. 실패 건의 재시도는 payment-svc 워커가 맡는다.
   // 첫 구현은 입금 대기 결제의 입금 전 취소만이고 그 밖의 상태는 FAILED_PRECONDITION이다(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
@@ -109,6 +122,54 @@ enum PaymentStore {
   PAYMENT_STORE_UNSPECIFIED = 0;
   PAYMENT_STORE_STANDARD = 1;
   PAYMENT_STORE_ESCROW = 2;
+  // 매표소 단말기(ADR-0648). StartOnsitePayment가 스스로 붙인다. PrepareCheckout·ConfirmPayment에 오면 INVALID_ARGUMENT다.
+  PAYMENT_STORE_ONSITE = 3;
+}
+
+message StartOnsitePaymentRequest {
+  // 매표소 판매 ID(소문자 UUID). 결제 원장의 주문 ID 자리에 적는다.
+  string order_id = 1;
+  string event_id = 2;
+  peaket.common.v1.Money amount = 3;
+  // 단말기 화면과 영수증에 보일 이름(1~100자)
+  string order_name = 4;
+  // 매표 기기 ID. 이 기기와 짝지은 단말기로 보낸다.
+  string terminal_id = 5;
+}
+
+enum OnsiteStartResult {
+  ONSITE_START_RESULT_UNSPECIFIED = 0;
+  // 단말기가 카드를 기다린다
+  ONSITE_START_RESULT_SENT = 1;
+  // 단말기로 보냈는지 모른다. 같은 요청을 다시 보내면 된다
+  ONSITE_START_RESULT_UNKNOWN = 2;
+}
+
+message StartOnsitePaymentResponse {
+  string payment_id = 1;
+  OnsiteStartResult result = 2;
+}
+
+message StopOnsitePaymentRequest {
+  string order_id = 1;
+}
+
+enum OnsiteStopResult {
+  ONSITE_STOP_RESULT_UNSPECIFIED = 0;
+  ONSITE_STOP_RESULT_STOPPED = 1;
+  ONSITE_STOP_RESULT_ALREADY_APPROVED = 2;
+  // 결제사 답을 모른다. 다시 부른다
+  ONSITE_STOP_RESULT_UNKNOWN = 3;
+}
+
+message StopOnsitePaymentResponse {
+  OnsiteStopResult result = 1;
+}
+
+message GetOnsitePaymentAvailabilityRequest {}
+
+message GetOnsitePaymentAvailabilityResponse {
+  bool available = 1;
 }
 
 message PrepareCheckoutRequest {

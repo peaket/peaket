@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const ScannerShiftAssignment = zod.object({
   "assignmentId": zod.string(),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "validFrom": zod.iso.datetime({"offset":true}),
   "validUntil": zod.iso.datetime({"offset":true}),
   "proxy": zod.boolean().describe('대리 승인 세션이면 true')

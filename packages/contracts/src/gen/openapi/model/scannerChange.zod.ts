@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const ScannerChange = zod.object({
   "seq": zod.int().optional(),
-  "kind": zod.enum(['KEY_REGISTERED', 'KEY_REVOKED', 'TICKET_STATUS', 'SCAN_STATE', 'POLICY', 'PLACEMENT', 'FLAG', 'SESSION_TERMINATED']).optional(),
+  "kind": zod.enum(['KEY_REGISTERED', 'KEY_REVOKED', 'TICKET_ISSUED', 'TICKET_STATUS', 'SCAN_STATE', 'POLICY', 'PLACEMENT', 'FLAG', 'SESSION_TERMINATED']).optional(),
   "payload": zod.looseObject({
 
 }).optional().describe('개인정보 없음')

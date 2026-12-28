@@ -14,7 +14,7 @@ import * as zod from 'zod';
 export const StaffAssignmentSelf = zod.object({
   "assignmentId": zod.string(),
   "eventId": zod.string(),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "status": zod.enum(['ASSIGNED', 'REVOKED', 'ENDED']),
   "validFrom": zod.iso.datetime({"offset":true}),
   "validUntil": zod.iso.datetime({"offset":true}),

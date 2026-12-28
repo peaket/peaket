@@ -16,4 +16,5 @@ export type OpsPgRegistrationTossSellersItemPgStore = typeof OpsPgRegistrationTo
 export const OpsPgRegistrationTossSellersItemPgStore = {
   STANDARD: 'STANDARD',
   ESCROW: 'ESCROW',
+  ONSITE: 'ONSITE',
 } as const;

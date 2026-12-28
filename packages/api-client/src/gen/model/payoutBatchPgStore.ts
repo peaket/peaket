@@ -19,4 +19,5 @@ export type PayoutBatchPgStore = typeof PayoutBatchPgStore[keyof typeof PayoutBa
 export const PayoutBatchPgStore = {
   STANDARD: 'STANDARD',
   ESCROW: 'ESCROW',
+  ONSITE: 'ONSITE',
 } as const;

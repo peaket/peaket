@@ -16,7 +16,7 @@ export const createOpsPayoutBatchBodyPortoneBalanceAmountMin = 0;
 
 export const CreateOpsPayoutBatchBody = zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE']),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('pg가 TOSS면 필수. 결제 상점별로 묶음을 만들고 잔액도 상점마다 본다(추천 적용 2026-10-14, ADR-0062)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('pg가 TOSS면 필수. 결제 상점별로 묶음을 만들고 잔액도 상점마다 본다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date(),
   "portoneBalance": zod.object({
   "amount": zod.int().min(createOpsPayoutBatchBodyPortoneBalanceAmountMin),

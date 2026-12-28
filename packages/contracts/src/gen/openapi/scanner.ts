@@ -67,7 +67,7 @@ export const CreateScannerTokenResponse = zod.object({
   "expires_in": zod.int().min(createScannerTokenResponseExpiresInMin).describe('역할 유효 끝까지의 초'),
   "staff": zod.object({
   "nickname": zod.string().optional().describe('승인한 계정의 닉네임. 읽지 못하면 없다'),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "proxy": zod.boolean().describe('현장 책임자의 대리 승인이면 true(역할은 gate_staff)'),
   "eventId": zod.string(),
   "validFrom": zod.iso.datetime({"offset":true}),
@@ -103,7 +103,7 @@ export const GetScannerShiftResponse = zod.object({
   "version": zod.int().min(getScannerShiftResponsePlacementVersionMin).optional().describe('배치 행의 판(변경분 PLACEMENT의 version과 같은 값). 응답에만 싣는다(offline-gate §6.3, 추천 적용 2026-11-23, F-05-4)')
 }),
   "packageSeq": zod.int(),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "proxy": zod.boolean(),
   "device": zod.object({
   "deviceId": zod.string(),
@@ -116,7 +116,7 @@ export const GetScannerShiftResponse = zod.object({
 }),
   "assignment": zod.object({
   "assignmentId": zod.string(),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "validFrom": zod.iso.datetime({"offset":true}),
   "validUntil": zod.iso.datetime({"offset":true}),
   "proxy": zod.boolean().describe('대리 승인 세션이면 true')
@@ -198,6 +198,10 @@ export const GetScannerEventPackageResponse = zod.object({
   "lastGateZone": zod.string().optional()
 }).optional()
 }).describe('개인정보 없음')).optional(),
+  "paperKeys": zod.array(zod.object({
+  "keyId": zod.string().describe('base64url 8바이트'),
+  "publicKey": zod.string().describe('압축 공개키 base64url(tickets[].keys[].publicKey와 같은 모양)')
+})).optional().describe('종이 표 QR(v2)의 서명을 확인할 공개키(ADR-0648). 비면 종이 표를 읽지 않는다'),
   "revokedKeyIds": zod.array(zod.string()).optional(),
   "lastSeq": zod.int().optional(),
   "versionVector": zod.object({
@@ -234,7 +238,7 @@ export const GetScannerEventChangesQueryParams = zod.object({
 export const GetScannerEventChangesResponse = zod.object({
   "changes": zod.array(zod.object({
   "seq": zod.int().optional(),
-  "kind": zod.enum(['KEY_REGISTERED', 'KEY_REVOKED', 'TICKET_STATUS', 'SCAN_STATE', 'POLICY', 'PLACEMENT', 'FLAG', 'SESSION_TERMINATED']).optional(),
+  "kind": zod.enum(['KEY_REGISTERED', 'KEY_REVOKED', 'TICKET_ISSUED', 'TICKET_STATUS', 'SCAN_STATE', 'POLICY', 'PLACEMENT', 'FLAG', 'SESSION_TERMINATED']).optional(),
   "payload": zod.looseObject({
 
 }).optional().describe('개인정보 없음')
@@ -480,6 +484,442 @@ export const CreateScannerFlagResolutionResponse = zod.object({
   "status": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 })
+
+/**
+ * ADR-0648, docs/features/box-office.md §2. Cache-Control: no-store
+ * @summary 매표소 상태와 열지 못하는 까닭
+ */
+export const GetScannerBoxOfficeParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+
+export const getScannerBoxOfficeResponseUnsettledCountMin = 0;
+
+
+
+export const GetScannerBoxOfficeResponse = zod.object({
+  "eventId": zod.string(),
+  "status": zod.enum(['DISABLED', 'READY', 'OPEN', 'CLOSED']).describe('DISABLED: 파트너가 켜지 않음. READY: 켰지만 열지 않음. OPEN: 판매 중. CLOSED: 닫음'),
+  "eventTitle": zod.string().optional(),
+  "opensAt": zod.iso.datetime({"offset":true}).describe('열 수 있는 가장 이른 시각(입장 시작 3시간 전 [가정])'),
+  "closesAt": zod.iso.datetime({"offset":true}).describe('새 좌석을 잡을 수 없게 되는 시각(공연 시작)'),
+  "maxSeatsPerSale": zod.int().min(1).describe('한 번에 살 수 있는 좌석 수(1인 한도와 4장 [가정] 중 작은 쪽)'),
+  "unsettledCount": zod.int().min(getScannerBoxOfficeResponseUnsettledCountMin).describe('끝나지 않은 판매 수(HELD·COLLECTING)'),
+  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY일 때만 있고, 비어 있으면 열 수 있다')
+}).describe('회차의 매표소(공연 당일 남은 좌석 판매, ADR-0648). 스캐너 앱의 매표 화면이 읽는다')
+
+/**
+ * ADR-0648. 열기는 온라인 판매가 끝나고 팬 홀드와 끝나지 않은 주문이 모두 0일 때만 된다. 닫기는 끝나지 않은 판매가 0일 때만 된다. 같은 상태를 다시 보내면 그대로 200이다
+ * @summary 매표소 열기·닫기(현장 책임자)
+ */
+export const PutScannerBoxOfficeParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const PutScannerBoxOfficeBody = zod.object({
+  "status": zod.enum(['OPEN', 'CLOSED'])
+}).strict()
+
+
+export const putScannerBoxOfficeResponseUnsettledCountMin = 0;
+
+
+
+export const PutScannerBoxOfficeResponse = zod.object({
+  "eventId": zod.string(),
+  "status": zod.enum(['DISABLED', 'READY', 'OPEN', 'CLOSED']).describe('DISABLED: 파트너가 켜지 않음. READY: 켰지만 열지 않음. OPEN: 판매 중. CLOSED: 닫음'),
+  "eventTitle": zod.string().optional(),
+  "opensAt": zod.iso.datetime({"offset":true}).describe('열 수 있는 가장 이른 시각(입장 시작 3시간 전 [가정])'),
+  "closesAt": zod.iso.datetime({"offset":true}).describe('새 좌석을 잡을 수 없게 되는 시각(공연 시작)'),
+  "maxSeatsPerSale": zod.int().min(1).describe('한 번에 살 수 있는 좌석 수(1인 한도와 4장 [가정] 중 작은 쪽)'),
+  "unsettledCount": zod.int().min(putScannerBoxOfficeResponseUnsettledCountMin).describe('끝나지 않은 판매 수(HELD·COLLECTING)'),
+  "blockers": zod.array(zod.enum(['ONLINE_SALE_OPEN', 'TOO_EARLY', 'FAN_HOLDS_LEFT', 'ORDERS_IN_PROGRESS', 'SALE_STOPPED', 'EVENT_STARTED', 'PAYMENT_UNAVAILABLE'])).optional().describe('열지 못하는 까닭. READY일 때만 있고, 비어 있으면 열 수 있다')
+}).describe('회차의 매표소(공연 당일 남은 좌석 판매, ADR-0648). 스캐너 앱의 매표 화면이 읽는다')
+
+/**
+ * ADR-0648, docs/features/box-office.md §3. 판매 대상이고 비어 있으며 진행 중이거나 팔린 기록이 없고 입장 시작 뒤 취소된 좌석이 아닌 것만 준다. 보여 주기용이고 잡을 때 다시 본다
+ * @summary 지금 팔 수 있는 좌석
+ */
+export const ListScannerBoxOfficeSeatsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const listScannerBoxOfficeSeatsResponseItemsItemPriceMin = 0;
+
+
+
+export const ListScannerBoxOfficeSeatsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(listScannerBoxOfficeSeatsResponseItemsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다'))
+})
+
+/**
+ * ADR-0648. 스태프 토큰의 회차만 최신순으로 최대 200건 [가정]
+ * @summary 매표소 판매 목록(담당자는 본인 것, 현장 책임자는 그 회차 전부)
+ */
+export const ListScannerWalkupSalesQueryParams = zod.object({
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).optional()
+})
+
+export const listScannerWalkupSalesResponseItemsItemSeatsItemPriceMin = 0;
+
+export const listScannerWalkupSalesResponseItemsItemSeatsMax = 10;
+
+export const listScannerWalkupSalesResponseItemsItemAmountMin = 0;
+
+export const listScannerWalkupSalesResponseItemsItemRefundAmountMin = 0;
+
+
+
+export const ListScannerWalkupSalesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(listScannerWalkupSalesResponseItemsItemSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(listScannerWalkupSalesResponseItemsItemSeatsMax),
+  "amount": zod.int().min(listScannerWalkupSalesResponseItemsItemAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(listScannerWalkupSalesResponseItemsItemRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다'))
+})
+
+/**
+ * ADR-0648, docs/features/box-office.md §4·§5. 온라인과 같은 좌석 저장소에서 한 번에 확인하고 잡는다. 남의 홀드를 풀지 않는다. 금액은 서버가 계산한다. 회차는 스태프 토큰에서 읽는다. 담당자 한 명이 동시에 잡아 둘 수 있는 판매는 하나다
+ * @summary 좌석 잡기(매표 담당). 5분 [가정] 동안 잡는다
+ */
+export const CreateScannerWalkupSaleHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createScannerWalkupSaleBodySeatIdsMax = 10;
+
+
+
+export const CreateScannerWalkupSaleBody = zod.object({
+  "seatIds": zod.array(zod.uuid()).min(1).max(createScannerWalkupSaleBodySeatIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true })
+}).strict()
+
+export const createScannerWalkupSaleResponseSeatsItemPriceMin = 0;
+
+export const createScannerWalkupSaleResponseSeatsMax = 10;
+
+export const createScannerWalkupSaleResponseAmountMin = 0;
+
+export const createScannerWalkupSaleResponseRefundAmountMin = 0;
+
+
+
+export const CreateScannerWalkupSaleResponse = zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(createScannerWalkupSaleResponseSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(createScannerWalkupSaleResponseSeatsMax),
+  "amount": zod.int().min(createScannerWalkupSaleResponseAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(createScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
+
+/**
+ * ADR-0648. 다른 담당자의 판매와 없는 판매는 같은 404다
+ * @summary 판매 한 건(결제 결과를 기다릴 때 되풀이해 읽는다)
+ */
+export const GetScannerWalkupSaleParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const getScannerWalkupSaleResponseSeatsItemPriceMin = 0;
+
+export const getScannerWalkupSaleResponseSeatsMax = 10;
+
+export const getScannerWalkupSaleResponseAmountMin = 0;
+
+export const getScannerWalkupSaleResponseRefundAmountMin = 0;
+
+
+
+export const GetScannerWalkupSaleResponse = zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(getScannerWalkupSaleResponseSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(getScannerWalkupSaleResponseSeatsMax),
+  "amount": zod.int().min(getScannerWalkupSaleResponseAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(getScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
+
+/**
+ * ADR-0648, docs/features/box-office.md §5. 결제 중이면 COLLECTING과 stopRequested 참으로 답하고, 결제사가 승인이 없다고 확인한 뒤에 좌석을 푼다. 이미 승인됐으면 SOLD가 된다. 확인 없이 푸는 길은 없다
+ * @summary 그만두기. 결제 전이면 바로 놓고, 결제 중이면 단말기 요청을 닫고 결제사 확인을 기다린다
+ */
+export const DeleteScannerWalkupSaleParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const deleteScannerWalkupSaleResponseSeatsItemPriceMin = 0;
+
+export const deleteScannerWalkupSaleResponseSeatsMax = 10;
+
+export const deleteScannerWalkupSaleResponseAmountMin = 0;
+
+export const deleteScannerWalkupSaleResponseRefundAmountMin = 0;
+
+
+
+export const DeleteScannerWalkupSaleResponse = zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(deleteScannerWalkupSaleResponseSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(deleteScannerWalkupSaleResponseSeatsMax),
+  "amount": zod.int().min(deleteScannerWalkupSaleResponseAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(deleteScannerWalkupSaleResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
+
+/**
+ * ADR-0648, docs/features/box-office.md §5. 다시 보내도 결제는 하나다. 결과는 서버가 결제사에 물어 정하고 이 응답에는 싣지 않는다. 단말기는 요청한 기기와 짝지은 것을 쓴다
+ * @summary 단말기 결제 시작. 좌석을 판매 표에 적은 뒤에만 단말기로 금액을 보낸다
+ */
+export const PutScannerWalkupSalePaymentParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const putScannerWalkupSalePaymentResponseSeatsItemPriceMin = 0;
+
+export const putScannerWalkupSalePaymentResponseSeatsMax = 10;
+
+export const putScannerWalkupSalePaymentResponseAmountMin = 0;
+
+export const putScannerWalkupSalePaymentResponseRefundAmountMin = 0;
+
+
+
+export const PutScannerWalkupSalePaymentResponse = zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(putScannerWalkupSalePaymentResponseSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(putScannerWalkupSalePaymentResponseSeatsMax),
+  "amount": zod.int().min(putScannerWalkupSalePaymentResponseAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(putScannerWalkupSalePaymentResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
+
+/**
+ * ADR-0648, docs/features/box-office.md §7. Cache-Control: no-store. 처음 인쇄를 마친 뒤에는 409이고 다시 뽑기는 현장 책임자의 재발행으로 한다
+ * @summary 종이 표에 찍을 값(처음 인쇄를 마치기 전까지)
+ */
+export const ListScannerWalkupSaleTicketsParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const listScannerWalkupSaleTicketsResponseItemsItemPriceMin = 0;
+
+
+
+export const ListScannerWalkupSaleTicketsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(listScannerWalkupSaleTicketsResponseItemsItemPriceMin),
+  "gateZone": zod.string(),
+  "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
+}).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
+})
+
+/**
+ * ADR-0648. 같은 요청을 다시 보내도 처음 시각을 둔다
+ * @summary 인쇄를 마쳤다고 기록
+ */
+export const PutScannerWalkupSalePrintConfirmationParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const putScannerWalkupSalePrintConfirmationResponseSeatsItemPriceMin = 0;
+
+export const putScannerWalkupSalePrintConfirmationResponseSeatsMax = 10;
+
+export const putScannerWalkupSalePrintConfirmationResponseAmountMin = 0;
+
+export const putScannerWalkupSalePrintConfirmationResponseRefundAmountMin = 0;
+
+
+
+export const PutScannerWalkupSalePrintConfirmationResponse = zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(putScannerWalkupSalePrintConfirmationResponseSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(putScannerWalkupSalePrintConfirmationResponseSeatsMax),
+  "amount": zod.int().min(putScannerWalkupSalePrintConfirmationResponseAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(putScannerWalkupSalePrintConfirmationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
+
+/**
+ * ADR-0648, docs/features/box-office.md §7.3. 입장 기록이 있으면 하지 않는다
+ * @summary 표 다시 뽑기(현장 책임자). 앞 표를 무효로 하고 새 표를 만든다
+ */
+export const CreateScannerWalkupSaleTicketReissueParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const CreateScannerWalkupSaleTicketReissueHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const CreateScannerWalkupSaleTicketReissueBody = zod.object({
+  "reason": zod.enum(['LOST', 'DAMAGED', 'PRINT_FAILED'])
+}).strict()
+
+export const createScannerWalkupSaleTicketReissueResponseItemsItemPriceMin = 0;
+
+
+
+export const CreateScannerWalkupSaleTicketReissueResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string(),
+  "seatLabel": zod.string(),
+  "tierName": zod.string(),
+  "price": zod.int().min(createScannerWalkupSaleTicketReissueResponseItemsItemPriceMin),
+  "gateZone": zod.string(),
+  "qr": zod.string().describe('QR v2 글자(base45, docs/features/offline-gate.md §3 \'종이 표 QR\')')
+}).describe('종이 표 한 장에 찍을 값. QR 글자는 이 응답에만 싣는다'))
+})
+
+/**
+ * ADR-0648, docs/features/box-office.md §6.4. 매표 담당은 본인이 판 지 10분 [가정] 안의 MISTAKE만, 현장 책임자는 공연 시작 전까지 할 수 있다. MISTAKE는 전액, CUSTOMER는 온라인과 같은 공제(POL-032)다. 종이 표를 돌려받았다고 확인해야 하고, 입장 기록이 있으면 하지 않는다. 판매 전체를 한 번에 취소한다
+ * @summary 판 표 취소. 산 카드로만 돌려준다
+ */
+export const PutScannerWalkupSaleCancellationParams = zod.object({
+  "saleId": zod.string()
+})
+
+export const putScannerWalkupSaleCancellationBodyNoteMax = 100;
+
+
+
+export const PutScannerWalkupSaleCancellationBody = zod.object({
+  "reason": zod.enum(['MISTAKE', 'CUSTOMER']),
+  "paperReturned": zod.literal(true),
+  "note": zod.string().max(putScannerWalkupSaleCancellationBodyNoteMax).optional().describe('개인정보 금지')
+}).strict()
+
+export const putScannerWalkupSaleCancellationResponseSeatsItemPriceMin = 0;
+
+export const putScannerWalkupSaleCancellationResponseSeatsMax = 10;
+
+export const putScannerWalkupSaleCancellationResponseAmountMin = 0;
+
+export const putScannerWalkupSaleCancellationResponseRefundAmountMin = 0;
+
+
+
+export const PutScannerWalkupSaleCancellationResponse = zod.object({
+  "saleId": zod.string(),
+  "eventId": zod.string(),
+  "status": zod.enum(['HELD', 'COLLECTING', 'SOLD', 'RELEASED', 'CANCELED']).describe('HELD: 좌석을 잡음. COLLECTING: 단말기 결제 중(결과를 모르면 이 상태로 남는다). SOLD: 결제 확인과 발권. RELEASED: 팔지 않고 놓음. CANCELED: 판 뒤 취소'),
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('사람이 읽는 좌석 이름'),
+  "tierName": zod.string(),
+  "price": zod.int().min(putScannerWalkupSaleCancellationResponseSeatsItemPriceMin).describe('원')
+}).describe('매표소에서 지금 팔 수 있는 좌석. 팔 수 없는 좌석은 까닭 없이 빠진다')).min(1).max(putScannerWalkupSaleCancellationResponseSeatsMax),
+  "amount": zod.int().min(putScannerWalkupSaleCancellationResponseAmountMin).describe('서버가 계산한 금액(원)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "holdExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('HELD일 때만. 지나면 좌석이 풀린다'),
+  "soldAt": zod.iso.datetime({"offset":true}).optional(),
+  "printedAt": zod.iso.datetime({"offset":true}).optional().describe('처음 인쇄를 마친 시각. 그 뒤 다시 뽑기는 현장 책임자만 한다'),
+  "ticketsReady": zod.boolean().optional().describe('SOLD일 때만. 발권이 끝나 표를 뽑을 수 있다'),
+  "mine": zod.boolean().describe('요청한 담당자가 판 것인가'),
+  "stopRequested": zod.boolean().describe('그만두기를 눌러 결제사의 확인을 기다린다'),
+  "cancellable": zod.boolean().describe('요청한 사람이 지금 취소할 수 있는가'),
+  "refundAmount": zod.int().min(putScannerWalkupSaleCancellationResponseRefundAmountMin).optional().describe('CANCELED일 때만. 돌려주는 금액(원)'),
+  "refundStatus": zod.enum(['PENDING', 'DONE', 'FAILED']).optional().describe('CANCELED일 때만')
+}).describe('매표소 판매 한 건(ADR-0648, docs/features/box-office.md §5). 구매자 정보와 카드 정보는 없다')
 
 /**
  * FR-066, ADR-0050 결정 2, ADR-0051 결정 11. 코드는 8자·10분·한 번. 책임자당 10분 5회 실패 제한 [가정]

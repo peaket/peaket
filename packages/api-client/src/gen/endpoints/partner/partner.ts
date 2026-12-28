@@ -82,6 +82,7 @@ import type {
   ListPartnerWebhooksParams,
   LiveSnapshot,
   PartnerAttendeePage,
+  PartnerBoxOffice,
   PartnerDeviceSessionList,
   PartnerDraft,
   PartnerDraftImage,
@@ -132,6 +133,7 @@ import type {
   ProductionImage,
   PromoterFraudReport,
   PutPartnerDraftImageBody,
+  PutPartnerEventBoxOfficeBody,
   PutPartnerEventEntryPolicyBody,
   PutPartnerPayoutAccount200,
   PutPartnerProductionSeatmap422,
@@ -2919,6 +2921,118 @@ export const deletePartnerEventDevicePlacement = async (eventId: string,
     method: 'DELETE'
 
 
+  }
+);}
+
+
+export type getPartnerEventBoxOfficeResponse200 = {
+  data: PartnerBoxOffice
+  status: 200
+}
+
+export type getPartnerEventBoxOfficeResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getPartnerEventBoxOfficeResponseSuccess = (getPartnerEventBoxOfficeResponse200) & {
+  headers: Headers;
+};
+export type getPartnerEventBoxOfficeResponseError = (getPartnerEventBoxOfficeResponse404) & {
+  headers: Headers;
+};
+
+export const getGetPartnerEventBoxOfficeUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/box-office`
+}
+
+/**
+ * ADR-0648
+ * @summary 매표소 판매 현황(SCR-037)
+ */
+export const getPartnerEventBoxOffice = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerEventBoxOfficeResponseSuccess> => {
+
+  return orvalFetch<getPartnerEventBoxOfficeResponseSuccess>(getGetPartnerEventBoxOfficeUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putPartnerEventBoxOfficeResponse200 = {
+  data: PartnerBoxOffice
+  status: 200
+}
+
+export type putPartnerEventBoxOfficeResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putPartnerEventBoxOfficeResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerEventBoxOfficeResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerEventBoxOfficeResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putPartnerEventBoxOfficeResponseSuccess = (putPartnerEventBoxOfficeResponse200) & {
+  headers: Headers;
+};
+export type putPartnerEventBoxOfficeResponseError = (putPartnerEventBoxOfficeResponse403 | putPartnerEventBoxOfficeResponse404 | putPartnerEventBoxOfficeResponse409 | putPartnerEventBoxOfficeResponse503) & {
+  headers: Headers;
+};
+
+export const getPutPartnerEventBoxOfficeUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/partner/events/${encodeURIComponent(String(eventId))}/box-office`
+}
+
+/**
+ * ADR-0648. 기본은 꺼짐이다. 매표소를 연 뒤에는 끌 수 없다
+ * @summary 매표소 판매 켜기·끄기(파트너 관리자)
+ */
+export const putPartnerEventBoxOffice = async (eventId: string,
+    putPartnerEventBoxOfficeBody: PutPartnerEventBoxOfficeBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerEventBoxOfficeResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putPartnerEventBoxOfficeResponseSuccess>(getPutPartnerEventBoxOfficeUrl(eventId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putPartnerEventBoxOfficeBody)
   }
 );}
 

@@ -16,4 +16,5 @@ export type ListOpsPayoutBatchesPgStore = typeof ListOpsPayoutBatchesPgStore[key
 export const ListOpsPayoutBatchesPgStore = {
   STANDARD: 'STANDARD',
   ESCROW: 'ESCROW',
+  ONSITE: 'ONSITE',
 } as const;

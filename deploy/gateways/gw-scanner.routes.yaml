@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-scanner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 08521589baca89fe5e1942572ee09e896398848cce162675457455a58703a060
+# openapi info.version 1.0.0-draft · 계약 sha256 066cd407d768daae120a42cc2ae522262a339650e6178f106481a690ee73e720
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -19,6 +19,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/scanner/booth-authorizations(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/box-offices(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -55,6 +59,10 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/scanner/token(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales(/.*)?
           method: TRACE
         - path:
             type: PathPrefix
@@ -338,4 +346,110 @@ spec:
           kind: Service
           name: ticket-svc
           namespace: ticket
+          port: 8080
+    - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/box-offices/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/box-offices/[^/]+
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/box-offices/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/box-offices/[^/]+/seats
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/box-offices/[^/]+/seats
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/scanner/walkup-sales
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/scanner/walkup-sales
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/scanner/walkup-sales
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/cancellation
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/cancellation
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/payment
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/payment
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/print-confirmation
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/print-confirmation
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/ticket-reissues
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/ticket-reissues
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/tickets
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/scanner/walkup-sales/[^/]+/tickets
+          method: OPTIONS
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: scanner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: X-Trace-Id
+                value: "%TRACE_ID%"
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: purchase-svc
+          namespace: purchase
           port: 8080

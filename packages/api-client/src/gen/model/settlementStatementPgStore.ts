@@ -19,4 +19,5 @@ export type SettlementStatementPgStore = typeof SettlementStatementPgStore[keyof
 export const SettlementStatementPgStore = {
   STANDARD: 'STANDARD',
   ESCROW: 'ESCROW',
+  ONSITE: 'ONSITE',
 } as const;

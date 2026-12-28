@@ -16,4 +16,5 @@ export type ScannerShiftRole = typeof ScannerShiftRole[keyof typeof ScannerShift
 export const ScannerShiftRole = {
   gate_staff: 'gate_staff',
   gate_lead: 'gate_lead',
+  box_office: 'box_office',
 } as const;

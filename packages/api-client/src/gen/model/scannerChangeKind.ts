@@ -16,6 +16,7 @@ export type ScannerChangeKind = typeof ScannerChangeKind[keyof typeof ScannerCha
 export const ScannerChangeKind = {
   KEY_REGISTERED: 'KEY_REGISTERED',
   KEY_REVOKED: 'KEY_REVOKED',
+  TICKET_ISSUED: 'TICKET_ISSUED',
   TICKET_STATUS: 'TICKET_STATUS',
   SCAN_STATE: 'SCAN_STATE',
   POLICY: 'POLICY',

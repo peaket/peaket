@@ -22,7 +22,8 @@ export const SCANNER_SESSION_CACHE_MS = 5_000;
 /** CheckScannerSession 호출 기한 [가정]. 남은 처리 시간이 더 짧으면 그쪽이다(offline-gate §6.2 '스캐너 세션 확인') */
 export const SCANNER_SESSION_CHECK_TIMEOUT_MS = 1_000;
 
-export type ScannerStaffRole = 'gate_staff' | 'gate_lead';
+/** box_office는 매표 담당이다. 팔기만 하고 검표하지 않는다(ADR-0648) */
+export type ScannerStaffRole = 'gate_staff' | 'gate_lead' | 'box_office';
 export type ScannerDeviceStatus = 'ACTIVE' | 'REVOKED' | 'RETIRED';
 
 /** ticket-svc 기기 원장의 판정에 필요한 값만 */

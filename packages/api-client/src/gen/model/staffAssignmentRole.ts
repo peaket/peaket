@@ -16,4 +16,5 @@ export type StaffAssignmentRole = typeof StaffAssignmentRole[keyof typeof StaffA
 export const StaffAssignmentRole = {
   gate_staff: 'gate_staff',
   gate_lead: 'gate_lead',
+  box_office: 'box_office',
 } as const;

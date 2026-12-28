@@ -16,7 +16,7 @@ export const StaffInvitationView = zod.object({
   "partnerName": zod.string().optional().describe('identity-svc는 채우지 않는다(회차·판매자 데이터를 갖지 않는다, ADR-0007). 화면은 eventId로 회차 공개 요약을 읽는다(ADR-0362 결정 1)'),
   "eventTitle": zod.string().optional().describe('identity-svc는 채우지 않는다(ADR-0362 결정 1)'),
   "eventStartsAt": zod.iso.datetime({"offset":true}).optional().describe('identity-svc는 채우지 않는다(ADR-0362 결정 1)'),
-  "role": zod.enum(['gate_staff', 'gate_lead']).optional(),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
   "validUntil": zod.iso.datetime({"offset":true}).optional(),
   "invitedEmailMasked": zod.string().optional(),

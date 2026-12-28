@@ -18,7 +18,7 @@ export const ListOpsSettlementsParams = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional(),
   "status": zod.string().optional(),
   "pg": zod.string().optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "payoutDate": zod.iso.date().optional(),
   "cursor": zod.string().optional(),
   "limit": zod.int().min(1).max(listOpsSettlementsParamsLimitMax).optional()

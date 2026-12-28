@@ -438,3 +438,24 @@ spec:
           name: ticket-svc
           namespace: ticket
           port: 8080
+    # 매표소 판매 켜기와 현황(SCR-037, ADR-0648)은 purchase-svc가 받는다
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/partner/events/{eventId}/box-office
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: partner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: purchase-svc
+          namespace: purchase
+          port: 8080

@@ -415,7 +415,7 @@ components:
           kind: { type: string, enum: [EVENT, PRODUCT], description: "EVENT는 티켓 회차 정산서, PRODUCT는 굿즈·티켓 연동 부가 상품 상품 정산서(R3 대조 대상 아님, POL-039 ②, 추천 적용 2026-10-14, ADR-0062)" }
           eventId: { x-present-when: [{ kind: [EVENT] }], type: [string, 'null'], description: "회차. 상품 정산서는 null(ADR-0086)" }
           pg: { type: string, enum: [TOSS, PORTONE] }
-          pgStore: { x-present-when: [{ pg: [TOSS] }], type: string, enum: [STANDARD, ESCROW], description: "토스페이먼츠 결제 상점(토스페이먼츠만)" }
+          pgStore: { x-present-when: [{ pg: [TOSS] }], type: string, enum: [STANDARD, ESCROW, ONSITE], description: "토스페이먼츠 결제 상점(토스페이먼츠만)" }
           periodStart: { x-present-when: [{ kind: [PRODUCT] }], type: string, format: date, description: "상품 정산서의 주 시작(KST)" }
           periodEnd: { x-present-when: [{ kind: [PRODUCT] }], type: string, format: date, description: "상품 정산서의 주 끝(KST)" }
           amount: { x-present-when: [{ type: [PAYOUT_SCHEDULED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_HELD, RECEIVABLE_OPENED, RECEIVABLE_CLOSED] }], type: integer, description: 지급액이나 미수금 금액(원) }

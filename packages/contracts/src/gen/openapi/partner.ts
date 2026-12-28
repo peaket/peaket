@@ -1158,7 +1158,7 @@ export const GetPartnerEventSettlementsResponseItem = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -1204,7 +1204,7 @@ export const ListPartnerProductSettlementsResponse = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -1435,7 +1435,7 @@ export const createPartnerEventStaffInvitationBodyInvitationsMax = 200;
 export const CreatePartnerEventStaffInvitationBody = zod.object({
   "invitations": zod.array(zod.object({
   "email": zod.email(),
-  "role": zod.enum(['gate_staff', 'gate_lead'])
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office'])
 }).strict()).min(1).max(createPartnerEventStaffInvitationBodyInvitationsMax)
 }).strict()
 
@@ -1443,7 +1443,7 @@ export const CreatePartnerEventStaffInvitationResponseItem = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "nickname": zod.string().optional().describe('수락한 계정의 닉네임. 초대 중에는 없다'),
-  "role": zod.enum(['gate_staff', 'gate_lead']).optional(),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']).optional(),
   "status": zod.enum(['INVITED', 'ASSIGNED', 'REVOKED', 'ENDED', 'EXPIRED']).optional(),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
@@ -1475,7 +1475,7 @@ export const ListPartnerEventStaffResponse = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "nickname": zod.string().optional().describe('수락한 계정의 닉네임. 초대 중에는 없다'),
-  "role": zod.enum(['gate_staff', 'gate_lead']).optional(),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']).optional(),
   "status": zod.enum(['INVITED', 'ASSIGNED', 'REVOKED', 'ENDED', 'EXPIRED']).optional(),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
@@ -1508,7 +1508,7 @@ export const CreatePartnerStaffInvitationResponse = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "nickname": zod.string().optional().describe('수락한 계정의 닉네임. 초대 중에는 없다'),
-  "role": zod.enum(['gate_staff', 'gate_lead']).optional(),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']).optional(),
   "status": zod.enum(['INVITED', 'ASSIGNED', 'REVOKED', 'ENDED', 'EXPIRED']).optional(),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),
@@ -1551,6 +1551,56 @@ export const DeletePartnerEventDevicePlacementHeader = zod.object({
 })
 
 export const DeletePartnerEventDevicePlacementResponse = zod.void()
+
+/**
+ * ADR-0648
+ * @summary 매표소 판매 현황(SCR-037)
+ */
+export const GetPartnerEventBoxOfficeParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const getPartnerEventBoxOfficeResponseSoldCountMin = 0;
+
+export const getPartnerEventBoxOfficeResponseCanceledCountMin = 0;
+
+
+
+export const GetPartnerEventBoxOfficeResponse = zod.object({
+  "eventId": zod.string(),
+  "enabled": zod.boolean(),
+  "status": zod.enum(['DISABLED', 'READY', 'OPEN', 'CLOSED']),
+  "soldCount": zod.int().min(getPartnerEventBoxOfficeResponseSoldCountMin).describe('지금 팔린 좌석 수(취소를 뺀다)'),
+  "soldAmount": zod.int().describe('팔린 금액에서 돌려준 금액을 뺀 값(원)'),
+  "canceledCount": zod.int().min(getPartnerEventBoxOfficeResponseCanceledCountMin).describe('판 뒤 취소한 좌석 수')
+}).describe('파트너가 보는 회차의 매표소 판매(SCR-037)')
+
+/**
+ * ADR-0648. 기본은 꺼짐이다. 매표소를 연 뒤에는 끌 수 없다
+ * @summary 매표소 판매 켜기·끄기(파트너 관리자)
+ */
+export const PutPartnerEventBoxOfficeParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const PutPartnerEventBoxOfficeBody = zod.object({
+  "enabled": zod.boolean()
+}).strict()
+
+export const putPartnerEventBoxOfficeResponseSoldCountMin = 0;
+
+export const putPartnerEventBoxOfficeResponseCanceledCountMin = 0;
+
+
+
+export const PutPartnerEventBoxOfficeResponse = zod.object({
+  "eventId": zod.string(),
+  "enabled": zod.boolean(),
+  "status": zod.enum(['DISABLED', 'READY', 'OPEN', 'CLOSED']),
+  "soldCount": zod.int().min(putPartnerEventBoxOfficeResponseSoldCountMin).describe('지금 팔린 좌석 수(취소를 뺀다)'),
+  "soldAmount": zod.int().describe('팔린 금액에서 돌려준 금액을 뺀 값(원)'),
+  "canceledCount": zod.int().min(putPartnerEventBoxOfficeResponseCanceledCountMin).describe('판 뒤 취소한 좌석 수')
+}).describe('파트너가 보는 회차의 매표소 판매(SCR-037)')
 
 /**
  * FR-066, FR-067, SCR-037

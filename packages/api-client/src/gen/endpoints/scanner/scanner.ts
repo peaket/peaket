@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type {
+  BoxOffice,
   CreateScannerBoothAuthorization200,
   CreateScannerBoothAuthorizationBody,
   CreateScannerDeviceAuthorizationBody,
@@ -18,6 +19,9 @@ import type {
   CreateScannerFlagResolutionBody,
   CreateScannerScan200,
   CreateScannerTokenBody,
+  CreateScannerWalkupSaleBody,
+  CreateScannerWalkupSaleTicketReissue200,
+  CreateScannerWalkupSaleTicketReissueBody,
   DeviceAuthorization,
   GateFlag,
   GateFlagPage,
@@ -25,11 +29,17 @@ import type {
   GetScannerEventChangesParams,
   GetScannerEventOverridePasses200,
   GetScannerEventOverridePassesParams,
+  ListScannerBoxOfficeSeats200,
   ListScannerEventFlagsParams,
+  ListScannerWalkupSaleTickets200,
+  ListScannerWalkupSales200,
+  ListScannerWalkupSalesParams,
   OAuthError,
   ProblemResponse,
+  PutScannerBoxOfficeBody,
   PutScannerEventQueueReportBody,
   PutScannerShiftReadinessBody,
+  PutScannerWalkupSaleCancellationBody,
   ScanEvent,
   ScannerChanges,
   ScannerPackage,
@@ -38,7 +48,8 @@ import type {
   ScannerTokenGrant,
   ServiceUnavailableResponse,
   TooManyRequestsResponse,
-  UnauthorizedResponse
+  UnauthorizedResponse,
+  WalkupSale
 } from '../../model';
 
 import { orvalFetch } from '../../../orval-fetch';
@@ -961,6 +972,754 @@ return orvalFetch<createScannerFlagResolutionResponseSuccess>(getCreateScannerFl
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createScannerFlagResolutionBody)
+  }
+);}
+
+
+export type getScannerBoxOfficeResponse200 = {
+  data: BoxOffice
+  status: 200
+}
+
+export type getScannerBoxOfficeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getScannerBoxOfficeResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getScannerBoxOfficeResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getScannerBoxOfficeResponseSuccess = (getScannerBoxOfficeResponse200) & {
+  headers: Headers;
+};
+export type getScannerBoxOfficeResponseError = (getScannerBoxOfficeResponse401 | getScannerBoxOfficeResponse403 | getScannerBoxOfficeResponse503) & {
+  headers: Headers;
+};
+
+export const getGetScannerBoxOfficeUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/scanner/box-offices/${encodeURIComponent(String(eventId))}`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §2. Cache-Control: no-store
+ * @summary 매표소 상태와 열지 못하는 까닭
+ */
+export const getScannerBoxOffice = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getScannerBoxOfficeResponseSuccess> => {
+
+  return orvalFetch<getScannerBoxOfficeResponseSuccess>(getGetScannerBoxOfficeUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putScannerBoxOfficeResponse200 = {
+  data: BoxOffice
+  status: 200
+}
+
+export type putScannerBoxOfficeResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putScannerBoxOfficeResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putScannerBoxOfficeResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putScannerBoxOfficeResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putScannerBoxOfficeResponseSuccess = (putScannerBoxOfficeResponse200) & {
+  headers: Headers;
+};
+export type putScannerBoxOfficeResponseError = (putScannerBoxOfficeResponse401 | putScannerBoxOfficeResponse403 | putScannerBoxOfficeResponse409 | putScannerBoxOfficeResponse503) & {
+  headers: Headers;
+};
+
+export const getPutScannerBoxOfficeUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/scanner/box-offices/${encodeURIComponent(String(eventId))}`
+}
+
+/**
+ * ADR-0648. 열기는 온라인 판매가 끝나고 팬 홀드와 끝나지 않은 주문이 모두 0일 때만 된다. 닫기는 끝나지 않은 판매가 0일 때만 된다. 같은 상태를 다시 보내면 그대로 200이다
+ * @summary 매표소 열기·닫기(현장 책임자)
+ */
+export const putScannerBoxOffice = async (eventId: string,
+    putScannerBoxOfficeBody: PutScannerBoxOfficeBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putScannerBoxOfficeResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putScannerBoxOfficeResponseSuccess>(getPutScannerBoxOfficeUrl(eventId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putScannerBoxOfficeBody)
+  }
+);}
+
+
+export type listScannerBoxOfficeSeatsResponse200 = {
+  data: ListScannerBoxOfficeSeats200
+  status: 200
+}
+
+export type listScannerBoxOfficeSeatsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listScannerBoxOfficeSeatsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listScannerBoxOfficeSeatsResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type listScannerBoxOfficeSeatsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listScannerBoxOfficeSeatsResponseSuccess = (listScannerBoxOfficeSeatsResponse200) & {
+  headers: Headers;
+};
+export type listScannerBoxOfficeSeatsResponseError = (listScannerBoxOfficeSeatsResponse401 | listScannerBoxOfficeSeatsResponse403 | listScannerBoxOfficeSeatsResponse409 | listScannerBoxOfficeSeatsResponse503) & {
+  headers: Headers;
+};
+
+export const getListScannerBoxOfficeSeatsUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/scanner/box-offices/${encodeURIComponent(String(eventId))}/seats`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §3. 판매 대상이고 비어 있으며 진행 중이거나 팔린 기록이 없고 입장 시작 뒤 취소된 좌석이 아닌 것만 준다. 보여 주기용이고 잡을 때 다시 본다
+ * @summary 지금 팔 수 있는 좌석
+ */
+export const listScannerBoxOfficeSeats = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listScannerBoxOfficeSeatsResponseSuccess> => {
+
+  return orvalFetch<listScannerBoxOfficeSeatsResponseSuccess>(getListScannerBoxOfficeSeatsUrl(eventId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type listScannerWalkupSalesResponse200 = {
+  data: ListScannerWalkupSales200
+  status: 200
+}
+
+export type listScannerWalkupSalesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listScannerWalkupSalesResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listScannerWalkupSalesResponseSuccess = (listScannerWalkupSalesResponse200) & {
+  headers: Headers;
+};
+export type listScannerWalkupSalesResponseError = (listScannerWalkupSalesResponse401 | listScannerWalkupSalesResponse403) & {
+  headers: Headers;
+};
+
+export const getListScannerWalkupSalesUrl = (params?: ListScannerWalkupSalesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/scanner/walkup-sales?${stringifiedParams}` : `/v1/scanner/walkup-sales`
+}
+
+/**
+ * ADR-0648. 스태프 토큰의 회차만 최신순으로 최대 200건 [가정]
+ * @summary 매표소 판매 목록(담당자는 본인 것, 현장 책임자는 그 회차 전부)
+ */
+export const listScannerWalkupSales = async (params?: ListScannerWalkupSalesParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listScannerWalkupSalesResponseSuccess> => {
+
+  return orvalFetch<listScannerWalkupSalesResponseSuccess>(getListScannerWalkupSalesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type createScannerWalkupSaleResponse201 = {
+  data: WalkupSale
+  status: 201
+}
+
+export type createScannerWalkupSaleResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createScannerWalkupSaleResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createScannerWalkupSaleResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createScannerWalkupSaleResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createScannerWalkupSaleResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createScannerWalkupSaleResponseSuccess = (createScannerWalkupSaleResponse201) & {
+  headers: Headers;
+};
+export type createScannerWalkupSaleResponseError = (createScannerWalkupSaleResponse401 | createScannerWalkupSaleResponse403 | createScannerWalkupSaleResponse409 | createScannerWalkupSaleResponse422 | createScannerWalkupSaleResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateScannerWalkupSaleUrl = () => {
+
+
+
+
+  return `/v1/scanner/walkup-sales`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §4·§5. 온라인과 같은 좌석 저장소에서 한 번에 확인하고 잡는다. 남의 홀드를 풀지 않는다. 금액은 서버가 계산한다. 회차는 스태프 토큰에서 읽는다. 담당자 한 명이 동시에 잡아 둘 수 있는 판매는 하나다
+ * @summary 좌석 잡기(매표 담당). 5분 [가정] 동안 잡는다
+ */
+export const createScannerWalkupSale = async (createScannerWalkupSaleBody: CreateScannerWalkupSaleBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createScannerWalkupSaleResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createScannerWalkupSaleResponseSuccess>(getCreateScannerWalkupSaleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createScannerWalkupSaleBody)
+  }
+);}
+
+
+export type getScannerWalkupSaleResponse200 = {
+  data: WalkupSale
+  status: 200
+}
+
+export type getScannerWalkupSaleResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getScannerWalkupSaleResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getScannerWalkupSaleResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getScannerWalkupSaleResponseSuccess = (getScannerWalkupSaleResponse200) & {
+  headers: Headers;
+};
+export type getScannerWalkupSaleResponseError = (getScannerWalkupSaleResponse401 | getScannerWalkupSaleResponse403 | getScannerWalkupSaleResponse404) & {
+  headers: Headers;
+};
+
+export const getGetScannerWalkupSaleUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}`
+}
+
+/**
+ * ADR-0648. 다른 담당자의 판매와 없는 판매는 같은 404다
+ * @summary 판매 한 건(결제 결과를 기다릴 때 되풀이해 읽는다)
+ */
+export const getScannerWalkupSale = async (saleId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getScannerWalkupSaleResponseSuccess> => {
+
+  return orvalFetch<getScannerWalkupSaleResponseSuccess>(getGetScannerWalkupSaleUrl(saleId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type deleteScannerWalkupSaleResponse200 = {
+  data: WalkupSale
+  status: 200
+}
+
+export type deleteScannerWalkupSaleResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deleteScannerWalkupSaleResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deleteScannerWalkupSaleResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deleteScannerWalkupSaleResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type deleteScannerWalkupSaleResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type deleteScannerWalkupSaleResponseSuccess = (deleteScannerWalkupSaleResponse200) & {
+  headers: Headers;
+};
+export type deleteScannerWalkupSaleResponseError = (deleteScannerWalkupSaleResponse401 | deleteScannerWalkupSaleResponse403 | deleteScannerWalkupSaleResponse404 | deleteScannerWalkupSaleResponse409 | deleteScannerWalkupSaleResponse503) & {
+  headers: Headers;
+};
+
+export const getDeleteScannerWalkupSaleUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §5. 결제 중이면 COLLECTING과 stopRequested 참으로 답하고, 결제사가 승인이 없다고 확인한 뒤에 좌석을 푼다. 이미 승인됐으면 SOLD가 된다. 확인 없이 푸는 길은 없다
+ * @summary 그만두기. 결제 전이면 바로 놓고, 결제 중이면 단말기 요청을 닫고 결제사 확인을 기다린다
+ */
+export const deleteScannerWalkupSale = async (saleId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteScannerWalkupSaleResponseSuccess> => {
+
+  return orvalFetch<deleteScannerWalkupSaleResponseSuccess>(getDeleteScannerWalkupSaleUrl(saleId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+export type putScannerWalkupSalePaymentResponse202 = {
+  data: WalkupSale
+  status: 202
+}
+
+export type putScannerWalkupSalePaymentResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putScannerWalkupSalePaymentResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putScannerWalkupSalePaymentResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putScannerWalkupSalePaymentResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putScannerWalkupSalePaymentResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putScannerWalkupSalePaymentResponseSuccess = (putScannerWalkupSalePaymentResponse202) & {
+  headers: Headers;
+};
+export type putScannerWalkupSalePaymentResponseError = (putScannerWalkupSalePaymentResponse401 | putScannerWalkupSalePaymentResponse403 | putScannerWalkupSalePaymentResponse404 | putScannerWalkupSalePaymentResponse409 | putScannerWalkupSalePaymentResponse503) & {
+  headers: Headers;
+};
+
+export const getPutScannerWalkupSalePaymentUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}/payment`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §5. 다시 보내도 결제는 하나다. 결과는 서버가 결제사에 물어 정하고 이 응답에는 싣지 않는다. 단말기는 요청한 기기와 짝지은 것을 쓴다
+ * @summary 단말기 결제 시작. 좌석을 판매 표에 적은 뒤에만 단말기로 금액을 보낸다
+ */
+export const putScannerWalkupSalePayment = async (saleId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<putScannerWalkupSalePaymentResponseSuccess> => {
+
+  return orvalFetch<putScannerWalkupSalePaymentResponseSuccess>(getPutScannerWalkupSalePaymentUrl(saleId),
+  {
+    ...options,
+    method: 'PUT'
+
+
+  }
+);}
+
+
+export type listScannerWalkupSaleTicketsResponse200 = {
+  data: ListScannerWalkupSaleTickets200
+  status: 200
+}
+
+export type listScannerWalkupSaleTicketsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listScannerWalkupSaleTicketsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listScannerWalkupSaleTicketsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type listScannerWalkupSaleTicketsResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type listScannerWalkupSaleTicketsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listScannerWalkupSaleTicketsResponseSuccess = (listScannerWalkupSaleTicketsResponse200) & {
+  headers: Headers;
+};
+export type listScannerWalkupSaleTicketsResponseError = (listScannerWalkupSaleTicketsResponse401 | listScannerWalkupSaleTicketsResponse403 | listScannerWalkupSaleTicketsResponse404 | listScannerWalkupSaleTicketsResponse409 | listScannerWalkupSaleTicketsResponse503) & {
+  headers: Headers;
+};
+
+export const getListScannerWalkupSaleTicketsUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}/tickets`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §7. Cache-Control: no-store. 처음 인쇄를 마친 뒤에는 409이고 다시 뽑기는 현장 책임자의 재발행으로 한다
+ * @summary 종이 표에 찍을 값(처음 인쇄를 마치기 전까지)
+ */
+export const listScannerWalkupSaleTickets = async (saleId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listScannerWalkupSaleTicketsResponseSuccess> => {
+
+  return orvalFetch<listScannerWalkupSaleTicketsResponseSuccess>(getListScannerWalkupSaleTicketsUrl(saleId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type putScannerWalkupSalePrintConfirmationResponse200 = {
+  data: WalkupSale
+  status: 200
+}
+
+export type putScannerWalkupSalePrintConfirmationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putScannerWalkupSalePrintConfirmationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putScannerWalkupSalePrintConfirmationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putScannerWalkupSalePrintConfirmationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putScannerWalkupSalePrintConfirmationResponseSuccess = (putScannerWalkupSalePrintConfirmationResponse200) & {
+  headers: Headers;
+};
+export type putScannerWalkupSalePrintConfirmationResponseError = (putScannerWalkupSalePrintConfirmationResponse401 | putScannerWalkupSalePrintConfirmationResponse403 | putScannerWalkupSalePrintConfirmationResponse404 | putScannerWalkupSalePrintConfirmationResponse409) & {
+  headers: Headers;
+};
+
+export const getPutScannerWalkupSalePrintConfirmationUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}/print-confirmation`
+}
+
+/**
+ * ADR-0648. 같은 요청을 다시 보내도 처음 시각을 둔다
+ * @summary 인쇄를 마쳤다고 기록
+ */
+export const putScannerWalkupSalePrintConfirmation = async (saleId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<putScannerWalkupSalePrintConfirmationResponseSuccess> => {
+
+  return orvalFetch<putScannerWalkupSalePrintConfirmationResponseSuccess>(getPutScannerWalkupSalePrintConfirmationUrl(saleId),
+  {
+    ...options,
+    method: 'PUT'
+
+
+  }
+);}
+
+
+export type createScannerWalkupSaleTicketReissueResponse200 = {
+  data: CreateScannerWalkupSaleTicketReissue200
+  status: 200
+}
+
+export type createScannerWalkupSaleTicketReissueResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createScannerWalkupSaleTicketReissueResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createScannerWalkupSaleTicketReissueResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createScannerWalkupSaleTicketReissueResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createScannerWalkupSaleTicketReissueResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createScannerWalkupSaleTicketReissueResponseSuccess = (createScannerWalkupSaleTicketReissueResponse200) & {
+  headers: Headers;
+};
+export type createScannerWalkupSaleTicketReissueResponseError = (createScannerWalkupSaleTicketReissueResponse401 | createScannerWalkupSaleTicketReissueResponse403 | createScannerWalkupSaleTicketReissueResponse404 | createScannerWalkupSaleTicketReissueResponse409 | createScannerWalkupSaleTicketReissueResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateScannerWalkupSaleTicketReissueUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}/ticket-reissues`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §7.3. 입장 기록이 있으면 하지 않는다
+ * @summary 표 다시 뽑기(현장 책임자). 앞 표를 무효로 하고 새 표를 만든다
+ */
+export const createScannerWalkupSaleTicketReissue = async (saleId: string,
+    createScannerWalkupSaleTicketReissueBody: CreateScannerWalkupSaleTicketReissueBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createScannerWalkupSaleTicketReissueResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createScannerWalkupSaleTicketReissueResponseSuccess>(getCreateScannerWalkupSaleTicketReissueUrl(saleId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createScannerWalkupSaleTicketReissueBody)
+  }
+);}
+
+
+export type putScannerWalkupSaleCancellationResponse200 = {
+  data: WalkupSale
+  status: 200
+}
+
+export type putScannerWalkupSaleCancellationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putScannerWalkupSaleCancellationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putScannerWalkupSaleCancellationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putScannerWalkupSaleCancellationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putScannerWalkupSaleCancellationResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putScannerWalkupSaleCancellationResponseSuccess = (putScannerWalkupSaleCancellationResponse200) & {
+  headers: Headers;
+};
+export type putScannerWalkupSaleCancellationResponseError = (putScannerWalkupSaleCancellationResponse401 | putScannerWalkupSaleCancellationResponse403 | putScannerWalkupSaleCancellationResponse404 | putScannerWalkupSaleCancellationResponse409 | putScannerWalkupSaleCancellationResponse503) & {
+  headers: Headers;
+};
+
+export const getPutScannerWalkupSaleCancellationUrl = (saleId: string,) => {
+
+
+
+
+  return `/v1/scanner/walkup-sales/${encodeURIComponent(String(saleId))}/cancellation`
+}
+
+/**
+ * ADR-0648, docs/features/box-office.md §6.4. 매표 담당은 본인이 판 지 10분 [가정] 안의 MISTAKE만, 현장 책임자는 공연 시작 전까지 할 수 있다. MISTAKE는 전액, CUSTOMER는 온라인과 같은 공제(POL-032)다. 종이 표를 돌려받았다고 확인해야 하고, 입장 기록이 있으면 하지 않는다. 판매 전체를 한 번에 취소한다
+ * @summary 판 표 취소. 산 카드로만 돌려준다
+ */
+export const putScannerWalkupSaleCancellation = async (saleId: string,
+    putScannerWalkupSaleCancellationBody: PutScannerWalkupSaleCancellationBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putScannerWalkupSaleCancellationResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putScannerWalkupSaleCancellationResponseSuccess>(getPutScannerWalkupSaleCancellationUrl(saleId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putScannerWalkupSaleCancellationBody)
   }
 );}
 

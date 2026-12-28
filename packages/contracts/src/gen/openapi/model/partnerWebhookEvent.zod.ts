@@ -49,7 +49,7 @@ export const PartnerWebhookEvent = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).describe('EVENT는 티켓 회차 정산서, PRODUCT는 굿즈·부가 상품 상품 정산서(추천 적용 2026-10-14, ADR-0062)'),
   "eventId": zod.string().optional().describe('정산서의 eventId(회차). kind=EVENT일 때만 있다'),
   "pg": zod.enum(['TOSS', 'PORTONE']),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(토스페이먼츠만)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(토스페이먼츠만)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "payoutAmount": zod.int(),
@@ -60,14 +60,14 @@ export const PartnerWebhookEvent = zod.object({
   "statementId": zod.string(),
   "kind": zod.enum(['EVENT', 'PRODUCT']).describe('정산서 종류(추천 적용 2026-10-14, ADR-0062)'),
   "pg": zod.enum(['TOSS', 'PORTONE']),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠만'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠만'),
   "amount": zod.int(),
   "paidAt": zod.iso.datetime({"offset":true})
 }).describe('지급 완료. 정산금이 정산 계좌로 지급되었을 때(SettlementEvent PAYOUT_COMPLETED)'),zod.object({
   "statementId": zod.string(),
   "kind": zod.enum(['EVENT', 'PRODUCT']).describe('정산서 종류(추천 적용 2026-10-14, ADR-0062)'),
   "pg": zod.enum(['TOSS', 'PORTONE']),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠만'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠만'),
   "amount": zod.int(),
   "failedAt": zod.iso.datetime({"offset":true})
 }).describe('지급 실패. 지급이 실패해 계좌 확인이 필요할 때(SettlementEvent PAYOUT_FAILED)'),zod.object({

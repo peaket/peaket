@@ -19,4 +19,5 @@ export type ScannerSessionSelfRole = typeof ScannerSessionSelfRole[keyof typeof 
 export const ScannerSessionSelfRole = {
   gate_staff: 'gate_staff',
   gate_lead: 'gate_lead',
+  box_office: 'box_office',
 } as const;

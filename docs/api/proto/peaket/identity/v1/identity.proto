@@ -397,6 +397,8 @@ enum StaffRole {
   STAFF_ROLE_UNSPECIFIED = 0;
   STAFF_ROLE_GATE_STAFF = 1;
   STAFF_ROLE_GATE_LEAD = 2;
+  // 매표 담당(ADR-0648). 팔기만 하고 검표하지 않는다
+  STAFF_ROLE_BOX_OFFICE = 3;
 }
 
 message CheckScannerSessionResponse {

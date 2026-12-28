@@ -12,7 +12,7 @@ export const SettlementEvent = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).describe('EVENT는 티켓 회차 정산서, PRODUCT는 굿즈·티켓 연동 부가 상품 상품 정산서(R3 대조 대상 아님, POL-039 ②, 추천 적용 2026-10-14, ADR-0062)'),
   "eventId": zod.string().nullish().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(토스페이먼츠만)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(토스페이먼츠만)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "amount": zod.int().optional().describe('지급액이나 미수금 금액(원)'),

@@ -15,7 +15,7 @@ export const StaffAssignment = zod.object({
   "assignmentId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "nickname": zod.string().optional().describe('수락한 계정의 닉네임. 초대 중에는 없다'),
-  "role": zod.enum(['gate_staff', 'gate_lead']).optional(),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']).optional(),
   "status": zod.enum(['INVITED', 'ASSIGNED', 'REVOKED', 'ENDED', 'EXPIRED']).optional(),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "validFrom": zod.iso.datetime({"offset":true}).optional(),

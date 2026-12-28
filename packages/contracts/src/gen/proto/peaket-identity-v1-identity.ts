@@ -570,7 +570,8 @@ export const identityV1Identity: Record<string, unknown> = {
                   "values": {
                     "STAFF_ROLE_UNSPECIFIED": 0,
                     "STAFF_ROLE_GATE_STAFF": 1,
-                    "STAFF_ROLE_GATE_LEAD": 2
+                    "STAFF_ROLE_GATE_LEAD": 2,
+                    "STAFF_ROLE_BOX_OFFICE": 3
                   }
                 },
                 "CheckScannerSessionResponse": {

@@ -16,4 +16,5 @@ export type CreatePartnerEventStaffInvitationBodyInvitationsItemRole = typeof Cr
 export const CreatePartnerEventStaffInvitationBodyInvitationsItemRole = {
   gate_staff: 'gate_staff',
   gate_lead: 'gate_lead',
+  box_office: 'box_office',
 } as const;

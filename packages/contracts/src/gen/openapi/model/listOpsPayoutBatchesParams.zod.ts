@@ -17,7 +17,7 @@ export const listOpsPayoutBatchesParamsLimitMax = 100;
 export const ListOpsPayoutBatchesParams = zod.object({
   "payoutDate": zod.iso.date().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "status": zod.array(zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED'])).optional(),
   "cursor": zod.string().optional(),
   "limit": zod.int().min(1).max(listOpsPayoutBatchesParamsLimitMax).optional()

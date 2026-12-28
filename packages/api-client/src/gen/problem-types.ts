@@ -76,6 +76,10 @@ export type ProblemType =
   | 'bot-review-label-unavailable'
   | 'bot-review-not-ready'
   | 'bot-review-source-unavailable'
+  | 'box-office-closed'
+  | 'box-office-disabled'
+  | 'box-office-not-ready'
+  | 'box-office-unsettled'
   | 'cancel-deadline-passed'
   | 'cancellation-conflict'
   | 'cancellation-not-account-pending'
@@ -327,6 +331,7 @@ export type ProblemType =
   | 'notify-sender-unavailable'
   | 'objection-decision-invalid'
   | 'onsale-window-unavailable'
+  | 'onsite-payment-unavailable'
   | 'open-interval-conflict'
   | 'open-maintenance-window'
   | 'open-passed'
@@ -622,6 +627,10 @@ export type ProblemType =
   | 'verification-not-found'
   | 'verification-submit-limited'
   | 'version-conflict'
+  | 'walkup-sale-in-progress'
+  | 'walkup-sale-not-cancellable'
+  | 'walkup-sale-state-conflict'
+  | 'walkup-seat-unavailable'
   | 'webhook-delivery-not-redeliverable'
   | 'webhook-endpoint-disabled'
   | 'webhook-test-too-soon'
@@ -708,6 +717,10 @@ export const PROBLEM_TYPES = {
   'bot-review-label-unavailable': { status: 503, title: "봇 라벨을 반영하지 못했습니다" },
   'bot-review-not-ready': { status: 404, title: "이 회차의 검토 표본이 아직 없습니다" },
   'bot-review-source-unavailable': { status: 503, title: "표본 후보 원장에 닿지 못했습니다" },
+  'box-office-closed': { status: 409, title: "매표소가 열려 있지 않습니다" },
+  'box-office-disabled': { status: 409, title: "이 회차는 매표소 판매를 켜지 않았습니다" },
+  'box-office-not-ready': { status: 409, title: "온라인 판매가 아직 끝나지 않아 매표소를 열 수 없습니다" },
+  'box-office-unsettled': { status: 409, title: "결과를 확인하지 못한 판매가 남아 있습니다" },
   'cancel-deadline-passed': { status: 409, title: "취소할 수 있는 시각이 지났습니다" },
   'cancellation-conflict': { status: 409, title: "지금은 취소할 수 없습니다" },
   'cancellation-not-account-pending': { status: 409, title: "환급 계좌를 기다리는 취소가 아닙니다" },
@@ -959,6 +972,7 @@ export const PROBLEM_TYPES = {
   'notify-sender-unavailable': { status: 503, title: "알림 발송기를 쓸 수 없습니다" },
   'objection-decision-invalid': { status: 422, title: "이의 판단이 올바르지 않습니다" },
   'onsale-window-unavailable': { status: 503, title: "온세일 윈도우를 지금 확인할 수 없습니다" },
+  'onsite-payment-unavailable': { status: 503, title: "현장 단말기 결제를 잠시 쓸 수 없습니다" },
   'open-interval-conflict': { status: 409, title: "다른 대규모 공연과 오픈 시각이 겹칩니다" },
   'open-maintenance-window': { status: 409, title: "정비 시간에는 오픈할 수 없습니다" },
   'open-passed': { status: 410, title: "오픈 시각이 지났습니다" },
@@ -1254,6 +1268,10 @@ export const PROBLEM_TYPES = {
   'verification-not-found': { status: 404, title: "본인확인 건을 찾을 수 없습니다" },
   'verification-submit-limited': { status: 429, title: "확인을 너무 많이 시도했습니다. 잠시 뒤 다시 시도해 주세요" },
   'version-conflict': { status: 409, title: "다른 요청이 먼저 처리되었습니다" },
+  'walkup-sale-in-progress': { status: 409, title: "진행 중인 판매를 먼저 끝내 주세요" },
+  'walkup-sale-not-cancellable': { status: 409, title: "취소할 수 없는 판매입니다" },
+  'walkup-sale-state-conflict': { status: 409, title: "지금 상태에서는 할 수 없습니다" },
+  'walkup-seat-unavailable': { status: 409, title: "다른 창구에서 고른 좌석이거나 팔 수 없는 좌석입니다" },
   'webhook-delivery-not-redeliverable': { status: 409, title: "지금은 다시 보낼 수 없습니다" },
   'webhook-endpoint-disabled': { status: 409, title: "꺼진 웹훅으로는 보낼 수 없습니다" },
   'webhook-test-too-soon': { status: 409, title: "시험 웹훅은 1분에 한 번 보낼 수 있습니다" },

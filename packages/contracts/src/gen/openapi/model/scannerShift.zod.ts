@@ -24,7 +24,7 @@ export const ScannerShift = zod.object({
   "version": zod.int().min(scannerShiftPlacementVersionMin).optional().describe('배치 행의 판(변경분 PLACEMENT의 version과 같은 값). 응답에만 싣는다(offline-gate §6.3, 추천 적용 2026-11-23, F-05-4)')
 }),
   "packageSeq": zod.int(),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "proxy": zod.boolean(),
   "device": zod.object({
   "deviceId": zod.string(),
@@ -37,7 +37,7 @@ export const ScannerShift = zod.object({
 }),
   "assignment": zod.object({
   "assignmentId": zod.string(),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "validFrom": zod.iso.datetime({"offset":true}),
   "validUntil": zod.iso.datetime({"offset":true}),
   "proxy": zod.boolean().describe('대리 승인 세션이면 true')

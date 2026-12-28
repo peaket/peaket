@@ -6363,7 +6363,7 @@ export const ListOpsSettlementsQueryParams = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('회차(EVENT)·상품(PRODUCT) 정산서(추천 적용 2026-10-14, ADR-0062)'),
   "status": zod.string().optional(),
   "pg": zod.string().optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "payoutDate": zod.iso.date().optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsSettlementsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
@@ -6375,7 +6375,7 @@ export const ListOpsSettlementsResponse = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -6659,7 +6659,7 @@ export const createOpsPayoutBatchBodyPortoneBalanceAmountMin = 0;
 
 export const CreateOpsPayoutBatchBody = zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE']),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('pg가 TOSS면 필수. 결제 상점별로 묶음을 만들고 잔액도 상점마다 본다(추천 적용 2026-10-14, ADR-0062)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('pg가 TOSS면 필수. 결제 상점별로 묶음을 만들고 잔액도 상점마다 본다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date(),
   "portoneBalance": zod.object({
   "amount": zod.int().min(createOpsPayoutBatchBodyPortoneBalanceAmountMin),
@@ -6670,7 +6670,7 @@ export const CreateOpsPayoutBatchBody = zod.object({
 export const CreateOpsPayoutBatchResponse = zod.object({
   "batchId": zod.string().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date().optional(),
   "totalAmount": zod.int().optional(),
   "statementCount": zod.int().optional(),
@@ -6700,7 +6700,7 @@ export const listOpsPayoutBatchesQueryLimitMax = 100;
 export const ListOpsPayoutBatchesQueryParams = zod.object({
   "payoutDate": zod.iso.date().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "status": zod.array(zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED'])).optional().describe('쉼표로 여럿'),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsPayoutBatchesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
@@ -6710,7 +6710,7 @@ export const ListOpsPayoutBatchesResponse = zod.object({
   "items": zod.array(zod.object({
   "batchId": zod.string().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date().optional(),
   "totalAmount": zod.int().optional(),
   "statementCount": zod.int().optional(),
@@ -6743,7 +6743,7 @@ export const GetOpsPayoutBatchResponse = zod.object({
   "batch": zod.object({
   "batchId": zod.string().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date().optional(),
   "totalAmount": zod.int().optional(),
   "statementCount": zod.int().optional(),
@@ -6766,7 +6766,7 @@ export const GetOpsPayoutBatchResponse = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -6805,7 +6805,7 @@ export const GetOpsPayoutBatchResponse = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
   "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
   "grossAmount": zod.int().optional(),
@@ -8099,7 +8099,7 @@ export const GetOpsSaleReviewResponse = zod.object({
   "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
   "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
   "tossSellers": zod.array(zod.object({
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
 })).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
   "portonePartnerRegistered": zod.boolean().optional()
@@ -8206,7 +8206,7 @@ export const CreateOpsPromoterResponse = zod.object({
   "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
   "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
   "tossSellers": zod.array(zod.object({
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
 })).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
   "portonePartnerRegistered": zod.boolean().optional()
@@ -8269,7 +8269,7 @@ export const GetOpsPromoterResponse = zod.object({
   "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
   "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
   "tossSellers": zod.array(zod.object({
-  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW', 'ONSITE']).optional(),
   "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
 })).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
   "portonePartnerRegistered": zod.boolean().optional()

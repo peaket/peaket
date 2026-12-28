@@ -16,4 +16,5 @@ export type ListOpsSettlementsPgStore = typeof ListOpsSettlementsPgStore[keyof t
 export const ListOpsSettlementsPgStore = {
   STANDARD: 'STANDARD',
   ESCROW: 'ESCROW',
+  ONSITE: 'ONSITE',
 } as const;

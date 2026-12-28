@@ -154,3 +154,27 @@ spec:
           name: ticket-svc
           namespace: ticket
           port: 8080
+    # 매표소 판매(ADR-0648)는 purchase-svc가 받는다
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/scanner/box-offices
+        - path:
+            type: PathPrefix
+            value: /v1/scanner/walkup-sales
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: scanner
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            remove:
+              - x-peaket-browser-traceparent
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: purchase-svc
+          namespace: purchase
+          port: 8080

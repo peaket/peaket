@@ -29,6 +29,18 @@ export const paymentV1Payment: Record<string, unknown> = {
                       "requestType": "SyncEscrowRequest",
                       "responseType": "SyncEscrowResponse"
                     },
+                    "StartOnsitePayment": {
+                      "requestType": "StartOnsitePaymentRequest",
+                      "responseType": "StartOnsitePaymentResponse"
+                    },
+                    "StopOnsitePayment": {
+                      "requestType": "StopOnsitePaymentRequest",
+                      "responseType": "StopOnsitePaymentResponse"
+                    },
+                    "GetOnsitePaymentAvailability": {
+                      "requestType": "GetOnsitePaymentAvailabilityRequest",
+                      "responseType": "GetOnsitePaymentAvailabilityResponse"
+                    },
                     "CancelPayment": {
                       "requestType": "CancelPaymentRequest",
                       "responseType": "CancelPaymentResponse"
@@ -70,7 +82,86 @@ export const paymentV1Payment: Record<string, unknown> = {
                   "values": {
                     "PAYMENT_STORE_UNSPECIFIED": 0,
                     "PAYMENT_STORE_STANDARD": 1,
-                    "PAYMENT_STORE_ESCROW": 2
+                    "PAYMENT_STORE_ESCROW": 2,
+                    "PAYMENT_STORE_ONSITE": 3
+                  }
+                },
+                "StartOnsitePaymentRequest": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "amount": {
+                      "type": "peaket.common.v1.Money",
+                      "id": 3
+                    },
+                    "order_name": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "terminal_id": {
+                      "type": "string",
+                      "id": 5
+                    }
+                  }
+                },
+                "OnsiteStartResult": {
+                  "values": {
+                    "ONSITE_START_RESULT_UNSPECIFIED": 0,
+                    "ONSITE_START_RESULT_SENT": 1,
+                    "ONSITE_START_RESULT_UNKNOWN": 2
+                  }
+                },
+                "StartOnsitePaymentResponse": {
+                  "fields": {
+                    "payment_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "result": {
+                      "type": "OnsiteStartResult",
+                      "id": 2
+                    }
+                  }
+                },
+                "StopOnsitePaymentRequest": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "OnsiteStopResult": {
+                  "values": {
+                    "ONSITE_STOP_RESULT_UNSPECIFIED": 0,
+                    "ONSITE_STOP_RESULT_STOPPED": 1,
+                    "ONSITE_STOP_RESULT_ALREADY_APPROVED": 2,
+                    "ONSITE_STOP_RESULT_UNKNOWN": 3
+                  }
+                },
+                "StopOnsitePaymentResponse": {
+                  "fields": {
+                    "result": {
+                      "type": "OnsiteStopResult",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetOnsitePaymentAvailabilityRequest": {
+                  "fields": {}
+                },
+                "GetOnsitePaymentAvailabilityResponse": {
+                  "fields": {
+                    "available": {
+                      "type": "bool",
+                      "id": 1
+                    }
                   }
                 },
                 "PrepareCheckoutRequest": {

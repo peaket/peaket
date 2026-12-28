@@ -57,7 +57,7 @@ import {
 /** 허용 역할 값(docs/security/authz-matrix.md §5.5 표, openapi x-peaket-roles) */
 export const ROLE_VALUES = [
   'public', 'fan', 'staff', 'partner_admin', 'partner_member', 'viewer', 'operator', 'commander', 'cs_agent', 'cs_lead',
-  'scanner_device', 'gate_staff', 'gate_lead',
+  'scanner_device', 'gate_staff', 'gate_lead', 'box_office',
 ] as const;
 export type RoleValue = (typeof ROLE_VALUES)[number];
 export type Audience = 'fan' | 'staff' | 'partner' | 'ops' | 'scanner';
@@ -68,7 +68,7 @@ const AUDIENCE_OF: Record<Exclude<RoleValue, 'public'>, Audience> = {
   staff: 'staff',
   partner_admin: 'partner', partner_member: 'partner',
   viewer: 'ops', operator: 'ops', commander: 'ops', cs_agent: 'ops', cs_lead: 'ops',
-  scanner_device: 'scanner', gate_staff: 'scanner', gate_lead: 'scanner',
+  scanner_device: 'scanner', gate_staff: 'scanner', gate_lead: 'scanner', box_office: 'scanner',
 };
 /** 역할 값이 그 대상에 속하는가(public과 표에 없는 값은 어디에도 속하지 않는다) */
 const hasAudience = (role: RoleValue, aud: Audience): boolean => AUDIENCE_OF[role as Exclude<RoleValue, 'public'>] === aud;

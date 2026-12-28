@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { ScannerPackagePaperKeysItem } from './scannerPackagePaperKeysItem';
 import type { ScannerPackageTicket } from './scannerPackageTicket';
 import type { ScannerVersionVector } from './scannerVersionVector';
 
@@ -21,6 +22,8 @@ export interface ScannerPackage {
   gateZones?: string[];
   serverTime?: string;
   tickets?: ScannerPackageTicket[];
+  /** 종이 표 QR(v2)의 서명을 확인할 공개키(ADR-0648). 비면 종이 표를 읽지 않는다 */
+  paperKeys?: ScannerPackagePaperKeysItem[];
   revokedKeyIds?: string[];
   lastSeq?: number;
   versionVector?: ScannerVersionVector;

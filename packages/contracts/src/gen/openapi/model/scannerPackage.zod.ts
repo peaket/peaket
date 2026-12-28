@@ -32,6 +32,10 @@ export const ScannerPackage = zod.object({
   "lastGateZone": zod.string().optional()
 }).optional()
 }).describe('개인정보 없음')).optional(),
+  "paperKeys": zod.array(zod.object({
+  "keyId": zod.string().describe('base64url 8바이트'),
+  "publicKey": zod.string().describe('압축 공개키 base64url(tickets[].keys[].publicKey와 같은 모양)')
+})).optional().describe('종이 표 QR(v2)의 서명을 확인할 공개키(ADR-0648). 비면 종이 표를 읽지 않는다'),
   "revokedKeyIds": zod.array(zod.string()).optional(),
   "lastSeq": zod.int().optional(),
   "versionVector": zod.object({

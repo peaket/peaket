@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const ScannerTokenStaff = zod.object({
   "nickname": zod.string().optional().describe('승인한 계정의 닉네임. 읽지 못하면 없다'),
-  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "role": zod.enum(['gate_staff', 'gate_lead', 'box_office']),
   "proxy": zod.boolean().describe('현장 책임자의 대리 승인이면 true(역할은 gate_staff)'),
   "eventId": zod.string(),
   "validFrom": zod.iso.datetime({"offset":true}),

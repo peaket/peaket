@@ -43,7 +43,7 @@ ASVS(웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보
 | 팬 | 역할 없음. 본인확인을 마친 계정에만 구매 권한 `ticket:buy` | 계정 ID(`sub`), 세션 ID(`sid`), 사람 식별값 `pid`(전환 기간에는 옛 pid도, identity §5) | `fan`, gw-fan·gw-queue |
 | 파트너 관리 계정 | `partner_admin`, `partner_member` | 계정 ID, 세션 ID. 역할과 테넌트(= `promoter_id`)는 토큰이 아니라 요청마다 identity `GetAdminAuthz`로 받는다(ADR-0172) | `partner`, gw-partner |
 | 관제 관리 계정 | `viewer`, `operator`, `commander`, `cs_agent`, `cs_lead` | 계정 ID, 세션 ID. 역할은 요청마다 identity `GetAdminAuthz`로 받는다(ADR-0172) | `ops`, gw-ops |
-| 현장 스태프 | `gate_staff`, `gate_lead`(대리 승인은 `gate_staff`로 낮춘다) | 스태프 계정 ID, 회차, 기기 키 지문 `cnf.jkt`(identity §6.1). 역할은 토큰이 아니라 요청마다 부르는 `ScannerSessionCheckService.CheckScannerSession`의 `role`로 본다(ADR-0172) | `scanner`, gw-scanner |
+| 현장 스태프 | `gate_staff`, `gate_lead`(대리 승인은 `gate_staff`로 낮춘다), 매표 담당 `box_office`(ADR-0648) | 스태프 계정 ID, 회차, 기기 키 지문 `cnf.jkt`(identity §6.1). 역할은 토큰이 아니라 요청마다 부르는 `ScannerSessionCheckService.CheckScannerSession`의 `role`로 본다(ADR-0172) | `scanner`, gw-scanner |
 | 시스템 | 서비스 계정 | 서비스 메시(서비스끼리 주고받는 통신을 앱 대신 처리하는 층)의 신원(서비스 이름, ADR-0082) | 내부 gRPC(서비스끼리 함수를 부르듯 빠르게 호출하는 통신 방식) |
 
 - **역할과 테넌트는 토큰에 싣지 않는다(소유자 결정 2026-10-31, ADR-0172)**: 2026-10-30에는 관리 토큰에 `role`과 파트너 `tid`를 실어 게이트웨이가 경로마다 역할을 보게 했다(ADR-0157 결정 8). 이제 관리·현장 스태프 토큰에서 역할과 테넌트를 빼고, 서비스의 `RolesGuard`가 요청마다 identity-svc `AdminAuthzService.GetAdminAuthz`(입력 관리 계정 ID·세션 ID, 출력 역할·테넌트·계정 상태)로 받는다. 파드마다 (계정, 세션)으로 5초 [가정] 캐시하고, 세션 종료 사건을 받으면 그 세션의 캐시를 지운다. 재인증 토큰을 받는 위험 작업은 캐시를 쓰지 않는다(§6). identity가 답하지 않고 캐시에도 없으면 관리 요청은 503 `authz-unavailable`이다(닫히는 쪽). 현장 스태프의 역할은 이미 요청마다 부르는 `ScannerSessionCheckService.CheckScannerSession`의 출력으로 본다. 관리 계정의 역할은 하나다(docs/data.md `admin_account.role`).
@@ -96,6 +96,7 @@ ASVS(웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보
 | 시간 창 | 입장 시작 3시간 전부터 공연 종료 2시간 뒤까지 | POL-031, I-T23 |
 | 배정 상태 | 서버가 요청마다 `scanner_session`·`scanner_device` 상태를 본다(캐시 5초 [가정]). 해제·만료 뒤의 요청은 거절한다 | ADR-0051 결정 4, I-T24 |
 | 책임자 작업 | 기기 배치·예외 통과·이상 표시 처리·부스 재발급 허용·확인 스캔은 `gate_lead` 토큰만 | POL-031, I-T25 |
+| 매표소 판매(ADR-0648) | 팔기(잡기·결제 시작)는 `box_office`만, 매표소 열기·닫기와 다시 뽑기는 `gate_lead`만 한다. 판 표의 취소는 `box_office`가 본인이 판 지 10분 [가정] 안의 실수만, 그 뒤는 `gate_lead`가 한다. `gate_staff`와 대리 승인 세션은 매표 경로 모두 403이다. `box_office`는 검표·목록 경로가 모두 403이다. 판매의 회차 = 토큰의 회차이고, 다른 담당자의 판매는 없는 판매와 같은 404다. 매표소 켜기는 `partner_admin`만이고 회차 판매자 = 세션의 테넌트다 | docs/features/box-office.md §8.1 |
 | 초대 만들기·명단·해제·재발송 | 배정의 회차 판매자(core-svc 판매 설정의 `promoterId`) = 요청 세션의 테넌트. 없는 회차·판매 승인 전·다른 파트너 회차는 같은 404다. `partner_admin`·`partner_member`가 할 수 있고, 테넌트는 경로·본문이 아니라 `GetAdminAuthz`가 준 세션 값만 쓴다 | FR-046, ADR-0353, AZ-T2·AZ-T3 |
 
 - 2026-11-22 BAT-450B: 초대 만들기·명단·해제·재발송은 identity-svc가 core-svc 읽기 전용 내부 HTTP `GET /internal/v1/events/{eventId}/sale-config`로 회차 판매자를 확인한다(ADR-0353). 해제는 배정을 REVOKED로 끝내고 스캐너 세션을 종료하므로 다음 스캐너 요청부터 401/`OUT_OF_SESSION`이다(I-T24와 같은 결과).
@@ -260,6 +261,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
 | `scanner_device` | 등록된 스캐너 기기(스태프가 로그인하기 전이나 세션이 끝난 뒤의 기기 자격) | `deviceDpop`·`deviceMtls` | — | gw-scanner |
 | `gate_staff` | 현장 스태프 | `staffToken` | `deviceDpop`·`deviceMtls` | gw-scanner |
 | `gate_lead` | 현장 책임자 | `staffToken` | `deviceDpop`·`deviceMtls` | gw-scanner |
+| `box_office` | 매표 담당 | `staffToken` | `deviceDpop`·`deviceMtls` | gw-scanner |
 
 - **모든 작업에 단다**: 공개 작업도 `[public]`으로 단다. 그래서 '역할을 빠뜨린 작업'과 '일부러 연 작업'이 기계로 갈린다(guidelines §12의 `security: []` 규칙과 같은 생각이다). 칸이 없거나 비었거나, 표에 없는 값이나 같은 값이 두 번 있으면 doc-check 오류다.
 - **security와 맞춘다**: 작업의 security 요구(대안) 하나하나를 받을 값이 목록에 하나 이상 있어야 하고, 목록의 값 하나하나가 security 요구 하나 이상과 맞아야 한다. 요구와 값은, 값의 '알아보는 자격'이 그 요구에 들고 요구의 나머지 자격이 모두 그 값의 '함께 오는 자격'일 때 맞는다. 빈 요구는 `public`과만 맞는다. 예를 들어 기기 키와 스태프 토큰을 함께 내는 요구는 `gate_staff`·`gate_lead`와 맞고 `scanner_device`와는 맞지 않는다. 맞지 않으면 doc-check 오류이고, securitySchemes에 이 표에 없는 인증 방식이 생겨도 오류다.
