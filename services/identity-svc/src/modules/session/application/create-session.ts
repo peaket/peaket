@@ -93,10 +93,10 @@ const BINDING = /^[A-Za-z0-9_-]{43}$/;
 /** 로그인 트랜잭션을 처음부터 다시 하는 최대 횟수(병합 두 번이 겹치는 일은 드물어 세 번까지) */
 const MAX_LOGIN_MOVES = 3;
 
-/** 계정을 잠근 뒤 그 수단이 다른 계정으로 옮겨진 것을 봤다(트랜잭션을 되돌려 다시 한다, 밖으로 나가지 않는다) */
+/** 계정을 잠근 뒤 그 수단이 다른 계정으로 옮겨졌거나, 스태프 계정을 더는 쓸 수 없는 것을 봤다(트랜잭션을 되돌려 다시 한다, 밖으로 나가지 않는다) */
 class AccountMoved extends Error {
   constructor() {
-    super('잠근 뒤 로그인 수단이 다른 계정으로 옮겨졌다');
+    super('잠근 뒤 로그인 수단의 계정이 바뀌었다');
     this.name = 'AccountMoved';
   }
 }
@@ -252,7 +252,7 @@ export class CreateSession {
         return await this.store.transaction(fn);
       } catch (e) {
         if (!(e instanceof AccountMoved)) throw e;
-        if (attempt >= MAX_LOGIN_MOVES) throw new SessionError('UNAVAILABLE', '로그인하는 동안 로그인 수단이 계속 옮겨졌다');
+        if (attempt >= MAX_LOGIN_MOVES) throw new SessionError('UNAVAILABLE', '로그인하는 동안 로그인 수단의 계정이 계속 바뀌었다');
       }
     }
   }
@@ -422,6 +422,8 @@ export class CreateSession {
     // 계정을 찾은 뒤 잠그기 전에 탈퇴가 끝났을 수 있다(새 맥락 리뷰 M1): 잠근 뒤 상태를 다시 본다. 탈퇴로 로그인 수단 연결도 지워졌으니
     // 그 계정에 세션·기기를 만들지 않고 새 계정으로 간다(바로 재가입, identity §8)
     const status = await tx.accountStatusOf(accountId);
+    // 스태프는 팬 계정 길로 가지 않는다. 처음부터 다시 하면 #staffLogin이 지금 상태로 새 스태프 계정을 만들거나 거절한다
+    if (kind === 'staff' && (again === null || status !== 'ACTIVE')) throw new AccountMoved();
     return again !== null && status !== 'DELETED' && status !== 'MERGED';
   }
 
