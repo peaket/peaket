@@ -409,7 +409,7 @@ describe('F025-SET 명령 5의 실행·되돌리기(유스케이스, B6)', () =>
     const execute = new ExecuteCommand(store);
     return { audit, store, create: new CreateCommand(store, execute), decide: new DecideCommand(store, execute), revert: new RevertCommand(store) };
   };
-  /** 명령 5를 commander가 내고 다른 commander가 승인한다(2인, control-tower §3 명령 5) */
+  /** 명령 5를 commander가 내고 다른 관리자(여기서는 commander)가 승인한다(2인, control-tower §3 명령 5) */
   const botLevel = async (f: ReturnType<typeof fixture>, params: Record<string, unknown>, nowMs: number) => {
     const c = await f.create.execute({ type: 'BOT_LEVEL', reason: '봇 급증', params, requestedBy: REQUESTER, requestedRole: 'commander', nowMs, actor: actor(REQUESTER) });
     expect(c.state).toBe('PENDING_APPROVAL');

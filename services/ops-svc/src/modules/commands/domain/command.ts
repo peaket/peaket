@@ -146,17 +146,17 @@ const COMMANDER_ONLY = ['commander'] as const;
 
 /**
  * 명령 유형별 역할(B3-H01, docs/features/control-tower.md §3·§4, POL-021·POL-038).
- * 킬스위치·자동화 정지·봇 강도는 commander만 요청·승인·재시도한다. 판매 중지·재개는 operator 이상이 요청하고
+ * 킬스위치·자동화 정지는 commander만 요청·승인·재시도한다. 판매 중지·재개는 operator 이상이 요청하고
  * 요청자가 아닌 commander가 승인한다(POL-038 ⑩, ADR-0123 결정 2).
- * Degraded Mode(명령 6)는 commander가 요청하고 요청자 아닌 operator 이상이 승인한다(control-tower §3 6행, ADR-0349 결정 6.
- * 명령 5의 같은 어긋남은 BAT-365). 회차 취소(EVENT_CANCEL)는 2인 승인을 유지하되 문서처럼 operator 이상이 승인한다.
+ * 봇 강도(명령 5)와 Degraded Mode(명령 6)는 commander가 요청·재시도하고 요청자 아닌 operator 이상이 승인한다(control-tower §3 5·6행,
+ * ADR-0349 결정 6). 회차 취소(EVENT_CANCEL)는 2인 승인을 유지하되 문서처럼 operator 이상이 승인한다.
  */
 const COMMAND_ROLE_POLICY: Readonly<Record<CommandType, CommandRolePolicy>> = {
   ADMISSION_TARGET: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
   ADMISSION_PAUSE: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
   KILL_SWITCH: { requesterRoles: COMMANDER_ONLY, approverRoles: COMMANDER_ONLY },
   BLOCK_ASN_IP: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
-  BOT_LEVEL: { requesterRoles: COMMANDER_ONLY, approverRoles: COMMANDER_ONLY },
+  BOT_LEVEL: { requesterRoles: COMMANDER_ONLY, approverRoles: ALL_ROLES },
   DEGRADED_MODE: { requesterRoles: COMMANDER_ONLY, approverRoles: ALL_ROLES },
   LOBBY_BANNER: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
   LOG_LEVEL: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },

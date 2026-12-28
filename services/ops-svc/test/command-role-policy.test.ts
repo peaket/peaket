@@ -30,6 +30,8 @@ const OTHER = '0193a000-0000-7000-8000-000000000003';
  * 판매 중지·재개는 operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(POL-038 ⑩, ADR-0123 결정 2).
  */
 const COMMANDER_ONLY: readonly CommandType[] = ['AUTOMATION_STOP', 'BOT_LEVEL', 'DEGRADED_MODE', 'KILL_SWITCH'];
+/** commander가 요청하고 요청자 아닌 operator 이상이 승인하는 명령 5·6(control-tower §3) */
+const COMMANDER_REQUESTS_OPERATOR_APPROVES: readonly CommandType[] = ['BOT_LEVEL', 'DEGRADED_MODE'];
 /** 거둔 명령(소유자 결정 D25-8 라2): 아무도 요청하거나 승인하지 못한다 */
 const RETIRED: readonly CommandType[] = ['EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME'];
 /** 판매 중지·재개: 요청은 operator 이상, 승인은 commander만 */
@@ -57,7 +59,7 @@ const input = (type: CommandType, over: Record<string, unknown> = {}) => ({
 });
 
 describe('B3-H01 명령 유형별 역할', () => {
-  test('정책 표가 모든 명령 유형을 덮고 commander 전용 유형은 요청이 commander이며, 판매 중지·재개는 operator 이상 요청·commander 승인이고, 승인은 명령 6만 요청자 아닌 operator 이상이다', () => {
+  test('정책 표가 모든 명령 유형을 덮고 commander 전용 유형은 요청이 commander이며, 판매 중지·재개는 operator 이상 요청·commander 승인이고, 명령 5·6의 승인은 요청자 아닌 operator 이상이다', () => {
     for (const type of COMMAND_TYPES) {
       const policy = commandModule.rolePolicyOf(type);
       if (RETIRED.includes(type)) {
@@ -66,14 +68,16 @@ describe('B3-H01 명령 유형별 역할', () => {
       }
       expect(policy.requesterRoles.length).toBeGreaterThan(0);
       expect(policy.approverRoles.length).toBeGreaterThan(0);
-      // 명령 6(Degraded Mode·결제 감내 모드)은 정본이 'commander 요청 + 요청자 아닌 operator 이상 1인 승인'이다
-      // (control-tower §3 6행, payment §2.2, ADR-0349 결정 6). 나머지는 승인자가 요청 가능 역할의 부분집합이다
-      // (승인만 열린 역할이 생기면 2인 분리가 깨진다). 명령 5의 같은 정본 어긋남은 BAT-365가 고친다(감독 결정 2026-11-22).
-      if (type === 'DEGRADED_MODE') continue;
+      // 명령 5(봇 강도)와 6(Degraded Mode·결제 감내 모드)은 정본이 'commander 요청 + 요청자 아닌 operator 이상 1인 승인'이다
+      // (control-tower §3 5·6행, payment §2.2, ADR-0349 결정 6). 나머지는 승인자가 요청 가능 역할의 부분집합이다
+      // (승인만 열린 역할이 생기면 2인 분리가 깨진다).
+      if (COMMANDER_REQUESTS_OPERATOR_APPROVES.includes(type)) continue;
       expect(policy.approverRoles.every((role) => policy.requesterRoles.includes(role))).toBe(true);
     }
-    expect(requesterRolesOf('DEGRADED_MODE')).toEqual(['commander']);
-    expect([...approverRolesOf('DEGRADED_MODE')].sort()).toEqual(['commander', 'operator']);
+    for (const type of COMMANDER_REQUESTS_OPERATOR_APPROVES) {
+      expect(requesterRolesOf(type), type).toEqual(['commander']);
+      expect([...approverRolesOf(type)].sort(), type).toEqual(['commander', 'operator']);
+    }
     const commanderOnly = COMMAND_TYPES.filter((type) => requesterRolesOf(type).join(',') === 'commander');
     expect([...commanderOnly].sort()).toEqual([...COMMANDER_ONLY].sort());
     // 판매 중지·재개는 operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(POL-038 ⑩, ADR-0123 결정 2).
@@ -129,6 +133,30 @@ describe('B3-H01 명령 유형별 역할', () => {
       slug: 'command-role-forbidden',
     });
     expect((await f.store.find(legacy.commandId))?.state).toBe('PENDING_APPROVAL');
+  });
+
+  test('C-T4 명령 5(봇 강도)는 commander가 요청하고 operator가 승인·반려하며, operator는 요청·재시도하지 못하고 요청자 본인은 승인하지 못한다', async () => {
+    const f = fixture();
+    const params = { level: 'AGGRESSIVE' };
+    await expect(f.create.execute(input('BOT_LEVEL', { params, requestedRole: 'operator' }))).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });
+
+    const created = await f.create.execute(input('BOT_LEVEL', { params }));
+    expect(viewOf(created, principal(APPROVER, 'operator')).canApprove).toBe(true);
+    expect(viewOf(created, principal(APPROVER, 'viewer')).canApprove).toBe(false);
+    expect(viewOf(created, principal(REQUESTER, 'commander')).canApprove).toBe(false);
+    await expect(f.decide.approve({ commandId: created.commandId, approverRef: APPROVER, approverRole: 'viewer', nowMs: NOW + 1 })).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });
+    // 요청한 뒤 역할이 operator로 바뀐 본인도 승인하지 못한다
+    for (const approverRole of ['commander', 'operator']) {
+      await expect(f.decide.approve({ commandId: created.commandId, approverRef: REQUESTER, approverRole, nowMs: NOW + 1 }), approverRole).rejects.toMatchObject({ status: 403, slug: 'command-requester-cannot-approve' });
+    }
+    const approved = await f.decide.approve({ commandId: created.commandId, approverRef: APPROVER, approverRole: 'operator', nowMs: NOW + 2 });
+    expect(approved).toMatchObject({ state: 'APPROVED', approvals: [APPROVER] });
+
+    const second = await f.create.execute(input('BOT_LEVEL', { params }));
+    const rejected = await f.decide.reject({ commandId: second.commandId, approverRef: APPROVER, approverRole: 'operator', reason: '근거 부족', nowMs: NOW + 3 });
+    expect(rejected.state).toBe('REJECTED');
+
+    await expect(f.retry.execute({ commandId: created.commandId, actor: actor(OTHER, 'operator'), nowMs: NOW + 4 })).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });
   });
 
   test('operator는 판매 중지·재개를 승인·반려할 수 없고, 요청자 본인도 승인하지 못하며, 다른 commander가 승인·반려한다', async () => {

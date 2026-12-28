@@ -151,11 +151,12 @@ describe('AZ-T10 실제 DB의 2인 분리', () => {
     const id = json(await post('/v1/ops/commands', requester, { type: 'BOT_LEVEL', reason: '분리', params: { level: 'RELAXED' } })).commandId as string;
     const self = await post(`/v1/ops/commands/${id}/approvals`, requester, {});
     expect([self.statusCode, slug(self)]).toEqual([403, expect.stringMatching(/command-requester-cannot-approve$/)]);
-    const low = await post(`/v1/ops/commands/${id}/approvals`, identity.ops('operator'), {});
-    expect([low.statusCode, slug(low)]).toEqual([403, expect.stringMatching(/command-role-forbidden$/)]);
+    const low = await post(`/v1/ops/commands/${id}/approvals`, identity.ops('viewer'), {});
+    expect(low.statusCode).toBe(403);
     expect(await count('select count(*) as n from command_approval where command_id = $1', [id])).toBe(0);
     expect(await count("select count(*) as n from command_actor where command_id = $1 and side = 'APPROVER'", [id])).toBe(0);
-    const approver = identity.ops('commander');
+    // 명령 5는 요청자가 아닌 operator 이상이 승인한다(control-tower §3)
+    const approver = identity.ops('operator');
     const both = await Promise.all([post(`/v1/ops/commands/${id}/approvals`, approver, {}), post(`/v1/ops/commands/${id}/approvals`, approver, {})]);
     expect(both.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     expect(await count('select count(*) as n from command_approval where command_id = $1', [id])).toBe(1);

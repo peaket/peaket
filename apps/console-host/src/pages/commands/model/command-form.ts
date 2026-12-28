@@ -265,8 +265,8 @@ export function commandBodyOf(draft: CommandDraft): CommandBody | null {
 
 /** 요청(되돌리기·다시 시도도 같다)이 commander만인 유형(ops-svc COMMAND_ROLE_POLICY의 requesterRoles) */
 const COMMANDER_REQUEST = new Set(['KILL_SWITCH', 'BOT_LEVEL', 'DEGRADED_MODE', 'AUTOMATION_STOP']);
-/** 승인이 commander만인 유형(같은 표의 approverRoles). 명령 5는 정본이 operator 이상이지만 서버가 아직 commander만 받는다 */
-const COMMANDER_APPROVE = new Set(['KILL_SWITCH', 'BOT_LEVEL', 'AUTOMATION_STOP', 'SALE_STOP', 'SALE_RESUME']);
+/** 승인이 commander만인 유형(같은 표의 approverRoles). 명령 5·6은 요청만 commander이고 승인은 operator 이상이다 */
+const COMMANDER_APPROVE = new Set(['KILL_SWITCH', 'AUTOMATION_STOP', 'SALE_STOP', 'SALE_RESUME']);
 
 export const isOperatorOrAbove = (role: ConsoleRole): boolean => role === 'operator' || role === 'commander';
 export const canRequestType = (role: ConsoleRole, type: string): boolean => (COMMANDER_REQUEST.has(type) ? role === 'commander' : isOperatorOrAbove(role));

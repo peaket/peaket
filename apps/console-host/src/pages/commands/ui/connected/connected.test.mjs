@@ -317,7 +317,10 @@ test('SCR-030 ④ 승인하지 못하는 까닭은 역할·이미 결정·요청
   const { approvalBlockOf } = await import('../../model/command-actions.ts');
   const why = (over, who) => approvalBlockOf(commandState({ type: 'BOT_LEVEL', state: 'PENDING_APPROVAL', canApprove: false, ...over }), { role: 'commander', myAccountId: 'acc-me', ...who });
   assert.equal(why({ canApprove: true }), null);
-  assert.equal(why({}, { role: 'operator' }), '이 명령의 승인은 commander만 할 수 있습니다');
+  assert.equal(why({ type: 'SALE_STOP' }, { role: 'operator' }), '이 명령의 승인은 commander만 할 수 있습니다');
+  // 봇 강도는 commander가 요청하고 operator도 승인한다(control-tower §3 명령 5)
+  assert.equal(why({ canApprove: true }, { role: 'operator' }), null);
+  assert.equal(why({ approvals: ['acc-me'] }, { role: 'operator' }), '이미 이 명령을 승인하거나 반려했습니다');
   assert.equal(why({ approvals: ['acc-me'] }), '이미 이 명령을 승인하거나 반려했습니다');
   assert.equal(why({}), '요청자 본인은 승인할 수 없습니다');
   // 되돌리기 요청은 유형과 상관없이 operator 이상이 승인하므로, 막혔다면 요청한 본인이다

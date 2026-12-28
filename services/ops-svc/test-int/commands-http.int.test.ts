@@ -52,7 +52,7 @@ describe('/v1/ops/commands 실제 DB HTTP', () => {
     expect((await post(`/v1/ops/commands/${commandId}/approvals`, viewer, {})).statusCode).toBe(403);
   });
 
-  test('GAT110_commander_접수와_다른_commander_승인은_실제_DB에_남고_목록에는_params가_없다', async () => {
+  test('GAT110_commander_접수와_operator_승인은_실제_DB에_남고_목록에는_params가_없다', async () => {
     const requester = identity.ops('commander');
     const operator = identity.ops('operator');
     const created = await post('/v1/ops/commands', requester, { type: 'BOT_LEVEL', reason: '봇 급증', params: { level: 'AGGRESSIVE' } });
@@ -68,12 +68,12 @@ describe('/v1/ops/commands 실제 DB HTTP', () => {
     expect(item).toBeTruthy();
     expect(item).not.toHaveProperty('params');
 
-    expect((await post(`/v1/ops/commands/${body.commandId}/approvals`, operator, {})).statusCode).toBe(403);
-    const commander = identity.ops('commander');
-    const approved = await post(`/v1/ops/commands/${body.commandId}/approvals`, commander, {});
+    // 요청자 본인은 승인하지 못하고, 명령 5는 다른 operator 이상이 승인한다(control-tower §3)
+    expect((await post(`/v1/ops/commands/${body.commandId}/approvals`, requester, {})).statusCode).toBe(403);
+    const approved = await post(`/v1/ops/commands/${body.commandId}/approvals`, operator, {});
     expect(approved.statusCode).toBe(200);
     // 명령 5(BOT_LEVEL)는 설정형이라 실행기 없는 조립에서도 승인 뒤 바로 ACKED다(ADR-0365 결정 9·13). 2인 승인 기록은 그대로 남는다
-    expect(JSON.parse(approved.payload)).toMatchObject({ commandId: body.commandId, state: 'ACKED', approvals: [commander['x-user-id']] });
+    expect(JSON.parse(approved.payload)).toMatchObject({ commandId: body.commandId, state: 'ACKED', approvals: [operator['x-user-id']] });
 
     const row = await db.db.execute(sql`select state from ops_command where id = ${body.commandId}::uuid`);
     expect((row.rows[0] as { state: string }).state).toBe('ACKED');

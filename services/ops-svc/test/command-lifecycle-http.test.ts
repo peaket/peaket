@@ -241,13 +241,15 @@ describe('AZ-T10 2인 승인 분리', () => {
     const id = idOf(await h.post('/v1/ops/commands', h.withToken(requester), { type: 'BOT_LEVEL', reason: '분리 시험', params: { level: 'STANDARD' } }));
     const self = await h.post(`/v1/ops/commands/${id}/approvals`, h.withToken(requester), {});
     expect([self.statusCode, slug(self)]).toEqual([403, expect.stringMatching(/command-requester-cannot-approve$/)]);
-    // 명령 5는 commander만 승인한다(control-tower §3): operator는 403
-    const operator = h.identity.ops('operator');
-    const low = await h.post(`/v1/ops/commands/${id}/approvals`, h.withToken(operator), {});
-    expect([low.statusCode, slug(low)]).toEqual([403, expect.stringMatching(/command-role-forbidden$/)]);
     expect(h.store.actors().filter((a) => a.commandId === id && a.side === 'APPROVER')).toEqual([]);
-    // 같은 사람이 동시에 두 번: 하나만 200, 다른 하나는 409
-    const approver = h.identity.ops('commander');
+    // 판매 중지는 commander만 승인한다(POL-038 ⑩): operator는 403
+    const operator = h.identity.ops('operator');
+    const saleStop = idOf(await h.post('/v1/ops/commands', h.withToken(requester), { type: 'SALE_STOP', reason: '분리 시험', params: { eventId: randomUUID() } }));
+    const low = await h.post(`/v1/ops/commands/${saleStop}/approvals`, h.withToken(operator), {});
+    expect([low.statusCode, slug(low)]).toEqual([403, expect.stringMatching(/command-role-forbidden$/)]);
+    expect(h.store.actors().filter((a) => a.commandId === saleStop && a.side === 'APPROVER')).toEqual([]);
+    // 명령 5는 요청자가 아닌 operator 이상이 승인한다(control-tower §3). 같은 사람이 동시에 두 번: 하나만 200, 다른 하나는 409
+    const approver = operator;
     const both = await Promise.all([h.post(`/v1/ops/commands/${id}/approvals`, h.withToken(approver), {}), h.post(`/v1/ops/commands/${id}/approvals`, h.withToken(approver), {})]);
     expect(both.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     const again = await h.post(`/v1/ops/commands/${id}/approvals`, h.withToken(approver), {});
