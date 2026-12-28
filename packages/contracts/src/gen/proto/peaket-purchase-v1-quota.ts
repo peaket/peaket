@@ -24,6 +24,11 @@ export const purchaseV1Quota: Record<string, unknown> = {
                     "event_id": {
                       "type": "string",
                       "id": 2
+                    },
+                    "pids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 3
                     }
                   }
                 },

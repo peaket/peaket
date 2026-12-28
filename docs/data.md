@@ -1010,6 +1010,12 @@ erDiagram
         int used "지금 보유 좌석 수. 판매 확정은 READ COMMITTED 트랜잭션에서 used + n <= limit_count 조건부 UPDATE로 늘리고, 승인 실패로 PENDING을 지우는 같은 트랜잭션에서 지운 좌석 수만큼 되돌린다(0 밑으로 내려가지 않는다, 소유자 결정 2026-11-11, open-items 88·89번)"
         int limit_count "그 회차의 1인 한도. 첫 판매 확정 때 회차 판매 정책 스냅샷에서 채우고, 스냅샷이 없으면 판매를 거절한다(소유자 결정 2026-11-11, open-items 90번)"
     }
+    withdrawn_buyer {
+        uuid event_id PK
+        text pid PK "탈퇴한 사람의 식별값(identity_verification.pid의 base64url). 다시 가입한 계정의 1인 한도에 잇는다(ADR-0633)"
+        uuid account_id PK "앞 계정. 산 수는 그 계정의 purchase_quota.used를 읽는다"
+        timestamptz delete_at "그 회차의 판매 종료. 지나면 정비 withdrawn-buyer-purge가 지운다"
+    }
     sale_control {
         text scope "PLATFORM|EVENT(ADR-0103)"
         uuid event_id "scope가 EVENT일 때만"

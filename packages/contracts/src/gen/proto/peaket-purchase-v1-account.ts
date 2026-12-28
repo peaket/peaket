@@ -286,6 +286,11 @@ export const purchaseV1Account: Record<string, unknown> = {
                     "account_id": {
                       "type": "string",
                       "id": 1
+                    },
+                    "pids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 2
                     }
                   }
                 },

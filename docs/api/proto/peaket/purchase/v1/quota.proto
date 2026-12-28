@@ -16,6 +16,8 @@ message CheckPurchaseQuotaRequest {
   string account_id = 1;
   // 확인할 회차(event_id, UUID)
   string event_id = 2;
+  // 그 사람의 식별값(pid. 전환 기간이면 옛 pid도). 탈퇴한 앞 계정으로 산 수를 used에 더하는 데만 쓴다(ADR-0633). 비면 이 계정이 산 수만 본다
+  repeated string pids = 3;
 }
 
 message CheckPurchaseQuotaResponse {
@@ -23,6 +25,6 @@ message CheckPurchaseQuotaResponse {
   bool exhausted = 1;
   // 그 회차의 1인 한도(좌석맵 판 perAccountLimit)
   int32 limit = 2;
-  // 지금까지 확정·결제대기로 잡힌 좌석 수(purchase_quota.used, 행이 없으면 0)
+  // 지금까지 확정·결제대기로 잡힌 좌석 수(purchase_quota.used, 행이 없으면 0). 다시 가입한 사람이면 앞 계정으로 산 수를 더한다(ADR-0633)
   int32 used = 3;
 }

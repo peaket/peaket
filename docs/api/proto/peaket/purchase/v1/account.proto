@@ -201,6 +201,9 @@ message QuoteAccountWithdrawalResponse {
 message ProcessAccountWithdrawalRequest {
   // 탈퇴하는 계정(소문자 UUID)
   string account_id = 1;
+  // 그 계정의 사람 식별값(pid. 전환 기간이면 옛 pid도). 본인확인 전이면 빈다. 판매 중인 회차에서 산 표가 남았을 때만
+  // 판매가 끝날 때까지 회차와 함께 남겨, 다시 가입한 계정의 1인 한도에 잇는다(ADR-0633, POL-011)
+  repeated string pids = 2;
 }
 
 enum WithdrawalParticipantState {
