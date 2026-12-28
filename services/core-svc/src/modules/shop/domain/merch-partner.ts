@@ -101,6 +101,16 @@ export interface PartnerItemState {
   returnReceivedAt: string | null;
 }
 
+/** 송장 한 건을 쓴다. expectedVersion은 If-Match의 판이고, 없으면(CSV 묶음) 보지 않는다 */
+export interface ShipmentWrite {
+  promoterId: string;
+  itemId: string;
+  carrier: string;
+  trackingNo: string;
+  expectedVersion?: number | undefined;
+  nowMs: number;
+}
+
 export type PartnerShipmentOutcome = { kind: 'updated'; state: PartnerItemState } | { kind: 'not-found' } | { kind: 'state-conflict' } | { kind: 'version-mismatch' };
 
 /** 송장 CSV 한 행(해석 결과). preFailed는 형식이 틀렸거나 파일 안에서 중복된 행이다 */
@@ -133,11 +143,10 @@ const TRACKING_NO = /^[0-9A-Za-z-]{8,30}$/;
 /** 그 항목의 If-Match 판. 표에 판 칸이 없어 메모리 어댑터가 넣은 값 또는 행 xmin이다 */
 export const versionOf = (item: Pick<ShopOrderItem, 'version'>): number => item.version ?? 1;
 
-/** 목록에 싣는 받는 분(가린 값). 택배가 아니거나, 값이 없거나, 볼 수 있는 기간이 아니면 null이다(POL-023) */
+/** 목록에 싣는 받는 분이나 수거할 분(가린 값). 값이 없거나, 볼 수 있는 기간이 아니면 null이다(POL-023) */
 export function recipientOf(row: Pick<PartnerItemRow, 'item' | 'recipientName' | 'recipientPhone'>, nowMs: number): { nameMasked: string; phoneMasked: string } | null {
-  if (row.item.fulfillment !== 'DELIVERY') return null;
   if (row.recipientName === null || row.recipientPhone === null) return null;
-  if (deliveryRetentionOf([row.item], nowMs).kind !== 'open') return null;
+  if (addressRetentionOf(row.item.fulfillment, [row.item], nowMs).kind !== 'open') return null;
   return { nameMasked: maskName(row.recipientName), phoneMasked: maskPhone(row.recipientPhone) };
 }
 
@@ -171,6 +180,15 @@ const arrivedAtMs = (i: DeliveryProgress): number | null => {
   return i.shippedAt ? i.shippedAt.getTime() + ASSUMED_DELIVERY_DAYS * 24 * 60 * 60 * 1000 : null;
 };
 
+/** 반품이 끝나지 않았다. 현장에서 받은 상품은 이동안만 수거지를 본다(ADR-0630) */
+const isReturnOpen = (i: Pick<ShopOrderItem, 'status'>): boolean => i.status === 'RETURN_REQUESTED' || i.status === 'RETURN_RECEIVED' || i.status === 'DISPUTED';
+
+/** 이 주문의 이름·연락처·주소를 지금 볼 수 있는가. 택배는 배송지, 현장 수령은 반품의 수거지다 */
+export function addressRetentionOf(fulfillment: ShopOrder['fulfillment'], items: readonly DeliveryProgress[], nowMs: number): DeliveryRetention {
+  if (fulfillment === 'DELIVERY') return deliveryRetentionOf(items, nowMs);
+  return fulfillment === 'PICKUP' && items.some(isReturnOpen) ? { kind: 'open', endsAt: null } : { kind: 'unneeded' };
+}
+
 /** 주문별 배송지(openapi PartnerMerchDeliveryAddress) */
 export interface PartnerDeliveryAddress {
   orderId: string;
@@ -188,12 +206,12 @@ export interface DeliveryOrder extends Pick<ShopOrder, 'orderId' | 'fulfillment'
 
 export type DeliveryView = { kind: 'found'; address: PartnerDeliveryAddress } | { kind: 'not-found' } | { kind: 'ended' };
 
-/** 볼 배송지가 없는 까닭(현장 수령·결제 전·보내기 전 취소·값 없음)은 가르지 않고 모두 not-found다 */
+/** 볼 배송지가 없는 까닭(반품하지 않는 현장 수령·결제 전·보내기 전 취소·값 없음)은 가르지 않고 모두 not-found다 */
 export function deliveryViewOf(order: DeliveryOrder | undefined, nowMs: number): DeliveryView {
-  if (order === undefined || order.fulfillment !== 'DELIVERY' || order.status !== 'PAID') return { kind: 'not-found' };
+  if (order === undefined || order.status !== 'PAID') return { kind: 'not-found' };
   const { recipientName, recipientPhone, deliveryAddress } = order;
   if (recipientName === null || recipientPhone === null || deliveryAddress === null) return { kind: 'not-found' };
-  const retention = deliveryRetentionOf(order.items, nowMs);
+  const retention = addressRetentionOf(order.fulfillment, order.items, nowMs);
   if (retention.kind === 'unneeded') return { kind: 'not-found' };
   if (retention.kind === 'ended') return { kind: 'ended' };
   return { kind: 'found', address: { orderId: order.orderId, recipientName, recipientPhone, address: deliveryAddress, retentionEndsAt: retention.endsAt?.toISOString() ?? null } };

@@ -920,6 +920,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       stored.returnTrackingNo = i.returnTrackingNo ?? null;
       Object.assign(stored, { returnRequestedAt: new Date(i.nowMs), returnReceivedAt: null, returnAcceptedAt: null, returnResolvedAt: null, rejectReason: null, returnFee });
     }
+    if (i.pickup) Object.assign(this.orders.get(i.orderId)!, i.pickup);
     this.#remember(once, `return:${i.orderId}`);
     this.writes++;
     return { kind: 'created', orderId: i.orderId };

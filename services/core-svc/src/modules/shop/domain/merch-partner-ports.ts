@@ -2,7 +2,7 @@
 // 테넌트(promoterId)는 인증 가드가 준 값만 쓰고, 다른 테넌트의 주문·항목은 없는 것과 같은 404로 다룬다.
 import type { IdempotencyRef as IdempotencyRequest } from './merch-order.js';
 import type { DeliveryExportedEvent, DeliveryViewedEvent } from './merch-delivery-access.js';
-import type { DeliveryView, PartnerItemFilter, PartnerItemPage, PartnerItemRow, PartnerItemState, PartnerPickupResult, PartnerShipmentOutcome, PartnerStats, PartnerStatsQuery, ShipmentImportResult, ShipmentImportRow } from './merch-partner.js';
+import type { DeliveryView, PartnerItemFilter, PartnerItemPage, PartnerItemRow, PartnerItemState, PartnerPickupResult, PartnerShipmentOutcome, PartnerStats, PartnerStatsQuery, ShipmentImportResult, ShipmentImportRow, ShipmentWrite } from './merch-partner.js';
 
 export interface MerchPartnerStore {
   /** 주문 항목 한 페이지(커서: 주문 시각 내림차순, 항목 ID) */
@@ -20,14 +20,9 @@ export interface MerchPartnerStore {
    * 송장 등록(I3). expectedVersion이 있으면 그 판일 때만 바꾼다(If-Match). 없으면 판을 보지 않는다(CSV 묶음).
    * READY면 SHIPPED로 바꾸고 SHIPPED면 송장만 고친다. 조건이 맞지 않으면 상태를 바꾸지 않는다.
    */
-  setShipment(i: {
-    promoterId: string;
-    itemId: string;
-    carrier: string;
-    trackingNo: string;
-    expectedVersion?: number | undefined;
-    nowMs: number;
-  }): Promise<PartnerShipmentOutcome>;
+  setShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome>;
+  /** 반품 송장. 반품 요청 상태에서만 쓰고, 함께 요청한(한 상자로 오는) 항목에 같은 송장을 적는다. 상태는 그대로다(ADR-0630) */
+  setReturnShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome>;
   /** 반품 도착 확인(I11). 같은 키 다시 오기는 처음 응답을 그대로 돌려준다 */
   receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; buyerPaidShipping?: boolean; nowMs: number }): Promise<PartnerItemState>;
   /** 반품 거절(I13). 같은 키 다시 오기는 처음 응답을 그대로 돌려준다 */

@@ -7,10 +7,6 @@ import { uuidv7, type Clock, type IdempotencyRequest } from '@peaket/platform';
 import {
   checkOrderLines,
   checkPerAccountLimit,
-  consentRequired,
-  contactRequired,
-  contactUnavailable,
-  consentVersionOutdated,
   dependencyUnavailable,
   MERCH_ORDER_NUMBER_DAILY_MAX,
   merchOrderInProgress,
@@ -33,8 +29,9 @@ import {
   stockKeyTtlSeconds,
 } from '../domain/merch-order.js';
 import { kstDateOf } from '../domain/business-day.js';
-import { type AccountPhonesPort, type HeldTicketsPort, HeldTicketsUnavailable, type MerchStock, type ReserveResult, type ShopOrderStore, StockUnavailable } from '../domain/merch-ports.js';
+import { type AccountPhonesPort, type DeliveryColumns, type HeldTicketsPort, HeldTicketsUnavailable, type MerchStock, type ReserveResult, type ShopOrderStore, StockUnavailable } from '../domain/merch-ports.js';
 import type { Fulfillment } from '../domain/product.js';
+import { DeliveryDetails, type DeliveryInput, type ProvisionConsent } from './delivery-details.js';
 import { replayMismatch, type ShopLogger, type ShopSignals, silentShopLogger } from './shop-signals.js';
 
 export interface MerchOrderDeps {
@@ -42,10 +39,7 @@ export interface MerchOrderDeps {
   stock: MerchStock;
   held: HeldTicketsPort;
   clock: Clock;
-  /**
-   * 계정에 등록한 휴대폰 번호(ADR-0503). 있으면 택배 받는 분 연락처를 본문 대신 이 값으로 채운다(없음 422 contact-required, 답 없음 503 contact-unavailable).
-   * 없는 조립(메모리 시험)은 본문 번호를 쓰고, 본문에도 없으면 422 contact-required다
-   */
+  /** 택배 받는 분 연락처(DeliveryDetails) */
   accountPhones?: AccountPhonesPort;
   /** 택배 주문의 동의 문안 판(PEAKET_MERCH_CONSENT_VERSION). 없으면 택배 주문은 503 */
   consentVersion: string | undefined;
@@ -57,9 +51,8 @@ export type CreateShopOrderInput =
   | {
       fulfillment: 'DELIVERY';
       items: OrderLineInput[];
-      /** recipientPhone은 쓰지 않는다(옛 화면 호환, 계정 번호로 채운다, ADR-0503) */
-      delivery: { recipientName: string; recipientPhone?: string | undefined; postalCode: string; address: string; addressDetail?: string | undefined };
-      consents?: { provisionToSeller?: boolean | undefined; consentVersion?: string | undefined } | undefined;
+      delivery: DeliveryInput;
+      consents?: ProvisionConsent | undefined;
     }
   | { fulfillment: 'PICKUP'; items: OrderLineInput[]; pickupSlotId: string };
 
@@ -77,9 +70,11 @@ interface Held {
 
 export class CreateMerchOrder {
   readonly #log: ShopLogger;
+  readonly #delivery: DeliveryDetails;
 
   constructor(private readonly d: MerchOrderDeps) {
     this.#log = d.logger ?? silentShopLogger;
+    this.#delivery = new DeliveryDetails({ consentVersion: d.consentVersion, logger: this.#log, ...(d.accountPhones ? { accountPhones: d.accountPhones } : {}) });
   }
 
   /** 굿즈 주문(택배·현장 수령) */
@@ -91,23 +86,10 @@ export class CreateMerchOrder {
     const products = await this.#products(lines);
     checkOrderLines('shop', input.fulfillment, lines, products, nowMs);
     let eventId: string | null = null;
-    let delivery: Pick<ShopOrder, 'consentVersion' | 'recipientName' | 'recipientPhone' | 'deliveryAddress'> = { consentVersion: null, recipientName: null, recipientPhone: null, deliveryAddress: null };
+    let delivery: DeliveryColumns = { consentVersion: null, recipientName: null, recipientPhone: null, deliveryAddress: null };
     let pickupSlotId: string | null = null;
     if (input.fulfillment === 'DELIVERY') {
-      const c = input.consents;
-      if (!c || c.provisionToSeller !== true || !c.consentVersion) throw consentRequired();
-      if (this.d.consentVersion === undefined) {
-        this.#log.error({ kind: 'merch-consent-version-unset', severity: 'SEV2' }, 'PEAKET_MERCH_CONSENT_VERSION이 없어 택배 주문을 받지 못했다');
-        throw dependencyUnavailable();
-      }
-      if (c.consentVersion !== this.d.consentVersion) throw consentVersionOutdated();
-      const a = input.delivery;
-      delivery = {
-        consentVersion: c.consentVersion,
-        recipientName: a.recipientName,
-        recipientPhone: await this.#recipientPhone(accountId, a.recipientPhone),
-        deliveryAddress: [a.postalCode, a.address, a.addressDetail].filter((x) => x !== undefined && x !== '').join(' '),
-      };
+      delivery = await this.#delivery.resolve(accountId, input.delivery, input.consents);
     } else {
       const slot = await this.#pickupSlot(accountId, input.pickupSlotId, lines, nowMs);
       eventId = slot.eventId;
@@ -131,24 +113,6 @@ export class CreateMerchOrder {
     if (!held.includes(ticketId.toLowerCase())) throw orderNotFound();
     const none = { consentVersion: null, recipientName: null, recipientPhone: null, deliveryAddress: null };
     return this.#create({ path: 'addon', accountId, fulfillment: 'WALLET', lines, products, eventId, delivery: none, pickupSlotId: null, linkedTicketId: ticketId.toLowerCase(), once, nowMs });
-  }
-
-  /** 택배 받는 분 연락처: 계정에 등록한 휴대폰 번호(ADR-0503). 포트가 없는 조립만 본문 번호를 쓴다. 번호는 로그에 남기지 않는다 */
-  async #recipientPhone(accountId: string, bodyPhone: string | undefined): Promise<string> {
-    if (!this.d.accountPhones) {
-      if (bodyPhone === undefined || bodyPhone === '') throw contactRequired();
-      return bodyPhone;
-    }
-    const r = await this.d.accountPhones.phoneOf(accountId);
-    if (r.status === 'UNAVAILABLE') {
-      this.#log.warn({ kind: 'merch-contact-unavailable' }, '계정 연락처를 확인하지 못해 택배 주문을 받지 못했다');
-      throw contactUnavailable();
-    }
-    if (r.status !== 'OK') throw contactRequired();
-    // 주문 행은 숫자만 둔다(계약 MerchDelivery.recipientPhone 꼴과 같다)
-    const digits = r.phone.replace(/[^0-9]/g, '');
-    if (!/^[0-9]{8,12}$/.test(digits)) throw contactRequired();
-    return digits;
   }
 
   async #products(lines: readonly OrderLineInput[]): Promise<Map<string, OrderableProduct>> {
@@ -193,7 +157,7 @@ export class CreateMerchOrder {
     lines: OrderLineInput[];
     products: Map<string, OrderableProduct>;
     eventId: string | null;
-    delivery: Pick<ShopOrder, 'consentVersion' | 'recipientName' | 'recipientPhone' | 'deliveryAddress'>;
+    delivery: DeliveryColumns;
     pickupSlotId: string | null;
     linkedTicketId: string | null;
     once: IdempotencyRequest;

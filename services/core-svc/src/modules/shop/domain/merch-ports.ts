@@ -343,6 +343,8 @@ export interface RefundRow {
   reason: string;
   status: 'REQUESTED' | 'CANCEL_PENDING' | 'CANCELLED' | 'REJECTED';
   createdAtMs: number;
+  /** 환급이 끝난 때. 끝나지 않았으면 null이거나 없다 */
+  refundedAtMs?: number | null;
   alerted: boolean;
   /** 미수령(UNCLAIMED)·구매자 취소(USER_CANCEL)·반품(RETURN). 0030 이전 행은 UNCLAIMED다 */
   kind: RefundKind;
@@ -389,12 +391,17 @@ export interface NewCancellation {
 }
 
 /** 반품 요청 만들기. 결제사를 부르지 않고 계좌도 받지 않는다 */
+/** 주문의 배송지 칸(택배 배송지, 현장 수령 반품의 수거지)과 그 제공 동의의 판 */
+export type DeliveryColumns = Pick<ShopOrder, 'consentVersion' | 'recipientName' | 'recipientPhone' | 'deliveryAddress'>;
+
 export interface NewReturn {
   orderId: string;
   accountId: string;
   itemIds: string[];
   reason: ReturnReason;
   returnTrackingNo?: string | undefined;
+  /** 현장 수령 주문의 수거지. 주문의 배송지 칸에 적는다(ADR-0630) */
+  pickup?: DeliveryColumns | undefined;
   nowMs: number;
   entryOpensAtMs?: number | undefined;
 }

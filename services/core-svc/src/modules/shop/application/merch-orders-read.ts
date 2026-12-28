@@ -16,6 +16,7 @@ import {
   returnableOf,
   type ShopOrderDetail,
 } from '../domain/merch-order.js';
+import { trackingPartsOf } from '../domain/merch-partner.js';
 import type { MerchPayments, RefundRow, ShopOrderStore } from '../domain/merch-ports.js';
 import type { MerchReturnStore } from '../domain/merch-return.js';
 
@@ -82,6 +83,12 @@ function summaryOf(d: ShopOrderDetail) {
   };
 }
 
+/** 저장 칸은 `택배사:번호`다. 화면에는 나눠 준다 */
+function shipmentOf(stored: string | null | undefined): { carrier?: string; trackingNo: string } {
+  const { carrier, number } = trackingPartsOf(stored);
+  return { ...(carrier === null ? {} : { carrier }), trackingNo: number ?? '' };
+}
+
 export class MerchOrdersRead {
   constructor(private readonly d: MerchReadDeps) {}
 
@@ -108,14 +115,15 @@ export class MerchOrdersRead {
         status: i.status,
         unitPrice: i.unitAmount,
         options: i.optionSnapshot.options,
-        shipment: i.shippedAt === null || i.shippedAt === undefined ? null : { trackingNo: i.trackingNo ?? '', ...(i.deliveredAt ? { deliveredAt: i.deliveredAt.toISOString() } : {}) },
+        shipment: i.shippedAt === null || i.shippedAt === undefined ? null : { ...shipmentOf(i.trackingNo), ...(i.deliveredAt ? { deliveredAt: i.deliveredAt.toISOString() } : {}) },
         pickedUpAt: i.pickedUpAt?.toISOString() ?? null,
         cancellable: i.status === 'READY' && (i.fulfillment !== 'WALLET' || entryMs === undefined || nowMs < entryMs),
         returnable: returnableOf(i, i.eventEndsAt, nowMs),
         returnDueAt: returnDueAtMs(i) === null ? null : new Date(returnDueAtMs(i)!).toISOString(),
         defectReturnDueAt: defectReturnDueAtMs(i) === null ? null : new Date(defectReturnDueAtMs(i)!).toISOString(),
         returnReason: i.returnReason ?? null,
-        returnTrackingNo: i.returnTrackingNo ?? null,
+        returnTrackingNo: trackingPartsOf(i.returnTrackingNo).number,
+        returnCarrier: trackingPartsOf(i.returnTrackingNo).carrier,
       })),
       refunds: ((await this.d.refunds?.refundsOf(d.order.orderId)) ?? []).flatMap(refundViewOf),
       shippingFee: d.order.shippingFee,
@@ -130,7 +138,7 @@ export class MerchOrdersRead {
         d.order.fulfillment === 'PICKUP' && d.order.status === 'PAID' && this.d.voucher !== undefined && d.items.some((i) => i.fulfillment === 'PICKUP' && i.status === 'READY')
           ? { code: this.d.voucher.codeOf(d.order.orderId) }
           : null,
-      ...(d.order.fulfillment === 'DELIVERY'
+      ...(d.order.fulfillment !== 'WALLET'
         ? { returnPolicy: { returnShippingFee: Math.max(0, ...returnFees), returnAddress: products.find((p) => p.returnAddress !== null)?.returnAddress ?? '' } }
         : {}),
     };

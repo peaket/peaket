@@ -25,7 +25,8 @@ export class MerchReturns {
         this.d.logger.warn({ kind: 'merch-return-refund', orderId, err: err instanceof Error ? err.name : 'unknown' }, '반품 환급을 만들지 못했다(다음 바퀴에 다시 한다)');
       }
     }
-    return { refunds, cases: await this.d.store.openDelayCases(this.d.clock.now(), BATCH) };
+    const now = this.d.clock.now();
+    return { refunds, cases: (await this.d.store.openDelayCases(now, BATCH)) + (await this.d.store.openLateRefundCases(now, BATCH)) };
   }
 
   find(itemId: string): Promise<MerchReturnFact | undefined> {

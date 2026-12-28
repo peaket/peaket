@@ -3,11 +3,12 @@ import { sql } from 'drizzle-orm';
 import { type Clock, type Database, type DbTransaction, uuidv7, writeOutbox } from '@peaket/platform';
 import { caseRequestOutbox } from '../../../support/index.js';
 import type { ShopOrderDetail, ShopOrderItem } from '../../domain/merch-order.js';
-import { decisionsFor, MERCH_RETURN_CASE, type MerchReturnFact, type MerchReturnStore, planReturnRefund, rejectionOf, RETURN_ARRIVAL_DELAY_MS, type ReturnDecision, type ReturnUpdate, statusAfterAccept, statusAfterDeny } from '../../domain/merch-return.js';
+import { decisionsFor, MERCH_RETURN_CASE, mayBeLateRefund, type MerchReturnFact, type MerchReturnStore, planReturnRefund, rejectionOf, RETURN_ARRIVAL_DELAY_MS, type ReturnDecision, type ReturnUpdate, statusAfterAccept, statusAfterDeny } from '../../domain/merch-return.js';
 import type { RefundRow } from '../../domain/merch-ports.js';
 import { itemOf, orderOf, refundOf } from './drizzle-merch-orders.js';
 
 type Row = Record<string, unknown>;
+const dateOf = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
 const rowsOf = (r: { rows: unknown[] }): Row[] => r.rows as Row[];
 
 /** 환급해도 되는 반품(isReturnAccepted와 같은 조건) */
@@ -63,13 +64,30 @@ export class DrizzleMerchReturnStore implements MerchReturnStore {
     });
   }
 
+  async openLateRefundCases(nowMs: number, limit: number): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const seen = rowsOf(
+        await tx.execute(sql`
+          update merch_refund f set late_checked_at = ${new Date(nowMs)} where f.id in (
+            select id from merch_refund where kind = 'RETURN' and status = 'CANCELLED' and late_checked_at is null
+            order by updated_at limit ${limit} for update skip locked)
+          returning f.item_ids[1] as item_id, f.updated_at as refunded_at,
+            (select max(i.return_received_at) from merch_order_item i where i.id = any(f.item_ids)) as received_at`),
+      );
+      const late = seen.filter((r) => r.received_at !== null && mayBeLateRefund(dateOf(r.received_at).getTime(), dateOf(r.refunded_at).getTime()));
+      await writeOutbox(tx, this.clock, late.map((r) => caseRequestOutbox({ eventKey: uuidv7(this.clock), kind: 'COMPENSATION_PENDING', sourceId: String(r.item_id), category: MERCH_RETURN_CASE, followUp: false, createdAtMs: nowMs })));
+      return late.length;
+    });
+  }
+
   async find(itemId: string): Promise<MerchReturnFact | undefined> {
     const row = rowsOf(
       await this.db.db.execute(sql`select i.*, o.order_number, o.id as merch_order_id from merch_order_item i join merch_order o on o.id = i.order_id where i.id = ${itemId} and i.return_requested_at is not null`),
     )[0];
     if (!row) return undefined;
     const i = itemOf(row);
-    return factOf(i, orderOf({ ...row, id: row.merch_order_id, status: 'PAID' }).orderNumber);
+    const refund = (await this.refundsOf(i.orderId)).find((r) => r.kind === 'RETURN' && r.itemIds.includes(itemId));
+    return factOf(i, orderOf({ ...row, id: row.merch_order_id, status: 'PAID' }).orderNumber, refund);
   }
 
   async decide(i: { itemId: string; decision: ReturnDecision; nowMs: number }): Promise<'OK' | 'NOT_FOUND' | 'CONFLICT'> {
@@ -118,7 +136,7 @@ export class DrizzleMerchReturnStore implements MerchReturnStore {
 }
 
 /** 항목 하나를 CS가 판단할 모양으로. 메모리 저장소도 쓴다 */
-export function factOf(i: ShopOrderItem, orderNumber: string): MerchReturnFact {
+export function factOf(i: ShopOrderItem, orderNumber: string, refund: RefundRow | undefined): MerchReturnFact {
   return {
     itemId: i.itemId,
     orderId: i.orderId,
@@ -130,6 +148,8 @@ export function factOf(i: ShopOrderItem, orderNumber: string): MerchReturnFact {
     status: i.status,
     reason: i.returnReason ?? '',
     requestedAtMs: i.returnRequestedAt?.getTime() ?? 0,
+    receivedAtMs: i.returnReceivedAt?.getTime() ?? null,
+    refund: refund?.status === 'CANCELLED' && refund.refundedAtMs ? { amount: refund.amount, refundedAtMs: refund.refundedAtMs, waitedForAccount: !!refund.replacesRefundId } : null,
     rejection: rejectionOf(i.rejectReason),
     ticketLinked: i.ticketLinked,
     decisions: decisionsFor(i),

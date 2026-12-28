@@ -37,6 +37,8 @@ export function merchReturnService(o: MerchReturnGrpcOptions): GrpcServiceBindin
         reason: f.reason,
         ticket_linked: f.ticketLinked,
         requested_at: stampOf(f.requestedAtMs),
+        ...(f.receivedAtMs === null ? {} : { received_at: stampOf(f.receivedAtMs) }),
+        ...(f.refund ? { refunded_at: stampOf(f.refund.refundedAtMs), refund_amount: f.refund.amount, waited_for_account: f.refund.waitedForAccount } : {}),
         reject_reason_code: f.rejection?.reasonCode ?? '',
         reject_evidence: f.rejection?.evidence ?? '',
         decisions: [...f.decisions],

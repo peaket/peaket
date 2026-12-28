@@ -23,7 +23,8 @@ export { MerchPayment, type MerchPaymentDeps, type PaymentAttemptView } from './
 export { MerchPaymentResults, type MerchResultsDeps, type ResultsTick } from './application/merch-payment-results.js';
 export { MerchCancel, type CancellationBody, type CancellationView, type MerchCancelDeps } from './application/merch-cancel.js';
 export { MerchRefundAccount, type MerchRefundAccountDeps, type MerchRefundAccountInput } from './application/merch-refund-account.js';
-export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './application/merch-return.js';
+export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './application/merch-return.js'
+export { DeliveryDetails } from './application/delivery-details.js';
 export { MerchRefundRetry, type MerchRefundRetryDeps, type RefundRetryTick, REFUND_RETRY_BATCH } from './application/merch-refund-retry.js';
 export { ShopRefundOps, type ShopRefundOpsDeps } from './application/shop-refund-ops.js';
 export { MERCH_REFUND_OP_KINDS, MERCH_REFUND_OPS_ACTIONS, evaluateMerchRefundOp, type MerchRefundOpConfirmResult, type MerchRefundOpKind, type MerchRefundOpRearmResult, type MerchRefundOpRow, type MerchRefundOpWriteResult, type MerchRefundOpsAction, type MerchRefundOpsCheckQuery, type MerchRefundOpsCheckView, type MerchRefundOpsConfirmRequest, type MerchRefundOpsResendRequest, type MerchRefundOpsSnapshot, type MerchRefundOpsVerdict } from './domain/merch-refund-ops.js';
@@ -129,7 +130,7 @@ export type { StockChange } from './domain/ports.js';
 export { shopGuard, toPlatformProblem } from './application/shop-problems.js';
 // 반품의 환급·분쟁·지연(ADR-0628)
 export { MerchReturns, type ReturnNotices } from './application/merch-returns.js';
-export { decisionsFor, MERCH_RETURN_STORE, type MerchReturnFact, type MerchReturnStore, planReturnRefund, RETURN_ARRIVAL_DELAY_MS, returnFeeOf, type ReturnDecision, type ReturnUpdate } from './domain/merch-return.js';
+export { decisionsFor, mayBeLateRefund, MERCH_RETURN_STORE, type MerchReturnFact, type MerchReturnStore, planReturnRefund, RETURN_ARRIVAL_DELAY_MS, returnFeeOf, type ReturnDecision, type ReturnUpdate } from './domain/merch-return.js';
 export { DrizzleMerchReturnStore } from './adapters/db/drizzle-merch-returns.js';
 export { MemoryMerchReturnStore } from './adapters/memory-merch-returns.js';
 export { merchReturnService } from './inbound/merch-returns.grpc.js';

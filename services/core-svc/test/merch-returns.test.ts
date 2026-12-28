@@ -4,6 +4,7 @@ import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import {
   type CancelOutcome,
+  DeliveryDetails,
   MemoryMerchPartnerStore,
   MemoryMerchPayments,
   MemoryMerchReturnStore,
@@ -14,6 +15,8 @@ import {
   MerchRefundRetry,
   MerchReturn,
   MerchReturns,
+  mayBeLateRefund,
+  type ReturnBody,
   type ReturnUpdate,
   type ShopOrder,
   type ShopOrderItem,
@@ -21,9 +24,13 @@ import {
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-12-28T10:07:13.417+09:00');
+const CONSENT = '2026-10-30';
 const FEE = 3_000;
 const SHIPPING = 2_500;
 const PROMOTER = randomUUID();
+
+/** 현장에서 받은 상품을 거둘 곳 */
+const PICKUP = { pickup: { recipientName: '박수거', postalCode: '04524', address: '서울 중구 세종대로 110', addressDetail: '3층' }, consents: { provisionToSeller: true, consentVersion: CONSENT } };
 
 interface Line {
   price?: number;
@@ -64,12 +71,16 @@ function shop(o: { lines?: Line[]; order?: Partial<ShopOrder>; item?: Partial<Sh
   const returns = new MerchReturns({ store, clock, logger });
   const partnerStore = new MemoryMerchPartnerStore(orders);
   const partner = new MerchPartner({ store: partnerStore, clock });
+  const delivery = new DeliveryDetails({ consentVersion: CONSENT, logger, accountPhones: { phoneOf: async () => ({ status: 'OK', phone: '010-1234-5678' }) } });
   const read = new MerchOrdersRead({ store: orders, payments, clock, refunds: store });
   const once = (operation: string) => ({ accountRef: order.accountId, operation, key: randomUUID(), requestHash: Buffer.alloc(32) }) as never;
   const retry = new MerchRefundRetry({ store: orders, payments, clock, logger });
   return {
     clock, order, items, orders, payments, store, returns, partnerStore, warnings,
-    ask: (n: number[], reason: 'CHANGE_OF_MIND' | 'DEFECT_OR_MISMATCH' = 'CHANGE_OF_MIND') => new MerchReturn({ store: orders, read, clock }).run(order.accountId, order.orderId, { itemIds: n.map((i) => items[i]!.itemId), reason }, once('RETURN_MERCH_ORDER')),
+    ask: (n: number[], reason: 'CHANGE_OF_MIND' | 'DEFECT_OR_MISMATCH' = 'CHANGE_OF_MIND', pickup: Partial<ReturnBody> = order.fulfillment === 'PICKUP' ? PICKUP : {}) => new MerchReturn({ store: orders, read, delivery, clock }).run(order.accountId, order.orderId, { itemIds: n.map((i) => items[i]!.itemId), reason, ...pickup }, once('RETURN_MERCH_ORDER')),
+    sendInvoice: (n: number, trackingNo: string, version = items[n]!.version ?? 1) => partner.returnShipment(PROMOTER, items[n]!.itemId, { carrier: 'CJ', trackingNo }, `"${version}"`),
+    listed: async () => (await partner.items(PROMOTER, { limit: 50 })).items,
+    address: () => partner.delivery(PROMOTER, { accountId: randomUUID(), sessionId: randomUUID(), role: 'partner_member', clientIp: '127.0.0.1' }, order.orderId),
     arrive: (n: number, buyerPaidShipping = false) => partner.confirmArrival(PROMOTER, items[n]!.itemId, { buyerPaidShipping }, once('RETURN_MERCH_ORDER')),
     reject: (n: number) => partner.rejectArrival(PROMOTER, items[n]!.itemId, { reasonCode: 'DAMAGED_BY_BUYER', evidence: '모서리가 찢어짐' }, once('RETURN_MERCH_ORDER')),
     settle: async (outcome: CancelOutcome = 'CANCELLED') => {
@@ -222,5 +233,83 @@ describe('P-T86 거절과 지연을 CS가 판단한다', () => {
     });
     expect(told).toEqual([s.items[1]!.itemId]);
     expect(s.warnings).toHaveLength(1);
+  });
+});
+
+describe('P-T89 현장에서 받은 상품의 수거지와 반품 송장', () => {
+  const pickedUp = (lines?: Line[]) =>
+    shop({ ...(lines ? { lines } : {}), order: { fulfillment: 'PICKUP', recipientName: null, recipientPhone: null, deliveryAddress: null, consentVersion: null }, item: { status: 'PICKED_UP', shippedAt: null, deliveredAt: null, pickedUpAt: new Date(NOW - DAY) } });
+
+  test('P-T89 ① 수거지와 제공 동의가 없으면 받지 않고, 받으면 계정에 등록한 번호와 함께 판매자에게 보인다', async () => {
+    const s = pickedUp();
+    await expect(s.address()).rejects.toMatchObject({ status: 404 });
+    await expect(s.ask([0], 'CHANGE_OF_MIND', {})).rejects.toMatchObject({ status: 422, type: 'return-pickup-required' });
+    await expect(s.ask([0], 'CHANGE_OF_MIND', { pickup: PICKUP.pickup })).rejects.toMatchObject({ status: 422, type: 'consent-required' });
+    await expect(s.ask([0], 'CHANGE_OF_MIND', { ...PICKUP, consents: { provisionToSeller: true, consentVersion: '2020-01-01' } })).rejects.toMatchObject({ type: 'consent-version-outdated' });
+    expect(s.status(0)).toBe('PICKED_UP');
+    await s.ask([0]);
+    expect(await s.address()).toMatchObject({ recipientName: '박수거', recipientPhone: '01012345678', address: '04524 서울 중구 세종대로 110 3층', retentionEndsAt: null });
+    expect((await s.listed())[0]!.recipient).toEqual({ nameMasked: '박*거', phoneMasked: '010-****-5678' });
+  });
+
+  test('P-T89 ② 반품이 끝나면 수거지를 더 보이지 않는다', async () => {
+    const s = pickedUp();
+    await s.ask([0]);
+    await s.arrive(0);
+    expect(await s.address()).toMatchObject({ recipientName: '박수거' });
+    await s.settle();
+    expect(s.status(0)).toBe('REFUNDED');
+    await expect(s.address()).rejects.toMatchObject({ status: 404 });
+    expect((await s.listed())[0]!.recipient).toBeNull();
+  });
+
+  test('P-T89 ③ 택배 주문은 배송지로 가므로 보낸 수거지를 버린다', async () => {
+    const s = shop();
+    await s.ask([0], 'CHANGE_OF_MIND', PICKUP);
+    expect(await s.address()).toMatchObject({ recipientName: '김피켓', address: '서울' });
+  });
+
+  test('P-T89 ④ 반품 송장은 함께 요청한 상품에 적히고 구매자도 본다. 상태는 그대로고, 옛 판과 도착 뒤에는 받지 않는다', async () => {
+    const s = shop({ lines: [{}, {}, {}] });
+    await expect(s.sendInvoice(0, '123456789012')).rejects.toMatchObject({ status: 409 });
+    await s.ask([0, 1]);
+    const old = s.items[0]!.version ?? 1;
+    await s.sendInvoice(0, '123456789012');
+    expect((await s.detail()).items.map((i) => [i.status, i.returnCarrier, i.returnTrackingNo])).toEqual([
+      ['RETURN_REQUESTED', 'CJ', '123456789012'],
+      ['RETURN_REQUESTED', 'CJ', '123456789012'],
+      ['DELIVERED', null, null],
+    ]);
+    await expect(s.sendInvoice(0, '999999999999', old)).rejects.toMatchObject({ status: 412 });
+    await s.arrive(0);
+    await expect(s.sendInvoice(0, '999999999999')).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe('P-T90 기한을 넘긴 환급', () => {
+  /** 월요일(2026-12-28)에 도착을 확인하고 days일 뒤에 환급한다 */
+  const refundedAfter = async (days: number) => {
+    const s = shop({ lines: [{}, {}] });
+    await s.ask([0, 1]);
+    await s.arrive(0);
+    await s.arrive(1);
+    s.clock.advance(days * DAY);
+    await s.settle();
+    return s;
+  };
+
+  test('P-T90 ① 받은 날부터 3영업일을 넘긴 환급만 배상 대기 건을 한 번 열고, 건은 환급한 금액과 때를 읽는다', async () => {
+    const inTime = await refundedAfter(3);
+    expect(await inTime.returns.tick()).toEqual({ refunds: 0, cases: 0 });
+    const late = await refundedAfter(4);
+    expect(await late.returns.tick()).toEqual({ refunds: 0, cases: 1 });
+    expect(await late.returns.tick()).toEqual({ refunds: 0, cases: 0 });
+    expect(late.store.lateCases).toHaveLength(1);
+    expect(await late.returns.find(late.store.lateCases[0]!)).toMatchObject({ receivedAtMs: NOW, refund: { amount: 20_000 + SHIPPING - FEE, refundedAtMs: NOW + 4 * DAY, waitedForAccount: false }, decisions: [] });
+  });
+
+  test('P-T90 ② 주말은 기한에 세지 않는다', () => {
+    const friday = Date.parse('2026-12-18T10:00:00+09:00');
+    expect([5, 6].map((d) => mayBeLateRefund(friday, friday + d * DAY))).toEqual([false, true]);
   });
 });

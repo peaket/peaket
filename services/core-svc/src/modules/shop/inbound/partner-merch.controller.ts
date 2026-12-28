@@ -23,6 +23,9 @@ import {
   ListPartnerMerchOrderItemsResponse,
   ListPartnerMerchOrderStatsQueryParams,
   ListPartnerMerchOrderStatsResponse,
+  PutPartnerMerchOrderItemReturnShipmentBody,
+  PutPartnerMerchOrderItemReturnShipmentParams,
+  PutPartnerMerchOrderItemReturnShipmentResponse,
   PutPartnerMerchOrderItemShipmentBody,
   PutPartnerMerchOrderItemShipmentParams,
   PutPartnerMerchOrderItemShipmentResponse,
@@ -153,6 +156,23 @@ export class PartnerMerchController {
   ) {
     const ifMatch = request.headers['if-match'];
     const state = await shopGuard(() => this.merch.shipment(tenantOf(me), p.itemId, body, typeof ifMatch === 'string' ? ifMatch : undefined));
+    void reply.header('etag', `"${state.version}"`);
+    return state;
+  }
+
+  @Put('merch-order-items/:itemId/inbound-shipment')
+  @HttpCode(200)
+  @ContractRouteSchema({ params: PutPartnerMerchOrderItemReturnShipmentParams, body: PutPartnerMerchOrderItemReturnShipmentBody, responses: { 200: PutPartnerMerchOrderItemReturnShipmentResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  async returnShipment(
+    @ContractParams(PutPartnerMerchOrderItemReturnShipmentParams) p: z.output<typeof PutPartnerMerchOrderItemReturnShipmentParams>,
+    @ContractBody(PutPartnerMerchOrderItemReturnShipmentBody) body: z.output<typeof PutPartnerMerchOrderItemReturnShipmentBody>,
+    @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const ifMatch = request.headers['if-match'];
+    const state = await shopGuard(() => this.merch.returnShipment(tenantOf(me), p.itemId, body, typeof ifMatch === 'string' ? ifMatch : undefined));
     void reply.header('etag', `"${state.version}"`);
     return state;
   }

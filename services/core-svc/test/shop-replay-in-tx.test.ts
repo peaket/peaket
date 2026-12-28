@@ -10,6 +10,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { fakeClock, type IdempotencyRequest } from '@peaket/platform';
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
+  DeliveryDetails,
   CreateMerchOrder,
   type CreateShopOrderInput,
   MemoryHeldTickets,
@@ -119,7 +120,7 @@ function harness() {
     pay: new MerchPayment({ store, stock, payments, clock, logger: log }),
     cancel: new MerchCancel({ store, payments, reauth, clock, logger: log }),
     refundAccount: new MerchRefundAccount({ store, payments, reauth, clock, logger: log }),
-    ret: new MerchReturn({ store, read, clock, logger: log }),
+    ret: new MerchReturn({ store, read, delivery: new DeliveryDetails({ consentVersion: '2026-10-30', logger: log }), clock, logger: log }),
   };
 }
 
@@ -423,7 +424,7 @@ describe('AZ-T17 ⑥ 굿즈 작업의 트랜잭션 안 재생 대조', () => {
       }
     }
     const itemIds = [...h.store.items.values()].filter((i) => i.orderId === O1).map((i) => i.itemId);
-    const retBody = { itemIds, reason: 'CHANGE_OF_MIND' } as const;
+    const retBody = { itemIds, reason: 'CHANGE_OF_MIND', pickup: { recipientName: '박수거', recipientPhone: '01012345678', postalCode: '04524', address: '서울 중구' }, consents: { provisionToSeller: true, consentVersion: '2026-10-30' } } as const;
     const K6 = once(C, OP.ret);
     const detail = await h.read.get(C, O1);
     const notFound = await foreign404(O1);

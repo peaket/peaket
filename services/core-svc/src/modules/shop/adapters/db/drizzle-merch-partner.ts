@@ -3,7 +3,7 @@
 // 파트너 쓰기의 멱등 기록은 플랫폼 IdempotencyStore를 같은 트랜잭션의 첫 쓰기로 쓰고, 결과 참조에는 처음 응답 JSON을 담는다.
 import { sql, type SQL } from 'drizzle-orm';
 import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest, uuidv7, writeOutbox } from '@peaket/platform';
-import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../../domain/merch-order.js';
+import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertReturnShipmentAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../../domain/merch-order.js';
 import type { DeliveryExportedEvent, DeliveryViewedEvent } from '../../domain/merch-delivery-access.js';
 import type {
   DeliveryView,
@@ -17,6 +17,7 @@ import type {
   PartnerStatsQuery,
   ShipmentImportResult,
   ShipmentImportRow,
+  ShipmentWrite,
 } from '../../domain/merch-partner.js';
 import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf } from '../../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../../domain/merch-partner-ports.js';
@@ -212,10 +213,10 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
         await tx.execute(sql`
           ${ITEM_SELECT}
           where o.id = ${q.orderId} and o.promoter_id = ${q.promoterId} and i.promoter_id = ${q.promoterId}
-            and i.fulfillment = 'DELIVERY' and o.fulfillment = 'DELIVERY' and o.status = 'PAID'`),
+            and o.status = 'PAID'`),
       ).map(partnerRowOf);
       const order = rows[0];
-      const view = deliveryViewOf(order && { ...order, orderId: q.orderId, fulfillment: 'DELIVERY', status: 'PAID', items: rows.map((r) => r.item) }, q.nowMs);
+      const view = deliveryViewOf(order && { ...order, orderId: q.orderId, fulfillment: order.item.fulfillment, status: 'PAID', items: rows.map((r) => r.item) }, q.nowMs);
       if (view.kind === 'found') await writeOutbox(tx, this.clock, [outboxRow]);
       return view;
     });
@@ -230,7 +231,7 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
    * 송장 등록(I3). 항목을 잠그고 READY·SHIPPED일 때만 쓴다. 보낸 판이 있으면 지금 판(xmin)과 같아야 한다.
    * READY면 SHIPPED로 옮기고, SHIPPED면 송장 값만 고친다(잘못 넣은 송장 고치기).
    */
-  async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {
+  async setShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome> {
     return this.db.transaction(async (tx) => {
       const locked = await this.#locked(tx, i.promoterId, i.itemId);
       if (!locked) return { kind: 'not-found' };
@@ -248,6 +249,26 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
           where id = ${i.itemId}
           returning status, tracking_no, return_received_at, xmin::text::bigint as version`),
       )[0]!;
+      return { kind: 'updated', state: stateOf(updated, i.itemId, locked.orderId) };
+    });
+  }
+
+  async setReturnShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome> {
+    return this.db.transaction(async (tx) => {
+      const locked = await this.#locked(tx, i.promoterId, i.itemId);
+      if (!locked) return { kind: 'not-found' };
+      try {
+        assertReturnShipmentAllowed(locked);
+      } catch {
+        return { kind: 'state-conflict' };
+      }
+      if (i.expectedVersion !== undefined && i.expectedVersion !== locked.version) return { kind: 'version-mismatch' };
+      const updated = rowsOf(
+        await tx.execute(sql`
+          update merch_order_item set return_tracking_no = ${storedTracking(i.carrier, i.trackingNo)}
+          where order_id = ${locked.orderId} and return_requested_at = ${locked.returnRequestedAt} and status = 'RETURN_REQUESTED'
+          returning id, status, tracking_no, return_received_at, xmin::text::bigint as version`),
+      ).find((r) => String(r.id) === i.itemId)!;
       return { kind: 'updated', state: stateOf(updated, i.itemId, locked.orderId) };
     });
   }

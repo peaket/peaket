@@ -3,7 +3,7 @@
 // 멱등 기록은 (계정, 작업, 키) → (지문, 결과 참조 JSON)이고, 결과 참조에는 처음 응답을 그대로 담아 같은 응답을 돌려준다.
 import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
-import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../domain/merch-order.js';
+import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertReturnShipmentAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../domain/merch-order.js';
 import type { DeliveryAccessEvent, DeliveryExportedEvent, DeliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import type {
   DeliveryView,
@@ -17,6 +17,7 @@ import type {
   PartnerStatsQuery,
   ShipmentImportResult,
   ShipmentImportRow,
+  ShipmentWrite,
 } from '../domain/merch-partner.js';
 import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../domain/merch-partner-ports.js';
@@ -236,7 +237,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
 
   async viewDelivery(q: { promoterId: string; orderId: string; nowMs: number }, access: DeliveryViewedEvent): Promise<DeliveryView> {
     const order = this.orders.orders.get(q.orderId);
-    const items = [...this.orders.items.values()].filter((i) => i.orderId === q.orderId && i.fulfillment === 'DELIVERY');
+    const items = [...this.orders.items.values()].filter((i) => i.orderId === q.orderId);
     const view = deliveryViewOf(order?.promoterId === q.promoterId ? { ...order, items } : undefined, q.nowMs);
     if (view.kind === 'found') this.#recordAccess(access);
     return view;
@@ -258,7 +259,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     this.accesses.push(access);
   }
 
-  async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {
+  async setShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome> {
     const item = this.#paidItemOf(i.itemId, i.promoterId);
     if (!item) return { kind: 'not-found' };
     try {
@@ -271,6 +272,24 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     if (item.shippedAt === null || item.shippedAt === undefined) item.shippedAt = new Date(i.nowMs);
     if (item.status === 'READY') item.status = 'SHIPPED';
     item.version = versionOf(item) + 1;
+    this.writes++;
+    return { kind: 'updated', state: this.#state(item.itemId) };
+  }
+
+  async setReturnShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome> {
+    const item = this.#paidItemOf(i.itemId, i.promoterId);
+    if (!item) return { kind: 'not-found' };
+    try {
+      assertReturnShipmentAllowed(item);
+    } catch {
+      return { kind: 'state-conflict' };
+    }
+    if (i.expectedVersion !== undefined && versionOf(item) !== i.expectedVersion) return { kind: 'version-mismatch' };
+    for (const x of this.orders.items.values()) {
+      if (x.orderId !== item.orderId || x.status !== 'RETURN_REQUESTED' || x.returnRequestedAt?.getTime() !== item.returnRequestedAt?.getTime()) continue;
+      x.returnTrackingNo = storedTracking(i.carrier, i.trackingNo);
+      x.version = versionOf(x) + 1;
+    }
     this.writes++;
     return { kind: 'updated', state: this.#state(item.itemId) };
   }

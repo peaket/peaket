@@ -18,8 +18,10 @@ import {
   type PartnerItemRow,
   type PartnerItemState,
   type PartnerPickupResult,
+  type PartnerShipmentOutcome,
   type PartnerStats,
   type ShipmentImportResult,
+  type ShipmentWrite,
 } from '../domain/merch-partner.js';
 import { EXPORT_PAGE_ROWS, type ExportFile, MAX_EXPORT_ROWS } from '../domain/export-file.js';
 import { type DeliveryExportFormat, deliveryExportWriter } from './merch-partner-export.js';
@@ -125,17 +127,25 @@ export class MerchPartner {
 
   /** 송장 등록·고치기(If-Match 필수). 없는 항목·남의 항목 404, 잘못된 상태 409, 판이 다르면 412 */
   async shipment(promoterId: string, itemId: string, body: { carrier: string; trackingNo: string }, ifMatch: string | undefined): Promise<PartnerItemState> {
+    return this.#writeShipment((w) => this.d.store.setShipment(w), promoterId, itemId, body, ifMatch);
+  }
+
+  /** 반품 송장 등록·고치기(If-Match 필수). 답은 shipment와 같다 */
+  async returnShipment(promoterId: string, itemId: string, body: { carrier: string; trackingNo: string }, ifMatch: string | undefined): Promise<PartnerItemState> {
+    return this.#writeShipment((w) => this.d.store.setReturnShipment(w), promoterId, itemId, body, ifMatch);
+  }
+
+  async #writeShipment(
+    write: (w: ShipmentWrite) => Promise<PartnerShipmentOutcome>,
+    promoterId: string,
+    itemId: string,
+    body: { carrier: string; trackingNo: string },
+    ifMatch: string | undefined,
+  ): Promise<PartnerItemState> {
     if (ifMatch === undefined) throw preconditionRequired();
     const expectedVersion = versionFromIfMatch(ifMatch);
     if (expectedVersion === undefined) throw preconditionFailed();
-    const out = await this.d.store.setShipment({
-      promoterId,
-      itemId: itemId.toLowerCase(),
-      carrier: body.carrier,
-      trackingNo: body.trackingNo,
-      expectedVersion,
-      nowMs: this.d.clock.now(),
-    });
+    const out = await write({ promoterId, itemId: itemId.toLowerCase(), carrier: body.carrier, trackingNo: body.trackingNo, expectedVersion, nowMs: this.d.clock.now() });
     if (out.kind === 'not-found') throw orderNotFound();
     if (out.kind === 'state-conflict') throw merchItemStateConflict();
     if (out.kind === 'version-mismatch') throw preconditionFailed();
@@ -236,6 +246,7 @@ export class MerchPartner {
 export function itemViewOf(row: PartnerItemRow, nowMs: number) {
   const item = row.item;
   const tracking = trackingPartsOf(item.trackingNo);
+  const returnTracking = trackingPartsOf(item.returnTrackingNo);
   return {
     itemId: item.itemId,
     orderId: item.orderId,
@@ -256,7 +267,8 @@ export function itemViewOf(row: PartnerItemRow, nowMs: number) {
     deliveredAt: item.deliveredAt?.toISOString() ?? null,
     pickedUpAt: item.pickedUpAt?.toISOString() ?? null,
     returnReason: (item.returnReason as string | null | undefined) ?? null,
-    returnTrackingNo: item.returnTrackingNo ?? null,
+    returnTrackingCarrier: returnTracking.carrier,
+    returnTrackingNo: returnTracking.number,
     returnReceivedAt: item.returnReceivedAt?.toISOString() ?? null,
   };
 }

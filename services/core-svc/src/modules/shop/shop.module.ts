@@ -15,6 +15,7 @@ import { MerchPayment } from './application/merch-payment.js';
 import { MerchRefundAccount } from './application/merch-refund-account.js';
 import { MerchRefundRetry } from './application/merch-refund-retry.js';
 import { ShopRefundOps } from './application/shop-refund-ops.js';
+import { DeliveryDetails } from './application/delivery-details.js';
 import { MerchReturn } from './application/merch-return.js';
 import { MerchReturns } from './application/merch-returns.js';
 import { DrizzleMerchReturnStore } from './adapters/db/drizzle-merch-returns.js';
@@ -217,8 +218,9 @@ function useCaseProviders(o: ShopModuleOptions): Provider[] {
     },
     {
       provide: MerchReturn,
-      useFactory: (store: ShopOrderStore, read: MerchOrdersRead, clock: Clock, logger: ShopLogger) => new MerchReturn({ store, read, clock, signals, logger }),
-      inject: [SHOP_ORDER_STORE, MerchOrdersRead, CLOCK, SHOP_LOGGER],
+      useFactory: (store: ShopOrderStore, read: MerchOrdersRead, clock: Clock, consentVersion: string | undefined, logger: ShopLogger) =>
+        new MerchReturn({ store, read, delivery: new DeliveryDetails({ consentVersion, logger, ...(accountPhones ? { accountPhones } : {}) }), clock, signals, logger }),
+      inject: [SHOP_ORDER_STORE, MerchOrdersRead, CLOCK, MERCH_CONSENT_VERSION, SHOP_LOGGER],
     },
     {
       provide: MerchReturns,

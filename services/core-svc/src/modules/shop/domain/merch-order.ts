@@ -245,6 +245,8 @@ export const merchProductUnavailable = () => unprocessable('merch-product-unavai
 export const merchOptionsInvalid = () => unprocessable('merch-options-invalid', '고를 수 없는 옵션입니다');
 export const merchQuantityLimitExceeded = () => unprocessable('merch-quantity-limit-exceeded', '한 계정이 살 수 있는 수량을 넘었습니다');
 export const pickupSlotUnavailable = () => unprocessable('pickup-slot-unavailable', '고를 수 없는 수령 시간대입니다');
+/** 현장 수령 상품의 반품에는 택배가 가지러 갈 주소가 있어야 한다(ADR-0630) */
+export const returnPickupRequired = () => unprocessable('return-pickup-required', '상품을 가지러 갈 주소를 입력해 주세요');
 export const consentRequired = () => unprocessable('consent-required', '동의가 필요합니다');
 /** 계정에 등록한 휴대폰 번호가 없다(주문서의 [휴대폰 인증]으로 등록한다, ADR-0503) */
 export const contactRequired = () => unprocessable('contact-required', '연락처를 등록해 주세요');
@@ -310,8 +312,15 @@ export function assertShipmentAllowed(item: Pick<ShopOrderItem, 'fulfillment' | 
 }
 
 /**
+ * 반품 송장을 받을 수 있는가: 부가 상품이 아니고 RETURN_REQUESTED다(ADR-0630).
+ * @throws ShopProblem 409 merch-item-state-conflict
+ */
+export function assertReturnShipmentAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>): void {
+  if (item.ticketLinked || item.status !== 'RETURN_REQUESTED') throw merchItemStateConflict();
+}
+
+/**
  * 반품 도착 확인(I11)을 받을 수 있는가: 부가 상품이 아니고 RETURN_REQUESTED다.
- * 도착은 택배 반품에만 있는 것이 아니라 현장 수령 반품에도 있다(화면은 택배만 보여 준다).
  * @throws ShopProblem 409 merch-item-state-conflict
  */
 export function assertArrivalConfirmationAllowed(item: Pick<ShopOrderItem, 'status' | 'ticketLinked'>): void {

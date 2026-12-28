@@ -252,6 +252,8 @@ export const merchRefund = pgTable(
     /** 환급액에서 뺀 반품 배송비와, 그 돈을 실은 상품 정산서(0156, ADR-0539) */
     returnFee: integer('return_fee').notNull().default(0),
     returnFeeStatementId: uuid('return_fee_statement_id'),
+    /** 끝난 반품 환급이 법정 기한을 넘겼는지 본 때(0159, ADR-0630) */
+    lateCheckedAt: at('late_checked_at'),
     reason: text('reason').notNull(),
     status: text('status').notNull(),
     /** UNCLAIMED(미수령)·USER_CANCEL(구매자 취소)·RETURN(반품). 0030 이전 행은 UNCLAIMED다 */
@@ -275,6 +277,7 @@ export const merchRefund = pgTable(
     check('merch_refund_amount_check', sql`${t.amount} > 0`),
     check('merch_refund_return_fee_check', sql`${t.returnFee} >= 0 and (${t.returnFee} = 0 or ${t.kind} = 'RETURN')`),
     index('merch_refund_return_idx').on(t.updatedAt).where(sql`${t.kind} = 'RETURN'`),
+    index('merch_refund_late_idx').on(t.updatedAt).where(sql`${t.kind} = 'RETURN' and ${t.status} = 'CANCELLED' and ${t.lateCheckedAt} is null`),
     index('merch_refund_return_fee_idx').on(t.updatedAt).where(sql`${t.returnFee} > 0 and ${t.returnFeeStatementId} is null and ${t.status} = 'CANCELLED'`),
     check('merch_refund_attempts_check', sql`${t.attempts} >= 0`),
     check('merch_refund_replaces_check', sql`${t.replacesRefundId} is null or ${t.replacesRefundId} <> ${t.id}`),

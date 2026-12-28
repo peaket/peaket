@@ -196,6 +196,6 @@ export class ShopOrderController {
     @CurrentPrincipal() me: Principal,
     @IdempotencyRequest() once: IdempotencyRequest,
   ) {
-    return shopGuard(() => this.returnOrder.run(me.accountId, p.orderId, { itemIds: body.itemIds, reason: body.reason, returnTrackingNo: body.returnTrackingNo }, once));
+    return shopGuard(() => this.returnOrder.run(me.accountId, p.orderId, { itemIds: body.itemIds, reason: body.reason, returnTrackingNo: body.returnTrackingNo, pickup: body.pickup, consents: body.consents }, once));
   }
 }

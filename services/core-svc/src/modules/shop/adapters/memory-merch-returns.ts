@@ -1,6 +1,6 @@
 // 반품 뒷일의 메모리 저장소(단위 시험). 굿즈 주문 메모리 저장소의 표를 함께 쓴다.
 import type { ShopOrderItem } from '../domain/merch-order.js';
-import { decisionsFor, isReturnAccepted, type MerchReturnFact, type MerchReturnStore, planReturnRefund, rejectionOf, RETURN_ARRIVAL_DELAY_MS, type ReturnDecision, type ReturnUpdate, statusAfterAccept, statusAfterDeny } from '../domain/merch-return.js';
+import { decisionsFor, isReturnAccepted, mayBeLateRefund, type MerchReturnFact, type MerchReturnStore, planReturnRefund, rejectionOf, RETURN_ARRIVAL_DELAY_MS, type ReturnDecision, type ReturnUpdate, statusAfterAccept, statusAfterDeny } from '../domain/merch-return.js';
 import type { RefundRow } from '../domain/merch-ports.js';
 import { factOf } from './db/drizzle-merch-returns.js';
 import type { MemoryShopOrderStore } from './memory-merch-orders.js';
@@ -8,6 +8,9 @@ import type { MemoryShopOrderStore } from './memory-merch-orders.js';
 export class MemoryMerchReturnStore implements MerchReturnStore {
   /** CS에 넘긴 반품(운영은 Outbox 사건) */
   readonly delayCases: string[] = [];
+  /** 기한을 넘겼을 수 있어 CS에 넘긴 환급의 첫 항목 */
+  readonly lateCases: string[] = [];
+  readonly #lateChecked = new Set<string>();
   readonly #caseOpened = new Set<string>();
 
   constructor(readonly orders: MemoryShopOrderStore) {}
@@ -63,9 +66,19 @@ export class MemoryMerchReturnStore implements MerchReturnStore {
     return due.length;
   }
 
+  async openLateRefundCases(_nowMs: number, limit: number): Promise<number> {
+    const seen = [...this.orders.refunds.values()].filter((r) => r.kind === 'RETURN' && r.status === 'CANCELLED' && !this.#lateChecked.has(r.refundId)).slice(0, limit);
+    const late = seen.filter((r) => mayBeLateRefund(Math.max(...r.itemIds.map((id) => this.orders.items.get(id)!.returnReceivedAt!.getTime())), r.resolvedAtMs!));
+    for (const r of seen) this.#lateChecked.add(r.refundId);
+    this.lateCases.push(...late.map((r) => r.itemIds[0]!));
+    return late.length;
+  }
+
   async find(itemId: string): Promise<MerchReturnFact | undefined> {
     const i = this.orders.items.get(itemId);
-    return i?.returnRequestedAt ? factOf(i, this.orders.orders.get(i.orderId)!.orderNumber) : undefined;
+    if (!i?.returnRequestedAt) return undefined;
+    const refund = (await this.refundsOf(i.orderId)).find((r) => r.kind === 'RETURN' && r.itemIds.includes(itemId));
+    return factOf(i, this.orders.orders.get(i.orderId)!.orderNumber, refund);
   }
 
   async decide(d: { itemId: string; decision: ReturnDecision; nowMs: number }): Promise<'OK' | 'NOT_FOUND' | 'CONFLICT'> {
@@ -81,7 +94,7 @@ export class MemoryMerchReturnStore implements MerchReturnStore {
 
   async refundsOf(orderId: string): Promise<RefundRow[]> {
     const all = [...this.orders.refunds.values()].filter((r) => r.orderId === orderId);
-    return all.filter((r) => !all.some((n) => n.replacesRefundId === r.refundId)).sort((a, b) => a.createdAtMs - b.createdAtMs);
+    return all.filter((r) => !all.some((n) => n.replacesRefundId === r.refundId)).sort((a, b) => a.createdAtMs - b.createdAtMs).map((r) => ({ ...r, refundedAtMs: r.status === 'CANCELLED' ? r.resolvedAtMs : null }));
   }
 
   async updatesSince(sinceMs: number, limit: number): Promise<ReturnUpdate[]> {

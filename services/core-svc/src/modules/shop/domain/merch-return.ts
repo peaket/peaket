@@ -2,9 +2,12 @@
 import { cancelCompletesOrder, fullCancelAmount, isUnconfirmedEscrow, type ReturnReason, type ShopOrderDetail, type ShopOrderItem } from './merch-order.js';
 import type { RefundRow } from './merch-ports.js';
 import type { MerchItemStatus } from './merch.js';
+import { kstDateOf, nextBusinessDay } from './business-day.js';
 
 /** 반품을 요청하고 이만큼 지나도 도착 확인이 없으면 CS에 넘긴다 [가정](ADR-0073) */
 export const RETURN_ARRIVAL_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
+/** 반품을 받은 날부터 이 영업일 안에 환급한다(전자상거래법 §18②) */
+export const RETURN_REFUND_BUSINESS_DAYS = 3;
 /** CS 건의 category. 문의에서 온 분쟁 건과 가른다 */
 export const MERCH_RETURN_CASE = 'MERCH_RETURN';
 /** 반품이 끝나거나 막힌 일을 팬에게 알리는 기간. 이보다 오래된 일은 새로 알리지 않는다 */
@@ -51,6 +54,16 @@ export function planReturnRefund(d: OrderOf, prior: readonly PriorReturnRefund[]
 /** 반품을 요청할 때 정하는 반품 배송비. 단순 변심만 내고, 여러 상품이면 가장 큰 값 하나다(주문 상세가 보이는 값과 같다) */
 export const returnFeeOf = (reason: ReturnReason, fees: readonly (number | null | undefined)[]): number => (reason === 'CHANGE_OF_MIND' ? Math.max(0, ...fees.map((f) => f ?? 0)) : 0);
 
+/**
+ * 받은 날부터 3영업일을 넘겨 환급했을 수 있는가. 공휴일을 몰라 주말만 빼므로 실제보다 넓게 잡는다.
+ * 늦은 날 수와 지연배상금은 공휴일 달력이 있는 ops-svc가 CS 건에서 계산한다(ADR-0630)
+ */
+export function mayBeLateRefund(receivedAtMs: number, refundedAtMs: number): boolean {
+  let due = kstDateOf(receivedAtMs);
+  for (let i = 0; i < RETURN_REFUND_BUSINESS_DAYS; i++) due = nextBusinessDay(due);
+  return kstDateOf(refundedAtMs) > due;
+}
+
 /** 판매자 거절(I13)로 적는 값. 근거 글은 CS만 본다 */
 export interface ReturnRejection {
   readonly reasonCode: string;
@@ -80,6 +93,10 @@ export interface MerchReturnFact {
   readonly status: MerchItemStatus;
   readonly reason: string;
   readonly requestedAtMs: number;
+  /** 판매자가 받은 때(CS가 인정해 받은 것으로 본 때 포함) */
+  readonly receivedAtMs: number | null;
+  /** 끝난 환급. 계좌를 다시 받은 환급이면 waitedForAccount가 참이다 */
+  readonly refund: { readonly amount: number; readonly refundedAtMs: number; readonly waitedForAccount: boolean } | null;
   readonly rejection: ReturnRejection | null;
   /** 부가 상품은 판매자가 도착을 확인하지 않고 CS가 판단한다 */
   readonly ticketLinked: boolean;
@@ -120,6 +137,8 @@ export interface MerchReturnStore {
   openRefund(orderId: string, refundId: string, nowMs: number): Promise<boolean>;
   /** CS에 넘길 반품에 '반품 처리 지연' 건을 연다(부가 상품은 바로, 그 밖은 요청 뒤 RETURN_ARRIVAL_DELAY_MS). 연 수 */
   openDelayCases(nowMs: number, limit: number): Promise<number>;
+  /** 끝난 반품 환급을 한 번씩 보고, 기한을 넘겼을 수 있는 것에 '배상 대기' 건을 연다. 연 수 */
+  openLateRefundCases(nowMs: number, limit: number): Promise<number>;
   find(itemId: string): Promise<MerchReturnFact | undefined>;
   /** 같은 판단을 다시 받으면 'OK', 그 판단을 할 수 없는 상태면 'CONFLICT' */
   decide(i: { itemId: string; decision: ReturnDecision; nowMs: number }): Promise<'OK' | 'NOT_FOUND' | 'CONFLICT'>;

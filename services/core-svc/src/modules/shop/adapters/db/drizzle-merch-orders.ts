@@ -177,6 +177,8 @@ export function refundOf(r: Row): RefundRow {
     status: r.status as RefundRow['status'],
     createdAtMs: d(r.created_at)!.getTime(),
     alerted: r.alerted === true,
+    // 끝난 환급은 다시 고치지 않아 마지막 고친 때가 끝난 때다
+    refundedAtMs: r.status === 'CANCELLED' ? (d(r.updated_at)?.getTime() ?? null) : null,
     kind: (r.kind as RefundRow['kind'] | undefined) ?? 'UNCLAIMED',
     attempts: n(r.attempts ?? 0),
     nextAtMs: d(r.next_at)?.getTime() ?? null,
@@ -1296,6 +1298,10 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
               where id = ${item.itemId} and status = ${item.status} returning id`),
           );
           if (!changed[0]) throw merchReturnNotAllowed();
+        }
+        if (i.pickup) {
+          const p = i.pickup;
+          await tx.execute(sql`update merch_order set consent_version = ${p.consentVersion}, recipient_name = ${p.recipientName}, recipient_phone = ${p.recipientPhone}, delivery_address = ${p.deliveryAddress} where id = ${i.orderId}`);
         }
         return { resultRef: `return:${i.orderId}`, value: { kind: 'created' as const, orderId: i.orderId } };
       }),
