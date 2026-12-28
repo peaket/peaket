@@ -1,5 +1,5 @@
 // SCR-067 봇 판정 표본 검토 연결 화면(FR-049, BAT-197 BOT-080, d5 §7.15).
-// 회차는 화면끼리 이어 쓰는 고른 회차(?event=, ADR-0648), 표본 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다. 디자인 보드(ui/Page.tsx)는 ?state= 미리보기에 남긴다.
+// 회차는 화면끼리 이어 쓰는 고른 회차(?event=, ADR-0650), 표본 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다. 디자인 보드(ui/Page.tsx)는 ?state= 미리보기에 남긴다.
 // 서버가 섞은 순서를 그대로 쓰고(sampleId로 다시 정렬하지 않는다), 표본마다 한 번만 기록한다.
 // 세션 가명·범주·타임라인은 글자 노드로만 그린다(ASVS 3.2.2). 판정·표본을 localStorage·sessionStorage에 두지 않는다.
 import { useQueryClient } from '@tanstack/react-query';

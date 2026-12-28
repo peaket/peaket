@@ -14,6 +14,10 @@ export interface PgBalance {
   observedBy: string | null;
 }
 
+/** 결제 상점. ONSITE는 매표소 단말기다(ADR-0648) */
+export type PgStore = 'STANDARD' | 'ESCROW' | 'ONSITE';
+export const PG_STORE_LABEL: Readonly<Record<PgStore, string>> = { STANDARD: '일반', ESCROW: '에스크로', ONSITE: '현장 단말기' };
+
 export interface BatchRow {
   batchId: string;
   pg: 'TOSS' | 'PORTONE';
@@ -211,6 +215,8 @@ function mapPgBalance(raw: unknown): PgBalance | null {
   };
 }
 
+const pgStoreOf = (v: unknown): PgStore => (v === 'ESCROW' || v === 'ONSITE' ? v : 'STANDARD');
+
 /** 묶음 한 줄. PG·보관 방식이 모르는 값이면 TOSS·STANDARD로 두고, 승인 기한이 없으면 지급일에서 규칙대로 채운다 */
 export function mapBatch(raw: Record<string, unknown>): BatchRow {
   const pg = raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS';
@@ -382,7 +388,7 @@ export function holdLabel(reason: string | null): string {
 
 /** '토스페이먼츠 에스크로 상점'. 포트원은 상점을 나누지 않는다 */
 export const storeLabel = ({ pg, pgStore }: Pick<BatchRow, 'pg' | 'pgStore'>): string =>
-  pg === 'PORTONE' ? '포트원' : `토스페이먼츠 ${pgStore === 'ESCROW' ? '에스크로' : '일반'} 상점`;
+  pg === 'PORTONE' ? '포트원' : `토스페이먼츠 ${PG_STORE_LABEL[pgStore]} 상점`;
 
 /** 판매자. 상호를 모르면 모른다고 적는다 */
 export const promoterText = (name: string | null): string => name ?? '상호 확인 전';

@@ -1,7 +1,7 @@
 // SCR-049 정산서 표의 거르기(d5 §7.10 ②): 종류·결제 상점·상태, 그리고 지급일과 상관없이 보기.
 import type { ListOpsSettlementsParams } from '@peaket/api-client/model';
 
-export type StoreChoice = 'TOSS_STANDARD' | 'TOSS_ESCROW' | 'PORTONE';
+export type StoreChoice = 'TOSS_STANDARD' | 'TOSS_ESCROW' | 'TOSS_ONSITE' | 'PORTONE';
 
 export interface StatementFilter {
   kind: '' | 'EVENT' | 'PRODUCT';
@@ -16,6 +16,7 @@ export const ALL_STATEMENTS: StatementFilter = { kind: '', store: '', status: ''
 export const STORE_CHOICES: readonly { value: StoreChoice; label: string }[] = [
   { value: 'TOSS_STANDARD', label: '토스페이먼츠 일반' },
   { value: 'TOSS_ESCROW', label: '토스페이먼츠 에스크로' },
+  { value: 'TOSS_ONSITE', label: '토스페이먼츠 현장 단말기' },
   { value: 'PORTONE', label: '포트원' },
 ];
 
@@ -25,6 +26,7 @@ export const STATUS_CHOICES = ['DISPUTED', 'HELD', 'FAILED', 'CARRIED_OVER', 'NO
 const STORE_QUERY: Readonly<Record<StoreChoice, Pick<ListOpsSettlementsParams, 'pg' | 'pgStore'>>> = {
   TOSS_STANDARD: { pg: 'TOSS', pgStore: 'STANDARD' },
   TOSS_ESCROW: { pg: 'TOSS', pgStore: 'ESCROW' },
+  TOSS_ONSITE: { pg: 'TOSS', pgStore: 'ONSITE' },
   PORTONE: { pg: 'PORTONE' },
 };
 

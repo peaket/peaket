@@ -1,4 +1,4 @@
-// 관제 회차 고르기 저장소(core_ops, ADR-0648). 규모는 판매 승인 때만 정해지므로, 규모가 있는 회차가 승인된 적이 있는 회차다.
+// 관제 회차 고르기 저장소(core_ops, ADR-0650). 규모는 판매 승인 때만 정해지므로, 규모가 있는 회차가 승인된 적이 있는 회차다.
 import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { OpsEventFilter, OpsEventListStore, OpsEventRow } from '../../domain/ops-event-list.js';

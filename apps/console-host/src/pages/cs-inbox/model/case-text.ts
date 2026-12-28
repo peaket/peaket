@@ -134,7 +134,7 @@ function targetNounOf({ kind, category }: CaseKind): string {
 
 const SHORT_REF = 8;
 const tailOf = (ref: string): string => (ref.length > SHORT_REF ? `…${ref.slice(-6)}` : ref);
-const STORE_NAMES: Readonly<Record<string, string>> = { 'TOSS:STANDARD': '토스페이먼츠 일반 상점', 'TOSS:ESCROW': '토스페이먼츠 에스크로 상점', 'PORTONE:STANDARD': '포트원' };
+const STORE_NAMES: Readonly<Record<string, string>> = { 'TOSS:STANDARD': '토스페이먼츠 일반 상점', 'TOSS:ESCROW': '토스페이먼츠 에스크로 상점', 'TOSS:ONSITE': '토스페이먼츠 현장 단말기 상점', 'PORTONE:STANDARD': '포트원' };
 
 /** 건의 대상. 무엇의 번호인지와 끝자리만 보인다(d5 §7.6 '대상(가림)'). 전체 번호는 상세의 [번호 복사]로 옮긴다 */
 export function targetText({ kind, category, targetRef }: Pick<CaseView, 'kind' | 'category' | 'targetRef'>): string {

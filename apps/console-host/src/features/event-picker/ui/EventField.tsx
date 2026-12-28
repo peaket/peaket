@@ -1,4 +1,4 @@
-// 양식의 회차 칸. 회차 ID를 손으로 적지 않고 고르기 창에서 고른다(ADR-0648)
+// 양식의 회차 칸. 회차 ID를 손으로 적지 않고 고르기 창에서 고른다(ADR-0650)
 import { useId, useState } from 'react';
 import { useEventLabel } from './EventName';
 import { EventPickerDialog } from './EventPickerDialog';

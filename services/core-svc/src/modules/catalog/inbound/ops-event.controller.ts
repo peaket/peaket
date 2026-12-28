@@ -1,4 +1,4 @@
-// 받는 층: 관제 회차 고르기(openapi listOpsEvents, ADR-0648)와 회차 규모 올리기(openapi POST /v1/ops/events/{eventId}/scale-changes, ADR-0078 결정 1, POL-030).
+// 받는 층: 관제 회차 고르기(openapi listOpsEvents, ADR-0650)와 회차 규모 올리기(openapi POST /v1/ops/events/{eventId}/scale-changes, ADR-0078 결정 1, POL-030).
 // 올리기는 operator 이상, 간격 예외는 재인증한 commander만 쓴다. 수요 예측 조회(GET …/demand-forecast)는 ops-svc가 받는다(ADR-0416 결정 1).
 import { Controller, Get, Header, HttpCode, Post, Req } from '@nestjs/common';
 import { CreateOpsEventScaleChangeBody, GetOpsEventDemandForecastParams, ListOpsEventsQueryParams } from '@peaket/contracts/openapi/ops';

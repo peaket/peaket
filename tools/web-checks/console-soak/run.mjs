@@ -294,7 +294,7 @@ async function consoleCycle(run, page, { press, go }, atMs, into) {
     await run.until(atMs + i * STEP_MS);
     await step();
   }
-  // 메뉴로 돌아와도 보던 회차를 이어 본다(ADR-0648). 같은 회차라 새 흐름은 열리지 않고, 표본이 견주는 주소로 탭만 맞춘다
+  // 메뉴로 돌아와도 보던 회차를 이어 본다(ADR-0650). 같은 회차라 새 흐름은 열리지 않고, 표본이 견주는 주소로 탭만 맞춘다
   await run.action(() => goInApp(page, livePath(EVENT_A)));
 }
 

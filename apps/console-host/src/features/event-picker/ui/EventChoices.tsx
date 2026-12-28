@@ -1,4 +1,4 @@
-// 회차 고르기의 찾기 칸과 목록. 고르기 창과 대시보드의 첫 화면이 함께 쓴다(ADR-0648)
+// 회차 고르기의 찾기 칸과 목록. 고르기 창과 대시보드의 첫 화면이 함께 쓴다(ADR-0650)
 import { useDeferredValue, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { OpsEventItem } from '@peaket/api-client/model';

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { accountText } from '@/shared/lib/bank-name';
 import { countText } from '@/shared/lib/count';
 import { problemText } from '../model/payout-problem';
-import { formatDateKst, holdLabel, promoterText, signedWon, statusLabel, won, type StatementRow } from '../model/settlement-payout';
+import { formatDateKst, holdLabel, PG_STORE_LABEL, promoterText, signedWon, statusLabel, won, type StatementRow } from '../model/settlement-payout';
 import { STATUS_CHOICES, STORE_CHOICES, isNarrowed, type StatementFilter, type StoreChoice } from '../model/statement-filter';
 import type { StatementsRead } from '../model/use-statements-read';
 import { StatementDetailDialog } from './StatementDetailDialog';
@@ -17,7 +17,7 @@ function statementBadgeClass(status: string): string {
 }
 
 /** 칸이 좁은 표에서 쓰는 짧은 이름 */
-const shortStoreLabel = ({ pg, pgStore }: StatementRow): string => (pg === 'PORTONE' ? '포트원' : pgStore === 'ESCROW' ? '토스 에스크로' : '토스 일반');
+const shortStoreLabel = ({ pg, pgStore }: StatementRow): string => (pg === 'PORTONE' ? '포트원' : `토스 ${PG_STORE_LABEL[pgStore]}`);
 
 export interface StatementTableProps {
   read: StatementsRead;

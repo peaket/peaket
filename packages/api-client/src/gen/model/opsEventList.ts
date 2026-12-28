@@ -12,7 +12,7 @@
 import type { OpsEventItem } from './opsEventItem';
 
 /**
- * 관제의 회차 고르기 목록(ADR-0648). 판매 승인된 적이 있는 회차만 싣는다
+ * 관제의 회차 고르기 목록(ADR-0650). 판매 승인된 적이 있는 회차만 싣는다
  */
 export interface OpsEventList {
   /** @maxItems 100 */

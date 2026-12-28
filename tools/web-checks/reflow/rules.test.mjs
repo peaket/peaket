@@ -213,7 +213,7 @@ test('FE-T31 화면 목록의 경로는 넘김 없는 도착 경로다(관제는
   assert.ok(consolePaths.includes('/dashboard'), `관제 항목에 /dashboard가 없다: ${consolePaths.join(', ')}`);
   assert.equal(consolePaths.includes('/'), false, '관제 항목에 넘기는 경로 /가 있다(/dashboard로 넘어가 빈 결과가 된다)');
   // 넘김을 따라간 뒤의 경로는 잰 것으로 치지 않으므로, 목록의 경로는 쿼리·조각 없이 그 화면의 경로 하나다.
-  // 파트너의 탭(?tab=)과 관제의 회차·탭(?event=·?tab=, ADR-0648)만 예외다. open.mjs가 도착 주소를 쿼리까지 견주므로 넘어가면 빈 결과로 떨어진다
+  // 파트너의 탭(?tab=)과 관제의 회차·탭(?event=·?tab=, ADR-0650)만 예외다. open.mjs가 도착 주소를 쿼리까지 견주므로 넘어가면 빈 결과로 떨어진다
   const allowed = { partner: /^\/[^?#]*(\?tab=[a-z]+)?$/, console: /^\/[^?#]*(\?(tab=[a-z0-9]+&)?event=[0-9a-f-]{36})?$/ };
   for (const p of REFLOW_PAGES) assert.match(p.path, allowed[p.app] ?? /^\/[^?#]*$/, `${p.app} ${p.path}`);
 });

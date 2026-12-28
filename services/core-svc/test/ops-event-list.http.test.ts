@@ -1,4 +1,4 @@
-// 관제 회차 고르기(openapi listOpsEvents, ADR-0648): 지금과 가까운 차례, 이름·ID 찾기, 승인 전 회차 빼기, 역할, 한도를 메모리 저장소로 본다.
+// 관제 회차 고르기(openapi listOpsEvents, ADR-0650): 지금과 가까운 차례, 이름·ID 찾기, 승인 전 회차 빼기, 역할, 한도를 메모리 저장소로 본다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
@@ -43,7 +43,7 @@ const list = async (query = '', role: 'viewer' | 'operator' | 'cs_agent' = 'view
 };
 const ids = (body: { items: { eventId: string }[] }) => body.items.map((x) => x.eventId);
 
-describe('관제 회차 고르기(ADR-0648)', () => {
+describe('관제 회차 고르기(ADR-0650)', () => {
   test('OPS-380 회차 고르기 ① 판매 시작이나 공연 시작이 지금과 가까운 차례로 주고 승인 전 회차는 뺀다', async () => {
     const r = await list();
     expect(r.status).toBe(200);

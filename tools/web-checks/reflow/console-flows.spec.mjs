@@ -1,4 +1,4 @@
-// 관제 화면 사이를 오가는 흐름: 고른 회차 이어 보기(ADR-0648), 승인 업무 목록과 상세(SCR-046, d5 §7.7), 로그인 뒤 보던 화면으로 돌아가기(SCR-028, d5 §7.1).
+// 관제 화면 사이를 오가는 흐름: 고른 회차 이어 보기(ADR-0650), 승인 업무 목록과 상세(SCR-046, d5 §7.7), 로그인 뒤 보던 화면으로 돌아가기(SCR-028, d5 §7.1).
 // 관제 운영 빌드(4103)를 열고 관제 API만 대역으로 둔다. 서버 규칙(회차 목록 권한·승인 자격·로그인)은 서비스 시험이 보고, 여기서는 화면을 옮겨도 남는 것만 본다.
 // playwright.reflow.config.mjs가 제목의 폭 표시(' 기본 폭: '·' 320: ')로 프로젝트를 고른다.
 import { expect, test } from '@playwright/test';
@@ -29,7 +29,7 @@ const opsEvents = http.get('*/v1/ops/events', ({ request }) => {
   return HttpResponse.json({ items: EVENTS.filter((e) => q === '' || e.eventId === q || e.title.includes(q)), hasMore: false });
 });
 
-test('ADR-0648 SCR-029·030·031 기본 폭: 대시보드에서 고른 회차를 메뉴를 옮겨도 이어 보고, 화면마다 주소에 남는다', async ({ page }) => {
+test('ADR-0650 SCR-029·030·031 기본 폭: 대시보드에서 고른 회차를 메뉴를 옮겨도 이어 보고, 화면마다 주소에 남는다', async ({ page }) => {
   await mockOpsApi(page, [signedInAs({ role: 'commander' }), opsEvents, answers('/v1/ops/commands', EMPTY_PAGE)]);
   await page.goto(`${BASE.console}/dashboard`);
   await page.getByRole('list', { name: '회차' }).getByRole('button', { name: /LUMEN 콘서트 2099 서울/ }).click();

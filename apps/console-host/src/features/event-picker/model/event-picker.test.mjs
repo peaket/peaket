@@ -1,4 +1,4 @@
-// 고른 회차를 화면끼리 이어 쓰는 규칙과 회차를 알아보는 글(ADR-0648)
+// 고른 회차를 화면끼리 이어 쓰는 규칙과 회차를 알아보는 글(ADR-0650)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { register } from 'node:module';

@@ -18,7 +18,7 @@ test('FR-049 화면은 회차를 읽고 목록·진행·판정·근거·빈 상�
   }
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
-  // 회차는 화면끼리 이어 쓰는 고른 회차(ADR-0648), 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다
+  // 회차는 화면끼리 이어 쓰는 고른 회차(ADR-0650), 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다
   assert.match(page, /useSelectedEvent\('bot-review'\)/);
   assert.match(page, /sp\.get\('reviewKind'\)/);
   assert.match(page, /parseReviewKind\(sp\.get\('reviewKind'\)\)/);

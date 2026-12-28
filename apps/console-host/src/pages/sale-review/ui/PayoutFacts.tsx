@@ -2,12 +2,12 @@
 import { bankName } from '@/shared/lib/bank-name';
 import { kstDateTime } from '@/shared/lib/kst';
 import { mayNeedKyc, sellerStatusLabel } from '../model/labels';
-import type { PgRegistration, SaleReviewDetail } from '../model/sale-review';
+import { type PgRegistration, type SaleReviewDetail, SELLER_STORE_LABEL } from '../model/sale-review';
 
 function tossText({ tossEnabled, tossSellers }: PgRegistration): string {
   if (!tossEnabled) return '연동 전';
   if (tossSellers.length === 0) return '셀러 등록 전';
-  return tossSellers.map((s) => `${s.pgStore === 'STANDARD' ? '일반 상점' : '에스크로 상점'} ${sellerStatusLabel(s.status)}`).join(' · ');
+  return tossSellers.map((s) => `${SELLER_STORE_LABEL[s.pgStore]} 상점 ${sellerStatusLabel(s.status)}`).join(' · ');
 }
 
 function portoneText({ portoneEnabled, portonePartnerRegistered }: PgRegistration): string {

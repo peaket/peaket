@@ -7636,7 +7636,7 @@ export const getListOpsEventsUrl = (params?: ListOpsEventsParams,) => {
 }
 
 /**
- * SCR-029·030·031·067~070, ADR-0648. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store
+ * SCR-029·030·031·067~070, ADR-0650. 판매 승인된 적이 있는 회차를 판매 시작이나 공연 시작이 지금과 가까운 차례로 준다. q가 회차·공연 ID면 그 회차(공연이면 그 공연의 회차 전부)를, 아니면 띄어쓰기를 뺀 공연 이름에 그 글이 든 회차를 준다. Cache-Control: no-store
  * @summary 관제가 지켜볼 회차 고르기
  */
 export const listOpsEvents = async (params?: ListOpsEventsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsEventsResponseSuccess> => {

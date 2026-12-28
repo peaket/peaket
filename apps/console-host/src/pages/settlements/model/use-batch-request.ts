@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ApiError } from '@peaket/api-client';
 import { fromKstInput, toKstInput } from '@/shared/lib/kst-input';
 import { InputError, mayHaveChanged, problemText, writeProblemText } from './payout-problem';
+import type { PgStore } from './settlement-payout';
 import type { PayoutDesk } from './use-payout-desk';
 
 type Pg = 'TOSS' | 'PORTONE';

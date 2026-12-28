@@ -1,4 +1,4 @@
-// 관제 회차 고르기(ADR-0648)
+// 관제 회차 고르기(ADR-0650)
 export { eventLabelOf, eventPhaseOf, unknownEventLabel, type EventPhase } from './model/event-text';
 export { useChooseEvent, useSelectedEvent, withEvent } from './model/use-selected-event';
 export { EventChoices } from './ui/EventChoices';

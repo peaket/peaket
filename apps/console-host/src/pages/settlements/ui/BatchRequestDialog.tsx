@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Overlay } from '@/shared/ui/Overlay';
 import { requestPreview } from '../model/excluded-statements';
 import { STATEMENT_LIMIT, statementsQuery } from '../model/payout-queries';
-import { formatDateKst, holdLabel, promoterText, statusLabel, storeLabel, won } from '../model/settlement-payout';
+import { formatDateKst, holdLabel, PG_STORE_LABEL, promoterText, statusLabel, storeLabel, won } from '../model/settlement-payout';
 import type { BatchRequest, BatchRequestForm } from '../model/use-batch-request';
 import { StatementTarget } from './StatementTarget';
 
@@ -43,8 +43,9 @@ export function BatchRequestDialog({ request, payoutDate, busy }: BatchRequestDi
           <div className="field">
             <label className="label" htmlFor="request-store">결제 상점</label>
             <select id="request-store" className="input" value={form.pgStore} onChange={(e) => change({ pgStore: e.target.value as BatchRequestForm['pgStore'] })}>
-              <option value="STANDARD">일반</option>
-              <option value="ESCROW">에스크로</option>
+              {Object.entries(PG_STORE_LABEL).map(([store, label]) => (
+                <option key={store} value={store}>{label}</option>
+              ))}
             </select>
           </div>
         )}

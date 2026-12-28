@@ -152,7 +152,7 @@ export interface PgRegistration {
   tossEnabled: boolean;
   portoneEnabled: boolean;
   /** status가 null이면 아직 등록하지 않은 상점이다 */
-  tossSellers: { pgStore: 'STANDARD' | 'ESCROW'; status: string | null }[];
+  tossSellers: { pgStore: SellerStore; status: string | null }[];
   portonePartnerRegistered: boolean;
 }
 
@@ -234,7 +234,7 @@ export function mapPayout(raw: Record<string, unknown>): Pick<SaleReviewDetail, 
   if (Array.isArray(g?.tossSellers)) {
     for (const x of g.tossSellers as unknown[]) {
       const s = x as Record<string, unknown>;
-      if (s.pgStore !== 'STANDARD' && s.pgStore !== 'ESCROW') continue;
+      if (!isSellerStore(s.pgStore)) continue;
       sellers.push({ pgStore: s.pgStore, status: typeof s.status === 'string' ? s.status : null });
     }
   }

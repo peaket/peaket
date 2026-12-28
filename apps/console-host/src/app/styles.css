@@ -14,7 +14,7 @@
     outline: none;
   }
 
-  /* 회차 고르기(ADR-0648) */
+  /* 회차 고르기(ADR-0650) */
   .event-picker {
     display: flex;
     flex-direction: column;

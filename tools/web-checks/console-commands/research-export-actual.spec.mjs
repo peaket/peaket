@@ -38,7 +38,7 @@ const createByRest = (page) =>
   );
 const receiveByRest = (page, exportId) => page.evaluate(async (id) => (await fetch(`/v1/ops/research-exports/${id}`)).status, exportId);
 
-/** 대시보드에서 지켜보던 회차가 메뉴를 옮겨도 이어져 회차 칸이 채워져 열린다(ADR-0648) */
+/** 대시보드에서 지켜보던 회차가 메뉴를 옮겨도 이어져 회차 칸이 채워져 열린다(ADR-0650) */
 async function openForm(page) {
   await page.goto(`/dashboard?event=${research.eventId}`);
   await page.getByRole('navigation').getByRole('link', { name: '연구 리플레이' }).first().click();
