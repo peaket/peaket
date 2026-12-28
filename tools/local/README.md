@@ -135,6 +135,7 @@ node --test "tools/local/*.test.mjs"
 | `mock-siteverify.mjs` | 파트너 로그인의 사람 확인 흉내 검증 서버(Cloudflare siteverify의 꼴, ADR-0519). 개발용 흉내 창의 토큰만 한 번씩 받는다. `PEAKET_ENV=local node tools/local/mock-siteverify.mjs <포트>`이고 local·ci에서만, 루프백에만 뜬다. `dev-stack`이 28921에 띄우고 identity-svc에 `PEAKET_TURNSTILE_URL`·`PEAKET_TURNSTILE_SECRET`을 준다 |
 | `local-image-worker.mjs` | 이미지 처리 대역. 진짜 image-worker의 gRPC 서버와 검사·파생본 코드(`services/core-svc/dist/image-worker`)를 쓰고 저장소만 S3 대신 폴더로 바꾼다. 악성 코드 검사는 하지 않고 모두 '위협 없음'으로 본다. `PEAKET_ENV=local node tools/local/local-image-worker.mjs <gRPC 포트> <폴더> <HTTP 포트>`이고 local·ci에서만, 루프백에만 뜬다. HTTP 포트로는 게시된 그림만 내준다(GET·HEAD). `dev-stack`이 25056·28922에 띄우고 core-svc와 같은 `.cache/peaket-dev/core-images`를 보게 한다 |
 | `demo-auth.mjs` | 데모 인증 도우미: 팬 gRPC `CreateSession`, 관리·파트너 공개 로그인(비밀번호+TOTP), 패스키 CDP 입력, 데모 비밀 생성(`prepare`) |
+| `dev-browser.mjs` | 관리 화면을 그 계정의 시험용 패스키가 든 창으로 연다. 배송·예매자 명단 내려받기처럼 패스키까지 묻는 일을 로컬에서 볼 때 쓴다(기본 `stella-admin`). 인증 앱 코드도 터미널에 이어서 보인다 |
 | `settle-now.mjs` | 정산일을 기다리지 않고 정산서를 만들어 본다. 붙이는 것이 없으면 미리 보기(읽기 전용)다(아래 '정산서를 바로 보기') |
 | `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
