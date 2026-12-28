@@ -70,7 +70,17 @@ export interface PickupResult {
 export interface ShipmentImportResult {
   totalRows: number;
   appliedCount: number;
-  failedRows: { row: number; itemId: string | null; reason: string }[];
+  /** 주문 번호로 적은 파일이면 orderNumber, 항목 번호로 적은 파일이면 itemId가 있다 */
+  failedRows: { row: number; itemId?: string | null; orderNumber?: string | null; reason: string }[];
+}
+
+/** 한 상자의 송장. items는 이 상자에 담은 상품과 화면이 본 판이다 */
+export interface OrderShipmentInput {
+  carrier: string;
+  trackingNo: string;
+  items: { itemId: string; version: number }[];
+  /** 주문 여러 건을 한 상자로 보냈다. 다른 주문에 쓴 송장도 받는다 */
+  sharedBox: boolean;
 }
 
 export interface MerchOrderStats {
@@ -104,7 +114,7 @@ export async function listMerchOrderStats(
 }
 
 export async function listMerchOrderItems(
-  query: { status?: string[]; fulfillment?: Fulfillment; productId?: string; from?: string; to?: string; cursor?: string; limit?: number } = {},
+  query: { orderNumber?: string; status?: string[]; fulfillment?: Fulfillment; productId?: string; from?: string; to?: string; cursor?: string; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<MerchOrderItemPage> {
   const { partnerApi, OPERATIONS } = await load();
@@ -120,6 +130,12 @@ export async function getMerchDeliveryAddress(orderId: string, signal?: AbortSig
 export async function putShipment(itemId: string, body: { carrier: string; trackingNo: string }, version: number): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request(OPERATIONS.putPartnerMerchOrderItemShipment, { params: { itemId }, body, ifMatch: `"${version}"` });
+}
+
+/** 송장 하나를 주문의 상품 여럿에 한 번에 넣는다. 이미 같은 송장이면 쓰지 않고 성공이라, 답을 잃으면 그대로 다시 보낸다(ADR-0649) */
+export async function putOrderShipment(orderId: string, body: OrderShipmentInput): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.putPartnerMerchOrderShipment, { params: { orderId }, body });
 }
 
 /** 판매자가 부른 반품 택배의 송장. 함께 요청한(한 상자로 오는) 상품에 같은 송장이 적힌다 */
@@ -156,14 +172,19 @@ export async function confirmPickup(voucherToken: string, idempotencyKey: string
 
 export async function importShipments(file: File, idempotencyKey: string): Promise<ShipmentImportResult> {
   const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request(OPERATIONS.createPartnerMerchShipmentImport, { ...shipmentFileRequest(file), idempotencyKey });
+}
+
+/** 지금 importShipments를 부르면 받을 답. 아무것도 바꾸지 않는다 */
+export async function previewShipments(file: File): Promise<ShipmentImportResult> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request(OPERATIONS.createPartnerMerchShipmentImportPreview, shipmentFileRequest(file));
+}
+
+function shipmentFileRequest(file: File) {
   const body = new FormData();
   body.append('file', file, file.name);
-  return partnerApi().request(OPERATIONS.createPartnerMerchShipmentImport, {
-    body,
-    headers: { 'X-Requested-With': 'peaket-partner' },
-    idempotencyKey,
-    timeoutMs: 60_000,
-  });
+  return { body, headers: { 'X-Requested-With': 'peaket-partner' }, timeoutMs: 60_000 };
 }
 
 export async function createDeliveryExport(

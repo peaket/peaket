@@ -5,6 +5,7 @@
 //   상품 정산: payment-svc modules/settlement(inbound/partner-settlement.controller.ts, application/settlements.ts)
 //   멱등 키: packages/platform idempotency.ts. 같은 키·같은 본문이면 처음 답, 본문이 다르면 422, 처리 중이면 409
 import assert from 'node:assert/strict';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { flat, isHidden, isOff, nameOf, ok, shownTextOf, status, textOf } from './render.test.harness.mjs';
 import { MEMBER, SESSION } from './render.test.console.mjs';
 import { alertsShown, button, buttons, contractOf, dialogs, field, fields, squash } from './render.test.auth.mjs';
@@ -15,9 +16,11 @@ import { inMain, openPage } from './render.test.event.mjs';
 export const ITEMS = 'GET /v1/partner/merch-order-items';
 export const ADDRESS = (orderId) => `GET /v1/partner/merch-orders/${orderId}/delivery`;
 export const SHIP = (itemId) => `PUT /v1/partner/merch-order-items/${itemId}/shipment`;
+export const SHIP_ORDER = (orderId) => `PUT /v1/partner/merch-orders/${orderId}/shipment`;
 export const ARRIVE = (itemId) => `POST /v1/partner/merch-order-items/${itemId}/arrival-confirmation`;
 export const REJECT = (itemId) => `POST /v1/partner/merch-order-items/${itemId}/arrival-rejection`;
 export const IMPORT = 'POST /v1/partner/merch-shipment-imports';
+export const PREVIEW = 'POST /v1/partner/merch-shipment-import-previews';
 export const PICKUP = 'POST /v1/partner/merch-pickups';
 export const STATS = 'GET /v1/partner/merch-order-stats';
 export const PRODUCTS = 'GET /v1/partner/products';
@@ -75,6 +78,7 @@ export const statsOf = (over = {}) => ({ totals: { orderCount: 1234, quantity: 2
 /* ---------- 서버 대역 ---------- */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ORDER_NUMBER = /^M[0-9A-F]{12}$/;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /** 서버는 Retry-After 1초를 준다. 클라이언트가 그만큼 기다렸다 다시 보내므로 시험에서는 기다림만 0으로 줄였다 */
 const SOON = { 'retry-after': '0' };
@@ -109,7 +113,7 @@ export const lostByTimeout = (answer) => async (req) => {
 export const LOSSES = [['연결이 끊겨', lost], ['502가 와', lostAs502], ['시간이 지나', lostByTimeout]];
 
 /** 계약 스키마를 미리 읽어 둔다. 첫 요청에서 읽으면 느린 컴퓨터에서 답이 늦게 온 것처럼 보인다 */
-const SCHEMAS = ['PartnerMerchShipmentInput', 'PartnerMerchItemState', 'PartnerMerchReturnRejection', 'PartnerMerchShipmentImportResult', 'PartnerMerchPickupCreate', 'PartnerMerchPickupResult', 'PartnerMerchOrderItemPage', 'PartnerMerchDeliveryAddress', 'PartnerMerchOrderStatsPage', 'PartnerProductCreate', 'PartnerProductUpdate', 'PartnerProductDetail', 'PartnerProductPage', 'PartnerProductionPage', 'ListPartnerProductSettlements200', 'CreatePartnerSettlementDisputeBody'];
+const SCHEMAS = ['PartnerMerchShipmentInput', 'PartnerMerchOrderShipmentInput', 'PartnerMerchOrderShipment', 'PartnerMerchItemState', 'PartnerMerchReturnRejection', 'PartnerMerchShipmentImportResult', 'PartnerMerchPickupCreate', 'PartnerMerchPickupResult', 'PartnerMerchOrderItemPage', 'PartnerMerchDeliveryAddress', 'PartnerMerchOrderStatsPage', 'PartnerProductCreate', 'PartnerProductUpdate', 'PartnerProductDetail', 'PartnerProductPage', 'PartnerProductionPage', 'ListPartnerProductSettlements200', 'CreatePartnerSettlementDisputeBody'];
 const checked = async (name, body) => ((await contractOf(name)).parse(body), ok(body)());
 const digest = async (bytes) => Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
 
@@ -139,20 +143,21 @@ function parseShipments(bytes) {
   const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
   const head = lines[0].split(',').map((c) => c.trim()).join();
   const isTemplate = head === 'itemId,carrier,trackingNo,orderNumber';
-  if (!isTemplate && head !== 'itemId,carrier,trackingNo') return { refused: badFile('머리 줄이 itemId,carrier,trackingNo가 아닙니다') };
+  const byOrder = head === 'orderNumber,carrier,trackingNo';
+  if (!isTemplate && !byOrder && head !== 'itemId,carrier,trackingNo') return { refused: badFile('머리 줄이 orderNumber,carrier,trackingNo가 아닙니다') };
   const seen = new Set();
   const rows = [];
   for (const [i, line] of lines.entries()) {
     if (i === 0 || line.trim() === '') continue;
     const [id = '', carrier = '', trackingNo = '', ...more] = line.split(',').map((c) => c.trim());
     if (isTemplate && more.length === 1 && carrier === '' && trackingNo === '') continue;
-    const item = UUID.test(id) ? id.toLowerCase() : null;
-    const wrong = more.length !== (isTemplate ? 1 : 0) || item === null || !/^[A-Z0-9_]{2,30}$/.test(carrier) || !/^[0-9A-Za-z-]{8,30}$/.test(trackingNo);
+    const item = byOrder ? (ORDER_NUMBER.test(id) ? id : null) : UUID.test(id) ? id.toLowerCase() : null;
+    const wrong = more.length !== (isTemplate ? 1 : 0) || item === null || !/^[A-Z0-9_]{2,30}$/.test(carrier) || !/^[0-9A-Za-z-]{8,30}$/.test(trackingNo) || ORDER_NUMBER.test(trackingNo);
     const reason = wrong ? 'INVALID_FORMAT' : seen.has(item) ? 'DUPLICATE_IN_FILE' : undefined;
     if (!wrong) seen.add(item);
     rows.push({ row: i + 1, itemId: item, carrier, trackingNo, reason });
   }
-  return rows.length > 5000 ? { refused: badFile('5000행을 넘습니다') } : { rows };
+  return rows.length > 5000 ? { refused: badFile('5000행을 넘습니다') } : { rows, byOrder };
 }
 
 /**
@@ -212,18 +217,52 @@ export function merchServer({ items = [], products = [], productions = range(2, 
     assert.deepEqual([...form.keys()], ['file']);
     return new Uint8Array(await form.get('file').arrayBuffer());
   };
-  const importFile = once('import', 'PartnerMerchShipmentImportResult', async (req) => {
-    const { refused, rows } = parseShipments(await fileOf(req));
+  const canShip = (x) => x.fulfillment === 'DELIVERY' && ['READY', 'SHIPPED'].includes(x.status);
+  const isShippedWith = (x, { carrier, trackingNo }) => x.status === 'SHIPPED' && x.trackingCarrier === carrier && x.trackingNo === trackingNo;
+  /** 줄마다 송장을 붙일 항목이나 안 되는 까닭(domain/merch-partner.ts judgeImportRow) */
+  const judge = (row, byOrder) => {
+    if (row.reason) return row.reason;
+    if (!byOrder) return !find(row.itemId) ? 'NOT_FOUND' : canShip(find(row.itemId)) ? [find(row.itemId)] : 'STATE_CONFLICT';
+    const ordered = db.items.filter((x) => x.orderNumber === row.itemId);
+    if (ordered.length === 0) return 'NOT_FOUND';
+    const waiting = ordered.filter((x) => x.fulfillment === 'DELIVERY' && x.status === 'READY');
+    if (waiting.length > 0) return waiting;
+    const sent = ordered.filter((x) => x.fulfillment === 'DELIVERY' && x.trackingNo !== null);
+    if (sent.length === 0) return 'STATE_CONFLICT';
+    return sent.every((x) => isShippedWith(x, row)) ? sent : 'ALREADY_SHIPPED';
+  };
+  const planFile = async (req) => {
+    const { refused, rows, byOrder } = parseShipments(await fileOf(req));
     if (refused) return { refused };
-    const failedRows = [];
-    for (const { row, itemId: id, carrier, trackingNo, reason } of rows) {
-      const now = find(id);
-      const why = reason ?? (!now ? 'NOT_FOUND' : now.fulfillment !== 'DELIVERY' || !['READY', 'SHIPPED'].includes(now.status) ? 'STATE_CONFLICT' : undefined);
-      if (why) failedRows.push({ row, itemId: id, reason: why });
-      else move(now, { trackingCarrier: carrier, trackingNo, status: 'SHIPPED' });
-    }
-    return { answer: { totalRows: rows.length, appliedCount: rows.length - failedRows.length, failedRows } };
+    const judged = rows.map((row) => ({ row, to: judge(row, byOrder) }));
+    const failedRows = judged.filter(({ to }) => typeof to === 'string').map(({ row, to }) => ({ row: row.row, [byOrder ? 'orderNumber' : 'itemId']: row.itemId, reason: to }));
+    return { answer: { totalRows: rows.length, appliedCount: rows.length - failedRows.length, failedRows }, judged };
+  };
+  const importFile = once('import', 'PartnerMerchShipmentImportResult', async (req) => {
+    const { refused, answer, judged } = await planFile(req);
+    if (refused) return { refused };
+    for (const { row, to } of judged) if (Array.isArray(to)) for (const x of to) move(x, { trackingCarrier: row.carrier, trackingNo: row.trackingNo, status: 'SHIPPED' });
+    return { answer };
   }, async (req) => digest(await fileOf(req)));
+  const previewFile = async (req) => {
+    const { refused, answer } = await planFile(req);
+    return refused ? refused() : checked('PartnerMerchShipmentImportResult', answer);
+  };
+
+  /** 한 상자의 송장(domain/merch-partner.ts judgeOrderShipment). 90일은 보지 않는다 */
+  const shipOrder = (order) => async (req) => {
+    const body = (await contractOf('PartnerMerchOrderShipmentInput')).parse(JSON.parse(req.body));
+    const chosen = db.items.filter((x) => x.orderId === order && body.items.some((i) => i.itemId === x.itemId));
+    if (chosen.length !== body.items.length) return NO_ITEM();
+    if (!chosen.every(canShip)) return STATE_CONFLICT();
+    if (!chosen.every((x) => isShippedWith(x, body))) {
+      if (!chosen.every((x) => body.items.find((i) => i.itemId === x.itemId).version === x.version)) return STALE();
+      const used = db.items.find((x) => x.orderId !== order && x.trackingCarrier === body.carrier && x.trackingNo === body.trackingNo);
+      if (used && !body.sharedBox) return status(409, 'merch-tracking-number-in-use', {}, { usedByOrderNumber: used.orderNumber })();
+      for (const x of chosen) move(x, { trackingCarrier: body.carrier, trackingNo: body.trackingNo, status: 'SHIPPED' });
+    }
+    return checked('PartnerMerchOrderShipment', { orderId: order, items: chosen.map(stateOf) });
+  };
 
   const pickup = once('pickup', 'PartnerMerchPickupResult', async (req) => {
     const { voucherToken } = (await contractOf('PartnerMerchPickupCreate')).parse(JSON.parse(req.body));
@@ -276,12 +315,14 @@ export function merchServer({ items = [], products = [], productions = range(2, 
     [ITEMS]: (req) => {
       const q = queryOf(req);
       const wanted = q.get('status')?.split(',');
-      const rows = db.items.filter((x) => (!wanted || wanted.includes(x.status)) && (!q.has('fulfillment') || q.get('fulfillment') === x.fulfillment));
+      const rows = db.items.filter((x) => (!wanted || wanted.includes(x.status)) && (!q.has('fulfillment') || q.get('fulfillment') === x.fulfillment) && (!q.has('orderNumber') || q.get('orderNumber') === x.orderNumber));
       return checked('PartnerMerchOrderItemPage', paged(rows, q, (x) => x.itemId, 50));
     },
     ...Object.assign({}, ...db.items.map(writesOf)),
     ...Object.fromEntries(db.items.filter((x) => x.fulfillment === 'DELIVERY').map((x) => [ADDRESS(x.orderId), () => checked('PartnerMerchDeliveryAddress', addressOf(Number(x.orderId.slice(0, 8)), { orderId: x.orderId, ...addresses[x.orderId] }))])),
+    ...Object.fromEntries([...new Set(db.items.map((x) => x.orderId))].map((order) => [SHIP_ORDER(order), shipOrder(order)])),
     [IMPORT]: importFile,
+    [PREVIEW]: previewFile,
     [PICKUP]: pickup,
     [STATS]: (req) => checked('PartnerMerchOrderStatsPage', stats(queryOf(req))),
     // 서버는 쪽을 나눈 뒤에 상태로 거른다(application/products.ts list). 그래서 한 줄도 없는 쪽에 다음 커서가 있을 수 있다
@@ -416,6 +457,34 @@ export const doneSaid = (s) => squash(s.shown((n) => n.getAttribute('role') === 
 export const HEAD = 'itemId,carrier,trackingNo';
 export const csv = (...rows) => [HEAD, ...rows].join('\n');
 export const fileOf = (bytes, name = '송장.csv') => new File([bytes], name, { type: 'text/csv', lastModified: 1 });
+/** 엑셀 통합 문서(xlsx). 글자는 글자로, 수는 수로 저장한다 */
+export function xlsx(...sheets) {
+  const cell = (v) => (typeof v === 'number' ? `<c><v>${v}</v></c>` : `<c t="inlineStr"><is><t>${String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</t></is></c>`);
+  const NS = 'http://schemas.openxmlformats.org';
+  const files = {
+    '[Content_Types].xml': `<Types xmlns="${NS}/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>`,
+    'xl/workbook.xml': `<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets>${sheets.map((_, i) => `<sheet name="표${i + 1}" sheetId="${i + 1}" r:id="r${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${NS}/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="r${i + 1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`,
+    ...Object.fromEntries(sheets.map((rows, i) => [`xl/worksheets/sheet${i + 1}.xml`, `<worksheet xmlns="${NS}/spreadsheetml/2006/main"><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => cell(v).replace('<c', `<c r="${String.fromCharCode(65 + x)}${y + 1}"`)).join('')}</row>`).join('')}</sheetData></worksheet>`])),
+  };
+  const [parts, index] = [[], []];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const [path, raw] = [Buffer.from(name), Buffer.from(text)];
+    const packed = deflateRawSync(raw);
+    const common = Buffer.alloc(26);
+    for (const [value, offset, size] of [[20, 0, 2], [8, 4, 2], [crc32(raw), 10, 4], [packed.length, 14, 4], [raw.length, 18, 4], [path.length, 22, 2]]) common.writeUIntLE(value, offset, size);
+    const place = Buffer.alloc(14);
+    place.writeUInt32LE(at, 10);
+    parts.push(Buffer.from('PK\x03\x04', 'latin1'), common, path, packed);
+    index.push(Buffer.from('PK\x01\x02\x14\x00', 'latin1'), common, place, path);
+    at += 30 + path.length + packed.length;
+  }
+  const end = Buffer.alloc(18);
+  const size = index.reduce((sum, b) => sum + b.length, 0);
+  for (const [value, offset, bytes] of [[Object.keys(files).length, 4, 2], [Object.keys(files).length, 6, 2], [size, 8, 4], [at, 12, 4]]) end.writeUIntLE(value, offset, bytes);
+  return new File([Buffer.concat([...parts, ...index, Buffer.from('PK\x05\x06', 'latin1'), end])], '송장.xlsx');
+}
 let hangul;
 /** 엑셀이 한글 윈도우에서 저장하는 글자 표(CP949). Node의 읽기는 완성형 2,350자까지만 안다 */
 export function cp949(text) {

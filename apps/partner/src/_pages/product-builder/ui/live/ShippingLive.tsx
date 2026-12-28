@@ -22,6 +22,7 @@ import { OrderTable } from './shipping/OrderTable';
 import { PickupDesk } from './shipping/PickupDesk';
 import { ArrivalDialog, RejectionDialog } from './shipping/ReturnDialogs';
 import { ReturnInvoiceDialog } from './shipping/ReturnInvoiceDialog';
+import { ScanDesk } from './shipping/ScanDesk';
 import { ShipmentFile } from './shipping/ShipmentFile';
 import { useDeliveryAddress } from './shipping/use-delivery-address';
 import { useInvoice } from './shipping/use-invoice';
@@ -131,9 +132,11 @@ export function LiveShippingSection() {
           <h3 className="t-md fw-b" id="h-inv">
             송장 등록
           </h3>
-          <InvoiceForm invoice={invoice} notice={noticeAt('invoice')} />
+          <ScanDesk onRegistered={() => void refresh()} />
           <hr className="divider" />
           <ShipmentFile items={items} hasMore={list.status === 'ready' && list.nextCursor !== null} onApplied={() => void refresh()} />
+          <hr className="divider" />
+          <InvoiceForm invoice={invoice} notice={noticeAt('invoice')} />
         </section>
         <section className="card pad-lg col lg:col-span-5" style={{ gap: 14, minWidth: 0 }} aria-labelledby="h-pick">
           <h3 className="t-md fw-b" id="h-pick">
