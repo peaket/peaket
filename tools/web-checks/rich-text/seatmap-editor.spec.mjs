@@ -3,6 +3,8 @@
 // (services/core-svc/test-int/fixtures/seatmap-editor/)이다. 문서 상태는 화면의 [JSON으로 내보내기] 파일로 읽는다(시험용 창 변수를 두지 않는다, FE-T21).
 // 늦게 싣는 덩어리 크기와 CSP·Trusted Types 위반은 reports/seatmap-editor.json에 남긴다.
 import { expect } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { passOn, routeToMsw } from '../mocks/msw-route.mjs';
 import { answerSession, signInPartner, test } from './session-test.mjs';
 import { seedWizard } from './drafts.mjs';
 import { png } from './png.mjs';
@@ -27,62 +29,88 @@ function record(key, value) {
   writeFileSync(OUT, JSON.stringify(all, null, 2));
 }
 
-/** 계약 모양 가짜 파트너 API. answers의 함수가 요청마다 답을 정한다(없으면 골든) */
+const reply = (status, body, headers = {}) => HttpResponse.json(body, { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', ...headers } });
+const notFound = () => reply(404, { type: 'https://peaket.example/problems/not-found', status: 404, title: '찾을 수 없습니다' });
+
 /** 계정 임시저장 경로(ADR-0607)의 작은 대역. drafts를 두 브라우저가 나눠 쓰면 같은 계정의 두 컴퓨터다 */
-function answerDraft(drafts, req, url, cors, route) {
-  const reply = (status, body) => route.fulfill({ status, headers: { ...cors, 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-  const [, , , , id, , imageKey] = url.pathname.split('/');
-  if (id === undefined) return reply(200, { items: [...drafts.values()].map(({ content: _content, ...head }) => head) });
-  const kept = drafts.get(id);
-  if (imageKey && kept) {
-    if (req.method() === 'GET') return kept.files.has(imageKey) ? route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/webp' }, body: kept.files.get(imageKey) }) : reply(404, {});
+function draftHandlers(drafts) {
+  const draft = `${API}/v1/partner/drafts/:id`;
+  const image = `${draft}/images/:imageKey`;
+  const withoutContent = ({ content: _content, ...head }) => head;
+  return [
+    http.get(`${API}/v1/partner/drafts`, () => reply(200, { items: [...drafts.values()].map(withoutContent) })),
+    http.get(image, ({ params }) => {
+      const bytes = drafts.get(params.id)?.files.get(params.imageKey);
+      return bytes ? new HttpResponse(bytes, { headers: { 'content-type': 'image/webp' } }) : notFound();
+    }),
     // 올린 본문을 풀지 않고 같은 크기의 그림을 돌려준다
-    kept.files.set(imageKey, png(1280, 960));
-    kept.images.push({ imageKey, kind: imageKey === 'trace' ? 'TRACE' : 'DETAIL', width: 1280, height: 960 });
-    return reply(200, kept.images.at(-1));
-  }
-  if (req.method() === 'PUT') {
-    const { content, title, step, productionId = null } = JSON.parse(req.postData());
-    const at = new Date().toISOString();
-    const next = { draftId: id, title, step, productionId, hasSeatmap: content.seatmap !== undefined, version: (kept?.version ?? 0) + 1, updatedAt: at, expiresAt: at, images: kept?.images ?? [], files: kept?.files ?? new Map(), content };
-    if (!kept && req.headers()['if-match'] !== '"0"') return reply(404, { type: 'https://peaket.example/problems/not-found', status: 404 });
-    if (req.headers()['if-match'] !== `"${next.version - 1}"`) return reply(412, { type: 'https://peaket.example/problems/precondition-failed', status: 412 });
-    drafts.set(id, next);
-    return reply(200, next);
-  }
-  if (!kept) return reply(404, { type: 'https://peaket.example/problems/not-found', status: 404 });
-  if (req.method() === 'GET') return reply(200, kept);
-  drafts.delete(id);
-  return route.fulfill({ status: 204, headers: cors });
+    http.put(image, ({ params: { id, imageKey } }) => {
+      const kept = drafts.get(id);
+      if (!kept) return notFound();
+      kept.files.set(imageKey, png(1280, 960));
+      kept.images.push({ imageKey, kind: imageKey === 'trace' ? 'TRACE' : 'DETAIL', width: 1280, height: 960 });
+      return reply(200, kept.images.at(-1));
+    }),
+    http.get(draft, ({ params }) => (drafts.has(params.id) ? reply(200, drafts.get(params.id)) : notFound())),
+    http.put(draft, async ({ request, params: { id } }) => {
+      const kept = drafts.get(id);
+      const { content, title, step, productionId = null } = await request.json();
+      const at = new Date().toISOString();
+      const next = { draftId: id, title, step, productionId, hasSeatmap: content.seatmap !== undefined, version: (kept?.version ?? 0) + 1, updatedAt: at, expiresAt: at, images: kept?.images ?? [], files: kept?.files ?? new Map(), content };
+      const ifMatch = request.headers.get('if-match');
+      if (!kept && ifMatch !== '"0"') return notFound();
+      if (ifMatch !== `"${next.version - 1}"`) return reply(412, { type: 'https://peaket.example/problems/precondition-failed', status: 412 });
+      drafts.set(id, next);
+      return reply(200, next);
+    }),
+    http.delete(draft, ({ params }) => (drafts.delete(params.id) ? new HttpResponse(null, { status: 204 }) : notFound())),
+  ];
 }
 
+/**
+ * 계약 모양 가짜 파트너 API. o의 load·save·importAnswer가 답을 정한다(없으면 골든). 좌석맵 호출을 차례로 돌려준다
+ * @param {{ drafts?: Map<string, object>, load?: Function, save?: Function, importAnswer?: Function }} o
+ */
 async function fakeApi(page, origin, o = {}) {
-  const drafts = o.drafts ?? new Map();
   const calls = [];
-  const cors = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-expose-headers': 'ETag, Retry-After', vary: 'Origin' };
-  await page.route(`${API}/**`, async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    // 에디터는 공연을 먼저 읽고, 없으면 '공연을 찾을 수 없습니다'를 그린다. 이 시험이 세는 좌석맵 호출에는 넣지 않는다
-    const own = /^\/v1\/partner\/productions\/([^/]+)$/.exec(url.pathname);
-    if (own && req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store', etag: '"1"' }, body: JSON.stringify({ ...liveDetail([]), productionId: own[1] }) });
-    if (url.pathname === '/v1/partner/auth/sessions/me') return route.fallback();
-    if (url.pathname.startsWith('/v1/partner/drafts')) return answerDraft(drafts, req, url, cors, route);
-    const m = /^\/v1\/partner\/productions\/([^/]+)\/(seatmap|seatmap-imports)$/.exec(url.pathname);
-    const call = { method: req.method(), path: url.pathname, headers: req.headers(), body: req.postDataBuffer() };
+  const countCall = async (request) => {
+    const call = { method: request.method, path: new URL(request.url).pathname, headers: Object.fromEntries(request.headers), body: Buffer.from(await request.arrayBuffer()) };
     calls.push(call);
-    const reply = (status, body, headers = {}) => route.fulfill({ status, headers: { ...cors, 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'cache-control': 'no-store', ...headers }, body: JSON.stringify(body) });
-    if (!m) return reply(404, { type: 'https://peaket.example/problems/not-found', status: 404 });
-    const [, id, kind] = m;
-    if (kind === 'seatmap-imports') return o.importAnswer ? o.importAnswer(call, reply) : reply(200, fixtureJson('import-rows-result.json'));
-    if (req.method() === 'GET') {
+    return call;
+  };
+  const seatmap = `${API}/v1/partner/productions/:id/seatmap`;
+  const handlers = [
+    // 에디터는 공연을 먼저 읽고, 없으면 '공연을 찾을 수 없습니다'를 그린다. 이 시험이 세는 좌석맵 호출에는 넣지 않는다
+    http.get(`${API}/v1/partner/productions/:id`, ({ params }) => reply(200, { ...liveDetail([]), productionId: params.id }, { etag: '"1"' })),
+    ...draftHandlers(o.drafts ?? new Map()),
+    http.get(seatmap, async ({ request, params: { id } }) => {
+      await countCall(request);
       if (o.load) return o.load(id, reply);
-      return id === P1 ? reply(200, fixtureJson('load-response.json'), { etag: '"1"' }) : reply(404, { type: 'https://peaket.example/problems/not-found', status: 404, title: '찾을 수 없습니다' });
-    }
-    if (o.save) return o.save(call, reply);
-    // 판은 If-Match로 읽는다(BiDi Firefox는 보낸 본문을 주지 않는다)
-    const v = Number(/\d+/.exec(call.headers['if-match'] ?? '0')[0]);
-    return reply(200, { ...fixtureJson('save-response.json'), layoutVersion: v + 1 }, { etag: `"${v + 1}"` });
+      return id === P1 ? reply(200, fixtureJson('load-response.json'), { etag: '"1"' }) : notFound();
+    }),
+    http.put(seatmap, async ({ request }) => {
+      const call = await countCall(request);
+      if (o.save) return o.save(call, reply);
+      // 판은 If-Match로 읽는다(BiDi Firefox는 보낸 본문을 주지 않는다)
+      const v = Number(/\d+/.exec(call.headers['if-match'] ?? '0')[0]);
+      return reply(200, { ...fixtureJson('save-response.json'), layoutVersion: v + 1 }, { etag: `"${v + 1}"` });
+    }),
+    http.post(`${seatmap}-imports`, async ({ request }) => {
+      const call = await countCall(request);
+      return o.importAnswer ? o.importAnswer(call, reply) : reply(200, fixtureJson('import-rows-result.json'));
+    }),
+  ];
+  await routeToMsw(page, `${API}/**`, handlers, {
+    cors: (headers) => ({
+      'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET, POST, PUT, DELETE',
+      'access-control-allow-headers': headers['access-control-request-headers'] ?? '',
+      'access-control-expose-headers': 'ETag, Retry-After',
+      vary: 'Origin',
+    }),
+    // 내 세션은 session-test.mjs의 대역이 답한다
+    unhandled: (request) => (new URL(request.url).pathname === '/v1/partner/auth/sessions/me' ? passOn() : notFound()),
   });
   return calls;
 }

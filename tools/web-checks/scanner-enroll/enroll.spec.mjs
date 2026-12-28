@@ -3,29 +3,20 @@
 // 저장소에 쓰지 않음, 실패 뒤 입력 칸 남음), 계획 docs/review/plans/F-05-5.md §10의 4(enrollScreenEntry로 진입을 정한다).
 // 스캐너 API는 page.route로 답한다(덧붙임 시험). 등록 경로의 실제 서버 판정은 services/ticket-svc/test-int/scanner-f055.int.test.ts가 본다.
 import { expect, test } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
+import { SCANNER_API, SCANNER_CORS, scannerProblem } from '../mocks/scanner-api.mjs';
 
 const CODE = 'KDTW-BMQX-HLRP';
-const API = 'https://scanner-api.peaket.example';
 
-/** 스캐너 API 대역: 등록 요청 본문을 적고 정한 응답을 준다. 사전 요청(OPTIONS)과 다른 경로도 CORS 머리를 달아 답한다 */
-async function scannerApi(page, enrollment) {
+/** 스캐너 API 대역: 등록 요청 본문을 적고 정한 응답을 준다. 등록 뒤 로그인 화면이 부르는 경로 등은 이 시험의 판정 밖이라 닫힌 응답만 준다 */
+async function scannerApi(page, { status, body }) {
   const enrollBodies = [];
-  await page.route(`${API}/**`, async (route) => {
-    const req = route.request();
-    const cors = {
-      'access-control-allow-origin': req.headers().origin ?? '*',
-      'access-control-allow-headers': 'content-type, dpop, authorization, accept',
-      'access-control-allow-methods': 'GET, POST, PUT',
-      'access-control-expose-headers': 'date, www-authenticate, retry-after',
-    };
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    if (new URL(req.url()).pathname === '/v1/scanner/device-enrollments' && req.method() === 'POST') {
-      enrollBodies.push(req.postDataJSON());
-      return route.fulfill({ status: enrollment.status, headers: { ...cors, 'content-type': enrollment.status < 300 ? 'application/json' : 'application/problem+json' }, body: JSON.stringify(enrollment.body) });
-    }
-    // 등록 뒤 로그인 화면이 부르는 경로 등: 이 시험의 판정 밖이라 닫힌 응답만 준다
-    return route.fulfill({ status: 503, headers: { ...cors, 'content-type': 'application/problem+json', 'retry-after': '1' }, body: JSON.stringify({ type: 'https://peaket.example/problems/scanner-auth-unavailable', title: '대역', status: 503 }) });
+  const enroll = http.post(`${SCANNER_API}/v1/scanner/device-enrollments`, async ({ request }) => {
+    enrollBodies.push(await request.json());
+    return HttpResponse.json(body, { status, headers: { 'content-type': status < 300 ? 'application/json' : 'application/problem+json' } });
   });
+  await routeToMsw(page, `${SCANNER_API}/**`, [enroll], { cors: SCANNER_CORS, unhandled: () => scannerProblem({ status: 503, type: 'scanner-auth-unavailable', headers: { 'retry-after': '1' } }) });
   return enrollBodies;
 }
 

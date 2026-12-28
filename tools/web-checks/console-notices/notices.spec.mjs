@@ -5,6 +5,10 @@
 // API는 페이지 안에서 가로챈다(page.route). 서버가 없으므로 계약 모양의 대역만 쓴다('감독에게' 3).
 // 구현 전 트리에는 화면이 보드뿐이라 이 시험이 실패한다.
 import { test, expect } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { SESSION } from '../lib/console-session.mjs';
+import { sendCookieWithDocuments } from '../lib/session-cookie.mjs';
+import { answers, EMPTY_PAGE, mockOpsApi, opsProblem, signedInAs } from '../mocks/ops-api.mjs';
 
 const BASE = 'http://127.0.0.1:4134';
 const E = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
@@ -60,34 +64,27 @@ async function track(page) {
   return () => page.evaluate(() => ({ violations: window.__csp, names: window.__ttNames }));
 }
 
-/** 계약 모양의 API 대역. role·publishStatus로 시험마다 답을 바꾼다. putBodies에 보낸 본문을 모은다 */
+/** 계약 모양의 API 대역. role·publishStatus로 시험마다 답을 바꾼다. 보낸 [게시] 요청을 모은다 */
 async function stub(page, { role = 'operator', publishStatus = 200 } = {}) {
   const puts = [];
-  await page.route('**/v1/ops/**', async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    const p = url.pathname;
-    const method = req.method();
-    const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (p === '/v1/ops/auth/sessions/me') return json(200, { role, displayName: role === 'viewer' ? '보기' : '민호', designations: [] });
-    if (p === '/v1/ops/sale-reviews') return json(200, { items: [{ productionId: E, title: 'LUMEN 콘서트 2026 서울', status: 'APPROVED' }], nextCursor: null });
-    if (p === '/v1/ops/home-layout' && method === 'GET') return json(200, HOME);
-    if (p === '/v1/ops/home-layout' && method === 'PUT') {
-      puts.push({ headers: req.headers(), body: JSON.parse(req.postData() ?? '{}') });
-      if (publishStatus === 412) {
-        return route.fulfill({
-          status: 412,
-          contentType: 'application/problem+json',
-          body: JSON.stringify({ type: 'https://peaket.example/problems/precondition-failed', title: '판이 다릅니다', status: 412, detail: '서버 내부 문구' }),
-        });
-      }
-      return json(200, { ...HOME, version: 8 });
-    }
-    if (p === '/v1/ops/notice-templates') return json(200, { items: [TEMPLATE], nextCursor: null });
-    if (p === '/v1/ops/partner-notices') return json(200, { items: [], nextCursor: null });
-    if (p === '/v1/ops/live') return route.fulfill({ status: 204, body: '' });
-    return json(200, { items: [], nextCursor: null });
-  });
+  // 미리보기 서버의 화면 문 앞(scripts/access-gate.mjs)은 로그인 쿠키가 없으면 로그인 화면으로 넘긴다
+  await sendCookieWithDocuments(page, undefined, SESSION);
+  await mockOpsApi(
+    page,
+    [
+      signedInAs({ role, displayName: role === 'viewer' ? '보기' : '민호' }),
+      answers('/v1/ops/sale-reviews', { items: [{ productionId: E, title: 'LUMEN 콘서트 2026 서울', status: 'APPROVED' }], nextCursor: null }),
+      answers('/v1/ops/home-layout', HOME),
+      http.put('*/v1/ops/home-layout', async ({ request }) => {
+        puts.push({ headers: Object.fromEntries(request.headers), body: await request.json() });
+        if (publishStatus === 412) return opsProblem(412, 'precondition-failed', { title: '판이 다릅니다', detail: '서버 내부 문구' });
+        return HttpResponse.json({ ...HOME, version: 8 });
+      }),
+      answers('/v1/ops/notice-templates', { items: [TEMPLATE], nextCursor: null }),
+      http.get('*/v1/ops/live', () => new HttpResponse(null, { status: 204 })),
+    ],
+    { unhandled: () => HttpResponse.json(EMPTY_PAGE) },
+  );
   return puts;
 }
 

@@ -3,6 +3,8 @@
 // - 시안 공연 ID(evt-…)는 운영 빌드에서 404다(ADR-0520 결정 7, ET-19). 공연 화면은 실제 공연 ID(UUID)와 대역의 답으로 연다
 // - 답은 있는 상태(줄이 있는 목록, 채워진 칸)이고, 이름 하나는 길게 두어 밀리는 화면을 잡는다(RV-27)
 // 답의 꼴은 docs/api/openapi.yaml이고 partner-pages.test.mjs가 계약 스키마로 읽는다(RV-28). apps/partner의 render.test.event.mjs는 그리기 도우미(React 실행부)를 함께 불러와 여기서 가져오지 않는다.
+import { http, HttpResponse } from 'msw';
+import { routeToMsw, unavailable } from '../mocks/msw-route.mjs';
 import { HOST, APPS, portOf, sessionHeaders } from '../seed-css/apps.mjs';
 
 export const PARTNER_API = 'https://partner-api.peaket.example';
@@ -134,7 +136,7 @@ const listRoutes = {
 /** 파트너 스무 화면(과 상품의 두 탭)이 읽는 답. 표에 없는 경로는 503이고, 그런 읽기가 있으면 openReflowPage가 실패한다 */
 export const partnerRoutes = {
   ...listRoutes,
-  '/v1/partner/auth/sessions/me': { displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin' },
+  '/v1/partner/auth/sessions/me': { displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin', accountKey: 'W'.repeat(22) },
   '/v1/partner/notification-unread-count': { count: 0, capped: false },
   '/v1/partner/seller-profile': LIVE_SELLER,
   [PRODUCTION_PATH]: liveDetail([LIVE_EVENT]),
@@ -190,14 +192,6 @@ export const PARTNER_SHOWS = {
   '/settings/webhooks': 'order.confirmed',
 };
 
-export const cors = (req) => ({
-  'access-control-allow-origin': req.headers().origin ?? PARTNER_BASE,
-  'access-control-allow-credentials': 'true',
-  'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-  'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? 'content-type,if-match,x-requested-with',
-  vary: 'Origin',
-});
-
 /** 이미 대역을 건 화면. openReflowPage가 시험의 대역을 덮지 않게 한다 */
 const stubbed = new WeakSet();
 export const hasPartnerApi = (page) => stubbed.has(page);
@@ -205,31 +199,23 @@ export const hasPartnerApi = (page) => stubbed.has(page);
 const unanswered = new WeakMap();
 export const unansweredReads = (page) => unanswered.get(page) ?? [];
 
-/** partner-api 대역. 시험이 정한 경로만 답하고 나머지는 503으로 닫는다. */
+/**
+ * partner-api 대역. 시험이 정한 경로만 답하고 나머지는 503으로 닫는다.
+ * @param {Record<string, object | ((request: Request) => object)>} routes 경로 → 200 본문. 메서드를 가리지 않는다
+ */
 export async function stubPartnerApi(page, routes = {}) {
   stubbed.add(page);
   unanswered.set(page, []);
-  await page.route(`${PARTNER_API}/**`, async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
-    const path = new URL(req.url()).pathname;
-    const hit = routes[path];
-    if (hit === undefined) {
-      if (req.method() === 'GET') unanswered.get(page).push(path);
-      return route.fulfill({
-        status: 503,
-        headers: { ...cors(req), 'content-type': 'application/problem+json', 'cache-control': 'no-store' },
-        body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }),
-      });
-    }
-    return route.fulfill({
-      status: 200,
-      headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-      body: JSON.stringify(typeof hit === 'function' ? hit(req) : hit),
-    });
+  const handlers = Object.entries(routes).map(([path, body]) => http.all(`${PARTNER_API}${path}`, ({ request }) => HttpResponse.json(typeof body === 'function' ? body(request) : body)));
+  await mockPartnerApi(page, handlers, {
+    unhandled(request) {
+      if (request.method === 'GET') unanswered.get(page).push(new URL(request.url).pathname);
+      return unavailable();
+    },
   });
 }
-
+/** 처리기로 답하는 partner-api 대역. 쓰기 흐름처럼 답이 바뀌는 시험이 쓴다 */
+export const mockPartnerApi = (page, handlers, o) => routeToMsw(page, `${PARTNER_API}/**`, handlers, o);
 
 /**
  * 문서 요청에 세션 쿠키를 실어 보낸다. `__Secure-` 쿠키는 http 주소에서 엔진마다 다르게 다뤄(WebKit은 보내지 않는다)

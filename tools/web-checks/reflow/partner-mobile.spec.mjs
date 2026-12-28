@@ -8,7 +8,9 @@
 //   SCR-023 주문은 listPartnerMerchOrderStats 대역으로 실제 카드를 본다.
 import { expect, test } from '@playwright/test';
 import { openReflowPage } from './open.mjs';
-import { cors, layoutOf, LIVE_EVENT, LIVE_PRODUCTION, LIVE_SELLER, liveDetail, PARTNER_API, stubPartnerApi } from './partner-api.mjs';
+import { http, HttpResponse } from 'msw';
+import { passOn } from '../mocks/msw-route.mjs';
+import { layoutOf, LIVE_EVENT, LIVE_PRODUCTION, LIVE_SELLER, liveDetail, mockPartnerApi, stubPartnerApi } from './partner-api.mjs';
 import { REFLOW_PAGES } from './rules.mjs';
 
 const POLICY_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000301';
@@ -47,23 +49,23 @@ const rejectedDecision = {
   reasonCategory: 'REGISTRY_MISMATCH',
 };
 
-/** 변경 요청 POST만 따로 받는다(나중에 건 route가 먼저 걸린다). 보낸 요청을 돌려주는 함수를 준다 */
-async function stubSellerChange(page, fulfill) {
+/** 변경 요청 POST만 따로 받는다(나중에 건 대역이 먼저 걸린다). 보낸 요청과 대역을 거두는 함수를 준다 */
+async function stubSellerChange(page, answer) {
   let seen = null;
-  await page.route(`${PARTNER_API}/v1/partner/seller-profile/change-requests`, async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
-    seen = { method: req.method(), headers: req.headers(), body: req.postDataJSON() };
-    return fulfill(route, req);
-  });
-  return () => seen;
+  const unroute = await mockPartnerApi(
+    page,
+    [
+      http.post('*/v1/partner/seller-profile/change-requests', async ({ request }) => {
+        seen = { method: request.method, headers: Object.fromEntries(request.headers), body: await request.json() };
+        return answer();
+      }),
+    ],
+    { unhandled: passOn },
+  );
+  return { seen: () => seen, unroute };
 }
-
-const problem = (req, status, type, title) => ({
-  status,
-  headers: { ...cors(req), 'content-type': 'application/problem+json; charset=utf-8', 'cache-control': 'no-store' },
-  body: JSON.stringify({ type, title, status }),
-});
+const accepted = () => HttpResponse.json(sellerChangeState(), { status: 202 });
+const refused = (status, type, title) => () => HttpResponse.json({ type, title, status }, { status, headers: { 'content-type': 'application/problem+json' } });
 
 const liveRoutes = (events) => ({
   [`/v1/partner/productions/${LIVE_PRODUCTION}`]: liveDetail(events),
@@ -341,9 +343,7 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
 
   test('SCR-020 판매자 정보: 관리자가 바꿀 항목·새 값·근거 서류를 보내면 202를 받고 검토 중으로 바뀐다', async ({ page }) => {
     await stubPartnerApi(page, sellerRoutes());
-    const seen = await stubSellerChange(page, (route, req) =>
-      route.fulfill({ status: 202, headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(sellerChangeState()) }),
-    );
+    const { seen } = await stubSellerChange(page, accepted);
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await page.getByRole('button', { name: '변경 요청' }).click();
     await expect(page.getByRole('dialog', { name: '판매자 정보 변경 요청' })).toBeVisible();
@@ -363,9 +363,7 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
 
   test('J-T45 ⑦ SCR-020 판매자 정보: 768에서 반려 뒤 다시 요청하면 반려가 사라지고 검토 중이 보인다', async ({ page }) => {
     await stubPartnerApi(page, sellerRoutes({ ...LIVE_SELLER, lastDecision: rejectedDecision }));
-    await stubSellerChange(page, (route, req) =>
-      route.fulfill({ status: 202, headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(sellerChangeState()) }),
-    );
+    await stubSellerChange(page, accepted);
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await expect(page.getByText('반려 · 10/16 결정')).toBeVisible();
     await expect(page.getByText('내용을 고쳐 다시 요청할 수 있습니다.')).toBeVisible();
@@ -382,7 +380,7 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
 
   test('SCR-020 판매자 정보: 409 검토 중·422 형식 오류는 각자의 안내 글을 보이고 모달을 닫는다', async ({ page }) => {
     await stubPartnerApi(page, sellerRoutes());
-    await stubSellerChange(page, (route, req) => route.fulfill(problem(req, 409, 'seller-change-pending', '이미 검토 중인 변경 요청이 있습니다')));
+    const pending = await stubSellerChange(page, refused(409, 'seller-change-pending', '이미 검토 중인 변경 요청이 있습니다'));
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await page.getByRole('button', { name: '변경 요청' }).click();
     await page.getByRole('checkbox', { name: '대표자' }).check();
@@ -391,8 +389,8 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
     await expect(page.getByText('이미 검토 중인 변경 요청이 있습니다. 확인이 끝난 뒤 다시 요청해 주세요')).toBeVisible();
     await expect(page.getByRole('dialog', { name: '판매자 정보 변경 요청' })).toBeHidden();
 
-    await page.unroute(`${PARTNER_API}/v1/partner/seller-profile/change-requests`);
-    await stubSellerChange(page, (route, req) => route.fulfill(problem(req, 422, 'seller-change-invalid', '판매자 정보 변경 요청을 확인해 주세요')));
+    await pending.unroute();
+    await stubSellerChange(page, refused(422, 'seller-change-invalid', '판매자 정보 변경 요청을 확인해 주세요'));
     await page.getByRole('button', { name: '변경 요청' }).click();
     await page.getByRole('checkbox', { name: '대표자' }).check();
     await page.getByLabel('대표자 새 값 (필수)').fill('새 대표자');

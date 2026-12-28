@@ -5,6 +5,9 @@
 // services/identity-svc/test-int/partner-account-security.int.test.ts(T1)가 본다. 실기기·실제 인증 앱은 T4다.
 import { createHmac, randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { sendCookieWithDocuments } from '../lib/session-cookie.mjs';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
 
 const BASE = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'partner'), 'prod')}`;
@@ -69,25 +72,10 @@ const newRecoveryCodes = () => {
   return Array.from({ length: 10 }, (_, i) => `ABCD-EFGH-JKMN-${codeGeneration}${String(i).padStart(3, '0')}`);
 };
 
-const cors = (req) => ({
-  'access-control-allow-origin': req.headers().origin ?? BASE,
-  'access-control-allow-credentials': 'true',
-  'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
-  'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? 'content-type,x-reauth-token',
-  vary: 'Origin',
-});
-
-const json = (req, status, body) => ({
-  status,
-  headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-  body: JSON.stringify(body),
-});
-
-const problem = (req, status, type, extensions = {}) => ({
-  status,
-  headers: { ...cors(req), 'content-type': 'application/problem+json; charset=utf-8', 'cache-control': 'no-store' },
-  body: JSON.stringify({ type: `https://peaket.example/problems/${type}`, title: '요청을 마치지 못했습니다', status, ...extensions }),
-});
+const at = (path) => `${API}/v1/partner/auth${path}`;
+const problem = (status, type, extensions = {}) =>
+  HttpResponse.json({ type: `https://peaket.example/problems/${type}`, title: '요청을 마치지 못했습니다', status, ...extensions }, { status, headers: { 'content-type': 'application/problem+json' } });
+const headersOf = (request) => Object.fromEntries(request.headers);
 
 /**
  * 상태 있는 파트너 API 대역. 화면이 부르는 경로만 답하고 나머지는 503으로 닫는다.
@@ -117,11 +105,14 @@ async function stubPartnerApi(page) {
     const now = Math.floor(Date.now() / 30_000);
     return clean === totpOf(s, now) || clean === totpOf(s, now - 1);
   };
-  const takeReauth = (req) => {
-    const token = req.headers()['x-reauth-token'];
-    if (!token || !reauthTokens.has(token)) return false;
-    reauthTokens.delete(token);
-    return true;
+  /** 재인증 토큰은 한 번만 쓴다. 없거나 이미 썼으면 403 */
+  const reauthenticated = (resolver) => (info) => (reauthTokens.delete(info.request.headers.get('x-reauth-token')) ? resolver(info) : problem(403, 'reauth-required'));
+  /** 새 복구 코드로 바꾼다 */
+  const reissueCodes = () => {
+    oldCodes = [...codes];
+    codes = newRecoveryCodes();
+    issuedCodes = [...codes];
+    return HttpResponse.json({ recoveryCodes: issuedCodes });
   };
   const recoveryMatch = (input) => {
     const n = normalizeRecovery(input);
@@ -131,96 +122,72 @@ async function stubPartnerApi(page) {
     return true;
   };
 
-  await page.route(`${API}/**`, async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
-    const path = new URL(req.url()).pathname;
-    const method = req.method();
-    const body = req.postData() ? req.postDataJSON() : null;
+  /** 1단계: 이메일과 비밀번호 */
+  function startLogin({ email, password }) {
+    if (email !== EMAIL || password !== PW) return problem(401, 'admin-login-failed', { remainingAttempts: 4, humanCheckRequired: false });
+    loginStep = `login-${++loginCount}`;
+    return HttpResponse.json({ next: 'TOTP', loginStep, expiresInSeconds: 300 });
+  }
+  /** 2단계: 인증 앱 숫자나 복구 코드 */
+  function finishLogin(body) {
+    if (body.loginStep !== loginStep) return problem(401, 'admin-login-step-invalid');
+    const code = String(body.code ?? '');
+    const isTotp = /^\d{6}$/.test(code.replace(/\s/g, ''));
+    if (!(isTotp ? totpMatches(seed, code) : recoveryMatch(code))) return problem(401, 'admin-login-code-invalid', { remainingAttempts: 4 });
+    loginStep = '';
+    return HttpResponse.json({ next: 'DONE' });
+  }
 
-    // 로그인 1·2단계(같은 경로, 본문 모양으로 가른다)
-    if (path === '/v1/partner/auth/sessions' && method === 'POST') {
-      if (body?.email !== undefined) {
-        if (body.email !== EMAIL || body.password !== PW) return route.fulfill(problem(req, 401, 'admin-login-failed', { remainingAttempts: 4, humanCheckRequired: false }));
-        loginStep = `login-${++loginCount}`;
-        return route.fulfill(json(req, 200, { next: 'TOTP', loginStep, expiresInSeconds: 300 }));
-      }
-      if (body?.loginStep !== undefined) {
-        if (body.loginStep !== loginStep) return route.fulfill(problem(req, 401, 'admin-login-step-invalid'));
-        const code = String(body.code ?? '');
-        const isTotp = /^\d{6}$/.test(code.replace(/\s/g, ''));
-        if ((isTotp && totpMatches(seed, code)) || (!isTotp && recoveryMatch(code))) {
-          loginStep = '';
-          return route.fulfill(json(req, 200, { next: 'DONE' }));
-        }
-        return route.fulfill(problem(req, 401, 'admin-login-code-invalid', { remainingAttempts: 4 }));
-      }
-    }
+  const handlers = [
+    // 로그인 1·2단계는 같은 경로이고 본문 모양으로 가른다
+    http.post(at('/sessions'), async ({ request }) => {
+      const body = await request.json();
+      if (body?.email !== undefined) return startLogin(body);
+      return body?.loginStep === undefined ? problem(503, 'admin-login-unavailable') : finishLogin(body);
+    }),
 
-    if (path === '/v1/partner/auth/reauthentications' && method === 'POST') {
-      seen.reauth.push({ act: body?.act, withPasskey: body?.withPasskey === true, headers: req.headers() });
-      if (body?.act !== 'ACCOUNT_SECURITY' || body?.password !== PW || !totpMatches(seed, body?.code)) {
-        return route.fulfill(problem(req, 401, 'admin-login-code-invalid', { remainingAttempts: 4 }));
-      }
-      const token = `reauth-${++reauthCount}`;
-      reauthTokens.add(token);
-      return route.fulfill(json(req, 200, { next: 'DONE', reauthToken: token, factors: ['password', 'totp'], expiresInSeconds: 300 }));
-    }
+    http.post(at('/reauthentications'), async ({ request }) => {
+      const body = await request.json();
+      seen.reauth.push({ act: body?.act, withPasskey: body?.withPasskey === true, headers: headersOf(request) });
+      if (body?.act !== 'ACCOUNT_SECURITY' || body?.password !== PW || !totpMatches(seed, body?.code)) return problem(401, 'admin-login-code-invalid', { remainingAttempts: 4 });
+      const reauthToken = `reauth-${++reauthCount}`;
+      reauthTokens.add(reauthToken);
+      return HttpResponse.json({ next: 'DONE', reauthToken, factors: ['password', 'totp'], expiresInSeconds: 300 });
+    }),
 
-    if (path === '/v1/partner/auth/security-settings' && method === 'GET') {
-      return route.fulfill(json(req, 200, { totpRegistered: true, recoveryCodesRemaining: codes.length, passkeyCount: 0, sessionLimit: 2 }));
-    }
-
+    http.get(at('/security-settings'), () => HttpResponse.json({ totpRegistered: true, recoveryCodesRemaining: codes.length, passkeyCount: 0, sessionLimit: 2 })),
     // 내 계정의 패스키 목록(FEAT-partner-account-security-2026-12-23 AS-12). 이 계정에는 패스키가 없다
-    if (path === '/v1/partner/auth/passkeys' && method === 'GET') return route.fulfill(json(req, 200, { items: [] }));
+    http.get(at('/passkeys'), () => HttpResponse.json({ items: [] })),
 
-    if (path === '/v1/partner/auth/sessions' && method === 'GET') {
-      const items = [...sessions.values()].map((s) => ({ ...s }));
-      items.sort((a, b) => (a.current === b.current ? Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt) : a.current ? -1 : 1));
-      return route.fulfill(json(req, 200, { items }));
-    }
+    http.get(at('/sessions'), () => {
+      const items = [...sessions.values()].sort((a, b) => (a.current === b.current ? Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt) : a.current ? -1 : 1));
+      return HttpResponse.json({ items });
+    }),
+    http.delete(at('/sessions/:sessionId'), (info) => {
+      const { sessionId } = info.params;
+      seen.delete.push({ target: sessionId, headers: headersOf(info.request) });
+      return reauthenticated(() => {
+        if (sessionId === 'sess-current' || !sessions.delete(sessionId)) return problem(404, 'session-not-found');
+        return new HttpResponse(null, { status: 204 });
+      })(info);
+    }),
 
-    if (path === '/v1/partner/auth/totp-enrollments' && method === 'POST') {
-      if (!takeReauth(req)) return route.fulfill(problem(req, 403, 'reauth-required'));
-      seen.begin.push({ headers: req.headers() });
+    http.post(at('/totp-enrollments'), reauthenticated(({ request }) => {
+      seen.begin.push({ headers: headersOf(request) });
       pendingSeed = randomBytes(20);
-      const uri = `otpauth://totp/PEAKET:${encodeURIComponent(EMAIL)}?secret=${base32Encode(pendingSeed)}&issuer=PEAKET&algorithm=SHA1&digits=6&period=30`;
-      return route.fulfill(json(req, 201, { otpauthUri: uri }));
-    }
-
-    if (path === '/v1/partner/auth/totp-confirmations' && method === 'POST') {
-      if (!pendingSeed) return route.fulfill(problem(req, 410, 'totp-enrollment-invalid'));
-      if (!totpMatches(pendingSeed, body?.code)) {
-        return route.fulfill(problem(req, 422, 'reauth-code-invalid', { remainingAttempts: 4 }));
-      }
-      oldCodes = [...codes];
+      const otpauthUri = `otpauth://totp/PEAKET:${encodeURIComponent(EMAIL)}?secret=${base32Encode(pendingSeed)}&issuer=PEAKET&algorithm=SHA1&digits=6&period=30`;
+      return HttpResponse.json({ otpauthUri }, { status: 201 });
+    })),
+    http.post(at('/totp-confirmations'), async ({ request }) => {
+      if (!pendingSeed) return problem(410, 'totp-enrollment-invalid');
+      if (!totpMatches(pendingSeed, (await request.json())?.code)) return problem(422, 'reauth-code-invalid', { remainingAttempts: 4 });
       seed = pendingSeed;
       pendingSeed = null;
-      codes = newRecoveryCodes();
-      issuedCodes = [...codes];
-      return route.fulfill(json(req, 200, { recoveryCodes: issuedCodes }));
-    }
-
-    if (path === '/v1/partner/auth/recovery-codes' && method === 'POST') {
-      if (!takeReauth(req)) return route.fulfill(problem(req, 403, 'reauth-required'));
-      oldCodes = [...codes];
-      codes = newRecoveryCodes();
-      issuedCodes = [...codes];
-      return route.fulfill(json(req, 200, { recoveryCodes: issuedCodes }));
-    }
-
-    const sessionMatch = /^\/v1\/partner\/auth\/sessions\/([^/]+)$/.exec(path);
-    if (sessionMatch && method === 'DELETE') {
-      seen.delete.push({ target: sessionMatch[1], headers: req.headers() });
-      if (!takeReauth(req)) return route.fulfill(problem(req, 403, 'reauth-required'));
-      const target = sessionMatch[1];
-      if (target === 'sess-current' || !sessions.has(target)) return route.fulfill(problem(req, 404, 'session-not-found'));
-      sessions.delete(target);
-      return route.fulfill({ status: 204, headers: cors(req), body: '' });
-    }
-
-    return route.fulfill(problem(req, 503, 'admin-login-unavailable'));
-  });
+      return reissueCodes();
+    }),
+    http.post(at('/recovery-codes'), reauthenticated(reissueCodes)),
+  ];
+  await routeToMsw(page, `${API}/**`, handlers, { unhandled: () => problem(503, 'admin-login-unavailable') });
 
   return {
     email: EMAIL,
@@ -246,6 +213,8 @@ test('F-07-13 T2 SCR-020 내 계정 보안: 인증 앱 다시 등록·복구 코
   await page.locator('#s1-pw').fill(api.password);
   await page.getByRole('button', { name: '다음' }).click();
   await page.getByLabel('인증 앱의 6자리 코드').fill(api.totp());
+  // 로그인에 성공하면 서버가 주는 세션 쿠키. 화면 문 앞(proxy.ts)은 값이 있는지만 본다
+  await sendCookieWithDocuments(page, undefined, '__Secure-peaket_partner_at=web-checks');
   await page.getByRole('button', { name: '로그인', exact: true }).click();
   await page.waitForURL('**/events');
 

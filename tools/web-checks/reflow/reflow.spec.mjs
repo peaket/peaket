@@ -6,7 +6,10 @@
 // - 로그인·입장이 있어야 그리는 화면은 ?state= 미리보기 대신 항목의 탭 저장소 값을 먼저 넣고 연다(계획 §11 2)
 // BAT-170 웨이브 7: 시험 담당(l2w7-BAT170-test)이 판정 구현 전에 고쳐 썼다(ADR-0270 결정 3). 실행은 웨이브 끝 무거운 게이트(계획 §7).
 import { test, expect } from '@playwright/test';
+import { http } from 'msw';
 import { stubFanApi } from '../csp/pages.mjs';
+import { passOn, unavailable } from '../mocks/msw-route.mjs';
+import { answers, EMPTY_PAGE, mockOpsApi, opsProblem, signedInAs } from '../mocks/ops-api.mjs';
 import { BASE, openReflowPage as open } from './open.mjs';
 import { EXCEPTION_SELECTORS, REFLOW_PAGES, TEXT_SPACING_CSS, ancestorClipFindings, clippedTextFindings, emptyMeasurement, hasPageOverflow, overlapFindings, unreachableFindings } from './rules.mjs';
 
@@ -18,45 +21,36 @@ const CONTROLS = 'a[href],button,input:not([type="hidden"]),select,textarea,[tab
 /** GAT-340: CS 처리함·회차 취소 판정의 실제 화면(ConnectedPage)이 표·카드·2열 상자를 그리도록 최소 응답을 준다. 쓰기 동작은 부르지 않는다 */
 const OPS_CASE_ID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const OPS_CANCEL_ID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e02';
-async function stubOpsApi(page) {
-  const cors = {
-    'access-control-allow-origin': 'http://127.0.0.1:4103',
-    'access-control-allow-credentials': 'true',
-    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
-    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token',
-  };
-  await page.route('**/v1/ops/**', (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const p = new URL(req.url()).pathname;
-    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-    if (p === '/v1/ops/auth/sessions/me') return json({ adminAccountId: OPS_CASE_ID, role: 'commander', designations: [] });
-    if (p === '/v1/ops/cases') return json({ items: [caseOf(OPS_CASE_ID)], nextCursor: null });
-    if (p === `/v1/ops/cases/${OPS_CASE_ID}`) return json(caseOf(OPS_CASE_ID));
-    if (p === '/v1/ops/event-cancellations') return json({ items: [{ requestId: OPS_CANCEL_ID, title: 'LUMEN 콘서트 2026 서울', status: 'REQUESTED', requestedAt: '2026-11-20T11:00:00.000Z' }] });
-    if (p === `/v1/ops/event-cancellations/${OPS_CANCEL_ID}`) {
-      return json({
-        requestId: OPS_CANCEL_ID,
-        eventId: OPS_CASE_ID,
-        title: 'LUMEN 콘서트 2026 서울',
-        kind: 'CANCEL',
-        status: 'REQUESTED',
-        fault: null,
-        fanNoticeReason: null,
-        partnerReason: '공연장 사정으로 취소합니다.',
-        faultOpinion: 'ORGANIZER',
-        evidenceRef: null,
-        newStartsAt: null,
-        requestedAt: '2026-11-20T11:00:00.000Z',
-        judgedBy: null,
-        judgedById: null,
-        dryRun: null,
-        progress: null,
-      });
-    }
-    return route.fulfill({ status: 404, contentType: 'application/problem+json', headers: cors, body: JSON.stringify({ type: 'about:blank', title: 'Not Found', status: 404 }) });
-  });
-}
+const CANCELLATION = {
+  requestId: OPS_CANCEL_ID,
+  eventId: OPS_CASE_ID,
+  title: 'LUMEN 콘서트 2026 서울',
+  kind: 'CANCEL',
+  status: 'REQUESTED',
+  fault: null,
+  fanNoticeReason: null,
+  partnerReason: '공연장 사정으로 취소합니다.',
+  faultOpinion: 'ORGANIZER',
+  evidenceRef: null,
+  newStartsAt: null,
+  requestedAt: '2026-11-20T11:00:00.000Z',
+  judgedBy: null,
+  judgedById: null,
+  dryRun: null,
+  progress: null,
+};
+const stubOpsApi = (page) =>
+  mockOpsApi(
+    page,
+    [
+      signedInAs({ adminAccountId: OPS_CASE_ID, role: 'commander' }),
+      answers('/v1/ops/cases', { items: [caseOf(OPS_CASE_ID)], nextCursor: null }),
+      answers(`/v1/ops/cases/${OPS_CASE_ID}`, caseOf(OPS_CASE_ID)),
+      answers('/v1/ops/event-cancellations', { items: [{ requestId: OPS_CANCEL_ID, title: CANCELLATION.title, status: 'REQUESTED', requestedAt: CANCELLATION.requestedAt }] }),
+      answers(`/v1/ops/event-cancellations/${OPS_CANCEL_ID}`, CANCELLATION),
+    ],
+    { unhandled: () => opsProblem(404, 'not-found') },
+  );
 
 const caseOf = (caseId) => ({
   caseId,
@@ -110,43 +104,19 @@ const approvalOf = (approvalId, kind, targetRef, amount, reasonText) => ({
   payeeDigest: null,
   contractTerms: null,
 });
-async function routeApprovalsApi(page) {
-  const cors = {
-    'access-control-allow-origin': BASE.console,
-    'access-control-allow-credentials': 'true',
-    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
-    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token',
-  };
-  const handler = (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const p = new URL(req.url()).pathname;
-    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
+const routeApprovalsApi = (page) =>
+  mockOpsApi(page, [
     // 보는 사람은 요청자가 아닌 cs_agent다(승인 권한 없음, 정산 조정 요청 양식도 그리지 않는다)
-    if (req.method() === 'GET' && p === '/v1/ops/auth/sessions/me') {
-      return json({ adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b02', role: 'cs_agent', displayName: '이상담', designations: [] });
-    }
-    if (req.method() === 'GET' && p === '/v1/ops/approval-requests') {
-      return json({
-        items: [
-          approvalOf(APPROVAL_IDS[0], 'SYSTEM_FAULT_REFUND', 'ord-2026-12-0001', 132000, '결제 직후 좌석 배정 오류'),
-          approvalOf(APPROVAL_IDS[1], 'DISCRETIONARY_WAIVER', 'ord-2026-12-0002', 15000, '공연장 안내 착오로 취소 수수료 면제'),
-          approvalOf(APPROVAL_IDS[2], 'TRANSFER_RECLAIM', 'tkt-2026-12-0003', 88000, '양도 약관 위반 확인'),
-        ],
-        nextCursor: null,
-      });
-    }
-    // Retry-After는 싣지 않는다: 실으면 생성 클라이언트가 GET을 그 시각 뒤에 다시 보내 잰 뒤에도 요청이 남는다(csp/pages.mjs stubFanApi와 같은 꼴)
-    return route.fulfill({
-      status: 503,
-      contentType: 'application/problem+json',
-      headers: cors,
-      body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }),
-    });
-  };
-  await page.route('**/v1/ops/**', handler);
-  return () => page.unroute('**/v1/ops/**', handler);
-}
+    signedInAs({ adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b02', role: 'cs_agent', displayName: '이상담' }),
+    answers('/v1/ops/approval-requests', {
+      items: [
+        approvalOf(APPROVAL_IDS[0], 'SYSTEM_FAULT_REFUND', 'ord-2026-12-0001', 132000, '결제 직후 좌석 배정 오류'),
+        approvalOf(APPROVAL_IDS[1], 'DISCRETIONARY_WAIVER', 'ord-2026-12-0002', 15000, '공연장 안내 착오로 취소 수수료 면제'),
+        approvalOf(APPROVAL_IDS[2], 'TRANSFER_RECLAIM', 'tkt-2026-12-0003', 88000, '양도 약관 위반 확인'),
+      ],
+      nextCursor: null,
+    }),
+  ]);
 
 /**
  * CIFIXWEB ①-2(계획 3절 A-2): 팬 조회 실제 화면(/customers/{accountId}, ConnectedPage)이 계정 상세('계정 요약' 위젯)를 그리도록 그 단계에서만
@@ -155,42 +125,23 @@ async function routeApprovalsApi(page) {
  */
 const FAN_ACCOUNT_ID = '3a9e5c71-8d24-4b6f-a0c3-5e7f9b1d2a04';
 const FAN_NICKNAME = '하늘별';
-async function routeFanApi(page) {
-  const cors = {
-    'access-control-allow-origin': BASE.console,
-    'access-control-allow-credentials': 'true',
-    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
-    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token',
-  };
-  const base = `/v1/ops/fans/${FAN_ACCOUNT_ID}`;
-  const handler = (route) => {
-    const req = route.request();
-    const p = new URL(req.url()).pathname;
-    if (p !== base && !p.startsWith(`${base}/`)) return route.fallback();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-    if (req.method() === 'GET' && p === base) {
-      return json({
-        accountId: FAN_ACCOUNT_ID,
-        memberCode: 'PK7-42Q9',
-        nickname: FAN_NICKNAME,
-        status: 'ACTIVE',
-        nameMasked: '김*별',
-        phoneMasked: '010-****-5678',
-        emailMasked: 'ha***@example.com',
-        identityVerifiedAt: '2026-11-02T03:00:00.000Z',
-        loginProviders: ['KAKAO'],
-        mergeHistory: [],
-        bookingRestriction: null,
-        selfRequestCaseIds: [],
-      });
-    }
-    if (req.method() === 'GET' && /^\/(orders|tickets|transfers|queue-entries|cases)$/.test(p.slice(base.length))) return json({ items: [], nextCursor: null });
-    return route.fallback();
-  };
-  await page.route('**/v1/ops/**', handler);
-  return () => page.unroute('**/v1/ops/**', handler);
-}
+const FAN_DETAIL = {
+  accountId: FAN_ACCOUNT_ID,
+  memberCode: 'PK7-42Q9',
+  nickname: FAN_NICKNAME,
+  status: 'ACTIVE',
+  nameMasked: '김*별',
+  phoneMasked: '010-****-5678',
+  emailMasked: 'ha***@example.com',
+  identityVerifiedAt: '2026-11-02T03:00:00.000Z',
+  loginProviders: ['KAKAO'],
+  mergeHistory: [],
+  bookingRestriction: null,
+  selfRequestCaseIds: [],
+};
+const FAN_TABS = ['orders', 'tickets', 'transfers', 'queue-entries', 'cases'];
+const routeFanApi = (page) =>
+  mockOpsApi(page, [answers(`/v1/ops/fans/${FAN_ACCOUNT_ID}`, FAN_DETAIL), ...FAN_TABS.map((tab) => answers(`/v1/ops/fans/${FAN_ACCOUNT_ID}/${tab}`, EMPTY_PAGE))], { unhandled: passOn });
 
 // 화면 열기(탭 저장소 값, 좌석 화면의 응답 대역과 좌석맵 예외 상자 확인)는 open.mjs가 한다(BAT-171 시험 이의 1: 좌석 화면이 '불러오지 못함'에 머물렀다)
 
@@ -515,30 +466,23 @@ const DELIVERY_ROWS = [
 }));
 const DEAD_QUEUE_ROWS = DELIVERY_ROWS.filter((d) => d.csCaseQueue === 'DEAD').length;
 async function routeDeliveriesApi(page) {
-  const cors = {
-    'access-control-allow-origin': BASE.console,
-    'access-control-allow-credentials': 'true',
-    'access-control-allow-methods': 'GET, PATCH, POST, OPTIONS',
-    'access-control-allow-headers': 'accept, content-type, if-match, idempotency-key, x-reauth-token, x-requested-with',
-  };
   const writes = [];
-  const handler = (route) => {
-    const req = route.request();
-    const p = new URL(req.url()).pathname;
-    const deliveries = p === '/v1/ops/notification-deliveries' || p.startsWith('/v1/ops/notification-deliveries/');
-    if (p !== '/v1/ops/auth/sessions/me' && !deliveries) return route.fallback();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors, 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-    // 보는 사람은 cs_agent다: [CS 건 다시 열기]가 활성이고 [다시 보내기]는 cs_lead만이라 이유 글이 붙는다(d5 §7.6)
-    if (req.method() === 'GET' && p === '/v1/ops/auth/sessions/me') return json({ adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b03', role: 'cs_agent', displayName: '박상담', designations: [] });
-    // 질의(status·limit·cursor)와 상관없이 같은 일곱 줄
-    if (req.method() === 'GET' && p === '/v1/ops/notification-deliveries') return json({ items: DELIVERY_ROWS, nextCursor: null });
-    // 쓰기와 그 밖의 배송 경로: 불리면 안 된다. Retry-After는 싣지 않는다(routeApprovalsApi와 같은 까닭)
-    writes.push(`${req.method()} ${p}`);
-    return route.fulfill({ status: 503, contentType: 'application/problem+json', headers: cors, body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }) });
-  };
-  await page.route('**/v1/ops/**', handler);
-  return { writes, unroute: () => page.unroute('**/v1/ops/**', handler) };
+  const unroute = await mockOpsApi(
+    page,
+    [
+      // 보는 사람은 cs_agent다: [CS 건 다시 열기]가 활성이고 [다시 보내기]는 cs_lead만이라 이유 글이 붙는다(d5 §7.6)
+      signedInAs({ adminAccountId: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b03', role: 'cs_agent', displayName: '박상담' }),
+      // 질의(status·limit·cursor)와 상관없이 같은 일곱 줄
+      answers('/v1/ops/notification-deliveries', { items: DELIVERY_ROWS, nextCursor: null }),
+      // 쓰기와 그 밖의 배송 경로: 불리면 안 된다
+      http.all(/\/v1\/ops\/notification-deliveries(?:\/|$)/, ({ request }) => {
+        writes.push(`${request.method} ${new URL(request.url).pathname}`);
+        return unavailable();
+      }),
+    ],
+    { unhandled: passOn },
+  );
+  return { writes, unroute };
 }
 
 /**

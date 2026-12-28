@@ -1,9 +1,11 @@
 // FE-T27 관제 API 대역: 위젯마다 초당 한 건의 흐름, 경보 몰림, 화면이 부르는 REST.
-// console-baseline/stage.mjs의 startStage가 받는 ops 자리에 들어간다. 바뀌지 않는 값의 모양은 그 폴더의 ops-stub.mjs에서 가져온다.
+// console-baseline/stage.mjs의 startStage가 받는 ops 자리에 들어간다. 바뀌지 않는 값의 모양은 ../mocks/ops-widgets.mjs에서 가져온다.
 // 몇 시간 켜 두므로 쌓이는 것은 최근 경보 목록뿐이고 상한이 있다. 닫힌 연결의 타이머는 바로 지운다.
-import { createServer } from 'node:http';
+import { http, HttpResponse } from 'msw';
 import { EVENT_ID } from '../console-baseline/lib.mjs';
-import { control, readiness, widgetValues } from '../console-baseline/ops-stub.mjs';
+import { opsProblem } from '../mocks/ops-api.mjs';
+import { commonOpsHandlers, eventStream, frame, startOpsServer } from '../mocks/ops-server.mjs';
+import { control, readiness, widgetValues } from '../mocks/ops-widgets.mjs';
 
 const HEARTBEAT_MS = 15_000;
 /** 경보를 내보낼 때가 됐는지 보는 간격. 그때까지 밀린 몫을 한 번에 보낸다 */
@@ -79,18 +81,12 @@ const alertOf = (n, at) => ({
   ...(n % 2 === 0 ? { eventId: EVENT_ID } : {}),
 });
 
-const send = (res, status, type, body) => {
-  res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store' });
-  res.end(JSON.stringify(body));
-};
-const json = (res, body) => send(res, 200, 'application/json', body);
-const problem = (res, status, type) => send(res, status, 'application/problem+json', { type: `https://peaket.example/problems/${type}`, title: type, status });
-
 /**
  * @param {{ intervalMs?: number, burst?: { perSecond: number, seconds: number } | null, now?: () => number }} [o]
  */
 export async function startOpsStream({ intervalMs = 1_000, burst = null, now = Date.now } = {}) {
   const stats = { requests: 0, streams: 0, widgets: 0, byPath: {}, widgetEvents: 0, alertEvents: 0, openWidgetStreams: 0, openLiveStreams: 0 };
+  /** 열린 경보 흐름에 글을 보내는 함수 */
   const liveStreams = new Set();
   /** 최근 경보(새것이 앞) */
   let alerts = [];
@@ -101,54 +97,55 @@ export async function startOpsStream({ intervalMs = 1_000, burst = null, now = D
 
   const at = () => new Date(now()).toISOString();
 
-  /** SSE 흐름 하나를 연다. 닫히면 하트비트를 지우고 onClose를 부른다 */
-  function openStream(res, onClose) {
+  /** 위젯마다 intervalMs에 한 번씩 새 값을 보내는 흐름 */
+  function widgetStream(eventId, keys) {
     stats.streams += 1;
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    res.write('retry: 10000\n\n');
-    const heartbeat = setInterval(() => res.write(': hb\n\n'), HEARTBEAT_MS);
-    res.on('close', () => {
-      clearInterval(heartbeat);
-      onClose();
-    });
-  }
-
-  function openWidgets(res, eventId, keys) {
-    const push = () => {
-      turn += 1;
-      const time = at();
-      for (const key of keys) {
-        const value = widgetValue(key, { eventId, turn, at: time });
-        res.write(`event: widget\ndata: ${JSON.stringify({ widgetKey: key, at: time, value })}\n\n`);
-        stats.widgets += 1;
-        stats.widgetEvents += 1;
-      }
-    };
-    const timer = setInterval(push, intervalMs);
     stats.openWidgetStreams += 1;
-    openStream(res, () => {
-      clearInterval(timer);
-      stats.openWidgetStreams -= 1;
+    return eventStream({
+      heartbeatMs: HEARTBEAT_MS,
+      onOpen(send) {
+        const push = () => {
+          turn += 1;
+          const time = at();
+          for (const key of keys) {
+            send(frame('widget', { widgetKey: key, at: time, value: widgetValue(key, { eventId, turn, at: time }) }));
+            stats.widgets += 1;
+            stats.widgetEvents += 1;
+          }
+        };
+        const timer = setInterval(push, intervalMs);
+        push();
+        return () => {
+          clearInterval(timer);
+          stats.openWidgetStreams -= 1;
+        };
+      },
     });
-    push();
   }
 
-  function openLive(res) {
-    liveStreams.add(res);
+  /** 늘 여는 흐름: 자동 제어 상태 하나와 경보 */
+  function liveStream() {
+    stats.streams += 1;
     stats.openLiveStreams += 1;
-    openStream(res, () => {
-      liveStreams.delete(res);
-      stats.openLiveStreams -= 1;
+    return eventStream({
+      heartbeatMs: HEARTBEAT_MS,
+      onOpen(send) {
+        liveStreams.add(send);
+        send(frame('control', { ...control, updatedAt: at() }));
+        return () => {
+          liveStreams.delete(send);
+          stats.openLiveStreams -= 1;
+        };
+      },
     });
-    res.write(`event: control\ndata: ${JSON.stringify({ ...control, updatedAt: at() })}\n\n`);
   }
 
   function sendAlert() {
     alertSeq += 1;
     const alert = alertOf(alertSeq, at());
     alerts = [alert, ...alerts].slice(0, ALERTS_MAX);
-    for (const res of liveStreams) {
-      res.write(`id: ${alertSeq}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`);
+    for (const send of liveStreams) {
+      send(frame('alert', alert, alertSeq));
       stats.alertEvents += 1;
     }
   }
@@ -171,50 +168,32 @@ export async function startOpsStream({ intervalMs = 1_000, burst = null, now = D
     }, BURST_TICK_MS);
   }
 
-  const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://stub.local');
-    const path = url.pathname;
-    stats.requests += 1;
-    stats.byPath[path] = (stats.byPath[path] ?? 0) + 1;
-    if (req.method !== 'GET' && req.method !== 'POST') return problem(res, 405, 'method-not-allowed');
-
-    if (path === '/v1/ops/live') return openLive(res);
-    const flow = /^\/v1\/ops\/events\/([^/]+)\/live$/.exec(path);
-    if (flow) {
-      const keys = [...new Set((url.searchParams.get('widgets') ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
-      if (keys.length === 0 || keys.some((k) => !Object.hasOwn(MOVING, k))) return problem(res, 422, 'unknown-widget');
-      return openWidgets(res, decodeURIComponent(flow[1]), keys);
-    }
-    const ready = /^\/v1\/ops\/events\/([^/]+)\/readiness$/.exec(path);
-    if (ready) return json(res, { ...readiness, eventId: decodeURIComponent(ready[1]) });
-    const widget = /^\/v1\/ops\/widgets\/([^/]+)$/.exec(path);
-    if (widget) {
-      const key = decodeURIComponent(widget[1]);
-      if (!Object.hasOwn(MOVING, key)) return problem(res, 404, 'not-found');
+  const handlers = [
+    ...commonOpsHandlers,
+    http.get('/v1/ops/live', liveStream),
+    http.get('/v1/ops/events/:eventId/live', ({ request, params }) => {
+      const keys = [...new Set((new URL(request.url).searchParams.get('widgets') ?? '').split(',').map((key) => key.trim()).filter(Boolean))];
+      if (keys.length === 0 || keys.some((key) => !Object.hasOwn(MOVING, key))) return opsProblem(422, 'unknown-widget');
+      return widgetStream(params.eventId, keys);
+    }),
+    http.get('/v1/ops/events/:eventId/readiness', ({ params }) => HttpResponse.json({ ...readiness, eventId: params.eventId })),
+    http.get('/v1/ops/widgets/:key', ({ request, params }) => {
+      if (!Object.hasOwn(MOVING, params.key)) return opsProblem(404, 'not-found');
       turn += 1;
-      return json(res, widgetValue(key, { eventId: url.searchParams.get('eventId') ?? EVENT_ID, turn, at: at(), withSeries: true }));
-    }
-    if (path === '/v1/ops/alerts') return json(res, { items: alerts, seq: alertSeq });
-    if (path === '/v1/ops/commands') return json(res, { items: [], nextCursor: null });
-    if (path === '/v1/ops/auth/sessions/me') return json(res, { accountId: '0192f0a0-0000-7000-8000-000000000001', role: 'operator', displayName: '측정 운영자' });
-    // 이 대역은 401을 주지 않는다. 토큰 갱신도 늘 되므로 콘솔이 로그인 화면으로 가지 않는다
-    if (path === '/v1/ops/auth/access-tokens') return json(res, { accessToken: 'stub-access', expiresAt: '2099-01-01T00:00:00.000Z' });
-    return problem(res, 404, 'not-found');
-  });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
+      const eventId = new URL(request.url).searchParams.get('eventId') ?? EVENT_ID;
+      return HttpResponse.json(widgetValue(params.key, { eventId, turn, at: at(), withSeries: true }));
+    }),
+    http.get('/v1/ops/alerts', () => HttpResponse.json({ items: alerts, seq: alertSeq })),
+  ];
+  const server = await startOpsServer({ handlers, stats });
 
   return {
-    origin: `http://127.0.0.1:${server.address().port}`,
+    origin: server.origin,
     stats,
     startBurst,
-    async close() {
+    close() {
       stopBurst();
-      const closed = new Promise((resolve) => server.close(resolve));
-      server.closeAllConnections();
-      await closed;
+      return server.close();
     },
   };
 }

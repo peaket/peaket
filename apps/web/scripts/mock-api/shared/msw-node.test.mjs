@@ -80,3 +80,15 @@ test('ADR-0632 JSON 본문의 < > &를 유니코드 꼴로 바꾸고, 해석한 
   assert.equal(raw, '{"q":"\\u003cb\\u003e\\u0026"}');
   assert.deepEqual(JSON.parse(raw), { q: '<b>&' });
 });
+
+test('ADR-0632 이벤트 흐름은 끝나기 전에도 나오는 대로 보내고, 손님이 끊으면 흐름을 거둔다', { timeout: 5_000 }, async (t) => {
+  const cancelled = Promise.withResolvers();
+  const flow = () => new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode('data: 1\n\n')), cancel: () => cancelled.resolve('거둠') });
+  const base = await serve(t, [http.get('/flow', () => new HttpResponse(flow(), { headers: { 'content-type': 'text/event-stream' } }))]);
+  const leave = new AbortController();
+  const r = await fetch(`${base}/flow`, { signal: leave.signal });
+  const { value } = await r.body.getReader().read();
+  assert.equal(new TextDecoder().decode(value), 'data: 1\n\n');
+  leave.abort();
+  assert.equal(await cancelled.promise, '거둠');
+});

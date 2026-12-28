@@ -4,7 +4,10 @@
 // 관제 운영 빌드(4103)를 열고 관제 API만 대역으로 둔다. 응답 모양은 생성 모델(packages/api-client gen/model)의 OpsPromoterDetail·SellerChangeSummary다.
 // playwright.reflow.config.mjs가 제목의 폭 표시(' 기본 폭: ')로 프로젝트를 고른다.
 import { expect, test } from '@playwright/test';
-import { BASE, openReflowPage } from './open.mjs';
+import { http, HttpResponse } from 'msw';
+import { unavailable } from '../mocks/msw-route.mjs';
+import { answers, mockOpsApi, signedInAs } from '../mocks/ops-api.mjs';
+import { openReflowPage } from './open.mjs';
 
 const PROMOTER_ID = '0190f3a1-7c2e-7a00-8000-000000000651';
 const REQUEST_ID = '0190f3a1-7c2e-7a00-8000-000000000652';
@@ -59,46 +62,34 @@ const problem = (status, type, extensions = {}) => ({ status, body: { type: `htt
 async function stubOps(page, { decide = decided, after = { pendingSellerChange: null } } = {}) {
   const decisions = [];
   let closed = false;
-  const cors = (req) => ({
-    'access-control-allow-origin': BASE.console,
-    'access-control-allow-credentials': 'true',
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
-    'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '',
-  });
-  await page.route('**/v1/ops/**', (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
-    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { ...cors(req), 'cache-control': 'no-store' }, body: JSON.stringify(body) });
-    const p = new URL(req.url()).pathname;
-    if (req.method() === 'POST' && p === DECISION_PATH) {
-      const body = req.postDataJSON();
+  await mockOpsApi(page, [
+    signedInAs({ adminAccountId: '0190f3a1-7c2e-7a00-8000-000000000653', role: 'operator' }),
+    answers('/v1/ops/promoters', { items: [{ promoterId: PROMOTER_ID, legalName: SELLER.legalName, commissionRateBp: 1000, guaranteeRateBp: 1000, contractChangePending: false }], nextCursor: null }),
+    answers(`${DETAIL_PATH}/contract-terms`, { items: [CONTRACT], nextCursor: null }),
+    http.get(`*${DETAIL_PATH}`, () => {
+      if (closed && after === null) return unavailable();
+      return HttpResponse.json({
+        promoterId: PROMOTER_ID,
+        legalName: SELLER.legalName,
+        contract: CONTRACT,
+        pendingContractApprovalId: null,
+        seller: SELLER,
+        pendingSellerChange: PENDING,
+        verifiedAt: '2026-10-01T00:00:00.000Z',
+        payoutAccount: null,
+        pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
+        ...(closed ? after : {}),
+      });
+    }),
+    http.post(`*${DECISION_PATH}`, async ({ request }) => {
+      const body = await request.json();
       decisions.push(body);
       const answer = decide(body);
       // 200과 409는 요청이 이미 결정됐다는 뜻이다. 그 밖의 오류 뒤에는 검토 중 그대로다
       closed ||= answer.status === 200 || answer.status === 409;
-      if (answer.status === 200) return json(answer.body);
-      return route.fulfill({ status: answer.status, contentType: 'application/problem+json', headers: cors(req), body: JSON.stringify(answer.body) });
-    }
-    if (req.method() === 'GET') {
-      if (p === '/v1/ops/auth/sessions/me') return json({ adminAccountId: '0190f3a1-7c2e-7a00-8000-000000000653', role: 'operator', designations: [] });
-      if (p === '/v1/ops/promoters') return json({ items: [{ promoterId: PROMOTER_ID, legalName: SELLER.legalName, commissionRateBp: 1000, guaranteeRateBp: 1000, contractChangePending: false }], nextCursor: null });
-      if (p === `${DETAIL_PATH}/contract-terms`) return json({ items: [CONTRACT], nextCursor: null });
-      if (p === DETAIL_PATH && !(closed && after === null))
-        return json({
-          promoterId: PROMOTER_ID,
-          legalName: SELLER.legalName,
-          contract: CONTRACT,
-          pendingContractApprovalId: null,
-          seller: SELLER,
-          pendingSellerChange: PENDING,
-          verifiedAt: '2026-10-01T00:00:00.000Z',
-          payoutAccount: null,
-          pgRegistration: { tossSellers: [], portonePartnerRegistered: false },
-          ...(closed ? after : {}),
-        });
-    }
-    return route.fulfill({ status: 503, contentType: 'application/problem+json', headers: cors(req), body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }) });
-  });
+      return HttpResponse.json(answer.body, { status: answer.status, headers: { 'content-type': answer.status === 200 ? 'application/json' : 'application/problem+json' } });
+    }),
+  ]);
   return decisions;
 }
 

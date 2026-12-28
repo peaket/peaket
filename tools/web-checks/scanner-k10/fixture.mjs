@@ -3,72 +3,21 @@
 // QR을 대는 순간(present) → 디코딩(decoded) → 판정 화면(verdict)을 잰다. 디코더만 가짜이고 판정은 제품의 판정 Worker가 한다.
 // 서버 판정·중복 표시는 F-05-4·F-05-6 통합 시험이 본다. 여기서는 앱의 판정·큐·화면만 본다.
 import { expect } from '@playwright/test';
+import { mockScannerApi, packagedTicket, staffToken } from '../mocks/scanner-api.mjs';
 import { K10, takeFromLine } from './k10-lib.mjs';
 
-export const API = 'https://scanner-api.peaket.example';
 export const EVENT = '0190f3a1-7c2e-7a00-8000-0000000f5481';
 export const DEVICE = '0190f3a1-7c2e-7a00-8000-0000000f5482';
 export const SESSION = '0190f3a1-7c2e-7a00-8000-0000000f5483';
 export const SEAT = 'R구역 12열 8번';
-
-const B45 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
-
-/** base45(offline-gate §3). QR 영숫자 모드다. */
-export function base45(bytes) {
-  let out = '';
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    const n = bytes[i] * 256 + bytes[i + 1];
-    out += B45[n % 45] + B45[Math.floor(n / 45) % 45] + B45[Math.floor(n / 2025)];
-  }
-  if (bytes.length % 2 === 1) {
-    const n = bytes[bytes.length - 1];
-    out += B45[n % 45] + B45[Math.floor(n / 45)];
-  }
-  return out;
-}
-
-/** 지갑 기기 키 하나. 공개키는 압축 33바이트, keyId는 SPKI SHA-256 앞 8바이트다(offline-gate §2). */
-export async function newKey() {
-  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
-  const compressed = new Uint8Array(33);
-  compressed[0] = (raw[64] & 1) === 1 ? 0x03 : 0x02;
-  compressed.set(raw.slice(1, 33), 1);
-  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
-  const keyIdBytes = new Uint8Array(await crypto.subtle.digest('SHA-256', spki)).slice(0, 8);
-  return {
-    privateKey: pair.privateKey,
-    keyIdBytes,
-    keyId: Buffer.from(keyIdBytes).toString('base64url'),
-    publicKey: Buffer.from(compressed).toString('base64url'),
-  };
-}
 
 /** 한 실행 안에서 겹치지 않는 티켓 ID(UUID 꼴, 32 hex). */
 export function ticketId(n) {
   return `0190f3a1-7c2e-7a00-8b2a-${(n >>> 0).toString(16).padStart(12, '0')}`;
 }
 
-/** QR v1(offline-gate §3): 버전 1바이트 + 티켓 16바이트 + keyId 8바이트 + 초 4바이트 + 서명. */
-export async function qrOf(key, id, atMs) {
-  const ticket = Buffer.from(id.replace(/-/g, ''), 'hex');
-  const ts = Buffer.alloc(4);
-  ts.writeUInt32BE(Math.floor(atMs / 1000));
-  const message = Buffer.concat([Buffer.from('PEAKET-QR-v1'), ticket, Buffer.from(key.keyIdBytes), ts]);
-  const sig = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, message));
-  return base45(new Uint8Array(Buffer.concat([Buffer.from([1]), ticket, Buffer.from(key.keyIdBytes), ts, sig])));
-}
-
-/** 스태프 토큰 꼴(내용에 sid). 서명은 서버가 보므로 화면 시험에서는 아무 값이다. */
-export function staffToken() {
-  const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${part({ alg: 'ES256', typ: 'JWT' })}.${part({ sub: 'acc-1', sid: SESSION, aud: 'scanner', exp: Math.floor(Date.now() / 1000) + 7_200 })}.c2lnbmF0dXJl`;
-}
-
 /** 이 회차 티켓 한 장. keys는 목록에 실린 공개키다. */
-export function ticketOf(id, key, { status = 'ACTIVE', gateZone = '동문', seatLabel = SEAT } = {}) {
-  return { ticketId: id, gateZone, seatLabel, status, keys: [{ keyId: key.keyId, publicKey: key.publicKey }] };
-}
+export const ticketOf = (id, key, over) => packagedTicket(id, key, { seatLabel: SEAT, ...over });
 
 /**
  * 브라우저 안 계측기. `window.__k10`에 present·decoded·verdict·cleared 시각을 적는다(닫힌 고리).
@@ -284,141 +233,11 @@ export async function installFakeDetector(page) {
   );
 }
 
-const vector = (seq) => ({ eventId: EVENT, seq, ticketSeq: 0, keySeq: seq, policySeq: 0, placementSeq: 1, flagSeq: 0, issuedAt: new Date().toISOString(), maxOfflineMs: 86_400_000 });
-
-/**
- * 스캐너 API 대역. `offline`이면 모든 요청을 끊는다.
- * `scanDelayMs`·`changesDelayMs`는 그 요청을 늦게 답해 '진행 중에 끊기'를 만들 때 쓴다.
- * `inFlight`는 지금 늦게 답하는 중인 경로(`scans`·`changes`)다.
- */
-export async function fakeApi(page, { tickets, offline = false, scanDelayMs = 0, changesDelayMs = 0, scanReply, changesReply, reentryAllowed = false } = {}) {
-  const log = { scans: [], scanCalls: [], changeCalls: [], queueReports: [], unknownPaths: [], order: [], offline, shifts: 0, packages: 0, changes: 0, inFlight: undefined, scanDelayMs, changesDelayMs, scanReply, changesReply, loseScanResponseOnce: false };
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  await page.route(`${API}/**`, async (route) => {
-    const req = route.request();
-    const cors = {
-      'access-control-allow-origin': req.headers().origin ?? '*',
-      'access-control-allow-headers': 'content-type, dpop, authorization, accept',
-      'access-control-allow-methods': 'GET, POST, PUT',
-      'access-control-expose-headers': 'date, www-authenticate, retry-after',
-    };
-    if (log.offline) return route.abort('internetdisconnected');
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const path = new URL(req.url()).pathname;
-    const json = (status, body, extra = {}) => route.fulfill({ status, headers: { ...cors, 'content-type': status < 300 ? 'application/json' : 'application/problem+json', ...extra }, body: JSON.stringify(body) });
-    if (path === '/v1/scanner/shift') {
-      log.shifts++;
-      log.order.push('shift');
-      return json(200, {
-        serverTime: new Date().toISOString(),
-        eventId: EVENT,
-        reentryAllowed,
-        placement: { gateZone: '동문', mode: 'IN', version: 3 },
-        packageSeq: 10,
-        role: 'gate_staff',
-        proxy: false,
-        device: { deviceId: DEVICE, name: '동문-01', status: 'ACTIVE', credentialType: 'DEVICE_KEY', enrolled: true, mtls: false },
-        assignment: { assignmentId: 'as-1', role: 'gate_staff', validFrom: new Date(Date.now() - 3_600_000).toISOString(), validUntil: new Date(Date.now() + 3_600_000).toISOString(), proxy: false },
-        package: { seq: 10, issuedAt: new Date().toISOString(), maxOfflineMs: 86_400_000, stale: false },
-        versionVector: vector(10),
-        auth: { deviceProof: 'DPOP', staffSession: true, confirmation: 'jkt' },
-      });
-    }
-    if (path === '/v1/scanner/shift/readiness') return route.fulfill({ status: 204, headers: cors });
-    if (path === `/v1/scanner/events/${EVENT}/package`) {
-      log.packages++;
-      log.order.push('package');
-      return json(200, {
-        eventId: EVENT,
-        reentryAllowed,
-        gateZones: ['동문', '서문'],
-        serverTime: new Date().toISOString(),
-        tickets,
-        revokedKeyIds: [],
-        lastSeq: 10,
-        versionVector: vector(10),
-      });
-    }
-    if (path === `/v1/scanner/events/${EVENT}/changes`) {
-      log.changes++;
-      log.order.push('changes');
-      const after = new URL(req.url()).searchParams.get('after');
-      const call = { at: Date.now(), after, aborted: false };
-      log.changeCalls.push(call);
-      if (log.changesDelayMs > 0) {
-        log.inFlight = 'changes';
-        await sleep(log.changesDelayMs);
-        if (log.offline) {
-          call.aborted = true;
-          log.inFlight = undefined;
-          return route.abort('internetdisconnected');
-        }
-        log.inFlight = undefined;
-      }
-      const pageData = log.changesReply?.(log.changes) ?? { changes: [], lastSeq: 10 };
-      return json(200, { changes: pageData.changes, lastSeq: pageData.lastSeq, hasMore: false, versionVector: vector(pageData.lastSeq) });
-    }
-    if (path === `/v1/scanner/events/${EVENT}/flags`) return json(200, { items: [] });
-    // 큐 비움 보고(F-05-9-t2-t1, F-05-12, docs/api/openapi.yaml PUT /v1/scanner/queue-reports/{eventId}):
-    // Content-Type application/json, 본문 { pendingUploads: 정수 ≥ 0 }이면 204로 받고 기록한다.
-    // JSON이 아닌 Content-Type은 415, 잘못된 본문은 400이며 기록하지 않는다. PUT이 아닌 메서드는 405다(경로는 아는 길이다)
-    const reportMatch = /^\/v1\/scanner\/queue-reports\/([^/]+)$/.exec(path);
-    if (reportMatch) {
-      if (req.method() !== 'PUT') return json(405, { type: 'about:blank', title: 'Method Not Allowed', status: 405 });
-      const contentType = String(req.headers()['content-type'] ?? '').trim();
-      if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
-        return json(415, { type: 'https://peaket.example/problems/unsupported-media-type', title: 'Content-Type application/json이 아니다', status: 415 });
-      }
-      let body;
-      try {
-        body = req.postDataJSON();
-      } catch {
-        return json(400, { type: 'https://peaket.example/problems/bad-queue-report', title: '본문이 JSON이 아니다', status: 400 });
-      }
-      const pendingUploads = body !== null && typeof body === 'object' && !Array.isArray(body) ? body.pendingUploads : undefined;
-      if (!Number.isInteger(pendingUploads) || pendingUploads < 0) {
-        return json(400, { type: 'https://peaket.example/problems/bad-queue-report', title: 'pendingUploads는 0 이상의 정수다', status: 400 });
-      }
-      log.order.push('queue-report');
-      log.queueReports.push({ eventId: decodeURIComponent(reportMatch[1]), pendingUploads, at: Date.now() });
-      return route.fulfill({ status: 204, headers: cors });
-    }
-    if (path === '/v1/scanner/scans' && req.method() === 'POST') {
-      const body = req.postDataJSON();
-      const ids = body.map((b) => b.id);
-      log.order.push('scans');
-      const call = { at: Date.now(), aborted: false, ids, responseLost: false };
-      log.scanCalls.push(call);
-      // 서버가 받고 응답을 잃은 갈래(RV059-04): 같은 ID가 다시 오는 것을 본다.
-      if (log.loseScanResponseOnce) {
-        log.loseScanResponseOnce = false;
-        call.responseLost = true;
-        log.scans.push({ ids, body, ok: true, responseLost: true, at: Date.now() });
-        return route.abort('connectionreset');
-      }
-      if (log.scanDelayMs > 0) {
-        log.inFlight = 'scans';
-        await sleep(log.scanDelayMs);
-        if (log.offline) {
-          call.aborted = true;
-          log.inFlight = undefined;
-          return route.abort('internetdisconnected');
-        }
-        log.inFlight = undefined;
-      }
-      const reply = log.scanReply?.(log.scans.length + 1) ?? { status: 200 };
-      log.scans.push({ ids, body, ok: reply.status === 200, at: Date.now() });
-      if (reply.status === 200) return json(200, { acceptedIds: ids, resyncRequired: reply.resyncRequired ?? false, staleIds: [], flags: [] });
-      return json(reply.status, { type: `https://peaket.example/problems/${reply.type ?? 'unauthorized'}`, title: '대역', status: reply.status }, reply.headers ?? {});
-    }
-    log.unknownPaths.push(path);
-    return json(404, { type: 'about:blank', title: '대역에 없는 경로', status: 404 });
-  });
-  return log;
-}
+/** 이 회차·기기로 연 스캐너 API(scanner-api.peaket.example) 대역. o는 mockScannerApi의 옵션이다. */
+export const fakeApi = (page, o) => mockScannerApi(page, { event: EVENT, device: DEVICE, ...o });
 
 /** 로그인을 마친 기기: peaket-scanner-auth에 기기 키(꺼낼 수 없는 CryptoKey)와 스태프 토큰을 둔다. */
-export async function signedIn(page, token = staffToken()) {
+export async function signedIn(page, token = staffToken({ session: SESSION, event: EVENT })) {
   await page.goto('/scan?state=통과');
   await page.evaluate(async (staffTokenValue) => {
     const db = await new Promise((resolve, reject) => {

@@ -36,11 +36,9 @@ import {
   installFakeDetector,
   installProbe,
   k10Records,
-  newKey,
   onlineState,
   pageNow,
   presentQr,
-  qrOf,
   queueCount,
   resultOf,
   scheduleQr,
@@ -53,6 +51,7 @@ import {
   waitQueueCount,
   waitVerdict,
 } from './fixture.mjs';
+import { qrOf, walletKey } from '../mocks/scanner-qr.mjs';
 
 const RUN = process.env.K10_MEASURE === '1';
 const RUN_ID = process.env.K10_RUN_ID ?? new Date().toISOString().replace(/[:.]/g, '-');
@@ -153,7 +152,7 @@ async function boot(page, { tickets, key, clockOffsetMs = 0, apiOptions = {} }) 
 
 test('K10-S3 저장소에 없는 키와 다른 키로 서명한 QR은 통과하지 않는다 (O-T4)', async ({ page }) => {
   test.setTimeout(60_000);
-  const key = await newKey();
+  const key = await walletKey();
   const tickets = [ticketOf(ticketId(1), key)];
   const api = await boot(page, { tickets, key });
   api.offline = true;
@@ -163,7 +162,7 @@ test('K10-S3 저장소에 없는 키와 다른 키로 서명한 QR은 통과하�
   const positive = await scanOnce(page, key, tickets[0].ticketId);
   expect(resultOf(positive.probe.text)).toBe('PASS');
 
-  const other = await newKey();
+  const other = await walletKey();
   await presentQr(page, await qrOf(other, tickets[0].ticketId, Date.now()));
   const unknown = await waitVerdict(page);
   expect(unknown.text).toContain('키가 아직 반영되지 않았습니다');
@@ -183,7 +182,7 @@ test('K10-S4 기기 시계가 +60초·-60초 어긋나도 서버 시각 보정 �
     const context = await browser.newContext({ baseURL: BASE_URL, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['camera'] });
     const page = await context.newPage();
     try {
-      const key = await newKey();
+      const key = await walletKey();
       const tickets = [ticketOf(ticketId(1), key), ticketOf(ticketId(2), key)];
       await boot(page, { tickets, key, clockOffsetMs: offsetMs });
       const ok = await scanOnce(page, key, tickets[0].ticketId);
@@ -206,8 +205,8 @@ test('K10-S4 기기 시계가 +60초·-60초 어긋나도 서버 시각 보정 �
 
 test('K10-S5 양도 변경분을 받기 전 옛 키 QR은 통과하고, 받은 뒤에는 옛 QR로 거부되며 새 키는 통과한다 (O-T7·O-T19)', async ({ page }) => {
   test.setTimeout(120_000);
-  const oldKey = await newKey();
-  const newKeyB = await newKey();
+  const oldKey = await walletKey();
+  const newKeyB = await walletKey();
   const control = ticketId(1); // 양도되지 않는 대조 티켓
   const transferred = ticketId(2); // 양도되는 티켓(아직 입장 전)
   const tickets = [ticketOf(control, oldKey), ticketOf(transferred, oldKey)];
@@ -249,8 +248,8 @@ test('K10-S5 양도 변경분을 받기 전 옛 키 QR은 통과하고, 받은 �
 
 test('K10-S6 새 키를 못 받은 오프라인 스캐너는 키 미반영으로 거부하고 부스·책임자를 안내한다 (O-T25)', async ({ page }) => {
   test.setTimeout(60_000);
-  const listed = await newKey();
-  const notSynced = await newKey();
+  const listed = await walletKey();
+  const notSynced = await walletKey();
   const tickets = [ticketOf(ticketId(1), listed)];
   const api = await boot(page, { tickets, key: listed });
   api.offline = true;
@@ -359,7 +358,7 @@ async function settleScheduled(page, tickets, labels, endByMs) {
  */
 async function runTransition(page, run) {
   test.setTimeout(20 * 60_000);
-  const key = await newKey();
+  const key = await walletKey();
   const plan = transitionPlan();
   const warmup = Array.from({ length: 10 }, (_, i) => ticketOf(ticketId(1000 + i), key, { seatLabel: seatLabelOf(1001 + i) }));
   const measured = plan.map((s) => ticketOf(ticketId(s.index), key, { seatLabel: seatLabelOf(s.index) }));
@@ -576,7 +575,7 @@ test('K10-O-T40-a 전환 사이에 끊기 r3', async ({ page }) => runTransition
 // O-T40 판정에는 쓰지 않는다(결과 파일도 요약 시험이 읽지 않는다).
 test('K10-O-T40-t1 고정 일정 맛보기: 온라인 20칸을 2초 일정에 대고 하네스 연결만 본다', async ({ page }) => {
   test.setTimeout(3 * 60_000);
-  const key = await newKey();
+  const key = await walletKey();
   const tickets = Array.from({ length: 20 }, (_, i) => ticketOf(ticketId(3000 + i), key, { seatLabel: seatLabelOf(i + 1) }));
   const labels = new Map(tickets.map((t) => [t.ticketId, t.seatLabel]));
   await boot(page, { tickets, key });
@@ -630,7 +629,7 @@ test('K10-O-T40-t1 고정 일정 맛보기: 온라인 20칸을 2초 일정에 �
 
 test('K10-O-T40-b 업로드가 진행 중일 때 끊겨도 큐에 남아 다시 연결되면 올라간다', async ({ page }) => {
   test.setTimeout(90_000);
-  const key = await newKey();
+  const key = await walletKey();
   const tickets = [ticketOf(ticketId(1), key)];
   const api = await boot(page, { tickets, key });
   // 서버가 받고 응답을 잃은 뒤, 앱이 같은 ID로 다시 보내는 갈래(RV059-04).
@@ -665,7 +664,7 @@ test('K10-O-T40-b 업로드가 진행 중일 때 끊겨도 큐에 남아 다시 
 
 test('K10-O-T40-c 변경분 받기가 진행 중일 때 끊겨도 다음 동기화가 이어진다', async ({ page }) => {
   test.setTimeout(180_000);
-  const key = await newKey();
+  const key = await walletKey();
   const ticket = ticketOf(ticketId(1), key);
   const api = await boot(page, { tickets: [ticket], key, apiOptions: { changesDelayMs: 3_000 } });
   api.changesReply = () => ({
@@ -731,7 +730,7 @@ test('O-T40 전환 앞뒤 판정이 오류·결과 없음 0건, 150ms, 멈춘 �
 
 async function runLane(page, { condition, run }) {
   test.setTimeout(20 * 60_000);
-  const key = await newKey();
+  const key = await walletKey();
   const maxScans = 420;
   const tickets = Array.from({ length: maxScans }, (_, i) => ticketOf(ticketId(2000 + i), key));
   const api = await boot(page, { tickets, key });

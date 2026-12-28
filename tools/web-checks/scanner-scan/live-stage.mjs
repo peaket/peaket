@@ -1,10 +1,13 @@
 // O-T54 스캐너 실제 연결 화면 시험의 무대(시험 파일이 아니다). live-wiring.spec.mjs가 쓴다.
-// - 스캐너 API는 page.route로 openapi 모양 응답을 주는 상태 있는 대역이다(배치·이상 표시·목록이 요청에 따라 바뀐다). 서버 판정의 실제 연결은 services/ticket-svc/test-int가 본다.
+// - 스캐너 API는 MSW 처리기로 openapi 모양 응답을 주는 상태 있는 대역이다(배치·이상 표시·목록이 요청에 따라 바뀐다). 서버 판정의 실제 연결은 services/ticket-svc/test-int가 본다.
 // - 카메라는 Chromium의 가짜 장치이고, getUserMedia를 감싸 부른 횟수와 트랙을 센다.
 // - 판정 Worker는 운영 빌드의 진짜다. 디코딩 요청만 가로채 시험이 보인 QR 글자를 돌려준다(가짜 카메라 영상에는 QR이 없다). 판정(judgeScan)은 진짜가 한다.
 import { expect } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
+import { changesBody, noContent, packageBody, packagedTicket, pathNotMocked, SCANNER_API, SCANNER_LEAD_CORS, scannerProblem, shiftBody, staffToken, uploadedBody } from '../mocks/scanner-api.mjs';
+import { qrOf } from '../mocks/scanner-qr.mjs';
 
-export const API = 'https://scanner-api.peaket.example';
 export const EVENT = '0190f3a1-7c2e-7a00-8000-000000054001';
 export const OTHER_EVENT = '0190f3a1-7c2e-7a00-8000-000000054002';
 export const DEVICE = '0190f3a1-7c2e-7a00-8000-000000054003';
@@ -19,43 +22,8 @@ export const ENTERED = '0190f3a1-7c2e-7a00-8b2a-000000054015';
 export const SEAT = { [T1]: 'K구역 3열 5번', [T2]: 'K구역 3열 6번', [T3]: 'K구역 3열 7번', [CANCELLED]: 'K구역 4열 1번', [ENTERED]: 'K구역 4열 2번' };
 export const HOUR = 3_600_000;
 
-// ---- QR v1(offline-gate §3) ----
-const B45 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
-function base45(bytes) {
-  let out = '';
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    const n = bytes[i] * 256 + bytes[i + 1];
-    out += B45[n % 45] + B45[Math.floor(n / 45) % 45] + B45[Math.floor(n / 2025)];
-  }
-  if (bytes.length % 2 === 1) {
-    const n = bytes[bytes.length - 1];
-    out += B45[n % 45] + B45[Math.floor(n / 45)];
-  }
-  return out;
-}
-export async function walletKey() {
-  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
-  const compressed = new Uint8Array(33);
-  compressed[0] = (raw[64] & 1) === 1 ? 0x03 : 0x02;
-  compressed.set(raw.slice(1, 33), 1);
-  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
-  const keyIdBytes = new Uint8Array(await crypto.subtle.digest('SHA-256', spki)).slice(0, 8);
-  return { privateKey: pair.privateKey, keyIdBytes, keyId: Buffer.from(keyIdBytes).toString('base64url'), publicKey: Buffer.from(compressed).toString('base64url') };
-}
-async function qrOf(k, ticketId, atMs) {
-  const id = Buffer.from(ticketId.replace(/-/g, ''), 'hex');
-  const ts = Buffer.alloc(4);
-  ts.writeUInt32BE(Math.floor(atMs / 1000));
-  const message = Buffer.concat([Buffer.from('PEAKET-QR-v1'), id, Buffer.from(k.keyIdBytes), ts]);
-  const sig = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.privateKey, message));
-  return base45(new Uint8Array(Buffer.concat([Buffer.from([1]), id, Buffer.from(k.keyIdBytes), ts, sig])));
-}
-
 // ---- 스태프 세션 ----
-const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-export const tokenFor = (eventId, sid = SESSION) =>
-  `${part({ alg: 'ES256', typ: 'JWT' })}.${part({ sub: 'acc-1', sid, evt: eventId, aud: 'scanner', exp: Math.floor(Date.now() / 1000) + 7200 })}.c2lnbmF0dXJl`;
+export const tokenFor = (eventId, sid = SESSION) => staffToken({ session: sid, event: eventId });
 /** openapi ScannerTokenStaff. 닉네임·유효 끝은 퍼블리싱 값(하늘·도윤·22:00)과 겹치지 않는다 */
 export function staffOf(over = {}) {
   const now = Date.now();
@@ -64,7 +32,6 @@ export function staffOf(over = {}) {
 export const LEAD = { role: 'gate_lead' };
 export const kst = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' });
 
-const vector = (eventId, seq) => ({ eventId, seq, ticketSeq: 0, keySeq: seq, policySeq: 0, placementSeq: 1, flagSeq: 0, issuedAt: new Date().toISOString(), maxOfflineMs: 86_400_000 });
 export const flagOf = (n, over = {}) => ({ flagId: `flag-${n}`, ticketId: T1, seatLabel: `K구역 9열 ${n}번`, gateZone: '북문', kind: 'AFTER_CANCEL', awareness: 'KNOWN', status: 'OPEN', createdAt: new Date(Date.now() - 60_000).toISOString(), ...over });
 
 /**
@@ -115,131 +82,88 @@ export async function scannerServer(page, wallet, o = {}) {
     ...o.state,
   };
   // 앱이 시간 제한으로 끊었거나 화면을 떠나 끊긴 요청은 더는 미루는 것이 아니다
-  page.on('requestfailed', (r) => void s.held.delete(r));
+  page.on('requestfailed', (r) => void s.held.delete([...s.held].find((h) => h.method === r.method() && h.url === r.url())));
   const count = (name) => s.log.filter((r) => r.name === name).length;
-  await page.route(`${API}/**`, async (route) => {
-    const req = route.request();
-    const headers = await req.allHeaders();
-    const cors = {
-      'access-control-allow-origin': headers.origin ?? '*',
-      'access-control-allow-headers': 'content-type, dpop, authorization, accept, if-match',
-      'access-control-allow-methods': 'GET, POST, PUT, DELETE',
-      'access-control-expose-headers': 'date, www-authenticate, retry-after, x-trace-id, etag',
-    };
-    if (s.offline) return route.abort('internetdisconnected');
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const url = new URL(req.url());
-    const path = url.pathname;
-    const ev = `/v1/scanner/events/${s.eventId}`;
-    const names = [
-      ['shift', '/v1/scanner/shift'],
-      ['readiness', '/v1/scanner/shift/readiness'],
-      ['package', `${ev}/package`],
-      ['changes', `${ev}/changes`],
-      ['flags', `${ev}/flags`],
-      ['devices', `${ev}/devices`],
-      ['overrides', `${ev}/override-passes`],
-      ['scans', '/v1/scanner/scans'],
-      ['authorize', '/v1/scanner/device-authorizations'],
-      ['token', '/v1/scanner/token'],
-      ['booth', '/v1/scanner/booth-authorizations'],
-    ];
-    const name =
-      names.find(([, p]) => p === path)?.[0] ??
-      (path.startsWith(`${ev}/device-placements/`) ? 'placement' : path.startsWith('/v1/scanner/queue-reports/') ? 'queueReport' : path.startsWith('/v1/scanner/sessions/') ? 'signOut' : /^\/v1\/scanner\/flags\/[^/]+\/resolution$/.test(path) ? 'resolution' : 'unknown');
-    const text = req.postData();
-    const entry = { name, method: req.method(), path, query: Object.fromEntries(url.searchParams), authorization: headers.authorization ?? null, ifMatch: headers['if-match'] ?? null, body: text ? JSON.parse(text) : undefined };
+  const now = () => new Date(Date.now() + s.skewMs).toISOString();
+  const root = `${SCANNER_API}/v1/scanner`;
+
+  /** 답을 미루는 동안 그 요청을 s.held에 둔다 */
+  async function holding(request, answer) {
+    const held = { method: request.method, url: request.url };
+    s.held.add(held);
+    try {
+      return await answer;
+    } finally {
+      s.held.delete(held);
+    }
+  }
+
+  /** 요청을 s.log에 적고, s.fail[name]이 있으면 그 Problem으로, 없으면 answer로 답한다 */
+  const named = (name, answer) => async ({ request, params }) => {
+    if (params.eventId !== undefined && params.eventId !== s.eventId) return undefined;
+    const url = new URL(request.url);
+    const text = await request.clone().text();
+    const entry = { name, method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), authorization: request.headers.get('authorization'), ifMatch: request.headers.get('if-match'), body: text ? JSON.parse(text) : undefined };
     s.log.push(entry);
-    const json = (status, body, extra = {}) => route.fulfill({ status, headers: { ...cors, 'content-type': status < 300 ? 'application/json' : 'application/problem+json', ...extra }, body: JSON.stringify(body) });
-    const problem = (f) => json(f.status, { type: `https://peaket.example/problems/${f.type}`, title: f.title ?? '대역 거절', status: f.status }, f.headers);
-    const none = () => route.fulfill({ status: 204, headers: cors });
     // 늦춘 답은 요청을 받은 때의 이상 표시를 싣는다
     const flagsThen = s.flags;
-    const until = async (answer) => {
-      s.held.add(req);
-      try {
-        return await answer;
-      } finally {
-        s.held.delete(req);
-      }
-    };
-    const f = typeof s.fail[name] === 'function' ? await until(s.fail[name](entry)) : s.fail[name];
-    if (f) return problem(f);
-    const now = new Date(Date.now() + s.skewMs).toISOString();
-    switch (name) {
-      case 'shift':
-        return json(200, {
-          serverTime: now,
-          eventId: s.eventId,
-          reentryAllowed: s.reentryAllowed,
-          placement: s.placement,
-          packageSeq: s.lastSeq,
-          role: s.staff.role,
-          proxy: s.staff.proxy,
-          device: { deviceId: DEVICE, name: '북문-07', status: 'ACTIVE', credentialType: 'DEVICE_KEY', enrolled: true, mtls: false },
-          assignment: { assignmentId: 'as-1', role: s.staff.role, validFrom: s.staff.validFrom, validUntil: s.staff.validUntil, proxy: s.staff.proxy },
-          ...(s.endsAt ? { eventWindows: { endsAt: s.endsAt } } : {}),
-          package: { seq: s.lastSeq, issuedAt: now, maxOfflineMs: 86_400_000, stale: false },
-          versionVector: vector(s.eventId, s.lastSeq),
-          auth: { deviceProof: 'DPOP', staffSession: true, confirmation: 'jkt' },
-        });
-      case 'readiness':
-      case 'queueReport':
-      case 'signOut':
-        return none();
-      case 'package':
-        if (s.packageGate) await until(s.packageGate);
-        return json(200, {
-          eventId: s.eventId,
-          reentryAllowed: s.reentryAllowed,
-          gateZones: s.gateZones,
-          serverTime: new Date(Date.now() + s.skewMs).toISOString(),
-          tickets: s.tickets.map((t) => ({ gateZone: '북문', status: 'ACTIVE', seatLabel: SEAT[t.ticketId], keys: [{ keyId: wallet.keyId, publicKey: wallet.publicKey }], ...t })),
-          revokedKeyIds: [],
-          lastSeq: s.lastSeq,
-          versionVector: vector(s.eventId, s.lastSeq),
-        });
-      case 'changes': {
-        const after = Number(url.searchParams.get('after'));
-        const left = s.changes.filter((c) => c.seq > after);
-        const page_ = left.slice(0, s.changesPageSize);
-        const lastSeq = page_.at(-1)?.seq ?? after;
-        return json(200, { changes: page_, lastSeq, hasMore: left.length > page_.length, versionVector: vector(s.eventId, lastSeq) });
-      }
-      case 'flags': {
-        const from = Number((url.searchParams.get('cursor') ?? 'c0').slice(1));
-        const limit = Number(url.searchParams.get('limit') ?? '20');
-        const next = from + limit;
-        return json(200, { items: flagsThen.slice(from, next), nextCursor: next < flagsThen.length ? `c${next}` : null });
-      }
-      case 'resolution': {
-        const id = path.split('/').at(-2);
-        s.flags = s.flags.map((x) => (x.flagId === id ? { ...x, status: entry.body.status } : x));
-        return json(200, s.flags.find((x) => x.flagId === id));
-      }
-      case 'devices':
-        return json(200, { devices: s.devices, entriesByZone: {}, rejectsByReason: {}, openFlags: s.flags.filter((x) => x.status === 'OPEN').length, boothCount: 0, overrideCount: s.overrides.length });
-      case 'overrides':
-        return json(200, { items: s.overrides });
-      case 'placement': {
-        const id = path.split('/').at(-1);
-        const placement = { ...entry.body, version: Number((entry.ifMatch ?? '"0"').replaceAll('"', '')) + 1 };
-        s.devices = s.devices.map((d) => (d.deviceId === id ? { ...d, placement } : d));
-        return json(200, placement);
-      }
-      case 'scans':
-        return json(200, { acceptedIds: entry.body.map((b) => b.id), resyncRequired: s.resyncRequired, staleIds: [], flags: [] });
-      case 'authorize':
-        return json(200, { deviceCode: `dc-${count('authorize')}`, userCode: `BCDF-GHJ${count('authorize')}`, verificationUriComplete: 'https://peaket.example/staff/approve#code=x', expiresIn: 300, interval: 5 });
-      case 'token':
-        if (!s.login.approve) return json(400, { error: 'authorization_pending' });
-        return json(200, { access_token: tokenFor(s.eventId, s.sid), token_type: 'DPoP', expires_in: 3600, staff: s.staff });
-      case 'booth':
-        return json(200, { ticketId: T1, seatLabel: SEAT[T1], allowUntil: new Date(Date.now() + 600_000).toISOString() });
-      default:
-        return json(404, { type: 'about:blank', title: '대역에 없는 경로', status: 404 });
-    }
-  });
+    const failure = typeof s.fail[name] === 'function' ? await holding(request, s.fail[name](entry)) : s.fail[name];
+    return failure ? scannerProblem(failure) : answer({ request, params, entry, flagsThen });
+  };
+  const ok = (body) => HttpResponse.json(body);
+  const event = `${root}/events/:eventId`;
+
+  const handlers = [
+    http.all(`${root}/shift`, named('shift', () =>
+      ok(shiftBody({ eventId: s.eventId, device: { deviceId: DEVICE, name: '북문-07' }, placement: s.placement, role: s.staff.role, proxy: s.staff.proxy, reentryAllowed: s.reentryAllowed, serverTime: now(), seq: s.lastSeq, validFrom: s.staff.validFrom, validUntil: s.staff.validUntil, endsAt: s.endsAt })))),
+    http.all(`${root}/shift/readiness`, named('readiness', noContent)),
+    http.all(`${root}/queue-reports/:reported`, named('queueReport', noContent)),
+    http.all(`${root}/sessions/:session`, named('signOut', noContent)),
+
+    http.all(`${event}/package`, named('package', async ({ request }) => {
+      if (s.packageGate) await holding(request, s.packageGate);
+      const tickets = s.tickets.map((t) => ({ ...packagedTicket(t.ticketId, wallet, { gateZone: '북문', seatLabel: SEAT[t.ticketId] }), ...t }));
+      return ok(packageBody({ eventId: s.eventId, tickets, gateZones: s.gateZones, reentryAllowed: s.reentryAllowed, serverTime: now(), seq: s.lastSeq }));
+    })),
+    http.all(`${event}/changes`, named('changes', ({ entry }) => {
+      const after = Number(entry.query.after);
+      const left = s.changes.filter((c) => c.seq > after);
+      const changes = left.slice(0, s.changesPageSize);
+      return ok(changesBody({ eventId: s.eventId, changes, lastSeq: changes.at(-1)?.seq ?? after, hasMore: left.length > changes.length }));
+    })),
+
+    http.all(`${event}/flags`, named('flags', ({ entry, flagsThen }) => {
+      const from = Number((entry.query.cursor ?? 'c0').slice(1));
+      const next = from + Number(entry.query.limit ?? '20');
+      return ok({ items: flagsThen.slice(from, next), nextCursor: next < flagsThen.length ? `c${next}` : null });
+    })),
+    http.all(`${root}/flags/:flagId/resolution`, named('resolution', ({ params, entry }) => {
+      s.flags = s.flags.map((flag) => (flag.flagId === params.flagId ? { ...flag, status: entry.body.status } : flag));
+      return ok(s.flags.find((flag) => flag.flagId === params.flagId));
+    })),
+
+    http.all(`${event}/devices`, named('devices', () =>
+      ok({ devices: s.devices, entriesByZone: {}, rejectsByReason: {}, openFlags: s.flags.filter((flag) => flag.status === 'OPEN').length, boothCount: 0, overrideCount: s.overrides.length }))),
+    http.all(`${event}/device-placements/:deviceId`, named('placement', ({ params, entry }) => {
+      const placement = { ...entry.body, version: Number((entry.ifMatch ?? '"0"').replaceAll('"', '')) + 1 };
+      s.devices = s.devices.map((d) => (d.deviceId === params.deviceId ? { ...d, placement } : d));
+      return ok(placement);
+    })),
+    http.all(`${event}/override-passes`, named('overrides', () => ok({ items: s.overrides }))),
+    http.all(`${root}/booth-authorizations`, named('booth', () => ok({ ticketId: T1, seatLabel: SEAT[T1], allowUntil: new Date(Date.now() + 600_000).toISOString() }))),
+
+    http.all(`${root}/scans`, named('scans', ({ entry }) => ok(uploadedBody(entry.body, s.resyncRequired)))),
+
+    http.all(`${root}/device-authorizations`, named('authorize', () =>
+      ok({ deviceCode: `dc-${count('authorize')}`, userCode: `BCDF-GHJ${count('authorize')}`, verificationUriComplete: 'https://peaket.example/staff/approve#code=x', expiresIn: 300, interval: 5 }))),
+    http.all(`${root}/token`, named('token', () => {
+      if (!s.login.approve) return HttpResponse.json({ error: 'authorization_pending' }, { status: 400 });
+      return ok({ access_token: tokenFor(s.eventId, s.sid), token_type: 'DPoP', expires_in: 3600, staff: s.staff });
+    })),
+
+    http.all(`${SCANNER_API}/*`, named('unknown', pathNotMocked)),
+  ];
+  await routeToMsw(page, `${SCANNER_API}/**`, handlers, { cors: SCANNER_LEAD_CORS, isOffline: () => s.offline });
   return Object.assign(s, { count, sent: (name) => s.log.filter((r) => r.name === name) });
 }
 

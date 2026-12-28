@@ -43,8 +43,8 @@ import {
   verdict,
   viewfinderText,
   wakeLockStage,
-  walletKey,
 } from './live-stage.mjs';
+import { walletKey } from '../mocks/scanner-qr.mjs';
 
 // 진짜 서비스 워커의 캐시·업로드가 page.route 대역을 비켜 가지 않게 막는다(서비스 워커 쪽은 background-sync.test.ts와 scan.spec.mjs가 본다)
 test.use({ serviceWorkers: 'block' });

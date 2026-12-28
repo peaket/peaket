@@ -1,6 +1,8 @@
 // MSW 처리기의 답을 Node HTTP 응답으로 내는 연결부(ADR-0632). 업무 내용은 모른다.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
+import { pipeline } from 'node:stream/promises';
 import { getResponse, type HttpHandler } from 'msw';
 import { plainProblem } from './problem.ts';
 
@@ -34,7 +36,10 @@ export async function answerWithMsw({ req, res, handlers, headers }: Exchange) {
  * 결과 파일 수천 개를 받는 화면(셔플 검증)이 몇 배 느려진다
  */
 const candidatesFor = (handlers: HttpHandler[], method: string, pathname: string) =>
-  handlers.filter(({ info }) => info.method === method && pathname.startsWith(String(info.path).split(':')[0]!));
+  handlers.filter(({ info }) => {
+    const path = String(info.path);
+    return (info.method instanceof RegExp || info.method === method) && (path.startsWith('*') || pathname.startsWith(path.split(':')[0]!));
+  });
 
 /** 답을 다 보내기 전에 손님이 끊으면 울리는 신호. 처리기는 request.signal로 받는다 */
 function disconnectSignal(res: ServerResponse) {
@@ -57,13 +62,16 @@ async function toRequest(req: IncomingMessage, url: URL, signal: AbortSignal) {
 const SENT_SEPARATELY = new Set(['set-cookie', 'content-length']);
 
 async function send(res: ServerResponse, response: Response, headers: OutgoingHttpHeaders) {
-  const type = response.headers.get('content-type') ?? '';
-  const body = /json/.test(type) ? escapeHtml(await response.text()) : Buffer.from(await response.arrayBuffer());
   for (const [name, value] of Object.entries(headers)) if (value !== undefined) res.setHeader(name, value);
   for (const [name, value] of response.headers) if (!SENT_SEPARATELY.has(name)) res.setHeader(name, value);
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) res.setHeader('set-cookie', cookies);
-  res.writeHead(response.status).end(body);
+  res.statusCode = response.status;
+
+  const type = response.headers.get('content-type') ?? '';
+  // 끝나지 않는 흐름(SSE)은 나오는 대로 보낸다. 손님이 끊으면 처리기의 ReadableStream이 cancel을 받는다
+  if (type.startsWith('text/event-stream') && response.body) await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), res);
+  else res.end(/json/.test(type) ? escapeHtml(await response.text()) : Buffer.from(await response.arrayBuffer()));
 }
 
 /** JSON 본문의 < > &를 \u003c 꼴로 바꾼다. 요청에서 받은 값이 본문에 실려도 HTML로 읽히지 않고, 해석한 값은 같다 */

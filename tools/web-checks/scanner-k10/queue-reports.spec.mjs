@@ -8,7 +8,8 @@
 // 실행(tools/web-checks): corepack pnpm run scanner-t1
 //   또는 corepack pnpm exec playwright test -c playwright.scanner-t1.config.mjs
 import { expect, test } from '@playwright/test';
-import { API, EVENT, fakeApi } from './fixture.mjs';
+import { SCANNER_API } from '../mocks/scanner-api.mjs';
+import { EVENT, fakeApi } from './fixture.mjs';
 
 /** 대역 API에 실제 요청을 보낸다(빈 페이지의 fetch, 라우트가 가로챈다) */
 async function send(page, { method = 'PUT', eventId = EVENT, contentType = 'application/json', body } = {}) {
@@ -22,7 +23,7 @@ async function send(page, { method = 'PUT', eventId = EVENT, contentType = 'appl
       });
       return { status: res.status, text: await res.text() };
     },
-    { api: API, method, eventId, contentType, body },
+    { api: SCANNER_API, method, eventId, contentType, body },
   );
 }
 
