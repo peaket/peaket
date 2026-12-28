@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CLICKHOUSE_VOLUME, clickhouseClient, clickhouseRunArgs, migrateClickhouse, syncSales, syncSeatMapRefs } from './dev-clickhouse.mjs';
+import { notYetOpenEventIds, staleQueueKeys } from './queue-state.mjs';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
 import { watchSource } from './source-watch.mjs';
 
@@ -452,10 +453,15 @@ async function ensureClickHouse(password) {
 }
 
 /**
- * 대기열의 실시간 누적을 비운다. up이 Valkey의 대기열 상태를 지우므로 누적만 남으면 아무도 없는데 대기 중인 사람이 있는 것으로 보인다.
- * 아직 읽지 않은 옛 집계도 다시 실리지 않게 Kafka의 telemetry.queue 레코드를 함께 지운다
+ * 순번 기록을 지운 회차만 대기열의 실시간 누적을 비운다. 누적만 남으면 아무도 없는데 대기 중인 사람이 있는 것으로 보이고,
+ * 순번이 남은 회차의 누적을 지우면 기다리는 사람이 없는 것으로 보인다.
+ * 스냅샷을 막 부어 모두 지웠을 때는 아직 읽지 않은 옛 집계도 다시 실리지 않게 Kafka의 telemetry.queue 레코드를 함께 지운다
  */
-async function clearQueueTotals(clickhouse) {
+async function clearQueueTotals(clickhouse, { restored, notYetOpen }) {
+  if (!restored) {
+    if (notYetOpen.length > 0) await clickhouse(`DELETE FROM rt.queue_aggregate WHERE event_id IN (${notYetOpen.map((id) => `'${id}'`).join(', ')})`);
+    return;
+  }
   const offsets = JSON.stringify({ version: 1, partitions: [{ topic: 'telemetry.queue', partition: 0, offset: -1 }] });
   docker(['exec', C.kafka, 'sh', '-c', `echo '${offsets}' > /tmp/clear-queue.json && /opt/kafka/bin/kafka-delete-records.sh --bootstrap-server 127.0.0.1:9092 --offset-json-file /tmp/clear-queue.json`]);
   await clickhouse('TRUNCATE TABLE rt.queue_aggregate');
@@ -699,11 +705,12 @@ function reseedCoreCatalog(url) {
   }
 }
 
+/** 빈 Valkey에 스냅샷을 붓는다. 부었으면 true */
 function restoreValkeySnapshot() {
   const size = Number(docker(['exec', C.valkey, 'valkey-cli', 'DBSIZE']).trim());
-  if (size > 0) return;
+  if (size > 0) return false;
   const file = join(SNAP, 'valkey.rdb');
-  if (!has(file)) return;
+  if (!has(file)) return false;
   docker(['cp', file, `${C.valkey}:/data/dump.rdb`]);
   docker(['restart', C.valkey]);
   for (let i = 0; i < 60; i++) {
@@ -716,18 +723,12 @@ function restoreValkeySnapshot() {
   }
   const loaded = Number(docker(['exec', C.valkey, 'valkey-cli', 'DBSIZE']).trim());
   console.log(`Valkey RDB에서 키 ${loaded}개를 읽었다`);
+  return true;
 }
 
-async function resetQueueRuntimeState(redis) {
-  const keys = await redis.keys('*');
-  const stale = keys.filter(
-    (k) =>
-      (/^q:\{event:[^}]+\}:/.test(k) && !k.endsWith(':cfg')) ||
-      /^q:(?:adm|dup):/.test(k) ||
-      k === 'q:{admission}:leader' ||
-      k === 'q:{admission}:events' ||
-      k === 'q:{admission}:ctl',
-  );
+/** 순번 기록 가운데 이번에 쓸 수 없는 것만 지운다(무엇을 남기는지는 queue-state.mjs) */
+async function resetQueueRuntimeState(redis, { restored, notYetOpen }) {
+  const stale = staleQueueKeys(await redis.keys('q:*'), { restored, notYetOpen });
   if (stale.length > 0) await redis.del(stale);
   return stale.length;
 }
@@ -1496,16 +1497,17 @@ async function up(argv) {
   await restoreDumpsIfEmpty();
   await restoreMissingCoreSeedTables();
   reseedCoreCatalog(pgUrl('postgres', 'peaket_demo_core', pw));
-  restoreValkeySnapshot();
+  const { applyDevContent, devContentPlan } = await import('./dev-content.mjs');
+  const now = new Date();
+  const reset = { restored: restoreValkeySnapshot(), notYetOpen: notYetOpenEventIds(devContentPlan(now).productions, now) };
   const redis = await connectValkey();
-  const stale = await resetQueueRuntimeState(redis);
-  if (stale > 0) console.log(`스냅샷의 옛 대기열 상태 ${stale}개를 지웠다`);
-  await clearQueueTotals(clickhouse);
+  const stale = await resetQueueRuntimeState(redis, reset);
+  if (stale > 0) console.log(`${reset.restored ? '스냅샷의' : '오픈 전 시드 회차의'} 옛 대기열 상태 ${stale}개를 지웠다`);
+  await clearQueueTotals(clickhouse, reset);
   const valkey = async (args) => {
     const r = await redis.sendCommand(args.map(String));
     return r === null || r === undefined ? '' : typeof r === 'string' ? r : String(r);
   };
-  const { applyDevContent } = await import('./dev-content.mjs');
   const devContent = await applyDevContent({ root: ROOT, dev: DEV, psql, psqlValue, valkey });
   await syncSeatMapTierPrices();
   await syncRealtimeSales(clickhouse);

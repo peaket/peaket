@@ -167,7 +167,7 @@ node tools/local/dev-stack.mjs status
 - trust-svc(봇 위험 판정)는 kind 데모와 같은 합성 규칙으로 돈다. 사람 확인 비밀을 두지 않아 그 점수만 검증 보류다. 판정 기록은 Kafka로 보내지 않는다.
 - realtime-gw(좌석 실시간)는 팬 게이트웨이 대역(4010)이 `/v1/events/{eventId}/seats/stream`을 넘겨 붙는다. 좌석 화면은 전체 보기에서는 구독하지 않고, 확대해 구역이 크게 보일 때만 변경을 받는다.
 - 파트너 판매 현황은 실시간 집계 저장소(ClickHouse, 컨테이너 `peaket-dev-clickhouse`, 메모리 1.5GB까지)에서 읽는다. 표와 사용자는 운영과 같은 SQL(`data/clickhouse/`)로 `up`마다 맞추고, 자료는 볼륨 `peaket-dev-clickhouse-data`에 남는다. 비밀번호는 다른 로컬 비밀과 같은 `secrets.json`의 `clickhousePassword`다.
-  - 대기 인원과 대기열 진입 수는 ops-rt가 Kafka에서 읽어 싣는다. `up`이 대기열 상태를 지울 때 이 누적도 함께 0으로 돌린다.
+  - 대기 인원과 대기열 진입 수는 ops-rt가 Kafka에서 읽어 싣는다. `up`이 순번 기록을 지운 회차는 이 누적도 함께 0으로 돌린다.
   - 판매 좌석·결제 금액·판매 대상 좌석 수는 `dev-stack.mjs`가 20초마다 purchase·payment·core DB에서 읽어 싣는다(`dev-clickhouse.mjs`). 로컬에만 있는 길이다. purchase-svc가 좌석 판매 사건을 아직 내지 않고, `trade.payments`는 JSON이라 ops-rt가 읽지 못하며(ADR-0357 결정 9), 좌석 수 파일을 쓰는 코드도 없다. 서비스가 그 사건을 내면 이 길을 지운다.
   - `trade.seats`의 회차 판매 상태 사건도 JSON이라 ops-rt 로그에 `stream-rejected` 경고가 계속 남는다. 판매 현황에는 영향이 없다.
 - 아직 붙지 않은 것: 파트너 판매 요약(야간 집계 `close-runner`와 dbt가 만드는 표가 있어야 해 503이다), Prometheus가 드는 값(나머지 관제 위젯, 자동 입장 조절), 실시간 표의 신선도(심장 박동 `rt-pulse`를 띄우지 않아 관제 위젯이 '3,600초 전'과 저하 상태로 보인다), 팬 메일·문자 발송, core·identity·ticket·ops의 Outbox 릴레이(쿠버네티스 Lease가 있어야 뜬다).
@@ -175,7 +175,7 @@ node tools/local/dev-stack.mjs status
 - 스캐너 시험: `up`이 티켓 DB에 기기 `동문-01`과 LUMEN 회차 배치를 넣는다. 관제 `/scanner-devices`에서 `동문-01`의 새 등록 코드를 받아 스캐너 `/enroll?live=1`에 넣고, 스캐너 `/login?live=1`에 뜬 승인 주소(`staff.localhost:3000`)를 열어 `haneul`(Google)로 로그인하고 승인하면 근무 준비·스캔 화면까지 이어진다.
 - 파트너·관제·스캐너는 비로그인 상태로 보호 화면 주소를 열면 화면을 그리기 전에 서버(파트너는 Next proxy, 관제는 dev/preview 서버, 스캐너는 Vite 미들웨어)가 `/login`으로 보낸다. 스캐너는 IndexedDB의 토큰 대신 로그인 때 심는 표시 쿠키(`peaket_scanner_session`)로 먼저 가른다.
 - 관제 dev 서버는 로컬에서 Module Federation 원격 빌드 없이 `PEAKET_CONSOLE_BUILD=single`로 띄운다.
-- `up`은 스냅샷의 빈 좌석·가격 등급·공연 이미지 표를 채우고, `tools/local/dev-content.mjs`로 추가 공연 5개(예정·판매 중·매진·종료)·홈 테마 2개·굿즈 상품 12개(이미지·재고·판매 상태·현장 수령 시간대 포함)와 스캐너 시험용 기기·배치를 멱등하게 넣는다. 스냅샷의 스태프 배정을 스태프 전용 계정으로 옮기고(ADR-0490), 구역 없이 발권된 티켓에 게이트 구역을 채운다(ADR-0524). 추가 공연은 회차 ID가 손으로 정한 값이라 좌석 기록·입장 스캔·스캐너 변경 표에 그 ID 범위의 파티션도 만든다. 매번 대기열의 옛 런타임 키는 지우고 새 회차 일정 사본을 넣는다.
+- `up`은 스냅샷의 빈 좌석·가격 등급·공연 이미지 표를 채우고, `tools/local/dev-content.mjs`로 추가 공연 5개(예정·판매 중·매진·종료)·홈 테마 2개·굿즈 상품 12개(이미지·재고·판매 상태·현장 수령 시간대 포함)와 스캐너 시험용 기기·배치를 멱등하게 넣는다. 스냅샷의 스태프 배정을 스태프 전용 계정으로 옮기고(ADR-0490), 구역 없이 발권된 티켓에 게이트 구역을 채운다(ADR-0524). 추가 공연은 회차 ID가 손으로 정한 값이라 좌석 기록·입장 스캔·스캐너 변경 표에 그 ID 범위의 파티션도 만든다. 매번 새 회차 일정 사본을 넣는다. 대기 순번은 다시 켜도 남아, 켜기 전에 받은 대기표로 이어서 기다리거나 입장할 수 있다. 다만 스냅샷을 막 부었을 때는 모두, 아직 오픈 전인 추가 공연은 켤 때마다(오픈 시각이 뒤로 밀리므로) 순번 기록을 지운다(`tools/local/queue-state.mjs`).
 - 스냅샷 복원은 데이터가 빈 DB에만 하고, 뜬 날과 복원하는 날이 달라도 멈추지 않게 붓기 전에 SQL을 손질한다(`tools/local/snapshot-sql.mjs`): 스냅샷에만 있는 일별 파티션(`outbox_pYYYYMMDD`)을 만들고, 마이그레이션 기록(`peaket_migration`)은 지금 판을 남기며, 스냅샷이 채울 표를 먼저 비운다. 공연 일정은 뜬 날 기준이라 시간이 지나면 판매가 끝난 회차가 늘어난다(`dev-content.mjs`가 넣는 추가 공연은 늘 오늘 기준).
 
 ```bash

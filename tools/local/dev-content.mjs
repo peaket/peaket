@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { soldOutNoticeCommands } from './queue-state.mjs';
 
 const ROOT = resolveRoot();
 const SRC_PRODUCTIONS = [
@@ -599,8 +600,7 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
       ]);
       await valkey(['PEXPIREAT', key, String(startsAtMs)]);
       if (spec.status === 'SOLD_OUT') {
-        await valkey(['HSET', `q:{event:${spec.eventId}}:notice`, 'saleState', 'SOLD_OUT', 'soldOutTiers', '[]']);
-        await valkey(['PEXPIREAT', `q:{event:${spec.eventId}}:notice`, String(startsAtMs)]);
+        for (const command of soldOutNoticeCommands(spec.eventId, startsAtMs)) await valkey(command);
       }
     }
   }
