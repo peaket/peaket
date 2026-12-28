@@ -1,6 +1,7 @@
 // SCR-066 계정 하나: 요약, 열람, 이력. 계정이 바뀌면 부르는 쪽의 key가 이 부품을 새로 만들어 앞 계정의 열람 값과 연 탭을 버린다.
 import { useQuery } from '@tanstack/react-query';
 import { useOpsSession } from '@/shared/api/session-query';
+import { useLayout } from '@/shared/lib/layout';
 import { problemOf, problemText } from '../model/fans';
 import { fanQuery } from '../model/fans-api';
 import { revealStateOf } from '../model/reveal';
@@ -30,6 +31,7 @@ function FanReadFailure({ error, onRetry }: { error: unknown; onRetry(): void })
 
 export function FanAccount({ accountId }: { accountId: string }) {
   const { result: session } = useOpsSession();
+  const isPhone = useLayout() === 'phone';
   const signedRole = session?.kind === 'session' ? session.session.role : '';
   const fan = useQuery(fanQuery(accountId));
   const detail = fan.data;
@@ -54,8 +56,8 @@ export function FanAccount({ accountId }: { accountId: string }) {
         {revealed ? <RevealLog revealed={revealed} /> : null}
         <RetentionNotice state={revealState} />
         {detail.bookingRestriction ? <BookingRestrictionNotice restriction={detail.bookingRestriction} /> : null}
-        <AccountSummary d={detail} revealed={revealed} revealState={revealState} onReveal={reveal.openAccountReveal} />
-        <FanHistory detail={detail} role={session === null ? null : signedRole} orderRevealed={reveal.orderRevealed} onRevealOrder={reveal.openOrderReveal} />
+        <AccountSummary d={detail} revealed={revealed} revealState={revealState} onReveal={isPhone ? null : reveal.openAccountReveal} />
+        <FanHistory detail={detail} role={session === null ? null : signedRole} isPhone={isPhone} orderRevealed={reveal.orderRevealed} onRevealOrder={reveal.openOrderReveal} />
       </div>
       {reveal.dialog ? <RevealDialog dialog={reveal.dialog} setDialog={reveal.setDialog} onSubmit={() => void reveal.submitReveal()} /> : null}
     </>

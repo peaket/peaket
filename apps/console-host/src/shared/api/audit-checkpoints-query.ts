@@ -6,10 +6,11 @@ import { readOps } from './ops-read';
 
 const CHECKPOINTS = '/v1/ops/audit-checkpoints';
 
-export const checkpointsQuery = (limit: number) =>
+/** publicOnly면 공개 사슬(서명해 밖에 게시하는 것)만 읽는다. 명령마다 남는 내부 체크포인트에 밀려 공개 것이 빠지지 않게 한다 */
+export const checkpointsQuery = (query: { limit: number; publicOnly?: true }) =>
   queryOptions({
-    queryKey: apiKey(CHECKPOINTS, { query: { limit } }),
-    queryFn: ({ signal }) => readOps((ops) => ops.listOpsAuditCheckpoints({ limit }, { signal })),
+    queryKey: apiKey(CHECKPOINTS, { query }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsAuditCheckpoints(query, { signal })),
     ...FRESHNESS.account,
   });
 

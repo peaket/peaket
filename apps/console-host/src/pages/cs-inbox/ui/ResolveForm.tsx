@@ -38,9 +38,9 @@ export function ResolveForm({ c, resultNote, busy, canDecide, overrideResults, o
         </div>
       ) : null}
       <label className="field">
-        <span className="field-label">결과 메모(해결할 때 필수, 2,000자까지)</span>
+        <span className="label">결과 메모(해결할 때 필수, 2,000자까지)</span>
         <textarea
-          className="input"
+          className="textarea"
           id="cs-result-note"
           ref={resultNote.noteRef}
           rows={4}

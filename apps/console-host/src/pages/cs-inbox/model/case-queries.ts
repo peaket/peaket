@@ -11,6 +11,7 @@ import { entryReviewOf, handedOverFromOf, type EntryReviewView } from './entry-r
 import { inquiryKindOf, merchReturnOf, type MerchReturnView } from './merch-return';
 import { inquiryRecordOf, type InquiryRecord } from './inquiry-record';
 import { inquiryRetentionOf, type InquiryRetention } from './inquiry-retention';
+import { statementDisputeOf, type StatementDisputeView } from './statement-dispute';
 import { casePageOf, caseViewOf, reviewDetailOf, verificationAppealOf, versionOfEtag, type CaseView, type VerificationAppealView } from './live';
 
 const CASES = '/v1/ops/cases';
@@ -42,6 +43,8 @@ export interface CaseDetailView {
   /** 굿즈 반품 건이 아니면 null */
   merchReturn: MerchReturnView | null;
   handedOverFrom: ReturnType<typeof handedOverFromOf>;
+  /** 정산 이의 건이 아니거나 정산서를 읽지 못했으면 null */
+  statementDispute: StatementDisputeView | null;
 }
 
 /** 캐시에 드는 모양: 서버의 본문과 그 판(ETag) */
@@ -64,6 +67,7 @@ function caseDetailOf({ body, etag }: CaseAnswer): CaseDetailView | null {
     entryReview: entryReviewOf(body, c),
     merchReturn: merchReturnOf(body, c),
     handedOverFrom: handedOverFromOf(body),
+    statementDispute: statementDisputeOf(body),
   };
 }
 
@@ -83,6 +87,9 @@ export const caseQuery = (caseId: string) =>
 
 /** 건에 이어질 수 있는 예매 제한 승인들. 그 건의 것은 relatedApprovalOf가 고른다 */
 export const restrictionApprovalsQuery = approvalsQuery({ kind: ['BOOKING_RESTRICTION'], status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
+
+/** 아직 끝나지 않은 수기 조정 승인들. 정산 이의를 두 번 처리하지 않게 그 정산서의 것을 찾는다 */
+export const adjustmentApprovalsQuery = approvalsQuery({ kind: ['SETTLEMENT_ADJUSTMENT'], status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
 
 export const reportedReviewQuery = (reviewId: string) =>
   queryOptions({
@@ -112,6 +119,7 @@ export async function caseChanged(client: QueryClient, caseId: string): Promise<
   await Promise.all([
     client.invalidateQueries({ queryKey: caseKey(caseId) }),
     client.invalidateQueries({ queryKey: restrictionApprovalsQuery.queryKey }),
+    client.invalidateQueries({ queryKey: adjustmentApprovalsQuery.queryKey }),
     client.invalidateQueries({ predicate: ({ queryKey: [path] }) => typeof path === 'string' && path.startsWith('/v1/ops/reviews/') }),
   ]);
 }

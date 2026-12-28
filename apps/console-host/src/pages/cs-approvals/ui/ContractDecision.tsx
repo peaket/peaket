@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { promotersChanged } from '@/shared/api/promoters-query';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf, type CardActions } from '../model/contract-approval';
-import { canAct, type Actor, type ApprovalView } from '../model/live';
+import { canAct, isClosed, type Actor, type ApprovalView } from '../model/live';
 import type { ApprovalDesk } from '../model/use-approval-desk';
 import { ApprovalReauth } from './ApprovalReauth';
 import { ApprovalCard } from './cards';
@@ -72,24 +72,39 @@ export function ContractDecision({ view, actor, desk }: ContractDecisionProps) {
   return (
     <>
       <ApprovalCard view={view} />
-      <ContractApprovalActions
-        actions={contractActions}
-        busy={busy}
-        reason={reason}
-        onReason={setReason}
-        rejectOpen={rejectOpen}
-        rejectReason={rejectReason}
-        onRejectReason={setRejectReason}
-        onApprove={() => approve()}
-        onToggleReject={() => setRejectOpen((v) => !v)}
-        onReject={() => void reject()}
-        rejectReady={rejectionBodyOf(rejectReason) !== undefined}
-      />
+      {isClosed(view.status) || canWithdraw ? null : (
+        <ContractApprovalActions
+          actions={contractActions}
+          busy={busy}
+          reason={reason}
+          onReason={setReason}
+          rejectOpen={rejectOpen}
+          rejectReason={rejectReason}
+          onRejectReason={setRejectReason}
+          onApprove={() => approve()}
+          onToggleReject={() => setRejectOpen((v) => !v)}
+          onReject={() => void reject()}
+          rejectReady={rejectionBodyOf(rejectReason) !== undefined}
+        />
+      )}
       {canWithdraw ? (
-        <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-          <button className="btn btn-outline" type="button" onClick={() => void withdraw()} disabled={busy || !reason.trim()}>
-            요청 철회
-          </button>
+        <div className="cs-approval-actions">
+          <label className="field">
+            <span className="label">철회 사유</span>
+            <input className="input" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
+            <span className="hint">철회하려면 사유를 적어 주세요.</span>
+          </label>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn btn-primary" type="button" disabled aria-describedby="contract-own-why">
+              승인
+            </button>
+            <button className="btn btn-outline" type="button" onClick={() => void withdraw()} disabled={busy || !reason.trim()}>
+              요청 철회
+            </button>
+          </div>
+          <p id="contract-own-why" className="t-xs muted">
+            요청한 분은 승인할 수 없습니다. 다른 commander가 승인합니다.
+          </p>
         </div>
       ) : null}
       <ApprovalReauth desk={desk} kind={view.kind} onDone={approve} />

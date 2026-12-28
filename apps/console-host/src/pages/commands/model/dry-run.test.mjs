@@ -2,7 +2,7 @@
 // 정본: docs/features/control-tower.md §4 dry-run 두 갈래(센 값은 원천·센 시각과 함께, 예측 값은 식·넣은 값·가정과 함께), §14 C-T6 ②,
 // docs/api/openapi.yaml CommandDryRun(판 1: approvalMode NONE|ONE|TWO, reauthRequired, counted·predicted·unavailable·limits, '원천을 세지 못한 값은 unavailable에만 있고 0으로 적지 않는다'),
 // 계획 docs/review/plans/F-03-4.md §4 dry-run.ts.
-// 구현 전 트리에는 model/dry-run.ts가 없어 가져오기부터 실패한다.
+// 구현 전 트리에는 dry-run.ts가 없어 가져오기부터 실패한다.
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { AT, E, dryRunAdmissionUp, dryRunKillSwitch, dryRunPgFallback } from './
 
 register('../../dashboard/ui/board.test.resolve.mjs', import.meta.url);
 
-const load = () => import('./dry-run.ts');
+const load = () => import('../../../entities/command/model/dry-run.ts');
 
 test('F-03-4 T1 C-T6 ②-1 명령 1 목표 올림의 예측 줄마다 값·식·넣은 값(이름, 값 차례 그대로)·가정이 함께 있고, 센 값은 원천·센 시각과 함께다', async () => {
   const { dryRunView } = await load();

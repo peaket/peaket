@@ -286,9 +286,23 @@ export function postReviewMode(o: { role: ConsoleRole; layout: ConsoleLayoutKind
   return { mode: 'view', reason: '명령을 실행한 commander만 제출할 수 있습니다' };
 }
 
+/** 서버가 채우지 못한 칸(ops-svc UNAVAILABLE_KEYS)의 이름 */
+const UNAVAILABLE_LABELS: Record<string, string> = {
+  'execution.reauthAt': '재인증 시각',
+  'impact.blockedHolds': '막은 좌석 선점',
+  'impact.blockedPaymentAttempts': '막은 결제 접수',
+  'impact.completedPayments': '정지 동안 끝난 결제',
+  'impact.waitingDuringStop': '정지 동안 대기 인원',
+  'impact.admissionTargetChange': '동시 입장 목표 변화',
+  'impact.errorBudgetChange': '에러 예산 변화',
+  'impact.preTurnAdmissions': '차례 전 입장',
+  'impact.etaError': '예상 대기 시간 오차',
+};
+export const unavailableLabel = (key: string): string => UNAVAILABLE_LABELS[key] ?? '그 밖의 값';
+
 /** unavailable 까닭을 화면 글로 바꾼다(0으로 그리지 않는다) */
 export function unavailableReason(reason: string): string {
-  if (reason === 'source-not-wired') return '원천 연결 전';
+  if (reason === 'source-not-wired') return '세는 곳이 아직 없음';
   if (reason === 'not-recorded') return '기록 없음';
   return '확인할 수 없음';
 }

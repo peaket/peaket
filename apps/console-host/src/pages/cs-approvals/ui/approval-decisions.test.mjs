@@ -163,7 +163,7 @@ test('F-06-3 S3 ⑫ 금액을 다시 읽는 동안에는 앞서 받은 금액을
   const s = await openApproval(t, SETTLEMENT, { routes: { [`GET ${BRIEF}`]: status(403) } });
   const again = held(ok(brief()));
   s.server.routes[`GET ${BRIEF}`] = again;
-  await s.click(s.button('[다시 불러오기]'));
+  await s.click(s.button('정산서 다시 불러오기'));
   assert.ok(s.text().includes('정산서를 불러오는 중…'));
   assert.equal(s.button('승인').props.disabled, true);
   again.release();
@@ -189,6 +189,9 @@ const FAILURES = [
   { name: '예매 제한 403', over: RESTRICTION, role: 'cs_lead', button: '확인', answer: status(403, 'reauth-required'), text: '재인증이 만료되었거나 이미 썼습니다', reads: 1 },
   { name: '계약 409', over: CONTRACT, button: '승인', answer: status(409, 'approval-not-pending'), text: '다른 사람이 먼저 처리했습니다', reads: 2 },
   { name: '계약 403', over: CONTRACT, button: '승인', answer: status(403, 'reauth-required'), text: '재인증이 만료되었거나 이미 썼습니다', reads: 1 },
+  { name: '양도 회수 412', over: {}, button: '승인', answer: status(412, 'precondition-failed'), text: '다른 분이 먼저 처리했습니다', reads: 2 },
+  { name: '양도 회수 만료 409', over: {}, button: '승인', answer: status(409, 'approval-expired'), text: '승인 기한이 지나 만료되었습니다', reads: 2 },
+  { name: '양도 회수 실행 실패 502', over: {}, button: '승인', answer: status(502, 'approval-execution-failed'), text: '승인했지만 실행하지 못했습니다', reads: 2 },
   { name: '정산 조정 403', over: SETTLEMENT, button: '승인', answer: status(403, 'approval-self-not-allowed'), text: '요청한 분은 승인할 수 없습니다', reads: 1 },
 ];
 for (const { name, over, role, button, answer, text, reads } of FAILURES) {
@@ -208,8 +211,8 @@ test('R-T55 ④ 실행에 실패한 승인은 성공이라고 적지 않고 결�
   await s.click(s.button('승인'));
   await s.reauth();
   await s.until(() => s.text().includes('승인했지만 실행에 실패했습니다'), '알림');
-  assert.ok(s.text().includes('다시 승인하면 같은 승인으로 다시 실행합니다'));
-  assert.deepEqual([s.button('승인').props.disabled, s.button('반려').props.disabled, s.buttons(/철회/).length], [false, true, 0]);
+  assert.ok(s.text().includes('같은 승인으로 다시 실행합니다'));
+  assert.deepEqual([s.button('다시 실행합니다').props.disabled, s.buttons('반려').length, s.buttons(/철회/).length], [false, 0, 0]);
 });
 
 test('FE-T50 승인의 답을 듣지 못하면 처리됐는지 모른다고 알리고 상세를 다시 읽는다', async (t) => {
@@ -230,6 +233,16 @@ test('AC-07 계약 조건 변경을 요청한 사람은 승인할 수 없고, �
   await s.until(() => s.text().includes('철회했습니다'), '알림');
   assert.deepEqual(s.sent('withdrawals'), [{ body: { reason: '잘못 올렸다' }, ifMatch: '"3"', token: null }]);
   assert.equal(s.buttons('요청 철회').length, 0);
+});
+
+test('SCR-046 ⑧ 실행까지 가지 못한 200(회수 건너뜀)을 승인했다고 알리지 않고, 다시 실행해도 같으면 승인을 막고 반려만 남긴다', async (t) => {
+  const s = await openApproval(t, {}, { routes: { [`POST ${ONE}/approvals`]: ok(approval({ status: 'FAILED', closeReason: 'SKIPPED_ENTRY_STARTED', version: 4 })) } });
+  await s.click(s.button('승인'));
+  await s.reauth();
+  await s.until(() => s.text().includes('승인했지만 실행하지 못했습니다'), '알림');
+  assert.ok(s.text().includes('입장이 시작되어 회수하지 못했습니다'));
+  assert.doesNotMatch(s.text(), /승인했습니다|SKIPPED/);
+  assert.deepEqual([s.button('양도 회수를 다시 실행합니다').props.disabled, s.button('반려').props.disabled], [true, false]);
 });
 
 const TWO = `${LIST}/ap-2`;

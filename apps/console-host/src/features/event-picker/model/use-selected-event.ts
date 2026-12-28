@@ -49,7 +49,7 @@ export function useChooseEvent(): (eventId: string | null) => void {
   const navigate = useNavigate();
   return useCallback(
     (eventId) => {
-      const isEventScreen = EVENT_SCREENS.includes(pathname);
+      const isEventScreen = EVENT_SCREENS.includes(pathname) || pathname.startsWith('/commands/');
       // 주소에서만 지우면 기억한 회차가 다시 적힌다. 기억을 먼저 바꾼다
       if (hostStore.getState().scope.eventId !== eventId) setLiveEvent(eventId);
       if (isEventScreen) navigate({ pathname, search: withEvent(search, eventId) });

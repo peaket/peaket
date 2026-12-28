@@ -4,28 +4,34 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { checkpointVerificationQuery, checkpointsChanged, checkpointsQuery } from '@/shared/api/audit-checkpoints-query';
 import { onLive } from '@/shared/api/live';
+import { failureOf } from '@/shared/api/ops-read';
+import { isOutcomeUnknown, OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
 import type { CommandRunner } from './use-command-runner';
 
-export type CheckpointRow = { checkpointId: string; fromSeq: number; toSeq: number; rootHash: string; prevCheckpointHash: string; reason: string; actorRef: string; createdAt: string };
-type Verification = { valid: boolean; rootValid: boolean; prevValid: boolean };
+export type CheckpointRow = { checkpointId: string; fromSeq: number; toSeq: number; reason: string; createdAt: string };
+/** 검증 하나의 상태. unread는 결과를 받지 못한 것이고 실패가 아니다 */
+export type Verification = 'checking' | 'valid' | 'broken' | 'unread';
 
 /** 한 번에 읽는 체크포인트 수 */
 const CHECKPOINTS_LIMIT = 50;
 /** 끝 상태: 이 상태가 되면 감사 탭이 체크포인트를 다시 읽는다(옛 audit 사건 대신, ADR-0360 결정 8) */
 const TERMINAL = new Set<string>(['SUCCEEDED', 'FAILED', 'REVERTED', 'ACKED']);
 
+function createProblem(e: unknown): string {
+  if (isOutcomeUnknown(e)) return OUTCOME_UNKNOWN_TEXT;
+  if (failureOf(e).status === 403) return '체크포인트는 commander만 만들 수 있습니다';
+  return '체크포인트를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+}
+
 export function useAuditCheckpoints({ isOpen, runner, notify }: { isOpen: boolean; runner: CommandRunner; notify(text: string): void }) {
   const { busy, setBusy } = runner;
   const client = useQueryClient();
   const [verifications, setVerifications] = useState<Record<string, Verification>>({});
   const [checkpointReason, setCheckpointReason] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  const checkpointsRead = useQuery({ ...checkpointsQuery(CHECKPOINTS_LIMIT), enabled: isOpen && opsApiAvailable() });
-  const checkpoints = (checkpointsRead.data?.items ?? []) as CheckpointRow[];
-  const checkpointsError = checkpointsRead.error;
-  useEffect(() => {
-    if (checkpointsError) notify('감사 체크포인트를 불러오지 못했습니다.');
-  }, [checkpointsError, notify]);
+  const read = useQuery({ ...checkpointsQuery({ limit: CHECKPOINTS_LIMIT }), enabled: isOpen && opsApiAvailable() });
+  const checkpoints = (read.data?.items ?? []) as CheckpointRow[];
 
   // 명령이 끝 상태가 되거나 reset이면 감사 체인이 달라졌다. 감사 탭이 열려 있으면 바로, 아니면 열 때 다시 읽는다
   useEffect(() => {
@@ -44,38 +50,44 @@ export function useAuditCheckpoints({ isOpen, runner, notify }: { isOpen: boolea
   const createCheckpoint = async () => {
     if (busy || checkpointReason.trim() === '' || !ensureConsoleApi()) return;
     setBusy(true);
+    setCreateError(null);
     try {
-      const [{ createOpsAuditCheckpoint }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
+      const { createOpsAuditCheckpoint } = await import('@peaket/api-client/endpoints/ops');
       await createOpsAuditCheckpoint({ reason: checkpointReason.trim() });
       setCheckpointReason('');
       await checkpointsChanged(client);
       notify('감사 체크포인트를 만들었습니다.');
-    } catch {
-      notify('처리하지 못했습니다. 권한과 명령 상태를 확인해 주세요.');
+    } catch (e) {
+      setCreateError(createProblem(e));
+      if (isOutcomeUnknown(e)) void checkpointsChanged(client);
     } finally {
       setBusy(false);
     }
   };
 
   const verify = async (checkpointId: string) => {
+    const record = (result: Verification) => setVerifications((prev) => ({ ...prev, [checkpointId]: result }));
+    record('checking');
     try {
       // 사람이 누른 검증은 늘 새로 셈한 결과를 보인다
-      const verified = await client.fetchQuery({ ...checkpointVerificationQuery(checkpointId), staleTime: 0 });
-      setVerifications((prev) => ({ ...prev, [checkpointId]: verified as Verification }));
+      const { valid } = (await client.fetchQuery({ ...checkpointVerificationQuery(checkpointId), staleTime: 0 })) as { valid?: boolean };
+      record(valid === true ? 'valid' : 'broken');
     } catch {
-      notify('검증하지 못했습니다.');
+      record('unread');
     }
   };
 
   return {
     checkpoints,
     /** 한 번이라도 받았다(못 받은 것을 0건으로 보이지 않는다) */
-    isKnown: checkpointsRead.data !== undefined,
-    reload: () => void checkpointsRead.refetch(),
+    isKnown: read.data !== undefined,
+    isError: read.isError,
+    reload: () => void read.refetch(),
     verifications,
     verify,
     checkpointReason,
     setCheckpointReason,
+    createError,
     createCheckpoint,
   };
 }

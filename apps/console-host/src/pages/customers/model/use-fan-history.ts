@@ -52,6 +52,8 @@ export function useFanHistory(detail: FanDetail, role: OpsRole | null) {
   return {
     tabs,
     tab,
+    /** 보이는 탭은 그대로 두고 목록만 받는다(승인 업무의 대상을 고를 때) */
+    load: (wanted: readonly FanTab[]) => setOpened((prev) => [...new Set([...prev, ...wanted.filter((key) => available.includes(key))])]),
     setTab: setChosenTab,
     orders: listOf(useInfiniteQuery({ ...fanOrdersQuery(accountId), enabled: opened.includes('orders') })),
     tickets: listOf(useInfiniteQuery({ ...fanTicketsQuery(accountId), enabled: opened.includes('tickets') })),

@@ -2,7 +2,7 @@
 // 정본: docs/features/control-tower.md §8('경보 패널은 맨 위 SEV1 줄과 이 회차 판단·플랫폼·위생·법정 두 묶음', '예산 SEV1이 울리면 같은 회차·여정의 SEV2는 그 SEV1 아래 접힌 줄'),
 // C-T32 ②③(SEV1 아래 접힌 줄, 다른 회차의 경보와 위생 경보는 플랫폼·위생·법정), docs/design/d5-screen-blueprint.md §7.2 '경보 억제'(위 상태 바 SEV 수에는 펼쳐 보이는 경보만),
 // docs/api/asyncapi.yaml OpsAlert(kind 열거, eventId, foldedUnder), 계획 §4 '콘솔' groupAlerts(alerts, eventId)·1-14.
-// 시험이 정한 결과 모양: { event: Row[], platform: Row[], counts: { sev1, sev2, sev3 } }, Row = { alert, folded: OpsAlert[] }. 묶음 안은 SEV 차례(SEV1 먼저).
+// 결과 모양: { sev1: Row[], event: Row[], platform: Row[], counts }, Row = { alert, folded: OpsAlert[] }. 걸린 SEV1은 맨 위 묶음에만 있고(d5 §3.3 '경보 패널 묶음'), 묶음 안은 SEV 차례다.
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,12 +23,13 @@ test('F-03-3 T12 C-T32 ②-2 같은 회차·여정의 SEV1 아래 foldedUnder인
   const folded = alert({ severity: 'SEV2', kind: 'cause', eventId: E, journey: 'payment_confirm', foldedUnder: top.alertId, dependency: 'toss' });
   const plain = alert({ severity: 'SEV2', kind: 'flow', eventId: E });
   const g = groupAlerts([folded, plain, top], E);
-  assert.deepEqual(ids(g.event), [top.alertId, plain.alertId]);
+  assert.deepEqual(ids(g.sev1), [top.alertId]);
+  assert.deepEqual(ids(g.event), [plain.alertId]);
   assert.deepEqual(
-    g.event[0].folded.map((a) => a.alertId),
+    g.sev1[0].folded.map((a) => a.alertId),
     [folded.alertId],
   );
-  assert.deepEqual(g.event[1].folded, []);
+  assert.deepEqual(g.event[0].folded, []);
   assert.deepEqual(g.counts, { sev1: 1, sev2: 1, sev3: 0 });
 });
 
@@ -46,24 +47,26 @@ test('F-03-3 T12 C-T32 ②-3 위 경보가 풀리거나 목록에 없으면 접�
   assert.equal(orphan.counts.sev2, 1);
 });
 
-test('F-03-3 T13 C-T32 ③-1 고른 회차의 경보는 이 회차 판단, 다른 회차·회차 밖 경보와 위생·법정 종류는 플랫폼·위생·법정이고 묶음 안은 SEV 차례다', async () => {
+test('F-03-3 T13 C-T32 ③-1 SEV1은 어느 회차 것이든 맨 위에 모으고, 고른 회차의 경보는 이 회차 판단, 다른 회차·회차 밖 경보와 위생·법정 종류는 플랫폼·위생·법정이다', async () => {
   const { groupAlerts } = await load();
   const mineSev2 = alert({ severity: 'SEV2', kind: 'control', eventId: E });
   const mineSev1 = alert({ severity: 'SEV1', kind: 'invariant', eventId: E });
-  const otherEvent = alert({ severity: 'SEV1', kind: 'slo', eventId: F });
+  const otherSev1 = alert({ severity: 'SEV1', kind: 'slo', eventId: F });
+  const otherEvent = alert({ severity: 'SEV2', kind: 'slo', eventId: F });
   const noEvent = alert({ severity: 'SEV3', kind: 'change' });
   const hygiene = alert({ severity: 'SEV3', kind: 'hygiene', eventId: E });
   const legal = alert({ severity: 'SEV2', kind: 'legal', eventId: E });
-  const all = [mineSev2, otherEvent, noEvent, hygiene, legal, mineSev1];
+  const all = [mineSev2, otherSev1, otherEvent, noEvent, hygiene, legal, mineSev1];
   const g = groupAlerts(all, E);
-  assert.deepEqual(ids(g.event), [mineSev1.alertId, mineSev2.alertId]);
+  assert.deepEqual([...ids(g.sev1)].sort(), [mineSev1.alertId, otherSev1.alertId].sort());
+  assert.deepEqual(ids(g.event), [mineSev2.alertId]);
   assert.deepEqual([...ids(g.platform)].sort(), [otherEvent.alertId, noEvent.alertId, hygiene.alertId, legal.alertId].sort());
   const sevOrder = g.platform.map((r) => r.alert.severity);
   assert.deepEqual(sevOrder, [...sevOrder].sort());
   // 회차를 바꾸면 다시 나뉜다
   const h = groupAlerts(all, F);
   assert.deepEqual(ids(h.event), [otherEvent.alertId]);
-  assert.ok(ids(h.platform).includes(mineSev1.alertId));
+  assert.ok(ids(h.platform).includes(mineSev2.alertId));
   // 고른 회차가 없으면 모두 플랫폼 쪽이다
   assert.deepEqual(groupAlerts(all, null).event, []);
 });
@@ -78,5 +81,20 @@ test('F-03-3 T13 C-T32 ③-2 위 상태 바 SEV 수는 걸린 경보만 세고 �
   ];
   const g = groupAlerts(list, E);
   assert.deepEqual(g.counts, { sev1: 1, sev2: 1, sev3: 1 });
-  assert.equal(g.event.length + g.platform.length, 4);
+  assert.equal(g.sev1.length + g.event.length + g.platform.length, 4);
+});
+
+test('SCR-029 회차 이름 없이 오는 온세일 경로 경보(의존성 원인·제어 입력 없음)는 이 회차 판단이고, 풀린 SEV1은 맨 위에 두지 않는다', async () => {
+  const { groupAlerts } = await load();
+  const cause = alert({ severity: 'SEV2', kind: 'cause', dependency: 'toss' });
+  const control = alert({ severity: 'SEV2', kind: 'control' });
+  const change = alert({ severity: 'SEV3', kind: 'change' });
+  const otherCause = alert({ severity: 'SEV2', kind: 'cause', eventId: F, dependency: 'toss' });
+  const resolved = alert({ severity: 'SEV1', kind: 'slo', eventId: E, status: 'resolved', endsAt: '2026-11-23T11:20:00.000Z' });
+  const g = groupAlerts([cause, control, change, otherCause, resolved], E);
+  assert.deepEqual(g.sev1, []);
+  assert.deepEqual([...ids(g.event)].sort(), [cause.alertId, control.alertId, resolved.alertId].sort());
+  assert.deepEqual([...ids(g.platform)].sort(), [change.alertId, otherCause.alertId].sort());
+  // 고른 회차가 없으면 어느 회차의 원인인지 말할 수 없다
+  assert.deepEqual(groupAlerts([cause], null).event, []);
 });

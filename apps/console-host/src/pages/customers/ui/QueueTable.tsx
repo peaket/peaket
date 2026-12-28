@@ -1,5 +1,6 @@
 // SCR-066 대기 참여 탭. 본인 확인을 요청한 문의·건이 있을 때만 열린다(d5 §7.14). 순번·위험 점수는 없다.
 import { kstDateTime, type FanQueueEntry } from '../model/fans';
+import { queueStatusLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
 import { ListMore, ListStatus } from './ListNotes';
@@ -25,7 +26,7 @@ export function QueueTable({ list }: { list: FanList<FanQueueEntry> }) {
               {state.items.map((q, i) => (
                 <tr key={`${q.eventId}-${i}`}>
                   <td>{shown(q.title)}</td>
-                  <td className="t-xs">{q.status}</td>
+                  <td className="t-xs">{queueStatusLabel(q.status)}</td>
                   <td className="t-xs">{kstDateTime(q.enteredAt)}</td>
                   <td className="t-xs">{q.endedAt ? kstDateTime(q.endedAt) : '—'}</td>
                 </tr>

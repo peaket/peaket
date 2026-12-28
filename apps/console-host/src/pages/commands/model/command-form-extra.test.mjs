@@ -18,7 +18,7 @@ test('F-03-7 T15-1 명령 2는 ADMISSION_PAUSE {eventId}만 싣고, 회차가 �
   assert.equal(commandBodyOf({ kind: 'ADMISSION_PAUSE', eventId: E, reason: '  ' }), null);
 });
 
-test('F-03-7 T15-2 명령 4는 CIDR·ASN을 나눠 싣고 만료가 필수이며, 한 목록도 없으면 null이다', async () => {
+test('F-03-7 T15-2 명령 4는 CIDR·ASN을 나눠 싣고 만료가 필수이며, 둘 중 하나만 있어도 되고 둘 다 없으면 null이다', async () => {
   const { commandBodyOf } = await load();
   const body = commandBodyOf({
     kind: 'BLOCK_ASN_IP',
@@ -35,7 +35,10 @@ test('F-03-7 T15-2 명령 4는 CIDR·ASN을 나눠 싣고 만료가 필수이며
   assert.equal(commandBodyOf({ kind: 'BLOCK_ASN_IP', cidrsText: '  ', asnsText: ' ', expiresAt: '2026-11-24T11:00:00.000Z', reason: '사유' }), null);
   assert.equal(commandBodyOf({ kind: 'BLOCK_ASN_IP', cidrsText: '203.0.113.0/24', asnsText: 'abc', expiresAt: '2026-11-24T11:00:00.000Z', reason: '사유' }), null);
   assert.equal(commandBodyOf({ kind: 'BLOCK_ASN_IP', cidrsText: '203.0.113.0/24', asnsText: '64500', expiresAt: '', reason: '사유' }), null);
-  assert.equal(commandBodyOf({ kind: 'BLOCK_ASN_IP', cidrsText: '203.0.113.0/24', asnsText: '', expiresAt: '2026-11-24T11:00:00.000Z', reason: '사유' }), null, '한 목록만으로는 서버가 거절한다');
+  // 대역만 싣는 좁은 차단이 operator 1인 명령이다. ASN이 있으면 늘 2인이라 억지로 채우게 하면 안 된다(ops-svc blockListsOf는 하나만 있어도 받는다)
+  const only = (over) => commandBodyOf({ kind: 'BLOCK_ASN_IP', cidrsText: '', asnsText: '', expiresAt: '2026-11-24T11:00:00.000Z', reason: '사유', ...over })?.params;
+  assert.deepStrictEqual(only({ cidrsText: '203.0.113.0/24' }), { cidrs: ['203.0.113.0/24'], expiresAt: '2026-11-24T11:00:00.000Z' });
+  assert.deepStrictEqual(only({ asnsText: 'AS64500' }), { asns: [64500], expiresAt: '2026-11-24T11:00:00.000Z' });
 });
 
 test('F-03-7 T15-3 명령 5는 BOT_LEVEL {level, reassessMode?}이고, 재평가 모드는 고를 때만 싣는다', async () => {
@@ -51,10 +54,11 @@ test('F-03-7 T15-3 명령 5는 BOT_LEVEL {level, reassessMode?}이고, 재평가
   assert.equal(commandBodyOf({ kind: 'BOT_LEVEL', level: 'EXTREME', reason: '사유' }), null);
 });
 
-test('F-03-7 T15-4 명령 8·9는 계약 확정 전 최소 칸(LOG_LEVEL {service, level}, FEATURE_OFF {flag})으로 만들고, 명령 11은 params 없이 보낸다', async () => {
+test('F-03-7 T15-4 명령 8·9는 LOG_LEVEL {service, level}·FEATURE_OFF {flag}로 만들고(내리는 INFO는 서버가 받지 않는다), 명령 11은 params 없이 보낸다', async () => {
   const { commandBodyOf } = await load();
   assert.deepStrictEqual(commandBodyOf({ kind: 'LOG_LEVEL', service: 'ops-svc', level: 'DEBUG', reason: '원인 확인' }), { type: 'LOG_LEVEL', reason: '원인 확인', params: { service: 'ops-svc', level: 'DEBUG' } });
   assert.equal(commandBodyOf({ kind: 'LOG_LEVEL', service: ' ', level: 'DEBUG', reason: '사유' }), null);
+  assert.equal(commandBodyOf({ kind: 'LOG_LEVEL', service: 'ops-svc', level: 'INFO', reason: '사유' }), null);
   assert.deepStrictEqual(commandBodyOf({ kind: 'FEATURE_OFF', flag: 'reviews', reason: '장애 격리' }), { type: 'FEATURE_OFF', reason: '장애 격리', params: { flag: 'reviews' } });
   assert.equal(commandBodyOf({ kind: 'FEATURE_OFF', flag: '', reason: '사유' }), null);
   const stop = commandBodyOf({ kind: 'AUTOMATION_STOP', reason: '자동 조절 폭주' });
@@ -92,9 +96,9 @@ test('F-03-7 T15-6 명령 7은 LOBBY_BANNER {templateId, eventId?}이고, 승인
   assert.equal(commandBodyOf({ kind: 'LOBBY_BANNER', eventId: E, templateId: 'entry-delay', reason: '  ' }), null);
 });
 
-test('F-03-7 T16-1 명령 2·4·5·7·8·9·12는 operator 이상, 11은 commander만, 휴대폰은 11만 살아 있다', async () => {
+test('F-03-7 T16-1 명령 2·4·7·8·9·12는 operator 이상, 5·6·11은 commander만, 휴대폰은 11만 살아 있다', async () => {
   const { commandAvailability } = await load();
-  const operatorKinds = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'PG_ASSIGN'];
+  const operatorKinds = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'PG_ASSIGN'];
   for (const kind of operatorKinds) {
     assert.deepEqual(commandAvailability({ role: 'operator', layout: 'desktop', kind }), { canRequest: true }, kind);
     assert.deepEqual(commandAvailability({ role: 'commander', layout: 'tablet', kind }), { canRequest: true }, kind);
@@ -107,9 +111,13 @@ test('F-03-7 T16-1 명령 2·4·5·7·8·9·12는 operator 이상, 11은 command
   }
   assert.deepEqual(commandAvailability({ role: 'commander', layout: 'desktop', kind: 'AUTOMATION_STOP' }), { canRequest: true });
   assert.deepEqual(commandAvailability({ role: 'commander', layout: 'phone', kind: 'AUTOMATION_STOP' }), { canRequest: true }, '휴대폰도 안전 쪽 조치인 11은 낼 수 있다');
-  const operator = commandAvailability({ role: 'operator', layout: 'desktop', kind: 'AUTOMATION_STOP' });
-  assert.equal(operator.canRequest, false);
-  assert.match(operator.reason, /commander/);
+  // 서버(ops-svc COMMAND_ROLE_POLICY)가 commander의 요청만 받는 명령. 열어 두면 누를 때마다 403이다
+  for (const kind of ['AUTOMATION_STOP', 'BOT_LEVEL', 'ENTRY_DEGRADED', 'STATE_DEGRADED', 'STATE_MIRROR_FIXED', 'SOLD_OUT_STATIC']) {
+    const operator = commandAvailability({ role: 'operator', layout: 'desktop', kind });
+    assert.equal(operator.canRequest, false, kind);
+    assert.match(operator.reason, /commander만/, kind);
+    assert.deepEqual(commandAvailability({ role: 'commander', layout: 'desktop', kind }), { canRequest: true }, kind);
+  }
 });
 
 test('F-03-7 T16-2 명령 10(TAKEDOWN)은 명령 작성 카드가 아니라 법정 조치 통보 경로로만 낸다', async () => {
@@ -118,4 +126,23 @@ test('F-03-7 T16-2 명령 10(TAKEDOWN)은 명령 작성 카드가 아니라 법�
   assert.equal(Object.hasOwn(COMMAND_NAMES, 'LOBBY_BANNER'), true, '명령 7은 대기실 공지 작성 카드가 있다');
   assert.ok(Object.hasOwn(COMMAND_NAMES, 'AUTOMATION_STOP'));
   assert.ok(Object.hasOwn(COMMAND_NAMES, 'PG_ASSIGN'));
+});
+
+test('SCR-030 ① 명령 6의 나머지 네 모드는 계약 칸(mode·expiresAt·scope·eventIds)만 싣는다', async () => {
+  const { commandBodyOf } = await load();
+  const params = (draft) => commandBodyOf({ reason: '대기열 과부하', ...draft })?.params;
+  assert.deepStrictEqual(params({ kind: 'ENTRY_DEGRADED', expiresAt: '2026-11-24T11:00:00.000Z' }), { mode: 'ENTRY_DEGRADED', expiresAt: '2026-11-24T11:00:00.000Z' });
+  assert.equal(params({ kind: 'ENTRY_DEGRADED', expiresAt: '' }), undefined, '만료가 없으면 서버가 거절한다');
+  assert.deepStrictEqual(params({ kind: 'STATE_DEGRADED', scope: 'EVENT', eventId: E }), { mode: 'STATE_DEGRADED', scope: 'EVENT', eventIds: [E] });
+  assert.deepStrictEqual(params({ kind: 'STATE_DEGRADED', scope: 'PLATFORM', eventId: E }), { mode: 'STATE_DEGRADED', scope: 'PLATFORM' });
+  assert.deepStrictEqual(params({ kind: 'STATE_MIRROR_FIXED' }), { mode: 'STATE_MIRROR_FIXED' });
+  assert.deepStrictEqual(params({ kind: 'SOLD_OUT_STATIC' }), { mode: 'SOLD_OUT_STATIC' });
+});
+
+test('SCR-030 ② 대기실 공지는 회차 하나를 골랐는데 회차가 비었으면 전체 회차로 새지 않는다', async () => {
+  const { commandBodyOf, missingOf } = await load();
+  const draft = { kind: 'LOBBY_BANNER', scope: 'EVENT', eventId: '', templateId: 'entry-delay', reason: '지연' };
+  assert.equal(commandBodyOf(draft), null);
+  assert.deepEqual(missingOf(draft), ['대상 회차']);
+  assert.deepStrictEqual(commandBodyOf({ ...draft, scope: 'PLATFORM', eventId: E }).params, { templateId: 'entry-delay' });
 });

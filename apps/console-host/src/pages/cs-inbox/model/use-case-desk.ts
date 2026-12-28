@@ -9,6 +9,8 @@ export const ops = () => import('@peaket/api-client/endpoints/ops');
 export interface DeskNotice {
   tone: 'ok' | 'bad';
   text: string;
+  /** 이어서 할 일이 있는 화면 */
+  link?: { to: string; label: string };
 }
 
 /** onReload: 앞 판의 것이라 상세를 다시 읽을 때 함께 지울 것(메모 오류) */

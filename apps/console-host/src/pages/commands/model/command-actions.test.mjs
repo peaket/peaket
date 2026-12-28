@@ -218,7 +218,7 @@ test('F-03-4 T12 ①-1 사유가 비면 dry-run·보내기 모두 요청 없이 
 
 test('F-03-4 T12 ①-2 dry-run은 재인증·멱등 키 없이 접수와 같은 본문으로 부르고 화면 줄을 돌려주며, 422는 걸린 한계 글로 끝난다', async () => {
   const m = await modules();
-  const { dryRunView } = await import('./dry-run.ts');
+  const { dryRunView } = await import('../../../entities/command/model/dry-run.ts');
   const { api } = server();
   api.on('POST', '/v1/ops/command-dry-runs', [() => json(200, dryRunPgFallback()), () => problem(422, 'command-out-of-range', { detail: 'admissionTargetMax' })]);
   const a = m.createCommandActions({ role: 'commander', layout: 'desktop', reauth: dialog(m.requestReauth).fn });
@@ -232,7 +232,7 @@ test('F-03-4 T12 ①-2 dry-run은 재인증·멱등 키 없이 접수와 같은 
   assert.equal(bad.kind, 'problem');
   assert.equal(bad.status, 422);
   assert.equal(bad.type, 'command-out-of-range');
-  assert.match(bad.message, /admissionTargetMax/);
+  assert.match(bad.message, /8,000명까지/);
   assert.equal(api.sent('POST', REAUTH).length, 0);
 });
 

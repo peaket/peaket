@@ -4,7 +4,8 @@
 // 서버가 실제로 준 응답을 이 해석으로 읽는 시험은 services/ops-svc/test/cs-inbox-screen-link.test.ts·test-int/cs-cases.int.test.ts다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FILTER_KINDS, canActOn, casePageOf, caseViewOf, dueBadge, dueText, errorOf, hasUrgent, ifMatchOf, kindLabel, kstText, statusLabel, versionOfEtag } from './live.ts';
+import { kindLabel } from '../../../entities/cs-case/kind-label.ts';
+import { FILTER_KINDS, canActOn, canActOnCategory, casePageOf, caseViewOf, dueBadge, dueGuideFor, dueText, errorOf, filterKindsFor, hasUrgent, ifMatchOf, kstText, statusLabel, versionOfEtag } from './live.ts';
 // F-06-7: 새 내보냄(이의 심사 패널 값)은 구현 전에 없으므로 이름공간으로 가져와 시험 몸 안에서 쓴다(없으면 그 시험만 실패)
 import * as live from './live.ts';
 
@@ -127,16 +128,28 @@ test('R-T51 ⑤ 처리 버튼: CS 담당자는 CS 건만, operator·commander는
 // 2026-12-03 소유자 결정: ops-svc ACCEPTED_KINDS가 받는 CS 건 종류(지급·대사·KYC 밖)를 모두 거르기에 둔다 — 미발권·닫힌 주문 과금·문의·소명·알림 미도달·정산 조정 제안
 // F-06-4-console(시험 담당 opencode-f064-console-test): 남용 표시(ABUSE_FLAG)는 서버가 받는 종류라 거르기에 있고,
 // 시스템이 확인 결과로 닫는 건이라 사람이 배정·진행·해결로 고치지 않는다(ADR-0422 결정 4, d5 §7.6 '남용 표시' 행).
-test('R-T51 ① 종류 거르기는 받는 종류 열과 같은 집합이고 ABUSE_FLAG가 있으며 지급·대사·KYC 종류가 없다', () => {
-  const accepted = ['REFUND_FAILED', 'FLAGGED', 'JUDGEMENT_PENDING', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'VERIFICATION_APPEAL', 'DISPUTE', 'SCANNER_UNREPORTED', 'APPROVAL_EXECUTION_FAILED', 'STATEMENT_DISPUTE', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'TICKET_NOT_ISSUED', 'CHARGED_ON_CLOSED_ORDER', 'INQUIRY', 'MINOR_CONTRACT_CANCEL', 'APPEAL', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'ABUSE_FLAG', 'FRAUD_OBJECTION_COMPENSATION', 'RETURN_DELAYED'];
-  for (const k of accepted) assert.notEqual(kindLabel(k), '기타 건', `${k} 이름표`);
+test('R-T51 ① 종류 거르기는 서버가 받는 종류와 같은 집합이고, 지급·대사·KYC 종류는 operator·commander의 거르기에만 있다', () => {
+  const accepted = ['REFUND_FAILED', 'FLAGGED', 'JUDGEMENT_PENDING', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'VERIFICATION_APPEAL', 'DISPUTE', 'SCANNER_UNREPORTED', 'APPROVAL_EXECUTION_FAILED', 'STATEMENT_DISPUTE', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'TICKET_NOT_ISSUED', 'CHARGED_ON_CLOSED_ORDER', 'INQUIRY', 'MINOR_CONTRACT_CANCEL', 'APPEAL', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'ABUSE_FLAG', 'FRAUD_OBJECTION_COMPENSATION', 'RETURN_DELAYED', 'KOPIS_REPORT_FAILED'];
+  const settlementOps = ['SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH', 'PG_BALANCE_MISMATCH'];
+  for (const k of [...accepted, ...settlementOps]) assert.notEqual(kindLabel(k), '기타 건', `${k} 이름표`);
   assert.equal(new Set(FILTER_KINDS).size, FILTER_KINDS.length, '겹친 종류');
-  assert.deepEqual([...FILTER_KINDS].sort(), [...accepted].sort());
-  for (const k of ['SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH', 'PG_BALANCE_MISMATCH']) assert.equal(FILTER_KINDS.includes(k), false, k);
+  for (const role of ['cs_agent', 'cs_lead', '']) assert.deepEqual([...filterKindsFor(role)].sort(), [...accepted].sort(), role);
+  for (const role of ['operator', 'commander']) assert.deepEqual([...filterKindsFor(role)].sort(), [...accepted, ...settlementOps].sort(), role);
   // 남용 표시는 시스템 관리 종류다: CS 담당자도 일반 갱신 단추를 그리지 않는다.
   for (const role of ['cs_agent', 'cs_lead']) assert.equal(canActOn(role, 'ABUSE_FLAG'), false, role);
   // 부정 예매 이의 보상은 cs_lead만 처리한다(transfer-refund §7.1)
   for (const role of ['cs_agent', 'cs_lead', 'operator', 'commander']) assert.equal(canActOn(role, 'FRAUD_OBJECTION_COMPENSATION'), role === 'cs_lead', role);
+});
+
+test('SCR-045 ① 종류별 기한 줄은 그 역할의 목록에 나오는 종류만 말한다', () => {
+  const textFor = (role) => dueGuideFor(role).map(({ due, kinds }) => `${kinds} ${due}`).join(' / ');
+  for (const text of ['결제 뒤 미발권, 닫힌 주문에 과금 확인 4시간', '분쟁 접수, 정산 이의 진행 3영업일, 결과 10영업일']) assert.ok(textFor('cs_agent').includes(text), text);
+  assert.doesNotMatch(textFor('cs_agent'), /포트원|KYC/);
+  assert.match(textFor('operator'), /포트원 원장 불일치.*당일/);
+});
+
+test('SCR-045 ② 부정 예매 조치의 실행 실패 건은 commander만 처리하고, operator와 CS 담당자는 처리하지 않는다', () => {
+  assert.deepEqual(['commander', 'operator', 'cs_lead', 'cs_agent'].map((role) => canActOnCategory(role, 'APPROVAL_EXECUTION_FAILED', 'FRAUD_ACTION')), [true, false, false, false]);
 });
 
 // F-06-4-console 시험 리뷰 RV-04: ?kind 질의는 첫 값만 FILTER_KINDS 안에서 받는다(계획 §2.3·§4).

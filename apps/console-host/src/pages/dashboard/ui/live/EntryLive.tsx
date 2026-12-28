@@ -1,16 +1,17 @@
-'use client';
 // 관제 입장 탭(SCR-029 tab=entry)의 실제 값(F-05-8 GAT-360).
 // - 회차 단계·입장 시작·마감: ops-svc GET /v1/ops/events/{eventId}/readiness.
 // - 스캐너 신선도(SEV2)·중복 입장 급증(SEV3): ops-svc GET /v1/ops/alerts?eventId=의 기존 경보 원천.
-// 계약에 없는 기기 이름·구역·동기화 경과·건수는 그리지 않고 '원천 없음' 자리로 밝힌다.
+// 아직 값이 오지 않는 지표는 맨 아래 '아직 준비 중인 지표'에 이름만 모은다.
 // 30초마다 다시 읽고, 60초가 넘거나 새로 읽지 못하면 '오래된 값'과 까닭을 보인다. 관제는 감시만 한다.
 import { useEffect, useState } from 'react';
 import { FRESHNESS, pollEvery } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { opsApiAvailable } from '@/shared/api';
 import { readOps } from '@/shared/api/ops-read';
 import { readinessQuery } from '@/shared/api/readiness-query';
+import { kstDateTime } from '@/shared/lib/kst';
+import { kst } from './frame';
+import { PendingWidgets } from './PendingWidgets';
 import {
   ageText,
   elapsedText,
@@ -31,14 +32,17 @@ const REFRESH_MS = 30_000;
 const TICK_MS = 10_000;
 
 const STAGE_TEXT: Record<string, string> = { before: '입장 전', open: '입장 중', closed: '입장 마감', unknown: '세지 못함' };
-const KST_DAY = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const KST_CLOCK = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const timeText = (iso: string | null): string => (iso && Number.isFinite(Date.parse(iso)) ? kstDateTime(iso) : '세지 못함');
 
-const kstDay = (iso: string | null): string => {
-  if (!iso || !Number.isFinite(Date.parse(iso))) return '세지 못함';
-  return `${KST_DAY.format(new Date(iso))} KST`;
-};
-const kstClock = (ms: number): string => `${KST_CLOCK.format(new Date(ms))} KST`;
+/** 게이트 상태가 관제까지 이어지기 전이라 아직 보이지 못하는 것 */
+const PENDING = [
+  { title: '준비된 기기 수, 기기마다의 마지막 동기화와 업로드 대기', instead: '파트너가 현장 운영 화면에서 봅니다' },
+  { title: '게이트 구역별 분당 입장' },
+  { title: '거부 사유·확인 필요 건수' },
+  { title: '이상 표시 종류별 건수' },
+  { title: '부스 재발급·예외 통과, 판정 시간' },
+  { title: '입장 마감 뒤 보고하지 않은 기기' },
+];
 
 export interface EntryLiveViewProps {
   snapshot: EntryLiveSnapshot | null;
@@ -50,7 +54,7 @@ export interface EntryLiveViewProps {
   onRefresh: () => void;
 }
 
-/** 실제 값 입장 탭의 그림. 서버 값이 없으면 고정 수 대신 '세지 못함'/'원천 없음'만 그린다 */
+/** 실제 값 입장 탭의 그림. 서버 값이 없으면 고정 수 대신 '세지 못함'을 그린다 */
 export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRefresh }: EntryLiveViewProps) {
   const hasData = entryLiveHasAny(snapshot);
   const stale = snapshot !== null && (held || isEntryLiveStale(snapshot.updatedAt, nowMs));
@@ -60,7 +64,7 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
   const stage = schedule ? entryStageOf(schedule, nowMs) : 'unknown';
   const scannerAlerts = alerts === null ? null : alerts.filter((a) => a.kind === 'SCANNER_STALE');
   const surgeAlerts = alerts === null ? null : alerts.filter((a) => a.kind === 'DUPLICATE_SURGE');
-  const updatedText = snapshot === null || !hasData ? '아직 읽지 못했습니다' : `${kstClock(snapshot.updatedAt)} · ${ageText(nowMs - snapshot.updatedAt)}`;
+  const updatedText = snapshot === null || !hasData ? '아직 읽지 못했습니다' : `${kst(new Date(snapshot.updatedAt).toISOString())} · ${ageText(nowMs - snapshot.updatedAt)}`;
   const countText = (list: EntryAlert[] | null): string => (list === null ? '세지 못함' : `${list.length}건`);
   const alertSlo = (list: EntryAlert[] | null, breachedText: string): { className: string; text: string } => {
     if (list === null) return { className: 'slo slo-stale', text: '경보 목록을 읽지 못함' };
@@ -71,10 +75,10 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
   const surgeSlo = alertSlo(surgeAlerts, 'SEV3 · 10분 10건 기준');
 
   return (
-    <div className="col" role="tabpanel" id="panel-entry" aria-labelledby="tab-entry" data-slot-state={slotState} style={{ gap: 12 }}>
+    <div className="col" data-slot-state={slotState} style={{ gap: 12 }}>
       <p className="row t-sm muted" style={{ gap: 8 }}>
         <i className="ic ic-info ic-16" aria-hidden="true" />
-        관제는 감시만 합니다. 이상 표시 처리·예외 통과·기기 배치는 현장 책임자와 파트너가 합니다.
+        관제는 지켜보기만 합니다. 이상 표시 처리·예외 통과·기기 배치는 현장 책임자와 파트너가 합니다.
       </p>
 
       <div className="row between wrap" role="group" aria-label="입장 값 갱신" style={{ gap: 8 }}>
@@ -83,7 +87,7 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
             마지막 갱신 <span className="num">{updatedText}</span>
           </span>
           {stale ? <span className="badge badge-warning">오래된 값</span> : null}
-          {!stale && failure ? <span className="badge badge-warning">일부 원천 없음</span> : null}
+          {!stale && failure ? <span className="badge badge-warning">일부 값 없음</span> : null}
           {!stale && !failure && hasData ? <span className="badge badge-outline">방금 읽음</span> : null}
         </span>
         <button className="btn btn-outline btn-sm" type="button" onClick={onRefresh} disabled={refreshing}>
@@ -143,21 +147,21 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
               <span className="stat-label">현재 단계</span>
               <span className="stat-value">{STAGE_TEXT[stage] ?? '세지 못함'}</span>
               <span className="stat-meta">
-                {snapshot.scheduleError ?? (schedule?.stage ? `readiness stage ${schedule.stage}` : (schedule?.unavailable ?? '회차 단계를 읽지 못했습니다'))}
+                {snapshot.scheduleError ?? (schedule?.unavailable ?? '판매와 입장 시각으로 정합니다')}
               </span>
             </div>
             <div className="stat">
               <span className="stat-label">입장 시작</span>
-              <span className="stat-value">{kstDay(schedule?.entryOpensAt ?? null)}</span>
+              <span className="stat-value">{timeText(schedule?.entryOpensAt ?? null)}</span>
               <span className="stat-meta">
-                {schedule?.entryOpensAt ? 'readiness.schedule.entryOpensAt' : (snapshot.scheduleError ?? schedule?.unavailable ?? '입장 시작 시각을 읽지 못했습니다')}
+                {schedule?.entryOpensAt ? '판매 설정의 입장 시작' : (snapshot.scheduleError ?? schedule?.unavailable ?? '입장 시작 시각을 읽지 못했습니다')}
               </span>
             </div>
             <div className="stat">
               <span className="stat-label">입장 마감</span>
-              <span className="stat-value">{schedule?.entryClosedAt ? kstDay(schedule.entryClosedAt) : schedule ? '아직 마감 전' : '세지 못함'}</span>
+              <span className="stat-value">{schedule?.entryClosedAt ? timeText(schedule.entryClosedAt) : schedule ? '아직 마감 전' : '세지 못함'}</span>
               <span className="stat-meta">
-                {schedule?.entryClosedAt ? 'readiness.schedule.entryClosedAt' : (snapshot.scheduleError ?? '아직 마감 전이거나 일정이 없습니다')}
+                {snapshot.scheduleError ?? (schedule?.entryClosedAt ? '입장 기록을 마감한 때' : '마감하면 시각이 보입니다')}
               </span>
             </div>
             <div className={`stat${scannerAlerts !== null && scannerAlerts.length > 0 ? ' is-breached' : ''}`}>
@@ -165,7 +169,7 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
               <span className="stat-value">{countText(scannerAlerts)}</span>
               <span className={scannerSlo.className}>{scannerSlo.text}</span>
               <span className="stat-meta">
-                {scannerAlerts === null ? (snapshot.alertsError ?? '경보 목록을 읽지 못했습니다') : 'sourceKind scanner-freshness:* · 기기별 경과는 응답에 없음'}
+                {scannerAlerts === null ? (snapshot.alertsError ?? '경보 목록을 읽지 못했습니다') : '2분 넘게 명단을 새로 받지 못한 기기'}
               </span>
             </div>
             <div className={`stat${surgeAlerts !== null && surgeAlerts.length > 0 ? ' is-breached' : ''}`}>
@@ -173,7 +177,7 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
               <span className="stat-value">{countText(surgeAlerts)}</span>
               <span className={surgeSlo.className}>{surgeSlo.text}</span>
               <span className="stat-meta">
-                {surgeAlerts === null ? (snapshot.alertsError ?? '경보 목록을 읽지 못했습니다') : (surgeAlerts[0]?.title ?? 'sourceKind duplicate-surge:*')}
+                {surgeAlerts === null ? (snapshot.alertsError ?? '경보 목록을 읽지 못했습니다') : (surgeAlerts[0]?.title ?? '같은 티켓이 여러 번 찍히는 일')}
               </span>
             </div>
           </div>
@@ -192,8 +196,7 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
                       {a.severity || 'SEV'} · {a.kind === 'SCANNER_STALE' ? '스캐너 동기화' : '중복 입장 급증'}
                     </span>
                     {a.title || '경보 제목을 읽지 못했습니다'}
-                    {a.startsAt ? ` · 시작 ${kstDay(a.startsAt)} · ${elapsedText(a.startsAt, nowMs)}` : ' · 시작 시각을 읽지 못했습니다'}
-                    {a.kind === 'SCANNER_STALE' ? <span className="t-xs muted"> · 기기 이름·구역·동기화 경과는 경보 목록 응답에 없습니다</span> : null}
+                    {a.startsAt ? ` · 시작 ${timeText(a.startsAt)} · ${elapsedText(a.startsAt, nowMs)}` : ' · 시작 시각을 읽지 못했습니다'}
                   </div>
                 </li>
               ))}
@@ -202,26 +205,7 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
         </>
       ) : null}
 
-      <section className="widget" role="region" aria-labelledby="w-entry-src" data-source="unavailable" data-slot-state="fallback">
-        <div className="widget-head wrap">
-          <h2 className="t-sm fw-b" id="w-entry-src">
-            원천 없음
-          </h2>
-          <span className="badge badge-outline">원천 없음</span>
-        </div>
-        <div className="widget-body grow" style={{ gap: 8 }}>
-          <p className="t-xs muted">readiness·alerts 응답에 없는 입장 지표입니다. 고정값을 그리지 않고 원천이 붙을 때까지 이 자리를 비웁니다.</p>
-          <ul className="col t-sm" style={{ gap: 6 }}>
-            <li>로그인·준비 기기 수, 기기 이름·게이트 구역 — 응답에 기기 목록이 없습니다.</li>
-            <li>기기별 마지막 동기화 경과, 업로드 대기 — 경보는 기준 초과만 알리고 경과·대기 건수를 싣지 않습니다.</li>
-            <li>게이트 구역별 분당 입장 — 응답에 없습니다.</li>
-            <li>거부 사유·오거부 후보·확인 필요 건수 — 응답에 없습니다.</li>
-            <li>이상 표시 4종 건수 — 중복 입장 급증 경보 1건만 있고 종류별 집계는 없습니다.</li>
-            <li>부스 재발급·예외 통과, 첫 키 등록 비율, 판정 p95, 폐기 목록 버전 차이 — 응답에 없습니다.</li>
-            <li>입장 기록 마감 뒤 미보고 기기 — 응답에 없습니다.</li>
-          </ul>
-        </div>
-      </section>
+      <PendingWidgets items={PENDING} />
     </div>
   );
 }
@@ -233,14 +217,10 @@ const entryAlertsQuery = (eventId: string) =>
     ...FRESHNESS.account,
   });
 
-/** 물을 수 없는 까닭(회차 없음·주소 없음)을 읽은 값 자리에 */
-const unasked = (why: string): EntryLiveSnapshot => ({ schedule: null, scheduleError: why, alerts: null, alertsError: null, updatedAt: 0 });
-
-export function EntryLive({ eventId }: { eventId: string | null }) {
-  const whyNot = !eventId ? '회차를 고르면 입장 값을 읽습니다' : !opsApiAvailable() ? '관제 API 주소가 없어 입장 값을 세지 못합니다' : null;
-  const poll = { enabled: whyNot === null, refetchInterval: pollEvery(REFRESH_MS) };
-  const readiness = useQuery({ ...readinessQuery(eventId ?? ''), ...poll });
-  const alerts = useQuery({ ...entryAlertsQuery(eventId ?? ''), ...poll });
+export function EntryLive({ eventId }: { eventId: string }) {
+  const poll = { refetchInterval: pollEvery(REFRESH_MS) };
+  const readiness = useQuery({ ...readinessQuery(eventId), ...poll });
+  const alerts = useQuery({ ...entryAlertsQuery(eventId), ...poll });
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
@@ -249,14 +229,13 @@ export function EntryLive({ eventId }: { eventId: string | null }) {
   }, []);
 
   const refresh = async () => {
-    if (whyNot !== null) return;
     setRefreshing(true);
     await Promise.all([readiness.refetch(), alerts.refetch()]);
     setRefreshing(false);
   };
 
-  const isWaiting = whyNot === null && (readiness.isPending || alerts.isPending);
-  const snapshot = whyNot !== null ? unasked(whyNot) : isWaiting ? null : entrySnapshotOf(readiness, alerts);
+  const isWaiting = readiness.isPending || alerts.isPending;
+  const snapshot = isWaiting ? null : entrySnapshotOf(readiness, alerts);
   const hasProblem = snapshot !== null && (snapshot.scheduleError !== null || snapshot.alertsError !== null);
   return (
     <EntryLiveView

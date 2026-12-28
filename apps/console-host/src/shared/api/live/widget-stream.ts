@@ -61,6 +61,8 @@ export class WidgetStreams {
   #hiddenTimer: unknown;
   /** 숨긴 지 30초가 지나 위젯 흐름을 멈췄다 */
   #paused = false;
+  /** close()로 닫았다. 같은 회차로 다시 열 때도 흐름을 새로 연다 */
+  #closed = false;
   /** 다시 연 횟수(시험·지표) */
   reopenCount = 0;
 
@@ -87,7 +89,8 @@ export class WidgetStreams {
 
   /** 회차를 바꾼다. 바뀌면 유예 중인 키를 버리고 묶지 않고 바로 다시 연다 */
   setEvent(eventId: string | null): void {
-    if (eventId === this.#eventId) return;
+    if (eventId === this.#eventId && !this.#closed) return;
+    this.#closed = false;
     this.#eventId = eventId;
     for (const t of this.#lingering.values()) this.deps.timers.clearTimeout(t);
     this.#lingering.clear();
@@ -154,6 +157,7 @@ export class WidgetStreams {
 
   /** 모두 닫는다 */
   close(): void {
+    this.#closed = true;
     if (this.#timer !== undefined) this.deps.timers.clearTimeout(this.#timer);
     if (this.#hiddenTimer !== undefined) this.deps.timers.clearTimeout(this.#hiddenTimer);
     for (const t of this.#lingering.values()) this.deps.timers.clearTimeout(t);

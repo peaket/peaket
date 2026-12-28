@@ -25,7 +25,7 @@ export function SystemRefundPanel({ caseId, refund, desk }: { caseId: string; re
       const r = await createOpsCaseSystemRefund(caseId, { reason });
       setOpen(false);
       setRefundReason('');
-      setNotice({ tone: 'ok', text: `시스템 잘못 환불 승인 업무를 만들었습니다. 승인 ID ${r.data.approvalId} · CS 책임자 1명이 승인합니다.` });
+      setNotice({ tone: 'ok', text: '시스템 잘못 환불 승인 업무를 만들었습니다. 다른 CS 책임자(cs_lead) 1명이 승인해야 환불됩니다.', link: { to: r.data.approvalId ? `/cs/approvals/${r.data.approvalId}` : '/cs/approvals', label: '승인 업무 열기' } });
       void approvalsChanged(client);
       await loadDetail();
       await loadList();
@@ -43,8 +43,8 @@ export function SystemRefundPanel({ caseId, refund, desk }: { caseId: string; re
     setNotice(null);
     try {
       const { createOpsCaseTicketReissue } = await ops();
-      const r = await createOpsCaseTicketReissue(caseId);
-      setNotice({ tone: 'ok', text: `다시 발권을 요청했습니다. 주문 ${r.data.orderId} · 발권이 끝나면 이 건을 해결로 닫아 주세요.` });
+      await createOpsCaseTicketReissue(caseId);
+      setNotice({ tone: 'ok', text: '다시 발권을 요청했습니다. 발권이 끝나면 이 건을 해결로 닫아 주세요.' });
       await loadDetail();
       await loadList();
     } catch (e) {
@@ -81,8 +81,8 @@ export function SystemRefundPanel({ caseId, refund, desk }: { caseId: string; re
       ) : (
         <div className="col" style={{ gap: 8 }}>
           <label className="field">
-            <span className="field-label">환불 사유(필수, 2,000자까지)</span>
-            <textarea className="input" rows={3} maxLength={2000} value={refundReason} onChange={(e) => setRefundReason(e.target.value)} autoComplete="off" />
+            <span className="label">환불 사유(필수, 2,000자까지)</span>
+            <textarea className="textarea" rows={3} maxLength={2000} value={refundReason} onChange={(e) => setRefundReason(e.target.value)} autoComplete="off" />
           </label>
           <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
             <button className="btn btn-outline" type="button" disabled={isRefunding} onClick={() => setOpen(false)}>

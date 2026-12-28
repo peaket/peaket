@@ -1,0 +1,155 @@
+// SCR-029 실제 값 대시보드(ui/live/LiveDashboard.tsx)를 그리고 누르는 시험.
+// 견본 공연·숫자와 회차 ID·개발자 말이 실제 화면에 보이지 않는지, 회차를 고르지 않은 첫 화면, 단계 탭, 경보, 접은 위젯을 본다.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { offline, ok, status } from '../../../../shared/lib/test-render.mjs';
+import { E, openPage, readiness, rtSales } from './dashboard.test.fakes.mjs';
+
+const TABS = ['t30', 't0', 'live', 'after', 'entry'];
+/** 보드에만 있는 것: 지어낸 공연·결제사 줄·판정 숫자·없는 도구 주소 */
+const SAMPLE = [/LUMEN/, /피켓 아레나/, /2,400석/, /대체 포트원/, /3\.2×/, /6분 38초/, /61\.7%/, /20\.8%/, /4건 · 다음 업무일/, /16\.0%/, /4,812건/];
+/** 화면에 나오면 안 되는 개발자 말 */
+const JARGON = [/OPS-\d/, /F-\d\d-/, /\(F3\)/, /readiness/, /sourceKind/, /core-svc/, /HTTP \d/, /위젯 키/, /원천 없음/, /downstream_/, /\[가정\]/];
+
+const tabHref = (tab) => `/dashboard?event=${E}&tab=${tab}`;
+const link = (s, id) => s.all((n) => n.id === id)[0];
+
+test('SCR-029 실제 화면은 모든 탭·두 화면 크기에서 견본, 회차 ID 전체, 개발자 말을 보이지 않고 경보 패널이 늘 있다', async (t) => {
+  for (const wide of [true, false]) {
+    for (const tab of TABS) {
+      const s = await openPage(t, { url: tabHref(tab), wide });
+      await s.until(() => link(s, `panel-${tab}`) && s.text().includes('겨울 밤 콘서트'), `${tab} 탭`);
+      await s.settle();
+      const text = s.text();
+      for (const re of [...SAMPLE, ...JARGON]) assert.doesNotMatch(text, re, `${tab}(${wide ? '넓음' : '휴대폰'})에 ${re}가 보인다`);
+      assert.equal(text.includes(E), false, `${tab}에 회차 ID가 통째로 보인다`);
+      for (const a of s.all((n) => n.tag === 'a')) assert.doesNotMatch(String(a.getAttribute('href')), /peaket\.example/, `${tab}에 견본 도구 주소가 있다`);
+      assert.ok(link(s, 'w-alert'), `${tab} 탭에 경보 패널(#w-alert)이 없다`);
+    }
+  }
+});
+
+test('SCR-029 회차를 고르지 않으면 빈 위젯 대신 고르기와 경보만 보이고, 고르면 그 회차의 값이 보인다', async (t) => {
+  const s = await openPage(t, { url: '/dashboard' });
+  await s.until(() => s.buttons(/겨울 밤 콘서트/).length === 1, '회차 목록');
+  assert.equal(link(s, 'tab-t0'), undefined, '회차가 없는데 단계 탭이 있다');
+  assert.ok(link(s, 'w-alert'));
+  assert.equal(s.server.calls.some((c) => c.path.startsWith('/v1/ops/widgets')), false, '회차가 없는데 위젯 값을 불렀다');
+
+  await s.click(s.buttons(/겨울 밤 콘서트/)[0]);
+  await s.until(() => link(s, 'panel-live'), '고른 회차의 판매 중 탭');
+});
+
+test("SCR-029 ?tab=이 없으면 서버가 정한 단계의 탭을 열고 '지금'을 달며, 지켜볼 단계가 아니면 그렇다고 한다", async (t) => {
+  const s = await openPage(t);
+  await s.until(() => link(s, 'panel-live'), '판매 중 탭');
+  const now = s.all((n) => n.getAttribute('role') === 'tab' && n.children.length > 1).map((n) => n.id);
+  assert.deepEqual(now, ['tab-live']);
+
+  const idle = await openPage(t, { [`GET /v1/ops/events/${E}/readiness`]: ok(readiness({ stage: 'none' })) });
+  await idle.until(() => idle.text().includes('지금 지켜볼 단계가 아닙니다'), '대상 없음');
+
+  const unknown = await openPage(t, { [`GET /v1/ops/events/${E}/readiness`]: status(503, 'readiness-source-unavailable') });
+  await unknown.until(() => link(unknown, 'panel-t0'), '단계를 모를 때의 T=0 탭');
+  assert.match(unknown.text(), /단계 받지 못함/);
+});
+
+test("SCR-029 경보 목록을 받지 못했으면 '울리는 경보 없음'이라고 하지 않고 [다시 시도]로 다시 읽는다", async (t) => {
+  const s = await openPage(t, { url: tabHref('t0') });
+  await s.until(() => link(s, 'panel-t0'), 'T=0 탭');
+  assert.match(s.text(), /경보 목록을 받지 못했습니다/);
+  assert.doesNotMatch(s.text(), /울리는 경보 없음/);
+  await s.click(s.all((n) => n.id === 'w-alert')[0].querySelectorAll('button')[0]);
+  await s.until(() => s.text().includes('울리는 경보 없음'), '다시 읽은 경보');
+  assert.doesNotMatch(s.text(), /경보 목록을 받지 못했습니다/);
+});
+
+test('SCR-029 값이 오지 않는 지표는 카드로 늘어놓지 않고 접힌 묶음 하나에 이름만 모은다', async (t) => {
+  const { widgetsOf } = await import('../../model/live-widgets.ts');
+  for (const tab of ['t0', 'live']) {
+    const s = await openPage(t, { url: tabHref(tab) });
+    await s.until(() => link(s, `panel-${tab}`), tab);
+    const bundles = s.all((n) => n.tag === 'details' && n.getAttribute('data-source') === 'unavailable');
+    assert.equal(bundles.length, 1, `${tab} 탭의 준비 중 묶음이 하나가 아니다`);
+    const outside = s.all((n) => n.tag === 'h2').map((n) => n.children.join(''));
+    const { pending } = widgetsOf(tab);
+    assert.ok(pending.length > 0);
+    for (const { title } of pending) {
+      assert.ok(bundles[0].querySelectorAll('li').some((li) => li.children[0] === title), `${tab}: ${title}이 묶음에 없다`);
+      assert.equal(outside.includes(title), false, `${tab}: ${title}이 카드로도 있다`);
+    }
+  }
+});
+
+test('SCR-029 탭 머리에 실시간 표가 얼마나 늦었는지 보이고, 구역별 잔여석을 표로도 볼 수 있다', async (t) => {
+  const s = await openPage(t, { url: tabHref('live') });
+  await s.until(() => s.text().includes('실시간 표 2.4초 전'), '실시간 표 신선도');
+  assert.equal(s.all((n) => n.tag === 'table').length, 0);
+  await s.click(s.button('표로 보기'));
+  const cells = s.all((n) => n.tag === 'tbody')[0].querySelectorAll('td').map((td) => td.children.join(''));
+  assert.deepEqual(cells, ['80석', '20석', '20%']);
+});
+
+test('SCR-029 실시간 표가 3분 넘게 늦으면 구역별 값을 감추고 전체 숫자만 보인다', async (t) => {
+  const s = await openPage(t, { url: tabHref('live'), 'GET /v1/ops/widgets/rt-sales.summary': ok(rtSales({ degraded: true, freshnessSeconds: 200 })) });
+  await s.until(() => s.text().includes('대체 표시'), '대체 표시');
+  assert.doesNotMatch(s.text(), /R1/);
+  assert.match(s.text(), /20석/);
+});
+
+test('SCR-029 위젯 값을 못 읽으면 그 칸만 [다시 시도]로 다시 읽는다', async (t) => {
+  const s = await openPage(t, { url: tabHref('live'), 'GET /v1/ops/widgets/ops-saturation.summary': offline });
+  const card = () => s.all((n) => n.getAttribute('aria-label') === '포화도 요약')[0];
+  await s.until(() => card()?.querySelectorAll('button').length === 1, '포화도 오류 카드');
+  s.server.routes['GET /v1/ops/widgets/ops-saturation.summary'] = ok({
+    widgetKey: 'ops-saturation.summary', source: 'prometheus', at: '2026-11-23T11:40:00.000Z', eventId: E, level: 'danger',
+    cpu: { value: 0.93, level: 'danger' }, redisMemory: { value: 0.1, level: 'ok' }, kafkaLag: { value: 0, level: 'ok' }, eventLoop: { value: 0.005, level: 'ok' },
+  });
+  await s.click(card().querySelectorAll('button')[0]);
+  await s.until(() => s.text().includes('93%'), '다시 읽은 포화도');
+});
+
+test('SCR-029 접은 위젯은 한 줄로 줄고 [모두 펼치기]로 한꺼번에 편다. 휴대폰은 처음부터 접힌 목록이다', async (t) => {
+  const s = await openPage(t, { url: tabHref('live') });
+  await s.until(() => s.buttons('구역별 잔여석 접기').length === 1, '접기 단추');
+  await s.click(s.button('구역별 잔여석 접기'));
+  assert.match(s.text(), /접은 위젯 1개/);
+  assert.match(s.text(), /남은 20석/);
+  await s.click(s.button('모두 펼치기'));
+  assert.equal(s.buttons('구역별 잔여석 접기').length, 1);
+
+  const phone = await openPage(t, { url: tabHref('live'), wide: false });
+  await phone.until(() => phone.all((n) => n.getAttribute('aria-label') === '구역별 잔여석 펼치기').length === 1, '휴대폰의 접힌 줄');
+});
+
+test('SCR-029 자세히 보기는 정한 Grafana로 가는 새 탭 링크이고 같은 회차를 담으며, 화면에 프레임이 없다', async (t) => {
+  let seen = 0;
+  for (const tab of ['t30', 't0', 'live']) {
+    const s = await openPage(t, { url: tabHref(tab) });
+    await s.until(() => s.all((n) => n.tag === 'a' && n.children.includes('자세히 보기')).length > 0, `${tab}의 링크`);
+    assert.equal(s.all((n) => ['iframe', 'frame'].includes(n.tag)).length, 0);
+    for (const a of s.all((n) => n.tag === 'a' && n.children.includes('자세히 보기'))) {
+      seen += 1;
+      const href = new URL(a.getAttribute('href'));
+      assert.equal(href.host, 'grafana.ops.test');
+      assert.equal(href.searchParams.get('var-event'), E);
+      assert.equal(a.getAttribute('target'), '_blank');
+      assert.match(a.getAttribute('rel'), /noopener/);
+    }
+  }
+  assert.ok(seen >= 3, `자세히 보기 링크가 ${seen}개다`);
+});
+
+test('실제 화면 파일은 견본(entities 목업 사람·회차, fixtures, 위 상태 바 덮어쓰기)을 가져오지 않는다', () => {
+  const pages = new URL('../../../', import.meta.url);
+  const live = readdirSync(pages, { recursive: true })
+    .map((p) => String(p).replaceAll('\\', '/'))
+    .filter((p) => /(\/Connected[A-Za-z]*\.tsx|\/connected\/[^/]+\.tsx|\/ui\/live\/.+\.tsx|\/ui\/decisions\/.+\.tsx)$/.test(p));
+  assert.ok(live.length > 30, `실제 화면 파일을 찾지 못했다(${live.length}개)`);
+  for (const p of live) {
+    const src = readFileSync(new URL(p, pages), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+    assert.doesNotMatch(src, /usePreviewHost|BOARD_PEOPLE|\bOPERATORS\b|CURRENT_RUN|\bBOARD_ME\b|fixtures'/, p);
+    assert.doesNotMatch(src, />\s*운영 환경\s*</, `${p}: 환경 배지는 빌드 값(envLabelOf)으로 적는다`);
+  }
+});

@@ -61,11 +61,11 @@ test('화면은 생성 호출 여섯과 세션 읽기만 쓰고 fetch를 만들�
     'createOpsApprovalRequestWithdrawal',
   ]);
   // 읽기 셋은 서버 값 캐시의 질의로 부른다(docs/frontend.md §3.1.1)
-  assert.match(connected, /useQuery\(\{ \.\.\.approvalQuery\(approvalId\)/);
-  assert.match(connected, /useQuery\(\{ \.\.\.approvalsQuery\(\{ limit: 100 \}\)/);
+  assert.match(connected, /useQuery\(approvalQuery\(approvalId\)\)/);
+  assert.match(connected, /useInfiniteQuery\(approvalPagesQuery\(listParamsOf\(filter\)\)\)/);
   assert.match(connected, /useQuery\(\{ \.\.\.settlementBriefQuery\(/);
   const queries = read('../../../shared/api/approvals-query.ts') + read('../model/settlement-brief-query.ts');
-  assert.deepEqual([...queries.matchAll(/\bops\.(\w+)\(/g)].map((m) => m[1]).sort(), ['getOpsApprovalRequest', 'getOpsSettlementApprovalBrief', 'listOpsApprovalRequests']);
+  assert.deepEqual([...queries.matchAll(/\bops\.(\w+)\(/g)].map((m) => m[1]).sort(), ['getOpsApprovalRequest', 'getOpsSettlementApprovalBrief', 'listOpsApprovalRequests', 'listOpsApprovalRequests']);
   assert.match(connected, /useOpsSession\(\)/);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
@@ -113,18 +113,18 @@ test('승인은 재인증 토큰을 머리로 보내고 요청자·비commander�
 });
 
 test('정산 조정 카드는 금액·사유·정산서 ID만 보이고 결제사·계좌는 보이지 않는다', () => {
-  const card = cards.slice(cards.indexOf('SETTLEMENT_ADJUSTMENT'));
+  const card = sliceFunction(cards, 'SettlementAdjustmentCard');
   assert.ok(card.length > 0);
   assert.match(card, /targetRef/);
-  assert.match(card, /amount/);
-  assert.match(card, /reasonText/);
+  assert.match(card, /조정 금액/);
   assert.doesNotMatch(cards, /pgStore|pgName|bankAccount|accountNumber|payerName|phone/);
 });
 
-test('지급 카드는 payeeDigest가 있으면 64자만 보이고 아니면 지문 없음으로 둔다', () => {
+test('지급 카드는 payeeDigest가 있으면 그 지문을 한 번만 보이고 아니면 지문 없음으로 둔다', () => {
   assert.match(cards, /payeeDigestOf\(/);
-  assert.match(cards, /digestMatches\(/);
-  assert.match(cards, /'지급 대상이 바뀌었습니다/);
+  assert.match(cards, /'지문 없음'/);
+  // 화면은 바뀌었는지 알 수 없다. 자기 자신과 견주는 헛 검사를 두지 않는다
+  assert.doesNotMatch(cards, /digestMatches/);
 });
 
 test('서버 글은 글자 노드로만 그리고 브라우저 저장소에 승인 값을 남기지 않는다', () => {
@@ -147,7 +147,7 @@ test('F-07-4 T2 SCR-046은 판매 중지·재개 승인은 운영 명령 화면�
 
 test('F-04-15 부정 예매 조치 승인은 사건 요약·대상 줄이기 화면으로 넘긴다', () => {
   assert.match(connected, /view\?\.kind === 'FRAUD_ACTION'/);
-  assert.match(connected, /<FraudApprovalPage approvalId=\{view\.approvalId\}/);
+  assert.match(connected, /<FraudApproval /);
   assert.match(fraudPage, /mapFraudSummary\(/);
   assert.match(fraudPage, /summaryTargets\(/);
   assert.match(fraudPage, /fraudApprovalBody\(/);
@@ -165,7 +165,7 @@ test('UI-01 SCR-046 live는 사건 ID·공연·요청자·요청 시각·요청 
   assert.match(fraudPage, /mapFraudApprovalHeader\(/);
   assert.match(fraudPage, /header\.caseId/);
   assert.match(fraudPage, /header\.eventId/);
-  assert.match(fraudPage, /requesterText\(header\.requesterName, header\.requesterRole\)/);
+  assert.match(fraudPage, /requesterText\(header\.requesterName \|\| nameOf\(header\.requesterId\), header\.requesterRole\)/);
   assert.match(fraudPage, /kstText\(header\.requestedAt\)/);
   assert.match(fraudPage, /header\.reasonText/);
   assert.match(fraudPage, /요약을 처음 연 시각/);
@@ -211,41 +211,21 @@ test('UI-01 SCR-046 live는 손입력 토큰 대신 ReauthDialog(act APPROVAL)�
   assert.match(fraudPage, /disabled=\{busy\}/);
 });
 
-test('UI-01 SCR-046 live는 사유 범주·공유 속성·근거 신호·취소 마감을 라벨/KST로 보이고 철회 단추를 만들지 않는다', () => {
+test('UI-01 SCR-046 live는 사유 범주·공유 속성·근거 신호·취소 마감을 라벨/KST로 보인다', () => {
   for (const name of ['reasonCategoryLabel', 'sharedAttributeLabels', 'signalLabels', 'kstText']) {
     assert.match(fraudPage, new RegExp(`${name}\\(`));
   }
   assert.match(fraudPage, /kstText\(summary\.cancelDeadlineAt\)/);
-  assert.doesNotMatch(fraudPage, /createOpsApprovalRequestWithdrawal/);
-  assert.doesNotMatch(fraudPage, /요청 철회/);
 });
 
-test('[ASVS v5.0.0-8.2.2] F-06-3 S3 정산 조정 카드는 ApprovalCard가 그 카드로 보내고 ApprovalSummary·사유 라벨·여섯 금액을 쓴다', () => {
-  assert.match(cards, /case 'SETTLEMENT_ADJUSTMENT':\s*\n\s*return <SettlementAdjustmentCard view=\{view\}/);
+test('[ASVS v5.0.0-8.2.2] F-06-3 S3 정산 조정은 제 판단 판으로 보내고 카드는 ApprovalFacts·사유 라벨·여섯 금액을 쓴다', () => {
+  assert.match(connected, /case 'SETTLEMENT_ADJUSTMENT':\s*\n\s*return <SettlementAdjustmentDecision /);
   const card = sliceFunction(cards, 'SettlementAdjustmentCard');
   assert.ok(card.length > 0, 'SettlementAdjustmentCard 함수가 없다');
-  assert.match(card, /ApprovalSummary/);
+  assert.match(card, /<ApprovalFacts/);
   assert.match(card, /adjustmentReasonLabel\(/);
   for (const label of ['판매 대금', '환급', '중개수수료', '수수료 부가세', '상계', '지급액']) assert.ok(card.includes(label), label);
   for (const key of ['pg', 'pgStore', 'payoutBankCode', 'payoutAccountLast4', 'payoutBatchId', 'excludedPayments']) {
     assert.doesNotMatch(card, new RegExp(`\\b${key}\\b`), key);
   }
-});
-
-test('F04C ⑥ 부정 예매 목록은 승인 대기·실행 실패를 함께 읽고 실패 줄에 안내와 상세 링크를 단다', () => {
-  // IR-05: 목록 질의는 모델의 두 상태를 그대로 쓰고, 실행 실패 줄은 안내 글과 /cs/approvals/{approvalId} 링크를 단다.
-  assert.match(fraudPage, /FRAUD_APPROVAL_LIST_STATUSES/);
-  assert.match(fraudPage, /approvalsQuery\(\{[^}]*status:\s*(?:\.\.\.)?FRAUD_APPROVAL_LIST_STATUSES/s);
-  assert.match(fraudPage, /useQuery\(\{ \.\.\.FRAUD_APPROVALS/);
-  // 승인 대기만 하드코딩하던 질의가 다시 생기지 않는다(FAILED 줄이 목록에서 사라진다)
-  assert.doesNotMatch(fraudPage, /status:\s*\[\s*['"]PENDING_APPROVAL['"]\s*\]/);
-  assert.match(fraudPage, /fraudApprovalListNote\(/);
-  const listStart = fraudPage.indexOf('{items.map(');
-  assert.ok(listStart >= 0, '목록 map이 없다');
-  const listEnd = fraudPage.indexOf('</ul>', listStart);
-  assert.ok(listEnd > listStart, '목록 ul 끝이 없다');
-  const list = fraudPage.slice(listStart, listEnd);
-  assert.match(list, /fraudApprovalListNote\(/);
-  assert.match(list, /approvalStatusLabel\(/);
-  assert.match(list, /\/cs\/approvals\/\$\{/);
 });

@@ -72,15 +72,18 @@ export function isRole(v: string | null | undefined): v is ConsoleRole {
 export interface ServerSession {
   role: string;
   displayName?: string | null;
+  /** 서버가 가린 업무 이메일 */
+  emailMasked?: string;
   designations?: readonly string[];
 }
 
 /**
  * 서버 세션을 셸·화면이 읽는 운영자 값으로 바꾼다. 관제 역할이 아니면 null이다(파트너 역할 계정).
- * 이름이 비면 업무 이메일의 앞부분을, 이메일도 모르면 '운영자'를 쓴다(화면 표시용일 뿐 권한이 아니다).
+ * 이메일은 서버가 가린 값을 쓴다. 이름이 비면 업무 이메일의 앞부분을, 이메일도 모르면 '운영자'를 쓴다(화면 표시용일 뿐 권한이 아니다).
  */
-export function operatorOfSession(session: ServerSession, email = ''): Operator | null {
+export function operatorOfSession(session: ServerSession): Operator | null {
   if (!isRole(session.role)) return null;
+  const email = session.emailMasked ?? '';
   const display = (session.displayName ?? '').trim();
   const name = display || email.split('@')[0] || '운영자';
   const initial = Array.from(name)[0] ?? '운';

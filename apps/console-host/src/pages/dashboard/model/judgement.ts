@@ -5,7 +5,8 @@ const JUDGEMENTS: Record<string, string> = {
   'ops-budget.journeys': '판단 순서 ②. 최근 변경이면 되돌리기(RB-23) → 명령 1 → 2 → 6 → 3',
   'ops-saturation.summary': "'위험'이면 명령 1로 목표를 낮추고 엔지니어를 부른다",
   'purchase-pg-status.summary': '임박 원인(SEV2)이면 결제사 상태를 보고 필요하면 명령 1로 목표를 낮춘다. 결제 확정 소요 p99 5초 초과나 서킷 열림이면 RB-07: 명령 6(결제사 전환, 2인). 한도에 가까우면 명령 1',
-  'queue-admission-rate.summary': '명령은 없다. 빈자리가 줄면 serving 전진이 자동으로 느려진다',
+  'queue-admission-rate.summary': '명령은 없다. 빈자리가 줄면 입장 속도가 저절로 느려진다',
+  'rt-sales.summary': '없음(파트너 문의 응대 참고)',
   'ops-control.status': '기대치와 다르면 자동 제어 상태를 보고 명령 1·2',
 };
 

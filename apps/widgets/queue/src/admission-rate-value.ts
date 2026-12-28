@@ -15,6 +15,8 @@ export interface AdmissionRateValue {
   slotsUsed?: number | null;
   inFlight?: number | null;
   soonWaiting?: number | null;
+  /** 회차 이름표가 없어 모든 회차를 합친 값 */
+  soonWaitP99Seconds?: number | null;
   error?: 'source-unavailable';
 }
 
@@ -48,8 +50,7 @@ export function admissionRateTextOf(v: AdmissionRateValue): AdmissionRateText {
     },
     coming: n(v.inFlight) ? `${count(v.inFlight)}명` : DASH,
     soon: n(v.soonWaiting) ? `${count(v.soonWaiting)}명` : DASH,
-    // 곧 입장 대기 p99 지표는 아직 원천이 없다(control-tower §13 위젯 원천 표)
-    soonP99: DASH,
+    soonP99: n(v.soonWaitP99Seconds) ? `${v.soonWaitP99Seconds.toFixed(1)}초(모든 회차)` : DASH,
     formula:
       vacancy !== null && n(v.soonWaiting) && n(v.inFlight) && n(v.ratio) && v.ratio > 0
         ? `자동 제어가 보는 값과 같습니다(잠정 아님). serving 증가 = (빈자리 ${count(vacancy)} − 곧 입장 대기 ${count(v.soonWaiting)} − 오는 중 ${count(v.inFlight)}) ÷ 입장 비율 ${v.ratio.toFixed(2)} ≈ ${count(Math.max(0, (vacancy - v.soonWaiting - v.inFlight) / v.ratio))}`

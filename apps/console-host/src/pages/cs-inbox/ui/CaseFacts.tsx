@@ -1,10 +1,15 @@
 // SCR-045 건의 처리 안내와 기본 정보. 서버 글은 글자 노드로만 그린다.
+import { Link } from 'react-router';
+import { kindLabel } from '@/entities/cs-case/kind-label';
+import { StaffName } from '@/features/staff-name';
+import { caseLinkOf, categoryText, resultNoteText, targetText } from '../model/case-text';
 import { entryReviewCategoryLabel } from '../model/entry-review';
-import { isMerchReturn } from '../model/merch-return';
-import { dueBadge, dueText, isAmountHidden, kindLabel, kstText, statusLabel, type CaseView } from '../model/live';
+import { dueBadge, dueText, isAmountHidden, kstText, statusLabel, type CaseView } from '../model/live';
+import { CopyRef } from './CopyRef';
 
-export function CaseFacts({ c, role, mine, abuseCategory }: { c: CaseView; role: string; mine: boolean; abuseCategory: string | null | undefined }) {
+export function CaseFacts({ c, role }: { c: CaseView; role: string }) {
   const badge = dueBadge(c.dueState);
+  const link = caseLinkOf(c, role);
   return (
     <>
       {c.detail ? (
@@ -20,9 +25,11 @@ export function CaseFacts({ c, role, mine, abuseCategory }: { c: CaseView; role:
         <dt>종류</dt>
         <dd>{kindLabel(c.kind)}</dd>
         <dt>대상</dt>
-        <dd className="mono t-xs">{c.targetRef}</dd>
+        <dd>
+          {targetText(c)} {c.targetRef ? <CopyRef key={c.targetRef} value={c.targetRef} /> : null}
+        </dd>
         <dt>세부</dt>
-        <dd>{abuseCategory ?? entryReviewCategoryLabel(c) ?? (isMerchReturn(c) ? '굿즈 반품' : c.category || '—')}</dd>
+        <dd>{entryReviewCategoryLabel(c) ?? categoryText(c)}</dd>
         <dt>기한</dt>
         <dd>
           <span className={`badge badge-${badge.tone}`}>{badge.label}</span> {dueText(c)}
@@ -30,7 +37,7 @@ export function CaseFacts({ c, role, mine, abuseCategory }: { c: CaseView; role:
         <dt>상태</dt>
         <dd>{statusLabel(c.status)}</dd>
         <dt>담당</dt>
-        <dd className="mono t-xs">{c.assignee ? (mine ? `나(${c.assignee})` : c.assignee) : '맡은 사람 없음'}</dd>
+        <dd>{c.assignee ? <StaffName accountId={c.assignee} /> : '맡은 사람 없음'}</dd>
         <dt>접수</dt>
         <dd>{kstText(c.createdAt)}</dd>
         {c.resolvedAt ? (
@@ -42,10 +49,17 @@ export function CaseFacts({ c, role, mine, abuseCategory }: { c: CaseView; role:
         {c.resultNote ? (
           <>
             <dt>결과 메모</dt>
-            <dd style={{ whiteSpace: 'pre-wrap' }}>{c.resultNote}</dd>
+            <dd style={{ whiteSpace: 'pre-wrap' }}>{resultNoteText(c.resultNote)}</dd>
           </>
         ) : null}
       </dl>
+      {link ? (
+        <p>
+          <Link className="link-more" to={link.to}>
+            {link.label}
+          </Link>
+        </p>
+      ) : null}
     </>
   );
 }

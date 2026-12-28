@@ -12,10 +12,11 @@ export interface AdjustmentBriefProps {
 export function AdjustmentBrief({ brief, blockedWhy, whyId }: AdjustmentBriefProps) {
   return (
     <>
-      <p>
+      <p className="t-sm">
         정산서 상태 <span className="badge">{statementStatusLabel(brief.status)}</span>
       </p>
-      <table className="table">
+      <table className="table dense">
+        <caption className="sr-only">정산서의 금액 항목</caption>
         <tbody>
           <tr>
             <th scope="row">판매 대금</th>
@@ -44,7 +45,7 @@ export function AdjustmentBrief({ brief, blockedWhy, whyId }: AdjustmentBriefPro
         </tbody>
       </table>
       {blockedWhy !== null ? (
-        <p id={whyId} className="t-sm">
+        <p id={whyId} className="t-sm tx-danger">
           {blockedWhy}
         </p>
       ) : null}

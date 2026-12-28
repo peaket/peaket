@@ -16,7 +16,7 @@ globalThis.__CONSOLE_BUILD__ = 'mf';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../../../dashboard/ui/board.test.app.mjs');
 
 const noop = () => undefined;
 const SEEN = Date.parse('2026-11-23T11:00:02.000Z');

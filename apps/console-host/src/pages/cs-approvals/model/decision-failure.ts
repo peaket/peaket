@@ -16,8 +16,14 @@ const slugOfProblem = (problem: unknown): string => {
   return typeof type === 'string' ? (type.split('/').pop() ?? '') : '';
 };
 
-/** 전용 화면이 없는 종류와 정산 조정. 403(권한·재인증)은 서버 상태가 그대로라 보던 값을 바꾸지 않는다(AC-08) */
-export const generalFailureOf = (e: unknown): DecisionFailure => ({ text: errorOf(problemOf(e), statusOfError(e)).text, reload: false });
+/**
+ * 전용 화면이 없는 종류와 정산 조정. 403(권한·재인증)·400·422는 서버 상태가 그대로라 보던 값을 바꾸지 않는다(AC-08).
+ * 409·412는 먼저 바뀌었고 5xx는 실행에 실패한 상태로 저장됐을 수 있다. 다시 읽지 않으면 옛 판으로 다시 눌러 412가 되풀이된다
+ */
+export function generalFailureOf(e: unknown): DecisionFailure {
+  const status = statusOfError(e);
+  return { text: errorOf(problemOf(e), status).text, reload: status === 404 || status === 409 || status === 412 || status >= 500 };
+}
 
 /** 예매 제한. 409(이미 처리·만료)·412(먼저 고침)는 서버 상태가 바뀌었으므로 다시 읽는다 */
 export function restrictionFailureOf(e: unknown): DecisionFailure {

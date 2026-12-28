@@ -61,6 +61,353 @@
     text-align: left;
   }
 
+  /* 운영 명령(SCR-030): 왼쪽 카탈로그에서 고르고 오른쪽 판에서 단계를 따라간다. 좁은 화면은 판을 열면 카탈로그를 접는다 */
+  .cmd-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cmd-top,
+  .cmd-audit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cmd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+  }
+  .cmd-pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px;
+    color: var(--text);
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    cursor: pointer;
+  }
+  .cmd-pick > .col {
+    flex: 1;
+  }
+  .cmd-pick > .badge,
+  .cmd-pick > .ic {
+    flex: none;
+  }
+  .cmd-pick:hover {
+    background: var(--fill-weak);
+  }
+  .cmd-pick[aria-pressed="true"] {
+    background: var(--primary-subtle);
+    border-color: var(--border-primary);
+  }
+  .cmd-pick[aria-disabled="true"] {
+    color: var(--text-muted);
+    background: transparent;
+    cursor: default;
+  }
+  .cmd-no {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--fill-weak);
+    border-radius: 50%;
+  }
+  .cmd-block {
+    padding: 0 8px 6px 42px;
+    color: var(--text-muted);
+  }
+  .cmd-modes > summary {
+    list-style: none;
+  }
+  .cmd-modes > summary::-webkit-details-marker {
+    display: none;
+  }
+  .cmd-modes > .cmd-list {
+    padding: 0 0 6px 34px;
+  }
+  .cmd-modes .cmd-block {
+    padding-left: 8px;
+  }
+  .cmd-panel {
+    gap: 16px;
+    padding: 20px;
+  }
+  .cmd-scope {
+    gap: 4px 20px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .cmd-scope > legend {
+    margin-bottom: 6px;
+  }
+  .cmd-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+  .cmd-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    background: var(--surface-muted);
+    border-radius: var(--r-lg);
+  }
+  details.cmd-preview {
+    display: block;
+  }
+  details.cmd-preview > summary {
+    cursor: pointer;
+  }
+  details.cmd-preview[open] > summary {
+    margin-bottom: 8px;
+  }
+  .cmd-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding-left: 16px;
+    font-size: 13px;
+    line-height: 19px;
+    list-style: disc;
+    overflow-wrap: anywhere;
+  }
+  .cmd-kv {
+    display: grid;
+    grid-template-columns: minmax(88px, 140px) minmax(0, 1fr);
+    gap: 8px 16px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .cmd-kv dt {
+    color: var(--text-muted);
+  }
+  .cmd-kv dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .cmd-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cmd-decision {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .cmd-summary {
+    font-size: 14px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .cmd-runbook,
+  .cmd-phrase {
+    display: block;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 19px;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
+    overflow-wrap: anywhere;
+  }
+  .cmd-phrase {
+    font-weight: 700;
+  }
+  .cmd-rows {
+    margin: 0;
+    padding: 0 14px;
+    list-style: none;
+  }
+  .cmd-rows > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  .cmd-rows > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .cmd-rows > li > :last-child:not(:first-child) {
+    flex: none;
+  }
+  .cmd-filter {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+  }
+  .cmd-open {
+    padding: 0;
+    color: var(--link);
+    font-weight: 700;
+    text-align: left;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .cmd-open:hover {
+    text-decoration: underline;
+  }
+  .cmd-nowrap {
+    white-space: nowrap;
+  }
+  .cmd-event {
+    min-width: 168px;
+  }
+  .cmd-reason {
+    min-width: 200px;
+    overflow-wrap: anywhere;
+  }
+  .cmd-sheet {
+    max-width: none;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+
+  @media (max-width: 1023.98px) {
+    .cmd-layout.is-open > .cmd-catalog {
+      display: none;
+    }
+  }
+  @media (min-width: 768px) {
+    .cmd-top {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+  @media (min-width: 1024px) {
+    .cmd-layout:not(.is-single) {
+      grid-template-columns: 340px minmax(0, 1fr);
+    }
+    .cmd-audit {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+  }
+  @media (min-width: 1440px) {
+    .cmd-layout:not(.is-single) {
+      grid-template-columns: 380px minmax(0, 1fr);
+    }
+  }
+
+  /* 감사 로그(SCR-031): 넓은 화면은 표 옆에 고른 기록의 상세를 둔다 */
+  .audit-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .audit-speed {
+    width: auto;
+    height: 36px;
+  }
+  .audit-seek {
+    width: 100%;
+  }
+  .audit-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 19px;
+    list-style: none;
+  }
+  .audit-timeline > li {
+    display: flex;
+    gap: 12px;
+    padding: 4px 8px;
+    border-radius: var(--r-md);
+    overflow-wrap: anywhere;
+  }
+  .audit-timeline > li[aria-current="true"] {
+    background: var(--primary-subtle);
+  }
+  .audit-timeline > li.is-ahead {
+    opacity: 0.5;
+  }
+  @media (min-width: 1280px) {
+    .audit-layout.has-detail {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+    }
+  }
+
+  /* 대시보드(SCR-029): T-30분 점검, 리포트 판·지표 카드, 결정 기록 */
+  .dash-readiness {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .dash-versions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .dash-versions .event-choice {
+    height: 100%;
+  }
+  .dash-versions .event-choice:disabled {
+    background: var(--surface-muted);
+    cursor: default;
+  }
+  .dash-metric-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .dash-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 12px 16px;
+    align-items: start;
+  }
+  .dash-form .textarea {
+    min-height: 72px;
+  }
+  .dash-decision-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 16px;
+  }
+  .dash-prewrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 768px) {
+    .dash-decision-line {
+      grid-template-columns: 110px minmax(0, 1fr);
+    }
+  }
+  @media (min-width: 1280px) {
+    .dash-readiness {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+    }
+  }
+
   .cs-inbox-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -83,23 +430,180 @@
   .cs-inbox-table {
     display: none;
   }
-  .cs-cancel-layout {
-    grid-template-columns: minmax(0, 1fr);
+  .cs-inbox-table .table {
+    table-layout: fixed;
   }
-  .cs-cancel-layout > .span-6 {
-    grid-column: auto;
+  .cs-inbox-col-due {
+    width: 150px;
   }
-  /* 승인 업무 요청 카드 목록(SCR-046): 휴대폰 1열, 태블릿 이상 2열 */
-  .cs-approvals-list {
+  .cs-inbox-col-status {
+    width: 72px;
+  }
+  .cs-inbox-name {
+    display: block;
+    color: inherit;
+  }
+  .cs-inbox-name:hover {
+    text-decoration: underline;
+  }
+  .cs-inbox-target,
+  .cs-inbox-due-at {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cs-inbox-filter-fields {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .cs-inbox-due > dl {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 0;
+  }
+  /* 회차 취소(SCR-047, d5 §7.8): 휴대폰은 목록이나 상세 하나, 태블릿 이상은 왼쪽 목록·오른쪽 작업대. 판정과 미리보기는 데스크톱에서만 나란히 둔다 */
+  .cs-cancel-desk,
+  .cs-cancel-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-cancel-notice {
+    position: sticky;
+    top: 8px;
+    z-index: 5;
+  }
+  .cs-cancel-rows {
+    display: flex;
+    flex-direction: column;
     gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .cs-approvals-list > li {
-    min-width: 0;
+  .cs-cancel-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    color: var(--text);
+  }
+  .cs-cancel-row:hover {
+    background: var(--surface-muted);
+  }
+  .cs-cancel-row[aria-current="page"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  /* 사유는 길어서 오른쪽으로 붙이지 않고 왼쪽부터 읽게 한다 */
+  .cs-cancel-facts dd {
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cs-cancel-letter > summary {
+    cursor: pointer;
+  }
+  .cs-cancel-letter > div {
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-muted);
+  }
+  /* 승인 업무(SCR-046, d5 §7.7): 휴대폰은 목록이나 상세 하나, 태블릿 이상은 왼쪽 목록·오른쪽 판단 판 */
+  .cs-approvals-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-approvals-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cs-approvals-filter > .seg {
+    display: flex;
+  }
+  .cs-approvals-filter .seg-item {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .cs-approvals-selects {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+  }
+  .cs-approvals-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cs-approvals-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    color: var(--text);
+  }
+  .cs-approvals-row:hover {
+    background: var(--surface-muted);
+  }
+  .cs-approvals-row[aria-current="page"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  .cs-approvals-form {
+    max-width: 720px;
+  }
+  /* 판단할 내용은 길어서 오른쪽으로 붙이지 않고 왼쪽부터 읽게 한다 */
+  .cs-approval-facts dd {
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cs-approval-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .cs-payment-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .cs-payment-tool-lookup,
+  .cs-payment-tool-request {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-xl);
+  }
+  .cs-payment-tool-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  .payment-tool-raw {
+    max-height: 320px;
+    overflow: auto;
+    padding: 12px;
+    font-size: 12px;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
   }
 
   @media (min-width: 768px) {
@@ -109,21 +613,37 @@
     .cs-inbox-filter {
       grid-column: 1 / -1;
     }
+    .cs-inbox-filter-fields {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .cs-inbox-due {
+      grid-column: 1 / -1;
+    }
     .cs-inbox-cards {
       display: none;
     }
     .cs-inbox-table {
       display: block;
     }
+    .cs-cancel-desk {
+      grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr);
+    }
+    .cs-approvals-layout {
+      grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr);
+    }
+  }
+
+  @media (min-width: 1280px) {
     .cs-cancel-layout {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .cs-cancel-layout > .span-6 {
-      grid-column: auto;
-    }
-    .cs-approvals-list {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  }
+
+  /* 팬 조회의 승인 업무 만들기 대화상자: 칸이 많아 화면보다 길면 안에서 스크롤한다 */
+  .cs-fan-request {
+    max-width: 560px;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
   }
 
   /* 팬 조회 '계정 요약'(SCR-066): 휴대폰은 kit.css의 .cs .grid-12가 1열로 쌓고, 데스크톱(1280 이상)은 grid-12 그대로 둔다.
@@ -141,8 +661,17 @@
   }
 
   @media (min-width: 1280px) {
+    .cs-approvals-layout {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    }
+    .cs-payment-tools {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
     .cs-inbox-layout {
-      grid-template-columns: 220px minmax(0, 1fr) 360px;
+      grid-template-columns: 200px minmax(0, 1fr) 400px;
+    }
+    .cs-inbox-filter-fields {
+      grid-template-columns: minmax(0, 1fr);
     }
     .cs-inbox-filter,
     .cs-inbox-list,

@@ -5,8 +5,10 @@ import { PaymentRequestForm } from './PaymentRequestForm';
 
 export function PaymentToolsPanel() {
   return (
-    <section className="cs-approvals-payment-tools" aria-labelledby="pt-h">
-      <h2 id="pt-h">운영 결제 도구</h2>
+    <section className="cs-payment-tools" aria-labelledby="pt-h">
+      <h2 className="sr-only" id="pt-h">
+        운영 결제 도구
+      </h2>
       <PaymentLookupTool />
       <PaymentRequestForm />
     </section>

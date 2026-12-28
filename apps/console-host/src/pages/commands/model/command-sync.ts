@@ -9,7 +9,8 @@
 import type { ListOpsCommandsStateItem, ListOpsCommandsType } from '@peaket/api-client/model';
 import { ensureConsoleApi } from '@/shared/api';
 import { onLive } from '@/shared/api/live';
-import { mapCommandList, type CommandPage, type CommandStateValue } from './commands';
+import type { CommandStateValue } from '@/entities/command';
+import { mapCommandList, type CommandPage } from './commands';
 import type { CommandDetail } from './command-actions';
 import type { ConsoleRole } from './command-form';
 import { applyCheckMoving, type CardDelivery } from './card-state';
@@ -34,6 +35,8 @@ export interface CommandSync {
   refresh(): void;
   /** 목록 필터를 바꾸고 목록을 다시 읽는다(화면의 상태·유형 선택) */
   setFilters(filters: CommandListFilters): void;
+  /** 목록의 다음 쪽을 읽는다. 읽는 사이 거르기가 바뀌었거나 멈췄으면 null */
+  more(cursor: string): Promise<CommandPage | null>;
   stop(): void;
 }
 
@@ -61,17 +64,23 @@ export function syncCommands(o: {
     timer = undefined;
   };
 
+  /** 지금 거르기로 목록 한 쪽을 읽는다 */
+  async function fetchPage(cursor?: string): Promise<CommandPage> {
+    const { listOpsCommands } = await import('@peaket/api-client/endpoints/ops');
+    // 화면 모델의 상태 값은 계약 생성 모델과 같은 값이다(둘 다 openapi에서 온다)
+    const state = filters.state && filters.state.length > 0 ? ([...filters.state] as ListOpsCommandsStateItem[]) : undefined;
+    const type = filters.type ? (filters.type as ListOpsCommandsType) : undefined;
+    const r = await listOpsCommands({ limit: 100, ...(state ? { state } : {}), ...(type ? { type } : {}), ...(cursor ? { cursor } : {}) });
+    return mapCommandList(r.data as Parameters<typeof mapCommandList>[0]);
+  }
+
   async function readList(): Promise<void> {
     if (stopped || !ensureConsoleApi()) return;
     const seq = (listSeq += 1);
     try {
-      const { listOpsCommands } = await import('@peaket/api-client/endpoints/ops');
-      // 화면 모델의 상태 값은 계약 생성 모델과 같은 값이다(둘 다 openapi에서 온다)
-      const state = filters.state && filters.state.length > 0 ? ([...filters.state] as ListOpsCommandsStateItem[]) : undefined;
-      const type = filters.type ? (filters.type as ListOpsCommandsType) : undefined;
-      const r = await listOpsCommands({ limit: 100, ...(state ? { state } : {}), ...(type ? { type } : {}) });
+      const page = await fetchPage();
       if (stopped || seq !== listSeq) return;
-      o.onList(mapCommandList(r.data as Parameters<typeof mapCommandList>[0]));
+      o.onList(page);
     } catch {
       if (!stopped && seq === listSeq) o.onListError?.();
     }
@@ -124,6 +133,11 @@ export function syncCommands(o: {
       if (stopped) return;
       filters = next;
       void readList();
+    },
+    async more(cursor) {
+      const before = filters;
+      const page = await fetchPage(cursor);
+      return stopped || filters !== before ? null : page;
     },
     stop() {
       stopped = true;

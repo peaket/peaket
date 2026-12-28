@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { held, offline, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 
-const EVENT = '/v1/ops/events/ev-1';
+const EVENT_ID = '00000000-0000-7000-8000-0000000000e1';
+const EVENT = `/v1/ops/events/${EVENT_ID}`;
 const PROGRESS = `GET ${EVENT}/bot-review`;
 const SAMPLES = `GET ${EVENT}/bot-review-samples`;
 const judgeOf = (id) => `POST /v1/ops/bot-review-samples/${id}/judgement`;
@@ -17,6 +18,7 @@ function reviewServer(routes = {}) {
     return ok({ sampleId: id, verdict: JSON.parse(req.body).verdict })();
   };
   const server = serverOf({
+    'GET /v1/ops/events': ok({ items: [{ eventId: EVENT_ID, title: 'LUMEN 콘서트', status: 'SCHEDULED', openAt: '2026-12-01T11:00:00Z', saleEndsAt: '2026-12-27T09:00:00Z', startsAt: '2026-12-28T09:00:00Z' }], hasMore: false }),
     [PROGRESS]: () => ok({ eventId: 'ev-1', reviewedCount: 2 - waiting.length, targetCount: 2, deadlineAt: '2027-01-20T00:00:00.000Z', r2DueAt: null, interim: null })(),
     [SAMPLES]: () => ok({ items: waiting.map(sampleOf) })(),
     [judgeOf('s1')]: record('s1'),
@@ -26,7 +28,7 @@ function reviewServer(routes = {}) {
   return Object.assign(server, { record, take: (id) => (waiting = waiting.filter((x) => x !== id)) });
 }
 async function openReview(t, server) {
-  const s = await openConsolePage(t, { server, module: 'pages/bot-review/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/bot-review?event=ev-1' });
+  const s = await openConsolePage(t, { server, module: 'pages/bot-review/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: `/bot-review?event=${EVENT_ID}` });
   await s.until(() => s.text().includes('세션-s1'), '첫 표본');
   return s;
 }
@@ -143,7 +145,7 @@ test('FR-049 표본을 읽지 못하면 까닭을 알리고 [다시 시도]로 �
   const s = await openReview(t, reviewServer());
   s.server.routes[SAMPLES] = status(400, 'bad-request');
   await s.click(s.button('새로 고침'));
-  await s.until(() => s.alerts().includes('표본을 불러오지 못했습니다(HTTP 400)'), '오류');
+  await s.until(() => s.alerts().includes('표본을 불러오지 못했습니다'), '오류');
   s.server.routes[SAMPLES] = ok({ items: [sampleOf('s1')] });
   await s.click(s.button('다시 시도'));
   await s.until(() => s.text().includes('세션-s1'), '다시 읽기');
@@ -159,4 +161,18 @@ test('BOT-080 앞 종류에 보낸 판정의 늦은 410이 옮겨 간 종류를 
   answer.release();
   await s.settle();
   assert.ok(!s.alerts().includes('검토 기한이 지났습니다'));
+});
+
+test('SCR-067 ① 회차를 고르지 않았으면 주소를 고치라고 하지 않고 목록에서 고르게 하며, 고르면 그 회차의 표본을 읽는다', async (t) => {
+  // 앞 시험이 고른 회차를 화면끼리 이어 쓰는 저장소가 기억한다
+  const { setLiveEvent } = await import('../../../shared/api/live/index.ts');
+  setLiveEvent(null);
+  const s = await openConsolePage(t, { server: reviewServer(), module: 'pages/bot-review/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/bot-review' });
+  await s.until(() => s.buttons(/LUMEN 콘서트/).length > 0, '회차 목록');
+  assert.doesNotMatch(s.text(), /\?event=|회차 ID/);
+  assert.equal(s.server.count('GET', `${EVENT}/bot-review`), 0);
+  await s.click(s.button(/LUMEN 콘서트/));
+  await s.until(() => s.text().includes('세션-s1'), '표본');
+  assert.ok(s.text().includes('LUMEN 콘서트 · 12/28(월) 18:00 KST'));
+  assert.doesNotMatch(s.text(), new RegExp(EVENT_ID));
 });

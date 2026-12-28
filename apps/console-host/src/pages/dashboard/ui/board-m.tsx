@@ -14,10 +14,6 @@ type AriaCurrent = boolean | 'true' | 'false' | 'page' | 'step' | 'location' | '
 
 export { STATES_M, DEFAULT_M, valsM } from './vals-m';
 import { valsM } from './vals-m';
-import { EntryLive } from './live/EntryLive';
-import { LiveAfterPanel, LiveEventHeader, LiveIdlePanel, LiveServiceLink } from './live/LiveHeader';
-import { LiveAlertSlot, LiveControlBanner, LiveReadinessPanel } from './live/LiveSlots';
-import { LiveSalesBoard, LiveT0Board } from './live/LiveBoards';
 
 type V = ReturnType<typeof valsM>;
 
@@ -30,7 +26,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
     <>
     <div className="col" style={{ gap: "8px" }}>
       <h1 className="t-lg">중앙 관제 대시보드</h1>
-      {ctx.live ? <LiveEventHeader eventId={ctx.eventId ?? null} /> : v.notEmpty ? (
+      {v.notEmpty ? (
         <>
           <div className="col t-sm" style={{ gap: "4px" }} role="group" aria-label="회차 개요">
             <span className="fw-b">LUMEN 콘서트 2026 서울 · 1회차 10/25(일) 18:00 KST</span>
@@ -71,19 +67,17 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
         </>
       ) : null}
       <div className="row wrap" style={{ gap: "6px 16px" }}>
-        <Link to={ctx.live && ctx.eventId ? `/audit?event=${ctx.eventId}` : "/audit"} className="link-more">
+        <Link to="/audit" className="link-more">
           감사 타임라인
           <i className="ic ic-chevron-right" aria-hidden="true" />
         </Link>
-        {ctx.live ? <LiveServiceLink eventId={ctx.eventId ?? null} /> : (
         <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more">
           Grafana 서비스 대시보드
           <i className="ic ic-external" aria-hidden="true" />
         </a>
-        )}
       </div>
     </div>
-    {!ctx.live && v.isNoInput ? (
+    {v.isNoInput ? (
       <>
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -105,7 +99,6 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {ctx.live ? <LiveControlBanner /> : null}
     {v.isViewer ? (
       <>
         <div className="banner banner-info" role="status">
@@ -118,7 +111,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.isSupp ? (
+    {v.isSupp ? (
       <>
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -140,7 +133,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.isB50 ? (
+    {v.isB50 ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
@@ -162,7 +155,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.isB100 ? (
+    {v.isB100 ? (
       <>
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -180,7 +173,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.seatBan ? (
+    {v.seatBan ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
@@ -216,7 +209,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.isDown ? (
+    {v.isDown ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-pulse" aria-hidden="true" />
@@ -228,7 +221,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.isT30 ? (
+    {v.isT30 ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
@@ -250,7 +243,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {!ctx.live && v.isEntry ? (
+    {v.isEntry ? (
       <>
         <div className="col" style={{ gap: "8px" }}>
           <div className="banner banner-warning" role="status">
@@ -281,16 +274,16 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {ctx.live || v.notEmpty ? (
+    {v.notEmpty ? (
       <>
         <div className="tabs tabs-scroll" role="tablist" aria-label="온세일 단계">
-          {!ctx.live && v.isAfter ? (
+          {v.isAfter ? (
             <>
               <span aria-hidden="true" style={{ flex: "none", marginLeft: "-44px" }} />
             </>
           ) : null}
           {' '}
-          {!ctx.live && v.isEntry ? (
+          {v.isEntry ? (
             <>
               <span aria-hidden="true" style={{ flex: "none", marginLeft: "-154px" }} />
             </>
@@ -298,7 +291,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
           {' '}
           <Link className={`tab ${v.tab.t30}`} role="tab" to={ctx.tabHref('t30')} id="tab-t30" aria-selected={(v.sel.t30) as AriaBool} aria-controls="panel-t30">
             T-30분 점검
-            {(ctx.live ? ctx.nowTab === 't30' : v.isT30) ? (
+            {v.isT30 ? (
               <>
                 <span className="badge badge-primary">지금</span>
               </>
@@ -307,7 +300,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
           {' '}
           <Link className={`tab ${v.tab.t0}`} role="tab" to={ctx.tabHref('t0')} id="tab-t0" aria-selected={(v.sel.t0) as AriaBool} aria-controls="panel-t0">
             T=0
-            {(ctx.live ? ctx.nowTab === 't0' : v.isT0Shell) ? (
+            {v.isT0Shell ? (
               <>
                 <span className="badge badge-primary">지금</span>
               </>
@@ -316,12 +309,11 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
           {' '}
           <Link className={`tab ${v.tab.live}`} role="tab" to={ctx.tabHref('live')} id="tab-live" aria-selected={(v.sel.live) as AriaBool} aria-controls="panel-live">
             판매 중
-            {ctx.live && ctx.nowTab === 'live' ? <span className="badge badge-primary">지금</span> : null}
           </Link>
           {' '}
           <Link className={`tab ${v.tab.after}`} role="tab" to={ctx.tabHref('after')} id="tab-after" aria-selected={(v.sel.after) as AriaBool} aria-controls="panel-after">
             종료 후
-            {(ctx.live ? ctx.nowTab === 'after' : v.isAfter) ? (
+            {v.isAfter ? (
               <>
                 <span className="badge badge-primary">지금</span>
               </>
@@ -330,7 +322,7 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
           {' '}
           <Link className={`tab ${v.tab.entry}`} role="tab" to={ctx.tabHref('entry')} id="tab-entry" aria-selected={(v.sel.entry) as AriaBool} aria-controls="panel-entry">
             입장(공연 당일)
-            {(ctx.live ? ctx.nowTab === 'entry' : v.isEntry) ? (
+            {v.isEntry ? (
               <>
                 <span className="badge badge-primary">지금</span>
               </>
@@ -342,7 +334,6 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
     {' '}
     {v.isEmpty ? (
       <>
-        {ctx.live ? <LiveIdlePanel /> : (
         <section className="widget" role="region" aria-labelledby="w-empty">
           <div className="state" style={{ padding: "56px 24px" }}>
             <span className="state-icon"><i className="ic ic-chart" aria-hidden="true" /></span>
@@ -350,8 +341,6 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             <p className="t-sm muted">지금 지켜보는 회차가 없습니다. 오픈을 앞둔 회차는 T-30분 점검부터 여기에 나타납니다.</p>
           </div>
         </section>
-        )}
-        {ctx.live ? <LiveAlertSlot /> : (
         <section className="widget" role="region" aria-labelledby="w-empty-pf">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="w-empty-pf">경보 패널</h2>
@@ -384,13 +373,11 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             </div>
           </div>
         </section>
-        )}
       </>
     ) : null}
     {' '}
-    {v.isT0Grid && ctx.live ? <LiveT0Board eventId={ctx.eventId ?? null} layout="phone" /> : null}
     {' '}
-    {v.isT0Grid && !ctx.live ? (
+    {v.isT0Grid ? (
       <>
         <div className="col" role="tabpanel" id="panel-t0" aria-labelledby="tab-t0" style={{ gap: "12px" }}>
           <section className="widget" role="region" aria-labelledby="w-alert">
@@ -1660,9 +1647,8 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isLive && ctx.live ? <LiveSalesBoard eventId={ctx.eventId ?? null} layout="phone" auto={v.isAuto} /> : null}
     {' '}
-    {v.isLive && !ctx.live ? (
+    {v.isLive ? (
       <>
         <div className="col" role="tabpanel" id="panel-live" aria-labelledby="tab-live" style={{ gap: "12px" }}>
           <p className="row wrap t-xs" style={{ gap: "4px 8px" }} role="status">
@@ -2936,13 +2922,8 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isT30 && ctx.live ? (
-      <div role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" data-live-board="t30">
-        <LiveReadinessPanel eventId={ctx.eventId ?? null} role={null} />
-      </div>
-    ) : null}
     {' '}
-    {v.isT30 && !ctx.live ? (
+    {v.isT30 ? (
       <>
         <div className="col" role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" style={{ gap: "12px" }}>
           <details className="widget" open>
@@ -3124,9 +3105,8 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isAfter && ctx.live ? <LiveAfterPanel /> : null}
     {' '}
-    {v.isAfter && !ctx.live ? (
+    {v.isAfter ? (
       <>
         <div className="col" role="tabpanel" id="panel-after" aria-labelledby="tab-after" style={{ gap: "12px" }}>
           <details className="widget" open>
@@ -3441,9 +3421,8 @@ export function MainM({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry && ctx.live ? <EntryLive key={ctx.eventId ?? 'none'} eventId={ctx.eventId ?? null} /> : null}
     {' '}
-    {v.isEntry && !ctx.live ? (
+    {v.isEntry ? (
       <>
         <div className="col" role="tabpanel" id="panel-entry" aria-labelledby="tab-entry" style={{ gap: "12px" }}>
           <p className="row t-sm muted" style={{ gap: "8px", alignItems: "flex-start" }}>

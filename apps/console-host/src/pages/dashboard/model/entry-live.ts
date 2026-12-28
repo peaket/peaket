@@ -2,8 +2,7 @@
 // - 입장 일정: ops-svc GET /v1/ops/events/{eventId}/readiness의 stage·schedule.
 // - 스캐너 신선도: GET /v1/ops/alerts의 sourceKind `scanner-freshness:<deviceId>`(SEV2, ticket-svc O-T20).
 // - 중복 입장 급증: 같은 목록의 sourceKind `duplicate-surge:<eventId>`(SEV3).
-// 경보 목록 REST(openapi OpsAlert)는 detail을 싣지 않는다. 기기 이름·구역·동기화 경과·건수는 계약에 없으므로
-// 화면은 그 칸을 '원천 없음'으로 두고, 응답에 있는 status·severity·title·startsAt만 쓴다.
+// 경보 목록 REST(openapi OpsAlert)는 detail을 싣지 않으므로 status·severity·title·startsAt만 쓴다.
 // 값이 없거나 늦으면 화면이 '세지 못함'/'늦음'과 까닭을 보인다.
 export interface EntrySchedule {
   stage: string | null;
@@ -59,7 +58,7 @@ export function entryScheduleOf(raw: unknown): EntrySchedule {
   const stageText = textOf(raw.stage);
   const stage = stageText !== null && STAGES.has(stageText) ? stageText : null;
   if (stage === null) {
-    return { stage, entryOpensAt, entryClosedAt, unavailable: stageText ? '회차 단계 값이 계약에 없습니다' : '회차 단계를 읽지 못했습니다' };
+    return { stage, entryOpensAt, entryClosedAt, unavailable: stageText ? '모르는 회차 단계입니다' : '회차 단계를 읽지 못했습니다' };
   }
   if (!schedule) return { stage, entryOpensAt, entryClosedAt, unavailable: '입장 일정을 읽지 못했습니다' };
   if (!entryOpensAt) return { stage, entryOpensAt, entryClosedAt, unavailable: '입장 시작 시각을 읽지 못했습니다' };
@@ -114,15 +113,12 @@ export function entryAlertsOf(raw: unknown): EntryAlert[] | null {
   return out;
 }
 
-/** 원천 요청 실패(5xx·네트워크·403)를 사람이 읽는 문장으로. type은 api-client가 주소의 끝 경로로 준다 */
+/** 읽지 못한 까닭을 사람이 읽는 문장으로. 오류 번호와 서비스 이름은 보이지 않는다 */
 export function entrySourceErrorText(what: string, e: unknown): string {
-  const p = (typeof e === 'object' && e !== null ? e : null) as { status?: unknown; type?: unknown } | null;
-  const status = typeof p?.status === 'number' ? p.status : null;
-  if (p?.type === 'readiness-source-unavailable') return `${what} 원천(core-svc 판매 설정)을 읽지 못했습니다(HTTP 503)`;
-  if (status !== null && status >= 500) return `${what} 원천이 서버 오류(HTTP ${status})로 응답했습니다`;
-  if (status === 403) return `${what}을 볼 권한이 없습니다(HTTP 403)`;
-  if (status !== null) return `${what} 요청이 거부되었습니다(HTTP ${status})`;
-  return `${what} 원천에 닿지 못했습니다(네트워크 오류)`;
+  const status = isRecord(e) && typeof e.status === 'number' ? e.status : 0;
+  if (status === 403) return `${what}을 볼 권한이 없습니다`;
+  if (status === 0) return `${what}을 받지 못했습니다(서버에 연결하지 못함)`;
+  return `${what}을 받지 못했습니다(서버 오류)`;
 }
 
 /** 두 원천의 결과를 한 화면 값으로. 한쪽이 실패해도 다른 쪽 값은 살리고, 다시 읽지 못한 쪽은 앞서 받은 값을 그대로 둔다 */
@@ -132,9 +128,9 @@ export function entrySnapshotOf(readiness: EntrySourceRead, alerts: EntrySourceR
   const readAt = [readiness, alerts].filter(({ data }) => data !== undefined).map(({ dataUpdatedAt }) => dataUpdatedAt);
   return {
     schedule: readiness.data === undefined ? null : entryScheduleOf(readiness.data),
-    scheduleError: readiness.error ? entrySourceErrorText('회차 단계', readiness.error) : null,
+    scheduleError: readiness.error ? entrySourceErrorText('회차 일정', readiness.error) : null,
     alerts: alertsValue,
-    alertsError: alerts.error ? entrySourceErrorText('입장 경보', alerts.error) : isAlertsShapeWrong ? '입장 경보 목록의 모양을 읽지 못했습니다' : null,
+    alertsError: alerts.error ? entrySourceErrorText('입장 경보 목록', alerts.error) : isAlertsShapeWrong ? '입장 경보 목록을 읽지 못했습니다' : null,
     updatedAt: readAt.length > 0 ? Math.min(...readAt) : 0,
   };
 }

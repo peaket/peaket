@@ -13,10 +13,8 @@ export const PERIODS: readonly { key: PeriodKey; label: string; ms: number | nul
 export const ACTORS: readonly { key: AuditActorFilter; label: string }[] = [
   { key: 'ALL', label: '모든 행위자' },
   { key: 'HUMAN', label: '사람' },
-  { key: 'SYSTEM', label: 'SYSTEM' },
-  { key: 'RUNBOOK', label: '런북 CLI' },
+  { key: 'SYSTEM', label: '시스템' },
 ];
-export const TYPES = ['ALL', 'KILL_SWITCH', 'ADMISSION_TARGET', 'ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'DEGRADED_MODE', 'LOG_LEVEL', 'FEATURE_OFF', 'AUTOMATION_STOP', 'PG_ASSIGN', 'TAKEDOWN', 'EVENT_CANCEL', 'SALE_STOP'] as const;
 
 export interface AuditFilterValue {
   period: PeriodKey;
@@ -27,8 +25,19 @@ export interface AuditFilterValue {
 
 export const INITIAL_FILTER: AuditFilterValue = { period: '24h', actor: 'ALL', type: 'ALL', query: '' };
 
-/** nowMs는 '최근 24시간'을 세는 기준 시각이다 */
-export function auditRowsIn(rows: readonly AuditRow[], { period, actor, type, query }: AuditFilterValue, nowMs: number): AuditRow[] {
+/** 고른 기간의 시작. '전체'면 0. nowMs는 '최근 24시간'을 세는 기준 시각이다 */
+export function periodStartOf({ period }: AuditFilterValue, nowMs: number): number {
   const span = PERIODS.find((p) => p.key === period)?.ms ?? null;
-  return filterAuditRows(rows, { ...(span ? { fromMs: nowMs - span } : {}), actor, type, query });
+  return span === null ? 0 : nowMs - span;
+}
+
+export function auditRowsIn(rows: readonly AuditRow[], filter: AuditFilterValue, nowMs: number): AuditRow[] {
+  const { actor, type, query } = filter;
+  return filterAuditRows(rows, { fromMs: periodStartOf(filter, nowMs), actor, type, query });
+}
+
+/** 받은 기록이 고른 기간을 다 덮지 못했는가. 서버에 더 오래된 기록이 있고, 받은 가장 오래된 것도 기간 안일 때다 */
+export function isPeriodPartial(rows: readonly AuditRow[], hasMore: boolean, startMs: number): boolean {
+  const oldest = rows.at(-1);
+  return hasMore && (oldest === undefined || (oldest.createdAtMs ?? oldest.atMs) >= startMs);
 }

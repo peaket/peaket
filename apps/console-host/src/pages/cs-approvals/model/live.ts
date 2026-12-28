@@ -54,6 +54,8 @@ export interface ApprovalView {
   dueAt: string | null;
   closeReason: string | null;
   payeeDigest: string | null;
+  /** COMMANDER_ROLE_CHANGE에만. 승인되면 대상 계정이 갖는 역할 */
+  requestedRole: string | null;
   version: number;
   /** CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값(다른 종류는 null) */
   contractTerms: ContractTermsView | null;
@@ -184,9 +186,6 @@ function restrictionAppealOf(raw: unknown): RestrictionAppealView | null {
   return { submittedAt: strOrNull(v.submittedAt), body: strOrNull(v.body), bodyUnavailable: v.bodyUnavailable === true };
 }
 
-/** 소명을 읽지 못한 채 되돌릴 수 없는 회수를 승인하지 않게 한다 */
-export const reclaimApprovalBlocked = (view: Pick<ApprovalView, 'reclaimAppeal'>): boolean => view.reclaimAppeal?.bodyUnavailable === true;
-
 /** 양도 회수 카드의 '받은 분 소명' 한 줄 */
 export function reclaimAppealStatus(a: ReclaimAppealView): string {
   if (!a.noticeSent) return '받은 분에게 아직 알리지 못했습니다. 알린 뒤부터 소명 기한이 흐릅니다';
@@ -222,6 +221,7 @@ export function approvalViewOf(raw: unknown): ApprovalView | null {
     dueAt: strOrNull(r.dueAt),
     closeReason: strOrNull(r.closeReason),
     payeeDigest: strOrNull(r.payeeDigest),
+    requestedRole: kind === 'COMMANDER_ROLE_CHANGE' ? strOrNull(r.requestedRole) : null,
     version: typeof r.version === 'number' && Number.isInteger(r.version) && r.version > 0 ? r.version : 1,
     contractTerms: kind === 'CONTRACT_TERMS_CHANGE' ? contractTermsOf(r.contractTerms) : null,
     paymentOps: PAYMENT_OPS_KINDS.includes(kind) ? paymentOpsDetailsOf(r.paymentOps) : null,
@@ -229,6 +229,10 @@ export function approvalViewOf(raw: unknown): ApprovalView | null {
     reclaimAppeal: kind === 'TRANSFER_RECLAIM' ? reclaimAppealOf(r.reclaimAppeal) : null,
   };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 내부 ID는 끝자리만 보인다. 다른 화면의 같은 끝자리와 견줄 수 있다 */
+export const shortRef = (ref: string): string => (UUID.test(ref) ? `…${ref.slice(-8)}` : ref);
 
 export function approvalPageOf(raw: unknown): { items: ApprovalView[]; nextCursor: string | null } {
   const r = rec(raw);
@@ -248,7 +252,7 @@ export function evidenceOf(raw: unknown): string | null {
   if (!value) return null;
   if (value === 'PHONE_VERIFICATION') return '휴대폰 본인확인 대조';
   if (value.startsWith('DOCUMENT:')) return `서류: ${value.slice('DOCUMENT:'.length)}`;
-  return value;
+  return '확인한 증빙 있음';
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -267,7 +271,7 @@ const KIND_LABELS: Record<string, string> = {
   PAYMENT_REFUND_RESEND: '환불 재전송',
   PAYMENT_LEDGER_CORRECTION: '원장 정리',
 };
-export const kindLabel = (kind: string): string => KIND_LABELS[kind] ?? kind;
+export const kindLabel = (kind: string): string => KIND_LABELS[kind] ?? '기타';
 
 /** 승인 직전 재인증 대화상자의 글(d5 §7.7 ④). 무엇을 승인하는지 종류 이름으로 알린다 */
 export function approvalReauthText(kind: string | undefined): string {
@@ -278,28 +282,69 @@ export function approvalReauthText(kind: string | undefined): string {
 const STATUS_LABELS: Record<string, string> = {
   REQUESTED: '요청',
   PENDING_APPROVAL: '승인 대기',
-  ESCALATED: '상위 알림',
+  ESCALATED: '상위 승인자 알림',
   APPROVED: '승인',
   EXECUTING: '실행 중',
   DONE: '완료',
-  FAILED: '실패',
+  FAILED: '실행 실패',
   REJECTED: '반려',
   WITHDRAWN: '철회',
   EXPIRED: '만료',
 };
-export const statusOf = (status: string): string => STATUS_LABELS[status] ?? status;
+export const statusOf = (status: string): string => STATUS_LABELS[status] ?? '확인 필요';
+
+/** 더 할 일이 없는 상태. 판단 단추를 두지 않는다 */
+const CLOSED_STATUSES: readonly string[] = ['DONE', 'REJECTED', 'WITHDRAWN', 'EXPIRED'];
+export const isClosed = (status: string): boolean => CLOSED_STATUSES.includes(status);
+
+export function statusBadge(status: string): string {
+  if (status === 'DONE') return 'badge badge-success';
+  if (status === 'FAILED') return 'badge badge-danger';
+  if (isClosed(status)) return 'badge badge-outline';
+  return status === 'EXECUTING' || status === 'APPROVED' ? 'badge badge-primary' : 'badge badge-warning';
+}
+
+/** 회수를 영영 건너뛴 까닭. 다시 실행해도 결과가 같다(ops-svc reclaimOutcomeOf) */
+const SKIPPED_RECLAIMS: Record<string, string> = {
+  SKIPPED_ENTRY_STARTED: '입장이 시작되어 회수하지 못했습니다',
+  SKIPPED_ENTRY_RECORDED: '이미 입장한 기록이 있어 회수하지 못했습니다',
+  SKIPPED_NOT_TRANSFERRED: '표가 이미 결제한 분에게 돌아와 회수할 것이 없습니다',
+  SKIPPED_HOLDER_CHANGED: '표를 가진 분이 요청 때와 달라 회수하지 못했습니다',
+};
+const isSkippedReclaim = (view: Pick<ApprovalView, 'status' | 'closeReason'>): boolean => view.status === 'FAILED' && (view.closeReason ?? '').startsWith('SKIPPED_');
+
+const EXPIRED_REASONS: Record<string, string> = {
+  TARGET_CHANGED: '대상의 상태가 바뀌어 쓸 수 없게 되었습니다',
+  DEADLINE_PASSED: '승인 기한이 지났습니다',
+};
+
+/** 끝났거나 실패한 까닭. 반려·철회는 사람이 적은 글이고, 실행 오류는 서버의 영문 글이라 옮기지 않는다 */
+export function closeReasonOf(view: Pick<ApprovalView, 'status' | 'closeReason'>): { label: string; text: string } | null {
+  const reason = view.closeReason ?? '';
+  if (view.status === 'REJECTED') return { label: '반려 사유', text: reason || '적은 사유가 없습니다' };
+  if (view.status === 'WITHDRAWN') return { label: '철회 사유', text: reason || '적은 사유가 없습니다' };
+  if (view.status === 'EXPIRED') return { label: '만료된 까닭', text: EXPIRED_REASONS[reason] ?? '승인 전에 만료되었습니다' };
+  if (view.status === 'FAILED') return { label: '실패한 까닭', text: SKIPPED_RECLAIMS[reason] ?? '실행하는 중에 오류가 났습니다' };
+  return null;
+}
 
 export interface Actor {
   accountId: string;
   role: string;
+  /** 부정 거래 조사관·가명정보 취급자 지정. 부정 예매 조치만 본다 */
+  designations?: readonly string[];
 }
 
 /** 정산서 수기 조정 승인 단추 아래의 까닭 글(d5 §7.7 ③). 요청자 본인이면 금액 항목을 읽었는지와 상관없이 그 까닭을 먼저 보인다 */
 export function adjustmentApproveWhy(view: ApprovalView, actor: Actor | null, briefMatches: boolean): string {
   if (actor !== null && actor.accountId !== '' && view.requestedBy.adminAccountId === actor.accountId) return '요청한 분은 승인할 수 없습니다';
+  if (!view.canApprove) return '요청하지 않은 commander만 승인하거나 반려합니다';
   if (!briefMatches) return '지금 승인 업무의 정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.';
-  return '승인하면 재인증 창이 열립니다. 반려는 사유를 적어 할 수 있습니다.';
+  return '승인하면 다시 인증하는 창이 열리고, 인증을 마치면 정산서에 바로 적용됩니다.';
 }
+
+/** 서버가 요청 철회를 받는 종류(ApprovalRouter.withdraw). 그 밖은 404라 단추를 두지 않는다 */
+const WITHDRAWABLE_KINDS: readonly string[] = ['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'MINOR_CONTRACT_CANCEL', 'CONTRACT_TERMS_CHANGE', 'FRAUD_ACTION'];
 
 export function canAct(view: ApprovalView, actor: Actor): { approve: boolean; reject: boolean; withdraw: boolean } {
   const requester = view.requestedBy.adminAccountId === actor.accountId;
@@ -307,9 +352,58 @@ export function canAct(view: ApprovalView, actor: Actor): { approve: boolean; re
   return {
     approve: !requester && open && view.canApprove,
     reject: !requester && open && view.canApprove,
-    withdraw: requester && (view.status === 'PENDING_APPROVAL' || view.status === 'ESCALATED'),
+    withdraw: requester && WITHDRAWABLE_KINDS.includes(view.kind) && (view.status === 'PENDING_APPROVAL' || view.status === 'ESCALATED'),
   };
 }
+
+const kstMinute = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** [승인]을 끈 까닭. 누를 수 있으면 null. 서버가 거절할 것을 누르기 전에 알린다 */
+export function approveBlockedWhy(view: ApprovalView, actor: Actor | null, nowMs: number): string | null {
+  if (!actor) return '로그인 정보를 확인하는 중입니다';
+  if (view.requestedBy.adminAccountId === actor.accountId) {
+    return canAct(view, actor).withdraw || view.status === 'FAILED' ? '요청한 분은 승인할 수 없습니다' : '요청한 분은 승인할 수 없습니다. 이 종류는 요청을 거둘 수 없으니, 잘못 올렸으면 승인할 분에게 반려를 부탁해 주세요';
+  }
+  if (view.approvals.includes(actor.accountId) && view.status !== 'FAILED') return '이미 승인했습니다. 다른 승인자의 승인을 기다립니다';
+  if (view.status === 'EXECUTING') return '실행 중입니다. 잠시 뒤 다시 확인해 주세요';
+  if (!view.canApprove) return '지금 계정으로는 이 업무를 승인하거나 반려할 수 없습니다';
+  if (isSkippedReclaim(view)) return '다시 실행해도 결과가 같습니다. 반려해서 닫아 주세요';
+  if (view.reclaimAppeal && view.status !== 'FAILED') {
+    if (view.reclaimAppeal.bodyUnavailable) return '소명 글을 읽지 못해 승인할 수 없습니다. 다시 불러와 주세요';
+    if (!view.reclaimAppeal.noticeSent) return '받은 분에게 아직 알리지 못했습니다. 알린 뒤 소명 기한이 지나야 승인할 수 있습니다';
+    const dueMs = Date.parse(view.reclaimAppeal.dueAt ?? '');
+    if (dueMs > nowMs) return `받은 분의 소명 기한(${kstMinute.format(new Date(dueMs))} KST)이 지난 뒤에 승인할 수 있습니다`;
+  }
+  return null;
+}
+
+/** [승인]을 누르면 무엇이 일어나는지. 두 분이 승인하는 업무의 첫 승인은 아직 실행하지 않는다(POL-038 ②) */
+export function approveHint(view: Pick<ApprovalView, 'requiredApprovals' | 'approvals' | 'status'>): string {
+  if (view.status === 'FAILED') return '원인을 고친 뒤 누르면 같은 승인으로 같은 대상·금액을 다시 실행합니다. 새 승인은 필요 없고 두 번 실행되지 않습니다.';
+  const isFirstOfTwo = view.requiredApprovals === 3 && view.approvals.length === 0;
+  return isFirstOfTwo
+    ? 'CS 책임자와 commander 두 분의 승인이 필요합니다. 승인하면 다시 인증하는 창이 열리고, 다른 한 분이 마저 승인하면 실행됩니다.'
+    : '승인하면 다시 인증하는 창이 열리고, 인증을 마치면 바로 실행됩니다.';
+}
+
+/** [승인] 단추 글. 실행에 실패한 업무는 같은 승인으로 다시 실행한다는 것을 단추가 말한다(d5 §7.7 '실행 실패') */
+export function approveButtonText(view: Pick<ApprovalView, 'kind' | 'status' | 'amount'>): string {
+  if (view.status !== 'FAILED') return '승인';
+  if (view.kind === 'TRANSFER_RECLAIM') return '양도 회수를 다시 실행합니다';
+  if (view.kind === 'PAYOUT_BATCH') return '지급을 다시 실행합니다';
+  const isRefund = view.kind === 'SYSTEM_FAULT_REFUND' || view.kind === 'DISCRETIONARY_WAIVER' || view.kind === 'MINOR_CONTRACT_CANCEL';
+  return isRefund && view.amount !== null ? `₩${view.amount.toLocaleString('ko-KR')} 환불을 다시 실행합니다` : '다시 실행합니다';
+}
+
+/** 승인에 답한 서버의 새 상태로 정하는 알림. 200이어도 실행까지 끝났다는 뜻은 아니다 */
+export function approvedText(updated: Pick<ApprovalView, 'status'> | null): string {
+  if (updated?.status === 'FAILED') return '승인했지만 실행하지 못했습니다. 실패한 까닭을 확인해 주세요';
+  if (updated?.status === 'DONE') return '승인했습니다. 실행까지 마쳤습니다';
+  if (updated?.status === 'PENDING_APPROVAL') return '승인했습니다. 다른 승인자의 승인을 기다립니다';
+  return '승인했습니다';
+}
+
+const EXECUTION_FAILED_TEXT = "승인했지만 실행하지 못했습니다. CS 처리함에 '승인 업무 실행 실패' 건을 만들었습니다. 원인을 고친 뒤 다시 실행해 주세요";
 
 export function errorOf(problem: unknown, status: number): { kind: string; text: string } {
   const type = str(rec(problem).type);
@@ -319,16 +413,16 @@ export function errorOf(problem: unknown, status: number): { kind: string; text:
   if (type.includes('approval-role-required')) return { kind: 'role', text: '이 업무를 승인할 역할이 아닙니다' };
   if (type.includes('reclaim-appeal-window')) return { kind: 'appeal-window', text: '받은 분의 소명 기한이 지난 뒤에 승인할 수 있습니다' };
   if (type.includes('payout-batch-payee-mismatch')) return { kind: 'payee-mismatch', text: '지급 대상이 바뀌었습니다. 다시 불러와 확인해 주세요' };
-  return { kind: status === 412 ? 'stale' : 'unknown', text: '처리하지 못했습니다. 다시 불러와 확인해 주세요' };
+  if (type.includes('approval-execution-failed')) return { kind: 'execution-failed', text: EXECUTION_FAILED_TEXT };
+  if (type.includes('approval-vote-duplicate')) return { kind: 'voted', text: '이미 승인했습니다. 다른 승인자의 승인을 기다립니다' };
+  if (type.includes('reauth-required')) return { kind: 'reauth', text: '다시 인증한 것이 만료되었거나 이미 썼습니다. 한 번 더 인증해 주세요' };
+  if (status === 412 || status === 409) return { kind: 'stale', text: '다른 분이 먼저 처리했습니다. 지금 상태를 다시 불러왔습니다' };
+  return { kind: 'unknown', text: '처리하지 못했습니다. 다시 불러와 확인해 주세요' };
 }
 
 export function payeeDigestOf(raw: unknown): string | null {
   const v = strOrNull(rec(raw).payeeDigest);
   return v && /^[0-9a-f]{64}$/.test(v) ? v : null;
-}
-
-export function digestMatches(expected: string | null, current: string | null): boolean {
-  return expected !== null && current !== null && expected === current;
 }
 
 export function versionOfEtag(etag: string | null): number | null {

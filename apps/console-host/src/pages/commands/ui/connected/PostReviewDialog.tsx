@@ -3,9 +3,11 @@
 // - 제출은 실행한 commander, 검토는 실행자가 아닌 commander만 한다. 1인 기간 자기 검토는 서버가 판정한다.
 // - 휴대폰은 보고서 보기만 하고 작성·검토 자리에 "태블릿이나 데스크톱에서 합니다"를 둔다.
 // - 모든 글은 텍스트 노드로만 그린다(ASVS v5.0.0-1.2.1). 대화상자는 Overlay로 초점을 가둔다.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { roleLabel, stateLabel, typeLabel } from '@/entities/command';
+import { StaffName } from '@/features/staff-name';
+import { kstDateTime } from '@/shared/lib/kst';
 import { Overlay } from '@/shared/ui/Overlay';
-import { formatKstDateTime, typeLabel } from '../../model/commands';
 import type { CommandDetail } from '../../model/command-actions';
 import type { ConsoleLayoutKind, ConsoleRole } from '../../model/command-form';
 import {
@@ -19,6 +21,7 @@ import {
   postReviewTypeLabel,
   triggerLabel,
   triggersFor,
+  unavailableLabel,
   unavailableReason,
   validatePostReviewConfirmation,
   validatePostReviewReport,
@@ -48,15 +51,21 @@ export interface PostReviewDialogProps {
   onClose: () => void;
 }
 
-const iso = (v: string | null): string => (v ? formatKstDateTime(v) : '—');
-const actor = (a: { displayName?: string | null; adminAccountId?: string; role?: string } | null): string =>
-  a ? `${a.displayName ?? a.adminAccountId ?? '값 없음'} · ${a.role ?? '역할 없음'}` : '—';
-
-function SystemValue({ label, value, id }: { label: string; value: string; id?: string }) {
+/** 실행자·검토자. 서버가 이름을 주지 않으면 계정 ID로 찾는다 */
+function Actor({ who }: { who: { displayName?: string | null; adminAccountId?: string; role?: string } | null }) {
+  if (!who) return '—';
   return (
     <>
-      <dt className="muted">{label}</dt>
-      <dd style={{ margin: 0 }} {...(id ? { id } : {})}>{value}</dd>
+      {who.displayName || <StaffName accountId={who.adminAccountId} />} · {roleLabel(who.role)}
+    </>
+  );
+}
+
+function SystemValue({ label, value, id }: { label: string; value: ReactNode; id?: string }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd {...(id ? { id } : {})}>{value}</dd>
     </>
   );
 }
@@ -66,31 +75,31 @@ function SystemBlock({ raw }: { raw: RawPostReview }) {
   return (
     <div className="col" style={{ gap: 8 }}>
       <h3 className="t-sm fw-b">실행 기록과 영향(서버가 채운 값)</h3>
-      <dl className="t-sm" style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 6, margin: 0 }}>
+      <dl className="cmd-kv">
         <SystemValue label="명령 사유" value={raw.reason} />
-        <SystemValue label="실행자" value={actor(raw.executor)} />
-        <SystemValue label="처음 전파" value={iso(raw.execution.dispatchedAt)} />
-        <SystemValue label="적용 확인" value={iso(raw.execution.ackedAt)} />
+        <SystemValue label="실행자" value={<Actor who={raw.executor} />} />
+        <SystemValue label="처음 전파" value={kstDateTime(raw.execution.dispatchedAt)} />
+        <SystemValue label="적용 확인" value={kstDateTime(raw.execution.ackedAt)} />
         <SystemValue label="시도" value={`${raw.execution.attempts}회`} />
         <SystemValue label="정지 시간" value={raw.impact.stopDurationSec === null ? (raw.impact.stopped ? '아직 정지 중' : '—') : `${raw.impact.stopDurationSec}초`} />
-        <SystemValue label="재개 요청" value={iso(raw.resumption.revertRequestedAt)} />
-        <SystemValue label="재개" value={iso(raw.resumption.revertedAt)} />
-        <SystemValue label="재개 요청자" value={actor(raw.resumption.requestedBy)} />
-        <SystemValue label="재개 승인자" value={actor(raw.resumption.approvedBy)} />
+        <SystemValue label="재개 요청" value={kstDateTime(raw.resumption.revertRequestedAt)} />
+        <SystemValue label="재개" value={kstDateTime(raw.resumption.revertedAt)} />
+        <SystemValue label="재개 요청자" value={<Actor who={raw.resumption.requestedBy} />} />
+        <SystemValue label="재개 승인자" value={<Actor who={raw.resumption.approvedBy} />} />
       </dl>
       <div className="t-sm">
         <strong>정지 동안 만든 명령</strong>{' '}
         {raw.actionsDuringStop.length === 0 ? <span className="muted">없음</span> : (
           <ul className="col" style={{ gap: 2, margin: '4px 0 0', paddingLeft: 18 }}>
             {raw.actionsDuringStop.map((a) => (
-              <li key={a.commandId}>{typeLabel(a.type)} · {a.state} · {formatKstDateTime(a.createdAt)}</li>
+              <li key={a.commandId}>{typeLabel(a.type)} · {stateLabel(a.state)} · {kstDateTime(a.createdAt)}</li>
             ))}
           </ul>
         )}
       </div>
       {raw.unavailable.length > 0 ? (
         <div className="t-xs muted" aria-label="세지 못한 값">
-          확인할 수 없음: {raw.unavailable.map((u) => `${u.key}(${unavailableReason(u.reason)})`).join(', ')}
+          확인할 수 없음: {raw.unavailable.map((u) => `${unavailableLabel(u.key)}(${unavailableReason(u.reason)})`).join(', ')}
         </div>
       ) : null}
     </div>
@@ -137,13 +146,13 @@ function SubmittedReport({ raw }: { raw: RawPostReview }) {
           </ul>
         </div>
       ) : null}
-      <p className="t-xs muted">제출 {iso(raw.submittedAt)}{raw.late ? ' · 늦은 제출' : ''}</p>
+      <p className="t-xs muted">제출 {kstDateTime(raw.submittedAt)}{raw.late ? ' · 늦은 제출' : ''}</p>
       {raw.confirmedAt ? (
         <p className="t-sm">
-          <strong>검토</strong> · {assessmentLabel(raw.assessment)} · {raw.comment ?? '—'} ({actor(raw.reviewer)}, {iso(raw.confirmedAt)}{raw.soloSelfReview ? ', 1인 기간 자기 검토' : ''})
+          <strong>검토</strong> · {assessmentLabel(raw.assessment)} · {raw.comment ?? '—'} (<Actor who={raw.reviewer} />, {kstDateTime(raw.confirmedAt)}{raw.soloSelfReview ? ', 1인 기간 자기 검토' : ''})
         </p>
       ) : raw.confirmDueAt ? (
-        <p className="t-xs muted">검토 기한 {iso(raw.confirmDueAt)}</p>
+        <p className="t-xs muted">검토 기한 {kstDateTime(raw.confirmDueAt)}</p>
       ) : null}
     </div>
   );
@@ -158,7 +167,7 @@ export function PostReviewDialog(props: PostReviewDialogProps) {
   const mode = postReviewMode({ role, layout, raw, myAccountId });
   const reportError = validatePostReviewReport(type, draft);
   const confirmError = validatePostReviewConfirmation(review);
-  const due = raw?.dueAt ?? (detail as { postReviewDueAt?: string | null }).postReviewDueAt ?? null;
+  const due = raw?.dueAt ?? detail.postReviewDueAt ?? null;
 
   // 다른 보고서로 바뀌면 쓰던 값을 버린다(사유·검토 의견을 다른 명령에 섞지 않는다)
   useEffect(() => {
@@ -185,7 +194,7 @@ export function PostReviewDialog(props: PostReviewDialogProps) {
         <p className="t-sm muted" id="pr-d">
           작성은 명령을 실행한 commander가 실행 시각부터 48시간 안에, 검토는 실행자가 아닌 commander가 제출 뒤 7일 안에 합니다. 보고서는 재개(2인 승인)의 조건이 아닙니다.
         </p>
-        <p className="t-sm">작성 기한 {due ? formatKstDateTime(due) : '—'}{raw?.late ? ' · 늦은 제출' : ''}</p>
+        <p className="t-sm">작성 기한 {kstDateTime(due)}{raw?.late ? ' · 늦은 제출' : ''}</p>
 
         {load === 'loading' ? <p className="t-sm muted">사후 검토 보고서를 불러오는 중…</p> : null}
         {load === 'error' ? (

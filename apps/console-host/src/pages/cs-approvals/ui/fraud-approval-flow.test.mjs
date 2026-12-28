@@ -25,6 +25,8 @@ async function openFraud(t, over = {}, { routes = {}, me = {} } = {}) {
   const server = serverOf({
     'GET /v1/ops/auth/sessions/me': ok({ adminAccountId: 'admin-1', role: 'commander', displayName: '수진', designations: [], ...me }),
     [`GET ${LIST}`]: ok({ items: [fraud(over), fraud({ approvalId: 'ap-2', status: 'FAILED' })], nextCursor: null }),
+    'GET /v1/ops/events': ok({ items: [], hasMore: false }),
+    'GET /v1/ops/admin-accounts': ok({ items: [], nextCursor: null }),
     [`GET ${ONE}`]: ok(fraud(over)),
     'POST /v1/ops/auth/reauthentications': ok({ next: 'DONE', reauthToken: 'token-1', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 }),
     ...routes,
@@ -40,7 +42,7 @@ async function openFraud(t, over = {}, { routes = {}, me = {} } = {}) {
       return createElement(QueryClientProvider, { client: await freshQueryClient() }, createElement(RouterProvider, { router }));
     },
   });
-  await s.until(() => s.text().includes('내 판단 이유'), '상세');
+  await s.until(() => s.text().includes('사건 요약 · 읽기 전용'), '상세');
   await s.settle();
   return Object.assign(s, {
     goTo: async (to) => { await router.navigate(to); await s.settle(); },
@@ -183,10 +185,48 @@ test('UI-01 다시 읽지 못하면 앞서 읽은 요약으로 승인하지 못�
   assert.equal(s.buttons('요약 다시 불러오기').length, 1);
 });
 
-test('F04C ⑥ 목록은 승인 대기·실행 실패 줄을 상세 링크와 함께 보인다', async (t) => {
+test('F04C ⑥ 목록은 실행 실패 줄도 상태와 상세 링크를 함께 보인다', async (t) => {
   const s = await openFraud(t);
   assert.deepEqual(s.all((n) => n.tag === 'a' && n.getAttribute('href')?.startsWith('/cs/approvals/')).map((n) => n.getAttribute('href')), ['/cs/approvals/ap-1', '/cs/approvals/ap-2']);
-  assert.ok(s.text().includes('실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다'));
+  assert.ok(s.text().includes('실행 실패'));
   const { query } = s.server.calls.find((c) => c.path === LIST);
   assert.ok(query.includes('PENDING_APPROVAL') && query.includes('FAILED'), query);
+});
+
+const OWN = { requestedBy: { adminAccountId: 'admin-1', displayName: '도윤', role: 'cs_lead' }, canApprove: false };
+const INVESTIGATOR = { role: 'cs_lead', designations: ['FRAUD_INVESTIGATOR'] };
+
+test('SCR-046 ⑦ 요청한 조사관은 반려 대신 사유를 적어 요청을 거두고, 사건 작업대로 갈 수 있다(d5 §7.7 요청자 본인)', async (t) => {
+  const s = await openFraud(t, OWN, { me: INVESTIGATOR, routes: { [`POST ${ONE}/withdrawals`]: ok(fraud({ ...OWN, status: 'WITHDRAWN' })) } });
+  assert.deepEqual([s.approveButton().props.disabled, s.buttons('반려합니다').length], [true, 0]);
+  assert.deepEqual(s.all((n) => n.tag === 'a' && n.getAttribute('href') === '/investigations/case-1').length, 1);
+  await s.click(s.button('요청 철회'));
+  assert.equal(s.alerts(), '철회 사유를 1~1,000자로 적어 주세요');
+  await s.write(' 증거를 더 모은다 ');
+  s.server.routes[`GET ${ONE}`] = ok(fraud({ ...OWN, status: 'WITHDRAWN' }));
+  await s.click(s.button('요청 철회'));
+  await s.until(() => s.text().includes('요청한 분이 거둔 요청입니다'), '철회');
+  assert.deepEqual(s.sent('withdrawals'), [{ body: { reason: '증거를 더 모은다' }, ifMatch: '"1"', token: null }]);
+  assert.equal(s.buttons(/승인|철회|반려/).filter((b) => b.props.type !== undefined && /승인합니다|요청 철회|반려합니다/.test(String(b.children))).length, 0);
+});
+
+test('F04C ⑥ 실행에 실패한 조치의 상세는 같은 승인으로 다시 실행한다고 알린다', async (t) => {
+  const s = await openFraud(t, { status: 'FAILED' });
+  assert.ok(s.text().includes('같은 승인으로 다시 실행합니다'));
+});
+
+test('SCR-046 ⑦ 조사관 지정이 없는 승인자에게는 사건 작업대 링크가 없다', async (t) => {
+  const s = await openFraud(t);
+  assert.equal(s.all((n) => n.tag === 'a' && n.getAttribute('href')?.startsWith('/investigations')).length, 0);
+});
+
+test('SCR-046 ⑦ 먼저 처리된 요청(409)이면 지금 상태를 다시 읽어 옛 단추를 남기지 않는다', async (t) => {
+  const s = await openFraud(t, {}, { routes: { [`POST ${ONE}/approvals`]: status(409, 'approval-not-pending') } });
+  await s.write('판단했다');
+  await s.click(s.approveButton());
+  s.server.routes[`GET ${ONE}`] = ok(fraud({ status: 'REJECTED', canApprove: false }));
+  await s.reauth();
+  await s.until(() => s.text().includes('반려한 요청입니다'), '새 상태');
+  assert.ok(s.alerts().includes('이미 처리됐거나'));
+  assert.equal(s.buttons(/승인합니다|반려합니다/).length, 0);
 });

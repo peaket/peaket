@@ -125,10 +125,22 @@ export function fraudApprovalBody(s: FraudSummary, i: { reason: string; excluded
   return { reason: i.reason.trim(), excludeAccountIds: picked.map((r) => r.accountId), excludeTicketIds: [...new Set(picked.flatMap((r) => [...r.ticketIds, ...r.holderTicketIds]))] };
 }
 
-export function fraudApprovalProblem(e: unknown): { message: string; reload: boolean; code?: string } {
+/** 승인 상태나 사건이 먼저 바뀌어 난 거절. 화면이 지금 상태를 다시 읽는다 */
+const MOVED_PROBLEMS: Readonly<Record<string, string>> = {
+  'approval-not-pending': '이미 처리됐거나 지금 판단할 수 있는 상태가 아닙니다. 지금 상태를 다시 불러왔습니다',
+  'cancel-deadline-passed': '취소 마감이 지나 승인할 수 없습니다. 지금 상태를 다시 불러왔습니다',
+  'fraud-case-state': '사건의 상태가 바뀌어 처리하지 못했습니다. 지금 상태를 다시 불러왔습니다',
+  'precondition-failed': '다른 분이 먼저 사건을 바꿨습니다. 지금 상태를 다시 불러왔습니다',
+};
+
+export function fraudApprovalProblem(e: unknown): { message: string; reload: boolean; code?: string; isMoved?: true } {
   const o = obj(e) ?? {};
   const status = typeof o.status === 'number' ? o.status : 0;
   const code = typeof o.code === 'string' ? o.code : typeof o.type === 'string' ? o.type : undefined;
+  const slug = (code ?? '').split('/').pop() ?? '';
+  if (Object.hasOwn(MOVED_PROBLEMS, slug)) return { message: MOVED_PROBLEMS[slug]!, reload: true, code: slug, isMoved: true };
+  if (status === 403 && slug === 'reauth-required') return { message: '다시 인증한 것이 만료되었거나 이미 썼습니다. 한 번 더 인증해 주세요', reload: false, code: slug };
+  if (status >= 500) return { message: '처리하는 중에 오류가 났습니다. 지금 상태를 확인한 뒤 다시 시도해 주세요', reload: true, isMoved: true, ...(code ? { code } : {}) };
   if (status === 403) return { message: '승인 권한이 없습니다', reload: false, ...(code ? { code } : {}) };
   if (status === 422) return { message: '승인 범위가 올바르지 않습니다', reload: false, ...(code ? { code } : {}) };
   if (status === 409 && code === 'fraud-summary-not-viewed') return { message: '사건 요약을 연 기록이 없어 승인하지 못했습니다. 요약을 다시 불러온 뒤 승인해 주세요', reload: true, code };
@@ -139,7 +151,7 @@ export function fraudApprovalProblem(e: unknown): { message: string; reload: boo
 }
 
 // ── 화면 글(열거값 → 한국어) ──
-// 서버가 준 값을 그대로 옮긴다. 모르는 값은 지어내지 않고 원값을 글자 그대로 보인다(안전한 대체).
+// 모르는 값은 지어내지 않고 '확인 필요'로 적는다.
 
 const REASON_LABELS: Readonly<Record<string, string>> = {
   MACRO_BOT: '자동화 프로그램(매크로·봇)',
@@ -187,6 +199,7 @@ const FRAUD_ACTION_LABELS: Readonly<Record<string, string>> = {
 const STATUS_LABELS: Readonly<Record<string, string>> = {
   PENDING_APPROVAL: '승인 대기',
   FAILED: '실행 실패',
+  EXECUTING: '실행 중',
   DONE: '승인됨',
   REJECTED: '반려됨',
   WITHDRAWN: '철회됨',
@@ -195,7 +208,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 
 const textOf = (labels: Readonly<Record<string, string>>, value: string): string => {
   const raw = value.trim();
-  return raw === '' ? '—' : (labels[raw] ?? raw);
+  return raw === '' ? '—' : (labels[raw] ?? '확인 필요');
 };
 
 export function reasonCategoryLabel(value: string): string {
@@ -218,32 +231,17 @@ export function approvalStatusLabel(value: string): string {
   return textOf(STATUS_LABELS, value);
 }
 
-/**
- * 부정 예매 승인 목록이 읽는 상태(IR-05). 승인 대기만 읽으면 실행 실패(FAILED) 업무가 목록에서 사라져
- * 상세 주소를 아는 사람만 다시 실행할 수 있다. 서버는 두 상태를 모두 받는다(openapi GET /v1/ops/approval-requests).
- * 생성 호출이 가변 배열을 받으므로 `readonly`가 아닌 배열 타입으로 둔다.
- */
-export const FRAUD_APPROVAL_LIST_STATUSES: ('PENDING_APPROVAL' | 'FAILED')[] = ['PENDING_APPROVAL', 'FAILED'];
-
-/**
- * 목록 줄에 덧붙일 안내(IR-05). 실행 실패 줄은 상세에서 원인을 고친 뒤 같은 승인 ID로 다시 실행한다고 알린다
- * (d5 §7.7 '실행 실패', openapi ApprovalRequest·승인 경로 "FAILED에서 원인을 고친 뒤 같은 승인으로 다시 실행").
- */
-export function fraudApprovalListNote(status: string): string | undefined {
-  return status === 'FAILED' ? '실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다' : undefined;
-}
-
 export function roleLabel(value: string): string {
   const raw = value.trim();
   return raw === '' ? '—' : raw;
 }
 
-/** 공유 속성 목록. 빈 목록은 '없음', 모르는 값은 원값 그대로 */
+/** 공유 속성 목록. 빈 목록은 '없음', 모르는 값은 '확인 필요' */
 export function sharedAttributeLabels(values: readonly string[]): string {
   return values.length === 0 ? '없음' : values.map((v) => textOf(LINK_LABELS, v)).join('·');
 }
 
-/** 근거 신호 목록. 빈 목록은 '없음', 모르는 값은 원값 그대로 */
+/** 근거 신호 목록. 빈 목록은 '없음', 모르는 값은 '확인 필요' */
 export function signalLabels(values: readonly string[]): string {
   return values.length === 0 ? '없음' : values.map((v) => textOf(SIGNAL_LABELS, v)).join('·');
 }
@@ -275,12 +273,31 @@ export function requesterText(name: string, role: string): string {
   return who === '' ? roleText : `${who}(${roleText})`;
 }
 
-/** 승인 단추 글. 범위를 줄이면 남은 표 수와 뺀 표 수를 함께 말한다(d5 §7.7) */
-export function fraudApproveButtonText(summary: FraudSummary, excludedLabels: readonly string[]): string {
+/** 승인 단추 글. 범위를 줄이면 남은 수와 뺀 수를 함께 말한다(d5 §7.7). 이용 제한은 표가 아니라 계정에 건다 */
+export function fraudApproveButtonText(summary: FraudSummary, excludedLabels: readonly string[], fraudAction = 'CANCEL_TICKETS'): string {
+  if (fraudAction === 'RESTRICT' || fraudAction === 'LIFT_RESTRICTION') {
+    const accounts = Math.max(0, summary.accountCount - excludedLabels.length);
+    const excluded = excludedLabels.length > 0 ? `(${excludedLabels.length}계정 뺌)` : '';
+    return `${accounts}계정의 이용 제한${fraudAction === 'RESTRICT' ? '을' : ' 풀기를'} 승인합니다${excluded}`;
+  }
   const excludedTickets = fraudApprovalBody(summary, { reason: '', excludedLabels }).excludeTicketIds.length;
   if (excludedTickets === 0) return `표 ${summary.ticketCount}장 취소와 환급을 승인합니다`;
   const left = Math.max(0, summary.ticketCount - excludedTickets);
   return `표 ${left}장 취소와 환급을 승인합니다(${excludedTickets}장 뺌)`;
+}
+
+/** 승인·반려·철회할 수 있는 상태. 실행 실패는 원인을 고친 뒤 같은 승인으로 다시 실행한다 */
+export const isFraudOpen = (status: string): boolean => status === 'PENDING_APPROVAL' || status === 'FAILED';
+
+/** 더 판단할 것이 없는 요청의 결과 글(d5 §7.7 '취소 마감 지남') */
+export function fraudClosedText({ status, fraudAction, dueAt }: Pick<FraudApprovalHeader, 'status' | 'fraudAction' | 'dueAt'>): string {
+  if (status === 'EXPIRED' && fraudAction === 'CANCEL_TICKETS') return `취소 마감(${kstText(dueAt)})이 지나 이 요청은 만료됐습니다. 표 취소는 실행되지 않습니다. 조사관이 이용 제한을 따로 요청할 수 있습니다`;
+  if (status === 'EXPIRED') return '승인 기한이 지나 이 요청은 만료됐습니다. 조치는 실행되지 않습니다';
+  if (status === 'EXECUTING') return '승인한 조치를 실행하고 있습니다. 끝나면 상태가 바뀝니다';
+  if (status === 'DONE') return '승인한 조치를 실행했습니다';
+  if (status === 'REJECTED') return '반려한 요청입니다. 조치는 실행되지 않습니다';
+  if (status === 'WITHDRAWN') return '요청한 분이 거둔 요청입니다. 조치는 실행되지 않습니다';
+  return '지금 상태를 읽지 못했습니다. 새로 고쳐 확인해 주세요';
 }
 
 /** 승인 상세(ApprovalRequest)의 머리 칸만 화면 모델로 옮긴다. 없는 칸은 빈 값으로 둔다 */

@@ -1,8 +1,7 @@
 // 여정별 남은 허용 실패·소진 배수(F-03-3 OPS-380, 위젯 키 ops-budget.journeys, docs/features/control-tower.md §2·§6의 3, d5 §7.2, ADR-0049·0126).
 // "결제 확정 12건 중 3건 사용" 꼴로 그리고, 기록 규칙 시계열이 없는 여정은 0이 아니라 '받지 못함'이다. 입장 목표에 묶인 네 여정은 배지로 보인다.
-import type { ReactNode } from 'react';
 import type { TimeRange } from '@/shared/lib/links';
-import { fmt, isUnavailable, LiveFrame, NotReceived } from './frame';
+import { fmt, FreshnessBadge, isUnavailable, LiveFrame, NotReceived } from './frame';
 
 /** 여정 일곱의 글(asyncapi OpsAlert.journey) */
 export const JOURNEY_LABEL: Record<string, string> = {
@@ -37,7 +36,7 @@ export interface BudgetValue {
 const TITLE = '여정별 남은 허용 실패·소진 배수';
 
 function Row({ j }: { j: BudgetJourney }) {
-  const label = JOURNEY_LABEL[j.journey] ?? j.journey;
+  const label = JOURNEY_LABEL[j.journey] ?? '기타 여정';
   if (j.allowed === null || j.used === null) {
     return (
       <li className="row between t-xs" style={{ gap: 8 }}>
@@ -74,14 +73,35 @@ function Row({ j }: { j: BudgetJourney }) {
   );
 }
 
-export function BudgetWidget({ value, range, id = 'w-live-budget', loading, state, status }: { value: BudgetValue | { error: 'source-unavailable'; eventId: string | null } | undefined; range: TimeRange; id?: string; loading?: boolean; state?: 'loading' | 'value' | 'fallback'; status?: ReactNode }) {
-  const eventId = value?.eventId ?? null;
-  const journeys = value && !isUnavailable(value) && 'journeys' in value ? value.journeys : null;
+/** 접힌 줄: 입장 목표에 묶인 여정 가운데 가장 많이 쓴 것 */
+function mostUsed(journeys: readonly BudgetJourney[]): string {
+  const rate = (j: BudgetJourney) => (j.allowed && j.used !== null ? j.used / j.allowed : -1);
+  const [top] = [...journeys].sort((a, b) => rate(b) - rate(a));
+  return top && rate(top) >= 0 ? `${JOURNEY_LABEL[top.journey] ?? '여정'} ${Math.round(rate(top) * 100)}% 사용` : '받지 못함';
+}
+
+export interface BudgetWidgetProps {
+  value: BudgetValue | { error: 'source-unavailable'; eventId: string | null };
+  range?: TimeRange;
+  id?: string;
+  foldName?: string;
+}
+
+export function BudgetWidget({ value, range, id = 'w-live-budget', foldName }: BudgetWidgetProps) {
+  const journeys = !isUnavailable(value) && 'journeys' in value ? value.journeys : null;
   return (
-    <LiveFrame id={id} title={TITLE} widgetKey="ops-budget.journeys" panel="budget" eventId={eventId} range={range} state={state ?? (loading ? 'loading' : 'value')} status={status}>
-      {loading ? (
-        <p className="t-xs muted" role="status">불러오는 중입니다…</p>
-      ) : journeys ? (
+    <LiveFrame
+      id={id}
+      title={TITLE}
+      widgetKey="ops-budget.journeys"
+      panel="budget"
+      eventId={value.eventId}
+      range={range}
+      state={journeys ? 'value' : 'fallback'}
+      status={'at' in value ? <FreshnessBadge at={value.at} /> : null}
+      fold={foldName ? { name: foldName, keyValue: journeys ? mostUsed(journeys) : '받지 못함' } : undefined}
+    >
+      {journeys ? (
         <ul className="col" style={{ gap: 9 }}>
           {[...journeys]
             .sort((a, b) => Number(b.linked) - Number(a.linked))
@@ -91,7 +111,7 @@ export function BudgetWidget({ value, range, id = 'w-live-budget', loading, stat
         </ul>
       ) : (
         <p className="t-xs muted">
-          <NotReceived /> 기록 규칙 값을 받지 못했습니다(0으로 보지 않습니다).
+          <NotReceived /> 남은 허용 실패를 세지 못했습니다(0건이라는 뜻이 아닙니다). 경보 패널의 경보로 판단해 주세요.
         </p>
       )}
     </LiveFrame>

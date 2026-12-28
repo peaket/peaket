@@ -117,21 +117,16 @@ test('R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 �
   assert.match(connected, /restrictionDecisionOf\(/);
   assert.match(connected, /<BookingRestrictionCard/);
   assert.match(connected, /<BookingRestrictionActions/);
-  // generic quorum·증빙·수동 재인증·철회는 예매 제한 분기에서 그리지 않는다(계획 §4).
+  // generic quorum·증빙(ApprovalFacts)과 수동 재인증·철회는 예매 제한 판에서 그리지 않는다(계획 §4).
   // (누른 결과는 approval-decisions.test.mjs가 본다)
-  const branches = /\{restriction \? \(\n([\s\S]*?)\n {6}\) : \(\n([\s\S]*)$/.exec(detail);
-  assert.ok(branches, 'ApprovalDetail에 restriction 갈래가 없다');
-  assert.match(branches[1], /<BookingRestrictionDecision /);
-  for (const needle of ['quorumLabel(', 'evidenceOf(']) {
-    assert.ok(branches[2].includes(needle), `${needle}가 restriction 밖 갈래에 없다`);
-    assert.equal(detail.split(needle).length, 2, `${needle}가 restriction 밖에서도 그려진다`);
-  }
+  assert.match(detail, /if \(restriction\) return <BookingRestrictionDecision /);
+  for (const src of [decision, cardSrc]) assert.doesNotMatch(src, /ApprovalFacts|quorumLabel\(|evidenceOf\(/);
   assert.doesNotMatch(decision, /quorumLabel\(|evidenceOf\(|철회|desk\.withdraw/);
 
   // 전용 카드는 제목·대상 링크·사유 범주·요청 시스템·CS 책임자 1명·기한을 보이고 generic 금액·quorum은 없다.
   const cardHtml = renderCard(BASE);
   const cardText = textOf(cardHtml);
-  for (const v of ['남용 표시 확인', BASE.targetRef, BASE.reasonText, '시스템', 'CS 책임자 1명']) assert.ok(cardText.includes(v), v);
+  for (const v of ['남용 표시 확인', '…000000b1', BASE.reasonText, '시스템', 'CS 책임자 1명']) assert.ok(cardText.includes(v), v);
   assert.doesNotMatch(cardText, /승인 없음|0원|재인증 토큰/);
   assert.deepEqual(withdrawButtons(cardHtml), []);
 
@@ -183,7 +178,7 @@ test('R-T13 ④ 승인은 ReauthDialog(act APPROVAL)·X-Reauth-Token·If-Match�
 test('R-T13 ② 서버가 그린 전용 카드·판은 글자 노드이고 브라우저 저장소·innerHTML이 없다', () => {
   const abuse = renderCard(BASE);
   const abuseText = textOf(abuse);
-  for (const v of ['남용 표시 확인', BASE.targetRef, BASE.reasonText, '시스템', 'CS 책임자 1명']) assert.ok(abuseText.includes(v), v);
+  for (const v of ['남용 표시 확인', '…000000b1', BASE.reasonText, '시스템', 'CS 책임자 1명']) assert.ok(abuseText.includes(v), v);
   assert.match(abuseText, /12\. 11\. 10:00/);
   assert.deepEqual(anchors(abuse).filter((a) => a.href === `/cs/inbox/${BASE.targetRef}`).map((a) => a.text), ['남용 표시 건 열기']);
   assert.doesNotMatch(abuseText, /0원|승인 없음/);
@@ -192,7 +187,7 @@ test('R-T13 ② 서버가 그린 전용 카드·판은 글자 노드이고 브�
 
   const appeal = renderCard(APPEAL);
   const appealText = textOf(appeal);
-  for (const v of ['예매 제한 소명', APPEAL.targetRef, '시스템', 'CS 책임자 1명']) assert.ok(appealText.includes(v), v);
+  for (const v of ['예매 제한 소명', '…000000c1', '시스템', 'CS 책임자 1명']) assert.ok(appealText.includes(v), v);
   assert.deepEqual(anchors(appeal).filter((a) => a.href === '/cs/inbox?kind=APPEAL').map((a) => a.text), ['소명 건 목록 열기']);
   assert.match(appealText, /30일 제한/);
   assert.match(appealText, /소명 기한 3일/);

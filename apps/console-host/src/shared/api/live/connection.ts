@@ -11,7 +11,7 @@ import { ManagedStream, frameData, type SseFrame, type StreamFetch } from './liv
 import { WidgetStreams } from './widget-stream';
 import { createSlotServices, type SlotServices } from './console-services';
 import { ensureConsoleApi } from '../index';
-import { refreshOpsToken } from '../refresh';
+import { refreshIfActive } from '../refresh';
 import { hostActions, hostStore, type LiveAlert, type LiveControl, type LiveHostState } from '@/shared/model/live-host';
 
 type LiveEvent = 'alert' | 'command' | 'presence' | 'approval' | 'reset' | 'control' | 'autoAction';
@@ -74,6 +74,11 @@ async function resyncAlerts(): Promise<void> {
   } finally {
     if (alertResync === pending) alertResync = undefined;
   }
+}
+
+/** 경보 목록을 받지 못했을 때 화면의 [다시 시도] */
+export function reloadAlerts(): void {
+  void resyncAlerts();
 }
 
 /** 다시 보일 때 위젯 조회로 채우는 창 15분 [가정](frontend §5.7 '다시 보일 때') */
@@ -197,7 +202,7 @@ function newStream(url: () => string, onFrame: (f: SseFrame) => void, resume: bo
     fetch: streamFetch,
     timers,
     random: Math.random,
-    refresh: refreshOpsToken,
+    refresh: () => refreshIfActive(),
     onUnauthorized: () => goLogin(),
     onFrame,
     resume,

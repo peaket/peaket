@@ -102,7 +102,7 @@ test('N-T30 ⑩ 사유는 1~200자(코드 포인트)이고 채널·제공자 상
   assert.equal(resendReasonValid('ㄱ'.repeat(201)), false);
   assert.equal(channelText({ channel: 'SMS', requestedChannel: 'ALIMTALK' }), '문자(요청 알림톡)');
   assert.equal(channelText({ channel: 'EMAIL', requestedChannel: 'EMAIL' }), '이메일');
-  assert.equal(deliveryStatusLabel('DEAD'), '끝남(DEAD)');
+  assert.equal(deliveryStatusLabel('DEAD'), '최종 실패');
   assert.equal(providerStatusLabel('BOUNCED'), '반송');
   assert.equal(providerStatusLabel(null), '—');
 });

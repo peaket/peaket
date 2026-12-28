@@ -75,6 +75,14 @@ export const fanQuery = (accountId: string) =>
     ...FRESHNESS.decision,
   });
 
+/** 주문 하나의 남은 환급액. 이 금액으로 승인 업무를 만들므로 열 때마다 새로 묻는다 */
+export const refundBasisQuery = (accountId: string, orderId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/fans/{accountId}/orders/{orderId}/refund-basis', { params: { accountId, orderId } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.getOpsFanOrderRefundBasis(accountId, orderId, { signal })),
+    ...FRESHNESS.decision,
+  });
+
 /** 가린 값 열기. 성공 값은 화면 메모리에만 두고 브라우저 저장소에 쓰지 않는다 */
 export async function revealFan(accountId: string, body: { fields: UnmaskField[]; reason: string; orderId?: string }): Promise<ApiResult<FanUnmasking>> {
   if (!ensureConsoleApi()) return { kind: 'config' };
@@ -93,7 +101,7 @@ interface RawPage {
   items?: unknown[];
   nextCursor?: string | null;
 }
-type FanListPath = Extract<ReadPath, `/v1/ops/fans/{accountId}/${string}`>;
+type FanListPath = Exclude<Extract<ReadPath, `/v1/ops/fans/{accountId}/${string}`>, '/v1/ops/fans/{accountId}/orders/{orderId}/refund-basis'>;
 type Ops = Parameters<Parameters<typeof readOps>[0]>[0];
 
 /** 팬 한 명의 이력 하나. 이어 받은 쪽까지 하나의 목록이고 깨진 줄은 버린다 */

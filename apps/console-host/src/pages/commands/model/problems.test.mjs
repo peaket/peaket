@@ -27,11 +27,13 @@ test('F-03-4 T4 C-T5 ③-1 403 reauth-required·503 reauth-unavailable은 다시
   }
 });
 
-test('F-03-4 T4 C-T5 ③-2 422 command-out-of-range는 걸린 한계 이름(detail)만 덧붙이고, 그 밖의 문제는 detail·title을 보이지 않는다', async () => {
+test('F-03-4 T4 C-T5 ③-2 422 command-out-of-range는 걸린 한계(detail)를 우리 글로 덧붙이고, 그 밖의 문제는 detail·title을 보이지 않는다', async () => {
   const { commandProblemMessage } = await load();
   const range = commandProblemMessage({ status: 422, type: 'command-out-of-range', title: TITLE, detail: 'admissionTargetMax' });
   assert.match(range, /안전 한계/);
-  assert.match(range, /admissionTargetMax/);
+  assert.match(range, /8,000명까지/);
+  assert.equal(range.includes('admissionTargetMax'), false);
+  assert.equal(commandProblemMessage({ status: 422, type: 'command-out-of-range', detail: DETAIL }), '이 값은 안전 한계 밖입니다');
   assert.equal(range.includes(TITLE), false);
   for (const p of [
     { status: 422, type: 'invalid-command' },

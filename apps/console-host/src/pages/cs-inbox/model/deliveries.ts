@@ -100,7 +100,7 @@ const STATUS_LABELS: Readonly<Record<DeliveryStatus, string>> = {
   PENDING: '보내는 중',
   SENT: '보냄',
   FAILED: '실패',
-  DEAD: '끝남(DEAD)',
+  DEAD: '최종 실패',
   EXPIRED: '기한 지남',
 };
 
@@ -141,6 +141,18 @@ export function deliveryActionFor(v: Pick<DeliveryView, 'status' | 'providerStat
   if (v.providerStatus === 'BOUNCED') return { enabled: false, reason: '반송된 주소로는 다시 보내지 않습니다. 새 주소를 받아 주세요' };
   if (v.providerStatus === 'COMPLAINED') return { enabled: false, reason: '스팸 신고된 주소로는 다시 보내지 않습니다. 새 주소를 받아 주세요' };
   return { enabled: true, reason: null };
+}
+
+/**
+ * 이 역할이나 화면으로는 어느 줄에서도 누를 수 없는 까닭. 줄마다 되풀이하지 않고 표 위에 한 번만 보인다.
+ * hasDeadQueue는 CS 건을 열지 못한 줄이 있는가다
+ */
+export function blockedActionNotesOf({ role, isPhone, hasDeadQueue }: { role: string; isPhone: boolean; hasDeadQueue: boolean }): string[] {
+  if (isPhone) return ['다시 보내기와 CS 건 다시 열기는 태블릿이나 데스크톱에서 합니다.'];
+  return [
+    ...(role === 'cs_lead' ? [] : ['다시 보내기는 CS 책임자(cs_lead)만 합니다.']),
+    ...(hasDeadQueue && !CS_CASE_RETRY_ROLES.has(role) ? ['CS 건 다시 열기는 CS 담당자(cs_agent·cs_lead)만 합니다.'] : []),
+  ];
 }
 
 export interface CsCaseQueueNote {

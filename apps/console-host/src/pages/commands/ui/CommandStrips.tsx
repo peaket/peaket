@@ -3,21 +3,23 @@ import { useLiveHost } from '@/shared/model/live-host';
 import { autoActionView } from '../model/auto-actions';
 import type { CommandDetail } from '../model/command-actions';
 import { effectRowOf } from '../model/command-effects';
+import { useNow } from '../model/use-now';
 import { AutoActionStrip, EffectStrip } from './connected/CommandExtras';
 
 function effectRowsOf(detail: CommandDetail | null, nowMs: number) {
   if (!detail || (detail.type !== 'BLOCK_ASN_IP' && detail.type !== 'BOT_LEVEL')) return [];
-  const row = effectRowOf({ type: detail.type, ackedAt: (detail as { ackedAt?: string | null }).ackedAt ?? null, nowMs });
+  const row = effectRowOf({ type: detail.type, ackedAt: detail.ackedAt ?? null, nowMs });
   return row ? [{ type: detail.type, row }] : [];
 }
 
-export function CommandStrips({ detail, nowMs }: { detail: CommandDetail | null; nowMs: number }) {
+export function CommandStrips({ detail }: { detail: CommandDetail | null }) {
   const liveAutoActions = useLiveHost((s) => s.autoActions);
-  const autoView = autoActionView(liveAutoActions, nowMs);
+  const nowMs = useNow(liveAutoActions.length > 0);
+  const { stuck, recentlyCleared } = autoActionView(liveAutoActions, nowMs);
   return (
-    <div className="col" style={{ gap: 8, marginTop: 12 }}>
-      <AutoActionStrip stuck={autoView.stuck} recentlyCleared={autoView.recentlyCleared} unavailable={autoView.unavailable} message={autoView.message} />
+    <>
+      <AutoActionStrip stuck={stuck} recentlyCleared={recentlyCleared} />
       <EffectStrip rows={effectRowsOf(detail, nowMs)} />
-    </div>
+    </>
   );
 }

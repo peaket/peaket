@@ -20,7 +20,7 @@ export function ConnectedPage() {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">{TITLE}</h1>
-        <p className="t-sm muted">관제 API 주소가 설정되지 않아 팬 조회를 부를 수 없습니다. 빌드의 `PEAKET_OPS_API_ORIGIN`을 확인해 주세요.</p>
+        <p className="t-sm muted">관제 서버 주소가 설정되지 않아 팬 조회를 할 수 없습니다.</p>
       </section>
     );
   }

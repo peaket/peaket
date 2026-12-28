@@ -13,6 +13,7 @@ import {
   exclusionIssues,
   fraudApprovalBody,
   fraudApprovalProblem,
+  isFraudOpen,
   type FraudApprovalHeader,
   type FraudSummary,
 } from './fraud-summary';
@@ -63,6 +64,8 @@ export function useFraudDecision({ approvalId, header, summary, isStale, me }: F
     }) ??
     (summary ? exclusionIssues(summary, excluded) : undefined);
 
+  const isRequester = me !== null && me.accountId !== '' && header?.requesterId === me.accountId;
+
   /** 지금 상태를 다시 읽는다(목록과 상세) */
   const load = () => approvalsChanged(client);
   const notice = (text: string) => {
@@ -70,15 +73,17 @@ export function useFraudDecision({ approvalId, header, summary, isStale, me }: F
     setSummaryReload(false);
   };
   /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
-  const tellWriteProblem = async (e: unknown) => {
+  const tellWriteProblem = async (e: unknown, otherwise?: string) => {
     if (failureOf(e).status === 0) {
       setMessage(OUTCOME_UNKNOWN_TEXT);
       await load();
       return;
     }
     const problem = fraudApprovalProblem(e);
-    setMessage(problem.message);
+    setMessage(otherwise ?? problem.message);
     setSummaryReload(problem.code === SUMMARY_NOT_VIEWED);
+    // 먼저 처리됐거나 실행에 실패했다. 옛 상태를 두고 다시 누르게 하지 않는다
+    if (problem.isMoved) await load();
   };
 
   const tryApprove = () => {
@@ -123,7 +128,7 @@ export function useFraudDecision({ approvalId, header, summary, isStale, me }: F
   };
 
   const reject = async () => {
-    if (busy) return;
+    if (busy || isRequester) return;
     const issue = approvalReasonError(reason);
     if (issue) {
       notice(issue);
@@ -144,6 +149,26 @@ export function useFraudDecision({ approvalId, header, summary, isStale, me }: F
     }
   };
 
+  /** 요청한 조사관이 승인 전에 거둔다(d5 §7.7 '요청자 본인') */
+  const withdraw = async () => {
+    if (busy || !isRequester || !isFraudOpen(header?.status ?? '')) return;
+    if (reason.trim() === '' || reason.trim().length > 1_000) {
+      notice('철회 사유를 1~1,000자로 적어 주세요');
+      return;
+    }
+    setBusy(true);
+    notice('');
+    try {
+      const { createOpsApprovalRequestWithdrawal } = await ops();
+      await createOpsApprovalRequestWithdrawal(approvalId, { reason: reason.trim() }, { headers: { 'If-Match': FIRST_VERSION } });
+      await load();
+    } catch (e) {
+      await tellWriteProblem(e, '철회하지 못했습니다. 지금 상태를 확인한 뒤 다시 시도해 주세요');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return {
     message,
     summaryReload,
@@ -153,6 +178,7 @@ export function useFraudDecision({ approvalId, header, summary, isStale, me }: F
     toggleTarget: (label: string, included: boolean) => setExcluded((xs) => (included ? xs.filter((x) => x !== label) : [...xs, label])),
     busy,
     block,
+    isRequester,
     /** '모두 뺌'만 대상 칸을 잠그지 않는다. 다른 막힘(요청자 본인·권한·열람 전)은 대상 칸도 글자로만 보인다 */
     targetsFixed: block !== undefined && block !== EXCLUDED_ALL_REASON,
     reauthOpen,
@@ -160,6 +186,7 @@ export function useFraudDecision({ approvalId, header, summary, isStale, me }: F
     tryApprove,
     approve,
     reject,
+    withdraw,
     retrySummary: async () => {
       notice('');
       await load();

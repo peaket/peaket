@@ -1,6 +1,7 @@
 // SCR-066 문의·건 탭.
 import { Link } from 'react-router';
-import { caseKindLabel, caseStatusLabel, dueStateLabel, kstDateTime, type FanCase } from '../model/fans';
+import { kindLabel } from '@/entities/cs-case/kind-label';
+import { caseStatusLabel, dueStateLabel, kstDateTime, type FanCase } from '../model/fans';
 import type { FanList } from '../model/use-fan-history';
 import { ListMore, ListStatus } from './ListNotes';
 
@@ -25,7 +26,7 @@ export function CasesTable({ list }: { list: FanList<FanCase> }) {
             <tbody>
               {state.items.map((c) => (
                 <tr key={c.caseId}>
-                  <td>{caseKindLabel(c.kind)}</td>
+                  <td>{kindLabel(c.kind)}</td>
                   <td>{caseStatusLabel(c.status)}</td>
                   <td className="t-xs">{dueStateLabel(c.dueState)}</td>
                   <td className="t-xs">{kstDateTime(c.createdAt)}</td>

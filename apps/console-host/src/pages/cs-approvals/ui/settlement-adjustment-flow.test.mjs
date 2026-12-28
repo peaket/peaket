@@ -18,7 +18,7 @@ async function openForm(t, routes = {}, wide = true) {
     [`GET ${briefPath('st-2')}`]: ok(brief({ statementId: 'st-2', payoutAmount: 70_000 })),
     ...routes,
   });
-  const s = await openConsolePage(t, { server, module: 'pages/cs-approvals/index.ts', name: 'ConnectedPage', url: '/cs/approvals', wide });
+  const s = await openConsolePage(t, { server, module: 'pages/cs-approvals/index.ts', name: 'ConnectedPage', url: '/cs/approvals?tab=adjustment', wide });
   await s.until(() => s.text().includes('정산서 수기 조정'), '양식');
   const box = (label) => {
     const field = s.all((n) => n.tag === 'label').find((n) => n.querySelector('span')?.children.join('') === label);
@@ -40,10 +40,9 @@ async function openForm(t, routes = {}, wide = true) {
   });
 }
 
-test('F-06-3 S3 ① 읽은 정산서에만 조정을 한 번 보내고, 만든 뒤에는 단추를 잠그고 목록을 다시 읽는다', async (t) => {
+test('F-06-3 S3 ① 읽은 정산서에만 조정을 한 번 보내고, 만든 뒤에는 단추를 잠근다', async (t) => {
   const sending = held(accepted);
   const s = await openForm(t, { [`POST ${adjustPath('st-1')}`]: sending });
-  const lists = s.server.count('GET', LIST);
   assert.equal(s.canSend(), false);
   await s.read(' st-1 ');
   assert.deepEqual(s.all((n) => n.tag === 'td').map((n) => n.children.join('')), ['100,000원', '1,000원', '9,000원', '900원', '0원', '89,100원']);
@@ -55,7 +54,7 @@ test('F-06-3 S3 ① 읽은 정산서에만 조정을 한 번 보내고, 만든 �
   await s.until(() => s.text().includes('조정 요청을 만들었습니다. commander가 승인하면 적용됩니다.'), '알림');
   await s.settle();
   assert.deepEqual(s.sent().map((x) => x.body), [{ amount: -1_500, reasonCode: 'AGREED_DEDUCTION', evidenceNote: '원장을 다시 셌다' }]);
-  assert.deepEqual([s.canSend(), s.buttons('상세 열기').length, s.server.count('GET', LIST)], [false, 1, lists + 1]);
+  assert.deepEqual([s.canSend(), s.buttons('상세 열기').length], [false, 1]);
 });
 
 test('F-06-3 S3 ② 정산서 ID를 바꾸면 앞 정산서의 금액·결과를 지우고 다시 읽을 때까지 잠그며, 적던 금액·메모는 남긴다', async (t) => {
@@ -103,7 +102,7 @@ test('F-06-3 S3 ⑤ 읽지 못한 정산서는 까닭과 [다시 불러오기]�
       assert.ok(s.alerts().includes(text));
       assert.equal(s.canSend(), false);
       s.server.routes[`GET ${briefPath('st-1')}`] = ok(brief());
-      await s.click(s.button('[다시 불러오기]'));
+      await s.click(s.button('정산서 다시 불러오기'));
       assert.deepEqual([s.alerts(), s.canSend()], ['', true]);
     });
   }
@@ -210,12 +209,10 @@ test('F-06-3 S3 ⑫ 처리 중인 조정이 있다는 거절(409)의 까닭은 �
   assert.ok(s.alerts().includes('이미 처리 중인 조정이 있습니다'));
 });
 
-test('F-06-3 S3 ⑬ 답을 듣지 못하면 처리하지 못했다고 적지 않고 정산서와 승인 목록을 다시 읽는다', async (t) => {
+test('F-06-3 S3 ⑬ 답을 듣지 못하면 처리하지 못했다고 적지 않고 정산서를 다시 읽는다', async (t) => {
   const s = await openForm(t, { [`POST ${adjustPath('st-1')}`]: offline });
-  const lists = s.server.count('GET', LIST);
   await s.read('st-1');
   await s.write();
   await s.click(s.button('조정 요청'));
   await s.until(() => s.alerts().includes('처리되었는지 알 수 없습니다') && s.server.count('GET', briefPath('st-1')) === 2, '모름');
-  assert.ok(s.server.count('GET', LIST) > lists);
 });

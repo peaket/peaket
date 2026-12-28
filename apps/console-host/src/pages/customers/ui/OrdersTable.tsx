@@ -3,12 +3,23 @@ import { useState } from 'react';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { wonText, type FanOrder } from '../model/fans';
+import { canRefundOrder } from '../model/approval-request';
+import { orderStatusLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
 import type { Revealed } from '../model/use-fan-reveal';
 import { ListMore, ListStatus } from './ListNotes';
 
-export function OrdersTable({ list, orderRevealed, onReveal }: { list: FanList<FanOrder>; orderRevealed: Record<string, Revealed>; onReveal(orderId: string): void }) {
+export interface OrdersTableProps {
+  list: FanList<FanOrder>;
+  orderRevealed: Record<string, Revealed>;
+  /** 휴대폰에서는 가린 값을 열지 않는다(d5 §3.9). 없으면 단추를 두지 않는다 */
+  onReveal?: ((orderId: string) => void) | undefined;
+  /** 이 역할이 주문의 환급을 요청할 수 있을 때만 */
+  onRequest?: ((order: FanOrder) => void) | undefined;
+}
+
+export function OrdersTable({ list, orderRevealed, onReveal, onRequest }: OrdersTableProps) {
   const { state } = list;
   const [holdFor, setHoldFor] = useState<FanOrder | null>(null);
   return (
@@ -37,18 +48,27 @@ export function OrdersTable({ list, orderRevealed, onReveal }: { list: FanList<F
                     <td className="mono t-xs">{shown(o.orderNo)}</td>
                     <td className="mono t-xs">{shown(o.reservationNo)}</td>
                     <td>{shown(o.title)}</td>
-                    <td className="t-xs">{o.status}</td>
+                    <td className="t-xs">{orderStatusLabel(o.status)}</td>
                     <td className="t-xs">{wonText(o.amount)}</td>
                     <td className="t-xs">
                       {rev?.name ?? shown(o.buyerNameMasked)} · {rev?.phone ?? shown(o.buyerPhoneMasked)}
                     </td>
                     <td>
-                      <button className="btn btn-outline btn-sm" type="button" onClick={() => onReveal(o.orderId)}>
-                        열람
-                      </button>
-                      <button className="btn btn-outline btn-sm" type="button" aria-expanded={holdFor?.orderId === o.orderId} onClick={() => setHoldFor(holdFor?.orderId === o.orderId ? null : o)}>
-                        보전
-                      </button>
+                      <span className="row" style={{ gap: 6 }}>
+                        {onReveal ? (
+                          <button className="btn btn-outline btn-sm" type="button" onClick={() => onReveal(o.orderId)}>
+                            열람
+                          </button>
+                        ) : null}
+                        <button className="btn btn-outline btn-sm" type="button" aria-expanded={holdFor?.orderId === o.orderId} onClick={() => setHoldFor(holdFor?.orderId === o.orderId ? null : o)}>
+                          보전
+                        </button>
+                        {onRequest && canRefundOrder(o) ? (
+                          <button className="btn btn-outline btn-sm" type="button" onClick={() => onRequest(o)}>
+                            승인 업무 만들기
+                          </button>
+                        ) : null}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -57,7 +77,7 @@ export function OrdersTable({ list, orderRevealed, onReveal }: { list: FanList<F
           </table>
         </div>
       ) : null}
-      {holdFor ? <RetentionHoldPanel reauthDialog={ReauthDialog} key={holdFor.orderId} target={{ kind: holdFor.kind === 'MERCH' ? 'MERCH_ORDER' : 'ORDER', id: holdFor.orderId }} title={`보전 표시: 주문 ${holdFor.orderNo || holdFor.orderId}`} /> : null}
+      {holdFor ? <RetentionHoldPanel reauthDialog={ReauthDialog} key={holdFor.orderId} target={{ kind: holdFor.kind === 'MERCH' ? 'MERCH_ORDER' : 'ORDER', id: holdFor.orderId }} title={`보전 표시: 주문 ${holdFor.orderNo || '번호 없음'}`} /> : null}
       <ListMore list={list} />
     </>
   );

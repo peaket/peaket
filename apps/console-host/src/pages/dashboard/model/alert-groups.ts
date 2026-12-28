@@ -1,7 +1,8 @@
-// 경보 패널 나누기·접기(F-03-3 OPS-380, docs/features/control-tower.md §8, C-T32 ②③, d5 §7.2 '경보 억제', ADR-0069).
-// - 고른 회차의 경보(위생·법정 종류 빼고)는 '이 회차 판단', 다른 회차·회차 밖 경보와 위생·법정은 '플랫폼·위생·법정'
-// - 걸린 위 경보에 foldedUnder로 붙은 경보는 그 아래 접힌 줄로 든다. 위 경보가 풀렸거나 목록에 없으면 펼쳐 제 묶음에 둔다
-// - 위 상태 바 SEV 수는 펼친 걸린 경보만 센다(접힌 것·풀린 것은 세지 않는다)
+// 경보 패널 나누기·접기(docs/features/control-tower.md §8, C-T32 ②③, d5 §3.3 '경보 패널 묶음', ADR-0069).
+// - 맨 위: 걸린 SEV1은 어느 회차·종류든 모은다. 아래 묶음에는 다시 두지 않는다
+// - 이 회차 판단: 고른 회차의 경보와, 회차 이름 없이 오는 온세일 경로 경보(의존성 원인·제어 입력 없음)
+// - 플랫폼·위생·법정: 그 밖
+// - 걸린 위 경보에 foldedUnder로 붙은 경보는 그 아래 접힌 줄로 든다. 위 상태 바 SEV 수는 펼친 걸린 경보만 센다
 import { firingCounts, foldAlerts } from '@/shared/model/alert-fold';
 import type { LiveAlert } from '@/shared/model/live-host';
 
@@ -12,6 +13,7 @@ export interface AlertRow {
 }
 
 export interface AlertGroups {
+  sev1: AlertRow[];
   event: AlertRow[];
   platform: AlertRow[];
   counts: { sev1: number; sev2: number; sev3: number };
@@ -19,6 +21,8 @@ export interface AlertGroups {
 
 /** 회차와 상관없이 플랫폼 묶음에 두는 종류 */
 const PLATFORM_KINDS = new Set(['hygiene', 'legal']);
+/** 회차 이름 없이 와도 온세일 경로의 원인이라 이 회차 판단에 드는 종류 */
+const ONSALE_PATH_KINDS = new Set(['cause', 'control']);
 const SEV_ORDER: Record<string, number> = { SEV1: 1, SEV2: 2, SEV3: 3 };
 
 const byPriority = (a: AlertRow, b: AlertRow): number => {
@@ -30,18 +34,25 @@ const byPriority = (a: AlertRow, b: AlertRow): number => {
   return (Date.parse(b.alert.startsAt) || 0) - (Date.parse(a.alert.startsAt) || 0);
 };
 
-/**
- * 경보를 두 묶음으로 나누고 접는다.
- * @param alerts 호스트 alerts 슬라이스
- * @param eventId 고른 회차(없으면 모두 플랫폼 쪽)
- */
+export const isAlertOf = (alert: Pick<LiveAlert, 'eventId'>, eventId: string | null | undefined): boolean =>
+  Boolean(eventId) && alert.eventId?.toLowerCase() === eventId?.toLowerCase();
+
+function isForEvent(alert: LiveAlert, eventId: string | null | undefined): boolean {
+  if (!eventId || PLATFORM_KINDS.has(alert.kind)) return false;
+  if (alert.eventId) return isAlertOf(alert, eventId);
+  return ONSALE_PATH_KINDS.has(alert.kind) || Boolean(alert.dependency);
+}
+
+const isFiringSev1 = ({ alert }: AlertRow): boolean => alert.severity === 'SEV1' && alert.status === 'firing';
+
 export function groupAlerts(alerts: readonly LiveAlert[], eventId: string | null | undefined): AlertGroups {
   const { shown, foldedBy } = foldAlerts(alerts);
-  const mine = (a: LiveAlert) => !!eventId && a.eventId?.toLowerCase() === eventId.toLowerCase() && !PLATFORM_KINDS.has(a.kind);
-  const rows = shown.map((a) => ({ alert: a, folded: foldedBy.get(a.alertId) ?? [] }));
+  const rows = shown.map((a) => ({ alert: a, folded: foldedBy.get(a.alertId) ?? [] })).sort(byPriority);
+  const rest = rows.filter((r) => !isFiringSev1(r));
   return {
-    event: rows.filter((r) => mine(r.alert)).sort(byPriority),
-    platform: rows.filter((r) => !mine(r.alert)).sort(byPriority),
+    sev1: rows.filter(isFiringSev1),
+    event: rest.filter((r) => isForEvent(r.alert, eventId)),
+    platform: rest.filter((r) => !isForEvent(r.alert, eventId)),
     counts: firingCounts(shown),
   };
 }

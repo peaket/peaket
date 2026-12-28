@@ -5,24 +5,26 @@
 // 값은 model/booking-restriction.ts의 restrictionSummaryOf가 만들고, 이 파일은 글자 노드·링크로만 그린다.
 import { Link } from 'react-router';
 import { kstText } from '../model/fraud-summary';
-import { statusOf, type ApprovalView } from '../model/live';
+import { StaffName } from '@/features/staff-name';
+import { shortRef, statusBadge, statusOf, type ApprovalView } from '../model/live';
 import type { RestrictionSummary } from '../model/booking-restriction';
+import { Requester } from './Requester';
 
 export function BookingRestrictionCard({ view, summary }: { view: ApprovalView; summary: RestrictionSummary | null }) {
   if (!summary) return null;
   return (
-    <article className="cs-approval-card" data-kind="BOOKING_RESTRICTION">
-      <header>
-        <strong>예매 제한</strong>
-        <span className="badge">{statusOf(view.status)}</span>
+    <article className="col" style={{ gap: 12 }} data-kind="BOOKING_RESTRICTION">
+      <header className="row wrap" style={{ gap: 8 }}>
+        <h3 className="t-lg fw-b">예매 제한</h3>
+        <span className={statusBadge(view.status)}>{statusOf(view.status)}</span>
         <span className="badge badge-outline">{summary.heading}</span>
       </header>
       <p className="t-sm fw-b">{summary.resultText}</p>
-      <dl className="kv">
+      <dl className="kv cs-approval-facts">
         <dt>대상</dt>
         <dd>
-          <span className="mono t-xs">{summary.targetRef}</span>{' '}
-          <Link to={summary.targetHref}>{summary.targetLinkLabel}</Link>
+          {shortRef(summary.targetRef)}{' '}
+          <Link className="link" to={summary.targetHref}>{summary.targetLinkLabel}</Link>
         </dd>
         <dt>사유 범주</dt>
         <dd>{summary.reasonCategory}</dd>
@@ -30,10 +32,10 @@ export function BookingRestrictionCard({ view, summary }: { view: ApprovalView; 
         <dd style={{ whiteSpace: 'pre-wrap' }}>{summary.reasonText}</dd>
         <dt>요청</dt>
         <dd>
-          {summary.requesterText} · {summary.requestedAtText}
+          {view.requestedBy.role === 'system' ? summary.requesterText : <Requester view={view} />} · {summary.requestedAtText}
         </dd>
         <dt>확인</dt>
-        <dd>{summary.confirmation}</dd>
+        <dd>{view.approvals[0] ? <StaffName accountId={view.approvals[0]} /> : summary.confirmation}</dd>
         <dt>승인 기한</dt>
         <dd>{summary.dueText}</dd>
       </dl>

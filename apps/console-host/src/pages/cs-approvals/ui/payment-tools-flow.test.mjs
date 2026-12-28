@@ -16,9 +16,9 @@ const DRAFT = { 대상: uuid(1), '주문 ID': uuid(2), '취소 ID': uuid(3), 시
 const BODY = { domain: 'TICKET', targetId: uuid(1), orderId: uuid(2), cancellationId: uuid(3), attempt: 2, amount: 12_000, reason: '결제사 시간 초과' };
 const accepted = (kind, approvalId = 'ap-new') => done(202, { approvalId, kind, status: 'PENDING_APPROVAL' });
 const lookupAnswer = (over = {}) => ({
-  payment: { paymentId: uuid(9), orderId: uuid(2), pg: 'TOSS', paymentRef: 'ref-1', amount: 50_000, cancelledAmount: 12_000, status: 'PAID' },
-  cancellations: [{ idemKey: 'cancel-1', attempt: 1, amount: 12_000, status: 'FAILED', expectedBalance: 38_000, failReason: 'TIMEOUT', createdAt: '2026-12-25T00:00:00.000Z', canceledAt: null }],
-  lookup: { outcome: 'FOUND', statusNormalized: 'PARTIAL', totalAmount: 50_000, balanceAmount: 38_000, cancelSummary: { known: true, successfulAmounts: [5_000, 7_000], pending: false }, raw: { note: '<b>가림</b>' }, rawTruncated: true },
+  payment: { paymentId: uuid(9), orderId: uuid(2), pg: 'TOSS', paymentRef: 'ref-1', amount: 50_000, cancelledAmount: 12_000, status: 'PARTIAL_CANCELED' },
+  cancellations: [{ idemKey: 'cancel-1', cancellationId: uuid(3), attempt: 1, amount: 12_000, status: 'FAILED', expectedBalance: 38_000, failReason: 'SUPERSEDED', createdAt: '2026-12-25T00:00:00.000Z', canceledAt: null }],
+  lookup: { outcome: 'FOUND', statusNormalized: 'PARTIAL_CANCELED', totalAmount: 50_000, balanceAmount: 38_000, cancelSummary: { known: true, successfulAmounts: [5_000, 7_000], pending: false }, raw: { note: '<b>가림</b>' }, rawTruncated: true },
   ...over,
 });
 
@@ -35,7 +35,7 @@ async function openTools(t, routes = {}) {
     screen: async () => {
       const { ConnectedPage } = await import('./ConnectedPage.tsx');
       const element = createElement(ConnectedPage);
-      const router = createMemoryRouter([{ path: '/cs/approvals', element }, { path: '/cs/approvals/:approvalId', element }], { initialEntries: ['/cs/approvals'] });
+      const router = createMemoryRouter([{ path: '/cs/approvals', element }, { path: '/cs/approvals/:approvalId', element }], { initialEntries: ['/cs/approvals?tab=tools'] });
       return createElement(QueryClientProvider, { client: await freshQueryClient() }, createElement(RouterProvider, { router }));
     },
   });
@@ -79,8 +79,8 @@ test('R-T55 ③ 조회 결과는 금액·취소 줄과 가린 원문을 글자�
   await s.lookUp();
   assert.equal(s.server.calls.find((c) => c.path === LOOKUP).query, `?orderId=${uuid(2)}`);
   const text = s.part('lookup').querySelectorAll('td').map((n) => n.children.join(''));
-  assert.deepEqual(text, [uuid(9), uuid(2), 'TOSS', 'ref-1', '50,000원', '12,000원', 'PAID', 'cancel-1', '1', '12,000원', 'FAILED', '38,000원', 'TIMEOUT']);
-  for (const line of ['정규화 상태 PARTIAL', '결제사 총액 50,000원 · 남은 금액 38,000원', '취소 요약 성공 합 12,000원 · 모양 앎 예 · 대기 없음', '원문이 커서 요약만 표시합니다']) assert.ok(s.text().includes(line), line);
+  assert.deepEqual(text, [uuid(9), uuid(2), '토스페이먼츠', 'ref-1', '50,000원', '12,000원', '일부 취소', uuid(3), '1', '12,000원', '실패', '38,000원', '새 시도로 바뀜']);
+  for (const line of ['상태 일부 취소', '결제사 총액 50,000원 · 남은 금액 38,000원', '결제사에서 끝난 취소 합 12,000원', '원문이 커서 요약만 표시합니다']) assert.ok(s.text().includes(line), line);
   assert.equal(s.all((n) => n.tag === 'pre')[0].children.join(''), JSON.stringify({ note: '<b>가림</b>' }, null, 2));
   await s.change(s.box('lookup', '결제 ID'), 'x');
   assert.equal(s.part('lookup').querySelectorAll('td').length, 0);
@@ -130,10 +130,9 @@ const TOOLS = [
   { button: '원장 정리 요청', path: CORRECTION, kind: 'PAYMENT_LEDGER_CORRECTION', text: '원장 정리 요청을 만들었습니다. commander가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' },
 ];
 for (const { button, path, kind, text } of TOOLS) {
-  test(`R-T55 ③ [${button}]은 제 경로로 한 번만 보내고, 만든 뒤에는 두 단추를 잠그고 목록을 다시 읽는다`, async (t) => {
+  test(`R-T55 ③ [${button}]은 제 경로로 한 번만 보내고, 만든 뒤에는 두 단추를 잠근다`, async (t) => {
     const sending = held(accepted(kind));
     const s = await openTools(t, { [`POST ${path}`]: sending });
-    const lists = s.server.count('GET', LIST);
     await s.fill();
     await s.click(s.button(button));
     for (const other of TOOLS) assert.equal(s.button(other.button).props.disabled, true);
@@ -144,7 +143,6 @@ for (const { button, path, kind, text } of TOOLS) {
     assert.deepEqual([one.body, more.length, s.server.writes().length], [BODY, 0, 1]);
     assert.match(one.key, /^[0-9a-f-]{36}$/);
     for (const other of TOOLS) assert.equal(s.button(other.button).props.disabled, true);
-    assert.equal(s.server.count('GET', LIST), lists + 1);
     assert.equal(s.buttons('상세 열기').length, 1);
     // 초안을 고치면 새 요청을 만들 수 있다
     await s.change(s.box('request', '금액'), '13000');

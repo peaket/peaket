@@ -75,8 +75,8 @@ function DecisionForm({ decision, busy, onCancel, onDecide }: { decision: Return
   return (
     <div className="col" style={{ gap: 8 }} role="group" aria-label={DECISION_LABELS[decision]}>
       <label className="field">
-        <span className="field-label">판단한 까닭(필수, 1,000자까지. 구매자에게 보이지 않습니다. 이름·연락처는 적지 않습니다)</span>
-        <textarea className="input" rows={3} value={reason} autoFocus autoComplete="off" aria-invalid={issue ? 'true' : undefined} aria-describedby={issue ? issueId : undefined} onChange={(e) => setReason(e.target.value)} />
+        <span className="label">판단한 까닭(필수, 1,000자까지. 구매자에게 보이지 않습니다. 이름·연락처는 적지 않습니다)</span>
+        <textarea className="textarea" rows={3} value={reason} autoFocus autoComplete="off" aria-invalid={issue ? 'true' : undefined} aria-describedby={issue ? issueId : undefined} onChange={(e) => setReason(e.target.value)} />
       </label>
       {issue ? (
         <p className="t-sm" role="alert" id={issueId}>

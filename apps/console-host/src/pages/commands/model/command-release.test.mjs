@@ -75,7 +75,7 @@ test('F-03-4 T12 ③-3 commander의 해제는 재인증(OPS_COMMAND) 토큰을 �
 test('F-03-4 T12 ③-4 해제를 ACKED로 마친 카드에는 되돌리기 단추가 없다(되돌리기는 409 command-not-revertible)', async () => {
   const { createElement } = await import('react');
   const { renderToString } = await import('react-dom/server');
-  const { MemoryRouter } = await import('react-router');
+  const { MemoryRouter } = await import('../../dashboard/ui/board.test.app.mjs');
   const { CommandCard } = await import('../ui/connected/CommandCard.tsx');
   const { commandCardState } = await import('./card-state.ts');
   const d = releaseState({ state: 'ACKED', delivery: { kind: 'ACK', ackedCount: 2, targetCount: 2, unackedTargets: [] } });
@@ -94,7 +94,7 @@ test('F-03-4 T12 ③-4 해제를 ACKED로 마친 카드에는 되돌리기 단�
 test('F-03-4 T12 ③-5 commander 데스크톱 카탈로그의 명령 6 카드에는 새 결제 진입 정지를 여는 단추가 있고, operator에게는 살아 있는 단추가 아니다', async () => {
   const { createElement } = await import('react');
   const { renderToString } = await import('react-dom/server');
-  const { MemoryRouter } = await import('react-router');
+  const { MemoryRouter } = await import('../../dashboard/ui/board.test.app.mjs');
   const { CommandCatalog } = await import('../ui/connected/CommandCatalog.tsx');
   const noop = () => undefined;
   const draw = (role) => renderToString(createElement(MemoryRouter, { initialEntries: [`/commands?event=${E}`] }, createElement(CommandCatalog, { role, layout: 'desktop', onPick: noop })));

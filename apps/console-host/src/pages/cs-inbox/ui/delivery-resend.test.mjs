@@ -137,8 +137,7 @@ test('N-T30 ⑩ 보내는 동안에는 창을 닫지도 다른 배송을 열지�
   await reauth(s);
   const box = dialog(s);
   assert.deepEqual([inside(s, box, '보내는 중…'), inside(s, box, '취소'), inside(s, rowOf(s, 'd2'), '다시 보내기')].map((b) => b.props.disabled), [true, true, true]);
-  box.props.onKeyDown({ key: 'Escape', preventDefault: () => {} });
-  await s.settle();
+  await s.key('Escape');
   assert.ok(dialog(s));
   answer.release();
   await s.until(() => s.alerts().includes('알림 발송기에 닿지 못했습니다'), '오류');
@@ -163,11 +162,10 @@ test('N-T30 ⑩ 다른 배송을 열면 사유가 비고 그 배송으로 보내
   assert.deepEqual(resends(s).map((c) => [c.path, JSON.parse(c.body).reason]), [[`${LIST}/d2/resends`, '둘째 배송의 사유']]);
 });
 
-test('N-T30 ⑩ cs_agent의 다시 보내기는 꺼져 있고 까닭이 이어지며, 연락처와 주문은 가린 값만 보인다', async (t) => {
-  const s = await openPanel(t, deliveryServer({}, [delivery('d1', { recipient: 'real@example.com', orderId: 'order-real-1234' })]), 'cs_agent');
-  const button = inside(s, rowOf(s, 'd1'), '다시 보내기');
-  assert.equal(button.props.disabled, true);
-  assert.match(s.described(button), /CS 책임자\(cs_lead\)만/);
+test('N-T30 ⑩ cs_agent에게는 줄마다 꺼진 단추 대신 까닭이 표 위에 한 번만 있고, 연락처와 주문은 가린 값만 보인다', async (t) => {
+  const s = await openPanel(t, deliveryServer({}, [delivery('d1', { recipient: 'real@example.com', orderId: 'order-real-1234' }), delivery('d2')]), 'cs_agent');
+  assert.deepEqual(s.buttons('다시 보내기'), []);
+  assert.equal(s.text().split('다시 보내기는 CS 책임자(cs_lead)만 합니다').length - 1, 1);
   assert.ok(s.text().includes('d1***@example.com') && s.text().includes('****1234'));
   assert.ok(!s.text().includes('real'));
 });

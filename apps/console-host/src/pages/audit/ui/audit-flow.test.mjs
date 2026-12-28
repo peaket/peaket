@@ -17,7 +17,7 @@ const command = (commandId, over = {}) => ({
   type: 'KILL_SWITCH',
   state: 'PENDING_APPROVAL',
   reason: `${commandId} 사유`,
-  requestedBy: { displayName: '수진', role: 'commander' },
+  requestedBy: { adminAccountId: 'acc-1', displayName: null, role: 'commander' },
   approvals: [],
   createdAt: ago(10 * SECOND),
   ...over,
@@ -48,12 +48,14 @@ const auditServer = (role = 'commander', routes = {}) =>
 async function openAudit(t, server, over = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const s = await openConsolePage(t, { server, module: 'pages/audit/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/audit', ...over });
-  await s.until(() => !s.text().includes('불러오는 중') && server.count('GET', `${CHECKPOINTS}/${CP}/verification`) === 1, '읽기');
+  await s.until(() => !s.text().includes('불러오는 중') && !s.text().includes('확인하는 중') && server.count('GET', `${CHECKPOINTS}/${CP}/verification`) === 1, '읽기');
   await s.settle();
   return s;
 }
-const rows = (s) => s.all((n) => n.getAttribute('role') === 'listitem');
-const row = (s, reason) => rows(s).find((n) => textOf(n).includes(reason));
+/** 표의 줄(머리글은 뺀다) */
+const rows = (s) => s.all((n) => n.tag === 'tr' && n.querySelector('td'));
+/** 그 줄의 상세 열기 단추 */
+const row = (s, reason) => rows(s).find((n) => textOf(n).includes(reason))?.querySelector('button');
 const field = (s, label) => {
   const [box] = s.all((n) => n.tag === 'label' && textOf(n).startsWith(label));
   return flat(box).find((n) => ['select', 'input'].includes(n.tag));
@@ -65,18 +67,16 @@ const recordRadios = (s) => s.all((n) => n.tag === 'input' && n.getAttribute('na
 const recordRadio = (s, seq) => recordRadios(s).find((n) => n.getAttribute('value') === String(seq));
 const pick = (s, seq) => s.change(recordRadio(s, seq), true);
 const player = (s) => s.all((n) => n.getAttribute('aria-labelledby') === 'replay-h')[0];
-const elapsed = (s) => textOf(flat(player(s)).find((n) => n.getAttribute('aria-live') === 'polite'));
+const elapsed = (s) => textOf(flat(player(s)).find((n) => n.getAttribute('aria-live') !== null));
 const slider = (s) => flat(player(s)).find((n) => n.getAttribute('type') === 'range');
 
-test('F-03-7 T20-1 viewer가 기록을 고르면 상세를 묻지 않고 볼 수 있는 역할만 알리며, 검증 묶음 단추가 없거나 눌리지 않는다', async (t) => {
+test('F-03-7 T20-1 viewer가 기록을 고르면 상세를 묻지 않고 볼 수 있는 역할만 알리며, 검증 묶음 단추 대신 까닭을 보인다', async (t) => {
   const s = await openAudit(t, auditServer('viewer'));
   await s.click(row(s, 'cmd-1'));
   assert.ok(s.text().includes('상세는 operator·commander만 볼 수 있습니다'));
   assert.equal(s.server.count('GET', `${COMMANDS}/cmd-1`), 0);
-  assert.equal(s.buttons('검증 묶음').length, 0);
-  const send = s.button('검증 묶음 내보내기');
-  assert.ok(isOff(send));
-  assert.equal(send.getAttribute('title'), '검증 묶음 내보내기는 commander만 할 수 있습니다');
+  assert.equal(s.buttons('검증 묶음 내보내기').length, 0);
+  assert.ok(s.text().includes('검증 묶음은 commander만 내보낼 수 있습니다'), '까닭이 늘 보인다');
 });
 
 test('F-03-7 T20-2 다른 기록을 고르면 그 상세로 바뀌고, 앞 기록의 늦은 상세가 덮지 않는다', async (t) => {
@@ -113,7 +113,7 @@ test('F-03-7 T20-4 기간·행위자·종류·검색은 표와 리플레이에 �
   assert.ok(textOf(player(s)).includes('2개 사건'), '접수 하나와 체크포인트 하나');
   await s.click(row(s, 'cmd-1'));
   await s.click(s.button('명단 다운로드 기록'));
-  assert.ok(s.text().includes('원천 연결 전') && rows(s).length === 0);
+  assert.ok(s.text().includes('파트너 콘솔의 정산·명단 화면') && rows(s).length === 0);
   await s.click(s.button('감사 로그'));
   assert.deepEqual([field(s, '기간').value, field(s, '종류').value, field(s, '검색').value], ['all', 'KILL_SWITCH', 'cmd-1']);
   assert.equal(row(s, 'cmd-1').getAttribute('aria-current'), 'true');
@@ -135,15 +135,16 @@ test('F-03-7 T20-5 재생은 다른 탭에 있는 동안에도 흐르고 마지�
   assert.ok(s.button('재생'), '옮기면 멈춘다');
   await pass(SECOND);
   assert.ok(elapsed(s).startsWith('00:00:00 /'));
-  await s.click(s.button('2×'));
+  await s.change(flat(player(s)).find((n) => n.tag === 'select'), 10);
   await s.click(s.button('재생'));
   await s.click(s.button('명단 다운로드 기록'));
   await pass(500);
   await s.click(s.button('감사 로그'));
-  assert.ok(elapsed(s).startsWith('00:00:01 /'), `2배로 0.5초: ${elapsed(s)}`);
-  await pass(SECOND);
-  assert.ok(elapsed(s).startsWith('00:00:02 /'));
+  assert.ok(elapsed(s).startsWith('00:00:02 /'), `열 배로 0.5초: ${elapsed(s)}`);
   assert.ok(s.button('재생'), '끝에서 멈춘다');
+  await s.click(s.button('재생'));
+  assert.ok(elapsed(s).startsWith('00:00:00 /'), '끝에서 누르면 처음부터 다시 재생한다');
+  assert.ok(s.button('일시정지'));
 });
 
 test('F-03-7 T20-6 C-T39 검증 묶음은 적은 사유로 한 번만 보내고, 거절되면 창과 사유가 남으며, 받으면 파일로 내려받고 알린다', async (t) => {
@@ -151,7 +152,7 @@ test('F-03-7 T20-6 C-T39 검증 묶음은 적은 사유로 한 번만 보내고,
   const s = await openAudit(t, auditServer('commander', { [`POST ${BUNDLE}`]: denied }));
   await s.click(row(s, 'cmd-1'));
   await pick(s, 57);
-  await s.click(s.button('검증 묶음'));
+  await s.click(s.button('검증 묶음 내보내기'));
   assert.ok(isOff(inDialog(s, '검증 묶음 내보내기')), '사유가 없으면 보내지 못한다');
   await s.change(reasonOf(s), '  분쟁 자료 요청  ');
   await s.click(inDialog(s, '검증 묶음 내보내기'));
@@ -169,25 +170,48 @@ test('F-03-7 T20-6 C-T39 검증 묶음은 적은 사유로 한 번만 보내고,
   assert.deepEqual(sent.map((c) => [c.path, JSON.parse(c.body)]), Array(2).fill([BUNDLE, { reason: '분쟁 자료 요청', seq: 57 }]));
 });
 
-test('F-03-7 T20-7 휴대폰 배치에는 리플레이가 없고 검증 묶음은 태블릿이나 데스크톱에서 하라고 알린다', async (t) => {
+test('F-03-7 T20-7 휴대폰 배치에는 리플레이가 없고, 고른 기록은 목록 대신 상세로 열리며, 검증 묶음은 태블릿이나 데스크톱에서 하라고 알린다', async (t) => {
   const s = await openAudit(t, auditServer(), { wide: false });
   assert.equal(player(s), undefined);
-  assert.ok(isOff(s.button('검증 묶음 내보내기')));
-  assert.match(s.button('검증 묶음 내보내기').getAttribute('title'), /태블릿이나 데스크톱/);
+  assert.equal(s.all((n) => n.tag === 'table').length, 0);
+  await s.click(s.buttons('판매 일시정지')[0]);
+  assert.equal(s.buttons('검증 묶음 내보내기').length, 0);
+  assert.match(s.text(), /검증 묶음 내보내기는 태블릿이나 데스크톱에서 합니다/);
+  await s.click(s.button('목록으로'));
+  assert.equal(s.buttons('판매 일시정지').length, 1);
 });
 
-test('F-03-7 T20-8 내용이 같은 새로 고침도 받은 시각을 바꿔, 늦어진 공개 앵커를 검증됨으로 두지 않는다', async (t) => {
-  const s = await openAudit(t, auditServer());
+test('F-03-7 T20-8 내용이 같은 새로 고침도 받은 시각을 바꿔, 게시하지 못한 채 6시간이 지난 공개 앵커를 지연으로 바꾼다', async (t) => {
+  const unpublished = { checkpointId: CP, fromSeq: 41, toSeq: 80, no: 7, reason: 'DAILY:2026-12-27', createdAt: ago(9 * SECOND), publishedAt: null };
+  const s = await openAudit(t, auditServer('commander', { [`GET ${CHECKPOINTS}`]: ok({ items: [unpublished] }) }));
+  assert.ok(s.text().includes('게시 대기'));
   t.mock.timers.setTime(NOW + 7 * HOUR);
   await s.click(s.button('새로 고침'));
   await s.until(() => s.text().includes('6시간 넘게'), '앵커 지연');
+});
+
+test('SCR-031 ⑤ 검증 결과를 읽지 못하면 검증됨이라고 적지 않는다', async (t) => {
+  const s = await openAudit(t, auditServer('commander', { [`GET ${CHECKPOINTS}/${CP}/verification`]: status(403, 'forbidden') }));
+  assert.ok(s.text().includes('검증 결과 모름'));
+  assert.equal(s.text().includes('감사 체인 검증됨'), false);
+});
+
+test('SCR-031 ⑥ 공개 체크포인트만 서버에 묻고, 100건이 넘는 기록은 커서로 이어 읽는다', async (t) => {
+  const page = (req) => (new URLSearchParams(req.query).get('cursor') === 'next-1' ? ok({ items: [command('cmd-3')], nextCursor: null }) : ok({ items: LIST.slice(0, 2), nextCursor: 'next-1' }))(req);
+  const s = await openAudit(t, auditServer('operator', { [`GET ${COMMANDS}`]: page }));
+  const [checkpoints] = s.server.calls.filter((c) => c.path === CHECKPOINTS);
+  assert.equal(new URLSearchParams(checkpoints.query).get('publicOnly'), 'true');
+  assert.equal(rows(s).length, 2);
+  await s.click(s.button('더 오래된 기록 보기'));
+  await s.until(() => rows(s).length === 3, '다음 쪽');
+  assert.equal(s.buttons('더 오래된 기록 보기').length, 0);
 });
 
 test('C-T39 T20-9 어느 단추로 다시 열어도 앞 시도의 오류가 없고, 내보낸 뒤의 창은 앞 사유를 비운다', async (t) => {
   const s = await openAudit(t, auditServer('commander', { [`POST ${BUNDLE}`]: status(409) }));
   await s.click(row(s, 'cmd-2'));
   await pick(s, 63);
-  await s.click(s.button('검증 묶음'));
+  await s.click(s.button('검증 묶음 내보내기'));
   await s.change(reasonOf(s), '분쟁 자료');
   await s.click(inDialog(s, '검증 묶음 내보내기'));
   await s.until(() => s.alerts() !== '', '오류');
@@ -198,7 +222,7 @@ test('C-T39 T20-9 어느 단추로 다시 열어도 앞 시도의 오류가 없�
   s.server.routes[`POST ${BUNDLE}`] = done(201, {});
   await s.click(inDialog(s, '검증 묶음 내보내기'));
   await s.until(() => !dialog(s), '내보냄');
-  await s.click(s.button('검증 묶음'));
+  await s.click(s.button('검증 묶음 내보내기'));
   assert.equal(reasonOf(s).value, '');
 });
 
@@ -224,9 +248,8 @@ test('C-T39 T20-11 기록을 고르지 않았거나 다른 명령으로 옮기�
   const s = await openAudit(t, auditServer());
   const blocked = (why) => {
     assert.ok(s.text().includes(why), why);
-    assert.ok(isOff(s.button('검증 묶음')) && isOff(s.button('검증 묶음 내보내기')));
+    assert.ok(isOff(s.button('검증 묶음 내보내기')));
   };
-  blocked('왼쪽에서 기록을 고르세요');
   await s.click(row(s, 'cmd-1'));
   blocked('내보낼 감사 기록을 고르세요');
   await pick(s, 52);
@@ -247,7 +270,7 @@ for (const [name, auditRecords, seq, why] of [
     await s.click(row(s, 'cmd-1'));
     if (seq !== null) await pick(s, seq);
     assert.ok(s.text().includes(why), s.text());
-    assert.ok(isOff(s.button('검증 묶음')) && isOff(s.button('검증 묶음 내보내기')));
+    assert.ok(isOff(s.button('검증 묶음 내보내기')));
   });
 }
 

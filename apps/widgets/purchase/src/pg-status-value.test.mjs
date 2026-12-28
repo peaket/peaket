@@ -71,3 +71,19 @@ test('OPS-140-W2-3 값이 없거나 source-unavailable이면 기존 결제사 �
     assert.equal(text.fallback.status, '지표 없음', name);
   }
 });
+
+test('SCR-029 한도 사용률은 돌고 있는 호출 ÷ 지금 허용하는 수이고, 남겨 둔 상한 비율(평소 100)을 쓰지 않는다', () => {
+  const use = (o) => pgStatusTextOf(valueOf([row({ limitRatio: 100, ...o })])).primary.limitUse;
+  assert.equal(use({ inflight: 3, concurrencyLimit: 12 }), '25%');
+  assert.equal(use({ inflight: 3, concurrencyLimit: null }), DASH);
+  assert.equal(use({ inflight: null, concurrencyLimit: 12 }), DASH);
+  assert.equal(use({ inflight: 3, concurrencyLimit: 0 }), DASH);
+});
+
+test('SCR-029 회차의 결제사 배정을 모르므로 기본·대체라고 적지 않고, 호출이 많은 결제사부터 보인다. 쓰지 않는 시험 결제사는 뺀다', () => {
+  const text = pgStatusTextOf(valueOf([row({ pg: 'SIMULATOR', inflight: 0 }), row({ pg: 'PORTONE', inflight: 1 }), row({ pg: 'TOSS', inflight: 7, approvalRatio: 0.992 })]));
+  assert.equal(text.primary.name, '토스페이먼츠');
+  assert.equal(text.primary.approval, '99.2%');
+  assert.deepEqual(text.fallback, { name: '포트원', status: '진행 중 호출 1건' });
+  assert.equal(stringsOf(text).some((s) => /기본|대체/.test(s)), false);
+});

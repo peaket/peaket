@@ -276,25 +276,12 @@ export function tabsFor(detail: FanDetail | null, role: OpsRole): { key: FanTab;
   ];
 }
 
-export const statusLabel = (status: string): string => ({ ACTIVE: '정상', WITHDRAWAL_PENDING: '탈퇴 유예', MERGED: '병합됨', DELETED: '삭제됨' })[status] ?? status;
+export const statusLabel = (status: string): string => ({ ACTIVE: '정상', WITHDRAWAL_PENDING: '탈퇴 유예', MERGED: '병합됨', DELETED: '삭제됨' })[status] ?? '확인 필요';
 export const statusBadge = (status: string): string => (status === 'ACTIVE' ? 'badge badge-success' : status === 'MERGED' || status === 'DELETED' ? 'badge badge-outline' : 'badge badge-warning');
 export const fieldLabel = (f: UnmaskField): string => ({ NAME: '이름', PHONE: '휴대폰 번호', EMAIL: '이메일' })[f];
 export const directionLabel = (d: string): string => (d === 'RECEIVED' ? '받음' : '보냄');
-export const caseKindLabel = (kind: string): string =>
-  ({
-    INQUIRY: '문의',
-    DISPUTE: '분쟁',
-    MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
-    STATEMENT_DISPUTE: '정산 이의',
-    REFUND_ACCOUNT_PENDING: '환불 계좌 확인',
-    RETURN_DELAYED: '반품 지연',
-    TICKET_NOT_ISSUED: '미발권',
-    // 닫힌 주문에 과금(PRF-175, ADR-0400, d5 §7.6 건 종류 표의 이름)
-    CHARGED_ON_CLOSED_ORDER: '닫힌 주문에 과금',
-    REFUND_FAILED: '환불 실패',
-  })[kind] ?? kind;
-export const caseStatusLabel = (s: string): string => ({ OPEN: '열림', IN_PROGRESS: '진행 중', RESOLVED: '해결' })[s] ?? s;
-export const dueStateLabel = (s: string): string => ({ ON_TRACK: '정상', DUE_SOON: '1영업일 안', OVERDUE: '기한 넘김', NONE: '기한 없음' })[s] ?? s;
+export const caseStatusLabel = (s: string): string => ({ OPEN: '열림', IN_PROGRESS: '진행 중', RESOLVED: '해결' })[s] ?? '확인 필요';
+export const dueStateLabel = (s: string): string => ({ ON_TRACK: '정상', DUE_SOON: '1영업일 안', OVERDUE: '기한 넘김', NONE: '기한 없음' })[s] ?? '확인 필요';
 
 export function kstDateTime(iso: string): string {
   if (!iso) return '—';

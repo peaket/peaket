@@ -14,7 +14,7 @@ export function InquiryRetentionPanel({ retention, editable, busy, error, onSave
       {editable ? (
         <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
           <label className="field" style={{ flex: '1 1 240px' }}>
-            <span className="field-label">보전 표시(표시한 동안 기한이 지나도 지우지 않습니다)</span>
+            <span className="label">보전 표시(표시한 동안 기한이 지나도 지우지 않습니다)</span>
             <select className="input" value={choice} onChange={(e) => setChoice(e.target.value === 'DISPUTE' || e.target.value === 'INVESTIGATION' ? e.target.value : '')}>
               <option value="">표시 없음</option>
               <option value="DISPUTE">{HOLD_LABEL.DISPUTE}</option>

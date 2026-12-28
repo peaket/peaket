@@ -116,7 +116,7 @@ test('GAT-360 ① 입장 시작·마감이 없거나 단계 값이 계약 밖이
 
   const outsideContract = entryScheduleOf({ stage: 'rehearsal', schedule: SCHEDULE });
   assert.equal(outsideContract.stage, null);
-  assert.equal(outsideContract.unavailable, '회차 단계 값이 계약에 없습니다');
+  assert.equal(outsideContract.unavailable, '모르는 회차 단계입니다');
 });
 
 test('GAT-360 ① 단계는 입장 시각과 지금으로 가르고, 시각이 없으면 서버 단계로 대신 가른다', () => {
@@ -149,10 +149,10 @@ test('GAT-360 ② 5xx·네트워크 오류를 까닭으로 남기고, 다시 읽
   const none = entrySnapshotOf(failed({ status: 503, type: 'readiness-source-unavailable' }), failed(new Error('offline')));
   assert.equal(none.schedule, null);
   assert.equal(none.alerts, null);
-  assert.match(none.scheduleError, /core-svc 판매 설정/);
-  assert.match(none.alertsError, /네트워크 오류/);
+  assert.equal(none.scheduleError, '회차 일정을 받지 못했습니다(서버 오류)');
+  assert.equal(none.alertsError, '입장 경보 목록을 받지 못했습니다(서버에 연결하지 못함)');
   assert.equal(entryLiveHasAny(none), false);
-  assert.match(entryLiveFailureText(none), /회차 단계/);
+  assert.match(entryLiveFailureText(none), /회차 일정/);
   assert.match(entryLiveFailureText(none), /입장 경보/);
 
   const retried = entrySnapshotOf(got({ stage: 'entry', schedule: SCHEDULE }, NOW + 30_000), got({ seq: 1, items: [] }, NOW + 30_000));
@@ -167,7 +167,7 @@ test('GAT-360 ② 한쪽 원천만 실패하면 다른 쪽 값은 살리고 까�
   const alert = { alertId: 'a1', status: 'firing', startsAt: '2026-10-25T08:10:00Z', severity: 'SEV2', title: '스캐너가 2분 넘게 변경분을 받지 못했다', kind: 'hygiene', sourceKind: 'scanner-freshness:dev-1' };
   const partial = entrySnapshotOf(failed({ status: 500 }), got({ seq: 1, items: [alert] }));
   assert.equal(partial.schedule, null);
-  assert.match(partial.scheduleError, /HTTP 500/);
+  assert.match(partial.scheduleError, /회차 일정을 받지 못했습니다\(서버 오류\)/);
   assert.equal(partial.alerts.length, 1);
   assert.equal(entryLiveHasAny(partial), true);
 });
@@ -177,7 +177,7 @@ test('GAT-360 ② 다시 읽다 실패하면 앞서 받은 값을 두고, 읽은
   const alerts = { ...got({ seq: 1, items: [] }), error: new Error('offline') };
   const kept = entrySnapshotOf(readiness, alerts);
   assert.deepEqual(kept.alerts, []);
-  assert.match(kept.alertsError, /네트워크 오류/);
+  assert.match(kept.alertsError, /서버에 연결하지 못함/);
   assert.equal(kept.updatedAt, NOW);
   assert.equal(isEntryLiveHeld(readiness, alerts), true);
   assert.equal(isEntryLiveHeld(readiness, got({ items: [] })), false);

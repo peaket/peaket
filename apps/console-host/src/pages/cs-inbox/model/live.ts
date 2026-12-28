@@ -89,50 +89,7 @@ export function versionOfEtag(etag: string | null | undefined): number | null {
 /** PATCH If-Match 값 */
 export const ifMatchOf = (version: number): string => `"${version}"`;
 
-const KIND_LABELS: Readonly<Record<string, string>> = {
-  UNKNOWN_PAYMENT: '결제 상태 불명',
-  TICKET_NOT_ISSUED: '결제 뒤 미발권',
-  CHARGED_ON_CLOSED_ORDER: '닫힌 주문에 과금',
-  REFUND_FAILED: '환급 실패',
-  FLAGGED: '이상 표시',
-  REFUND_ACCOUNT_PENDING: '환불 대기',
-  COMPENSATION_PENDING: '배상 대기',
-  ABUSE_FLAG: '남용 표시',
-  APPEAL: '소명',
-  DISPUTE: '분쟁 접수',
-  INQUIRY: '문의',
-  CONTENT_REPORT: '게시물 신고',
-  RIGHTS_REQUEST: '권리 침해 삭제 요청',
-  VERIFICATION_APPEAL: '추가 검증 이의',
-  JUDGEMENT_PENDING: '판정 대기',
-  NOTIFICATION_UNDELIVERED: '알림 미도달',
-  // 대사 미완 결제가 풀린 뒤의 정산 조정 제안(ADR-0380 결정 7). 화면 이름은 [가정]
-  SETTLEMENT_ADJUSTMENT_SUGGESTED: '정산 조정 제안',
-  STATEMENT_DISPUTE: '정산 이의',
-  MINOR_CONTRACT_CANCEL: '미성년자 계약 취소',
-  SELLER_KYC_REQUIRED: 'KYC 필요',
-  PAYOUT_ERROR: '지급 요청 오류',
-  PAYOUT_FAILED: '지급 요청 실패',
-  PAYOUT_DELAYED: '지급 요청 지연',
-  PORTONE_PAYOUT_EXECUTION: '포트원 일괄 지급 실행',
-  PORTONE_LEDGER_MISMATCH: '포트원 원장 불일치',
-  PG_BALANCE_MISMATCH: '결제사 잔액 대사 차이',
-  SCANNER_UNREPORTED: '미보고 스캐너',
-  KOPIS_REPORT_FAILED: '전산망 전송 실패',
-  APPROVAL_EXECUTION_FAILED: '승인 업무 실행 실패',
-  RETURN_DELAYED: '반품 처리 지연',
-  FRAUD_OBJECTION_COMPENSATION: '부정 예매 이의 보상',
-};
-
-/** 건 종류 이름(d5 §7.6 건 종류 표). 모르는 값은 '기타 건' */
-export function kindLabel(kind: string): string {
-  return KIND_LABELS[kind] ?? '기타 건';
-}
-
-/**
- * 화면의 종류 필터: ops-svc가 받는 종류(ADR-0364 결정 4의 아홉과 F-07-5 ADR-0368 결정 5의 정산 이의). 넷 역할 모두의 목록에 나오는 종류다
- * (정산 이의는 CS 담당자에게 보이는 유일한 정산 건이고 operator·commander도 본다, d5 §7.6 '정산 건의 나눔', authz-matrix 정산서 행)
- */
+/** 화면의 종류 필터: ops-svc가 받는 종류 모두(2026-12-03 소유자 결정). 역할마다 보이는 종류는 filterKindsFor가 좁힌다 */
 export const FILTER_KINDS: readonly string[] = [
   'JUDGEMENT_PENDING',
   'DISPUTE',
@@ -146,7 +103,6 @@ export const FILTER_KINDS: readonly string[] = [
   'STATEMENT_DISPUTE',
   'CONTENT_REPORT',
   'RIGHTS_REQUEST',
-  // 2026-12-03 소유자 결정: 서버가 받는 CS 건 종류를 모두 거르기에 둔다
   'TICKET_NOT_ISSUED',
   'CHARGED_ON_CLOSED_ORDER',
   'INQUIRY',
@@ -160,6 +116,14 @@ export const FILTER_KINDS: readonly string[] = [
   'FRAUD_OBJECTION_COMPENSATION',
   // 굿즈 반품의 도착 확인이 늦은 건(ADR-0628)
   'RETURN_DELAYED',
+  'KOPIS_REPORT_FAILED',
+  'SELLER_KYC_REQUIRED',
+  'PAYOUT_ERROR',
+  'PAYOUT_FAILED',
+  'PAYOUT_DELAYED',
+  'PORTONE_PAYOUT_EXECUTION',
+  'PORTONE_LEDGER_MISMATCH',
+  'PG_BALANCE_MISMATCH',
 ];
 
 /**
@@ -182,9 +146,28 @@ export const SETTLEMENT_OPS_KINDS: ReadonlySet<string> = new Set([
   'PG_BALANCE_MISMATCH',
 ]);
 
-/** 승인 업무 실행 실패 건 가운데 운영 쪽 category(ADR-0364 결정 5, 리뷰 RV-04). 앞 하나는 operator·commander, 뒤 둘은 commander만 고친다 */
-export const OPS_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['PAYOUT_BATCH', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE']);
-const COMMANDER_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE']);
+/** 그 역할의 목록에 나오는 종류. CS 담당자에게는 지급·대사·KYC 건이 없다(d5 §7.6 '정산 건의 나눔') */
+export const filterKindsFor = (role: string): readonly string[] => (role === 'operator' || role === 'commander' ? FILTER_KINDS : FILTER_KINDS.filter((kind) => !SETTLEMENT_OPS_KINDS.has(kind)));
+
+/** 종류별 기한(d5 §7.6 건 종류 표의 '기한' 칸) */
+const DUE_GUIDE: readonly { due: string; kinds: string }[] = [
+  { due: '확인 4시간', kinds: '결제 뒤 미발권, 닫힌 주문에 과금' },
+  { due: '1영업일', kinds: '판정 대기, 이상 표시(취소 뒤 입장), 남용 표시, 권리 침해 삭제 요청, 불법 촬영물 신고, 알림 미도달' },
+  { due: '3영업일', kinds: '문의, 환급 실패, 환불 대기, 소명(양도 회수 소명은 입장 시작 전), 게시물 신고, 미성년자 계약 취소, 반품 처리 지연, 현장 확인·예외 통과 사후 검토, 부정 예매 이의 보상' },
+  { due: '진행 1영업일, 결과 3영업일', kinds: '미보고 스캐너' },
+  { due: '진행 3영업일, 결과 10영업일', kinds: '분쟁 접수, 정산 이의' },
+  { due: '10영업일', kinds: '추가 검증 이의, 배상 대기' },
+  { due: '원래 승인 업무의 기한', kinds: '승인 업무 실행 실패' },
+];
+const OPS_DUE_GUIDE: typeof DUE_GUIDE = [
+  { due: '당일', kinds: '포트원 원장 불일치, 포트원 일괄 지급 실행(15시까지)' },
+  { due: '2영업일', kinds: 'KYC 필요' },
+];
+export const dueGuideFor = (role: string): typeof DUE_GUIDE => (role === 'operator' || role === 'commander' ? [...DUE_GUIDE, ...OPS_DUE_GUIDE] : DUE_GUIDE);
+
+/** 승인 업무 실행 실패 건 가운데 운영 쪽 category(ADR-0364 결정 5, 리뷰 RV-04). 지급 묶음은 operator·commander, 나머지는 commander만 고친다 */
+export const OPS_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['PAYOUT_BATCH', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'FRAUD_ACTION']);
+const COMMANDER_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'FRAUD_ACTION']);
 
 /** 확인 결과에 따라 시스템이 닫는 종류(사람이 배정·진행·해결로 고치지 않는다, ADR-0422 결정 4) */
 const SYSTEM_MANAGED_KINDS: ReadonlySet<string> = new Set(['ABUSE_FLAG']);
@@ -216,12 +199,14 @@ export interface SystemRefundPanel {
 }
 
 // 안내 글: 미발권은 F-06-3 글 그대로, 닫힌 주문에 과금은 d5 처리 행동 칸을 옮긴 [가정](계획 BAT-011 '잔여 — 콘솔 CS 상세')
-const SYSTEM_REFUND_GUIDES: Readonly<Record<string, { guide: string; reissue: boolean }>> = {
+const SYSTEM_REFUND_GUIDES: Readonly<Record<string, { heading: string; guide: string; reissue: boolean }>> = {
   TICKET_NOT_ISSUED: {
+    heading: '결제 뒤 미발권',
     guide: '결제자는 환불을 받을 수 있습니다. 원인을 고쳐 발권할 수 있으면 [다시 발권]으로 발권 큐에 넣고, 환불을 원하거나 발권할 수 없으면 시스템 잘못 환불을 요청합니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.',
     reissue: true,
   },
   CHARGED_ON_CLOSED_ORDER: {
+    heading: '닫힌 주문에 과금',
     guide: '실패·만료·보상으로 끝난 주문에 결제가 늦게 들어왔습니다. 결제자에게 상황을 알리고 시스템 잘못 환불을 요청해 결제를 취소합니다. 이 건에는 다시 발권이 없습니다. 시스템 잘못 환불은 CS 책임자 1명이 승인합니다.',
     reissue: false,
   },
@@ -233,7 +218,7 @@ export function systemRefundPanelOf(kind: string, role: string, status: CaseStat
   if (!g || status === 'RESOLVED' || (role !== 'cs_agent' && role !== 'cs_lead')) return null;
   const lead = role === 'cs_lead';
   return {
-    heading: kindLabel(kind),
+    heading: g.heading,
     guide: g.guide,
     canReissue: g.reissue,
     canRefund: lead,
@@ -684,6 +669,19 @@ export function reviewActionsFor(detail: ReviewDetail, role: string): ReviewActi
   return [];
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TEMP_BLOCK_MAX_MS = 30 * DAY_MS;
+const kstDay = (ms: number): string => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/** 임시조치가 끝나는 날로 고를 수 있는 처음과 마지막 날(KST) */
+export const tempBlockDays = (nowMs: number): { min: string; max: string } => ({ min: kstDay(nowMs), max: kstDay(nowMs + TEMP_BLOCK_MAX_MS) });
+
+/** 고른 날(KST)이 끝나는 때. 마지막 날은 하루가 끝나기 전에 30일이 차므로 30일에서 맞춘다(기기 시계가 빠를 때를 위해 1분을 뺀다) */
+export const tempBlockEndsAt = (day: string, nowMs: number): string | undefined => {
+  const end = Date.parse(`${day}T23:59:59+09:00`);
+  return Number.isFinite(end) ? new Date(day === tempBlockDays(nowMs).max ? Math.min(end, nowMs + TEMP_BLOCK_MAX_MS - 60_000) : end).toISOString() : undefined;
+};
+
 /** 화면의 조치 확인. 사유 1~2,000자, TEMP_BLOCK은 위반 사유와 30일 이내 끝 시각이 필요하다 */
 export function reviewModerationPlan(input: ReviewActionInput, nowMs: number): { ok: true; body: { action: ReviewAction; reason: string; violation?: string; endsAt?: string } } | { ok: false; message: string } {
   const reason = input.reason.trim();
@@ -691,7 +689,7 @@ export function reviewModerationPlan(input: ReviewActionInput, nowMs: number): {
   if (input.action === 'TEMP_BLOCK') {
     if (!input.violation) return { ok: false, message: '위반 유형을 골라 주세요' };
     const ends = input.endsAt === undefined ? Number.NaN : Date.parse(input.endsAt);
-    if (!Number.isFinite(ends) || ends <= nowMs || ends > nowMs + 30 * 24 * 60 * 60 * 1000) return { ok: false, message: '끝 시각은 지금부터 30일 이내로 골라 주세요' };
+    if (!Number.isFinite(ends) || ends <= nowMs || ends > nowMs + TEMP_BLOCK_MAX_MS) return { ok: false, message: '끝 시각은 지금부터 30일 이내로 골라 주세요' };
     return { ok: true, body: { action: input.action, reason, violation: input.violation, endsAt: new Date(ends).toISOString() } };
   }
   if (input.action === 'BLOCK') {

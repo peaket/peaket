@@ -2,8 +2,8 @@
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import type { ApprovalRequest, ListOpsApprovalRequestsParams } from '@peaket/api-client/model';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { readOps } from './ops-read';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { cursorParam, nextCursorOf, readOps } from './ops-read';
 
 const APPROVALS = '/v1/ops/approval-requests';
 const DETAIL = '/v1/ops/approval-requests/';
@@ -15,6 +15,17 @@ export const approvalsQuery = (params: ListOpsApprovalRequestsParams) =>
     queryFn: ({ signal }) => readOps((ops) => ops.listOpsApprovalRequests(params, { signal })),
     ...FRESHNESS.decision,
   });
+
+/** 이어 받는 승인 업무 목록(승인 업무 화면). 승인·반려·철회 뒤에는 approvalsChanged가 받은 쪽까지 다시 읽는다 */
+export function approvalPagesQuery(params: Omit<ListOpsApprovalRequestsParams, 'cursor'>) {
+  return infiniteQueryOptions({
+    queryKey: [...apiKey(APPROVALS, { query: { ...params } }), 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps((ops) => ops.listOpsApprovalRequests({ ...params, ...cursorParam(pageParam) }, { signal })),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    ...FRESHNESS.decision,
+  });
+}
 
 export const approvalQuery = (approvalId: string) =>
   queryOptions({

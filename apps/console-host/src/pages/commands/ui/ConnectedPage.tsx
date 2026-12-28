@@ -1,236 +1,278 @@
-// SCR-030 연결 화면: 명령 1·3·6(결제 갈래)을 dry-run·재인증·2인 승인을 거쳐 내고, 받는 쪽 ack와 되돌리기를 명령 카드로 본다(F-03-4, OPS-390).
-// 목록·상세·승인·반려·다시 시도와 감사 체크포인트 탭은 BAT-465(GAT-300·GAT-310)에서 왔다.
-// - 역할은 서버(GET /v1/ops/auth/sessions/me)에서 읽는다. 미리보기 ?role=은 보드(?state=)에서만 쓴다. viewer는 목록만 보고 상세를 부르지 않는다.
+// SCR-030 운영 명령 연결 화면(d5 §7.3). 왼쪽 카탈로그에서 명령을 고르고, 오른쪽에서 단계를 따라 내거나 지금 걸린 명령·승인 대기·기록을 본다.
+// - 고른 명령은 주소(/commands/:commandId)가 정한다. 링크와 뒤로 가기로 같은 명령이 열린다.
+// - 역할은 서버(GET /v1/ops/auth/sessions/me)에서 읽는다. viewer는 목록만 보고 상세를 부르지 않는다. CS 역할은 이 화면을 쓰지 않는다.
 // - 갱신: 호스트가 연 늘 여는 흐름의 command 사건은 다시 읽기 방아쇠이고, 값은 REST로 다시 읽는다(model/command-sync.ts, ADR-0100).
 //   DISPATCHED인 동안은 3초마다 상세를 다시 읽는다(감독 결정 2026-11-23).
 // - 요청 흐름(재인증 OPS_COMMAND·멱등 키·막힘)은 model/command-actions.ts. 재인증 토큰은 대화상자에서 그 요청으로 바로 넘기고 화면 상태에 두지 않는다.
-// - 위 상태 바(자동 제어·단계)는 덮지 않는다(호스트가 받은 실제 값 그대로, 계획 1-11).
-// 이 파일은 목록·상세 읽기와 배치만 한다. 작성은 use-simple-command·MoreCommands, 고른 명령의 처리는 use-command-decisions·use-post-review, 감사 탭은 use-audit-checkpoints가 갖는다.
-// 디자인 보드(ui/Page.tsx의 BoardPage)는 ?state= 미리보기에 남기고, 실제 경로는 이 화면을 쓴다.
+// 이 파일은 읽은 것과 부품을 잇기만 한다. 디자인 보드(ui/Page.tsx의 BoardPage)는 ?state= 미리보기에 남기고, 실제 경로는 이 화면을 쓴다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLocation, useMatch, useNavigate } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
+import { useSelectedEvent, withEvent } from '@/features/event-picker';
+import { NoAccess } from '@/features/screen-access';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { useSelectedEvent } from '@/features/event-picker';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { useLiveHost } from '@/shared/model/live-host';
+import { activeCommandsChanged } from '../model/active-commands-query';
+import { lockOf } from '../model/applied-commands';
 import { createCommandActions } from '../model/command-actions';
-import type { CommandDraft, ConsoleRole } from '../model/command-form';
+import { commandAvailability, draftEventOf, isOperatorOrAbove, PHONE_BLOCKED, type CommandKind, type ConsoleRole } from '../model/command-form';
 import { syncCommands, type CommandSync } from '../model/command-sync';
-import { commandListFilterOf, stateLabel, typeLabel, type CommandRow } from '../model/commands';
+import { useActiveCommands } from '../model/use-active-commands';
+import { useApprovalsLink } from '../model/use-approvals-link';
 import { useAuditCheckpoints } from '../model/use-audit-checkpoints';
 import { useCommandDecisions } from '../model/use-command-decisions';
 import { useCommandDetail } from '../model/use-command-detail';
 import { useCommandList } from '../model/use-command-list';
 import { useCommandRunner } from '../model/use-command-runner';
 import { useCommandSubmit } from '../model/use-command-submit';
+import { useCompose } from '../model/use-compose';
+import { usePauseWatch } from '../model/use-pause-watch';
 import { usePostReview } from '../model/use-post-review';
 import { useReauthPrompt } from '../model/use-reauth-prompt';
-import { useSimpleCommand } from '../model/use-simple-command';
 import { useToast } from '../model/use-toast';
+import { AppliedCommands } from './AppliedCommands';
 import { AuditCheckpointsTab } from './AuditCheckpointsTab';
 import { AutoResumePrompt } from './AutoResumePrompt';
 import { CommandDialogs } from './CommandDialogs';
-import { CommandList } from './CommandList';
+import { CommandHistory } from './CommandHistory';
 import { CommandStrips } from './CommandStrips';
+import { ComposePanel } from './ComposePanel';
+import { AutomationStopSheet } from './connected/AutomationStopSheet';
 import { CommandCatalog } from './connected/CommandCatalog';
-import { KillSwitchConfirm } from './connected/KillSwitchConfirm';
-import { MoreCommands } from './connected/MoreCommands';
-import { SelectedCommand } from './SelectedCommand';
-import { SimpleCommandPanel } from './SimpleCommandPanel';
+import { PauseDialog } from './connected/PauseDialog';
+import { DetailPanel } from './DetailPanel';
+import { KillSwitchDialog } from './KillSwitchDialog';
+import { MyApprovals } from './MyApprovals';
 
 /** 재인증 대화상자 글(d5 §7.3 명령 3 ④ 재인증 칸) */
-const REAUTH_LINE = '실행 직전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다(5분 재인증 토큰).';
+const REAUTH_LINE = '실행 직전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다(5분 동안 한 번만 쓰는 확인).';
 
 /** 서버 세션의 역할. 아직 모르면 null, 읽지 못하면 가장 좁은 viewer로 본다(권한은 서버가 막는다, 계획 1-1) */
 function consoleRoleOf(session: ReturnType<typeof useOpsSession>['result']): ConsoleRole | null {
   if (session === null) return null;
-  const role = session.kind === 'session' ? session.session.role : null;
-  return role === 'commander' || role === 'operator' ? role : 'viewer';
+  return session.kind === 'session' ? session.session.role : 'viewer';
 }
-
-/** 상세 카드를 그리지 않을 때의 글 */
-function DetailPlaceholder({ canDetail, row, selectedId }: { canDetail: boolean; row: CommandRow | null; selectedId: string | null }) {
-  if (canDetail) return <p className="t-sm muted" style={{ marginTop: 12 }}>{selectedId ? '불러오는 중…' : '가운데 목록에서 명령을 고르세요.'}</p>;
-  if (!row) return <p className="t-sm muted" style={{ marginTop: 12 }}>viewer는 목록만 봅니다.</p>;
-  return (
-    <p className="t-sm" style={{ marginTop: 12 }}>
-      {typeLabel(row.type)} · {stateLabel(row.state)} — viewer는 목록만 봅니다.
-    </p>
-  );
-}
+const isCsRole = (role: ConsoleRole | null): role is 'cs_agent' | 'cs_lead' => role === 'cs_agent' || role === 'cs_lead';
 
 export function ConnectedPage() {
-  const layout = useLayout();
-  const [params] = useSearchParams();
-  const eventId = useSelectedEvent('commands');
-  // 목록 주소의 state·type(F-07-4 T2: SCR-048·SCR-046에서 바로 오는 길). 처음 한 번만 읽는다
-  const [urlFilter] = useState(() => commandListFilterOf(params));
   const { result: session } = useOpsSession();
   const role = consoleRoleOf(session);
-  const viewRole: ConsoleRole = role ?? 'viewer';
+  if (!opsApiAvailable()) {
+    return (
+      <section className="widget" role="alert">
+        <div className="widget-body">
+          <h1 className="t-xl">운영 명령</h1>
+          <p className="t-sm muted">관제 서버 주소가 설정되지 않아 명령을 부를 수 없습니다. 콘솔을 배포한 담당자에게 알려 주세요.</p>
+        </div>
+      </section>
+    );
+  }
+  if (isCsRole(role)) return <NoAccess title="운영 명령" role={role} who="viewer·operator·commander" />;
   const myAccountId = session?.kind === 'session' ? session.session.adminAccountId || null : null;
-  const canDetail = role === 'operator' || role === 'commander';
-  const isLive = useLiveHost((s) => s.connected);
+  return <CommandsScreen role={role} myAccountId={myAccountId} />;
+}
 
-  const [tab, setTab] = useState<'commands' | 'audit'>('commands');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [moreError, setMoreError] = useState<string | null>(null);
+/** role은 아직 모르면 null이다 */
+function CommandsScreen({ role, myAccountId }: { role: ConsoleRole | null; myAccountId: string | null }) {
+  const layout = useLayout();
+  const isPhone = layout === 'phone';
+  const viewRole: ConsoleRole = role ?? 'viewer';
+  const canOperate = role !== null && isOperatorOrAbove(role);
+  const eventId = useSelectedEvent('commands');
+  const isLive = useLiveHost((s) => s.connected);
+  const approvals = useLiveHost((s) => s.commands);
+  const control = useLiveHost((s) => s.control);
+
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const selectedId = useMatch('/commands/:commandId')?.params.commandId ?? null;
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
+  const [tab, setTab] = useState<'commands' | 'audit'>('commands');
+  const [isStopOpen, setStopOpen] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+
+  const client = useQueryClient();
   const syncRef = useRef<CommandSync | null>(null);
-  const refresh = useCallback(() => syncRef.current?.refresh(), []);
+  const refresh = useCallback(() => {
+    syncRef.current?.refresh();
+    void activeCommandsChanged(client);
+  }, [client]);
 
   const { toast, notify } = useToast();
   const { isReauthOpen, promptReauth, finishReauth } = useReauthPrompt();
-  const list = useCommandList(urlFilter, syncRef);
-  const { setLoad, listFilter } = list;
-  const { detail, card, nowMs, onDetail, onAnswer, clearDetail } = useCommandDetail(selectedRef);
+  const list = useCommandList(search, syncRef);
+  const { serverFilter, onList, onListError } = list;
+  const { detail, card, isUnreadable, onDetail, onDetailError, onAnswer, clearDetail } = useCommandDetail(selectedRef);
+  const active = useActiveCommands({ canReadDetail: canOperate });
   const runner = useCommandRunner({ notify, onAnswer, refresh });
-  const { busy } = runner;
+  const { busy, run } = runner;
   const audit = useAuditCheckpoints({ isOpen: tab === 'audit', runner, notify });
 
   const actions = useMemo(() => (role ? createCommandActions({ role, layout, reauth: promptReauth }) : null), [role, layout, promptReauth]);
-  const dryRunMore = useCallback(
-    (d: CommandDraft) => (actions ? actions.dryRun(d) : Promise.resolve({ kind: 'blocked' as const, reason: '권한을 확인하는 중입니다' })),
-    [actions],
-  );
-  const decisions = useCommandDecisions({ selectedId, detail, actions, run: runner.run });
+  const decisions = useCommandDecisions({ selectedId, detail, actions, run });
   const review = usePostReview({ commandId: detail?.commandId, role: viewRole, layout, runner, notify, refresh });
-  const selectCommand = (commandId: string) => {
-    if (commandId !== selectedId) {
-      decisions.discard();
-      review.close();
-    }
-    setSelectedId(commandId);
+  const pause = usePauseWatch({ active, eventId, myAccountId, actions: canOperate ? actions : null, run, notify });
+
+  const openCommand = useCallback((commandId: string) => navigate({ pathname: `/commands/${commandId}`, search: withEvent('', eventId) }), [navigate, eventId]);
+  const isApprovalsView = useApprovalsLink(approvals, openCommand);
+  const openOverview = () => {
+    if (selectedId || isApprovalsView) navigate({ pathname: '/commands', search: withEvent('', eventId) });
   };
-  const submit = useCommandSubmit({ actions, run: runner.run, onSelect: selectCommand });
-  const command = useSimpleCommand({ eventId, actions, submit });
-  const { draft } = command;
-  const sendMore = async (d: CommandDraft, opts: { reauth: boolean }) => {
-    setMoreError(null);
-    const problem = await submit(d, opts, () => undefined);
-    if (problem !== null) setMoreError(problem);
+  const submit = useCommandSubmit({ actions, run, onSelect: openCommand });
+  const compose = useCompose({ eventId, role: viewRole, layout, actions, submit });
+  const { draft } = compose;
+
+  const pickCommand = (kind: CommandKind) => {
+    compose.pick(kind);
+    openOverview();
   };
+  const canSetTarget = commandAvailability({ role: viewRole, layout, kind: 'ADMISSION_TARGET' }).canRequest;
+  const setTargetInstead = () => {
+    setTab('commands');
+    pickCommand('ADMISSION_TARGET');
+  };
+  const stopAutomation = async (reason: string) => setStopError(await submit({ kind: 'AUTOMATION_STOP', reason }, { reauth: true }, () => setStopOpen(false)));
+
+  // 다른 명령을 고르면 앞 상세와 쓰던 결정을 거두고 새로 읽는다
+  const { discard } = decisions;
+  const { close: closeReview } = review;
+  const readId = useRef<string | null>(null);
+  useEffect(() => {
+    if (readId.current === selectedId) return;
+    readId.current = selectedId;
+    clearDetail();
+    discard();
+    closeReview();
+    syncRef.current?.select(selectedId);
+  }, [selectedId, clearDetail, discard, closeReview]);
 
   // 목록·상세 다시 읽기(흐름 사건·reset·DISPATCHED 3초)
   useEffect(() => {
-    if (!role || !ensureConsoleApi()) return;
-    const sync = syncCommands({
-      role,
-      filters: listFilter.current,
-      onList: (page) => {
-        setLoad({ kind: 'ready', ...page });
-        setSelectedId((prev) => prev ?? page.items[0]?.commandId ?? null);
-      },
-      onDetail,
-      onListError: () => setLoad({ kind: 'error', message: '명령 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }),
-      onDetailError: () => notify('명령 상세를 불러오지 못했습니다.'),
-    });
+    if (!role || !ensureConsoleApi()) return undefined;
+    const sync = syncCommands({ role, filters: serverFilter.current, onList, onDetail, onListError, onDetailError });
     syncRef.current = sync;
     if (selectedRef.current) sync.select(selectedRef.current);
     return () => {
       sync.stop();
       syncRef.current = null;
     };
-  }, [role, onDetail, notify, setLoad, listFilter]);
+  }, [role, onList, onDetail, onListError, onDetailError, serverFilter]);
 
-  // 다른 명령을 고르면 앞 상세를 거두고 새로 읽는다
+  // 감사 탭을 보다가 명령 링크를 누르면 그 명령이 보이는 탭으로 돌아온다
   useEffect(() => {
-    clearDetail();
-    setMoreError(null);
-    syncRef.current?.select(selectedId);
-  }, [selectedId, clearDetail]);
+    if (selectedId !== null || isApprovalsView) setTab('commands');
+  }, [selectedId, isApprovalsView]);
 
-  if (!opsApiAvailable()) {
+  const isPanelOpen = selectedId !== null || (draft !== null && !isApprovalsView);
+  const lock = draft ? lockOf(draft, active.rows) : null;
+  const currentTarget = draft?.kind === 'ADMISSION_TARGET' && control.eventId === draftEventOf(draft) ? control.targetNow : undefined;
+
+  const renderPanel = () => {
+    if (selectedId && canOperate) {
+      return (
+        <DetailPanel
+          detail={detail}
+          card={card}
+          isUnreadable={isUnreadable}
+          role={viewRole}
+          layout={layout}
+          myAccountId={myAccountId}
+          busy={busy}
+          decisions={decisions}
+          onExtend={() => detail?.commandId && detail.expiresAt && pause.ask(detail.commandId, detail.expiresAt)}
+          onPostReview={review.open}
+          onReload={refresh}
+          onBack={openOverview}
+        />
+      );
+    }
+    if (draft && !isPhone && !isApprovalsView) {
+      return <ComposePanel draft={draft} compose={compose} role={viewRole} layout={layout} busy={busy} lock={lock} currentTarget={currentTarget} onOpen={openCommand} />;
+    }
     return (
-      <section className="widget" role="alert">
-        <h1 className="t-xl">운영 명령</h1>
-        <p className="t-sm muted">관제 API 주소가 설정되지 않아 명령 목록을 부를 수 없습니다. 빌드의 `PEAKET_OPS_API_ORIGIN`을 확인해 주세요.</p>
-      </section>
+      <>
+        <div className={canOperate ? 'cmd-top' : undefined}>
+          <AppliedCommands active={active} onOpen={canOperate ? openCommand : null} />
+          {canOperate ? <MyApprovals pending={approvals.pending} isKnown={approvals.known} onOpen={openCommand} /> : null}
+        </div>
+        {role && !canOperate ? <p className="t-sm muted">viewer는 목록만 봅니다. 명령의 상세와 승인은 operator·commander가 합니다.</p> : null}
+        <CommandHistory list={list} isPhone={isPhone} onOpen={canOperate ? openCommand : null} onRetry={refresh} />
+      </>
     );
-  }
-
-  const isPhone = layout === 'phone';
-  const columnClass = `${isPhone ? 'span-12' : 'span-4'} col`;
+  };
 
   return (
     <>
-      {/* 휴대폰(320px)에서는 제목과 오른쪽 단추를 세로로 쌓아 제목이 한 글자씩 줄바꿈되지 않게 한다(계획 §9·§10) */}
-      <div className={isPhone ? 'col' : 'row between'} style={{ alignItems: isPhone ? 'flex-start' : 'flex-end', gap: isPhone ? 8 : 24 }}>
+      <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
-          <h1 className="t-xl">운영 명령</h1>
-          <p className="t-sm muted">명령을 내고, 받는 서버들의 적용 확인과 감사 체크포인트를 봅니다. 2인 명령은 요청자와 다른 운영자만 승인할 수 있습니다.</p>
+          <h1>운영 명령</h1>
+          <p className="t-sm muted">사유와 값을 적고 미리보기를 확인한 뒤 보냅니다. 2인 명령은 요청자가 아닌 사람이 승인해야 실행됩니다.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <span className={`badge badge-${isLive ? 'success' : 'warning'}`} title="관제 SSE(/v1/ops/live) 연결 상태">
-            {isLive ? '실시간' : '연결 중'}
-          </span>
+          <span className={`badge badge-${isLive ? 'success' : 'warning'}`}>{isLive ? '실시간' : '연결 중'}</span>
           <button className="btn btn-outline" type="button" onClick={refresh} disabled={busy}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>
       </div>
 
-      <CommandStrips detail={detail} nowMs={nowMs} />
+      <CommandStrips detail={detail} />
 
-      <div className="tabs" style={{ marginTop: 16 }} role="tablist" aria-label="운영 명령 탭">
-        <button className={tab === 'commands' ? 'tab active' : 'tab'} type="button" role="tab" aria-selected={tab === 'commands'} onClick={() => setTab('commands')}>
+      <div className="tabs" role="tablist" aria-label="운영 명령 탭">
+        <button className="tab" type="button" role="tab" aria-selected={tab === 'commands'} onClick={() => setTab('commands')}>
           명령
         </button>
-        <button className={tab === 'audit' ? 'tab active' : 'tab'} type="button" role="tab" aria-selected={tab === 'audit'} onClick={() => setTab('audit')}>
+        <button className="tab" type="button" role="tab" aria-selected={tab === 'audit'} onClick={() => setTab('audit')}>
           감사 체크포인트
         </button>
       </div>
 
-      {tab === 'commands' ? (
-        <div className="grid-12" style={{ rowGap: 16, alignItems: 'start', marginTop: 16 }}>
-          <div className={columnClass} style={{ gap: 16 }}>
-            {role ? <CommandCatalog role={role} layout={layout} picked={draft?.kind ?? null} onPick={command.pick} /> : null}
-            {role ? <MoreCommands role={role} layout={layout} eventId={eventId} busy={busy} error={moreError} onDirty={() => setMoreError(null)} onDryRun={dryRunMore} onSend={(d, opts) => void sendMore(d, opts)} /> : null}
-            {draft && !isPhone ? <SimpleCommandPanel draft={draft} command={command} role={viewRole} layout={layout} eventId={eventId} busy={busy} /> : null}
-          </div>
-
-          <div className={columnClass} style={{ gap: 16 }}>
-            <CommandList list={list} selectedId={selectedId} onSelect={selectCommand} />
-          </div>
-
-          <div className={columnClass} style={{ gap: 16 }}>
-            <section className="widget" aria-labelledby="h-detail">
-              <div className="widget-head">
-                <h2 className="t-sm fw-b" id="h-detail">명령 상세</h2>
-                {!isLive && detail ? <span className="badge badge-warning">연결 중</span> : null}
-              </div>
-              {canDetail && detail && card ? (
-                <SelectedCommand detail={detail} card={card} role={viewRole} layout={layout} busy={busy} decisions={decisions} onPostReview={review.open} />
-              ) : (
-                <DetailPlaceholder canDetail={canDetail} row={list.items.find((c) => c.commandId === selectedId) ?? null} selectedId={selectedId} />
-              )}
-            </section>
+      {tab === 'audit' ? (
+        <AuditCheckpointsTab audit={audit} canCheckpoint={role === 'commander'} busy={busy} />
+      ) : (
+        <div className={`cmd-layout${isPanelOpen ? ' is-open' : ''}${canOperate && !isPhone ? '' : ' is-single'}`}>
+          {canOperate && !isPhone ? <CommandCatalog role={viewRole} picked={draft?.kind ?? null} onPick={pickCommand} /> : null}
+          <div className="col" style={{ gap: 16, minWidth: 0 }}>
+            {renderPanel()}
+            {isPhone && canOperate && !selectedId ? (
+              <section className="widget" aria-labelledby="h-phone">
+                <div className="widget-head">
+                  <h2 className="t-sm fw-b" id="h-phone">
+                    명령 내기
+                  </h2>
+                </div>
+                <div className="widget-body">
+                  <p className="t-sm muted">{PHONE_BLOCKED}. 휴대폰에서는 승인·반려와, 안전 쪽 조치인 자동화 정지(명령 11)만 할 수 있습니다.</p>
+                  {role === 'commander' ? (
+                    <button className="btn btn-danger" type="button" onClick={() => setStopOpen(true)}>
+                      자동화 정지
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
           </div>
         </div>
-      ) : (
-        <AuditCheckpointsTab audit={audit} layout={layout} canCheckpoint={role === 'commander'} busy={busy} />
       )}
 
-      {command.killOpen && draft?.kind === 'KILL_SWITCH' ? (
-        <KillSwitchConfirm
-          scope={draft.scope}
-          {...(draft.eventId ? { eventId: draft.eventId } : {})}
-          initialReason={draft.reason}
-          busy={busy}
-          onClose={() => command.setKillOpen(false)}
-          onConfirm={(reason) => void command.send({ ...draft, reason })}
-        />
+      {compose.isConfirming && draft?.kind === 'KILL_SWITCH' ? (
+        <KillSwitchDialog draft={draft} busy={busy} onClose={compose.cancelConfirm} onConfirm={(reason) => void compose.send({ ...draft, reason })} />
+      ) : null}
+      {isStopOpen ? <AutomationStopSheet busy={busy} error={stopError} onConfirm={(reason) => void stopAutomation(reason)} onClose={() => setStopOpen(false)} /> : null}
+      {pause.open ? (
+        <PauseDialog key={pause.open.commandId} endsAtMs={pause.open.endsAtMs} isExpiring={pause.open.isExpiring} isPhone={isPhone} busy={busy} onExtend={pause.extend} onResume={pause.resume} onClose={pause.close} />
       ) : null}
       {detail ? <CommandDialogs detail={detail} role={viewRole} layout={layout} myAccountId={myAccountId} busy={busy} decisions={decisions} review={review} /> : null}
-      <AutoResumePrompt />
+      <AutoResumePrompt onSetTarget={canSetTarget ? setTargetInstead : null} />
       <ReauthDialog open={isReauthOpen} act="OPS_COMMAND" title="명령을 보내기 전에 다시 인증해 주세요" description={REAUTH_LINE} onDone={(token) => finishReauth(token)} onClose={() => finishReauth(null)} />
 
       {toast ? (
         // 320px에서 긴 안내(승인 요청·재인증 실패)가 화면 밖으로 넘치지 않게 폭을 묶고 글자를 끊는다
-        <div className="toast" role="status" style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 20, maxWidth: 'calc(100vw - 48px)', overflowWrap: 'anywhere' }}>
+        <div className="toast" role="status" style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 120, maxWidth: 'calc(100vw - 48px)', overflowWrap: 'anywhere' }}>
           {toast}
         </div>
       ) : null}

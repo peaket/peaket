@@ -157,6 +157,18 @@ test('F-03-2 T13 FE-T26 ① 브라우저 탭을 숨긴 지 29,999ms까지 위젯
   assert.deepEqual(refills, []);
 });
 
+test('SCR-029 흐름을 닫았다가 같은 회차로 다시 열면 구독 중인 위젯의 흐름이 새로 열린다', async () => {
+  const { timers, ws, live } = world();
+  ws.setEvent(E);
+  ws.subscribe(Q, () => undefined);
+  await timers.advance(CANON.debounceMs);
+  ws.close();
+  assert.equal(live().length, 0);
+  ws.setEvent(E);
+  assert.equal(live().length, 1);
+  assert.deepEqual([...ws.openKeys], [Q]);
+});
+
 test('F-03-2 T13 FE-T26 ② 다시 보이면 바로(묶지 않고) 위젯 흐름을 다시 열고 키마다 위젯 조회를 한 번 불러 같은 구독자에게 넘긴다', async () => {
   const { timers, opened, ws, live, refills } = world({ refillValue: (key) => ({ widgetKey: key, at: '2026-11-23T00:59:30.000Z', filled: key }) });
   ws.setEvent(E);

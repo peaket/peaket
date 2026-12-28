@@ -86,7 +86,7 @@ test('R-T13 ② 상태별 결과 글은 PENDING·EXECUTING·DONE·FAILED(EXECUTI
   const text = (view) => of(view)?.resultText;
   assert.equal(text(BASE), '확인을 기다립니다. 확인 전에는 예매할 수 있습니다.');
   assert.equal(text(APPEAL), '소명을 기다립니다. 받아들이면 제한이 풀리고, 반려하면 유지됩니다.');
-  const executing = '두 곳(queue·purchase)에 반영을 기다리는 중입니다. 반영되면 시스템이 완료로 바꿉니다.';
+  const executing = '대기열과 예매 두 곳에 반영을 기다리는 중입니다. 반영되면 저절로 완료로 바뀝니다.';
   assert.equal(text({ ...BASE, status: 'EXECUTING' }), executing);
   assert.equal(text({ ...APPEAL, status: 'EXECUTING' }), executing);
   assert.equal(text({ ...BASE, status: 'DONE' }), '예매 제한을 걸었습니다. 기간·소명 기한은 팬 화면의 제한 상태에 보입니다.');

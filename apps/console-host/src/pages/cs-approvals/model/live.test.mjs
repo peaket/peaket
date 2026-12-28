@@ -3,7 +3,7 @@
 // docs/api/openapi.yaml ApprovalRequest·PayoutBatch.payeeDigest, docs/api/guidelines.md '판·ETag'.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalPageOf, approvalReauthText, approvalViewOf, canAct, reclaimAppealStatus, reclaimApprovalBlocked, digestMatches, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
+import { approvalPageOf, approvalReauthText, approvalViewOf, approveBlockedWhy, approveButtonText, approveHint, approvedText, canAct, closeReasonOf, reclaimAppealStatus, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
 
 const BASE = {
   approvalId: '0194f063-0000-7000-8000-000000000001',
@@ -56,7 +56,7 @@ test('증빙은 확인한 종류만 보이고 파일·내용은 보이지 않는
   assert.equal(evidenceOf({ evidenceChecked: 'DOCUMENT:진단서', evidenceFile: 'x' }), '서류: 진단서');
   assert.equal(evidenceOf({ evidenceChecked: 'PHONE_VERIFICATION' }), '휴대폰 본인확인 대조');
   assert.equal(evidenceOf({}), null);
-  assert.equal(evidenceOf({ evidenceChecked: 'OTHER' }), 'OTHER');
+  assert.equal(evidenceOf({ evidenceChecked: 'OTHER' }), '확인한 증빙 있음');
 });
 
 test('필수 칸이 빠지거나 모르는 종류·상태면 그 줄을 버린다', () => {
@@ -74,7 +74,7 @@ test('목록은 받은 항목만 남기고 nextCursor를 그대로 준다', () =
   assert.equal('secret' in page, false);
 });
 
-test('R-T13 ② 종류 이름은 열두 가지를 한국어로 읽고 BOOKING_RESTRICTION은 예매 제한이며 모르는 값은 그대로 보인다', () => {
+test('R-T13 ② 종류 이름은 열두 가지를 한국어로 읽고 BOOKING_RESTRICTION은 예매 제한이며 모르는 값은 기타다', () => {
   assert.equal(kindLabel('SYSTEM_FAULT_REFUND'), '시스템 잘못 환불');
   assert.equal(kindLabel('DISCRETIONARY_WAIVER'), '재량 면제');
   assert.equal(kindLabel('TRANSFER_RECLAIM'), '양도 회수');
@@ -83,7 +83,7 @@ test('R-T13 ② 종류 이름은 열두 가지를 한국어로 읽고 BOOKING_RE
   assert.equal(kindLabel('SETTLEMENT_ADJUSTMENT'), '정산서 수기 조정');
   assert.equal(kindLabel('FRAUD_ACTION'), '부정 예매 조치');
   assert.equal(kindLabel('BOOKING_RESTRICTION'), '예매 제한');
-  assert.equal(kindLabel('X'), 'X');
+  assert.equal(kindLabel('X'), '기타');
 });
 
 test('R-T13 재인증 글은 승인할 종류를 밝히고, 종류를 모르면 일반 글이다', () => {
@@ -95,18 +95,21 @@ test('R-T13 재인증 글은 승인할 종류를 밝히고, 종류를 모르면 
 
 test('상태 배지는 지급·승인 공통 열 가지를 읽는다', () => {
   assert.equal(statusOf('PENDING_APPROVAL'), '승인 대기');
-  assert.equal(statusOf('ESCALATED'), '상위 알림');
+  assert.equal(statusOf('ESCALATED'), '상위 승인자 알림');
   assert.equal(statusOf('WITHDRAWN'), '철회');
   assert.equal(statusOf('EXPIRED'), '만료');
   assert.equal(statusOf('DONE'), '완료');
-  assert.equal(statusOf('FAILED'), '실패');
+  assert.equal(statusOf('FAILED'), '실행 실패');
+  assert.equal(statusOf('NEW_STATUS'), '확인 필요');
 });
 
 test('요청자·역할·상태로 승인·반려·철회 버튼을 가른다', () => {
   const asLead = canAct({ ...BASE, canApprove: true }, { accountId: 'lead-1', role: 'cs_lead' });
   assert.deepEqual(asLead, { approve: true, reject: true, withdraw: false });
-  const requester = canAct({ ...BASE, requestedBy: { ...BASE.requestedBy, adminAccountId: 'lead-1' } }, { accountId: 'lead-1', role: 'cs_lead' });
-  assert.deepEqual(requester, { approve: false, reject: false, withdraw: true });
+  const mine = { ...BASE, requestedBy: { ...BASE.requestedBy, adminAccountId: 'lead-1' } };
+  assert.deepEqual(canAct({ ...mine, kind: 'TRANSFER_RECLAIM' }, { accountId: 'lead-1', role: 'cs_lead' }), { approve: false, reject: false, withdraw: true });
+  // 서버가 철회를 404로 답하는 종류에는 철회를 열지 않는다(ApprovalRouter.withdraw)
+  for (const kind of ['SETTLEMENT_ADJUSTMENT', 'PAYOUT_BATCH', 'COMMANDER_ROLE_CHANGE']) assert.equal(canAct({ ...mine, kind }, { accountId: 'lead-1', role: 'cs_lead' }).withdraw, false, kind);
   const commander = canAct({ ...BASE, status: 'ESCALATED' }, { accountId: 'cmd-1', role: 'commander' });
   assert.deepEqual(commander, { approve: true, reject: true, withdraw: false });
   const done = canAct({ ...BASE, status: 'DONE' }, { accountId: 'cmd-1', role: 'commander' });
@@ -124,15 +127,12 @@ test('오류 응답을 화면 문구로 옮긴다(만료·대상 변경·자기 
   assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/payout-batch-payee-mismatch', status: 409 }, 409), { kind: 'payee-mismatch', text: '지급 대상이 바뀌었습니다. 다시 불러와 확인해 주세요' });
 });
 
-test('지급 대상 지문은 64자 소문자 16진만 받고 다르면 false다', () => {
+test('지급 대상 지문은 64자 소문자 16진만 받는다', () => {
   const a = 'a'.repeat(64);
   assert.equal(payeeDigestOf({ payeeDigest: a }), a);
   assert.equal(payeeDigestOf({ payeeDigest: 'A'.repeat(64) }), null);
   assert.equal(payeeDigestOf({ payeeDigest: 'a'.repeat(63) }), null);
   assert.equal(payeeDigestOf({ payeeDigest: null }), null);
-  assert.equal(digestMatches(a, 'a'.repeat(64)), true);
-  assert.equal(digestMatches(a, 'b'.repeat(64)), false);
-  assert.equal(digestMatches(a, null), false);
 });
 
 test('F-06-3 S2a 지급 묶음 승인의 지급 대상 지문을 approvalViewOf가 버리지 않는다(회귀 guard)', () => {
@@ -233,13 +233,17 @@ test('F-06-3 S3 ④ 상태·사유 코드 라벨이 열 상태·여덟 코드를
   assert.equal(adjustmentReasonLabel(null), '기타');
 });
 
-test('양도 회수의 받은 분 소명을 읽고, 글을 읽지 못하면 승인을 막는다(ADR-0623)', () => {
+test('양도 회수의 받은 분 소명을 읽고, 글을 읽지 못했거나 소명 기한이 지나지 않았으면 승인을 막는다(ADR-0623)', () => {
   const raw = { approvalId: 'a', kind: 'TRANSFER_RECLAIM', targetRef: 't', status: 'PENDING_APPROVAL', requiredApprovals: 2, requestedBy: { adminAccountId: 'x', role: 'cs_lead' } };
   const appeal = { noticeSent: true, dueAt: '2026-12-29T01:00:00.000Z', submittedAt: '2026-12-28T02:00:00.000Z', body: '친구에게 받았습니다', bodyUnavailable: false };
   const of = (over) => approvalViewOf({ ...raw, reclaimAppeal: { ...appeal, ...over } });
   assert.deepEqual(of({}).reclaimAppeal, appeal);
-  assert.equal(reclaimApprovalBlocked(of({})), false);
-  assert.equal(reclaimApprovalBlocked(of({ body: null, bodyUnavailable: true })), true);
+  const why = (over, at) => approveBlockedWhy({ ...of(over), canApprove: true }, { accountId: 'commander-1', role: 'commander' }, Date.parse(at));
+  const dueAt = appeal.dueAt;
+  assert.equal(why({}, dueAt), null);
+  assert.equal(why({}, '2026-12-29T00:59:59.999Z'), '받은 분의 소명 기한(12. 29. 10:00 KST)이 지난 뒤에 승인할 수 있습니다');
+  assert.match(why({ body: null, bodyUnavailable: true }, dueAt), /소명 글을 읽지 못해/);
+  assert.match(why({ noticeSent: false, dueAt: null }, dueAt), /아직 알리지 못했습니다/);
   assert.equal(reclaimAppealStatus(of({}).reclaimAppeal), '소명을 냈습니다');
   assert.equal(reclaimAppealStatus(of({ submittedAt: null }).reclaimAppeal), '아직 내지 않았습니다');
   assert.match(reclaimAppealStatus(of({ noticeSent: false }).reclaimAppeal), /아직 알리지 못했습니다/);
@@ -257,4 +261,47 @@ test('예매 제한 소명 글을 읽고, 읽지 못하면 판단을 막는다(A
   assert.equal(restrictionDecisionOf(read, actor).approve, true);
   assert.deepEqual(restrictionDecisionOf(of({ submittedAt: null, body: null, bodyUnavailable: true }), actor), { approve: false, reject: false, withdraw: false });
   assert.equal(approvalViewOf(raw).restrictionAppeal, null);
+});
+
+test('SCR-046 ⑧ 승인을 막은 까닭은 요청자·이미 승인·권한·끝난 회수 순으로 구체적으로 말한다', () => {
+  const view = (over) => approvalViewOf({ ...BASE, kind: 'TRANSFER_RECLAIM', ...over });
+  const me = { accountId: 'me', role: 'commander' };
+  const why = (over) => approveBlockedWhy(view(over), me, 0);
+  const mine = { requestedBy: { adminAccountId: 'me', role: 'cs_lead' }, canApprove: false };
+  assert.equal(why(mine), '요청한 분은 승인할 수 없습니다');
+  assert.match(why({ ...mine, kind: 'PAYOUT_BATCH' }), /이 종류는 요청을 거둘 수 없으니/);
+  assert.match(why({ approvals: ['me'], canApprove: false }), /^이미 승인했습니다/);
+  assert.match(why({ canApprove: false }), /지금 계정으로는/);
+  assert.match(why({ status: 'FAILED', closeReason: 'SKIPPED_ENTRY_STARTED' }), /결과가 같습니다/);
+  assert.equal(why({ status: 'FAILED', closeReason: 'fetch failed' }), null);
+  assert.match(approveBlockedWhy(view({}), null, 0), /로그인 정보/);
+});
+
+test('SCR-046 ⑧ 실행에 실패한 업무는 다시 실행한다고 단추가 말하고, 실패 까닭의 영문 오류 글은 보이지 않는다', () => {
+  const failed = (over) => approvalViewOf({ ...BASE, status: 'FAILED', amount: 132_000, ...over });
+  assert.equal(approveButtonText(failed({ kind: 'SYSTEM_FAULT_REFUND' })), '₩132,000 환불을 다시 실행합니다');
+  assert.equal(approveButtonText(failed({ kind: 'TRANSFER_RECLAIM' })), '양도 회수를 다시 실행합니다');
+  assert.equal(approveButtonText(approvalViewOf(BASE)), '승인');
+  assert.deepEqual(closeReasonOf(failed({ closeReason: 'connect ECONNREFUSED 10.0.0.1:8080' })), { label: '실패한 까닭', text: '실행하는 중에 오류가 났습니다' });
+  assert.equal(closeReasonOf(failed({ closeReason: 'SKIPPED_ENTRY_RECORDED' })).text, '이미 입장한 기록이 있어 회수하지 못했습니다');
+  assert.deepEqual(closeReasonOf(approvalViewOf({ ...BASE, status: 'REJECTED', closeReason: '근거가 모자란다' })), { label: '반려 사유', text: '근거가 모자란다' });
+  assert.equal(closeReasonOf(approvalViewOf({ ...BASE, status: 'EXPIRED', closeReason: 'TARGET_CHANGED' })).text, '대상의 상태가 바뀌어 쓸 수 없게 되었습니다');
+  assert.equal(closeReasonOf(approvalViewOf(BASE)), null);
+});
+
+test('SCR-046 ⑧ 200으로 답했어도 실행 실패면 승인했다고 적지 않고, 두 번째 승인을 기다리면 그렇게 말한다', () => {
+  assert.doesNotMatch(approvedText({ status: 'FAILED' }), /승인했습니다/);
+  assert.match(approvedText({ status: 'PENDING_APPROVAL' }), /다른 승인자의 승인을 기다립니다/);
+  assert.match(approvedText({ status: 'DONE' }), /실행까지 마쳤습니다/);
+  assert.equal(approvedText(null), '승인했습니다');
+  const hint = (over) => approveHint({ requiredApprovals: 3, approvals: [], status: 'PENDING_APPROVAL', ...over });
+  assert.match(hint({}), /두 분의 승인이 필요합니다/);
+  assert.match(hint({ approvals: ['lead-1'] }), /바로 실행됩니다/);
+  assert.match(hint({ requiredApprovals: 2 }), /바로 실행됩니다/);
+  assert.match(hint({ status: 'FAILED' }), /같은 승인으로 같은 대상·금액을 다시 실행합니다/);
+});
+
+test('SCR-046 ⑨ commander 역할 변경은 바뀔 역할을 읽고, 다른 종류에서는 버린다', () => {
+  assert.equal(approvalViewOf({ ...BASE, kind: 'COMMANDER_ROLE_CHANGE', requestedRole: 'operator' }).requestedRole, 'operator');
+  assert.equal(approvalViewOf({ ...BASE, requestedRole: 'operator' }).requestedRole, null);
 });

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 /** 제 읽기·쓰기를 스스로 갖는 자리. 부품(ui)과 훅(model)의 이름으로 가른다 */
 const PARTS = {
-  fraud: { entry: 'FraudApprovalPage.tsx', ui: /^Fraud(?!ActionPanel\b).*\.tsx$/, model: /^use-fraud-.*\.ts$/ },
+  fraud: { entry: 'FraudApproval.tsx', ui: /^Fraud(?!ActionPanel\b).*\.tsx$/, model: /^use-fraud-.*\.ts$/ },
   paymentTools: { entry: 'PaymentToolsPanel.tsx', ui: /^Payment(?:ToolsPanel|Lookup.*|Request.*)\.tsx$/, model: /^use-payment-.*\.ts$/ },
   adjustmentForm: { entry: 'SettlementAdjustmentForm.tsx', ui: /^(?:SettlementAdjustmentForm|AdjustmentBrief)\.tsx$/, model: /^use-adjustment-.*\.ts$/ },
 };

@@ -14,6 +14,7 @@ globalThis.__OPS_API_ORIGIN__ = 'https://ops-api.test';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
+const { MemoryRouter } = await import('react-router');
 
 const TEXTS = { ko: '입장이 잠시 늦어집니다', en: 'Entry is delayed', ja: '入場が遅れています', zh: '入场稍晚' };
 const APPROVED = { templateId: 'entry-delay', title: '입장 지연 안내', status: 'APPROVED', texts: TEXTS, version: 3 };
@@ -34,9 +35,9 @@ async function readState() {
 }
 
 async function picker(state, value = '') {
-  const mod = await import('../ui/connected/MoreCommands.tsx');
-  assert.equal(typeof mod.LobbyTemplatePicker, 'function', 'MoreCommands.tsx에 LobbyTemplatePicker가 없다');
-  return renderToString(createElement(mod.LobbyTemplatePicker, { state, value, onChange: noop, onRetry: noop }));
+  const mod = await import('../ui/connected/LobbyTemplatePicker.tsx');
+  assert.equal(typeof mod.LobbyTemplatePicker, 'function', 'LobbyTemplatePicker.tsx에 LobbyTemplatePicker가 없다');
+  return renderToString(createElement(MemoryRouter, null, createElement(mod.LobbyTemplatePicker, { state, value, onChange: noop, onRetry: noop })));
 }
 
 test('F-03-5 T18 ① 명령 7은 승인된 템플릿만 목록에서 고르고, 제목·ID·네 언어 존재를 보인다', async () => {
@@ -74,7 +75,6 @@ test('F-03-5 T18 ② 목록 실패·빈 목록이면 안내를 보이고 자유 
   assert.equal(failed.kind, 'failed');
 
   const failedHtml = await picker(failed);
-  assert.ok(textOf(failedHtml).includes(NO_APPROVED_TEMPLATES), '실패 안내');
   assert.match(textOf(failedHtml), /목록을 읽지 못했습니다/);
   assert.equal(elements(failedHtml, 'select')[0].disabled, '', '실패하면 고를 수 없다');
   assert.equal(elements(failedHtml, 'input').length, 0, '자유 입력이 남았다');

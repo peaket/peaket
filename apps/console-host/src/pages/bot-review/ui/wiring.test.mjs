@@ -18,8 +18,8 @@ test('FR-049 화면은 회차를 읽고 목록·진행·판정·근거·빈 상�
   }
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
-  // 회차는 ?event=, 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다
-  assert.match(page, /sp\.get\('event'\)/);
+  // 회차는 화면끼리 이어 쓰는 고른 회차(ADR-0645), 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다
+  assert.match(page, /useSelectedEvent\('bot-review'\)/);
   assert.match(page, /sp\.get\('reviewKind'\)/);
   assert.match(page, /parseReviewKind\(sp\.get\('reviewKind'\)\)/);
   // 목록은 아직 기록하지 않은 표본만 100건까지 받는다
@@ -86,11 +86,11 @@ test('[ASVS v5.0.0-3.2.2] 카드의 세션 가명·범주·타임라인은 글�
   // React 기본 이스케이프를 쓰는 JSX 값으로만 그린다
   assert.equal(/dangerouslySetInnerHTML|innerHTML\s*=/.test(page), false, 'HTML을 직접 넣는다');
   assert.equal(/dangerouslySetInnerHTML|innerHTML\s*=/.test(model), false, '모델이 HTML을 만든다');
-  for (const value of ['{sample.sessionRef}', '{sample.riskBand}', '{sample.behaviorSummaryBand}', '{stepLabel(t.step)}', '{formatKst(t.at)}', '{formatRate(progress.interim.missedBotRate)}', '{formatRateRange(progress.interim.ci95Low, progress.interim.ci95High)}']) {
+  for (const value of ['{sample.sessionRef}', '{bandLabel(sample.riskBand)}', '{bandLabel(sample.behaviorSummaryBand)}', '{stepLabel(t.step)}', '{formatKst(t.at)}', '{formatRate(progress.interim.missedBotRate)}', '{formatRateRange(progress.interim.ci95Low, progress.interim.ci95High)}']) {
     assert.ok(page.includes(value), `${value} 글자 노드가 없다`);
   }
   // 근거 종류도 정해진 문구로만 보이고 받은 값을 그대로 넣지 않는다
-  assert.match(page, /EVIDENCE_KINDS\.find\(\(x\) => x\.kind === e\)\?\.label \?\? e/);
+  assert.match(page, /EVIDENCE_KINDS\.find\(\(x\) => x\.kind === e\)\?\.label \?\? '그 밖'/);
   // 원시 값·가중치를 보이지 않는다는 안내가 있다
   assert.ok(page.includes('원시 신호 값, 위험 점수, 판정 기준의 세부 가중치는 보이지 않습니다.'));
   assert.ok(page.includes('가명 참조값만 표시'));
@@ -100,8 +100,8 @@ test('FR-049 화면은 진행률·남은 수·기한·잠정 중간 결과를 �
   assert.match(page, /aria-valuemax=\{progress\.targetCount\}/);
   assert.match(page, /aria-valuenow=\{progress\.reviewedCount\}/);
   assert.match(page, /남은 표본 \{progress\.remaining\}건 · 표본 크기 \{progress\.targetCount\}건/);
-  assert.match(page, /R2 마감 \{formatKst\(progress\.r2DueAt\)\}/);
-  assert.match(page, /행동 신호 삭제 \{formatKst\(progress\.deadlineAt\)\}/);
+  assert.match(page, /검토 마감 \{formatKst\(progress\.r2DueAt\)\}/);
+  assert.match(page, /검토 자료 삭제 \{formatKst\(progress\.deadlineAt\)\}/);
   assert.match(page, /progress\.interim \?/);
   // HUMAN_BASELINE은 서버가 interim null을 주므로 잠정 줄이 그려지지 않는다(모델은 null을 그대로 둔다)
   assert.match(model, /const interim = raw\.interim/);

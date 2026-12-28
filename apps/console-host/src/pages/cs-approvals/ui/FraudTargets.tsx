@@ -6,7 +6,7 @@ export function FraudTargets({ summary, decision }: { summary: FraudSummary; dec
   const { excluded, toggleTarget, targetsFixed, busy } = decision;
   return (
     <section className="col" id="fa-tg" style={{ gap: 8 }} aria-labelledby="fa-tg-h">
-      <h2 className="t-sm fw-b" id="fa-tg-h">대상 {summary.accountCount}계정 · 표 {summary.ticketCount}장</h2>
+      <h3 className="t-sm fw-b" id="fa-tg-h">대상 {summary.accountCount}계정 · 표 {summary.ticketCount}장</h3>
       <ul className="col" style={{ gap: 6 }} aria-label="대상 계정">
         {summaryTargets(summary).map((t) => {
           const out = excluded.includes(t.label);

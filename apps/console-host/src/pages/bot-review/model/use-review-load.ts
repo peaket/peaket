@@ -42,8 +42,8 @@ function loadFailure(e: unknown): Load {
     if (e.status === 403) return { kind: 'no-access' };
     if (e.status === 404) return missingReview(e.type);
     if (e.status === 410) return { kind: 'expired' };
-    if (e.status === 503) return { kind: 'error', message: '표본 원장에 닿지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
-    return { kind: 'error', message: `표본을 불러오지 못했습니다(HTTP ${e.status}). 잠시 뒤 다시 시도해 주세요.` };
+    if (e.status === 503) return { kind: 'error', message: '표본을 지금 읽을 수 없습니다. 잠시 뒤 다시 시도해 주세요.' };
+    return { kind: 'error', message: '표본을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
   }
   return { kind: 'error', message: '표본을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
 }

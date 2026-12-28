@@ -2,7 +2,11 @@
 // 값은 GET /v1/ops/events/{eventId}/readiness(또는 위젯 키 ops-readiness.checklist)이고 서버가 판정 미리 보기까지 계산한다(화면은 다시 판정하지 않는다).
 // 항목마다 상태를 글자로 보이고(WCAG 1.4.1) '이 환경에 없음'·'확인할 수 없음'은 배지로 둔다. [Go/No-Go 판정]은 operator·commander에만 있다(viewer·CS·휴대폰에는 없다).
 import type { ReactNode } from 'react';
-import { recentRange, type TimeRange } from '@/shared/lib/links';
+import { Link } from 'react-router';
+import { kstDateTime } from '@/shared/lib/kst';
+import { useLayout } from '@/shared/lib/layout';
+import type { TimeRange } from '@/shared/lib/links';
+import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import { DetailAnchor, fmt, JudgementLine, kst } from './frame';
 
 export type ReadinessStatus = 'pass' | 'fail' | 'unknown' | 'not-in-env' | 'deferred' | 'display-only';
@@ -25,6 +29,7 @@ export interface JudgementSummary {
   verdict: 'go' | 'no-go';
   failedRequired: string[];
   failedRecommended: string[];
+  recommendedReasons?: Record<string, string>;
   judgedAt: string;
   sequence: number;
 }
@@ -41,11 +46,11 @@ export interface Readiness {
 
 /** 항목 글(control-tower §2 T-30분 점검 칸, d5 §7.2 체크리스트) */
 export const ITEM_LABEL: Record<string, string> = {
-  prewarm: '프리워밍(최소 복제 수 미달이면 RB-02)',
-  datastores: 'Redis·Kafka·PostgreSQL 헬스',
+  prewarm: '서버 미리 늘리기(모자라면 런북 RB-02)',
+  datastores: '저장소 상태(Redis·Kafka·PostgreSQL)',
   'payment-provider': '그 공연 결제사 상태와 한도 초과 응답 없음',
   'identity-providers': '본인확인·사람 확인 제공자',
-  'cdn-limits': 'CloudFront 배포별 한도 ≥ 그 회차 설계 피크',
+  'cdn-limits': 'CDN 한도가 이 회차의 예상 최대치 이상',
   synthetic: '대기실·상세·결제 종합 합성 점검',
   'oncall-test': '온콜 채널 시험 발송',
   'clock-offset': '시계 오프셋 ≤ 20ms',
@@ -58,7 +63,7 @@ export const ITEM_LABEL: Record<string, string> = {
   'demand-forecast': '수요 예측 상단 ≤ 규모 등급 상한',
   'pg-assignment': '결제사 기본·대체(명령 12 지정)',
 };
-export const itemLabel = (key: string): string => ITEM_LABEL[key] ?? key;
+export const itemLabel = (key: string): string => ITEM_LABEL[key] ?? '이름을 모르는 항목';
 
 const STATUS_TEXT: Record<ReadinessStatus, string> = {
   pass: '통과',
@@ -77,8 +82,8 @@ const STATUS_CLASS: Record<ReadinessStatus, string> = {
   'display-only': 'badge',
 };
 const REASON_TEXT: Record<string, string> = {
-  'source-unavailable': '원천을 읽지 못했습니다',
-  'source-not-built': '원천 기능이 아직 없습니다',
+  'source-unavailable': '값을 받지 못했습니다',
+  'source-not-built': '저절로 확인하는 기능이 아직 없습니다. 담당자에게 직접 확인해 주세요',
   'no-sample': '최근 5분 표본이 없습니다',
 };
 
@@ -91,7 +96,7 @@ function valueText(i: ReadinessItem): string {
 }
 
 function ItemRow({ i }: { i: ReadinessItem }) {
-  const meta = [valueText(i), i.reason ? (REASON_TEXT[i.reason] ?? i.reason) : '', i.at ? kst(i.at) : ''].filter((x) => x !== '').join(' · ');
+  const meta = [valueText(i), i.reason ? (REASON_TEXT[i.reason] ?? '까닭을 알 수 없습니다') : '', i.at ? kst(i.at) : ''].filter((x) => x !== '').join(' · ');
   return (
     <li className="row" style={{ gap: 12, alignItems: 'flex-start', padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
       <span className="col grow" style={{ gap: 2 }}>
@@ -111,6 +116,50 @@ const GROUPS: { group: ReadinessItem['group']; title: string }[] = [
 
 export const canJudge = (role: string | null | undefined): boolean => role === 'operator' || role === 'commander';
 
+type JudgeWindow = 'before' | 'open' | 'closed';
+
+/** 판정을 받는 시간인가. 서버가 시각을 주지 않았으면 막지 않는다(막는 것은 서버가 한다) */
+function judgeWindowOf({ judgeableFrom, judgeableUntil }: Readiness, nowMs: number): JudgeWindow {
+  if (judgeableFrom && nowMs < Date.parse(judgeableFrom)) return 'before';
+  if (judgeableUntil && nowMs > Date.parse(judgeableUntil)) return 'closed';
+  return 'open';
+}
+
+function windowText({ judgeableFrom, judgeableUntil }: Readiness, state: JudgeWindow): string {
+  if (state === 'before') return `판정은 ${kstDateTime(judgeableFrom)}(오픈 30분 전)부터 할 수 있습니다.`;
+  if (state === 'closed') return `판정을 받는 시간이 ${kstDateTime(judgeableUntil)}(오픈 20분 전)에 끝났습니다. 판정이 없으면 No-Go로 봅니다.`;
+  return judgeableUntil ? `판정은 ${kst(judgeableUntil)}(오픈 20분 전)까지 받습니다. 그때까지 판정이 없으면 No-Go로 봅니다.` : '판정을 받는 시간을 알 수 없습니다.';
+}
+
+function LastJudgement({ judgement }: { judgement: JudgementSummary }) {
+  const reasons = Object.entries(judgement.recommendedReasons ?? {});
+  return (
+    <>
+      <p className="t-sm">
+        {`${judgement.sequence}번째 판정 · ${judgement.verdict === 'go' ? 'Go' : 'No-Go'} · ${kst(judgement.judgedAt)}`}
+        {judgement.failedRequired.length > 0 ? ` · 실패 ${judgement.failedRequired.map(itemLabel).join(' · ')}` : ''}
+      </p>
+      {reasons.length > 0 ? (
+        <ul className="col t-xs muted" style={{ gap: 4 }}>
+          {reasons.map(([key, reason]) => (
+            <li key={key} className="dash-prewrap">{`${itemLabel(key)}: ${reason}`}</li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+function JudgeButton({ readiness, judgeWindow, onJudge }: { readiness: Readiness; judgeWindow: JudgeWindow; onJudge: (() => void) | undefined }) {
+  const isPhone = useLayout() === 'phone';
+  if (isPhone) return <PhoneScopeCard title="Go/No-Go 판정" />;
+  return (
+    <button className="btn btn-primary btn-block" type="button" onClick={onJudge} disabled={judgeWindow !== 'open'} aria-describedby="w-gng-window">
+      {readiness.lastJudgement ? 'Go/No-Go 판정 다시 하기' : 'Go/No-Go 판정하기'}
+    </button>
+  );
+}
+
 export interface ReadinessChecklistProps {
   readiness: Readiness;
   role: string | null | undefined;
@@ -128,20 +177,16 @@ export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, sta
   const req = r.items.filter((i) => i.group === 'required');
   const rec = r.items.filter((i) => i.group === 'recommended');
   const reqPass = req.filter((i) => i.status === 'pass').length;
-  const span = range ?? recentRange();
-  const now = nowMs ?? Date.now();
-  const from = r.judgeableFrom ? Date.parse(r.judgeableFrom) : Number.NEGATIVE_INFINITY;
-  const until = r.judgeableUntil ? Date.parse(r.judgeableUntil) : Number.POSITIVE_INFINITY;
-  const windowOpen = !(now < from) && !(now > until);
+  const judgeWindow = judgeWindowOf(r, nowMs ?? Date.now());
   const noGo = r.preview.verdict === 'no-go';
   return (
-    <>
-      <section className="widget" role="region" aria-labelledby="w-pf" style={{ gridColumn: 'span 3' }} data-slot-state="value">
+    <div className="dash-readiness">
+      <section className="widget" role="region" aria-labelledby="w-pf" data-slot-state="value">
         <div className="widget-head wrap">
           <h2 className="t-sm fw-b" id="w-pf">{`T-30분 점검 · 필수 ${req.length} · 권고 ${rec.length}`}</h2>
           {status}
           <div className="actions" style={{ gap: 12 }}>
-            <DetailAnchor title="T-30분 점검" panel="readiness" eventId={r.eventId} range={span} />
+            <DetailAnchor title="T-30분 점검" panel="readiness" eventId={r.eventId} {...(range ? { range } : {})} />
           </div>
         </div>
         <div className="widget-body" style={{ gap: 4 }}>
@@ -184,26 +229,20 @@ export function ReadinessChecklist({ readiness, role, onJudge, range, nowMs, sta
               </span>
             ) : null}
           </div>
-          {canJudge(role) ? (
-            <button className="btn btn-primary btn-block" type="button" onClick={onJudge} disabled={!windowOpen} aria-describedby="w-gng-window">
-              {r.lastJudgement ? 'Go/No-Go 판정 다시 하기' : 'Go/No-Go 판정하기'}
-            </button>
-          ) : null}
+          {canJudge(role) ? <JudgeButton readiness={r} judgeWindow={judgeWindow} onJudge={onJudge} /> : <p className="t-xs muted">판정은 operator와 commander가 합니다.</p>}
           <p className="t-xs muted" id="w-gng-window">
-            {r.judgeableUntil ? `판정은 ${kst(r.judgeableUntil)}(오픈 20분 전)까지 받습니다. 그때까지 판정이 없으면 No-Go로 봅니다.` : '판정 창 시각을 받지 못했습니다.'}
+            {windowText(r, judgeWindow)}
           </p>
+          {noGo ? (
+            <p className="t-xs">
+              No-Go로 시작하면 <Link to="/commands">운영 명령</Link>에서 입장 일시정지(명령 2)와 공지(명령 7)를 보냅니다.
+            </p>
+          ) : null}
           <div className="divider" />
           <h3 className="eyebrow">판정 기록</h3>
-          {r.lastJudgement ? (
-            <p className="t-sm">
-              {`${r.lastJudgement.sequence}번째 판정 · ${r.lastJudgement.verdict === 'go' ? 'Go' : 'No-Go'} · ${kst(r.lastJudgement.judgedAt)}`}
-              {r.lastJudgement.failedRequired.length > 0 ? ` · 실패 ${r.lastJudgement.failedRequired.map(itemLabel).join(' · ')}` : ''}
-            </p>
-          ) : (
-            <p className="t-sm muted">이 회차의 판정이 아직 없습니다. 판정과 사유는 감사 로그에 남습니다.</p>
-          )}
+          {r.lastJudgement ? <LastJudgement judgement={r.lastJudgement} /> : <p className="t-sm muted">이 회차의 판정이 아직 없습니다. 판정과 사유는 감사 로그에 남습니다.</p>}
         </div>
       </aside>
-    </>
+    </div>
   );
 }

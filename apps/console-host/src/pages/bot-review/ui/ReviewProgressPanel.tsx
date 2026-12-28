@@ -1,15 +1,14 @@
-// SCR-067 검토 대상과 진행: 회차·진행률·기한·잠정 중간 결과(d5 §7.15).
+// SCR-067 검토 대상과 진행: 표본 종류·진행률·기한·잠정 중간 결과(d5 §7.15). 회차는 위의 고르기 칸이 보인다.
 import { formatKst, formatPercent, formatRate, formatRateRange, reviewKindHint, reviewKindLabel, type ReviewProgress } from '../model/review';
 
-export function ReviewProgressPanel({ eventId, progress }: { eventId: string; progress: ReviewProgress }) {
+export function ReviewProgressPanel({ progress }: { progress: ReviewProgress }) {
   return (
     <section className="widget" aria-label="검토 대상과 진행" style={{ marginTop: 16 }}>
       <div className="widget-body" style={{ padding: 16, gap: 14 }}>
         <div className="grid-12" style={{ rowGap: 16, alignItems: 'end' }}>
           <div className="span-4 col" style={{ gap: 6 }}>
-            <span className="eyebrow">회차</span>
-            <span className="mono t-sm">{progress.eventId || eventId}</span>
-            <span className="t-xs muted">{reviewKindLabel(progress.reviewKind)}</span>
+            <span className="eyebrow">표본 종류</span>
+            <span className="t-sm fw-b">{reviewKindLabel(progress.reviewKind)}</span>
           </div>
           <div className="span-4 col" style={{ gap: 6 }}>
             <div className="row between t-sm">
@@ -32,10 +31,10 @@ export function ReviewProgressPanel({ eventId, progress }: { eventId: string; pr
           <div className="span-4 col" style={{ gap: 6 }}>
             <span className="eyebrow">기한</span>
             <span className="badge" style={{ alignSelf: 'flex-start' }}>
-              <i className="ic ic-clock" aria-hidden="true" /> R2 마감 {formatKst(progress.r2DueAt)}
+              <i className="ic ic-clock" aria-hidden="true" /> 검토 마감 {formatKst(progress.r2DueAt)}
             </span>
             <span className="badge" style={{ alignSelf: 'flex-start' }}>
-              <i className="ic ic-clock" aria-hidden="true" /> 행동 신호 삭제 {formatKst(progress.deadlineAt)}
+              <i className="ic ic-clock" aria-hidden="true" /> 검토 자료 삭제 {formatKst(progress.deadlineAt)}
             </span>
           </div>
         </div>

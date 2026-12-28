@@ -8,8 +8,8 @@ export interface WidgetBaseProps {
   collapsed?: boolean;
   /** 신선도 'n초 전'. stale(5초 넘음)이면 warning으로 그린다. 없으면 그리지 않는다 */
   freshness?: { text: string; stale: boolean } | null;
-  /** '자세히 보기 ↗'(같은 회차·시간대 Grafana 새 탭, ADR-0067) */
-  detailHref: string;
+  /** '자세히 보기 ↗'(같은 회차·시간대 Grafana 새 탭, ADR-0067). 없으면 링크를 그리지 않는다 */
+  detailHref?: string | undefined;
   /** 격자 자리(예: { gridColumn: 'span 2' }) */
   style?: CSSProperties;
   /** 참이면 원천이 아직 붙지 않은 자리다. 실제 값 화면이 고정 자료를 그릴 때 '원천 연결 전' 배지와 data-source="pending"을 단다(docs/frontend.md §5.7) */
@@ -100,7 +100,7 @@ export function WidgetFrame({ id, title, base, badges, actions, wrapHead, bodySt
   }
   return (
     <section className="widget" role="region" aria-labelledby={id} data-source={source} style={base.style}>
-      <div className={wrapHead ? 'widget-head wrap' : 'widget-head'}>
+      <div className={wrapHead || base.onCollapsedChange ? 'widget-head wrap' : 'widget-head'}>
         <h2 className="t-sm fw-b" id={id}>
           {title}
         </h2>
@@ -115,7 +115,7 @@ export function WidgetFrame({ id, title, base, badges, actions, wrapHead, bodySt
               접기
             </button>
           ) : null}
-          <DetailLink href={base.detailHref} title={title} />
+          {base.detailHref ? <DetailLink href={base.detailHref} title={title} /> : null}
         </div>
       </div>
       <div className="widget-body grow" style={bodyStyle}>

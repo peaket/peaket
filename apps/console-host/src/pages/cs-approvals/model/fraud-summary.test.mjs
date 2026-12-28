@@ -15,6 +15,7 @@ import {
   fraudApprovalBody,
   fraudApprovalProblem,
   fraudApproveButtonText,
+  fraudClosedText,
   kstText,
   mapFraudApprovalHeader,
   mapFraudSummary,
@@ -140,18 +141,18 @@ test('C-T71 ⑤ 승인 오류는 요약 미열람·범위·권한으로 갈린�
   assert.equal(fraudApprovalProblem({ status: 404 }).reload, false);
 });
 
-test('C-T71 ⑤ 사건 요약의 열거값은 한국어 라벨과 KST로 보이고 모르는 값은 원값을 지킨다', () => {
+test('C-T71 ⑤ 사건 요약의 열거값은 한국어 라벨과 KST로 보이고 모르는 값은 확인 필요로 적는다', () => {
   assert.equal(reasonCategoryLabel('MACRO_BOT'), '자동화 프로그램(매크로·봇)');
   assert.equal(sharedAttributeLabels(['DEVICE', 'PAYMENT_METHOD']), '기기·결제 수단');
   assert.equal(sharedAttributeLabels([]), '없음');
   assert.equal(signalLabels(['LINK_GRAPH', 'VELOCITY']), '연결 그래프·속도 규칙');
-  assert.equal(signalLabels(['VELOCITY', 'FUTURE_SIGNAL']), '속도 규칙·FUTURE_SIGNAL');
+  assert.equal(signalLabels(['VELOCITY', 'FUTURE_SIGNAL']), '속도 규칙·확인 필요');
   assert.equal(scoreBandLabel('MEDIUM'), '보통');
   assert.equal(appealOutcomeLabel('EXPIRED'), '기한까지 안 냄');
   assert.equal(fraudActionLabel('CANCEL_TICKETS'), '표 취소와 환급');
   assert.equal(approvalStatusLabel('PENDING_APPROVAL'), '승인 대기');
-  // 모르는 값·빈 값은 지어내지 않는다
-  assert.equal(reasonCategoryLabel('FUTURE_CATEGORY'), 'FUTURE_CATEGORY');
+  // 모르는 값은 코드 그대로 보이지 않고, 빈 값은 비었다고 적는다
+  assert.equal(reasonCategoryLabel('FUTURE_CATEGORY'), '확인 필요');
   assert.equal(reasonCategoryLabel(''), '—');
   assert.equal(kstText('2026-11-27T00:00:00.000Z'), '11/27(금) 09:00 KST');
   assert.equal(kstText(null), '—');
@@ -208,6 +209,27 @@ test('C-T71 ⑤ 승인 단추 글은 남은 표와 뺀 표를 함께 말한다',
   assert.equal(fraudApproveButtonText(s, ['계정 1', '계정 2']), '표 0장 취소와 환급을 승인합니다(3장 뺌)');
 });
 
+test('SCR-046 ⑦ 이용 제한의 승인 단추는 표 취소라고 적지 않고 계정 수를 말한다', () => {
+  const s = summary();
+  assert.equal(fraudApproveButtonText(s, [], 'RESTRICT'), `${s.accountCount}계정의 이용 제한을 승인합니다`);
+  assert.equal(fraudApproveButtonText(s, ['계정 1'], 'LIFT_RESTRICTION'), `${s.accountCount - 1}계정의 이용 제한 풀기를 승인합니다(1계정 뺌)`);
+});
+
+test('SCR-046 ⑦ 끝난 요청은 왜 끝났는지 말하고, 만료된 표 취소는 마감 시각을 함께 적는다', () => {
+  const closed = (status, fraudAction = 'CANCEL_TICKETS') => fraudClosedText({ status, fraudAction, dueAt: '2026-12-30T07:00:00.000Z' });
+  assert.match(closed('EXPIRED'), /^취소 마감\(12\/30\(수\) 16:00 KST\)이 지나 이 요청은 만료됐습니다/);
+  assert.equal(closed('EXPIRED', 'RESTRICT'), '승인 기한이 지나 이 요청은 만료됐습니다. 조치는 실행되지 않습니다');
+  assert.equal(new Set(['DONE', 'REJECTED', 'WITHDRAWN', 'EXECUTING', 'NEW_STATUS'].map((s) => closed(s))).size, 5);
+});
+
+test('SCR-046 ⑦ 먼저 처리된 요청의 거절은 다시 읽어야 할 것으로 가른다', () => {
+  assert.equal(fraudApprovalProblem({ status: 409, type: 'approval-not-pending' }).isMoved, true);
+  assert.equal(fraudApprovalProblem({ status: 409, type: 'cancel-deadline-passed' }).isMoved, true);
+  assert.equal(fraudApprovalProblem({ status: 503, type: 'dependency-unavailable' }).isMoved, true);
+  assert.equal(fraudApprovalProblem({ status: 409, type: 'fraud-summary-not-viewed' }).isMoved, undefined);
+  assert.match(fraudApprovalProblem({ status: 403, type: 'reauth-required' }).message, /다시 인증/);
+});
+
 test('LCH-310-S S-3 FAILED 승인은 화면 모델에서 다시 실행할 수 있다', () => {
   const s = summary();
   const failed = { summary: s, status: 'FAILED', canApprove: true, requesterId: 'requester', meId: 'approver', role: 'commander', designations: [], summaryViewedAt: '2026-11-26T00:00:00.000Z' };
@@ -243,14 +265,3 @@ test('LCH-310-S S-5 결과 안내 글은 조치별로 다르고 모두 뺌 이�
   assert.notEqual(m.fraudResultGuidance('RESTRICT'), m.fraudResultGuidance('CANCEL_TICKETS'));
 });
 
-test('F04C ⑤ 승인 목록은 승인 대기와 실행 실패를 함께 읽고 실패 줄에 다시 실행 안내를 붙인다', async () => {
-  // IR-05: 화면 목록 질의는 두 상태를 쓰고, 실행 실패 줄은 상세로 돌아가 같은 승인을 다시 실행한다고 알린다.
-  const m = await import('./fraud-summary.ts');
-  assert.deepEqual(m.FRAUD_APPROVAL_LIST_STATUSES, ['PENDING_APPROVAL', 'FAILED']);
-  assert.equal(m.fraudApprovalListNote('FAILED'), '실행 실패 · 상세에서 원인을 고친 뒤 같은 승인으로 다시 실행합니다');
-  assert.equal(m.fraudApprovalListNote('PENDING_APPROVAL'), undefined);
-  assert.equal(m.fraudApprovalListNote('DONE'), undefined);
-  assert.equal(m.fraudApprovalListNote(''), undefined);
-  assert.equal(approvalStatusLabel('FAILED'), '실행 실패');
-  assert.equal(approvalStatusLabel('PENDING_APPROVAL'), '승인 대기');
-});

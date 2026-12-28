@@ -2,7 +2,7 @@
 // 서버(ApprovalRouter)가 이 종류의 요청 거두기를 받지 않아 그 단추를 두지 않는다.
 import { useState } from 'react';
 import { generalFailureOf } from '../model/decision-failure';
-import { adjustmentApproveWhy, canAct, type Actor, type ApprovalView } from '../model/live';
+import { adjustmentApproveWhy, approveButtonText, approvedText, canAct, isClosed, type Actor, type ApprovalView } from '../model/live';
 import type { ApprovalDesk } from '../model/use-approval-desk';
 import { useSettlementBrief } from '../model/use-settlement-brief';
 import { ApprovalReauth } from './ApprovalReauth';
@@ -30,7 +30,7 @@ export function SettlementAdjustmentDecision({ view, actor, desk }: SettlementAd
 
   const approve = (reauthToken?: string) => {
     if (!briefMatchesTarget || !permissions.approve) return;
-    void desk.approve({ body: reason.trim() ? { reason: reason.slice(0, 1000) } : {}, doneText: () => '승인했습니다', failureOf: generalFailureOf, afterDone }, reauthToken);
+    void desk.approve({ body: reason.trim() ? { reason: reason.slice(0, 1000) } : {}, doneText: approvedText, failureOf: generalFailureOf, afterDone }, reauthToken);
   };
 
   const reject = async () => {
@@ -45,19 +45,32 @@ export function SettlementAdjustmentDecision({ view, actor, desk }: SettlementAd
   return (
     <>
       <SettlementAdjustmentCard view={view} brief={brief} briefState={briefState} onReloadBrief={view.targetRef ? () => void reloadBrief() : undefined} />
-      <label>
-        반려 사유
-        <textarea maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value.slice(0, REASON_MAX))} />
-      </label>
-      <button type="button" disabled={busy || !permissions.approve || !briefMatchesTarget} aria-describedby="sa-approve-why" onClick={() => approve()}>
-        승인
-      </button>
-      <button type="button" disabled={busy || !permissions.reject} onClick={() => void reject()}>
-        반려
-      </button>
-      <p id="sa-approve-why" className="t-xs muted">
-        {adjustmentApproveWhy(view, actor, briefMatchesTarget)}
-      </p>
+      {isClosed(view.status) ? null : (
+        <div className="cs-approval-actions">
+          {permissions.reject ? (
+            <label className="field">
+              <span className="label">판단 이유</span>
+              <textarea className="textarea" maxLength={REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value.slice(0, REASON_MAX))} aria-describedby="sa-reason-hint" />
+              <span className="hint" id="sa-reason-hint">
+                반려하려면 꼭 적어 주세요. 승인할 때는 적지 않아도 됩니다.
+              </span>
+            </label>
+          ) : null}
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn btn-primary" type="button" disabled={busy || !permissions.approve || !briefMatchesTarget} aria-describedby="sa-approve-why" onClick={() => approve()}>
+              {approveButtonText(view)}
+            </button>
+            {permissions.reject ? (
+              <button className="btn btn-outline" type="button" disabled={busy} onClick={() => void reject()}>
+                반려
+              </button>
+            ) : null}
+          </div>
+          <p id="sa-approve-why" className="t-xs muted">
+            {adjustmentApproveWhy(view, actor, briefMatchesTarget)}
+          </p>
+        </div>
+      )}
       <ApprovalReauth desk={desk} kind={view.kind} onDone={approve} />
     </>
   );

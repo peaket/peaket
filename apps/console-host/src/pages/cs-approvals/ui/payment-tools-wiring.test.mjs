@@ -71,11 +71,8 @@ test('R-T55 ③ 패널에는 조회 입력·요청 여섯 칸+사유·멱등 키
   assert.doesNotMatch(pre, /dangerouslySetInnerHTML|\binnerHTML\b/);
 });
 
-// ── ConnectedPage.tsx AST: 목록에서 역할 operator·commander에만 패널 ──
 const ts = createRequire(import.meta.resolve('@peaket/config/tsconfig/base.json'))('typescript');
 assert.equal(typeof ts.createSourceFile, 'function', '구문 분석용 typescript(createSourceFile)를 불러오지 못했다');
-const K = ts.SyntaxKind;
-const tree = ts.createSourceFile('ConnectedPage.tsx', read('./ConnectedPage.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const nodesOf = (root, pred) => {
   const out = [];
   const visit = (n) => {
@@ -85,90 +82,11 @@ const nodesOf = (root, pred) => {
   visit(root);
   return out;
 };
-const unwrap = (n) => {
-  while (n && (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n))) n = n.expression;
-  return n;
-};
-const isDetailCheck = (n) => {
-  const u = unwrap(n);
-  if (!u) return false;
-  if (ts.isIdentifier(u) && (u.text === 'view' || u.text === 'approvalId')) return true;
-  if (ts.isBinaryExpression(u) && u.operatorToken.kind === K.ExclamationEqualsEqualsToken) {
-    const l = unwrap(u.left);
-    const r = unwrap(u.right);
-    if (ts.isIdentifier(l) && l.text === 'view' && r?.kind === K.NullKeyword) return true;
-  }
-  return false;
-};
-const isListCheck = (n) => {
-  const u = unwrap(n);
-  if (!u) return false;
-  if (ts.isPrefixUnaryExpression(u) && u.operator === K.ExclamationToken) {
-    const o = unwrap(u.operand);
-    return ts.isIdentifier(o) && (o.text === 'view' || o.text === 'approvalId');
-  }
-  if (ts.isBinaryExpression(u) && (u.operatorToken.kind === K.EqualsEqualsEqualsToken || u.operatorToken.kind === K.EqualsEqualsToken)) {
-    const l = unwrap(u.left);
-    const r = unwrap(u.right);
-    if (ts.isIdentifier(l) && (l.text === 'view' || l.text === 'approvalId') && r?.kind === K.NullKeyword) return true;
-    if (ts.isIdentifier(l) && l.text === 'approvalId' && ts.isStringLiteral(r) && r.text === '') return true;
-  }
-  return false;
-};
-const gatesOf = (element) => {
-  const gates = [];
-  let child = element;
-  for (let n = element.parent; n && !ts.isFunctionLike(n) && !ts.isSourceFile(n); child = n, n = n.parent) {
-    if (ts.isConditionalExpression(n) || ts.isIfStatement(n)) {
-      const cond = ts.isIfStatement(n) ? n.expression : n.condition;
-      const whenTrue = ts.isIfStatement(n) ? n.thenStatement : n.whenTrue;
-      const whenFalse = ts.isIfStatement(n) ? n.elseStatement : n.whenFalse;
-      if (child === whenTrue) gates.push({ cond, when: true });
-      else if (child === whenFalse) gates.push({ cond, when: false });
-      else gates.push({ bad: n });
-    } else if (ts.isBinaryExpression(n)) {
-      if (n.operatorToken.kind === K.AmpersandAmpersandToken && child === n.right) gates.push({ cond: n.left, when: true });
-      else gates.push({ bad: n });
-    }
-  }
-  return gates;
-};
-
-test('R-T55 ③ 목록 화면은 operator·commander에게만 PaymentToolsPanel을 그리고 cs_*·viewer에는 그리지 않는다', () => {
-  const imported = nodesOf(
-    tree,
-    (n) =>
-      ts.isImportDeclaration(n) &&
-      ts.isStringLiteral(n.moduleSpecifier) &&
-      n.moduleSpecifier.text === './PaymentToolsPanel' &&
-      !!n.importClause?.namedBindings &&
-      ts.isNamedImports(n.importClause.namedBindings) &&
-      n.importClause.namedBindings.elements.some((e) => e.name.text === 'PaymentToolsPanel'),
-  );
-  assert.equal(imported.length, 1, "PaymentToolsPanel을 './PaymentToolsPanel'에서 가져오지 않는다");
-  const tags = nodesOf(tree, (n) => (ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && n.tagName.getText(tree) === 'PaymentToolsPanel');
-  assert.equal(tags.length, 1, 'PaymentToolsPanel은 한 곳에만 그린다');
-  const element = ts.isJsxOpeningElement(tags[0]) ? tags[0].parent : tags[0];
-  let roleGate = false;
-  let listGate = false;
-  for (const gate of gatesOf(element)) {
-    assert.ok(!gate.bad, `패널이 조건으로 좁혀지지 않는 자리에 있다: ${gate.bad?.getText(tree)}`);
-    const text = gate.cond.getText(tree);
-    if (!gate.when) {
-      assert.ok(isDetailCheck(gate.cond), `패널이 조건(${text})의 거짓 갈래에 있다`);
-      listGate = true;
-      continue;
-    }
-    if (isListCheck(gate.cond)) listGate = true;
-    if (/role/.test(text) && text.includes('operator') && text.includes('commander') && !/cs_agent|cs_lead|viewer/.test(text)) roleGate = true;
-  }
-  assert.ok(roleGate, "패널 조건에 operator·commander 역할 제한이 없다");
-  assert.ok(listGate, '패널이 목록 화면에만 있지 않다');
-});
+// 결제 도구를 operator·commander에게만 그리는지는 approval-desk.test.mjs가 역할마다 열어 본다.
 
 test('R-T55 ④ PaymentOpsCard는 정해진 표시만 그리고 원문·카드·계좌·전화·메일 칸과 철회·HTML 주입이 없다', () => {
   assert.ok(card.length > 0, 'PaymentOpsCard.tsx가 없다');
-  for (const text of ['kindLabel(', 'statusOf(', 'targetId', 'amount', 'reasonText', 'precheck', 'result', 'resultCode', 'executedAt']) {
+  for (const text of ['<ApprovalFacts', 'statusOf(', 'targetId', 'amount', 'precheck', 'result', 'resultCode', 'executedAt']) {
     assert.ok(card.includes(text), text);
   }
   assert.ok(/사전 확인/.test(card), '사전 확인 요약 문구');

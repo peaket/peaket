@@ -14,8 +14,14 @@ test('SCR-047 SCR-048 메뉴 주소는 견본 ID가 아니라 경로 표에 있�
   const paths = new Set([...shell.matchAll(/path: '([^']+)'/g)].map((m) => `/${m[1]}`));
   const hrefs = [...nav.matchAll(/href: '([^'#]+)'/g)].map((m) => m[1]);
   assert.ok(hrefs.length > 15);
-  for (const href of hrefs) assert.ok(paths.has(href), href);
+  for (const href of hrefs) assert.ok(paths.has(href.split('?')[0]), href);
   assert.doesNotMatch(nav, /lumen/);
+});
+
+test('SCR-030 위 상태 바의 내 승인 대기와 휴대폰 탭의 승인은 같은 주소로 간다', () => {
+  const [, fromBar] = /MY_APPROVALS_HREF = '([^']+)'/.exec(read('../entities/command/index.ts'));
+  const [, fromTab] = /key: 'approvals', label: '승인', href: '([^']+)'/.exec(nav);
+  assert.equal(fromTab, fromBar);
 });
 
 test('SCR-028 초대 수락·잠금 해제는 셸 밖 경로이고 로그인하지 않아도 열린다', () => {

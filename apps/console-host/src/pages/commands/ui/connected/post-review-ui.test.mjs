@@ -14,7 +14,7 @@ globalThis.__OPS_API_ORIGIN__ = 'https://ops-api.test';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../../../dashboard/ui/board.test.app.mjs');
 
 const noop = () => undefined;
 const C1 = '6f1c1b5e-1d2a-4f3b-9c4d-5e6f7a8b9c0d';
@@ -125,7 +125,8 @@ test('F-03-7 T24-4 ★ 칸은 서버 값으로만 그리고, 원천이 없으면
   assert.ok(text.includes('실행 기록과 영향'));
   assert.ok(text.includes('아직 정지 중'));
   assert.ok(text.includes('확인할 수 없음'));
-  assert.ok(text.includes('impact.admissionTargetChange'));
+  assert.ok(text.includes('동시 입장 목표 변화(세는 곳이 아직 없음)'));
+  assert.equal(text.includes('impact.'), false, '서버의 칸 이름이 보인다');
   assert.doesNotMatch(text, /정지 시간 0초/);
   assert.ok(text.includes('동시 입장 목표'), '정지 동안 만든 명령의 종류 이름');
 });

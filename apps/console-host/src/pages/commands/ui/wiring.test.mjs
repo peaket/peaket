@@ -19,9 +19,9 @@ test('F-03-7 T27-1 실제 경로는 연결 화면을, ?state= 미리보기는 �
   assert.match(page, /__PREVIEW__ && .*state.*\? <BoardPage \/> : <ConnectedPage \/>/s);
 });
 
-test('F-03-7 T27-2 연결 화면은 서버 세션·명령 원장·사후 검토·그 밖의 명령을 실제 함수로 잇는다', () => {
+test('F-03-7 T27-2 연결 화면은 서버 세션·명령 원장·사후 검토·작성 판을 실제 함수로 잇는다', () => {
   const page = connectedSource();
-  for (const name of ['useOpsSession()', 'createPostReviewActions', 'postReviewQuery(', 'PostReviewDialog', 'MoreCommands', 'onDryRun', 'submissionFor']) {
+  for (const name of ['useOpsSession()', 'createPostReviewActions', 'postReviewQuery(', 'PostReviewDialog', 'ComposePanel', 'actions.dryRun(draft)', 'submissionFor']) {
     assert.ok(page.includes(name), `${name}이 없다`);
   }
   const formActions = READ('../model/command-actions.ts');
@@ -48,7 +48,7 @@ test('F-03-7 T27-3 주소에는 회차·탭·미리보기 상태만 두고, 사�
 
 test('F-03-7 T27-4 화면 파일에는 dangerouslySetInnerHTML이 없고, 새 부품은 props로만 그린다', () => {
   assert.equal(connectedSource().includes('dangerouslySetInnerHTML'), false, '연결 화면');
-  for (const rel of ['./connected/MoreCommands.tsx', './connected/PostReviewDialog.tsx', './connected/CommandCard.tsx']) {
+  for (const rel of ['./connected/CommandFields.tsx', './connected/PostReviewDialog.tsx', './connected/CommandCard.tsx']) {
     assert.equal(READ(rel).includes('dangerouslySetInnerHTML'), false, rel);
   }
   const dialog = READ('./connected/PostReviewDialog.tsx');

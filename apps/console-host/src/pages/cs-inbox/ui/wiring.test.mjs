@@ -27,7 +27,7 @@ const methodOf = (name) => {
 };
 
 // F-06-7 GAT-280(시험 담당 lane3-f067-test): 이의 심사 패널이 넷째 생성 호출(createOpsCaseVerificationAppealDecision)을 더한다(계획 §4 화면, B-T28 ⑦)
-test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열하나(목록·상세·갱신·이의 결정·시스템 잘못 환불·다시 발권·후기 상세·후기 조치·승인 목록·남용 표시로 넘기기)과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
+test('R-T51 ① B-T28 ⑦ F-06-3 화면은 정한 생성 호출과 세션 읽기만 쓰고 fetch를 만들지 않는다', () => {
   assert.equal(methodOf('listOpsCases'), 'GET');
   assert.equal(methodOf('getOpsCase'), 'GET');
   assert.equal(methodOf('updateOpsCase'), 'PATCH');
@@ -36,7 +36,7 @@ test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열하나(목록·상�
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseMerchReturnDecision', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsNotificationCsCaseRetry', 'createOpsNotificationResend', 'createOpsReviewModeration', 'putOpsCaseInquiryHold', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseAbuseFlagHandover', 'createOpsCaseCancellationDecision', 'createOpsCaseMerchReturnDecision', 'createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsNotificationCsCaseRetry', 'createOpsNotificationResend', 'createOpsReviewModeration', 'createOpsSettlementAdjustment', 'createOpsSettlementDisputeDismissal', 'putOpsCaseInquiryHold', 'updateOpsCase']);
   // 읽기는 질의 파일의 생성 호출 셋(목록·상세·후기)과 알림 미도달, 다른 화면과 나눠 쓰는 승인 목록이다
   assert.deepEqual([...queries.matchAll(/\bops\.(\w+)\(/g)].map((m) => m[1]).sort(), ['getOpsCase', 'getOpsReview', 'listOpsCases', 'listOpsNotificationDeliveries']);
   assert.match(queries, /approvalsQuery\(\{ kind: \['BOOKING_RESTRICTION'\]/);
@@ -128,8 +128,9 @@ test('R-T51 ①④⑤ 빈 화면·없는 건·viewer 안내는 d5 §7.6 글이�
   assert.ok(viewer.includes('CS 처리함은 CS 담당자와 operator·commander가 씁니다'));
   assert.ok(viewer.includes('정산 건의 건수는 정산 지급에서 봅니다'));
   assert.match(viewer, /<Link to="\/settlements"/);
-  // operator는 CS 건에 처리 버튼이 없다(버튼 묶음은 canActOn 뒤에만)
-  assert.match(connected, /const act = canActOn\(role, c\.kind\) && c\.status !== 'RESOLVED'/);
+  // operator는 CS 건에 처리 버튼이 없고(버튼 묶음은 canActOn 뒤에만) 휴대폰은 보기만 한다
+  assert.match(connected, /const canHandle = canActOn\(role, c\.kind\) && c\.status !== 'RESOLVED'/);
+  assert.match(connected, /const act = canHandle && !isPhone;/);
   assert.match(connected, /\{act && !abusePanel \? \(/);
   assert.match(connected, /\{hasUrgent\(items\) \? \(\s*<div className="banner banner-danger" role="alert">/);
 });
@@ -141,18 +142,16 @@ test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·inne
   // F-06-4-console: 남용 표시·남용 소명 패널도 같은 검사를 받는다.
   // GAT-310: 현장 확인 건의 대조 자료 패널도 같은 검사를 받는다.
   assert.deepEqual(files.sort(), [
-    'AbuseFlagPanel.tsx', 'AppealReview.tsx', 'AssignmentControls.tsx', 'CaseDetail.tsx', 'CaseFacts.tsx', 'CaseFilter.tsx', 'CaseList.tsx', 'CaseWorkspace.tsx', 'ConnectedPage.tsx', 'DecisionConfirm.tsx', 'DeliveryTable.tsx', 'EntryReviewPanel.tsx',
+    'AbuseFlagPanel.tsx', 'ActionDialog.tsx', 'AppealReview.tsx', 'AssignmentControls.tsx', 'CancellationDecisionPanel.tsx', 'CaseDetail.tsx', 'CaseFacts.tsx', 'CaseFilter.tsx', 'CaseList.tsx', 'CaseWorkspace.tsx', 'ConnectedPage.tsx', 'CopyRef.tsx', 'DecisionConfirm.tsx', 'DeliveryTable.tsx', 'DeskNoticeBanner.tsx', 'EntryReviewPanel.tsx',
     'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'InquiryReplySection.tsx', 'InquiryRetentionPanel.tsx', 'InquiryRetentionSection.tsx', 'MerchReturnPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ReloadBanner.tsx', 'ReportedReviewPanel.tsx', 'ResendDialog.tsx', 'ResolveForm.tsx',
-    'SystemRefundPanel.tsx', 'ViewerNotice.tsx',
+    'SettlementOpsForm.tsx', 'StatementDisputePanel.tsx', 'SystemRefundPanel.tsx', 'ViewerNotice.tsx',
   ]);
-  for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['화면 훅까지', connected], ['live.ts', model], ['case-queries.ts', queries], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')], ['merch-return.ts', read('../model/merch-return.ts')]]) {
+  for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['화면 훅까지', connected], ['live.ts', model], ['case-queries.ts', queries], ['deliveries.ts', deliveries], ['entry-review.ts', read('../model/entry-review.ts')], ['merch-return.ts', read('../model/merch-return.ts')], ['case-text.ts', read('../model/case-text.ts')], ['statement-dispute.ts', read('../model/statement-dispute.ts')]]) {
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);
   }
   // 메모·대상·세부는 JSX 글자로만 넣는다
-  assert.match(connected, /<dd style=\{\{ whiteSpace: 'pre-wrap' \}\}>\{c\.resultNote\}<\/dd>/);
-  assert.match(connected, /<dd className="mono t-xs">\{c\.targetRef\}<\/dd>/);
-  assert.match(connected, /<td className="mono t-xs">\{c\.targetRef\}<\/td>/);
+  assert.match(connected, /<dd style=\{\{ whiteSpace: 'pre-wrap' \}\}>\{resultNoteText\(c\.resultNote\)\}<\/dd>/);
 });
 
 test('R-T51 ② 미리보기 빌드의 ?state=만 보드이고 그 밖은 실제 화면이며, 목록·상세 경로는 같은 늦은 덩어리다', () => {
@@ -224,9 +223,9 @@ test('B-T28 ⑦ 패널은 appealPanelOf 값으로 그리고(칸·글·호출 줄
     '이의를 인정할까요? 대기 순번이 돌아가고 사람 라벨이 남습니다. 판정 근거가 차단 기기 목록이면 그 기기를 목록에서 지웁니다',
     '이의를 기각할까요? 이 대기 참여가 끝납니다. 계정 제재는 아닙니다',
   ]) assert.ok(connected.includes(text), text);
+  // Esc·초점 가두기는 공용 창(shared/ui/Overlay)이 맡는다. 눌러 보는 것은 case-actions.test.mjs다
   assert.match(connected, /role="dialog"/);
   assert.match(connected, /aria-modal/);
-  assert.match(connected, /'Escape'/);
   // 409 처리 중은 대화상자 안 안내와 [다시 불러오기]이고 같은 키를 지킨다(d5 §7.6 '이의 결정 처리 중')
   assert.match(connected, /'in-progress'/);
 });

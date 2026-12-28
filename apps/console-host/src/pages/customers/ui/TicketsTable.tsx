@@ -1,10 +1,13 @@
 // SCR-066 티켓 탭. 입장 코드는 싣지 않는다.
 import type { FanTicket } from '../model/fans';
+import { canReclaimTicket } from '../model/approval-request';
+import { ticketStatusLabel, transferabilityLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
 import { ListMore, ListStatus } from './ListNotes';
 
-export function TicketsTable({ list }: { list: FanList<FanTicket> }) {
+/** onRequest: 이 역할이 양도 회수를 요청할 수 있을 때만 */
+export function TicketsTable({ list, onRequest }: { list: FanList<FanTicket>; onRequest?: ((ticket: FanTicket) => void) | undefined }) {
   const { state } = list;
   return (
     <>
@@ -20,6 +23,7 @@ export function TicketsTable({ list }: { list: FanList<FanTicket> }) {
                 <th scope="col">상태</th>
                 <th scope="col">양도</th>
                 <th scope="col">보유자</th>
+                {onRequest ? <th scope="col" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -27,9 +31,18 @@ export function TicketsTable({ list }: { list: FanList<FanTicket> }) {
                 <tr key={t.ticketId}>
                   <td>{shown(t.title)}</td>
                   <td className="t-xs">{shown(t.seatLabel)}</td>
-                  <td className="t-xs">{t.status}</td>
-                  <td className="t-xs">{t.transferLocked ? '잠김' : '가능'}</td>
+                  <td className="t-xs">{ticketStatusLabel(t.status)}</td>
+                  <td className="t-xs">{transferabilityLabel(t)}</td>
                   <td className="t-xs">{t.holderIsPayer ? '결제자' : '양도받음'}</td>
+                  {onRequest ? (
+                    <td>
+                      {canReclaimTicket(t) ? (
+                        <button className="btn btn-outline btn-sm" type="button" onClick={() => onRequest(t)}>
+                          양도 회수 요청
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

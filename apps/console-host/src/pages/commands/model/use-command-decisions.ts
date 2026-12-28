@@ -40,16 +40,16 @@ export function useCommandDecisions({ selectedId, detail, actions, run }: Comman
     /** 다른 명령을 고를 때 부른다. 앞 명령으로 돌아와도 쓰던 것이 되살아나지 않는다 */
     discard: () => setDraft(EMPTY),
     approve: () => {
-      if (detail && actions) void run(() => actions.approve(detail));
+      if (detail && actions) void run('approve', () => actions.approve(detail));
     },
     retry: () => {
-      if (detail && actions) void run(() => actions.retry(detail));
+      if (detail && actions) void run('retry', () => actions.retry(detail));
     },
     reject: () => {
-      if (detail && actions) void run(() => actions.reject(detail, rejectReason), () => settle({ isRejectOpen: false, rejectReason: '' }));
+      if (detail && actions) void run('reject', () => actions.reject(detail, rejectReason), () => settle({ isRejectOpen: false, rejectReason: '' }));
     },
     revert: (reason: string) => {
-      if (detail && actions) void run(() => actions.revert(detail, reason), () => settle({ isRevertOpen: false }));
+      if (detail && actions) void run('revert', () => actions.revert(detail, reason), () => settle({ isRevertOpen: false }));
     },
   };
 }

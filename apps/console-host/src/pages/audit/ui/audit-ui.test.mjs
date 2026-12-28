@@ -16,7 +16,7 @@ globalThis.__CONSOLE_BUILD__ = 'mf';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../../dashboard/ui/board.test.app.mjs');
 
 const noop = () => undefined;
 const AT = '2026-11-23T11:00:00.000Z';
@@ -37,9 +37,8 @@ function buttons(html) {
 const chain = (over = {}) => ({
   kind: 'verified',
   lastNo: 1284,
-  lastPublishedAt: '2026-11-23T04:40:00.000Z',
   anchor: 'none',
-  message: '감사 체인 검증됨',
+  message: '마지막 공개 체크포인트 #1284까지 확인했습니다.',
   ...over,
 });
 
@@ -53,7 +52,7 @@ test('F-03-7 T2 ASVS-1.2.1-1 체인 띠는 검증됨·게시 지연·확정 대�
   const { ChainBanner } = await import('./connected/ChainBanner.tsx');
   const ok = textOf(render({ ChainBanner }, 'ChainBanner', { chain: chain() }));
   assert.ok(ok.includes('감사 체인 검증됨'));
-  const lateHtml = render({ ChainBanner }, 'ChainBanner', { chain: chain({ anchor: 'late', message: '공개 앵커 게시가 6시간 넘게 밀렸습니다 <img src=x onerror=alert(1)>' }) });
+  const lateHtml = render({ ChainBanner }, 'ChainBanner', { chain: chain({ kind: 'late', anchor: 'late', message: '공개 앵커 게시가 6시간 넘게 밀렸습니다 <img src=x onerror=alert(1)>' }) });
   const late = textOf(lateHtml);
   assert.ok(late.includes('공개 앵커 게시가 6시간 넘게 밀렸습니다 <img src=x onerror=alert(1)>'), '글자 그대로 남는다');
   assert.ok(lateHtml.includes('&lt;img'), '태그는 이스케이프된다');
@@ -78,20 +77,18 @@ test('F-03-7 T3-1 리플레이 플레이어는 사건·재생 위치를 보이�
   assert.equal(textOf(phone), '', '휴대폰에는 플레이어가 없다');
 });
 
-test('F-03-7 T4 C-T39-2 검증 묶음 대화상자는 commander·데스크톱에서 사유를 받고, operator는 막힌 이유를 보인다', async () => {
+test('F-03-7 T4 C-T39-2 검증 묶음 대화상자는 사유를 받아야 열리고, 막힌 사람에게는 까닭을 보이며 막는다', async () => {
   const { ExportBundleDialog } = await import('./connected/ExportBundleDialog.tsx');
   const target = { record: { seq: 7, label: '접수', createdAt: '', checkpoint: null }, checkpoint: { checkpointId: '8d1b2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', no: 1, fromSeq: 1, toSeq: 100, signed: true } };
-  const allowed = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'commander', layout: 'desktop', target, busy: false, error: null, onConfirm: noop, onClose: noop });
-  assert.ok(textOf(allowed).includes('검증 묶음'));
-  assert.ok(buttons(allowed).some((b) => b.text.includes('내보내기') && b.disabled !== 'true'));
-  const denied = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'operator', layout: 'desktop', target, busy: false, error: null, onConfirm: noop, onClose: noop });
-  const why = textOf(denied);
-  assert.ok(why.includes('commander'), '막힌 이유');
-  const exportBtn = buttons(denied).find((b) => b.text.includes('내보내기'));
-  assert.ok('disabled' in exportBtn, 'operator에게는 내보내기가 막힌다');
-  assert.equal(exportBtn['aria-disabled'], 'true');
-  const phone = render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, role: 'commander', layout: 'phone', target, busy: false, error: null, onConfirm: noop, onClose: noop });
-  assert.ok(textOf(phone).includes('태블릿이나 데스크톱'));
+  const draw = (block) => render({ ExportBundleDialog }, 'ExportBundleDialog', { open: true, block, target, busy: false, error: null, onConfirm: noop, onClose: noop });
+  const allowed = draw(null);
+  assert.ok(textOf(allowed).includes('#7 접수'));
+  assert.equal(textOf(allowed).includes(target.checkpoint.checkpointId), false, '체크포인트 ID가 그대로 보인다');
+  assert.doesNotMatch(allowed, /<textarea[^>]*disabled/);
+  const denied = draw('검증 묶음은 commander만 내보낼 수 있습니다');
+  assert.ok(textOf(denied).includes('commander만'), '막힌 이유');
+  assert.match(denied, /<textarea[^>]*disabled/);
+  assert.ok('disabled' in buttons(denied).find((b) => b.text.includes('내보내기')));
 });
 
 test('F-03-7 T13 ASVS-14.2.1-1 감사 화면 주소에는 tab·event·state 말고 사유·검색어·토큰을 싣지 않는다', () => {
@@ -108,13 +105,12 @@ test('F-03-7 T14 ASVS-1.2.1-2 감사 화면 파일에는 dangerouslySetInnerHTML
       commandId: '6f1c1b5e-1d2a-4f3b-9c4d-5e6f7a8b9c0d',
       at: AT,
       atMs: Date.parse(AT),
-      actor: '<img src=x onerror=alert(1)>',
-      actorRole: 'commander',
+      actorId: '',
+      actorRole: '<img src=x onerror=alert(1)>',
       type: 'KILL_SWITCH',
       typeLabel: '판매 일시정지',
       reason: '</script><script>alert(1)</script>',
-      approver: '—',
-      dryRun: { approval: 'none', reauth: true, counted: 1, predicted: 0, unavailable: 1 },
+      approverIds: [],
       result: '적용 확인',
       state: 'ACKED',
     },
@@ -126,11 +122,17 @@ test('F-03-7 T14 ASVS-1.2.1-2 감사 화면 파일에는 dangerouslySetInnerHTML
   assert.equal(html.includes('<img src=x'), false, '태그가 생기지 않는다');
 });
 
-test('F-03-7 T2-6 목록 응답에 dryRun이 없으면 0으로 지어내지 않고 상세에서 확인하라고 쓴다', async () => {
-  const { dryRunSummary } = await import('./connected/AuditTable.tsx');
-  const base = { commandId: 'c-1', at: AT, atMs: Date.parse(AT), actor: '수진', actorRole: 'commander', type: 'KILL_SWITCH', typeLabel: '판매 일시정지', reason: '사유', approver: '—', result: '적용 확인', state: 'ACKED' };
-  assert.match(dryRunSummary({ ...base, dryRun: { known: false, approval: 'unknown', reauth: false, counted: 0, predicted: 0, unavailable: 0 } }), /목록에는 없음/);
-  assert.match(dryRunSummary({ ...base, dryRun: { known: true, approval: 'none', reauth: true, counted: 1, predicted: 0, unavailable: 1 } }), /센 값 1 · 예측 0 · 세지 못함 1/);
+test('F-03-7 T2-6 표는 날짜와 KST가 있는 시각과 머리글을 갖고, 목록에 없는 실행 전 모의 값을 지어내지 않는다', async () => {
+  const { AuditTable } = await import('./connected/AuditTable.tsx');
+  const row = { commandId: 'c-1', at: AT, atMs: Date.parse(AT), actorId: 'acc-123456', actorRole: 'commander', type: 'KILL_SWITCH', typeLabel: '판매 일시정지', reason: '사유', approverIds: [], result: '적용 확인', state: 'ACKED' };
+  const html = render({ AuditTable }, 'AuditTable', { rows: [row], selectedId: 'c-1', onSelect: noop });
+  assert.deepEqual([...html.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]), ['시각', '행위자', '명령', '회차', '사유', '승인자', '결과']);
+  const text = textOf(html);
+  assert.ok(text.includes('2026.11.23(월) 20:00:00 KST'), text);
+  assert.equal(text.includes('acc-123456'), false, '계정 ID가 그대로 보인다');
+  assert.doesNotMatch(text, /dry-run|센 값/);
+  const phone = render({ AuditTable }, 'AuditTable', { rows: [row], selectedId: null, onSelect: noop, isPhone: true });
+  assert.doesNotMatch(phone, /<table/, '휴대폰은 카드다');
 });
 
 test('F-03-7 T19-1 실제 경로는 연결 화면을, 미리보기 ?state=는 보드를 그린다', () => {
@@ -141,7 +143,7 @@ test('F-03-7 T19-1 실제 경로는 연결 화면을, 미리보기 ?state=는 �
 
 test('F-03-7 T19-2 감사 연결 화면은 명령 원장·체크포인트·검증 묶음 API를 실제로 가져온다', () => {
   const page = SCREEN + READ('../model/audit-queries.ts') + READ('../../../shared/api/audit-checkpoints-query.ts');
-  for (const name of ['auditCommandsQuery(eventId)', 'checkpointsQuery(20)', 'checkpointVerificationQuery(', 'auditCommandQuery(', 'listOpsCommands', 'listOpsAuditCheckpoints', 'getOpsAuditCheckpointVerification', 'createOpsAuditVerificationBundle', 'getOpsCommand']) {
+  for (const name of ['auditCommandsQuery(eventId)', 'checkpointsQuery({ limit: 100, publicOnly: true })', 'checkpointVerificationQuery(', 'auditCommandQuery(', 'listOpsCommands', 'listOpsAuditCheckpoints', 'getOpsAuditCheckpointVerification', 'createOpsAuditVerificationBundle', 'getOpsCommand']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
   assert.ok(page.includes('useOpsSession()'), '역할을 서버 세션에서 읽는다');

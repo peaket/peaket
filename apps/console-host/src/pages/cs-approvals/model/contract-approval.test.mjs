@@ -25,6 +25,10 @@ const { ContractApprovalActions } = await import('../ui/ContractApprovalActions.
 const { ContractTermsCard } = await import('../ui/cards.tsx');
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const { MemoryRouter } = await import('react-router');
+/** 카드의 이름 부품과 링크가 쓰는 캐시·라우터 */
+const inApp = (element) => createElement(QueryClientProvider, { client: new QueryClient() }, createElement(MemoryRouter, null, element));
 
 const TERMS = {
   current: { commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT', validFrom: '2026-10-01T00:00:00.000Z', validUntil: null, approvalId: null },
@@ -143,7 +147,7 @@ test('CON-APR ② 승인 부품을 실제로 그리면 요청자 본인은 단�
 
 test('CON-APR ① 계약 카드를 실제로 그리면 현재 값과 바꿀 값이 나란히 보인다', () => {
   const html = renderToStaticMarkup(
-    createElement(ContractTermsCard, {
+    inApp(createElement(ContractTermsCard, {
       view: {
         approvalId: 'apr-1',
         kind: 'CONTRACT_TERMS_CHANGE',
@@ -164,7 +168,7 @@ test('CON-APR ① 계약 카드를 실제로 그리면 현재 값과 바꿀 값�
         version: 1,
         contractTerms: TERMS,
       },
-    }),
+    })),
   );
   assert.match(html, /계약 조건 변경/);
   assert.match(html, />10%</);

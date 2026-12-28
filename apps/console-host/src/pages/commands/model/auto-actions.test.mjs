@@ -24,7 +24,6 @@ test('F-03-7 T18-1 C-T44 ⑦ 걸린 조치는 이름·대상·상태·시작 시
   assert.equal(view.stuck[0].progress.remainingMs, 6 * MIN);
   assert.equal(view.stuck[0].progress.ratio, 0.4);
   assert.match(view.stuck[0].endCondition, /남은 시간이 다하면/);
-  assert.equal(view.unavailable, false);
   // 조건이 깨지면 서버가 조건의 시작 시각을 새로 보낸다. 막대는 0에서 다시 찬다
   const broken = autoActionView([{ name: '실시간 표 신선도 저하', target: '전체', state: 'STUCK', startedAt: AT, condition: { startedAt: new Date(AT_MS + 4 * MIN).toISOString(), durationMs: 10 * MIN } }], AT_MS + 4 * MIN);
   assert.equal(broken.stuck[0].progress.elapsedMs, 0);
@@ -42,15 +41,12 @@ test('F-03-7 T18-2 C-T44 ⑦ 풀린 조치는 10분 0ms까지 최근 풀림으�
   assert.equal(late.recentlyCleared.length, 0);
 });
 
-test('F-03-7 T18-3 본문이 없는 사건은 이름·상태만, 값이 없으면 원천 연결 전이고 0으로 그리지 않는다', async () => {
+test('F-03-7 T18-3 본문이 없는 사건은 이름·상태만, 값이 없으면 "아직 알 수 없음"이고 0으로 그리지 않는다', async () => {
   const { autoActionView } = await load();
   const unknown = autoActionView([{ name: '원천 이름 없음', target: '', state: 'STUCK' }], AT_MS);
   assert.equal(unknown.stuck.length, 1);
   assert.equal(unknown.stuck[0].startedAt, null);
   assert.equal(unknown.stuck[0].progress, null);
-  assert.equal(unknown.stuck[0].endCondition, '원천 연결 전');
-  assert.equal(unknown.unavailable, false, '이름과 상태가 있으면 그린다');
-  const none = autoActionView([], AT_MS);
-  assert.equal(none.unavailable, true);
-  assert.match(none.message, /원천 연결 전/);
+  assert.equal(unknown.stuck[0].endCondition, '아직 알 수 없음');
+  assert.deepEqual(autoActionView([], AT_MS), { stuck: [], recentlyCleared: [] });
 });

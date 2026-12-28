@@ -25,7 +25,7 @@ export function MissedFan({ why }: { why: MissedWhy }) {
           <i className="ic ic-lock" aria-hidden="true" />
         </span>
         <h2 className="t-lg">팬 조회를 볼 권한이 없습니다</h2>
-        <p className="t-sm muted">CS 담당자와 operator·commander가 씁니다. 셸 메뉴에도 이 화면이 없습니다.</p>
+        <p className="t-sm muted">CS 담당자와 operator·commander가 씁니다.</p>
         <Link to="/dashboard" className="btn btn-outline">
           대시보드로
         </Link>

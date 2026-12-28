@@ -58,9 +58,9 @@ function judgementFailure(e: unknown): { kind: 'notice' | 'expired' | 'no-access
     if (e.status === 409) return { kind: 'notice', message: '이미 기록한 표본입니다. 목록을 새로 고칩니다.', clearKey: true, refresh: true };
     if (e.status === 410) return { kind: 'expired', message: '검토 기한이 지났습니다.', clearKey: true, refresh: false };
     if (e.status === 403) return { kind: 'no-access', message: '이 화면을 쓸 권한이 없습니다.', clearKey: true, refresh: false };
-    if (e.status === 422) return { kind: 'notice', message: '사람 기준 표본을 봇으로 기록하려면 근거를 하나 이상 골라야 합니다.', clearKey: true, refresh: false };
-    if (e.status === 503) return { kind: 'notice', message: '봇 라벨을 반영하지 못했습니다. 같은 요청을 다시 보내 주세요.', clearKey: false, refresh: false };
-    return { kind: 'notice', message: `기록하지 못했습니다(HTTP ${e.status}). 다시 시도해 주세요.`, clearKey: true, refresh: false };
+    if (e.status === 422) return { kind: 'notice', message: '봇으로 기록하려면 근거를 하나 이상 골라야 합니다.', clearKey: true, refresh: false };
+    if (e.status === 503) return { kind: 'notice', message: '판정을 반영하지 못했습니다. 같은 판정으로 다시 눌러 주세요.', clearKey: false, refresh: false };
+    return { kind: 'notice', message: '기록하지 못했습니다. 다시 시도해 주세요.', clearKey: true, refresh: false };
   }
   // 답을 듣지 못했다. 같은 키로 다시 보내면 서버가 한 번만 기록한다
   return { kind: 'notice', message: '서버의 답을 받지 못해 기록되었는지 알 수 없습니다. 다시 누르면 같은 판정을 한 번만 기록합니다.', clearKey: false, refresh: false };

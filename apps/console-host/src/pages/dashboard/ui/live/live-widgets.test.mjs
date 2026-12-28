@@ -6,7 +6,7 @@
 // docs/features/control-tower.md §2·§8·§12, docs/api/asyncapi.yaml OpsAlert.journey(여정 이름), docs/security/asvs/control-tower.md 1.2.2·3.7.2,
 // docs/frontend.md §5.7(경보 목록 가상 스크롤), 계획 §4·1-10~1-14.
 // 시험이 정한 부품과 속성: ControlBanner({ control }), BudgetWidget({ value, range }), SaturationWidget({ value, range }), DiagnosticsRow({ value, range }),
-// ReadinessChecklist({ readiness, role }), JudgementDialog({ readiness }), LiveAlertPanel({ alerts, eventId }). value는 위젯 조회 응답 그대로, range는 { fromMs, toMs }.
+// ReadinessChecklist({ readiness, role }), JudgementDialog({ readiness, onClose, onRecorded }), LiveAlertPanel({ alerts, eventId }). value는 위젯 조회 응답 그대로, range는 { fromMs, toMs }.
 // 위젯 값 모양은 test-int/ops-readiness.int.test.ts가 실제 ops-svc로 보는 모양과 같다.
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
@@ -135,6 +135,20 @@ test('F-03-3 T5 C-T31 ①-5 입력 없음이면 danger 배너 "자동 제어 입
 });
 
 // ---------- T7 남은 허용 실패 ----------
+test('SCR-029 없는 입력 이름을 배너와 자동 제어 위젯에서 모두 우리말로 보인다', async () => {
+  const control = { eventId: E, kind: 'no-input', since: AT, inputStaleKinds: ['downstream_latency', 'new_input'], targetNow: 1234, updatedAt: AT };
+  const banner = textOf(await render('ControlBanner.tsx', 'ControlBanner', { control }));
+  assert.match(banner, /뒤쪽 서비스 지연·기타 입력 입력이 들어오지 않아/);
+  const { hostStore } = await import('../../../../shared/model/live-host.ts');
+  // 서버 그리기는 저장소의 처음 값을 읽는다. 처음 값에 넣고 되돌린다
+  const first = hostStore.getInitialState();
+  const before = first.control;
+  first.control = control;
+  const widget = textOf(await render('ControlWidget.tsx', 'ControlWidget', { eventId: E, foldName: 'ops-control' }));
+  first.control = before;
+  assert.match(widget, /없는 입력 뒤쪽 서비스 지연·기타 입력/);
+});
+
 test('F-03-3 T7 ② 버짓 위젯은 여정마다 "결제 확정 12건 중 3건 사용" 꼴로 남은 허용 실패를 그리고, 원천이 없는 여정은 0이 아니라 받지 못함이며, 판단 줄과 자세히 보기가 있다', async () => {
   const html = await render('BudgetWidget.tsx', 'BudgetWidget', { value: budget, range: RANGE });
   const text = textOf(html);
@@ -183,6 +197,20 @@ test('F-03-3 T10 C-T25 ①-15 체크리스트는 항목마다 상태를 글자(�
   }
 });
 
+test('SCR-029 판정 단추가 꺼진 까닭(아직 이르거나 끝남)과 지난 판정에 적은 사유, No-Go일 때 갈 곳이 글로 보인다', async () => {
+  const draw = (over, nowMs) => render('ReadinessChecklist.tsx', 'ReadinessChecklist', { readiness: readiness({ judgeableFrom: '2026-11-23T11:10:00.000Z', ...over }), role: 'operator', nowMs });
+  const early = await draw({}, Date.parse('2026-11-23T11:00:00.000Z'));
+  assert.match(early, /<button[^>]*disabled[^>]*>[^<]*Go\/No-Go 판정/);
+  assert.match(textOf(early), /판정은 11\/23\(월\) 20:10 KST\(오픈 30분 전\)부터 할 수 있습니다/);
+  assert.match(textOf(await draw({}, Date.parse('2026-11-23T11:21:00.000Z'))), /판정을 받는 시간이 .*끝났습니다/);
+
+  const lastJudgement = { judgementId: 'j1', verdict: 'no-go', failedRequired: ['clock-offset'], failedRecommended: ['demand-forecast'], recommendedReasons: { 'demand-forecast': '증설을 마쳤다' }, judgedAt: AT, sequence: 2 };
+  const open = await draw({ lastJudgement }, Date.parse('2026-11-23T11:15:00.000Z'));
+  assert.doesNotMatch(open, /<button[^>]*disabled/);
+  assert.match(textOf(open), /수요 예측 상단 ≤ 규모 등급 상한: 증설을 마쳤다/);
+  assert.ok(anchors(open).some((a) => a.href === '/commands'), '운영 명령으로 가는 길이 없다');
+});
+
 test('F-03-3 T10 C-T25 ①-16 판정 대화상자는 No-Go면 "입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다"를 보이고, 실패한 권고 항목마다 사유 칸을 둔다', async () => {
   const noGo = await render('JudgementDialog.tsx', 'JudgementDialog', { readiness: readiness() });
   assert.ok(textOf(noGo).includes('입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다'), textOf(noGo));
@@ -203,9 +231,20 @@ test('F-03-3 T12 C-T32 ②-4 같은 회차·여정의 SEV1 아래 SEV2가 "관�
   assert.ok(text.indexOf('결제 확정 에러 버짓 10배 소진') < text.indexOf('관련 경보 1건 접힘'), text);
 });
 
+test('SCR-029 가장 급한 SEV1은 어느 회차 것인지와 함께 맨 위에 보이고, 접힌 경보의 내용도 글로 있다', async () => {
+  const top = alert({ severity: 'SEV1', kind: 'slo', eventId: '7d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a', title: '다른 회차 소진' });
+  const folded = alert({ severity: 'SEV2', kind: 'cause', foldedUnder: top.alertId, title: '접힌 원인 경보' });
+  const mine = alert({ severity: 'SEV2', kind: 'control', title: '이 회차 입력 없음' });
+  const text = textOf(await render('LiveAlertPanel.tsx', 'LiveAlertPanel', { alerts: [mine, folded, top], eventId: E }));
+  assert.ok(text.indexOf('다른 회차 소진') < text.indexOf('이 회차 판단'), text);
+  assert.match(text, /SEV1 다른 회차 다른 회차 소진/);
+  assert.match(text, /대응: 온콜 호출/);
+  assert.ok(text.includes('접힌 원인 경보'), text);
+});
+
 test('F-03-3 T13 C-T32 ③-3 경보 패널은 이 회차 판단과 플랫폼·위생·법정 두 묶음으로 나뉘고, 다른 회차·위생 경보는 뒤 묶음에 보인다', async () => {
   const mine = alert({ severity: 'SEV2', kind: 'control', title: '이 회차 입력 없음' });
-  const other = alert({ severity: 'SEV1', kind: 'slo', eventId: '7d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a', title: '다른 회차 소진' });
+  const other = alert({ severity: 'SEV2', kind: 'slo', eventId: '7d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a', title: '다른 회차 소진' });
   const hygiene = alert({ severity: 'SEV3', kind: 'hygiene', title: '런북 없음 위생' });
   const text = textOf(await render('LiveAlertPanel.tsx', 'LiveAlertPanel', { alerts: [other, hygiene, mine], eventId: E }));
   const a = text.indexOf('이 회차 판단');

@@ -11,8 +11,11 @@ const shellScreens: RouteObject[] = [
   { path: 'me', lazy: () => import(/* webpackChunkName: "scr-028" */ '@/pages/login').then((m) => ({ Component: m.MePage })) },
   // SCR-029 중앙 관제 대시보드(?event=&tab=)
   { path: 'dashboard', lazy: () => import(/* webpackChunkName: "scr-029" */ '@/pages/dashboard').then((m) => ({ Component: m.Page })) },
+  // SCR-029 결정 기록 목록(회차를 넘어 본다)
+  { path: 'dashboard/decisions', lazy: () => import(/* webpackChunkName: "scr-029-decisions" */ '@/pages/dashboard/ui/decisions/DecisionsPage').then((m) => ({ Component: m.DecisionsPage })) },
   // SCR-030 운영 명령
   { path: 'commands', lazy: () => import(/* webpackChunkName: "scr-030" */ '@/pages/commands').then((m) => ({ Component: m.Page })) },
+  { path: 'commands/:commandId', lazy: () => import(/* webpackChunkName: "scr-030" */ '@/pages/commands').then((m) => ({ Component: m.Page })) },
   // SCR-031 감사 로그·리플레이
   { path: 'audit', lazy: () => import(/* webpackChunkName: "scr-031" */ '@/pages/audit').then((m) => ({ Component: m.Page })) },
   // SCR-032 법정 조치

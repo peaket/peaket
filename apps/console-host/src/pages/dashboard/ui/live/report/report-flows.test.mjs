@@ -1,0 +1,226 @@
+// [종료 후] 탭의 리포트와 결정 기록 작성, 결정 기록 목록의 흐름(FR-068, POL-040, analytics §8.2·§10.3).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { done, isOff, ok, status } from '../../../../../shared/lib/test-render.mjs';
+import { E, openPage } from '../dashboard.test.fakes.mjs';
+
+const REPORTS = `/v1/ops/events/${E}/reports`;
+const DECISIONS = '/v1/ops/decisions';
+const D1 = '3c1f0a2b-0000-4000-8000-000000000001';
+
+const report = (over = {}) => ({
+  eventId: E,
+  stage: 'R1',
+  generatedAt: '2026-11-24T01:00:00.000Z',
+  metrics: [
+    { name: 'admission_to_purchase_rate', value: 0.208, numerator: 1292, denominator: 6210, target: '>= 0.83', baselineCount: 6, baselineMin: 0.241, baselineMax: 0.386, final: true },
+    { name: 'entries', value: 9000, final: true },
+    { name: 'cs_count', final: false },
+  ],
+  ruleChecks: [
+    { rule: 'admission_to_purchase_rate', verdict: 'TRIGGERED', metric: 'admission_to_purchase_rate', value: 0.208, threshold: '< 0.83', ciLow: 0.198, ciHigh: 0.218 },
+    { rule: 'payment_card_declined', verdict: 'NOT_TRIGGERED', borderline: true, metric: 'payment_failure_share', dimension: 'CARD_DECLINED', value: 0.545, threshold: '> 0.5', ciLow: 0.453, ciHigh: 0.634 },
+    { rule: 'bot_order_share_low', verdict: 'DEFERRED', deferReason: 'NOT_FINAL' },
+  ],
+  quality: { coverageOk: true },
+  decisionChecks: [{ decisionId: D1, metric: 'hold_conflict_rate', target: '<=0.5', observed: 0.4, suggestedResult: 'MET' }],
+  ...over,
+});
+const versions = [
+  { stage: 'R0', status: 'DONE', closedAt: '2026-11-23T14:10:00.000Z', qualityPassed: true, rulesTriggered: 1, rulesDeferred: 2 },
+  { stage: 'R1', status: 'DONE', closedAt: '2026-11-24T01:00:00.000Z', qualityPassed: true, rulesTriggered: 1, rulesDeferred: 1 },
+  { stage: 'R2', status: 'PENDING' },
+  { stage: 'R3', status: 'DELAYED' },
+];
+const openReport = (t, over = {}) =>
+  openPage(t, {
+    url: `/dashboard?event=${E}&tab=after`,
+    [`GET ${REPORTS}`]: ok(versions),
+    [`GET ${REPORTS}/R1`]: ok(report()),
+    [`GET ${REPORTS}/R0`]: ok(report({ stage: 'R0', ruleChecks: [], decisionChecks: [] })),
+    ...over,
+  });
+const field = (s, label) => {
+  const target = s.all((n) => n.tag === 'label' && n.children.join('').startsWith(label))[0];
+  assert.ok(target, `${label} 칸이 없다`);
+  return s.all((n) => n.id === target.getAttribute('for'))[0];
+};
+const rowOf = (s, name) => s.all((n) => n.tag === 'tr' && n.querySelectorAll('th').some((th) => th.children[0] === name))[0];
+const textIn = (node) => node.children.map((c) => (typeof c === 'string' ? c : textIn(c))).join('');
+
+test('F-04-21 SCR-029 종료 후 탭은 가장 뒤에 나온 판을 열어 판정·구간·보류 까닭과 지표를 우리말로 보인다', async (t) => {
+  const s = await openReport(t);
+  await s.until(() => s.text().includes('결정 규칙 판정'), '리포트');
+  assert.equal(s.buttons(/^R1/)[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(isOff(s.buttons(/^R2/)[0]), true, '나오지 않은 판을 누를 수 있다');
+  assert.match(s.text(), /마감 지연/);
+  assert.match(s.text(), /걸림 1 · 경계 1 · 안 걸림 0 · 판정 보류 1/);
+  assert.match(textIn(rowOf(s, '입장 → 구매 전환율')), /20\.8% \(19\.8%~21\.8%\).*83% 미만.*걸림/);
+  assert.match(textIn(rowOf(s, '결제 실패 가운데 카드사 거절')), /경계/);
+  assert.match(textIn(rowOf(s, '봇 점유율 하한(주문·좌석)')), /판정 보류.*아직 확정 전/);
+  assert.match(s.text(), /목표 83% 이상 · 벗어남/);
+  assert.match(s.text(), /기준선 24\.1%~38\.6%\(6회, 근거 약함\) · 1,292 ÷ 6,210/);
+  assert.match(s.text(), /아직 값이 없는 지표 1개/);
+  assert.match(s.text(), /홀드 경합 패배율 · 기대 50% 이하 · 이번 40%/);
+  assert.doesNotMatch(s.text(), /admission_to_purchase_rate|TRIGGERED|bot_order/);
+
+  await s.click(s.buttons(/^R0/)[0]);
+  await s.until(() => s.text().includes('R0 잠정'), 'R0 판');
+  assert.equal(s.server.count('GET', `${REPORTS}/R0`), 1);
+});
+
+test('F-04-21 SCR-029 리포트가 없거나 읽지 못하면 그렇다고 하고, CS 역할은 요청하지 않고 권한 안내를 본다', async (t) => {
+  const none = await openReport(t, { [`GET ${REPORTS}`]: ok([]) });
+  await none.until(() => none.text().includes('아직 리포트가 없습니다'), '없음');
+
+  const failed = await openReport(t, { [`GET ${REPORTS}`]: status(500) });
+  await failed.until(() => failed.alerts().includes('리포트 목록을 불러오지 못했습니다'), '오류');
+  failed.server.routes[`GET ${REPORTS}`] = ok(versions);
+  // 경보 패널에도 [다시 시도]가 있다. 리포트의 것은 뒤에 있다
+  await failed.click(failed.buttons('다시 시도').at(-1));
+  await failed.until(() => failed.text().includes('결정 규칙 판정'), '다시 읽은 리포트');
+
+  const cs = await openReport(t, { role: 'cs_agent' });
+  await cs.until(() => cs.text().includes('공연 리포트를 볼 권한이 없습니다'), '권한 안내');
+  assert.equal(cs.server.count('GET', REPORTS), 0);
+});
+
+test('F-04-21 SCR-029 리포트를 Markdown 파일로 받는다', async (t) => {
+  const markdown = () => new Response('# 리포트', { status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8' } });
+  const s = await openReport(t, { [`GET ${REPORTS}/R1`]: (req) => (req.headers.accept?.includes('text/markdown') ? markdown() : ok(report())(req)) });
+  await s.until(() => s.buttons(/Markdown/).length === 1, '받기 단추');
+  await s.click(s.buttons(/Markdown/)[0]);
+  await s.until(() => s.downloads.length === 1, '내려받기');
+  assert.match(s.downloads[0].name, /-R1\.md$/);
+  assert.equal(s.downloads[0].name.includes(E), false);
+});
+
+test('F-04-21 SCR-029 조사관과 가명정보 취급자에게만 종료 뒤의 일로 가는 길이 보인다', async (t) => {
+  const hrefs = (s) => s.all((n) => n.tag === 'a').map((a) => a.getAttribute('href'));
+  const cases = [
+    ['cs_lead', ['FRAUD_INVESTIGATOR'], ['/investigations']],
+    ['commander', ['PSEUDONYM_HANDLER'], ['/research-exports']],
+    ['commander', [], []],
+    ['viewer', ['FRAUD_INVESTIGATOR', 'PSEUDONYM_HANDLER'], []],
+  ];
+  for (const [role, designations, expected] of cases) {
+    const s = await openReport(t, { role, designations });
+    await s.until(() => /리포트를 볼 권한|결정 규칙 판정/.test(s.text()), role);
+    assert.deepEqual(hrefs(s).filter((h) => h === '/investigations' || h === '/research-exports'), expected, `${role} ${designations}`);
+  }
+});
+
+async function fillDecision(s) {
+  await s.change(field(s, '분석 요약'), '전환율이 기준선보다 낮다');
+  await s.change(field(s, '결정'), '초기 입장 목표를 낮춘다');
+  await s.change(field(s, '되돌릴 조건'), '매진이 22분을 넘으면');
+}
+
+test('F-04-21 SCR-029 commander는 걸린 규칙으로만 결정을 남기고, 거절되면 적은 글이 남으며, 답을 잃은 요청은 같은 멱등 키로 다시 보낸다', async (t) => {
+  const s = await openReport(t, { [`POST ${DECISIONS}`]: status(409, 'trigger-deferred') });
+  await s.until(() => s.buttons('결정 기록을 남깁니다').length === 1, '양식');
+  assert.deepEqual(field(s, '계기').querySelectorAll('option').map(textIn), ['입장 → 구매 전환율 · 걸림 · R1']);
+
+  await s.click(s.button('결정 기록을 남깁니다'));
+  assert.deepEqual(s.server.writes(), [], '빈 칸이 있는데 보냈다');
+  assert.match(s.text(), /무엇을 하기로 했는지 적어 주세요/);
+
+  await fillDecision(s);
+  await s.click(s.button('결정 기록을 남깁니다'));
+  await s.until(() => s.alerts().includes('데이터 품질이 판정 보류인 지표로는 결정을 기록할 수 없습니다'), '거절 안내');
+  assert.equal(field(s, '분석 요약').value, '전환율이 기준선보다 낮다');
+
+  const posts = () => s.server.calls.filter((c) => c.method === 'POST');
+  s.server.routes[`POST ${DECISIONS}`] = () => {
+    throw new TypeError('끊김');
+  };
+  await s.click(s.button('결정 기록을 남깁니다'));
+  await s.until(() => s.alerts().includes('처리되었는지 알 수 없습니다'), '모르는 결과 안내');
+  s.server.routes[`POST ${DECISIONS}`] = done(201, { decisionId: D1 });
+  await s.click(s.button('결정 기록을 남깁니다'));
+  await s.until(() => s.text().includes('결정을 남겼습니다'), '성공 안내');
+
+  const keys = posts().map((c) => c.headers['idempotency-key']);
+  assert.ok(keys[0] && keys[0] !== keys.at(-1), '거절된 요청의 키를 다시 썼다');
+  assert.equal(keys.at(-2), keys.at(-1), '답을 잃은 요청을 새 키로 보냈다');
+  assert.deepEqual(JSON.parse(posts().at(-1).body), {
+    eventId: E, triggerRule: 'admission_to_purchase_rate', triggerStage: 'R1', kind: 'OPERATING_DEFAULT', evidenceStrength: 'WEAK',
+    summary: '전환율이 기준선보다 낮다', decision: '초기 입장 목표를 낮춘다',
+    expectedEffect: { metric: 'admission_to_purchase_rate', target: '>=0.83', checkAfterEvents: 2 }, revertCondition: '매진이 22분을 넘으면',
+  });
+});
+
+test('F-04-21 SCR-029 결정 양식은 commander의 큰 화면에만 있고, 휴대폰은 안내 카드다', async (t) => {
+  for (const role of ['viewer', 'operator']) {
+    const s = await openReport(t, { role });
+    await s.until(() => s.text().includes('결정 기록은 commander가 남깁니다'), role);
+    assert.equal(s.buttons('결정 기록을 남깁니다').length, 0);
+  }
+  const phone = await openReport(t, { wide: false });
+  await phone.until(() => phone.text().includes('이 작업은 태블릿이나 데스크톱에서 합니다'), '휴대폰 안내');
+  assert.equal(phone.buttons('결정 기록을 남깁니다').length, 0);
+});
+
+const decision = (over = {}) => ({
+  decisionId: D1, eventId: E, triggerRule: 'hold_conflict_rate', triggerStage: 'R0', kind: 'PARTNER_RECOMMENDATION', summary: '한 등급에 몰렸다', decision: '자동 배정을 권한다',
+  evidenceStrength: 'MEDIUM', expectedEffect: { metric: 'hold_conflict_rate', target: '<=0.5', checkAfterEvents: 2 }, status: 'AWAITING_CHECK', decidedBy: 'acc-me', decidedAt: '2026-11-24T02:00:00.000Z', ...over,
+});
+const withEtag = (body, version) => () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', etag: `"${version}"` } });
+const openDecisions = (t, over = {}) =>
+  openPage(t, {
+    page: 'decisions/DecisionsPage.tsx',
+    name: 'DecisionsPage',
+    url: '/dashboard/decisions',
+    [`GET ${DECISIONS}`]: ok({ items: [decision()], nextCursor: null }),
+    [`GET ${DECISIONS}/${D1}`]: withEtag(decision(), 3),
+    ...over,
+  });
+
+test('F-04-21 SCR-029 결정 기록 목록은 회차 이름·계기·기대 효과를 우리말로 보이고 거르기를 서버에 넘긴다', async (t) => {
+  const s = await openDecisions(t);
+  await s.until(() => s.text().includes('겨울 밤 콘서트'), '회차 이름');
+  assert.match(s.text(), /홀드 경합 패배율\(직접 고르기\) · 걸림 · R0/);
+  assert.match(s.text(), /홀드 경합 패배율 50% 이하\(다음 2회차 뒤 확인\)/);
+  assert.equal(s.text().includes('acc-me'), false, '계정 ID가 보인다');
+  const status = s.all((n) => n.tag === 'select')[0];
+  await s.change(status, 'CHECKED');
+  await s.until(() => s.server.calls.some((c) => c.path === DECISIONS && c.query.includes('status=CHECKED')), '거른 요청');
+});
+
+test('F-04-21 SCR-029 확인 결과는 읽은 판(If-Match)으로 한 번 정하고, 다른 사람이 먼저 고쳤으면 다시 읽어 알린다', async (t) => {
+  const s = await openDecisions(t, { [`PATCH ${DECISIONS}/${D1}`]: status(412, 'precondition-failed') });
+  await s.until(() => s.buttons('확인 결과 정하기').length === 1, '목록');
+  await s.click(s.button('확인 결과 정하기'));
+  const dialog = () => s.all((n) => n.getAttribute('role') === 'dialog')[0];
+  const submit = () => dialog().querySelectorAll('button').at(-1);
+  await s.until(() => !s.text().includes('지금 내용을 확인하는 중'), '판 읽기');
+  assert.equal(isOff(submit()), true, '고르지 않았는데 보낼 수 있다');
+  const met = dialog().querySelectorAll('input')[0];
+  await s.click(met);
+  if (!met.checked) await s.change(met, true);
+
+  s.server.routes[`GET ${DECISIONS}/${D1}`] = withEtag(decision(), 4);
+  await s.click(submit());
+  await s.until(() => s.alerts().includes('다른 사람이 먼저 고쳤습니다'), '판이 다름');
+  s.server.routes[`PATCH ${DECISIONS}/${D1}`] = withEtag(decision({ status: 'CHECKED', checkResult: 'MET' }), 5);
+  await s.click(submit());
+  await s.until(() => s.text().includes('확인 결과를 정했습니다'), '저장');
+  const patches = s.server.calls.filter((c) => c.method === 'PATCH');
+  assert.deepEqual(patches.map((c) => c.headers['if-match']), ['"3"', '"4"']);
+  assert.deepEqual(JSON.parse(patches[1].body), { checkResult: 'MET' });
+});
+
+test('F-04-21 SCR-029 끝난 결정과 commander가 아닌 사람, 휴대폰에는 고치는 단추가 없고 CS는 목록을 읽지 않는다', async (t) => {
+  const none = (s) => assert.deepEqual(s.buttons(/^(철회|확인 결과 정하기|파트너 응답 적기)$/), []);
+  const ended = await openDecisions(t, { [`GET ${DECISIONS}`]: ok({ items: [decision({ status: 'CHECKED', checkResult: 'NOT_MET' })], nextCursor: null }) });
+  await ended.until(() => ended.text().includes('미달'), '끝난 결정');
+  none(ended);
+  for (const over of [{ role: 'viewer' }, { wide: false }]) {
+    const s = await openDecisions(t, over);
+    await s.until(() => s.text().includes('자동 배정을 권한다'), '목록');
+    none(s);
+  }
+  const cs = await openDecisions(t, { role: 'cs_lead' });
+  await cs.settle();
+  assert.equal(cs.server.count('GET', DECISIONS), 0);
+});

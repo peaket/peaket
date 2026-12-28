@@ -49,11 +49,11 @@ const REASON_CATEGORIES: Readonly<Record<RestrictionBranch, string>> = {
 };
 
 const POLICY_NOTES: Readonly<Record<RestrictionBranch, string>> = {
-  ABUSE_FLAG: '승인하면 30일 제한과 소명 기한 3일[가정]이 적용됩니다. 실제 값은 승인 뒤 팬 화면의 제한 상태에서 확인합니다.',
-  APPEAL: '소명을 받아들이면 30일 제한이 풀립니다. 소명 기한 3일[가정]은 제한을 걸 때 정해지고, 실제 값은 승인 뒤 팬 화면의 제한 상태에서 확인합니다.',
+  ABUSE_FLAG: '승인하면 30일 제한과 소명 기한 3일이 적용됩니다. 실제 값은 승인 뒤 팬 화면의 제한 상태에서 확인합니다.',
+  APPEAL: '소명을 받아들이면 30일 제한이 풀립니다. 소명 기한 3일은 제한을 걸 때 정해지고, 실제 값은 승인 뒤 팬 화면의 제한 상태에서 확인합니다.',
 };
 
-const EXECUTING_TEXT = '두 곳(queue·purchase)에 반영을 기다리는 중입니다. 반영되면 시스템이 완료로 바꿉니다.';
+const EXECUTING_TEXT = '대기열과 예매 두 곳에 반영을 기다리는 중입니다. 반영되면 저절로 완료로 바뀝니다.';
 const DEADLINE_TEXT = '처리 기한이 지나 실행하지 못했습니다. 원인을 고친 뒤 승인 기한 안에 다시 확인할 수 있습니다.';
 const FAILED_TEXT = '실행하지 못했습니다. 원인을 고친 뒤 승인 기한 안에 다시 확인할 수 있습니다.';
 

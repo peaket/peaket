@@ -1,4 +1,4 @@
-// SCR-030 명령 접수. 작성 카드 둘(명령 1·3·6 폼과 그 밖의 명령)이 제출 하나를 함께 쓴다.
+// SCR-030 명령 접수. 작성 판과 휴대폰의 자동화 정지 시트가 제출 하나를 함께 쓴다.
 import { useRef } from 'react';
 import type { CommandActions } from './command-actions';
 import { Submission, type CommandDraft } from './command-form';
@@ -26,6 +26,7 @@ export function useCommandSubmit({ actions, run, onSelect }: CommandSubmitDeps) 
   return async (d: CommandDraft, { reauth }: { reauth: boolean }, onSent: () => void): Promise<string | null> => {
     if (!actions) return null;
     const r = await run(
+      'submit',
       () => actions.submit(d, submissionFor(d), { reauth }),
       (c) => {
         submission.current = null;

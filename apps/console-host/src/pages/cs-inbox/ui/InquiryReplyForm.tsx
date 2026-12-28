@@ -25,7 +25,7 @@ export function InquiryReplyForm({
         답변
       </h3>
       <label className="field">
-        <span className="field-label">팬에게 보낼 글</span>
+        <span className="label">팬에게 보낼 글</span>
         <textarea className="textarea" rows={5} value={body} disabled={busy} onChange={(e) => onBody(e.target.value)} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'inquiry-reply-e inquiry-reply-h' : 'inquiry-reply-h'} />
       </label>
       {error ? (
@@ -44,7 +44,7 @@ export function InquiryReplyForm({
           진행 경과 남기기
         </button>
       </div>
-      <p className="t-xs muted">답변을 보낸 뒤 문의를 끝내려면 위의 [해결로 닫기]를 누릅니다.</p>
+      <p className="t-xs muted">답변을 보낸 뒤 문의를 끝내려면 위의 [문의 닫고 해결하기]를 누릅니다.</p>
     </section>
   );
 }

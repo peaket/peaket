@@ -1,3 +1,4 @@
+import { StaffName } from '@/features/staff-name';
 import type { AppealPanel } from '../model/live';
 
 /** 이의 심사 패널(d5 §7.6 '추가 검증 이의 상세'·'이의 반영 중·반영됨'·'이의 반영 실패'). 값과 글은 appealPanelOf가 만들고 여기서는 글자 노드로만 그린다 */
@@ -36,7 +37,9 @@ export function AppealReview({ panel }: { panel: AppealPanel }) {
           <dt>결과</dt>
           <dd>{panel.decision.outcome}</dd>
           <dt>처리자</dt>
-          <dd className="mono t-xs">{panel.decision.decidedBy}</dd>
+          <dd>
+            <StaffName accountId={panel.decision.decidedBy} />
+          </dd>
           <dt>처리 시각</dt>
           <dd>{panel.decision.decidedAt}</dd>
           {panel.decision.blockList ? (

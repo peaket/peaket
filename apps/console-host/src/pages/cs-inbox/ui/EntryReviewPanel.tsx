@@ -9,13 +9,15 @@ interface EntryReviewPanelProps {
   view: EntryReviewView;
   c: CaseView;
   role: string;
+  /** 휴대폰은 보기만 한다 */
+  isPhone: boolean;
   busy: boolean;
   onReload(): void;
   onHandover(reason: string): void;
 }
 
-export function EntryReviewPanel({ view, c, role, busy, onReload, onHandover }: EntryReviewPanelProps) {
-  const offer = handoverOfferOf(view, c, role);
+export function EntryReviewPanel({ view, c, role, isPhone, busy, onReload, onHandover }: EntryReviewPanelProps) {
+  const offer = isPhone ? null : handoverOfferOf(view, c, role);
   return (
     <section aria-labelledby="h-entry-review" className="col" style={{ gap: 10 }}>
       <h3 className="t-sm fw-b" id="h-entry-review">
@@ -107,9 +109,9 @@ function HandoverForm({ busy, onHandover }: { busy: boolean; onHandover(reason: 
   return (
     <div className="col" style={{ gap: 8 }} role="group" aria-label="남용 표시로 넘기기">
       <label className="field">
-        <span className="field-label">넘기는 까닭(필수, 1,000자까지. 이름·연락처는 적지 않습니다)</span>
+        <span className="label">넘기는 까닭(필수, 1,000자까지. 이름·연락처는 적지 않습니다)</span>
         <textarea
-          className="input"
+          className="textarea"
           rows={3}
           value={reason}
           autoFocus
@@ -156,7 +158,7 @@ function Evidence({ e }: { e: EntryReviewEvidence }) {
           <>
             <dt>대상 계정</dt>
             <dd>
-              <span className="mono t-xs">{e.accountId}</span> <Link to={`/customers/${e.accountId}`}>팬 조회</Link>
+              계정 …{e.accountId.slice(-6)} <Link to={`/customers/${e.accountId}`}>팬 조회</Link>
             </dd>
           </>
         ) : null}

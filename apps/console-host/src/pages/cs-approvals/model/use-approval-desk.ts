@@ -74,7 +74,8 @@ export function useApprovalDesk(view: ApprovalView) {
       approvalAnswered(client, view.approvalId, out.data);
       setReauthOpen(false);
       await plan.afterDone?.();
-      setNotice({ tone: 'ok', text: plan.doneText(approvalViewOf(out.data)) });
+      const updated = approvalViewOf(out.data);
+      setNotice({ tone: updated?.status === 'FAILED' ? 'bad' : 'ok', text: plan.doneText(updated) });
     } catch (e) {
       setReauthOpen(false);
       await tellFailure(e, plan.failureOf);

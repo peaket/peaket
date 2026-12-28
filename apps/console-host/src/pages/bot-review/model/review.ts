@@ -80,7 +80,7 @@ export function reviewKindHint(kind: ReviewKind): string {
 /** 화면 머리 설명. HUMAN_BASELINE은 통과 세션과 그림자 추가 검증 세션을 섞은 표본이다(d5 §7.15) */
 export function reviewKindIntro(kind: ReviewKind): string {
   return kind === 'HUMAN_BASELINE'
-    ? '출시 뒤 실제 사람 기준을 세우려고 통과 세션과 그림자 추가 검증 세션을 섞어 뽑은 표본을 사람이 검토합니다. 어느 묶음인지와 개인 식별 정보·판정 가중치는 보이지 않습니다.'
+    ? '출시 뒤 실제 사람 기준을 세우려고 검증을 통과한 세션과 추가 검증이 필요하다고 본 세션을 섞어 뽑은 표본을 사람이 검토합니다. 어느 묶음인지와 개인 식별 정보·판정 가중치는 보이지 않습니다.'
     : '온세일이 끝난 뒤 검증을 통과한 세션에서 무작위로 뽑은 표본을 사람이 검토합니다. 개인 식별 정보와 판정 가중치는 보이지 않습니다.';
 }
 
@@ -156,6 +156,11 @@ export function stepLabel(step: TimelineStep): string {
   return step === 'ENTRY' ? '진입' : step === 'HOLD' ? '홀드' : '결제';
 }
 
+/** 서버가 묶어 준 범주의 이름 */
+export function bandLabel(band: string): string {
+  return ({ HIGH: '높음', MEDIUM: '보통', LOW: '낮음' })[band] ?? '확인 필요';
+}
+
 /** 퍼센트 글자. 0~100 밖은 자른다 */
 export function formatPercent(value: number): string {
   const pct = Math.min(100, Math.max(0, value));
@@ -199,5 +204,5 @@ export function recordedNotice(sent: Verdict, saved: Verdict): string {
 /** 진행 404 → 화면 상태. 회차는 있고 표본만 아직 없는 것과 회차가 없는 것을 이름으로 가른다(ADR-0617) */
 export function missingReview(type: string | undefined): { kind: 'empty' } | { kind: 'error'; message: string } {
   if (type === 'bot-review-not-ready') return { kind: 'empty' };
-  return { kind: 'error', message: '회차를 찾을 수 없습니다. 주소의 회차 ID를 확인해 주세요.' };
+  return { kind: 'error', message: '이 회차를 찾을 수 없습니다. 위에서 다른 회차를 골라 주세요.' };
 }

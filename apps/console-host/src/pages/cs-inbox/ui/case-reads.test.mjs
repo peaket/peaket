@@ -163,7 +163,7 @@ test('R-T51 ⑥ 다른 건을 열면 앞 건에 쓰던 메모와 알림이 남�
 
 test('R-T13 ① 남용 표시 건에는 일반 배정·해결 단추가 없다', async (t) => {
   const s = await openInbox(t, inboxServer('cs_lead', { [`GET ${ONE}`]: ok(csCase({ kind: 'ABUSE_FLAG', targetRef: 'account-1' })), [`GET ${APPROVALS}`]: ok({ items: [], nextCursor: null }) }));
-  await s.until(() => s.text().includes('account-1'), '상세');
+  await s.until(() => s.text().includes('계정 …ount-1'), '상세');
   for (const name of [/나에게 배정/, /해결/, '진행 중']) assert.deepEqual(s.buttons(name), [], String(name));
 });
 

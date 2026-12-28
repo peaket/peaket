@@ -1,10 +1,13 @@
 // SCR-066 양도 탭. 상대 닉네임은 서버가 가린 값이다.
 import { directionLabel, kstDateTime, type FanTransfer } from '../model/fans';
+import { canReclaimTransfer } from '../model/approval-request';
+import { transferStatusLabel } from '../model/labels';
 import { shown } from '../model/shown';
 import type { FanList } from '../model/use-fan-history';
 import { ListMore, ListStatus } from './ListNotes';
 
-export function TransfersTable({ list }: { list: FanList<FanTransfer> }) {
+/** onRequest: 이 역할이 양도 회수를 요청할 수 있을 때만 */
+export function TransfersTable({ list, onRequest }: { list: FanList<FanTransfer>; onRequest?: ((transfer: FanTransfer) => void) | undefined }) {
   const { state } = list;
   return (
     <>
@@ -19,7 +22,8 @@ export function TransfersTable({ list }: { list: FanList<FanTransfer> }) {
                 <th scope="col">상대</th>
                 <th scope="col">상태</th>
                 <th scope="col">요청</th>
-                <th scope="col">끝</th>
+                <th scope="col">끝난 때</th>
+                {onRequest ? <th scope="col" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -27,9 +31,18 @@ export function TransfersTable({ list }: { list: FanList<FanTransfer> }) {
                 <tr key={t.offerId}>
                   <td>{directionLabel(t.direction)}</td>
                   <td>{shown(t.counterpartNicknameMasked)}</td>
-                  <td className="t-xs">{t.status}</td>
+                  <td className="t-xs">{transferStatusLabel(t.status)}</td>
                   <td className="t-xs">{kstDateTime(t.createdAt)}</td>
                   <td className="t-xs">{t.closedAt ? kstDateTime(t.closedAt) : '—'}</td>
+                  {onRequest ? (
+                    <td>
+                      {canReclaimTransfer(t) ? (
+                        <button className="btn btn-outline btn-sm" type="button" onClick={() => onRequest(t)}>
+                          양도 회수 요청
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

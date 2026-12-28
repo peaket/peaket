@@ -96,13 +96,20 @@ export function navKeyFor(pathname: string): string | undefined {
   return (Object.keys(ITEMS) as Key[]).find((k) => pathname === ITEMS[k].href || pathname.startsWith(`${ITEMS[k].href}/`));
 }
 
+/** 셸 안 화면의 이름(메뉴 이름과 '내 계정'). 관제 화면이 아닌 주소면 null이다 */
+export function screenNameOf(pathname: string): string | null {
+  if (pathname === '/me') return '내 계정';
+  const key = navKeyFor(pathname);
+  return key ? ITEMS[key as Key].label : null;
+}
+
 /** 휴대폰 아래 탭 막대(d5 §3.3): 대시보드 · 명령 · 경보 · 승인(내 승인 대기) · 메뉴 */
 export function tabsFor(role: ConsoleRole, myApprovals: number): ConsoleTabItem[] {
   const tabs: ConsoleTabItem[] = [
     { key: 'dashboard', label: '대시보드', href: '/dashboard', icon: 'chart' },
     { key: 'commands', label: '명령', href: '/commands', icon: 'bolt' },
     { key: 'alerts', label: '경보', href: '/dashboard#w-alert', icon: 'alert' },
-    { key: 'approvals', label: '승인', href: '/commands', icon: 'stamp', badge: myApprovals > 0 ? String(myApprovals) : undefined },
+    { key: 'approvals', label: '승인', href: '/commands?view=approvals', icon: 'stamp', badge: myApprovals > 0 ? String(myApprovals) : undefined },
     { key: 'menu', label: '메뉴', href: '#menu', icon: 'menu' },
   ];
   // 명령 메뉴가 없는 역할(cs)은 승인 탭을 승인 업무로 보낸다

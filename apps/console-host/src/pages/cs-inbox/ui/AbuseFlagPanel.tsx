@@ -4,6 +4,7 @@
 // 이 패널은 배정·진행·해결 단추를 만들지 않는다(시스템 관리 종류). 서버 글은 글자 노드로만 그린다.
 import { Link } from 'react-router';
 import type { AbusePanel } from '../model/abuse-flag';
+import { targetText } from '../model/case-text';
 
 export function AbuseFlagPanel({ panel }: { panel: AbusePanel }) {
   return (
@@ -21,7 +22,7 @@ export function AbuseFlagPanel({ panel }: { panel: AbusePanel }) {
       <dl className="kv">
         <dt>대상</dt>
         <dd>
-          <span className="mono t-xs">{panel.targetRef}</span>
+          {targetText({ kind: panel.kind, category: '', targetRef: panel.targetRef })}
           {panel.fanHref ? (
             <>
               {' '}

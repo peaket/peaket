@@ -51,9 +51,11 @@ export function CaseWorkspace({ caseId, read, role, myId, busy, setBusy }: CaseW
       <CaseDetail
         c={c}
         appeal={selected.appeal}
+        statementDispute={selected.statementDispute}
         read={read}
         role={role}
         myId={myId}
+        isPhone={isPhone}
         busy={busy}
         desk={desk}
         resultNote={resultNote}
@@ -65,11 +67,11 @@ export function CaseWorkspace({ caseId, read, role, myId, busy, setBusy }: CaseW
         overrideResults={overrideResults}
       >
         {entryReview && overrideResults ? <OverrideReviewPanel view={entryReview} isOpen={c.status !== 'RESOLVED'} onReload={reload} /> : null}
-        {entryReview && !overrideResults ? <EntryReviewPanel view={entryReview} c={c} role={role} busy={busy} onReload={reload} onHandover={(reason) => void update.handOverToAbuseFlag(c, version, reason)} /> : null}
+        {entryReview && !overrideResults ? <EntryReviewPanel view={entryReview} c={c} role={role} isPhone={isPhone} busy={busy} onReload={reload} onHandover={(reason) => void update.handOverToAbuseFlag(c, version, reason)} /> : null}
         {selected.merchReturn ? (
           <MerchReturnPanel
             view={selected.merchReturn}
-            canDecide={c.status !== 'RESOLVED' && (role === 'cs_agent' || role === 'cs_lead')}
+            canDecide={!isPhone && c.status !== 'RESOLVED' && (role === 'cs_agent' || role === 'cs_lead')}
             busy={busy}
             onReload={reload}
             onDecide={(decision, reason) => void update.decideReturn(c, version, decision, reason)}
@@ -81,7 +83,7 @@ export function CaseWorkspace({ caseId, read, role, myId, busy, setBusy }: CaseW
       {holdTarget ? <RetentionHoldPanel reauthDialog={ReauthDialog} target={holdTarget} title="소명 보전 표시" /> : null}
       {selected.retention ? <InquiryRetentionSection c={c} version={version} retention={selected.retention} editable={canSetHold(role, isPhone)} desk={desk} /> : null}
       <InquiryReplySection c={c} availability={replyAvailability({ kind: inquiryKindOf(c), status: c.status, role, phone: isPhone })} desk={desk} />
-      {reviewId ? <ReportedReviewPanel reviewId={reviewId} role={role} desk={desk} /> : null}
+      {reviewId ? <ReportedReviewPanel reviewId={reviewId} role={role} isEditable={!isPhone} desk={desk} /> : null}
       {dialog ? (
         <DecisionConfirm
           dialog={dialog}

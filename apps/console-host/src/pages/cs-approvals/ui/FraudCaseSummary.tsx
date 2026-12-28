@@ -15,7 +15,7 @@ export interface FraudCaseSummaryProps {
 export function FraudCaseSummary({ summary, viewedAt, canReload, onReload }: FraudCaseSummaryProps) {
   return (
     <section className="col" id="fa-sum" style={{ gap: 8 }} aria-labelledby="fa-sum-h" aria-busy={summary ? undefined : 'true'}>
-      <h2 className="t-sm fw-b" id="fa-sum-h">사건 요약 · 읽기 전용</h2>
+      <h3 className="t-sm fw-b" id="fa-sum-h">사건 요약 · 읽기 전용</h3>
       {summary ? <SummaryCard summary={summary} viewedAt={viewedAt} canReload={canReload} onReload={onReload} /> : <SummarySkeleton />}
     </section>
   );
@@ -24,7 +24,7 @@ export function FraudCaseSummary({ summary, viewedAt, canReload, onReload }: Fra
 function SummaryCard({ summary, viewedAt, canReload, onReload }: FraudCaseSummaryProps & { summary: FraudSummary }) {
   return (
     <div className="card-flat pad col" style={{ gap: 10 }}>
-      <dl className="kv">
+      <dl className="kv cs-approval-facts">
         <dt>사유 범주</dt>
         <dd><span className="badge badge-outline">{reasonCategoryLabel(summary.reasonCategory)}</span></dd>
         <dt>계정</dt>
@@ -51,10 +51,10 @@ function SummaryCard({ summary, viewedAt, canReload, onReload }: FraudCaseSummar
         <dt>취소 마감</dt>
         <dd>{kstText(summary.cancelDeadlineAt)}</dd>
         <dt>기록 고정 판 해시</dt>
-        <dd className="mono t-xs">{summary.snapshotHash || '—'}</dd>
+        <dd className="mono t-xs" title={summary.snapshotHash || undefined}>{summary.snapshotHash.length > 20 ? `${summary.snapshotHash.slice(0, 8)}…${summary.snapshotHash.slice(-8)}` : summary.snapshotHash || '—'}</dd>
       </dl>
       <p className="t-xs muted">계정 원문·IP·연락처·결제 수단 값과 연결 그래프는 승인 화면에 없습니다. 이 요약 열람도 접속기록에 남습니다.</p>
-      <dl className="kv">
+      <dl className="kv cs-approval-facts">
         <dt>요약을 처음 연 시각</dt>
         <dd>{viewedAt ? kstText(viewedAt) : '아직 없음'}</dd>
       </dl>

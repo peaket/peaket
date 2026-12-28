@@ -1,70 +1,79 @@
-// Go/No-Go 판정 대화상자(F-03-3 OPS-380, C-T25 ①, d5 §7.2 '[[ Go/No-Go 판정 ]] → 대화상자: 권고 실패 사유 { }, No-Go면 "입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다"').
+// Go/No-Go 판정 대화상자(C-T25 ①, d5 §7.2 '[[ Go/No-Go 판정 ]] → 대화상자: 권고 실패 사유 { }, No-Go면 "입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다"').
 // 판정 값은 보내지 않는다: 서버가 항목을 다시 계산해 정한다(ASVS 8.2.3). 화면이 보내는 것은 실패한 권고 항목의 사유뿐이다.
 import { useState } from 'react';
+import { Overlay } from '@/shared/ui/Overlay';
+import { useJudgement } from '../../model/use-judgement';
 import { itemLabel, type Readiness } from './ReadinessChecklist';
+
+/** 사유 하나의 상한(openapi OpsGoNoGoJudgementRequest) */
+const REASON_MAX = 500;
 
 export interface JudgementDialogProps {
   readiness: Readiness;
-  /** [판정 기록]: 권고 사유를 넘긴다 */
-  onSubmit?: (recommendedReasons: Record<string, string>) => void;
-  onClose?: () => void;
-  busy?: boolean;
-  /** 서버가 거절한 까닭(문구) */
-  error?: string;
+  onClose(): void;
+  onRecorded(verdict: 'go' | 'no-go'): void;
 }
 
-export function JudgementDialog({ readiness, onSubmit, onClose, busy, error }: JudgementDialogProps) {
-  const { preview } = readiness;
+export function JudgementDialog({ readiness, onClose, onRecorded }: JudgementDialogProps) {
+  const { eventId, preview } = readiness;
+  const { isSending, problem, send } = useJudgement(eventId);
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const noGo = preview.verdict === 'no-go';
-  const missing = preview.failedRecommended.filter((k) => !(reasons[k] ?? '').trim());
+  const isNoGo = preview.verdict === 'no-go';
+  const written = Object.fromEntries(preview.failedRecommended.map((key) => [key, (reasons[key] ?? '').trim()]));
+  const isMissingReason = Object.values(written).some((reason) => reason === '');
+
+  const record = async () => {
+    const verdict = await send(written);
+    if (verdict) onRecorded(verdict);
+  };
   return (
-    <section className="widget" role="dialog" aria-modal="false" aria-labelledby="dlg-gng-title" style={{ gridColumn: '1 / -1' }}>
-      <div className="widget-head">
-        <h2 className="t-sm fw-b" id="dlg-gng-title">
-          {`Go/No-Go 판정 · 지금 결과 ${noGo ? 'No-Go' : 'Go'}`}
-        </h2>
-      </div>
+    <Overlay onClose={isSending ? () => undefined : onClose}>
       <form
-        className="widget-body"
-        style={{ gap: 10 }}
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dlg-gng-title"
         onSubmit={(e) => {
           e.preventDefault();
-          if (missing.length === 0) onSubmit?.(Object.fromEntries(preview.failedRecommended.map((k) => [k, (reasons[k] ?? '').trim()])));
+          if (!isMissingReason && !isSending) void record();
         }}
       >
+        <h2 className="dialog-title" id="dlg-gng-title">
+          {`Go/No-Go 판정 · 지금 결과 ${isNoGo ? 'No-Go' : 'Go'}`}
+        </h2>
         {preview.failedRequired.length > 0 ? (
           <div className="col" style={{ gap: 4 }}>
             <h3 className="eyebrow">실패한 필수 항목</h3>
             <ul className="col t-sm">
-              {preview.failedRequired.map((k) => (
-                <li key={k}>{itemLabel(k)}</li>
+              {preview.failedRequired.map((key) => (
+                <li key={key}>{itemLabel(key)}</li>
               ))}
             </ul>
           </div>
         ) : null}
-        {noGo ? <p className="t-sm fw-b">입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다</p> : <p className="t-sm">필수 항목이 모두 통과했습니다. Go로 기록합니다.</p>}
-        {preview.failedRecommended.map((k) => (
-          <label key={k} className="col" style={{ gap: 4 }}>
-            <span className="t-xs fw-b">{`권고 실패 사유 · ${itemLabel(k)}`}</span>
-            <textarea className="input" rows={2} maxLength={500} required value={reasons[k] ?? ''} onChange={(e) => setReasons((r) => ({ ...r, [k]: e.target.value }))} />
+        {isNoGo ? <p className="t-sm fw-b">입장 일시정지(명령 2)와 공지(명령 7)로 시작합니다</p> : <p className="t-sm">필수 항목이 모두 통과했습니다. Go로 기록합니다.</p>}
+        {preview.failedRecommended.map((key) => (
+          <label key={key} className="field">
+            <span className="label">{`권고 실패 사유 · ${itemLabel(key)} (필수)`}</span>
+            <textarea className="textarea" rows={2} maxLength={REASON_MAX} required value={reasons[key] ?? ''} onChange={(e) => setReasons((r) => ({ ...r, [key]: e.target.value }))} />
           </label>
         ))}
         <p className="t-xs muted">판정은 서버가 지금 항목으로 다시 계산해 정하고, 판정과 사유는 감사 로그에 남습니다.</p>
-        {error ? (
-          <p className="t-xs" role="alert">
-            {error}
+        {problem ? (
+          <p className="error-msg" role="alert">
+            <i className="ic ic-alert-circle" aria-hidden="true" />
+            {problem}
           </p>
         ) : null}
-        <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-          <button className="btn btn-outline btn-sm" type="button" onClick={onClose}>
+        <div className="dialog-actions">
+          <button className="btn btn-secondary" type="button" onClick={onClose} disabled={isSending}>
             닫기
           </button>
-          <button className="btn btn-primary btn-sm" type="submit" disabled={busy || missing.length > 0}>
-            판정 기록
+          <button className="btn btn-primary" type="submit" disabled={isSending || isMissingReason}>
+            {isSending ? '기록하는 중…' : '판정 기록'}
           </button>
         </div>
       </form>
-    </section>
+    </Overlay>
   );
 }

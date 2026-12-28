@@ -25,13 +25,21 @@ export interface FailCardProps {
   reason?: string;
   /** [다시 시도]: 그 칸만 다시 싣는다. 없으면 단추를 그리지 않는다(보드 견본은 그림으로 둔다) */
   onRetry?: () => void;
+  /** 자세히 보기에 담을 회차 */
+  eventId?: string | null;
   /** 보드(?state=)의 견본 카드인가. 참일 때만 견본 시각·견본 도구 주소를 그린다 */
   sample?: boolean;
 }
 
-export function FailCard({ title, style, remote, reason, onRetry, sample = false }: FailCardProps) {
+/** 보드 견본의 글은 시안 그대로 둔다 */
+function failText(isRemote: boolean | undefined, isSample: boolean): string {
+  if (isRemote) return isSample ? '위젯 파일을 받지 못했습니다(무결성·계약 판 확인 실패 뒤 한 번 더 받았습니다). 다른 위젯은 그대로 그립니다.' : '위젯 파일을 받지 못했습니다. 다른 위젯은 그대로 그립니다.';
+  return `일시적인 오류입니다. 다른 위젯은 그대로 갱신됩니다.${isSample ? ' 마지막 수신 20:03:52 KST' : ''}`;
+}
+
+export function FailCard({ title, style, remote, reason, onRetry, eventId = null, sample = false }: FailCardProps) {
   const range = recentRange();
-  const href = sample ? GRAFANA : detailConfigured('grafana') ? detailHref({ kind: 'grafana', panel: title, eventId: null, fromMs: range.fromMs, toMs: range.toMs }) : null;
+  const href = sample ? GRAFANA : detailConfigured('grafana') ? detailHref({ kind: 'grafana', panel: title, eventId, fromMs: range.fromMs, toMs: range.toMs }) : null;
   return (
     <section className="widget is-error" role="region" aria-label={title} style={style} data-remote-fail={reason} data-slot-state="fallback">
       <div className="widget-head wrap">
@@ -53,9 +61,7 @@ export function FailCard({ title, style, remote, reason, onRetry, sample = false
           </span>
           <strong className="t-sm">이 위젯만 불러오지 못했습니다</strong>
           <p className="t-xs muted">
-            {remote
-              ? '위젯 파일을 받지 못했습니다(무결성·계약 판 확인 실패 뒤 한 번 더 받았습니다). 다른 위젯은 그대로 그립니다.'
-              : `일시적인 오류입니다. 다른 위젯은 그대로 갱신됩니다.${sample ? ' 마지막 수신 20:03:52 KST' : ''}`}
+            {failText(remote, sample)}
           </p>
           {onRetry || sample ? (
             <button className="btn btn-outline btn-sm" type="button" onClick={onRetry}>
@@ -98,10 +104,10 @@ class Boundary extends Component<{ title: string; style?: CSSProperties; sample?
 
 export function WidgetSlot({ ctx, title, remote, style, failOnError, children }: SlotProps) {
   if (ctx.slot === 'loading') return <Skeleton title={title} style={style} />;
-  if (ctx.slot === 'remote-fail' && remote === 'purchase') return <FailCard title={title} style={style} remote sample={!ctx.live} />;
-  if (ctx.slot === 'error' && failOnError) return <FailCard title={title} style={style} sample={!ctx.live} />;
+  if (ctx.slot === 'remote-fail' && remote === 'purchase') return <FailCard title={title} style={style} remote sample />;
+  if (ctx.slot === 'error' && failOnError) return <FailCard title={title} style={style} sample />;
   return (
-    <Boundary title={title} style={style} sample={!ctx.live}>
+    <Boundary title={title} style={style} sample>
       {children}
     </Boundary>
   );

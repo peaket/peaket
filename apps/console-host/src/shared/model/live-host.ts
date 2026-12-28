@@ -42,6 +42,8 @@ export interface LiveControl extends HostControl {
   inputStaleKinds?: readonly string[];
   targetNow?: number;
   budgetHoldAt?: string;
+  /** 저절로 풀리는 일시정지의 끝 */
+  pausedUntil?: string;
   lastDecrease?: { reason?: string; journey?: string; from?: number; to?: number; exposureReduction?: boolean };
 }
 

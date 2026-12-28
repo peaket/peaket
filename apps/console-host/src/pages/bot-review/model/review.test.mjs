@@ -74,8 +74,8 @@ test('FR-049 진행률·남은 수·기한 문구·BOT 근거 필수·가림을 
   assert.equal(reviewKindLabel('HUMAN_BASELINE'), '출시 뒤 사람 기준');
   assert.match(reviewKindHint('HUMAN_BASELINE'), /어느 묶음인지/);
   assert.match(reviewKindHint('PASSED_SAMPLE'), /위험 점수 범주/);
-  // 머리 설명은 종류마다 다르다: HUMAN_BASELINE은 그림자 추가 검증 묶음도 섞여 있다
-  assert.match(reviewKindIntro('HUMAN_BASELINE'), /그림자 추가 검증/);
+  // 머리 설명은 종류마다 다르다: HUMAN_BASELINE은 추가 검증이 필요하다고 본 묶음도 섞여 있다
+  assert.match(reviewKindIntro('HUMAN_BASELINE'), /추가 검증이 필요하다고 본 세션/);
   assert.match(reviewKindIntro('PASSED_SAMPLE'), /검증을 통과한 세션/);
   assert.notEqual(reviewKindIntro('HUMAN_BASELINE'), reviewKindIntro('PASSED_SAMPLE'));
   // 근거 이름 '그 밖'에는 메모 칸이 없다(openapi 판정 본문에 메모 칸이 없다)
@@ -206,5 +206,5 @@ test('BOT-080 기록 안내는 보낸 판정이 아니라 서버가 적은 판�
 
 test('FR-049 진행 404는 bot-review-not-ready만 표본 없음이고, 없는 회차는 오류로 알린다(ADR-0617)', () => {
   assert.deepEqual(missingReview('bot-review-not-ready'), { kind: 'empty' });
-  assert.deepEqual(missingReview('not-found'), { kind: 'error', message: '회차를 찾을 수 없습니다. 주소의 회차 ID를 확인해 주세요.' });
+  assert.deepEqual(missingReview('not-found'), { kind: 'error', message: '이 회차를 찾을 수 없습니다. 위에서 다른 회차를 골라 주세요.' });
 });
