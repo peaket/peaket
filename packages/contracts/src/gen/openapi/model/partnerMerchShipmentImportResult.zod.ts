@@ -16,8 +16,9 @@ export const PartnerMerchShipmentImportResult = zod.object({
   "appliedCount": zod.int(),
   "failedRows": zod.array(zod.object({
   "row": zod.int().describe('CSV 줄 번호(머리 줄 다음이 2)'),
-  "itemId": zod.uuid().nullish(),
-  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE'])
+  "itemId": zod.uuid().nullish().describe('항목 번호로 적은 파일에만'),
+  "orderNumber": zod.string().nullish().describe('주문 번호로 적은 파일에만(ADR-0649)'),
+  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE', 'ALREADY_SHIPPED']).describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
 }))
 }).describe('송장 CSV 묶음 등록 결과. 실패 행만 싣는다')
 

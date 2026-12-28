@@ -234,6 +234,8 @@ export class ShopProblem extends Error {
     readonly retryAfterSeconds?: number,
     /** Problem detail에 실을 설명(파일 해석 실패처럼 까닭을 알려야 할 때만) */
     readonly detail?: string,
+    /** Problem에 덧붙일 칸(계약의 Problem에 있는 이름만) */
+    readonly extensions?: Readonly<Record<string, string>>,
   ) {
     super(title);
     this.name = 'ShopProblem';
@@ -293,6 +295,9 @@ export const reauthUnavailable = () => new ShopProblem('reauth-unavailable', 503
 
 // ---- 파트너 배송·반품 처리(SCR-023, FR-024, BAT-610 잔여) ----
 
+/** 같은 판매자의 다른 주문이 이미 쓴 송장이다(ADR-0649) */
+export const trackingNumberInUse = (usedByOrderNumber: string) =>
+  new ShopProblem('merch-tracking-number-in-use', 409, '다른 주문에 이미 등록한 송장입니다', undefined, undefined, { usedByOrderNumber });
 /** 그 항목을 지금 바꿀 수 없다(409, 문서의 merch-item-state-conflict) */
 export const merchItemStateConflict = () => conflict('merch-item-state-conflict', '지금 바꿀 수 없는 항목 상태입니다');
 /** 도착을 확인해 환급이 시작됐거나 CS가 인정한 반품이라 거절할 수 없다(409, ADR-0647) */

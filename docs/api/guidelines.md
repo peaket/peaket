@@ -313,6 +313,7 @@
   - PUT·PATCH는 `If-Match`(openapi `IfMatch` 파라미터)를 필수로 받는다. 지금 판과 다르면 처리하지 않고 412 `precondition-failed`(RFC 9110 §13.1.1·§15.5.13), 없으면 428 `precondition-required`(RFC 6585 §3)로 답한다. 화면은 412를 받으면 '다른 곳에서 바뀌었습니다'와 지금 값과의 비교 보기를 띄우고, 사람이 고른 뒤 새 판으로 다시 보낸다(자동으로 다시 보내지 않는다).
   - 좌석맵(`layoutVersion`)과 홈 구성(`version`)이 본문의 판으로 409를 내던 규칙도 이 규칙으로 바꾼다. 본문의 판 칸은 읽기 전용으로 남긴다.
   - 예외: 부른 사람 혼자 바꾸는 자기 상태는 마지막 저장이 이긴다. 내 찜(`PUT /v1/productions/{productionId}/wish`), 그 기기의 근무 준비(`PUT /v1/scanner/shift/readiness`), 그 기기의 입장 큐 비움 보고(`PUT /v1/scanner/queue-reports/{eventId}`, 추천 적용 2026-11-23, F-05-6), 작성자만 고치는 내 후기(`PATCH /v1/reviews/{reviewId}`), 내 프로필(`PATCH /v1/identity/profile`), 내 선택 동의(`PUT /v1/identity/consents/{kind}`), 내 임시저장의 이미지 한 줄(`PUT /v1/partner/drafts/{draftId}/images/{imageKey}`, ADR-0607. 새 줄은 새 키라 다른 줄을 덮지 않는다), 같은 구매 세션의 내 홀드 좌석 집합(`PATCH /v1/holds/{holdId}/seats`, ADR-0492. add/remove가 no-op이고 같은 홀드의 좌석만 바꾼다)이다.
+  - 예외: 자원 여럿을 한 번에 고치면 판도 여럿이라 `If-Match` 하나에 담을 수 없다. 자원마다의 `version`을 본문에 싣고, 하나라도 다르면 아무것도 바꾸지 않은 채 같은 412로 답한다. 판이 빠지면 본문 형식 오류(400)다. 한 상자의 송장 등록(`PUT /v1/partner/merch-orders/{orderId}/shipment`, 2026-12-28, ADR-0649)이다.
   - 교차 출처로 부르는 콘솔·스캐너가 `ETag`를 읽도록 `Access-Control-Expose-Headers`에 `ETag`를 더하고, 사전 요청 응답의 `Access-Control-Allow-Headers`에 `If-Match`를 더한다(§9 CORS 응답 헤더, docs/infra.md §9).
 - **여러 개를 조회하면 비어도 200, 하나를 조회해서 없으면 404다(소유자 결정 2026-12-27, ADR-0617).**
   - 여러 개(목록·검색): 결과가 0건이면 200과 빈 배열이다(`{ "items": [] }`). 204는 본문을 실을 수 없어 쓰지 않는다. `items`는 응답 스키마의 `required`에 적고 빼거나 `null`로 주지 않는다.

@@ -38,6 +38,8 @@ export interface Problem {
   removeReason?: ProblemRemoveReason;
   /** 결제 시도 시작의 503(새 결제 일시 정지)에만. 주문을 만들고 결제 접수 전인 홀드의 멈춘 남은 시간(초). 다시 열리면 이어 센다(ADR-0085) */
   holdRemainingSeconds?: number;
+  /** 주문의 송장 등록 409 merch-tracking-number-in-use에만. 이 송장을 이미 쓴 같은 판매자의 주문 번호(ADR-0649) */
+  usedByOrderNumber?: string;
   /** 후기 쓰기의 409 review-already-written에만. 이 계정이 이 회차에 이미 쓴 후기 ID(수정으로 안내) */
   myReviewId?: string;
   /** 토큰 갱신(POST /v1/identity/access-tokens)의 401 refresh-token-invalid에만. 쿠키의 토큰이 끝난 세션의 것이고 끝난 까닭을 알 때 그 까닭을 싣는다(세션 종료 사건 SessionTerminated.reason 가운데 팬에게 보이는 것, d5 §3.5, 추천 적용 2026-11-09, ADR-0235). 모르는 토큰·모양이 틀린 토큰·유휴·절대 만료에는 없다 */

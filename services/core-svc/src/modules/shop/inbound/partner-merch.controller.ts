@@ -1,4 +1,4 @@
-// 받는 층: 파트너 굿즈 주문 현황·배송·반품·현장 수령·송장 묶음·배송지·배송 명단(openapi partner merch-* 9경로, SCR-023, FR-024·064).
+// 받는 층: 파트너 굿즈 주문 현황·배송·반품·현장 수령·송장 묶음·배송지·배송 명단(openapi partner merch-*, SCR-023, FR-024·064).
 // 테넌트는 인증 가드가 identity에서 받은 promoterId만 쓴다(본문에 판매자 칸 없음). 다른 테넌트의 주문·항목은 404로 같은 답을 준다.
 // 멱등 쓰기 넷은 계약의 Idempotency-Key를 여기서 직접 읽는다: 표의 작업 CHECK 목록이 마이그레이션에 고정돼 있어
 // 새 작업 이름을 더하려면 그 파일(마이그레이션)을 고쳐야 한다. 이 변경은 shop 모듈 안만 고치므로 굿즈 기존 작업 이름을 쓰되
@@ -16,6 +16,7 @@ import {
   CreatePartnerMerchOrderItemArrivalRejectionResponse,
   CreatePartnerMerchPickupBody,
   CreatePartnerMerchPickupResponse,
+  CreatePartnerMerchShipmentImportPreviewResponse,
   CreatePartnerMerchShipmentImportResponse,
   GetPartnerMerchOrderDeliveryParams,
   GetPartnerMerchOrderDeliveryResponse,
@@ -29,6 +30,9 @@ import {
   PutPartnerMerchOrderItemShipmentBody,
   PutPartnerMerchOrderItemShipmentParams,
   PutPartnerMerchOrderItemShipmentResponse,
+  PutPartnerMerchOrderShipmentBody,
+  PutPartnerMerchOrderShipmentParams,
+  PutPartnerMerchOrderShipmentResponse,
 } from '@peaket/contracts/openapi/partner';
 import {
   AcceptMultipart,
@@ -59,6 +63,25 @@ import { tenantOf } from '../../catalog/index.js';
 const DeliveryExportFileResponse = z.object({});
 
 const importTooLarge = () => new ProblemError({ type: 'payload-too-large', status: 413, title: '송장 파일이 너무 큽니다' });
+
+/** multipart 본문의 file 칸. 없거나 읽지 못하면 400, 크면 413 */
+async function shipmentFileOf(request: FastifyRequest): Promise<Uint8Array> {
+  const raw = request.body;
+  if (!Buffer.isBuffer(raw)) throw new RequestValidationError('invalid-body');
+  const contentType = request.headers['content-type'];
+  if (typeof contentType !== 'string') throw new RequestValidationError('invalid-body');
+  let file: Blob;
+  try {
+    const form = await new Response(new Uint8Array(raw), { headers: { 'content-type': contentType } }).formData();
+    const value = form.get('file');
+    if (!(value instanceof Blob)) throw new Error('file 칸이 없다');
+    file = value;
+  } catch {
+    throw new RequestValidationError('invalid-body');
+  }
+  if (file.size > SHIPMENT_IMPORT_MAX_BYTES) throw importTooLarge();
+  return new Uint8Array(await file.arrayBuffer());
+}
 
 /** 요청의 클라이언트 IP(접속기록). export 모듈 clientIpOf와 같은 규칙이다 */
 function clientIpOf(req: Pick<FastifyRequest, 'headers' | 'socket'>): string {
@@ -122,6 +145,7 @@ export class PartnerMerchController {
         ...(q.status === undefined ? {} : { status: q.status }),
         ...(q.fulfillment === undefined ? {} : { fulfillment: q.fulfillment }),
         ...(q.productId === undefined ? {} : { productId: q.productId }),
+        ...(q.orderNumber === undefined ? {} : { orderNumber: q.orderNumber }),
         ...(q.from === undefined ? {} : { from: q.from }),
         ...(q.to === undefined ? {} : { to: q.to }),
         ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
@@ -141,6 +165,18 @@ export class PartnerMerchController {
   ) {
     void reply.header('cache-control', 'no-store');
     return shopGuard(() => this.merch.delivery(tenantOf(me), actorOf(me, request), p.orderId));
+  }
+
+  @Put('merch-orders/:orderId/shipment')
+  @HttpCode(200)
+  @ContractRouteSchema({ params: PutPartnerMerchOrderShipmentParams, body: PutPartnerMerchOrderShipmentBody, responses: { 200: PutPartnerMerchOrderShipmentResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  async orderShipment(
+    @ContractParams(PutPartnerMerchOrderShipmentParams) p: z.output<typeof PutPartnerMerchOrderShipmentParams>,
+    @ContractBody(PutPartnerMerchOrderShipmentBody) body: z.output<typeof PutPartnerMerchOrderShipmentBody>,
+    @CurrentPrincipal() me: Principal,
+  ) {
+    return shopGuard(() => this.merch.orderShipment(tenantOf(me), p.orderId, { ...body, sharedBox: body.sharedBox ?? false }));
   }
 
   @Put('merch-order-items/:itemId/shipment')
@@ -230,24 +266,20 @@ export class PartnerMerchController {
   @ContractRouteSchema({ responses: { 200: CreatePartnerMerchShipmentImportResponse } })
   @Roles(['partner_admin', 'partner_member'])
   async importShipments(@CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
-    const raw = request.body;
-    if (!Buffer.isBuffer(raw)) throw new RequestValidationError('invalid-body');
-    const contentType = request.headers['content-type'];
-    if (typeof contentType !== 'string') throw new RequestValidationError('invalid-body');
-    let file: Blob;
-    try {
-      const form = await new Response(new Uint8Array(raw), { headers: { 'content-type': contentType } }).formData();
-      const value = form.get('file');
-      if (!(value instanceof Blob)) throw new Error('file 칸이 없다');
-      file = value;
-    } catch {
-      throw new RequestValidationError('invalid-body');
-    }
-    if (file.size > SHIPMENT_IMPORT_MAX_BYTES) throw importTooLarge();
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await shipmentFileOf(request);
     const digest = createHash('sha256').update(bytes).digest();
     const once = onceOf(request, me, 'CREATE_MERCH_ORDER', 'merch-shipment-import', new Uint8Array(digest));
     return shopGuard(() => this.merch.importShipments(tenantOf(me), bytes, once));
+  }
+
+  @Post('merch-shipment-import-previews')
+  @HttpCode(200)
+  @AcceptMultipart({ maxBytes: SHIPMENT_IMPORT_MAX_BYTES + 64 * 1024, tooLarge: importTooLarge })
+  @ContractRouteSchema({ responses: { 200: CreatePartnerMerchShipmentImportPreviewResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  async previewShipments(@CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
+    const bytes = await shipmentFileOf(request);
+    return shopGuard(() => this.merch.previewShipments(tenantOf(me), bytes));
   }
 
   @Post('merch-delivery-exports')

@@ -1,6 +1,6 @@
 # ADR-0531: 굿즈 배송지는 주문마다 열어 보고, 볼 때마다 ops 접속기록에 남긴다
 
-- **상태**: 채택(2026-12-24, 추천 적용. 소유자가 승인한 파트너 콘솔 차례의 '배송지 열람 기록')
+- **상태**: 채택(2026-12-24, 추천 적용. 소유자가 승인한 파트너 콘솔 차례의 '배송지 열람 기록'). 결정 8의 송장 양식은 2026-12-28 [ADR-0649](0649-merch-shipment-by-order-number.md)로 바꿨다(주문 번호로 적는다)
 - **관련**: ADR-0062(판매자에게 주는 배송 정보), ADR-0278(명단 접속기록을 ops 감사 저장소로), ADR-0396(굿즈 주문번호), ADR-0520(파트너 화면의 약속), ADR-0116(Outbox)
 - **정본**: docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/data.md §2 '관리 계정 개인정보 열람·내려받기 기록', docs/design/d5-screen-blueprint.md §6.6, docs/api/openapi.yaml `getPartnerMerchOrderDelivery`, docs/api/asyncapi.yaml `DataAccessed`
 

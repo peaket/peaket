@@ -11,10 +11,12 @@
  */
 import * as zod from 'zod';
 
+export const listPartnerMerchOrderItemsParamsOrderNumberRegExp = new RegExp('^M[0-9A-F]{12}$');
 export const listPartnerMerchOrderItemsParamsLimitMax = 100;
 
 
 export const ListPartnerMerchOrderItemsParams = zod.object({
+  "orderNumber": zod.string().regex(listPartnerMerchOrderItemsParamsOrderNumberRegExp).optional(),
   "status": zod.array(zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED'])).optional(),
   "fulfillment": zod.enum(['DELIVERY', 'PICKUP', 'WALLET']).optional(),
   "productId": zod.uuid().optional(),

@@ -3,7 +3,7 @@
 // 금액은 세지 않고 주문 행의 수량·상태만 센다(화면 계약 PartnerMerchOrderStatsPage에 금액 칸이 없다).
 import { type Clock, type IdempotencyRequest, uuidv7 } from '@peaket/platform';
 import type { MerchItemStatus } from '../domain/merch.js';
-import { deliveryExportTooLarge, deliveryRetentionEnded, isReturnRejectable, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
+import { deliveryExportTooLarge, deliveryRetentionEnded, isReturnRejectable, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, trackingNumberInUse, voucherUnavailable } from '../domain/merch-order.js';
 import { deliveryExportedEvent, deliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import {
   deliveryRetentionOf,
@@ -54,6 +54,7 @@ export interface PartnerItemsQuery {
   status?: readonly string[] | undefined;
   fulfillment?: 'DELIVERY' | 'PICKUP' | 'WALLET' | undefined;
   productId?: string | undefined;
+  orderNumber?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
   cursor?: string | undefined;
@@ -106,6 +107,7 @@ export class MerchPartner {
       ...(q.status === undefined || q.status.length === 0 ? {} : { status: q.status as MerchItemStatus[] }),
       ...(q.fulfillment === undefined ? {} : { fulfillment: q.fulfillment }),
       ...(q.productId === undefined ? {} : { productId: q.productId.toLowerCase() }),
+      ...(q.orderNumber === undefined ? {} : { orderNumber: q.orderNumber }),
       ...range,
       ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
       limit: q.limit,
@@ -130,6 +132,32 @@ export class MerchPartner {
   /** 송장 등록·고치기(If-Match 필수). 없는 항목·남의 항목 404, 잘못된 상태 409, 판이 다르면 412 */
   async shipment(promoterId: string, itemId: string, body: { carrier: string; trackingNo: string }, ifMatch: string | undefined): Promise<PartnerItemState> {
     return this.#writeShipment((w) => this.d.store.setShipment(w), promoterId, itemId, body, ifMatch);
+  }
+
+  /**
+   * 한 상자의 송장을 주문의 상품 여럿에 한 번에 등록·고치기(ADR-0649).
+   * @throws ShopProblem 404 not-found · 409 merch-item-state-conflict, merch-tracking-number-in-use · 412 precondition-failed
+   */
+  async orderShipment(
+    promoterId: string,
+    orderId: string,
+    body: { carrier: string; trackingNo: string; items: readonly { itemId: string; version: number }[]; sharedBox: boolean },
+  ): Promise<{ orderId: string; items: PartnerItemState[] }> {
+    const id = orderId.toLowerCase();
+    const items = body.items.map((i) => ({ itemId: i.itemId.toLowerCase(), version: i.version }));
+    const out = await this.d.store.setOrderShipment({ promoterId, orderId: id, carrier: body.carrier, trackingNo: body.trackingNo, items, sharedBox: body.sharedBox, nowMs: this.d.clock.now() });
+    switch (out.kind) {
+      case 'updated':
+        return { orderId: id, items: out.items };
+      case 'not-found':
+        throw orderNotFound();
+      case 'state-conflict':
+        throw merchItemStateConflict();
+      case 'version-mismatch':
+        throw preconditionFailed();
+      case 'tracking-in-use':
+        throw trackingNumberInUse(out.orderNumber);
+    }
   }
 
   /** 반품 송장 등록·고치기(If-Match 필수). 답은 shipment와 같다 */
@@ -182,6 +210,11 @@ export class MerchPartner {
   async importShipments(promoterId: string, bytes: Uint8Array, once: IdempotencyRequest): Promise<ShipmentImportResult> {
     const rows = parseShipmentCsv(bytes);
     return this.d.store.importShipments(once, { promoterId, rows, nowMs: this.d.clock.now() });
+  }
+
+  /** 송장 CSV를 올리면 어떻게 되는지 미리 본다. 아무것도 바꾸지 않는다 */
+  async previewShipments(promoterId: string, bytes: Uint8Array): Promise<ShipmentImportResult> {
+    return this.d.store.previewShipments({ promoterId, rows: parseShipmentCsv(bytes) });
   }
 
   /**

@@ -357,6 +357,9 @@ spec:
             value: /v1/partner/merch-pickups
         - path:
             type: PathPrefix
+            value: /v1/partner/merch-shipment-import-previews
+        - path:
+            type: PathPrefix
             value: /v1/partner/merch-shipment-imports
         - path:
             type: PathPrefix

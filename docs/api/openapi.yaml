@@ -310,6 +310,7 @@ x-peaket-problem-types:
     merch-return-not-allowed: { status: 409, title: "반품할 수 없는 상품이 있습니다" }
     return-pickup-required: { status: 422, title: "상품을 가지러 갈 주소를 입력해 주세요" }
     merch-sold-out: { status: 409, title: "품절된 상품입니다" }
+    merch-tracking-number-in-use: { status: 409, title: "다른 주문에 이미 등록한 송장입니다" }
     merge-blocked: { status: 409, title: "지금은 두 계정을 합칠 수 없습니다" }
     merge-check-unavailable: { status: 503, title: "잠시 뒤 다시 시도해 주세요" }
     merge-invariant-violated: { status: 409, title: "지금은 두 계정을 합칠 수 없습니다. 고객센터로 문의해 주세요" }
@@ -728,6 +729,7 @@ components:
         rejoinAllowed: { type: boolean, description: "입장 확정의 대기표 만료 410에만. 다시 줄 서기 가능 여부(이 회차에 입장한 구매 세션이 진행 중이거나 판매 종료가 지났으면 false. 구매 세션이 끝났으면 다시 줄 설 수 있다, ADR-0486, 사전 셔플 공연도 같은 규칙, ADR-0062·0064)" }
         removeReason: { type: string, enum: [BLOCKED], description: "입장 확정·추가 검증 제출의 410 queue-ticket-removed에만, 이의 기각으로 끝난 대기 참여일 때. 대기실·SCR-009가 '기각' 문구를 고른다. 이름과 값은 asyncapi의 대기 기록 removeReason과 같다(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)" }
         holdRemainingSeconds: { type: integer, description: "결제 시도 시작의 503(새 결제 일시 정지)에만. 주문을 만들고 결제 접수 전인 홀드의 멈춘 남은 시간(초). 다시 열리면 이어 센다(ADR-0085)" }
+        usedByOrderNumber: { type: string, description: "주문의 송장 등록 409 merch-tracking-number-in-use에만. 이 송장을 이미 쓴 같은 판매자의 주문 번호(ADR-0649)" }
         myReviewId: { type: string, description: "후기 쓰기의 409 review-already-written에만. 이 계정이 이 회차에 이미 쓴 후기 ID(수정으로 안내)" }
         ended: { type: string, enum: [LOGOUT, ADMIN_FORCE, REFRESH_REUSE, DEVICE_LIMIT, MERGED, DELETE, LOGIN_METHOD_CHANGED], description: "토큰 갱신(POST /v1/identity/access-tokens)의 401 refresh-token-invalid에만. 쿠키의 토큰이 끝난 세션의 것이고 끝난 까닭을 알 때 그 까닭을 싣는다(세션 종료 사건 SessionTerminated.reason 가운데 팬에게 보이는 것, d5 §3.5, 추천 적용 2026-11-09, ADR-0235). 모르는 토큰·모양이 틀린 토큰·유휴·절대 만료에는 없다" }
         fraudHold: { type: object, description: "탈퇴(DELETE /v1/identity/account)의 409 '탈퇴 전 확인'에만. 그 계정에 부정 예매 연계정보 대조값 보관 행(docs/data.md restricted_ci_hold)이 살아 있을 때 상태와 끝 시각을 싣고, 화면(SCR-017)이 보관 안내를 보인다. RESTRICTED면 이용 제한 끝, CASE_OPEN이면 그 회차 공연일 + 30일 [가정](docs/features/identity.md §8(추천 적용 2026-10-31, ADR-0173))", properties: { state: { type: string, enum: [CASE_OPEN, RESTRICTED] }, until: { type: string, format: date-time } } }
@@ -4835,6 +4837,34 @@ components:
       properties:
         carrier: { type: string, pattern: '^[A-Z0-9_]{2,30}$', description: "택배사 코드 [가정]" }
         trackingNo: { type: string, pattern: '^[0-9A-Za-z-]{8,30}$', description: "송장 번호 [가정]" }
+    PartnerMerchOrderShipmentInput:
+      type: object
+      additionalProperties: false
+      required: [carrier, trackingNo, items]
+      description: "한 상자의 송장(ADR-0649). items는 이 상자에 담은 상품이다"
+      properties:
+        carrier: { type: string, pattern: '^[A-Z0-9_]{2,30}$', description: "택배사 코드 [가정]" }
+        trackingNo: { type: string, pattern: '^(?!M[0-9A-F]{12}$)[0-9A-Za-z-]{8,30}$', description: "송장 번호 [가정]. 주문 번호의 꼴은 받지 않는다(거꾸로 찍음)" }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: "같은 주문의 항목과 화면이 본 판"
+          items:
+            type: object
+            additionalProperties: false
+            required: [itemId, version]
+            properties:
+              itemId: { type: string, format: uuid }
+              version: { type: integer, minimum: 1, description: "목록의 version" }
+        sharedBox: { type: boolean, default: false, description: "주문 여러 건을 한 상자로 보냈다. true면 다른 주문에 쓴 송장도 받는다" }
+    PartnerMerchOrderShipment:
+      type: object
+      description: "주문의 송장 등록 결과(개인정보 없음)"
+      required: [orderId, items]
+      properties:
+        orderId: { type: string, format: uuid }
+        items: { type: array, items: { $ref: '#/components/schemas/PartnerMerchItemState' } }
     PartnerMerchShipmentImportResult:
       type: object
       description: "송장 CSV 묶음 등록 결과. 실패 행만 싣는다"
@@ -4849,8 +4879,9 @@ components:
             required: [row, reason]
             properties:
               row: { type: integer, description: "CSV 줄 번호(머리 줄 다음이 2)" }
-              itemId: { type: [string, 'null'], format: uuid }
-              reason: { type: string, enum: [INVALID_FORMAT, NOT_FOUND, STATE_CONFLICT, DUPLICATE_IN_FILE] }
+              itemId: { type: [string, 'null'], format: uuid, description: "항목 번호로 적은 파일에만" }
+              orderNumber: { type: [string, 'null'], description: "주문 번호로 적은 파일에만(ADR-0649)" }
+              reason: { type: string, enum: [INVALID_FORMAT, NOT_FOUND, STATE_CONFLICT, DUPLICATE_IN_FILE, ALREADY_SHIPPED], description: "ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)" }
     PartnerMerchReturnRejection:
       type: object
       additionalProperties: false
@@ -8780,6 +8811,7 @@ paths:
       security:
         - partnerCookie: []
       parameters:
+        - { name: orderNumber, in: query, required: false, description: "사람이 읽는 주문 번호 하나. 그 주문의 항목만 준다. 없는 주문과 다른 파트너의 주문은 모두 빈 목록이다(ADR-0649)", schema: { type: string, pattern: '^M[0-9A-F]{12}$' } }
         - { name: status, in: query, required: false, style: form, explode: false, description: "항목 상태(쉼표로 여러 값)", schema: { type: array, items: { type: string, enum: [READY, SHIPPED, DELIVERED, PICKED_UP, LOCKED, RETURN_REQUESTED, RETURN_RECEIVED, DISPUTED, CANCELLED, REFUNDED] } } }
         - { name: fulfillment, in: query, required: false, description: "수령 방식", schema: { type: string, enum: [DELIVERY, PICKUP, WALLET] } }
         - { name: productId, in: query, required: false, schema: { type: string, format: uuid } }
@@ -8814,6 +8846,33 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 주문·다른 파트너 주문·택배가 아닌 주문·결제되지 않은 주문·보내기 전에 모두 취소된 주문·배송지가 남아 있지 않은 주문(같은 응답, 개인정보가 든 기록이라 있는지 알리지 않는다)" }
         '410': { $ref: '#/components/responses/Problem', description: "retention-ended: 배송 완료 뒤 3개월이 지남" }
+  /v1/partner/merch-orders/{orderId}/shipment:
+    put:
+      operationId: putPartnerMerchOrderShipment
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "한 상자의 송장을 주문의 상품 여럿에 한 번에 등록·고치기"
+      description: "POL-016·037, SCR-023, docs/planning/03 §2.13 I3, ADR-0649. 소속 파트너의 결제된 택배 주문만 받는다. 고른 항목이 모두 READY나 SHIPPED일 때 모두 바꾸고, 하나라도 안 되면 아무것도 바꾸지 않는다. 동시 수정은 항목마다의 version으로 본다. 고른 항목에 이미 모두 같은 송장이 붙어 있으면 판을 보지 않고 쓰지 않은 채 200이다(답을 잃고 다시 보낸 때). 같은 판매자의 다른 주문이 90일 [가정] 안에 쓴 송장이면 409이고, sharedBox가 true면 받는다. 에스크로 주문은 한 건 등록과 같이 결제사 배송 정보 등록으로 이어진다"
+      security:
+        - partnerCookie: []
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PartnerMerchOrderShipmentInput' }
+      responses:
+        '200':
+          description: 등록됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerMerchOrderShipment' }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Problem', description: "not-found: 없는 주문, 다른 파트너의 주문, 그 주문에 없는 항목(같은 응답)" }
+        '409': { $ref: '#/components/responses/Problem', description: "merch-item-state-conflict: 택배가 아니거나 이미 배송 완료·취소된 항목이 있음, merch-tracking-number-in-use: 다른 주문에 이미 쓴 송장(usedByOrderNumber)" }
+        '412': { $ref: '#/components/responses/Problem', description: "precondition-failed: 다른 사람이 먼저 고침" }
   /v1/partner/merch-order-items/{itemId}/shipment:
     put:
       operationId: putPartnerMerchOrderItemShipment
@@ -8880,7 +8939,7 @@ paths:
       tags: [partner]
       x-peaket-roles: [partner_admin, partner_member]
       summary: "송장 CSV 묶음 등록(행별 결과)"
-      description: "POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 본다. [가정] CSV는 UTF-8이고 머리 줄이 itemId,carrier,trackingNo다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다"
+      description: "POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 보되, 다른 주문에 쓴 송장은 합포장으로 보고 막지 않는다. [가정] CSV는 UTF-8이고 머리 줄이 orderNumber,carrier,trackingNo다(ADR-0649). 한 줄이 주문 하나이고 아직 보내지 않은 항목 모두에 붙는다. 보낼 항목이 없는데 이미 같은 송장이면 반영으로 세고, 다른 송장이면 덮지 않고 ALREADY_SHIPPED다. 머리 줄이 itemId,carrier,trackingNo인 파일도 받는다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다"
       security:
         - partnerCookie: []
       parameters:
@@ -8906,6 +8965,35 @@ paths:
         '409': { $ref: '#/components/responses/Problem', description: "idempotency-request-in-progress(같은 요청을 처리 중)" }
         '413': { $ref: '#/components/responses/Problem', description: "파일이 너무 큼" }
         '422': { $ref: '#/components/responses/Problem', description: "idempotency-key-reused, 머리 줄·인코딩이 맞지 않거나 행 수를 넘은 파일" }
+  /v1/partner/merch-shipment-import-previews:
+    post:
+      operationId: createPartnerMerchShipmentImportPreview
+      tags: [partner]
+      x-peaket-roles: [partner_admin, partner_member]
+      summary: "송장 CSV 미리 보기(아무것도 바꾸지 않음)"
+      description: "POL-016·037, SCR-023, ADR-0649. POST /v1/partner/merch-shipment-imports와 같은 파일을 같은 규칙으로 보고 같은 모양으로 답한다. appliedCount는 지금 올리면 반영될 줄의 수다. 주문을 바꾸지 않고 파일도 저장하지 않으므로 멱등 키를 받지 않는다"
+      security:
+        - partnerCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: 행별 결과(반영 전)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartnerMerchShipmentImportResult' }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/Problem', description: "파일이 너무 큼" }
+        '422': { $ref: '#/components/responses/Problem', description: "머리 줄·인코딩이 맞지 않거나 행 수를 넘은 파일" }
   /v1/partner/merch-order-items/{itemId}/arrival-confirmation:
     post:
       operationId: createPartnerMerchOrderItemArrivalConfirmation

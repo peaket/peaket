@@ -10,6 +10,9 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+/**
+ * ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)
+ */
 export type PartnerMerchShipmentImportResultFailedRowsItemReason = typeof PartnerMerchShipmentImportResultFailedRowsItemReason[keyof typeof PartnerMerchShipmentImportResultFailedRowsItemReason];
 
 
@@ -18,4 +21,5 @@ export const PartnerMerchShipmentImportResultFailedRowsItemReason = {
   NOT_FOUND: 'NOT_FOUND',
   STATE_CONFLICT: 'STATE_CONFLICT',
   DUPLICATE_IN_FILE: 'DUPLICATE_IN_FILE',
+  ALREADY_SHIPPED: 'ALREADY_SHIPPED',
 } as const;

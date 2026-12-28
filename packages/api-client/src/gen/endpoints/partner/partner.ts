@@ -41,6 +41,7 @@ import type {
   CreatePartnerEventStaffInvitationBody,
   CreatePartnerMerchOrderItemArrivalConfirmationBody,
   CreatePartnerMerchShipmentImportBody,
+  CreatePartnerMerchShipmentImportPreviewBody,
   CreatePartnerProductionDraftImageBody,
   CreatePartnerProductionImageBody,
   CreatePartnerProductionSaleReview202,
@@ -95,6 +96,8 @@ import type {
   PartnerMerchDeliveryExportCreate,
   PartnerMerchItemState,
   PartnerMerchOrderItemPage,
+  PartnerMerchOrderShipment,
+  PartnerMerchOrderShipmentInput,
   PartnerMerchOrderStatsPage,
   PartnerMerchPickupCreate,
   PartnerMerchPickupResult,
@@ -5904,6 +5907,82 @@ export const getPartnerMerchOrderDelivery = async (orderId: string, options?: Pa
 );}
 
 
+export type putPartnerMerchOrderShipmentResponse200 = {
+  data: PartnerMerchOrderShipment
+  status: 200
+}
+
+export type putPartnerMerchOrderShipmentResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type putPartnerMerchOrderShipmentResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putPartnerMerchOrderShipmentResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerMerchOrderShipmentResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerMerchOrderShipmentResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type putPartnerMerchOrderShipmentResponseSuccess = (putPartnerMerchOrderShipmentResponse200) & {
+  headers: Headers;
+};
+export type putPartnerMerchOrderShipmentResponseError = (putPartnerMerchOrderShipmentResponse400 | putPartnerMerchOrderShipmentResponse401 | putPartnerMerchOrderShipmentResponse404 | putPartnerMerchOrderShipmentResponse409 | putPartnerMerchOrderShipmentResponse412) & {
+  headers: Headers;
+};
+
+export const getPutPartnerMerchOrderShipmentUrl = (orderId: string,) => {
+
+
+
+
+  return `/v1/partner/merch-orders/${encodeURIComponent(String(orderId))}/shipment`
+}
+
+/**
+ * POL-016·037, SCR-023, docs/planning/03 §2.13 I3, ADR-0649. 소속 파트너의 결제된 택배 주문만 받는다. 고른 항목이 모두 READY나 SHIPPED일 때 모두 바꾸고, 하나라도 안 되면 아무것도 바꾸지 않는다. 동시 수정은 항목마다의 version으로 본다. 고른 항목에 이미 모두 같은 송장이 붙어 있으면 판을 보지 않고 쓰지 않은 채 200이다(답을 잃고 다시 보낸 때). 같은 판매자의 다른 주문이 90일 [가정] 안에 쓴 송장이면 409이고, sharedBox가 true면 받는다. 에스크로 주문은 한 건 등록과 같이 결제사 배송 정보 등록으로 이어진다
+ * @summary 한 상자의 송장을 주문의 상품 여럿에 한 번에 등록·고치기
+ */
+export const putPartnerMerchOrderShipment = async (orderId: string,
+    partnerMerchOrderShipmentInput: PartnerMerchOrderShipmentInput, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerMerchOrderShipmentResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putPartnerMerchOrderShipmentResponseSuccess>(getPutPartnerMerchOrderShipmentUrl(orderId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(partnerMerchOrderShipmentInput)
+  }
+);}
+
+
 export type putPartnerMerchOrderItemShipmentResponse200 = {
   data: PartnerMerchItemState
   status: 200
@@ -6102,7 +6181,7 @@ export const getCreatePartnerMerchShipmentImportUrl = () => {
 }
 
 /**
- * POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 본다. [가정] CSV는 UTF-8이고 머리 줄이 itemId,carrier,trackingNo다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다
+ * POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 보되, 다른 주문에 쓴 송장은 합포장으로 보고 막지 않는다. [가정] CSV는 UTF-8이고 머리 줄이 orderNumber,carrier,trackingNo다(ADR-0649). 한 줄이 주문 하나이고 아직 보내지 않은 항목 모두에 붙는다. 보낼 항목이 없는데 이미 같은 송장이면 반영으로 세고, 다른 송장이면 덮지 않고 ALREADY_SHIPPED다. 머리 줄이 itemId,carrier,trackingNo인 파일도 받는다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다
  * @summary 송장 CSV 묶음 등록(행별 결과)
  */
 export const createPartnerMerchShipmentImport = async (createPartnerMerchShipmentImportBody: CreatePartnerMerchShipmentImportBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerMerchShipmentImportResponseSuccess> => {
@@ -6110,6 +6189,64 @@ export const createPartnerMerchShipmentImport = async (createPartnerMerchShipmen
 formData.append(`file`, createPartnerMerchShipmentImportBody.file);
 
   return orvalFetch<createPartnerMerchShipmentImportResponseSuccess>(getCreatePartnerMerchShipmentImportUrl(),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+export type createPartnerMerchShipmentImportPreviewResponse200 = {
+  data: PartnerMerchShipmentImportResult
+  status: 200
+}
+
+export type createPartnerMerchShipmentImportPreviewResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createPartnerMerchShipmentImportPreviewResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPartnerMerchShipmentImportPreviewResponse413 = {
+  data: ProblemResponse
+  status: 413
+}
+
+export type createPartnerMerchShipmentImportPreviewResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createPartnerMerchShipmentImportPreviewResponseSuccess = (createPartnerMerchShipmentImportPreviewResponse200) & {
+  headers: Headers;
+};
+export type createPartnerMerchShipmentImportPreviewResponseError = (createPartnerMerchShipmentImportPreviewResponse400 | createPartnerMerchShipmentImportPreviewResponse401 | createPartnerMerchShipmentImportPreviewResponse413 | createPartnerMerchShipmentImportPreviewResponse422) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerMerchShipmentImportPreviewUrl = () => {
+
+
+
+
+  return `/v1/partner/merch-shipment-import-previews`
+}
+
+/**
+ * POL-016·037, SCR-023, ADR-0649. POST /v1/partner/merch-shipment-imports와 같은 파일을 같은 규칙으로 보고 같은 모양으로 답한다. appliedCount는 지금 올리면 반영될 줄의 수다. 주문을 바꾸지 않고 파일도 저장하지 않으므로 멱등 키를 받지 않는다
+ * @summary 송장 CSV 미리 보기(아무것도 바꾸지 않음)
+ */
+export const createPartnerMerchShipmentImportPreview = async (createPartnerMerchShipmentImportPreviewBody: CreatePartnerMerchShipmentImportPreviewBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerMerchShipmentImportPreviewResponseSuccess> => {
+    const formData = new FormData();
+formData.append(`file`, createPartnerMerchShipmentImportPreviewBody.file);
+
+  return orvalFetch<createPartnerMerchShipmentImportPreviewResponseSuccess>(getCreatePartnerMerchShipmentImportPreviewUrl(),
   {
     ...options,
     method: 'POST'

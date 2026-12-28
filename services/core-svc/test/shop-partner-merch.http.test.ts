@@ -604,3 +604,198 @@ describe('SCR-023 파트너 굿즈 주문', () => {
     ]);
   });
 });
+
+describe('SCR-023 송장을 주문 번호로 등록한다(ADR-0649)', () => {
+  /** 시험마다 다른 주문 번호. 번호는 저장소 전체에서 하나뿐이다 */
+  let sequence = 0;
+  const nextNumber = () => `M261228${String(++sequence).padStart(6, '0')}`;
+  const order = (t: ReturnType<typeof tenant>, items: SeedItem[] = [{}], over: Partial<ShopOrder> = {}) => seed({ promoterId: t.id, orderNumber: nextNumber(), ...over }, items);
+  type Order = ReturnType<typeof order>;
+
+  const boxOf = (o: Order, trackingNo: string, over: Record<string, unknown> = {}) => ({ carrier: 'CJ', trackingNo, items: o.items.map((i) => ({ itemId: i.itemId, version: 1 })), ...over });
+  const ship = (t: ReturnType<typeof tenant>, orderId: string, body: unknown, h = t.h) =>
+    svc.http.inject({ method: 'PUT', url: `/v1/partner/merch-orders/${orderId}/shipment`, headers: headers(h), payload: JSON.stringify(body) });
+  const typeOf = (res: { payload: string }) => String(JSON.parse(res.payload).type).split('/').pop();
+  const statesOf = (o: Order) => o.items.map((i) => [i.status, i.trackingNo]);
+
+  const upload = async (t: ReturnType<typeof tenant>, path: 'merch-shipment-imports' | 'merch-shipment-import-previews', csv: string) => {
+    const form = new FormData();
+    form.append('file', new Blob([csv], { type: 'text/csv' }), 'shipments.csv');
+    const req = new Request('http://local/upload', { method: 'POST', body: form });
+    return svc.http.inject({
+      method: 'POST',
+      url: `/v1/partner/${path}`,
+      headers: { ...t.h, 'content-type': req.headers.get('content-type')!, ...(path === 'merch-shipment-imports' ? { 'idempotency-key': idem() } : {}) },
+      payload: Buffer.from(await req.arrayBuffer()),
+    });
+  };
+
+  test('⑫ 주문 번호로 목록을 거르면 그 주문의 항목만 오고, 남의 주문과 없는 주문은 똑같이 빈 목록이다', async () => {
+    const t = tenant();
+    const mine = order(t, [{}, {}]);
+    order(t);
+    const others = order(tenant());
+    const found = JSON.parse((await itemsOf(t, `?orderNumber=${mine.order.orderNumber}`)).payload);
+    expect(found.items.map((i: { itemId: string }) => i.itemId).sort()).toEqual(mine.items.map((i) => i.itemId).sort());
+    for (const missing of [others.order.orderNumber, 'M261228999999']) {
+      const res = await itemsOf(t, `?orderNumber=${missing}`);
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.payload)).toEqual({ items: [], nextCursor: null });
+    }
+    expect((await itemsOf(t, '?orderNumber=688012345678')).statusCode).toBe(400);
+  });
+
+  test('⑬ 송장 하나를 주문의 상품 모두에 한 번에 등록한다. 실무자도 할 수 있다', async () => {
+    const t = tenant();
+    const o = order(t, [{}, {}]);
+    const res = await ship(t, o.order.orderId, boxOf(o, '688000000001'), t.member);
+    expect(res.statusCode, res.payload).toBe(200);
+    const body = JSON.parse(res.payload);
+    expect(body.orderId).toBe(o.order.orderId);
+    expect(body.items).toHaveLength(2);
+    for (const i of body.items) expect(i).toMatchObject({ version: 2, status: 'SHIPPED', trackingCarrier: 'CJ', trackingNo: '688000000001' });
+    expect(statesOf(o)).toEqual([['SHIPPED', 'CJ:688000000001'], ['SHIPPED', 'CJ:688000000001']]);
+  });
+
+  test('⑬-2 나눠 보내면 고른 상품에만 붙고, 남은 상품은 다른 송장으로 따로 보낸다', async () => {
+    const t = tenant();
+    const o = order(t, [{}, {}]);
+    const box = (n: number, trackingNo: string) => boxOf(o, trackingNo, { items: [{ itemId: o.items[n]!.itemId, version: 1 }] });
+    expect((await ship(t, o.order.orderId, box(0, '688000000011'))).statusCode).toBe(200);
+    expect(statesOf(o)).toEqual([['SHIPPED', 'CJ:688000000011'], ['READY', null]]);
+    expect((await ship(t, o.order.orderId, box(1, '688000000012'))).statusCode).toBe(200);
+    expect(statesOf(o)).toEqual([['SHIPPED', 'CJ:688000000011'], ['SHIPPED', 'CJ:688000000012']]);
+  });
+
+  test('⑬-3 답을 잃고 같은 송장을 옛 판으로 다시 보내면 쓰지 않고 성공이다. 다른 송장이면 412다', async () => {
+    const t = tenant();
+    const o = order(t);
+    await ship(t, o.order.orderId, boxOf(o, '688000000021'));
+    const again = await ship(t, o.order.orderId, boxOf(o, '688000000021'));
+    expect(again.statusCode).toBe(200);
+    expect(JSON.parse(again.payload).items[0].version).toBe(2);
+    const stale = await ship(t, o.order.orderId, boxOf(o, '688000000022'));
+    expect(stale.statusCode).toBe(412);
+    expect(o.items[0]!.trackingNo).toBe('CJ:688000000021');
+    // 새로 읽은 판이면 고친다
+    const fixed = await ship(t, o.order.orderId, boxOf(o, '688000000022', { items: [{ itemId: o.items[0]!.itemId, version: 2 }] }));
+    expect(fixed.statusCode).toBe(200);
+    expect(o.items[0]!.trackingNo).toBe('CJ:688000000022');
+  });
+
+  test('⑬-4 하나라도 보낼 수 없으면 아무것도 바꾸지 않는다', async () => {
+    const t = tenant();
+    const o = order(t, [{}, { status: 'CANCELLED' }]);
+    const res = await ship(t, o.order.orderId, boxOf(o, '688000000031'));
+    expect([res.statusCode, typeOf(res)]).toEqual([409, 'merch-item-state-conflict']);
+    expect(statesOf(o)).toEqual([['READY', null], ['CANCELLED', null]]);
+    const pickup = order(t, [{}], { fulfillment: 'PICKUP' });
+    expect((await ship(t, pickup.order.orderId, boxOf(pickup, '688000000032'))).statusCode).toBe(409);
+  });
+
+  test('⑬-5 남의 주문, 결제 전 주문, 다른 주문의 항목은 모두 같은 404다', async () => {
+    const t = tenant();
+    const others = order(tenant());
+    const unpaid = order(t, [{}], { status: 'CREATED' });
+    const mine = order(t);
+    const stranger = order(t);
+    for (const [target, body] of [
+      [others, boxOf(others, '688000000041')],
+      [unpaid, boxOf(unpaid, '688000000042')],
+      [mine, boxOf(mine, '688000000043', { items: [mine, stranger].map((o) => ({ itemId: o.items[0]!.itemId, version: 1 })) })],
+    ] as const) {
+      const res = await ship(t, target.order.orderId, body);
+      expect([res.statusCode, typeOf(res)]).toEqual([404, 'not-found']);
+    }
+    for (const o of [others, unpaid, mine, stranger]) expect(o.items[0]!.status).toBe('READY');
+  });
+
+  test('⑬-6 송장 자리에 주문 번호를 보내거나 상품을 고르지 않으면 400이다', async () => {
+    const t = tenant();
+    const o = order(t);
+    expect((await ship(t, o.order.orderId, boxOf(o, o.order.orderNumber))).statusCode).toBe(400);
+    expect((await ship(t, o.order.orderId, boxOf(o, '688000000051', { items: [] }))).statusCode).toBe(400);
+    expect(o.items[0]!.status).toBe('READY');
+  });
+
+  test('⑭ 다른 주문에 쓴 송장이면 409와 그 주문 번호를 주고, 한 상자로 보냈다고 하면 받는다', async () => {
+    const t = tenant();
+    const first = order(t);
+    const second = order(t);
+    await ship(t, first.order.orderId, boxOf(first, '688000000061'));
+    const res = await ship(t, second.order.orderId, boxOf(second, '688000000061'));
+    expect([res.statusCode, typeOf(res)]).toEqual([409, 'merch-tracking-number-in-use']);
+    expect(JSON.parse(res.payload).usedByOrderNumber).toBe(first.order.orderNumber);
+    expect(second.items[0]!.status).toBe('READY');
+    expect((await ship(t, second.order.orderId, boxOf(second, '688000000061', { sharedBox: true }))).statusCode).toBe(200);
+    expect(second.items[0]!.trackingNo).toBe('CJ:688000000061');
+  });
+
+  test('⑭-2 다른 판매자가 쓴 송장과 90일이 지난 송장은 막지 않는다', async () => {
+    const t = tenant();
+    const day = 24 * 60 * 60 * 1000;
+    const shipped = (trackingNo: string, daysAgo: number): SeedItem => ({ status: 'SHIPPED', trackingNo: `CJ:${trackingNo}`, shippedAt: new Date(NOW_MS - daysAgo * day) });
+    order(tenant(), [shipped('688000000071', 1)]);
+    order(t, [shipped('688000000071', 91)]);
+    order(t, [shipped('688000000072', 89)]);
+    const o = order(t);
+    expect((await ship(t, o.order.orderId, boxOf(o, '688000000072'))).statusCode).toBe(409);
+    expect((await ship(t, o.order.orderId, boxOf(o, '688000000071'))).statusCode).toBe(200);
+  });
+
+  test('⑮ 주문 번호로 적은 파일은 아직 보내지 않은 상품 모두에 붙이고, 안 되는 줄은 까닭을 준다', async () => {
+    const t = tenant();
+    const whole = order(t, [{}, {}]);
+    const partly = order(t, [{ status: 'SHIPPED', trackingNo: 'CJ:688000000080', shippedAt: new Date(NOW_MS) }, {}, { status: 'CANCELLED' }]);
+    const same = order(t, [{ status: 'SHIPPED', trackingNo: 'CJ:688000000083', shippedAt: new Date(NOW_MS) }]);
+    const already = order(t, [{ status: 'SHIPPED', trackingNo: 'CJ:688000000084', shippedAt: new Date(NOW_MS) }]);
+    const cancelled = order(t, [{ status: 'CANCELLED' }]);
+    const others = order(tenant());
+    const line = (o: Order, trackingNo: string) => `${o.order.orderNumber},CJ,${trackingNo}`;
+    const csv = [
+      'orderNumber,carrier,trackingNo',
+      line(whole, '688000000081'),
+      line(partly, '688000000082'),
+      line(same, '688000000083'),
+      line(already, '688000000085'),
+      line(cancelled, '688000000086'),
+      line(others, '688000000087'),
+      line(whole, '688000000088'),
+      `688000000089,CJ,${whole.order.orderNumber}`,
+    ].join('\r\n');
+    const answer = {
+      totalRows: 8,
+      appliedCount: 3,
+      failedRows: [
+        { row: 5, orderNumber: already.order.orderNumber, reason: 'ALREADY_SHIPPED' },
+        { row: 6, orderNumber: cancelled.order.orderNumber, reason: 'STATE_CONFLICT' },
+        { row: 7, orderNumber: others.order.orderNumber, reason: 'NOT_FOUND' },
+        { row: 8, orderNumber: whole.order.orderNumber, reason: 'DUPLICATE_IN_FILE' },
+        { row: 9, orderNumber: null, reason: 'INVALID_FORMAT' },
+      ],
+    };
+
+    // 미리 보기는 같은 답을 주고 아무것도 바꾸지 않는다
+    const before = [whole, partly, same, already, cancelled].map(statesOf);
+    const writes = partnerStore.writes;
+    const preview = await upload(t, 'merch-shipment-import-previews', csv);
+    expect(preview.statusCode, preview.payload).toBe(200);
+    expect(JSON.parse(preview.payload)).toEqual(answer);
+    expect([whole, partly, same, already, cancelled].map(statesOf)).toEqual(before);
+    expect(partnerStore.writes).toBe(writes);
+
+    const res = await upload(t, 'merch-shipment-imports', csv);
+    expect(JSON.parse(res.payload)).toEqual(answer);
+    expect(statesOf(whole)).toEqual([['SHIPPED', 'CJ:688000000081'], ['SHIPPED', 'CJ:688000000081']]);
+    expect(statesOf(partly)).toEqual([['SHIPPED', 'CJ:688000000080'], ['SHIPPED', 'CJ:688000000082'], ['CANCELLED', null]]);
+    expect(statesOf(already)).toEqual([['SHIPPED', 'CJ:688000000084']]);
+    expect(same.items[0]!.version).toBeUndefined(); // 같은 송장은 다시 쓰지 않는다
+    expect(others.items[0]!.status).toBe('READY');
+  });
+
+  test('⑮-2 미리 보기도 읽을 수 없는 파일은 422다', async () => {
+    const res = await upload(tenant(), 'merch-shipment-import-previews', '주문번호,택배사,운송장번호\n');
+    expect([res.statusCode, typeOf(res)]).toEqual([422, 'merch-shipment-import-invalid']);
+    expect(JSON.parse(res.payload).detail).toContain('머리 줄');
+  });
+});

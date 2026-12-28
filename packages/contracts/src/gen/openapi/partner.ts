@@ -4746,11 +4746,13 @@ export const ListPartnerMerchOrderStatsResponse = zod.object({
  * FR-024, POL-016·037, SCR-023, docs/planning/03 §2.13, docs/design/d5 §1.6 16번. 소속 파트너의 주문 항목만 준다(merch_order.promoter_id, authz-matrix §3.3). 상태 전이가 항목 단위라 한 줄이 항목 하나다(주문으로 묶는 값은 orderId). 택배 주문의 받는 분은 가린 이름·휴대폰만 싣고(김*민, 010-****-1234. docs/design/d5 SCR-027 명단과 같은 모양 [가정]) 주소는 싣지 않는다. 원문은 주문별 보기 GET /v1/partner/merch-orders/{orderId}/delivery다. 배송 완료(기록이 없으면 송장 등록일 + 14일) 뒤 3개월이 지났거나 보내기 전에 취소된 항목은 recipient가 null이다(docs/planning/03 POL-023, ADR-0531). 현장 수령·이용권 항목에는 받는 분 값이 없다(POL-016). 커서 페이징. Cache-Control: no-store
  * @summary 배송·반품 처리 목록(SCR-023, 주문 항목 단위, 받는 분은 가린 값만)
  */
+export const listPartnerMerchOrderItemsQueryOrderNumberRegExp = new RegExp('^M[0-9A-F]{12}$');
 export const listPartnerMerchOrderItemsQueryLimitMax = 100;
 
 
 
 export const ListPartnerMerchOrderItemsQueryParams = zod.object({
+  "orderNumber": zod.string().regex(listPartnerMerchOrderItemsQueryOrderNumberRegExp).optional().describe('사람이 읽는 주문 번호 하나. 그 주문의 항목만 준다. 없는 주문과 다른 파트너의 주문은 모두 빈 목록이다(ADR-0649)'),
   "status": zod.array(zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED'])).optional().describe('항목 상태(쉼표로 여러 값)'),
   "fulfillment": zod.enum(['DELIVERY', 'PICKUP', 'WALLET']).optional().describe('수령 방식'),
   "productId": zod.uuid().optional(),
@@ -4808,6 +4810,44 @@ export const GetPartnerMerchOrderDeliveryResponse = zod.object({
   "address": zod.string().describe('우편번호·기본 주소·상세 주소를 이 차례로 이은 한 줄(예: 04524 서울특별시 중구 세종대로 110 3층). 저장하는 칸이 하나라 나누지 않는다(docs/data.md merch_order.delivery_address, ADR-0531)'),
   "retentionEndsAt": zod.iso.datetime({"offset":true}).nullable().describe('이 값을 볼 수 있는 끝. 주문의 택배 항목 가운데 가장 늦은 배송 완료 + 3개월이다. 아직 보내지 않은 항목이 있으면 null')
 }).describe('주문별 배송지(동의 범위 항목만, docs/security/data-classification.md)')
+
+/**
+ * POL-016·037, SCR-023, docs/planning/03 §2.13 I3, ADR-0649. 소속 파트너의 결제된 택배 주문만 받는다. 고른 항목이 모두 READY나 SHIPPED일 때 모두 바꾸고, 하나라도 안 되면 아무것도 바꾸지 않는다. 동시 수정은 항목마다의 version으로 본다. 고른 항목에 이미 모두 같은 송장이 붙어 있으면 판을 보지 않고 쓰지 않은 채 200이다(답을 잃고 다시 보낸 때). 같은 판매자의 다른 주문이 90일 [가정] 안에 쓴 송장이면 409이고, sharedBox가 true면 받는다. 에스크로 주문은 한 건 등록과 같이 결제사 배송 정보 등록으로 이어진다
+ * @summary 한 상자의 송장을 주문의 상품 여럿에 한 번에 등록·고치기
+ */
+export const PutPartnerMerchOrderShipmentParams = zod.object({
+  "orderId": zod.uuid()
+})
+
+export const putPartnerMerchOrderShipmentBodyCarrierRegExp = new RegExp('^[A-Z0-9_]{2,30}$');
+export const putPartnerMerchOrderShipmentBodyTrackingNoRegExp = new RegExp('^(?!M[0-9A-F]{12}$)[0-9A-Za-z-]{8,30}$');
+
+export const putPartnerMerchOrderShipmentBodyItemsMax = 100;
+
+export const putPartnerMerchOrderShipmentBodySharedBoxDefault = false;
+
+export const PutPartnerMerchOrderShipmentBody = zod.object({
+  "carrier": zod.string().regex(putPartnerMerchOrderShipmentBodyCarrierRegExp).describe('택배사 코드 [가정]'),
+  "trackingNo": zod.string().regex(putPartnerMerchOrderShipmentBodyTrackingNoRegExp).describe('송장 번호 [가정]. 주문 번호의 꼴은 받지 않는다(거꾸로 찍음)'),
+  "items": zod.array(zod.object({
+  "itemId": zod.uuid(),
+  "version": zod.int().min(1).describe('목록의 version')
+}).strict()).min(1).max(putPartnerMerchOrderShipmentBodyItemsMax).describe('같은 주문의 항목과 화면이 본 판'),
+  "sharedBox": zod.boolean().default(putPartnerMerchOrderShipmentBodySharedBoxDefault).describe('주문 여러 건을 한 상자로 보냈다. true면 다른 주문에 쓴 송장도 받는다')
+}).strict().describe('한 상자의 송장(ADR-0649). items는 이 상자에 담은 상품이다')
+
+export const PutPartnerMerchOrderShipmentResponse = zod.object({
+  "orderId": zod.uuid(),
+  "items": zod.array(zod.object({
+  "itemId": zod.uuid(),
+  "orderId": zod.uuid(),
+  "version": zod.int(),
+  "status": zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']),
+  "trackingCarrier": zod.string().nullish(),
+  "trackingNo": zod.string().nullish(),
+  "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('주문 항목 쓰기의 결과(개인정보 없음)'))
+}).describe('주문의 송장 등록 결과(개인정보 없음)')
 
 /**
  * POL-016·037, SCR-023, docs/planning/03 §2.13 I3, docs/design/d5 §1.6 16번. 소속 파트너의 택배 항목만 받는다. READY면 SHIPPED로 바꾼다. 에스크로 주문의 송장 등록은 결제사 배송 정보 등록으로 이어진다(payment.md 에스크로). [가정] 잘못 넣은 송장은 SHIPPED에서 배송 완료 전까지 다시 보내 고친다(그래서 PUT이다). [가정] 결제사 배송 정보 등록은 커밋 뒤 작업으로 다시 시도하고, 그 실패로 이 응답을 실패시키지 않는다. [가정] 택배사 코드 목록은 택배 조회 연동 업체를 정할 때(wbs 7.1.1) 함께 정한다. docs/data.md tracking_no 한 칸에 택배사와 번호를 함께 담는다. 동시 수정은 If-Match이고 값은 목록의 version이다
@@ -4872,7 +4912,7 @@ export const PutPartnerMerchOrderItemReturnShipmentResponse = zod.object({
 }).describe('주문 항목 쓰기의 결과(개인정보 없음)')
 
 /**
- * POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 본다. [가정] CSV는 UTF-8이고 머리 줄이 itemId,carrier,trackingNo다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다
+ * POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 보되, 다른 주문에 쓴 송장은 합포장으로 보고 막지 않는다. [가정] CSV는 UTF-8이고 머리 줄이 orderNumber,carrier,trackingNo다(ADR-0649). 한 줄이 주문 하나이고 아직 보내지 않은 항목 모두에 붙는다. 보낼 항목이 없는데 이미 같은 송장이면 반영으로 세고, 다른 송장이면 덮지 않고 ALREADY_SHIPPED다. 머리 줄이 itemId,carrier,trackingNo인 파일도 받는다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다
  * @summary 송장 CSV 묶음 등록(행별 결과)
  */
 export const CreatePartnerMerchShipmentImportHeader = zod.object({
@@ -4888,8 +4928,28 @@ export const CreatePartnerMerchShipmentImportResponse = zod.object({
   "appliedCount": zod.int(),
   "failedRows": zod.array(zod.object({
   "row": zod.int().describe('CSV 줄 번호(머리 줄 다음이 2)'),
-  "itemId": zod.uuid().nullish(),
-  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE'])
+  "itemId": zod.uuid().nullish().describe('항목 번호로 적은 파일에만'),
+  "orderNumber": zod.string().nullish().describe('주문 번호로 적은 파일에만(ADR-0649)'),
+  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE', 'ALREADY_SHIPPED']).describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
+}))
+}).describe('송장 CSV 묶음 등록 결과. 실패 행만 싣는다')
+
+/**
+ * POL-016·037, SCR-023, ADR-0649. POST /v1/partner/merch-shipment-imports와 같은 파일을 같은 규칙으로 보고 같은 모양으로 답한다. appliedCount는 지금 올리면 반영될 줄의 수다. 주문을 바꾸지 않고 파일도 저장하지 않으므로 멱등 키를 받지 않는다
+ * @summary 송장 CSV 미리 보기(아무것도 바꾸지 않음)
+ */
+export const CreatePartnerMerchShipmentImportPreviewBody = zod.object({
+  "file": zod.instanceof(Blob)
+}).strict()
+
+export const CreatePartnerMerchShipmentImportPreviewResponse = zod.object({
+  "totalRows": zod.int(),
+  "appliedCount": zod.int(),
+  "failedRows": zod.array(zod.object({
+  "row": zod.int().describe('CSV 줄 번호(머리 줄 다음이 2)'),
+  "itemId": zod.uuid().nullish().describe('항목 번호로 적은 파일에만'),
+  "orderNumber": zod.string().nullish().describe('주문 번호로 적은 파일에만(ADR-0649)'),
+  "reason": zod.enum(['INVALID_FORMAT', 'NOT_FOUND', 'STATE_CONFLICT', 'DUPLICATE_IN_FILE', 'ALREADY_SHIPPED']).describe('ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649)')
 }))
 }).describe('송장 CSV 묶음 등록 결과. 실패 행만 싣는다')
 

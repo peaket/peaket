@@ -8,6 +8,8 @@ import type { DeliveryExportedEvent, DeliveryViewedEvent } from '../../domain/me
 import type {
   DeliveryView,
   ItemRefund,
+  OrderShipmentOutcome,
+  OrderShipmentWrite,
   PartnerItemFilter,
   PartnerItemPage,
   PartnerItemRow,
@@ -19,8 +21,10 @@ import type {
   ShipmentImportResult,
   ShipmentImportRow,
   ShipmentWrite,
+  ShippableItem,
+  TrackingWrite,
 } from '../../domain/merch-partner.js';
-import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf } from '../../domain/merch-partner.js';
+import { deliveryViewOf, judgeOrderShipment, optionSummaryOf, planShipmentImport, storedTracking, TRACKING_REUSE_MS, trackingPartsOf } from '../../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../../domain/merch-partner-ports.js';
 import { deliveryAccessOutboxRow } from '../delivery-access-outbox.js';
 import { caseRequestOutbox } from '../../../support/index.js';
@@ -104,6 +108,7 @@ function itemWhere(q: PartnerItemFilter): SQL {
     ${q.status === undefined ? sql`` : sql`and i.status = any(${sql.param([...q.status])}::text[])`}
     ${q.fulfillment === undefined ? sql`` : sql`and i.fulfillment = ${q.fulfillment}`}
     ${q.productId === undefined ? sql`` : sql`and i.product_id = ${q.productId}`}
+    ${q.orderNumber === undefined ? sql`` : sql`and o.order_number = ${q.orderNumber}`}
     ${q.fromMs === undefined ? sql`` : sql`and o.ordered_at >= ${new Date(q.fromMs)}`}
     ${q.toMsExclusive === undefined ? sql`` : sql`and o.ordered_at < ${new Date(q.toMsExclusive)}`}`;
 }
@@ -259,6 +264,39 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     });
   }
 
+  async setOrderShipment(i: OrderShipmentWrite): Promise<OrderShipmentOutcome> {
+    return this.db.transaction(async (tx) => {
+      const orderItems = await this.#shippable(tx, i.promoterId, sql`i.order_id = ${i.orderId}`, 'lock');
+      const judged = judgeOrderShipment(orderItems, i);
+      if (judged !== 'write' && judged !== 'unchanged') return { kind: judged };
+      const itemIds = i.items.map((x) => x.itemId);
+      if (judged === 'write') {
+        const tracking = storedTracking(i.carrier, i.trackingNo);
+        const usedBy = i.sharedBox ? undefined : await this.#otherOrderUsing(tx, i, tracking);
+        if (usedBy !== undefined) return { kind: 'tracking-in-use', orderNumber: usedBy };
+        await this.#writeTracking(tx, itemIds.map((itemId) => ({ itemId, orderId: i.orderId, tracking })), i.nowMs);
+      }
+      const now = rowsOf(
+        await tx.execute(sql`
+          select id, status, tracking_no, return_received_at, xmin::text::bigint as version
+          from merch_order_item where id = any(${sql.param(itemIds)}::uuid[]) order by id`),
+      );
+      return { kind: 'updated', items: now.map((r) => stateOf(r, s(r.id), i.orderId)) };
+    });
+  }
+
+  /** 같은 판매자의 다른 주문이 최근에 이 송장을 썼으면 그 주문 번호(merch_order_item_tracking_idx) */
+  async #otherOrderUsing(tx: DbTransaction, i: OrderShipmentWrite, tracking: string): Promise<string | undefined> {
+    const [used] = rowsOf(
+      await tx.execute(sql`
+        select o.id, o.order_number from merch_order_item i join merch_order o on o.id = i.order_id
+        where i.promoter_id = ${i.promoterId} and i.tracking_no = ${tracking} and i.order_id <> ${i.orderId}
+          and i.shipped_at >= ${new Date(i.nowMs - TRACKING_REUSE_MS)}
+        limit 1`),
+    );
+    return used && ((used.order_number as string | null) ?? legacyOrderNumberOf(s(used.id)));
+  }
+
   async setReturnShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome> {
     return this.db.transaction(async (tx) => {
       const locked = await this.#locked(tx, i.promoterId, i.itemId);
@@ -380,58 +418,65 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
   }
 
   /**
-   * 송장 묶음 등록(I3 대량). 행마다 형식·소속·상태를 보고, 받을 수 있는 행만 쓴다. 실패한 행은 까닭과 함께 돌려준다.
+   * 송장 묶음 등록(I3 대량). 줄마다 따로 보고, 받을 수 있는 줄만 쓴다. 실패한 줄은 까닭과 함께 돌려준다.
    * 같은 송장이 이미 붙어 있으면 쓰지 않고 성공으로 센다(다시 올린 파일이 멱등 키가 달라도 결과가 같다).
-   * 항목은 파일에 나온 순서와 상관없이 ID 순서로 잠가, 두 요청이 서로 엇갈려 잠그는 교착을 줄인다.
    */
   async importShipments(once: IdempotencyRequest, i: { promoterId: string; rows: readonly ShipmentImportRow[]; nowMs: number }): Promise<ShipmentImportResult> {
     return this.db.transaction((tx) =>
       this.#idem.run(tx, once, {
         execute: async () => {
-          const ids = [...new Set(i.rows.flatMap((r) => (r.itemId === null ? [] : [r.itemId])))];
-          const found = new Map<string, Row>();
-          if (ids.length > 0) {
-            for (const row of rowsOf(
-              await tx.execute(sql`
-                select i.id, i.promoter_id, i.fulfillment, i.status, i.tracking_no, o.status as order_status, o.promoter_id as order_promoter
-                from merch_order_item i join merch_order o on o.id = i.order_id
-                where i.id = any(${sql.param(ids)}::uuid[]) order by i.id for update of i`),
-            )) {
-              found.set(s(row.id), row);
-            }
-          }
-          const failedRows: ShipmentImportResult['failedRows'] = [];
-          let applied = 0;
-          for (const row of i.rows) {
-            if (row.itemId === null || row.preFailed !== undefined) {
-              failedRows.push({ row: row.row, itemId: row.itemId, reason: row.preFailed ?? 'INVALID_FORMAT' });
-              continue;
-            }
-            const item = found.get(row.itemId);
-            if (!item || s(item.promoter_id) !== i.promoterId || s(item.order_promoter) !== i.promoterId || s(item.order_status) !== 'PAID') {
-              failedRows.push({ row: row.row, itemId: row.itemId, reason: 'NOT_FOUND' });
-              continue;
-            }
-            if (s(item.fulfillment) !== 'DELIVERY' || (s(item.status) !== 'READY' && s(item.status) !== 'SHIPPED')) {
-              failedRows.push({ row: row.row, itemId: row.itemId, reason: 'STATE_CONFLICT' });
-              continue;
-            }
-            const tracking = storedTracking(row.carrier, row.trackingNo);
-            if (s(item.status) !== 'SHIPPED' || (item.tracking_no as string | null) !== tracking) {
-              await tx.execute(sql`
-                update merch_order_item set tracking_no = ${tracking},
-                  shipped_at = coalesce(shipped_at, ${new Date(i.nowMs)}),
-                  status = case when status = 'READY' then 'SHIPPED' else status end
-                where id = ${row.itemId} and status in ('READY', 'SHIPPED')`);
-            }
-            applied++;
-          }
-          const result: ShipmentImportResult = { totalRows: i.rows.length, appliedCount: applied, failedRows };
+          const { result, writes } = planShipmentImport(i.rows, await this.#targetsOf(tx, i.promoterId, i.rows, 'lock'));
+          await this.#writeTracking(tx, writes, i.nowMs);
           return { resultRef: JSON.stringify(result), value: result };
         },
         replay: async (ref) => JSON.parse(ref) as ShipmentImportResult,
       }),
     );
+  }
+
+  async previewShipments(i: { promoterId: string; rows: readonly ShipmentImportRow[] }): Promise<ShipmentImportResult> {
+    return this.db.transaction(async (tx) => planShipmentImport(i.rows, await this.#targetsOf(tx, i.promoterId, i.rows, 'read')).result);
+  }
+
+  /** 파일의 줄들이 가리키는 항목. 한 파일의 줄은 모두 주문 번호이거나 모두 항목 번호다 */
+  async #targetsOf(tx: DbTransaction, promoterId: string, rows: readonly ShipmentImportRow[], mode: 'lock' | 'read'): Promise<ShippableItem[]> {
+    const ids = [...new Set(rows.flatMap(({ target }) => (target.id === null ? [] : [target.id])))];
+    if (ids.length === 0) return [];
+    const isByOrder = rows[0]!.target.by === 'order';
+    return this.#shippable(tx, promoterId, isByOrder ? sql`o.order_number = any(${sql.param(ids)}::text[])` : sql`i.id = any(${sql.param(ids)}::uuid[])`, mode);
+  }
+
+  /** 소속 파트너의 결제된 주문의 항목. 늘 ID 순서로 잠가 두 요청이 서로 엇갈려 잠그지 않는다 */
+  async #shippable(tx: DbTransaction, promoterId: string, where: SQL, mode: 'lock' | 'read'): Promise<(ShippableItem & { version: number })[]> {
+    const rows = rowsOf(
+      await tx.execute(sql`
+        select i.id, i.order_id, i.fulfillment, i.status, i.tracking_no, i.xmin::text::bigint as version, o.order_number
+        from merch_order_item i join merch_order o on o.id = i.order_id
+        where i.promoter_id = ${promoterId} and o.promoter_id = ${promoterId} and o.status = 'PAID' and ${where}
+        order by i.id ${mode === 'lock' ? sql`for update of i` : sql``}`),
+    );
+    return rows.map((r) => ({
+      itemId: s(r.id),
+      orderId: s(r.order_id),
+      orderNumber: (r.order_number as string | null) ?? legacyOrderNumberOf(s(r.order_id)),
+      fulfillment: s(r.fulfillment) as ShippableItem['fulfillment'],
+      status: s(r.status) as ShippableItem['status'],
+      tracking: (r.tracking_no as string | null) ?? null,
+      version: n(r.version),
+    }));
+  }
+
+  /** 이미 잠근 항목에 송장을 쓰고 READY면 SHIPPED로 옮긴다. 예치 주문이면 다음 바퀴에 결제사에도 알린다(ADR-0632) */
+  async #writeTracking(tx: DbTransaction, writes: readonly TrackingWrite[], nowMs: number): Promise<void> {
+    if (writes.length === 0) return;
+    await tx.execute(sql`
+      update merch_order_item i set tracking_no = w.tracking,
+        shipped_at = coalesce(i.shipped_at, ${new Date(nowMs)}),
+        status = case when i.status = 'READY' then 'SHIPPED' else i.status end
+      from unnest(${sql.param(writes.map((w) => w.itemId))}::uuid[], ${sql.param(writes.map((w) => w.tracking))}::text[]) as w(id, tracking)
+      where i.id = w.id and i.status in ('READY', 'SHIPPED')`);
+    const orderIds = [...new Set(writes.map((w) => w.orderId))];
+    await tx.execute(sql`update merch_order set escrow_next_at = null where id = any(${sql.param(orderIds)}::uuid[]) and pg_store = 'ESCROW' and escrow_next_at is not null`);
   }
 
   /** 소속 파트너의 PAID 주문 항목 하나를 잠그고 읽는다. 없거나 다른 테넌트면 undefined */

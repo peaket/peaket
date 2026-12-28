@@ -290,6 +290,7 @@ export type ProblemType =
   | 'merch-return-not-allowed'
   | 'merch-return-refund-started'
   | 'merch-sold-out'
+  | 'merch-tracking-number-in-use'
   | 'merge-blocked'
   | 'merge-check-unavailable'
   | 'merge-invariant-violated'
@@ -921,6 +922,7 @@ export const PROBLEM_TYPES = {
   'merch-return-not-allowed': { status: 409, title: "반품할 수 없는 상품이 있습니다" },
   'merch-return-refund-started': { status: 409, title: "환급이 이미 시작돼 거절할 수 없습니다" },
   'merch-sold-out': { status: 409, title: "품절된 상품입니다" },
+  'merch-tracking-number-in-use': { status: 409, title: "다른 주문에 이미 등록한 송장입니다" },
   'merge-blocked': { status: 409, title: "지금은 두 계정을 합칠 수 없습니다" },
   'merge-check-unavailable': { status: 503, title: "잠시 뒤 다시 시도해 주세요" },
   'merge-invariant-violated': { status: 409, title: "지금은 두 계정을 합칠 수 없습니다. 고객센터로 문의해 주세요" },

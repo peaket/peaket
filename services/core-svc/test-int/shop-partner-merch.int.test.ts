@@ -228,6 +228,56 @@ describe('파트너 굿즈 배송·반품(실제 PostgreSQL)', () => {
     expect((await svc.http.inject({ method: 'POST', url: '/v1/partner/merch-pickups', headers: headers(h, { 'idempotency-key': randomUUID() }), payload: JSON.stringify({ voucherToken: token }) })).statusCode).toBe(409);
   });
 
+  test('ADR-0649 ① 송장 하나를 주문의 상품 모두에 한 트랜잭션으로 쓰고, 다른 주문에 쓴 송장은 그 주문 번호와 함께 409다', async () => {
+    const h = identity.partner(SELLER);
+    const first = await seedDelivery(SELLER, [{}, {}]);
+    const second = await seedDelivery(SELLER, [{}]);
+    const number = `M261105${String(Date.now() % 1_000_000).padStart(6, '0')}`;
+    await admin.pool.query(`update merch_order set order_number = $2, escrow_next_at = now() + interval '1 hour' where id = $1`, [first.orderId, number]);
+    const list = await svc.http.inject({ method: 'GET', url: `/v1/partner/merch-order-items?orderNumber=${number}`, headers: h });
+    const items = (JSON.parse(list.payload).items as { itemId: string; version: number }[]).map(({ itemId, version }) => ({ itemId, version }));
+    expect(items.map((i) => i.itemId).sort()).toEqual([...first.itemIds].sort());
+    const ship = (orderId: string, body: unknown) => svc.http.inject({ method: 'PUT', url: `/v1/partner/merch-orders/${orderId}/shipment`, headers: headers(h), payload: JSON.stringify(body) });
+
+    const done = await ship(first.orderId, { carrier: 'CJ', trackingNo: '688000009001', items });
+    expect(done.statusCode, done.payload).toBe(200);
+    for (const id of first.itemIds) expect(await rowOf(id)).toMatchObject({ status: 'SHIPPED', tracking_no: 'CJ:688000009001' });
+    expect((await admin.pool.query('select escrow_next_at from merch_order where id = $1', [first.orderId])).rows[0].escrow_next_at).toBeNull();
+
+    // 답을 잃고 옛 판으로 다시 보내면 쓰지 않고 성공이다
+    const written = await rowOf(first.itemIds[0]!);
+    expect((await ship(first.orderId, { carrier: 'CJ', trackingNo: '688000009001', items })).statusCode).toBe(200);
+    expect((await rowOf(first.itemIds[0]!)).xmin).toBe(written.xmin);
+    expect((await ship(first.orderId, { carrier: 'CJ', trackingNo: '688000009002', items })).statusCode).toBe(412);
+
+    const other = [{ itemId: second.itemIds[0]!, version: Number((await rowOf(second.itemIds[0]!)).xmin) }];
+    const used = await ship(second.orderId, { carrier: 'CJ', trackingNo: '688000009001', items: other });
+    expect(used.statusCode).toBe(409);
+    expect(JSON.parse(used.payload)).toMatchObject({ usedByOrderNumber: number });
+    expect((await ship(second.orderId, { carrier: 'CJ', trackingNo: '688000009001', items: other, sharedBox: true })).statusCode).toBe(200);
+  });
+
+  test('ADR-0649 ② 주문 번호 파일은 미리 보기가 행을 바꾸지 않고, 등록이 같은 답을 준다', async () => {
+    const h = identity.partner(SELLER);
+    const seeded = await seedDelivery(SELLER, [{}, {}]);
+    const number = `M261104${String(Date.now() % 1_000_000).padStart(6, '0')}`;
+    await admin.pool.query('update merch_order set order_number = $2 where id = $1', [seeded.orderId, number]);
+    const send = async (path: string, extra: Record<string, string> = {}) => {
+      const form = new FormData();
+      form.append('file', new Blob([`orderNumber,carrier,trackingNo\n${number},CJ,688000009101\nM261104999999,CJ,688000009102\n`], { type: 'text/csv' }), 'shipments.csv');
+      const req = new Request('http://local/upload', { method: 'POST', body: form });
+      const res = await svc.http.inject({ method: 'POST', url: `/v1/partner/${path}`, headers: { ...h, ...extra, 'content-type': req.headers.get('content-type')! }, payload: Buffer.from(await req.arrayBuffer()) });
+      expect(res.statusCode, res.payload).toBe(200);
+      return JSON.parse(res.payload);
+    };
+    const answer = { totalRows: 2, appliedCount: 1, failedRows: [{ row: 3, orderNumber: 'M261104999999', reason: 'NOT_FOUND' }] };
+    const before = await rowOf(seeded.itemIds[0]!);
+    expect(await send('merch-shipment-import-previews')).toEqual(answer);
+    expect(await rowOf(seeded.itemIds[0]!)).toEqual(before);
+    expect(await send('merch-shipment-imports', { 'idempotency-key': randomUUID() })).toEqual(answer);
+    for (const id of seeded.itemIds) expect(await rowOf(id)).toMatchObject({ status: 'SHIPPED', tracking_no: 'CJ:688000009101' });
+  });
+
   test('송장 CSV 묶음과 배송 명단: 행별 결과·같은 키 재생·파일 형식이 계약과 같다', async () => {
     const seeded = await seedDelivery(SELLER, [{}, {}]);
     const h = identity.partner(SELLER);

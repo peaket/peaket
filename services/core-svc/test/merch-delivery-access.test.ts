@@ -71,7 +71,7 @@ describe('SCR-023 주문 번호가 있는 송장 양식', () => {
   const parse = (...lines: string[]) => parseShipmentCsv(new TextEncoder().encode(lines.join('\r\n')));
 
   test('SCR-023 ① 주문 번호 칸은 읽지 않고, 송장을 적지 않은 줄은 건너뛰며 줄 번호는 파일 그대로다', () => {
-    expect(parse('itemId,carrier,trackingNo,orderNumber', `${A},,,M261105000001`, `${B},CJ,1234567890,M261105000002`)).toEqual([{ row: 3, itemId: B, carrier: 'CJ', trackingNo: '1234567890' }]);
+    expect(parse('itemId,carrier,trackingNo,orderNumber', `${A},,,M261105000001`, `${B},CJ,1234567890,M261105000002`)).toEqual([{ row: 3, target: { by: 'item', id: B }, carrier: 'CJ', trackingNo: '1234567890' }]);
   });
 
   test('SCR-023 ② 택배사만 적은 줄과 칸 수가 다른 줄은 건너뛰지 않고 실패로 알린다', () => {

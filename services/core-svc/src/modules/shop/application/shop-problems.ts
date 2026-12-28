@@ -11,6 +11,7 @@ export function toPlatformProblem(e: unknown): unknown {
     title: e.title,
     ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
     ...(e.detail === undefined ? {} : { detail: e.detail }),
+    ...(e.extensions === undefined ? {} : { extensions: { ...e.extensions } }),
   });
 }
 

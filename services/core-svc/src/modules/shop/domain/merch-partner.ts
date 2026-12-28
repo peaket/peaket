@@ -64,6 +64,8 @@ export interface PartnerItemFilter {
   status?: readonly MerchItemStatus[] | undefined;
   fulfillment?: 'DELIVERY' | 'PICKUP' | 'WALLET' | undefined;
   productId?: string | undefined;
+  /** 사람이 읽는 주문 번호. 없으면 거르지 않는다 */
+  orderNumber?: string | undefined;
   /** 주문 시각(KST 날짜의 시작, ms). 없으면 거르지 않는다 */
   fromMs?: number | undefined;
   /** 주문 시각의 끝(다음 날 00:00 KST, ms) */
@@ -132,20 +134,66 @@ export interface ShipmentWrite {
 
 export type PartnerShipmentOutcome = { kind: 'updated'; state: PartnerItemState } | { kind: 'not-found' } | { kind: 'state-conflict' } | { kind: 'version-mismatch' };
 
+/** 한 상자의 송장을 한 주문의 항목 여럿에 쓴다(ADR-0649) */
+export interface OrderShipmentWrite {
+  promoterId: string;
+  orderId: string;
+  carrier: string;
+  trackingNo: string;
+  /** 이 상자에 담은 항목과 화면이 본 판 */
+  items: readonly { itemId: string; version: number }[];
+  /** 주문 여러 건을 한 상자로 보냈다. 다른 주문에 쓴 송장도 받는다 */
+  sharedBox: boolean;
+  nowMs: number;
+}
+
+export type OrderShipmentOutcome =
+  | { kind: 'updated'; items: PartnerItemState[] }
+  | { kind: 'not-found' }
+  | { kind: 'state-conflict' }
+  | { kind: 'version-mismatch' }
+  | { kind: 'tracking-in-use'; orderNumber: string };
+
+/** 같은 송장을 다른 주문에 쓴 것으로 볼 기간 [가정](ADR-0649 결정 5). 택배사는 번호를 다시 쓴다 */
+export const TRACKING_REUSE_MS = 90 * 24 * 60 * 60 * 1000;
+
 /** 송장 CSV 한 행(해석 결과). preFailed는 형식이 틀렸거나 파일 안에서 중복된 행이다 */
 export interface ShipmentImportRow {
   /** 파일의 줄 번호(머리 줄 다음이 2) */
   row: number;
-  itemId: string | null;
+  /** 이 줄이 가리키는 것. 읽지 못했으면 id가 null이다 */
+  target: ShipmentTarget;
   carrier: string;
   trackingNo: string;
   preFailed?: 'INVALID_FORMAT' | 'DUPLICATE_IN_FILE' | undefined;
 }
 
+export type ShipmentTarget = { by: 'item'; id: string | null } | { by: 'order'; id: string | null };
+
+export type ShipmentRowFailure = 'INVALID_FORMAT' | 'NOT_FOUND' | 'STATE_CONFLICT' | 'DUPLICATE_IN_FILE' | 'ALREADY_SHIPPED';
+
 export interface ShipmentImportResult {
   totalRows: number;
   appliedCount: number;
-  failedRows: { row: number; itemId: string | null; reason: 'INVALID_FORMAT' | 'NOT_FOUND' | 'STATE_CONFLICT' | 'DUPLICATE_IN_FILE' }[];
+  failedRows: { row: number; itemId?: string | null; orderNumber?: string | null; reason: ShipmentRowFailure }[];
+}
+
+/** 송장을 받을 수 있는지 볼 항목(소속 파트너의 결제된 주문만 담는다) */
+export interface ShippableItem extends Pick<ShopOrderItem, 'itemId' | 'orderId' | 'fulfillment' | 'status'> {
+  orderNumber: string;
+  /** `택배사 코드:번호` 한 칸 */
+  tracking: string | null;
+}
+
+export interface TrackingWrite {
+  itemId: string;
+  orderId: string;
+  tracking: string;
+}
+
+export interface ShipmentImportPlan {
+  result: ShipmentImportResult;
+  writes: TrackingWrite[];
 }
 
 /** 현장 수령 결과(openapi PartnerMerchPickupResult, 이름·연락처 없음) */
@@ -321,14 +369,84 @@ export function voucherOrderIdOf(token: string, key: string): string | undefined
   return want.length === got.length && timingSafeEqual(want, got) ? id : undefined;
 }
 
-// ---- 송장 CSV(UTF-8, 머리 줄 itemId,carrier,trackingNo) ----
+// ---- 송장 등록(I3)의 판정 ----
 
-const SHIPMENT_HEAD = ['itemId', 'carrier', 'trackingNo'];
-/** 화면의 양식. 끝의 orderNumber는 사람이 주문을 알아보는 칸이라 읽지 않는다(ADR-0531) */
-const SHIPMENT_TEMPLATE_HEAD = [...SHIPMENT_HEAD, 'orderNumber'];
+type ShipmentState = Pick<ShippableItem, 'fulfillment' | 'status'>;
+
+/** 송장을 넣거나 고칠 수 있는 항목: 택배이고 아직 배송이 끝나지 않았다 */
+const canShip = (i: ShipmentState): boolean => i.fulfillment === 'DELIVERY' && (i.status === 'READY' || i.status === 'SHIPPED');
+const isWaiting = (i: ShipmentState): boolean => i.fulfillment === 'DELIVERY' && i.status === 'READY';
+
+/** 주문의 상품 여럿에 송장 하나를 쓸 수 있는가. 하나라도 안 되면 아무것도 쓰지 않는다 */
+export function judgeOrderShipment(
+  orderItems: readonly (ShippableItem & { version: number })[],
+  w: Pick<OrderShipmentWrite, 'items' | 'carrier' | 'trackingNo'>,
+): 'write' | 'unchanged' | 'not-found' | 'state-conflict' | 'version-mismatch' {
+  const seenVersions = new Map(w.items.map((i) => [i.itemId, i.version]));
+  const chosen = orderItems.filter((i) => seenVersions.has(i.itemId));
+  if (chosen.length === 0 || chosen.length !== seenVersions.size) return 'not-found';
+  if (!chosen.every(canShip)) return 'state-conflict';
+  const tracking = storedTracking(w.carrier, w.trackingNo);
+  // 답을 잃고 다시 보낸 때다. 앞 요청이 판을 올렸으므로 판보다 먼저 본다
+  if (chosen.every((i) => i.status === 'SHIPPED' && i.tracking === tracking)) return 'unchanged';
+  return chosen.every((i) => i.version === seenVersions.get(i.itemId)) ? 'write' : 'version-mismatch';
+}
+
+/** 파일의 줄마다 무엇을 쓸지 정한다. 등록과 미리 보기가 함께 쓴다 */
+export function planShipmentImport(rows: readonly ShipmentImportRow[], items: readonly ShippableItem[]): ShipmentImportPlan {
+  const byItem = new Map(items.map((i) => [i.itemId, i]));
+  const byOrder = new Map<string, ShippableItem[]>();
+  for (const i of items) byOrder.set(i.orderNumber, [...(byOrder.get(i.orderNumber) ?? []), i]);
+  const failedRows: ShipmentImportResult['failedRows'] = [];
+  const writes: TrackingWrite[] = [];
+  for (const row of rows) {
+    const { by, id } = row.target;
+    const tracking = storedTracking(row.carrier, row.trackingNo);
+    const judged = judgeImportRow(row, tracking, byItem, byOrder);
+    if (typeof judged === 'string') {
+      failedRows.push(by === 'item' ? { row: row.row, itemId: id, reason: judged } : { row: row.row, orderNumber: id, reason: judged });
+      continue;
+    }
+    for (const i of judged) if (i.status !== 'SHIPPED' || i.tracking !== tracking) writes.push({ itemId: i.itemId, orderId: i.orderId, tracking });
+  }
+  return { result: { totalRows: rows.length, appliedCount: rows.length - failedRows.length, failedRows }, writes };
+}
+
+/** 이 줄의 송장이 붙을 항목들. 받을 수 없으면 까닭이다 */
+function judgeImportRow(
+  row: ShipmentImportRow,
+  tracking: string,
+  byItem: ReadonlyMap<string, ShippableItem>,
+  byOrder: ReadonlyMap<string, readonly ShippableItem[]>,
+): readonly ShippableItem[] | ShipmentRowFailure {
+  if (row.preFailed !== undefined) return row.preFailed;
+  if (row.target.id === null) return 'INVALID_FORMAT';
+  if (row.target.by === 'item') {
+    const item = byItem.get(row.target.id);
+    if (item === undefined) return 'NOT_FOUND';
+    return canShip(item) ? [item] : 'STATE_CONFLICT';
+  }
+  const ordered = byOrder.get(row.target.id);
+  if (ordered === undefined) return 'NOT_FOUND';
+  const waiting = ordered.filter(isWaiting);
+  if (waiting.length > 0) return waiting;
+  const sent = ordered.filter((i) => i.fulfillment === 'DELIVERY' && i.tracking !== null);
+  if (sent.length === 0) return 'STATE_CONFLICT';
+  return sent.every((i) => canShip(i) && i.tracking === tracking) ? sent : 'ALREADY_SHIPPED';
+}
+
+// ---- 송장 CSV(UTF-8) ----
+
+/** 주문 번호의 꼴(ADR-0396). 옛 번호는 16진수라 A~F가 든다 */
+const ORDER_NUMBER = /^M[0-9A-F]{12}$/;
+const ORDER_SHIPMENT_HEAD = 'orderNumber,carrier,trackingNo';
+const SHIPMENT_HEAD = 'itemId,carrier,trackingNo';
+/** 2026-12-28 전의 화면 양식. 끝의 orderNumber는 사람이 주문을 알아보는 칸이라 읽지 않는다(ADR-0531) */
+const SHIPMENT_TEMPLATE_HEAD = `${SHIPMENT_HEAD},orderNumber`;
 
 /**
  * 송장 CSV를 해석한다. 파일 전체를 못 읽으면 422(까닭은 detail), 행 하나가 틀리면 그 행만 실패로 남긴다.
+ * 한 줄이 가리키는 것은 머리 줄이 정한다: 주문 번호(ADR-0649)이거나 항목 번호다.
  * 빈 줄은 세지 않고, 줄 번호는 머리 줄이 1이므로 첫 데이터 줄이 2다.
  * 양식(orderNumber 칸이 있는 파일)은 항목이 미리 채워져 있어, 택배사와 송장 번호가 모두 빈 줄을 아직 보내지 않은 주문으로 보고 건너뛴다.
  * @throws ShopProblem 422 merch-shipment-import-invalid
@@ -343,32 +461,37 @@ export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
   }
   const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
   const header = lines[0]?.split(',').map((c) => c.trim()).join(',');
-  const isTemplate = header === SHIPMENT_TEMPLATE_HEAD.join(',');
-  if (!isTemplate && header !== SHIPMENT_HEAD.join(',')) {
-    throw shipmentImportInvalid('머리 줄이 itemId,carrier,trackingNo가 아닙니다');
+  const isTemplate = header === SHIPMENT_TEMPLATE_HEAD;
+  if (!isTemplate && header !== SHIPMENT_HEAD && header !== ORDER_SHIPMENT_HEAD) {
+    throw shipmentImportInvalid(`머리 줄이 ${ORDER_SHIPMENT_HEAD}가 아닙니다`);
   }
+  const targetOf = header === ORDER_SHIPMENT_HEAD ? orderTargetOf : itemTargetOf;
+  const columnCount = isTemplate ? 4 : 3;
   const out: ShipmentImportRow[] = [];
   const seen = new Set<string>();
   for (let i = 1; i < lines.length; i++) {
     if (lines[i]!.trim() === '') continue;
     const line = i + 1;
     const cells = lines[i]!.split(',').map((c) => c.trim());
-    if (isTemplate && cells.length === SHIPMENT_TEMPLATE_HEAD.length && cells[1] === '' && cells[2] === '') continue;
+    if (isTemplate && cells.length === columnCount && cells[1] === '' && cells[2] === '') continue;
     if (out.length >= SHIPMENT_IMPORT_MAX_ROWS) throw shipmentImportInvalid(`${SHIPMENT_IMPORT_MAX_ROWS}행을 넘습니다`);
-    const itemId = cells[0] !== undefined && UUID.test(cells[0]) ? cells[0].toLowerCase() : null;
+    const target = targetOf(cells[0] ?? '');
     const carrier = cells[1] ?? '';
     const trackingNo = cells[2] ?? '';
-    const malformed = cells.length !== (isTemplate ? SHIPMENT_TEMPLATE_HEAD : SHIPMENT_HEAD).length || itemId === null || !CARRIER.test(carrier) || !TRACKING_NO.test(trackingNo);
-    if (malformed) {
-      out.push({ row: line, itemId, carrier, trackingNo, preFailed: 'INVALID_FORMAT' });
+    const row = { row: line, target, carrier, trackingNo };
+    if (cells.length !== columnCount || target.id === null || !CARRIER.test(carrier) || !TRACKING_NO.test(trackingNo) || ORDER_NUMBER.test(trackingNo)) {
+      out.push({ ...row, preFailed: 'INVALID_FORMAT' });
       continue;
     }
-    if (seen.has(itemId)) {
-      out.push({ row: line, itemId, carrier, trackingNo, preFailed: 'DUPLICATE_IN_FILE' });
+    if (seen.has(target.id)) {
+      out.push({ ...row, preFailed: 'DUPLICATE_IN_FILE' });
       continue;
     }
-    seen.add(itemId);
-    out.push({ row: line, itemId, carrier, trackingNo });
+    seen.add(target.id);
+    out.push(row);
   }
   return out;
 }
+
+const itemTargetOf = (cell: string): ShipmentTarget => ({ by: 'item', id: UUID.test(cell) ? cell.toLowerCase() : null });
+const orderTargetOf = (cell: string): ShipmentTarget => ({ by: 'order', id: ORDER_NUMBER.test(cell) ? cell : null });

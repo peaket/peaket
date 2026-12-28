@@ -194,6 +194,8 @@ export const merchOrderItem = pgTable(
     index('merch_order_item_order_idx').on(t.orderId),
     index('merch_order_item_linked_ticket_idx').on(t.linkedTicketId),
     // 아직 상품 정산서에 들지 않은 항목(정산 대기 금액·주마다의 계산, 0096, ADR-0538)
+    // 다른 주문에 쓴 송장인지 찾는다(0165, ADR-0649)
+    index('merch_order_item_tracking_idx').on(t.promoterId, t.trackingNo).where(sql`${t.trackingNo} is not null`),
     index('merch_order_item_unsettled_idx').on(t.promoterId, t.orderId).where(sql`${t.statementId} is null`),
     check('merch_order_item_cancel_reason_check', sql`${t.cancelReason} in ('UNCLAIMED', 'USER_CANCEL')`),
     check('merch_order_item_return_reason_check', sql`${t.returnReason} in ('CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH')`),

@@ -14,7 +14,16 @@ import type { PartnerMerchShipmentImportResultFailedRowsItemReason } from './par
 export type PartnerMerchShipmentImportResultFailedRowsItem = {
   /** CSV 줄 번호(머리 줄 다음이 2) */
   row: number;
-  /** @nullable */
+  /**
+     * 항목 번호로 적은 파일에만
+     * @nullable
+     */
   itemId?: string | null;
+  /**
+     * 주문 번호로 적은 파일에만(ADR-0649)
+     * @nullable
+     */
+  orderNumber?: string | null;
+  /** ALREADY_SHIPPED: 주문 번호로 적은 줄의 주문을 이미 다른 송장으로 모두 보냈다(ADR-0649) */
   reason: PartnerMerchShipmentImportResultFailedRowsItemReason;
 };

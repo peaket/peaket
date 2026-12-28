@@ -8,6 +8,8 @@ import type { DeliveryAccessEvent, DeliveryExportedEvent, DeliveryViewedEvent } 
 import type {
   DeliveryView,
   ItemRefund,
+  OrderShipmentOutcome,
+  OrderShipmentWrite,
   PartnerItemFilter,
   PartnerItemPage,
   PartnerItemRow,
@@ -19,8 +21,10 @@ import type {
   ShipmentImportResult,
   ShipmentImportRow,
   ShipmentWrite,
+  ShippableItem,
+  TrackingWrite,
 } from '../domain/merch-partner.js';
-import { blocksReturnRejection, deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
+import { blocksReturnRejection, deliveryViewOf, judgeOrderShipment, optionSummaryOf, planShipmentImport, storedTracking, TRACKING_REUSE_MS, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../domain/merch-partner-ports.js';
 import { deliveryAccessOutboxRow } from './delivery-access-outbox.js';
 import type { MemoryShopOrderStore } from './memory-merch-orders.js';
@@ -54,9 +58,11 @@ const decodeStatsCursor = (c: string): { count: number; id: string } | undefined
 type StoredItem = PartnerItemRow['item'];
 type StoredOrder = MemoryShopOrderStore['orders'] extends Map<string, infer O> ? O : never;
 
+const orderNumberOf = (order: StoredOrder): string => order.orderNumber || legacyOrderNumberOf(order.orderId);
+
 const partnerRowOf = (item: StoredItem, order: StoredOrder, refunds: readonly (ItemRefund & { itemIds: readonly string[] })[]): PartnerItemRow => ({
   item,
-  orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
+  orderNumber: orderNumberOf(order),
   version: versionOf(item),
   orderedAt: order.orderedAt,
   escrow: order.escrow,
@@ -73,6 +79,7 @@ function matchesFilter(item: StoredItem, order: StoredOrder, q: PartnerItemFilte
   if (q.status !== undefined && !q.status.includes(item.status)) return false;
   if (q.fulfillment !== undefined && item.fulfillment !== q.fulfillment) return false;
   if (q.productId !== undefined && item.productId !== q.productId) return false;
+  if (q.orderNumber !== undefined && orderNumberOf(order) !== q.orderNumber) return false;
   const at = order.orderedAt.getTime();
   if (q.fromMs !== undefined && at < q.fromMs) return false;
   if (q.toMsExclusive !== undefined && at >= q.toMsExclusive) return false;
@@ -278,6 +285,41 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     return { kind: 'updated', state: this.#state(item.itemId) };
   }
 
+  /** 이 판매자의 결제된 주문에 든 항목(송장 판정용) */
+  #shippable(promoterId: string): (ShippableItem & { version: number; shippedAt: Date | null })[] {
+    return [...this.orders.items.keys()].sort().flatMap((itemId) => {
+      const item = this.#paidItemOf(itemId, promoterId);
+      if (!item) return [];
+      const { orderNumber, version } = this.#rowOf(itemId)!;
+      return [{ itemId, orderId: item.orderId, orderNumber, fulfillment: item.fulfillment, status: item.status, tracking: item.trackingNo ?? null, version, shippedAt: item.shippedAt ?? null }];
+    });
+  }
+
+  #writeTracking(writes: readonly TrackingWrite[], nowMs: number): void {
+    for (const { itemId, tracking } of writes) {
+      const item = this.orders.items.get(itemId)!;
+      item.trackingNo = tracking;
+      item.shippedAt ??= new Date(nowMs);
+      if (item.status === 'READY') item.status = 'SHIPPED';
+      item.version = versionOf(item) + 1;
+      this.writes++;
+    }
+  }
+
+  async setOrderShipment(i: OrderShipmentWrite): Promise<OrderShipmentOutcome> {
+    const all = this.#shippable(i.promoterId);
+    const judged = judgeOrderShipment(all.filter((x) => x.orderId === i.orderId), i);
+    if (judged !== 'write' && judged !== 'unchanged') return { kind: judged };
+    const itemIds = i.items.map((x) => x.itemId).sort();
+    if (judged === 'write') {
+      const tracking = storedTracking(i.carrier, i.trackingNo);
+      const usedBy = all.find((x) => x.orderId !== i.orderId && x.tracking === tracking && x.shippedAt !== null && x.shippedAt.getTime() >= i.nowMs - TRACKING_REUSE_MS);
+      if (usedBy !== undefined && !i.sharedBox) return { kind: 'tracking-in-use', orderNumber: usedBy.orderNumber };
+      this.#writeTracking(itemIds.map((itemId) => ({ itemId, orderId: i.orderId, tracking })), i.nowMs);
+    }
+    return { kind: 'updated', items: itemIds.map((itemId) => this.#state(itemId)) };
+  }
+
   async setReturnShipment(i: ShipmentWrite): Promise<PartnerShipmentOutcome> {
     const item = this.#paidItemOf(i.itemId, i.promoterId);
     if (!item) return { kind: 'not-found' };
@@ -366,34 +408,13 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
   async importShipments(once: IdempotencyRequest, i: { promoterId: string; rows: readonly ShipmentImportRow[]; nowMs: number }): Promise<ShipmentImportResult> {
     const replay = this.#replay<ShipmentImportResult>(once);
     if (replay !== undefined) return replay;
-    const failedRows: ShipmentImportResult['failedRows'] = [];
-    let applied = 0;
-    for (const row of i.rows) {
-      if (row.itemId === null || row.preFailed !== undefined) {
-        failedRows.push({ row: row.row, itemId: row.itemId, reason: row.preFailed ?? 'INVALID_FORMAT' });
-        continue;
-      }
-      const item = this.#paidItemOf(row.itemId, i.promoterId);
-      if (!item) {
-        failedRows.push({ row: row.row, itemId: row.itemId, reason: 'NOT_FOUND' });
-        continue;
-      }
-      if (item.fulfillment !== 'DELIVERY' || (item.status !== 'READY' && item.status !== 'SHIPPED')) {
-        failedRows.push({ row: row.row, itemId: row.itemId, reason: 'STATE_CONFLICT' });
-        continue;
-      }
-      const tracking = storedTracking(row.carrier, row.trackingNo);
-      if (item.status !== 'SHIPPED' || item.trackingNo !== tracking) {
-        item.trackingNo = tracking;
-        if (item.shippedAt === null || item.shippedAt === undefined) item.shippedAt = new Date(i.nowMs);
-        if (item.status === 'READY') item.status = 'SHIPPED';
-        item.version = versionOf(item) + 1;
-        this.writes++;
-      }
-      applied++;
-    }
-    const result: ShipmentImportResult = { totalRows: i.rows.length, appliedCount: applied, failedRows };
+    const { result, writes } = planShipmentImport(i.rows, this.#shippable(i.promoterId));
+    this.#writeTracking(writes, i.nowMs);
     this.#remember(once, result);
     return result;
+  }
+
+  async previewShipments(i: { promoterId: string; rows: readonly ShipmentImportRow[] }): Promise<ShipmentImportResult> {
+    return planShipmentImport(i.rows, this.#shippable(i.promoterId)).result;
   }
 }

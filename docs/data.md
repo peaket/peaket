@@ -2224,7 +2224,7 @@ erDiagram
         int commission_rate_bp "주문 때 상품의 고정 수수료율(만분율)을 복사. 상품 정산의 계산 값(ADR-0101). 파트너 배송·반품 처리 경로가 생겨도 파트너에게 고치기를 주지 않는다(ADR-0338 결정 5)"
         jsonb option_snapshot "주문 때 고른 옵션과 상품 이름·유형·스키마 판(ADR-0013 결정 3)"
         text status "READY|SHIPPED|DELIVERED|PICKED_UP|LOCKED|RETURN_REQUESTED|RETURN_RECEIVED|DISPUTED|CANCELLED|REFUNDED(docs/planning/03 §2.13)"
-        text tracking_no "송장(택배사·번호, 판매자 등록)"
+        text tracking_no "송장(택배사 코드:번호, 판매자 등록). 다른 주문에 쓴 송장인지는 부분 인덱스 merch_order_item_tracking_idx(promoter_id, tracking_no)로 찾는다(0165, ADR-0649)"
         timestamptz delivered_at "배송 완료 기록, 택배 반품 기한의 기준(POL-016 §1.4)"
         timestamptz picked_up_at "교환권 확인(현장 수령), 반품 기한의 기준"
         text return_reason "CHANGE_OF_MIND|DEFECT_OR_MISMATCH(단순 변심, 상품 이상·설명과 다름)"

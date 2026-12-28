@@ -16,6 +16,11 @@ import type { ListPartnerMerchOrderItemsStatusItem } from './listPartnerMerchOrd
 
 export type ListPartnerMerchOrderItemsParams = {
 /**
+ * 사람이 읽는 주문 번호 하나. 그 주문의 항목만 준다. 없는 주문과 다른 파트너의 주문은 모두 빈 목록이다(ADR-0649)
+ * @pattern ^M[0-9A-F]{12}$
+ */
+orderNumber?: string;
+/**
  * 항목 상태(쉼표로 여러 값)
  */
 status?: ListPartnerMerchOrderItemsStatusItem[];
