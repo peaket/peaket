@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 스캐너 API 로컬 게이트웨이 대역(local 전용). 로컬에는 gw-scanner(Envoy)가 없어,
-// 스캐너 앱이 scanner-api로 보낸 요청을 받아 경로에 맞는 identity-svc·ticket-svc로 넘긴다.
+// 스캐너 앱이 scanner-api로 보낸 요청을 받아 경로에 맞는 identity-svc·ticket-svc·purchase-svc(매표소)로 넘긴다.
 // - 공개 경로(기기 승인·토큰·기기 등록·기기에서 로그아웃)는 토큰 없이 넘긴다.
 // - 기기 증명만으로 받는 선택 경로(scans·queue-reports)는 토큰이 있으면 검증한다.
 // - 나머지 스태프 경로는 Authorization: DPoP 토큰을 staff 공개키 묶음으로 검증해 gw-scanner처럼 신원 머리를 싣는다.
@@ -20,6 +20,8 @@ const OPTIONAL_PREFIXES = ['/v1/scanner/scans', '/v1/scanner/queue-reports'];
 const IDENTITY_PATHS = new Set(['/v1/scanner/device-authorizations', '/v1/scanner/token']);
 /** 기기에서 로그아웃(DELETE /v1/scanner/sessions/{sessionId}). 기기 증명만 받고 identity-svc가 처리한다 */
 const SIGN_OUT_PREFIX = '/v1/scanner/sessions';
+/** 매표소(ADR-0648, deploy/gateways/routes/gw-scanner.yaml과 같은 나눔) */
+const PURCHASE_PREFIXES = ['/v1/scanner/box-offices', '/v1/scanner/walkup-sales'];
 const UNAUTHORIZED = '{"type":"about:blank","title":"Unauthorized","status":401}';
 
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
@@ -30,6 +32,13 @@ export function isScannerPublicPath(pathname) {
 
 export function isScannerOptionalPath(pathname) {
   return OPTIONAL_PREFIXES.some((p) => under(pathname, p));
+}
+
+/** 이 경로를 맡는 서비스 */
+export function scannerServiceOf(pathname) {
+  if (IDENTITY_PATHS.has(pathname) || under(pathname, SIGN_OUT_PREFIX)) return 'identity';
+  if (PURCHASE_PREFIXES.some((p) => under(pathname, p))) return 'purchase';
+  return 'ticket';
 }
 
 function loopbackBase(target, name) {
@@ -112,6 +121,7 @@ function jwksReader(base) {
 export function scannerGateway(env = process.env) {
   const identity = loopbackBase(env.PEAKET_IDENTITY_HTTP || 'http://127.0.0.1:28080', 'PEAKET_IDENTITY_HTTP');
   const ticket = loopbackBase(env.PEAKET_TICKET_HTTP || 'http://127.0.0.1:28087', 'PEAKET_TICKET_HTTP');
+  const purchase = loopbackBase(env.PEAKET_PURCHASE_HTTP || 'http://127.0.0.1:28083', 'PEAKET_PURCHASE_HTTP');
   const issuer = env.PEAKET_IDENTITY_ISSUER?.trim() || 'https://identity.peaket.example';
   const keyOf = jwksReader(identity);
 
@@ -132,7 +142,7 @@ export function scannerGateway(env = process.env) {
       problem(res, 404, '{"type":"about:blank","title":"Not Found","status":404}');
       return;
     }
-    const base = IDENTITY_PATHS.has(pathname) || under(pathname, SIGN_OUT_PREFIX) ? identity : ticket;
+    const base = { identity, purchase, ticket }[scannerServiceOf(pathname)];
     const isPublic = isScannerPublicPath(pathname);
     const token = staffTokenOf(req);
     const headers = {};

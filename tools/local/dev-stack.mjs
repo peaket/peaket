@@ -864,6 +864,10 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
             PEAKET_PG_DEFAULT: 'TOSS',
           }
         : { PEAKET_PG_DEFAULT: 'SIMULATOR' }),
+      // 매표소 단말기 결제(ADR-0648)는 토스 시험 키가 있어도 늘 흉내 서버로 받는다. 매출이 들어가는 결제사만 온라인과 맞춘다
+      PEAKET_PG_ONSITE_URL: `http://127.0.0.1:${P.pgSim}`,
+      PEAKET_PG_ONSITE_SECRET_KEY: keys.pgSim.secretKey,
+      PEAKET_PG_ONSITE_CHANNEL: tossReady ? 'TOSS' : 'SIMULATOR',
       ...(tossReady ? localPortoneEnv(pgSecrets, { url: `http://127.0.0.1:${P.pgSim}`, secret: keys.pgSim.secretKey }) : {}),
       PEAKET_PG_FALLBACK: 'none',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
@@ -891,6 +895,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_INTERNAL_TOKEN: internalToken,
     };
+    // 매표소 요청의 기기 증명은 스캐너 앱이 부른 주소로 견준다(ADR-0648)
+    purchase.PEAKET_SCANNER_API_ORIGIN = `http://localhost:${P.scanner}`;
     purchase.PEAKET_TICKET_GRPC_ADDR = `127.0.0.1:${P.ticketGrpc}`;
     const ticket = {
       ...common,
@@ -1161,6 +1167,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_OPS_HTTP: `http://127.0.0.1:${P.opsHttp}`,
       PEAKET_PAYMENT_HTTP: `http://127.0.0.1:${P.paymentHttp}`,
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
+      PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_PARTNER_APP_ORIGIN: `http://localhost:${P.partner}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
@@ -1195,6 +1202,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_ENV: 'local',
       PEAKET_IDENTITY_HTTP: `http://127.0.0.1:${P.identityHttp}`,
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
+      PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
     return { identity, core, payment, purchase, ticket, ops, opsRt, admission, queue, trust, realtime, relay, identityRelay, paymentRelay, coreRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };

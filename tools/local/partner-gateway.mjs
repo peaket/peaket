@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 파트너 콘솔 로컬 게이트웨이 대역(local 전용). 로컬에는 gw-partner(Envoy)가 없어,
-// 파트너 앱이 partner-api로 보낸 요청을 받아 경로에 맞는 서비스(identity·core·ops·payment·ticket)로 넘긴다.
+// 파트너 앱이 partner-api로 보낸 요청을 받아 경로에 맞는 서비스(identity·core·ops·payment·purchase·ticket)로 넘긴다.
 // - 액세스 쿠키(__Secure-peaket_partner_at)를 identity 공개키 묶음으로 검증해 gw-partner처럼 신원 머리를 싣는다.
 // - 공개 경로(로그인·토큰 갱신·초대 수락·잠금 해제)는 토큰 없이 identity-svc로 넘긴다.
 // - 파트너 앱 출처에만 자격 증명 CORS를 열고, 쓰기 요청은 Origin이 다르면 403으로 거절한다.
@@ -34,6 +34,8 @@ const PUBLIC_PREFIXES = [
 const IDENTITY_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:staff|staff-invitations)(?:\/|$)/;
 const TICKET_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:device-placements|flags|gate-status)(?:\/|$)/;
 const OPS_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:cancellation|live-snapshot|fraud-report|report)(?:\/|$)/;
+/** 매표소 판매 켜기(ADR-0648) */
+const PURCHASE_EVENT = /^\/v1\/partner\/events\/[^/]+\/box-office$/;
 const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:settlements|settlement-exports)(?:\/|$)/;
 const PAYMENT_PREFIXES = ['/v1/partner/payout-account', '/v1/partner/product-settlements', '/v1/partner/settlements'];
 
@@ -134,6 +136,7 @@ export function partnerGateway(env = process.env) {
   const ops = loopbackBase(env.PEAKET_OPS_HTTP || core.href, 'PEAKET_OPS_HTTP');
   const payment = loopbackBase(env.PEAKET_PAYMENT_HTTP || core.href, 'PEAKET_PAYMENT_HTTP');
   const ticket = loopbackBase(env.PEAKET_TICKET_HTTP || core.href, 'PEAKET_TICKET_HTTP');
+  const purchase = loopbackBase(env.PEAKET_PURCHASE_HTTP || core.href, 'PEAKET_PURCHASE_HTTP');
   const appOrigin = (env.PEAKET_PARTNER_APP_ORIGIN || 'http://localhost:3001').replace(/\/+$/, '');
   const allowedOrigins = new Set([appOrigin, appOrigin.replace('localhost', '127.0.0.1')]);
   const issuer = env.PEAKET_IDENTITY_ISSUER?.trim() || IDENTITY_ISSUER;
@@ -143,6 +146,7 @@ export function partnerGateway(env = process.env) {
     if (under(pathname, '/v1/partner/auth') || under(pathname, '/v1/partner/team-accounts') || under(pathname, '/v1/partner/staff') || IDENTITY_EVENT.test(pathname)) return identity;
     if (TICKET_EVENT.test(pathname)) return ticket;
     if (OPS_EVENT.test(pathname)) return ops;
+    if (PURCHASE_EVENT.test(pathname)) return purchase;
     if (PAYMENT_EVENT.test(pathname) || PAYMENT_PREFIXES.some((p) => under(pathname, p))) return payment;
     if (pathname.startsWith('/v1/partner/')) return core;
     return undefined;

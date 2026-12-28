@@ -773,6 +773,20 @@ spec:
               gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gw-partner
+              gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gw-scanner
+              gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: core
           podSelector:
             matchLabels:

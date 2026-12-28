@@ -528,6 +528,7 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/purchase/sa/purchase-svc
               - cluster.local/ns/ticket/sa/ticket-svc
       to:
         - operation:
@@ -935,6 +936,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/purchase/sa/purchase-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.PaymentService/GetOnsitePaymentAvailability
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/purchase/sa/purchase-svc
               - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
@@ -978,6 +987,22 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/purchase/sa/purchase-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.PaymentService/StartOnsitePayment
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/purchase/sa/purchase-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.PaymentService/StopOnsitePayment
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/core-svc-outbox-relay
       to:
         - operation:
@@ -1005,6 +1030,8 @@ spec:
               - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
+              - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-partner-9b6ecb24
+              - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-scanner-1784b03e
               - cluster.local/ns/core/sa/identity-svc
               - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/realtime-gw
@@ -1643,6 +1670,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/identity-svc
+              - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
             paths:

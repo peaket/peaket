@@ -222,7 +222,8 @@ workloads:
             methods:
               CheckReverification: [queue-svc]
               VerifyBoothReverification: [ticket-svc]
-          peaket.identity.v1.ScannerSessionCheckService: [ticket-svc]
+          # purchase-svc는 매표소 경로에서 매표 담당·현장 책임자의 세션을 확인한다(ADR-0648)
+          peaket.identity.v1.ScannerSessionCheckService: [purchase-svc, ticket-svc]
           peaket.identity.v1.ScannerSessionQueryService: [ops-svc]
           # 소비자 웹 앱 서버만(proto 서비스 머리 주석, 메서드 모두)
           peaket.identity.v1.SessionService: [web]
@@ -290,6 +291,8 @@ workloads:
               CheckEventPgAssignment: [ops-svc]
               ConfirmPayment: [core-svc, core-svc-outbox-relay, purchase-svc]
               GetNewPaymentPause: [purchase-svc]
+              # 매표소 단말기 결제(ADR-0648)
+              GetOnsitePaymentAvailability: [purchase-svc]
               # core-svc는 굿즈 취소와 입금 안내에서 원장을 읽는다(ADR-0315)
               GetPayment: [core-svc, purchase-svc, purchase-svc-outbox-relay]
               # 공연예술통합전산망 1일 전송의 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·8: 그 일을 도는 core-svc 릴레이만 부른다, ADR-0560)
@@ -300,6 +303,8 @@ workloads:
               ResolvePgSwitch: [ops-svc]
               # 굿즈 택배의 결제대금예치 맞추기(ADR-0632)
               SyncEscrow: [core-svc-outbox-relay]
+              StartOnsitePayment: [purchase-svc]
+              StopOnsitePayment: [purchase-svc]
       control: { port: 50061, callers: [ops-svc, ops-breakglass] }
       metrics: { port: 9464, callers: [prometheus] }
 
@@ -411,7 +416,7 @@ workloads:
           peaket.ticket.v1.RetentionHoldService: [ops-svc]
           # 파트너 홈 할 일 카드의 미처리 이상 표시 개수(ADR-0506 결정 1·2, partner_todo.proto 머리 주석 '부르는 쪽: core-svc만', F-07-12-todo)
           peaket.ticket.v1.PartnerTodoQueryService: [core-svc]
-          peaket.ticket.v1.ScannerDeviceLookupService: [identity-svc]
+          peaket.ticket.v1.ScannerDeviceLookupService: [identity-svc, purchase-svc]
           peaket.ticket.v1.ScannerDeviceService: [ops-svc]
           peaket.ticket.v1.TicketReclaimService: [ops-svc]
           peaket.ticket.v1.TicketService:

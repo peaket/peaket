@@ -112,6 +112,9 @@ services:
       PEAKET_PG_DEFAULT: 없으면 토스다
       PEAKET_PG_PORTONE_CHANNEL_PROVIDERS: 포트원을 켤 때만
       PEAKET_PG_SIM_CLIENT_KEY: 결제사 흉내를 쓰는 환경만
+      PEAKET_PG_ONSITE_URL: 매표소 단말기 결제를 흉내 서버로 받는 local·ci·demo만. 그 밖에서는 있으면 시작하지 않는다(ADR-0648)
+      PEAKET_PG_ONSITE_SECRET_KEY: 비밀. PEAKET_PG_ONSITE_URL과 함께 넣는다
+      PEAKET_PG_ONSITE_CHANNEL: 없으면 토스다
   purchase-svc:
     secret:
       PEAKET_PURCHASE_ECDH_KEY: 구매 세션 서버 개인키 JWK(없으면 시작하지 않는다)
@@ -119,6 +122,8 @@ services:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(없으면 시작하지 않는다)
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
+    environment:
+      PEAKET_SCANNER_API_ORIGIN: 매표소 기기가 부르는 스캐너 게이트웨이 출처(ticket-svc의 PEAKET_PUBLIC_ORIGIN과 같은 값, ADR-0648). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 내는 사건을 견주고 결제 결과와 좌석 사건을 읽는다. 없으면 시작하지 않는다(ADR-0357, ADR-0645)
   queue-svc:
@@ -154,6 +159,9 @@ services:
       PEAKET_SCANNER_PWA_ORIGIN: 스캐너 웹 출처. 다르면 기기 등록과 스캔이 모두 403이다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
       PEAKET_SCHEMA_IDS_FILE: 차트의 schemaIds가 넣는다. 다만 ConfigMap schema-ids를 만드는 스키마 등록 Job(schemaRegistry)의 이미지와 등록소가 아직 없어 파드가 기다린다. purchase-svc도 같다
+    optional:
+      PEAKET_PAPER_TICKET_SIGNING_KEY: 비밀. 매표소 종이 표의 QR 서명 키(개인 JWK). 없으면 매표소 표만 발권하지 못한다. 매표소 판매를 여는 환경에는 꼭 넣는다(ADR-0648)
+      PEAKET_PAPER_TICKET_VERIFY_KEYS: 서명 키를 바꾸는 동안 함께 받는 옛 키·다음 키의 공개 JWK 배열. 바꾸지 않을 때는 비운다
   trust-svc:
     secret:
       PEAKET_TRUST_REDIS_CLUSTER_URLS: 봇 판정 Redis 주소(둘 가운데 하나)
