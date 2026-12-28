@@ -3,7 +3,7 @@
 // - 스캔 큐는 따로 `peaket-scanner-queue`(strict)다. 여기는 목록·입장 상태만 둔다.
 // - Node 시험은 MemoryPackageStore를 쓴다. 브라우저에서 DB를 열지 못하면 메모리로 숨기지 않고 던진다.
 // - 관람객 이름·연락처 칸은 두지 않는다(ASVS 14.3.3).
-import { withLocalEntry, type EntryState, type PackageState, type Placement, type StoredTicket } from './package-state.ts';
+import { withLocalEntry, type EntryState, type PackageState, type PaperKey, type Placement, type StoredTicket } from './package-state.ts';
 
 export const SCANNER_DB_NAME = 'peaket-scanner';
 export const SCANNER_DB_VERSION = 1;
@@ -58,12 +58,14 @@ export interface PackageStore {
   clear(): Promise<void>;
 }
 
-/** 회차 값(입장 정책·배치) */
+/** 회차 값(입장 정책·배치·종이 표 공개키) */
 interface EventRow {
   eventId: string;
   reentryAllowed: boolean;
   gateZones: string[];
   placement: Placement;
+  /** 종이 표를 모르던 앱 판이 쓴 행에는 없다 */
+  paperKeys?: PaperKey[];
   resyncRequired: boolean;
 }
 
@@ -182,6 +184,7 @@ export class IndexedDbPackageStore implements PackageStore {
       reentryAllowed: event.reentryAllowed,
       gateZones: event.gateZones,
       tickets,
+      paperKeys: event.paperKeys ?? [],
       revoked: new Set(revokedRows.map((r) => r.keyId)),
       entries,
       lastSeq: cursor.lastSeq,
@@ -284,6 +287,7 @@ const eventRowOf = (s: PackageState): EventRow => ({
   reentryAllowed: s.reentryAllowed,
   gateZones: [...s.gateZones],
   placement: s.placement,
+  paperKeys: s.paperKeys.map((k) => ({ keyId: k.keyId, publicKey: k.publicKey })),
   resyncRequired: s.resyncRequired,
 });
 const entryRowOf = (ticketId: string, e: EntryState) => ({ ticketId, lastDirection: e.lastDirection, lastAtMs: e.lastAtMs, gateZone: e.gateZone, source: e.source });

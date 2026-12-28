@@ -13,18 +13,20 @@ export interface PreviewStripProps {
   mode?: "in" | "out";
   queue: number;
   queueCurrent?: boolean;
+  /** 이름표를 바꿀 때(매표 담당 등) */
+  roleLabel?: string;
   /** 배치 구역·모드를 보이지 않을 때(배치 없음·폐기) */
   hidePlacement?: boolean;
   /** 모드 뒤·연결 앞에 둘 배지(배치 없음 등) */
   badges?: ReactNode;
 }
 
-export function PreviewStrip({ asStaff = false, online = true, mode = "in", queue, queueCurrent, hidePlacement, badges }: PreviewStripProps) {
+export function PreviewStrip({ asStaff = false, online = true, mode = "in", queue, queueCurrent, hidePlacement, badges, roleLabel }: PreviewStripProps) {
   const who = asStaff ? staff : lead;
   return (
     <ScannerStatusStrip
       user={{ name: who.name, initial: who.initial }}
-      role={{ label: who.role, tone: asStaff ? "staff" : "lead" }}
+      role={{ label: roleLabel ?? who.role, tone: asStaff ? "staff" : "lead" }}
       zone={hidePlacement ? undefined : placement.zone}
       mode={hidePlacement ? undefined : mode}
       badges={badges}

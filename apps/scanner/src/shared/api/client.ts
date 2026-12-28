@@ -48,6 +48,8 @@ export interface ScannerPackageResponse {
   gateZones: string[];
   serverTime: string;
   tickets: ScannerPackageTicket[];
+  /** 매표소 종이 표의 QR(v2)을 확인할 공개키(ADR-0648). 옛 서버의 답에는 없다 */
+  paperKeys?: { keyId: string; publicKey: string }[];
   revokedKeyIds: string[];
   lastSeq: number;
   versionVector: ScannerVersionVector;
@@ -112,6 +114,54 @@ export interface OverridePassView {
   note?: string;
   reviewStatus: 'WAITING' | 'OK' | 'SUSPECT' | 'UNDETERMINED';
 }
+
+/** 매표소가 아직 열리지 않는 까닭(openapi BoxOffice.blockers, ADR-0648) */
+export type BoxOfficeBlocker = 'ONLINE_SALE_OPEN' | 'TOO_EARLY' | 'FAN_HOLDS_LEFT' | 'ORDERS_IN_PROGRESS' | 'SALE_STOPPED' | 'EVENT_STARTED' | 'PAYMENT_UNAVAILABLE';
+export interface BoxOfficeInfo {
+  eventId: string;
+  status: 'DISABLED' | 'READY' | 'OPEN' | 'CLOSED';
+  eventTitle?: string;
+  opensAt: string;
+  /** 공연 시작 */
+  closesAt: string;
+  maxSeatsPerSale: number;
+  unsettledCount: number;
+  blockers?: BoxOfficeBlocker[];
+}
+export interface BoxOfficeSeat {
+  seatId: string;
+  label: string;
+  tierName: string;
+  price: number;
+}
+export interface WalkupSale {
+  saleId: string;
+  eventId: string;
+  status: 'HELD' | 'COLLECTING' | 'SOLD' | 'RELEASED' | 'CANCELED';
+  seats: BoxOfficeSeat[];
+  amount: number;
+  createdAt: string;
+  holdExpiresAt?: string;
+  soldAt?: string;
+  printedAt?: string;
+  ticketsReady?: boolean;
+  mine: boolean;
+  stopRequested: boolean;
+  cancellable: boolean;
+  refundAmount?: number;
+  refundStatus?: 'PENDING' | 'DONE' | 'FAILED';
+}
+/** 종이 표 한 장에 찍을 값. qr은 화면과 종이에만 쓰고 저장하거나 기록하지 않는다 */
+export interface PaperTicket {
+  ticketId: string;
+  seatLabel: string;
+  tierName: string;
+  price: number;
+  gateZone: string;
+  qr: string;
+}
+export type WalkupCancelReason = 'MISTAKE' | 'CUSTOMER';
+export type TicketReissueReason = 'LOST' | 'DAMAGED' | 'PRINT_FAILED';
 
 /** openapi ScanEvent와 같은 모양(업로드 본문). 스캐너 앱이 큐에 싣는 값이다 */
 export interface ScanEventBody {
@@ -273,6 +323,59 @@ export class ScannerApi {
 
   overridePasses(eventId: string): Promise<{ items: OverridePassView[] }> {
     return this.#json('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/override-passes`);
+  }
+
+  // ---- 매표소(ADR-0648). 회차는 서버가 스태프 토큰에서 읽는다 ----
+
+  boxOffice(eventId: string): Promise<BoxOfficeInfo> {
+    return this.#json('GET', `/v1/scanner/box-offices/${encodeURIComponent(eventId)}`);
+  }
+
+  setBoxOffice(eventId: string, status: 'OPEN' | 'CLOSED'): Promise<BoxOfficeInfo> {
+    return this.#json('PUT', `/v1/scanner/box-offices/${encodeURIComponent(eventId)}`, { status });
+  }
+
+  async boxOfficeSeats(eventId: string): Promise<BoxOfficeSeat[]> {
+    return (await this.#json<{ items: BoxOfficeSeat[] }>('GET', `/v1/scanner/box-offices/${encodeURIComponent(eventId)}/seats`)).items;
+  }
+
+  async walkupSales(): Promise<WalkupSale[]> {
+    return (await this.#json<{ items: WalkupSale[] }>('GET', '/v1/scanner/walkup-sales')).items;
+  }
+
+  /** 좌석을 잡는다. 답을 잃으면 같은 키로 다시 보내야 두 번 잡히지 않는다 */
+  async holdWalkupSeats(seatIds: readonly string[], idempotencyKey: string): Promise<WalkupSale> {
+    const res = await this.#send('POST', '/v1/scanner/walkup-sales', { seatIds }, { headers: { 'idempotency-key': idempotencyKey } });
+    return (await res.json()) as WalkupSale;
+  }
+
+  startWalkupPayment(saleId: string): Promise<WalkupSale> {
+    return this.#walkupSale('PUT', saleId, '/payment');
+  }
+
+  /** 팔지 않고 그만둔다. 결제 중이면 서버가 결제사에 확인한 뒤에 좌석을 푼다 */
+  stopWalkupSale(saleId: string): Promise<WalkupSale> {
+    return this.#walkupSale('DELETE', saleId);
+  }
+
+  async paperTickets(saleId: string): Promise<PaperTicket[]> {
+    return (await this.#json<{ items: PaperTicket[] }>('GET', `/v1/scanner/walkup-sales/${encodeURIComponent(saleId)}/tickets`)).items;
+  }
+
+  confirmTicketPrint(saleId: string): Promise<WalkupSale> {
+    return this.#walkupSale('PUT', saleId, '/print-confirmation');
+  }
+
+  reissueTickets(saleId: string, reason: TicketReissueReason): Promise<WalkupSale> {
+    return this.#walkupSale('POST', saleId, '/ticket-reissues', { reason });
+  }
+
+  cancelWalkupSale(saleId: string, reason: WalkupCancelReason): Promise<WalkupSale> {
+    return this.#walkupSale('PUT', saleId, '/cancellation', { reason, paperReturned: true });
+  }
+
+  #walkupSale(method: string, saleId: string, action = '', body?: unknown): Promise<WalkupSale> {
+    return this.#json(method, `/v1/scanner/walkup-sales/${encodeURIComponent(saleId)}${action}`, body);
   }
 
   async #json<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {

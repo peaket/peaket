@@ -8,4 +8,4 @@ export { changesBadgeOf } from './model/scan-live-state.ts';
 export { SESSION_END_TEXT } from './model/session-end.ts';
 export { offlineLabelOf, roleViewOf, zoneLabelOf } from './model/strip-view.ts';
 export type { WakeLockStatus } from './model/wake-lock.ts';
-export { LiveShell, ManageLink, bottomStyle, cx, isLead, stripStyle, withLive } from './ui/shell';
+export { BoxOfficeLink, LiveShell, ManageLink, bottomStyle, cx, isLead, stripStyle, withLive } from './ui/shell';

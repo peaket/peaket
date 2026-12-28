@@ -5,13 +5,15 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { liveRequested } from "../shared/api/config";
 import { enrollScreenEntry, stripEnrollmentFragment } from "../shared/api/enrollment-link";
+import { isBoxOfficeStaff, isLeadStaff } from "../shared/api/staff";
+import { BoxOfficeScreen } from "../pages/box-office";
 import { EnrollScreen, LoginScreen } from "../pages/login";
 import { ManageScreen } from "../pages/manage";
 import { ScanScreen } from "../pages/scan";
 import { SetupScreen } from "../pages/setup";
 import { SyncScreen } from "../pages/sync";
 import { SystemScreen } from "../pages/system";
-import { deviceLoop, liveRuntime, useLiveView } from "../widgets/live-session";
+import { deviceLoop, liveRuntime, useLiveView, withLive } from "../widgets/live-session";
 import { navigate, useLocation } from "../shared/lib/router";
 
 /** 배포 이미지(VITE_SCANNER_LIVE=1)에는 미리보기 화면과 고정 데이터를 싣지 않는다. 빌드 때 값이 글자로 바뀌어 이 가져오기가 통째로 빠진다 */
@@ -25,6 +27,7 @@ const TITLES: Record<string, string> = {
   "/scan": "티켓 스캔 및 판정",
   "/sync": "동기화 상태",
   "/manage": "현장 관리",
+  "/box-office": "매표소",
   "/error": "시스템 안내",
 };
 
@@ -41,6 +44,8 @@ function LiveRoutes({ pathname }: { pathname: string }) {
       return <SignedIn screen={<SyncScreen />} />;
     case "/manage":
       return <SignedIn screen={<ManageScreen />} />;
+    case "/box-office":
+      return <SignedIn screen={<BoxOfficeScreen />} isBoxOffice />;
     case "/error":
       return <SystemScreen />;
     default:
@@ -49,12 +54,20 @@ function LiveRoutes({ pathname }: { pathname: string }) {
 }
 
 /** 로그인해야 쓰는 화면. 실행 고리를 띄우고, 스태프 세션을 확인하기 전까지 그리지 않는다(세션이 없으면 실행 고리가 로그인 화면으로 보낸다) */
-function SignedIn({ screen }: { screen: ReactNode }) {
-  const { mode, authenticated } = useLiveView();
+function SignedIn({ screen, isBoxOffice = false }: { screen: ReactNode; isBoxOffice?: boolean }) {
+  const { search } = useLocation();
+  const { mode, authenticated, staff } = useLiveView();
+  // 매표 담당은 매표소만, 검표 담당은 매표소가 아닌 화면만 쓴다(ADR-0648). 막는 것은 서버이고, 여기서는 쓸 수 있는 화면으로 보낸다
+  const isAllowed = isBoxOffice ? isBoxOfficeStaff(staff) || isLeadStaff(staff) : !isBoxOfficeStaff(staff);
+  const home = isBoxOffice ? "/setup" : "/box-office";
+  const isLost = authenticated && !isAllowed;
   useEffect(() => {
     if (mode === "idle") liveRuntime.ensure();
   }, [mode]);
-  return authenticated ? screen : null;
+  useEffect(() => {
+    if (isLost) navigate(withLive(home, search), { replace: true });
+  }, [isLost, home, search]);
+  return authenticated && isAllowed ? screen : null;
 }
 
 /** 등록 QR(/enroll#code=…)로 열리면 ?live=1 없이도 실제 연결 화면이다(offline-gate §6.1 'GAT-170 마감 규칙') */

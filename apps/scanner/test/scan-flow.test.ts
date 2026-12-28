@@ -9,7 +9,7 @@ import type { ScannerChangesResponse } from '../src/shared/api/client.ts';
 import type { PackageStore } from '../src/entities/event-package/model/package-store.ts';
 import type { EntryState, PackageState, Placement } from '../src/entities/event-package/model/package-state.ts';
 import { MemoryScanQueue, type ScanQueue, type ScanQueueRecord } from '../src/entities/scan-record/model/scan-queue.ts';
-import { deferred, DEVICE, EVENT, OTHER_DEVICE, pageOf, QR_MS, QR_SEC, qrText, SESSION, stateOf, ticketOf, vectorOf, walletKey } from './scanner-fixture.ts';
+import { deferred, DEVICE, EVENT, OTHER_DEVICE, pageOf, paperKeyOf, paperQrText, QR_MS, QR_SEC, qrText, SESSION, stateOf, ticketOf, vectorOf, walletKey } from './scanner-fixture.ts';
 
 type Outcome = Record<string, unknown> & { result: string };
 type FlowModule = {
@@ -323,10 +323,10 @@ test('GAT-140 1단계 거부(풀리지 않는 글·지원하지 않는 형식 �
   const state = baseState();
   const store = await newStore(state);
   const queue = new MemoryScanQueue();
-  const v2 = await qrText(key, { ticketId: T, timestampSec: QR_SEC, version: 2 });
+  const v3 = await qrText(key, { ticketId: T, timestampSec: QR_SEC, version: 3 });
   for (const [input, reason] of [
     ['not#base45', 'INVALID_QR'],
-    [v2, 'UNSUPPORTED_VERSION'],
+    [v3, 'UNSUPPORTED_VERSION'],
   ] as const) {
     const r = await flow().runScan({ raw: input, state, store, queue, nowMs: QR_MS, clockOffsetMs: 0, scannerSessionId: SESSION, id: ids });
     assert.deepEqual([r.outcome.result, r.outcome.reason, r.recorded], ['REJECT', reason, false], reason);
@@ -514,4 +514,25 @@ test('O-T54 SW-04 IR-12 두 QR이 번갈아 읽혀도 글자마다 3초 안의 �
   assert.equal(drop('QR-A', 3_000), false, '처음 판정한 때부터 3초');
   assert.equal(drop('QR-B', 3_099), true, 'A를 다시 판정해도 B의 시각은 그대로다');
   assert.equal(drop('QR-B', 3_100), false);
+});
+
+test('BX-T8 ② 끊긴 스캐너가 목록에 없는 종이 표를 통과시키면 기록이 큐에 남고, 같은 표를 다시 찍으면 이미 입장한 표다', async () => {
+  const SOLD = '0190f3a1-7c2e-7a00-8b2a-6c1d5e7300aa';
+  const state = stateOf({ tickets: [ticketOf(T, key)], paperKeys: [paperKeyOf(key)] });
+  const store = await newStore(state);
+  const queue = new MemoryScanQueue();
+  const paper = await paperQrText(key, { ticketId: SOLD });
+  const scan = (from: PackageState, nowMs: number) => flow().runScan({ raw: paper, state: from, store, queue, nowMs, clockOffsetMs: 0, scannerSessionId: SESSION, id: ids });
+  const first = await scan(state, QR_MS + 60_000);
+  assert.deepEqual([first.outcome.result, first.recorded, first.persisted], ['PASS', true, true]);
+  const second = await scan(first.state, QR_MS + 120_000);
+  assert.deepEqual([second.outcome.result, second.outcome.reason, second.recorded], ['REJECT', 'ALREADY_IN', true]);
+  const uploads = await payloads(queue);
+  assert.deepEqual(
+    uploads.map((u) => ({ ticketId: u.ticketId, result: u.result, reason: u.reason, method: u.method, keyId: u.keyId, qrTimestamp: u.qrTimestamp, gateZone: u.gateZone })),
+    [
+      { ticketId: SOLD, result: 'PASS', reason: undefined, method: 'QR', keyId: key.keyId, qrTimestamp: iso(QR_MS), gateZone: '동문' },
+      { ticketId: SOLD, result: 'REJECT', reason: 'ALREADY_IN', method: 'QR', keyId: key.keyId, qrTimestamp: iso(QR_MS), gateZone: '동문' },
+    ],
+  );
 });

@@ -16,3 +16,51 @@
     flex-direction: column;
   }
 }
+
+/* 매표소 종이 표(ADR-0648, 폭 72mm). 화면에는 없고, 인쇄할 때는 이것만 나온다. 한 장에 표 하나다 */
+@layer components {
+  .paper-sheet {
+    display: none;
+  }
+  .paper-ticket {
+    width: 72mm;
+    color: #000;
+    background: #fff;
+    font-size: 10pt;
+    line-height: 1.4;
+    break-after: page;
+    break-inside: avoid;
+  }
+  .paper-ticket:last-child {
+    break-after: auto;
+  }
+  .paper-ticket h1 {
+    font-size: 14pt;
+    font-weight: 700;
+  }
+  .paper-ticket .paper-seat {
+    font-size: 16pt;
+    font-weight: 700;
+  }
+  .paper-ticket img {
+    width: 48mm;
+    height: 48mm;
+    margin: 3mm auto;
+    display: block;
+    image-rendering: pixelated;
+  }
+  .paper-ticket li {
+    font-size: 8pt;
+  }
+}
+@media print {
+  @page {
+    margin: 4mm;
+  }
+  body > *:not(.paper-sheet) {
+    display: none !important;
+  }
+  body > .paper-sheet {
+    display: block;
+  }
+}

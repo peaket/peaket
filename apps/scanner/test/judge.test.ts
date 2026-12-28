@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { EntryState, PackageState } from '../src/entities/event-package/model/package-state.ts';
-import { QR_MS, QR_SEC, qrText, stateOf, tamperedQrText, ticketOf, walletKey } from './scanner-fixture.ts';
+import { base45, paperKeyOf, paperQrPayload, type PaperQrSeed, paperQrText, QR_MS, QR_SEC, qrText, stateOf, tamperedQrText, ticketOf, walletKey } from './scanner-fixture.ts';
 
 type Outcome =
   | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel: string }
@@ -57,8 +57,8 @@ test('O-T33 벡터 QR은 그 티켓·키가 든 목록에서 통과(IN)이고 ke
 
 test('O-T33 지원하지 않는 형식 버전과 빈 글은 거부이고 문구는 "유효하지 않은 QR입니다"다 [ASVS v5.0.0-2.2.1]', async () => {
   const { messageOf } = judge();
-  const v2 = qrText(key, { ticketId: T, timestampSec: QR_SEC, version: 2 });
-  const o = await run(await v2, base());
+  const v3 = qrText(key, { ticketId: T, timestampSec: QR_SEC, version: 3 });
+  const o = await run(await v3, base());
   expectOutcome(o, { result: 'REJECT', reason: 'UNSUPPORTED_VERSION', direction: 'IN' });
   assert.equal(messageOf(o), '유효하지 않은 QR입니다');
   const empty = await run('', base());
@@ -238,4 +238,80 @@ test('GAT-140 [ASVS v5.0.0-16.5.1] 판정 문구는 d5 §8.3 표 그대로다(�
   expectOutcome(unknown, { result: 'REJECT', reason: 'UNKNOWN_TICKET', direction: 'IN' });
   assert.equal(messageOf(unknown), '이 회차 티켓이 아니거나 발권되지 않은 티켓입니다');
   assert.equal(messageOf({ result: 'PASS', direction: 'OUT', ticketId: T, keyId: key.keyId, qrTimestampMs: QR_MS, seatLabel: 'A' }), '통과');
+});
+
+// ---- 매표소 종이 표(QR v2, offline-gate §6.4 '종이 표', box-office §7.2, ADR-0648) ----
+const SOLD = '0190f3a1-7c2e-7a00-8b2a-6c1d5e7000aa';
+const LATER = QR_MS + 3 * 3_600_000;
+const paperQr = (o: Partial<PaperQrSeed> = {}, signer = key) => paperQrText(signer, { ticketId: SOLD, ...o });
+/** 방금 판 표가 아직 목록에 없는 스캐너(끊긴 채 매표소가 판 뒤) */
+const disconnected = (over: Partial<Parameters<typeof stateOf>[0]> = {}) => stateOf({ tickets: [ticketOf(T, otherKey)], paperKeys: [paperKeyOf(key)], ...over });
+const listedPaper = (over: Parameters<typeof ticketOf>[2] = {}) => disconnected({ tickets: [ticketOf(SOLD, undefined, { status: 'ISSUED', statusVersion: 0, ...over })] });
+
+test('BX-T7 ① ticket-svc가 서명한 종이 표 QR을 읽는다(서버와 앱의 형식이 같다)', async () => {
+  // services/ticket-svc paper-qr.ts로 한 번 만든 값. 서명에 쓴 개인키는 남기지 않았다
+  const text = 'IB0REIUIKI*5430FG53W377EW50REIUIKI*5%20000000K+1GE84D7YBSKUQGUBE1G5RF3N09FKWL9O:H/1L.Q9RP8$2A 6BNJ3SP802E/89QIG5ZHK.9Q607+6UR0*T0NJ7Q10YBKB-S4S3ASDTAP0MGA21POB%RTLI1KRGV4';
+  const state = disconnected({ paperKeys: [{ keyId: 'zjms343TBFw', publicKey: 'AlGCFkhM2_4ke5-mOWhau3KR263eBQiOrdsglECREbNM' }] });
+  assert.deepEqual(await run(text, state), { result: 'PASS', direction: 'IN', ticketId: T, keyId: 'zjms343TBFw', qrTimestampMs: QR_MS, seatLabel: 'R구역 12열 8번' });
+});
+
+test('BX-T7 ② 목록에 없는 종이 표도 서명·회차·구역이 맞으면 통과한다. 몇 시간 뒤에 찍어도 통과한다', async () => {
+  for (const nowMs of [QR_MS, LATER]) {
+    assert.deepEqual(await run(await paperQr(), disconnected(), nowMs), { result: 'PASS', direction: 'IN', ticketId: SOLD, keyId: key.keyId, qrTimestampMs: QR_MS });
+  }
+});
+
+test('BX-T7 ③ [ASVS v5.0.0-11.6.1] 어느 한 바이트를 바꾼 종이 표도 통과하지 못한다', async () => {
+  const payload = await paperQrPayload(key, { ticketId: SOLD });
+  for (let at = 0; at < payload.length; at += 1) {
+    const forged = payload.slice();
+    forged[at] = forged[at]! ^ 1;
+    const o = await run(base45(forged), disconnected());
+    assert.equal(o.result, 'REJECT', `바이트 ${at}`);
+  }
+  const lastByte = payload.slice();
+  lastByte[112] = lastByte[112]! ^ 1;
+  expectOutcome(await run(base45(lastByte), disconnected()), { result: 'REJECT', reason: 'BAD_SIGNATURE', ticketId: SOLD });
+});
+
+test('BX-T7 ④ 다른 회차 표, 모르는 키로 서명한 표, 다른 게이트 표는 저마다 그 까닭으로 거절한다', async () => {
+  const { messageOf } = judge();
+  expectOutcome(await run(await paperQr({ eventId: '0190f3a1-7c2e-7a00-8000-0000000f0999' }), disconnected()), { result: 'REJECT', reason: 'UNKNOWN_TICKET' });
+  expectOutcome(await run(await paperQr({}, otherKey), disconnected()), { result: 'REJECT', reason: 'KEY_UNKNOWN' });
+  expectOutcome(await run(await paperQr(), disconnected({ paperKeys: [] })), { result: 'REJECT', reason: 'KEY_UNKNOWN' });
+  const west = await run(await paperQr({ gateZone: '서문' }), disconnected());
+  expectOutcome(west, { result: 'REJECT', reason: 'WRONG_ZONE', ticketGateZone: '서문' });
+  assert.equal(messageOf(west), '다른 게이트 티켓입니다(서문)');
+  // 이 스캐너의 목록에 없는 구역이면 이름 없이 알린다
+  const unknownZone = await run(await paperQr({ gateZone: '남문' }), disconnected());
+  expectOutcome(unknownZone, { result: 'REJECT', reason: 'WRONG_ZONE', ticketGateZone: undefined });
+  assert.equal(messageOf(unknownZone), '다른 게이트 티켓입니다');
+});
+
+test('BX-T7 ⑤ 발권 시각이 보정 시각보다 2분 넘게 앞선 종이 표만 거절한다', async () => {
+  expectOutcome(await run(await paperQr(), disconnected(), QR_MS - 120_000), { result: 'PASS' });
+  expectOutcome(await run(await paperQr(), disconnected(), QR_MS - 120_001), { result: 'REJECT', reason: 'QR_EXPIRED' });
+  // 기기 시계가 5분 늦어도 서버와 잰 오차를 더하면 맞다
+  expectOutcome(await run(await paperQr(), disconnected(), QR_MS - 300_000, 300_000), { result: 'PASS' });
+});
+
+test('BX-T7 ⑥ 목록에 있는 종이 표는 목록의 상태와 구역을 따른다', async () => {
+  for (const status of ['VOIDED', 'REFUNDED', 'CANCEL_REQUESTED']) {
+    expectOutcome(await run(await paperQr(), listedPaper({ status })), { result: 'REJECT', reason: 'TICKET_CANCELLED', seatLabel: 'R구역 12열 8번' }, status);
+  }
+  assert.deepEqual(await run(await paperQr(), listedPaper({ status: 'SUSPENDED' })), { result: 'RETRY' });
+  expectOutcome(await run(await paperQr(), listedPaper({ gateZone: '서문' })), { result: 'REJECT', reason: 'WRONG_ZONE', ticketGateZone: '서문' });
+  expectOutcome(await run(await paperQr(), listedPaper()), { result: 'PASS', seatLabel: 'R구역 12열 8번' });
+});
+
+test('BX-T7 ⑦ 종이 표는 휴대폰 QR로 들어갈 수 없고, 휴대폰 표의 키로 종이 표를 만들 수 없다', async () => {
+  expectOutcome(await run(await qrOf(SOLD), listedPaper()), { result: 'REJECT', reason: 'KEY_UNKNOWN' });
+  // otherKey는 목록의 표 T에 등록된 기기 키다
+  expectOutcome(await run(await paperQr({ ticketId: T }, otherKey), disconnected()), { result: 'REJECT', reason: 'KEY_UNKNOWN', ticketId: T });
+});
+
+test('BX-T8 ① 다른 스캐너가 들여보낸 종이 표는 목록에 없어도 이미 입장한 표다. 재입장을 허용하면 퇴장 기록을 확인한다', async () => {
+  const entered: EntryState = { lastDirection: 'IN', lastAtMs: QR_MS + 60_000, gateZone: '동문', source: 'CHANGES' };
+  expectOutcome(await run(await paperQr(), disconnected({ entries: [[SOLD, entered]] }), LATER), { result: 'REJECT', reason: 'ALREADY_IN', lastEntry: entered });
+  expectOutcome(await run(await paperQr(), disconnected({ entries: [[SOLD, entered]], reentryAllowed: true }), LATER), { result: 'CHECK', reason: 'NO_EXIT_RECORD' });
 });

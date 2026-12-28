@@ -16,6 +16,9 @@ export interface ScannedQr {
   signature: Uint8Array;
 }
 
+/** 서명을 확인할 때 보는 칸. 종이 표 QR(v2)도 같은 방식으로 서명한다 */
+export type SignedQr = Pick<ScannedQr, 'message' | 'signature'>;
+
 export type ParseQrResult = { ok: true; qr: ScannedQr } | { ok: false; reason: 'INVALID_QR' | 'UNSUPPORTED_VERSION' };
 
 const B45 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
@@ -49,7 +52,7 @@ export function decodeBase45(text: string): Uint8Array | undefined {
   return new Uint8Array(out);
 }
 
-const u32be = (b: Uint8Array, at: number): number => ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0;
+export const u32be = (b: Uint8Array, at: number): number => ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0;
 
 function hexOf(bytes: Uint8Array): string {
   let s = '';
@@ -57,18 +60,18 @@ function hexOf(bytes: Uint8Array): string {
   return s;
 }
 
-function uuidOf(bytes: Uint8Array): string {
+export function uuidOf(bytes: Uint8Array): string {
   const h = hexOf(bytes);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-function b64uOf(bytes: Uint8Array): string {
+export function b64uOf(bytes: Uint8Array): string {
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function concat(...parts: Uint8Array[]): Uint8Array {
+export function concat(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -186,7 +189,7 @@ export function isReadablePublicKey(publicKey: string): boolean {
 }
 
 /** 서명이 맞는가. 키를 읽지 못하면 던진다(검증 자체가 실패하면 false) */
-export async function verifyQrSignature(publicKey: string, qr: ScannedQr): Promise<boolean> {
+export async function verifyQrSignature(publicKey: string, qr: SignedQr): Promise<boolean> {
   const raw = compressedToRaw(publicKey);
   const key = await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   try {

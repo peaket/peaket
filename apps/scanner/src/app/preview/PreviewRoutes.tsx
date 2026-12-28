@@ -1,4 +1,5 @@
 // 퍼블리싱 화면(고정 값)의 경로표. 실제 연결 화면은 이 폴더를 가져오지 않으며, 앱은 이 덩어리를 따로 싣는다(app/App.tsx).
+import { BoxOfficePreview } from "./BoxOfficePreview";
 import { LoginPreview } from "./LoginPreview";
 import { ManagePreview } from "./ManagePreview";
 import { PreviewCatalogScreen } from "./PreviewCatalogScreen";
@@ -22,6 +23,8 @@ export default function PreviewRoutes({ pathname }: { pathname: string }) {
       return <SyncPreview />;
     case "/manage":
       return <ManagePreview />;
+    case "/box-office":
+      return <BoxOfficePreview />;
     case "/error":
       return <SystemPreview />;
     case "/preview":

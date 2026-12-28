@@ -8,7 +8,7 @@ import { ScannerApi, ScannerApiError, type GateFlagView, type ScannerChangesResp
 import type { DpopKey } from '../../../shared/api/dpop';
 import { clearStaffToken, ensureDeviceKey, readStaffSession, saveStaffSession, sessionExpired, type StaffSession } from '../../../shared/api/key-store';
 import { reloginRequired, serverClockOffsetMs, sessionTerminatedOf, syncChangePages } from '../../../shared/api/live';
-import { isLeadStaff, type ScannerStaff } from '../../../shared/api/staff';
+import { isBoxOfficeStaff, isLeadStaff, type ScannerStaff } from '../../../shared/api/staff';
 import { createSameQrFilter, eventIdOf, type JudgeInput, type JudgeOutcome, type OverrideInput, runOverride, runScan, scannerSessionIdOf, VERIFY_WINDOW_MS, VerifyMode } from '../../../features/ticket-scan';
 import { applyChangePage, type EntryState, openPackageStore, type PackageState, packageStateOf, type PackageStore, type Placement, withLocalEntry } from '../../../entities/event-package';
 import { openScanQueue, type ScanQueue } from '../../../entities/scan-record';
@@ -113,7 +113,7 @@ class LiveRuntime {
     return this.#view.mode === 'loading' || this.#session?.uploader !== undefined;
   }
 
-  /** 현장 관리(SCR-052)가 부를 API와 회차. 로그인 전이면 undefined */
+  /** 현장 관리(SCR-052)와 매표소가 부를 API와 회차. 로그인 전이면 undefined */
   manageContext(): { api: ScannerApi; eventId: string } | undefined {
     const session = this.#session;
     const eventId = this.#shift?.eventId ?? session?.eventId;
@@ -211,6 +211,11 @@ class LiveRuntime {
       chain: Promise.resolve(),
     };
     this.#session = session;
+    // 매표 담당은 배치도 티켓 목록도 받지 않는다. 남은 스캔 기록은 DeviceSync가 올린다(ADR-0648)
+    if (isBoxOfficeStaff(saved.staff)) {
+      this.#set({ mode: 'live' });
+      return;
+    }
     // 앞 회차의 목록·입장 상태는 쓰지 않는다. 남은 큐 기록은 그대로 두고 올린다
     const stored = storedPackage !== undefined && storedPackage.eventId === session.eventId ? storedPackage : undefined;
     try {
@@ -357,6 +362,16 @@ class LiveRuntime {
     this.#session?.uploader?.stop();
     if (this.#session) this.#session.uploader = undefined;
     this.#set({ mode: 'blocked', blocked, verdict: undefined });
+  }
+
+  /** 화면이 직접 부른 요청의 실패. 서버가 끝낸 세션이면 로그인 화면으로 보내고 참을 준다 */
+  endIfRefused(error: unknown): boolean {
+    const session = this.#session;
+    if (!session || !(error instanceof ScannerApiError)) return false;
+    const deviceRefused = error.type === 'device-revoked' || error.type === 'device-unregistered';
+    if (!deviceRefused && !reloginRequired(error.status, error.type)) return false;
+    void this.#expire(session, { deviceRevoked: error.type === 'device-revoked' });
+    return true;
   }
 
   /** 저장한 토큰을 지우고 세션을 끝낸다 */

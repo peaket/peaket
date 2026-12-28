@@ -77,7 +77,7 @@ function PreviewBody({ state, layout }: { state: LoginState; layout: ScannerLayo
     <ApprovedBlock
       layout={layout}
       staff={{ name: lead.name, proxy, roleLabel: lead.role, validFrom: approval.shiftStarts, validUntil: approval.shiftEnds }}
-      setupHref="/setup"
+      next={{ href: "/setup", label: "근무 준비로 가기" }}
       onLogout={() => navigate("/login")}
     />
   );

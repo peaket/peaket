@@ -35,6 +35,16 @@ export function ManageLink({ current = false }: { current?: boolean }) {
   );
 }
 
+/** 아래 바의 [매표소]. 현장 책임자에게만 그린다(매표 담당은 이 화면 하나만 쓴다) */
+export function BoxOfficeLink() {
+  const { search } = useLocation();
+  return (
+    <Link className="btn btn-outline" href={withLive("/box-office", search)} style={{ height: 44 }}>
+      매표소
+    </Link>
+  );
+}
+
 /** 실제 연결의 상태 띠. 모르는 값은 자리를 비운다 */
 export function LiveStrip({ view, badges, queueCurrent }: { view: LiveView; badges?: ReactNode; queueCurrent?: boolean }) {
   const { search } = useLocation();

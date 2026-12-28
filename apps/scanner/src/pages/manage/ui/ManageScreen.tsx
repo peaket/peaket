@@ -3,7 +3,7 @@
 // 서버를 부르는 차례와 실패 갈래는 ManageController(manage-model)가, 그림은 manage-parts가 갖는다.
 import { useState, type FormEvent } from "react";
 import { boothCodeFromQr } from "../../../shared/api/qr-codes";
-import { freshnessBannersOf, isLead, liveRuntime, LiveShell, type LiveView, ManageLink, useLiveView, withLive, zoneLabelOf } from "../../../widgets/live-session";
+import { BoxOfficeLink, freshnessBannersOf, isLead, liveRuntime, LiveShell, type LiveView, ManageLink, useLiveView, withLive, zoneLabelOf } from "../../../widgets/live-session";
 import { useScannerLayout, type ScannerLayout } from "../../../shared/lib/layout";
 import { Link, navigate, useLocation } from "../../../shared/lib/router";
 import { CodeCamera, OVERRIDE_REASONS } from "../../../features/ticket-scan";
@@ -57,7 +57,12 @@ export function ManageScreen() {
             <i className="ic ic-arrow-left" aria-hidden="true" />
             스캔으로 돌아가기
           </Link>
-          {isLead(view) ? <ManageLink current /> : null}
+          {isLead(view) ? (
+            <>
+              <BoxOfficeLink />
+              <ManageLink current />
+            </>
+          ) : null}
         </>
       }
       {...manageMain(layout)}

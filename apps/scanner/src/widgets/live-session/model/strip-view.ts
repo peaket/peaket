@@ -14,6 +14,7 @@ export interface StripView {
 
 export function roleViewOf(staff: Pick<ScannerStaff, 'role' | 'proxy'>): NonNullable<StripView['role']> {
   if (staff.proxy) return { label: '현장 스태프 권한(대리)', tone: 'proxy' };
+  if (staff.role === 'box_office') return { label: '매표 담당', tone: 'staff' };
   return staff.role === 'gate_lead' ? { label: '현장 책임자', tone: 'lead' } : { label: '현장 스태프', tone: 'staff' };
 }
 

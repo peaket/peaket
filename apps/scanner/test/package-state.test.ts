@@ -290,3 +290,35 @@ test('GAT-140 목록을 다시 받을 때 이 기기 입장 상태가 목록 값
   const reloaded = m().packageStateOf(pkg(), IN_PLACEMENT, local.entries);
   assert.deepEqual(reloaded.entries.get(T2), { lastDirection: 'IN', lastAtMs: Date.parse('2026-11-23T09:50:00.000Z'), gateZone: '동문', source: 'PACKAGE' });
 });
+
+// ---- 매표소 종이 표(ADR-0648, offline-gate §6.3 TICKET_ISSUED) ----
+const SOLD = '0190f3a1-7c2e-7a00-8b2a-6c1d5e7100aa';
+const issuedChange = (seq: number, over: Record<string, unknown> = {}) => ({
+  seq,
+  kind: 'TICKET_ISSUED',
+  payload: { v: 1, ticketId: SOLD, gateZone: '동문', seatLabel: 'S구역 2열 3번', status: 'ISSUED', version: 0, paper: true, ...over },
+});
+
+test('BX-T7 ⑧ 매표소가 방금 판 표를 변경분으로 받아 목록에 넣고, 이어서 온 무효도 반영한다', () => {
+  const sold = m().applyChangePage(m().packageStateOf(pkg(), IN_PLACEMENT), pageOf([issuedChange(41)]), DEVICE);
+  assert.deepEqual(sold.tickets.get(SOLD), { ticketId: SOLD, gateZone: '동문', seatLabel: 'S구역 2열 3번', status: 'ISSUED', statusVersion: 0, keys: [] });
+  assert.equal(sold.lastSeq, 41);
+  const voided = m().applyChangePage(sold, pageOf([{ seq: 42, kind: 'TICKET_STATUS', payload: { v: 1, ticketId: SOLD, status: 'VOIDED', version: 1 } }]), DEVICE);
+  assert.equal(voided.tickets.get(SOLD)!.status, 'VOIDED');
+});
+
+test('BX-T7 ⑨ 이미 아는 표보다 새 판이 아니면 버리고, 칸이 빠진 변경분은 목록에 넣지 않는다', () => {
+  const known = m().applyChangePage(m().packageStateOf(pkg(), IN_PLACEMENT), pageOf([issuedChange(41), { seq: 42, kind: 'TICKET_STATUS', payload: { v: 1, ticketId: SOLD, status: 'VOIDED', version: 1 } }]), DEVICE);
+  const again = m().applyChangePage(known, pageOf([issuedChange(43), issuedChange(44, { version: 1 })]), DEVICE);
+  assert.equal(again.tickets.get(SOLD)!.status, 'VOIDED');
+  for (const missing of ['ticketId', 'gateZone', 'seatLabel', 'status', 'version']) {
+    const broken = m().applyChangePage(m().packageStateOf(pkg(), IN_PLACEMENT), pageOf([issuedChange(41, { [missing]: undefined })]), DEVICE);
+    assert.deepEqual([...broken.tickets.keys()].sort(), [T, T2, T3], missing);
+  }
+});
+
+test('BX-T7 ⑩ 목록의 종이 표 공개키를 상태에 옮긴다. 이 칸이 없는 옛 서버의 목록이면 빈 목록이다', () => {
+  const paperKeys = [{ keyId: key.keyId, publicKey: key.publicKey }];
+  assert.deepEqual(m().packageStateOf(packageOf({ tickets: [], paperKeys }), IN_PLACEMENT).paperKeys, paperKeys);
+  assert.deepEqual(m().packageStateOf(pkg(), IN_PLACEMENT).paperKeys, []);
+});

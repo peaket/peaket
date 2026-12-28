@@ -230,7 +230,7 @@ export interface ApprovedStaff {
 }
 
 /** 승인 완료. staff가 없으면(옛 서버) 로그인했다는 것만 알린다 */
-export function ApprovedBlock({ layout, staff, setupHref, onLogout }: { layout: ScannerLayout; staff?: ApprovedStaff; setupHref: string; onLogout(): void }) {
+export function ApprovedBlock({ layout, staff, next, onLogout }: { layout: ScannerLayout; staff?: ApprovedStaff; next: { href: string; label: string }; onLogout(): void }) {
   const t = layout === "t";
   const l = layout === "l";
   const proxy = staff?.proxy ?? false;
@@ -307,8 +307,8 @@ export function ApprovedBlock({ layout, staff, setupHref, onLogout }: { layout: 
   ) : null;
   const actions = (
     <>
-      <Link className="btn btn-primary btn-xl btn-block" href={setupHref}>
-        근무 준비로 가기
+      <Link className="btn btn-primary btn-xl btn-block" href={next.href}>
+        {next.label}
       </Link>
       <button className="btn btn-outline btn-lg btn-block" type="button" aria-describedby={outId} onClick={onLogout}>
         <i className="ic ic-logout" aria-hidden="true" />

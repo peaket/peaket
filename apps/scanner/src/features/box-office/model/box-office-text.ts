@@ -1,0 +1,65 @@
+// 매표소 화면의 글과 표시(docs/features/box-office.md §2.1·§5·§6.4)
+import type { BoxOfficeBlocker, BoxOfficeInfo, BoxOfficeSeat, TicketReissueReason, WalkupCancelReason, WalkupSale } from '../../../shared/api/client.ts';
+
+export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+
+export const won = (amount: number): string => `${amount.toLocaleString('ko-KR')}원`;
+
+export const OFFICE_STATUS: Record<BoxOfficeInfo['status'], { label: string; tone: Tone }> = {
+  DISABLED: { label: '쓰지 않음', tone: 'neutral' },
+  READY: { label: '열기 전', tone: 'warning' },
+  OPEN: { label: '판매 중', tone: 'success' },
+  CLOSED: { label: '닫음', tone: 'neutral' },
+};
+
+export const BLOCKER_TEXT: Record<BoxOfficeBlocker, string> = {
+  ONLINE_SALE_OPEN: '온라인 판매가 아직 끝나지 않았습니다',
+  TOO_EARLY: '아직 매표소를 열 시각이 아닙니다',
+  FAN_HOLDS_LEFT: '온라인에서 누군가 좌석을 잡고 있습니다. 끝나면 저절로 풀립니다',
+  ORDERS_IN_PROGRESS: '온라인에서 결제 중인 주문이 남아 있습니다. 끝나면 저절로 풀립니다',
+  SALE_STOPPED: '이 회차의 판매가 멈춰 있습니다. 파트너 담당자에게 확인해 주세요',
+  EVENT_STARTED: '공연이 시작되어 더 팔 수 없습니다',
+  PAYMENT_UNAVAILABLE: '결제 단말기를 쓸 수 없습니다. 파트너 담당자에게 확인해 주세요',
+};
+
+type SaleStatusInput = Pick<WalkupSale, 'status' | 'stopRequested' | 'ticketsReady' | 'printedAt' | 'refundStatus'>;
+
+/** 판매 한 줄의 상태 이름. 결과를 모르는 결제를 실패라고 말하지 않는다 */
+export function saleStatusOf(sale: SaleStatusInput): { label: string; tone: Tone } {
+  if (sale.status === 'HELD') return { label: '좌석 잡음', tone: 'primary' };
+  if (sale.status === 'COLLECTING') return sale.stopRequested ? { label: '그만두는 중', tone: 'warning' } : { label: '결제 확인 중', tone: 'warning' };
+  if (sale.status === 'RELEASED') return { label: '팔지 않음', tone: 'neutral' };
+  if (sale.status === 'CANCELED') return canceledStatusOf(sale.refundStatus);
+  if (!sale.ticketsReady) return { label: '표 만드는 중', tone: 'primary' };
+  return sale.printedAt === undefined ? { label: '표 인쇄 전', tone: 'warning' } : { label: '판매 완료', tone: 'success' };
+}
+
+function canceledStatusOf(refund: WalkupSale['refundStatus']): { label: string; tone: Tone } {
+  if (refund === 'DONE') return { label: '취소 · 환불 완료', tone: 'neutral' };
+  if (refund === 'FAILED') return { label: '취소 · 환불 실패', tone: 'danger' };
+  return { label: '취소 · 환불 중', tone: 'warning' };
+}
+
+export const CANCEL_REASONS: readonly { code: WalkupCancelReason; label: string; detail: string }[] = [
+  { code: 'MISTAKE', label: '잘못 팔았습니다', detail: '받은 돈을 모두 돌려줍니다' },
+  { code: 'CUSTOMER', label: '관객의 마음이 바뀌었습니다', detail: '온라인과 같은 취소 수수료를 뺍니다(공연 당일 90%)' },
+];
+
+export const REISSUE_REASONS: readonly { code: TicketReissueReason; label: string }[] = [
+  { code: 'LOST', label: '잃어버림' },
+  { code: 'DAMAGED', label: '찢어지거나 젖음' },
+  { code: 'PRINT_FAILED', label: '인쇄가 잘못됨' },
+];
+
+export const seatNamesOf = (sale: Pick<WalkupSale, 'seats'>): string => sale.seats.map((s) => s.label).join(', ');
+
+/** 좌석이 있는 등급. 비싼 등급이 앞이다 */
+export function tiersOf(seats: readonly BoxOfficeSeat[]): { name: string; price: number; count: number }[] {
+  const tiers = new Map<string, { name: string; price: number; count: number }>();
+  for (const { tierName, price } of seats) {
+    const tier = tiers.get(tierName);
+    if (tier) tier.count += 1;
+    else tiers.set(tierName, { name: tierName, price, count: 1 });
+  }
+  return [...tiers.values()].sort((a, b) => b.price - a.price);
+}

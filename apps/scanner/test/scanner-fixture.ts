@@ -91,6 +91,30 @@ export async function tamperedQrText(key: Pick<WalletKey, 'privateKey' | 'keyIdB
   return base45(p);
 }
 
+export interface PaperQrSeed {
+  ticketId: string;
+  eventId?: string;
+  gateZone?: string;
+  issuedAtSec?: number;
+}
+
+/**
+ * 매표소 종이 표 QR v2 바이트(113). 정본 box-office §7.2의 형식대로 시험이 직접 만든다(ticket-svc의 코드를 읽지 않는다).
+ * 2(1) ‖ 표 ID(16) ‖ 회차 ID(16) ‖ keyId(8) ‖ 구역 SHA-256 앞 4바이트 ‖ 발권 시각(4) ‖ 서명(64), 서명 대상은 "PEAKET-QR-v2" ‖ 서명 앞 전부
+ */
+export async function paperQrPayload(key: Pick<WalletKey, 'privateKey' | 'keyIdBytes'>, o: PaperQrSeed): Promise<Uint8Array> {
+  const zoneHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(o.gateZone ?? '동문')));
+  const unsigned = concat(new Uint8Array([2]), uuidBytes(o.ticketId), uuidBytes(o.eventId ?? EVENT), key.keyIdBytes, zoneHash.slice(0, 4), u32be(o.issuedAtSec ?? QR_SEC));
+  const message = concat(new TextEncoder().encode('PEAKET-QR-v2'), unsigned);
+  return concat(unsigned, new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, message as BufferSource)));
+}
+
+export async function paperQrText(key: Pick<WalletKey, 'privateKey' | 'keyIdBytes'>, o: PaperQrSeed): Promise<string> {
+  return base45(await paperQrPayload(key, o));
+}
+
+export const paperKeyOf = ({ keyId, publicKey }: Pick<WalletKey, 'keyId' | 'publicKey'>) => ({ keyId, publicKey });
+
 // ---- 목록 상태 ----
 export const EVENT = '0190f3a1-7c2e-7a00-8000-0000000f0541';
 export const DEVICE = '0190f3a1-7c2e-7a00-8000-0000000f0542';
@@ -111,6 +135,7 @@ export function ticketOf(ticketId: string, key: Pick<WalletKey, 'keyId' | 'publi
 /** 계획 §4 PackageState를 직접 만든다 */
 export function stateOf(o: {
   tickets: StoredTicket[];
+  paperKeys?: PackageState['paperKeys'];
   revoked?: string[];
   entries?: [string, EntryState][];
   reentryAllowed?: boolean;
@@ -123,6 +148,7 @@ export function stateOf(o: {
     reentryAllowed: o.reentryAllowed ?? false,
     gateZones: ['동문', '서문'],
     tickets: new Map(o.tickets.map((t) => [t.ticketId, t])),
+    paperKeys: o.paperKeys ?? [],
     revoked: new Set(o.revoked ?? []),
     entries: new Map(o.entries ?? []),
     lastSeq: o.lastSeq ?? 40,
@@ -133,13 +159,14 @@ export function stateOf(o: {
 }
 
 /** openapi ScannerPackage 모양의 목록 응답 */
-export function packageOf(o: { tickets: ScannerPackageResponse['tickets']; revokedKeyIds?: string[]; reentryAllowed?: boolean; lastSeq?: number; versionVector?: ScannerVersionVector }): ScannerPackageResponse {
+export function packageOf(o: { tickets: ScannerPackageResponse['tickets']; paperKeys?: ScannerPackageResponse['paperKeys']; revokedKeyIds?: string[]; reentryAllowed?: boolean; lastSeq?: number; versionVector?: ScannerVersionVector }): ScannerPackageResponse {
   return {
     eventId: EVENT,
     reentryAllowed: o.reentryAllowed ?? false,
     gateZones: ['동문', '서문'],
     serverTime: '2026-11-23T09:30:00.000Z',
     tickets: o.tickets,
+    ...(o.paperKeys ? { paperKeys: o.paperKeys } : {}),
     revokedKeyIds: o.revokedKeyIds ?? [],
     lastSeq: o.lastSeq ?? 40,
     versionVector: o.versionVector ?? vectorOf({ seq: o.lastSeq ?? 40 }),

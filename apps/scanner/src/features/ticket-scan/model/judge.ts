@@ -1,7 +1,9 @@
 // 스캐너 앱 판정 10단계(offline-gate §6.4 '스캐너 앱 판정 첫 구현', 계획 docs/review/plans/F-05-4.md §3).
+// 휴대폰의 회전 QR(v1)과 매표소의 종이 표(v2, ADR-0648)를 읽는다.
 // 순수 함수다. 판정 중 예외는 통과가 아니라 다시 찍기(RETRY)다(fail-closed).
-import type { EntryState, PackageState } from '../../../entities/event-package/index.ts';
+import type { EntryState, PackageState, StoredTicket } from '../../../entities/event-package/index.ts';
 import { isReadablePublicKey, parseQrV1, verifyQrSignature, type ScannedQr } from '../../../shared/lib/qr-v1.ts';
+import { gateZoneTagOf, parseQrV2, type PaperQr } from '../../../shared/lib/qr-v2.ts';
 import type { ScanMode } from './verify-mode.ts';
 
 export type RejectReason =
@@ -17,15 +19,20 @@ export type RejectReason =
   | 'ALREADY_IN';
 export type CheckReason = 'NO_EXIT_RECORD' | 'NO_ENTRY_RECORD';
 export type JudgeOutcome =
-  /** 예외 통과는 QR 없이 통과하므로 keyId·qrTimestampMs가 없다 */
-  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel: string }
-  /** seatLabel은 목록에 있는 티켓일 때만 */
+  /** 예외 통과는 QR 없이 통과하므로 keyId·qrTimestampMs가 없다. seatLabel은 목록에 있는 티켓일 때만 */
+  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string }
   | { result: 'REJECT'; reason: RejectReason; direction: 'IN' | 'OUT'; ticketId?: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; ticketGateZone?: string; lastEntry?: EntryState }
-  | { result: 'CHECK'; reason: CheckReason; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel: string; lastEntry?: EntryState }
+  | { result: 'CHECK'; reason: CheckReason; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel?: string; lastEntry?: EntryState }
   | { result: 'RETRY' };
+
+type ScannedTicket = { direction: 'IN' | 'OUT'; ticketId: string; keyId: string; seatLabel?: string };
+/** 서명을 확인한 표. qrTimestampMs는 휴대폰 QR의 서명 시각이나 종이 표의 발권 시각이다 */
+type SignedTicket = ScannedTicket & { qrTimestampMs: number };
 
 /** 앱 판정 7단계의 허용 오차(±30초, offline-gate §3·§6.4) */
 const QR_TOLERANCE_MS = 30_000;
+/** 종이 표의 발권 시각이 스캐너의 보정 시각보다 앞서도 되는 만큼 [가정](offline-gate §6.4 '종이 표') */
+const PAPER_ISSUED_AHEAD_MS = 2 * 60_000;
 /** 거부로 닫는 티켓 상태(§6.4 3) */
 export const CANCELLED_STATUSES: ReadonlySet<string> = new Set(['CANCEL_REQUESTED', 'REFUNDED', 'VOIDED']);
 /** 통과로 여는 티켓 상태. 목록이 모르는 값은 다시 찍기다(§6.4 3) */
@@ -41,7 +48,7 @@ function kstHourMinute(ms: number): string {
   return `${h}:${m}`;
 }
 
-export async function judgeScan(i: {
+export interface JudgeScanInput {
   raw: string;
   state: PackageState;
   /** 기기 시각 */
@@ -51,24 +58,32 @@ export async function judgeScan(i: {
   /** VERIFY(확인 스캔)는 9단계(입장 상태)를 보지 않는다(ADR-0521 결정 7) */
   mode?: ScanMode;
   verify?: typeof verifyQrSignature;
-}): Promise<JudgeOutcome> {
-  const direction = directionOf(i.state);
-  // 1. 풀기·형식 버전
-  const parsed = parseQrV1(i.raw);
-  if (!parsed.ok) return { result: 'REJECT', reason: parsed.reason, direction };
-  const qr: ScannedQr = parsed.qr;
+}
+
+export async function judgeScan(i: JudgeScanInput): Promise<JudgeOutcome> {
+  // 1. 풀기·형식 버전. 휴대폰 QR(v1)과 매표소 종이 표(v2)는 믿는 키와 시각 규칙이 달라 따로 판정한다
+  const phone = parseQrV1(i.raw);
+  if (phone.ok) return judgePhoneQr(i, phone.qr);
+  const paper = parseQrV2(i.raw);
+  if (paper.ok) return judgePaperQr(i, paper.qr);
+  const unsupported = phone.reason === 'UNSUPPORTED_VERSION' && paper.reason === 'UNSUPPORTED_VERSION';
+  return { result: 'REJECT', reason: unsupported ? 'UNSUPPORTED_VERSION' : 'INVALID_QR', direction: directionOf(i.state) };
+}
+
+async function judgePhoneQr(i: JudgeScanInput, qr: ScannedQr): Promise<JudgeOutcome> {
+  const scanned = { direction: directionOf(i.state), ticketId: qr.ticketId, keyId: qr.keyId };
   // 2. 목록에 없는 티켓
   const ticket = i.state.tickets.get(qr.ticketId);
-  if (!ticket) return { result: 'REJECT', reason: 'UNKNOWN_TICKET', direction, ticketId: qr.ticketId, keyId: qr.keyId };
+  if (!ticket) return { result: 'REJECT', reason: 'UNKNOWN_TICKET', ...scanned };
   // 3. 취소·환급·무효
-  const seatLabel = ticket.seatLabel;
-  if (CANCELLED_STATUSES.has(ticket.status)) return { result: 'REJECT', reason: 'TICKET_CANCELLED', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
-  if (!OPEN_STATUSES.has(ticket.status)) return { result: 'RETRY' };
+  const listed = { ...scanned, seatLabel: ticket.seatLabel };
+  const ended = endedOutcomeOf(ticket, listed);
+  if (ended) return ended;
   // 4. 폐기된 키
-  if (i.state.revoked.has(qr.keyId)) return { result: 'REJECT', reason: 'KEY_REVOKED', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
+  if (i.state.revoked.has(qr.keyId)) return { result: 'REJECT', reason: 'KEY_REVOKED', ...listed };
   // 5. 유효 키가 아님(공개키가 없거나 읽히지 않아도 모르는 키다)
   const key = ticket.keys.find((k) => k.keyId === qr.keyId);
-  if (!key || !key.publicKey || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
+  if (!key || !key.publicKey || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', ...listed };
   // 6. 서명 검증. 검증기가 던지면 다시 찍기
   let ok: boolean;
   try {
@@ -76,37 +91,71 @@ export async function judgeScan(i: {
   } catch {
     return { result: 'RETRY' };
   }
-  if (!ok) return { result: 'REJECT', reason: 'BAD_SIGNATURE', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
-  const qrTimestampMs = qr.timestampSec * 1000;
+  if (!ok) return { result: 'REJECT', reason: 'BAD_SIGNATURE', ...listed };
+  const signed = { ...listed, qrTimestampMs: qr.timestampSec * 1000 };
   // 7. 시각 ±30초
-  const correctedMs = i.nowMs + i.clockOffsetMs;
-  if (Math.abs(qrTimestampMs - correctedMs) > QR_TOLERANCE_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel, qrTimestampMs };
+  if (Math.abs(signed.qrTimestampMs - correctedMsOf(i)) > QR_TOLERANCE_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', ...signed };
   // 8. 구역
-  if (ticket.gateZone !== i.state.placement.gateZone) {
-    return { result: 'REJECT', reason: 'WRONG_ZONE', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel, qrTimestampMs, ticketGateZone: ticket.gateZone };
+  if (ticket.gateZone !== i.state.placement.gateZone) return { result: 'REJECT', reason: 'WRONG_ZONE', ...signed, ticketGateZone: ticket.gateZone };
+  return entryOutcomeOf(i, signed);
+}
+
+/**
+ * 매표소 종이 표(offline-gate §6.4 '종이 표', ADR-0648). 서버가 서명했으므로 목록보다 서명을 먼저 믿는다:
+ * 방금 판 표는 끊긴 스캐너의 목록에 없지만, 서명·회차·구역이 맞으면 통과시킨다.
+ */
+async function judgePaperQr(i: JudgeScanInput, qr: PaperQr): Promise<JudgeOutcome> {
+  const { state } = i;
+  const scanned = { direction: directionOf(state), ticketId: qr.ticketId, keyId: qr.keyId };
+  const key = state.paperKeys.find((k) => k.keyId === qr.keyId);
+  if (!key || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', ...scanned };
+  if (qr.eventId !== state.eventId) return { result: 'REJECT', reason: 'UNKNOWN_TICKET', ...scanned };
+  let ok: boolean;
+  let gateZone: string | undefined;
+  const ticket = state.tickets.get(qr.ticketId);
+  try {
+    ok = await (i.verify ?? verifyQrSignature)(key.publicKey, qr);
+    gateZone = ticket ? ticket.gateZone : await gateZoneByTag(state, qr.gateZoneTag);
+  } catch {
+    return { result: 'RETRY' };
   }
-  if (i.mode === 'VERIFY') return { result: 'PASS', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel };
-  // 9. 입장 상태
-  const lastEntry = i.state.entries.get(qr.ticketId);
-  if (direction === 'IN') {
-    if (lastEntry) {
-      if (!i.state.reentryAllowed) return { result: 'REJECT', reason: 'ALREADY_IN', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel, qrTimestampMs, lastEntry };
-      if (lastEntry.lastDirection === 'IN') return { result: 'CHECK', reason: 'NO_EXIT_RECORD', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel, lastEntry };
-    }
+  if (!ok) return { result: 'REJECT', reason: 'BAD_SIGNATURE', ...scanned };
+  const signed = { ...scanned, ...(ticket ? { seatLabel: ticket.seatLabel } : {}), qrTimestampMs: qr.issuedAtSec * 1000 };
+  // 인쇄한 시각은 바뀌지 않아 ±30초로 보지 않는다. 아직 오지 않은 시각에 발권한 표만 거절한다
+  if (signed.qrTimestampMs - correctedMsOf(i) > PAPER_ISSUED_AHEAD_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', ...signed };
+  const ended = ticket && endedOutcomeOf(ticket, signed);
+  if (ended) return ended;
+  if (gateZone !== state.placement.gateZone) return { result: 'REJECT', reason: 'WRONG_ZONE', ...signed, ...(gateZone !== undefined ? { ticketGateZone: gateZone } : {}) };
+  return entryOutcomeOf(i, signed);
+}
+
+/** 구역 표시가 같은 구역 이름. 이 스캐너의 배치 구역과 목록이 아는 구역에서 찾고, 모르는 구역이면 undefined다 */
+async function gateZoneByTag(state: PackageState, tag: string): Promise<string | undefined> {
+  for (const gateZone of [state.placement.gateZone, ...state.gateZones]) {
+    if ((await gateZoneTagOf(gateZone)) === tag) return gateZone;
+  }
+  return undefined;
+}
+
+const correctedMsOf = (i: Pick<JudgeScanInput, 'nowMs' | 'clockOffsetMs'>): number => i.nowMs + i.clockOffsetMs;
+
+/** 3. 취소·환급·무효면 거부, 목록이 모르는 상태면 다시 찍기, 들어갈 수 있는 표면 undefined */
+function endedOutcomeOf(ticket: StoredTicket, scanned: ScannedTicket): JudgeOutcome | undefined {
+  if (CANCELLED_STATUSES.has(ticket.status)) return { result: 'REJECT', reason: 'TICKET_CANCELLED', ...scanned };
+  return OPEN_STATUSES.has(ticket.status) ? undefined : { result: 'RETRY' };
+}
+
+/** 9·10. 이 기기 기록과 변경분의 입장 상태를 보고 끝낸다. 확인 스캔은 입장 상태를 보지 않는다 */
+function entryOutcomeOf(i: JudgeScanInput, signed: SignedTicket): JudgeOutcome {
+  if (i.mode === 'VERIFY') return { result: 'PASS', ...signed };
+  const lastEntry = i.state.entries.get(signed.ticketId);
+  if (signed.direction === 'IN') {
+    if (lastEntry && !i.state.reentryAllowed) return { result: 'REJECT', reason: 'ALREADY_IN', ...signed, lastEntry };
+    if (lastEntry?.lastDirection === 'IN') return { result: 'CHECK', reason: 'NO_EXIT_RECORD', ...signed, lastEntry };
   } else if (!lastEntry || lastEntry.lastDirection === 'OUT') {
-    return {
-      result: 'CHECK',
-      reason: 'NO_ENTRY_RECORD',
-      direction,
-      ticketId: qr.ticketId,
-      keyId: qr.keyId,
-      qrTimestampMs,
-      seatLabel,
-      ...(lastEntry ? { lastEntry } : {}),
-    };
+    return { result: 'CHECK', reason: 'NO_ENTRY_RECORD', ...signed, ...(lastEntry ? { lastEntry } : {}) };
   }
-  // 10. 통과
-  return { result: 'PASS', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel };
+  return { result: 'PASS', ...signed };
 }
 
 /** 판정 화면 문구(d5 §8.3 판정 표) */
@@ -131,7 +180,7 @@ export function messageOf(o: JudgeOutcome): string {
     case 'QR_EXPIRED':
       return '유효시간이 지난 QR입니다';
     case 'WRONG_ZONE':
-      return `다른 게이트 티켓입니다(${o.ticketGateZone ?? ''})`;
+      return o.ticketGateZone === undefined ? '다른 게이트 티켓입니다' : `다른 게이트 티켓입니다(${o.ticketGateZone})`;
     case 'ALREADY_IN':
       return `이미 입장한 티켓입니다(${o.lastEntry ? kstHourMinute(o.lastEntry.lastAtMs) : '--:--'}, ${o.lastEntry?.gateZone ?? ''})`;
   }

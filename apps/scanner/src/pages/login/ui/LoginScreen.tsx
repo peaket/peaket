@@ -2,7 +2,7 @@
 // 확인 코드·QR 주소·승인한 사람은 서버 응답을 그대로 보여 준다. 방금 끝난 세션의 까닭과 올리지 못한 기록 수도 여기서 알린다.
 import { ScannerStatusStrip } from "@peaket/ds/ScannerShell";
 import type { ReactNode } from "react";
-import type { ScannerStaff } from "../../../shared/api/staff";
+import { isBoxOfficeStaff, type ScannerStaff } from "../../../shared/api/staff";
 import { roleViewOf, SESSION_END_TEXT, useLiveView, useNow, usePendingRecords, withLive } from "../../../widgets/live-session";
 import { useScannerLayout, type ScannerLayout } from "../../../shared/lib/layout";
 import { Link, useLocation } from "../../../shared/lib/router";
@@ -35,7 +35,7 @@ function LoginBody({ layout, login, search, onRestart, onLogout }: { layout: Sca
   const textClass = layout === "t" ? "t-lg fw-m" : "t-md";
   switch (login.phase) {
     case "approved":
-      return <ApprovedBlock layout={layout} staff={login.staff ? approvedStaffOf(login.staff) : undefined} setupHref={withLive("/setup", search)} onLogout={onLogout} />;
+      return <ApprovedBlock layout={layout} staff={login.staff ? approvedStaffOf(login.staff) : undefined} next={nextOf(login.staff, search)} onLogout={onLogout} />;
     case "revoked":
       return (
         <RevokedBlock
@@ -100,6 +100,12 @@ function LoginStrip({ login }: { login: DeviceLoginView }) {
       }
     />
   );
+}
+
+/** 매표 담당은 근무 준비를 거치지 않는다 */
+function nextOf(staff: ScannerStaff | undefined, search: string): { href: string; label: string } {
+  if (isBoxOfficeStaff(staff)) return { href: withLive("/box-office", search), label: "매표소로 가기" };
+  return { href: withLive("/setup", search), label: "근무 준비로 가기" };
 }
 
 function approvedStaffOf(staff: ScannerStaff): ApprovedStaff {

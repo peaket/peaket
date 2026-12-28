@@ -1,7 +1,7 @@
 // SCR-052의 실제 API 연결. 부르는 순서와 실패 갈래는 ManageController가 지키고, 여기서는 언제 다시 받을지만 정한다:
 // 60초 변경분을 받을 때마다, 연결이 돌아왔을 때, 배치를 바꾼 뒤.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { liveRuntime, type LiveView, useOnline } from "../../../widgets/live-session";
+import { isLead, liveRuntime, type LiveView, useOnline } from "../../../widgets/live-session";
 import { type BoothView, FLAG_STATUS_LABEL, type FlagResolution, ManageController, type ManageSnapshot, type PlacementChoice, type PlaceResult } from "../../../features/gate-management";
 
 export interface LiveManage {
@@ -29,7 +29,7 @@ export function useLiveManage(view: LiveView): LiveManage {
   const [loaded, setLoaded] = useState<Loaded>();
   const loadNo = useRef(0);
   const starting = view.mode === "loading";
-  const role = view.staff?.role ?? "gate_staff";
+  const role = isLead(view) ? "gate_lead" : "gate_staff";
   const deviceId = view.shift?.device.deviceId ?? "";
 
   const load = useCallback(async () => {

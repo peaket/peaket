@@ -175,7 +175,8 @@ test('O-T54 SW-20 IR-11 RV-29 IndexedDB 목록 저장소: 앞 판이 남긴 저�
   await writeOldLayout(older, 3);
   const store = await mod().IndexedDbPackageStore.open();
   const got = await store.load();
-  if (got) assert.deepEqual(got, older);
+  // 앞 판은 종이 표를 몰라 그 공개키가 없다(ADR-0648). 전체 목록을 다시 받을 때 채운다
+  if (got) assert.deepEqual(got, { ...older, paperKeys: [] });
   assert.equal(await store.nextDeviceSeq(), 4);
   assert.equal((await store.meta()).clockOffsetMs, 400);
   await store.save(otherEvent);

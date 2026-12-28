@@ -12,6 +12,12 @@ export interface StoredTicket {
   keys: { keyId: string; publicKey?: string }[];
 }
 
+/** 매표소 종이 표의 QR(v2)을 확인할 공개키 */
+export interface PaperKey {
+  keyId: string;
+  publicKey: string;
+}
+
 export interface EntryState {
   /** 마지막 방향. 이 기기 통과(LOCAL)와 변경분(CHANGES)·목록(PACKAGE) 가운데 늦은 쪽 */
   lastDirection: 'IN' | 'OUT';
@@ -44,6 +50,8 @@ export interface PackageState {
   reentryAllowed: boolean;
   gateZones: string[];
   tickets: ReadonlyMap<string, StoredTicket>;
+  /** 표마다 있는 tickets[].keys와 달리 회차 전체가 함께 쓴다 */
+  paperKeys: readonly PaperKey[];
   revoked: ReadonlySet<string>;
   entries: ReadonlyMap<string, EntryState>;
   lastSeq: number;
@@ -88,6 +96,7 @@ export function packageStateOf(pkg: ScannerPackageResponse, placement: Placement
     reentryAllowed: pkg.reentryAllowed,
     gateZones: [...pkg.gateZones],
     tickets,
+    paperKeys: (pkg.paperKeys ?? []).map((k) => ({ keyId: k.keyId, publicKey: k.publicKey })),
     revoked: new Set(pkg.revokedKeyIds),
     entries,
     lastSeq: pkg.lastSeq,
@@ -153,6 +162,20 @@ export function applyChangePage(state: PackageState, page: ScannerChangesRespons
           tickets = new Map(tickets);
           tickets.set(ticketId, { ...ticket, keys: ticket.keys.filter((k) => k.keyId !== keyId) });
         }
+        break;
+      }
+      case 'TICKET_ISSUED': {
+        // 매표소가 방금 판 종이 표. 온라인 판매는 하루 전에 끝나 새 표는 이 종류로만 온다(ADR-0648)
+        const ticketId = stringOf(payload.ticketId);
+        const gateZone = stringOf(payload.gateZone);
+        const seatLabel = stringOf(payload.seatLabel);
+        const status = stringOf(payload.status);
+        const version = numberish(payload.version);
+        if (!ticketId || gateZone === undefined || seatLabel === undefined || !status || version === undefined) break;
+        const known = tickets.get(ticketId);
+        if (known && version <= known.statusVersion) break;
+        tickets = new Map(tickets);
+        tickets.set(ticketId, { ticketId, gateZone, seatLabel, status, statusVersion: version, keys: [] });
         break;
       }
       case 'TICKET_STATUS': {
