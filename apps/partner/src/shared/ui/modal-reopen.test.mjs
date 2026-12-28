@@ -11,7 +11,7 @@ const ROUND = 'perf-lumen-1025'; // 목업 공연의 회차 ID
 const PRODUCTS = { pathname: '/products', module: '_pages/product-builder/index.ts', pick: (m) => m.ProductsPage };
 const RETURNING = {
   itemId: A, orderId: B, version: 1, status: 'RETURN_REQUESTED', fulfillment: 'DELIVERY', productId: C, productName: '응원봉', ticketLinked: false, optionSummary: null, quantity: 1, orderedAt: '2026-12-01T00:00:00Z', escrow: false,
-  recipient: { nameMasked: '한*늘', phoneMasked: '010-****-0000' }, trackingCarrier: 'CJ', trackingNo: '123456789012', deliveredAt: '2026-12-05T00:00:00Z', pickedUpAt: null, returnReason: 'CHANGE_OF_MIND', returnTrackingNo: null, returnReceivedAt: null,
+  recipient: { nameMasked: '한*늘', phoneMasked: '010-****-0000' }, trackingCarrier: 'CJ', trackingNo: '123456789012', deliveredAt: '2026-12-05T00:00:00Z', pickedUpAt: null, returnReason: 'CHANGE_OF_MIND', returnTrackingNo: null, returnReceivedAt: null, returnRejectable: true, returnRefund: null,
 };
 const STATEMENT = {
   statementId: A, kind: 'PRODUCT', pg: 'TOSS', pgStore: 'STANDARD', periodStart: '2026-12-07', periodEnd: '2026-12-13', grossAmount: 100_000, refundAmount: 0, commissionAmount: 5_000, commissionVat: 500, offsetAmount: 0, payoutAmount: 94_500, revision: 1,
