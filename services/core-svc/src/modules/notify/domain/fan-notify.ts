@@ -40,6 +40,7 @@ export type FanNoticeKind =
   | 'NEW_DEVICE_LOGIN'
   | 'AD_CONSENT_RESULT'
   | 'AD_CONSENT_RECONFIRM'
+  | 'IDENTITY_VERIFICATION_EXPIRING'
   | 'ACCOUNT_MERGED'
   | 'DEVICE_KEY_REISSUED'
   | 'DEVICE_KEY_LATE_ISSUE'
@@ -128,6 +129,8 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   // 기한 안에 닿아야 하는 법정 통지(정보통신망법 §50⑦·⑧)
   'AD_CONSENT_RESULT',
   'AD_CONSENT_RECONFIRM',
+  // 놓치면 오픈 때 대기열에 들어가지 못한다(ADR-0631)
+  'IDENTITY_VERIFICATION_EXPIRING',
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
   'ACCOUNT_MERGED',
@@ -229,6 +232,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'NEW_DEVICE_LOGIN',
   'AD_CONSENT_RESULT',
   'AD_CONSENT_RECONFIRM',
+  'IDENTITY_VERIFICATION_EXPIRING',
   'ACCOUNT_MERGED',
   'DEVICE_KEY_REISSUED',
   'DEVICE_KEY_LATE_ISSUE',
@@ -305,6 +309,7 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   NEW_DEVICE_LOGIN: ['deviceLabel', 'loggedInAt'],
   AD_CONSENT_RESULT: ['change', 'decidedAt'],
   AD_CONSENT_RECONFIRM: ['agreedAt'],
+  IDENTITY_VERIFICATION_EXPIRING: ['verificationExpiresAt', 'state'],
   ACCOUNT_MERGED: [],
   DEVICE_KEY_REISSUED: ['type', 'registeredAt', 'ticketId'],
   DEVICE_KEY_LATE_ISSUE: ['type', 'registeredAt', 'ticketId'],
@@ -468,12 +473,12 @@ function withLink(title: string, body: string, rawUrl: string | undefined): Noti
   return { title, body, ...(url ? { url } : {}) };
 }
 
-type AccountNoticeKind = Extract<FanNoticeKind, 'LOGIN_METHOD_LINKED' | 'LOGIN_METHOD_UNLINKED' | 'NEW_DEVICE_LOGIN' | 'AD_CONSENT_RESULT' | 'AD_CONSENT_RECONFIRM' | 'ACCOUNT_MERGED' | 'ACCOUNT_MERGED_ABSORBED'>;
+type AccountNoticeKind = Extract<FanNoticeKind, 'LOGIN_METHOD_LINKED' | 'LOGIN_METHOD_UNLINKED' | 'NEW_DEVICE_LOGIN' | 'AD_CONSENT_RESULT' | 'AD_CONSENT_RECONFIRM' | 'IDENTITY_VERIFICATION_EXPIRING' | 'ACCOUNT_MERGED' | 'ACCOUNT_MERGED_ABSORBED'>;
 type DeviceKeyNoticeKind = Extract<FanNoticeKind, 'DEVICE_KEY_REISSUED' | 'DEVICE_KEY_LATE_ISSUE'>;
 type TransferNoticeKind = Exclude<Extract<FanNoticeKind, `TRANSFER_${string}` | 'TICKET_RETURNED'>, 'TRANSFER_RECLAIM_NOTICE' | 'TRANSFER_RECLAIM_RESULT'>;
 type FraudNoticeMessageKind = Extract<FanNoticeKind, `FRAUD_${string}`>;
 
-/** 로그인 수단·새 기기·광고 동의·계정 병합 문안 */
+/** 로그인 수단·새 기기·광고 동의·본인확인 유효기간·계정 병합 문안 */
 function accountMessageOf(kind: AccountNoticeKind, text: TextVar): NoticeMessage {
   switch (kind) {
     case 'LOGIN_METHOD_LINKED': {
@@ -506,6 +511,13 @@ function accountMessageOf(kind: AccountNoticeKind, text: TextVar): NoticeMessage
         body: `피켓(PEAKET)이 ${kstDateText(text('agreedAt'))}에 받은 광고성 정보 수신 동의가 곧 2년이 됩니다. 계속 유지하려면 따로 하실 일이 없습니다. 더 받지 않으려면 계정 설정의 '알림 수신'에서 동의를 꺼 주세요.`,
         url: '/my/settings',
       };
+    case 'IDENTITY_VERIFICATION_EXPIRING': {
+      const at = kstDateText(text('verificationExpiresAt'));
+      const changed = '번호가 바뀌었으면 새 번호로 확인해 주세요.';
+      return text('state') === 'EXPIRED'
+        ? { title: '휴대폰 본인확인을 다시 해 주세요', body: `휴대폰 본인확인의 유효기간이 ${at}에 지났습니다. 다시 본인확인해야 예매 대기열에 들어갈 수 있습니다. ${changed}`, url: '/my/settings' }
+        : { title: '휴대폰 본인확인의 유효기간이 곧 끝납니다', body: `휴대폰 본인확인의 유효기간이 ${at}에 끝납니다. 그 뒤에는 다시 본인확인해야 예매 대기열에 들어갈 수 있습니다. ${changed}`, url: '/my/settings' };
+    }
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':
       return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my/settings' };
@@ -641,6 +653,7 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
     case 'NEW_DEVICE_LOGIN':
     case 'AD_CONSENT_RESULT':
     case 'AD_CONSENT_RECONFIRM':
+    case 'IDENTITY_VERIFICATION_EXPIRING':
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':
       return accountMessageOf(kind, text);

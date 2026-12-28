@@ -22,7 +22,7 @@ export { BookingConfirmedHandler, TRADE_ORDERS_TOPIC } from './booking-confirmed
 export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC, SETTLEMENTS_TOPIC] as const;
 
 /** F-06-1 알림 처리기가 읽는 토픽(로그인 수단 변경·새 기기 로그인·주문 사건). notify 처리기를 붙일 때만 core 그룹이 함께 읽는다 */
-export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'trade.orders'] as const;
+export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'trade.orders'] as const;
 
 /** main이 켜는 전체 소비자 토픽(F-05-8·F-06-1·F-07-12) */
 export const CORE_ALL_TOPICS = [...CORE_TOPICS, ...CORE_INTAKE_TOPICS] as const;

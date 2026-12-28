@@ -76,6 +76,14 @@ export interface AdConsentChangedInput {
   /** ISO 8601. 그 의사를 밝힌 시각 */
   occurredAt: string;
 }
+export interface VerificationExpiringInput {
+  eventKey: string;
+  accountId: string;
+  /** ISO 8601. 본인확인의 유효기간이 끝나는 시각 */
+  expiresAt: string;
+  /** ISO 8601 */
+  occurredAt: string;
+}
 export interface LoginMethodChangedInput {
   eventKey: string;
   accountId: string;
@@ -303,6 +311,22 @@ export class NotificationIntake {
     const out = { created: 0, duplicate: 0 };
     for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
       const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, nextAttemptAt, expiresAt, dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  /** 휴대폰 본인확인의 유효기간 안내(ADR-0631). 번호가 남에게 갔을 수 있어 문자로는 보내지 않는다. 밤이면 아침에 보낸다 */
+  async verificationExpiring(i: VerificationExpiringInput): Promise<{ created: number; duplicate: number }> {
+    const endsAt = Date.parse(i.expiresAt);
+    if (!isUuid(i.accountId) || !i.eventKey || !Number.isFinite(endsAt)) throw new FanNotifyProblem('INVALID', '본인확인 유효기간 사건 모양이 올바르지 않습니다');
+    const kind = 'IDENTITY_VERIFICATION_EXPIRING';
+    const sendAt = daytimeKst(this.d.clock.now());
+    // 문안은 보내는 때를 기준으로 고른다(밤에 미루는 사이 유효기간이 끝날 수 있다)
+    const vars = assertVars(kind, { verificationExpiresAt: i.expiresAt, state: endsAt <= sendAt ? 'EXPIRED' : 'SOON' });
+    const out = { created: 0, duplicate: 0 };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, nextAttemptAt: new Date(sendAt), expiresAt: new Date(sendAt + 7 * DAY), dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });
       out[r] += 1;
     }
     return out;

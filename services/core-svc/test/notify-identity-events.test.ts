@@ -190,4 +190,35 @@ describe('N-T23 로그인 수단 변경·계정 병합', () => {
     expect(daytimeKst(kst('2026-11-05T21:00:00'))).toBe(kst('2026-11-06T08:00:00'));
     expect(daytimeKst(kst('2026-11-06T04:30:00'))).toBe(kst('2026-11-06T08:00:00'));
   });
+
+  test('N-T44 ① 본인확인 유효기간 안내는 같은 사건에 한 번만 이메일과 웹 푸시로 가고, 끝나는 한국 날짜를 싣는다', async () => {
+    const accountId = randomUUID();
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'renewal@example.com', adConsent: false });
+    const intake = svc.app.get(NotificationIntake);
+    const ends = new Date(NOW_MS + 30 * 86_400_000).toISOString();
+    const e = { eventKey: randomUUID(), accountId, expiresAt: ends, occurredAt: new Date(NOW_MS).toISOString() };
+    expect(await intake.verificationExpiring(e)).toEqual({ created: 2, duplicate: 0 });
+    expect(await intake.verificationExpiring(e)).toEqual({ created: 0, duplicate: 2 });
+    await svc.app.get(FanNotificationWorker).processDue(new Date(daytimeKst(NOW_MS)));
+    const [sent, ...more] = mail.sent.filter((m) => m.to === 'renewal@example.com');
+    expect(more).toEqual([]);
+    const [y, m, d] = new Date(Date.parse(ends) + 9 * 3_600_000).toISOString().slice(0, 10).split('-').map(Number);
+    expect(sent!.subject).toBe('휴대폰 본인확인의 유효기간이 곧 끝납니다');
+    expect(sent!.body).toContain(`${y}년 ${m}월 ${d}일에 끝납니다. 그 뒤에는 다시 본인확인해야 예매 대기열에 들어갈 수 있습니다`);
+    expect(sent!.headers['list-unsubscribe']).toBeUndefined();
+  });
+
+  test('N-T44 ② 이미 끝났으면 지났다고 쓰고, 알림함의 보안 칸에 남으며, 틀린 사건은 거절한다', async () => {
+    const accountId = randomUUID();
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'expired@example.com', adConsent: false });
+    const intake = svc.app.get(NotificationIntake);
+    const e = { eventKey: randomUUID(), accountId, expiresAt: new Date(NOW_MS - 1).toISOString(), occurredAt: new Date(NOW_MS).toISOString() };
+    await intake.verificationExpiring(e);
+    await svc.app.get(FanNotificationWorker).processDue(new Date(daytimeKst(NOW_MS)));
+    expect(mail.sent.find((m) => m.to === 'expired@example.com')!.body).toMatch(/에 지났습니다\. 다시 본인확인해야/);
+    expect(messageOf('IDENTITY_VERIFICATION_EXPIRING', { verificationExpiresAt: e.expiresAt, state: 'EXPIRED' }).url).toBe('/my/settings');
+    expect(notificationInboxCategoryOf('IDENTITY_VERIFICATION_EXPIRING')).toBe('SECURITY');
+    expect(isSubscriptionNotice('IDENTITY_VERIFICATION_EXPIRING')).toBe(false);
+    await expect(intake.verificationExpiring({ ...e, eventKey: randomUUID(), expiresAt: '내년' })).rejects.toThrow();
+  });
 });
