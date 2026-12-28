@@ -3,7 +3,7 @@
 // - 자료: demo-catalog.mjs(공연·공연장·굿즈), demo-reviews.mjs(후기 문장), demo-notifications.mjs(알림), assets/(그림)
 // - 조립: demo-model.mjs(날짜·카드·상세·홈), demo-search.mjs, demo-review-store.mjs, demo-shop.mjs, demo-account.mjs
 // - 로그인 여부·장애 같은 화면 상태는 기본 모드와 같이 /__mock/state로 바꾼다
-// - 경로는 MSW 처리기다(ADR-0632). 답하기·거절·쪽 나누기 도우미는 demo-http.mjs에 있다
+// - 경로는 MSW 처리기다(ADR-0634). 답하기·거절·쪽 나누기 도우미는 demo-http.mjs에 있다
 import { readFileSync } from 'node:fs';
 import { http } from 'msw';
 import { pageOf, respond } from './demo-http.mjs';

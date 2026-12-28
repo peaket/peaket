@@ -1,4 +1,4 @@
-// 공용 대역의 답이 계약 스키마로 읽히고 계약에 없는 칸이 없는지(ADR-0632 결정 4). 파트너 대역은 ../reflow/partner-pages.test.mjs가 본다.
+// 공용 대역의 답이 계약 스키마로 읽히고 계약에 없는 칸이 없는지(ADR-0634 결정 4). 파트너 대역은 ../reflow/partner-pages.test.mjs가 본다.
 // 계약의 응답 스키마에는 선택 칸이 많아 읽히는 것만으로는 이름이 어긋난 칸을 놓친다. 그래서 읽은 값이 준 값과 같은지까지 본다
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -19,7 +19,7 @@ function assertContract(schema, body, name) {
   assert.deepEqual(read.data, body, `${name}에 계약에 없는 칸이 있다`);
 }
 
-test('ADR-0632 스캐너 대역의 근무 준비·회차 목록·변경분·업로드 답은 계약 모양이다', async () => {
+test('ADR-0634 스캐너 대역의 근무 준비·회차 목록·변경분·업로드 답은 계약 모양이다', async () => {
   const c = await contract('scanner');
   const placement = { gateZone: '동문', mode: 'IN', version: 3 };
   const iso = '2026-10-25T09:00:00.000Z';
@@ -30,7 +30,7 @@ test('ADR-0632 스캐너 대역의 근무 준비·회차 목록·변경분·업�
 });
 
 // 위젯 값은 계약의 응답 스키마가 느슨해(모르는 칸을 모두 받는다) 여기서 보지 않는다. 필수 칸은 ../console-soak/ops-stream.test.mjs가 openapi로 본다
-test('ADR-0632 관제 대역의 내 세션·준비 점검은 계약 모양이다', async () => {
+test('ADR-0634 관제 대역의 내 세션·준비 점검은 계약 모양이다', async () => {
   const c = await contract('ops');
   assertContract(c.GetMyOpsAuthSessionResponse, opsSession(), '내 세션');
   assertContract(c.GetOpsEventReadinessResponse, readiness, '준비 점검');

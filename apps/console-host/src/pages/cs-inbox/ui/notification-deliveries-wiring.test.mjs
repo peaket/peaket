@@ -55,8 +55,9 @@ test('N-T30 ⑩ 409·429·503 문구가 있고 ?state= 미리보기는 그대로
 });
 
 // ── F-06-9-queue: [CS 건 다시 열기](notify §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기', d5 §7.6 '알림 미도달 건') ──
-// 생성 클라이언트·MSW 처리기는 구현이 openapi에 경로를 더하고 gen을 돌린 뒤 생긴다(그 전에는 이 시험이 실패하는 것이 의도다).
-const msw = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.msw.ts');
+// 생성 클라이언트는 구현이 openapi에 경로를 더하고 gen을 돌린 뒤 생긴다(그 전에는 이 시험이 실패하는 것이 의도다).
+const operations = read('../../../../../../packages/api-client/src/gen/operations.ts');
+const openapi = read('../../../../../../docs/api/openapi.yaml');
 /** 패널에서 생성 호출 한 번이 있는 자리부터 n글자 */
 const around = (src, needle, n) => {
   const at = src.indexOf(needle);
@@ -65,11 +66,11 @@ const around = (src, needle, n) => {
 };
 
 test('N-T30 ⑬-d 다시 열기는 생성 클라이언트의 createOpsNotificationCsCaseRetry를 부르고 202·409·404에 정한 글을 보인 뒤 목록을 다시 읽는다', async () => {
-  // 생성 함수(POST)와 MSW 처리기(미리보기·브라우저 확인의 가짜 API, 202)
+  // 생성 함수(POST)와 계약의 경로·성공 답(202)
   assert.equal(methodOf('createOpsNotificationCsCaseRetry'), 'POST');
-  const handler = around(msw, 'export const getCreateOpsNotificationCsCaseRetryMockHandler', 1_500);
-  assert.match(handler, /'\*\/v1\/ops\/notification-deliveries\/:deliveryId\/cs-case-retries'/);
-  assert.match(handler, /status: 202/);
+  assert.match(operations, /createOpsNotificationCsCaseRetry: \{[^}]*path: "\/v1\/ops\/notification-deliveries\/\{deliveryId\}\/cs-case-retries"/);
+  const [contract] = around(openapi, '\n  /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries:', 6_000).slice(1).split(/\n  \//);
+  assert.match(contract, /\n        '202':/);
 
   // 패널은 생성 호출만 쓰고, 본문 없이 X-Requested-With만 단다(재인증·Idempotency-Key 없음, notify §4.10.1)
   assert.match(panel, /const \{ createOpsNotificationCsCaseRetry \} = await ops\(\)/);

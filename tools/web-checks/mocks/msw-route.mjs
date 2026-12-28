@@ -1,4 +1,4 @@
-// Playwright가 가로챈 요청을 MSW 처리기로 답한다(ADR-0632). 업무 내용은 모른다.
+// Playwright가 가로챈 요청을 MSW 처리기로 답한다(ADR-0634). 업무 내용은 모른다.
 import { getResponse, HttpResponse } from 'msw';
 
 /** 사전 요청이 묻는 머리와 메서드를 그대로 허용한다. 좁은 목록이 필요한 대역은 cors로 덮는다 */

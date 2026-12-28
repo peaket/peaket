@@ -51,7 +51,7 @@ pnpm --filter @peaket/web demo      # http://localhost:3000
    - 로그아웃은 대기실 개발 서버가 `/logout`을 흉내 낸다(같은 출처 POST만 303으로 웹 홈).
    - 공연 상세 → 대기실(ADR-0211): 소비자 웹 개발 서버가 대기실 경로(`/queue/{id}`·`/shop/{id}/queue`)와 `/_q/*`를 대기실 개발 서버로 넘겨 같은 출처로 흉내 낸다(넘길 곳 `PEAKET_DEV_QUEUE_ROOM_ORIGIN`, 기본 `http://localhost:3004`). 그래서 두 서버를 함께 띄우고 `http://localhost:3000/events/<회차 ID>`에서 [대기열 들어가기]를 누르면 사전 검증 뒤 3000의 `/queue/<회차 ID>`로 간다. 소비자 웹은 위 2번 환경값에 `NEXT_PUBLIC_QUEUE_ORIGIN=http://127.0.0.1:4010 NEXT_PUBLIC_QUEUE_FILES_ORIGIN=http://127.0.0.1:4010`을 더하고, `PEAKET_CSP_ORIGINS`에 `"queue":"http://127.0.0.1:4010","queueFiles":"http://127.0.0.1:4010"`을 더한다. 사전 검증은 `queuePreverify=normal|identity|not-found|down|unauthorized`(down은 회차마다 한 번 503). 사람 확인 도구는 추가 검증 화면에서 동의한 뒤에만 뜨고, 개발 서버는 흉내를 쓴다(주소에 `?hc=fail`이면 실패).
 6. 고정 자료(`apps/web/scripts/mock-api/cards.json`)가 계약 Zod를 지나는지는 `pnpm --filter @peaket/web test`가 본다. 계약을 바꾸면 고정 자료도 고친다.
-7. 가짜 API에 경로를 더하거나 고칠 때는 `apps/web/scripts/mock-api/<기능>/`에 MSW 처리기로 쓴다. 본보기는 `tickets/`이고 규칙은 ADR-0632다. 기능을 잇는 곳은 `server.ts`다. 화면 검사(Playwright)가 요청을 가로채 답할 때는 `tools/web-checks/mocks/`의 연결부와 공용 대역을 쓴다.
+7. 가짜 API에 경로를 더하거나 고칠 때는 `apps/web/scripts/mock-api/<기능>/`에 MSW 처리기로 쓴다. 본보기는 `tickets/`이고 규칙은 ADR-0634다. 기능을 잇는 곳은 `server.ts`다. 화면 검사(Playwright)가 요청을 가로채 답할 때는 `tools/web-checks/mocks/`의 연결부와 공용 대역을 쓴다.
 
 | 환경값 | 뜻 |
 | --- | --- |

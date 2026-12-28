@@ -1,4 +1,4 @@
-// 진짜 WebSocket 연결을 MSW ws 처리기에 잇는 연결부(ADR-0632 결정 7). 업무 내용은 모른다.
+// 진짜 WebSocket 연결을 MSW ws 처리기에 잇는 연결부(ADR-0634 결정 7). 업무 내용은 모른다.
 // MSW의 WebSocketHandler.run에 넘기는 모양에 기댄다. MSW 판을 올리면 FE-T11로 확인한다
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';

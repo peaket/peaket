@@ -1,4 +1,4 @@
-# ADR-0632: 가짜 API를 MSW 처리기로 통일하고 기능별 폴더로 나눈다 (2026-12-28)
+# ADR-0634: 가짜 API를 MSW 처리기로 통일하고 기능별 폴더로 나눈다 (2026-12-28)
 
 - **상태**: 채택(2026-12-28, 소유자가 방향과 진행을 정함, 세부는 추천 적용)
 - **관련**: [ADR-0199](0199-screens-first-contract-mock-api-home-data-image-derivatives.md) 결정 2(이 ADR이 바꾼다), [ADR-0196](0196-api-client-generated-operations-orval-hooks-msw.md), [ADR-0336](0336-wallet-device-key-server-registration-and-cache-version.md), [apps/README.md](../../apps/README.md)
@@ -31,7 +31,7 @@
 5. **TypeScript로 쓴다.** Node가 그대로 돌릴 수 있게 지울 수 있는 타입 문법만 쓴다. `pnpm --filter @peaket/web typecheck`가 함께 본다. 시연 목록(`demo-*.mjs`)은 대부분 자료라 JavaScript로 두고 처리기만 바꿨다.
 6. **화면 검사의 대역도 같은 처리기로 쓴다.** `tools/web-checks/mocks/`에 Playwright가 가로챈 요청을 처리기로 답하는 연결부(`msw-route.mjs`)와 스캐너·관제의 공용 대역을 둔다. 같은 응답을 검사마다 적지 않는다. 화면마다 다른 답만 그 검사가 처리기로 더한다.
 7. **좌석 WebSocket은 `ws` 패키지로 연결을 받아 MSW `ws` 처리기에 잇는다.** MSW만으로는 실제 연결을 받거나 401로 거절할 수 없다. 이 부분(`shared/ws-bridge.ts`)은 MSW의 내부 모양에 기대므로 판을 올릴 때 FE-T11로 확인한다.
-8. **무작위 값을 내는 자동 생성 처리기(`packages/api-client/src/gen/**/*.msw.ts`)는 따로 지운다.** 쓰는 곳은 api-client 시험 둘뿐이다.
+8. **무작위 값을 내는 자동 생성 처리기(`packages/api-client`의 `*.msw.ts`)와 `@peaket/api-client/mocks`를 지운다.** 화면이 쓰지 않았고, 기대던 시험은 계약의 응답 스키마로 본다. 손으로 띄우던 파트너 가짜 서버(`tools/web-checks/partner-api`)도 지운다. 맡던 경로가 모두 실제 서버에 있다.
 
 ## 결과
 

@@ -1,4 +1,4 @@
-// 가짜 API 서버: 기능들을 잇고(ADR-0632), 모든 요청에 함께 걸리는 일(로컬 확인·CORS·검사 기록·상태 바꾸기)을 한다
+// 가짜 API 서버: 기능들을 잇고(ADR-0634), 모든 요청에 함께 걸리는 일(로컬 확인·CORS·검사 기록·상태 바꾸기)을 한다
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { http, HttpResponse } from 'msw';
 import { GW_FAN_API_CORS, GW_PARTNER_API_ALLOW_HEADERS } from '../gateway-cors.mjs';

@@ -1,4 +1,4 @@
-// 가짜 API의 기능 하나가 서버에 내놓는 것(ADR-0632)
+// 가짜 API의 기능 하나가 서버에 내놓는 것(ADR-0634)
 import type { HttpHandler } from 'msw';
 
 export type Feature = {

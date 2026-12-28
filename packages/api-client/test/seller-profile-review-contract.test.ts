@@ -1,17 +1,12 @@
-// F-07-9 T1 판매자 정보 변경 검토 계약·생성물·MSW 처리기 시험. 실행: pnpm --filter @peaket/api-client test
-// 새 경로의 본문(decision·reason 1~500)·역할·멱등 키 없음·응답 모양과 생성 모델, MSW 처리기를 본다.
+// F-07-9 T1 판매자 정보 변경 검토 계약·생성물 시험. 실행: pnpm --filter @peaket/api-client test
+// 새 경로의 본문(decision·reason 1~500)·역할·멱등 키 없음·응답 모양과 생성 모델을 본다.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setupServer } from 'msw/node';
 import { parse } from 'yaml';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { CreateOpsPromoterSellerProfileChangeDecisionBody } from '../../contracts/src/gen/openapi/ops';
+import { describe, expect, test } from 'vitest';
+import { CreateOpsPromoterSellerProfileChangeDecisionBody, CreateOpsPromoterSellerProfileChangeDecisionResponse, GetOpsPromoterResponse } from '../../contracts/src/gen/openapi/ops';
 import { GetPartnerSellerProfileResponse } from '../../contracts/src/gen/openapi/partner';
-import {
-  getCreateOpsPromoterSellerProfileChangeDecisionMockHandler,
-  getGetOpsPromoterMockHandler,
-} from '../src/gen/endpoints/ops/ops.msw';
 import { OPERATIONS } from '../src/gen/operations';
 import { PROBLEM_TYPES } from '../src/gen/problem-types';
 
@@ -22,35 +17,6 @@ const spec = parse(readFileSync(join(ROOT, 'docs/api/openapi.yaml'), 'utf8')) as
 };
 const PATH = '/v1/ops/promoters/{promoterId}/seller-profile-change-decisions/{requestId}';
 const post = spec.paths[PATH]!.post!;
-
-const server = setupServer(
-  getGetOpsPromoterMockHandler({
-    promoterId: 'prom-1',
-    legalName: '(주)피켓공연',
-    pendingSellerChange: {
-      requestId: 'req-1',
-      status: 'IN_REVIEW',
-      fields: ['phone'],
-      requestedAt: '2026-12-02T01:00:00.000Z',
-      identityReviewRequired: false,
-      changes: [{ field: 'phone', newValue: '02-1111-2222' }],
-      evidenceRef: '사업자등록증 2026-12',
-    },
-  }),
-  getCreateOpsPromoterSellerProfileChangeDecisionMockHandler({
-    promoterId: 'prom-1',
-    requestId: 'req-1',
-    status: 'APPLIED',
-    decidedAt: '2026-12-02T02:00:00.000Z',
-    reason: '사업자등록증과 대조했습니다',
-    fields: ['phone'],
-    seller: { legalName: '(주)피켓공연', representative: '김대표', address: '서울', phone: '02-1111-2222', email: 'seller@example.test', businessRegNo: '123-45-67890' },
-  }),
-);
-
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
 
 describe('F-07-9 T1-09 판매자 정보 변경 검토 계약', () => {
   test('F-07-9 T1-09 operator·commander만 부르고, decision·reason은 닫힌 본문이며 멱등 키를 받지 않는다', () => {
@@ -90,20 +56,32 @@ describe('F-07-9 T1-09 판매자 정보 변경 검토 계약', () => {
     expect('idempotent' in OPERATIONS.createOpsPromoterSellerProfileChangeDecision && OPERATIONS.createOpsPromoterSellerProfileChangeDecision.idempotent).toBe(false);
   });
 
-  test('F-07-9 T1-09 MSW 처리기가 pendingSellerChange와 결정 결과를 답한다', async () => {
-    const detail = await fetch('http://api.test/v1/ops/promoters/prom-1');
-    expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject({
-      pendingSellerChange: { requestId: 'req-1', status: 'IN_REVIEW', changes: [{ field: 'phone', newValue: '02-1111-2222' }], evidenceRef: '사업자등록증 2026-12' },
-    });
+  test('F-07-9 T1-09 생성된 응답 스키마는 pendingSellerChange와 결정 결과를 버리는 칸 없이 읽는다', () => {
+    const detail = {
+      promoterId: 'prom-1',
+      legalName: '(주)피켓공연',
+      pendingSellerChange: {
+        requestId: 'req-1',
+        status: 'IN_REVIEW',
+        fields: ['phone'],
+        requestedAt: '2026-12-02T01:00:00.000Z',
+        identityReviewRequired: false,
+        changes: [{ field: 'phone', newValue: '02-1111-2222' }],
+        evidenceRef: '사업자등록증 2026-12',
+      },
+    };
+    expect(GetOpsPromoterResponse.parse(detail)).toEqual(detail);
 
-    const decided = await fetch('http://api.test/v1/ops/promoters/prom-1/seller-profile-change-decisions/req-1', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ decision: 'APPLIED', reason: '사업자등록증과 대조했습니다' }),
-    });
-    expect(decided.status).toBe(200);
-    expect(await decided.json()).toMatchObject({ promoterId: 'prom-1', requestId: 'req-1', status: 'APPLIED', fields: ['phone'], seller: { phone: '02-1111-2222' } });
+    const decided = {
+      promoterId: 'prom-1',
+      requestId: 'req-1',
+      status: 'APPLIED',
+      decidedAt: '2026-12-02T02:00:00.000Z',
+      reason: '사업자등록증과 대조했습니다',
+      fields: ['phone'],
+      seller: { legalName: '(주)피켓공연', representative: '김대표', address: '서울', phone: '02-1111-2222', email: 'seller@example.test', businessRegNo: '123-45-67890' },
+    };
+    expect(CreateOpsPromoterSellerProfileChangeDecisionResponse.parse(decided)).toEqual(decided);
   });
 });
 

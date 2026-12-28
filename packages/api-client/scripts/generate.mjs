@@ -1,8 +1,7 @@
 // api-client 생성물(docs/frontend.md §2.2 '생성물'·§4.1, BUILD_ORDER BAS-041, ADR-0196). 계약(docs/api/openapi.yaml)에서 만든다.
 //   src/gen/operations.ts     작업 서술 표: 작업 이름 → 메서드·경로·호스트·작업 종류(시간 초과)·멱등 키·쿠키·If-Match·T=0·fetch 캐시
 //   src/gen/problem-types.ts  이름 붙은 오류 목록(openapi x-peaket-problem-types)
-//   src/gen/endpoints/**      orval이 만든 호출 함수(훅은 만들지 않는다, ADR-0603. 사용자 함수 src/orval-fetch.ts의 orvalFetch로 보낸다)과
-//                             MSW 2 처리기(*.msw.ts, faker 값. 화면 운영 묶음에는 넣지 않는다, FE-T21)
+//   src/gen/endpoints/**      orval이 만든 호출 함수(훅은 만들지 않는다, ADR-0603. 사용자 함수 src/orval-fetch.ts의 orvalFetch로 보낸다)
 //   src/gen/model/**          orval이 만든 요청·응답 TypeScript 형
 // 검사: test/generated.test.ts가 계약의 모든 작업과 커밋한 생성물을 대조하고, 임시 폴더에 다시 만들어 같은지 본다.
 // 사용: node scripts/generate.mjs           → 임시 폴더에 다 만든 뒤에만 src/gen/을 바꿔 넣는다(실패하면 그대로)
@@ -143,7 +142,6 @@ export async function generateAll(root, { openapi = OPENAPI } = {}) {
       client: 'fetch',
       httpClient: 'fetch',
       mode: 'tags-split',
-      mock: { generators: [{ type: 'msw' }] },
       // 경로 변수를 부호화한다(.. ? # 가 다른 작업으로 새지 않게, 새 맥락 리뷰 BAS-041)
       urlEncodeParameters: true,
       packageJson: join(PKG, 'package.json'),

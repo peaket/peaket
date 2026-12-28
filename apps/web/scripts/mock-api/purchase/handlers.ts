@@ -1,5 +1,5 @@
 // 가짜 API의 구매 세션 경로(ADR-0225·0228~0230·0254): 홀드·주문·결제·내 티켓.
-// 서명이 필요한 경로는 서명 확인이 강제 실패보다 먼저다(ADR-0632 결정 2)
+// 서명이 필요한 경로는 서명 확인이 강제 실패보다 먼저다(ADR-0634 결정 2)
 import { http, HttpResponse, type PathParams } from 'msw';
 import type { Feature } from '../shared/feature.ts';
 import { answeringRejections, problemsFrom, unauthorized } from '../shared/problem.ts';

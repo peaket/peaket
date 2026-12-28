@@ -1,4 +1,4 @@
-// 가짜 API의 입장용 휴대폰 등록 경로. 처리기는 강제 실패 → 요청 읽기 → 규칙 실행 → 응답 순서로 쓴다(ADR-0632).
+// 가짜 API의 입장용 휴대폰 등록 경로. 처리기는 강제 실패 → 요청 읽기 → 규칙 실행 → 응답 순서로 쓴다(ADR-0634).
 import { http, HttpResponse } from 'msw';
 // 패키지 이름으로 가져오면 계약을 먼저 build해야 한다. 가짜 API는 build 없이 바로 뜨도록 원본을 읽는다
 import { CreateTicketDeviceKeyBody } from '../../../../../packages/contracts/src/gen/openapi/tickets.ts';

@@ -53,7 +53,7 @@ const PROTOTYPE_EVERYWHERE = [
  */
 // proxy.ts·instrumentation.ts는 서버에서만 돌고 화면 린트(TS 해석기)를 받지 않는다. 운영 묶음의 MSW 글자는 FE-T21이 막는다
 const APP_RUNTIME_FILES = ['apps/**/src/**/*.{ts,tsx,js,mjs}', 'apps/web/app/**/*.{ts,tsx}', 'apps/partner/app/**/*.{ts,tsx}'];
-const MOCK_SOURCE = /^(?:msw(?:\/.*)?|@faker-js\/faker(?:\/.*)?|@peaket\/api-client\/mocks|.*\/scripts\/mock-api(?:\.mjs)?)$/;
+const MOCK_SOURCE = /^(?:msw(?:\/.*)?|@faker-js\/faker(?:\/.*)?|.*\/scripts\/mock-api(?:\.mjs)?)$/;
 const NO_MOCKS_IN_APPS = {
   files: APP_RUNTIME_FILES,
   ignores: ['**/*.test.*', '**/*.spec.*', '**/*.stories.*'],
@@ -62,7 +62,6 @@ const NO_MOCKS_IN_APPS = {
       'error',
       {
         paths: [
-          { name: '@peaket/api-client/mocks', message: 'MSW 처리기는 시험·이야기만 가져온다(운영 묶음에 넣지 않는다, ADR-0196, FE-T21)' },
           { name: '@peaket/api-client', importNames: ['setOrvalClient'], message: 'api-client 클라이언트는 shared/api 한 곳에서만 꽂는다(ADR-0199 결정 3)' },
         ],
         patterns: [{ group: ['msw', 'msw/*', '@faker-js/faker', '@faker-js/faker/*', '**/scripts/mock-api', '**/scripts/mock-api.mjs'], message: '목업·가짜 값 도구는 운영 코드가 가져오지 않는다(ADR-0199 결정 2, FE-T21)' }],

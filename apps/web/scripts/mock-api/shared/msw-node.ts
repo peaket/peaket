@@ -1,4 +1,4 @@
-// MSW 처리기의 답을 Node HTTP 응답으로 내는 연결부(ADR-0632). 업무 내용은 모른다.
+// MSW 처리기의 답을 Node HTTP 응답으로 내는 연결부(ADR-0634). 업무 내용은 모른다.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
