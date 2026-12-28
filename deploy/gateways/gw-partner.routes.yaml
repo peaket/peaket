@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 aae9e2cdfa47195e07923d59a639fc49940bc76ad1d0326ab0b4aeb00f5cecc1
+# openapi info.version 1.0.0-draft · 계약 sha256 271cc635b27b13ecd94b5b75898d467d367ccee6219ddc92f69dc02c07307895
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -982,6 +982,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/partner/merch-order-items/[^/]+/inbound-shipment
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/merch-order-items/[^/]+/inbound-shipment
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/partner/merch-order-items/[^/]+/shipment
           method: PUT
         - path:
@@ -1116,14 +1124,6 @@ spec:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+/images/[^/]+
           method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/images/[^/]+
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1162,6 +1162,14 @@ spec:
     - partner-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/images/[^/]+
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-eligibility-lists
+          method: GET
         - path:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+/sale-eligibility-lists

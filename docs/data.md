@@ -2188,10 +2188,10 @@ erDiagram
         uuid payment_id "payment-svc 결제 원장 ID(승인 명령 답). 결제 취소(미수령 등)에 쓴다(추천 적용 2026-11-18, BAT-600 계획, ADR-0299)"
         text pg_store "STANDARD|ESCROW, 결제 상점(굿즈 택배만 에스크로 상점, POL-014)"
         bool escrow "구매자가 결제대금예치를 골랐는지"
-        text consent_version "택배(DELIVERY) 주문만. 판매자 제공 동의(SCR-015 ⑨)에 보인 고지 문안의 판. 동의 일시는 ordered_at(ADR-0089)"
-        text recipient_name "DELIVERY만. 수령인 성명. 대금결제·재화 공급 기록으로 5년(docs/security/data-classification.md '굿즈 배송지')"
-        text recipient_phone "DELIVERY만. 수령인 연락처"
-        text delivery_address "DELIVERY만. 배송 주소. 우편번호(5자리)·기본 주소·상세 주소를 이 한 칸에 함께 담는다(openapi MerchDelivery, 추천 적용 2026-10-30). 판매자에게는 제공 동의 범위 안에서 준다(ADR-0062)"
+        text consent_version "택배(DELIVERY) 주문과 현장 수령 반품의 수거지(ADR-0630). 판매자 제공 동의(SCR-015 ⑨)에 보인 고지 문안의 판. 동의 일시는 ordered_at(ADR-0089)"
+        text recipient_name "DELIVERY의 수령인 성명. PICKUP은 반품할 때 받은 수거지의 이름(ADR-0630). 대금결제·재화 공급 기록으로 5년(docs/security/data-classification.md '굿즈 배송지')"
+        text recipient_phone "수령인 연락처. PICKUP은 수거지의 연락처(ADR-0630)"
+        text delivery_address "DELIVERY의 배송 주소. PICKUP은 반품의 수거지(ADR-0630). 우편번호(5자리)·기본 주소·상세 주소를 이 한 칸에 함께 담는다(openapi MerchDelivery, 추천 적용 2026-10-30). 판매자에게는 제공 동의 범위 안에서 준다(ADR-0062)"
         uuid pickup_slot_id "PICKUP만. 고른 현장 수령 시간대(pickup_slot.id). CHECK ((fulfillment = 'PICKUP') = (pickup_slot_id IS NOT NULL)) [가정](openapi MerchOrderCreatePickup의 pickupSlotId, 추천 적용 2026-10-30)"
         timestamptz purchase_confirmed_at "에스크로 구매 확정(결제사 상태, 3영업일 무선택이면 자동)"
         uuid event_id "연결 회차(있을 때)"
@@ -2218,7 +2218,7 @@ erDiagram
         timestamptz delivered_at "배송 완료 기록, 택배 반품 기한의 기준(POL-016 §1.4)"
         timestamptz picked_up_at "교환권 확인(현장 수령), 반품 기한의 기준"
         text return_reason "CHANGE_OF_MIND|DEFECT_OR_MISMATCH(단순 변심, 상품 이상·설명과 다름)"
-        text return_tracking_no "반품 송장(선택). 판매자가 넣는 값으로 옮긴다(ADR-0539, 아직 구현하지 않음). 팬 화면은 이 값을 받지 않는다(ADR-0628)"
+        text return_tracking_no "반품 송장(선택, 택배사 코드:번호). 판매자가 넣고 팬은 주문 상세에서 본다(ADR-0630)"
         int return_fee "반품을 요청할 때 적은 반품 배송비(단순 변심만, 원). 구매자가 택배비를 냈다고 판매자가 고르면 0(0156, ADR-0628)"
         timestamptz return_accepted_at "CS가 반품을 인정한 때(ADR-0628)"
         timestamptz return_case_at "도착 확인이 늦어 CS에 넘긴 때. 한 번만 넘긴다(ADR-0628)"
@@ -3682,7 +3682,7 @@ erDiagram
   - `product_type`: `code` 기본 키, `latest_schema_version`, `enabled`. 배포 때 넣는 행이고 처음 행은 `MERCH`·`PARKING`(판 1)이다.
   - `merch_payment_attempt`: 굿즈 주문의 결제 시도(주문 ID, 순번, 결제사, 수단, 상태 `READY`·`ACCEPTED`·`SUPERSEDED`·`EXPIRED`·`FAILED`, 만든 시각·접수 시각). 주문마다 `READY` 하나와 `ACCEPTED` 하나의 부분 유일 인덱스를 둔다.
   - `merch_confirm_job`: 승인 명령 작업(주문 ID 기본 키, 결제 참조, 인증 시각, 보냄 여부, 다음 시각). 결과를 반영하는 트랜잭션이 지운다. 결제 참조(토스 결제 키, 포트원 결제 토큰)는 결과가 정해지면 행과 함께 사라지고 로그에 싣지 않는다.
-  - `merch_refund`: 굿즈 결제 취소 요청(ID가 결제 취소 ID, 주문 ID, 금액, 사유, 상태 `REQUESTED`·`CANCEL_PENDING`·`CANCELLED`·`REJECTED`, 다음 시각). 종류(`kind`) `UNCLAIMED`(미수령)·`USER_CANCEL`(구매자 취소)·`RETURN`(반품), 다시 부른 횟수(`attempts`), 값 없는 실패 이름표(`fail_reason`: `REFUND_ACCOUNT_REQUIRED`·`PG_REJECTED`·`RETRY_EXHAUSTED`), 계좌를 기다리기 시작한 시각(`account_required_at`, 있으면 자동 재시도를 멈춘다)을 더한다. 계좌 다시 받기(추천 적용 2026-11-20, BAT-425, ADR-0316 결정 5)로 새 행을 만들면 `replaces_refund_id`가 옛 행을 가리킨다(자기 참조, nullable). 옛 행은 `REJECTED` 그대로 두고, 옛 행 하나는 새 행 하나로만 대신한다(`replaces_refund_id is not null` 부분 유일 인덱스 `merch_refund_replaces_uq`). 새 행의 `id`는 화면에 보이는 취소 ID이고, 결제사 취소 ID는 사슬 첫 행의 ID라 멱등키는 `cancel-{첫 ID}-a{n}`이다. 결과를 모른 적이 있는 항목을 같은 묶음·금액으로 새로 취소해도 같은 사슬로 잇는다(추천 적용 2026-12-17, ADR-0474 결정 5·6). 운영 결제 도구(2026-12-18, ADR-0477)는 사슬 끝 `REJECTED`(`RETRY_EXHAUSTED`·`PG_REJECTED`)를 같은 사슬·같은 시도로 `REQUESTED`·`attempts=0`·`fail_reason` 빔·`next_at=지금`으로 되살려 자동 재시도가 같은 멱등키로 부르게 하거나, 결제사 확인 뒤 `CANCELLED`·항목 `REFUNDED`·`refunded_amount`로 닫고 `merch_refund_op`에 결과를 남긴다. 계좌 값은 어느 칸에도 두지 않는다(추천 적용 2026-11-19, BAT-605, ADR-0315). 반품 환급은 뺀 반품 배송비(`return_fee`)와 그것을 실은 상품 정산서(`return_fee_statement_id`)를 함께 적는다(0156, ADR-0628).
+  - `merch_refund`: 굿즈 결제 취소 요청(ID가 결제 취소 ID, 주문 ID, 금액, 사유, 상태 `REQUESTED`·`CANCEL_PENDING`·`CANCELLED`·`REJECTED`, 다음 시각). 종류(`kind`) `UNCLAIMED`(미수령)·`USER_CANCEL`(구매자 취소)·`RETURN`(반품), 다시 부른 횟수(`attempts`), 값 없는 실패 이름표(`fail_reason`: `REFUND_ACCOUNT_REQUIRED`·`PG_REJECTED`·`RETRY_EXHAUSTED`), 계좌를 기다리기 시작한 시각(`account_required_at`, 있으면 자동 재시도를 멈춘다)을 더한다. 계좌 다시 받기(추천 적용 2026-11-20, BAT-425, ADR-0316 결정 5)로 새 행을 만들면 `replaces_refund_id`가 옛 행을 가리킨다(자기 참조, nullable). 옛 행은 `REJECTED` 그대로 두고, 옛 행 하나는 새 행 하나로만 대신한다(`replaces_refund_id is not null` 부분 유일 인덱스 `merch_refund_replaces_uq`). 새 행의 `id`는 화면에 보이는 취소 ID이고, 결제사 취소 ID는 사슬 첫 행의 ID라 멱등키는 `cancel-{첫 ID}-a{n}`이다. 결과를 모른 적이 있는 항목을 같은 묶음·금액으로 새로 취소해도 같은 사슬로 잇는다(추천 적용 2026-12-17, ADR-0474 결정 5·6). 운영 결제 도구(2026-12-18, ADR-0477)는 사슬 끝 `REJECTED`(`RETRY_EXHAUSTED`·`PG_REJECTED`)를 같은 사슬·같은 시도로 `REQUESTED`·`attempts=0`·`fail_reason` 빔·`next_at=지금`으로 되살려 자동 재시도가 같은 멱등키로 부르게 하거나, 결제사 확인 뒤 `CANCELLED`·항목 `REFUNDED`·`refunded_amount`로 닫고 `merch_refund_op`에 결과를 남긴다. 계좌 값은 어느 칸에도 두지 않는다(추천 적용 2026-11-19, BAT-605, ADR-0315). 반품 환급은 뺀 반품 배송비(`return_fee`)와 그것을 실은 상품 정산서(`return_fee_statement_id`)를 함께 적는다(0156, ADR-0628). 끝난 반품 환급이 기한(받은 날부터 3영업일)을 넘겼는지 한 번 본 때는 `late_checked_at`이다(0159, ADR-0630).
   - `merch_refund_item`: 환급 행과 항목의 자리(환급 ID, 항목 ID, 끝난 시각 `resolved_at`). `resolved_at is null`인 행에 대해서만 `item_id` 부분 유일 인덱스를 두어 항목 하나에 진행 중 환급 하나를 DB가 보장한다. 끝난 환급은 `resolved_at`을 채워 같은 항목의 다음 환급을 받는다.
   - `pickup_slot`: 위 ERD 그대로 마이그레이션으로 만든다.
   - `merch_order.status`는 정본 값(`CREATED`·`AWAITING_DEPOSIT`·`PAID`·`EXPIRED`·`FAILED`)으로 바꾸고, BAT-610 코드에만 있던 `PENDING`·`CANCELLED`·`REFUNDED`는 `CREATED`·`PAID`로 옮긴다(취소·환급은 항목 상태다). 같은 코드의 `buyer_name`·`buyer_phone`은 NULL 허용으로 바꾸고 새 주문은 채우지 않는다.

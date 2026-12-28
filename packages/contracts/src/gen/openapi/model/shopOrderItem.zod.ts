@@ -31,7 +31,8 @@ export const ShopOrderItem = zod.object({
   "returnDueAt": zod.iso.datetime({"offset":true}).nullish().describe('단순 변심 반품 기한(받은 날 + 7일)'),
   "defectReturnDueAt": zod.iso.datetime({"offset":true}).nullish().describe('상품 이상·설명과 다름의 반품 기한(받은 날 + 3개월)'),
   "returnReason": zod.union([zod.literal('CHANGE_OF_MIND'),zod.literal('DEFECT_OR_MISMATCH'),zod.literal(null)]).nullish(),
-  "returnTrackingNo": zod.string().nullish()
+  "returnTrackingNo": zod.string().nullish().describe('반품 송장 번호(판매자가 넣는다)'),
+  "returnCarrier": zod.string().nullish().describe('반품 송장의 택배사 코드')
 })).describe('굿즈 주문 항목의 상세 줄')
 
 export type ShopOrderItem = zod.input<typeof ShopOrderItem>;

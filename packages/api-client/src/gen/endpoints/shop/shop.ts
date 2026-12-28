@@ -708,6 +708,11 @@ export type createShopOrderReturnResponse415 = {
   status: 415
 }
 
+export type createShopOrderReturnResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createShopOrderReturnResponse429 = {
   data: TooManyRequestsResponse
   status: 429
@@ -716,7 +721,7 @@ export type createShopOrderReturnResponse429 = {
 export type createShopOrderReturnResponseSuccess = (createShopOrderReturnResponse200) & {
   headers: Headers;
 };
-export type createShopOrderReturnResponseError = (createShopOrderReturnResponse400 | createShopOrderReturnResponse401 | createShopOrderReturnResponse404 | createShopOrderReturnResponse409 | createShopOrderReturnResponse415 | createShopOrderReturnResponse429) & {
+export type createShopOrderReturnResponseError = (createShopOrderReturnResponse400 | createShopOrderReturnResponse401 | createShopOrderReturnResponse404 | createShopOrderReturnResponse409 | createShopOrderReturnResponse415 | createShopOrderReturnResponse422 | createShopOrderReturnResponse429) & {
   headers: Headers;
 };
 

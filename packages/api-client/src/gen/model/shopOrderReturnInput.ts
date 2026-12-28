@@ -9,6 +9,8 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { MerchDelivery } from './merchDelivery';
+import type { ShopOrderReturnInputConsents } from './shopOrderReturnInputConsents';
 import type { ShopOrderReturnInputReason } from './shopOrderReturnInputReason';
 
 /**
@@ -28,4 +30,8 @@ export interface ShopOrderReturnInput {
      * @maxLength 64
      */
   returnTrackingNo?: string;
+  /** 현장에서 받은 상품을 택배가 가지러 갈 이름·주소. 현장 수령 주문에만 받고 그때는 필수다(없으면 422 return-pickup-required). 택배 주문은 배송지로 가므로 받지 않는다(보내면 버린다). 연락처는 계정에 등록한 번호로 채운다(ADR-0503·0630) */
+  pickup?: MerchDelivery;
+  /** pickup을 판매자에게 주는 데 대한 동의. pickup을 보내면 필수다(없으면 422 consent-required, 판이 다르면 422 consent-version-outdated) */
+  consents?: ShopOrderReturnInputConsents;
 }

@@ -476,6 +476,7 @@ export type OperationId =
   | 'putPartnerDraftImage'
   | 'putPartnerEventDevicePlacement'
   | 'putPartnerEventEntryPolicy'
+  | 'putPartnerMerchOrderItemReturnShipment'
   | 'putPartnerMerchOrderItemShipment'
   | 'putPartnerPayoutAccount'
   | 'putPartnerProductionSeatmap'
@@ -976,6 +977,7 @@ export const OPERATIONS = {
   putPartnerDraftImage: {operationId: "putPartnerDraftImage",method: "PUT",path: "/v1/partner/drafts/{draftId}/images/{imageKey}",host: "partner-api",kind: "upload",cookie: true},
   putPartnerEventDevicePlacement: {operationId: "putPartnerEventDevicePlacement",method: "PUT",path: "/v1/partner/events/{eventId}/device-placements/{deviceId}",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerEventEntryPolicy: {operationId: "putPartnerEventEntryPolicy",method: "PUT",path: "/v1/partner/events/{eventId}/entry-policy",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
+  putPartnerMerchOrderItemReturnShipment: {operationId: "putPartnerMerchOrderItemReturnShipment",method: "PUT",path: "/v1/partner/merch-order-items/{itemId}/inbound-shipment",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerMerchOrderItemShipment: {operationId: "putPartnerMerchOrderItemShipment",method: "PUT",path: "/v1/partner/merch-order-items/{itemId}/shipment",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerPayoutAccount: {operationId: "putPartnerPayoutAccount",method: "PUT",path: "/v1/partner/payout-account",host: "partner-api",kind: "write",cookie: true,ifMatch: true},
   putPartnerProductionSeatmap: {operationId: "putPartnerProductionSeatmap",method: "PUT",path: "/v1/partner/productions/{productionId}/seatmap",host: "partner-api",kind: "write",cookie: true,ifMatch: true},

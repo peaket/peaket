@@ -17,13 +17,34 @@ export const createShopOrderReturnBodyItemIdsMax = 20;
 
 export const createShopOrderReturnBodyReturnTrackingNoMax = 64;
 
+export const createShopOrderReturnBodyPickupRecipientNameMax = 50;
+
+export const createShopOrderReturnBodyPickupRecipientPhoneRegExp = new RegExp('^[0-9]{8,12}$');
+export const createShopOrderReturnBodyPickupPostalCodeRegExp = new RegExp('^[0-9]{5}$');
+export const createShopOrderReturnBodyPickupAddressMax = 200;
+
+export const createShopOrderReturnBodyPickupAddressDetailMax = 100;
+
+export const createShopOrderReturnBodyConsentsConsentVersionMax = 32;
+
 
 export const CreateShopOrderReturnBody = zod.object({
   "itemIds": zod.array(zod.string().max(createShopOrderReturnBodyItemIdsItemMax)).min(1).max(createShopOrderReturnBodyItemIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }),
   "reason": zod.enum(['CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH']).describe('단순 변심, 상품 이상·설명과 다름'),
-  "returnTrackingNo": zod.string().max(createShopOrderReturnBodyReturnTrackingNoMax).optional().describe('반품 송장(선택). 64자 상한은 [가정]')
+  "returnTrackingNo": zod.string().max(createShopOrderReturnBodyReturnTrackingNoMax).optional().describe('반품 송장(선택). 64자 상한은 [가정]'),
+  "pickup": zod.object({
+  "recipientName": zod.string().min(1).max(createShopOrderReturnBodyPickupRecipientNameMax).describe('받는 분 성명'),
+  "recipientPhone": zod.string().regex(createShopOrderReturnBodyPickupRecipientPhoneRegExp).optional().describe('쓰지 않는다(옛 화면 호환). 받는 분 연락처는 서버가 주문한 계정에 등록한 휴대폰 번호로 채운다(ADR-0503)'),
+  "postalCode": zod.string().regex(createShopOrderReturnBodyPickupPostalCodeRegExp).describe('우편번호 5자리(2015-08-01부터 쓰는 국가기초구역 번호, 인터넷우체국 우편번호 안내 2026-10-30 확인)'),
+  "address": zod.string().min(1).max(createShopOrderReturnBodyPickupAddressMax).describe('주소 찾기로 고른 기본 주소'),
+  "addressDetail": zod.string().max(createShopOrderReturnBodyPickupAddressDetailMax).optional().describe('상세 주소(동·호수 등). 없으면 뺀다')
+}).strict().optional().describe('현장에서 받은 상품을 택배가 가지러 갈 이름·주소. 현장 수령 주문에만 받고 그때는 필수다(없으면 422 return-pickup-required). 택배 주문은 배송지로 가므로 받지 않는다(보내면 버린다). 연락처는 계정에 등록한 번호로 채운다(ADR-0503·0630)'),
+  "consents": zod.object({
+  "provisionToSeller": zod.boolean().optional(),
+  "consentVersion": zod.string().max(createShopOrderReturnBodyConsentsConsentVersionMax).optional()
+}).strict().optional().describe('pickup을 판매자에게 주는 데 대한 동의. pickup을 보내면 필수다(없으면 422 consent-required, 판이 다르면 422 consent-version-outdated)')
 }).strict().describe('반품 요청 본문(docs/design/d5 §5.29 반품 대화상자). 계좌는 받지 않는다(환급이 나중이라 저장해야 하는데 저장하지 않는다, POL-014)')
 
 export type CreateShopOrderReturnBody = zod.input<typeof CreateShopOrderReturnBody>;

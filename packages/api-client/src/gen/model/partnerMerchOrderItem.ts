@@ -55,6 +55,11 @@ export interface PartnerMerchOrderItem {
   pickedUpAt?: string | null;
   /** @nullable */
   returnReason?: PartnerMerchOrderItemReturnReason;
+  /**
+     * 반품 송장의 택배사 코드
+     * @nullable
+     */
+  returnTrackingCarrier?: string | null;
   /** @nullable */
   returnTrackingNo?: string | null;
   /** @nullable */

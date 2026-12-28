@@ -34,6 +34,7 @@ export const PartnerMerchOrderItem = zod.object({
   "deliveredAt": zod.iso.datetime({"offset":true}).nullish(),
   "pickedUpAt": zod.iso.datetime({"offset":true}).nullish(),
   "returnReason": zod.union([zod.literal('CHANGE_OF_MIND'),zod.literal('DEFECT_OR_MISMATCH'),zod.literal(null)]).nullish(),
+  "returnTrackingCarrier": zod.string().nullish().describe('반품 송장의 택배사 코드'),
   "returnTrackingNo": zod.string().nullish(),
   "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
 }).describe('배송·반품 처리 목록의 한 줄(주문 항목). 받는 분은 가린 값만이고 주소는 싣지 않는다. docs/data.md merch_order_item')

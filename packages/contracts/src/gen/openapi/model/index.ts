@@ -852,6 +852,8 @@ export * from './putPartnerEventDevicePlacementBody.zod.js';
 export * from './putPartnerEventDevicePlacementHeaders.zod.js';
 export * from './putPartnerEventEntryPolicyBody.zod.js';
 export * from './putPartnerEventEntryPolicyHeaders.zod.js';
+export * from './putPartnerMerchOrderItemReturnShipmentBody.zod.js';
+export * from './putPartnerMerchOrderItemReturnShipmentHeaders.zod.js';
 export * from './putPartnerMerchOrderItemShipmentBody.zod.js';
 export * from './putPartnerMerchOrderItemShipmentHeaders.zod.js';
 export * from './putPartnerPayoutAccount200.zod.js';

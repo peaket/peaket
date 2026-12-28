@@ -2012,6 +2012,22 @@ export const coreV1Core: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 12
+                    },
+                    "received_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 13
+                    },
+                    "refunded_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 14
+                    },
+                    "refund_amount": {
+                      "type": "int64",
+                      "id": 15
+                    },
+                    "waited_for_account": {
+                      "type": "bool",
+                      "id": 16
                     }
                   }
                 },

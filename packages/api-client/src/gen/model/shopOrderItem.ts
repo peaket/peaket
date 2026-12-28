@@ -45,6 +45,14 @@ export type ShopOrderItem = ShopOrderItemBrief & ({
   defectReturnDueAt?: string | null;
   /** @nullable */
   returnReason?: ShopOrderItemReturnReason;
-  /** @nullable */
+  /**
+     * 반품 송장 번호(판매자가 넣는다)
+     * @nullable
+     */
   returnTrackingNo?: string | null;
+  /**
+     * 반품 송장의 택배사 코드
+     * @nullable
+     */
+  returnCarrier?: string | null;
 });

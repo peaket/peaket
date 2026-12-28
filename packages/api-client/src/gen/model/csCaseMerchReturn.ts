@@ -11,6 +11,7 @@
  */
 import type { CsCaseMerchReturnDecisionsItem } from './csCaseMerchReturnDecisionsItem';
 import type { CsCaseMerchReturnItemStatus } from './csCaseMerchReturnItemStatus';
+import type { CsCaseMerchReturnLateRefund } from './csCaseMerchReturnLateRefund';
 import type { CsCaseMerchReturnReason } from './csCaseMerchReturnReason';
 import type { CsCaseMerchReturnRejection } from './csCaseMerchReturnRejection';
 
@@ -37,4 +38,9 @@ export interface CsCaseMerchReturn {
   rejection: CsCaseMerchReturnRejection;
   /** 지금 고를 수 있는 판단. 비었으면 이미 끝난 반품이다 */
   decisions: CsCaseMerchReturnDecisionsItem[];
+  /**
+     * 끝난 환급이 받은 날부터 3영업일을 넘겼는지와 지연배상금(연 15%, 전자상거래법 §18②·시행령 §21의3, ADR-0630). 넘기지 않았으면 0일·0원이고, 환급이 끝나지 않았으면 null이다
+     * @nullable
+     */
+  lateRefund?: CsCaseMerchReturnLateRefund;
 }

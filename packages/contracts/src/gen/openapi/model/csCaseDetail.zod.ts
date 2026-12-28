@@ -120,7 +120,16 @@ export const CsCaseDetail = zod.object({
   "reasonCode": zod.enum(['DAMAGED_BY_BUYER', 'VALUE_LOST_BY_USE']),
   "evidence": zod.string()
 }).nullable().describe('판매자의 거절'),
-  "decisions": zod.array(zod.enum(['ACCEPT', 'DENY'])).describe('지금 고를 수 있는 판단. 비었으면 이미 끝난 반품이다')
+  "decisions": zod.array(zod.enum(['ACCEPT', 'DENY'])).describe('지금 고를 수 있는 판단. 비었으면 이미 끝난 반품이다'),
+  "lateRefund": zod.object({
+  "refundAmount": zod.int().describe('환급한 금액(원)'),
+  "receivedAt": zod.iso.datetime({"offset":true}).describe('판매자가 상품을 받은 때'),
+  "refundedAt": zod.iso.datetime({"offset":true}),
+  "dueDate": zod.iso.date().describe('환급했어야 하는 마지막 날(KST, 공휴일을 뺀 영업일)'),
+  "lateDays": zod.int(),
+  "interest": zod.int().describe('지연배상금(원). 원 미만은 올린다'),
+  "waitedForAccount": zod.boolean().describe('가상계좌 결제라 환급 계좌를 기다린 환급. 지연배상금을 줄 일인지 사람이 본다')
+}).nullish().describe('끝난 환급이 받은 날부터 3영업일을 넘겼는지와 지연배상금(연 15%, 전자상거래법 §18②·시행령 §21의3, ADR-0630). 넘기지 않았으면 0일·0원이고, 환급이 끝나지 않았으면 null이다')
 }).describe('CS가 판단할 굿즈 반품 한 건(ADR-0628). 구매자의 이름·연락처·주소는 싣지 않는다'),zod.null()]).optional().describe('굿즈 반품 건(DISPUTE·RETURN_DELAYED 가운데 category MERCH_RETURN)만. 읽지 못했거나 없으면 null이고 그 밖 건에는 칸이 없다(ADR-0628)'),
   "abuseHandover": zod.union([zod.object({
   "caseId": zod.uuid(),

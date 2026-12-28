@@ -468,6 +468,7 @@ export type ProblemType =
   | 'retention-hold-state-conflict'
   | 'retention-hold-target-erased'
   | 'retention-hold-unavailable'
+  | 'return-pickup-required'
   | 'review-already-written'
   | 'review-eligibility-unavailable'
   | 'review-event-cancelled'
@@ -1077,6 +1078,7 @@ export const PROBLEM_TYPES = {
   'retention-hold-state-conflict': { status: 409, title: "지금 상태에서는 할 수 없습니다" },
   'retention-hold-target-erased': { status: 409, title: "이미 지운 기록이라 보전할 수 없습니다" },
   'retention-hold-unavailable': { status: 503, title: "보전 표시를 지금 반영하지 못했습니다" },
+  'return-pickup-required': { status: 422, title: "상품을 가지러 갈 주소를 입력해 주세요" },
   'review-already-written': { status: 409, title: "이 회차의 후기를 이미 썼습니다" },
   'review-eligibility-unavailable': { status: 503, title: "후기 자격을 잠시 확인할 수 없습니다" },
   'review-event-cancelled': { status: 403, title: "취소된 회차에는 후기를 쓸 수 없습니다" },

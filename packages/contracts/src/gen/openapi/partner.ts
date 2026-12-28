@@ -4546,6 +4546,7 @@ export const ListPartnerMerchOrderItemsResponse = zod.object({
   "deliveredAt": zod.iso.datetime({"offset":true}).nullish(),
   "pickedUpAt": zod.iso.datetime({"offset":true}).nullish(),
   "returnReason": zod.union([zod.literal('CHANGE_OF_MIND'),zod.literal('DEFECT_OR_MISMATCH'),zod.literal(null)]).nullish(),
+  "returnTrackingCarrier": zod.string().nullish().describe('반품 송장의 택배사 코드'),
   "returnTrackingNo": zod.string().nullish(),
   "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
 }).describe('배송·반품 처리 목록의 한 줄(주문 항목). 받는 분은 가린 값만이고 주소는 싣지 않는다. docs/data.md merch_order_item')),
@@ -4553,7 +4554,7 @@ export const ListPartnerMerchOrderItemsResponse = zod.object({
 })
 
 /**
- * POL-016·023·037, FR-024, SCR-023, docs/planning/03 §3 '주문별 배송지는 동의 범위', docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 소속 파트너의 결제된 택배 주문만 준다. 동의 범위 항목(받는 분 이름·연락처·배송 주소)만 싣고 구매 계정·결제 값은 없다. 볼 때마다 주문 ID를 실은 개인정보 접속기록을 남기고(FR-064, audit.data-accessed), 기록하지 못하면 배송지를 주지 않는다. 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지나면 410이다. 항목마다 배송 완료일이 다르면 가장 늦은 항목으로 세고, 아직 보내지 않은 항목이 있으면 끝나지 않는다. 보내기 전에 취소된 항목은 세지 않는다(ADR-0531). [가정] 배송 완료 기록이 없으면 송장 등록일 + 14일을 배송 완료로 본다(settlement 정산 기준일과 같은 대체값). Cache-Control: no-store
+ * POL-016·023·037, FR-024, SCR-023, docs/planning/03 §3 '주문별 배송지는 동의 범위', docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 소속 파트너의 결제된 택배 주문과, 반품이 끝나지 않은 현장 수령 주문(이때 값은 구매자가 적은 수거지다, ADR-0630)만 준다. 동의 범위 항목(받는 분 이름·연락처·배송 주소)만 싣고 구매 계정·결제 값은 없다. 볼 때마다 주문 ID를 실은 개인정보 접속기록을 남기고(FR-064, audit.data-accessed), 기록하지 못하면 배송지를 주지 않는다. 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지나면 410이다. 항목마다 배송 완료일이 다르면 가장 늦은 항목으로 세고, 아직 보내지 않은 항목이 있으면 끝나지 않는다. 보내기 전에 취소된 항목은 세지 않는다(ADR-0531). [가정] 배송 완료 기록이 없으면 송장 등록일 + 14일을 배송 완료로 본다(settlement 정산 기준일과 같은 대체값). Cache-Control: no-store
  * @summary 주문별 배송지 보기(받는 분 이름·연락처·주소, 제3자 제공 동의 범위)
  */
 export const GetPartnerMerchOrderDeliveryParams = zod.object({
@@ -4590,6 +4591,37 @@ export const PutPartnerMerchOrderItemShipmentBody = zod.object({
 }).strict().describe('송장 등록 본문')
 
 export const PutPartnerMerchOrderItemShipmentResponse = zod.object({
+  "itemId": zod.uuid(),
+  "orderId": zod.uuid(),
+  "version": zod.int(),
+  "status": zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']),
+  "trackingCarrier": zod.string().nullish(),
+  "trackingNo": zod.string().nullish(),
+  "returnReceivedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('주문 항목 쓰기의 결과(개인정보 없음)')
+
+/**
+ * POL-016 §1.4, SCR-023, ADR-0539 결정 2, ADR-0630. 판매자가 부른 반품 택배의 송장이다. 반품 요청(RETURN_REQUESTED) 상태의 항목만 받고, 함께 요청한(한 상자로 오는) 항목에 같은 송장을 적는다. 항목 상태는 바꾸지 않는다. 구매자는 주문 상세에서 이 송장을 본다
+ * @summary 반품 송장 등록·고치기(선택)
+ */
+export const PutPartnerMerchOrderItemReturnShipmentParams = zod.object({
+  "itemId": zod.uuid()
+})
+
+export const PutPartnerMerchOrderItemReturnShipmentHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const putPartnerMerchOrderItemReturnShipmentBodyCarrierRegExp = new RegExp('^[A-Z0-9_]{2,30}$');
+export const putPartnerMerchOrderItemReturnShipmentBodyTrackingNoRegExp = new RegExp('^[0-9A-Za-z-]{8,30}$');
+
+
+export const PutPartnerMerchOrderItemReturnShipmentBody = zod.object({
+  "carrier": zod.string().regex(putPartnerMerchOrderItemReturnShipmentBodyCarrierRegExp).describe('택배사 코드 [가정]'),
+  "trackingNo": zod.string().regex(putPartnerMerchOrderItemReturnShipmentBodyTrackingNoRegExp).describe('송장 번호 [가정]')
+}).strict().describe('송장 등록 본문')
+
+export const PutPartnerMerchOrderItemReturnShipmentResponse = zod.object({
   "itemId": zod.uuid(),
   "orderId": zod.uuid(),
   "version": zod.int(),

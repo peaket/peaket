@@ -1218,6 +1218,13 @@ message GetMerchReturnResponse {
   string reject_evidence = 11;
   // 지금 할 수 있는 판단: ACCEPT|DENY
   repeated string decisions = 12;
+  // 판매자가 받은 때(CS가 인정해 받은 것으로 본 때 포함). 아직이면 없다
+  google.protobuf.Timestamp received_at = 13;
+  // 환급이 끝난 때와 금액(원). 끝나지 않았으면 없다(ADR-0630)
+  google.protobuf.Timestamp refunded_at = 14;
+  int64 refund_amount = 15;
+  // 가상계좌 결제라 환급 계좌를 기다린 환급
+  bool waited_for_account = 16;
 }
 
 message DecideMerchReturnRequest {

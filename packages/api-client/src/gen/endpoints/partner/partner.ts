@@ -5679,7 +5679,7 @@ export const getGetPartnerMerchOrderDeliveryUrl = (orderId: string,) => {
 }
 
 /**
- * POL-016·023·037, FR-024, SCR-023, docs/planning/03 §3 '주문별 배송지는 동의 범위', docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 소속 파트너의 결제된 택배 주문만 준다. 동의 범위 항목(받는 분 이름·연락처·배송 주소)만 싣고 구매 계정·결제 값은 없다. 볼 때마다 주문 ID를 실은 개인정보 접속기록을 남기고(FR-064, audit.data-accessed), 기록하지 못하면 배송지를 주지 않는다. 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지나면 410이다. 항목마다 배송 완료일이 다르면 가장 늦은 항목으로 세고, 아직 보내지 않은 항목이 있으면 끝나지 않는다. 보내기 전에 취소된 항목은 세지 않는다(ADR-0531). [가정] 배송 완료 기록이 없으면 송장 등록일 + 14일을 배송 완료로 본다(settlement 정산 기준일과 같은 대체값). Cache-Control: no-store
+ * POL-016·023·037, FR-024, SCR-023, docs/planning/03 §3 '주문별 배송지는 동의 범위', docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 소속 파트너의 결제된 택배 주문과, 반품이 끝나지 않은 현장 수령 주문(이때 값은 구매자가 적은 수거지다, ADR-0630)만 준다. 동의 범위 항목(받는 분 이름·연락처·배송 주소)만 싣고 구매 계정·결제 값은 없다. 볼 때마다 주문 ID를 실은 개인정보 접속기록을 남기고(FR-064, audit.data-accessed), 기록하지 못하면 배송지를 주지 않는다. 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지나면 410이다. 항목마다 배송 완료일이 다르면 가장 늦은 항목으로 세고, 아직 보내지 않은 항목이 있으면 끝나지 않는다. 보내기 전에 취소된 항목은 세지 않는다(ADR-0531). [가정] 배송 완료 기록이 없으면 송장 등록일 + 14일을 배송 완료로 본다(settlement 정산 기준일과 같은 대체값). Cache-Control: no-store
  * @summary 주문별 배송지 보기(받는 분 이름·연락처·주소, 제3자 제공 동의 범위)
  */
 export const getPartnerMerchOrderDelivery = async (orderId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerMerchOrderDeliveryResponseSuccess> => {
@@ -5761,6 +5761,82 @@ export const putPartnerMerchOrderItemShipment = async (itemId: string,
     return headers;
   };
 return orvalFetch<putPartnerMerchOrderItemShipmentResponseSuccess>(getPutPartnerMerchOrderItemShipmentUrl(itemId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(partnerMerchShipmentInput)
+  }
+);}
+
+
+export type putPartnerMerchOrderItemReturnShipmentResponse200 = {
+  data: PartnerMerchItemState
+  status: 200
+}
+
+export type putPartnerMerchOrderItemReturnShipmentResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putPartnerMerchOrderItemReturnShipmentResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerMerchOrderItemReturnShipmentResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putPartnerMerchOrderItemReturnShipmentResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type putPartnerMerchOrderItemReturnShipmentResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type putPartnerMerchOrderItemReturnShipmentResponseSuccess = (putPartnerMerchOrderItemReturnShipmentResponse200) & {
+  headers: Headers;
+};
+export type putPartnerMerchOrderItemReturnShipmentResponseError = (putPartnerMerchOrderItemReturnShipmentResponse401 | putPartnerMerchOrderItemReturnShipmentResponse404 | putPartnerMerchOrderItemReturnShipmentResponse409 | putPartnerMerchOrderItemReturnShipmentResponse412 | putPartnerMerchOrderItemReturnShipmentResponse428) & {
+  headers: Headers;
+};
+
+export const getPutPartnerMerchOrderItemReturnShipmentUrl = (itemId: string,) => {
+
+
+
+
+  return `/v1/partner/merch-order-items/${encodeURIComponent(String(itemId))}/inbound-shipment`
+}
+
+/**
+ * POL-016 §1.4, SCR-023, ADR-0539 결정 2, ADR-0630. 판매자가 부른 반품 택배의 송장이다. 반품 요청(RETURN_REQUESTED) 상태의 항목만 받고, 함께 요청한(한 상자로 오는) 항목에 같은 송장을 적는다. 항목 상태는 바꾸지 않는다. 구매자는 주문 상세에서 이 송장을 본다
+ * @summary 반품 송장 등록·고치기(선택)
+ */
+export const putPartnerMerchOrderItemReturnShipment = async (itemId: string,
+    partnerMerchShipmentInput: PartnerMerchShipmentInput, options?: Parameters<typeof orvalFetch>[1]): Promise<putPartnerMerchOrderItemReturnShipmentResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putPartnerMerchOrderItemReturnShipmentResponseSuccess>(getPutPartnerMerchOrderItemReturnShipmentUrl(itemId),
   {
     ...options,
     method: 'PUT',
