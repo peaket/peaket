@@ -11,6 +11,8 @@ base AS (
   FROM pg_temp.payment pay
   -- 결제 원장 order_kind가 TICKET인 결제만 본다. 굿즈·티켓 연동 부가 상품(MERCH)은 purchase 주문·발권이 없다(docs/verification.md §2.5, ADR-0299 결정 1, BAT-600)
   WHERE pay.approved_at IS NOT NULL AND pay.order_kind = 'TICKET'
+    -- 매표소 결제는 주문·발권 큐 없이 바로 팔린다. 그 어긋남은 P9가 센다(ADR-0648)
+    AND NOT EXISTS (SELECT 1 FROM pg_temp.walkup_sale w WHERE w.id = pay.order_id)
 ),
 p AS (
   SELECT b.id, b.order_id, b.amount, b.approved_at, b.resolved_at,

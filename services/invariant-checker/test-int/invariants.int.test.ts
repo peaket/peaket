@@ -108,9 +108,9 @@ const pgCharge = (o: { orderRef: string; pg?: 'TOSS' | 'PORTONE' | 'SIMULATOR'; 
 });
 
 describe('원본·기록이 없을 때', () => {
-  it('비어 있으면 19개가 모두 PASS다', async () => {
+  it('비어 있으면 20개가 모두 PASS다', async () => {
     const { run } = await check();
-    expect(run.results.map((r) => r.id)).toEqual(['Q1', 'Q2', 'S1', 'S2', 'S3', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    expect(run.results.map((r) => r.id)).toEqual(['Q1', 'Q2', 'S1', 'S2', 'S3', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'M1', 'M2', 'M3', 'M4', 'M5']);
     expect(run.results.every((r) => r.result === 'PASS')).toBe(true);
   });
 
@@ -128,7 +128,7 @@ describe('원본·기록이 없을 때', () => {
 
   it('원본 DB에 표가 없으면 그 표를 쓰는 불변식이 SKIPPED다', async () => {
     const { run } = await check({ payment: 'bare' });
-    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['P1', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['P1', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'M1', 'M2', 'M3', 'M4', 'M5']);
     expect(res(run, 'M4').reason).toMatch(/statement_source/);
   });
 
@@ -153,14 +153,15 @@ describe('원본·기록이 없을 때', () => {
       w('P3', 'payment, payment_event, payment_cancel'),
       w('P4', 'payment'),
       w('P7', 'payment'),
+      w('P9', 'payment, payment_event'),
       w('M1', 'settlement_statement, payout'),
       w('M2', 'settlement_statement, payout'),
       w('M3', 'partner_receivable, receivable_movement'),
       w('M4', 'settlement_statement, statement_source'),
       w('M5', 'settlement_statement, statement_source, payment, reconciliation_run'),
     ]);
-    // 같은 실행의 SKIPPED는 열여섯(기록 Q1·Q2·P2·P6·P8, 원본 S3·P5, 표 P1·P3·P4·P7·M1~M5)이고 경고는 표 까닭 아홉뿐이다
-    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'S3', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    // 같은 실행의 SKIPPED는 열일곱(기록 Q1·Q2·P2·P6·P8, 원본 S3·P5, 표 P1·P3·P4·P7·P9·M1~M5)이고 경고는 표 까닭 열뿐이다
+    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'S3', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'M1', 'M2', 'M3', 'M4', 'M5']);
   });
 });
 
@@ -813,6 +814,67 @@ describe('환불(K7, D18-3, P7·P8)', () => {
     run = (await check({ records })).run;
     expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
     expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+});
+
+describe('매표소 판매(ADR-0648, docs/features/box-office.md §12)', () => {
+  const walkup = async (o: { status: string; ticketId?: string; seatStatus?: string | null; refundAmount?: number; refundStatus?: string }) => {
+    const id = randomUUID();
+    const seatId = randomUUID();
+    await ins('purchase', 'walkup_sale', { id, event_id: EVENT, seller_account_id: randomUUID(), status: o.status, amount: 10_000, refund_amount: o.refundAmount ?? null, refund_status: o.refundStatus ?? null });
+    await ins('purchase', 'walkup_sale_item', { sale_id: id, seat_id: seatId, ticket_id: o.ticketId ?? null });
+    if (o.seatStatus !== null) await ins('purchase', 'seat_sale', { event_id: EVENT, seat_id: seatId, order_id: id, status: o.seatStatus ?? 'SOLD' });
+    return { id, seatId };
+  };
+  const p9 = async () => res((await check()).run, 'P9').details.map((d) => [d.subject, d.detail.split(' ')[0]]);
+
+  it('BX-T13 ① 제대로 팔린 매표소 판매와 그 종이 표는 어느 불변식도 어기지 않는다', async () => {
+    const ticketId = randomUUID();
+    const sale = await walkup({ status: 'SOLD', ticketId });
+    await payment({ orderId: sale.id });
+    await ins('ticket', 'ticket', { id: ticketId, event_id: EVENT, seat_id: sale.seatId, status: 'ACTIVE' });
+    await ins('purchase', 'event_sale', { event_id: EVENT, sellable_seats: 10 });
+    expect(failed((await check()).run)).toEqual([]);
+  });
+
+  it('BX-T13 ② 결제가 취소됐는데 살아 있는 종이 표는 P5 위반이다', async () => {
+    const ticketId = randomUUID();
+    const sale = await walkup({ status: 'CANCELED', ticketId, seatStatus: 'RETURNED', refundAmount: 10_000, refundStatus: 'DONE' });
+    await payment({ orderId: sale.id, status: 'CANCELED', cancelledAmount: 10_000 });
+    await ins('ticket', 'ticket', { id: ticketId, event_id: EVENT, seat_id: sale.seatId, status: 'ACTIVE' });
+    expect(failed((await check()).run)).toEqual(['P5']);
+  });
+
+  it('BX-T13 ③ 돈을 받은 지 60초가 넘었는데 판매가 끝나지 않았거나 놓였으면 위반이고, 60초까지는 아니다', async () => {
+    const collecting = await walkup({ status: 'COLLECTING', seatStatus: 'PENDING' });
+    const released = await walkup({ status: 'RELEASED', seatStatus: 'RETURNED' });
+    const fresh = await walkup({ status: 'COLLECTING', seatStatus: 'PENDING' });
+    for (const sale of [collecting, released]) await payment({ orderId: sale.id });
+    await payment({ orderId: fresh.id, approvedAt: NEAR_AS_OF });
+    expect(await p9()).toEqual([collecting.id, released.id].sort().map((id) => [id, 'charged_not_sold']));
+  });
+
+  it('BX-T13 ④ 받은 돈이 없거나 금액이 다른데 팔린 판매, 좌석 판매 행이 풀린 판매는 위반이다', async () => {
+    const unpaid = await walkup({ status: 'SOLD' });
+    const wrong = await walkup({ status: 'SOLD' });
+    await payment({ orderId: wrong.id, amount: 9_000 });
+    const loose = await walkup({ status: 'SOLD', seatStatus: 'RETURNED' });
+    await payment({ orderId: loose.id });
+    const want = [[unpaid.id, 'sold_without_charge'], [wrong.id, 'sold_without_charge'], [loose.id, 'seat_missing']];
+    expect(await p9()).toEqual(want.sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+  });
+
+  it('BX-T13 ⑤ 취소에 적은 환불액보다 더 돌려줬거나 끝났다면서 덜 돌려준 판매는 위반이고, 돌려주는 중인 판매는 아니다', async () => {
+    const sale = async (cancelledAmount: number, refundStatus: string) => {
+      const s = await walkup({ status: 'CANCELED', seatStatus: 'RETURNED', refundAmount: 1_000, refundStatus });
+      await payment({ orderId: s.id, status: cancelledAmount > 0 ? 'PARTIAL_CANCELED' : 'APPROVED', cancelledAmount });
+      return s.id;
+    };
+    const over = await sale(2_000, 'DONE');
+    const under = await sale(0, 'DONE');
+    await sale(1_000, 'DONE');
+    await sale(0, 'PENDING');
+    expect(await p9()).toEqual([over, under].sort().map((id) => [id, 'refund_mismatch']));
   });
 });
 

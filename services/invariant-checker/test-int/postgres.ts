@@ -63,6 +63,8 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
     CREATE TABLE order_item (order_id uuid, line_no int, seat_id uuid, tier text, unit_price int, ticket_id uuid, PRIMARY KEY (order_id, line_no));
     CREATE TABLE order_cancellation (id uuid PRIMARY KEY, order_id uuid NOT NULL, ticket_id uuid, reason text, refund_amount int DEFAULT 0, status text NOT NULL);
     CREATE TABLE seat_sale (event_id uuid, seat_id uuid, order_id uuid, status text NOT NULL, reserved_at timestamptz, pending_until timestamptz, PRIMARY KEY (event_id, seat_id, order_id));
+    CREATE TABLE walkup_sale (id uuid PRIMARY KEY, event_id uuid NOT NULL, seller_account_id uuid NOT NULL, status text NOT NULL, amount int NOT NULL, refund_amount int, refund_status text);
+    CREATE TABLE walkup_sale_item (sale_id uuid, seat_id uuid, unit_price int, ticket_id uuid, PRIMARY KEY (sale_id, seat_id));
     CREATE TABLE purchase_quota (account_id uuid, event_id uuid, used int NOT NULL, limit_count int NOT NULL, PRIMARY KEY (account_id, event_id));
     CREATE TABLE event_sale (event_id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'ON_SALE', version bigint NOT NULL DEFAULT 1, sellable_seats int NOT NULL);
     CREATE TABLE ticket_issue_job (order_id uuid PRIMARY KEY, event_id uuid NOT NULL, attempts int NOT NULL DEFAULT 0, next_attempt_at timestamptz, issue_due_at timestamptz NOT NULL, last_error text, created_at timestamptz NOT NULL);
@@ -82,12 +84,12 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
     CREATE TABLE reconciliation_run (id uuid PRIMARY KEY, pg text NOT NULL, recon_date date NOT NULL, status text NOT NULL, matched_count int, mismatch_count int, finished_at timestamptz);
   `,
   ticket: `
-    CREATE TABLE ticket (id uuid PRIMARY KEY, account_id uuid NOT NULL, payer_account_id uuid NOT NULL, event_id uuid NOT NULL, seat_id uuid, gate_zone text, status text NOT NULL, version int NOT NULL DEFAULT 0);
+    CREATE TABLE ticket (id uuid PRIMARY KEY, account_id uuid, payer_account_id uuid, event_id uuid NOT NULL, seat_id uuid, gate_zone text, status text NOT NULL, version int NOT NULL DEFAULT 0);
   `,
 };
 
 export const TABLES: Record<'purchase' | 'payment' | 'ticket', string[]> = {
-  purchase: ['purchase_order', 'order_event', 'order_item', 'order_cancellation', 'seat_sale', 'purchase_quota', 'event_sale', 'ticket_issue_job'],
+  purchase: ['purchase_order', 'order_event', 'order_item', 'order_cancellation', 'seat_sale', 'purchase_quota', 'event_sale', 'ticket_issue_job', 'walkup_sale', 'walkup_sale_item'],
   payment: ['payment', 'payment_event', 'payment_cancel', 'settlement_statement', 'statement_source', 'payout', 'partner_receivable', 'receivable_movement', 'reconciliation_run'],
   ticket: ['ticket'],
 };
