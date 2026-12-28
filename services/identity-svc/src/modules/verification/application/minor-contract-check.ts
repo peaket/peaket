@@ -9,7 +9,7 @@ import type { MinorContractOrderBasis, MinorContractOrders, VerificationStore } 
 
 export class MinorContractProblem extends Error {
   constructor(
-    readonly code: 'invalid-body' | 'identity-required' | 'minor-contract-ci-mismatch' | 'minor-contract-not-owner' | 'minor-contract-mixed-orders',
+    readonly code: 'invalid-body' | 'identity-required' | 'minor-contract-birth-unavailable' | 'minor-contract-ci-mismatch' | 'minor-contract-not-owner' | 'minor-contract-mixed-orders',
     readonly status: number,
     message: string,
   ) {
@@ -37,7 +37,7 @@ export class MinorContractCheck {
     const claims = await this.#verifyToken(input.verificationResultToken, now);
     if (claims.sub !== accountId) throw new MinorContractProblem('identity-required', 403, '본인확인을 다시 해 주세요');
     const birth = typeof claims.birth === 'string' ? claims.birth : undefined;
-    if (!birth || typeof claims.ci !== 'string') throw new MinorContractProblem('invalid-body', 422, '본인확인 결과에 생년월일이 없습니다');
+    if (!birth || typeof claims.ci !== 'string') throw new MinorContractProblem('minor-contract-birth-unavailable', 422, '본인확인 결과에서 생년월일을 확인할 수 없습니다');
     const record = await this.d.store.transaction((tx) => tx.verificationOf(accountId));
     if (!record) throw new MinorContractProblem('identity-required', 403, '본인확인을 다시 해 주세요');
     if (record.ciHmac.toString('hex') !== claims.ci) throw new MinorContractProblem('minor-contract-ci-mismatch', 409, '확인한 사람이 계정의 연계정보와 다릅니다');
@@ -46,7 +46,7 @@ export class MinorContractCheck {
       const basis = await this.d.orders.basis(orderId);
       if (!basis || basis.payerAccountId !== accountId) throw new MinorContractProblem('minor-contract-not-owner', 409, '결제한 주문이 아닙니다');
       const age = ageOnKst(birth, basis.paidAtMs);
-      if (age === null) throw new MinorContractProblem('invalid-body', 422, '생년월일을 확인할 수 없습니다');
+      if (age === null) throw new MinorContractProblem('minor-contract-birth-unavailable', 422, '본인확인 결과에서 생년월일을 확인할 수 없습니다');
       results.push(age < UNDER_19);
     }
     if (results.some((v) => v) && results.some((v) => !v)) throw new MinorContractProblem('minor-contract-mixed-orders', 422, '미성년·성인 주문이 섞여 있습니다');

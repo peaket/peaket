@@ -223,6 +223,7 @@ describe('정산 HTTP·유스케이스', () => {
     const key = randomUUID();
     const noDetail = await svc.http.inject({ method: 'POST', url, headers: { ...headers(), 'idempotency-key': key }, payload: JSON.stringify({ reasonCode: 'OTHER' }) });
     expect(noDetail.statusCode).toBe(422);
+    expect(JSON.parse(noDetail.payload).type).toContain('settlement-dispute-detail-required');
     const ok = await svc.http.inject({ method: 'POST', url, headers: { ...headers(), 'idempotency-key': randomUUID() }, payload: JSON.stringify({ reasonCode: 'GROSS_AMOUNT' }) });
     expect(ok.statusCode).toBe(202);
     const again = await svc.http.inject({ method: 'POST', url, headers: { ...headers(), 'idempotency-key': randomUUID() }, payload: JSON.stringify({ reasonCode: 'GROSS_AMOUNT' }) });

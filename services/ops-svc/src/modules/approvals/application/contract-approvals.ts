@@ -28,7 +28,9 @@ export interface ContractChangeCreateInput {
 }
 
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
-const invalid = (title: string) => new ContractApprovalProblem('invalid-query', 422, title);
+/** 값 하나만 봐도 틀린 것(범위·길이·종류). 바꿀 것이 없는 요청은 업무 규칙이라 422 contract-change-empty다(ADR-0629) */
+const invalid = (title: string) => new ContractApprovalProblem('invalid-query', 400, title);
+const nothingToChange = () => new ContractApprovalProblem('contract-change-empty', 422, '바꿀 칸이 없거나 지금 값과 같습니다');
 /** 도메인 오류를 플랫폼 Problem으로 바꾼다(도메인 층은 바깥 의존을 모른다) */
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
@@ -78,7 +80,7 @@ export class ContractApprovals {
       input.requested.commissionRateBp === input.current.commissionRateBp &&
       input.requested.guaranteeRateBp === input.current.guaranteeRateBp &&
       input.requested.guaranteeKind === input.current.guaranteeKind;
-    if (same) throw invalid('바꿀 칸이 없거나 지금 값과 같습니다');
+    if (same) throw nothingToChange();
     const now = new Date(this.d.clock.now());
     const record: ContractApprovalRecord = {
       approvalId: input.approvalId,
@@ -98,7 +100,7 @@ export class ContractApprovals {
       approvedAt: null,
       version: 1,
     };
-    if (!hasRequestedChange(record)) throw invalid('바꿀 칸이 없습니다');
+    if (!hasRequestedChange(record)) throw nothingToChange();
     const out = await this.d.store.insert(record, auditOf('CONTRACT_CHANGE_REQUESTED', record, { reasonText: reason }, now.getTime()));
     if (out === 'conflict') throw new ProblemError({ type: 'contract-change-pending', status: 409, title: '이미 승인 대기 중인 계약 변경이 있습니다' });
     return contractApprovalView(out.record, { accountId: input.requestedBy.accountId, sessionId: '', role: input.requestedBy.role });

@@ -58,10 +58,10 @@ export class PayoutApprovals {
 
   async request(input: { pg: 'TOSS' | 'PORTONE'; pgStore?: 'STANDARD' | 'ESCROW' | undefined; payoutDate: string; portoneBalance?: { amount: number; observedAt: string } | undefined; reasonText?: string }, actor: OpsActor): Promise<{ batch: PayoutBatchView; approval: PayoutApprovalView }> {
     return guard(async () => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payoutDate)) throw new PayoutApprovalProblem('invalid-query', 422, '지급일이 맞지 않습니다');
-      if (input.reasonText !== undefined && input.reasonText.trim() === '') throw new PayoutApprovalProblem('invalid-query', 422, '요청 사유가 필요합니다');
-      if (input.pg === 'TOSS' && !input.pgStore) throw new PayoutApprovalProblem('invalid-query', 422, '토스페이먼츠는 결제 상점이 필요합니다');
-      if (input.pg === 'PORTONE' && !input.portoneBalance) throw new PayoutApprovalProblem('invalid-query', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payoutDate)) throw new PayoutApprovalProblem('invalid-query', 400, '지급일이 맞지 않습니다');
+      if (input.reasonText !== undefined && input.reasonText.trim() === '') throw new PayoutApprovalProblem('invalid-query', 400, '요청 사유가 필요합니다');
+      if (input.pg === 'TOSS' && !input.pgStore) throw new PayoutApprovalProblem('payout-store-required', 422, '토스페이먼츠는 결제 상점이 필요합니다');
+      if (input.pg === 'PORTONE' && !input.portoneBalance) throw new PayoutApprovalProblem('payout-balance-required', 422, '포트원 지급대행 계좌 잔액이 필요합니다');
       const batch = await this.d.payments.createBatch({
         pg: input.pg,
         pgStore: input.pgStore ?? 'STANDARD',

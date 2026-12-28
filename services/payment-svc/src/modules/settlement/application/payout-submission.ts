@@ -100,7 +100,7 @@ export class PayoutSubmission {
   async recordPortoneExecution(batchId: string, bulkPayoutId: string): Promise<ReturnType<typeof payoutBatchView>> {
     return guard(async () => {
       const id = bulkPayoutId.trim();
-      if (id === '' || id.length > BULK_PAYOUT_ID_MAX) throw new SettlementProblem('invalid-query', 422, `일괄 지급 ID는 1~${BULK_PAYOUT_ID_MAX}자입니다`);
+      if (id === '' || id.length > BULK_PAYOUT_ID_MAX) throw new SettlementProblem('invalid-query', 400, `일괄 지급 ID는 1~${BULK_PAYOUT_ID_MAX}자입니다`);
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) return this.#refusePortoneExecution(batchId, id, undefined);
       if (b.pg !== 'PORTONE') throw new SettlementProblem('payout-batch-not-portone', 409, '포트원 지급 묶음이 아닙니다');

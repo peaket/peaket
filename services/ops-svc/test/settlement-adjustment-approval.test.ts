@@ -83,14 +83,14 @@ describe('J-T36 ① 요청', () => {
     expect(f.payments.registered).toEqual([]);
   });
 
-  test('J-T36 ① Idempotency-Key가 없으면 거절하고, payment가 검사에서 거절(422)하면 승인 업무를 만들지 않는다', async () => {
+  test('J-T36 ① Idempotency-Key가 없으면 거절하고, payment가 검사에서 거절(409)하면 승인 업무를 만들지 않는다', async () => {
     const noKey = await requestAdj(f.headers('cs_lead'));
     expect(noKey.statusCode).toBeGreaterThanOrEqual(400);
     expect(noKey.statusCode).toBeLessThan(500);
-    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-dispute-mismatch', status: 422, title: '그 정산서의 열린 이의가 아닙니다' });
+    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-dispute-not-open', status: 409, title: '그 정산서의 열린 이의가 아닙니다' });
     const refused = await requestAdj(f.headers('cs_lead', { idempotencyKey: randomUUID() }), { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: randomUUID() });
-    expect(refused.statusCode).toBe(422);
-    expect(json(refused).type).toContain('settlement-adjustment-dispute-mismatch');
+    expect(refused.statusCode).toBe(409);
+    expect(json(refused).type).toContain('settlement-adjustment-dispute-not-open');
     expect(f.store.rows.size).toBe(0);
     f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-not-allowed', status: 409, title: '지금 상태의 정산서는 조정할 수 없습니다' });
     expect((await requestAdj(f.headers('cs_lead', { idempotencyKey: randomUUID() }))).statusCode).toBe(409);

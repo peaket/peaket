@@ -199,7 +199,6 @@ export class NotificationIntake {
     const tierIds = [...new Set(e.items.map((i) => i.tierId))].sort();
     const catalog = await this.#readCatalog(e, tierIds);
     if (catalog === 'HELD') return { created: 0, duplicate: 0, held: true };
-    if (!catalog) return { created: 0, duplicate: 0 };
 
     const counts = new Map<string, number>();
     for (const item of e.items) counts.set(item.tierId, (counts.get(item.tierId) ?? 0) + 1);
@@ -553,31 +552,19 @@ export class NotificationIntake {
     return undefined;
   }
 
-  async #readCatalog(e: BookingConfirmedEvent, tierIds: readonly string[]): Promise<Awaited<ReturnType<NoticeCatalogView['getBookingNotice']>> | 'HELD' | undefined> {
-    if (!this.d.catalog) {
-      await this.#hold(e);
-      return 'HELD';
-    }
-    for (let i = 1; i <= BOOKING_NOTICE_READ_ATTEMPTS; i += 1) {
+  async #readCatalog(e: BookingConfirmedEvent, tierIds: readonly string[]): Promise<NonNullable<Awaited<ReturnType<NoticeCatalogView['getBookingNotice']>>> | 'HELD'> {
+    for (let i = 1; this.d.catalog && i <= BOOKING_NOTICE_READ_ATTEMPTS; i += 1) {
       try {
         const catalog = await this.d.catalog.getBookingNotice(e.eventId, tierIds);
         // 정본 §4.9.1: 공연명·장소·회차 시각을 읽지 못하면 작업을 만들지 않고 재시도한다.
-        if (!catalog || !catalog.productionName || !catalog.venueName || !catalog.eventStartsAt) {
-          if (i === BOOKING_NOTICE_READ_ATTEMPTS) {
-            await this.#hold(e);
-            return 'HELD';
-          }
-          continue;
-        }
-        return catalog;
+        if (catalog?.productionName && catalog.venueName && catalog.eventStartsAt) return catalog;
       } catch {
-        if (i === BOOKING_NOTICE_READ_ATTEMPTS) {
-          await this.#hold(e);
-          return 'HELD';
-        }
+        // 다음 차례에 다시 읽는다
       }
     }
-    return undefined;
+    // 보류 쓰기는 읽기의 try 밖에서 한 번만 한다(쓰기 실패가 읽기 실패로 잡혀 두 번 적히지 않게)
+    await this.#hold(e);
+    return 'HELD';
   }
 
   async #hold(e: BookingConfirmedEvent): Promise<void> {

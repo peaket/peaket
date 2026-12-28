@@ -70,6 +70,13 @@ describe('스캐너 기기 키 [GAT-140]', () => {
     expect((await gateStore.changes({ eventId: EVENT, after: 0, limit: 10 })).changes.some((c) => c.kind === 'SCAN_STATE')).toBe(true);
   });
 
+  test('스캔에 게이트 구역이 없으면 변경분에는 표의 구역을 적는다', async () => {
+    const { gateZone: _, ...withoutZone } = scan();
+    await scans([withoutZone]);
+    const state = (await gateStore.changes({ eventId: EVENT, after: 0, limit: 10 })).changes.find((c) => c.kind === 'SCAN_STATE');
+    expect(state?.payload).toMatchObject({ gateZone: '동문' });
+  });
+
   test('모르는 keyId는 KEY_UNKNOWN, 형식이 틀린 keyId는 INVALID_QR로 거절한다', async () => {
     const r = await scans([scan({ keyId: 'AAAAAAAAAAA' })]);
     expect(r.acceptedIds).toHaveLength(1);

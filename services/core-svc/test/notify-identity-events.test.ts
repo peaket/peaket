@@ -160,6 +160,8 @@ describe('N-T23 로그인 수단 변경·계정 병합', () => {
       expect(mail.sent.at(-1)!.subject).not.toContain('(광고)');
     }
     expect(messageOf('AD_CONSENT_RESULT', { change: 'WITHDRAWN', decidedAt: occurredAt }).url).toBe('/my/settings');
+    // 날짜를 읽지 못해도 던지지 않는다(던지면 알림 작업이 끝내 나가지 못한다)
+    expect(messageOf('AD_CONSENT_RESULT', { change: 'WITHDRAWN', decidedAt: '날짜 아님' }).body).toContain('피켓(PEAKET)이 최근에 하신');
     expect(notificationInboxCategoryOf('AD_CONSENT_RESULT')).toBe('SECURITY');
     expect(isSubscriptionNotice('AD_CONSENT_RESULT')).toBe(false);
     await expect(intake.adConsentChanged({ eventKey: randomUUID(), accountId, change: 'GRANTED', occurredAt: '어제' })).rejects.toThrow();

@@ -392,8 +392,10 @@ const inquiries = {
 
 const compensation = {
   calls: [] as any[],
+  failing: false,
   async open(i: any) {
     this.calls.push(i);
+    if (this.failing) throw new Error('보상 건을 열지 못했다');
     return { caseId: id(0x900) };
   },
 };
@@ -714,6 +716,7 @@ beforeEach(() => {
   priorityCalls.length = 0;
   priorityOmitTicketId = false;
   compensation.calls.length = 0;
+  compensation.failing = false;
   holderNotices.length = 0;
   auditEvents.length = 0;
   disposer.calls.length = 0;
@@ -1502,6 +1505,38 @@ describe('F-04-14 HTTP', () => {
     const grant = json(after).events.find((e: any) => e.kind === 'PRIORITY_GRANTED');
     expect(grant.detail.grants[0]).toMatchObject({ result: 'SAME_SEAT', price: 100_000, fee: 0 });
     expect(Date.parse(grant.detail.grants[0].expiresAt)).toBe(NOW + 48 * HOUR);
+  });
+
+  test.each([true, false])('R-T35 ② 보상 건을 열지 못해도 이의 인정은 끝까지 저장되고 메모가 남는다(이용 제한 %s)', async (restricted) => {
+    const who = investigator();
+    const approver = commander();
+    const c = await seedCase({
+      status: 'ACTIONED',
+      outcomeLabel: 'BOT',
+      members: [memberOf(A(76), { actionNotifiedAtMs: NOW - DAY, appealResult: 'REJECTED' })],
+      events: [
+        { seq: 1, kind: 'CREATED', actorId: id(0x900), note: null, detail: null, occurredAtMs: NOW - DAY },
+        { seq: 2, kind: 'ACTION_EXECUTED', actorId: id(0x900), note: null, detail: { results: [{ ticketId: T(76), outcome: 'ACCEPTED' }], targets: [{ ticketId: T(76), payerAccountId: A(76) }] }, occurredAtMs: NOW },
+      ],
+    });
+    if (restricted) activeRestrictions.set(c.caseId, [{ accountId: A(76), caseId: c.caseId, restrictionId: id(0x976), untilMs: NOW + 30 * DAY, version: 1 }]);
+    await send('POST', `/internal/v1/fraud-cases/${c.caseId}/appeals`, {}, { body: { appealId: randomUUID(), accountId: A(76), party: 'PAYER', submittedAt: iso(NOW) } });
+    priorityResults = ['NO_SEAT'];
+    compensation.failing = true;
+    const current = json(await getCase(c.caseId, who));
+    const patch = await send('PATCH', `/v1/ops/fraud-cases/${c.caseId}`, who, { ifMatch: `"${current.version}"`, body: { objectionDecisions: [{ accountId: A(76), decision: 'ACCEPTED', reason: '가족' }] } });
+    expect(patch.statusCode, patch.payload).toBe(200);
+    if (restricted) {
+      const liftId = String(json(patch).approvalId);
+      expect((await getApproval(liftId, approver)).statusCode).toBe(200);
+      const lifted = await approve(liftId, approver);
+      expect(lifted.statusCode, lifted.payload).toBe(200);
+    }
+    const after = json(await getCase(c.caseId, who));
+    expect(after.status).toBe('REVERSED');
+    expect(compensation.calls).toHaveLength(1);
+    expect(after.events.filter((e: any) => e.note === 'COMPENSATION_CREATE_FAILED')).toHaveLength(1);
+    expect(new Set(after.events.map((e: any) => e.seq)).size).toBe(after.events.length);
   });
 
   test('C-T70 ① C-T70 ② 소명 요청·잠금·받은 사람 알림·돌려주기·인정·해제가 서버에서 이어진다', async () => {

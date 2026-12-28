@@ -165,6 +165,9 @@ function pathTokens(d: string): string[] | undefined {
   return tokens;
 }
 
+/** 명령 글자인가. 숫자에도 지수 표기의 e가 들 수 있어(1e2) 글자 하나일 때만 명령이다 */
+const isCommand = (token: string): boolean => /^[A-Za-z]$/.test(token);
+
 /** 명령 글자를 지금 자리에서 받을 수 없는 까닭. 곡선·두 번째 갈래는 'curve', 모르는 명령이나 M 없이 시작한 경로는 'invalid' */
 function commandProblem(command: string, started: boolean, closed: boolean): 'invalid' | 'curve' | undefined {
   if (/[CcSsQqTtAa]/.test(command)) return 'curve';
@@ -190,7 +193,7 @@ function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
   /** 다음 숫자를 좌표로 읽는다. 상대 명령이면 지금 자리(from)에 더한다 */
   const nextCoord = (from: number, relative: boolean): number | undefined => {
     const t = tokens[k];
-    if (t === undefined || /[A-Za-z]/.test(t)) return undefined;
+    if (t === undefined || isCommand(t)) return undefined;
     k++;
     return relative ? from + Number(t) : Number(t);
   };
@@ -204,7 +207,7 @@ function pathPoints(d: string, line: number): Point[] | 'invalid' | 'curve' {
   };
   while (k < tokens.length) {
     const t = tokens[k]!;
-    if (/[A-Za-z]/.test(t)) {
+    if (isCommand(t)) {
       const problem = commandProblem(t, pts.length > 0, closed);
       if (problem !== undefined) return problem;
       cmd = t;

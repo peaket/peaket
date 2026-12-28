@@ -68,9 +68,9 @@ export class PayoutBatchApproval {
 
   async approveBatch(batchId: string, approvalId: string, expectedPayeeDigest?: string): Promise<ReturnType<typeof payoutBatchView>> {
     return guard(async () => {
-      if (typeof approvalId !== 'string' || approvalId.trim() === '') throw new SettlementProblem('invalid-query', 422, '승인 업무 ID가 필요합니다');
+      if (typeof approvalId !== 'string' || approvalId.trim() === '') throw new SettlementProblem('invalid-query', 400, '승인 업무 ID가 필요합니다');
       const id = approvalId.trim();
-      if (!APPROVAL_ID.test(id)) throw new SettlementProblem('invalid-query', 422, '승인 업무 ID가 올바르지 않습니다');
+      if (!APPROVAL_ID.test(id)) throw new SettlementProblem('invalid-query', 400, '승인 업무 ID가 올바르지 않습니다');
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) throw notFound();
       // 실행 실패 뒤 같은 승인 업무로 다시 승인하면 승인은 한 번만 반영하고 실행만 다시 한다.

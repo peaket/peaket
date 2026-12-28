@@ -100,9 +100,7 @@ describe('F-06-3 S1c payment 내부 만료 경로', () => {
     f.store.batches.set(batch.batchId, batch);
     const statement = await confirmedStatement(f, randomUUID(), batch.batchId);
 
-    // 본문 모양 틀림은 invalid-query로 거절하고 묶음을 바꾸지 않는다. 정본(docs/api/guidelines.md '오류 코드의 뜻', openapi 문제 목록
-    // invalid-query)은 400이지만 이 내부 경로는 지금 422를 낸다(docs/lanes/lane5-cleanup.md의 알려진 어긋남, 고침은 이 묶음 밖).
-    // 그래서 상태는 둘 가운데 하나만 받는다(2xx·404·409·5xx는 실패, RV-01)
+    // 본문 모양 틀림은 400 invalid-query로 거절하고 묶음을 바꾸지 않는다(docs/api/guidelines.md '오류 코드의 뜻', RV-01)
     const malformed: Record<string, unknown> = {
       noApprovalId: { postponedPayoutDate: POSTPONED },
       emptyApprovalId: { approvalId: '', postponedPayoutDate: POSTPONED },
@@ -112,7 +110,7 @@ describe('F-06-3 S1c payment 내부 만료 경로', () => {
     };
     for (const [name, body] of Object.entries(malformed)) {
       const r = await f.internal(expiryUrl(batch.batchId), body);
-      expect({ name, rejected: [400, 422].includes(r.statusCode), type: typeOf(r) }).toEqual({ name, rejected: true, type: 'invalid-query' });
+      expect({ name, code: r.statusCode, type: typeOf(r) }).toEqual({ name, code: 400, type: 'invalid-query' });
       expect({ name, status: f.store.batches.get(batch.batchId)?.status }).toEqual({ name, status: 'PENDING_APPROVAL' });
     }
     expect(f.store.batches.get(batch.batchId)?.status).toBe('PENDING_APPROVAL');

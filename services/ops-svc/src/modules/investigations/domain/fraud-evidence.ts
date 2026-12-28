@@ -483,7 +483,7 @@ export function validateExternalPost(o: {
 }): { url: string; site: string; mediaType: CaptureMediaType; extension: 'png' | 'jpg' | 'pdf'; width: number | null; height: number | null } {
   const parsed = parsePostUrl(o.url);
   const ext = extensionOf(o.capture.name);
-  if (ext === null || !(ext in MAGIC)) throw problem('external-post-capture-type-invalid', 415, 'PNG·JPEG·PDF 캡처만 받습니다');
+  if (ext === null || !Object.hasOwn(MAGIC, ext)) throw problem('external-post-capture-type-invalid', 415, 'PNG·JPEG·PDF 캡처만 받습니다');
   const mediaType = ext === 'png' ? 'image/png' : ext === 'jpg' ? 'image/jpeg' : 'application/pdf';
   if (o.capture.bytes.byteLength > EVIDENCE_CAPTURE_MAX_BYTES) throw problem('external-post-capture-too-large', 413, '화면 캡처는 10MB까지 올릴 수 있습니다');
   if (!startsWith(o.capture.bytes, MAGIC[ext]!)) throw problem('external-post-capture-type-invalid', 415, '확장자와 파일 내용이 맞지 않습니다');

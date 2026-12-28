@@ -39,7 +39,7 @@ import type { TransferEventType } from '../domain/transfer-events.js';
 import { TransferOutbox, type TransferEventCodec } from '../domain/transfer-events.js';
 import type { MemoryTicketStore } from './memory-ticket-store.js';
 import { memoryTicketRegistry } from './memory-ticket-store.js';
-import { revokeMemoryDeviceKeys } from './memory-device-key-store.js';
+import { markMemoryTicketReturned, revokeMemoryDeviceKeys } from './memory-device-key-store.js';
 import type { EventTimes } from '../domain/entry-time.js';
 
 interface LockRow {
@@ -249,6 +249,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (reason) return { kind: 'REJECTED', reason };
     this.#returnTicket(t, i.nowMs);
     this.returns.set(`${i.accountId}:${i.idempotencyKey}`, { ticketId: t.ticketId, returnedAtMs: i.nowMs });
+    markMemoryTicketReturned(t.ticketId);
     return { kind: 'OK', ticketId: t.ticketId, replayed: false };
   }
 

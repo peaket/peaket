@@ -764,9 +764,11 @@ function kstMinuteText(iso: string | undefined): string {
   return kstText(iso);
 }
 
-/** 한국 날짜(2026년 12월 27일) */
+/** 한국 날짜(2026년 12월 27일). 읽지 못하면 '최근'이다(알림 작업이 던져 보내지 못하는 것보다 낫다) */
 function kstDateText(iso: string | undefined): string {
-  const [y, m, d] = new Date(Date.parse(iso ?? '') + 9 * 3_600_000).toISOString().slice(0, 10).split('-').map(Number);
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(ms)) return '최근';
+  const [y, m, d] = new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10).split('-').map(Number);
   return `${y}년 ${m}월 ${d}일`;
 }
 

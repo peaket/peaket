@@ -150,10 +150,15 @@ export type receiveSesSnsWebhookResponse413 = {
   status: 413
 }
 
+export type receiveSesSnsWebhookResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type receiveSesSnsWebhookResponseSuccess = (receiveSesSnsWebhookResponse200) & {
   headers: Headers;
 };
-export type receiveSesSnsWebhookResponseError = (receiveSesSnsWebhookResponse400 | receiveSesSnsWebhookResponse401 | receiveSesSnsWebhookResponse413) & {
+export type receiveSesSnsWebhookResponseError = (receiveSesSnsWebhookResponse400 | receiveSesSnsWebhookResponse401 | receiveSesSnsWebhookResponse413 | receiveSesSnsWebhookResponse503) & {
   headers: Headers;
 };
 
@@ -215,10 +220,15 @@ export type receiveSolapiWebhookResponse413 = {
   status: 413
 }
 
+export type receiveSolapiWebhookResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type receiveSolapiWebhookResponseSuccess = (receiveSolapiWebhookResponse200) & {
   headers: Headers;
 };
-export type receiveSolapiWebhookResponseError = (receiveSolapiWebhookResponse400 | receiveSolapiWebhookResponse401 | receiveSolapiWebhookResponse413) & {
+export type receiveSolapiWebhookResponseError = (receiveSolapiWebhookResponse400 | receiveSolapiWebhookResponse401 | receiveSolapiWebhookResponse413 | receiveSolapiWebhookResponse503) & {
   headers: Headers;
 };
 

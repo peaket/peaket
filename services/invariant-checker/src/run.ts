@@ -74,8 +74,11 @@ async function copySource(check: pg.ClientBase, source: SourceName, src: pg.Clie
       await insertRows(check, t.name, t.columns, res.rows as object[]);
       loaded.add(t.name);
     }
-  } finally {
     await src.query('COMMIT');
+  } catch (e) {
+    // 되돌리기도 실패할 수 있다(연결이 끊겼을 때 등). 까닭이 되는 처음 오류를 던진다
+    await src.query('ROLLBACK').catch(() => undefined);
+    throw e;
   }
 }
 

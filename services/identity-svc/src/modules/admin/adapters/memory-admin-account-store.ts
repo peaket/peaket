@@ -682,7 +682,7 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     };
     /** 세션 하나를 끝내고 종료 사건을 적는다 */
     const terminate = (s: SessionRow, reason: string, now: number) => {
-      const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason };
+      const before = { terminatedAt: s.terminatedAt, terminationReason: s.terminationReason, deviceLabel: s.deviceLabel };
       Object.assign(s, { terminatedAt: now, terminationReason: reason, deviceLabel: null });
       const ev = { accountId: s.accountId, sessionId: s.id, reason };
       this.#terminated.push(ev);

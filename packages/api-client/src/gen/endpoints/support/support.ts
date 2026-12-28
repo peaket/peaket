@@ -229,15 +229,25 @@ export type createAppealResponse400 = {
   status: 400
 }
 
+export type createAppealResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createAppealResponse409 = {
   data: ProblemResponse
   status: 409
 }
 
+export type createAppealResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createAppealResponseSuccess = (createAppealResponse201) & {
   headers: Headers;
 };
-export type createAppealResponseError = (createAppealResponse400 | createAppealResponse409) & {
+export type createAppealResponseError = (createAppealResponse400 | createAppealResponse404 | createAppealResponse409 | createAppealResponse503) & {
   headers: Headers;
 };
 

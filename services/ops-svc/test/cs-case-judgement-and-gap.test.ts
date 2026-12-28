@@ -36,3 +36,19 @@ describe('같은 취소의 환급 실패와 공제 차액', () => {
     expect(statuses(store).map((x) => x[1]).sort()).toEqual(['DEDUCTION_GAP', 'REFUND']);
   });
 });
+
+describe('처리함 목록의 다음 쪽', () => {
+  test('한 쪽이 모두 볼 수 없는 건이어도 빈 쪽과 다음 쪽 표시를 준다', async () => {
+    const { store, receive } = world();
+    for (const n of [1, 2, 3]) await receive.handle({ eventKey: `key-${n}`, kind: 'REFUND_FAILED', sourceId: REQUEST.replace(/1$/, String(n)), category: 'REFUND', createdAt: new Date(NOW + n).toISOString() }, NOW);
+    const rows = [...store.cases.values()];
+    // 저장소가 거르지 못한 건(정산 쪽 종류)이 섞여 온다
+    const hidden = rows.map((c, i) => (i < 2 ? { ...c, kind: 'PAYOUT_FAILED' as const } : c));
+    const cases = new CsCases({ store: { list: async (q: { after?: unknown }) => (q.after ? hidden.slice(1) : hidden).slice(0, 2) }, clock: fakeClock({ now: NOW }) } as never);
+    const actor = { accountId: 'a', role: 'cs_agent' } as never;
+    const first = await cases.list(actor, { limit: '1' } as never);
+    expect(first.items).toEqual([]);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    await expect(cases.list(actor, { limit: '1', cursor: first.nextCursor! } as never)).resolves.toMatchObject({ items: [] });
+  });
+});

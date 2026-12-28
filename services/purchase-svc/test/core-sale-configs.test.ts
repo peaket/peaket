@@ -64,6 +64,11 @@ describe('CoreSaleConfigs: core-svc 판매 설정 사본 읽기', () => {
     expect(h.calls).toHaveLength(2);
   });
 
+  test('회차 시작 시각이 비어 있으면(null) 없는 것으로 읽고, 0이면 받지 않는다', () => {
+    expect(overlayOf(body({ startsAtMs: null }))).not.toHaveProperty('startsAtMs');
+    expect(() => overlayOf(body({ startsAtMs: 0 }))).toThrow(SaleConfigUnavailable);
+  });
+
   test('S-T19 AM-13 배정 방식을 읽고, 모르는 값이면 닫힌 쪽(SaleConfigUnavailable)이다', () => {
     expect(overlayOf(body({ seatAssignment: 'AUTO' })).seatAssignment).toBe('AUTO');
     expect(overlayOf(body())).not.toHaveProperty('seatAssignment');

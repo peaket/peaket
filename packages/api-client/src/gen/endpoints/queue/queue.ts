@@ -191,10 +191,15 @@ export type createQueuePreVerificationResponse429 = {
   status: 429
 }
 
+export type createQueuePreVerificationResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createQueuePreVerificationResponseSuccess = (createQueuePreVerificationResponse201) & {
   headers: Headers;
 };
-export type createQueuePreVerificationResponseError = (createQueuePreVerificationResponse400 | createQueuePreVerificationResponse403 | createQueuePreVerificationResponse404 | createQueuePreVerificationResponse429) & {
+export type createQueuePreVerificationResponseError = (createQueuePreVerificationResponse400 | createQueuePreVerificationResponse403 | createQueuePreVerificationResponse404 | createQueuePreVerificationResponse429 | createQueuePreVerificationResponse503) & {
   headers: Headers;
 };
 

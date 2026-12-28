@@ -133,7 +133,7 @@ describe('A2-17 내보내기 페이지 상한', () => {
 
     const store = new MemoryAttendeeExportStore();
     const over = [...pages.slice(0, 499), { items: full, nextCursor: 'last' }, { items: makeRowsFrom(0, 1), nextCursor: null }];
-    await expect(app(scriptedSource(over), store).create(TENANT, EVENT, actor, 'token', { reason: '상한 넘음', format: 'CSV' })).rejects.toMatchObject({ status: 422, slug: 'invalid-query' });
+    await expect(app(scriptedSource(over), store).create(TENANT, EVENT, actor, 'token', { reason: '상한 넘음', format: 'CSV' })).rejects.toMatchObject({ status: 422, slug: 'export-rows-exceeded' });
     expect(store.rows).toHaveLength(0);
     expect(store.events).toHaveLength(0);
   });

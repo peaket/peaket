@@ -126,7 +126,7 @@ export const problem = (type: string, status: number, title: string): Investigat
 };
 
 const assertTime = (name: string, value: number): void => {
-  if (!Number.isFinite(value)) throw problem('invalid-time', 422, `${name}이 유한한 밀리초가 아닙니다`);
+  if (!Number.isFinite(value)) throw problem('invalid-time', 400, `${name}이 유한한 밀리초가 아닙니다`);
 };
 const cloneMember = (m: FraudClusterMemberRecord): FraudClusterMemberRecord => ({ ...m, signals: [...m.signals], ...(m.appealReasonCategories ? { appealReasonCategories: [...m.appealReasonCategories] } : {}) });
 const cloneCase = (c: FraudCaseRecord): FraudCaseRecord => ({

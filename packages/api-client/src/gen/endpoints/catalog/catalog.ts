@@ -30,10 +30,17 @@ export type getHomeResponse200 = {
   status: 200
 }
 
+export type getHomeResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type getHomeResponseSuccess = (getHomeResponse200) & {
   headers: Headers;
 };
-;
+export type getHomeResponseError = (getHomeResponse503) & {
+  headers: Headers;
+};
 
 export const getGetHomeUrl = () => {
 

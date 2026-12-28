@@ -21,3 +21,19 @@ it('시험 기록의 글자는 SQL 문장에 들지 않고 JSON 매개변수로�
   expect(queries.filter((q) => q.text.includes(evil))).toEqual([]);
   expect(queries.filter((q) => JSON.stringify(q.values ?? '').includes(evil))).toHaveLength(1);
 });
+
+it('원본 읽기가 실패하면 되돌리기도 실패해도 처음 오류를 던진다', async () => {
+  const check = { query: async () => ({ rows: [], rowCount: 0, fields: [] }) } as unknown as pg.ClientBase;
+  const sent: string[] = [];
+  const src = {
+    query: async (q: string | { text: string }) => {
+      const text = typeof q === 'string' ? q : q.text;
+      sent.push(text);
+      if (text.startsWith('SELECT to_regclass')) throw new Error('원본 연결이 끊겼다');
+      if (text === 'ROLLBACK' || text === 'COMMIT') throw new Error('끝내기 실패');
+      return { rows: [], rowCount: 0, fields: [] };
+    },
+  } as unknown as pg.ClientBase;
+  await expect(runInvariantChecks({ check, sources: { purchase: src } })).rejects.toThrow('원본 연결이 끊겼다');
+  expect(sent.at(-1)).toBe('ROLLBACK');
+});

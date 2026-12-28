@@ -86,7 +86,7 @@ const RetryBody = z.object({ actorId: z.string().min(1).max(128), amount: z.numb
 const TossSellersResponse = z.object({ bankCode: z.string(), accountLast4: z.string(), sellers: z.array(z.object({ pgStore: z.enum(['STANDARD', 'ESCROW']), status: z.string() })) });
 
 const bad = (title: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 422, title });
+  throw new ProblemError({ type: 'invalid-query', status: 400, title });
 };
 const one = <T>(s: z.ZodType<T>, body: unknown, title: string): T => {
   const p = s.safeParse(body);
@@ -138,9 +138,9 @@ const PayoutRegistrationViewResponse = z.object({
 const SellerVerificationBody = z.strictObject({ legalName: z.string().min(1).max(100), representative: z.string().min(1).max(100), verifiedAt: z.iso.datetime() });
 const SellerVerificationResponse = z.object({ status: z.literal('VERIFIED') });
 const PromoterIdParam = z.string().uuid();
-// 내부 경로의 모양 틀림은 다른 내부 경로처럼 422 invalid-query(SettlementProblem)다
+// 내부 경로의 모양 틀림도 다른 경로처럼 400 invalid-query다(guidelines §12, ADR-0629)
 const invalidQuery = (): ProblemError => {
-  const p = new SettlementProblem('invalid-query', 422, '요청 모양이 맞지 않습니다');
+  const p = new SettlementProblem('invalid-query', 400, '요청 모양이 맞지 않습니다');
   return new ProblemError({ type: p.type, status: p.status, title: p.title });
 };
 
@@ -382,7 +382,7 @@ export class InternalSettlementController {
 
   /**
    * 지급대행 등록(판매 승인 요청, F-07-7 ADR-0370 결정 1·3). 계좌번호는 결제사 요청에만 넘기고 응답은 은행·끝 4자리·결제사별 결과다.
-   * 모양 틀림 422 invalid-query, 불일치 422, 한 곳 실패 502(failedAgencies), 조회 실패·꺼진 등록 503
+   * 모양 틀림 400 invalid-query, 불일치 422, 한 곳 실패 502(failedAgencies), 조회 실패·꺼진 등록 503
    */
   @Post('payout-registrations')
   @HttpCode(200)
@@ -422,7 +422,7 @@ export class InternalSettlementController {
 
   /**
    * 토스 셀러 등록(F-07-6 ADR-0369 결정 3, 부르는 쪽은 F-07-7 core-svc). 응답은 은행 코드·끝 4자리와 상점별 상태뿐이고 계좌번호를 돌려주지 않는다.
-   * 모양 틀림 422, 한 상점이라도 실패 502 toss-seller-registration-failed(failedStores), 설정 없음 503
+   * 모양 틀림 400, 한 상점이라도 실패 502 toss-seller-registration-failed(failedStores), 설정 없음 503
    */
   @Post('toss-sellers')
   @HttpCode(200)

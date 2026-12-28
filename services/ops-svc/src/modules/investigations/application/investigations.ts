@@ -327,7 +327,7 @@ export class Investigations {
     if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
     if (version !== current.version) throw problem('precondition-failed', 412, '다른 곳에서 이 사건을 먼저 고쳤습니다');
     const nowMs = this.d.now();
-    if (body.objectionDecisions && body.objectionDecisions.length > 0) return this.#decideObjections(actor, current, caseId, body.objectionDecisions, nowMs);
+    if (body.objectionDecisions && body.objectionDecisions.length > 0) return this.#decideObjections(actor, current, body, body.objectionDecisions, nowMs);
     const { next, events, lockReleases, label } = applyCasePatch(current, body, actor.accountId, nowMs);
     const released = [...new Set(lockReleases)];
     // 저장 전에 풀어 해제 실패가 '정상 종료인데 표는 잠김'으로 남지 않게 한다(IR-08)
@@ -357,16 +357,21 @@ export class Investigations {
     return { view: caseView(out, nowMs, snapshot), version: out.version };
   }
 
-  /** 이의 판단은 조치 승인 모듈이 저장한다. 다른 칸과 함께 보내도 이의 판단만 처리한다 */
+  /** 이의 판단은 조치 승인 모듈이 저장한다. 같은 요청의 메모·의견 같은 다른 칸도 한 번에 쓴다 */
   async #decideObjections(
     actor: FraudActor,
     current: FraudCaseRecord,
-    caseId: string,
+    body: CasePatchBody,
     decisions: AccountDecision[],
     nowMs: number,
   ): Promise<{ view: Record<string, unknown>; version: number }> {
     if (!this.d.fraud) throw problem('dependency-unavailable', 503, '조치 승인 모듈이 조립되지 않았습니다');
-    const decided = await this.d.fraud.decideObjections(actor, current, decisions);
+    const { caseId } = current;
+    const { objectionDecisions: _, ...others } = body;
+    const patched = Object.values(others).some((v) => v !== undefined && !(Array.isArray(v) && v.length === 0)) ? applyCasePatch(current, others, actor.accountId, nowMs) : { next: current, events: [] };
+    const audit = this.#access.caseAudit(actor, 'FRAUD_CASE_PATCH', { caseId }, current.members.length);
+    const decided = await this.d.fraud.decideObjections(actor, { ...patched.next, version: current.version }, decisions, { events: patched.events, audit });
+    await this.#access.auditIfStoreCannot(audit);
     const snapshot = await this.d.store.latestSnapshot(decided.eventId);
     await this.allow(actor, 'FRAUD_CASE_PATCH', { caseId }, decided.members.length, { audit: false });
     return { view: caseView(decided, nowMs, snapshot), version: decided.version };

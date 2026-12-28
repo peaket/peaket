@@ -56,28 +56,28 @@ export function assertAdjustable(status: StatementStatus, payoutBatchId: string 
 }
 
 /**
- * 조정 요청 검사(§4.3 '검사'). 차례: 코드(400) → 금액·근거 메모 모양(422) → 상태(409) → 이의 대조(422).
+ * 조정 요청 검사(§4.3 '검사'). 차례: 코드·금액·근거 메모 길이(400) → 근거 메모 필요(422) → 상태(409) → 이의 상태(409)·이의 대조(422).
  * 이의 코드 다섯은 그 정산서의 열린 이의와 ID·코드가 같고 정산서가 DISPUTED일 때만 받는다.
  * 이의 없는 코드는 이의 ID를 붙이지 않고, 열린 이의가 있는 정산서(DISPUTED)에는 쓰지 않는다(그 이의는 기각이나 이의 인정 조정으로 닫는다).
  */
 export function validateAdjustment(req: AdjustmentRequest, statement: StatementRecord, disputes: readonly DisputeRecord[]): asserts req is AdjustmentRequest & { reasonCode: AdjustmentReasonCode } {
   if (!(ADJUSTMENT_REASON_CODES as readonly string[]).includes(req.reasonCode)) throw new SettlementProblem('invalid-query', 400, '조정 사유 코드가 맞지 않습니다');
-  if (!Number.isSafeInteger(req.amount) || req.amount === 0) throw new SettlementProblem('invalid-query', 422, '조정 금액은 0이 아닌 정수 원이어야 합니다');
+  if (!Number.isSafeInteger(req.amount) || req.amount === 0) throw new SettlementProblem('invalid-query', 400, '조정 금액은 0이 아닌 정수 원이어야 합니다');
   const note = req.evidenceNote;
-  if (note !== undefined && note.length > EVIDENCE_NOTE_MAX) throw new SettlementProblem('invalid-query', 422, '근거 메모는 2,000자까지입니다');
+  if (note !== undefined && note.length > EVIDENCE_NOTE_MAX) throw new SettlementProblem('invalid-query', 400, '근거 메모는 2,000자까지입니다');
   const needsNote = req.reasonCode === 'OTHER' || !isDisputeAdjustmentCode(req.reasonCode);
-  if (needsNote && (note === undefined || note.trim() === '')) throw new SettlementProblem('invalid-query', 422, '이 사유 코드는 근거 메모가 필요합니다');
+  if (needsNote && (note === undefined || note.trim() === '')) throw new SettlementProblem('settlement-adjustment-note-required', 422, '이 사유 코드는 근거 메모가 필요합니다');
   assertAdjustable(statement.status, statement.payoutBatchId);
   if (isDisputeAdjustmentCode(req.reasonCode)) {
     if (!req.disputeId) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 422, '이의 인정 조정에는 이의 ID가 필요합니다');
-    if (statement.status !== 'DISPUTED') throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 422, '이의 중인 정산서가 아닙니다');
+    if (statement.status !== 'DISPUTED') throw new SettlementProblem('settlement-adjustment-dispute-not-open', 409, '이의 중인 정산서가 아닙니다');
     const open = disputes.find((d) => d.disputeId === req.disputeId && d.statementId === statement.statementId && d.result === null);
-    if (!open) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 422, '그 정산서의 열린 이의가 아닙니다');
+    if (!open) throw new SettlementProblem('settlement-adjustment-dispute-not-open', 409, '그 정산서의 열린 이의가 아닙니다');
     if (open.reasonCode !== req.reasonCode) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 422, '이의의 사유 코드와 조정 사유 코드가 다릅니다');
     return;
   }
   if (req.disputeId !== undefined) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 422, '이의 없는 조정에는 이의 ID를 붙이지 않습니다');
-  if (statement.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 422, '이의 중인 정산서는 이의 인정 조정이나 기각으로 처리합니다');
+  if (statement.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-dispute-in-progress', 409, '이의 중인 정산서는 이의 인정 조정이나 기각으로 처리합니다');
 }
 
 /** 조정 합계를 반영한 지급액(§4.3 '적용'). 지급액 식 하나(payoutAmountOf)를 그대로 쓴다. 0 아래일 수 있다 */

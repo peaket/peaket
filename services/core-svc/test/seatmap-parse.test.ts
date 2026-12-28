@@ -110,6 +110,12 @@ describe('SVG 읽기', () => {
     }
   });
 
+  test('path 좌표의 지수 표기(1e2)를 숫자로 읽는다', () => {
+    const r = parsed(parse(svg('<path data-section="A" d="M 0 0 L 1e2 0 L 1E2 5e1 Z"/>'), 'SVG'));
+    expect(r.errors).toEqual([]);
+    expect(r.layout.sections[0]).toMatchObject({ shape: { kind: 'POLYGON', points: [[0, 0], [100, 0], [100, 50]] } });
+  });
+
   test('곡선이 든 path는 행 오류 PATH_UNSUPPORTED이고 transform은 무시 목록에 남는다', () => {
     const r = parsed(parse(svg('<path data-section="A" transform="scale(2)" d="M0 0 C 10 10 20 20 30 0 Z"/>\n<path data-section="B" d="M0,0 L10,0 L10,10 Z M20,20 L30,20 L30,30 Z"/>'), 'SVG'));
     expect(r.errors).toEqual([

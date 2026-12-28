@@ -127,6 +127,18 @@ describe('M4-01 지급일 전 영업일 15시', () => {
   });
 });
 
+describe('J-T3 지급 묶음 요청의 입력 오류(ADR-0629)', () => {
+  test('J-T3 지급일 꼴이 틀리면 400, 결제사에 필요한 상점·잔액이 없으면 422이고 묶음을 만들지 않는다', async () => {
+    const approvals = svc.app.get(PayoutApprovals);
+    const actor = { accountId: randomUUID(), sessionId: randomUUID(), role: 'operator' as const };
+    await expect(approvals.request({ pg: 'TOSS', pgStore: 'STANDARD', payoutDate: '2026/11/20' }, actor)).rejects.toMatchObject({ status: 400, slug: 'invalid-query' });
+    await expect(approvals.request({ pg: 'TOSS', pgStore: 'STANDARD', payoutDate: '2026-11-20', reasonText: ' ' }, actor)).rejects.toMatchObject({ status: 400, slug: 'invalid-query' });
+    await expect(approvals.request({ pg: 'TOSS', payoutDate: '2026-11-20' }, actor)).rejects.toMatchObject({ status: 422, slug: 'payout-store-required' });
+    await expect(approvals.request({ pg: 'PORTONE', payoutDate: '2026-11-20' }, actor)).rejects.toMatchObject({ status: 422, slug: 'payout-balance-required' });
+    expect(payments.calls).toEqual([]);
+  });
+});
+
 describe('J-T3 지급 묶음 2인 승인', () => {
   test('J-T3 operator가 요청하고 요청자가 아닌 commander가 재인증 뒤 승인·실행한다', async () => {
     const created = await create();

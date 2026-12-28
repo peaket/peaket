@@ -112,8 +112,8 @@ export class CaseSources {
     if (this.d.now() >= sourceExpiresAt(schedule)) throw graphExpired();
     const nodeIds = Array.isArray(body.nodeIds) ? body.nodeIds.filter((x): x is string => typeof x === 'string') : [];
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-    if (nodeIds.length < 1 || nodeIds.length > 50 || new Set(nodeIds).size !== nodeIds.length) throw problem('invalid-body', 422, 'IP 점을 1~50개 골라 주세요');
-    if (reason.length < 5 || reason.length > 500) throw problem('invalid-body', 422, '사유는 5~500자여야 합니다');
+    if (nodeIds.length < 1 || nodeIds.length > 50 || new Set(nodeIds).size !== nodeIds.length) throw problem('invalid-body', 400, 'IP 점을 1~50개 골라 주세요');
+    if (reason.length < 5 || reason.length > 500) throw problem('invalid-body', 400, '사유는 5~500자여야 합니다');
     const scope = this.#graphScope(c);
     // 그래프 IP 점 확인까지만 하고, 한도·원문은 그 뒤에 부른다(계획 §3.6)
     let g: FraudGraphView;
@@ -124,7 +124,7 @@ export class CaseSources {
       throw graphUnavailable();
     }
     const ips = new Set(g.nodes.filter((n) => n.kind === 'IP').map((n) => n.nodeId));
-    if (nodeIds.some((id) => !ips.has(id))) throw problem('invalid-body', 422, '그 사건 그래프의 IP 점이 아닙니다');
+    if (nodeIds.some((id) => !ips.has(id))) throw problem('graph-node-not-ip', 422, '그 사건 그래프의 IP 점이 아닙니다');
     if (!this.d.graphLimiter) throw graphUnavailable();
     let verdict: Awaited<ReturnType<IpRevealLimiter['take']>>;
     try {

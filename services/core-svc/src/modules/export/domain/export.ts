@@ -74,10 +74,10 @@ export const exportView = (r: AttendeeExportRecord): AttendeeExportView => ({
 });
 
 export function validateExportBody(body: { reason?: unknown; format?: unknown }): { reason: string; format: ExportFormat } {
-  if (typeof body.reason !== 'string' || body.reason.trim().length === 0) throw new ExportProblem('invalid-query', 422, '다운로드 사유가 필요합니다');
-  if (body.reason.length > 500) throw new ExportProblem('invalid-query', 422, '다운로드 사유는 500자까지입니다');
+  if (typeof body.reason !== 'string' || body.reason.trim().length === 0) throw new ExportProblem('invalid-query', 400, '다운로드 사유가 필요합니다');
+  if (body.reason.length > 500) throw new ExportProblem('invalid-query', 400, '다운로드 사유는 500자까지입니다');
   const format = body.format ?? 'CSV';
-  if (format !== 'CSV' && format !== 'XLSX' && format !== 'PDF') throw new ExportProblem('invalid-query', 422, '파일 형식이 맞지 않습니다');
+  if (format !== 'CSV' && format !== 'XLSX' && format !== 'PDF') throw new ExportProblem('invalid-query', 400, '파일 형식이 맞지 않습니다');
   return { reason: body.reason.trim(), format };
 }
 

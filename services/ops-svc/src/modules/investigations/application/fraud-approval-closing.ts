@@ -44,9 +44,11 @@ export class FraudApprovalClosing {
     if (!DECIDABLE.includes(r.status)) throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
   }
 
-  async reject(approvalId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
+  async reject(requestedId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
-    const { r, c } = await approvalWithCase(this.d, approvalId);
+    const { r, c } = await approvalWithCase(this.d, requestedId);
+    // 기록에는 저장된 ID를 쓴다(요청의 대소문자가 다르면 기록끼리 이어지지 않는다)
+    const { approvalId } = r;
     await this.assertDecidable(r, c, nowMs);
     if (actor.accountId === r.requestedBy || !(await this.approvers.eligible(actor.accountId, actor.role))) {
       await this.approvers.denied(actor, r, c, 'FRAUD_ACTION_REJECT');
@@ -75,10 +77,11 @@ export class FraudApprovalClosing {
     return this.views.approvalView((await this.d.approvals.get(approvalId))!, (await this.d.store.getCase(r.caseId)) ?? next.next);
   }
 
-  async withdraw(approvalId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
+  async withdraw(requestedId: string, actor: FraudActionActor & { accountId: string }, reason: string): Promise<Record<string, unknown>> {
     const nowMs = this.d.now();
-    const r = await this.d.approvals.get(approvalId);
+    const r = await this.d.approvals.get(requestedId);
     if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
+    const { approvalId } = r;
     if (actor.accountId !== r.requestedBy) throw bareProblem('fraud-approver-ineligible', 403, '요청자만 철회할 수 있습니다');
     const c = await this.d.store.getCase(r.caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');

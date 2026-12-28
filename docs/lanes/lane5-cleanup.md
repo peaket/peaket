@@ -73,7 +73,7 @@
 - C-11(낮음): 은행 대응표가 `packages/validation`과 `portone-platform-shapes.ts` 두 곳에 있다 — 한 파일로.
 - C-12(낮음): core가 사업자 형태를 사업자등록번호 가운데 두 자리로 추정 [가정] — 계약 때 맞춤.
 - 시험 리뷰 낮음: TR-13~15·TR-20~22, 거절 지표 이름표 `target` 값 미정, TO-01 반대쪽(앞날) 한 줄, TO-10 보류 끝 정각(10:00:00.000) 경계 한 줄.
-- 내부 경로 셋의 모양 틀림 422 `invalid-query`가 문제 목록의 400과 다르다(기존 payment 내부 경로 꼴).
+- 내부 경로 셋의 모양 틀림 422 `invalid-query`가 문제 목록의 400과 다르다(기존 payment 내부 경로 꼴). 2026-12-28 ADR-0629로 400에 맞췄다.
 - 환경 몫: core-svc 환경별 값은 로컬 데모 파일 하나에만 `PEAKET_PAYMENT_HTTP_URL`이 있다(다른 환경 파일 없음).
 - ops 통합 `f021-e2e-control`이 `PEAKET_SCHEMA_IDS_FILE` 없음(PlatformConfigError, purchase-svc 시작 조립)으로 떠지 않는다 — F-07-7과 무관, develop에서도 같은지 확인 필요.
 - 흔들림 후보: core `fill-search-guard`·`internal-notify(-ticket)`·`tenant-rate-limit`·`shop-expiry`·`registration`·`search-bat166·167`·`seatmap-editor`·`sale-eligibility`·`seatmap-import`(부하 중 준비 시간 초과, 단독 통과), payment P-T46 ④.

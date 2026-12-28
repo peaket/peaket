@@ -216,8 +216,9 @@ export class CsCases {
       ...(after ? { after } : {}),
       limit: limit + 1,
     });
-    const page = rows.filter((c) => canSee(actor, c)).slice(0, limit);
-    return { items: page.map((c) => this.view(c, nowMs)), nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1]!) : null };
+    // 다음 쪽은 읽은 행을 기준으로 잇는다. 볼 수 있는 건으로 이으면 쪽 전체가 가려졌을 때 이을 건이 없다
+    const read = rows.slice(0, limit);
+    return { items: read.filter((c) => canSee(actor, c)).map((c) => this.view(c, nowMs)), nextCursor: rows.length > limit ? encodeCursor(read.at(-1)!) : null };
   }
 
   /** 그 역할이 볼 수 있는 건(없거나 볼 수 없으면 404) */

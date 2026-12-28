@@ -62,6 +62,37 @@ describe('우선 구매 만료 경합', () => {
     expect(f.ev().holds.get(0)).toMatchObject({ holdId: GRANT_A, owner: ACCOUNT, priorityGrantId: GRANT_A });
   });
 
+  test('결제 중(pin)인 보류는 만료 시각이 지나도 건너뛴다', async () => {
+    const f = await fixture();
+    expect(await f.store.holdPriority({ eventId: EVENT, accountId: ACCOUNT, grantId: GRANT_A, seat: SEATS[0], expiresAtMs: NOW + 1_000, keepUntilMs: KEEP })).toMatchObject({ kind: 'OK' });
+    f.clock.advance(1_000);
+    const due = await f.store.duePriorityExpiries({ eventId: EVENT, nowMs: f.clock.now(), limit: 100 });
+    // 1단계가 읽은 뒤 결제가 시작됐다
+    f.ev().holds.get(0)!.pin = '1';
+    const out = await f.store.expirePriority({ eventId: EVENT, keepUntilMs: KEEP, seats: [{ index: 0, expected: due[0]!.hold, seat: SEATS[0] }] });
+    expect(out).toMatchObject({ released: 0, skipped: 1 });
+    expect(f.ev().bits.has(0)).toBe(true);
+  });
+
+  test('노드가 바뀐 뒤의 보류·해제·만료 사건은 올린 세대를 싣는다', async () => {
+    const f = await fixture();
+    const hold = (grantId: string, seat: (typeof SEATS)[number]) => f.store.holdPriority({ eventId: EVENT, accountId: ACCOUNT, grantId, seat, expiresAtMs: NOW + 1_000, keepUntilMs: KEEP });
+    const lastEpoch = () => Number(f.ev().stream.at(-1)!.seatEpoch);
+    const opened = f.ev().epoch!.epoch;
+    f.store.setNodeId('node-b');
+    await hold(GRANT_A, SEATS[0]);
+    expect(lastEpoch()).toBeGreaterThan(opened);
+    f.store.setNodeId('node-c');
+    await f.store.releasePriority({ eventId: EVENT, accountId: ACCOUNT, grantId: GRANT_A, seat: SEATS[0], keepUntilMs: KEEP });
+    expect(lastEpoch()).toBe(f.ev().epoch!.epoch);
+    await hold(GRANT_B, SEATS[1]);
+    f.clock.advance(1_000);
+    const due = await f.store.duePriorityExpiries({ eventId: EVENT, nowMs: f.clock.now(), limit: 100 });
+    f.store.setNodeId('node-d');
+    expect(await f.store.expirePriority({ eventId: EVENT, keepUntilMs: KEEP, seats: [{ index: 1, expected: due[0]!.hold, seat: SEATS[1] }] })).toMatchObject({ released: 1 });
+    expect(lastEpoch()).toBe(f.ev().epoch!.epoch);
+  });
+
   test('만료 시각과 지금이 정확히 같으면 푼다(<=). 1ms 이르면 건너뛴다', async () => {
     const f = await fixture();
     expect(await f.store.holdPriority({ eventId: EVENT, accountId: ACCOUNT, grantId: GRANT_A, seat: SEATS[0], expiresAtMs: NOW + 1_000, keepUntilMs: KEEP })).toMatchObject({ kind: 'OK' });

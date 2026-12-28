@@ -2390,10 +2390,17 @@ export type getPartnerSellerProfileResponse200 = {
   status: 200
 }
 
+export type getPartnerSellerProfileResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type getPartnerSellerProfileResponseSuccess = (getPartnerSellerProfileResponse200) & {
   headers: Headers;
 };
-;
+export type getPartnerSellerProfileResponseError = (getPartnerSellerProfileResponse404) & {
+  headers: Headers;
+};
 
 export const getGetPartnerSellerProfileUrl = () => {
 
@@ -2429,6 +2436,11 @@ export type createPartnerSellerProfileChangeRequestResponse403 = {
   status: 403
 }
 
+export type createPartnerSellerProfileChangeRequestResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createPartnerSellerProfileChangeRequestResponse409 = {
   data: ProblemResponse
   status: 409
@@ -2442,7 +2454,7 @@ export type createPartnerSellerProfileChangeRequestResponse422 = {
 export type createPartnerSellerProfileChangeRequestResponseSuccess = (createPartnerSellerProfileChangeRequestResponse202) & {
   headers: Headers;
 };
-export type createPartnerSellerProfileChangeRequestResponseError = (createPartnerSellerProfileChangeRequestResponse403 | createPartnerSellerProfileChangeRequestResponse409 | createPartnerSellerProfileChangeRequestResponse422) & {
+export type createPartnerSellerProfileChangeRequestResponseError = (createPartnerSellerProfileChangeRequestResponse403 | createPartnerSellerProfileChangeRequestResponse404 | createPartnerSellerProfileChangeRequestResponse409 | createPartnerSellerProfileChangeRequestResponse422) & {
   headers: Headers;
 };
 
@@ -2762,6 +2774,16 @@ export type putPartnerEventDevicePlacementResponse403 = {
   status: 403
 }
 
+export type putPartnerEventDevicePlacementResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putPartnerEventDevicePlacementResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type putPartnerEventDevicePlacementResponse412 = {
   data: ProblemResponse
   status: 412
@@ -2780,7 +2802,7 @@ export type putPartnerEventDevicePlacementResponse428 = {
 export type putPartnerEventDevicePlacementResponseSuccess = (putPartnerEventDevicePlacementResponse200) & {
   headers: Headers;
 };
-export type putPartnerEventDevicePlacementResponseError = (putPartnerEventDevicePlacementResponse403 | putPartnerEventDevicePlacementResponse412 | putPartnerEventDevicePlacementResponse422 | putPartnerEventDevicePlacementResponse428) & {
+export type putPartnerEventDevicePlacementResponseError = (putPartnerEventDevicePlacementResponse403 | putPartnerEventDevicePlacementResponse404 | putPartnerEventDevicePlacementResponse409 | putPartnerEventDevicePlacementResponse412 | putPartnerEventDevicePlacementResponse422 | putPartnerEventDevicePlacementResponse428) & {
   headers: Headers;
 };
 
@@ -2830,10 +2852,22 @@ export type getPartnerEventGateStatusResponse200 = {
   status: 200
 }
 
+export type getPartnerEventGateStatusResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type getPartnerEventGateStatusResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type getPartnerEventGateStatusResponseSuccess = (getPartnerEventGateStatusResponse200) & {
   headers: Headers;
 };
-;
+export type getPartnerEventGateStatusResponseError = (getPartnerEventGateStatusResponse400 | getPartnerEventGateStatusResponse404) & {
+  headers: Headers;
+};
 
 export const getGetPartnerEventGateStatusUrl = (eventId: string,) => {
 
@@ -2864,10 +2898,17 @@ export type listPartnerEventFlagsResponse200 = {
   status: 200
 }
 
+export type listPartnerEventFlagsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type listPartnerEventFlagsResponseSuccess = (listPartnerEventFlagsResponse200) & {
   headers: Headers;
 };
-;
+export type listPartnerEventFlagsResponseError = (listPartnerEventFlagsResponse404) & {
+  headers: Headers;
+};
 
 export const getListPartnerEventFlagsUrl = (eventId: string,
     params?: ListPartnerEventFlagsParams,) => {
@@ -3078,15 +3119,25 @@ export type createPartnerProductionSeatmapResponse409 = {
   status: 409
 }
 
+export type createPartnerProductionSeatmapResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
 export type createPartnerProductionSeatmapResponse422 = {
   data: ProblemResponse
   status: 422
 }
 
+export type createPartnerProductionSeatmapResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createPartnerProductionSeatmapResponseSuccess = (createPartnerProductionSeatmapResponse201) & {
   headers: Headers;
 };
-export type createPartnerProductionSeatmapResponseError = (createPartnerProductionSeatmapResponse403 | createPartnerProductionSeatmapResponse404 | createPartnerProductionSeatmapResponse409 | createPartnerProductionSeatmapResponse422) & {
+export type createPartnerProductionSeatmapResponseError = (createPartnerProductionSeatmapResponse403 | createPartnerProductionSeatmapResponse404 | createPartnerProductionSeatmapResponse409 | createPartnerProductionSeatmapResponse412 | createPartnerProductionSeatmapResponse422 | createPartnerProductionSeatmapResponse504) & {
   headers: Headers;
 };
 
@@ -3511,10 +3562,15 @@ export type putPartnerDraftImageResponse503 = {
   status: 503
 }
 
+export type putPartnerDraftImageResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type putPartnerDraftImageResponseSuccess = (putPartnerDraftImageResponse200) & {
   headers: Headers;
 };
-export type putPartnerDraftImageResponseError = (putPartnerDraftImageResponse401 | putPartnerDraftImageResponse404 | putPartnerDraftImageResponse409 | putPartnerDraftImageResponse413 | putPartnerDraftImageResponse415 | putPartnerDraftImageResponse422 | putPartnerDraftImageResponse429 | putPartnerDraftImageResponse503) & {
+export type putPartnerDraftImageResponseError = (putPartnerDraftImageResponse401 | putPartnerDraftImageResponse404 | putPartnerDraftImageResponse409 | putPartnerDraftImageResponse413 | putPartnerDraftImageResponse415 | putPartnerDraftImageResponse422 | putPartnerDraftImageResponse429 | putPartnerDraftImageResponse503 | putPartnerDraftImageResponse504) & {
   headers: Headers;
 };
 
@@ -4757,6 +4813,11 @@ export type createPartnerWebhookSecretRotationResponse409 = {
   status: 409
 }
 
+export type createPartnerWebhookSecretRotationResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
 export type createPartnerWebhookSecretRotationResponse422 = {
   data: ProblemResponse
   status: 422
@@ -4765,7 +4826,7 @@ export type createPartnerWebhookSecretRotationResponse422 = {
 export type createPartnerWebhookSecretRotationResponseSuccess = (createPartnerWebhookSecretRotationResponse201) & {
   headers: Headers;
 };
-export type createPartnerWebhookSecretRotationResponseError = (createPartnerWebhookSecretRotationResponse400 | createPartnerWebhookSecretRotationResponse403 | createPartnerWebhookSecretRotationResponse404 | createPartnerWebhookSecretRotationResponse409 | createPartnerWebhookSecretRotationResponse422) & {
+export type createPartnerWebhookSecretRotationResponseError = (createPartnerWebhookSecretRotationResponse400 | createPartnerWebhookSecretRotationResponse403 | createPartnerWebhookSecretRotationResponse404 | createPartnerWebhookSecretRotationResponse409 | createPartnerWebhookSecretRotationResponse412 | createPartnerWebhookSecretRotationResponse422) & {
   headers: Headers;
 };
 
@@ -5090,10 +5151,15 @@ export type getPartnerEventLiveSnapshotResponse403 = {
   status: 403
 }
 
+export type getPartnerEventLiveSnapshotResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type getPartnerEventLiveSnapshotResponseSuccess = (getPartnerEventLiveSnapshotResponse200) & {
   headers: Headers;
 };
-export type getPartnerEventLiveSnapshotResponseError = (getPartnerEventLiveSnapshotResponse403) & {
+export type getPartnerEventLiveSnapshotResponseError = (getPartnerEventLiveSnapshotResponse403 | getPartnerEventLiveSnapshotResponse404) & {
   headers: Headers;
 };
 
@@ -5172,9 +5238,19 @@ export type createPartnerEventAttendeeExportResponse200 = {
   status: 200
 }
 
+export type createPartnerEventAttendeeExportResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createPartnerEventAttendeeExportResponse403 = {
   data: ProblemResponse
   status: 403
+}
+
+export type createPartnerEventAttendeeExportResponse404 = {
+  data: ProblemResponse
+  status: 404
 }
 
 export type createPartnerEventAttendeeExportResponse410 = {
@@ -5192,10 +5268,15 @@ export type createPartnerEventAttendeeExportResponse503 = {
   status: 503
 }
 
+export type createPartnerEventAttendeeExportResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createPartnerEventAttendeeExportResponseSuccess = (createPartnerEventAttendeeExportResponse200) & {
   headers: Headers;
 };
-export type createPartnerEventAttendeeExportResponseError = (createPartnerEventAttendeeExportResponse403 | createPartnerEventAttendeeExportResponse410 | createPartnerEventAttendeeExportResponse422 | createPartnerEventAttendeeExportResponse503) & {
+export type createPartnerEventAttendeeExportResponseError = (createPartnerEventAttendeeExportResponse400 | createPartnerEventAttendeeExportResponse403 | createPartnerEventAttendeeExportResponse404 | createPartnerEventAttendeeExportResponse410 | createPartnerEventAttendeeExportResponse422 | createPartnerEventAttendeeExportResponse503 | createPartnerEventAttendeeExportResponse504) & {
   headers: Headers;
 };
 
@@ -6231,10 +6312,15 @@ export type listPartnerEventAttendeesResponse503 = {
   status: 503
 }
 
+export type listPartnerEventAttendeesResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type listPartnerEventAttendeesResponseSuccess = (listPartnerEventAttendeesResponse200) & {
   headers: Headers;
 };
-export type listPartnerEventAttendeesResponseError = (listPartnerEventAttendeesResponse401 | listPartnerEventAttendeesResponse403 | listPartnerEventAttendeesResponse404 | listPartnerEventAttendeesResponse410 | listPartnerEventAttendeesResponse503) & {
+export type listPartnerEventAttendeesResponseError = (listPartnerEventAttendeesResponse401 | listPartnerEventAttendeesResponse403 | listPartnerEventAttendeesResponse404 | listPartnerEventAttendeesResponse410 | listPartnerEventAttendeesResponse503 | listPartnerEventAttendeesResponse504) & {
   headers: Headers;
 };
 
@@ -6412,6 +6498,11 @@ export type createPartnerAuthInvitationPasswordResponse400 = {
   status: 400
 }
 
+export type createPartnerAuthInvitationPasswordResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createPartnerAuthInvitationPasswordResponse410 = {
   data: ProblemResponse
   status: 410
@@ -6435,7 +6526,7 @@ export type createPartnerAuthInvitationPasswordResponse503 = {
 export type createPartnerAuthInvitationPasswordResponseSuccess = (createPartnerAuthInvitationPasswordResponse200) & {
   headers: Headers;
 };
-export type createPartnerAuthInvitationPasswordResponseError = (createPartnerAuthInvitationPasswordResponse400 | createPartnerAuthInvitationPasswordResponse410 | createPartnerAuthInvitationPasswordResponse422 | createPartnerAuthInvitationPasswordResponse429 | createPartnerAuthInvitationPasswordResponse503) & {
+export type createPartnerAuthInvitationPasswordResponseError = (createPartnerAuthInvitationPasswordResponse400 | createPartnerAuthInvitationPasswordResponse409 | createPartnerAuthInvitationPasswordResponse410 | createPartnerAuthInvitationPasswordResponse422 | createPartnerAuthInvitationPasswordResponse429 | createPartnerAuthInvitationPasswordResponse503) & {
   headers: Headers;
 };
 

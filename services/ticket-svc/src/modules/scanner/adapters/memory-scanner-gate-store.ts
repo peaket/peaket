@@ -446,7 +446,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
           ticketId: scan.ticketId,
           direction: scan.direction,
           scannedAtDevice: scan.scannedAtDevice,
-          gateZone: scan.gateZone ?? '',
+          gateZone: scan.gateZone ?? known?.gateZone ?? '',
           deviceId: i.deviceId,
         });
         // 이 기록이 적은 SCAN_STATE 변경 번호(중복 입장의 갈림이 이 값과 견준다, C1-03)

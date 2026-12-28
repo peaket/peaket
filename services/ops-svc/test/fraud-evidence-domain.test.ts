@@ -70,6 +70,8 @@ describe('F-04-14 도메인', () => {
     expect(ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.png', bytes: png } })).toMatchObject({ site: 'example.com', mediaType: 'image/png', extension: 'png', width: 4, height: 4 });
     expect(problemStatus(() => ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.jpg', bytes: png } }))).toBe(415);
     expect(problemStatus(() => ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.pdf', bytes: png } }))).toBe(415);
+    // 확장자가 객체에 원래 있는 이름이어도 지원하지 않는 확장자다
+    expect(problemStatus(() => ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.constructor', bytes: png } }))).toBe(415);
     expect(problemStatus(() => ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.png', bytes: makePngOfSize(10 * 1024 * 1024 + 1) } }))).toBe(413);
     expect(ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.png', bytes: makePngOfSize(10 * 1024 * 1024) } })).toMatchObject({ mediaType: 'image/png' });
     expect(problemStatus(() => ev.validateExternalPost({ url: 'https://example.com/post/1', source: 'MANUAL', capture: { name: 'a.png', bytes: makePngHeader(20_001, 1) } }))).toBe(422);

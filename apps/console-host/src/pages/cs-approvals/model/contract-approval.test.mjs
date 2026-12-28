@@ -82,6 +82,7 @@ test('CON-APR ⑤ 재인증 만료·요청자 본인·먼저 처리됨을 상태
   assert.match(contractApprovalProblemMessage({ status: 403 }), /요청한 분은 승인할 수 없습니다/);
   assert.match(contractApprovalProblemMessage({ status: 409 }), /다른 사람이 먼저 처리/);
   assert.match(contractApprovalProblemMessage({ status: 422 }), /반려는 사유가 필요/);
+  assert.match(contractApprovalProblemMessage({ status: 400, type: 'invalid-query' }), /보낼 값을 확인/);
   assert.match(contractApprovalProblemMessage({ status: 503 }), /연결하지 못했습니다/);
   assert.match(contractApprovalProblemMessage({ status: 404 }), /열 수 없습니다/);
   assert.match(contractApprovalProblemMessage(new Error('network')), /보내지 못했습니다/);

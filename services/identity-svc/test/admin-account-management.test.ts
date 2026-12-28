@@ -254,6 +254,21 @@ describe('재검토(2026-11-05)', () => {
   });
 });
 
+test('메모리저장소의관리트랜잭션을되돌리면끝낸세션의기기이름도돌아온다', async () => {
+  const t = harness();
+  const now = t.clock.now();
+  const accountId = '0190f3a1-7c2e-7a00-8000-00000000f061';
+  t.store.create({ id: accountId, role: 'viewer', email: 'dl@peaket.example', status: 'ACTIVE', now });
+  await t.store.createSession({ id: '0190f3a1-7c2e-7a00-8000-00000000f062', accountId, aud: 'ops', refreshHash: Buffer.alloc(32, 1), refreshFamily: 'f', pairRef: 'p', createdAt: now, absoluteExpiresAt: now + H, idleExpiresAt: now + H, deviceLabel: 'Chrome · Windows' } as never, 5);
+  await expect(
+    t.store.manageTransaction(async (tx) => {
+      await tx.endAllSessions(accountId, 'ROLE_CHANGED' as never, now);
+      throw new Error('되돌린다');
+    }),
+  ).rejects.toThrow('되돌린다');
+  expect(await t.store.liveSessions(accountId, now)).toEqual([expect.objectContaining({ deviceLabel: 'Chrome · Windows' })]);
+});
+
 test('메모리저장소의관리트랜잭션이쓴뒤던지면그행을제자리에되돌리고Buffer칸은Buffer그대로다', async () => {
   const t = harness();
   t.store.create({ id: '0190f3a1-7c2e-7a00-8000-00000000f060', role: 'viewer', email: 'rb@peaket.example', status: 'INVITED', now: t.clock.now() });

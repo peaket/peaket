@@ -48,7 +48,7 @@ const adjustmentFactsOf = (f: VerifiedAdjustmentApproval, a: AdjustmentRecord): 
 
 /** 조정과 이의의 짝이 맞는가. 이의 인정 조정은 그 이의가 열린 이의 중 정산서에만, 이의 없는 조정은 이의 중이 아닌 정산서에만 적용한다. 아무것도 쓰지 않는다 */
 const assertAdjustmentDispute = (a: AdjustmentRecord, s: StatementRecord, dispute: DisputeRecord | undefined): void => {
-  if (a.disputeId !== null && (s.status !== 'DISPUTED' || !dispute || dispute.result !== null)) throw new SettlementProblem('settlement-adjustment-dispute-mismatch', 409, '그 이의가 이미 닫혔거나 정산서가 이의 중이 아닙니다');
+  if (a.disputeId !== null && (s.status !== 'DISPUTED' || !dispute || dispute.result !== null)) throw new SettlementProblem('settlement-adjustment-dispute-not-open', 409, '그 이의가 이미 닫혔거나 정산서가 이의 중이 아닙니다');
   // §4.3 '검사', J-T36 ②, 리뷰 RV-07
   if (a.disputeId === null && s.status === 'DISPUTED') throw new SettlementProblem('settlement-adjustment-not-allowed', 409, '이의 중인 정산서에는 이의 없는 조정을 적용하지 않습니다');
 };

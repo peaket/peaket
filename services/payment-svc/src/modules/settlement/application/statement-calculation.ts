@@ -91,7 +91,7 @@ export class StatementCalculation {
   async calculateProduct(input: { periodStart: string; periodEnd: string; commissionRateBp?: number }): Promise<{ created: number; items: StatementView[] }> {
     return guard(async () => {
       if (!this.d.products) throw new SettlementProblem('product-settlement-source-unavailable', 503, '상품 정산 원천을 읽을 수 없습니다');
-      if (input.periodEnd < input.periodStart) throw new SettlementProblem('invalid-query', 422, '정산 기간이 맞지 않습니다');
+      if (input.periodEnd < input.periodStart) throw new SettlementProblem('settlement-period-invalid', 422, '정산 기간이 맞지 않습니다');
       const [items, returnFees] = await Promise.all([this.d.products.listUnsettledItems(input.periodEnd), this.d.products.listReturnFees?.(input.periodEnd) ?? []]);
       const carried = await this.d.store.findProductSources([...new Set([...items.flatMap((i) => [i.itemId, i.orderId]), ...returnFees.map((f) => f.refundId)])]);
       const settled = settledProductsOf(carried);

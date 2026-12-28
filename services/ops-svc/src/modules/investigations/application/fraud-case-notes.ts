@@ -2,11 +2,13 @@
 import { nextSeqOf, type FraudCaseEventRecord } from '../domain/investigation.js';
 import type { FraudActionsDeps } from './fraud-action-deps.js';
 
+export const noteEvent = (seq: number, note: string, occurredAtMs: number): FraudCaseEventRecord => ({ seq, kind: 'NOTE', actorId: null, note, detail: { note }, occurredAtMs });
+
 export async function noteCase(d: Pick<FraudActionsDeps, 'store' | 'now'>, caseId: string, note: string): Promise<void> {
   try {
     const c = await d.store.getCase(caseId);
     if (!c) return;
-    const event: FraudCaseEventRecord = { seq: nextSeqOf(c), kind: 'NOTE', actorId: null, note, detail: { note }, occurredAtMs: d.now() };
+    const event = noteEvent(nextSeqOf(c), note, d.now());
     await d.store.updateCase({ ...c, version: c.version + 1 }, c.version, [event], {});
   } catch {
     // 부수 효과 실패 기록도 실패하면 다음 정비에 맡긴다

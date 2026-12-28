@@ -1529,6 +1529,11 @@ export type getOpsAdminAccountResponse200 = {
   status: 200
 }
 
+export type getOpsAdminAccountResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type getOpsAdminAccountResponse403 = {
   data: ProblemResponse
   status: 403
@@ -1542,7 +1547,7 @@ export type getOpsAdminAccountResponse404 = {
 export type getOpsAdminAccountResponseSuccess = (getOpsAdminAccountResponse200) & {
   headers: Headers;
 };
-export type getOpsAdminAccountResponseError = (getOpsAdminAccountResponse403 | getOpsAdminAccountResponse404) & {
+export type getOpsAdminAccountResponseError = (getOpsAdminAccountResponse400 | getOpsAdminAccountResponse403 | getOpsAdminAccountResponse404) & {
   headers: Headers;
 };
 
@@ -1686,10 +1691,15 @@ export type createOpsAdminAccountInvitationResponse409 = {
   status: 409
 }
 
+export type createOpsAdminAccountInvitationResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsAdminAccountInvitationResponseSuccess = (createOpsAdminAccountInvitationResponse200) & {
   headers: Headers;
 };
-export type createOpsAdminAccountInvitationResponseError = (createOpsAdminAccountInvitationResponse400 | createOpsAdminAccountInvitationResponse403 | createOpsAdminAccountInvitationResponse404 | createOpsAdminAccountInvitationResponse409) & {
+export type createOpsAdminAccountInvitationResponseError = (createOpsAdminAccountInvitationResponse400 | createOpsAdminAccountInvitationResponse403 | createOpsAdminAccountInvitationResponse404 | createOpsAdminAccountInvitationResponse409 | createOpsAdminAccountInvitationResponse422) & {
   headers: Headers;
 };
 
@@ -1932,6 +1942,11 @@ export type deleteOpsAdminAccountSessionsResponse204 = {
   status: 204
 }
 
+export type deleteOpsAdminAccountSessionsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type deleteOpsAdminAccountSessionsResponse403 = {
   data: ProblemResponse
   status: 403
@@ -1945,7 +1960,7 @@ export type deleteOpsAdminAccountSessionsResponse404 = {
 export type deleteOpsAdminAccountSessionsResponseSuccess = (deleteOpsAdminAccountSessionsResponse204) & {
   headers: Headers;
 };
-export type deleteOpsAdminAccountSessionsResponseError = (deleteOpsAdminAccountSessionsResponse403 | deleteOpsAdminAccountSessionsResponse404) & {
+export type deleteOpsAdminAccountSessionsResponseError = (deleteOpsAdminAccountSessionsResponse400 | deleteOpsAdminAccountSessionsResponse403 | deleteOpsAdminAccountSessionsResponse404) & {
   headers: Headers;
 };
 
@@ -1978,6 +1993,11 @@ export type deleteOpsAdminAccountSessionResponse204 = {
   status: 204
 }
 
+export type deleteOpsAdminAccountSessionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type deleteOpsAdminAccountSessionResponse403 = {
   data: ProblemResponse
   status: 403
@@ -1991,7 +2011,7 @@ export type deleteOpsAdminAccountSessionResponse404 = {
 export type deleteOpsAdminAccountSessionResponseSuccess = (deleteOpsAdminAccountSessionResponse204) & {
   headers: Headers;
 };
-export type deleteOpsAdminAccountSessionResponseError = (deleteOpsAdminAccountSessionResponse403 | deleteOpsAdminAccountSessionResponse404) & {
+export type deleteOpsAdminAccountSessionResponseError = (deleteOpsAdminAccountSessionResponse400 | deleteOpsAdminAccountSessionResponse403 | deleteOpsAdminAccountSessionResponse404) & {
   headers: Headers;
 };
 
@@ -2026,6 +2046,11 @@ export type listOpsAdminAccountPermissionChangesResponse200 = {
   status: 200
 }
 
+export type listOpsAdminAccountPermissionChangesResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type listOpsAdminAccountPermissionChangesResponse403 = {
   data: ProblemResponse
   status: 403
@@ -2039,7 +2064,7 @@ export type listOpsAdminAccountPermissionChangesResponse404 = {
 export type listOpsAdminAccountPermissionChangesResponseSuccess = (listOpsAdminAccountPermissionChangesResponse200) & {
   headers: Headers;
 };
-export type listOpsAdminAccountPermissionChangesResponseError = (listOpsAdminAccountPermissionChangesResponse403 | listOpsAdminAccountPermissionChangesResponse404) & {
+export type listOpsAdminAccountPermissionChangesResponseError = (listOpsAdminAccountPermissionChangesResponse400 | listOpsAdminAccountPermissionChangesResponse403 | listOpsAdminAccountPermissionChangesResponse404) & {
   headers: Headers;
 };
 
@@ -2294,6 +2319,11 @@ export type createOpsCommandApprovalResponse403 = {
   status: 403
 }
 
+export type createOpsCommandApprovalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsCommandApprovalResponse409 = {
   data: ProblemResponse
   status: 409
@@ -2307,7 +2337,7 @@ export type createOpsCommandApprovalResponse502 = {
 export type createOpsCommandApprovalResponseSuccess = (createOpsCommandApprovalResponse200) & {
   headers: Headers;
 };
-export type createOpsCommandApprovalResponseError = (createOpsCommandApprovalResponse403 | createOpsCommandApprovalResponse409 | createOpsCommandApprovalResponse502) & {
+export type createOpsCommandApprovalResponseError = (createOpsCommandApprovalResponse403 | createOpsCommandApprovalResponse404 | createOpsCommandApprovalResponse409 | createOpsCommandApprovalResponse502) & {
   headers: Headers;
 };
 
@@ -2345,6 +2375,11 @@ export type createOpsCommandRejectionResponse403 = {
   status: 403
 }
 
+export type createOpsCommandRejectionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsCommandRejectionResponse409 = {
   data: ProblemResponse
   status: 409
@@ -2358,7 +2393,7 @@ export type createOpsCommandRejectionResponse422 = {
 export type createOpsCommandRejectionResponseSuccess = (createOpsCommandRejectionResponse200) & {
   headers: Headers;
 };
-export type createOpsCommandRejectionResponseError = (createOpsCommandRejectionResponse403 | createOpsCommandRejectionResponse409 | createOpsCommandRejectionResponse422) & {
+export type createOpsCommandRejectionResponseError = (createOpsCommandRejectionResponse403 | createOpsCommandRejectionResponse404 | createOpsCommandRejectionResponse409 | createOpsCommandRejectionResponse422) & {
   headers: Headers;
 };
 
@@ -2467,9 +2502,19 @@ export type createOpsCommandReversionResponse403 = {
   status: 403
 }
 
+export type createOpsCommandReversionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsCommandReversionResponse409 = {
   data: ProblemResponse
   status: 409
+}
+
+export type createOpsCommandReversionResponse422 = {
+  data: ProblemResponse
+  status: 422
 }
 
 export type createOpsCommandReversionResponse502 = {
@@ -2480,7 +2525,7 @@ export type createOpsCommandReversionResponse502 = {
 export type createOpsCommandReversionResponseSuccess = (createOpsCommandReversionResponse200 | createOpsCommandReversionResponse202) & {
   headers: Headers;
 };
-export type createOpsCommandReversionResponseError = (createOpsCommandReversionResponse403 | createOpsCommandReversionResponse409 | createOpsCommandReversionResponse502) & {
+export type createOpsCommandReversionResponseError = (createOpsCommandReversionResponse403 | createOpsCommandReversionResponse404 | createOpsCommandReversionResponse409 | createOpsCommandReversionResponse422 | createOpsCommandReversionResponse502) & {
   headers: Headers;
 };
 
@@ -2533,9 +2578,19 @@ export type createOpsCommandExtensionResponse403 = {
   status: 403
 }
 
+export type createOpsCommandExtensionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsCommandExtensionResponse409 = {
   data: ProblemResponse
   status: 409
+}
+
+export type createOpsCommandExtensionResponse422 = {
+  data: ProblemResponse
+  status: 422
 }
 
 export type createOpsCommandExtensionResponse502 = {
@@ -2546,7 +2601,7 @@ export type createOpsCommandExtensionResponse502 = {
 export type createOpsCommandExtensionResponseSuccess = (createOpsCommandExtensionResponse200) & {
   headers: Headers;
 };
-export type createOpsCommandExtensionResponseError = (createOpsCommandExtensionResponse403 | createOpsCommandExtensionResponse409 | createOpsCommandExtensionResponse502) & {
+export type createOpsCommandExtensionResponseError = (createOpsCommandExtensionResponse403 | createOpsCommandExtensionResponse404 | createOpsCommandExtensionResponse409 | createOpsCommandExtensionResponse422 | createOpsCommandExtensionResponse502) & {
   headers: Headers;
 };
 
@@ -3037,10 +3092,15 @@ export type createOpsComplianceNoticeResponse415 = {
   status: 415
 }
 
+export type createOpsComplianceNoticeResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceNoticeResponseSuccess = (createOpsComplianceNoticeResponse201) & {
   headers: Headers;
 };
-export type createOpsComplianceNoticeResponseError = (createOpsComplianceNoticeResponse400 | createOpsComplianceNoticeResponse403 | createOpsComplianceNoticeResponse415) & {
+export type createOpsComplianceNoticeResponseError = (createOpsComplianceNoticeResponse400 | createOpsComplianceNoticeResponse403 | createOpsComplianceNoticeResponse415 | createOpsComplianceNoticeResponse422) & {
   headers: Headers;
 };
 
@@ -3213,10 +3273,15 @@ export type createOpsComplianceNoticeTakedownResponse409 = {
   status: 409
 }
 
+export type createOpsComplianceNoticeTakedownResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceNoticeTakedownResponseSuccess = (createOpsComplianceNoticeTakedownResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceNoticeTakedownResponseError = (createOpsComplianceNoticeTakedownResponse403 | createOpsComplianceNoticeTakedownResponse404 | createOpsComplianceNoticeTakedownResponse409) & {
+export type createOpsComplianceNoticeTakedownResponseError = (createOpsComplianceNoticeTakedownResponse403 | createOpsComplianceNoticeTakedownResponse404 | createOpsComplianceNoticeTakedownResponse409 | createOpsComplianceNoticeTakedownResponse422) & {
   headers: Headers;
 };
 
@@ -3279,10 +3344,15 @@ export type createOpsComplianceNoticeWithdrawalResponse409 = {
   status: 409
 }
 
+export type createOpsComplianceNoticeWithdrawalResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceNoticeWithdrawalResponseSuccess = (createOpsComplianceNoticeWithdrawalResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceNoticeWithdrawalResponseError = (createOpsComplianceNoticeWithdrawalResponse403 | createOpsComplianceNoticeWithdrawalResponse404 | createOpsComplianceNoticeWithdrawalResponse409) & {
+export type createOpsComplianceNoticeWithdrawalResponseError = (createOpsComplianceNoticeWithdrawalResponse403 | createOpsComplianceNoticeWithdrawalResponse404 | createOpsComplianceNoticeWithdrawalResponse409 | createOpsComplianceNoticeWithdrawalResponse422) & {
   headers: Headers;
 };
 
@@ -4124,10 +4194,15 @@ export type createOpsComplianceIncidentResponse415 = {
   status: 415
 }
 
+export type createOpsComplianceIncidentResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceIncidentResponseSuccess = (createOpsComplianceIncidentResponse201) & {
   headers: Headers;
 };
-export type createOpsComplianceIncidentResponseError = (createOpsComplianceIncidentResponse400 | createOpsComplianceIncidentResponse403 | createOpsComplianceIncidentResponse415) & {
+export type createOpsComplianceIncidentResponseError = (createOpsComplianceIncidentResponse400 | createOpsComplianceIncidentResponse403 | createOpsComplianceIncidentResponse415 | createOpsComplianceIncidentResponse422) & {
   headers: Headers;
 };
 
@@ -4235,15 +4310,25 @@ export type createOpsComplianceIncidentFilingResponse404 = {
   status: 404
 }
 
+export type createOpsComplianceIncidentFilingResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsComplianceIncidentFilingResponse415 = {
   data: ProblemResponse
   status: 415
 }
 
+export type createOpsComplianceIncidentFilingResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceIncidentFilingResponseSuccess = (createOpsComplianceIncidentFilingResponse201) & {
   headers: Headers;
 };
-export type createOpsComplianceIncidentFilingResponseError = (createOpsComplianceIncidentFilingResponse400 | createOpsComplianceIncidentFilingResponse403 | createOpsComplianceIncidentFilingResponse404 | createOpsComplianceIncidentFilingResponse415) & {
+export type createOpsComplianceIncidentFilingResponseError = (createOpsComplianceIncidentFilingResponse400 | createOpsComplianceIncidentFilingResponse403 | createOpsComplianceIncidentFilingResponse404 | createOpsComplianceIncidentFilingResponse409 | createOpsComplianceIncidentFilingResponse415 | createOpsComplianceIncidentFilingResponse422) & {
   headers: Headers;
 };
 
@@ -4306,10 +4391,15 @@ export type createOpsComplianceIncidentDeterminationResponse409 = {
   status: 409
 }
 
+export type createOpsComplianceIncidentDeterminationResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceIncidentDeterminationResponseSuccess = (createOpsComplianceIncidentDeterminationResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceIncidentDeterminationResponseError = (createOpsComplianceIncidentDeterminationResponse403 | createOpsComplianceIncidentDeterminationResponse404 | createOpsComplianceIncidentDeterminationResponse409) & {
+export type createOpsComplianceIncidentDeterminationResponseError = (createOpsComplianceIncidentDeterminationResponse403 | createOpsComplianceIncidentDeterminationResponse404 | createOpsComplianceIncidentDeterminationResponse409 | createOpsComplianceIncidentDeterminationResponse422) & {
   headers: Headers;
 };
 
@@ -4372,10 +4462,15 @@ export type createOpsComplianceIncidentClosureResponse409 = {
   status: 409
 }
 
+export type createOpsComplianceIncidentClosureResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsComplianceIncidentClosureResponseSuccess = (createOpsComplianceIncidentClosureResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceIncidentClosureResponseError = (createOpsComplianceIncidentClosureResponse403 | createOpsComplianceIncidentClosureResponse404 | createOpsComplianceIncidentClosureResponse409) & {
+export type createOpsComplianceIncidentClosureResponseError = (createOpsComplianceIncidentClosureResponse403 | createOpsComplianceIncidentClosureResponse404 | createOpsComplianceIncidentClosureResponse409 | createOpsComplianceIncidentClosureResponse422) & {
   headers: Headers;
 };
 
@@ -4461,10 +4556,20 @@ export type createOpsComplianceAccessReviewCompletionResponse403 = {
   status: 403
 }
 
+export type createOpsComplianceAccessReviewCompletionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsComplianceAccessReviewCompletionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsComplianceAccessReviewCompletionResponseSuccess = (createOpsComplianceAccessReviewCompletionResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceAccessReviewCompletionResponseError = (createOpsComplianceAccessReviewCompletionResponse403) & {
+export type createOpsComplianceAccessReviewCompletionResponseError = (createOpsComplianceAccessReviewCompletionResponse403 | createOpsComplianceAccessReviewCompletionResponse404 | createOpsComplianceAccessReviewCompletionResponse409) & {
   headers: Headers;
 };
 
@@ -4604,10 +4709,20 @@ export type createOpsComplianceAccessFindingResolutionResponse403 = {
   status: 403
 }
 
+export type createOpsComplianceAccessFindingResolutionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsComplianceAccessFindingResolutionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsComplianceAccessFindingResolutionResponseSuccess = (createOpsComplianceAccessFindingResolutionResponse200) & {
   headers: Headers;
 };
-export type createOpsComplianceAccessFindingResolutionResponseError = (createOpsComplianceAccessFindingResolutionResponse403) & {
+export type createOpsComplianceAccessFindingResolutionResponseError = (createOpsComplianceAccessFindingResolutionResponse403 | createOpsComplianceAccessFindingResolutionResponse404 | createOpsComplianceAccessFindingResolutionResponse409) & {
   headers: Headers;
 };
 
@@ -4946,10 +5061,20 @@ export type createOpsCaseCancellationDecisionResponse409 = {
   status: 409
 }
 
+export type createOpsCaseCancellationDecisionResponse502 = {
+  data: ProblemResponse
+  status: 502
+}
+
+export type createOpsCaseCancellationDecisionResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createOpsCaseCancellationDecisionResponseSuccess = (createOpsCaseCancellationDecisionResponse200) & {
   headers: Headers;
 };
-export type createOpsCaseCancellationDecisionResponseError = (createOpsCaseCancellationDecisionResponse403 | createOpsCaseCancellationDecisionResponse404 | createOpsCaseCancellationDecisionResponse409) & {
+export type createOpsCaseCancellationDecisionResponseError = (createOpsCaseCancellationDecisionResponse403 | createOpsCaseCancellationDecisionResponse404 | createOpsCaseCancellationDecisionResponse409 | createOpsCaseCancellationDecisionResponse502 | createOpsCaseCancellationDecisionResponse504) & {
   headers: Headers;
 };
 
@@ -5184,10 +5309,15 @@ export type createOpsCaseSystemRefundResponse409 = {
   status: 409
 }
 
+export type createOpsCaseSystemRefundResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createOpsCaseSystemRefundResponseSuccess = (createOpsCaseSystemRefundResponse201) & {
   headers: Headers;
 };
-export type createOpsCaseSystemRefundResponseError = (createOpsCaseSystemRefundResponse403 | createOpsCaseSystemRefundResponse404 | createOpsCaseSystemRefundResponse409) & {
+export type createOpsCaseSystemRefundResponseError = (createOpsCaseSystemRefundResponse403 | createOpsCaseSystemRefundResponse404 | createOpsCaseSystemRefundResponse409 | createOpsCaseSystemRefundResponse504) & {
   headers: Headers;
 };
 
@@ -5291,6 +5421,11 @@ export type createOpsCaseReplyResponse201 = {
   status: 201
 }
 
+export type createOpsCaseReplyResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsCaseReplyResponse403 = {
   data: ProblemResponse
   status: 403
@@ -5314,7 +5449,7 @@ export type createOpsCaseReplyResponse422 = {
 export type createOpsCaseReplyResponseSuccess = (createOpsCaseReplyResponse201) & {
   headers: Headers;
 };
-export type createOpsCaseReplyResponseError = (createOpsCaseReplyResponse403 | createOpsCaseReplyResponse404 | createOpsCaseReplyResponse409 | createOpsCaseReplyResponse422) & {
+export type createOpsCaseReplyResponseError = (createOpsCaseReplyResponse400 | createOpsCaseReplyResponse403 | createOpsCaseReplyResponse404 | createOpsCaseReplyResponse409 | createOpsCaseReplyResponse422) & {
   headers: Headers;
 };
 
@@ -5860,15 +5995,25 @@ export type createOpsApprovalRequestResponse403 = {
   status: 403
 }
 
+export type createOpsApprovalRequestResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsApprovalRequestResponse422 = {
   data: ProblemResponse
   status: 422
 }
 
+export type createOpsApprovalRequestResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createOpsApprovalRequestResponseSuccess = (createOpsApprovalRequestResponse201) & {
   headers: Headers;
 };
-export type createOpsApprovalRequestResponseError = (createOpsApprovalRequestResponse403 | createOpsApprovalRequestResponse422) & {
+export type createOpsApprovalRequestResponseError = (createOpsApprovalRequestResponse403 | createOpsApprovalRequestResponse404 | createOpsApprovalRequestResponse422 | createOpsApprovalRequestResponse504) & {
   headers: Headers;
 };
 
@@ -6019,9 +6164,19 @@ export type createOpsApprovalRequestApprovalResponse403 = {
   status: 403
 }
 
+export type createOpsApprovalRequestApprovalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsApprovalRequestApprovalResponse409 = {
   data: ProblemResponse
   status: 409
+}
+
+export type createOpsApprovalRequestApprovalResponse412 = {
+  data: ProblemResponse
+  status: 412
 }
 
 export type createOpsApprovalRequestApprovalResponse422 = {
@@ -6029,10 +6184,25 @@ export type createOpsApprovalRequestApprovalResponse422 = {
   status: 422
 }
 
+export type createOpsApprovalRequestApprovalResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type createOpsApprovalRequestApprovalResponse502 = {
+  data: ProblemResponse
+  status: 502
+}
+
+export type createOpsApprovalRequestApprovalResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createOpsApprovalRequestApprovalResponseSuccess = (createOpsApprovalRequestApprovalResponse200) & {
   headers: Headers;
 };
-export type createOpsApprovalRequestApprovalResponseError = (createOpsApprovalRequestApprovalResponse403 | createOpsApprovalRequestApprovalResponse409 | createOpsApprovalRequestApprovalResponse422) & {
+export type createOpsApprovalRequestApprovalResponseError = (createOpsApprovalRequestApprovalResponse403 | createOpsApprovalRequestApprovalResponse404 | createOpsApprovalRequestApprovalResponse409 | createOpsApprovalRequestApprovalResponse412 | createOpsApprovalRequestApprovalResponse422 | createOpsApprovalRequestApprovalResponse428 | createOpsApprovalRequestApprovalResponse502 | createOpsApprovalRequestApprovalResponse504) & {
   headers: Headers;
 };
 
@@ -6085,10 +6255,40 @@ export type createOpsApprovalRequestRejectionResponse400 = {
   status: 400
 }
 
+export type createOpsApprovalRequestRejectionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsApprovalRequestRejectionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsApprovalRequestRejectionResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type createOpsApprovalRequestRejectionResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsApprovalRequestRejectionResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type createOpsApprovalRequestRejectionResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createOpsApprovalRequestRejectionResponseSuccess = (createOpsApprovalRequestRejectionResponse200) & {
   headers: Headers;
 };
-export type createOpsApprovalRequestRejectionResponseError = (createOpsApprovalRequestRejectionResponse400) & {
+export type createOpsApprovalRequestRejectionResponseError = (createOpsApprovalRequestRejectionResponse400 | createOpsApprovalRequestRejectionResponse404 | createOpsApprovalRequestRejectionResponse409 | createOpsApprovalRequestRejectionResponse412 | createOpsApprovalRequestRejectionResponse422 | createOpsApprovalRequestRejectionResponse428 | createOpsApprovalRequestRejectionResponse504) & {
   headers: Headers;
 };
 
@@ -6141,15 +6341,35 @@ export type createOpsApprovalRequestWithdrawalResponse403 = {
   status: 403
 }
 
+export type createOpsApprovalRequestWithdrawalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsApprovalRequestWithdrawalResponse409 = {
   data: ProblemResponse
   status: 409
 }
 
+export type createOpsApprovalRequestWithdrawalResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type createOpsApprovalRequestWithdrawalResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type createOpsApprovalRequestWithdrawalResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createOpsApprovalRequestWithdrawalResponseSuccess = (createOpsApprovalRequestWithdrawalResponse200) & {
   headers: Headers;
 };
-export type createOpsApprovalRequestWithdrawalResponseError = (createOpsApprovalRequestWithdrawalResponse403 | createOpsApprovalRequestWithdrawalResponse409) & {
+export type createOpsApprovalRequestWithdrawalResponseError = (createOpsApprovalRequestWithdrawalResponse403 | createOpsApprovalRequestWithdrawalResponse404 | createOpsApprovalRequestWithdrawalResponse409 | createOpsApprovalRequestWithdrawalResponse412 | createOpsApprovalRequestWithdrawalResponse428 | createOpsApprovalRequestWithdrawalResponse504) & {
   headers: Headers;
 };
 
@@ -6451,6 +6671,11 @@ export type createOpsEventCancellationJudgementResponse200 = {
   status: 200
 }
 
+export type createOpsEventCancellationJudgementResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsEventCancellationJudgementResponse409 = {
   data: ProblemResponse
   status: 409
@@ -6464,7 +6689,7 @@ export type createOpsEventCancellationJudgementResponse503 = {
 export type createOpsEventCancellationJudgementResponseSuccess = (createOpsEventCancellationJudgementResponse200) & {
   headers: Headers;
 };
-export type createOpsEventCancellationJudgementResponseError = (createOpsEventCancellationJudgementResponse409 | createOpsEventCancellationJudgementResponse503) & {
+export type createOpsEventCancellationJudgementResponseError = (createOpsEventCancellationJudgementResponse404 | createOpsEventCancellationJudgementResponse409 | createOpsEventCancellationJudgementResponse503) & {
   headers: Headers;
 };
 
@@ -6517,6 +6742,11 @@ export type createOpsEventCancellationApprovalResponse403 = {
   status: 403
 }
 
+export type createOpsEventCancellationApprovalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsEventCancellationApprovalResponse409 = {
   data: ProblemResponse
   status: 409
@@ -6530,7 +6760,7 @@ export type createOpsEventCancellationApprovalResponse503 = {
 export type createOpsEventCancellationApprovalResponseSuccess = (createOpsEventCancellationApprovalResponse200) & {
   headers: Headers;
 };
-export type createOpsEventCancellationApprovalResponseError = (createOpsEventCancellationApprovalResponse403 | createOpsEventCancellationApprovalResponse409 | createOpsEventCancellationApprovalResponse503) & {
+export type createOpsEventCancellationApprovalResponseError = (createOpsEventCancellationApprovalResponse403 | createOpsEventCancellationApprovalResponse404 | createOpsEventCancellationApprovalResponse409 | createOpsEventCancellationApprovalResponse503) & {
   headers: Headers;
 };
 
@@ -6568,6 +6798,11 @@ export type createOpsEventCancellationRejectionResponse403 = {
   status: 403
 }
 
+export type createOpsEventCancellationRejectionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsEventCancellationRejectionResponse409 = {
   data: ProblemResponse
   status: 409
@@ -6576,7 +6811,7 @@ export type createOpsEventCancellationRejectionResponse409 = {
 export type createOpsEventCancellationRejectionResponseSuccess = (createOpsEventCancellationRejectionResponse200) & {
   headers: Headers;
 };
-export type createOpsEventCancellationRejectionResponseError = (createOpsEventCancellationRejectionResponse403 | createOpsEventCancellationRejectionResponse409) & {
+export type createOpsEventCancellationRejectionResponseError = (createOpsEventCancellationRejectionResponse403 | createOpsEventCancellationRejectionResponse404 | createOpsEventCancellationRejectionResponse409) & {
   headers: Headers;
 };
 
@@ -6629,10 +6864,20 @@ export type createOpsEventCancellationPauseResponse403 = {
   status: 403
 }
 
+export type createOpsEventCancellationPauseResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsEventCancellationPauseResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsEventCancellationPauseResponseSuccess = (createOpsEventCancellationPauseResponse200) & {
   headers: Headers;
 };
-export type createOpsEventCancellationPauseResponseError = (createOpsEventCancellationPauseResponse403) & {
+export type createOpsEventCancellationPauseResponseError = (createOpsEventCancellationPauseResponse403 | createOpsEventCancellationPauseResponse404 | createOpsEventCancellationPauseResponse409) & {
   headers: Headers;
 };
 
@@ -6685,10 +6930,20 @@ export type createOpsEventCancellationResumptionResponse403 = {
   status: 403
 }
 
+export type createOpsEventCancellationResumptionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsEventCancellationResumptionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsEventCancellationResumptionResponseSuccess = (createOpsEventCancellationResumptionResponse200) & {
   headers: Headers;
 };
-export type createOpsEventCancellationResumptionResponseError = (createOpsEventCancellationResumptionResponse403) & {
+export type createOpsEventCancellationResumptionResponseError = (createOpsEventCancellationResumptionResponse403 | createOpsEventCancellationResumptionResponse404 | createOpsEventCancellationResumptionResponse409) & {
   headers: Headers;
 };
 
@@ -6736,6 +6991,11 @@ export type createOpsSaleReviewApprovalResponse200 = {
   status: 200
 }
 
+export type createOpsSaleReviewApprovalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsSaleReviewApprovalResponse409 = {
   data: ProblemResponse
   status: 409
@@ -6754,7 +7014,7 @@ export type createOpsSaleReviewApprovalResponse503 = {
 export type createOpsSaleReviewApprovalResponseSuccess = (createOpsSaleReviewApprovalResponse200) & {
   headers: Headers;
 };
-export type createOpsSaleReviewApprovalResponseError = (createOpsSaleReviewApprovalResponse409 | createOpsSaleReviewApprovalResponse422 | createOpsSaleReviewApprovalResponse503) & {
+export type createOpsSaleReviewApprovalResponseError = (createOpsSaleReviewApprovalResponse404 | createOpsSaleReviewApprovalResponse409 | createOpsSaleReviewApprovalResponse422 | createOpsSaleReviewApprovalResponse503) & {
   headers: Headers;
 };
 
@@ -6807,6 +7067,11 @@ export type createOpsSaleReviewRejectionResponse400 = {
   status: 400
 }
 
+export type createOpsSaleReviewRejectionResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsSaleReviewRejectionResponse409 = {
   data: ProblemResponse
   status: 409
@@ -6815,7 +7080,7 @@ export type createOpsSaleReviewRejectionResponse409 = {
 export type createOpsSaleReviewRejectionResponseSuccess = (createOpsSaleReviewRejectionResponse200) & {
   headers: Headers;
 };
-export type createOpsSaleReviewRejectionResponseError = (createOpsSaleReviewRejectionResponse400 | createOpsSaleReviewRejectionResponse409) & {
+export type createOpsSaleReviewRejectionResponseError = (createOpsSaleReviewRejectionResponse400 | createOpsSaleReviewRejectionResponse404 | createOpsSaleReviewRejectionResponse409) & {
   headers: Headers;
 };
 
@@ -7685,6 +7950,11 @@ export type createOpsEventScaleChangeResponse403 = {
   status: 403
 }
 
+export type createOpsEventScaleChangeResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsEventScaleChangeResponse409 = {
   data: ProblemResponse
   status: 409
@@ -7698,7 +7968,7 @@ export type createOpsEventScaleChangeResponse422 = {
 export type createOpsEventScaleChangeResponseSuccess = (createOpsEventScaleChangeResponse200) & {
   headers: Headers;
 };
-export type createOpsEventScaleChangeResponseError = (createOpsEventScaleChangeResponse403 | createOpsEventScaleChangeResponse409 | createOpsEventScaleChangeResponse422) & {
+export type createOpsEventScaleChangeResponseError = (createOpsEventScaleChangeResponse403 | createOpsEventScaleChangeResponse404 | createOpsEventScaleChangeResponse409 | createOpsEventScaleChangeResponse422) & {
   headers: Headers;
 };
 
@@ -8015,6 +8285,11 @@ export type createOpsSettlementDisputeDismissalResponse200 = {
   status: 200
 }
 
+export type createOpsSettlementDisputeDismissalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsSettlementDisputeDismissalResponse409 = {
   data: ProblemResponse
   status: 409
@@ -8023,7 +8298,7 @@ export type createOpsSettlementDisputeDismissalResponse409 = {
 export type createOpsSettlementDisputeDismissalResponseSuccess = (createOpsSettlementDisputeDismissalResponse200) & {
   headers: Headers;
 };
-export type createOpsSettlementDisputeDismissalResponseError = (createOpsSettlementDisputeDismissalResponse409) & {
+export type createOpsSettlementDisputeDismissalResponseError = (createOpsSettlementDisputeDismissalResponse404 | createOpsSettlementDisputeDismissalResponse409) & {
   headers: Headers;
 };
 
@@ -8132,6 +8407,11 @@ export type createOpsSettlementAdjustmentResponse400 = {
   status: 400
 }
 
+export type createOpsSettlementAdjustmentResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsSettlementAdjustmentResponse409 = {
   data: ProblemResponse
   status: 409
@@ -8145,7 +8425,7 @@ export type createOpsSettlementAdjustmentResponse422 = {
 export type createOpsSettlementAdjustmentResponseSuccess = (createOpsSettlementAdjustmentResponse202) & {
   headers: Headers;
 };
-export type createOpsSettlementAdjustmentResponseError = (createOpsSettlementAdjustmentResponse400 | createOpsSettlementAdjustmentResponse409 | createOpsSettlementAdjustmentResponse422) & {
+export type createOpsSettlementAdjustmentResponseError = (createOpsSettlementAdjustmentResponse400 | createOpsSettlementAdjustmentResponse404 | createOpsSettlementAdjustmentResponse409 | createOpsSettlementAdjustmentResponse422) & {
   headers: Headers;
 };
 
@@ -8372,10 +8652,15 @@ export type createOpsReceivableGuaranteeCollectionResponse409 = {
   status: 409
 }
 
+export type createOpsReceivableGuaranteeCollectionResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
 export type createOpsReceivableGuaranteeCollectionResponseSuccess = (createOpsReceivableGuaranteeCollectionResponse200) & {
   headers: Headers;
 };
-export type createOpsReceivableGuaranteeCollectionResponseError = (createOpsReceivableGuaranteeCollectionResponse403 | createOpsReceivableGuaranteeCollectionResponse404 | createOpsReceivableGuaranteeCollectionResponse409) & {
+export type createOpsReceivableGuaranteeCollectionResponseError = (createOpsReceivableGuaranteeCollectionResponse403 | createOpsReceivableGuaranteeCollectionResponse404 | createOpsReceivableGuaranteeCollectionResponse409 | createOpsReceivableGuaranteeCollectionResponse422) & {
   headers: Headers;
 };
 
@@ -8423,6 +8708,11 @@ export type createOpsPayoutBatchPortoneExecutionResponse200 = {
   status: 200
 }
 
+export type createOpsPayoutBatchPortoneExecutionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsPayoutBatchPortoneExecutionResponse409 = {
   data: ProblemResponse
   status: 409
@@ -8431,7 +8721,7 @@ export type createOpsPayoutBatchPortoneExecutionResponse409 = {
 export type createOpsPayoutBatchPortoneExecutionResponseSuccess = (createOpsPayoutBatchPortoneExecutionResponse200) & {
   headers: Headers;
 };
-export type createOpsPayoutBatchPortoneExecutionResponseError = (createOpsPayoutBatchPortoneExecutionResponse409) & {
+export type createOpsPayoutBatchPortoneExecutionResponseError = (createOpsPayoutBatchPortoneExecutionResponse400 | createOpsPayoutBatchPortoneExecutionResponse409) & {
   headers: Headers;
 };
 
@@ -9245,10 +9535,17 @@ export type createOpsScannerDeviceRevocationResponse200 = {
   status: 200
 }
 
+export type createOpsScannerDeviceRevocationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createOpsScannerDeviceRevocationResponseSuccess = (createOpsScannerDeviceRevocationResponse200) & {
   headers: Headers;
 };
-;
+export type createOpsScannerDeviceRevocationResponseError = (createOpsScannerDeviceRevocationResponse404) & {
+  headers: Headers;
+};
 
 export const getCreateOpsScannerDeviceRevocationUrl = (deviceId: string,) => {
 
@@ -9294,6 +9591,11 @@ export type createOpsScannerDeviceEnrollmentCodeResponse201 = {
   status: 201
 }
 
+export type createOpsScannerDeviceEnrollmentCodeResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsScannerDeviceEnrollmentCodeResponse404 = {
   data: ProblemResponse
   status: 404
@@ -9307,7 +9609,7 @@ export type createOpsScannerDeviceEnrollmentCodeResponse409 = {
 export type createOpsScannerDeviceEnrollmentCodeResponseSuccess = (createOpsScannerDeviceEnrollmentCodeResponse201) & {
   headers: Headers;
 };
-export type createOpsScannerDeviceEnrollmentCodeResponseError = (createOpsScannerDeviceEnrollmentCodeResponse404 | createOpsScannerDeviceEnrollmentCodeResponse409) & {
+export type createOpsScannerDeviceEnrollmentCodeResponseError = (createOpsScannerDeviceEnrollmentCodeResponse400 | createOpsScannerDeviceEnrollmentCodeResponse404 | createOpsScannerDeviceEnrollmentCodeResponse409) & {
   headers: Headers;
 };
 
@@ -9849,6 +10151,11 @@ export type getOpsEventReadinessResponse200 = {
   status: 200
 }
 
+export type getOpsEventReadinessResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type getOpsEventReadinessResponse503 = {
   data: ProblemResponse
   status: 503
@@ -9857,7 +10164,7 @@ export type getOpsEventReadinessResponse503 = {
 export type getOpsEventReadinessResponseSuccess = (getOpsEventReadinessResponse200) & {
   headers: Headers;
 };
-export type getOpsEventReadinessResponseError = (getOpsEventReadinessResponse503) & {
+export type getOpsEventReadinessResponseError = (getOpsEventReadinessResponse404 | getOpsEventReadinessResponse503) & {
   headers: Headers;
 };
 
@@ -11317,6 +11624,11 @@ export type listOpsEventBotReviewSamplesResponse403 = {
   status: 403
 }
 
+export type listOpsEventBotReviewSamplesResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type listOpsEventBotReviewSamplesResponse410 = {
   data: ProblemResponse
   status: 410
@@ -11325,7 +11637,7 @@ export type listOpsEventBotReviewSamplesResponse410 = {
 export type listOpsEventBotReviewSamplesResponseSuccess = (listOpsEventBotReviewSamplesResponse200) & {
   headers: Headers;
 };
-export type listOpsEventBotReviewSamplesResponseError = (listOpsEventBotReviewSamplesResponse400 | listOpsEventBotReviewSamplesResponse401 | listOpsEventBotReviewSamplesResponse403 | listOpsEventBotReviewSamplesResponse410) & {
+export type listOpsEventBotReviewSamplesResponseError = (listOpsEventBotReviewSamplesResponse400 | listOpsEventBotReviewSamplesResponse401 | listOpsEventBotReviewSamplesResponse403 | listOpsEventBotReviewSamplesResponse404 | listOpsEventBotReviewSamplesResponse410) & {
   headers: Headers;
 };
 
@@ -11951,6 +12263,11 @@ export type createOpsAuthInvitationPasswordResponse400 = {
   status: 400
 }
 
+export type createOpsAuthInvitationPasswordResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsAuthInvitationPasswordResponse410 = {
   data: ProblemResponse
   status: 410
@@ -11974,7 +12291,7 @@ export type createOpsAuthInvitationPasswordResponse503 = {
 export type createOpsAuthInvitationPasswordResponseSuccess = (createOpsAuthInvitationPasswordResponse200) & {
   headers: Headers;
 };
-export type createOpsAuthInvitationPasswordResponseError = (createOpsAuthInvitationPasswordResponse400 | createOpsAuthInvitationPasswordResponse410 | createOpsAuthInvitationPasswordResponse422 | createOpsAuthInvitationPasswordResponse429 | createOpsAuthInvitationPasswordResponse503) & {
+export type createOpsAuthInvitationPasswordResponseError = (createOpsAuthInvitationPasswordResponse400 | createOpsAuthInvitationPasswordResponse409 | createOpsAuthInvitationPasswordResponse410 | createOpsAuthInvitationPasswordResponse422 | createOpsAuthInvitationPasswordResponse429 | createOpsAuthInvitationPasswordResponse503) & {
   headers: Headers;
 };
 

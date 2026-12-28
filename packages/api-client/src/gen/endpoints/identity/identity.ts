@@ -69,6 +69,11 @@ export type createIdentityBoothReverificationResponse201 = {
   status: 201
 }
 
+export type createIdentityBoothReverificationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
 export type createIdentityBoothReverificationResponse409 = {
   data: ProblemResponse
   status: 409
@@ -82,7 +87,7 @@ export type createIdentityBoothReverificationResponse422 = {
 export type createIdentityBoothReverificationResponseSuccess = (createIdentityBoothReverificationResponse201) & {
   headers: Headers;
 };
-export type createIdentityBoothReverificationResponseError = (createIdentityBoothReverificationResponse409 | createIdentityBoothReverificationResponse422) & {
+export type createIdentityBoothReverificationResponseError = (createIdentityBoothReverificationResponse403 | createIdentityBoothReverificationResponse409 | createIdentityBoothReverificationResponse422) & {
   headers: Headers;
 };
 
@@ -139,10 +144,20 @@ export type createIdentityMinorContractCheckResponse409 = {
   status: 409
 }
 
+export type createIdentityMinorContractCheckResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createIdentityMinorContractCheckResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
 export type createIdentityMinorContractCheckResponseSuccess = (createIdentityMinorContractCheckResponse200) & {
   headers: Headers;
 };
-export type createIdentityMinorContractCheckResponseError = (createIdentityMinorContractCheckResponse403 | createIdentityMinorContractCheckResponse409) & {
+export type createIdentityMinorContractCheckResponseError = (createIdentityMinorContractCheckResponse403 | createIdentityMinorContractCheckResponse409 | createIdentityMinorContractCheckResponse422 | createIdentityMinorContractCheckResponse504) & {
   headers: Headers;
 };
 
@@ -334,10 +349,15 @@ export type createDeviceApprovalLookupResponse429 = {
   status: 429
 }
 
+export type createDeviceApprovalLookupResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createDeviceApprovalLookupResponseSuccess = (createDeviceApprovalLookupResponse200) & {
   headers: Headers;
 };
-export type createDeviceApprovalLookupResponseError = (createDeviceApprovalLookupResponse403 | createDeviceApprovalLookupResponse404 | createDeviceApprovalLookupResponse429) & {
+export type createDeviceApprovalLookupResponseError = (createDeviceApprovalLookupResponse403 | createDeviceApprovalLookupResponse404 | createDeviceApprovalLookupResponse429 | createDeviceApprovalLookupResponse503) & {
   headers: Headers;
 };
 
@@ -389,9 +409,19 @@ export type createDeviceApprovalResponse403 = {
   status: 403
 }
 
+export type createDeviceApprovalResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createDeviceApprovalResponse409 = {
   data: ProblemResponse
   status: 409
+}
+
+export type createDeviceApprovalResponse422 = {
+  data: ProblemResponse
+  status: 422
 }
 
 export type createDeviceApprovalResponse429 = {
@@ -399,10 +429,15 @@ export type createDeviceApprovalResponse429 = {
   status: 429
 }
 
+export type createDeviceApprovalResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createDeviceApprovalResponseSuccess = (createDeviceApprovalResponse204) & {
   headers: Headers;
 };
-export type createDeviceApprovalResponseError = (createDeviceApprovalResponse403 | createDeviceApprovalResponse409 | createDeviceApprovalResponse429) & {
+export type createDeviceApprovalResponseError = (createDeviceApprovalResponse403 | createDeviceApprovalResponse404 | createDeviceApprovalResponse409 | createDeviceApprovalResponse422 | createDeviceApprovalResponse429 | createDeviceApprovalResponse503) & {
   headers: Headers;
 };
 
@@ -952,6 +987,11 @@ export type createIdentityVerificationResponse400 = {
   status: 400
 }
 
+export type createIdentityVerificationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
 export type createIdentityVerificationResponse409 = {
   data: ProblemResponse
   status: 409
@@ -965,7 +1005,7 @@ export type createIdentityVerificationResponse503 = {
 export type createIdentityVerificationResponseSuccess = (createIdentityVerificationResponse201) & {
   headers: Headers;
 };
-export type createIdentityVerificationResponseError = (createIdentityVerificationResponse400 | createIdentityVerificationResponse409 | createIdentityVerificationResponse503) & {
+export type createIdentityVerificationResponseError = (createIdentityVerificationResponse400 | createIdentityVerificationResponse403 | createIdentityVerificationResponse409 | createIdentityVerificationResponse503) & {
   headers: Headers;
 };
 
@@ -1689,10 +1729,15 @@ export type getIdentityLinkProposalResponse404 = {
   status: 404
 }
 
+export type getIdentityLinkProposalResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
 export type getIdentityLinkProposalResponseSuccess = (getIdentityLinkProposalResponse200) & {
   headers: Headers;
 };
-export type getIdentityLinkProposalResponseError = (getIdentityLinkProposalResponse404) & {
+export type getIdentityLinkProposalResponseError = (getIdentityLinkProposalResponse404 | getIdentityLinkProposalResponse503) & {
   headers: Headers;
 };
 
@@ -1725,6 +1770,11 @@ export type createIdentityLinkProposalSeparateAccountResponse201 = {
   status: 201
 }
 
+export type createIdentityLinkProposalSeparateAccountResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
 export type createIdentityLinkProposalSeparateAccountResponse404 = {
   data: ProblemResponse
   status: 404
@@ -1738,7 +1788,7 @@ export type createIdentityLinkProposalSeparateAccountResponse503 = {
 export type createIdentityLinkProposalSeparateAccountResponseSuccess = (createIdentityLinkProposalSeparateAccountResponse201) & {
   headers: Headers;
 };
-export type createIdentityLinkProposalSeparateAccountResponseError = (createIdentityLinkProposalSeparateAccountResponse404 | createIdentityLinkProposalSeparateAccountResponse503) & {
+export type createIdentityLinkProposalSeparateAccountResponseError = (createIdentityLinkProposalSeparateAccountResponse403 | createIdentityLinkProposalSeparateAccountResponse404 | createIdentityLinkProposalSeparateAccountResponse503) & {
   headers: Headers;
 };
 
@@ -1776,10 +1826,15 @@ export type getIdentityMergeProposalResponse404 = {
   status: 404
 }
 
+export type getIdentityMergeProposalResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type getIdentityMergeProposalResponseSuccess = (getIdentityMergeProposalResponse200) & {
   headers: Headers;
 };
-export type getIdentityMergeProposalResponseError = (getIdentityMergeProposalResponse404) & {
+export type getIdentityMergeProposalResponseError = (getIdentityMergeProposalResponse404 | getIdentityMergeProposalResponse503) & {
   headers: Headers;
 };
 
@@ -2158,6 +2213,11 @@ export type putIdentityConsentResponse200 = {
   status: 200
 }
 
+export type putIdentityConsentResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type putIdentityConsentResponse401 = {
   data: UnauthorizedResponse
   status: 401
@@ -2171,7 +2231,7 @@ export type putIdentityConsentResponse429 = {
 export type putIdentityConsentResponseSuccess = (putIdentityConsentResponse200) & {
   headers: Headers;
 };
-export type putIdentityConsentResponseError = (putIdentityConsentResponse401 | putIdentityConsentResponse429) & {
+export type putIdentityConsentResponseError = (putIdentityConsentResponse400 | putIdentityConsentResponse401 | putIdentityConsentResponse429) & {
   headers: Headers;
 };
 
@@ -2204,6 +2264,11 @@ export type deleteIdentityConsentResponse204 = {
   status: 204
 }
 
+export type deleteIdentityConsentResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type deleteIdentityConsentResponse401 = {
   data: UnauthorizedResponse
   status: 401
@@ -2217,7 +2282,7 @@ export type deleteIdentityConsentResponse429 = {
 export type deleteIdentityConsentResponseSuccess = (deleteIdentityConsentResponse204) & {
   headers: Headers;
 };
-export type deleteIdentityConsentResponseError = (deleteIdentityConsentResponse401 | deleteIdentityConsentResponse429) & {
+export type deleteIdentityConsentResponseError = (deleteIdentityConsentResponse400 | deleteIdentityConsentResponse401 | deleteIdentityConsentResponse429) & {
   headers: Headers;
 };
 

@@ -185,7 +185,7 @@ export class AttendeeExports {
     for (;;) {
       const page = await this.d.attendees.list(promoterId, eventId, EXPORT_PAGE_ROWS, cursor);
       count += page.items.length;
-      if (count > MAX_EXPORT_ROWS) throw new ExportProblem('invalid-query', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
+      if (count > MAX_EXPORT_ROWS) throw new ExportProblem('export-rows-exceeded', 422, '한 번에 내려받을 수 있는 행 수를 넘었습니다');
       await writer.add(page.items);
       if (page.nextCursor === null) return count;
       if (cursor !== undefined) sent.add(cursor);

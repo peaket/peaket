@@ -3,7 +3,6 @@
 import type { FraudCaseRecord } from '../domain/investigation.js';
 import type { FraudApprovalRecord } from '../domain/ports.js';
 import type { FraudActionsDeps } from './fraud-action-deps.js';
-import { noteCase } from './fraud-case-notes.js';
 
 /** 이 계정에서 취소된 표마다 우선 구매 권리를 만든다. 취소된 표가 없으면 비어 있다 */
 export async function priorityForAccount(d: Pick<FraudActionsDeps, 'priority'>, c: FraudCaseRecord, caseId: string, accountId: string, actorId: string): Promise<Record<string, unknown>[]> {
@@ -33,9 +32,13 @@ export async function reversalPriority(d: Pick<FraudActionsDeps, 'priority'>, c:
   return all;
 }
 
-/** 자리가 없거나 입장이 시작돼 우선 구매를 줄 수 없는 표마다 보상 건을 연다 */
-export async function openCompensations(d: Pick<FraudActionsDeps, 'compensation' | 'store' | 'now'>, c: FraudCaseRecord, grants: readonly Record<string, unknown>[], actorId: string): Promise<void> {
-  if (!d.compensation) return;
+/**
+ * 자리가 없거나 입장이 시작돼 우선 구매를 줄 수 없는 표마다 보상 건을 연다. 열지 못한 것의 메모를 돌려준다.
+ * 메모는 부르는 쪽이 사건과 한 번에 쓴다(여기서 따로 쓰면 사건 판이 올라 뒤의 사건 쓰기가 412가 된다)
+ */
+export async function openCompensations(d: Pick<FraudActionsDeps, 'compensation'>, c: FraudCaseRecord, grants: readonly Record<string, unknown>[], actorId: string): Promise<string[]> {
+  if (!d.compensation) return [];
+  const notes: string[] = [];
   const accountOf = (ticketId: string): string | null => {
     for (const e of c.events) {
       if (e.kind !== 'ACTION_EXECUTED') continue;
@@ -51,13 +54,14 @@ export async function openCompensations(d: Pick<FraudActionsDeps, 'compensation'
     const ticketId = String(g.ticketId ?? '');
     const accountId = accountOf(ticketId);
     if (!ticketId || !accountId) {
-      await noteCase(d, c.caseId, 'COMPENSATION_ACCOUNT_UNKNOWN');
+      notes.push('COMPENSATION_ACCOUNT_UNKNOWN');
       continue;
     }
     try {
       await d.compensation.open({ caseId: c.caseId, eventId: c.eventId, accountId, ticketId, reason: result, actorId });
     } catch {
-      await noteCase(d, c.caseId, 'COMPENSATION_CREATE_FAILED');
+      notes.push('COMPENSATION_CREATE_FAILED');
     }
   }
+  return notes;
 }

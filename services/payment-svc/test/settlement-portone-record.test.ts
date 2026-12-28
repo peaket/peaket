@@ -165,11 +165,11 @@ describe('F-06-3 IR-02 ⑩ 적을 수 있으면 한 번만 적는다', () => {
     expect(traces()).toEqual(NO_TRACE);
   });
 
-  test('F-06-3 IR-02 J-T44 ⑩ U-44 일괄 지급 ID가 비었거나 100자를 넘으면 422이고 건을 남기지 않는다', async () => {
+  test('F-06-3 IR-02 J-T44 ⑩ U-44 일괄 지급 ID가 비었거나 100자를 넘으면 400이고 건을 남기지 않는다', async () => {
     const { batchId } = await stored({ status: 'APPROVED' });
     const before = await reread(batchId);
     for (const [id, bulk] of [[batchId, ''], [batchId, ' \t '], [batchId, 'x'.repeat(101)], [randomUUID(), ' ']] as const) {
-      await expect(record(id, bulk)).rejects.toMatchObject({ status: 422, slug: 'invalid-query' });
+      await expect(record(id, bulk)).rejects.toMatchObject({ status: 400, slug: 'invalid-query' });
     }
     expect(await reread(batchId)).toEqual(before);
     // 앞뒤 빈칸을 뗀 길이로 잰다

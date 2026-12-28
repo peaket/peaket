@@ -34,6 +34,11 @@ export type listEventReviewsResponse200 = {
   status: 200
 }
 
+export type listEventReviewsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type listEventReviewsResponse503 = {
   data: ServiceUnavailableResponse
   status: 503
@@ -42,7 +47,7 @@ export type listEventReviewsResponse503 = {
 export type listEventReviewsResponseSuccess = (listEventReviewsResponse200) & {
   headers: Headers;
 };
-export type listEventReviewsResponseError = (listEventReviewsResponse503) & {
+export type listEventReviewsResponseError = (listEventReviewsResponse404 | listEventReviewsResponse503) & {
   headers: Headers;
 };
 
@@ -94,6 +99,11 @@ export type createEventReviewResponse403 = {
   status: 403
 }
 
+export type createEventReviewResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type createEventReviewResponse409 = {
   data: ProblemResponse
   status: 409
@@ -112,7 +122,7 @@ export type createEventReviewResponse503 = {
 export type createEventReviewResponseSuccess = (createEventReviewResponse201) & {
   headers: Headers;
 };
-export type createEventReviewResponseError = (createEventReviewResponse401 | createEventReviewResponse403 | createEventReviewResponse409 | createEventReviewResponse422 | createEventReviewResponse503) & {
+export type createEventReviewResponseError = (createEventReviewResponse401 | createEventReviewResponse403 | createEventReviewResponse404 | createEventReviewResponse409 | createEventReviewResponse422 | createEventReviewResponse503) & {
   headers: Headers;
 };
 
@@ -160,10 +170,22 @@ export type getEventReviewSummaryResponse200 = {
   status: 200
 }
 
+export type getEventReviewSummaryResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getEventReviewSummaryResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type getEventReviewSummaryResponseSuccess = (getEventReviewSummaryResponse200) & {
   headers: Headers;
 };
-;
+export type getEventReviewSummaryResponseError = (getEventReviewSummaryResponse404 | getEventReviewSummaryResponse503) & {
+  headers: Headers;
+};
 
 export const getGetEventReviewSummaryUrl = (eventId: string,) => {
 
@@ -199,10 +221,20 @@ export type getEventReviewEligibilityResponse401 = {
   status: 401
 }
 
+export type getEventReviewEligibilityResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getEventReviewEligibilityResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type getEventReviewEligibilityResponseSuccess = (getEventReviewEligibilityResponse200) & {
   headers: Headers;
 };
-export type getEventReviewEligibilityResponseError = (getEventReviewEligibilityResponse401) & {
+export type getEventReviewEligibilityResponseError = (getEventReviewEligibilityResponse401 | getEventReviewEligibilityResponse404 | getEventReviewEligibilityResponse503) & {
   headers: Headers;
 };
 
@@ -240,10 +272,15 @@ export type getReviewResponse404 = {
   status: 404
 }
 
+export type getReviewResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type getReviewResponseSuccess = (getReviewResponse200) & {
   headers: Headers;
 };
-export type getReviewResponseError = (getReviewResponse404) & {
+export type getReviewResponseError = (getReviewResponse404 | getReviewResponse503) & {
   headers: Headers;
 };
 
@@ -281,6 +318,11 @@ export type updateReviewResponse403 = {
   status: 403
 }
 
+export type updateReviewResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type updateReviewResponse409 = {
   data: ProblemResponse
   status: 409
@@ -291,10 +333,15 @@ export type updateReviewResponse422 = {
   status: 422
 }
 
+export type updateReviewResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type updateReviewResponseSuccess = (updateReviewResponse200) & {
   headers: Headers;
 };
-export type updateReviewResponseError = (updateReviewResponse403 | updateReviewResponse409 | updateReviewResponse422) & {
+export type updateReviewResponseError = (updateReviewResponse403 | updateReviewResponse404 | updateReviewResponse409 | updateReviewResponse422 | updateReviewResponse503) & {
   headers: Headers;
 };
 
@@ -347,10 +394,20 @@ export type deleteReviewResponse403 = {
   status: 403
 }
 
+export type deleteReviewResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deleteReviewResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type deleteReviewResponseSuccess = (deleteReviewResponse204) & {
   headers: Headers;
 };
-export type deleteReviewResponseError = (deleteReviewResponse403) & {
+export type deleteReviewResponseError = (deleteReviewResponse403 | deleteReviewResponse404 | deleteReviewResponse503) & {
   headers: Headers;
 };
 
@@ -547,10 +604,15 @@ export type listReviewsResponse401 = {
   status: 401
 }
 
+export type listReviewsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type listReviewsResponseSuccess = (listReviewsResponse200) & {
   headers: Headers;
 };
-export type listReviewsResponseError = (listReviewsResponse400 | listReviewsResponse401) & {
+export type listReviewsResponseError = (listReviewsResponse400 | listReviewsResponse401 | listReviewsResponse503) & {
   headers: Headers;
 };
 

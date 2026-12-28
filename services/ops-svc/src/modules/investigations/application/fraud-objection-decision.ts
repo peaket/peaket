@@ -4,15 +4,21 @@ import { randomUUID } from 'node:crypto';
 import { addBusinessDays } from '../../cases/index.js';
 import { ACTION_APPROVAL_BUSINESS_DAYS, decideObjections } from '../domain/fraud-action.js';
 import { activeMembers, nextSeqOf, type FraudCaseEventRecord, type FraudCaseRecord } from '../domain/investigation.js';
-import type { FraudApprovalRecord } from '../domain/ports.js';
+import type { CaseAuditRecord, FraudApprovalRecord } from '../domain/ports.js';
 import { lastActionResultRows, lastActionTargets } from './action-copies.js';
 import { bareProblem } from './bare-problem.js';
 import { writeActionCopies } from './fraud-action-copy-writer.js';
 import { calendarOf, type FraudActionActor, type FraudActionsDeps } from './fraud-action-deps.js';
 import { approvalRequestError, domainRule } from './fraud-action-rules.js';
 import { notifiedOfAction } from './fraud-case-changes.js';
-import { noteCase } from './fraud-case-notes.js';
+import { noteCase, noteEvent } from './fraud-case-notes.js';
 import { openCompensations, priorityForAccount } from './fraud-objection-redress.js';
+
+/** 이의 판단과 한 번에 쓸 것 */
+export interface WrittenAlong {
+  readonly events: readonly FraudCaseEventRecord[];
+  readonly audit: CaseAuditRecord;
+}
 
 export class FraudObjectionDecision {
   constructor(
@@ -22,11 +28,11 @@ export class FraudObjectionDecision {
     >,
   ) {}
 
-  async decideObjections(actor: FraudActionActor & { accountId: string }, c: FraudCaseRecord, decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[]): Promise<FraudCaseRecord> {
+  async decideObjections(actor: FraudActionActor & { accountId: string }, c: FraudCaseRecord, decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[], along?: WrittenAlong): Promise<FraudCaseRecord> {
     const restricted = this.d.restrictions ? await this.d.restrictions.activeForCase(c.caseId) : [];
     const r = domainRule(() => decideObjections({ case: c, decisions, nowMs: this.d.now(), reversalComplete: false, restrictedAccountIds: restricted.map((x) => x.accountId) }));
     let next = { ...r.next, events: r.next.events.map((e) => (e.kind === 'OBJECTION_DECIDED' && e.actorId === null ? { ...e, actorId: actor.accountId } : e)) };
-    let events = r.events.map((e) => (e.kind === 'OBJECTION_DECIDED' && e.actorId === null ? { ...e, actorId: actor.accountId } : e));
+    let events = [...(along?.events ?? []), ...r.events].map((e) => (e.kind === 'OBJECTION_DECIDED' && e.actorId === null ? { ...e, actorId: actor.accountId } : e));
     const granted: Record<string, unknown>[] = [];
     for (const d of decisions.filter((x) => x.decision === 'ACCEPTED' && !r.liftAccountIds.includes(x.accountId))) {
       const grants = await priorityForAccount(this.d, c, c.caseId, d.accountId, actor.accountId);
@@ -38,7 +44,13 @@ export class FraudObjectionDecision {
         events = [...events, priorityEvent];
       }
     }
-    if (granted.length > 0) await openCompensations(this.d, c, granted, actor.accountId);
+    if (granted.length > 0) {
+      for (const note of await openCompensations(this.d, c, granted, actor.accountId)) {
+        const event = noteEvent(nextSeqOf(next), note, this.d.now());
+        next = { ...next, events: [...next.events, event] };
+        events = [...events, event];
+      }
+    }
     const actioned = activeMembers(next).filter(notifiedOfAction);
     if (r.liftAccountIds.length === 0 && actioned.length > 0 && actioned.every((m) => m.objectionResult === 'ACCEPTED')) {
       next.events = next.events.filter((e) => !(e.kind === 'ACTIONED' && e.detail?.reason === 'OBJECTIONS_DECIDED'));
@@ -74,12 +86,12 @@ export class FraudObjectionDecision {
       const event: FraudCaseEventRecord = { seq: nextSeqOf(next), kind: 'ACTION_REQUESTED', actorId: actor.accountId, note: null, detail: { approvalId, action: 'LIFT_RESTRICTION', accountIds: r.liftAccountIds, targets: [], restrictionEndsAt: null, eventId: c.eventId }, occurredAtMs: this.d.now() };
       next = { ...next, approvalId, events: [...next.events, event] };
       try {
-        await this.d.approvals.request(record, { events: [...events, event], caseNext: next, expectedVersion: c.version });
+        await this.d.approvals.request(record, { events: [...events, event], caseNext: next, expectedVersion: c.version, ...(along ? { audit: along.audit } : {}) });
       } catch (e) {
         throw approvalRequestError(e);
       }
     } else {
-      const out = await this.d.store.updateCase(next, c.version, events, {});
+      const out = await this.d.store.updateCase(next, c.version, events, along ? { audit: along.audit } : {});
       if (!out.ok) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
     }
     if (this.d.copies) {

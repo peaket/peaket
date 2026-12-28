@@ -37,7 +37,7 @@ export class MerchReturnDecision {
       return await this.d.returns.decide(itemId, decision);
     } catch (err) {
       this.d.log?.warn({ event: 'merch-return-decision-failed', caseId, err: err instanceof Error ? err.name : 'unknown' }, '반품 판단을 core-svc에 적지 못했다');
-      throw problem('dependency-unavailable', 503, '반품 정보를 처리하지 못했습니다');
+      throw problem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
     }
   }
 }
