@@ -76,8 +76,8 @@ function HeldStep({ sale, desk, isSeller, isLocked, nowMs }: HeldStepProps) {
   );
 }
 
-type CollectingStepProps = Pick<SalePanelProps, "sale" | "desk" | "isLocked">;
-function CollectingStep({ sale, desk, isLocked }: CollectingStepProps) {
+type CollectingStepProps = Pick<SalePanelProps, "sale" | "desk" | "isSeller" | "isLocked">;
+function CollectingStep({ sale, desk, isSeller, isLocked }: CollectingStepProps) {
   if (sale.stopRequested) return <p className="t-md">결제사에 받은 돈이 없는지 확인하고 있습니다. 확인되면 좌석이 저절로 풀리고, 이미 결제됐으면 판매가 끝난 것으로 바뀝니다.</p>;
   return (
     <>
@@ -88,7 +88,15 @@ function CollectingStep({ sale, desk, isLocked }: CollectingStepProps) {
         </p>
       ) : null}
       <p className="t-lg fw-b">{sale.cardDeclinedAt !== undefined ? "단말기에 다른 카드를 대거나, 결제를 그만둬 주세요" : "단말기에 카드를 대거나 꽂아 주세요"}</p>
-      <p className="t-md">결제사가 확인하면 저절로 다음 단계로 넘어갑니다. 확인이 늦어져도 다시 결제하지 마세요. 그동안 다음 손님을 받을 수 있습니다.</p>
+      <p className="t-md">결제사가 확인하면 저절로 다음 단계로 넘어갑니다. 확인이 늦어져도 다른 방법으로 돈을 받지 마세요. 그동안 다음 손님을 받을 수 있습니다.</p>
+      {isSeller && sale.mine ? (
+        <>
+          <p className="t-md">단말기에 금액이 보이지 않으면 다시 보내 주세요. 두 번 결제되지 않습니다.</p>
+          <button className="btn btn-outline btn-lg btn-block" type="button" disabled={isLocked} onClick={() => void desk.resendPayment(sale.saleId)}>
+            단말기로 금액 다시 보내기
+          </button>
+        </>
+      ) : null}
       <button className="btn btn-outline btn-lg btn-block" type="button" disabled={isLocked} onClick={() => void desk.stopSale(sale.saleId)}>
         결제 그만두기
       </button>

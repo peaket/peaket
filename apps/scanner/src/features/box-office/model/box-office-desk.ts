@@ -71,6 +71,11 @@ const REFUSAL_TEXT: Record<string, string> = {
   'walkup-sale-not-cancellable': '취소할 수 없는 판매입니다. 이미 입장했거나 취소할 수 있는 시간이 지났습니다',
   'onsite-payment-unavailable': '결제 단말기를 쓸 수 없습니다. 다른 방법으로 받지 말고 책임자에게 알려 주세요',
 };
+/** 보낸 뒤에 할 말. refused는 이 일에서만 달리 말할 거절 문구다 */
+interface SendTexts {
+  done?: string;
+  refused?: Record<string, string>;
+}
 const LOST_ANSWER = '서버의 답을 받지 못했습니다. 지금 상태를 다시 읽었습니다. 화면의 상태를 보고 이어 가 주세요';
 
 export class BoxOfficeDesk {
@@ -180,8 +185,13 @@ export class BoxOfficeDesk {
   }
 
   pay = (saleId: string): Promise<void> => this.#sendSale(() => this.#d.api.startWalkupPayment(saleId));
+  /** 금액이 단말기에 닿지 않았을 때 같은 판매를 다시 보낸다. 서버가 같은 번호로 보내므로 두 번 결제되지 않는다. 닿았는지는 답으로 알 수 없어 단말기를 보게 한다 */
+  resendPayment = (saleId: string): Promise<void> => this.#sendSale(() => this.#d.api.startWalkupPayment(saleId), {
+      done: '단말기로 금액을 다시 보냈습니다. 단말기 화면을 확인해 주세요',
+      refused: { 'walkup-sale-state-conflict': '다시 보내지 않았습니다. 이미 결제됐거나 끝난 판매입니다' },
+    });
   stopSale = (saleId: string): Promise<void> => this.#sendSale(() => this.#d.api.stopWalkupSale(saleId));
-  cancelSale = (saleId: string, reason: WalkupCancelReason): Promise<void> => this.#sendSale(() => this.#d.api.cancelWalkupSale(saleId, reason), '판매를 취소했습니다. 돈은 결제한 카드로 돌아갑니다');
+  cancelSale = (saleId: string, reason: WalkupCancelReason): Promise<void> => this.#sendSale(() => this.#d.api.cancelWalkupSale(saleId, reason), { done: '판매를 취소했습니다. 돈은 결제한 카드로 돌아갑니다' });
 
   /** 옛 표를 무효로 하고 새 표를 바로 인쇄한다 */
   async reissue(saleId: string, reason: TicketReissueReason): Promise<void> {
@@ -204,7 +214,7 @@ export class BoxOfficeDesk {
   async confirmPrinted(): Promise<void> {
     const { printing } = this.#view;
     if (!printing) return;
-    await this.#sendSale(() => this.#d.api.confirmTicketPrint(printing.saleId), '표를 건네주세요');
+    await this.#sendSale(() => this.#d.api.confirmTicketPrint(printing.saleId), { done: '표를 건네주세요' });
     // 답을 잃었으면 표를 남겨 다시 확인하게 한다
     if (this.#view.current?.printedAt !== undefined) this.closePrinting();
   }
@@ -214,15 +224,15 @@ export class BoxOfficeDesk {
   }
 
   /** 판매 하나를 바꾸고 그 판매를 편다 */
-  #sendSale(call: () => Promise<WalkupSale>, done?: string): Promise<void> {
+  #sendSale(call: () => Promise<WalkupSale>, says?: SendTexts): Promise<void> {
     return this.#send(async () => {
       const sale = await call();
       this.#set({ current: sale, sales: [sale, ...this.#view.sales.filter((s) => s.saleId !== sale.saleId)] });
-    }, done !== undefined ? { done } : {});
+    }, says);
   }
 
-  /** 한 번에 하나만 보낸다. 끝나면 언제나 다시 읽어 서버의 상태로 맞춘다. refused는 이 일에서만 달리 말할 거절 문구다 */
-  async #send(call: () => Promise<unknown>, { done, refused }: { done?: string; refused?: Record<string, string> } = {}): Promise<void> {
+  /** 한 번에 하나만 보낸다. 끝나면 언제나 다시 읽어 서버의 상태로 맞춘다. */
+  async #send(call: () => Promise<unknown>, { done, refused }: SendTexts = {}): Promise<void> {
     if (this.#view.isSending) return;
     this.#readNo += 1;
     this.#set({ isSending: true, notice: undefined });

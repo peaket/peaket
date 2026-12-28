@@ -146,6 +146,26 @@ test('BX-T5 ⑦ 결제 시작의 답을 잃어도 서버가 결제 중이면 결
   assert.deepEqual([s.desk.snapshot().current?.saleId, s.desk.snapshot().current?.status], ['sale-2', 'HELD']);
 });
 
+test('BX-T5 ㉕ 금액이 단말기에 닿지 않았으면 같은 판매를 다시 보내고, 닿았다고 하지 않고 단말기를 보라고 한다', async () => {
+  const s = stage();
+  const sale = await s.hold(1);
+  await s.desk.pay(sale.saleId);
+  await s.desk.resendPayment(sale.saleId);
+  const { current, notice } = s.desk.snapshot();
+  assert.deepEqual([current?.saleId, current?.status, s.server.sales.length], [sale.saleId, 'COLLECTING', 1]);
+  assert.deepEqual(notice, { tone: 'success', text: '단말기로 금액을 다시 보냈습니다. 단말기 화면을 확인해 주세요' });
+});
+
+test('BX-T5 ㉖ 다시 보내는 사이 카드가 승인됐으면 다시 보내지 않고 팔린 판매를 보인다', async () => {
+  const s = stage();
+  const sale = await s.hold(1);
+  await s.desk.pay(sale.saleId);
+  s.server.change(sale.saleId, { status: 'SOLD' });
+  s.server.fail = { error: refused('walkup-sale-state-conflict'), when: 'refused' };
+  await s.desk.resendPayment(sale.saleId);
+  assert.deepEqual([s.desk.snapshot().current?.status, s.desk.snapshot().notice?.tone], ['SOLD', 'danger']);
+});
+
 test('BX-T14 ④ 화면을 다시 열면 이 창구가 잡아 둔 판매가 저절로 펴진다', async () => {
   const s = stage();
   await s.hold(3);
