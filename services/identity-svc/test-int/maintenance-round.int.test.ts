@@ -17,6 +17,7 @@ const IDENTITY_TASKS = [
   'withdrawal-finish',
   'signup-incomplete-purge',
   'ad-consent-reconfirm',
+  'verification-renewal',
   'refresh-hash-expired',
   'reauth-use-expired',
   'session-label-expired',

@@ -1,7 +1,7 @@
 // 받는 층: 계정 설정의 프로필과 선택 동의(openapi GET·PATCH /v1/identity/profile, PUT·DELETE /v1/identity/consents/{kind}, PUT /v1/identity/human-check-consent,
 // docs/features/identity.md §8 '계정 설정', SCR-017 ④·⑦, FR-017, POL-019·023). gw-fan이 넘긴 신원(계정·세션)을 쓴다. 응답은 캐시하지 않는다.
-// 프로필은 이메일·연계정보를 싣지 않고 휴대폰 번호는 가린 값만 준다. 선택 동의는 마케팅 알림·휴대폰 번호 수집 둘뿐이다(경로 스키마가 거른다).
-import { Controller, Delete, Get, Headers, HttpCode, Param, Patch, Put, Res, UnauthorizedException } from '@nestjs/common';
+// 프로필은 이메일·연계정보를 싣지 않고 휴대폰 번호는 가린 값만 준다. 선택 동의는 마케팅 알림·홍보 이용·연계정보 이용이다. 휴대폰 번호 수집은 필수라 400이다(ADR-0631).
+import { Controller, Delete, Get, HttpCode, Param, Patch, Put, Res, UnauthorizedException } from '@nestjs/common';
 import { DeleteIdentityConsentParams, GetIdentityProfileResponse, PutIdentityConsentParams, PutIdentityConsentResponse, UpdateIdentityProfileBody, UpdateIdentityProfileResponse } from '@peaket/contracts/openapi/identity';
 import { COOKIE_CHALLENGE, ContractBody, ContractRouteSchema, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
@@ -62,15 +62,13 @@ export class ProfileController {
   async patch(
     @ContractBody(UpdateBody) body: z.output<typeof UpdateBody>,
     @CurrentPrincipal() me: Principal,
-    @Headers('x-reauth-token') reauthToken: string | undefined,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<IdentityProfileView> {
     void reply.header('cache-control', 'no-store');
     try {
-      return await this.update.run({ accountId: me.accountId, sessionId: me.sessionId, reauthToken: reauthToken ?? '', update: body });
+      return await this.update.run({ accountId: me.accountId, sessionId: me.sessionId, update: body });
     } catch (e) {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
-      if (e instanceof AccountError && e.code === 'REAUTH_REQUIRED') throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
       if (e instanceof ProfileUpdateError) throw new ProblemError(UPDATE_PROBLEM[e.code]);
       throw e;
     }
@@ -102,13 +100,13 @@ export class ProfileController {
       return await this.consent.run({ accountId: me.accountId, sessionId: me.sessionId, kind });
     } catch (e) {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
-      // 경로 스키마가 먼저 400을 내므로 여기 오는 것은 유스케이스를 직접 부른 길뿐이다(계약의 path enum 밖)
+      // 계약의 종류에는 있지만 필수라 켜고 끌 수 없는 PRIVACY_PHONE이 여기로 온다(ADR-0631)
       if (e instanceof ConsentError) throw new ProblemError({ type: 'consent-kind-invalid', status: 400, title: '선택 동의 종류가 아닙니다' });
       throw e;
     }
   }
 
-  /** 선택 동의 끄기(SCR-017 ④). 그 종류의 행을 모두 지우고, 없어도 204다(멱등). PRIVACY_PHONE이면 계정의 휴대폰 번호도 비운다 */
+  /** 선택 동의 끄기(SCR-017 ④). 그 종류의 행을 모두 지우고, 없어도 204다(멱등). */
   @Delete('consents/:kind')
   @ContractRouteSchema({ params: DeleteIdentityConsentParams, responses: { 204: z.object({}).strict() } })
   @Roles(['fan'])
@@ -119,7 +117,7 @@ export class ProfileController {
       await this.removeConsent.run({ accountId: me.accountId, sessionId: me.sessionId, kind });
     } catch (e) {
       if (e instanceof AccountError && e.code === 'SESSION_ENDED') throw unauthorized(reply);
-      // 경로 스키마가 먼저 400을 내므로 여기 오는 것은 유스케이스를 직접 부른 길뿐이다(계약의 path enum 밖)
+      // 계약의 종류에는 있지만 필수라 켜고 끌 수 없는 PRIVACY_PHONE이 여기로 온다(ADR-0631)
       if (e instanceof ConsentError) throw new ProblemError({ type: 'consent-kind-invalid', status: 400, title: '선택 동의 종류가 아닙니다' });
       throw e;
     }

@@ -56,7 +56,7 @@ flowchart LR
 | 번호 | 무엇이 오가나 | 규칙 |
 | --- | --- | --- |
 | E1 | 신청·끄기, 찜·해제, 웹 푸시 구독 등록·해제 | 팬 쿠키 인증, 쓰기는 `Origin` 확인(docs/api/guidelines.md §9). §3 |
-| E2 | `trade.seats`의 판매 상태 바뀜(매진 풀림), `trade.orders`(예매 확정·취소), `trade.tickets`(양도 요청·수락·거절·철회·만료·돌려주기·회수, 추천 적용 2026-10-30), `trade.settlements`, `identity.accounts-merged`, `identity.login-methods-changed`(로그인 수단 연결·해제 안내, I-T34, 2026-11-04 BOT-041이 identity 쪽을 냈다), `identity.new-device-logins`(새 기기 로그인, I-T95, 2026-12-24), `identity.ad-consents-changed`(광고 수신 동의·철회의 처리 결과, §7.5, 2026-12-27) | Kafka(이벤트를 순서대로 쌓아 두고 여러 곳에 나눠 주는 메시지 시스템)의 소비자(메시지를 읽는 쪽)가 받아 같은 트랜잭션으로 원장에 적은 뒤 읽은 위치를 커밋한다(ADR-0026의 멱등 소비자, ADR-0109). BAT-455는 내부 입구 `POST /internal/v1/notify/identity-events`를 만들었고, 2026-11-28 F-06-1이 같은 그룹의 Kafka 소비자를 붙였다(내부 입구는 local·ci 대체, §4.6) |
+| E2 | `trade.seats`의 판매 상태 바뀜(매진 풀림), `trade.orders`(예매 확정·취소), `trade.tickets`(양도 요청·수락·거절·철회·만료·돌려주기·회수, 추천 적용 2026-10-30), `trade.settlements`, `identity.accounts-merged`, `identity.login-methods-changed`(로그인 수단 연결·해제 안내, I-T34, 2026-11-04 BOT-041이 identity 쪽을 냈다), `identity.new-device-logins`(새 기기 로그인, I-T95, 2026-12-24), `identity.ad-consents-changed`(광고 수신 동의·철회의 처리 결과, §7.5, 2026-12-27), `identity.verifications-expiring`(본인확인 유효기간 안내, §7.6, 2026-12-28) | Kafka(이벤트를 순서대로 쌓아 두고 여러 곳에 나눠 주는 메시지 시스템)의 소비자(메시지를 읽는 쪽)가 받아 같은 트랜잭션으로 원장에 적은 뒤 읽은 위치를 커밋한다(ADR-0026의 멱등 소비자, ADR-0109). BAT-455는 내부 입구 `POST /internal/v1/notify/identity-events`를 만들었고, 2026-11-28 F-06-1이 같은 그룹의 Kafka 소비자를 붙였다(내부 입구는 local·ci 대체, §4.6) |
 | E3 | 오픈 시각(`open_at`)·로비 개방 리드·판매 승인 상태·회차 취소·연기 | 같은 core 논리 DB라 Kafka를 거치지 않는다. 바뀌는 트랜잭션 안에서 대량 발송 계획을 고친다(§5.6) |
 | E4 | 낱건 작업 행(`notification_job`·`webhook_delivery`)과 대량 발송 조각 행(`notification_broadcast_chunk`) | §4 |
 | E5 | 팬 알림 워커가 보낼 때가 된 행을 짧은 트랜잭션에서 `FOR UPDATE SKIP LOCKED`로 골라 임대(lease: 워커가 일을 맡았다고 표에 적어 두는 짧은 시간)를 건다 | ADR-0109 결정 2. 잠금을 쥔 채 바깥 호출을 하지 않는다 |
@@ -975,6 +975,20 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 | 2년마다 확인이 도는지 | identity-svc 정비 `ad-consent-reconfirm`의 성공 시각과 실패 지표(docs/observability.md의 정비 지표) | 까닭을 고치면 다음 정비가 밀린 계정을 모두 잡는다. 30일 넘게 멈추면 2년을 넘겨 법 위반이다 |
 | 사건을 읽지 못하는지 | core-svc `held_event`의 토픽 `identity.ad-consents-changed` | 까닭을 고친 뒤 보류한 사건을 다시 흘린다. 중복 키가 있어 두 번 가지 않는다 |
 
+### 7.6 휴대폰 본인확인의 유효기간 안내(2026-12-28, ADR-0631)
+
+- identity-svc가 유효기간이 끝나기 30일 [가정] 전부터, 또는 그 뒤 첫 로그인 때 `identity.verifications-expiring`를 한 번 적는다(docs/features/identity.md §5). 종류는 `IDENTITY_VERIFICATION_EXPIRING`, 중복 키는 `IDENTITY_VERIFICATION_EXPIRING:{eventKey}:{accountId}:{채널}`이다.
+- 이메일과 웹 푸시로 한 번 보내고 알림함의 보안 칸에 남긴다. 번호가 이미 다른 사람에게 갔을 수 있어 문자와 알림톡으로는 보내지 않는다.
+- 끝나는 한국 날짜, 다시 해야 대기열에 들어갈 수 있다는 것, 번호가 바뀌었으면 새 번호로 하라는 것을 싣는다. 보내는 때에 이미 지났으면 지났다고 쓴다. 휴대폰 번호는 싣지 않는다. 누르면 계정 설정(SCR-017)이다.
+- 거래·안전 안내라 끌 수 없다. 밤에 만들어지면 아침 8시(KST)에 보낸다.
+
+**운영 확인**
+
+| 볼 것 | 어디서 | 이상하면 |
+| --- | --- | --- |
+| 안내가 나가는지 | 발송 원장 `notification_job`·배송 기록의 `kind = 'IDENTITY_VERIFICATION_EXPIRING'` | identity 정비 `verification-renewal`의 성공 시각, identity Outbox 릴레이와 core-svc 소비자 그룹의 밀림을 차례로 본다. 안내가 없어도 화면은 남은 기간을 보인다 |
+| 사건을 읽지 못하는지 | core-svc `held_event`의 토픽 `identity.verifications-expiring` | 까닭을 고친 뒤 보류한 사건을 다시 흘린다. 중복 키가 있어 두 번 가지 않는다 |
+
 ## 8. iOS와 대체 채널
 
 | 알림 | 채널(docs/design/d5 §9.1) | iOS 웹 푸시를 못 받으면 |
@@ -1161,6 +1175,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | N-T41 | 파트너 웹훅 사건을 만드는 쪽(2026-12-25, ADR-0564, FR-025): ① 주문 확정을 두 번, 다시 확정을 한 번 ② 일부 취소와 환급 완료 ③ 구독하지 않은 종류·오래된 사건·없는 회차 ④ 매진, 등급 매진만 더해진 판, 풀림, 다시 매진 ⑤ 정산서 통지·지급 완료·지급 실패, 지급액 칸이 없는 옛 통지 ⑥ 회차 취소·연기 확정을 두 번 ⑦ 취소 목록을 토큰 없이 읽는다 | 본문이 openapi `PartnerWebhookEvent`의 필수 칸을 모두 갖고 모르는 칸이 없으며 계정·좌석이 없다. 같은 사건은 한 번, 그 판매자에게만 간다. ③은 만들지 않는다. ④는 두 번이다. ⑤의 옛 통지는 알림함에만 간다. ⑦은 401이다 | 단위 시험 |
 | N-T42 | 광고 수신 동의의 처리 결과 알림(2026-12-27, ADR-0618): 같은 `identity.ad-consents-changed` 사건을 두 번 넣는다. 동의와 철회를 밤에, 광고 동의가 없는 계정으로 본다 | 이메일과 웹 푸시로 한 번씩 간다. 전송자 명칭·한국 날짜·처리 결과가 있고 (광고) 표시는 없다. 알림함의 보안 칸에 남고 끌 수 없다 | HTTP·단위 시험(`notify-identity-events.test.ts`, `notify-kafka-wiring.test.ts`) |
 | N-T43 | 2년마다 하는 동의 확인 알림(2026-12-27, ADR-0621): `RECONFIRM_DUE` 사건을 두 번 넣는다. 동의한 날이 없는 사건, 밤에 온 사건도 본다 | 한 번만 가고 동의한 한국 날짜와 끄는 방법이 있다. 이메일에 로그인 없는 수신 거부 머리가 있다. 동의한 날이 없으면 거절하고, 밤이면 아침 8시로 미룬다 | HTTP·단위 시험(`notify-identity-events.test.ts`) |
+| N-T44 | 본인확인 유효기간 안내(2026-12-28, ADR-0631): 같은 `identity.verifications-expiring` 사건을 두 번 넣는다. 이미 끝난 사건, 시각이 틀린 사건도 본다 | 이메일과 웹 푸시로 한 번만 가고 문자는 없다. 끝나는 한국 날짜가 있고, 끝났으면 지났다고 쓴다. 알림함의 보안 칸이고 수신 거부 머리가 없다. 틀린 사건은 거절한다 | HTTP·단위 시험(`notify-identity-events.test.ts`, `notify-kafka-wiring.test.ts`) |
 
 ## 15. 검토한 다른 안
 

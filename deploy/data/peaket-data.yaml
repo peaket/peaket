@@ -394,12 +394,12 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
-            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:identity.ad-consents-changed, topic:identity.new-device-logins, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, topic:identity.accounts-merged, topic:identity.login-methods-changed, topic:trade.seats, group:peaket.core-svc-notify.<env>, group:peaket.core-svc.<env>]
+            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:identity.ad-consents-changed, topic:identity.verifications-expiring, topic:identity.new-device-logins, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, topic:identity.accounts-merged, topic:identity.login-methods-changed, topic:trade.seats, group:peaket.core-svc-notify.<env>, group:peaket.core-svc.<env>]
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:core-svc-<pod>.control.settings, group:core-svc-<pod>.control.sessions-terminated]
       sessionName: core-svc-<env>
       writeTopics: []
-      readTopics: [identity.accounts-withdrawn, identity.ad-consents-changed, identity.new-device-logins, trade.orders, trade.settlements, trade.tickets, identity.accounts-merged, identity.login-methods-changed, trade.seats, control.settings, control.sessions-terminated]
+      readTopics: [identity.accounts-withdrawn, identity.ad-consents-changed, identity.verifications-expiring, identity.new-device-logins, trade.orders, trade.settlements, trade.tickets, identity.accounts-merged, identity.login-methods-changed, trade.seats, control.settings, control.sessions-terminated]
       consumerGroups: [peaket.core-svc.<env>, peaket.core-svc-notify.<env>, core-svc-<pod>.control.settings, core-svc-<pod>.control.sessions-terminated]
     - name: ops-svc
       kind: api
@@ -558,9 +558,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:audit.data-erased, topic:identity.accounts-merged, topic:identity.accounts-withdrawn, topic:identity.login-methods-changed, topic:identity.ad-consents-changed, topic:identity.new-device-logins, topic:control.sessions-terminated]
+            resources: [cluster:trade-control, topic:audit.data-erased, topic:identity.accounts-merged, topic:identity.accounts-withdrawn, topic:identity.login-methods-changed, topic:identity.ad-consents-changed, topic:identity.verifications-expiring, topic:identity.new-device-logins, topic:control.sessions-terminated]
       sessionName: identity-svc-outbox-relay-<env>
-      writeTopics: [audit.data-erased, identity.accounts-merged, identity.accounts-withdrawn, identity.login-methods-changed, identity.ad-consents-changed, identity.new-device-logins, control.sessions-terminated]
+      writeTopics: [audit.data-erased, identity.accounts-merged, identity.accounts-withdrawn, identity.login-methods-changed, identity.ad-consents-changed, identity.verifications-expiring, identity.new-device-logins, control.sessions-terminated]
       readTopics: []
       consumerGroups: []
     - name: ops-svc-outbox-relay

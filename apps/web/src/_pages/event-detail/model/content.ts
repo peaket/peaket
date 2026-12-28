@@ -25,7 +25,9 @@ export const LEGAL_RESALE_NOTICE =
 export { brokerNotice } from '../../../shared/config/broker-notice.ts';
 
 /** 본인확인 목적 문구(③) */
-export const VERIFY_PURPOSE = '휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다';
+export const VERIFY_PURPOSE = '한 사람이 한 계정으로 예매하도록 1년에 한 번 확인합니다. 인증한 번호는 주문 연락처로 씁니다';
+/** 유효기간(1년)이 지난 본인확인(ADR-0631) */
+export const VERIFY_EXPIRED = '휴대폰 본인확인을 한 지 1년이 지났습니다. 다시 확인하면 예매할 수 있습니다';
 
 /** 정렬 방식 고지(②, POL-004). 결제 화면과 같은 파일을 읽는다 */
 export { SORT_NOTICE, sortNoticeText, type SortNotice } from '../../../shared/config/sort-notice.ts';

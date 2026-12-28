@@ -4,7 +4,7 @@
 import { type Clock, type Database, type MaintenanceTask, platformMaintenanceTasks } from '@peaket/platform';
 import { AdminAccountStoreForMaintenance, DEFAULT_ADMIN_AUTH_CONFIG } from './modules/admin/index.js';
 import { ACCOUNT_HOLD_CLOSED_KEEP_MS, BackfillContactRefs, CloseInvRefBridge, DrizzleSessionStore, DrizzleStaffAssignmentStore, FinishWithdrawals, InvRefKeyRing, PurgeIncompleteSignups, ReconfirmAdConsents, RotateContactRefs } from './modules/session/index.js';
-import { DrizzleVerificationStore, VerificationEraser } from './modules/verification/index.js';
+import { DrizzleVerificationStore, NotifyVerificationRenewal, VerificationEraser } from './modules/verification/index.js';
 
 /** 관리 재인증 기록을 남기는 기간 [가정](docs/data.md admin_reauth, BOT-122) */
 const ADMIN_REAUTH_KEEP_MS = 90 * 86_400_000;
@@ -55,6 +55,8 @@ export function identityMaintenanceTasks(database: Database, clock: Clock, invRe
     { name: 'signup-incomplete-purge', when: 'daily', run: (signal) => new PurgeIncompleteSignups(sessions, clock).run(signal) },
     // 광고성 정보 수신 동의를 2년마다 확인한다(정보통신망법 §50⑧, ADR-0621)
     { name: 'ad-consent-reconfirm', when: 'daily', run: (signal) => new ReconfirmAdConsents(sessions, clock).run(signal) },
+    // 휴대폰 본인확인의 유효기간(1년)이 끝나 가면 다시 하라고 알린다. 로그인하지 않는 계정까지 본다(ADR-0631)
+    { name: 'verification-renewal', when: 'daily', run: (signal) => new NotifyVerificationRenewal(verifications, clock).runAll(signal) },
     { name: 'refresh-hash-expired', when: 'daily', run: (signal) => sessions.purgeExpiredRefreshHashes(clock.now(), signal) },
     { name: 'reauth-use-expired', when: 'daily', run: () => sessions.purgeReauthUses(clock.now()) },
     // 유휴 만료로 끝난 세션의 화면용 기기 이름은 그 세션의 절대 만료 뒤 비운다(끝낸 세션은 끝낼 때 비운다, docs/data.md session.device_label, BOT-044, ADR-0209)

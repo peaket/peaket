@@ -104,7 +104,7 @@ erDiagram
         text nickname_key "UNIQUE(비어 있으면 제외), 닉네임의 전각·반각처럼 모양만 다른 글자를 한 모양으로 맞추고(유니코드 NFKC 정규화) 대소문자를 없앤 키. 중복 판정에만 쓴다. 닉네임을 지울 때 함께 지운다(추천 적용 2026-11-09, ADR-0203 결정 2, ADR-0235)"
         text email "식 색인 account_email_lower_idx (lower(email)) WHERE email IS NOT NULL로 수사기관 자료 요청의 대상자 이메일을 상태와 상관없이 찾는다(추천 적용 2026-12-05, F-03-8, ADR-0430, identity 0044)"
         bool email_verified "계정을 만들 때 제공자가 준 이메일 검증 여부(네이버는 false). 가입 때 연결 제안의 대상은 true인 계정뿐이다(추천 적용 2026-11-04, BUILD_ORDER BOT-040)"
-        text phone "optional. 가입 때 휴대폰 번호 수집 동의(PRIVACY_PHONE)로 받은 번호이거나, 주문서 [휴대폰 인증](본인확인 목적 CONTACT)으로 확인한 번호다(ADR-0503). 주문 서버가 예매자·택배 받는 분 연락처로 쓴다. 숫자만 남긴 식 색인이 둘이다: ACTIVE 계정만 담는 account_phone_digits_active_idx(양도 받는 사람 찾기, identity 0040)와 상태 조건 없는 account_phone_digits_idx(수사기관 자료 요청의 대상자 찾기, 추천 적용 2026-12-05, F-03-8, ADR-0430, identity 0044)"
+        text phone "optional. 본인확인(목적 CONTACT)으로 확인한 번호만 둔다. 가입을 마친 계정은 늘 있고(ADR-0631 전에 가입한 계정은 비어 있을 수 있다), 바꿀 수는 있어도 지울 수는 없다. 주문 서버가 예매자·택배 받는 분 연락처로 쓴다. 숫자만 남긴 식 색인이 둘이다: ACTIVE 계정만 담는 account_phone_digits_active_idx(양도 받는 사람 찾기, identity 0040)와 상태 조건 없는 account_phone_digits_idx(수사기관 자료 요청의 대상자 찾기, 추천 적용 2026-12-05, F-03-8, ADR-0430, identity 0044)"
         text member_code "UNIQUE, 계정마다 매기는 회원 코드(SCR-017 ⑦, 판매 자격 명단·양도 받는 사람 찾기)"
         text saved_booker_name "optional, 저장된 예매자 성명(SCR-017 ⑦)"
         text saved_booker_phone "optional, 저장된 예매자 휴대폰 번호(SCR-017 ⑦)"
@@ -122,6 +122,8 @@ erDiagram
         int ci_hmac_key_version
         bytea pid "HMAC(pid 키, ci_hmac), 계정의 첫 본인확인 때 한 번 계산. 다시 본인확인해도 그대로(ADR-0050, 기술 검토 높음-18)"
         int pid_key_version
+        timestamptz contact_verified_at "optional, 번호까지 확인한 본인확인(목적 CONTACT)을 마지막으로 마친 시각. 여기부터 1년이 유효기간이다. 비어 있으면 끝난 것으로 본다(ADR-0631)"
+        timestamptz renewal_notified_at "optional, 이번 유효기간이 끝나 간다고 알린 시각. 다시 본인확인하면 비운다(ADR-0631)"
         bytea pid_prev "optional, pid 키 전환 기간에만 두는 옛 pid. 전환이 끝나면 지운다(docs/features/identity.md §5, 전환 기록은 pid_key_rotation)"
         timestamptz verified_at
         text source_record "출처·시기·목적·대상, 1년 이상"
@@ -176,7 +178,7 @@ erDiagram
         text kind "TERMS|PRIVACY_REQUIRED(동의가 아니라 가입에 필요한 처리의 고지 기록)|PRIVACY_PHONE|MARKETING(광고성 정보 수신)|MARKETING_USE(개인정보의 홍보 이용)|HUMAN_CHECK(추가 검증 화면이 사람 확인 도구를 띄우기 전에 받는 국외 이전 동의, ADR-0590)|CI_LINKAGE(예외 입장권의 연계정보 별도 동의, 본인확인 전에 받음)(ADR-0550). 가입 화면(SCR-005 ②·③)과 계정 설정(SCR-017 ④)의 동의만 둔다. 예매·굿즈 택배 주문과 현장 스태프 배정의 동의는 그 기록의 consent_version과 시각으로 남긴다(추천 적용 2026-10-26, ADR-0089)"
         text notice_version "동의한 고지 문안의 판. 그 문안이 있는 문서의 시행일이다(TERMS는 이용약관, PRIVACY_REQUIRED·PRIVACY_PHONE은 개인정보 처리방침, MARKETING·MARKETING_USE·CI_LINKAGE·HUMAN_CHECK는 화면 문구를 바꾼 날, ADR-0235 결정 4). 새 판에 다시 동의하면 행을 더한다"
         text channels "MARKETING만. 수신 채널(docs/planning/03 §1.2)"
-        timestamptz agreed_at "선택 동의(PRIVACY_PHONE·MARKETING·MARKETING_USE)를 철회하면 그 종류의 행을 지운다. 탈퇴하면 모두 지우고, 병합되면 흡수 계정의 행을 지운다(POL-034)"
+        timestamptz agreed_at "선택 동의(MARKETING·MARKETING_USE·CI_LINKAGE)를 철회하면 그 종류의 행을 지운다. 탈퇴하면 모두 지우고, 병합되면 흡수 계정의 행을 지운다(POL-034)"
         timestamptz reconfirmed_at "MARKETING만. 2년마다 하는 동의 확인을 마지막으로 보낸 때. null이면 아직 보내지 않았다(정보통신망법 §50⑧, ADR-0621)"
     }
     session {

@@ -2,8 +2,8 @@
 // 동의 종류와 고지 문안 판의 원천은 가입 마무리와 같다(domain/signup.ts). 휴대폰 번호는 원문을 내보내지 않고 가린 값만 만든다.
 import type { ConsentKind } from './signup.js';
 
-/** 따로 켜는 선택 동의(필수 동의는 철회 대신 탈퇴다, docs/data.md consent, openapi putIdentityConsent). CI_LINKAGE는 본인확인 전에 받는다(ADR-0550) */
-export const OPTIONAL_CONSENT_KINDS = ['MARKETING', 'MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE'] as const;
+/** 따로 켜는 선택 동의(필수 동의는 철회 대신 탈퇴다, docs/data.md consent, openapi putIdentityConsent). CI_LINKAGE는 본인확인 전에 받는다(ADR-0550). 휴대폰 번호(PRIVACY_PHONE)는 필수라 여기 없다(ADR-0631) */
+export const OPTIONAL_CONSENT_KINDS = ['MARKETING', 'MARKETING_USE', 'CI_LINKAGE'] as const;
 export type OptionalConsentKind = (typeof OPTIONAL_CONSENT_KINDS)[number];
 
 export const isOptionalConsentKind = (v: string): v is OptionalConsentKind => (OPTIONAL_CONSENT_KINDS as readonly string[]).includes(v);

@@ -49,6 +49,7 @@ test('I-T7 SCR-002 사전 검증 오류: 본인확인 전 403은 본인확인, 4
   const err = (status, type, retryAfter = null) => Object.assign(new Error('x'), { name: 'ApiError', status, type, retryAfter });
   const r = () => 0.5;
   assert.deepEqual(outcomeOfError(err(403, 'identity-verification-required'), r), { kind: 'verify' });
+  assert.deepEqual(outcomeOfError(err(403, 'identity-verification-expired'), r), { kind: 'verify-expired' }, 'ADR-0631 유효기간 지남');
   assert.deepEqual(outcomeOfError(err(404, 'queue-not-found'), r), { kind: 'not-open' });
   for (const [s, t] of [[400, 'about:blank'], [403, 'human-check-failed'], [428, 'human-check-required']]) assert.deepEqual(outcomeOfError(err(s, t), r), { kind: 'failed' }, `${s}`);
   assert.deepEqual(outcomeOfError(err(503, 'human-check-unavailable', '4'), r), { kind: 'retry', delayMs: 4400 }, 'Retry-After × (1 + U(0, 0.2))');

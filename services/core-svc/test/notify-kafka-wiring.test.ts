@@ -27,6 +27,11 @@ class FakeIntake {
     this.consents.push(e);
     return { created: 2, duplicate: 0 };
   }
+  readonly verifications: Record<string, unknown>[] = [];
+  async verificationExpiring(e: Record<string, unknown>) {
+    this.verifications.push(e);
+    return { created: 2, duplicate: 0 };
+  }
   async newDeviceLogin(e: Record<string, unknown>) {
     this.devices.push(e);
     return { created: 2, duplicate: 0 };
@@ -70,7 +75,7 @@ const importHandler = async (): Promise<{ handler: Handler; intake: FakeIntake }
 
 describe('N-T19 Kafka trade.orders 처리기', () => {
   test('N-T19 ⑩ orderId를 업무 키로 쓰고 알림 네 종류만 인테이크로 넘기며 나머지는 no-op이다', async () => {
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'trade.orders']);
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'identity.new-device-logins', 'identity.ad-consents-changed', 'identity.verifications-expiring', 'trade.orders']);
     expect(existsSync(handlerPath)).toBe(true);
     if (!existsSync(handlerPath)) return;
 
@@ -170,6 +175,14 @@ describe('N-T23 identity 사건 처리기와 계약', () => {
     await handler.handle(adConsent);
     expect(intake.consents).toEqual([consentPayload]);
     expect(() => handler.decode({ topic: 'identity.ad-consents-changed', value: Buffer.from(JSON.stringify({ ...consentPayload, change: 'MAYBE' })) })).toThrow();
+
+    // N-T44 본인확인 유효기간 안내
+    const expiringPayload = { eventKey: '01900000-0000-7000-8000-0000000000db', accountId: '01900000-0000-7000-8000-0000000000a1', expiresAt: '2027-01-27T00:00:00.000Z', occurredAt: '2026-12-28T00:00:00.000Z' };
+    const expiring = handler.decode({ topic: 'identity.verifications-expiring', value: Buffer.from(JSON.stringify(expiringPayload)) });
+    expect(handler.keyOf(expiring)).toBe('01900000-0000-7000-8000-0000000000a1');
+    await handler.handle(expiring);
+    expect(intake.verifications).toEqual([expiringPayload]);
+    expect(() => handler.decode({ topic: 'identity.verifications-expiring', value: Buffer.from(JSON.stringify({ ...expiringPayload, expiresAt: '내년' })) })).toThrow();
 
     // components.messages.AccountMerged 전체(채널의 한 줄 참조가 아니다)
     const asyncapi = readRepo('docs/api/asyncapi.yaml');

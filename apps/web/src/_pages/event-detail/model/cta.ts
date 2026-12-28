@@ -3,7 +3,7 @@
 // 차례: 판매 종료·취소(상태 파일 ENDED 포함) > 매진 > 개인 상태 받는 중 > 로그인 > 예매 제한 > 가입 마무리 > 본인확인 > 판매 자격 없음 > 시각 상태.
 // 매진이면 살 수 있는 때가 없어 개인 상태·예매 제한·판매 자격을 보이지 않는다(ADR-0213 결정 2와 같은 까닭).
 // 가입·본인확인은 일반 예매에도 필요하므로 자격 없음보다 먼저 보여 미리 끝내게 한다(일반 예매 시작 순간에 본인확인 창을 열지 않게).
-import { VERIFY_PURPOSE } from './content.ts';
+import { VERIFY_EXPIRED, VERIFY_PURPOSE } from './content.ts';
 import type { BookingPhase, EventDetail } from './detail.ts';
 import type { LiveSale } from './live-sale.ts';
 import type { EligibilityGate } from './sale.ts';
@@ -37,7 +37,7 @@ export function bookingCta(i: {
   phase: BookingPhase | undefined;
   data: CtaData;
   now: number | undefined;
-  personal: 'login' | 'verify' | 'signup' | 'loading' | null;
+  personal: 'login' | 'verify' | 'reverify' | 'signup' | 'loading' | null;
   restricted: 'loading' | { text: string; appealHref?: string } | null;
   eligibility: EligibilityGate;
   live: LiveSale;
@@ -73,7 +73,7 @@ export function bookingCta(i: {
     };
   }
   if (personal === 'signup') return { meta: lobbyMeta, alert: openAlert, primary: { type: 'link', label: '가입을 마치고 입장', href: data.signupHref }, minW: 200 };
-  if (personal === 'verify') return { desc: VERIFY_PURPOSE, alert: openAlert && { iconOnlyBelowMd: true }, primary: { type: 'verify', label: '휴대폰 본인확인' }, minW: 200 };
+  if (personal === 'verify' || personal === 'reverify') return { desc: personal === 'reverify' ? VERIFY_EXPIRED : VERIFY_PURPOSE, alert: openAlert && { iconOnlyBelowMd: true }, primary: { type: 'verify', label: '휴대폰 본인확인' }, minW: 200 };
 
   // 판매 자격(ADR-0272 결정 3): 받는 동안은 뼈대, 자격 없음은 그 시각 상태의 버튼을 이유 있는 비활성으로(d2 §3.6)
   if (eligibility === 'loading') return load;

@@ -159,7 +159,7 @@ export class ConfirmVerification {
     // (pid 키 장애가 중복 판정과 다시 본인확인을 막지 않게, 새 맥락 리뷰 낮음 7)
     // 번호는 가명 계산에만 쓰고 버린다(저장·로그 없음). 라벨 키가 없으면 비우고 다음 본인확인 때 쓴다
     const phoneRef = outcome.phone === undefined ? undefined : this.phoneRefs?.ref(outcome.phone);
-    // 주문서 [휴대폰 인증](CONTACT)만 번호를 계정 연락처로 남긴다(ADR-0503). 기관이 번호를 주지 않았거나 국내 휴대폰 꼴이 아니면 남길 번호가 없어 FAILED다
+    // CONTACT만 번호를 계정 연락처로 남긴다(ADR-0503). 기관이 번호를 주지 않았거나 국내 휴대폰 꼴이 아니면 남길 번호가 없어 FAILED다
     const contactPhone = a.purpose === 'CONTACT' ? contactPhoneOf(outcome.phone) : undefined;
     if (a.purpose === 'CONTACT' && contactPhone === undefined) return { outcome: 'FAILED' };
     // 키 회전의 이음 기간이면 옛 판 값도 구해 둔다(회전 전 기록과 잇는다, BOT-046)
@@ -217,7 +217,11 @@ export class ConfirmVerification {
       // 본인확인이 이 계정의 것으로 끝났을 때만 번호의 연락처 가명을 쓴다(다른 사람·중복은 쓰지 않는다)
       if (status === 'VERIFIED' && checked.phoneRef) await tx.setPhoneRef({ accountId: a.accountId, ref: checked.phoneRef, refPrev: checked.phoneRefPrev ?? null, now });
       // CONTACT: 이 계정의 본인으로 끝났을 때만 확인한 번호를 계정 연락처로 쓰고 수집 동의를 남긴다(다른 사람·중복은 쓰지 않는다, ADR-0503)
-      if (status === 'VERIFIED' && a.purpose === 'CONTACT' && checked.contactPhone) await tx.saveAccountPhone({ accountId: a.accountId, phone: checked.contactPhone, now });
+      // 번호까지 확인했으므로 유효기간도 이때부터 1년이다(ADR-0631 결정 3)
+      if (status === 'VERIFIED' && a.purpose === 'CONTACT' && checked.contactPhone) {
+        await tx.saveAccountPhone({ accountId: a.accountId, phone: checked.contactPhone, now });
+        await tx.startValidity(a.accountId, now);
+      }
       await tx.completeAttempt(a.id, status, now, personMismatch);
       return { attempt: { ...a, status, completedAt: now }, applied: true };
     });

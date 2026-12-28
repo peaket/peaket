@@ -167,6 +167,7 @@ workloads:
             - cluster:trade-control
             - topic:identity.accounts-withdrawn
             - topic:identity.ad-consents-changed
+            - topic:identity.verifications-expiring
             - topic:identity.new-device-logins
             - topic:trade.orders
             - topic:trade.settlements
@@ -193,6 +194,7 @@ workloads:
     readTopics:
       - identity.accounts-withdrawn
       - identity.ad-consents-changed
+      - identity.verifications-expiring
       - identity.new-device-logins
       - trade.orders
       - trade.settlements
@@ -526,6 +528,7 @@ workloads:
             - topic:identity.accounts-withdrawn
             - topic:identity.login-methods-changed
             - topic:identity.ad-consents-changed
+            - topic:identity.verifications-expiring
             - topic:identity.new-device-logins
             - topic:control.sessions-terminated
     sessionName: identity-svc-outbox-relay-<env>
@@ -535,6 +538,7 @@ workloads:
       - identity.accounts-withdrawn
       - identity.login-methods-changed
       - identity.ad-consents-changed
+      - identity.verifications-expiring
       - identity.new-device-logins
       - control.sessions-terminated
     readTopics: []

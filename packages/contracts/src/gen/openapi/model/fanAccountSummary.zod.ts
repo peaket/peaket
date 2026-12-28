@@ -17,7 +17,8 @@ export const fanAccountSummaryNicknameMax = 64;
 export const FanAccountSummary = zod.object({
   "nickname": zod.string().max(fanAccountSummaryNicknameMax).nullable().describe('닉네임. 가입 완료 화면(SCR-005)을 마치기 전이면 null(길이는 가입 마무리 입력과 같다, ADR-0203 결정 2)'),
   "signupCompleted": zod.boolean().describe('만 14세 이상 확인과 필수 동의(TERMS·PRIVACY_REQUIRED)를 마쳤다(SCR-005, identity §2)'),
-  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)')
+  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)'),
+  "verificationExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다')
 }).describe('로그인한 팬의 계정 요약(GET /v1/identity/me, 추천 적용 2026-11-05, ADR-0202). 화면이 셸 머리와 예매 버튼을 고르는 데 필요한 값만 둔다')
 
 export type FanAccountSummary = zod.input<typeof FanAccountSummary>;

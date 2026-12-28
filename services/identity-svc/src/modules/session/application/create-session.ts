@@ -14,6 +14,8 @@ import { recordLegalAccess } from '../legal-access-log.js';
 import {
   ACCOUNT_CLAIMS,
   type AccountClaims,
+  VERIFICATION_RENEWALS,
+  type VerificationRenewals,
   DEVICE_REFS,
   type DeviceRefs,
   LINK_PROPOSALS,
@@ -156,7 +158,7 @@ interface OpenOptions {
 
 @Injectable()
 export class CreateSession {
-  /** 응답 뒤에서 도는 로그인 판정(세션 커밋 뒤라 파드가 죽어도 UNKNOWN으로 남는다) */
+  /** 응답 뒤에서 도는 본인확인 유효기간 확인과 로그인 판정(세션 커밋 뒤라 파드가 죽어도 UNKNOWN으로 남는다) */
   readonly #judging = new Set<Promise<void>>();
 
   constructor(
@@ -172,6 +174,8 @@ export class CreateSession {
     @Optional() @Inject(INV_REFS) private readonly invRefs?: InvRefs,
     /** 로그인 판정(없으면 UNKNOWN, identity §7) */
     @Optional() @Inject(LOGIN_RISK) private readonly loginRisk?: LoginRisk,
+    /** 본인확인 유효기간 안내(없으면 알리지 않는다: 시험, ADR-0631 결정 6) */
+    @Optional() @Inject(VERIFICATION_RENEWALS) private readonly renewals?: VerificationRenewals,
   ) {}
 
   /** 새 계정의 로그인 이메일로 EMAIL 연락처 가명 행을 쓴다. 라벨 키가 없으면 쓰지 않는다(정비 contact-ref-backfill이 나중에 채운다) */
@@ -489,6 +493,17 @@ export class CreateSession {
     this.#judging.add(work);
   }
 
+  /** 본인확인의 유효기간이 끝나 가는지 응답 뒤에서 본다(ADR-0631 결정 6). 실패해도 로그인은 끝났고, 하루 한 번 도는 정비가 다시 한다 */
+  #remindVerification(r: Opened): void {
+    if (r.replayed || r.newAccount || !this.renewals) return;
+    const work = this.renewals.notifyIfDue(r.accountId).then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#judging.add(work);
+    void work.finally(() => this.#judging.delete(work));
+  }
+
   async #runJudge(i: CreateSessionInput, r: Opened): Promise<void> {
     if (!this.loginRisk) return;
     let verdict: 'ALLOW' | 'CHALLENGE' | 'UNKNOWN' = 'UNKNOWN';
@@ -518,7 +533,10 @@ export class CreateSession {
   async #tokens(i: CreateSessionInput, r: Opened, refresh: { token: string }, now: number, linkedProvider: Provider | null, kind: 'fan' | 'staff' = 'fan'): Promise<LoginOutcome> {
     if (r.replayed) this.signals.replayed(i.provider);
     else this.signals.created(i.provider, r.newAccount);
-    if (kind === 'fan') this.#judge(i, r);
+    if (kind === 'fan') {
+      this.#judge(i, r);
+      this.#remindVerification(r);
+    }
     if (r.ended.length && r.endedReason === 'DEVICE_LIMIT') this.signals.terminated('DEVICE_LIMIT', r.ended.length);
     if (r.ended.length && r.endedReason === 'LOGIN_METHOD_CHANGED') this.signals.othersEnded('login_method_changed', r.ended.length);
     const access =

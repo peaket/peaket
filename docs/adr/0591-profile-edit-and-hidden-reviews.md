@@ -1,6 +1,6 @@
 # ADR-0591: 팬이 닉네임과 연락처를 고치고, 가려진 내 후기와 까닭을 본다
 
-- **상태**: 채택(2026-12-25, 소유자 결정)
+- **상태**: 채택(2026-12-25, 소유자 결정) 2026-12-28: 결정 1의 연락처 지우기는 [ADR-0631](0631-signup-identity-verification-one-year.md)이 없앤다.
 - **관련**: [ADR-0203](0203-signup-completion-contract.md), [ADR-0503](0503-order-contact-from-account-phone.md), [ADR-0066](0066-screen-feedback-12-items.md), [ADR-0548](0548-notified-author-other-reviews.md)
 - **관련 ID**: FR-017, FR-033, FR-070, POL-019, POL-023, POL-024, POL-044, SCR-017, 만들지 않은 일 U-15
 

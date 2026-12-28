@@ -92,6 +92,18 @@ describe('진입 경로', () => {
     expect(JSON.parse(noPid.payload).type).toMatch(/identity-verification-required$/);
   });
 
+  test('Q-T79 본인확인의 유효기간이 끝났으면 사전 검증과 로비 참가만 403 identity-verification-expired이고, 이미 사전 검증을 통과한 진입과 대기 취소는 된다', async () => {
+    const id = await event({ openBatch: false });
+    const expired = { ...fan({ scope: 'ticket:buy idv:expired' }), 'content-type': 'application/json' };
+    for (const path of ['pre-verifications', 'lobby-participants']) {
+      const r = await svc.http.inject({ method: 'POST', url: `/v1/queues/${id}/${path}`, headers: expired, payload: JSON.stringify({ deviceId: DEVICE }) });
+      expect([path, r.statusCode, String(JSON.parse(r.payload).type).split('/').at(-1)]).toEqual([path, 403, 'identity-verification-expired']);
+    }
+    expect((await enter(id, entryBody(id), 'application/json', expired)).statusCode).toBe(201);
+    const { 'content-type': _type, ...bare } = expired;
+    expect((await svc.http.inject({ method: 'DELETE', url: `/v1/queues/${id}/entries/me`, headers: bare })).statusCode).toBe(204);
+  });
+
   test('[Q-T45] 옛pid머리(X-User-Pid-Prev)가오면_옛pid키로도막고_키에넣을수없는모양이면403본인확인필요다', async () => {
     const id = await event({ openBatch: false });
     const OLD = `pid-old-${newRequest().slice(0, 8)}`;

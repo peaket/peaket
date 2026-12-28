@@ -3,7 +3,7 @@
 // 초대 내용·고지 원문·이메일은 글자로만 그린다(HTML로 해석하지 않는다, ADR-0362 결정 2, ASVS 3.2.2).
 import Link from 'next/link';
 import { ProductionPoster, type PosterArt } from '@/entities/production';
-import { VerifyIdentityButton } from '@/features/identity-verify';
+import { VERIFY_PURPOSE_TEXT, VerifyIdentityButton } from '@/features/identity-verify';
 import type { InvitationMode } from '../model/state';
 
 /** 상태 카드(이유 화면) 둘레: 휴대폰 보드 28/20, md 이상은 SCR-051 태블릿 보드와 같은 36/32(추천안: 이 화면의 태블릿 보드에는 기본 상태만 있다) */
@@ -119,7 +119,7 @@ export function InvitationStateCard({ mode, email, loginHref, onRetry }: Invitat
           <h2 className="t-lg">휴대폰 본인확인을 먼저 마쳐야 합니다</h2>
           <p className="t-sm muted">본인확인을 마친 계정만 초대를 받을 수 있습니다. 본인확인을 마치면 이 화면에서 수락을 이어 갑니다.</p>
           <p className="t-sm" id="nid-purpose">
-            휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다
+            {VERIFY_PURPOSE_TEXT.contact}
           </p>
           {/* SCR-006 기관 창·결과 대화상자를 이 화면 위에서 연다 */}
           <VerifyIdentityButton className="btn btn-primary btn-lg btn-block" describedBy="nid-purpose">

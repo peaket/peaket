@@ -41,7 +41,7 @@ export type ServerStatus = (typeof SERVER_STATUSES)[number];
 const isStatus = (v: unknown): v is ServerStatus => typeof v === 'string' && (SERVER_STATUSES as readonly string[]).includes(v);
 
 // CONTACT: 주문서의 [휴대폰 인증](인증한 번호를 계정 연락처로 저장, ADR-0503)
-export type Purpose = 'FIRST' | 'REVERIFY' | 'CONTACT';
+export type Purpose = 'REVERIFY' | 'CONTACT';
 
 /** openapi VerificationStart.window */
 export interface AgencyWindow {

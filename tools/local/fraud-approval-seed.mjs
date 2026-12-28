@@ -435,7 +435,7 @@ async function insertIdentityRows(identityDatabaseUrl, rows) {
     }
     for (const row of rows.verifications) {
       await client.query(
-        'insert into identity_verification (account_id, ci_hmac, ci_hmac_key_version, pid, pid_key_version, verified_at, source_record) values ($1,$2,$3,$4,$5,now(),$6) on conflict do nothing',
+        'insert into identity_verification (account_id, ci_hmac, ci_hmac_key_version, pid, pid_key_version, verified_at, contact_verified_at, source_record) values ($1,$2,$3,$4,$5,now(),now(),$6) on conflict do nothing',
         [row.accountId, row.ciHmac, row.ciHmacKeyVersion, row.pid, row.pidKeyVersion, row.sourceRecord],
       );
     }

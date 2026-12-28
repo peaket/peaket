@@ -70,7 +70,6 @@ function Account({ restricted }: AccountProps) {
   return (
     <AccountView
       profile={profile}
-      verified={profile.verified}
       providerLabel={null}
       restricted={restricted}
       live

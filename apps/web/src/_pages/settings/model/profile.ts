@@ -4,14 +4,15 @@
 // 서버가 준 값을 그대로 믿지 않는다: 휴대폰은 가린 값만 그리고(원문이 와도 한 번 더 가린다), 없는 값은 '—'다.
 // 동의는 켜기(PUT)와 끄기(DELETE)가 있고, 같은 판의 동의를 다시 보내면 서버가 200으로 답한다(멱등). 그 200도 성공이다.
 
+import { verificationOf, type VerificationLike, type VerificationStatus } from '../../../shared/lib/verification.ts';
+
 /** 계약 값이 비었을 때 화면에 쓰는 글자 */
 export const MISSING = '—';
 
 /** 계약 IdentityProfile의 화면이 쓰는 칸만. api-client 생성 형식과 같은 모양이다 */
-export interface IdentityProfileLike {
+export interface IdentityProfileLike extends VerificationLike {
   nickname?: string | null;
   memberCode?: string | null;
-  verified?: boolean;
   verifiedAt?: string | null;
   phoneMasked?: string | null;
   savedBookerName?: string | null;
@@ -32,9 +33,12 @@ export interface ProfileView {
   nickname: string;
   /** 양도받을 때 보내는 분에게 알려 주는 코드 */
   memberCode: string;
-  verified: boolean;
+  /** 휴대폰 본인확인의 지금 상태(유효기간 1년, ADR-0631) */
+  verification: VerificationStatus;
   /** 본인확인 일(한국 날짜 YYYY-MM-DD) */
   verifiedAt: string;
+  /** 유효기간이 끝나는 날(한국 날짜) */
+  verifiedUntil: string;
   /** 가운데를 가린 연락처 */
   phoneMasked: string;
   /** 저장된 예매자 성명 */
@@ -47,8 +51,9 @@ export interface ProfileView {
 export const EMPTY_PROFILE: ProfileView = {
   nickname: MISSING,
   memberCode: MISSING,
-  verified: false,
+  verification: 'none',
   verifiedAt: MISSING,
+  verifiedUntil: MISSING,
   phoneMasked: MISSING,
   savedBookerName: MISSING,
   savedBookerPhone: MISSING,
@@ -99,13 +104,14 @@ export function formatVerifiedAt(iso: string | null | undefined): string {
 }
 
 /** 프로필 응답 → 화면 값. 없는 값은 '—', 휴대폰은 가린 값만, 본인확인 전에는 인증한 날도 '—' */
-export function profileView(p: IdentityProfileLike): ProfileView {
-  const verified = p.verified === true;
+export function profileView(p: IdentityProfileLike, now?: number): ProfileView {
+  const { status, until } = verificationOf(p, now);
   return {
     nickname: textOf(p.nickname),
     memberCode: textOf(p.memberCode),
-    verified,
-    verifiedAt: verified ? formatVerifiedAt(p.verifiedAt) : MISSING,
+    verification: status,
+    verifiedAt: status === 'none' ? MISSING : formatVerifiedAt(p.verifiedAt),
+    verifiedUntil: until ?? MISSING,
     phoneMasked: maskPhone(p.phoneMasked),
     savedBookerName: textOf(p.savedBookerName),
     savedBookerPhone: formatPhone(p.savedBookerPhone),
@@ -127,9 +133,9 @@ export function avatarText(nickname: string): string {
   return first.done ? MISSING : first.value.segment;
 }
 
-// ── ④ 선택 동의(광고성 정보 수신·개인정보의 홍보 이용·휴대폰 번호 수집, ADR-0550) ──
+// ── ④ 선택 동의(광고성 정보 수신·개인정보의 홍보 이용·연계정보 이용, ADR-0550). 휴대폰 번호는 필수라 여기 없다(ADR-0631) ──
 
-export type OptionalConsentKind = 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE';
+export type OptionalConsentKind = 'MARKETING' | 'MARKETING_USE' | 'CI_LINKAGE';
 export type ConsentValues = Record<OptionalConsentKind, boolean>;
 
 export interface ConsentError {
@@ -149,7 +155,7 @@ export interface ConsentBoard {
 /** 프로필의 동의 목록 → 켜짐/꺼짐. 필수 동의(TERMS·PRIVACY_REQUIRED)는 선택 칸이 아니라 무시한다 */
 export function consentValuesOf(consents: readonly IdentityConsentLike[] = []): ConsentValues {
   const isOn = (kind: OptionalConsentKind): boolean => consents.some((c) => c.kind === kind);
-  return { MARKETING: isOn('MARKETING'), MARKETING_USE: isOn('MARKETING_USE'), PRIVACY_PHONE: isOn('PRIVACY_PHONE'), CI_LINKAGE: isOn('CI_LINKAGE') };
+  return { MARKETING: isOn('MARKETING'), MARKETING_USE: isOn('MARKETING_USE'), CI_LINKAGE: isOn('CI_LINKAGE') };
 }
 
 /** 계정 설정의 실패 안내. 5xx는 문의 번호(traceId)와 함께다. 401은 화면이 로그인으로 보낸다 */

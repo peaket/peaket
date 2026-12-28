@@ -443,8 +443,8 @@ export const DeleteIdentitySessionHeader = zod.object({
 export const DeleteIdentitySessionResponse = zod.void()
 
 /**
- * FR-001, POL-023(추천 적용 2026-11-05, ADR-0203). 처음 로그인 때 만든 계정의 가입을 마친다. 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(data.md). 마케팅 수신 채널은 docs/planning/03 §1.2의 기본값 [가정]. 휴대폰 번호는 휴대폰 번호 수집 동의가 있을 때만 받는다. 닉네임 규칙(ADR-0203 결정 2): NFC, 앞뒤 공백 제거, 문자소 2~12개, 글자·숫자·가운데 공백 한 칸·_·.·-만, 보이지 않는 글자(제로폭·변형 선택자·한글 채움 문자)는 받지 않음, 중복은 NFKC·대소문자 접기 키. 성공하면 새 팬 계정 요약. Cache-Control: no-store
- * @summary 가입 마무리(SCR-005): 만 14세 이상 확인·필수·선택 동의·닉네임·휴대폰 번호(선택)
+ * FR-001, POL-023(추천 적용 2026-11-05, ADR-0203). 처음 로그인 때 만든 계정의 가입을 마친다. 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(data.md). 마케팅 수신 채널은 docs/planning/03 §1.2의 기본값 [가정]. 유효한 휴대폰 본인확인과 그때 확인한 계정 번호가 있어야 마친다(ADR-0631). 닉네임 규칙(ADR-0203 결정 2): NFC, 앞뒤 공백 제거, 문자소 2~12개, 글자·숫자·가운데 공백 한 칸·_·.·-만, 보이지 않는 글자(제로폭·변형 선택자·한글 채움 문자)는 받지 않음, 중복은 NFKC·대소문자 접기 키. 성공하면 새 팬 계정 요약. Cache-Control: no-store
+ * @summary 가입 마무리(SCR-005): 만 14세 이상 확인·필수·선택 동의·닉네임(휴대폰 본인확인을 마친 뒤)
  */
 export const createIdentitySignupCompletionBodyConsentsMarketingUseDefault = false;
 export const createIdentitySignupCompletionBodyNicknameMax = 64;
@@ -459,10 +459,10 @@ export const CreateIdentitySignupCompletionBody = zod.object({
   "privacy": zod.literal(true).describe('가입 계약에 필요한 개인정보 처리를 알렸다(PRIVACY_REQUIRED). 동의가 아니라 고지 기록이다(ADR-0550)'),
   "marketing": zod.boolean().describe('광고성 정보 수신 동의(MARKETING, 선택)'),
   "marketingUse": zod.boolean().default(createIdentitySignupCompletionBodyConsentsMarketingUseDefault).describe('개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다'),
-  "phone": zod.boolean().describe('휴대폰 번호 수집(PRIVACY_PHONE, 선택)')
+  "phone": zod.boolean().optional().describe('쓰지 않는다(옛 화면 호환). 번호 수집의 기록은 본인확인(CONTACT)이 남긴다(ADR-0631)')
 }).strict(),
   "nickname": zod.string().min(1).max(createIdentitySignupCompletionBodyNicknameMax).describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),
-  "phone": zod.string().regex(createIdentitySignupCompletionBodyPhoneRegExp).optional().describe('휴대폰 번호(숫자만, 010은 11자리). consents.phone이 true일 때만')
+  "phone": zod.string().regex(createIdentitySignupCompletionBodyPhoneRegExp).optional().describe('쓰지 않는다(옛 화면 호환). 계정 번호는 본인확인기관이 확인한 값만 쓴다(ADR-0631)')
 }).strict().describe('가입 마무리 본문(SCR-005, ADR-0203 결정 1). 동의는 화면이 미리 켜 두지 않는다(d1 §3)')
 
 export const createIdentitySignupCompletionResponseNicknameMax = 64;
@@ -472,7 +472,8 @@ export const createIdentitySignupCompletionResponseNicknameMax = 64;
 export const CreateIdentitySignupCompletionResponse = zod.object({
   "nickname": zod.string().max(createIdentitySignupCompletionResponseNicknameMax).nullable().describe('닉네임. 가입 완료 화면(SCR-005)을 마치기 전이면 null(길이는 가입 마무리 입력과 같다, ADR-0203 결정 2)'),
   "signupCompleted": zod.boolean().describe('만 14세 이상 확인과 필수 동의(TERMS·PRIVACY_REQUIRED)를 마쳤다(SCR-005, identity §2)'),
-  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)')
+  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)'),
+  "verificationExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다')
 }).describe('로그인한 팬의 계정 요약(GET /v1/identity/me, 추천 적용 2026-11-05, ADR-0202). 화면이 셸 머리와 예매 버튼을 고르는 데 필요한 값만 둔다')
 
 /**
@@ -513,7 +514,8 @@ export const getIdentityMeResponseNicknameMax = 64;
 export const GetIdentityMeResponse = zod.object({
   "nickname": zod.string().max(getIdentityMeResponseNicknameMax).nullable().describe('닉네임. 가입 완료 화면(SCR-005)을 마치기 전이면 null(길이는 가입 마무리 입력과 같다, ADR-0203 결정 2)'),
   "signupCompleted": zod.boolean().describe('만 14세 이상 확인과 필수 동의(TERMS·PRIVACY_REQUIRED)를 마쳤다(SCR-005, identity §2)'),
-  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)')
+  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)'),
+  "verificationExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다')
 }).describe('로그인한 팬의 계정 요약(GET /v1/identity/me, 추천 적용 2026-11-05, ADR-0202). 화면이 셸 머리와 예매 버튼을 고르는 데 필요한 값만 둔다')
 
 /**
@@ -696,6 +698,7 @@ export const GetIdentityProfileResponse = zod.object({
   "memberCode": zod.string().describe('내 회원 코드(양도 받는 사람 찾기에 쓴다, 예 PK7-42Q9)'),
   "verified": zod.boolean(),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인 일시(SCR-017 ①)'),
+  "verificationExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다'),
   "phoneMasked": zod.string().nullish().describe('가린 연락처 [가정] 예 010-****-1234. 없으면 null'),
   "savedBookerName": zod.string().nullish().describe('저장된 예매자 성명'),
   "savedBookerPhone": zod.string().nullish().describe('저장된 예매자 휴대폰 번호(숫자만). 예매 화면의 입력을 미리 채운다'),
@@ -725,7 +728,7 @@ export const updateIdentityProfileBodySavedBookerPhoneRegExp = new RegExp('^(010
 
 export const UpdateIdentityProfileBody = zod.object({
   "nickname": zod.string().min(1).max(updateIdentityProfileBodyNicknameMax).optional().describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),
-  "phone": zod.string().regex(updateIdentityProfileBodyPhoneRegExp).nullish().describe('null이면 연락처를 지운다(재인증 필요). 번호를 보내면 422 contact-verification-required다. 새 번호는 휴대폰 본인확인(purpose CONTACT)으로만 바꾼다(ADR-0591)'),
+  "phone": zod.string().regex(updateIdentityProfileBodyPhoneRegExp).nullish().describe('값이 무엇이든 422 contact-verification-required다. 번호는 휴대폰 본인확인(purpose CONTACT)으로만 바꾸고, 지울 수는 없다(ADR-0591, ADR-0631)'),
   "savedBookerName": zod.string().min(1).max(updateIdentityProfileBodySavedBookerNameMax).nullish().describe('저장된 예매자 성명. null이면 지운다. 50자 상한은 [가정]'),
   "savedBookerPhone": zod.string().regex(updateIdentityProfileBodySavedBookerPhoneRegExp).nullish().describe('저장된 예매자 휴대폰 번호. null이면 지운다')
 }).strict().describe('프로필 고치기 본문(보낸 칸만 바꾼다)')
@@ -739,6 +742,7 @@ export const UpdateIdentityProfileResponse = zod.object({
   "memberCode": zod.string().describe('내 회원 코드(양도 받는 사람 찾기에 쓴다, 예 PK7-42Q9)'),
   "verified": zod.boolean(),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인 일시(SCR-017 ①)'),
+  "verificationExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다'),
   "phoneMasked": zod.string().nullish().describe('가린 연락처 [가정] 예 010-****-1234. 없으면 null'),
   "savedBookerName": zod.string().nullish().describe('저장된 예매자 성명'),
   "savedBookerPhone": zod.string().nullish().describe('저장된 예매자 휴대폰 번호(숫자만). 예매 화면의 입력을 미리 채운다'),
@@ -757,8 +761,8 @@ export const UpdateIdentityProfileResponse = zod.object({
 export const PutIdentityHumanCheckConsentResponse = zod.void()
 
 /**
- * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
- * @summary 선택 동의 켜기(마케팅 알림, 휴대폰 번호 수집)
+ * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). PRIVACY_PHONE은 본인확인(CONTACT)이 남기는 필수 항목이라 여기서는 400이다(ADR-0631). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
+ * @summary 선택 동의 켜기(마케팅 알림, 홍보 이용, 연계정보 이용)
  */
 export const PutIdentityConsentParams = zod.object({
   "kind": zod.enum(['MARKETING', 'MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE'])
@@ -772,8 +776,8 @@ export const PutIdentityConsentResponse = zod.object({
 }).describe('동의 하나(data.md consent). 동의한 종류만 나온다')
 
 /**
- * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE을 철회하면 계정의 휴대폰 번호(account.phone)도 비운다 [가정](수집 근거가 사라진다). 그러면 양도 받는 사람 찾기와 공연 당일 문자 알림에서 그 번호를 쓰지 못한다. 저장된 예매자 정보는 이 동의와 따로다 [가정]. CI_LINKAGE를 철회하면 동의 기록만 지우고 본인확인 기록은 남긴다(공연법에 따른 구매자 확인에도 쓴다, ADR-0550). Cache-Control: no-store
- * @summary 선택 동의 철회(광고 수신, 홍보 이용, 휴대폰 번호 수집, 연계정보 이용)
+ * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE은 필수 항목이라 철회할 수 없고 400이다(번호는 바꿀 수만 있다, ADR-0631). CI_LINKAGE를 철회하면 동의 기록만 지우고 본인확인 기록은 남긴다(공연법에 따른 구매자 확인에도 쓴다, ADR-0550). Cache-Control: no-store
+ * @summary 선택 동의 철회(광고 수신, 홍보 이용, 연계정보 이용)
  */
 export const DeleteIdentityConsentParams = zod.object({
   "kind": zod.enum(['MARKETING', 'MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE'])

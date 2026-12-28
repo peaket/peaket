@@ -8,6 +8,7 @@ test('요약을 화면의 로그인한 팬으로: 닉네임 첫 글자(문자소
     name: '지민',
     avatarText: '지',
     verified: true,
+    verification: { status: 'valid', until: null },
     signupCompleted: true,
   });
   assert.equal(toMember({ nickname: '👩‍🎤루멘', signupCompleted: true, verified: false }).avatarText, '👩‍🎤');

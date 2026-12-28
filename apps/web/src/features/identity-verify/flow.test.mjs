@@ -124,7 +124,7 @@ function fakeApi(plan) {
   };
 }
 
-const body = (status, next = '/events/e-1') => ({ kind: 'result', body: { verificationId: ID, purpose: 'FIRST', status, next, restrictedUntil: null } });
+const body = (status, next = '/events/e-1') => ({ kind: 'result', body: { verificationId: ID, purpose: 'CONTACT', status, next, restrictedUntil: null } });
 
 function callerEnv({ win = fakeWindow(), api, bus = fakeBus(), time = fakeTime(), path = '/events/e-1' } = {}) {
   const log = { submitted: [], opened: [], login: [], done: [], channels: [] };
@@ -156,10 +156,10 @@ test('I-T45 ①팝업 완료: 이름 붙인 창에 양식을 내고, 맞는 메�
   const c = callerEnv({ api });
   const done = [];
   const waiting = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting: () => waiting.push(1), onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting: () => waiting.push(1), onDone: (o) => done.push(o) });
   assert.equal(c.log.opened[0][0], VERIFY_WINDOW_NAME);
   await c.time.advance(0);
-  assert.deepEqual(api.calls[0], ['start', '/events/e-1', 'FIRST']);
+  assert.deepEqual(api.calls[0], ['start', '/events/e-1', 'CONTACT']);
   assert.deepEqual(c.log.submitted, [[VERIFY_WINDOW_NAME, AGENCY]]);
   assert.equal(waiting.length, 1);
   // 복귀 화면(팝업)이 결과를 알린다
@@ -177,7 +177,7 @@ test('I-T45 ②팝업을 닫음: 메시지 없이 창이 닫히면 1초 뒤 결�
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('PENDING')] });
   const c = callerEnv({ api });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(600);
@@ -190,7 +190,7 @@ test('I-T45 ②창이 닫혔는데 결과가 VERIFIED면(메시지를 놓침) �
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('VERIFIED')], refresh: ['ok'] });
   const c = callerEnv({ api });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(2000);
@@ -203,7 +203,7 @@ test('I-T45 ③팝업 차단: 창을 받지 못하거나 바로 닫혔으면 지
     const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }] });
     const c = callerEnv({ api, win });
     const done = [];
-    startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+    startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
     await c.time.advance(5000);
     assert.deepEqual(c.log.submitted, [['_self', AGENCY]]);
     assert.deepEqual(done, []);
@@ -213,7 +213,7 @@ test('I-T45 ③팝업 차단: 창을 받지 못하거나 바로 닫혔으면 지
 test('I-T45 ④페이지 이동 방식 기관(REDIRECT)이면 미리 연 창을 닫고 지금 창에 양식을 낸다', async () => {
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: { ...AGENCY, mode: 'REDIRECT' } }] });
   const c = callerEnv({ api });
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone() {} });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone() {} });
   await c.time.advance(0);
   assert.equal(c.win.closed, true);
   assert.deepEqual(c.log.submitted, [['_self', { ...AGENCY, mode: 'REDIRECT' }]]);
@@ -223,7 +223,7 @@ test('I-T45 ⑥형식이 틀리거나 다른 건의 메시지는 버리고(받�
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('FAILED')] });
   const c = callerEnv({ api });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   for (const bad of [
     'VERIFIED',
@@ -258,7 +258,7 @@ test('I-T45 시작이 막히면 미리 연 창을 닫는다: 401은 로그인(�
     const api = fakeApi({ start: [start], refresh: ['ok'] });
     const c = callerEnv({ api, path: '/events/e-9?tab=info' });
     const done = [];
-    startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+    startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
     await c.time.advance(0);
     assert.equal(c.win.closed, true);
     assert.deepEqual(c.log.submitted, []);
@@ -474,7 +474,7 @@ test('I-T45 부르는 화면은 복귀 화면이 알린 처리 중에 받은 표
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [{ kind: 'login' }] });
   const c = callerEnv({ api, path: '/events/e-3' });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.bus.inject({ type: 'result', verificationId: ID, status: 'PENDING' });
   await c.time.advance(10);
@@ -519,10 +519,10 @@ test('I-T45 API: 모든 호출은 API 출처로 자격 증명을 싣고, 시작�
     { status: 204 },
   ]);
   const api = createVerifyApi({ origin: 'http://localhost:18930', fetch: f.fn });
-  assert.deepEqual(await api.start('/events/e-1', 'FIRST'), { kind: 'started', id: ID, window: AGENCY });
-  assert.deepEqual(await api.start('/', 'FIRST'), { kind: 'already' });
-  assert.deepEqual(await api.start('/', 'FIRST'), { kind: 'under14' });
-  assert.deepEqual(await api.start('/', 'FIRST'), { kind: 'down' });
+  assert.deepEqual(await api.start('/events/e-1', 'CONTACT'), { kind: 'started', id: ID, window: AGENCY });
+  assert.deepEqual(await api.start('/', 'CONTACT'), { kind: 'already' });
+  assert.deepEqual(await api.start('/', 'CONTACT'), { kind: 'under14' });
+  assert.deepEqual(await api.start('/', 'CONTACT'), { kind: 'down' });
   assert.deepEqual(await api.confirm(ID, SEALED), body('VERIFIED'));
   assert.deepEqual(await api.confirm(ID, SEALED), { kind: 'duplicate' });
   assert.deepEqual(await api.confirm(ID, SEALED), { kind: 'under14' });
@@ -530,7 +530,7 @@ test('I-T45 API: 모든 호출은 API 출처로 자격 증명을 싣고, 시작�
   assert.deepEqual(await api.result(ID), { kind: 'down' });
   assert.equal(await api.refresh(), 'ok');
   assert.equal(f.calls[0].url, 'http://localhost:18930/v1/identity/verifications');
-  assert.deepEqual(JSON.parse(f.calls[0].body), { purpose: 'FIRST', next: '/events/e-1' });
+  assert.deepEqual(JSON.parse(f.calls[0].body), { purpose: 'CONTACT', next: '/events/e-1' });
   assert.equal(f.calls[4].url, `http://localhost:18930/v1/identity/verifications/${ID}/result`);
   assert.deepEqual(JSON.parse(f.calls[4].body), { providerResult: SEALED });
   assert.equal(f.calls[7].method, 'GET');
@@ -565,7 +565,7 @@ test('I-T45 ②창이 닫힌 것으로 보였는데(COOP로 창 관계가 끊김
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('PENDING'), body('VERIFIED')] });
   const c = callerEnv({ api });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(2000);
@@ -582,7 +582,7 @@ test('I-T45 늦은 메시지는 그 건의 결과를 받을 수 있는 동안(10
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('PENDING')] });
   const c = callerEnv({ api });
   const done = [];
-  const flow = startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  const flow = startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(2000);
@@ -593,7 +593,7 @@ test('I-T45 늦은 메시지는 그 건의 결과를 받을 수 있는 동안(10
   assert.deepEqual(done, ['closed']);
   const api2 = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('PENDING')] });
   const c2 = callerEnv({ api: api2 });
-  startCallerFlow(c2.env, { purpose: 'FIRST', onWaiting() {}, onDone() {} });
+  startCallerFlow(c2.env, { purpose: 'CONTACT', onWaiting() {}, onDone() {} });
   await c2.time.advance(0);
   c2.win.closed = true;
   await c2.time.advance(2000 + 10 * 60_000);
@@ -605,7 +605,7 @@ test('I-T45 늦은 메시지는 그 건의 결과를 받을 수 있는 동안(10
 test('I-T45 다시 시도·화면 떠남(cancel)이면 늦은 메시지를 듣던 10분 타이머와 창 닫힘 확인 타이머를 지운다(BOT-010이 넘긴 것)', async () => {
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('PENDING')] });
   const c = callerEnv({ api });
-  const flow = startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone() {} });
+  const flow = startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone() {} });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(2000);
@@ -615,7 +615,7 @@ test('I-T45 다시 시도·화면 떠남(cancel)이면 늦은 메시지를 듣�
   assert.equal(c.time.pending(), 0, '취소하면 타이머가 남지 않는다');
   // 창이 열려 있는 동안(닫힘 확인 간격) 취소해도 남지 않는다
   const c2 = callerEnv({ api: fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }] }) });
-  const f2 = startCallerFlow(c2.env, { purpose: 'FIRST', onWaiting() {}, onDone() {} });
+  const f2 = startCallerFlow(c2.env, { purpose: 'CONTACT', onWaiting() {}, onDone() {} });
   await c2.time.advance(0);
   assert.equal(c2.time.pending(), 1);
   f2.cancel();
@@ -649,7 +649,7 @@ test('I-T45 창 닫힘으로 결과를 조회하는 사이에 메시지가 오�
   };
   const c = callerEnv({ api });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(1600);
@@ -671,7 +671,7 @@ test('I-T45 흐름 안에서 예상 밖 오류가 나면 미리 연 창을 닫�
   const api = { start: async () => { throw new Error('boom'); }, result: async () => ({ kind: 'error' }), refresh: async () => 'ok', confirm: async () => ({ kind: 'error' }) };
   const c = callerEnv({ api });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   assert.equal(c.win.closed, true);
   assert.deepEqual(done, ['down']);
@@ -685,7 +685,7 @@ test('I-T45 API: 토큰 갱신은 성공·거절(401)·일시 장애(연결 끊�
   assert.equal(await refreshOf({ status: 500, body: {} }), 'unavailable');
   assert.equal(await refreshOf(new TypeError('Failed to fetch')), 'unavailable');
   // 결과 조회·확정·시작: 401 → 갱신 503 → down(로그인 아님)
-  for (const run of [(a) => a.result(ID), (a) => a.confirm(ID, SEALED), (a) => a.start('/', 'FIRST')]) {
+  for (const run of [(a) => a.result(ID), (a) => a.confirm(ID, SEALED), (a) => a.start('/', 'CONTACT')]) {
     const f = fakeFetch([problem(401, 'unauthenticated'), { status: 503, body: {} }]);
     assert.deepEqual(await run(createVerifyApi({ origin: '', fetch: f.fn })), { kind: 'down' });
     const g = fakeFetch([problem(401, 'unauthenticated'), new TypeError('Failed to fetch')]);
@@ -733,7 +733,7 @@ test('I-T45 재현: 서버는 VERIFIED인데 복귀 화면의 결과 확정 응�
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('VERIFIED')], refresh: ['ok'] });
   const c = callerEnv({ api, bus });
   const done = [];
-  startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   const run = runReturnFlow(r.env, SEALED);
   for (let i = 0; i < 5; i++) {
@@ -755,7 +755,7 @@ test('I-T45 부르는 화면의 갱신이 일시 장애면 1초 뒤 한 번 더 
     const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('VERIFIED')], refresh: [...plan] });
     const c = callerEnv({ api, path: '/events/e-5' });
     const done = [];
-    startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+    startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
     await c.time.advance(0);
     c.win.closed = true;
     await c.time.advance(2000);
@@ -771,7 +771,7 @@ test('I-T45 부르는 화면의 갱신이 일시 장애면 1초 뒤 한 번 더 
   const again = fakeApi({ start: [{ kind: 'already' }], refresh: ['ok'] });
   const c2 = callerEnv({ api: again });
   const done2 = [];
-  startCallerFlow(c2.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done2.push(o) });
+  startCallerFlow(c2.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done2.push(o) });
   await c2.time.advance(0);
   assert.deepEqual(again.calls.map((x) => x[0]), ['start', 'refresh']);
   assert.deepEqual(done2, ['success']);
@@ -818,7 +818,7 @@ test('I-T45 갱신을 다시 하기 전 1초 사이에 흐름을 멈추면(다�
   const api = fakeApi({ start: [{ kind: 'started', id: ID, window: AGENCY }], result: [body('VERIFIED')], refresh: ['unavailable', 'ok'] });
   const c = callerEnv({ api });
   const done = [];
-  const flow = startCallerFlow(c.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done.push(o) });
+  const flow = startCallerFlow(c.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done.push(o) });
   await c.time.advance(0);
   c.win.closed = true;
   await c.time.advance(2000);
@@ -838,7 +838,7 @@ test('I-T45 갱신을 다시 하기 전 1초 사이에 흐름을 멈추면(다�
   };
   const c2 = callerEnv({ api: api2 });
   const done2 = [];
-  startCallerFlow(c2.env, { purpose: 'FIRST', onWaiting() {}, onDone: (o) => done2.push(o) });
+  startCallerFlow(c2.env, { purpose: 'CONTACT', onWaiting() {}, onDone: (o) => done2.push(o) });
   await c2.time.advance(0);
   c2.win.closed = true;
   await c2.time.advance(1600);
@@ -869,7 +869,7 @@ test('SCR-005 [지금 본인확인]: 창을 먼저 연 뒤 앞일(가입 마무�
   const c = callerEnv({ api, path: '/signup/consent?next=%2Fevents%2Fe-1' });
   const order = [];
   startCallerFlow(c.env, {
-    purpose: 'FIRST',
+    purpose: 'CONTACT',
     next: '/events/e-1',
     before: async () => (order.push(['before', c.log.opened.length]), true),
     onWaiting() {},
@@ -877,12 +877,12 @@ test('SCR-005 [지금 본인확인]: 창을 먼저 연 뒤 앞일(가입 마무�
   });
   await c.time.advance(0);
   assert.deepEqual(order, [['before', 1]], '창을 연 다음에 앞일');
-  assert.deepEqual(api.calls[0], ['start', '/events/e-1', 'FIRST'], '돌아갈 주소는 정한 값');
+  assert.deepEqual(api.calls[0], ['start', '/events/e-1', 'CONTACT'], '돌아갈 주소는 정한 값');
 
   const api2 = fakeApi({});
   const c2 = callerEnv({ api: api2 });
   const done = [];
-  startCallerFlow(c2.env, { purpose: 'FIRST', before: async () => false, onWaiting() {}, onDone: (o) => done.push(o) });
+  startCallerFlow(c2.env, { purpose: 'CONTACT', before: async () => false, onWaiting() {}, onDone: (o) => done.push(o) });
   await c2.time.advance(0);
   assert.equal(c2.win.closed, true, '창을 닫는다');
   assert.deepEqual(api2.calls, [], '본인확인을 시작하지 않는다');

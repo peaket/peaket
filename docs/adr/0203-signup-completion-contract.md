@@ -1,6 +1,6 @@
 # ADR-0203: 가입 마무리(SCR-005)는 세 경로로 한다 — 가입 마무리·닉네임 확인·만 14세 미만 가입 취소
 
-- **상태**: 채택(2026-11-05, 추천 적용. wbs 2.10.1 세부는 추천 적용이라는 승인 2026-10-14·2026-10-28). BUILD_ORDER HOT-323. d5 §1 빠진 계약 목록 21번의 '가입 완료(동의·만 14세·닉네임), 닉네임 중복 검사'를 이것으로 채운다.
+- **상태**: 채택(2026-11-05, 추천 적용. wbs 2.10.1 세부는 추천 적용이라는 승인 2026-10-14·2026-10-28). BUILD_ORDER HOT-323. d5 §1 빠진 계약 목록 21번의 '가입 완료(동의·만 14세·닉네임), 닉네임 중복 검사'를 이것으로 채운다. 2026-12-28: 선택 항목 휴대폰 번호는 [ADR-0631](0631-signup-identity-verification-one-year.md)이 필수 본인확인으로 바꾼다.
 - **관련**: ADR-0062(만 14세 확인, 제공자 연령대를 묻지 않음), ADR-0063(본인확인 흐름), ADR-0202(팬 계정 요약), [docs/features/identity.md](../features/identity.md) §2, [docs/data.md](../data.md) `account`·`consent`, [docs/design/d5-screen-blueprint.md](../design/d5-screen-blueprint.md) §5.5
 - **관련 ID**: FR-001, FR-002, POL-023, SCR-005
 

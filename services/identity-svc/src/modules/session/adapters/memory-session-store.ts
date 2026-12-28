@@ -302,6 +302,15 @@ export class MemorySessionStore implements SessionStore {
     if (a) Object.assign(a, { savedBookerName: v.name, savedBookerPhone: v.phone });
   }
 
+  /** 시험용: 본인확인(CONTACT)이 확인한 번호와 수집 기록을 둔다(PostgreSQL에서는 본인확인 트랜잭션의 writeAccountPhone이 쓴다) */
+  setVerifiedPhone(id: string, phone: string, now: number): void {
+    const a = this.#state.accounts.get(id);
+    if (!a) return;
+    a.phone = phone;
+    const noticeVersion = CONSENT_NOTICE_VERSIONS.PRIVACY_PHONE;
+    this.#state.consents.set(`${id}|PRIVACY_PHONE|${noticeVersion}`, { accountId: id, kind: 'PRIVACY_PHONE', noticeVersion, channels: null, agreedAt: now });
+  }
+
   /** 시험이 보는 계정 행 */
   accountOf(id: string): StoredAccount | undefined {
     const a = this.#state.accounts.get(id);
@@ -627,7 +636,7 @@ export class MemorySessionStore implements SessionStore {
         const a = s.accounts.get(r.accountId);
         if (!a) return;
         if (nicknameTakenIn(s, r.nicknameKey)) throw new Error('nickname_key UNIQUE 위반');
-        Object.assign(a, { ageVerified: true, nickname: r.nickname, nicknameKey: r.nicknameKey, phone: r.phone, memberCode: r.memberCode });
+        Object.assign(a, { ageVerified: true, nickname: r.nickname, nicknameKey: r.nicknameKey, memberCode: r.memberCode });
         for (const c of r.consents) s.consents.set(`${r.accountId}|${c.kind}|${c.noticeVersion}`, { accountId: r.accountId, kind: c.kind, noticeVersion: c.noticeVersion, channels: c.channels, agreedAt: r.now });
       },
       saveConsent: async (r) => {
@@ -653,10 +662,6 @@ export class MemorySessionStore implements SessionStore {
       updateProfile: async (accountId, v) => {
         const a = s.accounts.get(accountId);
         if (a) Object.assign(a, v);
-      },
-      clearPhone: async (accountId) => {
-        const a = s.accounts.get(accountId);
-        if (a) a.phone = null;
       },
       incompleteSignupsBefore: async (before, limit) =>
         [...s.accounts.values()]

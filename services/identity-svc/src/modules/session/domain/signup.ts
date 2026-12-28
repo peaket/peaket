@@ -50,7 +50,7 @@ export function signupCompleted(ageVerified: boolean, consentKinds: readonly str
  * 동의마다 지금 보이는 고지 문안의 판: 그 문안이 있는 문서의 시행일이다(docs/features/identity.md §8 '가입 마무리', data.md consent.notice_version, ADR-0235 결정 4).
  * 이용약관은 /policy/terms, 개인정보 동의 둘은 /policy/privacy다. 마케팅은 가입 화면 문구라 문서가 없어 그 문구를 바꾼 날로 둔다(2026-12-24: '광고성 정보 수신 동의'로 바꿈. 정보통신망법 §50①의 명시적 동의). 문서 시행일(apps/web entities/policy-doc)을 바꾸면 함께 올린다
  */
-export const CONSENT_NOTICE_VERSIONS: Readonly<Record<ConsentKind, string>> = Object.freeze({ TERMS: '2026-11-01', PRIVACY_REQUIRED: '2026-12-25', PRIVACY_PHONE: '2026-12-25', MARKETING: '2026-12-24', MARKETING_USE: '2026-12-24', CI_LINKAGE: '2026-12-24', HUMAN_CHECK: '2026-12-25' });
+export const CONSENT_NOTICE_VERSIONS: Readonly<Record<ConsentKind, string>> = Object.freeze({ TERMS: '2026-12-28', PRIVACY_REQUIRED: '2026-12-28', PRIVACY_PHONE: '2026-12-28', MARKETING: '2026-12-24', MARKETING_USE: '2026-12-24', CI_LINKAGE: '2026-12-28', HUMAN_CHECK: '2026-12-25' });
 /** 마케팅 수신 채널 기본값 [가정](docs/planning/03 §1.2, ADR-0203 결정 1) */
 export const MARKETING_CHANNELS = 'EMAIL,PUSH';
 

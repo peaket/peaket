@@ -67,8 +67,9 @@ describe('N-T24 받는 사람 묶음 조회', () => {
     const merged = '01900000-0000-7000-8000-000000000012';
     await store.transaction((tx) => tx.createAccount({ id: a, email: 'a@example.com', emailVerified: true }, NOW));
     await store.transaction((tx) =>
-      tx.completeSignup({ accountId: a, nickname: '가온', nicknameKey: '가온', phone: '+821012345678', memberCode: 'AAA-0001', consents: [], now: NOW }),
+      tx.completeSignup({ accountId: a, nickname: '가온', nicknameKey: '가온', memberCode: 'AAA-0001', consents: [], now: NOW }),
     );
+    store.setVerifiedPhone(a, '+821012345678', NOW);
     await store.transaction((tx) => tx.createAccount({ id: merged, email: 'm@example.com', emailVerified: true }, NOW));
     await store.transaction((tx) =>
       tx.mergeAccounts({ mergeId: 'm-phone', primaryAccountId: a, absorbedAccountId: merged, mergedProvider: 'google', moved: {}, requestedAt: NOW - 1000, now: NOW }),

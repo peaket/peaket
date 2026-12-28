@@ -31,16 +31,18 @@ test('SCR-017 ⑦ 프로필은 서버 값(이름·회원 코드·본인확인·�
     verified: true,
     // 한국 시각으로 다음 날이 되는 시각(UTC 16:00)
     verifiedAt: '2026-10-01T16:00:00.000Z',
+    verificationExpiresAt: '2027-10-01T16:00:00.000Z',
     phoneMasked: '010-****-5678',
     savedBookerName: '김지민',
     savedBookerPhone: '01012345678',
     consents: [],
-  });
+  }, Date.parse('2026-12-28T00:00:00Z'));
   assert.deepEqual(p, {
     nickname: '지민',
     memberCode: 'PK7-42Q9',
-    verified: true,
+    verification: 'valid',
     verifiedAt: '2026-10-02',
+    verifiedUntil: '2027-10-02',
     phoneMasked: '010-****-5678',
     savedBookerName: '김지민',
     savedBookerPhone: '010-1234-5678',
@@ -78,21 +80,19 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
     { kind: 'TERMS' },
     { kind: 'MARKETING', noticeVersion: '2026-11-01', agreedAt: '2026-11-02T00:00:00.000Z' },
   ]);
-  assert.deepEqual(values, { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false });
-  assert.deepEqual(consentValuesOf(undefined), { MARKETING: false, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false });
+  assert.deepEqual(values, { MARKETING: true, MARKETING_USE: false, CI_LINKAGE: false });
+  assert.deepEqual(consentValuesOf(undefined), { MARKETING: false, MARKETING_USE: false, CI_LINKAGE: false });
 
   // 먼저 바꾸기·저장 중 연타·되돌리기는 ui/settings-queries.test.mjs(FE-T50 웹)가 화면으로 본다
   // 화면은 실제 PUT·DELETE를 부르고, 스위치는 저장 중에 꺼진다(연타 방지)
   assert.match(QUERY, /putIdentityConsent\(kind\)/);
   assert.match(QUERY, /deleteIdentityConsent\(kind\)/);
-  // 휴대폰 번호 수집을 끄면 서버가 번호도 비우므로 가린 연락처를 곧바로 지운다
-  assert.match(QUERY, /kind === 'PRIVACY_PHONE' && !on \? \{ phoneMasked: null \}/);
   assert.match(VIEW, /disabled=\{binding\.disabled \|\| saving\}/);
   assert.match(VIEW, /aria-busy=\{saving \|\| undefined\}/);
-  // 마케팅은 알림 수신, 휴대폰 번호 수집은 프로필의 연락처 아래에 있다
   assert.match(VIEW, /id="sw-mkt" kind="MARKETING"/);
   assert.match(VIEW, /id="sw-mkt-use" kind="MARKETING_USE"/);
-  assert.match(VIEW, /id="sw-phone-consent" kind="PRIVACY_PHONE"/);
+  // 휴대폰 번호는 필수라 끄는 스위치가 없다(ADR-0631 결정 5)
+  assert.doesNotMatch(VIEW, /PRIVACY_PHONE/);
   // 연계정보 동의는 본인확인 절에서 철회한다(개인정보 보호법 제38조 제4항, ADR-0550). 켜는 곳은 본인확인 시작 화면이라 여기서는 끄기만 한다
   const CI = readFileSync(new URL('../ui/CiConsentRow.tsx', import.meta.url), 'utf8');
   assert.match(VIEW, /<CiConsentRow binding=\{consents\}/);
@@ -131,7 +131,7 @@ test('SCR-017 미리보기(?state=)는 기존 보드를 유지하고, 실제 경
   assert.match(PAGE, /resolvePreviewState\(sp, SCR017_STATES, '기본'\)/);
   assert.match(PAGE, /<PreviewSwitcher path=\{SETTINGS_PATH\} states=\{SCR017_STATES\}/);
   assert.match(PAGE, /<SettingsFlows\s+key=\{state\}/);
-  assert.match(PAGE, /<AccountView\s+profile=\{PREVIEW_PROFILE\}/);
+  assert.match(PAGE, /profile=\{v\.verified \? PREVIEW_PROFILE :/);
   // 실제 경로는 별도 클라이언트 부품이 서버 값으로 그린다
   assert.match(PAGE, /<SettingsLiveLoader restricted=\{v\.restricted\} \/>/);
   assert.match(LIVE, /^'use client';/m);

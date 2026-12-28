@@ -2,7 +2,7 @@
 // - 자동 시나리오(S1~S9)와 클라우드 데모에 영향을 주지 않도록 `base.yaml`을 바꾸지 않는다.
 // - 공개 API로 만들 수 있는 것은 API로, 로컬 데모에서만 쓰는 보조 상태는 결정적 ID로 SQL에 넣는다.
 // - 여러 번 실행해도 같은 ID는 다시 만들지 않는다(멱등).
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { DEMO_HOSTS, DEMO_GATEWAY_PORTS, demoOrigins } from './demo-objects.mjs'
 import { demoReviewImagesSql, expandSeatMap } from './demo-seed.mjs';
 import { kubectl } from './demo/runner.mjs';
 import { V1_CONSENT_VERSION } from './v1-stage.mjs';
+import { canEnterQueue, DEMO_VERIFICATION_START, demoVerificationResult } from './demo-verify.mjs';
 import { admissionClaims, createClientKeyPair, purchaseMac, requestKey, sharedSecret } from '../../packages/api-client/src/purchase/crypto.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -749,15 +750,12 @@ async function ensureManualTicket({ c, origins, apiCall, fan, kubectlRun, log, n
   let session = fan;
   // 본인인증(티켓 구매 scope)은 첫 구매 때 필요하다.
   let claims = jwtPayload(session.cookies.find((x) => x.name === '__Secure-peaket_at')?.value);
-  if (!String(claims.scope ?? '').split(' ').includes('ticket:buy')) {
-    const start = await apiCall('api', 'POST', '/v1/identity/verifications', { purpose: 'FIRST', next: '/my' }, cookie);
+  if (!canEnterQueue(claims.scope)) {
+    const start = await apiCall('api', 'POST', '/v1/identity/verifications', DEMO_VERIFICATION_START, cookie);
     if (start.status === 201 && typeof start.json?.verificationId === 'string') {
       const id = start.json.verificationId;
       const { secrets } = prepareDemoSecrets();
-      const body = { v: 1, tx: id, outcome: 'VERIFIED', person: 'demo-jimin', birth: '2000-01-01', iat: Date.now() };
-      const result = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
-      const mac = createHmac('sha256', Buffer.from(secrets.idvSecret, 'base64')).update(`peaket-test-idv-result:v1:${result}`).digest('base64url');
-      const done = await apiCall('api', 'POST', `/v1/identity/verifications/${id}/result`, { providerResult: { verificationId: id, result, mac } }, cookie);
+      const done = await apiCall('api', 'POST', `/v1/identity/verifications/${id}/result`, demoVerificationResult({ verificationId: id, person: 'demo-jimin', idvSecret: secrets.idvSecret }), cookie);
       if (done.status !== 200 || done.json?.status !== 'VERIFIED') throw new Error(`티켓 fixture 본인인증 완료 실패: ${done.status} ${tail(done.text)}`);
     } else if (start.status !== 409) {
       throw new Error(`티켓 fixture 본인인증 시작 실패: ${start.status} ${tail(start.text)}`);

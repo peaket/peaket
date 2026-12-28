@@ -42,7 +42,8 @@ describe('N-T24 ④ 받는 사람 묶음 조회의 Nest 조립', () => {
     const store = svc.app.get<MemorySessionStore>(SESSION_STORE);
     const accountId = '01900000-0000-7000-8000-0000000000a4';
     await store.transaction((tx) => tx.createAccount({ id: accountId, email: 'k1-assembly@example.test', emailVerified: true }, NOW));
-    await store.transaction((tx) => tx.completeSignup({ accountId, nickname: '조립', nicknameKey: '조립', phone: '01055550104', memberCode: 'K1A-0104', consents: [], now: NOW }));
+    await store.transaction((tx) => tx.completeSignup({ accountId, nickname: '조립', nicknameKey: '조립', memberCode: 'K1A-0104', consents: [], now: NOW }));
+    store.setVerifiedPhone(accountId, '01055550104', NOW);
 
     const recipients = svc.app.get(GetRecipients);
     const rows = await recipients.run({ accountIds: [accountId, '01900000-0000-7000-8000-0000000000ff'], includeEmail: true, includePhone: true });

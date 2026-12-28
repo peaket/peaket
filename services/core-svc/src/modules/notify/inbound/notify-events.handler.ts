@@ -3,7 +3,7 @@
 // 계약에 맞지 않는 값은 던져 플랫폼이 5회 뒤 held_event에 보류하게 한다. 나머지 OrderEvent.type은 인테이크를 부르지 않는다.
 // trade.orders는 purchase-svc가 Confluent 꼴 Avro로 낸다. Kafka 조립(main.ts)은 주문 읽개(orderReader, consumers/order-event-reader.ts)를 주고
 // 이 처리기는 trade.orders만 그 읽개로 푼다(F-06-8 §15.3 ①·§15.4). 읽개가 없으면 JSON으로 읽는다(시험 조립 전용). identity 두 사건은 그대로 JSON이다.
-import { AccountMerged, AdConsentChanged, LoginMethodChanged, NewDeviceLogin, OrderEvent, type AccountMergedOutput, type AdConsentChangedOutput, type LoginMethodChangedOutput, type NewDeviceLoginOutput, type OrderEventOutput } from '@peaket/contracts/asyncapi';
+import { AccountMerged, AdConsentChanged, LoginMethodChanged, NewDeviceLogin, OrderEvent, VerificationExpiring, type AccountMergedOutput, type AdConsentChangedOutput, type LoginMethodChangedOutput, type NewDeviceLoginOutput, type OrderEventOutput, type VerificationExpiringOutput } from '@peaket/contracts/asyncapi';
 import type { ConsumedMessage, KeyedHandler } from '@peaket/platform';
 import type { NotificationIntake } from '../application/notification-intake.js';
 import type { WebhookSources } from '../application/webhook-sources.js';
@@ -13,11 +13,12 @@ export type NotifyKafkaEvent =
   | { topic: 'identity.accounts-merged'; merged: AccountMergedOutput }
   | { topic: 'identity.login-methods-changed'; login: LoginMethodChangedOutput }
   | { topic: 'identity.new-device-logins'; device: NewDeviceLoginOutput }
-  | { topic: 'identity.ad-consents-changed'; consent: AdConsentChangedOutput };
+  | { topic: 'identity.ad-consents-changed'; consent: AdConsentChangedOutput }
+  | { topic: 'identity.verifications-expiring'; verification: VerificationExpiringOutput };
 
 const NOTICE_TYPES: ReadonlySet<OrderEventOutput['type']> = new Set(['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED']);
 
-type Intake = Pick<NotificationIntake, 'tradeEvent' | 'loginMethodChanged' | 'newDeviceLogin' | 'adConsentChanged' | 'accountMerged'>;
+type Intake = Pick<NotificationIntake, 'tradeEvent' | 'loginMethodChanged' | 'newDeviceLogin' | 'adConsentChanged' | 'verificationExpiring' | 'accountMerged'>;
 
 /** trade.orders 값 하나를 asyncapi OrderEvent 모양으로 푸는 읽개(consumers/order-event-reader.ts의 OrderEventReader와 같은 모양) */
 export interface NotifyOrderReader {
@@ -51,6 +52,8 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
         return { topic: 'identity.new-device-logins', device: NewDeviceLogin.parse(raw) };
       case 'identity.ad-consents-changed':
         return { topic: 'identity.ad-consents-changed', consent: AdConsentChanged.parse(raw) };
+      case 'identity.verifications-expiring':
+        return { topic: 'identity.verifications-expiring', verification: VerificationExpiring.parse(raw) };
       default:
         throw new Error(`알림 처리기가 모르는 주제다: ${m.topic}`);
     }
@@ -72,6 +75,8 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
         return e.device.accountId;
       case 'identity.ad-consents-changed':
         return e.consent.accountId;
+      case 'identity.verifications-expiring':
+        return e.verification.accountId;
     }
   }
 
@@ -124,6 +129,10 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
       }
       case 'identity.ad-consents-changed': {
         await this.d.intake.adConsentChanged(e.consent);
+        return;
+      }
+      case 'identity.verifications-expiring': {
+        await this.d.intake.verificationExpiring(e.verification);
       }
     }
   }

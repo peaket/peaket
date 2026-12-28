@@ -4,7 +4,7 @@
 export { SessionModule, type SessionModuleOptions } from './session.module.js';
 export { ACCESS_TOKEN_TTL_MS, decideRefresh, REFRESH_RETRY_GRACE_MS, sessionAlive } from './domain/session.js';
 export { ACCOUNT_HOLD_CLOSED_KEEP_MS } from './domain/merge.js';
-export { ACCOUNT_CLAIMS, ACCOUNT_CLOSURE, ACCOUNT_ERASER, type AccountClaims, type AccountClosure, type AccountEraser, FRAUD_HOLDS, type FraudHolds, REVERIFICATIONS, type Reverifications } from './domain/ports.js';
+export { ACCOUNT_CLAIMS, ACCOUNT_CLOSURE, ACCOUNT_ERASER, type AccountClaims, type AccountClosure, type AccountEraser, FRAUD_HOLDS, type FraudHolds, REVERIFICATIONS, type Reverifications, VERIFICATION_RENEWALS, type VerificationRenewals } from './domain/ports.js';
 export { FinishWithdrawals } from './application/finish-withdrawals.js';
 export { RetryPendingWithdrawals, type RetryPendingWithdrawalsReport } from './application/retry-pending-withdrawals.js';
 export { WithdrawAccount, type WithdrawResult } from './application/withdraw-account.js';

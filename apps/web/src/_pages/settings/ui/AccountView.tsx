@@ -3,8 +3,8 @@
 // 실제 흐름에서는 값이 모두 GET /v1/identity/profile의 응답이고, 미리보기에서는 기존 보드 목업이다.
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { MARKETING_NOTICE, MARKETING_USE_NOTICE, OptionalNotice, PHONE_NOTICE } from '@/entities/consent-notice';
-import { VERIFY_PURPOSE_TEXT, VerifyIdentityButton } from '@/features/identity-verify';
+import { MARKETING_NOTICE, MARKETING_USE_NOTICE, OptionalNotice } from '@/entities/consent-notice';
+import { isVerificationUsable } from '@/shared/lib/verification';
 import { AdmissionDevicesPanel } from '@/features/admission-device/ui/AdmissionDevicesPanel';
 import { cx } from '@/shared/lib/cx';
 import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalConsentKind, type ProfileView } from '../model/profile';
@@ -12,6 +12,7 @@ import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
 import { CiConsentRow } from './CiConsentRow';
 import { ConsentErrorLine } from './ConsentErrorLine';
 import { ContactEditor, NicknameEditor, SavedBookerEditor, type ProfileEditing } from './ProfileEditors';
+import { VerifySection } from './VerifySection';
 import { CopyCodeButton, SettingsDevices, WithdrawStartButton } from './SettingsFlows';
 
 /** 휴대폰은 맨 섹션, 태블릿부터 카드(키트 .card와 같은 테두리·모서리) */
@@ -40,8 +41,6 @@ export interface AccountLoad {
 
 export interface AccountViewProps extends AccountLoad {
   profile: ProfileView;
-  /** 휴대폰 본인확인을 마쳤는가(미리보기 '본인확인 전'은 false) */
-  verified: boolean;
   /** 로그인 수단 이름. 실제 흐름은 로그인 수단 목록을 받기 전이라 null(목업 제공자 이름을 보이지 않는다) */
   providerLabel: string | null;
   restricted: boolean;
@@ -56,7 +55,6 @@ export interface AccountViewProps extends AccountLoad {
 
 export function AccountView({
   profile,
-  verified,
   providerLabel,
   restricted,
   live,
@@ -78,7 +76,7 @@ export function AccountView({
 
   return (
     <div className="pb-10 md:px-6 md:pt-6 md:pb-12 lg:mx-auto lg:grid lg:w-full lg:max-w-[1040px] lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:px-8 lg:pt-8 lg:pb-16">
-      <SideMenu profile={profile} verified={verified} />
+      <SideMenu profile={profile} />
       <div className="col md:gap-4 lg:col-span-9 lg:gap-5">
         <div className="col px-4 pt-5 pb-2 md:px-0 md:pt-0 lg:pb-0" style={{ gap: 4 }}>
           <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-.01em]">계정 설정</h1>
@@ -112,9 +110,11 @@ export function AccountView({
         ) : null}
 
         <div className="col md:grid md:grid-cols-2 md:gap-4 lg:gap-5">
-          <ProfileSection profile={profile} providerLabel={providerLabel} live={live} consents={consents} editing={editing} loading={loading} />
+          <ProfileSection profile={profile} providerLabel={providerLabel} live={live} editing={editing} loading={loading} />
           <Gap />
-          <VerifySection verified={verified} verifiedAt={profile.verifiedAt} loading={loading} unknown={Boolean(error)} consents={consents} />
+          <VerifySection className={cx('col gap-3 md:col-span-2', PAD, CARD)} profile={profile} loading={loading} unknown={Boolean(error)} onVerified={editing?.onContactVerified}>
+            {consents && !loading && !error ? <CiConsentRow binding={consents} /> : null}
+          </VerifySection>
           <Gap />
           <DevicesSection providerLabel={providerLabel} />
           <Gap />
@@ -144,7 +144,8 @@ function Gap() {
 const NOTIFICATIONS_HREF = '/my/settings/notifications';
 
 /** 데스크톱 왼쪽: 프로필 요약 + 계정 설정 메뉴(한 메뉴가 한 페이지를 연다) */
-function SideMenu({ profile, verified }: { profile: ProfileView; verified: boolean }) {
+function SideMenu({ profile }: { profile: ProfileView }) {
+  const isVerified = isVerificationUsable({ status: profile.verification });
   const items = [
     { href: '/my/settings', icon: 'user', label: '계정 설정', current: true },
     { href: NOTIFICATIONS_HREF, icon: 'bell', label: '알림 설정' },
@@ -159,7 +160,7 @@ function SideMenu({ profile, verified }: { profile: ProfileView; verified: boole
         </span>
         <span className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
           <strong className="t-md fw-b">{profile.nickname}</strong>
-          {verified ? (
+          {isVerified ? (
             <span className="badge badge-success">
               <i className="ic ic-check" aria-hidden="true" />
               본인확인 완료
@@ -183,14 +184,12 @@ function ProfileSection({
   profile,
   providerLabel,
   live,
-  consents,
   editing,
   loading,
 }: {
   profile: ProfileView;
   providerLabel: string | null;
   live: boolean;
-  consents: ConsentBinding | null;
   editing: ProfileEditing | null;
   loading: boolean;
 }) {
@@ -201,7 +200,7 @@ function ProfileSection({
       </div>
       <ul className="col md:grid md:grid-cols-2 md:gap-x-8">
         {editing ? (
-          <NicknameEditor key={profile.nickname} nickname={profile.nickname} editing={editing} />
+          <NicknameEditor key={`nickname:${profile.nickname}`} nickname={profile.nickname} editing={editing} />
         ) : (
         <li className="li">
           <span className="col grow" style={{ gap: 2 }}>
@@ -228,29 +227,15 @@ function ProfileSection({
           <span className="col grow" style={{ gap: 2 }}>
             <span className="li-sub">연락처</span>
             <span className="li-title num">{profile.phoneMasked}</span>
-            <span className="li-sub">{providerLabel ? `바꾸기 전에 ${providerLabel}로 다시 로그인합니다` : '바꾸기 전에 다시 로그인해 확인합니다'}</span>
+            <span className="li-sub">새 번호로 휴대폰 본인확인을 하면 바뀝니다</span>
           </span>
-          <button className="btn btn-outline btn-sm" type="button" aria-label="연락처 바꾸기">
-            바꾸기
+          <button className="btn btn-outline btn-sm" type="button" aria-label="연락처 번호 변경">
+            번호 변경
           </button>
         </li>
         )}
-        {consents ? (
-          // 휴대폰 번호 수집 동의(PRIVACY_PHONE). 철회하면 계정의 번호도 비운다(openapi DELETE /v1/identity/consents/{kind})
-          <li className="li md:border-b-0">
-            <span className="col grow" style={{ gap: 2 }}>
-              <label className="li-title" htmlFor="sw-phone-consent">
-                휴대폰 번호 수집 <span className="t-sm muted">(선택)</span>
-              </label>
-              <span className="li-sub">동의를 철회하면 양도받는 분 찾기와 공연 당일 문자 알림에 번호를 쓰지 않습니다</span>
-              <OptionalNotice items={PHONE_NOTICE} />
-              <ConsentErrorLine board={consents.board} kind="PRIVACY_PHONE" />
-            </span>
-            <ConsentSwitch id="sw-phone-consent" kind="PRIVACY_PHONE" binding={consents} />
-          </li>
-        ) : null}
         {editing ? (
-          <SavedBookerEditor key={savedBookerText(profile)} profile={profile} editing={editing} />
+          <SavedBookerEditor key={`booker:${savedBookerText(profile)}`} profile={profile} editing={editing} />
         ) : (
         <li className="li md:border-b-0">
           <span className="col grow" style={{ gap: 2 }}>
@@ -264,56 +249,6 @@ function ProfileSection({
         </li>
         )}
       </ul>
-    </section>
-  );
-}
-
-function VerifySection({ verified, verifiedAt, loading, unknown, consents }: { verified: boolean; verifiedAt: string; loading: boolean; unknown: boolean; consents: ConsentBinding | null }) {
-  return (
-    <section className={cx('col gap-3 md:col-span-2', PAD, CARD)} aria-labelledby="h-verify" aria-busy={loading || undefined}>
-      <div className="section-title">
-        <h2 id="h-verify">휴대폰 본인확인</h2>
-        {verified && !loading && !unknown ? (
-          <span className="badge badge-success">
-            <i className="ic ic-check" aria-hidden="true" />
-            완료
-          </span>
-        ) : null}
-      </div>
-      {loading ? (
-        <p className="t-sm muted" role="status">
-          본인확인 상태를 불러오는 중입니다
-        </p>
-      ) : unknown ? (
-        <p className="t-sm muted" role="status">
-          본인확인 상태를 확인하지 못했습니다
-        </p>
-      ) : verified ? (
-        <>
-          <dl className="kv md:hidden">
-            <dt>인증한 날</dt>
-            <dd>{verifiedAt}</dd>
-          </dl>
-          <p className="t-sm muted md:hidden">계정당 한 번 인증합니다.</p>
-          <div className="row between hidden md:flex">
-            <span className="t-sm">
-              <span className="muted">인증한 날</span> <span className="num fw-b">{verifiedAt}</span>
-            </span>
-            <span className="t-sm muted">계정당 한 번 인증합니다.</span>
-          </div>
-        </>
-      ) : (
-        // 본인확인 전이면 [지금 본인확인](d5 §5.17 ①). 본인확인 창구의 하나다(docs/features/identity.md §5 '창구', BUILD_ORDER BOT-020)
-        <div className="col" style={{ gap: 8 }}>
-          <p className="t-sm muted" id="vf-purpose-settings">
-            {VERIFY_PURPOSE_TEXT.first}
-          </p>
-          <VerifyIdentityButton className="btn btn-secondary" describedBy="vf-purpose-settings" style={{ alignSelf: 'flex-start' }}>
-            지금 본인확인
-          </VerifyIdentityButton>
-        </div>
-      )}
-      {consents && !loading && !unknown ? <CiConsentRow binding={consents} /> : null}
     </section>
   );
 }

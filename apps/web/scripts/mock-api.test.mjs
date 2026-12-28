@@ -296,13 +296,19 @@ test('팬 계정 요약(GET /v1/identity/me, ADR-0202): 상태 fan=member·unver
     assert.equal(member.status, 200);
     assert.equal(member.cache, 'no-store');
     assert.deepEqual(GetIdentityMeResponse.parse(member.body), member.body, '모르는 칸이 없다');
-    assert.deepEqual(member.body, { nickname: '지민', signupCompleted: true, verified: true });
+    assert.ok(Date.parse(member.body.verificationExpiresAt) > Date.now(), '유효한 본인확인');
+    assert.deepEqual({ ...member.body, verificationExpiresAt: null }, { nickname: '지민', signupCompleted: true, verified: true, verificationExpiresAt: null });
     await fetch(`${base}/__mock/state?fan=unverified`);
-    assert.deepEqual((await me()).body, { nickname: '지민', signupCompleted: true, verified: false });
+    assert.deepEqual((await me()).body, { nickname: '지민', signupCompleted: true, verified: false, verificationExpiresAt: null });
     await fetch(`${base}/__mock/state?fan=pending`);
     const pending = (await me()).body;
     assert.deepEqual(GetIdentityMeResponse.parse(pending), pending);
-    assert.deepEqual(pending, { nickname: null, signupCompleted: false, verified: false });
+    assert.deepEqual(pending, { nickname: null, signupCompleted: false, verified: false, verificationExpiresAt: null });
+    // ADR-0631 유효기간 바꾸기
+    await fetch(`${base}/__mock/state?fan=member&verification=expired`);
+    assert.ok(Date.parse((await me()).body.verificationExpiresAt) < Date.now());
+    await fetch(`${base}/__mock/state?verification=unknown`);
+    assert.equal((await me()).body.verificationExpiresAt, null);
     await fetch(`${base}/__mock/state?fan=guest`);
     assert.equal((await me()).status, 401);
     // 토큰 갱신도 비로그인이면 401(거절), 로그인이면 204
@@ -323,7 +329,7 @@ test('가입 마무리·닉네임 확인·가입 취소(ADR-0203): 계약 Zod �
     const r = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : undefined, cookies: r.headers.getSetCookie() };
   };
-  const input = { ageOver14: true, consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname: '피켓팬', phone: '01012345678' };
+  const input = { ageOver14: true, consents: { terms: true, privacy: true, marketing: false }, nickname: '피켓팬' };
   try {
     await fetch(`${base}/__mock/state?fan=pending`);
     // 닉네임 확인
@@ -335,11 +341,15 @@ test('가입 마무리·닉네임 확인·가입 취소(ADR-0203): 계약 Zod �
     // 가입 마무리
     assert.equal((await post('/v1/identity/signup-completions', { ...input, nickname: '지민' })).status, 409);
     assert.equal((await post('/v1/identity/signup-completions', { ...input, consents: { ...input.consents, terms: false } })).status, 400);
-    assert.equal((await post('/v1/identity/signup-completions', { ...input, consents: { ...input.consents, phone: false } })).status, 400, '동의 없는 휴대폰 번호');
+    // ADR-0631: 유효한 본인확인이 없으면 마치지 못한다
+    const early = await post('/v1/identity/signup-completions', input);
+    assert.equal(early.status, 403);
+    assert.match(early.body.type, /identity-verification-required$/);
+    await fetch(`${base}/__mock/state?verification=valid`);
     const done = await post('/v1/identity/signup-completions', CreateIdentitySignupCompletionBody.parse(input));
     assert.equal(done.status, 200);
     assert.deepEqual(CreateIdentitySignupCompletionResponse.parse(done.body), done.body);
-    assert.deepEqual(done.body, { nickname: '피켓팬', signupCompleted: true, verified: false });
+    assert.deepEqual([done.body.nickname, done.body.signupCompleted, done.body.verified], ['피켓팬', true, true]);
     assert.equal((await (await fetch(`${base}/v1/identity/me`)).json()).nickname, '피켓팬');
     const again = await post('/v1/identity/signup-completions', input);
     assert.equal(again.status, 409);
@@ -452,7 +462,7 @@ test('휴대폰 본인확인(identity §5 모의 기관과 기관 창 흐름): �
     const minor = await fresh();
     assert.match((await confirm(minor, seal(minor, 'VERIFIED', { person: 'kid', birth: young }))).body.type, /under-14$/);
     assert.equal((await result(minor)).body.status, 'UNDER_14');
-    assert.deepEqual(await me(), { nickname: '지민', signupCompleted: true, verified: false });
+    assert.deepEqual(await me(), { nickname: '지민', signupCompleted: true, verified: false, verificationExpiresAt: null });
     assert.match((await start()).body.type, /under-14$/);
     // 기관 창 방식·기관 장애 바꾸기, 없는 건·꼴이 틀린 건 ID(잘못된 퍼센트 인코딩 포함)는 404이고 서버는 계속 답한다
     await state('fan=unverified&verify=redirect');

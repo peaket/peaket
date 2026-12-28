@@ -313,6 +313,13 @@
             ]
           },
           {
+            "topic": "identity.verifications-expiring",
+            "actions": [
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
             "topic": "identity.new-device-logins",
             "actions": [
               "DescribeTopic",
@@ -437,6 +444,13 @@
           },
           {
             "topic": "audit.data-erased",
+            "actions": [
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.accounts-withdrawn",
             "actions": [
               "DescribeTopic",
               "ReadData"
@@ -933,6 +947,13 @@
           },
           {
             "topic": "identity.ad-consents-changed",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
+            ]
+          },
+          {
+            "topic": "identity.verifications-expiring",
             "actions": [
               "DescribeTopic",
               "WriteData"

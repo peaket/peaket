@@ -19,6 +19,6 @@ export type SignupCompletionInputConsents = {
   marketing: boolean;
   /** 개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다 */
   marketingUse?: boolean;
-  /** 휴대폰 번호 수집(PRIVACY_PHONE, 선택) */
-  phone: boolean;
+  /** 쓰지 않는다(옛 화면 호환). 번호 수집의 기록은 본인확인(CONTACT)이 남긴다(ADR-0631) */
+  phone?: boolean;
 };

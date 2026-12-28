@@ -229,6 +229,7 @@ export type ProblemType =
   | 'idempotency-request-in-progress'
   | 'idempotent-result-superseded'
   | 'identity-required'
+  | 'identity-verification-expired'
   | 'identity-verification-required'
   | 'image-limit-exceeded'
   | 'image-processing-unavailable'
@@ -852,6 +853,7 @@ export const PROBLEM_TYPES = {
   'idempotency-request-in-progress': { status: 409, title: "같은 요청을 아직 처리하고 있습니다" },
   'idempotent-result-superseded': { status: 409, title: "이 요청은 이미 처리됐고 그 결과가 뒤에 바뀌었습니다" },
   'identity-required': { status: 403, title: "휴대폰 본인확인을 먼저 해 주세요" },
+  'identity-verification-expired': { status: 403, title: "휴대폰 본인확인을 다시 해 주세요" },
   'identity-verification-required': { status: 403, title: "휴대폰 본인확인을 먼저 해 주세요" },
   'image-limit-exceeded': { status: 409, title: "포스터 1장과 상세 이미지 10장까지 올릴 수 있습니다" },
   'image-processing-unavailable': { status: 503, title: "이미지를 잠시 확인할 수 없습니다" },

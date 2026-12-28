@@ -22,14 +22,17 @@ export const PROFILE = {
   phoneMasked: '010-****-5678',
   /** 휴대폰 본인확인 날 */
   verifiedAt: '2026-10-02',
+  /** 유효기간이 끝나는 날(1년) */
+  verifiedUntil: '2027-10-02',
 } as const;
 
 /** 미리보기(?state=)의 프로필. 기존 보드 값을 그대로 쓴다(실제 흐름은 GET /v1/identity/profile) */
 export const PREVIEW_PROFILE: ProfileView = {
   nickname: PROFILE.nickname,
   memberCode: PROFILE.memberCode,
-  verified: ME.verified,
+  verification: ME.verified ? 'valid' : 'none',
   verifiedAt: PROFILE.verifiedAt,
+  verifiedUntil: PROFILE.verifiedUntil,
   phoneMasked: PROFILE.phoneMasked,
   // 보드에는 저장된 예매자 정보의 값이 없다(관리 화면도 아직 없다). 미리보기에서 합성 값을 새로 만들지 않는다
   savedBookerName: MISSING,

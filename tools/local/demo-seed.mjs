@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { DEMO_CLUSTER, DEMO_GATEWAY_PORTS, DEMO_HOSTS, demoOrigins } from './demo-objects.mjs';
 import { demoUuid, demoAuth, httpsJson, prepareDemoSecrets, readSeed, DEMO_CONTRACT_FILE, DEMO_SEED_FILE } from './demo-auth.mjs';
 import { DEMO_IMAGE_IDS } from './demo-image-ids.mjs';
+import { DEMO_VERIFICATION_START, demoVerificationResult } from './demo-verify.mjs';
 import { DEFAULT_ROOT, ensureTool } from './tools.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -735,7 +736,7 @@ export async function applySeed(o = {}) {
   const now = new Date();
   const checked = checkSeed(seedFile, now);
   if (!checked.ok) throw new Error(`시드 검사에 실패했다: ${checked.problems.join('; ')}`);
-  const { bootstrap } = prepareDemoSecrets({ seedFile });
+  const { bootstrap, secrets } = prepareDemoSecrets({ seedFile });
   const rawSeed = readSeed(seedFile);
   const seed = resolveSeedTimes(rawSeed, now);
   const relativeOpenOf = (key) => rawSeed.events.find((e) => e.key === key).openAt;
@@ -744,19 +745,18 @@ export async function applySeed(o = {}) {
   await runBootstrapJob({ name: 'demo-bootstrap-core', image: 'peaket/core-svc:demo', secret: 'demo-bootstrap-core' });
   await runBootstrapJob({ name: 'demo-bootstrap-identity', image: 'peaket/identity-svc:demo', secret: 'demo-identity' });
 
-  // 팬 계정: gRPC CreateSession → 가입 마무리(이미 마무리했으면 409·422를 넘긴다)
+  // 팬 계정: gRPC CreateSession → 휴대폰 본인확인 → 가입 마무리(이미 마무리했으면 409·422를 넘긴다, ADR-0631)
   const fanSessions = {};
   for (const a of seed.accounts.filter((x) => x.kind === 'fan')) {
     const s = await demoAuth('fan', a.key);
     fanSessions[a.key] = s;
-    const done = await httpsJson({
-      host: c.hosts.api,
-      port: c.ports.api,
-      method: 'POST',
-      path: '/v1/identity/signup-completions',
-      headers: { cookie: cookieHeader(s.cookies), origin: demoOrigins()['www'] },
-      body: { ageOver14: true, consents: { terms: true, privacy: true, marketing: false, phone: false }, nickname: a.nickname ?? a.key },
-    });
+    const post = (path, body) => httpsJson({ host: c.hosts.api, port: c.ports.api, method: 'POST', path, headers: { cookie: cookieHeader(s.cookies), origin: demoOrigins()['www'] }, body });
+    const start = await post('/v1/identity/verifications', DEMO_VERIFICATION_START);
+    if (start.status !== 201) throw new Error(`팬 ${a.key} 본인확인 시작 → ${start.status}`);
+    const { verificationId } = start.json;
+    const verified = await post(`/v1/identity/verifications/${verificationId}/result`, demoVerificationResult({ verificationId, person: `demo-${a.key}`, idvSecret: secrets.idvSecret }));
+    if (verified.status !== 200 || verified.json?.status !== 'VERIFIED') throw new Error(`팬 ${a.key} 본인확인 확정 → ${verified.status}`);
+    const done = await post('/v1/identity/signup-completions', { ageOver14: true, consents: { terms: true, privacy: true, marketing: false }, nickname: a.nickname ?? a.key });
     if (![200, 201, 204, 409, 422].includes(done.status)) throw new Error(`팬 ${a.key} 가입 마무리 → ${done.status}`);
   }
 

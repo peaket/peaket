@@ -1,13 +1,14 @@
 // 본인확인 PostgreSQL 저장소(Drizzle). 같은 연계정보 HMAC이 동시에 두 계정으로 들어와도 UNIQUE가 하나만 남긴다
 // (늦은 쪽은 CiAlreadyLinked로 되돌리고, 유스케이스가 한 번 다시 판정해 DUPLICATE_ACCOUNT와 다른 계정 시도 기록으로 마친다, BUILD_ORDER BOT-020).
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, type Database, type DbTransaction, recordErasure, systemClock } from '@peaket/platform';
+import { DATABASE, type Database, type DbTransaction, recordErasure, systemClock, uuidv7, writeOutbox } from '@peaket/platform';
 import { and, asc, count, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { writeAccountPhone, writeContactRef } from '../../../session/index.js';
 import type { HoldRow, PidRotationRecord, PidRotationStore, VerificationStore, VerificationTx } from '../../domain/ports.js';
 import type { BoothReverificationStore, BoothTokenBinding } from '../../domain/ports.js';
 import type { ReverificationSummary } from '../../domain/reverification.js';
 import { type Attempt, CiAlreadyLinked, plusOneYear, VerificationRaced } from '../../domain/verification.js';
+import { verificationExpiringMessage } from '../verification-expiring-message.js';
 import { boothReverification, identityConflictAttempt, identityVerification, pidKeyRotation, restrictedCiHold, verificationAttempt, verificationRecord } from './schema.js';
 
 type Row = typeof verificationAttempt.$inferSelect;
@@ -33,6 +34,9 @@ const attemptOf = (r: Row): Attempt => ({
   createdAt: r.createdAt.getTime(),
   completedAt: r.completedAt === null ? null : r.completedAt.getTime(),
 });
+
+/** 이용 중인 계정만(탈퇴 유예·탈퇴·병합된 계정에는 알리지 않는다) */
+const activeAccount = () => sql`exists (select 1 from account a where a.id = ${identityVerification.accountId} and a.status = 'ACTIVE')`;
 
 @Injectable()
 export class DrizzleVerificationStore implements VerificationStore, PidRotationStore, BoothReverificationStore {
@@ -60,6 +64,21 @@ export class DrizzleVerificationStore implements VerificationStore, PidRotationS
           expiresAt: new Date(a.expiresAt),
           createdAt: new Date(a.createdAt),
         });
+      },
+      startValidity: async (accountId, now) => {
+        await tx.update(identityVerification).set({ contactVerifiedAt: new Date(now), renewalNotifiedAt: null }).where(eq(identityVerification.accountId, accountId));
+      },
+      unnotifiedValidityOf: async (accountId) => {
+        const [r] = await tx
+          .select({ contactVerifiedAt: identityVerification.contactVerifiedAt })
+          .from(identityVerification)
+          .where(and(eq(identityVerification.accountId, accountId), isNull(identityVerification.renewalNotifiedAt), activeAccount()))
+          .for('update');
+        return r?.contactVerifiedAt ? { contactVerifiedAt: r.contactVerifiedAt.getTime() } : null;
+      },
+      recordRenewalNotified: async (i) => {
+        await tx.update(identityVerification).set({ renewalNotifiedAt: new Date(i.now) }).where(eq(identityVerification.accountId, i.accountId));
+        await writeOutbox(tx, systemClock, [verificationExpiringMessage({ eventKey: uuidv7(systemClock), ...i })]);
       },
       attemptForUpdate: async (id) => {
         const [r] = await tx.select().from(verificationAttempt).where(eq(verificationAttempt.id, id)).for('update');
@@ -232,13 +251,24 @@ export class DrizzleVerificationStore implements VerificationStore, PidRotationS
     return [...new Set([...rows, ...held].map((r) => r.v))].sort((a, b) => a - b);
   }
 
-  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number } | null> {
+  async renewalCandidates(before: number, after: string, limit: number): Promise<string[]> {
+    // 기본 키(계정 ID) 순으로 앞에서부터 한 번 읽는다
+    const rows = await this.database.db
+      .select({ id: identityVerification.accountId })
+      .from(identityVerification)
+      .where(and(gt(identityVerification.accountId, after), lte(identityVerification.contactVerifiedAt, new Date(before)), isNull(identityVerification.renewalNotifiedAt), activeAccount()))
+      .orderBy(asc(identityVerification.accountId))
+      .limit(limit);
+    return rows.map((r) => r.id);
+  }
+
+  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number; contactVerifiedAt: number | null } | null> {
     const [r] = await this.database.db
-      .select({ pid: identityVerification.pid, pidPrev: identityVerification.pidPrev, verifiedAt: identityVerification.verifiedAt })
+      .select({ pid: identityVerification.pid, pidPrev: identityVerification.pidPrev, verifiedAt: identityVerification.verifiedAt, contactVerifiedAt: identityVerification.contactVerifiedAt })
       .from(identityVerification)
       .where(eq(identityVerification.accountId, accountId));
     if (!r) return null;
-    return { pid: r.pid.toString('base64url'), ...(r.pidPrev ? { pidPrev: r.pidPrev.toString('base64url') } : {}), verifiedAt: r.verifiedAt.getTime() };
+    return { pid: r.pid.toString('base64url'), ...(r.pidPrev ? { pidPrev: r.pidPrev.toString('base64url') } : {}), verifiedAt: r.verifiedAt.getTime(), contactVerifiedAt: r.contactVerifiedAt?.getTime() ?? null };
   }
 
   async eraseAccount(accountId: string, now: number): Promise<boolean> {

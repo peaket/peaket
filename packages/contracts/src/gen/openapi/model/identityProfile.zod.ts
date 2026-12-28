@@ -19,6 +19,7 @@ export const IdentityProfile = zod.object({
   "memberCode": zod.string().describe('내 회원 코드(양도 받는 사람 찾기에 쓴다, 예 PK7-42Q9)'),
   "verified": zod.boolean(),
   "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인 일시(SCR-017 ①)'),
+  "verificationExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인의 유효기간이 끝나는 시각(마친 때부터 1년, ADR-0631). 본인확인 기록이 있는데 null이면 번호를 확인한 적이 없어 다시 해야 한다. 지났거나 null이면 로비 참가와 사전 검증이 403 identity-verification-expired다'),
   "phoneMasked": zod.string().nullish().describe('가린 연락처 [가정] 예 010-****-1234. 없으면 null'),
   "savedBookerName": zod.string().nullish().describe('저장된 예매자 성명'),
   "savedBookerPhone": zod.string().nullish().describe('저장된 예매자 휴대폰 번호(숫자만). 예매 화면의 입력을 미리 채운다'),

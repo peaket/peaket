@@ -13,7 +13,7 @@ export {
   type VerifyTriggerProps,
   type VerifyIdentityButtonProps,
 } from './ui/VerifyFlow';
-export { CI_CONSENT, VERIFY_PURPOSE_TEXT, VERIFY_WAITING_TEXT, VERIFY_DONE_TOAST, type VerifyPurpose, type VerifyOutcome } from './model';
+export { CI_CONSENT, SIGNUP_CI_CONSENT, VERIFY_PURPOSE_TEXT, VERIFY_WAITING_TEXT, VERIFY_DONE_TOAST, type VerifyPurpose, type VerifyOutcome } from './model';
 export {
   startCallerFlow,
   takeReturnedBoothToken,

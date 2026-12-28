@@ -1374,8 +1374,8 @@ export const getCreateIdentitySignupCompletionUrl = () => {
 }
 
 /**
- * FR-001, POL-023(추천 적용 2026-11-05, ADR-0203). 처음 로그인 때 만든 계정의 가입을 마친다. 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(data.md). 마케팅 수신 채널은 docs/planning/03 §1.2의 기본값 [가정]. 휴대폰 번호는 휴대폰 번호 수집 동의가 있을 때만 받는다. 닉네임 규칙(ADR-0203 결정 2): NFC, 앞뒤 공백 제거, 문자소 2~12개, 글자·숫자·가운데 공백 한 칸·_·.·-만, 보이지 않는 글자(제로폭·변형 선택자·한글 채움 문자)는 받지 않음, 중복은 NFKC·대소문자 접기 키. 성공하면 새 팬 계정 요약. Cache-Control: no-store
- * @summary 가입 마무리(SCR-005): 만 14세 이상 확인·필수·선택 동의·닉네임·휴대폰 번호(선택)
+ * FR-001, POL-023(추천 적용 2026-11-05, ADR-0203). 처음 로그인 때 만든 계정의 가입을 마친다. 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(data.md). 마케팅 수신 채널은 docs/planning/03 §1.2의 기본값 [가정]. 유효한 휴대폰 본인확인과 그때 확인한 계정 번호가 있어야 마친다(ADR-0631). 닉네임 규칙(ADR-0203 결정 2): NFC, 앞뒤 공백 제거, 문자소 2~12개, 글자·숫자·가운데 공백 한 칸·_·.·-만, 보이지 않는 글자(제로폭·변형 선택자·한글 채움 문자)는 받지 않음, 중복은 NFKC·대소문자 접기 키. 성공하면 새 팬 계정 요약. Cache-Control: no-store
+ * @summary 가입 마무리(SCR-005): 만 14세 이상 확인·필수·선택 동의·닉네임(휴대폰 본인확인을 마친 뒤)
  */
 export const createIdentitySignupCompletion = async (signupCompletionInput: SignupCompletionInput, options?: Parameters<typeof orvalFetch>[1]): Promise<createIdentitySignupCompletionResponseSuccess> => {
 
@@ -2244,8 +2244,8 @@ export const getPutIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' | '
 }
 
 /**
- * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
- * @summary 선택 동의 켜기(마케팅 알림, 휴대폰 번호 수집)
+ * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). PRIVACY_PHONE은 본인확인(CONTACT)이 남기는 필수 항목이라 여기서는 400이다(ADR-0631). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
+ * @summary 선택 동의 켜기(마케팅 알림, 홍보 이용, 연계정보 이용)
  */
 export const putIdentityConsent = async (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE', options?: Parameters<typeof orvalFetch>[1]): Promise<putIdentityConsentResponseSuccess> => {
 
@@ -2295,8 +2295,8 @@ export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' 
 }
 
 /**
- * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE을 철회하면 계정의 휴대폰 번호(account.phone)도 비운다 [가정](수집 근거가 사라진다). 그러면 양도 받는 사람 찾기와 공연 당일 문자 알림에서 그 번호를 쓰지 못한다. 저장된 예매자 정보는 이 동의와 따로다 [가정]. CI_LINKAGE를 철회하면 동의 기록만 지우고 본인확인 기록은 남긴다(공연법에 따른 구매자 확인에도 쓴다, ADR-0550). Cache-Control: no-store
- * @summary 선택 동의 철회(광고 수신, 홍보 이용, 휴대폰 번호 수집, 연계정보 이용)
+ * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE은 필수 항목이라 철회할 수 없고 400이다(번호는 바꿀 수만 있다, ADR-0631). CI_LINKAGE를 철회하면 동의 기록만 지우고 본인확인 기록은 남긴다(공연법에 따른 구매자 확인에도 쓴다, ADR-0550). Cache-Control: no-store
+ * @summary 선택 동의 철회(광고 수신, 홍보 이용, 연계정보 이용)
  */
 export const deleteIdentityConsent = async (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE', options?: Parameters<typeof orvalFetch>[1]): Promise<deleteIdentityConsentResponseSuccess> => {
 

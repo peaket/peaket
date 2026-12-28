@@ -29,12 +29,7 @@ export async function saveConsent(client: QueryClient, kind: Parameters<typeof p
   client.setQueryData(profileQuery.queryKey, (old) => {
     if (!old) return old;
     const others = old.consents.filter((consent) => consent.kind !== kind);
-    return {
-      ...old,
-      consents: saved ? [...others, saved] : others,
-      // 휴대폰 번호 수집을 철회하면 서버가 계정의 번호도 비운다(openapi DELETE)
-      ...(kind === 'PRIVACY_PHONE' && !on ? { phoneMasked: null } : {}),
-    };
+    return { ...old, consents: saved ? [...others, saved] : others };
   });
 }
 

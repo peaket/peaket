@@ -76,7 +76,6 @@ export interface SignupRecord {
   accountId: string;
   nickname: string;
   nicknameKey: string;
-  phone: string | null;
   memberCode: string;
   consents: ReadonlyArray<{ kind: ConsentKind; noticeVersion: string; channels: string | null }>;
   now: number;
@@ -241,8 +240,6 @@ export interface SessionTx {
   nicknameKeyTakenByOther(key: string, accountId: string): Promise<boolean>;
   /** 프로필의 보낸 칸만 바꾼다(openapi PATCH /v1/identity/profile). 부르는 쪽이 계정과 닉네임 키를 잠근 뒤 부른다 */
   updateProfile(accountId: string, v: { nickname?: string; nicknameKey?: string; savedBookerName?: string | null; savedBookerPhone?: string | null }): Promise<void>;
-  /** 계정의 휴대폰 번호를 비운다(PRIVACY_PHONE 철회, openapi deleteIdentityConsent [가정]) */
-  clearPhone(accountId: string): Promise<void>;
   /** before 때나 그 전에 만든 가입 전 ACTIVE 팬 계정 ID(스태프 계정에는 가입 단계가 없다. 최대 limit개, 정비 signup-incomplete-purge) */
   incompleteSignupsBefore(before: number, limit: number): Promise<string[]>;
   /**
@@ -442,8 +439,17 @@ export const ACCOUNT_CLAIMS = Symbol('identity.AccountClaims');
  * 본인확인을 마친 계정의 scope(ticket:buy)·pid·pid_prev. 본인확인 컨텍스트가 채운다
  */
 export interface AccountClaims {
-  /** verifiedAt: 휴대폰 본인확인 일시(ms). 본인확인 전이거나 지금 확인을 싣지 않는 계정이면 없다 */
-  of(accountId: string): Promise<{ scopes: string[]; pid?: string; pidPrev?: string; verifiedAt?: number }>;
+  /**
+   * verifiedAt: 휴대폰 본인확인 일시(ms). 본인확인 전이거나 지금 확인을 싣지 않는 계정이면 없다.
+   * verificationExpiresAt: 유효기간이 끝나는 시각(ms, ADR-0631). null이면 기록은 있지만 번호를 확인한 적이 없다. 본인확인 전이면 없다
+   */
+  of(accountId: string): Promise<{ scopes: string[]; pid?: string; pidPrev?: string; verifiedAt?: number; verificationExpiresAt?: number | null }>;
+}
+
+export const VERIFICATION_RENEWALS = Symbol('identity.VerificationRenewals');
+/** 본인확인의 유효기간이 끝나 가면 다시 하라고 알린다(ADR-0631 결정 6). 본인확인 컨텍스트가 내준다 */
+export interface VerificationRenewals {
+  notifyIfDue(accountId: string): Promise<boolean>;
 }
 
 export const REVERIFICATIONS = Symbol('identity.Reverifications');

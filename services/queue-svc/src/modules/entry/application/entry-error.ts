@@ -16,6 +16,8 @@ export type EntryErrorCode =
   | 'SALE_ELIGIBILITY_REQUIRED'
   /** 위험 판정을 받지 못할 때 파드 메모리 한도를 넘었다(docs/features/bot-defense.md §11.2) */
   | 'DEGRADED_LIMITED'
+  /** 본인확인의 유효기간(1년)이 끝났다. 대기열에 들어가기 전에만 본다(ADR-0631) */
+  | 'IDENTITY_VERIFICATION_EXPIRED'
   | 'IDENTITY_VERIFICATION_REQUIRED';
 
 export class EntryError extends Error {

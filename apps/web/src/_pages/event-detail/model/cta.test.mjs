@@ -32,7 +32,7 @@ const LOADING = { status: 'loading' };
 const RESTRICTED = { text: '예매가 제한되어 있습니다 · 소명 기한 10/27', appealHref: '/my/appeals/rst-1' };
 const REASON = '이 회차의 선예매 대상이 아닙니다. 일반 예매는 11/21(토) 00:30에 시작합니다';
 const SAME_ORDER = '로비 안에서는 언제 들어와도 순번이 같습니다';
-const VERIFY_PURPOSE = '휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다';
+const VERIFY_PURPOSE = '한 사람이 한 계정으로 예매하도록 1년에 한 번 확인합니다. 인증한 번호는 주문 연락처로 씁니다';
 
 /** 빠진 칸과 undefined 칸을 같게 본다 */
 const norm = (m) => JSON.parse(JSON.stringify(m));
