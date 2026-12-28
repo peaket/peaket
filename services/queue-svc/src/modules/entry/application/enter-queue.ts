@@ -519,6 +519,7 @@ function entryOutcomeOf(err: unknown): HotPathOutcome {
       return 'eligibility_required';
     case 'DEGRADED_LIMITED':
       return 'degraded_limited';
+    case 'IDENTITY_VERIFICATION_EXPIRED':
     case 'IDENTITY_VERIFICATION_REQUIRED':
       return 'identity_verification_required';
     default:

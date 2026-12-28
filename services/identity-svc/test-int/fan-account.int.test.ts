@@ -34,12 +34,12 @@ afterAll(async () => {
 });
 
 const q = async <R>(sql: string, params: unknown[] = []): Promise<R[]> => (await database.pool.query(sql, params)).rows as R[];
-const FORM = { ageOver14: true as const, consents: { terms: true as const, privacy: true as const, marketing: true, phone: true }, nickname: 'Peaket', phone: '01012345678' };
+const FORM = { ageOver14: true as const, consents: { terms: true as const, privacy: true as const, marketing: true }, nickname: 'Peaket' };
 let n = 0;
 
 async function setup() {
   const sessions = new DrizzleSessionStore(database, clock);
-  const claims: AccountClaims = { of: async () => ({ scopes: [] }) };
+  const claims: AccountClaims = { of: async () => ({ scopes: [], verificationExpiresAt: clock.now() + 1 }) };
   const k = await kit(sessions, { clock, claims });
   const summary = new GetAccountSummary(sessions, claims, clock);
   const complete = new CompleteSignup(sessions, summary, clock, k.signals);
@@ -58,20 +58,20 @@ const outcome = async (p: Promise<unknown>) => {
 };
 const unique = () => `닉${Date.now().toString(36).slice(-4)}${n++}`;
 
-test('I-T77 가입을 마치면 계정 요약이 바뀌고 동의·회원 코드가 저장되며 휴대폰 번호는 동의했을 때만 남는다 [ASVS v5.0.0-14.3.2]', async () => {
+test('I-T77 가입을 마치면 계정 요약이 바뀌고 동의·회원 코드가 저장되며 가입 마무리는 휴대폰 번호를 쓰지 않는다(ADR-0631) [ASVS v5.0.0-14.3.2]', async () => {
   const t = await setup();
   const s = await t.login();
   expect(await t.summary.run({ accountId: s.accountId, sessionId: s.sessionId })).toMatchObject({ nickname: null, signupCompleted: false });
   const nickname = unique();
   await t.complete.run({ accountId: s.accountId, sessionId: s.sessionId, input: { ...FORM, nickname } });
   expect(await t.summary.run({ accountId: s.accountId, sessionId: s.sessionId })).toMatchObject({ nickname, signupCompleted: true });
-  const [a] = await q<{ age_verified: boolean; phone: string; member_code: string; nickname_key: string }>('select age_verified, phone, member_code, nickname_key from account where id = $1', [s.accountId]);
+  const [a] = await q<{ age_verified: boolean; phone: string | null; member_code: string; nickname_key: string }>('select age_verified, phone, member_code, nickname_key from account where id = $1', [s.accountId]);
   expect(a?.age_verified).toBe(true);
-  expect(a?.phone).toBe('01012345678');
+  expect(a?.phone).toBeNull();
   expect(a?.member_code).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{4}$/);
   expect(a?.nickname_key).toBe(nickname.toLowerCase());
   const rows = await q<{ kind: string; notice_version: string; channels: string | null }>('select kind, notice_version, channels from consent where account_id = $1 order by kind', [s.accountId]);
-  expect(rows.map((r) => r.kind)).toEqual(['MARKETING', 'PRIVACY_PHONE', 'PRIVACY_REQUIRED', 'TERMS']);
+  expect(rows.map((r) => r.kind)).toEqual(['MARKETING', 'PRIVACY_REQUIRED', 'TERMS']);
   expect(rows.find((r) => r.kind === 'MARKETING')?.channels).toBe('EMAIL,PUSH');
 });
 
@@ -89,7 +89,7 @@ test('I-T78 세션을 끝내면 끝난 까닭이 세션 행에 남고 갱신 401
 test('I-T79_⑤ 같은 계정의 가입 마무리가 동시에 두 번 와도 하나만 성공한다', async () => {
   const t = await setup();
   const s = await t.login();
-  const input = { ...FORM, nickname: unique(), phone: undefined, consents: { ...FORM.consents, phone: false, marketing: false } };
+  const input = { ...FORM, nickname: unique(), consents: { ...FORM.consents, marketing: false } };
   const results = await Promise.all([t.complete.run({ accountId: s.accountId, sessionId: s.sessionId, input }), t.complete.run({ accountId: s.accountId, sessionId: s.sessionId, input })].map(outcome));
   expect(results.sort()).toEqual(['ALREADY_COMPLETED', 'OK']);
   const [{ c }] = await q<{ c: string }>('select count(*)::text as c from consent where account_id = $1', [s.accountId]) as [{ c: string }];
@@ -101,7 +101,7 @@ test('I-T80_④ 두 계정이 같은 닉네임을 동시에 고르면 한쪽만 
   const a = await t.login();
   const b = await t.login();
   const nickname = unique();
-  const input = { ...FORM, nickname, phone: undefined, consents: { ...FORM.consents, phone: false, marketing: false } };
+  const input = { ...FORM, nickname, consents: { ...FORM.consents, marketing: false } };
   const results = await Promise.all([t.complete.run({ accountId: a.accountId, sessionId: a.sessionId, input }), t.complete.run({ accountId: b.accountId, sessionId: b.sessionId, input })].map(outcome));
   expect(results.sort()).toEqual(['NICKNAME_TAKEN', 'OK']);
   const c = await t.login();
@@ -112,7 +112,7 @@ test('I-T80_⑥ 계정을 지우면 닉네임 키·동의 행이 사라져 그 �
   const t = await setup();
   const a = await t.login();
   const nickname = unique();
-  await t.complete.run({ accountId: a.accountId, sessionId: a.sessionId, input: { ...FORM, nickname, phone: undefined, consents: { ...FORM.consents, phone: false, marketing: false } } });
+  await t.complete.run({ accountId: a.accountId, sessionId: a.sessionId, input: { ...FORM, nickname, consents: { ...FORM.consents, marketing: false } } });
   await t.sessions.transaction(async (tx) => {
     await tx.lockAccount(a.accountId);
     await tx.eraseAccount(a.accountId, clock.now());

@@ -33,7 +33,7 @@ export async function writeContactRef(tx: DbTransaction, i: { accountId: string;
     .onConflictDoUpdate({ target: [accountContactRef.accountId, accountContactRef.kind], set: { ref: i.ref, refPrev: refPrevSql(i.refPrev), updatedAt: date(i.now) } });
 }
 /**
- * 주문서 [휴대폰 인증](본인확인 목적 CONTACT)으로 확인한 번호를 계정 연락처로 쓰고 휴대폰 번호 수집 동의를 남긴다(ADR-0503).
+ * 본인확인(목적 CONTACT)으로 확인한 번호를 계정 연락처로 쓰고 휴대폰 번호 수집 동의를 남긴다(ADR-0503).
  * 본인확인 컨텍스트가 같은 트랜잭션에서 부른다. 같은 판의 동의가 이미 있으면 그 행을 그대로 둔다. 활성 계정만 바꾼다
  */
 export async function writeAccountPhone(tx: DbTransaction, i: { accountId: string; phone: string; now: number }): Promise<void> {
@@ -632,7 +632,7 @@ export class DrizzleSessionStore implements SessionStore {
       nicknameKeyTaken: (key) => nicknameKeyTakenIn(tx, key),
       memberCodeTaken: async (code) => (await tx.select({ id: account.id }).from(account).where(eq(account.memberCode, code)).limit(1)).length > 0,
       completeSignup: async (r: SignupRecord) => {
-        await tx.update(account).set({ ageVerified: true, nickname: r.nickname, nicknameKey: r.nicknameKey, phone: r.phone, memberCode: r.memberCode }).where(eq(account.id, r.accountId));
+        await tx.update(account).set({ ageVerified: true, nickname: r.nickname, nicknameKey: r.nicknameKey, memberCode: r.memberCode }).where(eq(account.id, r.accountId));
         await tx.insert(consent).values(r.consents.map((c) => ({ id: uuidv7(this.clock), accountId: r.accountId, kind: c.kind, noticeVersion: c.noticeVersion, channels: c.channels, agreedAt: date(r.now) })));
       },
       saveConsent: async (r) => {
@@ -658,12 +658,7 @@ export class DrizzleSessionStore implements SessionStore {
         (await tx.delete(consent).where(and(eq(consent.accountId, accountId), eq(consent.kind, kind))).returning({ id: consent.id })).length,
       nicknameKeyTakenByOther: async (key, accountId) => (await tx.select({ id: account.id }).from(account).where(and(eq(account.nicknameKey, key), ne(account.id, accountId))).limit(1)).length > 0,
       updateProfile: async (accountId, v) => {
-        // 바꿀 칸이 없으면(연락처만 지우는 요청) 쓰지 않는다
-        if (Object.keys(v).length > 0) await tx.update(account).set(v).where(eq(account.id, accountId));
-      },
-      clearPhone: async (accountId) => {
-        // PRIVACY_PHONE 철회: 수집 근거가 사라진 번호를 남기지 않는다(openapi deleteIdentityConsent [가정])
-        await tx.update(account).set({ phone: null }).where(eq(account.id, accountId));
+        await tx.update(account).set(v).where(eq(account.id, accountId));
       },
       incompleteSignupsBefore: async (before, limit) =>
         (

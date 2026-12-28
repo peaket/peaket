@@ -1,14 +1,19 @@
 // 메모리 저장소(시험·로컬 시제품용). 트랜잭션은 한 번에 하나씩 돌고 실패하면 되돌린다(PostgreSQL 저장소와 같은 규칙).
 // pid 키 전환 저장소(PidRotationStore)도 함께 구현한다(identity §5 'pid 키 전환의 첫 구현').
+import { randomUUID } from 'node:crypto';
+import type { OutboxMessage } from '@peaket/platform';
 import type { BoothReverificationStore, BoothTokenBinding, ConflictAttempt, HoldRow, PidRotationRecord, PidRotationStore, VerificationRecord, VerificationStore, VerificationTx } from '../domain/ports.js';
 import type { ReverificationSummary } from '../domain/reverification.js';
 import { type Attempt, CiAlreadyLinked, plusOneYear } from '../domain/verification.js';
+import { verificationExpiringMessage } from './verification-expiring-message.js';
 
 /** 저장한 본인확인 기록(pid 판과 전환 기간의 옛 pid까지) */
 export interface StoredVerification extends VerificationRecord {
   pidKeyVersion: number;
   pidPrev: Buffer | null;
   verifiedAt: number;
+  contactVerifiedAt: number | null;
+  renewalNotifiedAt: number | null;
   sourceRecord: string;
 }
 
@@ -31,6 +36,8 @@ interface State {
   contactPhones: Map<string, { phone: string; at: number }>;
   /** 결과가 그 계정의 본인과 다른 사람이었던 건 ID(verification_attempt.person_mismatch) */
   mismatches: Set<string>;
+  /** 같은 트랜잭션에서 적은 Outbox 메시지. 시험이 읽는다 */
+  outbox: OutboxMessage[];
   /** 부스 대조 결과(booth_reverification). verificationId가 기본 키 */
   booths: Map<string, { id: string; accountId: string; ticketId: string; verificationId: string; ciMatched: boolean; tokenHash: string | null; createdAtMs: number; expiresAtMs: number }>;
 }
@@ -43,12 +50,13 @@ const clone = (s: State): State => ({
   phones: new Map([...s.phones].map(([k, v]) => [k, { ...v }])),
   contactPhones: new Map([...s.contactPhones].map(([k, v]) => [k, { ...v }])),
   mismatches: new Set(s.mismatches),
+  outbox: [...s.outbox],
   booths: new Map([...s.booths].map(([k, v]) => [k, { ...v }])),
 });
 const holdKey = (sourceAccountId: string, caseId: string) => `${sourceAccountId}|${caseId}`;
 
 export class MemoryVerificationStore implements VerificationStore, PidRotationStore, BoothReverificationStore {
-  #state: State = { attempts: new Map(), verifications: new Map(), conflicts: [], holds: new Map(), phones: new Map(), contactPhones: new Map(), mismatches: new Set(), booths: new Map() };
+  #state: State = { attempts: new Map(), verifications: new Map(), conflicts: [], holds: new Map(), phones: new Map(), contactPhones: new Map(), mismatches: new Set(), outbox: [], booths: new Map() };
   #queue: Promise<unknown> = Promise.resolve();
   readonly #rotations: PidRotationRecord[] = [];
   readonly #retention = new Map<string, RetainedRecord>();
@@ -62,6 +70,11 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
   /** 시험용: CONTACT 본인확인으로 저장한 계정 연락처(ADR-0503) */
   contactPhoneOf(accountId: string): string | undefined {
     return this.#state.contactPhones.get(accountId)?.phone;
+  }
+
+  /** 시험용: 적은 Outbox 메시지 */
+  get outbox(): readonly OutboxMessage[] {
+    return this.#state.outbox;
   }
 
   /** 시험용: 그 계정의 PHONE 연락처 가명 */
@@ -92,6 +105,20 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
         saveAccountPhone: async (i) => {
           s.contactPhones.set(i.accountId, { phone: i.phone, at: i.now });
         },
+        startValidity: async (accountId, now) => {
+          const v = s.verifications.get(accountId);
+          if (v) Object.assign(v, { contactVerifiedAt: now, renewalNotifiedAt: null });
+        },
+        unnotifiedValidityOf: async (accountId) => {
+          const v = s.verifications.get(accountId);
+          return v && v.contactVerifiedAt !== null && v.renewalNotifiedAt === null ? { contactVerifiedAt: v.contactVerifiedAt } : null;
+        },
+        recordRenewalNotified: async (i) => {
+          const v = s.verifications.get(i.accountId);
+          if (!v) return;
+          v.renewalNotifiedAt = i.now;
+          s.outbox.push(verificationExpiringMessage({ eventKey: randomUUID(), ...i }));
+        },
         insertAttempt: async (a) => {
           s.attempts.set(a.id, { ...a });
         },
@@ -115,7 +142,7 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
         },
         saveVerification: async (v) => {
           if ([...s.verifications].some(([id, x]) => id !== v.accountId && x.ciHmac.equals(v.ciHmac))) throw new CiAlreadyLinked();
-          s.verifications.set(v.accountId, { ciHmac: v.ciHmac, ciHmacKeyVersion: v.ciHmacKeyVersion, pid: v.pid, pidKeyVersion: v.pidKeyVersion, pidPrev: null, verifiedAt: v.verifiedAt, sourceRecord: v.sourceRecord });
+          s.verifications.set(v.accountId, { ciHmac: v.ciHmac, ciHmacKeyVersion: v.ciHmacKeyVersion, pid: v.pid, pidKeyVersion: v.pidKeyVersion, pidPrev: null, verifiedAt: v.verifiedAt, contactVerifiedAt: null, renewalNotifiedAt: null, sourceRecord: v.sourceRecord });
         },
         updateCiHmac: async (accountId, ciHmac, ciHmacKeyVersion) => {
           const v = s.verifications.get(accountId);
@@ -162,10 +189,18 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
     return this.#state.verifications.has(accountId);
   }
 
-  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number } | null> {
+  async renewalCandidates(before: number, after: string, limit: number): Promise<string[]> {
+    return [...this.#state.verifications]
+      .filter(([id, v]) => id > after && v.contactVerifiedAt !== null && v.contactVerifiedAt <= before && v.renewalNotifiedAt === null)
+      .map(([id]) => id)
+      .sort()
+      .slice(0, limit);
+  }
+
+  async claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number; contactVerifiedAt: number | null } | null> {
     const v = this.#state.verifications.get(accountId);
     if (!v) return null;
-    return { pid: v.pid.toString('base64url'), ...(v.pidPrev ? { pidPrev: v.pidPrev.toString('base64url') } : {}), verifiedAt: v.verifiedAt };
+    return { pid: v.pid.toString('base64url'), ...(v.pidPrev ? { pidPrev: v.pidPrev.toString('base64url') } : {}), verifiedAt: v.verifiedAt, contactVerifiedAt: v.contactVerifiedAt };
   }
 
   async recentlyReverified(accountId: string, sessionId: string, since: number): Promise<boolean> {

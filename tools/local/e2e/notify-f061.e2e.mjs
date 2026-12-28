@@ -16,7 +16,8 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomInt } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { issueFanReauthToken, readContract } from '../demo-auth.mjs';
+import { issueFanReauthToken, prepareDemoSecrets, readContract } from '../demo-auth.mjs';
+import { DEMO_VERIFICATION_START, demoVerificationResult } from '../demo-verify.mjs';
 import {
   applyNotifyStage,
   assertNotifyStageReady,
@@ -274,16 +275,27 @@ test('POL-034 ① kind 병합 뒤 Kafka 사건 값·알림 작업·발송 기록
 test('I-T34 ④ kind에서 구독 없는 계정이 로그인 수단을 이으면 메일 한 줄과 함께 그 계정 번호로 문자 대체 파일 대역 한 줄이 생긴다', async () => {
   const c = await newFan('c', 'GOOGLE');
   const phone = `010${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
+  // 계정 번호는 휴대폰 본인확인이 확인한 값만 들어간다(ADR-0631)
+  const start = await fanRequest({ accessToken: c.accessToken, method: 'POST', path: '/v1/identity/verifications', body: DEMO_VERIFICATION_START });
+  assert.equal(start.status, 201, `계정 C의 본인확인 시작 → ${start.status}`);
+  const { verificationId } = start.json;
+  const verified = await fanRequest({
+    accessToken: c.accessToken,
+    method: 'POST',
+    path: `/v1/identity/verifications/${verificationId}/result`,
+    body: demoVerificationResult({ verificationId, person: `notify-e2e-${c.accountId}`, phone, idvSecret: prepareDemoSecrets().secrets.idvSecret }),
+  });
+  assert.equal(verified.status, 200, `계정 C의 본인확인 확정 → ${verified.status}`);
   const signup = await fanRequest({
     accessToken: c.accessToken,
     method: 'POST',
     path: '/v1/identity/signup-completions',
-    body: { ageOver14: true, consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname: `ne2e_${hex(3)}`, phone },
+    body: { ageOver14: true, consents: { terms: true, privacy: true, marketing: false }, nickname: `ne2e_${hex(3)}` },
   });
   assert.equal(
     signup.status,
     200,
-    `계정 C에 휴대폰 번호를 넣는 길(가입 마무리의 휴대폰 동의)이 데모 무대에서 막혔다 → ${signup.status} ${String(signup.text ?? '').slice(0, 300)}. 그러면 kind 문자 증거는 F-06-9 갈래 B(예매 확정 알림톡 → 문자 대체)만 남는다(계획 §12.1·§12.8)`,
+    `계정 C의 가입 마무리가 데모 무대에서 막혔다 → ${signup.status} ${String(signup.text ?? '').slice(0, 300)}. 그러면 kind 문자 증거는 F-06-9 갈래 B(예매 확정 알림톡 → 문자 대체)만 남는다(계획 §12.1·§12.8)`,
   );
   const add = await addProvider(c, 'NAVER', `notify-e2e-c2-${hex()}`);
   assert.equal(add?.result, 'ADD_PROVIDER_RESULT_LINKED', `계정 C의 로그인 수단 추가 결과: ${JSON.stringify(add)}`);

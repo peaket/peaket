@@ -22,9 +22,13 @@ import { agencyResult, fanKey, ISSUER, newKey, recordingSignals, testAgency, tes
 const PROFILE = '/v1/identity/profile';
 const CONSENTS = '/v1/identity/consents';
 /** 고지 문안의 판(docs/features/identity.md §8 가입 마무리: 약관·개인정보 처리방침 시행일) */
-const NOTICE = '2026-11-01';
+const NOTICE = '2026-12-28';
 /** 처리방침의 시행일(개인정보 고지 둘) */
-const PRIVACY_NOTICE = '2026-12-25';
+const PRIVACY_NOTICE = '2026-12-28';
+/** 연계정보 이용 동의 문구를 바꾼 날(ADR-0631) */
+const CI_NOTICE = '2026-12-28';
+/** 사람 확인 도구 동의 문구를 바꾼 날(ADR-0590) */
+const HUMAN_CHECK_NOTICE = '2026-12-25';
 /** 광고성 정보 수신 동의 문구를 바꾼 날(정보통신망법 §50①, 2026-12-24) */
 const MARKETING_NOTICE = '2026-12-24';
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -62,14 +66,23 @@ const putConsent = (s: Fan, kind: string) => svc.http.inject({ method: 'PUT', ur
 // 철회는 본문이 없다: application/json 머리를 붙이지 않는다(빈 JSON 본문으로 400이 나지 않게)
 const deleteConsent = (s: Fan, kind: string) =>
   svc.http.inject({ method: 'DELETE', url: `${CONSENTS}/${kind}`, headers: { 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'fan', 'x-user-scope': '' } });
-const signup = (s: Fan, body: Record<string, unknown>) => svc.http.inject({ method: 'POST', url: '/v1/identity/signup-completions', headers: fan(s), payload: JSON.stringify({ ageOver14: true, ...body }) });
+/** 가입 화면의 순서대로 휴대폰 본인확인(CONTACT)을 마친다. 메모리 조립은 저장소가 나뉘어 확인한 번호를 계정 쪽에 따로 둔다 */
+const verifyPhone = async (s: Fan, phone = '01012345678') => {
+  const st = await svc.app.get(StartVerification).run({ accountId: s.accountId, sessionId: s.sessionId, purpose: 'CONTACT', next: '/' });
+  await svc.app.get(ConfirmVerification).run({ accountId: s.accountId, verificationId: st.verificationId, providerResult: agencyResult(clock, st.verificationId, { person: s.accountId, phone }) });
+  store.setVerifiedPhone(s.accountId, phone, clock.now());
+};
+const signup = async (s: Fan, { phone, ...body }: Record<string, unknown> & { phone?: string }) => {
+  await verifyPhone(s, phone);
+  return svc.http.inject({ method: 'POST', url: '/v1/identity/signup-completions', headers: fan(s), payload: JSON.stringify({ ageOver14: true, ...body }) });
+};
 const iso = (ms: number) => new Date(ms).toISOString();
 
 describe('GET /v1/identity/profile(getIdentityProfile)', () => {
   test('SCR017①⑥_프로필은_200이고_휴대폰은_가리고_이메일·원문번호를_싣지_않으며_no-store다 [ASVS v5.0.0-14.3.2]', async () => {
     const s = await login('fan-a@example.com');
     const at = clock.now();
-    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname: '프로필팬', phone: '01012345678' })).statusCode).toBe(200);
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false }, nickname: '프로필팬', phone: '01012345678' })).statusCode).toBe(200);
     // 저장된 예매자 정보는 고치는 경로가 이번 범위 밖이라 계정 행을 직접 채운다(원문으로 답해야 한다)
     store.setSavedBooker(s.accountId, { name: '김민지', phone: '01099998888' });
 
@@ -80,8 +93,9 @@ describe('GET /v1/identity/profile(getIdentityProfile)', () => {
       nickname: '프로필팬',
       // 회원 코드는 계정마다 난수다(Crockford base32 7자, ADR-0235 결정 4)
       memberCode: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{4}$/),
-      verified: false,
-      verifiedAt: null,
+      verified: true,
+      verifiedAt: iso(at),
+      verificationExpiresAt: '2027-11-03T03:00:00.000Z',
       phoneMasked: '010-****-5678',
       savedBookerName: '김민지',
       savedBookerPhone: '01099998888',
@@ -99,20 +113,18 @@ describe('GET /v1/identity/profile(getIdentityProfile)', () => {
     expect(r.body).not.toContain('01012345678');
   });
 
-  test('SCR017②_본인확인을_마치면_verified와_인증일시가_실리고_저장된_예매자_정보가_없으면_null이다', async () => {
+  test('SCR017②_본인확인 일시와 유효기간은 확정한 때부터 센다. 다시 확인하면 유효기간만 새로 1년이고, 저장된 예매자 정보가 없으면 null이다', async () => {
     const s = await login();
-    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false, phone: false }, nickname: '인증팬' })).statusCode).toBe(200);
-    const before = await getProfile(s);
-    expect(JSON.parse(before.body)).toMatchObject({ verified: false, verifiedAt: null, savedBookerName: null, savedBookerPhone: null, phoneMasked: null });
-
-    // 가입과 본인확인 사이에 시간이 흐른다: 인증 일시가 가입·세션 시각이 아니라 확정 시각인지 가른다
+    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ verified: false, verifiedAt: null, verificationExpiresAt: null, phoneMasked: null });
+    // 로그인과 본인확인 사이에 시간이 흐른다: 확정한 시각인지 가른다
     clock.advance(5 * 60_000);
-    const started = await svc.app.get(StartVerification).run({ accountId: s.accountId, sessionId: s.sessionId, purpose: 'FIRST', next: '/' });
-    await svc.app.get(ConfirmVerification).run({ accountId: s.accountId, verificationId: started.verificationId, providerResult: agencyResult(clock, started.verificationId, { person: 'profile-verified' }) });
-
-    const after = await getProfile(s);
-    expect(after.statusCode).toBe(200);
-    expect(JSON.parse(after.body)).toMatchObject({ verified: true, verifiedAt: iso(clock.now()) });
+    const first = clock.now();
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false }, nickname: '인증팬' })).statusCode).toBe(200);
+    clock.advance(60_000);
+    await verifyPhone(s, '01055556666');
+    const expiresAt = new Date(clock.now());
+    expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + 1);
+    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ verified: true, verifiedAt: iso(first), verificationExpiresAt: expiresAt.toISOString(), phoneMasked: '010-****-6666', savedBookerName: null, savedBookerPhone: null });
   });
 });
 
@@ -137,15 +149,15 @@ describe('PUT /v1/identity/consents/{kind}(putIdentityConsent)', () => {
     expect(store.consentsOf(a.accountId)).toEqual([{ kind: 'MARKETING', noticeVersion: MARKETING_NOTICE, channels: 'EMAIL,PUSH' }]);
 
     // 휴대폰 번호 수집 동의는 수신 채널이 없다. 두 동의가 한 계정에 쌓인다
-    const phone = await putConsent(a, 'PRIVACY_PHONE');
-    expect(phone.statusCode).toBe(200);
-    expect(JSON.parse(phone.body)).toEqual({ kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: iso(clock.now()) });
-    expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['MARKETING', 'PRIVACY_PHONE']);
+    const linkage = await putConsent(a, 'CI_LINKAGE');
+    expect(linkage.statusCode).toBe(200);
+    expect(JSON.parse(linkage.body)).toEqual({ kind: 'CI_LINKAGE', noticeVersion: CI_NOTICE, channels: null, agreedAt: iso(clock.now()) });
+    expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['MARKETING', 'CI_LINKAGE']);
 
     const profile = await getProfile(a);
     expect(JSON.parse(profile.body).consents).toEqual([
-      { kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: iso(clock.now()) },
       marketing,
+      { kind: 'CI_LINKAGE', noticeVersion: CI_NOTICE, channels: null, agreedAt: iso(clock.now()) },
     ]);
     // 다른 계정에는 아무 동의도 생기지 않는다
     expect(JSON.parse((await getProfile(b)).body).consents).toEqual([]);
@@ -207,55 +219,37 @@ describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
     const s = await login();
     expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
     expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
-    expect((await deleteConsent(s, 'PRIVACY_PHONE')).statusCode).toBe(204);
+    expect((await deleteConsent(s, 'CI_LINKAGE')).statusCode).toBe(204);
     expect(store.consentsOf(s.accountId)).toEqual([]);
   });
 
-  test('SCR017_철회③_휴대폰_번호_수집을_철회하면_계정의_휴대폰_번호도_비우고_저장된_예매자_정보는_그대로다', async () => {
+  test('I-T98 ⑤ 휴대폰 번호 수집은 켜거나 철회할 수 없고 번호와 기록이 그대로다', async () => {
     const s = await login();
-    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname: '번호철회팬', phone: '01012345678' })).statusCode).toBe(200);
-    store.setSavedBooker(s.accountId, { name: '김민지', phone: '01099998888' });
-    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ phoneMasked: '010-****-5678', savedBookerName: '김민지', savedBookerPhone: '01099998888' });
-
-    const r = await deleteConsent(s, 'PRIVACY_PHONE');
-    expect(r.statusCode).toBe(204);
-    expect(r.headers['cache-control']).toBe('no-store');
-    expect(store.accountOf(s.accountId)?.phone).toBeNull();
-    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({
-      phoneMasked: null,
-      savedBookerName: '김민지',
-      savedBookerPhone: '01099998888',
-      consents: [
-        { kind: 'TERMS', noticeVersion: NOTICE, channels: null },
-        { kind: 'PRIVACY_REQUIRED', noticeVersion: PRIVACY_NOTICE, channels: null },
-      ],
-    });
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false }, nickname: '번호철회팬' })).statusCode).toBe(200);
+    for (const r of [await deleteConsent(s, 'PRIVACY_PHONE'), await putConsent(s, 'PRIVACY_PHONE')]) expect(r.statusCode).toBe(400);
+    expect(store.accountOf(s.accountId)?.phone).toBe('01012345678');
+    expect(store.consentsOf(s.accountId).map((c) => c.kind)).toContain('PRIVACY_PHONE');
   });
 
   test('SCR017_철회④_마케팅을_철회해도_휴대폰_번호는_그대로다', async () => {
     const s = await login();
-    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: true, phone: true }, nickname: '마케팅철회팬', phone: '01012345678' })).statusCode).toBe(200);
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: true }, nickname: '마케팅철회팬', phone: '01012345678' })).statusCode).toBe(200);
 
     expect((await deleteConsent(s, 'MARKETING')).statusCode).toBe(204);
     expect(store.accountOf(s.accountId)?.phone).toBe('01012345678');
-    expect(store.consentsOf(s.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE']);
+    expect(store.consentsOf(s.accountId).map((c) => c.kind)).toEqual(['PRIVACY_PHONE', 'TERMS', 'PRIVACY_REQUIRED']);
     expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ phoneMasked: '010-****-5678' });
   });
 
-  test('SCR017_철회⑤_다른_계정의_동의와_휴대폰_번호는_건드리지_않는다', async () => {
+  test('SCR017_철회⑤_다른_계정의_동의는_건드리지_않는다', async () => {
     const a = await login();
     const b = await login();
-    expect((await signup(a, { consents: { terms: true, privacy: true, marketing: true, phone: true }, nickname: '에이팬', phone: '01011112222' })).statusCode).toBe(200);
-    expect((await signup(b, { consents: { terms: true, privacy: true, marketing: true, phone: true }, nickname: '비팬', phone: '01033334444' })).statusCode).toBe(200);
-
-    expect((await deleteConsent(a, 'PRIVACY_PHONE')).statusCode).toBe(204);
-    expect(store.accountOf(a.accountId)?.phone).toBeNull();
-    expect(store.accountOf(b.accountId)?.phone).toBe('01033334444');
-    expect(store.consentsOf(b.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']);
+    expect((await signup(a, { consents: { terms: true, privacy: true, marketing: true }, nickname: '에이팬', phone: '01011112222' })).statusCode).toBe(200);
+    expect((await signup(b, { consents: { terms: true, privacy: true, marketing: true }, nickname: '비팬', phone: '01033334444' })).statusCode).toBe(200);
 
     expect((await deleteConsent(b, 'MARKETING')).statusCode).toBe(204);
     // 에이의 남은 동의는 비의 철회에 영향받지 않는다
-    expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'MARKETING']);
+    expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['PRIVACY_PHONE', 'TERMS', 'PRIVACY_REQUIRED', 'MARKETING']);
   });
 
   // 개인정보 보호법 §38④: 동의한 곳보다 어렵지 않게 철회한다(ADR-0550)
@@ -312,7 +306,7 @@ describe('광고성 정보 수신 동의의 처리 결과 사건(정보통신망
 
   test('I-T96 ② 광고 수신이 아닌 선택 동의는 적지 않는다', async () => {
     const s = await login();
-    for (const kind of ['MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE']) {
+    for (const kind of ['MARKETING_USE', 'CI_LINKAGE']) {
       expect((await putConsent(s, kind)).statusCode).toBe(200);
       expect((await deleteConsent(s, kind)).statusCode).toBe(204);
     }
@@ -321,8 +315,8 @@ describe('광고성 정보 수신 동의의 처리 결과 사건(정보통신망
 
   test('I-T96 ③ 가입에서 동의하면 적고, 고르지 않으면 적지 않는다', async () => {
     const [yes, no] = [await login(), await login()];
-    expect((await signup(yes, { consents: { terms: true, privacy: true, marketing: true, phone: false }, nickname: '광고동의팬' })).statusCode).toBe(200);
-    expect((await signup(no, { consents: { terms: true, privacy: true, marketing: false, phone: false }, nickname: '광고안받는팬' })).statusCode).toBe(200);
+    expect((await signup(yes, { consents: { terms: true, privacy: true, marketing: true }, nickname: '광고동의팬' })).statusCode).toBe(200);
+    expect((await signup(no, { consents: { terms: true, privacy: true, marketing: false }, nickname: '광고안받는팬' })).statusCode).toBe(200);
     expect(events(yes).map((e) => e.change)).toEqual(['GRANTED']);
     expect(events(no)).toEqual([]);
   });
@@ -338,13 +332,10 @@ describe('광고성 정보 수신 동의의 처리 결과 사건(정보통신망
 });
 
 describe('PATCH /v1/identity/profile(updateIdentityProfile, ADR-0591)', () => {
-  const patch = (s: Fan, body: Record<string, unknown>, reauth?: string) =>
-    svc.http.inject({ method: 'PATCH', url: PROFILE, headers: { ...fan(s), ...(reauth ? { 'x-reauth-token': reauth } : {}) }, payload: JSON.stringify(body) });
-  const reauthFor = async (s: Fan, operation: 'CONTACT_CHANGE' | 'SESSION_END' = 'CONTACT_CHANGE') =>
-    (await signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, clock.now())).token;
+  const patch = (s: Fan, body: Record<string, unknown>) => svc.http.inject({ method: 'PATCH', url: PROFILE, headers: fan(s), payload: JSON.stringify(body) });
   const member = async (nickname: string) => {
     const s = await login();
-    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname, phone: '01012345678' })).statusCode).toBe(200);
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false }, nickname, phone: '01012345678' })).statusCode).toBe(200);
     return s;
   };
   const typeOf = (r: { body: string }) => String((JSON.parse(r.body) as { type?: string }).type).split('/').at(-1);
@@ -371,23 +362,13 @@ describe('PATCH /v1/identity/profile(updateIdentityProfile, ADR-0591)', () => {
     expect(JSON.parse((await patch(a, { nickname: 'peaketFAN' })).body)).toMatchObject({ nickname: 'peaketFAN' });
   });
 
-  test('U-15 ⑦ 새 연락처는 받지 않는다(재인증이 있어도 422). 함께 보낸 닉네임도 바꾸지 않는다', async () => {
+  test('U-15 ⑦ I-T98 ⑤ 연락처는 새 번호도 지우기도 받지 않는다(422). 함께 보낸 닉네임도 바꾸지 않는다', async () => {
     const s = await member('연락처팬');
-    const r = await patch(s, { phone: '01055556666', nickname: '바뀌면안됨' }, await reauthFor(s));
-    expect([r.statusCode, typeOf(r)]).toEqual([422, 'contact-verification-required']);
-    expect(store.accountOf(s.accountId)).toMatchObject({ phone: '01012345678', nickname: '연락처팬' });
-  });
-
-  test('U-15 ⑧ 연락처 지우기는 이 작업의 재인증이 있어야 하고 그 토큰은 한 번만 쓴다 [ASVS v5.0.0-7.5.1]', async () => {
-    const s = await member('지우기팬');
-    for (const token of [undefined, 'x', await reauthFor(s, 'SESSION_END'), await reauthFor(await member('남의토큰'))]) {
-      const r = await patch(s, { phone: null }, token);
-      expect([r.statusCode, typeOf(r)]).toEqual([403, 'reauth-required']);
+    for (const phone of ['01055556666', null]) {
+      const r = await patch(s, { phone, nickname: '바뀌면안됨' });
+      expect([r.statusCode, typeOf(r)]).toEqual([422, 'contact-verification-required']);
     }
-    expect(store.accountOf(s.accountId)?.phone).toBe('01012345678');
-    const token = await reauthFor(s);
-    expect(JSON.parse((await patch(s, { phone: null }, token)).body)).toMatchObject({ phoneMasked: null });
-    expect((await patch(s, { phone: null }, token)).statusCode).toBe(403);
+    expect(store.accountOf(s.accountId)).toMatchObject({ phone: '01012345678', nickname: '연락처팬' });
   });
 
   test('U-15 ⑨ 모르는 칸과 빈 본문은 400, 세션이 없거나 끝났으면 401, 탈퇴를 처리하는 계정은 409다 [ASVS v5.0.0-7.4.1]', async () => {
@@ -412,7 +393,7 @@ describe('PUT /v1/identity/human-check-consent(putIdentityHumanCheckConsent, ADR
     const r = await record(bare(s));
     expect([r.statusCode, r.headers['cache-control'], r.body]).toEqual([204, 'no-store', '']);
     const first = store.consentsOf(s.accountId);
-    expect(first).toMatchObject([{ kind: 'HUMAN_CHECK', noticeVersion: PRIVACY_NOTICE }]);
+    expect(first).toMatchObject([{ kind: 'HUMAN_CHECK', noticeVersion: HUMAN_CHECK_NOTICE }]);
     clock.advance(60_000);
     expect((await record(bare(s))).statusCode).toBe(204);
     expect(store.consentsOf(s.accountId)).toEqual(first);

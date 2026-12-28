@@ -2,7 +2,7 @@
 // 팬 경로라 게이트웨이가 넘긴 신원(계정·pid)과 구매 권한(ticket:buy)을 쓴다. 진입은 사전 요청이 없도록 text/plain 본문도 받는다(ADR-0065 결정 6).
 // 응답은 캐시하지 않는다.
 import { Controller, Delete, HttpCode, Inject, Optional, Param, Post, Res } from '@nestjs/common';
-import { AcceptTextPlain, ContractBody, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
+import { AcceptTextPlain, ContractBody, CurrentPrincipal, IDENTITY_EXPIRED_SCOPE, type Principal, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { EnterQueue } from '../application/enter-queue.js';
@@ -55,6 +55,7 @@ const PROBLEM: Record<EntryError['code'], { status: number; type: string; title:
   // 취소한 참가의 재전송(처음 기기, ADR-0233). 입장 확정의 빠진 번호와 같은 type이라 화면은 '다른 기기에서 취소'로 끝낸다
   ENTRY_CANCELLED: { status: 410, type: 'queue-ticket-removed', title: '이 대기표는 더 쓸 수 없습니다' },
   IDENTITY_VERIFICATION_REQUIRED: { status: 403, type: 'identity-verification-required', title: '휴대폰 본인확인을 먼저 해 주세요' },
+  IDENTITY_VERIFICATION_EXPIRED: { status: 403, type: 'identity-verification-expired', title: '휴대폰 본인확인을 다시 해 주세요' },
   // 창 안인데 명단 밖·사본 없음·설정 틀림을 같은 본문으로 답한다(확장 칸 없음, ADR-0265 결정 8)
   SALE_ELIGIBILITY_REQUIRED: { status: 403, type: 'sale-eligibility-required', title: '이 판매 단계의 예매 대상이 아닙니다' },
   // 위험 판정을 받지 못할 때의 파드 메모리 한도(docs/features/bot-defense.md §11.2). 축소 운영 중임을 드러내지 않는다
@@ -79,6 +80,16 @@ function who(eventId: string, me: Principal): { pid: string; pidPrev?: string } 
   if (!me.pid || !KEY_PART.test(me.pid)) throw new EntryError('IDENTITY_VERIFICATION_REQUIRED', 'pid가 없다(본인확인 전)');
   if (me.pidPrev !== undefined && !KEY_PART.test(me.pidPrev)) throw new EntryError('IDENTITY_VERIFICATION_REQUIRED', '옛 pid 모양이 틀렸다');
   return me.pidPrev && me.pidPrev !== me.pid ? { pid: me.pid, pidPrev: me.pidPrev } : { pid: me.pid };
+}
+
+/**
+ * 대기열에 들어가기 전(로비 참가·사전 검증)의 신원. 유효기간이 끝난 본인확인은 여기서만 막는다.
+ * 진입은 사전 검증을 통과한 토큰이 있어야 하므로 다시 보지 않는다: 줄을 선 뒤 끝나도 그 예매는 끝까지 간다(ADR-0631 결정 4)
+ */
+function whoBeforeQueue(eventId: string, me: Principal): { pid: string; pidPrev?: string } {
+  const person = who(eventId, me);
+  if (me.scopes.includes(IDENTITY_EXPIRED_SCOPE)) throw new EntryError('IDENTITY_VERIFICATION_EXPIRED', '본인확인의 유효기간이 끝났다');
+  return person;
 }
 
 const ASN = /^\d{1,10}$/;
@@ -148,7 +159,7 @@ export class QueueController {
   @HttpCode(201)
   async lobby(@Param('eventId') eventId: string, @ContractBody(LobbyBody) body: z.output<typeof LobbyBody>, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
-    const out = await problem((async () => this.joinLobby.run({ accountId: me.accountId, eventId, body, ...who(eventId, me), client: clientOf(reply), ...firstVisitOf(reply) }))());
+    const out = await problem((async () => this.joinLobby.run({ accountId: me.accountId, eventId, body, ...whoBeforeQueue(eventId, me), client: clientOf(reply), ...firstVisitOf(reply) }))());
     void this.#historySafely((h) => h.record({ accountId: me.accountId, eventId, status: 'LOBBY', atMs: Date.now() }));
     return out;
   }
@@ -158,7 +169,7 @@ export class QueueController {
   @HttpCode(201)
   async preverify(@Param('eventId') eventId: string, @ContractBody(PreverifyBody) body: z.output<typeof PreverifyBody>, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
-    return problem((async () => this.issuePreverification.run({ accountId: me.accountId, eventId, body, ...who(eventId, me), client: clientOf(reply), ...firstVisitOf(reply) }))());
+    return problem((async () => this.issuePreverification.run({ accountId: me.accountId, eventId, body, ...whoBeforeQueue(eventId, me), client: clientOf(reply), ...firstVisitOf(reply) }))());
   }
 
   @Post('entries')

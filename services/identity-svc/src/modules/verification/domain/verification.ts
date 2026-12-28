@@ -2,7 +2,7 @@
 // 본인확인기관이 돌려주는 연계정보(CI, 같은 사람을 가리키는 값)와 pid(사람별 식별 값)를 계정에 묶는 판정을 담는다.
 // 저장소·프레임워크를 모르는 순수 함수와 상수만 둔다.
 
-// CONTACT: 주문서의 [휴대폰 인증]. 본인확인과 같이 판정하고, 이 계정의 것으로 끝나면 기관이 준 번호를 계정 연락처로 저장한다(ADR-0503)
+// CONTACT: 가입·재확인·번호 바꾸기·주문서의 [휴대폰 인증]. 본인확인과 같이 판정하고, 유효기간(1년)을 새로 시작하며(ADR-0631), 이 계정의 것으로 끝나면 기관이 준 번호를 계정 연락처로 저장한다(ADR-0503)
 export const PURPOSES = ['FIRST', 'REVERIFY', 'MINOR_CONTRACT', 'CONTACT'] as const;
 export type Purpose = (typeof PURPOSES)[number];
 /** 부스 대조는 전용 시작 경로(POST /v1/identity/booth-reverifications)로만 만든다(openapi, F-05-12). */
@@ -21,6 +21,18 @@ export const RESULT_TTL_MS = 24 * 3_600_000;
 
 /** 구매 권한(identity §3 액세스 토큰 scope) */
 export const TICKET_BUY_SCOPE = 'ticket:buy';
+
+/** 유효기간이 끝나기 전에 미리 알리는 날 수 [가정](ADR-0631 결정 6) */
+const RENEWAL_LEAD_MS = 30 * 86_400_000;
+
+/** 본인확인의 유효기간이 끝나는 시각. 번호를 확인한 적이 없으면 null이고 끝난 것으로 본다(ADR-0631 결정 3) */
+export const verificationExpiresAt = (contactVerifiedAt: number | null): number | null => (contactVerifiedAt === null ? null : plusOneYear(contactVerifiedAt));
+
+/** 다시 본인확인하라고 알릴 때인가(30일 안에 끝나거나 이미 끝났다) */
+export const renewalDue = (contactVerifiedAt: number, now: number): boolean => plusOneYear(contactVerifiedAt) <= now + RENEWAL_LEAD_MS;
+
+/** 정비가 목록을 좁히는 시각: 이보다 뒤에 확인했으면 알릴 때가 아니다. 윤년 하루를 넉넉히 두고 마지막 판단은 renewalDue가 한다 */
+export const renewalScanBefore = (now: number): number => now + RENEWAL_LEAD_MS - 365 * 86_400_000;
 
 export interface Attempt {
   id: string;

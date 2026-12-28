@@ -167,7 +167,8 @@ describe('본인확인 경로(시험 어댑터)', () => {
     const r = await refresh(`__Secure-peaket_rt=${s.refreshToken}`);
     const at = ([r.headers['set-cookie']].flat() as string[]).find((c) => c.startsWith('__Secure-peaket_at='))!.split(';')[0]!.split('=')[1]!;
     const claims = JSON.parse(Buffer.from(at.split('.')[1]!, 'base64url').toString()) as Record<string, unknown>;
-    expect(claims.scope).toBe('ticket:buy');
+    // FIRST는 번호를 확인하지 않아 유효기간을 시작하지 않는다(ADR-0631)
+    expect(claims.scope).toBe('ticket:buy idv:expired');
     expect(typeof claims.pid).toBe('string');
   });
 

@@ -43,9 +43,9 @@ async function setup(o: { hashers?: () => HmacIdentityHashers } = {}) {
   const withdraw = new WithdrawAccount(sessions, new JoseReauthVerifier(k.keys, ISSUER, clock), new VerificationEraser(verifications), clock, new VerificationHolds(verifications));
   const hold = new SetRestrictedCiHold(verifications, clock);
   const login = (id: string) => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: id, email: null, deviceId: null });
-  const verify = async (accountId: string, person: string, purpose: 'FIRST' | 'REVERIFY' = 'FIRST') => {
+  const verify = async (accountId: string, person: string, purpose: 'CONTACT' | 'REVERIFY' = 'CONTACT') => {
     const st = await new StartVerification(verifications, provider, closure, clock).run({ accountId, sessionId: null, purpose, next: '/' });
-    await new ConfirmVerification(verifications, provider, hashers(), closure, clock).run({ accountId, verificationId: st.verificationId, providerResult: agencyResult(clock, st.verificationId, { person }) });
+    await new ConfirmVerification(verifications, provider, hashers(), closure, clock).run({ accountId, verificationId: st.verificationId, providerResult: agencyResult(clock, st.verificationId, { person, phone: '010-1234-5678' }) });
     return new GetVerificationResult(verifications, clock).run({ accountId, verificationId: st.verificationId });
   };
   const reauth = async (s: { accountId: string; sessionId: string }) => (await k.signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation: 'ACCOUNT_WITHDRAW' }, clock.now())).token;

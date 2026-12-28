@@ -13,17 +13,15 @@ import { NICKNAME_MAX_UNITS } from '../domain/signup.js';
 import { clearSessionCookies } from './session-cookies.js';
 import { COOKIE_DOMAIN } from './token.controller.js';
 
-const PHONE = /^(010[0-9]{8}|01[16789][0-9]{7,8})$/;
-// 계약처럼 닫는다(모르는 칸은 400, docs/api/guidelines.md §1). 필수 동의가 아니거나 동의 없는 휴대폰 번호는 본문 꼴 400이다
+// 계약처럼 닫는다(모르는 칸은 400, docs/api/guidelines.md §1). phone 두 칸은 옛 화면 호환으로 받기만 하고 쓰지 않는다(ADR-0631 결정 2)
 const SignupCompletionBody = z
   .object({
     ageOver14: z.literal(true),
-    consents: z.object({ terms: z.literal(true), privacy: z.literal(true), marketing: z.boolean(), phone: z.boolean() }).strict(),
+    consents: z.object({ terms: z.literal(true), privacy: z.literal(true), marketing: z.boolean(), marketingUse: z.boolean().default(false), phone: z.boolean().optional() }).strict(),
     nickname: z.string().min(1).max(NICKNAME_MAX_UNITS),
-    phone: z.string().regex(PHONE).optional(),
+    phone: z.string().max(32).optional(),
   })
-  .strict()
-  .refine((b) => b.phone === undefined || b.consents.phone, { message: '동의 없는 휴대폰 번호' });
+  .strict();
 const NicknameCheckBody = z.object({ nickname: z.string().max(NICKNAME_MAX_UNITS) }).strict();
 const SignupCancellationBody = z.object({ reason: z.literal('UNDER_14') }).strict();
 
@@ -71,6 +69,7 @@ export class AccountSummaryController {
       if (e instanceof SignupError) {
         if (e.code === 'ALREADY_COMPLETED') throw alreadyCompleted();
         if (e.code === 'UNDER_14') throw new ProblemError({ type: 'under-14', status: 403, title: '만 14세 미만은 피켓을 이용할 수 없습니다' });
+        if (e.code === 'IDENTITY_REQUIRED') throw new ProblemError({ type: 'identity-verification-required', status: 403, title: '휴대폰 본인확인을 먼저 해 주세요' });
         if (e.code === 'NICKNAME_TAKEN') throw new ProblemError({ type: 'nickname-taken', status: 409, title: '이미 사용 중인 닉네임입니다' });
         throw new ProblemError({ type: 'nickname-invalid', status: 400, title: '닉네임 꼴이 맞지 않습니다' });
       }

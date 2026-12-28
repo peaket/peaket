@@ -8,7 +8,7 @@ import { CONSENT_NOTICE_VERSIONS, type ConsentKind, MARKETING_CHANNELS, memberCo
 import { AccountError } from './account-error.js';
 import { type FanAccountSummaryView, GetAccountSummary, requireLiveSession } from './get-account-summary.js';
 
-export type SignupErrorCode = 'NICKNAME_INVALID' | 'NICKNAME_TAKEN' | 'ALREADY_COMPLETED' | 'UNDER_14';
+export type SignupErrorCode = 'IDENTITY_REQUIRED' | 'NICKNAME_INVALID' | 'NICKNAME_TAKEN' | 'ALREADY_COMPLETED' | 'UNDER_14';
 
 /** 가입 마무리의 업무 오류(받는 층이 RFC 9457 오류로 바꾼다) */
 export class SignupError extends Error {
@@ -21,9 +21,8 @@ export class SignupError extends Error {
 /** 계약 SignupCompletionInput을 통과한 값 */
 export interface SignupInput {
   ageOver14: true;
-  consents: { terms: true; privacy: true; marketing: boolean; marketingUse?: boolean; phone: boolean };
+  consents: { terms: true; privacy: true; marketing: boolean; marketingUse?: boolean };
   nickname: string;
-  phone?: string;
 }
 
 /** 회원 코드가 겹치면 다시 뽑는 횟수 [가정] */
@@ -54,6 +53,9 @@ export class CompleteSignup {
     const nickname = normalizeNickname(i.input.nickname);
     const key = nicknameKey(nickname);
     const now = this.clock.now();
+    // 다른 컨텍스트의 기록이라 트랜잭션 앞에서 읽는다. 유효하면 확인한 번호도 이미 계정에 있다(ADR-0631 결정 1)
+    const { verificationExpiresAt } = await this.summary.of(accountId);
+    const identityValid = verificationExpiresAt !== null && Date.parse(verificationExpiresAt) > now;
     await this.store.transaction(async (tx) => {
       await tx.lockAccount(accountId);
       const state = await tx.signupStateOf(accountId);
@@ -63,14 +65,14 @@ export class CompleteSignup {
         throw new AccountError('SESSION_ENDED', '가입을 마칠 수 없는 계정이다');
       }
       if (signupCompleted(state.ageVerified, state.consentKinds)) throw new SignupError('ALREADY_COMPLETED');
+      if (!identityValid) throw new SignupError('IDENTITY_REQUIRED');
       await tx.lockNicknameKey(key);
       if (await tx.nicknameKeyTaken(key)) throw new SignupError('NICKNAME_TAKEN');
       const consent = (kind: ConsentKind, channels: string | null = null) => ({ kind, noticeVersion: CONSENT_NOTICE_VERSIONS[kind], channels });
       const consents = [consent('TERMS'), consent('PRIVACY_REQUIRED')];
-      if (i.input.consents.phone) consents.push(consent('PRIVACY_PHONE'));
       if (i.input.consents.marketing) consents.push(consent('MARKETING', MARKETING_CHANNELS));
       if (i.input.consents.marketingUse) consents.push(consent('MARKETING_USE'));
-      await tx.completeSignup({ accountId, nickname, nicknameKey: key, phone: i.input.consents.phone ? (i.input.phone ?? null) : null, memberCode: await newMemberCode(tx), consents, now });
+      await tx.completeSignup({ accountId, nickname, nicknameKey: key, memberCode: await newMemberCode(tx), consents, now });
       // 광고 수신 동의의 처리 결과를 알릴 사건(정보통신망법 §50⑦, ADR-0618). 고르지 않은 것은 거부 의사를 밝힌 것이 아니라 적지 않는다 [가정]
       if (i.input.consents.marketing) await tx.recordAdConsentChanged({ accountId, change: 'GRANTED', occurredAt: now });
     });

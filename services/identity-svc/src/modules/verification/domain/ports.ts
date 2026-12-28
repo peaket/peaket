@@ -66,6 +66,12 @@ export interface VerificationTx {
   setPhoneRef(i: { accountId: string; ref: string; refPrev?: string | null; now: number }): Promise<void>;
   /** 주문서 [휴대폰 인증](CONTACT): 확인한 번호(숫자만)를 계정 연락처로 쓰고 휴대폰 번호 수집 동의를 남긴다(세션 컨텍스트의 표, ADR-0503) */
   saveAccountPhone(i: { accountId: string; phone: string; now: number }): Promise<void>;
+  /** CONTACT를 마친 때를 적어 유효기간을 새로 시작하고, 끝나 간다고 알린 기록을 비운다(ADR-0631) */
+  startValidity(accountId: string, now: number): Promise<void>;
+  /** 아직 알리지 않은 ACTIVE 계정이면 번호까지 확인한 때를 준다(쓰기 잠금). 아니면 null */
+  unnotifiedValidityOf(accountId: string): Promise<{ contactVerifiedAt: number } | null>;
+  /** 알린 때를 적고 identity.verifications-expiring 사건을 같은 트랜잭션의 Outbox에 적는다 */
+  recordRenewalNotified(i: { accountId: string; expiresAt: number; now: number }): Promise<void>;
   /** 건(쓰기 잠금). 없으면 null */
   attemptForUpdate(id: string): Promise<Attempt | null>;
   /**
@@ -131,7 +137,9 @@ export interface VerificationStore {
   attempt(id: string): Promise<Attempt | null>;
   isVerified(accountId: string): Promise<boolean>;
   /** 토큰에 실을 값. 본인확인 전이면 null. verifiedAt은 계정 설정의 프로필이 본인확인 일시로 쓴다(SCR-017 ①) */
-  claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number } | null>;
+  claimsOf(accountId: string): Promise<{ pid: string; pidPrev?: string; verifiedAt: number; contactVerifiedAt: number | null } | null>;
+  /** 번호까지 확인한 때가 before거나 그 전이고 아직 알리지 않은 ACTIVE 계정 ID(after 뒤부터 ID 순, 정비 verification-renewal) */
+  renewalCandidates(before: number, after: string, limit: number): Promise<string[]>;
   /** 그 세션에서 목적 REVERIFY 건이 since 뒤에 VERIFIED로 확정됐는가(고위험 재인증의 재통과, I-T55 ④) */
   recentlyReverified(accountId: string, sessionId: string, since: number): Promise<boolean>;
   /**

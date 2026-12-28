@@ -5,7 +5,7 @@
 // - S1·S3·S4·S6은 구매 세션 서명(ECDH+HKDF)으로 실제 API를 끝까지 부른다. PG는 데모 무대의 시뮬레이터다.
 //   S2·S5·S7·S8·S9는 화면을 열고, 아직 자동화하지 못한 판정은 '실패'로 남긴다(까닭을 적는다).
 import { spawnSync } from 'node:child_process';
-import { createHash, createHmac, createPrivateKey, generateKeyPairSync, randomUUID, sign as signBytes } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, sign as signBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -15,6 +15,7 @@ import { demoReviewImagesSql, purchaseSeatMapFile, renewedOpenAt, resolveSeedTim
 import { DEMO_GATEWAY_PORTS, DEMO_HOSTS, demoExpectedWorkloads } from '../demo-objects.mjs';
 import { V1_CONSENT_VERSION } from '../v1-stage.mjs';
 import { admissionClaims, createClientKeyPair, purchaseMac, requestKey, sharedSecret } from '../../../packages/api-client/src/purchase/crypto.ts';
+import { canEnterQueue, DEMO_VERIFICATION_START, demoVerificationResult } from '../demo-verify.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -562,8 +563,7 @@ async function fanReauth(ctx, accountKey, operation) {
 
 /**
  * 팬 본인확인을 마쳐 ticket:buy scope와 pid가 있는 세션을 만든다(데모 시험 기관).
- * 시험 기관 창을 브라우저로 열지 않고, 기관이 서명해 돌려주는 결과 값과 같은 모양을 시험 비밀로 직접 만든다
- * (services/identity-svc/scripts/mock-idv.mjs의 sealResult와 같은 HMAC). 값은 메모리에만 둔다.
+ * 시험 기관 창을 브라우저로 열지 않고 결과 값을 직접 만든다(demo-verify.mjs). 값은 메모리에만 둔다.
  */
 async function ensureFanVerified(ctx, accountKey) {
   let s = await session(ctx, accountKey);
@@ -574,26 +574,23 @@ async function ensureFanVerified(ctx, accountKey) {
   } catch {
     claims = {};
   }
-  if (String(claims.scope ?? '').split(' ').includes('ticket:buy')) return s;
+  if (canEnterQueue(claims.scope)) return s;
   const start = await api(ctx, accountKey, {
     method: 'POST',
     host: 'api',
     path: '/v1/identity/verifications',
     headers: { 'content-type': 'application/json' },
-    body: { purpose: 'FIRST', next: '/my' },
+    body: DEMO_VERIFICATION_START,
   });
   if (start.status === 201 && typeof start.json?.verificationId === 'string') {
     const id = start.json.verificationId;
     const { secrets } = prepareDemoSecrets();
-    const body = { v: 1, tx: id, outcome: 'VERIFIED', person: `demo-${accountKey}`, birth: '2000-01-01', iat: Date.now() };
-    const result = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
-    const mac = createHmac('sha256', Buffer.from(secrets.idvSecret, 'base64')).update(`peaket-test-idv-result:v1:${result}`).digest('base64url');
     const done = await api(ctx, accountKey, {
       method: 'POST',
       host: 'api',
       path: `/v1/identity/verifications/${id}/result`,
       headers: { 'content-type': 'application/json' },
-      body: { providerResult: { verificationId: id, result, mac } },
+      body: demoVerificationResult({ verificationId: id, person: `demo-${accountKey}`, idvSecret: secrets.idvSecret }),
     });
     if (done.status !== 200 || done.json?.status !== 'VERIFIED') throw new Error(`팬 본인확인 확정 → ${done.status} ${tail(done.text, 600)}`);
   } else if (start.status !== 409) {

@@ -6,7 +6,7 @@ import { CLOCK, type Clock } from '@peaket/platform';
 import { ACCOUNT_CLAIMS, type AccountClaims, SESSION_STORE, type SessionStore } from '../domain/ports.js';
 import { currentConsents, maskPhone, type ProfileConsentKind } from '../domain/profile.js';
 import { AccountError } from './account-error.js';
-import { requireLiveSession } from './get-account-summary.js';
+import { isoOrNull, requireLiveSession } from './get-account-summary.js';
 
 /** openapi IdentityConsent */
 export interface IdentityConsentView {
@@ -25,6 +25,8 @@ export interface IdentityProfileView {
   memberCode: string;
   verified: boolean;
   verifiedAt: string | null;
+  /** 본인확인의 유효기간이 끝나는 시각(ADR-0631). 기록이 없거나 번호를 확인한 적이 없으면 null */
+  verificationExpiresAt: string | null;
   phoneMasked: string | null;
   savedBookerName: string | null;
   savedBookerPhone: string | null;
@@ -56,6 +58,7 @@ export class GetIdentityProfile {
       memberCode: profile.memberCode ?? '',
       verified,
       verifiedAt: verified && claims.verifiedAt !== undefined ? new Date(claims.verifiedAt).toISOString() : null,
+      verificationExpiresAt: isoOrNull(claims.verificationExpiresAt),
       phoneMasked: maskPhone(profile.phone),
       savedBookerName: profile.savedBookerName,
       savedBookerPhone: profile.savedBookerPhone,

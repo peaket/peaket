@@ -15,16 +15,26 @@ import { CONSENT_NOTICE_VERSIONS, INCOMPLETE_SIGNUP_PURGE_MS, NICKNAME_CHECK_LIM
 import { SESSION_IDLE_MS } from '../src/modules/session/domain/session.js';
 import { kit, newKey } from './support.js';
 
-const FORM = { ageOver14: true as const, consents: { terms: true as const, privacy: true as const, marketing: false, phone: false }, nickname: '피켓팬' };
+const FORM = { ageOver14: true as const, consents: { terms: true as const, privacy: true as const, marketing: false }, nickname: '피켓팬' };
+const VALID_UNTIL = '2099-01-01T00:00:00.000Z';
 
 async function setup() {
   const sessions = new MemorySessionStore();
   const verified = new Set<string>();
+  const expiry = new Map<string, number>();
   const failLock = new Set<string>();
-  const claims: AccountClaims = { of: async (id) => (verified.has(id) ? { scopes: ['ticket:buy'], pid: 'pid-x' } : { scopes: [] }) };
+  const claims: AccountClaims = { of: async (id) => (verified.has(id) ? { scopes: ['ticket:buy'], pid: 'pid-x', verificationExpiresAt: expiry.get(id) ?? Date.parse(VALID_UNTIL) } : { scopes: [] }) };
   const k = await kit(sessions, { claims });
   const summary = new GetAccountSummary(sessions, claims, k.clock);
-  const complete = new CompleteSignup(sessions, summary, k.clock, k.signals);
+  /** 본인확인을 하지 않고 마무리만 보낸다 */
+  const completeOnly = new CompleteSignup(sessions, summary, k.clock, k.signals);
+  /** 보통의 가입: 본인확인을 마친 뒤 마무리한다(ADR-0631) */
+  const complete = {
+    run: (i: Parameters<CompleteSignup['run']>[0]) => {
+      verified.add(i.accountId);
+      return completeOnly.run(i);
+    },
+  };
   const limits = new MemoryNicknameCheckLimits(k.clock);
   const check = new CheckNickname(sessions, limits, k.clock, k.signals);
   const cancel = new CancelSignup(sessions, k.clock, k.signals);
@@ -32,7 +42,7 @@ async function setup() {
   const purgeStore = { transaction: <T>(fn: (tx: SessionTx) => Promise<T>) => sessions.transaction((tx) => fn({ ...tx, verifiedOf: async (a: string) => verified.has(a), lockAccount: async (a: string) => { if (failLock.has(a)) throw new Error('잠금 실패'); return tx.lockAccount(a); } })) } as unknown as SessionStore;
   const purge = new PurgeIncompleteSignups(purgeStore, k.clock);
   const login = (sub: string) => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: `${sub}@example.test`, emailVerified: true, deviceId: `dev-${sub}` });
-  return { sessions, k, verified, failLock, summary, complete, check, cancel, purge, login };
+  return { sessions, k, verified, expiry, failLock, summary, complete, completeOnly, check, cancel, purge, login };
 }
 
 const id = (s: { accountId: string; sessionId: string }) => ({ accountId: s.accountId, sessionId: s.sessionId });
@@ -50,15 +60,14 @@ describe('팬 계정 요약(I-T77)', () => {
   test('I-T77_① 가입 전 계정은 닉네임 null, signupCompleted false다', async () => {
     const t = await setup();
     const s = await t.login('a');
-    expect(await t.summary.run(id(s))).toEqual({ nickname: null, signupCompleted: false, verified: false });
+    expect(await t.summary.run(id(s))).toEqual({ nickname: null, signupCompleted: false, verified: false, verificationExpiresAt: null });
   });
 
   test('I-T77_②③④ 가입을 마치면 닉네임·signupCompleted true, 본인확인은 포트의 값이다 [ASVS v5.0.0-14.3.2]', async () => {
     const t = await setup();
     const s = await t.login('b');
     await t.complete.run({ ...id(s), input: FORM });
-    t.verified.add(s.accountId);
-    expect(await t.summary.run(id(s))).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: true });
+    expect(await t.summary.run(id(s))).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: true, verificationExpiresAt: VALID_UNTIL });
   });
 
   test('I-T77_⑥ 끝난 세션으로는 읽지 못한다(SESSION_ENDED) [ASVS v5.0.0-7.4.1]', async () => {
@@ -81,7 +90,7 @@ describe('가입 마무리(I-T79)', () => {
     const t = await setup();
     const s = await t.login('d');
     const r = await t.complete.run({ ...id(s), input: FORM });
-    expect(r).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: false });
+    expect(r).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: true, verificationExpiresAt: VALID_UNTIL });
     const rows = await t.sessions.transaction((tx) => tx.signupStateOf(s.accountId));
     expect(rows?.ageVerified).toBe(true);
     expect(rows?.consentKinds.sort()).toEqual(['PRIVACY_REQUIRED', 'TERMS']);
@@ -91,10 +100,22 @@ describe('가입 마무리(I-T79)', () => {
   test('I-T79_② 선택 동의는 동의했을 때만 행이 생긴다', async () => {
     const t = await setup();
     const s = await t.login('e');
-    await t.complete.run({ ...id(s), input: { ...FORM, consents: { ...FORM.consents, marketing: true, phone: true }, phone: '01012345678' } });
+    await t.complete.run({ ...id(s), input: { ...FORM, consents: { ...FORM.consents, marketing: true } } });
     const rows = await t.sessions.transaction((tx) => tx.signupStateOf(s.accountId));
-    expect(rows?.consentKinds.sort()).toEqual(['MARKETING', 'PRIVACY_PHONE', 'PRIVACY_REQUIRED', 'TERMS']);
+    expect(rows?.consentKinds.sort()).toEqual(['MARKETING', 'PRIVACY_REQUIRED', 'TERMS']);
     expect(t.k.signals.seen).toContain('signup-completed:yes');
+  });
+
+  test('I-T98 ① 본인확인이 없거나 번호를 확인한 적이 없거나 유효기간이 지났으면 가입을 마치지 못하고, 다시 확인하면 마친다', async () => {
+    const t = await setup();
+    const s = await t.login('need-idv');
+    expect(await errCode(t.completeOnly.run({ ...id(s), input: FORM }))).toBe('IDENTITY_REQUIRED');
+    t.verified.add(s.accountId);
+    t.expiry.set(s.accountId, t.k.clock.now());
+    expect(await errCode(t.completeOnly.run({ ...id(s), input: FORM }))).toBe('IDENTITY_REQUIRED');
+    expect((await t.summary.run(id(s))).signupCompleted).toBe(false);
+    t.expiry.set(s.accountId, t.k.clock.now() + 1);
+    expect((await t.completeOnly.run({ ...id(s), input: FORM })).signupCompleted).toBe(true);
   });
 
   test('I-T79 닉네임 규칙을 어기면 NICKNAME_INVALID다', async () => {
@@ -114,7 +135,7 @@ describe('가입 마무리(I-T79)', () => {
   test('I-T79_⑧ 동의 행의 고지 문안 판은 그 동의가 가리키는 문서의 시행일이다', async () => {
     const t = await setup();
     const s = await t.login('g2');
-    await t.complete.run({ ...id(s), input: { ...FORM, consents: { ...FORM.consents, marketing: true, phone: true }, phone: '01012345678' } });
+    await t.complete.run({ ...id(s), input: { ...FORM, consents: { ...FORM.consents, marketing: true } } });
     const policy = readFileSync(new URL('../../../apps/web/src/entities/policy-doc/model.ts', import.meta.url), 'utf8');
     const effective = (slug: string) => new RegExp(`slug: '${slug}',[\\s\\S]*?effective: '([0-9-]+)'`).exec(policy)?.[1];
     expect(CONSENT_NOTICE_VERSIONS.TERMS).toBe(effective('terms'));
@@ -122,7 +143,6 @@ describe('가입 마무리(I-T79)', () => {
     expect(CONSENT_NOTICE_VERSIONS.PRIVACY_PHONE).toBe(effective('privacy'));
     expect(t.sessions.consentsOf(s.accountId).map((c) => [c.kind, c.noticeVersion]).sort()).toEqual([
       ['MARKETING', CONSENT_NOTICE_VERSIONS.MARKETING],
-      ['PRIVACY_PHONE', CONSENT_NOTICE_VERSIONS.PRIVACY_PHONE],
       ['PRIVACY_REQUIRED', CONSENT_NOTICE_VERSIONS.PRIVACY_REQUIRED],
       ['TERMS', CONSENT_NOTICE_VERSIONS.TERMS],
     ]);

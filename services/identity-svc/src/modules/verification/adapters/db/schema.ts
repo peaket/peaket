@@ -14,6 +14,10 @@ export const identityVerification = pgTable('identity_verification', {
   pidKeyVersion: integer('pid_key_version').notNull(),
   pidPrev: bytea('pid_prev'),
   verifiedAt: at('verified_at').notNull(),
+  // 번호까지 확인한 본인확인(CONTACT)을 마지막으로 마친 때. 여기부터 1년이 유효기간이고, 비면 끝난 것이다(ADR-0631)
+  contactVerifiedAt: at('contact_verified_at'),
+  // 이번 유효기간이 끝나 간다고 알린 때. 다시 본인확인하면 비운다
+  renewalNotifiedAt: at('renewal_notified_at'),
   sourceRecord: text('source_record').notNull(),
 });
 

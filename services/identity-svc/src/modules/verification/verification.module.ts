@@ -1,7 +1,7 @@
 // 모듈 조립 파일: 본인확인 포트에 어댑터를 묶는다. 세션 컨텍스트가 토큰에 실을 계정 값(ACCOUNT_CLAIMS)을 전역으로 내준다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
-import { ACCOUNT_CLAIMS, ACCOUNT_CLOSURE, ACCOUNT_ERASER, type AccountClosure, FRAUD_HOLDS, REVERIFICATIONS, STAFF_PHONE_VERIFICATION } from '../session/index.js';
+import { ACCOUNT_CLAIMS, ACCOUNT_CLOSURE, ACCOUNT_ERASER, type AccountClosure, FRAUD_HOLDS, REVERIFICATIONS, STAFF_PHONE_VERIFICATION, VERIFICATION_RENEWALS } from '../session/index.js';
 import { VerificationStaffPhone } from './adapters/verification-staff-phone.js';
 import { DrizzleVerificationStore } from './adapters/db/drizzle-verification-store.js';
 import { MemoryVerificationStore } from './adapters/memory-verification-store.js';
@@ -11,6 +11,7 @@ import { VerificationHolds } from './adapters/verification-holds.js';
 import { SetRestrictedCiHold } from './application/set-restricted-ci-hold.js';
 import { CheckReverification } from './application/check-reverification.js';
 import { ConfirmVerification } from './application/confirm-verification.js';
+import { NotifyVerificationRenewal } from './application/notify-verification-renewal.js';
 import { GetVerificationResult } from './application/get-verification-result.js';
 import { StartBoothReverification } from './application/start-booth-reverification.js';
 import { StartVerification } from './application/start-verification.js';
@@ -83,9 +84,11 @@ export class VerificationModule {
         { provide: STAFF_PHONE_VERIFICATION, useFactory: (store: VerificationStore) => new VerificationStaffPhone(store), inject: [VERIFICATION_STORE] },
         { provide: FRAUD_HOLDS, useFactory: (store: VerificationStore) => new VerificationHolds(store), inject: [VERIFICATION_STORE] },
         { provide: ACCOUNT_ERASER, useFactory: (store: VerificationStore) => new VerificationEraser(store), inject: [VERIFICATION_STORE] },
+        NotifyVerificationRenewal,
+        { provide: VERIFICATION_RENEWALS, useExisting: NotifyVerificationRenewal },
         { provide: REVERIFICATIONS, useExisting: ACCOUNT_CLAIMS },
       ],
-      exports: [ACCOUNT_CLAIMS, REVERIFICATIONS, ACCOUNT_ERASER, FRAUD_HOLDS, STAFF_PHONE_VERIFICATION, SetRestrictedCiHold, CheckReverification],
+      exports: [ACCOUNT_CLAIMS, REVERIFICATIONS, VERIFICATION_RENEWALS, ACCOUNT_ERASER, FRAUD_HOLDS, STAFF_PHONE_VERIFICATION, SetRestrictedCiHold, CheckReverification],
     };
   }
 }

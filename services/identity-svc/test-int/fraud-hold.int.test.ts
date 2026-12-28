@@ -53,8 +53,8 @@ test('I-T68_PostgreSQL에서_RESTRICTED보관행은탈퇴뒤에도남고_다시�
   const withdraw = new WithdrawAccount(sessions, new JoseReauthVerifier(k.keys, ISSUER, clock), new VerificationEraser(verifications), clock, new VerificationHolds(verifications));
   const login = (id: string) => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: id, email: null, deviceId: null });
   const verify = async (accountId: string) => {
-    const st = await new StartVerification(verifications, provider, closure, clock).run({ accountId, sessionId: null, purpose: 'FIRST', next: '/' });
-    await new ConfirmVerification(verifications, provider, hashers, closure, clock).run({ accountId, verificationId: st.verificationId, providerResult: agencyResult(clock, st.verificationId, { person: 'pg-hold-person' }) });
+    const st = await new StartVerification(verifications, provider, closure, clock).run({ accountId, sessionId: null, purpose: 'CONTACT', next: '/' });
+    await new ConfirmVerification(verifications, provider, hashers, closure, clock).run({ accountId, verificationId: st.verificationId, providerResult: agencyResult(clock, st.verificationId, { person: 'pg-hold-person', phone: '010-1234-5678' }) });
     return new GetVerificationResult(verifications, clock).run({ accountId, verificationId: st.verificationId });
   };
 

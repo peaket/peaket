@@ -95,6 +95,11 @@ export interface RolesPolicy {
 
 /** 비밀번호 바꾸기와 로그아웃만 되는 관리 세션의 스코프(auth-controls §3.5, BOT-123) */
 export const PASSWORD_CHANGE_SCOPE = 'password:change';
+/**
+ * 휴대폰 본인확인의 유효기간(1년)이 끝난 팬의 표시 스코프(ADR-0631). ticket:buy와 함께 싣는다.
+ * 대기열에 들어가기 전(로비 참가·사전 검증)에만 본다. 줄을 선 뒤의 예매는 막지 않는다
+ */
+export const IDENTITY_EXPIRED_SCOPE = 'idv:expired';
 
 export const ROLES_METADATA = 'peaket:roles';
 

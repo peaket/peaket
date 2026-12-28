@@ -12,7 +12,11 @@ export interface FanAccountSummaryView {
   nickname: string | null;
   signupCompleted: boolean;
   verified: boolean;
+  /** 본인확인의 유효기간이 끝나는 시각. 기록이 없거나 번호를 확인한 적이 없으면 null(ADR-0631) */
+  verificationExpiresAt: string | null;
 }
+
+export const isoOrNull = (ms: number | null | undefined): string | null => (ms === null || ms === undefined ? null : new Date(ms).toISOString());
 
 /** 부른 세션이 그 계정의 살아 있는 세션인가(끝났으면 SESSION_ENDED). 계정 요약·가입 마무리·가입 취소가 함께 쓴다 */
 export async function requireLiveSession(store: SessionStore, clock: Clock, i: { accountId: string; sessionId: string }): Promise<{ accountId: string; sessionId: string }> {
@@ -44,6 +48,7 @@ export class GetAccountSummary {
       nickname: state?.nickname ?? null,
       signupCompleted: state ? signupCompleted(state.ageVerified, state.consentKinds) : false,
       verified: claims.scopes.includes('ticket:buy'),
+      verificationExpiresAt: isoOrNull(claims.verificationExpiresAt),
     };
   }
 }
