@@ -16,6 +16,7 @@ import type { OpsSaleReviewAccessibleSeating } from './opsSaleReviewAccessibleSe
 import type { OpsSaleReviewArtist } from './opsSaleReviewArtist';
 import type { OpsSaleReviewDetailSalePolicyItem } from './opsSaleReviewDetailSalePolicyItem';
 import type { OpsSaleReviewDetailStatus } from './opsSaleReviewDetailStatus';
+import type { OpsSaleReviewDetailSuspension } from './opsSaleReviewDetailSuspension';
 import type { OpsSaleReviewEvent } from './opsSaleReviewEvent';
 import type { SellerInfo } from './sellerInfo';
 
@@ -72,8 +73,17 @@ export interface OpsSaleReviewDetail {
   /** 확인 패널이 보는 판매 정책 규칙(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다 */
   salePolicy?: OpsSaleReviewDetailSalePolicyItem[];
   events?: OpsSaleReviewEvent[];
-  /** LCH-090 전에는 늘 false다 */
+  /** 판매 중지·재개 명령이 2인 승인을 기다리는지(ADR-0123). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending?: boolean;
+  /**
+     * 판매 중지의 사유와 시작 시각. 판매 중지 중이 아니면 null
+     * @nullable
+     */
+  suspension?: OpsSaleReviewDetailSuspension;
+  /** 검색에만 쓰는 공연의 다른 이름. putOpsProductionAliases로 고친다 */
+  aliases?: string[];
+  /** 공연 다른 이름 고치기의 If-Match 판 */
+  version?: number;
   payoutAccount?: OpsPayoutAccountSummary | null;
   pgRegistration?: OpsPgRegistration;
 }

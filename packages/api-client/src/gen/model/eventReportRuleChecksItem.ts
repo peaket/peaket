@@ -15,6 +15,19 @@ import type { EventReportRuleChecksItemVerdict } from './eventReportRuleChecksIt
 export type EventReportRuleChecksItem = {
   rule?: string;
   verdict?: EventReportRuleChecksItemVerdict;
+  /** DEFERRED인데 이 칸이 없으면 견줄 기준선이 없다 */
   deferReason?: EventReportRuleChecksItemDeferReason;
   decisionId?: string;
+  /** 경계: 95% 구간이 기준을 품는다. verdict는 NOT_TRIGGERED이고 결정 검토를 열지 않는다(analytics §6.4) */
+  borderline?: boolean;
+  /** 재는 지표 이름 */
+  metric?: string;
+  /** 지표를 나눈 칸(예: CARD_DECLINED). 회차 전체면 없다 */
+  dimension?: string;
+  value?: number;
+  /** 걸리는 쪽 기준(예: < 0.83) */
+  threshold?: string;
+  /** 비율 규칙의 95% 구간 아래 끝 */
+  ciLow?: number;
+  ciHigh?: number;
 };

@@ -37,6 +37,18 @@ export interface OpsSaleReviewEvent {
      * @nullable
      */
   pgFallback?: OpsSaleReviewEventPgFallback;
+  /** 재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다 */
+  added?: boolean;
+  /**
+     * 재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null
+     * @nullable
+     */
+  nextOpenAt?: string | null;
+  /**
+     * 재승인 대기 중인 바뀐 공연 시작 시각. 공개된 startsAt과 같으면 null
+     * @nullable
+     */
+  nextStartsAt?: string | null;
   /** GET /v1/ops/events/{eventId}/demand-forecast */
   demandForecastPath?: string;
 }

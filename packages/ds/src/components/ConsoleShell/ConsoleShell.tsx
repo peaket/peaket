@@ -14,7 +14,7 @@ export type ConsoleRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs
 /** 자동 제어 다섯 값(d5 §3.3). 둘 이상이면 긴급 정지 → 입력 없음 → 일시정지 → 자동 증액 멈춤 순서로 앞의 것을 넘긴다 */
 export type ControlStatus =
   | { kind: 'ok' }
-  | { kind: 'paused'; remaining: string }
+  | { kind: 'paused'; remaining: ReactNode }
   | { kind: 'raise-stopped' }
   | { kind: 'no-input' }
   | { kind: 'emergency-stop' };

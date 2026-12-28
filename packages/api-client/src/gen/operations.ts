@@ -332,6 +332,7 @@ export type OperationId =
   | 'getOpsEvidenceBundle'
   | 'getOpsExternalPostCapture'
   | 'getOpsFan'
+  | 'getOpsFanOrderRefundBasis'
   | 'getOpsFraudCase'
   | 'getOpsFraudCaseGraph'
   | 'getOpsFraudCaseReplayExport'
@@ -852,6 +853,7 @@ export const OPERATIONS = {
   getOpsEvidenceBundle: {operationId: "getOpsEvidenceBundle",method: "GET",path: "/v1/ops/evidence-bundles/{bundleId}",host: "ops-api",kind: "read",cookie: true},
   getOpsExternalPostCapture: {operationId: "getOpsExternalPostCapture",method: "GET",path: "/v1/ops/external-posts/{postId}/capture",host: "ops-api",kind: "read",cookie: true},
   getOpsFan: {operationId: "getOpsFan",method: "GET",path: "/v1/ops/fans/{accountId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsFanOrderRefundBasis: {operationId: "getOpsFanOrderRefundBasis",method: "GET",path: "/v1/ops/fans/{accountId}/orders/{orderId}/refund-basis",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCase: {operationId: "getOpsFraudCase",method: "GET",path: "/v1/ops/fraud-cases/{caseId}",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCaseGraph: {operationId: "getOpsFraudCaseGraph",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/graph",host: "ops-api",kind: "read",cookie: true},
   getOpsFraudCaseReplayExport: {operationId: "getOpsFraudCaseReplayExport",method: "GET",path: "/v1/ops/fraud-cases/{caseId}/replay-export",host: "ops-api",kind: "read",cookie: true,query: ["fromMs","toMs"]},
@@ -925,7 +927,7 @@ export const OPERATIONS = {
   listOpsAlerts: {operationId: "listOpsAlerts",method: "GET",path: "/v1/ops/alerts",host: "ops-api",kind: "read",cookie: true,query: ["eventId"]},
   listOpsApprovalRequests: {operationId: "listOpsApprovalRequests",method: "GET",path: "/v1/ops/approval-requests",host: "ops-api",kind: "read",cookie: true,query: ["awaitingMyApproval","cursor","kind","limit","requestedByMe","status"]},
   listOpsArtists: {operationId: "listOpsArtists",method: "GET",path: "/v1/ops/artists",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
-  listOpsAuditCheckpoints: {operationId: "listOpsAuditCheckpoints",method: "GET",path: "/v1/ops/audit-checkpoints",host: "ops-api",kind: "read",cookie: true,query: ["limit"]},
+  listOpsAuditCheckpoints: {operationId: "listOpsAuditCheckpoints",method: "GET",path: "/v1/ops/audit-checkpoints",host: "ops-api",kind: "read",cookie: true,query: ["limit","publicOnly"]},
   listOpsCases: {operationId: "listOpsCases",method: "GET",path: "/v1/ops/cases",host: "ops-api",kind: "read",cookie: true,query: ["cursor","dueWithinDays","kind","limit","status"]},
   listOpsCommands: {operationId: "listOpsCommands",method: "GET",path: "/v1/ops/commands",host: "ops-api",kind: "read",cookie: true,query: ["cursor","eventId","limit","state","type","updatedAfter"]},
   listOpsComplianceAccessReviews: {operationId: "listOpsComplianceAccessReviews",method: "GET",path: "/v1/ops/compliance/access-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","period"]},

@@ -86,6 +86,8 @@ export interface WidgetProps {
    * (접힘은 호스트가 이 브라우저에만 남긴다, ADR-0361 결정 8)
    */
   onCollapsedChange?(collapsed: boolean): void;
+  /** '자세히 보기'로 열 주소(선택, 판 1 안에서 더함). 없으면 위젯은 링크를 그리지 않는다. 도구 주소는 호스트 빌드 값이라 원격이 짓지 않는다 */
+  detailHref?: string | undefined;
 }
 
 /** 원격이 내보내는 위젯 정보 */

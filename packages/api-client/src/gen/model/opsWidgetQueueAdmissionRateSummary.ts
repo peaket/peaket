@@ -48,6 +48,11 @@ export interface OpsWidgetQueueAdmissionRateSummary {
      * @nullable
      */
   soonWaiting: number | null;
+  /**
+     * 곧 입장 대기 p99(초, 처음 SOON → 입장 확정). 원천에 회차 이름표가 없어 모든 회차를 합친 값
+     * @nullable
+     */
+  soonWaitP99Seconds?: number | null;
   /** 위젯 조회만. 창 안의 입장 비율 점(15초 [가정] 간격) */
   series?: OpsWidgetQueueAdmissionRateSummarySeriesItem[];
 }

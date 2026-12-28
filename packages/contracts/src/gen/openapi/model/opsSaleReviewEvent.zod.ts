@@ -19,6 +19,9 @@ export const OpsSaleReviewEvent = zod.object({
   "scale": zod.union([zod.literal('LARGE'),zod.literal('MEDIUM'),zod.literal('SMALL'),zod.literal(null)]).nullish().describe('판매 승인 때 정한 규모. 승인 전이면 null'),
   "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 기본 결제사(R-T19). 승인 전이면 null'),
   "pgFallback": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 대체 결제사(R-T19). 없으면 null'),
+  "added": zod.boolean().optional().describe('재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다'),
+  "nextOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null'),
+  "nextStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 공연 시작 시각. 공개된 startsAt과 같으면 null'),
   "demandForecastPath": zod.string().optional().describe('GET /v1/ops/events/{eventId}/demand-forecast')
 }).describe('판매 승인 확인 패널의 회차 한 줄(SCR-048). 수요 예측은 링크로 가리킨다')
 

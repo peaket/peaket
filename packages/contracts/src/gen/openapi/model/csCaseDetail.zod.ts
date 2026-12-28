@@ -197,10 +197,12 @@ export const CsCaseDetail = zod.object({
   "payoutAmount": zod.int().optional(),
   "status": zod.string().optional().describe('SettlementStatement.status와 같은 값(이의 중이면 DISPUTED)'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "disputeId": zod.string().optional().describe('이의 ID. 이의를 인정한 수기 조정 요청의 disputeId에 그대로 싣는다'),
+  "disputeResult": zod.union([zod.literal('ADJUSTED'),zod.literal('DISMISSED'),zod.literal('SUPERSEDED'),zod.literal(null)]).nullish().describe('이의의 결과. 열려 있으면 null. SUPERSEDED는 다시 계산으로 새 판이 나와 닫힘'),
   "disputeReasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']).optional().describe('파트너가 낸 이의 사유 코드(POST /v1/partner/settlements/{statementId}/disputes)'),
   "disputeDetail": zod.string().max(csCaseDetailTwoStatementDisputeDisputeDetailMax).nullish(),
   "disputedAt": zod.iso.datetime({"offset":true}).optional()
-}).nullish().describe('STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)')
+}).nullish().describe('STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. payment-svc에서 읽지 못했으면 null이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)')
 })).describe('CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다')
 
 export type CsCaseDetail = zod.input<typeof CsCaseDetail>;

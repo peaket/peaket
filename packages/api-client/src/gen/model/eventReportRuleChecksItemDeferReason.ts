@@ -10,6 +10,9 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 
+/**
+ * DEFERRED인데 이 칸이 없으면 견줄 기준선이 없다
+ */
 export type EventReportRuleChecksItemDeferReason = typeof EventReportRuleChecksItemDeferReason[keyof typeof EventReportRuleChecksItemDeferReason];
 
 

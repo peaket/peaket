@@ -13,6 +13,10 @@ import type { LimitParameter } from './limitParameter';
 
 export type ListOpsAuditCheckpointsParams = {
 /**
+ * true면 공개 사슬에 드는 체크포인트(번호 no가 있는 DAILY·EVENT_CLOSE·MANUAL)만 준다. 명령 실행 앞뒤의 내부 체크포인트(EXECUTION)가 많아 공개 앵커 상태를 볼 때 쓴다(SCR-031). 없으면 모두 준다
+ */
+publicOnly?: boolean;
+/**
  * 한 번에 받을 건수(최대 100, guidelines §3)
  * @minimum 1
  * @maximum 100

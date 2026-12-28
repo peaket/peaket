@@ -21,6 +21,8 @@ export const OpsWidgetPurchasePgStatusSummary = zod.object({
   "limitRatio": zod.number().nullable().describe('채널 상한 유효 비율(처음 상한 대비 퍼센트)'),
   "circuitOpen": zod.boolean().nullable().describe('서킷이 닫혀 있지 않은가'),
   "inflight": zod.number().nullable().describe('돌고 있는 승인 호출 수'),
+  "concurrencyLimit": zod.number().nullish().describe('지금 허용하는 동시 승인 호출 수. 한도 사용률은 inflight ÷ concurrencyLimit'),
+  "approvalRatio": zod.number().nullish().describe('최근 5분 승인율(승인 ÷ 승인·거절·결과 모름). 끝난 승인이 없으면 null'),
   "saturatedPerMin": zod.number().nullable().describe('호출 상한에 막힌 분당 횟수'),
   "callP99Seconds": zod.number().nullable().describe('결제사 승인 호출 p99(초, payment_confirm_seconds{pg} 히스토그램, 경보 기준 2초)'),
   "confirmP99DirectSeconds": zod.number().nullable().describe('승인 요청 시작→결과 확정 p99(초, 재시도 큐에 안 들어간 direct 경로만. RB-07 전환 검토 기준 5초)'),

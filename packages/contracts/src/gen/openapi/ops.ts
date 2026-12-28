@@ -3397,10 +3397,12 @@ export const GetOpsCaseResponse = zod.object({
   "payoutAmount": zod.int().optional(),
   "status": zod.string().optional().describe('SettlementStatement.status와 같은 값(이의 중이면 DISPUTED)'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "disputeId": zod.string().optional().describe('이의 ID. 이의를 인정한 수기 조정 요청의 disputeId에 그대로 싣는다'),
+  "disputeResult": zod.union([zod.literal('ADJUSTED'),zod.literal('DISMISSED'),zod.literal('SUPERSEDED'),zod.literal(null)]).nullish().describe('이의의 결과. 열려 있으면 null. SUPERSEDED는 다시 계산으로 새 판이 나와 닫힘'),
   "disputeReasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']).optional().describe('파트너가 낸 이의 사유 코드(POST /v1/partner/settlements/{statementId}/disputes)'),
   "disputeDetail": zod.string().max(getOpsCaseResponseTwoStatementDisputeDisputeDetailMax).nullish(),
   "disputedAt": zod.iso.datetime({"offset":true}).optional()
-}).nullish().describe('STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)')
+}).nullish().describe('STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. payment-svc에서 읽지 못했으면 null이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)')
 })).describe('CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다')
 
 /**
@@ -5127,6 +5129,14 @@ export const CreateOpsEventCancellationResponse = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
@@ -5140,7 +5150,7 @@ export const CreateOpsEventCancellationResponse = zod.object({
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
- * FR-055, POL-038, SCR-047, docs/planning/03 §3 '회차 취소·연기 요청·판정·확정' 행(viewer·CS는 읽기), ADR-0100. 목록 항목에는 dryRun과 progress.perPg를 싣지 않는다. 정렬은 요청 시각 최신순 [가정]. Cache-Control: no-store
+ * FR-055, POL-038, SCR-047, docs/planning/03 §3 '회차 취소·연기 요청·판정·확정' 행(viewer·CS는 읽기), ADR-0100. 목록 항목에는 dryRun과 progress.perPg를 싣지 않고, 공연 제목과 시작 시각은 판매 설정을 읽지 못하면 빠진다. 정렬은 요청 시각 최신순 [가정]. Cache-Control: no-store
  * @summary 회차 취소·연기 요청 목록
  */
 export const listOpsEventCancellationsQueryLimitMax = 100;
@@ -5205,6 +5215,14 @@ export const ListOpsEventCancellationsResponse = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
@@ -5287,6 +5305,14 @@ export const CreateOpsEventCancellationJudgementResponse = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
@@ -5390,6 +5416,14 @@ export const CreateOpsEventCancellationPauseResponse = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
@@ -5465,6 +5499,14 @@ export const CreateOpsEventCancellationResumptionResponse = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
@@ -7147,13 +7189,23 @@ export const GetOpsEventReportResponse = zod.object({
   "baselineQ1": zod.number().optional(),
   "baselineQ3": zod.number().optional(),
   "sampleSize": zod.int().optional(),
-  "final": zod.boolean().optional().describe('false면 잠정')
+  "final": zod.boolean().optional().describe('false면 잠정'),
+  "baselineCount": zod.int().optional().describe('기준선에 든 같은 규모 확정 회차 수. 3 미만이면 기준선이 없고 3~9면 범위(최소~최대), 10 이상이면 중앙값·사분위로 본다(analytics §6.4)'),
+  "baselineMin": zod.number().optional(),
+  "baselineMax": zod.number().optional()
 })).optional(),
   "ruleChecks": zod.array(zod.object({
   "rule": zod.string().optional(),
   "verdict": zod.enum(['TRIGGERED', 'NOT_TRIGGERED', 'DEFERRED']).optional(),
-  "deferReason": zod.enum(['SAMPLE_TOO_SMALL', 'QUALITY_FAILED', 'NOT_FINAL']).optional(),
-  "decisionId": zod.string().optional()
+  "deferReason": zod.enum(['SAMPLE_TOO_SMALL', 'QUALITY_FAILED', 'NOT_FINAL']).optional().describe('DEFERRED인데 이 칸이 없으면 견줄 기준선이 없다'),
+  "decisionId": zod.string().optional(),
+  "borderline": zod.boolean().optional().describe('경계: 95% 구간이 기준을 품는다. verdict는 NOT_TRIGGERED이고 결정 검토를 열지 않는다(analytics §6.4)'),
+  "metric": zod.string().optional().describe('재는 지표 이름'),
+  "dimension": zod.string().optional().describe('지표를 나눈 칸(예: CARD_DECLINED). 회차 전체면 없다'),
+  "value": zod.number().optional(),
+  "threshold": zod.string().optional().describe('걸리는 쪽 기준(예: < 0.83)'),
+  "ciLow": zod.number().optional().describe('비율 규칙의 95% 구간 아래 끝'),
+  "ciHigh": zod.number().optional()
 })).optional(),
   "quality": zod.object({
   "coverageOk": zod.boolean().optional(),
@@ -7474,6 +7526,7 @@ export const listOpsAuditCheckpointsQueryLimitMax = 100;
 
 
 export const ListOpsAuditCheckpointsQueryParams = zod.object({
+  "publicOnly": zod.boolean().optional().describe('true면 공개 사슬에 드는 체크포인트(번호 no가 있는 DAILY·EVENT_CLOSE·MANUAL)만 준다. 명령 실행 앞뒤의 내부 체크포인트(EXECUTION)가 많아 공개 앵커 상태를 볼 때 쓴다(SCR-031). 없으면 모두 준다'),
   "limit": zod.int().min(1).max(listOpsAuditCheckpointsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
@@ -8017,6 +8070,14 @@ export const GetOpsEventCancellationResponse = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
@@ -8124,9 +8185,19 @@ export const GetOpsSaleReviewResponse = zod.object({
   "scale": zod.union([zod.literal('LARGE'),zod.literal('MEDIUM'),zod.literal('SMALL'),zod.literal(null)]).nullish().describe('판매 승인 때 정한 규모. 승인 전이면 null'),
   "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 기본 결제사(R-T19). 승인 전이면 null'),
   "pgFallback": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 대체 결제사(R-T19). 없으면 null'),
+  "added": zod.boolean().optional().describe('재승인 대기 중에 더한 회차인지. 승인 본문 scales는 이 회차도 받는다'),
+  "nextOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 오픈 시각. 공개된 openAt과 같으면 null'),
+  "nextStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('재승인 대기 중인 바뀐 공연 시작 시각. 공개된 startsAt과 같으면 null'),
   "demandForecastPath": zod.string().optional().describe('GET /v1/ops/events/{eventId}/demand-forecast')
 }).describe('판매 승인 확인 패널의 회차 한 줄(SCR-048). 수요 예측은 링크로 가리킨다')).optional(),
-  "suspensionApprovalPending": zod.boolean().optional().describe('LCH-090 전에는 늘 false다'),
+  "suspensionApprovalPending": zod.boolean().optional().describe('판매 중지·재개 명령이 2인 승인을 기다리는지(ADR-0123). ops 명령 기록을 읽지 못하면 false다'),
+  "suspension": zod.object({
+  "reasonCode": zod.enum(['SELLER_IDENTITY', 'LEGAL_REQUEST', 'FRAUD_SUSPECTED', 'OTHER']),
+  "reason": zod.string(),
+  "suspendedAt": zod.iso.datetime({"offset":true})
+}).nullish().describe('판매 중지의 사유와 시작 시각. 판매 중지 중이 아니면 null'),
+  "aliases": zod.array(zod.string()).optional().describe('검색에만 쓰는 공연의 다른 이름. putOpsProductionAliases로 고친다'),
+  "version": zod.int().optional().describe('공연 다른 이름 고치기의 If-Match 판'),
   "payoutAccount": zod.object({
   "bankCode": zod.string().optional(),
   "last4": zod.string().optional(),
@@ -8698,6 +8769,26 @@ export const ListOpsFanOrdersResponse = zod.object({
 }).describe('팬 조회의 주문 한 줄')),
   "nextCursor": zod.string().nullish()
 })
+
+/**
+ * SCR-066 [승인 업무 만들기], SCR-046, transfer-refund §7.2. 예외 환불·재량 면제·미성년자 계약 취소를 요청하기 전에 금액의 근거를 보인다. purchase-svc가 셈한 값이고, 승인을 실행할 때 같은 값과 다시 대조한다. 그 계정 묶음이 결제한 티켓 주문만 준다. Cache-Control: no-store
+ * @summary 그 팬의 주문 하나에 남은 환급액
+ */
+export const GetOpsFanOrderRefundBasisParams = zod.object({
+  "accountId": zod.string(),
+  "orderId": zod.string()
+})
+
+export const getOpsFanOrderRefundBasisResponseRefundableAmountMin = 0;
+
+
+
+export const GetOpsFanOrderRefundBasisResponse = zod.object({
+  "orderId": zod.string(),
+  "refundableAmount": zod.int().min(getOpsFanOrderRefundBasisResponseRefundableAmountMin).describe('지금 더 돌려줄 수 있는 금액(원). 이미 취소한 몫을 뺀 값이다'),
+  "entryRecorded": zod.boolean().describe('그 주문의 표 가운데 입장 기록이 있는 표가 있는가'),
+  "entryStartsAt": zod.iso.datetime({"offset":true}).nullable().describe('입장 시작 시각. 모르면 null')
+}).describe('주문 하나의 남은 환급액과 입장 상태(SCR-066 승인 업무 만들기). 좌석·연락처·결제 수단은 싣지 않는다')
 
 /**
  * SCR-066 [티켓], docs/planning/03 §3 '팬 조회' 행. 입장 코드와 서명 키는 싣지 않는다. operator·commander는 §3 '티켓·월렛·양도' 행에 칸이 없지만 '팬 조회' 행과 d5 §7.14의 사용자에 맞춰 넣었다 [가정]. Cache-Control: no-store operator·commander는 받지 않는다(docs/planning/03 §3의 표, authz-matrix §4.1).

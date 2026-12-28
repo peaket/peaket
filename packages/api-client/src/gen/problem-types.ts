@@ -467,6 +467,7 @@ export type ProblemType =
   | 'receivable-pg-required'
   | 'recipient-not-found'
   | 'reclaim-appeal-window'
+  | 'reclaim-not-transferred'
   | 'recommended-reason-required'
   | 'refresh-token-invalid'
   | 'refund-account-required'
@@ -1108,6 +1109,7 @@ export const PROBLEM_TYPES = {
   'receivable-pg-required': { status: 422, title: "결제사 없는 미수금은 배상금 미리 지급뿐입니다" },
   'recipient-not-found': { status: 404, title: "받을 수 있는 회원을 찾지 못했습니다" },
   'reclaim-appeal-window': { status: 409, title: "받은 분의 소명 기한이 지나지 않았습니다" },
+  'reclaim-not-transferred': { status: 409, title: "양도로 보유자가 바뀐 표가 아닙니다" },
   'recommended-reason-required': { status: 422, title: "실패한 권고 항목의 사유를 적어 주세요" },
   'refresh-token-invalid': { status: 401, title: "다시 로그인해 주세요" },
   'refund-account-required': { status: 422, title: "환불받을 계좌를 입력해 주세요" },

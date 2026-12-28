@@ -25,13 +25,23 @@ export const EventReport = zod.object({
   "baselineQ1": zod.number().optional(),
   "baselineQ3": zod.number().optional(),
   "sampleSize": zod.int().optional(),
-  "final": zod.boolean().optional().describe('false면 잠정')
+  "final": zod.boolean().optional().describe('false면 잠정'),
+  "baselineCount": zod.int().optional().describe('기준선에 든 같은 규모 확정 회차 수. 3 미만이면 기준선이 없고 3~9면 범위(최소~최대), 10 이상이면 중앙값·사분위로 본다(analytics §6.4)'),
+  "baselineMin": zod.number().optional(),
+  "baselineMax": zod.number().optional()
 })).optional(),
   "ruleChecks": zod.array(zod.object({
   "rule": zod.string().optional(),
   "verdict": zod.enum(['TRIGGERED', 'NOT_TRIGGERED', 'DEFERRED']).optional(),
-  "deferReason": zod.enum(['SAMPLE_TOO_SMALL', 'QUALITY_FAILED', 'NOT_FINAL']).optional(),
-  "decisionId": zod.string().optional()
+  "deferReason": zod.enum(['SAMPLE_TOO_SMALL', 'QUALITY_FAILED', 'NOT_FINAL']).optional().describe('DEFERRED인데 이 칸이 없으면 견줄 기준선이 없다'),
+  "decisionId": zod.string().optional(),
+  "borderline": zod.boolean().optional().describe('경계: 95% 구간이 기준을 품는다. verdict는 NOT_TRIGGERED이고 결정 검토를 열지 않는다(analytics §6.4)'),
+  "metric": zod.string().optional().describe('재는 지표 이름'),
+  "dimension": zod.string().optional().describe('지표를 나눈 칸(예: CARD_DECLINED). 회차 전체면 없다'),
+  "value": zod.number().optional(),
+  "threshold": zod.string().optional().describe('걸리는 쪽 기준(예: < 0.83)'),
+  "ciLow": zod.number().optional().describe('비율 규칙의 95% 구간 아래 끝'),
+  "ciHigh": zod.number().optional()
 })).optional(),
   "quality": zod.object({
   "coverageOk": zod.boolean().optional(),

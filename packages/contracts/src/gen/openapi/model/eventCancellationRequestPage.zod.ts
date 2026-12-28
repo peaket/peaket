@@ -61,6 +61,14 @@ export const EventCancellationRequestPage = zod.object({
 }).optional(),
   "promoterId": zod.string().optional(),
   "title": zod.string().optional().describe('공연 제목'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다'),
+  "requestedVia": zod.enum(['PARTNER', 'COMMANDER']).optional().describe('요청이 들어온 길. 관제 상세에만 싣는다'),
+  "judgementReason": zod.string().nullish().describe('내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다'),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다'),
+  "postponement": zod.object({
+  "refundApplicationCount": zod.int(),
+  "refundDeadlineAt": zod.iso.datetime({"offset":true})
+}).optional().describe('연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다'),
   "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
   "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
   "evidenceRef": zod.string().nullish().describe('증빙 참조값'),

@@ -212,6 +212,7 @@ import type {
   OpsFanDetail,
   OpsFanLookupCreate,
   OpsFanOrderPage,
+  OpsFanOrderRefundBasis,
   OpsFanQueueEntryPage,
   OpsFanSummary,
   OpsFanTicketPage,
@@ -5992,6 +5993,11 @@ export type createOpsApprovalRequestResponse201 = {
   status: 201
 }
 
+export type createOpsApprovalRequestResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createOpsApprovalRequestResponse403 = {
   data: ProblemResponse
   status: 403
@@ -6000,6 +6006,11 @@ export type createOpsApprovalRequestResponse403 = {
 export type createOpsApprovalRequestResponse404 = {
   data: ProblemResponse
   status: 404
+}
+
+export type createOpsApprovalRequestResponse409 = {
+  data: ProblemResponse
+  status: 409
 }
 
 export type createOpsApprovalRequestResponse422 = {
@@ -6015,7 +6026,7 @@ export type createOpsApprovalRequestResponse504 = {
 export type createOpsApprovalRequestResponseSuccess = (createOpsApprovalRequestResponse201) & {
   headers: Headers;
 };
-export type createOpsApprovalRequestResponseError = (createOpsApprovalRequestResponse403 | createOpsApprovalRequestResponse404 | createOpsApprovalRequestResponse422 | createOpsApprovalRequestResponse504) & {
+export type createOpsApprovalRequestResponseError = (createOpsApprovalRequestResponse400 | createOpsApprovalRequestResponse403 | createOpsApprovalRequestResponse404 | createOpsApprovalRequestResponse409 | createOpsApprovalRequestResponse422 | createOpsApprovalRequestResponse504) & {
   headers: Headers;
 };
 
@@ -6653,7 +6664,7 @@ export const getListOpsEventCancellationsUrl = (params?: ListOpsEventCancellatio
 }
 
 /**
- * FR-055, POL-038, SCR-047, docs/planning/03 §3 '회차 취소·연기 요청·판정·확정' 행(viewer·CS는 읽기), ADR-0100. 목록 항목에는 dryRun과 progress.perPg를 싣지 않는다. 정렬은 요청 시각 최신순 [가정]. Cache-Control: no-store
+ * FR-055, POL-038, SCR-047, docs/planning/03 §3 '회차 취소·연기 요청·판정·확정' 행(viewer·CS는 읽기), ADR-0100. 목록 항목에는 dryRun과 progress.perPg를 싣지 않고, 공연 제목과 시작 시각은 판매 설정을 읽지 못하면 빠진다. 정렬은 요청 시각 최신순 [가정]. Cache-Control: no-store
  * @summary 회차 취소·연기 요청 목록
  */
 export const listOpsEventCancellations = async (params?: ListOpsEventCancellationsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsEventCancellationsResponseSuccess> => {
@@ -11300,6 +11311,64 @@ export const listOpsFanOrders = async (accountId: string,
     params?: ListOpsFanOrdersParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsFanOrdersResponseSuccess> => {
 
   return orvalFetch<listOpsFanOrdersResponseSuccess>(getListOpsFanOrdersUrl(accountId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+export type getOpsFanOrderRefundBasisResponse200 = {
+  data: OpsFanOrderRefundBasis
+  status: 200
+}
+
+export type getOpsFanOrderRefundBasisResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsFanOrderRefundBasisResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsFanOrderRefundBasisResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsFanOrderRefundBasisResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getOpsFanOrderRefundBasisResponseSuccess = (getOpsFanOrderRefundBasisResponse200) & {
+  headers: Headers;
+};
+export type getOpsFanOrderRefundBasisResponseError = (getOpsFanOrderRefundBasisResponse401 | getOpsFanOrderRefundBasisResponse403 | getOpsFanOrderRefundBasisResponse404 | getOpsFanOrderRefundBasisResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsFanOrderRefundBasisUrl = (accountId: string,
+    orderId: string,) => {
+
+
+
+
+  return `/v1/ops/fans/${encodeURIComponent(String(accountId))}/orders/${encodeURIComponent(String(orderId))}/refund-basis`
+}
+
+/**
+ * SCR-066 [승인 업무 만들기], SCR-046, transfer-refund §7.2. 예외 환불·재량 면제·미성년자 계약 취소를 요청하기 전에 금액의 근거를 보인다. purchase-svc가 셈한 값이고, 승인을 실행할 때 같은 값과 다시 대조한다. 그 계정 묶음이 결제한 티켓 주문만 준다. Cache-Control: no-store
+ * @summary 그 팬의 주문 하나에 남은 환급액
+ */
+export const getOpsFanOrderRefundBasis = async (accountId: string,
+    orderId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsFanOrderRefundBasisResponseSuccess> => {
+
+  return orvalFetch<getOpsFanOrderRefundBasisResponseSuccess>(getGetOpsFanOrderRefundBasisUrl(accountId,orderId),
   {
     ...options,
     method: 'GET'

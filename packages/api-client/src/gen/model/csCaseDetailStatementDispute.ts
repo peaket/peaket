@@ -10,10 +10,11 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { CsCaseDetailStatementDisputeDisputeReasonCode } from './csCaseDetailStatementDisputeDisputeReasonCode';
+import type { CsCaseDetailStatementDisputeDisputeResult } from './csCaseDetailStatementDisputeDisputeResult';
 import type { CsCaseDetailStatementDisputeKind } from './csCaseDetailStatementDisputeKind';
 
 /**
- * STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)
+ * STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. payment-svc에서 읽지 못했으면 null이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)
  * @nullable
  */
 export type CsCaseDetailStatementDispute = {
@@ -34,6 +35,13 @@ export type CsCaseDetailStatementDispute = {
   /** SettlementStatement.status와 같은 값(이의 중이면 DISPUTED) */
   status?: string;
   disputeDueAt?: string;
+  /** 이의 ID. 이의를 인정한 수기 조정 요청의 disputeId에 그대로 싣는다 */
+  disputeId?: string;
+  /**
+     * 이의의 결과. 열려 있으면 null. SUPERSEDED는 다시 계산으로 새 판이 나와 닫힘
+     * @nullable
+     */
+  disputeResult?: CsCaseDetailStatementDisputeDisputeResult;
   /** 파트너가 낸 이의 사유 코드(POST /v1/partner/settlements/{statementId}/disputes) */
   disputeReasonCode?: CsCaseDetailStatementDisputeDisputeReasonCode;
   /**

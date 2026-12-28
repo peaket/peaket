@@ -13,7 +13,9 @@ import type { EventCancellationRequestDryRun } from './eventCancellationRequestD
 import type { EventCancellationRequestFault } from './eventCancellationRequestFault';
 import type { EventCancellationRequestFaultOpinion } from './eventCancellationRequestFaultOpinion';
 import type { EventCancellationRequestKind } from './eventCancellationRequestKind';
+import type { EventCancellationRequestPostponement } from './eventCancellationRequestPostponement';
 import type { EventCancellationRequestProgress } from './eventCancellationRequestProgress';
+import type { EventCancellationRequestRequestedVia } from './eventCancellationRequestRequestedVia';
 import type { EventCancellationRequestStatus } from './eventCancellationRequestStatus';
 import type { OpsActor } from './opsActor';
 
@@ -38,6 +40,22 @@ export interface EventCancellationRequest {
   promoterId?: string;
   /** 공연 제목 */
   title?: string;
+  /** 그 회차의 공연 시작 시각. 관제 응답에만 싣고, 판매 설정을 읽지 못하면 없다 */
+  startsAt?: string;
+  /** 요청이 들어온 길. 관제 상세에만 싣는다 */
+  requestedVia?: EventCancellationRequestRequestedVia;
+  /**
+     * 내부 판정 사유. 관제 상세에만 싣고 파트너에게는 싣지 않는다
+     * @nullable
+     */
+  judgementReason?: string | null;
+  /**
+     * 마지막 반려의 사유(판정 전 반려와 판정 뒤 반려). 다시 판정하면 비운다. 관제 상세에만 싣는다
+     * @nullable
+     */
+  rejectionReason?: string | null;
+  /** 연기 확정 뒤 환급 신청 수와 신청 기한. 관제 상세에만 싣는다 */
+  postponement?: EventCancellationRequestPostponement;
   /**
      * 파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유
      * @nullable

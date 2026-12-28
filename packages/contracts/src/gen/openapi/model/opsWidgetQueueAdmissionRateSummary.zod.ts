@@ -21,6 +21,7 @@ export const OpsWidgetQueueAdmissionRateSummary = zod.object({
   "slotsUsed": zod.number().nullable().describe('예매 단계 지금 인원(입장 자리 수). 빈자리는 target - slotsUsed'),
   "inFlight": zod.number().nullable().describe('오는 중(불렀지만 아직 입장 확정 전)'),
   "soonWaiting": zod.number().nullable().describe('곧 입장 대기 인원'),
+  "soonWaitP99Seconds": zod.number().nullish().describe('곧 입장 대기 p99(초, 처음 SOON → 입장 확정). 원천에 회차 이름표가 없어 모든 회차를 합친 값'),
   "series": zod.array(zod.object({
   "at": zod.iso.datetime({"offset":true}),
   "ratio": zod.number()

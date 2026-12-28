@@ -22,4 +22,8 @@ export type EventReportMetricsItem = {
   sampleSize?: number;
   /** false면 잠정 */
   final?: boolean;
+  /** 기준선에 든 같은 규모 확정 회차 수. 3 미만이면 기준선이 없고 3~9면 범위(최소~최대), 10 이상이면 중앙값·사분위로 본다(analytics §6.4) */
+  baselineCount?: number;
+  baselineMin?: number;
+  baselineMax?: number;
 };

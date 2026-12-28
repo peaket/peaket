@@ -15,6 +15,7 @@ export const listOpsAuditCheckpointsParamsLimitMax = 100;
 
 
 export const ListOpsAuditCheckpointsParams = zod.object({
+  "publicOnly": zod.boolean().optional(),
   "limit": zod.int().min(1).max(listOpsAuditCheckpointsParamsLimitMax).optional()
 })
 

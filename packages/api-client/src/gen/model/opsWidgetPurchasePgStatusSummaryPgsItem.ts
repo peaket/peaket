@@ -29,6 +29,16 @@ export type OpsWidgetPurchasePgStatusSummaryPgsItem = {
      */
   inflight: number | null;
   /**
+     * 지금 허용하는 동시 승인 호출 수. 한도 사용률은 inflight ÷ concurrencyLimit
+     * @nullable
+     */
+  concurrencyLimit?: number | null;
+  /**
+     * 최근 5분 승인율(승인 ÷ 승인·거절·결과 모름). 끝난 승인이 없으면 null
+     * @nullable
+     */
+  approvalRatio?: number | null;
+  /**
      * 호출 상한에 막힌 분당 횟수
      * @nullable
      */
