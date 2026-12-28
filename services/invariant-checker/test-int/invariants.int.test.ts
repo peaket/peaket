@@ -842,7 +842,9 @@ describe('매표소 판매(ADR-0648, docs/features/box-office.md §12)', () => {
     const sale = await walkup({ status: 'CANCELED', ticketId, seatStatus: 'RETURNED', refundAmount: 10_000, refundStatus: 'DONE' });
     await payment({ orderId: sale.id, status: 'CANCELED', cancelledAmount: 10_000 });
     await ins('ticket', 'ticket', { id: ticketId, event_id: EVENT, seat_id: sale.seatId, status: 'ACTIVE' });
-    expect(failed((await check()).run)).toEqual(['P5']);
+    // 결제사도 전액 취소로 적었다. 남은 어긋남은 살아 있는 표뿐이다
+    const records = { ...emptyRecords(), pg_charge: [pgCharge({ orderRef: sale.id, amount: 10_000, canceledAmount: 10_000 })] };
+    expect(failed((await check({ records })).run)).toEqual(['P5']);
   });
 
   it('BX-T13 ③ 돈을 받은 지 60초가 넘었는데 판매가 끝나지 않았거나 놓였으면 위반이고, 60초까지는 아니다', async () => {

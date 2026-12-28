@@ -364,7 +364,8 @@ describe('마이그레이션과 표 모양', () => {
     const expected = [seatSale, purchaseQuota, seatHold, seatRebuild].flatMap((t) => getTableConfig(t).checks.map((k) => k.name)).sort();
     expect(r.rows.map((x) => x.conname)).toEqual(expected);
     // seat_hold_hold_limit_check는 0027(W9-fix2 HOT-252)이 더한다
-    expect(expected).toEqual(['purchase_quota_used_within_limit', 'seat_hold_hold_limit_check', 'seat_hold_kind_check', 'seat_hold_status_check', 'seat_rebuild_gen_check', 'seat_sale_status_check']);
+    // seat_sale_channel_account_check는 0055(매표소, ADR-0648)가 더한다
+    expect(expected).toEqual(['purchase_quota_used_within_limit', 'seat_hold_hold_limit_check', 'seat_hold_kind_check', 'seat_hold_status_check', 'seat_rebuild_gen_check', 'seat_sale_channel_account_check', 'seat_sale_status_check']);
   });
 
   test('HOT-252 마이그레이션: 0027 seat_hold.hold_limit과 CHECK(docs/data.md seat_hold.hold_limit) [ASVS v5.0.0-2.3.2]', async () => {
