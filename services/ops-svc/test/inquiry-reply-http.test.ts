@@ -153,10 +153,10 @@ describe('F-06-5 답변의 거절 사유', () => {
     expect(s.h.audit.entries.filter((e) => e.recordType === 'CS_CASE_REPLIED')).toHaveLength(0);
   });
 
-  test('본문 0자·2,001자와 모르는 종류는 422, Idempotency-Key가 없거나 틀리면 400이다', async () => {
+  test('본문 0자·2,001자, 모르는 종류, 없거나 틀린 Idempotency-Key는 400이다', async () => {
     const caseId = await openInquiry();
-    expect((await s.h.reply(s.h.as('cs_agent'), caseId, { kind: 'ANSWER', body: '' }, randomUUID())).status).toBe(422);
-    expect((await s.h.reply(s.h.as('cs_agent'), caseId, { kind: 'ANSWER', body: '가'.repeat(2_001) }, randomUUID())).status).toBe(422);
+    expect((await s.h.reply(s.h.as('cs_agent'), caseId, { kind: 'ANSWER', body: '' }, randomUUID())).status).toBe(400);
+    expect((await s.h.reply(s.h.as('cs_agent'), caseId, { kind: 'ANSWER', body: '가'.repeat(2_001) }, randomUUID())).status).toBe(400);
     expect((await s.h.reply(s.h.as('cs_agent'), caseId, { kind: 'NOTE', body: '모르는 종류입니다.' }, randomUUID())).status).toBe(400);
     const noKey = await s.h.svc.http.inject({ method: 'POST', url: `/v1/ops/cases/${caseId}/replies`, headers: { ...s.h.as('cs_agent'), 'content-type': 'application/json' }, payload: JSON.stringify({ kind: 'ANSWER', body: '열쇠 없는 답변 본문입니다.' }) });
     expect(noKey.statusCode).toBe(400);
