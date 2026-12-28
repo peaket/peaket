@@ -1,6 +1,6 @@
-// FE-T27 파트너 판매 현황 대역의 순수 응답. 화면이 부르는 공연 개요와 회차의 live-snapshot만 답하고, 모르는 경로는 503으로 닫는다.
+// FE-T27 파트너 판매 현황 대역. 화면이 부르는 공연 개요와 회차의 live-snapshot만 답한다.
 // 모양은 docs/api/openapi.yaml의 PartnerProductionDetail·LiveSnapshot이다. 값은 시각의 함수라 대역이 들고 있는 것이 없다.
-import { corsHeaders } from '../budgets/partner-home.mjs';
+import { http, HttpResponse } from 'msw';
 
 const MIN = 60_000;
 /** 분당 판매 점 수. 처음부터 계약의 상한이라 점이 느는 것이 힙 기울기에 섞이지 않는다 */
@@ -75,23 +75,11 @@ function snapshot(eventIndex, nowMs) {
   };
 }
 
-/** 그 경로의 본문. 모르는 경로면 undefined */
-function bodyOf(path, nowMs) {
-  if (path === `/v1/partner/productions/${PARTNER_PRODUCTION_ID}`) return overview;
-  const index = EVENT_IDS.findIndex((id) => path === `/v1/partner/events/${id}/live-snapshot`);
-  return index < 0 ? undefined : snapshot(index, nowMs);
-}
-
 /**
- * @param {{ method: string, path: string, origin?: string, nowMs: number }} req
- * @returns {{ status: number, headers: Record<string, string>, body?: string }}
+ * 공연 개요와 회차의 판매 현황. 그 밖의 경로·회차·공연은 맡지 않아 503이 된다
+ * @param {() => number} [now] 지금 시각(ms)
  */
-export function partnerLiveResponse({ method, path, origin, nowMs }) {
-  const common = { ...corsHeaders(origin), 'cache-control': 'no-store' };
-  if (method === 'OPTIONS') return { status: 204, headers: common };
-  const body = method === 'GET' ? bodyOf(path, nowMs) : undefined;
-  if (body === undefined) {
-    return { status: 503, headers: { ...common, 'content-type': 'application/problem+json' }, body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }) };
-  }
-  return { status: 200, headers: { ...common, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(body) };
-}
+export const partnerLiveHandlers = (now = Date.now) => [
+  http.get(`*/v1/partner/productions/${PARTNER_PRODUCTION_ID}`, () => HttpResponse.json(overview)),
+  ...EVENT_IDS.map((eventId, index) => http.get(`*/v1/partner/events/${eventId}/live-snapshot`, () => HttpResponse.json(snapshot(index, now())))),
+];

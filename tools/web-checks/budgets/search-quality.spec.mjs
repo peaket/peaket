@@ -3,6 +3,8 @@
 // 정본: docs/features/search.md §11(search_suggest_selected_total{kind, position}, search_requery_total: 결과를 누르지 않고 10초 [가정] 안에 다시 찾음),
 // catalog-review.md:157(14.2.3: 검색어 없이 수만 같은 출처로). 웨이브 끝 budgets 게이트에서 돈다(운영 빌드 필요).
 import { test, expect } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 import { APPS, HOST, portOf, scriptSrcs } from '../seed-css/apps.mjs';
 
 const web = APPS.find((a) => a.name === 'web');
@@ -30,14 +32,11 @@ const results = (q) => ({
 /** 고정 응답과 `/_t/rum` 가로채기. 보낸 본문의 counters를 모아 이름{라벨} → 값으로 돌려준다 */
 async function wire(page) {
   const bodies = [];
-  await page.route('**/v1/search/suggestions*', (route) => {
-    const q = new URL(route.request().url()).searchParams.get('q') ?? '';
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(suggestions(q)) });
-  });
-  await page.route(/\/v1\/search(\?|$)/, (route) => {
-    const q = new URL(route.request().url()).searchParams.get('q') ?? '';
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(results(q)) });
-  });
+  const queryOf = (request) => new URL(request.url).searchParams.get('q') ?? '';
+  await routeToMsw(page, /\/v1\/search(\/suggestions)?(\?|$)/, [
+    http.get('*/v1/search/suggestions', ({ request }) => HttpResponse.json(suggestions(queryOf(request)))),
+    http.get('*/v1/search', ({ request }) => HttpResponse.json(results(queryOf(request)))),
+  ]);
   await page.route('**/_t/rum', async (route) => {
     bodies.push(route.request().postData() ?? '');
     await route.fulfill({ status: 204 });

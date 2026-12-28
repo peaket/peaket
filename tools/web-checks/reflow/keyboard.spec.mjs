@@ -7,7 +7,7 @@
 // - 보이는 높이 320px 이하면 소비자 웹의 위아래 고정 띠를 흐름에 두고 여백을 0으로, 321px 이상은 고정한다(경계 양쪽, docs/frontend.md §5.11)
 // - 화면 열기(탭 저장소 값, 좌석 화면의 응답 대역과 좌석맵 예외 상자 확인)는 reflow.spec과 같은 open.mjs다(빈 결과가 통과로 새지 않게)
 import { test, expect } from '@playwright/test';
-import { stubFanApi } from '../csp/pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 import { openReflowPage } from './open.mjs';
 import { REFLOW_PAGES, TEXT_SPACING_CSS, obscuredFocusFindings, stickyInsetFindings } from './rules.mjs';
 
@@ -20,7 +20,7 @@ const DETAIL_PATH = /^(\/en)?\/events\/[^/]+$/;
 const isConsumerDetail = (p) => p.app === 'web' && DETAIL_PATH.test(p.path);
 
 test.beforeEach(async ({ page }) => {
-  await stubFanApi(page);
+  await mockFanApi(page);
 });
 
 /** 지금 초점 요소 상자와, 그 요소를 품지 않는 fixed·sticky 요소들의 상자(뷰포트 좌표) */

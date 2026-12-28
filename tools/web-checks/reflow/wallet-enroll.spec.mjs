@@ -1,16 +1,18 @@
 // 월렛을 열 때 이 브라우저가 계정 입장 기기로 자동 등록되는지 실제 브라우저에서 본다(docs/features/offline-gate.md §11 O-T32·O-T50, ADR-0493·ADR-0497).
 // 2026-12-19 전에는 티켓마다 [이 휴대폰을 입장용으로 등록]을 눌렀고 데스크톱·iOS 탭은 안내를 먼저 보였다. 지금은 지원하는 브라우저면 묻지 않고 등록하고,
 // 지원하지 않으면 키도 만들지 않고 까닭을 알린다. 운영 빌드의 티켓 펼침에서 등록 요청과 IndexedDB `peaket-admission-device`의 키를 센다.
-// - 바깥 대역: 팬 API(api.peaket.example). 목록 `GET /v1/tickets`와 회차 요약은 여기서, 입장 기기 등록은 admission-devices.mjs가 답한다. 그 밖은 503
+// - 바깥 대역: 팬 API(api.peaket.example). 목록 `GET /v1/tickets`와 회차 요약은 여기서, 입장 기기 등록은 mocks/admission-devices.mjs가 답한다. 그 밖은 503
 // - 사용자 에이전트만 바꾼다(엔진은 그대로). 판별 함수는 apps/web features/admission-device/support.test.mjs가 본다
 // - 서비스 워커를 끈다: WebKit은 워커가 맡은 교차 출처 POST에 대역(context.route)을 적용하지 못한다
 import { test, expect } from '@playwright/test';
 import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
-import { FAN_API_ORIGIN } from '../csp/pages.mjs';
-import { admissionDevices, keyIdOfJwk, storedDeviceKey } from './admission-devices.mjs';
+import { http, HttpResponse } from 'msw';
+import { admissionDevices, keyIdOfJwk } from '../mocks/admission-devices.mjs';
+import { eventSummary, mockFanApi, walletTicket } from '../mocks/fan-api.mjs';
+import { unavailable } from '../mocks/msw-route.mjs';
+import { storedDeviceKey } from './stored-device-key.mjs';
 
 const WEB = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
-const DAY = 24 * 3_600_000;
 /** live 월렛이 목록에서 그리는 시험 티켓(UUIDv7: ticket-svc가 발권하는 꼴, offline-gate §3 페이로드 스키마) */
 const TICKET_ID = '0193f2c0-0000-7000-8000-0000000fe301';
 const EVENT_ID = '0193f2c0-0000-7000-8000-0000000fe201';
@@ -24,44 +26,17 @@ const WINDOWS_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/53
 /** 팬 API 대역. 목록·회차 요약으로 월렛 카드를 그린다. 돌려준 값의 posts가 입장 기기 등록 요청이고, perTicket은 옛 티켓별 등록 요청이다 */
 async function fanApi(context) {
   const perTicket = [];
-  const cors = { 'access-control-allow-origin': WEB, 'access-control-allow-credentials': 'true', vary: 'Origin' };
-  const startsAt = new Date(Date.now() + 7 * DAY).toISOString();
-  const startsMs = Date.parse(startsAt);
-  await context.route(`${FAN_API_ORIGIN}/**`, (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname;
-    if (req.method() === 'OPTIONS') {
-      return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '' } });
-    }
-    if (req.method() === 'GET' && path === '/v1/tickets') {
-      return route.fulfill({
-        status: 200,
-        headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'private, no-store' },
-        body: JSON.stringify({
-          items: [{ ticketId: TICKET_ID, eventId: EVENT_ID, status: 'ISSUED', transferLocked: false, eventStartsAt: startsAt, cancelDeadline: startsAt, receivedFromNickname: null }],
-          nextCursor: null,
-        }),
-      });
-    }
-    if (req.method() === 'GET' && path === `/v1/events/${EVENT_ID}`) {
-      return route.fulfill({
-        status: 200,
-        headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'public, max-age=60' },
-        body: JSON.stringify({
-          eventId: EVENT_ID,
-          title: 'LUMEN 콘서트 2026 서울',
-          startsAt,
-          sellerName: '주식회사 피켓 시험',
-          placeName: '피켓 아레나',
-          entryOpensAt: new Date(startsMs - 3_600_000).toISOString(),
-          endsAt: new Date(startsMs + 3 * 3_600_000).toISOString(),
-        }),
-      });
-    }
-    if (/\/v1\/tickets\/[^/]+\/device-keys$/.test(path)) perTicket.push(req.method());
-    return route.fulfill({ status: 503, headers: { ...cors, 'content-type': 'application/problem+json', 'cache-control': 'no-store' }, body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }) });
-  });
-  return Object.assign(await admissionDevices(context, WEB), { perTicket });
+  const devices = admissionDevices();
+  await mockFanApi(context, [
+    http.get('*/v1/tickets', () => HttpResponse.json({ items: [walletTicket({ ticketId: TICKET_ID, eventId: EVENT_ID })], nextCursor: null })),
+    http.get(`*/v1/events/${EVENT_ID}`, () => HttpResponse.json(eventSummary({ eventId: EVENT_ID, title: 'LUMEN 콘서트 2026 서울' }))),
+    http.all('*/v1/tickets/:ticketId/device-keys', ({ request }) => {
+      perTicket.push(request.method);
+      return unavailable();
+    }),
+    ...devices.handlers,
+  ]);
+  return Object.assign(devices.state, { perTicket });
 }
 
 const qr = (page) => page.getByRole('img', { name: new RegExp(`^입장 QR, 티켓 ${TICKET_ID}, 15초마다 바뀝니다`) });

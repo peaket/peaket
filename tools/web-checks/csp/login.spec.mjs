@@ -5,10 +5,11 @@
 // - 진행 중: 보내기를 창(window)에서 막아(React 처리 뒤) 화면에 머물게 하고 누른 버튼만 진행 중인지, 그때 폼이 문서에 붙어 있는지 본다.
 //   이동을 붙잡아 두는 방법은 쓰지 않는다(Chromium은 이동이 걸린 동안 문서를 읽지 못한다).
 import { test, expect } from '@playwright/test';
-import { WEB_BASE, stubFanApi } from './pages.mjs';
+import { WEB_BASE } from './pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 import { isBidiFirefox } from '../lib/firefox.mjs';
 
-test.beforeEach(({ page }) => stubFanApi(page));
+test.beforeEach(({ page }) => mockFanApi(page));
 
 /** 하이드레이션 뒤에 누른다(그 전에는 '진행 중' 표시 없이 보낸다) */
 const hydrated = (page) =>

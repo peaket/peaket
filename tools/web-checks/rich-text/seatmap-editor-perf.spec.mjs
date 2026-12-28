@@ -3,7 +3,9 @@
 // ③ 좌석 다듬기에서 상자로 약 1,000석을 골라 화살표로 옮기기를 CPU 스로틀 없이 한 번, 4배 느린 CPU(Chromium CDP)로 한 번 잰다.
 // 프레임 시간은 requestAnimationFrame 간격, 긴 작업은 longtask, 조작 지연은 Event Timing(keydown·pointer) duration이다. 결과는 reports/fe-t33.json.
 import { expect } from '@playwright/test';
-import { test } from './session-test.mjs';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
+import { PARTNER_SESSION, test } from './session-test.mjs';
 import { liveDetail } from '../reflow/partner-api.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -85,15 +87,12 @@ for (const rate of [1, 4]) {
     test.skip(browserName !== 'chromium', 'CPU 느리게 하기는 Chromium CDP로만 한다');
     test.setTimeout(180_000);
     const { layout, seats } = stadium();
-    const cors = { 'access-control-allow-origin': new URL(test.info().project.use.baseURL).origin, 'access-control-allow-credentials': 'true', 'access-control-expose-headers': 'ETag' };
-    await page.route(`${API}/**`, (r) => {
-      const { pathname } = new URL(r.request().url());
-      const answer = (status, body) => r.fulfill({ status, headers: { ...cors, 'content-type': 'application/json', etag: '"1"' }, body: JSON.stringify(body) });
-      if (pathname === '/v1/partner/auth/sessions/me') return r.fallback();
-      if (pathname === `/v1/partner/productions/${ID}/seatmap`) return answer(200, layout);
-      if (pathname === `/v1/partner/productions/${ID}`) return answer(200, { ...liveDetail([]), productionId: ID });
-      return answer(404, {});
-    });
+    await routeToMsw(page, `${API}/**`, [
+      http.get('*/v1/partner/auth/sessions/me', () => HttpResponse.json(PARTNER_SESSION)),
+      http.get(`*/v1/partner/productions/${ID}/seatmap`, () => HttpResponse.json(layout, { headers: { etag: '"1"', 'access-control-expose-headers': 'ETag' } })),
+      http.get(`*/v1/partner/productions/${ID}`, () => HttpResponse.json({ ...liveDetail([]), productionId: ID }, { headers: { etag: '"1"', 'access-control-expose-headers': 'ETag' } })),
+      http.all('*', () => HttpResponse.json({}, { status: 404 })),
+    ]);
     await page.setViewportSize({ width: 1600, height: 1000 });
     const cdp = await page.context().newCDPSession(page);
     await page.goto(`/events/${ID}/seatmap`);

@@ -2,6 +2,9 @@
 // 계약의 응답 스키마에는 선택 칸이 많아 읽히는 것만으로는 이름이 어긋난 칸을 놓친다. 그래서 읽은 값이 준 값과 같은지까지 본다
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { HOME_PAGE, HOME_TODO } from '../budgets/partner-home.mjs';
+import { otherDevice } from './admission-devices.mjs';
+import { eventSummary, walletTicket } from './fan-api.mjs';
 import { opsSession } from './ops-api.mjs';
 import { readiness } from './ops-widgets.mjs';
 import { changesBody, packageBody, packagedTicket, shiftBody, uploadedBody } from './scanner-api.mjs';
@@ -34,4 +37,17 @@ test('ADR-0634 관제 대역의 내 세션·준비 점검은 계약 모양이다
   const c = await contract('ops');
   assertContract(c.GetMyOpsAuthSessionResponse, opsSession(), '내 세션');
   assertContract(c.GetOpsEventReadinessResponse, readiness, '준비 점검');
+});
+
+test('ADR-0634 월렛 대역의 표 목록·회차 요약·입장 기기는 계약 모양이다', async () => {
+  const [tickets, catalog] = await Promise.all([contract('tickets'), contract('catalog')]);
+  assertContract(tickets.ListTicketsResponse, { items: [walletTicket({ ticketId: TICKET, eventId: EVENT })], nextCursor: null }, '표 목록');
+  assertContract(tickets.ListAdmissionDevicesResponse, { items: [otherDevice('Safari · iPhone')] }, '입장 기기');
+  assertContract(catalog.GetEventResponse, eventSummary({ eventId: EVENT, title: 'LUMEN' }), '회차 요약');
+});
+
+test('ADR-0634 측정용 파트너 홈의 공연 목록·할 일은 계약 모양이다', async () => {
+  const c = await contract('partner');
+  assertContract(c.ListPartnerProductionsResponse, HOME_PAGE, '공연 목록');
+  assertContract(c.GetPartnerTodoSummaryResponse, HOME_TODO, '할 일');
 });

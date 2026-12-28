@@ -9,7 +9,10 @@ import path from 'node:path';
 import { APPS, HOST, portOf, scriptSrcs, sessionHeaders } from '../seed-css/apps.mjs';
 import { gzipKB } from '../seed-css/check-css.mjs';
 import { loadJsBudgets, repoRoot } from '../lib/canon.mjs';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 import { liveDetail, signInPartner } from '../reflow/partner-api.mjs';
+import { PARTNER_API_ORIGIN } from './partner-home.mjs';
 import { JS_OVER_BUDGET_MARGIN, jsLimit } from './limits.mjs';
 
 const budgets = loadJsBudgets();
@@ -108,12 +111,10 @@ test('FE-T46 ⑬ 에디터 경로 첫 JS에 Konva가 없고 늦게 싣는 에디
   for (const p of initial) initialText.push(await (await request.get(origin + p)).text());
   expect(initialText.some((t) => t.includes(KONVA_MARK)), '첫 화면 JS에 Konva가 들었다').toBe(false);
   // 브라우저로 열어 늦게 받은 덩어리를 잰다. 파트너 API는 공연은 있고 배치본은 없음(404)으로 답한다(시작 화면까지 그린다)
-  await page.route('https://partner-api.peaket.example/**', (r) => {
-    const own = /^\/v1\/partner\/productions\/([^/]+)$/.exec(new URL(r.request().url()).pathname);
-    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' };
-    if (own) return r.fulfill({ status: 200, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ ...liveDetail([]), productionId: own[1] }) });
-    return r.fulfill({ status: 404, headers: { ...headers, 'content-type': 'application/problem+json' }, body: '{"type":"https://peaket.example/problems/not-found","status":404}' });
-  });
+  await routeToMsw(page, `${PARTNER_API_ORIGIN}/**`, [
+    http.get('*/v1/partner/productions/:productionId', ({ params }) => HttpResponse.json({ ...liveDetail([]), productionId: params.productionId })),
+    http.all('*', () => HttpResponse.json({ type: 'https://peaket.example/problems/not-found', status: 404 }, { status: 404, headers: { 'content-type': 'application/problem+json' } })),
+  ]);
   const lazy = [];
   page.on('response', async (r) => {
     if (r.request().resourceType() !== 'script') return;

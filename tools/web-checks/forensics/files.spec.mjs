@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { firefoxKind } from '../lib/firefox.mjs';
+import { mockCaseReplay, mockResearchExport } from '../mocks/forensics-api.mjs';
 
 const FORENSICS_URL = new URL('../../../apps/forensics/', import.meta.url);
 const FORENSICS = fileURLToPath(FORENSICS_URL);
@@ -614,13 +615,7 @@ test("LCH-220 ⑩ 정적 보드의 '파일 거절' 상태도 띠만 보이고 �
 test('LCH-220 ⑪ 운영 화면의 연구 원천 재생에는 조사 원천 기준선 칸과 POL-046 문구가 없다', async ({ page }, testInfo) => {
   const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
   const body = readFileSync(research.path);
-  await page.route('**/v1/ops/research-exports/*', (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' },
-      body,
-    }),
-  );
+  await mockResearchExport(page, body);
   await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
   const main = page.locator('main#main');
   await expect(main.getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
@@ -807,13 +802,7 @@ test('FX-T8 ⑧ 운영 화면의 조사 원천 기준선 표가 같은 파일을
   // 묶음 계정 여정의 값과 달라야 member를 바꾼 결함이 드러난다
   expect(inv.member1, '묶음 밖과 묶음 계정 기준선이 같으면 비교가 뜻이 없다').not.toEqual(inv.member0);
   const body = readFileSync(inv.path);
-  await page.route('**/v1/ops/fraud-cases/*/replay-export*', (route) =>
-    route.fulfill({
-      status: 200,
-      headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' },
-      body,
-    }),
-  );
+  await mockCaseReplay(page, body);
   await page.goto(`/operating.html?event=${EVENT_ID}&case=${CASE_ID}`);
   await expect(page.locator('main#main')).toBeVisible({ timeout: 60_000 });
   const table = page.getByRole('table', { name: '단계별 시간 대 정상 기준선(표로 보기)' });
@@ -1261,9 +1250,7 @@ test('LCH-220 ⑱ 시험·시연 빌드의 불러온 재생 화면은 데스크�
 test('LCH-220 ⑲ 운영 빌드 재생 화면도 태블릿은 쌓고 휴대폰은 교차 필터·후보 패널 대신 안내 카드를 둔다', async ({ page }, testInfo) => {
   const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES });
   const body = readFileSync(research.path);
-  await page.route('**/v1/ops/research-exports/*', (route) =>
-    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
-  );
+  await mockResearchExport(page, body);
   await page.setViewportSize(TABLET);
   await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
   const slider = page.locator('main#main').getByRole('slider', { name: '재생 위치' });
@@ -1345,9 +1332,7 @@ test('LCH-220 ⑳ 재생 화면을 쓰는 동안 React 렌더 중 상태 갱신 
   // 연구 원천(시간창 T−10:00~T+10:00)은 분포 칸이 비지 않게 첫 홀드 값을 싣는다(firstHold). 후보 고르기는 분포 칸 누름
   const research = nodeJob({ kind: 'operating', source: 'RESEARCH', dir: testInfo.outputPath('research'), eventId: EVENT_ID, stages: STAGES, firstHold: true });
   const body = readFileSync(research.path);
-  await page.route('**/v1/ops/research-exports/*', (route) =>
-    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
-  );
+  await mockResearchExport(page, body);
   await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
   await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
   await exerciseReplay(page, {
@@ -1940,9 +1925,7 @@ test('LCH-220 ㉛ 운영 빌드 연구 원천에서도 좌석 하나를 덮는 �
   const grid = seatGridOf(base.seatCount);
 
   const body = readFileSync(research.path);
-  await page.route('**/v1/ops/research-exports/*', (route) =>
-    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
-  );
+  await mockResearchExport(page, body);
   await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
   await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
   await pause(page);
@@ -2387,9 +2370,7 @@ test('FX-T8 ⑬ 레이어 단추는 눌림 상태로 고른 레이어를 알리�
   expect(researchLayers.bounds.toMs).toBe(600_000);
   expect(researchEnd.abandon.filter(([, count]) => count > 0).length, '연구 원천 [이탈]에 단계가 둘 이상').toBeGreaterThan(1);
   const body = readFileSync(research.path);
-  await page.route('**/v1/ops/research-exports/*', (route) =>
-    route.fulfill({ status: 200, headers: { 'content-type': 'application/vnd.apache.arrow.file', 'cache-control': 'no-store' }, body }),
-  );
+  await mockResearchExport(page, body);
   await page.goto(`/operating.html?event=${EVENT_ID}&export=${EXPORT_ID}`);
   await expect(page.locator('main#main').getByRole('slider', { name: '재생 위치' })).toBeVisible({ timeout: 60_000 });
   await pause(page);

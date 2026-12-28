@@ -7,7 +7,7 @@
 // BAT-170 웨이브 7: 시험 담당(l2w7-BAT170-test)이 판정 구현 전에 고쳐 썼다(ADR-0270 결정 3). 실행은 웨이브 끝 무거운 게이트(계획 §7).
 import { test, expect } from '@playwright/test';
 import { http } from 'msw';
-import { stubFanApi } from '../csp/pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 import { passOn, unavailable } from '../mocks/msw-route.mjs';
 import { answers, EMPTY_PAGE, mockOpsApi, opsProblem, signedInAs } from '../mocks/ops-api.mjs';
 import { BASE, openReflowPage as open } from './open.mjs';
@@ -70,7 +70,7 @@ const caseOf = (caseId) => ({
 
 
 test.beforeEach(async ({ page }) => {
-  await stubFanApi(page);
+  await mockFanApi(page);
   await stubOpsApi(page);
 });
 

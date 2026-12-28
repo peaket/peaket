@@ -7,7 +7,7 @@
 // BAT-170 웨이브 7: 시험 담당(l2w7-BAT170-test)이 구현 전에 썼다(ADR-0270 결정 3). 실행은 웨이브 끝 무거운 게이트(계획 §7).
 import { test, expect } from '@playwright/test';
 import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
-import { stubFanApi } from '../csp/pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 
 const WEB = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
 /** 월렛 워커 범위와 주소(docs/frontend.md §5.4 범위 세부, ADR-0363 결정 5) */
@@ -38,7 +38,7 @@ const swState = (page) =>
  * @param {import('@playwright/test').BrowserContext} context
  */
 async function controlled(page, context) {
-  await stubFanApi(context);
+  await mockFanApi(context);
   // 워커 스크립트가 운영 서버에서 나오는지 먼저 본다(BAT-171 시험 이의 6: 3차 CI에서 standalone 서버가 워커를 다시 묶으려다
   // app/sw.ts를 찾지 못해 실패했고, 등록이 한 번도 생기지 않았다). 실패하면 등록 기다림 대신 이 메시지로 끝난다.
   // 워커 주소는 /my/tickets/sw.js다(ADR-0363 결정 5, F-05-1 시험 이의: 옛 /serwist/sw.js는 없앴다)
@@ -140,7 +140,7 @@ test('HOT-390 기본 폭: 새 워커는 waiting에 머물고 스스로 활성화
 
 // ---------- F-05-1 FE-T14: 워커 위치·범위·범위 밖 가로채기 0·킬 스위치(세 엔진, docs/frontend.md §6 FE-T14·§5.4, ADR-0363 결정 5·6, ASVS 3.5.4) ----------
 // 범위 밖 화면(대기실·공연 상세·설정)을 같은 문맥에서 열었을 때 그 문서를 맡은 워커(controller)가 없고 월렛 등록의 범위가 /my/tickets 하나인지 본다.
-// 요청 가로채기(context.route)로 워커 요청을 바꾸지 않으므로 세 엔진에서 돈다. 팬 API만 csp/pages.mjs 대역(503)으로 막는다.
+// 요청 가로채기(context.route)로 워커 요청을 바꾸지 않으므로 세 엔진에서 돈다. 팬 API만 mocks/fan-api.mjs 대역(503)으로 막는다.
 // 비행기 모드 QR(O-T13)은 브라우저 확인(docs/review/browser-check) 몫으로 둔다(이 파일에는 O-T13 시험이 없다).
 
 /** 범위 밖 경로(정본 FE-T14: 대기실·좌석·결제를 가로채지 않는다, ADR-0079 결정 18). 운영 빌드가 200으로 내는 대표 화면 */
@@ -148,7 +148,7 @@ const OUTSIDE = ['/queue/evt-lumen-1025/verify', '/events/0b8f1f2e-4a1d-4c1e-9b5
 
 /** 월렛을 열어 등록이 활성이 될 때까지 기다린다(요청 가로채기 없이) */
 async function walletActive(page, context, origin = WEB) {
-  await stubFanApi(context);
+  await mockFanApi(context);
   await page.goto(`${origin}${SCOPE}`);
   await expect
     .poll(() => swState(page), { timeout: 30_000, message: '월렛 워커 등록이 활성이 되지 않았다' })
@@ -173,7 +173,7 @@ test('FE-T14 기본 폭: 워커는 /my/tickets/sw.js·범위 /my/tickets이고 /
 const WEB_KILL = `http://${HOST}:${Number(process.env.PEAKET_WEB_KILL_PORT ?? 4181)}`;
 
 test('FE-T14 기본 폭: 킬 스위치 모드면 등록과 wallet-shell- 캐시가 지워지고 peaket-wallet은 남는다', async ({ page, context }) => {
-  await stubFanApi(context);
+  await mockFanApi(context);
   // 같은 주소 /my/tickets/sw.js가 킬 스위치 워커를 낸다(웹 앱 서버 실행 값, 빌드 값이 아니다)
   const kill = await page.request.get(`${WEB_KILL}${SW_URL}`);
   expect(kill.status()).toBe(200);

@@ -6,7 +6,7 @@
 // BAT-170 웨이브 7: 시험 담당(l2w7-BAT170-test)이 썼다(ADR-0270 결정 3). 실행은 웨이브 끝 무거운 게이트(계획 §7).
 import { test, expect } from '@playwright/test';
 import { APPS, HOST, MOCK_API_ORIGIN, portOf } from '../seed-css/apps.mjs';
-import { stubFanApi } from '../csp/pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 import { REFLOW_PAGES } from './rules.mjs';
 
 const WEB = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
@@ -93,7 +93,7 @@ async function lobbyHrefs(browser, userAgent) {
   const context = await browser.newContext({ userAgent, locale: 'ko-KR' });
   try {
     const page = await context.newPage();
-    await stubFanApi(page);
+    await mockFanApi(page);
     const res = await page.goto(`${WEB}/events/${EVENT}`, { waitUntil: 'networkidle' });
     expect(res?.status()).toBeLessThan(400);
     const links = page.getByRole('link', { name: '로비 입장' });
@@ -141,7 +141,7 @@ test('SCR-058 기본 폭: 일반 브라우저(Chrome·Safari·Samsung Internet·
 });
 
 test('SCR-058 기본 폭: 안내 화면의 next가 다른 출처면 그 출처로 가는 주소를 싣지 않는다', async ({ page }) => {
-  await stubFanApi(page);
+  await mockFanApi(page);
   for (const next of ['https://evil.example/queue/x', '//evil.example/queue/x', '/\\evil.example/queue/x']) {
     const res = await page.goto(`${WEB}/open-in-browser?next=${encodeURIComponent(next)}`, { waitUntil: 'networkidle' });
     expect(res?.status(), next).toBeLessThan(400);
@@ -171,7 +171,7 @@ async function guideAddresses(browser, next) {
   const context = await browser.newContext({ userAgent: ANDROID_IN_APP, locale: 'ko-KR' });
   try {
     const page = await context.newPage();
-    await stubFanApi(page);
+    await mockFanApi(page);
     await page.addInitScript(() => {
       window.__copied = [];
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => void window.__copied.push(String(t)) } });

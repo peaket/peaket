@@ -3,6 +3,8 @@
 // 값은 퍼블리싱 기준 이미지와 같게 둔다(LUMEN, 앞 3,214명, 진행 62%, 약 2분). '곧 입장'만 계약 범위(retryAfterSeconds 1~5)의 5초다.
 // 시계는 Playwright clock으로 고정·진행하고, 지터를 없애려고 Math.random을 고정한다. CSS 움직임은 멈춘 채 찍는다.
 import { expect } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 
 const EVENT = 'evt-lumen-2026';
 const FIXED_NOW = new Date('2026-11-04T10:00:00+09:00');
@@ -14,11 +16,6 @@ const TICKET = { queueTicket: 'qt.visual', seq: 11_935, generation: 1, segment: 
 const BITMAP = Buffer.alloc(125).toString('base64');
 /** 앞 인원 = 11,935 − 8,700 − 1 − 20 = 3,214, 진행률 = (8,458 − 3,214) ÷ 8,458 = 62%, 예상 = 3,214 ÷ 26.8초 ≈ 2분 */
 const FILE = { serving: 8_700, servingRate: 26.8, saleStatus: 'ON_SALE', removedUpToServing: 0, removedBeforeSegment: 20, removedBitmap: BITMAP, pollHintMs: 0 };
-/** 쿠키를 싣는 진입·입장 확정은 출처를 그대로 돌려줘야 CORS를 지난다(파일은 쿠키가 없어 * 도 된다) */
-const json = (route, status, body) => {
-  const origin = route.request().headers().origin ?? '*';
-  return route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', vary: 'Origin' }, body: JSON.stringify(body) });
-};
 
 /** state: 'waiting' | 'soon' | 'paused' | 'stale' */
 export async function open(page, state, theme) {
@@ -29,13 +26,17 @@ export async function open(page, state, theme) {
     sessionStorage.setItem(`${key}.firstAhead`, '8458');
   }, [`peaket.queue.${EVENT}`, { preverifyToken: 'pv', ticket: TICKET }]);
   let failing = false;
-  await page.route(`${API}/v1/events/**`, (r) => json(r, 200, { title: 'LUMEN 콘서트 2026 서울', startsAt: '2026-10-25T09:00:00Z', placeName: '피켓 아레나', queueOrder: 'HYBRID', seatAssignment: 'PICK', rounds: [] }));
-  await page.route(`${FILES}/v1/queues/**`, (r) => {
-    if (failing) return json(r, 500, {});
-    const turn = state === 'soon';
-    return json(r, 200, { ...FILE, serving: turn ? 12_000 : FILE.serving, saleStatus: state === 'paused' ? 'PAUSED' : 'ON_SALE', servingRate: state === 'paused' ? 0 : FILE.servingRate, generatedAtMs: Math.floor(Date.now() / 1000) * 1000 });
-  });
-  await page.route(`${QUEUE}/v1/queues/**`, (r) => json(r, 200, { status: 'SOON', retryAfterSeconds: 5 }));
+  await routeToMsw(page, `${API}/v1/events/**`, [
+    http.get('*/v1/events/*', () => HttpResponse.json({ title: 'LUMEN 콘서트 2026 서울', startsAt: '2026-10-25T09:00:00Z', placeName: '피켓 아레나', queueOrder: 'HYBRID', seatAssignment: 'PICK', rounds: [] })),
+  ]);
+  await routeToMsw(page, `${FILES}/v1/queues/**`, [
+    http.get('*/v1/queues/*', () => {
+      if (failing) return HttpResponse.json({}, { status: 500 });
+      const turn = state === 'soon';
+      return HttpResponse.json({ ...FILE, serving: turn ? 12_000 : FILE.serving, saleStatus: state === 'paused' ? 'PAUSED' : 'ON_SALE', servingRate: state === 'paused' ? 0 : FILE.servingRate, generatedAtMs: Math.floor(Date.now() / 1000) * 1000 });
+    }),
+  ]);
+  await routeToMsw(page, `${QUEUE}/v1/queues/**`, [http.all('*/v1/queues/*', () => HttpResponse.json({ status: 'SOON', retryAfterSeconds: 5 }))]);
   const q = theme === 'dark' ? '?theme=dark' : '';
   await page.goto(`/queue/${EVENT}${q}`);
   await expect(page.locator('.q-boot')).toHaveCount(0);

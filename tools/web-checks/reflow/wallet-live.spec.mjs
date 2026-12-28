@@ -4,17 +4,17 @@
 // - 팬 API(https://api.peaket.example, 검사 빌드의 기본 출처)는 브라우저 문맥(context.route)에서 답한다. 화면 상태(빈 목록·오류·상태 섞인 목록·없는 표)를
 //   만드는 덧붙인 시험이다. 같은 흐름의 실제 서버 연결 시험은 데모 S1(`node tools/local/demo.mjs play --scenarios S1`의 wallet-list·ticket-qr)이다
 //   (정본 §8.6 4의 4 '가짜 API로 끝내지 않는다', 스킬 mock-policy 3절).
-// - 월렛을 열면 이 브라우저가 계정 입장 기기로 자동 등록되고 활성 기기에서만 QR이 나온다(ADR-0493, 2026-12-19). 등록 API는 admission-devices.mjs 대역이다.
+// - 월렛을 열면 이 브라우저가 계정 입장 기기로 자동 등록되고 활성 기기에서만 QR이 나온다(ADR-0493, 2026-12-19). 등록 API는 mocks/admission-devices.mjs 대역이다.
 // - 기다림은 조건 단언(expect(locator)·expect.poll)뿐이고 고정 대기가 없다.
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { FAN_API_ORIGIN, stubFanApi } from '../csp/pages.mjs';
+import { http, HttpResponse } from 'msw';
+import { admissionDevices, keyIdOfJwk, otherDevice } from '../mocks/admission-devices.mjs';
+import { eventSummary, FAN_API_ORIGIN, mockFanApi, walletTicket } from '../mocks/fan-api.mjs';
 import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
-import { admissionDevices, keyIdOfJwk, otherDevice, storedDeviceKey } from './admission-devices.mjs';
+import { storedDeviceKey } from './stored-device-key.mjs';
 
 const WEB = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
-const CORS = { 'access-control-allow-origin': WEB, 'access-control-allow-credentials': 'true', vary: 'Origin' };
-const DAY = 24 * 3_600_000;
 const LIVE = '0193f2c0-0000-7000-8000-0000000fe201';
 const MISSING = '0193f2c0-0000-7000-8000-0000000fe202';
 
@@ -31,71 +31,38 @@ function ticketIdV7() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** 목록 항목(정본 offline-gate §2 '무엇을 싣나'의 칸) */
-function item(ticketId, status = 'ISSUED', eventId = LIVE) {
-  const startsAt = new Date(Date.now() + 7 * DAY).toISOString();
-  return { ticketId, eventId, status, transferLocked: false, eventStartsAt: startsAt, cancelDeadline: startsAt, receivedFromNickname: null };
-}
+const item = (ticketId, status = 'ISSUED', eventId = LIVE) => walletTicket({ ticketId, eventId, status });
 
-function summary(eventId, title) {
-  const starts = Date.now() + 7 * DAY;
-  return {
-    eventId,
-    title,
-    startsAt: new Date(starts).toISOString(),
-    sellerName: '주식회사 피켓 시험',
-    placeName: '시험 공연장',
-    entryOpensAt: new Date(starts - 3_600_000).toISOString(),
-    endsAt: new Date(starts + 3 * 3_600_000).toISOString(),
-  };
-}
-
-const answer = (status, body) => ({
-  status,
-  headers: { ...CORS, 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'cache-control': 'private, no-store' },
-  body: JSON.stringify(body),
-});
-const list = (items, nextCursor = null) => answer(200, { items, nextCursor });
-const fail = (status) => answer(status, { type: 'about:blank', title: '오류', status });
-/** 본문 없는 204(토큰 갱신). 204에 본문을 실으면 안 된다(openapi refresh는 본문 없음) */
-const noContent = () => ({ status: 204, headers: { ...CORS, 'cache-control': 'no-store' } });
+// 대역이 낼 답. 같은 답을 여러 번 낼 수 있게 부를 때마다 만드는 함수로 둔다
+const list = (items) => () => HttpResponse.json({ items, nextCursor: null });
+const summary = (eventId, title) => () => HttpResponse.json(eventSummary({ eventId, title }));
+const fail = (status) => () => HttpResponse.json({ type: 'about:blank', title: '오류', status }, { status, headers: { 'content-type': 'application/problem+json' } });
+const noContent = () => new HttpResponse(null, { status: 204 });
+const disconnected = () => HttpResponse.error();
 
 /**
- * 팬 API 대역: 나머지 경로는 일시 장애(503, csp/pages.mjs stubFanApi)이고, 목록·회차 요약·토큰 갱신만 준 답을 낸다.
- * tickets는 차례대로 쓰고 마지막 답을 되풀이한다. 'abort'는 연결 끊김이다. 받은 요청 수를 센다
+ * 팬 API 대역: 목록·회차 요약·토큰 갱신·입장 기기만 준 답을 내고 나머지는 일시 장애(503)다.
+ * tickets는 차례대로 쓰고 마지막 답을 되풀이한다. 받은 요청을 센다
  */
-async function fanApi(context, { tickets = [list([])], events = {}, refresh = fail(503), devices = [] } = {}) {
-  await stubFanApi(context);
-  const calls = { tickets: 0, events: [], refresh: 0 };
-  const api = new URL(FAN_API_ORIGIN).origin;
-  const preflight = (route) => route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'accept, content-type' } });
-  await context.route(
-    (url) => url.origin === api && url.pathname === '/v1/tickets',
-    (route) => {
-      if (route.request().method() === 'OPTIONS') return preflight(route);
-      const r = tickets[Math.min(calls.tickets, tickets.length - 1)];
+async function fanApi(context, { tickets = [list([])], events = {}, refresh = fail(503), devices: registered = [] } = {}) {
+  const devices = admissionDevices(registered);
+  const calls = { tickets: 0, events: [], refresh: 0, devices: devices.state };
+  await mockFanApi(context, [
+    http.get('*/v1/tickets', () => {
+      const answer = tickets[Math.min(calls.tickets, tickets.length - 1)];
       calls.tickets += 1;
-      return r === 'abort' ? route.abort('internetdisconnected') : route.fulfill(r);
-    },
-  );
-  await context.route(
-    (url) => url.origin === api && url.pathname.startsWith('/v1/events/'),
-    (route) => {
-      if (route.request().method() === 'OPTIONS') return preflight(route);
-      const id = new URL(route.request().url()).pathname.slice('/v1/events/'.length);
-      calls.events.push(id);
-      return route.fulfill(events[id] ?? answer(200, summary(id, `공연 ${id.slice(-3)}`)));
-    },
-  );
-  await context.route(
-    (url) => url.origin === api && url.pathname === '/v1/identity/access-tokens',
-    (route) => {
-      if (route.request().method() === 'OPTIONS') return preflight(route);
+      return answer();
+    }),
+    http.get('*/v1/events/:eventId', ({ params: { eventId } }) => {
+      calls.events.push(eventId);
+      return (events[eventId] ?? summary(eventId, `공연 ${eventId.slice(-3)}`))();
+    }),
+    http.post('*/v1/identity/access-tokens', () => {
       calls.refresh += 1;
-      return route.fulfill(refresh);
-    },
-  );
-  calls.devices = await admissionDevices(context, WEB, devices);
+      return refresh();
+    }),
+    ...devices.handlers,
+  ]);
   return calls;
 }
 
@@ -176,7 +143,7 @@ test('O-T52 ③ 기본 폭: 저장된 표가 없고 목록이 503이면 "티켓�
 
 test('O-T52 ④ 기본 폭: 저장된 표가 있는데 목록 요청이 끊기면 저장된 표와 마지막 동기화 시각이 든 오프라인 배너를 보인다', async ({ page, context }) => {
   const id = ticketIdV7();
-  const { devices } = await fanApi(context, { tickets: [list([item(id)]), 'abort'] });
+  const { devices } = await fanApi(context, { tickets: [list([item(id)]), disconnected] });
   await page.goto(`${WEB}/my/tickets`);
   await expect(qrOf(page, id)).toBeVisible();
   // 등록 확인도 끊긴다: 앞서 확인한 활성 기기의 키로 QR을 이어 간다(ADR-0493 결정 3)
@@ -193,8 +160,8 @@ test.describe(() => {
   test.use({ serviceWorkers: 'block' });
   test('O-T52 ⑤ 기본 폭: 토큰을 갱신한 뒤에도 401이면 저장된 표를 그리지 않고 로그인 화면으로 간다', async ({ page, context }) => {
     const id = ticketIdV7();
-    const unauthorized = answer(401, { type: 'about:blank', title: 'Unauthorized', status: 401 });
-    const calls = await fanApi(context, { tickets: [list([item(id)]), unauthorized], refresh: noContent() });
+    const unauthorized = fail(401);
+    const calls = await fanApi(context, { tickets: [list([item(id)]), unauthorized], refresh: noContent });
     await page.goto(`${WEB}/my/tickets`);
     await expect(qrOf(page, id)).toBeVisible();
     await page.reload();
@@ -209,7 +176,7 @@ test('O-T52 ⑥⑦ 기본 폭: 상태가 섞인 목록에서 ISSUED·ACTIVE 두 
   const orphan = ticketIdV7();
   const calls = await fanApi(context, {
     tickets: [list([...Object.entries(t).map(([s, id]) => item(id, s)), item(orphan, 'ISSUED', MISSING)])],
-    events: { [LIVE]: answer(200, summary(LIVE, 'LUMEN 콘서트 2026 서울')), [MISSING]: fail(404) },
+    events: { [LIVE]: summary(LIVE, 'LUMEN 콘서트 2026 서울'), [MISSING]: fail(404) },
   });
   await page.goto(`${WEB}/my/tickets`);
   await expect(qrOf(page, t.ISSUED)).toBeVisible();

@@ -2,6 +2,8 @@
 // 쿠키는 화면 HTML 요청에 직접 싣는다. WebKit은 http 주소에서 Secure 쿠키(__Secure- 접두)를 저장하지 않고, extraHTTPHeaders로 넣은 Cookie 머리도 지운다
 // (2026-12-25 CI 실행 51801377891에서 WebKit만 31개가 로그인 화면으로 갔다).
 import { test as base } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 import { sendCookieWithDocuments } from '../lib/session-cookie.mjs';
 
 const SESSION = '__Secure-peaket_partner_at=web-checks';
@@ -11,13 +13,7 @@ export const PARTNER_ACCOUNT_KEY = 'W'.repeat(22);
 export const PARTNER_SESSION = { displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', accountKey: PARTNER_ACCOUNT_KEY };
 const SESSION_URL = 'https://partner-api.peaket.example/v1/partner/auth/sessions/me';
 
-export const answerSession = (context) =>
-  context.route(SESSION_URL, (route) =>
-    route.fulfill({
-      json: PARTNER_SESSION,
-      headers: { 'access-control-allow-origin': new URL(route.request().frame().url()).origin, 'access-control-allow-credentials': 'true', 'cache-control': 'no-store' },
-    }),
-  );
+export const answerSession = (context) => routeToMsw(context, SESSION_URL, [http.get(SESSION_URL, () => HttpResponse.json(PARTNER_SESSION))]);
 
 /** 시험이 스스로 만든 창에도 같은 세션을 싣는다 */
 export const signInPartner = (context) => sendCookieWithDocuments(context, undefined, SESSION);

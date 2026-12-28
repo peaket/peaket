@@ -3,6 +3,7 @@
 //   node likes/gat260.mjs
 // 확인: 목록 카드, 503 오류와 다시 시도, 오프라인 찜 해제의 peaket.wishQueue 저장·복구 전송, 빈 목록.
 import { chromium } from '@playwright/test';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 
 const WEB = process.env.GAT260_WEB ?? 'http://localhost:3000';
 const API = process.env.GAT260_API ?? 'http://127.0.0.1:4010';
@@ -41,14 +42,12 @@ try {
   console.log(`목록: 카드 ${cardCount}개, 첫 제목 "${firstTitle}"`);
 
   // 2) 오류: /v1/wishes 503 → 오류 문구와 [다시 시도], 되돌린 뒤 다시 시도하면 목록이 돌아온다
-  await page.route(/\/v1\/wishes(\?|$)/, (route) =>
-    route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: '잠시 뒤 다시 시도해 주세요', status: 503 }) }),
-  );
+  const recover = await routeToMsw(page, /\/v1\/wishes(\?|$)/, []);
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: '찜한 공연을 불러오지 못했습니다' }).waitFor();
   const retry = page.getByRole('button', { name: '다시 시도' });
   if ((await retry.count()) !== 1) fail('오류 화면에 [다시 시도]가 하나가 아니다');
-  await page.unroute(/\/v1\/wishes(\?|$)/);
+  await recover();
   await retry.click();
   await page.locator('article.card').first().waitFor();
   console.log('오류: 503 문구와 [다시 시도] 뒤 목록 복구 확인');

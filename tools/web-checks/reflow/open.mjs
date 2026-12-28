@@ -1,15 +1,17 @@
 // 재배치(reflow.spec)·초점 가림(keyboard.spec)이 같은 방법으로 화면을 연다(docs/frontend.md §5.17 '빈 결과').
 // - 항목의 탭 저장소 값(좌석 화면의 입장 저장값)은 페이지 스크립트보다 먼저 넣는다(BAT-170 시험 뒤 정한 것, budgets/lighthouse.spec.mjs와 같은 방법)
 // - 좌석 화면은 운영 빌드 그대로, 가짜 API(apps/web/scripts/mock-api.mjs)와 시험의 응답 대역으로 좌석맵 파일·스냅샷을 받아 지도를 그린다.
-//   운영 빌드는 좌석맵 파일(www 출처 정적 파일, 운영은 CDN·S3)을 내지 않고, 브라우저의 팬 API는 빌드에 넣은 운영 기본 출처라 csp/pages.mjs의
-//   stubFanApi가 503으로 답한다. 그대로 두면 화면이 '좌석맵을 불러오지 못했습니다'에 머물러 지도 상자를 그리지 않는다(BAT-171 F5, 첫 CI 실행 44345964869)
+//   운영 빌드는 좌석맵 파일(www 출처 정적 파일, 운영은 CDN·S3)을 내지 않고, 브라우저의 팬 API는 빌드에 넣은 운영 기본 출처라 mocks/fan-api.mjs의
+//   mockFanApi가 503으로 답한다. 그대로 두면 화면이 '좌석맵을 불러오지 못했습니다'에 머물러 지도 상자를 그리지 않는다(BAT-171 F5, 첫 CI 실행 44345964869)
 // - 좌석 화면은 좌석 경로에 남고 좌석맵 예외 상자가 보여야 잰 것으로 친다. 아니면 빈 결과다
 // - 파트너 화면은 세션 쿠키를 싣고 partner-api 대역으로 연다(partner-api.mjs). 쿠키가 없으면 운영 빌드가 로그인으로 넘긴다
 // BAT-171 시험 담당(l2-bat171-test)이 썼다(계획 §3 T7, 시험 이의 1).
 import { expect } from '@playwright/test';
+import { http, HttpResponse } from 'msw';
 import { SEATMAP_VERSIONS, seatmapLayoutV } from '../../../apps/web/scripts/mock-api/seatmap.mjs';
-import { APPS, HOST, MOCK_API_ORIGIN, portOf } from '../seed-css/apps.mjs';
-import { FAN_API_ORIGIN } from '../csp/pages.mjs';
+import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
+import { answerFromMockApi, FAN_API_ORIGIN } from '../mocks/fan-api.mjs';
+import { routeToMsw } from '../mocks/msw-route.mjs';
 import { hasPartnerApi, partnerRoutes, PARTNER_SHOWS, signInPartner, stubPartnerApi, unansweredReads } from './partner-api.mjs';
 
 export const BASE = Object.fromEntries(APPS.map((a) => [a.name, `http://${HOST}:${portOf(a, 'prod')}`]));
@@ -17,36 +19,20 @@ export const BASE = Object.fromEntries(APPS.map((a) => [a.name, `http://${HOST}:
 /** 좌석 화면(좌석맵 예외 상자가 있어야 잰 것으로 친다) */
 export const SEATS = /^\/booking\/[^/]+\/seats(\?|$)/;
 
-/**
- * 좌석 화면의 응답 대역. stubFanApi(page) 뒤에 부른다(나중에 단 page.route가 먼저 걸린다).
- * - 좌석맵 파일 `/v1/events/{회차}/seatmap-layouts/{판}.json`(소비자 웹 출처): 가짜 API의 실제 배치 판(seatmapLayoutV)을 낸다. 없는 판은 404
- * - 좌석 스냅샷 `{팬 API}/v1/events/{회차}/seatmap-snapshot`: 가짜 API로 넘긴다(입장 토큰·첫 사용 임시 공개키를 가짜 API가 본다).
- *   가짜 API의 CORS는 개발 서버 출처만 열어 두므로 응답의 CORS 머리는 소비자 웹 운영 빌드 출처로 바꾼다
- * @param {import('@playwright/test').Page} page
- */
-export async function routeSeatDoubles(page) {
-  const web = BASE.web;
-  const cors = { 'access-control-allow-origin': web, 'access-control-allow-credentials': 'true', vary: 'Origin' };
-  await page.route(`${web}/v1/events/*/seatmap-layouts/*.json`, (route) => {
-    const v = Number(/\/seatmap-layouts\/(\d+)\.json$/.exec(new URL(route.request().url()).pathname)?.[1]);
-    if (!SEATMAP_VERSIONS.includes(v)) return route.fulfill({ status: 404, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Not Found', status: 404 }) });
-    return route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: { 'cache-control': 'public, max-age=31536000, immutable' }, body: JSON.stringify(seatmapLayoutV(v)) });
-  });
-  await page.route(`${FAN_API_ORIGIN}/v1/events/*/seatmap-snapshot`, async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') {
-      return route.fulfill({
-        status: 204,
-        headers: { ...cors, 'access-control-allow-methods': 'GET', 'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '', 'access-control-max-age': '0' },
-      });
-    }
-    // 출처의 규약이 달라(https → http) route.fetch로 주소를 바꾸지 못한다. 시험 쪽에서 가짜 API를 불러 그 응답을 그대로 돌려준다(입장 토큰·임시 공개키 머리는 넘긴다)
-    const u = new URL(req.url());
-    const headers = Object.fromEntries(Object.entries(req.headers()).filter(([k]) => k.startsWith('x-') || k === 'accept'));
-    const res = await fetch(`${MOCK_API_ORIGIN}${u.pathname}${u.search}`, { headers });
-    const passed = Object.fromEntries(['content-type', 'cache-control', 'retry-after'].flatMap((k) => (res.headers.get(k) ? [[k, res.headers.get(k)]] : [])));
-    return route.fulfill({ status: res.status, headers: { ...passed, ...cors, 'access-control-expose-headers': 'retry-after' }, body: Buffer.from(await res.arrayBuffer()) });
-  });
+/** 가짜 API의 실제 배치 판(seatmapLayoutV). 없는 판은 404 */
+const seatmapLayout = http.get('*/v1/events/:eventId/seatmap-layouts/:file', ({ params }) => {
+  const version = Number.parseInt(params.file, 10);
+  if (!SEATMAP_VERSIONS.includes(version)) return HttpResponse.json({ type: 'about:blank', title: 'Not Found', status: 404 }, { status: 404, headers: { 'content-type': 'application/problem+json' } });
+  return HttpResponse.json(seatmapLayoutV(version), { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
+});
+
+/** 좌석 스냅샷은 입장 토큰과 첫 사용 임시 공개키를 보는 가짜 API가 답한다 */
+const seatmapSnapshot = http.get('*/v1/events/:eventId/seatmap-snapshot', answerFromMockApi);
+
+/** 좌석 화면의 응답 대역. 팬 API 전체 대역(mockFanApi) 뒤에 부른다: 나중에 건 것이 먼저 받는다 */
+export async function mockSeatScreen(page) {
+  await routeToMsw(page, `${BASE.web}/v1/events/*/seatmap-layouts/*.json`, [seatmapLayout]);
+  await routeToMsw(page, `${FAN_API_ORIGIN}/v1/events/*/seatmap-snapshot`, [seatmapSnapshot]);
 }
 
 /**
@@ -64,7 +50,7 @@ export async function openReflowPage(page, p) {
       }
     }, p.sessionStorage);
   }
-  if (SEATS.test(p.path)) await routeSeatDoubles(page);
+  if (SEATS.test(p.path)) await mockSeatScreen(page);
   const signedIn = p.app === 'partner' && p.path !== '/login';
   /** 시험이 대역을 따로 걸었는가 */
   const ownStub = hasPartnerApi(page);

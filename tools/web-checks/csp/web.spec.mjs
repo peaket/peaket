@@ -13,12 +13,13 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { renderCsp } from '../../../packages/config/headers/security-headers.mjs';
 import { HOST, MOCK_API } from '../seed-css/apps.mjs';
-import { WEB_BASE, WEB_BUILD_DIR, stubFanApi } from './pages.mjs';
+import { WEB_BASE, WEB_BUILD_DIR } from './pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 import { loadExternalScriptHosts } from '../lib/canon.mjs';
 import { integrityOfBytes, judgeInserted, judgeScripts, manifestKeyOf, parseSriManifest, scriptTagsFromHtml, scriptUrlOf } from '../test/sri.mjs';
 
 // 팬 API는 일시 장애(503)로 답한다(없는 주소로 요청을 내보내지 않는다, pages.mjs)
-test.beforeEach(({ page }) => stubFanApi(page));
+test.beforeEach(({ page }) => mockFanApi(page));
 
 const EVENT = 'evt-lumen-1025';
 /** 공연 상세는 가짜 API 고정 자료의 회차(HOT-311) */
@@ -147,7 +148,7 @@ test.describe('FE-T30 style 속성과 nonce 없는 요소(ADR-0111)', () => {
   test('FE-T30 서버가 그린 style 속성은 CSP를 켠 것과 끈 것의 계산된 스타일이 같고 style-src-attr 위반이 0이다(CIFIXWEB ④)', async ({ browser }) => {
     const path = '/my/settings';
     const styles = async (ctx) => {
-      await stubFanApi(ctx);
+      await mockFanApi(ctx);
       const page = await ctx.newPage();
       const violations = await trackViolations(page);
       await page.goto(`${WEB_BASE}${path}`);

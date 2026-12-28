@@ -2,7 +2,8 @@
 // 운영 빌드를 운영 헤더(CSP)로 띄워 세 엔진에서 본다: 운영체제 테마를 따르고, 색 모드 스크립트가 CSP에 막히지 않으며,
 // 글꼴은 화면에 쓰인 글자의 동적 서브셋 조각만 받는다(가변 글꼴 전체 2MB를 받지 않는다).
 import { test, expect } from '@playwright/test';
-import { WEB_BASE, stubFanApi } from './pages.mjs';
+import { WEB_BASE } from './pages.mjs';
+import { mockFanApi } from '../mocks/fan-api.mjs';
 import { isBidiFirefox } from '../lib/firefox.mjs';
 
 /**
@@ -25,7 +26,7 @@ async function look(page, path) {
     window.__csp = [];
     document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.effectiveDirective));
   });
-  await stubFanApi(page);
+  await mockFanApi(page);
   const fonts = [];
   page.on('request', (r) => {
     if (/\.woff2(\?|$)/.test(r.url())) fonts.push(r.url());
@@ -93,7 +94,7 @@ for (const path of PAGES) {
           await ctx.close();
           continue;
         }
-        await stubFanApi(page);
+        await mockFanApi(page);
         const read = () =>
           page.evaluate(() =>
             // 막은 아래에서 위로 옅어지는 --scrim 두 겹 그라데이션이다(ADR-0461 배너 넘기기). 글자는 그 막의 바로 아래 span이다

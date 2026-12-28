@@ -5,25 +5,14 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { mockCaseReplay } from '../mocks/forensics-api.mjs';
 
 const CASE_ID = '11111111-1111-7111-8111-111111111111';
 const EVENT_ID = 'evt-lumen-1';
 const IPC = readFileSync(fileURLToPath(new URL('../../../apps/forensics/src/entities/replay/model/fixtures/replay-investigation.ipc', import.meta.url)));
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-test.beforeEach(async ({ page }) => {
-  // 실제 S3·ops-svc 대신 응답 머리와 바이트만 진짜처럼 준다(F-04-17의 S3 대역).
-  await page.route('**/v1/ops/fraud-cases/*/replay-export*', (route) =>
-    route.fulfill({
-      status: 200,
-      headers: {
-        'content-type': 'application/vnd.apache.arrow.file',
-        'cache-control': 'no-store',
-      },
-      body: IPC,
-    }),
-  );
-});
+test.beforeEach(({ page }) => mockCaseReplay(page, IPC));
 
 test('FX-T5 ② [ASVS v5.0.0-1.1.2] 실제 무압축 Arrow IPC를 받아 Worker·Canvas 2D로 후보 화면을 그린다', async ({ page }) => {
   const workers = [];

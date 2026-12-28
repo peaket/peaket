@@ -176,7 +176,12 @@ async function openPage(browser, run, { viewport, cpuSlowdown = 1, prepare }) {
   if (cpuSlowdown > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuSlowdown });
   await prepare(page);
   watching = true;
-  return { page, cdp, close: () => context.close() };
+  const close = async () => {
+    // 닫는 중에 온 요청에는 답할 곳이 없다. 그 오류로 실행을 멈추지 않는다
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await context.close();
+  };
+  return { page, cdp, close };
 }
 
 /** 화면에서 한 번에 읽는 것: 자료 글, 그래프, 주소, 값이 없는 자리 */
@@ -388,7 +393,9 @@ async function runConsole(run, browser, stage) {
 
 async function runPartner(run, browser, stage) {
   const { PARTNER_API_ORIGIN } = await import('../budgets/partner-home.mjs');
-  const { PARTNER_PRODUCTION_ID, partnerLiveResponse } = await import('./partner-api.mjs');
+  const { routeToMsw } = await import('../mocks/msw-route.mjs');
+  const { signInPartner } = await import('../reflow/partner-api.mjs');
+  const { PARTNER_PRODUCTION_ID, partnerLiveHandlers } = await import('./partner-api.mjs');
   const { record } = run;
   const { plan } = record;
   const path = `/events/${PARTNER_PRODUCTION_ID}/live`;
@@ -397,12 +404,11 @@ async function runPartner(run, browser, stage) {
   const screen = await openPage(browser, run, {
     viewport: DESKTOP,
     async prepare(page) {
-      await page.route(`${PARTNER_API_ORIGIN}/**`, async (route) => {
-        const request = route.request();
-        const { pathname } = new URL(request.url());
-        const response = partnerLiveResponse({ method: request.method(), path: pathname, origin: request.headers().origin, nowMs: Date.now() });
-        await route.fulfill(response).catch(() => undefined); // 화면을 닫는 중이면 답할 곳이 없다
-        if (response.status === 200 && pathname.endsWith('/live-snapshot')) record.stream.delivered += 1;
+      // 세션 쿠키가 없으면 판매 현황 대신 로그인 화면이 뜬다
+      await signInPartner(page);
+      await routeToMsw(page, `${PARTNER_API_ORIGIN}/**`, partnerLiveHandlers());
+      page.on('response', (response) => {
+        if (response.status() === 200 && new URL(response.url()).pathname.endsWith('/live-snapshot')) record.stream.delivered += 1;
       });
       await page.goto(stage.origin + path, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.locator('svg.chart polyline.line').locator('visible=true').waitFor({ timeout: 60_000 });

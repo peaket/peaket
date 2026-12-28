@@ -5,8 +5,9 @@
 //   팬 API(api.peaket.example: 팬 계정 요약은 가짜 API의 계약 모양을 그대로 넘기고, 웹 푸시 등록·해제는 차례만 기록한다),
 //   앱 서버 로그아웃 POST /logout(identity가 없어 차례만 기록하고 303). 서버 쪽 차례·삭제는 core-svc 연결 시험(web-push-wiring.int.test.ts)이 실제 서버로 본다.
 import { test, expect } from '@playwright/test';
-import { APPS, HOST, MOCK_API_ORIGIN, portOf } from '../seed-css/apps.mjs';
-import { FAN_API_ORIGIN } from '../csp/pages.mjs';
+import { APPS, HOST, portOf } from '../seed-css/apps.mjs';
+import { http, HttpResponse } from 'msw';
+import { answerFromMockApi, mockFanApi } from '../mocks/fan-api.mjs';
 
 const WEB = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
 const WEB_KILL = `http://${HOST}:${Number(process.env.PEAKET_WEB_KILL_PORT ?? 4181)}`;
@@ -45,26 +46,19 @@ async function fixedPushService(context) {
 }
 
 /** 팬 API 대역: 계정 요약은 가짜 API 그대로, 웹 푸시 등록·해제는 기록, 그 밖은 503. log에 나간 차례를 남긴다 */
-async function fanApi(context, origin, log) {
-  const cors = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', vary: 'Origin' };
-  await context.route(`${FAN_API_ORIGIN}/**`, async (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname;
-    if (req.method() === 'OPTIONS') {
-      return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '' } });
-    }
-    if (path === '/v1/identity/me') {
-      const res = await fetch(`${MOCK_API_ORIGIN}${path}`);
-      return route.fulfill({ status: res.status, headers: { ...cors, 'content-type': res.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' }, body: Buffer.from(await res.arrayBuffer()) });
-    }
-    if (path.startsWith('/v1/push-subscriptions')) {
-      log.push(`${req.method()} ${path}`);
-      return req.method() === 'DELETE'
-        ? route.fulfill({ status: 204, headers: cors })
-        : route.fulfill({ status: 201, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ subscriptionKey: 'k'.repeat(43) }) });
-    }
-    return route.fulfill({ status: 503, headers: { ...cors, 'content-type': 'application/problem+json', 'cache-control': 'no-store' }, body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }) });
-  });
+async function fanApi(context, log) {
+  const record = (request) => log.push(`${request.method} ${new URL(request.url).pathname}`);
+  await mockFanApi(context, [
+    http.get('*/v1/identity/me', answerFromMockApi),
+    http.post('*/v1/push-subscriptions', ({ request }) => {
+      record(request);
+      return HttpResponse.json({ subscriptionKey: 'k'.repeat(43) }, { status: 201 });
+    }),
+    http.delete('*/v1/push-subscriptions/:subscriptionKey', ({ request }) => {
+      record(request);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ]);
 }
 
 const registrations = (page) => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname).sort());
@@ -82,7 +76,7 @@ test('FE-T43 기본 폭: 로그아웃하면 묻지 않고 티켓 화면 캐시�
   await context.grantPermissions(['notifications'], { origin: WEB });
   await fixedPushService(context);
   const log = [];
-  await fanApi(context, WEB, log);
+  await fanApi(context, log);
   await context.route(`${WEB}/logout`, (route) => {
     log.push(`${route.request().method()} /logout`);
     return route.fulfill({ status: 303, headers: { location: '/', 'clear-site-data': '"cache"' } });
@@ -136,7 +130,7 @@ test('FE-T43 기본 폭: 로그아웃하면 묻지 않고 티켓 화면 캐시�
 test('FE-T43 기본 폭: 월렛 킬 스위치는 /push/ 등록과 브라우저 구독을 남긴다', async ({ page, context }) => {
   await context.grantPermissions(['notifications'], { origin: WEB_KILL });
   await fixedPushService(context);
-  await fanApi(context, WEB_KILL, []);
+  await fanApi(context, []);
   await page.goto(`${WEB_KILL}/`);
   await subscribePush(page);
   await page.goto(`${WEB_KILL}/my/tickets`);
