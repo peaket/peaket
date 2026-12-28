@@ -95,11 +95,13 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   // 고객 취소 남용 표시(F-06-4 남은 몫, ADR-0422 결정 4, transfer-refund §7.1 '남용 표시'). purchase-svc 릴레이가 보낸다. 대상 = 계정 ID,
   // category CANCEL_COUNT, 확인 1영업일. 건을 처음 열면 남용 제한 쪽이 cs_lead 확인 승인 업무(BOOKING_RESTRICTION)를 만든다(받은 뒤 처리기)
   'ABUSE_FLAG',
+  // 굿즈 반품의 도착 확인이 늦은 건(ADR-0073, ADR-0628). core-svc shop이 보낸다. 대상 = 주문 항목 ID, category MERCH_RETURN, 결과 3영업일
+  'RETURN_DELAYED',
 ]);
 
 /**
  * 문의가 이어진 건(openapi createOpsCaseReply). 답변·진행 경과는 이 세 종류만 받는다.
- * DISPUTE는 문의 유형 SELLER_DISPUTE, MINOR_CONTRACT_CANCEL은 문의 유형 MINOR_CONTRACT_CANCEL로 접수된 건이다.
+ * DISPUTE는 문의 유형 SELLER_DISPUTE(category MERCH_RETURN은 굿즈 반품이라 문의가 없다. 판정은 isInquiryCase), MINOR_CONTRACT_CANCEL은 문의 유형 MINOR_CONTRACT_CANCEL로 접수된 건이다.
  */
 export const INQUIRY_LINKED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['INQUIRY', 'DISPUTE', 'MINOR_CONTRACT_CANCEL']);
 

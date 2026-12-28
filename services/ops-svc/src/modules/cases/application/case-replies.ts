@@ -7,7 +7,8 @@
 import { createHash } from 'node:crypto';
 import { ProblemError, idempotencyKeyReused } from '@peaket/platform';
 import type { AuditChain, AuditChainReader, AuditEntry } from '../../audit/index.js';
-import { INQUIRY_LINKED_KINDS, type CsActor, type CsCase } from '../domain/cs-case.js';
+import type { CsActor } from '../domain/cs-case.js';
+import { isInquiryCase } from '../domain/merch-return.js';
 import { SupportCaseCallError, type InquiryReplyKind, type SupportCaseReplyPort } from '../domain/support-case.js';
 import { isCsRole, type CsCases } from './cs-cases.js';
 
@@ -80,7 +81,7 @@ export class CaseReplies {
   async reply(actor: CsActor, caseId: string, requestId: string, kind: InquiryReplyKind, rawBody: string): Promise<Record<string, unknown>> {
     const c = await this.d.cases.visible(actor, caseId);
     if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', 403, '답변은 CS 담당자가 합니다');
-    if (!INQUIRY_LINKED_KINDS.has(c.kind)) throw problem('case-not-inquiry', 409, '문의가 이어진 건이 아닙니다');
+    if (!isInquiryCase(c)) throw problem('case-not-inquiry', 409, '문의가 이어진 건이 아닙니다');
     if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
 
     const body = normalizeReplyBody(rawBody);
@@ -180,4 +181,4 @@ export class CaseReplies {
 }
 
 /** 테스트·다른 조립이 쓰는 편의 함수: 이 건이 문의가 이어진 건인가 */
-export const isInquiryCase = (c: Pick<CsCase, 'kind'>): boolean => INQUIRY_LINKED_KINDS.has(c.kind);
+export { isInquiryCase };

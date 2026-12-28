@@ -6,7 +6,8 @@
 // - core를 못 읽으면 상세는 200이고 messages 칸이 없다('못 읽음'. 빈 배열은 '기록 없음'). 경고 한 줄에 건 ID와 gRPC 상태 이름만 남긴다.
 // - 계약 열거로 옮기지 못한 줄은 내보내지 않고 읽기 한 번에 경고 한 줄(건 ID·까닭)을 남긴다(시험 이의 2 감독 결정 ①).
 // 로그에는 본문·팬 계정 ID·관리 계정 ID·문의 ID를 싣지 않는다(docs/security/data-classification.md '고객 문의' 행).
-import { INQUIRY_LINKED_KINDS, type CsActor, type CsCase, type CsCaseDetailReader } from '../domain/cs-case.js';
+import type { CsActor, CsCase, CsCaseDetailReader } from '../domain/cs-case.js';
+import { isInquiryCase } from '../domain/merch-return.js';
 import { maskAccountNumbers } from '../domain/inquiry-masking.js';
 import { SupportCaseCallError, type SupportCaseMessage, type SupportCaseMessageAuthor, type SupportInquiryRecordPort } from '../domain/support-case.js';
 
@@ -35,7 +36,7 @@ export class InquiryRecordDetail implements CsCaseDetailReader {
   constructor(private readonly d: InquiryRecordDetailDeps) {}
 
   async read(c: CsCase, actor: CsActor): Promise<Record<string, unknown>> {
-    if (!INQUIRY_LINKED_KINDS.has(c.kind)) return {};
+    if (!isInquiryCase(c)) return {};
     let record: Awaited<ReturnType<SupportInquiryRecordPort['record']>>;
     try {
       record = await this.d.records.record({ inquiryId: c.targetRef, actedBy: actor.accountId });

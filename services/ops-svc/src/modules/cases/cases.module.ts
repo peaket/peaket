@@ -15,6 +15,9 @@ import { CS_CASE_DEADLINE_TICK_MS, CsCaseDeadlineTick } from './application/cs-c
 import { CsCaseDispatch } from './application/cs-case-dispatch.js';
 import { CsCases } from './application/cs-cases.js';
 import { ReclaimAppealCsCases } from './application/reclaim-appeal-cases.js';
+import { MerchReturnDecision } from './application/merch-return-decision.js';
+import { MerchReturnDetail } from './application/merch-return-detail.js';
+import type { MerchReturnsPort } from './domain/merch-return.js';
 import { InquiryRecordDetail } from './application/inquiry-record-detail.js';
 import { ReceiveCaseRequested } from './application/receive-case-requested.js';
 import { VerificationAppealDecision } from './application/verification-appeal-decision.js';
@@ -94,6 +97,8 @@ export interface CasesModuleOptions {
   readonly ticketReissue?: TicketIssueRequeue;
   /** 현장 확인 건의 대조 자료(ticket-svc gRPC, GAT-310). 없으면 상세는 '읽지 못함'이고 넘기기가 503이다 */
   readonly gateFlagReviews?: GateFlagReviews;
+  /** 굿즈 반품(core-svc gRPC, ADR-0628). 없으면 상세는 '읽지 못함'이고 판단이 503이다 */
+  readonly merchReturns?: MerchReturnsPort;
 }
 
 const CS_CASE_KIT = Symbol.for('peaket.ops.cs-case-kit');
@@ -111,6 +116,13 @@ function inquiryRecordReaders(supportCases: SupportCaseReplyPort | undefined, lo
   if (!hasInquiryRecord(supportCases)) return [];
   const reader = new InquiryRecordDetail({ records: supportCases, ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) });
   return [...INQUIRY_LINKED_KINDS].map((kind) => [kind, reader]);
+}
+
+/** 굿즈 반품 두 종류의 상세 칸. 분쟁(DISPUTE)은 문의에서 온 건도 있어 그때는 문의 기록을 읽는다 */
+function merchReturnReaders(o: CasesModuleOptions, logger?: PlatformLogger): Array<[CsCaseKind, CsCaseDetailReader]> {
+  const inquiry = new Map(inquiryRecordReaders(o.supportCases, logger)).get('DISPUTE');
+  const reader = new MerchReturnDetail({ ...(o.merchReturns ? { returns: o.merchReturns } : {}), ...(inquiry ? { inquiry } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) });
+  return [['DISPUTE', reader], ['RETURN_DELAYED', reader]];
 }
 
 /** 보낼 호출 배경 작업(10초 [가정]). 한 바퀴씩만 돌고(겹치지 않게) 실패해도 다음 바퀴에 다시 한다 */
@@ -204,6 +216,7 @@ export class CasesModule {
           inject: [CLOCK, { token: PLATFORM_LOGGER, optional: true }],
           useFactory: (clock: Clock, logger?: PlatformLogger) =>
             new CsCases({
+              ...(o.merchReturns ? { merchReturns: o.merchReturns } : {}),
               store: kit.store,
               clock,
               calendar: kit.calendar,
@@ -212,6 +225,7 @@ export class CasesModule {
               ...(inquiries ? { inquiries } : {}),
               detailReaders: new Map<CsCaseKind, CsCaseDetailReader>([
                 ...inquiryRecordReaders(o.supportCases, logger),
+                ...merchReturnReaders(o, logger),
                 ['FLAGGED', new EntryReviewDetail({ store: kit.store, ...(o.gateFlagReviews ? { reviews: o.gateFlagReviews } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) })],
                 ['ABUSE_FLAG', new HandedOverFromDetail(kit.store)],
                 ...(o.detailReaders ?? new Map<CsCaseKind, CsCaseDetailReader>()),
@@ -231,6 +245,12 @@ export class CasesModule {
               ...(o.supportCases ? { supportCases: o.supportCases } : {}),
               ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}),
             }),
+        },
+        {
+          provide: MerchReturnDecision,
+          inject: [CsCases, { token: PLATFORM_LOGGER, optional: true }],
+          useFactory: (cases: CsCases, logger?: PlatformLogger) =>
+            new MerchReturnDecision({ cases, ...(o.merchReturns ? { returns: o.merchReturns } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) }),
         },
         {
           provide: InquiryHold,

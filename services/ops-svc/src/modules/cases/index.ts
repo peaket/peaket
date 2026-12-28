@@ -32,6 +32,9 @@ export {
   weekendOnlyCalendar,
   type BusinessCalendar,
 } from './domain/business-calendar.js';
+export { isMerchReturnCase, MERCH_RETURN_CATEGORY, type MerchReturnFact, type MerchReturnsPort } from './domain/merch-return.js';
+export { MerchReturnDecision } from './application/merch-return-decision.js';
+export { GrpcMerchReturns } from './adapters/grpc-merch-returns.js';
 export { deadlinesOf, dueSoonAtOf, dueStateOf, type CsDueState } from './domain/case-deadlines.js';
 export { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue, type TicketIssueRequeueResult } from './domain/ticket-reissue.js';
 export { ReceiveCaseRequested, type CaseReceivedHook, type CaseRequestResult } from './application/receive-case-requested.js';

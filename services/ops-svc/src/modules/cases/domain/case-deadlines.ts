@@ -47,6 +47,9 @@ function ruleOf(kind: CsCaseKind, category: string): Rule | undefined {
     // d5 §7.6 '분쟁 접수'(경과 3영업일·결과 10영업일)·'양도 회수 실패'(분쟁 접수와 같다)
     case 'DISPUTE':
       return { progress: bd(3), result: bd(10) };
+    // 반품 처리 지연(POL-016 §1.4, ADR-0073): 판매자에게 확인을 요청하고 3영업일을 넘기면 CS가 인정한다
+    case 'RETURN_DELAYED':
+      return { result: bd(3) };
     // d5 §7.6 '미보고 스캐너'(진행 1영업일 안 파트너 확인 요청, 결과 3영업일)
     case 'SCANNER_UNREPORTED':
       return { progress: bd(1), result: bd(3) };

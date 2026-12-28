@@ -14,7 +14,6 @@ import type { AuditRecord } from '../../audit/index.js';
 import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { dueStateOf, type CsDueState } from '../domain/case-deadlines.js';
 import {
-  INQUIRY_LINKED_KINDS,
   CS_CASE_KINDS,
   CS_CASE_STATUSES,
   RESULT_NOTE_MAX,
@@ -33,6 +32,7 @@ import {
   type CsCaseStatus,
   type CsCaseStore,
 } from '../domain/cs-case.js';
+import { isInquiryCase, isMerchReturnCase, type MerchReturnsPort } from '../domain/merch-return.js';
 import { SupportCaseCallError, type SupportInquiryLifecyclePort } from '../domain/support-case.js';
 
 export interface CsCaseView {
@@ -60,6 +60,8 @@ export interface CsCasesDeps {
   readonly detailReaders?: ReadonlyMap<CsCaseKind, CsCaseDetailReader>;
   /** 문의가 이어진 건을 해결하면 core의 문의도 닫는다. 없으면(주소 없는 local·ci) 닫지 않는다 */
   readonly inquiries?: Pick<SupportInquiryLifecyclePort, 'closeInquiry'>;
+  /** 굿즈 반품 건을 닫기 전에 판단이 끝났는지 묻는다(ADR-0628). 없으면(주소 없는 local·ci) 닫지 못한다 */
+  readonly merchReturns?: Pick<MerchReturnsPort, 'find'>;
   readonly log?: { warn(obj: object, msg: string): void };
 }
 
@@ -152,12 +154,17 @@ function parseListQuery(q: CsCaseListQuery): { kind: CsCaseKind | undefined; sta
   return { kind: q.kind as CsCaseKind | undefined, status: q.status as CsCaseStatus | undefined, within, limit, after };
 }
 
-/** 이 판을 이 본문으로 고칠 수 있는지 차례대로 확인한다(판 → 해결 여부 → 상태 차례 → 메모). 받아들인 상태와 빈 글을 뺀 메모를 돌려준다 */
-function acceptedUpdateOf(c: CsCase, ifMatch: string | undefined, body: CsCaseUpdateBody): { status: CsCaseStatus; note: string | undefined } {
+/** 보낸 판이 지금 판이고 아직 해결하지 않은 건인가. @throws 428·412·409 */
+export function assertUpdatable(c: Pick<CsCase, 'version' | 'status'>, ifMatch: string | undefined): void {
   const version = parseIfMatch(ifMatch);
   if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
   if (version !== c.version) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
   if (c.status === 'RESOLVED') throw problem('case-already-resolved', 409, '이미 해결한 건입니다');
+}
+
+/** 이 판을 이 본문으로 고칠 수 있는지 차례대로 확인한다(판 → 해결 여부 → 상태 차례 → 메모). 받아들인 상태와 빈 글을 뺀 메모를 돌려준다 */
+function acceptedUpdateOf(c: CsCase, ifMatch: string | undefined, body: CsCaseUpdateBody): { status: CsCaseStatus; note: string | undefined } {
+  assertUpdatable(c, ifMatch);
   if (body.assignee === undefined && body.status === undefined && body.resultNote === undefined) throw problem('invalid-body', 400, '고칠 칸이 없습니다');
   const status = body.status ?? c.status;
   if (status !== c.status && !NEXT_STATUSES[c.status].includes(status)) throw problem('case-status-transition-invalid', 422, '지금 상태에서 바꿀 수 없는 상태입니다');
@@ -235,6 +242,7 @@ export class CsCases {
     if (c.kind === 'VERIFICATION_APPEAL' && body.status === 'RESOLVED') throw problem('case-action-not-applicable', 409, '이 건 종류에는 이 처리가 없습니다');
     const { status, note } = acceptedUpdateOf(c, ifMatch, body);
     const assignee = body.assignee === undefined ? c.assignee : await this.#assigneeOf(actor, c, body.assignee);
+    if (status === 'RESOLVED' && isMerchReturnCase(c)) await this.#assertReturnDecided(c);
     if (status === 'RESOLVED') await this.#closeInquiry(actor, c, body.inquiryGeneral === true);
     const nowMs = this.d.clock.now();
     const next: CsCase = {
@@ -274,7 +282,7 @@ export class CsCases {
    * 이미 닫힌 문의면 core가 그대로 둔다. 문의가 없으면(문의로 접수하지 않은 분쟁, 지운 문의) 건만 해결한다.
    */
   async #closeInquiry(actor: CsActor, c: CsCase, generalConfirmed: boolean): Promise<void> {
-    if (!this.d.inquiries || !INQUIRY_LINKED_KINDS.has(c.kind)) return;
+    if (!this.d.inquiries || !isInquiryCase(c)) return;
     try {
       await this.d.inquiries.closeInquiry({ requestId: `case-resolve:${c.caseId}`, inquiryId: c.targetRef, actedBy: actor.accountId, generalConfirmed });
     } catch (err) {
@@ -283,6 +291,18 @@ export class CsCases {
       this.d.log?.warn({ event: 'cs-case-inquiry-close-failed', caseId: c.caseId, code }, '문의를 닫지 못해 건을 해결하지 않았다');
       throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
     }
+  }
+
+  /** 판단이 남은 반품의 건을 그냥 닫으면 반품이 끝나지 않는다. 판매자가 그사이 도착을 확인했으면 닫을 수 있다 */
+  async #assertReturnDecided(c: CsCase): Promise<void> {
+    let fact: Awaited<ReturnType<MerchReturnsPort['find']>>;
+    try {
+      if (!this.d.merchReturns) throw new Error('core-svc 주소가 없다');
+      fact = await this.d.merchReturns.find(c.targetRef);
+    } catch {
+      throw problem('dependency-unavailable', 503, '반품 정보를 확인하지 못했습니다');
+    }
+    if (fact && fact.decisions.length > 0) throw problem('case-action-not-applicable', 409, '반품을 인정하거나 거절을 확정해 주세요');
   }
 
   async #assigneeOf(actor: CsActor, c: CsCase, raw: string | null): Promise<string | null> {

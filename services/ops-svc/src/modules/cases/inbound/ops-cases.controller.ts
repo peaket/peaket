@@ -6,13 +6,14 @@
 // 결정은 CS 담당자만 한다. Idempotency-Key(@Idempotent)·If-Match를 읽고 202에 해결한 새 판의 ETag를 싣는다.
 // 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
-import { CreateOpsCaseAbuseFlagHandoverResponse, CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, PutOpsCaseInquiryHoldResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
+import { CreateOpsCaseAbuseFlagHandoverResponse, CreateOpsCaseMerchReturnDecisionBody, CreateOpsCaseMerchReturnDecisionResponse, CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, PutOpsCaseInquiryHoldResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
 import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AbuseHandover } from '../application/abuse-handover.js';
 import { CsCases } from '../application/cs-cases.js';
 import { CaseReplies } from '../application/case-replies.js';
+import { MerchReturnDecision } from '../application/merch-return-decision.js';
 import { InquiryHold } from '../application/inquiry-hold.js';
 import { INQUIRY_RETENTION_HOLDS } from '../domain/support-case.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
@@ -78,6 +79,7 @@ export class OpsCasesController {
     @Optional() @Inject(TICKET_ISSUE_REQUEUE) private readonly ticketReissuePort?: TicketIssueRequeue,
     @Optional() private readonly abuseHandover?: AbuseHandover,
     @Optional() private readonly inquiryHold?: InquiryHold,
+    @Optional() private readonly merchReturnDecision?: MerchReturnDecision,
   ) {}
 
   @Get()
@@ -332,6 +334,27 @@ export class OpsCasesController {
     const out = await this.abuseHandover.handle(actorOf(me), caseId, ifMatch, parsed.data.reason);
     void reply.header('etag', etagOf(out.version));
     return out.result;
+  }
+
+  /** 굿즈 반품의 인정·거절 확정(ADR-0628). 판단을 core-svc에 적고 건을 해결한다 */
+  @Post(':caseId/merch-return-decision')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Roles(['cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 200: CreateOpsCaseMerchReturnDecisionResponse } })
+  async decideMerchReturn(
+    @Param('caseId') caseId: string,
+    @Body() body: unknown,
+    @CurrentPrincipal() me: Principal,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const parsed = CreateOpsCaseMerchReturnDecisionBody.strict().safeParse(body ?? {});
+    if (!parsed.success || parsed.data.reason.trim() === '') throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!this.merchReturnDecision) throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '반품 정보를 처리하지 못했습니다' });
+    const out = await this.merchReturnDecision.decide(actorOf(me), caseId, ifMatch, parsed.data);
+    void reply.header('etag', etagOf(out.version));
+    return out.view;
   }
 
   /** GAT-300 TICKET_NOT_ISSUED의 '다시 발권'(F-06-3 T3). cs_agent·cs_lead가 발권 큐의 다음 시도를 당긴다. 건은 유지한다. */

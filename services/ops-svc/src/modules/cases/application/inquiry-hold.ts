@@ -3,7 +3,8 @@
 // core가 표시를 가진다. 성공한 뒤 감사(CS_INQUIRY_HOLD_SET)에 누가 무엇으로 바꿨는지 남긴다. 표시를 풀면 다음 정비 때 지워질 수 있다.
 import { ProblemError } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/index.js';
-import { INQUIRY_LINKED_KINDS, type CsActor, type CsCaseStore } from '../domain/cs-case.js';
+import type { CsActor, CsCaseStore } from '../domain/cs-case.js';
+import { isInquiryCase } from '../domain/merch-return.js';
 import { SupportCaseCallError, type InquiryRetentionHold, type SupportInquiryLifecyclePort } from '../domain/support-case.js';
 import { isCsRole, parseIfMatch, type CsCases } from './cs-cases.js';
 
@@ -26,7 +27,7 @@ export class InquiryHold {
   async set(actor: CsActor, caseId: string, ifMatch: string | undefined, hold: InquiryRetentionHold | null): Promise<{ view: { hold: InquiryRetentionHold | null; purgeAt: string | null }; version: number }> {
     const c = await this.d.cases.visible(actor, caseId);
     if (!isCsRole(actor.role)) throw problem('case-update-not-allowed', 403, '보전 표시는 CS 담당자가 합니다');
-    if (!INQUIRY_LINKED_KINDS.has(c.kind)) throw problem('case-not-inquiry', 409, '문의가 이어진 건이 아닙니다');
+    if (!isInquiryCase(c)) throw problem('case-not-inquiry', 409, '문의가 이어진 건이 아닙니다');
     const version = parseIfMatch(ifMatch);
     if (version === null) throw problem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
     if (version !== c.version) throw stale();
