@@ -80,7 +80,7 @@ const PermissionChange = z
   })
   .passthrough();
 const PermissionChangePage = z.object({ items: z.array(PermissionChange), nextCursor: z.string().nullable() });
-const SessionSelf = z.object({ adminAccountId: z.string(), role: RoleEnum, displayName: z.string().nullable(), designations: z.array(DesignationEnum) }).passthrough();
+const SessionSelf = z.object({ adminAccountId: z.string(), role: RoleEnum, displayName: z.string().nullable(), emailMasked: z.string(), designations: z.array(DesignationEnum) }).passthrough();
 const NoBody = z.object({}).strict();
 
 /** 업무 오류(AdminAccountProblem)를 openapi Problem 응답으로 바꾼다. 그 밖의 오류는 그대로 올린다. */

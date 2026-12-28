@@ -169,8 +169,8 @@ async function post(body: unknown): Promise<ReauthResponse> {
   return r.data as ReauthResponse;
 }
 
-/** 재인증 동작(openapi OpsReauthPasswordStep act). 운영 명령은 OPS_COMMAND, 회차 취소·정산 확정 승인은 APPROVAL(control-tower §3, ADR-0206), 수사기관 자료 추출·승인은 AUTHORITY_DATA(control-tower §9, F-03-7), 내 패스키 등록·지우기는 ACCOUNT_SECURITY(identity §6, D25-30) */
-export type ReauthAct = 'OPS_COMMAND' | 'APPROVAL' | 'AUTHORITY_DATA' | 'ACCOUNT_SECURITY';
+/** 재인증 동작(openapi OpsReauthPasswordStep act). 운영 명령은 OPS_COMMAND, 회차 취소·정산 확정 승인은 APPROVAL(control-tower §3, ADR-0206), 수사기관 자료 추출·승인은 AUTHORITY_DATA(control-tower §9, F-03-7), 내 패스키 등록·지우기는 ACCOUNT_SECURITY(identity §6, D25-30), 관리 계정의 초대·역할·지정·삭제는 PERMISSION_CHANGE(authz-matrix §6) */
+export type ReauthAct = 'OPS_COMMAND' | 'APPROVAL' | 'AUTHORITY_DATA' | 'ACCOUNT_SECURITY' | 'PERMISSION_CHANGE';
 
 /**
  * 비밀번호·TOTP를 확인하고, 서버가 패스키 단계를 주면 브라우저 패스키 창을 띄워 마친다.

@@ -2,11 +2,12 @@
 // 비밀번호·loginStep·인증 앱 코드는 이 상태로만 두고 저장소·주소에 남기지 않는다(ASVS 3.3.4, frontend §4.1).
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import type { ReturnPlace } from '@/shared/lib/login-document';
 import type { LoginFailure } from './login';
 
 export type LoginStage = 'password' | 'totp' | 'locked' | 'protected' | 'no-role';
-/** 이 화면으로 돌아온 까닭. idle이면 처음 여는 로그인이다 */
-export type EndedReason = 'idle' | 'expired' | 'role-changed' | 'password-changed' | 'removed';
+/** 이 화면으로 돌아온 까닭. idle이면 처음 여는 로그인이고, expired는 유휴 만료, ended는 까닭을 모르는 세션 종료다(서버의 갱신 401이 까닭을 주지 않는다) */
+export type EndedReason = 'idle' | 'expired' | 'ended' | 'role-changed' | 'password-changed' | 'removed';
 
 /** 사람이 적은 값. 코드 칸은 만료 카드(1단계)와 2단계가 함께 쓰고, 이메일은 2단계·잠금 카드도 쓴다 */
 export interface LoginEntry {
@@ -24,6 +25,7 @@ export interface LoginProblem {
 function initialOf(notice: string | null): { stage: LoginStage; ended: EndedReason } {
   switch (notice) {
     case 'expired':
+    case 'ended':
     case 'role-changed':
     case 'password-changed':
     case 'removed':
@@ -37,7 +39,14 @@ function initialOf(notice: string | null): { stage: LoginStage; ended: EndedReas
 
 export type LoginFlow = ReturnType<typeof useLoginFlow>;
 
-export function useLoginFlow({ notice, clearHumanCheck }: { notice: string | null; clearHumanCheck(): void }) {
+interface LoginFlowOptions {
+  notice: string | null;
+  /** 로그인한 뒤 돌아갈 화면. 없으면 대시보드다 */
+  returnTo: ReturnPlace | null;
+  clearHumanCheck(): void;
+}
+
+export function useLoginFlow({ notice, returnTo, clearHumanCheck }: LoginFlowOptions) {
   const navigate = useNavigate();
   const [first] = useState(() => initialOf(notice));
   const [stage, setStage] = useState(first.stage);
@@ -73,6 +82,7 @@ export function useLoginFlow({ notice, clearHumanCheck }: { notice: string | nul
   return {
     stage,
     ended,
+    returnTo,
     entry,
     enter,
     loginStep,
@@ -83,7 +93,7 @@ export function useLoginFlow({ notice, clearHumanCheck }: { notice: string | nul
     busy,
     setBusy,
     back,
-    /** 잠금·역할 없음 카드에서 처음 로그인 카드로. 주소의 ?notice= 안내도 지운다 */
+    /** 다른 계정으로 로그인하려고 처음 로그인 카드로. 주소의 안내와 앞사람이 보던 화면도 지운다 */
     restart: () => {
       back();
       navigate('/login', { replace: true });

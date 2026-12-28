@@ -1,4 +1,5 @@
 // 로그인 단계마다의 입력 칸. 적은 값은 단계 전환이 지우므로 model/use-login-flow.ts가 갖는다.
+import { useState } from 'react';
 import type { LoginEntry } from '../model/use-login-flow';
 
 type OnChange = (name: keyof LoginEntry, value: string) => void;
@@ -43,30 +44,45 @@ export function PasswordFields({ email, password, onChange }: PasswordFieldsProp
   );
 }
 
-export interface TotpFieldProps {
+export interface CodeFieldProps {
   code: string;
   /** 만료 카드(1단계)에서는 넣지 않아도 된다 */
   required: boolean;
   onChange: OnChange;
 }
 
-export function TotpField({ code, required, onChange }: TotpFieldProps) {
+/** 2단계 코드 칸. 복구 코드에는 글자가 섞여 있어, 휴대폰에서 숫자판만 뜨지 않게 칸을 바꾼다 */
+export function CodeField({ code, required, onChange }: CodeFieldProps) {
+  const [isRecovery, setRecovery] = useState(false);
   return (
     <div className="field">
-      <label className="label" htmlFor="tp-otp">인증 앱의 6자리 코드</label>
+      <label className="label" htmlFor="tp-otp">{isRecovery ? '복구 코드' : '인증 앱의 6자리 코드'}</label>
       <input
-        className="otp-input is-focus"
+        className={isRecovery ? 'input' : 'otp-input is-focus'}
         id="tp-otp"
         type="text"
-        inputMode="numeric"
-        autoComplete="one-time-code"
+        inputMode={isRecovery ? 'text' : 'numeric'}
+        autoComplete={isRecovery ? 'off' : 'one-time-code'}
         maxLength={32}
         required={required}
         aria-describedby="tp-h"
         value={code}
         onChange={(e) => onChange('code', e.target.value)}
       />
-      <span className="hint" id="tp-h">휴대폰을 쓸 수 없으면 계정을 만들 때 받은 복구 코드로 로그인합니다.</span>
+      <span className="hint" id="tp-h">
+        {isRecovery ? '계정을 만들 때 받은 복구 코드 하나를 적습니다. 코드마다 한 번만 쓸 수 있습니다.' : '휴대폰을 쓸 수 없으면 계정을 만들 때 받은 복구 코드로 로그인합니다.'}
+      </span>
+      <button
+        className="btn btn-text"
+        type="button"
+        style={{ alignSelf: 'flex-start' }}
+        onClick={() => {
+          setRecovery((v) => !v);
+          onChange('code', '');
+        }}
+      >
+        {isRecovery ? '인증 앱 코드로 로그인' : '복구 코드로 로그인'}
+      </button>
     </div>
   );
 }

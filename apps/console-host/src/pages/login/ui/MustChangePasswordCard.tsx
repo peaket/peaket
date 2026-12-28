@@ -4,7 +4,14 @@ import { useEffect, useRef } from 'react';
 import { AuthCard } from './AuthCard';
 import { PasswordForm } from './PasswordForm';
 
-export function MustChangePasswordCard({ onChanged, onLogout, isLeaving }: { onChanged: () => void; onLogout: () => void; isLeaving: boolean }) {
+export interface MustChangePasswordCardProps {
+  onChanged: () => void;
+  onLogout: () => void;
+  isLeaving: boolean;
+  hasLogoutFailed: boolean;
+}
+
+export function MustChangePasswordCard({ onChanged, onLogout, isLeaving, hasLogoutFailed }: MustChangePasswordCardProps) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus?.({ preventScroll: true }), []);
   return (
@@ -24,10 +31,15 @@ export function MustChangePasswordCard({ onChanged, onLogout, isLeaving }: { onC
         onChanged={onChanged}
         secondaryAction={(busy) => (
           <button className="btn btn-outline" type="button" onClick={onLogout} disabled={busy || isLeaving}>
-            로그아웃
+            {hasLogoutFailed ? '로그아웃 다시 시도' : '로그아웃'}
           </button>
         )}
       />
+      {hasLogoutFailed ? (
+        <p className="t-sm" role="alert">
+          로그아웃하지 못했습니다. 아직 로그인된 상태입니다.
+        </p>
+      ) : null}
     </AuthCard>
   );
 }

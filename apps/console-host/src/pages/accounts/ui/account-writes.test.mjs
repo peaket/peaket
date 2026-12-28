@@ -1,7 +1,7 @@
 // SCR-064 초대·역할 변경·지정·세션 끊기를 실제로 누른다(SCR-064, ADR-0606). 재인증 뒤 이어지는 요청의 머리와, 다른 계정을 골랐을 때 남는 것을 본다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { done, held, nameOf, offline, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
+import { done, held, isOff, nameOf, offline, ok, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 import { hideTab, showTab } from '../../../shared/lib/test-focus.mjs';
 import { ACC1, ACC2, ACC3, APPROVAL, PROMOTER, SESSION1, account, accountDetail } from '../model/accounts.test.fakes.mjs';
 
@@ -12,7 +12,7 @@ const page = (items) => ok({ items, nextCursor: null });
 const NAMES = [[ACC1, '민호'], [ACC2, '수진'], [ACC3, '지우']];
 
 /** 두 계정이 있는 화면. 재인증은 부를 때마다 새 토큰을 준다 */
-async function openAccounts(t, routes = {}) {
+async function openAccounts(t, routes = {}, { url = '/accounts', wide = true } = {}) {
   let tokens = 0;
   const server = serverOf({
     'GET /v1/ops/auth/sessions/me': ok({ adminAccountId: 'admin-1', role: 'commander', displayName: '하늘', designations: [] }),
@@ -27,8 +27,8 @@ async function openAccounts(t, routes = {}) {
     ),
     ...routes,
   });
-  const s = await openConsolePage(t, { server, module: 'pages/accounts/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/accounts' });
-  await s.until(() => s.text().includes('권한 이력') && !s.text().includes('불러오는 중'), '계정');
+  const s = await openConsolePage(t, { server, module: 'pages/accounts/ui/ConnectedPage.tsx', name: 'ConnectedPage', url, wide });
+  await s.until(() => s.text().includes(wide || url !== '/accounts' ? '권한 이력' : '민호') && !s.text().includes('불러오는 중'), '계정');
   /** 제목이 이 글인 대화상자. 없으면 undefined */
   const dialog = (title) => s.all((n) => ['dialog', 'alertdialog'].includes(n.getAttribute('role'))).find((n) => textOf(n).includes(title));
   const field = (root, label) => {
@@ -106,18 +106,25 @@ test('SCR064 쓰기 ③ 재인증을 닫으면 보내지 않고 대화상자에 
   assert.equal(s.field(s.dialog('바꿀 역할'), '바꾸는 사유').value, '');
 });
 
-test('SCR064 쓰기 ④ 승인으로 넘어간 역할 변경의 안내는 상세를 다시 읽어도 남고, 다른 계정을 고르면 사라진다', async (t) => {
-  const s = await openAccounts(t, { [`PUT ${ONE}/role`]: done(202, { approvalId: APPROVAL }) });
+test('SCR064 쓰기 ④ commander 변경이 승인으로 넘어가면 승인 업무에서 읽은 대기 표시가 남고, 그동안 역할을 또 바꾸지 못한다', async (t) => {
+  let waiting = [];
+  const s = await openAccounts(t, {
+    [`PUT ${ONE}/role`]: () => ((waiting = [{ approvalId: APPROVAL, kind: 'COMMANDER_ROLE_CHANGE', targetRef: ACC1, requestedRole: 'commander', status: 'PENDING_APPROVAL' }]), done(202, { approvalId: APPROVAL })()),
+    'GET /v1/ops/approval-requests': () => page(waiting)(),
+  });
+  const WAITING = 'commander 변경 승인 대기';
+  assert.ok(!s.text().includes(WAITING));
   await s.askRole();
   await s.reauth();
-  const NOTICE = 'commander 역할 변경은 다른 commander의 승인을 기다립니다.';
-  assert.equal(s.server.count('GET', ONE), 2);
-  assert.ok(s.text().includes(NOTICE));
-  assert.ok(s.text().includes(`승인 업무로 넘겼습니다 (${APPROVAL})`));
+  assert.ok(s.text().includes(WAITING));
+  assert.ok(s.text().includes('승인 업무로 넘겼습니다'));
+  assert.ok(!s.text().includes(APPROVAL), '승인 ID를 글로 보였다');
+  assert.ok(isOff(s.button('역할 바꾸기')));
   await s.click(s.button('수진'));
-  assert.ok(!s.text().includes(NOTICE));
+  assert.ok(!s.text().includes(WAITING));
+  // 새로 고친 사람에게도 보인다: 화면이 기억한 것이 아니라 서버에서 읽는다
   await s.click(s.button('민호'));
-  assert.ok(!s.text().includes(NOTICE));
+  assert.ok(s.text().includes(WAITING));
 });
 
 test('SCR064 쓰기 ⑤ 초대는 재인증이 만료되면 새 토큰과 같은 멱등 키로 한 번 더 보내고, 초대한 계정을 그 탭에서 연다', async (t) => {
@@ -219,4 +226,133 @@ test('SCR064 쓰기 초대의 답을 듣지 못해 다시 보내면 같은 멱�
   const keys = s.writes('POST', LIST).map((c) => c.headers['idempotency-key']);
   assert.ok(keys.length >= 2);
   assert.equal(new Set(keys).size, 1);
+});
+
+/** 사유 창에 적고 보낸다(재인증까지) */
+async function sendReason(s, title, submit, reason = '대표 번호로 통화해 확인함') {
+  const box = () => s.dialog(title);
+  await s.change(box().querySelector('textarea'), reason);
+  await s.press(box(), submit);
+  await s.reauth();
+}
+
+for (const [what, over, button, title, reasonCode] of [
+  ['초대됨', { status: 'INVITED', totpEnrolled: false, inviteExpiresAt: '2026-10-15T05:00:00.000Z' }, '초대 다시 보내기', '초대 다시 보내기', 'RESEND'],
+  ['보호 잠금', { lockKind: 'PROTECT', lockReason: 'SECOND_FACTOR_FAILURES' }, '잠금 해제 = 재초대', '보호 잠금을 재초대로 풀기', 'PROTECT_LOCK'],
+  ['활성', {}, '재초대(분실)', '비밀번호·인증 앱을 잃은 계정 재초대', 'CREDENTIAL_LOST'],
+]) {
+  test(`SCR-064 재초대 ${what} 계정은 [${button}]이 ${reasonCode}와 사유를 재인증 토큰·멱등 키와 함께 보내고 초대됨으로 바뀐다`, async (t) => {
+    const server = { account: accountDetail(over) };
+    const s = await openAccounts(t, {
+      [`GET ${ONE}`]: () => ok(server.account)(),
+      [`POST ${ONE}/invitation`]: () => ok((server.account = accountDetail({ status: 'INVITED', totpEnrolled: false, sessions: [], version: 4 })))(),
+    });
+    await s.click(s.button(button));
+    await sendReason(s, title, reasonCode === 'RESEND' ? '초대 다시 보내기' : '재초대합니다');
+    const [sent, ...more] = s.writes('POST', `${ONE}/invitation`);
+    assert.equal(more.length, 0);
+    assert.deepEqual(JSON.parse(sent.body), { reasonCode, reason: '대표 번호로 통화해 확인함' });
+    assert.equal(sent.headers['x-reauth-token'], 'token-1');
+    assert.match(sent.headers['idempotency-key'], /^[0-9a-f-]{36}$/);
+    assert.equal(s.dialog(title), undefined);
+    assert.ok(s.button('초대 다시 보내기'));
+  });
+}
+
+test('SCR-064 재초대의 답을 듣지 못하면 실패라 하지 않고 사유를 둔 채 남으며, 다시 보내면 같은 멱등 키를 쓴다', async (t) => {
+  const s = await openAccounts(t, { [`POST ${ONE}/invitation`]: status(504, 'deadline-exceeded') });
+  await s.click(s.button('재초대(분실)'));
+  const TITLE = '비밀번호·인증 앱을 잃은 계정 재초대';
+  await sendReason(s, TITLE, '재초대합니다');
+  assert.match(textOf(s.dialog(TITLE)), /처리되었는지 알 수 없습니다/);
+  await s.press(s.dialog(TITLE), '재초대합니다');
+  await s.reauth();
+  const keys = s.writes('POST', `${ONE}/invitation`).map((c) => c.headers['idempotency-key']);
+  assert.equal(keys.length, 2);
+  assert.equal(new Set(keys).size, 1);
+});
+
+test('SCR-064 삭제는 사유와 재인증을 거쳐 보내고, 마치면 이름을 지운 안내와 이력만 남긴다', async (t) => {
+  const server = { account: accountDetail() };
+  const s = await openAccounts(t, {
+    [`GET ${ONE}`]: () => ok(server.account)(),
+    [`POST ${ONE}/removal`]: () => ok((server.account = accountDetail({ status: 'REMOVED', displayName: null, emailMasked: '', sessions: [], removedAt: '2026-10-16T05:00:00.000Z' })))(),
+  });
+  await s.click(s.button('계정 삭제'));
+  assert.ok(isOff(s.dialog('계정을 삭제할까요?').querySelectorAll('button').find((b) => nameOf(b) === '계정 삭제하기')), '사유 없이 누를 수 있다');
+  await sendReason(s, '계정을 삭제할까요?', '계정 삭제하기', '퇴직');
+  const [sent] = s.writes('POST', `${ONE}/removal`);
+  assert.deepEqual([JSON.parse(sent.body), sent.headers['x-reauth-token'], sent.headers['idempotency-key']], [{ reason: '퇴직' }, 'token-1', undefined]);
+  assert.ok(s.text().includes('삭제된 계정'));
+  assert.ok(s.text().includes('인증 수단을 지웠습니다'));
+  assert.equal(s.buttons('역할 바꾸기').length, 0);
+  assert.ok(s.text().includes('권한 이력'));
+});
+
+test('SCR-064 마지막 파트너 관리자의 삭제가 거절되면 까닭을 창에 보이고 사유를 남긴다', async (t) => {
+  const s = await openAccounts(t, { [`GET ${ONE}`]: ok(accountDetail({ role: 'partner_admin', group: 'PARTNER', promoterId: PROMOTER })), [`POST ${ONE}/removal`]: status(409, 'last-partner-admin') });
+  await s.click(s.button('계정 삭제'));
+  await sendReason(s, '계정을 삭제할까요?', '계정 삭제하기', '계약 끝');
+  assert.match(textOf(s.dialog('계정을 삭제할까요?')), /파트너 관리자가 1명 이상 있어야 합니다/);
+  assert.equal(s.dialog('계정을 삭제할까요?').querySelector('textarea').value, '계약 끝');
+});
+
+test('SCR-064 할 수 없는 일은 끄고 까닭을 글로 보인다', async (t) => {
+  const s = await openAccounts(t, { [`GET ${ONE}`]: ok(accountDetail({ role: 'commander' })), 'GET /v1/ops/auth/sessions/me': ok({ adminAccountId: 'admin-1', role: 'operator', displayName: '하늘', designations: [] }) });
+  for (const label of ['재초대(분실)', '역할 바꾸기', '지정 관리', '계정 삭제']) assert.ok(isOff(s.button(label)), label);
+  assert.ok(s.text().includes('운영자·CS 계정은 commander가 다룹니다'));
+  assert.ok(!isOff(s.button('모든 세션 강제 종료')));
+});
+
+test('SCR-064 휴대폰은 목록을 먼저 보이고, 상세에서 세션만 끊을 수 있다. 나머지는 큰 화면 안내다', async (t) => {
+  const s = await openAccounts(t, { [`DELETE ${ONE}/sessions`]: status(204) }, { wide: false });
+  assert.equal(s.server.count('GET', ONE), 0, '고르기 전에 상세를 읽었다');
+  assert.equal(s.buttons('초대 보내기').length, 0);
+  await s.click(s.buttons(/민호/)[0]);
+  await s.until(() => s.text().includes('권한 이력') && !s.text().includes('불러오는 중'), '상세');
+  for (const label of ['역할 바꾸기', '계정 삭제', '재초대(분실)']) assert.equal(s.buttons(label).length, 0, label);
+  assert.ok(s.text().includes('이 작업은 태블릿이나 데스크톱에서 합니다'));
+  await s.click(s.button('모든 세션 강제 종료'));
+  await s.press(s.dialog('세션을 강제 종료할까요?'), '강제 종료');
+  assert.deepEqual(s.server.writes(), [`DELETE ${ONE}/sessions`]);
+});
+
+test('SCR-064 주소로 바로 연 파트너 계정은 파트너 탭에서 상세를 보인다', async (t) => {
+  const partner = accountDetail({ adminAccountId: ACC3, displayName: '지우', group: 'PARTNER', role: 'partner_admin', promoterId: PROMOTER });
+  const s = await openAccounts(t, { [`GET ${LIST}/${ACC3}`]: ok(partner) }, { url: `/accounts/${ACC3}` });
+  await s.until(() => s.text().includes('(주)스텔라'), '파트너 상세');
+  assert.equal(s.button('파트너 계정').getAttribute('aria-selected'), 'true');
+  assert.ok(s.server.calls.filter((c) => c.path === LIST).every((c) => c.query.includes('group=PARTNER')), '모르는 채 다른 탭의 목록을 읽었다');
+});
+
+test('SCR-064 상태로 거른 채 초대해도 새 계정이 목록에 보이고, 파트너사 목록을 읽지 못하면 ID를 적게 하지 않고 다시 읽는다', async (t) => {
+  const invited = account({ adminAccountId: ACC3, displayName: '지우', group: 'PARTNER', role: 'partner_admin', status: 'INVITED', promoterId: PROMOTER });
+  const s = await openAccounts(t, { 'GET /v1/ops/promoters': status(403), [`POST ${LIST}`]: done(201, invited), [`GET ${LIST}/${ACC3}`]: ok(accountDetail(invited)) });
+  s.server.routes[`GET ${LIST}`] = (req) => page(req.query.includes('group=PARTNER') && !req.query.includes('status=') ? [invited] : [account()])();
+  await s.change(s.all((n) => n.id === 'acc-status')[0], 'ACTIVE');
+  await s.click(s.button('초대 보내기'));
+  const box = () => s.dialog('관리 계정 초대');
+  await s.change(s.field(box(), '업무 이메일'), 'jiwoo@stella.example');
+  await s.change(s.field(box(), '표시 이름'), '지우');
+  await s.change(s.field(box(), '역할'), 'partner_admin');
+  assert.ok(textOf(box()).includes('파트너사 목록을 불러오지 못했습니다'));
+  s.server.routes['GET /v1/ops/promoters'] = page([{ promoterId: PROMOTER, legalName: '(주)스텔라' }]);
+  await s.press(box(), '다시 불러오기');
+  await s.change(s.field(box(), '소속 파트너'), PROMOTER);
+  await s.press(box(), '초대 링크 보내기');
+  await s.reauth();
+  assert.equal(s.all((n) => n.id === 'acc-status')[0].value, 'ALL');
+  assert.equal(s.button('지우').getAttribute('aria-current'), 'true');
+});
+
+test('SCR-064 재인증 창은 칸에서 Enter로 보낸다', async (t) => {
+  const s = await openAccounts(t, { [`PUT ${ONE}/role`]: ok(account({ role: 'viewer', version: 4 })) });
+  await s.askRole();
+  const box = () => s.dialog('권한을 바꾸기 전에');
+  await s.change(s.field(box(), '비밀번호'), 'correct horse battery');
+  await s.change(s.field(box(), '인증 앱의 6자리 코드'), '123456');
+  s.field(box(), '인증 앱의 6자리 코드').focus();
+  await s.key('Enter');
+  assert.equal(JSON.parse(s.writes('POST', REAUTH)[0].body).act, 'PERMISSION_CHANGE');
+  assert.equal(s.writes('PUT', `${ONE}/role`).length, 1);
 });

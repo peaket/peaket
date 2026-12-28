@@ -15,6 +15,7 @@ export const AdminSessionSelf = zod.object({
   "adminAccountId": zod.string().optional(),
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
   "displayName": zod.string().nullish(),
+  "emailMasked": zod.string().optional().describe('가린 업무 이메일(앞 2자 + *** + @ 뒤). 내 계정 화면이 누구로 로그인했는지 보인다(SCR-028, 2026-12-28)'),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정. 메뉴를 그릴 때만 쓴다')
 }).describe('GET /v1/ops/auth/sessions/me의 응답(추천 적용 2026-10-31, ADR-0171)')
 

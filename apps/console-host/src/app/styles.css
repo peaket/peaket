@@ -471,7 +471,8 @@
     gap: 16px;
     align-items: start;
   }
-  .cs-cancel-notice {
+  .cs-cancel-notice,
+  .sr-notice {
     position: sticky;
     top: 8px;
     z-index: 5;
@@ -499,6 +500,72 @@
   .cs-cancel-row[aria-current="page"] {
     border-color: var(--border-primary);
     background: var(--primary-subtle);
+  }
+  /* 판매 승인(SCR-048, d5 §7.9)과 검색 이름 관리: 휴대폰은 한 열, 태블릿 이상은 왼쪽 목록·오른쪽 확인 패널 */
+  .sr-desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  /* 좁은 왼쪽 열에서도 상태 고르기가 넘치지 않게 줄을 바꾼다 */
+  .sr-desk .seg,
+  .cs-cancel-desk .seg {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .sr-desk .seg-item,
+  .cs-cancel-desk .seg-item {
+    flex: 1 1 auto;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+  .sr-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sr-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .sr-row:hover {
+    background: var(--surface-muted);
+  }
+  .sr-row[aria-current="page"] {
+    border-color: var(--border-primary);
+    background: var(--primary-subtle);
+  }
+  .sr-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .sr-facts {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 8px 12px;
+    margin: 0;
+  }
+  .sr-facts dt {
+    color: var(--text-muted);
+  }
+  .sr-facts dd {
+    overflow-wrap: anywhere;
   }
   /* 사유는 길어서 오른쪽으로 붙이지 않고 왼쪽부터 읽게 한다 */
   .cs-cancel-facts dd {
@@ -625,7 +692,8 @@
     .cs-inbox-table {
       display: block;
     }
-    .cs-cancel-desk {
+    .cs-cancel-desk,
+    .sr-desk {
       grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr);
     }
     .cs-approvals-layout {
@@ -637,6 +705,131 @@
     .cs-cancel-layout {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+  }
+
+  /* 관리 계정(SCR-064): 표는 좁으면 옆으로 밀고, 할 수 있는 일은 단추와 설명을 한 줄에 둔다 */
+  .accounts-table {
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+  .accounts-table :is(th, td) {
+    white-space: nowrap;
+  }
+  .accounts-name {
+    margin-right: 6px;
+    padding: 0;
+    font-weight: 700;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    background: none;
+    border: 0;
+  }
+  .accounts-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+  }
+  .accounts-cards .card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 12px;
+    text-align: left;
+  }
+  .accounts-commands {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .accounts-commands li {
+    display: grid;
+    grid-template-columns: 148px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+  }
+
+  /* 정산 지급(SCR-049): 결제사 잔액 칸, 정산서 거르기, 긴 정산서 상세 */
+  .payout-balances {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 12px;
+  }
+  .payout-filter {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px 12px;
+    align-items: end;
+  }
+  .payout-filter > label.row {
+    min-height: 40px;
+  }
+  .payout-target {
+    display: block;
+    min-width: 140px;
+  }
+  .payout-nowrap {
+    white-space: nowrap;
+  }
+  .payout-dialog {
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
+
+  /* 공지 관리(SCR-068): 템플릿 문구 칸, 홈 구성의 줄과 배너 그림·미리보기 */
+  .notice-texts {
+    min-width: 240px;
+    overflow-wrap: anywhere;
+  }
+  .home-item {
+    gap: 8px;
+  }
+  .home-item + .home-item {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .home-productions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .home-banner-image {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1240 / 400;
+    object-fit: cover;
+    background: var(--surface-muted);
+    border-radius: var(--r-md);
+  }
+  .home-preview-slides {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+  }
+  .home-preview-slide {
+    display: flex;
+    flex: 0 0 min(260px, 90%);
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    background: var(--surface-muted);
+    border-radius: var(--r-lg);
+  }
+
+  /* 정산 지급·파트너사·공지 관리: 긴 설명 옆에서도 단추가 머리 오른쪽에 남고, 결과 알림은 아래로 내려가 있어도 위에 보인다 */
+  .page-head-text {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+  .desk-notice {
+    position: sticky;
+    top: 8px;
+    z-index: 5;
   }
 
   /* 팬 조회의 승인 업무 만들기 대화상자: 칸이 많아 화면보다 길면 안에서 스크롤한다 */

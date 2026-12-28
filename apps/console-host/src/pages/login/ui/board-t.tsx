@@ -4,7 +4,7 @@ import { ConnectedSecurity } from './ConnectedSecurity';
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Overlay } from '@/shared/ui/Overlay';
-import { BOARD_ME, designationNames, type MeView } from './me';
+import { BOARD_ME, designationNames, jobsOf, type MeView } from './me';
 import type { MePrefs } from './prefs';
 
 const prevent = (e: FormEvent) => e.preventDefault();
@@ -842,11 +842,11 @@ export function MeT({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
                     <dd style={{ textAlign: "left" }}>{designations.join(' · ')}</dd>
                   </>
                 ) : null}
-                {me.role === 'commander' ? (
+                {jobsOf(me.role) ? (
                   <>
                     <dt>쓸 수 있는 일</dt>
                     <dd style={{ textAlign: "left", fontWeight: "400" }}>
-                      대시보드 읽기·결정 기록 · 명령 3·11 1인 실행 · 2인 명령 요청과 승인 · 법정 조치 실행과 보안 사고 판단 · 승인 업무 2인 승인 · 회차 취소 판정
+                      {jobsOf(me.role)}
                     </dd>
                   </>
                 ) : null}

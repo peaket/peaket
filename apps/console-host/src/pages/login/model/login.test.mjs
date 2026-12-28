@@ -78,7 +78,7 @@ test('SCR-028 ② 2단계 성공 뒤 /me의 역할·이름·지정을 호스트 
   api.install();
   api.on('POST', SESSIONS, (req) => (req.body.loginStep ? json(200, { next: 'DONE' }) : json(200, { next: 'TOTP', loginStep: STEP, expiresInSeconds: 300 })));
   api.on('GET', ME, () =>
-    json(200, { adminAccountId: 'acc-1', role: 'commander', displayName: '수진', designations: ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER', 'UNKNOWN'] }),
+    json(200, { adminAccountId: 'acc-1', role: 'commander', displayName: '수진', emailMasked: 'su***@ops.peaket.example', designations: ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER', 'UNKNOWN'] }),
   );
   const stored = [];
   const moved = [];
@@ -95,7 +95,7 @@ test('SCR-028 ② 2단계 성공 뒤 /me의 역할·이름·지정을 호스트 
     {
       name: '수진',
       initial: '수',
-      email: EMAIL,
+      email: 'su***@ops.peaket.example',
       role: 'commander',
       designations: ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER'],
     },

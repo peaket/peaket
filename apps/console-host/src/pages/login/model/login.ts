@@ -10,6 +10,7 @@ import { ensureConsoleApi } from '@/shared/api';
 import { forgetSession } from '@peaket/api-client/query/session';
 import { PASSWORD_CHANGE_REQUIRED } from '@/shared/api/password-gate';
 import { readNewOpsSession } from '@/shared/api/session-query';
+import { markSessionTouched } from '@/shared/lib/session-clock';
 import type { LoginState } from '../states';
 
 /** 실패를 그릴 화면 상태(보드 SCR-028의 상태 이름)와 우리 문구 */
@@ -48,7 +49,7 @@ const MESSAGE = {
   humanCheck: '사람 확인을 마친 뒤 다시 시도해 주세요',
   invalidInput: '입력한 값을 확인해 주세요',
   network: '서버에 닿지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요',
-  config: '관제 API 주소가 설정되지 않았습니다',
+  config: '지금은 로그인할 수 없습니다. 관리자에게 알려 주세요',
   noRole: '로그인은 되었지만 이 계정에는 관제 역할이 없습니다. 계정·세션 관리를 맡은 운영자에게 역할을 요청해 주세요',
   ended: '세션이 끝났습니다. 비밀번호와 인증 앱 코드로 다시 로그인해 주세요',
   unexpected: '로그인 응답을 알아보지 못했습니다. 잠시 뒤 다시 시도해 주세요',
@@ -160,12 +161,13 @@ export async function submitTotp(input: { loginStep: string; code: string }): Pr
 }
 
 /**
- * 2단계를 마친 뒤 세션을 읽어 호스트 저장소에 넣고 대시보드로 보낸다(layout의 셸이 그 값을 그린다).
+ * 2단계를 마친 뒤 세션을 읽어 호스트 저장소에 넣고 화면을 옮긴다. 갈 곳은 대시보드이고, 돌아갈 화면이 있으면 부르는 쪽이 바꾼다.
  * /me가 401이면 세션이 끝난 것이라 '유휴 만료' 카드로 돌려보낸다. 관제 역할이 없으면 '역할 없음' 카드다.
  */
-export async function completeLogin(input: { loginStep: string; code: string; email: string }, io: LoginIo): Promise<{ kind: 'done' } | LoginFailure> {
+export async function completeLogin(input: { loginStep: string; code: string }, io: LoginIo): Promise<{ kind: 'done' } | LoginFailure> {
   const second = await submitTotp({ loginStep: input.loginStep, code: input.code });
   if (second.kind === 'fail') return second;
+  markSessionTouched();
   // 앞 세션에서 받아 둔 값을 버린다. 다른 사람의 값이 새 화면에 보이지 않게
   forgetSession();
   const me = await readNewOpsSession();
@@ -183,7 +185,7 @@ export async function completeLogin(input: { loginStep: string; code: string; em
     io.setSession(null);
     return fail('TOTP 단계', me.status === 0 ? MESSAGE.network : MESSAGE.unexpected, me.status, me.type);
   }
-  const operator = operatorOfSession(me.session, input.email.trim());
+  const operator = operatorOfSession(me.session);
   if (!operator) {
     io.setSession(null);
     return fail('역할 없음', MESSAGE.noRole, 200, 'role-not-allowed');

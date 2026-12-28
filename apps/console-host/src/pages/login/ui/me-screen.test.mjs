@@ -51,6 +51,17 @@ test('SCR-028 내 계정(태블릿·휴대폰)도 같은 서버 세션 값을 �
   }
 });
 
+test('SCR-028 쓸 수 있는 일은 역할마다 한 줄이고 세 배치에서 같다', async () => {
+  const { jobsOf } = await import('./me.ts');
+  const roles = ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'];
+  assert.equal(new Set(roles.map(jobsOf)).size, roles.length);
+  for (const role of roles) {
+    for (const [component, v] of [[MeD, valsD('기본')], [MeT, valsT('기본')], [MeM, valsM('기본')]]) {
+      assert.ok(textOf(render(component, { v, prefs, me: { ...ME, role } })).includes(jobsOf(role)), role);
+    }
+  }
+});
+
 test('SCR-028 실제 화면은 세 배치 모두 견본 보안 설정·기기 값과 눌러도 반응 없는 단추를 그리지 않고, 보드는 그대로다', () => {
   const SAMPLE = ['09/30', '10/14', '8개 남음', '이 기기에서 로그아웃', '업무용 노트북', '업무용 휴대폰', '업무용 태블릿', '관제실 단말'];
   for (const [name, component, v] of [

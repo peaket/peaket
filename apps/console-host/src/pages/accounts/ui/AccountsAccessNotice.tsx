@@ -24,7 +24,7 @@ export function AccountsAccessNotice({ access, role, errorText }: AccountsAccess
       return (
         <section className="widget" role="alert">
           <h1 className="t-xl">{TITLE}</h1>
-          <p className="t-sm muted">관제 API 주소가 설정되지 않아 관리 계정을 부를 수 없습니다. 빌드의 `PEAKET_OPS_API_ORIGIN`을 확인해 주세요.</p>
+          <p className="t-sm muted">지금은 관리 계정을 불러올 수 없습니다. 콘솔 관리자에게 알려 주세요.</p>
         </section>
       );
     case 'login':

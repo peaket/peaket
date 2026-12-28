@@ -3,7 +3,7 @@
 // 실패·잠금·역할 없음·세션 종료는 보드의 상태 이름과 같은 카드로 옮긴다(계약에 있는 코드만, model/login.ts).
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router';
-import { isForeignDocument, openDocument } from '@/shared/lib/login-document';
+import { isForeignDocument, openDocument, returnPlaceOf } from '@/shared/lib/login-document';
 import { useDocumentTitle } from '@/shared/lib/title';
 import { useLoginFlow } from '../model/use-login-flow';
 import { useHumanCheck } from './HumanCheck';
@@ -14,7 +14,7 @@ export function ConnectedLogin() {
   const [params] = useSearchParams();
   // 동의는 단계를 오가도 남아야 해서 1단계 부품이 아니라 화면이 갖는다
   const human = useHumanCheck();
-  const flow = useLoginFlow({ notice: params.get('notice'), clearHumanCheck: human.clear });
+  const flow = useLoginFlow({ notice: params.get('notice'), returnTo: returnPlaceOf(params.get('next')), clearHumanCheck: human.clear });
   useDocumentTitle('운영자 로그인');
 
   // 다른 화면에서 앱 안 이동으로 왔으면 문서를 새로 연다. 로그인 문서만 사람 확인 도구를 띄울 수 있는 CSP를 받는다(ADR-0590)

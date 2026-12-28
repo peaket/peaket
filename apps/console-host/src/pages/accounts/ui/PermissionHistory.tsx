@@ -40,9 +40,12 @@ function HistoryBody({ read }: Pick<PermissionHistoryProps, 'read'>) {
   }
   if (!read.data) {
     return (
-      <p className="t-sm" role="alert">
-        {accountProblemText(read.error)}
-      </p>
+      <div className="row wrap" style={{ gap: 8 }} role="alert">
+        <p className="t-sm">{accountProblemText(read.error)}</p>
+        <button className="btn btn-outline btn-sm" type="button" onClick={() => void read.refetch()}>
+          다시 불러오기
+        </button>
+      </div>
     );
   }
   if (read.data.length === 0) return <p className="t-sm muted">권한 변경 이력이 없습니다.</p>;

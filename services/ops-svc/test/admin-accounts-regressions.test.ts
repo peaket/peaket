@@ -119,6 +119,27 @@ describe('RV-05·06·07 관리 계정 REST 고침', () => {
   });
 });
 
+describe('SCR-064 권한 변경 내역과 내 세션', () => {
+  test('SCR-064 ① 초대한 사람의 권한 변경 내역에는 자기가 초대받은 것처럼 뜨지 않고, 초대받은 계정의 내역에는 초대가 뜬다', async () => {
+    const invited = await send('POST', '/v1/ops/admin-accounts', COMMANDER, { email: 'scr064@peaket.example', displayName: '도윤', role: 'viewer' });
+    expect(invited.statusCode, invited.payload).toBe(201);
+    const actionsOf = async (id: string) => {
+      const r = await send('GET', `/v1/ops/admin-accounts/${id}/permission-changes`, COMMANDER);
+      expect(r.statusCode, r.payload).toBe(200);
+      return (json(r).items as { action: string }[]).map((c) => c.action);
+    };
+    expect(await actionsOf(String(json(invited).adminAccountId))).toEqual(['INVITED']);
+    expect(await actionsOf(COMMANDER)).toEqual([]);
+  });
+
+  test('SCR-028 ② 내 세션 답은 가린 업무 이메일만 싣고 원문은 싣지 않는다', async () => {
+    const r = await send('GET', '/v1/ops/auth/sessions/me', OPERATOR);
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(json(r)).toMatchObject({ adminAccountId: OPERATOR, emailMasked: admin.accounts.get(OPERATOR)!.emailMasked });
+    expect(json(r)).not.toHaveProperty('email');
+  });
+});
+
 describe('W12P-02 관리 계정 역할 변경 사유', () => {
   test('W12P-02 ① 역할 변경 본문 사유가 공백뿐이면 400 invalid-body이고 identity를 부르지 않으며 역할도 그대로다', async () => {
     const target = '0194b045-0000-7000-8000-000000004031';

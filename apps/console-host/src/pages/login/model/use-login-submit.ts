@@ -17,8 +17,8 @@ export interface HumanCheckGate {
 function useFinishLogin(flow: LoginFlow) {
   const setSession = useHostStore((s) => s.setSession);
   return async (loginStep: string) => {
-    const { code, email } = flow.entry;
-    const r = await completeLogin({ loginStep, code, email }, { setSession, navigate: openDocument });
+    const { code } = flow.entry;
+    const r = await completeLogin({ loginStep, code }, { setSession, navigate: (home) => openDocument(flow.returnTo?.path ?? home) });
     if (r.kind === 'fail') flow.fail(r);
   };
 }

@@ -47,8 +47,10 @@ const shellScreens: RouteObject[] = [
   { path: 'research-exports', lazy: () => import(/* webpackChunkName: "scr-069-research" */ '@/pages/research-export').then((m) => ({ Component: m.Page })) },
   // SCR-064 관리 계정·세션 관리
   { path: 'accounts', lazy: () => import(/* webpackChunkName: "scr-064" */ '@/pages/accounts').then((m) => ({ Component: m.Page })) },
+  { path: 'accounts/:accountId', lazy: () => import(/* webpackChunkName: "scr-064" */ '@/pages/accounts').then((m) => ({ Component: m.Page })) },
   // SCR-065 파트너사·계약 관리
   { path: 'partners', lazy: () => import(/* webpackChunkName: "scr-065" */ '@/pages/partners').then((m) => ({ Component: m.Page })) },
+  { path: 'partners/:promoterId', lazy: () => import(/* webpackChunkName: "scr-065" */ '@/pages/partners').then((m) => ({ Component: m.Page })) },
   // SCR-066 팬 조회
   { path: 'customers', lazy: () => import(/* webpackChunkName: "scr-066" */ '@/pages/customers').then((m) => ({ Component: m.Page })) },
   { path: 'customers/:accountId', lazy: () => import(/* webpackChunkName: "scr-066" */ '@/pages/customers').then((m) => ({ Component: m.Page })) },

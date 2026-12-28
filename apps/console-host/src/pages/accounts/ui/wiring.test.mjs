@@ -17,8 +17,8 @@ test('SCR064_ 실제 경로는 연결 화면을 쓰고 디자인 보드는 ?stat
   assert.match(connected, /useQuery\(\{ \.\.\.accountDetailQuery\(/);
   assert.match(connected, /useInfiniteQuery\(\{ \.\.\.permissionChangesQuery\(/);
   assert.match(connected, /useQuery\(\{ \.\.\.promotersQuery\(/);
-  for (const dialog of ['InviteDialog', 'RoleDialog', 'DesignationDialog', 'EndSessionsDialog', 'ReauthDialog']) assert.match(connected, new RegExp(`<${dialog}\\b`), `${dialog}를 그리지 않는다`);
-  assert.match(connected, /<AccountWorkspace key=\{list\.selectedId\}/, '고른 계정마다 새로 열지 않는다');
+  for (const dialog of ['InviteDialog', 'RoleDialog', 'DesignationDialog', 'EndSessionsDialog', 'ReinviteDialog', 'RemovalDialog', 'ReauthDialog']) assert.match(connected, new RegExp(`<${dialog}\\b`), `${dialog}를 그리지 않는다`);
+  assert.match(connected, /<AccountWorkspace\s+key=\{selectedId\}/, '고른 계정마다 새로 열지 않는다');
 });
 
 test('SCR064_ 읽기 경로는 계약의 목록·상세·권한 이력·파트너사 호출을 쓴다', () => {
@@ -32,22 +32,12 @@ test('SCR064_ 읽기 경로는 계약의 목록·상세·권한 이력·파트�
 
 test('SCR064_ 쓰기 경로는 역할 변경 If-Match·권한 변경 재인증·초대 멱등 키를 그대로 쓴다', () => {
   const src = read('../model/account-actions.ts');
-  for (const name of ['putOpsAdminAccountRole', 'createOpsAdminAccount', 'deleteOpsAdminAccountSessions', 'deleteOpsAdminAccountSession']) {
+  for (const name of ['putOpsAdminAccountRole', 'createOpsAdminAccount', 'createOpsAdminAccountInvitation', 'createOpsAdminAccountRemoval', 'deleteOpsAdminAccountSessions', 'deleteOpsAdminAccountSession']) {
     assert.match(src, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
   assert.match(src, /'If-Match': match/);
   assert.match(src, /'X-Reauth-Token': token/);
   assert.match(src, /'Idempotency-Key': intent\.idempotencyKey/);
   assert.match(src, /askReauth\('PERMISSION_CHANGE'\)/);
-  assert.match(src, /writeIntent<unknown>\(body, unheardInvite\)/);
-});
-
-test('SCR064_ 재인증은 act PERMISSION_CHANGE로 요청하고 공용 대화상자를 쓰지 않는다', () => {
-  const src = read('../model/permission-reauth.ts');
-  assert.match(src, /act: 'PERMISSION_CHANGE'/);
-  assert.match(src, /withPasskey: true/);
-  assert.match(src, /hasPasskeyFactor/);
-  const dialog = read('./ReauthDialog.tsx');
-  assert.match(dialog, /requestPermissionReauth/);
-  assert.doesNotMatch(dialog, /features\/admin-reauth\/ReauthDialog/);
+  assert.match(src, /writeIntent<unknown>\(body, unheard\.get\(key\)\)/);
 });

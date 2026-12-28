@@ -41,15 +41,25 @@ test('F-03-1 T4 FE-T28 ④-8 서버가 닫으면 POST /v1/ops/auth/access-tokens
     assert.equal(api.live()[1].headers['last-event-id'], '77');
     assert.equal(login, 0);
 
-    // 세션이 끝나 서버가 다시 닫고, 이번에는 갱신이 401
-    refreshStatus = 401;
+    // 사람 입력 없이 다시 닫히면 갱신하지 않고 10초 뒤 그대로 붙어 본다(ADR-0079 결정 11·12, FE-T23)
     api.live()[1].stream.end();
+    await drain();
+    assert.equal(refreshes(), 1);
+    mock.timers.tick(10_000);
+    await drain();
+    assert.equal(api.live().length, 3);
+
+    // 사람이 돌아온 뒤 서버가 닫고, 이번에는 갱신이 401
+    const { markHumanInput } = await import('../../lib/session-clock.ts');
+    markHumanInput(Date.now() + 1);
+    refreshStatus = 401;
+    api.live()[2].stream.end();
     await drain();
     assert.equal(refreshes(), 2);
     assert.equal(login, 1);
     mock.timers.tick(10 * 60_000);
     await drain();
-    assert.equal(api.live().length, 2, '로그인으로 간 뒤에는 다시 열지 않는다');
+    assert.equal(api.live().length, 3, '로그인으로 간 뒤에는 다시 열지 않는다');
   } finally {
     c.stopLive();
     mock.timers.reset();

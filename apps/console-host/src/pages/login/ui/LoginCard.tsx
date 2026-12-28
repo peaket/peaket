@@ -7,7 +7,7 @@ import { usePasswordSubmit, useTotpSubmit } from '../model/use-login-submit';
 import { useUnlockLink } from '../model/use-unlock-link';
 import type { useHumanCheck } from './HumanCheck';
 import { LoginBrand } from './LoginBrand';
-import { PasswordFields, TotpField } from './LoginFields';
+import { CodeField, PasswordFields } from './LoginFields';
 
 const FIRST_STEP_TEXT = '업무용 이메일과 비밀번호를 입력한 뒤 인증 앱의 6자리 코드를 입력합니다.';
 const RETURN_TEXT = '다시 로그인하면 보던 화면으로 돌아갑니다.';
@@ -15,15 +15,26 @@ const TOTP_TEXT = '휴대폰 인증 앱에 보이는 숫자 6자리를 입력합
 /** 사람 확인에 동의하지 않은 사람(ADR-0590 결정 3). 계정이 있는지는 알리지 않는다 */
 const OWNER_CHECK_SENT_TEXT = '계정이 있으면 업무 이메일로 링크를 보냈습니다. 링크에서 인증 앱 코드를 넣은 뒤 30분 안에 이 화면에서 다시 로그인하면 사람 확인을 묻지 않습니다.';
 
-const ENDED: Record<Exclude<EndedReason, 'idle'>, { text: string; sub: string }> = {
-  expired: {
-    text: '1시간 동안 동작이 없어 보안을 위해 세션을 끝냈습니다. 비밀번호와 인증 앱 코드로 다시 로그인하면 보던 화면(내 계정)으로 돌아갑니다.',
-    sub: RETURN_TEXT,
-  },
-  'role-changed': { text: '계정 권한이 바뀌어 로그아웃되었습니다. 다시 로그인해 주세요', sub: RETURN_TEXT },
-  'password-changed': { text: '비밀번호가 바뀌어 이 기기에서 로그아웃되었습니다. 다시 로그인해 주세요', sub: RETURN_TEXT },
-  removed: { text: '계정이 삭제되어 로그아웃되었습니다', sub: FIRST_STEP_TEXT },
+const ENDED: Record<Exclude<EndedReason, 'idle' | 'expired'>, string> = {
+  ended: '로그인이 끝났습니다. 비밀번호와 인증 앱 코드로 다시 로그인해 주세요',
+  'role-changed': '계정 권한이 바뀌어 로그아웃되었습니다. 다시 로그인해 주세요',
+  'password-changed': '비밀번호가 바뀌어 이 기기에서 로그아웃되었습니다. 다시 로그인해 주세요',
+  removed: '계정이 삭제되어 로그아웃되었습니다',
 };
+
+/** 1단계 카드의 제목·안내·단추 글(d5 §7.1 '유휴 만료'·'세션 종료 안내'). returnName은 돌아갈 화면의 이름이다 */
+function firstStepTexts(ended: EndedReason, returnName: string | undefined): { title: string; text: string; submit: string; notice: string | null } {
+  if (ended === 'expired') {
+    return {
+      title: '세션이 끝났습니다',
+      text: `1시간 동안 동작이 없어 보안을 위해 세션을 끝냈습니다. 비밀번호와 인증 앱 코드로 다시 로그인${returnName ? `하면 보던 화면(${returnName})으로 돌아갑니다.` : '해 주세요.'}`,
+      submit: returnName ? '다시 로그인하고 돌아가기' : '다시 로그인하기',
+      notice: null,
+    };
+  }
+  const isReturning = returnName !== undefined && ended !== 'idle' && ended !== 'removed';
+  return { title: '운영자 로그인', text: isReturning ? RETURN_TEXT : FIRST_STEP_TEXT, submit: '다음: 인증 앱 코드 입력', notice: ended === 'idle' ? null : ENDED[ended] };
+}
 
 export interface LoginCardProps {
   flow: LoginFlow;
@@ -38,8 +49,8 @@ export function LoginCard({ flow, human }: LoginCardProps) {
 
   const { entry, enter, ended, busy } = flow;
   const isTotp = flow.stage === 'totp';
-  const notice = ended !== 'idle' ? ENDED[ended] : null;
-  const firstStepText = notice?.sub ?? FIRST_STEP_TEXT;
+  const first = firstStepTexts(ended, flow.returnTo?.name);
+  const submitText = isTotp ? '관제 콘솔에 로그인' : first.submit;
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -50,15 +61,15 @@ export function LoginCard({ flow, human }: LoginCardProps) {
     <main className="col" id="main-login" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20, padding: isPhone ? '24px 16px' : '48px 24px', minHeight: '100vh' }}>
       <section className="card" aria-labelledby="lg-t" style={{ width: '100%', maxWidth: 440, padding: isPhone ? 24 : 32, display: 'flex', flexDirection: 'column', gap: 20, boxShadow: 'var(--shadow-lg)' }}>
         <LoginBrand />
-        {notice ? (
+        {first.notice ? (
           <div className="banner banner-info" role="status">
             <i className="ic ic-logout" aria-hidden="true" />
-            <div className="banner-body">{notice.text}</div>
+            <div className="banner-body">{first.notice}</div>
           </div>
         ) : null}
         <div className="col" style={{ gap: 6 }}>
-          <h1 className="t-xl" id="lg-t">운영자 로그인</h1>
-          <p className="t-sm muted">{isTotp ? TOTP_TEXT : firstStepText}</p>
+          <h1 className="t-xl" id="lg-t">{isTotp ? '운영자 로그인' : first.title}</h1>
+          <p className="t-sm muted">{isTotp ? TOTP_TEXT : first.text}</p>
         </div>
         <LoginStepper isTotp={isTotp} />
         {isTotp ? (
@@ -71,7 +82,7 @@ export function LoginCard({ flow, human }: LoginCardProps) {
         <form className="col" style={{ gap: 16 }} onSubmit={onSubmit} aria-busy={busy ? 'true' : undefined}>
           {isTotp ? null : <PasswordFields email={entry.email} password={entry.password} onChange={enter} />}
           {isTotp ? null : human.render({ onDecline: () => void sendOwnerCheck(), declineNote: flow.linkNote })}
-          {isTotp || ended === 'expired' ? <TotpField code={entry.code} required={isTotp} onChange={enter} /> : null}
+          {isTotp || ended === 'expired' ? <CodeField code={entry.code} required={isTotp} onChange={enter} /> : null}
           {flow.problem ? (
             <p className="error-msg" role="alert">
               <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -83,9 +94,12 @@ export function LoginCard({ flow, human }: LoginCardProps) {
               <button className="btn btn-secondary btn-lg" type="button" onClick={flow.back}>이전 단계</button>
             ) : null}
             <button className="btn btn-primary btn-lg grow" type="submit" aria-disabled={busy ? 'true' : undefined}>
-              {isTotp ? '관제 콘솔에 로그인' : '다음: 인증 앱 코드 입력'}
+              {busy ? '확인하는 중…' : submitText}
             </button>
           </div>
+          {ended !== 'idle' && !isTotp ? (
+            <button className="btn btn-text" type="button" onClick={flow.restart}>다른 계정으로 로그인</button>
+          ) : null}
         </form>
         <div className="divider" />
         <ul className="col t-xs muted" style={{ gap: 8 }}>

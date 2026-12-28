@@ -1,8 +1,8 @@
 // SCR-028 내 계정 연결 화면(/me, 셸 안). 계정 칸의 이름·역할·지정은 GET /v1/ops/auth/sessions/me에서 읽고,
-// 호스트 저장소에도 넣어 셸(역할별 메뉴·이름)이 같은 값을 그리게 한다. 세션이 끝났으면 로그인 화면으로 보낸다.
+// 호스트 저장소에도 넣어 셸(역할별 메뉴·이름)이 같은 값을 그리게 한다. 세션이 끝났거나 관제 역할이 아니면 셸이 로그인 화면으로 보낸다.
 // 보안 설정과 로그인한 기기는 ConnectedSecurity가 그린다. 화면 설정은 이 브라우저의 값이다.
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { operatorOfSession } from '@/entities/operator';
 import { useHostStore } from '@/features/preview-host';
 import { useOpsSession } from '@/shared/api/session-query';
@@ -28,22 +28,13 @@ function Note({ title, children, tone }: { title: string; children?: ReactNode; 
 
 export function ConnectedMe() {
   const layout = useLayout();
-  const navigate = useNavigate();
   const prefs = useUiPrefs();
   const setSession = useHostStore((s) => s.setSession);
   const { result, retry } = useOpsSession();
-  const email = useHostStore((s) => s.session?.email ?? '');
-  const operator = useMemo(() => (result?.kind === 'session' ? operatorOfSession(result.session, email) : null), [result, email]);
-  const isRoleless = result?.kind === 'session' && !operator;
-  const isEnded = result?.kind === 'unauthorized';
+  const operator = useMemo(() => (result?.kind === 'session' ? operatorOfSession(result.session) : null), [result]);
   useDocumentTitle('내 계정');
   useMainStyle(layout === 'desktop' ? ME_MAIN_STYLE_D : layout === 'tablet' ? ME_MAIN_STYLE_T : ME_MAIN_STYLE_M, `me-${layout}`);
 
-  useEffect(() => {
-    if (!isRoleless && !isEnded) return;
-    setSession(null);
-    navigate(isRoleless ? '/login?notice=no-role' : '/login?notice=expired', { replace: true });
-  }, [isRoleless, isEnded, navigate, setSession]);
   // 셸(역할별 메뉴·이름)도 같은 값을 그리게 한다
   useEffect(() => {
     if (operator) setSession(operator);

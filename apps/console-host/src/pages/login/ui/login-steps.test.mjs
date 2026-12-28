@@ -16,6 +16,8 @@ const STEP = 'L'.repeat(43);
 const CODE_FIELD = '인증 앱의 6자리 코드';
 const NEXT = '다음: 인증 앱 코드 입력';
 const FINISH = '관제 콘솔에 로그인';
+const SENDING = '확인하는 중…';
+const AGAIN = '다시 로그인하기';
 const OTHER_ACCOUNT = '다른 계정으로 로그인';
 const PASSED = ok({ next: 'TOTP', loginStep: STEP, expiresInSeconds: 300 });
 const DONE = ok({ next: 'DONE' });
@@ -23,14 +25,14 @@ const session = (role) => ok({ adminAccountId: '0b8f1f2e-4a1d-4c1e-9b5a-00000000
 
 /** 1단계와 2단계는 같은 경로라 본문으로 가른다 */
 const steps = (password, totp) => (req) => (JSON.parse(req.body).loginStep ? totp : password)(req);
-const openLogin = (t, routes, notice = '') =>
-  openConsolePage(t, { server: serverOf({ [ME]: session('commander'), ...routes }), module: 'pages/login/ui/ConnectedLogin.tsx', name: 'ConnectedLogin', url: `/login${notice && `?notice=${notice}`}` });
+const openLogin = (t, routes, notice = '', next = '') =>
+  openConsolePage(t, { server: serverOf({ [ME]: session('commander'), ...routes }), module: 'pages/login/ui/ConnectedLogin.tsx', name: 'ConnectedLogin', url: `/login?${new URLSearchParams({ ...(notice && { notice }), ...(next && { next }) })}` });
 const sent = (s, route) => s.server.calls.filter((c) => `${c.method} ${c.path}` === route).map((c) => (c.body ? JSON.parse(c.body) : undefined));
 
-async function enterPassword(s) {
+async function enterPassword(s, submit = NEXT) {
   await fill(s, '업무용 이메일', EMAIL);
   await fill(s, '비밀번호', PASSWORD);
-  await press(s, NEXT);
+  await press(s, submit);
 }
 async function enterCode(s, code = CODE) {
   await fill(s, CODE_FIELD, code);
@@ -94,15 +96,15 @@ test('SCR-028 단계 ⑤ 보내는 동안 다시 눌러도, 1단계로 돌아가
   const second = held(status(401, 'admin-login-code-invalid'));
   const s = await openLogin(t, { [LOGIN]: steps(first, second) });
   await enterPassword(s);
-  await press(s, NEXT);
+  await press(s, SENDING);
   assert.equal(sent(s, LOGIN).length, 1);
   first.release();
   await s.until(() => fields(s, CODE_FIELD).length === 1, '2단계');
   await enterCode(s);
-  await press(s, FINISH);
+  await press(s, SENDING);
   await press(s, '이전 단계');
   await fill(s, '비밀번호', PASSWORD);
-  await press(s, NEXT);
+  await press(s, SENDING);
   assert.equal(sent(s, LOGIN).length, 2);
   second.release();
   await s.until(() => alertsShown(s) !== '', '늦은 답의 오류');
@@ -113,12 +115,12 @@ test('SCR-028 단계 ⑥ 만료 안내에서 코드까지 넣으면 두 단계�
   const s = await openLogin(t, { [LOGIN]: steps(PASSED, status(401, 'admin-login-code-invalid')) }, 'expired');
   assert.ok(s.shownText().includes('1시간 동안 동작이 없어'));
   await fill(s, CODE_FIELD, CODE);
-  await enterPassword(s);
+  await enterPassword(s, AGAIN);
   assert.deepEqual(sent(s, LOGIN)[1], { loginStep: STEP, code: CODE });
   assert.match(alertsShown(s), /인증 앱 코드가 맞지 않습니다/);
   assert.equal(field(s, '비밀번호').value, PASSWORD);
   s.server.routes[LOGIN] = steps(PASSED, DONE);
-  await press(s, NEXT);
+  await press(s, AGAIN);
   await s.until(() => s.moves.length > 0, '대시보드로 이동');
   assert.equal(sent(s, LOGIN).length, 4);
 });
@@ -196,4 +198,48 @@ test('SCR-028 단계 ⑬ loginStep이 끝나 처음부터 다시 하면 앞에�
   await fill(s, '비밀번호', PASSWORD);
   await press(s, NEXT);
   assert.equal(field(s, CODE_FIELD).value, '');
+});
+
+test('SCR-028 단계 ⑭ 유휴로 끝나 왔으면 보던 화면의 이름을 보이고, 로그인하면 그 화면으로 간다', async (t) => {
+  const s = await openLogin(t, { [LOGIN]: steps(PASSED, DONE) }, 'expired', '/audit?event=e1');
+  await says(s, '세션이 끝났습니다');
+  await says(s, '보던 화면(감사·리플레이)으로 돌아갑니다');
+  await fill(s, CODE_FIELD, CODE);
+  await enterPassword(s, '다시 로그인하고 돌아가기');
+  await s.until(() => s.moves.length > 0, '보던 화면으로 이동');
+  assert.deepEqual(s.moves, ['/audit?event=e1']);
+});
+
+test('SCR-028 단계 ⑮ 다른 사이트의 next는 쓰지 않고, 다른 계정으로 로그인하면 앞사람이 보던 화면으로 가지 않는다', async (t) => {
+  for (const [notice, next] of [['ended', '//evil.example/accounts'], ['ended', '/accounts']]) {
+    const s = await openLogin(t, { [LOGIN]: steps(PASSED, DONE) }, notice, next);
+    await says(s, '로그인이 끝났습니다');
+    if (next === '/accounts') await press(s, OTHER_ACCOUNT);
+    await enterPassword(s);
+    await enterCode(s);
+    await s.until(() => s.moves.length > 0, '이동');
+    assert.deepEqual(s.moves, ['/dashboard'], next);
+    await s.leave();
+  }
+});
+
+test('SCR-028 단계 ⑯ 복구 코드 칸은 글자 자판을 열고, 바꾸면 적은 코드를 지운다', async (t) => {
+  const s = await openLogin(t, { [LOGIN]: steps(PASSED, DONE) });
+  await enterPassword(s);
+  await fill(s, CODE_FIELD, CODE);
+  await press(s, '복구 코드로 로그인');
+  const recovery = field(s, '복구 코드');
+  assert.deepEqual([recovery.value, recovery.props.inputMode, recovery.props.autoComplete], ['', 'text', 'off']);
+  await fill(s, '복구 코드', 'ABCD-EFGH');
+  await press(s, FINISH);
+  assert.deepEqual(sent(s, LOGIN)[1], { loginStep: STEP, code: 'ABCD-EFGH' });
+});
+
+test('SCR-028 단계 ⑰ 역할 없는 계정의 로그아웃이 실패하면 카드에 남아 알리고 다시 시도하게 한다', async (t) => {
+  const s = await openLogin(t, { [LOGOUT]: status(503) }, 'no-role');
+  await press(s, '로그아웃');
+  await s.until(() => alertsShown(s).includes('로그아웃하지 못했습니다'), '실패 글');
+  s.server.routes[LOGOUT] = status(204);
+  await press(s, '다시 시도');
+  await says(s, '운영자 로그인');
 });

@@ -1,6 +1,6 @@
 // 관제 셸 경로(CMP-065 console). 위 상태 바·역할별 내비·탭 막대는 호스트 상태(useHost)에서 그리고, 화면은 <Outlet />에 늦게 싣는다.
 // 화면 덩어리를 받지 못해도 셸은 그대로 두고 그 자리만 오류 카드로 바꾼다(router.tsx의 ScreenError, d5 §3.3).
-import { Activity, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { confirmIdentity, endSessionInEveryTab, onIdentityChange } from '@peaket/api-client/query/session';
 import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from 'react-router';
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
@@ -13,17 +13,33 @@ import { EventPickerDialog, useChooseEvent, useEventLabel } from '@/features/eve
 import { useBoardHost, useHost, useHostStore } from '@/features/preview-host';
 import { hostActions, useLiveHost } from '@/shared/model/live-host';
 import { KstClock } from '@/shared/ui/KstClock';
+import { PauseRemaining } from '@/shared/ui/PauseRemaining';
+import { loginHref } from '@/shared/lib/login-document';
+import { forgetSessionTouched, hadSession, idlePhaseOf, sessionTouchedAt } from '@/shared/lib/session-clock';
 import { useShellUi } from '@/shared/model/shell';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
 import { opsApiAvailable } from '@/shared/api';
 import { PASSWORD_CHANGE_REQUIRED } from '@/shared/api/password-gate';
+import { isSessionResting, subscribeSessionResting } from '@/shared/api/refresh';
 import { endOpsSession } from '@/shared/api/session';
+import { onSessionEnded } from '@/shared/api/session-guard';
 import { useOpsSession } from '@/shared/api/session-query';
 import { startLive, stopLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
+import { IdleWarning, LogoutFailed, RestNotice } from './SessionNotices';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { useCsApprovals, useEventInfo, useLost } from './live-shell';
+import { useIdleGuard } from './use-idle-guard';
 import { usePasswordGate } from './use-password-gate';
+
+/** 로그인 화면이 보일 까닭. 이 문서에서 세션을 본 적이 없으면(처음 연 사람) 끝났다고 하지 않는다 */
+function endedNotice(): 'expired' | 'ended' | undefined {
+  if (!hadSession()) return undefined;
+  return idlePhaseOf(Date.now(), sessionTouchedAt()) === 'expired' ? 'expired' : 'ended';
+}
+
+/** 화면만 바뀐 것이 아니라 그 화면 안에서 고른 것이 바뀐 이동. 초점과 스크롤을 그대로 둔다 */
+const keepsPlace = (state: unknown): boolean => (state as { keepPlace?: unknown } | null)?.keepPlace === true;
 
 const MustChangePasswordCard = lazy(() => import(/* webpackChunkName: "scr-028-security" */ '@/pages/login/ui/MustChangePasswordCard').then((m) => ({ default: m.MustChangePasswordCard })));
 
@@ -53,6 +69,14 @@ export function ConsoleLayout() {
   const [sessionFailed, setSessionFailed] = useState(false);
   // 로그아웃하는 중에는 세션을 다시 묻지 않는다(끝낸 세션의 401이 이동과 겹치지 않게)
   const [leaving, setLeaving] = useState(false);
+  const [hasLogoutFailed, setLogoutFailed] = useState(false);
+  // 로그인 화면으로 이미 보냈거나 로그아웃하는 중이다. 여러 요청이 함께 401을 받아도 한 번만 보낸다
+  const isGone = useRef(false);
+  const goLogin = useCallback(() => {
+    if (isGone.current) return;
+    isGone.current = true;
+    navigate(loginHref(endedNotice()), { replace: true });
+  }, [navigate]);
   const { mustChangePassword, hasChanged, onChanged } = usePasswordGate(location.pathname);
   const { result: sessionResult, retry: retrySession } = useOpsSession({ enabled: !previewState && opsApiAvailable() && !leaving });
 
@@ -94,8 +118,7 @@ export function ConsoleLayout() {
     setSessionFailed(sessionResult.kind === 'error');
     if (sessionResult.kind === 'session') {
       const { session } = sessionResult;
-      const known = useHostStore.getState().session?.email ?? '';
-      const op = operatorOfSession(session, known);
+      const op = operatorOfSession(session);
       if (!op) {
         // 파트너 역할처럼 관제 콘솔 역할이 아닌 세션은 셸을 그리지 않고 역할 없음 카드로 보낸다
         setSession(null);
@@ -112,23 +135,37 @@ export function ConsoleLayout() {
     if (sessionResult.kind === 'unauthorized') {
       setSession(null);
       setSessionChecked(false);
-      navigate('/login', { replace: true });
+      goLogin();
       return;
     }
     setSessionChecked(true);
-  }, [previewState, navigate, setRole, setSession, sessionResult, leaving]);
+  }, [previewState, navigate, goLogin, setRole, setSession, sessionResult, leaving]);
+  useEffect(() => onSessionEnded(goLogin), [goLogin]);
+  const idle = useIdleGuard({ isOn: !previewState && opsApiAvailable() && (sessionChecked || mustChangePassword), onEnded: goLogin });
+  const isResting = useSyncExternalStore(subscribeSessionResting, isSessionResting, () => false);
 
-  // 로그아웃: 서버 세션을 끝내고(쿠키 만료) 화면을 로그인으로 보낸다. 서버가 답하지 않아도 이동한다
+  // 로그아웃: 묻지 않고 서버 세션을 끝낸다. 끝난 것을 확인했을 때만 로그인 화면으로 가고, 아니면 남아서 다시 시도하게 한다(ADR-0508 결정 4)
   const logout = () => {
+    if (isGone.current) return;
+    isGone.current = true;
     setLeaving(true);
+    setLogoutFailed(false);
     void (async () => {
-      clearUiPrefs();
-      await endOpsSession();
+      try {
+        clearUiPrefs();
+        await endOpsSession();
+      } catch {
+        isGone.current = false;
+        setLeaving(false);
+        setLogoutFailed(true);
+        return;
+      }
       // 끝낸 세션으로 화면이 다시 묻지 않게 먼저 거둔다
       setSessionChecked(false);
       endSessionInEveryTab();
       setSession(null);
-      navigate('/login');
+      forgetSessionTouched();
+      navigate('/login', { replace: true });
     })();
   };
 
@@ -148,8 +185,11 @@ export function ConsoleLayout() {
     if (previewState || !opsApiAvailable() || !sessionChecked) return;
     // 비밀번호를 바꿔야 하는 동안 서버는 흐름도 받지 않는다. 바꾸면 다시 연다
     if (mustChangePassword) return stopLive();
-    startLive({ origin: __OPS_API_ORIGIN__, onUnauthorized: () => navigate('/login') });
-  }, [previewState, sessionChecked, mustChangePassword, navigate]);
+    startLive({
+      origin: __OPS_API_ORIGIN__,
+      onUnauthorized: goLogin,
+    });
+  }, [previewState, sessionChecked, mustChangePassword, goLogin]);
 
   // 대시보드를 처음 그린 뒤 2초 [가정]에 명령 화면 덩어리(낮은 우선순위), 그다음 원격을 같은 무결성 적재기로 미리 싣는다(ADR-0091 결정 1).
   // 경로 lazy가 다 풀려야 navigation이 idle이라 그때 대시보드가 그려져 있다
@@ -175,6 +215,7 @@ export function ConsoleLayout() {
 
   const board = useBoardHost();
   const host = useHost();
+  const pausedUntil = useLiveHost((s) => s.control.pausedUntil);
   const isCs = host.session.role === 'cs_agent' || host.session.role === 'cs_lead';
   useEventInfo(!board && sessionChecked);
   // CS 역할의 승인은 명령이 아니라 승인 업무(SCR-046)라 그 수를 따로 센다
@@ -212,23 +253,31 @@ export function ConsoleLayout() {
       first.current = false;
       return;
     }
-    if (location.hash) return;
+    if (location.hash || keepsPlace(location.state)) return;
     window.scrollTo(0, 0);
     const h1 = document.querySelector<HTMLElement>('main h1');
     if (h1) {
       if (!h1.hasAttribute('tabindex')) h1.setAttribute('tabindex', '-1');
       h1.focus({ preventScroll: true });
     }
-  }, [location.pathname, location.hash]);
+  }, [location.pathname, location.hash, location.state]);
 
   const role = host.session.role;
 
   const mustChangeCard = mustChangePassword ? (
     <Suspense fallback={null}>
-      <MustChangePasswordCard onChanged={onChanged} onLogout={logout} isLeaving={leaving} />
+      <MustChangePasswordCard onChanged={onChanged} onLogout={logout} isLeaving={leaving} hasLogoutFailed={hasLogoutFailed} />
     </Suspense>
   ) : null;
-  if (!sessionChecked) return mustChangeCard;
+  const idleWarning = idle.isWarning ? <IdleWarning onContinue={idle.keepAlive} /> : null;
+  if (!sessionChecked) {
+    return (
+      <>
+        {mustChangeCard}
+        {idleWarning}
+      </>
+    );
+  }
 
   return (
     <>
@@ -242,7 +291,7 @@ export function ConsoleLayout() {
           env={host.env}
           event={eventName ? { ...eventName, ...(board ? {} : { onSelect: () => setPickingEvent(true) }) } : null}
           stage={host.scope.stage}
-          control={host.control ?? undefined}
+          control={!board && host.control?.kind === 'paused' && pausedUntil ? { kind: 'paused', remaining: <PauseRemaining until={pausedUntil} /> } : (host.control ?? undefined)}
           autoActions={
             host.autoActions.count > 0
               ? { ...host.autoActions, href: location.pathname === '/dashboard' ? '#w-auto' : '/dashboard?tab=live#w-auto' }
@@ -281,6 +330,8 @@ export function ConsoleLayout() {
                   비밀번호를 바꿨습니다. 이 계정의 다른 로그인은 모두 끝났습니다.
                 </p>
               ) : null}
+              {hasLogoutFailed ? <LogoutFailed onRetry={logout} /> : null}
+              {isResting ? <RestNotice onResume={idle.keepAlive} /> : null}
               {sessionFailed ? (
                 <div className="banner banner-warning" role="alert">
                   <div className="banner-body">
@@ -318,6 +369,7 @@ export function ConsoleLayout() {
         ) : null}
         {shortcuts ? <ShortcutsDialog singleKey={singleKey} onClose={() => setShortcuts(false)} /> : null}
       </Activity>
+      {idleWarning}
     </>
   );
 }

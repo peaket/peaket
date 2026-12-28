@@ -3,6 +3,7 @@
 // 정본: docs/api/openapi.yaml AdminAccount·AdminAccountDetail·AdminPermissionChange, docs/security/authz-matrix.md §6.1·§3.7,
 // docs/planning/03 §2.7 A1~A16, d5 §7.12. 서버 title·detail 원문은 화면에 보이지 않는다(docs/frontend.md §4.1).
 import { DESIGNATION_LABELS, isDesignation, type Designation } from '@/entities/operator';
+import { kstDateTime } from '@/shared/lib/kst';
 
 export type AccountRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead' | 'partner_admin' | 'partner_member';
 export type AccountGroup = 'OPS' | 'PARTNER';
@@ -87,7 +88,6 @@ export interface InviteDraft {
   promoterId: string;
 }
 
-const KST = 'Asia/Seoul';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -212,13 +212,14 @@ export function mapPromoterOptions(raw: unknown): PromoterOption[] {
     const o = v as Record<string, unknown>;
     const promoterId = str(o.promoterId);
     if (promoterId === '') return [];
-    const legalName = optionalStr(o.legalName) ?? promoterId;
+    const legalName = optionalStr(o.legalName) ?? '이름 없는 파트너사';
     return [{ promoterId, legalName }];
   });
 }
 
-/** 표시 이름. 없으면 본인 확인용으로 가린 이메일을 쓴다 */
-export const accountName = (a: Pick<AccountRow, 'displayName' | 'emailMasked'>): string => a.displayName?.trim() || a.emailMasked || '이름 없음';
+/** 표시 이름. 없으면 본인 확인용으로 가린 이메일을 쓴다. 삭제한 계정은 이름과 이메일을 지웠다 */
+export const accountName = (a: Pick<AccountRow, 'displayName' | 'emailMasked'> & { status?: AccountStatus }): string =>
+  a.status === 'REMOVED' ? '삭제된 계정' : a.displayName?.trim() || a.emailMasked || '이름 없음';
 
 export const ROLE_LABELS: Record<AccountRole, string> = {
   viewer: 'viewer',
@@ -231,52 +232,46 @@ export const ROLE_LABELS: Record<AccountRole, string> = {
 };
 export const roleLabel = (role: AccountRole): string => ROLE_LABELS[role];
 
-export const STATUS_LABELS: Record<AccountStatus, string> = {
-  ACTIVE: '활성',
-  INVITED: '초대됨',
-  INVITE_EXPIRED: '초대 만료',
-  REMOVED: '삭제',
-};
-export const statusLabel = (status: AccountStatus): string => STATUS_LABELS[status];
-
-export function statusTone(status: AccountStatus): 'success' | 'primary' | 'warning' | 'outline' {
-  switch (status) {
-    case 'ACTIVE':
-      return 'success';
-    case 'INVITED':
-      return 'primary';
-    case 'INVITE_EXPIRED':
-      return 'warning';
-    case 'REMOVED':
-      return 'outline';
-  }
+export interface AccountBadge {
+  label: string;
+  tone: 'success' | 'primary' | 'danger' | 'outline';
 }
 
-export function lockLabel(lockKind: LockKind): string {
-  switch (lockKind) {
-    case 'NONE':
-      return '잠금 없음';
-    case 'TIMED':
-      return '로그인 실패 잠금';
-    case 'PROTECT':
-      return '보호 잠금';
-  }
+/** 표와 상세의 상태 배지. 초대 만료는 '초대됨', 두 잠금은 '잠김' 하나로 두고 상세의 글에서 나눈다(d5 §7.12) */
+export function badgeOf(a: Pick<AccountRow, 'status' | 'lockKind'>): AccountBadge {
+  if (a.status === 'REMOVED') return { label: '삭제', tone: 'outline' };
+  if (a.lockKind !== 'NONE') return { label: '잠김', tone: 'danger' };
+  return a.status === 'ACTIVE' ? { label: '활성', tone: 'success' } : { label: '초대됨', tone: 'primary' };
 }
 
-const LOCK_REASON_LABELS: Record<LockReason, string> = {
-  FAILED_ATTEMPTS: '계정 연속 실패 5회',
-  SECOND_FACTOR_FAILURES: '2단계 확인 실패 5회',
-  PASSWORD_FAILURE_TOTAL: '비밀번호 연속 실패 누계 100회',
+const PROTECT_WHY: Partial<Record<LockReason, string>> = {
+  SECOND_FACTOR_FAILURES: ' · 비밀번호가 맞은 뒤 인증 앱·복구 코드를 5회 연속 틀렸습니다',
+  PASSWORD_FAILURE_TOTAL: ' · 로그인 성공 없이 비밀번호가 100번 틀렸습니다',
 };
 
-/** 잠금 상세. 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2) */
-export function lockText(a: Pick<AccountRow, 'lockKind' | 'lockReason' | 'lockedUntil'>): string {
-  if (a.lockKind === 'NONE') return '잠금 없음';
-  if (a.lockKind === 'PROTECT') return '보호 잠금 · 재초대로만 풀립니다';
-  // 풀리는 시각은 ADR-0571 전에 건 잠금에만 있다
-  const until = a.lockedUntil ? ` · ${formatKstDateTime(a.lockedUntil)}에 풀림` : ' · 본인이 메일 링크와 인증 앱 코드로 풉니다';
-  const why = a.lockReason ? ` · ${LOCK_REASON_LABELS[a.lockReason]}` : '';
-  return `로그인 실패 잠금${why}${until}`;
+export interface AccountNotice {
+  tone: 'warning' | 'info';
+  text: string;
+  /** 운영자가 할 일 */
+  todo?: string;
+}
+
+/** 상세 맨 위의 안내: 잠김·초대·삭제. 활성이고 잠기지 않았으면 null이다(d5 §7.12 상태 표) */
+export function accountNotice(a: Pick<AccountRow, 'status' | 'lockKind' | 'lockReason' | 'lockedUntil' | 'inviteExpiresAt'>): AccountNotice | null {
+  if (a.status === 'REMOVED') return { tone: 'info', text: '삭제할 때 업무 이메일, 표시 이름, 인증 수단을 지웠습니다. 권한 변경·말소 이력만 3년 보관합니다.' };
+  if (a.lockKind === 'PROTECT') return { tone: 'warning', text: `보안을 위해 잠갔습니다${(a.lockReason && PROTECT_WHY[a.lockReason]) ?? ''}`, todo: '본인인지 확인한 뒤 재초대하세요.' };
+  if (a.lockKind === 'TIMED') {
+    // 풀리는 시각은 ADR-0571 전에 건 잠금에만 있다
+    const until = a.lockedUntil ? ` · ${kstDateTime(a.lockedUntil)}에도 풀립니다` : '';
+    return {
+      tone: 'warning',
+      text: `로그인 실패가 반복되어 잠겼습니다 · 본인이 업무 이메일 링크와 인증 앱 코드로 풉니다${until}`,
+      todo: '시간 잠금은 재초대로 풀지 않습니다. 인증 수단을 잃은 경우에만 [재초대(분실)]를 씁니다.',
+    };
+  }
+  if (a.status === 'INVITE_EXPIRED') return { tone: 'warning', text: '초대가 만료되었습니다', todo: '[초대 다시 보내기]로 새 링크를 보내세요.' };
+  if (a.status === 'INVITED') return { tone: 'info', text: a.inviteExpiresAt ? `초대 링크는 ${kstDateTime(a.inviteExpiresAt)}까지 쓸 수 있습니다` : '초대 링크를 보냈습니다' };
+  return null;
 }
 
 export const designationLabel = (d: Designation): string => DESIGNATION_LABELS[d];
@@ -286,25 +281,6 @@ export function authenticatorText(a: Pick<AccountRow, 'status' | 'totpEnrolled' 
   if (a.status === 'INVITED' || a.status === 'INVITE_EXPIRED') return '등록 전';
   if (!a.totpEnrolled) return '미등록';
   return a.passkeyCount > 0 ? `등록됨 · 패스키 ${a.passkeyCount}개` : '등록됨 · 패스키 없음';
-}
-
-/** KST 날짜 '10/15(목)'. 값이 없거나 잘못되면 '—' */
-export function formatKstDate(iso: string | undefined): string {
-  if (!iso) return '—';
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '—';
-  const parts = new Intl.DateTimeFormat('ko-KR', { timeZone: KST, month: 'numeric', day: 'numeric', weekday: 'short' }).formatToParts(new Date(t));
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${get('month')}/${get('day')}(${get('weekday')})`;
-}
-
-/** KST 날짜·시각 '10/15(목) 14:20 KST' */
-export function formatKstDateTime(iso: string | undefined): string {
-  if (!iso) return '—';
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '—';
-  const time = new Intl.DateTimeFormat('ko-KR', { timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(t));
-  return `${formatKstDate(iso)} ${time} KST`;
 }
 
 export function sessionLabel(s: AccountSession): string {
@@ -338,7 +314,7 @@ export function permissionText(c: PermissionChange): string {
 export function permissionMeta(c: PermissionChange): string {
   const who = roleLabel(c.actorRole);
   const reason = c.reason ? ` · ${c.reason}` : '';
-  return `${formatKstDateTime(c.changedAt)} · ${who}${reason}`;
+  return `${kstDateTime(c.changedAt)} · ${who}${reason}`;
 }
 
 /** 이 화면을 쓸 수 있는 역할인가. 서버도 요청마다 다시 본다(화면 판정은 편의다, ASVS 8.1.1) */
@@ -402,10 +378,42 @@ export function changeRoleIssue(input: RoleChangeInput): string | null {
   return null;
 }
 
+type AccountTarget = Pick<AccountRow, 'adminAccountId' | 'role'>;
+const SELF_ISSUE = '자기 권한은 바꿀 수 없습니다';
+
+/** 부른 사람이 이 계정을 다룰 수 없는 까닭(authz-matrix §6.1): 자기 계정, operator가 고른 운영자·CS 계정 */
+function targetIssue(actorRole: string | null | undefined, actorAccountId: string | undefined, target: AccountTarget): string | null {
+  if (!canUseAccounts(actorRole)) return '이 화면은 operator·commander만 씁니다';
+  if (target.adminAccountId === actorAccountId) return SELF_ISSUE;
+  return actorRole === 'commander' || isPartnerRole(target.role) ? null : '운영자·CS 계정은 commander가 다룹니다';
+}
+
 /** 역할 단추를 막는 까닭(열 수 있으면 null) */
-export function roleOpenIssue(actorRole: string | null | undefined, actorAccountId: string | undefined, target: Pick<AccountRow, 'adminAccountId' | 'role'>): string | null {
-  if (target.adminAccountId === actorAccountId) return '자기 계정의 역할은 바꿀 수 없습니다';
-  return roleChoicesFor(actorRole, target.role).some((r) => r !== target.role) ? null : '바꿀 수 있는 역할이 없습니다';
+export const roleOpenIssue = targetIssue;
+
+/** 재초대 단추를 막는 까닭 */
+export const reinviteOpenIssue = targetIssue;
+
+/** 삭제 단추를 막는 까닭. 파트너사의 마지막 관리자인지는 서버만 안다(409 last-partner-admin) */
+export function removalOpenIssue(actorRole: string | null | undefined, actorAccountId: string | undefined, target: AccountTarget): string | null {
+  const issue = targetIssue(actorRole, actorAccountId, target);
+  if (issue) return issue;
+  return target.role === 'commander' ? 'commander 역할을 먼저 거두세요. 역할을 거두는 데는 다른 commander의 승인이 필요합니다' : null;
+}
+
+export type ReinviteReason = 'RESEND' | 'PROTECT_LOCK' | 'CREDENTIAL_LOST';
+
+/** 이 상태에서 할 수 있는 재초대(docs/planning/03 §2.7 A8·A11·A12). 서버도 상태를 다시 본다 */
+export function reinviteReasonOf(a: Pick<AccountRow, 'status' | 'lockKind'>): ReinviteReason | null {
+  if (a.status === 'REMOVED') return null;
+  if (a.status !== 'ACTIVE') return 'RESEND';
+  return a.lockKind === 'PROTECT' ? 'PROTECT_LOCK' : 'CREDENTIAL_LOST';
+}
+
+/** 권한 이력에 남는 사유(1~500자) */
+export function reasonIssue(reason: string): string | null {
+  const length = [...reason.trim()].length;
+  return length < 1 || length > 500 ? '사유를 1~500자로 적어 주세요' : null;
 }
 
 export type DesignationKind = Designation;
@@ -454,7 +462,7 @@ export function etagFrom(headers: { get(name: string): string | null } | undefin
 /** 서버 Problem을 우리 글로. type은 주소의 끝 경로다(api-client error.ts) */
 export function accountProblem({ status, type }: { status: number; type?: string | undefined }): string {
   if (type === 'invalid-account') return '서버 응답에서 계정을 읽지 못했습니다. 목록을 새로 고쳐 주세요';
-  if (status === 0) return '관제 API에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+  if (status === 0) return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
   if (status === 401) return '로그인이 만료되었습니다. 다시 로그인해 주세요';
   if (status === 400) return '입력한 값이 맞지 않습니다. 다시 확인해 주세요';
   if (status === 403) {
@@ -475,11 +483,11 @@ export function accountProblem({ status, type }: { status: number; type?: string
       case 'admin-account-state-conflict':
         return '지금 계정 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요';
       case 'last-partner-admin':
-        return '파트너사의 마지막 관리자는 낮추거나 지울 수 없습니다';
+        return '파트너사의 마지막 관리자는 낮추거나 지울 수 없습니다. 파트너사마다 파트너 관리자가 1명 이상 있어야 합니다';
       case 'admin-email-in-use':
         return '같은 업무 이메일의 관리 계정이 이미 있습니다. 이메일을 확인해 주세요';
       case 'commander-removal-needs-role-change':
-        return 'commander는 역할을 먼저 내린 뒤 삭제할 수 있습니다';
+        return 'commander 역할을 먼저 거두세요. 역할을 거두는 데는 다른 commander의 승인이 필요합니다';
       case 'designation-exists':
         return '이미 같은 지정이 있습니다. 계정을 새로 고쳐 확인해 주세요';
       case 'designation-conflict':
@@ -506,7 +514,7 @@ export function accountProblem({ status, type }: { status: number; type?: string
       case 'first-partner-account-must-be-admin':
         return '파트너사의 첫 계정은 파트너 관리자로만 초대할 수 있습니다';
       case 'idempotency-key-reused':
-        return '같은 요청 키를 다른 내용에 썼습니다. 화면을 새로 고친 뒤 다시 시도해 주세요';
+        return '앞서 보낸 요청과 내용이 다릅니다. 화면을 새로 고친 뒤 다시 시도해 주세요';
       default:
         return '입력한 값과 지금 계정 상태를 확인해 주세요';
     }

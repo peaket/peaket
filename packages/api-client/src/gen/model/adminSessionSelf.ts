@@ -20,6 +20,8 @@ export interface AdminSessionSelf {
   role?: AdminRole;
   /** @nullable */
   displayName?: string | null;
+  /** 가린 업무 이메일(앞 2자 + *** + @ 뒤). 내 계정 화면이 누구로 로그인했는지 보인다(SCR-028, 2026-12-28) */
+  emailMasked?: string;
   /** 살아 있는 지정. 메뉴를 그릴 때만 쓴다 */
   designations?: AdminSessionSelfDesignationsItem[];
 }

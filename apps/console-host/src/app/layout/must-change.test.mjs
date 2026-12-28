@@ -67,6 +67,10 @@ async function openShell(t, server) {
       document.body.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
       window.scrollTo = () => {};
       const { ConsoleLayout } = await import('./ConsoleLayout.tsx');
+      // 새 문서처럼: 앞 시험의 유휴 시계를 잊고, 문서를 연 것을 사람 입력으로 친다
+      const { forgetSessionTouched, markHumanInput } = await import('../../shared/lib/session-clock.ts');
+      forgetSessionTouched();
+      markHumanInput();
       const Draft = await draftPage();
       router = createMemoryRouter(
         [

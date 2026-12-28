@@ -2,9 +2,9 @@
 // SCR-064 역할 변경 대화상자(d5 §7.12 '역할 변경 재인증'). 바꿀 역할과 사유를 받아 재인증·If-Match를 붙여 보낸다.
 // commander가 되거나 commander에서 바뀌면 다른 commander의 승인(2인)으로 넘어간다(authz-matrix §6.1, POL-038 ⑨).
 import { useState } from 'react';
+import { approvalsChanged } from '@/shared/api/approvals-query';
 import { Overlay } from '@/shared/ui/Overlay';
 import { resultMessage } from '../model/account-actions';
-import { accountChanged, accountDetailQuery, accountListChanged } from '../model/accounts-api';
 import { accountName, roleChoicesFor, roleLabel, type AccountRow, type AccountRole } from '../model/accounts';
 import type { AccountDesk } from '../model/use-account-desk';
 import { useWriteError } from '../model/use-write-error';
@@ -16,11 +16,9 @@ export interface RoleDialogProps {
   actorRole: string;
   desk: AccountDesk;
   onClose(): void;
-  /** 바로 바뀌지 않고 승인 업무로 넘어갔다 */
-  onApprovalRequested(): void;
 }
 
-export function RoleDialog({ account, etag, actorRole, desk, onClose, onApprovalRequested }: RoleDialogProps) {
+export function RoleDialog({ account, etag, actorRole, desk, onClose }: RoleDialogProps) {
   const choices = roleChoicesFor(actorRole, account.role).filter((r) => r !== account.role);
   const [role, setRole] = useState<AccountRole | ''>(choices[0] ?? '');
   const [reason, setReason] = useState('');
@@ -29,28 +27,26 @@ export function RoleDialog({ account, etag, actorRole, desk, onClose, onApproval
 
   const submit = async () => {
     if (busy || role === '') return;
-    const { client, notify } = desk;
+    const { notify } = desk;
     const { adminAccountId } = account;
     clearError();
     const out = await desk.run((actions) => actions.changeRole(account, role, reason, etag), { reauthTarget: `${accountName(account)}의 역할` });
     if (!out) return;
     if (out.kind === 'done') {
-      client.setQueryData(accountDetailQuery(adminAccountId).queryKey, (old) => old && { ...old, detail: { ...old.detail, ...out.value } });
+      desk.accountUpdated(adminAccountId, out.value);
       onClose();
-      void accountChanged(client, adminAccountId);
-      void accountListChanged(client);
       notify('역할을 바꿨습니다. 그 계정의 모든 세션이 끝났습니다.');
       return;
     }
     if (out.kind === 'approval') {
       onClose();
-      void accountChanged(client, adminAccountId);
-      onApprovalRequested();
-      notify(`승인 업무로 넘겼습니다${out.approvalId ? ` (${out.approvalId})` : ''}. 다른 commander가 승인하면 바뀝니다.`);
+      desk.accountStale(adminAccountId);
+      void approvalsChanged(desk.client);
+      notify('승인 업무로 넘겼습니다. 다른 commander가 승인하면 바뀝니다.');
       return;
     }
     showError(resultMessage(out));
-    if (out.kind === 'problem' && out.status === 412) void accountChanged(client, adminAccountId);
+    if (out.kind === 'problem') desk.accountStale(adminAccountId);
   };
 
   const twoPerson = account.role === 'commander' || role === 'commander';

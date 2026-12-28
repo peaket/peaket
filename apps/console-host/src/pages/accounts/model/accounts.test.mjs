@@ -103,23 +103,40 @@ test('SCR064_ 목록·상세는 계약 칸만 옮기고 원문 이메일·비밀
   assert.equal('refreshToken' in d.sessions[0], false);
 });
 
-test('SCR064_ 역할·상태·잠금·지정·세션·날짜 표기', () => {
+test('SCR064_ 역할·인증 앱·세션·이름 표기', () => {
   assert.equal(M.roleLabel('operator'), 'operator');
   assert.equal(M.roleLabel('partner_admin'), '파트너 관리자');
-  assert.equal(M.statusLabel('INVITE_EXPIRED'), '초대 만료');
-  assert.equal(M.statusTone('ACTIVE'), 'success');
-  assert.equal(M.lockLabel('TIMED'), '로그인 실패 잠금');
-  assert.equal(M.lockText({ lockKind: 'NONE' }), '잠금 없음');
-  assert.equal(M.lockText({ lockKind: 'PROTECT', lockReason: 'PASSWORD_FAILURE_TOTAL' }), '보호 잠금 · 재초대로만 풀립니다');
-  assert.match(M.lockText({ lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS', lockedUntil: '2026-10-15T13:56:00.000Z' }), /로그인 실패 잠금 · 계정 연속 실패 5회 · 10\/15\(목\) 22:56 KST에 풀림/);
-  assert.equal(M.lockText({ lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS' }), '로그인 실패 잠금 · 계정 연속 실패 5회 · 본인이 메일 링크와 인증 앱 코드로 풉니다');
   assert.equal(M.authenticatorText({ status: 'ACTIVE', totpEnrolled: true, passkeyCount: 1 }), '등록됨 · 패스키 1개');
   assert.equal(M.authenticatorText({ status: 'INVITED', totpEnrolled: false, passkeyCount: 0 }), '등록 전');
-  assert.equal(M.formatKstDate('2026-10-15T05:20:00.000Z'), '10/15(목)');
-  assert.equal(M.formatKstDateTime('2026-10-15T05:20:00.000Z'), '10/15(목) 14:20 KST');
-  assert.equal(M.formatKstDateTime(undefined), '—');
   assert.equal(M.sessionLabel({ sessionId: 's1', browser: 'Chrome', os: 'Windows', createdAt: '', lastActiveAt: '' }), 'Chrome · Windows');
   assert.equal(M.accountName({ displayName: null, emailMasked: 'mi***@peaket.example' }), 'mi***@peaket.example');
+  assert.equal(M.accountName({ displayName: null, emailMasked: '', status: 'REMOVED' }), '삭제된 계정');
+});
+
+test('SCR-064 상태 배지는 넷이고(초대됨·활성·잠김·삭제) 잠금과 초대의 갈래는 상세 글에서 나눈다', () => {
+  const a = (over) => ({ status: 'ACTIVE', lockKind: 'NONE', ...over });
+  const label = (over) => M.badgeOf(a(over)).label;
+  assert.deepEqual([label({}), label({ status: 'INVITED' }), label({ status: 'INVITE_EXPIRED' }), label({ lockKind: 'TIMED' }), label({ lockKind: 'PROTECT' }), label({ status: 'REMOVED' })], ['활성', '초대됨', '초대됨', '잠김', '잠김', '삭제']);
+  const text = (over) => M.accountNotice(a(over))?.text;
+  assert.equal(text({}), undefined);
+  assert.match(text({ lockKind: 'PROTECT', lockReason: 'SECOND_FACTOR_FAILURES' }), /인증 앱·복구 코드를 5회 연속/);
+  assert.match(text({ lockKind: 'PROTECT', lockReason: 'PASSWORD_FAILURE_TOTAL' }), /비밀번호가 100번/);
+  assert.match(text({ lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS' }), /본인이 업무 이메일 링크와 인증 앱 코드로 풉니다$/);
+  assert.match(text({ status: 'INVITED', inviteExpiresAt: '2026-10-15T05:00:00.000Z' }), /10\/15\(목\) 14:00 KST까지/);
+  assert.equal(text({ status: 'INVITE_EXPIRED' }), '초대가 만료되었습니다');
+});
+
+test('SCR-064 재초대·삭제는 상태마다 까닭이 다르고, 자기 계정·operator의 관제 계정·commander 삭제를 막는다', () => {
+  const a = (over = {}) => ({ adminAccountId: 'x', role: 'operator', status: 'ACTIVE', lockKind: 'NONE', ...over });
+  assert.deepEqual([a({ status: 'INVITED' }), a({ status: 'INVITE_EXPIRED' }), a({ lockKind: 'PROTECT' }), a({ lockKind: 'TIMED' }), a(), a({ status: 'REMOVED' })].map(M.reinviteReasonOf), ['RESEND', 'RESEND', 'PROTECT_LOCK', 'CREDENTIAL_LOST', 'CREDENTIAL_LOST', null]);
+  for (const issue of [M.reinviteOpenIssue, M.removalOpenIssue, M.roleOpenIssue]) {
+    assert.equal(issue('commander', 'me', a()), null);
+    assert.equal(issue('commander', 'x', a()), '자기 권한은 바꿀 수 없습니다');
+    assert.match(issue('operator', 'me', a()), /commander가 다룹니다/);
+    assert.equal(issue('operator', 'me', a({ role: 'partner_admin' })), null);
+  }
+  assert.match(M.removalOpenIssue('commander', 'me', a({ role: 'commander' })), /commander 역할을 먼저 거두세요/);
+  assert.equal(M.reinviteOpenIssue('commander', 'me', a({ role: 'commander' })), null);
 });
 
 test('SCR064_ 권한 이력 글은 역할·지정의 바뀐 값을 함께 보인다', () => {

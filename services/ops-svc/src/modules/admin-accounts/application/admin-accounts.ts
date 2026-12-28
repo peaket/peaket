@@ -71,6 +71,9 @@ const reasonOf = (raw: string): string => {
   return s;
 };
 
+/** 초대 재전송을 알아보려고 부른 계정에 남기는 성공 표지. 초대받은 계정의 기록은 ADMIN_ACCOUNT_INVITED다 */
+const IDEMPOTENT_RECORD = 'ADMIN_ACCOUNT_IDEMPOTENT';
+
 const actionOf: Record<string, AdminPermissionChangeView['action']> = {
   INVITED: 'INVITED',
   REINVITED: 'REINVITED',
@@ -141,8 +144,8 @@ export class AdminAccounts {
     try {
       const account = await this.d.identity.invite({ requestId, actedBy: actor.accountId, email: body.email, displayName: body.displayName, role: body.role, ...(body.promoterId ? { promoterId: body.promoterId } : {}) });
       await this.#audit('ADMIN_ACCOUNT_INVITED', account.adminAccountId, actor, { ...payload, accountId: account.adminAccountId, createdAccountId: account.adminAccountId, requestId, status: 'SUCCEEDED' });
-      // 재전송은 대상 계정 ID를 알아야 하므로 요청자 기록에 성공 표지를 남긴다(권한 변경 내역에는 action이 없어 뜨지 않는다)
-      await this.#audit('ADMIN_ACCOUNT_IDEMPOTENT', actor.accountId, actor, { ...payload, createdAccountId: account.adminAccountId, requestId, status: 'SUCCEEDED' });
+      // 재전송은 대상 계정 ID를 알아야 하므로 요청자 기록에 성공 표지를 남긴다. 요청자의 권한이 바뀐 것이 아니라 권한 변경 내역은 이 기록을 거른다
+      await this.#audit(IDEMPOTENT_RECORD, actor.accountId, actor, { ...payload, createdAccountId: account.adminAccountId, requestId, status: 'SUCCEEDED' });
       return account;
     } catch (e) {
       await this.#audit('ADMIN_ACCOUNT_INVITED', actor.accountId, actor, { ...payload, requestId, status: 'FAILED', error: typeOf(e) });
@@ -292,6 +295,7 @@ export class AdminAccounts {
     const page = await this.d.reader.entriesOfRecord(accountId, { ...(cursor ? { cursor } : {}), limit });
     const items: AdminPermissionChangeView[] = [];
     for (const e of page.entries) {
+      if (e.recordType === IDEMPOTENT_RECORD) continue;
       const p = e.record.payload as Record<string, unknown>;
       const action = actionOf[String(p.action ?? '')];
       if (!action || p.status !== 'SUCCEEDED') continue;
@@ -310,9 +314,9 @@ export class AdminAccounts {
     return { items, nextCursor: page.nextCursor };
   }
 
-  async mySession(actor: OpsActor): Promise<{ adminAccountId: string; role: AdminRole; displayName: string | null; designations: DesignationKind[] }> {
+  async mySession(actor: OpsActor): Promise<{ adminAccountId: string; role: AdminRole; displayName: string | null; emailMasked: string; designations: DesignationKind[] }> {
     const a = await this.get(actor.accountId);
-    return { adminAccountId: a.adminAccountId, role: a.role, displayName: a.displayName, designations: a.designations };
+    return { adminAccountId: a.adminAccountId, role: a.role, displayName: a.displayName, emailMasked: a.emailMasked, designations: a.designations };
   }
 
   async #reauth(token: string | undefined, actor: OpsActor): Promise<void> {

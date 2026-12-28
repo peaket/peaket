@@ -41,12 +41,11 @@ test('SCR-028 로그인 연결 화면은 계약의 두 단계와 세션 읽기�
   assert.equal(screen.includes('sessionStorage'), false);
 });
 
-test('SCR-028 내 계정 연결 화면은 서버 세션을 읽어 호스트 저장소에 넣고, 401이면 로그인으로 보낸다', () => {
+test('SCR-028 내 계정 연결 화면은 서버 세션을 읽어 호스트 저장소에 넣는다', () => {
   const screen = READ('./ConnectedMe.tsx');
   assert.ok(screen.includes('useOpsSession()'));
   assert.ok(screen.includes('setSession'));
   assert.ok(screen.includes('operatorOfSession'));
-  assert.ok(screen.includes('notice=expired'), '401은 세션이 끝난 안내로 로그인에 보낸다');
   const model = READ('../model/login.ts');
   assert.ok(model.includes("from '@/shared/api'"), '생성 클라이언트를 공용 클라이언트로 꽂는다');
   assert.ok(model.includes('createOpsAuthSession'));

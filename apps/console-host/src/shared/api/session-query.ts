@@ -4,21 +4,22 @@ import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { queryClient } from './query-client';
-import { refreshOpsToken } from './refresh';
+import { isRefreshUnavailable, refreshIfActive, refreshOpsToken, refreshUnavailable, type RefreshResult } from './refresh';
 import { opsSessionFailureOf, requestOpsSession, type OpsSessionResult, type OpsSessionSelf } from './session';
 
 /**
  * 401이면 접근 토큰만 끝난 것일 수 있다. 한 번 갱신하고 다시 읽는다. 갱신이 거절되거나 다시 읽어도 401이면 그 401을 던진다(세션이 끝났다).
- * 갱신이 일시 장애면 401이 아닌 오류를 던져 로그인 화면으로 보내지 않는다
+ * 갱신이 일시 장애거나 사람 입력이 없어 쉬는 중이면 401이 아닌 오류를 던져 로그인 화면으로 보내지 않는다
  */
 async function readSession(): Promise<OpsSessionSelf> {
+  const sentAt = Date.now();
   try {
     return await requestOpsSession();
   } catch (e) {
     if (opsSessionFailureOf(e).kind !== 'unauthorized') throw e;
-    const refreshed = await refreshOpsToken();
+    const refreshed = await refreshIfActive(sentAt);
     if (refreshed === 'unauthorized') throw e;
-    if (refreshed === 'failed') throw Object.assign(new Error('관제 토큰 갱신이 일시 장애로 끝났다'), { status: 503, type: 'refresh-unavailable' });
+    if (refreshed === 'failed') throw refreshUnavailable();
     return requestOpsSession();
   }
 }
@@ -55,4 +56,11 @@ export async function readNewOpsSession(): Promise<OpsSessionResult> {
   } catch (e) {
     return opsSessionFailureOf(e);
   }
+}
+
+/** 서버 세션을 지금 늘린다. 갱신을 쉬는 동안 받지 못한 조회도 다시 읽는다 */
+export async function keepSessionAlive(): Promise<RefreshResult> {
+  const refreshed = await refreshOpsToken();
+  if (refreshed === 'ok') void queryClient.refetchQueries({ type: 'active', predicate: ({ state }) => isRefreshUnavailable(state.error) });
+  return refreshed;
 }
