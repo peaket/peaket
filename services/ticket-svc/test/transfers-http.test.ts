@@ -15,6 +15,7 @@ import { MemoryTransferStore } from '../src/modules/ticket/adapters/memory-trans
 import { Transfers } from '../src/modules/ticket/application/transfers.js';
 import { DeviceKeys } from '../src/modules/ticket/application/device-keys.js';
 import { signRecipientRef } from '../src/modules/ticket/domain/transfer.js';
+import { accountTicketOf } from './account-ticket.js';
 
 const NOW = Date.parse('2026-11-22T12:00:00Z');
 const HOUR = 60 * 60 * 1000;
@@ -140,14 +141,14 @@ describe('양도 HTTP', () => {
   });
 
   test('R-T17 입장이 시작된 표는 양도·돌려주기가 409 entry-started다', async () => {
-    tickets.tickets.set(TICKET, { ...tickets.tickets.get(TICKET)!, accountId: PAYER, eventStartsAtMs: NOW - 1, transferPending: false, status: 'ACTIVE' });
+    tickets.tickets.set(TICKET, { ...accountTicketOf(tickets, TICKET), accountId: PAYER, eventStartsAtMs: NOW - 1, transferPending: false, status: 'ACTIVE' });
     const r = await post(`/v1/tickets/${TICKET}/transfers`, PAYER, { recipientRef: ref(FRIEND) }, KEY(4), { 'x-reauth-token': 'r' });
     expect(r.statusCode).toBe(409);
     expect((JSON.parse(r.payload) as { type: string }).type).toContain('entry-started');
   });
 
   test('[ASVS v5.0.0-8.2.2] 양도 요청 조회·수락은 보낸 사람·받는 사람만 한다(남의 요청은 같은 404)', async () => {
-    tickets.tickets.set(TICKET, { ...tickets.tickets.get(TICKET)!, accountId: PAYER, eventStartsAtMs: NOW + 72 * HOUR, transferPending: false, status: 'ACTIVE' });
+    tickets.tickets.set(TICKET, { ...accountTicketOf(tickets, TICKET), accountId: PAYER, eventStartsAtMs: NOW + 72 * HOUR, transferPending: false, status: 'ACTIVE' });
     const created = await post(`/v1/tickets/${TICKET}/transfers`, PAYER, { recipientRef: ref(FRIEND) }, KEY(5), { 'x-reauth-token': 'r' });
     expect(created.statusCode).toBe(201);
     const offerId = (JSON.parse(created.payload) as { offerId: string }).offerId;

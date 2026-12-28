@@ -6,6 +6,8 @@ import { describe, expect, test } from 'vitest';
 /** 환경 값 이름 → 목록에서 그 값을 가리키는 행의 이름 */
 const ROW_OF: Record<string, string> = {
   PEAKET_INTERNAL_TOKEN: '서비스 사이 내부 호출 토큰',
+  PEAKET_PAPER_TICKET_SIGNING_KEY: '종이 표 QR 서명 키',
+  PEAKET_PAPER_TICKET_VERIFY_KEYS: '종이 표 QR 서명 키',
   PEAKET_SCANNER_MTLS_SECRET: '스캐너 mTLS 확인 머리 비밀(mTLS 선택지)',
   PEAKET_TRANSFER_REF_SECRET: '양도 받는 사람 참조 서명 키',
 };

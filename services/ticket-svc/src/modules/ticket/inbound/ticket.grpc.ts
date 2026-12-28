@@ -1,7 +1,7 @@
 // 받는 쪽: gRPC TicketService(docs/api/proto/peaket/ticket/v1/ticket.proto)의 최소 처리기(BUILD_ORDER HOT-160).
 // IssueTickets·BlockTicketIssuance·CancelTickets·OperatorCancelTickets·EventCancelTickets·GetEntryRecords·CheckReviewEligibility·ListHeldTickets(ADR-0301 결정 1)·ListTickets를 채운다. 나머지 RPC는 grpc-js가 UNIMPLEMENTED로 답한다.
 // 같은 패키지의 AccountMergeCheckService(계정 병합 확인, I-T31) 처리기는 inbound/account-merge-check.grpc.ts에 있다.
-// 오류: TicketInputError → INVALID_ARGUMENT, TicketConflictError·TicketIssueBlockedError → FAILED_PRECONDITION, 그 밖 → INTERNAL.
+// 오류: TicketInputError → INVALID_ARGUMENT, TicketConflictError·TicketIssueBlockedError·PaperTicketKeyMissingError → FAILED_PRECONDITION, 그 밖 → INTERNAL.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
@@ -9,7 +9,7 @@ import { INTERNAL_GRPC_CALLER_HEADER, verifyInternalGrpcActor } from '@peaket/pl
 import type { TicketService } from '../application/ticket-service.js';
 import type { ListWalletReminderCandidates } from '../application/wallet-reminder-candidates.js';
 import { TransferError } from '../application/transfers.js';
-import { TicketConflictError, TicketInputError, TicketIssueBlockedError, TicketReclaimError } from '../domain/ticket.js';
+import { PaperTicketKeyMissingError, TicketConflictError, TicketInputError, TicketIssueBlockedError, TicketReclaimError } from '../domain/ticket.js';
 
 export interface TicketPackage {
   TicketService: grpc.ServiceClientConstructor;
@@ -84,12 +84,16 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
   return {
     IssueTickets: (call: grpc.ServerUnaryCall<Req, Req>, cb: grpc.sendUnaryData<Req>) => {
       const req = call.request;
+      const paper = req.paper === true;
+      // 종이 표는 계정 없이 입장하는 표를 만든다. 결제를 확인한 purchase-svc만 부른다(ADR-0648)
+      if (paper && !allowOnly(OPERATOR_CANCEL_CALLER, call, cb)) return;
       const orderId = text(req.order_id);
       useCases.ticket
         .issue({
           orderId,
           eventId: text(req.event_id),
           payerAccountId: text(req.payer_account_id),
+          ...(paper ? { paper: true } : {}),
           seatIds: textsOf(req.seat_ids),
           ...(Array.isArray(req.seat_labels) && req.seat_labels.length > 0 ? { seatLabels: req.seat_labels.map(text) } : {}),
           ...(Array.isArray(req.gate_zones) && req.gate_zones.length > 0 ? { gateZones: req.gate_zones.map(text) } : {}),
@@ -106,6 +110,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
               event_id: t.eventId,
               qr_payload: t.qrPayload,
               ...(t.ticketKey ? { ticket_key: t.ticketKey } : {}),
+              ...(t.paper && t.paperQr ? { paper_qr: t.paperQr } : {}),
             })),
           });
         })
@@ -205,7 +210,7 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
               ticket_id: x.ticketId,
               result: `EVENT_CANCEL_RESULT_${x.result}`,
               order_id: x.orderId,
-              holder_account_id: x.holderAccountId,
+              holder_account_id: x.holderAccountId ?? '',
               transfer_withdrawn: x.transferWithdrawn,
             })),
           });
@@ -346,11 +351,15 @@ export function ticketServiceHandlers(useCases: TicketGrpcUseCases, onError: Tic
       const issueGeneration = typeof req.issue_generation === 'number' ? req.issue_generation : Number(req.issue_generation ?? 0);
       const atMs = nowMs();
       const ticketIds = Array.isArray(req.ticket_ids) ? (req.ticket_ids as unknown[]).filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
-      const work =
-        caller === 'ops-svc'
-          ? useCases.ticket.voidOrderTickets({ orderId, ...(text(req.event_id) ? { eventId: text(req.event_id) } : {}), issueGeneration, ...(ticketIds.length > 0 ? { ticketIds } : {}), nowMs: atMs })
-          : useCases.ticket.blockIssue({ orderId, reason: 'FLAGGED_VOID', nowMs: atMs });
-      work.then((r) => cb(null, { voided: r.voided, already_entered: r.alreadyEntered })).catch((err: unknown) => fail('VoidTickets', err, orderId, cb, onError));
+      const target = { orderId, ...(text(req.event_id) ? { eventId: text(req.event_id) } : {}), issueGeneration, ...(ticketIds.length > 0 ? { ticketIds } : {}), nowMs: atMs };
+      const voidTickets = () => {
+        // 매표소의 취소·다시 뽑기(ADR-0648). 입장한 표는 두고, 다시 뽑을 수 있게 주문의 발권을 막지 않는다
+        if (req.only_if_not_entered === true) return useCases.ticket.voidBeforeEntry(target);
+        return caller === 'ops-svc' ? useCases.ticket.voidOrderTickets(target) : useCases.ticket.blockIssue({ orderId, reason: 'FLAGGED_VOID', nowMs: atMs });
+      };
+      voidTickets()
+        .then((r) => cb(null, { voided: r.voided, already_entered: r.alreadyEntered }))
+        .catch((err: unknown) => fail('VoidTickets', err, orderId, cb, onError));
     },
 
     // 양도 회수 승인 전 대상 확인(F-06-3 IR-01·IR-08). 부르는 쪽은 ops-svc뿐이다.
@@ -416,15 +425,16 @@ function fail(method: string, err: unknown, orderId: string | undefined, cb: grp
     return;
   }
   const invalid = err instanceof TicketInputError || (err instanceof TransferError && err.code === 'INVALID_INPUT');
+  const explained = invalid || err instanceof TicketConflictError || err instanceof PaperTicketKeyMissingError;
   const code = invalid
     ? grpc.status.INVALID_ARGUMENT
-    : err instanceof TicketConflictError || err instanceof TicketIssueBlockedError
+    : explained || err instanceof TicketIssueBlockedError
       ? grpc.status.FAILED_PRECONDITION
       : grpc.status.INTERNAL;
   onError(method, err, orderId);
   cb({
     code,
-    details: invalid || err instanceof TicketConflictError ? err.message : err instanceof TicketIssueBlockedError ? '이 주문의 발권은 막혔습니다' : 'ticket 처리 실패',
+    details: explained ? (err as Error).message : err instanceof TicketIssueBlockedError ? '이 주문의 발권은 막혔습니다' : 'ticket 처리 실패',
   });
 }
 

@@ -27,8 +27,9 @@ export interface ScannerChangeWriter {
 interface TicketRow {
   id: string;
   event_id: string;
-  account_id: string;
-  payer_account_id: string;
+  /** 종이 표는 두 계정이 비어 있어 어떤 요청자와도 맞지 않는다 */
+  account_id: string | null;
+  payer_account_id: string | null;
   event_starts_at: Date | string | null;
   entry_opens_at: Date | string | null;
 }

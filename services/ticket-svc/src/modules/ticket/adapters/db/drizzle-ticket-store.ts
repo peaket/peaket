@@ -25,6 +25,8 @@ import {
   operatorCancelResultOf,
   replayOnlyResultOf,
   type ReviewEligibilityTicket,
+  isAccountTicket,
+  issuedScannerChangeOf,
   type TicketRecord,
   TicketConflictError,
   TicketInputError,
@@ -35,7 +37,7 @@ import {
   walletCursorOf,
   walletTicketOf,
 } from '../../domain/ticket.js';
-import { ticket, ticketCancellation, ticketIssue, ticketIssueGuard, ticketOperatorCancellation, fraudTransferLock, transferOffer, transferReclaim } from './schema.js';
+import { hasAccount, ticket, ticketCancellation, ticketIssue, ticketIssueGuard, ticketOperatorCancellation, type TicketRow, fraudTransferLock, transferOffer, transferReclaim } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
 import { writeTransferEffects } from './transfer-effects.js';
 import { ownershipFreezeAtMs } from '../../domain/entry-time.js';
@@ -72,12 +74,14 @@ const statusOf = (v: string): TicketStatus => {
   throw new Error(`알 수 없는 티켓 상태: ${v}`);
 };
 
-type Row = typeof ticket.$inferSelect;
+type Row = TicketRow;
 
-const recordOf = (r: Row): TicketRecord => ({
+const recordOf = (r: Row): TicketRecord =>
+  hasAccount(r) ? { ...factsOf(r), accountId: r.accountId, payerAccountId: r.payerAccountId } : { ...factsOf(r), paper: true, accountId: null, payerAccountId: null };
+
+/** 주인이 누구든 같은 칸 */
+const factsOf = (r: Row) => ({
   ticketId: r.id,
-  accountId: r.accountId,
-  payerAccountId: r.payerAccountId,
   orderId: r.orderId,
   eventId: r.eventId,
   seatId: r.seatId,
@@ -100,6 +104,7 @@ const valuesOf = (t: TicketRecord) => ({
   id: t.ticketId,
   accountId: t.accountId,
   payerAccountId: t.payerAccountId,
+  paper: t.paper === true,
   orderId: t.orderId,
   eventId: t.eventId,
   seatId: t.seatId,
@@ -124,7 +129,7 @@ const FRAUD_TICKETS_BY_PAYER_SQL = `select t.id, t.payer_account_id, t.account_i
 /** 조사용 표를 좌석 이름으로 찾는다. 견주는 식은 도메인의 seatKeyOf와 같아야 한다 */
 const FRAUD_TICKETS_BY_SEAT_SQL = `select t.id, t.payer_account_id, t.account_id, t.status, t.seat_label,
               exists(select 1 from scan_event s where s.event_id = t.event_id and s.ticket_id = t.id and s.direction = 'IN' and s.result = 'PASS') as entry_recorded
-         from ticket t where t.event_id = $1 and upper(regexp_replace(t.seat_label, '\\s', '', 'g')) = any($2::text[]) order by t.id`;
+         from ticket t where t.event_id = $1 and not t.paper and upper(regexp_replace(t.seat_label, '\\s', '', 'g')) = any($2::text[]) order by t.id`;
 
 export class DrizzleTicketStore implements TicketStore {
   readonly #outbox: TransferOutbox;
@@ -149,7 +154,7 @@ export class DrizzleTicketStore implements TicketStore {
           orderId: input.orderId,
           issueGeneration: input.issueGeneration,
           eventId: input.eventId,
-          payerAccountId: input.payerAccountId,
+          payerAccountId: input.paper ? null : input.payerAccountId,
           fingerprint: input.fingerprint,
         })
         .onConflictDoNothing({ target: [ticketIssue.orderId, ticketIssue.issueGeneration] })
@@ -170,29 +175,28 @@ export class DrizzleTicketStore implements TicketStore {
       }
       // 부정 예매 양도 잠금이 걸린 계정이 그 회차 표를 새로 사면 발권 때 잠근다(R-T31 ⑬, ADR-0171).
       // 입장 시작은 잠금 행에 없으므로 여기서는 기한만 본다(화면·양도 판정은 activeTransferLock이 입장 시작까지 본다).
-      const nowMs = input.nowMs ?? Date.now();
-      const [lock] = await tx
-        .select({ caseId: fraudTransferLock.caseId, version: fraudTransferLock.version })
-        .from(fraudTransferLock)
-        .where(
-          and(
-            eq(fraudTransferLock.eventId, input.eventId),
-            eq(fraudTransferLock.accountId, input.payerAccountId),
-            eq(fraudTransferLock.locked, true),
-            gt(fraudTransferLock.expiresAt, new Date(nowMs)),
-          ),
-        )
-        .orderBy(desc(fraudTransferLock.version))
-        .limit(1);
+      const lock = input.paper ? undefined : await this.#fraudLockOf(tx, input.eventId, input.payerAccountId, input.nowMs ?? Date.now());
       await ensureEventTimes(tx, input.eventId, input.eventStartsAtMs);
       await tx.insert(ticket).values(candidates.map((c) => ({ ...valuesOf(c), ...(lock ? { fraudLockCaseId: lock.caseId, fraudLockVersion: lock.version } : {}) })));
       if (this.o.changes) {
         for (const t of candidates) {
-          await this.o.changes.append(tx, input.eventId, 'TICKET_STATUS', { v: 1, ticketId: t.ticketId, status: t.status, version: t.version });
+          const change = issuedScannerChangeOf(t);
+          await this.o.changes.append(tx, input.eventId, change.kind, change.payload);
         }
       }
       return { tickets: candidates, replayed: false };
     });
+  }
+
+  /** 그 계정에 걸린 그 회차의 부정 예매 양도 잠금. 기한만 본다 */
+  async #fraudLockOf(tx: DbTransaction, eventId: string, accountId: string, nowMs: number): Promise<{ caseId: string; version: number } | undefined> {
+    const [lock] = await tx
+      .select({ caseId: fraudTransferLock.caseId, version: fraudTransferLock.version })
+      .from(fraudTransferLock)
+      .where(and(eq(fraudTransferLock.eventId, eventId), eq(fraudTransferLock.accountId, accountId), eq(fraudTransferLock.locked, true), gt(fraudTransferLock.expiresAt, new Date(nowMs))))
+      .orderBy(desc(fraudTransferLock.version))
+      .limit(1);
+    return lock;
   }
 
   /**
@@ -226,15 +230,7 @@ export class DrizzleTicketStore implements TicketStore {
       for (const row of rows) {
         const status = statusOf(row.status);
         if (status === 'VOIDED' || status === 'REFUNDED') continue;
-        const revokedKeyId = await this.o.deviceKeys?.revokeActiveInTx(tx, row.id, input.nowMs);
-        await tx
-          .update(ticket)
-          .set({ status: 'VOIDED', keyRevokedAt: now, version: row.version + 1 })
-          .where(eq(ticket.id, row.id));
-        if (this.o.changes) {
-          await this.o.changes.append(tx, row.eventId, 'TICKET_STATUS', { v: 1, ticketId: row.id, status: 'VOIDED', version: row.version + 1 });
-          if (revokedKeyId) await this.o.changes.append(tx, row.eventId, 'KEY_REVOKED', { v: 1, ticketId: row.id, keyId: Buffer.from(revokedKeyId).toString('base64url') });
-        }
+        await this.#voidRow(tx, row, input.nowMs);
         voided += 1;
       }
       // ④ 입장 기록이 있는 티켓 수(다시 불러도 같다). scan_event의 색인 앞 칸(event_id)을 쓰도록 티켓과 event_id로 잇는다(RV-08)
@@ -253,7 +249,6 @@ export class DrizzleTicketStore implements TicketStore {
    * 하나도 없으면 아무것도 바꾸지 않는다. 있으면 VOIDED가 아닌 티켓을 VOIDED로 바꾸고 키를 폐기한다(세대 0은 모든 세대)
    */
   async voidAfterEntry(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
-    const now = new Date(input.nowMs);
     return this.o.database.transaction(async (tx) => {
       const conditions = [eq(ticket.orderId, input.orderId)];
       if (input.eventId) conditions.push(eq(ticket.eventId, input.eventId));
@@ -261,37 +256,63 @@ export class DrizzleTicketStore implements TicketStore {
       if (input.issueGeneration > 0) conditions.push(lte(ticket.issueGeneration, input.issueGeneration));
       if (input.ticketIds !== undefined && input.ticketIds.length > 0) conditions.push(inArray(ticket.id, [...input.ticketIds]));
       const rows = await tx.select().from(ticket).where(and(...conditions)).orderBy(asc(ticket.id)).for('update');
-      const idArray =
-        rows.length === 0
-          ? sql`array[]::uuid[]`
-          : sql`array[${sql.join(
-              rows.map((r) => sql`${r.id}::uuid`),
-              sql`, `,
-            )}]`;
-      const entered =
-        rows.length === 0
-          ? { rows: [{ n: 0 }] }
-          : await tx.execute(sql`select count(distinct s.ticket_id)::int as n from scan_event s join ticket t on t.id = s.ticket_id and t.event_id = s.event_id where t.id = any(${idArray}) and s.direction = 'IN' and s.result = 'PASS'`);
-      const alreadyEntered = Number((entered.rows[0] as { n: number | string } | undefined)?.n ?? 0);
+      const alreadyEntered = await this.#enteredCount(tx, rows);
       const targeted = new Set(input.ticketIds ?? []);
       if (alreadyEntered === 0) return { voided: 0, alreadyEntered: 0 };
       let voided = 0;
       for (const row of rows) {
         // 이미 끝난 티켓은 덮지 않는다. 다만 FLAGGED가 지정한 티켓은 REFUNDED여도 VOIDED로 끝낸다(IR-30).
         if (statusOf(row.status) === 'VOIDED' || (statusOf(row.status) === 'REFUNDED' && !targeted.has(row.id))) continue;
-        const revokedKeyId = await this.o.deviceKeys?.revokeActiveInTx(tx, row.id, input.nowMs);
-        await tx
-          .update(ticket)
-          .set({ status: 'VOIDED', keyRevokedAt: now, version: row.version + 1 })
-          .where(eq(ticket.id, row.id));
-        if (this.o.changes) {
-          await this.o.changes.append(tx, row.eventId, 'TICKET_STATUS', { v: 1, ticketId: row.id, status: 'VOIDED', version: row.version + 1 });
-          if (revokedKeyId) await this.o.changes.append(tx, row.eventId, 'KEY_REVOKED', { v: 1, ticketId: row.id, keyId: Buffer.from(revokedKeyId).toString('base64url') });
-        }
+        await this.#voidRow(tx, row, input.nowMs);
         voided += 1;
       }
       return { voided, alreadyEntered };
     });
+  }
+
+  /**
+   * 입장 전 무효(ADR-0648, ticket.proto only_if_not_entered). 스캔 저장도 같은 표의 행 잠금을 잡으므로, 확인한 뒤 무효로 하는 사이에 입장이 끼어들지 못한다.
+   * blockIssue와 달리 주문을 막지 않는다: '다시 뽑기'가 다음 세대로 새 표를 발권한다. 세대는 그 하나만 본다
+   */
+  async voidBeforeEntry(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
+    return this.o.database.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(ticket)
+        .where(and(eq(ticket.orderId, input.orderId), eq(ticket.issueGeneration, input.issueGeneration), input.eventId === undefined ? undefined : eq(ticket.eventId, input.eventId)))
+        .orderBy(asc(ticket.id))
+        .for('update');
+      const alreadyEntered = await this.#enteredCount(tx, rows);
+      if (alreadyEntered > 0) return { voided: 0, alreadyEntered };
+      const targets = rows.filter((r) => r.status !== 'VOIDED' && r.status !== 'REFUNDED' && (input.ticketIds === undefined || input.ticketIds.includes(r.id)));
+      for (const row of targets) await this.#voidRow(tx, row, input.nowMs);
+      return { voided: targets.length, alreadyEntered: 0 };
+    });
+  }
+
+  /** 잠근 표 한 장을 무효로 하고 키를 폐기한 뒤 스캐너 변경분을 남긴다 */
+  async #voidRow(tx: DbTransaction, row: Row, nowMs: number): Promise<void> {
+    const revokedKeyId = await this.o.deviceKeys?.revokeActiveInTx(tx, row.id, nowMs);
+    await tx
+      .update(ticket)
+      .set({ status: 'VOIDED', keyRevokedAt: new Date(nowMs), version: row.version + 1 })
+      .where(eq(ticket.id, row.id));
+    if (!this.o.changes) return;
+    await this.o.changes.append(tx, row.eventId, 'TICKET_STATUS', { v: 1, ticketId: row.id, status: 'VOIDED', version: row.version + 1 });
+    if (revokedKeyId) await this.o.changes.append(tx, row.eventId, 'KEY_REVOKED', { v: 1, ticketId: row.id, keyId: Buffer.from(revokedKeyId).toString('base64url') });
+  }
+
+  /** 입장 기록(IN·PASS)이 있는 표의 수. scan_event는 회차로 나눈 표라 회차까지 맞춘다 */
+  async #enteredCount(tx: DbTransaction, rows: readonly Row[]): Promise<number> {
+    if (rows.length === 0) return 0;
+    const ids = sql.join(
+      rows.map((r) => sql`${r.id}::uuid`),
+      sql`, `,
+    );
+    const entered = await tx.execute(
+      sql`select count(distinct s.ticket_id)::int as n from scan_event s join ticket t on t.id = s.ticket_id and t.event_id = s.event_id where t.id in (${ids}) and s.direction = 'IN' and s.result = 'PASS'`,
+    );
+    return Number((entered.rows[0] as { n: number | string } | undefined)?.n ?? 0);
   }
 
   async cancel(input: CancelTicketsInput): Promise<readonly CancelTicketOutcome[]> {
@@ -442,7 +463,7 @@ export class DrizzleTicketStore implements TicketStore {
   async reclaimBasis(input: { ticketId: string; nowMs: number }): Promise<import('../../domain/ticket.js').ReclaimBasis | undefined> {
     const rows = await this.o.database.db.select().from(ticket).where(eq(ticket.id, input.ticketId)).limit(1);
     const row = rows[0];
-    if (!row) return undefined;
+    if (!row || !hasAccount(row)) return undefined;
     const freezeAt = ownershipFreezeAtMs(await eventTimes(this.o.database.db, row.eventId, row.eventStartsAt));
     return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status), eventId: row.eventId, ...(row.seatLabel ? { seatLabel: row.seatLabel } : {}) };
   }
@@ -456,7 +477,7 @@ export class DrizzleTicketStore implements TicketStore {
       return await this.o.database.transaction(async (tx) => {
       const rows = await tx.select().from(ticket).where(eq(ticket.id, input.ticketId)).for('update');
       const row = rows[0];
-      if (!row) throw new TicketReclaimError('NOT_FOUND', '티켓을 찾지 못했습니다');
+      if (!row || !hasAccount(row)) throw new TicketReclaimError('NOT_FOUND', '티켓을 찾지 못했습니다');
       const prior = await tx
         .select({ ticketId: transferReclaim.ticketId, payer: transferReclaim.expectedPayerAccountId, holder: transferReclaim.expectedHolderAccountId, previousHolder: transferReclaim.previousHolderAccountId, result: transferReclaim.result })
         .from(transferReclaim)
@@ -623,8 +644,10 @@ export class DrizzleTicketStore implements TicketStore {
     const rows = await this.o.database.db
       .select({ accountId: ticket.accountId, payerAccountId: ticket.payerAccountId, orderId: ticket.orderId, status: ticket.status, createdAt: ticket.createdAt })
       .from(ticket)
-      .where(eq(ticket.eventId, eventId));
-    return rows.map((r) => ({ accountId: r.accountId, payerAccountId: r.payerAccountId, orderId: r.orderId, status: statusOf(r.status), issuedAtMs: r.createdAt.getTime() }));
+      .where(and(eq(ticket.eventId, eventId), eq(ticket.paper, false)));
+    return rows.flatMap((r) =>
+      r.accountId === null || r.payerAccountId === null ? [] : [{ accountId: r.accountId, payerAccountId: r.payerAccountId, orderId: r.orderId, status: statusOf(r.status), issuedAtMs: r.createdAt.getTime() }],
+    );
   }
 
   /** 보유 티켓 확인(ListHeldTickets). 지금 보유자 칸 account_id로 찾는다(ticket_wallet_idx의 앞 칸), 회차·상태는 그 안에서 거른다 */
@@ -676,9 +699,9 @@ export class DrizzleTicketStore implements TicketStore {
             .where(and(inArray(transferOffer.ticketId, page.map((r) => r.id)), eq(transferOffer.status, 'OFFERED')));
     const openByTicket = new Map(open.map((o) => [o.ticketId, { offerId: o.offerId, expiresAtMs: o.expiresAt.getTime() }]));
     return {
-      tickets: page.map((r) => {
-        const pendingOffer = openByTicket.get(r.id);
-        return walletTicketOf({ ...recordOf(r), ...(pendingOffer === undefined ? {} : { pendingOffer }) });
+      tickets: page.map(recordOf).filter(isAccountTicket).map((t) => {
+        const pendingOffer = openByTicket.get(t.ticketId);
+        return walletTicketOf({ ...t, ...(pendingOffer === undefined ? {} : { pendingOffer }) });
       }),
       ...(nextCursor ? { nextCursor } : {}),
     };

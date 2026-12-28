@@ -23,6 +23,7 @@ import {
   type ReviewEligibilityTicket,
   type TicketRecord,
   type TicketStatus,
+  isAccountTicket,
   TicketConflictError,
   TicketInputError,
   TicketIssueBlockedError,
@@ -98,7 +99,7 @@ export class MemoryTicketStore implements TicketStore {
       return { tickets: existing.tickets.map(withoutKey), replayed: true };
     }
     // 잠금이 걸린 계정이 그 회차 표를 새로 사면 발권 때 잠근다(R-T31 ⑬)
-    const lock = this.fraudLockLookup?.(input.eventId, input.payerAccountId, input.nowMs ?? Date.now());
+    const lock = input.paper ? undefined : this.fraudLockLookup?.(input.eventId, input.payerAccountId, input.nowMs ?? Date.now());
     const saved = candidates.map((c) => copy(lock ? { ...c, fraudLockCaseId: lock.caseId, fraudLockVersion: lock.version } : c));
     this.issues.set(key, { fingerprint: input.fingerprint, tickets: saved });
     for (const t of saved) this.tickets.set(t.ticketId, t);
@@ -191,6 +192,18 @@ export class MemoryTicketStore implements TicketStore {
     return { voided, alreadyEntered };
   }
 
+  /** 입장 전 무효(ADR-0648). 그 세대에 입장 기록이 하나라도 있으면 아무것도 바꾸지 않는다. 주문을 막지 않는다 */
+  async voidBeforeEntry(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
+    const issued = [...this.tickets.values()]
+      .filter((t) => t.orderId === input.orderId && t.issueGeneration === input.issueGeneration && (input.eventId === undefined || t.eventId === input.eventId))
+      .sort((a, b) => a.ticketId.localeCompare(b.ticketId));
+    const alreadyEntered = issued.filter((t) => this.entries.has(t.ticketId)).length;
+    if (alreadyEntered > 0) return { voided: 0, alreadyEntered };
+    const targets = issued.filter((t) => t.status !== 'VOIDED' && t.status !== 'REFUNDED' && (input.ticketIds === undefined || input.ticketIds.includes(t.ticketId)));
+    for (const t of targets) this.#put({ ...t, status: 'VOIDED', keyRevokedAtMs: input.nowMs, version: t.version + 1 });
+    return { voided: targets.length, alreadyEntered: 0 };
+  }
+
   /** 그 표를 끝낸 취소 기록이 팬 취소(사유 USER)일 때만 첫 칸(다시 보기 R1) */
   #firstFanCancel(ticketId: string): CancelTicketOutcome['first'] {
     const rec = this.fanCancels.get(ticketId);
@@ -281,7 +294,7 @@ export class MemoryTicketStore implements TicketStore {
 
   async reclaimBasis(input: { ticketId: string; nowMs: number }) {
     const t = this.tickets.get(input.ticketId);
-    if (!t) return undefined;
+    if (!t || !isAccountTicket(t)) return undefined;
     const entered = this.entries.has(input.ticketId) || (this.scans.get(input.ticketId) ?? []).some((s) => s.direction === 'IN' && s.result === 'PASS');
     const freezeAt = ownershipFreezeAtMs(t);
     return { ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: entered, status: t.status, eventId: t.eventId, ...(t.seatLabel ? { seatLabel: t.seatLabel } : {}) };
@@ -291,7 +304,7 @@ export class MemoryTicketStore implements TicketStore {
   readonly reclaims = new Map<string, { ticketId: string; payer: string; holder: string; outcome: TransferReclaimOutcome }>();
   async reclaimTransfer(input: { approvalId: string; ticketId: string; expectedPayerAccountId: string; expectedHolderAccountId: string; nowMs: number }): Promise<TransferReclaimOutcome> {
     const ticket = this.tickets.get(input.ticketId);
-    if (!ticket) throw new TicketReclaimError('NOT_FOUND', '티켓을 찾지 못했습니다');
+    if (!ticket || !isAccountTicket(ticket)) throw new TicketReclaimError('NOT_FOUND', '티켓을 찾지 못했습니다');
     const prior = this.reclaims.get(input.approvalId);
     if (prior) {
       if (prior.ticketId !== input.ticketId) throw new TicketReclaimError('ALREADY_EXISTS', '같은 승인 ID에 다른 티켓이 왔습니다');
@@ -320,6 +333,7 @@ export class MemoryTicketStore implements TicketStore {
 
   async listReviewEligibility(eventId: string): Promise<readonly ReviewEligibilityTicket[]> {
     return [...this.tickets.values()]
+      .filter(isAccountTicket)
       .filter((t) => t.eventId === eventId)
       .map((t) => ({ accountId: t.accountId, payerAccountId: t.payerAccountId, orderId: t.orderId, status: t.status, issuedAtMs: t.issuedAtMs }));
   }
@@ -333,6 +347,7 @@ export class MemoryTicketStore implements TicketStore {
 
   async listFraudTickets(input: FraudTicketQuery): Promise<readonly FraudTicketView[]> {
     return [...this.tickets.values()]
+      .filter(isAccountTicket)
       .filter((t) => t.eventId === input.eventId && (input.seatKeys ? t.seatLabel !== undefined && input.seatKeys.includes(seatKeyOf(t.seatLabel)) : (input.payerAccountIds ?? []).includes(t.payerAccountId)))
       .sort((a, b) => a.ticketId.localeCompare(b.ticketId))
       .map((t) => ({ ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, status: t.status, entryRecorded: this.entries.has(t.ticketId), ...(t.seatLabel ? { seatLabel: t.seatLabel } : {}) }));
@@ -340,6 +355,7 @@ export class MemoryTicketStore implements TicketStore {
 
   async list(input: ListTicketsInput): Promise<ListTicketsResult> {
     const all = [...this.tickets.values()]
+      .filter(isAccountTicket)
       .filter((t) => t.accountId === input.accountId)
       .sort((a, b) => b.issuedAtMs - a.issuedAtMs || b.ticketId.localeCompare(a.ticketId));
     const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;

@@ -6,7 +6,7 @@ import { MemoryTicketStore } from '../src/modules/ticket/adapters/memory-ticket-
 import { MemoryTransferStore } from '../src/modules/ticket/adapters/memory-transfer-store.js';
 import { Transfers, type TransferReauthGate } from '../src/modules/ticket/application/transfers.js';
 import { signRecipientRef } from '../src/modules/ticket/domain/transfer.js';
-import type { TicketRecord } from '../src/modules/ticket/domain/ticket.js';
+import type { AccountTicketRecord } from '../src/modules/ticket/domain/ticket.js';
 
 const NOW = Date.parse('2026-11-22T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
@@ -16,7 +16,7 @@ const FRIEND = '0193f2c0-0000-7000-8000-0000000000b2';
 const OTHER = '0193f2c0-0000-7000-8000-0000000000c3';
 const EVENT = '0193f2c0-0000-7000-8000-0000000000e1';
 
-function ticketRecord(o: Partial<TicketRecord> = {}): TicketRecord {
+function ticketRecord(o: Partial<AccountTicketRecord> = {}): AccountTicketRecord {
   return {
     ticketId: '0193f2c0-0000-7000-8000-000000000001',
     accountId: PAYER,
@@ -60,7 +60,7 @@ function setup(o: { gate?: TransferReauthGate } = {}) {
   return { tickets, store, transfers, revoked, gate, clock };
 }
 
-async function issue(tickets: MemoryTicketStore, o: Partial<TicketRecord> = {}): Promise<TicketRecord> {
+async function issue(tickets: MemoryTicketStore, o: Partial<AccountTicketRecord> = {}): Promise<AccountTicketRecord> {
   const t = ticketRecord(o);
   // 같은 저장소에 여러 표를 넣으므로 주문 ID는 표마다 다르게 만든다(기본값은 한 표만 쓰는 시험용)
   const orderId = `0193f2c0-0000-7000-8000-${t.ticketId.slice(-12)}`;

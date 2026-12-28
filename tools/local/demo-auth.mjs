@@ -133,13 +133,17 @@ export function prepareDemoSecrets(o = {}) {
   if (existsSync(secretsFile)) {
     const secrets = JSON.parse(readFileSync(secretsFile, 'utf8'));
     // 예전 파일(그 값을 더하기 전)에는 identity의 연계정보·pid 키, Next 서버 액션 암호화 키(W12-ci-sec),
-    // 기기·연락처 가명 라벨 키(identity §9.1), 굿즈 교환권 키(core), 로컬 ClickHouse 비밀번호가 없다. 새로 만들지 않고 없는 값만 채워 넣는다(멱등)
+    // 기기·연락처 가명 라벨 키(identity §9.1), 굿즈 교환권 키(core), 로컬 ClickHouse 비밀번호, 종이 표 서명 키(ticket)가 없다. 새로 만들지 않고 없는 값만 채워 넣는다(멱등)
     let changed = false;
     for (const name of ['pidHmacKey', 'ciHmacKey', 'serverActionsKey', 'webAuthSecret', 'invRefDeviceKey', 'invRefContactKey', 'merchVoucherKey', 'clickhousePassword']) {
       if (!secrets[name]) {
         secrets[name] = randomBytes(32).toString('base64');
         changed = true;
       }
+    }
+    if (!secrets.paperTicketKey) {
+      secrets.paperTicketKey = randomJwk();
+      changed = true;
     }
     // 시드에 관리 계정·패스키가 늘면 기존 비밀 파일에도 그 값만 더한다(있던 값은 바꾸지 않는다)
     secrets.accounts ??= {};
@@ -190,6 +194,8 @@ export function prepareDemoSecrets(o = {}) {
     invRefContactKey: randomBytes(32).toString('base64'),
     // core-svc가 굿즈 교환권을 만들고 현장 수령 때 확인하는 키. 없으면 현장 수령 확인이 늘 503이다
     merchVoucherKey: randomBytes(32).toString('base64'),
+    // ticket-svc가 매표소 종이 표의 QR에 서명하는 키(ADR-0648). 없으면 매표소 표를 발권하지 못한다
+    paperTicketKey: randomJwk(),
     // 호스트 개발 스택(dev-stack.mjs)의 ClickHouse 사용자 비밀번호. dbPassword처럼 로컬 사용자 모두가 같은 값을 쓴다
     clickhousePassword: randomBytes(32).toString('base64'),
     internalToken: randomBytes(32).toString('base64url'),

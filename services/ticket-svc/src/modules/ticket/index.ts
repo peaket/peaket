@@ -25,6 +25,7 @@ export { deviceKeyMaterialOf, keyIdBytesOf, keyIdTextOf, type DeviceKeyReason, t
 export { MemoryTicketStore } from './adapters/memory-ticket-store.js';
 export { MemoryTransferStore } from './adapters/memory-transfer-store.js';
 export { MemoryDeviceKeyStore } from './adapters/memory-device-key-store.js';
+export { PaperTicketKeys, PAPER_TICKET_SIGNING_KEY_ENV, PAPER_TICKET_VERIFY_KEYS_ENV } from './adapters/paper-ticket-keys.js';
 export { DrizzleTicketStore, type DrizzleTicketStoreOptions } from './adapters/db/drizzle-ticket-store.js';
 export { DrizzleFanTicketReads } from './adapters/db/drizzle-fan-ticket-reads.js';
 export { FanTicketQuery, type FanTicketQueryDeps } from './application/fan-ticket-query.js';

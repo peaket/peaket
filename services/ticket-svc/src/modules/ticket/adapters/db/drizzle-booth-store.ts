@@ -27,8 +27,9 @@ export class DrizzleBoothStore implements BoothStore {
   constructor(private readonly o: { database: Database }) {}
 
   async ownerOf(ticketId: string): Promise<string | undefined> {
-    const rows = (await this.o.database.db.execute(sql`select account_id from ticket where id = ${ticketId} limit 1`)).rows as { account_id: string }[];
-    return rows[0]?.account_id;
+    const rows = (await this.o.database.db.execute(sql`select account_id from ticket where id = ${ticketId} limit 1`)).rows as { account_id: string | null }[];
+    // 종이 표는 보유자가 없다. 부스 재발급은 휴대폰 표만 하므로 없는 표로 답한다
+    return rows[0]?.account_id ?? undefined;
   }
 
   async eventOf(ticketId: string): Promise<string | undefined> {
@@ -38,7 +39,7 @@ export class DrizzleBoothStore implements BoothStore {
 
   async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string; entryOpensAtMs?: number }) {
     return this.o.database.transaction(async (tx) => {
-      const rows = (await tx.execute(sql`select t.id, t.account_id, t.event_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at from ticket t left join event_entry_time e on e.event_id = t.event_id where t.id = ${i.ticketId} limit 1 for update of t`)).rows as unknown as { id: string; account_id: string; event_id: string; event_starts_at: Date | string | null; entry_opens_at: Date | string | null }[];
+      const rows = (await tx.execute(sql`select t.id, t.account_id, t.event_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at from ticket t left join event_entry_time e on e.event_id = t.event_id where t.id = ${i.ticketId} limit 1 for update of t`)).rows as unknown as { id: string; account_id: string | null; event_id: string; event_starts_at: Date | string | null; entry_opens_at: Date | string | null }[];
       const t = rows[0];
       if (!t || t.account_id !== i.accountId) return { kind: 'not_found' as const };
       // 회차 시각이 먼저다(연기로 옮긴 입장 시작을 안다). 비었으면 core 정책 값, 그것도 없으면 공연 시작으로 물러난다

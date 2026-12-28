@@ -124,7 +124,7 @@ export const scannerChange = pgTable(
     index('scanner_change_event_kind_seq_idx').on(t.eventId, t.kind, sql`${t.seq} DESC`),
     check(
       'scanner_change_kind_check',
-      sql`${t.kind} IN ('KEY_REGISTERED', 'KEY_REVOKED', 'TICKET_STATUS', 'SCAN_STATE', 'POLICY', 'PLACEMENT', 'FLAG', 'SESSION_TERMINATED')`,
+      sql`${t.kind} IN ('KEY_REGISTERED', 'KEY_REVOKED', 'TICKET_ISSUED', 'TICKET_STATUS', 'SCAN_STATE', 'POLICY', 'PLACEMENT', 'FLAG', 'SESSION_TERMINATED')`,
     ),
   ],
 );

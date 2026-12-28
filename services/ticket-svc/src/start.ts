@@ -17,6 +17,7 @@ import { MemoryBoothAttemptLimiter } from './modules/ticket/adapters/memory-boot
 import { RedisBoothAttemptLimiter } from './modules/ticket/adapters/redis-booth-attempt-limiter.js';
 import { GrpcBoothReverificationVerifier } from './modules/ticket/adapters/grpc-booth-reverification.js';
 import { TicketBooth } from './modules/ticket/application/booth.js';
+import { PaperTicketKeys } from './modules/ticket/adapters/paper-ticket-keys.js';
 import { DrizzleTicketStore } from './modules/ticket/adapters/db/drizzle-ticket-store.js';
 import { DrizzleEntryTimeStore } from './modules/ticket/adapters/db/event-entry-time.js';
 import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-transfer-store.js';
@@ -142,6 +143,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   const config = loadTicketServiceConfig(env);
   const internalGrpcToken = internalGrpcTokenFromEnv(env);
+  // 매표소 종이 표의 서명 키(ADR-0648). 없으면 매표소 표만 발권하지 못한다. 값이 틀리면 시작하지 않는다
+  const paperKeys = PaperTicketKeys.fromEnv(env);
   // ticket-svc는 핫패스가 아니라 일반 API다(architecture §5 '시간 초과 기본값'): DB 연결 대기 1초, Redis 마감 500ms
   const database = createDatabase({ url: config.databaseUrl, profile: 'general', max: TICKET_DB_POOL_MAX, applicationName: SERVICE });
   const lbProfile = loadPlatformConfig(env).grpcLbProfile;
@@ -182,7 +185,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const store = new DrizzleTicketStore({ database, changes: gateStore, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });
     // 퍼널 단계 issued(처리량 급감 경보의 원천, OPS-140). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 붙인다
     const funnel = new FunnelStageSignals({ stages: ['issued'] });
-    const ticket = new TicketService({ store, clock: systemClock, funnel });
+    const ticket = new TicketService({ store, clock: systemClock, funnel, ...(paperKeys.signer ? { paperSigner: paperKeys.signer } : {}) });
     const scannerStore = new DrizzleScannerDeviceStore(database);
     const scannerCommands = new DrizzleScannerDeviceCommandStore(database);
     redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl, deadlineMs: REDIS_GENERAL_DEADLINE_MS }) : undefined;
@@ -309,6 +312,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           alert: (message, fields) => alert?.(message, fields),
           ...(opsAlertSink ? { opsAlert: opsAlertSink } : {}),
           maxOfflineMs: config.scannerMaxOfflineMs,
+          paperKeys: paperKeys.publicKeys,
           scannerPwaOrigin: config.scannerPwaOrigin,
           onScanStored: (result) => scanStored?.(result),
           onPolicyChanged: (i) => policyChanged?.(i),

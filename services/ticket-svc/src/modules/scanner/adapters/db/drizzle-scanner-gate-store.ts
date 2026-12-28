@@ -18,7 +18,7 @@ import type {
   ScanEventInput,
   ScanResult,
   ScannerChangesView,
-  ScannerPackageView,
+  ScannerPackageSnapshot,
   ScannerTicketStatus,
   ScannerVersionVector,
 } from '../../domain/scanner-gate.js';
@@ -26,7 +26,9 @@ import { gateFlag, gateFlagScan, scanEvent, scannerChange, scannerEventPolicy, s
 
 interface TicketRow {
   id: string;
-  account_id: string;
+  /** 종이 표면 null */
+  account_id: string | null;
+  paper: boolean;
   order_id: string;
   seat_id: string;
   seat_label?: string | null;
@@ -245,7 +247,7 @@ function versionVectorOf(eventId: string, seq: number, kindRows: readonly { kind
   return {
     eventId,
     seq,
-    ticketSeq: lastOf('TICKET_STATUS'),
+    ticketSeq: lastOf('TICKET_ISSUED', 'TICKET_STATUS'),
     keySeq: lastOf('KEY_REGISTERED', 'KEY_REVOKED'),
     policySeq: lastOf('POLICY'),
     placementSeq: lastOf('PLACEMENT'),
@@ -363,7 +365,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
    * 오프라인 스냅샷 한 장. REPEATABLE READ 한 스냅샷에서 표·최근 PASS·유효/폐기 키·일련번호를 함께 읽어,
    * 목록과 버전 벡터가 서로 어긋나지 않게 한다. 회차 정책 값은 application이 사본에서 덮어쓴다.
    */
-  async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageView> {
+  async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageSnapshot> {
     return this.database.transaction(
       async (tx) => {
         const tickets = (await tx.execute(sql`select id, seat_id, seat_label, gate_zone, status from ticket where event_id = ${i.eventId} order by id`)).rows as unknown as TicketRow[];
@@ -498,7 +500,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     const ticket = await this.#scannedTicket(batch, scan.ticketId);
     const records = await this.#entryRecordsOf(batch, scan.ticketId);
     const corrected = Date.parse(scan.scannedAtDevice);
-    const key = await this.#judgeKey(tx, scan, corrected);
+    const key = await this.#judgeKey(tx, scan, corrected, ticket?.paper === true);
     // 늦게 올라온 기록은 마지막 기록이 아니라 찍은 시각의 바로 앞·뒤 기록과 견준다(offline-gate §7.1 둘째 줄).
     // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
     const verdict = judgeScan({
@@ -538,7 +540,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   async #scannedTicket({ tx, i }: ScanBatch, ticketId: string): Promise<TicketRow | undefined> {
     return (
       (await tx.execute(sql`
-            select t.id, t.account_id, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status,
+            select t.id, t.account_id, t.paper, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status,
                    (select min(c.cancelled_at) from ticket_cancellation c where c.ticket_id = t.id) as cancelled_at
             from ticket t where t.event_id = ${i.eventId} and t.id = ${ticketId} limit 1
           `)).rows as unknown as TicketRow[]
@@ -562,10 +564,12 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
    * 키는 올라온 때가 아니라 찍은 때로 본다(offline-gate §7.1). 폐기 전에 찍었으면 정상이다.
    * 폐기 뒤라도 이미 들여보낸 기록은 버리지 않고 입장으로 세며 '낡은 목록으로 판정' 표시를 단다
    */
-  async #judgeKey(tx: DbTransaction, scan: ScanEventInput, corrected: number): Promise<KeyVerdict> {
+  async #judgeKey(tx: DbTransaction, scan: ScanEventInput, corrected: number, paper: boolean): Promise<KeyVerdict> {
     if (scan.keyId === undefined) return KEY_OK;
     const keyId = keyIdBytesOf(scan.keyId);
     if (!keyId) return { bad: 'INVALID_QR', revokedPass: false };
+    // 종이 표의 키는 표마다 등록하지 않는다. 서명은 스캐너가 목록의 paperKeys로 확인했고, 올라온 기록에는 QR이 없어 여기서 다시 확인할 수 없다(ADR-0648)
+    if (paper) return KEY_OK;
     const state = await this.#keyState(tx, scan.ticketId, keyId);
     if (state.kind === 'UNKNOWN') return { bad: 'KEY_UNKNOWN', revokedPass: false };
     if (state.kind !== 'REVOKED' || corrected < state.revokedAtMs) return KEY_OK;
@@ -806,7 +810,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     const rowsOf = async <T>(q: SQL): Promise<T[]> => (await this.database.db.execute(q)).rows as unknown as T[];
     const [override, tickets, scans, keys, transfers] = await Promise.all([
       flag.kind === 'OVERRIDE_REVIEW' ? this.#overridePassOf(eventId, flagId) : null,
-      rowsOf<{ account_id: string; seat_id: string; seat_label: string | null; gate_zone: string; status: string }>(
+      rowsOf<{ account_id: string | null; seat_id: string; seat_label: string | null; gate_zone: string; status: string }>(
         sql`select account_id, seat_id, seat_label, gate_zone, status from ticket where id = ${ticketId} limit 1`,
       ),
       // 표시에 든 스캔은 상한 밖이어도 늘 읽는다(넘길 계정을 그 스캔의 키로 정한다)

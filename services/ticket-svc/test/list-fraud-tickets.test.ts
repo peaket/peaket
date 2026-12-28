@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { MemoryTicketStore } from '../src/modules/ticket/adapters/memory-ticket-store.js';
 import { TicketService } from '../src/modules/ticket/application/ticket-service.js';
 import { ticketServiceHandlers } from '../src/modules/ticket/inbound/ticket.grpc.js';
-import type { TicketRecord } from '../src/modules/ticket/domain/ticket.js';
+import type { AccountTicketRecord } from '../src/modules/ticket/domain/ticket.js';
 
 const NOW = Date.parse('2026-11-22T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
@@ -16,7 +16,7 @@ const OTHER = '0193f2c0-0000-7000-8000-0000000000a2';
 const HOLDER = '0193f2c0-0000-7000-8000-0000000000b2';
 const TOKEN = 'f0413-grpc-token';
 
-const ticket = (n: number, o: Partial<TicketRecord> = {}): TicketRecord => ({
+const ticket = (n: number, o: Partial<AccountTicketRecord> = {}): AccountTicketRecord => ({
   ticketId: `0193f2c0-0000-7000-8000-${String(n).padStart(12, '0')}`,
   accountId: PAYER,
   payerAccountId: PAYER,

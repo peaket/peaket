@@ -8,7 +8,7 @@ import { MemoryTicketStore } from '../src/modules/ticket/adapters/memory-ticket-
 import { MemoryTransferStore } from '../src/modules/ticket/adapters/memory-transfer-store.js';
 import { Transfers, type TransferReauthGate } from '../src/modules/ticket/application/transfers.js';
 import { signRecipientRef } from '../src/modules/ticket/domain/transfer.js';
-import type { TicketRecord } from '../src/modules/ticket/domain/ticket.js';
+import type { AccountTicketRecord } from '../src/modules/ticket/domain/ticket.js';
 
 const NOW = Date.parse('2026-11-22T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
@@ -19,7 +19,7 @@ const FRIEND = '0193f2c0-0000-7000-8000-0000000000b2';
 const EVENT = '0193f2c0-0000-7000-8000-0000000000e1';
 const CASE = '0193f2c0-0000-7000-8000-0000000000aa';
 
-const ticketRecord = (n: number, o: Partial<TicketRecord> = {}): TicketRecord => ({
+const ticketRecord = (n: number, o: Partial<AccountTicketRecord> = {}): AccountTicketRecord => ({
   ticketId: `0193f2c0-0000-7000-8000-${String(n).padStart(12, '0')}`,
   accountId: PAYER,
   payerAccountId: PAYER,
@@ -54,7 +54,7 @@ const setup = () => {
   return { tickets, store, transfers, revoked, clock };
 };
 
-const seed = (tickets: MemoryTicketStore, n: number, o: Partial<TicketRecord> = {}) => {
+const seed = (tickets: MemoryTicketStore, n: number, o: Partial<AccountTicketRecord> = {}) => {
   const t = ticketRecord(n, o);
   tickets.tickets.set(t.ticketId, t);
   return t;

@@ -27,6 +27,12 @@ export type GateFlagKind = 'DUPLICATE' | 'NO_EXIT' | 'AFTER_CANCEL' | 'OUT_OF_SE
 export type GateFlagAwareness = 'CONCURRENT' | 'KNOWN';
 export type GateFlagStatus = 'OPEN' | 'OK' | 'SUSPECT' | 'UNDETERMINED';
 
+/** 스캐너가 서명을 확인할 공개키 하나(keyId base64url 11자, 압축 공개키 base64url) */
+export interface ScannerKeyView {
+  readonly keyId: string;
+  readonly publicKey: string;
+}
+
 export interface ScannerPackageTicket {
   ticketId: string;
   gateZone: string;
@@ -34,7 +40,7 @@ export interface ScannerPackageTicket {
   seatLabel: string;
   status: ScannerTicketStatus;
   /** 그 표의 지금 유효한 기기 키(keyId와 압축 공개키). 등록된 키가 없으면 빈 배열이다 */
-  keys: { keyId: string; publicKey: string }[];
+  keys: ScannerKeyView[];
   scanState?: {
     lastDirection: ScannerDirection;
     lastAt: string;
@@ -43,6 +49,9 @@ export interface ScannerPackageTicket {
   };
 }
 
+/** 저장소가 한 스냅샷에서 읽는 목록. 종이 표 공개키는 DB가 아니라 설정에 있어 쓰임새가 붙인다 */
+export type ScannerPackageSnapshot = Omit<ScannerPackageView, 'paperKeys'>;
+
 export interface ScannerPackageView {
   eventId: string;
   /** 회차 입장 정책의 원본은 core-svc event다. 저장소가 정책 사본을 맞춘 뒤 그 값을 싣고, 사본이 없으면 false다 */
@@ -50,6 +59,8 @@ export interface ScannerPackageView {
   gateZones: string[];
   serverTime: string;
   tickets: ScannerPackageTicket[];
+  /** 종이 표 QR v2를 확인할 공개키. 지금 서명 키와, 바꾸기 전 키로 뽑은 표를 읽을 옛 키다(ADR-0648) */
+  paperKeys: ScannerKeyView[];
   /** 그 회차에서 폐기된 기기 키 keyId(base64url) 목록. 폐기된 키가 없으면 빈 배열이다 */
   revokedKeyIds: string[];
   lastSeq: number;
@@ -63,7 +74,7 @@ export interface ScannerVersionVector {
   eventId: string;
   /** 전체 마지막 변경 일련번호 */
   seq: number;
-  /** 티켓 상태 변경(TICKET_STATUS)의 마지막 일련번호 */
+  /** 새 표와 티켓 상태 변경(TICKET_ISSUED·TICKET_STATUS)의 마지막 일련번호 */
   ticketSeq: number;
   /** 기기 키 등록·폐기(KEY_REGISTERED·KEY_REVOKED)의 마지막 일련번호 */
   keySeq: number;

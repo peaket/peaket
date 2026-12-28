@@ -18,6 +18,7 @@ import type {
   NormalizedVoidOrderTicketsInput,
   OperatorCancelInput,
   OperatorCancelOutcome,
+  PaperTicketRecord,
   ReviewEligibilityTicket,
   TicketRecord,
   TicketStatus,
@@ -67,6 +68,12 @@ export interface TicketStore {
    */
   voidAfterEntry?(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult>;
 
+  /**
+   * 입장 전 무효(매표소 취소·다시 뽑기, ADR-0648). 그 주문의 그 세대 티켓을 모두 잠그고, 입장 기록(IN·PASS)이 하나라도 있으면
+   * 아무것도 바꾸지 않는다. 없으면 끝나지 않은 티켓을 VOIDED로 바꾸고 키를 폐기한다. 다음 세대로 다시 발권할 수 있게 주문을 막지 않는다
+   */
+  voidBeforeEntry(input: NormalizedVoidOrderTicketsInput): Promise<BlockTicketIssuanceResult>;
+
   /** 티켓마다 행 잠금 안에서 조건을 보고 취소한다. cancellation_id·ticket_id 단위로 멱등하다. */
   cancel(input: CancelTicketsInput): Promise<readonly CancelTicketOutcome[]>;
 
@@ -92,16 +99,22 @@ export interface TicketStore {
 
   /** 계정의 월렛 목록. 발권 최신순, 커서 페이지. */
   list(input: ListTicketsInput): Promise<ListTicketsResult>;
-  /** 부정 예매 조사용 표. 결제자 묶음이나 좌석 이름(seatKey로 맞춘 글) 가운데 하나로 찾는다 */
+  /** 부정 예매 조사용 표(종이 표는 조사할 계정이 없어 뺀다). 결제자 묶음이나 좌석 이름(seatKey로 맞춘 글) 가운데 하나로 찾는다 */
   listFraudTickets(input: FraudTicketQuery): Promise<readonly FraudTicketView[]>;
 
-  /** 후기 자격 판정에 쓰는 그 회차의 티켓(모든 계정·상태). 결제자·유효 상태는 도메인이 가른다(BAT-585) */
+  /** 후기 자격 판정에 쓰는 그 회차의 티켓(모든 계정·상태, 종이 표는 뺀다). 결제자·유효 상태는 도메인이 가른다(BAT-585) */
   listReviewEligibility(eventId: string): Promise<readonly ReviewEligibilityTicket[]>;
 
   /**
    * 그 계정이 지금 보유자(ticket.account_id, 양도 뒤 바뀜)인 그 회차 티켓 가운데 statuses 상태만(ListHeldTickets, ADR-0301 결정 1). 읽기만, 티켓 ID 차례
    */
   listHeld(accountId: string, eventId: string, statuses: readonly TicketStatus[]): Promise<readonly HeldTicket[]>;
+}
+
+/** 종이 표 QR v2에 서명하는 포트(docs/features/box-office.md §7.2). 개인키는 구현 안에만 있다 */
+export interface PaperTicketSigner {
+  /** QR v2 글자(base45 170자). 부를 때마다 새로 서명한다 */
+  sign(ticket: PaperTicketRecord): string;
 }
 
 export interface DeviceKeyRegistrationInput {

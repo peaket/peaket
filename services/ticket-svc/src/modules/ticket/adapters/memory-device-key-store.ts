@@ -12,6 +12,7 @@ import {
   type DeviceKeyRegistrationResult,
   type DeviceKeyStore,
 } from '../domain/ports.js';
+import { isAccountTicket } from '../domain/ticket.js';
 import { memoryTicketRegistry } from './memory-ticket-store.js';
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -19,7 +20,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
 /** 같은 프로세스의 MemoryTicketStore가 마지막으로 아는 그 표(시험·로컬 조립). 없으면 undefined */
 function memoryDeviceKeyTicketOf(ticketId: string): MemoryDeviceKeyTicket | undefined {
   const t = memoryTicketRegistry.get(ticketId);
-  return t === undefined
+  // 종이 표에는 기기 키를 등록할 보유자가 없다
+  return t === undefined || !isAccountTicket(t)
     ? undefined
     : {
         ticketId: t.ticketId,

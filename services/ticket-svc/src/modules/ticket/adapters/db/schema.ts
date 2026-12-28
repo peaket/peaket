@@ -13,7 +13,8 @@ export const ticketIssue = pgTable(
     orderId: uuid('order_id').notNull(),
     issueGeneration: bigint('issue_generation', { mode: 'number' }).notNull(),
     eventId: uuid('event_id').notNull(),
-    payerAccountId: uuid('payer_account_id').notNull(),
+    /** 결제자. 매표소에서 판 종이 표의 발권이면 비운다(0045, ADR-0648) */
+    payerAccountId: uuid('payer_account_id'),
     /** 발권 내용(좌석·회차·결제자·세대)의 SHA-256. 같은 세대에 다른 내용이면 거절한다. */
     fingerprint: text('fingerprint').notNull(),
     createdAt: at('created_at').notNull().defaultNow(),
@@ -38,9 +39,11 @@ export const ticket = pgTable(
   'ticket',
   {
     id: uuid('id').primaryKey(),
-    /** 보유자. 처음에는 결제자다. */
-    accountId: uuid('account_id').notNull(),
-    payerAccountId: uuid('payer_account_id').notNull(),
+    /** 보유자. 처음에는 결제자다. 종이 표만 비운다 */
+    accountId: uuid('account_id'),
+    payerAccountId: uuid('payer_account_id'),
+    /** 매표소에서 판 종이 표인가(0045, ADR-0648). 참이면 두 계정이 모두 비고, 거짓이면 모두 있다 */
+    paper: boolean('paper').notNull().default(false),
     orderId: uuid('order_id').notNull(),
     eventId: uuid('event_id').notNull(),
     seatId: uuid('seat_id').notNull(),
@@ -75,8 +78,18 @@ export const ticket = pgTable(
     /** 결제자 찾기: 계정 병합 확인(첫 칸만)과 후기 자격(결제자, 회차)이 함께 쓴다(마이그레이션 0025, 동시 생성, F-05-11-merge IR-02) */
     index('ticket_payer_account_idx').on(t.payerAccountId, t.eventId),
     check('ticket_status_check', sql`${t.status} IN ('ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED')`),
+    check(
+      'ticket_paper_account_check',
+      sql`(${t.paper} AND ${t.accountId} IS NULL AND ${t.payerAccountId} IS NULL) OR (NOT ${t.paper} AND ${t.accountId} IS NOT NULL AND ${t.payerAccountId} IS NOT NULL)`,
+    ),
   ],
 );
+
+export type TicketRow = typeof ticket.$inferSelect;
+/** 온라인에서 산 표의 행. 양도·재발급·돌려주기처럼 계정으로 하는 일은 이 행만 다룬다 */
+export type AccountTicketRow = TicketRow & { readonly accountId: string; readonly payerAccountId: string };
+/** 계정이 있는 표인가. 종이 표는 계정으로 찾는 길에서 '없는 표'다 */
+export const hasAccount = (r: TicketRow): r is AccountTicketRow => r.accountId !== null && r.payerAccountId !== null;
 
 /** 회차의 공연 시작과 입장 시작(0031, ADR-0543). 발권이 줄을 만들고 배경 작업이 core-svc 값으로 채운다 */
 export const eventEntryTime = pgTable('event_entry_time', {

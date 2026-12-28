@@ -31,6 +31,7 @@ import {
   type ScannerSessionTerminator,
   type ScannerShiftStore,
 } from './domain/ports.js';
+import type { ScannerKeyView } from './domain/scanner-gate.js';
 import { PartnerScannerPlacementController } from './inbound/partner-scanner-placement.controller.js';
 import { PartnerGateController } from './inbound/partner-gate.controller.js';
 import { ScannerEnrollmentController } from './inbound/scanner-enrollment.controller.js';
@@ -63,6 +64,8 @@ export interface ScannerWiring {
   opsAlert?: ScannerOpsAlertSink;
   /** 오프라인 스냅샷 허용 최대 시간(ms). 없으면 24시간 [가정] */
   maxOfflineMs?: number;
+  /** 종이 표 QR v2를 확인할 공개키(ADR-0648). 없으면 스캐너가 종이 표를 읽지 못한다 */
+  paperKeys?: readonly ScannerKeyView[];
   /** 게이트웨이 mTLS 신뢰 머리 비밀 값. 없으면 인증서 지문 등록을 받지 않는다 */
   mtlsSecret?: string;
   /** 스캐너 PWA 출처(config.scannerPwaOrigin). 없으면 운영 기본 출처다(O-T35) */
@@ -135,6 +138,7 @@ export class ScannerModule {
             ...(o.sessionLookup ? { sessions: o.sessionLookup } : {}),
             ...(o.packageLimiter ? { packageLimiter: o.packageLimiter } : {}),
             ...(o.maxOfflineMs !== undefined ? { maxOfflineMs: o.maxOfflineMs } : {}),
+            ...(o.paperKeys ? { paperKeys: o.paperKeys } : {}),
             ...(o.onScanStored ? { onScanStored: o.onScanStored } : {}),
             ...(o.onPolicyChanged ? { onPolicyChanged: o.onPolicyChanged } : {}),
             ...(o.onQueueReport ? { onQueueReport: o.onQueueReport } : {}),

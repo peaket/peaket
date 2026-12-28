@@ -23,6 +23,7 @@ import {
   type ScanBatchResult,
   type ScannerChangesView,
   type ScannerFreshnessDeviceView,
+  type ScannerKeyView,
   type ScannerPackageView,
 } from '../domain/scanner-gate.js';
 
@@ -87,6 +88,8 @@ export interface ScannerGateDeps {
   packageLimiter?: PackageRateLimiter;
   /** 오프라인 허용 최대 시간(ms). 없으면 24시간 [가정] */
   maxOfflineMs?: number;
+  /** 종이 표 QR v2를 확인할 공개키(ADR-0648). 없으면 빈 목록 */
+  paperKeys?: readonly ScannerKeyView[];
   /** 처음 저장한 기록의 판정·중복 지표(scanner_scans_received_total). 없으면 세지 않는다 */
   onScanStored?: (result: 'PASS' | 'REJECT' | 'CHECK' | 'duplicate') => void;
   /** POLICY 변경분을 적었을 때(로그 줄·지표, offline-gate §10.2) */
@@ -123,7 +126,7 @@ export class ScannerGate {
     const synced = await this.d.store.syncPolicy({ eventId, ...(core ? { coreReentryAllowed: core.reentryAllowed } : {}), atMs: now });
     this.#policyChanged(eventId, synced);
     const p = await this.d.store.package({ eventId, nowMs: now });
-    return { ...p, reentryAllowed: synced.reentryAllowed ?? false, minAppVersion: this.#minAppVersion, versionVector: { ...p.versionVector, maxOfflineMs: this.#maxOfflineMs } };
+    return { ...p, paperKeys: [...(this.d.paperKeys ?? [])], reentryAllowed: synced.reentryAllowed ?? false, minAppVersion: this.#minAppVersion, versionVector: { ...p.versionVector, maxOfflineMs: this.#maxOfflineMs } };
   }
 
   async changes(eventIdRaw: unknown, afterRaw: unknown, limitRaw: unknown, sessionEventId: string | undefined, deviceId?: string, role?: string): Promise<ScannerChangesView> {

@@ -18,7 +18,10 @@ export const MAX_WALLET_LIMIT = 100;
 export interface IssueTicketsInput {
   readonly orderId: string;
   readonly eventId: string;
+  /** 결제자 계정. 종이 표(paper)면 빈 글이어야 한다 */
   readonly payerAccountId: string;
+  /** 매표소에서 판 종이 표인가(ADR-0648). 계정이 없는 표를 만든다 */
+  readonly paper?: boolean;
   readonly seatIds: readonly string[];
   /** seatIds와 같은 차례의 사람이 읽는 좌석 이름(발권 때 좌석맵 판에서 읽는다). 없으면 seatId로 물러난다 */
   readonly seatLabels?: readonly string[];
@@ -29,10 +32,8 @@ export interface IssueTicketsInput {
   readonly eventStartsAtMs?: number;
 }
 
-export interface TicketRecord {
+interface TicketRecordBase {
   readonly ticketId: string;
-  readonly accountId: string;
-  readonly payerAccountId: string;
   readonly orderId: string;
   readonly eventId: string;
   readonly seatId: string;
@@ -61,6 +62,29 @@ export interface TicketRecord {
   /** 메모리 저장소에서만 쓴다. 운영은 회차마다 한 줄인 event_entry_time에서 읽는다(ADR-0543) */
   readonly entryOpensAtMs?: number;
 }
+
+/** 온라인에서 산 표. 보유자와 결제자 계정이 있다 */
+export interface AccountTicketRecord extends TicketRecordBase {
+  readonly paper?: false;
+  readonly accountId: string;
+  readonly payerAccountId: string;
+}
+
+/**
+ * 매표소에서 판 종이 표(ADR-0648, docs/features/box-office.md §7). 주인은 종이를 가진 사람이라 계정이 없다.
+ * 월렛·양도·재발급·탈퇴·병합·후기 자격처럼 계정으로 찾는 길에는 나오지 않는다
+ */
+export interface PaperTicketRecord extends TicketRecordBase {
+  readonly paper: true;
+  readonly accountId: null;
+  readonly payerAccountId: null;
+  /** 발권 응답에만 붙는 QR v2 글자. 저장하지 않고 로그에 남기지 않는다. 무효가 된 표에는 붙이지 않는다 */
+  readonly paperQr?: string;
+}
+
+export type TicketRecord = AccountTicketRecord | PaperTicketRecord;
+
+export const isAccountTicket = (t: TicketRecord): t is AccountTicketRecord => t.paper !== true;
 
 /** 양도 회수 결과(F-06-3, transfer-refund §3.1·§7.2, POL-038 ③). 조건이 맞지 않으면 값으로 돌려준다. */
 export type TransferReclaimResult = 'RECLAIMED' | 'SKIPPED_ENTRY_STARTED' | 'SKIPPED_ENTRY_RECORDED' | 'SKIPPED_NOT_TRANSFERRED' | 'SKIPPED_HOLDER_CHANGED';
@@ -148,7 +172,7 @@ export interface VoidOrderTicketsInput {
   readonly eventId?: string;
   /** 무효로 할 발권 세대. 0이면 주문의 모든 세대다 */
   readonly issueGeneration: number;
-  /** 이 티켓들만 무효로 한다(FLAGGED 취소 무효). 비우면 주문·세대의 티켓 전부다 */
+  /** 이 티켓들만 무효로 한다. 비우면 주문·세대의 티켓 전부다 */
   readonly ticketIds?: readonly string[];
   readonly reason?: string;
   readonly nowMs?: number;
@@ -159,7 +183,7 @@ export interface NormalizedVoidOrderTicketsInput extends VoidOrderTicketsInput {
 }
 
 /**
- * 주문의 티켓을 취소 무효로 끝낸다. 입장 기록(IN·PASS)이 하나도 없으면 아무것도 바꾸지 않는다(FLAGGED VOID는 입장 기록이 있어야 한다).
+ * 취소 무효와 입장 전 무효(매표소 취소·다시 뽑기)의 입력을 검사한다. 무엇을 바꾸는지는 저장소의 voidAfterEntry·voidBeforeEntry가 정한다.
  * @throws TicketInputError orderId·eventId가 소문자 UUID가 아님, 세대·시각이 올바르지 않음, 사유가 너무 김
  */
 export function normalizeVoidOrderTicketsInput(i: VoidOrderTicketsInput): NormalizedVoidOrderTicketsInput {
@@ -289,8 +313,8 @@ export interface EventCancelOutcome {
   readonly ticketId: string;
   readonly result: EventCancelResult;
   readonly orderId: string;
-  /** 지금 보유자(결제자와 다를 수 있다) */
-  readonly holderAccountId: string;
+  /** 지금 보유자(결제자와 다를 수 있다). 종이 표는 계정이 없어 null이다 */
+  readonly holderAccountId: string | null;
   /** 진행 중 양도 표시를 이번 호출이 껐는가 */
   readonly transferWithdrawn: boolean;
 }
@@ -506,6 +530,14 @@ export class TicketConflictError extends Error {
   }
 }
 
+/** 종이 표에 서명할 키가 없다(PEAKET_PAPER_TICKET_SIGNING_KEY). gRPC FAILED_PRECONDITION로 바꾼다 */
+export class PaperTicketKeyMissingError extends Error {
+  constructor() {
+    super('종이 표 서명 키를 설정하지 않았다');
+    this.name = 'PaperTicketKeyMissingError';
+  }
+}
+
 /**
  * 그 주문의 발권이 막혔다(BlockTicketIssuance가 남긴 guard 행). gRPC FAILED_PRECONDITION로 바꾼다.
  * 글에는 내부 값(주문·티켓·사유)을 싣지 않는다
@@ -527,6 +559,11 @@ function requireUuid(name: string, v: string): string {
   const t = v.trim();
   if (!isUuid(t)) throw new TicketInputError(`${name}는 UUID여야 한다`);
   return t.toLowerCase();
+}
+
+function requireNoAccount(v: string): '' {
+  if (v !== '') throw new TicketInputError('종이 표에는 payerAccountId를 싣지 않는다');
+  return '';
 }
 
 function requireText(name: string, v: string, max = 200): string {
@@ -566,7 +603,7 @@ function gateZonesBySeat(seatIds: readonly string[], zones: readonly string[]): 
 export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & { readonly seatIds: readonly string[]; readonly seatLabels?: readonly string[]; readonly gateZones?: readonly string[] } {
   const orderId = requireUuid('orderId', i.orderId);
   const eventId = requireUuid('eventId', i.eventId);
-  const payerAccountId = requireUuid('payerAccountId', i.payerAccountId);
+  const payerAccountId = i.paper === true ? requireNoAccount(i.payerAccountId) : requireUuid('payerAccountId', i.payerAccountId);
   if (!Number.isSafeInteger(i.issueGeneration) || i.issueGeneration < 0) throw new TicketInputError('issueGeneration은 0 이상의 정수여야 한다');
   const rawSeatIds = i.seatIds.map((s) => requireUuid('seatId', s));
   const labelBySeat = i.seatLabels === undefined ? undefined : seatLabelsBySeat(rawSeatIds, i.seatLabels);
@@ -579,6 +616,7 @@ export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & {
     orderId,
     eventId,
     payerAccountId,
+    ...(i.paper === true ? { paper: true } : {}),
     seatIds,
     ...(labelBySeat ? { seatLabels: seatIds.map((id) => labelBySeat.get(id)!) } : {}),
     ...(zoneBySeat ? { gateZones: seatIds.map((id) => zoneBySeat.get(id)!) } : {}),
@@ -679,8 +717,18 @@ export function replayOnlyResultOf(t: Pick<TicketRecord, 'orderId' | 'payerAccou
   return 'EVENT_STARTED';
 }
 
+/**
+ * 새 표를 스캐너에 알리는 변경분(offline-gate §6.3). 종이 표는 산 지 몇 분 만에 게이트에 오므로 목록에 넣을 값을 모두 싣는다(ADR-0648).
+ * 온라인 표는 판매가 하루 전에 끝나 목록으로 받는다. 상태만 알린다
+ */
+export function issuedScannerChangeOf(t: TicketRecord): { readonly kind: 'TICKET_ISSUED' | 'TICKET_STATUS'; readonly payload: Record<string, unknown> } {
+  const status = { v: 1, ticketId: t.ticketId, status: t.status, version: t.version };
+  if (isAccountTicket(t)) return { kind: 'TICKET_STATUS', payload: status };
+  return { kind: 'TICKET_ISSUED', payload: { ...status, gateZone: t.gateZone, seatLabel: t.seatLabel ?? t.seatId, paper: true } };
+}
+
 /** 월렛 목록에 싣는 값만 고른다(키 원문·해시는 싣지 않는다). pendingOffer는 저장소가 붙인다 */
-export function walletTicketOf(t: TicketRecord & { readonly pendingOffer?: { readonly offerId: string; readonly expiresAtMs: number } }): WalletTicket {
+export function walletTicketOf(t: AccountTicketRecord & { readonly pendingOffer?: { readonly offerId: string; readonly expiresAtMs: number } }): WalletTicket {
   return {
     ticketId: t.ticketId,
     orderId: t.orderId,

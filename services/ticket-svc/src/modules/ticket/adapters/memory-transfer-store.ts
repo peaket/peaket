@@ -18,7 +18,7 @@ import type {
   TransferOfferListRow,
   TransferStore,
 } from '../domain/transfer-ports.js';
-import type { TicketRecord } from '../domain/ticket.js';
+import { type AccountTicketRecord, isAccountTicket, type TicketRecord } from '../domain/ticket.js';
 import {
   acceptRejectionOf,
   createOfferRejectionOf,
@@ -112,7 +112,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   }
 
   async ticket(ticketId: string): Promise<TransferTicketSnapshot | undefined> {
-    const t = this.o.tickets.tickets.get(ticketId);
+    const t = this.#accountTicket(ticketId);
     return t ? this.#snapshot(t) : undefined;
   }
 
@@ -126,7 +126,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (existing) return { kind: 'REPLAYED', offer: existing };
     // 기한 지난 요청을 먼저 만료시켜 표시를 푼다(RV-01). 만료 고리가 늦어도 새 요청·취소가 막히지 않는다
     this.#expireTicketOffers(offer.ticketId, nowMs);
-    const t = this.o.tickets.tickets.get(offer.ticketId);
+    const t = this.#accountTicket(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_HOLDER' };
     const lock = this.#activeLockRow(t.eventId, t.payerAccountId, nowMs);
     const reason = createOfferRejectionOf(this.#snapshot(t), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined, entryRecorded: this.o.tickets.entries.has(t.ticketId) });
@@ -186,7 +186,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async accept(i: { offerId: string; accountId: string; nowMs: number }): Promise<DecideOutcome> {
     const offer = this.offers.get(i.offerId);
     if (!offer) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
-    const t = this.o.tickets.tickets.get(offer.ticketId);
+    const t = this.#accountTicket(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
     const reason = acceptRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, ...timesOf(t) });
     if (reason) return { kind: 'REJECTED', reason };
@@ -207,7 +207,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async reject(i: { offerId: string; accountId: string; nowMs: number }): Promise<DecideOutcome> {
     const offer = this.offers.get(i.offerId);
     if (!offer) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
-    const t = this.o.tickets.tickets.get(offer.ticketId);
+    const t = this.#accountTicket(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
     const reason = rejectRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, ...timesOf(t) });
     if (reason) return { kind: 'REJECTED', reason };
@@ -222,7 +222,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async withdraw(i: { offerId: string; accountId: string; nowMs: number }): Promise<DecideOutcome> {
     const offer = this.offers.get(i.offerId);
     if (!offer) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
-    const t = this.o.tickets.tickets.get(offer.ticketId);
+    const t = this.#accountTicket(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
     const reason = withdrawRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs });
     if (reason) return { kind: 'REJECTED', reason };
@@ -237,7 +237,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async returnToPayer(i: { ticketId: string; accountId: string; nowMs: number; idempotencyKey: string }): Promise<ReturnOutcome> {
     const recorded = this.returns.get(`${i.accountId}:${i.idempotencyKey}`);
     if (recorded) return recorded.ticketId === i.ticketId ? { kind: 'OK', ticketId: recorded.ticketId, replayed: true } : { kind: 'REJECTED', reason: 'IDEMPOTENCY_KEY_REUSED' };
-    const t = this.o.tickets.tickets.get(i.ticketId);
+    const t = this.#accountTicket(i.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
     const reason = returnRejectionOf(this.#snapshot(t), {
       accountId: i.accountId,
@@ -260,7 +260,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
       if (offer.status !== 'OFFERED' || nowMs < offer.expiresAtMs) continue;
       const expired: TransferOfferRecord = { ...offer, status: 'EXPIRED', decidedAtMs: nowMs };
       this.offers.set(offer.offerId, expired);
-      const t = this.o.tickets.tickets.get(offer.ticketId);
+      const t = this.#accountTicket(offer.ticketId);
       if (t) {
         this.#release(t);
         this.#writeOfferEffects(t, expired, 'TRANSFER_EXPIRED', offer.fromAccountId, nowMs);
@@ -282,7 +282,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     const withdrawn: string[] = [];
     for (const offer of [...this.offers.values()]) {
       if (offer.status !== 'OFFERED') continue;
-      const t = this.o.tickets.tickets.get(offer.ticketId);
+      const t = this.#accountTicket(offer.ticketId);
       if (!t || t.eventId !== i.eventId) continue;
       const decided: TransferOfferRecord = { ...offer, status: 'WITHDRAWN', withdrawReason: i.reason, decidedAtMs: i.nowMs };
       this.offers.set(offer.offerId, decided);
@@ -310,7 +310,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   }
 
   async returnForAccount(i: { ticketId: string; accountId: string; nowMs: number }): Promise<'RETURNED' | 'FROZEN' | 'ENTRY_RECORDED'> {
-    const t = this.o.tickets.tickets.get(i.ticketId);
+    const t = this.#accountTicket(i.ticketId);
     if (!t || t.accountId !== i.accountId || t.payerAccountId === i.accountId) throw new Error('돌려줄 받은 표가 아니다');
     if (ENDED_STATUSES.has(t.status)) throw new Error('이미 끝난 표다');
     if (this.o.tickets.entries.has(t.ticketId)) return 'ENTRY_RECORDED';
@@ -326,7 +326,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async withdrawForAccount(i: { offerId: string; accountId: string; nowMs: number }): Promise<void> {
     const offer = this.offers.get(i.offerId);
     if (!offer || offer.fromAccountId !== i.accountId || offer.status !== 'OFFERED') return;
-    const t = this.o.tickets.tickets.get(offer.ticketId);
+    const t = this.#accountTicket(offer.ticketId);
     if (!t) return;
     const decided: TransferOfferRecord = { ...offer, status: 'WITHDRAWN', withdrawReason: 'ACCOUNT_DELETED', decidedAtMs: i.nowMs };
     this.offers.set(offer.offerId, decided);
@@ -337,7 +337,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async rejectForAccount(i: { offerId: string; accountId: string; nowMs: number }): Promise<void> {
     const offer = this.offers.get(i.offerId);
     if (!offer || offer.toAccountId !== i.accountId || offer.status !== 'OFFERED') return;
-    const t = this.o.tickets.tickets.get(offer.ticketId);
+    const t = this.#accountTicket(offer.ticketId);
     if (!t) return;
     const decided: TransferOfferRecord = { ...offer, status: 'REJECTED', decidedAtMs: i.nowMs };
     this.offers.set(offer.offerId, decided);
@@ -453,7 +453,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
           expiresAtMs: input.locked ? (existing?.expiresAtMs ?? input.expiresAtMs ?? 0) : (existing?.expiresAtMs ?? 0),
         });
       }
-      const targets = [...this.o.tickets.tickets.values()].filter((t) => t.eventId === input.eventId && t.payerAccountId === accountId).sort((a, b) => a.ticketId.localeCompare(b.ticketId));
+      const targets = [...this.o.tickets.tickets.values()].filter(isAccountTicket).filter((t) => t.eventId === input.eventId && t.payerAccountId === accountId).sort((a, b) => a.ticketId.localeCompare(b.ticketId));
       for (const t of targets) {
         const result = lockResultOf(this.#snapshot(t), {
           caseId: input.caseId,
@@ -476,13 +476,13 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   }
 
   async lockActive(ticketId: string, nowMs: number): Promise<boolean> {
-    const t = this.o.tickets.tickets.get(ticketId);
+    const t = this.#accountTicket(ticketId);
     if (!t) return false;
     const row = this.#activeLockRow(t.eventId, t.payerAccountId, nowMs);
     return row !== undefined;
   }
 
-  #applyLock(t: TicketRecord, input: SetTransferLockInput, result: 'LOCKED' | 'UNLOCKED'): TransferLockOutcome {
+  #applyLock(t: AccountTicketRecord, input: SetTransferLockInput, result: 'LOCKED' | 'UNLOCKED'): TransferLockOutcome {
     if (result === 'UNLOCKED') {
       this.#put({ ...t, fraudLockCaseId: undefined, fraudLockVersion: input.version });
       return { ticketId: t.ticketId, result: 'UNLOCKED' };
@@ -516,10 +516,10 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
       if (offer.ticketId !== ticketId || offer.status !== 'OFFERED' || nowMs < offer.expiresAtMs) continue;
       const expired: TransferOfferRecord = { ...offer, status: 'EXPIRED', decidedAtMs: nowMs };
       this.offers.set(offer.offerId, expired);
-      const t = this.o.tickets.tickets.get(ticketId);
+      const t = this.#accountTicket(ticketId);
       if (t) this.#writeOfferEffects(t, expired, 'TRANSFER_EXPIRED', offer.fromAccountId, nowMs);
     }
-    const t = this.o.tickets.tickets.get(ticketId);
+    const t = this.#accountTicket(ticketId);
     if (!t || (!t.transferPending && t.status !== 'TRANSFER_PENDING')) return;
     const stillOpen = [...this.offers.values()].some((offer) => offer.ticketId === ticketId && offer.status === 'OFFERED');
     if (!stillOpen) this.#release(t);
@@ -535,7 +535,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (!offer) return undefined;
     const decided: TransferOfferRecord = { ...offer, status: 'WITHDRAWN', withdrawReason: reason, decidedAtMs: nowMs };
     this.offers.set(offer.offerId, decided);
-    const t = this.o.tickets.tickets.get(ticketId);
+    const t = this.#accountTicket(ticketId);
     if (t) this.#writeOfferEffects(t, decided, 'TRANSFER_WITHDRAWN', offer.fromAccountId, nowMs);
     return offer.offerId;
   }
@@ -559,12 +559,18 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     this.#put({ ...t, status: t.status === 'TRANSFER_PENDING' ? 'ACTIVE' : t.status, transferPending: false, version: t.version + 1 });
   }
 
+  /** 종이 표는 계정이 없어 양도할 수 없다. 없는 표로 본다(운영 저장소의 hasAccount와 같다) */
+  #accountTicket(ticketId: string): AccountTicketRecord | undefined {
+    const t = this.o.tickets.tickets.get(ticketId);
+    return t !== undefined && isAccountTicket(t) ? t : undefined;
+  }
+
   #put(t: TicketRecord): void {
     this.o.tickets.tickets.set(t.ticketId, t);
     memoryTicketRegistry.set(t.ticketId, t);
   }
 
-  #snapshot(t: TicketRecord): TransferTicketSnapshot {
+  #snapshot(t: AccountTicketRecord): TransferTicketSnapshot {
     const close = this.entryCloses.get(t.eventId);
     return {
       ticketId: t.ticketId,
@@ -582,7 +588,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   }
 
   /** 받은 표를 결제자에게 돌려주고 키를 폐기한 뒤 TICKET_RETURNED 사건·두 사람 알림을 남긴다 */
-  #returnTicket(t: TicketRecord, nowMs: number): void {
+  #returnTicket(t: AccountTicketRecord, nowMs: number): void {
     const offerId = this.#lastOfferIdOf(t.ticketId);
     this.#revokeKeys(t.ticketId, nowMs);
     this.#put({ ...t, accountId: t.payerAccountId, status: 'ACTIVE', transferPending: false, keyRevokedAtMs: nowMs, version: t.version + 1 });

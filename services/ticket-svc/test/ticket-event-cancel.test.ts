@@ -9,8 +9,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { startGrpcServer } from '../src/grpc-server.js';
 import { MemoryTicketStore } from '../src/modules/ticket/adapters/memory-ticket-store.js';
 import { TicketService } from '../src/modules/ticket/application/ticket-service.js';
-import { type EventCancelInput, type EventCancelTarget, normalizeEventCancelInput, TicketInputError, type TicketRecord, type TicketStatus } from '../src/modules/ticket/domain/ticket.js';
+import { type AccountTicketRecord, type EventCancelInput, type EventCancelTarget, normalizeEventCancelInput, TicketInputError, type TicketRecord, type TicketStatus } from '../src/modules/ticket/domain/ticket.js';
 import { ticketPackage, ticketServiceHandlers } from '../src/modules/ticket/inbound/ticket.grpc.js';
+import { accountTicketOf } from './account-ticket.js';
 
 const NOW = Date.parse('2026-11-16T19:40:00+09:00');
 const EVENT = randomUUID();
@@ -36,8 +37,8 @@ async function issued(n = 1, eventId = EVENT, o: { eventStartsAtMs?: number } = 
   }
   return out;
 }
-const patch = (ticketId: string, p: Partial<TicketRecord>): void => {
-  store.tickets.set(ticketId, { ...store.tickets.get(ticketId)!, ...p });
+const patch = (ticketId: string, p: Partial<AccountTicketRecord>): void => {
+  store.tickets.set(ticketId, { ...accountTicketOf(store, ticketId), ...p });
 };
 const now = (ticketId: string): TicketRecord => store.tickets.get(ticketId)!;
 const target = (t: TicketRecord, cancellationId: string = randomUUID()): EventCancelTarget => ({ ticketId: t.ticketId, cancellationId });
@@ -154,7 +155,7 @@ describe('GAT-110 E2 EventCancelTickets gRPC', () => {
     const orderId = randomUUID();
     const r = await grpcService.issue({ orderId, eventId: EVENT, payerAccountId: PAYER, seatIds: [randomUUID(), randomUUID()], issueGeneration: 0 });
     const [a, b] = r.tickets;
-    grpcStore.tickets.set(b!.ticketId, { ...grpcStore.tickets.get(b!.ticketId)!, accountId: RECIPIENT, status: 'TRANSFER_PENDING' });
+    grpcStore.tickets.set(b!.ticketId, { ...accountTicketOf(grpcStore, b!.ticketId), accountId: RECIPIENT, status: 'TRANSFER_PENDING' });
     grpcStore.tickets.set(a!.ticketId, { ...grpcStore.tickets.get(a!.ticketId)!, status: 'VOIDED' });
     const out = await call({
       cancellation_request_id: REQUEST,

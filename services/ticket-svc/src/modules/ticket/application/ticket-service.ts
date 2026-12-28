@@ -1,7 +1,7 @@
 // 티켓 발권·취소·월렛 목록 유스케이스(BUILD_ORDER HOT-160, docs/features/payment.md §2·§4.1).
 // 저장소가 멱등·행 잠금을 맡고, 여기서는 입력 검사·티켓 키/QR 만들기·목록 커서만 다룬다.
 import { uuidv7, type Clock } from '@peaket/platform';
-import type { FraudTicketView, TicketStore } from '../domain/ports.js';
+import type { FraudTicketView, PaperTicketSigner, TicketStore } from '../domain/ports.js';
 import {
   type BlockTicketIssuanceInput,
   type BlockTicketIssuanceResult,
@@ -10,14 +10,17 @@ import {
   type EntryRecord,
   type EventCancelInput,
   type EventCancelOutcome,
+  EVENT_CANCEL_ENDED_STATUSES,
   HELD_TICKET_STATUSES,
   type HeldTicket,
+  isAccountTicket,
   type IssueTicketsInput,
   type IssueTicketsResult,
   issueFingerprint,
   type ListHeldTicketsInput,
   type ListTicketsInput,
   type ListTicketsResult,
+  PaperTicketKeyMissingError,
   TicketInputError,
   type VoidOrderTicketsInput,
   type OperatorCancelInput,
@@ -52,6 +55,8 @@ export interface TicketServiceDeps {
    * 같은 주문·세대의 되풀이(replayed)와 실패는 세지 않는다. 운영은 @peaket/platform FunnelStageSignals다. 없으면 세지 않는다
    */
   readonly funnel?: IssuedFunnel;
+  /** 종이 표 QR v2 서명(ADR-0648). 없으면 종이 표를 발권하지 않는다(PaperTicketKeyMissingError) */
+  readonly paperSigner?: PaperTicketSigner;
 }
 
 /** 퍼널 단계 issued를 세는 포트. 던지지 않는다 */
@@ -77,9 +82,14 @@ export class TicketService {
     return this.deps.store.reclaimTransfer({ approvalId: input.approvalId, ticketId: input.ticketId, expectedPayerAccountId: input.expectedPayerAccountId, expectedHolderAccountId: input.expectedHolderAccountId, nowMs });
   }
 
-  /** 주문 ID·발권 세대 단위 멱등 발권. 새 발권에만 ticketKey를 싣는다. */
+  /**
+   * 주문 ID·발권 세대 단위 멱등 발권. 새 발권에만 ticketKey를 싣는다.
+   * 종이 표는 부를 때마다 새로 서명한 paperQr을 싣고(다시 불러도), 월렛이 없어 ticketKey를 싣지 않는다. @throws PaperTicketKeyMissingError 서명 키 없음
+   */
   async issue(input: IssueTicketsInput): Promise<IssueTicketsResult> {
     const n = normalizeIssueInput(input);
+    // 표를 만든 뒤에 서명하지 못하면 표만 남는다. 키부터 본다
+    if (n.paper && !this.deps.paperSigner) throw new PaperTicketKeyMissingError();
     const fingerprint = issueFingerprint(n);
     const now = this.deps.clock.now();
     const candidates: TicketRecord[] = n.seatIds.map((seatId, index) => {
@@ -87,8 +97,7 @@ export class TicketService {
       const ticketKey = newTicketKey();
       return {
         ticketId,
-        accountId: n.payerAccountId,
-        payerAccountId: n.payerAccountId,
+        ...(n.paper ? { paper: true, accountId: null, payerAccountId: null } : { accountId: n.payerAccountId, payerAccountId: n.payerAccountId, ticketKey }),
         orderId: n.orderId,
         eventId: n.eventId,
         seatId,
@@ -98,7 +107,6 @@ export class TicketService {
         issueGeneration: n.issueGeneration,
         qrPayload: qrPayloadOf(ticketId),
         keyHash: ticketKeyHash(ticketKey),
-        ticketKey,
         transferPending: false,
         version: 0,
         issuedAtMs: now,
@@ -115,7 +123,13 @@ export class TicketService {
         // 삼킨다
       }
     }
-    return result;
+    return { ...result, tickets: result.tickets.map((t) => this.#withPaperQr(t)) };
+  }
+
+  /** 끝난 종이 표에는 새 QR을 주지 않는다: 끊긴 스캐너는 서명만 보고 통과시킨다 */
+  #withPaperQr(t: TicketRecord): TicketRecord {
+    if (isAccountTicket(t) || !this.deps.paperSigner || EVENT_CANCEL_ENDED_STATUSES.has(t.status)) return t;
+    return { ...t, paperQr: this.deps.paperSigner.sign(t) };
   }
 
   /** 요청자=결제자=보유자, 양도 요청 없음, 입장 전/후를 저장소 행 잠금 안에서 본다. */
@@ -140,6 +154,11 @@ export class TicketService {
     if (!this.deps.store.voidAfterEntry) throw new TicketInputError('취소 무효를 지원하지 않는 저장소입니다');
     const n = normalizeVoidOrderTicketsInput({ ...input, nowMs: input.nowMs ?? this.deps.clock.now() });
     return this.deps.store.voidAfterEntry(n);
+  }
+
+  /** 입장 전 무효(매표소 취소·다시 뽑기, ADR-0648). 그 세대에 입장 기록이 있으면 아무것도 바꾸지 않는다. @throws TicketInputError */
+  async voidBeforeEntry(input: VoidOrderTicketsInput): Promise<BlockTicketIssuanceResult> {
+    return this.deps.store.voidBeforeEntry(normalizeVoidOrderTicketsInput({ ...input, nowMs: input.nowMs ?? this.deps.clock.now() }));
   }
 
   /** 부정 예매 운영자 취소(BAT-415 몫 F): 입력 검사 뒤 저장소가 행 잠금 안에서 표마다 가른다. @throws TicketInputError */

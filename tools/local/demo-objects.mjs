@@ -601,7 +601,14 @@ export function demoSecrets(o) {
       PEAKET_OIDC_GOOGLE_CLIENT_SECRET: DEMO_MOCK_OIDC.clientSecret('google'),
     }),
     secret('demo-partner', 'web', { NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: k.serverActionsKey }),
-    secret('demo-ticket', 'ticket', { PEAKET_DATABASE_URL: urls.ticket, PEAKET_TICKET_REDIS_URL: L.redisUrl, PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken, PEAKET_INTERNAL_TOKEN: k.internalToken }),
+    secret('demo-ticket', 'ticket', {
+      PEAKET_DATABASE_URL: urls.ticket,
+      PEAKET_TICKET_REDIS_URL: L.redisUrl,
+      PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken,
+      PEAKET_INTERNAL_TOKEN: k.internalToken,
+      // 매표소 종이 표의 QR 서명 키(ticket-svc만 받는다, ADR-0648). 없으면 매표소 표만 발권하지 못한다
+      ...(k.paperTicketKey ? { PEAKET_PAPER_TICKET_SIGNING_KEY: JSON.stringify(k.paperTicketKey.privateJwk) } : {}),
+    }),
     secret('demo-trust', 'trust', { PEAKET_TRUST_REDIS_URL: L.redisUrl, PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken }),
     secret('demo-bundle-env', 'purchase', Object.fromEntries(Object.entries(files).map(([svc, values]) => [`${svc}.env`, `${Object.entries({ ...values, PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken }).sort(([a], [b]) => a.localeCompare(b)).map(([n, v]) => `${n}=${v}`).join('\n')}\n`]))),
     secret('demo-pg-simulator', 'purchase', { PG_SIMULATOR_SECRET_KEY: k.pgSim.secretKey }),

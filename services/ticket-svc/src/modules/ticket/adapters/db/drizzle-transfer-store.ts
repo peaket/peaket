@@ -39,17 +39,16 @@ import { type TicketStatus } from '../../domain/ticket.js';
 import type { EventTimes } from '../../domain/entry-time.js';
 import type { DeviceKeyRevoker } from './drizzle-ticket-store.js';
 import { eventTimes, postponeEvent } from './event-entry-time.js';
-import { fraudTransferLock, ticket, ticketReturn, transferNotice, transferOffer, transferRecipientLookup, transferWithdrawalRun } from './schema.js';
+import { type AccountTicketRow, fraudTransferLock, hasAccount, ticket, type TicketRow, ticketReturn, transferNotice, transferOffer, transferRecipientLookup, transferWithdrawalRun } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
 import { writeTransferEffects } from './transfer-effects.js';
 
-type TicketRow = typeof ticket.$inferSelect;
 type OfferRow = typeof transferOffer.$inferSelect;
 
 const ticketStatusOf = (v: string): TicketStatus => v as TicketStatus;
 const offerStatusOf = (v: string): TransferStatus => v as TransferStatus;
 
-const snapshotOf = (r: TicketRow, times: EventTimes, entryClosesAtMs?: number): TransferTicketSnapshot => ({
+const snapshotOf = (r: AccountTicketRow, times: EventTimes, entryClosesAtMs?: number): TransferTicketSnapshot => ({
   ticketId: r.id,
   accountId: r.accountId,
   payerAccountId: r.payerAccountId,
@@ -97,7 +96,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
 
   async ticket(ticketId: string): Promise<TransferTicketSnapshot | undefined> {
     const [row] = await this.o.database.db.select().from(ticket).where(eq(ticket.id, ticketId)).limit(1);
-    if (!row) return undefined;
+    if (!row || !hasAccount(row)) return undefined;
     return snapshotOf(row, await this.#times(this.o.database.db, row), await this.#entryClose(this.o.database.db, row.eventId));
   }
 
@@ -114,7 +113,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       const [existing] = await tx.select().from(transferOffer).where(eq(transferOffer.id, offer.offerId)).limit(1);
       if (existing) return { kind: 'REPLAYED', offer: recordOf(existing) };
       const [row] = await tx.select().from(ticket).where(eq(ticket.id, offer.ticketId)).limit(1).for('update');
-      if (!row) return { kind: 'REJECTED', reason: 'NOT_HOLDER' };
+      if (!row || !hasAccount(row)) return { kind: 'REJECTED', reason: 'NOT_HOLDER' };
       // 기한 지난 요청을 먼저 만료시켜 표시를 푼다(RV-01). 만료 고리가 늦어도 새 요청·취소가 막히지 않는다.
       // 만료도 여섯 사건의 하나라 같은 트랜잭션에 사건·알림을 남긴다(IR-07).
       const expiring = await tx
@@ -146,14 +145,14 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         await writeExpired();
         return { kind: 'REPLAYED', offer: recordOf(sameKey) };
       }
-      let fresh = row;
+      let fresh: AccountTicketRow = row;
       if (!open[0] && (row.transferPending || row.status === 'TRANSFER_PENDING')) {
         await tx
           .update(ticket)
           .set({ status: row.status === 'TRANSFER_PENDING' ? 'ACTIVE' : row.status, transferPending: false, version: row.version + 1 })
           .where(eq(ticket.id, row.id));
         const [again] = await tx.select().from(ticket).where(eq(ticket.id, row.id)).limit(1);
-        if (again) fresh = again;
+        if (again && hasAccount(again)) fresh = again;
       }
       const lock = await this.#activeLock(tx, fresh.eventId, fresh.payerAccountId, nowMs);
       const reason = createOfferRejectionOf(snapshotOf(fresh, await this.#times(tx, fresh)), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined, entryRecorded: await this.#entryRecorded(tx, fresh.eventId, fresh.id) });
@@ -410,7 +409,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     return this.o.database.transaction(async (tx) => {
       // 표 행 잠금이 같은 표의 동시 돌려주기를 한 차례로 만든다. 재생은 판정보다 먼저 본다(같은 키·같은 표)
       const [t] = await tx.select().from(ticket).where(eq(ticket.id, i.ticketId)).limit(1).for('update');
-      if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
+      if (!t || !hasAccount(t)) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
       const [recorded] = await tx
         .select({ ticketId: ticketReturn.ticketId })
         .from(ticketReturn)
@@ -561,7 +560,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
   async returnForAccount(i: { ticketId: string; accountId: string; nowMs: number }): Promise<'RETURNED' | 'FROZEN' | 'ENTRY_RECORDED'> {
     return this.o.database.transaction(async (tx) => {
       const [t] = await tx.select().from(ticket).where(eq(ticket.id, i.ticketId)).limit(1).for('update');
-      if (!t || t.accountId !== i.accountId || t.payerAccountId === i.accountId) throw new Error('돌려줄 받은 표가 아니다');
+      if (!t || !hasAccount(t) || t.accountId !== i.accountId || t.payerAccountId === i.accountId) throw new Error('돌려줄 받은 표가 아니다');
       if (ENDED_STATUSES.has(ticketStatusOf(t.status))) throw new Error('이미 끝난 표다');
       const entry = await this.#entryRecorded(tx, t.eventId, t.id);
       if (entry) return 'ENTRY_RECORDED';
@@ -668,7 +667,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         .for('update');
       let returnedTickets = 0;
       let pendingReceivedTickets = 0;
-      for (const t of held) {
+      for (const t of held.filter(hasAccount)) {
         if (ENDED_STATUSES.has(ticketStatusOf(t.status))) continue;
         const entry = await this.#entryRecorded(tx, t.eventId, t.id);
         const entryClose = await this.#entryClose(tx, t.eventId);
@@ -940,7 +939,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           .where(and(eq(ticket.eventId, input.eventId), eq(ticket.payerAccountId, accountId)))
           .orderBy(asc(ticket.id))
           .for('update');
-        for (const row of rows) {
+        for (const row of rows.filter(hasAccount)) {
           const result = lockResultOf(snapshotOf(row, await this.#times(tx, row)), {
             caseId: input.caseId,
             version: input.version,
@@ -962,7 +961,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
 
   async lockActive(ticketId: string, nowMs: number): Promise<boolean> {
     const [t] = await this.o.database.db.select({ eventId: ticket.eventId, payer: ticket.payerAccountId }).from(ticket).where(eq(ticket.id, ticketId)).limit(1);
-    if (!t) return false;
+    if (!t || t.payer === null) return false;
     return (await this.#activeLock(this.o.database.db, t.eventId, t.payer, nowMs)) !== undefined;
   }
 
@@ -1000,7 +999,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     );
   }
 
-  async #lockTicket(tx: DbTransaction, row: TicketRow, input: SetTransferLockInput): Promise<TransferLockOutcome> {
+  async #lockTicket(tx: DbTransaction, row: AccountTicketRow, input: SetTransferLockInput): Promise<TransferLockOutcome> {
     const withdrawn = await tx
       .update(transferOffer)
       .set({ status: 'WITHDRAWN', withdrawReason: 'FRAUD_LOCK', decidedAt: new Date(input.nowMs) })

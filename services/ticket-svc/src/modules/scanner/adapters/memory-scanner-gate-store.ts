@@ -14,7 +14,7 @@ import type {
   ScanEventInput,
   ScanResult,
   ScannerChangesView,
-  ScannerPackageView,
+  ScannerPackageSnapshot,
   ScannerTicketStatus,
   ScannerVersionVector,
 } from '../domain/scanner-gate.js';
@@ -26,6 +26,8 @@ export interface ScannerGateTicketSeed {
   orderId?: string;
   /** ENTRY_SCANNED Outbox의 보유자 칸(없으면 빈 값) */
   accountId?: string;
+  /** 매표소에서 판 종이 표인가(ticket.paper) */
+  paper?: boolean;
   seatId: string;
   /** 사람이 읽는 좌석 이름(없으면 seatId로 물러난다, F-05-12 O-T2 ②) */
   seatLabel?: string;
@@ -135,8 +137,10 @@ const keyIdBytesOf = (raw: string): Buffer | undefined => {
 };
 
 /** 찍은 때의 키로 본다(운영 Drizzle 어댑터와 같은 규칙) */
-function judgeKey(k: { result: ScanResult; corrected: number; hasValidKeyId: boolean; isUnknown: boolean; revokedAtMs: number | undefined }): KeyVerdict {
+function judgeKey(k: { result: ScanResult; corrected: number; hasValidKeyId: boolean; isUnknown: boolean; revokedAtMs: number | undefined; paper: boolean }): KeyVerdict {
   if (!k.hasValidKeyId) return { bad: 'INVALID_QR', revokedPass: false };
+  // 종이 표의 키는 표마다 등록하지 않는다. 서명은 스캐너가 목록의 paperKeys로 확인했다(ADR-0648)
+  if (k.paper) return KEY_OK;
   if (k.isUnknown) return { bad: 'KEY_UNKNOWN', revokedPass: false };
   if (k.revokedAtMs === undefined || !(k.corrected >= k.revokedAtMs)) return KEY_OK;
   return k.result === 'PASS' ? { revokedPass: true } : { bad: 'KEY_REVOKED', revokedPass: false };
@@ -296,7 +300,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     return {
       eventId,
       seq: this.seq.get(eventId) ?? 0,
-      ticketSeq: lastOf('TICKET_STATUS'),
+      ticketSeq: lastOf('TICKET_ISSUED', 'TICKET_STATUS'),
       keySeq: lastOf('KEY_REGISTERED', 'KEY_REVOKED'),
       policySeq: lastOf('POLICY'),
       placementSeq: lastOf('PLACEMENT'),
@@ -340,7 +344,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     return { reentryAllowed: i.coreReentryAllowed, changedSeq: seq };
   }
 
-  async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageView> {
+  async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageSnapshot> {
     const tickets = [...this.tickets.values()].filter((t) => t.eventId === i.eventId).sort((a, b) => a.ticketId.localeCompare(b.ticketId));
     const zones = [...new Set(tickets.map((t) => t.gateZone).filter((z) => z !== ''))].sort();
     const keysByTicket = this.deviceKeys ? await this.deviceKeys.activeKeysByEvent(i.eventId) : new Map<string, { keyId: string; publicKey: string }[]>();
@@ -408,7 +412,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       const keyId = scan.keyId === undefined ? undefined : keyIdBytesOf(scan.keyId);
       const keyState = keyId && this.deviceKeys ? await this.deviceKeys.keyState(scan.ticketId, new Uint8Array(keyId)) : 'UNKNOWN';
       const revokedAtMs = keyId && keyState === 'REVOKED' ? ((await this.deviceKeys?.revokedAtMs(scan.ticketId, new Uint8Array(keyId))) ?? 0) : undefined;
-      const key = scan.keyId === undefined ? KEY_OK : judgeKey({ result: scan.result, corrected, hasValidKeyId: keyId !== undefined, isUnknown: keyState === 'UNKNOWN', revokedAtMs });
+      const key = scan.keyId === undefined ? KEY_OK : judgeKey({ result: scan.result, corrected, hasValidKeyId: keyId !== undefined, isUnknown: keyState === 'UNKNOWN', revokedAtMs, paper: known?.paper === true });
       // 늦게 올라온 기록은 찍은 시각의 바로 앞·뒤 기록과 견준다(운영 Drizzle 어댑터와 같은 규칙).
       // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
       const verdict = judgeScan({
