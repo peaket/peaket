@@ -3,7 +3,7 @@
 // 기기 원장의 주인은 ticket-svc다. request_id가 같은 재시도는 기기를 또 만들지 않고 already_done=true로 답한다.
 import * as grpc from '@grpc/grpc-js';
 import { ScannerDeviceInactive, ScannerDeviceNotFound, ScannerDevices } from '../application/scanner-devices.js';
-import { ScannerDeviceInputError, ScannerDeviceKeyConflict, type ScannerCredentialType, type ScannerDeviceStatus } from '../domain/scanner-device.js';
+import { ScannerDeviceInputError, ScannerDeviceKeyConflict, type ScannerCredentialType, type ScannerDeviceStatus, type ScannerDeviceView } from '../domain/scanner-device.js';
 
 type Req = Record<string, unknown>;
 
@@ -25,15 +25,7 @@ function timestampOf(iso: string | undefined): { seconds: number; nanos: number 
   return { seconds: Math.floor(ms / 1000), nanos: (ms % 1000) * 1_000_000 };
 }
 
-function deviceOf(d: {
-  deviceId: string;
-  name: string;
-  promoterId: string;
-  status: ScannerDeviceStatus;
-  credentialType: ScannerCredentialType;
-  certExpiresAt?: string;
-  lastSeenAt?: string;
-}): Record<string, unknown> {
+function deviceOf(d: ScannerDeviceView): Record<string, unknown> {
   return {
     device_id: d.deviceId,
     name: d.name,
@@ -42,6 +34,8 @@ function deviceOf(d: {
     credential_type: CREDENTIAL[d.credentialType],
     ...(d.certExpiresAt !== undefined ? { cert_expires_at: timestampOf(d.certExpiresAt) } : {}),
     ...(d.lastSeenAt !== undefined ? { last_seen_at: timestampOf(d.lastSeenAt) } : {}),
+    enrolled_at: timestampOf(d.enrolledAt),
+    has_credential: d.hasCredential,
   };
 }
 

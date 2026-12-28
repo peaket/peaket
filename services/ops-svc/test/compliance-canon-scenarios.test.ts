@@ -327,10 +327,11 @@ describe('조회 역할의 칸 가림(정본 C-T57)', () => {
     expect(h.access.rows).toHaveLength(1);
   });
 
-  test('C-T62 ⑥ 계약의 목록 한 줄은 상세에서 대상자만 뺀 것이다(칸을 더할 때 한쪽만 고치지 않게)', () => {
+  test('C-T62 ⑥ 계약의 목록 한 줄은 상세에서 대상자·메모·점검표만 뺀 것이다(칸을 더할 때 한쪽만 고치지 않게)', () => {
     const detail = Object.keys(GetOpsComplianceDataRequestResponse.shape);
     const item = Object.keys(ListOpsComplianceDataRequestsResponse.shape.items.element.shape);
-    expect(item).toEqual(detail.filter((k) => k !== 'subjects'));
+    // 메모에도 대상자를 적었을 수 있고, 점검표는 승인하는 상세에서만 쓴다
+    expect(item).toEqual(detail.filter((k) => !['subjects', 'note', 'checklist'].includes(k)));
     expect(detail).toContain('subjects');
   });
 

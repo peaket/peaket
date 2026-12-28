@@ -70,7 +70,7 @@ export function kstStamp(iso: string): string {
 /** 펼친 근거의 칸(이름·값). 시간대는 OFF_HOURS, 대역은 OUTSIDE_IP처럼 값이 있을 때만 싣는다 */
 export function evidenceFieldsOf(view: FindingEvidenceView): { label: string; value: string }[] {
   const fields: { label: string; value: string }[] = [
-    { label: '규칙', value: FINDING_RULE_LABELS[view.rule] ?? (view.rule || '이상 건') },
+    { label: '규칙', value: FINDING_RULE_LABELS[view.rule] ?? '그 밖의 이상 건' },
     { label: '걸린 접속기록', value: `${view.accessCount.toLocaleString('ko-KR')}건` },
     { label: '대상 건수 합', value: `${view.targetCountTotal.toLocaleString('ko-KR')}건` },
     { label: '처음 접근', value: kstStamp(view.firstOccurredAt) },

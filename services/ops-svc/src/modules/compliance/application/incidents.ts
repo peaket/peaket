@@ -13,6 +13,7 @@ import {
   missingDuties,
   type IncidentDecision,
   type IncidentDuty,
+  type IncidentFilingRecord,
   type IncidentKind,
   type IncidentRecord,
 } from '../domain/incident.js';
@@ -62,6 +63,18 @@ const hashOf = (value: unknown): string => createHash('sha256').update(canonical
 const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<ComplianceAudit['event']>>[0]): Promise<void> => {
   if (audit.event) await audit.event(input);
 };
+
+/**
+ * 신고 기록의 ID. 표에 멱등 키 칸이 없어 사고·계정·키에서 ID를 만들고, 같은 요청이 겹치면 기본 키가 막게 한다(UUIDv8, RFC 9562 §5.8).
+ * 같은 키의 다른 본문은 저장된 행의 내용과 견줘 가려낸다
+ */
+function filingIdOf(incidentId: string, accountId: string, idempotencyKey: string): string {
+  const h = hashOf({ incidentId, accountId, idempotencyKey });
+  const variant = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+const isSameFiling = (a: IncidentFilingRecord, b: IncidentFilingRecord): boolean =>
+  a.duty === b.duty && a.channel === b.channel && a.doneAtMs === b.doneAtMs && a.summary === b.summary;
 
 export class Incidents {
   constructor(private readonly d: IncidentsDeps) {}
@@ -169,21 +182,18 @@ export class Incidents {
     return isIncidentFullView(actor.role) ? incidentFullView(incident, filings) : incidentSummaryView(incident, filings);
   }
 
-  /** 신고·통지는 commander가 '해당'으로 판단한 뒤에만 기록한다. 의무별 기한은 등록 때 계산해 둔다. */
-  async file(incidentId: string, input: IncidentFilingInput, actor: ComplianceIncidentActor): Promise<void> {
+  /** 신고·통지는 commander가 '해당'으로 판단한 뒤에만 기록한다. 의무별 기한은 등록 때 계산해 둔다. 같은 키·같은 본문은 한 줄만 남긴다 */
+  async file(incidentId: string, input: IncidentFilingInput, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<void> {
+    if (!rawKey) throw invalidKey();
     const incident = await this.d.records.findIncident(incidentId);
     if (!incident) throw notFound();
-    if (incident.status === 'CLOSED') throw stateConflict('이미 종결된 사고입니다');
-    if (!incident.decision) throw stateConflict('commander의 해당 판단이 기록되기 전에는 신고·통지를 기록할 수 없습니다');
-    if (incident.decision === 'NOT_APPLICABLE') throw stateConflict('해당 없음으로 판단한 사고에는 신고·통지를 기록하지 않습니다');
-    if (!incident.duties.some((d) => d.duty === input.duty)) throw dutyInvalid();
     const channel = cleanIncidentText(input.channel);
     const summary = cleanIncidentText(input.summary);
     if (!channel || !summary) throw invalidBody('기관·방법과 내용 요약은 비울 수 없습니다');
     const now = this.d.clock.now();
     const due = incident.duties.find((d) => d.duty === input.duty)?.dueAtMs;
-    await this.d.records.insertIncidentFiling({
-      filingId: uuidv7(this.d.clock),
+    const filing: IncidentFilingRecord = {
+      filingId: filingIdOf(incidentId, actor.accountId, rawKey),
       incidentId,
       duty: input.duty,
       ...(due !== null && due !== undefined ? { dueAtMs: due } : {}),
@@ -191,9 +201,32 @@ export class Incidents {
       doneAtMs: Date.parse(input.doneAt),
       summary,
       createdAtMs: now,
-    });
-    await this.#openFollowUp(incidentId, input.duty, Date.parse(input.doneAt));
+    };
+    // 답을 잃은 사이 사고가 종결됐어도 이미 남긴 기록은 성공으로 답해야 해서 상태보다 먼저 본다
+    if (await this.#isReplay(filing)) return;
+    if (incident.status === 'CLOSED') throw stateConflict('이미 종결된 사고입니다');
+    if (!incident.decision) throw stateConflict('commander의 해당 판단이 기록되기 전에는 신고·통지를 기록할 수 없습니다');
+    if (incident.decision === 'NOT_APPLICABLE') throw stateConflict('해당 없음으로 판단한 사고에는 신고·통지를 기록하지 않습니다');
+    if (!incident.duties.some((d) => d.duty === input.duty)) throw dutyInvalid();
+    try {
+      await this.d.records.insertIncidentFiling(filing);
+    } catch (e) {
+      // 같은 키의 첫 요청이 커밋 전에 겹치면 기본 키가 막는다. 다시 읽어 같은 요청이면 그 결과를 준다
+      if (await this.#isReplay(filing)) return;
+      throw e;
+    }
+    await this.#openFollowUp(incidentId, input.duty, filing.doneAtMs);
     await emit(this.d.audit, { action: 'SECURITY_INCIDENT_FILING_RECORDED', recordId: incidentId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { duty: input.duty } });
+  }
+
+  /** 이미 남긴 같은 요청인가. 같은 키의 다른 본문이면 422다 */
+  async #isReplay(filing: IncidentFilingRecord): Promise<boolean> {
+    const saved = (await this.d.records.filingsOf(filing.incidentId)).find((f) => f.filingId === filing.filingId);
+    if (!saved) return false;
+    if (!isSameFiling(saved, filing)) throw reusedKey();
+    // 앞 요청이 줄만 남기고 다음 의무의 기한을 적지 못했을 수 있다. 적는 일은 멱등이다
+    await this.#openFollowUp(filing.incidentId, filing.duty, filing.doneAtMs);
+    return true;
   }
 
   /** 신고 기록이 만드는 다음 의무의 기한을 사고에 적는다. 다른 쓰기와 겹치면 다시 읽어 한 번 더 한다 */

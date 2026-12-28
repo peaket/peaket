@@ -212,6 +212,22 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect(extractor.calls).toBe(1);
   });
 
+  test('FR-034 상세는 점검표 결과·메모와 내가 요청한 추출인지를 주고, 목록에는 메모와 점검표가 없다', async () => {
+    await harness();
+    const requester = identity.ops('commander');
+    const requestId = await createRequest(requester, { note: '담당자가 전화로 확인함' });
+    const url = `/v1/ops/compliance/data-requests/${requestId}`;
+    const token = { 'x-reauth-token': reauth.issue(requester['x-user-id']!, requester['x-session-id']!) };
+    const asked = await post(`${url}/extraction-requests`, requester, { dataItems: ['BOOKINGS'], reason: '사유' }, token);
+    expect(json(asked)).toMatchObject({ extraction: { requestedBySelf: true } });
+    expect(json(await get(url, requester))).toMatchObject({ note: '담당자가 전화로 확인함', checklist: body().checklist, extraction: { requestedBySelf: true } });
+    expect(json(await get(url, identity.ops('operator')))).toMatchObject({ extraction: { requestedBySelf: false } });
+    const list = await get('/v1/ops/compliance/data-requests', requester);
+    expect(list.statusCode, list.payload).toBe(200);
+    expect(list.payload).not.toContain('전화로 확인함');
+    expect(list.payload).not.toContain('legalBasisChecked');
+  });
+
   test('C-T59 요청자 본인과 다른 역할은 승인·거부할 수 없다(403)', async () => {
     await harness();
     const operator = identity.ops('operator');

@@ -165,6 +165,42 @@ describe('/v1/ops/compliance/incidents', () => {
     expect((await post(`/v1/ops/compliance/incidents/${notApplicable}/closure`, operator, {})).statusCode).toBe(409);
   });
 
+  test('FR-063-S6 상세는 판단·근거·판단자를 주고, 해당 없음이면 남은 기한이 없으며 신고 기록 없이 닫힌다', async () => {
+    await harness();
+    const operator = identity.ops('operator');
+    const commander = identity.ops('commander');
+    const incidentId = await createIncident(operator);
+    const url = `/v1/ops/compliance/incidents/${incidentId}`;
+    expect(json(await get(url, operator))).toMatchObject({ decision: null, decisionReason: null, decidedBy: null, nextDueAt: iso(NOW - HOUR) });
+    expect((await post(`${url}/determination`, commander, { outcome: 'NOT_APPLICABLE', reason: '정기 점검으로 끊긴 것이다' })).statusCode).toBe(200);
+    expect(json(await get(url, operator))).toMatchObject({ decision: 'NOT_APPLICABLE', decisionReason: '정기 점검으로 끊긴 것이다', decidedBy: commander['x-user-id'], nextDueAt: null });
+    const summary = await get(url, identity.ops('viewer'));
+    expect(json(summary)).toEqual({ view: 'SUMMARY', incidentId, kind: 'INTRUSION', status: 'OPEN', nextDueAt: null });
+    expect((await post(`${url}/closure`, operator)).statusCode).toBe(200);
+  });
+
+  test('FR-063-S7 신고 기록을 같은 멱등 키로 다시 보내면 한 줄만 남고, 종결한 뒤에도 201이며, 본문이 다르면 422다', async () => {
+    await harness();
+    const operator = identity.ops('operator');
+    const incidentId = await createIncident(operator, { kind: 'PERSONAL_DATA_POSSIBLE' });
+    const url = `/v1/ops/compliance/incidents/${incidentId}`;
+    await post(`${url}/determination`, identity.ops('commander'), { outcome: 'APPLICABLE', reason: '가능성 있음' });
+    const filing = { duty: 'POSSIBILITY_NOTICE_72H', channel: '이메일', doneAt: iso(NOW), summary: '통지' };
+    const key = randomUUID();
+    const both = await Promise.all([post(`${url}/filings`, operator, filing, key), post(`${url}/filings`, operator, filing, key)]);
+    expect(both.map((r) => r.statusCode)).toEqual([201, 201]);
+    const filingsOf = async () => json(await get(url, operator)).filings as unknown[];
+    expect(await filingsOf()).toHaveLength(1);
+    expect((await post(`${url}/filings`, operator, { ...filing, summary: '다른 내용' }, key)).statusCode).toBe(422);
+    // 새 키면 재신고로 한 줄을 더 남긴다
+    expect((await post(`${url}/filings`, operator, filing)).statusCode).toBe(201);
+    expect(await filingsOf()).toHaveLength(2);
+    expect((await post(`${url}/closure`, operator)).statusCode).toBe(200);
+    expect((await post(`${url}/filings`, operator, filing, key)).statusCode).toBe(201);
+    expect(await filingsOf()).toHaveLength(2);
+    expect((await post(`${url}/filings`, operator, filing, null)).statusCode).toBe(400);
+  });
+
   test('FR-063-S4 없는 ID는 404다(목록·상세·기록·판단·종결)', async () => {
     await harness();
     const operator = identity.ops('operator');

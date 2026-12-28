@@ -14,6 +14,8 @@ export interface EnrollmentCode {
 export function useEnrollmentCode({ send }: DeviceDesk) {
   const [code, setCode] = useState<EnrollmentCode | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  /** 코드를 만들지 못한 까닭과 그 기기 */
+  const [failure, setFailure] = useState<{ deviceId: string; text: string } | null>(null);
 
   useEffect(() => {
     if (!code) {
@@ -38,14 +40,21 @@ export function useEnrollmentCode({ send }: DeviceDesk) {
   return {
     code,
     qr,
+    failure,
     show: setCode,
-    clear: () => setCode(null),
-    issue: (deviceId: string) =>
-      send(async () => {
+    clear: () => {
+      setCode(null);
+      setFailure(null);
+    },
+    issue: async (deviceId: string) => {
+      setFailure(null);
+      const problem = await send(async () => {
         const { createOpsScannerDeviceEnrollmentCode } = await ops();
         const { data } = await createOpsScannerDeviceEnrollmentCode(deviceId);
         if (data.enrollmentCode && data.enrollmentCodeExpiresAt) setCode({ deviceId, code: data.enrollmentCode, expiresAt: data.enrollmentCodeExpiresAt });
-      }, '등록 코드를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.'),
+      }, '등록 코드를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      if (problem) setFailure({ deviceId, text: problem });
+    },
   };
 }
 

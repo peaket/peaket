@@ -136,6 +136,9 @@ export interface ScannerDeviceView {
   credentialType: ScannerCredentialType;
   certExpiresAt?: string;
   lastSeenAt?: string;
+  enrolledAt: string;
+  /** 스캐너가 기기 키(또는 인증서)를 등록했는가 */
+  hasCredential: boolean;
 }
 
 export function deviceView(r: ScannerDeviceRecord): ScannerDeviceView {
@@ -147,5 +150,7 @@ export function deviceView(r: ScannerDeviceRecord): ScannerDeviceView {
     credentialType: r.credentialType,
     ...(r.certExpiresAtMs !== undefined ? { certExpiresAt: new Date(r.certExpiresAtMs).toISOString() } : {}),
     ...(r.lastSeenAtMs !== undefined ? { lastSeenAt: new Date(r.lastSeenAtMs).toISOString() } : {}),
+    enrolledAt: new Date(r.enrolledAtMs).toISOString(),
+    hasCredential: r.credentialThumbprint !== undefined,
   };
 }

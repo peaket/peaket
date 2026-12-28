@@ -258,9 +258,10 @@ export class DataRequests {
       this.d.records.findProvisionLedgers(ids),
     ]);
     return {
-      // 목록에는 대상자를 싣지 않는다. 대상자는 접속기록을 남기는 상세에서만 준다(control-tower §9 '목록·상세 조회', 소유자 결정 2026-12-25)
+      // 목록에는 대상자를 싣지 않는다. 대상자는 접속기록을 남기는 상세에서만 준다(control-tower §9 '목록·상세 조회', 소유자 결정 2026-12-25).
+      // 메모에도 대상자를 적었을 수 있고, 점검표는 승인하는 상세에서만 쓴다
       items: page.items.map((r) => {
-        const { subjects: _subjects, ...item } = dataRequestFullView(r, {
+        const { subjects: _subjects, note: _note, checklist: _checklist, ...item } = dataRequestFullView(r, {
           nowMs: now,
           documents: documents.filter((d) => d.ownerId === r.requestId),
           decisions: decisions.filter((d) => d.requestId === r.requestId),
@@ -286,7 +287,7 @@ export class DataRequests {
       atMs: this.d.clock.now(),
       detail: { view: isDataRequestFullView(actor.role) ? 'FULL' : 'SUMMARY' },
     });
-    return this.#view(request, actor.role);
+    return this.#view(request, actor);
   }
 
   /** 상세 한 번 열람 = admin_data_access 행 하나(VIEW_UNMASKED·DATA_REQUEST). filter에는 요청 ID만 두고 대상자 값은 넣지 않는다 */
@@ -364,7 +365,7 @@ export class DataRequests {
       atMs: now,
       detail: { items: input.dataItems.join(','), approvalExpiresAt: isoOf(extraction.approvalExpiresAtMs) },
     });
-    return this.#view(next, actor.role);
+    return this.#view(next, actor);
   }
 
   /** 승인한다. 증거 묶음을 기다리는 건은 EXTRACTION으로 다시 승인해 자동 추출로 바꿀 수 있다(묶음을 만들 수 없을 때, ADR-0620) */
@@ -394,7 +395,7 @@ export class DataRequests {
     await emit(this.d.audit, { action: 'DATA_REQUEST_APPROVED', recordId: requestId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { fileSource } });
 
     const extracted = fileSource === 'EVIDENCE_BUNDLE' ? undefined : await this.#extract(approved, now);
-    return this.#view(extracted ?? approved, actor.role);
+    return this.#view(extracted ?? approved, actor);
   }
 
   async reject(requestId: string, input: DataRequestRejectionInput, actor: ComplianceOperatorActor): Promise<unknown> {
@@ -426,7 +427,7 @@ export class DataRequests {
     };
     if (!(await this.d.records.decideDataRequest(next, decision, request.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
     await emit(this.d.audit, { action: 'DATA_REQUEST_REJECTED', recordId: requestId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { outcome: input.outcome } });
-    return this.#view(next, actor.role);
+    return this.#view(next, actor);
   }
 
   async submit(requestId: string, input: DataRequestSubmissionInput, actor: ComplianceOperatorActor): Promise<unknown> {
@@ -469,7 +470,7 @@ export class DataRequests {
       atMs: now,
       detail: { recipient, submittedAt: isoOf(submittedAtMs) },
     });
-    return this.#view(next, actor.role);
+    return this.#view(next, actor);
   }
 
   /** 긴급 요청으로 낸 자료의 허가서가 오지 않아 기관에 폐기를 요구한 사실을 적는다(ADR-0549 결정 4). 허가서 원본(COURT_WARRANT)을 올린 건에는 쓰지 않는다 */
@@ -485,7 +486,7 @@ export class DataRequests {
     const next: DataRequestRecord = { ...request, emergency: { ...request.emergency, disposalDemandedAtMs: Date.parse(input.demandedAt), disposalNote: note }, version: request.version + 1, updatedAtMs: now };
     if (!(await this.d.records.saveDataRequest(next, request.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
     await emit(this.d.audit, { action: 'DATA_REQUEST_DISPOSAL_DEMANDED', recordId: requestId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { demandedAt: input.demandedAt } });
-    return this.#view(next, actor.role);
+    return this.#view(next, actor);
   }
 
   /**
@@ -650,14 +651,14 @@ export class DataRequests {
     return undefined;
   }
 
-  async #view(request: DataRequestRecord, role: string): Promise<unknown> {
-    if (!isDataRequestFullView(role)) return dataRequestSummaryView(request, this.d.clock.now());
+  async #view(request: DataRequestRecord, actor: ComplianceOperatorActor): Promise<unknown> {
+    if (!isDataRequestFullView(actor.role)) return dataRequestSummaryView(request, this.d.clock.now());
     const [documents, decisions, ledger] = await Promise.all([
       this.d.records.documentsOfOwner('DATA_REQUEST', request.requestId),
       this.d.records.decisionsOf(request.requestId),
       this.d.records.findProvisionLedger(request.requestId),
     ]);
-    return dataRequestFullView(request, { nowMs: this.d.clock.now(), documents, decisions, ...(ledger ? { ledger } : {}) });
+    return dataRequestFullView(request, { nowMs: this.d.clock.now(), documents, decisions, viewerId: actor.accountId, ...(ledger ? { ledger } : {}) });
   }
 }
 

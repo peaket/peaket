@@ -221,13 +221,95 @@ test('F-03-7 T9 FR-063-2 의무별 기한은 24시간·72시간·14일을 남은
   assert.equal(actionAvailability({ role: 'commander', tab: 'incidents', layout: 'desktop', view: 'FULL', detail: done }).close.enabled, true);
 });
 
+test('FR-063 종결을 막는 의무는 서버와 같다. 기한이 없는 의무는 막지 않고, 해당 없음으로 판단했으면 의무를 보지 않는다', async () => {
+  const { actionAvailability } = await load();
+  const at = (over) => actionAvailability({ role: 'operator', tab: 'incidents', layout: 'desktop', view: 'FULL', detail: incident({ decidedAt: AT, ...over }) });
+  const conditional = [{ duty: 'KISA_REPORT_24H', dueAt: AT, doneAt: AT }, { duty: 'ADDITIONAL_24H', dueAt: null, doneAt: null }];
+  assert.equal(at({ decision: 'APPLICABLE', duties: conditional }).close.enabled, true);
+  // 신고를 기록해 피해구제 조치의 기한이 생기면 그것도 해야 닫는다
+  assert.equal(at({ decision: 'APPLICABLE', duties: [...conditional, { duty: 'RELIEF_14D', dueAt: AT, doneAt: null }] }).close.enabled, false);
+  assert.equal(at({ decision: 'NOT_APPLICABLE' }).close.enabled, true);
+  assert.match(at({ decision: 'NOT_APPLICABLE' }).file.reason, /해당 없음/);
+  assert.equal(at({ decision: 'APPLICABLE', status: 'CLOSED' }).file.enabled, false);
+});
+
+test('SCR-032 ⑤ 역할마다 볼 수 있는 탭만 있고, 주소에 탭이 없으면 그 첫 탭을 연다', async () => {
+  const { openedTab, visibleTabs } = await load();
+  const keys = (role) => visibleTabs(role).map((t) => t.key);
+  assert.deepEqual(keys('viewer'), ['incidents']);
+  assert.deepEqual(keys('cs_agent'), ['requests', 'incidents', 'holds']);
+  assert.deepEqual(keys('operator'), ['requests', 'incidents', 'holds']);
+  assert.deepEqual(keys('commander'), ['requests', 'incidents', 'access-reviews', 'holds']);
+  assert.deepEqual([openedTab(null, 'viewer'), openedTab(null, 'operator'), openedTab('access-reviews', 'operator')], ['incidents', 'requests', 'access-reviews']);
+});
+
+test('SCR-032 ⑥ 통보와 자료 요청을 기한 순으로 섞고, 한쪽이 덜 왔으면 그쪽이 닿은 기한까지만 보인다', async () => {
+  const { mergeLists } = await import('./compliance-list.ts');
+  const at = (key, id, hours) => ({ [key]: id, dueAt: new Date(AT_MS + hours * HOUR).toISOString() });
+  const notices = [at('noticeId', '1', 1), at('noticeId', '4', 9)];
+  const requests = [at('requestId', '2', 2), at('requestId', '3', 5)];
+  const ids = (lists, sort = 'DUE_ASC') => mergeLists(lists, sort).map((x) => x.noticeId ?? x.requestId);
+  assert.deepEqual(ids([{ items: notices, hasMore: false }, { items: requests, hasMore: false }]), ['1', '2', '3', '4']);
+  assert.deepEqual(ids([{ items: notices, hasMore: false }, { items: requests, hasMore: true }]), ['1', '2', '3'], '아직 오지 않은 자료 요청이 9시간짜리 통보보다 급할 수 있다');
+  assert.deepEqual(ids([{ items: [...notices].reverse(), hasMore: false }, { items: [...requests].reverse(), hasMore: false }], 'LATEST'), ['4', '3', '2', '1']);
+});
+
+test('SCR-032 ⑦ 목록 줄은 한국어 종류와 KST 기한을 적고, 끝난 건은 급하다고 하지 않는다', async () => {
+  const { rowOf } = await import('./compliance-list.ts');
+  const later = AT_MS + 90 * HOUR;
+  const open = rowOf('requests', notice(), later);
+  assert.deepEqual([open.id, open.isUrgent], [`N:${notice().noticeId}`, true]);
+  assert.match(open.detail, /게시물 통보 · 신고기관 · 11\/24\(화\) 01:00 KST까지 · 기한이 지났습니다/);
+  assert.equal(rowOf('requests', notice({ status: 'TAKEN_DOWN' }), later).isUrgent, false);
+  const row = rowOf('incidents', incident(), AT_MS);
+  assert.match(row.title, /^침해사고/);
+  assert.equal(row.status, '해당 판단 중');
+  assert.match(row.detail, /침해사고 신고\(24시간\)/);
+  // 요약만 받는 역할의 응답에는 판단·의무 칸이 없다
+  const summary = rowOf('incidents', { view: 'SUMMARY', incidentId: 'i', kind: 'INTRUSION', status: 'OPEN', nextDueAt: AT }, later);
+  assert.deepEqual([summary.status, summary.detail], ['진행 중', '바로 해야 할 신고·통지가 있습니다']);
+});
+
+test('SCR-032 ⑧ 등록 칸의 시각은 기기 시간대와 상관없이 KST로 읽고, 대상자 종류·기간·메모를 함께 보낸다', async () => {
+  const { dataRequestDraftOf, noticeDraftOf } = await import('./register-draft.ts');
+  const draft = dataRequestDraftOf(
+    { receivedAt: '2026-12-20T10:00', periodFrom: '2026-12-01T00:00', note: ' 전화 확인 ', 'subjects:ACCOUNT_ID': 'acc-1\n\nacc-2', 'subjects:PHONE': '01000000000', 'subjects:EMAIL': '끄고 남은 글' },
+    { 'subjects:PHONE': true },
+  );
+  assert.equal(draft.receivedAt, '2026-12-20T01:00:00.000Z');
+  assert.equal(draft.periodFrom, '2026-11-30T15:00:00.000Z');
+  assert.equal('periodTo' in draft, false);
+  assert.equal(draft.note, '전화 확인');
+  assert.deepEqual(draft.subjects, [{ kind: 'ACCOUNT_ID', value: 'acc-1' }, { kind: 'ACCOUNT_ID', value: 'acc-2' }, { kind: 'PHONE', value: '01000000000' }]);
+  assert.deepEqual(noticeDraftOf({ reviewIds: 'r-1, r-1 r-2' }).reviewIds, ['r-1', 'r-2']);
+});
+
+test('SCR-032 ⑨ 내려받은 제출 파일은 서버가 적은 SHA-256과 같을 때만 저장하고, 브라우저가 뗀 BOM을 되돌린다', async () => {
+  const { documentFileName, originalFileOf } = await import('./use-document-download.ts');
+  const { createHash } = await import('node:crypto');
+  const original = Buffer.from('\ufeff"예매번호"\r\n"M1"\r\n', 'utf8');
+  const sha256 = createHash('sha256').update(original).digest('hex');
+  const received = await new Response(original, { headers: { 'content-type': 'text/csv' } }).text();
+  const file = await originalFileOf(received, { mediaType: 'text/csv', sha256 });
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), original);
+  assert.equal(await originalFileOf('다른 내용', { mediaType: 'text/csv', sha256 }), null);
+  const pdf = new Blob(['%PDF-1.7']);
+  assert.equal(await originalFileOf(pdf, { mediaType: 'application/pdf', sha256: '' }), pdf);
+  assert.equal(documentFileName({ label: '제출 파일', uploadedAt: AT, mediaType: 'text/csv' }), '제출 파일_20261123.csv');
+});
+
 test('F-03-7 T9 FR-063-3 통지 문안은 제목 말머리 [피켓]과 필수 칸이 있고, 신고 기록은 의무·기관·시각·요약이 필요하다', async () => {
-  const { noticeUserCopy, validateFilingDraft } = await load();
-  for (const kind of ['A', 'A2', 'A3', 'B']) {
-    const copy = noticeUserCopy(kind);
-    assert.ok(copy.title.startsWith('[피켓]'), `${kind} 제목`);
-    assert.ok(copy.required.length > 0, `${kind} 필수 칸`);
+  const { validateFilingDraft } = await load();
+  const { blankCount, USER_NOTICE_LABELS, userNoticeBody, userNoticeKindOf, userNoticeRequired, userNoticeTitle } = await import('./user-notice-copy.ts');
+  assert.deepEqual(Object.keys(USER_NOTICE_LABELS), ['A', 'A2', 'A3', 'B']);
+  for (const kind of Object.keys(USER_NOTICE_LABELS)) {
+    assert.ok(userNoticeTitle(kind).startsWith('[피켓]'), `${kind} 제목`);
+    assert.ok(userNoticeRequired(kind).length > 0, `${kind} 필수 칸`);
+    assert.ok(blankCount(userNoticeBody(kind, { awareAt: AT })) > 0, `${kind} 빈칸`);
   }
+  assert.ok(userNoticeBody('A', { awareAt: AT }).includes('11/23(월) 20:00 KST에 확인했습니다'), '인지 시각은 사고 기록에서 채운다');
+  assert.equal(blankCount('[담당 부서] · [번호]') - blankCount('운영팀 · [번호]'), 1);
+  assert.deepEqual(['INTRUSION', 'PERSONAL_DATA', 'PERSONAL_DATA_POSSIBLE'].map(userNoticeKindOf), ['B', 'A', 'A2']);
   const ok = { duty: 'KISA_REPORT_24H', channel: '과학기술정보통신부', doneAt: AT, summary: '신고했습니다' };
   assert.equal(validateFilingDraft(ok), null);
   assert.match(validateFilingDraft({ ...ok, duty: 'OTHER' }), /의무/);
@@ -270,7 +352,7 @@ test('F-03-7 T11 ASVS-8.1.2-1 SUMMARY 응답이면 대상자·문서·파일 칸
 
 test('F-03-7 T11 ASVS-8.1.2-2 요청자 본인은 승인할 수 없고, 승인 대기·제출 대기 상태가 아니면 막는다', async () => {
   const { actionAvailability } = await load();
-  const self = actionAvailability({ role: 'commander', tab: 'requests', layout: 'desktop', view: 'FULL', detail: dataRequest({ requestedBySelf: true }) });
+  const self = actionAvailability({ role: 'commander', tab: 'requests', layout: 'desktop', view: 'FULL', detail: dataRequest({ extraction: { ...dataRequest().extraction, requestedBySelf: true } }) });
   assert.equal(self.approve.enabled, false);
   assert.match(self.approve.reason, /요청한 분|본인/);
   const commander = actionAvailability({ role: 'commander', tab: 'requests', layout: 'desktop', view: 'FULL', detail: dataRequest() });
@@ -330,19 +412,19 @@ test('C-T16 ⑩ 결과서 다시 만들기는 operator·commander의 FULL 보기
 });
 
 test('C-T16 ⑩ 통보 문서 줄은 종류 이름(공문 원본·조치 결과서)·검사 결과·만든 때를 옮기고 ID 없는 줄은 버린다', async () => {
-  const { noticeDocumentRows } = await load();
-  const rows = noticeDocumentRows([
+  const { documentRows } = await load();
+  const rows = documentRows([
     { documentId: 'd-1', kind: 'OFFICIAL_LETTER', mediaType: 'application/pdf', sizeBytes: 10, sha256: 'a'.repeat(64), scanStatus: 'CLEAN', uploadedAt: AT },
     { documentId: 'd-2', kind: 'TAKEDOWN_REPORT', mediaType: 'text/csv', sizeBytes: 20, sha256: 'b'.repeat(64), scanStatus: 'CLEAN', uploadedAt: '2026-11-23T12:00:00.000Z' },
     { kind: 'TAKEDOWN_REPORT', scanStatus: 'CLEAN' },
     { documentId: 'd-3', kind: 'SOMETHING_NEW', scanStatus: 'PENDING' },
   ]);
-  assert.deepEqual(rows, [
-    { documentId: 'd-1', kind: 'OFFICIAL_LETTER', label: '공문 원본', scan: '위협 없음', uploadedAt: AT },
-    { documentId: 'd-2', kind: 'TAKEDOWN_REPORT', label: '조치 결과서', scan: '위협 없음', uploadedAt: '2026-11-23T12:00:00.000Z' },
-    { documentId: 'd-3', kind: 'SOMETHING_NEW', label: '문서', scan: '검사 중', uploadedAt: '' },
+  assert.deepEqual(rows.map(({ mediaType, sizeBytes, sha256, ...row }) => row), [
+    { documentId: 'd-1', kind: 'OFFICIAL_LETTER', label: '공문 원본', scan: '위협 없음', uploadedAt: AT, isClean: true },
+    { documentId: 'd-2', kind: 'TAKEDOWN_REPORT', label: '조치 결과서', scan: '위협 없음', uploadedAt: '2026-11-23T12:00:00.000Z', isClean: true },
+    { documentId: 'd-3', kind: 'SOMETHING_NEW', label: '문서', scan: '검사 중', uploadedAt: '', isClean: false },
   ]);
-  assert.deepEqual(noticeDocumentRows(undefined), []);
+  assert.deepEqual(documentRows(undefined), []);
 });
 
 // F-06-5 OPS-275 잔여 2026-12-03(ADR-0405 결정 3): 이상 건 근거는 commander만 읽는다(openapi getOpsComplianceAccessFindingEvidence x-peaket-roles [commander]).
@@ -359,8 +441,9 @@ test('OPS-275 ㉒ 이상 건 근거 보기는 commander만 켜고(휴대폰 포�
 });
 
 test('FR-033 FR-034 통보·자료 요청 상태 거르기는 고른 상태를 가진 목록만 부르고, 보내는 값은 계약의 상태뿐이다', async () => {
-  const { requestListPlan, REQUEST_FILTER_GROUPS } = await load();
+  const { requestListPlan, REQUEST_FILTER_GROUPS, TODO_FILTER } = await load();
   assert.deepEqual(requestListPlan(''), { notices: [], dataRequests: [] }, '전체는 두 목록을 거르지 않고 부른다');
+  assert.deepEqual(requestListPlan(TODO_FILTER), { notices: ['OPEN'], dataRequests: ['RECEIVED', 'PENDING_APPROVAL', 'APPROVED', 'EXTRACTED'] });
   assert.deepEqual(requestListPlan('N:OPEN'), { notices: ['OPEN'], dataRequests: null });
   assert.deepEqual(requestListPlan('D:PENDING_APPROVAL'), { notices: null, dataRequests: ['PENDING_APPROVAL'] });
   assert.deepEqual(requestListPlan('D:OPEN'), { notices: [], dataRequests: [] }, '없는 짝은 서버에 보내지 않는다');
@@ -369,6 +452,7 @@ test('FR-033 FR-034 통보·자료 요청 상태 거르기는 고른 상태를 �
     const at = openapi.indexOf(`operationId: ${op},`);
     return /name: status[\s\S]*?enum: \[([^\]]+)\]/.exec(openapi.slice(at))[1].split(',').map((v) => v.trim()).sort();
   };
+  for (const [op, sent] of [['listOpsComplianceNotices', requestListPlan(TODO_FILTER).notices], ['listOpsComplianceDataRequests', requestListPlan(TODO_FILTER).dataRequests]]) assert.ok(sent.every((v) => enumOf(op).includes(v)), op);
   for (const [i, op, prefix] of [[0, 'listOpsComplianceNotices', 'N:'], [1, 'listOpsComplianceDataRequests', 'D:']]) {
     assert.deepEqual(REQUEST_FILTER_GROUPS[i].options.map((o) => o.value.slice(prefix.length)).sort(), enumOf(op), op);
   }

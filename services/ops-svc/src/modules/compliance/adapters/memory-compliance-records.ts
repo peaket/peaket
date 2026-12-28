@@ -171,6 +171,7 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
   }
 
   async insertIncidentFiling(f: IncidentFilingRecord): Promise<void> {
+    if (this.filings.some((x) => x.filingId === f.filingId)) throw new Error('같은 신고 기록 ID가 이미 있다');
     this.filings.push({ ...f });
   }
 

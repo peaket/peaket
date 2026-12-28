@@ -6,11 +6,13 @@ export function HoldCard({ hold: h, viewer, busy, onRequest, onConfirm }: { hold
   const [note, setNote] = useState('');
   const id = useId();
   return (
-    <article aria-labelledby={id} className="col" style={{ gap: 6 }}>
+    <article aria-labelledby={id} className="card-flat pad col" style={{ gap: 6 }}>
       <h4 className="t-sm fw-b" id={id}>
         {KIND_LABEL[h.targetKind]} · {STATUS_LABEL[h.status]}
       </h4>
-      <p className="t-xs mono muted">{h.targetId}</p>
+      <p className="t-xs muted" title={h.targetId}>
+        기록 번호 …{h.targetId.slice(-6)}
+      </p>
       {SCOPE_NOTE[h.targetKind] ? <p className="t-xs">이 회차에 온 모든 관객의 기록이 대상입니다.</p> : null}
       <p className="t-sm">
         {REASON_LABEL[h.reason]} · 근거 문서 {h.documentRef} · {h.createdText}에 걸음

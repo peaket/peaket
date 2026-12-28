@@ -46,7 +46,7 @@ const isoOf = (v: unknown): string | undefined => {
 };
 
 /** 기기 한 대. 모르는 상태·자격 enum은 새 값이 생긴 것이므로 화면에 잘못 보이지 않게 의존 실패로 닫는다 */
-function deviceOf(v: unknown): ScannerDeviceView {
+export function deviceOf(v: unknown): ScannerDeviceView {
   const r = (v ?? {}) as Record<string, unknown>;
   const status = STATUS[String(r.status)];
   const credentialType = CREDENTIAL[String(r.credential_type)];
@@ -59,6 +59,8 @@ function deviceOf(v: unknown): ScannerDeviceView {
     credentialType,
     ...(isoOf(r.cert_expires_at) !== undefined ? { certExpiresAt: isoOf(r.cert_expires_at)! } : {}),
     ...(isoOf(r.last_seen_at) !== undefined ? { lastSeenAt: isoOf(r.last_seen_at)! } : {}),
+    ...(isoOf(r.enrolled_at) !== undefined ? { enrolledAt: isoOf(r.enrolled_at)! } : {}),
+    ...(typeof r.has_credential === 'boolean' ? { hasCredential: r.has_credential } : {}),
   };
 }
 

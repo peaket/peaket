@@ -13,9 +13,9 @@ export const ops = () => import('@peaket/api-client/endpoints/ops');
 function writeProblemText(e: unknown, status: number): string {
   if (status === 0) return OUTCOME_UNKNOWN_TEXT;
   if (status === 409) return '다른 곳에서 먼저 바뀌었습니다(409). 목록을 다시 읽었습니다.';
-  // 결과서 다시 만들기의 파일 저장소 503(openapi createOpsComplianceNoticeActionReport)은 core-svc 503과 까닭이 다르다
-  if (status === 503 && e instanceof ApiError && e.type === 'compliance-document-storage-unavailable') return '파일 저장소에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.';
-  if (status === 503) return 'core-svc 통보 경로에 닿지 못했습니다(503). 같은 키로 다시 시도할 수 있습니다.';
+  if (status === 503 && e instanceof ApiError && e.type === 'compliance-document-storage-unavailable') return '파일 저장소에 닿지 못했습니다(503). 잠시 뒤 다시 시도해 주세요.';
+  if (status === 503 && e instanceof ApiError && e.type === 'compliance-core-unavailable') return '게시물을 가리는 서버에 닿지 못했습니다(503). 다시 누르면 하던 처리를 이어서 합니다.';
+  if (status === 503) return '지금은 처리하지 못했습니다(503). 잠시 뒤 다시 시도해 주세요.';
   return complianceProblemMessage(obj(e));
 }
 
@@ -34,22 +34,25 @@ export function useComplianceDesk({ canWrite, onReload }: { canWrite: boolean; o
     await Promise.all([loadList(), loadDetail()]);
   };
 
-  const run = async (fn: () => Promise<unknown>, okText: string) => {
-    if (busy || !canWrite) return;
+  /** 쓰기 하나를 보낸다. 됐으면 true라, 부른 쪽이 창을 닫거나 적은 글을 비운다 */
+  const run = async (fn: () => Promise<unknown>, okText: string): Promise<boolean> => {
+    if (busy || !canWrite) return false;
     setBusy(true);
     setNotice(null);
     try {
       await fn();
-      setNotice({ tone: 'ok', text: okText });
-      await reload();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       setNotice({ tone: 'bad', text: writeProblemText(e, status) });
       // 답을 듣지 못했거나, 409·503처럼 다른 곳의 변경이나 일시 장애면 지금 보고 있는 목록·상세를 다시 읽는다
       if (status === 0 || status === 409 || status === 503) await reload();
-    } finally {
       setBusy(false);
+      return false;
     }
+    setNotice({ tone: 'ok', text: okText });
+    // 부른 쪽이 창을 바로 닫게, 다시 읽기를 기다리지 않고 답한다. 다시 읽을 때까지 다른 쓰기는 잠근다
+    void reload().finally(() => setBusy(false));
+    return true;
   };
 
   return {
@@ -57,8 +60,12 @@ export function useComplianceDesk({ canWrite, onReload }: { canWrite: boolean; o
     notice,
     setNotice,
     /** 보내기 전에 화면이 막은 까닭 */
-    refuse: (why: string) => setNotice({ tone: 'bad', text: why }),
+    refuse: (why: string): false => {
+      setNotice({ tone: 'bad', text: why });
+      return false;
+    },
     loadList,
+    loadDetail,
     run,
     sendOnce,
   };

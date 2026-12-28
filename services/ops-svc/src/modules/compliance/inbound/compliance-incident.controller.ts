@@ -9,7 +9,8 @@ import {
   GetOpsComplianceIncidentResponse,
   ListOpsComplianceIncidentsQueryParams,
   ListOpsComplianceIncidentsResponse,
-} from '@peaket/contracts/openapi/ops';import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
+} from '@peaket/contracts/openapi/ops';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { Incidents } from '../application/incidents.js';
@@ -79,8 +80,9 @@ export class ComplianceIncidentController {
     @ContractParams(IncidentIdParams) params: z.output<typeof IncidentIdParams>,
     @ContractBody(CreateOpsComplianceIncidentFilingBody) body: z.output<typeof CreateOpsComplianceIncidentFilingBody>,
     @CurrentPrincipal() me: Principal,
+    @Headers('idempotency-key') rawKey: string | undefined,
   ) {
-    await this.incidents.file(params.incidentId, body, actorOf(me));
+    await this.incidents.file(params.incidentId, body, actorOf(me), keyOf(rawKey));
     return {};
   }
 

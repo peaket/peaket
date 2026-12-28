@@ -1,130 +1,306 @@
-// SCR-032 보안 사고 상세(FR-063, d5 §7.5). 의무별 기한·판단·신고 기록·종결과 통지 문안 미리보기를 보인다.
+// SCR-032 보안 사고 상세(FR-063, d5 §7.5). 의무별 기한·해당 판단·신고 기록·종결과 통지 문안을 보인다.
 import { useState } from 'react';
-import { actionAvailability, incidentDutyView, noticeUserCopy, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
+import { BigScreenNote } from '@/features/screen-access';
+import { StaffName } from '@/features/staff-name';
+import { kstDateTime, kstExact } from '@/shared/lib/kst';
+import { fromKstInput } from '@/shared/lib/kst-input';
+import {
+  actionAvailability,
+  deadlineView,
+  DETERMINATION_LABELS,
+  dutyLabel,
+  INCIDENT_KIND_LABELS,
+  incidentDutyView,
+  incidentStatusLabel,
+  type Availability,
+  type ComplianceLayout,
+  type ComplianceRole,
+  type DutyRow,
+} from '../../model/compliance';
+import { outageText } from '../../model/outage';
+import { arr, text } from '../../model/raw-values';
+import { UserNoticePreview } from './UserNoticePreview';
 
-const text = (v: unknown): string => (typeof v === 'string' ? v : '');
-const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const KIND: Record<string, string> = { INTRUSION: '침해사고', PERSONAL_DATA: '개인정보 유출', PERSONAL_DATA_POSSIBLE: '유출 가능성' };
-const DETERMINATION: Record<string, string> = { APPLICABLE: '해당함', UNDECIDED: '판단이 서지 않음', NOT_APPLICABLE: '해당 없음' };
+type Incident = Record<string, unknown>;
+export interface FilingDraft {
+  duty: string;
+  channel: string;
+  doneAt: string;
+  summary: string;
+}
 
-export function IncidentPanel({
-  role,
-  layout,
-  incident,
-  nowMs,
-  demo,
-  busy,
-  onDetermine,
-  onFile,
-  onClose,
-}: {
+export interface IncidentPanelProps {
   role: ComplianceRole;
   layout: ComplianceLayout;
-  incident: Record<string, unknown>;
+  incident: Incident;
   nowMs: number;
-  demo: boolean;
   busy: boolean;
-  onDetermine: (outcome: string, reason: string) => void;
-  onFile: (d: { duty: string; channel: string; doneAt: string; summary: string }) => void;
-  onClose: () => void;
-}) {
-  const view = incident.view === 'SUMMARY' ? 'SUMMARY' : 'FULL';
-  const a = actionAvailability({ role, tab: 'incidents', layout, view, detail: incident });
-  const duties = incidentDutyView(incident, nowMs);
-  const decided = typeof incident.decidedAt === 'string' && incident.decidedAt !== '';
-  const [outcome, setOutcome] = useState('APPLICABLE');
-  const [reason, setReason] = useState('');
-  const [filing, setFiling] = useState({ duty: duties[0]?.duty ?? 'KISA_REPORT_24H', channel: '', doneAt: '', summary: '' });
-  const [copyKind, setCopyKind] = useState('A');
-  const copy = noticeUserCopy(copyKind);
-  const phone = layout === 'phone';
-  return (
-    <div className="col" style={{ gap: 12 }}>
-      <div className="row between wrap" style={{ gap: 8 }}>
-        <div className="col" style={{ gap: 2 }}>
-          <h3 className="t-md fw-b">{KIND[text(incident.kind)] ?? text(incident.kind)}</h3>
-          <span className="t-xs muted">인지 {text(incident.awareAt) || '—'} · 대상 {typeof incident.affectedCount === 'number' ? `${incident.affectedCount}명` : '모름'}</span>
-        </div>
-        <div className="row wrap" style={{ gap: 6 }}>
-          {demo ? <span className="badge">데모 환경</span> : null}
-          <span className={`badge${incident.status === 'CLOSED' ? ' badge-success' : ' badge-warning'}`}>{incident.status === 'CLOSED' ? '종결' : '진행 중'}</span>
+  onDetermine(outcome: string, reason: string): void;
+  /** 기록했으면 true */
+  onFile(draft: FilingDraft): Promise<boolean>;
+  onClose(): void;
+}
+
+function IncidentBanner({ incident, nowMs }: { incident: Incident; nowMs: number }) {
+  if (incident.status === 'CLOSED') return null;
+  if (!text(incident.decidedAt)) {
+    return (
+      <div className="banner banner-danger" role="status">
+        <div className="banner-body">
+          <span className="banner-title">SEV1 보안 사고입니다. commander의 해당 판단을 기다립니다</span>
+          신고·통지 기한은 판단과 상관없이 인지 시각부터 셉니다.
         </div>
       </div>
-      {view === 'SUMMARY' ? <p className="t-sm muted">건 요약만 보이는 역할입니다. 대상자·통지 목록은 표시하지 않습니다.</p> : null}
-      {view === 'FULL' ? (
-        <>
-          <p className="t-sm">{text(incident.summary) || '사고 요약 없음'}</p>
-          <dl className="kv t-sm">
-            <dt>민감·고유식별</dt><dd>{incident.sensitiveOrUnique ? '포함' : '없음'}</dd>
-            <dt>외부 불법 접근</dt><dd>{incident.externalAccess ? '있음' : '없음'}</dd>
-            <dt>장애</dt><dd>{text(incident.outageStartedAt) || '—'} ~ {text(incident.outageEndedAt) || '진행 중'}</dd>
-            <dt>해당 판단</dt><dd>{decided ? `${text(incident.decidedAt)} 기록됨` : '아직 없음'}</dd>
-          </dl>
-          <div className="col card-flat pad" style={{ gap: 6 }}>
-            <h4 className="eyebrow">의무별 기한</h4>
+    );
+  }
+  const next = incidentDutyView(incident, nowMs).find((d) => !d.doneAt && d.dueAt !== null && d.dueAt === incident.nextDueAt);
+  if (!next) return null;
+  const isUrgent = next.tone === 'danger' || next.tone === 'overdue';
+  return (
+    <div className={`banner ${isUrgent ? 'banner-danger' : 'banner-warning'}`} role="status">
+      <div className="banner-body">
+        다음 할 일: {next.label} · {next.text}
+      </div>
+    </div>
+  );
+}
+
+function IncidentFacts({ incident, nowMs }: { incident: Incident; nowMs: number }) {
+  return (
+    <>
+      <p className="t-sm legal-prose">{text(incident.summary) || '사고 요약 없음'}</p>
+      <dl className="legal-facts t-sm">
+        <dt>인지 시각</dt>
+        <dd>{kstExact(text(incident.awareAt))}</dd>
+        <dt>대상 수</dt>
+        <dd>{typeof incident.affectedCount === 'number' ? `${incident.affectedCount.toLocaleString('ko-KR')}명` : '모름'}</dd>
+        <dt>민감·고유식별정보</dt>
+        <dd>{incident.sensitiveOrUnique ? '포함' : '없음'}</dd>
+        <dt>외부 불법 접근</dt>
+        <dd>{incident.externalAccess ? '있음' : '없음'}</dd>
+        <dt>장애 지속 시간</dt>
+        <dd>{outageText(text(incident.outageStartedAt), text(incident.outageEndedAt), nowMs)}</dd>
+      </dl>
+    </>
+  );
+}
+
+function DeterminationSummary({ incident }: { incident: Incident }) {
+  const decision = text(incident.decision);
+  return (
+    <section className="legal-section" aria-labelledby="incident-decision-h">
+      <h4 className="t-sm fw-b" id="incident-decision-h">
+        해당 판단
+      </h4>
+      <dl className="legal-facts t-sm">
+        <dt>판단</dt>
+        <dd className="fw-b">{DETERMINATION_LABELS[decision] ?? '판단 내용을 읽지 못했습니다'}</dd>
+        <dt>근거</dt>
+        <dd className="legal-prose">{text(incident.decisionReason) || '—'}</dd>
+        <dt>판단한 사람</dt>
+        <dd>{text(incident.decidedBy) ? <StaffName accountId={text(incident.decidedBy)} /> : 'commander'}</dd>
+        <dt>판단 시각</dt>
+        <dd>{kstExact(text(incident.decidedAt))}</dd>
+      </dl>
+      <p className="hint">판단은 한 번만 기록합니다. 고칠 일이 생기면 사후 검토에 적습니다.</p>
+    </section>
+  );
+}
+
+function DeterminationForm({ can, busy, onDetermine }: { can: Availability; busy: boolean; onDetermine(outcome: string, reason: string): void }) {
+  const [outcome, setOutcome] = useState('APPLICABLE');
+  const [reason, setReason] = useState('');
+  return (
+    <section className="legal-section" aria-labelledby="incident-decide-h">
+      <h4 className="t-sm fw-b" id="incident-decide-h">
+        해당 판단
+      </h4>
+      {can.enabled ? (
+        <form
+          className="col"
+          style={{ gap: 10 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            onDetermine(outcome, reason);
+          }}
+        >
+          <label className="field">
+            <span className="label">판단</span>
+            <select className="input" value={outcome} disabled={busy} onChange={(e) => setOutcome(e.target.value)}>
+              {Object.entries(DETERMINATION_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="label">판단 사유</span>
+            <textarea className="textarea legal-textarea" rows={3} maxLength={2000} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <div>
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              판단을 기록합니다
+            </button>
+          </div>
+          <p className="hint">판단은 한 번만 기록합니다. 기록한 뒤에 신고·통지를 기록할 수 있습니다.</p>
+        </form>
+      ) : (
+        <p className="t-sm">{can.reason}</p>
+      )}
+    </section>
+  );
+}
+
+const DUTY_BADGES: Readonly<Record<DutyRow['tone'], string>> = { ok: '', none: '', warn: ' badge-warning', danger: ' badge-danger', overdue: ' badge-danger' };
+
+function DutyList({ duties }: { duties: readonly DutyRow[] }) {
+  return (
+    <ul className="legal-checklist t-sm">
+      {duties.map((d) => (
+        <li key={d.duty}>
+          <span className="legal-grow">{d.label}</span>
+          <span className={`badge${d.doneAt ? ' badge-success' : DUTY_BADGES[d.tone]}`}>{d.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const firstOpenDuty = (duties: readonly DutyRow[]): string => (duties.find((d) => !d.doneAt && d.dueAt !== null) ?? duties[0])?.duty ?? '';
+
+function FilingForm({ duties, busy, onFile }: { duties: readonly DutyRow[]; busy: boolean; onFile(draft: FilingDraft): Promise<boolean> }) {
+  const [draft, setDraft] = useState({ channel: '', doneAt: '', summary: '' });
+  /** 고르지 않았으면 남은 의무 가운데 첫째 */
+  const [chosenDuty, setChosenDuty] = useState<string | null>(null);
+  const duty = chosenDuty ?? firstOpenDuty(duties);
+  const put = (change: Partial<typeof draft>) => setDraft((prev) => ({ ...prev, ...change }));
+  const send = async () => {
+    if (!(await onFile({ ...draft, duty, doneAt: fromKstInput(draft.doneAt) ?? '' }))) return;
+    // 적은 글이 남으면 다시 눌러 같은 신고를 한 줄 더 남기게 된다
+    setDraft({ channel: '', doneAt: '', summary: '' });
+    setChosenDuty(null);
+  };
+  return (
+    <form
+      className="col"
+      style={{ gap: 10 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <div className="legal-form-row">
+        <label className="field">
+          <span className="label">의무</span>
+          <select className="input" value={duty} disabled={busy} onChange={(e) => setChosenDuty(e.target.value)}>
             {duties.map((d) => (
-              <div key={d.duty} className="row between wrap" style={{ gap: 6 }}>
-                <span className="t-sm">{d.label}</span>
-                <span className={`badge${d.doneAt ? ' badge-success' : d.tone === 'danger' || d.tone === 'overdue' ? ' badge-danger' : ' badge-warning'}`}>
-                  {d.doneAt ? `완료 ${d.doneAt}` : d.tone === 'overdue' ? '기한 지남' : d.tone === 'none' ? '기한 없음' : `남은 ${Math.floor(d.remainingMs / 3_600_000)}시간 ${Math.floor((d.remainingMs % 3_600_000) / 60_000)}분`}
-                </span>
+              <option key={d.duty} value={d.duty}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span className="label">기관·방법</span>
+          <input className="input" maxLength={200} value={draft.channel} disabled={busy} onChange={(e) => put({ channel: e.target.value })} />
+        </label>
+        <label className="field">
+          <span className="label">수행 시각(KST)</span>
+          <input className="input" type="datetime-local" value={draft.doneAt} disabled={busy} onChange={(e) => put({ doneAt: e.target.value })} />
+        </label>
+      </div>
+      <label className="field">
+        <span className="label">내용 요약(개인정보 원문 없이)</span>
+        <textarea className="textarea legal-textarea" rows={3} maxLength={2000} value={draft.summary} disabled={busy} onChange={(e) => put({ summary: e.target.value })} />
+      </label>
+      <div>
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          신고·통지 기록 추가하기
+        </button>
+      </div>
+      <p className="hint">이미 한 신고와 통지를 적는 곳입니다. 여기에 적어도 기관이나 이용자에게 보내지지 않습니다.</p>
+    </form>
+  );
+}
+
+function FilingSection({ incident, duties, can, busy, onFile }: { incident: Incident; duties: readonly DutyRow[]; can: Availability; busy: boolean; onFile: IncidentPanelProps['onFile'] }) {
+  const filings = arr(incident.filings);
+  return (
+    <section className="legal-section" aria-labelledby="incident-filings-h">
+      <h4 className="t-sm fw-b" id="incident-filings-h">
+        신고·통지 기록
+      </h4>
+      {filings.length === 0 ? <p className="t-sm muted">기록된 신고·통지가 없습니다.</p> : null}
+      <ul className="legal-log t-sm">
+        {filings.map((f, i) => (
+          <li key={`${text(f.duty)}:${text(f.doneAt)}:${i}`}>
+            <span className="fw-b">{dutyLabel(text(f.duty))}</span> · {text(f.channel)} · {kstExact(text(f.doneAt))}
+            <span className="legal-line legal-prose">{text(f.summary)}</span>
+          </li>
+        ))}
+      </ul>
+      {can.enabled ? <FilingForm duties={duties} busy={busy} onFile={onFile} /> : <p className="hint">{can.reason}</p>}
+    </section>
+  );
+}
+
+/** 요약만 받는 역할(viewer·CS)이 보는 것. 의무가 무엇인지는 받지 않아 기한만 적는다 */
+function SummaryText({ incident, nowMs }: { incident: Incident; nowMs: number }) {
+  const due = deadlineView(text(incident.nextDueAt), nowMs);
+  const dueText = due.tone === 'none' ? '남은 기한 없음' : due.tone === 'overdue' ? '바로 해야 할 신고·통지가 있습니다' : `${kstDateTime(text(incident.nextDueAt))}까지 · ${due.text}`;
+  return (
+    <>
+      {incident.status === 'CLOSED' ? null : <p className="t-sm">가장 가까운 기한: {dueText}</p>}
+      <p className="t-sm muted">건 요약만 보이는 역할입니다. 사고 내용·의무·통지 기록은 표시하지 않습니다.</p>
+    </>
+  );
+}
+
+export function IncidentPanel({ role, layout, incident, nowMs, busy, onDetermine, onFile, onClose }: IncidentPanelProps) {
+  const isSummary = incident.view === 'SUMMARY';
+  const can = actionAvailability({ role, tab: 'incidents', layout, view: isSummary ? 'SUMMARY' : 'FULL', detail: incident });
+  const duties = incidentDutyView(incident, nowMs);
+  const isPhone = layout === 'phone';
+  const isClosed = incident.status === 'CLOSED';
+  const hasNoDuty = incident.decision === 'NOT_APPLICABLE';
+  return (
+    <div className="col" style={{ gap: 16 }}>
+      <div className="row between wrap" style={{ gap: 8 }}>
+        <h3 className="t-md fw-b">{INCIDENT_KIND_LABELS[text(incident.kind)] ?? '보안 사고'}</h3>
+        <span className={`badge${isClosed ? ' badge-success' : ' badge-warning'}`}>{incidentStatusLabel(incident)}</span>
+      </div>
+      {isSummary ? (
+        <SummaryText incident={incident} nowMs={nowMs} />
+      ) : (
+        <>
+          <IncidentBanner incident={incident} nowMs={nowMs} />
+          <IncidentFacts incident={incident} nowMs={nowMs} />
+          {text(incident.decidedAt) ? <DeterminationSummary incident={incident} /> : <DeterminationForm can={can.determine} busy={busy} onDetermine={onDetermine} />}
+          <section className="legal-section" aria-labelledby="incident-duties-h">
+            <h4 className="t-sm fw-b" id="incident-duties-h">
+              의무별 기한
+            </h4>
+            {hasNoDuty ? <p className="t-sm">해당 없음으로 판단해 신고·통지할 의무가 없습니다.</p> : <DutyList duties={duties} />}
+          </section>
+          <FilingSection incident={incident} duties={duties} can={can.file} busy={busy} onFile={onFile} />
+          {isClosed ? null : (
+            <section className="legal-section" aria-labelledby="incident-close-h">
+              <h4 className="t-sm fw-b" id="incident-close-h">
+                종결
+              </h4>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button className="btn btn-outline" type="button" disabled={!can.close.enabled || busy} onClick={onClose}>
+                  보안 사고 종결하기
+                </button>
+                {can.close.reason ? <p className="hint">{can.close.reason}</p> : null}
               </div>
-            ))}
-          </div>
-          {!decided ? (
-            <div className="col card-flat pad" style={{ gap: 8 }}>
-              <h4 className="eyebrow">해당 판단(commander, 한 번만)</h4>
-              <p className="t-xs muted">판단은 한 번만 기록합니다. 기록한 뒤에 신고·통지를 기록할 수 있습니다.</p>
-              <label className="field">
-                <span className="label">판단</span>
-                <select className="input" value={outcome} disabled={!a.determine.enabled || busy} onChange={(e) => setOutcome(e.target.value)}>
-                  {Object.entries(DETERMINATION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
-              <label className="field">
-                <span className="label">판단 사유</span>
-                <textarea className="input" maxLength={2000} value={reason} disabled={!a.determine.enabled || busy} onChange={(e) => setReason(e.target.value)} />
-              </label>
-              <button className="btn btn-primary" type="button" disabled={!a.determine.enabled || busy} aria-disabled={!a.determine.enabled} title={a.determine.reason} onClick={() => onDetermine(outcome, reason)}>
-                판단을 기록합니다
-              </button>
-              {!a.determine.enabled && a.determine.reason ? <p className="hint">{a.determine.reason}</p> : null}
-            </div>
-          ) : null}
-          <div className="col card-flat pad" style={{ gap: 8 }}>
-            <h4 className="eyebrow">신고·통지 기록</h4>
-            {arr(incident.filings).length === 0 ? <p className="t-sm muted">기록된 신고·통지가 없습니다.</p> : null}
-            {arr(incident.filings).map((f, i) => (
-              <p key={`${text(obj(f).duty)}:${i}`} className="t-sm">
-                {text(obj(f).duty)} · {text(obj(f).channel)} · {text(obj(f).doneAt)} · {text(obj(f).summary)}
-              </p>
-            ))}
-            <label className="field"><span className="label">의무</span><select className="input" value={filing.duty} disabled={!a.file.enabled || busy} onChange={(e) => setFiling((s) => ({ ...s, duty: e.target.value }))}>{duties.map((d) => <option key={d.duty} value={d.duty}>{d.label}</option>)}</select></label>
-            <label className="field"><span className="label">기관·방법</span><input className="input" value={filing.channel} disabled={!a.file.enabled || busy} onChange={(e) => setFiling((s) => ({ ...s, channel: e.target.value }))} /></label>
-            <label className="field"><span className="label">수행 시각</span><input className="input" type="datetime-local" value={filing.doneAt} disabled={!a.file.enabled || busy} onChange={(e) => setFiling((s) => ({ ...s, doneAt: e.target.value }))} /></label>
-            <label className="field"><span className="label">내용 요약(개인정보 원문 없이)</span><textarea className="input" maxLength={2000} value={filing.summary} disabled={!a.file.enabled || busy} onChange={(e) => setFiling((s) => ({ ...s, summary: e.target.value }))} /></label>
-            <button className="btn btn-primary" type="button" disabled={!a.file.enabled || busy} aria-disabled={!a.file.enabled} title={a.file.reason} onClick={() => onFile({ ...filing, doneAt: filing.doneAt ? new Date(filing.doneAt).toISOString() : '' })}>
-              신고·통지 기록 추가하기
-            </button>
-            {!a.file.enabled && a.file.reason ? <p className="hint">{a.file.reason}</p> : null}
-          </div>
-          <div className="col card-flat pad" style={{ gap: 8 }}>
-            <h4 className="eyebrow">이용자 통지 문안 미리보기</h4>
-            <label className="field"><span className="label">문안</span><select className="input" value={copyKind} onChange={(e) => setCopyKind(e.target.value)}>{['A', 'A2', 'A3', 'B'].map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
-            <p className="t-sm fw-b">{copy.title}</p>
-            <ul className="t-xs" style={{ margin: 0, paddingLeft: 18 }}>{copy.required.map((r) => <li key={r}>{r}</li>)}</ul>
-            <p className="t-xs muted">필수 칸이 비면 보내기를 막습니다. 유출된 값 자체는 본문에 쓰지 않고 항목 이름만 씁니다.</p>
-          </div>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <button className="btn btn-outline" type="button" disabled={!a.close.enabled || busy} aria-disabled={!a.close.enabled} title={a.close.reason} onClick={onClose}>
-              보안 사고 종결하기
-            </button>
-            {!a.close.enabled && a.close.reason ? <p className="hint">{a.close.reason}</p> : null}
-          </div>
+            </section>
+          )}
+          {isClosed || hasNoDuty ? null : <UserNoticePreview incidentKind={text(incident.kind)} awareAt={text(incident.awareAt)} />}
+          {isPhone ? <BigScreenNote what="보안 사고 판단과 신고·통지 기록" /> : null}
         </>
-      ) : null}
-      {phone ? <p className="hint">등록과 집행은 태블릿이나 데스크톱에서 합니다.</p> : null}
+      )}
     </div>
   );
 }

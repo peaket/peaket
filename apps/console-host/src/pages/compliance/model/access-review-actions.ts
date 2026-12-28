@@ -4,9 +4,9 @@ import { text } from './raw-values';
 import { type ComplianceDesk, ops } from './use-compliance-desk';
 
 export const accessReviewActionsOf = ({ run, refuse }: ComplianceDesk) => ({
-  complete: (review: Record<string, unknown>) => {
+  complete: async (review: Record<string, unknown>): Promise<boolean> => {
     const reviewId = text(review.reviewId);
-    void run(async () => {
+    return run(async () => {
       const { createOpsComplianceAccessReviewCompletion } = await ops();
       await createOpsComplianceAccessReviewCompletion(reviewId);
     }, '월 정기 점검을 완료로 기록했습니다.');

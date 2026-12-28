@@ -91,6 +91,15 @@ describe('ScannerDeviceService gRPC [BAT-450]', () => {
     await expect(w.call('ReissueEnrollmentCode', { request_id: '0190f3a1-7c2e-7a00-8000-000000000009', device_id: DEVICE, acted_by: ADMIN })).rejects.toMatchObject({ code: grpc.status.FAILED_PRECONDITION });
   });
 
+  test('SCR-053 목록은 등록 시각과, 스캐너가 기기 키를 등록했는지를 함께 준다', async () => {
+    const w = world();
+    await w.call('RegisterScannerDevice', { request_id: REQUEST, name: '동문-03', promoter_id: PROMOTER, acted_by: ADMIN });
+    const read = async () => (await w.call<{ devices: Record<string, unknown>[] }>('ListScannerDevices', { limit: 10 })).devices[0]!;
+    expect(await read()).toMatchObject({ enrolled_at: { seconds: NOW / 1000 }, has_credential: false });
+    await w.store.bindCredential({ deviceId: DEVICE, jkt: 'A'.repeat(43), atMs: NOW });
+    expect(await read()).toMatchObject({ has_credential: true });
+  });
+
   test('기기 폐기는 배치된 회차마다 SESSION_TERMINATED 변경분을 남긴다', async () => {
     const w = world();
     await w.call('RegisterScannerDevice', { request_id: REQUEST, name: '동문-03', promoter_id: PROMOTER, acted_by: ADMIN });

@@ -1,95 +1,106 @@
-// SCR-032 탭의 목록: 상태 거르기·정렬·등록 단추와 건 줄.
+// SCR-032 탭의 목록: 상태 거르기·정렬과 건 줄, 이어 받기.
 import { countText } from '@/shared/lib/count';
-import { complianceStatusLabel, REQUEST_FILTER_GROUPS, type ComplianceTab } from '../model/compliance';
+import { REQUEST_FILTER_GROUPS, TODO_FILTER, type ComplianceTab } from '../model/compliance';
+import { rowOf, type ComplianceRowView } from '../model/compliance-list';
 import type { ListSort } from '../model/compliance-queries';
-import { text } from '../model/raw-values';
 import type { ComplianceRead } from '../model/use-compliance-read';
 
-type Item = Record<string, unknown>;
-
-const titleOf = (v: Item): string => text(v.agencyName) || text(v.kind) || text(v.period) || text(v.noticeId) || text(v.requestId) || text(v.incidentId);
-/** 접속기록 점검 목록 행에도 ID가 있어야 상세를 고를 수 있다(서버 ReviewView.reviewId) */
-const idOf = (v: Item): string => text(v.noticeId) || text(v.requestId) || text(v.incidentId) || text(v.reviewId) || text(v.findingId);
-/** 통보·자료 요청은 한 목록에 섞여 종류를 앞에 붙인다(use-compliance-read가 같은 꼴로 읽는다) */
-const rowIdOf = (tab: ComplianceTab, item: Item): string => (tab === 'requests' ? `${item.noticeId ? 'N:' : 'D:'}${idOf(item)}` : idOf(item));
-
-const isReviewDone = (tab: ComplianceTab, item: Item): boolean => tab === 'access-reviews' && text(item.completedAt) !== '';
-const isDone = (tab: ComplianceTab, item: Item): boolean => text(item.status) === 'REFUSED' || text(item.status) === 'CLOSED' || isReviewDone(tab, item);
-
-function rowStatusOf(tab: ComplianceTab, item: Item): string {
-  if (tab === 'access-reviews') return isReviewDone(tab, item) ? '완료' : '진행 중';
-  if (tab === 'incidents') return complianceStatusLabel('incident', text(item.status));
-  return complianceStatusLabel(item.noticeId ? 'notice' : 'data', text(item.status));
-}
-
-function ComplianceRow({ tab, item, isSelected, onSelect }: { tab: ComplianceTab; item: Item; isSelected: boolean; onSelect(): void }) {
+function ComplianceRow({ row, isSelected, onSelect }: { row: ComplianceRowView; isSelected: boolean; onSelect(): void }) {
   return (
     <li>
-      <button type="button" className="card-flat pad col" style={{ gap: 2, textAlign: 'left', width: '100%', borderColor: isSelected ? 'var(--color-primary, #2563eb)' : undefined }} aria-current={isSelected ? 'true' : undefined} onClick={onSelect}>
-        <span className="row between wrap" style={{ gap: 6 }}>
-          <strong className="t-sm">{titleOf(item)}</strong>
-          <span className={`badge${isDone(tab, item) ? '' : ' badge-warning'}`}>{rowStatusOf(tab, item)}</span>
+      <button type="button" className="legal-row" aria-current={isSelected ? 'true' : undefined} onClick={onSelect}>
+        <span className="row between" style={{ gap: 6, alignItems: 'flex-start' }}>
+          <strong className="t-sm legal-grow">{row.title}</strong>
+          <span className={`badge${row.isDone ? '' : ' badge-warning'}`}>{row.status}</span>
         </span>
-        <span className="t-xs muted">{text(item.dueAt) || text(item.period) || text(item.kind) || '—'}</span>
+        <span className={`t-xs ${row.isUrgent ? 'legal-urgent' : 'muted'}`}>{row.detail}</span>
       </button>
     </li>
+  );
+}
+
+function StatusOptions({ tab }: { tab: ComplianceTab }) {
+  if (tab === 'incidents') {
+    return (
+      <>
+        <option value="">전체</option>
+        <option value="OPEN">진행 중</option>
+        <option value="CLOSED">종결</option>
+      </>
+    );
+  }
+  return (
+    <>
+      <option value={TODO_FILTER}>처리할 건</option>
+      <option value="">전체</option>
+      {REQUEST_FILTER_GROUPS.map((g) => (
+        <optgroup key={g.label} label={g.label}>
+          {g.options.map((o) => (
+            <option key={o.value} value={o.value}>{`${g.label} · ${o.label}`}</option>
+          ))}
+        </optgroup>
+      ))}
+    </>
   );
 }
 
 export interface ComplianceListProps {
   tab: ComplianceTab;
   read: ComplianceRead;
-  canWrite: boolean;
+  nowMs: number;
   onSelect(id: string): void;
-  onRegister(): void;
 }
 
-export function ComplianceList({ tab, read, canWrite, onSelect, onRegister }: ComplianceListProps) {
-  const { items, hasMore, selectedId, statusFilter, setStatusFilter, sort, setSort, isListReady, listError } = read;
+export function ComplianceList({ tab, read, nowMs, onSelect }: ComplianceListProps) {
+  const { items, hasMore, isLoadingMore, loadMore, selectedId, statusFilter, setStatusFilter, sort, setSort, isListReady, listError } = read;
   return (
-    <section className="widget span-4" aria-labelledby="comp-list-h">
+    <section className="widget" aria-labelledby="comp-list-h">
       <div className="widget-head">
-        <h2 className="t-sm fw-b" id="comp-list-h">목록</h2>
-        <span className="badge">{countText(isListReady, items.length)}</span>
+        <h2 className="t-sm fw-b" id="comp-list-h">
+          목록
+        </h2>
+        <span className="badge">{`${countText(isListReady, items.length)}${hasMore ? ' 이상' : ''}`}</span>
       </div>
-      <div className="widget-body col" style={{ padding: 12, gap: 8 }}>
-        <div className="row wrap" style={{ gap: 6 }}>
-          <label className="field" style={{ flex: 1 }}>
-            <span className="label">상태</span>
-            <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="">전체</option>
-              {tab === 'incidents' ? <><option value="OPEN">진행 중</option><option value="CLOSED">종결</option></> : null}
-              {tab === 'requests'
-                ? REQUEST_FILTER_GROUPS.map((g) => (
-                    <optgroup key={g.label} label={g.label}>
-                      {g.options.map((o) => <option key={o.value} value={o.value}>{`${g.label} · ${o.label}`}</option>)}
-                    </optgroup>
-                  ))
-                : null}
-            </select>
-          </label>
-          <label className="field" style={{ minWidth: 130 }}>
-            <span className="label">정렬</span>
-            <select className="input" value={sort} onChange={(e) => setSort(e.target.value as ListSort)}>
-              <option value="DUE_ASC">기한 순</option>
-              <option value="LATEST">최근 등록 순</option>
-            </select>
-          </label>
-        </div>
-        {canWrite && tab !== 'access-reviews' ? (
-          <button className="btn btn-primary btn-sm" type="button" onClick={onRegister}>
-            {tab === 'requests' ? '통보·자료 요청 등록' : '보안 사고 등록'}
-          </button>
+      <div className="widget-body">
+        {/* 접속기록 점검은 달마다 하나라 최근 달부터 온다. 거르거나 정렬할 값이 없다 */}
+        {tab === 'access-reviews' ? null : (
+          <div className="legal-filter">
+            <label className="field">
+              <span className="label">상태</span>
+              <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <StatusOptions tab={tab} />
+              </select>
+            </label>
+            <label className="field">
+              <span className="label">정렬</span>
+              <select className="input" value={sort} onChange={(e) => setSort(e.target.value as ListSort)}>
+                <option value="DUE_ASC">기한 순</option>
+                <option value="LATEST">최근 등록 순</option>
+              </select>
+            </label>
+          </div>
+        )}
+        {!isListReady && !listError ? (
+          <p className="t-sm muted" role="status">
+            목록을 불러오는 중…
+          </p>
         ) : null}
-        {!isListReady && !listError ? <p className="t-sm muted" role="status">목록을 불러오는 중…</p> : null}
-        {items.length === 0 && isListReady ? <p className="t-sm muted" role="status">조건에 맞는 건이 없습니다.</p> : null}
-        <ul className="col" style={{ gap: 6 }}>
-          {items.map((it) => {
-            const id = rowIdOf(tab, it);
-            return <ComplianceRow key={id} tab={tab} item={it} isSelected={selectedId === id} onSelect={() => onSelect(id)} />;
+        {items.length === 0 && isListReady ? (
+          <p className="t-sm muted" role="status">
+            {statusFilter === TODO_FILTER ? '처리할 건이 없습니다. 끝난 건은 상태를 전체로 바꾸면 보입니다.' : '조건에 맞는 건이 없습니다.'}
+          </p>
+        ) : null}
+        <ul className="legal-rows">
+          {items.map((item) => {
+            const row = rowOf(tab, item, nowMs);
+            return <ComplianceRow key={row.id} row={row} isSelected={selectedId === row.id} onSelect={() => onSelect(row.id)} />;
           })}
         </ul>
-        {hasMore ? <p className="t-xs muted">다음 장이 있습니다. 조건을 좁혀 주세요.</p> : null}
+        {hasMore ? (
+          <button className="btn btn-outline btn-sm" type="button" disabled={isLoadingMore} onClick={loadMore}>
+            {isLoadingMore ? '불러오는 중…' : '더 보기'}
+          </button>
+        ) : null}
       </div>
     </section>
   );

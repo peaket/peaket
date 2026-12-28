@@ -44,8 +44,8 @@ export function accessReviewSummaryOf(raw: unknown): AccessReviewSummaryView | n
   };
 }
 
-export const ruleLabel = (rule: string): string => FINDING_RULE_LABELS[rule] ?? (rule || '이상 건');
-export const actionLabel = (action: string): string => FINDING_ACTION_LABELS[action] ?? action;
+export const ruleLabel = (rule: string): string => FINDING_RULE_LABELS[rule] ?? '그 밖의 이상 건';
+export const actionLabel = (action: string): string => FINDING_ACTION_LABELS[action] ?? '그 밖의 조치';
 
 /** 머리 글: '2026-11 점검 · 기준 2026-11-27 14:00 KST · 완료|진행 중' */
 export function summaryHeadText(s: AccessReviewSummaryView): string {

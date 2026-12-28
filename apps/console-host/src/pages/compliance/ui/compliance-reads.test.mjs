@@ -44,6 +44,41 @@ test('F-03-7 viewer는 통보·자료 요청을, operator는 접속기록 점검
   await t.test('operator', async (t2) => assert.deepEqual(reads(await openCompliance(t2, complianceServer('operator'), 'access-reviews')), []));
 });
 
+test('SCR-032 ⑩ viewer가 메뉴로 들어오면 볼 수 있는 보안 사고 탭이 열리고, 못 보는 탭은 단추가 없다', async (t) => {
+  const s = await openConsolePage(t, { server: complianceServer('viewer', { [`GET ${BASE}/incidents`]: page([{ view: 'SUMMARY', incidentId: 'i-1', kind: 'INTRUSION', status: 'OPEN', nextDueAt: null }]) }), module: 'pages/compliance/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/compliance' });
+  await s.until(() => s.text().includes('침해사고'), '보안 사고 목록');
+  assert.deepEqual(reads(s), ['/incidents']);
+  assert.deepEqual(s.all((n) => n.getAttribute('role') === 'tab').map((n) => n.children.join('')), ['보안 사고']);
+  assert.equal(s.buttons(/등록/).length, 0);
+});
+
+test('SCR-032 ⑪ 볼 수 없는 탭의 주소로 들어오면 0건이라고 하지 않고 까닭을 보인다', async (t) => {
+  const s = await openCompliance(t, complianceServer('viewer'), 'requests');
+  assert.match(s.text(), /통보·자료 요청은 operator·commander와 CS만 봅니다/);
+  assert.doesNotMatch(s.text(), /0건/);
+});
+
+test('SCR-032 ⑫ 목록은 커서로 이어 받고, 상세는 사람이 다시 읽기를 누를 때만 한 번 더 읽는다', async (t) => {
+  const incidentOf = (incidentId, kind) => ({ view: 'SUMMARY', incidentId, kind, status: 'OPEN', nextDueAt: null });
+  const s = await openCompliance(
+    t,
+    complianceServer('viewer', {
+      [`GET ${BASE}/incidents`]: (req) => (req.query.includes('cursor=i-1') ? page([incidentOf('i-2', 'PERSONAL_DATA')])(req) : ok({ items: [incidentOf('i-1', 'INTRUSION')], nextCursor: 'i-1' })(req)),
+      [`GET ${BASE}/incidents/i-1`]: ok(incidentOf('i-1', 'INTRUSION')),
+    }),
+    'incidents',
+  );
+  await s.click(s.button('더 보기'));
+  await s.until(() => s.text().includes('개인정보 유출'), '둘째 쪽');
+  assert.equal(s.buttons('더 보기').length, 0);
+  await s.click(s.button(/침해사고/));
+  await s.until(() => s.server.count('GET', `${BASE}/incidents/i-1`) === 1, '상세');
+  await s.settle();
+  await s.click(s.button('상세 다시 읽기'));
+  await s.until(() => s.server.count('GET', `${BASE}/incidents/i-1`) === 2, '다시 읽기');
+  assert.equal(s.server.count('GET', `${BASE}/incidents`), 2);
+});
+
 test('OPS-275 근거는 펼칠 때마다 1번 읽고, 접어 둔 근거나 점검을 완료한 뒤에는 저절로 읽지 않는다', async (t) => {
   const s = await openCompliance(t, complianceServer('commander', { [`POST ${BASE}/access-reviews/rv-1/completion`]: status(503) }), 'access-reviews');
   await s.click(s.button(/2026-11/));

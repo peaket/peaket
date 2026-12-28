@@ -19,12 +19,12 @@ const deviceServer = (routes = {}) =>
     ...routes,
   });
 
-async function openDevices(t, server, role = 'operator') {
+async function openDevices(t, server, role = 'operator', wide = true) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const { useHostStore } = await import('../../../features/preview-host/model/host.ts');
   useHostStore.setState({ session: { name: '민호', initial: '민', email: '', role, designations: [] } });
   t.after(() => useHostStore.setState({ session: null }));
-  const s = await openConsolePage(t, { server, module: 'pages/scanner-devices/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/scanner-devices' });
+  const s = await openConsolePage(t, { server, module: 'pages/scanner-devices/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/scanner-devices', wide });
   await s.until(() => !s.text().includes('불러오는 중'), '읽기');
   await s.settle();
   return s;
@@ -72,7 +72,7 @@ test('SCR053_ 등록이 거절되면 창과 쓴 값이 남고, 닫았다 열어�
   await s.click(inside(byRole(s, 'dialog'), '등록 중…'));
   assert.ok(isOff(s.button('등록 코드 만들기')) && isOff(s.button('즉시 폐기')), '보내는 동안 다른 쓰기도 잠근다');
   denied.release();
-  await s.until(() => toast(s).includes('기기를 등록하지 못했습니다'), '알림');
+  await s.until(() => textOf(byRole(s, 'dialog')).includes('권한이 없습니다'), '창 안의 까닭');
   await s.click(inside(byRole(s, 'dialog'), '닫기'));
   await s.click(s.button('기기 등록하기'));
   assert.deepEqual([input(byRole(s, 'dialog'), 'input').value, input(byRole(s, 'dialog'), 'select').value], ['남문-01', 'p-2']);
@@ -101,7 +101,7 @@ test('SCR053_ 새 코드를 만들면 앞 코드를 바꾸고, 복사하지 못�
   assert.equal(toast(s), '등록 코드를 직접 입력해 주세요: QRST-VWXZ-BCDF');
   s.server.routes[`POST ${DEVICES}/A/enrollment-code`] = status(409, 'scanner-device-inactive');
   await s.click(s.button('새 코드 만들기'));
-  assert.match(toast(s), /등록 코드를 만들지 못했습니다/);
+  assert.match(s.alerts(), /이미 폐기했거나 퇴역한 기기입니다/);
   assert.ok(detail(s).includes('QRST-VWXZ-BCDF'));
 });
 
@@ -115,7 +115,7 @@ test('SCR053_ 폐기는 사유가 있어야 보내고, 거절되면 창과 사�
   assert.ok(isOff(inside(box(), '폐기합니다')));
   await s.change(input(box(), 'textarea'), ' 분실 ');
   await s.click(inside(box(), '폐기합니다'));
-  assert.match(toast(s), /기기를 폐기하지 못했습니다/);
+  assert.match(textOf(box()), /권한이 없습니다/);
   assert.equal(input(box(), 'textarea').value, ' 분실 ');
   s.server.routes[`POST ${path}`] = () => {
     s.server.routes[`GET ${DEVICES}`] = ok({ items: [device('A', { status: 'REVOKED' }), device('B')], nextCursor: null });
@@ -124,7 +124,8 @@ test('SCR053_ 폐기는 사유가 있어야 보내고, 거절되면 창과 사�
   await s.click(inside(box(), '폐기합니다'));
   await s.until(() => detail(s).includes('폐기됨'), '다시 읽기');
   assert.equal(box(), undefined);
-  assert.ok(!s.text().includes('BCDF-GHJK-LMNP') && isOff(s.button('즉시 폐기')) && isOff(s.button('등록 코드 만들기')));
+  assert.ok(!s.text().includes('BCDF-GHJK-LMNP') && s.buttons('즉시 폐기').length === 0 && s.buttons('등록 코드 만들기').length === 0);
+  assert.ok(detail(s).includes('이 기기의 세션이 끝났습니다'));
   assert.deepEqual(sent(s).slice(1), Array(2).fill([path, { reason: '분실' }]));
 });
 
@@ -138,10 +139,11 @@ test('SCR053_ 폐기 창은 사유 칸에 초점을 두고, Esc로 닫으면 아
   assert.deepEqual(sent(s), []);
 });
 
-test('SCR053_ viewer는 목록과 상세만 보고 쓰기 단추가 모두 잠긴다', async (t) => {
+test('SCR053_ viewer는 목록과 상세만 보고, 쓰기 단추 대신 누가 하는지를 본다', async (t) => {
   const s = await openDevices(t, deviceServer(), 'viewer');
   assert.ok(detail(s).includes('하늘기획'));
-  for (const name of ['기기 등록하기', '등록 코드 만들기', '즉시 폐기']) assert.ok(isOff(s.button(name)), name);
+  for (const name of ['기기 등록하기', '등록 코드 만들기', '즉시 폐기']) assert.equal(s.buttons(name).length, 0, name);
+  assert.ok(detail(s).includes('operator 이상이 합니다'));
 });
 
 test('SCR053_ 파트너와 상태로 거르면 표와 대수가 함께 준다', async (t) => {
@@ -192,7 +194,7 @@ test('SCR053_ 등록의 답을 듣지 못하면 하지 못했다고 적지 않�
   await fillRegister(s, '남문-01', 'p-1');
   await s.click(inside(byRole(s, 'dialog'), '등록'));
   await s.until(() => s.server.count('GET', DEVICES) === 2, '다시 읽기');
-  assert.match(toast(s), /처리되었는지 알 수 없습니다/);
+  await s.until(() => textOf(byRole(s, 'dialog')).includes('처리되었는지 알 수 없습니다'), '창 안의 안내');
 });
 
 test('SCR053_ 거르기에 맞는 기기가 없으면 등록된 기기가 없다고 적지 않는다', async (t) => {
@@ -200,4 +202,29 @@ test('SCR053_ 거르기에 맞는 기기가 없으면 등록된 기기가 없다
   await s.change(s.all((n) => n.id === 'f-st')[0], 'RETIRED');
   assert.ok(s.text().includes('조건에 맞는 기기가 없습니다'));
   assert.ok(!s.text().includes('등록된 기기가 없습니다'));
+});
+
+test('SCR053_ 휴대폰은 조회와 즉시 폐기만 하고, 기기 등록과 등록 코드는 큰 화면으로 안내한다', async (t) => {
+  const s = await openDevices(t, deviceServer(), 'operator', false);
+  for (const name of ['기기 등록하기', '등록 코드 만들기']) assert.equal(s.buttons(name).length, 0, name);
+  assert.ok(s.text().includes('이 작업은 태블릿이나 데스크톱에서 합니다'));
+  assert.equal(isOff(s.button('즉시 폐기')), false);
+});
+
+test('SCR053_ 100대가 넘으면 이어 받고, 다 받기 전에는 불러온 기기 안에서만 거른다고 알린다', async (t) => {
+  const s = await openDevices(t, deviceServer({ [`GET ${DEVICES}`]: (req) => ok(req.query.includes('cursor=c1') ? { items: [device('C')] } : { items: [device('A')], nextCursor: 'c1' })(req) }));
+  assert.ok(s.text().includes('기기 1대 이상') && s.text().includes('불러온 1대 안에서만 거릅니다'));
+  await s.click(s.button('기기 더 보기'));
+  await s.until(() => s.buttons('기기 C').length === 1, '둘째 쪽');
+  assert.equal(s.buttons('기기 더 보기').length, 0);
+});
+
+test('SCR053_ 등록 코드가 만료되면 코드와 QR을 치우고 새 코드를 만들게 한다', async (t) => {
+  const s = await openDevices(t, deviceServer({ [`POST ${DEVICES}/A/enrollment-code`]: done(201, codeOf('BCDF-GHJK-LMNP')) }));
+  await s.click(s.button('등록 코드 만들기'));
+  assert.ok(detail(s).includes('기기 A에서 스캐너 앱의 기기 등록 화면을 열고'));
+  t.mock.timers.tick(11 * 60_000);
+  await s.settle();
+  assert.ok(detail(s).includes('등록 코드가 만료되었습니다. 새 코드를 만드세요') && !detail(s).includes('BCDF-GHJK-LMNP'));
+  assert.equal(isOff(s.button('새 코드 만들기')), false);
 });

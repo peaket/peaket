@@ -1,11 +1,14 @@
 // SCR-032 수사기관 자료 요청의 처리: 추출 요청·승인(재인증)·거부·제출 기록·폐기 요구(control-tower §9).
 // 추출 요청·승인만 act AUTHORITY_DATA 재인증을 거치고, 토큰은 그 요청 하나의 머리에만 쓴다(ASVS 3.3.4).
 import { useState } from 'react';
-import { type FileSource, validateExtractionDraft, validateSubmissionDraft } from './compliance';
+import { type FileSource, originalFileIssue, validateExtractionDraft, validateSubmissionDraft } from './compliance';
 import { arr, obj, text } from './raw-values';
 import { type ComplianceDesk, ops } from './use-compliance-desk';
 
 type DataRequest = Record<string, unknown>;
+
+/** 사람이 올리는 원본의 종류(제출 파일은 서버가 만든다) */
+export type OriginalKind = 'OFFICIAL_LETTER' | 'COURT_WARRANT';
 
 interface ExtractionScope {
   dataItems: string[];
@@ -17,7 +20,7 @@ interface ExtractionScope {
 /** 재인증을 마치면 보낼 것. 누른 때의 건을 들고 있어, 그 사이 다른 건을 골라도 처음 고른 건에 보낸다 */
 type PendingReauth = { kind: 'extract'; request: DataRequest; scope: ExtractionScope } | { kind: 'approve'; request: DataRequest; fileSource: FileSource };
 
-export function useDataRequestActions({ run, refuse }: ComplianceDesk) {
+export function useDataRequestActions({ run, refuse, setNotice }: ComplianceDesk) {
   const [reauth, setReauth] = useState<PendingReauth | null>(null);
 
   const extract = (token: string, request: DataRequest, scope: ExtractionScope) => {
@@ -48,13 +51,26 @@ export function useDataRequestActions({ run, refuse }: ComplianceDesk) {
     askExtraction: (request: DataRequest, scope: ExtractionScope) => {
       const issue = validateExtractionDraft(scope, request);
       if (issue) return refuse(issue);
+      setNotice(null);
       setReauth({ kind: 'extract', request, scope });
     },
-    askApproval: (request: DataRequest, fileSource: FileSource) => setReauth({ kind: 'approve', request, fileSource }),
-    reject: (request: DataRequest, outcome: 'REVISE' | 'DECLINE', reason: string) => {
-      if (reason.trim() === '') return refuse('거부 사유를 적어 주세요');
+    uploadOriginal: (request: DataRequest, kind: OriginalKind, file: File) => {
+      const issue = originalFileIssue(file);
+      if (issue) return refuse(issue);
       const id = text(request.requestId);
       void run(async () => {
+        const { createOpsComplianceDataRequestDocument } = await ops();
+        await createOpsComplianceDataRequestDocument(id, { kind, file });
+      }, '원본을 올렸습니다. 악성 코드 검사가 끝나면 내려받을 수 있습니다.');
+    },
+    askApproval: (request: DataRequest, fileSource: FileSource) => {
+      setNotice(null);
+      setReauth({ kind: 'approve', request, fileSource });
+    },
+    reject: async (request: DataRequest, outcome: 'REVISE' | 'DECLINE', reason: string): Promise<boolean> => {
+      if (reason.trim() === '') return refuse('거부 사유를 적어 주세요');
+      const id = text(request.requestId);
+      return run(async () => {
         const { createOpsComplianceDataRequestRejection } = await ops();
         await createOpsComplianceDataRequestRejection(id, { outcome, reason });
       }, outcome === 'REVISE' ? '범위를 고쳐 다시 요청하도록 접수로 돌렸습니다.' : '제공하지 않음으로 닫았습니다. 사유가 요청 기록에 남습니다.');

@@ -11,6 +11,10 @@ export interface ScannerDeviceView {
   credentialType: ScannerCredentialType;
   certExpiresAt?: string;
   lastSeenAt?: string;
+  /** 운영자가 기기를 등록한 시각 */
+  enrolledAt?: string;
+  /** 스캐너가 기기 키(또는 인증서)를 등록했는가. 이 칸을 모르는 ticket-svc의 답이면 없다 */
+  hasCredential?: boolean;
 }
 
 export interface ScannerDevicePage {

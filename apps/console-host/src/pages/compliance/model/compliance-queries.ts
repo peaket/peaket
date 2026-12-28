@@ -2,10 +2,13 @@
 // 화면을 떠나면 바로 버리고, 사람이 열거나 처리한 때에만 묻는다(조회마다 기록이 남는다).
 import { FRESHNESS } from '@peaket/api-client/query';
 import { apiKey } from '@peaket/api-client/query/key';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { readOps } from '@/shared/api/ops-read';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
+import { arr, obj } from './raw-values';
 
 export type ListSort = 'DUE_ASC' | 'LATEST';
+
+const PAGE_SIZE = 50;
 
 const NOTICES = '/v1/ops/compliance/notices';
 const DATA_REQUESTS = '/v1/ops/compliance/data-requests';
@@ -14,29 +17,41 @@ const ACCESS_REVIEWS = '/v1/ops/compliance/access-reviews';
 const LISTS: readonly string[] = [NOTICES, DATA_REQUESTS, INCIDENTS, ACCESS_REVIEWS];
 const EVIDENCE = '/v1/ops/compliance/access-findings/';
 
+type RawPage = { nextCursor?: string | null };
+type OpsApi = Parameters<Parameters<typeof readOps>[0]>[0];
+
+/** 커서로 이어 받는 목록 하나. 이어 받는 질의는 값의 꼴이 한 쪽짜리와 달라 키 끝에 'pages'를 붙인다 */
+function pagedList(key: readonly unknown[], query: object, read: (ops: OpsApi, query: never, options: { signal: AbortSignal }) => Promise<{ data: unknown }>) {
+  return infiniteQueryOptions({
+    queryKey: [...key, 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps(async (ops) => (await read(ops, { ...query, ...cursorParam(pageParam) } as never, { signal })) as { data: RawPage }),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    select: ({ pages }) => pages.flatMap((page) => arr(obj(page).items)),
+    ...FRESHNESS.decision,
+  });
+}
+
 /** 상태를 비우면 모든 상태다 */
-const listParams = (status: readonly string[], sort: ListSort) => ({ ...(status.length > 0 ? { status: [...status] } : {}), sort, limit: 100 });
+const listParams = (status: readonly string[], sort: ListSort) => ({ ...(status.length > 0 ? { status: [...status] } : {}), sort, limit: PAGE_SIZE });
 
 export function noticesQuery(status: readonly string[], sort: ListSort) {
   const query = listParams(status, sort);
-  return queryOptions({ queryKey: apiKey(NOTICES, { query }), queryFn: ({ signal }) => readOps((ops) => ops.listOpsComplianceNotices(query as never, { signal })), ...FRESHNESS.decision });
+  return pagedList(apiKey(NOTICES, { query }), query, (ops, params, options) => ops.listOpsComplianceNotices(params, options));
 }
 
 export function dataRequestsQuery(status: readonly string[], sort: ListSort) {
   const query = listParams(status, sort);
-  return queryOptions({ queryKey: apiKey(DATA_REQUESTS, { query }), queryFn: ({ signal }) => readOps((ops) => ops.listOpsComplianceDataRequests(query as never, { signal })), ...FRESHNESS.decision });
+  return pagedList(apiKey(DATA_REQUESTS, { query }), query, (ops, params, options) => ops.listOpsComplianceDataRequests(params, options));
 }
 
 export function incidentsQuery(status: string, sort: ListSort) {
   const query = listParams(status ? [status] : [], sort);
-  return queryOptions({ queryKey: apiKey(INCIDENTS, { query }), queryFn: ({ signal }) => readOps((ops) => ops.listOpsComplianceIncidents(query as never, { signal })), ...FRESHNESS.decision });
+  return pagedList(apiKey(INCIDENTS, { query }), query, (ops, params, options) => ops.listOpsComplianceIncidents(params, options));
 }
 
-export const accessReviewsQuery = queryOptions({
-  queryKey: apiKey(ACCESS_REVIEWS, { query: { limit: 100 } }),
-  queryFn: ({ signal }) => readOps((ops) => ops.listOpsComplianceAccessReviews({ limit: 100 }, { signal })),
-  ...FRESHNESS.decision,
-});
+const REVIEW_PARAMS = { limit: PAGE_SIZE };
+export const accessReviewsQuery = pagedList(apiKey(ACCESS_REVIEWS, { query: REVIEW_PARAMS }), REVIEW_PARAMS, (ops, params, options) => ops.listOpsComplianceAccessReviews(params, options));
 
 export const noticeQuery = (noticeId: string) =>
   queryOptions({

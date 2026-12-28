@@ -1,198 +1,243 @@
-// SCR-032 자료 요청 상세(FR-034, d5 §7.5). 점검표·추출 범위·행 수·승인·거부·제출 기록·보존을 보인다.
+// SCR-032 자료 요청 상세(FR-034, d5 §7.5). 점검표·원본·추출 범위·승인과 거부의 기록·제출 기록·보존을 보인다.
 import { useState } from 'react';
-import { actionAvailability, awaitsEvidenceBundle, canUseEvidenceBundle, complianceStatusLabel, deadlineView, listViewOf, DATA_ITEM_LABELS, type ComplianceLayout, type ComplianceRole, type FileSource } from '../../model/compliance';
+import { BigScreenNote } from '@/features/screen-access';
+import { kstDateTime, kstExact } from '@/shared/lib/kst';
+import {
+  actionAvailability,
+  awaitsEvidenceBundle,
+  CHECKLIST_LABELS,
+  complianceStatusLabel,
+  DATA_KIND_LABELS,
+  deadlineView,
+  documentRows,
+  listViewOf,
+  REQUESTER_LABELS,
+  SUBJECT_KIND_LABELS,
+  type ComplianceLayout,
+  type ComplianceRole,
+  type DocumentRow,
+  type FileSource,
+} from '../../model/compliance';
+import { arr, obj, text } from '../../model/raw-values';
+import type { OriginalKind } from '../../model/use-data-request-actions';
+import { DocumentList, OriginalUpload } from './DocumentList';
+import { type ExtractionScopeDraft, ExtractionSection, itemsText, periodText } from './ExtractionSection';
+import { type SubmissionDraftInput, SubmissionSection } from './SubmissionSection';
 
-const text = (v: unknown): string => (typeof v === 'string' ? v : '');
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
-const KIND: Record<string, string> = { REPORT: '신고기관 자료(공연법)', CDR: '통신사실확인자료', SUBSCRIBER: '통신이용자정보' };
+type DataRequest = Record<string, unknown>;
 
-export function DataRequestPanel({
-  role,
-  layout,
-  request,
-  nowMs,
-  busy,
-  onExtract,
-  onApprove,
-  onReject,
-  onSubmit,
-  onDisposalDemand,
-}: {
+const ORIGINAL_KINDS = [
+  { value: 'OFFICIAL_LETTER', label: '자료 요청서 원본' },
+  { value: 'COURT_WARRANT', label: '영장·법원 허가서' },
+] as const satisfies readonly { value: OriginalKind; label: string }[];
+const STATUS_BADGES: Readonly<Record<string, string>> = { REFUSED: ' badge-danger', SUBMITTED: ' badge-success' };
+const DECISION_LABELS: Readonly<Record<string, string>> = { APPROVED: '승인', REJECTED_REVISE: '범위를 고쳐 다시 요청', REJECTED_DECLINE: '제공하지 않음', EXPIRED: '승인 대기 만료' };
+
+export interface DataRequestPanelProps {
   role: ComplianceRole;
   layout: ComplianceLayout;
-  request: Record<string, unknown>;
+  request: DataRequest;
   nowMs: number;
   busy: boolean;
-  onExtract: (scope: { dataItems: string[]; periodFrom?: string; periodTo?: string; reason: string }) => void;
-  onApprove: (fileSource: FileSource) => void;
-  onReject: (outcome: 'REVISE' | 'DECLINE', reason: string) => void;
-  onSubmit: (d: { submittedAt: string; recipient: string; channel: string; fileSha256: string }) => void;
-  onDisposalDemand?: (note: string) => void;
-}) {
-  const [disposalNote, setDisposalNote] = useState('');
-  const emergency = obj(request.emergency);
-  const view = listViewOf(request);
-  const summary = view === 'SUMMARY';
-  const a = actionAvailability({ role, tab: 'requests', layout, view, detail: request });
-  const dl = deadlineView(text(request.dueAt), nowMs);
-  const status = text(request.status);
-  const extraction = obj(request.extraction);
-  const submission = obj(request.submission);
-  const approveLeft = deadlineView(text(extraction.approvalExpiresAt), nowMs);
-  const [items, setItems] = useState<string[]>(arr(extraction.dataItems).map(String));
-  const [reason, setReason] = useState('');
-  const [chosenSource, setChosenSource] = useState<FileSource>('EXTRACTION');
-  const bundleAllowed = canUseEvidenceBundle(arr(extraction.dataItems).map(String));
-  // 묶음을 고른 뒤 묶음으로 낼 수 없는 다른 건으로 옮겨도 자동 추출로 보낸다
-  const fileSource: FileSource = bundleAllowed ? chosenSource : 'EXTRACTION';
-  const [rejectReason, setRejectReason] = useState('');
-  const [submit, setSubmit] = useState({ submittedAt: '', recipient: '', channel: '', fileSha256: '' });
-  const phone = layout === 'phone';
+  downloadingId?: string | null;
+  onDownload(doc: DocumentRow): void;
+  onUpload(kind: OriginalKind, file: File): void;
+  onExtract(scope: ExtractionScopeDraft): void;
+  onApprove(fileSource: FileSource): void;
+  /** 사유는 확인 창이 받는다 */
+  onReject(outcome: 'REVISE' | 'DECLINE'): void;
+  onSubmit(draft: SubmissionDraftInput): void;
+  onDisposalDemand(note: string): void;
+}
+
+/** 접수로 돌아온 까닭. 마지막 판단이 만료나 다시 요청이면 무엇을 해야 하는지 알린다 */
+function returnedText(request: DataRequest): string | null {
+  const last = arr(request.decisions).at(-1);
+  if (text(request.status) !== 'RECEIVED' || !last) return null;
+  if (last.decision === 'EXPIRED') return '승인 대기가 끝나 접수 상태로 돌아갔습니다. 범위를 확인하고 다시 요청해 주세요';
+  return last.decision === 'REJECTED_REVISE' ? `범위를 고쳐 다시 요청해 달라고 돌아왔습니다. 사유: ${text(last.reason) || '없음'}` : null;
+}
+
+/** 제출 기한. 이미 냈거나 내지 않기로 한 요청에는 남은 시간을 세지 않는다 */
+function dueText(request: DataRequest, nowMs: number): string {
+  const due = `제출 기한 ${kstDateTime(text(request.dueAt))}`;
+  const isDone = ['SUBMITTED', 'REFUSED'].includes(text(request.status));
+  return isDone ? due : `${due} · ${deadlineView(text(request.dueAt), nowMs).text}`;
+}
+
+function RequestFacts({ request }: { request: DataRequest }) {
+  const subjects = arr(request.subjects);
   return (
-    <div className="col" style={{ gap: 12 }}>
+    <dl className="legal-facts t-sm">
+      <dt>접수 시각</dt>
+      <dd>{kstExact(text(request.receivedAt))}</dd>
+      <dt>법적 근거</dt>
+      <dd>{text(request.legalBasis) || '—'}</dd>
+      <dt>요청 목적</dt>
+      <dd className="legal-prose">{text(request.purpose) || '—'}</dd>
+      <dt>대상자</dt>
+      <dd>
+        {subjects.length === 0
+          ? '보관 기한이 지나 지웠습니다'
+          : subjects.map((subject, i) => (
+              <span key={`${text(subject.kind)}:${text(subject.value)}:${i}`} className="legal-line">
+                {SUBJECT_KIND_LABELS[text(subject.kind)] ?? '식별값'} {text(subject.value)}
+              </span>
+            ))}
+      </dd>
+      <dt>요청 범위</dt>
+      <dd>{itemsText(request.dataItems)}</dd>
+      <dt>대상 기간</dt>
+      <dd>{periodText(request.periodFrom, request.periodTo)}</dd>
+      {text(request.note) ? (
+        <>
+          <dt>메모</dt>
+          <dd className="legal-prose">{text(request.note)}</dd>
+        </>
+      ) : null}
+      {text(request.retainUntil) ? (
+        <>
+          <dt>보존 끝</dt>
+          <dd>{kstExact(text(request.retainUntil))}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+function ChecklistResult({ request }: { request: DataRequest }) {
+  // 이 칸이 생기기 전 서버의 답에는 없다. 확인하지 않은 것으로 보이지 않게 그리지 않는다
+  if (!request.checklist) return null;
+  const checklist = obj(request.checklist);
+  return (
+    <section className="legal-section" aria-labelledby="request-check-h">
+      <h4 className="t-sm fw-b" id="request-check-h">
+        법적 요건 점검표
+      </h4>
+      <ul className="legal-checklist t-sm">
+        {Object.entries(CHECKLIST_LABELS).map(([key, label]) => (
+          <li key={key}>
+            <span className={`badge${checklist[key] === true ? ' badge-success' : ''}`}>{checklist[key] === true ? '확인함' : '아님'}</span>
+            {label}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function DecisionLog({ request }: { request: DataRequest }) {
+  const decisions = arr(request.decisions);
+  if (decisions.length === 0) return null;
+  return (
+    <section className="legal-section" aria-labelledby="request-decisions-h">
+      <h4 className="t-sm fw-b" id="request-decisions-h">
+        승인·거부 기록
+      </h4>
+      <ul className="legal-log t-sm">
+        {decisions.map((d, i) => (
+          <li key={`${text(d.decidedAt)}:${i}`}>
+            <span className="fw-b">{DECISION_LABELS[text(d.decision)] ?? '그 밖의 판단'}</span> · {d.deciderRole === 'system' ? '시스템' : 'commander'} · {kstExact(text(d.decidedAt))}
+            {text(d.reason) && d.decision !== 'EXPIRED' ? <span className="legal-line legal-prose">사유: {text(d.reason)}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function EmergencySection({ request, canDemand, busy, onDisposalDemand }: { request: DataRequest; canDemand: boolean; busy: boolean; onDisposalDemand(note: string): void }) {
+  const [note, setNote] = useState('');
+  const emergency = obj(request.emergency);
+  if (!text(emergency.basis)) return null;
+  const hasWarrant = emergency.warrantReceived === true;
+  const demandedAt = text(emergency.disposalDemandedAt);
+  return (
+    <section className="legal-section" aria-labelledby="request-emergency-h">
+      <h4 className="t-sm fw-b" id="request-emergency-h">
+        허가서 없이 온 긴급 요청
+      </h4>
+      <p className="t-sm">{emergency.basis === 'LIFE_THREAT' ? '생명·신체의 급박한 위험' : '그 밖의 긴급 사유. commander가 이 건의 사유를 보고 판단합니다'}</p>
+      <p className="t-sm">{hasWarrant ? '법원 허가서 원본이 올라왔습니다' : '법원 허가서가 아직 없습니다. 오면 위 원본 칸에 올려 주세요'}</p>
+      {demandedAt ? (
+        <p className="t-sm">
+          폐기 요구 기록: {kstExact(demandedAt)} · {text(emergency.disposalNote)}
+        </p>
+      ) : null}
+      {!demandedAt && !hasWarrant && canDemand ? (
+        <form
+          className="col"
+          style={{ gap: 8 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            onDisposalDemand(note);
+          }}
+        >
+          <label className="field">
+            <span className="label">폐기를 요구한 방법과 받은 부서</span>
+            <textarea className="textarea legal-textarea" value={note} maxLength={2000} disabled={busy} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <div>
+            <button className="btn btn-outline" type="submit" disabled={busy}>
+              폐기 요구 기록
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}
+
+export function DataRequestPanel({ role, layout, request, nowMs, busy, downloadingId, onDownload, onUpload, onExtract, onApprove, onReject, onSubmit, onDisposalDemand }: DataRequestPanelProps) {
+  const view = listViewOf(request);
+  const can = actionAvailability({ role, tab: 'requests', layout, view, detail: request });
+  const status = text(request.status);
+  const isPhone = layout === 'phone';
+  const documents = documentRows(request.documents);
+  const originals = documents.filter((d) => d.kind !== 'SUBMISSION_FILE').map((d) => (d.kind === 'OFFICIAL_LETTER' ? { ...d, label: '자료 요청서 원본' } : d));
+  const returned = returnedText(request);
+  return (
+    <div className="col" style={{ gap: 16 }}>
       <div className="row between wrap" style={{ gap: 8 }}>
         <div className="col" style={{ gap: 2 }}>
           <h3 className="t-md fw-b">{text(request.agencyName) || '기관 이름 없음'}</h3>
-          <span className="t-xs muted">{KIND[text(request.kind)] ?? text(request.kind)} · 제출 기한 {dl.text}</span>
+          <span className="t-xs muted">
+            {DATA_KIND_LABELS[text(request.kind)] ?? '자료 종류 확인 필요'} · {REQUESTER_LABELS[text(request.requester)] ?? '기관 종류 확인 필요'}
+          </span>
+          <span className="t-sm">{dueText(request, nowMs)}</span>
         </div>
-        <div className="row wrap" style={{ gap: 6 }}>
-          {summary ? <span className="badge">요약</span> : null}
-          <span className={`badge${status === 'REFUSED' ? ' badge-danger' : status === 'SUBMITTED' ? ' badge-success' : ' badge-warning'}`}>{complianceStatusLabel('data', status)}</span>
-        </div>
+        <span className={`badge${STATUS_BADGES[status] ?? ' badge-warning'}`}>{complianceStatusLabel('data', status)}</span>
       </div>
-      {!summary ? (
+      {view === 'SUMMARY' ? (
+        <p className="t-sm muted">건 요약만 보이는 역할입니다. 대상자·범위·제출 파일은 표시하지 않습니다.</p>
+      ) : (
         <>
-          <dl className="kv t-sm">
-            <dt>법적 근거</dt><dd>{text(request.legalBasis) || '—'}</dd>
-            <dt>요청 목적</dt><dd>{text(request.purpose) || '—'}</dd>
-            <dt>대상자</dt><dd>{arr(request.subjects).map((s) => `${text(obj(s).kind)}:${text(obj(s).value)}`).join(', ') || '보관 기한이 지나 지웠습니다'}</dd>
-            <dt>요청 범위</dt><dd>{arr(request.dataItems).map((i) => DATA_ITEM_LABELS[String(i)] ?? String(i)).join(', ') || '—'}</dd>
-            <dt>대상 기간</dt><dd>{text(request.periodFrom) || '—'} ~ {text(request.periodTo) || '—'}</dd>
-            <dt>보존 끝</dt><dd>{text(request.retainUntil) || '—'}</dd>
-          </dl>
-          {text(request.refusalReason) ? <p className="error-msg">거부 사유: {text(request.refusalReason)}</p> : null}
-          <div className="col card-flat pad" style={{ gap: 8 }}>
-            <h4 className="eyebrow">최소 범위 추출</h4>
-            <p className="t-xs muted">요청서에 없는 항목과 대상자는 더할 수 없습니다. 행 수는 서버가 센 값입니다.</p>
-            <fieldset className="row wrap" style={{ gap: 10, border: 0, padding: 0, margin: 0 }} disabled={!a.extract.enabled || busy} aria-label="추출할 자료 항목">
-              <legend className="sr-only">추출할 자료 항목</legend>
-              {arr(request.dataItems).map((i) => (
-                <label key={String(i)} className="check-row">
-                  <input
-                    className="ck"
-                    type="checkbox"
-                    checked={items.includes(String(i))}
-                    onChange={(e) => setItems((prev) => (e.target.checked ? [...prev, String(i)] : prev.filter((x) => x !== String(i))))}
-                  />
-                  {DATA_ITEM_LABELS[String(i)] ?? String(i)}
-                </label>
-              ))}
-            </fieldset>
-            {extraction.dataItems ? (
-              <p className="t-sm">
-                지금 요청: {arr(extraction.dataItems).map(String).join(', ')} · 행 수{' '}
-                {Object.entries(obj(extraction.rowCounts)).map(([k, v]) => `${DATA_ITEM_LABELS[k] ?? k} ${String(v)}`).join(', ') || '—'}
-              </p>
-            ) : null}
-            {status === 'PENDING_APPROVAL' ? (
-              <p className="badge badge-warning" role="status">
-                승인 대기 {approveLeft.text} · 승인 대기는 24시간이나 제출 기한 가운데 이른 때에 끝나 접수로 돌아갑니다.
-              </p>
-            ) : null}
-            <label className="field">
-              <span className="label">이 범위가 꼭 필요한 이유(사유)</span>
-              <textarea className="input" value={reason} maxLength={2000} disabled={!a.extract.enabled || busy} onChange={(e) => setReason(e.target.value)} />
-            </label>
-            {status === 'PENDING_APPROVAL' ? (
-              <fieldset className="col" style={{ gap: 6, border: 0, padding: 0, margin: 0 }} disabled={!a.approve.enabled || busy}>
-                <legend className="label">제출 파일을 만드는 방법</legend>
-                <label className="check-row">
-                  <input type="radio" name="fileSource" checked={fileSource === 'EXTRACTION'} onChange={() => setChosenSource('EXTRACTION')} />
-                  자동 추출: 승인하면 바로 운영 자료에서 뽑습니다
-                </label>
-                <label className="check-row">
-                  <input type="radio" name="fileSource" checked={fileSource === 'EVIDENCE_BUNDLE'} disabled={!bundleAllowed} onChange={() => setChosenSource('EVIDENCE_BUNDLE')} />
-                  증거 묶음: 부정 거래 조사의 사건에서 내보낸 파일을 냅니다
-                </label>
-                {bundleAllowed ? null : <p className="hint">구매자 정보나 통신이용자정보가 든 요청은 자동 추출로만 낼 수 있습니다.</p>}
-              </fieldset>
-            ) : null}
-            {awaitsEvidenceBundle(request) ? (
-              <div className="col" style={{ gap: 6 }}>
-                <p className="t-sm" role="status">
-                  증거 묶음을 기다리고 있습니다. 부정 거래 조사의 사건에서 증거 묶음을 '기관 제출'로 내보낼 때 이 자료 요청 번호를 적어 주세요: <span className="mono">{text(request.requestId)}</span>
-                </p>
-                <button className="btn btn-outline" type="button" disabled={!a.switchToExtraction.enabled || busy} aria-disabled={!a.switchToExtraction.enabled} title={a.switchToExtraction.reason} onClick={() => onApprove('EXTRACTION')}>
-                  자동 추출로 바꾸기
-                </button>
-                {a.switchToExtraction.reason ? <p className="hint">{a.switchToExtraction.reason}</p> : null}
-              </div>
-            ) : null}
-            <div className="row wrap" style={{ gap: 8 }}>
-              <button className="btn btn-primary" type="button" disabled={!a.extract.enabled || busy} aria-disabled={!a.extract.enabled} title={a.extract.reason} onClick={() => onExtract({ dataItems: items, reason })}>
-                추출 요청
-              </button>
-              <button className="btn btn-primary" type="button" disabled={!a.approve.enabled || busy} aria-disabled={!a.approve.enabled} title={a.approve.reason} onClick={() => onApprove(fileSource)}>
-                승인
-              </button>
-              <button className="btn btn-outline" type="button" disabled={!a.reject.enabled || busy} aria-disabled={!a.reject.enabled} title={a.reject.reason} onClick={() => onReject('REVISE', rejectReason)}>
-                범위를 고쳐 다시 요청
-              </button>
-              <button className="btn btn-danger" type="button" disabled={!a.reject.enabled || busy} aria-disabled={!a.reject.enabled} title={a.reject.reason} onClick={() => onReject('DECLINE', rejectReason)}>
-                제공하지 않음
-              </button>
-            </div>
-            {!a.approve.enabled && a.approve.reason ? <p className="hint">{a.approve.reason}</p> : null}
-            <label className="field">
-              <span className="label">거부 사유(다시 요청·제공하지 않음에 필수)</span>
-              <input className="input" value={rejectReason} maxLength={2000} disabled={!a.reject.enabled || busy} onChange={(e) => setRejectReason(e.target.value)} />
-            </label>
-            <p className="t-xs muted">추출 요청과 승인은 비밀번호·인증 앱 코드에 더해 등록한 패스키로 다시 확인합니다. 요청한 분이 아닌 commander가 승인한 뒤에만 자료를 뽑습니다.</p>
-          </div>
-          <div className="col card-flat pad" style={{ gap: 8 }}>
-            <h4 className="eyebrow">제출 파일·기록</h4>
-            {arr(request.documents).filter((d) => text(obj(d).kind) === 'SUBMISSION_FILE').length === 0 ? <p className="t-sm muted">승인 뒤에 제출 파일이 생깁니다.</p> : null}
-            {arr(request.documents)
-              .filter((d) => text(obj(d).kind) === 'SUBMISSION_FILE')
-              .map((d) => (
-                <div key={text(obj(d).documentId)} className="row between wrap" style={{ gap: 6 }}>
-                  <span className="t-sm">{text(obj(d).kind)} · SHA-256 {text(obj(d).sha256).slice(0, 16)}…</span>
-                  <a className="link" href={`${__OPS_API_ORIGIN__}/v1/ops/compliance/documents/${text(obj(d).documentId)}`} download>
-                    내려받기
-                  </a>
-                </div>
-              ))}
-            {submission.fileSha256 ? <p className="t-sm">제출 기록: {text(submission.recipient)} · {text(submission.channel)} · SHA-256 {text(submission.fileSha256)}</p> : null}
-            <label className="field"><span className="label">제출 일시</span><input className="input" type="datetime-local" value={submit.submittedAt} disabled={!a.submit.enabled || busy} onChange={(e) => setSubmit((s) => ({ ...s, submittedAt: e.target.value }))} /></label>
-            <label className="field"><span className="label">받는 기관</span><input className="input" value={submit.recipient} disabled={!a.submit.enabled || busy} onChange={(e) => setSubmit((s) => ({ ...s, recipient: e.target.value }))} /></label>
-            <label className="field"><span className="label">낸 방법</span><input className="input" value={submit.channel} disabled={!a.submit.enabled || busy} onChange={(e) => setSubmit((s) => ({ ...s, channel: e.target.value }))} /></label>
-            <label className="field"><span className="label">파일 SHA-256</span><input className="input" value={submit.fileSha256} disabled={!a.submit.enabled || busy} onChange={(e) => setSubmit((s) => ({ ...s, fileSha256: e.target.value }))} /></label>
-            <button className="btn btn-outline" type="button" disabled={!a.submit.enabled || busy} aria-disabled={!a.submit.enabled} title={a.submit.reason} onClick={() => onSubmit({ ...submit, submittedAt: submit.submittedAt ? new Date(submit.submittedAt).toISOString() : '' })}>
-              제출 기록
-            </button>
-          </div>
-          {text(emergency.basis) ? (
-            <div className="col card-flat pad" style={{ gap: 8 }}>
-              <h4 className="eyebrow">허가서 없이 온 긴급 요청</h4>
-              <p className="t-sm">{emergency.basis === 'LIFE_THREAT' ? '생명·신체의 급박한 위험' : '그 밖의 긴급 사유. commander가 이 건의 사유를 보고 판단합니다'}</p>
-              <p className="t-sm">{emergency.warrantReceived === true ? '법원 허가서 원본이 올라왔습니다' : '법원 허가서가 아직 없습니다. 오면 원본을 올려 주세요'}</p>
-              {text(emergency.disposalDemandedAt) ? (
-                <p className="t-sm">폐기 요구 기록: {text(emergency.disposalNote)}</p>
-              ) : status === 'SUBMITTED' && emergency.warrantReceived !== true && role !== 'viewer' && !phone ? (
-                <>
-                  <label className="field"><span className="label">폐기를 요구한 방법과 받은 부서</span><textarea className="input" value={disposalNote} maxLength={2000} disabled={busy} onChange={(e) => setDisposalNote(e.target.value)} /></label>
-                  <button className="btn btn-outline" type="button" disabled={busy} onClick={() => onDisposalDemand?.(disposalNote)}>폐기 요구 기록</button>
-                </>
-              ) : null}
+          {returned ? (
+            <div className="banner banner-warning" role="status">
+              <div className="banner-body">{returned}</div>
             </div>
           ) : null}
+          {text(request.refusalReason) ? (
+            <div className="banner banner-danger" role="status">
+              <div className="banner-body">제공하지 않은 사유: {text(request.refusalReason)}</div>
+            </div>
+          ) : null}
+          <RequestFacts request={request} />
+          <ChecklistResult request={request} />
+          <section className="legal-section" aria-labelledby="request-docs-h">
+            <h4 className="t-sm fw-b" id="request-docs-h">
+              요청서·허가서 원본
+            </h4>
+            {originals.length === 0 ? <p className="t-sm muted">올린 원본이 없습니다. 승인하는 commander가 원본을 보고 판단합니다.</p> : <DocumentList documents={originals} downloadingId={downloadingId} onDownload={onDownload} />}
+            {can.upload.enabled ? <OriginalUpload kinds={ORIGINAL_KINDS} busy={busy} onUpload={onUpload} /> : null}
+          </section>
+          <ExtractionSection request={request} can={can} isPhone={isPhone} isWaitingBundle={awaitsEvidenceBundle(request)} nowMs={nowMs} busy={busy} onExtract={onExtract} onApprove={onApprove} onReject={onReject} />
+          <DecisionLog request={request} />
+          <SubmissionSection request={request} files={documents.filter((d) => d.kind === 'SUBMISSION_FILE')} canSubmit={can.submit.enabled} busy={busy} downloadingId={downloadingId} onDownload={onDownload} onSubmit={onSubmit} />
+          <EmergencySection request={request} canDemand={status === 'SUBMITTED' && can.upload.enabled} busy={busy} onDisposalDemand={onDisposalDemand} />
+          {isPhone ? <BigScreenNote what="원본 올리기와 추출 요청·승인·제출 기록" /> : null}
         </>
-      ) : (
-        <p className="t-sm muted">건 요약만 보이는 역할입니다. 대상자·범위·제출 파일은 표시하지 않습니다.</p>
       )}
-      {phone ? <p className="hint">등록과 집행은 태블릿이나 데스크톱에서 합니다.</p> : null}
     </div>
   );
 }

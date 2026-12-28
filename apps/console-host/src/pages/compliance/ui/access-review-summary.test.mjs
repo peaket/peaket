@@ -150,7 +150,7 @@ test('C-T60 ⑬ 연결 화면은 요약을 생성 함수로 읽고 완료·종�
   assert.match(page, /import\s*\{[^}]*\bAccessReviewSummary\b[^}]*\}\s*from\s*['"]\.\/connected\/AccessReviewSummary['"]/, 'AccessReviewSummary 부품을 가져오지 않는다');
   assert.match(page, /<AccessReviewSummary\b/, 'AccessReviewSummary를 그리지 않는다');
   // 완료·종결 뒤 다시 읽기: 쓰기(run)가 끝나면 상세와 함께 요약의 질의를 낡은 것으로 두어 다시 읽는다(요청 수는 compliance-reads.test.mjs)
-  assert.match(page, /await fn\(\);[\s\S]{0,120}await reload\(\);/, '완료·종결 뒤 다시 읽지 않는다');
+  assert.match(page, /setNotice\(\{ tone: 'ok', text: okText \}\);[\s\S]{0,160}void reload\(\)/, '완료·종결 뒤 다시 읽지 않는다');
   assert.match(page, /await Promise\.all\(\[loadList\(\), loadDetail\(\)\]\)/, '다시 읽기가 상세(요약)를 빠뜨린다');
   assert.match(page, /const loadDetail = \(\) => complianceDetailChanged\(client\);/);
 });

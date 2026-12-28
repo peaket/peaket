@@ -1,8 +1,8 @@
 // SCR-032 법정 조치 모델(F-03-7).
-// 정본: docs/features/control-tower.md §9(점검표·자료 요청 P1~P8·의무별 기한·접속기록 점검)·§9.1(통지 문안),
+// 정본: docs/features/control-tower.md §9(점검표·자료 요청 P1~P8·의무별 기한·접속기록 점검),
 // docs/design/d5-screen-blueprint.md §7.5(화면 글·상태), openapi ComplianceNotice·DataRequest·SecurityIncident.
-// 서버 `compliance` 모듈이 아직 없어 화면은 계약 모양대로 만들고 실제 서버 경로는 남은 위험 1로 적는다.
 import type { ReauthAct } from '@/features/admin-reauth/api';
+import { kstDateTime, kstExact } from '@/shared/lib/kst';
 
 export type ComplianceRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead' | (string & {});
 export type ComplianceLayout = 'phone' | 'tablet' | 'desktop';
@@ -19,6 +19,21 @@ export const TABS: readonly { key: ComplianceTab; label: string }[] = [
 
 export function tabFromParam(value: string | null): ComplianceTab {
   return value === 'incidents' || value === 'access-reviews' || value === 'holds' ? value : 'requests';
+}
+
+/** 탭마다 읽을 수 있는 역할(서버 @Roles와 같다). 모르는 역할은 viewer로 본다 */
+const TAB_ROLES: Readonly<Record<ComplianceTab, readonly string[]>> = {
+  requests: ['operator', 'commander', 'cs_agent', 'cs_lead'],
+  incidents: ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'],
+  'access-reviews': ['commander'],
+  holds: ['operator', 'commander', 'cs_agent', 'cs_lead'],
+};
+export const canReadTab = (tab: ComplianceTab, role: string): boolean => TAB_ROLES[tab].includes(role);
+export const visibleTabs = (role: string) => TABS.filter(({ key }) => canReadTab(key, role));
+
+/** 주소에 탭이 없으면 그 역할이 볼 수 있는 첫 탭을 연다. 주소에 적힌 탭은 못 보더라도 바꾸지 않고 까닭을 보인다 */
+export function openedTab(param: string | null, role: string): ComplianceTab {
+  return param === null ? (visibleTabs(role)[0]?.key ?? 'incidents') : tabFromParam(param);
 }
 export function tabHref(tab: ComplianceTab): string {
   return `/compliance?tab=${tab}`;
@@ -170,6 +185,7 @@ export function validateExtractionDraft(d: ExtractionDraft, request: { dataItems
   if (d.dataItems.some((i) => !allowed.has(i))) return '요청서에 없는 항목은 고를 수 없습니다';
   if (d.periodFrom && request.periodFrom && Date.parse(d.periodFrom) < Date.parse(request.periodFrom)) return '요청서 기간 밖의 시작입니다';
   if (d.periodTo && request.periodTo && Date.parse(d.periodTo) > Date.parse(request.periodTo)) return '요청서 기간 밖의 끝입니다';
+  if (d.periodFrom && d.periodTo && Date.parse(d.periodFrom) > Date.parse(d.periodTo)) return '뽑을 기간의 시작이 끝보다 늦습니다';
   if (str(d.reason) === '') return '이 범위가 꼭 필요한 이유를 사유로 적어 주세요';
   if ((d.reason ?? '').length > 2000) return '사유는 2,000자까지입니다';
   return null;
@@ -191,6 +207,12 @@ export function validateSubmissionDraft(d: SubmissionDraft, expectedSha: string)
   return null;
 }
 
+export function validateIncidentDraft(d: { awareAt?: string; affectedCount?: number }): string | null {
+  if (!isDate(d.awareAt)) return '인지 시각을 골라 주세요';
+  if (d.affectedCount !== undefined && (!Number.isInteger(d.affectedCount) || d.affectedCount < 0)) return '대상 수는 0 이상의 정수로 적어 주세요. 모르면 비워 두세요';
+  return null;
+}
+
 export function validateDeterminationDraft(d: { outcome?: string; reason?: string }): string | null {
   if (d.outcome !== 'APPLICABLE' && d.outcome !== 'UNDECIDED' && d.outcome !== 'NOT_APPLICABLE') return '판단을 골라 주세요(해당함·판단이 서지 않음·해당 없음)';
   if (str(d.reason) === '') return '판단 사유를 적어 주세요';
@@ -207,6 +229,23 @@ export const DUTY_LABELS: Record<string, string> = {
   PIPC_REPORT_72H: '개인정보위 신고(72시간)',
   POSSIBILITY_NOTICE_72H: '유출 가능성 통지(72시간)',
   NOT_LEAKED_NOTICE: '미유출 확인 통지',
+};
+
+/** 모르는 의무 코드를 화면에 그대로 보이지 않는다 */
+export const dutyLabel = (duty: string): string => DUTY_LABELS[duty] ?? '그 밖의 의무';
+
+export const INCIDENT_KIND_LABELS: Readonly<Record<string, string>> = { INTRUSION: '침해사고', PERSONAL_DATA: '개인정보 유출', PERSONAL_DATA_POSSIBLE: '개인정보 유출 가능성' };
+export const DETERMINATION_LABELS: Readonly<Record<string, string>> = { APPLICABLE: '해당함', UNDECIDED: '판단이 서지 않음', NOT_APPLICABLE: '해당 없음' };
+export const DATA_KIND_LABELS: Readonly<Record<string, string>> = { REPORT: '신고기관 자료(공연법)', CDR: '통신사실확인자료', SUBSCRIBER: '통신이용자정보' };
+export const REQUESTER_LABELS: Readonly<Record<string, string>> = { AGENCY: '신고기관', POLICE: '수사기관' };
+export const SUBJECT_KIND_LABELS: Readonly<Record<string, string>> = { ACCOUNT_ID: '계정 ID', ORDER_NUMBER: '예매번호', PHONE: '휴대폰 번호', EMAIL: '이메일' };
+/** 법적 요건 점검표의 칸(DataRequestCreate.checklist)과 화면 글 */
+export const CHECKLIST_LABELS: Readonly<Record<string, string>> = {
+  legalBasisChecked: '법적 근거가 정당하다',
+  purposeChecked: '요청 목적과 대상이 이어져 있다',
+  scopeChecked: '대상 범위가 목적 안이다',
+  dueChecked: '제출 기한이 적혀 있다',
+  courtWarrantAttached: '영장이나 법원 허가서를 첨부했다',
 };
 
 export function validateFilingDraft(d: { duty?: string; channel?: string; doneAt?: string; summary?: string }): string | null {
@@ -246,16 +285,27 @@ export function validateFindingResolution(d: { reason?: string; action?: string 
   return null;
 }
 
-/** 건 종류마다의 상태 이름(openapi ComplianceNotice·DataRequest·SecurityIncident status). 모르는 값은 그대로 보인다 */
+/** 건 종류마다의 상태 이름(openapi ComplianceNotice·DataRequest·SecurityIncident status) */
 const STATUS_LABELS = {
   notice: { OPEN: '처리 중', TAKEN_DOWN: '노출 차단', WITHDRAWN: '철회' },
   data: { RECEIVED: '접수', PENDING_APPROVAL: '승인 대기', APPROVED: '승인됨', EXTRACTED: '제출 파일 만듦', SUBMITTED: '제출 기록됨', REFUSED: '제공하지 않음' },
   incident: { OPEN: '진행 중', CLOSED: '종결' },
 } as const;
+/** 할 일이 남은 상태 */
+const TODO_STATUSES = { notices: ['OPEN'], dataRequests: ['RECEIVED', 'PENDING_APPROVAL', 'APPROVED', 'EXTRACTED'] } as const;
+/** 통보·자료 요청 탭이 처음 거르는 값. 서버는 처리가 끝난 건도 기한 순에 넣어, 거르지 않으면 오래전에 끝난 건이 맨 앞에 온다 */
+export const TODO_FILTER = 'TODO';
 export type ComplianceItemKind = keyof typeof STATUS_LABELS;
 
 export function complianceStatusLabel(kind: ComplianceItemKind, status: string): string {
-  return (STATUS_LABELS[kind] as Record<string, string>)[status] ?? (status || '—');
+  return (STATUS_LABELS[kind] as Record<string, string>)[status] ?? (status ? '확인 필요' : '—');
+}
+
+/** 보안 사고의 상태 이름(d5 §7.5 '판단 기록 뒤'). 요약만 받는 역할의 응답에는 판단 칸이 없어 '진행 중'이다 */
+export function incidentStatusLabel(incident: Record<string, unknown>): string {
+  if (incident.status !== 'OPEN' || !('decidedAt' in incident)) return complianceStatusLabel('incident', str(incident.status));
+  if (!incident.decidedAt) return '해당 판단 중';
+  return incident.decision === 'NOT_APPLICABLE' ? '종결 대기' : '신고·통지 준비';
 }
 
 /** 통보·자료 요청 탭의 상태 고르기. 두 건의 상태 값이 달라 값 앞에 어느 목록인지(N 통보·D 자료 요청)를 붙인다 */
@@ -266,6 +316,7 @@ export const REQUEST_FILTER_GROUPS: readonly { label: string; options: readonly 
 
 /** 고른 상태 → 부를 목록과 보낼 상태. null이면 그 목록을 부르지 않고, 빈 배열이면 상태를 거르지 않는다 */
 export function requestListPlan(filter: string): { notices: string[] | null; dataRequests: string[] | null } {
+  if (filter === TODO_FILTER) return { notices: [...TODO_STATUSES.notices], dataRequests: [...TODO_STATUSES.dataRequests] };
   if (filter.startsWith('N:') && filter.slice(2) in STATUS_LABELS.notice) return { notices: [filter.slice(2)], dataRequests: null };
   if (filter.startsWith('D:') && filter.slice(2) in STATUS_LABELS.data) return { notices: null, dataRequests: [filter.slice(2)] };
   return { notices: [], dataRequests: [] };
@@ -286,10 +337,15 @@ export interface DocumentRow {
   readonly label: string;
   readonly scan: string;
   readonly uploadedAt: string;
+  /** 위협이 없다고 나온 파일만 서버가 준다(그 밖은 409) */
+  readonly isClean: boolean;
+  readonly mediaType: string;
+  readonly sizeBytes: number | null;
+  readonly sha256: string;
 }
 
-/** 통보 상세 `documents`(FULL만) → 화면 줄. 해시·크기·형식은 옮기지 않고, ID 없는 줄은 내려받을 수 없어 버린다 */
-export function noticeDocumentRows(documents: unknown): DocumentRow[] {
+/** 상세 `documents`(FULL만) → 화면 줄. ID 없는 줄은 내려받을 수 없어 버린다 */
+export function documentRows(documents: unknown): DocumentRow[] {
   if (!Array.isArray(documents)) return [];
   return documents.flatMap((d): DocumentRow[] => {
     if (typeof d !== 'object' || d === null) return [];
@@ -298,11 +354,30 @@ export function noticeDocumentRows(documents: unknown): DocumentRow[] {
     if (documentId === '') return [];
     const kind = str(v.kind);
     const scan = str(v.scanStatus);
-    return [{ documentId, kind, label: Object.hasOwn(DOCUMENT_KIND_LABELS, kind) ? DOCUMENT_KIND_LABELS[kind] : '문서', scan: Object.hasOwn(SCAN_LABELS, scan) ? SCAN_LABELS[scan] : scan, uploadedAt: str(v.uploadedAt) }];
+    return [
+      {
+        documentId,
+        kind,
+        label: Object.hasOwn(DOCUMENT_KIND_LABELS, kind) ? DOCUMENT_KIND_LABELS[kind] : '문서',
+        scan: Object.hasOwn(SCAN_LABELS, scan) ? SCAN_LABELS[scan] : '검사 결과 확인 필요',
+        uploadedAt: str(v.uploadedAt),
+        isClean: scan === 'CLEAN',
+        mediaType: str(v.mediaType),
+        sizeBytes: typeof v.sizeBytes === 'number' ? v.sizeBytes : null,
+        sha256: str(v.sha256),
+      },
+    ];
   });
 }
 
-export const COMPLIANCE_ACTIONS = ['register', 'takedown', 'withdraw', 'extract', 'approve', 'switchToExtraction', 'reject', 'submit', 'determine', 'file', 'close', 'completeReview', 'resolveFinding', 'selfResolve', 'regenerateReport', 'viewEvidence'] as const;
+const PDF_MAX_BYTES = 20 * 1024 * 1024;
+/** 보내기 전에 거를 수 있는 파일 문제. 첫 바이트가 PDF인지는 서버가 본다 */
+export function originalFileIssue(file: { name: string; size: number }): string | null {
+  if (!/\.pdf$/i.test(file.name)) return 'PDF만 받습니다. 확장자가 .pdf인 파일을 골라 주세요';
+  return file.size > PDF_MAX_BYTES ? '파일이 너무 큽니다. PDF 한 파일 20MB까지 받습니다' : null;
+}
+
+export const COMPLIANCE_ACTIONS = ['register', 'upload', 'takedown', 'withdraw', 'extract', 'approve', 'switchToExtraction', 'reject', 'submit', 'determine', 'file', 'close', 'completeReview', 'resolveFinding', 'selfResolve', 'regenerateReport', 'viewEvidence'] as const;
 export type ComplianceAction = (typeof COMPLIANCE_ACTIONS)[number];
 export interface Availability {
   enabled: boolean;
@@ -330,15 +405,16 @@ export function actionAvailability(o: {
   const detail = o.detail ?? {};
   const status = typeof detail.status === 'string' ? detail.status : '';
   const decidedAt = detail.decidedAt;
-  const duties = Array.isArray(detail.duties) ? (detail.duties as { doneAt?: unknown }[]) : [];
-  const allDutiesDone = duties.length > 0 && duties.every((d) => typeof d.doneAt === 'string' && d.doneAt !== '');
+  const hasNoDuty = detail.decision === 'NOT_APPLICABLE';
+  const canCloseDuties = hasNoDuty || !hasOpenDuty(detail);
   const self = detail.self === true;
-  const requestedBySelf = detail.requestedBySelf === true;
+  const requestedBySelf = (detail.extraction as { requestedBySelf?: unknown } | null | undefined)?.requestedBySelf === true;
   const blocked = (reason: string): Availability => ({ enabled: false, reason });
   const allowed: Availability = { enabled: true };
 
   const out: Record<ComplianceAction, Availability> = {
     register: write && o.tab !== 'access-reviews' ? allowed : blocked(phone ? PHONE_WHY : writeRole ? '이 탭에서는 등록할 수 없습니다' : '등록은 operator 이상만 할 수 있습니다'),
+    upload: write && full && o.tab === 'requests' ? allowed : blocked(phone ? PHONE_WHY : '원본은 operator 이상이 올립니다'),
     takedown: write && full && o.tab === 'requests' && status === 'OPEN' ? allowed : blocked(phone ? PHONE_WHY : !full ? '건 요약만 보이는 역할은 집행할 수 없습니다' : '차단할 수 있는 상태가 아닙니다'),
     withdraw: write && full && o.tab === 'requests' && status === 'TAKEN_DOWN' ? allowed : blocked(phone ? PHONE_WHY : '차단한 통보만 철회로 복원할 수 있습니다'),
     extract: write && full && o.tab === 'requests' && status === 'RECEIVED' ? allowed : blocked(phone ? PHONE_WHY : !full ? '건 요약만 보이는 역할은 요청할 수 없습니다' : '접수 상태에서만 추출을 요청할 수 있습니다'),
@@ -368,20 +444,35 @@ export function actionAvailability(o: {
         ? allowed
         : blocked(phone ? PHONE_WHY : o.role !== 'commander' ? '보안 사고 해당 판단은 commander만 할 수 있습니다' : decidedAt ? '판단은 한 번만 기록합니다. 고칠 일은 사후 검토에 적습니다' : '판단할 수 있는 상태가 아닙니다'),
     file:
-      write && full && o.tab === 'incidents' && typeof decidedAt === 'string' && decidedAt !== ''
-        ? allowed
-        : blocked(phone ? PHONE_WHY : !decidedAt ? 'commander가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.' : '기록할 수 있는 상태가 아닙니다'),
-    close:
-      write && o.tab === 'incidents' && status === 'OPEN' && typeof decidedAt === 'string' && decidedAt !== '' && allDutiesDone
+      write && full && o.tab === 'incidents' && status === 'OPEN' && typeof decidedAt === 'string' && decidedAt !== '' && !hasNoDuty
         ? allowed
         : blocked(
             phone
               ? PHONE_WHY
-              : typeof decidedAt !== 'string' || decidedAt === ''
-                ? '해당 판단을 기록하고 남은 신고·통지 의무를 모두 기록하면 닫을 수 있습니다.'
-                : '남은 신고·통지 의무를 모두 기록하면 닫을 수 있습니다.',
+              : !decidedAt
+                ? 'commander가 해당 판단을 기록한 뒤에 신고·통지를 기록할 수 있습니다.'
+                : hasNoDuty
+                  ? '해당 없음으로 판단한 사고에는 신고·통지를 기록하지 않습니다.'
+                  : status === 'CLOSED'
+                    ? '종결한 사고에는 신고·통지를 더 기록할 수 없습니다.'
+                    : '기록할 수 있는 상태가 아닙니다',
           ),
-    completeReview: o.role === 'commander' && !phone ? allowed : blocked(phone ? PHONE_WHY : '접속기록 정기 점검은 commander만 합니다'),
+    close:
+      write && o.tab === 'incidents' && status === 'OPEN' && typeof decidedAt === 'string' && decidedAt !== '' && canCloseDuties
+        ? allowed
+        : blocked(
+            phone
+              ? PHONE_WHY
+              : status === 'CLOSED'
+                ? '이미 종결한 사고입니다.'
+                : typeof decidedAt !== 'string' || decidedAt === ''
+                  ? '해당 판단을 기록하고 남은 신고·통지 의무를 모두 기록하면 닫을 수 있습니다.'
+                  : '남은 신고·통지 의무를 모두 기록하면 닫을 수 있습니다.',
+          ),
+    completeReview:
+      o.role === 'commander' && !phone && !detail.completedAt
+        ? allowed
+        : blocked(phone ? PHONE_WHY : o.role !== 'commander' ? '접속기록 정기 점검은 commander만 합니다' : '이미 완료한 점검입니다'),
     resolveFinding:
       o.role === 'commander' && !phone && !(self && !o.demo)
         ? allowed
@@ -398,6 +489,12 @@ export function actionAvailability(o: {
   return out;
 }
 
+/** 기록해야 종결할 수 있는 의무가 남았는가. 기한이 없는 의무는 그 일이 생겼을 때만 기록하므로 막지 않는다(서버 requiredDuties와 같다) */
+function hasOpenDuty(incident: Record<string, unknown>): boolean {
+  const duties = Array.isArray(incident.duties) ? (incident.duties as { dueAt?: unknown; doneAt?: unknown }[]) : [];
+  return duties.some((d) => Boolean(d.dueAt) && !d.doneAt);
+}
+
 export interface DutyRow {
   duty: string;
   label: string;
@@ -405,6 +502,8 @@ export interface DutyRow {
   doneAt: string | null;
   remainingMs: number;
   tone: Tone;
+  /** 남은 시간·완료처럼 줄 오른쪽에 보일 글 */
+  text: string;
 }
 
 export function incidentDutyView(incident: Record<string, unknown>, nowMs: number): DutyRow[] {
@@ -414,19 +513,13 @@ export function incidentDutyView(incident: Record<string, unknown>, nowMs: numbe
     const dueAt = typeof d.dueAt === 'string' ? d.dueAt : null;
     const doneAt = typeof d.doneAt === 'string' ? d.doneAt : null;
     const dl = deadlineView(dueAt, nowMs);
-    return { duty, label: DUTY_LABELS[duty] ?? duty, dueAt, doneAt, remainingMs: dl.remainingMs, tone: doneAt ? 'ok' : dl.tone };
+    const row = { duty, label: dutyLabel(duty), dueAt, doneAt, remainingMs: dl.remainingMs };
+    if (doneAt) return { ...row, tone: 'ok' as const, text: `${kstExact(doneAt)}에 했음` };
+    if (dueAt === null) return { ...row, tone: 'none' as const, text: '해당하는 일이 생기면 기록합니다' };
+    // 이용자 통지는 '지체 없이'라 숫자 기한이 없고, 서버는 인지 시각을 기한으로 준다. '기한이 지났다'고 적으면 틀린다
+    if (duty === 'USER_NOTICE' && dl.tone === 'overdue') return { ...row, tone: 'danger' as const, text: '지체 없이 통지해야 합니다' };
+    return { ...row, tone: dl.tone, text: `${kstDateTime(dueAt)}까지 · ${dl.text}` };
   });
-}
-
-const COPY: Record<string, { title: string; required: string[] }> = {
-  A: { title: '[피켓] 개인정보 유출 사실을 알려 드립니다', required: ['유출된 개인정보 항목', '유출 시점과 경위', '회원님이 하실 수 있는 일', '대응 조치와 피해 구제 절차', '피해 신고·문의', '법적 권리와 행사 방법'] },
-  A2: { title: '[피켓] 개인정보 유출 가능성을 알려 드립니다', required: ['유출 가능성이 있는 항목', '의심 시점과 경위', '회원님이 하실 수 있는 일', '대응 조치와 피해 구제 절차', '피해 신고·문의'] },
-  A3: { title: '[피켓] 개인정보가 유출되지 않은 것으로 확인되었습니다', required: ['확인 일시', '조사 결과 요약', '문의처'] },
-  B: { title: '[피켓] 침해사고 발생과 대응 내용을 알려 드립니다', required: ['발생 일시·원인·피해 내용', '대응 현황', '회원님이 하실 수 있는 일', '피해 구제 조치', '피해 구제 문의'] },
-};
-
-export function noticeUserCopy(kind: string): { title: string; required: string[] } {
-  return COPY[kind] ?? COPY.A;
 }
 
 /** 재인증 동작: 추출 요청·승인만 수사기관 자료(AUTHORITY_DATA). 나머지는 서버가 요구하지 않는다 */
@@ -448,6 +541,10 @@ export function complianceProblemMessage(e: { status?: number; type?: string; de
   if (status === 413) return '파일이 너무 큽니다. PDF 한 파일 20MB까지 받습니다';
   if (status === 415) return 'PDF만 받습니다. 확장자와 첫 바이트가 PDF인지 확인해 주세요';
   if (status === 422 && (type === 'hash-mismatch' || (e.detail ?? '').includes('해시'))) return '내려받은 제출 파일과 해시가 다릅니다. 승인된 파일을 다시 내려받아 주세요';
+  if (status === 422 && type === 'data-request-submission-mismatch') return '내려받은 제출 파일과 해시가 다릅니다. 승인된 파일을 다시 내려받아 주세요';
+  if (status === 422 && type === 'data-request-scope-invalid') return '요청서에 없는 항목이나 기간이 들어 있습니다. 범위를 다시 골라 주세요';
+  if (status === 422 && type === 'data-request-checklist-failed') return '법적 요건 점검표를 통과하지 못해 접수하지 않았습니다. 긴급 요청은 전기통신사업자 지위를 확인하기 전에는 받지 않습니다';
+  if (status === 422 && type === 'incident-duty-invalid') return '이 사고에 없는 의무입니다. 상세를 다시 읽고 골라 주세요';
   if (status === 422) return '입력한 값을 다시 확인해 주세요';
   if (status === 503) return '지금은 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
   if (status >= 500) return '일시적인 오류입니다. 잠시 후 다시 시도해 주세요';

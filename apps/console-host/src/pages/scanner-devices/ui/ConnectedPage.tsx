@@ -2,11 +2,13 @@
 // 디자인 보드(ui/board-*.tsx)는 미리보기(?state=)에 남기고, 실제 경로는 이 화면을 쓴다(d5 §7.11, offline-gate §6.1·§8).
 // 이 파일은 목록·고른 기기·대화상자를 잇기만 한다. 입력과 전송은 대화상자와 model/use-*가 갖는다.
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useChosenRole } from '@/features/preview-host';
+import { BigScreenNote } from '@/features/screen-access';
 import { opsApiAvailable } from '@/shared/api';
 import { promotersQuery } from '@/shared/api/promoters-query';
 import { countText } from '@/shared/lib/count';
+import { useLayout } from '@/shared/lib/layout';
 import { filterDevices, type DeviceRow } from '../model/devices';
 import { scannerDevicesQuery } from '../model/devices-query';
 import { partnerNameOf, promotersOf } from '../model/promoters';
@@ -43,9 +45,10 @@ function DeviceListBody({ isPending, isLoaded, onRetry, ...table }: DeviceTableP
 }
 
 export function ConnectedPage() {
-  const role = useChosenRole() ?? 'operator';
+  const role = useChosenRole() ?? 'viewer';
   const canAct = role === 'operator' || role === 'commander';
-  const devices = useQuery({ ...scannerDevicesQuery, enabled: opsApiAvailable() });
+  const isPhone = useLayout() === 'phone';
+  const devices = useInfiniteQuery({ ...scannerDevicesQuery, enabled: opsApiAvailable() });
   // 파트너 목록만 실패해도 기기 목록은 그린다. 이름 대신 짧은 파트너 ID를 쓰고 화면에 그 사실을 알린다
   const { data: promoters = [], isLoadingError: isPartnerUnknown } = useQuery({ ...promotersQuery(), enabled: opsApiAvailable(), select: promotersOf });
   const desk = useDeviceDesk();
@@ -59,13 +62,15 @@ export function ConnectedPage() {
   if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
-        <h1 className="t-xl">스캐너 기기 관리</h1>
-        <p className="t-sm muted">관제 API 주소가 설정되지 않아 기기 목록을 부를 수 없습니다. 빌드의 `PEAKET_OPS_API_ORIGIN`을 확인해 주세요.</p>
+        <div className="widget-body">
+          <h1 className="t-xl">스캐너 기기 관리</h1>
+          <p className="t-sm muted">관제 서버 주소가 설정되지 않아 기기 목록을 부를 수 없습니다. 콘솔을 배포한 담당자에게 알려 주세요.</p>
+        </div>
       </section>
     );
   }
 
-  const items = devices.data?.items ?? NO_DEVICES;
+  const items = devices.data ?? NO_DEVICES;
   const filtered = filterDevices(items, filter);
   // 고르기 전에는 첫 기기를 보인다
   const shownId = selectedId ?? items[0]?.deviceId ?? null;
@@ -74,16 +79,20 @@ export function ConnectedPage() {
 
   return (
     <>
-      <div className="row between" style={{ alignItems: 'flex-end', gap: 24 }}>
+      <div className="row between wrap" style={{ alignItems: 'flex-end', gap: 24 }}>
         <div className="col" style={{ gap: 4 }}>
           <h1 className="t-xl">스캐너 기기 관리</h1>
           <p className="t-sm muted">현장 스캐너 기기를 등록해 한 파트너에 배정하고, 분실·도난이면 즉시 폐기합니다.</p>
         </div>
-        <button className="btn btn-primary" type="button" onClick={() => setRegisterOpen(true)} disabled={!canAct} title={canAct ? undefined : 'viewer는 기기를 등록할 수 없습니다'}>
-          <i className="ic ic-plus" aria-hidden="true" />
-          기기 등록하기
-        </button>
+        {canAct && !isPhone ? (
+          <button className="btn btn-primary" type="button" onClick={() => setRegisterOpen(true)} disabled={desk.busy}>
+            <i className="ic ic-plus" aria-hidden="true" />
+            기기 등록하기
+          </button>
+        ) : null}
+        {canAct ? null : <p className="hint">기기 등록과 폐기는 operator 이상이 합니다.</p>}
       </div>
+      {canAct && isPhone ? <BigScreenNote what="기기 등록하기" /> : null}
 
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start', marginTop: 16 }}>
         <div className="span-8 col" style={{ gap: 16 }}>
@@ -91,6 +100,7 @@ export function ConnectedPage() {
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-dev">
                 기기 {countText(devices.data !== undefined, filtered.length, '대')}
+                {devices.hasNextPage ? ' 이상' : ''}
               </h2>
               <DeviceFilter filter={filter} onFilter={setFilter} promoters={promoters} isPartnerUnknown={isPartnerUnknown} />
             </div>
@@ -101,12 +111,26 @@ export function ConnectedPage() {
               devices={filtered}
               isFiltered={items.length > 0}
               selectedId={shownId}
+              isPhone={isPhone}
               partnerName={partnerName}
               onSelect={(deviceId) => {
                 setSelectedId(deviceId);
                 enrollment.clear();
               }}
             />
+            {devices.hasNextPage ? (
+              <div className="row wrap" style={{ gap: 8, padding: 12 }}>
+                <button className="btn btn-outline btn-sm" type="button" disabled={devices.isFetchingNextPage} onClick={() => void devices.fetchNextPage()}>
+                  {devices.isFetchingNextPage ? '불러오는 중…' : '기기 더 보기'}
+                </button>
+                <span className="t-xs muted">지금은 불러온 {items.length}대 안에서만 거릅니다.</span>
+                {devices.isFetchNextPageError ? (
+                  <span className="error-msg" role="alert">
+                    더 불러오지 못했습니다. 다시 눌러 주세요
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </section>
         </div>
 
@@ -114,9 +138,9 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-detail">
             <div className="widget-head"><h2 className="t-sm fw-b" id="h-detail">기기 상세</h2></div>
             {selected ? (
-              <DeviceDetail device={selected} partnerName={partnerName(selected.promoterId)} canAct={canAct} desk={desk} enrollment={enrollment} onRevoke={() => setRevokeOpen(true)} />
+              <DeviceDetail device={selected} partnerName={partnerName(selected.promoterId)} canAct={canAct} isPhone={isPhone} desk={desk} enrollment={enrollment} onRevoke={() => setRevokeOpen(true)} />
             ) : (
-              <p className="t-sm muted" style={{ padding: 16 }}>왼쪽에서 기기를 고르세요.</p>
+              <p className="t-sm muted" style={{ padding: 16 }}>목록에서 기기를 고르세요.</p>
             )}
           </section>
         </aside>

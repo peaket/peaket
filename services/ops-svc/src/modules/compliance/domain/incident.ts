@@ -168,9 +168,9 @@ export function cleanIncidentText(raw: string): string {
   return cleanDataRequestText(raw);
 }
 
-/** 아직 하지 않은 의무 가운데 가장 가까운 기한 */
+/** 아직 하지 않은 의무 가운데 가장 가까운 기한. '해당 없음'으로 판단한 사고에는 할 의무가 없다 */
 export function nextDueAtOf(incident: IncidentRecord, filings: readonly IncidentFilingRecord[]): number | null {
-  if (incident.status === 'CLOSED') return null;
+  if (incident.status === 'CLOSED' || incident.decision === 'NOT_APPLICABLE') return null;
   const done = new Set(filings.map((f) => f.duty));
   let best: number | null = null;
   for (const d of incident.duties) {

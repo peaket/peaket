@@ -29,7 +29,7 @@ export function DeviceFilter({ filter, onFilter, promoters, isPartnerUnknown }: 
         </select>
         <i className="ic ic-chevron-down ic-16" aria-hidden="true" />
       </div>
-      {isPartnerUnknown ? <span className="badge badge-warning" title="파트너사 목록을 불러오지 못해 기기 목록의 파트너 ID로 표시합니다">파트너 목록 없음</span> : null}
+      {isPartnerUnknown ? <span className="badge badge-warning" title="파트너사 목록을 불러오지 못해 이름 대신 짧은 번호로 표시합니다">파트너 목록 없음</span> : null}
       <label className="t-xs muted" htmlFor="f-st">상태</label>
       <div className="input-group input-group-sm" style={{ width: 140, height: 32 }}>
         <select id="f-st" value={filter.status} onChange={(e) => onFilter({ ...filter, status: e.currentTarget.value as DeviceFilterValue['status'] })}>

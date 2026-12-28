@@ -60,6 +60,8 @@ export interface DataRequestFullView extends Omit<DataRequestSummaryView, 'view'
     readonly disposalNote: string | null;
   } | null;
   readonly documents: readonly ComplianceDocumentView[];
+  readonly checklist: DataRequestRecord['checklist'];
+  readonly note: string;
   readonly extraction: {
     readonly dataItems: readonly string[];
     readonly periodFrom: string | null;
@@ -68,6 +70,8 @@ export interface DataRequestFullView extends Omit<DataRequestSummaryView, 'view'
     readonly reason: string;
     readonly requestedAt: string;
     readonly requesterRole: 'operator' | 'commander';
+    /** 읽는 사람이 이 추출을 요청했는가. 본인은 승인·거부할 수 없다 */
+    readonly requestedBySelf?: boolean;
     readonly approvalExpiresAt: string;
     readonly fileSource?: DataRequestFileSource;
   } | null;
@@ -109,6 +113,7 @@ export function dataRequestFullView(
     readonly documents: readonly ComplianceDocumentRecord[];
     readonly decisions: readonly DataRequestDecisionRecord[];
     readonly ledger?: ProvisionLedgerRecord;
+    readonly viewerId?: string;
   },
 ): DataRequestFullView {
   const x = r.extraction;
@@ -140,6 +145,8 @@ export function dataRequestFullView(
         }
       : null,
     documents: o.documents.map(documentView),
+    checklist: r.checklist,
+    note: r.note,
     extraction: x
       ? {
           dataItems: x.dataItems,
@@ -149,6 +156,7 @@ export function dataRequestFullView(
           reason: x.reason,
           requestedAt: isoOf(x.requestedAtMs),
           requesterRole: x.requesterRole,
+          ...(o.viewerId !== undefined ? { requestedBySelf: x.requestedBy === o.viewerId } : {}),
           approvalExpiresAt: isoOf(x.approvalExpiresAtMs),
           ...(x.fileSource ? { fileSource: x.fileSource } : {}),
         }
@@ -189,6 +197,10 @@ export interface IncidentFullView extends Omit<IncidentSummaryView, 'view'> {
   readonly outageStartedAt: string | null;
   readonly outageEndedAt: string | null;
   readonly decidedAt: string | null;
+  readonly decision: IncidentRecord['decision'] | null;
+  readonly decisionReason: string | null;
+  /** 판단한 commander의 관리 계정 ID */
+  readonly decidedBy: string | null;
   readonly duties: readonly { readonly duty: string; readonly dueAt: string | null; readonly doneAt: string | null }[];
   readonly filings: readonly { readonly duty: string; readonly channel: string; readonly doneAt: string; readonly summary: string }[];
 }
@@ -227,6 +239,9 @@ export function incidentFullView(r: IncidentRecord, filings: readonly IncidentFi
     outageStartedAt: isoOrNull(r.outageStartedAtMs),
     outageEndedAt: isoOrNull(r.outageEndedAtMs),
     decidedAt: isoOrNull(r.decidedAtMs),
+    decision: r.decision ?? null,
+    decisionReason: r.decisionReason ?? null,
+    decidedBy: r.decidedBy ?? null,
     duties: r.duties.map((d) => ({ duty: d.duty, dueAt: isoOrNull(d.dueAtMs ?? undefined), doneAt: doneAtOf(d.duty) })),
     filings: filings.map((f) => ({ duty: f.duty, channel: f.channel, doneAt: isoOf(f.doneAtMs), summary: f.summary })),
   };

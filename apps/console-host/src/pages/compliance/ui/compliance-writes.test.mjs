@@ -57,17 +57,23 @@ test('F-03-7 T30-1 노출 차단은 사유가 있어야 나가고, 503 뒤 다�
   const s = await openCompliance(t, { routes: { [TAKEDOWN]: status(503) } });
   await choose(s, /기관 n-1/);
   await s.click(s.button('노출 차단'));
+  await s.click(s.button('노출을 차단합니다'));
   assert.deepEqual(s.server.writes(), []);
   assert.ok(s.alerts().includes('사유는 1~2,000자입니다'));
-  await s.change(field(s, '집행 사유'), '암표 게시물');
-  await s.click(s.button('노출 차단'));
-  await s.until(() => s.alerts().includes('닿지 못했습니다(503)'), '503');
+  await s.change(field(s, '차단 사유'), '암표 게시물');
+  await s.click(s.button('노출을 차단합니다'));
+  await s.until(() => s.alerts().includes('처리하지 못했습니다(503)'), '503');
+  assert.equal(field(s, '차단 사유').value, '암표 게시물', '실패했는데 적은 사유가 지워졌다');
   s.server.routes[TAKEDOWN] = ok({});
-  await s.click(s.button('노출 차단'));
+  await s.click(s.button('노출을 차단합니다'));
   await s.until(() => s.text().includes('노출을 차단했습니다'), '성공');
+  assert.equal(s.buttons('노출을 차단합니다').length, 0, '성공했는데 창이 남았다');
   assert.equal(keysOf(s, TAKEDOWN).size, 1, '다시 보내며 키가 바뀌었다');
   assert.deepEqual(JSON.parse(sent(s, TAKEDOWN).at(-1).body), { reason: '암표 게시물' });
   await s.click(s.button('노출 차단'));
+  assert.equal(field(s, '차단 사유').value, '');
+  await s.change(field(s, '차단 사유'), '암표 게시물');
+  await s.click(s.button('노출을 차단합니다'));
   await s.until(() => keysOf(s, TAKEDOWN).size === 2, '새 키');
 });
 
@@ -75,12 +81,14 @@ test('F-03-7 T30-2 보내는 동안 다시 눌러도 하나만 나가고, 그 �
   const answer = held(ok({}));
   const s = await openCompliance(t, { routes: { [TAKEDOWN]: answer } });
   await choose(s, /기관 n-1/);
-  await s.change(field(s, '집행 사유'), '암표 게시물');
   await s.click(s.button('노출 차단'));
+  await s.change(field(s, '차단 사유'), '암표 게시물');
+  await s.click(s.button('노출을 차단합니다'));
   await s.until(() => sent(s, TAKEDOWN).length === 1, '요청');
-  await s.click(s.button('노출 차단'));
+  await s.click(s.button('처리하는 중…'));
+  await s.key('Escape');
+  assert.equal(s.buttons('처리하는 중…').length, 1, '답을 기다리는 창이 닫혔다');
   await choose(s, /기관 n-2/);
-  assert.equal(field(s, '집행 사유').value, '', '앞 건의 사유가 다음 건으로 넘어왔다');
   assert.equal(s.button('노출 차단').props.disabled, true);
   answer.release();
   await s.until(() => s.text().includes('노출을 차단했습니다'), '답');
@@ -153,7 +161,7 @@ test('F-03-7 T30-6 등록 종류를 자료 요청으로 바꿔도 적은 기관�
   assert.equal(field(s, '기관 이름').value, '서울경찰청');
   for (const [label, value] of [['접수 시각', '2026-12-20T10:00'], ['제출 기한', '2026-12-30T10:00'], ['법적 근거', '형사소송법 제215조 제2항'], ['요청 목적', '수사'], ['대상자', 'acc-1\nacc-2']]) await s.change(field(s, label), value);
   const box = (text) => s.all((n) => n.tag === 'label' && n.children.some((c) => typeof c === 'string' && c.startsWith(text)))[0].children[0];
-  await s.check(box('BOOKINGS'));
+  await s.check(box('예매 내역'));
   await s.click(s.button('등록'));
   assert.ok(s.alerts().includes('법적 근거가 정당한지 확인해 주세요'));
   assert.deepEqual(s.server.writes(), []);
@@ -168,12 +176,14 @@ test('F-03-7 T30-6 등록 종류를 자료 요청으로 바꿔도 적은 기관�
 test('F-03-7 T30-7 보안 사고 판단은 사유가 있어야 나가고 멱등 키를 싣는다', async (t) => {
   const route = `POST ${BASE}/incidents/i-1/determination`;
   const s = await openCompliance(t, { tab: 'incidents', routes: { [route]: ok({}) } });
-  await choose(s, /INTRUSION/);
+  await choose(s, /침해사고/);
   await s.click(s.button('판단을 기록합니다'));
   assert.ok(s.alerts().includes('판단 사유를 적어 주세요'));
   assert.deepEqual(s.server.writes(), []);
   await s.change(field(s, '판단 사유'), '외부 접근 확인');
   await s.click(s.button('판단을 기록합니다'));
+  assert.deepEqual(s.server.writes(), [], '한 번만 적는 판단이 확인 없이 나갔다');
+  await s.click(s.button('이대로 기록합니다'));
   await s.until(() => s.text().includes('해당 판단을 기록했습니다'), '성공');
   assert.deepEqual(JSON.parse(sent(s, route)[0].body), { outcome: 'APPLICABLE', reason: '외부 접근 확인' });
   assert.ok(sent(s, route)[0].headers['idempotency-key']);
@@ -205,11 +215,12 @@ test('F-03-7 자료 요청 등록은 화면에 보이는 기관 종류를 그대
 test('F-03-7 보안 사고 종결의 답을 듣지 못해 다시 누르면 같은 멱등 키를 쓴다', async (t) => {
   const CLOSE = `POST ${BASE}/incidents/i-1/closure`;
   const s = await openCompliance(t, { tab: 'incidents', routes: { [`GET ${BASE}/incidents/i-1`]: ok({ ...incident, decidedAt: '2026-12-01T00:00:00.000Z', duties: [{ duty: 'KISA', doneAt: '2026-12-02T00:00:00.000Z' }] }), [CLOSE]: offline } });
-  await choose(s, /^INTRUSION/);
+  await choose(s, /^침해사고/);
   await s.click(s.button('보안 사고 종결하기'));
+  await s.click(s.button('종결합니다'));
   await s.until(() => s.alerts().includes(UNKNOWN), '모름');
   const attempts = sent(s, CLOSE).length;
-  await s.click(s.button('보안 사고 종결하기'));
+  await s.click(s.button('종결합니다'));
   await s.until(() => sent(s, CLOSE).length > attempts, '다시 보냄');
   assert.equal(keysOf(s, CLOSE).size, 1);
 });
@@ -221,4 +232,60 @@ test('FR-064 이상 건마다 따로 적은 사유가 다른 건의 칸에 나�
   const reasons = () => s.all((n) => n.tag === 'label' && textOf(n).startsWith('확인한 사유')).map((n) => n.querySelector('input'));
   await s.change(reasons()[0], '첫 건의 소명');
   assert.deepEqual(reasons().map((n) => n.value), ['첫 건의 소명', '']);
+});
+
+test('FR-063 신고 기록은 답을 듣지 못해 다시 보내면 같은 멱등 키를 쓰고, 기록한 뒤에는 칸을 비워 같은 신고가 두 번 쌓이지 않는다', async (t) => {
+  const FILE = `POST ${BASE}/incidents/i-1/filings`;
+  const decided = { ...incident, decidedAt: '2026-12-01T00:00:00.000Z', decision: 'APPLICABLE', duties: [{ duty: 'ADDITIONAL_24H', dueAt: null, doneAt: null }, { duty: 'KISA_REPORT_24H', dueAt: '2026-12-02T00:00:00.000Z', doneAt: null }] };
+  const s = await openCompliance(t, { tab: 'incidents', routes: { [`GET ${BASE}/incidents/i-1`]: ok(decided), [FILE]: offline } });
+  await choose(s, /^침해사고/);
+  assert.equal(field(s, '의무').value, 'KISA_REPORT_24H', '기한이 있는 남은 의무를 먼저 고른다');
+  await s.change(field(s, '기관·방법'), 'KISA 전자민원');
+  await s.change(field(s, '수행 시각'), '2026-12-01T10:00');
+  await s.change(field(s, '내용 요약'), '신고');
+  await s.click(s.button('신고·통지 기록 추가하기'));
+  await s.until(() => s.alerts().includes(UNKNOWN), '모름');
+  assert.equal(field(s, '내용 요약').value, '신고');
+  s.server.routes[FILE] = ok({});
+  await s.click(s.button('신고·통지 기록 추가하기'));
+  await s.until(() => s.text().includes('신고·통지를 기록했습니다'), '성공');
+  assert.equal(keysOf(s, FILE).size, 1);
+  assert.deepEqual(JSON.parse(sent(s, FILE).at(-1).body), { duty: 'KISA_REPORT_24H', channel: 'KISA 전자민원', doneAt: '2026-12-01T01:00:00.000Z', summary: '신고' });
+  assert.deepEqual(['기관·방법', '수행 시각', '내용 요약'].map((label) => field(s, label).value), ['', '', '']);
+});
+
+test('FR-064 이상 건을 보안 사고로 등록하면 이어서 종결하고, 종결만 실패하면 창을 닫아 같은 사고를 또 등록하지 않게 한다', async (t) => {
+  const CREATE = `POST ${BASE}/incidents`;
+  const RESOLVE = `POST ${BASE}/access-findings/f-1/resolution`;
+  const s = await openCompliance(t, { tab: 'access-reviews', routes: { [CREATE]: ok({ incidentId: 'i-9' }), [RESOLVE]: status(503) } });
+  await choose(s, /2026-11/);
+  await s.click(s.button('보안 사고로 등록'));
+  assert.match(s.alerts(), /확인한 사유\(소명\)를 적어 주세요/);
+  await s.change(field(s, '확인한 사유'), '외부 반출 의심');
+  await s.click(s.button('보안 사고로 등록'));
+  assert.match(field(s, '사고 요약').value, /2026-11.*대량 다운로드/);
+  await s.change(field(s, '인지 시각'), '2026-12-01T10:00');
+  await s.click(s.button('등록'));
+  await s.until(() => s.alerts().includes('이상 건은 종결하지 못했습니다'), '종결 실패');
+  assert.equal(s.buttons('등록').length, 0);
+  assert.equal(sent(s, CREATE).length, 1);
+  assert.deepEqual(JSON.parse(sent(s, RESOLVE)[0].body), { reason: '외부 반출 의심', action: 'INCIDENT' });
+});
+
+test('FR-034 자료 요청에 원본을 올리고, 검사 중인 파일을 받지 못해도 콘솔에 남아 까닭을 보인다', async (t) => {
+  const UPLOAD = `POST ${BASE}/data-requests/d-1/documents`;
+  const letter = { documentId: 'doc-1', kind: 'OFFICIAL_LETTER', mediaType: 'application/pdf', sizeBytes: 5, sha256: '', scanStatus: 'CLEAN', uploadedAt: '2026-12-01T00:00:00.000Z' };
+  const s = await openCompliance(t, { request: requestOf({ documents: [letter] }), routes: { [UPLOAD]: ok({}), [`GET ${BASE}/documents/doc-1`]: status(409, 'compliance-document-not-clean') } });
+  await choose(s, /경찰서 d-1/);
+  const picker = s.all((n) => n.tag === 'input' && n.props.type === 'file')[0];
+  await s.attach(picker, new File(['x'], '허가서.hwp'));
+  assert.match(s.alerts(), /PDF만 받습니다/);
+  await s.change(field(s, '올릴 문서'), 'COURT_WARRANT');
+  await s.attach(picker, new File(['%PDF-'], '허가서.pdf', { type: 'application/pdf' }));
+  await s.until(() => s.text().includes('원본을 올렸습니다'), '올림');
+  assert.equal(sent(s, UPLOAD).length, 1);
+  await s.click(s.all((n) => n.tag === 'button' && n.getAttribute('aria-label') === '자료 요청서 원본 내려받기')[0]);
+  await s.until(() => s.alerts().includes('아직 내려받을 수 없는 파일입니다'), '검사 중');
+  assert.deepEqual(s.downloads, []);
+  assert.deepEqual(s.moves, []);
 });

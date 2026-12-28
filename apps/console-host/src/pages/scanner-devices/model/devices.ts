@@ -12,6 +12,8 @@ export interface RawDevice {
   credentialType?: CredentialType;
   certExpiresAt?: string;
   lastSeenAt?: string;
+  enrolledAt?: string;
+  hasCredential?: boolean;
   activeSessionNickname?: string;
 }
 
@@ -23,6 +25,10 @@ export interface DeviceRow {
   credentialType: CredentialType;
   certExpiresAt?: string;
   lastSeenAt?: string;
+  /** 운영자가 기기를 등록한 시각 */
+  enrolledAt?: string;
+  /** 스캐너가 기기 키(또는 인증서)를 등록했는가. 서버가 알려 주지 않으면 없다 */
+  hasCredential?: boolean;
   activeSessionNickname?: string;
 }
 
@@ -47,6 +53,8 @@ export function mapDeviceList(raw: { items?: readonly RawDevice[]; nextCursor?: 
         credentialType: d.credentialType ?? 'DEVICE_KEY',
         ...(d.certExpiresAt ? { certExpiresAt: d.certExpiresAt } : {}),
         ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}),
+        ...(d.enrolledAt ? { enrolledAt: d.enrolledAt } : {}),
+        ...(d.hasCredential !== undefined ? { hasCredential: d.hasCredential } : {}),
         ...(d.activeSessionNickname ? { activeSessionNickname: d.activeSessionNickname } : {}),
       } satisfies DeviceRow,
     ];
@@ -67,6 +75,19 @@ export function statusLabel(status: DeviceStatus): string {
 
 export function statusTone(status: DeviceStatus): 'success' | 'danger' | 'outline' {
   return status === 'ACTIVE' ? 'success' : status === 'REVOKED' ? 'danger' : 'outline';
+}
+
+/** 서버가 로그인 세션을 아직 주지 않는다. 모르는 것을 '없음'이라고 적으면, 로그인한 기기를 빈 기기로 보게 된다 */
+export const sessionText = (device: Pick<DeviceRow, 'activeSessionNickname' | 'status'>): string => device.activeSessionNickname ?? (device.status === 'ACTIVE' ? '확인할 수 없음' : '끝남');
+
+/** 기기 자격 한 줄(d5 §7.11 상세 타일). 등록 전인지 모르면 모른다고 적는다 */
+export function credentialText(device: DeviceRow): string {
+  if (device.status === 'REVOKED') return '폐기됨 · 다시 등록 필요';
+  if (device.status === 'RETIRED') return '퇴역함';
+  const name = device.credentialType === 'MTLS_CERT' ? '기기 인증서' : '기기 키';
+  if (device.hasCredential === undefined) return `${name} · 등록했는지 확인할 수 없음`;
+  if (!device.hasCredential) return `${name} · 아직 등록 전`;
+  return device.credentialType === 'MTLS_CERT' ? `${name} · 등록됨 · ${formatKstDate(device.certExpiresAt)}까지` : `${name} · 등록됨 · 만료 없음`;
 }
 
 /** KST 날짜 '10/15(목)'. 값이 없거나 잘못되면 '—' */
@@ -113,15 +134,18 @@ export function enrollmentUrl(code: string, scannerOrigin: string): string {
   return `${scannerOrigin.replace(/\/+$/, '')}/enroll#code=${encodeURIComponent(code)}`;
 }
 
+export function isCodeExpired(expiresAt: string | undefined, nowMs: number): boolean {
+  const t = Date.parse(expiresAt ?? '');
+  return !Number.isFinite(t) || t <= nowMs;
+}
+
 /**
  * '18:14 KST까지 10분 동안 한 번 쓸 수 있습니다' 또는 만료 안내.
  * 글의 '10분'은 등록 코드 수명이고, 만료 시각(expiresAt)은 서버가 준다. 수명이 바뀌면 서버 계약과 이 글을 함께 고친다.
  */
 export function enrollmentCodeNotice(expiresAt: string | undefined, nowMs: number): string {
-  if (!expiresAt) return '등록 코드가 만료되었습니다. 새 코드를 만드세요';
-  const t = Date.parse(expiresAt);
-  if (!Number.isFinite(t) || t <= nowMs) return '등록 코드가 만료되었습니다. 새 코드를 만드세요';
-  const time = new Intl.DateTimeFormat('ko-KR', { timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(t));
+  if (!expiresAt || isCodeExpired(expiresAt, nowMs)) return '등록 코드가 만료되었습니다. 새 코드를 만드세요';
+  const time = new Intl.DateTimeFormat('ko-KR', { timeZone: KST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(expiresAt));
   return `${time} KST까지 10분 동안 한 번 쓸 수 있습니다`;
 }
 
