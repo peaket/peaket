@@ -28,9 +28,9 @@ test('[ASVS v5.0.0-3.5.6] JSONP를 쓰지 않는다: 스크립트를 만드는 �
     'apps/partner/src/features/human-check/turnstile.ts',
     'apps/partner/src/shared/lib/kakao-postcode.ts',
     'apps/web/src/_pages/event-detail/ui/VenueMap.tsx',
-    'apps/web/src/_pages/shop-checkout/model/postcode.ts',
     'apps/web/src/features/copy-share/kakao.ts',
     'apps/web/src/features/human-check/load.ts',
+    'apps/web/src/shared/lib/kakao-postcode.ts',
   ]);
   assert.deepEqual(linesWith(/[?&](?:callback|jsonp)=/i), []);
 });

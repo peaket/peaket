@@ -40,7 +40,9 @@ import {
   virtualAccountOf,
   type SellerView,
 } from '../model/live';
+import { cancelFormOf } from '../model/cancel-request';
 import { returnFormOf } from '../model/return-request';
+import { CancelRequestLive } from './CancelRequestLive';
 import { ReturnRequestLive } from './ReturnRequestLive';
 import { BackLink, DetailHead, InquiryLink, LegalBanner, MinorNotice, MORE, NumberCard } from './DetailParts';
 
@@ -299,6 +301,7 @@ function GoodsView({ d }: { d: ShopOrderDetail }) {
   const pickupWindow = pickupWindowText(d);
   const confirmed = purchaseConfirmedText(d);
   const returnForm = returnFormOf(d, Date.now());
+  const cancelForm = cancelFormOf(d);
 
   return (
     <PageMain>
@@ -335,10 +338,12 @@ function GoodsView({ d }: { d: ShopOrderDetail }) {
               {it.unitPrice === null ? '가격 확인 중' : `${won(it.unitPrice)} × ${it.quantity} = ${won(it.unitPrice * it.quantity)}`}
             </p>
             {it.shipmentText ? <p className="t-sm muted">배송 {it.shipmentText}</p> : null}
+            {it.returnShipmentText ? <p className="t-sm muted">반품 송장 {it.returnShipmentText}</p> : null}
             {it.pickedUpText ? <p className="t-sm muted">수령 {it.pickedUpText}</p> : null}
             {it.returnDueText ? <p className="t-xs muted">반품은 {it.returnDueText}까지(받은 날부터 7일)</p> : null}
           </article>
         ))}
+        {cancelForm ? <CancelRequestLive orderId={d.orderId} form={cancelForm} /> : null}
         {returnForm ? <ReturnRequestLive orderId={d.orderId} form={returnForm} /> : null}
       </section>
 

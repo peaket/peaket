@@ -3,10 +3,10 @@
 // - 금액은 보내지 않는다. 서버가 상품 가격·배송비로 계산한다(openapi createShopOrder).
 // - 택배만 배송지와 판매자 제공 동의를 받고, 현장 수령은 수령 시간대만 받는다.
 // 이 파일은 순수 함수만 둔다(node --test가 바로 불러 본다).
+import { SELLER_PROVISION_CONSENT_VERSION } from '../../../shared/config/seller-consent.ts';
 import type { ShopCartGroup, ShopCartLine } from '../../../entities/product/cart.ts';
 
-/** 이 화면에 보인 배송 정보 제공 동의 문안의 판. 서버의 PEAKET_MERCH_CONSENT_VERSION과 같아야 하고, 다르면 422 consent-version-outdated다 */
-export const SHOP_CONSENT_VERSION = '2026-10-30';
+export { SELLER_PROVISION_CONSENT_VERSION as SHOP_CONSENT_VERSION };
 
 export interface ShopDeliveryInput {
   recipientName: string;
@@ -69,7 +69,7 @@ export function toShopOrderBody(group: ShopCartGroup, input: ShopOrderBodyInput)
         address: trim(d.address),
         ...(d.addressDetail && trim(d.addressDetail) !== '' ? { addressDetail: trim(d.addressDetail) } : {}),
       },
-      consents: { provisionToSeller: input.shipConsent, consentVersion: SHOP_CONSENT_VERSION },
+      consents: { provisionToSeller: input.shipConsent, consentVersion: SELLER_PROVISION_CONSENT_VERSION },
     };
   }
   const pickupSlotId = input.pickupSlotId ?? group.lines[0]?.pickupSlotId ?? '';

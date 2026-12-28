@@ -100,3 +100,19 @@ test('SCR-015 주문·결제 결제 버튼은 배송지 입력·동의·수령 �
   assert.match(live, /disabledReasonId=\{consentOnlyReason \? `shop-ship-\$\{domIndex\}-agree` : undefined\}/);
   assert.doesNotMatch(live, /판매자에게 배송 정보 제공에 동의하면 결제할 수 있습니다/);
 });
+
+test('ADR-0494 ④·ADR-0499 주문서의 [주소 찾기]는 카카오 로더를 부르고, 우편번호·주소 칸은 검색을 못 불러올 때만 직접 입력이 열리며, 고르고 창이 닫히면 상세 주소로 초점을 옮긴다', () => {
+  const live = read('./ShopCheckoutLive.tsx');
+  assert.match(live, /kakaoPostcode\(\)\.open\(/);
+  assert.match(live, /onClick=\{\(\) => void searchAddress\(\)\}/);
+  assert.match(live, /aria-busy=\{postcodeLoading \|\| undefined\}/);
+  // 우편번호·주소: 검색 실패(postcodeFailed) 전에는 읽기 전용이고 누르면 검색을 연다
+  for (const id of ['shop-ad-zip', 'shop-ad-street']) {
+    assert.match(live, new RegExp(`id="${id}"[\\s\\S]{0,400}readOnly=\\{!postcodeFailed\\}`), `${id} 읽기 전용`);
+    assert.match(live, new RegExp(`id="${id}"[\\s\\S]{0,500}onClick=\\{postcodeFailed \\? undefined : \\(\\) => void searchAddress\\(\\)\\}`), `${id} 누르면 검색`);
+    assert.match(live, new RegExp(`id="${id}"[\\s\\S]{0,800}tabIndex=\\{postcodeFailed \\? undefined : -1\\}`), `${id} 탭 차례에서 뺀다`);
+    assert.match(live, new RegExp(`id="${id}"[\\s\\S]{0,900}onMouseDown=\\{postcodeFailed \\? undefined : \\(e\\) => e\\.preventDefault\\(\\)\\}`), `${id} 눌러도 초점이 가지 않는다`);
+  }
+  // 상세 주소 초점은 팝업이 닫힌 뒤(onPicked)에 창을 앞으로 가져와 옮긴다
+  assert.match(live, /window\.focus\(\);[\s\S]{0,80}detailRef\.current\?\.focus\(\)/);
+});

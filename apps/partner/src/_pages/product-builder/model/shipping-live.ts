@@ -53,14 +53,17 @@ export function canRegisterInvoice(item: MerchOrderItem): boolean {
   return item.fulfillment === 'DELIVERY' && (item.status === 'READY' || item.status === 'SHIPPED');
 }
 
-/** 반품 도착 확인: 택배 배송이고 티켓 연동 상품이 아니며 반품 요청 상태일 때 */
+/** 반품 도착 확인: 티켓 연동 상품이 아니며 반품 요청 상태일 때 */
 export function canConfirmReturn(item: MerchOrderItem): boolean {
-  return item.fulfillment === 'DELIVERY' && !item.ticketLinked && item.status === 'RETURN_REQUESTED';
+  return !item.ticketLinked && item.status === 'RETURN_REQUESTED';
 }
 
-/** 반품 거절: 택배 배송이고 티켓 연동 상품이 아니며 반품 요청·도착 확인 상태일 때 */
+/** 반품 송장 등록: 판매자가 부른 반품 택배의 송장(선택, ADR-0630). 도착을 확인하기 전까지 고칠 수 있다 */
+export const canRegisterReturnInvoice = canConfirmReturn;
+
+/** 반품 거절: 티켓 연동 상품이 아니며 반품 요청·도착 확인 상태일 때 */
 export function canRejectReturn(item: MerchOrderItem): boolean {
-  return item.fulfillment === 'DELIVERY' && !item.ticketLinked && (item.status === 'RETURN_REQUESTED' || item.status === 'RETURN_RECEIVED');
+  return !item.ticketLinked && (item.status === 'RETURN_REQUESTED' || item.status === 'RETURN_RECEIVED');
 }
 
 /** 현장 수령 확인: 현장 수령 상품이면서 배송 준비(수령 전)일 때 */
@@ -73,19 +76,26 @@ export function recipientText(item: MerchOrderItem): string {
   return `${item.recipient.nameMasked} · ${item.recipient.phoneMasked}`;
 }
 
+/** 구매자가 적은 옛 송장에는 택배사가 없다 */
+export const returnTrackingText = (item: Pick<MerchOrderItem, 'returnTrackingCarrier' | 'returnTrackingNo'>): string =>
+  [item.returnTrackingCarrier ? carrierLabel(item.returnTrackingCarrier) : '', item.returnTrackingNo].filter(Boolean).join(' ');
+
 export function itemText(item: MerchOrderItem): string {
   const option = item.optionSummary ? ` · ${item.optionSummary}` : '';
   return `${item.productName}${option} · ${item.quantity}개`;
 }
 
-/** 배송지가 있는 주문인가. 볼 수 있는 기간인지는 주문 전체로 세므로 서버가 정한다 */
+/** 배송지나 수거지(현장에서 받은 상품의 반품, ADR-0630)가 있는 주문인가. 볼 수 있는 기간인지는 주문 전체로 세므로 서버가 정한다 */
 export function hasDeliveryAddress(item: MerchOrderItem): boolean {
-  return item.fulfillment === 'DELIVERY';
+  return item.fulfillment === 'DELIVERY' || (item.fulfillment === 'PICKUP' && item.recipient !== null);
 }
 
+/** 이 주문의 주소를 부르는 이름 */
+export const addressName = (item: Pick<MerchOrderItem, 'fulfillment'>): '배송지' | '수거지' => (item.fulfillment === 'PICKUP' ? '수거지' : '배송지');
+
 /** 배송지를 볼 수 있는 마지막 날. 서버의 끝은 그다음 날 0시다 */
-export function viewableUntilText(retentionEndsAt: string | null): string {
-  if (retentionEndsAt === null) return '배송 완료 뒤 3개월까지';
+export function viewableUntilText(item: Pick<MerchOrderItem, 'fulfillment'>, retentionEndsAt: string | null): string {
+  if (retentionEndsAt === null) return item.fulfillment === 'PICKUP' ? '반품이 끝날 때까지' : '배송 완료 뒤 3개월까지';
   const lastMoment = new Date(Date.parse(retentionEndsAt) - 1);
   return `${kstDate(lastMoment).slice(0, 4)}년 ${kstDayLong(lastMoment)}까지`;
 }

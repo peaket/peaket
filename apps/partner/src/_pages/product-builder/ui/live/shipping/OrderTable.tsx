@@ -1,6 +1,6 @@
 // 태블릿·데스크톱의 주문 표. 휴대폰은 OrderCards다
 import type { MerchOrderItem } from '@/shared/api/partner-live';
-import { RETURN_REASON_LABEL, canConfirmReturn, canRegisterInvoice, canRejectReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText } from '../../../model/shipping-live';
+import { RETURN_REASON_LABEL, addressName, canConfirmReturn, canRegisterInvoice, canRegisterReturnInvoice, canRejectReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText, returnTrackingText } from '../../../model/shipping-live';
 import { StatusBadges } from './StatusBadges';
 
 export interface OrderTableProps {
@@ -8,11 +8,12 @@ export interface OrderTableProps {
   isInvoiceBusy: boolean;
   onViewAddress: (item: MerchOrderItem) => void;
   onInvoice: (itemId: string) => void;
+  onReturnInvoice: (item: MerchOrderItem) => void;
   onArrive: (item: MerchOrderItem) => void;
   onReject: (item: MerchOrderItem) => void;
 }
 
-export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onArrive, onReject }: OrderTableProps) {
+export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onReturnInvoice, onArrive, onReject }: OrderTableProps) {
   return (
     <div className="table-wrap table-scroll max-md:hidden" role="region" aria-label="배송·반품 주문 표" tabIndex={0}>
       <table className="table dense" style={{ minWidth: 960 }}>
@@ -42,7 +43,7 @@ export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onA
                   <span className={o.recipient ? undefined : 'muted'}>{recipientText(o)}</span>
                   {hasDeliveryAddress(o) ? (
                     <button className="btn btn-outline btn-sm" type="button" aria-haspopup="dialog" onClick={() => onViewAddress(o)}>
-                      배송지 보기
+                      {addressName(o)} 보기
                     </button>
                   ) : null}
                 </div>
@@ -52,12 +53,14 @@ export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onA
                 {o.returnReason ? <span className="t-xs muted">{RETURN_REASON_LABEL[o.returnReason]}</span> : null}
               </td>
               <td>
-                {o.trackingNo ? (
+                {o.trackingNo || o.returnTrackingNo ? (
                   <div className="col" style={{ gap: 2 }}>
-                    <span className="mono t-xs">
-                      {carrierLabel(o.trackingCarrier)} {o.trackingNo}
-                    </span>
-                    {o.returnTrackingNo ? <span className="t-xs muted">반품 송장 {o.returnTrackingNo}</span> : null}
+                    {o.trackingNo ? (
+                      <span className="mono t-xs">
+                        {carrierLabel(o.trackingCarrier)} {o.trackingNo}
+                      </span>
+                    ) : null}
+                    {o.returnTrackingNo ? <span className="t-xs muted">반품 {returnTrackingText(o)}</span> : null}
                   </div>
                 ) : (
                   <span className="muted">—</span>
@@ -68,6 +71,11 @@ export function OrderTable({ items, isInvoiceBusy, onViewAddress, onInvoice, onA
                   {canRegisterInvoice(o) ? (
                     <button className="btn btn-outline btn-sm" type="button" disabled={isInvoiceBusy} onClick={() => onInvoice(o.itemId)}>
                       송장 등록
+                    </button>
+                  ) : null}
+                  {canRegisterReturnInvoice(o) ? (
+                    <button className="btn btn-outline btn-sm" type="button" aria-haspopup="dialog" onClick={() => onReturnInvoice(o)}>
+                      반품 송장
                     </button>
                   ) : null}
                   {canConfirmReturn(o) ? (

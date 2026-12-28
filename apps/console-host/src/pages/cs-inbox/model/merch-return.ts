@@ -1,11 +1,14 @@
-// SCR-045 굿즈 반품 건(판매자가 거절한 반품·도착 확인이 늦은 반품)의 화면 값과 판단(ADR-0628, POL-016 §1.4, openapi CsCaseMerchReturn).
+// SCR-045 굿즈 반품 건(판매자가 거절한 반품·도착 확인이 늦은 반품·기한을 넘긴 환급)의 화면 값과 판단(ADR-0628, POL-016 §1.4, openapi CsCaseMerchReturn).
 // node --test가 이 파일만 읽으므로 런타임 의존을 두지 않는다(CaseView는 타입만 가져온다).
 import type { CaseView } from './live';
 
 export type ReturnDecision = 'ACCEPT' | 'DENY';
 
+/** 판매자의 거절, 늦은 도착 확인, 기한을 넘긴 환급 */
+const KINDS: ReadonlySet<string> = new Set(['DISPUTE', 'RETURN_DELAYED', 'COMPENSATION_PENDING']);
+
 type CaseKind = Pick<CaseView, 'kind' | 'category'>;
-export const isMerchReturn = (c: CaseKind): boolean => c.category === 'MERCH_RETURN' && (c.kind === 'DISPUTE' || c.kind === 'RETURN_DELAYED');
+export const isMerchReturn = (c: CaseKind): boolean => c.category === 'MERCH_RETURN' && KINDS.has(c.kind);
 
 /** 문의 기록·답변이 보는 종류. 굿즈 반품의 분쟁은 종류 이름만 같고 문의가 없다 */
 export const inquiryKindOf = (c: CaseKind): string => (isMerchReturn(c) ? '' : c.kind);
@@ -27,7 +30,27 @@ const text = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : '�
 const won = (v: unknown): string => (typeof v === 'number' ? `${v.toLocaleString('ko-KR')}원` : '—');
 const time = (v: unknown): string => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? KST.format(new Date(v)).replace(/\s+/g, ' ') : '—');
 
+function lateGuideOf(late: Record<string, unknown>): string {
+  if (late.lateDays === 0) return '공휴일을 빼면 기한 안에 환급했습니다. 줄 지연배상금이 없으니 결과 메모를 적고 해결로 닫아 주세요.';
+  const waited = late.waitedForAccount === true ? ' 구매자의 환급 계좌를 기다린 환급이니, 배상 대상인지 먼저 cs_lead에게 확인해 주세요.' : '';
+  return `구매자에게 연락해 받을 계좌를 확인하고 지연배상금을 보낸 뒤, 보낸 날과 금액을 결과 메모에 적고 해결로 닫아 주세요. 계좌번호는 메모에 적지 않습니다.${waited}`;
+}
+
+/** 기한을 넘긴 환급의 줄 */
+function lateFactsOf(v: unknown): { label: string; value: string }[] {
+  if (!isRecord(v)) return [];
+  return [
+    { label: '환급한 금액', value: won(v.refundAmount) },
+    { label: '판매자가 받은 때', value: time(v.receivedAt) },
+    { label: '환급 기한', value: `${text(v.dueDate)}까지` },
+    { label: '환급한 때', value: time(v.refundedAt) },
+    { label: '늦은 날', value: typeof v.lateDays === 'number' ? `${v.lateDays}일` : '—' },
+    { label: '지연배상금(연 15%)', value: won(v.interest) },
+  ];
+}
+
 function guideOf(c: CaseKind, r: Record<string, unknown>, decisions: readonly ReturnDecision[]): string {
+  if (c.kind === 'COMPENSATION_PENDING') return lateGuideOf(isRecord(r.lateRefund) ? r.lateRefund : {});
   if (decisions.length === 0) return '반품이 이미 처리됐습니다. 결과 메모를 적고 해결로 닫아 주세요.';
   if (c.kind === 'DISPUTE') return '판매자가 반품을 받지 못한다고 답했습니다. 근거와 구매자의 설명을 견주어 판단합니다. 3영업일 안에 진행 경과를, 10영업일 안에 결과를 알려야 합니다.';
   if (r.ticketLinked === true) return '부가 상품의 반품은 판매자가 아니라 CS가 확인합니다. 이용권이 표시대로 제공됐는지 보고 판단해 주세요.';
@@ -49,6 +72,7 @@ export function merchReturnOf(raw: unknown, c: CaseKind & Pick<CaseView, 'status
       { label: '뺄 반품 배송비', value: won(r.returnFee) },
       { label: '반품 사유', value: REASONS[String(r.reason)] ?? '—' },
       { label: '요청한 때', value: time(r.requestedAt) },
+      ...(c.kind === 'COMPENSATION_PENDING' ? lateFactsOf(r.lateRefund) : []),
     ],
     rejection: isRecord(rejection) ? { reason: REJECTIONS[String(rejection.reasonCode)] ?? '—', evidence: text(rejection.evidence) } : null,
     guide: c.status === 'RESOLVED' ? '' : guideOf(c, r, decisions),

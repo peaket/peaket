@@ -6,12 +6,12 @@ import { FAN_API, fanServer, ok, open, status } from '../../../shared/lib/test-r
 
 process.env.NEXT_PUBLIC_API_ORIGIN = FAN_API;
 globalThis.HTMLElement ??= class HTMLElement {};
-const { allowsChangeOfMind, isReturnRefused, returnFormOf, returnQuote, sendBackText } = await import('../model/return-request.ts');
+const { allowsChangeOfMind, EMPTY_PICKUP, isReturnRefused, pickupBody, pickupError, returnFormOf, returnQuote, sendBackText } = await import('../model/return-request.ts');
 const { goodsRefundViewOf } = await import('../../refund-account/model/live.ts');
 
 const NOW = Date.parse('2026-12-20T00:00:00Z');
 const item = (n, more = {}) => ({ itemId: `i-${n}`, productId: 'p', name: `응원봉 ${n}`, quantity: 1, status: 'DELIVERED', unitPrice: 20000, returnable: true, returnDueAt: '2999-12-25T00:00:00Z', ...more });
-const order = (more = {}) => ({ orderId: 'o-2', orderNumber: 'M1', fulfillment: 'DELIVERY', status: 'PAID', totalAmount: 43000, shippingFee: 3000, escrow: false, items: [item(1), item(2)], returnPolicy: { returnShippingFee: 3500, returnAddress: '서울시 중구 1' }, refunds: [], createdAt: '2026-12-10T03:00:00Z', ...more });
+const order = (more = {}) => ({ orderId: 'o-2', orderNumber: 'M1', fulfillment: 'DELIVERY', status: 'PAID', totalAmount: 43000, shippingFee: 3000, paymentStore: 'STANDARD', escrow: false, items: [item(1), item(2)], returnPolicy: { returnShippingFee: 3500, returnAddress: '서울시 중구 1' }, refunds: [], createdAt: '2026-12-10T03:00:00Z', ...more });
 
 test('P-T86 ⑪ 주문 전체를 반품하면 처음 배송비까지 환급하고, 단순 변심만 반품 배송비를 뺀다', () => {
   const f = returnFormOf(order(), NOW);
@@ -23,11 +23,23 @@ test('P-T86 ⑪ 주문 전체를 반품하면 처음 배송비까지 환급하�
 test('P-T86 ⑫ 7일이 지난 상품은 단순 변심을 고를 수 없고, 구매 확정 전 예치 주문은 전체만 반품한다', () => {
   const late = returnFormOf(order({ items: [item(1, { returnDueAt: '2026-12-19T00:00:00Z' }), item(2)] }), NOW);
   assert.deepEqual([allowsChangeOfMind(late, new Set(['i-1'])), allowsChangeOfMind(late, new Set(['i-2']))], [false, true]);
-  assert.equal(returnFormOf(order({ escrow: true, purchaseConfirmedAt: null }), NOW).wholeOnly, true);
-  assert.equal(returnFormOf(order({ escrow: true, purchaseConfirmedAt: null, items: [item(1), item(2, { returnable: false })] }), NOW), null);
+  assert.equal(returnFormOf(order({ paymentStore: 'ESCROW', purchaseConfirmedAt: null }), NOW).wholeOnly, true);
+  assert.equal(returnFormOf(order({ paymentStore: 'ESCROW', purchaseConfirmedAt: null, items: [item(1), item(2, { returnable: false })] }), NOW), null);
   assert.equal(returnFormOf(order({ items: [item(1, { returnable: false })] }), NOW), null);
-  assert.match(sendBackText(returnFormOf(order({ fulfillment: 'PICKUP', returnPolicy: undefined }), NOW)), /고객센터/);
+  assert.match(sendBackText(returnFormOf(order({ fulfillment: 'WALLET', returnPolicy: undefined }), NOW)), /고객센터/);
   assert.match(sendBackText(late), /택배비를 따로 내지 마세요/);
+});
+
+test('P-T89 ⑤ 현장에서 받은 상품은 반품 배송비를 빼고, 가지러 갈 주소와 동의를 받아 보낸다', () => {
+  const f = returnFormOf(order({ fulfillment: 'PICKUP', shippingFee: 0, totalAmount: 40000 }), NOW);
+  assert.deepEqual([f.needsPickup, returnQuote(f, new Set(['i-1']), 'CHANGE_OF_MIND')], [true, { fee: 3500, refund: 16500 }]);
+  assert.equal(returnFormOf(order(), NOW).needsPickup, false);
+  const filled = { recipientName: ' 박수거 ', postalCode: '04524', address: '서울 중구 세종대로 110', addressDetail: ' ' };
+  assert.match(pickupError(EMPTY_PICKUP, true), /이름/);
+  assert.match(pickupError({ ...filled, postalCode: '' }, true), /주소/);
+  assert.match(pickupError(filled, false), /동의/);
+  assert.equal(pickupError(filled, true), null);
+  assert.deepEqual(pickupBody(filled).pickup, { recipientName: '박수거', postalCode: '04524', address: '서울 중구 세종대로 110' });
 });
 
 test('P-T86 ⑬ 거절된 요청만 새 키로 보내고, 답을 잃은 요청은 같은 키로 다시 보낸다', () => {

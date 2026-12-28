@@ -33,6 +33,7 @@ export interface MerchOrderItem {
   deliveredAt: string | null;
   pickedUpAt: string | null;
   returnReason: 'CHANGE_OF_MIND' | 'DEFECT_OR_MISMATCH' | null;
+  returnTrackingCarrier: string | null;
   returnTrackingNo: string | null;
   returnReceivedAt: string | null;
 }
@@ -115,6 +116,12 @@ export async function getMerchDeliveryAddress(orderId: string, signal?: AbortSig
 export async function putShipment(itemId: string, body: { carrier: string; trackingNo: string }, version: number): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request(OPERATIONS.putPartnerMerchOrderItemShipment, { params: { itemId }, body, ifMatch: `"${version}"` });
+}
+
+/** 판매자가 부른 반품 택배의 송장. 함께 요청한(한 상자로 오는) 상품에 같은 송장이 적힌다 */
+export async function putReturnShipment(itemId: string, body: { carrier: string; trackingNo: string }, version: number): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request(OPERATIONS.putPartnerMerchOrderItemReturnShipment, { params: { itemId }, body, ifMatch: `"${version}"` });
 }
 
 /* 아래 쓰기의 멱등 키는 화면이 준다. 답을 잃고 다시 보낼 때 처음 키를 쓰기 위해서다(shared/lib/use-attempt-keys.ts) */

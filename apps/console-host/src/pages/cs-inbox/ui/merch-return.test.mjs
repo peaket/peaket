@@ -30,3 +30,16 @@ test('P-T87 ⑧ 까닭이 비거나 길면 보내지 않고, 답을 잃으면 �
   assert.deepEqual([409, 412].map((status) => decisionErrorOf({ status, type: 'x' }).reload), [true, true]);
   assert.match(decisionErrorOf(new TypeError('fetch failed')).text, /확인하지 못했습니다/);
 });
+
+test('P-T90 ⑤ 기한을 넘긴 환급은 늦은 날과 지연배상금을 보이고, 계좌를 기다렸거나 늦지 않았으면 그렇게 알린다', () => {
+  const LATE = { kind: 'COMPENSATION_PENDING', category: 'MERCH_RETURN' };
+  const lateRefund = { refundAmount: 50000, receivedAt: '2026-11-23T01:00:00Z', refundedAt: '2026-11-30T03:00:00Z', dueDate: '2026-11-26', lateDays: 4, interest: 83, waitedForAccount: false };
+  const view = (more) => merchReturnOf({ merchReturn: { ...RETURN, decisions: [], rejection: null, lateRefund: { ...lateRefund, ...more } } }, LATE);
+  assert.deepEqual(view().facts.slice(-4).map((f) => f.value), ['2026-11-26까지', '11. 30. 12:00', '4일', '83원']);
+  assert.match(view().guide, /지연배상금을 보낸 뒤/);
+  assert.doesNotMatch(view().guide, /cs_lead/);
+  assert.match(view({ waitedForAccount: true }).guide, /cs_lead/);
+  assert.match(view({ lateDays: 0, interest: 0 }).guide, /줄 지연배상금이 없/);
+  assert.equal(needsDecision(view()), false);
+  assert.equal(merchReturnOf({ merchReturn: RETURN }, { kind: 'COMPENSATION_PENDING', category: 'TRANSFER_FAILED' }), null);
+});

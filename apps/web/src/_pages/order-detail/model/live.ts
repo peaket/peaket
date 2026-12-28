@@ -165,6 +165,10 @@ export const FULFILLMENT_TEXT: Record<ShopOrderDetail['fulfillment'], string> = 
   WALLET: '월렛 이용권',
 };
 
+/** 택배사 코드의 이름(판매자 화면의 송장 등록 목록과 같다). 모르는 코드는 보이지 않는다 */
+const CARRIER_NAMES: Readonly<Record<string, string>> = { CJ: 'CJ대한통운', HANJIN: '한진택배', LOTTE: '롯데택배', LOGEN: '로젠택배', POST: '우체국택배' };
+const carrierName = (code: string | null | undefined): string => CARRIER_NAMES[code ?? ''] ?? '';
+
 export interface GoodsItemView {
   id: string;
   name: string;
@@ -175,6 +179,7 @@ export interface GoodsItemView {
   shipmentText: string;
   pickedUpText: string;
   returnDueText: string;
+  returnShipmentText: string;
 }
 
 // 생성 타입의 ShopOrderDetail은 allOf라 items가 목록용 Brief[]로 좁혀진다(상세 칸은 모두 선택이라 Brief를 ShopOrderItem으로 읽어도 된다).
@@ -189,9 +194,10 @@ export function goodsItemsOf(d: Pick<ShopOrderDetail, 'fulfillment'> & { items?:
     unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : null,
     badge: itemBadgeOf(it.status, d.fulfillment),
     shipmentText: it.shipment
-      ? [it.shipment.carrier, it.shipment.trackingNo].filter(Boolean).join(' ') || '송장 등록됨'
+      ? [carrierName(it.shipment.carrier), it.shipment.trackingNo].filter(Boolean).join(' ') || '송장 등록됨'
       : '',
     pickedUpText: it.pickedUpAt ? inKst(it.pickedUpAt) : '',
+    returnShipmentText: it.returnTrackingNo ? [carrierName(it.returnCarrier), it.returnTrackingNo].filter(Boolean).join(' ') : '',
     returnDueText: it.returnDueAt ? inKst(it.returnDueAt) : '',
   }));
 }

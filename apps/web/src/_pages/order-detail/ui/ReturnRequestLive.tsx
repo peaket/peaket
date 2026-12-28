@@ -9,7 +9,8 @@ import { webModalButtonClass } from '@peaket/ds/WebShell';
 import { orderQuery } from '@/entities/order/browser';
 import type { OrderFound } from '@/entities/order/found';
 import { readFan } from '@/shared/api';
-import { allowsChangeOfMind, isReturnRefused, returnErrorText, returnQuote, sendBackText, type ReturnForm, type ReturnReason } from '../model/return-request';
+import { allowsChangeOfMind, EMPTY_PICKUP, isReturnRefused, pickupBody, pickupError, returnErrorText, returnQuote, sendBackText, type ReturnForm, type ReturnReason } from '../model/return-request';
+import { PickupFields } from './PickupFields';
 
 const won = (n: number): string => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 
@@ -40,6 +41,8 @@ function ReturnDialog({ orderId, form, onClose }: ReturnDialogProps) {
   const picksAll = form.wholeOnly || form.options.length === 1;
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(picksAll ? form.options.map((o) => o.itemId) : []));
   const [reason, setReason] = useState<ReturnReason | ''>('');
+  const [pickup, setPickup] = useState(EMPTY_PICKUP);
+  const [isAgreed, setIsAgreed] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const key = useRef<string | null>(null);
@@ -58,12 +61,14 @@ function ReturnDialog({ orderId, form, onClose }: ReturnDialogProps) {
   async function submit() {
     if (picked.size === 0) return setError('반품할 상품을 골라 주세요');
     if (!chosen) return setError('반품 사유를 골라 주세요');
+    const pickupProblem = form.needsPickup ? pickupError(pickup, isAgreed) : null;
+    if (pickupProblem) return setError(pickupProblem);
     setBusy(true);
     setError('');
     key.current ??= crypto.randomUUID();
     const idempotencyKey = key.current;
     try {
-      const detail = await readFan(() => createShopOrderReturn(orderId, { itemIds: [...picked], reason: chosen }, { headers: { 'Idempotency-Key': idempotencyKey } }));
+      const detail = await readFan(() => createShopOrderReturn(orderId, { itemIds: [...picked], reason: chosen, ...(form.needsPickup ? pickupBody(pickup) : {}) }, { headers: { 'Idempotency-Key': idempotencyKey } }));
       const found: OrderFound = { kind: 'goods', detail };
       client.setQueryData<OrderFound>(orderQuery(orderId).queryKey, found);
       onClose();
@@ -123,6 +128,7 @@ function ReturnDialog({ orderId, form, onClose }: ReturnDialogProps) {
         </div>
       ) : null}
       <p className="t-sm">{sendBackText(form)}</p>
+      {form.needsPickup ? <PickupFields value={pickup} onChange={setPickup} isAgreed={isAgreed} onAgree={setIsAgreed} disabled={busy} /> : null}
       {error ? (
         <p className="error-msg" role="alert">
           {error}

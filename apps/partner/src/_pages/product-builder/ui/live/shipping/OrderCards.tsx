@@ -1,6 +1,6 @@
 // 휴대폰의 주문 카드(보드 SCR-023-m). 주문과 배송지 보기, 반품 도착 확인만 한다(d5 §3.9). 개인정보는 표와 같은 만큼만 보인다
 import type { MerchOrderItem } from '@/shared/api/partner-live';
-import { RETURN_REASON_LABEL, canConfirmReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText } from '../../../model/shipping-live';
+import { RETURN_REASON_LABEL, addressName, canConfirmReturn, carrierLabel, hasDeliveryAddress, itemText, recipientText, returnTrackingText } from '../../../model/shipping-live';
 import { StatusBadges } from './StatusBadges';
 
 export interface OrderCardsProps {
@@ -38,13 +38,13 @@ export function OrderCards({ items, onViewAddress, onArrive }: OrderCardsProps) 
               {o.returnTrackingNo ? (
                 <>
                   <dt>반품 송장</dt>
-                  <dd>{o.returnTrackingNo}</dd>
+                  <dd>{returnTrackingText(o)}</dd>
                 </>
               ) : null}
             </dl>
             {hasDeliveryAddress(o) ? (
               <button className="btn btn-outline btn-lg btn-block" type="button" aria-haspopup="dialog" onClick={() => onViewAddress(o)}>
-                배송지 보기
+                {addressName(o)} 보기
               </button>
             ) : null}
             {canConfirmReturn(o) ? (

@@ -21,6 +21,7 @@ import { OrderCards } from './shipping/OrderCards';
 import { OrderTable } from './shipping/OrderTable';
 import { PickupDesk } from './shipping/PickupDesk';
 import { ArrivalDialog, RejectionDialog } from './shipping/ReturnDialogs';
+import { ReturnInvoiceDialog } from './shipping/ReturnInvoiceDialog';
 import { ShipmentFile } from './shipping/ShipmentFile';
 import { useDeliveryAddress } from './shipping/use-delivery-address';
 import { useInvoice } from './shipping/use-invoice';
@@ -74,6 +75,7 @@ export function LiveShippingSection() {
   const address = useDeliveryAddress();
   const returnKeys = useAttemptKeys();
   const [arriving, setArriving] = useState<MerchOrderItem | null>(null);
+  const [invoicing, setInvoicing] = useState<MerchOrderItem | null>(null);
   const [rejecting, setRejecting] = useState<MerchOrderItem | null>(null);
 
   return (
@@ -85,7 +87,7 @@ export function LiveShippingSection() {
         <i className="ic ic-shield" aria-hidden="true" />
         <div className="banner-body">
           <span className="banner-title">주문서에서 받은 제3자 제공 동의 범위의 항목만 가려서 보입니다</span>
-          받는 분 이름·연락처는 가린 값으로, 배송 완료 후 3개월까지 봅니다. 가리지 않은 값과 배송 주소는 [ 배송지 보기 ]로 주문마다 열고, 열 때마다 누가 언제 봤는지 접속기록에 남습니다.
+          받는 분 이름·연락처는 가린 값으로, 배송 완료 후 3개월까지 봅니다. 현장에서 받은 상품의 반품은 상품을 거둘 곳을 반품이 끝날 때까지 봅니다. 가리지 않은 값과 주소는 [ 배송지 보기 ]나 [ 수거지 보기 ]로 주문마다 열고, 열 때마다 누가 언제 봤는지 접속기록에 남습니다.
         </div>
       </div>
       {isMember ? (
@@ -112,7 +114,7 @@ export function LiveShippingSection() {
 
       {items.length > 0 ? (
         <>
-          <OrderTable items={items} isInvoiceBusy={invoice.isSending} onViewAddress={address.open} onInvoice={invoice.pickFromList} onArrive={setArriving} onReject={setRejecting} />
+          <OrderTable items={items} isInvoiceBusy={invoice.isSending} onViewAddress={address.open} onInvoice={invoice.pickFromList} onReturnInvoice={setInvoicing} onArrive={setArriving} onReject={setRejecting} />
           <OrderCards items={items} onViewAddress={address.open} onArrive={setArriving} />
         </>
       ) : null}
@@ -142,6 +144,7 @@ export function LiveShippingSection() {
       </div>
 
       {address.view ? <DeliveryAddressDialog key={address.view.item.itemId} view={address.view} onRetry={() => address.view && address.open(address.view.item)} onClose={address.close} /> : null}
+      {invoicing ? <ReturnInvoiceDialog item={invoicing} refresh={refresh} say={sayAtList} onClose={() => setInvoicing(null)} /> : null}
       {arriving ? <ArrivalDialog item={arriving} keys={returnKeys} refresh={refresh} say={sayAtList} onClose={() => setArriving(null)} /> : null}
       {rejecting ? <RejectionDialog item={rejecting} keys={returnKeys} refresh={refresh} say={sayAtList} onClose={() => setRejecting(null)} /> : null}
     </section>

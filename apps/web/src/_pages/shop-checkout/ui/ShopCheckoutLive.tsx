@@ -32,7 +32,7 @@ import {
   type ShopDeliveryInput,
 } from '../model/order';
 import { SHIP_CONSENT_PAY_REASON, shopPayBlockReason } from '../model/pay-block';
-import { kakaoPostcode } from '../model/postcode';
+import { kakaoPostcode } from '@/shared/lib/kakao-postcode';
 
 // 받는 분 연락처는 계정 등록 번호로 고정이다(ADR-0503). 칸과 [휴대폰 인증]은 본인확인 흐름과 같이 늦게 받는다
 const ContactPhoneField = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.ContactPhoneField })));
